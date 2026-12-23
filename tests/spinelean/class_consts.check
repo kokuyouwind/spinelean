@@ -1,4 +1,4 @@
-spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です（16 か所）
+spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です（15 か所）
   4 行目: 本体の定数の式の中では、それより前に定義した関数だけ呼べます（`Base.new` はまだ定義されていません）
        4 |   K = Base.new
          → 関数の定義を定数より前に書いてください
@@ -10,9 +10,6 @@ spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です�
          → 別の名前にしてください
   9 行目: クラスの関数（`def self.f`）で `&blk` を受け取る形はまだありません
        9 |   def self.grow(&blk) = blk
-  10 行目: クラスの関数（`def self.f`）ではインスタンス変数を使えません
-      10 |   def self.size = @size
-         → 引数か定数で渡してください
   14 行目: すぐ上のクラス `Base` の定数 `LIMIT` を継承して読む形はまだありません
       14 |   def over = LIMIT
          → `Base::LIMIT` と書いてください

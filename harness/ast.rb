@@ -11,6 +11,7 @@ require_relative "core_methods"
 require_relative "string_encoding"
 require_relative "fresh_strings"
 require_relative "ast_pattern"
+require_relative "ast_class_body"
 require_relative "source_rewrite"
 
 module SpinelAst
@@ -269,8 +270,9 @@ module SpinelAst
   # 断る。トップレベルでは CoreMethods::OBJECT に入っている）。定義した場所で知らせるための検査で、呼び出しの側でも
   # kernel_call_check が断る
   SYNTAX_METHOD_NAMES = %w[block_given? proc lambda].freeze
-  # include・継承・定数の代入・メソッドの定義のときに Ruby が暗黙に呼ぶ、モジュール・クラスの関数の名前。意味論は呼ばないので、
-  # `def self.included(base)` などを読むと本体が黙って無視される。だから定義させない（docs/decisions/2026-12-23-cruby-mismatches.md）
+  # include・継承・定数の代入・メソッドの定義のときに Ruby が暗黙に呼ぶ、モジュール・クラスの関数の名前。CLASS_HOOKS・MODULE_HOOKS は
+  # Ruby と同じ時点で呼ぶ（ast_class_body.rb）。ほかは呼ばないので、読むと本体が黙って無視される。だから定義させない
+  # （docs/decisions/2026-12-23-cruby-mismatches.md）
   HOOK_METHOD_NAMES = %w[included extended prepended inherited append_features extend_object prepend_features
                          method_added method_removed method_undefined singleton_method_added singleton_method_removed
                          singleton_method_undefined const_added const_missing].freeze
@@ -348,6 +350,12 @@ module SpinelAst
     ensure
       @rewritten = false
     end
+  end
+
+  # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
+  def top_lines(source, path = "(source)")
+    program(source, path)
+    @top_lines
   end
 
   # docs/decisions/2026-12-23-argv-args.md・2026-12-23-stdin-env.md: `program` が読んだ AST の、外の入力を持つ定数の最初の値
@@ -570,6 +578,7 @@ module SpinelAst
       @module_defs[m.constant_path.name.to_s] ||= m
     end
     @defined_modules = []
+    hooks_init(root)
     # docs/decisions/2026-12-22-class-values.md: トップレベルの文（クラスの定義の順を調べる）
     @top_stmts = stmts
     @range_vars = range_only_vars(root)
@@ -635,6 +644,8 @@ module SpinelAst
       @class_nodes[n] ||= c
       @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
     end
+    # クラスの関数の名前（継承・extend したものを含む）。クラスの値への呼び出し `k.f(...)` に読む
+    @class_fn_names = @class_nodes.keys.flat_map { |c| class_function_names(c) }.uniq
     # Comparable を include するクラスがあるか（あれば比較の演算子を op_call に読む）
     @comparable = @class_nodes.values.any? do |c|
       body_includes(class_body(c)).include?("Comparable")
@@ -688,7 +699,13 @@ module SpinelAst
     # `$~` を読むトップレベル（docs/decisions/2026-12-13-regexp.md）
     @re_scope = stmts.any? { re_reads?(_1) }
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
-    out = stmts.flat_map { |n| r = guard { top(n) }; r.is_a?(Array) ? r : [r] }
+    @top_lines = []
+    out = stmts.flat_map do |n|
+      r = guard { top(n) }
+      r = [r] unless r.is_a?(Array)
+      @top_lines.concat([n.location.start_line] * r.size)
+      r
+    end
     out = top_last_match_init(out) if @re_scope
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
@@ -970,6 +987,7 @@ module SpinelAst
     # `$~` は読み替えない（ローカル変数 `$~`。docs/decisions/2026-12-13-regexp.md）
     names = find_nodes(root) { _1.class.name.start_with?("Prism::GlobalVariable") && !%i[$~ $! $*].include?(_1.name) }.map { _1.name.to_s }.uniq
     names |= ["$!"] if @exc_full
+    names |= @class_ivars
     init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
     init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
     init << { t: "const_set", name: "STDIN", value: { t: "array", elems: [] } } if @uses_stdin
@@ -1363,7 +1381,7 @@ module SpinelAst
   def class_body(node)
     case node.body
     when nil then []
-    when Prism::StatementsNode then node.body.body
+    when Prism::StatementsNode then class_statements(node, node.body.body)
     else raise Unsupported, "class body #{node.body.class} (#{loc(node)})"
     end
   end
@@ -1431,28 +1449,50 @@ module SpinelAst
     # docs/decisions/2026-12-13-class-consts-functions.md: 本体の定数 `K = e`（クラスの定義の後に `C::K = e` として読む）と、
     # クラスの関数 `def self.f`（`C.f`）。引数のない `private` は、この後の def を self 以外のレシーバで呼ばないことだけを確かめる
     funcs = class_function_names(name)
+    # 継承・extend した関数を含めて、関数を読むのは fn_jsons、本体の途中で動くコードのあるクラスを区切って読むのは split_class
+    # （ast_class_body.rb。docs/decisions/2026-12-23-class-hooks.md）
     consts = []
-    smethods = []
     defined_funcs = []
+    split = class_runs_code?(name, body_nodes)
     @mod = name
     begin
-      members = body_nodes.reject { |n| include_call?(n) }.map do |n|
-        guard do
-          if n.is_a?(Prism::ConstantWriteNode)
-            consts << class_const(n, name, defined_funcs)
-            next []
+      body_nodes.each { |n| guard { class_function_check(n, name, defined_funcs) } if n.is_a?(Prism::DefNode) && n.receiver }
+      read_member = lambda do |n|
+        @mod = @node_lex[n] || name
+        guard { class_member(n, names, parent) }
+      ensure
+        @mod = name
+      end
+      if split
+        done = []
+        read_const = ->(n) { class_const(n, name, done.dup) }
+        body_nodes.each { |n| done << n.name.to_s if n.is_a?(Prism::DefNode) && n.receiver }
+        out = split_class(name, node, parent, body_nodes, read_member, read_const)
+      else
+        members = body_nodes.map do |n|
+          next [] if include_call?(n) || extend_call?(n)
+
+          guard do
+            if n.is_a?(Prism::ConstantWriteNode)
+              consts << class_const(n, name, defined_funcs_before(body_nodes, n))
+              next []
+            end
+            if quiet_statement?(n)
+              consts << { t: "expr", e: body_statement_json(name, n, funcs) }
+              next []
+            end
+            next [] if (n.is_a?(Prism::DefNode) && n.receiver) || bare_private?(n)
+
+            read_member.(n)
           end
-          if n.is_a?(Prism::DefNode) && n.receiver
-            smethods << class_function(n, name, funcs, defined_funcs)
-            next []
-          end
-          next [] if bare_private?(n)
-          class_member(n, names, parent)
-        end
-      end.flatten
+        end.flatten
+        smethods = guard_list { fn_jsons(name, body_nodes) }
+      end
     ensure
       @mod = nil
     end
+    extends = body_nodes.select { extend_call?(_1) }
+    guard { extends.each { |n| extend_check(n) } }
     if incs.include?("Comparable")
       # Comparable を include するクラスは、継承せず、本体か include したモジュールで <=> を定義する
       raise Unsupported, "include Comparable in a class with a superclass (#{loc(node)})" if parent
@@ -1474,6 +1514,8 @@ module SpinelAst
     if parent && @class_nodes[parent] && body_includes(class_body(@class_nodes[parent])).include?("Enumerable")
       raise Unsupported, "superclass #{parent} includes Enumerable (#{loc(node)})"
     end
+    return out if split
+
     members << { t: "writer", name: "%frozen" } if @freeze_heap
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
@@ -1511,21 +1553,24 @@ module SpinelAst
     end
   end
 
-  # クラスの関数 `def self.f`。モジュールの関数と同じに読む（本体ではインスタンス変数を使わず、self.g・g はクラスの関数を先に探す）
-  def class_function(n, name, funcs, defined_funcs)
+  # クラスの関数 `def self.f` の形（読むのは ast_class_body.rb の fn_json）
+  def class_function_check(n, name, defined_funcs)
     mname = member_def_name(n)
     raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
-    raise Unsupported, "defining self.#{mname} in a class (#{loc(n)})" if %w[initialize new allocate].include?(mname) || HOOK_METHOD_NAMES.include?(mname)
     raise Unsupported, "class function #{name}.#{mname} defined twice (#{loc(n)})" if defined_funcs.include?(mname)
-    raise Unsupported, "&block parameter in a class function (#{loc(n)})" if n.parameters&.block
-    raise Unsupported, "instance variable in a class function (#{loc(n)})" if ivar_inside?(n.body)
     defined_funcs << mname
-    @ctx = { members: [], init: false, parent: nil, mname:, node: n, sfuncs: funcs, mod: name }
-    begin
-      def_json(n)
-    ensure
-      @ctx = nil
-    end
+  end
+
+  # 本体の文 n より前に定義したクラスの関数の名前
+  def defined_funcs_before(nodes, n)
+    nodes.take_while { !_1.equal?(n) }.select { |d| d.is_a?(Prism::DefNode) && d.receiver }.map { |d| d.name.to_s }
+  end
+
+  # `extend M` は、このファイルで前に定義したモジュール1つだけ
+  def extend_check(n)
+    m = mixin_name(n)
+    raise Unsupported, "extend without a single module name (#{loc(n)})" unless m
+    raise Unsupported, "extend #{m} (only a module defined earlier in this file) (#{loc(n)})" unless @defined_modules.include?(m)
   end
 
   # --- module と include（docs/decisions/2026-12-02-data-module.md） ---
@@ -1630,7 +1675,7 @@ module SpinelAst
   def class_function_names(c)
     node = @class_nodes[c]
     return [] unless node
-    class_body(node).grep(Prism::DefNode).select { |d| d.receiver.is_a?(Prism::SelfNode) }.map { |d| d.name.to_s }
+    fn_chains(c).keys
   rescue Unsupported
     []
   end
@@ -1766,18 +1811,23 @@ module SpinelAst
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
             raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" unless n.receiver.is_a?(Prism::SelfNode)
-            raise Unsupported, "defining self.#{mname} in a module (#{loc(n)})" if %w[initialize new].include?(mname) || HOOK_METHOD_NAMES.include?(mname)
+            raise Unsupported, "defining self.#{mname} in a module (#{loc(n)})" if %w[initialize new].include?(mname) || (HOOK_METHOD_NAMES - MODULE_HOOKS).include?(mname)
             raise Unsupported, "module function #{name}.#{mname} defined twice (#{loc(n)})" if defined_funcs.include?(mname)
-            raise Unsupported, "instance variable in a module function (#{loc(n)})" if ivar_inside?(n.body)
             defined_funcs << mname
-            @ctx = { members: [], init: false, parent: nil, mname:, node: n, sfuncs: funcs, mod: name }
+            @ctx = { members: [], init: false, parent: nil, mname:, node: n, sfuncs: funcs, mod: name, fn_super: [mname, 0, 1] }
             begin
-              smethods << def_json(n)
+              # フックが `base.extend(K)` などを含むなら、その前後の文だけの関数に分ける（hook_pieces）
+              pieces = MODULE_HOOKS.include?(mname) ? hook_pieces(name, mname) : [[:call, mname]]
+              pieces.select { _1[0] == :call }.each do |_, fn, run|
+                smethods << def_json(run ? hook_run_def(n, run) : n).merge(name: fn)
+              end
             ensure
               @ctx = nil
             end
             next
           end
+          # extend だけされるモジュールの def は、extend したクラスの関数として読む（fn_jsons）
+          next if extended_only?(name)
           if mname == "initialize" || GEN_NAMES.include?(mname) || %w[== !=].include?(mname)
             raise Unsupported, "defining #{mname} in a module (#{loc(n)})"
           end
@@ -1869,6 +1919,10 @@ module SpinelAst
     @defined_classes << name
     # 本体の `include M`。モジュールのメソッドはメンバーの読み書きと同じ名前を持たない
     incs = guard_list { read_includes(defs) }
+    # Struct・Data の本体は区切って読まない（split_class）
+    if (m = incs.find { module_hook(_1, "included") })
+      raise Unsupported, "hook self.included of #{m} in a Struct or Data body (#{loc(node)})"
+    end
     raise Unsupported, "include Comparable in #{record_label(call)} (#{loc(node)})" if incs.include?("Comparable")
     raise Unsupported, "include Enumerable in #{record_label(call)} (#{loc(node)})" if incs.include?("Enumerable")
     incs.each do |m|
@@ -2119,6 +2173,7 @@ module SpinelAst
   # Ruby の super は、いまのメソッドが受け取ったブロックも上のクラスのメソッドに渡すが、意味論の呼び出しはブロックを渡さない。
   # そこで、上のクラスのメソッドがブロックを使う（yield・block_given?・&blk。その先の super も）ときは読まない（2026-12-05）
   def super_node(node, discard: false)
+    return fn_super_node(node) if @ctx && @ctx[:fn_super]
     raise Unsupported, "super outside an instance method of a subclass (#{loc(node)})" unless @ctx && @ctx[:parent]
     raise Unsupported, "super with a block (#{loc(node)})" if node.block
     raise Unsupported, "super inside a block or a proc (#{loc(node)})" if @jump == :block || @in_proc
@@ -2423,6 +2478,7 @@ module SpinelAst
       when Prism::LocalVariableTargetNode
         { t: cell?(rc.reference.name.to_s, rc.reference.depth) ? "cvar" : "var", name: rc.reference.name.to_s }
       when Prism::InstanceVariableTargetNode
+        raise Unsupported, "class instance variable in #{rc.reference.class} (#{loc(rc.reference)})" if singleton_self?
         raise Unsupported, "instance variable assignment outside an instance method (#{loc(rc)})" unless @ctx
         { t: "ivar", name: rc.reference.name.to_s }
       else raise Unsupported, "rescue reference #{rc.reference.class} (#{loc(rc)})"
@@ -2466,6 +2522,10 @@ module SpinelAst
       return exc_op("raise_cause", { t: "str", v: c }, args[0] || { t: "nil" }, expr(cause)) if cause
       return { t: "raise_c", class: c, msg: args[0] || { t: "str", v: c } }
     end
+    # クラスの値の `raise k, msg` は `raise k.new(msg)`（docs/decisions/2026-12-23-class-hooks.md）
+    if !cause && !@exc_full && (raw.size == 2 || (raw.size == 1 && class_like?(first)))
+      return { t: "raise_v", value: { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_new" }] + raw.map { expr(_1) } } }
+    end
     raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 1
     return exc_op("raise_cause", { t: "nil" }, expr(first), expr(cause)) if cause
     same = @exc_same.key?(node) || (first.is_a?(Prism::GlobalVariableReadNode) && first.name == :$!)
@@ -2499,6 +2559,7 @@ module SpinelAst
       when Prism::LocalVariableTargetNode
         { t: cell?(t.name.to_s, t.depth) ? "cvar" : "var", name: t.name.to_s }
       when Prism::InstanceVariableTargetNode
+        raise Unsupported, "class instance variable in #{t.class} (#{loc(t)})" if singleton_self?
         raise Unsupported, "instance variable assignment outside an instance method (#{loc(t)})" unless @ctx
         { t: "ivar", name: t.name.to_s }
       else raise Unsupported, "multiple assignment target #{t.class} (#{loc(t)})"
@@ -2542,6 +2603,7 @@ module SpinelAst
 
   def expr(node)
     return @safe_recv[node] if @safe_recv.key?(node)
+    return class_ivar(node) if singleton_self? && node.class.name.start_with?("Prism::InstanceVariable")
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::FloatNode then float_lit(node)
@@ -2695,6 +2757,8 @@ module SpinelAst
     when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node)
     when Prism::SelfNode
       raise Unsupported, "self outside an instance method (#{loc(node)})" unless @ctx
+      return class_self(node) if class_self?
+      raise Unsupported, "a module as a value (#{loc(node)})" if singleton_self?
       { t: "self" }
     when Prism::InstanceVariableReadNode
       raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
@@ -2706,6 +2770,7 @@ module SpinelAst
       v = v.body.body[0] while v.is_a?(Prism::ParenthesesNode) && v.body.is_a?(Prism::StatementsNode) && v.body.body.size == 1
       raise Unsupported, "defined? of #{v.class} (only an instance variable) (#{loc(node)})" unless v.is_a?(Prism::InstanceVariableReadNode)
       raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
+      raise Unsupported, "defined? of a class instance variable (#{loc(node)})" if singleton_self?
       { t: "send", recv: { t: "self" }, name: "%ivar_defined", args: [{ t: "str", v: v.name.to_s }] }
     when Prism::InstanceVariableWriteNode
       # インスタンスメソッドの中だけ。initialize の外で書くクラスはヒープに置く（意味論の ClassDef.mutable）
@@ -3019,6 +3084,7 @@ module SpinelAst
     when Prism::InterpolatedStringNode then expr(part) # 隣り合うリテラルの連結 "a" "#{b}"
     when Prism::EmbeddedStatementsNode
       if part.statements.nil? then { t: "nil" }
+      elsif module_self_shown?(part.statements.body) then { t: "str", v: module_self_name }
       elsif part.statements.body.size == 1 then guard { expr(part.statements.body[0]) }
       else body(part.statements)
       end
@@ -3667,6 +3733,9 @@ module SpinelAst
     if (r = encoding_name_args(node))
       return r
     end
+    if (r = class_value_call(node))
+      return r
+    end
     # docs/decisions/2026-12-14-kernel-conversions.md: `x.nil?` は `x.is_a?(NilClass)`。`nil?` を定義したクラスがなければ、
     # nil? が真になるのは nil だけで、NilClass を祖先に持つのも nil だけ（is_a? は定義し直させない）
     if node.receiver && node.name == :nil? && !node.arguments && !node.block && !@class_methods.include?("nil?")
@@ -3734,6 +3803,9 @@ module SpinelAst
       return { t: "p", args: args } if name == "p"
       # モジュールの関数の本体（と本体の定数の式）では、モジュールの関数を先に探す
       return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args } if @ctx && @ctx[:sfuncs]&.include?(name)
+      if (r = class_self_call(name, args, node))
+        return r
+      end
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
       # 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
@@ -3790,8 +3862,11 @@ module SpinelAst
 
     # モジュールの関数の本体の中の `self.g(...)`
     if node.receiver.is_a?(Prism::SelfNode) && @ctx && @ctx[:sfuncs]
-      raise Unsupported, "self.#{name} in a module function (only a module function) (#{loc(node)})" unless @ctx[:sfuncs].include?(name)
-      return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args }
+      return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args } if @ctx[:sfuncs].include?(name)
+      if (r = class_self_call(name, args, node))
+        return r
+      end
+      raise Unsupported, "self.#{name} in a module function (only a module function) (#{loc(node)})" unless class_self?
     end
     # モジュールの関数の呼び出し `M.f(args)` と、クラスの関数の呼び出し `C.f(args)`
     if node.receiver.is_a?(Prism::ConstantReadNode) &&
@@ -3960,7 +4035,7 @@ module SpinelAst
       raise Unsupported, "respond_to? in a program with private methods (#{loc(node)})" if name == "respond_to?" && !@private_names.empty?
       { t: "send", recv: recv, name: name, args: args }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
-          ENUMERATOR_SENDS.include?(name) || (name == "rationalize" && args.size <= 1)
+          ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"

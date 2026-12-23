@@ -177,10 +177,8 @@ module Spinelean
     die (["#{rel(file)} は spinelean の Ruby の外です（#{count} か所）"] + out + [GUIDE_HINT]).join("\n")
   end
 
-  # トップレベルの文の行番号（harness/ast.rb はトップレベルの文を1つずつ意味論の TopStmt にするので、並びは同じ）
-  def top_lines(file)
-    Prism.parse(SpinelAst.source_read(File.read(file)), filepath: rel(file)).value.statements.body.map { _1.location.start_line }
-  end
+  # 意味論の TopStmt ごとの、もとのトップレベルの文の行番号（クラスやモジュールは、いくつかの TopStmt になることがある）
+  def top_lines(file) = SpinelAst.top_lines(File.read(file), rel(file))
 
   # 意味論（spinel-sem）で実行した結果。exc は harness と同じ分類（"LeanOutOfModel" など）、reason は stderr に出た理由。
   # line は止まったときに実行していたトップレベルの文の行、frames は止まったときの呼び出しの並び（内側から。SpinelLocate::Frame）
@@ -264,7 +262,7 @@ module Spinelean
   def check(file)
     prog = read_program(file)
     defs = prog.select { _1[:t] == "def" }.map { "#{_1[:name]}(#{_1[:params].join(', ')})" }
-    classes = prog.select { _1[:t] == "class" }.map { _1[:name] }
+    classes = prog.select { _1[:t] == "class" }.map { _1[:name] }.uniq
     puts "spinelean: #{rel(file)} は spinelean で読めます"
     puts "  メソッド: #{defs.empty? ? '(なし)' : defs.join(', ')}"
     puts "  クラス: #{classes.join(', ')}" unless classes.empty?

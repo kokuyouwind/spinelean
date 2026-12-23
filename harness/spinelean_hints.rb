@@ -205,13 +205,22 @@ module SpineleanHints
       ["`def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです", nil]
     # docs/decisions/2026-12-13-class-consts-functions.md でクラスの定数・クラスの関数・private が入った
     when /\Adefining self\.(#{SpinelAst::HOOK_METHOD_NAMES.join("|")}) in a (?:class|module)\z/
-      ["Ruby が暗黙に呼ぶフック（`def self.#{$1}`）はまだ読めません", "フックの本体を、include や継承をした後に自分で呼ぶ関数にしてください"]
+      ["Ruby が暗黙に呼ぶフックのうち `def self.#{$1}` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`）",
+       "フックの本体を、自分で呼ぶ関数にしてください"]
+    # docs/decisions/2026-12-23-class-hooks.md
+    when /\Aself\.(\S+) that mixes base\.extend or base\.class_eval with a local variable or return\z/
+      ["フック `self.#{$1}` の中で、`base.extend`・`base.include`・`base.class_eval` とローカル変数・`return` を一緒に使う形はまだありません",
+       "ローカル変数を使う部分を、モジュールの関数に分けてください"]
+    when /\Ahook self\.included of (\S+) in a Struct or Data body\z/
+      ["`self.included` を持つモジュール `#{$1}` は、Struct と Data に include できません", "ふつうのクラスに include してください"]
+    when /\Ahook self\.(\S+) of (\S+) that includes or extends \S+ again\z/
+      ["フック `self.#{$1}` の中で、同じモジュール `#{$2}` をまた入れる形は読めません", nil]
+    when /\Alocal variable in a class body\z/
+      ["クラスの本体に直接書いたローカル変数はまだありません", "定数か、クラスの関数の中のローカル変数にしてください"]
     when /\Adefining self\.(\S+) in a class\z/
       ["クラスの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
     when /\Aclass function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in class (\S+)\z/
       ["クラスの中で同じ名前の関数・定数を2回定義する形はまだありません", "どちらかの名前を変えてください"]
-    when /\Ainstance variable in a class function\z/
-      ["クラスの関数（`def self.f`）ではインスタンス変数を使えません", "引数か定数で渡してください"]
     when /\A&block parameter in a class function\z/
       ["クラスの関数（`def self.f`）で `&blk` を受け取る形はまだありません", nil]
     when /\A(\S+) before its definition in the body\z/
@@ -240,8 +249,6 @@ module SpineleanHints
       ["モジュールの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
     when /\Amodule function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in module (\S+)\z/
       ["モジュールの中で同じ名前を2回定義する形はまだありません", "どちらかの名前を変えてください"]
-    when /\Ainstance variable in a module function\z/
-      ["モジュールの関数（`def self.f`）ではインスタンス変数を使えません", "引数か定数で渡してください"]
     when /\Aself\.(\S+) in a module function/
       ["モジュールの関数の中の `self.#{$1}` は、同じモジュールの関数だけ呼べます", nil]
     when /\Aconstant path /
@@ -356,12 +363,12 @@ module SpineleanHints
         line = lines.index { |l| l =~ /\A\s*def\s+#{Regexp.escape(name)}\b/ || l =~ /\A\s*attr_\w+.*:#{Regexp.escape(name)}\b/ }
         [c[:name], name, line && line + 1]
       end
-    end
+    end.uniq
   end
 
   # 同じファイルで2度定義したクラス（再オープン）の名前
   def reopened_classes(prog)
-    names = prog.select { _1[:t] == "class" }.map { _1[:name] }
+    names = prog.select { _1[:t] == "class" && !_1[:again] }.map { _1[:name] }
     names.select { names.count(_1) > 1 }.uniq
   end
 end

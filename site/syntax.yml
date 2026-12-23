@@ -207,10 +207,11 @@ chapters:
       class-member ::= method-def
         | 'def' 'self' '.' method-name [ '(' params ')' ] body 'end'
         | attr-decl
-        | 'include' constant-name
+        | ( 'include' | 'extend' ) constant-name { ',' constant-name }
         | 'private'
         | constant-name '=' expr
         | alias-decl
+        | expr
       attr-decl ::= ( 'attr_reader' | 'attr_writer' | 'attr_accessor' ) symbol-literal { ',' symbol-literal }
     text:
       en: >-
@@ -221,6 +222,12 @@ chapters:
         class defines `<=>`) and `Enumerable` (the class defines `each`). The superclass is a class defined earlier in the file
         or an exception class; an exception class body must be empty. A class whose instance variables are only written in
         `initialize` is a value object; otherwise its objects live on the heap.
+
+        Class functions are inherited, `extend M` adds the methods of `M` as class functions, and `super` calls the next one with the same
+        `self`. `@x` in a class function or directly in the body belongs to that class alone.
+        A class body may run code: a statement such as `register self`, and the hooks `self.inherited`, `self.method_added` and
+        `self.singleton_method_added`. Such a class becomes a sequence of definitions, each holding every member defined so far
+        (`ClassDef.again`), with the code to run between them, so the code sees only what Ruby has defined by then.
       ja: >-
         クラスの定義は [e:TopStmt.classDef] になります。インスタンスメソッドは `C#m` の名前でメソッド表に入り、レシーバを1つ目の引数に
         受け取ります。`attr_reader :x` は `@x` を返す `x`、`attr_writer :x` は `x=`、`attr_accessor` はその両方を定義します。
@@ -228,6 +235,12 @@ chapters:
         `include M` は前に定義したモジュールを混ぜ込みます（`Comparable` は `<=>` を、`Enumerable` は `each` をクラスが定義する）。
         上のクラスは、ファイルの中で前に定義したクラスか例外クラスで、例外クラスの本体は空にします。インスタンス変数を `initialize` の
         中でだけ書くクラスは値オブジェクトで、そうでなければオブジェクトはヒープに置きます。
+
+        クラスの関数は下のクラスに継承され、`extend M` は `M` のメソッドをクラスの関数として足します。`super` は同じ `self` で次の関数を呼びます。
+        クラスの関数の中や本体に直接書いた `@x` は、そのクラスだけのものです。
+        クラスの本体ではコードを動かせます（`register self` のような文と、フック `self.inherited`・`self.method_added`・
+        `self.singleton_method_added`）。そのクラスは、そこまでに定義したメンバーを全部持つ定義（`ClassDef.again`）の並びになり、動くコードを
+        その間に置きます。動くコードからは、Ruby と同じく、その時点までに定義したものだけが見えます。
     notes:
     - en: >-
         Nested classes, `class A::B`, reopening a user class, `private :m`, `protected`, `public` and class variables `@@x` have no AST of their own.
@@ -248,12 +261,16 @@ chapters:
     text:
       en: >-
         A module holds instance methods to be included in classes, module functions `def self.f` (called as `M.f`, read as the
-        receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances. Hooks that Ruby calls implicitly
-        (`def self.included`, `def self.inherited`, and so on) are refused, here and in classes.
+        receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances. The hooks `self.included(base)` and
+        `self.extended(base)` run right after `include M` and `extend M` in a class body; `base.extend(K)`, `base.include(K)` and
+        `base.class_eval do ... end` in them are read as if written in that class body. Other hooks (`self.prepended`,
+        `self.const_missing`, and so on) are refused, here and in classes.
       ja: >-
         モジュールは、クラスに include するインスタンスメソッドと、モジュールの関数 `def self.f`（`M.f` で呼ぶ。名前 `"M.f"` の
         レシーバなしの呼び出し [e:call] に読む）と、定数 `M::K` を持ちます。インスタンスは作りません。
-        Ruby が暗黙に呼ぶフック（`def self.included`・`def self.inherited` など）は、クラスの中でも読みません。
+        フック `self.included(base)`・`self.extended(base)` は、クラスの本体の `include M`・`extend M` のすぐ後に動きます。その中の
+        `base.extend(K)`・`base.include(K)`・`base.class_eval do ... end` は、そのクラスの本体に書いたのと同じに読みます。
+        ほかのフック（`self.prepended`・`self.const_missing` など）は、クラスの中でも読みません。
     prism: [ModuleNode]
   - id: records
     title: {en: Struct and Data, ja: Struct と Data}

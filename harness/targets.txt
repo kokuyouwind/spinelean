@@ -319,6 +319,7 @@ tests/programs/safe_nav.rb SafeNav
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
+tests/programs/shape_registry.rb ShapeRegistry
 tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
 tests/programs/slice_cons_raise.rb SliceConsRaise

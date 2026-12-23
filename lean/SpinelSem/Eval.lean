@@ -11993,7 +11993,10 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
         | [.str x], some fs => ret (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil)
         | [.str _], none => some (.inl (.error danglingError, st))
         | _, _ => none
-      else none
+      -- クラスの値 `k.f(...)`: メソッド表の `C.f`（クラスの関数）を、受け手なしで呼ぶ（docs/decisions/2026-12-23-class-hooks.md）
+      else match classValOf? v with
+        | some d => (ms.find? (d ++ "." ++ String.ofList (f.toList.drop 6))).map (fun m => .inr (m, args))
+        | none => none
 
 /-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
@@ -13133,6 +13136,62 @@ def toSEncodingE (mode : IntMode) (h : Heap) (v : Value) : Except Error Value :=
   | .str _ | .ref "String" _ => strEncodingE mode h "UTF-8" v
   | v => .error (.outOfModel s!"the encoding of to_s of an instance of {v.className}")
 
+/-! ### クラスの値の比較・`superclass`・`new`（docs/decisions/2026-12-23-class-hooks.md） -/
+
+/-- クラス `c` 自身の祖先（`C.ancestors`）。`classAncestorsH` はインスタンスの `is_a?` のためのもので、`Object` と `BasicObject` の
+上や、`Numeric`・`Time` の Comparable を持たない。 -/
+def classUps (h : Heap) (c : String) : List String :=
+  match c with
+  | "Object" => objectTail
+  | "BasicObject" => ["BasicObject"]
+  | "Numeric" => ["Numeric", "Comparable"] ++ objectTail
+  | "Time" => ["Time", "Comparable"] ++ objectTail
+  | "Class" => ["Class", "Module"] ++ objectTail
+  | c => classAncestorsH h c
+
+/-- クラス `a` とクラスかモジュール `b` の `<`・`<=`・`>`・`>=`・`<=>`（CRuby の `rb_class_inherited_p`）。継承の関係がなければ nil。
+`mod` は `b` がモジュールか（モジュールの祖先に `Object` は入らない）。 -/
+def classCmpE (h : Heap) (mod : Bool) (op a b : String) : Except Error Value :=
+  let r : Option Int :=
+    if a = b then some 0
+    else if (classUps h a).contains b then some (-1)
+    else if !mod && (classUps h b).contains a then some 1
+    else none
+  match op, r with
+  | "<=>", some n => .ok (.int n)
+  | "<", some n => .ok (.bool (n < 0))
+  | "<=", some n => .ok (.bool (n ≤ 0))
+  | ">", some n => .ok (.bool (0 < n))
+  | ">=", some n => .ok (.bool (0 ≤ n))
+  | _, none => .ok .nil
+  | op, _ => .error (.outOfModel s!"Class#{op} is not in the semantics")
+
+/-- `C.superclass`。Struct・Data のクラスは、間に名前のないクラスが入ることがある（`class C < Struct.new(:a)`）ので意味論の対象外。 -/
+def classSuperE (h : Heap) (c : String) : Except Error Value :=
+  if (structMembersH h c).isSome || ["Class", "Module", "Enumerator::ArithmeticSequence"].contains c then
+    .error (.outOfModel s!"superclass of {c}")
+  else if reservedClassNames.contains c || isExcClass c then
+    .ok (match (classUps h c).tail.filter (fun d => !(["Comparable", "Enumerable", "Kernel"].contains d)) with
+      | d :: _ => classVal d
+      | [] => .nil)
+  else .ok (classVal ((userParent h c).getD "Object"))
+
+/-- 組み込みのクラスの値の `new`（ユーザーのクラスは `convO` が initialize を呼ぶ）。例外クラスは `C.new`・`C.new(m)`、
+Array・Hash・String は引数なしだけ。`new` を持たないクラスは NoMethodError。 -/
+def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
+  if (classAncestorsH st.heap c).contains "Exception" && vs.length ≤ 1 then
+    match excMsg? c (vs.headD .nil) with
+    | some m => (.ok (.exc c m .nil), st)
+    | none => (.error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol"), st)
+  else
+    match c, vs with
+    | "Array", [] => allocO "Array" (.arr []) st
+    | "Hash", [] => allocO "Hash" (.hash [] .nil 0) st
+    | "String", [] => allocO "String" (.strBuf "") st
+    | "Integer", _ | "Float", _ | "Symbol", _ | "NilClass", _ | "TrueClass", _ | "FalseClass", _ =>
+      (.error (.exc "NoMethodError" s!"undefined method 'new' for class {c}"), st)
+    | _, _ => (.error (.outOfModel s!"new of the class value {c} with {vs.length} argument(s)"), st)
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -13161,6 +13220,29 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     match classValOf? k with
     | some c => (.ok (.bool (classCaseEq st.heap c v)), st)
     | none => (.error danglingError, st)
+  -- docs/decisions/2026-12-23-class-hooks.md: クラスの値の比較（右辺がモジュールの名前なら `%class_cmp_mod`）・`superclass`・`new`
+  | "%conv", [.str "%class_cmp", .str op, k, w] =>
+    match classValOf? k, classValOf? w with
+    | some a, some b => liftE st (classCmpE st.heap false op a b)
+    | some _, none =>
+      if op = "<=>" then (.ok .nil, st) else (.error (.exc "TypeError" "compared with non class/module"), st)
+    | none, _ => (.error (.outOfModel s!"{op} of a value that is not a class with a class"), st)
+  | "%conv", [.str "%class_cmp_mod", .str op, k, .str m] =>
+    match classValOf? k with
+    | some a => liftE st (classCmpE st.heap true op a m)
+    | none => (.error (.outOfModel s!"{op} of a value that is not a class with a module"), st)
+  | "%conv", [.str "%class_include", k, .str m] =>
+    match classValOf? k with
+    | some a => (.ok (.bool ((classUps st.heap a).contains m)), st)
+    | none => (.error (.outOfModel "include? of a value that is not a class with a module"), st)
+  | "%conv", [.str "%class_super", k] =>
+    match classValOf? k with
+    | some a => liftE st (classSuperE st.heap a)
+    | none => (.error (.outOfModel "superclass of a value that is not a class"), st)
+  | "%conv", .str "%class_new" :: k :: args =>
+    match classValOf? k with
+    | some c => classNewO c args st
+    | none => (.error (.outOfModel "new of a value that is not a class"), st)
   | "%conv", [.str "%same", v, w] =>
     match sameObj? v w with
     | some b => (.ok (.bool b), st)
@@ -13328,6 +13410,17 @@ def convKind : String → Option (String × Bool)
   | "Float?" => some ("Float", false)
   | _ => none
 
+/-- `nil.%conv("%class_new", k, ...)` の k がユーザーのクラス（Struct・Data・include したものも）の値なら、クラスの名前と引数
+（docs/decisions/2026-12-23-class-hooks.md）。組み込みのクラスは `classNewO`。 -/
+@[simp] def classNewUser? (h : Heap) : List Value → Option (String × List Value)
+  | .str "%class_new" :: k :: args =>
+    match classValOf? k with
+    | some c =>
+      if reservedClassNames.contains c || (classAncestorsH h c).contains "Exception" || c.toList.contains ':' || ["Regexp", "MatchData", "Encoding"].contains c then none
+      else some (c, args)
+    | none => none
+  | _ => none
+
 /-- `nil.%conv(k, v, ...)`: ユーザーのクラスのオブジェクトは `userConvO`、Integer の Range と Hash の `Array(v)` は `to_a`、
 ほかは `nilConvO`。 -/
 def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (vs : List Value) (st : St) :
@@ -13339,7 +13432,11 @@ def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value
     | _, _ =>
       match convToARecv vs with
       | some r => inv (methodKey r.className "to_a") [r] st
-      | none => nilConvO mode "%conv" vs st
+      | none =>
+        -- クラスの値の `new` は、`C.new(...)`（`Expr.new`）と同じく initialize を呼ぶ
+        match classNewUser? st.heap vs with
+        | some (c, ws) => inv (ctorName c) (.obj c [] :: ws) st
+        | none => nilConvO mode "%conv" vs st
   | _ => nilConvO mode "%conv" vs st
 
 /-- 単項の `-x`。書き換えできる String は、いまの中身の書き換えのない String（`String#-@` は凍結して重複をなくした文字列を返す。
@@ -15397,7 +15494,10 @@ def raiseVE : Value → Except Error Value
   | .str m => .error (.exc "RuntimeError" m)
   | .exc c m r => .error (.exc c m r)
   | .ref "String" _ => .error (strRefPure "raise")
-  -- 変数などに入れた例外クラス（`raise klass`）
+  -- 変数などに入れた例外クラス（`raise klass`）。メッセージはクラスの名前
+  | .obj "Class" [("@name", .str n)] =>
+    if isExcClass n then .error (.exc n n)
+    else .error (.outOfModel "raise with a class that is not a built-in exception class")
   | .obj "Class" _ => .error (.outOfModel "raise with a class that is not written as a constant")
   | _ => .error (.exc "TypeError" "exception class/object expected")
 
@@ -15950,7 +16050,10 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
   if openableClasses.contains cd.name then
     cd.parent.isNone && cd.includes.isEmpty && !cd.isModule && cd.smethods.isEmpty && cd.members.all (ClassMember.openOk cd.name) else
   isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
-    !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
+    !(reservedClassNames.contains cd.name) &&
+    -- 本体の続き（`again`）は、前に定義したふつうのクラスだけ
+    (if cd.again then (ms.find? (ctorName cd.name)).isSome && !cd.isModule && cd.struct.isNone
+     else (ms.find? (ctorName cd.name)).isNone) &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
     -- モジュールと同じ名前は使わない
     (ms.find? (modMarker cd.name)).isNone &&
@@ -16206,8 +16309,19 @@ def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
         ms.filterMap (MethodDef.inheritTo p cd.name)
       if cd.mutable || cd.inclMutates ms then all.map (MethodDef.allocFirst cd.name) else all
 
+/-- 本体の続き（`ClassDef.again`）を実行したときの状態: include したモジュールの印を、いまの並びに置き換える（なければ置く）。 -/
+def ClassDef.registerAgain (cd : ClassDef) (st : St) : St :=
+  let own : HeapObj → Bool
+    | .incl c _ => c == cd.name
+    | _ => false
+  if cd.includes.isEmpty then st
+  else if st.heap.any own then
+    { st with heap := st.heap.map (fun o => if own o then .incl cd.name cd.includes.reverse else o) }
+  else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
+
 /-- クラスの定義を実行したときの状態: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
 def ClassDef.register (cd : ClassDef) (st : St) : St :=
+  if cd.again then cd.registerAgain st else
   -- include したモジュールの印 `HeapObj.incl C Ms`（include がなければ置かない）
   let st := if cd.includes.isEmpty then st else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
   -- Struct のクラスは印 `HeapObj.strct C xs`（Data のクラスは `HeapObj.dataC C xs`）
