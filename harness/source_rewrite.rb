@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "core_methods"
+require_relative "fresh_strings"
 
 # 意味論の AST に直接の形がない書き方を、同じに動く spinelean の Ruby に書き換える（docs/decisions/2026-12-23-source-rewrite.md）。
 # 文面から文面への変換で、SpinelAst.program が、そのままでは読めなかったファイルにだけ使う。行の数は変えない（知らせる行番号がずれないように）。
@@ -10,6 +11,7 @@ require_relative "core_methods"
 #
 # 書き換えるもの（クラスごとの説明と、決定の記録の表を見る）:
 #   LibraryPass    `require` するライブラリ（source_rewrite_libraries.rb）
+#   InputPass      標準入力と ENV（source_rewrite_input.rb）
 #   HookPass       `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
 #   NamespacePass  クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
 #   ReopenPass     同じファイルで開き直したクラス・モジュール（同上）
@@ -1156,11 +1158,12 @@ end
 
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_libraries"
+require_relative "source_rewrite_input"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
 
 module SourceRewrite
-  PASSES = [LibraryPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

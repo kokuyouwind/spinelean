@@ -34,8 +34,8 @@ require_relative "runners"
 require_relative "spinelean_hints"
 
 # strip_cr: 比べる前に、出力と期待する出力の行末の \r を落とす（Spinel の Makefile のテストと同じ比べ方。`sed 's/\r$//'`）
-# args: 起動のときに渡す引数
-Case = Struct.new(:name, :source, :expected, :spec_diff, :strip_cr, :args, keyword_init: true)
+# input: 起動したときの外の入力（harness/program_input.rb）
+Case = Struct.new(:name, :source, :expected, :spec_diff, :strip_cr, :input, keyword_init: true)
 Outcome = Struct.new(:name, :kind, :reason, keyword_init: true)
 
 KINDS = {
@@ -56,6 +56,9 @@ module Corpus
     "typed_hash_store_refuses_foreign_kind.rb" => "Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）",
   }.freeze
 
+  # 期待する出力を作ったときの環境変数は分からないので、どこにでもあるものだけがあることにする
+  TEST_ENV = { "HOME" => "/home/user", "PATH" => "/usr/bin:/bin" }.freeze
+
   def spinel
     dir = ENV["SPINEL_TESTS"] || File.join(File.dirname(File.dirname(SPINEL)), "test")
     # promote_*.rb は `--int-overflow=promote` で動かしたときの出力を期待する。Spinel の Makefile も既定のモードでは動かさない
@@ -65,9 +68,10 @@ module Corpus
       src = File.read(f)
       name = File.basename(f)
       not_cruby = src.b[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
-      # 引数を渡して起動するテスト。Spinel の mk/test.mk と同じく空白で分ける（docs/decisions/2026-12-23-argv-args.md）
-      args = File.exist?("#{f}.args") ? File.read("#{f}.args").split : []
-      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true, args:)
+      # 引数か標準入力を渡して起動するテスト。引数は Spinel の mk/test.mk と同じく空白で分ける（docs/decisions/2026-12-23-argv-args.md）
+      side = ->(ext) { File.exist?("#{f}.#{ext}") ? File.read("#{f}.#{ext}") : "" }
+      input = ProgramInput.new(args: side["args"].split, stdin: side["stdin"], env: TEST_ENV)
+      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true, input:)
     end
     [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
   end
@@ -133,7 +137,7 @@ end
 
 def classify(c, mode, fuel_timeout)
   prog, reserved, problem = begin
-    prog = SpinelAst.with_argv(SpinelAst.program(c.source, c.name), c.args || [])
+    prog = SpinelAst.with_input(SpinelAst.program(c.source, c.name), c.input || ProgramInput.new)
     [prog, SpineleanHints.reserved_members(c.source, prog), nil]
   rescue SpinelAst::Unsupported, SystemStackError
     [nil, nil, first_problem(c)]

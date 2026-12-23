@@ -173,7 +173,7 @@ Beyond small examples like Fibonacci and Sieve, spinelean has been used to prove
 
 ## Scope & Coverage
 
-The supported Ruby subset is growing toward covering the Ruby syntax that Spinel supports (see [`docs/roadmap.en.md`](docs/roadmap.en.md)). Regular expressions, StringIO, `Mutex` / `Queue`, and `Marshal` are in the semantics. For programs that use `ARGV`, theorems can cover any list of arguments. Other outside input (`gets`, `ENV`, `File`, and `system`) and threads are not in yet, and metaprogramming beyond `respond_to?`, `__send__`, and `method(:name)` is out of scope.
+The supported Ruby subset is growing toward covering the Ruby syntax that Spinel supports (see [`docs/roadmap.en.md`](docs/roadmap.en.md)). Regular expressions, StringIO, `Mutex` / `Queue`, and `Marshal` are in the semantics. For programs that use `ARGV`, standard input (`gets` and others), or `ENV`, theorems can cover any input. Other outside input (`File` and `system`) and threads are not in yet, and metaprogramming beyond `respond_to?`, `__send__`, and `method(:name)` is out of scope.
 
 Progress is tracked mechanically by `make coverage` against uncurated upstream test suites (Spinel's test suite and CRuby's `bootstraptest`), recording passing counts and top unsupported reasons in [`docs/coverage/`](docs/coverage/) (Japanese):
 

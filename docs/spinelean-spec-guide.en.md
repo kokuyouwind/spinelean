@@ -184,6 +184,19 @@ The whole program becomes `<Module>.programWith args`, a function of the argumen
 
 If you pass `ARGV` to a method, as in `puts total(ARGV)`, you can use the method's specification (which holds for any array of strings) as it is.
 
+### Runs with standard input and environment variables
+
+For a program that uses standard input (`gets`, `$stdin`, and others) or `ENV`, register the file with `--input` (`bin/spinelean add FILE.rb Module --input`). Use this option also when the program uses `ARGV` together with them.
+The whole program becomes `<Module>.programWith input`, where `input` is a `ProgramInput` with the fields `args`, `stdin`, and `env` (`lean/SpinelSem/Input.lean`).
+Examples: `Specs/StdinStripComments.lean` (standard input) and `Specs/EnvGreeting.lean` (environment variables). The shortest one is `tests/spinelean_add/SpineleanInput.hand.lean`.
+
+- `InputOk m i`: the assumption about the input. `gets` reads files when there are arguments, so a program that uses `gets` needs `i.args = []`.
+- `inputOutput m i`: the result of the whole program as a function of the input. Write the lines of standard input as `inputLines i.stdin`, and the value of an environment variable as `envGet i.env "NAME"`.
+- `program_output_input`: the output of the whole program for any input. Step over the statement that sets the lines with `denote_strsSet_seq`, and the one that sets the environment variables with `denote_envSet_seq`. For `ENV["A"]`, `ENV.key?("A")`, and `ENV.fetch("A", v)`, use `denote_const_hash` and then `env_get_run`, `env_key_run`, or `env_fetch_run` (`lean/SpinelSem/InputLemmas.lean`).
+- `input_ok_examples`: a run without input, and the inputs on the `# input: {"stdin": "a\n", "env": {"A": "1"}}` lines at the top of the Ruby file, satisfy the assumption.
+
+In the generated code, `gets` is `shift` on `STDIN`, the array of lines not read yet. Prove the specification of `while (line = gets)` by induction on the remaining lines (`Specs/StdinStripComments.lean`).
+
 ## 5. When the scaffold cannot be generated
 
 If any of the following applies, the command does not generate per-statement specifications. It generates only the statement about the output of the whole program. (`bin/spinelean add` prints the reason. Write the proof by hand.)

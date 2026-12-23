@@ -200,9 +200,9 @@ end
 
 AST_LOCK = Mutex.new
 
-def semantics(src, name)
+def semantics(src, name, input)
   prog, problem = AST_LOCK.synchronize do
-    [SpinelAst.program(src, name), nil]
+    [SpinelAst.with_input(SpinelAst.program(src, name), input), nil]
   rescue SpinelAst::Unsupported
     [nil, SpinelAst.problems(src, name).first.to_s]
   end
@@ -217,15 +217,16 @@ end
 def run_probe(pr, name)
   path = File.join(WORK, "#{name}.rb")
   File.write(path, pr.src)
-  c = run_cruby(path, timeout: 20)
-  s = run_spinel(path, File.join(WORK, "bin"), timeout: 60)
+  input = ProgramInput.lines(path).first
+  c = run_cruby(path, input:, timeout: 20)
+  s = run_spinel(path, File.join(WORK, "bin"), input:, timeout: 60)
   norm = ->(o) { o.to_s.gsub(/0x\h+/, "0x") }
   pr.cruby = c.status.zero? && c.exc.nil? ? c.stdout : nil
   pr.spinel_ok = pr.cruby && norm.(s.stdout) == norm.(c.stdout) && s.status == c.status
   pr.sem = { spinel: s.exc.to_s.sub(/\ASpinelCompileError: /, "コンパイルできない: ").strip }
   return unless pr.spinel_ok
 
-  pr.sem = semantics(pr.src, "#{name}.rb")
+  pr.sem = semantics(pr.src, "#{name}.rb", input)
   pr.sem_ok = pr.sem[:out] == c.stdout && pr.sem[:exc].nil?
 end
 

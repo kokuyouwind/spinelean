@@ -47,6 +47,9 @@ unless tables.empty?
   abort "source-rewrite-check: 書き換えの表が CRuby と一致しません"
 end
 
+# 標準入力と ENV の書き換え（harness/source_rewrite_input.rb）が読む、起動したときの入力。意味論では harness/ast.rb が定数に置く
+INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
+
 files = ARGV.dup
 if files.empty?
   dirs = [File.join(ROOT_DIR, "tests/programs")]
@@ -59,7 +62,8 @@ def run(dir, path, src)
   sub = Dir.mktmpdir(nil, dir)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil }, "timeout", "-k", "1", "10", RUBY, "-W0", File.basename(path), chdir: sub, stdin_data: "", binmode: true)
+  input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, "-W0", *(["-r", INPUT_PRELUDE] if src.b.include?("__sr_stdin") || src.b.include?("__sr_env")), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
   return nil if [124, 137].include?(st.exitstatus)
 
   [out, st.exitstatus || st.termsig, err.lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]

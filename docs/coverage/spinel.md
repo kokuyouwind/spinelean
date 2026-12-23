@@ -4,26 +4,26 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 3400 | 20.1% |
+| 一致 | 3418 | 20.2% |
 | 不一致 | 3 | 0.0% |
 | 仕様差 | 8 | 0.0% |
 | fuel 切れ | 34 | 0.2% |
-| 意味論の対象外 | 1829 | 10.8% |
-| 読めない | 11647 | 68.8% |
+| 意味論の対象外 | 1835 | 10.8% |
+| 読めない | 11623 | 68.7% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 627 |
-| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです | 589 |
-| block on a constant | 420 |
+| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 629 |
+| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです | 593 |
+| block on a constant | 429 |
 | `Object` は Ruby の組み込みの名前なので、クラス名にできません | 249 |
 | `super` は、継承したクラスのメソッドの中でだけ書けます | 248 |
 | argument Prism::KeywordHashNode | 238 |
 | 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 220 |
-| クラスに使えないメソッド名 | 211 |
+| クラスに使えないメソッド名 | 212 |
 | 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 165 |
 | argument Prism::SplatNode | 157 |
 | 組み込みメソッド `method` は spinelean の Ruby にありません | 143 |
@@ -37,13 +37,13 @@
 | 理由 | 件数 |
 | --- | ---: |
 | a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 83 |
-| String#<< with N argument | 61 |
+| String#<< with N argument | 62 |
 | passing a Proc with & to Array#map | 50 |
 | Array#[] with N argument | 36 |
 | Array#[]= with N argument | 35 |
 | self outside an instance method | 35 |
 | a range whose ends are not both Integer or Float or String | 34 |
-| equal? of values whose identity is not in the semantics | 33 |
+| equal? of values whose identity is not in the semantics | 34 |
 | passing a Proc with & to a method without a &block parameter | 29 |
 | frozen? of a String without identity | 28 |
 | String#[] with N argument | 24 |

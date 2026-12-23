@@ -172,6 +172,8 @@ import SpinelSem.HashSliceMutLemmas
 import SpinelSem.InfRangeFuelLemmas
 import SpinelSem.InfRangeStepLemmas
 import SpinelSem.InjectBreakLemmas
+import SpinelSem.Input
+import SpinelSem.InputLemmas
 import SpinelSem.InspectLemmas
 import SpinelSem.IntBitLemmas
 import SpinelSem.IntBitOps

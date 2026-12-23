@@ -65,6 +65,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── float_step_check.rb  # 段階47: Float の step のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── arith_seq_check.rb   # 段階81: ブロックなしの step（ArithmeticSequence）のランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── argv_check.rb        # ランダムな引数を渡して起動したときの ARGV の差分テスト（CRuby・Spinel・意味論）
+│   ├── input_check.rb       # ランダムな標準入力と環境変数で起動したときの差分テスト（CRuby・Spinel・意味論。make check の input-check）
+│   ├── program_input.rb     # 起動するときの入力（引数・標準入力・環境変数）と、テストの先頭の `# argv:`・`# input:` の行の読み方
 │   ├── exc_cause_check.rb   # `$!`・cause・引数のない raise の読み替えのランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── freeze_check.rb      # freeze・frozen? のランダムな差分テスト（CRuby・Spinel・意味論。make check の freeze-check）
 │   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
@@ -76,6 +78,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite.rb    # 意味論の AST に形がない書き方（キーワード引数など）を、読む前に、同じに動く spinelean の Ruby の文面に書き換える（信頼する基盤。ast.rb が呼ぶ。docs/decisions/2026-12-23-source-rewrite.md）
 │   ├── source_rewrite_operators.rb / source_rewrite_libraries.rb # 上の続き。クラスが定義する演算子・to_s と、`require` するライブラリの書き換え（docs/decisions/2026-12-23-library-rewrite.md）
 │   ├── source_rewrite_namespaces.rb / source_rewrite_modules.rb # 上の続き。入れ子のクラス・モジュール、開き直し、モジュールの include・extend・module_function などの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
+│   ├── source_rewrite_input.rb # 上の続き。標準入力（gets など）と ENV を、行の配列と Hash の読み書きにする書き換え（docs/decisions/2026-12-23-stdin-env.md。source_rewrite_input_prelude.rb は検査用の定義）
 │   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gemspec の files にも並べる）
 │   ├── source_rewrite_check.rb # 上の書き換えの前後が CRuby で同じに動くかを、tests/programs と Spinel のテストで確かめる（make check では 10 本に1本。書き換えを変えたら引数なしで全部流す）
 │   ├── site.rb              # GitHub Pages の HTML（対応状況・文法・意味論）を build/site/ に作る（make site。公開は .github/workflows/pages.yml。docs/decisions/2026-12-16-github-pages.md）
