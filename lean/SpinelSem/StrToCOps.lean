@@ -1,6 +1,5 @@
-import SpinelSem.StrToROps
 import SpinelSem.FloatParseOps
-import SpinelSem.StrEditOps
+import SpinelSem.StrToROps
 
 /-!
 # `String#to_c` の文字列の読み取り

@@ -1,8 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrRangeSliceConsWiEwo
-import SpinelSem.SymConstLemmas
 import SpinelSem.Specs.ArrRangeSliceConsEwoMemo
-import SpinelSem.Specs.ArrRangeSliceConsWi0
 
 /-!
 # tests/programs/arr_range_slice_cons_wi_ewo.rb の定理
@@ -35,7 +33,6 @@ open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (cntPos cntPos_succ breakCn
 open SpinelSem.Specs.ArrHashSliceConsFindBreak (arrIndex_window_zero arrIndex_sliceAt_zero)
 open SpinelSem.Specs.RangeSliceConsAllNoneBreak (sliceHead arrIndex_sliceAt_range_zero)
 open SpinelSem.Specs.ArrRangeSliceConsEwoMemo (ewoRF_get memoVals memoVals_succ memoVals_length arrIndex_window_one)
-open SpinelSem.Specs.ArrRangeSliceConsWi0 (wiR_get)
 
 /-- arr_range_slice_cons_wi_ewo.rb のメソッド表。 -/
 def ewMs : Methods := [ArrRangeSliceConsWiEwo.«slice_wi_ewo_collect», ArrRangeSliceConsWiEwo.«cons_ewi_ewo_count_up»,

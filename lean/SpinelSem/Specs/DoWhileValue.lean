@@ -1,8 +1,9 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.DoWhileValue
+import SpinelSem.BlockCtlLemmas
 import SpinelSem.DoWhileNextLemmas
+import SpinelSem.FromRuby.DoWhileValue
+import SpinelSem.RangeLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.WhileNextLemmas
-import SpinelSem.StringLemmas
 
 /-!
 # tests/programs/do_while_value.rb の定理

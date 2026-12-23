@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # Complex の arg・abs と `**` の部品の補題

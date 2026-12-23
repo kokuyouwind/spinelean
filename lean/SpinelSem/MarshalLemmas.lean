@@ -1,5 +1,4 @@
-import SpinelSem.MarshalOps
-import SpinelSem.RubyM
+import SpinelSem.EvalEqns
 
 /-!
 # Marshal のバイトの並びの補題

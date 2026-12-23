@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Palindrome
-import SpinelSem.StringLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.StrUtf8Lemmas
 
 /-!

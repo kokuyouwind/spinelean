@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # 組み込みの例外クラスの new と、例外のオブジェクトのメソッド

@@ -1,7 +1,6 @@
-import SpinelSem.EnumrTwoCountLemmas
-import SpinelSem.UniqEnumLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.TmpWriteProtocol
+import SpinelSem.UniqEnumLemmas
 
 /-!
 # 値を2つ渡す Enumerator の `uniq`

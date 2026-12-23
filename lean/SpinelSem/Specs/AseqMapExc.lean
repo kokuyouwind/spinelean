@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.AseqMapExc
+import SpinelSem.AseqSelfLemmas
 import SpinelSem.MapExcLemmas
 import SpinelSem.Specs.EnumRangeSelf
 

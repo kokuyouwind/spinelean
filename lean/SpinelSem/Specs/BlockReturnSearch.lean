@@ -1,7 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.BlockReturnSearch
-import SpinelSem.BlockReturnLemmas
 import SpinelSem.BlockCtlLemmas
+import SpinelSem.BlockReturnLemmas
+import SpinelSem.FromRuby.BlockReturnSearch
+import SpinelSem.ProcLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/block_return_search.rb の定理

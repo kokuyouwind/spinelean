@@ -1,4 +1,4 @@
-import SpinelSem.FloatPowLemmas
+import SpinelSem.FloatMoreLemmas
 
 /-!
 # Math の sqrt・exp・log・log2 の補題

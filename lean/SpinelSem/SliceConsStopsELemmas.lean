@@ -1,4 +1,5 @@
-import SpinelSem.EwiStopsLemmas
+import SpinelSem.EnumrConsNextLemmas
+import SpinelSem.EnumrRevSrcLemmas
 
 /-!
 # Enumerator の `each_slice`・`each_cons` を例外で抜けてよい形に広げる

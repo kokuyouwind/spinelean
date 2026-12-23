@@ -1,4 +1,4 @@
-import SpinelSem.HashLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # Hash の `each` の途中で組が消える繰り返しの補題

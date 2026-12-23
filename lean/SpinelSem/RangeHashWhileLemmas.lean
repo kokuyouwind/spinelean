@@ -1,5 +1,5 @@
 import SpinelSem.DropWhileLemmas
-import SpinelSem.FindIndexValLemmas
+import SpinelSem.PredIndexLemmas
 
 /-!
 # 組み込みの Range・Hash の `take_while`・`drop_while` と、Range の `find_index(obj)`

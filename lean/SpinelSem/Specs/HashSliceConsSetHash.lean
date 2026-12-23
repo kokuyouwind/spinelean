@@ -1,9 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsSetHash
-import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashSliceConsContentsLemmas
-import SpinelSem.ArrFindLemmas
-import SpinelSem.ExcLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/hash_slice_cons_set_hash.rb の定理

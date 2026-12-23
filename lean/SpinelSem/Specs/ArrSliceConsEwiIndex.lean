@@ -1,6 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrSliceConsEwiIndex
-import SpinelSem.Specs.ArrRangeSliceConsWiOffFind
+import SpinelSem.Specs.ArrRangeSliceConsWi0
 
 /-!
 # tests/programs/arr_slice_cons_ewi_index.rb の定理

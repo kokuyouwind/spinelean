@@ -1,6 +1,5 @@
-import SpinelSem.FloatEndlessStepLemmas
-import SpinelSem.FloatStepLimitLemmas
 import SpinelSem.FloatRangeMoreLemmas
+import SpinelSem.FloatStepLimitLemmas
 
 /-!
 # 終わりが Float の無限大の Range の `step`

@@ -1,8 +1,6 @@
 import SpinelSem.ArgvLemmas
-import SpinelSem.BuiltinLemmas
 import SpinelSem.HashLemmas
 import SpinelSem.Input
-import SpinelSem.ShiftUniqLemmas
 import SpinelSem.StrEditLemmas
 
 /-!

@@ -1,4 +1,4 @@
-import SpinelSem.HeapLemmas
+import SpinelSem.StringLemmas
 
 /-!
 # ユーザーのクラスの `<=>` を使う Array の `sort` の補題

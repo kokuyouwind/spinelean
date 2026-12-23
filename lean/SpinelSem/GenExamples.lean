@@ -1,4 +1,3 @@
-import SpinelSem.GenProof
 import SpinelSem.GenRangeError
 
 namespace SpinelSem.DSL.Examples

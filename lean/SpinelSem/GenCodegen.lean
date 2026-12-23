@@ -1,5 +1,4 @@
 import SpinelSem.GenDSL
-import SpinelSem.Codegen
 
 namespace SpinelSem.DSL
 

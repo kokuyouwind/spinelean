@@ -1,6 +1,5 @@
-import SpinelSem.Eval
-import SpinelSem.StrQueryLemmas
 import SpinelSem.BuiltinLemmas
+import SpinelSem.StrQueryLemmas
 
 /-!
 # Unicode の大文字・小文字の補題

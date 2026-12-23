@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwiConsWiEwoCarry
 import SpinelSem.ArrEwiConsWiEwoCarryLemmas
-import SpinelSem.Specs.EwiConsEwoCarry
+import SpinelSem.Specs.EwiConsCarryMemo
 
 /-!
 # tests/programs/ewi_cons_wi_ewo_carry.rb の定理

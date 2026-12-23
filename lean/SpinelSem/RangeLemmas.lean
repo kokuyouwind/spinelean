@@ -1,5 +1,4 @@
 import SpinelSem.LogicLemmas
-import SpinelSem.HeapLemmas
 
 namespace SpinelSem
 

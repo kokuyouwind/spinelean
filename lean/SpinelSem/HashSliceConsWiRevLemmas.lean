@@ -1,6 +1,5 @@
+import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.HashEnumRevLemmas
-import SpinelSem.RangeSliceConsEnumrLemmas
-import SpinelSem.TmpWriteProtocol
 
 /-!
 # Hash から直接作った `each_slice`・`each_cons` の Enumerator と、その `with_index(o).reverse_each`

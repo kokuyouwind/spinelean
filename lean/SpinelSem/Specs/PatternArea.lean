@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.PatternArea
 import SpinelSem.PatternMatchLemmas
+import SpinelSem.SpecSupport
+import SpinelSem.SymConstLemmas
 
 /-!
 # tests/programs/pattern_area.rb の定理

@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArrConsEnumr
 import SpinelSem.ArrConsEnumrLemmas
+import SpinelSem.EnumrSizeLemmas
+import SpinelSem.FromRuby.ArrConsEnumr
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/arr_cons_enumr.rb の定理

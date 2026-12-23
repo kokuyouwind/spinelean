@@ -1,4 +1,5 @@
-import SpinelSem.HashSliceConsDirectLemmas
+import SpinelSem.ArrFindLemmas
+import SpinelSem.BuiltinLemmas
 
 /-!
 # 配列を `each` で回し、内のブロックが外の配列に積み、`break` で抜ける形

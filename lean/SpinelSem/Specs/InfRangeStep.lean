@@ -1,6 +1,5 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.InfRangeStep
-import SpinelSem.InfRangeStepLemmas
 import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.Specs.InfRangeHit
 

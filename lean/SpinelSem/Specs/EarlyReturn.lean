@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
+import SpinelSem.BlockCtlLemmas
 import SpinelSem.FromRuby.EarlyReturn
 import SpinelSem.ReturnLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/early_return.rb の定理

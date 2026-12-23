@@ -1,6 +1,5 @@
 import SpinelSem.ChunkKeyIndexLemmas
 import SpinelSem.DropWhileLemmas
-import SpinelSem.SliceMapLemmas
 
 /-!
 # 予約された Symbol のキーの例外を `reject`・`each_with_index`・`take_while`・`drop_while` へ、`chunk_while`・`slice_when` の `each_with_index`

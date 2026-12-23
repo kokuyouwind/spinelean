@@ -1,7 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrHashSliceConsCountIndexBreak
-import SpinelSem.Specs.ArrHashSliceConsAllNoneBreak
 import SpinelSem.EnumrFindIndexBreakLemmas
+import SpinelSem.EnumrOneCountLemmas
+import SpinelSem.Specs.ArrHashSliceConsAnyBreak
 
 /-!
 # tests/programs/arr_hash_slice_cons_count_index_break.rb の定理

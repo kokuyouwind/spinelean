@@ -1,4 +1,4 @@
-import SpinelSem.HeapLemmas
+import SpinelSem.StringLemmas
 import Lean.Elab.Tactic.Basic
 import Lean.Meta.Tactic.AuxLemma
 

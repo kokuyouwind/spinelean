@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EnumeratorRevSrcNextSpec
-import SpinelSem.EnumrRevSrcLemmas
 import SpinelSem.EwiStopsLemmas
+import SpinelSem.FromRuby.EnumeratorRevSrcNextSpec
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/enumerator_rev_src_next_spec.rb の定理

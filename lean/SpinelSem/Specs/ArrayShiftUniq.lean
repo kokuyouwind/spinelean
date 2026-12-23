@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrayShiftUniq
 import SpinelSem.ShiftUniqLemmas
-import SpinelSem.LogicLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/array_shift_uniq.rb の定理

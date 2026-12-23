@@ -1,6 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ChunkRaise
-import SpinelSem.TakeWhileErrLemmas
+import SpinelSem.ChunkKeyIndexLemmas
 import SpinelSem.Specs.EndlessTake
 
 /-!

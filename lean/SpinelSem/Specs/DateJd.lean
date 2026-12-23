@@ -1,8 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.DateJd
-import SpinelSem.LogicLemmas
-import SpinelSem.HeapLemmas
 import SpinelSem.RangeLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/date_jd.rb の定理

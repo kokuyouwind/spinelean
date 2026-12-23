@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.WiEachStops
+import SpinelSem.SpecSupport
 import SpinelSem.WiEachStopsLemmas
-import SpinelSem.ExcLemmas
 
 /-!
 # tests/programs/wi_each_stops.rb の定理

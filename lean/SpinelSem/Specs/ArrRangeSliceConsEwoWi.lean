@@ -1,6 +1,5 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrRangeSliceConsEwoWi
-import SpinelSem.SymConstLemmas
 import SpinelSem.Specs.ArrRangeSliceConsEwoMemo
 import SpinelSem.Specs.ArrRangeSliceConsWi0
 

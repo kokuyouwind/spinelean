@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EnumrAllNoneBreak
 import SpinelSem.Specs.EnumrTwoApply
-import SpinelSem.Specs.HashEwoAnyBreak
+import SpinelSem.Specs.HashEwoPredRaise
 
 /-!
 # tests/programs/enumr_all_none_break.rb の定理

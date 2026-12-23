@@ -1,5 +1,5 @@
-import SpinelSem.StructLemmas
-import SpinelSem.ObjectLemmas
+import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # Data（と Struct）のオブジェクトを作る仕様の証明の補題

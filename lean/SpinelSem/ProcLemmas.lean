@@ -1,4 +1,4 @@
-import SpinelSem.BlockCtlLemmas
+import SpinelSem.HeapLemmas
 
 /-!
 # Proc の仕様の証明の補題

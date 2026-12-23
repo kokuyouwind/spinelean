@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ExceptionCauseMessage
 import SpinelSem.ErrinfoLemmas
+import SpinelSem.ExcLemmas
+import SpinelSem.FromRuby.ExceptionCauseMessage
+import SpinelSem.SpecSupport
 import SpinelSem.StrUtf8Lemmas
 
 /-!

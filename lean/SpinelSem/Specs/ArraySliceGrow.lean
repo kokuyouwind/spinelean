@@ -1,8 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArraySliceGrow
 import SpinelSem.ArrSliceGrowLemmas
-import SpinelSem.ElemsEachPushLemmas
+import SpinelSem.BuiltinLemmas
+import SpinelSem.FromRuby.ArraySliceGrow
 import SpinelSem.RangeHashFindLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/array_slice_grow.rb の定理

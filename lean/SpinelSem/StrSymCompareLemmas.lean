@@ -1,4 +1,3 @@
-import SpinelSem.MutStrArrayLemmas
 import SpinelSem.BlockSplatLemmas
 
 /-!

@@ -1,13 +1,9 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.IntDigitsOpen
 import SpinelSem.ExcLemmas
-import SpinelSem.HeapLemmas
+import SpinelSem.FromRuby.IntDigitsOpen
 import SpinelSem.IntBitLemmas
 import SpinelSem.IntQueryLemmas
-import SpinelSem.ObjectLemmas
-import SpinelSem.RangeLemmas
 import SpinelSem.ReturnLemmas
-import SpinelSem.StringLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/int_digits_open.rb の定理

@@ -1,6 +1,4 @@
 import SpinelSem.ShiftUniqLemmas
-import SpinelSem.RangeHashFindLemmas
-import SpinelSem.EnumMoreLemmas
 
 /-!
 # 状態を変えるブロックを渡す Range・Hash・include Enumerable の `uniq`

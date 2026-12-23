@@ -1,6 +1,3 @@
-import SpinelSem.ArrFindLemmas
-import SpinelSem.EnumMoreLemmas
-import SpinelSem.NumMixLemmas
 import SpinelSem.RangeHashWhileLemmas
 
 /-!

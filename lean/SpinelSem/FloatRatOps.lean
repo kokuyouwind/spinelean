@@ -1,5 +1,4 @@
 import SpinelSem.MathOps
-import SpinelSem.FloatQueryOps
 
 namespace SpinelSem
 

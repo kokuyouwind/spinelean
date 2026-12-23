@@ -1,8 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrRangeSliceConsWiOff
 import SpinelSem.Specs.ArrRangeSliceConsWi0Find
-import SpinelSem.WithIndexLemmas
-import SpinelSem.EndlessWithIndexLemmas
 
 /-!
 # tests/programs/arr_range_slice_cons_wi_off.rb の定理

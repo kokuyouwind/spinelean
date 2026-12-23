@@ -1,4 +1,5 @@
-import SpinelSem.UnshiftInsertLemmas
+import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # Array#rotate・rotate! の補題

@@ -1,9 +1,10 @@
-import SpinelSem.SpecSupport
+import SpinelSem.EnumrFindBreakLemmas
 import SpinelSem.FromRuby.HashEwiEwoFindPairs
 import SpinelSem.HashEwiPackLemmas
-import SpinelSem.EnumrFindBreakLemmas
-import SpinelSem.PairReadLemmas
+import SpinelSem.HashEwoLemmas
 import SpinelSem.HashSliceConsContentsLemmas
+import SpinelSem.PairReadLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/hash_ewi_ewo_find_pairs.rb の定理

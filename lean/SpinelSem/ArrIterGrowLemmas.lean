@@ -1,4 +1,4 @@
-import SpinelSem.ArrEachGrowLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # 受け手の配列を伸ばし続ける組み込みの繰り返し（each 以外）

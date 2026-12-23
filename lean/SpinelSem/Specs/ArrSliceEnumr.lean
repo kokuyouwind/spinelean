@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrSliceEnumr
 import SpinelSem.ArrSliceEnumrLemmas
-import SpinelSem.Specs.SliceWiRevSrc
+import SpinelSem.Specs.SliceConsRaise
 
 /-!
 # tests/programs/arr_slice_enumr.rb の定理

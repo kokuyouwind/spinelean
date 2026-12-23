@@ -1,4 +1,4 @@
-import SpinelSem.Correct
+import SpinelSem.DSL
 
 namespace SpinelSem.DSL.Examples
 

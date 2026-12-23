@@ -1,4 +1,4 @@
-import SpinelSem.BlockReturnLemmas
+import SpinelSem.LogicLemmas
 
 namespace SpinelSem
 

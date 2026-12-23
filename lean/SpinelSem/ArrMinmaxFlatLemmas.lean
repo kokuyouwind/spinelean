@@ -1,8 +1,7 @@
-import SpinelSem.ArrFilterGrepLemmas
-import SpinelSem.ReverseEachLemmas
-import SpinelSem.FoldLemmas
-import SpinelSem.HeapLemmas
 import SpinelSem.BlockSplatLemmas
+import SpinelSem.FoldLemmas
+import SpinelSem.RangeHashWhileLemmas
+import SpinelSem.ReverseEachLemmas
 
 /-!
 # 組み込みの Array の `minmax`（整数・文字列の配列）と `flat_map` の一般の仕様

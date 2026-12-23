@@ -1,4 +1,5 @@
-import SpinelSem.ShiftUniqLemmas
+import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # Array#unshift・insert と、Float を含む uniq・-・delete の補題

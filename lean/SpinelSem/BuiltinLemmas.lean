@@ -1,5 +1,4 @@
 import SpinelSem.HeapLemmas
-import SpinelSem.StringLemmas
 
 /-!
 # よく使う組み込みメソッドの仕様の証明の補題

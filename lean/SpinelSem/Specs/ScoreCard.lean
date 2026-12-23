@@ -1,9 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ScoreCard
-import SpinelSem.EnumerableLemmas
-import SpinelSem.EnumMoreLemmas
 import SpinelSem.BuiltinEnumLemmas
+import SpinelSem.FromRuby.ScoreCard
 import SpinelSem.ObjectLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/score_card.rb の定理

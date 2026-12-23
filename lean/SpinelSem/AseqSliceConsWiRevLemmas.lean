@@ -1,5 +1,4 @@
 import SpinelSem.SliceWiRevEachLemmas
-import SpinelSem.AseqSelfLemmas
 
 /-!
 # ArithmeticSequence を一番内側にした `each_slice`・`each_cons` の `with_index(o).reverse_each`

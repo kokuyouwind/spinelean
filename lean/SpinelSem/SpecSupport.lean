@@ -1,4 +1,5 @@
 import SpinelSem.HeapLemmas
+import SpinelSem.ObjectLemmas
 import SpinelSem.OutputCheck
 
 /-!

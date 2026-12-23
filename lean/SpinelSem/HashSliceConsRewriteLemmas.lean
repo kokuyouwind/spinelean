@@ -1,6 +1,4 @@
-import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashEwoMutLemmas
-import SpinelSem.TmpWriteReadProtocol
 
 /-!
 # ブロックが受け手の Hash の値を書き換えてよい、Hash の `each_slice`・`each_cons` の Enumerator

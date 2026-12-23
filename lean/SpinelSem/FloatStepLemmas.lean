@@ -1,4 +1,4 @@
-import SpinelSem.FloatModLemmas
+import SpinelSem.StringLemmas
 
 /-!
 # Float の `step` の性質

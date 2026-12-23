@@ -1,5 +1,4 @@
-import SpinelSem.BlockBuiltinLemmas
-import SpinelSem.StringLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # ブロックをとる String のメソッドの補題

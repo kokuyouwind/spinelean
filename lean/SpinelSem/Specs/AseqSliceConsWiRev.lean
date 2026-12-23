@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.AseqSliceConsWiRev
 import SpinelSem.AseqSliceConsWiRevLemmas
-import SpinelSem.Specs.RangeSliceConsEnumr
+import SpinelSem.Specs.SliceConsRaise
 
 /-!
 # tests/programs/aseq_slice_cons_wi_rev.rb の定理

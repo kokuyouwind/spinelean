@@ -1,4 +1,4 @@
-import SpinelSem.EnumSelfLemmas
+import SpinelSem.PartitionLemmas
 
 /-!
 # `each` のブロックが例外で抜ける形と、Enumerator 自身を書き換えるブロックを渡す `map`

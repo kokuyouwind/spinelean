@@ -1,7 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoFindRewrite
-import SpinelSem.Specs.HashEwoRewriteMore
 import SpinelSem.EnumrFindBreakLemmas
+import SpinelSem.Specs.HashEwoRewriteMore
 
 /-!
 # tests/programs/hash_ewo_find_rewrite.rb の定理

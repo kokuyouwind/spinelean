@@ -1,5 +1,4 @@
 import SpinelSem.SliceWiRevEachLemmas
-import SpinelSem.ChunkEachLemmas
 
 /-!
 # 配列から直接作った `each_cons` の Enumerator

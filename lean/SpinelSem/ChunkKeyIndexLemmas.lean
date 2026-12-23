@@ -1,5 +1,5 @@
-import SpinelSem.ChunkReservedLemmas
-import SpinelSem.ChunkKeyWhileLemmas
+import SpinelSem.ChunkRunLemmas
+import SpinelSem.PartitionLemmas
 
 /-!
 # キーつき `chunk` の Enumerator の `each_with_index`・`filter_map` と、予約された Symbol のキーの例外を `to_a`・`select`・`filter_map`・`partition` へ

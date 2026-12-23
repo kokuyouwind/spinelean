@@ -1,5 +1,5 @@
-import SpinelSem.HashEwoLemmas
-import SpinelSem.WiSelfLemmas
+import SpinelSem.HashSliceConsWiRevLemmas
+import SpinelSem.TmpWriteFreshProtocol
 
 /-!
 # Hash の `each_with_index` の Enumerator（回しているあいだだけ書き換える番地つきの約束）

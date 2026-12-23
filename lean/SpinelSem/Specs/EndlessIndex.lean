@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EndlessIndex
 import SpinelSem.EndlessIndexLemmas
-import SpinelSem.Specs.EndlessTake
+import SpinelSem.FromRuby.EndlessIndex
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/endless_index.rb の定理

@@ -1,4 +1,4 @@
-import SpinelSem.FoldLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # `inject`・`reduce` のブロックを `break` で抜ける形
