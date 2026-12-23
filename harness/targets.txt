@@ -11,6 +11,7 @@ tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
 tests/programs/argv_command.rb ArgvCommand argv
+tests/programs/argv_shout.rb ArgvShout argv
 tests/programs/argv_total.rb ArgvTotal argv
 tests/programs/arith_seq.rb ArithSeq
 tests/programs/arr_cons_break_val.rb ArrConsBreakVal

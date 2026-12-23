@@ -349,17 +349,29 @@ module SpinelAst
 
   # docs/decisions/2026-12-23-argv-args.md: `program` が読んだ AST の、定数 ARGV の最初の値（空の配列。gvar_init が最初の
   # 文に置く）を、引数の列 args にしたもの。ARGV を使わないプログラムはそのまま返す。
-  # `ARGV = …` は読まないので、AST にある定数 ARGV の代入は gvar_init のものだけ
+  # `ARGV = …` は読まないので、AST にある定数 ARGV の代入は gvar_init のものだけ。
+  # 引数の文字列は凍結しているので、凍結を調べるプログラムでは、文字列リテラルの `.freeze`（freeze_call）と同じ式で作る
+  # （docs/decisions/2026-12-23-argv-frozen.md）
   def with_argv(prog, args)
     elems = args.map do |a|
       v = a.encode(Encoding::UTF_8)
       raise ArgumentError, "argument is not valid UTF-8: #{a.inspect}" unless v.valid_encoding?
-      { t: "str", v: }
+      argv_frozen?(prog) ? frozen_str(v) : { t: "str", v: }
     end
     i = prog.index { _1[:t] == "expr" }
     return prog unless i
 
     prog.dup.tap { _1[i] = prog[i].merge(e: set_argv(prog[i][:e], elems)) }
+  end
+
+  # プログラムが凍結を調べるか（`frozen?` か FrozenError を書くか）。`spinel-sem lean-src` の programToLean と同じ判定。
+  # 文字列の中に書いてあるだけのときも真になるが、凍結した文字列で作るほうが実物に近いので害はない
+  def argv_frozen?(prog) = JSON.generate(prog, max_nesting: 0).match?(/%frozen\?|FrozenError/)
+
+  # 凍結した String をヒープに作る式
+  def frozen_str(v)
+    str = { t: "send", recv: { t: "str", v: }, name: "%str_new", args: [] }
+    { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%freeze" }, str] }
   end
 
   # 式の先頭に並ぶ初期化（gvar_init）の中の、定数 ARGV の代入の右辺を替える
@@ -651,7 +663,10 @@ module SpinelAst
     # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
     @freeze_quiet = @freezes && !exc_message_read?(root)
-    raise Unsupported, "freeze in a program with StringIO" if @freezes && @required.include?("stringio")
+    # ARGV の要素は、freeze を書かなくても凍結している
+    if (@freezes || (@freeze_literals && find_nodes(root) { argv?(_1) }.any?)) && @required.include?("stringio")
+      raise Unsupported, "freeze in a program with StringIO"
+    end
   end
 
   # FrozenError のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
