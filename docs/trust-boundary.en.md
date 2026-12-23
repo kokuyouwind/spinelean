@@ -46,7 +46,7 @@ The executable semantics is compared with real Ruby implementations. The compare
 | Rewriting of source text before parsing (`harness/source_rewrite.rb`, for keyword arguments and similar forms) | `harness/source_rewrite_check.rb` runs the program before and after the rewriting on CRuby and compares stdout, the exit status, and the exception's class and message. It covers every rewritten program in `tests/programs/` and in Spinel's own tests. `make check` runs one in ten |
 | Hand-copied tables in `harness/ast.rb` | `harness/tables_check.rb` compares them with the semantics and with CRuby |
 
-Known differences between CRuby and Spinel are annotated in the test programs (`# known-diff: ...`, `# lean-out-of-model: spinel`, `# spinel-refuses: ...`, `# spinel-bug: ...`).
+Known differences between CRuby and Spinel are annotated in the test programs (`# known-diff: ...`, `# lean-out-of-model: spinel`, `# lean-out-of-model: cruby`, `# spinel-refuses: ...`, `# spinel-bug: ...`).
 If an expected difference disappears, the test fails as `STALE`, so stale annotations are caught.
 
 ## Trusted computing base
