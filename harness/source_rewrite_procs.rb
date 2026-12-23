@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# ブロック・proc・lambda の、必須でない引数（docs/decisions/2026-12-24-proc-parameters.md）。
+# ブロック・proc・lambda の、必須でない引数（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md）。
 #
 # 意味論のブロックと Proc の引数は、名前の並びだけ。必須でない引数・`*r`・`&b`・分解する引数を持つものを、名前だけの引数と、
 # 本体の先頭の代入に直す。値がいくつ渡るかで代入が決まるので、渡す側（`yield`・`f.call`・組み込みのメソッド）を文面からたどる。
@@ -11,8 +11,8 @@ module SourceRewrite
     SCOPES = [*HARD, Prism::BlockNode, Prism::LambdaNode].freeze
     VARIABLES = [Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode, Prism::LocalVariableOperatorWriteNode,
                  Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode].freeze
-    PARAMETERS = [Prism::RequiredParameterNode, Prism::OptionalParameterNode, Prism::RestParameterNode, Prism::BlockParameterNode, Prism::BlockLocalVariableNode,
-                  Prism::RequiredKeywordParameterNode, Prism::OptionalKeywordParameterNode, Prism::KeywordRestParameterNode].freeze
+    KEYWORDS = [Prism::RequiredKeywordParameterNode, Prism::OptionalKeywordParameterNode, Prism::KeywordRestParameterNode].freeze
+    PARAMETERS = [Prism::RequiredParameterNode, Prism::OptionalParameterNode, Prism::RestParameterNode, Prism::BlockParameterNode, Prism::BlockLocalVariableNode, *KEYWORDS].freeze
 
     private
 
@@ -45,10 +45,19 @@ module SourceRewrite
     def rename(b, name)
       (@renamed ||= {})[[b.__id__, name]] ||= begin
         ns = variables[b][name]
-        raise GiveUp if ns.any? { |n| @parent[n].is_a?(Prism::ImplicitNode) || @parent[n].is_a?(Prism::MatchWriteNode) || n.class.name.include?("Keyword") || @edits[n] }
+        # キーワード引数の名前は、呼び出しに見える。引数の並びから外して、本体の変数だけに別の名前をつける
+        ns = ns.reject { |n| KEYWORDS.any? { n.is_a?(_1) } }
+        raise GiveUp if ns.any? { |n| @parent[n].is_a?(Prism::MatchWriteNode) || @edits[n] }
 
         new = temp
         ns.each do |n|
+          if @parent[n].is_a?(Prism::ImplicitNode)
+            # `{k:}`・`f(k:)`
+            raise GiveUp if @edits[pair = @parent[@parent[n]]]
+
+            @edits[n] = -> { new }
+            next @edits[pair] = -> { pair_text(pair) }
+          end
           at = n.is_a?(Prism::RestParameterNode) || n.is_a?(Prism::BlockParameterNode) ? n.name_loc.start_offset : n.location.start_offset
           @edits[n] = -> { @src.byteslice(n.location.start_offset, at - n.location.start_offset) + new.b + render(at + n.name.to_s.bytesize, n.location.end_offset, n.compact_child_nodes) }
         end
@@ -170,8 +179,10 @@ module SourceRewrite
       return call if guarded?(n, name)
 
       # ブロックがないときも、引数は先に評価する
-      still = as.all? { |a| read_only?(a) }
-      "(#{name}.nil? ? #{"([#{as.map { text(_1) }.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
+      keywords = as.last.is_a?(Prism::KeywordHashNode) ? as.last.elements : []
+      still = (as.grep_v(Prism::KeywordHashNode) + keywords.flat_map { |e| e.is_a?(Prism::AssocNode) ? [e.key, e.value.is_a?(Prism::ImplicitNode) ? e.value.value : e.value] : [e.value] }).all? { |a| a && read_only?(a) }
+      shown = as.map { |a| a.is_a?(Prism::KeywordHashNode) && splat_hash?(a.elements) ? hash_text(a.elements) : text(a) }
+      "(#{name}.nil? ? #{"([#{shown.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
     end
 
     # `yield if block_given?`・`if b … yield … end` の中か
@@ -254,6 +265,7 @@ module SourceRewrite
   # Proc の値が文面のどこを通るかをたどって、同じ Proc が届きうる変数・引数を1つの集まり（Flow）にし、値を渡すところ（Site）を集める。
   # - どこも同じ数の値を渡すなら、渡す側はそのままにして、ブロックの引数だけをその数に合わせる
   # - 数がまちまちで、渡す側が全部文面に見えるなら、値を1つの配列で渡すことにして、両側を書き換える
+  # - キーワードを渡すところがあり、受け取るか `**h` で渡すものがあるなら、キーワードを1つの Hash にして、値の後ろの引数で渡す
   # Proc が文面から見えないところへ行くなら、何もしない
   class ProcPass < Pass
     include Scopes
@@ -261,11 +273,20 @@ module SourceRewrite
     # lits: 届く Proc、sites: 値を渡すところ、infos: arity などを聞くところ、
     # lost: 文面に見えないところで呼ばれうる、open: 文面に見えない値が入りうる
     Flow = Struct.new(:up, :lits, :sites, :infos, :lost, :open)
-    # n は渡す値の数（数が決まらなければ nil）、kind は :call・:yield・:core（組み込みのメソッド）・:hash（受け手が Hash なら2つ、ほかは1つ）
-    Site = Struct.new(:kind, :node, :args, :n)
+    # args は位置で渡す値、keywords は渡すキーワード（`k: v` と `**h` の並び。なければ nil）、n は args の数（数が決まらなければ nil）、
+    # kind は :call・:yield・:core（組み込みのメソッド）・:hash（受け手が Hash なら2つ、ほかは1つ）
+    Site = Struct.new(:kind, :node, :args, :n, :keywords) do
+      # 組が1つはある
+      def surely_keyed? = keywords.elements.any?(Prism::AssocNode)
+    end
     # value: ブロックでなく Proc になる
     Literal = Struct.new(:node, :lambda, :value) do
       def shape = node.parameters.is_a?(Prism::BlockParametersNode) ? node.parameters.parameters : nil
+
+      # キーワードを受け取るか、`**nil` で断る
+      def keyed? = !shape.nil? && (!shape.keywords.empty? || !shape.keyword_rest.nil?)
+      def refuses_keywords? = !shape.nil? && shape.keyword_rest.is_a?(Prism::NoKeywordsParameterNode)
+      def required_keywords = shape.nil? ? [] : shape.keywords.grep(Prism::RequiredKeywordParameterNode).map(&:name)
     end
 
     CALLS = %i[call () yield [] ===].freeze
@@ -290,17 +311,20 @@ module SourceRewrite
     def plan
       @literals = @nodes.select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }
       handed = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && fixed_proc(n.block.expression) }
-      return if (@literals.none? { |n| complex?(n) } && handed.empty?) || helpers_redefined? || own_to_a? || code.match?(/\b(?:binding|local_variables|to_ary|instance_variable_get|refine)\b/n)
+      keyed = @nodes.any? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
+      return if (@literals.none? { |n| complex?(n) } && handed.empty? && !keyed) || helpers_redefined? || own_to_a? || code.match?(/\b(?:binding|local_variables|to_ary|instance_variable_get|refine)\b/n)
 
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
       @flows = {}
+      @assigned = @nodes.grep(Prism::ConstantWriteNode).to_h { [_1.name, true] }
       follow
       @flows.values.map { root(_1) }.uniq(&:__id__).each do |f|
-        next if f.lost || f.lits.none? { needy?(_1) }
+        given = f.sites.any?(&:keywords)
+        next unless given || f.lits.any? { needy?(_1) }
 
         saved = @edits.dup
         begin
-          rewrite(f)
+          f.lost || f.lits.empty? ? hash_arguments(f) : rewrite(f)
         rescue GiveUp
           @edits = saved
           @renamed = nil
@@ -378,7 +402,7 @@ module SourceRewrite
           f = blk_flow(d)
           values = [d.body.is_a?(Prism::StatementsNode) ? d.body.body.last : d.body, *descendants(d).grep(Prism::ReturnNode).map { |x| x.arguments&.arguments&.first }]
           flow(:return, d.__id__).open = true unless values.compact.all? { known?(_1) }
-          f.open = true if odd || BUILTIN[d.name] && d.name != :initialize
+          f.open = true if odd || (BUILTIN[d.name] && d.name != :initialize && !only_called_here?(d))
           # super はブロックをそのまま渡す
           f.lost = true if descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
           (d.parameters&.compact_child_nodes || []).each do |p|
@@ -396,6 +420,13 @@ module SourceRewrite
       @nodes.each { |n| visit(n) }
     end
 
+    # 組み込みのクラスにもある名前でも、トップレベルのメソッドは private なので、このファイルの受け手のない呼び出しだけが届く
+    # （each は Enumerable が呼ぶ）
+    def only_called_here?(d)
+      d.name != :each && d.receiver.nil? && unconditional?(d) && enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode).nil? &&
+        !code.match?(/\b(?:to_enum|enum_for|instance_eval|instance_exec|public|refine)\b/n)
+    end
+
     def positional?(d)
       p = d.parameters
       p.nil? || (p.posts.empty? && p.rest.nil? && !p.keyword_rest.is_a?(Prism::ForwardingParameterNode))
@@ -410,13 +441,16 @@ module SourceRewrite
     def visit(n)
       case n
       when Prism::LocalVariableReadNode, Prism::ConstantReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode
-        reach(n, place(n))
+        f = place(n)
+        # クラスの名前や、読み込んだライブラリの定数
+        f.open = true if n.is_a?(Prism::ConstantReadNode) && !@assigned[n.name]
+        reach(n, f)
       when Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode, Prism::ConstantWriteNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::GlobalVariableWriteNode
         place(n).open = true unless known?(n.value)
       when Prism::LocalVariableTargetNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableAndWriteNode, Prism::InstanceVariableTargetNode, Prism::GlobalVariableTargetNode, Prism::ConstantTargetNode
         place(n).open = true
       when Prism::ConstantPathNode
-        flow(:constant, n.name).lost = true if n.name
+        flow(:constant, n.name).then { |f| f.lost = f.open = true } if n.name
       when Prism::YieldNode
         d = enclosing(n, Prism::DefNode)
         blk_flow(d).sites << site(:yield, n) if d
@@ -447,7 +481,7 @@ module SourceRewrite
       when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableTargetNode
         c = enclosing(n, Prism::DefNode)&.then { owner_class(_1) }
         f = flow(:ivar, c&.name, n.name)
-        f.lost = true if c.nil? || inherited?(c.name) || c.superclass || code.match?(/\battr_\w+[^\n]*\W#{n.name.to_s.delete_prefix("@")}\b/n)
+        f.lost = f.open = true if c.nil? || inherited?(c.name) || c.superclass || code.match?(/\battr_\w+[^\n]*\W#{n.name.to_s.delete_prefix("@")}\b/n)
         f
       when Prism::GlobalVariableReadNode, Prism::GlobalVariableWriteNode, Prism::GlobalVariableTargetNode then flow(:global, n.name)
       else flow(:constant, n.name)
@@ -508,7 +542,10 @@ module SourceRewrite
 
     # メソッド d の値になる。d の名前の呼び出しが、全部そのままの形で文面にあるときだけたどる
     def returned(d, f)
-      @odd || BUILTIN[d.name] || d.name.end_with?("=") ? f.lost = true : join(flow(:return, d.__id__), f)
+      return join(flow(:return, d.__id__), f) unless @odd || BUILTIN[d.name] || d.name.end_with?("=")
+
+      f.lost = true
+      flow(:return, d.__id__).open = true
     end
 
     def argument(args, e, f)
@@ -525,6 +562,10 @@ module SourceRewrite
 
     # 呼び出し c が渡す引数とブロックに、集まりにしていない値があるか
     def passed(c)
+      # クラスの分からない new は、どの initialize にも届きうる
+      if c.name == :new && candidates(c).nil?
+        @defs.fetch(:initialize, []).each { |d| [blk_flow(d), *(d.parameters&.requireds.to_a + d.parameters&.optionals.to_a).filter_map { |p| flow(:local, d.__id__, p.name) if p.respond_to?(:name) }].each { _1.open = true } }
+      end
       (BUILTIN[c.name] ? [] : @defs.fetch(c.name, [])).each { |d| reach(c, flow(:return, d.__id__)) }
       (candidates(c) || []).each do |d|
         b = c.block
@@ -567,8 +608,8 @@ module SourceRewrite
 
     def site(kind, n)
       as = n.arguments&.arguments || []
-      odd = as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || (a.is_a?(Prism::KeywordHashNode) && a.elements.any?(Prism::AssocSplatNode)) }
-      Site.new(kind, n, as, odd ? nil : as.size)
+      *as, kh = as if as.last.is_a?(Prism::KeywordHashNode)
+      Site.new(kind, n, as, as.any?(Prism::SplatNode) || as.any?(Prism::ForwardingArgumentsNode) ? nil : as.size, kh)
     end
 
     # 組み込みのメソッド c が、ブロックに渡す値の数。受け手が Hash かで変わるときは :hash
@@ -617,22 +658,49 @@ module SourceRewrite
       return hash_sites(f) if f.sites.any? { _1.kind == :hash }
 
       blocks = blocks_mode(f)
+      mode = keywords_mode(f)
       infos(f)
-      ns = f.sites.map(&:n).uniq
-      if ns.size <= 1 && !(ns.size == 1 && ns[0].nil?)
-        n = ns[0] || 0
-        f.lits.each { |l| fit(l, n, blocks) if needy?(l) || blocks == :pass }
-        f.sites.each { |s| @edits[s.node] = -> { call_text(s.node, s.args.map { text(_1) }) } } if blocks == :pass
-        f.sites.each { |s| @edits[s.node] = -> { without_block(s.node) } if s.kind == :call && s.node.block } if blocks == :ignored
+      # Hash に書いた組は、キーワードを受け取るものがなければ、最後の値になる
+      ns = f.sites.map { |s| s.n && mode == :value && s.keywords ? s.n + 1 : s.n }.uniq
+      n = ns.empty? ? 0 : ns[0]
+      if ns.size <= 1 && n && (mode != :pass || f.lits.all? { |l| l.keyed? && !l.refuses_keywords? && !(n == 1 && splats?(l, l.shape)) })
+        f.lits.each { |l| fit(l, n, blocks, f, mode) if needy?(l) || blocks == :pass }
+        f.sites.each do |s|
+          next if blocks == :none && mode == :none || (blocks != :pass && mode != :pass && s.keywords.nil? && !(blocks == :ignored && s.node.block))
+
+          @edits[s.node] = -> { site_text(s, blocks, mode, false) }
+        end
       else
         raise GiveUp if f.open || f.sites.any? { |s| s.kind == :core && (!s.node.block.is_a?(Prism::BlockArgumentNode) || s.node.name == :instance_exec) }
-        raise GiveUp if f.sites.any? { |s| s.args&.last.is_a?(Prism::KeywordHashNode) && !s.args.last.elements.all?(Prism::AssocNode) }
+        # 数が合わない lambda の「given」は、`*xs` とキーワードの両方がある呼び出しでは、渡した数と違うことがある
+        raise GiveUp if f.lits.any?(&:lambda) && f.sites.any? { |s| s.args && (miscounted?(s.node) || (s.keywords && s.args.any?(Prism::SplatNode))) }
 
-        raise GiveUp if f.lits.any?(&:lambda) && f.sites.any? { |s| s.args && miscounted?(s.node) }
-
-        f.lits.each { |l| gather(l, blocks) }
-        f.sites.each { |s| @edits[s.node] = -> { array_site(s, blocks) } }
+        f.lits.each { |l| gather(l, blocks, f, mode) }
+        f.sites.each { |s| @edits[s.node] = -> { site_text(s, blocks, mode, true) } }
       end
+    end
+
+    # 渡すキーワードの扱い。:none は渡すところがない、:value は Hash に書いて最後の値にする（受け取る Proc がなく、組が必ずある）、
+    # :pass は Hash にして値の後ろの引数で渡す
+    def keywords_mode(f)
+      given = f.sites.select(&:keywords)
+      raise GiveUp if f.lits.any?(&:keyed?) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && HASH_HELPERS.include?(d.name) && CORE_NAMES.include?(owner_class(d)&.name) }
+      return :none if given.empty?
+      raise GiveUp if f.open || given.any? { |s| uncopied?(s.node) || !splat_hash?(s.keywords.elements) }
+      return :value if f.lits.none?(&:keyed?) && given.all?(&:surely_keyed?)
+      raise GiveUp if f.sites.any? { |s| s.kind == :core && (!s.node.block.is_a?(Prism::BlockArgumentNode) || s.node.name == :instance_exec) }
+
+      :pass
+    end
+
+    HASH_HELPERS = %i[key? keys reject include? empty? map join merge].freeze
+
+    # 文面に見えないところでも呼ばれる Proc でも、どれもキーワードを受け取らないと分かれば、`f.call(k: v)` は `f.call({k: v})`
+    def hash_arguments(f)
+      raise GiveUp if f.lits.any?(&:keyed?) || f.sites.any? { |s| s.keywords && (heredocs_in?(s.node) || s.args.any?(Prism::ForwardingArgumentsNode)) } || keywords_mode(f) != :value
+
+      f.sites.each { |s| @edits[s.keywords] = -> { hash_text(s.keywords.elements) } if s.keywords && s.kind == :call && s.node.opening_loc }
+      f.sites.each { |s| @edits[s.node] = -> { "yield(#{[*s.args.map { text(_1) }, hash_text(s.keywords.elements)].join(", ")})" } if s.keywords && s.kind == :yield }
     end
 
     # Proc に渡すブロックの扱い。:none は渡さない（`&b` は nil）、:pass は最後の引数で渡す、:ignored は受け取る Proc がない
@@ -662,12 +730,21 @@ module SourceRewrite
       return l.lambda.to_s if name == :lambda?
 
       p = checked(l)
-      need = p ? p.requireds.size + p.posts.size : 0
-      return (p&.rest.is_a?(Prism::RestParameterNode) || (l.lambda && !p.nil? && !p.optionals.empty?) ? -need - 1 : need).to_s if name == :arity
+      if name == :arity
+        return "0" if p.nil?
+
+        # 必須のキーワード引数は、必須の引数1つに数える
+        need, most = limits(p)
+        need += 1 unless (required = l.required_keywords).empty?
+        most += 1 if most && (!required.empty? || (l.keyed? && !l.refuses_keywords?))
+        return (most.nil? || (l.lambda && need != most) ? -need - 1 : need).to_s
+      end
 
       kind = l.lambda ? ":req" : ":opt"
       show = ->(k, x) { x.respond_to?(:name) && x.name ? "[#{k}, :#{x.name}]" : "[#{k}]" }
-      list = p.nil? ? [] : p.requireds.map { show.(kind, _1) } + p.optionals.map { show.(":opt", _1) } + (p.rest.is_a?(Prism::RestParameterNode) ? [p.rest.name ? show.(":rest", p.rest) : "[:rest, :*]"] : []) + p.posts.map { show.(kind, _1) } + (p.block ? [show.(":block", p.block)] : [])
+      list = p.nil? ? [] : p.requireds.map { show.(kind, _1) } + p.optionals.map { show.(":opt", _1) } + (p.rest.is_a?(Prism::RestParameterNode) ? [p.rest.name ? show.(":rest", p.rest) : "[:rest, :*]"] : []) + p.posts.map { show.(kind, _1) } +
+             p.keywords.partition { _1.is_a?(Prism::RequiredKeywordParameterNode) }.zip(%w[:keyreq :key]).flat_map { |ks, k| ks.map { |x| show.(k, x) } } +
+             (l.refuses_keywords? ? ["[:nokey]"] : p.keyword_rest ? [p.keyword_rest.name ? show.(":keyrest", p.keyword_rest) : "[:keyrest, :**]"] : []) + (p.block ? [show.(":block", p.block)] : [])
       "[#{list.join(", ")}]"
     end
 
@@ -678,15 +755,16 @@ module SourceRewrite
       raise GiveUp unless ps.is_a?(Prism::BlockParametersNode) && ps.locals.empty?
 
       p = ps.parameters or return nil
-      raise GiveUp if !p.keywords.empty? || p.keyword_rest || jumps?(l.node.body, Prism::RedoNode)
+      raise GiveUp if jumps?(l.node.body, Prism::RedoNode) || p.keywords.any? { KeywordPass::RESERVED.include?(_1.name) } || p.keyword_rest.is_a?(Prism::ForwardingParameterNode)
 
       names = descendants(p).select { |x| PARAMETERS.any? { x.is_a?(_1) } && scope_of(x).equal?(l.node) }.map(&:name).compact
       # 既定値の中の `b` が、後ろの引数の名前と同じメソッドの呼び出し
-      raise GiveUp if names.uniq.size != names.size || p.optionals.any? { |o| descendants(o.value).any? { |x| x.is_a?(Prism::CallNode) && x.variable_call? && names.include?(x.name) } }
+      defaults = p.optionals + p.keywords.grep(Prism::OptionalKeywordParameterNode)
+      raise GiveUp if names.uniq.size != names.size || defaults.any? { |o| descendants(o.value).any? { |x| x.is_a?(Prism::CallNode) && x.variable_call? && names.include?(x.name) } }
 
       # 分解する引数の中身は、既定値を読んだ後に入る。既定値からは、いつも nil に見える
       split = (p.requireds + p.posts).grep(Prism::MultiTargetNode).flat_map { |m| descendants(m).grep(Prism::RequiredParameterNode).map(&:name) }
-      raise GiveUp if !split.empty? && p.optionals.any? { |o| descendants(o.value).any? { |x| x.is_a?(Prism::LocalVariableReadNode) && split.include?(x.name) } }
+      raise GiveUp if !split.empty? && defaults.any? { |o| descendants(o.value).any? { |x| x.is_a?(Prism::LocalVariableReadNode) && split.include?(x.name) } }
 
       p
     end
@@ -702,8 +780,10 @@ module SourceRewrite
     end
 
     # n 個の値を受け取る形にする
-    def fit(l, n, blocks)
-      list, pre, refused = fitted(l, n, exact: blocks == :pass)
+    def fit(l, n, blocks, f, mode)
+      h = temp if mode == :pass
+      list, pre, refused = fitted(l, n, exact: blocks == :pass || mode == :pass, keywords: h, sites: f.sites)
+      list << h if h
       b = l.shape&.block
       if blocks == :pass
         list += [b&.name ? b.name.to_s : temp]
@@ -713,6 +793,50 @@ module SourceRewrite
       @edits[l.node] = refused ? -> { refused_text(l.node, list, pre[-1]) } : -> { literal_text(l.node, list, pre) }
     end
 
+    # [引数の名前, 本体の前に置く文, 引数の数がいつも合わないか]。keywords は、キーワードの Hash を受け取る引数の名前（渡されなければ nil）
+    def fitted(l, n, exact: false, keywords: nil, sites: [])
+      list, pre, refused = placed(l, n, exact:)
+      return [list, pre, refused] if refused || !l.keyed?
+
+      [list, missing_or_unknown(l, keywords, sites) + pre + keyword_values(l, keywords), false]
+    end
+
+    # 足りないキーワードと知らないキーワードの例外。既定値の式より先に調べる。渡すところの文面で決まることは調べない
+    def missing_or_unknown(l, h, sites)
+      required = l.required_keywords
+      return required.empty? ? [] : ["raise(ArgumentError, \"missing keyword#{"s" if required.size > 1}: #{required.map { _1.inspect.gsub("\"", "\\\"") }.join(", ")}\")"] if h.nil?
+
+      given = sites.map { |s| (s.keywords&.elements || []).map { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) ? e.key.unescaped.to_sym : nil } }
+      names = l.shape.keywords.map(&:name)
+      out = []
+      out.concat(refuse_keys("missing", "#{required.inspect} - #{h}.keys")) unless given.all? { |ks| (required - ks).empty? }
+      out.concat(refuse_keys("unknown", "#{h}.keys - #{names.inspect}")) unless l.shape.keyword_rest || given.all? { |ks| (ks - names).empty? }
+      out
+    end
+
+    def refuse_keys(kind, keys)
+      bad = temp
+      ["#{bad} = #{keys}", "raise(ArgumentError, \"#{kind} keyword\" + (#{bad}.size > 1 ? \"s: \" : \": \") + #{bad}.map { |k| k.inspect }.join(\", \")) unless #{bad}.empty?"]
+    end
+
+    # キーワード引数に値を入れる文
+    def keyword_values(l, h)
+      p = l.shape
+      out = p.keywords.map do |k|
+        var = assigned(l, k.name)
+        key = k.name.inspect
+        next "#{var} = #{h ? "#{h}[#{key}]" : "nil"}" if k.is_a?(Prism::RequiredKeywordParameterNode)
+
+        h ? -> { "#{var} = #{h}.key?(#{key}) ? #{h}[#{key}] : (#{text(k.value)})" } : -> { "#{var} = #{text(k.value)}" }
+      end
+      r = p.keyword_rest
+      return out unless r.is_a?(Prism::KeywordRestParameterNode) && r.name
+
+      names = p.keywords.map(&:name)
+      x = temp
+      out << "#{assigned(l, r.name)} = #{h.nil? ? "{}" : names.empty? ? h : "#{h}.reject { |#{x}, _| #{names.inspect}.include?(#{x}) }"}"
+    end
+
     # 引数の数がいつも合わない lambda。本体は動かない
     def refused_text(n, list, error)
       gap = "\n" * n.slice.count("\n")
@@ -720,14 +844,14 @@ module SourceRewrite
     end
 
     # exact: 引数の数をちょうど n にする（後ろに `&b` の引数を足せるように）
-    def fitted(l, n, exact: false)
+    def placed(l, n, exact: false)
       p = checked(l)
       return [Array.new(l.lambda || exact ? n : 0) { temp }, l.lambda && n.positive? ? [refuse(n.to_s, 0, 0)] : [], l.lambda && n.positive?] if p.nil?
 
       need, most = limits(p)
       named = p.rest.is_a?(Prism::RestParameterNode) && p.rest.name
       if l.lambda && (n < need || (most && n > most))
-        return [Array.new(n) { temp }, [refuse(n.to_s, need, most)], true]
+        return [Array.new(n) { temp }, [refuse(n.to_s, need, most, l)], true]
       elsif !exact && !l.lambda && !named && p.optionals.empty? && p.posts.empty?
         # 名前のない `*` と `|a, |` は、値を捨てるだけ
         pre = []
@@ -763,8 +887,10 @@ module SourceRewrite
       [need, p.rest.is_a?(Prism::RestParameterNode) ? nil : need + p.optionals.size]
     end
 
-    def refuse(given, need, most)
+    def refuse(given, need, most, l = nil)
       expected = most.nil? ? "#{need}+" : [need, most].uniq.join("..")
+      required = l&.required_keywords || []
+      expected += "; required keyword#{"s" if required.size > 1}: #{required.join(", ")}" unless required.empty?
       "raise(ArgumentError, \"wrong number of arguments (given #{given}, expected #{expected})\")"
     end
 
@@ -774,23 +900,35 @@ module SourceRewrite
     end
 
     # 値を1つの配列で受け取る形にする
-    def gather(l, blocks)
+    def gather(l, blocks, f, mode)
       p = checked(l)
       need, most = p ? limits(p) : [0, 0]
       only_rest = p && p.compact_child_nodes == [p.rest] && p.rest.is_a?(Prism::RestParameterNode) && p.rest.name
       t = only_rest ? p.rest.name.to_s : temp
       pre = []
+      h = temp if mode == :pass
+      # キーワードを書いた呼び出しは、`**{}` でも配列を分けて渡さない。必須の引数だけのブロックは、中身が空なら分ける
+      if h
+        blank = "(#{h}.nil? || #{h}.empty?)"
+        unsplit = p&.compact_child_nodes&.all? { |x| x.is_a?(Prism::RequiredParameterNode) || x.is_a?(Prism::MultiTargetNode) || x.is_a?(Prism::ImplicitRestNode) } ? blank : "#{h}.nil?"
+        pre << "raise(ArgumentError, \"no keywords accepted\") unless #{blank}" if l.refuses_keywords?
+      end
+      pre << "#{t} = #{t}[0] if #{"#{unsplit} && " if h}#{t}.size == 1 && #{t}[0].is_a?(Array)" if splats?(l, p)
+      pre << "#{t} = #{t} + [#{h}] unless #{blank}" if h && !l.keyed?
       if l.lambda
         tests = [("#{t}.size < #{need}" if need.positive?), ("#{t}.size > #{most}" if most)].compact
         tests = ["#{t}.size != #{need}"] if need == most
-        pre << "#{refuse("\#{#{t}.size}", need, most)} if #{tests.join(" || ")}" unless tests.empty?
-      elsif splats?(l, p)
-        pre << "#{t} = #{t}[0] if #{t}.size == 1 && #{t}[0].is_a?(Array)"
+        pre << "#{refuse("\#{#{t}.size}", need, most, l)} if #{tests.join(" || ")}" unless tests.empty?
+      end
+      if l.keyed? && !l.refuses_keywords?
+        pre << "#{h} = {} if #{h}.nil?" if h
+        pre.concat(missing_or_unknown(l, h, f.sites))
       end
       pre.concat(distribute(l, p, t)) if p && !only_rest
+      pre.concat(keyword_values(l, h)) if l.keyed?
       b = p&.block&.name
       pre.unshift("#{assigned(l, b)} = nil") if b && blocks != :pass
-      list = blocks == :pass ? [t, b ? b.to_s : temp] : [t]
+      list = [t, *h, *(b ? b.to_s : temp if blocks == :pass)]
       @edits[l.node] = -> { literal_text(l.node, list, pre) }
     end
 
@@ -835,42 +973,26 @@ module SourceRewrite
 
     # --- 渡す側 ---
 
-    def call_text(c, args)
-      b = c.block
-      blk = case b
-            when nil then "nil"
-            when Prism::BlockNode then "proc #{text(b)}"
-            else text(b.expression)
-            end
-      "#{text(c.receiver)}#{c.call_operator || "."}call(#{[*args, blk].join(", ")})"
-    end
+    # 渡すところ s の文面。gathered なら、値を1つの配列にする
+    def site_text(s, blocks, mode, gathered)
+      c = s.node
+      hash = s.keywords ? hash_text(s.keywords.elements) : nil
+      xs = Array.new(s.n) { temp } if s.kind == :core
+      values = xs || s.args.map { text(_1) }
+      values << hash if mode == :value && hash
+      if gathered
+        raise GiveUp if (s.args || []).any?(Prism::ForwardingArgumentsNode)
 
-    def without_block(c)
-      raise GiveUp if c.block.is_a?(Prism::BlockArgumentNode)
+        values = [s.args&.any?(Prism::SplatNode) ? "#{splat_array_text(s.args)}#{" + [#{hash}]" if mode == :value && hash}" : "[#{values.join(", ")}]"]
+      end
+      # 1つにまとめるときは、キーワードを書いたかで配列の分け方が変わるので、書いていなければ nil を渡す
+      values += [hash || (gathered ? "nil" : "{}")] if mode == :pass
+      return handed_text(c, xs, values.join(", ")) if s.kind == :core
+      return "yield(#{values.join(", ")})" if s.kind == :yield
 
-      render(c.location.start_offset, c.block.location.start_offset, [c.receiver, c.arguments].compact).rstrip
-    end
-
-    def array_site(s, blocks)
-      n = s.node
-      return core_site(s) if s.kind == :core
-
-      hash = s.args.last.is_a?(Prism::KeywordHashNode) ? s.args.last : nil
-      list = if s.args.any?(Prism::SplatNode) then splat_array_text(s.args)
-             else "[#{(s.args - [hash]).map { text(_1) }.push(*("{#{pairs_text(hash.elements)}}" if hash)).join(", ")}]"
-             end
-      return "yield(#{list})" if s.kind == :yield
-
-      call = "#{text(n.receiver)}#{n.call_operator || "."}call(#{list}"
-      return "#{call})" unless blocks == :pass
-
-      "#{call}, #{n.block.nil? ? "nil" : n.block.is_a?(Prism::BlockNode) ? "proc #{text(n.block)}" : text(n.block.expression)})"
-    end
-
-    # `xs.map(&f)` は、値を配列に入れて渡すブロックにする
-    def core_site(s)
-      xs = Array.new(s.n) { temp }
-      handed_text(s.node, xs, "[#{xs.join(", ")}]")
+      raise GiveUp if blocks == :ignored && c.block.is_a?(Prism::BlockArgumentNode)
+      values << (c.block.nil? ? "nil" : c.block.is_a?(Prism::BlockNode) ? "proc #{text(c.block)}" : text(c.block.expression)) if blocks == :pass
+      "#{text(c.receiver)}#{c.call_operator || "."}call(#{values.join(", ")})"
     end
 
     def handed_text(c, xs, values)
@@ -886,7 +1008,7 @@ module SourceRewrite
       c = s.node
       raise GiveUp unless f.sites.size == 1 && f.lits.size == 1 && c.block.equal?(l.node) && !c.safe_navigation? && l.shape.block.nil?
 
-      one, two = [1, 2].map { |n| fitted(l, n) }
+      one, two = [1, 2].map { |n| fitted(l, n).first(2) }
       # 引数の名前が同じなら、どちらでも同じに動く
       return @edits[l.node] = -> { literal_text(l.node, *one) } if one[1].empty? && two[1].empty? && one[0].size > 1
 
