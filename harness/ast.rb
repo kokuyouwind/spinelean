@@ -3741,6 +3741,10 @@ module SpinelAst
 
   def call_args(node)
     args = node.arguments&.arguments || []
+    # CRuby は、ブロックのない permutation の引数の数を、作った Enumerator を回すときに調べる
+    if node.respond_to?(:name) && node.name == :permutation && args.size > 1 && node.block.nil? && !@class_methods.include?("permutation")
+      raise Unsupported, "permutation with more than 1 argument (#{loc(node)})"
+    end
     if node.respond_to?(:name) && node.name == :merge && node.receiver && args.size > SET_MERGE_MAX_ARGS && !@class_methods.include?("merge")
       raise Unsupported, "merge with more than #{SET_MERGE_MAX_ARGS} arguments (#{loc(node)})"
     end
