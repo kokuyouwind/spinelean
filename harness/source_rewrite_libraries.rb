@@ -38,14 +38,16 @@ module SourceRewrite
     }.freeze
     # ライブラリの定義にないメソッド（使っていれば書き換えない）。source_rewrite_check.rb が CRuby と照らす
     MISSING = {
-      "strscan" => %i[<< concat values_at named_captures get_byte scan_byte scan_integer fixed_anchor?],
+      "strscan" => %i[concat values_at named_captures get_byte scan_byte scan_integer fixed_anchor?],
       "ostruct" => %i[freeze eql? hash table new_ostruct_member! marshal_dump marshal_load encode_with init_with],
       "monitor" => %i[new_cond wait_for_cond],
       "json" => nil
     }.freeze
+    # 定義にないが、使っていても書き換えるメソッド（Array や String の `<<` と見分けられない）。意味論は、クラスにないメソッドの呼び出しを対象外にする
+    UNDEFINED = { "strscan" => %i[<<] }.freeze
     CLASS_OF = { "strscan" => :StringScanner, "ostruct" => :OpenStruct, "monitor" => :Monitor, "json" => :JSON }.freeze
-    ALWAYS = %i[initialize inspect].freeze
-    REFLECTIVE = /\b(?:instance_methods|public_methods|method_defined\?|instance_method|define_method|method_missing|class_eval|instance_eval|instance_exec|instance_variable_get|instance_variable_set|instance_variables|Marshal|dup|clone|extend)\b/n
+    ALWAYS = %i[initialize inspect __sr_library].freeze
+    REFLECTIVE = /\b(?:instance_methods|public_methods|method_defined\?|instance_method|define_method|method_missing|class_eval|instance_eval|instance_exec|instance_variable_get|instance_variable_set|instance_variables|Marshal|dup|clone|extend(?!\s+(?:Forwardable|SingleForwardable|self)\b))\b/n
 
     # ライブラリの定義: 名前 => [クラスかモジュールの見出し, メソッド名 => 1行にした def]
     def self.source(lib)
@@ -239,10 +241,14 @@ module SourceRewrite
       names << :__sr_generate unless sends.empty? && (names - [:parse]).empty?
       names << :__sr_own if own.any?
       before, after = own.uniq.partition { _1.location.start_offset < node.location.start_offset }
-      text = "#{build("json", names)}; #{json_helper(before)}".b
-      text = build("json", names) if names == [:parse]
+      text = build("json", names)
+      after.sort_by! { _1.location.start_offset }
+      once = after.any? && defines_only?(after.last)
+      text = "#{text}; #{json_helper(before)}".b unless names == [:parse] || once
       @edits[node] = -> { text }
-      after.sort_by { _1.location.start_offset }.each_with_index do |c, i|
+      after.each_with_index do |c, i|
+        next if once && !c.equal?(after.last)
+
         @edits[c] = -> { "#{inner(c)}; #{json_helper(before + after.first(i + 1))}".b }
       end
     end

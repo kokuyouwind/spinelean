@@ -9,10 +9,12 @@ require_relative "core_methods"
 #   $CRUBY harness/source_rewrite.rb FILE.rb   # 書き換えた後の Ruby を stdout に出す
 #
 # 書き換えるもの（クラスごとの説明と、決定の記録の表を見る）:
+#   LibraryPass    `require` するライブラリ（source_rewrite_libraries.rb）
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1` などを使うブロック
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
 #   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、`merge(k: v)`、Array.new
 #   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
+#   OperatorPass   クラスが定義する演算子と to_s（source_rewrite_operators.rb）
 #   KeywordPass    メソッドのキーワード引数
 #
 # どれも、書き換えて同じに動くと文面から言い切れるときだけ書き換える。言い切れなければそのまま残し、あとで harness/ast.rb が
@@ -113,6 +115,30 @@ module SourceRewrite
       while (n = stack.pop)
         @nodes << n
         n.compact_child_nodes.reverse_each { |c| @parent[c] = n; stack << c }
+      end
+    end
+
+    # クラスの本体とトップレベルで、このファイルのメソッドを動かさない呼び出し
+    DEFINING = %i[attr_reader attr_writer attr_accessor private public protected module_function private_constant include extend require
+                  alias_method def_delegator def_delegators def_instance_delegator def_instance_delegators def_single_delegator def_single_delegators].freeze
+    HOOKS = %i[included extended inherited method_added singleton_method_added const_missing prepended].freeze
+
+    # トップレベルの文 stmt までが、クラス・メソッド・値の決まった定数を定義するだけで、このファイルのメソッドを動かさないか
+    def defines_only?(stmt)
+      return false if stmt.nil? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
+
+      @root.statements.body.take_while { _1.location.start_offset <= stmt.location.start_offset }.all? { |s| quiet?(s) }
+    end
+
+    def quiet?(n)
+      case n
+      when Prism::DefNode then n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+      when Prism::EmbeddedStatementsNode, Prism::EmbeddedVariableNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::YieldNode then false
+      when Prism::CallNode
+        known = n.receiver.nil? ? DEFINING.include?(n.name) : (n.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[n.name] == n.receiver.name) || (n.name == :freeze && n.arguments.nil?)
+        known && n.compact_child_nodes.all? { quiet?(_1) }
+      else
+        !n.class.name.match?(/OperatorWrite|OrWrite|AndWrite|MultiWrite|Index/) && n.compact_child_nodes.all? { quiet?(_1) }
       end
     end
 

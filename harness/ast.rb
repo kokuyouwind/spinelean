@@ -324,7 +324,10 @@ module SpinelAst
     rewritten = SourceRewrite.apply(source)
     raise if rewritten == source
 
+    @rewritten = true
     read_program(rewritten, path)
+  ensure
+    @rewritten = false
   end
 
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
@@ -332,13 +335,29 @@ module SpinelAst
   def problems(source, path = "(source)")
     @problems = []
     begin
-      read_program(SourceRewrite.apply(source), path)
+      rewritten = SourceRewrite.apply(source)
+      @rewritten = rewritten != source
+      read_program(rewritten, path)
     rescue Unsupported => e
       @problems << e.message
     end
     @problems.uniq.sort_by.with_index { |m, i| [m[/\(line (\d+)\)\z/, 1].to_i, i] }
   ensure
     @problems = nil
+    @rewritten = false
+  end
+
+  # program が実際に読む文面（書き換えたときはその後のもの。行の番号は source と同じ）
+  def source_read(source)
+    read_program(source, "(source)")
+    source
+  rescue Unsupported
+    SourceRewrite.apply(source)
+  end
+
+  # 書き換えが `require` の代わりに入れたクラス（harness/library_sources/ の、`__sr_library` を持つもの）か
+  def library_class?(node)
+    @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end
 
   # problems のとき、読めない文を記録して nil を読んだことにする（結果の AST は使わない）
@@ -1224,7 +1243,7 @@ module SpinelAst
       return open_class_node(node, name)
     end
     # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
-    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name)
+    raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name) && !library_class?(node)
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
     # 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
     parent = nil

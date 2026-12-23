@@ -35,7 +35,7 @@ def table_problems
 
     real = Open3.capture2(RUBY, "-W0", "-r", lib, "-e", "puts #{pass::CLASS_OF[lib]}.instance_methods(false)")[0].split.map(&:to_sym)
     real.reject! { |m| m.end_with?("!") } if lib == "ostruct"
-    left = real - missing - pass.source(lib)[1].keys
+    left = real - missing - pass::UNDEFINED.fetch(lib, []) - pass.source(lib)[1].keys
     out << "#{lib} の定義にも MISSING にもないメソッド: #{left.inspect}" unless left.empty?
   end
   out

@@ -1,6 +1,7 @@
 # `require "monitor"` の Monitor を、spinelean の Ruby で書いたもの（docs/decisions/2026-12-23-library-rewrite.md）。
 # 意味論にはスレッドが1つしかないので、入った回数だけを数える。1行に1つの文だけを書く。
 class Monitor
+  def __sr_library = nil
   def initialize
     @count = 0
   end

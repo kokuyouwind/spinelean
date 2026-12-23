@@ -27,7 +27,11 @@ class OpenStruct
   end
   def dig(name, *names)
     value = @table[name.to_sym]
-    names.empty? || value.nil? ? value : value.dig(*names)
+    names.each do |k|
+      __sr_out_of_model("OpenStruct#dig into a value other than Array, Hash and OpenStruct") unless value.nil? || value.is_a?(Array) || value.is_a?(Hash) || value.is_a?(OpenStruct)
+      value = value[k] unless value.nil?
+    end
+    value
   end
   def delete_field(name)
     key = name.to_sym
@@ -38,7 +42,8 @@ class OpenStruct
   def __sr_table = @table
   def ==(other)
     return false unless other.is_a?(OpenStruct)
-    @table == other.__sr_table
+    theirs = other.__sr_table
+    @table.size == theirs.size && @table.all? { |k, v| theirs.key?(k) && v == theirs[k] }
   end
   def inspect = "#<OpenStruct" + @table.map { |k, v| " #{k}=#{v.inspect}" }.join(",") + ">"
   def to_s = inspect

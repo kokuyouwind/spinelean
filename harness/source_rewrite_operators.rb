@@ -7,8 +7,9 @@ module SourceRewrite
   #   class V; def +(o) = V.new(@x + o.x); end     class V; def __sr_op_plus(o) = V.new(__sr_plus(@x, o.x)); end; def __sr_plus(…) = …
   #   a + b                                        __sr_plus(a, b)
   #
-  # 関数 `__sr_plus(r, a)` は、r が演算子を定義したクラスの値ならそのメソッドを、ほかなら元の演算子を呼ぶ。先頭に「元の演算子を呼ぶだけ」の版を
-  # 置き、クラスの定義が終わるたびに、そのクラスを見る版に定義し直す（まだ定義していないクラスの名前を読まないように）。
+  # 関数 `__sr_plus(r, a)` は、r が演算子を定義したクラスの値ならそのメソッドを、ほかなら元の演算子を呼ぶ。クラスの定義が全部すむまで何も動かない
+  # ファイルでは、最後のクラスの後に1回だけ定義する。そうでなければ、先頭に「元の演算子を呼ぶだけ」の版を置き、クラスの定義が終わるたびに、
+  # そのクラスを見る版に定義し直す（まだ定義していないクラスの名前を読まないように）。
   #
   # to_s は、式展開・puts・print・join・`&:to_s` も書き換える。書き換えないところ（`format` の `%s` など）で to_s を持つオブジェクトを文字列に
   # しようとすると、意味論では Object#to_s（オブジェクトの番地が入る）になり、対象外で止まる。違う出力にはならない。
@@ -241,17 +242,30 @@ module SourceRewrite
     def check_equality
       raise GiveUp if code.match?(/\b(?:Struct|Data|Set)\b|\beql\?|\bto_ary\b/n)
       # Hash どうしの `<=` などは値を `==` で比べる
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[< <= > >=].include?(n.name) && !literal?(n.receiver) && !literal?(n.arguments.arguments[0]) } && code.match?(/\{|Hash/n)
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[< <= > >=].include?(n.name) && !literal?(n.receiver) && !literal?(n.arguments.arguments[0]) } && hashes?
 
       @nodes.each do |n|
         case n
         when Prism::CallNode
+          next if library?(n)
+
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode
           raise GiveUp unless n.conditions.all? { |c| literal?(c) || c.is_a?(Prism::ConstantReadNode) || c.is_a?(Prism::RangeNode) || c.is_a?(Prism::RegularExpressionNode) }
         when Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode then raise GiveUp
         end
       end
+    end
+
+    # Hash の値がありうるか
+    def hashes?
+      code.match?(/\b(?:Hash|to_h|group_by|tally|tally_by|named_captures|parse|load|ENV)\b/n) || @nodes.any? { |n| [Prism::HashNode, Prism::KeywordHashNode, Prism::KeywordRestParameterNode].any? { |c| n.is_a?(c) } }
+    end
+
+    # ライブラリの定義（harness/library_sources/）の中か。そこでの `==` などは、値の `==` を呼ばないことを書くときに確かめてある
+    def library?(n)
+      n = @parent[n] until n.nil? || ((n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && LibraryPass::CLASS_OF.value?(n.name))
+      !n.nil?
     end
 
     LITERALS = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].freeze
@@ -421,6 +435,7 @@ module SourceRewrite
     def place_helpers
       @heads = []
       return if @helpers.empty?
+      return place_once if defines_only?(owners_of_helpers.last)
 
       after = {}.compare_by_identity
       @helpers.each_key do |op, size|
@@ -446,6 +461,23 @@ module SourceRewrite
           "#{"#{head}; ".b if s.equal?(top[0])}#{body}#{"; #{after[s].join("; ")}".b if after[s]}".b
         end
       end
+    end
+
+    # 演算子を持つクラスの定義が全部すむまで何も動かなければ、関数はその後に1回だけ置く。同じ名前の def が2つあると、
+    # 評価器では動くが、証明に使う Lean のコードにできない
+    def place_once
+      last = owners_of_helpers.last
+      @heads = [last]
+      before = @edits[last]
+      defs = @helpers.keys.map { |op, size| helper_text(op, size, outermost_names(own_operators(op).map { owner_constant(_1) }.uniq)) }.join("; ")
+      @edits[last] = -> { "#{before ? instance_exec(&before) : inner(last)}; #{defs}".b }
+    end
+
+    def owners_of_helpers = @helpers.keys.flat_map { |op, _| own_operators(op) }.uniq(&:__id__).sort_by { _1.location.start_offset }
+
+    # 親も names に入っているクラスを除く（親の値かを見れば足りる）
+    def outermost_names(names)
+      names.reject { |c| (ancestors_of(@nodes.find { |n| n.is_a?(Prism::ClassNode) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == c }) & (names - [c])).any? }
     end
 
     def own_operators(op)

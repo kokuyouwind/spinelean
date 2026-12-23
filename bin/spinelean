@@ -170,7 +170,7 @@ module Spinelean
 
   # トップレベルの文の行番号（harness/ast.rb はトップレベルの文を1つずつ意味論の TopStmt にするので、並びは同じ）
   def top_lines(file)
-    Prism.parse(File.read(file), filepath: rel(file)).value.statements.body.map { _1.location.start_line }
+    Prism.parse(SpinelAst.source_read(File.read(file)), filepath: rel(file)).value.statements.body.map { _1.location.start_line }
   end
 
   # 意味論（spinel-sem）で実行した結果。exc は harness と同じ分類（"LeanOutOfModel" など）、reason は stderr に出た理由。
