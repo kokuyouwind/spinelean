@@ -74,7 +74,6 @@ theorem ownKeyFind_table {inv : String → List Value → St → Outcome Value} 
       have h2 := he t List.mem_cons_self rfl
       by_cases ec : (Value.ref C t.1) = .ref C c
       · simp [ec, ownEntry]
-        simpa using ec
       · simp [ec, h2, ownEntry]
     · have hF : F t.2.1 ≠ F k := fun h => e (hinj _ _ h)
       have hf : List.find? (fun t => decide (t.2.1 = k)) (t :: T) = List.find? (fun t => decide (t.2.1 = k)) T := by simp [e]
@@ -214,15 +213,17 @@ theorem OwnMemo.store {inv : String → List Value → St → Outcome Value} {st
           induction T with
           | nil => simp
           | cons u T ih =>
-            intro hnd t ht t' ht' e
+            intro hnd t h1 t' h2 e
             simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-            rcases List.mem_cons.mp ht with rfl | ht <;> rcases List.mem_cons.mp ht' with rfl | ht'
+            rcases List.mem_cons.mp h1 with rfl | h1' <;> rcases List.mem_cons.mp h2 with rfl | h2'
             · rfl
-            · exact absurd e.symm (hnd.1 _ ⟨_, ht', rfl⟩)
-            · exact absurd e (hnd.1 _ ⟨_, ht, rfl⟩)
-            · exact ih hnd.2 t ht t' ht' e
+            · exact absurd e.symm (hnd.1 _ ⟨_, h2', rfl⟩)
+            · exact absurd e (hnd.1 _ ⟨_, h1', rfl⟩)
+            · exact ih hnd.2 t h1' t' h2' e
         rw [this T hnd t ht t0 ht0 (e.trans hk0.symm)]
-    have hrep : (T.map (ownEntry C)).map (fun p => if p.1 = (.ref C t0.1) then (p.1, v) else p) = T'.map (ownEntry C) := by
+    refine ⟨st.heap.set a (.hash (T'.map (ownEntry C)) .nil 0), ?_, ?_⟩
+    · simp only [hashOwnKeyO, hn, Bool.not_true, Bool.false_eq_true, ite_false, hg, hk.form, hf, ownKeyOpO, Option.map_some]
+      refine (congrArg (fun l => (Except.ok v, st.setHeap a (.hash l .nil 0))) (?_ : _ = T'.map (ownEntry C))).trans rfl
       simp only [T', List.map_map]
       apply List.map_congr_left
       intro t ht
@@ -231,11 +232,6 @@ theorem OwnMemo.store {inv : String → List Value → St → Outcome Value} {st
       · simp [ownEntry, e, this.mpr e]
       · have : t.1 ≠ t0.1 := fun h => e (this.mp h)
         simp [ownEntry, e, this]
-    refine ⟨st.heap.set a (.hash (T'.map (ownEntry C)) .nil 0), ?_, ?_⟩
-    · simp only [hashOwnKeyO, hn, Bool.not_true, Bool.false_eq_true, ite_false, hg, hk.form, hf, ownKeyOpO, Option.map_some]
-      simp only [ownEntry] at hrep ⊢
-      rw [hrep]
-      rfl
     · refine ⟨⟨T', List.getElem?_set_self hal, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
       · simp only [memoSet, hlk, Option.map_some, Option.isSome_some, ite_true, T', List.map_map]
         apply List.map_congr_left

@@ -14059,7 +14059,7 @@ def hashConvO (mode : IntMode) (inv : String → List Value → St → Outcome V
   match k, vs with
   | "%hash", [v] =>
     match v with
-    | .ref c _ => if definesH st.heap c "hash" then inv (methodKey c "hash") [v] st
+    | .ref c _ => if c ≠ "Array" ∧ definesH st.heap c "hash" = true then inv (methodKey c "hash") [v] st
       else liftE st ((hashFormO inv st (st.heap.length + 1) v).map hashValue)
     | _ => liftE st ((hashFormO inv st (st.heap.length + 1) v).map hashValue)
   | "%hash_lit", vs => bindO (allocO "Hash" (.hash [] .nil 0) st) (fun _ st1 => hashFillO inv st.heap.length vs st1)

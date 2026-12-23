@@ -177,7 +177,7 @@ module SpinelAst
       raise Unsupported, "value pattern #{node.class} in a method that reads $~ or $1 (Regexp#=== sets $~) (#{loc(node)})"
     end
 
-    own_eq_pattern_check(node)
+    own_eq_pattern_check(node) unless number_asks?(node)
     pe = pm_value(node)
     # 式のパターン `^(e)` は1回だけ評価する（理由のメッセージで inspect するために変数に入れる）
     if ctx.single && node.is_a?(Prism::PinnedExpressionNode)
@@ -185,7 +185,7 @@ module SpinelAst
       return pm_seq(pm_assign(t, pe),
                     pm_check(ctx, pm_send(pm_var(t), "===", v), pm_inspect(pm_var(t)), " === ", pm_inspect(v), " does not return true"))
     end
-    pm_check(ctx, pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
+    pm_check(ctx, number_asks?(node) ? binop_node("==", pe, v) : pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
   end
 
   PM_NON_REGEXP_VALUES = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,

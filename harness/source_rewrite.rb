@@ -23,7 +23,7 @@ require_relative "fresh_strings"
 #   ModulePass     モジュールの中の include・attr_reader、extend、module_function、private
 #   SelfStatePass  クラス・モジュール自身のインスタンス変数
 #   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、`merge(k: v)`、Array.new
-#   CasePass       `when *xs` と、`case` の後に何も書かない case（source_rewrite_splat.rb）
+#   CasePass       `when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
 #   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
 #   RestPass       ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
 #   SplatPass      呼び出しの引数の `*xs`（source_rewrite_splat.rb）

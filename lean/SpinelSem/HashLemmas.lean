@@ -44,7 +44,7 @@ instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "String" a :: vs) := �
 theorem dispatch_hash (call : Callee) (a : Nat) (f : String) (vs : List Value)
     [hf : EnumBuiltin "Hash" f false] [hk : PlainKeyArg vs] :
     dispatch call (.ref "Hash" a) f vs c st = hashSendO a f vs st := by
-  simp [dispatch, dispatchO, hf.ok, hk.ok]
+  simp [dispatch, dispatchO, hf.ok, hk.ok, -ownKeyArg]
 
 /-- Hash へのブロックつきの呼び出しは、組み込みのメソッド（`each`・`each_pair`）。 -/
 theorem sendBlock_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block)

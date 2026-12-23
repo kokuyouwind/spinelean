@@ -83,7 +83,7 @@ theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs 
       have hr : hashLookupR h fs p.1 = .ok (hashLookup fs p.1) := by
         have := hks p hp
         simp only [formKey, Bool.or_eq_false_iff] at this
-        simp [hashLookupR, this]
+        simp [hashLookupR, this, -ownKey]
       simp only [hn, Bool.false_eq_true, ite_false, hr]
       cases hq : hashLookup fs p.1 with
       | some w2 =>

@@ -42,8 +42,8 @@ structure PointClass (ms : Methods) : Prop where
 theorem pointClass_program : PointClass (PointMemo.«Point».methodsIn []) := by
   constructor <;> rfl
 
-/-- 座標 `(x, y)` の `Point` の中身。 -/
-def point (p : Int × Int) : HeapObj := .fields [("@x", .int p.1), ("@y", .int p.2)]
+/-- 座標 `(x, y)` の `Point` の中身（後に代入したものが先頭）。 -/
+def point (p : Int × Int) : HeapObj := .fields [("@y", .int p.2), ("@x", .int p.1)]
 
 /-- 座標 `(x, y)` の `Point` の `hash` の形（`[@x, @y].hash`）。 -/
 def pointHash (p : Int × Int) : List Value := [arrKeyTag 2, .int p.1, .int p.2]
@@ -59,8 +59,8 @@ theorem point_new {ms : Methods} (hP : PointClass ms) (x y : Int) (k : Nat) (c :
     newObj (table ms (k + 1)) "Point" [.int x, .int y] c st =
       (.ok (.ref "Point" st.heap.length), { st with heap := st.heap ++ [point (x, y)] }) := by
   unfold newObj
-  refine (table_call (st2 := { env := [(ctorKey, .ref "Point" st.heap.length), ("x", .int x), ("y", .int y)], out := st.out,
-    heap := st.heap ++ [point (x, y)], frames := st.frames }) hP.init rfl ?_).trans rfl
+  refine (table_call (st2 := St.mk [(ctorKey, .ref "Point" st.heap.length), ("x", .int x), ("y", .int y)] st.out
+    (st.heap ++ [point (x, y)]) st.frames) hP.init rfl ?_).trans rfl
   simp [MethodDef.allocFirst, ClassMember.toMethod, PointMemo.Point.«initialize», ctorName, methodKey, denote, rubym,
     ctorKey, denoteArgs_nil, dispatch, dispatchO, allocName, allocO, Env.set, Env.put, Env.lookup, List.lookup, var, ivarSet, ivarSetO, curRef,
     fieldsGet, St.setHeap, Env.ivarUpd, point]
@@ -92,15 +92,16 @@ theorem point_hash {ms : Methods} (hP : PointClass ms) {st : St} {b : Nat} {p : 
     table ms (k + 1) "Point#hash" [.ref "Point" b] c st =
       (.ok (hashValue (pointHash p)), { st with heap := st.heap ++ [.arr [.int p.1, .int p.2]] }) := by
   have h := point_ivar hb [(selfKey, .ref "Point" b)] rfl c
-  refine (table_call (st2 := { env := [(selfKey, .ref "Point" b)], out := st.out,
-    heap := st.heap ++ [.arr [.int p.1, .int p.2]], frames := st.frames }) hP.hash rfl ?_).trans rfl
+  refine (table_call (st2 := St.mk [(selfKey, .ref "Point" b)] st.out
+    (st.heap ++ [.arr [.int p.1, .int p.2]]) st.frames) hP.hash rfl ?_).trans rfl
   show denote (table ms k) PointMemo.Point.«hash».body c _ = _
   rw [PointMemo.Code.Point.«hash_eq»]
-  have hform : ∀ inv, hashFormO inv { env := [(selfKey, .ref "Point" b)], out := st.out,
-      heap := st.heap ++ [.arr [.int p.1, .int p.2]], frames := st.frames } (st.heap.length + 1 + 1) (.ref "Array" st.heap.length) =
+  have hform : ∀ inv, hashFormO inv (St.mk [(selfKey, .ref "Point" b)] st.out
+      (st.heap ++ [.arr [.int p.1, .int p.2]]) st.frames) (st.heap.length + 1 + 1) (.ref "Array" st.heap.length) =
       .ok (pointHash p) := by
     intro inv
     simp [hashFormO, strDeref, hashKeyIn, hashKeyLike, hashKeyOk, keyForm, arrGetF, arrGet, pointHash]
+  show PointMemo.Code.Point.«hash» (table ms k) c { st with env := [(selfKey, .ref "Point" b)] } = _
   simp [PointMemo.Code.Point.«hash», rubym, h, strLit, arrLit, allocO, dispatch, dispatchO, convO, convKind, convUserObj, convToARecv,
     hashConvO, hform, liftE, evalStr]
 
@@ -176,7 +177,7 @@ theorem remember_call {ms : Methods} (hP : PointClass ms) (hf : ms.find? "rememb
   show PointMemo.Code.«remember» (table ms (k + 2)) c { st with env := env } = _
   simp only [PointMemo.Code.«remember», RubyM.bind_run, var_run, bindO_ok, e1, e2, e3, e4, hn1]
   rw [show ({ st with env := env } : St).heap ++ [point (x, y)] = h1 from rfl, hd1, hstore]
-  simp only [bindO_ok, var_run, e1, e2, e3, hn2]
+  simp only [bindO_ok, e1, e2, e3, hn2]
   exact hd3.trans hget
 
 end SpinelSem.Specs.PointMemo

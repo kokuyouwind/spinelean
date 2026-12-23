@@ -38,7 +38,7 @@ docs/decisions/2026-12-24-value-object-keys.md
 
 対象外のまま: 決定の記録の「入れなかったもの」。
 
-テストプログラムは tests/programs/value_object_keys.rb・struct_keys.rb・value_object_search.rb・point_memo.rb。ランダムな差分テストは
+テストプログラムは tests/programs/value_object_keys.rb・struct_keys.rb・value_object_search.rb・point_memo.rb・own_eq_case.rb。ランダムな差分テストは
 `harness/value_key_check.rb`（`make check` の `value-key-check`）。
 
 ## 信頼する基盤
