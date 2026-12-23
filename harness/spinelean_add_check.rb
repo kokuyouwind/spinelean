@@ -26,6 +26,7 @@
 # 9. ARGV を使うプログラム（tests/spinelean_add/argv.rb）を --argv で add すると、任意の引数で起動したときの定理のひな形ができること。
 #    ひな形を埋めた例（tests/spinelean_add/SpineleanArgv.hand.lean）に置き換えると、Lean と bin/spinelean specs が通り、
 #    `# argv:` の行を増やすと specs が知らせること。ARGV を使わないプログラムの --argv は断ること
+# 10. 標準入力か ENV を使うプログラム（tests/spinelean_add/input.rb）の --input も、9 と同じに確かめること
 #
 # add はリポジトリのファイルを書き換える。場面ごとに作業用のコピー（build/add-check/<場面>。lean/.lake の成果物も含む）で流すので、
 # リポジトリ自体は書き換わらず、場面どうしも干渉せず、並列に流せる（既定は nproc 本、SPINELEAN_ADD_CHECK_JOBS で変える）。
@@ -118,32 +119,45 @@ SCENARIOS["calls"] = lambda do
   check(st.success?, "ひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
 end
 
-SCENARIOS["argv"] = lambda do
-  # 9. --argv で任意の引数の定理のひな形ができる
-  _, err, st = spinelean("add", "tests/spinelean_add/calls.rb", "SpineleanArgv", "--argv")
-  check(!st.success? && err.include?("ARGV を使わない"), "ARGV を使わないプログラムの --argv を断りません", err)
-  out, err, st = spinelean("add", "tests/spinelean_add/argv.rb", "SpineleanArgv", "--argv")
-  check(st.success?, "--argv の add が失敗しました", out + err)
-  check(File.read(TARGETS).include?("tests/spinelean_add/argv.rb SpineleanArgv argv\n"), "targets.txt に argv が付きません")
-  spec_file = gen_files("SpineleanArgv").last
+# 任意の引数（mark = argv）か、任意の標準入力と環境変数（input）の定理のひな形。line は足す入力の行、other はもう一方の印
+def check_any_input(mark:, mod:, theorem:, line:, other:, other_message:)
+  rb_path = "tests/spinelean_add/#{mark}.rb"
+  _, err, st = spinelean("add", "tests/spinelean_add/calls.rb", mod, "--#{mark}")
+  check(!st.success? && err.include?("--#{mark} は要りません"), "外の入力を使わないプログラムの --#{mark} を断りません", err)
+  _, err, st = spinelean("add", rb_path, mod, "--#{other}")
+  check(!st.success? && err.include?(other_message), "#{rb_path} の --#{other} を断りません", err)
+  out, err, st = spinelean("add", rb_path, mod, "--#{mark}")
+  check(st.success?, "--#{mark} の add が失敗しました", out + err)
+  check(File.read(TARGETS).include?("#{rb_path} #{mod} #{mark}\n"), "targets.txt に #{mark} が付きません")
+  spec_file = gen_files(mod).last
   spec = File.read(spec_file)
-  out, err, st = spinelean("specs", "SpineleanArgv")
+  out, err, st = spinelean("specs", mod)
   check(!st.success? && err.include?("sorry が残っています"), "bin/spinelean specs が sorry を知らせません", out + err)
-  hand = File.read(File.join(ROOT, "tests", "spinelean_add", "SpineleanArgv.hand.lean")).lines.drop(3).join
-  File.write(spec_file, spec[0...(spec.index(MARK) + MARK.size)] + "\n" + hand + "\nend SpinelSem.Specs.SpineleanArgv\n")
-  out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/SpineleanArgv.lean", chdir: File.join(ROOT, "lean"))
-  check(st.success? && !out.include?("sorry"), "任意の引数の定理のひな形を埋めた例が Lean で通りません", out)
-  out, err, st = spinelean("specs", "SpineleanArgv")
-  check(st.success?, "任意の引数の定理のひな形を埋めたあと bin/spinelean specs が通りません", out + err)
-  rb = File.join(ROOT, "tests", "spinelean_add", "argv.rb")
+  hand = File.read(File.join(ROOT, "tests", "spinelean_add", "#{mod}.hand.lean")).lines.drop(3).join
+  File.write(spec_file, spec[0...(spec.index(MARK) + MARK.size)] + "\n" + hand + "\nend SpinelSem.Specs.#{mod}\n")
+  out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/#{mod}.lean", chdir: File.join(ROOT, "lean"))
+  check(st.success? && !out.include?("sorry"), "--#{mark} の定理のひな形を埋めた例が Lean で通りません", out)
+  out, err, st = spinelean("specs", mod)
+  check(st.success?, "--#{mark} の定理のひな形を埋めたあと bin/spinelean specs が通りません", out + err)
+  rb = File.join(ROOT, rb_path)
   src = File.read(rb)
   begin
-    File.write(rb, src.sub("puts", "# argv: z\nputs"))
-    _, err, st = spinelean("specs", "SpineleanArgv")
-    check(!st.success? && err.include?("theorem args_ok_examples"), "`# argv:` の行を増やしても specs が知らせません", err)
+    File.write(rb, src.sub("puts", "#{line}\nputs"))
+    _, err, st = spinelean("specs", mod)
+    check(!st.success? && err.include?("theorem #{theorem}"), "`# #{mark}:` の行を増やしても specs が知らせません", err)
   ensure
     File.write(rb, src)
   end
+end
+
+SCENARIOS["argv"] = lambda do
+  # 9. --argv で任意の引数の定理のひな形ができる
+  check_any_input(mark: "argv", mod: "SpineleanArgv", theorem: "args_ok_examples", line: "# argv: z", other: "input", other_message: "--argv を使ってください")
+end
+
+SCENARIOS["input"] = lambda do
+  # 10. --input で任意の標準入力と環境変数の定理のひな形ができる
+  check_any_input(mark: "input", mod: "SpineleanInput", theorem: "input_ok_examples", line: '# input: {"stdin": "z"}', other: "argv", other_message: "--input を使ってください")
 end
 
 SCENARIOS["steps"] = lambda do

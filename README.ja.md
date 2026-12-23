@@ -171,7 +171,7 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 
 ## 対応範囲とカバレッジ
 
-扱える Ruby の範囲（spinelean の Ruby）は、Spinel が対応する Ruby の文法要素を網羅するところまで広げていく（計画は [`docs/roadmap.md`](docs/roadmap.md)）。正規表現・StringIO・`Mutex` / `Queue`・`Marshal` は意味論に入っている。`ARGV` は、任意の引数で起動したときの出力も証明できる。ほかの外からの入力（`gets`・`ENV`・`File`・`system`）とスレッドはまだで、`respond_to?`・`__send__`・`method(:name)` のほかのメタプログラミングは対象外とする。
+扱える Ruby の範囲（spinelean の Ruby）は、Spinel が対応する Ruby の文法要素を網羅するところまで広げていく（計画は [`docs/roadmap.md`](docs/roadmap.md)）。正規表現・StringIO・`Mutex` / `Queue`・`Marshal` は意味論に入っている。`ARGV`・標準入力（`gets` など）・`ENV` を使うプログラムは、任意の入力での出力も証明できる。ほかの外からの入力（`File`・`system`）とスレッドはまだで、`respond_to?`・`__send__`・`method(:name)` のほかのメタプログラミングは対象外とする。
 
 進み具合は `make coverage` を使い、人手で選別していないテスト群（Spinel のテストと CRuby の `bootstraptest`）を流して通過件数と未対応の理由を [`docs/coverage/`](docs/coverage/) に記録して測っている。
 

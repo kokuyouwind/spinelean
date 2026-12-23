@@ -26,7 +26,7 @@ Gem::Specification.new do |spec|
   spec.files = %w[
     REVISION LICENSE THIRD_PARTY_NOTICES.md README.md README.ja.md
     bin/spinelean lib/spinelean/version.rb
-    harness/ast.rb harness/ast_pattern.rb harness/core_methods.rb harness/fresh_strings.rb harness/locate.rb harness/runners.rb harness/source_rewrite.rb harness/source_rewrite_libraries.rb harness/source_rewrite_operators.rb
+    harness/ast.rb harness/ast_pattern.rb harness/core_methods.rb harness/fresh_strings.rb harness/locate.rb harness/program_input.rb harness/runners.rb harness/source_rewrite.rb harness/source_rewrite_input.rb harness/source_rewrite_libraries.rb harness/source_rewrite_operators.rb
     harness/library_sources/json.rb harness/library_sources/monitor.rb harness/library_sources/ostruct.rb harness/library_sources/strscan.rb
     harness/spinelean_hints.rb harness/string_encoding.rb
     lean/lean-toolchain lean/SpinelSem/Eval.lean

@@ -460,20 +460,26 @@ def restLean (m : MethodDef) : String :=
 def defaultsLean (m : MethodDef) : String :=
   if m.defaults.isEmpty then "" else s!"\n  defaults := [{", ".intercalate (m.defaults.map exprToLean)}]"
 
-/-- 最初の文の先頭に並ぶ初期化（`harness/ast.rb` の gvar_init）の中に、引数の列を置く文 `ARGV = []` があれば、その右辺を
-引数の列 `elems` にした Lean のソース（docs/decisions/2026-12-23-argv-theorems.md）。`ARGV = …` は Ruby のソースからは読まないので、
-定数 `ARGV` への代入はこの文だけ。 -/
-def argvExprToLean (elems : String) : Expr → Option String
-  | .constSet "ARGV" (.arr []) => some s!"(.constSet \"ARGV\" (.arr ({elems})))"
-  | .seq a b => match argvExprToLean elems a with
-    | some s => some s!"(.seq {s} {exprToLean b})"
-    | none => (argvExprToLean elems b).map fun s => s!"(.seq {exprToLean a} {s})"
-  | _ => none
+/-- 最初の文の先頭に並ぶ初期化（`harness/ast.rb` の gvar_init）が置く、外の入力を持つ定数の名前
+（docs/decisions/2026-12-23-argv-theorems.md・2026-12-23-stdin-env.md）。この3つへの代入は Ruby のソースからは読まないので、
+AST にあるのは入力を置く文だけ。 -/
+def inputConsts : Expr → List String
+  | .constSet "ARGV" (.arr []) => ["ARGV"]
+  | .constSet "STDIN" (.arr []) => ["STDIN"]
+  | .constSet "ENV" (.hash [.nil]) => ["ENV"]
+  | .seq a b => inputConsts a ++ inputConsts b
+  | _ => []
+
+/-- `inputConsts` の定数の代入の右辺を `value 名前` にした Lean のソース。 -/
+def inputExprToLean (value : String → String) (e : Expr) : String :=
+  if (inputConsts e).isEmpty then exprToLean e else
+  match e with
+  | .constSet x _ => s!"(.constSet {leanStr x} {value x})"
+  | .seq a b => s!"(.seq {inputExprToLean value a} {inputExprToLean value b})"
+  | e => exprToLean e
 
 def programToLean (modName srcPath : String) (p : Program) : Except String String := do
-  let mut argvStmt : Option (Nat × Expr) := none
-  -- `args` という名前のメソッドの定義を隠さない名前（Ruby の名前は ' を含まない）
-  let args := if p.any (fun | .defn m => m.name == "args" | _ => false) then "args'" else "args"
+  let mut inputStmt : Option (Nat × Expr) := none
   let mut defs : Array String := #[]
   let mut codes : Array String := #[]
   let mut stmts : Array String := #[]
@@ -574,20 +580,36 @@ theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».bod
 "
       stmts := stmts.push s!".defn «{m.name}»"
     | .expr e =>
-      if argvStmt.isNone && (argvExprToLean "" e).isSome then argvStmt := some (stmts.size, e)
+      if inputStmt.isNone && !(inputConsts e).isEmpty then inputStmt := some (stmts.size, e)
       stmts := stmts.push s!".expr {exprToLean e}"
-  if let some (i, e) := argvStmt then
-    -- 引数の文字列は凍結している。凍結を調べるプログラムでだけ、凍結した String をヒープに作る（docs/decisions/2026-12-23-argv-frozen.md。
-    -- 判定は harness/ast.rb の argv_frozen? と同じ）
+  -- 標準入力か ENV を使うか（使わず ARGV だけなら、`programWith` は引数の列だけを受け取る）
+  let general := inputStmt.any fun (_, e) => (inputConsts e).any (· != "ARGV")
+  -- 引数の名前。同じ名前のメソッドの定義を隠さない（Ruby の名前は ' を含まない）
+  let x := if general then "input" else "args"
+  let x := if p.any (fun | .defn m => m.name == x | _ => false) then x ++ "'" else x
+  if let some (i, e) := inputStmt then
+    -- 引数と環境変数の値の文字列は凍結している。凍結を調べるプログラムでだけ、凍結した String をヒープに作る
+    -- （docs/decisions/2026-12-23-argv-frozen.md。判定は harness/ast.rb の input_frozen? と同じ）
     let frozen := (defs ++ stmts).any fun s => ["%frozen?", "FrozenError"].any fun w => (s.splitOn w).length > 1
-    let elems := if frozen then
-        s!"{args}.map fun s => .send .nil \"%conv\" [.str \"%freeze\", .send (.str s) \"%str_new\" []]"
-      else s!"{args}.map .str"
-    if let some s := argvExprToLean elems e then stmts := stmts.set! i s!".expr {s}"
+    let str := if frozen then
+        "fun s => .send .nil \"%conv\" [.str \"%freeze\", .send (.str s) \"%str_new\" []]"
+      else ".str"
+    let value : String → String
+      | "ARGV" => s!"(.arr ({if general then x ++ ".args" else x}.map {str}))"
+      | "STDIN" => s!"(.arr ((inputLines {x}.stdin).map .str))"
+      | _ => s!"(.hash (envExprs ({str}) {x}.env))"
+    stmts := stmts.set! i s!".expr {inputExprToLean value e}"
   let body := ",\n  ".intercalate stmts.toList
-  let programDef := if argvStmt.isSome then
-    s!"/-- `{srcPath}` のプログラム全体。`{args}` は、起動のときに渡した引数の列（`ARGV`）。 -/
-def programWith ({args} : List String) : Program := [
+  let programDef := if general then
+    s!"/-- `{srcPath}` のプログラム全体。`{x}` は、起動したときの外の入力（引数・標準入力・環境変数）。 -/
+def programWith ({x} : ProgramInput) : Program := [
+  {body}]
+
+/-- `{srcPath}` を、引数も標準入力も環境変数もなしで起動したときのプログラム全体。 -/
+def program : Program := programWith \{}"
+    else if inputStmt.isSome then
+    s!"/-- `{srcPath}` のプログラム全体。`{x}` は、起動のときに渡した引数の列（`ARGV`）。 -/
+def programWith ({x} : List String) : Program := [
   {body}]
 
 /-- `{srcPath}` を引数なしで起動したときのプログラム全体。 -/
@@ -597,7 +619,7 @@ def program : Program := [
   {body}]"
   pure s!"-- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
 -- 生成元: {srcPath}（Prism → harness/ast.rb → spinel-sem lean-src）
-import SpinelSem.RubyM
+import SpinelSem.{if general then "Input" else "RubyM"}
 
 namespace SpinelSem.FromRuby.{modName}
 

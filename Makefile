@@ -64,6 +64,7 @@ check-diff: range-more-check
 check-diff: array-rest-check
 check-diff: array-comb-check
 check-diff: argv-check
+check-diff: input-check
 check-diff: complex-more-check
 check-diff: string-encoding-check
 check-diff: unicode-norm-check
@@ -309,6 +310,11 @@ array-comb-check: $(LEAN_DEP)
 .PHONY: argv-check
 argv-check: $(LEAN_DEP)
 	$(CRUBY) harness/argv_check.rb --seed 1 --count 60
+
+# ランダムな標準入力と環境変数を渡して起動したときの差分テスト（固定シードの軽い版。docs/decisions/2026-12-23-stdin-env.md）
+.PHONY: input-check
+input-check: $(LEAN_DEP)
+	$(CRUBY) harness/input_check.rb --seed 1 --count 60
 
 # Integer の Range のメソッドの続きのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
 # docs/decisions/2026-12-12-range-methods.md）

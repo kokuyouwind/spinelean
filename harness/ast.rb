@@ -350,26 +350,48 @@ module SpinelAst
     end
   end
 
-  # docs/decisions/2026-12-23-argv-args.md: `program` が読んだ AST の、定数 ARGV の最初の値（空の配列。gvar_init が最初の
-  # 文に置く）を、引数の列 args にしたもの。ARGV を使わないプログラムはそのまま返す。
-  # `ARGV = …` は読まないので、AST にある定数 ARGV の代入は gvar_init のものだけ。
-  # 引数の文字列は凍結しているので、凍結を調べるプログラムでは、文字列リテラルの `.freeze`（freeze_call）と同じ式で作る
+  # docs/decisions/2026-12-23-argv-args.md・2026-12-23-stdin-env.md: `program` が読んだ AST の、外の入力を持つ定数の最初の値
+  # （空の配列か Hash。gvar_init が最初の文に置く）を、input（ProgramInput）のものにした AST。入力を使わないプログラムはそのまま返す。
+  # 3つの定数への代入は読まないので、AST にあるのは gvar_init のものだけ。
+  #   ARGV: 引数の配列、STDIN: 標準入力の行の配列（改行を含む）、ENV: 環境変数の Hash
+  # 引数と環境変数の値は凍結しているので、凍結を調べるプログラムでは、文字列リテラルの `.freeze`（freeze_call）と同じ式で作る
   # （docs/decisions/2026-12-23-argv-frozen.md）
-  def with_argv(prog, args)
-    elems = args.map do |a|
-      v = a.encode(Encoding::UTF_8)
-      raise ArgumentError, "argument is not valid UTF-8: #{a.inspect}" unless v.valid_encoding?
-      argv_frozen?(prog) ? frozen_str(v) : { t: "str", v: }
-    end
+  def with_input(prog, input)
     i = prog.index { _1[:t] == "expr" }
     return prog unless i
 
-    prog.dup.tap { _1[i] = prog[i].merge(e: set_argv(prog[i][:e], elems)) }
+    str = ->(s) { { t: "str", v: utf8(s) } }
+    fixed = input_frozen?(prog) ? ->(s) { frozen_str(utf8(s)) } : str
+    values = {
+      "ARGV" => { t: "array", elems: input.args.map(&fixed) },
+      "STDIN" => { t: "array", elems: utf8(input.stdin).lines.map(&str) },
+      "ENV" => { t: "hash", elems: [{ t: "nil" }] + input.full_env.flat_map { |k, v| [str[k], fixed[v]] } }
+    }
+    prog.dup.tap { _1[i] = prog[i].merge(e: set_input(prog[i][:e], values)) }
+  end
+
+  # ARGV・標準入力・ENV のうち、読んだ AST が使うもの
+  def inputs_used(prog)
+    e = prog.find { _1[:t] == "expr" }&.fetch(:e)
+    names = []
+    while e
+      a = e[:t] == "seq" ? e[:first] : e
+      names << a[:name] if a[:t] == "const_set" && INPUT_CONSTS.include?(a[:name])
+      e = e[:t] == "seq" ? e[:second] : nil
+    end
+    names
+  end
+  INPUT_CONSTS = %w[ARGV STDIN ENV].freeze
+
+  def utf8(s)
+    v = s.encode(Encoding::UTF_8)
+    raise ArgumentError, "input is not valid UTF-8: #{s.inspect}" unless v.valid_encoding?
+    v
   end
 
   # プログラムが凍結を調べるか（`frozen?` か FrozenError を書くか）。`spinel-sem lean-src` の programToLean と同じ判定。
   # 文字列の中に書いてあるだけのときも真になるが、凍結した文字列で作るほうが実物に近いので害はない
-  def argv_frozen?(prog) = JSON.generate(prog, max_nesting: 0).match?(/%frozen\?|FrozenError/)
+  def input_frozen?(prog) = JSON.generate(prog, max_nesting: 0).match?(/%frozen\?|FrozenError/)
 
   # 凍結した String をヒープに作る式
   def frozen_str(v)
@@ -377,13 +399,12 @@ module SpinelAst
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%freeze" }, str] }
   end
 
-  # 式の先頭に並ぶ初期化（gvar_init）の中の、定数 ARGV の代入の右辺を替える
-  def set_argv(e, elems)
-    return e.merge(value: { t: "array", elems: }) if e[:t] == "const_set" && e[:name] == "ARGV"
+  # 式の先頭に並ぶ初期化（gvar_init）の中の、入力を持つ定数の代入の右辺を替える
+  def set_input(e, values)
+    return e.merge(value: values[e[:name]]) if e[:t] == "const_set" && values.key?(e[:name])
     return e unless e[:t] == "seq"
 
-    first = set_argv(e[:first], elems)
-    first.equal?(e[:first]) ? e.merge(second: set_argv(e[:second], elems)) : e.merge(first:)
+    e.merge(first: set_input(e[:first], values), second: set_input(e[:second], values))
   end
 
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
@@ -599,9 +620,11 @@ module SpinelAst
     @const_names = const_writes(root).uniq
     @top_const_names = const_writes(root, modules: false).uniq
     # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）。
-    # 引数を渡すときは with_argv が値を差し替える
+    # 引数を渡すときは with_input が値を差し替える
     @uses_argv = find_nodes(root) { argv?(_1) }.any?
-    [@const_names, @top_const_names].each { |names| names << "ARGV" } if @uses_argv
+    # 標準入力の行と ENV。書き換え（harness/source_rewrite_input.rb）が作った名前から読む（docs/decisions/2026-12-23-stdin-env.md）
+    @uses_stdin, @uses_env = %i[__sr_stdin __sr_env].map { |x| @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == x }.any? }
+    { "ARGV" => @uses_argv, "STDIN" => @uses_stdin, "ENV" => @uses_env }.each { |x, used| [@const_names, @top_const_names].each { _1 << x } if used }
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
     @class_parents = {}
@@ -685,7 +708,7 @@ module SpinelAst
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
     @freeze_quiet = @freezes && !exc_message_read?(root)
     # ARGV の要素は、freeze を書かなくても凍結している
-    if (@freezes || (@freeze_literals && find_nodes(root) { argv?(_1) }.any?)) && @required.include?("stringio")
+    if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio")
       raise Unsupported, "freeze in a program with StringIO"
     end
   end
@@ -948,6 +971,8 @@ module SpinelAst
     names |= ["$!"] if @exc_full
     init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
     init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
+    init << { t: "const_set", name: "STDIN", value: { t: "array", elems: [] } } if @uses_stdin
+    init << { t: "const_set", name: "ENV", value: { t: "hash", elems: [{ t: "nil" }] } } if @uses_env
     # docs/decisions/2026-12-18-catch-throw-method.md: いま動いている catch のタグの配列
     init << { t: "const_set", name: "$%catch", value: { t: "array", elems: [] } } if @uses_catch
     return out if init.empty?
@@ -3607,6 +3632,8 @@ module SpinelAst
   end
 
   def call(node)
+    return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+
     if lazy_stage?(node)
       raise Unsupported, "an Enumerator::Lazy that is not forced where it is built (#{loc(node)})" unless @lazy_forced.key?(node)
       return lazy_stage_call(node)

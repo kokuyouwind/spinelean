@@ -88,7 +88,7 @@ You cannot write the following yet (checked with `bin/spinelean check` on 2026-1
 - Formatting: `%e`; `print` with no argument in a program that requires `stringio`; `s % x` where the right side is an object
 - Changing a String that comes straight from a literal or from string interpolation (such as `s << t`; a literal is frozen in Spinel, so this raises FrozenError; recreate it with `+"..."` or `dup`)
 - Global variables that Ruby predefines, such as `$_` and `$0`
-- Calling a method with no receiver when the file does not define it (`rand`, `gets`, `require` of a library the semantics does not have, or an undefined `foo`).
+- Calling a method with no receiver when the file does not define it (`rand`, `sleep`, `require` of a library the semantics does not have, or an undefined `foo`).
   In CRuby, a Kernel method might run or might raise NameError, so the results differ. spinelean refuses to read such code.
 
 When you catch an exception in an instance variable, as in `rescue => @x`, the variable stays nil on Spinel because of a Spinel bug. Catch it in a local variable instead.

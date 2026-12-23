@@ -32,7 +32,7 @@ module SpineleanHints
     # ブロックつきの loop は読む（ブロックなしは Enumerator を返すのでまだない）
     "loop" => "ブロックつきの `loop do ... end` が使えます（ブロックなしの `loop` はまだありません）",
     "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
-    "gets" => "入力を読むのはまだありません"
+    "gets" => "標準入力は `gets`・`$stdin.gets(chomp: true)`・`readlines`・`$stdin.read`・値を使わない `$stdin.each_line { ... }`・`$stdin.eof?` で読めます（`$_`・`$.` を使うファイルと、`gets` という名前のメソッドを定義したファイルでは読めません。レシーバのない `gets(chomp: true)` は Spinel が断ります）"
   }.freeze
 
   # 意味論の対象外「C#m with n argument(s) is not in the semantics」の案（組み込みのクラスごとに使えるメソッドが違う）

@@ -1,0 +1,26 @@
+import SpinelSem.RubyM
+
+/-!
+# 起動したときの外の入力（docs/decisions/2026-12-23-stdin-env.md）
+
+標準入力か `ENV` を使うプログラムの AST は、`ProgramInput` を受け取る関数 `programWith i` になる（`spinel-sem lean-src` が作る）。最初の文の
+先頭で、定数 `ARGV` に引数の配列、`STDIN` にまだ読んでいない行の配列、`ENV` に環境変数の Hash を代入する（使うものだけ）。
+Ruby の側の同じ形は `harness/program_input.rb`。
+-/
+
+namespace SpinelSem
+
+/-- 起動したときの外の入力。`args` は引数の列、`stdin` は標準入力の全体、`env` は環境変数の名前と値の列。 -/
+structure ProgramInput where
+  args : List String := []
+  stdin : String := ""
+  env : List (String × String) := []
+
+/-- 標準入力の行の列。行は改行を含み、最後の行だけは改行がないことがある。つなぐと元に戻る（`inputLines_flatten`）。 -/
+def inputLines (s : String) : List String := (charsLines s.toList).map String.ofList
+
+/-- 環境変数の Hash を作る式の並び（既定値 nil、名前、値、…）。値の式は `value` が作る。 -/
+def envExprs (value : String → Expr) (env : List (String × String)) : List Expr :=
+  .nil :: env.flatMap fun p => [.str p.1, value p.2]
+
+end SpinelSem

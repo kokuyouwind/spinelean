@@ -87,7 +87,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - 書式: `%e`、`stringio` を require するプログラムの引数のない `print`、右辺がオブジェクトの `s % x`
 - リテラルや式展開の結果の String をそのまま書き換えること（`s << t` など。Spinel ではリテラルが凍結していて FrozenError になる。`+"..."` か `dup` で作り直す）
 - `$_`・`$0` など Ruby があらかじめ定めるグローバル変数
-- ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`gets`・意味論にないライブラリの `require`・未定義の `foo`）。
+- ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`sleep`・意味論にないライブラリの `require`・未定義の `foo`）。
   CRuby では Kernel のメソッドが動いたり NameError になったりして食い違うので、読み込まない
 
 `rescue => @x` のように例外をインスタンス変数で受ける書き方は、Spinel のバグで Spinel 側では nil のままになる。ローカル変数で受けるのがよい。
