@@ -1,6 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.ByteStrLemmas
 import SpinelSem.StrBlockLemmas
+import SpinelSem.BlockBuiltinLemmas
+import SpinelSem.StrUtf8Lemmas
 import SpinelSem.FromRuby.ByteRebuild
 
 /-!
