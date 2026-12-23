@@ -172,6 +172,18 @@ Example: `tests/spinelean_add/blocks.rb`. A filled-in proof is in `tests/spinele
 - A call that passes a Proc with `&` (`apply_each([1, 2, 3], &inc)`) becomes a call specification `Call<i>_<j>` (`TopCall`) that calls `f&proc` in the method table, with the passed Proc as the first argument (`topStep_of_callProc`). Writing a block for a method that takes `&f` (`apply_each([4, 5]) { |v| ... }`) is handled the same way: spinelean builds a Proc from the block and passes it. `obj.f(args, &pr)` calls `C#f&proc` with the passed Proc, the receiver, and the arguments, in that order (`topStep_of_sendProc`). The part that builds the Proc of a block (`proc { ... }`) is handled by `rfl` as a computation that does not depend on depth. Write the call specification so that it takes the call specification of the received Proc as an assumption (`apply_each_run` in `Specs/ClosureCounter.lean`). For a light call whose body has no repetition, you can use depth `k + 2` and compute with `cases m <;> exact ⟨2, fun k hk => ...; rfl⟩` (`call4_1` in `SpineleanBlocks.hand.lean`).
 - For a method that is only ever called by passing a Proc with `&`, the scaffold also does not generate a block-less specification (`<method name>_call`).
 
+### Runs with command-line arguments (`ARGV`)
+
+For a program that uses `ARGV`, `program_output` covers only a run without arguments. To also prove the output of runs with arguments, register the file with `--argv` (`bin/spinelean add FILE.rb Module --argv`).
+The whole program becomes `<Module>.programWith args`, a function of the argument list, and the command writes the following scaffold. (Examples: `Specs/ArgvTotal.lean` and `Specs/ArgvCommand.lean`. The shortest one is `tests/spinelean_add/SpineleanArgv.hand.lean`.)
+
+- `ArgsOk m args`: the assumption about the argument list, such as "every integer read fits in int64 in Spinel mode". Use `True` if you need none.
+- `argsOutput m args`: the result of the whole program as a function of the arguments. Write it so that it can be read without looking at the Ruby code.
+- `program_output_args`: the output of the whole program for any arguments. After `program_output_of_top`, step over the statement that sets `ARGV` with `denote_argvSet_seq`. Compute references to `ARGV` with `denote_argv`, and calls such as `ARGV.size` with `denote_argv_send` (`lean/SpinelSem/ArgvLemmas.lean`).
+- `args_ok_examples`: a run without arguments, and the arguments on the `# argv: 3 -x` lines at the top of the Ruby file, satisfy the assumption. If you change those lines, update this statement to the one that `bin/spinelean specs` reports.
+
+If you pass `ARGV` to a method, as in `puts total(ARGV)`, you can use the method's specification (which holds for any array of strings) as it is.
+
 ## 5. When the scaffold cannot be generated
 
 If any of the following applies, the command does not generate per-statement specifications. It generates only the statement about the output of the whole program. (`bin/spinelean add` prints the reason. Write the proof by hand.)

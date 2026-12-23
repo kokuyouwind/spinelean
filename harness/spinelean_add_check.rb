@@ -23,6 +23,9 @@
 # 8. 組み込みのメソッドへのブロックつきの呼び出しと、`&` で Proc を渡す呼び出し（tests/spinelean_add/blocks.rb）を --by-spec で add すると、
 #    それらの文の仕様も呼び出しごとの仕様から自動で出る形になり、ブロックか Proc を渡してだけ呼ぶメソッドにはブロックなしの
 #    ひな形を作らず、ひな形を埋めた例（tests/spinelean_add/SpineleanBlocks.hand.lean）に置き換えると、Lean と bin/spinelean specs が通ること
+# 9. ARGV を使うプログラム（tests/spinelean_add/argv.rb）を --argv で add すると、任意の引数で起動したときの定理のひな形ができること。
+#    ひな形を埋めた例（tests/spinelean_add/SpineleanArgv.hand.lean）に置き換えると、Lean と bin/spinelean specs が通り、
+#    `# argv:` の行を増やすと specs が知らせること。ARGV を使わないプログラムの --argv は断ること
 #
 # add はリポジトリのファイルを書き換える。場面ごとに作業用のコピー（build/add-check/<場面>。lean/.lake の成果物も含む）で流すので、
 # リポジトリ自体は書き換わらず、場面どうしも干渉せず、並列に流せる（既定は nproc 本、SPINELEAN_ADD_CHECK_JOBS で変える）。
@@ -113,6 +116,34 @@ SCENARIOS["calls"] = lambda do
   check(st.success? && !out.include?("sorry"), "ひな形を埋めた例が Lean で通りません", out)
   out, err, st = spinelean("specs", "--update", "SpineleanCalls")
   check(st.success?, "ひな形を埋めたあと bin/spinelean specs --update が通りません", out + err)
+end
+
+SCENARIOS["argv"] = lambda do
+  # 9. --argv で任意の引数の定理のひな形ができる
+  _, err, st = spinelean("add", "tests/spinelean_add/calls.rb", "SpineleanArgv", "--argv")
+  check(!st.success? && err.include?("ARGV を使わない"), "ARGV を使わないプログラムの --argv を断りません", err)
+  out, err, st = spinelean("add", "tests/spinelean_add/argv.rb", "SpineleanArgv", "--argv")
+  check(st.success?, "--argv の add が失敗しました", out + err)
+  check(File.read(TARGETS).include?("tests/spinelean_add/argv.rb SpineleanArgv argv\n"), "targets.txt に argv が付きません")
+  spec_file = gen_files("SpineleanArgv").last
+  spec = File.read(spec_file)
+  out, err, st = spinelean("specs", "SpineleanArgv")
+  check(!st.success? && err.include?("sorry が残っています"), "bin/spinelean specs が sorry を知らせません", out + err)
+  hand = File.read(File.join(ROOT, "tests", "spinelean_add", "SpineleanArgv.hand.lean")).lines.drop(3).join
+  File.write(spec_file, spec[0...(spec.index(MARK) + MARK.size)] + "\n" + hand + "\nend SpinelSem.Specs.SpineleanArgv\n")
+  out, st = Open3.capture2e("lake", "env", "lean", "SpinelSem/Specs/SpineleanArgv.lean", chdir: File.join(ROOT, "lean"))
+  check(st.success? && !out.include?("sorry"), "任意の引数の定理のひな形を埋めた例が Lean で通りません", out)
+  out, err, st = spinelean("specs", "SpineleanArgv")
+  check(st.success?, "任意の引数の定理のひな形を埋めたあと bin/spinelean specs が通りません", out + err)
+  rb = File.join(ROOT, "tests", "spinelean_add", "argv.rb")
+  src = File.read(rb)
+  begin
+    File.write(rb, src.sub("puts", "# argv: z\nputs"))
+    _, err, st = spinelean("specs", "SpineleanArgv")
+    check(!st.success? && err.include?("theorem args_ok_examples"), "`# argv:` の行を増やしても specs が知らせません", err)
+  ensure
+    File.write(rb, src)
+  end
 end
 
 SCENARIOS["steps"] = lambda do

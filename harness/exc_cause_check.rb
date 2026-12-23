@@ -172,7 +172,6 @@ queue = Queue.new
 COUNT.times { |i| queue << i }
 bad = Queue.new
 skipped = Queue.new
-ast_lock = Mutex.new # SpinelAst は読んでいる途中の状態をモジュールに持つ
 Array.new([Etc.nprocessors, 4].min) do
   Thread.new do
     until queue.empty?
@@ -185,7 +184,7 @@ Array.new([Etc.nprocessors, 4].min) do
         skipped << i
         next
       end
-      json = ast_lock.synchronize { JSON.generate(SpinelAst.program(File.read(src), src)) }
+      json = JSON.generate(SpinelAst.program(File.read(src), src))
       ok = compare("#{src} 意味論（CRuby モード）", cruby, run_lean(json, "cruby", timeout: 20))
       if spinel
         ok &= compare("#{src} 意味論（Spinel モード）", cruby, run_lean(json, "spinel", timeout: 20))

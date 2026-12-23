@@ -315,19 +315,25 @@ module SpinelAst
   # ASCII でない文字は英字と同じに扱う（CRuby の is_identchar。docs/decisions/2026-12-18-utf8-case-inspect.md）
   SYMBOL_NAME = /\A[A-Za-z_\u0080-\u{10FFFF}][A-Za-z0-9_\u0080-\u{10FFFF}]*[?!=]?\z/
 
-  def program(source, path = "(source)")
-    @problems = nil
-    read_program(source, path)
-  rescue Unsupported
-    # docs/decisions/2026-12-23-source-rewrite.md: そのまま読めないときだけ、意味論の AST に直接の形がない書き方を、
-    # 同じに動く Ruby に書き換えて読み直す
-    rewritten = SourceRewrite.apply(source)
-    raise if rewritten == source
+  # 読んでいる途中の状態をモジュールに持つので、複数のスレッドから呼ばれても1つずつ読む
+  READ_LOCK = Mutex.new
+  private_constant :READ_LOCK
 
-    @rewritten = true
-    read_program(rewritten, path)
-  ensure
-    @rewritten = false
+  def program(source, path = "(source)")
+    READ_LOCK.synchronize do
+      @problems = nil
+      read_program(source, path)
+    rescue Unsupported
+      # docs/decisions/2026-12-23-source-rewrite.md: そのまま読めないときだけ、意味論の AST に直接の形がない書き方を、
+      # 同じに動く Ruby に書き換えて読み直す
+      rewritten = SourceRewrite.apply(source)
+      raise if rewritten == source
+
+      @rewritten = true
+      read_program(rewritten, path)
+    ensure
+      @rewritten = false
+    end
   end
 
   # docs/decisions/2026-12-23-argv-args.md: `program` が読んだ AST の、定数 ARGV の最初の値（空の配列。gvar_init が最初の
@@ -357,26 +363,30 @@ module SpinelAst
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
   # 読めない文は飛ばして次を読む（1つの文の中では最初の1つだけ）。メッセージは Unsupported と同じ「理由 (line N)」の形
   def problems(source, path = "(source)")
-    @problems = []
-    begin
-      rewritten = SourceRewrite.apply(source)
-      @rewritten = rewritten != source
-      read_program(rewritten, path)
-    rescue Unsupported => e
-      @problems << e.message
+    READ_LOCK.synchronize do
+      @problems = []
+      begin
+        rewritten = SourceRewrite.apply(source)
+        @rewritten = rewritten != source
+        read_program(rewritten, path)
+      rescue Unsupported => e
+        @problems << e.message
+      end
+      @problems.uniq.sort_by.with_index { |m, i| [m[/\(line (\d+)\)\z/, 1].to_i, i] }
+    ensure
+      @problems = nil
+      @rewritten = false
     end
-    @problems.uniq.sort_by.with_index { |m, i| [m[/\(line (\d+)\)\z/, 1].to_i, i] }
-  ensure
-    @problems = nil
-    @rewritten = false
   end
 
   # program が実際に読む文面（書き換えたときはその後のもの。行の番号は source と同じ）
   def source_read(source)
-    read_program(source, "(source)")
-    source
-  rescue Unsupported
-    SourceRewrite.apply(source)
+    READ_LOCK.synchronize do
+      read_program(source, "(source)")
+      source
+    rescue Unsupported
+      SourceRewrite.apply(source)
+    end
   end
 
   # 書き換えが `require` の代わりに入れたクラス（harness/library_sources/ の、`__sr_library` を持つもの）か
