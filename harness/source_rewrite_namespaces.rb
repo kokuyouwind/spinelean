@@ -1,0 +1,819 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # 何行かの文を1行にする
+  module OneLine
+    private
+
+    # 文の並び（か1つの文）を1行にした文面。文字列の中の改行など、1行にできないものがあれば nil。
+    # singleton: true なら、def の名前の前に `self.` を足す
+    def one_line(node, singleton: false)
+      return "".b if node.nil?
+
+      from, to = node.location.start_offset, node.location.end_offset
+      out = @src.byteslice(from, to - from)
+      lexed.each do |tok|
+        at, len = tok.location.start_offset, tok.location.length
+        next if at < from || at + len > to || !tok.value.include?("\n")
+
+        case tok.type
+        when :NEWLINE, :IGNORED_NEWLINE, :COMMENT, :EMBDOC_BEGIN, :EMBDOC_LINE, :EMBDOC_END
+          fill = " " * len
+          fill[-1] = ";" if tok.type == :NEWLINE
+          out[at - from, len] = fill.b
+        else return nil
+        end
+      end
+      Prism.parse_comments(@src.dup.force_encoding(@enc)).each do |c|
+        at = c.location.start_offset
+        next if at < from || at >= to || out.byteslice(at - from, 1) != "#"
+
+        out[at - from, c.location.length] = " " * c.location.length
+      end
+      return nil if out.include?("\n")
+
+      # 1行にしたものが、元と同じ木になるか
+      a, b = [@src.byteslice(from, to - from), out].map { Prism.parse(_1.dup.force_encoding(@enc)) }
+      return nil unless a.success? == b.success? && shape(a.value.statements) == shape(b.value.statements)
+
+      out.insert(node.name_loc.start_offset - from, "self.") if singleton
+      wide = descendants(node).any? { |n| n.is_a?(Prism::StringNode) && n.unescaped.b.include?("  ") }
+      wide ? out : out.gsub(/ {2,}/n, " ")
+    end
+
+    def lexed = @lexed ||= Prism.lex(@src.dup.force_encoding(@enc)).value.map(&:first)
+
+    # 場所を除いた木の形
+    def shape(n)
+      own = %i[name unescaped value operator].filter_map { |k| (v = n.public_send(k)) && !v.is_a?(Prism::Node) ? v : nil if n.respond_to?(k) }
+      [n.class, own, n.compact_child_nodes.map { shape(_1) }]
+    end
+  end
+
+  # クラス・モジュールの中に書いたクラス・モジュールを、トップレベルに出す（docs/decisions/2026-12-23-module-rewrite.md）。
+  #
+  #   module M; K = 1; class C; def f = K; end; def self.g = C.new; end
+  #   M::C.new.f
+  #
+  #   module M; end; M__sr_K = 1; class M__sr_C; def f = M__sr_K; end; module M; def self.g = M__sr_C.new; end
+  #   M__sr_C.new.f
+  #
+  # 定数の参照は、Ruby と同じ順（書いた場所の外側、祖先、トップレベル）で文面からたどり、出した先の名前に替える。たどれない書き方
+  # （`const_get` など）があれば何も書き換えない。2つに分かれたモジュールは、次の ReopenPass が1つにまとめる。
+  #
+  # クラスの名前が値として見えるところ（`x.class`・`p x`・例外の message など）は、`__sr_` を `::` に戻してから使う。戻せないところに
+  # クラスが値として渡るなら書き換えない。捕まえなかった例外の表示に出るクラスの名前だけは、出した先の名前のまま残る。
+  class NamespacePass < Pass
+    # 定数を名前で引く・一覧にする・定義の場所を見るもの
+    REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|class_eval|module_eval|class_exec|module_exec|instance_eval|instance_exec|eval|binding|ObjectSpace|Marshal|subclasses|ancestors|included_modules|instance_method|method|Ractor|refine|set_temporary_name|inherited|backtrace|caller|full_message|detailed_message|warn|YAML|require_relative)(?!\w)/n
+    SHOWN = %i[message inspect to_s name].freeze
+    # クラスを引数にとり、名前を見せない組み込みのメソッド
+    CLASS_ARGS = %i[is_a? kind_of? instance_of? include extend raise fail == != equal? === < <= > >=].freeze
+
+    # 定数1つ。kind は :space（クラス・モジュール）・:record（Struct.new などの結果）・:value。node は最初の定義、body は本体のノード
+    Entity = Struct.new(:path, :kind, :node, :parent, :hoisted, :superclass, :includes) do
+      def leaf = path.last
+      def space? = kind == :space
+    end
+
+    private
+
+    def plan
+      containers = @nodes.select { |n| space_node?(n) }
+      return unless containers.any? { |n| nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode) } || @nodes.any? { |n| rooted?(n) || n.is_a?(Prism::ConstantPathWriteNode) }
+      return if code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) }
+
+      # BasicObject を継承したクラスの中では、`::X` と `X` が違う
+      return if @src.include?("BasicObject") && @nodes.any? { rooted?(_1) }
+
+      @table = {}
+      @scopes = {}.compare_by_identity
+      @homes = {}.compare_by_identity
+      define(@root, [])
+      raise GiveUp unless containers.all? { @homes.key?(_1) }
+
+      link
+      hoist
+      references
+      # レシーバのない `name` などは、クラス自身の名前のことがある
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && SHOWN.include?(n.name) && n.arguments.nil? && !own_name?(n) } && @table.any? { |_, e| e.hoisted && e.kind != :value }
+      containers.each { |n| @edits[n] = -> { container_text(n) } if split?(n) }
+      names if @table.any? { |_, e| e.hoisted && e.kind != :value }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    # インスタンスメソッドの中の `name` で、このファイルの def か attr_reader が定義するもの
+    def own_name?(n)
+      d = enclosing(n, Prism::DefNode)
+      return false if d.nil? || singleton_def?(d)
+
+      m = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
+      extended = @nodes.any? { |c| c.is_a?(Prism::CallNode) && c.name == :extend && (c.arguments&.arguments || []).any? { |a| (a.is_a?(Prism::SelfNode) && enclosing(c, Prism::ModuleNode).equal?(m)) || (a.respond_to?(:name) && a.name == m&.name) } }
+      return false if m.nil? || (m.is_a?(Prism::ModuleNode) && extended)
+
+      @nodes.any? do |x|
+        (x.is_a?(Prism::DefNode) && x.receiver.nil? && x.name == n.name) ||
+          (x.is_a?(Prism::CallNode) && %i[attr_reader attr_accessor].include?(x.name) && (x.arguments&.arguments || []).any? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == n.name.to_s })
+      end
+    end
+
+    def space_node?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+
+    def rooted?(n) = n.is_a?(Prism::ConstantPathNode) && n.parent.nil? && n.name != :ARGV
+
+    def nested?(n) = !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?
+
+    def record?(v)
+      v.is_a?(Prism::CallNode) && v.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[v.name] == v.receiver.name
+    end
+
+    # --- 定数の表 ---
+
+    # node の下をたどり、定数の定義を表に入れ、ノードごとの書いた場所（内側から）を覚える
+    def define(node, scopes)
+      @scopes[node] = scopes
+      case node
+      when Prism::ClassNode, Prism::ModuleNode then define_space(node, scopes)
+      when Prism::ConstantWriteNode
+        # メソッドの外の文として書いた代入だけ
+        raise GiveUp unless statement_of_space?(node) || scopes.empty?
+        add(scopes.first || [], node.name, record?(node.value) ? :record : :value, node)
+        define(node.value, scopes)
+      when Prism::ConstantPathWriteNode
+        path = static_path(node.target)
+        raise GiveUp unless scopes.empty?
+        raise GiveUp if path.nil? || path.size < 2
+        add(path[0..-2], path.last, record?(node.value) ? :record : :value, node)
+        node.compact_child_nodes.each { define(_1, scopes) }
+      when Prism::ConstantTargetNode, Prism::ConstantPathTargetNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode,
+           Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode
+        raise GiveUp
+      else node.compact_child_nodes.each { define(_1, scopes) }
+      end
+    end
+
+    def define_space(node, scopes)
+      raise GiveUp unless statement_of_space?(node) && (node.body.nil? || node.body.is_a?(Prism::StatementsNode))
+
+      cp = node.constant_path
+      if cp.is_a?(Prism::ConstantReadNode)
+        home = scopes.first || []
+        path = home + [cp.name]
+      else
+        # `class A::B`・`class ::B`: A は書いた場所からたどる
+        full = static_path(cp) or raise GiveUp
+        path = cp.parent && scopes.any? && (outer = find_outer(full.first, scopes)) ? outer + full.drop(1) : full
+        home = path[0..-2]
+        raise GiveUp unless home.empty? || @table[home]&.space?
+        # `A` が祖先の定数のことがある
+        raise GiveUp if cp.parent && scopes.any? { |s| @table[s].superclass || @table[s].includes.any? }
+      end
+      # Object の中の定数はトップレベルの定数
+      raise GiveUp if [%i[Object], %i[Kernel], %i[BasicObject]].include?(home)
+      e = add(home, path.last, :space, node)
+      # 開き直しで違う superclass を書くと TypeError になる
+      raise GiveUp if node.is_a?(Prism::ClassNode) && node.superclass && !e.node.equal?(node)
+      @homes[node] = e
+      @scopes[cp] = scopes
+      cp.compact_child_nodes.each { define(_1, scopes) }
+      if node.is_a?(Prism::ClassNode) && node.superclass
+        raise GiveUp if descendants(node.superclass).any?(Prism::SelfNode)
+
+        define(node.superclass, scopes)
+        e.superclass ||= [node.superclass, scopes]
+      end
+      (node.body&.body || []).each do |s|
+        define(s, [path] + scopes)
+        next unless s.is_a?(Prism::CallNode) && %i[include prepend].include?(s.name) && s.receiver.nil?
+
+        (s.arguments&.arguments || []).each { |a| e.includes << [a, [path] + scopes] }
+      end
+    end
+
+    def find_outer(name, scopes) = scopes.map { _1 + [name] }.find { @table[_1] }
+
+    # クラス・モジュールの本体か、トップレベルに直接書いた文か
+    def statement_of_space?(node)
+      par = @parent[@parent[node]]
+      @parent[node].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::ProgramNode) || space_node?(par))
+    end
+
+    def add(home, name, kind, node)
+      old = @table[home + [name]]
+      raise GiveUp if old && !(old.kind == kind && kind == :space) && !(old.kind == :record && kind == :space)
+
+      old || @table[home + [name]] = Entity.new(home + [name], kind, node, home, false, nil, [])
+    end
+
+    # `A::B::C` の名前の並び。定数だけでできていなければ nil
+    def static_path(n)
+      case n
+      when Prism::ConstantReadNode then [n.name]
+      when Prism::ConstantPathNode
+        return [n.name] if n.parent.nil?
+        (up = static_path(n.parent)) && up + [n.name]
+      end
+    end
+
+    # 祖先をたどれるように、superclass と include を定義の行き先に替える。Ruby と同じく書いた順に決めるので、前に決まった祖先の定数も見える
+    def link
+      jobs = @table.values.select(&:space?).flat_map do |e|
+        out = e.includes.map { |a, s| [a, s, e, :include] }
+        out << [*e.superclass, e, :superclass] if e.superclass
+        e.superclass = nil
+        e.includes = []
+        out
+      end
+      @linked = {}.compare_by_identity
+      @mixins = Hash.new { |h, k| h[k] = [] }.compare_by_identity
+      jobs.sort_by { |a, *| a.location.start_offset }.chunk_while { |a, b| @parent[a[0]].equal?(@parent[b[0]]) }.each do |group|
+        # `include A, B` は B から入る
+        found = group.map { |a, s, *| @linked[a] = target(a, s) }
+        group.zip(found).reverse_each do |(a, _, e, kind), t|
+          @mixins[e] << a if kind == :include
+          next if t.nil?
+
+          kind == :superclass ? e.superclass = t : e.includes.unshift(t)
+        end
+      end
+    end
+
+    def target(node, scopes, inherit: true)
+      return resolve(node, scopes, inherit:) if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+      nil
+    end
+
+    # 定数の参照の行き先（表にないもの、組み込みの定数などは nil）。inherit: false なら祖先の定数は探さない（祖先を決めるときに使う）
+    def resolve(node, scopes, inherit: true)
+      if node.is_a?(Prism::ConstantReadNode)
+        scopes.each { |s| e = @table[s + [node.name]] and return e }
+        return (inherit && scopes.first && inherited_const(@table[scopes.first], node.name)) || @table[[node.name]]
+      end
+      return @table[[node.name]] if node.parent.nil?
+
+      up = target(node.parent, scopes, inherit:)
+      up && up.kind != :value ? @table[up.path + [node.name]] || (inherit ? inherited_const(up, node.name) : nil) : nil
+    end
+
+    def inherited_const(e, name, seen = {})
+      # 同じモジュールに何本もの道で着くので、調べたものは全体で覚える
+      return nil if e.nil? || seen[e.path]
+
+      seen[e.path] = true
+      [*e.includes, e.superclass].compact.each do |u|
+        found = @table[u.path + [name]] || inherited_const(u, name, seen)
+        return found if found
+      end
+      nil
+    end
+
+    # --- 出すものを決める ---
+
+    # 中にクラス・モジュールを持つところの定数は全部出す（定義の順を変えないため）。値だけの定数は `M::K` のまま読める
+    def hoist
+      inner = @table.values.select { |e| e.kind != :value && !e.parent.empty? }
+      homes = inner.map(&:parent).uniq
+      @table.each_value do |e|
+        e.hoisted = !e.parent.empty? && (homes.include?(e.parent) || e.node.is_a?(Prism::ConstantPathWriteNode))
+      end
+      @table.each_value { |e| movable!(e) if e.hoisted && e.kind != :space }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && n.parent && static_path(n).nil? && @table.any? { |p, e| e.hoisted && p.last == n.name } }
+    end
+
+    # 本体の外で計算しても同じ値になる定数か（self・クラスのメソッド・ローカル変数・クラス変数を使わず、クラスの別名でもない）
+    def movable!(e)
+      v = e.node.value
+      raise GiveUp if v.is_a?(Prism::ConstantReadNode) || v.is_a?(Prism::ConstantPathNode)
+
+      descendants(v).each do |n|
+        raise GiveUp if n.is_a?(Prism::SelfNode) && enclosing(n, Prism::DefNode).nil?
+        raise GiveUp if n.class.name.match?(/ClassVariable|InstanceVariable/) && enclosing(n, Prism::DefNode).nil?
+        raise GiveUp if n.is_a?(Prism::ClassVariableReadNode) || n.is_a?(Prism::YieldNode) || CVARS.any? { n.is_a?(_1) }
+        raise GiveUp if n.is_a?(Prism::LocalVariableReadNode) && outer_local?(n, v)
+        next unless n.is_a?(Prism::CallNode)
+
+        raise GiveUp if n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && %i[Class Module].include?(n.receiver.name)
+        # レシーバなしの呼び出しは、モジュールの関数のことがある
+        raise GiveUp if n.receiver.nil? && enclosing(n, Prism::DefNode).nil? && (n.variable_call? || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name } || !Kernel.private_method_defined?(n.name))
+      end
+    end
+
+    CVARS = [Prism::ClassVariableReadNode, Prism::ClassVariableWriteNode, Prism::ClassVariableTargetNode, Prism::ClassVariableOperatorWriteNode,
+             Prism::ClassVariableOrWriteNode, Prism::ClassVariableAndWriteNode].freeze
+
+    # n が、式 v の外のローカル変数か（v の中のブロックより depth が大きい）
+    def outer_local?(n, v)
+      depth = 0
+      x = n
+      until x.equal?(v)
+        x = @parent[x]
+        depth += 1 if x.is_a?(Prism::BlockNode) || x.is_a?(Prism::LambdaNode)
+      end
+      n.depth >= depth
+    end
+
+    def final(e) = e.hoisted ? e.path.join(PREFIX) : e.path.join("::")
+
+    def references
+      @nodes.each do |n|
+        case n
+        when Prism::ConstantWriteNode
+          e = @table[(@scopes[n].first || []) + [n.name]]
+          @edits[n] = -> { "#{final(e)} = #{text(n.value)}" } if e.hoisted
+        when Prism::ConstantPathWriteNode
+          @edits[n] = -> { "#{final(@table[static_path(n.target)])} = #{text(n.value)}" }
+        when Prism::ConstantReadNode, Prism::ConstantPathNode then reference(n)
+        end
+      end
+    end
+
+    def reference(n)
+      par = @parent[n]
+      # 大きい方の `A::B` で書き換える。定義の名前は container_text が書く
+      return if par.is_a?(Prism::ConstantPathNode) || par.is_a?(Prism::ConstantPathWriteNode) || (space_node?(par) && par.constant_path.equal?(n))
+
+      scopes = @scopes[n]
+      new = reference_text(n, scopes)
+      @edits[n] = -> { new } unless new == n.slice
+    end
+
+    def reference_text(n, scopes)
+      e = resolve(n, scopes)
+      raise GiveUp if unsettled?(n, scopes, e)
+      # `::X` は `X` と書くので、中や祖先に残る同じ名前の定数があれば、そちらになる
+      raise GiveUp if rooted?(n) && scopes.any? && [@table[scopes.first + [n.name]], inherited_const(@table[scopes.first], n.name)].any? { |x| x && !x.hoisted }
+      if e.nil?
+        if n.is_a?(Prism::ConstantPathNode)
+          return n.slice if static_path(n).nil?
+          # 行き先のわからない定数（const_missing・条件つきの include など、NameError になるもの）
+          raise GiveUp if n.parent && target(n.parent, scopes)
+          raise GiveUp if n.parent.nil? && !CORE_NAMES.include?(n.name)
+          # トップレベルの `::X`
+          raise GiveUp if n.parent.nil? && scopes.any? { |s| (x = @table[s + [n.name]]) && !x.hoisted }
+          return n.name.to_s if n.parent.nil?
+          # 組み込みのクラスにこのファイルで足した定数は、どこで足したかを追わない
+          raise GiveUp unless builtin_const?(static_path(n))
+
+          return "#{reference_text(n.parent, scopes)}::#{n.name}"
+        end
+        raise GiveUp unless CORE_NAMES.include?(n.name)
+
+        return n.name.to_s
+      end
+      raise GiveUp if early?(n, e)
+      # 自分の本体の定数は、書いたとおりの名前で読める
+      return n.name.to_s if n.is_a?(Prism::ConstantReadNode) && !e.hoisted && (e.parent.empty? || e.parent == scopes.first)
+
+      e.parent.empty? || e.hoisted ? final(e) : "#{final(@table[e.parent])}::#{e.leaf}"
+    end
+
+    def builtin_const?(path)
+      path.reduce(Object) { |m, k| m.is_a?(Module) && m.const_defined?(k, m.equal?(Object)) ? m.const_get(k) : (return false) }
+      true
+    end
+
+    # メソッドの外で、定義より前に読んでいるか（Ruby は外側の同じ名前の定数を探すか、NameError になる）。`class A < A` の親は A を定義する前に読む
+    def early?(n, e)
+      return false unless enclosing(n, Prism::DefNode).nil?
+
+      e.node.location.start_offset > n.location.start_offset || (e.node.is_a?(Prism::ClassNode) && e.node.superclass && descendants(e.node.superclass).include?(n))
+    end
+
+    # 参照の行き先が、読むときと、ファイルを読み終わったあととで違いうるか
+    def unsettled?(n, scopes, e)
+      return true if @linked.key?(n) && !@linked[n].equal?(e)
+
+      borrowed = !resolve(n, scopes, inherit: false).equal?(e)
+      # 祖先の定数なら、あとの include で先に見つかるものが変わる
+      mixins = borrowed ? ancestry([scopes.first, static_path(n)&.slice(0..-2)].compact.filter_map { @table[_1] }).flat_map { @mixins[_1] } : []
+      if enclosing(n, Prism::DefNode).nil?
+        mixins.any? { |a| a.location.start_offset > n.location.start_offset }
+      else
+        same = e && (CORE_NAMES.include?(e.leaf) || @table.count { |path, _| path.last == e.leaf } > 1)
+        (same && !settled?(e.node, n)) || mixins.any? { !settled?(_1, n) }
+      end
+    end
+
+    def ancestry(from)
+      seen = {}.compare_by_identity
+      until from.empty?
+        e = from.pop
+        next if seen[e]
+
+        seen[e] = true
+        from.concat([*e.includes, e.superclass].compact)
+      end
+      seen.keys
+    end
+
+    # メソッドの中の reader が動くときには、もう n を通っているか。n が前にあるか、n を書いたトップレベルの文までにこのファイルのメソッドが動かない
+    def settled?(n, reader)
+      return true if n.location.start_offset < reader.location.start_offset
+
+      n = @parent[n] until @parent[@parent[n]].is_a?(Prism::ProgramNode)
+      (@settled ||= {}.compare_by_identity).fetch(n) { @settled[n] = defines_only?(n) }
+    end
+
+    # --- 文面 ---
+
+    # 出すものを中に持つか、自分が出されるか
+    def split?(n)
+      e = @homes[n]
+      return false unless e.hoisted || n.constant_path.is_a?(Prism::ConstantPathNode) || (n.body&.body || []).any? { moved?(_1) }
+      # 文面を文ごとに作り直すので、文の外にはみ出すヒアドキュメントは扱わない。2つに分けた本体で、ローカル変数は続かない
+      raise GiveUp if heredocs_in?(n) || (n.body && descendants(n.body).any? { |x| x.is_a?(Prism::LocalVariableWriteNode) && enclosing(x, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode).equal?(n) })
+
+      true
+    end
+
+    def moved?(s)
+      (space_node?(s) && @homes[s].hoisted) || (s.is_a?(Prism::ConstantWriteNode) && @table[@scopes[s].first + [s.name]].hoisted)
+    end
+
+    # 出すものの前で本体を閉じ、後にまだ文があれば開き直す
+    def container_text(n)
+      keyword = n.is_a?(Prism::ClassNode) ? "class" : "module"
+      name = final(@homes[n])
+      out = +"#{keyword} #{name}".b
+      sup = n.superclass if n.is_a?(Prism::ClassNode)
+      out << " < " << text(sup) if sup
+      pos = (sup || n.constant_path).location.end_offset
+      open = true
+      state = nil
+      stmts = n.body&.body || []
+      stmts.each_with_index do |s, i|
+        gap = render(pos, s.location.start_offset, [])
+        gap = ";#{gap}" if i.zero? && !gap.include?("\n") && !gap.include?(";")
+        out << gap
+        if moved?(s)
+          out << "end; " if open
+          open = false
+        elsif !open
+          out << "#{keyword} #{name}; #{state}"
+          open = true
+        end
+        out << text(s)
+        state = "#{s.name}; " if s.is_a?(Prism::CallNode) && %i[private public protected module_function].include?(s.name) && s.receiver.nil? && s.arguments.nil?
+        pos = s.location.end_offset
+      end
+      gap = @src.byteslice(pos, n.end_keyword_loc.start_offset - pos)
+      gap = ";#{gap}" if stmts.empty? && !gap.include?("\n") && !gap.include?(";")
+      out << gap
+      open ? out << "end" : out
+    end
+
+    # --- 名前が見えるところ ---
+
+    BACK = ".gsub(\"#{PREFIX}\", \"::\")".freeze
+
+    def names
+      own = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym }
+      rescued = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.is_a?(Prism::LocalVariableTargetNode) }
+      @records = @table.any? { |_, e| e.hoisted && e.kind == :record }
+      @nodes.each do |n|
+        if n.is_a?(Prism::CallNode)
+          show_call(n, own)
+        elsif class_value?(n)
+          class_value(n)
+        elsif n.is_a?(Prism::LocalVariableReadNode) && rescued.include?(n.name)
+          # 例外そのものを文字列にするところ
+          raise GiveUp if texted?(n) && own.include?(:to_s)
+          shown(n, "#{n.name}.message") if texted?(n)
+        end
+      end
+      hidden_names! if @flows
+    end
+
+    # 値が出したクラスの定数か、`x.class`・`x.superclass`
+    def class_value?(n)
+      case n
+      when Prism::ConstantReadNode, Prism::ConstantPathNode
+        return false if @parent[n].is_a?(Prism::ConstantPathNode)
+        e = resolve(n, @scopes[n])
+        !e.nil? && e.hoisted && e.kind != :value
+      else false
+      end
+    end
+
+    def shown(n, body = nil)
+      old = @edits[n]
+      @edits[n] = -> { "#{body || (old ? instance_exec(&old) : inner(n))}#{BACK}" }
+    end
+
+    def show_call(n, own)
+      if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
+        class_value(n)
+      elsif %i[p pp].include?(n.name) && n.receiver.nil? && !own.include?(n.name)
+        show_p(n)
+      elsif SHOWN.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil?
+        name_call(n, own)
+      elsif @records && n.name != :puts && %i[print puts join].include?(n.name)
+        nil
+      elsif n.name == :format || n.name == :printf || (n.name == :% && !n.receiver.is_a?(Prism::IntegerNode))
+        raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::StringNode) && x.unescaped.b.match?(/%[-\d.]*p/n) }
+      end
+    end
+
+    def name_call(n, own)
+      r = n.receiver
+      of_class = class_value?(r) || (r.is_a?(Prism::CallNode) && %i[class superclass].include?(r.name) && r.arguments.nil?)
+      return if constant?(r)
+      raise GiveUp if n.safe_navigation? && n.name != :to_s
+
+      case n.name
+      when :message then shown(n) unless own.include?(:message)
+      when :inspect then shown(n)
+      when :name, :to_s
+        return shown(n) if of_class
+        return if n.name == :name
+        return shown(n, "#{r.name}.message") if rescue_variable?(r)
+        raise GiveUp if @records && holder?(r)
+
+        shown(n) if holder?(r) && matched?(n)
+      end
+    end
+
+    # `x.to_s.start_with?("#<M::C")` のように、文字列の中身を調べるところか
+    def matched?(n)
+      c = @parent[n]
+      c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && %i[start_with? include? match match? =~ == != [] slice index sub gsub scan split partition].include?(c.name)
+    end
+
+    def rescue_variable?(r)
+      r.is_a?(Prism::LocalVariableReadNode) && @nodes.grep(Prism::RescueNode).any? { |x| x.reference.is_a?(Prism::LocalVariableTargetNode) && x.reference.name == r.name }
+    end
+
+    def holder?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || (n.is_a?(Prism::CallNode) && n.name == :new)
+
+    # `p a, b` は `puts a.inspect, b.inspect`
+    def show_p(n)
+      as = n.arguments&.arguments || []
+      return if as.empty? || as.all? { plain?(_1) }
+
+      par = @parent[@parent[n]]
+      last = @parent[n].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::DefNode) || par.is_a?(Prism::BlockNode) || par.is_a?(Prism::LambdaNode)) && @parent[n].body.last.equal?(n)
+      raise GiveUp unless @parent[n].is_a?(Prism::StatementsNode) && !last && n.block.nil?
+      raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || heredocs_in?(a) }
+
+      @edits[n] = lambda do
+        "puts(#{as.map { |a| plain?(a) ? "(#{text(a)}).inspect" : "(#{text(a)}).inspect#{BACK}" }.join(", ")})"
+      end
+    end
+
+    # クラスの名前が出ないとわかる値
+    def plain?(n)
+      return true if constant?(n)
+
+      case n
+      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
+      when Prism::ArrayNode then n.elements.all? { plain?(_1) }
+      when Prism::DefinedNode, Prism::InterpolatedStringNode then true
+      when Prism::AndNode, Prism::OrNode then plain?(n.left) && plain?(n.right)
+      when Prism::CallNode
+        # 組み込みのメソッドのうち、いつも数・真偽値・文字列を返すもの
+        @own_names ||= @nodes.grep(Prism::DefNode).map(&:name)
+        !@own_names.include?(n.name) && (%i[== != < <= > >= ! size length nil? is_a? kind_of? instance_of? respond_to? include? empty? key? frozen? to_i to_f to_s message name inspect join equal? object_id].include?(n.name) || (%i[+ - * / % **].include?(n.name) && plain?(n.receiver)))
+      else false
+      end
+    end
+
+    # 文字列にするところ（式展開・puts・print の引数）か
+    def texted?(n)
+      par = @parent[n]
+      return texted_call?(@parent[par]) if par.is_a?(Prism::ArgumentsNode)
+
+      par.is_a?(Prism::StatementsNode) && par.body.size == 1 && @parent[par].is_a?(Prism::EmbeddedStatementsNode)
+    end
+
+    def texted_call?(c) = c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print].include?(c.name)
+
+    # クラスの値が、名前を見せないところか、名前に戻せるところで使われているか
+    def class_value(n)
+      par = @parent[n]
+      return shown(n, "#{text_once(n)}.to_s") if texted?(n)
+
+      case par
+      when Prism::ClassNode, Prism::ModuleNode, Prism::RescueNode, Prism::WhenNode, Prism::ConstantPathNode, Prism::InNode, Prism::HashPatternNode, Prism::ArrayPatternNode,
+           Prism::AlternationPatternNode, Prism::CapturePatternNode, Prism::FindPatternNode, Prism::CaseNode, Prism::DefinedNode
+        return
+      when Prism::CallNode
+        return if par.receiver.equal?(n)
+      when Prism::ArgumentsNode
+        c = @parent[par]
+        return if c.is_a?(Prism::CallNode) && (CLASS_ARGS.include?(c.name) || (%i[p pp].include?(c.name) && c.receiver.nil?))
+      when Prism::StatementsNode
+        # 使わない値
+        return if space_node?(@parent[par]) || @parent[par].is_a?(Prism::ProgramNode)
+      when Prism::ArrayNode
+        # `p [x.class, 1]`
+        up = @parent[par]
+        return if up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && %i[p pp].include?(@parent[up].name)
+      end
+      @flows = true
+    end
+
+    # クラスが変数や引数に入って行き先がわからないとき、何が入っているかわからない値を文字列にするところがあれば、名前が見えることがある
+    def hidden_names!
+      @nodes.each do |n|
+        next if @edits[n] || plain?(n)
+
+        text = n.is_a?(Prism::CallNode) && n.receiver && %i[name to_s to_sym join full_message format % << + to_str].include?(n.name) && !plain?(n.receiver) && !@edits[n]
+        raise GiveUp if text || (n.is_a?(Prism::CallNode) && %i[format sprintf printf hash].include?(n.name))
+        raise GiveUp if texted?(n) && !@edits[n]
+      end
+    end
+
+    # 名前に戻す前の文面（@edits を差し替える前に取っておく）
+    def text_once(n)
+      e = @edits[n]
+      e ? instance_exec(&e) : inner(n)
+    end
+  end
+
+  # 同じファイルで開き直したクラス・モジュールの本体を、最初の定義に移して1つにする（docs/decisions/2026-12-23-module-rewrite.md）。
+  #
+  #   class C; def f = 1; end          class C; def f = 1; def g = 2; end
+  #   class C; def g = 2; end
+  #
+  # 移すのは、間の文が定義だけか、移すメソッドの名前がそれまでに動く文面のどこにも出てこないときだけ。移した本体は1行にするので、行の数は変わらない。
+  class ReopenPass < Pass
+    # 定義されたメソッドの一覧や、ない名前の呼び出しを見せるもの
+    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method_defined\?|public_method_defined\?|private_method_defined\?|respond_to\?|method_missing|respond_to_missing\?|instance_method|public_instance_method|define_method|source_location|__LINE__|caller|caller_locations|backtrace|const_defined\?|const_missing|constants|defined\?|send|public_send|__send__|refine)(?!\w)/n
+    ORDER = /\b(?:ancestors|included_modules|instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method|constants|source_location|__LINE__|prepend|undef_method|remove_method|undef|refine)(?!\w)/n
+    ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
+    VISIBILITY = %i[private public protected module_function].freeze
+
+    # 1回に1組だけまとめるので、変わらなくなるまで繰り返す
+    def run
+      src = @src.dup.force_encoding(@enc)
+      loop do
+        out = Merge.new(src, Prism.parse(src).value, @counter).run
+        return src if out == src
+
+        src = out
+      end
+    end
+
+    class Merge < Pass
+      include OneLine
+
+      private
+
+      def plan
+        @stmts = @root.statements.body
+        return if @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) }
+
+        first = {}
+        @stmts.each_with_index do |s, i|
+          name = defined_name(s) or next
+          j = first[name]
+          next first[name] = i if j.nil?
+          next if j == :blocked
+          return if space?(s) && merge(j, i)
+
+          # 移せない定義を飛び越えて、その後のものを移さない
+          first[name] = :blocked
+        end
+      end
+
+      def space?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+
+      # 文が定義するクラス・モジュール・Struct の名前
+      def defined_name(s)
+        return s.constant_path.is_a?(Prism::ConstantReadNode) ? s.name : nil if space?(s)
+
+        s.name if s.is_a?(Prism::ConstantWriteNode) && record(s.value)
+      end
+
+      def record(v)
+        v if v.is_a?(Prism::CallNode) && v.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[v.name] == v.receiver.name && !v.block.is_a?(Prism::BlockArgumentNode)
+      end
+
+      # i 番目の文の本体を j 番目の文に移す。移せれば true
+      def merge(j, i)
+        to, from = @stmts[j], @stmts[i]
+        target = space?(to) ? to : record(to.value)
+        return false if space?(to) && to.class != from.class
+        return false if from.is_a?(Prism::ClassNode) && from.superclass && !(to.is_a?(Prism::ClassNode) && to.superclass&.slice == from.superclass.slice)
+
+        body = space?(to) ? to.body : to.value.block&.body
+        return false unless [body, from.body].all? { _1.nil? || _1.is_a?(Prism::StatementsNode) }
+
+        old, new = [body, from.body].map { _1&.body || [] }
+        return false if CORE_NAMES.include?(from.name)
+        return false unless new.all? { movable?(_1, space?(to)) }
+        return false unless unseen?(old, new, @stmts[j...i], from, j)
+
+        line = one_line(from.body)
+        return false if line.nil?
+
+        gone = replaced(old, new) or return false
+        gone.each { |d| @edits[d] = -> { "\n" * d.slice.count("\n") } }
+        at = old.find { |s| visibility?(s) }
+        return false if at && new.any? { |s| s.is_a?(Prism::CallNode) && VISIBILITY.include?(s.name) && s.arguments }
+        return false if at && new.none? { visibility?(_1) } && gone.any? { _1.location.start_offset > at.location.start_offset }
+
+        @edits[from] = -> { "\n" * from.slice.count("\n") }
+        insert(to, target, at, line) unless line.empty?
+        true
+      end
+
+      def insert(to, target, at, line)
+        if at
+          @edits[at] = -> { "#{line}; #{inner(at)}" }
+        elsif space?(to)
+          @edits[to] = -> { closing(to, line) }
+        elsif target.block
+          @edits[target.block] = -> { b = inner(target.block); "#{b[0...-target.block.closing.bytesize]}; #{line}; #{target.block.closing}" }
+        else
+          @edits[to] = -> { "#{inner(to)} do #{line}; end" }
+        end
+      end
+
+      def closing(to, line)
+        t = inner(to)
+        "#{t[0...-3]}; #{line}; end"
+      end
+
+      def visibility?(s) = s.is_a?(Prism::CallNode) && VISIBILITY.include?(s.name) && s.receiver.nil? && s.arguments.nil?
+
+      # 別の場所に置いても同じものを定義する文か
+      def movable?(s, space)
+        case s
+        when Prism::DefNode then s.receiver.nil? || s.receiver.is_a?(Prism::SelfNode)
+        when Prism::ConstantWriteNode then space && constant?(s.value)
+        when Prism::SingletonClassNode then s.expression.is_a?(Prism::SelfNode) && s.body.is_a?(Prism::StatementsNode) && s.body.body.all? { |d| d.is_a?(Prism::DefNode) || visibility?(d) || attr?(d) }
+        when Prism::AliasMethodNode then true
+        when Prism::CallNode then visibility?(s) || attr?(s) || (%i[include extend].include?(s.name) && s.receiver.nil? && s.arguments&.arguments&.all?(Prism::ConstantReadNode)) || (VISIBILITY.include?(s.name) && s.receiver.nil? && s.arguments.arguments.all? { _1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::DefNode) })
+        else false
+        end
+      end
+
+      def attr?(s) = s.is_a?(Prism::CallNode) && ATTRS.include?(s.name) && s.receiver.nil? && s.block.nil? && s.arguments&.arguments&.all?(Prism::SymbolNode)
+
+      # 文が定義する [クラスのメソッドか, 名前]
+      def names_of(s)
+        case s
+        when Prism::DefNode then [[!s.receiver.nil?, s.name]]
+        when Prism::ConstantWriteNode then [[:const, s.name]]
+        when Prism::AliasMethodNode then [[false, s.new_name.is_a?(Prism::SymbolNode) ? s.new_name.unescaped.to_sym : :"?"]]
+        when Prism::SingletonClassNode then s.body.body.flat_map { |d| names_of(d).map { |_, m| [true, m] } }
+        when Prism::CallNode
+          return (s.arguments&.arguments || []).grep(Prism::DefNode).flat_map { names_of(_1) } if VISIBILITY.include?(s.name)
+          return [] unless ATTRS.include?(s.name)
+
+          syms = s.arguments.arguments.map { _1.unescaped }
+          (s.name == :attr_writer ? [] : syms.map { [false, _1.to_sym] }) + (s.name == :attr_reader ? [] : syms.map { [false, :"#{_1}="] })
+        else []
+        end
+      end
+
+      # 前の本体で定義し直されるもの（消す文）。消すと変わってしまうなら nil
+      def replaced(old, new)
+        added = new.flat_map { names_of(_1) }
+        gone = old.select { |s| (names_of(s) & added).any? }
+        return gone if gone.empty?
+        return nil unless gone.all?(Prism::DefNode) && (old + new).none? { |s| visibility?(s) && s.name == :module_function }
+        # alias は、書いたときの定義を写す
+        return nil if (old + new).any? { |s| s.is_a?(Prism::AliasMethodNode) || (s.is_a?(Prism::CallNode) && (s.name == :alias_method || s.arguments&.arguments&.any?(Prism::SymbolNode) && VISIBILITY.include?(s.name))) }
+
+        gone
+      end
+
+      # 早く定義しても、間に動く文から見えないか
+      def unseen?(old, new, between, from, first)
+        # 祖先の並びを見せるものと、その時点の定義を写す alias があれば、順番が見える
+        return false if code.match?(ORDER) || (old + between).any? { |s| descendants(s).any? { |n| n.is_a?(Prism::AliasMethodNode) || (n.is_a?(Prism::CallNode) && %i[alias_method instance_method].include?(n.name)) } }
+        # 間でこのモジュールを include していれば、後から足した include の並びが変わる
+        return false if from.is_a?(Prism::ModuleNode) && new.any? { |s| s.is_a?(Prism::CallNode) && %i[include extend].include?(s.name) } && between.drop(1).any? { |b| descendants(b).any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == from.name } }
+
+        # include するモジュールは、移す先より前に定義してある
+        used = new.grep(Prism::CallNode).flat_map { |c| (c.arguments&.arguments || []).grep(Prism::ConstantReadNode).map(&:name) }
+        return false if between.any? { |s| used.include?(defined_name(s)) }
+        return true if between.all? { quiet?(_1) } && between.none? { |s| s.is_a?(Prism::ConstantWriteNode) && !record(s.value) && !constant?(s.value) }
+        return false if code.match?(REFLECTION)
+        # 間に何か動く。移すのは新しいメソッドの def だけで、その名前が前の文面にもメソッドの本体にも出てこないときに限る
+        return false unless new.all? { |s| s.is_a?(Prism::DefNode) || attr?(s) }
+
+        names = new.flat_map { names_of(_1) }.map(&:last)
+        return false if names.any? { |m| BUILTIN[m] || m == :initialize || Object.private_method_defined?(m) } || (old.flat_map { names_of(_1) }.map(&:last) & names).any?
+
+        names = names.map(&:to_s)
+        seen = @nodes.reject { |n| inside?(n, from) }.select { |n| between.any? { inside?(n, _1) } || enclosing(n, Prism::DefNode) || @stmts.index { |s| inside?(n, s) }.to_i <= first }
+        seen.none? do |n|
+          case n
+          when Prism::CallNode, Prism::DefNode then names.include?(n.name.to_s)
+          when Prism::SymbolNode, Prism::StringNode then names.include?(n.unescaped)
+          when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then names.include?(n.read_name.to_s) || names.include?(n.write_name.to_s)
+          when Prism::CallTargetNode then names.include?(n.name.to_s)
+          else false
+          end
+        end
+      end
+
+      def inside?(n, s) = n.location.start_offset >= s.location.start_offset && n.location.end_offset <= s.location.end_offset
+    end
+  end
+end

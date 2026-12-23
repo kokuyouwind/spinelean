@@ -89,6 +89,7 @@ check-multi: sym-block-check
 check-multi: fuzz-smoke
 check-multi: exc-cause-check
 check-multi: source-rewrite-check
+check-multi: namespace-check
 check-multi: spinelean-smoke-ro
 check-multi: spinelean-add-check
 
@@ -392,6 +393,11 @@ exc-cause-check: $(LEAN_DEP)
 .PHONY: source-rewrite-check
 source-rewrite-check:
 	$(CRUBY) harness/source_rewrite_check.rb --sample 10
+
+# モジュールの入れ子の書き換えで、定数の行き先が変わらないか（ランダムなプログラムを CRuby で動かす。docs/decisions/2026-12-23-module-rewrite.md）
+.PHONY: namespace-check
+namespace-check:
+	$(CRUBY) harness/namespace_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

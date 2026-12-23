@@ -229,8 +229,12 @@ chapters:
         上のクラスは、ファイルの中で前に定義したクラスか例外クラスで、例外クラスの本体は空にします。インスタンス変数を `initialize` の
         中でだけ書くクラスは値オブジェクトで、そうでなければオブジェクトはヒープに置きます。
     notes:
-    - en: Nested classes, reopening a user class, `private :m`, `protected`, `public` and class variables `@@x` are not read.
-      ja: 入れ子のクラス・ユーザーのクラスを開き直す形・`private :m`・`protected`・`public`・クラス変数 `@@x` は読みません。
+    - en: >-
+        Nested classes, `class A::B`, reopening a user class, `private :m`, `protected`, `public` and class variables `@@x` have no AST of their own.
+        The reader rewrites them to this form first when the source shows that the result behaves the same, and rejects them otherwise.
+      ja: >-
+        入れ子のクラス・`class A::B`・ユーザーのクラスを開き直す形・`private :m`・`protected`・`public`・クラス変数 `@@x` に当たる AST はありません。
+        同じに動くと文面から言い切れるときは、読む前にこの形に書き換えて読み、言い切れなければ読みません。
     prism: [ClassNode]
     ast: [TopStmt.classDef]
   - id: module-def
