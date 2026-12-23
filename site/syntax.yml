@@ -193,8 +193,8 @@ chapters:
         可変長引数 `*r`、ブロックの引数 `&blk`（[s:blocks]）の順です。本体には `begin` と同じく `rescue`・`else`・`ensure` の節を書けます
         （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。
     notes:
-    - en: Keyword parameters, `**opts`, an anonymous `*` or `&`, parameters after `*r`, and `def obj.m` are not read.
-      ja: キーワード引数・`**opts`・名前のない `*` と `&`・`*r` の後ろの引数・`def obj.m` は読みません。
+    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Parameters after `*r` and `def obj.m` are not read.
+      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。`*r` の後ろの引数・`def obj.m` は読みません。
     - en: A top-level method may not be named like a method of `Object`, `Kernel` or `main`, nor like a name Ruby asks values for implicitly.
       ja: トップレベルのメソッドには、`Object`・`Kernel`・`main` のメソッドの名前と、Ruby が値に暗黙に問い合わせる名前をつけられません。
     prism: [DefNode, RequiredParameterNode, RestParameterNode]
@@ -808,10 +808,10 @@ chapters:
   text:
     en: >-
       Ruby that falls outside these forms is reported with its line number by `bin/spinelean check` (with a suggested rewrite
-      when one is known). Notable gaps: keyword parameters,
+      when one is known). Notable gaps:
       `require`, threads and fibers, and files and other I/O besides standard output. The
       coverage page tracks the gaps one by one.
     ja: >-
       これらの形の外の Ruby は、`bin/spinelean check` が行番号つきで知らせます（書き換えの案があれば添える）。主な未対応は、
-      キーワード引数・`require`・スレッドとファイバー・標準出力以外の入出力です。対応状況のページで1つずつ追っています。
+      `require`・スレッドとファイバー・標準出力以外の入出力です。対応状況のページで1つずつ追っています。
   sections: []

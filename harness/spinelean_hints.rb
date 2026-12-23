@@ -124,7 +124,7 @@ module SpineleanHints
       ["多重代入の値（右辺の配列）を使う形はまだありません（メソッドやブロックの最後の多重代入など）",
        "多重代入の次の行に、返したい値を書いてください（例: `a, b = b, a` の次に `[a, b]`）"]
     when /\Asplat in multiple assignment\z/
-      ["`*` を使う多重代入（`a, *rest = xs`）はまだありません", "`xs[0]` のような添字で1つずつ取り出してください"]
+      ["`*` を使う多重代入（`a, *rest = xs`）のうち、この形はまだありません", "`xs[0]` のような添字で1つずつ取り出してください"]
     when /\Amultiple assignment target Prism::(\w+)\z/
       ["左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません",
        "一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）"]
@@ -306,7 +306,8 @@ module SpineleanHints
     when /\A(is_a\?|kind_of\?) without a single class argument\z/
       ["`#{$1}` の引数はクラスの名前1つにしてください", nil]
     when /\Aparameters other than required: (.*)\z/
-      ["必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（#{$1}）はまだありません", nil]
+      ["必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（#{$1}）は、ここでは読めません",
+       $1.start_with?("keyword") ? "呼び出し先がはっきりしないと、キーワード引数は読めません。位置の引数で書いてください" : nil]
     when /\Asafe navigation\z/
       ["この形の `&.`（定数のレシーバ・複合代入 `x&.a += 1` など）はまだありません", "`x.nil?` を `if` で調べてください"]
     when /\Afor variable (\S+)\z/
