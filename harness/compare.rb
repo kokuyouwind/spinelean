@@ -16,6 +16,9 @@
 #   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断る（または実行時に NoMethodError・NotImplementedError で落ちる）ことを期待する（spinelean の Ruby の外。
 #     CRuby と Lean(cruby) の一致だけを見る。例: ブロックを使う再帰のメソッド。docs/decisions/2026-11-30-yield.md）
 #
+# `# argv: 3 -x 'a b'` の行があるプログラムは、行ごとに1回ずつ、その引数で動かして比べる（docs/decisions/2026-12-23-argv-args.md）。
+# ほかの注釈は、どの引数にも同じようにかかる
+#
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
 
 require "etc"
@@ -38,10 +41,11 @@ failed = false
 
 # 1つのプログラムの比較。出力は文字列で返し、順番を保って後でまとめて出す（並列に流すため）。
 # 返す値は { out:, tags:, bad: }（tags は [組, 判定] の列）
-def check_one(src, json)
-  name = File.basename(src)
-  c = run_cruby(src, timeout: RUN_TIMEOUT)
-  s = run_spinel(src, BUILD, timeout: RUN_TIMEOUT)
+def check_one(src, prog, args)
+  name = [File.basename(src), *(args.inspect unless args.empty?)].join(" ")
+  json = JSON.generate(SpinelAst.with_argv(prog, args))
+  c = run_cruby(src, args:, timeout: RUN_TIMEOUT)
+  s = run_spinel(src, BUILD, args:, timeout: RUN_TIMEOUT)
   lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
   ls = run_lean(json, "spinel", timeout: LEAN_TIMEOUT)
   known = annotation(src, "known-diff")
@@ -88,7 +92,7 @@ end
 # 先に Prism で読む（読めないものはここで報告して飛ばす）。実行は JOBS 本の並列（既定は CPU の数）で、出力は元の順に出す
 jobs = []
 files.each do |src|
-  jobs << [src, JSON.generate(SpinelAst.program(File.read(src), src))]
+  jobs << [src, SpinelAst.program(File.read(src), src)]
 rescue SpinelAst::Unsupported => e
   jobs << [src, nil, format("%-11s %s  (%s)\n", "UNSUPPORTED", File.basename(src), e.message)]
 end
@@ -100,14 +104,15 @@ workers = Array.new([Integer(ENV.fetch("JOBS", Etc.nprocessors.to_s)), 1].max) d
   Thread.new do
     loop do
       i = queue.pop(true) rescue break
-      src, json, unsupported = jobs[i]
-      results[i] = unsupported ? { out: unsupported, unsupported: true } : check_one(src, json)
+      src, prog, unsupported = jobs[i]
+      # 引数だけが違う実行は、同じ実行ファイルを使うので並べない
+      results[i] = unsupported ? [{ out: unsupported, unsupported: true }] : argv_lines(src).map { check_one(src, prog, _1) }
     end
   end
 end
 workers.each(&:join)
 
-results.each do |r|
+results.flatten.each do |r|
   print r[:out]
   if r[:unsupported]
     counts["UNSUPPORTED"] += 1

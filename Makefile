@@ -62,6 +62,7 @@ check-diff: date-jd-check
 check-diff: range-more-check
 check-diff: array-rest-check
 check-diff: array-comb-check
+check-diff: argv-check
 check-diff: complex-more-check
 check-diff: unicode-norm-check
 .PHONY: check-static
@@ -286,6 +287,11 @@ array-rest-check: $(LEAN_DEP)
 .PHONY: array-comb-check
 array-comb-check: $(LEAN_DEP)
 	$(CRUBY) harness/array_comb_check.rb --seed 1 --count 300
+
+# ランダムな引数を渡して起動したときの ARGV の差分テスト（固定シードの軽い版。docs/decisions/2026-12-23-argv-args.md）
+.PHONY: argv-check
+argv-check: $(LEAN_DEP)
+	$(CRUBY) harness/argv_check.rb --seed 1 --count 60
 
 # Integer の Range のメソッドの続きのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
 # docs/decisions/2026-12-12-range-methods.md）

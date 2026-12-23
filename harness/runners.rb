@@ -6,6 +6,7 @@
 require "open3"
 require "fileutils"
 require "json"
+require "shellwords"
 require "tmpdir"
 require_relative "ast"
 
@@ -39,17 +40,28 @@ end
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
 # mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（終わりのない列を配列にしようとする Spinel のプログラムが
 # 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
-def run(cmd, stdin_data: "", timeout: nil, mem: nil)
+# env は足す環境変数
+def run(cmd, stdin_data: "", timeout: nil, mem: nil, env: {})
   cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
   opts = mem ? { rlimit_as: mem } : {}
-  out, err, st = Open3.capture3(*cmd, stdin_data: stdin_data, **opts)
+  out, err, st = Open3.capture3(env, *cmd, stdin_data: stdin_data, **opts)
   out = normalize_addresses(out)
   return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
 
   Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
 end
 
-def run_cruby(src, timeout: nil) = run([CRUBY, src], timeout:)
+# テストプログラムに渡す引数の列の並び（docs/decisions/2026-12-23-argv-args.md）。先頭の 10 行の `# argv: 3 -x 'a b'` の
+# 行ごとに1つで、書き方はシェルと同じ（`# argv:` だけなら引数なし）。行がなければ、引数なしの1つだけ
+def argv_lines(src)
+  lines = File.foreach(src, encoding: "UTF-8").first(10).filter_map { |l| l[/\A#\s*argv:(.*)/, 1] }
+  lines.empty? ? [[]] : lines.map { Shellwords.split(_1) }
+end
+
+# 引数の文字列の encoding は、CRuby ではロケールで決まる。意味論に合わせて UTF-8 にする（引数がなければ何も変えない）
+def argv_env(args) = args.empty? ? {} : { "LC_ALL" => "C.UTF-8" }
+
+def run_cruby(src, args: [], timeout: nil) = run([CRUBY, src, *args], timeout:, env: argv_env(args))
 
 # Spinel のコンパイル結果のキャッシュ。鍵は「ソースの中身 + Spinel の実行ファイルの中身とバージョン表示」の SHA256。
 # Spinel の版が変われば実行ファイルの中身が変わるので鍵も変わり、古いキャッシュは使われない。
@@ -74,7 +86,8 @@ end
 
 # timeout を渡すと、コンパイルにも同じ時間切れをつける（コンパイルの時間切れは exc = "Timeout"）
 # spinel: で別の Spinel（harness/upstream_check.rb の upstream のビルド）を使える
-def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
+# args はコンパイルしたプログラムに渡す引数（コンパイルの結果は引数によらないので、キャッシュの鍵に入れない）
+def run_spinel(src, build_dir, args: [], timeout: nil, spinel: SPINEL)
   if SPINEL_CACHE_ON
     dir = File.join(SPINEL_CACHE_DIR, spinel_cache_key(src, spinel))
     failed = spinel_cache_fill(dir, src, timeout, spinel) unless File.directory?(dir)
@@ -91,7 +104,7 @@ def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
     failed = spinel_compile(src, exe, timeout, spinel)
     return failed if failed
   end
-  run([exe], timeout:, mem: SPINEL_RUN_MEM)
+  run([exe, *args], timeout:, mem: SPINEL_RUN_MEM, env: argv_env(args))
 end
 
 # 使った印（scripts/spinel-cache.sh の publish が、この make check で使ったものを選ぶ）。読むだけのキャッシュにはつけない
