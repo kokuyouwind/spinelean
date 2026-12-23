@@ -114,8 +114,10 @@ module SpineleanHints
     when /\Aconstant (\S+) that is not assigned in this file\z/
       ["定数 `#{$1}` はこのファイルで代入していません（組み込みの定数はまだありません）",
        "spinelean の Ruby では、使う定数をトップレベルで `#{$1} = ...` と代入します"]
-    when /\Aclass (\S+) used as a value\z/
-      ["クラス `#{$1}` を値として使うのはまだありません（`#{$1}.new` で作るのは書けます）", nil]
+    when /\Aclass (\S+) used as a value before its definition\z/
+      ["クラス `#{$1}` を、定義より前に動くかもしれないところで値として使っています", "クラスの定義を、ほかの文より前に書いてください"]
+    when /\Aa class value in a program that defines self\.(\S+)\z/
+      ["クラスの関数 `self.#{$1}` を定義したプログラムでは、`x.class` やクラスの値をまだ読めません", "クラスの関数を別の名前にしてください"]
     when /\Aconstant (\S+) that names a class or a builtin constant\z/
       ["`#{$1}` はクラスか組み込みの定数の名前なので、定数の名前にできません", "別の名前にしてください"]
     when /\Amultiple assignment whose value is used\z/
@@ -217,13 +219,19 @@ module SpineleanHints
        "トップレベルの定数にしてください"]
     when /\Aconstant (\S+) of the superclass (\S+)\z/
       ["すぐ上のクラス `#{$2}` の定数 `#{$1}` を継承して読む形はまだありません", "`#{$2}::#{$1}` と書いてください"]
+    when /\Aconstant (\S+) of the included module (\S+)\z/
+      ["include したモジュール `#{$2}` の定数 `#{$1}` を、名前だけで読む形はまだありません", "`#{$2}::#{$1}` と書いてください"]
+    when /\Aconstant (\S+) before its assignment in the body\z/
+      ["本体の定数 `#{$1}` を、代入より前の定数の式で読む形はまだありません（Ruby は外側の同じ名前の定数を読みます）", "外側の定数と違う名前にしてください"]
     when /\Acall of the private method (\S+) with a receiver\z/
       ["`private` の後に定義したメソッド `#{$1}` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）",
        "レシーバなしで呼ぶか、`private` の前に定義してください"]
+    when /\Ainstance_of\? without a single class argument\z/
+      ["`instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）", "変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでもモジュールでもない値を渡すと、Ruby では TypeError になります）"]
     when /\AArray\.new with (\d+) arguments\z/
-      ["`Array.new` は `Array.new(n)` と `Array.new(n, v)` だけ書けます（ブロックつきもまだありません）", "`Array.new(n) { |i| ... }` は `(0...n).map { |i| ... }` で書けます"]
+      ["`Array.new` は `Array.new(n)`・`Array.new(n, v)`・`Array.new(n) { |i| ... }` だけ書けます", nil]
     when /\AArray\.new with a block\z/
-      ["`Array.new(n) { |i| ... }`（ブロックつきの `Array.new`）はまだありません", "`(0...n).map { |i| ... }` で書けます"]
+      ["`Array.new` に渡せるのは引数1つとブロック `{ |i| ... }` だけです（`&f` で渡す形はまだありません）", "`Array.new(n) { |i| ... }` で書けます"]
     when /\AArray\.new\(n, v\) with v other than/
       ["`Array.new(n, v)` の v に書けるのはリテラル・定数・ローカル変数だけです", "`v = ...` と変数に入れてから `Array.new(n, v)` と書いてください"]
     when /\Adefining self\.(\S+) in a module\z/

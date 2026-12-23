@@ -160,7 +160,7 @@ def hypot (x y : Float.Model) : Option Float.Model :=
 
 /-! ### atan2（`Complex#arg`・`polar` の中。C の `atan2`）
 
-glibc の `atan2` も正しく丸めるとは決まっていないので、`hypot` と同じく真の値を正しく丸め、境目から 1/8 ULP より近いときは
+glibc の `atan2` も正しく丸めるとは決まっていないので、`hypot` と同じく真の値を正しく丸め、境目から 1/16 ULP（`atanMargin`）より近いときは
 意味論の対象外にする。真の値は固定小数点の級数で、精度を 128 ビットから 4096 ビットまで上げながら（Ziv の方法）囲む:
 `atan(t)`（`0 ≤ t ≤ 1`）は `c = k/4` の最も近い値を選び `atan(t) = atan(c) + atan(w)`（`w = (t - c) / (1 + t c)`、`|w| ≤ 1/8`）、
 `atan(2/4)`・`atan(3/4)` は `π/4 - atan(1/3)`・`π/4 - atan(1/7)`、`π` は Machin の式 `16 atan(1/5) - 4 atan(1/239)`。
@@ -221,8 +221,8 @@ def atan2Mag (p : Nat) (my : Nat) (ey : Int) (mx : Nat) (ex : Int) (xneg : Bool)
   let φ : Fx := if small then θ else ⟨pi / 2 - θ.v, epi / 2 + 2 + θ.e⟩
   if xneg then ⟨pi - φ.v, epi + φ.e⟩ else φ
 
-/-- 区間 `[lo, hi]`（尺度 `2^-p`）が 1/8 ULP 広げても同じ値に丸まれば、その値。 -/
-def decide8 (p : Nat) (lo hi : Int) : Step :=
+/-- 区間 `[lo, hi]`（尺度 `2^-p`）が `margin/64` ULP 広げても同じ値に丸まれば、その値。 -/
+def decideMargin (margin : Nat) (p : Nat) (lo hi : Int) : Step :=
   if lo ≤ 0 then .retry
   else
     let A1 := lo.toNat
@@ -230,9 +230,16 @@ def decide8 (p : Nat) (lo hi : Int) : Step :=
     let E : Int := -(p : Int)
     let r := roundDyadic A1 E
     let u := ulpExp r - 6
-    if roundShifted A1 E (-8) u = r ∧ roundShifted A2 E 8 u = r then .done r
+    if roundShifted A1 E (-(margin : Int)) u = r ∧ roundShifted A2 E margin u = r then .done r
     else
       if ((A2 : Int) - (A1 : Int)) < 2 ^ (u - 2 - E).toNat ∧ E ≤ u - 2 then .near else .retry
+
+/-- `atan2`・`atan` の余白（1/64 ULP 単位で、1/16 ULP）。glibc 2.39 の誤差の上限はどちらも 0.56 ULP（e_atan2.c・s_atan.c の注記）で、
+1/2 + 1/16 = 0.5625 より小さい（docs/decisions/2026-12-22-complex-pow-arg.md）。 -/
+def atanMargin : Nat := 4
+
+/-- `asin`・`acos` の余白（1/8 ULP。上限を確かめていないので広いまま）。 -/
+def decide8 (p : Nat) (lo hi : Int) : Step := decideMargin 8 p lo hi
 
 /-- `atan2(y, x)`（有限）。`y`・`x` がどちらも 0 でないときの値（0 の場合は呼び出し側）。 -/
 def atan2Nz (y x : Float.Model) : Option Float.Model :=
@@ -240,7 +247,7 @@ def atan2Nz (y x : Float.Model) : Option Float.Model :=
   | .finite sy my ey _, .finite sx mx ex _ =>
     let f : Nat → Step := fun p =>
       let r := atan2Mag p my ey mx ex (sx == .negative)
-      decide8 p (r.v - r.e) (r.v + r.e)
+      decideMargin atanMargin p (r.v - r.e) (r.v + r.e)
     match MathOps.ziv f with
     | some r => some (if sy == .negative then -r else r)
     | none => none

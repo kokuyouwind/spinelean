@@ -45,11 +45,13 @@ import SpinelSem.ChunkPLemmas
 import SpinelSem.ChunkReservedLemmas
 import SpinelSem.ChunkRunLemmas
 import SpinelSem.ChunkTakeWhileLemmas
+import SpinelSem.ClassValueLemmas
 import SpinelSem.Codegen
 import SpinelSem.CodegenLemmas
 import SpinelSem.CodegenProof
 import SpinelSem.ComparableLemmas
 import SpinelSem.ComparableRestLemmas
+import SpinelSem.ComplexArgLemmas
 import SpinelSem.Correct
 import SpinelSem.DSL
 import SpinelSem.DataLemmas
@@ -189,8 +191,11 @@ import SpinelSem.MarshalOps
 import SpinelSem.MathInvTrigLemmas
 import SpinelSem.MathInvTrigOps
 import SpinelSem.MathLemmas
+import SpinelSem.MathLibmLemmas
+import SpinelSem.MathLibmOps
 import SpinelSem.MathMoreLemmas
 import SpinelSem.MathOps
+import SpinelSem.MathRealOps
 import SpinelSem.MathTrigOps
 import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile

@@ -12,6 +12,7 @@ import SpinelSem.MathOps
 import SpinelSem.TimeOps
 import SpinelSem.MathTrigOps
 import SpinelSem.MathInvTrigOps
+import SpinelSem.MathLibmOps
 import SpinelSem.UnpackOps
 import SpinelSem.StrBlockOps
 import SpinelSem.StrQueryOps
@@ -832,10 +833,11 @@ def objEq : Value → Value → Except Error Bool
     else if c = d ∧ c = "UncaughtThrowError" then .error (.outOfModel "UncaughtThrowError#== compares the message format, not the message")
     else .ok false
   | .exc _ _ _, _ => .ok false
+  -- クラスは名前ごとに1つのオブジェクトで、ほかの値とは等しくない（docs/decisions/2026-12-22-class-values.md）
+  | .obj "Class" fs, w => .ok (decide (.obj "Class" fs = w))
+  | _, .obj "Class" _ => .ok false
   -- Encoding は名前ごとに1つのオブジェクト（docs/decisions/2026-12-15-string-unpack.md）
   | .obj "Encoding" fs, .obj "Encoding" gs => .ok (decide (fs = gs))
-  -- クラスも名前ごとに1つ
-  | .obj "Class" fs, .obj "Class" gs => .ok (decide (fs = gs))
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
 /-! ## Float が絡む二項演算（docs/decisions/2026-11-30-float.md） -/
@@ -928,6 +930,10 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         match op with
         | .mod => .error (.outOfModel "Range#% on a value that is not a Range literal (write step)")
         | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Range")
+      -- クラスの `<`・`<=` など（継承の比較）は意味論に入れていない
+      | .obj "Class" _ => .error (.outOfModel s!"Class#{op.name} is not in the semantics")
+      -- Enumerator の `+`（Enumerator::Chain）は意味論に入れていない
+      | .ref "Enumerator" _ => .error (.outOfModel s!"Enumerator#{op.name} is not in the semantics")
       | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for {v.noMethodRecv}")
 
 def evalNeg (mode : IntMode) : Value → Except Error Value
@@ -1528,10 +1534,10 @@ def encodingOf? : Value → Option String
   | .obj "Encoding" [("@name", .str n)] => some n
   | _ => none
 
-/-! ### クラスの値（docs/decisions/2026-12-22-exception-cause.md）
+/-! ### クラスの値（docs/decisions/2026-12-22-exception-cause.md・2026-12-22-class-values.md）
 
-`x.class` の値 `.obj "Class" [("@name", クラス名)]`。クラスは名前ごとに1つなので、等しさは値の等しさ。`harness/ast.rb` は `x.class` を
-`nil.%class(x)` に読む。クラスの名前を書いた定数（`TypeError`）は、これまでどおり値として読まない。 -/
+`x.class` と、値として書いたクラスの定数（`Integer`・このファイルのクラス）の値 `.obj "Class" [("@name", クラス名)]`。クラスは名前ごとに
+1つなので、等しさも同一性も値の等しさ。`harness/ast.rb` は `x.class` を `nil.%conv("%class", x)` に読む（`valueClass?`）。 -/
 
 def classVal (n : String) : Value := .obj "Class" [("@name", .str n)]
 
@@ -1539,13 +1545,7 @@ def classValOf? : Value → Option String
   | .obj "Class" [("@name", .str n)] => some n
   | _ => none
 
-/-- 値 v のクラス。Enumerator は CRuby では `Enumerator::Lazy`・`Enumerator::ArithmeticSequence` のこともあり、意味論はどれも
-`Enumerator` で持つので対象外。内部の値（名前が `%` で始まるもの）も対象外。 -/
-def classOfE (v : Value) : Except Error Value :=
-  if v.className = "Enumerator" ∨ v.className.startsWith "%" then .error (.outOfModel s!"the class of a value of class {v.className}")
-  else .ok (classVal v.className)
-
-/-- Class のメソッド（本体が `"".%rx("名前", self, …)` で呼ぶ）。 -/
+/-- Class のメソッド（本体が `"".%rx("名前", self, …)` で呼ぶ）。`===` はヒープを見るので `nilConvO` の `%class_case`。 -/
 def classSend (n : String) : String → List Value → Except Error Value
   | "name", [] | "to_s", [] | "inspect", [] => .ok (.str n)
   | "==", [x] | "eql?", [x] => .ok (.bool (decide (classVal n = x)))
@@ -2794,6 +2794,8 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
     | .spinel =>
       if k ≤ 64 ∧ n.natAbs ^ k.toNat < 2 ^ b.toNat then .ok .nil
       else .error (.outOfModel "a Rational power this large in Spinel mode")
+  -- Spinel モードか（`Complex#**` の手順を分ける。docs/decisions/2026-12-22-complex-pow-arg.md）
+  | "%spinel", [] => .ok (.bool (decide (mode = .spinel)))
   | "positive?", [] => .ok (.bool (decide (0 < n)))
   | "negative?", [] => .ok (.bool (decide (n < 0)))
   | "nonzero?", [] => .ok (if n = 0 then .nil else .int n)
@@ -2926,7 +2928,7 @@ def floatDigitsNames : List String := ["round", "floor", "ceil", "truncate"]
 /-! ### Float の `to_r`・`rationalize` と、Complex の `abs`・`arg` の部品（docs/decisions/2026-12-16-complex-polar-float-rat.md）
 
 `Float#to_r` は正確な分数、`rationalize`（引数なし）は `rb_flt_rationalize`、`%hypot`・`%atan2` は C の `hypot`・`atan2`
-（`FloatRatOps.lean`。真の値が丸めの境目から 1/8 ULP より近いときは意味論の対象外）。
+（`FloatRatOps.lean`。真の値が丸めの境目から 1/8 ULP（`atan2` は 1/16 ULP）より近いときは意味論の対象外）。
 Spinel モードでは Rational が int64 の組なので、分子・分母が 2^63 以上になるものは意味論の対象外。 -/
 
 /-- Rational の値オブジェクト（`Rational#initialize` が作る形と同じ。分子・分母は約分してある）。 -/
@@ -3078,14 +3080,7 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "to_r", [] => floatToRatE mode x
   | "%rationalize", [] => floatRationalizeE mode x
   | "%rationalize", [e] => floatRationalizeEpsE mode x e
-  | "%hypot", [.float y] =>
-    match mode with
-    | .cruby => floatHypotE x y
-    -- Spinel は `sqrt(re * re + im * im)` で計算する
-    | .spinel =>
-      match MathOps.sqrt (x * x + y * y) with
-      | .val r => .ok (.float r)
-      | _ => .error (.outOfModel "Complex#abs in Spinel mode")
+  | "%hypot", [.float y] => floatHypotE x y
   | "%atan2", [.float w] => floatAtan2E x w
   | "truncate", [.int nd] => floatDigitsE mode "truncate" x nd
   -- 桁数の Float は `NUM2INT` で 0 の方向に切り捨てる（NaN・無限大は対象外）。ただし `round` が有理数の経路
@@ -3596,7 +3591,7 @@ def mathRes (f : String) : Option Float.Model → Except Error Value
 
 /-- `Math.atan`・`asin`・`acos`（docs/decisions/2026-12-21-math-tan-atan-asin-acos.md）。NaN は NaN、±0 は atan・asin で ±0・acos で π/2、
 atan の ±∞ は ±π/2。asin・acos は `|x| > 1`（±∞ を含む）が定義域の外、`|x| = 1` は ±π/2・0.0・π。ほかは `MathInvTrigOps.lean` と
-`FloatRat.atan2Nz`（`atan(x) = atan2(x, 1)`）の、1/8 ULP の余白つきで正しく丸めた値。 -/
+`FloatRat.atan2Nz`（`atan(x) = atan2(x, 1)`）の、余白（atan は 1/16 ULP、asin・acos は 1/8 ULP）つきで正しく丸めた値。 -/
 def mathInvTrig (f : String) (x : Float.Model) : Except Error Value :=
   let dom : Error := .exc "Math::DomainError" s!"Numerical argument is out of domain - {f}"
   let sgn (r : Float.Model) : Float.Model := if floatSignBit x then -r else r
@@ -3611,6 +3606,22 @@ def mathInvTrig (f : String) (x : Float.Model) : Except Error Value :=
       | .eq => .ok (.float (if f = "asin" then sgn floatHalfPi else if floatSignBit x then floatPi else posZero))
       | .lt => mathRes f (if f = "asin" then MathInv.asinLt x else MathInv.acosLt x)
 
+/-- 双曲線関数・`cbrt`・`log10`・`log1p`・`expm1`・`erf`・`erfc`・`gamma`・`lgamma`（docs/decisions/2026-12-22-math-libm-rest.md。計算は
+`MathLibmOps.lean`）。glibc の計算の結果が真の値を正しく丸めた値と同じになる引数だけ値を決める。`Math.lgamma(x)` は
+`[nil.%math("lgamma", x), nil.%math("%lgamma_sign", x)]`（`frexp` と同じ読み方）。 -/
+def mathLibmE (f : String) (x : Float.Model) : Except Error Value :=
+  let unknown : Error := .outOfModel s!"Math.{f} whose value depends on how libm rounds"
+  if f = "%lgamma_sign" then
+    match Libm.lgammaSign x with
+    | some s => .ok (.int s)
+    | none => .error unknown
+  else if Libm.names.contains f then
+    match Libm.call f x with
+    | .val r => .ok (.float r)
+    | .domain => .error (.exc "Math::DomainError" s!"Numerical argument is out of domain - {f}")
+    | .unknown => .error unknown
+  else .error (.outOfModel s!"Math.{f}")
+
 /-- 引数1つの `Math.f(x)` のうち `MathOps` にないもの（x は Float にした値）。`frexp` は
 `[nil.%math("frexp", x), nil.%math("%frexp_exp", x)]`（`harness/ast.rb` が読む形。x はローカル変数かリテラルなど）。 -/
 def mathSend1 (f : String) (x : Float.Model) : Except Error Value :=
@@ -3620,7 +3631,7 @@ def mathSend1 (f : String) (x : Float.Model) : Except Error Value :=
   else if f = "%frexp_exp" then .ok (.int (MathFn.frexpExpC x))
   else if f = "tan" then mathRes f (MathInv.tanC x)
   else if f = "atan" || f = "asin" || f = "acos" then mathInvTrig f x
-  else .error (.outOfModel s!"Math.{f}")
+  else mathLibmE f x
 
 /-- `Math.ldexp` の指数（CRuby の `NUM2INT`。Float は 0 の方向に切り捨て）。 -/
 def mathArgInt : Value → Except Error Int
@@ -3662,7 +3673,7 @@ def floatThreeQuarterPi : Float.Model := Float.Model.ofBits 0x4002D97C7F3321D2
 
 /-- `Math.atan2(y, x)`（CRuby 4.0.4 の `math_atan2`）: 両方 0 なら x の符号で y・π・-π、両方無限大なら ±π/4・±3π/4、
 NaN があれば NaN、片方だけ無限大なら C の `atan2` の特別な値（x が無限大なら ±0 か ±π、y が無限大なら ±π/2）、
-ほかは `FloatRat.atan2Nz`（真の値を正しく丸めた値。境目から 1/8 ULP より近ければ意味論の対象外）。 -/
+ほかは `FloatRat.atan2Nz`（真の値を正しく丸めた値。境目から 1/16 ULP より近ければ意味論の対象外）。 -/
 def mathAtan2E (y x : Float.Model) : Except Error Value :=
   let sgn (r : Float.Model) : Float.Model := if floatSignBit y then -r else r
   if isZero x && isZero y then
@@ -3904,7 +3915,6 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     | some m => .ok (.exc c m .nil)
     | none => .error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol")
   | .nil, "%exc", .str op :: vs => excOp op vs
-  | .nil, "%class", [v] => classOfE v
   -- docs/decisions/2026-12-18-catch-throw-method.md: `throw` の本体（`throwM`）。1つ目はタグを受け止める catch がいま動いているか。
   -- 動いていれば throw の印（Ruby の例外クラスではないので rescue では捕まらず、ensure は動く）、なければ UncaughtThrowError
   | .nil, "%throw_raise", [.bool b, .sym t, v] =>
@@ -4133,7 +4143,7 @@ def builtinMethodNames : String → List String
       -- docs/decisions/2026-12-13-int-arrays.md（`divmod` の商。`%` を含む名前は Ruby では定義できない）
       "%divmod_q",
       -- docs/decisions/2026-12-15-rational-complex.md（Spinel モードの Rational・Complex の範囲の検査）
-      "%spinel_small", "%spinel_pow_small"]
+      "%spinel_small", "%spinel_pow_small", "%spinel"]
   | "Float" => ["initialize", "to_f", "to_s", "to_i", "floor", "ceil", "round", "truncate", "inspect", "+@",
       -- docs/decisions/2026-12-11-float-queries.md（`floatSendMore`）
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
@@ -7737,7 +7747,12 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
    enumMethod c "tally" [cmpA] [enumOptU] (.ite (.var enumU)
      (enumFoldE (.hash [.nil])
        (.send (.var enumR) "[]=" [.var enumX, .binop .add (.send (.var enumR) "fetch" [.var enumX, .int 0]) (.int 1)]))
-     (outOfModelE "Enumerable#tally with a Hash")),
+     -- `tally(h)` は h に足して h を返す（値は Integer だけ。CRuby の `tally_up`）
+     (.ite (.notOp (.isA (.var cmpA) "Hash")) (outOfModelE "Enumerable#tally with an argument that is not a Hash")
+       (.seq (enumEachE (.seq (.assign enumW (.send (.var cmpA) "fetch" [.var enumX, .int 0]))
+           (.ite (.isA (.var enumW) "Integer") (.send (.var cmpA) "[]=" [.var enumX, .binop .add (.var enumW) (.int 1)])
+             (outOfModelE "Enumerable#tally with a Hash whose value is not an Integer"))))
+         (.var cmpA)))),
    enumMethod c "uniq" [] [] (if c = "Hash" then hashUniqE else enumUniqE),
    enumMethod c "to_h" [] [] (enumFoldE (.hash [.nil])
      (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
@@ -10203,10 +10218,17 @@ def encodingMethods : Methods :=
   let en (f : String) (ps : List String) : MethodDef := enumMethod "Encoding" f ps [] (reGateE "%rx" f ps)
   [en "name" [], en "to_s" [], en "inspect" [], en "==" ["%x"], en "eql?" ["%x"], en "ascii_compatible?" [], en "dummy?" []]
 
-/-- Class の本体（`classSend`）。 -/
+/-- Class の本体（`classSend` と、`nilConvO` の `%class_case`）。 -/
 def classMethods : Methods :=
   let cl (f : String) (ps : List String) : MethodDef := enumMethod "Class" f ps [] (reGateE "%rx" f ps)
-  [cl "name" [], cl "to_s" [], cl "inspect" [], cl "==" ["%x"], cl "eql?" ["%x"]]
+  [cl "name" [], cl "to_s" [], cl "inspect" [], cl "==" ["%x"], cl "eql?" ["%x"],
+   enumMethod "Class" "===" [cmpA] [] (.send .nil "%conv" [.str "%class_case", .self, .var cmpA])]
+
+/-- 組み込みのクラスのうち `objIntrospect` がユーザーのクラスと区別しないものの `respond_to?`。組み込みのメソッドの一覧を見ないので
+false と答えてしまう。意味論の対象外にする。 -/
+def respondToOomMethods : Methods :=
+  ["Time", "Class", "Encoding", "Thread::Mutex", "Thread::Queue"].map fun c =>
+    enumMethod c "respond_to?" [cmpA, enumX] [.nil] (outOfModelE s!"{c}#respond_to?")
 
 /-- Regexp の本体。`match`・`match?`・`=~`（`%tilde`）は対象の文字列の内部のメソッド `%re_match`・`%re_match_p` を呼ぶ
 （nil なら nil・false）。 -/
@@ -10655,18 +10677,21 @@ def intZeroE (e : Expr) : Expr := .andOp (.isA e "Integer") (.binop .eq e (.int 
 def fAddE (x y : Expr) : Expr := .ite (intZeroE x) y (.ite (intZeroE y) x (.opCall .add x y))
 def fSubE (x y : Expr) : Expr := .ite (intZeroE y) x (.opCall .sub x y)
 
+/-- Float の -0.0 か。 -/
+def negZeroE (e : Expr) : Expr :=
+  .andOp (.isA e "Float") (.andOp (.opCall .eq e (.int 0)) (.opCall .lt (.opCall .div (.float 1 0) e) (.int 0)))
+/-- Complex の `+`・`*` の中の `fAddE`。Spinel は部分を double で足すので、Integer の 0 と -0.0 の和が 0.0 になる（CRuby は -0.0）。
+Spinel モードではその組を意味論の対象外にする。 -/
+def cpxFAddE (x y : Expr) : Expr :=
+  .ite (intZeroE x) (.seq (.ite (negZeroE y) spinelOomE .nil) y)
+    (.ite (intZeroE y) (.seq (.ite (negZeroE x) spinelOomE .nil) x) (.opCall .add x y))
+
 /-- Spinel モードの Complex の部分: Rational は意味論の対象外（Spinel は Float にする）、Integer は 2^26 未満、Float は大きさの制限なし。 -/
 def cpxPartGuardE (e : Expr) : Expr :=
-  .ite (.isA e "Rational") spinelOomE
-    -- Spinel は -0.0 の虚部を `+-0.0*i` と表示する
-    (.ite (.isA e "Float") (.ite (.andOp (.opCall .eq e (.int 0)) (.opCall .lt (.opCall .div (.float 1 0) e) (.int 0))) spinelOomE .nil)
-      (spinelSmallE e cpxBits))
+  .ite (.isA e "Rational") spinelOomE (.ite (.isA e "Float") .nil (spinelSmallE e cpxBits))
 /-- 部分の Float は有限だけ（NaN・無限大は表示の規則（`NaN*i`）と `safe_mul` の規則が増えるので意味論の対象外）。 -/
 def cpxFloatGuardE (e : Expr) : Expr :=
   .ite (.isA e "Float") (.ite (.send e "finite?" []) .nil (outOfModelE "Complex with a NaN or infinite Float part")) .nil
-/-- Spinel モードでは、実部と虚部のどちらかだけが Float の Complex は意味論の対象外（Spinel は型の印の扱いが CRuby と違う）。 -/
-def cpxMixGuardE (a b : Expr) : Expr :=
-  .ite (.isA a "Float") (.ite (.isA b "Float") .nil spinelOomE) (.ite (.isA b "Float") spinelOomE .nil)
 /-- 相手が Integer なら、Spinel モードで Complex の部分に許す大きさか確かめる。 -/
 def cpxGuardA : Expr := .ite (.isA ratA "Integer") (spinelSmallE ratA cpxBits) .nil
 
@@ -10674,8 +10699,8 @@ def cpxGuardA : Expr := .ite (.isA ratA "Integer") (spinelSmallE ratA cpxBits) .
 def cpxCtorE : Expr :=
   .ite (.andOp (realE ratA) (realE (.var cmpB)))
     (.seq (cpxPartGuardE ratA) (.seq (cpxPartGuardE (.var cmpB))
-      (.seq (cpxFloatGuardE ratA) (.seq (cpxFloatGuardE (.var cmpB)) (.seq (cpxMixGuardE ratA (.var cmpB))
-        (.seq (.ivarSet "@re" ratA) (.seq (.ivarSet "@im" (.var cmpB)) (.var ctorKey))))))))
+      (.seq (cpxFloatGuardE ratA) (.seq (cpxFloatGuardE (.var cmpB))
+        (.seq (.ivarSet "@re" ratA) (.seq (.ivarSet "@im" (.var cmpB)) (.var ctorKey)))))))
     (outOfModelE "Complex() with an argument that is not an Integer, a Rational or a Float")
 
 /-- Rational の分母が 1 なら Integer にする（`rb_rational_canonicalize`）。 -/
@@ -10685,15 +10710,15 @@ def ratCanonE (e : Expr) : Expr :=
 
 /-- Complex の `+`・`-`: Complex なら部分ごと、Integer・Rational なら実部だけ。 -/
 def cpxAddE (op : BinOp) : Expr :=
-  let f : Expr → Expr → Expr := match op with | .add => fAddE | _ => fSubE
+  let f : Expr → Expr → Expr := match op with | .add => cpxFAddE | _ => fSubE
   .ite (.isA ratA "Complex") (cpxNewE (f cpxRe cpxReA) (f cpxIm cpxImA))
-    (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (f cpxRe ratA) cpxIm)) (outOfModelE "Complex arithmetic with a value that is not a number"))
+    (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (f cpxRe ratA) (match op with | .add => cpxFAddE (.int 0) cpxIm | _ => cpxIm))) (outOfModelE "Complex arithmetic with a value that is not a number"))
 
 /-- Complex の `*`。 -/
 def cpxMulE : Expr :=
   .ite (.isA ratA "Complex")
     (cpxNewE (fSubE (.opCall .mul cpxRe cpxReA) (.opCall .mul cpxIm cpxImA))
-      (fAddE (.opCall .mul cpxRe cpxImA) (.opCall .mul cpxIm cpxReA)))
+      (cpxFAddE (.opCall .mul cpxRe cpxImA) (.opCall .mul cpxIm cpxReA)))
     (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (.opCall .mul cpxRe ratA) (.opCall .mul cpxIm ratA)))
       (outOfModelE "Complex arithmetic with a value that is not a number"))
 
@@ -10728,8 +10753,7 @@ def cpxDivGenE (fn : String) : Expr :=
   .ite (.isA ratA "Complex")
     (seqE [.assign "%ar" cpxRe, .assign "%ai" cpxIm, .assign "%br" cpxReA, .assign "%bi" cpxImA, .assign "%f" anyFloat,
       .ite (.opCall .gt (.send (v "%br") "abs" []) (.send (v "%bi") "abs" [])) big small,
-      -- Spinel の Complex の割り算は Float の部分があるとき CRuby と丸めの順が違う（最後の桁がずれる）
-      .ite (v "%f") (.seq spinelOomE (cpxNewE (v "%x") (v "%y"))) (cpxNewE (ratCanonE (v "%x")) (ratCanonE (v "%y")))])
+      .ite (v "%f") (cpxNewE (v "%x") (v "%y")) (cpxNewE (ratCanonE (v "%x")) (ratCanonE (v "%y")))])
     (.ite (realE ratA) (.seq cpxGuardA (cpxNewE (ratCanonE (q cpxRe ratA)) (ratCanonE (q cpxIm ratA))))
       (outOfModelE "Complex arithmetic with a value that is not a number"))
 
@@ -10754,39 +10778,113 @@ def cpxCompMulE : Expr :=
     (.seq (.assign "%ti" (fAddE (.opCall .mul (.var "%zr") (.var "%xi")) (.opCall .mul (.var "%zi") (.var "%xr"))))
       (.seq (.assign "%zr" (.var "%tr")) (.assign "%zi" (.var "%ti"))))
 
-/-- Complex の `**`（`rb_complex_pow` の Integer の指数の手順）: 部分が Integer・Rational だけで、指数が Integer のとき。
-0 乗は `Complex(1, 0)`、負の指数は逆数（`1 / self`）の累乗。虚部が 0 なら実部の累乗、実部が 0 なら虚部の累乗（`n & 2` で符号、
-偶数なら入れ替え）、そうでなければ 2 乗をくり返す方法（`while (--n)`）。 -/
-def cpxPowE : Expr :=
+/-! #### Complex の `**`（docs/decisions/2026-12-22-complex-pow-arg.md。CRuby 4.0.4 の `rb_complex_pow`）
+
+変数: `%w` 指数（分母が 1 の Rational と虚部が正確な 0 の Complex は実数にしたもの）、`%n` 回数、`%zr`・`%zi` 結果の部分。 -/
+
+/-- `Complex.polar(x, y)`（`f_complex_polar_real`。`%px`・`%py` に入れて使う）: どちらかが 0 なら `(x, 0.0)`、角が π・π/2・3π/2 の
+double なら `cos`・`sin` を通さない。`Math.cos`・`sin` は丸めの境目に近ければ意味論の対象外。 -/
+def cpxPolarE (x y : Expr) : Expr :=
+  let px := Expr.var "%px"
+  let py := Expr.var "%py"
+  let zero : Expr := .float 0 0
+  let angle (e : Expr) : Expr := .andOp (.isA py "Float") (.opCall .eq py e)
+  let pi : Expr := .float 3141592653589793 (-15)
+  let pi2 : Expr := .float 15707963267948966 (-16)
+  let fn (f : String) : Expr := .opCall .mul px (.send .nil "%math" [.str f, py])
+  seqE [.assign "%px" x, .assign "%py" y,
+    .ite (.orOp (.opCall .eq px (.int 0)) (.opCall .eq py (.int 0))) (cpxNewE px zero)
+      (.ite (angle pi) (cpxNewE (.send px "-@" []) zero)
+        (.ite (angle pi2) (cpxNewE zero px)
+          (.ite (angle (.opCall .add pi2 pi)) (cpxNewE zero (.send px "-@" []))
+            (cpxNewE (fn "cos") (fn "sin")))))]
+
+/-- `complex_pow_for_special_angle`: 角が π/4 の倍数（`self = x · (1 + i)^k` など。`%x` が長さ、`%dir` が π/4 の何倍か）なら、
+`%zx = |x|` の累乗を1回だけ計算し、方向は `%dir * n` を 8 で割った余りで決める。それ以外の角は `other`。 -/
+def cpxPowSpecialE (other : Expr) : Expr :=
   let v := Expr.var
-  let isOdd : Expr := .binop .ne (.binop .mod (v "%n") (.int 2)) (.int 0)
-  let bit1 : Expr := .binop .ne (.binop .mod (.binop .div (v "%n") (.int 2)) (.int 2)) (.int 0)
-  -- 実部が 0
-  let realZero : Expr :=
-    seqE [.assign "%zi" (.send (v "%zi") "**" [v "%n"]),
-      .ite bit1 (.assign "%zi" (.send (v "%zi") "-@" [])) .nil,
-      .ite isOdd .nil (seqE [.assign "%t" (v "%zr"), .assign "%zr" (v "%zi"), .assign "%zi" (v "%t")])]
-  -- 2 乗をくり返す
+  let pick (x : Expr) (d : Int) : Expr := .seq (.assign "%x" x) (.assign "%dir" (.int d))
+  let is (d : Expr) (k : Int) : Expr := .binop .eq d (.int k)
+  -- Integer の負の累乗は Rational（1 は 1 のまま。0 は ZeroDivisionError）
+  let pow (n : Expr) : Expr :=
+    .ite (.andOp (.isA (v "%x") "Integer") (.binop .lt n (.int 0)))
+      (.ite (is (v "%x") 1) (.int 1) (.send (ratNewE (v "%x") (.int 1)) "**" [n])) (.send (v "%x") "**" [n])
+  -- 方向 `d`（0 から 7）の実部。虚部は `d + 6` の実部
+  let part (d : Expr) : Expr :=
+    .ite (.orOp (.binop .lt d (.int 2)) (is d 7)) (v "%zx")
+      (.ite (.orOp (is d 2) (is d 6))
+        (.ite (.isA (v "%zx") "Float") (.float 0 0) (.ite (.isA (v "%zx") "Rational") (ratNewE (.int 0) (.int 1)) (.int 0)))
+        (.send (v "%zx") "-@" []))
+  seqE [.assign "%dir" .nil,
+    .ite (cpxZeroE cpxIm) (pick cpxRe 0) (.ite (cpxZeroE cpxRe) (pick cpxIm 2)
+      (.ite (.opCall .eq cpxRe cpxIm) (pick cpxRe 1) (.ite (.opCall .eq cpxRe (.send cpxIm "-@" [])) (pick cpxIm 3) .nil))),
+    .ite (v "%dir")
+      (seqE [
+        .ite (.opCall .lt (v "%x") (.int 0))
+          (.seq (.assign "%x" (.send (v "%x") "-@" [])) (.assign "%dir" (.binop .add (v "%dir") (.int 4)))) .nil,
+        .ite (is (.binop .mod (v "%dir") (.int 2)) 0) (.assign "%zx" (pow (v "%w")))
+          (seqE [.assign "%y" (v "%x"), .assign "%x" (.opCall .mul (.opCall .mul (.int 2) (v "%x")) (v "%x")),
+            .assign "%zx" (pow (.binop .div (v "%w") (.int 2))),
+            .ite (is (.binop .mod (v "%w") (.int 2)) 1) (.assign "%zx" (.opCall .mul (v "%zx") (v "%y"))) .nil]),
+        .assign "%dir" (.binop .mod (.binop .mul (v "%dir") (v "%w")) (.int 8)),
+        cpxNewE (part (v "%dir")) (part (.binop .mod (.binop .add (v "%dir") (.int 6)) (.int 8)))])
+      other]
+
+/-- Integer の指数で、角が π/4 の倍数でないとき: 2 乗をくり返す方法（`while (--n)`）。負の指数は逆数（`1 / self`）の累乗。 -/
+def cpxPowLoopE : Expr :=
+  let v := Expr.var
   let square : Expr :=
     seqE [.assign "%t" (fSubE (.opCall .mul (v "%xr") (v "%xr")) (.opCall .mul (v "%xi") (v "%xi"))),
       .assign "%xi" (.opCall .mul (.opCall .mul (.int 2) (v "%xr")) (v "%xi")),
       .assign "%xr" (v "%t"), .assign "%n" (.binop .div (v "%n") (.int 2))]
-  let loop : Expr :=
+  seqE [.assign "%s" (.ite (.binop .lt (v "%w") (.int 0)) (.opCall .div (cpxNewE (.int 1) (.int 0)) .self) .self),
+    .assign "%n" (.send (v "%w") "abs" []),
+    .assign "%xr" (.send (v "%s") "real" []), .assign "%xi" (.send (v "%s") "imaginary" []),
+    -- 逆数がアンダーフローして部分が 0 になると、CRuby は別の手順になる
+    .ite (.orOp (cpxZeroE (v "%xr")) (cpxZeroE (v "%xi"))) (outOfModelE "Complex#** whose reciprocal underflows") .nil,
+    .assign "%zr" (v "%xr"), .assign "%zi" (v "%xi"),
     .whileLoop (.binop .ne (.assign "%n" (.binop .sub (v "%n") (.int 1))) (.int 0))
-      (.seq (.whileLoop (.binop .eq (.binop .mod (v "%n") (.int 2)) (.int 0)) square) cpxCompMulE)
-  .ite (.andOp (.isA ratA "Integer") (.notOp (.orOp (.isA cpxRe "Float") (.isA cpxIm "Float"))))
-    (.ite (.binop .eq ratA (.int 0)) (cpxNewE (.int 1) (.int 0))
-      (seqE [.assign "%s" (.ite (.binop .lt ratA (.int 0)) (.opCall .div (cpxNewE (.int 1) (.int 0)) .self) .self),
-        .assign "%n" (.ite (.binop .lt ratA (.int 0)) (.neg ratA) ratA),
-        .assign "%xr" (.send (v "%s") "real" []), .assign "%xi" (.send (v "%s") "imaginary" []),
-        .assign "%zr" (v "%xr"), .assign "%zi" (v "%xi"),
-        .ite (cpxZeroE (v "%xi")) (.assign "%zr" (.send (v "%zr") "**" [v "%n"]))
-          (.ite (cpxZeroE (v "%xr")) realZero loop),
-        -- 片方が Rational でもう片方が Integer の 0 なら、CRuby は 0 も Rational（`(0/1)`）にして返す
-        .ite (.andOp (.isA (v "%zr") "Rational") (.andOp (.isA (v "%zi") "Integer") (.binop .eq (v "%zi") (.int 0)))) (.assign "%zi" (ratNewE (v "%zi") (.int 1))) .nil,
-        .ite (.andOp (.isA (v "%zi") "Rational") (.andOp (.isA (v "%zr") "Integer") (.binop .eq (v "%zr") (.int 0)))) (.assign "%zr" (ratNewE (v "%zr") (.int 1))) .nil,
-        cpxNewE (v "%zr") (v "%zi")]))
-    (outOfModelE "Complex#** with an exponent that is not an Integer, or a Float part")
+      (.seq (.whileLoop (.binop .eq (.binop .mod (v "%n") (.int 2)) (.int 0)) square) cpxCompMulE),
+    cpxNewE (v "%zr") (v "%zi")]
+
+/-- Spinel の `sp_complex_pow`（Float の部分があるとき）: 指数の下の桁から `Complex#*` で掛け、負の指数は最後に逆数にする。 -/
+def cpxPowSpinelE : Expr :=
+  let v := Expr.var
+  .ite (.andOp (.binop .lt (v "%w") (.int 0)) (.andOp (cpxZeroE cpxRe) (cpxZeroE cpxIm)))
+    (.raiseC "ZeroDivisionError" (.str "divided by 0"))
+    (seqE [.assign "%n" (.send (v "%w") "abs" []), .assign "%s" .self, .assign "%t" .nil,
+      .whileLoop (.binop .gt (v "%n") (.int 0))
+        (seqE [
+          .ite (.binop .eq (.binop .mod (v "%n") (.int 2)) (.int 1))
+            (.assign "%t" (.ite (v "%t") (.opCall .mul (v "%t") (v "%s")) (v "%s"))) .nil,
+          .assign "%n" (.binop .div (v "%n") (.int 2)),
+          .ite (.binop .gt (v "%n") (.int 0)) (.assign "%s" (.opCall .mul (v "%s") (v "%s"))) .nil]),
+      .ite (.binop .lt (v "%w") (.int 0)) (.opCall .div (cpxNewE (.int 1) (.int 0)) (v "%t")) (v "%t")])
+
+/-- Complex の `**`。正確な 0 乗は `Complex(1, 0)`、1 乗は自分、Integer の指数は上の3つの手順、Integer でない実数の指数は
+`polar(abs ** w, arg * w)`、Complex の指数は `polar(exp(w.re * log r - w.im * θ), θ * w.re + w.im * log r)`。 -/
+def cpxPowE : Expr :=
+  let v := Expr.var
+  let anyFloat : Expr := .orOp (.isA cpxRe "Float") (.isA cpxIm "Float")
+  let exact0 (e : Expr) : Expr := .andOp (.notOp (.isA e "Float")) (.opCall .eq e (.int 0))
+  let wr : Expr := .send (v "%w") "real" []
+  let wi : Expr := .send (v "%w") "imaginary" []
+  let log : Expr := .send .nil "%math" [.str "log", v "%r"]
+  .ite (.notOp (.orOp (realE ratA) (.isA ratA "Complex"))) (outOfModelE "Complex#** with a value that is not a number")
+    (.ite (exact0 ratA) (cpxNewE (.int 1) (.int 0))
+      (seqE [.assign "%w" ratA,
+        .ite (.isA (v "%w") "Rational") (.assign "%w" (ratCanonE (v "%w")))
+          (.ite (.isA (v "%w") "Complex") (.ite (exact0 wi) (.assign "%w" wr) .nil) .nil),
+        .ite (.isA (v "%w") "Integer")
+          (.ite (.binop .eq (v "%w") (.int 1)) (cpxNewE cpxRe cpxIm)
+            (.ite (.andOp anyFloat (.send (.int 1) "%spinel" [])) cpxPowSpinelE (cpxPowSpecialE cpxPowLoopE)))
+          (seqE [.assign "%r" (.send .self "abs" []), .assign "%th" (.send .self "arg" []),
+            .ite (.isA (v "%w") "Complex")
+              (seqE [.assign "%lr" log,
+                cpxPolarE
+                  (.send .nil "%math" [.str "exp", fSubE (.opCall .mul wr (v "%lr")) (.opCall .mul wi (v "%th"))])
+                  (fAddE (.opCall .mul (v "%th") wr) (.opCall .mul wi (v "%lr")))])
+              (cpxPolarE (.send (v "%r") "**" [v "%w"]) (.opCall .mul (v "%th") (v "%w")))])]))
 
 /-- 虚部が正確な 0 のときだけ実部を `f` で変換し、そうでなければ RangeError（`nucomp_to_i` など）。 -/
 def cpxToRealE (f cls : String) : Expr :=
@@ -11421,7 +11519,7 @@ def builtinEnumTable : Methods :=
     -- Enumerator の Enumerable のメソッドの続き
     enumrMoreMethods ++
     -- Regexp・MatchData
-    regexpMethods ++ matchDataMethods ++ encodingMethods ++ classMethods ++
+    regexpMethods ++ matchDataMethods ++ encodingMethods ++ classMethods ++ respondToOomMethods ++
     -- Set（docs/decisions/2026-12-14-set.md）
     setTable ++
     -- Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
@@ -12636,6 +12734,60 @@ def marshalLoadO (v : Value) (st : St) : Outcome Value :=
     else (.error (.exc "TypeError" s!"incompatible marshal file format (can't be read)\n\tformat version 4.8 required; {mj}.{mn} given"), st)
   | some _ => (.error mTooShort, st)
 
+/-- `v.class` の名前（docs/decisions/2026-12-22-class-values.md）。意味論の内部の表し方がそのまま Ruby のクラスにならないもの
+（Lazy・chunk の Enumerator など）は none（意味論の対象外）。 -/
+def valueClass? (h : Heap) (v : Value) : Option String :=
+  match v with
+  | .int _ | .bool _ | .nil | .str _ | .float _ | .range _ _ _ | .frange _ _ _ | .sym _ | .exc _ _ _ => some v.className
+  | .ref c a =>
+    if c = "Enumerator" then
+      if (aseqShow? h a).isSome then some "Enumerator::ArithmeticSequence"
+      else if (enumrShow? h a).isSome then some "Enumerator" else none
+    else plain c
+  | .obj c _ => plain c
+where
+  plain (c : String) : Option String :=
+    if ["String", "Array", "Hash", "Proc", "Set", "Rational", "Complex", "Time", "StringIO", "Method", "Regexp", "MatchData",
+        "Encoding", "Thread::Mutex", "Thread::Queue", "Class"].contains c || userObjClass h c || (structMembersH h c).isSome
+    then some c else none
+
+/-- `c === v`（クラス `c`）: `v` のクラスが `c` か、`c` を祖先に持つ（`Module#===` は `is_a?` と同じ）。 -/
+def classCaseEq (h : Heap) (c : String) (v : Value) : Bool := valueClass? h v == some c || isAVH h v c
+
+/-- CRuby が値そのものを持つ（同じ値がいつも同じオブジェクトになる）Float か: 0.0 と、絶対値が 2^-200〜2^200 のもの
+（flonum。境目は 2^-255 と 2^256 の近くだが、内側だけにする）。 -/
+def flonumLike (x : Float.Model) : Bool :=
+  let a := intToFloat (2 ^ 200)
+  let b := intToFloat 1 / a
+  (x == intToFloat 0 && !floatSignBit x) || (b ≤ x && x ≤ a) || (b ≤ -x && -x ≤ a)
+
+/-- `v.equal?(w)`（docs/decisions/2026-12-22-class-values.md）。同じオブジェクトかが意味論の値から決まらないものは none:
+中身の等しい String・Range・例外・値オブジェクト（意味論は同じ中身の値を区別しない）と、Proc など、CRuby が同じものを
+使い回しうるオブジェクトの番地が違うとき。
+- 即値（nil・true・false・Symbol・62 ビットに収まる Integer・`flonumLike` の Float）とクラスは、値が同じなら同じオブジェクト
+- ヒープのオブジェクトは番地が同じなら同じオブジェクト。番地が違えば、中身を書き換えられるクラスのもの（`identRef`）は別のオブジェクト
+- 値が違えば別のオブジェクト -/
+def sameObj? (v w : Value) : Option Bool :=
+  match v, w with
+  | .ref c a, .ref d b =>
+    if v = w then some true
+    else if a ≠ b ∧ (c ≠ d ∨ identRef c) then some false else none
+  | .ref c _, .obj d _ | .obj c _, .ref d _ => if c = d then none else some false
+  -- 3つ目は raise や捕まえたときに変わる印（`excMark`）なので、同じ例外でも違うことがある
+  | .exc c m _, .exc d n _ => if c = d ∧ m = n then none else some false
+  | _, _ =>
+    if v ≠ w then some false
+    else match v with
+      | .nil | .bool _ | .sym _ | .obj "Class" _ => some true
+      | .int n => if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then some true else none
+      | .float x => if flonumLike x then some true else none
+      | _ => none
+where
+  identRef (c : String) : Bool :=
+    ["Array", "Hash", "String", "Set", "StringIO"].contains c ||
+      !(builtinClassNames.contains c || reservedClassNames.contains c || c.startsWith "%" || c = "Regexp" || c = "MatchData" ||
+        c = "Encoding" || c = "Thread::Mutex" || c = "Thread::Queue")
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -12648,6 +12800,26 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   -- `Marshal.dump(v)`・`Marshal.load(s)`（`harness/ast.rb` が `nil.%conv("%marshal_dump", v)` などに読む）
   | "%conv", [.str "%marshal_dump", v] => marshalDumpO v st
   | "%conv", [.str "%marshal_load", v] => marshalLoadO v st
+  -- `x.class`・値として書いたクラスの定数・クラスの `===`・`equal?`・`Array.new(n) { }` の n
+  -- （docs/decisions/2026-12-22-class-values.md）
+  | "%conv", [.str "%class", v] =>
+    match valueClass? st.heap v with
+    | some c => (.ok (classVal c), st)
+    | none => (.error (.outOfModel s!"the class of an instance of {v.className}"), st)
+  | "%conv", [.str "%class_const", .str c] => (.ok (classVal c), st)
+  | "%conv", [.str "%class_case", k, v] =>
+    match classValOf? k with
+    | some c => (.ok (.bool (classCaseEq st.heap c v)), st)
+    | none => (.error danglingError, st)
+  | "%conv", [.str "%same", v, w] =>
+    match sameObj? v w with
+    | some b => (.ok (.bool b), st)
+    | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+  | "%conv", [.str "%array_size", .int n] =>
+    if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
+    else if n > 2 ^ 30 then (.error (.outOfModel "Array.new with a size larger than 2^30"), st)
+    else (.ok (.int n), st)
+  | "%conv", [.str "%array_size", _] => (.error (.outOfModel "Array.new with a size that is not an Integer"), st)
   | "%conv", [.str "String", v] =>
     match (if v.isObj then objToS? st.heap v else some v.toS) with
     | some t => (.ok (.str t), st)
@@ -12935,8 +13107,8 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
 def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
-  -- `+s`・`s.to_s` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
-  if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
+  -- `+s`・`s.to_s`・`s.to_str` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
+  if (f = "+@" ∨ f = "to_s" ∨ f = "to_str") ∧ vs.isEmpty then (.ok (.ref "String" a), st)
   -- `s.%fresh("to_s")` も自分
   else if f = "%fresh" ∧ vs = [.str "to_s"] then (.ok (.ref "String" a), st)
   -- ブロックなしの `gsub(pat)`・`gsub!(pat)` は Enumerator（受け手の参照を覚え、回すときのいまの中身を読む。`strMutBlkO`）
@@ -14845,6 +15017,8 @@ def raiseVE : Value → Except Error Value
   | .str m => .error (.exc "RuntimeError" m)
   | .exc c m r => .error (.exc c m r)
   | .ref "String" _ => .error (strRefPure "raise")
+  -- 変数などに入れた例外クラス（`raise klass`）
+  | .obj "Class" _ => .error (.outOfModel "raise with a class that is not written as a constant")
   | _ => .error (.exc "TypeError" "exception class/object expected")
 
 /-- `rescue` の節が、クラス `c` の例外を捕まえるか（クラスを書かない節は `StandardError`）。 -/
