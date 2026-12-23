@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # ブロック・proc・lambda の引数の書き換え（harness/source_rewrite_procs.rb）で、引数に入る値・評価の順・例外が変わらないかの
-# ランダムな差分テスト（docs/decisions/2026-12-24-proc-parameters.md）。
+# ランダムな差分テスト（docs/decisions/2026-12-24-proc-parameters.md・2026-12-24-proc-keywords.md）。
 #
 #   $CRUBY harness/proc_check.rb [--seed N] [--count N]
 #

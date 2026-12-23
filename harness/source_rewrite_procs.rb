@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# ブロック・proc・lambda の、必須でない引数（docs/decisions/2026-12-24-proc-parameters.md）。
+# ブロック・proc・lambda の、必須でない引数（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md）。
 #
 # 意味論のブロックと Proc の引数は、名前の並びだけ。必須でない引数・`*r`・`&b`・分解する引数を持つものを、名前だけの引数と、
 # 本体の先頭の代入に直す。値がいくつ渡るかで代入が決まるので、渡す側（`yield`・`f.call`・組み込みのメソッド）を文面からたどる。
