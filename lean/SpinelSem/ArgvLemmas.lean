@@ -105,7 +105,7 @@ theorem denote_frozenArg (s : String) :
     exact dispatchO_str_new _ _ s "%str_new" st (.inr rfl)
   rw [frozenArg, denote_send, denote_nil, bindO_ok, denoteArgs_cons, denote_str]
   simp only [evalStr, liftE_ok, bindO_ok, denoteArgs_cons, h, denoteArgs_nil]
-  simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, freezeO, St.setHeap]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, freezeO, St.setHeap, hashConvNames]
 
 theorem denoteArgs_frozenArgs : ∀ (args : List String) (st : St), denoteArgs call (args.map frozenArg) c st =
     (.ok (strRefs st.heap.length args.length), { st with heap := st.heap ++ args.map frozenStr })

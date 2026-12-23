@@ -59,7 +59,7 @@ theorem blockDispatchO_proc_call {mode : IntMode} {inv : String → List Value �
 theorem dispatch_hash_to_proc (call : Callee) (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat)
     (ha : hashGet st.heap a = some (es, d, n)) :
     dispatch call (.ref "Hash" a) "to_proc" [] c st = allocO "Proc" (hashProcObj a) st := by
-  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hashSendCore, ha]
+  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, ownKeyArg, hashSendO, hashSendCore, ha]
 
 end Run
 

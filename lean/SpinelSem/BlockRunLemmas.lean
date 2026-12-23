@@ -143,8 +143,16 @@ theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) : NoOut (strBinOp o
   intro e h
   (repeat' split at h) <;> first | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
 
+theorem isOut_coerceErr (w : Value) (cls : String) : isOut (coerceErr w cls) = false := by
+  unfold coerceErr; split <;> rfl
+
+theorem isOut_strValErr (op : String) (v w : Value) : isOut (strValErr op v w) = false := by
+  unfold strValErr; split <;> rfl
+
 theorem floatArgE_noOut (cls : String) (w : Value) : NoOut (floatArgE cls w) := by
-  unfold floatArgE ratToFloatE; noout_tac
+  unfold floatArgE ratToFloatE
+  intro e h
+  (repeat' split at h) <;> first | (cases h; exact isOut_coerceErr _ _) | (cases h; rfl) | (cases h; done) | simp_all
 
 theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (floatBinOp mode op v w) := by
   intro e h
@@ -152,6 +160,7 @@ theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (fl
   (repeat' split at h) <;> first
     | (cases h; rfl)
     | (cases h; done)
+    | (cases h; exact isOut_coerceErr _ _)
     | exact noOut_map _ (floatArgE_noOut _ _) e h
     | (refine noOut_bind (floatArgE_noOut _ _) (fun b => ?_) e h; noout_tac)
 
@@ -180,17 +189,17 @@ theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (eva
       · cases hq : objEq _ _ <;> rw [hq] at h <;> simp [Except.map] at h
         subst h; exact objEq_noOut _ _ _ hq
       · split at h
-        · cases h; rfl
+        · cases h; exact isOut_strValErr _ _ _
         · simp at h
     · split at h
       · cases hq : objEq _ _ <;> rw [hq] at h <;> simp [Except.map] at h
         subst h; exact objEq_noOut _ _ _ hq
       · split at h
-        · cases h; rfl
+        · cases h; exact isOut_strValErr _ _ _
         · simp at h
     · split at h
       · exact strBinOp_noOut _ _ _ e h
-      all_goals (repeat' split at h) <;> first | (cases h; rfl) | simp_all [isOut]
+      all_goals (repeat' split at h) <;> first | (cases h; rfl) | (cases h; exact isOut_coerceErr _ _) | simp_all [isOut]
 
 theorem evalLit_noOut (mode : IntMode) (n : Int) : NoOut (evalLit mode n) := by
   cases mode <;> intro e h <;> cases h

@@ -627,10 +627,10 @@ theorem arr_delete_blk_int_call {ms : Methods} {k b : Nat} {ns : List Int} {n : 
     Expr.hasProcRet, Expr.hasProcRetList, rubym, denote, selfVal, evalSelf, liftE, List.lookup, Env.lookup,
     selfKey, cmpA, blockMarker, denoteArgs_nil, denoteArgs_cons, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, var]
   simp [selfKey, cmpA, blockMarker] at hinc hdel
-  rw [hinc]
+  rw [arrSearchO_ints ha, hinc]
   by_cases hn : n ∈ ns
   · simp [hn] at hdel
-    simp [hn, bindO, Value.truthy, List.lookup, hdel]
+    simp [hn, bindO, Value.truthy, List.lookup, arrSearchO_ints ha, hdel]
     cases st; simp [St.setHeap]
   · simp [hn, bindO, Value.truthy, List.lookup, yieldM, yieldO, hc, hq, blockMarker]
 

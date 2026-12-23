@@ -242,8 +242,8 @@ theorem arr_diff_run {mode : IntMode} {st : St} {a b : Nat} {xs ys : List Value}
     have hy' : ∀ v ∈ ys, hashKeyOk v = true := fun v hv => ok v (List.all_eq_true.1 hy v hv)
     have hl : (xs.all eqlLike && ys.all eqlLike) = true := by
       simp only [Bool.and_eq_true, List.all_eq_true]
-      exact ⟨fun v hv => by have := hx' v hv; cases v <;> simp_all [eqlLike, eqlPlain, hashKeyOk],
-        fun v hv => by have := hy' v hv; cases v <;> simp_all [eqlLike, eqlPlain, hashKeyOk]⟩
+      exact ⟨fun v hv => by have := List.all_eq_true.1 hx v hv; cases v <;> first | rfl | exact this,
+        fun v hv => by have := List.all_eq_true.1 hy v hv; cases v <;> first | rfl | exact this⟩
     have hnan : (xs.any isNaNKey && ys.any isNaNKey) = false := by
       have : xs.any isNaNKey = false := by
         simp only [List.any_eq_false]; intro v hv; simp [isNaNKey_of_ok (hx' v hv)]

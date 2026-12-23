@@ -315,7 +315,9 @@ theorem binopD_ref_ne (mode : IntMode) (inv : String → List Value → St → O
     | some f =>
       if cmpClassH st.heap cls then
         match op, w with
-        | .eq, .ref _ b => if a = b then (.ok (.bool true), st) else inv (methodKey cls f) [.ref cls a, w] st
+        | .eq, .ref _ b => 
+          if a = b then (if definesH st.heap cls "==" then ownSelfEqO inv cls (.ref cls a) st else (.ok (.bool true), st))
+          else inv (methodKey cls f) [.ref cls a, w] st
         | _, _ => inv (methodKey cls f) [.ref cls a, w] st
       else binopO mode op (.ref cls a) w st
     | none => binopO mode op (.ref cls a) w st) := by
@@ -516,8 +518,10 @@ Array・Range・Hash の Enumerable のメソッド（`enumFallback`）は Enume
 /-- クラス `c` のメソッド `f`（`b` はブロックつきか）の呼び出しが、Enumerable の本体でなく組み込みのメソッドになる。 -/
 class EnumBuiltin (c f : String) (b : Bool) : Prop where
   ok : enumFallback c f b = false
-  /-- 配列のブロックなしの呼び出しなら、要素の種類で道を選ぶ `min`・`max`・`sort` など（`aryObjSendO`）でもない -/
-  plain : c = "Array" → b = false → ¬(f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp")
+  /-- 配列のブロックなしの呼び出しなら、要素の種類で道を選ぶ `min`・`max`・`sort` など（`aryObjSendO`）でも、要素の `==` を呼びうる
+  `include?` など（`arrSearchO`。`dispatch_array_search` を使う）でもない -/
+  plain : c = "Array" → b = false → ¬(f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp") ∧
+    isArrSearch f = false
 
 /-- Hash へのブロックつきの呼び出しで、ブロック `b` と名前 `f` から、呼ぶ名前が替わらない（`pairBlockName`）。
 引数が1つでないブロックと、組の配列を渡すかどうかで違いが出ない名前（docs/decisions/2026-12-12-hash-one-param-block.md）。 -/
@@ -535,10 +539,8 @@ instance : PairKeep (blockM [p] ls body) enumAssocEach :=
 instance : EnumBuiltin "Array" "<<" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "[]" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "[]=" false := ⟨by decide, by decide⟩
-instance : EnumBuiltin "Array" "count" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "empty?" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "first" false := ⟨by decide, by decide⟩
-instance : EnumBuiltin "Array" "include?" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "inspect" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "join" false := ⟨by decide, by decide⟩
 instance : EnumBuiltin "Array" "last" false := ⟨by decide, by decide⟩

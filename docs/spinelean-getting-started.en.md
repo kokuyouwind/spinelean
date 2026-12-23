@@ -68,7 +68,7 @@ These are the same rewrites that `check` suggests. Each one is in `tests/spinele
 | `s << t` (String) | `s = s + t` |
 | `A::B` such as `File::SEPARATOR` (`Float::INFINITY`, `Math::PI`, and similar are allowed) | A constant assigned at the top level (`LIMIT = 10`) |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`, `xs[i] = xs[j]`, `xs[j] = t` |
-| `def inspect` or `def hash` in a class | Another name (such as `describe`). You cannot define these, because Ruby calls them implicitly. You can define `to_s` when the source shows every place that calls it. |
+| `def hash` or `def eql?` that prints or changes an object | `hash` and `eql?` that only return a value. Ruby does not define how often or in which order it calls them. You can define `to_s` when the source shows every place that calls it. |
 
 ## 4. What you cannot write yet
 
