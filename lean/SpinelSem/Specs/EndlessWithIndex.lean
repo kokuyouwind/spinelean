@@ -46,13 +46,13 @@ def ewMs : Methods :=
 
 theorem ewMs_free : EnumrFree ewMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ewMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#%each_pack&", "Array#%aseq_y&",
     "Enumerator#with_index&", "Enumerator#with_index", "Enumerator#each&", "Enumerator#%with_index_each&",
     "Enumerator#first", "Enumerator#each_with_index"]) : NoDef ewMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- `|v, i|` のブロック `if v > lim then break i end` の1回（添字は Integer の `j`）: `v` が `lim` を越えれば `break j`
@@ -94,17 +94,17 @@ theorem index_over_from_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
         (.ok (.int (off + K)), S2) ∧
       S2.out = st.out ∧ HeapUpd (fun j => st.heap.length ≤ j) st.heap S2.heap := by
     rw [EndlessWithIndex.Code.«index_over_from_eq»]
-    simp only [EndlessWithIndex.Code.«index_over_from», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [EndlessWithIndex.Code.«index_over_from», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("s" == "a") = false from rfl, show ("s" == "s") = true from rfl]
     obtain ⟨fs, hd, hes⟩ := int_step_inf_aseq (k := k + 3) (a := a) (s := s) (c := c)
       (st := { st with env := [("a", Value.int a), ("s", Value.int s), ("lim", Value.int lim), ("off", Value.int off)] })
       ewMs_free (ewMs_nodef _ (by simp)) hs
     rw [hd]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    try simp only [blockM, methodKey, show ("Enumerator" ++ "#") = "Enumerator#" from rfl]
+    try simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#") = "Enumerator#" from rfl]
     let H := st.heap ++ [HeapObj.arr [Value.int a, Value.int a, Value.nil, Value.int s, Value.bool false], HeapObj.fields fs]
     let E0 : Env := [("a", Value.int a), ("s", Value.int s), ("lim", Value.int lim), ("off", Value.int off)]
     let F0 := st.frames
@@ -125,16 +125,16 @@ theorem index_over_from_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
         by_cases hik : i < K
         · left
           have hp : ¬ (a + i * s > lim) := by have := hpre i hik; omega
-          simp only [hp, ↓reduceIte] at hy
+          simp -implicitDefEqProofs only [hp, ↓reduceIte] at hy
           exact ⟨hik, _, _, hy, rfl, by simp [hF], ⟨[], by simp⟩, ho, E', F, rfl, hv', hi', hl'⟩
         · right
           have hiK : i = K := by omega
           subst hiK
-          simp only [hK, ↓reduceIte] at hy
+          simp -implicitDefEqProofs only [hK, ↓reduceIte] at hy
           exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E0 st.out H F0) hrun hF
-    simp only [show ("Enumerator#" ++ "with_index") = "Enumerator#with_index" from rfl]
+    simp -implicitDefEqProofs only [show ("Enumerator#" ++ "with_index") = "Enumerator#with_index" from rfl]
     refine ⟨_, hcb, ho, ?_⟩
     obtain ⟨t, ht⟩ := hu
     have h1 := HeapUpd.append (fun j => st.heap.length ≤ j) st.heap
@@ -164,30 +164,30 @@ theorem index_over_each_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
         (.ok (.int (off + K)), S2) ∧
       S2.out = st.out ∧ HeapUpd (fun j => st.heap.length ≤ j) st.heap S2.heap := by
     rw [EndlessWithIndex.Code.«index_over_each_eq»]
-    simp only [EndlessWithIndex.Code.«index_over_each», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [EndlessWithIndex.Code.«index_over_each», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("s" == "a") = false from rfl, show ("s" == "s") = true from rfl]
     obtain ⟨fs, hd, hes⟩ := int_step_inf_aseq (k := k + 4) (a := a) (s := s) (c := c)
       (st := { st with env := [("a", Value.int a), ("s", Value.int s), ("lim", Value.int lim), ("off", Value.int off)] })
       ewMs_free (ewMs_nodef _ (by simp)) hs
     rw [hd]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fsb, hfb, hrecvb, hmethb, -⟩ := hes
     let H := st.heap ++ [HeapObj.arr [Value.int a, Value.int a, Value.nil, Value.int s, Value.bool false], HeapObj.fields fs]
     let E0 : Env := [("a", Value.int a), ("s", Value.int s), ("lim", Value.int lim), ("off", Value.int off)]
     obtain ⟨fsa, hd2, fsa', hfa', hra, hma, hga, -⟩ := with_index_enumr (k := k + 4) (b := st.heap.length + 1) (off := off)
       (c := c) (st := St.mk E0 st.out H st.frames) ewMs_free (ewMs_nodef _ (by simp))
-    simp only [List.lookup, show ("off" == "a") = false from rfl, show ("off" == "s") = false from rfl,
+    simp -implicitDefEqProofs only [List.lookup, show ("off" == "a") = false from rfl, show ("off" == "s") = false from rfl,
       show ("off" == "lim") = false from rfl, show ("off" == "off") = true from rfl]
     erw [hd2]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     let E1 : Env := E0.set "e" (Value.ref "Enumerator" H.length)
     let H' := H ++ [HeapObj.fields fsa]
     let F0 := st.frames
     have he : List.lookup "e" E1 = some (Value.ref "Enumerator" H.length) := lookup_set_self _ _ _
-    simp only [lookup_set_self]
+    simp -implicitDefEqProofs only [lookup_set_self]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    try simp only [blockM, methodKey, show ("Enumerator" ++ "#") = "Enumerator#" from rfl]
+    try simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#") = "Enumerator#" from rfl]
     have hw : arrGet H' st.heap.length = some [.int a, .int a, .nil, .int s, .bool false] := by
       simp [H', H, arrGet]
     have hfb' : fieldsGet H' (st.heap.length + 1) = some fsb := fieldsGet_append_list hfb _
@@ -211,16 +211,16 @@ theorem index_over_each_call (k : Nat) (a s lim off : Int) (K : Nat) (c : Ctx) (
         by_cases hik : i < K
         · left
           have hp : ¬ (a + i * s > lim) := by have := hpre i hik; omega
-          simp only [hp, ↓reduceIte] at hy
+          simp -implicitDefEqProofs only [hp, ↓reduceIte] at hy
           exact ⟨hik, _, _, hy, rfl, by simp [hF], ⟨[], by simp⟩, ho, E', F, rfl, hv', hi', hl'⟩
         · right
           have hiK : i = K := by omega
           subst hiK
-          simp only [hK, ↓reduceIte] at hy
+          simp -implicitDefEqProofs only [hK, ↓reduceIte] at hy
           exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E1 st.out H' F0) hrun hF
-    simp only [show ("Enumerator#" ++ "each") = "Enumerator#each" from rfl]
+    simp -implicitDefEqProofs only [show ("Enumerator#" ++ "each") = "Enumerator#each" from rfl]
     refine ⟨_, hcb, ho, ?_⟩
     obtain ⟨t, ht⟩ := hu
     have h1 := HeapUpd.append (fun j => st.heap.length ≤ j) st.heap
@@ -279,25 +279,25 @@ theorem kth_value_call (k : Nat) (a s : Int) (K : Nat) (c : Ctx) (st : St) (hs :
         (.ok (.int (a + K * s)), S2) ∧
       S2.out = st.out ∧ HeapUpd (fun j => st.heap.length ≤ j) st.heap S2.heap := by
     rw [EndlessWithIndex.Code.«kth_value_eq»]
-    simp only [EndlessWithIndex.Code.«kth_value», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [EndlessWithIndex.Code.«kth_value», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("s" == "a") = false from rfl, show ("s" == "s") = true from rfl]
     obtain ⟨fs, hd, hes⟩ := int_step_inf_aseq (k := k + 4) (a := a) (s := s) (c := c)
       (st := { st with env := [("a", Value.int a), ("s", Value.int s), ("k", Value.int K)] })
       ewMs_free (ewMs_nodef _ (by simp)) hs
     rw [hd]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fsb, hfb, hrecvb, hmethb, -⟩ := hes
     let H := st.heap ++ [HeapObj.arr [Value.int a, Value.int a, Value.nil, Value.int s, Value.bool false], HeapObj.fields fs]
     let E0 : Env := [("a", Value.int a), ("s", Value.int s), ("k", Value.int K)]
     obtain ⟨fsa, hd2, fsa', hfa', hra, hma, hga, -⟩ := each_with_index_enumr (k := k + 4) (b := st.heap.length + 1)
       (c := c) (st := St.mk E0 st.out H st.frames) ewMs_free (ewMs_nodef _ (by simp))
     erw [hd2]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     let H' := H ++ [HeapObj.fields fsa]
     let F0 := st.frames
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    try simp only [blockM, methodKey, show ("Enumerator" ++ "#") = "Enumerator#" from rfl]
+    try simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#") = "Enumerator#" from rfl]
     have hw : arrGet H' st.heap.length = some [.int a, .int a, .nil, .int s, .bool false] := by
       simp [H', H, arrGet]
     have hfb' : fieldsGet H' (st.heap.length + 1) = some fsb := fieldsGet_append_list hfb _
@@ -318,17 +318,17 @@ theorem kth_value_call (k : Nat) (a s : Int) (K : Nat) (c : Ctx) (st : St) (hs :
         by_cases hik : i < K
         · left
           have hp : ¬ ((0 : Int) + i = K) := by omega
-          simp only [hp, ↓reduceIte] at hy
+          simp -implicitDefEqProofs only [hp, ↓reduceIte] at hy
           exact ⟨hik, _, _, hy, rfl, by simp [hF], ⟨[], by simp⟩, ho, E', F, rfl, hv', hi', hl'⟩
         · right
           have hiK : i = K := by omega
           subst hiK
           have hc : ((0 : Int) + (i : Int) = (i : Int)) = True := eq_true (by omega)
-          simp only [hc, ↓reduceIte] at hy
+          simp -implicitDefEqProofs only [hc, ↓reduceIte] at hy
           exact ⟨_, _, _, hy, by simp [hFl, F0], ⟨[], by simp⟩, fun _ => ⟨hFl, rfl, ho, E', F, rfl⟩⟩)
     obtain ⟨d, v, s', hrun, -, hu, rfl, rfl, ho, E, F, hF⟩ := hidx
     have hcb := callBlockO_brkOut (st := St.mk E0 st.out H' F0) hrun hF
-    simp only [show ("Enumerator#" ++ "each") = "Enumerator#each" from rfl]
+    simp -implicitDefEqProofs only [show ("Enumerator#" ++ "each") = "Enumerator#each" from rfl]
     refine ⟨_, hcb, ho, ?_⟩
     obtain ⟨t, ht⟩ := hu
     have h1 := HeapUpd.append (fun j => st.heap.length ≤ j) st.heap
@@ -357,16 +357,16 @@ theorem first_none_call (k : Nat) (a s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
           { st with env := ["a", "s"].zip [Value.int a, Value.int s],
                     heap := st.heap ++ [.arr [.int a, .int a, .nil, .int s, .bool false], .fields fs, .arr []] }) := by
     rw [EndlessWithIndex.Code.«first_none_eq»]
-    simp only [EndlessWithIndex.Code.«first_none», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [EndlessWithIndex.Code.«first_none», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("s" == "a") = false from rfl, show ("s" == "s") = true from rfl]
     obtain ⟨fs, hd, hes⟩ := int_step_inf_aseq (k := k + 3) (a := a) (s := s) (c := c)
       (st := { st with env := [("a", Value.int a), ("s", Value.int s)] }) ewMs_free (ewMs_nodef _ (by simp)) hs
     rw [hd]
-    simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
+    simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
     obtain ⟨fs', hf, -, hmeth, -⟩ := hes
     rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [methodKey, show ("Enumerator" ++ "#" ++ "first") = "Enumerator#first" from rfl]
+    simp -implicitDefEqProofs only [methodKey, show ("Enumerator" ++ "#" ++ "first") = "Enumerator#first" from rfl]
     refine ⟨fs, ?_⟩
     rw [enumr_first_zero (k := k) (.inl rfl) (ewMs_nodef _ (by simp)) hf hmeth]
     simp
@@ -397,8 +397,8 @@ theorem float_over_call (ms : Methods) (hf : ms.find? "float_over" = some Endles
   refine table_call_pure' (m := EndlessWithIndex.«float_over») hf rfl ?_
   rw [EndlessWithIndex.Code.«float_over_eq»]
   have hp : EndlessWithIndex.«float_over».params = ["lim"] := rfl
-  simp only [EndlessWithIndex.Code.«float_over», RubyM.bind_run, hp, List.zip_cons_cons, List.zip_nil_left]
-  simp only [floatLitM, pure, bindO]
+  simp -implicitDefEqProofs only [EndlessWithIndex.Code.«float_over», RubyM.bind_run, hp, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [floatLitM, pure, bindO]
   let S : St := { env := E, out := st.out, heap := st.heap, frames := st.frames }
   let blk : List Value → St → Outcome Value := fun ws s' => (blockM ["x"] ["x"] (do
             let __do_lift ← var "x"
@@ -448,8 +448,8 @@ theorem float_under_call (ms : Methods) (hf : ms.find? "float_under" = some Endl
   refine table_call_pure' (m := EndlessWithIndex.«float_under») hf rfl ?_
   rw [EndlessWithIndex.Code.«float_under_eq»]
   have hp : EndlessWithIndex.«float_under».params = ["lim"] := rfl
-  simp only [EndlessWithIndex.Code.«float_under», RubyM.bind_run, hp, List.zip_cons_cons, List.zip_nil_left]
-  simp only [floatLitM, pure, bindO]
+  simp -implicitDefEqProofs only [EndlessWithIndex.Code.«float_under», RubyM.bind_run, hp, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [floatLitM, pure, bindO]
   let S : St := { env := E, out := st.out, heap := st.heap, frames := st.frames }
   let blk : List Value → St → Outcome Value := fun ws s' => (blockM ["x"] ["x"] (do
             let __do_lift ← var "x"
@@ -536,8 +536,8 @@ theorem int_float_over_call_lim (ms : Methods) (hf : ms.find? "int_float_over" =
   refine table_call_pure' (m := EndlessWithIndex.«int_float_over») hf rfl ?_
   rw [EndlessWithIndex.Code.«int_float_over_eq»]
   have hp : EndlessWithIndex.«int_float_over».params = ["a", "lim"] := rfl
-  simp only [EndlessWithIndex.Code.«int_float_over», RubyM.bind_run, hp, List.zip_cons_cons, List.zip_nil_left]
-  simp only [var_run, Env.lookup, List.lookup, show ("a" == "a") = true from rfl, floatLitM, pure, bindO]
+  simp -implicitDefEqProofs only [EndlessWithIndex.Code.«int_float_over», RubyM.bind_run, hp, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [var_run, Env.lookup, List.lookup, show ("a" == "a") = true from rfl, floatLitM, pure, bindO]
   let S : St := { env := E, out := st.out, heap := st.heap, frames := st.frames }
   let blk : List Value → St → Outcome Value := fun ws s' => (blockM ["x"] ["x"] (do
             let __do_lift ← var "x"

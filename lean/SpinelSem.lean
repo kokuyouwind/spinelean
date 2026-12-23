@@ -1,3 +1,4 @@
+import SpinelSem.ArgvLemmas
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
 import SpinelSem.ArrEwiConsCarryLemmas
@@ -138,6 +139,7 @@ import SpinelSem.FormatLemmas
 import SpinelSem.FormatOps
 import SpinelSem.FreshResultLemmas
 import SpinelSem.FreshStringLemmas
+import SpinelSem.FrozenLemmas
 import SpinelSem.GenCodegen
 import SpinelSem.GenDSL
 import SpinelSem.GenExamples
@@ -241,6 +243,7 @@ import SpinelSem.SliceMapLemmas
 import SpinelSem.SliceModel
 import SpinelSem.SliceRunLemmas
 import SpinelSem.SliceWiRevEachLemmas
+import SpinelSem.SortBlockLemmas
 import SpinelSem.StrBangBlockLemmas
 import SpinelSem.StrBlockLemmas
 import SpinelSem.StrBlockOps
@@ -257,6 +260,7 @@ import SpinelSem.StrToCLemmas
 import SpinelSem.StrToCOps
 import SpinelSem.StrToROps
 import SpinelSem.StrUtf8Lemmas
+import SpinelSem.StringEncodingLemmas
 import SpinelSem.StringLemmas
 import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas

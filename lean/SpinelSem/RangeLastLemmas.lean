@@ -147,24 +147,23 @@ theorem rangeLastCollect_run {D : Callee} {c : Ctx} {s : St} {e : Int} {cnt : Na
     (hf1 : Fits c.mode (e - cnt)) (hf2 : Fits c.mode e) (hfn : Fits c.mode cnt) (hfuel : cnt < c.fuel) :
     ∃ S, denote D rangeLastCollectE c s = (.ok (.ref "Array" s.heap.length), S) ∧
       S.heap = s.heap ++ [.arr (intsFrom (e - cnt + 1) cnt)] ∧ S.out = s.out ∧ S.frames = s.frames := by
-  have hs1 : evalBinOp c.mode .sub (.int e) (.int cnt) = .ok (.int (e - cnt)) := evalBinOp_sub hf1
   have hf0 : Fits c.mode 0 := fits_zero' _
   have hf1' : Fits c.mode 1 := fits_of_le (by decide) (by decide)
-  simp [rubym, denote, liftE, Env.set, Env.lookup, enumR, enumL, enumN, enumI, var, rangeLastCollectE, enumPushE, arrLit, allocO,
-    lookup_filter_ite, List.lookup, hl, hn, binop, binopO, hs1, denoteArgs_nil]
+  simp [rubym, denote, Env.set, Env.lookup, enumR, enumL, enumN, var, rangeLastCollectE, enumPushE, arrLit, allocO,
+    denoteArgs_nil]
   let a0 := s.heap.length
   generalize hW : whileM _ _ _ _ = W
   let P : St → Prop := fun t => ∃ j, j ≤ cnt ∧ t.heap = s.heap ++ [.arr (intsFrom (e - cnt + 1) j)] ∧ t.out = s.out ∧
     t.frames = s.frames ∧ List.lookup "%r" t.env = some (.ref "Array" a0) ∧
-    List.lookup "%n" t.env = some (.int ((cnt - j : Nat) : Int)) ∧ List.lookup "%i" t.env = some (.int (e - cnt + j))
+    List.lookup "%n" t.env = some (.int ((cnt - j : Nat) : Int)) ∧ List.lookup "%l" t.env = some (.int e)
   let Q : St → Prop := fun t => t.heap = s.heap ++ [.arr (intsFrom (e - cnt + 1) cnt)] ∧ t.out = s.out ∧
     t.frames = s.frames ∧ List.lookup "%r" t.env = some (.ref "Array" a0)
   let μ : St → Nat := fun t => match List.lookup "%n" t.env with
     | some (.int m) => m.toNat
     | _ => 0
   have hres := whileM_inv_eq hW P Q μ ?step ?p0 ?μ0
-  case p0 => exact ⟨0, by omega, by simp [intsFrom], rfl, rfl, by simp [a0, List.lookup], by simp [List.lookup, lookup_filter2, hn], by simp [List.lookup]⟩
-  case μ0 => simp [μ, List.lookup, lookup_filter2, hn]; omega
+  case p0 => exact ⟨0, by omega, by simp [intsFrom], rfl, rfl, by simp [a0, List.lookup], by simp [List.lookup, lookup_filter_ite, hn], by simp [List.lookup, lookup_filter_ite, hl]⟩
+  case μ0 => simp [μ, List.lookup, lookup_filter_ite, hn]; omega
   case step =>
     clear hW
     rintro t ⟨j, hj, hth, hto, htf, hr, hnj, hi⟩
@@ -173,11 +172,13 @@ theorem rangeLastCollect_run {D : Callee} {c : Ctx} {s : St} {e : Int} {cnt : Na
     · simp [rubym, var, Env.lookup, hnj, binop, binopO, lit_run hf0]
     · intro hc
       have hjc : j < cnt := by simp at hc; omega
-      have hfa : Fits c.mode (e - cnt + j + 1) := fits_mid hf1 hf2 (by omega) (by omega)
-      have hadd : evalBinOp c.mode .add (.int (e - cnt + j)) (.int 1) = .ok (.int (e - cnt + j + 1)) := evalBinOp_add hfa
       have hfs : Fits c.mode ((cnt - j : Nat) - 1 : Int) := fits_mid hf0 hfn (by omega) (by omega)
       have hsub : evalBinOp c.mode .sub (.int ((cnt - j : Nat) : Int)) (.int 1) = .ok (.int ((cnt - j : Nat) - 1 : Int)) :=
         evalBinOp_sub hfs
+      have he : e - ((cnt - j : Nat) - 1 : Int) = e - cnt + j + 1 := by omega
+      have hfa : Fits c.mode (e - ((cnt - j : Nat) - 1 : Int)) := he ▸ fits_mid hf1 hf2 (by omega) (by omega)
+      have hsub2 := evalBinOp_sub hfa
+      rw [he] at hsub2
       have hpush : ∀ E, arraySendO c.mode a0 "<<" [.int (e - cnt + j + 1)] { t with env := E } =
           (.ok (.ref "Array" a0), { t with env := E, heap := s.heap ++ [.arr (intsFrom (e - cnt + 1) (j + 1))] }) := by
         intro E
@@ -185,13 +186,13 @@ theorem rangeLastCollect_run {D : Callee} {c : Ctx} {s : St} {e : Int} {cnt : Na
         have hv : e - cnt + j + 1 = e - cnt + 1 + j := by omega
         simp [arraySendO, hag1, St.setHeap]
         rw [hth, intsFrom_succ, heap_set_last, hv]
-      simp [rubym, var, Env.lookup, hnj, hi, hr, binop, binopO, lit_run hf1', hadd, hsub, denoteArgs_cons, denoteArgs_nil, denote,
+      simp [rubym, var, Env.lookup, hnj, hi, hr, binop, binopO, lit_run hf1', hsub, hsub2, denoteArgs_cons, denoteArgs_nil, denote,
         lookup_set_ite, dispatch_array, hpush]
       have hcj : ((cnt - j : Nat) : Int) - 1 = ((cnt - (j + 1) : Nat) : Int) := by omega
       refine ⟨_, _, ⟨rfl, rfl⟩, ⟨j + 1, hjc, rfl, hto, htf, ?_, ?_, ?_⟩, ?_⟩
       · simp [lookup_set_ite, hr]
       · simp [lookup_set_ite, hcj]
-      · simp [lookup_set_ite]; omega
+      · simp [lookup_set_ite, hi]
       · simp [μ, lookup_set_ite, hnj]; omega
     · intro hc
       have hjc : j = cnt := by simp at hc; omega
@@ -207,6 +208,41 @@ theorem intsFrom_drop (a : Int) (L d : Nat) : (intsFrom a L).drop d = intsFrom (
   · intro i h1 h2
     simp [intsFrom]
     omega
+
+/-- `rangeIntLastE` の入口の検査: 端を含まない Range で始まりが終わり以上なら空の配列、そうでなければ続き（状態は変えない）。 -/
+theorem rangeIntLast_guard {D : Callee} {c : Ctx} {s : St} {e a : Int} {x : Bool} {sv : Value} {T : Expr}
+    (hex : ∀ s, dispatch D sv "exclude_end?" [] c s = (.ok (.bool x), s))
+    (hs : List.lookup "%s" s.env = some (.int a)) (hl : List.lookup "%l" s.env = some (.int e))
+    (hself : List.lookup "self" s.env = some sv) :
+    denote D (.ite (.andOp (.notOp (.isA (.var enumS) "NilClass"))
+        (.andOp (.binop .ge (.var enumS) (.var enumL)) (.send .self "exclude_end?" []))) (.arr []) T) c s =
+      if a ≥ e ∧ x = true then (.ok (.ref "Array" s.heap.length), { s with heap := s.heap ++ [.arr []] }) else denote D T c s := by
+  have hnA : isAVH s.heap (Value.int a) "NilClass" = false := rfl
+  by_cases hae : a ≥ e
+  · cases x <;> simp [rubym, denote, liftE, Env.lookup, var, hs, hl, hself, binop, binopO, evalBinOp_ge, hae, hnA, enumS, enumL,
+      selfVal, evalSelf, selfKey, hex, denoteArgs_nil, arrLit, allocO]
+  · simp [rubym, denote, liftE, Env.lookup, var, hs, hl, binop, binopO, evalBinOp_ge, hae, hnA, enumS, enumL]
+
+/-- `rangeIntLastE` が `n` を長さまでに縮めるかの条件は、`始まり > 終わり - n`（`終わり - n` が int64 に収まらないときも）。 -/
+theorem rangeIntLast_clamp {D : Callee} {c : Ctx} {s : St} {e a : Int} {n : Nat}
+    (hs : List.lookup "%s" s.env = some (.int a)) (hl : List.lookup "%l" s.env = some (.int e))
+    (hnn : List.lookup "%n" s.env = some (.int n)) (hn : n ≤ 9223372036854775807) (hfs : Fits c.mode (e - n)) :
+    denote D (.andOp (.notOp (.isA (.var enumS) "NilClass"))
+        (.orOp (.andOp (.binop .lt (.var enumL) (.binop .add (.var enumN) (.int (-9223372036854775808))))
+            (.binop .ge (.var enumS) (.int (-9223372036854775808))))
+          (.binop .gt (.var enumS) (.binop .sub (.var enumL) (.var enumN))))) c s = (.ok (.bool (decide (e - n < a))), s) := by
+  have hnA : isAVH s.heap (Value.int a) "NilClass" = false := rfl
+  have hfm : Fits c.mode (-9223372036854775808) := .inr ⟨by simp only [int64Min]; omega, by simp only [int64Max]; omega⟩
+  have hfa : Fits c.mode ((n : Int) + -9223372036854775808) := .inr ⟨by simp only [int64Min]; omega, by simp only [int64Max]; omega⟩
+  by_cases h1 : e < (n : Int) + -9223372036854775808
+  · by_cases h2 : -9223372036854775808 ≤ a
+    · have h3 : e - n < a := by omega
+      simp [rubym, denote, liftE, Env.lookup, var, hs, hl, hnn, binop, binopO, evalBinOp_ge, evalBinOp_add hfa,
+        lit_run hfm, hnA, enumS, enumL, enumN, h1, h2, h3]
+    · simp [rubym, denote, liftE, Env.lookup, var, hs, hl, hnn, binop, binopO, evalBinOp_add hfa, evalBinOp_sub hfs,
+        lit_run hfm, hnA, enumS, enumL, enumN, h1, h2]
+  · simp [rubym, denote, liftE, Env.lookup, var, hs, hl, hnn, binop, binopO, evalBinOp_add hfa, evalBinOp_sub hfs,
+      lit_run hfm, hnA, enumS, enumL, enumN, h1]
 
 /-- `rangeIntLastE`（`rb_int_range_last`）を始まり `a`・終わり `e` の Range で動かすと、`a` から（端を含まなければ `e - 1`、
 含めば `e` までの）Integer の列の末尾の `n` 個の新しい配列を返す。 -/
@@ -231,7 +267,15 @@ theorem rangeIntLast_run {D : Callee} {c : Ctx} {st : St} {e a : Int} {n : Nat} 
         evalBinOp_sub hfe, Env.set, denoteArgs_nil]
       exact ⟨_, _, ⟨rfl, rfl⟩, by simp [List.lookup], by simp [List.lookup], by simp [List.lookup]⟩
   obtain ⟨v0, E, hadj, hs, hl, ha⟩ := hadj
-  rw [rangeIntLastE, denote_seq, hadj, bindO_ok]
+  rw [rangeIntLastE, rangeIntLast_guard (a := a) (e := e) hex (by simp [List.lookup]) (by simp [List.lookup]) (by simp [List.lookup])]
+  by_cases hout : a ≥ e ∧ x = true
+  · obtain ⟨hae, rfl⟩ := hout
+    simp at he'
+    have : (e' - a + 1).toNat = 0 := by omega
+    simp [hae, this, intsFrom]
+  rw [ite_eq_right hout, denote_seq, hadj, bindO_ok]
+  have hclamp := fun s hs hl hnn => rangeIntLast_clamp (D := D) (c := c) (s := s) (a := a) (n := n) hs hl hnn hn hfs
+  generalize Expr.andOp (.notOp (.isA (.var enumS) "NilClass")) (.orOp _ _) = cnd at hclamp ⊢
   have hnA : isAVH st.heap (Value.int a) "NilClass" = false := rfl
   have hiI : isAV (Value.int n) "Integer" = true := rfl
   have hf0 : Fits c.mode 0 := fits_zero' _
@@ -245,7 +289,7 @@ theorem rangeIntLast_run {D : Callee} {c : Ctx} {st : St} {e a : Int} {n : Nat} 
     have h2 : ¬ (n : Int) < 0 := by omega
     have h3 : ¬ (9223372036854775807 : Int) < n := by omega
     simp [rubym, denote, liftE, Env.lookup, var, hs, hl, ha, binop, binopO, hemp, hnA, hiI, enumS, enumL, cmpA, enumN,
-      lit_run hf0, evalBinOp_sub hfs, lookup_set_ite, h1, h2, h3]
+      lit_run hf0, lookup_set_ite, hclamp, h1, h2, h3]
     by_cases hcl : e' - n < a
     · have hfa : Fits c.mode (e' - a) := fits_mid hf0 hfn (by omega) (by omega)
       have hfa1 : Fits c.mode (e' - a + 1) := fits_mid hf0 hfn (by omega) (by omega)
@@ -300,8 +344,13 @@ theorem rangeIntLast_nil_run {D : Callee} {c : Ctx} {st : St} {e : Int} {n : Nat
         evalBinOp_sub hfe, Env.set, denoteArgs_nil]
       exact ⟨_, _, ⟨rfl, rfl⟩, by simp [List.lookup], by simp [List.lookup], by simp [List.lookup]⟩
   obtain ⟨v0, E, hadj, hs, hl, ha⟩ := hadj
-  rw [rangeIntLastE, denote_seq, hadj, bindO_ok]
   have hnN : isAVH st.heap Value.nil "NilClass" = true := rfl
+  have hguard : ∀ G T, denote D (.ite (.andOp (.notOp (.isA (.var enumS) "NilClass")) G) (.arr []) T) c
+      { st with env := [("%s", .nil), ("%l", .int e), ("self", sv), ("%a", .int n)] } =
+      denote D T c { st with env := [("%s", .nil), ("%l", .int e), ("self", sv), ("%a", .int n)] } := by
+    intro G T
+    simp [rubym, denote, Env.lookup, List.lookup, var, hnN, enumS]
+  rw [rangeIntLastE, hguard, denote_seq, hadj, bindO_ok]
   have hiI : isAV (Value.int n) "Integer" = true := rfl
   have hf0 : Fits c.mode 0 := fits_zero' _
   have hfn : Fits c.mode n := fits_of_or (.inr ⟨by omega, by omega⟩)

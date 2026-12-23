@@ -275,7 +275,7 @@ theorem blockLoop_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat
         simp [hashEntry?, hb, hei]
       have hx : hashSkipW es0 a (hashAssocBlk blk a) [.int i] s =
           blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [es[i].1, es[i].2]] } := by
-        simp only [hashSkipW, hashSkipArg, hb, hel, hl0, if_true]
+        simp only [hashSkipW, hashSkipArg, hashGetF, hb, hel, hl0, if_true]
         simp only [hashAssocBlk, he, allocO, bindO]
       rcases hstep i hlt s hI with ⟨v, s1, h1, hI1⟩ | ⟨e, s1, h1, hQ⟩
       · rcases ih (i + 1) s1 (by omega) (by omega) hI1 with ⟨ws, s2, h2, hI2⟩ | ⟨e, s2, h2, hQ⟩
@@ -317,9 +317,9 @@ theorem each_assoc_mut {blk : List Value → St → Outcome Value} {a : Nat} {es
     (∃ e s', blockSendO mode blk bound (.ref "Hash" a) enumAssocEach [] st = (brkResult e, hashIterSet (· - 1) a s') ∧
       Q e s') := by
   rcases blockLoop_assoc_mut (es0 := es0) I Q hlen hh hstep bound 0 _ (by omega) (by omega) hI0 with ⟨ws, s', h, hI⟩ | ⟨e, s', h, hQ⟩
-  · exact .inl ⟨s', by simp [blockSendO, enumAssocEach, hashIterO, h0, hlen, h], hI⟩
+  · exact .inl ⟨s', by simp [blockSendO, enumAssocEach, hashIterO, hashGetF, h0, hlen, h], hI⟩
   · refine .inr ⟨e, s', ?_, hQ⟩
-    simp only [blockSendO, enumAssocEach, hashIterO, h0, hlen, h]
+    simp only [blockSendO, enumAssocEach, hashIterO, hashGetF, h0, hlen, h]
     cases e <;> rfl
 
 /-- **途中で止まりうる Hash の `%each_assoc`**（Hash の Enumerable の本体の `each`）: 始める前に `each` の数を1つ増やし、

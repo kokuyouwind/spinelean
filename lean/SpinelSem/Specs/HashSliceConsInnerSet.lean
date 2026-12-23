@@ -36,7 +36,7 @@ theorem program_output (m : IntMode) :
 def isMs : Methods := [HashSliceConsInnerSet.«hash_slice_inner_set», HashSliceConsInnerSet.«hash_cons_inner_set»]
 
 theorem isMs_nodef (f : String) (hf : f ∈ ["Hash#each_slice&", "Hash#each_cons&"]) : NoDef isMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
@@ -79,7 +79,7 @@ theorem consInner_succ (kf vf : Nat → Int) (K S : Nat) :
 theorem kv_get0 {call : Callee} {c : Ctx} {s : St} {p : Nat} {x y : Int}
     (hl : s.env.lookup "kv" = .ref "Array" p) (hp : arrGet s.heap p = some [.int x, .int y]) :
     (do dispatch call (← var "kv") "[]" [← lit 0] : RubyM Value) c s = (.ok (.int x), s) := by
-  simp only [RubyM.bind_run, var_run, hl, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
+  simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hl, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
   rw [arr_index_run (by rfl) hp, arrIndex_pair_zero]
 
 /-- `kv[1]`（`kv` が整数の組の配列のとき）。 -/
@@ -87,7 +87,7 @@ theorem kv_get1 {call : Callee} {c : Ctx} {s : St} {p : Nat} {x y : Int}
     (hl : s.env.lookup "kv" = .ref "Array" p) (hp : arrGet s.heap p = some [.int x, .int y]) :
     (do dispatch call (← var "kv") "[]" [← lit 1] : RubyM Value) c s = (.ok (.int y), s) := by
   have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
-  simp only [RubyM.bind_run, var_run, hl, bindO_ok, lit_run hone, dispatch_array]
+  simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hl, bindO_ok, lit_run hone, dispatch_array]
   rw [arr_index_run (by rfl) hp, arrIndex_pair_one]
 
 /-- **外のブロックの1回分**: 外の環境 `E0`（`g` が番地 `ga` の Hash を指し、`kv` を持たない）に区切り・窓の配列（番地 `q`、
@@ -123,7 +123,7 @@ theorem win_set_kv {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out : Li
   have hEy : ∀ x ∈ Ex, x.1 ≠ "kv" := by
     intro z hz
     rw [← hEx] at hz
-    simp only [Env.set, List.mem_cons, List.mem_filter] at hz
+    simp -implicitDefEqProofs only [Env.set, List.mem_cons, List.mem_filter] at hz
     rcases hz with rfl | ⟨hz, -⟩
     · simp
     · exact hy z hz
@@ -148,11 +148,11 @@ theorem win_set_kv {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out : Li
     obtain ⟨p, hpt, hpg⟩ := hget t ht
     have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
     have hkp : (Ex.set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
-    simp only [cbN, hsetStN, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hone, dispatch_array]
+    simp -implicitDefEqProofs only [cbN, hsetStN, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hone, dispatch_array]
     rw [arr_index_run (by rfl) hpg, arrIndex_pair_one]
-    simp only [bindO_ok, lit_run (fits_zero' c.mode)]
+    simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
     rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
-    simp only [liftE, bindO_ok]
+    simp -implicitDefEqProofs only [liftE, bindO_ok]
     by_cases hg : vf (a + t) < 0
     · simp [hg, Value.truthy, breakM_run]
     · simp [hg, Value.truthy]
@@ -169,17 +169,17 @@ theorem win_set_kv {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out : Li
     (fun t ht hlt => ⟨.nil, by
       rw [heval t ht]
       have := hlead t hlt
-      simp only [decide_eq_true_eq] at this
+      simp -implicitDefEqProofs only [decide_eq_true_eq] at this
       simp [show ¬ vf (a + t) < 0 by omega]⟩)
     (fun h => by
       rw [heval _ h]
       have := hnext h
-      simp only [decide_eq_false_iff_not, Int.not_le] at this
+      simp -implicitDefEqProofs only [decide_eq_false_iff_not, Int.not_le] at this
       simp [u0, leadNonneg, this])
     (fun t ht _ => hke _ _ _ _ (hkv t ht).1 (hkv t ht).2)
     (fun t ht _ => hge _ _ _ _ (hkv t ht).1 (hkv t ht).2)
     (fun _ _ => rfl) hlg hEy hfuel
-  simp only [cbN, bind_assoc, RubyM.ite_bind, blockM] at hin
+  simp -implicitDefEqProofs only [cbN, bind_assoc, RubyM.ite_bind, blockM] at hin
   exact ⟨vin, hin⟩
 
 /-- 組の配列の関係（`assocR`）から、組の番地が `g` の Hash と別で、中身が整数の組であることを取り出す。 -/
@@ -211,7 +211,7 @@ theorem hash_slice_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d 
   obtain ⟨K, rfl⟩ : ∃ K : Nat, k = (K : Int) := ⟨k.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
-  simp only [Int.toNat_natCast]
+  simp -implicitDefEqProofs only [Int.toNat_natCast]
   obtain ⟨L, hL⟩ : ∃ L, es.length = L := ⟨_, rfl⟩
   rw [hL] at hfuel ⊢
   obtain ⟨S, hSd⟩ : ∃ S, sliceLen L K = S := ⟨_, rfl⟩
@@ -221,39 +221,39 @@ theorem hash_slice_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d 
         { st with env := ["h", "k"].zip [Value.ref "Hash" ha, .int K] } =
         (.ok (.ref "Hash" ga), S2) ∧ hashGet S2.heap ga = some (sliceInner kf vf L K S, .nil, 0) ∧ S2.out = st.out := by
     rw [HashSliceConsInnerSet.Code.«hash_slice_inner_set_eq»]
-    simp only [HashSliceConsInnerSet.Code.«hash_slice_inner_set», RubyM.bind_run]
-    simp only [List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [HashSliceConsInnerSet.Code.«hash_slice_inner_set», RubyM.bind_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith]
     let ga := st.heap.length
     let H4 : Heap := st.heap ++ [.hash [] .nil 0]
     let E0 : Env := [("g", Value.ref "Hash" ga), ("h", Value.ref "Hash" ha), ("k", Value.int K)]
     have hE0 : Env.set [("h", Value.ref "Hash" ha), ("k", Value.int K)] "g" (.ref "Hash" ga) = E0 := by
       simp [E0, Env.set]
     rw [hashLit_run]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     erw [hE0]
     have hlh : E0.lookup "h" = .ref "Hash" ha := by simp [E0, Env.lookup, List.lookup]
     have hlk : E0.lookup "k" = .int K := by simp [E0, Env.lookup, List.lookup]
-    simp only [var_run, hlh, hlk, bindO_ok]
+    simp -implicitDefEqProofs only [var_run, hlh, hlk, bindO_ok]
     rw [sendBlock_hash_enum _ _ (by decide)]
-    simp only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_slice") = "Hash#each_slice" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_slice") = "Hash#each_slice" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     have hga0 : hashGet H4 ga = some (sliceInner kf vf L K 0, .nil, 0) := by simp [H4, ga, hashGet, sliceInner]
     let J : Nat → St → Prop := fun i s =>
       s.out = st.out ∧ s.frames = E0 :: st.frames ∧ hashGet s.heap ga = some (sliceInner kf vf L K i, .nil, 0)
     obtain ⟨r, s', hrun, hcase⟩ := hash_each_slice_stopsET (W := (· = ga)) (k := kk + 4) (a := ha) (h := H4)
-      (isMs_nodef _ (by simp)) hK hK' (by rw [hL]; exact hfuel) (by simp only [ga]; omega)
-      (fun j hj => by simp only [H4, ga, List.length_append, List.length_singleton] at hj ⊢; omega)
+      (isMs_nodef _ (by simp)) hK hK' (by rw [hL]; exact hfuel) (by simp -implicitDefEqProofs only [ga]; omega)
+      (fun j hj => by simp -implicitDefEqProofs only [H4, ga, List.length_append, List.length_singleton] at hj ⊢; omega)
       (hashGet_append_left hh)
       Y { env := E0, out := st.out, heap := H4, frames := E0 :: st.frames } J (fun _ _ => False) trivial
       (HeapUpd.refl _ _) (fun i s e h => h)
-      (fun i s t h hT => ⟨h.1, h.2.1, HeapUpd.hashGet_of_not hT (by simp only [ga]; omega) h.2.2⟩)
+      (fun i s t h hT => ⟨h.1, h.2.1, HeapUpd.hashGet_of_not hT (by simp -implicitDefEqProofs only [ga]; omega) h.2.2⟩)
       (fun _ _ _ h _ _ => h) ⟨rfl, rfl, hga0⟩
       (by
         intro i hil s v ⟨ho, hfr, hgs⟩ _ hR
         rw [hL, hSd] at hil
         obtain ⟨q, ps, rfl, hqL, hqg, hpl, hp⟩ := hR
         rw [hL] at hpl
-        have hqga : q ≠ ga := by simp only [H4, List.length_append, List.length_singleton] at hqL; omega
+        have hqga : q ≠ ga := by simp -implicitDefEqProofs only [H4, List.length_append, List.length_singleton] at hqL; omega
         have hps : ∀ t (ht : t < ps.length), ∃ p, ps[t] = .ref "Array" p ∧ p ≠ ga ∧
             arrGet s.heap p = some [.int (kf (i * K + t)), .int (vf (i * K + t))] :=
           fun t ht => assocR_kv_g hkey hv (by simp [H4, ga]) (hp t ht)
@@ -261,7 +261,7 @@ theorem hash_slice_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d 
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams E0 ["w"] (yieldArgs ["w"] [Value.ref "Array" q] s.heap) = E0.set "w" (.ref "Array" q) := by
           simp [yieldArgs, bindParams]
-        simp only [hbind]
+        simp -implicitDefEqProofs only [hbind]
         have hlw : (E0.set "w" (.ref "Array" q)).lookup "w" = .ref "Array" q := Env.lookup_set_self _ _ _
         obtain ⟨v1, hw1⟩ := win_set_kv (call := table isMs (kk + 7)) (c := c) (E0 := E0) (F := st.frames)
           (out := s.out) (a := i * K) (fk := fun x _ => x) (fv := fun _ y => y)
@@ -269,10 +269,10 @@ theorem hash_slice_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d 
           (ge := do dispatch (table isMs (kk + 7)) (← var "kv") "[]" [← lit 1])
           (fun _ _ _ _ hl hp => kv_get0 hl hp) (fun _ _ _ _ hl hp => kv_get1 hl hp) hqg hps hgs hqga
           (by simp [E0, Env.lookup, List.lookup]) (by simp [E0]) (by rw [hpl]; omega)
-        simp only [bind_assoc] at hw1 ⊢
-        simp only [RubyM.bind_run, var_run, hlw, bindO_ok]
+        simp -implicitDefEqProofs only [bind_assoc] at hw1 ⊢
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hlw, bindO_ok]
         erw [hw1]
-        simp only [retToO, handleO, excO]
+        simp -implicitDefEqProofs only [retToO, handleO, excO]
         left
         refine ⟨_, _, rfl, rfl, HeapUpd.set (W := (· = ga)) rfl _, ho, ?_, ?_⟩
         · show restoreVars E0 ["w"] (E0.set "w" (.ref "Array" q)) :: st.frames = E0 :: st.frames
@@ -304,7 +304,7 @@ theorem hash_cons_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d :
   obtain ⟨K, rfl⟩ : ∃ K : Nat, k = (K : Int) := ⟨k.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
-  simp only [Int.toNat_natCast]
+  simp -implicitDefEqProofs only [Int.toNat_natCast]
   obtain ⟨L, hL⟩ : ∃ L, es.length = L := ⟨_, rfl⟩
   rw [hL] at hfuel ⊢
   obtain ⟨S, hSd⟩ : ∃ S, L + 1 - K = S := ⟨_, rfl⟩
@@ -314,38 +314,38 @@ theorem hash_cons_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d :
         { st with env := ["h", "k"].zip [Value.ref "Hash" ha, .int K] } =
         (.ok (.ref "Hash" ga), S2) ∧ hashGet S2.heap ga = some (consInner kf vf K S, .nil, 0) ∧ S2.out = st.out := by
     rw [HashSliceConsInnerSet.Code.«hash_cons_inner_set_eq»]
-    simp only [HashSliceConsInnerSet.Code.«hash_cons_inner_set», RubyM.bind_run]
-    simp only [List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [HashSliceConsInnerSet.Code.«hash_cons_inner_set», RubyM.bind_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith]
     let ga := st.heap.length
     let H4 : Heap := st.heap ++ [.hash [] .nil 0]
     let E0 : Env := [("g", Value.ref "Hash" ga), ("h", Value.ref "Hash" ha), ("k", Value.int K)]
     have hE0 : Env.set [("h", Value.ref "Hash" ha), ("k", Value.int K)] "g" (.ref "Hash" ga) = E0 := by
       simp [E0, Env.set]
     rw [hashLit_run]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     erw [hE0]
     have hlh : E0.lookup "h" = .ref "Hash" ha := by simp [E0, Env.lookup, List.lookup]
     have hlk : E0.lookup "k" = .int K := by simp [E0, Env.lookup, List.lookup]
-    simp only [var_run, hlh, hlk, bindO_ok]
+    simp -implicitDefEqProofs only [var_run, hlh, hlk, bindO_ok]
     rw [sendBlock_hash_enum _ _ (by decide)]
-    simp only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_cons") = "Hash#each_cons" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_cons") = "Hash#each_cons" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     have hga0 : hashGet H4 ga = some (consInner kf vf K 0, .nil, 0) := by simp [H4, ga, hashGet, consInner]
     let J : Nat → St → Prop := fun i s =>
       s.out = st.out ∧ s.frames = E0 :: st.frames ∧ hashGet s.heap ga = some (consInner kf vf K i, .nil, 0)
     obtain ⟨r, s', hrun, hcase⟩ := hash_each_cons_stopsET (W := (· = ga)) (k := kk + 4) (a := ha) (h := H4)
-      (isMs_nodef _ (by simp)) hK hK' (by rw [hL]; exact hfuel) (by simp only [ga]; omega)
-      (fun j hj => by simp only [H4, ga, List.length_append, List.length_singleton] at hj ⊢; omega)
+      (isMs_nodef _ (by simp)) hK hK' (by rw [hL]; exact hfuel) (by simp -implicitDefEqProofs only [ga]; omega)
+      (fun j hj => by simp -implicitDefEqProofs only [H4, ga, List.length_append, List.length_singleton] at hj ⊢; omega)
       (hashGet_append_left hh)
       Y { env := E0, out := st.out, heap := H4, frames := E0 :: st.frames } J (fun _ _ => False) trivial
       (HeapUpd.refl _ _) (fun i s e h => h)
-      (fun i s t h hT => ⟨h.1, h.2.1, HeapUpd.hashGet_of_not hT (by simp only [ga]; omega) h.2.2⟩)
+      (fun i s t h hT => ⟨h.1, h.2.1, HeapUpd.hashGet_of_not hT (by simp -implicitDefEqProofs only [ga]; omega) h.2.2⟩)
       (fun _ _ _ h _ _ => h) ⟨rfl, rfl, hga0⟩
       (by
         intro i hil s v ⟨ho, hfr, hgs⟩ _ hR
         rw [hL, hSd] at hil
         obtain ⟨q, ps, rfl, hqL, hqg, hpl, hp⟩ := hR
-        have hqga : q ≠ ga := by simp only [H4, List.length_append, List.length_singleton] at hqL; omega
+        have hqga : q ≠ ga := by simp -implicitDefEqProofs only [H4, List.length_append, List.length_singleton] at hqL; omega
         have hps : ∀ t (ht : t < ps.length), ∃ p, ps[t] = .ref "Array" p ∧ p ≠ ga ∧
             arrGet s.heap p = some [.int (kf (i + t)), .int (vf (i + t))] :=
           fun t ht => assocR_kv_g hkey hv (by simp [H4, ga]) (hp t ht)
@@ -353,7 +353,7 @@ theorem hash_cons_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d :
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams E0 ["w"] (yieldArgs ["w"] [Value.ref "Array" q] s.heap) = E0.set "w" (.ref "Array" q) := by
           simp [yieldArgs, bindParams]
-        simp only [hbind]
+        simp -implicitDefEqProofs only [hbind]
         have hlw : (E0.set "w" (.ref "Array" q)).lookup "w" = .ref "Array" q := Env.lookup_set_self _ _ _
         obtain ⟨v1, hw1⟩ := win_set_kv (call := table isMs (kk + 7)) (c := c) (E0 := E0) (F := st.frames)
           (out := s.out) (a := i) (fk := fun _ y => y) (fv := fun x _ => x)
@@ -361,10 +361,10 @@ theorem hash_cons_inner_set_call (kk ha : Nat) (es : List (Value × Value)) (d :
           (ge := do dispatch (table isMs (kk + 7)) (← var "kv") "[]" [← lit 0])
           (fun _ _ _ _ hl hp => kv_get1 hl hp) (fun _ _ _ _ hl hp => kv_get0 hl hp) hqg hps hgs hqga
           (by simp [E0, Env.lookup, List.lookup]) (by simp [E0]) (by rw [hpl]; omega)
-        simp only [bind_assoc] at hw1 ⊢
-        simp only [RubyM.bind_run, var_run, hlw, bindO_ok]
+        simp -implicitDefEqProofs only [bind_assoc] at hw1 ⊢
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hlw, bindO_ok]
         erw [hw1]
-        simp only [retToO, handleO, excO]
+        simp -implicitDefEqProofs only [retToO, handleO, excO]
         left
         refine ⟨_, _, rfl, rfl, HeapUpd.set (W := (· = ga)) rfl _, ho, ?_, ?_⟩
         · show restoreVars E0 ["w"] (E0.set "w" (.ref "Array" q)) :: st.frames = E0 :: st.frames

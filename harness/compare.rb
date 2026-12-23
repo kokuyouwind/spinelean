@@ -6,6 +6,8 @@
 #
 # 比較するのは次の3組:
 #   - CRuby  vs Lean(cruby)  … 常に一致しなければならない
+#       ただし `# lean-out-of-model: cruby` 注釈つきは、Lean が LeanOutOfModel を返すことを期待する（CRuby の結果が環境で変わるもの。
+#       例: 等しい組のある `sort { }`。docs/decisions/2026-12-22-sort-enumerator-rest.md）
 #   - Spinel vs Lean(spinel) … 常に一致しなければならない
 #       ただし `# lean-out-of-model: spinel` 注釈つきは、Lean が LeanOutOfModel を返すことを期待する
 #   - CRuby  vs Spinel       … `# known-diff: <理由>` 注釈つきは差分を期待する
@@ -13,6 +15,9 @@
 #     （見つけた Spinel のバグの回帰用。直ったら STALE になる）
 #   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断る（または実行時に NoMethodError・NotImplementedError で落ちる）ことを期待する（spinelean の Ruby の外。
 #     CRuby と Lean(cruby) の一致だけを見る。例: ブロックを使う再帰のメソッド。docs/decisions/2026-11-30-yield.md）
+#
+# `# argv: 3 -x 'a b'` の行があるプログラムは、行ごとに1回ずつ、その引数で動かして比べる（docs/decisions/2026-12-23-argv-args.md）。
+# ほかの注釈は、どの引数にも同じようにかかる
 #
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
 
@@ -36,14 +41,15 @@ failed = false
 
 # 1つのプログラムの比較。出力は文字列で返し、順番を保って後でまとめて出す（並列に流すため）。
 # 返す値は { out:, tags:, bad: }（tags は [組, 判定] の列）
-def check_one(src, json)
-  name = File.basename(src)
-  c = run_cruby(src, timeout: RUN_TIMEOUT)
-  s = run_spinel(src, BUILD, timeout: RUN_TIMEOUT)
+def check_one(src, prog, args)
+  name = [File.basename(src), *(args.inspect unless args.empty?)].join(" ")
+  json = JSON.generate(SpinelAst.with_argv(prog, args))
+  c = run_cruby(src, args:, timeout: RUN_TIMEOUT)
+  s = run_spinel(src, BUILD, args:, timeout: RUN_TIMEOUT)
   lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
   ls = run_lean(json, "spinel", timeout: LEAN_TIMEOUT)
   known = annotation(src, "known-diff")
-  out_of_model = annotation(src, "lean-out-of-model") == "spinel"
+  out_of_model = annotation(src, "lean-out-of-model")
   bug = annotation(src, "spinel-bug")
   refuses = annotation(src, "spinel-refuses")
   # 断る = コンパイルの失敗、または実行時に NoMethodError（Enumerator に生えていない reverse_each・uniq など）か
@@ -51,10 +57,13 @@ def check_one(src, json)
   refused = s.exc.to_s.start_with?("SpinelCompileError") || %w[NoMethodError NotImplementedError].include?(s.exc)
 
   checks = []
-  checks << ["cruby=lean", lc.to_h == c.to_h ? "OK" : "MISMATCH"]
+  checks << ["cruby=lean",
+             if out_of_model == "cruby" then lc.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
+             else lc.to_h == c.to_h ? "OK" : "MISMATCH"
+             end]
   checks << ["spinel=lean",
              if refuses then refused ? "REFUSED" : "STALE"
-             elsif out_of_model then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
+             elsif out_of_model == "spinel" then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
              elsif bug then ls.to_h == s.to_h ? "STALE" : "SPINEL-BUG"
              else ls.to_h == s.to_h ? "OK" : "MISMATCH"
              end]
@@ -69,7 +78,7 @@ def check_one(src, json)
              end]
 
   bad = checks.any? { |_, t| %w[MISMATCH STALE].include?(t) }
-  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel", bug && "spinel-bug: #{bug}",
+  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: #{out_of_model}", bug && "spinel-bug: #{bug}",
            refuses && "spinel-refuses: #{refuses}"].select(&:itself)
   out = +format("%-11s %-28s %s%s\n", bad ? "FAIL" : "PASS", name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
                 notes.empty? ? "" : "  (#{notes.join(', ')})")
@@ -83,7 +92,7 @@ end
 # 先に Prism で読む（読めないものはここで報告して飛ばす）。実行は JOBS 本の並列（既定は CPU の数）で、出力は元の順に出す
 jobs = []
 files.each do |src|
-  jobs << [src, JSON.generate(SpinelAst.program(File.read(src), src))]
+  jobs << [src, SpinelAst.program(File.read(src), src)]
 rescue SpinelAst::Unsupported => e
   jobs << [src, nil, format("%-11s %s  (%s)\n", "UNSUPPORTED", File.basename(src), e.message)]
 end
@@ -95,14 +104,15 @@ workers = Array.new([Integer(ENV.fetch("JOBS", Etc.nprocessors.to_s)), 1].max) d
   Thread.new do
     loop do
       i = queue.pop(true) rescue break
-      src, json, unsupported = jobs[i]
-      results[i] = unsupported ? { out: unsupported, unsupported: true } : check_one(src, json)
+      src, prog, unsupported = jobs[i]
+      # 引数だけが違う実行は、同じ実行ファイルを使うので並べない
+      results[i] = unsupported ? [{ out: unsupported, unsupported: true }] : argv_lines(src).map { check_one(src, prog, _1) }
     end
   end
 end
 workers.each(&:join)
 
-results.each do |r|
+results.flatten.each do |r|
   print r[:out]
   if r[:unsupported]
     counts["UNSUPPORTED"] += 1

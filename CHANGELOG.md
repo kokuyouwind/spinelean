@@ -16,6 +16,7 @@ The design records behind each change are in [`docs/decisions/`](docs/decisions/
 - `Math.sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `cbrt`, `log10`, `log1p`, `expm1`, `erf`, `erfc`, `gamma`, and `lgamma`. A result is in the semantics when glibc's algorithm gives the correctly rounded value.
 - `Complex#arg`, `angle`, `phase`, and `polar`, `Math.atan`, and `Math.atan2` for more arguments, `Complex#**` with Float, Rational, and Complex exponents, and `Float#i` and `to_c` in Spinel mode.
 - Fixed `Complex#**` turning a Rational part with denominator 1 into an Integer: `Complex(Rational(1, 2), 0) ** -4` is `((16/1)+(0/1)*i)`, as in CRuby.
+- `String#encoding` and `StringIO#external_encoding` for ASCII-only Strings, and the constants `Encoding::UTF_8`, `US_ASCII`, `ASCII_8BIT`, and `BINARY`. The reader traces how each String is built. It answers UTF-8 or US-ASCII only when the source proves it; other ASCII-only Strings stay outside the semantics. Spinel has no US-ASCII and reports UTF-8, and Spinel mode does the same.
 
 ## 0.2.0 (2026-12-20)
 

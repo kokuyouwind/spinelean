@@ -42,14 +42,14 @@ def ercMs : Methods := [EnumeratorRevChainNextSpec.«rev_slice_count», Enumerat
 
 theorem ercMs_free : EnumrFree ercMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ercMs_nodef (f : String)
     (hf : f ∈ ["Integer#times", "Enumerator#reverse_each", "Enumerator#reverse_each&", "Enumerator#each_slice",
       "Enumerator#each_slice&", "Enumerator#%restartable", "%loop&"]) :
     NoDef ercMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     exact ⟨by with_unfolding_all rfl, by with_unfolding_all rfl, by with_unfolding_all rfl⟩
 
@@ -78,7 +78,7 @@ theorem times_rev_slice_mk {k : Nat} {n : Int} {w : Nat} {c : Ctx} {st : St} (hw
   obtain ⟨fsd, hmk3, hgd, hrd, hmd, had, hpd, hdd, hkd⟩ := enumr_each_slice_enumr (ms := ercMs) (k := k)
     (b := st.heap.length + 1) (c := c) (n := w) (st := { st with heap := st.heap ++ [.fields fsa] ++ [.fields fsb] })
     ercMs_free (ercMs_nodef _ (by simp)) (by omega) (by omega)
-  simp only [fieldsGet_append_self, Option.some.injEq] at hga
+  simp -implicitDefEqProofs only [fieldsGet_append_self, Option.some.injEq] at hga
   subst hga
   refine ⟨fsa, fsb, fsd, hmk1, by simpa using hmk2, by simpa using hmk3, ?_, hra, hma, ?_, hrb, hmb,
     fsd, ?_, hrd, hmd, had, .inr ⟨rfl, hpd⟩, ?_, ?_⟩
@@ -113,22 +113,22 @@ theorem first_rev_slice_call (k : Nat) (n : Int) (w : Nat) (c : Ctx) (st : St) (
   have hb : denote (table ercMs (k + 7)) EnumeratorRevChainNextSpec.«first_rev_slice».body c
       { st with env := ["n", "w"].zip [Value.int n, Value.int (w : Int)] } = (.ok (.ref "Array" q), st') := by
     rw [EnumeratorRevChainNextSpec.Code.«first_rev_slice_eq»]
-    simp only [EnumeratorRevChainNextSpec.Code.«first_rev_slice», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [EnumeratorRevChainNextSpec.Code.«first_rev_slice», RubyM.bind_run, var_run, bindO_ok]
     have hz : (["n", "w"].zip [Value.int n, Value.int (w : Int)]) = E1 := rfl
     rw [hz]
-    simp only [show Env.lookup E1 "n" = .int n from rfl]
+    simp -implicitDefEqProofs only [show Env.lookup E1 "n" = .int n from rfl]
     erw [hmk1]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk2]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk3]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
     exact hnext
   refine ⟨q, _, table_call (m := EnumeratorRevChainNextSpec.«first_rev_slice») rfl rfl hb, ?_, ho⟩
   have h0 : sliceAt (timesVals n).reverse w 0 = (timesVals n).reverse.take w := by simp [sliceAt]
   rw [← h0]
-  simp only [arrGet, hrest q hqd]
+  simp -implicitDefEqProofs only [arrGet, hrest q hqd]
   simpa [arrGet] using hq
 
 /-- **`rev_slice_count` の仕様**: `rev_slice_count(n, w)` は、`n.times.reverse_each.each_slice(w)` の Enumerator を `next` で
@@ -175,24 +175,24 @@ theorem rev_slice_count_call (k : Nat) (n : Int) (w : Nat) (c : Ctx) (st : St) (
       have hadd : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have h1 : Fits c.mode 1 := by have := hfits 1 (by omega); simpa using this
       refine ⟨.int ((i : Int) + 1), { s1 with env := s1.env.set "cnt" (.int ((i : Int) + 1)) }, ?_, ?_, ?_⟩
-      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+      · simp -implicitDefEqProofs only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
         simp [binop, binopO, evalBinOp_add hadd, assign_run, liftE, he1, hsc, lit_run h1]
       · simp [hf1, hsf]
       · refine ⟨by omega, by simp [ho1, hso], ?_, ?_, by simpa using hE1, ?_, ?_⟩
         · simp [restoreVars, Env.lookup_set_of_ne _ _ (show "e" ≠ "cnt" by decide), he1, hse]
         · simp [restoreVars, Env.lookup_set_self]
         · have := fieldsGet_append_list hfa' t
-          simp only [fieldsGet] at this ⊢
+          simp -implicitDefEqProofs only [fieldsGet] at this ⊢
           rw [hrest a (by omega)]; exact this
         · have := fieldsGet_append_list hfb' t
-          simp only [fieldsGet] at this ⊢
+          simp -implicitDefEqProofs only [fieldsGet] at this ⊢
           rw [hrest b (by omega)]; exact this
     · right
       obtain ⟨t, res, s1, hnext, he1, ho1, hf1, -⟩ := times_rev_slice_next_end (k := k) (st := s') ercMs_free
         (ercMs_nodef _ (by simp)) (ercMs_nodef _ (by simp)) (ercMs_nodef _ (by simp)) hE hfb' hrb hmb hfa' hra hma hw hw'
         (by omega) hfuel hmode
       refine ⟨"iteration reached an end", res, s1, ?_, hf1.trans hsf, ?_⟩
-      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+      · simp -implicitDefEqProofs only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
         rfl
       · have hnl : i = L := by omega
         subst hnl
@@ -206,16 +206,16 @@ theorem rev_slice_count_call (k : Nat) (n : Int) (w : Nat) (c : Ctx) (st : St) (
   have hb : denote T EnumeratorRevChainNextSpec.«rev_slice_count».body c
       { st with env := ["n", "w"].zip [Value.int n, Value.int (w : Int)] } = (.ok (.int L), sF) := by
     rw [EnumeratorRevChainNextSpec.Code.«rev_slice_count_eq»]
-    simp only [EnumeratorRevChainNextSpec.Code.«rev_slice_count», RubyM.bind_run, var_run, bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [EnumeratorRevChainNextSpec.Code.«rev_slice_count», RubyM.bind_run, var_run, bindO_ok, assign_run]
     have hz : (["n", "w"].zip [Value.int n, Value.int (w : Int)]) = E1 := rfl
     rw [hz]
-    simp only [show Env.lookup E1 "n" = .int n from rfl]
+    simp -implicitDefEqProofs only [show Env.lookup E1 "n" = .int n from rfl]
     erw [hmk1]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk2]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk3]
-    simp only [bindO_ok, lit_run hz0]
+    simp -implicitDefEqProofs only [bindO_ok, lit_run hz0]
     have hloop' : callBlockM T "%loop" [] (blockM [] [] BODY) c S3 = (.ok .nil, sF) := hloop
     rw [hloop']
     simp [hQn]

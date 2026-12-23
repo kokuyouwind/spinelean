@@ -166,10 +166,11 @@ ivarSet:
     \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma')}{\langle \texttt{@}x = e, \sigma \rangle \ev_{n+1} \fn{ivarSetO}(\sigma', \texttt{@}x, v)}
   en: >-
     Writes the field. A value object (whose class writes fields only in `initialize`) is updated in the environment while it is
-    being constructed; an object on the heap is updated in place.
+    being constructed; an object on the heap is updated in place. Writing to
+    a frozen object raises FrozenError.
   ja: >-
     欄を書きます。値オブジェクト（欄を `initialize` の中でだけ書くクラス）は作っている間の環境の中で、ヒープのオブジェクトはその場で
-    書き換えます。
+    書き換えます。凍結したオブジェクトなら FrozenError です。
 new:
   rule: |
     \frac{\langle \bar e, \sigma \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_1)}{\langle C.\kw{new}(\bar e), \sigma \rangle \ev_{n+1} \fn{invokeO}_{\mu}(M, \ldots, C\#\kw{initialize}, \mathsf{obj}(C, []) :: \bar v, \sigma_1)}

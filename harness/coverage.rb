@@ -34,7 +34,8 @@ require_relative "runners"
 require_relative "spinelean_hints"
 
 # strip_cr: 比べる前に、出力と期待する出力の行末の \r を落とす（Spinel の Makefile のテストと同じ比べ方。`sed 's/\r$//'`）
-Case = Struct.new(:name, :source, :expected, :spec_diff, :strip_cr, keyword_init: true)
+# args: 起動のときに渡す引数
+Case = Struct.new(:name, :source, :expected, :spec_diff, :strip_cr, :args, keyword_init: true)
 Outcome = Struct.new(:name, :kind, :reason, keyword_init: true)
 
 KINDS = {
@@ -64,9 +65,9 @@ module Corpus
       src = File.read(f)
       name = File.basename(f)
       not_cruby = src.b[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
-      # ARGV は空の配列として読む（docs/decisions/2026-12-23-argv-empty.md）
-      with_args = "引数を渡して起動するテスト" if File.exist?("#{f}.args")
-      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby || with_args, strip_cr: true)
+      # 引数を渡して起動するテスト。Spinel の mk/test.mk と同じく空白で分ける（docs/decisions/2026-12-23-argv-args.md）
+      args = File.exist?("#{f}.args") ? File.read("#{f}.args").split : []
+      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true, args:)
     end
     [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
   end
@@ -132,7 +133,7 @@ end
 
 def classify(c, mode, fuel_timeout)
   prog, reserved, problem = begin
-    prog = SpinelAst.program(c.source, c.name)
+    prog = SpinelAst.with_argv(SpinelAst.program(c.source, c.name), c.args || [])
     [prog, SpineleanHints.reserved_members(c.source, prog), nil]
   rescue SpinelAst::Unsupported, SystemStackError
     [nil, nil, first_problem(c)]

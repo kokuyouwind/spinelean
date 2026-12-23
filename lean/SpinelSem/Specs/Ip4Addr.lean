@@ -59,7 +59,7 @@ theorem nat_and_mask (n k : Nat) (hn : n < 2 ^ 32) (hk : k ≤ 32) :
   rw [hm, ← Nat.shiftRight_eq_div_pow, ← Nat.shiftLeft_eq]
   apply Nat.eq_of_testBit_eq
   intro i
-  simp only [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.testBit_shiftRight, Nat.testBit_two_pow_sub_one]
+  simp -implicitDefEqProofs only [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.testBit_shiftRight, Nat.testBit_two_pow_sub_one]
   by_cases hi : k ≤ i
   · by_cases h32 : i < 32
     · have : i - k < 32 - k := by omega
@@ -89,7 +89,7 @@ theorem intAnd_maskK {y : Int} (h0 : 0 ≤ y) (h1 : y < 2 ^ 32) {k : Nat} (hk : 
   have hm : maskK k = Int.ofNat (2 ^ 32 - 2 ^ k) := by
     have hle := Nat.pow_le_pow_right (n := 2) (by omega) hk
     have hc : ((2 ^ k : Nat) : Int) = (2 : Int) ^ k := by push_cast; rfl
-    simp only [maskK, Int.ofNat_eq_natCast]; omega
+    simp -implicitDefEqProofs only [maskK, Int.ofNat_eq_natCast]; omega
   rw [hm]
   show Int.ofNat (n &&& (2 ^ 32 - 2 ^ k)) = _
   rw [nat_and_mask n k (by omega) hk]
@@ -100,12 +100,12 @@ theorem intOr_low {q : Int} (hq : 0 ≤ q) (k : Nat) : intOr (q * 2 ^ k) (2 ^ k 
   have hc : ((2 ^ k : Nat) : Int) = (2 : Int) ^ k := by push_cast; rfl
   have hone := Nat.one_le_two_pow (n := k)
   have h1 : (2 : Int) ^ k - 1 = Int.ofNat (2 ^ k - 1) := by
-    simp only [Int.ofNat_eq_natCast]; omega
-  have h2 : (n : Int) * 2 ^ k = Int.ofNat (2 ^ k * n) := by simp only [Int.ofNat_eq_natCast]; push_cast; rw [Int.mul_comm]
+    simp -implicitDefEqProofs only [Int.ofNat_eq_natCast]; omega
+  have h2 : (n : Int) * 2 ^ k = Int.ofNat (2 ^ k * n) := by simp -implicitDefEqProofs only [Int.ofNat_eq_natCast]; push_cast; rw [Int.mul_comm]
   rw [h1, h2]
   show Int.ofNat (2 ^ k * n ||| (2 ^ k - 1)) = _
   rw [← Nat.two_pow_add_eq_or_of_lt (Nat.sub_lt (Nat.two_pow_pos k) (by omega))]
-  simp only [Int.ofNat_eq_natCast]
+  simp -implicitDefEqProofs only [Int.ofNat_eq_natCast]
   have : ((2 ^ k * n : Nat) : Int) = (n : Int) * 2 ^ k := by push_cast; rw [Int.mul_comm]
   omega
 
@@ -132,16 +132,16 @@ theorem include_arith {a x : Int} (hx0 : 0 ≤ x) (hx1 : x < 2 ^ 32) {k : Nat} (
   · have hm := Int.mul_le_mul_of_nonneg_right (show x / P + 1 ≤ a / P by omega) (Int.le_of_lt hP)
     rw [Int.add_mul, Int.one_mul] at hm
     have hne : x / P * P ≠ a / P * P := by omega
-    simp only [hne, decide_false]
+    simp -implicitDefEqProofs only [hne, decide_false]
     have : ¬ (a / P * P ≤ x) := by omega
     simp [this]
   · rw [h] at e1 e2 ⊢
-    simp only [decide_true, Bool.and_eq_true, decide_eq_true_eq]
+    simp -implicitDefEqProofs only [decide_true, Bool.and_eq_true, decide_eq_true_eq]
     omega
   · have hm := Int.mul_le_mul_of_nonneg_right (show a / P + 1 ≤ x / P by omega) (Int.le_of_lt hP)
     rw [Int.add_mul, Int.one_mul] at hm
     have hne : x / P * P ≠ a / P * P := by omega
-    simp only [hne, decide_false]
+    simp -implicitDefEqProofs only [hne, decide_false]
     have : ¬ (x ≤ a / P * P + (P - 1)) := by omega
     simp [this]
 
@@ -151,7 +151,7 @@ abbrev ipMs : Methods := Ip4Addr.«ip4» :: Ip4Addr.«Ip4Addr».methodsIn []
 def obj (o : Nat) : Value := .ref "Ip4Addr" o
 
 theorem self_env (o : Nat) (rest : Env) (h0 : List.lookup ctorKey rest = none) :
-    curRef ((selfKey, obj o) :: rest) = some o := curRef_self (cls := "Ip4Addr") (by simp only [List.lookup, show (ctorKey == selfKey) = false by decide, h0]) (by simp [List.lookup, obj])
+    curRef ((selfKey, obj o) :: rest) = some o := curRef_self (cls := "Ip4Addr") (by simp -implicitDefEqProofs only [List.lookup, show (ctorKey == selfKey) = false by decide, h0]) (by simp [List.lookup, obj])
 
 theorem begin_call (k o : Nat) (fs : List (String × Value)) (a m : Int) (c : Ctx) (st : St)
     (hf : fieldsGet st.heap o = some fs) (ha : Env.lookup fs "@addr" = .int a) (hm : Env.lookup fs "@mask_addr" = .int m) :
@@ -161,7 +161,7 @@ theorem begin_call (k o : Nat) (fs : List (String × Value)) (a m : Int) (c : Ct
   have hr : curRef [(selfKey, obj o)] = some o := self_env o [] rfl
   show denote _ Ip4Addr.Ip4Addr.«begin_addr».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«begin_addr_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«begin_addr», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«begin_addr», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   simp [ivar, ivarO_ref (st := { st with env := [(selfKey, obj o)] }) hr hf, ha, hm, bindO_ok, dispatch_int, rubym, liftE]
 
 
@@ -176,7 +176,7 @@ theorem end_call (k o : Nat) (fs : List (String × Value)) (a m : Int) (c : Ctx)
   have hr : curRef [(selfKey, obj o)] = some o := self_env o [] rfl
   show denote _ Ip4Addr.Ip4Addr.«end_addr».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«end_addr_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«end_addr», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«end_addr», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   simp [ivar, ivarO_ref (st := { st with env := [(selfKey, obj o)] }) hr hf, ha, hm, bindO_ok, dispatch_int, rubym, liftE,
     constM_run (st := { st with env := [(selfKey, obj o)] }) hK]
 
@@ -196,7 +196,7 @@ theorem include_call (k o p : Nat) (fs gs : List (String × Value)) (a m b n : I
     { st with env := [(selfKey, obj o), ("other", obj p)] } (by with_unfolding_all rfl) rfl ?_ rfl
   show denote _ Ip4Addr.Ip4Addr.«include?».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«include?_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«include?», andM_run, RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«include?», andM_run, RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   have hs : selfVal c { st with env := [(selfKey, obj o), ("other", obj p)] } = (.ok (obj o), { st with env := [(selfKey, obj o), ("other", obj p)] }) := by
     simp [selfVal, evalSelf, liftE, List.lookup, selfKey]
   have hv : var "other" c { st with env := [(selfKey, obj o), ("other", obj p)] } = (.ok (obj p), { st with env := [(selfKey, obj o), ("other", obj p)] }) := by
@@ -218,7 +218,7 @@ theorem netOf_bounds {a : Int} (h0 : 0 ≤ a) (k : Nat) : 0 ≤ netOf a k ∧ ne
 
 theorem netOf_netOf (a : Int) (k : Nat) : netOf (netOf a k) k = netOf a k := by
   have hP : (2 : Int) ^ k ≠ 0 := Int.ne_of_gt (Int.pow_pos (by decide))
-  simp only [netOf, Int.mul_ediv_cancel _ hP]
+  simp -implicitDefEqProofs only [netOf, Int.mul_ediv_cancel _ hP]
 
 /-- **ホストのアドレスの `include?`**: マスクの長さ 32 - k のネットワーク（`ip4(a).mask(32 - k)` の形）が、ホストのアドレス
 （`ip4(x)` の形。マスクは IN4MASK）を含むのは、`x & mask == net` のとき、つまり x と a の上の 32 - k 桁が同じとき。 -/
@@ -234,7 +234,7 @@ theorem include_host (k' o p : Nat) (fs gs : List (String × Value)) (a x : Int)
   rw [intAnd_maskK hn0 (by omega) hk, intAnd_in4 hx0 hx1, intXor_in4_self, intOr_zero, in4_xor_mask k hk]
   rw [show netOf a k / 2 ^ k * 2 ^ k = netOf a k from netOf_netOf a k]
   rw [show intOr (netOf a k) (2 ^ k - 1) = netOf a k + (2 ^ k - 1) from intOr_low hq k]
-  simp only [netOf]
+  simp -implicitDefEqProofs only [netOf]
   exact congrArg (fun b => ((.ok (.bool b) : Except Error Value), st)) (include_arith hx0 hx1 hk)
 
 /-- 同じことを、上の 32 - k 桁（`x >> k` と `a >> k`）が等しいことで。 -/
@@ -246,7 +246,7 @@ theorem include_host_shift (k' o p : Nat) (fs gs : List (String × Value)) (a x 
       (.ok (.bool (decide (x / 2 ^ k = a / 2 ^ k))), st) := by
   rw [include_host k' o p fs gs a x k c st hK ha0 ha1 hx0 hx1 hk hf ha hm hg hb hn, intAnd_maskK hx0 hx1 hk]
   have hP : (2 : Int) ^ k ≠ 0 := Int.ne_of_gt (Int.pow_pos (by decide))
-  simp only [netOf]
+  simp -implicitDefEqProofs only [netOf]
   by_cases h : x / 2 ^ k = a / 2 ^ k
   · simp [h]
   · have : ¬ x / 2 ^ k * 2 ^ k = a / 2 ^ k * 2 ^ k := fun e => h (Int.eq_of_mul_eq_mul_right hP e)
@@ -258,7 +258,7 @@ theorem fits_small {m : IntMode} {n : Int} (h0 : 0 ≤ n) (h1 : n ≤ 2 ^ 32) : 
 theorem maskK_bounds {k : Nat} (hk : k ≤ 32) : 0 ≤ maskK k ∧ maskK k ≤ 2 ^ 32 := by
   have := pow_le32 hk
   have : (0 : Int) < 2 ^ k := Int.pow_pos (by decide)
-  simp only [maskK]; omega
+  simp -implicitDefEqProofs only [maskK]; omega
 
 /-- マスクの長さ p のフィールド（もとの `mask!` が `@mask_addr`、`@addr` の順に書く）。 -/
 def maskedFields (fs : List (String × Value)) (a : Int) (k : Nat) : List (String × Value) :=
@@ -287,7 +287,7 @@ theorem mask_bang_call (k' o : Nat) (fs : List (String × Value)) (a : Int) (p :
     (by with_unfolding_all rfl) rfl ?_]
   show denote _ Ip4Addr.Ip4Addr.«mask!».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«mask!_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«mask!», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«mask!», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   simp [rubym, orM_run, lit_run (fits_small (show (0:Int) ≤ 0 by omega) (by omega)), lit_run (fits_small (show (0:Int) ≤ 32 by omega) (by omega)),
     Value.truthy, show ¬ (p : Int) < 0 by omega, show ¬ (p : Int) > 32 by omega, show ("prefixlen" = selfKey) = False by simp [selfKey],
     evalBinOp_sub (fits_small (show (0 : Int) ≤ 32 - p by omega) (by omega)), hpk, liftE, bindO_ok,
@@ -297,7 +297,7 @@ theorem mask_bang_call (k' o : Nat) (fs : List (String × Value)) (a : Int) (p :
     ivarSetO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)) }) (hr _) hf,
     St.setHeap,
     ivarO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)), heap := st.heap.set o (.fields (Env.put fs "@mask_addr" (.int (maskK (32 - p))))) }) (hr _) hf2, ha2,
-    evalSend_int_shl (m := c.mode) (a := a / 2 ^ (32 - p)) (k := 32 - p) (fits_small hn0 (by simp only [netOf] at hn1 ⊢; omega)),
+    evalSend_int_shl (m := c.mode) (a := a / 2 ^ (32 - p)) (k := 32 - p) (fits_small hn0 (by simp -implicitDefEqProofs only [netOf] at hn1 ⊢; omega)),
     ivarSetO_ref (st := { st with env := Env.set [(selfKey, obj o), ("prefixlen", .int p)] "masklen" (.int ((32 - p : Nat) : Int)), heap := st.heap.set o (.fields (Env.put fs "@mask_addr" (.int (maskK (32 - p))))) }) (hr _) hf2,
     List.set_set, maskedFields, netOf]
   simp [selfVal, evalSelf, Env.set, Env.put, List.lookup, selfKey, liftE]
@@ -333,7 +333,7 @@ theorem mask_call (k' o : Nat) (fs : List (String × Value)) (a : Int) (mv : Val
     (by with_unfolding_all rfl) rfl ?_]
   show denote _ Ip4Addr.Ip4Addr.«mask».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«mask_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«mask», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«mask», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   have hK' := hasMask_append hK [.fields [("@mask_addr", mv), ("@addr", .int a)]]
   have hl := mask_bang_call k' st.heap.length [("@mask_addr", mv), ("@addr", .int a)] a p c
     { st with env := [(selfKey, obj o), ("prefixlen", .int p)], heap := st.heap ++ [.fields [("@mask_addr", mv), ("@addr", .int a)]] }
@@ -355,7 +355,7 @@ theorem set_call (k' o : Nat) (fs : List (String × Value)) (x : Int) (c : Ctx) 
     (by with_unfolding_all rfl) rfl ?_]
   show denote _ Ip4Addr.Ip4Addr.«set».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«set_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«set», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«set», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   simp [rubym, orM_run, lit_run (fits_small (show (0:Int) ≤ 0 by omega) (by omega)), Value.truthy,
     show ¬ x < 0 by omega, show ¬ x > in4 by omega, show ("addr" = selfKey) = False by simp [selfKey],
     constM_run (st := { st with env := [(selfKey, obj o), ("addr", .int x)] }) hK, liftE, bindO_ok, ivarSet,
@@ -372,11 +372,11 @@ theorem set_invalid (k' o : Nat) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.
   · rfl
   show denote _ Ip4Addr.Ip4Addr.«set».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«set_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«set», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«set», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   rcases hx with hx | hx
   · simp [rubym, orM_run, lit_run (fits_small (show (0:Int) ≤ 0 by omega) (by omega)), Value.truthy, hx,
       show ("addr" = selfKey) = False by simp [selfKey], liftE, bindO_ok, raiseCM_str]
-  · simp [rubym, orM_run, lit_run (fits_small (show (0:Int) ≤ 0 by omega) (by omega)), Value.truthy, hx, show ¬ x < 0 by simp only [in4] at hx; omega,
+  · simp [rubym, orM_run, lit_run (fits_small (show (0:Int) ≤ 0 by omega) (by omega)), Value.truthy, hx, show ¬ x < 0 by simp -implicitDefEqProofs only [in4] at hx; omega,
       show ("addr" = selfKey) = False by simp [selfKey], liftE, bindO_ok, raiseCM_str,
       constM_run (st := { st with env := [(selfKey, obj o), ("addr", .int x)] }) hK]
 
@@ -392,7 +392,7 @@ theorem ip4_call (k' : Nat) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.heap)
   rw [table_call (m := Ip4Addr.«ip4») (st2 := { st with env := [("addr", .int x)], heap := st.heap ++ [.fields (hostFields x)] })
     (by with_unfolding_all rfl) rfl ?_]
   rw [Ip4Addr.Code.«ip4_eq»]
-  simp only [Ip4Addr.Code.«ip4», RubyM.bind_run, show Ip4Addr.«ip4».params = ["addr"] from rfl, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.«ip4», RubyM.bind_run, show Ip4Addr.«ip4».params = ["addr"] from rfl, List.zip_cons_cons, List.zip_nil_left]
   have hK' := hasMask_append hK [.fields [("@mask_addr", .int in4), ("@addr", .int 0)]]
   have hl := set_call k' st.heap.length [("@mask_addr", .int in4), ("@addr", .int 0)] x c
     { st with env := [("addr", .int x)], heap := st.heap ++ [.fields [("@mask_addr", .int in4), ("@addr", .int 0)]] } hK' hx0 hx1 (by simp)
@@ -410,7 +410,7 @@ theorem ip4_invalid (k' : Nat) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.he
     (by with_unfolding_all rfl) rfl ?_]
   · exact ⟨_, rfl⟩
   rw [Ip4Addr.Code.«ip4_eq»]
-  simp only [Ip4Addr.Code.«ip4», RubyM.bind_run, show Ip4Addr.«ip4».params = ["addr"] from rfl, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.«ip4», RubyM.bind_run, show Ip4Addr.«ip4».params = ["addr"] from rfl, List.zip_cons_cons, List.zip_nil_left]
   have hK' := hasMask_append hK [.fields [("@mask_addr", .int in4), ("@addr", .int 0)]]
   have hl := set_invalid k' st.heap.length x c
     { st with env := [("addr", .int x)], heap := st.heap ++ [.fields [("@mask_addr", .int in4), ("@addr", .int 0)]] } hK' hx
@@ -423,7 +423,7 @@ theorem ip4_invalid (k' : Nat) (x : Int) (c : Ctx) (st : St) (hK : HasMask st.he
 theorem pow_succ_sub_one_div (m : Nat) : ((2 : Int) ^ (m + 1) - 1) / 2 ^ 1 = 2 ^ m - 1 := by
   have h : (2 : Int) ^ (m + 1) = 2 * 2 ^ m := by rw [Int.pow_succ, Int.mul_comm]
   have hp : (0 : Int) < 2 ^ m := Int.pow_pos (by decide)
-  rw [h]; simp only [Int.pow_one]; omega
+  rw [h]; simp -implicitDefEqProofs only [Int.pow_one]; omega
 
 /-- `prefix` の while の不変条件: j 回まわった後、n = 2^(k-j) - 1、i = 32 - j。 -/
 def PreInv (S0 : St) (k : Nat) (fin : Nat → Prop) (s : St) : Prop :=
@@ -443,13 +443,13 @@ theorem prefix_loop (call : Callee) (k : Nat) (hk : k ≤ 32) (c : Ctx) (S0 : St
   · exact hres
   case fuel =>
     obtain ⟨E, j, he, hn, hi, hj, -⟩ := h0
-    rw [he]; simp only [hi]; omega
+    rw [he]; simp -implicitDefEqProofs only [hi]; omega
   case step =>
     rintro s ⟨E, j, rfl, hn, hi, hj, -⟩
     refine ⟨.bool (decide (0 < (2 : Int) ^ (k - j) - 1)), { S0 with env := E }, ?_, ?_, ?_⟩
     · simp [rubym, hn, dispatch_int, liftE]
     · intro ht
-      simp only [truthy_bool, decide_eq_true_eq] at ht
+      simp -implicitDefEqProofs only [truthy_bool, decide_eq_true_eq] at ht
       have hjk : j < k := by
         rcases Nat.lt_or_ge j k with h | h
         · exact h
@@ -467,9 +467,9 @@ theorem prefix_loop (call : Callee) (k : Nat) (hk : k ≤ 32) (c : Ctx) (S0 : St
         simp [rubym, hn, dispatch_int, liftE, lit_run h1f, hs1, Env.lookup_set_of_ne _ _ (show "i" ≠ "n" by decide), hi, hsub]
       · rw [Env.lookup_set_of_ne _ _ (by decide), Env.lookup_set_self]
       · rw [Env.lookup_set_self]
-      · simp only [Env.lookup_set_self, hi]; omega
+      · simp -implicitDefEqProofs only [Env.lookup_set_self, hi]; omega
     · intro hf
-      simp only [truthy_bool, decide_eq_false_iff_not] at hf
+      simp -implicitDefEqProofs only [truthy_bool, decide_eq_false_iff_not] at hf
       refine ⟨E, j, rfl, hn, hi, hj, ?_⟩
       rcases Nat.lt_or_ge j k with h | h
       · exfalso; apply hf
@@ -495,7 +495,7 @@ theorem prefix_call (k' o : Nat) (fs : List (String × Value)) (k : Nat) (c : Ct
     s1 (by with_unfolding_all rfl) rfl ?_ (by rw [he]) (by rw [he])
   show denote _ Ip4Addr.Ip4Addr.«prefix».body _ _ = _
   rw [Ip4Addr.Code.Ip4Addr.«prefix_eq»]
-  simp only [Ip4Addr.Code.Ip4Addr.«prefix», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
+  simp -implicitDefEqProofs only [Ip4Addr.Code.Ip4Addr.«prefix», RubyM.bind_run, List.zip_cons_cons, List.zip_nil_left]
   simp [constM_run (st := { st with env := [(selfKey, obj o)] }) hK, ivar, ivarO_ref (st := { st with env := [(selfKey, obj o)] }) hr hf, hm, dispatch_int, rubym, liftE, in4_xor_mask _ hk, lit_run h32, bindO_ok]
   rw [hW, bindO_ok, he]
   simp [hi]
@@ -518,25 +518,25 @@ theorem ip4_mask_include (k' : Nat) (a x : Int) (p : Nat) (c : Ctx) (st : St) (h
   have hla : evalLit c.mode a = .ok (.int a) := evalLit_of_fits (fits_small ha0 (by omega))
   have hlx : evalLit c.mode x = .ok (.int x) := evalLit_of_fits (fits_small hx0 (by omega))
   have hlp : evalLit c.mode (p : Int) = .ok (.int p) := evalLit_of_fits (fits_small (by omega) (by omega))
-  have h1 := ip4_call (k' + 1) a c st hK ha0 (by simp only [in4]; omega)
+  have h1 := ip4_call (k' + 1) a c st hK ha0 (by simp -implicitDefEqProofs only [in4]; omega)
   have hK1 := hasMask_append hK [.fields (hostFields a)]
   have h2 := mask_call (k' + 1) st.heap.length (hostFields a) a (.int in4) p c { st with heap := st.heap ++ [.fields (hostFields a)] } hK1
     ha0 ha1 hp (by simp) (by simp [hostFields, Env.lookup, List.lookup]) (by simp [hostFields, Env.lookup, List.lookup])
   have hK2 := hasMask_append hK1 [.fields (netFields a (32 - p))]
-  have h3 := ip4_call (k' + 1) x c { st with heap := st.heap ++ [.fields (hostFields a)] ++ [.fields (netFields a (32 - p))] } hK2 hx0 (by simp only [in4]; omega)
+  have h3 := ip4_call (k' + 1) x c { st with heap := st.heap ++ [.fields (hostFields a)] ++ [.fields (netFields a (32 - p))] } hK2 hx0 (by simp -implicitDefEqProofs only [in4]; omega)
   obtain ⟨g1, g2, g3⟩ := fieldsGet_app3 st.heap (hostFields a) (netFields a (32 - p)) (hostFields x)
   have hK3 := hasMask_append hK [.fields (hostFields a), .fields (netFields a (32 - p)), .fields (hostFields x)]
   have h4 := include_host_shift (k' + 1) (st.heap.length + 1) (st.heap.length + 2) (netFields a (32 - p)) (hostFields x) a x (32 - p) c
     { st with heap := st.heap ++ [.fields (hostFields a), .fields (netFields a (32 - p)), .fields (hostFields x)] } hK3 ha0 ha1 hx0 hx1 (by omega)
     g2 (by simp [netFields, Env.lookup, List.lookup]) (by simp [netFields, Env.lookup, List.lookup])
     g3 (by simp [hostFields, Env.lookup, List.lookup]) (by simp [hostFields, Env.lookup, List.lookup])
-  simp only [denote_send, denote_call, denoteArgs_cons, denoteArgs_nil, denote_int, hla, hlx, hlp, liftE, bindO_ok, h1]
+  simp -implicitDefEqProofs only [denote_send, denote_call, denoteArgs_cons, denoteArgs_nil, denote_int, hla, hlx, hlp, liftE, bindO_ok, h1]
   have hd : ∀ (o : Nat) (f : String) (vs : List Value) (s : St), (f = "initialize") = False → (f = allocName) = False →
       dispatchO c.mode (fun g ws s => table ipMs (k' + 3) g ws c s) (obj o) f vs s = table ipMs (k' + 3) (methodKey "Ip4Addr" f) (obj o :: vs) c s :=
     fun o f vs s hf ha => dispatch_obj_ip (st := s) (c := c) _ o f vs hf ha
   rw [hd _ "mask" _ _ (by simp) (by simp [allocName])]
-  simp only [List.append_assoc, List.cons_append, List.nil_append] at h3 h4
-  simp only [h2, bindO_ok, h3, List.append_assoc, List.cons_append, List.nil_append, List.length_append, List.length_cons, List.length_nil]
+  simp -implicitDefEqProofs only [List.append_assoc, List.cons_append, List.nil_append] at h3 h4
+  simp -implicitDefEqProofs only [h2, bindO_ok, h3, List.append_assoc, List.cons_append, List.nil_append, List.length_append, List.length_cons, List.length_nil]
   rw [hd _ "include?" _ _ (by simp) (by simp [allocName])]
   rw [show st.heap.length + (0 + 1) = st.heap.length + 1 by omega, show st.heap.length + 1 + (0 + 1) = st.heap.length + 2 by omega, h4]
 

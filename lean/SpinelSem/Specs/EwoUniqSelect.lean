@@ -41,14 +41,14 @@ def eusMs : Methods := [EwoUniqSelect.«ewo_uniq_gt», EwoUniqSelect.«range_ewo
 
 theorem eusMs_free : EnumrFree eusMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem eusMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#uniq&", "Enumerator#select&", "Array#each_with_object", "Range#each_with_object",
       "Enumerator#%each_pack&", "Range#each"]) :
     NoDef eusMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- 残した組の数は、true・false のキーの列だけを見て数えたものと同じ。 -/
@@ -69,7 +69,7 @@ def gtPairs (xs : List Int) (t : Int) : List (Value × Value) :=
 theorem gtPairs_take_succ (xs : List Int) (t : Int) {i : Nat} (hi : i < xs.length) :
     gtPairs (xs.take (i + 1)) t = gtPairs (xs.take i) t ++ (if xs[i] > t then [(.int xs[i], .int t)] else []) := by
   rw [List.take_add_one, List.getElem?_eq_getElem hi]
-  simp only [gtPairs, Option.toList_some, List.filter_append, List.map_append]
+  simp -implicitDefEqProofs only [gtPairs, Option.toList_some, List.filter_append, List.map_append]
   by_cases h : xs[i] > t <;> simp [h]
 
 /-!
@@ -92,19 +92,19 @@ theorem ewo_uniq_gt_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : 
         (.ok (.int (uniqByL (fun x : Int => decide (x > t)) xs).length), S2) ∧ S2.out = st.out := by
     rw [EwoUniqSelect.Code.«ewo_uniq_gt_eq»]
     let E0 : Env := [("xs", Value.ref "Array" pa), ("k", Value.int t)]
-    simp only [EwoUniqSelect.Code.«ewo_uniq_gt», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
-    simp only [show ([("xs", Value.ref "Array" pa), ("k", Value.int t)] : Env) = E0 from rfl, bindO_ok]
+    simp -implicitDefEqProofs only [EwoUniqSelect.Code.«ewo_uniq_gt», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
+    simp -implicitDefEqProofs only [show ([("xs", Value.ref "Array" pa), ("k", Value.int t)] : Env) = E0 from rfl, bindO_ok]
     have hlk : List.lookup "k" E0 = some (.int t) := rfl
-    simp only [hlk]
+    simp -implicitDefEqProofs only [hlk]
     obtain ⟨fs1, hewo, hA⟩ := arr_each_with_object_enumr (ms := eusMs) (k := k + 5) (b := pa) (g := .int t) (c := c)
       (st := { st with env := E0 }) eusMs_free (eusMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "uniq") = "Enumerator#uniq" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "uniq") = "Enumerator#uniq" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let J : Nat → List (Value × Value) → St → Prop := fun i Z s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
       Z.map Prod.snd = (xs.take i).map (fun x => Value.bool (decide (x > t)))
@@ -125,19 +125,19 @@ theorem ewo_uniq_gt_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st : 
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("x" == "m") = false by decide]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("x" == "m") = false by decide]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_gt]
-        simp only [liftE, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [evalBinOp_gt]
+        simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, by simp [hashKeyLike, hashKeyOk], by simp [isNaNKey], ho, ?_, ?_⟩
         · simp [restoreVars, E0, List.lookup]
         · rw [List.map_append, hZ, List.take_add_one, List.getElem?_eq_getElem hi']
-          simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil])
+          simp -implicitDefEqProofs only [Option.toList_some, List.map_append, List.map_cons, List.map_nil])
     rcases hcase with ⟨Z, rfl, -, hZl, hZa, -, ho, hfr, hZ⟩ | ⟨_, _, _, _, hF⟩
     · have hcb := callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr
       erw [hcb]
-      simp only [bindO_ok]
+      simp -implicitDefEqProofs only [bindO_ok]
       rw [dispatch_array, arr_size_run (st := { env := E0, out := s'.out, heap := s'.heap, frames := st.frames }) rfl hZa]
       refine ⟨{ env := E0, out := s'.out, heap := s'.heap, frames := st.frames }, ?_, ho⟩
       rw [List.length_map, uniq_bool_pairs_length (fun x : Int => decide (x > t)) Z xs
@@ -158,21 +158,21 @@ theorem range_ewo_uniq_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfuel
         (.ok (.int (uniqByL (fun x : Int => decide (x > t)) xs).length), S2) ∧ S2.out = st.out := by
     rw [EwoUniqSelect.Code.«range_ewo_uniq_eq»]
     let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)]
-    simp only [EwoUniqSelect.Code.«range_ewo_uniq», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [EwoUniqSelect.Code.«range_ewo_uniq», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith]
     have hlo : E0.lookup "lo" = .int lo := by simp [E0, Env.lookup, List.lookup]
     have hup : E0.lookup "up" = .int up := by simp [E0, Env.lookup, List.lookup]
     have hk : E0.lookup "k" = .int t := by simp [E0, Env.lookup, List.lookup]
-    simp only [show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)] : Env) = E0 from rfl, hlo, hup, hk,
+    simp -implicitDefEqProofs only [show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)] : Env) = E0 from rfl, hlo, hup, hk,
       bindO_ok, rangeM_run]
     obtain ⟨fs1, hewo, hA⟩ := range_each_with_object_enumr (ms := eusMs) (k := k + 5) (lo := lo) (up := up) (x := false)
       (g := .int t) (c := c) (st := { st with env := E0 }) eusMs_free (eusMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "uniq") = "Enumerator#uniq" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "uniq") = "Enumerator#uniq" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let J : Nat → List (Value × Value) → St → Prop := fun i Z s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
       Z.map Prod.snd = (xs.take i).map (fun x => Value.bool (decide (x > t)))
@@ -192,11 +192,11 @@ theorem range_ewo_uniq_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfuel
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("x" == "m") = false by decide]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("x" == "m") = false by decide]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_gt]
-        simp only [liftE, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [evalBinOp_gt]
+        simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, by simp [hashKeyLike, hashKeyOk], by simp [isNaNKey], ho, ?_, ?_⟩
         · simp [restoreVars, E0, List.lookup]
         · rw [List.map_append, hZ, List.take_add_one, List.getElem?_eq_getElem hi']
@@ -204,7 +204,7 @@ theorem range_ewo_uniq_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfuel
     rcases hcase with ⟨Z, rfl, -, hZl, hZa, -, ho, hfr, hZ⟩ | ⟨_, _, _, _, hF⟩
     · have hcb := callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr
       erw [hcb]
-      simp only [bindO_ok]
+      simp -implicitDefEqProofs only [bindO_ok]
       rw [dispatch_array, arr_size_run (st := { env := E0, out := s'.out, heap := s'.heap, frames := st.frames }) rfl hZa]
       refine ⟨{ env := E0, out := s'.out, heap := s'.heap, frames := st.frames }, ?_, ho⟩
       rw [List.length_map, uniq_bool_pairs_length (fun x : Int => decide (x > t)) Z xs
@@ -235,19 +235,19 @@ theorem ewo_select_gt_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
         S2.out = st.out ∧ arrGet S2.heap p = some (ps.map (.ref "Array")) ∧ PairsAt S2.heap ps (gtPairs xs t) := by
     rw [EwoUniqSelect.Code.«ewo_select_gt_eq»]
     let E0 : Env := [("xs", Value.ref "Array" pa), ("k", Value.int t)]
-    simp only [EwoUniqSelect.Code.«ewo_select_gt», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
-    simp only [show ([("xs", Value.ref "Array" pa), ("k", Value.int t)] : Env) = E0 from rfl, bindO_ok]
+    simp -implicitDefEqProofs only [EwoUniqSelect.Code.«ewo_select_gt», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
+    simp -implicitDefEqProofs only [show ([("xs", Value.ref "Array" pa), ("k", Value.int t)] : Env) = E0 from rfl, bindO_ok]
     have hlk : List.lookup "k" E0 = some (.int t) := rfl
-    simp only [hlk]
+    simp -implicitDefEqProofs only [hlk]
     obtain ⟨fs1, hewo, hA⟩ := arr_each_with_object_enumr (ms := eusMs) (k := k + 5) (b := pa) (g := .int t) (c := c)
       (st := { st with env := E0 }) eusMs_free (eusMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "select") = "Enumerator#select" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "select") = "Enumerator#select" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let J : Nat → List Value → St → Prop := fun i vs s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
       ∃ ps : List Nat, vs = ps.map (.ref "Array") ∧ (∀ q ∈ ps, H1.length + 1 ≤ q) ∧
@@ -255,8 +255,8 @@ theorem ewo_select_gt_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
     have hpl := arrGet_lt ha
     have hH1 : H1.length = n0 + 1 := by simp [H1, n0]
     have hpack := arr_ewo_pack_stopsE (W := fun j => False ∨ j = H1.length) (k := k + 4) (lo := H1.length + 1) (c := c)
-      (h := H1 ++ [.arr []]) (ys := xs.map Value.int) eusMs_free (by rw [hH1]; simp only [false_or, n0]; omega)
-      (by rw [hH1]; simp only [false_or]; omega) (hA.obj.append _) (arrGet_append_list (arrGet_append_list ha _) _)
+      (h := H1 ++ [.arr []]) (ys := xs.map Value.int) eusMs_free (by rw [hH1]; simp -implicitDefEqProofs only [false_or, n0]; omega)
+      (by rw [hH1]; simp -implicitDefEqProofs only [false_or]; omega) (hA.obj.append _) (arrGet_append_list (arrGet_append_list ha _) _)
       (by simpa using hfuel)
     obtain ⟨r, s', hrun, hcase⟩ := enumr_select_stopsE (k := k + 2) (a := n0) (h := H1) (W0 := fun _ => False)
       (f := "select") builtinEnumTarget_enumrSelect (eusMs_nodef _ (by simp [blockName])) (by decide)
@@ -284,7 +284,7 @@ theorem ewo_select_gt_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
         rw [yieldBlkO_cons hfr]
         simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
-        simp only [liftE, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_, ?_⟩
         · show restoreVars E0 ["x", "m"] Ex :: st.frames = E0 :: st.frames
           rw [hres]
@@ -296,11 +296,11 @@ theorem ewo_select_gt_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
               rcases List.mem_append.1 hq with hq | hq
               · exact hge0 q hq
               · simp at hq; subst hq; exact hlo
-            · simp only [hgt, ↓reduceIte]
+            · simp -implicitDefEqProofs only [hgt, ↓reduceIte]
               exact hpa.snoc hp
           · refine ⟨ps, ?_, hge0, ?_⟩
             · simp [Value.truthy, hgt, hvs]
-            · simp only [hgt, ↓reduceIte, List.append_nil]
+            · simp -implicitDefEqProofs only [hgt, ↓reduceIte, List.append_nil]
               exact hpa)
     rcases hcase with ⟨vs, rfl, -, -, hget, -, ho, hfr, ps, hvs, -, hpa⟩ | ⟨_, _, _, _, hF⟩
     · have hcb := callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr
@@ -327,28 +327,28 @@ theorem range_ewo_select_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfu
         S2.out = st.out ∧ arrGet S2.heap p = some (ps.map (.ref "Array")) ∧ PairsAt S2.heap ps (gtPairs xs t) := by
     rw [EwoUniqSelect.Code.«range_ewo_select_eq»]
     let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)]
-    simp only [EwoUniqSelect.Code.«range_ewo_select», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [EwoUniqSelect.Code.«range_ewo_select», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith]
     have hlo : E0.lookup "lo" = .int lo := by simp [E0, Env.lookup, List.lookup]
     have hup : E0.lookup "up" = .int up := by simp [E0, Env.lookup, List.lookup]
     have hk : E0.lookup "k" = .int t := by simp [E0, Env.lookup, List.lookup]
-    simp only [show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)] : Env) = E0 from rfl, hlo, hup, hk,
+    simp -implicitDefEqProofs only [show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)] : Env) = E0 from rfl, hlo, hup, hk,
       bindO_ok, rangeM_run]
     obtain ⟨fs1, hewo, hA⟩ := range_each_with_object_enumr (ms := eusMs) (k := k + 5) (lo := lo) (up := up) (x := false)
       (g := .int t) (c := c) (st := { st with env := E0 }) eusMs_free (eusMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "select") = "Enumerator#select" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "select") = "Enumerator#select" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let J : Nat → List Value → St → Prop := fun i vs s => s.out = st.out ∧ s.frames = E0 :: st.frames ∧
       ∃ ps : List Nat, vs = ps.map (.ref "Array") ∧ (∀ q ∈ ps, H1.length + 1 ≤ q) ∧
         PairsAt s.heap ps (gtPairs (xs.take i) t)
     have hH1 : H1.length = n0 + 1 := by simp [H1, n0]
     have hpack := range_ewo_pack_stopsE (W := fun j => False ∨ j = H1.length) (k := k + 4) (p := H1.length + 1) (c := c)
-      (h := H1 ++ [.arr []]) eusMs_free (by rw [hH1]; simp only [false_or, n0]; omega) (hA.obj.append _) hfuel
+      (h := H1 ++ [.arr []]) eusMs_free (by rw [hH1]; simp -implicitDefEqProofs only [false_or, n0]; omega) (hA.obj.append _) hfuel
     obtain ⟨r, s', hrun, hcase⟩ := enumr_select_stopsE (k := k + 2) (a := n0) (h := H1) (W0 := fun _ => False)
       (f := "select") builtinEnumTarget_enumrSelect (eusMs_nodef _ (by simp [blockName])) (by decide)
       (fun _ h => h.elim) (fun s hs => by rw [hs]; simp) hpack
@@ -376,7 +376,7 @@ theorem range_ewo_select_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfu
         rw [yieldBlkO_cons hfr]
         simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
-        simp only [liftE, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_, ?_⟩
         · show restoreVars E0 ["x", "m"] Ex :: st.frames = E0 :: st.frames
           rw [hres]
@@ -388,11 +388,11 @@ theorem range_ewo_select_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfu
               rcases List.mem_append.1 hq with hq | hq
               · exact hge0 q hq
               · simp at hq; subst hq; exact hlo
-            · simp only [hgt, ↓reduceIte]
+            · simp -implicitDefEqProofs only [hgt, ↓reduceIte]
               exact hpa.snoc hp
           · refine ⟨ps, ?_, hge0, ?_⟩
             · simp [Value.truthy, hgt, hvs]
-            · simp only [hgt, ↓reduceIte, List.append_nil]
+            · simp -implicitDefEqProofs only [hgt, ↓reduceIte, List.append_nil]
               exact hpa)
     rcases hcase with ⟨vs, rfl, -, -, hget, -, ho, hfr, ps, hvs, -, hpa⟩ | ⟨_, _, _, _, hF⟩
     · have hcb := callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr
@@ -423,20 +423,20 @@ theorem range_each_uniq_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfue
         (.ok (.int (uniqByL (fun x : Int => decide (x > t)) xs).length), S2) ∧ S2.out = st.out := by
     rw [EwoUniqSelect.Code.«range_each_uniq_eq»]
     let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)]
-    simp only [EwoUniqSelect.Code.«range_each_uniq», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [EwoUniqSelect.Code.«range_each_uniq», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith]
     have hlo : E0.lookup "lo" = .int lo := by simp [E0, Env.lookup, List.lookup]
     have hup : E0.lookup "up" = .int up := by simp [E0, Env.lookup, List.lookup]
-    simp only [show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)] : Env) = E0 from rfl, hlo, hup,
+    simp -implicitDefEqProofs only [show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int t)] : Env) = E0 from rfl, hlo, hup,
       bindO_ok, rangeM_run]
     obtain ⟨fs1, heach, hA⟩ := range_each_enumr (ms := eusMs) (k := k + 5) (lo := lo) (up := up) (x := false)
       (c := c) (st := { st with env := E0 }) eusMs_free (eusMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [heach]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "uniq") = "Enumerator#uniq" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "uniq") = "Enumerator#uniq" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     have hR1 : EnumRecv H1 n0 (.range lo up false) := by
       obtain ⟨fs', hf, h1, h2, -⟩ := hA; exact ⟨fs', hf, h1, h2⟩
@@ -462,11 +462,11 @@ theorem range_each_uniq_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfue
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs_one, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("k" == "x") = false by decide]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("k" == "x") = false by decide]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [show List.lookup "k" (List.filter (fun x => x.fst != "x") E0) = some (.int t) from rfl, evalBinOp_gt]
-        simp only [liftE, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [show List.lookup "k" (List.filter (fun x => x.fst != "x") E0) = some (.int t) from rfl, evalBinOp_gt]
+        simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, by simp [hashKeyLike, hashKeyOk], by simp [isNaNKey], ho, ?_, ?_⟩
         · simp [restoreVars, E0, List.lookup]
         · rw [List.map_append, hZ, List.take_add_one, List.getElem?_eq_getElem hi']
@@ -474,7 +474,7 @@ theorem range_each_uniq_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfue
     rcases hcase with ⟨Z, rfl, -, hZl, hZa, -, ho, hfr, hZ⟩ | ⟨_, _, _, _, hF⟩
     · have hcb := callBlockO_ok (st := ⟨E0, st.out, H1, st.frames⟩) hrun hfr
       erw [hcb]
-      simp only [bindO_ok]
+      simp -implicitDefEqProofs only [bindO_ok]
       rw [dispatch_array, arr_size_run (st := { env := E0, out := s'.out, heap := s'.heap, frames := st.frames }) rfl hZa]
       refine ⟨{ env := E0, out := s'.out, heap := s'.heap, frames := st.frames }, ?_, ho⟩
       rw [List.length_map, uniq_bool_pairs_length (fun x : Int => decide (x > t)) Z xs

@@ -4,8 +4,10 @@
 # spinelean のコマンド（設計は docs/decisions/2026-12-01-balas-*.md、仕様の書き方の手引きは docs/spinelean-spec-guide.md）
 #
 #   bin/spinelean check FILE.rb            spinelean で読めるか（読めないところを行番号つきで出す）と、
-#                                      意味論で両モードの挙動が定まるか（対象外・fuel 切れなら理由と止まった行）
+#                                      意味論で両モードの挙動が定まるか（対象外・fuel 切れなら理由と止まった行。
+#                                      先頭に `# argv:` の行があれば、引数なしのほかにその引数でも確かめる）
 #   bin/spinelean run FILE.rb              CRuby・Spinel・意味論（CRuby モード / Spinel モード）で実行して比べる
+#                                      （先頭の `# argv: 3 -x` の行ごとに、その引数で動かす。なければ引数なし）
 #   bin/spinelean lean FILE.rb [Module]    意味論の AST と、読める Lean のコード（RubyM）を表示する（書き込まない）
 #   bin/spinelean add FILE.rb Module       定理の対象に登録する: harness/targets.txt に足し、
 #                                      lean/SpinelSem/FromRuby/<Module>.lean を生成し、
@@ -20,11 +22,15 @@
 #                                      それから全体の出力を示す定理（自動で証明）を作り、手で書く部分に sorry を含むひな形を書く
 #                                      それ以外（代入・ループ・クラスなどがある）なら、トップレベルの文ごとの仕様（Step<i>・Call<i>）と
 #                                      それから全体の出力を示す定理を作る。メソッドを呼ばない文の仕様は自動で証明する
+#   bin/spinelean add FILE.rb Module --argv [--by-spec]
+#                                      ARGV を使うプログラムで、任意の引数で起動したときの出力も証明する対象にする（harness/targets.txt に argv と書く）。
+#                                      手で書く部分に、前提（ArgsOk）・引数から決まる出力（argsOutput）・定理（program_output_args）のひな形を作る
+#                                      （docs/decisions/2026-12-23-argv-theorems.md）
 #   bin/spinelean spec FILE.rb Module [--by-spec]
 #                                      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
 #                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る。
 #                                      3列目の heartbeats=N は、全体の出力の定理の前に set_option maxHeartbeats N in を置く）
-#   bin/spinelean specs [--update]         harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
+#   bin/spinelean specs [--update] [Module ...]   harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
 #                                      見出しより上）が今の Ruby のファイルから作ったものと一致するか、output-by-spec の対象に手で書く定理が
 #                                      あるかを確かめる。
 #                                      --update なら生成部分を作り直す（足した import と見出しの下の手で書いた部分は残す）
@@ -111,6 +117,7 @@ module Spinelean
   SPEC_MARK = "メソッドの仕様（ここから下は手で書き足す）"
   # harness/targets.txt の3列目に書くと、全体の出力の定理を decide で証明せず、主張だけを生成する（評価器での計算が重いもの）
   BY_SPEC = "output-by-spec"
+  ANY_ARGV = "argv"
   FUELS = [100, 200, 400, 800, 1600, 3200, 6400, 12_800, 25_600, 51_200, 102_400].freeze
 
   def die(msg)
@@ -209,11 +216,12 @@ module Spinelean
   #    先頭から k 個の文だけのプログラムを順に実行し、はじめて正常に終わらなかった k 個目の文が止まった場所。
   #    意味論はトップレベルの文を順に実行するので、それより前の文までは元のプログラムと同じに動く
   #    （止まり方は違うことがある。例: while を含まない先頭だけだと、Spinel モードのオーバーフローは対象外ではなく RangeError）
-  def sem_locate(file, prog, mode)
+  def sem_locate(file, prog, mode, args = [])
+    prog = SpinelAst.with_argv(prog, args)
     sem = sem_run(prog, mode)
     return sem if sem.settled? || sem.exc == "Timeout"
 
-    traced = sem_run(SpinelLocate.program(File.read(file), rel(file)), mode)
+    traced = sem_run(SpinelAst.with_argv(SpinelLocate.program(File.read(file), rel(file)), args), mode)
     if traced.exc == sem.exc && traced.reason == sem.reason
       _, frames = SpinelLocate.frames(traced.stdout)
       unless frames.empty?
@@ -258,9 +266,11 @@ module Spinelean
     puts "spinelean: #{rel(file)} は spinelean で読めます"
     puts "  メソッド: #{defs.empty? ? '(なし)' : defs.join(', ')}"
     puts "  クラス: #{classes.join(', ')}" unless classes.empty?
-    c, s = %w[cruby spinel].map { sem_locate(file, prog, _1) }
-    [c, s].each do |sem|
-      puts "  意味論（#{mode_label(sem.mode)}）: #{describe_sem(sem)}"
+    # 1つ目は引数なし（bin/spinelean add が計算する全体の出力）。`# argv:` の行があれば、その引数でも確かめる
+    runs = [[], *argv_lines(file)].uniq.map { |args| [args, %w[cruby spinel].map { sem_locate(file, prog, _1, args) }] }
+    c, s = runs[0][1]
+    runs.flat_map { |args, sems| sems.map { [args, _1] } }.each do |args, sem|
+      puts "  意味論（#{mode_label(sem.mode)}#{"、引数 #{args.inspect}" unless args.empty?}）: #{describe_sem(sem)}"
       src = source_line(file, sem) unless sem.settled?
       puts src if src
       hint = SpineleanHints.sem_hint(sem.reason.to_s) if sem.exc == "LeanOutOfModel"
@@ -297,20 +307,30 @@ module Spinelean
   end
 
   # run: CRuby・Spinel・意味論（両モード）で実行して比べる。不一致・fuel 切れ・Spinel でコンパイルできないときは終了ステータス 1。
-  # 意味論の対象外は不一致にしない（意味論が挙動を定めないだけ）が、理由と止まった場所を出す
+  # 意味論の対象外は不一致にしない（意味論が挙動を定めないだけ）が、理由と止まった場所を出す。
+  # `# argv:` の行（harness/runners.rb の argv_lines）があれば、行ごとにその引数で動かす
   def run_all(file)
     prog = read_program(file)
     FileUtils.mkdir_p(BUILD)
-    c = run_cruby(file, timeout: 60)
-    s = run_spinel(file, BUILD, timeout: 60)
-    lc, ls = %w[cruby spinel].map { sem_locate(file, prog, _1) }
+    lines = argv_lines(file)
+    ok = lines.map do |args|
+      puts "引数: #{args.empty? ? 'なし' : args.inspect}" unless lines == [[]]
+      run_with(file, prog, args)
+    end.all?
+    exit 1 unless ok
+  end
+
+  def run_with(file, prog, args)
+    c = run_cruby(file, args:, timeout: 60)
+    s = run_spinel(file, BUILD, args:, timeout: 60)
+    lc, ls = %w[cruby spinel].map { sem_locate(file, prog, _1, args) }
     { "CRuby" => c, "Spinel" => s, "Lean(cruby)" => lc, "Lean(spinel)" => ls }.each do |k, v|
       puts format("%-16s exit=%-3s exc=%-18s stdout=%s", k, v.status, v.exc.inspect, v.stdout.inspect)
     end
     ok = compare_sem("CRuby", c, lc)
     ok = compare_sem("Spinel", s, ls) && ok
     puts(c.to_h == s.to_h ? "CRuby と Spinel: 一致" : "CRuby と Spinel: 違う")
-    exit 1 unless ok
+    ok
   end
 
   def lean_src(file, mod)
@@ -712,7 +732,44 @@ module Spinelean
     opts.find { _1.start_with?("heartbeats=") }&.then { Integer(_1.delete_prefix("heartbeats=")) }
   end
 
-  def spec_source(file, mod, by_spec: false, quiet: false, heartbeats: nil)
+  def lean_string(s)
+    escapes = { '"' => '\"', "\\" => "\\\\", "\n" => '\n', "\t" => '\t' }
+    %("#{s.gsub(/["\\\x00-\x1f\x7f]/) { escapes[_1] || format('\x%02x', _1.ord) }}")
+  end
+
+  # 任意の引数の定理（docs/decisions/2026-12-23-argv-theorems.md）: 手で書く定理の主張。2つ目の引数の並びは、引数なしと、
+  # 差分テストで使う `# argv:` の行。満たす引数のない前提で、意味のない定理になるのを防ぐ
+  def argv_claims(file, mod)
+    lists = [[], *argv_lines(file)].uniq.map { |args| "[#{args.map { lean_string(_1) }.join(', ')}]" }
+    ["theorem program_output_args : ProgramOutputArgs #{mod}.programWith ArgsOk argsOutput",
+     "theorem args_ok_examples (m : IntMode) : ∀ args ∈ ([#{lists.join(', ')}] : List (List String)), ArgsOk m args"]
+  end
+
+  def argv_scaffold(file, mod)
+    any, examples = argv_claims(file, mod)
+    <<~LEAN
+
+      /-! ### 任意の引数で起動したとき -/
+
+      /-- 引数の列についての前提（例: Spinel モードで、読んだ整数が int64 に収まる）。要らなければ `True`。 -/
+      def ArgsOk (m : IntMode) (args : List String) : Prop :=
+        sorry
+
+      /-- 引数の列から決まる、プログラム全体の出力。 -/
+      def argsOutput (m : IntMode) (args : List String) : RunResult :=
+        sorry
+
+      /-- **任意の引数での #{rel(file)} 全体の出力**。 -/
+      #{any} := by
+        sorry
+
+      /-- 引数なしと、差分テストで使う引数は、前提を満たす。 -/
+      #{examples} := by
+        sorry
+    LEAN
+  end
+
+  def spec_source(file, mod, by_spec: false, argv: false, quiet: false, heartbeats: nil)
     prog = read_program(file)
     json = JSON.generate(prog)
     fc, rc = lean_result(json, "cruby")
@@ -823,7 +880,7 @@ module Spinelean
           "意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。"
       end
     src = <<~LEAN
-      import SpinelSem.SpecSupport
+      #{"import SpinelSem.ArgvLemmas\n" if argv}import SpinelSem.SpecSupport
       import #{gen_module(mod)}
 
       /-!
@@ -849,12 +906,13 @@ module Spinelean
       end SpinelSem.Specs.#{mod}
     LEAN
     scaffold = steps_scaffold || calls && scaffold_source(prog, mod, calls, claims.select { |c, _| thms.include?("CallSpecs#{c.delete_prefix('ProgramOutput')}") })
+    scaffold = "#{scaffold}#{argv_scaffold(file, mod)}" if argv
     [src, names.map { "SpinelSem.Specs.#{mod}.#{_1}" }, claims, scaffold]
   end
 
   def spec(file, mod, by_spec: false)
     opts = read_targets.find { |p, m, _| p == rel(file) && m == mod }&.last || []
-    print spec_source(file, module_name!(mod), by_spec: by_spec || opts.include?(BY_SPEC), heartbeats: heartbeats_opt(opts))[0]
+    print spec_source(file, module_name!(mod), by_spec: by_spec || opts.include?(BY_SPEC), argv: opts.include?(ANY_ARGV), heartbeats: heartbeats_opt(opts))[0]
   end
 
   # add が Lean で確かめるときの上限（環境変数で変えられる）。decide +kernel が重すぎるときに、
@@ -883,10 +941,11 @@ module Spinelean
 
   # add: 定理の対象に登録する。by_spec なら全体の出力の主張だけを作る（harness/targets.txt の3列目に output-by-spec）。
   # 途中で失敗したら、書き換えたファイル（targets.txt・FromRuby・Specs）を元に戻す
-  def add(file, mod, by_spec: false)
+  def add(file, mod, by_spec: false, argv: false)
     module_name!(mod)
-    read_program(file)
+    prog = read_program(file)
     path = rel(file)
+    die "#{path} は ARGV を使わないので、--argv は要りません（どの引数で起動しても同じに動きます）" if argv && SpinelAst.with_argv(prog, ["x"]) == prog
     die "#{path} はこのリポジトリの中に置いてください" if path.start_with?("/")
     targets = read_targets.to_h { [_1, _2] }
     if targets.key?(path) && targets[path] != mod
@@ -899,7 +958,7 @@ module Spinelean
     die "#{rel(spec_file)} がもうあります（全体の出力の定理だけ見たいなら bin/spinelean spec）" if File.exist?(spec_file)
 
     # 1. 全体の出力の定理（意味論で実行するだけで、まだ何も書き込まない。対象外などで止まっても後片付けは要らない）
-    src, names, claims, scaffold = spec_source(file, mod, by_spec:)
+    src, names, claims, scaffold = spec_source(file, mod, by_spec:, argv:)
     # --by-spec で呼び出しの仕様が作れたら、手で書く部分にひな形（sorry を含む）を入れる
     src = src.sub(/^end SpinelSem\.Specs\.#{mod}\n\z/) { "#{scaffold}\n#{_1}" } if scaffold
 
@@ -914,7 +973,7 @@ module Spinelean
       # パスの順の位置に入れる（末尾に足すと、並べて足す変更がぶつかる。make check の layout-check が確かめる）
       lines = File.readlines(TARGETS_FILE, encoding: "UTF-8").reject { _1.start_with?("#{path} ") }
       head = lines.take_while { _1.start_with?("#") || _1.strip.empty? }
-      entries = lines.drop(head.size) + ["#{path} #{mod}#{by_spec ? " #{BY_SPEC}" : ''}\n"]
+      entries = lines.drop(head.size) + ["#{path} #{mod}#{" #{BY_SPEC}" if by_spec}#{" #{ANY_ARGV}" if argv}\n"]
       File.write(TARGETS_FILE, (head + entries.sort_by { _1.split.first }).join)
       if PROJECT
         FileUtils.mkdir_p(GEN_DIR)
@@ -960,6 +1019,7 @@ module Spinelean
       else
         puts "spinelean: #{path} の全体の出力の定理を証明しました（#{names.join(', ')}）"
       end
+      puts "  任意の引数で起動したときの定理 program_output_args のひな形も書きました。sorry を埋めてください（docs/spinelean-spec-guide.md）" if argv
     when :heavy
       restore.()
       keep = File.join(BUILD, "#{mod}.lean")
@@ -999,13 +1059,17 @@ module Spinelean
 
   # 対象ごとに、Specs/<Module>.lean があり、生成部分が今の Ruby のファイルから作ったものと一致するか、
   # output-by-spec なら手で書く定理があるかを確かめる。
-  # update なら、生成部分を作り直す（足した import と手で書いた部分はそのまま残す）
-  def specs(update: false)
+  # update なら、生成部分を作り直す（足した import と手で書いた部分はそのまま残す）。mods を渡すと、その対象だけを見る
+  def specs(mods = [], update: false)
     bad = []
-    read_targets.each do |path, mod, opts|
+    targets = read_targets
+    unknown = mods - targets.map { |_, mod,| mod }
+    die "#{rel(TARGETS_FILE)} にない対象: #{unknown.join(", ")}" unless unknown.empty?
+    targets = targets.select { |_, mod,| mods.include?(mod) } unless mods.empty?
+    targets.each do |path, mod, opts|
       spec_file = File.join(SPECS_DIR, "#{mod}.lean")
       by_spec = opts.include?(BY_SPEC)
-      gen, _names, claims = spec_source(File.join(BASE, path), mod, by_spec:, quiet: true, heartbeats: heartbeats_opt(opts))
+      gen, _names, claims = spec_source(File.join(BASE, path), mod, by_spec:, argv: opts.include?(ANY_ARGV), quiet: true, heartbeats: heartbeats_opt(opts))
       g_imports, g_body, = split_spec(gen, mod)
       unless File.exist?(spec_file)
         bad << "#{rel(spec_file)} がありません（bin/spinelean add #{path} #{mod} で作れます）"
@@ -1018,6 +1082,11 @@ module Spinelean
       end
       imports, body, hand = parts
       bad << "#{rel(spec_file)} の手で書く部分に sorry が残っています（docs/spinelean-spec-guide.md）" if hand.match?(/\bsorry\b/)
+      if opts.include?(ANY_ARGV)
+        argv_claims(File.join(BASE, path), mod).each do |t|
+          bad << "#{rel(spec_file)} に #{t} がありません（#{ANY_ARGV} の対象。手で証明を書きます）" unless hand.gsub(/\s+/, " ").include?(t)
+        end
+      end
       if by_spec
         missing = claims.reject { |c, t| hand.include?("theorem #{t} : #{c}") }
         missing.each { |c, t| bad << "#{rel(spec_file)} に theorem #{t} : #{c} がありません（#{BY_SPEC} の対象。手で証明を書きます）" }
@@ -1033,7 +1102,7 @@ module Spinelean
     end
     bad.each { warn "spinelean: #{_1}" }
     exit 1 unless bad.empty?
-    puts "spinelean: Specs/ は #{read_targets.size} 件の対象とそろっています"
+    puts "spinelean: Specs/ は #{targets.size} 件の対象とそろっています"
   end
 
   # --- 外のリポジトリで使うためのコマンド（docs/decisions/2026-12-14-external-project.md） ---
@@ -1071,7 +1140,7 @@ module Spinelean
       TOML
       PROJECT_FILE => <<~TXT,
         # 定理の対象にする Ruby のファイルと、生成する Lean のモジュール名（Proofs/Gen/<名前>.lean）。
-        # 1行に「パス モジュール名 [output-by-spec]」。bin/spinelean add が行を足す。
+        # 1行に「パス モジュール名 [output-by-spec] [argv]」。bin/spinelean add が行を足す。
         # このファイルがあるディレクトリが、spinelean のプロジェクトの根になる
       TXT
       ".gitignore" => ".lake/\n.spinelean/\n"
@@ -1190,9 +1259,9 @@ module Spinelean
     usage: bin/spinelean check FILE.rb
            bin/spinelean run FILE.rb
            bin/spinelean lean FILE.rb [Module]
-           bin/spinelean add FILE.rb Module [--by-spec]
+           bin/spinelean add FILE.rb Module [--by-spec] [--argv]
            bin/spinelean spec FILE.rb Module [--by-spec]
-           bin/spinelean specs [--update]
+           bin/spinelean specs [--update] [Module ...]
          外のリポジトリで使うとき（spinelean.txt があるディレクトリで）:
            bin/spinelean init [--git URL] [--rev COMMIT | --path DIR]
            bin/spinelean gen [--check]
@@ -1241,6 +1310,7 @@ module Spinelean
     end
     die "gem で入れた spinelean は、#{PROJECT_FILE} があるディレクトリ（spinelean init で作る）で使います" if GEM && !PROJECT && argv.first != "init"
     by_spec = !argv.delete("--by-spec").nil?
+    any_argv = argv.first == "add" && !argv.delete("--argv").nil?
     if argv.first == "init"
       git = (i = argv.index("--git")) ? argv.slice!(i, 2).last : SPINELEAN_GIT
       rev = (i = argv.index("--rev")) ? argv.slice!(i, 2).last : nil
@@ -1259,10 +1329,12 @@ module Spinelean
     in ["check", 2] if !by_spec then check(file)
     in ["run", 2] if !by_spec then run_all(file)
     in ["lean", 2 | 3] if !by_spec then print lean_src(file, module_name!(mod || "Program"))
-    in ["add", 3] then add(file, mod, by_spec:)
+    in ["add", 3] then add(file, mod, by_spec:, argv: any_argv)
     in ["spec", 3] then spec(file, mod, by_spec:)
-    in ["specs", 1] if !by_spec then specs
-    in ["specs", 2] if !by_spec && file == "--update" then specs(update: true)
+    in ["specs", _] if !by_spec
+      mods = argv.drop(1)
+      update = !mods.delete("--update").nil?
+      specs(mods.map { module_name!(_1) }, update:)
     else
       warn USAGE
       exit 2

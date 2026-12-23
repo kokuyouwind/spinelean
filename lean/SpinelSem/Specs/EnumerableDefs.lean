@@ -83,18 +83,18 @@ theorem any_call (ms : Methods) (hn : ms.find? (blockName "__enum_any?") = none)
       simp [Block.run, blockM, blockO, bindParams, rubym, Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var]
       by_cases hp : (q xs[i]).truthy = true
       · right
-        simp only [hp, ite_true, breakM, RubyM.throw]
+        simp -implicitDefEqProofs only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
         have hany : xs.any p = true := List.any_eq_true.2 ⟨xs[i], hxi, hp⟩
-        simp only [ans, hany, restoreVars, hx]
+        simp -implicitDefEqProofs only [ans, hany, restoreVars, hx]
         rw [lookup_filter_ne _ (by decide), lookup_set_self]
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
-        simp only [hp', Bool.false_eq_true, ite_false]
+        simp -implicitDefEqProofs only [hp', Bool.false_eq_true, ite_false]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, find?_take_succ_none hi hnf hp'⟩ <;>
-          simp only [restoreVars, hx]
+          simp -implicitDefEqProofs only [restoreVars, hx]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hr]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hm]
         · rw [lookup_filter_self]
@@ -102,15 +102,15 @@ theorem any_call (ms : Methods) (hn : ms.find? (blockName "__enum_any?") = none)
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, by simp⟩
     rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0 with
       ⟨s', h, hsh, hso, hsf, hr, -, -, hnf⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hr⟩
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       have hnone : xs.find? p = none := by simpa [List.take_of_length_le] using hnf
       have hany : xs.any p = false := by
         rw [List.any_eq_false]; intro x hx; have := List.find?_eq_none.1 hnone x hx; simpa using this
       simp [bindO, hr, hany, hsh, hso, hsf, ans]
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, brkResult, hr, hsh, hso, hsf, ans]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -151,18 +151,18 @@ theorem all_call (ms : Methods) (hn : ms.find? (blockName "__enum_all?") = none)
       simp [Block.run, blockM, blockO, bindParams, rubym, Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var]
       by_cases hp : (q xs[i]).truthy = false
       · right
-        simp only [hp, Bool.false_eq_true, ite_false, breakM, RubyM.throw]
+        simp -implicitDefEqProofs only [hp, Bool.false_eq_true, ite_false, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
         have hall : xs.all p = false := all_false_of_mem hxi hp
-        simp only [ans, hall, restoreVars, hx]
+        simp -implicitDefEqProofs only [ans, hall, restoreVars, hx]
         rw [lookup_filter_ne _ (by decide), lookup_set_self]
       · left
         have hp' : (q xs[i]).truthy = true := by simpa using hp
-        simp only [hp', ite_true]
+        simp -implicitDefEqProofs only [hp', ite_true]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, find?_take_succ_none hi hnf (by simp [p, hp'])⟩ <;>
-          simp only [restoreVars, hx]
+          simp -implicitDefEqProofs only [restoreVars, hx]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hr]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hm]
         · rw [lookup_filter_self]
@@ -170,14 +170,14 @@ theorem all_call (ms : Methods) (hn : ms.find? (blockName "__enum_all?") = none)
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, by simp⟩
     rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0 with
       ⟨s', h, hsh, hso, hsf, hr, -, -, hnf⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hr⟩
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       have hnone : xs.find? (fun x => !p x) = none := by simpa [List.take_of_length_le] using hnf
       have hall : xs.all p = true := all_of_find_not_none hnone
       simp [bindO, hr, hall, hsh, hso, hsf, ans]
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, brkResult, hr, hsh, hso, hsf, ans]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -218,18 +218,18 @@ theorem none_call (ms : Methods) (hn : ms.find? (blockName "__enum_none?") = non
       simp [Block.run, blockM, blockO, bindParams, rubym, Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var]
       by_cases hp : (q xs[i]).truthy = true
       · right
-        simp only [hp, ite_true, breakM, RubyM.throw]
+        simp -implicitDefEqProofs only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
         have hany : xs.any p = true := List.any_eq_true.2 ⟨xs[i], hxi, hp⟩
-        simp only [ans, hany, restoreVars, hx]
+        simp -implicitDefEqProofs only [ans, hany, restoreVars, hx]
         rw [lookup_filter_ne _ (by decide), lookup_set_self]; rfl
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
-        simp only [hp', Bool.false_eq_true, ite_false]
+        simp -implicitDefEqProofs only [hp', Bool.false_eq_true, ite_false]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, find?_take_succ_none hi hnf hp'⟩ <;>
-          simp only [restoreVars, hx]
+          simp -implicitDefEqProofs only [restoreVars, hx]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hr]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hm]
         · rw [lookup_filter_self]
@@ -237,15 +237,15 @@ theorem none_call (ms : Methods) (hn : ms.find? (blockName "__enum_none?") = non
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, by simp⟩
     rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0 with
       ⟨s', h, hsh, hso, hsf, hr, -, -, hnf⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hr⟩
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       have hnone : xs.find? p = none := by simpa [List.take_of_length_le] using hnf
       have hany : xs.any p = false := by
         rw [List.any_eq_false]; intro x hx; have := List.find?_eq_none.1 hnone x hx; simpa using this
       simp [bindO, hr, hany, hsh, hso, hsf, ans]
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, brkResult, hr, hsh, hso, hsf, ans]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -286,18 +286,18 @@ theorem find_call (ms : Methods) (hn : ms.find? (blockName "__enum_find") = none
       simp [Block.run, blockM, blockO, bindParams, rubym, Env.lookup_set_self, yieldM, yieldO, hm1, hc, hq', var]
       by_cases hp : (q xs[i]).truthy = true
       · right
-        simp only [hp, ite_true, breakM, RubyM.throw]
+        simp -implicitDefEqProofs only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
         have hfind : xs.find? p = some xs[i] := find?_of_take_none hi hnf hp
-        simp only [ans, hfind, Option.getD_some, restoreVars, hx]
+        simp -implicitDefEqProofs only [ans, hfind, Option.getD_some, restoreVars, hx]
         rw [lookup_filter_ne _ (by decide), lookup_set_self]
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
-        simp only [hp', Bool.false_eq_true, ite_false]
+        simp -implicitDefEqProofs only [hp', Bool.false_eq_true, ite_false]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, find?_take_succ_none hi hnf hp'⟩ <;>
-          simp only [restoreVars, hx]
+          simp -implicitDefEqProofs only [restoreVars, hx]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hr]
         · rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hm]
         · rw [lookup_filter_self]
@@ -305,13 +305,13 @@ theorem find_call (ms : Methods) (hn : ms.find? (blockName "__enum_find") = none
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, by simp⟩
     rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0 with
       ⟨s', h, hsh, hso, hsf, hr, -, -, hnf⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hr⟩
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       have hnone : xs.find? p = none := by simpa [List.take_of_length_le] using hnf
       simp [bindO, hr, hnone, hsh, hso, hsf, ans]
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, brkResult, hr, hsh, hso, hsf, ans]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -361,30 +361,30 @@ theorem find_index_call (ms : Methods) (hn : ms.find? (blockName "__enum_find_in
         hI1, binop, binopO, lit_run hf1, evalBinOp_add hfi]
       by_cases hp : (q xs[i]).truthy = true
       · right
-        simp only [hp, ite_true, breakM, RubyM.throw]
+        simp -implicitDefEqProofs only [hp, ite_true, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_⟩
-        simp only [ans, findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx]
-        simp only [lookup_filter_ite, lookup_set_ite]; simp
+        simp -implicitDefEqProofs only [ans, findIdx?_of_take_none hi hnf hp, idxVal, restoreVars, hx]
+        simp -implicitDefEqProofs only [lookup_filter_ite, lookup_set_ite]; simp
       · left
         have hp' : (q xs[i]).truthy = false := by simpa using hp
-        simp only [hp', Bool.false_eq_true, ite_false]
+        simp -implicitDefEqProofs only [hp', Bool.false_eq_true, ite_false]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_, find?_take_succ_none hi hnf hp'⟩ <;>
-          simp only [restoreVars, hx] <;>
-          simp only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
+          simp -implicitDefEqProofs only [restoreVars, hx] <;>
+          simp -implicitDefEqProofs only [lookup_filter_ite, lookup_set_ite] <;> simp [hr, blockMarker] <;> simp [blockMarker] at hm <;> exact hm
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp⟩
     rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0 with
       ⟨s', h, hsh, hso, hsf, hr, -, -, -, hnf⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hr⟩
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       have hnone : xs.find? p = none := by simpa [List.take_of_length_le] using hnf
       have hidx : xs.findIdx? p = none := findIdx?_none_of_find_none hnone
       simp [bindO, hr, hidx, idxVal, hsh, hso, hsf, ans]
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, brkResult, hr, hsh, hso, hsf, ans]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -454,39 +454,39 @@ theorem take_while_call (ms : Methods) (hn : ms.find? (blockName "__enum_take_wh
       simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, hr1]
       by_cases hp : (q xs[i]).truthy = true
       · left
-        simp only [hp, ite_true]
+        simp -implicitDefEqProofs only [hp, ite_true]
         rw [dispatch_array]
         have hH : arrGet (st.heap ++ [.arr (xs.take i)]) H = some (xs.take i) := arrGet_append_self _ _
         rw [arr_shovel_run rfl hH]
         simp [handleO, excO, St.setHeap]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?heap, rfl, rfl, ?o, ?m, ?x, ?all⟩
         case heap => rw [set_last, List.take_add_one, List.getElem?_eq_getElem hi]
-        case o => simp only [restoreVars, hx]; rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hr]
-        case m => simp only [restoreVars, hx]; rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hm]
-        case x => simp only [restoreVars, hx]; rw [lookup_filter_self]
+        case o => simp -implicitDefEqProofs only [restoreVars, hx]; rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hr]
+        case m => simp -implicitDefEqProofs only [restoreVars, hx]; rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hm]
+        case x => simp -implicitDefEqProofs only [restoreVars, hx]; rw [lookup_filter_self]
         case all =>
           rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.all_append, hall]
-          simp only [List.all_cons, List.all_nil, p, hp, Bool.and_true]
+          simp -implicitDefEqProofs only [List.all_cons, List.all_nil, p, hp, Bool.and_true]
       · right
         have hp' : (q xs[i]).truthy = false := by simpa using hp
-        simp only [hp', Bool.false_eq_true, ite_false, breakM, RubyM.throw]
+        simp -implicitDefEqProofs only [hp', Bool.false_eq_true, ite_false, breakM, RubyM.throw]
         simp [handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, ?_, rfl, rfl, ?_⟩
         · rw [takeWhile_of_take_all hi hall hp']
-        · simp only [restoreVars, hx]
+        · simp -implicitDefEqProofs only [restoreVars, hx]
           rw [lookup_filter_ne _ (by decide), lookup_set_ne _ _ (by decide), hr]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, by simp⟩
     rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1, arrGet_append hbl]; exact ha) hstep hfuel h0 with
       ⟨s', h, hsh, hso, hsf, hr, -, -, hall⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hr⟩
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       have hall' : xs.all p := by simpa [List.take_of_length_le] using hall
       have htw : xs.takeWhile p = xs := takeWhile_of_all hall'
       simp [bindO, hr, hsh, hso, hsf, htw, List.take_of_length_le]
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, brkResult, hr, hsh, hso, hsf]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -552,7 +552,7 @@ theorem drop_while_call (ms : Methods) (hn : ms.find? (blockName "__enum_drop_wh
       have hpush : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr ((xs.take i).dropWhile p)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).dropWhile p ++ [xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl hH]; simp only [St.setHeap, H, set_last]
+        intro E; rw [dispatch_array, arr_shovel_run rfl hH]; simp -implicitDefEqProofs only [St.setHeap, H, set_last]
       have hall1 : (xs.take (i + 1)).all p = ((xs.take i).all p && (q xs[i]).truthy) := by
         rw [htk, List.all_append]; simp [p]
       have hdw1 : (xs.take (i + 1)).dropWhile p = if (xs.take i).all p then (if (q xs[i]).truthy then [] else [xs[i]])
@@ -569,15 +569,15 @@ theorem drop_while_call (ms : Methods) (hn : ms.find? (blockName "__enum_drop_wh
         | (dsimp only; rw [hdw1]; done)
         | (dsimp only; rw [hdw1]; simp [dropWhile_nil_of_all hA]; done)
         | (dsimp only; rw [hdw1]; rfl)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hr]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp only [show ("dropping" = "x") = False by decide, ite_false, ite_true]; rw [hall1]; first | (rw [hd, hA]; rfl) | rfl)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hr]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp -implicitDefEqProofs only [show ("dropping" = "x") = False by decide, ite_false, ite_true]; rw [hall1]; first | (rw [hd, hA]; rfl) | rfl)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hr, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1, arrGet_append hbl]; exact ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hr, hsh, hso, hsf, List.take_of_length_le]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -707,16 +707,16 @@ theorem min_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_min_by") = 
       have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
         fun e => hq _ hxi _ rfl rfl
       have hP1 : P (i + 1) = byPick (fun a b => decide (a < b)) kf (P i) xs[i] := by
-        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
       have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
-      simp only [blockMarker] at hm
+      simp -implicitDefEqProofs only [blockMarker] at hm
       cases hp : P i with
       | none =>
         rw [hp] at hb hk hfd
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
           hfd, hm, handleO, excO, blockMarker]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, blockMarker]
+          simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, blockMarker]
       | some e =>
         obtain ⟨bb, bk⟩ := e
         rw [hp] at hb hk hfd
@@ -725,14 +725,14 @@ theorem min_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_min_by") = 
           hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, lit_run, blockMarker]
         by_cases hlt : cmpI (kf xs[i]) bk < 0
         · have hlt' : kf xs[i] < bk := cmpI_neg.mp hlt
-          simp only [hlt, ite_true]
+          simp -implicitDefEqProofs only [hlt, ite_true]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hfd, blockMarker]
         · have hlt' : ¬ kf xs[i] < bk := fun h => hlt (cmpI_neg.mpr h)
-          simp only [hlt, ite_false]
+          simp -implicitDefEqProofs only [hlt, ite_false]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hb, hk, hfd, blockMarker]
     let E0 : Env := [("found", Value.bool false), ("best_key", Value.nil), ("best", Value.nil), ("%block", Value.bool true),
       ("recv", Value.ref "Array" b)]
@@ -740,8 +740,8 @@ theorem min_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_min_by") = 
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hb, hsh, hso, hsf, List.take_of_length_le, P, byVal]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -781,16 +781,16 @@ theorem max_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_max_by") = 
       have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
         fun e => hq _ hxi _ rfl rfl
       have hP1 : P (i + 1) = byPick (fun a b => decide (b < a)) kf (P i) xs[i] := by
-        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
       have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
-      simp only [blockMarker] at hm
+      simp -implicitDefEqProofs only [blockMarker] at hm
       cases hp : P i with
       | none =>
         rw [hp] at hb hk hfd
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
           hfd, hm, handleO, excO, blockMarker]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, blockMarker]
+          simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, blockMarker]
       | some e =>
         obtain ⟨bb, bk⟩ := e
         rw [hp] at hb hk hfd
@@ -799,14 +799,14 @@ theorem max_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_max_by") = 
           hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_gt, lit_run, blockMarker]
         by_cases hlt : 0 < cmpI (kf xs[i]) bk
         · have hlt' : bk < kf xs[i] := cmpI_pos.mp hlt
-          simp only [hlt, ite_true]
+          simp -implicitDefEqProofs only [hlt, ite_true]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hfd, blockMarker]
         · have hlt' : ¬ bk < kf xs[i] := fun h => hlt (cmpI_pos.mpr h)
-          simp only [hlt, ite_false]
+          simp -implicitDefEqProofs only [hlt, ite_false]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hb, hk, hfd, blockMarker]
     let E0 : Env := [("found", Value.bool false), ("best_key", Value.nil), ("best", Value.nil), ("%block", Value.bool true),
       ("recv", Value.ref "Array" b)]
@@ -814,8 +814,8 @@ theorem max_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_max_by") = 
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hb, hsh, hso, hsf, List.take_of_length_le, P, byVal]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -834,14 +834,14 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
       (.ok (byVal (fun a b => decide (a < b)) kf xs), st) := by
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
-  simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
+  simp -implicitDefEqProofs only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrMinBy, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumrWrapM, enumrWrapNames, Expr.withEnumr, methodKey, List.find?, enumByM, enumByE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, cmpChkE, cmpIntE]
   have hpr : ((cmpClassE "Array" (Expr.var enumY)).hasProcRet || (cmpReprE "Array" (Expr.var enumK)).hasProcRet ||
       (enumByNE "min_by" (BinOp.lt == BinOp.gt)).hasProcRet || (enumrNewE "min_by" (Expr.var cmpA)).hasProcRet) = false := by
     decide
-  simp only [hpr]
+  simp -implicitDefEqProofs only [hpr]
   generalize hB : Expr.seq _ _ = B
   let P : Nat → Option (Value × Int) := fun i => (xs.take i).foldl (byPick (fun a b => decide (a < b)) kf) none
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (byVal (fun a b => decide (a < b)) kf xs), S) ∧
@@ -867,7 +867,7 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
       have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
         fun e => hq _ hxi _ rfl rfl
       have hP1 : P (i + 1) = byPick (fun a b => decide (a < b)) kf (P i) xs[i] := by
-        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
       have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
       have hii : ∀ (h : Heap) (n : Int), isAVH h (.int n) "Integer" = true := fun _ _ => rfl
       cases hp : P i with
@@ -876,7 +876,7 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
           hfd, hm, handleO, excO, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote, denoteArgs_cons, denoteArgs_nil]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, hk]
+          simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, hk]
       | some e =>
         obtain ⟨bb, bk⟩ := e
         rw [hp] at hb hk hfd
@@ -887,14 +887,14 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
           denoteArgs_cons, denoteArgs_nil]
         by_cases hlt : cmpI (kf xs[i]) bk < 0
         · have hlt' : kf xs[i] < bk := cmpI_neg.mp hlt
-          simp only [hlt, ite_true]
+          simp -implicitDefEqProofs only [hlt, ite_true]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hfd]
         · have hlt' : ¬ kf xs[i] < bk := fun h => hlt (cmpI_neg.mpr h)
-          simp only [hlt, ite_false]
+          simp -implicitDefEqProofs only [hlt, ite_false]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hb, hk, hfd]
     let E0 : Env := [("%r", Value.nil), ("%f", Value.bool true), ("%a", Value.nil), ("%u", Value.bool true),
       ("%block", Value.bool true), ("self", Value.ref "Array" b)]
@@ -903,8 +903,8 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
     obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
     refine ⟨s', ?_, hso, hsh, hsf⟩
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hb, List.take_of_length_le, P, byVal]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -921,14 +921,14 @@ theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
       (.ok (byVal (fun a b => decide (b < a)) kf xs), st) := by
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
-  simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
+  simp -implicitDefEqProofs only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrMaxBy, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumrWrapM, enumrWrapNames, Expr.withEnumr, methodKey, List.find?, enumByM, enumByE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, cmpChkE, cmpIntE]
   have hpr : ((cmpClassE "Array" (Expr.var enumY)).hasProcRet || (cmpReprE "Array" (Expr.var enumK)).hasProcRet ||
       (enumByNE "max_by" true).hasProcRet || (enumrNewE "max_by" (Expr.var cmpA)).hasProcRet) = false := by
     decide
-  simp only [hpr]
+  simp -implicitDefEqProofs only [hpr]
   generalize hB : Expr.seq _ _ = B
   let P : Nat → Option (Value × Int) := fun i => (xs.take i).foldl (byPick (fun a b => decide (b < a)) kf) none
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (byVal (fun a b => decide (b < a)) kf xs), S) ∧
@@ -954,7 +954,7 @@ theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
       have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
         fun e => hq _ hxi _ rfl rfl
       have hP1 : P (i + 1) = byPick (fun a b => decide (b < a)) kf (P i) xs[i] := by
-        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
       have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
       have hii : ∀ (h : Heap) (n : Int), isAVH h (.int n) "Integer" = true := fun _ _ => rfl
       cases hp : P i with
@@ -963,7 +963,7 @@ theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
           hfd, hm, handleO, excO, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote, denoteArgs_cons, denoteArgs_nil]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, hk]
+          simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;> simp [hm, hk]
       | some e =>
         obtain ⟨bb, bk⟩ := e
         rw [hp] at hb hk hfd
@@ -974,14 +974,14 @@ theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
           denoteArgs_cons, denoteArgs_nil]
         by_cases hlt : 0 < cmpI (kf xs[i]) bk
         · have hlt' : bk < kf xs[i] := cmpI_pos.mp hlt
-          simp only [hlt, ite_true]
+          simp -implicitDefEqProofs only [hlt, ite_true]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hfd]
         · have hlt' : ¬ bk < kf xs[i] := fun h => hlt (cmpI_pos.mpr h)
-          simp only [hlt, ite_false]
+          simp -implicitDefEqProofs only [hlt, ite_false]
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
+            simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, byPick] <;>
             simp [hm, hlt', hb, hk, hfd]
     let E0 : Env := [("%r", Value.nil), ("%f", Value.bool true), ("%a", Value.nil), ("%u", Value.bool true),
       ("%block", Value.bool true), ("self", Value.ref "Array" b)]
@@ -990,8 +990,8 @@ theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
     obtain ⟨s', h, hsh, hso, hsf, hb, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
     refine ⟨s', ?_, hso, hsh, hsf⟩
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hb, List.take_of_length_le, P, byVal]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1083,11 +1083,11 @@ theorem partition_call (ms : Methods) (hn : ms.find? (blockName "__enum_partitio
       have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p ++ [xs[i]]), .arr ((xs.take i).filter np)], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_fst _ _ _)]; simp only [St.setHeap, H, set_two_fst]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_fst _ _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_two_fst]
       have hpN : ∀ E, dispatch (table ms k) (.ref "Array" (H + 1)) "<<" [xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np)], st.frames⟩ =
           (.ok (.ref "Array" (H + 1)), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p), .arr ((xs.take i).filter np ++ [xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_snd _ _ _)]; simp only [St.setHeap, H, set_two_snd]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_snd _ _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_two_snd]
       have hfp := filter_take_succ' p xs hi
       have hfn := filter_take_succ' np xs hi
       cases hp : (q xs[i]).truthy <;>
@@ -1096,15 +1096,15 @@ theorem partition_call (ms : Methods) (hn : ms.find? (blockName "__enum_partitio
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
         first
         | (dsimp only; rw [hfp, hfn]; simp [p, np, hp]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hno]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hno]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr [], .arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hy, hno, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hy, hno, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1129,7 +1129,7 @@ theorem arr_partition_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
           .arr [.ref "Array" (st.heap.length + 1), .ref "Array" st.heap.length]] }) := by
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
-  simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
+  simp -implicitDefEqProofs only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrPartition, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE, enumNeedBlockE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumPushE]
@@ -1171,11 +1171,11 @@ theorem arr_partition_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
       have hpS : ∀ E, dispatch (table ms (k + 1)) (.ref "Array" H) "<<" [xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np ++ [xs[i]]), .arr ((xs.take i).filter p)], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_fst _ _ _)]; simp only [St.setHeap, H, set_two_fst]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_fst _ _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_two_fst]
       have hpR : ∀ E, dispatch (table ms (k + 1)) (.ref "Array" (H + 1)) "<<" [xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p)], st.frames⟩ =
           (.ok (.ref "Array" (H + 1)), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter np), .arr ((xs.take i).filter p ++ [xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_snd _ _ _)]; simp only [St.setHeap, H, set_two_snd]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_two_snd _ _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_two_snd]
       have hfp := filter_take_succ' p xs hi
       have hfn := filter_take_succ' np xs hi
       cases hp : (q xs[i]).truthy <;>
@@ -1184,17 +1184,17 @@ theorem arr_partition_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
         first
         | (dsimp only; rw [hfp, hfn]; simp [p, np, hp]; done)
-        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [hr]; done)
-        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [hs]; done)
-        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp; done)
-        | (dsimp only; simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [hr]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [hs]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
         | trace_state
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr [], .arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hr, hs, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hr, hs, hsh, hso, hsf, List.take_of_length_le, H, denoteArgs_cons, denoteArgs_nil, denote, rubym, var, env_lookup_eq]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1246,7 +1246,7 @@ theorem count_call (ms : Methods) (hn : ms.find? (blockName "__enum_count") = no
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
           hN1, binop, binopO, lit_run hf1, evalBinOp_add hfi, hp, handleO, excO] <;>
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_⟩ <;>
-        simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite] <;>
+        simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite] <;>
         first
         | (simp [hN, hc1, p, hp]; done)
         | (simp [blockMarker] at hm ⊢; exact hm)
@@ -1254,8 +1254,8 @@ theorem count_call (ms : Methods) (hn : ms.find? (blockName "__enum_count") = no
       ⟨rfl, rfl, rfl, by simp [E0], rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hN, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hN, hsh, hso, hsf, List.take_of_length_le]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1344,7 +1344,7 @@ theorem filter_map_call (ms : Methods) (hn : ms.find? (blockName "__enum_filter_
       have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [q xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr (((xs.map q).take i).filter Value.truthy)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr (((xs.map q).take i).filter Value.truthy ++ [q xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_last]
       have hfp : ((xs.map q).take (i + 1)).filter Value.truthy =
           ((xs.map q).take i).filter Value.truthy ++ (if (q xs[i]).truthy then [q xs[i]] else []) := by
         rw [take_succ_snoc (by simpa using hi), List.filter_append]
@@ -1355,16 +1355,16 @@ theorem filter_map_call (ms : Methods) (hn : ms.find? (blockName "__enum_filter_
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
         first
         | (dsimp only; rw [hfp]; simp [hp]; done)
-        | (dsimp only; simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
-        | (dsimp only; simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp; done)
-        | (dsimp only; simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
         | trace_state
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1421,10 +1421,10 @@ theorem one_call (ms : Methods) (hn : ms.find? (blockName "__enum_one?") = none)
         have hgt : ¬ (1 : Int) < ((xs.take i).countP p : Int) := by omega
         simp [hgt]
         refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_⟩
-        · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hN, hc1, p, hp]
-        · rw [hc1, hpi]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega
-        · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm
-        · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp
+        · simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hN, hc1, p, hp]
+        · rw [hc1, hpi]; simp -implicitDefEqProofs only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega
+        · simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm
+        · simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp
       · simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
           hN1, binop, binopO, lit_run hf1, evalBinOp_add hfi, hp, handleO, excO]
         rcases Nat.lt_or_ge ((xs.take i).countP p) 1 with h0 | h1
@@ -1432,25 +1432,25 @@ theorem one_call (ms : Methods) (hn : ms.find? (blockName "__enum_one?") = none)
           have hgt : ¬ (1 : Int) < ((xs.take i).countP p : Int) + 1 := by omega
           simp [hgt]
           refine ⟨_, _, ⟨rfl, rfl⟩, hsh, hso, hsf, ?_, ?_, ?_, ?_⟩
-          · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; rw [hc1]; simp [hpi]
-          · rw [hc1, hpi]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega
-          · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm
-          · simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp
+          · simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; rw [hc1]; simp [hpi]
+          · rw [hc1, hpi]; simp -implicitDefEqProofs only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega
+          · simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm
+          · simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp
         · right
           have hgt : (1 : Int) < ((xs.take i).countP p : Int) + 1 := by omega
           simp [hgt, breakM, RubyM.throw]
-          refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_, countP_take_le_one (i := i + 1) (by rw [hc1, hpi]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega)⟩
-          simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; omega
+          refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hsh, hso, hsf, ?_, countP_take_le_one (i := i + 1) (by rw [hc1, hpi]; simp -implicitDefEqProofs only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]; omega)⟩
+          simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; omega
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
       ⟨rfl, rfl, rfl, by simp [E0], by simp, rfl, rfl⟩
     rcases each_arr_stops (mode := c.mode) I Q (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0 with
       ⟨s', h, hsh, hso, hsf, hN, hle, -⟩ | ⟨e, s', h, rfl, hsh, hso, hsf, hN, hne⟩
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, hN, hsh, hso, hsf, List.take_of_length_le, binop, binopO, lit_run hf1, evalBinOp_eq, liftE, dec_cast_eq_one]
-    · simp only [Block.run] at h ⊢
-      simp only [E0] at h
+    · simp -implicitDefEqProofs only [Block.run] at h ⊢
+      simp -implicitDefEqProofs only [E0] at h
       rw [h]
       simp [bindO, brkResult, hN, hsh, hso, hsf, binop, binopO, lit_run hf1, evalBinOp_eq, liftE, hne]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1532,24 +1532,24 @@ theorem tally_call (ms : Methods) (hf : ms.find? "__enum_tally" = some Enumerabl
       simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
         builtinEnumPlainNames, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit', lit_run hf0, lit_run hf1, binop,
         binopO, handleO, excO]
-      simp only [St.setHeap, H, heap_set_last, ← tallyEql_snoc, ← take_succ_snoc hi]
+      simp -implicitDefEqProofs only [St.setHeap, H, heap_set_last, ← tallyEql_snoc, ← take_succ_snoc hi]
       refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_⟩
-      all_goals simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]
+      all_goals simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]
       all_goals simp [hr]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0], frames := st.frames } :=
       ⟨by simp [tallyEql, uniqByL, uniqByAcc], rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hr, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact arrGet_append_left ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hr, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
   rw [table_succ]
-  simp only [invokeO, invokeDefO, hf]
+  simp -implicitDefEqProofs only [invokeO, invokeDefO, hf]
   simp [EnumerableDefs.«__enum_tally», MethodDef.optOk, MethodDef.withDefaults, defaultsPrefix, withHomeO, catchRetO,
     Expr.hasProcRet, Expr.hasProcRetList]
-  simp only [EnumerableDefs.«__enum_tally»] at h1
+  simp -implicitDefEqProofs only [EnumerableDefs.«__enum_tally»] at h1
   rw [h1]; cases st; simp_all [H]
 
 /-- **`__enum_tally` と組み込みの `Array#tally`**: 結果がちょうど一致する。 -/
@@ -1623,7 +1623,7 @@ theorem group_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_group_by"
       · have hv' : hashLookup (groupEntries L K) (q xs[i]) = some (.ref "Array" (L + 1 + j)) := hv
         have harr : arrGet s.heap (L + 1 + j) = some (groupOf l kl (keyNorm K[j])) := by
           rw [hsh]
-          simp only [groupHeap, arrGet, L]
+          simp -implicitDefEqProofs only [groupHeap, arrGet, L]
           rw [List.getElem?_append_right (by omega), show st.heap.length + 1 + j - st.heap.length = j + 1 by omega,
             List.getElem?_cons_succ, List.getElem?_map, List.getElem?_eq_getElem hj]
           rfl
@@ -1633,8 +1633,8 @@ theorem group_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_group_by"
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_⟩
         · rw [hsh, hsnoc, List.map_append]
           exact groupHeap_found hll hj hk
-        all_goals simp only [restoreVars, hx]
-        all_goals simp only [lookup_filter_ite, lookup_set_ite]
+        all_goals simp -implicitDefEqProofs only [restoreVars, hx]
+        all_goals simp -implicitDefEqProofs only [lookup_filter_ite, lookup_set_ite]
         all_goals simp [hr, hm', blockMarker]
       · have hv' : hashLookup (groupEntries L K) (q xs[i]) = none := hv
         have hkm : keyNorm (q xs[i]) ∉ K.map keyNorm := hn
@@ -1651,21 +1651,21 @@ theorem group_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_group_by"
         have hL : L < s.heap.length := by omega
         have hget : ∀ X, arrGet ((s.heap ++ [HeapObj.arr []]).set L X) s.heap.length = some [] := by
           intro X; unfold arrGet; rw [List.getElem?_set_ne (by omega)]; simp
-        simp only [hget, set_set_last hL, List.nil_append]
+        simp -implicitDefEqProofs only [hget, set_set_last hL, List.nil_append]
         refine ⟨_, _, rfl, ?_, hso, hsf, ?_, ?_, ?_⟩
         · show List.set (s.heap ++ _) L _ = _
           rw [hsh, hsnoc, List.map_append]
           exact groupHeap_new hll hkm
-        all_goals simp only [restoreVars, hx]
-        all_goals simp only [lookup_filter_ite, lookup_set_ite]
+        all_goals simp -implicitDefEqProofs only [restoreVars, hx]
+        all_goals simp -implicitDefEqProofs only [lookup_filter_ite, lookup_set_ite]
         all_goals simp [hr, hm', blockMarker]
     let E0 : Env := [("groups", Value.ref "Hash" L), ("%block", Value.bool true), ("recv", Value.ref "Array" b)]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.hash [] .nil 0], frames := st.frames } :=
       ⟨by simp [groupHeap, groupEntries, uniqByL, uniqByAcc], rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hr, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact arrGet_append_left ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0, L] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0, L] at h
     rw [h]
     simp [bindO, hr, hsh, hso, hsf, List.take_of_length_le, L]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1725,7 +1725,7 @@ theorem grep_call (ms : Methods) (hf : ms.find? "__enum_grep" = some EnumerableD
       have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p ++ [xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_last]
       have hfp := filter_take_succ' p xs hi
       cases hp : (g xs[i]).truthy <;>
         simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, hy1, hpt1, hg, hp, hpY,
@@ -1733,16 +1733,16 @@ theorem grep_call (ms : Methods) (hf : ms.find? "__enum_grep" = some EnumerableD
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_⟩ <;>
         first
         | (dsimp only; rw [hfp]; simp [p, hp]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
         | trace_state
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1798,7 +1798,7 @@ theorem grep_blk_call (ms : Methods) (hn : ms.find? (blockName "__enum_grep") = 
       have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [q xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q ++ [q xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_last]
       have hfp : (((xs.take (i + 1)).filter p).map q) = (((xs.take i).filter p).map q) ++
           (if p xs[i] then [q xs[i]] else []) := by
         rw [filter_take_succ' p xs hi, List.map_append]; by_cases h : p xs[i] <;> simp [h]
@@ -1808,17 +1808,17 @@ theorem grep_blk_call (ms : Methods) (hn : ms.find? (blockName "__enum_grep") = 
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
         first
         | (dsimp only; rw [hfp]; simp [p, hp]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
         | trace_state
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1865,7 +1865,7 @@ theorem grep_v_call (ms : Methods) (hf : ms.find? "__enum_grep_v" = some Enumera
       have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr ((xs.take i).filter p ++ [xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_last]
       have hfp := filter_take_succ' p xs hi
       cases hp : (g xs[i]).truthy <;>
         simp [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_self, hy1, hpt1, hg, hp, hpY,
@@ -1873,16 +1873,16 @@ theorem grep_v_call (ms : Methods) (hf : ms.find? "__enum_grep_v" = some Enumera
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_⟩ <;>
         first
         | (dsimp only; rw [hfp]; simp [p, hp]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
         | trace_state
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -1938,7 +1938,7 @@ theorem grep_v_blk_call (ms : Methods) (hn : ms.find? (blockName "__enum_grep_v"
       have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [q xs[i]] c
           ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q)], st.frames⟩ =
           (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ [.arr (((xs.take i).filter p).map q ++ [q xs[i]])], st.frames⟩) := by
-        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp only [St.setHeap, H, set_last]
+        intro E; rw [dispatch_array, arr_shovel_run rfl (arrGet_last _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, set_last]
       have hfp : (((xs.take (i + 1)).filter p).map q) = (((xs.take i).filter p).map q) ++
           (if p xs[i] then [q xs[i]] else []) := by
         rw [filter_take_succ' p xs hi, List.map_append]; by_cases h : p xs[i] <;> simp [h]
@@ -1948,17 +1948,17 @@ theorem grep_v_blk_call (ms : Methods) (hn : ms.find? (blockName "__enum_grep_v"
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩ <;>
         first
         | (dsimp only; rw [hfp]; simp [p, hp]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
-        | (dsimp only; simp only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hy]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [hpt]; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp; done)
+        | (dsimp only; simp -implicitDefEqProofs only [restoreVars, hx, lookup_filter_ite, lookup_set_ite]; simp [blockMarker] at hm ⊢; exact hm)
         | trace_state
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by show arrGet _ b = _; rw [hI.1]; simpa [arrGet, List.getElem?_append_left hbl] using ha) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -2023,7 +2023,7 @@ theorem mmPick_fold (ns : List Int) (a b : Int) :
   induction ns generalizing a b with
   | nil => rfl
   | cons n ns ih =>
-    simp only [List.foldl_cons, mmPick]
+    simp -implicitDefEqProofs only [List.foldl_cons, mmPick]
     rw [show (if n < a then n else a) = min a n by split <;> omega,
       show (if b < n then n else b) = max b n by split <;> omega, ih]
 
@@ -2058,7 +2058,7 @@ theorem minmax_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some Enumera
       have hi' : i < ns.length := by omega
       have hxi : xs[i] = .int ns[i] := by simp [xs, ints]
       have hP1 : P (i + 1) = mmPick (P i) ns[i] := by
-        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi', Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi', Option.toList_some, List.foldl_append]; rfl
       have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
       rw [hxi]
       cases hp : P i with
@@ -2066,7 +2066,7 @@ theorem minmax_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some Enumera
         rw [hp] at hb hk hfd
         simp (config := {maxSteps := 2000000}) [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_ite, hfd, handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPick] <;> simp
+          simp -implicitDefEqProofs only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPick] <;> simp
       | some e =>
         obtain ⟨mn, mx⟩ := e
         rw [hp] at hb hk hfd
@@ -2074,24 +2074,24 @@ theorem minmax_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some Enumera
         simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_ite,
           hfd, handleO, excO, hb, hk, dispatch_cmp _ (.int ns[i]) (.int mn) rfl, dispatch_cmp _ (.int ns[i]) (.int mx) rfl,
           spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, evalBinOp_gt, lit_run]
-        simp only [cmpI_neg, cmpI_pos]
-        by_cases h1 : ns[i] < mn <;> by_cases h2 : mx < ns[i] <;> simp only [h1, h2, ite_true, ite_false] <;>
+        simp -implicitDefEqProofs only [cmpI_neg, cmpI_pos]
+        by_cases h1 : ns[i] < mn <;> by_cases h2 : mx < ns[i] <;> simp -implicitDefEqProofs only [h1, h2, ite_true, ite_false] <;>
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPick] <;>
+          simp -implicitDefEqProofs only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPick] <;>
           simp [h1, h2, hb, hk, hfd]
     let E0 : Env := [("found", Value.bool false), ("max", Value.nil), ("min", Value.nil), ("recv", Value.ref "Array" b)]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hb, hk, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep (by rw [hlen]; exact hfuel) h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     have hfin : P xs.length = (match ns with | [] => none | n :: r => some (r.foldl min n, r.foldl max n)) := by
-      simp only [P, hlen, List.take_length]
+      simp -implicitDefEqProofs only [P, hlen, List.take_length]
       cases ns with
       | nil => rfl
-      | cons n r => simp only [List.foldl_cons, mmPick]; exact mmPick_fold r n n
+      | cons n r => simp -implicitDefEqProofs only [List.foldl_cons, mmPick]; exact mmPick_fold r n n
     rw [hfin] at hb hk
     clear hstep h
     cases ns <;> simp [bindO, hb, hk, hsh, hso, hsf, arrLit, allocO, intsMin, intsMax]
@@ -2118,7 +2118,7 @@ theorem mmPickS_fold (ss : List String) (a b : String) :
       ss.foldl (fun m t => if strBefore m t then t else m) b) := by
   induction ss generalizing a b with
   | nil => rfl
-  | cons s ss ih => simp only [List.foldl_cons, mmPickS]; exact ih _ _
+  | cons s ss ih => simp -implicitDefEqProofs only [List.foldl_cons, mmPickS]; exact ih _ _
 
 set_option maxHeartbeats 20000000 in
 theorem minmax_strs_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some EnumerableDefs.«__enum_minmax») {k b : Nat}
@@ -2152,7 +2152,7 @@ theorem minmax_strs_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some En
       have hi' : i < ns.length := by omega
       have hxi : xs[i] = .str ns[i] := by simp [xs, strVals]
       have hP1 : P (i + 1) = mmPickS (P i) ns[i] := by
-        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi', Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi', Option.toList_some, List.foldl_append]; rfl
       have hni : ∀ (h : Heap) (n : String), isAVH h (.str n) "NilClass" = false := fun _ _ => rfl
       rw [hxi]
       cases hp : P i with
@@ -2160,7 +2160,7 @@ theorem minmax_strs_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some En
         rw [hp] at hb hk hfd
         simp (config := {maxSteps := 2000000}) [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_ite, hfd, handleO, excO]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPickS] <;> simp
+          simp -implicitDefEqProofs only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPickS] <;> simp
       | some e =>
         obtain ⟨mn, mx⟩ := e
         rw [hp] at hb hk hfd
@@ -2168,22 +2168,22 @@ theorem minmax_strs_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some En
         simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_ite,
           hfd, handleO, excO, hb, hk, dispatch_cmp _ (.str ns[i]) (.str mn) rfl, dispatch_cmp _ (.str ns[i]) (.str mx) rfl,
           spaceship, isAM_run, hni, binop, binopO, evalBinOp_lt, evalBinOp_gt, lit_run]
-        simp only [← charsCmp_swap]
-        by_cases h1 : charsCmp ns[i].toList mn.toList < 0 <;> by_cases h2 : charsCmp mx.toList ns[i].toList < 0 <;> simp only [h1, h2, ite_true, ite_false] <;>
+        simp -implicitDefEqProofs only [← charsCmp_swap]
+        by_cases h1 : charsCmp ns[i].toList mn.toList < 0 <;> by_cases h2 : charsCmp mx.toList ns[i].toList < 0 <;> simp -implicitDefEqProofs only [h1, h2, ite_true, ite_false] <;>
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPickS] <;>
+          simp -implicitDefEqProofs only [restoreVars, hx, hcv, lookup_filter_ite, lookup_set_ite, hP1, hp, mmPickS] <;>
           simp [h1, h2, hb, hk, hfd, strBefore]
     let E0 : Env := [("found", Value.bool false), ("max", Value.nil), ("min", Value.nil), ("recv", Value.ref "Array" b)]
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap, frames := st.frames } :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hb, hk, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep (by rw [hlen]; exact hfuel) h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     have hfin : P xs.length = some (ss.foldl (fun m t => if strBefore t m then t else m) s0,
         ss.foldl (fun m t => if strBefore m t then t else m) s0) := by
-      simp only [P, hlen, List.take_length, ns, List.foldl_cons, mmPickS]; exact mmPickS_fold ss s0 s0
+      simp -implicitDefEqProofs only [P, hlen, List.take_length, ns, List.foldl_cons, mmPickS]; exact mmPickS_fold ss s0 s0
     rw [hfin] at hb hk
     clear hstep h
     simp [bindO, hb, hk, hsh, hso, hsf, arrLit, allocO, strsMin, strsMax]
@@ -2272,12 +2272,12 @@ theorem minmax_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_minmax_b
       have hq' : ∀ e, ub [xs[i]] ⟨e, st.out, st.heap, st.frames⟩ = (.ok (.int (kf xs[i])), ⟨e, st.out, st.heap, st.frames⟩) :=
         fun e => hq _ hxi _ rfl rfl
       have hP1 : P (i + 1) = byPick (fun a b => decide (a < b)) kf (P i) xs[i] := by
-        simp only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [P]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
       have hQ1 : Q (i + 1) = byPick (fun a b => decide (b < a)) kf (Q i) xs[i] := by
-        simp only [Q]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
+        simp -implicitDefEqProofs only [Q]; rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append]; rfl
       have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
       have hpq := hPQ i
-      simp only [blockMarker] at hm
+      simp -implicitDefEqProofs only [blockMarker] at hm
       cases hp : P i with
       | none =>
         have hq0 : Q i = none := by cases hqq : Q i <;> simp_all
@@ -2285,7 +2285,7 @@ theorem minmax_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_minmax_b
         simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
           hfd, hm, handleO, excO, blockMarker]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hQ1, hp, hq0, byPick] <;> simp [hm, blockMarker]
+          simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hQ1, hp, hq0, byPick] <;> simp [hm, blockMarker]
       | some e =>
         obtain ⟨bb, bk⟩ := e
         obtain ⟨⟨cc, ck⟩, hq0⟩ : ∃ e2, Q i = some e2 := by cases hqq : Q i <;> simp_all
@@ -2294,10 +2294,10 @@ theorem minmax_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_minmax_b
         simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
           hfd, hm, handleO, excO, hk, hk2, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, dispatch_cmp _ (.int (kf xs[i])) (.int ck) rfl,
           spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, evalBinOp_gt, lit_run, blockMarker]
-        simp only [cmpI_neg, cmpI_pos]
-        by_cases h1 : kf xs[i] < bk <;> by_cases h2 : ck < kf xs[i] <;> simp only [h1, h2, ite_true, ite_false] <;>
+        simp -implicitDefEqProofs only [cmpI_neg, cmpI_pos]
+        by_cases h1 : kf xs[i] < bk <;> by_cases h2 : ck < kf xs[i] <;> simp -implicitDefEqProofs only [h1, h2, ite_true, ite_false] <;>
           refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          simp only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hQ1, hp, hq0, byPick] <;>
+          simp -implicitDefEqProofs only [restoreVars, hx, hkey, hcv, lookup_filter_ite, lookup_set_ite, hP1, hQ1, hp, hq0, byPick] <;>
           simp [hm, h1, h2, hb, hk, hb2, hk2, hfd, blockMarker]
     let E0 : Env := [("found", Value.bool false), ("max_key", Value.nil), ("min_key", Value.nil), ("max", Value.nil),
       ("min", Value.nil), ("%block", Value.bool true), ("recv", Value.ref "Array" b)]
@@ -2306,8 +2306,8 @@ theorem minmax_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_minmax_b
     obtain ⟨s', h, hsh, hso, hsf, hb, -, hb2, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
     clear hstep
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hb, hb2, hsh, hso, hsf, List.take_of_length_le, P, Q, byVal, arrLit, allocO]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
@@ -2327,7 +2327,7 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
         { st with heap := st.heap ++ [.arr [byVal (fun a b => decide (a < b)) kf xs, byVal (fun a b => decide (b < a)) kf xs]] }) := by
   obtain ⟨h1, h2, h3⟩ := hms
   rw [table_succ]
-  simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
+  simp -implicitDefEqProofs only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrMinmaxBy, invokeBuiltinO, invokeBlockO, Methods.find?]
   simp [enumrWrapM, enumrWrapNames, methodKey, List.find?, enumMinmaxByM, enumMinmaxByE, enumSeqs, minmaxByUpdE,
     enumMethod, withHomeO, catchRetO, enumEachE,
@@ -2338,7 +2338,7 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
           ((cmpClassE "Array" (Expr.var enumQ)).hasProcRet || (cmpReprE "Array" (Expr.var enumP)).hasProcRet ||
             ((cmpClassE "Array" (Expr.var enumQ)).hasProcRet || (cmpReprE "Array" (Expr.var enumT)).hasProcRet))) = false := by
     decide
-  simp only [hpr]
+  simp -implicitDefEqProofs only [hpr]
   generalize hB : Expr.seq (Expr.assign enumF (Expr.bool true)) _ = B
   simp [denote, rubym, blockGivenM_run, List.lookup, blockMarker]
   let P : Nat → Option (Value × Int) := fun i => (xs.take i).foldl (byPick (fun a b => decide (a < b)) kf) none
@@ -2377,17 +2377,17 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
           hh, hm, handleO, excO, enumX, enumY, cmpVar, enumL, enumQ, denote, denoteArgs_cons, denoteArgs_nil, blockMarker,
           enumW, enumK, enumJ, enumP, enumT]
         refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, rfl, ?_, ?_, ?_, ?_, Or.inr ⟨i, hi, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩ <;>
-          simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite] <;> simp [hm, hf, hmn, hp, hmx, ht]
+          simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite] <;> simp [hm, hf, hmn, hp, hmx, ht]
       · have hP2 : P (j + 1 + 1) = byPick (fun a b => decide (a < b)) kf (P j)
             (if kf xs[j + 1] < kf xs[j] then xs[j + 1] else xs[j]) := by
           rw [← byPick_pair_min]
-          simp only [P]
+          simp -implicitDefEqProofs only [P]
           rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append,
             List.take_add_one, List.getElem?_eq_getElem hj, Option.toList_some, List.foldl_append]; rfl
         have hQ2 : Q (j + 1 + 1) = byPick (fun a b => decide (b < a)) kf (Q j)
             (if kf xs[j] < kf xs[j + 1] then xs[j + 1] else xs[j]) := by
           rw [← byPick_pair_max]
-          simp only [Q]
+          simp -implicitDefEqProofs only [Q]
           rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, List.foldl_append,
             List.take_add_one, List.getElem?_eq_getElem hj, Option.toList_some, List.foldl_append]; rfl
         have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
@@ -2402,24 +2402,24 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
             enumW, enumK, enumJ, enumP, enumT, hl, hqq, hf,
             dispatch_cmp _ (.int (kf xs[j])) (.int (kf xs[j + 1])) rfl, spaceship_int, isAM_run, hni,
             binop, binopO, evalBinOp_lt, evalBinOp_eq, lit_run]
-          simp only [cmpI_zero, cmpI_neg]
+          simp -implicitDefEqProofs only [cmpI_zero, cmpI_neg]
           by_cases h1 : kf xs[j] = kf xs[j + 1]
           · have h2 : ¬ kf xs[j + 1] < kf xs[j] := by omega
             have h3 : ¬ kf xs[j] < kf xs[j + 1] := by omega
-            simp only [h1, ite_true]
+            simp -implicitDefEqProofs only [h1, ite_true]
             refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, Or.inl ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩ <;>
-              simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h3] <;>
+              simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h3] <;>
               simp [hm, h1]
           · by_cases h4 : kf xs[j] < kf xs[j + 1]
             · have h2 : ¬ kf xs[j + 1] < kf xs[j] := by omega
-              simp only [h1, h4, ite_true, ite_false]
+              simp -implicitDefEqProofs only [h1, h4, ite_true, ite_false]
               refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, Or.inl ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩ <;>
-                simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h4] <;>
+                simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h4] <;>
                 simp [hm]
             · have h2 : kf xs[j + 1] < kf xs[j] := by omega
-              simp only [h1, h4, ite_false]
+              simp -implicitDefEqProofs only [h1, h4, ite_false]
               refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, Or.inl ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩ <;>
-                simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h4] <;>
+                simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h4] <;>
                 simp [hm]
         | some e =>
           obtain ⟨bb, bk⟩ := e
@@ -2433,16 +2433,16 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
             dispatch_cmp _ (.int (kf xs[j + 1])) (.int bk) rfl, dispatch_cmp _ (.int (kf xs[j])) (.int ck) rfl,
             dispatch_cmp _ (.int (kf xs[j + 1])) (.int ck) rfl, spaceship_int, isAM_run, hni,
             binop, binopO, evalBinOp_lt, evalBinOp_gt, evalBinOp_eq, lit_run]
-          simp only [cmpI_zero, cmpI_neg, cmpI_pos]
+          simp -implicitDefEqProofs only [cmpI_zero, cmpI_neg, cmpI_pos]
           by_cases h1 : kf xs[j] = kf xs[j + 1] <;> by_cases h4 : kf xs[j] < kf xs[j + 1] <;>
             by_cases a1 : kf xs[j] < bk <;> by_cases a2 : kf xs[j + 1] < bk <;>
             by_cases a3 : ck < kf xs[j] <;> by_cases a4 : ck < kf xs[j + 1] <;>
             first
             | (exfalso; omega)
             | (have h2 : (kf xs[j + 1] < kf xs[j]) ↔ ¬ (kf xs[j] = kf xs[j + 1] ∨ kf xs[j] < kf xs[j + 1]) := by omega
-               simp only [h1, h4, a1, a2, a3, a4, ite_true, ite_false]
+               simp -implicitDefEqProofs only [h1, h4, a1, a2, a3, a4, ite_true, ite_false]
                refine ⟨_, _, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, Or.inl ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩ <;>
-                 simp only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h1, h4] <;>
+                 simp -implicitDefEqProofs only [restoreVars, hx, hy, hcv, lookup_filter_ite, lookup_set_ite, hP2, hQ2, hpj, hq0, byPick, h2, h1, h4] <;>
                  simp [hm, h1, a1, a2, a3, a4, hmn, hmx, hp, ht, hf])
     let E0 : Env := [("%h", Value.bool false), ("%o", Value.nil), ("%m", Value.nil), ("%f", Value.bool true),
       ("%block", Value.bool true), ("self", Value.ref "Array" b)]
@@ -2451,13 +2451,13 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
     obtain ⟨s', h, hsh, hso, hsf, -, -, -, -, hcase⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by rw [hI.1]; exact ha) hstep hfuel h0
     clear hstep
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     have hni : ∀ (h : Heap) (n : Int), isAVH h (.int n) "NilClass" = false := fun _ _ => rfl
     have hii : ∀ (h : Heap) (n : Int), isAVH h (.int n) "Integer" = true := fun _ _ => rfl
     rcases hcase with ⟨hh, hf, hmn, hp, hmx, ht⟩ | ⟨j, hj, hn, hh, hl, hqq, hf, hmn, hp, hmx, ht⟩
-    · simp only [P, Q, List.take_length] at hmn hmx
+    · simp -implicitDefEqProofs only [P, Q, List.take_length] at hmn hmx
       simp [bindO, hh, hmn, hmx, hsh, hso, hsf, byVal, arrLit, allocO, denote, rubym, var, Env.lookup,
         denoteArgs_cons, denoteArgs_nil]
     · have hPn : P xs.length = byPick (fun a b => decide (a < b)) kf (P j) xs[j] := by
@@ -2493,7 +2493,7 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
           denoteArgs_cons, denoteArgs_nil, enumP, enumT, enumQ, enumL, cmpVar,
           dispatch_cmp _ (.int (kf xs[j])) (.int bk) rfl, dispatch_cmp _ (.int (kf xs[j])) (.int ck) rfl, spaceship_int,
           hni, evalBinOp_lt, evalBinOp_gt]
-        simp only [cmpI_neg, cmpI_pos]
+        simp -implicitDefEqProofs only [cmpI_neg, cmpI_pos]
         by_cases a1 : kf xs[j] < bk <;> by_cases a3 : ck < kf xs[j] <;> simp [a1, a3, byPick, hmn, hmx, List.lookup, hq0, lookup_filter_keep]
   obtain ⟨S, h1, h2, h3, h4⟩ := key
   rw [h1]; cases st; simp_all
@@ -2557,7 +2557,7 @@ theorem flat_map_grow_call (ms : Methods) (hn : ms.find? (blockName "__enum_flat
       have hA : ((xs.map pc).take (i + 1)).flatten = F ++ pc xs[i] := by
         rw [← hF, take_succ_snoc (by simpa using hi), List.flatten_append]; simp
       have hB' : ((xs.take (i + 1)).map ext).flatten = Ei ++ ext xs[i] := by
-        rw [← hE, take_succ_snoc hi]; simp only [List.map_append, List.flatten_append, List.map_cons, List.map_nil,
+        rw [← hE, take_succ_snoc hi]; simp -implicitDefEqProofs only [List.map_append, List.flatten_append, List.map_cons, List.map_nil,
           List.flatten_cons, List.flatten_nil, List.append_nil]
       have hP : (∃ a, q xs[i] L = .ref "Array" a ∧ a ≠ H ∧
             arrGet (st.heap ++ [.arr F] ++ (Ei ++ ext xs[i])) a = some (pc xs[i])) ∨
@@ -2573,7 +2573,7 @@ theorem flat_map_grow_call (ms : Methods) (hn : ms.find? (blockName "__enum_flat
       · have hpC : ∀ E, dispatch (table ms k) (.ref "Array" H) "concat" [.ref "Array" a] c ⟨E, st.out, st.heap ++ HeapObj.arr F :: (Ei ++ ext xs[i]), st.frames⟩ =
             (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ HeapObj.arr (F ++ pc xs[i]) :: (Ei ++ ext xs[i]), st.frames⟩) := by
           intro E; rw [cons_eq_mid st.heap _ (.arr F), cons_eq_mid st.heap _ (.arr (F ++ pc xs[i]))]
-          rw [dispatch_array, arr_concat_run (arrGet_mid _ _ _) hya']; simp only [St.setHeap, H, heap_set_mid]
+          rw [dispatch_array, arr_concat_run (arrGet_mid _ _ _) hya']; simp -implicitDefEqProofs only [St.setHeap, H, heap_set_mid]
         rw [hqa] at hq' hy1
         have hisa : ∀ h : Heap, isAVH h (.ref "Array" a) "Array" = true := fun h => by
           rw [isAVH_reserved h _ (by decide)]; rfl
@@ -2581,26 +2581,26 @@ theorem flat_map_grow_call (ms : Methods) (hn : ms.find? (blockName "__enum_flat
           hy1, hpC, handleO, excO, isAM_run, hisa]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩
         · rw [hA, hB']; simp
-        all_goals (simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [hy]; try (simp [blockMarker] at hm ⊢; exact hm))
+        all_goals (simp -implicitDefEqProofs only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [hy]; try (simp [blockMarker] at hm ⊢; exact hm))
       · have hisa : ∀ h : Heap, isAVH h (q xs[i] L) "Array" = false := fun h => by
           rw [isAVH_reserved h _ (by decide)]; exact hna
         have hpY : ∀ E, dispatch (table ms k) (.ref "Array" H) "<<" [q xs[i] L] c
             ⟨E, st.out, st.heap ++ HeapObj.arr F :: (Ei ++ ext xs[i]), st.frames⟩ =
             (.ok (.ref "Array" H), ⟨E, st.out, st.heap ++ HeapObj.arr (F ++ [q xs[i] L]) :: (Ei ++ ext xs[i]), st.frames⟩) := by
           intro E; rw [cons_eq_mid st.heap _ (.arr F), cons_eq_mid st.heap _ (.arr (F ++ [q xs[i] L]))]
-          rw [dispatch_array, arr_shovel_run rfl (arrGet_mid _ _ _)]; simp only [St.setHeap, H, heap_set_mid]
+          rw [dispatch_array, arr_shovel_run rfl (arrGet_mid _ _ _)]; simp -implicitDefEqProofs only [St.setHeap, H, heap_set_mid]
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self,
           hy1, hpY, handleO, excO, isAM_run, hisa]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩
         · rw [hA, hB', hpc]; simp
-        all_goals (simp only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [hy]; try (simp [blockMarker] at hm ⊢; exact hm))
+        all_goals (simp -implicitDefEqProofs only [restoreVars, hx, hv, lookup_filter_ite, lookup_set_ite]; simp [hy]; try (simp [blockMarker] at hm ⊢; exact hm))
     have h0 : I 0 { env := E0, out := st.out, heap := st.heap ++ [.arr []], frames := st.frames } :=
       ⟨by simp, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨s', h, hsh, hso, hsf, hy, -⟩ :=
       each_arr_inv_of_stops (mode := c.mode) I (fun i s hI => by
         show arrGet _ b = _; rw [hI.1, List.append_assoc]; exact arrGet_append_list ha _) hstep hfuel h0
-    simp only [Block.run] at h ⊢
-    simp only [E0] at h
+    simp -implicitDefEqProofs only [Block.run] at h ⊢
+    simp -implicitDefEqProofs only [E0] at h
     rw [h]
     simp [bindO, hy, hsh, hso, hsf, List.take_of_length_le, H]
   obtain ⟨S, h1, h2, h3, h4⟩ := key

@@ -43,13 +43,13 @@ def errMs : Methods :=
 
 theorem errMs_free : EnumrFree errMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem errMs_nodef (f : String)
     (hf : f ∈ ["Range#each", "Enumerator#reverse_each", "Enumerator#reverse_each&", "Enumerator#%restartable", "%loop&"]) :
     NoDef errMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl <;>
     exact ⟨by with_unfolding_all rfl, by with_unfolding_all rfl, by with_unfolding_all rfl⟩
 
@@ -102,8 +102,8 @@ theorem range_rev3_mk {k : Nat} {lo hi : Int} {c : Ctx} {st : St} :
 theorem revIter3_range_get (lo hi : Int) (i : Nat) (hi' : i < (revIter (2 + 1) (rangeVals lo hi false)).length) :
     (revIter (2 + 1) (rangeVals lo hi false))[i] = .int (lo + ((rangeLen lo hi false - 1 - i : Nat) : Int)) := by
   have hl : i < rangeLen lo hi false := by simpa using hi'
-  simp only [revIter_eq, show ((2 + 1) % 2 = 0) = False from by decide, ite_false, List.getElem_reverse, rangeVals_getElem]
-  simp only [rangeVals_length]
+  simp -implicitDefEqProofs only [revIter_eq, show ((2 + 1) % 2 = 0) = False from by decide, ite_false, List.getElem_reverse, rangeVals_getElem]
+  simp -implicitDefEqProofs only [rangeVals_length]
 
 /-- **`rrev3_count` の仕様**: `rrev3_count(lo, hi)` は、`(lo..hi).each.reverse_each.reverse_each.reverse_each` の Enumerator を `next`
 で最後まで回した回数（Range の長さ `rangeLen lo hi false`）を返す。出力は変えない。
@@ -148,7 +148,7 @@ theorem rrev3_count_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
       have hadd : Fits c.mode ((i : Int) + 1) := by have := hfits (i + 1) (by omega); simpa using this
       have h1 : Fits c.mode 1 := by have := hfits 1 (by omega); simpa using this
       refine ⟨.int ((i : Int) + 1), { s1 with env := s1.env.set "cnt" (.int ((i : Int) + 1)) }, ?_, ?_, ?_⟩
-      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+      · simp -implicitDefEqProofs only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
         simp [binop, binopO, evalBinOp_add hadd, assign_run, liftE, he1, hsc, lit_run h1]
       · simp [hf1, hsf]
       · refine ⟨by omega, by simp [ho1, hso], ?_, ?_, by simpa using hE1, ?_⟩
@@ -159,7 +159,7 @@ theorem rrev3_count_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
       obtain ⟨t, res, s1, hnext, he1, ho1, hf1, -⟩ := revS_next_end (k := k) (m := 2) (s := .range lo hi false) (st := s') trivial errMs_free
         (errMs_nodef _ (by simp)) (errMs_nodef _ (by simp)) hE (by omega) hch' (by simp; omega) hfuel' hmode'
       refine ⟨"iteration reached an end", res, s1, ?_, hf1.trans hsf, ?_⟩
-      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+      · simp -implicitDefEqProofs only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
         rfl
       · have hnl : i = L := by omega
         subst hnl
@@ -173,18 +173,18 @@ theorem rrev3_count_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
   have hb : denote T EnumeratorRevSrcNextSpec.«rrev3_count».body c
       { st with env := ["lo", "hi"].zip [Value.int lo, Value.int hi] } = (.ok (.int L), sF) := by
     rw [EnumeratorRevSrcNextSpec.Code.«rrev3_count_eq»]
-    simp only [EnumeratorRevSrcNextSpec.Code.«rrev3_count», RubyM.bind_run, var_run, bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [EnumeratorRevSrcNextSpec.Code.«rrev3_count», RubyM.bind_run, var_run, bindO_ok, assign_run]
     have hz : (["lo", "hi"].zip [Value.int lo, Value.int hi]) = E1 := rfl
     rw [hz]
-    simp only [show Env.lookup E1 "lo" = .int lo from rfl, show Env.lookup E1 "hi" = .int hi from rfl, rangeM_run, bindO_ok]
+    simp -implicitDefEqProofs only [show Env.lookup E1 "lo" = .int lo from rfl, show Env.lookup E1 "hi" = .int hi from rfl, rangeM_run, bindO_ok]
     erw [hmk1]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk2]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk3]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk4]
-    simp only [bindO_ok, lit_run hz0]
+    simp -implicitDefEqProofs only [bindO_ok, lit_run hz0]
     have hloop' : callBlockM T "%loop" [] (blockM [] [] BODY) c S4 = (.ok .nil, sF) := hloop
     rw [hloop']
     simp [hQn]
@@ -241,7 +241,7 @@ theorem rrev3_last_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
       rw [hv] at hnext
       refine ⟨.int (lo + ((L - (i + 1) : Nat) : Int)),
         { s1 with env := s1.env.set "x" (.int (lo + ((L - (i + 1) : Nat) : Int))) }, ?_, ?_, ?_⟩
-      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+      · simp -implicitDefEqProofs only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
         simp [assign_run, he1]
       · simp [hf1, hsf]
       · refine ⟨by omega, by simp [ho1, hso], ?_, ?_, by simpa using hE1, ?_⟩
@@ -252,7 +252,7 @@ theorem rrev3_last_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
       obtain ⟨t, res, s1, hnext, he1, ho1, hf1, -⟩ := revS_next_end (k := k) (m := 2) (s := .range lo hi false) (st := s') trivial errMs_free
         (errMs_nodef _ (by simp)) (errMs_nodef _ (by simp)) hE (by omega) hch' (by simp; omega) hfuel' hmode'
       refine ⟨"iteration reached an end", res, s1, ?_, hf1.trans hsf, ?_⟩
-      · simp only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
+      · simp -implicitDefEqProofs only [BODY, RubyM.bind_run, var_run, bindO_ok, hse, hdispE, hnext]
         rfl
       · have hnl : i = L := by omega
         subst hnl
@@ -265,18 +265,18 @@ theorem rrev3_last_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
   have hb : denote T EnumeratorRevSrcNextSpec.«rrev3_last».body c
       { st with env := ["lo", "hi"].zip [Value.int lo, Value.int hi] } = (.ok (lastOf lo L L), sF) := by
     rw [EnumeratorRevSrcNextSpec.Code.«rrev3_last_eq»]
-    simp only [EnumeratorRevSrcNextSpec.Code.«rrev3_last», RubyM.bind_run, var_run, bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [EnumeratorRevSrcNextSpec.Code.«rrev3_last», RubyM.bind_run, var_run, bindO_ok, assign_run]
     have hz : (["lo", "hi"].zip [Value.int lo, Value.int hi]) = E1 := rfl
     rw [hz]
-    simp only [show Env.lookup E1 "lo" = .int lo from rfl, show Env.lookup E1 "hi" = .int hi from rfl, rangeM_run, bindO_ok]
+    simp -implicitDefEqProofs only [show Env.lookup E1 "lo" = .int lo from rfl, show Env.lookup E1 "hi" = .int hi from rfl, rangeM_run, bindO_ok]
     erw [hmk1]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk2]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk3]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     erw [hmk4]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     have hloop' : callBlockM T "%loop" [] (blockM [] [] BODY) c S4 = (.ok .nil, sF) := hloop
     rw [hloop']
     simp [hQn]
@@ -319,37 +319,37 @@ theorem arev2_wsum_call (k p : Nat) (zs : List Int) (c : Ctx) (st : St)
         (.ok (.int (ewiSumTo ws L)), S2) ∧ S2.out = st.out := by
     rw [EnumeratorRevSrcNextSpec.Code.«arev2_wsum_eq»]
     let Et : Nat → Env := fun j => [("t", .int (ewiSumTo ws j)), ("a", Value.ref "Array" p)]
-    simp only [EnumeratorRevSrcNextSpec.Code.«arev2_wsum», RubyM.bind_run, var_run]
-    simp only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [EnumeratorRevSrcNextSpec.Code.«arev2_wsum», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
     have hEt0 : Env.set ([("a", Value.ref "Array" p)] : Env) "t" (Value.int 0) = Et 0 := by
       simp [Et, Env.set, ewiSumTo]
-    simp only [List.zip, List.zipWith]
-    simp only [hEt0]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [hEt0]
     let S0 : St := { st with env := Et 0 }
     have ha : (Et 0).lookup "a" = .ref "Array" p := by simp [Et, Env.lookup, List.lookup]
-    simp only [ha]
+    simp -implicitDefEqProofs only [ha]
     obtain ⟨fs1, heach, hA⟩ := arr_each_enumr (ms := errMs) (k := k + 7) (b := p) (c := c) (st := S0) errMs_free
     erw [heach]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     obtain ⟨fs2, hrev, hf2, hr2, hm2, -⟩ := enumr_reverse_each_enumr (ms := errMs) (k := k + 7) (b := n0) (c := c)
       (st := { S0 with heap := H1 }) errMs_free (errMs_nodef _ (by simp))
     erw [hrev]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     let d1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     obtain ⟨fs3, hrev2, hf3, hr3, hm3, -⟩ := enumr_reverse_each_enumr (ms := errMs) (k := k + 7) (b := d1) (c := c)
       (st := { S0 with heap := H2 }) errMs_free (errMs_nodef _ (by simp))
     erw [hrev2]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each_with_index") = "Enumerator#each_with_index" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each_with_index") = "Enumerator#each_with_index" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let d := H2.length
     let H3 : Heap := H2 ++ [.fields fs3]
     have hH3 : H2 ++ [HeapObj.fields fs3] = H3 := rfl
-    simp only [show List.length H2 = d from rfl, hH3]
+    simp -implicitDefEqProofs only [show List.length H2 = d from rfl, hH3]
     obtain ⟨fsA, hfA, hrA, hmA, -⟩ := hA
     have hchain1 : RevChainS H2 (.arr p) (zs.map .int) 1 d1 :=
       ⟨fs2, n0, by simp [d1, H1, n0], hf2, hr2, hm2, fsA, arrGet_lt hp, fieldsGet_append_list hfA _, hrA, hmA,
@@ -368,7 +368,7 @@ theorem arev2_wsum_call (k p : Nat) (zs : List Int) (c : Ctx) (st : St)
         intro i hil s v ⟨ho, hfr⟩ _ hR
         obtain ⟨hi', rfl⟩ := hR
         have hiL : i < ws.length := by simpa [hwl] using hil
-        have hv : (revIter 2 (zs.map Value.int))[i] = .int ws[i] := by simp only [hws, List.getElem_map]
+        have hv : (revIter 2 (zs.map Value.int))[i] = .int ws[i] := by simp -implicitDefEqProofs only [hws, List.getElem_map]
         rw [hv]
         let Ex : Env := ((Et i).set "x" (.int ws[i])).set "i" (.int i)
         have hbind : bindParams (Et i) ["x", "i"] (yieldArgs ["x", "i"] [Value.int ws[i], .int i] s.heap) = Ex := by
@@ -382,16 +382,16 @@ theorem arev2_wsum_call (k p : Nat) (zs : List Int) (c : Ctx) (st : St)
         obtain ⟨hfm, hfs⟩ := hfit i (by omega)
         have hgd : ws.getD i 0 = ws[i] := by simp [List.getD_eq_getElem?_getD, hiL]
         rw [show zs = ws from rfl, hgd] at hfm
-        simp only [show zs = ws from rfl, ewiSumTo, hgd] at hfs
+        simp -implicitDefEqProofs only [show zs = ws from rfl, ewiSumTo, hgd] at hfs
         simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlt, hlx, hli]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hfm]
-        simp only [liftE, bindO_ok]
+        simp -implicitDefEqProofs only [liftE, bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
-        simp only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_⟩
         show restoreVars (Et i) ["x", "i"] (Ex.set "t" _) :: st.frames = Et (i + 1) :: st.frames
         simp [restoreVars, Ex, Et, Env.set, List.filter, List.lookup, ewiSumTo, hiL])
-    simp only [List.length_map] at hcase
+    simp -implicitDefEqProofs only [List.length_map] at hcase
     rcases hcase with ⟨v', rfl, -, -, ho, hfr⟩ | ⟨e, -, hQ⟩
     · have hcb := callBlockO_ok (st := ⟨Et 0, st.out, H3, st.frames⟩) hrun hfr
       erw [hcb]

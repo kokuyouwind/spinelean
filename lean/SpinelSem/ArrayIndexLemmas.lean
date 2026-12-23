@@ -255,7 +255,7 @@ theorem arr_diff_run {mode : IntMode} {st : St} {a b : Nat} {xs ys : List Value}
       apply List.filter_congr
       intro x hxm
       rw [hm, keyNorm_of_ok (hx' x hxm)]
-    simp only [binopO, arrDiffO, ha, hb, hn, hl, hnan, hf]
+    simp only [binopO, arrDiffO, arrGetF, ha, hb, hn, hl, hnan, hf]
     simp
 
 /-- **配列どうしの `-`（`eql?` で比べる）**: 要素がどれも `eqlLike`（Integer・String・Symbol・nil・true・false・Float）で、
@@ -270,7 +270,7 @@ theorem arr_diff_eql_run {mode : IntMode} {st : St} {a b : Nat} {xs ys : List Va
   · subst hn
     have : xs.filter (fun _ => true) = xs := List.filter_eq_self.2 (by simp)
     simp [binopO, arrDiffO, ha, hb, this]
-  · simp only [binopO, arrDiffO, ha, hb, hn, hx, hy, hnan]
+  · simp only [binopO, arrDiffO, arrGetF, ha, hb, hn, hx, hy, hnan]
     simp
 
 /-- **Integer の配列どうしの `-`**: `a - b` は、`ms` にない `ns` の要素を順に並べた新しい配列。 -/

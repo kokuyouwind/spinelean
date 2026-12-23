@@ -107,7 +107,7 @@ theorem notify_unchanged (ms : Methods) (T : String) (o k : Nat) (xs : List Valu
   have hb : denote (table ms (k + 1)) (notifyM T).body c S0 = (.ok .nil, S0) := by
     rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
       Observable.Code.Observable.«notify_observers_eq»]
-    simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0]
+    simp -implicitDefEqProofs only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0]
     by_cases hd : (fs.any fun p => p.fst == "@observer_state") = true
     · simp [hd, hrd, hst]
     · simp [hd]
@@ -138,7 +138,7 @@ theorem lookup_truthy_any {fs : List (String × Value)} {x : String} (h : (Env.l
     by_cases hq : q.1 = x
     · simp [hq]
     · have hb : (x == q.1) = false := by simp [Ne.symm hq]
-      have : Env.lookup (q :: fs) x = Env.lookup fs x := by simp only [Env.lookup, List.lookup, hb]
+      have : Env.lookup (q :: fs) x = Env.lookup fs x := by simp -implicitDefEqProofs only [Env.lookup, List.lookup, hb]
       rw [this] at h
       simp [ih h]
 
@@ -214,9 +214,9 @@ theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value)
         (.ok v, { s1 with heap := h1.1, out := h1.2 }) := by
       rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨v, { s with heap := h1.1, out := h1.2 }, ?_, ?_⟩
-    · simp only [blk, Block.run, blockM, blockO]
+    · simp -implicitDefEqProofs only [blk, Block.run, blockM, blockO]
       simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
-      simp only [s1, E0, selfKey] at hdsp
+      simp -implicitDefEqProofs only [s1, E0, selfKey] at hdsp
       rw [hdsp]
       simp [handleO, excO, restoreVars, List.lookup]
     · refine ⟨hse, hsfr, hrest, ?_, ?_⟩
@@ -235,15 +235,15 @@ theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value)
   obtain ⟨he', hfr', hN', hg', -⟩ := hE2
   rw [List.drop_length] at hN'
   have hHO : (s'.heap, s'.out) = (H', O') := by cases hN'; rfl
-  simp only [Prod.mk.injEq] at hHO
+  simp -implicitDefEqProofs only [Prod.mk.injEq] at hHO
   obtain ⟨hH, hO⟩ := hHO
   have hsend : sendBlock (table ms (k + 1)) (.ref "Hash" p) "each" [] blk c S0 =
       (.ok (.ref "Hash" p), hashIterSet (· - 1) p s') := by
     rw [sendBlock_hash]; exact hE1
-  simp only [blk] at hsend
+  simp -implicitDefEqProofs only [blk] at hsend
   -- 最後の `@observer_state = false`
   have hpH : H'[p]? = some (.hash es dd (m + 1)) := by
-    rw [← hH]; simp only [hashGet] at hg'; split at hg' <;> simp_all
+    rw [← hH]; simp -implicitDefEqProofs only [hashGet] at hg'; split at hg' <;> simp_all
   have hop : o ≠ p := by
     intro hop; subst hop; simp [fieldsGet, hpH] at hfo
   have hfin : ivarSet "@observer_state" (.bool false) c (hashIterSet (· - 1) p s') =
@@ -253,15 +253,15 @@ theorem notify_changed (ms : Methods) (T : String) (o k : Nat) (xs : List Value)
     have hfg : fieldsGet (hashIterSet (· - 1) p s').heap o = some fs' := by
       simp [hashIterSet, hH, hpH, St.setHeap, fieldsGet, Ne.symm hop]
       simpa [fieldsGet] using hfo
-    simp only [ivarSet, ivarSetO, hcr, hfg]
+    simp -implicitDefEqProofs only [ivarSet, ivarSetO, hcr, hfg]
     simp [hashIterSet, hH, hpH, St.setHeap]
   have hb : denote (table ms (k + 1)) (notifyM T).body c S0 = (.ok (.bool false),
       { s' with heap := (H'.set p (.hash es dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
     rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
       Observable.Code.Observable.«notify_observers_eq»]
-    simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
+    simp -implicitDefEqProofs only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
       hd1, ite_true, hrd, htr1]
-    simp only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend, hfin]
+    simp -implicitDefEqProofs only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend, hfin]
     done
   have h := table_call_rest (k := k + 1) (r := "arg") (vs := .ref T o :: xs) hms rfl (by simp [notifyM]) hb (by rfl)
   rw [h]
@@ -317,8 +317,8 @@ theorem add_body_ins (ms : Methods) (T : String) (o k : Nat) (C f : String) (a :
         hashKeyLike, hashKeyOk, St.setHeap, hl']
   have htr1 : (Value.str "instance-variable").truthy = true := rfl
   have htr2 : (Value.bool true).truthy = true := rfl
-  simp only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
-  simp only [htr1, ite_true, RubyM.bind_run, RubyM.pure_run, bindO_ok, hvo, hvf, hrs, htr2, hrd, hst]
+  simp -implicitDefEqProofs only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
+  simp -implicitDefEqProofs only [htr1, ite_true, RubyM.bind_run, RubyM.pure_run, bindO_ok, hvo, hvf, hrs, htr2, hrd, hst]
 
 /-- `add_body_ins` の、まだ登録されていない（繰り返しの途中でない）とき: 組 `(o', :f)` を末尾に足す。 -/
 theorem add_body_peers (ms : Methods) (T : String) (o k : Nat) (C f : String) (a : Nat) (c : Ctx) (S : St)
@@ -398,7 +398,7 @@ theorem add_observer_default (ms : Methods) (T : String) (o k : Nat) (C : String
       { st with env := (addM T).params.zip [.ref T o, .ref C a] } =
       (.ok (.sym "update"), { S with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym "update")]) dd 0) }) := by
     rw [addM_defaults, denote_seq, denote_assign, denote_sym]
-    simp only [bindO_ok, Observable.Code.Observable.«add_observer_eq»]
+    simp -implicitDefEqProofs only [bindO_ok, Observable.Code.Observable.«add_observer_eq»]
     exact hb
   rw [table_call_opt hma (by simp [addM]) (by simp [addM, MethodDef.optOk]) hb' (by show ((addM T).withDefaults 2).body.hasProcRet = false; rw [addM_defaults]; decide)]
 
@@ -437,15 +437,15 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
     have hf0 : fieldsGet (st.heap ++ [HeapObj.hash [] .nil 0]) o = some fs := fieldsGet_append_list hfs _
     simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1]
   have hgo : (st.heap ++ [HeapObj.hash [] .nil 0])[o]? = some (.fields fs) := by
-    rw [List.getElem?_append_left hol]; simp only [fieldsGet] at hfs; split at hfs <;> simp_all
+    rw [List.getElem?_append_left hol]; simp -implicitDefEqProofs only [fieldsGet] at hfs; split at hfs <;> simp_all
   have hkc1 : hashObjKeyOk H1 C = true := by
-    simp only [H1]
+    simp -implicitDefEqProofs only [H1]
     rw [hashObjKeyOk_set (o' := .fields (Env.put fs "@observer_peers" (.ref "Hash" L))) hgo (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hkc
   have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S1 = (.ok (.bool true), S1) := by
     rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
     exact table_respond_to (st := S1) hrt hkc1 hpc hin hfd
   have hfs1 : fieldsGet H1 o = some (Env.put fs "@observer_peers" (.ref "Hash" L)) := by
-    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp; omega)]
+    simp -implicitDefEqProofs only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp; omega)]
   have hrd : ivar "@observer_peers" c S1 = (.ok (.ref "Hash" L), S1) := by
     simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hfs1, hnone, Env.lookup, Env.set, Env.put]
   have hvo : var "observer" c S1 = (.ok (.ref C a), S1) := by simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
@@ -463,12 +463,12 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
     rw [show (addM T).body = Observable.Observable.«add_observer».body from rfl,
       Observable.Code.Observable.«add_observer_eq»]
     show Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S0 = _
-    simp only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
+    simp -implicitDefEqProofs only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
     simp [Value.truthy, RubyM.bind_run, hhl, bindO_ok, hset, hvo, hvf, hrs, hrd, hst]
   rw [table_call hma rfl hb (by rfl)]
   have hH : H1.set L (.hash [(.ref C a, .sym f)] .nil 0) =
       st.heap.set o (.fields (Env.put fs "@observer_peers" (.ref "Hash" L))) ++ [.hash [(.ref C a, .sym f)] .nil 0] := by
-    simp only [H1, L]
+    simp -implicitDefEqProofs only [H1, L]
     rw [List.set_append_left _ _ hol, List.set_append_right _ _ (by simp)]
     simp
   simp [S1, S0, hH, L]
@@ -504,7 +504,7 @@ theorem delete_body (ms : Methods) (T : String) (o k : Nat) (x : Value) (c : Ctx
     Observable.Code.Observable.«delete_observer_eq»]
   show Observable.Code.Observable.«delete_observer» (table ms (k + 1)) c S0 = _
   have htr1 : (Value.str "instance-variable").truthy = true := rfl
-  simp only [Observable.Code.Observable.«delete_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, htr1, ite_true,
+  simp -implicitDefEqProofs only [Observable.Code.Observable.«delete_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, htr1, ite_true,
     hrd, hvo]
   rfl
 
@@ -704,9 +704,9 @@ theorem notify_changed_mut (ms : Methods) (T : String) (o k : Nat) (xs : List Va
         (.ok v, { s1 with heap := h1.1, out := h1.2 }) := by
       rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨v, { s with heap := h1.1, out := h1.2 }, ?_, ?_⟩
-    · simp only [blk, Block.run, blockM, blockO]
+    · simp -implicitDefEqProofs only [blk, Block.run, blockM, blockO]
       simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
-      simp only [s1, E0, selfKey] at hdsp
+      simp -implicitDefEqProofs only [s1, E0, selfKey] at hdsp
       rw [hdsp]
       simp [handleO, excO, restoreVars, List.lookup]
     · refine ⟨hse, hsfr, hrest, ⟨ec2, hg1, hsub1.trans hsub0⟩, ?_⟩
@@ -735,12 +735,12 @@ theorem notify_changed_mut (ms : Methods) (T : String) (o k : Nat) (xs : List Va
   obtain ⟨he', hfr', hN', -, -⟩ := hE2
   rw [show (es.map Prod.fst).drop es.length = [] by simp] at hN'
   have hHO : (s'.heap, s'.out) = (H', O') := by cases hN'; rfl
-  simp only [Prod.mk.injEq] at hHO
+  simp -implicitDefEqProofs only [Prod.mk.injEq] at hHO
   obtain ⟨hH, hO⟩ := hHO
   have hsend : sendBlock (table ms (k + 1)) (.ref "Hash" p) "each" [] blk c S0 =
       (.ok (.ref "Hash" p), hashIterSet (· - 1) p s') := by
     rw [sendBlock_hash]; exact hE1
-  simp only [blk] at hsend
+  simp -implicitDefEqProofs only [blk] at hsend
   -- 最後の `@observer_state = false`
   have hpH' : s'.heap[p]? = some (.hash es' dd (m + 1)) := by rw [hH]; exact hpH
   have hop : o ≠ p := by
@@ -752,15 +752,15 @@ theorem notify_changed_mut (ms : Methods) (T : String) (o k : Nat) (xs : List Va
     have hfg : fieldsGet (hashIterSet (· - 1) p s').heap o = some fs' := by
       simp [hashIterSet, hH, hpH, St.setHeap, fieldsGet, Ne.symm hop]
       simpa [fieldsGet] using hfo
-    simp only [ivarSet, ivarSetO, hcr, hfg]
+    simp -implicitDefEqProofs only [ivarSet, ivarSetO, hcr, hfg]
     simp [hashIterSet, hH, hpH, St.setHeap]
   have hb : denote (table ms (k + 1)) (notifyM T).body c S0 = (.ok (.bool false),
       { s' with heap := (H'.set p (.hash es' dd m)).set o (.fields (Env.put fs' "@observer_state" (.bool false))) }) := by
     rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
       Observable.Code.Observable.«notify_observers_eq»]
-    simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
+    simp -implicitDefEqProofs only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
       hd1, ite_true, hrd, htr1]
-    simp only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend, hfin]
+    simp -implicitDefEqProofs only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend, hfin]
     done
   have h := table_call_rest (k := k + 1) (r := "arg") (vs := .ref T o :: xs) hms rfl (by simp [notifyM]) hb (by rfl)
   rw [h]
@@ -829,9 +829,9 @@ theorem watcher_update (ms : Methods) (k w q : Nat) (xs : List Value) (c : Ctx) 
   let S2 : St := { S0 with heap := H2 }
   have hwl : w < L := fieldsGet_lt hw
   have hql : q < L := by
-    simp only [arrGet] at hq; split at hq <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
+    simp -implicitDefEqProofs only [arrGet] at hq; split at hq <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
   have hqw : q ≠ w := by
-    rintro rfl; simp only [arrGet, fieldsGet] at hq hw; split at hq <;> simp_all
+    rintro rfl; simp -implicitDefEqProofs only [arrGet, fieldsGet] at hq hw; split at hq <;> simp_all
   have hf0 : fieldsGet H0 w = some fs := fieldsGet_append_list hw _
   have hcur : ∀ (h : Heap), curRef ({ S0 with heap := h } : St).env = some w := by
     intro h; simp [curRef, S0, E0, selfKey, ctorKey, List.lookup]
@@ -843,7 +843,7 @@ theorem watcher_update (ms : Methods) (k w q : Nat) (xs : List Value) (c : Ctx) 
   have hs1 : ivarSet "@count" (.int (n + 1)) c S0 = (.ok (.int (n + 1)), S1) := by
     simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1, fs1]
   have hf1 : fieldsGet H1 w = some fs1 := by
-    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
+    simp -implicitDefEqProofs only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
   have hrd : ∀ x, x ≠ "@count" → ivar x c S1 = (.ok (Env.lookup fs x), S1) := by
     intro x hx
     simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ hx]
@@ -853,7 +853,7 @@ theorem watcher_update (ms : Methods) (k w q : Nat) (xs : List Value) (c : Ctx) 
     simp [arrLit, allocO, S1, S2, H2, H1, H0, L]
   have hq2 : arrGet H2 q = some ys := by
     have : arrGet H1 q = some ys := by
-      simp only [H1, arrGet]; rw [List.getElem?_set_ne (Ne.symm hqw)]
+      simp -implicitDefEqProofs only [H1, arrGet]; rw [List.getElem?_set_ne (Ne.symm hqw)]
       simpa [arrGet, H0] using arrGet_append_list hq [HeapObj.arr xs]
     exact arrGet_append_list this _
   have hpush : dispatch (table ms (k + 1)) (.ref "Array" q) "<<" [.ref "Array" (L + 1)] c S2 =
@@ -863,7 +863,7 @@ theorem watcher_update (ms : Methods) (k w q : Nat) (xs : List Value) (c : Ctx) 
       (.ok (.ref "Array" q), S2.setHeap q (.arr (ys ++ [.ref "Array" (L + 1)]))) := by
     rw [show updM.body = Observable.Watcher.«update».body from rfl,
       Observable.Code.Watcher.«update_eq»]
-    simp only [Observable.Code.Watcher.«update», RubyM.bind_run, hrc, hl1, bindO_ok, had, hs1,
+    simp -implicitDefEqProofs only [Observable.Code.Watcher.«update», RubyM.bind_run, hrc, hl1, bindO_ok, had, hs1,
       hrd "@out" (by decide), hout, hrd "@name" (by decide), hva, hal, hpush]
   have h := table_call_rest (k := k + 1) (r := "args") (vs := .ref "Watcher" w :: xs) hmu rfl (by simp [updM]) hb
     (by rfl)
@@ -890,7 +890,7 @@ def watchersRun (A : Nat) (xs : List Value) : Heap → List Nat → Option Heap
 
 theorem updHeap_get {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value} {i : Nat}
     (hi : i < h.length) (hw : i ≠ w) (hq : i ≠ q) : (updHeap h w q fs n ys xs)[i]? = h[i]? := by
-  simp only [updHeap]
+  simp -implicitDefEqProofs only [updHeap]
   rw [List.getElem?_set_ne (Ne.symm hq), List.getElem?_append_left (by simp; omega), List.getElem?_set_ne (Ne.symm hw),
     List.getElem?_append_left hi]
 
@@ -909,14 +909,14 @@ theorem notified_watchers (ms : Methods) (k : Nat) (c : Ctx) (p A : Nat) (xs : L
       Notified ms (k + 2) c p A xs (ws.map fun w => (.ref "Watcher" w, .sym "update")) (h, O) (H', O) := by
   intro ws
   induction ws with
-  | nil => intro h H' O _ _ _ hr; simp only [watchersRun, Option.some.injEq] at hr; subst hr; exact .nil _
+  | nil => intro h H' O _ _ _ hr; simp -implicitDefEqProofs only [watchersRun, Option.some.injEq] at hr; subst hr; exact .nil _
   | cons w ws ih =>
     intro h H' O hk ⟨e, he⟩ ⟨zs, hz⟩ hr
-    simp only [watchersRun] at hr
+    simp -implicitDefEqProofs only [watchersRun] at hr
     cases hs : watcherStep A xs h w with
     | none => simp [hs] at hr
     | some h1 =>
-    simp only [hs, Option.bind_some] at hr
+    simp -implicitDefEqProofs only [hs, Option.bind_some] at hr
     unfold watcherStep at hs
     split at hs
     · rename_i fs hfs
@@ -926,27 +926,27 @@ theorem notified_watchers (ms : Methods) (k : Nat) (c : Ctx) (p A : Nat) (xs : L
         · rename_i ys hq
           split at hs
           · rename_i hc
-            simp only [Option.some.injEq] at hs
+            simp -implicitDefEqProofs only [Option.some.injEq] at hs
             subst hs
             have hwl : w < h.length := fieldsGet_lt hfs
             have hpl : p < h.length := by
-              simp only [hashGet] at he; split at he <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
+              simp -implicitDefEqProofs only [hashGet] at he; split at he <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
             have hAl : A < h.length := by
-              simp only [arrGet] at hz; split at hz <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
-            have hpw : p ≠ w := by rintro rfl; simp only [hashGet, fieldsGet] at he hfs; split at he <;> simp_all
-            have hpq : p ≠ q := by rintro rfl; simp only [hashGet, arrGet] at he hq; split at he <;> simp_all
-            have hAw : A ≠ w := by rintro rfl; simp only [arrGet, fieldsGet] at hz hfs; split at hz <;> simp_all
+              simp -implicitDefEqProofs only [arrGet] at hz; split at hz <;> simp_all; exact (List.getElem?_eq_some_iff.1 (by assumption)).1
+            have hpw : p ≠ w := by rintro rfl; simp -implicitDefEqProofs only [hashGet, fieldsGet] at he hfs; split at he <;> simp_all
+            have hpq : p ≠ q := by rintro rfl; simp -implicitDefEqProofs only [hashGet, arrGet] at he hq; split at he <;> simp_all
+            have hAw : A ≠ w := by rintro rfl; simp -implicitDefEqProofs only [arrGet, fieldsGet] at hz hfs; split at hz <;> simp_all
             have hAq : A ≠ q := fun h' => hc.2.2 h'.symm
             have hgp : hashGet (updHeap h w q fs n ys xs) p = hashGet h p := by
-              simp only [hashGet, updHeap_get hpl hpw hpq]
+              simp -implicitDefEqProofs only [hashGet, updHeap_get hpl hpw hpq]
             have hga : arrGet (updHeap h w q fs n ys xs) A = arrGet h A := by
-              simp only [arrGet, updHeap_get hAl hAw hAq]
-            have hgw : h[w]? = some (.fields fs) := by simp only [fieldsGet] at hfs; split at hfs <;> simp_all
-            have hgq : h[q]? = some (.arr ys) := by simp only [arrGet] at hq; split at hq <;> simp_all
+              simp -implicitDefEqProofs only [arrGet, updHeap_get hAl hAw hAq]
+            have hgw : h[w]? = some (.fields fs) := by simp -implicitDefEqProofs only [fieldsGet] at hfs; split at hfs <;> simp_all
+            have hgq : h[q]? = some (.arr ys) := by simp -implicitDefEqProofs only [arrGet] at hq; split at hq <;> simp_all
             have hk1 : hashObjKeyOk (updHeap h w q fs n ys xs) "Watcher" = true := by
               have hql : q < h.length := (List.getElem?_eq_some_iff.1 hgq).1
               have hqw : w ≠ q := by rintro rfl; rw [hgw] at hgq; cases hgq
-              simp only [updHeap]
+              simp -implicitDefEqProofs only [updHeap]
               rw [hashObjKeyOk_set (o := .arr ys) (by
                   rw [List.getElem?_append_left (by simp; omega), List.getElem?_set_ne hqw,
                     List.getElem?_append_left hql, hgq]) (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
@@ -990,8 +990,8 @@ theorem notify_watchers (ms : Methods) (T : String) (o k : Nat) (xs : List Value
   have hN := notified_watchers ms k c p st.heap.length xs hmu hsp ws _ H' st.out (by
       rw [hashObjKeyOk_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
       exact hkw)
-    ⟨_, by simp only [hashGet]; rw [List.getElem?_set_self (by simp; omega)]⟩
-    ⟨xs, by simp only [arrGet]; rw [List.getElem?_set_ne (by omega)]; simp⟩ hrun
+    ⟨_, by simp -implicitDefEqProofs only [hashGet]; rw [List.getElem?_set_self (by simp; omega)]⟩
+    ⟨xs, by simp -implicitDefEqProofs only [arrGet]; rw [List.getElem?_set_ne (by omega)]; simp⟩ hrun
   have h := notify_changed ms T o (k + 1) xs c st fs fs' p _ dd m H' st.out hms hiv hk hfs hst hpe hp (by simpa using hfuel) hN hfo
   rw [show k + 3 = k + 1 + 2 by omega, h]
 
@@ -1011,7 +1011,7 @@ def quitHeap (h : Heap) (w q : Nat) (fs : List (String × Value)) (n : Int) (ys 
 
 theorem quitHeap_get {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value} {i : Nat}
     (hi : i < h.length) (hw : i ≠ w) (hq : i ≠ q) : (quitHeap h w q fs n ys xs)[i]? = h[i]? := by
-  simp only [quitHeap]
+  simp -implicitDefEqProofs only [quitHeap]
   rw [List.getElem?_set_ne (Ne.symm hq), List.getElem?_set_ne (Ne.symm hw), List.getElem?_append_left hi]
 
 /-- **`Quitter#update(*args)`**: `@calls`（整数 `n`）を1つ増やし、`@out` の配列の末尾に引数の配列を足してから、
@@ -1042,9 +1042,9 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
   let H2 : Heap := H1.set q (.arr (ys ++ [.ref "Array" L]))
   let S2 : St := { S0 with heap := H2 }
   have hwl : w < L := fieldsGet_lt hw
-  have hgw : st.heap[w]? = some (.fields fs) := by simp only [fieldsGet] at hw; split at hw <;> simp_all
-  have hgq : st.heap[q]? = some (.arr ys) := by simp only [arrGet] at hq; split at hq <;> simp_all
-  have hgo : st.heap[o]? = some (.fields fso) := by simp only [fieldsGet] at hfo; split at hfo <;> simp_all
+  have hgw : st.heap[w]? = some (.fields fs) := by simp -implicitDefEqProofs only [fieldsGet] at hw; split at hw <;> simp_all
+  have hgq : st.heap[q]? = some (.arr ys) := by simp -implicitDefEqProofs only [arrGet] at hq; split at hq <;> simp_all
+  have hgo : st.heap[o]? = some (.fields fso) := by simp -implicitDefEqProofs only [fieldsGet] at hfo; split at hfo <;> simp_all
   have hql : q < L := (List.getElem?_eq_some_iff.1 hgq).1
   have hol : o < L := (List.getElem?_eq_some_iff.1 hgo).1
   have hpl : p < L := (List.getElem?_eq_some_iff.1 hp).1
@@ -1062,15 +1062,15 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
   have hs1 : ivarSet "@calls" (.int (n + 1)) c S0 = (.ok (.int (n + 1)), S1) := by
     simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1, fs1]
   have hf1 : fieldsGet H1 w = some fs1 := by
-    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
+    simp -implicitDefEqProofs only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
   have hf2 : fieldsGet H2 w = some fs1 := by
-    simp only [H2, fieldsGet]; rw [List.getElem?_set_ne hqw]; simpa [fieldsGet] using hf1
+    simp -implicitDefEqProofs only [H2, fieldsGet]; rw [List.getElem?_set_ne hqw]; simpa [fieldsGet] using hf1
   have hrd1 : ivar "@out" c S1 = (.ok (.ref "Array" q), S1) := by
     simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ (by decide : "@out" ≠ "@calls"), hout]
   have hva : var "args" c S1 = (.ok (.ref "Array" L), S1) := by
     simp [var_run, S1, S0, E0, selfKey, Env.lookup, List.lookup]
   have hq1 : arrGet H1 q = some ys := by
-    simp only [H1, arrGet]; rw [List.getElem?_set_ne hqw.symm]
+    simp -implicitDefEqProofs only [H1, arrGet]; rw [List.getElem?_set_ne hqw.symm]
     simpa [arrGet, H0] using arrGet_append_list hq [HeapObj.arr xs]
   have hpush : dispatch (table ms (k + 2)) (.ref "Array" q) "<<" [.ref "Array" L] c S1 =
       (.ok (.ref "Array" q), S2) := by
@@ -1082,11 +1082,11 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
   -- `delete_observer(self)` を呼ぶときのヒープ
   have hg2 : ∀ i, i < L → i ≠ w → i ≠ q → H2[i]? = st.heap[i]? := by
     intro i hi h1 h2
-    simp only [H2, H1, H0]
+    simp -implicitDefEqProofs only [H2, H1, H0]
     rw [List.getElem?_set_ne (Ne.symm h2), List.getElem?_set_ne (Ne.symm h1), List.getElem?_append_left hi]
   have hk2 : ∀ C, hashObjKeyOk H2 C = hashObjKeyOk st.heap C := by
     intro C
-    simp only [H2, H1, H0]
+    simp -implicitDefEqProofs only [H2, H1, H0]
     rw [hashObjKeyOk_set (o := .arr ys) (by
         rw [List.getElem?_set_ne (Ne.symm hqw), List.getElem?_append_left hql, hgq]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
@@ -1094,7 +1094,7 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
         (by simp [HeapObj.noMark]),
       hashObjKeyOk_append (by simp [HeapObj.noMark])]
   have hdel := delete_observer_some ms T o k "Quitter" w c S2 fso p es dd v nn hmd hiv (by rw [hk2]; exact hk)
-    (by simp only [fieldsGet, S2]; rw [hg2 o hol how hqo.symm, hgo]) hpe (by simp only [S2]; rw [hg2 p hpl hpw hpq, hp])
+    (by simp -implicitDefEqProofs only [fieldsGet, S2]; rw [hg2 o hol how hqo.symm, hgo]) hpe (by simp -implicitDefEqProofs only [S2]; rw [hg2 p hpl hpw hpq, hp])
     (by rw [hk2]; exact hkq) hv
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
   have hdsp : dispatch (table ms (k + 2)) (.ref T o) "delete_observer" [.ref "Quitter" w] c S2 =
@@ -1103,7 +1103,7 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
   have hb : denote (table ms (k + 2)) quitM.body c S0 =
       (.ok v, { S2 with heap := H2.set p (.hash (hashErase es (.ref "Quitter" w)) dd nn) }) := by
     rw [show quitM.body = Observable.Quitter.«update».body from rfl, Observable.Code.Quitter.«update_eq»]
-    simp only [Observable.Code.Quitter.«update», RubyM.bind_run, hrc, hl1, bindO_ok, had, hs1, hrd1, hva, hpush, hrd2,
+    simp -implicitDefEqProofs only [Observable.Code.Quitter.«update», RubyM.bind_run, hrc, hl1, bindO_ok, had, hs1, hrd1, hva, hpush, hrd2,
       hsf, hdsp]
   have h := table_call_rest (k := k + 2) (r := "args") (vs := .ref "Quitter" w :: xs) hmq rfl (by simp [quitM]) hb
     (by rfl)
@@ -1122,7 +1122,7 @@ theorem Notified.hashGet_eq {ms : Methods} {k : Nat} {c : Ctx} {p A : Nat} {xs :
 theorem quitter_watchers_nodup {w : Nat} {ws : List Nat} (hnd : ws.Nodup) :
     ((((.ref "Quitter" w, .sym "update") :: ws.map fun x => (.ref "Watcher" x, .sym "update")) :
       List (Value × Value)).map Prod.fst).Nodup := by
-  simp only [List.map_cons, List.map_map]
+  simp -implicitDefEqProofs only [List.map_cons, List.map_map]
   refine List.nodup_cons.2 ⟨by simp [Function.comp_def], ?_⟩
   exact List.Pairwise.map _ (fun a b hab heq => hab (by simpa using heq)) hnd
 
@@ -1165,9 +1165,9 @@ theorem notify_quitter_watchers (ms : Methods) (T : String) (o k : Nat) (xs : Li
   let h0 : Heap := (st.heap ++ [HeapObj.arr xs]).set p (.hash es dd (m + 1))
   let h1 : Heap := (quitHeap h0 w q fw n ys xs).set p (.hash rs dd (m + 1))
   have hpl : p < L := (List.getElem?_eq_some_iff.1 hp).1
-  have hgw : st.heap[w]? = some (.fields fw) := by simp only [fieldsGet] at hw; split at hw <;> simp_all
-  have hgq : st.heap[q]? = some (.arr ys) := by simp only [arrGet] at hq; split at hq <;> simp_all
-  have hgo : st.heap[o]? = some (.fields fs) := by simp only [fieldsGet] at hfs; split at hfs <;> simp_all
+  have hgw : st.heap[w]? = some (.fields fw) := by simp -implicitDefEqProofs only [fieldsGet] at hw; split at hw <;> simp_all
+  have hgq : st.heap[q]? = some (.arr ys) := by simp -implicitDefEqProofs only [arrGet] at hq; split at hq <;> simp_all
+  have hgo : st.heap[o]? = some (.fields fs) := by simp -implicitDefEqProofs only [fieldsGet] at hfs; split at hfs <;> simp_all
   have hwl : w < L := (List.getElem?_eq_some_iff.1 hgw).1
   have hql : q < L := (List.getElem?_eq_some_iff.1 hgq).1
   have hol : o < L := (List.getElem?_eq_some_iff.1 hgo).1
@@ -1176,18 +1176,18 @@ theorem notify_quitter_watchers (ms : Methods) (T : String) (o k : Nat) (xs : Li
   have hpo : p ≠ o := by rintro rfl; rw [hgo] at hp; cases hp
   have hqw : q ≠ w := by rintro rfl; rw [hgw] at hgq; cases hgq
   have hg0 : ∀ i, i < L → i ≠ p → h0[i]? = st.heap[i]? := by
-    intro i hi hip; simp only [h0]; rw [List.getElem?_set_ne (Ne.symm hip), List.getElem?_append_left hi]
+    intro i hi hip; simp -implicitDefEqProofs only [h0]; rw [List.getElem?_set_ne (Ne.symm hip), List.getElem?_append_left hi]
   have hl0 : h0.length = L + 1 := by simp [h0, L]
-  have hp0 : h0[p]? = some (.hash es dd (m + 1)) := by simp only [h0]; rw [List.getElem?_set_self (by simp; omega)]
+  have hp0 : h0[p]? = some (.hash es dd (m + 1)) := by simp -implicitDefEqProofs only [h0]; rw [List.getElem?_set_self (by simp; omega)]
   have hk0 : ∀ C, hashObjKeyOk h0 C = hashObjKeyOk st.heap C := by
-    intro C; simp only [h0]
+    intro C; simp -implicitDefEqProofs only [h0]
     rw [hashObjKeyOk_set (o := .hash es dd m) (by rw [List.getElem?_append_left hpl, hp]) (by simp [HeapObj.noMark])
       (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
   -- `Quitter` の後のヒープ `h1`
   have hgq0 : h0[q]? = some (.arr ys) := by rw [hg0 q hql hpq.symm, hgq]
   have hgw0 : h0[w]? = some (.fields fw) := by rw [hg0 w hwl hpw.symm, hgw]
   have hk1 : ∀ C, hashObjKeyOk h1 C = hashObjKeyOk st.heap C := by
-    intro C; simp only [h1, quitHeap]
+    intro C; simp -implicitDefEqProofs only [h1, quitHeap]
     rw [hashObjKeyOk_set (o := .hash es dd (m + 1)) (by
         rw [List.getElem?_set_ne (Ne.symm hpq), List.getElem?_set_ne (Ne.symm hpw), List.getElem?_append_left (by omega), hp0])
         (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
@@ -1199,30 +1199,30 @@ theorem notify_quitter_watchers (ms : Methods) (T : String) (o k : Nat) (xs : Li
       hashObjKeyOk_append (by simp [HeapObj.noMark]), hk0]
   have hql1 : (quitHeap h0 w q fw n ys xs).length = L + 2 := by simp [quitHeap, hl0]
   have hgp1 : hashGet h1 p = some (rs, dd, m + 1) := by
-    simp only [hashGet, h1]; rw [List.getElem?_set_self (by omega)]
+    simp -implicitDefEqProofs only [hashGet, h1]; rw [List.getElem?_set_self (by omega)]
   have hga0 : arrGet h0 L = some xs := by
-    simp only [arrGet, h0]; rw [List.getElem?_set_ne (by omega)]; simp [L]
+    simp -implicitDefEqProofs only [arrGet, h0]; rw [List.getElem?_set_ne (by omega)]; simp [L]
   have hga1 : arrGet h1 L = arrGet h0 L := by
-    simp only [arrGet, h1]; rw [List.getElem?_set_ne (by omega), quitHeap_get (by omega) (by omega) (by omega)]
+    simp -implicitDefEqProofs only [arrGet, h1]; rw [List.getElem?_set_ne (by omega), quitHeap_get (by omega) (by omega) (by omega)]
   have hv : hashLookup es (.ref "Quitter" w) = some (.sym "update") := by
     simp [es, hashLookup, keyNorm]
   have her : hashErase es (.ref "Quitter" w) = rs := by
-    simp only [es, rs, hashErase, keyNorm, List.filter_cons, List.filter_map]
-    simp only [Function.comp_def]
+    simp -implicitDefEqProofs only [es, rs, hashErase, keyNorm, List.filter_cons, List.filter_map]
+    simp -implicitDefEqProofs only [Function.comp_def]
     simp [List.filter_eq_self.2]
   -- 残りの `Watcher` への通知
   have hNw := notified_watchers ms (k + 1) c p L xs hmu hsp ws h1 H' st.out (by rw [hk1]; exact hkw)
     ⟨_, hgp1⟩ ⟨xs, by rw [hga1, hga0]⟩ hrun
   have hpH : H'[p]? = some (.hash rs dd (m + 1)) := by
     have := hNw.hashGet_eq; simp only at this; rw [hgp1] at this
-    simp only [hashGet] at this; split at this <;> simp_all
+    simp -implicitDefEqProofs only [hashGet] at this; split at this <;> simp_all
   have hND : NotifiedD ms (k + 3) c p L xs dd (m + 1) es (h0, st.out) (H', st.out) := by
     refine .cons (v := .sym "update") (es := es) (es' := rs) (h1 := (h1, st.out)) (by simp [hashGet, hp0]) (List.mem_cons_self ..)
       (by rw [hk0]; exact hkq) hsq (by decide) (by decide) hmq (fun s hsh hso => ?_) hgp1 (List.sublist_cons_self _ _)
       (by rw [hga1]) (NotifiedD.of_notified hNw hgp1 (fun _ h => h))
     have hq' := quitter_update ms T o k w q xs c s fw fs n ys p es dd (.sym "update") (m + 1) hmq hmd hiv
-      (by simp only [fieldsGet, hsh]; rw [hgw0]) hcn hfit hout (by simp only [arrGet, hsh]; rw [hgq0]) hsb how
-      (by rw [hsh, hk0]; exact hk) (by rw [hsh, hk0]; exact hkq) (by simp only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
+      (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hgw0]) hcn hfit hout (by simp -implicitDefEqProofs only [arrGet, hsh]; rw [hgq0]) hsb how
+      (by rw [hsh, hk0]; exact hk) (by rw [hsh, hk0]; exact hkq) (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
       hpe (by rw [hsh]; exact hp0) hv
     rw [hq', her, hsh, ← hso]
   have h := notify_changed_del ms T o (k + 2) xs c st fs fs' p es rs dd m H' st.out hms hiv hk hfs hst hpe hp
@@ -1267,7 +1267,7 @@ theorem watcher_deliver (ms : Methods) (k w q : Nat) (x : Value) (c : Ctx) (st :
       (.ok (.ref "Array" q), S1.setHeap q (.arr (ys ++ [.ref "Array" L]))) := by
     rw [show dlvM.body = Observable.Watcher.«deliver».body from rfl, Observable.Code.Watcher.«deliver_eq»]
     show Observable.Code.Watcher.«deliver» (table ms (k + 1)) c S0 = _
-    simp only [Observable.Code.Watcher.«deliver», RubyM.bind_run, hrd, hout, bindO_ok, symLit_run, hvi, hal, hpush]
+    simp -implicitDefEqProofs only [Observable.Code.Watcher.«deliver», RubyM.bind_run, hrd, hout, bindO_ok, symLit_run, hvi, hal, hpush]
   rw [table_call hmd rfl hb (by rfl)]
   simp [St.setHeap, S1, S0, H1, dlvHeap, L]
 
@@ -1286,7 +1286,7 @@ def swHeap (h : Heap) (w q : Nat) (fs : List (String × Value)) (n : Int) (ys xs
 
 theorem swHeap_get {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value} {i : Nat}
     (hi : i < h.length) (hw : i ≠ w) (hq : i ≠ q) : (swHeap h w q fs n ys xs)[i]? = h[i]? := by
-  simp only [swHeap]
+  simp -implicitDefEqProofs only [swHeap]
   rw [List.getElem?_set_ne (Ne.symm hq), List.getElem?_append_left (by simp; omega), List.getElem?_set_ne (Ne.symm hw),
     List.getElem?_append_left hi]
 
@@ -1323,9 +1323,9 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
   let H3 : Heap := H2.set q (.arr (ys ++ [.ref "Array" (L + 1)]))
   let S3 : St := { S0 with heap := H3 }
   have hwl : w < L := fieldsGet_lt hw
-  have hgw : st.heap[w]? = some (.fields fs) := by simp only [fieldsGet] at hw; split at hw <;> simp_all
-  have hgq : st.heap[q]? = some (.arr ys) := by simp only [arrGet] at hq; split at hq <;> simp_all
-  have hgo : st.heap[o]? = some (.fields fso) := by simp only [fieldsGet] at hfo; split at hfo <;> simp_all
+  have hgw : st.heap[w]? = some (.fields fs) := by simp -implicitDefEqProofs only [fieldsGet] at hw; split at hw <;> simp_all
+  have hgq : st.heap[q]? = some (.arr ys) := by simp -implicitDefEqProofs only [arrGet] at hq; split at hq <;> simp_all
+  have hgo : st.heap[o]? = some (.fields fso) := by simp -implicitDefEqProofs only [fieldsGet] at hfo; split at hfo <;> simp_all
   have hql : q < L := (List.getElem?_eq_some_iff.1 hgq).1
   have hol : o < L := (List.getElem?_eq_some_iff.1 hgo).1
   have hpl : p < L := (List.getElem?_eq_some_iff.1 hp).1
@@ -1342,9 +1342,9 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
   have hs1 : ivarSet "@calls" (.int (n + 1)) c S0 = (.ok (.int (n + 1)), S1) := by
     simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1, fs1]
   have hf1 : fieldsGet H1 w = some fs1 := by
-    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
+    simp -implicitDefEqProofs only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
   have hf3 : fieldsGet H3 w = some fs1 := by
-    simp only [H3, fieldsGet]; rw [List.getElem?_set_ne hqw, List.getElem?_append_left (by simp [H1, H0]; omega)]
+    simp -implicitDefEqProofs only [H3, fieldsGet]; rw [List.getElem?_set_ne hqw, List.getElem?_append_left (by simp [H1, H0]; omega)]
     simpa [fieldsGet] using hf1
   have hrd1 : ivar "@out" c S1 = (.ok (.ref "Array" q), S1) := by
     simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ (by decide : "@out" ≠ "@calls"), hout]
@@ -1354,7 +1354,7 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
     simp [arrLit, allocO, S1, S2, H2, H1, H0, L]
   have hq2 : arrGet H2 q = some ys := by
     have : arrGet H1 q = some ys := by
-      simp only [H1, arrGet]; rw [List.getElem?_set_ne (Ne.symm hqw)]
+      simp -implicitDefEqProofs only [H1, arrGet]; rw [List.getElem?_set_ne (Ne.symm hqw)]
       simpa [arrGet, H0] using arrGet_append_list hq [HeapObj.arr xs]
     exact arrGet_append_list this _
   have hpush : dispatch (table ms (k + 2)) (.ref "Array" q) "<<" [.ref "Array" (L + 1)] c S2 =
@@ -1366,12 +1366,12 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
   -- `add_observer(@target, :deliver)` を呼ぶときのヒープ
   have hg3 : ∀ i, i < L → i ≠ w → i ≠ q → H3[i]? = st.heap[i]? := by
     intro i hi h1 h2
-    simp only [H3, H2, H1, H0]
+    simp -implicitDefEqProofs only [H3, H2, H1, H0]
     rw [List.getElem?_set_ne (Ne.symm h2), List.getElem?_append_left (by simp; omega), List.getElem?_set_ne (Ne.symm h1),
       List.getElem?_append_left hi]
   have hk3 : ∀ C', hashObjKeyOk H3 C' = hashObjKeyOk st.heap C' := by
     intro C'
-    simp only [H3, H2, H1, H0]
+    simp -implicitDefEqProofs only [H3, H2, H1, H0]
     rw [hashObjKeyOk_set (o := .arr ys) (by
         rw [List.getElem?_append_left (by simp; omega), List.getElem?_set_ne (Ne.symm hqw), List.getElem?_append_left hql, hgq])
         (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
@@ -1380,7 +1380,7 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
         (by simp [HeapObj.noMark]),
       hashObjKeyOk_append (by simp [HeapObj.noMark])]
   have hadd := add_observer_ins ms T o k C "deliver" t c S3 fso p es dd nn d hma hiv hrt (by rw [hk3]; exact hk)
-    (by simp only [fieldsGet, S3]; rw [hg3 o hol how hqo.symm, hgo]) hpe (by simp only [S3]; rw [hg3 p hpl hpw hpq, hp])
+    (by simp -implicitDefEqProofs only [fieldsGet, S3]; rw [hg3 o hol how hqo.symm, hgo]) hpe (by simp -implicitDefEqProofs only [S3]; rw [hg3 p hpl hpw hpq, hp])
     (by rw [hk3]; exact hkc) (by decide) (by decide) hfd hok
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
   have hdsp : dispatch (table ms (k + 2)) (.ref T o) "add_observer" [.ref C t, .sym "deliver"] c S3 =
@@ -1389,7 +1389,7 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
   have hb : denote (table ms (k + 2)) swM.body c S0 =
       (.ok (.sym "deliver"), { S3 with heap := H3.set p (.hash (hashInsert es (.ref C t) (.sym "deliver")) dd nn) }) := by
     rw [show swM.body = Observable.Switcher.«update».body from rfl, Observable.Code.Switcher.«update_eq»]
-    simp only [Observable.Code.Switcher.«update», RubyM.bind_run, hrc, hl1, bindO_ok, had, hs1, hrd1, symLit_run, hva, hal,
+    simp -implicitDefEqProofs only [Observable.Code.Switcher.«update», RubyM.bind_run, hrc, hl1, bindO_ok, had, hs1, hrd1, symLit_run, hva, hal,
       hpush, hrd3 "@subject" (by decide), hsb, hrd3 "@target" (by decide), htg, hdsp]
   have h := table_call_rest (k := k + 2) (r := "args") (vs := .ref "Switcher" w :: xs) hms rfl (by simp [swM]) hb
     (by rfl)
@@ -1402,7 +1402,7 @@ theorem swHeap_length {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : 
 
 theorem dlvHeap_get {h : Heap} {q : Nat} {fs : List (String × Value)} {ys : List Value} {x : Value} {i : Nat}
     (hi : i < h.length) (hq : i ≠ q) : (dlvHeap h q fs ys x)[i]? = h[i]? := by
-  simp only [dlvHeap]
+  simp -implicitDefEqProofs only [dlvHeap]
   rw [List.getElem?_set_ne (Ne.symm hq), List.getElem?_append_left hi]
 
 /-- **通知の途中で、後ろの観測する側の呼ぶメソッドが変わる**: changed で、`@observer_peers` の組が、先頭の `Switcher`（番地 `w`、
@@ -1444,10 +1444,10 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
   let h0 : Heap := (st.heap ++ [HeapObj.arr [x]]).set p (.hash es dd (m + 1))
   let h1 : Heap := (swHeap h0 w q fw n ys [x]).set p (.hash es1 dd (m + 1))
   let h2 : Heap := dlvHeap h1 q fv (ys ++ [.ref "Array" (L + 2)]) x
-  have hgw : st.heap[w]? = some (.fields fw) := by simp only [fieldsGet] at hw; split at hw <;> simp_all
-  have hgv : st.heap[v]? = some (.fields fv) := by simp only [fieldsGet] at hv; split at hv <;> simp_all
-  have hgq : st.heap[q]? = some (.arr ys) := by simp only [arrGet] at hq; split at hq <;> simp_all
-  have hgo : st.heap[o]? = some (.fields fs) := by simp only [fieldsGet] at hfs; split at hfs <;> simp_all
+  have hgw : st.heap[w]? = some (.fields fw) := by simp -implicitDefEqProofs only [fieldsGet] at hw; split at hw <;> simp_all
+  have hgv : st.heap[v]? = some (.fields fv) := by simp -implicitDefEqProofs only [fieldsGet] at hv; split at hv <;> simp_all
+  have hgq : st.heap[q]? = some (.arr ys) := by simp -implicitDefEqProofs only [arrGet] at hq; split at hq <;> simp_all
+  have hgo : st.heap[o]? = some (.fields fs) := by simp -implicitDefEqProofs only [fieldsGet] at hfs; split at hfs <;> simp_all
   have hpl : p < L := (List.getElem?_eq_some_iff.1 hp).1
   have hwl : w < L := (List.getElem?_eq_some_iff.1 hgw).1
   have hvl : v < L := (List.getElem?_eq_some_iff.1 hgv).1
@@ -1461,28 +1461,28 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
   have hqv : q ≠ v := by rintro rfl; rw [hgv] at hgq; cases hgq
   have hqo : q ≠ o := by rintro rfl; rw [hgo] at hgq; cases hgq
   have hl0 : h0.length = L + 1 := by simp [h0, L]
-  have hl1 : h1.length = L + 3 := by simp only [h1, List.length_set, swHeap_length, hl0]
+  have hl1 : h1.length = L + 3 := by simp -implicitDefEqProofs only [h1, List.length_set, swHeap_length, hl0]
   have hg0 : ∀ i, i < L → i ≠ p → h0[i]? = st.heap[i]? := by
-    intro i hi hip; simp only [h0]; rw [List.getElem?_set_ne (Ne.symm hip), List.getElem?_append_left hi]
+    intro i hi hip; simp -implicitDefEqProofs only [h0]; rw [List.getElem?_set_ne (Ne.symm hip), List.getElem?_append_left hi]
   have hg1 : ∀ i, i < L → i ≠ p → i ≠ w → i ≠ q → h1[i]? = st.heap[i]? := by
-    intro i hi hip hiw hiq; simp only [h1]
+    intro i hi hip hiw hiq; simp -implicitDefEqProofs only [h1]
     rw [List.getElem?_set_ne (Ne.symm hip), swHeap_get (by omega) hiw hiq, hg0 i hi hip]
-  have hp0 : h0[p]? = some (.hash es dd (m + 1)) := by simp only [h0]; rw [List.getElem?_set_self (by simp; omega)]
+  have hp0 : h0[p]? = some (.hash es dd (m + 1)) := by simp -implicitDefEqProofs only [h0]; rw [List.getElem?_set_self (by simp; omega)]
   have hp1 : h1[p]? = some (.hash es1 dd (m + 1)) := by
-    simp only [h1]; rw [List.getElem?_set_self (by rw [swHeap_length, hl0]; omega)]
-  have hp2 : h2[p]? = some (.hash es1 dd (m + 1)) := by simp only [h2]; rw [dlvHeap_get (by omega) hpq, hp1]
+    simp -implicitDefEqProofs only [h1]; rw [List.getElem?_set_self (by rw [swHeap_length, hl0]; omega)]
+  have hp2 : h2[p]? = some (.hash es1 dd (m + 1)) := by simp -implicitDefEqProofs only [h2]; rw [dlvHeap_get (by omega) hpq, hp1]
   have hk0 : ∀ C, hashObjKeyOk h0 C = hashObjKeyOk st.heap C := by
-    intro C; simp only [h0]
+    intro C; simp -implicitDefEqProofs only [h0]
     rw [hashObjKeyOk_set (o := .hash es dd m) (by rw [List.getElem?_append_left hpl, hp]) (by simp [HeapObj.noMark])
       (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
   -- `Switcher` の後の `@out` の配列
   have hq1 : arrGet h1 q = some (ys ++ [.ref "Array" (L + 2)]) := by
-    simp only [arrGet, h1, swHeap]
+    simp -implicitDefEqProofs only [arrGet, h1, swHeap]
     rw [List.getElem?_set_ne hpq, List.getElem?_set_self (by simp [hl0]; omega)]
     simp [hl0, L]
-  have hfv1 : fieldsGet h1 v = some fv := by simp only [fieldsGet]; rw [hg1 v hvl hpv.symm hvw hqv.symm, hgv]
+  have hfv1 : fieldsGet h1 v = some fv := by simp -implicitDefEqProofs only [fieldsGet]; rw [hg1 v hvl hpv.symm hvw hqv.symm, hgv]
   have hk1 : ∀ C, hashObjKeyOk h1 C = hashObjKeyOk st.heap C := by
-    intro C; simp only [h1, swHeap]
+    intro C; simp -implicitDefEqProofs only [h1, swHeap]
     have hgq0 : h0[q]? = some (.arr ys) := by rw [hg0 q hql hpq.symm, hgq]
     have hgw0 : h0[w]? = some (.fields fw) := by rw [hg0 w hwl hpw.symm, hgw]
     rw [hashObjKeyOk_set (o := .hash es dd (m + 1)) (by
@@ -1497,11 +1497,11 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
         (by simp [HeapObj.noMark]),
       hashObjKeyOk_append (by simp [HeapObj.noMark]), hk0]
   have hga0 : arrGet h0 L = some [x] := by
-    simp only [arrGet, h0]; rw [List.getElem?_set_ne (by omega)]; simp [L]
+    simp -implicitDefEqProofs only [arrGet, h0]; rw [List.getElem?_set_ne (by omega)]; simp [L]
   have hga1 : arrGet h1 L = arrGet h0 L := by
-    simp only [arrGet, h1]; rw [List.getElem?_set_ne (by omega), swHeap_get (by omega) (by omega) (by omega)]
+    simp -implicitDefEqProofs only [arrGet, h1]; rw [List.getElem?_set_ne (by omega), swHeap_get (by omega) (by omega) (by omega)]
   have hga2 : arrGet h2 L = arrGet h1 L := by
-    simp only [arrGet, h2]; rw [dlvHeap_get (by omega) (by omega)]
+    simp -implicitDefEqProofs only [arrGet, h2]; rw [dlvHeap_get (by omega) (by omega)]
   have hins : hashInsert es (.ref "Watcher" v) (.sym "deliver") = es1 := by
     simp [es, es1, hashInsert, hashLookup, keyNorm]
   have hkeys : es1.map Prod.fst = es.map Prod.fst := by simp [es, es1]
@@ -1511,9 +1511,9 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
       (by simp [es]) (by rw [hk0]; exact hks) hss (by decide) (by decide) hsw (fun s hsh hso => ?_)
       (by simp [hashGet, hp1]) (by rw [hkeys]; exact List.Sublist.refl _) (by rw [hga1]) ?_
     · have h := switcher_update ms T "Watcher" o k w q v [x] c s fw fs n ys p es dd (m + 1) dlvM hsw hma hiv hrt hmd
-        (by simp only [fieldsGet, hsh]; rw [hg0 w hwl hpw.symm, hgw]) hcn hfit hout
-        (by simp only [arrGet, hsh]; rw [hg0 q hql hpq.symm, hgq]) hsb htg how
-        (by rw [hsh, hk0]; exact hk) (by rw [hsh, hk0]; exact hkw) (by simp only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
+        (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 w hwl hpw.symm, hgw]) hcn hfit hout
+        (by simp -implicitDefEqProofs only [arrGet, hsh]; rw [hg0 q hql hpq.symm, hgq]) hsb htg how
+        (by rw [hsh, hk0]; exact hk) (by rw [hsh, hk0]; exact hkw) (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
         hpe (by rw [hsh]; exact hp0) (Or.inr (by simp [es, hashLookup, keyNorm]))
       rw [h, hins, hsh, ← hso]
     · refine .cons (v := .ref "Array" q) (es := es1) (es' := es1) (h1 := (h2, st.out)) (by simp [hashGet, hp1])
@@ -1522,28 +1522,28 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
       have h := watcher_deliver ms (k + 1) v q x c s fv (ys ++ [.ref "Array" (L + 2)]) hmd (hsh ▸ hfv1) hvo (hsh ▸ hq1)
       rw [h]; cases s; simp only at hsh hso; subst hsh hso; rfl
   have hfo : fieldsGet h2 o = some fs := by
-    simp only [fieldsGet, h2]; rw [dlvHeap_get (by omega) hqo.symm, hg1 o hol hpo.symm how hqo.symm, hgo]
+    simp -implicitDefEqProofs only [fieldsGet, h2]; rw [dlvHeap_get (by omega) hqo.symm, hg1 o hol hpo.symm how hqo.symm, hgo]
   have hnd : (es.map Prod.fst).Nodup := by simp [es]
   have h := notify_changed_mut ms T o (k + 2) [x] c st fs fs p es es1 dd m h2 st.out hms hiv hk hfs hst hpe hp hnd
     (by simpa [es] using hfuel) hN hp2 hfo
   refine ⟨(h2.set p (.hash es1 dd m)).set o (.fields (Env.put fs "@observer_state" (.bool false))), ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [show k + 4 = k + 2 + 2 by omega, h]
-  · simp only [hashGet]; rw [List.getElem?_set_ne hpo.symm, List.getElem?_set_self (by simp [h2, dlvHeap, hl1]; omega)]
-  · simp only [arrGet]; rw [List.getElem?_set_ne hqo.symm, List.getElem?_set_ne hpq]
-    simp only [h2, dlvHeap]; rw [List.getElem?_set_self (by simp [hl1]; omega)]; simp [hl1, L]
-  · simp only [arrGet]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    simp only [h2]; rw [dlvHeap_get (by omega) (by omega)]
-    simp only [h1, swHeap]
+  · simp -implicitDefEqProofs only [hashGet]; rw [List.getElem?_set_ne hpo.symm, List.getElem?_set_self (by simp [h2, dlvHeap, hl1]; omega)]
+  · simp -implicitDefEqProofs only [arrGet]; rw [List.getElem?_set_ne hqo.symm, List.getElem?_set_ne hpq]
+    simp -implicitDefEqProofs only [h2, dlvHeap]; rw [List.getElem?_set_self (by simp [hl1]; omega)]; simp [hl1, L]
+  · simp -implicitDefEqProofs only [arrGet]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    simp -implicitDefEqProofs only [h2]; rw [dlvHeap_get (by omega) (by omega)]
+    simp -implicitDefEqProofs only [h1, swHeap]
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by simp; omega), List.getElem?_append_left (by simp [hl0]; omega),
       List.getElem?_set_ne (by omega)]
-    rw [List.getElem?_append_right (by simp only [hl0, L]; omega)]; simp [hl0, L]
-  · simp only [arrGet]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    simp only [h2]; rw [dlvHeap_get (by omega) (by omega)]
-    simp only [h1, swHeap]
+    rw [List.getElem?_append_right (by simp -implicitDefEqProofs only [hl0, L]; omega)]; simp [hl0, L]
+  · simp -implicitDefEqProofs only [arrGet]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    simp -implicitDefEqProofs only [h2]; rw [dlvHeap_get (by omega) (by omega)]
+    simp -implicitDefEqProofs only [h1, swHeap]
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by simp; omega)]
     simp [hl0, L]
-  · simp only [arrGet]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    simp only [h2, dlvHeap]; rw [List.getElem?_set_ne (by simp; omega)]
+  · simp -implicitDefEqProofs only [arrGet]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    simp -implicitDefEqProofs only [h2, dlvHeap]; rw [List.getElem?_set_ne (by simp; omega)]
     simp [hl1, L]
 
 /-! ### 通知の途中で新しい観測する側を足す `Recruiter`（docs/decisions/2026-12-18-observer-recruit.md） -/
@@ -1583,8 +1583,8 @@ theorem add_body_err (ms : Methods) (T : String) (o k : Nat) (C f : String) (a :
       hashKeyLike, hashKeyOk, hn, hnew]
   have htr1 : (Value.str "instance-variable").truthy = true := rfl
   have htr2 : (Value.bool true).truthy = true := rfl
-  simp only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
-  simp only [htr1, ite_true, RubyM.bind_run, RubyM.pure_run, bindO_ok, hvo, hvf, hrs, htr2, hrd, hst]
+  simp -implicitDefEqProofs only [Observable.Code.Observable.«add_observer», RubyM.bind_run, hsf, hsl2, bindO_ok, hid0]
+  simp -implicitDefEqProofs only [htr1, ite_true, RubyM.bind_run, RubyM.pure_run, bindO_ok, hvo, hvf, hrs, htr2, hrd, hst]
 
 /-- **既定引数の `add_observer(o')` を通知の途中に呼ぶ**: `add_body_err` の、`func` を省いた（`:update`）呼び出しの形。
 RuntimeError で止まり、状態を変えない。 -/
@@ -1605,7 +1605,7 @@ theorem add_observer_default_err (ms : Methods) (T : String) (o k : Nat) (C : St
   have hb' : denote (table ms (k + 1)) ((addM T).withDefaults 2).body c
       { st with env := (addM T).params.zip [.ref T o, .ref C a] } = (.error hashIterAddError, S) := by
     rw [addM_defaults, denote_seq, denote_assign, denote_sym]
-    simp only [bindO_ok, Observable.Code.Observable.«add_observer_eq»]
+    simp -implicitDefEqProofs only [bindO_ok, Observable.Code.Observable.«add_observer_eq»]
     exact hb
   rw [table_call_opt_error hma (by simp [addM]) (by simp [addM, MethodDef.optOk]) hb'
     (by show ((addM T).withDefaults 2).body.hasProcRet = false; rw [addM_defaults]; decide)]
@@ -1645,8 +1645,8 @@ theorem recruiter_update (ms : Methods) (T C : String) (o k w b : Nat) (xs : Lis
   let H1 : Heap := H0.set w (.fields fs1)
   let S1 : St := { S0 with heap := H1 }
   have hwl : w < L := fieldsGet_lt hw
-  have hgw : st.heap[w]? = some (.fields fs) := by simp only [fieldsGet] at hw; split at hw <;> simp_all
-  have hgo : st.heap[o]? = some (.fields fso) := by simp only [fieldsGet] at hfo; split at hfo <;> simp_all
+  have hgw : st.heap[w]? = some (.fields fs) := by simp -implicitDefEqProofs only [fieldsGet] at hw; split at hw <;> simp_all
+  have hgo : st.heap[o]? = some (.fields fso) := by simp -implicitDefEqProofs only [fieldsGet] at hfo; split at hfo <;> simp_all
   have hol : o < L := (List.getElem?_eq_some_iff.1 hgo).1
   have hpl : p < L := (List.getElem?_eq_some_iff.1 hp).1
   have hpw : p ≠ w := by rintro rfl; rw [hgw] at hp; cases hp
@@ -1659,29 +1659,29 @@ theorem recruiter_update (ms : Methods) (T C : String) (o k w b : Nat) (xs : Lis
   have hs1 : ivarSet "@calls" (.int (n + 1)) c S0 = (.ok (.int (n + 1)), S1) := by
     simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1, fs1]
   have hf1 : fieldsGet H1 w = some fs1 := by
-    simp only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
+    simp -implicitDefEqProofs only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp [H0]; omega)]
   have hrd1 : ∀ y, y ≠ "@calls" → ivar y c S1 = (.ok (Env.lookup fs y), S1) := by
     intro y hy
     simp [ivar, ivarO, curRef, S1, S0, E0, selfKey, ctorKey, List.lookup, hf1, fs1, Env.lookup_put_of_ne _ _ hy]
   have hg1 : ∀ i, i < L → i ≠ w → H1[i]? = st.heap[i]? := by
     intro i hi h1
-    simp only [H1, H0]
+    simp -implicitDefEqProofs only [H1, H0]
     rw [List.getElem?_set_ne (Ne.symm h1), List.getElem?_append_left hi]
   have hk1 : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := by
     intro C'
-    simp only [H1, H0]
+    simp -implicitDefEqProofs only [H1, H0]
     rw [hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
       hashObjKeyOk_append (by simp [HeapObj.noMark])]
   have hadd := add_observer_default_err ms T o k C b c S1 fso p es dd nn d hma hiv hrt (by rw [hk1]; exact hk)
-    (by simp only [fieldsGet, S1]; rw [hg1 o hol how, hgo]) hpe (by simp only [S1]; rw [hg1 p hpl hpw, hp])
+    (by simp -implicitDefEqProofs only [fieldsGet, S1]; rw [hg1 o hol how, hgo]) hpe (by simp -implicitDefEqProofs only [S1]; rw [hg1 p hpl hpw, hp])
     (by rw [hk1]; exact hkc) hfd hn hnew
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
   have hdsp : dispatch (table ms (k + 2)) (.ref T o) "add_observer" [.ref C b] c S1 = (.error hashIterAddError, S1) := by
     rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4]; exact hadd
   have hb : denote (table ms (k + 2)) recM.body c S0 = (.error hashIterAddError, S1) := by
     rw [show recM.body = Observable.Recruiter.«update».body from rfl, Observable.Code.Recruiter.«update_eq»]
-    simp only [Observable.Code.Recruiter.«update», RubyM.bind_run, hrc0, hl1, bindO_ok, had, hs1,
+    simp -implicitDefEqProofs only [Observable.Code.Recruiter.«update», RubyM.bind_run, hrc0, hl1, bindO_ok, had, hs1,
       hrd1 "@subject" (by decide), hsb, hrd1 "@recruit" (by decide), hrc, hdsp]
   have h := table_call_rest_error (k := k + 2) (r := "args") (vs := .ref "Recruiter" w :: xs) hms rfl (by simp [recM]) hb
     (by intro _ h; cases h) (by rfl)
@@ -1755,7 +1755,7 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
   have hej : es[j] = (.ref "Recruiter" r, .sym "update") := by simp [es, j]
   have hH1p : hashGet H1 p = some (es, dd, m + 1) := by
     rw [show H1 = (H1, O1).1 from rfl, hN.hashGet_eq]
-    simp only [hashGet]
+    simp -implicitDefEqProofs only [hashGet]
     rw [List.getElem?_set_self (by simp; omega)]
   let blk : Block := blockM ["k", "v"] ["k", "v"] (do
     dispatch (table ms (k + 3)) (← var "k") "%splat" [← var "v", ← var "arg"])
@@ -1785,9 +1785,9 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
         (.ok v, { s1 with heap := h1'.1, out := h1'.2 }) := by
       rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨v, { s with heap := h1'.1, out := h1'.2 }, ?_, ?_⟩
-    · simp only [blk, Block.run, blockM, blockO]
+    · simp -implicitDefEqProofs only [blk, Block.run, blockM, blockO]
       simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
-      simp only [s1, E0, selfKey] at hdsp
+      simp -implicitDefEqProofs only [s1, E0, selfKey] at hdsp
       rw [hdsp]
       simp [handleO, excO, restoreVars, List.lookup]
     · refine ⟨hse, hsfr, hrest, ?_, ?_⟩
@@ -1798,28 +1798,28 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
     obtain ⟨hse, hsfr, hsN, hsg, hsa⟩ := hI
     rw [List.drop_length] at hsN
     have hHO : (s.heap, s.out) = (H1, O1) := by cases hsN; rfl
-    simp only [Prod.mk.injEq] at hHO
+    simp -implicitDefEqProofs only [Prod.mk.injEq] at hHO
     obtain ⟨hsh, hso⟩ := hHO
     rw [hej]
     obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkr
     let s1 : St := { s with env := ("v", .sym "update") :: ("k", .ref "Recruiter" r) :: E0 }
     have hpH : H1[p]? = some (.hash es dd (m + 1)) := by
-      simp only [hashGet] at hH1p; split at hH1p <;> simp_all
+      simp -implicitDefEqProofs only [hashGet] at hH1p; split at hH1p <;> simp_all
     have hru := recruiter_update ms T C o k r b xs c s1 fr fso n p es dd (m + 1) d hmr hma hiv hrt hfd
-      (by simp only [s1]; rw [hsh]; exact hw) hcn hfit hsb hrc hor (by simp only [s1]; rw [hsh]; exact hkT)
-      (by simp only [s1]; rw [hsh]; exact hkc) (by simp only [s1]; rw [hsh]; exact hfo) hpe1
-      (by simp only [s1]; rw [hsh]; exact hpH) (by omega) hnew
+      (by simp -implicitDefEqProofs only [s1]; rw [hsh]; exact hw) hcn hfit hsb hrc hor (by simp -implicitDefEqProofs only [s1]; rw [hsh]; exact hkT)
+      (by simp -implicitDefEqProofs only [s1]; rw [hsh]; exact hkc) (by simp -implicitDefEqProofs only [s1]; rw [hsh]; exact hfo) hpe1
+      (by simp -implicitDefEqProofs only [s1]; rw [hsh]; exact hpH) (by omega) hnew
     have hsp : table ms (k + 3) (methodKey "Recruiter" "%splat") [.ref "Recruiter" r, .sym "update", .ref "Array" L] c s1 =
         (.error hashIterAddError, { s1 with heap := HR }) := by
-      rw [table_splat' (st := s1) hsr (by simp only [s1]; rw [hsh]; exact hkr) (by decide) (by decide) (by simpa [recM] using hmr) hsa]
-      rw [hru]; simp only [s1, hsh, HR]
+      rw [table_splat' (st := s1) hsr (by simp -implicitDefEqProofs only [s1]; rw [hsh]; exact hkr) (by decide) (by decide) (by simpa [recM] using hmr) hsa]
+      rw [hru]; simp -implicitDefEqProofs only [s1, hsh, HR]
     have hdsp : dispatch (table ms (k + 3)) (.ref "Recruiter" r) "%splat" [.sym "update", .ref "Array" L] c s1 =
         (.error hashIterAddError, { s1 with heap := HR }) := by
       rw [dispatch_ref _ r c1 c2 (by simp) _ c3 (by simp [allocName]) c4]; exact hsp
     refine ⟨{ s with heap := HR }, ?_, hse, hsfr, rfl, hso⟩
-    simp only [blk, Block.run, blockM, blockO]
+    simp -implicitDefEqProofs only [blk, Block.run, blockM, blockO]
     simp [bindParams, Env.set, Env.put, hse, E0, selfKey, RubyM.bind_run, var_run, List.lookup, Env.lookup]
-    simp only [s1, E0, selfKey] at hdsp
+    simp -implicitDefEqProofs only [s1, E0, selfKey] at hdsp
     rw [hdsp]
     simp [handleO, excO, excFix, hashIterAddError, restoreVars, List.lookup, hse, E0, selfKey]
   have hE := each_hash_err (mode := c.mode) (blk := fun ws s => blk.run ws c s) (bound := c.fuel) (st := S0) (j := j) I
@@ -1835,13 +1835,13 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
   have hsend : sendBlock (table ms (k + 3)) (.ref "Hash" p) "each" [] blk c S0 =
       (.error hashIterAddError, hashIterSet (· - 1) p s') := by
     rw [sendBlock_hash]; exact hE1
-  simp only [blk] at hsend
+  simp -implicitDefEqProofs only [blk] at hsend
   have hb : denote (table ms (k + 3)) (notifyM T).body c S0 = (.error hashIterAddError, hashIterSet (· - 1) p s') := by
     rw [show (notifyM T).body = Observable.Observable.«notify_observers».body from rfl,
       Observable.Code.Observable.«notify_observers_eq»]
-    simp only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
+    simp -implicitDefEqProofs only [Observable.Code.Observable.«notify_observers», RubyM.bind_run, andM_run, hsf, hsl1, bindO_ok, hid0,
       hd1, ite_true, hrd, htr1]
-    simp only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend]
+    simp -implicitDefEqProofs only [hst, ite_true, RubyM.bind_run, hsf, hsl2, bindO_ok, hid0, hd2, htr1, hrd, hpe, hsend]
     rfl
   have h := table_call_rest_error (k := k + 3) (r := "arg") (vs := .ref T o :: xs) hms rfl (by simp [notifyM]) hb
     (by intro _ h; cases h) (by rfl)
@@ -1849,13 +1849,13 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
   -- 最後の状態: Hash の `each` の数を戻す
   have hrl : r < H1.length := fieldsGet_lt hw
   have hpH1 : H1[p]? = some (.hash es dd (m + 1)) := by
-    simp only [hashGet] at hH1p; split at hH1p <;> simp_all
+    simp -implicitDefEqProofs only [hashGet] at hH1p; split at hH1p <;> simp_all
   have hpr : p ≠ r := by
     rintro rfl; simp [fieldsGet, hpH1] at hw
   have hq : s'.heap[p]? = some (.hash es dd (m + 1)) := by
-    rw [hsh']; simp only [HR]
+    rw [hsh']; simp -implicitDefEqProofs only [HR]
     rw [List.getElem?_set_ne (Ne.symm hpr), List.getElem?_append_left (List.getElem?_eq_some_iff.1 hpH1).1, hpH1]
-  simp only [hashIterSet, hq, St.setHeap, hashIterAddError, excFix]
+  simp -implicitDefEqProofs only [hashIterSet, hq, St.setHeap, hashIterAddError, excFix]
   cases st; simp [hsh', hso', HR, es]
 
 /-! ### `Recruiter` の前を `Watcher` にした例 -/
@@ -1871,10 +1871,10 @@ theorem watcherStep_some {A : Nat} {xs : List Value} {h h1 : Heap} {w : Nat} (hs
       split at hs
       · rename_i ys hq
         split at hs
-        · simp only [Option.some.injEq] at hs
+        · simp -implicitDefEqProofs only [Option.some.injEq] at hs
           refine ⟨fs, n, q, ys, ?_, ?_, hs.symm⟩
-          · simp only [fieldsGet] at hfs; split at hfs <;> simp_all
-          · simp only [arrGet] at hq; split at hq <;> simp_all
+          · simp -implicitDefEqProofs only [fieldsGet] at hfs; split at hfs <;> simp_all
+          · simp -implicitDefEqProofs only [arrGet] at hq; split at hq <;> simp_all
         · simp at hs
       · simp at hs
     · simp at hs
@@ -1887,7 +1887,7 @@ theorem updHeap_keyOk {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : 
   have hwl : w < h.length := (List.getElem?_eq_some_iff.1 hgw).1
   have hql : q < h.length := (List.getElem?_eq_some_iff.1 hgq).1
   have hqw : w ≠ q := by rintro rfl; rw [hgw] at hgq; cases hgq
-  simp only [updHeap]
+  simp -implicitDefEqProofs only [updHeap]
   rw [hashObjKeyOk_set (o := .arr ys) (by
       rw [List.getElem?_append_left (by simp; omega), List.getElem?_set_ne hqw,
         List.getElem?_append_left hql, hgq]) (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
@@ -1901,14 +1901,14 @@ theorem watchersRun_keyOk {A : Nat} {xs : List Value} (C : String) :
     ∀ (ws : List Nat) (h H' : Heap), watchersRun A xs h ws = some H' → hashObjKeyOk H' C = hashObjKeyOk h C := by
   intro ws
   induction ws with
-  | nil => intro h H' hr; simp only [watchersRun, Option.some.injEq] at hr; subst hr; rfl
+  | nil => intro h H' hr; simp -implicitDefEqProofs only [watchersRun, Option.some.injEq] at hr; subst hr; rfl
   | cons w ws ih =>
     intro h H' hr
-    simp only [watchersRun] at hr
+    simp -implicitDefEqProofs only [watchersRun] at hr
     cases hs : watcherStep A xs h w with
     | none => simp [hs] at hr
     | some h1 =>
-      simp only [hs, Option.bind_some] at hr
+      simp -implicitDefEqProofs only [hs, Option.bind_some] at hr
       obtain ⟨fs, n, q, ys, hgw, hgq, rfl⟩ := watcherStep_some hs
       rw [ih _ _ hr, updHeap_keyOk hgw hgq]
 
@@ -1918,20 +1918,20 @@ theorem watchersRun_fields {A : Nat} {xs : List Value} :
       ∀ (r : Nat) (fr : List (String × Value)), r ∉ ws → fieldsGet h r = some fr → fieldsGet H' r = some fr := by
   intro ws
   induction ws with
-  | nil => intro h H' hr r fr _ hf; simp only [watchersRun, Option.some.injEq] at hr; subst hr; exact hf
+  | nil => intro h H' hr r fr _ hf; simp -implicitDefEqProofs only [watchersRun, Option.some.injEq] at hr; subst hr; exact hf
   | cons w ws ih =>
     intro h H' hr r fr hr' hf
-    simp only [List.mem_cons, not_or] at hr'
-    simp only [watchersRun] at hr
+    simp -implicitDefEqProofs only [List.mem_cons, not_or] at hr'
+    simp -implicitDefEqProofs only [watchersRun] at hr
     cases hs : watcherStep A xs h w with
     | none => simp [hs] at hr
     | some h1 =>
-      simp only [hs, Option.bind_some] at hr
+      simp -implicitDefEqProofs only [hs, Option.bind_some] at hr
       obtain ⟨fs, n, q, ys, hgw, hgq, rfl⟩ := watcherStep_some hs
       refine ih _ _ hr r fr hr'.2 ?_
       have hrl : r < h.length := fieldsGet_lt hf
-      have hrq : r ≠ q := by rintro rfl; simp only [fieldsGet, hgq] at hf; cases hf
-      simp only [fieldsGet] at hf ⊢
+      have hrq : r ≠ q := by rintro rfl; simp -implicitDefEqProofs only [fieldsGet, hgq] at hf; cases hf
+      simp -implicitDefEqProofs only [fieldsGet] at hf ⊢
       rw [updHeap_get hrl hr'.1 hrq]
       exact hf
 
@@ -1978,22 +1978,22 @@ theorem notify_recruit_watchers (ms : Methods) (T C : String) (o k : Nat) (xs : 
   have hkey : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := by
     intro C'
     rw [watchersRun_keyOk C' ws H0 H1 hrun]
-    simp only [H0]
+    simp -implicitDefEqProofs only [H0]
     rw [hashObjKeyOk_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
   have hfld : ∀ x fx, x ∉ ws → fieldsGet st.heap x = some fx → fieldsGet H1 x = some fx := by
     intro x fx hx hf
     refine watchersRun_fields ws H0 H1 hrun x fx hx ?_
     have hpx : x ≠ p := by rintro rfl; simp [fieldsGet, hp] at hf
     have hxl : x < st.heap.length := fieldsGet_lt hf
-    simp only [H0, fieldsGet] at hf ⊢
+    simp -implicitDefEqProofs only [H0, fieldsGet] at hf ⊢
     rw [List.getElem?_set_ne (Ne.symm hpx), List.getElem?_append_left hxl]
     exact hf
   have hN := notified_watchers ms (k + 1) c p st.heap.length xs hmu hsw ws H0 H1 st.out (by
-      simp only [H0]
+      simp -implicitDefEqProofs only [H0]
       rw [hashObjKeyOk_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
       exact hkw)
-    ⟨_, by simp only [H0, hashGet]; rw [List.getElem?_set_self (by simp; omega)]⟩
-    ⟨xs, by simp only [H0, arrGet]; rw [List.getElem?_set_ne (by omega)]; simp⟩ hrun
+    ⟨_, by simp -implicitDefEqProofs only [H0, hashGet]; rw [List.getElem?_set_self (by simp; omega)]⟩
+    ⟨xs, by simp -implicitDefEqProofs only [H0, arrGet]; rw [List.getElem?_set_ne (by omega)]; simp⟩ hrun
   exact notify_recruit ms T C o k xs c st fs fr fs p r b (ws.map (fun w => (.ref "Watcher" w, .sym "update"))) post dd m
     H1 st.out n d hms hiv hma hmr hsr hrt hfd hk hfs hst hpe hp hfuel (by rw [show k + 3 = k + 1 + 2 by omega]; exact hN)
     (hfld r fr hrw hw) hcn hfit hsb hrc hor (by rw [hkey]; exact hk) (by rw [hkey]; exact hkr) (by rw [hkey]; exact hkc)

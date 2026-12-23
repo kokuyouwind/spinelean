@@ -172,6 +172,18 @@ theorem call3 (m : IntMode) : Call3 m := by
 - `&` で Proc を渡す呼び出し（`apply_each([1, 2, 3], &inc)`。`&f` を受け取るメソッドにブロックを書いた `apply_each([4, 5]) { |v| ... }` も、ブロックから Proc を作って渡す同じ扱い）は、渡す Proc を1つ目の引数にしてメソッド表の `f&proc` を呼ぶ仕様 `Call<i>_<j>`（`TopCall`）になる（`topStep_of_callProc`）。`obj.f(args, &pr)` は渡す Proc・レシーバ・引数の順で `C#f&proc` を呼ぶ（`topStep_of_sendProc`）。ブロックの Proc を作る部分（`proc { ... }`）は深さによらない計算として `rfl` で処理する。呼び出し仕様は、受け取った Proc の呼び出し仕様を仮定に取る形で書く（`Specs/ClosureCounter.lean` の `apply_each_run`）。本体に繰り返しがない軽い呼び出しなら、深さを `k + 2` にして `cases m <;> exact ⟨2, fun k hk => ...; rfl⟩` で計算できる（`SpineleanBlocks.hand.lean` の `call4_1`）。
 - `&` で Proc を渡してしか呼ばれないメソッドにも、ブロックなしの仕様ひな形（`<メソッド名>_call`）を作らない。
 
+### 任意の引数（`ARGV`）で起動したとき
+
+`ARGV` を使うプログラムの `program_output` は、引数なしで起動したときの出力しか言わない。引数を渡したときの出力も証明するには、`--argv` をつけて登録する（`bin/spinelean add FILE.rb Module --argv`）。
+プログラム全体は引数の列を受け取る関数 `<Module>.programWith args` になり、次のひな形ができる（例: `Specs/ArgvTotal.lean`・`Specs/ArgvCommand.lean`、いちばん短い例は `tests/spinelean_add/SpineleanArgv.hand.lean`）。
+
+- `ArgsOk m args`: 引数の列についての前提。Spinel モードで、読んだ整数が int64 に収まることなど。要らなければ `True`。
+- `argsOutput m args`: 引数の列から決まる全体の結果。Ruby のコードを見なくても読める形で書く。
+- `program_output_args`: 任意の引数での全体の出力。`program_output_of_top` のあと、`denote_argvSet_seq` で `ARGV` を置く文を進め、`ARGV` の参照は `denote_argv`、`ARGV.size` などは `denote_argv_send` で計算する（`lean/SpinelSem/ArgvLemmas.lean`）。
+- `args_ok_examples`: 引数なしと、Ruby のファイルの先頭の `# argv: 3 -x` の行に書いた引数が、前提を満たすこと。行を変えたら、`bin/spinelean specs` が知らせる主張に合わせる。
+
+`puts total(ARGV)` のように `ARGV` をメソッドに渡す書き方にすると、メソッドの仕様（どんな文字列の配列でも成り立つ）をそのまま使える。
+
 ## 5. ひな形が作れないとき
 
 次のいずれかに当てはまるときは文ごとの仕様も作られず、全体の出力に関する主張だけが生成される（`bin/spinelean add` が理由を表示するので、証明は手動で書く）。
