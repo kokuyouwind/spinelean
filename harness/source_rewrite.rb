@@ -14,6 +14,7 @@ require_relative "fresh_strings"
 #   InputPass      標準入力と ENV（source_rewrite_input.rb）
 #   HookPass       `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
 #   NamespacePass  クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
+#   SingletonPass  `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
 #   ReopenPass     同じファイルで開き直したクラス・モジュール（同上）
 #   AccessorPass   `class << self` の中の attr_reader・attr_accessor
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
@@ -22,11 +23,17 @@ require_relative "fresh_strings"
 #   ProcPass       ブロック・proc・lambda の、必須でない引数（同上）
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
 #   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
+#   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
+#   DefaultProcPass `Hash.new { |h, k| … }`（同上）
+#   MultiPass      左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
 #   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
+#   RootInitPass   いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
 #   ModulePass     モジュールの中の include・attr_reader、extend、module_function、private
 #   SelfStatePass  クラス・モジュール自身のインスタンス変数
 #   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、`merge(k: v)`、Array.new
-#   CasePass       `when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
+#   InitPass       ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
+#   HelperPass     `fetch`・`merge` のブロック、`clone`、`lines(chomp: true)`、`round(half: :even)`、`Hash[xs]` など（同上）
+#   CasePass       `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
 #   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
 #   RestPass       ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
 #   SplatPass      呼び出しの引数の `*xs`（source_rewrite_splat.rb）
@@ -397,7 +404,7 @@ module SourceRewrite
         when Prism::SplatNode then @edits[n] = -> { "*#{PREFIX}rest" } if n.expression.nil? && argument?(n)
         when Prism::ForwardingParameterNode, Prism::ForwardingArgumentsNode
           @edits[n] = -> { "*#{PREFIX}rest, &#{PREFIX}blk" } unless keywords
-        when Prism::BlockNode, Prism::LambdaNode 
+        when Prism::BlockNode, Prism::LambdaNode
           number(n) if n.parameters.is_a?(Prism::NumberedParametersNode)
           number_it(n) if n.parameters.is_a?(Prism::ItParametersNode)
         end
@@ -1254,11 +1261,13 @@ require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_splat"
+require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_forms"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_params"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
