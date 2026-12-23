@@ -141,7 +141,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
   `/-! # 見出し -/`、報告候補の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
   ast-history.md）は書き換えない
 - 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる
-- Makefile の `.PHONY` と、`check-diff`・`check-static` の前提は1行に1つ
+- Makefile の `.PHONY` と、`check-diff`・`check-static`・`check-multi` の前提は1行に1つ
 - 報告候補の下書きは、先頭に `> 束: Tn・優先度: X` を書く。下書きの `reports/README.md` には新しい束のときだけ1行足す
 
 ## 証明のルール（最重要・例外なし）
