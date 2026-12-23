@@ -403,7 +403,7 @@
 
 </details>
 
-<details><summary><b>String</b> 97.9% <code>██████████</code></summary>
+<details><summary><b>String</b> 98.4% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -462,7 +462,7 @@
 | `empty?` | 🟢 済 | 1 / 1 |  |
 | `encode` | 🟢 済 | 1 / 1 |  |
 | `encode!` | 🟢 済 | 1 / 1 |  |
-| `encoding` | 🔴 未 | 0 / 1 | `p(x.encoding)` 意味論の対象外 |
+| `encoding` | 🟢 済 | 1 / 1 |  |
 | `end_with?` | 🟢 済 | 3 / 3 |  |
 | `eql?` | 🟢 済 | 1 / 1 |  |
 | `force_encoding` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -1565,7 +1565,7 @@
 
 </details>
 
-<details><summary><b>StringIO</b> 99.2% <code>██████████</code></summary>
+<details><summary><b>StringIO</b> 100.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1602,7 +1602,7 @@
 | `entries` | 🟢 済 | 2 / 2 |  |
 | `eof` | 🟢 済 | 1 / 1 |  |
 | `eof?` | 🟢 済 | 1 / 1 |  |
-| `external_encoding` | 🔴 未 | 0 / 1 | `p(x.external_encoding)` 意味論の対象外 |
+| `external_encoding` | 🟢 済 | 1 / 1 |  |
 | `fileno` | 🟢 済 | 1 / 1 |  |
 | `filter` | 🟢 済 | 1 / 1 |  |
 | `filter_map` | 🟢 済 | 1 / 1 |  |

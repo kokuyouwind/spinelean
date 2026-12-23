@@ -58,6 +58,7 @@ check-diff: range-more-check
 check-diff: array-rest-check
 check-diff: array-comb-check
 check-diff: complex-more-check
+check-diff: string-encoding-check
 check-diff: utf8-check
 check-diff: unicode-norm-check
 check-diff: exc-cause-check
@@ -228,6 +229,14 @@ int-bits-check: $(LEAN_DEP)
 .PHONY: utf8-check
 utf8-check: $(LEAN_DEP)
 	$(CRUBY) harness/utf8_check.rb
+
+# String の encoding の読み方（作り方をたどる解析）の検査: 表を CRuby と照合し、ランダムなプログラムで解析の答えと、CRuby・Spinel・意味論の結果を
+# 比べる（固定シードの軽い版。docs/decisions/2026-12-23-string-encoding.md）
+.PHONY: string-encoding-check
+string-encoding-check: $(LEAN_DEP)
+	$(CRUBY) -W0 harness/string_encoding_check.rb --table
+	$(CRUBY) -W0 harness/string_encoding_check.rb --analysis --seed 1 --count 2000
+	$(CRUBY) harness/string_encoding_check.rb --seed 1 --count 40
 
 # 正規化と書記素のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-22-unicode-normalize.md）
 .PHONY: unicode-norm-check
