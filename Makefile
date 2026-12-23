@@ -12,6 +12,11 @@ check: $(LEAN_DEP)
 	$(MAKE) --no-print-directory LEAN_DEP= check-static
 	@echo "make check: all ok"
 
+# いまのコミットで make check を全部流し、通ったら記録のコミットを足す。PR の local-ci がその記録を確かめる（docs/decisions/2026-12-23-local-ci.md）
+.PHONY: local-ci
+local-ci:
+	@$(CRUBY) harness/local_ci.rb
+
 .PHONY: check-diff
 check-diff: harness
 check-diff: gen-check
@@ -72,6 +77,7 @@ check-static: reports-check
 check-static: layout-check
 check-static: site
 check-static: spinel-cache-check
+check-static: local-ci-check
 
 .PHONY: lean
 lean:
@@ -362,6 +368,11 @@ layout-check:
 .PHONY: spinel-cache-check
 spinel-cache-check:
 	$(CRUBY) harness/spinel_cache_check.rb
+
+# make local-ci が、make check の通った中身にだけ記録をつけるか（にせの make を使う）
+.PHONY: local-ci-check
+local-ci-check:
+	$(CRUBY) harness/local_ci_check.rb
 
 .PHONY: reports-check
 reports-check:
