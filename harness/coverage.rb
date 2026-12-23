@@ -122,21 +122,25 @@ module Corpus
   end
 end
 
-# harness/ast.rb はモジュールの変数に読めないところを集めるので、読むところだけは1つずつにする
-AST_LOCK = Mutex.new
+def first_problem(c)
+  (SpinelAst.problems(c.source, c.name).first || "入れ子が深すぎて読めない").to_s
+rescue SystemStackError
+  "入れ子が深すぎて読めない"
+end
 
 def classify(c, mode, fuel_timeout)
-  prog, reserved, problem = AST_LOCK.synchronize do
+  prog, reserved, problem = begin
     prog = SpinelAst.program(c.source, c.name)
     [prog, SpineleanHints.reserved_members(c.source, prog), nil]
-  rescue SpinelAst::Unsupported
-    [nil, nil, SpinelAst.problems(c.source, c.name).first.to_s]
+  rescue SpinelAst::Unsupported, SystemStackError
+    [nil, nil, first_problem(c)]
   end
   return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
   return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
 
   out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
   return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
+  return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if err.start_with?("INTERNAL PANIC: out of memory")
 
   exc = exception_class(err)
   reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")
@@ -170,17 +174,35 @@ abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.ex
 cases, title, mode, version = Corpus.public_send(corpus)
 cases = cases.first(opts[:limit]) if opts[:limit]
 
-queue = Queue.new
-cases.each { queue << _1 }
-results = Queue.new
-Array.new(opts[:jobs]) do
-  Thread.new do
-    while (c = (queue.pop(true) rescue nil))
-      results << classify(c, mode, opts[:timeout])
+# 読むところ（harness/ast.rb）は Ruby の計算なので、スレッドでなくプロセスに分ける。どのプロセスも、手が空いたら次の番号を取る
+turn_r, turn_w = IO.pipe
+readers = Array.new(opts[:jobs]) do
+  r, w = IO.pipe
+  fork do
+    turn_w.close
+    r.close
+    while (bytes = turn_r.sysread(4) rescue nil)
+      w.write(Marshal.dump(classify(cases[bytes.unpack1("N")], mode, opts[:timeout])))
     end
+    w.close
+    exit!(0)
   end
-end.each(&:join)
-outcomes = Array.new(results.size) { results.pop }.sort_by(&:name)
+  w.close
+  Thread.new do
+    out = []
+    out << Marshal.load(r) until r.eof?
+    out
+  end
+end
+turn_r.close
+begin
+  cases.each_index { turn_w.write([_1].pack("N")) }
+rescue Errno::EPIPE # 全部のプロセスが途中で落ちた。下の件数の検査で止まる
+end
+turn_w.close
+outcomes = readers.flat_map(&:value).sort_by(&:name)
+Process.waitall
+abort "#{cases.size} 件のうち #{outcomes.size} 件しか分類できませんでした" unless outcomes.size == cases.size
 
 counts = KINDS.keys.to_h { |k| [k, outcomes.count { |o| o.kind == k }] }
 total = outcomes.size
