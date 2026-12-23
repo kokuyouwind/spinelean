@@ -61,7 +61,7 @@ need = mods.transform_values do |m|
   # 評価器を開く証明は、match の等式を使い回すために Eval でなく EvalEqns を import する（EvalEqns.lean）
   eqns = closure[m.name]["SpinelSem.EvalEqns"] && used[m.name].key?("SpinelSem.Eval") ? ["SpinelSem.EvalEqns"] : []
   used[m.name].keys | eqns | closure[m.name].keys.select do |d|
-    opened.include?(d) || simprocs[d].any? || own_rfls[d].any? { |n| words[n] } || decls[d].any? { |n| shown[n.split(".").last] } || simp_rfls[d].any? { |n| rfls[n].all? { |u| seen[u] } } || (tokens[d] + sets[d]).any? { |w| word.(m.src, w) } || tagged[d].any? { |n| names[n] }
+    opened.include?(d) || simprocs[d].any? || own_rfls[d].any? { |n| words[n] } || decls[d].any? { |n| shown[n.split(".").last] } || simp_rfls[d].any? { |n| rfls[n].all? { |u| seen[u] } } || (tokens[d] + sets[d]).any? { |w| word.(m.src, w.strip) } || tagged[d].any? { |n| names[n] }
   end
 end
 
