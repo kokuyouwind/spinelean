@@ -55,7 +55,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── SpinelSem/Specs/         # Ruby のファイルごとの定理（harness/targets.txt の全対象。段階25 で既存の *Examples.lean を移した）
 │   │                            #   見出し「メソッドの仕様」より上は bin/spinelean が作る生成部分（全体の出力の定理）、下は手で書き足す仕様
 │   ├── SpinelSem/NoWhile.lean   # DSL から生成したプログラムは while を含まない
-│   └── SpinelRun.lean       # 意味論を CLI として動かす（spinel-sem。harness から呼ぶ。証明の外）
+│   ├── SpinelRun.lean       # 意味論を CLI として動かす（spinel-sem。bin/spinelean と harness から呼ぶ。証明の外）
+│   └── SpinelRunOnly.lean   # 実行だけの速い版（spinel-sem-run。差分テストが使う。SpinelDecode.lean・SpinelJson.lean を spinel-sem と共有する）
 ├── bin/spinelean                # spinelean のコマンド（check・run・lean・add・spec・specs。docs/decisions/2026-12-01-balas-cli.md）。spinelean.txt があるディレクトリでは外のリポジトリ用（init・gen・audit・verify。docs/decisions/2026-12-14-external-project.md）
 ├── harness/                 # Ruby: Prism → JSON、CRuby/Spinel/Lean の実行と比較、ランダム差分テスト（縮小を含む）
 │   ├── int_base_check.rb    # 実証「to_s と to_i の往復」の差分テスト（CRuby・Spinel・意味論と、組み込みの to_s(base)・to_i(base)）

@@ -56,7 +56,7 @@ If an expected difference disappears, the test fails as `STALE`, so stale annota
 - CRuby 4.0.4 and Spinel 2026.11.29+11034 (3e1072e301) as the reference implementations. The semantics is correct only to the extent that it agrees with them. For `Float#**` and `Math` functions, the agreement also relies on the error bounds documented for glibc's `pow`, `exp`, `log`, `log2`, `sin`, and `cos`.
 - The translation from Ruby source to the semantics' AST: `harness/source_rewrite.rb` (rewrites forms the semantics has no node for, such as keyword arguments, to equivalent Ruby text, only in files that cannot be read as they are; `ARGV` is read as an empty array, so theorems say nothing about runs with command-line arguments), Prism (bundled with CRuby 4.0.4), `harness/ast.rb`, `SpinelRun.decodeProgram`, and `spinel-sem lean-src`.
   Theorems about a Ruby file are theorems about the generated AST, so an error here means a proof about a different program. `make check` (`ruby-lean`) checks that the generated files match the current Ruby files.
-- `spinel-sem` (`lean/SpinelRun.lean`), compiled by the Lean compiler, which runs the semantics in differential tests. Proofs do not depend on the compiler.
+- `spinel-sem` (`lean/SpinelRun.lean`) and `spinel-sem-run` (`lean/SpinelRunOnly.lean`), compiled by the Lean compiler, with their JSON reader (`lean/SpinelJson.lean`, `lean/SpinelDecode.lean`). They run the semantics in differential tests. Proofs do not depend on the compiler.
 - `bin/spinelean`, which chooses the expected output and fuel for generated theorems. A wrong choice makes `lake build` fail, so it cannot make a false theorem pass.
 - The known-bug classification in random differential testing (`Fuzz::KNOWN_BUGS`).
 
