@@ -7,7 +7,10 @@
 # `+ - * / quo fdiv`・`**`（Integer）・`coerce`・`to_s`・`inspect`・`==`、`Float#to_r`・`rationalize`・`to_c`・`i`、
 # `Rational ** Float` を呼ぶプログラムを作り、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
 #
-# `abs`・`arg` は C の `hypot`・`atan2` の値を「正しく丸めた値。ただし丸めの境目から 1/8 ULP より近ければ対象外」と定めるので、
+# `**` は Integer・Float・Rational・Complex の指数（docs/decisions/2026-12-22-complex-pow-arg.md）。Spinel モードで CRuby と手順の違う
+# 所（Float の部分の Integer の累乗）も、Spinel と意味論(spinel) を比べて確かめる。
+#
+# `abs`・`arg` は C の `hypot`・`atan2` の値を「正しく丸めた値。ただし丸めの境目から 1/8 ULP（`atan2` は 1/16 ULP）より近ければ対象外」と定めるので、
 # 先に意味論でそれぞれの呼び出しを評価し、対象外の呼び出しを外したプログラムで比べる（外した数も表示する）。
 # Spinel は 1 つのプログラムにまとめてコンパイルできないときがあるので、Spinel と比べるのは 1 行ずつ。
 #
@@ -67,7 +70,17 @@ cases = Array.new(count) do
   when 0, 1 then "#{pick_cpx.call}.#{UNARY.sample(random: rng)}".sub(".-@", ".-@()")
   when 2, 3, 4 then "(#{pick_num.call} #{BIN.sample(random: rng)} #{pick_num.call})"
   when 5 then "#{pick_cpx.call}.#{%w[quo fdiv].sample(random: rng)}(#{pick_num.call})"
-  when 6 then "(#{pick_cpx.call} ** #{rng.rand(-5..6)})"
+  when 6
+    x = pick_cpx.call
+    # 角が π/4 の倍数（近道の手順）も混ぜる
+    x = [lit.call(pick_flt.call), lit.call(pick_int.call)].sample(random: rng).then { |v| "Complex(#{v}, #{["", "-"].sample(random: rng)}#{v})" } if rng.rand(4).zero?
+    w = case rng.rand(5)
+        when 0, 1 then rng.rand(-5..6).to_s
+        when 2 then lit.call(rng.rand(-12..12) / 4.0)
+        when 3 then lit.call(Rational(rng.rand(-6..6), rng.rand(1..4)))
+        else "Complex(#{lit.call(rng.rand(-3..3))}, #{lit.call([0, 1, -2, 0.5, -1.25].sample(random: rng))})"
+        end
+    "(#{x} ** #{w})"
   when 7 then "#{pick_cpx.call}.coerce(#{pick_num.call})"
   when 8
     x = lit.call(pick_flt.call)
