@@ -67,9 +67,7 @@ These are the same rewrites that `check` suggests. Each one is in `tests/spinele
 |---|---|
 | `s << t` (String) | `s = s + t` |
 | `A::B` such as `File::SEPARATOR` (`Float::INFINITY`, `Math::PI`, and similar are allowed) | A constant assigned at the top level (`LIMIT = 10`) |
-| `first, *rest = xs` | Take the elements one at a time by index, such as `xs[0]` |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`, `xs[i] = xs[j]`, `xs[j] = t` |
-| `:"key#{k}"` | `"key#{k}".to_sym` |
 | `def to_s` in a class | Another name (such as `describe`). You cannot define `to_s`, `inspect`, `hash`, and similar names, because Ruby calls them implicitly. |
 
 ## 4. What you cannot write yet
@@ -80,8 +78,8 @@ The other 2 (`bank.rb` and `caesar.rb`) also pass in the versions in `tests/spin
 
 You cannot write the following yet (checked with `bin/spinelean check` on 2026-12-19). Some of them `check` reports as "outside spinelean's Ruby subset". Others can be read, but stop with "out of model" when you run them.
 
-- Constants and assignment: `A::B` such as `File::SEPARATOR` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant; multiple assignment with `*` (`a, *rest = xs`); multiple assignment whose left side is not a variable (`xs[i], xs[j] = ...`); Symbols that are not in identifier form (`:"a b"` and `:+`) and Symbols with interpolation (`:"key#{k}"`)
-- Parameters: keyword arguments (including `format("%<n>d", n: 3)`), calls that pass a block to a method with a rest parameter (`*args`), and splat (`f(*xs)`) in calls to top-level and built-in methods (`o.f(a, *xs)` on a method of your own class works)
+- Constants and assignment: `A::B` such as `File::SEPARATOR` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant; multiple assignment whose left side is not a variable (`xs[i], xs[j] = ...`); Symbols that are not in identifier form (`:"a b"` and `:+`)
+- Parameters: most keyword arguments of built-in methods (such as `format("%<n>d", n: 3)`), keyword arguments whose call target cannot be determined from the source, calls that pass a block to a method with a rest parameter (`*args`), and splat (`f(*xs)`) in calls to top-level and built-in methods (`o.f(a, *xs)` on a method of your own class works)
 - Classes: reopening a class you defined yourself; `keyword_init:` for Struct; `P.new(y: 2, x: 1)` with the members in a different order (Data); defining `to_s`, `hash`, and similar names in your own class
 - Built-in methods: creating an object from a class value (`x.class.new`); `instance_variables`; objects as keys of a Hash literal or as elements of a Set; using as a Hash key an object of a class that assigns no instance variable outside `initialize` (a value object); `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on
 - Blocks: block parameters nested more deeply (`|(a, (b, c))|`)
