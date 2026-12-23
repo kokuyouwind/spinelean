@@ -202,6 +202,9 @@ module SpineleanHints
       ["位置の引数とキーワード引数を混ぜた `step` は `a.step(b, by: s)` の形だけ書けます（`a.step(b, to: c)` などは CRuby も ArgumentError）", "どちらか一方の形で書いてください"]
     when /\Astep with keywords in a program that defines a step method/
       ["`step` という名前のメソッドを定義したプログラムでは、キーワード引数の `step` は書けません（どのクラスの `step` か読み分けられないため）", "位置の引数の `a.step(b, s)` で書くか、メソッドの名前を変えてください"]
+    # docs/decisions/2026-12-24-builtin-keywords.md
+    when "argument Prism::KeywordHashNode"
+      ["このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの）", "キーワード引数を使わない書き方にしてください"]
     when /\Akeyword argument /, /\Arepeated keyword argument\z/
       ["キーワード引数は `k: v`（Symbol のキーで、重ならないもの）だけ書けます", nil]
     # docs/decisions/2026-12-02-module-comparable.md でモジュールの関数・M::K・include Comparable が入った
