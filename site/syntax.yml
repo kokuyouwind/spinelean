@@ -596,8 +596,8 @@ chapters:
     grammar: |
       block-call ::= method-call block | method-call '(' [ args ',' ] block-arg ')'
       block ::= '{' [ block-params ] stmts '}' | 'do' [ block-params ] body 'end'
-      block-params ::= '|' block-param { ',' block-param } '|'
-      block-param ::= local-name | '(' local-name ',' local-name { ',' local-name } ')'
+      block-params ::= '|' block-param { ',' block-param } [ ';' local-name { ',' local-name } ] '|'
+      block-param ::= local-name [ '=' expr ] | '*' [ local-name ] | '&' local-name | '(' block-param { ',' block-param } ')'
       block-arg ::= '&' expr | '&' symbol-literal
       proc-expr ::= ( 'proc' | 'lambda' | 'Proc' '.' 'new' ) block
         | '->' [ '(' [ params ] ')' ] '{' stmts '}'
@@ -607,7 +607,9 @@ chapters:
       en: >-
         A block passed to a method with a receiver is [e:sendBlock]; to a top-level method, [e:callBlock]. The block is not a
         value: it runs in the caller's variables, with its parameters and block-local variables restored afterwards.
-        A parameter `(k, v)` destructures an array. `loop { }` and `for x in c` are read as block calls. Inside a method,
+        A parameter `(k, v)` destructures an array. Optional parameters, `*r`, required parameters after `*r`, nested destructuring,
+        `&b` and block-local variables are rewritten before reading: the block takes only required parameters and fills the others
+        in at the start of its body. `loop { }` and `for x in c` are read as block calls. Inside a method,
         `yield(args)` is [e:yield] and `block_given?` is [e:blockGiven]. A Proc is made by [e:procLit] from `proc`, `lambda`,
         `Proc.new` or `->`; it captures the variables its body refers to as shared cells. Passing a Proc with `&p` is
         [e:callProc] or [e:sendProc]. `&:sym` is read as the block `{ |x| x.sym }`. A Proc is called with `p.call(args)`, `p.(args)`
@@ -615,6 +617,8 @@ chapters:
       ja: >-
         レシーバつきのメソッドに渡すブロックは [e:sendBlock]、トップレベルのメソッドに渡すブロックは [e:callBlock] です。ブロックは値では
         なく、呼んだ側の変数の中で動き、引数とブロックの中だけの変数は後で元に戻します。引数 `(k, v)` は配列を分解します。
+        既定値つきの引数・`*r`・`*r` の後ろの引数・入れ子の分解・`&b`・ブロックの中だけの変数は、読む前に、必須の引数だけを受け取って
+        本体の先頭でほかの引数を決める形に書き換えます。
         `loop { }` と `for x in c` はブロックつきの呼び出しとして読みます。メソッドの中の `yield(args)` は [e:yield]、`block_given?` は
         [e:blockGiven] です。Proc は `proc`・`lambda`・`Proc.new`・`->` から [e:procLit] が作り、本体が参照する変数を共有のセルとしてとらえ
         ます。`&p` で Proc を渡すのは [e:callProc]・[e:sendProc] です。`&:sym` はブロック `{ |x| x.sym }` に読みます。Proc は
@@ -633,9 +637,11 @@ chapters:
       for x in [1, 2] do p x end
     - |-
       f = ->(x) { x + 1 }
+    - |-
+      [[1, 2], [3]].each { |a, b = 0| p a + b }
     notes:
-    - en: "`yield` and `block_given?` are not read inside a Proc or in a method that takes `&blk`; numbered parameters `_1` and `it` are not read."
-      ja: "Proc の中と `&blk` をとるメソッドの中の `yield`・`block_given?`、番号つきの引数 `_1`・`it` は読みません。"
+    - en: "Keyword parameters of blocks are not read. Optional parameters of a Proc are read only when the source shows every place that calls it. `_1`, `it`, and `yield` inside a Proc or in a method that takes `&blk` are rewritten before reading."
+      ja: "ブロックのキーワード引数は読みません。Proc の既定値つきの引数は、その Proc を呼ぶ所が文面から全部わかるときだけ読みます。`_1`・`it` と、Proc の中や `&blk` をとるメソッドの中の `yield` は、読む前に書き換えます。"
     prism: [BlockNode, BlockParametersNode, BlockArgumentNode, LambdaNode, YieldNode, ForNode]
     ast: [sendBlock, callBlock, yield, blockGiven, procLit, callProc, sendProc]
   - id: conditionals

@@ -62,6 +62,7 @@ tests/programs/bag.rb Bag
 tests/programs/bignum_limbs.rb BignumLimbs
 tests/programs/binary_search.rb BinarySearch
 tests/programs/blank_values.rb BlankValues output-by-spec
+tests/programs/block_default_total.rb BlockDefaultTotal
 tests/programs/block_return_search.rb BlockReturnSearch
 tests/programs/block_tools.rb BlockTools
 tests/programs/byte_rebuild.rb ByteRebuild
