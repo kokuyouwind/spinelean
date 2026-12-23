@@ -51,8 +51,10 @@ closure = Hash.new do |h, k|
   h[k] = mods[k].imports.each_with_object({}) { |d, acc| acc[d] = true; acc.merge!(h[d]) }
 end
 word = ->(src, w) { src.match?(/(?<![\w.])#{Regexp.escape(w)}(?![\w'])/) }
-generated = lambda do |m|
+fixed = lambda do |m|
   next m.imports if m.name.start_with?("SpinelSem.FromRuby.")
+  # SpecSupport は人が書く仕様の入口。クラスの仕様で使う補題も、ここから届くようにしておく（ほかのプロジェクトの証明も頼っている）
+  next ["SpinelSem.ObjectLemmas"] if m.name == "SpinelSem.SpecSupport"
   next ["SpinelSem.RubyM"] if m.name == "SpinelSem.Input" # FromRuby/ は Input か RubyM のどちらか1つだけを import する
   next [] unless m.name.start_with?("SpinelSem.Specs.")
 
@@ -70,7 +72,7 @@ need = mods.transform_values do |m|
   opened = m.src.scan(/^open (SpinelSem\.\S+)/).flatten # 使っていなくても、open する名前空間は要る
   # 評価器を開く証明は、match の等式を使い回すために Eval でなく EvalEqns を import する（EvalEqns.lean）
   eqns = closure[m.name]["SpinelSem.EvalEqns"] && used[m.name].key?("SpinelSem.Eval") ? ["SpinelSem.EvalEqns"] : []
-  used[m.name].keys | eqns | generated.(m) | closure[m.name].keys.select do |d|
+  used[m.name].keys | eqns | fixed.(m) | closure[m.name].keys.select do |d|
     opened.include?(d) || simprocs[d].any? ||
       own_rfls[d].any? { |n| words[n] } ||
       simp_rfls[d].any? { |n| rfls[n].all? { |u| seen[u] } } ||
@@ -87,7 +89,7 @@ visit = lambda do |k|
 end
 changed = 0
 mods.each_value do |m|
-  want = (need[m.name].reject { |d| need[m.name].any? { |e| e != d && visit.(e)[d] } } | generated.(m)).sort
+  want = (need[m.name].reject { |d| need[m.name].any? { |e| e != d && visit.(e)[d] } } | fixed.(m)).sort
   next if want == m.imports.sort
 
   changed += 1

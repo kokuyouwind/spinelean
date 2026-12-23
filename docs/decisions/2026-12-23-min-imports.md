@@ -32,7 +32,8 @@
 ## 使い方
 
 自動では流さない。列が長くなってきたと感じたら、`lake build` のあとに `$CRUBY scripts/min_imports.rb`（調べるだけ）か
-`--update`（書き換える）を手で流す。1分かからない。`FromRuby/` と、`Specs/` の `bin/spinelean` が作る import は変えない。書き換えると多くのファイルを作り直すので、ほかの PR が少ないときに流す。
+`--update`（書き換える）を手で流す。1分かからない。`FromRuby/` と、`Specs/` の `bin/spinelean` が作る import は変えない。`SpecSupport` は人が書く仕様の入口なので、
+自分では使っていない `ObjectLemmas`（クラスの仕様で使う補題）の import も残す。書き換えると多くのファイルを作り直すので、ほかの PR が少ないときに流す。
 
 ## 残りの案
 
