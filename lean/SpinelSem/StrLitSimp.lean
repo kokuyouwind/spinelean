@@ -9,7 +9,8 @@ import SpinelSem.Eval
 `dispatchO` の String の場合が「`split`・`chars` か」で分かれたので、`dispatch_str` などの補題の前提
 `(f = "split") = False` を `simp only [rubym]` が自分で示せるようにするために使う。
 Lean の組み込みの `String.reduceEq` と同じことをするが、組み込みのものは `rubym` の集合に入れられないので自分で書く。
-証明の項は `decide` の形（カーネルが文字列の等しさを計算する。コンパイラは使わない）なので、信頼する基盤は増えない。
+等しくないことの証明の項は、最初に違う文字を比べる形（`mkStringLitNeProof`。`decide` より軽い）で、カーネルが確かめる。
+コンパイラは使わないので、信頼する基盤は増えない。
 -/
 
 open Lean Meta Simp
@@ -24,7 +25,7 @@ simproc [rubym] reduceStrLitEq ((_ : String) = _) := fun e => do
     return .done { expr := mkConst ``True, proof? := some (mkApp2 (mkConst ``eq_self [Level.one]) (mkConst ``String) a) }
   else
     let p ← mkEq a b
-    let hne ← mkDecideProof (mkNot p)
+    let hne ← mkStringLitNeProof x y
     return .done { expr := mkConst ``False, proof? := some (mkApp2 (mkConst ``eq_false) p hne) }
 
 /-- `isBuiltinMethod "Integer" "gcd"` のように、引数が文字列リテラルの `isBuiltinMethod` を `true` か `false` に書き換える。

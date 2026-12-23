@@ -43,7 +43,7 @@ def hmMs : Methods := [HashEwoConsCarryMemo.«hash_ewo_cons_carry_collect», Has
 
 theorem hmMs_free : EnumrFree hmMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem hmMs_nodef (f : String)
@@ -51,7 +51,7 @@ theorem hmMs_nodef (f : String)
       "Enumerator#any?&", "Enumerator#count&", "Enumerator#find_index&", "Enumerator#%each_pack&", "Array#[]", "Array#[]=",
       "Array#<<"]) :
     NoDef hmMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
@@ -88,7 +88,7 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 2 ≤ K := by omega
   have hK' : K < 2 ^ 62 := by omega
-  simp only [Int.toNat_natCast]
+  simp -implicitDefEqProofs only [Int.toNat_natCast]
   let S := es.length + 1 - K
   have hSiff : ∀ j, j < S ↔ j + K ≤ es.length := fun j => by show j < es.length + 1 - K ↔ _; omega
   have hb : ∃ S2, denote (table hmMs (kk + 7)) HashEwoConsCarryMemo.«hash_ewo_cons_carry_collect».body c
@@ -98,8 +98,8 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
         hashGet S2.heap pa = some (es, d, 0) := by
     rw [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_collect_eq»]
     let E0 : Env := [("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)]
-    simp only [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_collect», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, show ([("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
+    simp -implicitDefEqProofs only [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_collect», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, show ([("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
       from rfl, bindO_ok, assign_run, arrLit, allocO]
     let q := st.heap.length
     let E1 : Env := E0.set "m" (.ref "Array" q)
@@ -108,21 +108,21 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
     have hlx : E1.lookup "h" = .ref "Hash" pa := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlk : E1.lookup "k" = .int K := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlm : E1.lookup "m" = .ref "Array" q := by simp [E1, E0, Env.set, Env.lookup]
-    simp only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, hlm]
+    simp -implicitDefEqProofs only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, hlm]
     obtain ⟨fs1, hewo, hA⟩ := hash_each_with_object_enumr (ms := hmMs) (k := kk + 5) (a := pa) (g := .ref "Array" q)
       (c := c) (st := { st with env := E1, heap := H0 }) hmMs_free (hmMs_nodef _ (by simp))
     let n0 := H0.length
     let H1 : Heap := H0 ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok, hlk]
+    simp -implicitDefEqProofs only [bindO_ok, hlk]
     obtain ⟨fs2, hsl, hf2, hr2, hm2, ha2, -⟩ := enumr_each_cons_enumr (ms := hmMs) (k := kk + 5) (b := n0) (c := c)
       (st := { st with env := E1, heap := H1 }) (n := K) hmMs_free (hmMs_nodef _ (by simp)) (by omega) (by omega)
     let n1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     erw [hsl]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "count") = "Enumerator#count" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "count") = "Enumerator#count" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let hit : Nat → Bool := fun j => decide (preSum vf (j + 1) > t)
     let W : Nat → Prop := fun j => H2.length ≤ j ∨ j = q
@@ -137,7 +137,7 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
       (hmMs_nodef _ (by simp)) (hmMs_nodef _ (by simp)) (hmMs_nodef _ (by simp))
       (by simp [W, n1, H2, H1, H0, q] <;> omega) (by simp [W, n0, H2, H1, H0, q] <;> omega) (by simp [W, H2, H1, H0, q]; omega)
       hO hf2 hr2 hm2 ha2 (hashGet_append3 _ _ _ hh) hfuel (by omega) hK'
-      (fun i hi => by simp only [pairCv]; rw [carryCv_fresh hK, hk i hi, hv i hi])
+      (fun i hi => by simp -implicitDefEqProofs only [pairCv]; rw [carryCv_fresh hK, hk i hi, hv i hi])
     have hmq : arrGet H2 q = some [] :=
       arrGet_append_list (arrGet_append_list (arrGet_append_self _ _) _) _
     obtain ⟨r, s', hrun, hcase⟩ := enumr_count_TXSG (k := kk + 2) (a := n1) (h := H2)
@@ -155,7 +155,7 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
         have hjeq : ∀ j, j + 1 < es.length → arrGet s.heap r1 = some (pairCv kf vf j (j + 1)) → j = i := by
           intro j hj hgj
           rw [hrg1] at hgj
-          simp only [pairCv, carryCv_next, Option.some.injEq, List.cons.injEq, Value.int.injEq] at hgj
+          simp -implicitDefEqProofs only [pairCv, carryCv_next, Option.some.injEq, List.cons.injEq, Value.int.injEq] at hgj
           have := hkd _ _ (by omega) hj hgj.1
           omega
         have hfs : Fits c.mode (preSum vf i + vf (i + 1)) := by rw [← preSum_succ]; exact hfit _ (by omega)
@@ -171,30 +171,30 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E1, E0, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg1, arrIndex_pair_zero]
-        simp only [bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hls, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg0, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hrg0, arrIndex_pair_one]
-        simp only [bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hls, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg1, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hrg1, arrIndex_pair_one]
-        simp only [bindO_ok]
+        simp -implicitDefEqProofs only [bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
-        simp only [liftE, bindO_ok]
+        simp -implicitDefEqProofs only [liftE, bindO_ok]
         have hset := arr_set_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) (i := 1)
           (v := .int (preSum vf i + vf (i + 1))) rfl hrg1
           (zs := [.int (kf (i + 1)), .int (preSum vf i + vf (i + 1))]) (by simp [arrSet, normIndex])
-        simp only [hset, bindO_ok, St.setHeap]
+        simp -implicitDefEqProofs only [hset, bindO_ok, St.setHeap]
         let Hs := s.heap.set r1 (.arr [.int (kf (i + 1)), .int (preSum vf i + vf (i + 1))])
         have hr1l : r1 < s.heap.length := arrGet_lt hrg1
         have hqg2 : arrGet Hs q0 = some ps := by rw [arrGet_set_ne (Ne.symm hq0r1)]; exact hqg
@@ -206,19 +206,19 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
         have hmq2 : arrGet Hs q = some (preSums vf i) := by
           rw [arrGet_set_ne (by omega)]; exact hmem
         -- s[0][1] << s[1][0][1]
-        simp only [hls, dispatch_array]
+        simp -implicitDefEqProofs only [hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg02]
-        simp only [arrIndex_pair_one, bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok, hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg2]
-        simp only [arrIndex_pair_zero, bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_zero, bindO_ok, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hrg2]
-        simp only [arrIndex_pair_one, bindO_ok]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok]
         erw [arr_shovel_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hmq2]
-        simp only [bindO_ok, St.setHeap]
+        simp -implicitDefEqProofs only [bindO_ok, St.setHeap]
         let Hm := Hs.set q (.arr (preSums vf i ++ [.int (preSum vf i + vf (i + 1))]))
         have hqg3 : arrGet Hm q0 = some ps := by rw [arrGet_set_ne (Ne.symm hq0q)]; exact hqg2
         have hpg3 : arrGet Hm p1 = some [.ref "Array" r1, .ref "Array" q] := by
@@ -230,19 +230,19 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
         have hrg3 : arrGet Hm r1 = some [.int (kf (i + 1)), .int (preSum vf i + vf (i + 1))] := by
           rw [arrGet_set_ne (by omega)]; exact hrg2
         -- s[1][0][1] > t
-        simp only [hls, dispatch_array]
+        simp -implicitDefEqProofs only [hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hqg3]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hpg3]
-        simp only [arrIndex_pair_zero, bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_zero, bindO_ok, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hrg3]
-        simp only [arrIndex_pair_one, bindO_ok, hlt]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok, hlt]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
         left
         have hsr := consSRVF_hashEwoCR_set1 (L := H2.length) hq0last hqg hps1 hpg1 hp1r1 hne (fun j hj hgj => by
             obtain rfl : j = i := hjeq j hj hgj
-            simp only [pairCv]; rw [carryCv_succ]) (fun j t ht => by simp only [pairCv]; rw [carryCv_keep vf j t ht])
+            simp -implicitDefEqProofs only [pairCv]; rw [carryCv_succ]) (fun j t ht => by simp -implicitDefEqProofs only [pairCv]; rw [carryCv_keep vf j t ht])
         refine ⟨_, _, rfl, by simp,
           (HeapUpd.set (W := W) (Or.inl hr1L) _).trans (HeapUpd.set (W := W) (Or.inr rfl) _),
           consSRVF_set_low _ (fun _ _ _ _ _ _ hr hag => hashEwoCR_loc hr hag) hsr hqH,
@@ -255,14 +255,14 @@ theorem hash_ewo_cons_carry_collect_call (kk pa : Nat) (es : List (Value × Valu
       fun H hu => hu.hashGet_of_not (by simp [W, H2, H1, H0, q]; omega) (hashGet_append3 _ _ _ hh)
     rcases hcase with ⟨m, rfl, -, hu, -, ho, hfr, hm, hmem⟩ | ⟨_, _, _, _, he, _⟩ | ⟨_, _, _, _, he, _⟩
     · erw [callBlockO_ok (st := ⟨E1, st.out, H2, st.frames⟩) hrun hfr]
-      simp only [bindO_ok]
+      simp -implicitDefEqProofs only [bindO_ok]
       let Ec : Env := E1.set "c" (.int (cntPos (es.length + 1 - K) hit))
       have hlm2 : Ec.lookup "m" = .ref "Array" q := by simp [Ec, E1, E0, Env.set, Env.lookup, List.lookup]
       have hlc : Ec.lookup "c" = .int (cntPos (es.length + 1 - K) hit) := by simp [Ec, E1, E0, Env.set, Env.lookup]
       rw [hm]
-      simp only [show E1.set "c" (.int (cntPos (es.length + 1 - K) hit)) = Ec from rfl, hlm2, hlc, dispatch_array]
+      simp -implicitDefEqProofs only [show E1.set "c" (.int (cntPos (es.length + 1 - K) hit)) = Ec from rfl, hlm2, hlc, dispatch_array]
       erw [arr_shovel_run (st := ⟨Ec, s'.out, s'.heap, st.frames⟩) rfl hmem]
-      simp only [bindO_ok, St.setHeap, hlm2]
+      simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hlm2]
       refine ⟨_, rfl, ho, arrGet_set_self (by have := hu.1; omega) _, ?_⟩
       exact hg0 _ (hu.trans (HeapUpd.set (W := W) (Or.inr rfl) _))
     · exact he.elim
@@ -302,7 +302,7 @@ theorem hash_ewo_cons_carry_acc_index_call (kk pa : Nat) (es : List (Value × Va
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 2 ≤ K := by omega
   have hK' : K < 2 ^ 62 := by omega
-  simp only [Int.toNat_natCast]
+  simp -implicitDefEqProofs only [Int.toNat_natCast]
   let S := es.length + 1 - K
   have hSiff : ∀ j, j < S ↔ j + K ≤ es.length := fun j => by show j < es.length + 1 - K ↔ _; omega
   have hb : ∃ S2, denote (table hmMs (kk + 7)) HashEwoConsCarryMemo.«hash_ewo_cons_carry_acc_index».body c
@@ -311,31 +311,31 @@ theorem hash_ewo_cons_carry_acc_index_call (kk pa : Nat) (es : List (Value × Va
         hashGet S2.heap pa = some (es, d, 0) := by
     rw [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_acc_index_eq»]
     let E0 : Env := [("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)]
-    simp only [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_acc_index», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, show ([("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
+    simp -implicitDefEqProofs only [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_acc_index», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, show ([("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
       from rfl, bindO_ok]
-    simp only [lit_run (fits_zero' c.mode), bindO_ok, arrLit, allocO]
+    simp -implicitDefEqProofs only [lit_run (fits_zero' c.mode), bindO_ok, arrLit, allocO]
     let q := st.heap.length
     let E1 := E0
     let H0 : Heap := st.heap ++ [.arr [.int 0]]
     have hpq : pa < q := hashGet_lt_length hh
     have hlx : E1.lookup "h" = .ref "Hash" pa := by simp [E1, E0, Env.lookup, List.lookup]
     have hlk : E1.lookup "k" = .int K := by simp [E1, E0, Env.lookup, List.lookup]
-    simp only [show E0 = E1 from rfl, hlx]
+    simp -implicitDefEqProofs only [show E0 = E1 from rfl, hlx]
     obtain ⟨fs1, hewo, hA⟩ := hash_each_with_object_enumr (ms := hmMs) (k := kk + 5) (a := pa) (g := .ref "Array" q)
       (c := c) (st := { st with env := E1, heap := H0 }) hmMs_free (hmMs_nodef _ (by simp))
     let n0 := H0.length
     let H1 : Heap := H0 ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok, hlk]
+    simp -implicitDefEqProofs only [bindO_ok, hlk]
     obtain ⟨fs2, hsl, hf2, hr2, hm2, ha2, -⟩ := enumr_each_cons_enumr (ms := hmMs) (k := kk + 5) (b := n0) (c := c)
       (st := { st with env := E1, heap := H1 }) (n := K) hmMs_free (hmMs_nodef _ (by simp)) (by omega) (by omega)
     let n1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     erw [hsl]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find_index") = "Enumerator#find_index" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find_index") = "Enumerator#find_index" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let brk : Nat → Bool := fun _ => false
     let hit : Nat → Bool := fun j => decide (accSum vf (j + 1) > t)
@@ -353,7 +353,7 @@ theorem hash_ewo_cons_carry_acc_index_call (kk pa : Nat) (es : List (Value × Va
       (hmMs_nodef _ (by simp)) (hmMs_nodef _ (by simp)) (hmMs_nodef _ (by simp))
       (by simp [W, n1, H2, H1, H0, q] <;> omega) (by simp [W, n0, H2, H1, H0, q] <;> omega) (by simp [W, H2, H1, H0, q]; omega)
       hO hf2 hr2 hm2 ha2 (hashGet_append3 _ _ _ hh) hfuel (by omega) hK'
-      (fun i hi => by simp only [pairCv]; rw [carryCv_fresh hK, hk i hi, hv i hi])
+      (fun i hi => by simp -implicitDefEqProofs only [pairCv]; rw [carryCv_fresh hK, hk i hi, hv i hi])
     have hmq : arrGet H2 q = some [.int 0] :=
       arrGet_append_list (arrGet_append_list (arrGet_append_self _ _) _) _
     obtain ⟨r, s', hrun, hcase⟩ := enumr_find_index_TXBSG (k := kk + 2) (a := n1) (h := H2)
@@ -371,7 +371,7 @@ theorem hash_ewo_cons_carry_acc_index_call (kk pa : Nat) (es : List (Value × Va
         have hjeq : ∀ j, j + 1 < es.length → arrGet s.heap r1 = some (pairCv kf vf j (j + 1)) → j = i := by
           intro j hj hgj
           rw [hrg1] at hgj
-          simp only [pairCv, carryCv_next, Option.some.injEq, List.cons.injEq, Value.int.injEq] at hgj
+          simp -implicitDefEqProofs only [pairCv, carryCv_next, Option.some.injEq, List.cons.injEq, Value.int.injEq] at hgj
           have := hkd _ _ (by omega) hj hgj.1
           omega
         have hfs : Fits c.mode (preSum vf i + vf (i + 1)) := by rw [← preSum_succ]; exact hfit _ (by omega)
@@ -387,30 +387,30 @@ theorem hash_ewo_cons_carry_acc_index_call (kk pa : Nat) (es : List (Value × Va
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E1, E0, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg1, arrIndex_pair_zero]
-        simp only [bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hls, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg0, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hrg0, arrIndex_pair_one]
-        simp only [bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hls, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg1, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hrg1, arrIndex_pair_one]
-        simp only [bindO_ok]
+        simp -implicitDefEqProofs only [bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
-        simp only [liftE, bindO_ok]
+        simp -implicitDefEqProofs only [liftE, bindO_ok]
         have hset := arr_set_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) (i := 1)
           (v := .int (preSum vf i + vf (i + 1))) rfl hrg1
           (zs := [.int (kf (i + 1)), .int (preSum vf i + vf (i + 1))]) (by simp [arrSet, normIndex])
-        simp only [hset, bindO_ok, St.setHeap]
+        simp -implicitDefEqProofs only [hset, bindO_ok, St.setHeap]
         let Hs := s.heap.set r1 (.arr [.int (kf (i + 1)), .int (preSum vf i + vf (i + 1))])
         have hr1l : r1 < s.heap.length := arrGet_lt hrg1
         have hqg2 : arrGet Hs q0 = some ps := by rw [arrGet_set_ne (Ne.symm hq0r1)]; exact hqg
@@ -424,30 +424,30 @@ theorem hash_ewo_cons_carry_acc_index_call (kk pa : Nat) (es : List (Value × Va
         have hfa : Fits c.mode (accSum vf i + (preSum vf i + vf (i + 1))) := by
           rw [← preSum_succ, ← accSum_succ]; exact hfita _ (by omega)
         -- s[0][1][0] = s[0][1][0] + s[1][0][1]
-        simp only [hls, dispatch_array]
+        simp -implicitDefEqProofs only [hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg02]
-        simp only [arrIndex_pair_one, bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok, hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg02]
-        simp only [arrIndex_pair_one, bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hmq2]
-        simp only [bindO_ok, show arrIndex [Value.int (accSum vf i)] 0 = .int (accSum vf i) from rfl, hls, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, show arrIndex [Value.int (accSum vf i)] 0 = .int (accSum vf i) from rfl, hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg2]
-        simp only [arrIndex_pair_zero, bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_zero, bindO_ok, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hrg2]
-        simp only [arrIndex_pair_one, bindO_ok]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfa]
-        simp only [liftE, bindO_ok]
+        simp -implicitDefEqProofs only [liftE, bindO_ok]
         have hset2 := arr_set_run (mode := c.mode) (st := ⟨Ex, s.out, Hs, st.frames⟩) (i := 0)
           (v := .int (accSum vf i + (preSum vf i + vf (i + 1)))) rfl hmq2
           (zs := [.int (accSum vf i + (preSum vf i + vf (i + 1)))]) (by simp [arrSet, normIndex])
         erw [hset2]
-        simp only [bindO_ok, St.setHeap]
+        simp -implicitDefEqProofs only [bindO_ok, St.setHeap]
         let Hm := Hs.set q (.arr [.int (accSum vf i + (preSum vf i + vf (i + 1)))])
         have hqg3 : arrGet Hm q0 = some ps := by rw [arrGet_set_ne (Ne.symm hq0q)]; exact hqg2
         have hpg03 : arrGet Hm p0 = some [.ref "Array" r0, .ref "Array" q] := by
@@ -459,20 +459,20 @@ theorem hash_ewo_cons_carry_acc_index_call (kk pa : Nat) (es : List (Value × Va
         have hmq3 : arrGet Hm q = some [.int (accSum vf i + (preSum vf i + vf (i + 1)))] :=
           arrGet_set_self (by simp [Hs]; have := arrGet_lt hmem; omega) _
         -- s[0][1][0] > t
-        simp only [hls, dispatch_array]
+        simp -implicitDefEqProofs only [hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hqg3]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hpg03]
-        simp only [arrIndex_pair_one, bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hmq3]
-        simp only [bindO_ok, show arrIndex [Value.int (accSum vf i + (preSum vf i + vf (i + 1)))] 0 =
+        simp -implicitDefEqProofs only [bindO_ok, show arrIndex [Value.int (accSum vf i + (preSum vf i + vf (i + 1)))] 0 =
           .int (accSum vf i + (preSum vf i + vf (i + 1))) from rfl, hlt]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+        simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
         left
         have hsr := consSRVF_hashEwoCR_set1 (L := H2.length) hq0last hqg hps1 hpg1 hp1r1 hne (fun j hj hgj => by
             obtain rfl : j = i := hjeq j hj hgj
-            simp only [pairCv]; rw [carryCv_succ]) (fun j t ht => by simp only [pairCv]; rw [carryCv_keep vf j t ht])
+            simp -implicitDefEqProofs only [pairCv]; rw [carryCv_succ]) (fun j t ht => by simp -implicitDefEqProofs only [pairCv]; rw [carryCv_keep vf j t ht])
         have hacc : accSum vf (i + 1) = accSum vf i + (preSum vf i + vf (i + 1)) := by rw [accSum_succ, preSum_succ]
         refine ⟨_, _, rfl, rfl, by simp [hfr],
           (HeapUpd.set (W := W) (Or.inl hr1L) _).trans (HeapUpd.set (W := W) (Or.inr rfl) _),
@@ -547,7 +547,7 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 2 ≤ K := by omega
   have hK' : K < 2 ^ 62 := by omega
-  simp only [Int.toNat_natCast]
+  simp -implicitDefEqProofs only [Int.toNat_natCast]
   let S := es.length + 1 - K
   have hSiff : ∀ j, j < S ↔ j + K ≤ es.length := fun j => by show j < es.length + 1 - K ↔ _; omega
   have hb : ∃ S2, denote (table hmMs (kk + 7)) HashEwoConsCarryMemo.«hash_ewo_cons_carry_any_collect».body c
@@ -560,8 +560,8 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
         hashGet S2.heap pa = some (es, d, 0) := by
     rw [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_any_collect_eq»]
     let E0 : Env := [("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)]
-    simp only [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_any_collect», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, show ([("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
+    simp -implicitDefEqProofs only [HashEwoConsCarryMemo.Code.«hash_ewo_cons_carry_any_collect», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, show ([("h", Value.ref "Hash" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
       from rfl, bindO_ok, assign_run, arrLit, allocO]
     let q := st.heap.length
     let E1 : Env := E0.set "m" (.ref "Array" q)
@@ -570,21 +570,21 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
     have hlx : E1.lookup "h" = .ref "Hash" pa := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlk : E1.lookup "k" = .int K := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlm : E1.lookup "m" = .ref "Array" q := by simp [E1, E0, Env.set, Env.lookup]
-    simp only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, hlm]
+    simp -implicitDefEqProofs only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, hlm]
     obtain ⟨fs1, hewo, hA⟩ := hash_each_with_object_enumr (ms := hmMs) (k := kk + 5) (a := pa) (g := .ref "Array" q)
       (c := c) (st := { st with env := E1, heap := H0 }) hmMs_free (hmMs_nodef _ (by simp))
     let n0 := H0.length
     let H1 : Heap := H0 ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok, hlk]
+    simp -implicitDefEqProofs only [bindO_ok, hlk]
     obtain ⟨fs2, hsl, hf2, hr2, hm2, ha2, -⟩ := enumr_each_cons_enumr (ms := hmMs) (k := kk + 5) (b := n0) (c := c)
       (st := { st with env := E1, heap := H1 }) (n := K) hmMs_free (hmMs_nodef _ (by simp)) (by omega) (by omega)
     let n1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     erw [hsl]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "any?") = "Enumerator#any?" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "any?") = "Enumerator#any?" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let brk : Nat → Bool := fun j => decide (preSum vf (j + 1) < 0)
     let hit : Nat → Bool := fun j => decide (preSum vf (j + 1) > t)
@@ -604,7 +604,7 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
       (hmMs_nodef _ (by simp)) (hmMs_nodef _ (by simp)) (hmMs_nodef _ (by simp))
       (by simp [W, n1, H2, H1, H0, q] <;> omega) (by simp [W, n0, H2, H1, H0, q] <;> omega) (by simp [W, H2, H1, H0, q]; omega)
       hO hf2 hr2 hm2 ha2 (hashGet_append3 _ _ _ hh) hfuel (by omega) hK'
-      (fun i hi => by simp only [pairCv]; rw [carryCv_fresh hK, hk i hi, hv i hi])
+      (fun i hi => by simp -implicitDefEqProofs only [pairCv]; rw [carryCv_fresh hK, hk i hi, hv i hi])
     have hmq : arrGet H2 q = some [] :=
       arrGet_append_list (arrGet_append_list (arrGet_append_self _ _) _) _
     obtain ⟨r, s', hrun, hcase⟩ := enumr_pred_TXBSG (k := kk + 2) (a := n1) (h := H2) (g := blockName "Enumerator#any?")
@@ -626,7 +626,7 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
         have hjeq : ∀ j, j + 1 < es.length → arrGet s.heap r1 = some (pairCv kf vf j (j + 1)) → j = i := by
           intro j hj hgj
           rw [hrg1] at hgj
-          simp only [pairCv, carryCv_next, Option.some.injEq, List.cons.injEq, Value.int.injEq] at hgj
+          simp -implicitDefEqProofs only [pairCv, carryCv_next, Option.some.injEq, List.cons.injEq, Value.int.injEq] at hgj
           have := hkd _ _ (by omega) hj hgj.1
           omega
         have hfs : Fits c.mode (preSum vf i + vf (i + 1)) := by rw [← preSum_succ]; exact hfit _ (by omega)
@@ -642,30 +642,30 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E1, E0, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg1, arrIndex_pair_zero]
-        simp only [bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hls, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg0, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hrg0, arrIndex_pair_one]
-        simp only [bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hls, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg1, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hrg1, arrIndex_pair_one]
-        simp only [bindO_ok]
+        simp -implicitDefEqProofs only [bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
-        simp only [liftE, bindO_ok]
+        simp -implicitDefEqProofs only [liftE, bindO_ok]
         have hset := arr_set_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) (i := 1)
           (v := .int (preSum vf i + vf (i + 1))) rfl hrg1
           (zs := [.int (kf (i + 1)), .int (preSum vf i + vf (i + 1))]) (by simp [arrSet, normIndex])
-        simp only [hset, bindO_ok, St.setHeap]
+        simp -implicitDefEqProofs only [hset, bindO_ok, St.setHeap]
         let Hs := s.heap.set r1 (.arr [.int (kf (i + 1)), .int (preSum vf i + vf (i + 1))])
         have hr1l : r1 < s.heap.length := arrGet_lt hrg1
         have hqg2 : arrGet Hs q0 = some ps := by rw [arrGet_set_ne (Ne.symm hq0r1)]; exact hqg
@@ -677,19 +677,19 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
         have hmq2 : arrGet Hs q = some (preSums vf i) := by
           rw [arrGet_set_ne (by omega)]; exact hmem
         -- s[0][1] << s[1][0][1]
-        simp only [hls, dispatch_array]
+        simp -implicitDefEqProofs only [hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
-        simp only [bindO_ok, hidx0, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx0, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg02]
-        simp only [arrIndex_pair_one, bindO_ok, hls, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok, hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hqg2]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hpg2]
-        simp only [arrIndex_pair_zero, bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_zero, bindO_ok, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hrg2]
-        simp only [arrIndex_pair_one, bindO_ok]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok]
         erw [arr_shovel_run (st := ⟨Ex, s.out, Hs, st.frames⟩) rfl hmq2]
-        simp only [bindO_ok, St.setHeap]
+        simp -implicitDefEqProofs only [bindO_ok, St.setHeap]
         let Hm := Hs.set q (.arr (preSums vf i ++ [.int (preSum vf i + vf (i + 1))]))
         have hqg3 : arrGet Hm q0 = some ps := by rw [arrGet_set_ne (Ne.symm hq0q)]; exact hqg2
         have hpg3 : arrGet Hm p1 = some [.ref "Array" r1, .ref "Array" q] := by
@@ -703,15 +703,15 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
         have hmq3 : arrGet Hm q = some (preSums vf (i + 1)) := by
           rw [preSums_succ, preSum_succ]; exact arrGet_set_self (by simp [Hs]; have := arrGet_lt hmem; omega) _
         -- if s[1][0][1] < 0 then break nil
-        simp only [hls, dispatch_array]
+        simp -implicitDefEqProofs only [hls, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hqg3]
-        simp only [bindO_ok, hidx1, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hpg3]
-        simp only [arrIndex_pair_zero, bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [arrIndex_pair_zero, bindO_ok, dispatch_array]
         erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hrg3]
-        simp only [arrIndex_pair_one, bindO_ok]
+        simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_lt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
         have hupd : HeapUpd W s.heap Hm :=
           (HeapUpd.set (W := W) (Or.inl hr1L) _).trans (HeapUpd.set (W := W) (Or.inr rfl) _)
         have hsr := consSRVF_set_low (Fv := headArrs) (Rv := hashEwoCR (pairCv kf vf) (.ref "Array" q) es.length)
@@ -719,24 +719,24 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
           (fun _ _ _ _ _ _ hr hag => hashEwoCR_loc hr hag)
           (consSRVF_hashEwoCR_set1 (L := H2.length) hq0last hqg hps1 hpg1 hp1r1 hne (fun j hj hgj => by
             obtain rfl : j = i := hjeq j hj hgj
-            simp only [pairCv]; rw [carryCv_succ]) (fun j t ht => by simp only [pairCv]; rw [carryCv_keep vf j t ht])) hqH
+            simp -implicitDefEqProofs only [pairCv]; rw [carryCv_succ]) (fun j t ht => by simp -implicitDefEqProofs only [pairCv]; rw [carryCv_keep vf j t ht])) hqH
         by_cases hneg : preSum vf i + vf (i + 1) < 0
         · right; left
-          simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
+          simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
             excFix, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => ⟨hupd, hsr⟩, fun _ => ⟨ho, hfr', i, hil, rfl, hJ,
             by simp [brk, hneg, preSum_succ], hmq3⟩⟩
         · left
-          simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+          simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hls, dispatch_array, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
           erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hqg3]
-          simp only [bindO_ok, hidx1, dispatch_array, lit_run (fits_zero' c.mode)]
+          simp -implicitDefEqProofs only [bindO_ok, hidx1, dispatch_array, lit_run (fits_zero' c.mode)]
           erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hpg3]
-          simp only [arrIndex_pair_zero, bindO_ok, dispatch_array]
+          simp -implicitDefEqProofs only [arrIndex_pair_zero, bindO_ok, dispatch_array]
           erw [arr_index_run (st := ⟨Ex, s.out, Hm, st.frames⟩) rfl hrg3]
-          simp only [arrIndex_pair_one, bindO_ok, hlt]
+          simp -implicitDefEqProofs only [arrIndex_pair_one, bindO_ok, hlt]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           refine ⟨_, _, rfl, rfl, by simp [hfr], hupd, hsr, ?_, ?_⟩
           · intro ht
             refine ⟨ho, hfr', i, hil, hJ, by simp [brk, preSum_succ]; omega, ?_, hmq3⟩
@@ -757,25 +757,25 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hb, hmem⟩, hu⟩
     · erw [callBlockO_ok (st := ⟨E1, st.out, H2, st.frames⟩) hrun hfr]
       rw [breakPredVal_none (fun j hj => hJn j hj)]
-      simp only [bindO_ok]
+      simp -implicitDefEqProofs only [bindO_ok]
       let Ec : Env := E1.set "r" (.bool false)
       have hlm2 : Ec.lookup "m" = .ref "Array" q := by simp [Ec, E1, E0, Env.set, Env.lookup, List.lookup]
       have hlc : Ec.lookup "r" = (.bool false) := by simp [Ec, E1, E0, Env.set, Env.lookup]
-      simp only [show E1.set "r" (.bool false) = Ec from rfl, hlm2, hlc, dispatch_array]
+      simp -implicitDefEqProofs only [show E1.set "r" (.bool false) = Ec from rfl, hlm2, hlc, dispatch_array]
       erw [arr_shovel_run (st := ⟨Ec, _, _, st.frames⟩) rfl hmem]
-      simp only [bindO_ok, St.setHeap, hlm2]
+      simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hlm2]
       refine ⟨_, rfl, ho, ?_, hg0 _ (hu.trans (HeapUpd.set (W := W) (Or.inr rfl) _))⟩
       rw [find_range_none (fun j hj => hJn j hj)]
       exact arrGet_set_self (arrGet_lt hmem) _
     · erw [callBlockO_ok (st := ⟨E1, st.out, H2, st.frames⟩) hrun hfr]
       rw [breakPredVal_hit hi hpre hb hh']
-      simp only [bindO_ok, Bool.not_false]
+      simp -implicitDefEqProofs only [bindO_ok, Bool.not_false]
       let Ec : Env := E1.set "r" (.bool true)
       have hlm2 : Ec.lookup "m" = .ref "Array" q := by simp [Ec, E1, E0, Env.set, Env.lookup, List.lookup]
       have hlc : Ec.lookup "r" = (.bool true) := by simp [Ec, E1, E0, Env.set, Env.lookup]
-      simp only [show E1.set "r" (.bool true) = Ec from rfl, hlm2, hlc, dispatch_array]
+      simp -implicitDefEqProofs only [show E1.set "r" (.bool true) = Ec from rfl, hlm2, hlc, dispatch_array]
       erw [arr_shovel_run (st := ⟨Ec, _, _, st.frames⟩) rfl hmem]
-      simp only [bindO_ok, St.setHeap, hlm2]
+      simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hlm2]
       refine ⟨_, rfl, ho, ?_, hg0 _ ((hu trivial).1.trans (HeapUpd.set (W := W) (Or.inr rfl) _))⟩
       rw [find_range_hit hi hpre (by simp [hb, hh'])]
       exact arrGet_set_self (arrGet_lt hmem) _
@@ -783,13 +783,13 @@ theorem hash_ewo_cons_carry_any_collect_call (kk pa : Nat) (es : List (Value × 
     · cases he
       erw [callBlockO_brkOut (st := ⟨E1, st.out, H2, st.frames⟩) hrun hfr]
       rw [breakPredVal_brk hi hpre hb]
-      simp only [bindO_ok]
+      simp -implicitDefEqProofs only [bindO_ok]
       let Ec : Env := E1.set "r" .nil
       have hlm2 : Ec.lookup "m" = .ref "Array" q := by simp [Ec, E1, E0, Env.set, Env.lookup, List.lookup]
       have hlc : Ec.lookup "r" = .nil := by simp [Ec, E1, E0, Env.set, Env.lookup]
-      simp only [show E1.set "r" .nil = Ec from rfl, hlm2, hlc, dispatch_array]
+      simp -implicitDefEqProofs only [show E1.set "r" .nil = Ec from rfl, hlm2, hlc, dispatch_array]
       erw [arr_shovel_run (st := ⟨Ec, _, _, st.frames⟩) rfl hmem]
-      simp only [bindO_ok, St.setHeap, hlm2]
+      simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hlm2]
       refine ⟨_, rfl, ho, ?_, hg0 _ ((hu trivial).1.trans (HeapUpd.set (W := W) (Or.inr rfl) _))⟩
       rw [find_range_hit hi hpre (by simp [hb])]
       exact arrGet_set_self (arrGet_lt hmem) _

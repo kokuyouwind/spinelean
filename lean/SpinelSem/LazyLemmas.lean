@@ -13,15 +13,15 @@ namespace SpinelSem
 
 theorem builtinEnumTarget_arrLazyE :
     builtinEnumTarget? "Array#%lazy_e" = some (enumMethod "Array" lazyEName [] [] lazyEE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_arrLazyY :
     builtinEnumTarget? (blockName "Array#%lazy_y") = some (enumMethod "Array" lazyYName [] [] (lazyYE false), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_arrByNToA :
     builtinEnumTarget? "Array#%by_n_to_a" = some (enumMethod "Array" byNToAName [] [] byNToAE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`xs.lazy`**（`[xs, nil, nil].%lazy_e`、xs は配列）は、ヒープの末尾に、その内部の配列の `%lazy_y` を覚えた Enumerator を作る。 -/
 theorem arr_lazy_enumr {ms : Methods} {k a b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms)

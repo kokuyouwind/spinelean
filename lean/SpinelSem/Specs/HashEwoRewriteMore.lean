@@ -41,14 +41,14 @@ def rmMs : Methods :=
 
 theorem rmMs_free : EnumrFree rmMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem rmMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#any?&", "Enumerator#find_index&", "Enumerator#count&", "Hash#each_with_object",
       "Hash#each_with_object&", "Enumerator#%each_pack&"]) :
     NoDef rmMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
@@ -120,18 +120,18 @@ theorem any_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t : 
     rw [HashEwoRewriteMore.Code.«any_rewrite_eq»]
     let E1 : Env := [("h", Value.ref "Hash" pa), ("k", Value.int t)]
     have hE1 : ["h", "k"].zip [Value.ref "Hash" pa, .int t] = E1 := rfl
-    simp only [HashEwoRewriteMore.Code.«any_rewrite», RubyM.bind_run, var_run, hE1]
+    simp -implicitDefEqProofs only [HashEwoRewriteMore.Code.«any_rewrite», RubyM.bind_run, var_run, hE1]
     have hlh : List.lookup "h" E1 = some (.ref "Hash" pa) := rfl
     have hlk : List.lookup "k" E1 = some (.int t) := rfl
-    simp only [Env.lookup, hlh, hlk, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, hlh, hlk, bindO_ok]
     obtain ⟨fs1, hewo, hA⟩ := hash_each_with_object_enumr (ms := rmMs) (k := k + 5) (a := pa) (g := .int t) (c := c)
       (st := { st with env := E1 }) rmMs_free (rmMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "any?") = "Enumerator#any?" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "any?") = "Enumerator#any?" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let J : Nat → St → Prop := fun i s => s.out = st.out ∧ s.frames = E1 :: st.frames ∧
       (∃ cc, hashGet s.heap pa = some (intPairs (curPs ps t (rwFlag ps t i)), d, cc)) ∧ ∀ j < i, ¬ t < rdV ps t j
@@ -167,30 +167,30 @@ theorem any_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t : 
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-        simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+        simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
-        simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
+        simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_lt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
         try left
         by_cases hneg : rdV ps t i < 0
-        · simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok, var_run]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("m" == "kv") = false by decide,
+        · simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok, var_run]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("m" == "kv") = false by decide,
             lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0), bindO_ok, dispatch_hash]
           have hlf : List.lookup "h" (List.filter (fun a => a.fst != "m" && a.fst != "kv") E1) = some (.ref "Hash" pa) := rfl
-          simp only [show ("h" == "m") = false by decide, show ("h" == "kv") = false by decide, hlf, dispatch_hash]
+          simp -implicitDefEqProofs only [show ("h" == "m") = false by decide, show ("h" == "kv") = false by decide, hlf, dispatch_hash]
           rw [hash_set_existing (st := ⟨_, s.out, s.heap, st.frames⟩) hgs (hashKeyIn_of_ok _ rfl)
             (hashLookup_rw_isSome _ hkey) (Value.int 0)]
-          simp only [bindO_ok, St.setHeap, hashInsert_rw _ hkey]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-          simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+          simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hashInsert_rw _ hkey]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+          simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap.set pa _, st.frames⟩) rfl (by rw [arrGet_set_ne hpq]; exact hq),
             arrIndex_pair_one]
-          simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           have hflag : rwFlag ps t (i + 1) = true := by rw [rwFlag_succ]; simp [hneg]
           have hgn : hashGet (s.heap.set pa (.hash (intPairs (rwPairs ps t)) d cc)) pa =
               some (intPairs (curPs ps t (rwFlag ps t (i + 1))), d, cc) := by
@@ -198,7 +198,7 @@ theorem any_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t : 
           refine ⟨_, _, rfl, rfl, by simp [hfr], HeapUpd.set (W := (· = pa)) rfl _, ?_, ?_, ?_⟩
           · intro es' d' c' hg'
             rw [hgs] at hg'
-            simp only [Option.some.injEq, Prod.mk.injEq] at hg'
+            simp -implicitDefEqProofs only [Option.some.injEq, Prod.mk.injEq] at hg'
             obtain ⟨rfl, rfl, rfl⟩ := hg'
             exact ⟨intPairs (rwPairs ps t), by simp [hashGet, hsl], by simp [intPairs, rwPairs, curPs_length]⟩
           · intro ht
@@ -212,14 +212,14 @@ theorem any_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t : 
             · exact hpre j hj
             · intro hg
               simp [hg] at ht
-        · simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+        · simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, RubyM.pure_run]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-          simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+          simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
-          simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           have hflag : rwFlag ps t (i + 1) = rwFlag ps t i := by rw [rwFlag_succ]; simp [hneg]
           refine ⟨_, _, rfl, rfl, by simp [hfr], HeapUpd.refl _ _, HashShape.refl _ _, ?_, ?_⟩
           · intro ht
@@ -237,7 +237,7 @@ theorem any_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t : 
       intro H hs cc X hg
       obtain ⟨es', hg', -⟩ := hs _ _ _ (hashGet_append_left (ys := [.fields fs1]) hh)
       rw [hg] at hg'
-      simp only [Option.some.injEq, Prod.mk.injEq] at hg'
+      simp -implicitDefEqProofs only [Option.some.injEq, Prod.mk.injEq] at hg'
       exact hg'.2.2
     rcases hcase with ⟨rfl, -, -, hsr, ho, hfr, ⟨cc, hg⟩, hpre⟩ | ⟨rfl, -, -, hB, ho, hfr, i, hi, hpre, hgt, cc, hg⟩ |
       ⟨_, _, _, -, hq, -⟩ | ⟨_, _, -, -, hq, -⟩
@@ -274,18 +274,18 @@ theorem find_index_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value
     rw [HashEwoRewriteMore.Code.«find_index_rewrite_eq»]
     let E1 : Env := [("h", Value.ref "Hash" pa), ("k", Value.int t)]
     have hE1 : ["h", "k"].zip [Value.ref "Hash" pa, .int t] = E1 := rfl
-    simp only [HashEwoRewriteMore.Code.«find_index_rewrite», RubyM.bind_run, var_run, hE1]
+    simp -implicitDefEqProofs only [HashEwoRewriteMore.Code.«find_index_rewrite», RubyM.bind_run, var_run, hE1]
     have hlh : List.lookup "h" E1 = some (.ref "Hash" pa) := rfl
     have hlk : List.lookup "k" E1 = some (.int t) := rfl
-    simp only [Env.lookup, hlh, hlk, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, hlh, hlk, bindO_ok]
     obtain ⟨fs1, hewo, hA⟩ := hash_each_with_object_enumr (ms := rmMs) (k := k + 5) (a := pa) (g := .int t) (c := c)
       (st := { st with env := E1 }) rmMs_free (rmMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find_index") = "Enumerator#find_index" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find_index") = "Enumerator#find_index" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let J : Nat → St → Prop := fun i s => s.out = st.out ∧ s.frames = E1 :: st.frames ∧
       (∃ cc, hashGet s.heap pa = some (intPairs (curPs ps t (rwFlag ps t i)), d, cc)) ∧ ∀ j < i, ¬ t < rdV ps t j
@@ -320,30 +320,30 @@ theorem find_index_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-        simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+        simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
-        simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
+        simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_lt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
         try left
         by_cases hneg : rdV ps t i < 0
-        · simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok, var_run]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("m" == "kv") = false by decide,
+        · simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok, var_run]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("m" == "kv") = false by decide,
             lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0), bindO_ok, dispatch_hash]
           have hlf : List.lookup "h" (List.filter (fun a => a.fst != "m" && a.fst != "kv") E1) = some (.ref "Hash" pa) := rfl
-          simp only [show ("h" == "m") = false by decide, show ("h" == "kv") = false by decide, hlf, dispatch_hash]
+          simp -implicitDefEqProofs only [show ("h" == "m") = false by decide, show ("h" == "kv") = false by decide, hlf, dispatch_hash]
           rw [hash_set_existing (st := ⟨_, s.out, s.heap, st.frames⟩) hgs (hashKeyIn_of_ok _ rfl)
             (hashLookup_rw_isSome _ hkey) (Value.int 0)]
-          simp only [bindO_ok, St.setHeap, hashInsert_rw _ hkey]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-          simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+          simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hashInsert_rw _ hkey]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+          simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap.set pa _, st.frames⟩) rfl (by rw [arrGet_set_ne hpq]; exact hq),
             arrIndex_pair_one]
-          simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           have hflag : rwFlag ps t (i + 1) = true := by rw [rwFlag_succ]; simp [hneg]
           have hgn : hashGet (s.heap.set pa (.hash (intPairs (rwPairs ps t)) d cc)) pa =
               some (intPairs (curPs ps t (rwFlag ps t (i + 1))), d, cc) := by
@@ -351,7 +351,7 @@ theorem find_index_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value
           refine ⟨_, _, rfl, rfl, by simp [hfr], HeapUpd.set (W := (· = pa)) rfl _, ?_, ?_, ?_⟩
           · intro es' d' c' hg'
             rw [hgs] at hg'
-            simp only [Option.some.injEq, Prod.mk.injEq] at hg'
+            simp -implicitDefEqProofs only [Option.some.injEq, Prod.mk.injEq] at hg'
             obtain ⟨rfl, rfl, rfl⟩ := hg'
             exact ⟨intPairs (rwPairs ps t), by simp [hashGet, hsl], by simp [intPairs, rwPairs, curPs_length]⟩
           · intro ht
@@ -365,14 +365,14 @@ theorem find_index_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value
             · exact hpre j hj
             · intro hg
               simp [hg] at ht
-        · simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+        · simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, RubyM.pure_run]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-          simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+          simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
-          simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           have hflag : rwFlag ps t (i + 1) = rwFlag ps t i := by rw [rwFlag_succ]; simp [hneg]
           refine ⟨_, _, rfl, rfl, by simp [hfr], HeapUpd.refl _ _, HashShape.refl _ _, ?_, ?_⟩
           · intro ht
@@ -390,7 +390,7 @@ theorem find_index_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value
       intro H hs cc X hg
       obtain ⟨es', hg', -⟩ := hs _ _ _ (hashGet_append_left (ys := [.fields fs1]) hh)
       rw [hg] at hg'
-      simp only [Option.some.injEq, Prod.mk.injEq] at hg'
+      simp -implicitDefEqProofs only [Option.some.injEq, Prod.mk.injEq] at hg'
       exact hg'.2.2
     rcases hcase with ⟨rfl, -, -, hsr, ho, hfr, ⟨cc, hg⟩, hpre⟩ | ⟨i, rfl, -, -, hB, ho, hfr, hi, hpre, hgt, cc, hg⟩ |
       ⟨_, _, _, -, hq, -⟩ | ⟨_, _, -, -, hq, -⟩
@@ -428,18 +428,18 @@ theorem count_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t 
     rw [HashEwoRewriteMore.Code.«count_rewrite_eq»]
     let E1 : Env := [("h", Value.ref "Hash" pa), ("k", Value.int t)]
     have hE1 : ["h", "k"].zip [Value.ref "Hash" pa, .int t] = E1 := rfl
-    simp only [HashEwoRewriteMore.Code.«count_rewrite», RubyM.bind_run, var_run, hE1]
+    simp -implicitDefEqProofs only [HashEwoRewriteMore.Code.«count_rewrite», RubyM.bind_run, var_run, hE1]
     have hlh : List.lookup "h" E1 = some (.ref "Hash" pa) := rfl
     have hlk : List.lookup "k" E1 = some (.int t) := rfl
-    simp only [Env.lookup, hlh, hlk, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, hlh, hlk, bindO_ok]
     obtain ⟨fs1, hewo, hA⟩ := hash_each_with_object_enumr (ms := rmMs) (k := k + 5) (a := pa) (g := .int t) (c := c)
       (st := { st with env := E1 }) rmMs_free (rmMs_nodef _ (by simp))
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.fields fs1]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "count") = "Enumerator#count" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "count") = "Enumerator#count" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let J : Nat → Nat → St → Prop := fun i m s => s.out = st.out ∧ s.frames = E1 :: st.frames ∧
       (∃ cc, hashGet s.heap pa = some (intPairs (curPs ps t (rwFlag ps t i)), d, cc)) ∧ m = rwCnt ps t i
@@ -468,30 +468,30 @@ theorem count_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t 
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-        simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+        simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
-        simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
+        simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_lt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
         try left
         by_cases hneg : rdV ps t i < 0
-        · simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok, var_run]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("m" == "kv") = false by decide,
+        · simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, bindO_ok, var_run]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("m" == "kv") = false by decide,
             lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0), bindO_ok, dispatch_hash]
           have hlf : List.lookup "h" (List.filter (fun a => a.fst != "m" && a.fst != "kv") E1) = some (.ref "Hash" pa) := rfl
-          simp only [show ("h" == "m") = false by decide, show ("h" == "kv") = false by decide, hlf, dispatch_hash]
+          simp -implicitDefEqProofs only [show ("h" == "m") = false by decide, show ("h" == "kv") = false by decide, hlf, dispatch_hash]
           rw [hash_set_existing (st := ⟨_, s.out, s.heap, st.frames⟩) hgs (hashKeyIn_of_ok _ rfl)
             (hashLookup_rw_isSome _ hkey) (Value.int 0)]
-          simp only [bindO_ok, St.setHeap, hashInsert_rw _ hkey]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-          simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+          simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hashInsert_rw _ hkey]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+          simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap.set pa _, st.frames⟩) rfl (by rw [arrGet_set_ne hpq]; exact hq),
             arrIndex_pair_one]
-          simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           have hflag : rwFlag ps t (i + 1) = true := by rw [rwFlag_succ]; simp [hneg]
           have hgn : hashGet (s.heap.set pa (.hash (intPairs (rwPairs ps t)) d cc)) pa =
               some (intPairs (curPs ps t (rwFlag ps t (i + 1))), d, cc) := by
@@ -499,20 +499,20 @@ theorem count_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t 
           refine ⟨_, _, rfl, rfl, HeapUpd.set (W := (· = pa)) rfl _, ?_, ?_⟩
           · intro es' d' c' hg'
             rw [hgs] at hg'
-            simp only [Option.some.injEq, Prod.mk.injEq] at hg'
+            simp -implicitDefEqProofs only [Option.some.injEq, Prod.mk.injEq] at hg'
             obtain ⟨rfl, rfl, rfl⟩ := hg'
             exact ⟨intPairs (rwPairs ps t), by simp [hashGet, hsl], by simp [intPairs, rwPairs, curPs_length]⟩
           · refine ⟨ho, by simp [restoreVars, E1, List.lookup], ⟨cc, hgn⟩, ?_⟩
             rw [hm, rwCnt_succ]
             by_cases hg : t < rdV ps t i <;> simp [hg, Value.truthy]
-        · simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+        · simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, RubyM.pure_run]
-          simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
-          simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
+          simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
+          simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
-          simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           have hflag : rwFlag ps t (i + 1) = rwFlag ps t i := by rw [rwFlag_succ]; simp [hneg]
           refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, HashShape.refl _ _, ?_⟩
           refine ⟨ho, by simp [restoreVars, E1, List.lookup], ⟨cc, by rw [hflag]; exact hgs⟩, ?_⟩
@@ -522,7 +522,7 @@ theorem count_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t 
       intro H hs cc X hg
       obtain ⟨es', hg', -⟩ := hs _ _ _ (hashGet_append_left (ys := [.fields fs1]) hh)
       rw [hg] at hg'
-      simp only [Option.some.injEq, Prod.mk.injEq] at hg'
+      simp -implicitDefEqProofs only [Option.some.injEq, Prod.mk.injEq] at hg'
       exact hg'.2.2
     rcases hcase with ⟨m, rfl, -, -, hsr, ho, hfr, ⟨cc, hg⟩, hm⟩ | ⟨_, _, _, -, hq, -⟩ | ⟨_, _, -, -, hq, -⟩
     · have hcb := callBlockO_ok (st := ⟨E1, st.out, H1, st.frames⟩) hrun hfr

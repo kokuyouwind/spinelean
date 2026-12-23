@@ -1,4 +1,5 @@
 import SpinelSem.Syntax
+import SpinelSem.StrKey
 import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
 import SpinelSem.FloatPowOps
@@ -11770,11 +11771,26 @@ def builtinEnumTable : Methods :=
     -- catch・throw と Method（docs/decisions/2026-12-18-catch-throw-method.md）
     [catchM, throwM] ++ methodObjMethods
 
-/-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。 -/
+/-- 表の名前の鍵を並べたリテラル。表から作るので、メソッドを足しても手で直すところはない。 -/
+macro "builtin_keys_lit" : term => do
+  let ks : List (Lean.TSyntax `term) ← builtinEnumTable.mapM fun (m : MethodDef) =>
+    `(nat_lit $(Lean.quote (strKey m.name)))
+  `([$(ks.toArray),*])
+
+/-- `builtinEnumTable` の名前の鍵（表と同じ順）。 -/
+def builtinKeys : List Nat := builtin_keys_lit
+/-- 鍵の並び `ks` で `k` と同じ位置を探し、表の同じ位置のメソッドを返す。 -/
+def findKey (k : Nat) : List Nat → List MethodDef → Option MethodDef
+  | a :: as, m :: ms => bif a.beq k then some m else findKey k as ms
+  | _, _ => none
+
+/-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。
+名前の鍵（`strKey`）で探す。文字列で探すのと同じこと: `builtinEnumTarget?_eq`。鍵の下の桁が 38（`&`）なら `blockName g` の形。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
-  match List.find? (fun (m : MethodDef) => blockName m.name == f) builtinEnumTable with
+  let k := strKey f
+  match bif (k % 256).beq 38 then findKey (k / 256) builtinKeys builtinEnumTable else none with
   | some m => some (m, true)
-  | none => (builtinEnumTable.find? f).map (·, false)
+  | none => (findKey k builtinKeys builtinEnumTable).map (·, false)
 
 /-- `invokeDefO` の、可変長引数のないメソッドを呼ぶ部分（可変長引数のあるメソッドを `MethodDef.restDef` にしてから呼ぶ）。 -/
 def invokeDefN (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
@@ -15709,8 +15725,17 @@ def reservedMethodNames : List String :=
 （`ClassDef.mutable`）ためだけに使う（値オブジェクトは凍結の印を持てない。docs/decisions/2026-12-22-freeze.md）。 -/
 def heapWriterName : String := "%frozen"
 
-/-- トップレベルの `def` の名前として使えるか: spinelean の Ruby のメソッド名で、`topReservedNames` にないこと。 -/
-def topNameOk (s : String) : Bool := isMethodName s && !(topReservedNames.contains s)
+/-- 名前の鍵を並べたリテラル。表から作るので、名前を足しても手で直すところはない。 -/
+macro "top_reserved_keys_lit" : term => do
+  let ks : List (Lean.TSyntax `term) ← topReservedNames.mapM fun (s : String) => `(nat_lit $(Lean.quote (strKey s)))
+  `([$(ks.toArray),*])
+
+/-- `topReservedNames` の鍵（同じ順）。 -/
+def topReservedKeys : List Nat := top_reserved_keys_lit
+
+/-- トップレベルの `def` の名前として使えるか: spinelean の Ruby のメソッド名で、`topReservedNames` にないこと。
+名前の鍵（`strKey`）で探す。文字列で探すのと同じこと: `topNameOk_eq`。 -/
+def topNameOk (s : String) : Bool := isMethodName s && !(topReservedKeys.any (Nat.beq (strKey s)))
 
 def topDefOk (m : MethodDef) : Bool := topNameOk m.name
 
@@ -16479,5 +16504,17 @@ theorem spinelPromotion_of_noBig {p : Program} (h : p.hasWhile = false) (hb : p.
   split
   · simp [h, hb]
   · rfl
+
+/-! ## 展開の式を前もって作る
+
+`simp [f]` は、`f` の分岐ごとの等式（`f.eq_1` など）を使う。まだなければその場で作るが、別のファイルで作ったものは残らないので、
+`evalSend` のような大きい関数では、使うファイルのそれぞれが毎回 10 秒以上かけて作り直す。定義のあるこのファイルで1度作っておけば、
+どのファイルもそれを使う。1つずつ別の定理にしてあるのは、並列に作るため。 -/
+
+theorem evalSend_eqns : True := by have := @evalSend.eq_1; trivial
+theorem evalSendMore_eqns : True := by have := @evalSendMore.eq_1; trivial
+theorem blockSendO_eqns : True := by have := @blockSendO.eq_1; trivial
+theorem hasProcRet_eqns : True := by have := @Expr.hasProcRet.eq_1; trivial
+theorem classAncestors_eqns : True := by have := @classAncestors.eq_1; trivial
 
 end SpinelSem

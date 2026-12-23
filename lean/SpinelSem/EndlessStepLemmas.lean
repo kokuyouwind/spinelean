@@ -97,7 +97,7 @@ theorem step_kw_by (mode : IntMode) (blk : List Value → St → Outcome Value) 
 theorem builtinEnumTarget_intStepKw :
     builtinEnumTarget? "Integer#%step_kw" =
       some (enumMethod "Integer" stepKwName [cmpA, cmpB, "%kc", "%kd"] [.nil, .nil] stepKwE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ブロックなしのキーワード引数の `a.step(by: s, to: b)`**（Integer、`s ≠ 0`）: 位置の引数の `a.step(b, s)`（`int_step_aseq`）と
 同じ内部の配列と ArithmeticSequence を作る（`%step_kw` の本体 `stepKwE` が `self.step(b, s)` を呼ぶ）。 -/

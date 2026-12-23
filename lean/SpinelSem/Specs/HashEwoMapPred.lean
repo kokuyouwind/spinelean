@@ -113,7 +113,7 @@ theorem hash_ewo_map_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (m0 
         left
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         have hlkv : Ex.lookup "kv" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         have hlm : Ex.lookup "m" = .int t := by simp [Ex, E0, Env.set, Env.lookup]
         simp only [hlkv, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]

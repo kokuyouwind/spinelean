@@ -32,6 +32,7 @@ import SpinelSem.BlockBuiltinLemmas
 import SpinelSem.BlockReturnLemmas
 import SpinelSem.BlockSplatLemmas
 import SpinelSem.BuiltinEnumLemmas
+import SpinelSem.BuiltinIndex
 import SpinelSem.BuiltinLemmas
 import SpinelSem.ByteStrLemmas
 import SpinelSem.ByteStrOps
@@ -183,6 +184,7 @@ import SpinelSem.IntToFloatNonzeroLemmas
 import SpinelSem.KernelConvLemmas
 import SpinelSem.KernelConvMoreLemmas
 import SpinelSem.KernelConvOps
+import SpinelSem.KernelRfl
 import SpinelSem.LazyLemmas
 import SpinelSem.Lemmas
 import SpinelSem.LiftProof
@@ -250,6 +252,7 @@ import SpinelSem.StrBlockOps
 import SpinelSem.StrBytesJoinLemmas
 import SpinelSem.StrEditLemmas
 import SpinelSem.StrEditOps
+import SpinelSem.StrKey
 import SpinelSem.StrMiscLemmas
 import SpinelSem.StrMiscOps
 import SpinelSem.StrQueryLemmas

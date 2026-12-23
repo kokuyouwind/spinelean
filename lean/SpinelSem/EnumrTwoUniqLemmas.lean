@@ -25,7 +25,7 @@ namespace SpinelSem
 theorem builtinEnumTarget_enumrUniq :
     builtinEnumTarget? "Enumerator#uniq&" =
       some (enumMethod "Enumerator" "uniq" [] [] (enumrValsE (enumUniqE.eachTo "%each_pack")), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`uniq` の本体のブロックの1回（値を分けて渡す形）**: `uniq_blk_step` の、本体の `yield(%x)` を `yield(%x[0], %x[1])` にした
 （`Expr.splitYield`）もの。受けた値は2要素の配列 `[x0, x1]`（番地 `p`）で、利用者のブロックはその要素2つを受けてキー `key` を返す。 -/

@@ -21,7 +21,7 @@ theorem builtinEnumTarget_enumrFindIndex :
     builtinEnumTarget? "Enumerator#find_index&" =
       some (enumMethod "Enumerator" "find_index" [cmpA] [enumOptU]
         (enumrValsE (enumFindIndexE.eachTo "%each_pack")), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `find_index` の一般の仕様（読む組を呼ぶ側が決める形）**: `enumr_find_index_TXB` を、ブロックが受け手の Hash の値を
 書き換えてよく、`%each_pack` が読む組を呼ぶ側の不変条件が決める約束（`ChunkStopsETXSG`。

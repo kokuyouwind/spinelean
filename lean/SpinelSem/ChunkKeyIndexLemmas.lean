@@ -24,7 +24,7 @@ namespace SpinelSem
 theorem builtinEnumTarget_enumrEachWithIndex :
     builtinEnumTarget? "Enumerator#each_with_index&" = some (enumMethod "Enumerator" "each_with_index" [] []
       (enumrWithIndexE (.int 0)), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `each_with_index` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_each_with_index_yields`（`%each_pack` が正常に終わる）と `enumr_each_with_index_errW`
 （`%each_pack` が `n` 個を渡したあと例外で止まる）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、

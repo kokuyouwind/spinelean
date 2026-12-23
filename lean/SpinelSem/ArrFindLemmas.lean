@@ -20,7 +20,7 @@ namespace SpinelSem
 
 theorem builtinEnumTarget_arrFind :
     builtinEnumTarget? "Array#find&" = some (enumFindM "Array" "find", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_find_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
     (hms : NoDef ms "Array#find&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
@@ -99,7 +99,7 @@ theorem arr_find_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
 
 theorem builtinEnumTarget_arrAny :
     builtinEnumTarget? "Array#any?&" = some (enumAnyM "Array", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_any_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
     (hms : NoDef ms "Array#any?&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)

@@ -43,11 +43,11 @@ def enumTakeWhileBody : Expr :=
 
 theorem builtinEnumTarget_rangeTakeWhile :
     builtinEnumTarget? "Range#take_while&" = some (enumMethod "Range" "take_while" [] [] enumTakeWhileBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_rangeDropWhile :
     builtinEnumTarget? "Range#drop_while&" = some (enumMethod "Range" "drop_while" [] [] enumDropWhileBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Range の `take_while`**: ブロックが（ヒープの末尾が伸びていても）状態を変えずに要素 `v` について `q v` を返すなら、
 `take_while` は `q v` が truthy なあいだの先頭の要素（`(rangeVals lo up x).takeWhile`）の新しい配列を返す。 -/
@@ -250,7 +250,7 @@ theorem range_drop_while_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
 
 theorem builtinEnumTarget_rangeFindIndexNB :
     builtinEnumTarget? "Range#find_index" = some (enumFindIndexM "Range", false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Range の `find_index(obj)`（値を渡す形、ブロックなし）**: 各要素 `x` について、`x == obj` の比べ方（`binopM`）が
 状態を変えずに `q x` を返すなら、`find_index(obj)` は `q x` が真になる最初の要素の添字（なければ nil）を返し、状態を変えない。

@@ -123,7 +123,7 @@ theorem hash_last_over_call (k pa : Nat) (kvs : List (Int × Int)) (d : Value) (
         have hLi : L - i = (L - 1 - i) + 1 := by omega
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlv, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlv, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
         simp only [liftE, bindO_ok]
         by_cases hgt : kvs[L - 1 - i].2 > m

@@ -38,17 +38,17 @@ def enumrPredBody (f : String) (b0 stopT : Bool) : Expr :=
 theorem builtinEnumTarget_enumrAny :
     builtinEnumTarget? "Enumerator#any?&" =
       some (enumMethod "Enumerator" "any?" [cmpA] [enumOptU] (enumrValsE (enumrPredBody "any?" false true)), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_enumrAll :
     builtinEnumTarget? "Enumerator#all?&" =
       some (enumMethod "Enumerator" "all?" [cmpA] [enumOptU] (enumrValsE (enumrPredBody "all?" true false)), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_enumrNone :
     builtinEnumTarget? "Enumerator#none?&" =
       some (enumMethod "Enumerator" "none?" [cmpA] [enumOptU] (enumrValsE (enumrPredBody "none?" true true)), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **値を2つ渡す Enumerator の `any?`・`all?`・`none?` の一般の仕様**: 番地 `a` の Enumerator が値を2つ渡すメソッドを覚えていて
 （`ValsTwo`）、`%each_pack` が `n` 個の値（どれも2要素の配列。`hR2`）を `ChunkStopsE` の形で順に渡すとする。`g` は本体が

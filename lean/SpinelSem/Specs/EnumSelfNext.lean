@@ -34,11 +34,11 @@ def esnMs : Methods := [EnumSelfNext.«diffs», EnumSelfNext.«twice_each», Enu
 
 theorem esnMs_free : EnumrFree esnMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esnMs_nodef (f : String) (hf : f ∈ ["Enumerator#first", "Enumerator#each&"]) : NoDef esnMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-!
@@ -67,13 +67,13 @@ theorem first_upto_call (k pa n : Nat) (ys : List Value) (c : Ctx) (st : St) (ha
     have hpa : pa < st.heap.length := arrGet_lt ha
     obtain ⟨s', hrun, -, ho, hva, -⟩ := enumr_arr_take (k := k) (n := n) (.inl rfl) esnMs_free (esnMs_nodef _ (by simp))
       hf hrecv hmeth (arrGet_append_list ha _) hfuel hn { st with env := E0, heap := st.heap ++ [.fields fs] } rfl
-    simp only [EnumSelfNext.Code.«first_upto», RubyM.bind_run, var_run, bindO_ok]
-    simp only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
+    simp -implicitDefEqProofs only [EnumSelfNext.Code.«first_upto», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
     erw [heach]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [methodKey, show ("Enumerator" ++ "#" ++ "first") = "Enumerator#first" from rfl]
-    simp only [List.length_append, List.length_singleton] at hrun hva
+    simp -implicitDefEqProofs only [methodKey, show ("Enumerator" ++ "#" ++ "first") = "Enumerator#first" from rfl]
+    simp -implicitDefEqProofs only [List.length_append, List.length_singleton] at hrun hva
     exact ⟨_, hrun, ho, hva⟩
   obtain ⟨S2, hb, ho, ha'⟩ := hb
   exact ⟨_, table_call (m := EnumSelfNext.«first_upto») rfl rfl hb, ho, ha'⟩
@@ -98,7 +98,7 @@ theorem arrEnumAt_set_ne {h : Heap} {a b i q : Nat} (hE : ArrEnumAt h a b i) (hq
     ArrEnumAt (h.set q o) a b i := by
   obtain ⟨fs, hf, h1⟩ := hE
   refine ⟨fs, ?_, h1⟩
-  simp only [fieldsGet, List.getElem?_set, hq, ite_false] at hf ⊢
+  simp -implicitDefEqProofs only [fieldsGet, List.getElem?_set, hq, ite_false] at hf ⊢
   exact hf
 
 /-- **`twice_each` の仕様**: 整数の配列 `xs`（番地 `pa`）について、`twice_each(xs)` は `xs` の各要素の 2 倍を並べた新しい配列を
@@ -123,16 +123,16 @@ theorem twice_each_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : a
       (st := { st with env := E0 }) esnMs_free
     let n0 := st.heap.length
     let H2 : Heap := st.heap ++ [.fields fs, .arr []]
-    simp only [EnumSelfNext.Code.«twice_each», RubyM.bind_run, var_run, bindO_ok]
-    simp only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
+    simp -implicitDefEqProofs only [EnumSelfNext.Code.«twice_each», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, Env.lookup, List.lookup, show ("xs" == "xs") = true from rfl]
     erw [heach]
-    simp only [bindO_ok, assign_run, arrLit, allocO]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run, arrLit, allocO]
     have hEe : ∀ q, List.lookup "e" ((E0.set "e" (Value.ref "Enumerator" st.heap.length)).set "r" q) =
         some (.ref "Enumerator" st.heap.length) := by
       intro q; simp [E0, Env.set, List.lookup]
-    simp only [hEe, List.append_assoc, List.cons_append, List.nil_append]
+    simp -implicitDefEqProofs only [hEe, List.append_assoc, List.cons_append, List.nil_append]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each") = "Enumerator#each" from rfl, List.length_append,
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "each") = "Enumerator#each" from rfl, List.length_append,
       List.length_singleton]
     generalize hY : yieldBlkO _ _ _ = Y
     let E2 : Env := (E0.set "e" (Value.ref "Enumerator" n0)).set "r" (Value.ref "Array" (n0 + 1))
@@ -160,7 +160,7 @@ theorem twice_each_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : a
           (by simpa [hyl] using hfuel) (by simpa [hyl] using hm)
         rw [hyi] at hnext
         have hr1 : arrGet s1.heap (n0 + 1) = some ((xs.take i).map dbl) := by
-          simp only [arrGet, hq1 (n0 + 1) (by omega)]; exact hr
+          simp -implicitDefEqProofs only [arrGet, hq1 (n0 + 1) (by omega)]; exact hr
         have hql : n0 + 1 < s1.heap.length := arrGet_lt hr1
         have hfi : Fits c.mode (xs[i] + xs[i]) := hfit _ (List.getElem_mem hxi)
         subst hY
@@ -178,11 +178,11 @@ theorem twice_each_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : a
           rw [dispatch_array]; simp [arraySendO, hr1, St.setHeap, dbl]
         have hbind : bindParams E2 ["x"] (yieldArgs ["x"] [Value.int xs[i]] s.heap) = E2.set "x" (.int xs[i]) := by
           simp [yieldArgs_one, bindParams]
-        simp only [hyi, hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [show ({ s with env := E2.set "x" (.int xs[i]), frames := st.frames } : St) = S1 from rfl]
-        simp only [S1, hlx, hlr, hle, hdn, bindO_ok]
+        simp -implicitDefEqProofs only [hyi, hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [show ({ s with env := E2.set "x" (.int xs[i]), frames := st.frames } : St) = S1 from rfl]
+        simp -implicitDefEqProofs only [S1, hlx, hlr, hle, hdn, bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfi]
-        simp only [liftE, bindO_ok, hpush, hs1e, retToO, handleO]
+        simp -implicitDefEqProofs only [liftE, bindO_ok, hpush, hs1e, retToO, handleO]
         refine ⟨_, _, rfl, rfl, ?_, ?_⟩
         · have hu1 : HeapUpd W s.heap s1.heap :=
             ⟨by simp [S1] at hl1; omega, fun j _ hW => hq1 j (fun h => hW (.inl h))⟩

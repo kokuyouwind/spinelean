@@ -39,14 +39,14 @@ def asMs : Methods := [AseqSelf.«aseq_sq», AseqSelf.«aseq_pos_by_next», Aseq
 
 theorem asMs_free : EnumrFree asMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem asMs_nodef (f : String)
     (hf : f ∈ ["Enumerator#map&", "Enumerator#select&", "Enumerator#reject&", "Enumerator#filter_map&", "Integer#step",
       "Array#%aseq_y&", "Range#step"]) :
     NoDef asMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- `a.step(b, s)` が渡す整数の列（`stepVals a b false s` の中身）。 -/
@@ -103,18 +103,18 @@ theorem aseq_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
     simp only at hstep hE
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.arr [.int a, .int a, .int b, .int s, .bool false], .fields fs]
-    simp only [AseqSelf.Code.«aseq_sq», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [AseqSelf.Code.«aseq_sq», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl, show ("s" == "a") = false from rfl,
       show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
     erw [hstep]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     have hEe : List.lookup "e" (E0.set "e" (Value.ref "Enumerator" (st.heap.length + 1))) =
         some (.ref "Enumerator" (st.heap.length + 1)) := by
       simp [E0, Env.set]
-    simp only [hEe]
+    simp -implicitDefEqProofs only [hEe]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "map") = "Enumerator#map" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "map") = "Enumerator#map" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let E1 : Env := E0.set "e" (Value.ref "Enumerator" (n0 + 1))
     let J : Nat → List Value → St → Prop := fun i vs s' => s'.out = st.out ∧ s'.frames = E1 :: st.frames ∧
@@ -129,12 +129,12 @@ theorem aseq_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
       (fun i vs s t ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3.append t, h4⟩)
-      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
+      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
       ⟨rfl, rfl, hE, by simp [sqL]⟩
       (by
         intro i hil vs s1 ⟨ho, hfr, hE, hvs⟩ hu hl
         have hw1 : arrGet s1.heap n0 = some [.int a, .int a, .int b, .int s, .bool false] :=
-          hu.arrGet (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
+          hu.arrGet (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
         let S1 : St := { env := E1.set "x" (.int (a + i * s)), out := s1.out, heap := s1.heap, frames := st.frames }
         obtain ⟨s2, hdn0, he1, ho1, hf1, hE1', hu1⟩ := aseq_next (k := k) (st := S1) hE hw1 (.inl ⟨rfl, rfl⟩) hs hil hfuel hm
         have hdn : dispatch T (.ref "Enumerator" (n0 + 1)) "next" [] c S1 = (.ok (.int (a + i * s)), s2) := hdn0
@@ -146,13 +146,13 @@ theorem aseq_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0)
         have hbind : bindParams E1 ["x"] (yieldArgs ["x"] [Value.int (a + i * s)] s1.heap) =
             E1.set "x" (.int (a + i * s)) := by
           simp [yieldArgs_one, bindParams]
-        simp only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
+        simp -implicitDefEqProofs only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
         have hfi : Fits c.mode ((a + i * s) * (a + i * s)) := hfit _ (by simp [sv]; exact ⟨i, by simpa using hil, rfl⟩)
         have hlx : (E1.set "x" (.int (a + i * s))).lookup "x" = .int (a + i * s) := Env.lookup_set_self _ _ _
-        simp only [S1, hlx, hle, hdn, bindO_ok]
+        simp -implicitDefEqProofs only [S1, hlx, hle, hdn, bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hfi]
-        simp only [liftE, hs1e, retToO, handleO]
+        simp -implicitDefEqProofs only [liftE, hs1e, retToO, handleO]
         refine ⟨_, _, rfl, rfl, hu1, ?_⟩
         have hrv : restoreVars E1 ["x"] (E1.set "x" (Value.int (a + i * s))) = E1 := by
           simp [restoreVars, E1, E0, Env.set, List.filter, List.lookup]
@@ -194,18 +194,18 @@ theorem aseq_pos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : 
     simp only at hstep hE
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.arr [.int a, .int a, .int b, .int s, .bool false], .fields fs]
-    simp only [AseqSelf.Code.«aseq_pos_by_next», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [AseqSelf.Code.«aseq_pos_by_next», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl, show ("s" == "a") = false from rfl,
       show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
     erw [hstep]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     have hEe : List.lookup "e" (E0.set "e" (Value.ref "Enumerator" (st.heap.length + 1))) =
         some (.ref "Enumerator" (st.heap.length + 1)) := by
       simp [E0, Env.set]
-    simp only [hEe]
+    simp -implicitDefEqProofs only [hEe]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "select") = "Enumerator#select" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "select") = "Enumerator#select" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let E1 : Env := E0.set "e" (Value.ref "Enumerator" (n0 + 1))
     let J : Nat → List Value → St → Prop := fun i vs s' => s'.out = st.out ∧ s'.frames = E1 :: st.frames ∧
@@ -221,12 +221,12 @@ theorem aseq_pos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : 
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
       (fun i vs s t ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3.append t, h4⟩)
-      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
+      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
       ⟨rfl, rfl, hE, by simp [posL]⟩
       (by
         intro i hil vs s1 ⟨ho, hfr, hE, hvs⟩ hu hl
         have hw1 : arrGet s1.heap n0 = some [.int a, .int a, .int b, .int s, .bool false] :=
-          hu.arrGet (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
+          hu.arrGet (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
         let S1 : St := { env := E1.set "x" (.int (a + i * s)), out := s1.out, heap := s1.heap, frames := st.frames }
         obtain ⟨s2, hdn0, he1, ho1, hf1, hE1', hu1⟩ := aseq_next (k := k) (st := S1) hE hw1 (.inl ⟨rfl, rfl⟩) hs hil hfuel hm
         have hdn : dispatch T (.ref "Enumerator" (n0 + 1)) "next" [] c S1 = (.ok (.int (a + i * s)), s2) := hdn0
@@ -238,11 +238,11 @@ theorem aseq_pos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : 
         have hbind : bindParams E1 ["x"] (yieldArgs ["x"] [Value.int (a + i * s)] s1.heap) =
             E1.set "x" (.int (a + i * s)) := by
           simp [yieldArgs_one, bindParams]
-        simp only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
-        simp only [S1, hle, hdn, bindO_ok, lit_run (fits_zero c.mode)]
+        simp -implicitDefEqProofs only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
+        simp -implicitDefEqProofs only [S1, hle, hdn, bindO_ok, lit_run (fits_zero c.mode)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
-        simp only [liftE, hs1e, retToO, handleO]
+        simp -implicitDefEqProofs only [liftE, hs1e, retToO, handleO]
         refine ⟨_, _, rfl, rfl, hu1, ?_⟩
         have hrv : restoreVars E1 ["x"] (E1.set "x" (Value.int (a + i * s))) = E1 := by
           simp [restoreVars, E1, E0, Env.set, List.filter, List.lookup]
@@ -284,18 +284,18 @@ theorem aseq_nonpos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs
     simp only at hstep hE
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.arr [.int a, .int a, .int b, .int s, .bool false], .fields fs]
-    simp only [AseqSelf.Code.«aseq_nonpos_by_next», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [AseqSelf.Code.«aseq_nonpos_by_next», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl, show ("s" == "a") = false from rfl,
       show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
     erw [hstep]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     have hEe : List.lookup "e" (E0.set "e" (Value.ref "Enumerator" (st.heap.length + 1))) =
         some (.ref "Enumerator" (st.heap.length + 1)) := by
       simp [E0, Env.set]
-    simp only [hEe]
+    simp -implicitDefEqProofs only [hEe]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "reject") = "Enumerator#reject" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "reject") = "Enumerator#reject" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let E1 : Env := E0.set "e" (Value.ref "Enumerator" (n0 + 1))
     let J : Nat → List Value → St → Prop := fun i vs s' => s'.out = st.out ∧ s'.frames = E1 :: st.frames ∧
@@ -311,12 +311,12 @@ theorem aseq_nonpos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
       (fun i vs s t ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3.append t, h4⟩)
-      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
+      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
       ⟨rfl, rfl, hE, by simp [nonposL]⟩
       (by
         intro i hil vs s1 ⟨ho, hfr, hE, hvs⟩ hu hl
         have hw1 : arrGet s1.heap n0 = some [.int a, .int a, .int b, .int s, .bool false] :=
-          hu.arrGet (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
+          hu.arrGet (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
         let S1 : St := { env := E1.set "x" (.int (a + i * s)), out := s1.out, heap := s1.heap, frames := st.frames }
         obtain ⟨s2, hdn0, he1, ho1, hf1, hE1', hu1⟩ := aseq_next (k := k) (st := S1) hE hw1 (.inl ⟨rfl, rfl⟩) hs hil hfuel hm
         have hdn : dispatch T (.ref "Enumerator" (n0 + 1)) "next" [] c S1 = (.ok (.int (a + i * s)), s2) := hdn0
@@ -328,11 +328,11 @@ theorem aseq_nonpos_by_next_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs
         have hbind : bindParams E1 ["x"] (yieldArgs ["x"] [Value.int (a + i * s)] s1.heap) =
             E1.set "x" (.int (a + i * s)) := by
           simp [yieldArgs_one, bindParams]
-        simp only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
-        simp only [S1, hle, hdn, bindO_ok, lit_run (fits_zero c.mode)]
+        simp -implicitDefEqProofs only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
+        simp -implicitDefEqProofs only [S1, hle, hdn, bindO_ok, lit_run (fits_zero c.mode)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
-        simp only [liftE, hs1e, retToO, handleO]
+        simp -implicitDefEqProofs only [liftE, hs1e, retToO, handleO]
         refine ⟨_, _, rfl, rfl, hu1, ?_⟩
         have hrv : restoreVars E1 ["x"] (E1.set "x" (Value.int (a + i * s))) = E1 := by
           simp [restoreVars, E1, E0, Env.set, List.filter, List.lookup]
@@ -376,18 +376,18 @@ theorem aseq_twice_pos_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s 
     simp only at hstep hE
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.arr [.int a, .int a, .int b, .int s, .bool false], .fields fs]
-    simp only [AseqSelf.Code.«aseq_twice_pos», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [AseqSelf.Code.«aseq_twice_pos», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl, show ("s" == "a") = false from rfl,
       show ("s" == "b") = false from rfl, show ("s" == "s") = true from rfl]
     erw [hstep]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     have hEe : List.lookup "e" (E0.set "e" (Value.ref "Enumerator" (st.heap.length + 1))) =
         some (.ref "Enumerator" (st.heap.length + 1)) := by
       simp [E0, Env.set]
-    simp only [hEe]
+    simp -implicitDefEqProofs only [hEe]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "filter_map") = "Enumerator#filter_map" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "filter_map") = "Enumerator#filter_map" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let E1 : Env := E0.set "e" (Value.ref "Enumerator" (n0 + 1))
     let J : Nat → List Value → St → Prop := fun i vs s' => s'.out = st.out ∧ s'.frames = E1 :: st.frames ∧
@@ -402,12 +402,12 @@ theorem aseq_twice_pos_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s 
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
       (fun i vs s t ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3.append t, h4⟩)
-      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
+      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
       ⟨rfl, rfl, hE, by simp [twicePosL]⟩
       (by
         intro i hil vs s1 ⟨ho, hfr, hE, hvs⟩ hu hl
         have hw1 : arrGet s1.heap n0 = some [.int a, .int a, .int b, .int s, .bool false] :=
-          hu.arrGet (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
+          hu.arrGet (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
         let S1 : St := { env := E1.set "x" (.int (a + i * s)), out := s1.out, heap := s1.heap, frames := st.frames }
         obtain ⟨s2, hdn0, he1, ho1, hf1, hE1', hu1⟩ := aseq_next (k := k) (st := S1) hE hw1 (.inl ⟨rfl, rfl⟩) hs hil hfuel hm
         have hdn : dispatch T (.ref "Enumerator" (n0 + 1)) "next" [] c S1 = (.ok (.int (a + i * s)), s2) := hdn0
@@ -419,33 +419,33 @@ theorem aseq_twice_pos_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s 
         have hbind : bindParams E1 ["x"] (yieldArgs ["x"] [Value.int (a + i * s)] s1.heap) =
             E1.set "x" (.int (a + i * s)) := by
           simp [yieldArgs_one, bindParams]
-        simp only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
+        simp -implicitDefEqProofs only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
         let E2 : Env := (E1.set "x" (.int (a + i * s))).set "y" (.int (a + i * s))
         have hlx : E2.lookup "x" = .int (a + i * s) := by
           rw [Env.lookup_set_of_ne _ _ (by decide)]; exact Env.lookup_set_self _ _ _
         have hly : E2.lookup "y" = .int (a + i * s) := Env.lookup_set_self _ _ _
         have hrv : restoreVars E1 ["x", "y"] E2 = E1 := by
           simp [restoreVars, E2, E1, E0, Env.set, List.filter, List.lookup]
-        simp only [S1, hle, hdn, bindO_ok, assign_run, hs1e]
-        simp only [show (E1.set "x" (.int (a + i * s))).set "y" (.int (a + i * s)) = E2 from rfl, hlx,
+        simp -implicitDefEqProofs only [S1, hle, hdn, bindO_ok, assign_run, hs1e]
+        simp -implicitDefEqProofs only [show (E1.set "x" (.int (a + i * s))).set "y" (.int (a + i * s)) = E2 from rfl, hlx,
           lit_run (fits_zero c.mode), bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
-        simp only [liftE, bindO_ok, truthy_bool]
+        simp -implicitDefEqProofs only [liftE, bindO_ok, truthy_bool]
         have hxi : i < (sv a b s).length := by simpa using hil
         by_cases h0 : 0 < a + (i : Int) * s
         · have hfi : Fits c.mode ((a + i * s) + (a + i * s)) :=
             hfit _ (by simp [sv]; exact ⟨i, by simpa using hil, rfl⟩) h0
-          simp only [show (a + (i : Int) * s > 0) = (0 < a + (i : Int) * s) from rfl, h0, decide_true, ite_true,
+          simp -implicitDefEqProofs only [show (a + (i : Int) * s > 0) = (0 < a + (i : Int) * s) from rfl, h0, decide_true, ite_true,
             RubyM.bind_run, var_run, hlx, hly, bindO_ok]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfi]
-          simp only [liftE, retToO, handleO]
+          simp -implicitDefEqProofs only [liftE, retToO, handleO]
           refine ⟨_, _, rfl, rfl, hu1, ?_⟩
           refine ⟨by simp [S1] at ho1; rw [ho1, ho], by simp [S1] at hf1; rw [hrv, hf1], hE1', ?_⟩
           rw [hvs, twicePosL_succ (sv a b s) i hxi]
           simp [h0]
-        · simp only [show (a + (i : Int) * s > 0) = (0 < a + (i : Int) * s) from rfl, h0, decide_false]
-          simp only [Bool.false_eq_true, ite_false, retToO, handleO, pure]
+        · simp -implicitDefEqProofs only [show (a + (i : Int) * s > 0) = (0 < a + (i : Int) * s) from rfl, h0, decide_false]
+          simp -implicitDefEqProofs only [Bool.false_eq_true, ite_false, retToO, handleO, pure]
           refine ⟨_, _, rfl, rfl, hu1, ?_⟩
           refine ⟨by simp [S1] at ho1; rw [ho1, ho], by simp [S1] at hf1; rw [hrv, hf1], hE1', ?_⟩
           rw [hvs, twicePosL_succ (sv a b s) i hxi]
@@ -487,18 +487,18 @@ theorem range_step_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s �
     simp only at hstep hE
     let n0 := st.heap.length
     let H1 : Heap := st.heap ++ [.arr [.range a b false, .int a, .int b, .int s, .bool false], .fields fs]
-    simp only [AseqSelf.Code.«range_step_sq», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [AseqSelf.Code.«range_step_sq», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("b" == "a") = false from rfl, show ("b" == "b") = true from rfl]
     rw [rangeM_run, bindO_ok]
     erw [hstep]
-    simp only [bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [bindO_ok, assign_run]
     have hEe : List.lookup "e" (E0.set "e" (Value.ref "Enumerator" (st.heap.length + 1))) =
         some (.ref "Enumerator" (st.heap.length + 1)) := by
       simp [E0, Env.set]
-    simp only [hEe]
+    simp -implicitDefEqProofs only [hEe]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "map") = "Enumerator#map" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "map") = "Enumerator#map" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let E1 : Env := E0.set "e" (Value.ref "Enumerator" (n0 + 1))
     let J : Nat → List Value → St → Prop := fun i vs s' => s'.out = st.out ∧ s'.frames = E1 :: st.frames ∧
@@ -513,12 +513,12 @@ theorem range_step_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s �
       Y { env := E1, out := st.out, heap := H1, frames := E1 :: st.frames } J rfl
       (fun i vs s e h => h)
       (fun i vs s t ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3.append t, h4⟩)
-      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
+      (fun i vs s o ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, enumSt_set_ne h3 (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) o, h4⟩)
       ⟨rfl, rfl, hE, by simp [sqL]⟩
       (by
         intro i hil vs s1 ⟨ho, hfr, hE, hvs⟩ hu hl
         have hw1 : arrGet s1.heap n0 = some [.range a b false, .int a, .int b, .int s, .bool false] :=
-          hu.arrGet (by simp only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
+          hu.arrGet (by simp -implicitDefEqProofs only [n0, List.length_append, List.length_cons, List.length_nil]; omega) hw
         let S1 : St := { env := E1.set "x" (.int (a + i * s)), out := s1.out, heap := s1.heap, frames := st.frames }
         obtain ⟨s2, hdn0, he1, ho1, hf1, hE1', hu1⟩ := aseq_next (k := k) (st := S1) hE hw1 (.inr rfl) hs hil hfuel hm
         have hdn : dispatch T (.ref "Enumerator" (n0 + 1)) "next" [] c S1 = (.ok (.int (a + i * s)), s2) := hdn0
@@ -530,13 +530,13 @@ theorem range_step_sq_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s �
         have hbind : bindParams E1 ["x"] (yieldArgs ["x"] [Value.int (a + i * s)] s1.heap) =
             E1.set "x" (.int (a + i * s)) := by
           simp [yieldArgs_one, bindParams]
-        simp only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
-        simp only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
+        simp -implicitDefEqProofs only [stepVals_getElem, hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [show ({ s1 with env := E1.set "x" (.int (a + i * s)), frames := st.frames } : St) = S1 from rfl]
         have hfi : Fits c.mode ((a + i * s) * (a + i * s)) := hfit _ (by simp [sv]; exact ⟨i, by simpa using hil, rfl⟩)
         have hlx : (E1.set "x" (.int (a + i * s))).lookup "x" = .int (a + i * s) := Env.lookup_set_self _ _ _
-        simp only [S1, hlx, hle, hdn, bindO_ok]
+        simp -implicitDefEqProofs only [S1, hlx, hle, hdn, bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hfi]
-        simp only [liftE, hs1e, retToO, handleO]
+        simp -implicitDefEqProofs only [liftE, hs1e, retToO, handleO]
         refine ⟨_, _, rfl, rfl, hu1, ?_⟩
         have hrv : restoreVars E1 ["x"] (E1.set "x" (Value.int (a + i * s))) = E1 := by
           simp [restoreVars, E1, E0, Env.set, List.filter, List.lookup]

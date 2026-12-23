@@ -80,7 +80,7 @@ theorem uniq_nb_step {call : Callee} {c : Ctx} {L : Nat} (P : St → Prop)
 
 theorem builtinEnumTarget_rangeUniqNB :
     builtinEnumTarget? "Range#uniq" = some (enumMethod "Range" "uniq" [] [] enumUniqE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- 要素のキーがどれも違うなら、`uniqByL` は元の列のまま。 -/
 theorem uniqByL_of_nodup {α β : Type} [DecidableEq β] {f : α → β} {xs : List α} (h : (xs.map f).Nodup) :

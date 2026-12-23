@@ -155,7 +155,7 @@ theorem hash_slice_all_vals_call (kk ha : Nat) (es : List (Value × Value)) (d :
         have hlt : Ex.lookup "t" = .int (tailSum f S i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
         simp only [liftE, bindO_ok]
         by_cases hlt' : ((S - i : Nat) : Int) < m
@@ -306,7 +306,7 @@ theorem hash_cons_all_keys_call (kk ha : Nat) (es : List (Value × Value)) (d : 
         have hlt : Ex.lookup "t" = .int (tailSum f S i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
         simp only [liftE, bindO_ok]
         by_cases hlt' : ((S - i : Nat) : Int) < m

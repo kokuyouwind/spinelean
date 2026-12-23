@@ -68,7 +68,7 @@ theorem mem_ins {v x : Int} {ys : List Int} (h : x ∈ ins v ys) : x = v ∨ x �
 theorem ins_sorted (v : Int) : ∀ ys : List Int, SortedL ys → SortedL (ins v ys)
   | [] => fun _ => List.pairwise_singleton _ _
   | y :: ys => fun h => by
-    simp only [SortedL, List.pairwise_cons] at h
+    simp -implicitDefEqProofs only [SortedL, List.pairwise_cons] at h
     unfold ins
     split
     · rename_i hv
@@ -85,7 +85,7 @@ theorem ins_sorted (v : Int) : ∀ ys : List Int, SortedL ys → SortedL (ins v 
 theorem isort_aux_perm : ∀ (xs acc : List Int), (xs.foldl (fun acc v => ins v acc) acc).Perm (acc ++ xs)
   | [], acc => by simp
   | x :: xs, acc => by
-    simp only [List.foldl_cons]
+    simp -implicitDefEqProofs only [List.foldl_cons]
     refine (isort_aux_perm xs (ins x acc)).trans ?_
     have h1 : (ins x acc ++ xs).Perm ((x :: acc) ++ xs) := (ins_perm x acc).append_right xs
     refine h1.trans ?_
@@ -106,9 +106,9 @@ theorem isort_snoc (xs : List Int) (v : Int) : isort (xs ++ [v]) = ins v (isort 
 theorem ins_snoc_gt {v l : Int} (hv : v < l) : ∀ ys : List Int, SortedL (ys ++ [l]) → ins v (ys ++ [l]) = ins v ys ++ [l]
   | [], _ => by simp [ins, hv]
   | y :: ys, h => by
-    simp only [SortedL, List.cons_append, List.pairwise_cons] at h
+    simp -implicitDefEqProofs only [SortedL, List.cons_append, List.pairwise_cons] at h
     have hyl : y ≤ l := h.1 l (by simp)
-    simp only [List.cons_append, ins]
+    simp -implicitDefEqProofs only [List.cons_append, ins]
     split
     · rfl
     · rw [ins_snoc_gt hv ys h.2]; rfl
@@ -118,7 +118,7 @@ theorem ins_of_le {v : Int} : ∀ ys : List Int, (∀ y ∈ ys, y ≤ v) → ins
   | [], _ => rfl
   | y :: ys, h => by
     have hy := h y (by simp)
-    simp only [ins, List.cons_append]
+    simp -implicitDefEqProofs only [ins, List.cons_append]
     rw [ite_eq_right (by omega), ins_of_le ys (fun z hz => h z (by simp [hz]))]
 
 theorem getD_mid (ys : List Int) (x : Int) (zs : List Int) : (ys ++ x :: zs).getD ys.length 0 = x := by
@@ -175,7 +175,7 @@ theorem insert_call (a : Nat) (c : Ctx) (n : Nat) :
     · simp at hn
     rw [List.concat_eq_append] at hn hys hm hk ha ⊢
     obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-    simp only [List.length_append, List.length_singleton] at hn hm hk ⊢
+    simp -implicitDefEqProofs only [List.length_append, List.length_singleton] at hn hm hk ⊢
     have hfit : ∀ z : Int, 0 ≤ z → z ≤ ys.length + 1 → Fits c.mode z := fun z h0 h1 =>
       fits_of_or (by rcases hm with h | h; exact .inl h; exact .inr ⟨h0, by omega⟩)
     have hlist : ys ++ [l] ++ v :: rest = ys ++ l :: v :: rest := by simp
@@ -217,8 +217,8 @@ theorem insert_call (a : Nat) (c : Ctx) (n : Nat) :
           simp [st2, env2, Env.lookup_set_of_ne, Env.lookup_cons]
         rw [show Env.set [("a", Value.ref "Array" a), ("j", Value.int ((ys.length : Int) + 1))] "t" (Value.int v) = env2
           from rfl, hS]
-        simp only [bindO_ok, hja, hjj, liftE, strDeref_int, hsub, h3]
-      · simp only [hh3, st2, List.set_set]
+        simp -implicitDefEqProofs only [bindO_ok, hja, hjj, liftE, strDeref_int, hsub, h3]
+      · simp -implicitDefEqProofs only [hh3, st2, List.set_set]
         congr 3
         rw [ins_snoc_gt hlv ys hys]
         simp
@@ -255,7 +255,7 @@ theorem insertion_sort_call (xs : List Int) (a k : Nat) (c : Ctx) (st : St)
     refine ⟨{ st2 with env := st.env, frames := st.frames }, table_call (m := InsertionSort.«insertion_sort») rfl rfl ?_, rfl, ho, hh⟩
     rw [InsertionSort.Code.«insertion_sort_eq»]
     exact h2
-  simp only [InsertionSort.Code.«insertion_sort», RubyM.bind_run, bindO_ok, lit_run hc1, assign_run]
+  simp -implicitDefEqProofs only [InsertionSort.Code.«insertion_sort», RubyM.bind_run, bindO_ok, lit_run hc1, assign_run]
   generalize hW : whileM _ _ c _ = W
   let L : Nat → List Int := fun i => isort (xs.take i) ++ xs.drop i
   let P : St → Prop := fun s => s.out = st.out ∧ s.env.lookup "a" = .ref "Array" a ∧
@@ -274,7 +274,7 @@ theorem insertion_sort_call (xs : List Int) (a k : Nat) (c : Ctx) (st : St)
     · simp [st0, L, isort, heap_set_same ha]
     · simp [st0, L, isort, ins, heap_set_same ha]
   case μ0 =>
-    simp only [μ, Env.lookup_set_self]
+    simp -implicitDefEqProofs only [μ, Env.lookup_set_self]
     omega
   case step =>
     clear hW
@@ -282,15 +282,15 @@ theorem insertion_sort_call (xs : List Int) (a k : Nat) (c : Ctx) (st : St)
     have hLl : (L i).length = xs.length := by simp [L, isort_length]; omega
     have hga : arrGet s.heap a = some (ints (L i)) := by rw [hheap]; exact arrGet_set_self hal _
     refine ⟨.bool (decide ((i : Int) < xs.length)), s, ?_, ?_, ?_⟩
-    · simp only [rubym, hsa, hsi, dispatch_array, arr_size_run (h := hga) rfl, ints_length, hLl]
+    · simp -implicitDefEqProofs only [rubym, hsa, hsi, dispatch_array, arr_size_run (h := hga) rfl, ints_length, hLl]
     · intro hc
-      simp only [truthy_bool, decide_eq_true_eq] at hc
+      simp -implicitDefEqProofs only [truthy_bool, decide_eq_true_eq] at hc
       have hlt : i < xs.length := by exact_mod_cast hc
       have hdrop : xs.drop i = xs.getD i 0 :: xs.drop (i + 1) := by
         rw [List.drop_eq_getElem_cons hlt]; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]
       have htake : xs.take (i + 1) = xs.take i ++ [xs.getD i 0] := by
         rw [List.take_add_one, List.getElem?_eq_getElem hlt]; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]
-      have hLi : L i = isort (xs.take i) ++ xs.getD i 0 :: xs.drop (i + 1) := by simp only [L, hdrop]
+      have hLi : L i = isort (xs.take i) ++ xs.getD i 0 :: xs.drop (i + 1) := by simp -implicitDefEqProofs only [L, hdrop]
       have hyl : (isort (xs.take i)).length = i := by simp [isort_length]; omega
       have hga' : arrGet s.heap a = some (ints (isort (xs.take i) ++ xs.getD i 0 :: xs.drop (i + 1))) := hLi ▸ hga
       obtain ⟨s3, h3, he3, ho3, hh3⟩ := insert_call a c i (isort (xs.take i)) hyl (isort_sorted _)
@@ -299,20 +299,20 @@ theorem insertion_sort_call (xs : List Int) (a k : Nat) (c : Ctx) (st : St)
       rw [hyl] at h3
       have hadd : Fits c.mode ((i : Int) + 1) := hfit _ (by omega) (by omega)
       refine ⟨.int ((i : Int) + 1), { s3 with env := s3.env.set "i" (.int ((i : Int) + 1)) }, ?_, ?_, ?_⟩
-      · simp only [rubym, hsa, hsi, h3, he3, evalBinOp_add hadd, lit_run hc1]
+      · simp -implicitDefEqProofs only [rubym, hsa, hsi, h3, he3, evalBinOp_add hadd, lit_run hc1]
       · refine ⟨by simp [ho3, hout], by simp [Env.lookup_set_of_ne, he3, hsa], i + 1, by simp [Env.lookup_set_self],
           by omega, .inl (by omega), ?_⟩
-        simp only [hh3, hheap, List.set_set, L, htake, isort_snoc]
-      · simp only [μ, Env.lookup_set_self, hsi]
+        simp -implicitDefEqProofs only [hh3, hheap, List.set_set, L, htake, isort_snoc]
+      · simp -implicitDefEqProofs only [μ, Env.lookup_set_self, hsi]
         omega
     · intro hc
-      simp only [truthy_bool, decide_eq_false_iff_not, Int.not_lt] at hc
+      simp -implicitDefEqProofs only [truthy_bool, decide_eq_false_iff_not, Int.not_lt] at hc
       have hge : xs.length ≤ i := by exact_mod_cast hc
       refine ⟨hout, hsa, ?_⟩
       rw [hheap]
       simp [L, List.take_of_length_le hge, List.drop_of_length_le hge]
   obtain ⟨s', rfl, hout, hsa, hheap⟩ := hres
-  exact ⟨s', by simp only [rubym, hsa], hout, hheap⟩
+  exact ⟨s', by simp -implicitDefEqProofs only [rubym, hsa], hout, hheap⟩
 
 /-- **挿入ソートの仕様**: `insertion_sort(a)` は、整数の配列 `xs`（番地 `a`）を、その場で
 整列済み（`SortedL`）かつ元の要素の並べ替え（`List.Perm`）の配列 `ys` にし、同じ配列を返す。

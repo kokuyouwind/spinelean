@@ -74,9 +74,9 @@ theorem batch_groups_call (k pa kk : Nat) (xs : List Value) (c : Ctx) (st : St)
         (.ok (.ref "Hash" st.heap.length), S2) ∧ S2.out = st.out ∧ (∃ t, S2.heap = st.heap ++ t) ∧
       GroupAt st.heap.length ps xs (batchKeys xs.length kk) S2.heap := by
     rw [GroupTallyEnum.Code.«batch_groups_eq»]
-    simp only [GroupTallyEnum.Code.«batch_groups», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
+    simp -implicitDefEqProofs only [GroupTallyEnum.Code.«batch_groups», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
     simp [sendBlock, blockDispatchO, hfb, Env.lookup, Env.set, List.lookup]
-    simp only [blockM]
+    simp -implicitDefEqProofs only [blockM]
     let E0 : Env := [("i", .int 0), ("xs", .ref "Array" pa), ("k", .int kk)]
     let S0 : St := ⟨E0, st.out, st.heap, st.frames⟩
     let c' : Ctx := { c with blk := some (yieldBlkO ["x"] ["x"] (UniqStateful.batchBody c)) }
@@ -113,7 +113,7 @@ theorem range_tally_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St) (hfuel : ra
       (.ok (.ref "Hash" st.heap.length),
         { S with heap := st.heap ++ [.hash ((rangeVals lo hi false).map (fun v => (v, .int 1))) .nil 0] }) := by
     rw [GroupTallyEnum.Code.«range_tally_eq»]
-    simp only [GroupTallyEnum.Code.«range_tally», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [GroupTallyEnum.Code.«range_tally», RubyM.bind_run, var_run, bindO_ok]
     simp [rangeM_run, dispatch, dispatchO, hfb, Env.lookup, List.lookup, methodKey]
     simpa [methodKey, S] using hcall
   rw [table_call (m := GroupTallyEnum.«range_tally») rfl rfl hb]
@@ -137,9 +137,9 @@ theorem range_group_count_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St) (hfue
       arrGet S2.heap p = some [.ref "Hash" st.heap.length, .int (rangeLen lo hi true)] ∧
       GroupAt st.heap.length ps (rangeVals lo hi true) (rangeParity lo hi) S2.heap := by
     rw [GroupTallyEnum.Code.«range_group_count_eq»]
-    simp only [GroupTallyEnum.Code.«range_group_count», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
+    simp -implicitDefEqProofs only [GroupTallyEnum.Code.«range_group_count», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
     simp [sendBlock, blockDispatchO, hfb, Env.lookup, Env.set, List.lookup, rangeM_run]
-    simp only [blockM]
+    simp -implicitDefEqProofs only [blockM]
     let E0 : Env := [("calls", .int 0), ("lo", .int lo), ("hi", .int hi)]
     let S0 : St := ⟨E0, st.out, st.heap, st.frames⟩
     let c' : Ctx := { c with blk := some (yieldBlkO ["x"] ["x"] (UniqRangeHash.cntBody c)) }
@@ -181,17 +181,17 @@ theorem each_yieldsW (fs : List (String × Value)) (k : Nat) (c : Ctx) :
   have hb : denote (table gteMs k) GroupTallyEnum.Trio.«each».body { c with blk := some y } S0 =
       (.ok v3, s3) := by
     rw [GroupTallyEnum.Code.Trio.«each_eq»]
-    simp only [GroupTallyEnum.Code.Trio.«each», RubyM.bind_run, ivar_run_of (st := S0) "@a" (hcur S0 rfl), bindO_ok,
+    simp -implicitDefEqProofs only [GroupTallyEnum.Code.Trio.«each», RubyM.bind_run, ivar_run_of (st := S0) "@a" (hcur S0 rfl), bindO_ok,
       yieldM_run hcb (hmk S0 rfl)]
-    simp only [List.getElem_cons_zero] at h1
-    rw [h1]; simp only [bindO_ok]
-    rw [ivar_run_of (st := s1) "@b" (hcur s1 he1)]; simp only [bindO_ok]
+    simp -implicitDefEqProofs only [List.getElem_cons_zero] at h1
+    rw [h1]; simp -implicitDefEqProofs only [bindO_ok]
+    rw [ivar_run_of (st := s1) "@b" (hcur s1 he1)]; simp -implicitDefEqProofs only [bindO_ok]
     rw [yieldM_run hcb (hmk s1 he1)]
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
-    rw [h2]; simp only [bindO_ok]
-    rw [ivar_run_of (st := s2) "@c" (hcur s2 (he2.trans he1))]; simp only [bindO_ok]
+    simp -implicitDefEqProofs only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+    rw [h2]; simp -implicitDefEqProofs only [bindO_ok]
+    rw [ivar_run_of (st := s2) "@c" (hcur s2 (he2.trans he1))]; simp -implicitDefEqProofs only [bindO_ok]
     rw [yieldM_run hcb (hmk s2 (he2.trans he1))]
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
+    simp -implicitDefEqProofs only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
     exact h3
   exact ⟨_, { s3 with env := st.env }, table_block_call rfl rfl (by with_unfolding_all rfl) rfl hb, rfl, hJ _ _ _ hJ3⟩
 
@@ -216,7 +216,7 @@ theorem trio_tally_call (k : Nat) (x y z : Int) (c : Ctx) (st : St) :
       { st with env := ["t"].zip [trio x y z] } =
       (.ok (.ref "Hash" st.heap.length), { S with heap := st.heap ++ [.hash (tallyEql [.int x, .int y, .int z]) .nil 0] }) := by
     rw [GroupTallyEnum.Code.«trio_tally_eq»]
-    simp only [GroupTallyEnum.Code.«trio_tally», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [GroupTallyEnum.Code.«trio_tally», RubyM.bind_run, var_run, bindO_ok]
     show dispatch _ (trio x y z) "tally" [] c _ = _
     rw [dispatch_obj (f := "tally") _ _ _ (by decide)]
     exact hcall
@@ -238,10 +238,10 @@ theorem trio_group_count_call (k : Nat) (x y z : Int) (c : Ctx) (st : St) :
       arrGet S2.heap p = some [.ref "Hash" st.heap.length, .int 3] ∧
       GroupAt st.heap.length ps [.int x, .int y, .int z] (trioParity x y z) S2.heap := by
     rw [GroupTallyEnum.Code.«trio_group_count_eq»]
-    simp only [GroupTallyEnum.Code.«trio_group_count», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
+    simp -implicitDefEqProofs only [GroupTallyEnum.Code.«trio_group_count», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
     simp [Env.lookup, Env.set, List.lookup]
     rw [sendBlock_obj _ _ _ (by decide)]
-    simp only [blockM]
+    simp -implicitDefEqProofs only [blockM]
     let E0 : Env := [("calls", .int 0), ("t", trio x y z)]
     let S0 : St := ⟨E0, st.out, st.heap, st.frames⟩
     let c' : Ctx := { c with blk := some (yieldBlkO ["x"] ["x"] (UniqRangeHash.cntBody c)) }

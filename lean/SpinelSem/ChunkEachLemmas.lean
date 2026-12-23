@@ -53,7 +53,7 @@ theorem sendBlock_array_enum (call : Callee) (a : Nat) {f : String} (hf : enumFa
 
 theorem builtinEnumTarget_arrChunkY :
     builtinEnumTarget? "Array#%chunk_y&" = some (enumMethod "Array" chunkYName [] [] (enumChunkFwdE chunkPName), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- 組の配列 `[xs, pr]`（番地 `w`）の `%chunk_y` は、受けた値をそのまま `yield` するブロックをつけて `xs.%chunk_p(pr)` を呼ぶ。 -/
 theorem arr_chunk_y_unfold {ms : Methods} {k w b p : Nat} {c : Ctx} {Y : Blk} {st : St}
@@ -79,7 +79,7 @@ def FwdMeth (f : String) : Prop := f = "%chunk_y" ∨ f = "%chunk_while_y" ∨ f
 
 theorem builtinEnumTarget_enumrEach :
     builtinEnumTarget? "Enumerator#each&" = some (enumMethod "Enumerator" "each" [] [] (enumrEachE false), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- ブロックを覚える Enumerator（番地 `a`。組の配列（番地 `w`）のメソッド `f` を覚えている）の `%each_pack`（Enumerable の本体が呼ぶ
 `each`）は、受けた値をそのまま `yield` するブロックをつけて、組の配列の `f` を呼ぶ。 -/
@@ -852,7 +852,7 @@ theorem enumr_chunk_each_errK {W : Nat → Prop} {ms : Methods} {k a w b p : Nat
 
 theorem builtinEnumTarget_arrChunkE :
     builtinEnumTarget? "Array#%chunk_e" = some (enumMethod "Array" chunkEName [cmpA] [] (enumChunkEnumrE chunkYName), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`xs.chunk { ... }`**（`%chunk_e(pr)`）は、ヒープの末尾に組の配列 `[xs, pr]` と、その `%chunk_y` を覚えた Enumerator を作る。 -/
 theorem arr_chunk_enumr {ms : Methods} {k b p : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms)

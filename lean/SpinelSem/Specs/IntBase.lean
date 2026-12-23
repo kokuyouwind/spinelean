@@ -81,7 +81,7 @@ theorem readB_append (b : Nat) (hb : b ≤ 36) : ∀ (xs : List Char) (acc : Nat
     readB b acc (xs ++ r) = readB b (xs.foldl (fun a c => a * b + digitValue c) acc) r
   | [], acc, r, _ => rfl
   | c :: xs, acc, r, h => by
-    simp only [List.cons_append, readB, h c (by simp), ite_true, List.foldl_cons]
+    simp -implicitDefEqProofs only [List.cons_append, readB, h c (by simp), ite_true, List.foldl_cons]
     exact readB_append b hb xs _ r (fun c hc => h c (by simp [hc]))
 
 theorem natToS_eq (b n : Nat) (hb : 2 ≤ b) :
@@ -95,7 +95,7 @@ theorem natToS_valid (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Nat) : ∀ c
   split
   · intro c hc; simp at hc; subst hc; rw [digitValue_digitChar n (by omega)]; omega
   · intro c hc
-    simp only [List.mem_append, List.mem_singleton] at hc
+    simp -implicitDefEqProofs only [List.mem_append, List.mem_singleton] at hc
     rcases hc with hc | hc
     · exact ih (n / b) (Nat.div_lt_self (by omega) (by omega)) c hc
     · subst hc; rw [digitValue_digitChar _ (by have := Nat.mod_lt n (show b > 0 by omega); omega)]
@@ -109,7 +109,7 @@ theorem natToS_foldl (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Nat) :
   split
   · simp [digitValue_digitChar n (by omega)]
   · rw [List.foldl_append, ih (n / b) (Nat.div_lt_self (by omega) (by omega))]
-    simp only [List.foldl_cons, List.foldl_nil]
+    simp -implicitDefEqProofs only [List.foldl_cons, List.foldl_nil]
     rw [digitValue_digitChar _ (by have := Nat.mod_lt n (show b > 0 by omega); omega)]
     exact Nat.div_add_mod' n b
 
@@ -180,7 +180,7 @@ theorem digit_value_call (ch : Char) (k : Nat) (c : Ctx) (st : St) :
     andM_run, evalBinOp_ge, evalBinOp_le]
   have hsub : ∀ b : Int, 0 ≤ b → b ≤ 87 → evalBinOp c.mode .sub (.int ch.toNat) (.int b) = .ok (.int (ch.toNat - b)) :=
     fun b h0 h1 => evalBinOp_sub (fits_of_le (by simp [int64Min]; omega) (by simp [int64Max]; omega))
-  simp only [digitValue, show ((48 : Int) ≤ ch.toNat) = (48 ≤ ch.toNat) from propext (by omega),
+  simp -implicitDefEqProofs only [digitValue, show ((48 : Int) ≤ ch.toNat) = (48 ≤ ch.toNat) from propext (by omega),
     show ((ch.toNat : Int) ≤ 57) = (ch.toNat ≤ 57) from propext (by omega),
     show ((97 : Int) ≤ ch.toNat) = (97 ≤ ch.toNat) from propext (by omega),
     show ((ch.toNat : Int) ≤ 122) = (ch.toNat ≤ 122) from propext (by omega),
@@ -236,7 +236,7 @@ theorem int_to_s_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Int) (k : N
   have h0 : Fits c.mode 0 := fits_small (by omega) (by omega)
   by_cases hn : n < 0
   · have hneg : evalNeg c.mode (.int n) = .ok (.int (n.natAbs : Int)) := by
-      simp only [evalNeg]; rw [show -n = (n.natAbs : Int) by omega]; exact checkArgs_of_fits hm _ _
+      simp -implicitDefEqProofs only [evalNeg]; rw [show -n = (n.natAbs : Int) by omega]; exact checkArgs_of_fits hm _ _
     have hc := nat_to_s_call b hb hb' n.natAbs k (by omega) c hm { st with env := [("n", .int n), ("base", .int b)] }
     simp [rubym, IntBase.Code.«int_to_s», hp, hn, lit_run h0, neg, hneg, hc, intToS]
   · obtain ⟨n, rfl⟩ : ∃ n' : Nat, n = n' := ⟨n.toNat, by omega⟩
@@ -273,7 +273,7 @@ def strToIB (b : Nat) (cs : List Char) : Int :=
 theorem readB_ge (b : Nat) (hb : 1 ≤ b) : ∀ (r : List Char) (acc : Nat), acc ≤ readB b acc r
   | [], acc => Nat.le_refl _
   | c :: r, acc => by
-    simp only [readB]
+    simp -implicitDefEqProofs only [readB]
     split
     · have := readB_ge b hb r (acc * b + digitValue c)
       have : acc ≤ acc * b := Nat.le_mul_of_pos_right acc hb
@@ -305,7 +305,7 @@ theorem skip_spaces_call (s : String) (i0 : Nat) (hi0 : i0 ≤ s.length) (k : Na
     refine ⟨j, hj, hd, ?_⟩
     refine table_call_pure st' (m := IntBase.«skip_spaces») rfl rfl ?_ (congrArg Prod.fst hst) (congrArg Prod.snd hst)
     rw [IntBase.Code.«skip_spaces_eq»]; exact h
-  simp only [IntBase.Code.«skip_spaces», RubyM.bind_run]
+  simp -implicitDefEqProofs only [IntBase.Code.«skip_spaces», RubyM.bind_run]
   generalize hW : whileM _ _ c _ = W
   let D := (cs.drop i0).dropWhile isRubySpace
   let P : St → Prop := fun t => (t.out, t.heap) = (st.out, st.heap) ∧ t.env.lookup "s" = .str s ∧
@@ -327,14 +327,14 @@ theorem skip_spaces_call (s : String) (i0 : Nat) (hi0 : i0 ≤ s.length) (k : Na
       refine ⟨.bool (isRubySpace cs[j]), t, ?_, ?_, ?_⟩
       · simp [rubym, hi, hs, andM_run, hidx, hsp, show (j : Int) < s.length by omega, cs]
       · intro hc
-        simp only [truthy_bool] at hc
+        simp -implicitDefEqProofs only [truthy_bool] at hc
         refine ⟨.int (j + 1), { t with env := t.env.set "i" (.int ((j : Int) + 1)) }, ?_, ?_, ?_⟩
         · simp [rubym, hi, evalBinOp_add (hfz ((j : Int) + 1) (by omega) (by omega))]
         · refine ⟨hout, by simp [rubym, hs], j + 1, by omega, by simp [rubym], ?_⟩
           rw [← hD, List.drop_eq_getElem_cons hj, List.dropWhile_cons_of_pos hc]
-        · simp only [μ, hi, Env.lookup_set_self]; omega
+        · simp -implicitDefEqProofs only [μ, hi, Env.lookup_set_self]; omega
       · intro hc
-        simp only [truthy_bool] at hc
+        simp -implicitDefEqProofs only [truthy_bool] at hc
         refine ⟨hout, j, hjL, hi, ?_⟩
         rw [← hD, List.drop_eq_getElem_cons hj, List.dropWhile_cons_of_neg (by simp [hc])]
     · have hjL' : j = cs.length := by omega
@@ -418,7 +418,7 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
           · simp [rubym, hbase]
           · simp [rubym]
           · simp [rubym]
-          · simp only [μ, hi, Env.lookup_set_self]; omega
+          · simp -implicitDefEqProofs only [μ, hi, Env.lookup_set_self]; omega
         · have hdu : ∀ st, table ms (k + 1) "digit_value" [.str "_"] c st = (.ok (.int 36), st) := fun st => by
             have := digit_value_call '_' k c st
             rw [digitValue_underscore] at this
@@ -439,13 +439,13 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
             · simp [rubym, hv]
             · rw [← hRv, hdrop, hu, List.drop_eq_getElem_cons hj1]
               simp [readB, digitValue_underscore, hd1, show ¬ 36 < b by omega]
-            · simp only [μ, hi, Env.lookup_set_self]; omega
+            · simp -implicitDefEqProofs only [μ, hi, Env.lookup_set_self]; omega
           · right
             have hQ : readB b v (cs.drop j) = v := by
               rw [hdrop]
-              simp only [readB, hd, ite_false]
+              simp -implicitDefEqProofs only [readB, hd, ite_false]
               by_cases hu0 : cs[j] = '_'
-              · simp only [hu0, ite_true]
+              · simp -implicitDefEqProofs only [hu0, ite_true]
                 by_cases hj1 : j + 1 < cs.length
                 · rw [List.drop_eq_getElem_cons hj1]
                   simp only
@@ -525,16 +525,16 @@ theorem str_to_i_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) (k 
       table ms (k + 2) "read_digits" [.str s, .int i, .int b] c st' = (.ok (.int (readVal b (cs.drop i))), st') :=
     fun i hi hd st' => read_digits_call b hb hb' s i hi k c hfuel (by rw [hd]; exact hm) st'
   rw [List.drop_zero] at hjD
-  simp only [Int.natCast_zero] at hsk
+  simp -implicitDefEqProofs only [Int.natCast_zero] at hsk
   let sp := splitSign (cs.dropWhile isRubySpace)
   have hneg : ∀ v : Nat, v ≤ readVal b sp.2 → evalNeg c.mode (.int (v : Int)) = .ok (.int (-(v : Int))) := by
     intro v hv
-    simp only [evalNeg]
+    simp -implicitDefEqProofs only [evalNeg]
     apply checkArgs_of_fits
     rcases hm with h | ⟨h, _⟩
     · exact .inl h
     · have h' : readVal b sp.2 ≤ 9223372036854775807 := h
-      exact fits_of_le (by simp only [int64Min]; omega) (by simp only [int64Max]; omega)
+      exact fits_of_le (by simp -implicitDefEqProofs only [int64Min]; omega) (by simp -implicitDefEqProofs only [int64Max]; omega)
   suffices h : ∃ st', IntBase.Code.«str_to_i» (table ms (k + 2)) c { st with env := [("s", .str s), ("base", .int b)] } =
       (.ok (.int (strToIB b cs)), st') ∧ (st'.out, st'.heap) = (st.out, st.heap) by
     obtain ⟨st', h, hst⟩ := h
@@ -600,7 +600,7 @@ theorem str_to_i_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) (k 
 /-! ### 往復（純粋な Lean の部分） -/
 
 theorem digitValue_of_space (ch : Char) (h : isRubySpace ch = true) : digitValue ch = 36 := by
-  simp only [isRubySpace, Bool.or_eq_true, decide_eq_true_eq] at h
+  simp -implicitDefEqProofs only [isRubySpace, Bool.or_eq_true, decide_eq_true_eq] at h
   rcases h with ((((h | h) | h) | h) | h) | h <;> subst h <;> decide
 
 theorem readVal_natToS (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Nat) : readVal b (natToS b n) = n := by
@@ -627,7 +627,7 @@ theorem splitSign_intToS (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Int) :
     splitSign ((intToS b n).dropWhile isRubySpace) = (decide (n < 0), natToS b n.natAbs) := by
   by_cases hn : n < 0
   · simp [intToS, hn, isRubySpace, splitSign]
-  · simp only [intToS, hn, ite_false, decide_false]
+  · simp -implicitDefEqProofs only [intToS, hn, ite_false, decide_false]
     obtain ⟨ch, r, h, hs, h1, h2⟩ := natToS_head_ok b hb hb' n.toNat
     rw [h, List.dropWhile_cons_of_neg (by simp [hs]), splitSign_of_ne ch r h1 h2, ← h]
     congr 2; omega
@@ -667,14 +667,14 @@ theorem intToS_length (b : Nat) (hb : 2 ≤ b) (n : Int) : (intToS b n).length �
   have := natToS_length_le b hb n.natAbs
   by_cases hn : n < 0
   · simp [intToS, hn]; omega
-  · simp only [intToS, hn, ite_false]; rw [show n.toNat = n.natAbs by omega]; omega
+  · simp -implicitDefEqProofs only [intToS, hn, ite_false]; rw [show n.toNat = n.natAbs by omega]; omega
 
 theorem intToS_length_int64 (b : Nat) (hb : 2 ≤ b) (n : Int) (h : n.natAbs ≤ 9223372036854775807) :
     (intToS b n).length ≤ 65 := by
   have := natToS_length_pow b hb 63 n.natAbs (by simp; omega)
   by_cases hn : n < 0
   · simp [intToS, hn]; omega
-  · simp only [intToS, hn, ite_false]; rw [show n.toNat = n.natAbs by omega]; omega
+  · simp -implicitDefEqProofs only [intToS, hn, ite_false]; rw [show n.toNat = n.natAbs by omega]; omega
 
 /-! ### 往復（Ruby のメソッド） -/
 
@@ -713,7 +713,7 @@ theorem natToS_digits (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n : Nat) :
   split
   · intro ch hc; simp at hc; exact ⟨n, by omega, hc⟩
   · intro ch hc
-    simp only [List.mem_append, List.mem_singleton] at hc
+    simp -implicitDefEqProofs only [List.mem_append, List.mem_singleton] at hc
     rcases hc with hc | hc
     · exact ih (n / b) (Nat.div_lt_self (by omega) (by omega)) ch hc
     · exact ⟨n % b, Nat.mod_lt n (by omega), hc⟩
@@ -731,7 +731,7 @@ theorem roundtrip_rb (m : IntMode) (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n 
       rcases hx with rfl | rfl
       · rcases hm with h | h
         · exact .inl h
-        · exact fits_of_le (by simp only [int64Min]; omega) (by simp only [int64Max]; omega)
+        · exact fits_of_le (by simp -implicitDefEqProofs only [int64Min]; omega) (by simp -implicitDefEqProofs only [int64Max]; omega)
       · exact fits_of_nonneg (by omega) (by omega))
     ⟨n.natAbs + 5, fun k hk => .cons (fun st => by
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
@@ -756,7 +756,7 @@ theorem int_to_s_rb (m : IntMode) (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (n :
       rcases hx with rfl | rfl
       · rcases hm with h | h
         · exact .inl h
-        · exact fits_of_le (by simp only [int64Min]; omega) (by simp only [int64Max]; omega)
+        · exact fits_of_le (by simp -implicitDefEqProofs only [int64Min]; omega) (by simp -implicitDefEqProofs only [int64Max]; omega)
       · exact fits_of_nonneg (by omega) (by omega))
     ⟨n.natAbs + 3, fun k hk => .cons (fun st => int_to_s_call b hb hb' n k hk _ hfit st) .nil⟩
 
@@ -781,20 +781,20 @@ theorem str_to_i_rb (m : IntMode) (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s :
 
 /-- `Char.isDigit` を文字コードで言い換える。 -/
 theorem isDigit_iff (ch : Char) : ch.isDigit = true ↔ 48 ≤ ch.toNat ∧ ch.toNat ≤ 57 := by
-  simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq, ge_iff_le, UInt32.le_iff_toNat_le]
+  simp -implicitDefEqProofs only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq, ge_iff_le, UInt32.le_iff_toNat_le]
   rfl
 
 theorem digitValue_lt_ten (ch : Char) : digitValue ch < 10 ↔ ch.isDigit = true := by
   rw [isDigit_iff]; unfold digitValue
   by_cases h1 : 48 ≤ ch.toNat ∧ ch.toNat ≤ 57
-  · simp only [h1, and_self, ite_true, iff_true]; omega
-  · simp only [h1, ite_false, iff_false]
+  · simp -implicitDefEqProofs only [h1, and_self, ite_true, iff_true]; omega
+  · simp -implicitDefEqProofs only [h1, ite_false, iff_false]
     by_cases h2 : 97 ≤ ch.toNat ∧ ch.toNat ≤ 122
-    · simp only [h2, and_self, ite_true]; omega
-    · simp only [h2, ite_false]
+    · simp -implicitDefEqProofs only [h2, and_self, ite_true]; omega
+    · simp -implicitDefEqProofs only [h2, ite_false]
       by_cases h3 : 65 ≤ ch.toNat ∧ ch.toNat ≤ 90
-      · simp only [h3, and_self, ite_true]; omega
-      · simp only [h3, ite_false]; omega
+      · simp -implicitDefEqProofs only [h3, and_self, ite_true]; omega
+      · simp -implicitDefEqProofs only [h3, ite_false]; omega
 
 theorem digitValue_eq_digitVal (ch : Char) (h : ch.isDigit = true) : digitValue ch = digitVal ch := by
   have := (isDigit_iff ch).1 h
@@ -806,24 +806,24 @@ theorem readB_ten (acc : Nat) : ∀ cs : List Char, readB 10 acc cs = readDec ac
     rw [readB.eq_def, readDec.eq_def]; dsimp only
     by_cases hd : ch.isDigit = true
     · have h10 := (digitValue_lt_ten ch).2 hd
-      simp only [h10, ↓reduceIte]
-      simp only [hd, ↓reduceIte, digitValue_eq_digitVal ch hd]
+      simp -implicitDefEqProofs only [h10, ↓reduceIte]
+      simp -implicitDefEqProofs only [hd, ↓reduceIte, digitValue_eq_digitVal ch hd]
       exact readB_ten _ r
     · have h10 : ¬ digitValue ch < 10 := fun h => hd ((digitValue_lt_ten ch).1 h)
-      simp only [h10, hd, ↓reduceIte, Bool.false_eq_true]
+      simp -implicitDefEqProofs only [h10, hd, ↓reduceIte, Bool.false_eq_true]
       by_cases hu : ch = '_'
-      · simp only [hu, ↓reduceIte]
+      · simp -implicitDefEqProofs only [hu, ↓reduceIte]
         cases r with
         | nil => rfl
         | cons d r' =>
           by_cases hd' : d.isDigit = true
           · have h10' := (digitValue_lt_ten d).2 hd'
-            simp only [h10', hd', ↓reduceIte]
+            simp -implicitDefEqProofs only [h10', hd', ↓reduceIte]
             rw [readB_ten acc (d :: r'), readDec.eq_def]; dsimp only
-            simp only [hd', ↓reduceIte]
+            simp -implicitDefEqProofs only [hd', ↓reduceIte]
           · have h10' : ¬ digitValue d < 10 := fun h => hd' ((digitValue_lt_ten d).1 h)
-            simp only [h10', hd', ↓reduceIte, Bool.false_eq_true]
-      · simp only [hu, ↓reduceIte]
+            simp -implicitDefEqProofs only [h10', hd', ↓reduceIte, Bool.false_eq_true]
+      · simp -implicitDefEqProofs only [hu, ↓reduceIte]
 
 theorem readVal_ten (cs : List Char) : readVal 10 cs = readDigits cs := by
   cases cs with
@@ -840,6 +840,6 @@ theorem readVal_ten (cs : List Char) : readVal 10 cs = readDigits cs := by
 （CRuby モード。`0d` の接頭辞のある文字列は、組み込みが読み飛ばし、`str_to_i` は読まないので除く）。 -/
 theorem strToIB_ten (s : String) (h0d : has0dPrefix (splitSign (s.toList.dropWhile isRubySpace)).2 = false) :
     strToI .cruby s = .ok (.int (strToIB 10 s.toList)) := by
-  simp only [strToI, h0d, Bool.false_eq_true, ite_false, strToIB, readVal_ten]
+  simp -implicitDefEqProofs only [strToI, h0d, Bool.false_eq_true, ite_false, strToIB, readVal_ten]
 
 end SpinelSem.Specs.IntBase

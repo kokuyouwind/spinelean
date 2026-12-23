@@ -17,7 +17,7 @@ namespace SpinelSem
 
 theorem builtinEnumTarget_arrFindIndexNB :
     builtinEnumTarget? "Array#find_index" = some (enumFindIndexM "Array", false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `find_index(obj)`（値を渡す形、ブロックなし）**: 各要素 `x` について、`x == obj` の比べ方（`binopM`）が
 状態を変えずに `q x` を返すなら、`find_index(obj)` は `q x` が真になる最初の要素の添字（なければ nil）を返し、状態を変えない。

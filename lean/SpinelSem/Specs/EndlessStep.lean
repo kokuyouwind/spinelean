@@ -73,9 +73,9 @@ theorem first_over_call (ms : Methods) (hf : ms.find? "first_over" = some Endles
   refine table_call_pure' (m := EndlessStep.«first_over») hf rfl ?_
   rw [EndlessStep.Code.«first_over_eq»]
   have hp : EndlessStep.«first_over».params = ["a", "s", "lim"] := rfl
-  simp only [EndlessStep.Code.«first_over», RubyM.bind_run, var_run, bindO_ok, hp, List.zip_cons_cons, List.zip_nil_left,
+  simp -implicitDefEqProofs only [EndlessStep.Code.«first_over», RubyM.bind_run, var_run, bindO_ok, hp, List.zip_cons_cons, List.zip_nil_left,
     Env.lookup_cons]
-  simp only [ite_true]
+  simp -implicitDefEqProofs only [ite_true]
   let S : St := { env := E, out := st.out, heap := st.heap, frames := st.frames }
   let blk : List Value → St → Outcome Value := fun ws s' => (blockM ["x"] ["x"] (do
             let __do_lift ← var "x"
@@ -139,7 +139,7 @@ theorem kw_sum_call (ms : Methods) (hf : ms.find? "kw_sum" = some EndlessStep.«
       subst hs'
       have hi' : i < (stepInts a b false s).length := by simpa using hi
       have hsum : kwPsum a b s (i + 1) = kwPsum a b s i + (a + i * s) := by
-        simp only [kwPsum]
+        simp -implicitDefEqProofs only [kwPsum]
         rw [List.take_add_one, List.sum_append, List.getElem?_eq_getElem hi', stepInts_getElem]
         simp
       have hadd : Fits c.mode (kwPsum a b s i + (a + i * s)) := hsum ▸ hfit (i + 1) (by omega)
@@ -155,7 +155,7 @@ theorem kw_sum_call (ms : Methods) (hf : ms.find? "kw_sum" = some EndlessStep.«
   have hs0 : ({ env := Env.set [("a", Value.int a), ("b", Value.int b), ("s", Value.int s)] "t" (.int 0), out := st.out, heap := st.heap, frames := st.frames } : St) = S 0 := by
     simp [S, Env.set, kwPsum]
   have hp : EndlessStep.«kw_sum».params = ["a", "b", "s"] := rfl
-  simp only [EndlessStep.Code.«kw_sum», hp, RubyM.bind_run, bindO_ok, lit_run hc0, assign_run, List.zip_cons_cons,
+  simp -implicitDefEqProofs only [EndlessStep.Code.«kw_sum», hp, RubyM.bind_run, bindO_ok, lit_run hc0, assign_run, List.zip_cons_cons,
     List.zip_nil_left]
   rw [hs0]
   have hv : ∀ x v, (S 0).env.lookup x = v → var x c (S 0) = (.ok v, S 0) := fun x v h => by simp [var_run, h]
@@ -179,13 +179,13 @@ def esMs : Methods :=
 
 theorem esMs_free : EnumrFree esMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem esMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Integer#%step_kw", "Enumerator#to_a", "Enumerator#%each_pack&",
     "Array#%aseq_y&", "Enumerator#first"]) :
     NoDef esMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 /-- **`odds_kw` の呼び出しの仕様**: `odds_kw(n)` は新しい配列を返し、その中身は `1, 3, 5, ...` を `n` を越えないところまで
@@ -201,17 +201,17 @@ theorem odds_kw_call (k : Nat) (n : Int) (c : Ctx) (st : St) (hfuel : (stepVals 
     rw [EndlessStep.Code.«odds_kw_eq»]
     have hc1 : Fits c.mode 1 := fits_of_le (by decide) (by decide)
     have hc2 : Fits c.mode 2 := fits_of_le (by decide) (by decide)
-    simp only [EndlessStep.Code.«odds_kw», RubyM.bind_run, var_run, bindO_ok, lit_run hc1, lit_run hc2, symLit_run]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("n" == "n") = true from rfl]
+    simp -implicitDefEqProofs only [EndlessStep.Code.«odds_kw», RubyM.bind_run, var_run, bindO_ok, lit_run hc1, lit_run hc2, symLit_run]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("n" == "n") = true from rfl]
     obtain ⟨fs, hd, hes⟩ := int_step_kw_by_to (k := k + 2) (a := 1) (b := n) (s := 2) (c := c)
       (st := { st with env := ["n"].zip [Value.int n] }) esMs_free (esMs_nodef _ (by simp)) (esMs_nodef _ (by simp))
       (by decide)
-    simp only [List.zip, List.zipWith] at hd hes
+    simp -implicitDefEqProofs only [List.zip, List.zipWith] at hd hes
     rw [hd]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
     rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [methodKey, show ("Enumerator" ++ "#" ++ "to_a") = "Enumerator#to_a" from rfl]
+    simp -implicitDefEqProofs only [methodKey, show ("Enumerator" ++ "#" ++ "to_a") = "Enumerator#to_a" from rfl]
     let H := st.heap ++ [HeapObj.arr [Value.int 1, Value.int 1, Value.int n, Value.int 2, Value.bool false], HeapObj.fields fs]
     have hHl : H.length = st.heap.length + 2 := by simp [H]
     have hw : arrGet H st.heap.length = some [.int 1, .int 1, .int n, .int 2, .bool false] := by simp [H, arrGet]
@@ -249,25 +249,25 @@ theorem first_k_call (kk : Nat) (a s : Int) (n : Nat) (c : Ctx) (st : St) (hs : 
       S2.out = st.out ∧ arrGet S2.heap (st.heap.length + 2) = some ((List.range n).map (fun i => .int (a + i * s))) ∧
       HeapUpd (fun j => st.heap.length ≤ j) st.heap S2.heap := by
     rw [EndlessStep.Code.«first_k_eq»]
-    simp only [EndlessStep.Code.«first_k», RubyM.bind_run, var_run, bindO_ok]
-    simp only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
+    simp -implicitDefEqProofs only [EndlessStep.Code.«first_k», RubyM.bind_run, var_run, bindO_ok]
+    simp -implicitDefEqProofs only [Env.lookup, List.zip, List.zipWith, List.lookup, show ("a" == "a") = true from rfl,
       show ("s" == "a") = false from rfl, show ("s" == "s") = true from rfl]
     obtain ⟨fs, hd, hes⟩ := int_step_inf_aseq (k := kk + 3) (a := a) (s := s) (c := c)
       (st := { st with env := ["a", "s", "k"].zip [Value.int a, Value.int s, Value.int n] }) esMs_free
       (esMs_nodef _ (by simp)) hs
-    simp only [List.zip, List.zipWith] at hd hes
+    simp -implicitDefEqProofs only [List.zip, List.zipWith] at hd hes
     rw [hd]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs', hf, hrecv, hmeth, -⟩ := hes
     rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [methodKey, show ("Enumerator" ++ "#" ++ "first") = "Enumerator#first" from rfl]
+    simp -implicitDefEqProofs only [methodKey, show ("Enumerator" ++ "#" ++ "first") = "Enumerator#first" from rfl]
     let H := st.heap ++ [HeapObj.arr [Value.int a, Value.int a, Value.nil, Value.int s, Value.bool false], HeapObj.fields fs]
     have hHl : H.length = st.heap.length + 2 := by simp [H]
     have hw : arrGet H st.heap.length = some [.int a, .int a, .nil, .int s, .bool false] := by simp [H, arrGet]
     obtain ⟨s', hrun, -, ho, hva, hu⟩ := enumr_aseq_inf_first (k := kk) (st := { st with
         env := [("a", Value.int a), ("s", Value.int s), ("k", Value.int n)], heap := H })
       esMs_free (esMs_nodef _ (by simp)) (esMs_nodef _ (by simp)) hf hrecv hmeth hw hs hfa hfs hfix hn hfuel
-    simp only [hHl] at hrun hva hu
+    simp -implicitDefEqProofs only [hHl] at hrun hva hu
     refine ⟨s', hrun, ho, hva, ?_⟩
     have h1 := HeapUpd.append (fun j => st.heap.length ≤ j) st.heap
       [HeapObj.arr [Value.int a, Value.int a, Value.nil, Value.int s, Value.bool false], HeapObj.fields fs]

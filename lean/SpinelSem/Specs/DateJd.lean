@@ -381,10 +381,10 @@ theorem jd2g_call (jd : Int) (k : Nat) (c : Ctx)
   have he0 : 0 ≤ e ∧ e ≤ 365 := by omega
   have hm0 : 0 ≤ m ∧ m ≤ 11 := by omega
   rcases hbd with hcr | ⟨h1, h2⟩
-  · simp (disch := first | decide | exact fits_of_cruby hcr _)
+  · simp -implicitDefEqProofs (disch := first | decide | exact fits_of_cruby hcr _)
       [rubym, DateJd.Code.«jd_to_gregorian», hp, evalBinOp_div_pos, ymdArr, arrLit, allocO, ← ha, ← hb, ← hc, ← hd, ← he, ← hm]
   · have hb0 : -10000000000000 ≤ b ∧ b ≤ 10000000000000 := by omega
-    simp (disch := first | decide | omega | (apply fits_small <;> omega))
+    simp -implicitDefEqProofs (disch := first | decide | omega | (apply fits_small <;> omega))
       [rubym, DateJd.Code.«jd_to_gregorian», hp, evalBinOp_div_pos, ymdArr, arrLit, allocO, ← ha, ← hb, ← hc, ← hd, ← he, ← hm]
 
 

@@ -333,7 +333,7 @@ theorem hashSliceLimit_run {call : Callee} {c : Ctx} {E : Env} {out : List Strin
 theorem builtinEnumTarget_hashEachSliceB :
     builtinEnumTarget? "Hash#each_slice&" =
       some (enumMethod "Hash" "each_slice" [cmpA] [] hashEachSliceBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **回している最中の受け手の Hash**: 番地 `a` の Hash の組と既定値が `es`・`d` で、`busy` なら「動いている `each` の数」が 0 でない
 （そのときに新しいキーを足すと RuntimeError になる。`hashIterAddError`）。 -/
@@ -847,7 +847,7 @@ def hashEachConsBody : Expr := arrEachConsBody.assocEach
 theorem builtinEnumTarget_hashEachConsB :
     builtinEnumTarget? "Hash#each_cons&" =
       some (enumMethod "Hash" "each_cons" [cmpA] [] hashEachConsBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ブロックが受け手の値を書き換えてよい Hash の `each_cons(n) { ... }`**: 番地 `a` の Hash（呼んだときの組の列 `es`）の
 `each_cons(n)`（`0 < n < 2^62`）は、読む組の列 `F` の長さ `n` の窓を、呼び出しの前のヒープ `h` より後ろの新しい配列にして順に渡す

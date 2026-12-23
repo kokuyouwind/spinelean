@@ -331,7 +331,7 @@ def enumrFilterMapBody : Expr := enumrValsE enumrFilterMapBodyP
 theorem builtinEnumTarget_enumrFilterMap :
     builtinEnumTarget? "Enumerator#filter_map&" =
       some (enumMethod "Enumerator" "filter_map" [] [] enumrFilterMapBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **enumr_filter_map_endW の、ブロックが決まった番地を書き換えてよい形**: ブロックは呼び出しの前からある番地 `W0` を書き換えてよい
 （たとえば同じ Enumerator の `next` を呼ぶブロックは Enumerator の位置を書き換える）。`%each_pack` は `W0` と結果の配列（番地 `h.length`）を

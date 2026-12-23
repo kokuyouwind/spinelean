@@ -221,7 +221,7 @@ theorem horner_call (k pa : Nat) (ds : List Int) (b : Int) (c : Ctx) (st : St)
           simp [En, E0, Env.set, Env.lookup, List.lookup]
         have hlb : ((En A).set "d" (.int ds[L - 1 - i])).lookup "b" = .int b := by
           simp [En, E0, Env.set, Env.lookup, List.lookup]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hln, hlb]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hln, hlb]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hf1]
         simp only [liftE, bindO_ok, hld]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hf2]

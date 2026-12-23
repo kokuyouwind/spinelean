@@ -709,7 +709,7 @@ def wiR (R0 : Nat → Heap → Value → Prop) (off : Int) (lo : Nat) : Nat → 
 
 theorem builtinEnumTarget_withIndex :
     builtinEnumTarget? "Enumerator#with_index&" = some (enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`with_index(off)` の Enumerator の `%each_pack`**: 元の Enumerator `b` が `PackSeqR`（深さ `d`、値 `R0`）を満たし、`R0` が
 ヒープの末尾に足しても保たれ、添字 `off + j` が整数のモードに収まるなら、`with_index(off)` の Enumerator も `PackSeqR`
@@ -872,7 +872,7 @@ theorem wi_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} 
 
 theorem builtinEnumTarget_withIndexNB :
     builtinEnumTarget? "Enumerator#with_index" = some (enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`e.with_index(off)`（ブロックなし）は、ヒープの末尾に、`e` の `with_index` を覚えた Enumerator を作る（位置 0）。** -/
 theorem with_index_enumr {ms : Methods} {k b : Nat} {off : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)

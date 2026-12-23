@@ -64,12 +64,12 @@ instance : EnumBuiltin "Array" "%drop" false := ⟨by decide, by decide⟩
 theorem builtinEnumTarget_aryTakeWhile :
     builtinEnumTarget? "Array#take_while&" =
       some (enumMethod "Array" "take_while" [] [] (aryWhileBody "take_while" "%take"), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_aryDropWhile :
     builtinEnumTarget? "Array#drop_while&" =
       some (enumMethod "Array" "drop_while" [] [] (aryWhileBody "drop_while" "%drop"), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- Array の `take_while`・`drop_while` の共通の形: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、繰り返しは
 添字 `%i` を `(xs.takeWhile p).length` にして止まり、最後の切り出し `g` の結果を返す。 -/
@@ -205,7 +205,7 @@ def enumrDropWhileBody : Expr :=
 theorem builtinEnumTarget_enumrDropWhile :
     builtinEnumTarget? "Enumerator#drop_while&" =
       some (enumMethod "Enumerator" "drop_while" [] [] enumrDropWhileBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `drop_while` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_drop_while_yieldsW`（`%each_pack` が正常に終わる）と `enumr_drop_while_errW`
 （`%each_pack` が `n` 個を渡したあと例外で止まる）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、

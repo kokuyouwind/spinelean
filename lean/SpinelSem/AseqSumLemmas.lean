@@ -20,7 +20,7 @@ def enumrSumBody : Expr := enumSumE.eachTo "%each_pack"
 
 theorem builtinEnumTarget_enumrSum :
     builtinEnumTarget? "Enumerator#sum" = some (enumMethod "Enumerator" "sum" [cmpA] [.int 0] enumrSumBody, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `sum` の一般の仕様**（ブロックと引数なし）: `%each_pack` が整数 `xs` を順に渡すなら、`sum` は `xs.sum` を返す。
 出力とローカル変数は変えず、ヒープは `%each_pack` が変えてよい番地 `W` だけを変える。前提は、途中の和（先頭 `i` 個の和）が

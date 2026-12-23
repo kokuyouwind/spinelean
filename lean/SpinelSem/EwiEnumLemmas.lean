@@ -272,7 +272,7 @@ theorem builtinEnumTarget_arrEwi :
     builtinEnumTarget? "Array#each_with_index" = some (enumMethod "Array" "each_with_index" [] []
       (.ite .blockGiven (.seq (.assign enumI (.int 0)) (.seq (enumEachE (.seq (.yield [.var enumX, .var enumI])
         (.assign enumI (.binop .add (.var enumI) (.int 1))))) .self)) (enumrNewE "each_with_index" .nil)), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`xs.each_with_index`（ブロックなし）は、ヒープの末尾に、配列の `each_with_index` を覚えた Enumerator を作る（位置 0）。** -/
 theorem arr_each_with_index_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -312,7 +312,7 @@ theorem builtinEnumTarget_rangeEwi :
     builtinEnumTarget? "Range#each_with_index" = some (enumMethod "Range" "each_with_index" [] []
       (.ite .blockGiven (.seq (.assign enumI (.int 0)) (.seq (enumEachE (.seq (.yield [.var enumX, .var enumI])
         (.assign enumI (.binop .add (.var enumI) (.int 1))))) .self)) (enumrNewE "each_with_index" .nil)), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`(lo..up).each_with_index`（ブロックなし）は、ヒープの末尾に、Range の `each_with_index` を覚えた Enumerator を作る（位置 0）。** -/
 theorem range_each_with_index_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St} (hms : EnumrFree ms)
