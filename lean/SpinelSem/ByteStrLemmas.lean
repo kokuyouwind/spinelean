@@ -37,6 +37,17 @@ theorem strBytes_of_bytesUtf8 {bs : List Nat} {u : String} (h : bytesUtf8? bs = 
 /-- 空のバイトは空の文字列。 -/
 theorem bytesUtf8?_nil : bytesUtf8? [] = some "" := by decide +kernel
 
+/-- 文字列の UTF-8 のバイトは正しい UTF-8 で、読むと元の文字列になる。 -/
+theorem bytesUtf8?_strBytes (s : String) : bytesUtf8? (strBytes s) = some s := by
+  have h : (⟨((strBytes s).map UInt8.ofNat).toArray⟩ : ByteArray) = s.toUTF8 := by
+    simp [strBytes, List.map_map, Function.comp_def]
+  unfold bytesUtf8?
+  rw [h]
+  unfold String.fromUTF8?
+  split
+  · rfl
+  · rename_i hn; exact absurd s.isValidUTF8 hn
+
 /-- `byteslice(0, m)`（`0 ≤ m ≤ 長さ`）は先頭の `m` バイト。 -/
 theorem bytesSlice2_zero (bs : List Nat) (m : Int) (h0 : 0 ≤ m) :
     bytesSlice2 bs 0 m = some (bs.take m.toNat) := by
@@ -79,6 +90,28 @@ theorem dispatch_bytes_valid_encoding (call : Callee) (a : Nat) (bs : List Nat)
     dispatch call (.ref "String" a) "valid_encoding?" [] c st = (.ok (.bool false), st) := by
   simp [dispatch, dispatchO, strRefSendO, isBuiltinMethod, builtinMethodNames, strGet, byteGet, hg, byteSendO, byteSendMainO,
     byteMutNames, byteMapBadOk, byteMapBadNames, byteStrSendO, hb]
+
+/-- `s.b` は、`s` の UTF-8 のバイトを ASCII-8BIT の新しい String にする。 -/
+theorem dispatch_str_b (call : Callee) (s : String) :
+    dispatch call (.str s) "b" [] c st =
+      (.ok (.ref "String" st.heap.length), { st with heap := st.heap ++ [.byteStr .binary (strBytes s)] }) := by
+  simp [dispatch, dispatchO, strAllocO, strArrNames, allocO]
+
+/-- ASCII-8BIT の String に `b << n`（`n` は 0〜255）で1バイト足す。同じ String を返す。 -/
+theorem dispatch_bytes_push (call : Callee) (a : Nat) (bs : List Nat) (n : Nat) (hn : n < 256)
+    (hg : st.heap[a]? = some (.byteStr .binary bs)) :
+    dispatch call (.ref "String" a) "<<" [.int n] c st =
+      (.ok (.ref "String" a), st.setHeap a (.byteStr .binary (bs ++ [n]))) := by
+  have h : (n : Int) < 256 := by omega
+  simp [dispatch, dispatchO, strRefSendO, isBuiltinMethod, builtinMethodNames, strGet, strGetF, byteGet, hg, byteSendO, byteSendMainO,
+    byteMutNames, isFrozenAt, byteMutO, byteCats?, byteCat?, byteSetO, strDeref, h]
+
+/-- バイト列の String に `force_encoding("UTF-8")` を呼ぶと、中身が正しい UTF-8 なら、同じ番地がその文字列の書き換えできる String になる。 -/
+theorem dispatch_bytes_force_utf8 (call : Callee) (a : Nat) (e : StrEnc) (bs : List Nat) (u : String)
+    (hg : st.heap[a]? = some (.byteStr e bs)) (hu : bytesUtf8? bs = some u) :
+    dispatch call (.ref "String" a) "force_encoding" [.str "UTF-8"] c st = (.ok (.ref "String" a), st.setHeap a (.strBuf u)) := by
+  simp [dispatch, dispatchO, strRefSendO, isBuiltinMethod, builtinMethodNames, strGet, strGetF, byteGet, hg, byteSendO, byteSendMainO,
+    byteMutNames, isFrozenAt, byteStrSendO, hu, byteMapBinNames, byteMapBadOk, byteMapBadNames, show StrEnc.ofName? "UTF-8" = some .utf8 by decide +kernel]
 
 end Run
 
