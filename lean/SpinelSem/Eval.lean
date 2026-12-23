@@ -857,6 +857,53 @@ def Value.toFloat? : Value → Option Float.Model
   | .int n => some (intToFloat n)
   | _ => none
 
+/-- Rational の分子と分母。 -/
+def ratParts? : Value → Option (Int × Int)
+  | .obj "Rational" fs =>
+    match fs.lookup "@n", fs.lookup "@d" with
+    | some (.int n), some (.int d) => some (n, d)
+    | _, _ => none
+  | _ => none
+
+/-- Rational の `to_f`（`n.fdiv(d)`）。 -/
+def ratToFloatE (n d : Int) : Except Error Float.Model :=
+  if 2 ^ 53 < n.natAbs ∨ 2 ^ 53 < d.natAbs then .error (.outOfModel "Rational#to_f of a numerator or denominator larger than 2**53")
+  else .ok (intToFloat n / intToFloat d)
+
+/-- 引数を `coerce` で揃える数の値オブジェクト（Rational・Complex）か。 -/
+def isNumObj : Value → Bool
+  | .obj c _ => c = "Rational" ∨ c = "Complex"
+  | _ => false
+
+/-- Float の四則演算・`%` の、Integer・Float でない引数 w（docs/decisions/2026-12-23-cruby-mismatches.md）。CRuby の Float は Rational の
+引数を `coerce` で `w.to_f` にしてから計算する。Complex は結果が Complex になるので意味論の対象外。ほかの値は TypeError。
+二項演算子の `x % w` は `binopD` が Rational の本体に渡すのでここに来ない。来るのは `x.modulo(w)`・`x.fdiv(w)` などのメソッド。 -/
+def floatArgE (cls : String) (w : Value) : Except Error Float.Model :=
+  if isNumObj w then
+    match ratParts? w with
+    | some (n, d) => ratToFloatE n d
+    | none => .error (.outOfModel s!"{cls} arithmetic with a Complex argument")
+  else .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {cls}")
+
+/-- 既約で分母が正の Rational `n/d` の値オブジェクト（d ≠ 0）。 -/
+def ratValue (n d : Int) : Value :=
+  let g : Int := if d < 0 then -(Int.gcd n d : Int) else Int.gcd n d
+  .obj "Rational" [("@d", .int (d / g)), ("@n", .int (n / g))]
+
+/-- `n.modulo(w)` の、Integer・Float でない引数 w。CRuby は Rational の w に `Rational(n, 1) % w`（床除算の余り）を返す。Spinel は Rational を
+int64 の組で持つので、Spinel モードでは n・分子・分母のどれかが 2^31 以上なら意味論の対象外。Complex は意味論の対象外、ほかの値は
+TypeError。 -/
+def intModObjE (mode : IntMode) (n : Int) (w : Value) : Except Error Value :=
+  if isNumObj w then
+    match ratParts? w with
+    | some (rn, rd) =>
+      if rn = 0 then .error (.exc "ZeroDivisionError" "divided by 0")
+      else if mode = .spinel ∧ (2 ^ 31 ≤ n.natAbs ∨ 2 ^ 31 ≤ rn.natAbs ∨ 2 ^ 31 ≤ rd.natAbs) then
+        .error (.outOfModel "a Rational or Complex part this large in Spinel mode")
+      else .ok (ratValue ((n * rd).fmod rn) rd)
+    | none => .error (.outOfModel "Integer arithmetic with a Complex argument")
+  else .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
+
 /-- 左辺が Float か、左辺が Integer で右辺が Float の二項演算。
 - `+ - * /`: 両辺を Float にして IEEE の演算（0 で割っても例外にならず、Infinity か NaN）。右辺が数でなければ TypeError
 - `< <= > >=`: 正確な比較（NaN を含めば false）。右辺が数でなければ ArgumentError
@@ -875,10 +922,16 @@ def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value 
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
       .ok (.float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b))
+    | some a, none => (floatArgE v.className w).map fun b =>
+      .float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b)
     | _, _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {v.className}")
   | .mod =>
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
+      match floatMod (decide (mode = .cruby)) a b with
+      | some r => .ok (.float r)
+      | none => .error (.exc "ZeroDivisionError" "divided by 0")
+    | some a, none => (floatArgE v.className w).bind fun b =>
       match floatMod (decide (mode = .cruby)) a b with
       | some r => .ok (.float r)
       | none => .error (.exc "ZeroDivisionError" "divided by 0")
@@ -2018,14 +2071,6 @@ def excSend1 (c : String) (r : Value) (f : String) (w : Value) : Except Error Va
 Rational は値オブジェクト `.obj "Rational" [("@d", .int 分母), ("@n", .int 分子)]`（既約で分母は正）、Complex は
 `.obj "Complex" [("@im", 虚部), ("@re", 実部)]`（部分は Integer か Rational）。表示は CRuby の `nurat_inspect`・`f_format` と同じ。 -/
 
-/-- Rational の分子と分母。 -/
-def ratParts? : Value → Option (Int × Int)
-  | .obj "Rational" fs =>
-    match fs.lookup "@n", fs.lookup "@d" with
-    | some (.int n), some (.int d) => some (n, d)
-    | _, _ => none
-  | _ => none
-
 /-- Rational の `to_s`（`1/3`）。 -/
 def ratToS (n d : Int) : String := toString n ++ "/" ++ toString d
 
@@ -2412,7 +2457,16 @@ def numCmp (mode : IntMode) (v w : Value) : Except Error Value := do
 def spaceship (mode : IntMode) (v w : Value) : Except Error Value :=
   match v, w with
   | .int _, .int _ | .int _, .float _ | .float _, .int _ | .float _, .float _ => numCmp mode v w
-  | .int _, _ => .ok .nil
+  | .int n, w =>
+    if isNumObj w then
+      -- `n <=> r`（Rational の r）は `Rational(n, 1) <=> r`（docs/decisions/2026-12-23-cruby-mismatches.md）
+      match ratParts? w with
+      | some (rn, rd) =>
+        if mode = .spinel ∧ (2 ^ 31 ≤ n.natAbs ∨ 2 ^ 31 ≤ rn.natAbs ∨ 2 ^ 31 ≤ rd.natAbs) then
+          .error (.outOfModel "a Rational or Complex part this large in Spinel mode")
+        else .ok (.int (if n * rd < rn then -1 else if n * rd = rn then 0 else 1))
+      | none => .error (.outOfModel "Integer#<=> with a Complex argument")
+    else .ok .nil
   | .float _, _ => .error (.outOfModel "Float#<=> with a non-numeric argument")
   | .str a, .str b => .ok (.int (charsCmp a.toList b.toList))
   | .str _, .obj _ _ | .str _, .ref _ _ => .error (.outOfModel "String#<=> with an object (CRuby calls the other's <=>)")
@@ -2454,6 +2508,7 @@ CRuby 4.0.4 の numeric.c（`int_pos_p`・`int_neg_p`・`num_nonzero_p`・`int_i
 def intDivArgErr (mode : IntMode) (f : String) (n : Int) (w : Value) : Except Error Value :=
   match w with
   | .float _ => .error (.outOfModel s!"Integer#{f} with a Float argument is not in the semantics")
+  | .obj c _ => .error (.outOfModel s!"Integer#{f} with a {c} argument is not in the semantics")
   | w => evalBinOp mode .div (.int n) w
 
 /-- `n << k`（`>>` は k の符号を変えて渡す）。右へずらすのはあふれない。Spinel モードでは結果が int64 に収まらなければ
@@ -2608,6 +2663,11 @@ def floDivmodQ (cruby : Bool) (x y : Float.Model) : Option Float.Model :=
     let d := if isInfF x && !isInfF y then x else cRound ((x - m) / y)
     some (if modNeedsAdjust cruby m y then d - floatOne else d)
 
+/-- `n.div(r)`（Rational の r）: `(n / r).floor`。0 で割ると ZeroDivisionError。 -/
+def intDivRatE (mode : IntMode) (n : Int) (rn rd : Int) : Except Error Value :=
+  if rn = 0 then .error (.exc "ZeroDivisionError" "divided by 0")
+  else mode.checkArgs "div" [n, rd, rn] ((n * rd).fdiv rn)
+
 /-- `n.divmod(w)` の商（`intArrMethods` の `divmod` が `%divmod_q` の名前で呼ぶ。余りは `modulo`）。Integer の w は `div`、
 Float の w は `flodivmod` の商を Integer にしたもの（NaN・無限大は FloatDomainError。`div` とは値が違うことがある:
 `1.divmod(0.1)` は `[9, 0.09999999999999995]` だが `1.div(0.1)` は 10）。ほかの w は `/` と同じ TypeError。 -/
@@ -2618,7 +2678,10 @@ def intDivmodQE (mode : IntMode) (n : Int) (w : Value) : Except Error Value :=
     match floDivmodQ (decide (mode = .cruby)) (intToFloat n) y with
     | none => .error (.exc "ZeroDivisionError" "divided by 0")
     | some d => floatToInt mode .trunc d
-  | w => evalBinOp mode .div (.int n) w
+  | w =>
+    match ratParts? w with
+    | some (rn, rd) => intDivRatE mode n rn rd
+    | none => if isNumObj w then .error (.outOfModel "Integer#divmod with a Complex argument") else evalBinOp mode .div (.int n) w
 
 /-- `x.divmod(w)` の商（Float の受け手。`floatArrMethods` の `divmod` が `%divmod_q` の名前で呼ぶ。余りは `%divmod_r`）。
 CRuby の `flo_divmod` と同じく、Integer の w は倍精度にしてから `flodivmod` の商を Integer にする（NaN・無限大は FloatDomainError）。
@@ -2633,7 +2696,7 @@ def floatDivmodQE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error 
   match w with
   | .int b => q (intToFloat b)
   | .float y => q y
-  | w => evalBinOp mode .div (.float x) w
+  | w => (floatArgE "Float" w).bind q
 
 /-- `x.divmod(w)` の余り（`floatArrMethods` の `divmod` が商の後に `%divmod_r` の名前で呼ぶ）。CRuby の `flodivmod` の余りで、
 モードによらず CRuby の符号の合わせ方（`floatMod true`）。0 の w と数でない w は商が先に例外にする。 -/
@@ -2645,7 +2708,7 @@ def floatDivmodRE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error 
   match w with
   | .int b => r (intToFloat b)
   | .float y => r y
-  | w => evalBinOp mode .mod (.float x) w
+  | w => (floatArgE "Float" w).bind r
 
 /-! ## Float の累乗（docs/decisions/2026-12-15-float-pow.md）
 
@@ -2708,11 +2771,6 @@ CRuby は Integer・Float の `===`・`**`・`fdiv`・`div` に Rational・Compl
 （`rb_num_coerce_bin`。`===` は `num_equal` で `相手 == 自分`）。二項演算子と違って `binopD` を通らないので、
 値オブジェクトの中身を読んで同じ値をここで計算する。Rational を返す場合（`2 ** 2r` など）と Complex の指数は意味論の対象外。 -/
 
-/-- Rational の `to_f`（`n.fdiv(d)`）。 -/
-def ratToFloatE (n d : Int) : Except Error Float.Model :=
-  if 2 ^ 53 < n.natAbs ∨ 2 ^ 53 < d.natAbs then .error (.outOfModel "Rational#to_f of a numerator or denominator larger than 2**53")
-  else .ok (intToFloat n / intToFloat d)
-
 /-- `x == Rational(n, d)`（x は Integer か Float。ほかの値は false）。 -/
 def numEqRatE (mode : IntMode) (x : Value) (n d : Int) : Except Error Value :=
   match x with
@@ -2749,11 +2807,6 @@ def intFdivRatE (n : Int) (rn rd : Int) : Except Error Value :=
     let g := (Int.gcd p rn : Int)
     let s : Int := if rn < 0 then -1 else 1
     (ratToFloatE (s * p / g) (s * rn / g)).map .float
-
-/-- `n.div(r)`（Rational の r）: `(n / r).floor`。0 で割ると ZeroDivisionError。 -/
-def intDivRatE (mode : IntMode) (n : Int) (rn rd : Int) : Except Error Value :=
-  if rn = 0 then .error (.exc "ZeroDivisionError" "divided by 0")
-  else mode.checkArgs "div" [n, rd, rn] ((n * rd).fdiv rn)
 
 /-- `x ** r`（x は 0・1 でない Integer か Float、r は Rational。CRuby は分母が 1 でない r なら `x.to_f ** r.to_f`）。
 分母が 1 の r と、Integer の 0・1 の累乗は Rational を返すので意味論の対象外。 -/
@@ -2805,7 +2858,7 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   | "succ", [] => mode.checkArgs "+" [n] (n + 1)
   | "pred", [] => mode.checkArgs "-" [n] (n - 1)
   | "div", [.int b] => intBinOp mode .div n b
-  | "modulo", [w] => evalBinOp mode .mod (.int n) w
+  | "modulo", [w] => if isNumObj w then intModObjE mode n w else evalBinOp mode .mod (.int n) w
   | "remainder", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.checkArgs "%" [n, b] (n.tmod b)
   | "ceildiv", [.int b] => if b = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else mode.checkArgs "/" [n, b] (-((-n).fdiv b))
   -- ビット演算（docs/decisions/2026-12-11-int-bits.md、`IntBitOps.lean`）
@@ -2870,13 +2923,14 @@ CRuby 4.0.4 の numeric.c（`flo_abs`・`flo_zero_p`・`flo_positive_p`・`flo_n
 def floatDivE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
   match w.toFloat? with
   | some b => if isZero b then .error (.exc "ZeroDivisionError" "divided by 0") else floatToInt mode .floor (x / b)
-  | none => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Float")
+  | none => (floatArgE "Float" w).bind fun b =>
+    if isZero b then .error (.exc "ZeroDivisionError" "divided by 0") else floatToInt mode .floor (x / b)
 
 /-- `x.remainder(w)`。CRuby は `num_remainder`: `z = x % w` が 0 でなく、x と w の符号が逆なら `z - w`（w が無限大の Float なら x）。
 符号は `x < 0`・`w > 0` などの比較で決める（`-0.0` と NaN はどちらでもない）。`z - w` は丸めるので、w が x よりずっと大きいと
 `(-4.5).remainder(4.0e25)` が `0.0` になる。Spinel は C の `fmod(x, w)`（`sp_fremainder`。w が 0 なら ZeroDivisionError）で、
 こちらは `-4.5`（ドキュメントの `x - w * (x / w).truncate` と同じ）。数でない w はどちらも `%` と同じ TypeError。 -/
-def floatRemainderE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+def floatRemainderNumE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
   match mode, w.toFloat? with
   | .spinel, some y =>
     if y.isNaN then .ok (.float y)
@@ -2892,6 +2946,11 @@ def floatRemainderE (mode : IntMode) (x : Float.Model) (w : Value) : Except Erro
        | _ => .ok (.float (z - y)))
     else .ok (.float z)
   | r, _ => r
+
+/-- `x.remainder(w)`。Rational の w は `floatArgE` で Float にしてから計算する（`num_remainder` の `z - w` も Float の引き算になる）。 -/
+def floatRemainderE (mode : IntMode) (x : Float.Model) (w : Value) : Except Error Value :=
+  if isNumObj w then (floatArgE "Float" w).bind fun y => floatRemainderNumE mode x (.float y)
+  else floatRemainderNumE mode x w
 
 /-! ## Float の残りのメソッド（docs/decisions/2026-12-13-float-more.md）
 
@@ -5765,6 +5824,13 @@ def arrSubRange (len : Nat) (i l : Int) : Option (Nat × Nat) :=
   let j := normIndex len i
   if j < 0 ∨ len < j ∨ l < 0 then none else some (j.toNat, l.toNat)
 
+/-- C の `int` に変換する引数（CRuby の `NUM2INT`）が範囲の外なら、その RangeError。long にも収まらなければ、先に `long` への変換で止まる。 -/
+def intArgErr? (n : Int) : Option Error :=
+  if ¬ inInt64 n then some (.exc "RangeError" "bignum too big to convert into 'long'")
+  else if n < -(2 ^ 31) then some (.exc "RangeError" s!"integer {n} too small to convert to 'int'")
+  else if 2 ^ 31 ≤ n then some (.exc "RangeError" s!"integer {n} too big to convert to 'int'")
+  else none
+
 /-- `flatten` の本体: 深さ `lv`（負なら全部）まで入れ子の配列を開く。`fuel` が尽きたら（再帰する配列など）none。 -/
 def arrFlat (h : Heap) : Nat → Int → List Value → Option (List Value)
   | 0, _, _ => none
@@ -6207,7 +6273,8 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
     | some ys => allocO "Array" (.arr ys) st
     | none => oom "Array#flatten of a recursive array"
   | "flatten", [.int lv] =>
-    match arrFlat h (h.length + 1) lv xs with
+    if let some e := intArgErr? lv then (.error e, st)
+    else match arrFlat h (h.length + 1) lv xs with
     | some ys => allocO "Array" (.arr ys) st
     | none => oom "Array#flatten of a recursive array"
   | "flatten!", [] =>
@@ -6216,7 +6283,8 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
       | some ys => (.ok self, put ys)
       | none => oom "Array#flatten! of a recursive array"
   | "flatten!", [.int lv] =>
-    if lv = 0 ∨ !xs.any (fun x => match x with | .ref "Array" _ => true | _ => false) then (.ok .nil, st)
+    if let some e := intArgErr? lv then (.error e, st)
+    else if lv = 0 ∨ !xs.any (fun x => match x with | .ref "Array" _ => true | _ => false) then (.ok .nil, st)
     else match arrFlat h (h.length + 1) lv xs with
       | some ys => (.ok self, put ys)
       | none => oom "Array#flatten! of a recursive array"
@@ -6516,7 +6584,7 @@ def hashInsertR (h : Heap) (acc : List (Value × Value) × List HeapObj) (k v : 
     | .ref "Array" b, some fk =>
       match arrKeyFind (h ++ ss) fk es with
       | some (some q) => some (es.map (fun p => if p.1 = q.1 then (p.1, v) else p), ss)
-      | some none => some (es ++ [(k, v)], ss ++ [akeySnapObj b fk])
+      | some none => if es.any (fun p => p.1 = k) then none else some (es ++ [(k, v)], ss ++ [akeySnapObj b fk])
       | none => none
     -- Set のキーは、もとの Hash のキーにしたときに印 `%keyed` がついている（`hashSetKeyO`）
     | .ref "Set" _, _ =>
@@ -6567,6 +6635,7 @@ def hashArrKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : 
             | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
             | none =>
               if n ≠ 0 then (.error hashIterAddError, st)
+              else if es.any (fun p => p.1 = k) then (.error (.outOfModel "the same Array object as two keys of a Hash"), st)
               else
                 let st' := st.setHeap a (.hash (es ++ [(k, v)]) d n)
                 (.ok v, { st' with heap := st'.heap ++ [akeySnapObj b fk] })
@@ -6632,12 +6701,18 @@ def hashFromPairs? (ps : List (Value × Value)) : Option (List (Value × Value))
 /-- Hash の `default=`（`rb_hash_set_default`）: 既定値を v にして v を返す（`each` の間でもよい）。`default_proc=` は nil なら
 既定値を nil にする（`rb_hash_set_default_proc`）。Proc などは既定のブロックになるので意味論の対象外。ほかの名前は `hashSendMore` の
 残りで、意味論の対象外（`hashSendMore` の場合分けを増やすと等式の補題を作れなくなるので分けた）。 -/
-def hashSetDefaultO (a : Nat) (es : List (Value × Value)) (n : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+def hashSetDefaultO (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   -- 書き換えできる String は呼び出しの前に中身（`.str`）にされていて、渡した参照を既定値に持てないので、String はどれも対象外
   | "default=", [.str _] => (.error (.outOfModel "Hash#default= with a String (the semantics would keep a copy instead of the object)"), st)
   | "default=", [v] => (.ok v, st.setHeap a (.hash es v n))
   | "default_proc=", [.nil] => (.ok .nil, st.setHeap a (.hash es .nil n))
+  -- 内部のメソッド `%set_assoc(k, v)`（`transform_values!`）: いまの組のうち、キーが k そのもの（Array なら同じ番地）の組の値を v にする。
+  -- 同じ Array を2回キーにした Hash は作れない（`hashArrKeyO`）ので、組は高々1つ。ブロックがその組を消していれば意味論の対象外
+  -- （CRuby は8組までの表では消した組のキーと値を書き戻し、`size` と中身が合わない Hash を残す）
+  | "%set_assoc", [k, v] =>
+    if es.any (fun p => p.1 = k) then (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = k then (p.1, v) else p)) d n))
+    else (.error (.outOfModel "Hash#transform_values! whose block deletes the entry it was called for"), st)
   | "default_proc=", [_] => (.error (.outOfModel "Hash#default_proc= with a value other than nil (a default block)"), st)
   | f, vs => (.error (.outOfModel s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
@@ -6795,7 +6870,7 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
   | "===", [x] => liftE st ((hashValEq h (.ref "Hash" a) x).map .bool)
   -- `count(obj)`（Enumerable#count の `count_i`）: 組の配列 `[k, v]` が `obj` と `==` の組の数
   | "count", [x] => liftE st ((hashPairCount h x es).map .int)
-  | f, vs => hashSetDefaultO a es n f vs st
+  | f, vs => hashSetDefaultO a es d n f vs st
 
 /-- キーに Array・Hash を渡した Hash のメソッド（`hashMissKey` なら見つからない）。 -/
 def hashMissO (a : Nat) (f : String) (k : Value) (r : List Value) (st : St) : Outcome Value :=
@@ -9720,23 +9795,26 @@ def rangeFirstM : MethodDef :=
                     (.seq (enumPushE enumR (.var enumX))
                       (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA)) (.brk .nil) .nil))))))))))
 
-/-- `rangeIntLastE` の最後: 終わり `%l` までの `%n` 個の Integer（`%l - %n + 1` から）を新しい配列 `%r` に集める。 -/
+/-- `rangeIntLastE` の最後: 終わり `%l` までの `%n` 個の Integer（`%l - %n + 1` から）を新しい配列 `%r` に集める。集める値
+（`%l - (%n - 1)` から `%l - 0`）だけを計算するので、int64 の端の Range でも Spinel モードであふれない。 -/
 def rangeLastCollectE : Expr :=
   .seq (.assign enumR (.arr []))
-    (.seq (.assign enumI (.binop .sub (.var enumL) (.var enumN)))
-      (.seq (.whileLoop (.binop .gt (.var enumN) (.int 0))
-              (.seq (.assign enumI (.binop .add (.var enumI) (.int 1)))
-                (.seq (enumPushE enumR (.var enumI)) (.assign enumN (.binop .sub (.var enumN) (.int 1))))))
-        (.var enumR)))
+    (.seq (.whileLoop (.binop .gt (.var enumN) (.int 0))
+            (.seq (.assign enumN (.binop .sub (.var enumN) (.int 1)))
+              (enumPushE enumR (.binop .sub (.var enumL) (.var enumN)))))
+      (.var enumR))
 
 /-- 終わりが Integer で始まりが Integer か nil の Range の `last(n)`（CRuby 4.0.4 の `rb_int_range_last`）。`%l` は終わり、
-`%s` は始まり、`%a` は `n`。端を含まなければ終わりを1つ減らし、始まりが終わりより大きければ（`n` を調べる前に）空の配列。
+`%s` は始まり、`%a` は `n`。端を含まない Range で始まりが終わり以上なら空の配列（終わりが int64 の最小値でも
+終わりを減らさない）。端を含まなければ終わりを1つ減らし、始まりが終わりより大きければ（`n` を調べる前に）空の配列。
 `n` が負なら ArgumentError。始まりがあれば `n` を長さまでに縮め、`終わり - n + 1` から終わりまでを集める。Integer でない `n`
 （CRuby は `NUM2LONG` で変換する）と long に収まらない `n`、縮めたあとで `2^24` 以上の `n` は意味論の対象外。
 長さを縮める比べ方は `始まり > 終わり - n`（長さ `終わり - 始まり + 1` を先に作らないので、大きい Range でも Spinel モードで
-あふれない）。 -/
+あふれない）。`終わり - n` が int64 の最小値より小さく（`終わり < n + 最小値`）、始まりが最小値以上なら、`終わり - n` を作らずに縮める。 -/
 def rangeIntLastE : Expr :=
-  .seq (.ite (.send .self "exclude_end?" []) (.assign enumL (.binop .sub (.var enumL) (.int 1))) .nil)
+  .ite (.andOp (.notOp (.isA (.var enumS) "NilClass"))
+      (.andOp (.binop .ge (.var enumS) (.var enumL)) (.send .self "exclude_end?" []))) (.arr [])
+  <| .seq (.ite (.send .self "exclude_end?" []) (.assign enumL (.binop .sub (.var enumL) (.int 1))) .nil)
     (.ite (.andOp (.notOp (.isA (.var enumS) "NilClass")) (.binop .gt (.var enumS) (.var enumL))) (.arr [])
       (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE "Range#last with a non-Integer count")
         (.ite (.orOp (.binop .lt (.var cmpA) (.int (-9223372036854775808))) (.binop .gt (.var cmpA) (.int 9223372036854775807)))
@@ -9744,7 +9822,9 @@ def rangeIntLastE : Expr :=
           (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.str "negative array size"))
             (.seq (.assign enumN (.var cmpA))
               (.seq (.ite (.andOp (.notOp (.isA (.var enumS) "NilClass"))
-                          (.binop .gt (.var enumS) (.binop .sub (.var enumL) (.var enumN))))
+                          (.orOp (.andOp (.binop .lt (.var enumL) (.binop .add (.var enumN) (.int (-9223372036854775808))))
+                                         (.binop .ge (.var enumS) (.int (-9223372036854775808))))
+                                 (.binop .gt (.var enumS) (.binop .sub (.var enumL) (.var enumN)))))
                       (.assign enumN (.binop .add (.binop .sub (.var enumL) (.var enumS)) (.int 1))) .nil)
                 (.ite (.binop .ge (.var enumN) (.int 16777216)) (outOfModelE "Range#last with a count of 2**24 or more")
                   rangeLastCollectE)))))))
@@ -10136,10 +10216,11 @@ def hashTransformM (f : String) (keys : Bool) : MethodDef :=
      else .ite (.notOp (.var enumU)) (outOfModelE s!"Hash#{f} with an argument")
       (enumNeedBlockE f (enumFoldE (.hash [.nil]) (.send (.var enumR) "[]=" [assocKeyE, .yield [assocValE]]))))
 
-/-- ブロックつきの `transform_values!`（`rb_hash_transform_values_bang`）: 値を1つずつブロックに渡し、その値に置き換える。自分を返す。 -/
+/-- ブロックつきの `transform_values!`（`rb_hash_transform_values_bang`）: 値を1つずつブロックに渡し、その値に置き換える。自分を返す。
+CRuby はキーを探し直さず、いまの組の値を置き換える。キーの Array をブロックが書き換えていてもその組に入れる（`%set_assoc`）。 -/
 def hashTransformValuesBangM : MethodDef :=
   enumMethod "Hash" "transform_values!" [] []
-    (enumNeedBlockE "transform_values!" (.seq (enumEachE (.send .self "[]=" [assocKeyE, .yield [assocValE]])) .self))
+    (enumNeedBlockE "transform_values!" (.seq (enumEachE (.send .self "%set_assoc" [assocKeyE, .yield [assocValE]])) .self))
 
 /-- ブロックつきの `transform_keys!`（`rb_hash_transform_keys_bang`）: 呼んだときの組の配列 `%s`（`rb_hash_flatten`）を順に、
 キーをブロックに渡して新しいキー `%y` を作る。新しいキーの Hash `%r` にいまのキーがなければいまのキーを消し、`self[%y] = 値`、
@@ -10756,11 +10837,11 @@ def ratRoundNE (f : String) : Expr :=
 def ratIntDivE : Expr :=
   .ite (ratLikeE ratA) (.send (.opCall .div .self ratA) "floor" []) (outOfModelE "Rational#div with a Float or another value")
 
-/-- Rational の `fdiv`（`nurat_fdiv`）: 0 なら `to_f / 0.0`、Integer・Rational なら `(self / o).to_f`、Float なら `to_f / o`。 -/
+/-- Rational の `fdiv`（`nurat_fdiv`）: 0（`-0.0` も）なら `to_f / 0.0`、Integer・Rational なら `(self / o).to_f`、Float なら `to_f / o`。 -/
 def ratFdivE : Expr :=
   .ite (ratLikeE ratA)
     (.ite (.binop .eq (numE ratA) (.int 0)) (.opCall .div ratToFE (.float 0 0)) (.send (.opCall .div .self ratA) "to_f" []))
-    (.ite (.isA ratA "Float") (.opCall .div ratToFE ratA) (ratOtherE "Rational"))
+    (.ite (.isA ratA "Float") (.opCall .div ratToFE (.ite (.binop .eq ratA (.float 0 0)) (.float 0 0) ratA)) (ratOtherE "Rational"))
 
 /-- 左辺が Integer・Float で右辺が Rational（self）の二項演算 `op`。Float なら `to_f`、Integer なら `Rational(左辺, 1)` にして計算する。 -/
 def ratRopM (op : BinOp) : MethodDef :=

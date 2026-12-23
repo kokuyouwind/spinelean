@@ -93,6 +93,13 @@ theorem noOut_map {α β : Type} {x : Except Error α} (f : α → β) (h : NoOu
   | ok a => simp [Except.map] at he
   | error e' => simp [Except.map] at he; subst he; exact h _ rfl
 
+theorem noOut_bind {α β : Type} {x : Except Error α} {f : α → Except Error β} (h : NoOut x) (hf : ∀ a, NoOut (f a)) :
+    NoOut (x.bind f) := by
+  intro e he
+  cases x with
+  | ok a => exact hf a e he
+  | error e' => cases he; exact h _ rfl
+
 theorem fmtIntArg_noOut (v : Value) : NoOut (fmtIntArg v) := by
   unfold fmtIntArg; noout_tac
 
@@ -135,8 +142,17 @@ theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) : NoOut (strBinOp o
   intro e h
   (repeat' split at h) <;> first | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
 
+theorem floatArgE_noOut (cls : String) (w : Value) : NoOut (floatArgE cls w) := by
+  unfold floatArgE ratToFloatE; noout_tac
+
 theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (floatBinOp mode op v w) := by
-  unfold floatBinOp; noout_tac
+  intro e h
+  unfold floatBinOp at h
+  (repeat' split at h) <;> first
+    | (cases h; rfl)
+    | (cases h; done)
+    | exact noOut_map _ (floatArgE_noOut _ _) e h
+    | (refine noOut_bind (floatArgE_noOut _ _) (fun b => ?_) e h; noout_tac)
 
 theorem objEq_noOut (v w : Value) : NoOut (objEq v w) := by
   unfold objEq; noout_tac

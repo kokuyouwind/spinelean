@@ -43,7 +43,7 @@ theorem floatRationalizeEpsE_int_zero (x : Float.Model) (hneg : Float.Model.lt x
 theorem hashSendMore_default_set (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (v : Value) (st : St)
     (hv : ∀ s, v ≠ .str s) :
     hashSendMore a es d n "default=" [v] st = (.ok v, st.setHeap a (.hash es v n)) := by
-  show hashSetDefaultO a es n "default=" [v] st = _
+  show hashSetDefaultO a es d n "default=" [v] st = _
   cases v <;> first | rfl | exact absurd rfl (hv _)
 
 /-- `h.default_proc = nil` は既定値を nil にして nil を返す。 -/

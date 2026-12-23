@@ -244,10 +244,12 @@ chapters:
     text:
       en: >-
         A module holds instance methods to be included in classes, module functions `def self.f` (called as `M.f`, read as the
-        receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances.
+        receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances. Hooks that Ruby calls implicitly
+        (`def self.included`, `def self.inherited`, and so on) are refused, here and in classes.
       ja: >-
         モジュールは、クラスに include するインスタンスメソッドと、モジュールの関数 `def self.f`（`M.f` で呼ぶ。名前 `"M.f"` の
         レシーバなしの呼び出し [e:call] に読む）と、定数 `M::K` を持ちます。インスタンスは作りません。
+        Ruby が暗黙に呼ぶフック（`def self.included`・`def self.inherited` など）は、クラスの中でも読みません。
     prism: [ModuleNode]
   - id: records
     title: {en: Struct and Data, ja: Struct と Data}
