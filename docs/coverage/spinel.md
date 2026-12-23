@@ -4,26 +4,26 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 3297 | 19.5% |
+| 一致 | 3314 | 19.6% |
 | 不一致 | 3 | 0.0% |
 | 仕様差 | 8 | 0.0% |
-| fuel 切れ | 33 | 0.2% |
-| 意味論の対象外 | 1809 | 10.7% |
-| 読めない | 11771 | 69.6% |
+| fuel 切れ | 35 | 0.2% |
+| 意味論の対象外 | 1814 | 10.7% |
+| 読めない | 11747 | 69.4% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです（モジュールの中の `include` もまだありません） | 731 |
-| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 627 |
-| block on a constant | 409 |
+| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです（モジュールの中の `include` もまだありません） | 735 |
+| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 629 |
+| block on a constant | 418 |
 | `Object` は Ruby の組み込みの名前なので、クラス名にできません | 249 |
 | `super` は、継承したクラスのメソッドの中でだけ書けます | 246 |
 | argument Prism::KeywordHashNode | 237 |
 | 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 220 |
-| クラスに使えないメソッド名 | 210 |
+| クラスに使えないメソッド名 | 211 |
 | 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 164 |
 | argument Prism::SplatNode | 156 |
 | 組み込みメソッド `method` は spinelean の Ruby にありません | 143 |
@@ -37,15 +37,15 @@
 | 理由 | 件数 |
 | --- | ---: |
 | a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 83 |
-| String#<< with N argument | 61 |
+| String#<< with N argument | 62 |
 | passing a Proc with & to Array#map | 49 |
 | Array#[] with N argument | 36 |
 | Array#[]= with N argument | 35 |
 | self outside an instance method | 35 |
 | a range whose ends are not both Integer or Float or String | 34 |
-| equal? of values whose identity is not in the semantics | 33 |
-| frozen? of a String without identity | 28 |
+| equal? of values whose identity is not in the semantics | 34 |
 | passing a Proc with & to a method without a &block parameter | 28 |
+| frozen? of a String without identity | 27 |
 | a Rational or Complex part this large in Spinel mode | 24 |
 | String#[] with N argument | 23 |
 | Hash#dup with N argument | 22 |

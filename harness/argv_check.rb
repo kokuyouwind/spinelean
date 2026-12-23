@@ -3,7 +3,7 @@
 # ランダムな引数を渡して起動したときの ARGV（docs/decisions/2026-12-23-argv-args.md）の差分テスト。
 #
 # 引数の列（空文字列、空白・改行入り、`-` で始まるもの、日本語、数字に見えるもの）を作り、下の3つのプログラムを、CRuby・Spinel・
-# 意味論（引数は SpinelAst.with_argv で渡す）で動かして比べる。
+# 意味論（引数は SpinelAst.with_input で渡す）で動かして比べる。
 #   any  どんな文字列でもよいもの: 並び・長さ・中身と、shift で読み進めるオプションの処理
 #   nums 数字に見える文字列の to_i と合計。Spinel モードで RangeError になる大きさと、意味論が対象外にする `0d` の形は入れない
 #   frozen  引数の凍結: frozen?・書き換えたときの FrozenError とメッセージ・dup と +s・encoding（docs/decisions/2026-12-23-argv-frozen.md）
@@ -103,9 +103,10 @@ runs = 0
   prog = SpinelAst.program(src, path)
   lists = [[], *Array.new(count / 3 - 1) { Array.new(rng.rand(1..5)) { gen.call } }].uniq
   lists.each do |list|
-    json = JSON.generate(SpinelAst.with_argv(prog, list))
-    cruby = run_cruby(path, args: list, timeout: 60)
-    spinel = run_spinel(path, build, args: list, timeout: 60)
+    input = ProgramInput.new(args: list)
+    json = JSON.generate(SpinelAst.with_input(prog, input))
+    cruby = run_cruby(path, input:, timeout: 60)
+    spinel = run_spinel(path, build, input:, timeout: 60)
     abort "argv-check: CRuby の実行が失敗した（#{name} #{list.inspect}）: #{cruby.show[0, 300]}" unless cruby.status.zero?
     runs += 1
     [["意味論(cruby) と CRuby", cruby, run_lean(json, "cruby", timeout: 60)],

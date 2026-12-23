@@ -184,6 +184,19 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 `puts total(ARGV)` のように `ARGV` をメソッドに渡す書き方にすると、メソッドの仕様（どんな文字列の配列でも成り立つ）をそのまま使える。
 
+### 任意の標準入力と環境変数で起動したとき
+
+標準入力（`gets`・`$stdin` など）か `ENV` を使うプログラムは、`--input` をつけて登録する（`bin/spinelean add FILE.rb Module --input`）。`ARGV` も使うプログラムもこちらを使う。
+プログラム全体は `<Module>.programWith input` になる。`input` は `args`・`stdin`・`env` を持つ `ProgramInput`（`lean/SpinelSem/Input.lean`）。
+例: `Specs/StdinStripComments.lean`（標準入力）・`Specs/EnvGreeting.lean`（環境変数）、いちばん短い例は `tests/spinelean_add/SpineleanInput.hand.lean`。
+
+- `InputOk m i`: 入力についての前提。`gets` は引数があるとファイルを読むので、`gets` を使うプログラムでは `i.args = []` を入れる。
+- `inputOutput m i`: 入力から決まる全体の結果。標準入力の行は `inputLines i.stdin`、環境変数の値は `envGet i.env "NAME"` で書ける。
+- `program_output_input`: 任意の入力での全体の出力。標準入力の行を置く文は `denote_strsSet_seq`、環境変数を置く文は `denote_envSet_seq` で進める。`ENV["A"]`・`ENV.key?("A")`・`ENV.fetch("A", v)` は `denote_const_hash` のあと `env_get_run`・`env_key_run`・`env_fetch_run` で計算する（`lean/SpinelSem/InputLemmas.lean`）。
+- `input_ok_examples`: 入力なしと、Ruby のファイルの先頭の `# input: {"stdin": "a\n", "env": {"A": "1"}}` の行に書いた入力が、前提を満たすこと。
+
+`gets` は生成物では `STDIN`（まだ読んでいない行の配列）の `shift` になる。`while (line = gets)` の仕様は、残りの行の並びについての帰納法で示す（`Specs/StdinStripComments.lean`）。
+
 ## 5. ひな形が作れないとき
 
 次のいずれかに当てはまるときは文ごとの仕様も作られず、全体の出力に関する主張だけが生成される（`bin/spinelean add` が理由を表示するので、証明は手動で書く）。

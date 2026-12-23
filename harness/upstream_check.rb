@@ -76,15 +76,15 @@ Run = Struct.new(:cruby, :pinned, :upstream) do
 end
 
 
-# 引数は、`# argv:` の行（runners.rb）があれば最初の行のもの
+# 入力は、`# argv:`・`# input:` の行（program_input.rb）があれば最初の行のもの
 def run3(src, upstream)
   dir = File.join(OUT, "bin")
-  args = argv_lines(src).first
+  input = ProgramInput.lines(src).first
   # コンパイルの失敗は種類だけ残す（メッセージには /tmp の C ファイルの名前が入り、毎回変わる）
   r = ->(res) { res.to_h.transform_keys(&:to_s).tap { it["exc"] = "SpinelCompileError" if it["exc"].to_s.start_with?("SpinelCompileError") } }
-  Run.new(r[run_cruby(src, args:, timeout: RUN_TIMEOUT)],
-          r[run_spinel(src, File.join(dir, "pinned"), args:, timeout: RUN_TIMEOUT)],
-          r[run_spinel(src, File.join(dir, "upstream"), args:, timeout: RUN_TIMEOUT, spinel: upstream)])
+  Run.new(r[run_cruby(src, input:, timeout: RUN_TIMEOUT)],
+          r[run_spinel(src, File.join(dir, "pinned"), input:, timeout: RUN_TIMEOUT)],
+          r[run_spinel(src, File.join(dir, "upstream"), input:, timeout: RUN_TIMEOUT, spinel: upstream)])
 end
 
 # 下書きの状態: 固定版で CRuby と違ったブロックが、upstream でいくつ CRuby と一致するようになったか

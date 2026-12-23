@@ -16,8 +16,8 @@
 #   - `# spinel-refuses: <理由>` 注釈つきは、Spinel がコンパイルを断る（または実行時に NoMethodError・NotImplementedError で落ちる）ことを期待する（spinelean の Ruby の外。
 #     CRuby と Lean(cruby) の一致だけを見る。例: ブロックを使う再帰のメソッド。docs/decisions/2026-11-30-yield.md）
 #
-# `# argv: 3 -x 'a b'` の行があるプログラムは、行ごとに1回ずつ、その引数で動かして比べる（docs/decisions/2026-12-23-argv-args.md）。
-# ほかの注釈は、どの引数にも同じようにかかる
+# `# argv: 3 -x 'a b'` か `# input: {"stdin": "a\n"}` の行があるプログラムは、行ごとに1回ずつ、その入力で動かして比べる（harness/program_input.rb）。
+# ほかの注釈は、どの入力にも同じようにかかる
 #
 # 注釈どおりにならなかったもの（期待した差分が消えた）は STALE で失敗にする。
 
@@ -41,11 +41,11 @@ failed = false
 
 # 1つのプログラムの比較。出力は文字列で返し、順番を保って後でまとめて出す（並列に流すため）。
 # 返す値は { out:, tags:, bad: }（tags は [組, 判定] の列）
-def check_one(src, prog, args)
-  name = [File.basename(src), *(args.inspect unless args.empty?)].join(" ")
-  json = JSON.generate(SpinelAst.with_argv(prog, args))
-  c = run_cruby(src, args:, timeout: RUN_TIMEOUT)
-  s = run_spinel(src, BUILD, args:, timeout: RUN_TIMEOUT)
+def check_one(src, prog, input)
+  name = [File.basename(src), *(input.label unless input.none?)].join(" ")
+  json = JSON.generate(SpinelAst.with_input(prog, input))
+  c = run_cruby(src, input:, timeout: RUN_TIMEOUT)
+  s = run_spinel(src, BUILD, input:, timeout: RUN_TIMEOUT)
   lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
   ls = run_lean(json, "spinel", timeout: LEAN_TIMEOUT)
   known = annotation(src, "known-diff")
@@ -105,8 +105,8 @@ workers = Array.new([Integer(ENV.fetch("JOBS", Etc.nprocessors.to_s)), 1].max) d
     loop do
       i = queue.pop(true) rescue break
       src, prog, unsupported = jobs[i]
-      # 引数だけが違う実行は、同じ実行ファイルを使うので並べない
-      results[i] = unsupported ? [{ out: unsupported, unsupported: true }] : argv_lines(src).map { check_one(src, prog, _1) }
+      # 入力だけが違う実行は、同じ実行ファイルを使うので並べない
+      results[i] = unsupported ? [{ out: unsupported, unsupported: true }] : ProgramInput.lines(src).map { check_one(src, prog, _1) }
     end
   end
 end
