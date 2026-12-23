@@ -40,13 +40,13 @@ def heMs : Methods := [HashEq.«same_map?»]
 
 /-- **`same_map?` の仕様**: 別の番地にある Hash（組の列 `es`・`fs`、値はどれも `PlainV`）について、`same_map?(a, b)` は
 `HashSame es fs` かどうかを返し、状態を変えない。どちらかの Hash には NaN のキーがないことも前提にする
-（両方にあると同じオブジェクトかどうかで結果が変わる）。左辺のキーに Array・Set・Hash がないことも前提にする
-（中身で比べるキー。docs/decisions/2026-12-20-array-keys.md）。前提は、ヒープが Hash を Hash として扱えること（`HashOk`: `Hash` という名前の
+（両方にあると同じオブジェクトかどうかで結果が変わる）。左辺のキーに Array・Set・Hash・Struct・Data と、`hash`・`eql?` を
+定義したクラスのオブジェクトがないことも前提にする（docs/decisions/2026-12-20-array-keys.md・2026-12-24-value-object-keys.md）。前提は、ヒープが Hash を Hash として扱えること（`HashOk`: `Hash` という名前の
 Struct や Comparable の include がない）。 -/
 theorem same_map_call (k pa pb : Nat) (es fs : List (Value × Value)) (d1 d2 : Value) (i1 i2 : Nat) (c : Ctx) (st : St)
     (hok : HashOk st.heap) (ha : hashGet st.heap pa = some (es, d1, i1)) (hb : hashGet st.heap pb = some (fs, d2, i2))
     (hab : pa ≠ pb) (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2)
-    (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false) (hks : ∀ p ∈ es, refKey p.1 = false) :
+    (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false) (hks : ∀ p ∈ es, formKey st.heap p.1 = false) :
     table heMs (k + 1) "same_map?" [.ref "Hash" pa, .ref "Hash" pb] c st = (.ok (.bool (decide (HashSame es fs))), st) := by
   have hb' : denote (table heMs k) HashEq.«same_map?».body c
       { st with env := ["a", "b"].zip [Value.ref "Hash" pa, .ref "Hash" pb] } =

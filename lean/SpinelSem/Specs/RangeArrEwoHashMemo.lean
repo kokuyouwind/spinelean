@@ -325,7 +325,7 @@ theorem count_over_first_h_call (kk pa : Nat) (xs : List Int) (c : Ctx) (st : St
               st.frames⟩ : St).heap q = _ := hq
             simp [hashSendO, hq']
           rw [hsz]
-          simp -implicitDefEqProofs only [bindO_ok, List.lookup, beq_self_eq_true, show ("x" == "w") = false by decide]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, beq_self_eq_true, show ("x" == "w") = false by decide, dispatch_hash]
           rw [hash_set (st := ⟨("w", Value.ref "Hash" q) :: ("x", Value.int xs[i]) :: E1, s.out, s.heap, st.frames⟩) hq rfl]
           have hm1 : hashGet (s.heap.set q (.hash (hashInsert (memoPairs (fun j => (j : Int)) (fun j => .int (xs.getD j 0)) i)
               (.int i) (.int xs[i])) .nil 0)) q =
@@ -634,7 +634,7 @@ theorem collect_find_h_call (kk pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (s
               st.frames⟩ : St).heap q = _ := hq
             simp [hashSendO, hq']
           rw [hsz]
-          simp -implicitDefEqProofs only [bindO_ok, List.lookup, beq_self_eq_true, show ("x" == "w") = false by decide]
+          simp -implicitDefEqProofs only [bindO_ok, List.lookup, beq_self_eq_true, show ("x" == "w") = false by decide, dispatch_hash]
           rw [hash_set (st := ⟨("w", Value.ref "Hash" q) :: ("x", Value.int xs[i]) :: E1, s.out, s.heap, st.frames⟩) hq rfl]
           simp -implicitDefEqProofs only [bindO_ok, St.setHeap, List.lookup, beq_self_eq_true,
             show ("x" == "w") = false by decide]

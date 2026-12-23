@@ -23,10 +23,32 @@ namespace SpinelSem
 section Run
 variable {c : Ctx} {st : St} {mode : IntMode}
 
+/-- 引数の並び `vs` の先頭（Hash のメソッドのキー）が、`hash`・`eql?` を定義したクラスのオブジェクトでないこと
+（docs/decisions/2026-12-24-value-object-keys.md）。引数の形から自動で見つかる。 -/
+class PlainKeyArg (vs : List Value) : Prop where
+  ok : ∀ h, ownKeyArg h vs = false
+
+instance : PlainKeyArg [] := ⟨fun _ => rfl⟩
+instance {n : Int} {vs : List Value} : PlainKeyArg (.int n :: vs) := ⟨fun _ => rfl⟩
+instance {s : String} {vs : List Value} : PlainKeyArg (.str s :: vs) := ⟨fun _ => rfl⟩
+instance {s : String} {vs : List Value} : PlainKeyArg (.sym s :: vs) := ⟨fun _ => rfl⟩
+instance {f : Float.Model} {vs : List Value} : PlainKeyArg (.float f :: vs) := ⟨fun _ => rfl⟩
+instance {b : Bool} {vs : List Value} : PlainKeyArg (.bool b :: vs) := ⟨fun _ => rfl⟩
+instance {vs : List Value} : PlainKeyArg (.nil :: vs) := ⟨fun _ => rfl⟩
+instance {c : String} {fs : List (String × Value)} {vs : List Value} : PlainKeyArg (.obj c fs :: vs) := ⟨fun _ => rfl⟩
+instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "Array" a :: vs) := ⟨fun _ => rfl⟩
+instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "Hash" a :: vs) := ⟨fun _ => rfl⟩
+instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "Set" a :: vs) := ⟨fun _ => rfl⟩
+instance {a : Nat} {vs : List Value} : PlainKeyArg (.ref "String" a :: vs) := ⟨fun _ => rfl⟩
+
+/-- キーにできる値（`hashKeyOk`。数・文字列・Symbol など）では、`hash` を呼ばない。 -/
+theorem PlainKeyArg.of_ok {k : Value} (hk : hashKeyOk k = true) (vs : List Value) : PlainKeyArg (k :: vs) :=
+  ⟨fun _ => by cases k <;> simp_all [hashKeyOk]⟩
+
 theorem dispatch_hash (call : Callee) (a : Nat) (f : String) (vs : List Value)
-    [hf : EnumBuiltin "Hash" f false] :
+    [hf : EnumBuiltin "Hash" f false] [hk : PlainKeyArg vs] :
     dispatch call (.ref "Hash" a) f vs c st = hashSendO a f vs st := by
-  simp [dispatch, dispatchO, hf.ok]
+  simp [dispatch, dispatchO, hf.ok, hk.ok, -ownKeyArg]
 
 /-- Hash へのブロックつきの呼び出しは、組み込みのメソッド（`each`・`each_pair`）。 -/
 theorem sendBlock_hash (call : Callee) (a : Nat) (f : String) (vs : List Value) (blk : Block)

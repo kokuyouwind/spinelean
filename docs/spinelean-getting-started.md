@@ -65,7 +65,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 |---|---|
 | `s << t`（String） | `s = s + t` |
 | `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
-| クラスの `def inspect`・`def hash` | 別の名前（`describe` など）。Ruby が暗黙に呼ぶため定義できない。`def to_s` は、呼ばれる場所が文面からわかれば書ける |
+| `puts` や代入をする `def hash`・`def eql?` | 値を返すだけの `hash`・`eql?`。Ruby が呼ぶ回数と順は決まっていないため、出力や中身を変えるものは扱えない。`def to_s` は、呼ばれる場所が文面からわかれば書ける |
 
 ## 4. まだ書けないもの
 

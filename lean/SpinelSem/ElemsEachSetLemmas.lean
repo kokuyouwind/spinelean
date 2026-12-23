@@ -134,6 +134,7 @@ theorem elems_each_hset_untilN {y : String} (hy : y ≠ "g") {call : Callee} {c 
       rw [hke u hu hlt]
       simp only [bindO_ok]
       rw [hge u hu hlt]
+      have : PlainKeyArg [kg (a + u), vg (a + u)] := .of_ok (hkok u hlt) _
       simp only [bindO_ok, dispatch_hash]
       rw [hash_set (st := hsetStN y E H ga es d kg vg a u ps[u] out frames)
         (hashGet_set_same (by simpa using hgal) _ _ _) (hkok u hlt)]
