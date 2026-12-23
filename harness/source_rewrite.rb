@@ -16,7 +16,10 @@ require_relative "fresh_strings"
 #   NamespacePass  クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
 #   ReopenPass     同じファイルで開き直したクラス・モジュール（同上）
 #   AccessorPass   `class << self` の中の attr_reader・attr_accessor
-#   ParameterPass  名前のない `&`・`*`・`...` と、`_1` などを使うブロック
+#   ParameterPass  名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
+#   YieldCallPass  `&b` を受け取るメソッドと proc の中の `yield`（source_rewrite_procs.rb）
+#   BlockLocalPass ブロックの中だけの変数と、`f(&proc { … })`（同上）
+#   ProcPass       ブロック・proc・lambda の、必須でない引数（同上）
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
 #   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
 #   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
@@ -365,7 +368,7 @@ module SourceRewrite
     private
 
     def plan
-      shown = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[parameters binding local_variables arity curry].include?(n.name) }
+      shown = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[parameters binding local_variables].include?(n.name) }
       return if shown
 
       keywords = @nodes.any? { |n| n.is_a?(Prism::KeywordHashNode) || n.is_a?(Prism::KeywordRestParameterNode) || n.is_a?(Prism::OptionalKeywordParameterNode) || n.is_a?(Prism::RequiredKeywordParameterNode) }
@@ -377,7 +380,9 @@ module SourceRewrite
         when Prism::SplatNode then @edits[n] = -> { "*#{PREFIX}rest" } if n.expression.nil? && argument?(n)
         when Prism::ForwardingParameterNode, Prism::ForwardingArgumentsNode
           @edits[n] = -> { "*#{PREFIX}rest, &#{PREFIX}blk" } unless keywords
-        when Prism::BlockNode, Prism::LambdaNode then number(n) if n.parameters.is_a?(Prism::NumberedParametersNode)
+        when Prism::BlockNode, Prism::LambdaNode 
+          number(n) if n.parameters.is_a?(Prism::NumberedParametersNode)
+          number_it(n) if n.parameters.is_a?(Prism::ItParametersNode)
         end
       end
     end
@@ -386,7 +391,28 @@ module SourceRewrite
 
     def argument?(n) = @parent[n].is_a?(Prism::ArgumentsNode) || @parent[n].is_a?(Prism::ArrayNode)
 
+    # `f(**h, &it)` は、`&` の後ろがふつうの変数のときと、`**h` を読む順が違う
+    def block_operand?(b)
+      descendants(b.body).any? do |n|
+        n.is_a?(Prism::BlockArgumentNode) && (n.expression.is_a?(Prism::ItLocalVariableReadNode) || n.expression.is_a?(Prism::LocalVariableReadNode)) && descendants(@parent[n]).any?(Prism::AssocSplatNode)
+      end
+    end
+
+    # `it` を使うブロック
+    def number_it(b)
+      return if block_operand?(b)
+
+      x = temp
+      descendants(b.body).grep(Prism::ItLocalVariableReadNode).each { |n| @edits[n] = -> { x } if enclosing(n, Prism::BlockNode, Prism::LambdaNode).equal?(b) }
+      @edits[b] = lambda do
+        body = render(b.opening_loc.end_offset, b.location.end_offset, [b.body])
+        b.is_a?(Prism::LambdaNode) ? "->(#{x}) #{b.opening}#{body}".b : "#{b.opening} |#{x}|".b + body
+      end
+    end
+
     def number(b)
+      return if block_operand?(b)
+
       ids = (1..b.parameters.maximum).to_h { [:"_#{_1}", temp] }
       reads = descendants(b.body).select { |x| x.is_a?(Prism::LocalVariableReadNode) && ids.key?(x.name) }
       reads.each { |x| @edits[x] = -> { ids[x.name] } }
@@ -1221,9 +1247,10 @@ require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_splat"
+require_relative "source_rewrite_procs"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, OperatorPass, KeywordPass, RestPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, OperatorPass, KeywordPass, RestPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
