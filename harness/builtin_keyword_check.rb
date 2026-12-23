@@ -6,7 +6,9 @@
 #   $CRUBY harness/builtin_keyword_check.rb [--seed N] [--count N]
 #
 # 1. キーワードを Hash の引数にしてよいとした組み込みのメソッドの表を、組み込みの値の全部のメソッドで確かめる（`k: 1` を渡した結果と `{k: 1}` を渡した結果が同じ）
+#    このファイルが同じ名前のメソッドを定義するときに使う、もっと広い表（own_target?）も、ほかの組み込みのクラスの値で確かめる
 # 2. round(half:)・lines(chomp:) などの呼び出しを並べたプログラムを作り、書き換えの前と後を CRuby で動かして、出力が同じかを比べる
+# 3. 組み込みのメソッドと同じ名前のメソッドを定義したプログラムでも、同じことを確かめる（docs/decisions/2026-12-24-own-method-keywords.md）
 
 require "optparse"
 require "stringio"
@@ -31,9 +33,12 @@ end
 
 def table_problems
   makers = [-> { [3, 1, 2] }, -> { { a: 1 } }, -> { +"ab\nc" }, -> { :ab }, -> { 5 }, -> { 2.5 }, -> { Rational(5, 2) }, -> { (1..4) }, -> { "ab".match(/a/) }, -> { nil }]
-  makers.flat_map do |make|
-    # freeze・cycle などは引数があれば例外になる
-    make.call.public_methods.select { SourceRewrite::BuiltinKeywordPass::HASHES[_1] }.flat_map do |name|
+  more = [-> { Set[1, 2] }, -> { Object.new }, -> { proc { |x| x } }, -> { StringIO.new("a\nb") }, -> { Time.at(0) }, -> { ArgumentError.new("e") }, -> { /a/ },
+          -> { Complex(1, 2) }, -> { Random.new(1) }, -> { [1, 2].each }, -> { [1, 2].lazy }, -> { Struct.new(:q).new(1) }, -> { Data.define(:q).new(1) }, -> { "ab".method(:size) },
+          -> { true }, -> { Class.new }]
+  (makers + more).flat_map do |make|
+    # freeze・cycle などは引数があれば例外になる。StringIO#pread は、CRuby 4.0.4 がこの引数で落ちる。Set があるファイルの merge は書き換えない
+    make.call.public_methods.select { |n| makers.include?(make) && SourceRewrite::BuiltinKeywordPass::HASHES[n] || (SourceRewrite::BUILTIN[n] && SourceRewrite::BuiltinKeywordPass.own_target?(n) && n != :pread && !(n == :merge && make.call.is_a?(Set))) }.flat_map do |name|
       [[], [1], [1, 2]].filter_map do |args|
         a, b = [true, false].map { outcome(make, name, args, _1) }
         "#{make.call.class}##{name}(#{(args + ["zz: 1"]).join(", ")}): #{a} / #{b}" if a != b
@@ -90,6 +95,46 @@ class KeywordProgram
   end
 end
 
+# 組み込みのメソッドと同じ名前のメソッドを定義し、受け手が決まらない呼び出し・`**h`・クラスの値の new にキーワードを渡す
+class OwnKeywordProgram < KeywordProgram
+  NAMES = %w[merge update fetch insert run match keys include? push store find_all gather].freeze
+  PARAMS = ["", "a", "a, b", "a = 0", "a, b = {}", "*r", "a, *r", "a = 1, *r"].freeze
+  KEYWORDS = ["k: 1", "**h", "**e", "**n", "**{}", "**e, **h", "**h, k: note(2)", "\"s\" => 3, **h", "**made(note(1))", "**made(0)", "z: note(1), **made(2)", "**o"].freeze
+
+  def source
+    names = NAMES.shuffle(random: @rng).first(3)
+    blocks = []
+    defs = %w[C D].map do |c|
+      body = names.first(@rng.rand(1..3)).map { |m| own(m) }
+      "class #{c}\n  def initialize(*r)\n    @r = r\n#{"    p yield(r)\n" if (blocks << c if @rng.rand(3).zero?)}  end\n#{body.join("\n")}\nend"
+    end
+    @objects = %w[C D].map { |c| blocks.include?(c) ? "#{c}.allocate" : "#{c}.new" }.join(", ")
+    lines = Array.new(12) { "begin; #{line(names)}; rescue ArgumentError, TypeError, NoMethodError, KeyError, IndexError, FrozenError, LocalJumpError => err; p err.class, err.message.sub(/ for an instance.*/, \"\"); end" }
+    ["def note(v) = (puts \"note \#{v.inspect}\"; v)", "def made(i) = i.zero? ? {} : { m: i }", "P = Data.define(:x, :y)", "Q = Struct.new(:x, :y)", "xs = [1, 2]", "h = { j: 1 }", "e = {}", "n = nil",
+     "o = { capacity: 3 }", *defs, "def top(#{pick(PARAMS)}) = :top", "def got(*r) = r", "def build(k, *a, **w) = k.new(*a, **w)", "def table(*a, **w) = Hash.new(*a, **w)", *lines].join("\n") + "\n"
+  end
+
+  private
+
+  def own(name)
+    params = pick(PARAMS)
+    "  def #{name}(#{params}#{", &blk" if !params.empty? && @rng.rand(4).zero?}) = [:#{name}, #{params.scan(/[a-z]+/).first || "0"}]"
+  end
+
+  def line(names)
+    args = "#{pick(["", "", "note(7), ", "1, ", "*xs, ", "*xs, 3, "])}#{pick(KEYWORDS)}"
+    case @rng.rand(12)
+    when 0..5 then "p [#{@objects}, { q: 5 }, [4], \"s\", nil][#{pick([0, 0, 0, 1, 1, 2, 2, 3, 4, 5])}].#{pick(names)}(#{args})#{pick(["", "", " { |*v| v.size }"])}"
+    when 6 then "p top(#{args})"
+    when 7 then "p got(#{args})#{pick(["", ".last.equal?(h)"])}"
+    when 8 then "C.new(#{args}) { |v| v }; p 1"
+    when 9 then "v = P.new(x: 1, y: 2); p v.class.new(x: note(3), y: v.x)"
+    when 10 then "p build(#{pick(%w[Q C D])}, #{pick(["1", "1, 2", "*xs"])}#{pick(["", "", ", **e", ", x: 1"])}).class"
+    else "p table(#{pick(["", "1, ", "1, 2, "])}#{pick(["**o", "**e", "capacity: 2", "capacity: \"s\"", "bad: 1", "bad: 1, **o, worse: 2"])})[:a]"
+    end
+  end
+end
+
 bad = table_problems
 bad.first(10).each { puts "builtin-keyword-check: 表の誤り #{_1}" }
 exit 1 unless bad.empty?
@@ -97,7 +142,8 @@ exit 1 unless bad.empty?
 rng = Random.new(opts[:seed])
 changed = stopped = 0
 opts[:count].times do |i|
-  source = KeywordProgram.new(rng).source
+  source = (i.odd? ? OwnKeywordProgram : KeywordProgram).new(rng).source
+  abort "builtin-keyword-check: 作ったプログラムに文法の誤りがあります\n#{source}" unless Prism.parse(source).success?
   rewritten = SourceRewrite.apply(source)
   next if rewritten == source
 
