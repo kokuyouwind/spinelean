@@ -48,7 +48,11 @@ class StringEncoding
     to_int to_str to_sym tr tr! tr_s tr_s! transform_keys transform_keys! transform_values transform_values! transpose truncate
     unicode_normalize unicode_normalize! unicode_normalized? union uniq uniq! unshift upcase upcase! update upto valid_encoding?
     value? values values_at with_index with_object write zero? zip | ~ slice readchar readbyte ungetc ungetbyte gets readline readlines
+    append_as_bytes setbyte
   ].to_set.freeze
+
+  # 引数がどの encoding でも、受け手の encoding を変えずにバイトを書き込むもの
+  RAW_WRITES = %w[append_as_bytes setbyte].to_set.freeze
 
   # 値に String を含まない（か、受け手と引数の String を含まない）メソッド。どんな String を渡してもよい
   PLAIN = %w[
@@ -149,6 +153,9 @@ class StringEncoding
 
   # 値が String だと文面から分かるか
   def string?(node) = %i[str ascii].include?(@labels[node]&.type)
+
+  # 値が Integer か Float だと文面から分かるか
+  def number?(node) = @labels[node]&.type == :num
 
   private
 
@@ -651,7 +658,7 @@ class StringEncoding
 
   # 受け手や、受け手が持つ配列の中身を書き換える呼び出し
   def mutation(name, recv, args, nodes, node)
-    return unless MUTATES.include?(name) || %w[force_encoding encode! binmode set_encoding append_as_bytes].include?(name) || !known?(name)
+    return unless MUTATES.include?(name) || %w[force_encoding encode! binmode set_encoding].include?(name) || !known?(name)
 
     dirty = args.any? { _1.enc != :u }
     r = node&.receiver
@@ -670,7 +677,7 @@ class StringEncoding
     @mutates = true
   end
 
-  REENCODES = %w[force_encoding encode! append_as_bytes].freeze
+  REENCODES = %w[force_encoding encode!].freeze
 
   def known_or_reencodes?(name) = REENCODES.include?(name) || KEEPS.include?(name)
 
@@ -713,6 +720,7 @@ class StringEncoding
     return NUM if NUM_RESULTS.include?(name) && !record_name?(name)
     return NUM if recv.type == :num && NUM_OPS.include?(name) && args.all? { _1.type == :num }
     return U if PLAIN.include?(name)
+    return recv if RAW_WRITES.include?(name)
 
     if TO_STRING.include?(name)
       return literal_to_s(node, recv) if %w[to_s inspect].include?(name)
