@@ -193,8 +193,8 @@ chapters:
         可変長引数 `*r`、ブロックの引数 `&blk`（[s:blocks]）の順です。本体には `begin` と同じく `rescue`・`else`・`ensure` の節を書けます
         （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。
     notes:
-    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Parameters after `*r` and `def obj.m` are not read.
-      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。`*r` の後ろの引数・`def obj.m` は読みません。
+    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Required parameters after `*r` are moved before it in the same way. `def obj.m` is not read.
+      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。`*r` の後ろの必須の引数も、同じように前に移して読みます。`def obj.m` は読みません。
     - en: A top-level method may not be named like a method of `Object`, `Kernel` or `main`, nor like a name Ruby asks values for implicitly.
       ja: トップレベルのメソッドには、`Object`・`Kernel`・`main` のメソッドの名前と、Ruby が値に暗黙に問い合わせる名前をつけられません。
     prism: [DefNode, RequiredParameterNode, RestParameterNode]
@@ -534,7 +534,8 @@ chapters:
         [e:new], which calls `C#initialize`. `x.is_a?(C)` and `x.kind_of?(C)` are [e:isA]. `x.class`, `x.equal?(y)` and a class
         constant used as a value are read as internal methods. `r&.m(args)` evaluates `r` once and
         is `nil` if it is `nil`. `super` calls the superclass's method `P#m` with `self` as the first argument (`super` alone passes
-        the method's parameters). The last argument may be a splat `*xs` when calling a user method; a call ending with
+        the method's parameters). A splat `*xs` as the last argument of a call to a user class's method is read as it is; any other
+        splat is rewritten before reading to a choice between ordinary calls by the number of elements. A call ending with
         `key: v` pairs passes a hash to the built-in methods that take one. Kernel functions such as `format`, `Integer()`
         and `Math.sqrt` are read as internal methods.
       ja: >-
@@ -543,8 +544,9 @@ chapters:
         メソッドです（定義は Lean にあり、メソッドの一覧は対応状況のページ）。`C.new(args)` は `C#initialize` を呼ぶ [e:new] です。
         `x.is_a?(C)`・`x.kind_of?(C)` は [e:isA] です。`x.class`・`x.equal?(y)` と、値として書いた
         クラスの定数は、内部のメソッドとして読みます。`r&.m(args)` は `r` を1回評価し、`nil` なら `nil` です。`super` は上のクラスの
-        メソッド `P#m` を `self` を1つ目の引数にして呼びます（`super` だけならメソッドの引数をそのまま渡す）。ユーザーのメソッドの
-        呼び出しでは、最後の引数を `*xs` にできます。`key: v` の組で終わる呼び出しは、Hash をとる組み込みのメソッドに Hash を渡します。
+        メソッド `P#m` を `self` を1つ目の引数にして呼びます（`super` だけならメソッドの引数をそのまま渡す）。ユーザーの
+        クラスのメソッドの最後の引数の `*xs` はそのまま読み、ほかの `*xs` は、読む前に、要素の数で場合分けしたふつうの
+        呼び出しに書き換えます。`key: v` の組で終わる呼び出しは、Hash をとる組み込みのメソッドに Hash を渡します。
         `format`・`Integer()`・`Math.sqrt` などの Kernel の関数は内部のメソッドとして読みます。
     reads:
     - |-

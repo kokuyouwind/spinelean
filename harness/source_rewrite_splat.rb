@@ -1,0 +1,588 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # `def f(a, *r)` を、残りの引数を1つの配列で受け取る `def f(a, r)` に、`f(1, 2, 3)` を `f(1, [2, 3])` にする。
+  #
+  # 意味論は、`*r` を持つメソッドにブロックを渡す呼び出し、`*r` の後ろの必須の引数、クラスのメソッドでないものへの `*xs` を読まない。
+  # f という名前の def と、f を呼ぶ文面が全部書き換えられるときだけ、書き換える（KeywordPass と同じ調べ方）。
+  class RestPass < KeywordPass
+    # def の形: 前の必須の引数・必須でない引数・後ろの必須の引数の数と、`*r` があるか
+    Shape = Struct.new(:front, :optionals, :posts, :rest) do
+      def least = front + posts
+      def most = least + optionals
+    end
+
+    private
+
+    def plan
+      return unless @nodes.any? { |n| n.is_a?(Prism::RestParameterNode) || (n.is_a?(Prism::ParametersNode) && !n.posts.empty?) }
+      return if own_to_a? || helpers_redefined? || code.match?(/\bruby2_keywords\b/n)
+      # NoMethodError の args は、書いたままの引数
+      return if code.match?(/\.args\b/n) && code.match?(/\b(?:NoMethodError|NameError)\b/n)
+
+      @classes = @nodes.grep(Prism::ClassNode).group_by { _1.name }
+      build_groups
+      # トップレベルのメソッドは private なので、受け手のある呼び出しは組み込みのメソッドに届く
+      @groups.each_value { |g| g.calls.reject! { |c| c.is_a?(Prism::CallNode) && c.receiver && !c.receiver.is_a?(Prism::SelfNode) } if BUILTIN[g.key] && !builtin_name?(g) }
+      @groups.each_value do |g|
+        next unless g.ok && target?(g) && needed?(g)
+
+        begin
+          shape = shape_of(g)
+          # 書き換えられない形なら GiveUp になる（作った文面は捨てる）
+          g.calls.each { |c| call_text(c, g, shape) }
+        rescue GiveUp
+          next
+        end
+        g.defs.each do |d, _|
+          @counter.lists[[owner_class(d)&.name, d.name, d.parameters.rest.name]] = true if shape.rest
+          @edits[d] = -> { def_text(d) }
+        end
+        g.calls.each { |c| @edits[c] = -> { call_text(c, g, shape) } }
+      end
+    end
+
+    # 名前を値で渡す `send(m)` は、その名前がこのファイルの Symbol か String に書いてあるときだけ、ここの def に届く
+    def dynamic?
+      super && (code.match?(/\b(?:to_sym|intern|\w*methods|method_missing|respond_to_missing\?|instance_method|define_method|eval)(?!\w)|:"/n) || @nodes.any?(Prism::InterpolatedStringNode) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[refine prepend new].include?(n.name) && n.block })
+    end
+
+    def reached_by_name?(name) = @nodes.any? { |n| n.is_a?(Prism::StringNode) && !n.unescaped.empty? && name.to_s.start_with?(n.unescaped) }
+
+    def target?(g) = g.defs.any? { |d, _| d.parameters && (d.parameters.rest.is_a?(Prism::RestParameterNode) || !d.parameters.posts.empty?) }
+
+    # トップレベルにだけあり、クラスの中からは呼ばない名前なら、組み込みのクラスにあってもよい
+    def builtin_name?(g)
+      return false unless BUILTIN[g.key]
+
+      code.match?(/\b(?:instance_eval|instance_exec|\w+_eval|\w+_exec|define_method|define_singleton_method)\b/n) || !(g.defs + g.calls.select { |c| !c.is_a?(Prism::CallNode) || c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) }.map { [_1] }).all? do |n, _|
+        enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? && !(n.is_a?(Prism::DefNode) && n.receiver)
+      end
+    end
+
+    # 意味論がそのまま読めない呼び出しか、後ろの必須の引数があるか
+    def needed?(g)
+      g.defs.any? { |d, _| !d.parameters.nil? && !d.parameters.posts.empty? } || g.calls.any? do |c|
+        c.is_a?(Prism::ForwardingSuperNode) || (c.block || (c.arguments&.arguments || []).any?(Prism::SplatNode))
+      end
+    end
+
+    # クラスやライブラリが、このファイルに書いていない引数で呼ぶもの
+    OUTSIDE = %i[to_json inherited included extended prepended method_added const_missing].freeze
+
+    # g の呼び出しか def に、ここに書いていない相手があるか
+    def outside?(g)
+      return true if OUTSIDE.include?(g.key)
+      # `Data.define`・`Dir.each_child` のような、組み込みのクラス自身のメソッド
+      return true if g.key.is_a?(Symbol) && @nodes.any? do |n|
+        up = @parent[n]
+        n.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(n.name) && Object.const_defined?(n.name) && !(up.is_a?(Prism::ClassNode) && n.equal?(up.superclass)) &&
+          !(up.is_a?(Prism::CallNode) && n.equal?(up.receiver) && up.name != g.key) && Object.const_get(n.name).respond_to?(g.key)
+      end
+      # `open(path)` は、`def open` を実行するまで組み込みのメソッドに届く
+      return true if g.key.is_a?(Symbol) && BUILTIN[g.key] && g.calls.any? { |c| c.location.start_offset < g.defs.map { |d, _| d.location.start_offset }.min }
+      # トップレベルのメソッドは private。受け手のある呼び出しは NoMethodError で、その args は書いたままの引数
+      return true if g.defs.all? { |d, _| d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? } && g.calls.any? { |c| c.is_a?(Prism::CallNode) && c.receiver && !c.receiver.is_a?(Prism::SelfNode) }
+
+      g.calls.any? { |c| (c.is_a?(Prism::SuperNode) || c.is_a?(Prism::ForwardingSuperNode)) && g.key.is_a?(Symbol) && !parent_def?(owner_class(enclosing(c, Prism::DefNode)), g) }
+    end
+
+    # c の上に、g の def を持つクラスがあるか
+    def parent_def?(c, g)
+      return true if c.nil? || g.defs.any? { |d, _| owner_class(d).nil? }
+
+      seen = [c.name]
+      while c&.superclass.respond_to?(:name) && !seen.include?(c.superclass.name)
+        seen << (up = c.superclass.name)
+        return true if g.defs.any? { |d, _| owner_class(d).name == up }
+
+        c = @classes[up]&.find(&:superclass)
+      end
+      false
+    end
+
+    def shape_of(g)
+      raise GiveUp if outside?(g)
+      raise GiveUp if g.key.is_a?(Symbol) && (builtin_name?(g) || (KeywordPass.instance_method(:dynamic?).bind_call(self) && reached_by_name?(g.key)))
+
+      shapes = g.defs.map do |d, sig|
+        p = d.parameters
+        raise GiveUp if p.nil? || sig.keywords? || !unconditional?(d) || heredocs_in?(p) || p.keyword_rest || (p.rest && (!p.rest.is_a?(Prism::RestParameterNode) || p.rest.name.nil?))
+        raise GiveUp unless (p.requireds + p.posts).all?(Prism::RequiredParameterNode)
+
+        names = [*p.requireds, *p.optionals, p.rest, *p.posts, p.block].compact.filter_map(&:name)
+        raise GiveUp if names.uniq.size != names.size || descendants(d).any? { |x| x.is_a?(Prism::CallNode) && %i[binding local_variables].include?(x.name) }
+        raise GiveUp if descendants(d).any? { |x| x.is_a?(Prism::ForwardingSuperNode) && !super_target(x).equal?(g) }
+
+        Shape.new(p.requireds.size, p.optionals.size, p.posts.size, !p.rest.nil?)
+      end
+      raise GiveUp if shapes.uniq.size != 1
+
+      shapes[0]
+    end
+
+    def def_text(d)
+      p = d.parameters
+      list = [*p.requireds, *p.posts].map { text(_1) } + [p.rest&.name&.to_s].compact + [*p.optionals, p.block].compact.map { text(_1) }
+      from, to = (d.lparen_loc || p.location).start_offset, (d.rparen_loc || p.location).end_offset
+      gap = "\n" * @src.byteslice(from, to - from).count("\n")
+      @src.byteslice(d.location.start_offset, from - d.location.start_offset).rstrip + "(#{list.join(", ")}#{gap})".b + render(to, d.location.end_offset, [d.body].compact)
+    end
+
+    def call_text(c, g, shape)
+      # 引数をそのまま渡す super は、いまの引数の値を渡す
+      if c.is_a?(Prism::ForwardingSuperNode)
+        p = enclosing(c, Prism::DefNode).parameters
+        raise GiveUp if c.block
+
+        return zsuper_text(p, shape) if g.defs.none? { |d, _| d.parameters.equal?(p) }
+
+        return "super(#{[*[*p.requireds, *p.posts].map { _1.name.to_s }, *("#{p.rest.name} + []" if p.rest), *p.optionals.map { _1.name.to_s }].join(", ")})"
+      end
+      raise GiveUp if builtin_target?(c) || (c.is_a?(Prism::CallNode) && c.attribute_write?) || heredocs_in?(c)
+
+      as = arguments_of(c)
+      return settled_call(c, as, shape) if settled?(as, shape)
+
+      # どの引数に何が入るかが、`*xs` の要素の数で決まる
+      setup, r = bind_receiver(c)
+      raise GiveUp if c.is_a?(Prism::CallNode) && c.safe_navigation?
+
+      t = temp
+      expected = shape.rest ? "#{shape.least}+" : [shape.least, shape.most].uniq.join("..")
+      refuse = sure_target?(c, g) && !miscounted?(c) ? "raise(ArgumentError, \"wrong number of arguments (given \#{#{t}.size}, expected #{expected})\")" : "#{PREFIX}out_of_model(\"*x of a wrong size\")"
+      parts = (0..shape.optionals).map do |o|
+        front, opts = Array.new(shape.front) { "#{t}[#{_1}]" }, Array.new(o) { "#{t}[#{shape.front + _1}]" }
+        posts = Array.new(shape.posts) { "#{t}[#{t}.size - #{shape.posts - _1}]" }
+        rest = o < shape.optionals ? "[]" : "#{t}.drop(#{shape.front + o})#{".take(#{t}.size - #{shape.least + o})" if shape.posts.positive?}"
+        call = join_call(c, r, [*front, *posts, *(rest if shape.rest), *opts])
+        o < shape.optionals || !shape.rest ? "#{t}.size == #{shape.least + o} ? #{call} : " : call
+      end
+      few = shape.least.positive? ? "#{t}.size < #{shape.least} ? #{refuse} : " : ""
+      parts << refuse unless shape.rest
+      out = "(#{setup}#{t} = #{splat_array_text(as)}; #{few}#{parts.join})"
+      raise GiveUp if out.count("\n") > @src.byteslice(c.location.start_offset, c.location.length).count("\n") || out.bytesize > SplatPass::LIMIT
+
+      out
+    end
+
+    # 引数の形が違う def の中の、引数を書かない super
+    def zsuper_text(p, shape)
+      raise GiveUp unless p.nil? || (p.requireds.grep_v(Prism::RequiredParameterNode) + p.optionals + p.posts + p.keywords + [p.rest, p.keyword_rest].compact).empty?
+
+      tail = p.nil? ? [] : p.requireds.map { _1.name.to_s }
+      raise GiveUp unless tail.size >= shape.least && (shape.rest || tail.size <= shape.most)
+
+      front, posts = tail.shift(shape.front), tail.pop(shape.posts)
+      opts = tail.shift(shape.optionals)
+      "super(#{[*front, *posts, *("[#{tail.join(", ")}]" if shape.rest), *opts].join(", ")})"
+    end
+
+    # 引数より先に読む受け手を入れる文と、受け手の文面
+    def bind_receiver(c)
+      r = receiver_of(c)
+      return ["", r] if r.nil? || r.is_a?(Prism::SelfNode) || r.is_a?(Prism::ConstantReadNode)
+
+      v = temp
+      ["#{v} = (#{text(r)}); ", v]
+    end
+
+    def receiver_of(c) = c.is_a?(Prism::CallNode) ? c.receiver : nil
+
+    # 最後のキーワード引数は、Hash を1つ渡すのと同じ
+    def arguments_of(c)
+      pos, kh = call_args(c)
+      raise GiveUp if pos.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || (a.is_a?(Prism::SplatNode) && a.expression.nil?) } || (c.block.is_a?(Prism::BlockArgumentNode) && c.block.expression.nil?)
+      return pos if kh.nil?
+      raise GiveUp if uncopied?(c) || kh.elements.any?(Prism::AssocSplatNode) || repeated_keys?(kh.elements)
+
+      @edits[kh] ||= -> { "{#{pairs_text(kh.elements)}}" }
+      [*pos, kh]
+    end
+
+    # `*xs` の要素の数によらず、どの引数がどこに入るかが決まるか
+    def settled?(as, shape)
+      i = as.index { _1.is_a?(Prism::SplatNode) }
+      return (as.size >= shape.least && (shape.rest || as.size <= shape.most)) || raise(GiveUp) if i.nil?
+
+      shape.rest && i >= shape.front + shape.optionals && as.reverse.index { _1.is_a?(Prism::SplatNode) } >= shape.posts
+    end
+
+    # 引数を、書き換えた def の順に並べた呼び出し。順が変わるときは、書いた順に変数に入れてから渡す
+    def settled_call(c, as, shape)
+      front, tail = as.first(shape.front), as.drop(shape.front)
+      posts = tail.pop(shape.posts)
+      opts = tail.shift(shape.optionals)
+      moved = (!opts.empty? && (!tail.empty? || !posts.empty?)) || (!posts.empty? && !tail.empty?)
+      pre = []
+      recv = receiver_of(c)
+      show = ->(a) { text(a) }
+      if moved && !as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) }
+        raise GiveUp if as.any?(Prism::SplatNode) || (c.is_a?(Prism::CallNode) && c.safe_navigation?)
+
+        setup, recv = bind_receiver(c)
+        pre << setup.delete_suffix("; ") unless setup.empty?
+        names = as.to_h { |a| [a, constant?(a) ? text(a) : temp] }.compare_by_identity
+        as.each { |a| pre << "#{names[a]} = #{text(a)}" unless constant?(a) }
+        show = ->(a) { names[a] }
+      end
+      rest = tail.any?(Prism::SplatNode) ? splat_array_text(tail) : "[#{tail.map(&show).join(", ")}]"
+      call = join_call(c, recv, [*front.map(&show), *posts.map(&show), *(rest if shape.rest), *opts.map(&show)])
+      pre.empty? ? call : "(#{pre.join("; ")}; #{call})"
+    end
+  end
+
+  # 呼び出しの引数の `*xs`（docs/decisions/2026-12-23-splat-arguments.md）。
+  #
+  # 要素の数で場合分けした、ふつうの呼び出しにする。`f(a, *xs)` は、f の引数が3つまでなら
+  # `(xs.size == 0 ? f(a) : xs.size == 1 ? f(a, xs[0]) : xs.size == 2 ? f(a, xs[0], xs[1]) : …)`。
+  # 数が決まる `*[a, b]`・`*nil` はその場に並べる。数えた枝より多ければ、意味論の対象外の印を通る（呼ぶメソッドが1つに
+  # 決まるときは、CRuby と同じ ArgumentError）。クラスのメソッドの `o.f(a, *xs)` は、意味論がそのまま読むので残す。
+  class SplatPass < Pass
+    # 引数の数に上限のないメソッドと、組み込みのメソッドの、数える引数の数
+    MANY = 8
+    FEW = 4
+    # 組み込みのメソッドのうち、引数がいくつでもよいもの
+    VARIADIC = %i[push append unshift prepend insert concat union difference intersection merge merge! update zip product values_at fetch_values
+                  slice except dig format sprintf printf call yield () new delete count tr send __send__ public_send].freeze
+    # harness/ast.rb が読む引数の数が決まっているメソッドの、下限と上限（クラスの new は受け手の名前で引く）
+    LIMITS = { send: [1, MANY], __send__: [1, MANY], public_send: [1, MANY], format: [1, MANY], sprintf: [1, MANY], printf: [1, MANY], merge: [0, 4], merge!: [0, 4], update: [0, 4],
+               permutation: [0, 1], raise: [0, 2] }.freeze
+    NEW_LIMITS = { Hash: [0, 1], String: [0, 1], StringIO: [0, 1], Object: [0, 0], Set: [0, 1], Array: [0, 2], Regexp: [1, 2] }.freeze
+    # 1つずつ呼んでも同じに出力するもの
+    OUTPUT = %i[p puts print].freeze
+    # 場合分けの文面の長さの上限。ブロックは枝の数だけ写すので、入れ子になると長くなる
+    LIMIT = 20_000
+
+    private
+
+    def plan
+      return unless @nodes.any? { |n| n.is_a?(Prism::SplatNode) }
+      return if helpers_redefined? || code.match?(/\bruby2_keywords\b/n)
+
+      # `*x` は x.to_a を呼ぶ。このファイルが定義していれば、配列だと分かるものだけを書き換える
+      @own_to_a = own_to_a?
+      @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
+      @nodes.each do |n|
+        case n
+        when Prism::CallNode, Prism::SuperNode, Prism::YieldNode then call(n) if splat?(n.arguments)
+        when Prism::ReturnNode, Prism::NextNode, Prism::BreakNode
+          args = n.arguments
+          @edits[args] = -> { splat_array_text(args.arguments) } if splat?(args) && !heredocs_in?(args) && plain_splats?(args.arguments)
+        when Prism::MultiWriteNode
+          v = n.value
+          @edits[v] = -> { splat_array_text(v.elements) } if v.is_a?(Prism::ArrayNode) && v.opening_loc.nil? && v.elements.any?(Prism::SplatNode) && v.elements.none? { |a| a.is_a?(Prism::SplatNode) && a.expression.nil? } && !heredocs_in?(v) && plain_splats?(v.elements)
+        end
+      end
+    end
+
+    # n が呼びうる、このファイルの def
+    def called(n)
+      return @defs.fetch(enclosing(n, Prism::DefNode)&.name, []) if n.is_a?(Prism::SuperNode)
+      return [] if n.is_a?(Prism::YieldNode)
+      return @defs.fetch(n.name, []) unless n.name == :new
+
+      r = n.receiver
+      own = @nodes.select { |c| c.is_a?(Prism::ClassNode) && r.is_a?(Prism::ConstantReadNode) && c.name == r.name }
+      own.empty? ? [] : @defs.fetch(:initialize, [])
+    end
+
+    def splat?(args) = !args.nil? && args.arguments.any?(Prism::SplatNode) && args.arguments.none? { |a| a.is_a?(Prism::SplatNode) && a.expression.nil? }
+
+    # `*x` が、組み込みの to_a を呼ぶか、配列の要素を並べるだけか
+    def plain_splats?(elements) = !@own_to_a || elements.grep(Prism::SplatNode).all? { |a| a.expression.is_a?(Prism::ArrayNode) || rest_name([a]) }
+
+    def call(n)
+      return if heredocs_in?(n) || (n.is_a?(Prism::CallNode) && (n.attribute_write? || n.variable_call?))
+      # 受け手の定数が読めなければ、引数より先に NameError になる
+      return if n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantPathNode) && code.match?(/\bprivate_constant\b/n)
+
+      as = n.arguments.arguments.flat_map { |a| spread(a) }
+      if n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_accessor attr_writer].include?(n.name)
+        as = as.map { |a| a.is_a?(String) ? a.sub(/\A"(.*)"\z/, ':\1') : a }.flat_map { |a| (a.is_a?(Prism::SplatNode) && (a.expression.is_a?(Prism::ConstantReadNode) || a.expression.is_a?(Prism::LocalVariableReadNode)) && constant_names(a.expression)) || [a] }
+      end
+      kw = as.pop if as.last.is_a?(Prism::KeywordHashNode)
+      return if as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+      return unless kw.nil? || kw.elements.all? { |e| e.is_a?(Prism::AssocNode) ? constant?(e.key) && (e.value.is_a?(Prism::ImplicitNode) || read_only?(e.value)) : read_only?(e.value) }
+
+      return unless plain_splats?(as)
+
+      return if kw && uncopied?(n)
+
+      splats = as.grep(Prism::SplatNode)
+      if splats.empty?
+        # 要素の並びが文面で決まる
+        return if miscounted?(n) && !called(n).all? { |d| takes(d).then { |min, max| as.size >= min && (max.nil? || as.size <= max) } }
+
+        return @edits[n.arguments] = -> { [*as, kw].compact.map { text(_1) }.join(", ") } unless as.empty? && kw.nil?
+
+        @edits[n] = -> { "(#{bare_call(n, receiver_text(n), as.map { text(_1) }, kw, (text(n.block) if !n.is_a?(Prism::YieldNode) && n.block))})" }
+        return
+      end
+      return if kept?(n, as, kw) || (enclosing(n, Prism::DefNode).nil? && DEFINING.include?(n.is_a?(Prism::CallNode) ? n.name : nil))
+
+      return @edits[n.arguments] = -> { "*#{splat_array_text(as)}" } if kw.nil? && !miscounted?(n) && kept?(n, splats.first(1), kw)
+
+      @edits[n] = -> { dispatch(n, as, kw) }
+    end
+
+    # `*[a, b]` は a と b、`*nil` は何もない
+    def spread(a)
+      return [a] unless a.is_a?(Prism::SplatNode)
+
+      e = a.expression
+      e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
+      return [] if e.is_a?(Prism::NilNode)
+      return e.elements.map { name_text(_1) } if e.is_a?(Prism::ArrayNode) && e.opening&.match?(/\A%[wi]/)
+      return [a] unless e.is_a?(Prism::ArrayNode) && e.opening&.start_with?("[") && e.elements.none?(Prism::KeywordHashNode)
+
+      e.elements.flat_map { spread(_1) }
+    end
+
+    # `attr_reader *NAMES` の NAMES が、1度だけ代入した Symbol・String の並びなら、その中身
+    def constant_names(c)
+      ws = @nodes.select { |w| (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::LocalVariableWriteNode)) && w.name == c.name }
+      v = ws[0]&.value
+      v = v.receiver if v.is_a?(Prism::CallNode) && v.name == :freeze && v.arguments.nil?
+      return nil unless ws.size == 1 && v.is_a?(Prism::ArrayNode) && ws[0].location.start_offset < c.location.start_offset && v.elements.all? { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) }
+      return nil if @nodes.any? { |n| n.is_a?(Prism::CallNode) && !n.receiver.nil? && n.receiver.class == c.class && n.receiver.name == c.name && !%i[each map size].include?(n.name) }
+
+      v.elements.map { _1.unescaped.to_sym.inspect }
+    end
+
+    # `%w[a b]`・`%i[a b]` の要素を、外に出して書いた文面
+    def name_text(x) = x.is_a?(Prism::SymbolNode) ? x.unescaped.to_sym.inspect : x.unescaped.inspect
+
+    # harness/ast.rb の splat_call が読む形: このファイルのクラスだけが持つメソッドを、最後の引数の `*xs` で呼ぶ
+    def kept?(n, as, kw)
+      return false unless n.is_a?(Prism::CallNode) && n.block.nil? && kw.nil? && !n.safe_navigation? && as.count { _1.is_a?(Prism::SplatNode) } == 1 && as.last.is_a?(Prism::SplatNode)
+      return false if BUILTIN[n.name] || !n.name.match?(/\A[a-z_]\w*[?!]?\z/)
+
+      ds = @defs.fetch(n.name, [])
+      return false if ds.empty? || ds.any? { |d| keywords?(d) || singleton_def?(d) || owner_class(d).nil? }
+      return !n.receiver.is_a?(Prism::ConstantReadNode) && !n.receiver.is_a?(Prism::ConstantPathNode) if n.receiver
+
+      d = enclosing(n, Prism::DefNode)
+      !d.nil? && d.name != :initialize && !singleton_def?(d) && ds.any? { |x| owner_class(x).equal?(owner_class(d)) }
+    end
+
+    def keywords?(d) = !d.parameters.nil? && (!d.parameters.keywords.empty? || !d.parameters.keyword_rest.nil?)
+
+    # --- 場合分けの文面 ---
+
+    def dispatch(n, as, kw)
+      still = as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) } && (!n.is_a?(Prism::CallNode) || n.receiver.nil? || read_only?(n.receiver))
+      setup = []
+      recv = receiver_text(n)
+      if n.is_a?(Prism::CallNode) && n.receiver && !still && !fixed_receiver?(n.receiver)
+        r = temp
+        setup << "#{r} = (#{recv})"
+        recv = r
+      end
+      guard = n.is_a?(Prism::CallNode) && n.safe_navigation?
+
+      # 前と後ろの、いつ読んでも同じ引数は、並べたままにする
+      front = as.take_while { |a| !a.is_a?(Prism::SplatNode) && (still || constant?(a)) }
+      back = as.drop(front.size).reverse.take_while { |a| !a.is_a?(Prism::SplatNode) && (still || constant?(a)) }.reverse
+      middle = as[front.size..(-1 - back.size)]
+      list = rest_name(middle) if still && !blocks_write?(n)
+      if list.nil?
+        list = temp
+        args = ["#{list} = #{middle.size == 1 && still && !blocks_write?(n) ? "Array(#{text(middle[0].expression)})" : splat_array_text(middle)}"]
+      end
+      front, back = [front, back].map { |xs| xs.map { |a| text(a) } }
+      body = [*args, branches(n, recv, list, front, back, kw)].join("; ")
+      body = "#{recv}.nil? ? nil : (#{body})" if guard
+      out = "(#{[*setup, body].join("; ")})"
+      # 何行もあるブロックは、枝の数だけ写すと行の数が変わる
+      lines = @src.byteslice(n.location.start_offset, n.location.length).count("\n")
+      out.bytesize > LIMIT || out.count("\n") > lines ? inner(n) : out
+    end
+
+    def branches(n, recv, list, front, back, kw)
+      block = text(n.block) if !n.is_a?(Prism::YieldNode) && n.block
+      name = n.is_a?(Prism::CallNode) ? n.name : nil
+      if OUTPUT.include?(name) && n.receiver.nil? && n.block.nil? && kw.nil? && front.empty? && back.empty? && !@defs.key?(name)
+        x = temp
+        each = "#{list}.each { |#{x}| #{name}(#{x}) }"
+        return name == :p ? "#{list}.empty? ? p() : #{each}; #{list}.size > 1 ? #{list} + [] : #{list}[0]" : "#{list}.empty? ? #{name}() : #{each}; nil"
+      end
+
+      fixed = front.size + back.size
+      min, max, error = arity(n)
+      out = ([min - fixed, 0].max..[max - fixed, 0].max).map do |k|
+        "#{list}.size == #{k} ? #{bare_call(n, recv, [*front, *Array.new(k) { "#{list}[#{_1}]" }, *back], kw, block)} : "
+      end
+      last = if error && kw.nil? && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments (given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}}, expected #{error})\")"
+             else "#{PREFIX}out_of_model(\"*x with more than #{[max - fixed, 0].max} elements\")"
+             end
+      out = out.join + last
+      if %i[push append].include?(name) && n.receiver && n.block.nil? && kw.nil? && !@defs.key?(name)
+        all = [("[#{front.join(", ")}]" unless front.empty?), list, ("[#{back.join(", ")}]" unless back.empty?)].compact.join(" + ")
+        out = "#{recv}.is_a?(Array) ? #{recv}.concat(#{all}) : #{out}"
+      end
+      out
+    end
+
+    # 数える引数の数の下限と上限と、上限より多いときの ArgumentError の「expected」（呼ぶメソッドが1つに決まらなければ nil）
+    def arity(n)
+      return [0, MANY, nil] if n.is_a?(Prism::YieldNode)
+
+      ds = called(n)
+      builtin = n.is_a?(Prism::SuperNode) || (BUILTIN[n.name] && !(n.name == :new && !ds.empty?) && !(n.receiver.nil? && !ds.empty?))
+      sizes = ds.map { |d| takes(d) }
+      sizes << builtin_sizes(n) if builtin || ds.empty?
+      # キーワード引数を持つメソッドの、数の合わない呼び出しは、KeywordPass が読めない
+      kw = ds.any? { |d| keywords?(d) }
+      least = kw || ds.empty? ? sizes.map(&:first).min : 0
+      return [least, MANY, nil] if sizes.any? { _1[1].nil? }
+
+      top = sizes.map(&:last).max
+      return [least, kw || ds.empty? || miscounted?(n) ? top : top + 2, nil] unless ds.size == 1 && !builtin && n.receiver.nil? && !keywords?(ds[0]) && owner_class(ds[0]).nil? && unconditional?(ds[0])
+
+      min, max = sizes[0]
+      [0, max, min == max ? max.to_s : "#{min}..#{max}"]
+    end
+
+    def builtin_sizes(n)
+      return [0, FEW] unless n.is_a?(Prism::CallNode)
+
+      found = n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) ? NEW_LIMITS[n.receiver.name] : LIMITS[n.name]
+      found || [0, VARIADIC.include?(n.name) ? MANY : FEW]
+    end
+
+    # def が受け取る引数の数の、下限と上限（`*r` があれば nil）
+    def takes(d)
+      p = d.parameters or return [0, 0]
+      min = p.requireds.size + p.posts.size
+      [min, p.rest.nil? ? min + p.optionals.size : nil]
+    end
+
+    def receiver_text(n) = n.is_a?(Prism::CallNode) && n.receiver ? text(n.receiver) : nil
+
+    def fixed_receiver?(r) = constant?(r) || r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)
+
+    # 代入し直さない `*xs` の引数だけなら、その名前。中身はいつも配列
+    def rest_name(middle)
+      return nil unless middle.size == 1 && middle[0].expression.is_a?(Prism::LocalVariableReadNode)
+
+      v = middle[0].expression
+      d = enclosing(v, Prism::DefNode)
+      ps = d&.parameters or return nil
+      param = [ps.rest, *ps.requireds].compact.find { |x| x.respond_to?(:name) && x.name == v.name }
+      return nil unless param.is_a?(Prism::RestParameterNode) || (param && @counter.lists[[owner_class(d)&.name, d.name, v.name]])
+      return nil if descendants(d).any? { |x| x.respond_to?(:name) && x.name == v.name && x.class.name.match?(/LocalVariable(?!Read)|Parameter/) && !x.equal?(param) }
+
+      v.name.to_s
+    end
+
+    # `&(…)` の式は、引数を読んだ後に動く
+    def blocks_write?(n)
+      b = n.is_a?(Prism::YieldNode) ? nil : n.block
+      b.is_a?(Prism::BlockArgumentNode) && !(b.expression.nil? || read_only?(b.expression))
+    end
+
+    # args を並べた、`*` のない呼び出し
+    def bare_call(n, recv, args, kw, block)
+      list = args + (kw ? [text(kw)] : [])
+      return "yield(#{list.join(", ")})" if n.is_a?(Prism::YieldNode)
+
+      unless block.nil?
+        n.block.is_a?(Prism::BlockArgumentNode) ? list << block : body = " #{block}"
+      end
+      return "super(#{list.join(", ")})#{body}" if n.is_a?(Prism::SuperNode)
+
+      if n.name == :[] && n.opening == "["
+        return "#{recv}[#{list.join(", ")}]"
+      elsif !n.name.match?(/\A[A-Za-z_]\w*[?!]?\z/)
+        return "(#{recv} #{n.name} #{list[0]})" if list.size == 1 && CallPass::BINARY.include?(n.name) && block.nil?
+        return "#{PREFIX}out_of_model(\"a call of #{n.name} with #{list.size} arguments\")" if CallPass::BINARY.include?(n.name)
+      end
+      "#{"#{recv}." if recv}#{n.name}(#{list.join(", ")})#{body}"
+    end
+  end
+  # `when *xs` を持つ case と、`case` の後に何も書かない case を、if にする。
+  # `when A, *xs` は、書いた順に `A === v`、xs の中身の `x === v` を調べる
+  class CasePass < Pass
+    private
+
+    def plan
+      # 組み込みの値の `x === v` は、このファイルが定義した `==` を呼ぶことがある
+      own = own_to_a? || helpers_redefined? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) } || code.match?(/\binclude Comparable\b/n)
+      @nodes.grep(Prism::CaseNode).each do |c|
+        cs = c.conditions.flat_map(&:conditions)
+        splat = cs.any?(Prism::SplatNode)
+        next unless c.predicate.nil? || splat
+        next if heredocs_in?(c.predicate || c.conditions[0].conditions[0]) || cs.any? { heredocs_in?(_1) } || (own && splat)
+
+        t = c.predicate && !read_only?(c.predicate) ? temp : nil
+        c.conditions.each_with_index { |w, i| @edits[w] = -> { when_text(c, w, i, t) } }
+        @edits[c] = -> { "(#{"#{t} = (#{text(c.predicate)}); " if t}#{render(c.predicate ? c.predicate.location.end_offset : c.case_keyword_loc.end_offset, c.location.end_offset, [*c.conditions, c.else_clause].compact)})" }
+      end
+    end
+
+    def when_text(c, w, i, t)
+      v = t || (c.predicate && text(c.predicate))
+      tests = w.conditions.map do |e|
+        unless e.is_a?(Prism::SplatNode)
+          left = constant?(e) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode) ? text(e) : "(#{text(e)})"
+          next v ? "(#{left} === #{v})" : left
+        end
+
+        x = temp
+        "Array(#{text(e.expression)}).any? { |#{x}| #{"#{x} === #{v}" if v}#{x unless v} }"
+      end
+      last = w.conditions.last.location.end_offset
+      gap = "\n" * @src.byteslice(w.location.start_offset, last - w.location.start_offset).count("\n")
+      "#{i.zero? ? "if" : "elsif"} #{tests.join(" || ")}".b + (gap.empty? ? "" : " #{"then" unless w.then_keyword_loc}#{gap}") + render(last, w.location.end_offset, [w.statements].compact)
+    end
+  end
+  # 受け取ったブロックを組み込みのメソッドに渡す `xs.map(&b)` を、`(b.nil? ? xs.map : xs.map { |x| b.call(x) })` にする。
+  # 意味論は、Proc を渡せる組み込みのメソッドが限られる。ブロックに渡る値の数がいつも同じメソッドだけをブロックに直し、ほかは `&b` のまま残す
+  class BlockPass < Pass
+    # どの組み込みのクラスでも、ブロックに値を1つ渡すもの（Hash の select・reject などは2つ渡す）と、2つ渡すもの
+    ONE = %i[each map collect flat_map collect_concat map! collect! times upto downto step reverse_each each_char each_line each_byte each_key each_value sort_by sort_by! group_by partition find detect
+             find_index index rindex rfind filter_map take_while drop_while min_by max_by sum count any? all? none? one? each_entry transform_values transform_keys each_index uniq].freeze
+    TWO = %i[each_with_index inject reduce sort max min].freeze
+    # 渡すブロックがなければ `&b` を外してよいだけのもの
+    OTHERS = %i[first last size length include? member? key? has_key? value? key insert push append unshift prepend concat slice values_at at split chars bytes lines chomp strip center ljust rjust round floor ceil
+                entries to_a keys values join reverse rotate take drop delete delete_at sample shuffle compact flatten fetch dig product zip cycle select filter reject merge sub gsub scan match match? tr
+                squeeze upcase downcase capitalize swapcase start_with? end_with? divmod succ].freeze
+
+    private
+
+    def plan
+      # ファイルの each が、値をいくつ渡すか分からない
+      return if helpers_redefined? || code.match?(/\b(?:Enumerable|Enumerator|Comparable|binding|arity|parameters|lambda\?)(?!\w)/n)
+      # `xs.each_with_index.map(&b)` の b には、値が2つ渡る
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.nil? && %i[each_with_index with_index each_with_object with_object].include?(n.name) }
+
+      defs = @nodes.grep(Prism::DefNode).to_h { [_1.name, true] }
+      @nodes.grep(Prism::CallNode).each do |n|
+        next unless n.receiver && !n.safe_navigation? && (ONE + TWO + OTHERS).include?(n.name) && !defs[n.name] && !heredocs_in?(n) && (b = received_block(n))
+
+        @edits[n] = lambda do
+          args = n.arguments ? render(n.arguments.location.start_offset, n.arguments.location.end_offset, [n.arguments]) : ""
+          call = "#{text(n.receiver)}.#{n.name}"
+          with = if ONE.include?(n.name) then "(#{args}) { |#{x = temp}| #{b}.call(#{x}) }"
+                 elsif TWO.include?(n.name) then "(#{args}) { |#{x = temp}, #{y = temp}| #{b}.call(#{x}, #{y}) }"
+                 else "(#{[args, "&#{b}"].reject(&:empty?).join(", ")})"
+                 end
+          out = "(#{b}.nil? ? #{call}(#{args}) : #{call}#{with})"
+          out.include?("\n") || out.bytesize > SplatPass::LIMIT ? inner(n) : out
+        end
+      end
+    end
+
+    # 渡しているのが、受け取ったまま代入し直していない `&b` なら、その名前
+    def received_block(n)
+      v = n.block.is_a?(Prism::BlockArgumentNode) ? n.block.expression : nil
+      return nil unless v.is_a?(Prism::LocalVariableReadNode)
+
+      d = enclosing(n, Prism::DefNode)
+      return nil unless d&.parameters&.block&.name == v.name && descendants(d).none? { |x| x.respond_to?(:name) && x.name == v.name && x.class.name.match?(/LocalVariable(?!Read)|RequiredParameter/) }
+
+      v.name
+    end
+  end
+end
