@@ -1,0 +1,527 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # クラスに定義した演算子（`def +(o)`・`def [](i)`・`def ==(o)` など）と to_s を、ふつうの名前のメソッドと、それを呼ぶ関数に書き換える
+  # （docs/decisions/2026-12-23-library-rewrite.md）。
+  #
+  #   class V; def +(o) = V.new(@x + o.x); end     class V; def __sr_op_plus(o) = V.new(__sr_plus(@x, o.x)); end; def __sr_plus(…) = …
+  #   a + b                                        __sr_plus(a, b)
+  #
+  # 関数 `__sr_plus(r, a)` は、r が演算子を定義したクラスの値ならそのメソッドを、ほかなら元の演算子を呼ぶ。クラスの定義が全部すむまで何も動かない
+  # ファイルでは、最後のクラスの後に1回だけ定義する。そうでなければ、先頭に「元の演算子を呼ぶだけ」の版を置き、クラスの定義が終わるたびに、
+  # そのクラスを見る版に定義し直す（まだ定義していないクラスの名前を読まないように）。
+  #
+  # to_s は、式展開・puts・print・join・`&:to_s` も書き換える。書き換えないところ（`format` の `%s` など）で to_s を持つオブジェクトを文字列に
+  # しようとすると、意味論では Object#to_s（オブジェクトの番地が入る）になり、対象外で止まる。違う出力にはならない。
+  #
+  # 組み込みのメソッドが中で `==` を呼ぶところ（`Array#index` など）は文面に出ないので、そういう呼び出しのあるファイルでは `==` を書き換えない。
+  class OperatorPass < Pass
+    # 値を文字列にするところの関数（to_s の結果が String であることを確かめる）と、そこから呼ぶ関数
+    TEXTS = { text: [], show: %i[text], join: %i[text] }.freeze
+    # 演算子 => 足す名前の終わり。`===` は case・grep・rescue が中で呼ぶので入れない
+    NAMES = { :+ => "plus", :- => "minus", :* => "times", :/ => "divide", :% => "modulo", :** => "power", :<< => "shl", :>> => "shr",
+              :& => "and", :| => "or", :^ => "xor", :< => "lt", :<= => "le", :> => "gt", :>= => "ge", :== => "eq", :[] => "aref", :[]= => "aset",
+              :+@ => "uplus", :-@ => "uminus", :~ => "invert",
+              :to_s => "to_s" }.freeze
+    # `==` を書き換えられないとき、`!=` を自分で持つクラスは `==` の否定にならない
+    LEFT = %i[!= =~ === !].freeze
+    # 呼ぶメソッドの名前・あるメソッドの一覧・呼び出しの並びを見せるもの
+    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|coerce|Module\.new|Class\.new)(?!\w)/n
+    # 組み込みのメソッドのうち、中で演算子を呼ぶもの（算術は合計と範囲の歩幅、`<`・`>` は比べた結果の符号）
+    INSIDE = { %i[+ - * / %] => %i[sum step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
+    # 引数か要素を `==` で比べる組み込みのメソッド
+    EQUALITY = %i[index find_index rindex delete assoc rassoc key value? has_value? === grep grep_v chunk <=> to_ary].freeze
+    EQUALITY_ARG = %i[count any? all? none? one? sum].freeze
+
+    private
+
+    def plan
+      defs = @nodes.grep(Prism::DefNode).select { NAMES.key?(_1.name) }
+      return if defs.empty?
+
+      plan_operators(defs)
+    rescue GiveUp
+      @edits.clear
+    end
+
+    def plan_operators(defs)
+      raise GiveUp if code.match?(REFLECTION)
+
+      # 読み込んだライブラリや、別名をつけた組み込みのクラスの中の呼び出しは見えない
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == n.name } }
+
+      raise GiveUp if defs.any? { |d| d.name == :to_s && (singleton_def?(d) || d.parameters) }
+
+      own = defs.group_by { |d| singleton_def?(d) ? :singleton : :instance }
+      @single = (own[:singleton] || []).group_by { |d| owner_name(d) }.transform_values { |ds| ds.map(&:name) }
+      @owners = {}
+      (own[:instance] || []).each { |d| (@owners[d.name] ||= []) << owner(d) }
+      @owners.each_value(&:uniq!)
+      defs.each { |d| rename(d) }
+      names = defs.map(&:name).uniq
+      @nodes.each { |n| alias_owner(n) } if @owners.key?(:to_s)
+      check_to_s if @owners.key?(:to_s)
+      check_symbols(names)
+      check_builtins
+      check_equality if @owners.key?(:==)
+      check_class_values
+      @helpers = {}
+      @nodes.each { |n| text_call(n) if n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) || (n.is_a?(Prism::CallNode) && !%i[puts print].include?(n.name)) } if @owners.key?(:to_s)
+      @nodes.each { |n| call(n) unless @edits[n] }
+      # puts・print の引数は、ほかの書き換えのあとで包む
+      @nodes.each { |n| text_call(n) if n.is_a?(Prism::CallNode) && %i[puts print].include?(n.name) } if @owners.key?(:to_s)
+      place_helpers
+      # ヒアドキュメントの中身は、それを引数にとる式を書き換えると、書き換えられない
+      raise GiveUp if @nodes.any? { |h| heredoc?(h) && descendants(h).drop(1).any? { @edits[_1] } && edited_above?(h) }
+    end
+
+    def edited_above?(n)
+      n = @parent[n] while n && !@edits[n]
+      !n.nil? && !@heads.include?(n)
+    end
+
+    # `alias to_s name`・`alias_method :to_s, :name` も to_s を作る
+    def alias_owner(n)
+      new = n.is_a?(Prism::AliasMethodNode) ? n.new_name : (n.is_a?(Prism::CallNode) && n.name == :alias_method ? n.arguments&.arguments&.first : nil)
+      raise GiveUp if new.is_a?(Prism::SymbolNode) && new.unescaped == "to_s" && !@owners[:to_s].include?(@parent[@parent[n]])
+    end
+
+    # 例外の message は to_s を呼ぶ。Struct・Data の to_s は番地を出さないので、書き換えない場所があると違う出力になる
+    def check_to_s
+      # 文字列か配列への変換が先に試される。書き出しを自分で定義していると、渡る値が変わる
+      raise GiveUp if code.match?(/\b(?:to_ary|to_str)\b|\$(?:stdout|stderr|,|;)|\bdef (?:self\.)?(?:write|print|puts|join)\b|\b(?:sys|p)?write(?:_nonblock)?\b/n)
+      @owners[:to_s].each do |o|
+        raise GiveUp if ancestors_of(o).any? { |c| CORE_ERRORS.include?(c) }
+
+        generated = o.is_a?(Prism::ConstantWriteNode) || (o.is_a?(Prism::ClassNode) && o.superclass.is_a?(Prism::CallNode)) || o.is_a?(Prism::ModuleNode)
+        raise GiveUp if generated && code.match?(/\b(?:format|sprintf|printf|String\(|StringIO|raise|warn|write|\$stdout|\$stderr|STDOUT|inject|reduce)|%/n)
+      end
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :to_s && n.safe_navigation? }
+    end
+
+    # このファイルのクラスの親をたどった名前
+    def ancestors_of(stmt)
+      out = []
+      while stmt.is_a?(Prism::ClassNode) && stmt.superclass.is_a?(Prism::ConstantReadNode) && !out.include?(stmt.superclass.name)
+        out << stmt.superclass.name
+        stmt = @nodes.find { |c| c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && c.name == out.last }
+      end
+      out
+    end
+
+    def harmless_require?(n)
+      a = n.arguments&.arguments&.first
+      n.name == :require && a.is_a?(Prism::StringNode) && %w[set stringio].include?(a.unescaped)
+    end
+
+    # 演算子を持つクラス・モジュールの、トップレベルの文
+    def owner(d)
+      c = @parent[@parent[d]]
+      raise GiveUp unless c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::BlockNode)
+
+      stmt = c.is_a?(Prism::BlockNode) ? @parent[@parent[c]] : c
+      raise GiveUp if c.is_a?(Prism::BlockNode) && !(stmt.is_a?(Prism::ConstantWriteNode) && struct_block?(stmt.value))
+      raise GiveUp unless @parent[@parent[stmt]].is_a?(Prism::ProgramNode)
+
+      name = c.is_a?(Prism::BlockNode) ? stmt.name : (c.constant_path.is_a?(Prism::ConstantReadNode) ? c.constant_path.name : raise(GiveUp))
+      raise GiveUp if CORE_NAMES.include?(name) || private_before?(d)
+      raise GiveUp if c.is_a?(Prism::ClassNode) && c.superclass && !own_superclass?(c.superclass)
+      # 本体の中で動く式は、関数がこのクラスを見る前に動く
+      raise GiveUp if descendants(c).any? { |x| x.is_a?(Prism::CallNode) && NAMES.key?(x.name) && enclosing(x, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode).equal?(c) && !literal?(x.receiver) }
+
+      stmt
+    end
+
+    # 組み込みのクラスを継承していれば、元の演算子は組み込みのクラスのもの
+    def own_superclass?(s)
+      return struct_block?(s) if s.is_a?(Prism::CallNode)
+
+      s.is_a?(Prism::ConstantReadNode) && (!CORE_NAMES.include?(s.name) || s.name == :Object || CORE_ERRORS.include?(s.name))
+    end
+
+    # 名前を実行時に決めて呼ぶ書き方と、組み込みの操作が中で演算子を呼ぶ書き方がないこと
+    def check_builtins
+      called = @nodes.grep(Prism::CallNode).map(&:name)
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && LEFT.include?(n.name) } && @owners.key?(:==)
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send method].include?(n.name) && !n.arguments&.arguments&.first.is_a?(Prism::SymbolNode) }
+
+      INSIDE.each do |ops, names|
+        used = names.select { |m| m == :% ? range_step? : called.include?(m) }
+        used -= %i[inject reduce] unless @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[inject reduce].include?(n.name) && n.block.nil? }
+        raise GiveUp if used.any? && ops.any? { @owners.key?(_1) }
+      end
+    end
+
+    def range_step? = @nodes.any? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) } && code.include?("%")
+
+    # `def self.[]` を持つクラスの値を、名前で書いた受け手のほかに使わない
+    def check_class_values
+      return if @single.empty?
+
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::ConstantReadNode) && @single.key?(n.name)
+
+        up = @parent[n]
+        plain = (up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ClassNode) && up.constant_path.equal?(n)) || (up.is_a?(Prism::ModuleNode))
+        raise GiveUp unless plain
+      end
+      # クラスの本体の `self` と、`self[…]`・`self.class[…]`
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && NAMES.key?(n.name) && class_self?(n.receiver) }
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::IndexOrWriteNode) || n.is_a?(Prism::IndexAndWriteNode) || n.is_a?(Prism::IndexOperatorWriteNode)) && n.receiver.is_a?(Prism::ConstantReadNode) && @single.key?(n.receiver.name) }
+    end
+
+    def class_self?(r)
+      return true if r.is_a?(Prism::CallNode) && r.name == :class
+      return false unless r.is_a?(Prism::SelfNode)
+
+      d = enclosing(r, Prism::DefNode)
+      d.nil? || singleton_def?(d)
+    end
+
+    def struct_block?(v)
+      v.is_a?(Prism::CallNode) && v.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[v.name] == v.receiver.name
+    end
+
+    def private_before?(d)
+      @parent[d].body.any? { |s| s.location.start_offset < d.location.start_offset && s.is_a?(Prism::CallNode) && %i[private protected].include?(s.name) && s.arguments.nil? } ||
+        @nodes.any? { |s| s.is_a?(Prism::CallNode) && %i[private protected module_function].include?(s.name) && s.arguments && descendants(s).include?(d) }
+    end
+
+    # `def self.[]` を持つクラスの名前
+    def owner_name(d)
+      c = d.receiver ? @parent[@parent[d]] : @parent[@parent[@parent[@parent[d]]]]
+      raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.constant_path.name)
+      raise GiveUp if inherited?(c.constant_path.name)
+
+      c.constant_path.name
+    end
+
+    def op_name(op) = "#{PREFIX}op_#{NAMES[op]}"
+
+    def rename(d)
+      if descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+        # 親も同じ演算子を書き換える
+        raise GiveUp if singleton_def?(d) || (ancestors_of(owner(d)) & (@owners[d.name] || []).filter_map { _1.name if _1.is_a?(Prism::ClassNode) }).empty?
+      end
+
+      at = d.name_loc
+      @edits[d] = lambda do
+        @src.byteslice(d.location.start_offset, at.start_offset - d.location.start_offset) + op_name(d.name).b +
+          # `def -@` の `@` は名前に入る
+          render(at.end_offset, d.location.end_offset, [d.parameters, d.body].compact)
+      end
+    end
+
+    # 演算子の名前の Symbol・文字列は、alias の中にだけ書ける
+    def check_symbols(names)
+      @nodes.each do |n|
+        next unless (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && names.any? { _1.to_s.b == n.unescaped.b }
+
+        up = @parent[n]
+        next if n.unescaped == "to_s" && up.is_a?(Prism::BlockArgumentNode)
+        # `%i[…].include?(x)` の要素は比べられるだけで、呼び出しに使われない
+        next if up.is_a?(Prism::ArrayNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.name == :include? && c.receiver.equal?(up)
+
+        up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
+        if up.is_a?(Prism::AliasMethodNode) || (up.is_a?(Prism::CallNode) && up.name == :alias_method && up.receiver.nil?)
+          # 写す元の演算子が、同じ本体で前に定義したものであること
+          raise GiveUp unless @parent[up].body.any? { |s| s.is_a?(Prism::DefNode) && s.name.to_s == n.unescaped && s.location.start_offset < up.location.start_offset }
+        end
+        if up.is_a?(Prism::AliasMethodNode)
+          @edits[n] = -> { op_name(n.unescaped.to_sym) }
+        elsif up.is_a?(Prism::CallNode) && up.name == :alias_method && up.receiver.nil?
+          @edits[n] = -> { ":#{op_name(n.unescaped.to_sym)}" }
+        elsif n.is_a?(Prism::SymbolNode) || (up.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to? inject reduce].include?(up.name))
+          raise GiveUp
+        end
+      end
+    end
+
+    # 組み込みの操作が中で `==` を呼ぶ書き方がないこと
+    def check_equality
+      raise GiveUp if code.match?(/\b(?:Struct|Data|Set)\b|\beql\?|\bto_ary\b/n)
+      # Hash どうしの `<=` などは値を `==` で比べる
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[< <= > >=].include?(n.name) && !literal?(n.receiver) && !literal?(n.arguments.arguments[0]) } && hashes?
+
+      @nodes.each do |n|
+        case n
+        when Prism::CallNode
+          next if library?(n)
+
+          raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
+        when Prism::WhenNode
+          raise GiveUp unless n.conditions.all? { |c| literal?(c) || c.is_a?(Prism::ConstantReadNode) || c.is_a?(Prism::RangeNode) || c.is_a?(Prism::RegularExpressionNode) }
+        when Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode then raise GiveUp
+        end
+      end
+    end
+
+    # Hash の値がありうるか
+    def hashes?
+      code.match?(/\b(?:Hash|to_h|group_by|tally|tally_by|named_captures|parse|load|ENV)\b/n) || @nodes.any? { |n| [Prism::HashNode, Prism::KeywordHashNode, Prism::KeywordRestParameterNode].any? { |c| n.is_a?(c) } }
+    end
+
+    # ライブラリの定義（harness/library_sources/）の中か。そこでの `==` などは、値の `==` を呼ばないことを書くときに確かめてある
+    def library?(n)
+      n = @parent[n] until n.nil? || ((n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && LibraryPass::CLASS_OF.value?(n.name))
+      !n.nil?
+    end
+
+    LITERALS = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].freeze
+
+    def literal?(n) = LITERALS.any? { n.is_a?(_1) }
+
+    # `C`・`C::D` のうち、このファイルか組み込みのクラス・モジュール
+    def module_constant?(n)
+      return false unless n.is_a?(Prism::ConstantReadNode)
+
+      CORE_NAMES.include?(n.name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == n.name } ||
+        @nodes.any? { |c| c.is_a?(Prism::ConstantWriteNode) && c.name == n.name && struct_block?(c.value) }
+    end
+
+    # to_s を呼ぶところ
+    def text_call(n)
+      case n
+      when Prism::EmbeddedVariableNode
+        helper(:text, 0)
+        @edits[n] = -> { "\#{#{PREFIX}text(#{n.variable.slice})}" }
+      when Prism::EmbeddedStatementsNode
+        body = n.statements&.body.to_a
+        return if body.empty? || (body.size == 1 && literal?(body[0]))
+
+        helper(:text, 0)
+        one = body.size == 1 && !command?(body[0])
+        @edits[n] = lambda do
+          t = render(n.opening_loc.end_offset, n.closing_loc.start_offset, [n.statements])
+          "\#{#{PREFIX}text(#{one ? t : "(#{t})"})}".b
+        end
+      when Prism::CallNode
+        as = n.arguments&.arguments.to_a
+        if %i[puts print].include?(n.name) && n.receiver.nil? && as.any? && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || heredocs_in?(a) }
+          name = n.name == :puts ? :show : :text
+          helper(name, 0)
+          as.each { |a| wrap(a) { |t| "#{PREFIX}#{name}(#{t})" } unless literal?(a) || (a.is_a?(Prism::CallNode) && a.name == :to_s) }
+        elsif n.name == :join && n.receiver && as.size <= 1 && n.block.nil? && !n.safe_navigation? && as.none?(Prism::SplatNode) && !heredocs_in?(n)
+          helper(:join, 0)
+          @edits[n] = -> { "#{PREFIX}join(#{[text(n.receiver), as[0] ? text(as[0]) : "nil"].join(", ")})" }
+        elsif n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && n.block.expression.unescaped == "to_s"
+          raise GiveUp if heredocs_in?(n)
+
+          helper(:to_s, 0)
+          t = temp
+          @edits[n] = lambda do
+            head = @src.byteslice(n.message_loc.start_offset, n.message_loc.length)
+            "#{"#{text(n.receiver)}#{n.call_operator}" if n.receiver}#{head}#{"(#{list(n)})" if n.arguments} { |#{t}| #{PREFIX}to_s(#{t}) }"
+          end
+        elsif n.name == :to_s && as.empty? && n.block.nil? && !(n.receiver && (literal?(n.receiver) || module_constant?(n.receiver)))
+          raise GiveUp if heredocs_in?(n)
+
+          helper(:to_s, 0)
+          @edits[n] = -> { "#{PREFIX}to_s(#{n.receiver ? text(n.receiver) : "self"})" }
+        end
+      end
+    end
+
+    # 引数 a を、書き換えた後の文面を引数にした式で置き換える
+    def wrap(a)
+      before = @edits[a]
+      @edits[a] = lambda do
+        t = before ? instance_exec(&before) : inner(a)
+        # `puts f x`・`puts not(x)` のように、括弧のない引数を持つもの
+        yield(!before && (command?(a) || a.is_a?(Prism::AndNode) || a.is_a?(Prism::OrNode)) ? "(#{t})" : t)
+      end
+    end
+
+    def call(n)
+      return if @edits[n]
+
+      case n
+      when Prism::CallNode
+        return if n.receiver.nil?
+
+        if module_constant?(n.receiver)
+          return unless @single[n.receiver.name]&.include?(n.name)
+
+          plain_arguments(n)
+          @edits[n] = -> { "#{text(n.receiver)}.#{op_name(n.name)}(#{list(n)})#{" #{text(n.block)}" if n.block}" }
+        elsif n.name == :!= && @owners.key?(:==)
+          equality(n, "!")
+        elsif n.name == :== && @owners.key?(:==)
+          equality(n, "")
+        elsif %i[include? member?].include?(n.name) && @owners.key?(:==)
+          helper(:include, 1)
+          plain_arguments(n)
+          raise GiveUp unless n.arguments&.arguments&.size == 1
+
+          @edits[n] = -> { "#{PREFIX}include(#{[text(n.receiver), list(n)].join(", ")})" }
+        elsif @owners.key?(n.name) && n.name != :to_s && !literal?(n.receiver)
+          plain_arguments(n)
+          raise GiveUp if n.block
+
+          helper(n.name, n.arguments&.arguments.to_a.size)
+          @edits[n] = -> { "#{helper_name(n.name, n.arguments&.arguments.to_a.size)}(#{[text(n.receiver), *(list(n) if n.arguments)].join(", ")})" }
+        end
+      when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode
+        return unless @owners.key?(n.binary_operator)
+
+        helper(n.binary_operator, 1)
+        @edits[n] = -> { "#{n.name} = #{helper_name(n.binary_operator, 1)}(#{n.name}, #{text(n.value)})" }
+      when Prism::CallOperatorWriteNode
+        return unless @owners.key?(n.binary_operator)
+        # OperandPass が残すのは、受け手が2回読んでも同じもの
+        raise GiveUp if n.safe_navigation? || n.receiver.nil?
+
+        helper(n.binary_operator, 1)
+        @edits[n] = -> { "#{text(n.receiver)}.#{n.read_name} = #{helper_name(n.binary_operator, 1)}(#{text(n.receiver)}.#{n.read_name}, #{text(n.value)})" }
+      when Prism::IndexOperatorWriteNode
+        return unless [n.binary_operator, :[], :[]=].any? { @owners.key?(_1) }
+        as = n.arguments&.arguments.to_a
+        raise GiveUp unless n.receiver && as.size == 1 && !n.safe_navigation? && n.block.nil?
+
+        @edits[n] = lambda do
+          r, i = text(n.receiver), text(as[0])
+          read = apply(:[], [r, i]) { "#{r}[#{i}]" }
+          value = apply(n.binary_operator, [read, text(n.value)]) { "#{read} #{n.binary_operator} (#{text(n.value)})" }
+          apply(:[]=, [r, i, value]) { "#{r}[#{i}] = #{value}" }
+        end
+        helper(:[], 1) if @owners.key?(:[])
+        helper(:[]=, 2) if @owners.key?(:[]=)
+        helper(n.binary_operator, 1) if @owners.key?(n.binary_operator)
+      when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode
+        raise GiveUp if @owners.key?(:[]) || @owners.key?(:[]=)
+      when Prism::ClassVariableOperatorWriteNode, Prism::ConstantOperatorWriteNode
+        raise GiveUp if @owners.key?(n.binary_operator)
+      end
+    end
+
+    def apply(op, args) = @owners.key?(op) ? "#{helper_name(op, args.size - 1)}(#{args.join(", ")})" : yield
+
+    def equality(n, bang)
+      raise GiveUp if n.safe_navigation?
+      # nil・true・文字列・Symbol の `==` は、右辺のメソッドを呼ばない
+      return if literal?(n.receiver) && !n.receiver.is_a?(Prism::IntegerNode) && !n.receiver.is_a?(Prism::FloatNode)
+
+      plain_arguments(n)
+      helper(:==, 1)
+      @edits[n] = -> { "#{bang}#{helper_name(:==, 1)}(#{text(n.receiver)}, #{list(n)})" }
+    end
+
+    def plain_arguments(n)
+      raise GiveUp if n.safe_navigation? || n.block.is_a?(Prism::BlockArgumentNode)
+      raise GiveUp if n.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+      raise GiveUp if heredocs_in?(n)
+    end
+
+    def list(n) = n.arguments&.arguments.to_a.map { |a| argument_text(a) }.join(", ")
+
+    # 引数の並びに書くと意味が変わる `a = b rescue c` などは括弧に入れる
+    def argument_text(a)
+      t = text(a)
+      command?(a) ? "(#{t})" : t
+    end
+
+    def command?(a) = a.is_a?(Prism::CallNode) && a.arguments && a.opening_loc.nil? && a.name.match?(/\A[a-z_]/)
+
+    def helper_name(op, size) = "#{PREFIX}#{NAMES.fetch(op, op)}#{size if op == :[] && size != 1 || op == :[]= && size != 2}"
+
+    def helper(op, size)
+      @helpers[[op, size]] = true
+      helper(:==, 1) if op == :include && !@helpers[[:==, 1]]
+      TEXTS[op]&.each { |need| helper(need, 0) }
+    end
+
+    # 先頭に、元の演算子を呼ぶだけの版を、クラスの定義の後ろに、それまでのクラスを見る版を置く
+    def place_helpers
+      @heads = []
+      return if @helpers.empty?
+      return place_once if defines_only?(owners_of_helpers.last)
+
+      after = {}.compare_by_identity
+      @helpers.each_key do |op, size|
+        text = helper_text(op, size, [])
+        # 親が同じ演算子を持つクラスの値は、親を見れば呼べる
+        owners = own_operators(op).sort_by { _1.location.start_offset }
+        names = owners.map { owner_constant(_1) }
+        owners.each_with_index do |o, i|
+          seen = names.first(i + 1)
+          new = helper_text(op, size, seen.reject { |c| (ancestors_of(owners[names.index(c)]) & (seen - [c])).any? }.uniq)
+          (after[o] ||= []) << new unless new == text
+          text = new
+        end
+      end
+      # `require "stringio"` は、いちばん前になければ読めない
+      top = @root.statements.body.drop_while { |s| s.is_a?(Prism::CallNode) && s.name == :require }
+      head = @helpers.keys.map { |op, size| helper_text(op, size, []) }.join("; ")
+      @heads = after.keys | [top[0]]
+      @heads.each do |s|
+        before = @edits[s]
+        @edits[s] = lambda do
+          body = before ? instance_exec(&before) : inner(s)
+          "#{"#{head}; ".b if s.equal?(top[0])}#{body}#{"; #{after[s].join("; ")}".b if after[s]}".b
+        end
+      end
+    end
+
+    # 演算子を持つクラスの定義が全部すむまで何も動かなければ、関数はその後に1回だけ置く。同じ名前の def が2つあると、
+    # 評価器では動くが、証明に使う Lean のコードにできない
+    def place_once
+      last = owners_of_helpers.last
+      @heads = [last]
+      before = @edits[last]
+      defs = @helpers.keys.map { |op, size| helper_text(op, size, outermost_names(own_operators(op).map { owner_constant(_1) }.uniq)) }.join("; ")
+      @edits[last] = -> { "#{before ? instance_exec(&before) : inner(last)}; #{defs}".b }
+    end
+
+    def owners_of_helpers = @helpers.keys.flat_map { |op, _| own_operators(op) }.uniq(&:__id__).sort_by { _1.location.start_offset }
+
+    # 親も names に入っているクラスを除く（親の値かを見れば足りる）
+    def outermost_names(names)
+      names.reject { |c| (ancestors_of(@nodes.find { |n| n.is_a?(Prism::ClassNode) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == c }) & (names - [c])).any? }
+    end
+
+    def own_operators(op)
+      return @owners[:==] if op == :include
+
+      TEXTS.key?(op) ? @owners[:to_s] : @owners[op]
+    end
+
+    def owner_constant(o) = o.is_a?(Prism::ConstantWriteNode) ? o.name : o.constant_path.name
+
+    # owners は、演算子を持つクラスの名前
+    def helper_text(op, size, owners)
+      name = helper_name(op, size)
+      mine = owners.map { |c| "r.is_a?(#{c})" }.join(" || ")
+      case op
+      when :include then return "def #{name}(r, a) = r.is_a?(Array) ? r.any? { |v| #{helper_name(:==, 1)}(v, a) } : r.include?(a)"
+      when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| #{PREFIX}text(v) }.join(a) : r.join(a)"
+      when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
+      when :text
+        return "def #{name}(r) = r" if owners.empty?
+
+        return "def #{name}(r); return r unless #{mine}; s = r.#{op_name(:to_s)}; s.is_a?(String) ? s : #{PREFIX}out_of_model(\"a to_s that does not return a String\"); end"
+      end
+
+      args = %w[a b c d].first(size)
+      call = owners.empty? ? "" : "#{mine} ? r.#{op_name(op)}#{"(#{args.join(", ")})" unless args.empty?} : "
+      list = args.map { ", #{_1}" }.join
+      case op
+      when :== then "def #{name}(r, a) = #{call}#{equality_text(owners)}r == a"
+      when :[]= then "def #{name}(r#{list}); #{call}(r[#{args[0..-2].join(", ")}] = #{args.last}); #{args.last}; end"
+      when :[] then "def #{name}(r#{list}) = #{call}r[#{args.join(", ")}]"
+      when :to_s then "def #{name}(r) = #{call}r.to_s"
+      else "def #{name}(r#{list}) = #{call}#{size.zero? ? "#{op.to_s[0]}r" : "r #{op} a"}"
+      end
+    end
+
+    # 数の `==` は、右辺が数でなければ右辺の `==` に聞く。配列と Hash の `==` は、要素の `==` を呼ぶ
+    def equality_text(owners)
+      return "" if owners.empty?
+
+      eq = helper_name(:==, 1)
+      "r.is_a?(Numeric) && (#{owners.map { |c| "a.is_a?(#{c})" }.join(" || ")}) ? (a.#{op_name(:==)}(r) ? true : false) : " \
+        "r.is_a?(Array) && a.is_a?(Array) ? r.size == a.size && (0...r.size).all? { |i| #{eq}(r[i], a[i]) } : " \
+        "r.is_a?(Hash) && a.is_a?(Hash) ? r.size == a.size && r.keys.all? { |k| a.key?(k) && #{eq}(r.fetch(k), a.fetch(k)) } : "
+    end
+  end
+end
