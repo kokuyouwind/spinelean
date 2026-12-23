@@ -1902,6 +1902,11 @@ theorem updHeap_keyInfo {h : Heap} {w q : Nat} {fs : List (String × Value)} {n 
       (by simp [HeapObj.noMark]),
     keyInfo_append (by simp [HeapObj.noMark])]
 
+theorem updHeap_keyOk {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value}
+    (hgw : h[w]? = some (.fields fs)) (hgq : h[q]? = some (.arr ys)) (C : String) :
+    hashObjKeyOk (updHeap h w q fs n ys xs) C = hashObjKeyOk h C :=
+  congrArg Prod.fst (updHeap_keyInfo hgw hgq C)
+
 /-- `Watcher` の並びに通知しても、どのクラスの名前でも Hash のキーにできるか（`keyInfo`）は変わらない。 -/
 theorem watchersRun_keyInfo {A : Nat} {xs : List Value} (C : String) :
     ∀ (ws : List Nat) (h H' : Heap), watchersRun A xs h ws = some H' → keyInfo H' C = keyInfo h C := by
