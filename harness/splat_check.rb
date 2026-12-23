@@ -7,6 +7,9 @@
 #
 # いろいろな形の引数を持つメソッドと、`*xs` を混ぜた呼び出しを並べたプログラムを作り、書き換えの前と後を CRuby で動かして、
 # 出力が同じかを比べる。引数の式には、出力するもの・配列を書き換えるものを混ぜる。
+#
+# 4本に1本は、`==` を定義したクラスと Comparable を include したクラスのオブジェクトを、いろいろなパターンの `case` で調べるプログラム
+# （同じ CasePass の書き換え。docs/decisions/2026-12-24-case-when-equality.md）。
 
 require "optparse"
 require_relative "ast"
@@ -92,6 +95,42 @@ class SplatProgram
   end
 end
 
+# `==`・`<=>` は呼ばれるたびに出力するので、比べる順と回数も出力に出る
+class CaseProgram
+  HEAD = <<~RUBY
+    class Eq
+      def initialize(v) = @v = v
+      def ==(other) = (puts "Eq \#{@v.inspect} \#{other.inspect}"; @v == other)
+    end
+    class Down
+      def initialize(v) = @v = v
+      def ==(other) = (@v -= 1; puts "Down \#{@v} \#{other.inspect}"; @v == other)
+    end
+    class Cmp
+      include Comparable
+      def initialize(v) = @v = v
+      def <=>(other) = (puts "Cmp \#{@v} \#{other.inspect}"; other.is_a?(Integer) ? @v - other : nil)
+    end
+    def note(v) = (puts "note"; v)
+  RUBY
+  PATTERNS = ["0", "1", "2", "3", "-1", "1.0", "2.5", "\"a\"", ":a", "nil", "true", "false", "0..2", "1.5..", "\"a\"..\"c\"", "/a/", "Integer", "String", "Eq", "Cmp"].freeze
+  VALUES = ["1", "2.5", "\"a\"", ":a", "nil", "true", "7", "Eq.new(1)", "Eq.new(\"a\")", "Eq.new(2.5)", "Eq.new(nil)", "Eq.new(3)", "Down.new(3)", "Down.new(5)", "Cmp.new(0)", "Cmp.new(2)", "Cmp.new(9)"].freeze
+
+  def initialize(rng) = @rng = rng
+
+  def source
+    cases = Array.new(2) do |i|
+      arms = Array.new(1 + @rng.rand(4)) { |k| "  when #{Array.new(1 + @rng.rand(3)) { pick(PATTERNS) }.join(", ")} then #{pick(["x = #{k}", "puts #{k}", ":r#{k}"])}\n" }
+      "def c#{i}(x)\n  r = case #{pick(["x", "note(x)"])}\n#{arms.join}#{"  else :none\n" if @rng.rand < 0.7}  end\n  p r\nend\n"
+    end
+    HEAD + cases.join + Array.new(6) { "c#{@rng.rand(2)}(#{pick(VALUES)})\n" }.join
+  end
+
+  private
+
+  def pick(list) = list[@rng.rand(list.size)]
+end
+
 # 書き換えた後が読めるか（読めなければ、意味論では動かない）
 def readable?(source)
   SpinelAst.program(source, "splat")
@@ -102,9 +141,10 @@ end
 
 rng = Random.new(opts[:seed])
 changed = 0
+cases = 0
 cut = 0
 opts[:count].times do |i|
-  source = SplatProgram.new(rng).source
+  source = (i % 4 == 3 ? CaseProgram : SplatProgram).new(rng).source
   rewritten = SourceRewrite.apply(source)
   next if rewritten == source || !readable?(rewritten)
 
@@ -112,6 +152,7 @@ opts[:count].times do |i|
   next unless status == 0
 
   changed += 1
+  cases += 1 if i % 4 == 3
   after, status = output(rewritten)
   cut += 1 if status == 3
   next if status == 3 ? before.start_with?(after) : status == 0 && before == after
@@ -119,5 +160,5 @@ opts[:count].times do |i|
   puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後（終了ステータス #{status}）", after
   abort "splat-check: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"
 end
-abort "splat-check: 比べられたものがありません" if changed.zero?
-puts "splat-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本（途中で対象外になった #{cut} 本を含む）は全部同じ"
+abort "splat-check: 比べられたものがありません" if changed == cases || cases.zero?
+puts "splat-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本（`==` を呼ぶ case の #{cases} 本と、途中で対象外になった #{cut} 本を含む）は全部同じ"
