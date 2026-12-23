@@ -69,6 +69,7 @@ check-diff: input-check
 check-diff: complex-more-check
 check-diff: string-encoding-check
 check-diff: helper-check
+check-diff: body-check
 check-diff: unicode-norm-check
 .PHONY: check-static
 check-static: proofs
@@ -417,6 +418,11 @@ splat-check:
 .PHONY: helper-check
 helper-check:
 	$(CRUBY) harness/helper_check.rb
+
+# モジュールの本体の文の書き換え（harness/source_rewrite_bodies.rb）で、動く順と見えるメソッドが変わらないかの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-module-body.md）
+.PHONY: body-check
+body-check: $(LEAN_DEP)
+	$(CRUBY) harness/body_check.rb
 
 # ブロックと proc の引数の書き換え（harness/source_rewrite_procs.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: proc-check

@@ -78,6 +78,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── coverage_artifact.rb # docs/coverage/ の Markdown から対応状況の JSON を build/coverage-artifact/ に作る（make coverage-artifact。メンテナー用）
 │   ├── coverage_md.rb       # docs/coverage/ の Markdown を項目の並びに読み直す（coverage_artifact.rb と site.rb が使う）
 │   ├── ast_class_body.rb    # ast.rb の続き。クラスの本体の途中で動くコード（フック・本体の文）と、クラスの関数の継承・extend・super の読み方（信頼する基盤。docs/decisions/2026-12-23-class-hooks.md）
+│   ├── ast_regexp.rb        # ast.rb の続き。`Regexp.new` と式展開のある正規表現の読み方（信頼する基盤。docs/decisions/2026-12-24-module-body.md）
 │   ├── source_rewrite.rb    # 意味論の AST に形がない書き方（キーワード引数など）を、読む前に、同じに動く spinelean の Ruby の文面に書き換える（信頼する基盤。ast.rb が呼ぶ。docs/decisions/2026-12-23-source-rewrite.md）
 │   ├── source_rewrite_operators.rb / source_rewrite_libraries.rb # 上の続き。クラスが定義する演算子・to_s と、`require` するライブラリの書き換え（docs/decisions/2026-12-23-library-rewrite.md）
 │   ├── source_rewrite_namespaces.rb / source_rewrite_modules.rb # 上の続き。入れ子のクラス・モジュール、開き直し、モジュールの include・extend・module_function などの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
@@ -91,6 +92,9 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_forms.rb # 上の続き。`xs[i], xs[j] = …` などの多重代入、組み込みのメソッドの呼び出しをファイルに置いた定義の呼び出しにする形、`def C.f`、ブロックを渡す `C.new` の書き換え（docs/decisions/2026-12-24-helper-methods.md）
 │   ├── source_rewrite_dispatch.rb # 上の続き。`Hash.new { |h, k| … }`、`public_send`、`method(:f)` の書き換え（同上）
 │   ├── helper_check.rb      # 上の2つの書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の helper-check）
+│   ├── source_rewrite_bodies.rb # 上の続き。モジュールの本体に書いた文、クラス・モジュールの本体のローカル変数、`private_constant` の書き換え（docs/decisions/2026-12-24-module-body.md）
+│   ├── source_rewrite_values.rb # 上の続き。名前を見せる `Object.new` と、`Regexp` の関数の書き換え（同上。`Regexp.new` と式展開のある正規表現は ast_regexp.rb が読む）
+│   ├── body_check.rb        # モジュールの本体の文で動く順と見えるメソッドが変わらないかの、ランダムな差分テスト（CRuby と意味論。make check の body-check）
 │   ├── source_rewrite_procs.rb # 上の続き。ブロック・proc・lambda の必須でない引数・`*r`・分解・`&b`、`&b` を受け取るメソッドの `yield`、ブロックの中だけの変数の書き換え（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md）
 │   ├── source_rewrite_params.rb # 上の続き。クラスの関数と `C.new` の `&b`、`def` の後ろの必須の引数と分解する引数の書き換え（docs/decisions/2026-12-24-proc-keywords.md）
 │   ├── proc_check.rb        # 上の書き換えで引数の受け取り方・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の proc-check）

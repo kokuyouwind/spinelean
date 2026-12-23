@@ -13,9 +13,14 @@ require_relative "fresh_strings"
 #   LibraryPass    `require` するライブラリ（source_rewrite_libraries.rb）
 #   InputPass      標準入力と ENV（source_rewrite_input.rb）
 #   HookPass       `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
+#   BodyLocalPass  クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
+#   PrivateConstantPass `private_constant :K`（同上）
 #   NamespacePass  クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
+#   ModuleBodyPass モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
 #   SingletonPass  `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
-#   ReopenPass     同じファイルで開き直したクラス・モジュール（同上）
+#   ObjectPass     `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
+#   RegexpPass     `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（同上）
+#   ReopenPass     同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
 #   AccessorPass   `class << self` の中の attr_reader・attr_accessor
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
 #   YieldCallPass  `&b` を受け取るメソッドと proc の中の `yield`（source_rewrite_procs.rb）
@@ -1265,9 +1270,11 @@ require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_params"
+require_relative "source_rewrite_bodies"
+require_relative "source_rewrite_values"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
