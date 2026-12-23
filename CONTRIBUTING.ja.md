@@ -76,7 +76,7 @@ GitHub Actions のワークフローは、Lean のビルドと、Spinel の要�
 
 - 変更の記録は共有のファイルの末尾に足さず、新しいファイルに書く。`docs/trust-boundary/` の閉じた記録（`lemmas.md`・`statement-history.md`・`semantics.md`・`ast-history.md`）は変えない。
 - 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる。
-- `Makefile` の `.PHONY` は1行に1つ、`check-diff`・`check-static` の前提も1行に1つ。
+- `Makefile` の `.PHONY` は1行に1つ、`check-diff`・`check-static`・`check-multi` の前提も1行に1つ。
 - `lean/SpinelSem/*.lean` には、役割を書いた `/-! # 見出し -/` をつける。
 - 読み手が開けないページ（非公開の claude.ai のページなど）へのリンクを書かない。
 
