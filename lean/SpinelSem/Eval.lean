@@ -798,6 +798,8 @@ def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
   | .add, .str b => .ok (.str (a ++ b))
   | .add, .ref "String" _ => .error (strRefPure "String#+")
   | .add, .nil => .error (.exc "TypeError" "no implicit conversion of nil into String")
+  -- true・false は名前で書く（`convert_type_with_id` の `special_const_p`。クラスの名前ではない）
+  | .add, .bool b => .error (.exc "TypeError" s!"no implicit conversion of {b} into String")
   | .add, w => .error (.exc "TypeError" s!"no implicit conversion of {w.className} into String")
   | .sub, _ | .div, _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of String")
   -- `s * n`（n 回つなぐ。負なら ArgumentError。結果が 2^30 文字を超えるものは、CRuby が長さの上限で
@@ -5579,6 +5581,11 @@ def arrMutIfNames : List String := ["delete", "delete_at"]
 def hashMutNames : List String := ["[]=", "clear", "compact!", "compare_by_identity", "default=", "default_proc=", "delete", "merge!",
   "rehash", "replace", "shift", "store", "transform_keys!", "update"]
 
+/-- 長さが大きすぎる配列を作ろうとしたときの ArgumentError か。 -/
+def Error.isSizeTooBig : Error → Bool
+  | .exc "ArgumentError" "array size too big" _ => true
+  | _ => false
+
 /-- 凍結したもの（番地 `a`、値 `v`）へのブロックなしの組み込みのメソッド。`run` は、どれも凍結していないことにしたヒープで動かす
 同じメソッドの定義。`muts` の名前は、引数が正しい（`run` が正常に終わる）とき FrozenError。`ifs` の名前は `run` が書き換えたときだけ
 FrozenError。ほかの名前は `run` の結果で、書き換えていたら意味論の対象外（表の漏れを黙って通さない）。 -/
@@ -5593,7 +5600,9 @@ def frozenSendO (muts ifs : List String) (v : Value) (a : Nat) (f : String) (sam
       else if ifs.contains f then (.error (frozenErr st.heap v), st)
       else (.error (.outOfModel s!"{v.className}#{f} that modifies a frozen object"), st)
     | (.error e, _) =>
-      if muts.contains f || ifs.contains f then
+      -- `slice!(i, n)` の長さのあふれは凍結の検査（`rb_ary_modify_check`）の後に見つかるので、FrozenError が先
+      if f = "slice!" ∧ e.isSizeTooBig then (.error (frozenErr st.heap v), st)
+      else if muts.contains f || ifs.contains f then
         (.error (.outOfModel s!"{v.className}#{f} on a frozen object with arguments that do not modify it"), st)
       else (.error e, st)
   else (.error danglingError, st)
@@ -6214,7 +6223,11 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   | "slice!", [.int i, .int l] =>
     if !(inInt64 i && inInt64 l) then notLong
     else match arrSubRange len i l with
-      | some (j, k) => allocO "Array" (.arr ((xs.drop j).take k)) (put (xs.take j ++ xs.drop (j + k)))
+      | some (j, k) =>
+        -- CRuby の `ary_slice_bang_by_rb_ary_splice` は `pos + len` が long をあふれると長さを配列の端で切らず、
+        -- その長さの配列を作ろうとして ArgumentError（`slice`・`[]` は切る）
+        if j + k ≥ 2 ^ 63 then (.error (.exc "ArgumentError" "array size too big"), st)
+        else allocO "Array" (.arr ((xs.drop j).take k)) (put (xs.take j ++ xs.drop (j + k)))
       | none => (.ok .nil, st)
   | "pop", [.int n] =>
     if !inInt64 n then notLong
@@ -8782,6 +8795,52 @@ def enumrStrNextOkE : Expr :=
          (.seq (.ivarSet enumrSnap (.binop .add (.str "") (.ivar enumrRecv))) .nil)])
     .nil
 
+/-- 配列を回す Enumerator の `next` の回し直しで、最初に聞かれたときの配列の写しを `@%snap` に覚え、その後に配列が変わっていれば
+意味論の対象外にする（docs/decisions/2026-12-23-enumerator-next-result.md）。止めた値を後で使うもの（`reject` の結果など）と、
+始めに配列を写して回すもの（`combination` など）では、いまの配列を最初から回し直すと CRuby の Fiber と違う値になるため。
+終わったか、`peek` で覚えた値があれば回し直さないので調べない。 -/
+def enumrArrSnapE : Expr :=
+  .ite (.orOp (.ivar enumrDone) (.ivar enumrHasPeek)) .nil
+    (.ite (.ivar enumrSnap)
+      (.ite (.send .nil "%conv" [.str "%same_elems", .ivar enumrSnap, .ivar enumrRecv]) .nil
+        (outOfModelE "Enumerator#next on an Array modified after the first next (the result depends on the values already yielded)"))
+      (.seq (.ivarSet enumrSnap (.send (.ivar enumrRecv) "dup" [])) .nil))
+
+/-- 前の `next` のときの配列の長さを覚えるインスタンス変数。 -/
+def enumrSnapLen : String := "@%snap_len"
+
+/-- `enumrArrSnapE` の、`map` などを重ねた Enumerator の版。結果は渡した値の数だけで決まるので、前の `next` から配列が
+短くなっていなければよい（短くなっていなければ、いまの長さは渡した数以上）。 -/
+def enumrArrLenE : Expr :=
+  .ite (.orOp (.ivar enumrDone) (.ivar enumrHasPeek)) .nil
+    (.ite (.andOp (.ivar enumrSnapLen) (.binop .lt (.send (.ivar enumrRecv) "length" []) (.ivar enumrSnapLen)))
+      (outOfModelE "Enumerator#next on a nested map of an Array that got shorter after the first next")
+      (.seq (.ivarSet enumrSnapLen (.send (.ivar enumrRecv) "length" [])) .nil))
+
+/-- `%snap_ok(len)`: 元をたどった受け手が配列なら、`len` が真なら `enumrArrLenE`、偽なら `enumrArrSnapE` で調べる
+（Enumerator を受け手にした `map`・`reject` など）。 -/
+def enumrSnapOkE : Expr :=
+  .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%snap_ok" [.var cmpA])
+    (.ite (.isA (.ivar enumrRecv) "Array") (.ite (.var cmpA) enumrArrLenE enumrArrSnapE) .nil)
+
+/-- 配列の `map`・`collect`・`flat_map` の Enumerator の `next` の前に、配列が渡した数 `@%pos` より短くなっていれば、終わりにして
+`[nil] * @%pos` を StopIteration の `result` にする。CRuby の Fiber の `map` は、渡した値ごとにブロックの値（`next` では nil）を
+1つ集めているが、いまの配列を回し直すと残っている要素の分しか集まらない。
+位置が 0 のときは、これから始めるか、外側の Enumerator（`map.with_index` など。位置は外側が持つ）から聞かれているので、
+`enumrArrLenE` で調べる。 -/
+def enumrMapEndE : Expr :=
+  .ite (.binop .eq (.orOp (.ivar enumrPos) (.int 0)) (.int 0)) enumrArrLenE
+    (.ite (.orOp (.ivar enumrDone) (.ivar enumrHasPeek)) .nil
+      (.ite (.binop .lt (.send (.ivar enumrRecv) "length" []) (.ivar enumrPos))
+        (.seq (.ivarSet enumrResult (.binop .mul (.arr [.nil]) (.ivar enumrPos))) (.seq (.ivarSet enumrDone (.bool true)) .nil))
+        .nil))
+
+/-- 集めた結果が、渡した値の数（`map` など）か渡した値そのもの（`reject` など）で決まるメソッド。 -/
+def enumrCollectNames : List String := ["map", "collect", "flat_map"]
+def enumrKeepNames : List String := ["reject", "min_by", "max_by"]
+/-- 配列を始めに写してから回すメソッド。 -/
+def enumrCopyNames : List String := ["combination", "permutation", "repeated_combination", "repeated_permutation"]
+
 /-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く
 （自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外。ただし元をたどった受け手が書き換えられない値
 なら（`enumrRestartableE`）扱う）。
@@ -8793,20 +8852,23 @@ def enumrNextOkE : Expr :=
       (outOfModelE "Enumerator#next on an Enumerator over reverse_each of an Array (the outer Fiber restarts the inner one)")
       -- Enumerator を受け手にした `each_slice`・`each_cons`・`reverse_each` は、配列の `each_slice` などと同じく Fiber の中に
       -- 組み立てかけの塊（`reverse_each` は `to_a` した配列）を持つので、回し直すとそのときの配列と食い違いうる
-      (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"]]
+      (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"],
+          enumrCollectNames.map CasePat.sym, enumrKeepNames.map CasePat.sym]
         [.ite (.send (.ivar enumrRecv) "%restartable" []) .nil
           (outOfModelE "Enumerator#next on each_slice/each_cons/reverse_each of an Enumerator over an Array, a Hash or a String"),
+         .send (.ivar enumrRecv) "%snap_ok" [.bool true], .send (.ivar enumrRecv) "%snap_ok" [.bool false],
          .nil]))
     (.ite (.isA (.ivar enumrRecv) "Hash") (outOfModelE "Enumerator#next on a Hash (adding a key while a Fiber iterates it)")
       (.ite (.isA (.ivar enumrRecv) "Array")
         (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "%chunk_y",
-            CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y", CasePat.sym "reverse_each"]]
+            CasePat.sym "%chunk_while_y", CasePat.sym "%slice_when_y", CasePat.sym "reverse_each"],
+            enumrCollectNames.map CasePat.sym, (enumrKeepNames ++ enumrCopyNames).map CasePat.sym]
           -- 以前は配列の `reverse_each` の `next` を対象外にした（回し直すといまの長さから数え直す）。Fiber の添字を
           -- 覚えて回し直しの位置を合わせるようにした（`enumrRevSyncE`）。同じ組に置いたまま枝の中で分ける
           [.caseWhen (.ivar enumrMeth) [[CasePat.sym "reverse_each"]]
             [enumrRevSyncE,
              outOfModelE "Enumerator#next on each_slice/each_cons of an Array, or on chunk/chunk_while/slice_when with a stored block"],
-           .nil])
+           enumrMapEndE, enumrArrSnapE, .nil])
         -- StringIO は回し直すたびにいまの位置から読むので、覚えた番号の値とずれる（CRuby の Fiber は読みかけの位置から続ける。
         -- docs/decisions/2026-12-21-stringio-unget-enumerator.md）
         (.ite (.isA (.ivar enumrRecv) "StringIO")
@@ -8892,8 +8954,9 @@ def enumrRewindE : Expr :=
   .ite (.isA (.ivar enumrRecv) "StringIO")
     (outOfModelE "Enumerator#rewind over a StringIO (CRuby also rewinds the StringIO, Spinel does not)") <|
   .seq (.ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "rewind" [])
-    -- `enumrStrNextOkE` が覚えた中身を消す
-    (.ite (.isA (.ivar enumrRecv) "String") (.ivarSet enumrSnap .nil) .nil)) <|
+    -- `enumrStrNextOkE`・`enumrArrSnapE` が覚えた中身を消す
+    (.ite (.orOp (.isA (.ivar enumrRecv) "String") (.isA (.ivar enumrRecv) "Array"))
+      (.seq (.ivarSet enumrSnap .nil) (.ivarSet enumrSnapLen .nil)) .nil)) <|
   .seq (.ivarSet enumrFeedAt .nil) <|
   .seq (.ivarSet enumrPos (.int 0))
     (.seq (.ivarSet enumrHasPeek (.bool false)) (.seq (.ivarSet enumrPeek .nil) (.seq (.ivarSet enumrDone (.bool false)) .self)))
@@ -9203,6 +9266,7 @@ def enumrOwnMethods : Methods :=
   [enumrInitM,
    -- 外部イテレータ
    enumMethod "Enumerator" "%next_ok" [] [] enumrNextOkE,
+   enumMethod "Enumerator" "%snap_ok" [cmpA] [] enumrSnapOkE,
    enumMethod "Enumerator" "next" [] [] enumrNextE,
    enumMethod "Enumerator" "peek" [] [] enumrFetchE,
    enumMethod "Enumerator" "rewind" [] [] enumrRewindE,
@@ -13170,6 +13234,11 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     match (if frozenStrTie st.heap v w then none else sameObj? v w) with
     | some b => (.ok (.bool b), st)
     | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+  -- 2つの配列の要素が、同じ番地か同じ値か（`==` を呼ばず、`1` と `1.0`、`0.0` と `-0.0` も分ける。`enumrArrSnapE` が使う）
+  | "%conv", [.str "%same_elems", .ref "Array" a, .ref "Array" b] =>
+    match arrGet st.heap a, arrGet st.heap b with
+    | some xs, some ys => (.ok (.bool (decide (xs = ys))), st)
+    | _, _ => (.error danglingError, st)
   | "%conv", [.str "%array_size", .int n] =>
     if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
     else if n > 2 ^ 30 then (.error (.outOfModel "Array.new with a size larger than 2^30"), st)
