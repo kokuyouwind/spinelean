@@ -330,6 +330,30 @@ module SpinelAst
     @rewritten = false
   end
 
+  # docs/decisions/2026-12-23-argv-args.md: `program` が読んだ AST の、定数 ARGV の最初の値（空の配列。gvar_init が最初の
+  # 文に置く）を、引数の列 args にしたもの。ARGV を使わないプログラムはそのまま返す。
+  # `ARGV = …` は読まないので、AST にある定数 ARGV の代入は gvar_init のものだけ
+  def with_argv(prog, args)
+    elems = args.map do |a|
+      v = a.encode(Encoding::UTF_8)
+      raise ArgumentError, "argument is not valid UTF-8: #{a.inspect}" unless v.valid_encoding?
+      { t: "str", v: }
+    end
+    i = prog.index { _1[:t] == "expr" }
+    return prog unless i
+
+    prog.dup.tap { _1[i] = prog[i].merge(e: set_argv(prog[i][:e], elems)) }
+  end
+
+  # 式の先頭に並ぶ初期化（gvar_init）の中の、定数 ARGV の代入の右辺を替える
+  def set_argv(e, elems)
+    return e.merge(value: { t: "array", elems: }) if e[:t] == "const_set" && e[:name] == "ARGV"
+    return e unless e[:t] == "seq"
+
+    first = set_argv(e[:first], elems)
+    first.equal?(e[:first]) ? e.merge(second: set_argv(e[:second], elems)) : e.merge(first:)
+  end
+
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
   # 読めない文は飛ばして次を読む（1つの文の中では最初の1つだけ）。メッセージは Unsupported と同じ「理由 (line N)」の形
   def problems(source, path = "(source)")
@@ -534,7 +558,8 @@ module SpinelAst
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
     @const_names = const_writes(root).uniq
     @top_const_names = const_writes(root, modules: false).uniq
-    # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）
+    # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）。
+    # 引数を渡すときは with_argv が値を差し替える
     @uses_argv = find_nodes(root) { argv?(_1) }.any?
     [@const_names, @top_const_names].each { |names| names << "ARGV" } if @uses_argv
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
