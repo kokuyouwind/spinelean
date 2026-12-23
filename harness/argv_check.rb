@@ -2,10 +2,11 @@
 
 # ランダムな引数を渡して起動したときの ARGV（docs/decisions/2026-12-23-argv-args.md）の差分テスト。
 #
-# 引数の列（空文字列、空白・改行入り、`-` で始まるもの、日本語、数字に見えるもの）を作り、下の2つのプログラムを、CRuby・Spinel・
+# 引数の列（空文字列、空白・改行入り、`-` で始まるもの、日本語、数字に見えるもの）を作り、下の3つのプログラムを、CRuby・Spinel・
 # 意味論（引数は SpinelAst.with_argv で渡す）で動かして比べる。
 #   any  どんな文字列でもよいもの: 並び・長さ・中身と、shift で読み進めるオプションの処理
 #   nums 数字に見える文字列の to_i と合計。Spinel モードで RangeError になる大きさと、意味論が対象外にする `0d` の形は入れない
+#   frozen  引数の凍結: frozen?・書き換えたときの FrozenError とメッセージ・dup と +s・encoding（docs/decisions/2026-12-23-argv-frozen.md）
 #
 #   harness/argv_check.rb [--seed N] [--count N]
 
@@ -61,6 +62,29 @@ NUMS = <<~'RUBY'
   puts ARGV.empty? ? "none" : ARGV.map { |a| a.to_i }.max
 RUBY
 
+FROZEN = <<~'RUBY'
+  def try(s, n)
+    case n % 4
+    when 0 then s << "z"
+    when 1 then s.replace("b")
+    when 2 then s.concat("a", "b")
+    else s.insert(0, "x")
+    end
+    "changed"
+  rescue FrozenError => e
+    e.message
+  end
+
+  p ARGV.frozen?, ARGV.map { |a| a.frozen? }, ARGV.map { |a| a.encoding }
+  ARGV.each_with_index do |a, i|
+    b = a.dup
+    puts try(a, i), try(b, i), try(+a, i)
+    p a, b, b.frozen?, a == b, a.size, a.reverse, a + "!"
+  end
+  ARGV << "last".dup
+  puts ARGV.uniq.sort.inspect, ARGV.join("|") # 中身が同じ別々の String の sort は意味論の対象外
+RUBY
+
 rng = Random.new(seed)
 WORDS = ["", " ", "a b", "a\nb", "\t", "-x", "-", "--", "--help", "--name=あ", "-5", "日本語", "é", "😀", "\"", "'", "\\", "\#{1}", "$x", "*", "0", "nil",
          "\u0001", "ａ"].freeze
@@ -73,11 +97,11 @@ build = File.join(ROOT, "build", "argv_check")
 FileUtils.mkdir_p(build)
 bad = 0
 runs = 0
-{ "any" => [ANY, any], "nums" => [NUMS, num] }.each do |name, (src, gen)|
+{ "any" => [ANY, any], "nums" => [NUMS, num], "frozen" => [FROZEN, any] }.each do |name, (src, gen)|
   path = File.join(build, "#{name}.rb")
   File.write(path, src)
   prog = SpinelAst.program(src, path)
-  lists = [[], *Array.new(count / 2 - 1) { Array.new(rng.rand(1..5)) { gen.call } }].uniq
+  lists = [[], *Array.new(count / 3 - 1) { Array.new(rng.rand(1..5)) { gen.call } }].uniq
   lists.each do |list|
     json = JSON.generate(SpinelAst.with_argv(prog, list))
     cruby = run_cruby(path, args: list, timeout: 60)

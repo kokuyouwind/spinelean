@@ -179,7 +179,7 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 - `ArgsOk m args`: 引数の列についての前提。Spinel モードで、読んだ整数が int64 に収まることなど。要らなければ `True`。
 - `argsOutput m args`: 引数の列から決まる全体の結果。Ruby のコードを見なくても読める形で書く。
-- `program_output_args`: 任意の引数での全体の出力。`program_output_of_top` のあと、`denote_argvSet_seq` で `ARGV` を置く文を進め、`ARGV` の参照は `denote_argv`、`ARGV.size` などは `denote_argv_send` で計算する（`lean/SpinelSem/ArgvLemmas.lean`）。
+- `program_output_args`: 任意の引数での全体の出力。`program_output_of_top` のあと、`denote_argvSet_seq` で `ARGV` を置く文を進め、`ARGV` の参照は `denote_argv`、`ARGV.size` などは `denote_argv_send` で計算する（`lean/SpinelSem/ArgvLemmas.lean`）。`frozen?` か FrozenError を書いたプログラムでは、引数が凍結した String としてヒープに置かれるので、代わりに `denote_argvSetF_seq` と `argvHeapF_*` を使う（例は `Specs/ArgvShout.lean`）。
 - `args_ok_examples`: 引数なしと、Ruby のファイルの先頭の `# argv: 3 -x` の行に書いた引数が、前提を満たすこと。行を変えたら、`bin/spinelean specs` が知らせる主張に合わせる。
 
 `puts total(ARGV)` のように `ARGV` をメソッドに渡す書き方にすると、メソッドの仕様（どんな文字列の配列でも成り立つ）をそのまま使える。

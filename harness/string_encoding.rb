@@ -116,7 +116,7 @@ class StringEncoding
     @records = (nodes.grep(Prism::ConstantWriteNode).select { record?(_1.value) }.map(&:name) +
                 nodes.grep(Prism::ClassNode).select { record?(_1.superclass) }.filter_map { _1.constant_path.name if _1.constant_path.respond_to?(:name) }).to_set
     # クラスやモジュールではなく、配列などの値かもしれない定数（`ROWS.map { }` は組み込みのメソッド）
-    @value_consts = nodes.grep(Prism::ConstantWriteNode).reject { |w| record?(w.value) || class_new?(w.value) }.map(&:name).to_set
+    @value_consts = nodes.grep(Prism::ConstantWriteNode).reject { |w| record?(w.value) || class_new?(w.value) }.map(&:name).to_set << :ARGV
     @opens_builtin = @consts.any? { CoreMethods::CLASSES.include?(_1.to_s) }
     # Symbol の `[]`・`slice` は US-ASCII の String を返すので、Symbol の値がありうるプログラムの `x[i]` は何も言わない
     keys = calls.select { |c| %i[[] attr_reader attr_writer attr_accessor private public inject reduce].include?(c.name) || record?(c) }
@@ -386,7 +386,8 @@ class StringEncoding
   end
 
   def constant(name)
-    return named([:const, name]) if @consts.include?(name)
+    # 引数の文字列は、UTF-8 のロケールで起動すれば UTF-8（docs/decisions/2026-12-23-argv-frozen.md）
+    return named([:const, name]) if @consts.include?(name) || name == :ARGV
 
     CoreMethods::CLASSES.include?(name.to_s) || %i[Set StringIO Math Comparable Enumerable Kernel].include?(name) ? U : X
   end
