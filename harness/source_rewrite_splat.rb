@@ -502,29 +502,65 @@ module SourceRewrite
     end
   end
   # `when *xs` を持つ case と、`case` の後に何も書かない case を、if にする。
-  # `when A, *xs` は、書いた順に `A === v`、xs の中身の `x === v` を調べる
+  # `when A, *xs` は、書いた順に `A === v`、xs の中身の `x === v` を調べる。
+  #
+  # `when 2` の `2 === v` は、v が数でなければ `v == 2` を呼ぶ。意味論の `case` はメソッドを呼ばないので、ファイルが `==` を定義するか
+  # Comparable を include していれば、数のパターンを持つ case も if にし、リテラルのパターンは `2 == v` と書く
+  # （docs/decisions/2026-12-24-case-when-equality.md）
   class CasePass < Pass
+    NUMBERS = [Prism::IntegerNode, Prism::FloatNode].freeze
+    # `===` が `==` と同じリテラル
+    PLAIN = (NUMBERS + [Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode]).freeze
+
     private
 
     def plan
       # 組み込みの値の `x === v` は、このファイルが定義した `==` を呼ぶことがある
       own = own_to_a? || helpers_redefined? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) } || code.match?(/\binclude Comparable\b/n)
+      asked = own_equality?
       @nodes.grep(Prism::CaseNode).each do |c|
         cs = c.conditions.flat_map(&:conditions)
         splat = cs.any?(Prism::SplatNode)
-        next unless c.predicate.nil? || splat
+        asks = asked && !c.predicate.nil? && cs.any? { number?(_1) } && cs.all? { |e| plain?(e) || fixed?(e) }
+        next unless c.predicate.nil? || splat || asks
         next if heredocs_in?(c.predicate || c.conditions[0].conditions[0]) || cs.any? { heredocs_in?(_1) } || (own && splat)
 
-        t = c.predicate && !read_only?(c.predicate) ? temp : nil
-        c.conditions.each_with_index { |w, i| @edits[w] = -> { when_text(c, w, i, t) } }
+        # 呼んだ `==` が、読み直す変数を書き換えることがある
+        t = c.predicate && (asks || !read_only?(c.predicate)) ? temp : nil
+        c.conditions.each_with_index { |w, i| @edits[w] = -> { when_text(c, w, i, t, asks) } }
         @edits[c] = -> { "(#{"#{t} = (#{text(c.predicate)}); " if t}#{render(c.predicate ? c.predicate.location.end_offset : c.case_keyword_loc.end_offset, c.location.end_offset, [*c.conditions, c.else_clause].compact)})" }
       end
     end
 
-    def when_text(c, w, i, t)
+    # 数の `===` が呼ぶ `==` を、このファイルが定義しているか。数や文字列の `==`・`===` を定義し直していれば、リテラルの `===` を `==` と書けない
+    def own_equality?
+      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) }
+      return false if defs.any? { |d| (o = enclosing(d, Prism::ClassNode, Prism::ModuleNode)).nil? || (o.constant_path.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(o.name)) }
+
+      defs.any? { _1.name == :== } || code.match?(/\binclude\b[^\n;]*\bComparable\b/n)
+    end
+
+    def number?(e) = NUMBERS.any? { e.is_a?(_1) }
+    def plain?(e) = PLAIN.any? { e.is_a?(_1) }
+
+    # `===` が、このファイルの `==` を呼ばないパターン（数のリテラルの範囲、正規表現、クラスとモジュール）。
+    # 文字列の範囲は、`"a" <=> obj` が `obj <=> "a"` を呼び、Object#<=> が `==` を呼ぶ
+    def fixed?(e)
+      case e
+      when Prism::RangeNode then [e.left, e.right].compact.all? { number?(_1) }
+      when Prism::RegularExpressionNode then true
+      when Prism::ConstantReadNode
+        CORE_NAMES.include?(e.name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && c.name == e.name }
+      else false
+      end
+    end
+
+    def when_text(c, w, i, t, asks)
       v = t || (c.predicate && text(c.predicate))
       tests = w.conditions.map do |e|
         unless e.is_a?(Prism::SplatNode)
+          next "(#{text(e)} == #{t})" if asks && plain?(e)
+
           left = constant?(e) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode) ? text(e) : "(#{text(e)})"
           next v ? "(#{left} === #{v})" : left
         end
