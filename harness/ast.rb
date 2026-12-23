@@ -300,7 +300,7 @@ module SpinelAst
   # 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
   # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
   OPEN_CLASSES = {
-    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~
+    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs times upto downto step succ pred +@ ~
                    positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv
                    & | ^ << >> [] bit_length allbits? anybits? nobits?
                    magnitude next ord to_i to_int numerator real conj conjugate denominator imag imaginary real? angle arg phase
