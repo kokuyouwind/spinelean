@@ -193,14 +193,40 @@ theorem binop_int (op : BinOp) (n : Int) (b : Value) : binop op (.int n) b c st 
 theorem binop_bool (op : BinOp) (x : Bool) (b : Value) :
     binop op (.bool x) b c st = liftE st (evalBinOp c.mode op (.bool x) b) := rfl
 theorem binop_nil (op : BinOp) (b : Value) : binop op .nil b c st = liftE st (evalBinOp c.mode op .nil b) := rfl
-/-- 右辺が書き換えできる String なら、中身の文字列にしてから計算する（`"a" == s`）。 -/
-theorem binop_str (op : BinOp) (x : String) (b : Value) :
+/-- 値 `a` が String の参照でない。`binop_str`・`binop_r_int`・`binop_r_str` を simp で使うとき、値の形からインスタンスで決まる。
+String の参照は、バイト列の String かもしれないので `strBinO` で計算する（`binop_str_sref`・`binop_sref_int`・`binop_sref_str`。
+docs/decisions/2026-12-24-byte-literals.md）。 -/
+class NoStrRef (a : Value) : Prop where
+  h : ∀ y, a ≠ .ref "String" y
+
+instance (n : Int) : NoStrRef (.int n) := ⟨by simp⟩
+instance (x : Float.Model) : NoStrRef (.float x) := ⟨by simp⟩
+instance (x : String) : NoStrRef (.str x) := ⟨by simp⟩
+instance (x : String) : NoStrRef (.sym x) := ⟨by simp⟩
+instance (x : Bool) : NoStrRef (.bool x) := ⟨by simp⟩
+instance : NoStrRef .nil := ⟨by simp⟩
+instance (c : String) (fs : List (String × Value)) : NoStrRef (.obj c fs) := ⟨by simp⟩
+instance (x y : Int) (e : Bool) : NoStrRef (.range x y e) := ⟨by simp⟩
+instance (x y : RangeEnd) (e : Bool) : NoStrRef (.frange x y e) := ⟨by simp⟩
+instance (x m : String) (r : Value) : NoStrRef (.exc x m r) := ⟨by simp⟩
+instance (b : Nat) : NoStrRef (.ref "Array" b) := ⟨by simp⟩
+instance (b : Nat) : NoStrRef (.ref "Hash" b) := ⟨by simp⟩
+instance (s : String) (i : Int) : NoStrRef (strIndex s i) := ⟨by unfold strIndex; intro y; dsimp only; repeat' split; all_goals simp⟩
+
+theorem binop_str (op : BinOp) (x : String) (b : Value) [hb : NoStrRef b] :
     binop op (.str x) b c st = liftE st (evalBinOp c.mode op (.str x) (strDeref st.heap b)) := by
   cases b <;> try rfl
   rename_i d y
   by_cases hd : d = "String"
-  · subst hd; rfl
+  · subst hd; exact absurd rfl (hb.h y)
   · simp [binop, binopO, hd, strDeref, Value.isStrRef]
+/-- 右辺が書き換えできる String なら、中身の文字列にしてから計算する（`"a" == s`）。バイト列の String なら `byteBinO`。 -/
+theorem binop_str_sref (op : BinOp) (x : String) (y : Nat) :
+    binop op (.str x) (.ref "String" y) c st = strBinO c.mode op (.str x) (strDeref st.heap (.ref "String" y)) st := rfl
+theorem binop_sref_int (op : BinOp) (y : Nat) (n : Int) :
+    binop op (.ref "String" y) (.int n) c st = strBinO c.mode op (strDeref st.heap (.ref "String" y)) (.int n) st := rfl
+theorem binop_sref_str (op : BinOp) (y : Nat) (x : String) :
+    binop op (.ref "String" y) (.str x) c st = strBinO c.mode op (strDeref st.heap (.ref "String" y)) (.str x) st := rfl
 theorem binop_float (op : BinOp) (x : Float.Model) (b : Value) :
     binop op (.float x) b c st = liftE st (evalBinOp c.mode op (.float x) b) := rfl
 theorem binop_obj (op : BinOp) (cls : String) (fs : List (String × Value)) (b : Value) :
@@ -250,22 +276,81 @@ theorem binop_ref_nil (op : BinOp) (cls : String) (a : Nat) :
 /-- 右辺の形ごと（左辺は何でもよい。右辺が文字列なら、左辺の書き換えできる String は中身の文字列にする） -/
 theorem binop_r_nil (op : BinOp) (a : Value) : binop op a .nil c st = liftE st (evalBinOp c.mode op a .nil) := by
   cases a <;> rfl
-theorem binop_r_int (op : BinOp) (a : Value) (n : Int) [hm : NoArrMul op a] :
+theorem binop_r_int (op : BinOp) (a : Value) (n : Int) [hm : NoArrMul op a] [ha : NoStrRef a] :
     binop op a (.int n) c st = liftE st (evalBinOp c.mode op (strDeref st.heap a) (.int n)) := by
   cases a <;> try rfl
   rename_i d y
   by_cases hd : d = "String"
-  · subst hd; rfl
+  · subst hd; exact absurd rfl (ha.h y)
   · have hm' : ¬ (op = .mul ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
     simp [binop, binopO, hd, strDeref, Value.isStrRef, hm']
-theorem binop_r_str (op : BinOp) (a : Value) (x : String) [hm : NoArrMul op a] :
+theorem binop_r_str (op : BinOp) (a : Value) (x : String) [hm : NoArrMul op a] [ha : NoStrRef a] :
     binop op a (.str x) c st = liftE st (evalBinOp c.mode op (strDeref st.heap a) (.str x)) := by
+  cases a <;> try rfl
+  rename_i d y
+  by_cases hd : d = "String"
+  · subst hd; exact absurd rfl (ha.h y)
+  · have hm' : ¬ (op = .mul ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
+    simp [binop, binopO, hd, strDeref, Value.isStrRef, hm']
+/-! 値の形がまだ決まらないとき（`binop_r_int` などのインスタンスが見つからないとき）は `strBinO` のままにし、形が決まったら
+`evalBinOp` にする。 -/
+
+theorem binop_r_int_any (op : BinOp) (a : Value) (n : Int) [hm : NoArrMul op a] :
+    binop op a (.int n) c st = strBinO c.mode op (strDeref st.heap a) (.int n) st := by
   cases a <;> try rfl
   rename_i d y
   by_cases hd : d = "String"
   · subst hd; rfl
   · have hm' : ¬ (op = .mul ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
-    simp [binop, binopO, hd, strDeref, Value.isStrRef, hm']
+    simp [binop, binopO, hd, strDeref, Value.isStrRef, hm', strBinO, byteBinO, isByteRef]
+theorem binop_r_str_any (op : BinOp) (a : Value) (x : String) [hm : NoArrMul op a] :
+    binop op a (.str x) c st = strBinO c.mode op (strDeref st.heap a) (.str x) st := by
+  cases a <;> try rfl
+  rename_i d y
+  by_cases hd : d = "String"
+  · subst hd; rfl
+  · have hm' : ¬ (op = .mul ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
+    simp [binop, binopO, hd, strDeref, Value.isStrRef, hm', strBinO, byteBinO, isByteRef]
+theorem binop_str_any (op : BinOp) (x : String) (b : Value) :
+    binop op (.str x) b c st = strBinO c.mode op (.str x) (strDeref st.heap b) st := by
+  cases b <;> try rfl
+  rename_i d y
+  by_cases hd : d = "String"
+  · subst hd; rfl
+  · simp [binop, binopO, hd, strDeref, Value.isStrRef, strBinO, byteBinO, isByteRef]
+
+theorem isByteRef_of_noStrRef (h : Heap) (a : Value) [ha : NoStrRef a] : isByteRef h a = false := by
+  unfold isByteRef
+  split
+  · exact absurd rfl (ha.h _)
+  · rfl
+theorem strDeref_of_noStrRef (h : Heap) (a : Value) [ha : NoStrRef a] : strDeref h a = a := by
+  refine strDeref_of_isStrRef ?_
+  cases a <;> try rfl
+  rename_i d y
+  by_cases hd : d = "String"
+  · subst hd; exact absurd rfl (ha.h y)
+  · simp [Value.isStrRef, hd]
+
+theorem strBinO_of_noStrRef (mode : IntMode) (op : BinOp) (a b : Value) [NoStrRef a] [NoStrRef b] :
+    strBinO mode op a b st = liftE st (evalBinOp mode op a b) := by
+  unfold strBinO
+  split
+  · rfl
+  · simp [byteBinO, isByteRef_of_noStrRef]
+@[simp] theorem strBinO_deref_int (mode : IntMode) (op : BinOp) (a : Value) (n : Int) [NoStrRef a] :
+    strBinO mode op (strDeref st.heap a) (.int n) st = liftE st (evalBinOp mode op a (.int n)) := by
+  rw [strDeref_of_noStrRef, strBinO_of_noStrRef]
+@[simp] theorem strBinO_int (mode : IntMode) (op : BinOp) (a : Value) (n : Int) [NoStrRef a] :
+    strBinO mode op a (.int n) st = liftE st (evalBinOp mode op a (.int n)) := strBinO_of_noStrRef mode op a _
+@[simp] theorem strBinO_deref_str (mode : IntMode) (op : BinOp) (a : Value) (x : String) [NoStrRef a] :
+    strBinO mode op (strDeref st.heap a) (.str x) st = liftE st (evalBinOp mode op a (.str x)) := by
+  rw [strDeref_of_noStrRef, strBinO_of_noStrRef]
+@[simp] theorem strBinO_r_str (mode : IntMode) (op : BinOp) (a : Value) (x : String) [NoStrRef a] :
+    strBinO mode op a (.str x) st = liftE st (evalBinOp mode op a (.str x)) := strBinO_of_noStrRef mode op a _
+@[simp] theorem strBinO_l_str_deref (mode : IntMode) (op : BinOp) (x : String) (b : Value) [NoStrRef b] :
+    strBinO mode op (.str x) (strDeref st.heap b) st = liftE st (evalBinOp mode op (.str x) b) := by
+  rw [strDeref_of_noStrRef, strBinO_of_noStrRef]
 theorem binop_r_bool (op : BinOp) (a : Value) (x : Bool) :
     binop op a (.bool x) c st = liftE st (evalBinOp c.mode op a (.bool x)) := by
   cases a <;> rfl
@@ -702,9 +787,10 @@ theorem RubyM.ite_run {p : Prop} [Decidable p] (a b : RubyM α) (c : Ctx) (st : 
 theorem whileM_run (cond body : RubyM Value) (c : Ctx) (st : St) :
     whileM cond body c st = whileLoop cond body c c.fuel st := rfl
 
+attribute [rubym low] binop_r_int_any binop_r_str_any binop_str_any
 attribute [rubym] RubyM.bind_run RubyM.pure_run RubyM.ite_run bindO_ok bindO_error liftE_ok liftE_error
   lit_run var_run assign_run puts_run dispatch_int dispatch_bool dispatch_nil dispatch_str dispatch_obj binop_int binop_bool binop_nil binop_str binop_float binop_obj binop_range
-  binop_sym binop_exc binop_ref_nil binop_r_nil binop_r_int binop_r_str binop_r_bool strDeref_str strDeref_int strDeref_nil strDeref_bool
+  binop_sym binop_exc binop_ref_nil binop_r_nil binop_r_int binop_r_str binop_r_bool binop_str_sref binop_sref_int binop_sref_str strBinO_str strBinO_int strBinO_r_str strDeref_str strDeref_int strDeref_nil strDeref_bool
   strDeref_float strDeref_sym fits_iff
   binopM_bool binopM_nil binopM_str binopM_obj binopM_range binopM_sym binopM_exc binopM_int binopM_float binopM_r_int
   binopM_int_noeq

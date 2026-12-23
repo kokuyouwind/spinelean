@@ -310,7 +310,7 @@ theorem chunk_p_step {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c : Ctx} {
       have hts : ∀ call c st, dispatch call κ "to_s" [] c st = (.ok (.str sn), st) := fun call c st => by
         rw [hsk]; exact dispatch_sym_to_s call sn c st
       simp [hS, hts, normKey_binop_sym hN, normKey_ne_alone hN, normKey_ne_sep hN, normKey_nilc hN, dispatch_str_index,
-        ordSym_index hos, Env.lookup_set_self, Env.lookup_set_of_ne, liftE, bindO_ok]
+        binop_r_str, ordSym_index hos, Env.lookup_set_self, Env.lookup_set_of_ne, liftE, bindO_ok]
     all_goals
       simp only [enumX, enumY, cmpVar] at hx hyv hcv
       have hsucc := chunkAccK_take_succ kxs i hik
@@ -587,7 +587,7 @@ theorem chunk_p_step_reserved {W : Nat → Prop} {ms : Methods} {k b p : Nat} {c
     simp [binop, binopO, evalBinOp, liftE, Value.isObj, hr.2.1]
   have hb2 : ∀ c st, binop .eq (.sym r) (.sym "_separator") c st = (.ok (.bool false), st) := fun c st => by
     simp [binop, binopO, evalBinOp, liftE, Value.isObj, hr.2.2]
-  simp [isAVH_sym_symbol, isAVH_sym_nilc, dispatch_sym_to_s, dispatch_str_index, reservedSym_index hr,
+  simp [isAVH_sym_symbol, isAVH_sym_nilc, dispatch_sym_to_s, dispatch_str_index, binop_r_str, reservedSym_index hr,
     liftE, bindO_ok, hr.2.1, hr.2.2]
   refine ⟨_, _, ⟨rfl, rfl⟩, rfl, hext, ?_⟩
   have := hJe _ _ (restoreVars s.env ["%x", "%y", "%c"] ((s.env.set "%x" ys[i]).set "%y" (Value.sym r)))

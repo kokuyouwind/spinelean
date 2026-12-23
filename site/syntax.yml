@@ -99,12 +99,13 @@ chapters:
     text:
       en: >-
         A string without interpolation is read as [e:str]; a string with interpolation is [e:interp], whose parts are evaluated
-        from left to right and joined with `to_s`. The bytes after escapes are expanded must be valid UTF-8.
+        from left to right and joined with `to_s`. A literal whose bytes are not valid UTF-8
+        (`"\xFF"`) makes a new byte string on the heap.
         Adjacent literals (`"a" "b"`) are joined. A string literal is immutable until a method such as `<<` makes a mutable
         copy on the heap.
       ja: >-
         式展開のない文字列は [e:str]、式展開のある文字列は [e:interp] に読みます。部分を左から評価し、`to_s` をつなぎます。
-        エスケープを展開した後のバイト列は正しい UTF-8 でなければなりません。並べたリテラル（`"a" "b"`）はつながります。
+        UTF-8 として正しくないリテラル（`"\xFF"`）は、バイト列の文字列をヒープに新しく作ります。並べたリテラル（`"a" "b"`）はつながります。
         文字列のリテラルは不変で、`<<` などのメソッドが変更できる写しをヒープに作ります。
     reads:
     - |-

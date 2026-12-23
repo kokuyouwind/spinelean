@@ -3350,7 +3350,7 @@ theorem strBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' a
     | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
     | exact strMatchBlkO_congr hb hn h
     | exact strValBlockO_congr hb hn h
-    | (revert h; split <;> intro h <;> first | exact strMutBlkO_congr hb hn h | exact catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h | exact strUptoO_congr hb hn h | rfl)
+    | (revert h; split <;> intro h <;> first | exact strMutBlkO_congr hb hn h | exact catchBrkO_congr (blockLoop_congr hb n n' 0 _ hn) (fun _ _ _ => rfl) h | exact strUptoO_congr hb hn h | rfl)
     | rfl
 
 theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}

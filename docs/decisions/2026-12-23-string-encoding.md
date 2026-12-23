@@ -56,7 +56,7 @@ UTF-8・US-ASCII・ASCII-8BIT のどれかを調べる。言い切れたもの�
 ## 意味論の対象外のまま残るもの
 
 - 同じ名前に UTF-8 と US-ASCII の両方が入りうるもの（`f("a")` と `f(1.to_s)` の両方がある `f` の引数の `encoding` など）
-- `join`・`inspect`・`name`・`chr`・例外の `message` の結果（中身やロケールで変わる）、`pack`・`unpack` の結果、`$1` など
+- `join`・`inspect`・`name`・`chr`・例外の `message` の結果（中身やロケールで変わる。`join`・`inspect`・`chr` の一部は 2026-12-24-byte-literals.md で入れた）、`pack`・`unpack` の結果、`$1` など
 - Symbol を使うプログラムで、種類の分からない `x[i]`（Symbol の `[]` は US-ASCII を返す）
 - 引数なしの `StringIO.new`（encoding がロケールで変わる）
 - `x&.encoding`
