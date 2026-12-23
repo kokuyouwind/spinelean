@@ -150,7 +150,7 @@ class StringEncoding
     return l.enc if %i[u a b].include?(l.enc)
     return :join if joined_strings?(node)
     # `n.chr` は 128 未満なら US-ASCII。128 以上なら意味論の値がバイト列の String で、encoding を持っている
-    return :a if node.is_a?(Prism::CallNode) && node.name == :chr && node.receiver && node.arguments.nil? && node.block.nil? &&
+    return :chr if node.is_a?(Prism::CallNode) && node.name == :chr && node.receiver && node.arguments.nil? && node.block.nil? &&
                  !record_name?("chr") && @labels[node.receiver]&.type == :num
 
     :to_s if to_s_of_clean?(node)
@@ -690,6 +690,8 @@ class StringEncoding
       assign_var(r.name, Label.new(joins(args).enc, :coll)) if dirty
       return
     end
+    # ASCII-8BIT の String は、バイトか ASCII だけの文字列を足しても ASCII-8BIT のまま
+    return if recv.enc == :b && recv.type == :str && (RAW_WRITES + %w[<<]).include?(name) && !record_name?(name) && args.all? { %i[num ascii].include?(_1.type) }
     return if recv.enc == :u && known?(name) && (!dirty || takes_ascii?(name, recv, args))
     # 作ったばかりの値を書き換えて、その値だけを使う（`"a".b` などは KEEPS にないので、ここには来ない）
     raise Escape if @clean
@@ -757,6 +759,7 @@ class StringEncoding
     end
     # Integer#chr は 128 以上なら ASCII-8BIT
     return recv if name == "chr" && args.empty? && %i[str ascii].include?(recv.type)
+    return Label.new(:b, :str) if name == "b" && args.empty? && %i[str ascii].include?(recv.type)
     return Label.new(:x, nil) if MAKES_OTHER.include?(name) || !KEEPS.include?(name)
     return ascii_result(name, recv, args, nodes) if recv.enc == :a
     return Label.new(join(recv, arg).enc == :u ? :u : :x, nil) if recv.enc != :u && recv.enc != :m
@@ -791,7 +794,8 @@ class StringEncoding
       l.type == :num || (!%w[[] slice].include?(name) && (l.enc == :a || l.type == :ascii || n.is_a?(Prism::RegularExpressionNode))) ||
         (%w[[] slice].include?(name) && n.is_a?(Prism::RangeNode))
     end
-    ok ? Label.new(:a, :str) : Label.new(:x, nil)
+    # `s[9]` は nil になりうる
+    ok ? Label.new(:a, %w[[] slice].include?(name) ? nil : :str) : Label.new(:x, nil)
   end
 
   STR_TO_STR = %w[+ % upcase downcase capitalize swapcase reverse succ next strip lstrip rstrip chomp chop squeeze delete tr tr_s sub gsub
@@ -826,7 +830,7 @@ class StringEncoding
       e = blk.expression
       if e.is_a?(Prism::SymbolNode)
         # `&:sym` は要素の sym を呼ぶブロック
-        elem = Label.new(recv.enc, nil)
+        elem = Label.new(recv.enc, elem_type(name, recv))
         body = builtin(e.unescaped, elem, [], [], nil, nil)
         return block_result(name, body, result, own)
       end
@@ -836,7 +840,7 @@ class StringEncoding
       return join(result, base)
     end
     fold = %w[inject reduce each_with_object].include?(name)
-    param = Label.new(fold ? join(recv, arg).enc : recv.enc, nil)
+    param = Label.new(fold ? join(recv, arg).enc : recv.enc, one_param?(blk) ? elem_type(name, recv) : nil)
     # `unpack` などは、値と同じ種類の String をブロックに渡す
     param = join(param, result) unless KEEPS.include?(name) || (own && !core_name?(name))
     param = join(param, named([:yield, name])) if own
@@ -851,6 +855,18 @@ class StringEncoding
     end
     # `break v` で抜けると、配列でない値になる
     out.type == :strs && jumps?(blk, Prism::BreakNode) ? Label.new(out.enc, nil) : out
+  end
+
+  # 配列の要素をそのまま1つずつブロックに渡すもの
+  EACH_ELEM = %w[map collect each select filter reject filter_map sort_by].to_set.freeze
+
+  # `:strs` の配列の要素を渡すブロックの引数は String
+  def elem_type(name, recv) = recv.type == :strs && EACH_ELEM.include?(name) && !record_name?(name) ? :str : nil
+
+  # 引数が `|x|` の1つだけのブロックか（`|x, y|` の y は nil になる）
+  def one_param?(blk)
+    ps = blk.parameters.is_a?(Prism::BlockParametersNode) && blk.parameters.parameters
+    ps && ps.compact_child_nodes.size == 1 && ps.requireds.size == 1 && ps.requireds[0].is_a?(Prism::RequiredParameterNode)
   end
 
   # ブロックの値の印 body から、呼び出しの値の印を決める

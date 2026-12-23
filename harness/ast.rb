@@ -2866,7 +2866,7 @@ module SpinelAst
       return { t: "if", cond: { t: "send", recv: { t: "assign", name: x[:name], value: expr(node.receiver) }, name: "empty?", args: [] },
                then: { t: "send", recv: x, name: "encoding", args: [] }, else: conv_call("%string_encoding", { t: "str", v: "UTF-8" }, x) }
     end
-    name = { t: "str", v: { u: "UTF-8", a: "US-ASCII", b: "ASCII-8BIT" }.fetch(kind) }
+    name = { t: "str", v: { u: "UTF-8", a: "US-ASCII", b: "ASCII-8BIT", chr: "US-ASCII" }.fetch(kind) }
     return conv_call("%string_encoding", name, expr(node.receiver)) if @enc_info.string?(node.receiver)
     encoding_guard(node, "String") { |x| conv_call("%string_encoding", name, x) }
   end

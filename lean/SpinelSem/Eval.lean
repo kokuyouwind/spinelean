@@ -14248,6 +14248,12 @@ def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : S
     | _, _ => byteStrSendO st.heap a e bs f vs st
   else byteStrSendO st.heap a e bs f vs st
 
+/-- 配列の要素のうち書き換えのない文字列を、番地 `n` からの書き換えできる新しい String にしたものと、その中身。 -/
+def freshPieces (n : Nat) : List Value → List Value × List HeapObj
+  | [] => ([], [])
+  | .str t :: vs => let (ys, os) := freshPieces (n + 1) vs; (.ref "String" n :: ys, .strBuf t :: os)
+  | v :: vs => let (ys, os) := freshPieces n vs; (v :: ys, os)
+
 /-- `byteSendMainO` に、`%fresh("g", ...)`（`g` の結果を書き換えできる新しい String にする）を足したもの。 -/
 def byteSendO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
@@ -14256,9 +14262,8 @@ def byteSendO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : Strin
     match byteSendMainO mode a e bs g ws st with
     | (.ok (.str t), st1) => allocO "String" (.strBuf t) st1
     | (.ok (.ref "Array" b), st1) =>
-      if ((arrGet st1.heap b).getD []).any (fun | .str _ => true | _ => false) then
-          (.error (.outOfModel s!"String#{g} of a byte String whose pieces are modified"), st)
-        else (.ok (.ref "Array" b), st1)
+      let (ys, os) := freshPieces st1.heap.length ((arrGet st1.heap b).getD [])
+      (.ok (.ref "Array" b), { st1 with heap := st1.heap.set b (.arr ys) ++ os })
     | r => r
   | f, vs => byteSendMainO mode a e bs f vs st
 

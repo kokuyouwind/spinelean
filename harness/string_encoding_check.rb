@@ -177,12 +177,19 @@ class ProgramGen
          "({ \"k\" => #{utf8(d - 1)} })[\"k\"]", "format(\"%s-\", #{any(d - 1)})")
   end
 
+  # 要素がどれも String の配列
+  def strs
+    base = pick("#{utf8(0)}.split(#{pick('""', '","')})", "#{utf8(0)}.chars", "[#{utf8(1)}, #{utf8(0)}]", "[#{ascii(0)}, #{utf8(0)}]")
+    pick(base, "#{base}.map { |e| e.#{pick('upcase', 'strip', 'dup', 'to_s')} }", "#{base}.#{pick('reverse', 'sort', 'uniq', 'take(1)', 'drop(2)')}",
+         "#{base}.reject { |e| e == #{any(0)} }", "#{base}.map { |e| #{any(0)} }", "#{base}.map(&:upcase)")
+  end
+
   def any(d = 1) = pick(utf8(d), ascii(d))
 
   def fresh(prefix) = "#{prefix}#{@n += 1}"
 
   def stmt
-    case @rng.rand(@wild ? 17 : 13)
+    case @rng.rand(@wild ? 20 : 16)
     when 0, 1 then assign(:utf8, utf8)
     when 2 then assign(:ascii, ascii)
     when 3 then assign(:utf8, "+#{pick(*LITS)}")
@@ -196,11 +203,16 @@ class ProgramGen
     when 9 then "enc(#{utf8})"
     when 10 then "Box.new(#{utf8}).show"
     when 11, 12 then "puts #{any(3)}.encoding.name"
+    when 13 then "puts #{strs}.join#{pick('', '("-")', "(#{any(0)})")}.encoding.name"
+    when 14 then "puts [#{pick(any(1), num)}, #{pick(any(1), num)}].join#{pick('', '("-")', "(#{any(0)})")}.encoding.name"
+    when 15
+      "puts #{pick('65.chr', '200.chr', '65.chr("UTF-8")', '0x3042.chr(Encoding::UTF_8)', '65.chr(Encoding::US_ASCII)', "#{any}.inspect", "[#{num}].inspect",
+                   "#{num}.inspect")}.encoding.name"
     # 仮定を破る文
-    when 13 then "enc(#{ascii})"
-    when 14 then "Box.new(#{ascii}).show"
-    when 15 then assign(:other, pick("echo(#{ascii})", "[#{any}, #{any}].join", "[#{num}, #{utf8}].map(&:to_s).last", "\"\#{#{any}}\#{#{any}}\""))
-    when 16
+    when 16 then "enc(#{ascii})"
+    when 17 then "Box.new(#{ascii}).show"
+    when 18 then assign(:other, pick("echo(#{ascii})", "[#{any}, #{any}].join", "[#{num}, #{utf8}].map(&:to_s).last", "\"\#{#{any}}\#{#{any}}\""))
+    when 19
       (v = @vars.keys.sample(random: @rng)) ? "#{v} = +#{v}\n#{v} << #{any}\nputs #{v}.encoding.name" : assign(:other, "+#{ascii}")
     end
   end
@@ -231,7 +243,8 @@ def answered(src)
   end
 end
 
-NAMES = { u: %w[UTF-8], a: %w[US-ASCII], b: %w[ASCII-8BIT], to_s: %w[UTF-8 US-ASCII] }.freeze
+NAMES = { u: %w[UTF-8], a: %w[US-ASCII], b: %w[ASCII-8BIT], to_s: %w[UTF-8 US-ASCII], join: %w[UTF-8 US-ASCII],
+          chr: %w[US-ASCII ASCII-8BIT] }.freeze
 
 # src を CRuby で動かし、`x.encoding` の結果を1つずつ解析の答えと比べる。[比べた数, 違うものの説明の並び]
 def run_analysis(src)
