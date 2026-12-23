@@ -3027,6 +3027,12 @@ theorem strMutRunO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
   split <;> first
     | exact fun h => gsubBangO_congr hb hn h
     | exact fun h => gsubBangO_congr (mdWholeBlk_congr _ _ hb) hn h
+    | (split
+       · split
+         · exact fun h => gsubBangO_congr hb hn h
+         · exact fun h => gsubBangO_congr (fun _ _ hc => bindO_congr (fun h' => hb _ _ h') (fun _ _ _ _ => rfl) hc) hn h
+         · exact fun _ => rfl
+       · exact fun _ => rfl)
     | exact fun h => reScanBlkO_congr hb hn h
     | exact fun h => strItemsO_congr hb hn h
     | exact fun h => strValBlockO_congr hb hn h
@@ -3042,6 +3048,14 @@ theorem strMutRunO_eventually {blk : List Value → St → Outcome Value} {BLK :
   split <;> first
     | exact fun h => gsubBangO_eventually hb h
     | exact fun h => gsubBangO_eventually (mdWholeBlk_eventually _ _ hb) h
+    | (split
+       · split
+         · exact fun h => gsubBangO_eventually hb h
+         · exact fun h => gsubBangO_eventually (BLK := fun F ws s1 => bindO (BLK F ws s1) (fun _ s2 => (.ok .nil, s2)))
+             (fun _ _ hc => bindO_eventually (K := fun _ _ s2 => (.ok .nil, s2)) (fun h' => hb _ _ h')
+               (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+         · exact fun _ => Eventually.of fun _ => rfl
+       · exact fun _ => Eventually.of fun _ => rfl)
     | exact fun h => reScanBlkO_eventually hb h
     | exact fun h => strItemsO_eventually hb h
     | exact fun h => strValBlockO_eventually hb h
@@ -3053,7 +3067,7 @@ theorem strMutBlkO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
   unfold strMutBlkO at h ⊢
   by_cases h1 : isFrozenAt st.heap a = true
   · simp only [h1, ite_true] at h ⊢
-    by_cases h2 : ["gsub!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
+    by_cases h2 : ["gsub!", "%gsub_pack!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
     · simp only [h2, ite_true]
     · by_cases h3 : (strRefAddrs vs).isEmpty = true
       · simp only [h2, h3, ite_true, ite_false, Bool.false_eq_true] at h ⊢
@@ -3070,7 +3084,7 @@ theorem strMutBlkO_eventually {blk : List Value → St → Outcome Value} {BLK :
   unfold strMutBlkO at h ⊢
   by_cases h1 : isFrozenAt st.heap a = true
   · simp only [h1, ite_true] at h ⊢
-    by_cases h2 : ["gsub!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
+    by_cases h2 : ["gsub!", "%gsub_pack!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
     · simp only [h2, ite_true]; exact Eventually.of fun _ => trivial
     · by_cases h3 : (strRefAddrs vs).isEmpty = true
       · simp only [h2, h3, ite_true, ite_false, Bool.false_eq_true] at h ⊢
@@ -3172,15 +3186,163 @@ theorem blkCmpTableO_eventually {blk : List Value → St → Outcome Value} {BLK
       (fun r s _ hc => bindO_eventually (K := fun _ t st2 => (.ok (r :: t), st2))
         (fun hc' => blkCmpTableO_eventually hb (i + 1) xs s hc') (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
 
-theorem arySortBlockO_congr {blk blk' : List Value → St → Outcome Value} {a : Nat} {bang : Bool} {st : St}
-    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (arySortBlockO blk a bang st)) :
-    arySortBlockO blk' a bang st = arySortBlockO blk a bang st := by
-  unfold arySortBlockO sortBlockO at h ⊢
+theorem sortBlockO_congr {blk blk' : List Value → St → Outcome Value} {xs : List Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (sortBlockO blk xs st)) :
+    sortBlockO blk' xs st = sortBlockO blk xs st := by
+  unfold sortBlockO at h ⊢
+  exact bindO_congr (fun hc => blkCmpTableO_congr hb 0 _ st hc) (fun _ _ _ _ => rfl) h
+
+theorem sortBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {xs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (sortBlockO blk xs st)) :
+    Eventually (fun F => sortBlockO (BLK F) xs st = sortBlockO blk xs st) := by
+  unfold sortBlockO at h ⊢
+  exact bindO_eventually (fun hc => blkCmpTableO_eventually hb 0 _ st hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+
+/-! Spinel の並べ替えの手順（`spinelSortO`）。比べる手続き `cmp` が一致すれば、手順の結果も一致する。 -/
+
+theorem mergeLeftO_congr {cmp cmp' : Value → Value → St → Outcome Int} {x : Value} {xs : List Value}
+    {rest rest' : List Value → St → Outcome (List Value)}
+    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) (hr : ∀ ys s, Conv (rest ys s) → rest' ys s = rest ys s) :
+    ∀ (ys : List Value) (st : St), Conv (mergeLeftO cmp x xs rest ys st) →
+      mergeLeftO cmp' x xs rest' ys st = mergeLeftO cmp x xs rest ys st
+  | [], _, _ => rfl
+  | y :: ys, st, h => by
+    unfold mergeLeftO at h ⊢
+    refine bindO_congr (fun h' => hc x y st h') (fun c s _ h' => ?_) h
+    split at h' <;> rename_i hlt
+    · simp only [ite_eq_left hlt]; exact bindO_congr (fun h2 => mergeLeftO_congr hc hr ys s h2) (fun _ _ _ _ => rfl) h'
+    · simp only [ite_eq_right hlt]; exact bindO_congr (fun h2 => hr _ _ h2) (fun _ _ _ _ => rfl) h'
+
+theorem mergeLeftO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
+    {x : Value} {xs : List Value}
+    {rest : List Value → St → Outcome (List Value)} {REST : Nat → List Value → St → Outcome (List Value)}
+    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s))
+    (hr : ∀ ys s, Conv (rest ys s) → Eventually (fun F => REST F ys s = rest ys s)) :
+    ∀ (ys : List Value) (st : St), Conv (mergeLeftO cmp x xs rest ys st) →
+      Eventually (fun F => mergeLeftO (CMP F) x xs (REST F) ys st = mergeLeftO cmp x xs rest ys st)
+  | [], _, _ => Eventually.of fun _ => rfl
+  | y :: ys, st, h => by
+    unfold mergeLeftO at h ⊢
+    refine bindO_eventually (fun h' => hc x y st h') (fun c s _ h' => ?_) h
+    split at h' <;> rename_i hlt
+    · simp only [ite_eq_left hlt]
+      exact bindO_eventually (K := fun _ r st2 => (.ok (y :: r), st2)) (fun h2 => mergeLeftO_eventually hc hr ys s h2)
+        (fun _ _ _ _ => Eventually.of fun _ => rfl) h'
+    · simp only [ite_eq_right hlt]
+      exact bindO_eventually (K := fun _ r st2 => (.ok (x :: r), st2)) (fun h2 => hr _ _ h2)
+        (fun _ _ _ _ => Eventually.of fun _ => rfl) h'
+
+theorem mergeRunO_congr {cmp cmp' : Value → Value → St → Outcome Int}
+    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) :
+    ∀ (xs ys : List Value) (st : St), Conv (mergeRunO cmp xs ys st) → mergeRunO cmp' xs ys st = mergeRunO cmp xs ys st
+  | [], _, _, _ => rfl
+  | _ :: xs, ys, st, h => mergeLeftO_congr hc (fun ys s h' => mergeRunO_congr hc xs ys s h') ys st h
+
+theorem mergeRunO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
+    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s)) :
+    ∀ (xs ys : List Value) (st : St), Conv (mergeRunO cmp xs ys st) →
+      Eventually (fun F => mergeRunO (CMP F) xs ys st = mergeRunO cmp xs ys st)
+  | [], _, _, _ => Eventually.of fun _ => rfl
+  | _ :: xs, ys, st, h =>
+    mergeLeftO_eventually (REST := fun F => mergeRunO (CMP F) xs) hc (fun ys s h' => mergeRunO_eventually hc xs ys s h') ys st h
+
+theorem mergePassO_congr {cmp cmp' : Value → Value → St → Outcome Int}
+    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) :
+    ∀ (rs : List (List Value)) (st : St), Conv (mergePassO cmp rs st) → mergePassO cmp' rs st = mergePassO cmp rs st
+  | [], _, _ => by simp [mergePassO]
+  | [_], _, _ => by simp [mergePassO]
+  | a :: b :: r, st, h => by
+    unfold mergePassO at h ⊢
+    exact bindO_congr (fun h' => mergeRunO_congr hc a b st h')
+      (fun _ s _ h' => bindO_congr (fun h2 => mergePassO_congr hc r s h2) (fun _ _ _ _ => rfl) h') h
+
+theorem mergePassO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
+    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s)) :
+    ∀ (rs : List (List Value)) (st : St), Conv (mergePassO cmp rs st) →
+      Eventually (fun F => mergePassO (CMP F) rs st = mergePassO cmp rs st)
+  | [], _, _ => Eventually.of fun _ => by simp [mergePassO]
+  | [_], _, _ => Eventually.of fun _ => by simp [mergePassO]
+  | a :: b :: r, st, h => by
+    unfold mergePassO at h ⊢
+    exact bindO_eventually (fun h' => mergeRunO_eventually hc a b st h')
+      (fun m s _ h' => bindO_eventually (K := fun _ ms st2 => (.ok (m :: ms), st2))
+        (fun h2 => mergePassO_eventually hc r s h2) (fun _ _ _ _ => Eventually.of fun _ => rfl) h') h
+
+theorem mergeAllO_congr {cmp cmp' : Value → Value → St → Outcome Int}
+    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) :
+    ∀ (n : Nat) (rs : List (List Value)) (st : St), Conv (mergeAllO cmp n rs st) →
+      mergeAllO cmp' n rs st = mergeAllO cmp n rs st
+  | 0, _, _, _ => rfl
+  | n + 1, rs, st, h => by
+    unfold mergeAllO at h ⊢
+    exact bindO_congr (fun h' => mergePassO_congr hc rs st h') (fun rs' s _ h' => mergeAllO_congr hc n rs' s h') h
+
+theorem mergeAllO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
+    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s)) :
+    ∀ (n : Nat) (rs : List (List Value)) (st : St), Conv (mergeAllO cmp n rs st) →
+      Eventually (fun F => mergeAllO (CMP F) n rs st = mergeAllO cmp n rs st)
+  | 0, _, _, _ => Eventually.of fun _ => rfl
+  | n + 1, rs, st, h => by
+    unfold mergeAllO at h ⊢
+    exact bindO_eventually (K := fun F rs' st1 => mergeAllO (CMP F) n rs' st1) (fun h' => mergePassO_eventually hc rs st h')
+      (fun rs' s _ h' => mergeAllO_eventually hc n rs' s h') h
+
+theorem sortBlockModeO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {xs : List Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (sortBlockModeO mode blk xs st)) :
+    sortBlockModeO mode blk' xs st = sortBlockModeO mode blk xs st := by
+  have hs : Conv (sortBlockO blk xs st) := by
+    intro hf; apply h
+    unfold sortBlockModeO
+    split
+    · rename_i heq; rw [heq] at hf; cases hf
+    · exact hf
+  unfold sortBlockModeO at h ⊢
+  rw [sortBlockO_congr hb hs]
+  split
+  · rename_i heq
+    simp only [heq] at h
+    cases mode
+    · rfl
+    · exact mergeAllO_congr (fun _ _ _ hc => blkCmpO_congr hb hc) _ _ _ h
+  · rfl
+
+theorem sortBlockModeO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
+    {BLK : Nat → List Value → St → Outcome Value} {xs : List Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) (h : Conv (sortBlockModeO mode blk xs st)) :
+    Eventually (fun F => sortBlockModeO mode (BLK F) xs st = sortBlockModeO mode blk xs st) := by
+  have hs : Conv (sortBlockO blk xs st) := by
+    intro hf; apply h
+    unfold sortBlockModeO
+    split
+    · rename_i heq; rw [heq] at hf; cases hf
+    · exact hf
+  have h1 := sortBlockO_eventually hb hs
+  have h2 : mode = .spinel → (∃ m st', sortBlockO blk xs st = (.error (.outOfModel m), st')) →
+      Eventually (fun F => spinelSortO (BLK F) xs st = spinelSortO blk xs st) := by
+    rintro rfl ⟨m, st', heq⟩
+    simp only [sortBlockModeO, heq] at h
+    exact mergeAllO_eventually (CMP := fun F => blkCmpO (BLK F)) (fun _ _ _ hc => blkCmpO_eventually hb hc) _ _ _ h
+  by_cases ho : mode = .spinel ∧ ∃ m st', sortBlockO blk xs st = (.error (.outOfModel m), st')
+  · refine (h1.and (h2 ho.1 ho.2)).mono fun F hF => ?_
+    unfold sortBlockModeO; rw [hF.1, hF.2]
+  · refine h1.mono fun F hF => ?_
+    unfold sortBlockModeO; rw [hF]
+    split
+    · rename_i m st' heq
+      cases mode
+      · rfl
+      · exact absurd ⟨rfl, m, st', heq⟩ ho
+    · rfl
+
+theorem arySortBlockO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {a : Nat} {bang : Bool} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (arySortBlockO mode blk a bang st)) :
+    arySortBlockO mode blk' a bang st = arySortBlockO mode blk a bang st := by
+  unfold arySortBlockO at h ⊢
   split
   · rename_i hxs
     rw [hxs] at h
-    exact bindO_congr (fun hc => bindO_congr (fun hc' => blkCmpTableO_congr hb 0 _ st hc') (fun _ _ _ _ => rfl) hc)
-      (fun _ _ _ _ => rfl) h
+    exact bindO_congr (fun hc => sortBlockModeO_congr hb hc) (fun _ _ _ _ => rfl) h
   · rename_i hxs
     simp only [hxs] at h
     cases hz : arrGetF st.heap a with
@@ -3189,21 +3351,18 @@ theorem arySortBlockO_congr {blk blk' : List Value → St → Outcome Value} {a 
       simp only [hz] at h ⊢
       cases bang with
       | true => rfl
-      | false =>
-        exact bindO_congr (fun hc => bindO_congr (fun hc' => blkCmpTableO_congr hb 0 _ st hc') (fun _ _ _ _ => rfl) hc)
-          (fun _ _ _ _ => rfl) h
+      | false => exact bindO_congr (fun hc => sortBlockModeO_congr hb hc) (fun _ _ _ _ => rfl) h
 
-theorem arySortBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+theorem arySortBlockO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
+    {BLK : Nat → List Value → St → Outcome Value}
     {a : Nat} {bang : Bool} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
-    (h : Conv (arySortBlockO blk a bang st)) :
-    Eventually (fun F => arySortBlockO (BLK F) a bang st = arySortBlockO blk a bang st) := by
-  unfold arySortBlockO sortBlockO at h ⊢
+    (h : Conv (arySortBlockO mode blk a bang st)) :
+    Eventually (fun F => arySortBlockO mode (BLK F) a bang st = arySortBlockO mode blk a bang st) := by
+  unfold arySortBlockO at h ⊢
   split
   · rename_i hxs
     rw [hxs] at h
-    exact bindO_eventually (fun hc => bindO_eventually (fun hc' => blkCmpTableO_eventually hb 0 _ st hc')
-        (fun _ _ _ _ => Eventually.of fun _ => rfl) hc)
-      (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+    exact bindO_eventually (fun hc => sortBlockModeO_eventually hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
   · rename_i hxs
     simp only [hxs] at h
     cases hz : arrGetF st.heap a with
@@ -3212,10 +3371,7 @@ theorem arySortBlockO_eventually {blk : List Value → St → Outcome Value} {BL
       simp only [hz] at h ⊢
       cases bang with
       | true => exact Eventually.of fun _ => rfl
-      | false =>
-        exact bindO_eventually (fun hc => bindO_eventually (fun hc' => blkCmpTableO_eventually hb 0 _ st hc')
-            (fun _ _ _ _ => Eventually.of fun _ => rfl) hc)
-          (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+      | false => exact bindO_eventually (fun hc => sortBlockModeO_eventually hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
 
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')

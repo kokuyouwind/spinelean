@@ -6,6 +6,8 @@
 #
 # 比較するのは次の3組:
 #   - CRuby  vs Lean(cruby)  … 常に一致しなければならない
+#       ただし `# lean-out-of-model: cruby` 注釈つきは、Lean が LeanOutOfModel を返すことを期待する（CRuby の結果が環境で変わるもの。
+#       例: 等しい組のある `sort { }`。docs/decisions/2026-12-22-sort-enumerator-rest.md）
 #   - Spinel vs Lean(spinel) … 常に一致しなければならない
 #       ただし `# lean-out-of-model: spinel` 注釈つきは、Lean が LeanOutOfModel を返すことを期待する
 #   - CRuby  vs Spinel       … `# known-diff: <理由>` 注釈つきは差分を期待する
@@ -43,7 +45,7 @@ def check_one(src, json)
   lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
   ls = run_lean(json, "spinel", timeout: LEAN_TIMEOUT)
   known = annotation(src, "known-diff")
-  out_of_model = annotation(src, "lean-out-of-model") == "spinel"
+  out_of_model = annotation(src, "lean-out-of-model")
   bug = annotation(src, "spinel-bug")
   refuses = annotation(src, "spinel-refuses")
   # 断る = コンパイルの失敗、または実行時に NoMethodError（Enumerator に生えていない reverse_each・uniq など）か
@@ -51,10 +53,13 @@ def check_one(src, json)
   refused = s.exc.to_s.start_with?("SpinelCompileError") || %w[NoMethodError NotImplementedError].include?(s.exc)
 
   checks = []
-  checks << ["cruby=lean", lc.to_h == c.to_h ? "OK" : "MISMATCH"]
+  checks << ["cruby=lean",
+             if out_of_model == "cruby" then lc.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
+             else lc.to_h == c.to_h ? "OK" : "MISMATCH"
+             end]
   checks << ["spinel=lean",
              if refuses then refused ? "REFUSED" : "STALE"
-             elsif out_of_model then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
+             elsif out_of_model == "spinel" then ls.exc == "LeanOutOfModel" ? "OUT-OF-MODEL" : "STALE"
              elsif bug then ls.to_h == s.to_h ? "STALE" : "SPINEL-BUG"
              else ls.to_h == s.to_h ? "OK" : "MISMATCH"
              end]
@@ -69,7 +74,7 @@ def check_one(src, json)
              end]
 
   bad = checks.any? { |_, t| %w[MISMATCH STALE].include?(t) }
-  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: spinel", bug && "spinel-bug: #{bug}",
+  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: #{out_of_model}", bug && "spinel-bug: #{bug}",
            refuses && "spinel-refuses: #{refuses}"].select(&:itself)
   out = +format("%-11s %-28s %s%s\n", bad ? "FAIL" : "PASS", name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
                 notes.empty? ? "" : "  (#{notes.join(', ')})")

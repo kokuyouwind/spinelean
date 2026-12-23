@@ -494,7 +494,7 @@ theorem enum_rewind {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : S
       St.setHeap, isAM, isAVH, r1, r2, r3, hr.1, hr.2, hs, fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf,
       liftE]
     refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [Ne.symm hq]⟩
-    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek, enumrSnap] at hrecv hmeth harg ⊢
+    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek, enumrSnap, enumrFeedAt] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, Value.truthy]
 
 /-! ## 配列の Enumerator への当てはめ -/

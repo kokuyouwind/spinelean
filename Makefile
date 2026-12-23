@@ -43,6 +43,7 @@ check-diff: unpack-check
 check-diff: str-query-check
 check-diff: str-edit-check
 check-diff: str-block-check
+check-diff: sort-enum-check
 check-diff: hash-enum-check
 check-diff: str-misc-check
 check-diff: regexp-check
@@ -320,6 +321,12 @@ str-misc-check: $(LEAN_DEP)
 str-block-check: $(LEAN_DEP)
 	$(CRUBY) harness/str_block_check.rb --seed 1 --count 300
 	$(CRUBY) harness/str_block_check.rb --seed 1 --count 200 --cruby-only
+
+# ブロックつきの sort（等しい組のあるものは Spinel と意味論だけ）と、gsub!・2引数の upto の Enumerator のランダムな差分テスト
+# （固定シードの軽い版。docs/decisions/2026-12-22-sort-enumerator-rest.md）
+.PHONY: sort-enum-check
+sort-enum-check: $(LEAN_DEP)
+	$(CRUBY) harness/sort_enum_check.rb --seed 1 --count 60
 
 # 実証「Integer#times の裏づけ」（tests/programs/int_times.rb）の差分テスト（固定シードの軽い版）。
 # int_times の CRuby・Spinel・意味論の一致と、組み込みの times との一致（docs/decisions/2026-12-02-int-times-demo.md）

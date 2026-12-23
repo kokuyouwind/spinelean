@@ -106,7 +106,8 @@ module SpinelAst
   # docs/decisions/2026-12-03-enumerator-next.md: 外部イテレータの next・peek・rewind（Integer#next などは意味論の対象外）
   # StopIteration#result（rescue で受け取った例外のオブジェクトのメソッド）
   # next_values・peek_values は docs/decisions/2026-12-15-enumerator-lazy-two.md
-  ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result next_values peek_values]).freeze
+  # feed は docs/decisions/2026-12-22-sort-enumerator-rest.md
+  ENUMERATOR_SENDS = (ENUMERATOR_SENDS0 + %w[next peek rewind result next_values peek_values feed]).freeze
   # docs/decisions/2026-12-02-module-comparable.md: Comparable が定義する比較の演算子と、レシーバつきで呼ぶメソッド
   CMP_OPS = %w[< <= > >= == !=].freeze
   # Set を使うプログラムで op_call に読む演算子（Set が `+`・`-` と比較を持つ）
