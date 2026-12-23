@@ -117,21 +117,25 @@ module Corpus
   end
 end
 
+def first_problem(c)
+  (SpinelAst.problems(c.source, c.name).first || "入れ子が深すぎて読めない").to_s
+rescue SystemStackError
+  "入れ子が深すぎて読めない"
+end
+
 def classify(c, mode, fuel_timeout)
   prog, reserved, problem = begin
     prog = SpinelAst.program(c.source, c.name)
     [prog, SpineleanHints.reserved_members(c.source, prog), nil]
-  rescue SpinelAst::Unsupported
-    [nil, nil, SpinelAst.problems(c.source, c.name).first.to_s]
-  rescue SystemStackError
-    [nil, nil, "入れ子が深すぎて読めない"]
+  rescue SpinelAst::Unsupported, SystemStackError
+    [nil, nil, first_problem(c)]
   end
   return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
   return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
 
   out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
   return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
-  return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if st.signaled? || err.include?("INTERNAL PANIC: out of memory")
+  return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if err.start_with?("INTERNAL PANIC: out of memory")
 
   exc = exception_class(err)
   reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")
@@ -185,7 +189,11 @@ readers = Array.new(opts[:jobs]) do
     out
   end
 end
-cases.each_index { turn_w.write([_1].pack("N")) }
+turn_r.close
+begin
+  cases.each_index { turn_w.write([_1].pack("N")) }
+rescue Errno::EPIPE # 全部のプロセスが途中で落ちた。下の件数の検査で止まる
+end
 turn_w.close
 outcomes = readers.flat_map(&:value).sort_by(&:name)
 Process.waitall
