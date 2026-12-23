@@ -207,7 +207,7 @@ theorem tally_step {call : Callee} {c : Ctx} {H : Heap} {l : List Value} {x : Va
   subst hsh
   simp [tallyItemE, Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, enumR, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
     var, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
-    builtinEnumPlainNames, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit]
+    builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin, hr1, tallyEql_fetch, evalBinOp_add hfit]
   simp only [St.setHeap, heap_set_last, ← tallyEql_snoc]
   have hm' : List.lookup "%block" e0 = none := hm
   refine ⟨_, _, ⟨rfl, rfl⟩, ⟨rfl, ?_, ?_, ?_, ?_, ?_⟩, rfl, rfl⟩
@@ -467,7 +467,7 @@ theorem arr_group_by_eql_call {ms : Methods} {k b : Nat} {xs : List Value} {c : 
         have hisa : "Array" ∈ classAncestors (Value.ref "Array" (L + 1 + j)).className := by simp [Value.className, classAncestors]
         simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, enumW, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
           yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, dispatch, dispatchO,
-          enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin, hv', isAVH, isAV, reservedClassNames, arraySendO, harr,
+          enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin, hv', isAVH, isAV, reservedClassNames, arraySendO, harr,
           St.setHeap, handleO, excO, hisa, lookup_set_ite, hr]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_⟩
         · rw [hsh, hsnoc, List.map_append]
@@ -489,7 +489,7 @@ theorem arr_group_by_eql_call {ms : Methods} {k b : Nat} {xs : List Value} {c : 
           simp [isAVH, isAV, reservedClassNames, this]
         simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, enumW, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
           yieldM, yieldO, hm1, hc, hq', var, env_lookup_eq, lookup_set_self, dispatch, dispatchO,
-          enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin, hr2, hv', hnil, arrLit, allocO, hhg2, hins,
+          enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin, hr2, hv', hnil, arrLit, allocO, hhg2, hins,
           St.setHeap, handleO, excO, lookup_set_ite, hr]
         refine ⟨_, _, ⟨rfl, rfl⟩, ?_, hso, hsf, ?_, ?_, ?_, ?_, ?_⟩
         · show List.set (s.heap ++ _) L _ = _

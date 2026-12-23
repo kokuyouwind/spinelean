@@ -65,7 +65,7 @@ theorem uniq_two_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
     simp [hashGet, hL0']
   have hin' : hashKeyIn (List.map ((fun y => (y, Value.bool true)) ∘ Prod.snd) U) key = true := by
     rw [← List.map_map]; exact hin
-  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin', hS2]
+  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin', hS2]
   have hx2 : List.lookup "%x" ((s.env.set "%x" (.ref "Array" p)).set "%y" key) = some (.ref "Array" p) := by
     rw [lookup_set_ne _ _ (by decide), lookup_set_self]
   have hy2 : List.lookup "%y" ((s.env.set "%x" (.ref "Array" p)).set "%y" key) = some key := lookup_set_self _ _ _
@@ -74,7 +74,7 @@ theorem uniq_two_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
       if keyNorm key ∈ U.map (keyNorm ∘ Prod.snd) then some (.bool true) else none := by
     rw [← List.map_map, hashLookup_map_pair, List.map_map]
   have huu := hu0.trans hu
-  simp only [hlk, hy2, hin', Option.getD_some, ite_true]
+  simp only [hlk, hy2, hin', Option.getD_some, ite_true, ownKeyArg_keyIn hin, Bool.false_eq_true, ite_false]
   by_cases hmem : keyNorm key ∈ U.map (keyNorm ∘ Prod.snd)
   · simp only [hmem, ite_true]
     simp [handleO, excO]
@@ -90,7 +90,7 @@ theorem uniq_two_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
       simp [hashInsert, hlk, hmem]
     have harr : ∀ o, arrGet (h'.set L o) (L + 1) = some (U.map Prod.fst) := by
       intro o; simp [arrGet, hL1']
-    simp [hx2, hins, St.setHeap, hr2, arraySendO, harr, handleO, excO]
+    simp [hx2, hins, St.setHeap, hr2, arraySendO, harr, handleO, excO, -ownKeyArg, ownKeyArg_keyIn hin]
     have hlt : L + 1 < h'.length := by
       rcases Nat.lt_or_ge (L + 1) h'.length with h | h
       · exact h

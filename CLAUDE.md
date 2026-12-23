@@ -71,6 +71,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── exc_cause_check.rb   # `$!`・cause・引数のない raise の読み替えのランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── freeze_check.rb      # freeze・frozen? のランダムな差分テスト（CRuby・Spinel・意味論。make check の freeze-check）
 │   ├── set_hash_check.rb    # 同一性で比べる Set・Set の freeze・Hash をキーにする Hash のランダムな差分テスト（make check の set-hash-check）
+│   ├── value_key_check.rb   # hash・eql?・== を定義したクラスと Struct・Data のオブジェクトを、キーや要素にしたランダムな差分テスト（make check の value-key-check）
 │   ├── byte_str_check.rb    # バイト列の String（正しくない UTF-8 のリテラル・ASCII-8BIT）のメソッドのランダムな差分テスト（make check の byte-str-check）
 │   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
 │   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、報告候補の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
