@@ -85,6 +85,8 @@ def check(dir, f, skip)
 
   a = run(dir, f, src)
   b = run(dir, f, new)
+  # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
+  b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
   return [true, true, false, nil] if a && a == b
   return [true, true, true, nil] if a && b && outside?(a, b)
   return [true, true, true, nil] if a.nil? || a != run(dir, f, src)

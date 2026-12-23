@@ -142,7 +142,7 @@ module SpineleanHints
       ["例外クラスを継承したクラス `#{$1}` の本体にはまだ何も書けません（`initialize`・メソッドはまだありません）",
        "`class #{$1} < StandardError; end` のように空にして、メッセージは `raise #{$1}, \"...\"` で渡してください"]
     when /\Aclass (\S+) defined twice\z/
-      ["自分で定義したクラス `#{$1}` を開き直す形はまだありません", "1つの `class #{$1} ... end` にまとめてください"]
+      ["自分で定義したクラス `#{$1}` を開き直す形は、間の文が前の定義のメソッドを使っていると読めません", "1つの `class #{$1} ... end` にまとめてください"]
     when /\Asuper outside an instance method of a subclass\z/
       ["`super` は、継承したクラスのメソッドの中でだけ書けます", nil]
     when /\Asuper with a block\z/, /\Asuper inside a block or a proc\z/
@@ -266,7 +266,7 @@ module SpineleanHints
     when /\Adefining (\S+) in a module\z/
       ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
     when /\Aonly def and constant assignments in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/
-      ["モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです（モジュールの中の `include` もまだありません）", nil]
+      ["モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです", "`include`・`extend`・`module_function`・`attr_reader` と入れ子のクラスは、メソッドの一覧や定数の名前を実行時に調べる書き方（`const_get`・`ancestors` など）がファイルになければ読めます"]
     when /\A(\S+)\.new on a module\z/
       ["`#{$1}` はモジュールなので `new` できません", "クラスに `include #{$1}` して、そのクラスの `new` を使ってください"]
     when /\Ainclude (\S+) \(only Comparable, Enumerable, or a module defined earlier in this file\)\z/
@@ -287,7 +287,7 @@ module SpineleanHints
     when /\Amodule (\S+) defines (\S+), a member of (Struct|Data) (\S+)\z/
       ["モジュール `#{$1}` のメソッド `#{$2}` が #{$3} `#{$4}` のメンバーと同じ名前です", "どちらかの名前を変えてください"]
     when /\Amodule (\S+) defined twice\z/, /\Amodule (\S+) has the name of a class\z/, /\Aclass (\S+) has the name of a module\z/
-      ["モジュール `#{$1}` を開き直す形や、クラスと同じ名前のモジュールはまだありません", nil]
+      ["モジュール `#{$1}` を開き直す形は、間の文が前の定義のメソッドを使っていると読めません。クラスと同じ名前のモジュールもまだありません", "1つの `module` にまとめてください"]
     when /\Abegin\/end while with rescue\/else\/ensure\z/
       ["`begin ... end while` に `rescue`・`ensure` をつける形はまだありません", "`while` の本体の中に `begin ... rescue ... end` を書いてください"]
     when /\Araise (\S+) \(only exception classes\)\z/, /\Arescue class (\S+) \(only builtin exception classes\)\z/

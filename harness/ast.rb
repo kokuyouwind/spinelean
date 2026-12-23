@@ -398,7 +398,8 @@ module SpinelAst
       rescue Unsupported => e
         @problems << e.message
       end
-      @problems.uniq.sort_by.with_index { |m, i| [m[/\(line (\d+)\)\z/, 1].to_i, i] }
+      # モジュールの中から出したクラスの名前（harness/source_rewrite_namespaces.rb）は、元の書き方で知らせる
+      @problems.map { _1.gsub(/(?<=\w)__sr_(?=[A-Z])/, "::") }.uniq.sort_by.with_index { |m, i| [m[/\(line (\d+)\)\z/, 1].to_i, i] }
     ensure
       @problems = nil
       @rewritten = false

@@ -10,8 +10,15 @@ require_relative "core_methods"
 #
 # 書き換えるもの（クラスごとの説明と、決定の記録の表を見る）:
 #   LibraryPass    `require` するライブラリ（source_rewrite_libraries.rb）
+#   HookPass       `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
+#   NamespacePass  クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
+#   ReopenPass     同じファイルで開き直したクラス・モジュール（同上）
+#   AccessorPass   `class << self` の中の attr_reader・attr_accessor
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1` などを使うブロック
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+#   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
+#   ModulePass     モジュールの中の include・attr_reader、extend、module_function、private
+#   SelfStatePass  クラス・モジュール自身のインスタンス変数
 #   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、`merge(k: v)`、Array.new
 #   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
 #   OperatorPass   クラスが定義する演算子と to_s（source_rewrite_operators.rb）
@@ -1149,9 +1156,11 @@ end
 
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_libraries"
+require_relative "source_rewrite_namespaces"
+require_relative "source_rewrite_modules"
 
 module SourceRewrite
-  PASSES = [LibraryPass, ParameterPass, StatementPass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
+  PASSES = [LibraryPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

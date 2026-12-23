@@ -298,6 +298,7 @@ tests/programs/range_slice_cons_any_find_break.rb RangeSliceConsAnyFindBreak
 tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_slice_cons_wi_off_index.rb RangeSliceConsWiOffIndex
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
+tests/programs/rect_namespace.rb RectNamespace
 tests/programs/regexp_inline_options_specs.rb RegexpInlineOptionsSpecs
 tests/programs/regexp_lookaround_specs.rb RegexpLookaroundSpecs
 tests/programs/regexp_more_specs.rb RegexpMoreSpecs
