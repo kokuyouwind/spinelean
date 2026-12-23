@@ -32,7 +32,7 @@ def enumrPartitionBody : Expr :=
 theorem builtinEnumTarget_enumrPartition :
     builtinEnumTarget? "Enumerator#partition&" =
       some (enumMethod "Enumerator" "partition" [] [] enumrPartitionBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `partition` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_partition_yieldsW`（`%each_pack` が正常に終わる）と `enumr_partition_errW`
 （`%each_pack` が `n` 個を渡したあと例外で止まる）を1つにまとめたもの。メソッドを開くところとブロック1回ぶんの議論は2つの場合で同じなので、
@@ -416,7 +416,7 @@ def enumrTakeWhileBody : Expr := enumrValsE enumrTakeWhileBodyP
 theorem builtinEnumTarget_enumrTakeWhile :
     builtinEnumTarget? "Enumerator#take_while&" =
       some (enumMethod "Enumerator" "take_while" [] [] enumrTakeWhileBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `take_while` の一般の仕様（3つの終わり方をまとめた形）**: `enumr_take_while_stopsW`（`%each_pack` が正常に終わるか、
 ブロックの `break` で止まる）と `enumr_take_while_errStopsW`（`TakeWhileErrLemmas.lean`。`%each_pack` が `n` 個を渡したあと例外で止まるか、

@@ -170,7 +170,7 @@ def enumrEachConsBody : Expr :=
 theorem builtinEnumTarget_enumrEachCons :
     builtinEnumTarget? "Enumerator#each_cons&" =
       some (enumMethod "Enumerator" "each_cons" [cmpA] [] enumrEachConsBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-! ## 窓の途中（`each_cons` の本体が組み立てかけの配列） -/
 

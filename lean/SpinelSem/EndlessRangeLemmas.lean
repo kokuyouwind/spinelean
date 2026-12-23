@@ -94,7 +94,7 @@ theorem each_endless_stops {mode : IntMode} {blk : List Value → St → Outcome
 /-! ## `Range#first(n)` -/
 
 theorem builtinEnumTarget_rangeFirst : builtinEnumTarget? "Range#first" = some (rangeFirstM, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `a` から `i` 個の Integer の値の列 `[a, a + 1, ..., a + i - 1]`。 -/
 def intsFrom (a : Int) (i : Nat) : List Value := (List.range i).map (fun j : Nat => .int (a + j))

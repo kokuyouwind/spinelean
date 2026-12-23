@@ -33,7 +33,7 @@ def enumrMapBody : Expr := enumrValsE enumrMapBodyP
 
 theorem builtinEnumTarget_enumrMap :
     builtinEnumTarget? "Enumerator#map&" = some (enumMethod "Enumerator" "map" [] [] enumrMapBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `map` の一般の仕様（ブロックが決まった番地を書き換えてよい形）**: `enumr_map_endW` の、ブロックが
 番地 `W0`（呼び出しの前からある番地）を書き換えてよい形。たとえば同じ Enumerator の `next` を呼ぶブロックは Enumerator の

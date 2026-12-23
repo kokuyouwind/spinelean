@@ -125,7 +125,7 @@ theorem builtinEnumTarget_arrFlatMap :
     builtinEnumTarget? "Array#flat_map&" = some (enumrWrapM "Array" (enumMethod "Array" "flat_map" [] [] (enumNeedBlockE "flat_map"
       (enumFoldE (.arr []) (.seq (.assign enumY (.yield [.var enumX]))
         (.ite (.isA (.var enumY) "Array") (enumConcatE enumR enumY) (enumPushE enumR (.var enumY))))))), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_flat_map_grow_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Nat → Value}
     {pc : Value → List Value} {ext : Value → Heap}
@@ -261,7 +261,7 @@ theorem arr_flat_map_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
 
 theorem builtinEnumTarget_arrMinmax :
     builtinEnumTarget? "Array#minmax" = some (enumrWrapM "Array" (enumMinmaxM "Array" true), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_minmax_call {ms : Methods} {k b : Nat} {ns : List Int} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#minmax") (ha : arrGet st.heap b = some (ints ns)) :

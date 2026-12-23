@@ -45,7 +45,7 @@ def ewMs : Methods := [ArrRangeSliceConsWiEwo.«slice_wi_ewo_collect», ArrRange
 
 theorem ewMs_free : EnumrFree ewMs := by
   intro f hf
-  simp only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [enumrNextNames, List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
 theorem ewMs_nodef (f : String)
@@ -55,7 +55,7 @@ theorem ewMs_nodef (f : String)
       "Enumerator#any?&", "Enumerator#count&", "Enumerator#find_index&", "Enumerator#find&", "Enumerator#%each_pack&",
       "Array#<<", "Array#size", "Array#[]"]) :
     NoDef ewMs f := by
-  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
+  simp -implicitDefEqProofs only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
@@ -85,7 +85,7 @@ theorem slice_wi_ewo_collect_call (kk pa : Nat) (ys : List Value) (vf : Nat → 
         (fun j => .int (if vf (j * n.toNat) < 0 then j else j + 1))), st') ∧ st'.out = st.out := by
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
-  simp only [Int.toNat_natCast]
+  simp -implicitDefEqProofs only [Int.toNat_natCast]
   let S := sliceLen ys.length K
   let g : Nat → Int := fun j => vf (j * K)
   have hSiff : ∀ j, j < S ↔ j * K < ys.length := fun j => lt_sliceLen_iff hK
@@ -95,8 +95,8 @@ theorem slice_wi_ewo_collect_call (kk pa : Nat) (ys : List Value) (vf : Nat → 
           (fun j => .int (if g j < 0 then j else j + 1))), S2) ∧ S2.out = st.out := by
     rw [ArrRangeSliceConsWiEwo.Code.«slice_wi_ewo_collect_eq»]
     let E0 : Env := [("xs", Value.ref "Array" pa), ("k", Value.int K), ("t", Value.int t)]
-    simp only [ArrRangeSliceConsWiEwo.Code.«slice_wi_ewo_collect», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, show ([("xs", Value.ref "Array" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
+    simp -implicitDefEqProofs only [ArrRangeSliceConsWiEwo.Code.«slice_wi_ewo_collect», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, show ([("xs", Value.ref "Array" pa), ("k", Value.int K), ("t", Value.int t)] : Env) = E0
       from rfl, bindO_ok, assign_run, arrLit, allocO]
     let q := st.heap.length
     let E1 : Env := E0.set "m" (.ref "Array" q)
@@ -104,28 +104,28 @@ theorem slice_wi_ewo_collect_call (kk pa : Nat) (ys : List Value) (vf : Nat → 
     have hlx : E1.lookup "xs" = .ref "Array" pa := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlk : E1.lookup "k" = .int K := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlm : E1.lookup "m" = .ref "Array" q := by simp [E1, E0, Env.set, Env.lookup]
-    simp only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, hlk]
+    simp -implicitDefEqProofs only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, hlk]
     have hpq : pa < q := arrGet_lt ha
     obtain ⟨fs1, hsl, hf1, hr1, hm1, ha1⟩ := arr_each_slice_enumr (ms := ewMs) (k := kk + 7) (b := pa) (c := c)
       (st := { st with env := E1, heap := H0 }) (n := K) ewMs_free (ewMs_nodef _ (by simp)) (by omega) (by omega)
     let n0 := H0.length
     let H1 : Heap := H0 ++ [.fields fs1]
     erw [hsl]
-    simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
+    simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
     obtain ⟨fs2, hwi, hW0⟩ := with_index_enumr (ms := ewMs) (k := kk + 7) (b := n0) (off := 1) (c := c)
       (st := { st with env := E1, heap := H1 }) ewMs_free (ewMs_nodef _ (by simp))
     let n1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     erw [hwi]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs3, hewo, hA⟩ := enumr_each_with_object_enumr (ms := ewMs) (k := kk + 7) (b := n1) (g := .ref "Array" q)
       (c := c) (st := { st with env := E1, heap := H2 }) ewMs_free (ewMs_nodef _ (by simp))
     let n2 := H2.length
     let H3 : Heap := H2 ++ [.fields fs3]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "any?") = "Enumerator#any?" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "any?") = "Enumerator#any?" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let brk : Nat → Bool := fun j => decide (g j < 0)
     let hit : Nat → Bool := fun j => decide (g j > t + (1 + j))
@@ -177,50 +177,50 @@ theorem slice_wi_ewo_collect_call (kk pa : Nat) (ys : List Value) (vf : Nat → 
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
         erw [masgnM_vars_arr (st := ⟨_, s.out, s.heap, st.frames⟩) (c := c) ["s", "i"] hpe]
-        simp only [bindO_ok, setVars, List.headD, List.tail]
+        simp -implicitDefEqProofs only [bindO_ok, setVars, List.headD, List.tail]
         have hEf : List.filter (fun a => a.fst != "w" && a.fst != "%d0") E1 = E1 := by
           simp [E1, E0, Env.set, List.filter]
-        simp only [hEf]
+        simp -implicitDefEqProofs only [hEf]
         let Ex : Env := ("i", Value.int (1 + (i : Int))) :: ("s", Value.ref "Array" q0) :: ("w", Value.ref "Array" q) ::
           ("%d0", Value.ref "Array" pe) :: E1
         have hEx : ((Env.set (("w", Value.ref "Array" q) :: ("%d0", Value.ref "Array" pe) :: E1) "s"
             (Value.ref "Array" q0)).set "i" (Value.int (1 + (i : Int)))) = Ex := by
           simp [Ex, E1, E0, Env.set, List.filter]
-        simp only [hEx]
+        simp -implicitDefEqProofs only [hEx]
         have hls : List.lookup "s" Ex = some (.ref "Array" q0) := by simp [Ex, List.lookup]
         have hlw : List.lookup "w" Ex = some (.ref "Array" q) := by simp [Ex, List.lookup]
         have hli : List.lookup "i" Ex = some (.int (1 + (i : Int))) := by simp [Ex, List.lookup]
         have hlt : List.lookup "t" Ex = some (.int t) := by simp [Ex, E1, E0, Env.set, List.lookup]
-        simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx, hval]
+        simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_lt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
         by_cases hneg : vf (i * K) < 0
         · right; left
-          simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
+          simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
             excFix, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => ⟨ho, by simp [restoreVars, Ex, E1, E0, Env.set, List.lookup, List.filter],
             i, hil, rfl, hJ, by simp [brk, g, hneg], hq⟩⟩
         · left
-          simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+          simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, Env.lookup, hlw, hls, dispatch_array, lit_run (fits_zero' c.mode)]
           rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-          simp only [bindO_ok, hidx, hval]
+          simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
           have hsh := arr_shovel_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq (.int (vf (i * K)))
-          simp only [hsh, bindO_ok, St.setHeap]
+          simp -implicitDefEqProofs only [hsh, bindO_ok, St.setHeap]
           have hqg' : arrGet (s.heap.set q (.arr (memoVals g i ++ [.int (vf (i * K))]))) q0 = some (sliceAt ys K i) := by
             rw [arrGet_set_ne hqq0]; exact hqg
-          simp only [hls, dispatch_array]
+          simp -implicitDefEqProofs only [hls, dispatch_array]
           erw [arr_index_run (st := ⟨Ex, s.out, _, st.frames⟩) rfl hqg']
-          simp only [bindO_ok, hidx, hval, hlt, hli]
+          simp -implicitDefEqProofs only [bindO_ok, hidx, hval, hlt, hli]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_add hfi.2, liftE, bindO_ok]
+          simp -implicitDefEqProofs only [evalBinOp_add hfi.2, liftE, bindO_ok]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           have hm1 : memo (i + 1) (s.heap.set q (.arr (memoVals g i ++ [.int (vf (i * K))]))) := by
             show arrGet _ q = _
             rw [arrGet_set_self hql, memoVals_succ]
@@ -242,26 +242,26 @@ theorem slice_wi_ewo_collect_call (kk pa : Nat) (ys : List Value) (vf : Nat → 
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn, hq⟩ | ⟨rfl, -, -, -, ho, hfr, i, hi, hpre, hb, hh, hq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hb, hq⟩, -⟩
     · erw [callBlockO_ok (st := ⟨E1, st.out, H3, st.frames⟩) hrun hfr]
-      simp only [bindO_ok, hlm, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hlm, dispatch_array]
       erw [arr_size_run (st := ⟨E1, s'.out, s'.heap, st.frames⟩) rfl hq]
       refine ⟨⟨E1, s'.out, s'.heap, st.frames⟩, ?_, ho⟩
       rw [firstStopVal_of_none (fun j hj => hJn j hj)]
       simp [S]
     · erw [callBlockO_ok (st := ⟨E1, st.out, H3, st.frames⟩) hrun hfr]
-      simp only [bindO_ok, hlm, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hlm, dispatch_array]
       erw [arr_size_run (st := ⟨E1, s'.out, s'.heap, st.frames⟩) rfl hq]
       refine ⟨⟨E1, s'.out, s'.heap, st.frames⟩, ?_, ho⟩
       rw [firstStopVal_of_some hi hpre (by simp [hh])]
-      simp only [brk, decide_eq_false_iff_not] at hb
+      simp -implicitDefEqProofs only [brk, decide_eq_false_iff_not] at hb
       simp [hb]
     · cases he
     · cases he
       erw [callBlockO_brkOut (st := ⟨E1, st.out, H3, st.frames⟩) hrun hfr]
-      simp only [bindO_ok, hlm, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hlm, dispatch_array]
       erw [arr_size_run (st := ⟨E1, s'.out, s'.heap, st.frames⟩) rfl hq]
       refine ⟨⟨E1, s'.out, s'.heap, st.frames⟩, ?_, ho⟩
       rw [firstStopVal_of_some hi hpre (by simp [hb])]
-      simp only [brk, decide_eq_true_eq] at hb
+      simp -implicitDefEqProofs only [brk, decide_eq_true_eq] at hb
       simp [hb]
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrRangeSliceConsWiEwo.«slice_wi_ewo_collect») rfl rfl hb, ho⟩
@@ -294,15 +294,15 @@ theorem cons_ewi_ewo_count_up_call (kk pa : Nat) (ys : List Value) (vf : Nat →
           (fun _ => .int (-1))), S2) ∧ S2.out = st.out := by
     rw [ArrRangeSliceConsWiEwo.Code.«cons_ewi_ewo_count_up_eq»]
     let E0 : Env := [("xs", Value.ref "Array" pa)]
-    simp only [ArrRangeSliceConsWiEwo.Code.«cons_ewi_ewo_count_up», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, show ([("xs", Value.ref "Array" pa)] : Env) = E0 from rfl,
+    simp -implicitDefEqProofs only [ArrRangeSliceConsWiEwo.Code.«cons_ewi_ewo_count_up», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, show ([("xs", Value.ref "Array" pa)] : Env) = E0 from rfl,
       bindO_ok, assign_run, arrLit, allocO]
     let q := st.heap.length
     let E1 : Env := E0.set "m" (.ref "Array" q)
     let H0 : Heap := st.heap ++ [.arr []]
     have hlx : E1.lookup "xs" = .ref "Array" pa := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlm : E1.lookup "m" = .ref "Array" q := by simp [E1, E0, Env.set, Env.lookup]
-    simp only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, bindO_ok,
+    simp -implicitDefEqProofs only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlx, bindO_ok,
       lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 2)]
     have hpq : pa < q := arrGet_lt ha
     obtain ⟨fs1, hsl, hf1, hr1, hm1, ha1⟩ := arr_each_cons_enumr (ms := ewMs) (k := kk + 7) (b := pa) (c := c)
@@ -310,21 +310,21 @@ theorem cons_ewi_ewo_count_up_call (kk pa : Nat) (ys : List Value) (vf : Nat →
     let n0 := H0.length
     let H1 : Heap := H0 ++ [.fields fs1]
     erw [hsl]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs2, hwi, hW0⟩ := each_with_index_enumr (ms := ewMs) (k := kk + 7) (b := n0) (c := c)
       (st := { st with env := E1, heap := H1 }) ewMs_free (ewMs_nodef _ (by simp))
     let n1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     erw [hwi]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs3, hewo, hA⟩ := enumr_each_with_object_enumr (ms := ewMs) (k := kk + 7) (b := n1) (g := .ref "Array" q)
       (c := c) (st := { st with env := E1, heap := H2 }) ewMs_free (ewMs_nodef _ (by simp))
     let n2 := H2.length
     let H3 : Heap := H2 ++ [.fields fs3]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "count") = "Enumerator#count" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "count") = "Enumerator#count" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let g : Nat → Int := fun j => vf j
     let brk : Nat → Bool := fun j => decide (vf j < 0)
@@ -375,52 +375,52 @@ theorem cons_ewi_ewo_count_up_call (kk pa : Nat) (ys : List Value) (vf : Nat →
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
         erw [masgnM_vars_arr (st := ⟨_, s.out, s.heap, st.frames⟩) (c := c) ["s", "i"] hpe]
-        simp only [bindO_ok, setVars, List.headD, List.tail]
+        simp -implicitDefEqProofs only [bindO_ok, setVars, List.headD, List.tail]
         have hEf : List.filter (fun a => a.fst != "w" && a.fst != "%d0") E1 = E1 := by
           simp [E1, E0, Env.set, List.filter]
-        simp only [hEf]
+        simp -implicitDefEqProofs only [hEf]
         let Ex : Env := ("i", Value.int (i : Int)) :: ("s", Value.ref "Array" q0) :: ("w", Value.ref "Array" q) ::
           ("%d0", Value.ref "Array" pe) :: E1
         have hEx : ((Env.set (("w", Value.ref "Array" q) :: ("%d0", Value.ref "Array" pe) :: E1) "s"
             (Value.ref "Array" q0)).set "i" (Value.int (i : Int))) = Ex := by
           simp [Ex, E1, E0, Env.set, List.filter]
-        simp only [hEx]
+        simp -implicitDefEqProofs only [hEx]
         have hls : List.lookup "s" Ex = some (.ref "Array" q0) := by simp [Ex, List.lookup]
         have hlw : List.lookup "w" Ex = some (.ref "Array" q) := by simp [Ex, List.lookup]
         have hli : List.lookup "i" Ex = some (.int (i : Int)) := by simp [Ex, List.lookup]
-        simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx, hval]
+        simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_lt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
         by_cases hneg : vf i < 0
         · right; left
-          simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO,
+          simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO,
             lit_run (fits_of_le (by decide) (by decide) : Fits c.mode (-1)),
             handleO, excO, excFix, bindO_ok, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => ⟨ho, by simp [restoreVars, Ex, E1, E0, Env.set, List.lookup, List.filter],
             i, hil, rfl, hJ, by simp [brk, hneg]⟩⟩
         · left
-          simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+          simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, Env.lookup, hlw, hls, dispatch_array, lit_run (fits_zero' c.mode)]
           rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-          simp only [bindO_ok, hidx, hval]
+          simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
           have hsh := arr_shovel_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq (.int (vf i))
-          simp only [hsh, bindO_ok, St.setHeap, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
+          simp -implicitDefEqProofs only [hsh, bindO_ok, St.setHeap, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
           have hqg' : arrGet (s.heap.set q (.arr (memoVals g i ++ [.int (vf i)]))) q0 = some ((ys.drop i).take 2) := by
             rw [arrGet_set_ne hqq0]; exact hqg
-          simp only [hls, dispatch_array]
+          simp -implicitDefEqProofs only [hls, dispatch_array]
           erw [arr_index_run (st := ⟨Ex, s.out, _, st.frames⟩) rfl hqg']
-          simp only [bindO_ok, hidx1, hval1, dispatch_array, hlw, hli]
+          simp -implicitDefEqProofs only [bindO_ok, hidx1, hval1, dispatch_array, hlw, hli]
           have hq1 : arrGet (s.heap.set q (.arr (memoVals g i ++ [.int (vf i)]))) q =
               some (memoVals g i ++ [.int (vf i)]) := arrGet_set_self hql _
           erw [arr_index_run rfl hq1]
-          simp only [bindO_ok, memoVals_snoc_at]
+          simp -implicitDefEqProofs only [bindO_ok, memoVals_snoc_at]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
           refine ⟨_, _, rfl, rfl, HeapUpd.set (W := fun j => j = q) rfl _, ho,
             by simp [restoreVars, Ex, E1, E0, Env.set, List.lookup, List.filter], ?_, ?_, ?_⟩
           · intro j hj
@@ -469,7 +469,7 @@ theorem range_slice_wio_ewo_index_call (kk : Nat) (lo up n o u t : Int) (c : Ctx
   obtain ⟨K, rfl⟩ : ∃ K : Nat, n = (K : Int) := ⟨n.toNat, by omega⟩
   have hK : 0 < K := by omega
   have hK' : K < 2 ^ 62 := by omega
-  simp only [Int.toNat_natCast] at hfit ⊢
+  simp -implicitDefEqProofs only [Int.toNat_natCast] at hfit ⊢
   let L := rangeLen lo up false
   let S := sliceLen L K
   let g : Nat → Int := fun j => sliceHead lo K j
@@ -482,8 +482,8 @@ theorem range_slice_wio_ewo_index_call (kk : Nat) (lo up n o u t : Int) (c : Ctx
     rw [ArrRangeSliceConsWiEwo.Code.«range_slice_wio_ewo_index_eq»]
     let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("k", Value.int K), ("o", Value.int o), ("u", Value.int u),
       ("t", Value.int t)]
-    simp only [ArrRangeSliceConsWiEwo.Code.«range_slice_wio_ewo_index», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith,
+    simp -implicitDefEqProofs only [ArrRangeSliceConsWiEwo.Code.«range_slice_wio_ewo_index», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith,
       show ([("lo", Value.int lo), ("up", Value.int up), ("k", Value.int K), ("o", Value.int o), ("u", Value.int u),
         ("t", Value.int t)] : Env) = E0 from rfl,
       bindO_ok, assign_run, arrLit, allocO]
@@ -495,28 +495,28 @@ theorem range_slice_wio_ewo_index_call (kk : Nat) (lo up n o u t : Int) (c : Ctx
     have hlk : E1.lookup "k" = .int K := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlo' : E1.lookup "o" = .int o := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlm : E1.lookup "m" = .ref "Array" q := by simp [E1, E0, Env.set, Env.lookup]
-    simp only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlo, hup, hlk, bindO_ok, rangeM_run]
+    simp -implicitDefEqProofs only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlo, hup, hlk, bindO_ok, rangeM_run]
     obtain ⟨fs1, hsl, hf1, hr1, hm1, ha1⟩ := range_each_slice_enumr (ms := ewMs) (k := kk + 7) (lo := lo) (up := up)
       (x := false) (c := c) (st := { st with env := E1, heap := H0 }) (n := K) ewMs_free (ewMs_nodef _ (by simp))
       (by omega) (by omega)
     let n0 := H0.length
     let H1 : Heap := H0 ++ [.fields fs1]
     erw [hsl]
-    simp only [bindO_ok, hlo']
+    simp -implicitDefEqProofs only [bindO_ok, hlo']
     obtain ⟨fs2, hwi, hW0⟩ := with_index_enumr (ms := ewMs) (k := kk + 7) (b := n0) (off := o) (c := c)
       (st := { st with env := E1, heap := H1 }) ewMs_free (ewMs_nodef _ (by simp))
     let n1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     erw [hwi]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs3, hewo, hA⟩ := enumr_each_with_object_enumr (ms := ewMs) (k := kk + 7) (b := n1) (g := .ref "Array" q)
       (c := c) (st := { st with env := E1, heap := H2 }) ewMs_free (ewMs_nodef _ (by simp))
     let n2 := H2.length
     let H3 : Heap := H2 ++ [.fields fs3]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find_index") = "Enumerator#find_index" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find_index") = "Enumerator#find_index" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let brk : Nat → Bool := fun j => decide (g j > t)
     let hit : Nat → Bool := fun j => decide (g j = u)
@@ -564,49 +564,49 @@ theorem range_slice_wio_ewo_index_call (kk : Nat) (lo up n o u t : Int) (c : Ctx
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
         erw [masgnM_vars_arr (st := ⟨_, s.out, s.heap, st.frames⟩) (c := c) ["s", "i"] hpe]
-        simp only [bindO_ok, setVars, List.headD, List.tail]
+        simp -implicitDefEqProofs only [bindO_ok, setVars, List.headD, List.tail]
         have hEf : List.filter (fun a => a.fst != "w" && a.fst != "%d0") E1 = E1 := by
           simp [E1, E0, Env.set, List.filter]
-        simp only [hEf]
+        simp -implicitDefEqProofs only [hEf]
         let Ex : Env := ("i", Value.int (o + (i : Int))) :: ("s", Value.ref "Array" q0) :: ("w", Value.ref "Array" q) ::
           ("%d0", Value.ref "Array" pe) :: E1
         have hEx : ((Env.set (("w", Value.ref "Array" q) :: ("%d0", Value.ref "Array" pe) :: E1) "s"
             (Value.ref "Array" q0)).set "i" (Value.int (o + (i : Int)))) = Ex := by
           simp [Ex, E1, E0, Env.set, List.filter]
-        simp only [hEx]
+        simp -implicitDefEqProofs only [hEx]
         have hls : List.lookup "s" Ex = some (.ref "Array" q0) := by simp [Ex, List.lookup]
         have hlw : List.lookup "w" Ex = some (.ref "Array" q) := by simp [Ex, List.lookup]
         have hli : List.lookup "i" Ex = some (.int (o + (i : Int))) := by simp [Ex, List.lookup]
         have hlt : List.lookup "t" Ex = some (.int t) := by simp [Ex, E1, E0, Env.set, List.lookup]
         have hlu : List.lookup "u" Ex = some (.int u) := by simp [Ex, E1, E0, Env.set, List.lookup]
-        simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx, hlt]
+        simp -implicitDefEqProofs only [bindO_ok, hidx, hlt]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_gt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_gt, liftE, bindO_ok]
         by_cases hneg : t < sliceHead lo K i
         · right; left
-          simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
+          simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
             excFix, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => ⟨ho, by simp [restoreVars, Ex, E1, E0, Env.set, List.lookup, List.filter],
             i, hil, rfl, hJ, by simp [brk, g, hneg], hq⟩⟩
         · left
-          simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+          simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, Env.lookup, hlw, hli, dispatch_array]
           have hsh := arr_shovel_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq (.int (o + (i : Int)))
           erw [hsh]
-          simp only [bindO_ok, St.setHeap]
+          simp -implicitDefEqProofs only [bindO_ok, St.setHeap]
           have hqg' : arrGet (s.heap.set q (.arr (memoVals mg i ++ [.int (o + (i : Int))]))) q0 =
               some (sliceAt (rangeVals lo up false) K i) := by
             rw [arrGet_set_ne hqq0]; exact hqg
-          simp only [hls, dispatch_array, lit_run (fits_zero' c.mode), bindO_ok]
+          simp -implicitDefEqProofs only [hls, dispatch_array, lit_run (fits_zero' c.mode), bindO_ok]
           erw [arr_index_run (st := ⟨Ex, s.out, _, st.frames⟩) rfl hqg']
-          simp only [bindO_ok, hidx, hlu]
+          simp -implicitDefEqProofs only [bindO_ok, hidx, hlu]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
           have hm1 : memo (i + 1) (s.heap.set q (.arr (memoVals mg i ++ [.int (o + (i : Int))]))) := by
             show arrGet _ q = _
             rw [arrGet_set_self hql, memoVals_succ]
@@ -628,26 +628,26 @@ theorem range_slice_wio_ewo_index_call (kk : Nat) (lo up n o u t : Int) (c : Ctx
     rcases hcase with ⟨rfl, -, -, ho, hfr, hJn, hq⟩ | ⟨i, rfl, -, -, -, ho, hfr, hi, hpre, hb, hh, hq⟩ |
       ⟨_, _, _, _, ⟨-, -, _, _, he, _⟩, _⟩ | ⟨d', w, rfl, -, ⟨ho, hfr, i, hi, he, hpre, hb, hq⟩, -⟩
     · erw [callBlockO_ok (st := ⟨E1, st.out, H3, st.frames⟩) hrun hfr]
-      simp only [bindO_ok, hlm, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hlm, dispatch_array]
       erw [arr_size_run (st := ⟨E1, s'.out, s'.heap, st.frames⟩) rfl hq]
       refine ⟨⟨E1, s'.out, s'.heap, st.frames⟩, ?_, ho⟩
       rw [firstStopVal_of_none (fun j hj => hJn j hj)]
       simp [S, L]
     · erw [callBlockO_ok (st := ⟨E1, st.out, H3, st.frames⟩) hrun hfr]
-      simp only [bindO_ok, hlm, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hlm, dispatch_array]
       erw [arr_size_run (st := ⟨E1, s'.out, s'.heap, st.frames⟩) rfl hq]
       refine ⟨⟨E1, s'.out, s'.heap, st.frames⟩, ?_, ho⟩
       rw [firstStopVal_of_some hi hpre (by simp [hh])]
-      simp only [brk, decide_eq_false_iff_not] at hb
+      simp -implicitDefEqProofs only [brk, decide_eq_false_iff_not] at hb
       simp [hb]
     · cases he
     · cases he
       erw [callBlockO_brkOut (st := ⟨E1, st.out, H3, st.frames⟩) hrun hfr]
-      simp only [bindO_ok, hlm, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hlm, dispatch_array]
       erw [arr_size_run (st := ⟨E1, s'.out, s'.heap, st.frames⟩) rfl hq]
       refine ⟨⟨E1, s'.out, s'.heap, st.frames⟩, ?_, ho⟩
       rw [firstStopVal_of_some hi hpre (by simp [hb])]
-      simp only [brk, decide_eq_true_eq] at hb
+      simp -implicitDefEqProofs only [brk, decide_eq_true_eq] at hb
       simp [hb]
   obtain ⟨S2, hb, ho⟩ := hb
   exact ⟨_, table_call (m := ArrRangeSliceConsWiEwo.«range_slice_wio_ewo_index») rfl rfl hb, ho⟩
@@ -694,8 +694,8 @@ theorem range_cons_wi_ewo_find_call (kk : Nat) (lo up t : Int) (c : Ctx) (st : S
         (.ok r, S2) ∧ S2.out = st.out ∧ Spec r S2.heap := by
     rw [ArrRangeSliceConsWiEwo.Code.«range_cons_wi_ewo_find_eq»]
     let E0 : Env := [("lo", Value.int lo), ("up", Value.int up), ("t", Value.int t)]
-    simp only [ArrRangeSliceConsWiEwo.Code.«range_cons_wi_ewo_find», RubyM.bind_run, var_run]
-    simp only [List.zip, List.zipWith, show ([("lo", Value.int lo), ("up", Value.int up), ("t", Value.int t)] : Env) = E0
+    simp -implicitDefEqProofs only [ArrRangeSliceConsWiEwo.Code.«range_cons_wi_ewo_find», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith, show ([("lo", Value.int lo), ("up", Value.int up), ("t", Value.int t)] : Env) = E0
       from rfl, bindO_ok, assign_run, arrLit, allocO]
     let q := st.heap.length
     let E1 : Env := E0.set "m" (.ref "Array" q)
@@ -703,7 +703,7 @@ theorem range_cons_wi_ewo_find_call (kk : Nat) (lo up t : Int) (c : Ctx) (st : S
     have hlo : E1.lookup "lo" = .int lo := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hup : E1.lookup "up" = .int up := by simp [E1, E0, Env.set, Env.lookup, List.lookup]
     have hlm : E1.lookup "m" = .ref "Array" q := by simp [E1, E0, Env.set, Env.lookup]
-    simp only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlo, hup, bindO_ok, rangeM_run,
+    simp -implicitDefEqProofs only [show E0.set "m" (.ref "Array" st.heap.length) = E1 from rfl, hlo, hup, bindO_ok, rangeM_run,
       lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 2)]
     obtain ⟨fs1, hsl, hf1, hr1, hm1, ha1⟩ := range_each_cons_enumr (ms := ewMs) (k := kk + 7) (lo := lo) (up := up)
       (x := false) (c := c) (st := { st with env := E1, heap := H0 }) (n := 2) ewMs_free (ewMs_nodef _ (by simp))
@@ -711,21 +711,21 @@ theorem range_cons_wi_ewo_find_call (kk : Nat) (lo up t : Int) (c : Ctx) (st : S
     let n0 := H0.length
     let H1 : Heap := H0 ++ [.fields fs1]
     erw [hsl]
-    simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
+    simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
     obtain ⟨fs2, hwi, hW0⟩ := with_index_enumr (ms := ewMs) (k := kk + 7) (b := n0) (off := 1) (c := c)
       (st := { st with env := E1, heap := H1 }) ewMs_free (ewMs_nodef _ (by simp))
     let n1 := H1.length
     let H2 : Heap := H1 ++ [.fields fs2]
     erw [hwi]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     obtain ⟨fs3, hewo, hA⟩ := enumr_each_with_object_enumr (ms := ewMs) (k := kk + 7) (b := n1) (g := .ref "Array" q)
       (c := c) (st := { st with env := E1, heap := H2 }) ewMs_free (ewMs_nodef _ (by simp))
     let n2 := H2.length
     let H3 : Heap := H2 ++ [.fields fs3]
     erw [hewo]
-    simp only [bindO_ok]
+    simp -implicitDefEqProofs only [bindO_ok]
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
-    simp only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find") = "Enumerator#find" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Enumerator" ++ "#" ++ "find") = "Enumerator#find" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     let memo : Nat → Heap → Prop := fun j H => arrGet H q = some (memoVals g j)
     let J : Nat → St → Prop := fun i s => s.out = st.out ∧ s.frames = E1 :: st.frames ∧
@@ -777,50 +777,50 @@ theorem range_cons_wi_ewo_find_call (kk : Nat) (lo up t : Int) (c : Ctx) (st : S
         subst hY
         rw [yieldBlkO_cons hfr]
         simp [bindParams, yieldArgs, Env.set, hpg]
-        simp only [RubyM.bind_run, var_run, bindO_ok]
-        simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
+        simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("%d0" == "w") = false by decide]
         erw [masgnM_vars_arr (st := ⟨_, s.out, s.heap, st.frames⟩) (c := c) ["s", "i"] hpe]
-        simp only [bindO_ok, setVars, List.headD, List.tail]
+        simp -implicitDefEqProofs only [bindO_ok, setVars, List.headD, List.tail]
         have hEf : List.filter (fun a => a.fst != "w" && a.fst != "%d0") E1 = E1 := by
           simp [E1, E0, Env.set, List.filter]
-        simp only [hEf]
+        simp -implicitDefEqProofs only [hEf]
         let Ex : Env := ("i", Value.int (1 + (i : Int))) :: ("s", Value.ref "Array" q0) :: ("w", Value.ref "Array" q) ::
           ("%d0", Value.ref "Array" pe) :: E1
         have hEx : ((Env.set (("w", Value.ref "Array" q) :: ("%d0", Value.ref "Array" pe) :: E1) "s"
             (Value.ref "Array" q0)).set "i" (Value.int (1 + (i : Int)))) = Ex := by
           simp [Ex, E1, E0, Env.set, List.filter]
-        simp only [hEx]
+        simp -implicitDefEqProofs only [hEx]
         have hls : List.lookup "s" Ex = some (.ref "Array" q0) := by simp [Ex, List.lookup]
         have hlw : List.lookup "w" Ex = some (.ref "Array" q) := by simp [Ex, List.lookup]
         have hlt : List.lookup "t" Ex = some (.int t) := by simp [Ex, E1, E0, Env.set, List.lookup]
-        simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-        simp only [bindO_ok, hidx]
+        simp -implicitDefEqProofs only [bindO_ok, hidx]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-        simp only [evalBinOp_lt, liftE, bindO_ok]
+        simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
         by_cases hneg : lo + (i : Int) < 0
         · right; left
-          simp only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
+          simp -implicitDefEqProofs only [decide_eq_true hneg, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run, retToO, handleO, excO,
             excFix, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => ⟨ho, by simp [restoreVars, Ex, E1, E0, Env.set, List.lookup, List.filter],
             i, hil, rfl, hJ, hneg⟩⟩
         · left
-          simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+          simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, Env.lookup, hlw, hls, dispatch_array, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1)]
           rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
-          simp only [bindO_ok, hidx1]
+          simp -implicitDefEqProofs only [bindO_ok, hidx1]
           have hsh := arr_shovel_run (mode := c.mode) (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq
             (.int (lo + ((i + 1 : Nat) : Int)))
           erw [hsh]
-          simp only [bindO_ok, St.setHeap]
+          simp -implicitDefEqProofs only [bindO_ok, St.setHeap]
           have hqg' : arrGet (s.heap.set q (.arr (memoVals g i ++ [.int (lo + ((i + 1 : Nat) : Int))]))) q0 =
               some (((rangeVals lo up false).drop i).take 2) := by
             rw [arrGet_set_ne hqq0]; exact hqg
-          simp only [hls, dispatch_array]
+          simp -implicitDefEqProofs only [hls, dispatch_array]
           erw [arr_index_run (st := ⟨Ex, s.out, _, st.frames⟩) rfl hqg']
-          simp only [bindO_ok, hidx1, hlt]
+          simp -implicitDefEqProofs only [bindO_ok, hidx1, hlt]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
-          simp only [liftE, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
           have hgi : lo + ((i + 1 : Nat) : Int) = g i := by simp [g]; omega
           have hm1 : memo (i + 1) (s.heap.set q (.arr (memoVals g i ++ [.int (lo + ((i + 1 : Nat) : Int))]))) := by
             show arrGet _ q = _
@@ -838,7 +838,7 @@ theorem range_cons_wi_ewo_find_call (kk : Nat) (lo up t : Int) (c : Ctx) (st : S
               congr 1
               apply List.ext_getElem (by simp; omega)
               intro j h1 h2
-              simp only [List.length_cons, List.length_nil] at h2
+              simp -implicitDefEqProofs only [List.length_cons, List.length_nil] at h2
               rcases j with _ | _ | j
               · simp
               · simp; omega

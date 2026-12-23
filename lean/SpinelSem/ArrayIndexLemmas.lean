@@ -22,11 +22,11 @@ namespace SpinelSem
 
 theorem builtinEnumTarget_arrIndexNB :
     builtinEnumTarget? "Array#index" = some (aryIndexM, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_arrIndex :
     builtinEnumTarget? "Array#index&" = some (aryIndexM, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `index(obj)`（値を渡す形、ブロックなし）**: 各要素 `x` について、`x == obj` の比べ方（`binopM`）が
 状態を変えずに `q x` を返すなら、`index(obj)` は `q x` が真になる最初の要素の添字（なければ nil）を返し、状態を変えない。
@@ -389,6 +389,6 @@ theorem heap_set_pair2 {h : Heap} {o p p' : HeapObj} : (h ++ [o, p]).set (h.leng
   simp [arrGet]
 
 theorem builtinEnumTarget_arrUniqNB : builtinEnumTarget? "Array#uniq" = some (aryUniqM, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 end SpinelSem

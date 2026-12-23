@@ -68,7 +68,7 @@ def sliceEName (inv : Bool) : String := if inv then chunkWhileEName else sliceWh
 theorem builtinEnumTarget_arrSliceP (inv : Bool) :
     builtinEnumTarget? (blockName (methodKey "Array" (slicePName inv))) =
       some (enumMethod "Array" (slicePName inv) [cmpA] [] (enumSliceWhenPE inv), true) := by
-  cases inv <;> with_unfolding_all rfl
+  cases inv <;> kernel_rfl
 
 theorem slicePName_ne (inv : Bool) : (blockName (methodKey "Array" (slicePName inv)) = procCallName) = False :=
   eq_false (by cases inv <;> decide)
@@ -498,7 +498,7 @@ theorem arr_slice_p_yields (inv : Bool) {ms : Methods} {k b p : Nat} {c : Ctx} {
 theorem builtinEnumTarget_arrSliceY (inv : Bool) :
     builtinEnumTarget? (blockName (methodKey "Array" (sliceYName inv))) =
       some (enumMethod "Array" (sliceYName inv) [] [] (enumChunkFwdE (slicePName inv)), true) := by
-  cases inv <;> with_unfolding_all rfl
+  cases inv <;> kernel_rfl
 
 theorem sliceYName_ne (inv : Bool) : (blockName (methodKey "Array" (sliceYName inv)) = procCallName) = False :=
   eq_false (by cases inv <;> decide)
@@ -834,7 +834,7 @@ theorem enumr_slice_each_yields (inv : Bool) {ms : Methods} {k a w b p : Nat} {f
 theorem builtinEnumTarget_arrSliceE (inv : Bool) :
     builtinEnumTarget? (methodKey "Array" (sliceEName inv)) =
       some (enumMethod "Array" (sliceEName inv) [cmpA] [] (enumChunkEnumrE (sliceYName inv)), false) := by
-  cases inv <;> with_unfolding_all rfl
+  cases inv <;> kernel_rfl
 
 /-- **`xs.chunk_while { ... }`・`xs.slice_when { ... }`**（`%chunk_while_e(pr)`・`%slice_when_e(pr)`）は、ヒープの末尾に
 組の配列 `[xs, pr]` と、その `%chunk_while_y`・`%slice_when_y` を覚えた Enumerator を作る。 -/

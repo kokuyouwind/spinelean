@@ -367,7 +367,7 @@ theorem ewo_div_call (k pa : Nat) (xs : List Int) (d : Int) (c : Ctx) (st : St)
         have hlm : Ex.lookup "m" = .int d := by simp [Ex, E0, Env.set, Env.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         by_cases hd : d = 0
         · right

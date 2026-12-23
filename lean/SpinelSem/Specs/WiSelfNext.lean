@@ -163,7 +163,7 @@ theorem scaled_next_call (k pa : Nat) (xs : List Int) (o : Int) (c : Ctx) (st : 
           rw [Env.lookup_set_of_ne _ _ (by decide), Env.lookup_set_self]
         have hle : ((E1.set "x" ys[i]).set "i" (.int (o + i))).lookup "e" = .ref "Enumerator" w := by
           simp [E1, E0, Env.set, Env.lookup, List.lookup]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hle]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hle]
         simp only [show ({ s with env := (E1.set "x" ys[i]).set "i" (.int (o + i)), frames := st.frames } : St) = S1 from rfl]
         rw [hdn]
         simp only [bindO_ok, lit_run h1]

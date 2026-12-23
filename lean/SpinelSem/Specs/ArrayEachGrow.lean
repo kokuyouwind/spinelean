@@ -300,7 +300,7 @@ theorem cons_forever_outOfFuel (kk aa : Nat) (xs : List Value) (K : Nat) (c : Ct
           simp [E0, Env.set, Env.lookup]
         have hres : restoreVars E0 ["w"] (E0.set "w" (.ref "Array" q)) = E0 := by
           simp [restoreVars, E0, Env.set, List.filter, List.lookup]
-        simp only [hbind, RubyM.bind_run, var_run, hlx', hlw, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hlx', hlw, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
         rw [arr_index_run (st := { env := E0.set "w" (.ref "Array" q), out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
         simp only [bindO_ok, hw0]
         rw [arr_shovel_run (st := { env := E0.set "w" (.ref "Array" q), out := s.out, heap := s.heap, frames := st.frames }) rfl hrs]

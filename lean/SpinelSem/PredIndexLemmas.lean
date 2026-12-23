@@ -218,7 +218,7 @@ theorem enum_none_call {ms : Methods} {k : Nat} {C : String} {fs : List (String 
 
 theorem builtinEnumTarget_arrAll :
     builtinEnumTarget? "Array#all?&" = some (enumAllM "Array", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `all?`**: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、`all?` は全部の要素で `q x` が
 真かを返し、状態を変えない。偽になったところで `break` するので、それより後の要素ではブロックは動かない。 -/
@@ -302,7 +302,7 @@ theorem arr_all_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st 
 
 theorem builtinEnumTarget_arrNone :
     builtinEnumTarget? "Array#none?&" = some (enumNoneM "Array", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `none?`**: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、`none?` は `q x` が真になる要素が
 ないかを返し、状態を変えない。真になったところで `break` する。 -/
@@ -384,7 +384,7 @@ theorem arr_none_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
 
 theorem builtinEnumTarget_arrFindIndex :
     builtinEnumTarget? "Array#find_index&" = some (enumFindIndexM "Array", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- 見つけた添字を値にする（なければ nil）。 -/
 def idxVal (o : Option Nat) : Value := (o.map (fun i => Value.int i)).getD .nil
@@ -472,7 +472,7 @@ theorem arr_find_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ct
 
 theorem builtinEnumTarget_rangeAll :
     builtinEnumTarget? "Range#all?&" = some (enumAllM "Range", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Range の `all?`**: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、`all?` は全部の要素で `q x` が
 真かを返し、状態を変えない。偽になったところで `break` するので、それより後の要素ではブロックは動かない。 -/
@@ -558,7 +558,7 @@ theorem range_all_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ct
 
 theorem builtinEnumTarget_rangeNone :
     builtinEnumTarget? "Range#none?&" = some (enumNoneM "Range", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Range の `none?`**: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、`none?` は `q x` が真になる要素が
 ないかを返し、状態を変えない。真になったところで `break` する。 -/
@@ -642,7 +642,7 @@ theorem range_none_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : C
 
 theorem builtinEnumTarget_rangeFindIndex :
     builtinEnumTarget? "Range#find_index&" = some (enumFindIndexM "Range", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 
 /-- **組み込みの Range の `find_index`（ブロックつき）**: ブロックが状態を変えずに要素 `x` について `q x` を返すなら、`find_index` は

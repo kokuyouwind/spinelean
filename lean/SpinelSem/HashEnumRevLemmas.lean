@@ -72,7 +72,7 @@ instance : EnumBuiltin "Hash" "%each_assoc" true := ⟨by decide, by decide⟩
 
 theorem builtinEnumTarget_hashEach :
     builtinEnumTarget? "Hash#each" = some (enumrMakerM "Hash" ("each", "%each_assoc", false), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ブロックなしの `h.each`** は、ヒープの末尾に、Hash と `%each_assoc` を覚えた Enumerator を作る。 -/
 theorem hash_each_enumr {ms : Methods} {k a : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) (hr : NoDef ms "Hash#each") :

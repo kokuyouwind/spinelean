@@ -194,7 +194,7 @@ def enumrEachSliceBody : Expr :=
 theorem builtinEnumTarget_enumrEachSlice :
     builtinEnumTarget? "Enumerator#each_slice&" =
       some (enumMethod "Enumerator" "each_slice" [cmpA] [] enumrEachSliceBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `each_slice(n)` の `i` 番目の区切り: ヒープの配列で、中身は `sliceAt ys n i`。 -/
 def eachSliceR (ys : List Value) (n : Nat) : Nat → Heap → Value → Prop :=
@@ -703,7 +703,7 @@ theorem enumr_slice_enumr_packStopsL {W : Nat → Prop} {ms : Methods} {k a b n 
 
 theorem builtinEnumTarget_restartable :
     builtinEnumTarget? "Enumerator#%restartable" = some (enumMethod "Enumerator" "%restartable" [] [] enumrRestartableE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `%restartable` は、覚えた受け手が Integer なら true を返し、状態を変えない。 -/
 theorem restartable_int {ms : Methods} {k a : Nat} {m : Int} {fs : List (String × Value)} {c : Ctx} {st : St}

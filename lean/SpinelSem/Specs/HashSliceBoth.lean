@@ -85,7 +85,7 @@ theorem first_eq {K j y : Nat} (hm : y % K = 0) (h1 : j * K ≤ y) (h2 : y < j *
 theorem stV_zero (f : Nat → Int) (K L : Nat) :
     keyed (stV f K L 0) 0 L = keyed (fun j => .int (f j)) 0 L :=
   keyed_congr (fun x _ _ => by
-    simp only [stV, Nat.zero_mul, Nat.zero_add]
+    simp -implicitDefEqProofs only [stV, Nat.zero_mul, Nat.zero_add]
     by_cases h : x < K
     · rw [ite_eq_right (by omega), ite_eq_left h, gv_of _ _ _ (.inl h)]
     · rw [ite_eq_right (by omega), ite_eq_right h])
@@ -93,7 +93,7 @@ theorem stV_zero (f : Nat → Int) (K L : Nat) :
 theorem stV_fin (f : Nat → Int) (K L i : Nat) (hK : 0 < K) (h : L ≤ i * K) :
     keyed (stV f K L i) 0 L = keyed (finV f K L) 0 L :=
   keyed_congr (fun x _ hx => by
-    simp only [stV, finV]
+    simp -implicitDefEqProofs only [stV, finV]
     by_cases hm : x % K = 0
     · rw [ite_eq_left ⟨hm, by omega⟩, ite_eq_left hm]
     · rw [ite_eq_right (by omega), ite_eq_left (by omega), ite_eq_right hm])
@@ -104,13 +104,13 @@ theorem stV_read (f : Nat → Int) (K L i : Nat) (hK : 0 < K) : stV f K L (i / K
   have h2 := Nat.div_add_mod i K
   have h3 := Nat.mod_lt i hK
   rw [Nat.mul_comm] at h2
-  simp only [stV]
+  simp -implicitDefEqProofs only [stV]
   rw [ite_eq_right (by omega), ite_eq_left (by omega)]
 
 /-- 区切り `j` のブロックが最初のキー `j * K` を書き換えると、次のキー `j * K + K` 以外は `j + 1` 個渡したあとの値になる。 -/
 theorem stV_mid (f : Nat → Int) (K L j y : Nat) (hK : 0 < K) (hy : y ≠ j * K + K) :
     (if y = j * K then Value.int (gv f K (min (j * K + K) L - 1)) else stV f K L j y) = stV f K L (j + 1) y := by
-  simp only [stV, Nat.succ_mul]
+  simp -implicitDefEqProofs only [stV, Nat.succ_mul]
   by_cases h0 : y = j * K
   · subst h0
     rw [ite_eq_left rfl, ite_eq_left ⟨Nat.mul_mod_left _ _, by omega⟩]
@@ -123,7 +123,7 @@ theorem stV_mid (f : Nat → Int) (K L j y : Nat) (hK : 0 < K) (hy : y ≠ j * K
           have := first_eq (j := j + 1) hm (by rw [Nat.succ_mul]; omega) (by rw [Nat.succ_mul]; exact hc)
           rw [Nat.succ_mul] at this; exact this)
         rw [ite_eq_right (by omega), ite_eq_right hb, ite_eq_right (by omega), ite_eq_right hc]
-    · simp only [hm, false_and, ↓reduceIte]
+    · simp -implicitDefEqProofs only [hm, false_and, ↓reduceIte]
       by_cases ha : y < j * K + K
       · rw [ite_eq_left ha, ite_eq_left (show y < j * K + K + K by omega)]
       · rw [ite_eq_right ha]
@@ -195,12 +195,12 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
         { st with env := ["h", "k"].zip [Value.ref "Hash" ha, .int K] } =
         (.ok (.ref "Hash" ha), S2) ∧ S2.out = st.out ∧ hashGet S2.heap ha = some (keyed (finV f K L) 0 L, d, m) := by
     rw [HashSliceBoth.Code.«slice_both_eq»]
-    simp only [HashSliceBoth.Code.«slice_both», RubyM.bind_run, var_run, List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [HashSliceBoth.Code.«slice_both», RubyM.bind_run, var_run, List.zip, List.zipWith]
     have hlh : E0.lookup "h" = .ref "Hash" ha := by simp [E0, Env.lookup, List.lookup]
     have hlk : E0.lookup "k" = .int K := by simp [E0, Env.lookup, List.lookup]
-    simp only [show [("h", Value.ref "Hash" ha), ("k", Value.int K)] = E0 from rfl, hlh, hlk, bindO_ok]
+    simp -implicitDefEqProofs only [show [("h", Value.ref "Hash" ha), ("k", Value.int K)] = E0 from rfl, hlh, hlk, bindO_ok]
     rw [sendBlock_hash_enum _ _ (by decide)]
-    simp only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_slice") = "Hash#each_slice" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_slice") = "Hash#each_slice" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     -- 動いている each の数は、満ちた区切りのあいだは m + 1、満ちていない最後の区切り（each のあとで渡る）では m
     let J : Nat → St → Prop := fun j s =>
@@ -218,11 +218,11 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
           s'.out = st.out ∧ s'.frames = E0 :: st.frames ∧
           hashGet s'.heap ha = some (keyed (stV f K L (j + 1)) 0 L, d, ct) := by
       intro j s q ct ho hfr hgs hjL hR
-      have hℓ : 0 < min K (F.length - j * K) := by simp only [F, keyed_length]; omega
+      have hℓ : 0 < min K (F.length - j * K) := by simp -implicitDefEqProofs only [F, keyed_length]; omega
       obtain ⟨q', ps, p0, p1, hvq, hqg, hw0, hw1, hjt, hp0g, hp1g⟩ := assocSliceR_ends hR hℓ
       injection hvq with _ hq
       subst hq
-      simp only [F, keyed_length] at hjt hp0g hp1g
+      simp -implicitDefEqProofs only [F, keyed_length] at hjt hp0g hp1g
       rw [keyed_getElem] at hp0g
       rw [keyed_getElem] at hp1g
       dsimp only at hp0g hp1g
@@ -235,31 +235,31 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
         simp [yieldArgs, bindParams]
       let Es := E0.set "s" (.ref "Array" q)
       have hls : Es.lookup "s" = .ref "Array" q := by simp [Es, E0, Env.set, Env.lookup]
-      simp only [hbind, show E0.set "s" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, hls, bindO_ok,
+      simp -implicitDefEqProofs only [hbind, show E0.set "s" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, hls, bindO_ok,
         lit_run (fits_zero' c.mode), dispatch_array]
       rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
-      simp only [bindO_ok, hw0, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hw0, dispatch_array]
       rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
-      simp only [bindO_ok, assign_run]
+      simp -implicitDefEqProofs only [bindO_ok, assign_run]
       let Ex := Es.set "x" (Value.int ((j * K : Nat) : Int))
       have hlh' : Ex.lookup "h" = .ref "Hash" ha := by simp [Ex, Es, E0, Env.set, Env.lookup, List.lookup]
       have hlx : Ex.lookup "x" = .int ((j * K : Nat) : Int) := by simp [Ex, Env.set, Env.lookup]
       have hls' : Ex.lookup "s" = .ref "Array" q := by simp [Ex, Es, E0, Env.set, Env.lookup, List.lookup]
       have hlk' : Ex.lookup "k" = .int K := by simp [Ex, Es, E0, Env.set, Env.lookup, List.lookup]
-      simp only [show Es.set "x" (Value.int ((j * K : Nat) : Int)) = Ex from rfl, hlh', hlx, hls', bindO_ok,
+      simp -implicitDefEqProofs only [show Es.set "x" (Value.int ((j * K : Nat) : Int)) = Ex from rfl, hlh', hlx, hls', bindO_ok,
         lit_run hneg, dispatch_array]
       rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
-      simp only [bindO_ok, hw1, lit_run hone, dispatch_array]
+      simp -implicitDefEqProofs only [bindO_ok, hw1, lit_run hone, dispatch_array]
       rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp1g, arrIndex_pair_one]
-      simp only [bindO_ok, dispatch_hash]
+      simp -implicitDefEqProofs only [bindO_ok, dispatch_hash]
       rw [hash_set_existing (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) hgs (hkin _ (j * K))
         (by rw [hashLookup_int, keyed_lookup]; simp; omega)]
-      simp only [bindO_ok, St.setHeap]
+      simp -implicitDefEqProofs only [bindO_ok, St.setHeap]
       -- 読み終えた組 j * K の書き換えのあと
       let P := min (j * K + K) L - 1
       let es1 := hashInsert (keyed (stV f K L j) 0 L) (Value.int ((j * K : Nat) : Int)) (.int (gv f K P))
       have hes1 : es1 = keyed (fun y => if y = j * K then Value.int (gv f K P) else stV f K L j y) 0 L := by
-        simp only [es1]
+        simp -implicitDefEqProofs only [es1]
         rw [hashInsert_of_agrees (keyAgrees_rigid _ (by simp)), keyed_lookup,
           ite_eq_left (show 0 ≤ j * K ∧ j * K < 0 + L by omega), Option.isSome_some, ite_eq_left rfl, keyed_update]
       let H1 := s.heap.set ha (HeapObj.hash es1 d ct)
@@ -272,36 +272,36 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
         rw [arrGet_set_ne (ne_of_arrGet_hashGet hp1g hgs)]; exact hp1g
       have hfx : Fits c.mode (((j * K : Nat) : Int) + (K : Int)) := fits_of_or (.inr ⟨by omega, by omega⟩)
       have hx1 : ((j * K : Nat) : Int) + (K : Int) = ((j * K + K : Nat) : Int) := by omega
-      simp only [hlx, hlk']
+      simp -implicitDefEqProofs only [hlx, hlk']
       rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfx, hx1]
-      simp only [liftE, bindO_ok, hlh', dispatch_hash]
+      simp -implicitDefEqProofs only [liftE, bindO_ok, hlh', dispatch_hash]
       rw [hash_key (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) hg1 (hkin _ _)]
-      simp only [bindO_ok, hashLookup_int, hes1, keyed_lookup]
+      simp -implicitDefEqProofs only [bindO_ok, hashLookup_int, hes1, keyed_lookup]
       have hres : restoreVars E0 ["s", "x"] Ex = E0 := by
         simp [restoreVars, Ex, Es, E0, Env.set, List.filter, List.lookup]
       by_cases hlt : j * K + K < L
-      · simp only [show 0 ≤ j * K + K ∧ j * K + K < 0 + L by omega, and_self, ↓reduceIte, Option.isSome_some, Value.truthy,
+      · simp -implicitDefEqProofs only [show 0 ≤ j * K + K ∧ j * K + K < 0 + L by omega, and_self, ↓reduceIte, Option.isSome_some, Value.truthy,
           RubyM.bind_run, var_run, hlh', hlx, hlk', bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfx, hx1]
-        simp only [liftE, bindO_ok, hls', lit_run (fits_zero' c.mode), dispatch_array]
+        simp -implicitDefEqProofs only [liftE, bindO_ok, hls', lit_run (fits_zero' c.mode), dispatch_array]
         rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
-        simp only [bindO_ok, hw0, lit_run hone, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hw0, lit_run hone, dispatch_array]
         rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp0g1, arrIndex_pair_one]
-        simp only [bindO_ok, hls', lit_run hneg, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hls', lit_run hneg, dispatch_array]
         rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
-        simp only [bindO_ok, hw1, lit_run hone, dispatch_array]
+        simp -implicitDefEqProofs only [bindO_ok, hw1, lit_run hone, dispatch_array]
         rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp1g1, arrIndex_pair_one]
         have hmod : (j * K + K) % K = 0 := by rw [← Nat.succ_mul]; exact Nat.mul_mod_left _ _
         have hsum : gv f K (j * K) + gv f K P = gv f K (j * K + K) := by
           rw [gv_ge f K (j * K + K) hK (by omega) hmod, show j * K + K - K = j * K by omega,
-            show P = j * K + K - 1 by simp only [P]; omega]
+            show P = j * K + K - 1 by simp -implicitDefEqProofs only [P]; omega]
         have hfs : Fits c.mode (gv f K (j * K) + gv f K P) := hsum ▸ hg (j * K + K) hlt
-        simp only [bindO_ok]
+        simp -implicitDefEqProofs only [bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs, hsum]
-        simp only [liftE, bindO_ok, dispatch_hash]
+        simp -implicitDefEqProofs only [liftE, bindO_ok, dispatch_hash]
         rw [hash_set_existing (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) hg1 (hkin _ _)
           (by rw [hes1, hashLookup_int, keyed_lookup]; simp; omega)]
-        simp only [retToO, handleO, excO]
+        simp -implicitDefEqProofs only [retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, ?_, ho, ?_, ?_⟩
         · exact HeapUpd.trans (HeapUpd.set (W := (· = ha)) rfl _) (HeapUpd.set (W := (· = ha)) rfl _)
         · show restoreVars E0 ["s", "x"] Ex :: st.frames = E0 :: st.frames
@@ -315,12 +315,12 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
             by_cases hy : y = j * K + K
             · rw [ite_eq_left hy, hy, stV_next _ _ _ _ hK]
             · rw [ite_eq_right hy]; exact stV_mid f K L j y hK hy
-          simp only [St.setHeap]
+          simp -implicitDefEqProofs only [St.setHeap]
           rw [hins]
           simp [hashGet, hsl1]
-      · simp only [show ¬ (0 ≤ j * K + K ∧ j * K + K < 0 + L) by omega, ↓reduceIte, Option.isSome_none, Value.truthy,
+      · simp -implicitDefEqProofs only [show ¬ (0 ≤ j * K + K ∧ j * K + K < 0 + L) by omega, ↓reduceIte, Option.isSome_none, Value.truthy,
           Bool.false_eq_true, RubyM.pure_run]
-        simp only [retToO, handleO, excO]
+        simp -implicitDefEqProofs only [retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.set (W := (· = ha)) rfl _, ho, ?_, ?_⟩
         · show restoreVars E0 ["s", "x"] Ex :: st.frames = E0 :: st.frames
           rw [hres]
@@ -333,7 +333,7 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
           exact hg1
     obtain ⟨r, s', hrun, hcase⟩ := hash_each_slice_mutL (W := (· = ha)) (k := kk) (a := ha) (h := st.heap)
       (F := F) (N := K) (n := n0)
-      sbMs_nodef hK (by omega) (by simp only [F, keyed_length]; exact hn0) (by simp [F]; omega) (by simp [F])
+      sbMs_nodef hK (by omega) (by simp -implicitDefEqProofs only [F, keyed_length]; exact hn0) (by simp [F]; omega) (by simp [F])
       hal (fun j hj hja => by omega)
       Y { env := E0, out := st.out, heap := st.heap, frames := E0 :: st.frames } J (fun _ _ => False) (fun _ _ => False)
       (HeapUpd.refl _ _) hh (fun i s e h => h) (fun i s t h => ⟨h.1, h.2.1, hashGet_append_left h.2.2⟩)
@@ -341,7 +341,7 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
       (by
         intro i hi s ⟨_, _, hgs⟩
         refine ⟨_, _, _, hgs, by simp [F, keyed_length], ?_⟩
-        simp only [F, keyed_length] at hi
+        simp -implicitDefEqProofs only [F, keyed_length] at hi
         have hiK : i / n0 = i / K := by
           rcases hn0c with ⟨rfl, -⟩ | ⟨rfl, -, h2⟩
           · rfl
@@ -349,7 +349,7 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
         rw [keyed_getElem? _ _ _ hi, keyed_getElem, hiK, stV_read f K L i hK])
       (by
         intro j hj s v ⟨ho, hfr, hgs⟩ _ hR
-        simp only [F, keyed_length] at hj
+        simp -implicitDefEqProofs only [F, keyed_length] at hj
         obtain ⟨q, -, hv, -⟩ := id hR
         subst hv
         obtain ⟨hjL, hjn⟩ := hdivL j hj
@@ -362,7 +362,7 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
             · rw [h1]
             · have hj0 : j = 0 := by rw [h1, Nat.div_self (by omega)] at hj; omega
               subst hj0
-              simp only [h1, hFL, Nat.zero_mul, Nat.sub_zero]; omega
+              simp -implicitDefEqProofs only [h1, hFL, Nat.zero_mul, Nat.sub_zero]; omega
           · intro t ht; rw [← hjn]; exact hp t ht
         rw [ite_eq_left (show j ≤ L / n0 by omega)] at hgs
         obtain ⟨v', s'', hy, he, hu, ho', hfr', hg'⟩ := hblk j s q (m + 1) ho hfr hgs hjL hRK
@@ -372,7 +372,7 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
         exact hg')
       (by
         intro hpos s v ⟨ho, hfr, hgs⟩ _ hR
-        simp only [F, keyed_length] at hpos hgs ⊢
+        simp -implicitDefEqProofs only [F, keyed_length] at hpos hgs ⊢
         -- 満ちていない区切りがあるのは幅が K のときだけ（幅が L なら L % L = 0）
         have hnK : n0 = K := by
           rcases hn0c with ⟨h, -⟩ | ⟨rfl, -, -⟩
@@ -396,7 +396,7 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
         refine ⟨_, _, hy, he, ho', hfr', ?_⟩
         rw [ite_eq_right (show ¬ (L / K + 1 ≤ L / K) by omega)]
         exact hg')
-    simp only [F, keyed_length] at hcase
+    simp -implicitDefEqProofs only [F, keyed_length] at hcase
     rcases hcase with ⟨v', s1, rfl, -, hdiv, hndiv⟩ | ⟨e, s1, rfl, hf, -⟩ | ⟨e, s1, rfl, hf, -⟩
     · by_cases hz : L % n0 = 0
       · obtain ⟨⟨ho, hfr, hg1⟩, rfl⟩ := hdiv hz
@@ -454,7 +454,7 @@ theorem slice_both_call_short (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Val
   congr 2
   apply keyed_congr
   intro x _ hx
-  simp only [finV]
+  simp -implicitDefEqProofs only [finV]
   by_cases h0 : x = 0
   · subst h0
     rw [ite_eq_left (Nat.zero_mod _), ite_eq_left rfl, hgv _ (by omega), show min (0 + K) L - 1 = L - 1 by omega]

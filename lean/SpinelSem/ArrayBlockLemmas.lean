@@ -13,7 +13,7 @@ namespace SpinelSem
 
 theorem builtinEnumTarget_aryEachIndex :
     builtinEnumTarget? "Array#each_index&" = some (enumMethod "Array" "each_index" [] [] aryEachIndexE, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **配列の `each_index`（途中で止まりうる形）**: 番地 `b` の配列 `xs` を書き換えないブロック（`¬ W b`）に、添字を 0 から順に
 （`i` 番目に `i` を）渡し、どれも値を返せば配列を返す。ブロックは `break` か例外で抜けてよく、そのときは `each_index` も同じ

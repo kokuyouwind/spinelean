@@ -33,14 +33,14 @@ theorem builtinEnumTarget_hashEwo :
       (.ite .blockGiven (.seq (.sendBlock .self "%each_assoc" [] [enumX] [enumX, enumY, cmpVar]
           (.yield [.var enumX, .var cmpA])) (.var cmpA))
         (enumrNewE "each_with_object" (.var cmpA))), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_hashEwoB :
     builtinEnumTarget? "Hash#each_with_object&" = some (enumMethod "Hash" "each_with_object" [cmpA] []
       (.ite .blockGiven (.seq (.sendBlock .self "%each_assoc" [] [enumX] [enumX, enumY, cmpVar]
           (.yield [.var enumX, .var cmpA])) (.var cmpA))
         (enumrNewE "each_with_object" (.var cmpA))), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ブロックなしの `h.each_with_object(g)`** は、ヒープの末尾に、Hash の `each_with_object(g)` を覚えた Enumerator を作る（位置 0）。 -/
 theorem hash_each_with_object_enumr {ms : Methods} {k a : Nat} {g : Value} {c : Ctx} {st : St} (hms : EnumrFree ms)

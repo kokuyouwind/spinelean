@@ -132,7 +132,7 @@ theorem range_wi_rev_call (k : Nat) (lo up m : Int) (c : Ctx) (st : St)
         have hlt : Ex.lookup "t" = .int (rwr lo L i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
         simp only [liftE, bindO_ok]
         by_cases hlt' : xv < m
@@ -256,7 +256,7 @@ theorem times_wi_rev_call (k : Nat) (n m : Int) (c : Ctx) (st : St)
         have hlt : Ex.lookup "t" = .int (twr L i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
         simp only [liftE, bindO_ok]
         by_cases hlt' : xv < m

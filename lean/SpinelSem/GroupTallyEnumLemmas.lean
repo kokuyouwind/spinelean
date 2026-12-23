@@ -401,7 +401,7 @@ theorem rangeVals_keys_nodup (lo up : Int) (x : Bool) : ((rangeVals lo up x).map
 
 theorem builtinEnumTarget_rangeTally :
     builtinEnumTarget? "Range#tally" = some (enumMethod "Range" "tally" [cmpA] [enumOptU] tallyBodyE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Range の `tally`**: Integer の Range の値 `rangeVals lo up x` はどれも違うので、`tally` はどの値も
 数 1 の組の新しい Hash（既定値 nil、ヒープの末尾）を返す。出力は変えない。前提は、範囲の長さが繰り返しの上限より小さいこと。 -/
@@ -536,7 +536,7 @@ theorem enum_tally_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
 
 theorem builtinEnumTarget_rangeGroupBy :
     builtinEnumTarget? "Range#group_by&" = some (enumMethod "Range" "group_by" [] [] groupByBodyE, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Range の `group_by`（状態を変えるブロック）**: Range の値 `xs = rangeVals lo up x` について、ブロックが
 `i` 番目の値を受けて Hash のキーにできる種類の値 `ks[i]` を返し、不変条件 `J i` を `J (i + 1)` に進めるなら、`group_by` は

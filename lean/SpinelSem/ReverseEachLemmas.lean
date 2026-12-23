@@ -43,7 +43,7 @@ theorem whileLoop_count_err {cond body : RubyM Value} {c : Ctx} {n : Nat} (P : N
 
 theorem builtinEnumTarget_aryRevEach :
     builtinEnumTarget? "Array#reverse_each&" = some (aryReverseEachM, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **配列の `reverse_each`（途中で止まりうる形）**: 番地 `b` の配列 `xs` を書き換えないブロック（`¬ W b`）に、要素を後ろから順に
 （`xs.reverse` の順に）渡し、どれも値を返せば配列を返す。ブロックは `break` か例外で抜けてよく、そのときは `reverse_each` も同じ
@@ -192,7 +192,7 @@ theorem rev_enum_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b : Nat} {xs
 
 theorem builtinEnumTarget_aryRevEachPlain :
     builtinEnumTarget? "Array#reverse_each" = some (aryReverseEachM, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ブロックなしの `Array#reverse_each`**: 新しい Enumerator（番地はヒープの末尾）を作り、配列の `reverse_each` を覚える。 -/
 theorem arr_reverse_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms)

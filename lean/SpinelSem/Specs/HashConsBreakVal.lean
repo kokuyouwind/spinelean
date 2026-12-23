@@ -112,7 +112,7 @@ theorem hash_cons_break_neg_call (kk ha : Nat) (es : List (Value × Value)) (d :
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["w"] (yieldArgs ["w"] [Value.ref "Array" q] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]
-        simp only [hbind, RubyM.bind_run, var_run, hlw, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hlw, bindO_ok]
         obtain ⟨hlead, hnext⟩ := leadCount_spec (fun x => decide (0 ≤ vf x)) i K
         have hu0 : consNonnegLen vf K i ≤ ps.length := by rw [hpl]; exact leadCount_le _ _ _
         let call := table hcMs (kk + 7)
@@ -286,7 +286,7 @@ theorem hash_cons_break_prod_call (kk ha : Nat) (es : List (Value × Value)) (d 
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["w"] (yieldArgs ["w"] [Value.ref "Array" q] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]
-        simp only [hbind, RubyM.bind_run, var_run, hlw, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hlw, bindO_ok]
         obtain ⟨hlead, hnext⟩ := leadCount_spec (fun x => decide (kf x ≠ vf x)) i K
         have hu0 : consNeLen kf vf K i ≤ ps.length := by rw [hpl]; exact leadCount_le _ _ _
         let call := table hcMs (kk + 7)

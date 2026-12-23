@@ -115,7 +115,7 @@ theorem hash_slice_vals_upto_call (kk ha : Nat) (es : List (Value × Value)) (d 
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["s"] (yieldArgs ["s"] [Value.ref "Array" q] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]
-        simp only [hbind, RubyM.bind_run, var_run, hls, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hls, bindO_ok]
         obtain ⟨hlead, hnext⟩ := leadCount_spec (fun x => decide (kf x ≤ m)) (i * K) (min K (L - i * K))
         have hu0 : sliceUptoLen kf m L K i ≤ ps.length := by
           rw [hpl]; exact leadCount_le _ _ _
@@ -227,7 +227,7 @@ theorem hash_cons_keys_first_call (kk ha : Nat) (es : List (Value × Value)) (d 
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["w"] (yieldArgs ["w"] [Value.ref "Array" q] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : (i : Int) ≥ m

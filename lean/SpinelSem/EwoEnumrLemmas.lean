@@ -31,12 +31,12 @@ def enumrEwoBody : Expr :=
 theorem builtinEnumTarget_enumrEwo :
     builtinEnumTarget? "Enumerator#each_with_object&" =
       some (enumMethod "Enumerator" "each_with_object" [cmpA] [] enumrEwoBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_enumrEwoNB :
     builtinEnumTarget? "Enumerator#each_with_object" =
       some (enumMethod "Enumerator" "each_with_object" [cmpA] [] enumrEwoBody, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `each_with_object(g)` の Enumerator（中は Enumerator）の `%each_pack` が `i` 番目に渡す値: 番地 `lo` 以上の組の配列 `[x, g]`。
 `x` は中の Enumerator が `i` 番目に渡す値（`R0 i`）。 -/

@@ -79,7 +79,7 @@ theorem arr_pop_n_run {mode : IntMode} {st : St} {a : Nat} {ys : List Value} {hp
 theorem builtinEnumTarget_aryDeleteIf :
     builtinEnumTarget? "Array#delete_if&" =
       some (enumMethod "Array" "delete_if" [] [] (.seq (aryKeepE "delete_if" false) .self), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_delete_if_pure {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
     (hms : NoDef ms "Array#delete_if&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs)

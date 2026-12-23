@@ -32,7 +32,7 @@ theorem arrGet_last (h : Heap) (L : List Value) : arrGet (h ++ [.arr L]) h.lengt
 theorem builtinEnumTarget_arrFilterMap :
     builtinEnumTarget? "Array#filter_map&" = some (enumrWrapM "Array" (enumMethod "Array" "filter_map" [] [] (enumNeedBlockE "filter_map"
      (enumFoldE (.arr []) (.seq (.assign enumY (.yield [.var enumX])) (.ite (.var enumY) (enumPushE enumR (.var enumY)) .nil))))), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `filter_map`**: ブロックが状態を変えずに `q x` を返すなら、`q x` のうち真のものを集めた新しい配列を
 ヒープの末尾に置いて返す。 -/
@@ -114,7 +114,7 @@ theorem countP_take_le_one {p : Value → Bool} {xs : List Value} {i : Nat} (h2 
 
 theorem builtinEnumTarget_arrOne :
     builtinEnumTarget? "Array#one?&" = some (enumOneM "Array" (enumPatCallE "one?"), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `one?`（ブロックつき）**: ブロックが状態を変えずに `q x` を返すなら、`q x` が真の要素がちょうど1つかを返し、
 状態を変えない（2つ目が見つかったところで `break` する）。 -/
@@ -202,7 +202,7 @@ theorem arr_one_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st 
 
 theorem builtinEnumTarget_arrGrep :
     builtinEnumTarget? "Array#grep" = some (enumGrepM "Array" "grep" true (.send (.var cmpA) "===" [.var enumX]), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `grep(pat)`（ブロックなし）**: `pat === x` が状態を変えずに `g x` を返すなら、`g x` が真の要素を集めた
 新しい配列をヒープの末尾に置いて返す。 -/
@@ -279,7 +279,7 @@ theorem arr_grep_call {ms : Methods} {k b : Nat} {xs : List Value} {pat : Value}
 
 theorem builtinEnumTarget_arrGrepBlk :
     builtinEnumTarget? "Array#grep&" = some (enumGrepM "Array" "grep" true (.send (.var cmpA) "===" [.var enumX]), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `grep(pat) { }`**: さらにブロックが状態を変えずに `q x` を返すなら、`g x` が真の要素の `q x` を集める。 -/
 theorem arr_grep_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
@@ -362,7 +362,7 @@ theorem arr_grep_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {pat : Va
 
 theorem builtinEnumTarget_arrGrepV :
     builtinEnumTarget? "Array#grep_v" = some (enumGrepM "Array" "grep_v" false (.send (.var cmpA) "===" [.var enumX]), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `grep_v(pat)`（ブロックなし）**: `g x` が偽の要素を集める。 -/
 theorem arr_grep_v_call {ms : Methods} {k b : Nat} {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St}
@@ -438,7 +438,7 @@ theorem arr_grep_v_call {ms : Methods} {k b : Nat} {xs : List Value} {pat : Valu
 
 theorem builtinEnumTarget_arrGrepVBlk :
     builtinEnumTarget? "Array#grep_v&" = some (enumGrepM "Array" "grep_v" false (.send (.var cmpA) "===" [.var enumX]), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `grep_v(pat) { }`**: `g x` が偽の要素の `q x` を集める。 -/
 theorem arr_grep_v_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {pat : Value} {g : Value → Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}

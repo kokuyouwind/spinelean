@@ -176,7 +176,7 @@ theorem range_gap_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
               simp [yieldArgs_one, bindParams, Ex]
             subst hY
             rw [yieldBlkO_cons hfr]
-            simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+            simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
             simp only [show ({ s1 with env := Ex, frames := st.frames } : St) = S1 from rfl]
             rcases Nat.lt_or_ge (i + 1) L with hi1 | hi1
             · -- まだ次がある: next は lo + (i + 1)

@@ -92,18 +92,18 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
         (.ok (.int M), S2) ∧ S2.out = st.out ∧
         hashGet S2.heap ha = some (keyed (idxV f M) 0 L ++ [(.int (-1), .int M)], d, 0) := by
     rw [HashConsSetBreakAdd.Code.«cons_set_break_add_eq»]
-    simp only [HashConsSetBreakAdd.Code.«cons_set_break_add», RubyM.bind_run, var_run]
-    simp only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [HashConsSetBreakAdd.Code.«cons_set_break_add», RubyM.bind_run, var_run]
+    simp -implicitDefEqProofs only [lit_run (fits_zero' c.mode), bindO_ok, assign_run]
     have hEt0 : Env.set ([("h", Value.ref "Hash" ha), ("k", Value.int K), ("m", Value.int m)] : Env) "c"
         (Value.int 0) = Et 0 := by
       simp [Et, Env.set]
-    simp only [List.zip, List.zipWith]
-    simp only [hEt0]
+    simp -implicitDefEqProofs only [List.zip, List.zipWith]
+    simp -implicitDefEqProofs only [hEt0]
     have hlh : (Et 0).lookup "h" = .ref "Hash" ha := by simp [Et, Env.lookup, List.lookup]
     have hlk : (Et 0).lookup "k" = .int K := by simp [Et, Env.lookup, List.lookup]
-    simp only [hlh, hlk]
+    simp -implicitDefEqProofs only [hlh, hlk]
     rw [sendBlock_hash_enum _ _ (by decide)]
-    simp only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_cons") = "Hash#each_cons" from rfl]
+    simp -implicitDefEqProofs only [blockM, methodKey, show ("Hash" ++ "#" ++ "each_cons") = "Hash#each_cons" from rfl]
     generalize hY : yieldBlkO _ _ _ = Y
     -- 窓を渡しているあいだ、動いている each の数は 1
     let J : Nat → St → Prop := fun j s => j ≤ m ∧ s.out = st.out ∧ s.frames = Et j :: st.frames ∧
@@ -120,18 +120,18 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
       ⟨Nat.zero_le _, rfl, rfl, by rw [idxV_zero]; simp [hashGet, hal]⟩
       (by
         intro i hi s ⟨_, _, _, hg⟩
-        simp only [keyed_length] at hi
+        simp -implicitDefEqProofs only [keyed_length] at hi
         refine ⟨_, _, _, hg, by simp [keyed_length], ?_⟩
         rw [keyed_getElem? _ _ _ hi, keyed_getElem]
         simp [idxV]
         omega)
       (by
         intro j hj s v ⟨hjm, ho, hfr, hg⟩ _ hR
-        simp only [keyed_length] at hj
+        simp -implicitDefEqProofs only [keyed_length] at hj
         obtain ⟨q, ps, p0, hvq, hqg, hw0, hjt, hp0g⟩ := assocConsR_at (t := 0) hR hK
         subst hvq
         replace hw0 : arrIndex ps (0 : Int) = .ref "Array" p0 := by simpa using hw0
-        simp only [keyed_length, Nat.add_zero] at hjt hp0g
+        simp -implicitDefEqProofs only [keyed_length, Nat.add_zero] at hjt hp0g
         rw [keyed_getElem] at hp0g
         have hsl : ha < s.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg)).1
         subst hY
@@ -143,13 +143,13 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
         have hlc : Es.lookup "c" = .int j := by simp [Es, Et, Env.set, Env.lookup, List.lookup]
         have hlm : Es.lookup "m" = .int m := by simp [Es, Et, Env.set, Env.lookup, List.lookup]
         have hlh' : Es.lookup "h" = .ref "Hash" ha := by simp [Es, Et, Env.set, Env.lookup, List.lookup]
-        simp only [hbind, show (Et j).set "w" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        simp -implicitDefEqProofs only [hbind, show (Et j).set "w" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
-        simp only [liftE, bindO_ok]
+        simp -implicitDefEqProofs only [liftE, bindO_ok]
         by_cases hge : (j : Int) ≥ (m : Int)
         · right; left
           have hjm' : j = m := by omega
-          simp only [decide_eq_true hge, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run]
+          simp -implicitDefEqProofs only [decide_eq_true hge, Value.truthy, ↓reduceIte, RubyM.bind_run, breakM_run]
           refine ⟨_, _, _, rfl, by simp, fun _ => ⟨rfl, by omega, ho, ?_, hg ▸ by rw [hjm']⟩⟩
           show restoreVars (Et j) ["w"] Es :: st.frames = Et m :: st.frames
           rw [← hjm']
@@ -157,19 +157,19 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
         · left
           have hjm' : j < m := by omega
           have hc1 : Fits c.mode ((j : Int) + 1) := fits_of_or (.inr ⟨by omega, by omega⟩)
-          simp only [decide_eq_false hge, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
+          simp -implicitDefEqProofs only [decide_eq_false hge, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlh', hls, lit_run (fits_zero' c.mode), dispatch_array]
           rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
-          simp only [bindO_ok, hw0, dispatch_array]
+          simp -implicitDefEqProofs only [bindO_ok, hw0, dispatch_array]
           rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
-          simp only [bindO_ok, hlc, dispatch_hash]
+          simp -implicitDefEqProofs only [bindO_ok, hlc, dispatch_hash]
           have hkin : ∀ es : List (Value × Value), hashKeyIn es (.int (j : Int)) = true :=
             fun es => hashKeyIn_of_ok es rfl
           rw [hash_set_existing (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) hg (hkin _)
             (by rw [hashLookup_int, keyed_lookup]; simp; omega)]
-          simp only [bindO_ok, St.setHeap, hlc, lit_run hone]
+          simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hlc, lit_run hone]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hc1]
-          simp only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
+          simp -implicitDefEqProofs only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
           refine ⟨_, _, rfl, rfl, HeapUpd.set (W := (· = ha)) rfl _, by omega, ho, ?_, ?_⟩
           · show restoreVars (Et j) ["w"] (Es.set "c" _) :: st.frames = Et (j + 1) :: st.frames
             simp [restoreVars, Es, Et, Env.set, List.filter, List.lookup]
@@ -180,7 +180,7 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
               exact idxV_set f L j
             rw [hins]
             simp [hashGet, hsl])
-    simp only [keyed_length] at hcase
+    simp -implicitDefEqProofs only [keyed_length] at hcase
     -- どの終わり方でも、each_cons のあとは c が M、Hash は前から M 個のキーを書き換えて each の数が 0
     have hcall : ∃ v0 o H, callBlockO (table csMs (kk + 3) (blockName "Hash#each_cons") [.ref "Hash" ha, .int K]
           { c with blk := some Y }) ⟨Et 0, st.out, st.heap, st.frames⟩ = (.ok v0, ⟨Et M, o, H, st.frames⟩) ∧
@@ -202,9 +202,9 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
     erw [hcb]
     have hlh2 : (Et M).lookup "h" = .ref "Hash" ha := by simp [Et, Env.lookup, List.lookup]
     have hlc2 : (Et M).lookup "c" = .int M := by simp [Et, Env.lookup, List.lookup]
-    simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode (-1)), hlh2, hlc2, dispatch_hash]
+    simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode (-1)), hlh2, hlc2, dispatch_hash]
     rw [hash_set (st := { env := Et M, out := o, heap := H, frames := st.frames }) hg2 rfl (Value.int M)]
-    simp only [bindO_ok, St.setHeap, hlc2]
+    simp -implicitDefEqProofs only [bindO_ok, St.setHeap, hlc2]
     refine ⟨_, rfl, ho, ?_⟩
     have hins : hashInsert (keyed (idxV f M) 0 L) (Value.int (-1)) (.int M) =
         keyed (idxV f M) 0 L ++ [(.int (-1), .int M)] := by
@@ -212,7 +212,7 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
       rfl
     rw [hins]
     have hlt := (List.getElem?_eq_some_iff.1 (heap_of_hashGet hg2)).1
-    simp only [hashGet]; rw [List.getElem?_set_self hlt]
+    simp -implicitDefEqProofs only [hashGet]; rw [List.getElem?_set_self hlt]
   obtain ⟨S2, hb, ho, hag⟩ := hb
   exact ⟨_, table_call (m := HashConsSetBreakAdd.«cons_set_break_add») rfl rfl hb, ho, hag⟩
 

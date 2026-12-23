@@ -174,7 +174,7 @@ def tallyBodyE : Expr :=
 
 theorem builtinEnumTarget_arrTally :
     builtinEnumTarget? "Array#tally" = some (enumMethod "Array" "tally" [cmpA] [enumOptU] tallyBodyE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-! ### `tally` の本体の1回（`arr_tally_eql_call` もこれで示すようにここへ移した） -/
 
@@ -392,7 +392,7 @@ def groupByBodyE : Expr :=
 
 theorem builtinEnumTarget_arrGroupBy :
     builtinEnumTarget? "Array#group_by&" = some (enumMethod "Array" "group_by" [] [] groupByBodyE, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 -- Range の本体の表に3つ足したあと、表を引く simp が既定の上限を越えるようになった（docs/decisions/2026-12-13-range-minmax-n.md）
 set_option maxHeartbeats 400000 in

@@ -44,7 +44,7 @@ theorem intGcdM_eq : enumMethod "Integer" "gcd" [intArgO] [] intGcdE = Specs.Int
 
 theorem builtinEnumTarget_intGcd :
     builtinEnumTarget? (methodKey "Integer" "gcd") = some (Specs.IntGcdOpen.gcdM, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- 組み込みのメソッドの表のメソッドの呼び出しを本体の実行に書き換える（`table_call_pure` の、プログラムのメソッド表に
 その名前がないときの形）。本体が出力とヒープを変えずに値 `v` を返すなら、呼び出しは状態を変えずに `v` を返す。 -/

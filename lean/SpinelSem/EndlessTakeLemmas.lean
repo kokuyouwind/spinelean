@@ -26,7 +26,7 @@ def enumrFindBody : Expr :=
 theorem builtinEnumTarget_enumrFind :
     builtinEnumTarget? "Enumerator#find&" =
       some (enumMethod "Enumerator" "find" [cmpA] [enumOptU] enumrFindBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `find` の一般の仕様（2つの終わり方をまとめた形）**: 番地 `a` の Enumerator の `%each_pack` が値を順に渡す
 （`R i`）とき、`find { ... }` はブロックの値が truthy でないあいだ不変条件 `J i` を進め、truthy な値が来たらその値を返す。

@@ -146,7 +146,7 @@ theorem cons_ewi_raise_call (kk : Nat) (n k m : Int) (c : Ctx) (st : St) (hk : 0
           rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq, hw0]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : ((i : Nat) : Int) ≥ m

@@ -66,9 +66,9 @@ theorem range_batch_heads_call (k : Nat) (lo hi : Int) (kk : Nat) (c : Ctx) (st 
       arrGet S2.heap (st.heap.length + 1) = some (uniqKeysL (rangeVals lo hi false)
         ((List.range (rangeLen lo hi false)).map fun j => Value.int ((j / kk : Nat) : Int))) := by
     rw [UniqRangeHash.Code.«range_batch_heads_eq»]
-    simp only [UniqRangeHash.Code.«range_batch_heads», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
+    simp -implicitDefEqProofs only [UniqRangeHash.Code.«range_batch_heads», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
     simp [sendBlock, blockDispatchO, hfb, Env.lookup, Env.set, List.lookup, rangeM_run]
-    simp only [blockM]
+    simp -implicitDefEqProofs only [blockM]
     let E0 : Env := [("i", .int 0), ("lo", .int lo), ("hi", .int hi), ("k", .int kk)]
     let S0 : St := ⟨E0, st.out, st.heap, st.frames⟩
     let c' : Ctx := { c with blk := some (yieldBlkO ["x"] ["x"] (UniqStateful.batchBody c)) }
@@ -111,17 +111,17 @@ theorem each_yieldsW (fs : List (String × Value)) (k : Nat) (c : Ctx) :
   have hb : denote (table urhMs k) UniqRangeHash.Trio.«each».body { c with blk := some y } S0 =
       (.ok v3, s3) := by
     rw [UniqRangeHash.Code.Trio.«each_eq»]
-    simp only [UniqRangeHash.Code.Trio.«each», RubyM.bind_run, ivar_run_of (st := S0) "@a" (hcur S0 rfl), bindO_ok,
+    simp -implicitDefEqProofs only [UniqRangeHash.Code.Trio.«each», RubyM.bind_run, ivar_run_of (st := S0) "@a" (hcur S0 rfl), bindO_ok,
       yieldM_run hcb (hmk S0 rfl)]
-    simp only [List.getElem_cons_zero] at h1
-    rw [h1]; simp only [bindO_ok]
-    rw [ivar_run_of (st := s1) "@b" (hcur s1 he1)]; simp only [bindO_ok]
+    simp -implicitDefEqProofs only [List.getElem_cons_zero] at h1
+    rw [h1]; simp -implicitDefEqProofs only [bindO_ok]
+    rw [ivar_run_of (st := s1) "@b" (hcur s1 he1)]; simp -implicitDefEqProofs only [bindO_ok]
     rw [yieldM_run hcb (hmk s1 he1)]
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
-    rw [h2]; simp only [bindO_ok]
-    rw [ivar_run_of (st := s2) "@c" (hcur s2 (he2.trans he1))]; simp only [bindO_ok]
+    simp -implicitDefEqProofs only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+    rw [h2]; simp -implicitDefEqProofs only [bindO_ok]
+    rw [ivar_run_of (st := s2) "@c" (hcur s2 (he2.trans he1))]; simp -implicitDefEqProofs only [bindO_ok]
     rw [yieldM_run hcb (hmk s2 (he2.trans he1))]
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
+    simp -implicitDefEqProofs only [List.getElem_cons_succ, List.getElem_cons_zero] at h3
     exact h3
   exact ⟨_, { s3 with env := st.env }, table_block_call rfl rfl (by with_unfolding_all rfl) rfl hb, rfl, hJ _ _ _ hJ3⟩
 
@@ -142,7 +142,7 @@ theorem cnt_blk_step (c : Ctx) {s : St} {E : Env} {F : List Env} {j : Nat} (x : 
   have hm : Fits c.mode (x.fmod 2) := fits_of_or (.inr ⟨Int.fmod_nonneg_of_pos _ (by decide),
     by have := Int.fmod_lt_of_pos x (show (0 : Int) < 2 by decide); omega⟩)
   let B : Env := E.set "x" (.int x)
-  have hcB : List.lookup "calls" B = some (.int j) := by simp only [B]; rw [lookup_set_ne _ _ (by decide), hcl]
+  have hcB : List.lookup "calls" B = some (.int j) := by simp -implicitDefEqProofs only [B]; rw [lookup_set_ne _ _ (by decide), hcl]
   refine ⟨restoreVars E ["x"] ((B.set "calls" (.int ((j : Int) + 1)))), ?_, ?_, ?_⟩
   · have hcB' : (E.set "x" (.int x)).lookup "calls" = .int j := Env.lookup_of_lookup hcB
     have hxB : ((E.set "x" (.int x)).set "calls" (.int ((j : Int) + 1))).lookup "x" = .int x := by
@@ -172,10 +172,10 @@ theorem trio_uniq_count_call (k : Nat) (x y z : Int) (c : Ctx) (st : St) :
       arrGet S2.heap (st.heap.length + 1) =
         some (uniqKeysL [.int x, .int y, .int z] ([.int (x.fmod 2), .int (y.fmod 2), .int (z.fmod 2)] : List Value)) := by
     rw [UniqRangeHash.Code.«trio_uniq_count_eq»]
-    simp only [UniqRangeHash.Code.«trio_uniq_count», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
+    simp -implicitDefEqProofs only [UniqRangeHash.Code.«trio_uniq_count», RubyM.bind_run, var_run, bindO_ok, lit_run hz0, assign_run]
     simp [Env.lookup, Env.set, List.lookup]
     rw [sendBlock_obj _ _ _ (by decide)]
-    simp only [blockM]
+    simp -implicitDefEqProofs only [blockM]
     let E0 : Env := [("calls", .int 0), ("t", trio x y z)]
     let S0 : St := ⟨E0, st.out, st.heap, st.frames⟩
     let c' : Ctx := { c with blk := some (yieldBlkO ["x"] ["x"] (cntBody c)) }
@@ -240,7 +240,7 @@ theorem seen_blk_step (call : Callee) (c : Ctx) {s : St} {E : Env} {F : List Env
   simp [seenBody, yieldArgs, hp, bindParams, RubyM.bind_run, bindO_ok, var_run, Env.lookup_set_self, hsq, hkk, dispatch,
     dispatchO, enumFallback, builtinEnumPlainNames, arraySendO, hys, St.setHeap, retToO, handleO, excO]
   have hr : restoreVars E ["k", "v"] ((E.set "k" k0).set "v" v0) = E := by
-    simp only [restoreVars, hk, hv, Env.set, List.filter_cons]
+    simp -implicitDefEqProofs only [restoreVars, hk, hv, Env.set, List.filter_cons]
     simp [filter_ne_of_lookup_none hk, filter_ne_of_lookup_none hv]
   rw [hr, ← hF]
 
@@ -263,11 +263,11 @@ theorem hash_uniq_seen_call (k a : Nat) (es : List (Value × Value)) (d : Value)
       arrGet S2.heap st.heap.length = some (es.map Prod.fst) ∧ PairsAt S2.heap ps es ∧
       arrGet S2.heap (st.heap.length + 2) = some (uniqKeysL (ps.map (.ref "Array")) (es.map Prod.snd)) := by
     rw [UniqRangeHash.Code.«hash_uniq_seen_eq»]
-    simp only [UniqRangeHash.Code.«hash_uniq_seen», RubyM.bind_run, var_run, bindO_ok, assign_run]
+    simp -implicitDefEqProofs only [UniqRangeHash.Code.«hash_uniq_seen», RubyM.bind_run, var_run, bindO_ok, assign_run]
     simp [Env.lookup, Env.set, List.lookup, arrLit, allocO]
     have hfb : enumFallback "Hash" "uniq" true = true := by decide
     simp [sendBlock, blockDispatchO, pairBlockName_of_fallback hfb, hfb]
-    simp only [blockM]
+    simp -implicitDefEqProofs only [blockM]
     have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet ha)).1
     let q := st.heap.length
     let E0 : Env := [("seen", .ref "Array" q), ("h", .ref "Hash" a)]
@@ -280,14 +280,14 @@ theorem hash_uniq_seen_call (k a : Nat) (es : List (Value × Value)) (d : Value)
       List.map_congr_left (fun v hv => by
         obtain ⟨kv, hkv, rfl⟩ := List.mem_map.1 hv; exact keyNorm_of_ok (hkey kv hkv)) |>.trans (List.map_id _)
     have hset : ∀ (H : Heap) j o, j ≠ q → arrGet (H.set j o) q = arrGet H q := fun H j o hj => by
-      simp only [arrGet]; rw [List.getElem?_set_ne hj]
+      simp -implicitDefEqProofs only [arrGet]; rw [List.getElem?_set_ne hj]
     obtain ⟨s', ps, hrun, -, hu, hps, hag, ho, hF, hq⟩ := hash_uniq_blk_inv (ms := urhMs) (k := k) (c := c')
       (st := { S0 with frames := E0 :: st.frames }) (W := fun j => j = q) (J := J) (ks := ks) urhMs_huniq rfl
       (hashGet_append_left ha) hfuel (by simp [ks])
       (by intro v hv; obtain ⟨kv, hkv, rfl⟩ := List.mem_map.1 hv; exact hashKeyLike_of_ok (hkey kv hkv))
       (by rw [List.countP_eq_zero.2 (by
             intro v hv; obtain ⟨kv, hkv, rfl⟩ := List.mem_map.1 hv; simp [isNaNKey_of_ok (hkey kv hkv)])]; omega)
-      (fun j hj => by subst hj; exact ⟨by simp only [S0, List.length_append, List.length_singleton]; exact Nat.lt_succ_self _, by omega⟩) (fun _ _ _ h => h)
+      (fun j hj => by subst hj; exact ⟨by simp -implicitDefEqProofs only [S0, List.length_append, List.length_singleton]; exact Nat.lt_succ_self _, by omega⟩) (fun _ _ _ h => h)
       (fun _ _ _ ⟨h1, h2, h3⟩ => ⟨h1, h2, arrGet_append_left h3⟩)
       (fun _ _ j _ ⟨h1, h2, h3⟩ hj => ⟨h1, h2, by rw [hset _ _ _ (by simp [S0] at hj; omega)]; exact h3⟩)
       (fun _ _ _ ⟨h1, h2, h3⟩ => ⟨h1, h2, by rw [hset _ _ _ (by omega)]; exact h3⟩)
@@ -300,7 +300,7 @@ theorem hash_uniq_seen_call (k a : Nat) (es : List (Value × Value)) (d : Value)
         · have hk : ks[i]'(by simp [ks]; omega) = es[i].2 := List.getElem_map _
           rw [hk]; exact hs
         · show arrGet (s.heap.set q _) q = _
-          simp only [arrGet]; rw [List.getElem?_set_self hql, take_succ_snoc hi, List.map_append]; rfl)
+          simp -implicitDefEqProofs only [arrGet]; rw [List.getElem?_set_self hql, take_succ_snoc hi, List.map_append]; rfl)
     rw [hks] at hag
     have hcb := callBlockO_ok (st := S0) hrun hF
     erw [hcb]
