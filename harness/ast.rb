@@ -2923,6 +2923,10 @@ module SpinelAst
     { t: call ? "op_call" : "binop", op:, lhs:, rhs: }
   end
 
+  # `2 === v`（`in 2` も）は `2 == v` と同じで、v が Comparable を include したクラスのオブジェクトなら `v == 2` を呼ぶ。組み込みの `===` は
+  # メソッドを呼ばないので、そのクラスがあるプログラムでは `==` に読む（docs/decisions/2026-12-24-case-when-equality.md）
+  def number_asks?(pattern) = @comparable && (pattern.is_a?(Prism::IntegerNode) || pattern.is_a?(Prism::FloatNode))
+
   def var_op_write(node)
     name = node.name.to_s
     if node.class.name.include?("InstanceVariable")
@@ -3014,6 +3018,10 @@ module SpinelAst
     raise Unsupported, "case without a subject (#{loc(node)})" if node.predicate.nil?
     arms = node.conditions.map do |w|
       raise Unsupported, "case/in (#{loc(w)})" unless w.is_a?(Prism::WhenNode)
+      # 数のパターンは、相手が数でなければ `obj == 2` を呼ぶ。意味論の case は呼ばないので、読む前に if に書き換える（source_rewrite_splat.rb の CasePass）
+      if (c = w.conditions.find { |c| number_asks?(c) })
+        raise Unsupported, "Integer when pattern in a program that includes Comparable (#{loc(c)})"
+      end
       w.conditions.map { |c| case_pat(c) }
     end
     bodies = node.conditions.map { |w| w.statements.nil? ? { t: "nil" } : body(w.statements, discard:) }
@@ -4020,7 +4028,9 @@ module SpinelAst
        (node.receiver.is_a?(Prism::LocalVariableReadNode) && @range_vars.include?(node.receiver.name)))
       return { t: "send", recv: recv, name: "%range_mod", args: args }
     end
-    if BINOPS.include?(name) && args.size == 1
+    if name == "===" && args.size == 1 && number_asks?(node.receiver)
+      binop_node("==", recv, args[0])
+    elsif BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
