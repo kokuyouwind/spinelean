@@ -8,6 +8,7 @@
 #   4. コンパイルの失敗もキャッシュされ、同じ結果を返す
 #   5. 同じプログラムと違うプログラムを並べて動かしても結果が正しく、書きかけが残らない
 #   6. コンパイラが途中で止められた失敗はキャッシュに入れない
+#   7. キャッシュに書き込めなくても、コンパイルして動かせる
 require "tmpdir"
 ENV["SPINEL_CACHE_DIR"] = Dir.mktmpdir("spinel-cache-check")
 ENV["SPINEL_CACHE"] = nil
@@ -48,8 +49,8 @@ Dir.mktmpdir do |d|
   check(f1.exc.to_s.start_with?("SpinelCompileError") && f1.to_h == f2.to_h, "コンパイルの失敗も同じ結果でキャッシュされる")
   # 並べて動かす: 8 本のスレッドが、4つのプログラムを同じ順に（同じ鍵を同時に）コンパイルして動かす
   srcs = (0...4).map { |i| File.join(d, "par#{i}.rb").tap { |f| File.write(f, "puts #{100 + i}\n") } }
-  outs = Array.new(8) { Thread.new { srcs.map { |f| run_spinel(f, b).stdout } } }.map(&:value)
-  check(outs.uniq == [%W[100\n 101\n 102\n 103\n]], "同じ鍵を並べてコンパイルしても結果が正しい")
+  outs = Array.new(8) { Thread.new { srcs.map { |f| run_spinel(f, b).to_h } } }.map(&:value)
+  check(outs.uniq == [(100..103).map { |n| { stdout: "#{n}\n", status: 0, exc: nil } }], "同じ鍵を並べてコンパイルしても結果が正しい")
   check(Dir.glob(File.join(SPINEL_CACHE_DIR, "tmp-*")).empty?, "一時ディレクトリが残らない")
   # コンパイラが止められた
   killed = File.join(d, "killed-spinel")
@@ -57,6 +58,11 @@ Dir.mktmpdir do |d|
   File.chmod(0o755, killed)
   check(run_spinel(src, b, spinel: killed).exc.to_s.start_with?("SpinelCompileError") &&
         !File.exist?(File.join(SPINEL_CACHE_DIR, spinel_cache_key(src, killed))), "コンパイラが止められた失敗はキャッシュに入れない")
+  # 書き込めない置き場（ふつうのファイルの下。root でも書き込めない）。置き場は起動時に決まるので、別のプロセスで動かす
+  File.write(src, "puts 1 + 1\n")
+  out, = Open3.capture2e({ "SPINEL_CACHE_DIR" => File.join(src, "cache") }, RbConfig.ruby, "-r", File.join(__dir__, "runners.rb"),
+                         "-e", "puts run_spinel(*ARGV).show", src, b)
+  check(out == "#{Result.new(stdout: "2\n", status: 0).show}\n", "キャッシュに書き込めなくても動く")
 end
 FileUtils.rm_rf(SPINEL_CACHE_DIR)
 puts "spinel-cache-check: ok"
