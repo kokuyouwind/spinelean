@@ -9,10 +9,12 @@ require_relative "core_methods"
 #   $CRUBY harness/source_rewrite.rb FILE.rb   # 書き換えた後の Ruby を stdout に出す
 #
 # 書き換えるもの（クラスごとの説明と、決定の記録の表を見る）:
+#   LibraryPass    `require` するライブラリ（source_rewrite_libraries.rb）
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1` などを使うブロック
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
 #   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、`merge(k: v)`、Array.new
 #   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
+#   OperatorPass   クラスが定義する演算子と to_s（source_rewrite_operators.rb）
 #   KeywordPass    メソッドのキーワード引数
 #
 # どれも、書き換えて同じに動くと文面から言い切れるときだけ書き換える。言い切れなければそのまま残し、あとで harness/ast.rb が
@@ -22,6 +24,17 @@ module SourceRewrite
   PREFIX = "__sr_"
   # 渡されなかったキーワード引数の印
   UNSET = ":#{PREFIX}unset".freeze
+
+  # 何も読み込まない CRuby の、トップレベルのクラスとモジュール（動いているプロセスに聞くと、読み込んだライブラリで変わる）
+  CORE_ERRORS = %i[ArgumentError ClosedQueueError EOFError EncodingError Exception FiberError FloatDomainError FrozenError IOError IndexError
+                   Interrupt KeyError LoadError LocalJumpError NameError NoMatchingPatternError NoMatchingPatternKeyError NoMemoryError NoMethodError
+                   NotImplementedError RangeError RegexpError RuntimeError ScriptError SecurityError SignalException StandardError StopIteration
+                   SyntaxError SystemCallError SystemExit SystemStackError ThreadError TypeError UncaughtThrowError ZeroDivisionError].freeze
+  CORE_NAMES = (CORE_ERRORS + %i[Array BasicObject Binding Class Comparable Complex ConditionVariable Data Dir Encoding Enumerable Enumerator Errno
+                                 FalseClass Fiber File FileTest Float GC Hash IO Integer Kernel Marshal MatchData Math Method Module Mutex NilClass
+                                 Numeric Object ObjectSpace Pathname Proc Process Queue Ractor Random Range Rational Refinement Regexp Ruby RubyVM Set
+                                 Signal SizedQueue String Struct Symbol Thread ThreadGroup Time TracePoint TrueClass UnboundMethod UnicodeNormalize
+                                 Warning ErrorHighlight DidYouMean SyntaxSuggest Gem StringIO]).freeze
 
   # 値を見て、呼ぶメソッドの名前を実行時に決めるもの
   DYNAMIC = %i[send __send__ public_send method public_method instance_method define_method alias_method enum_for to_enum instance_eval
@@ -105,6 +118,30 @@ module SourceRewrite
       end
     end
 
+    # クラスの本体とトップレベルで、このファイルのメソッドを動かさない呼び出し
+    DEFINING = %i[attr_reader attr_writer attr_accessor private public protected module_function private_constant include extend require
+                  alias_method def_delegator def_delegators def_instance_delegator def_instance_delegators def_single_delegator def_single_delegators].freeze
+    HOOKS = %i[included extended inherited method_added singleton_method_added const_missing prepended].freeze
+
+    # トップレベルの文 stmt までが、クラス・メソッド・値の決まった定数を定義するだけで、このファイルのメソッドを動かさないか
+    def defines_only?(stmt)
+      return false if stmt.nil? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
+
+      @root.statements.body.take_while { _1.location.start_offset <= stmt.location.start_offset }.all? { |s| quiet?(s) }
+    end
+
+    def quiet?(n)
+      case n
+      when Prism::DefNode then n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+      when Prism::EmbeddedStatementsNode, Prism::EmbeddedVariableNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::YieldNode then false
+      when Prism::CallNode
+        known = n.receiver.nil? ? DEFINING.include?(n.name) : (n.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[n.name] == n.receiver.name) || (n.name == :freeze && n.arguments.nil?)
+        known && n.compact_child_nodes.all? { quiet?(_1) }
+      else
+        !n.class.name.match?(/OperatorWrite|OrWrite|AndWrite|MultiWrite|Index/) && n.compact_child_nodes.all? { quiet?(_1) }
+      end
+    end
+
     # --- 文面を作る ---
 
     def text(node)
@@ -142,6 +179,11 @@ module SourceRewrite
       return "#{new[0..-2]}#{"\n" * missing})".b if missing.positive? && new.end_with?(")")
 
       missing.positive? ? "(#{new}#{"\n" * missing})".b : new
+    end
+
+    # コメントを空白にした文面
+    def code
+      @code ||= Prism.parse(@src.dup.force_encoding(@enc)).comments.each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
     end
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
@@ -443,7 +485,7 @@ module SourceRewrite
 
     def plan
       # `*x` の x.to_a が組み込みのものだと言えるか
-      own_to_a = @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)\b/n) && @nodes.any? { |n|
+      own_to_a = @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
         n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
       }
       @nodes.each do |n|
@@ -1103,7 +1145,13 @@ module SourceRewrite
     end
   end
 
-  PASSES = [ParameterPass, StatementPass, CallPass, OperandPass, KeywordPass].freeze
+end
+
+require_relative "source_rewrite_operators"
+require_relative "source_rewrite_libraries"
+
+module SourceRewrite
+  PASSES = [LibraryPass, ParameterPass, StatementPass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

@@ -46,7 +46,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - Struct・Data・module: `P = Struct.new(:x, :y)`、`P = Data.define(:x, :y)`、`module M` の `def`・`def self.f`・定数と `M::K`、`include M`・`include Comparable`・`include Enumerable`
 - Enumerable と Enumerator: 組み込みの Array・Range・Hash と `include Enumerable` したクラスで `map`・`select`・`sort_by`・`group_by`・`tally`・`chunk_while`・`each_slice`・`zip` など。ブロックなしで呼ぶと Enumerator が返り、`with_index`・`next`・`peek`・`size` などにつなげられる。`step`（Integer・Float・終わりのない形も）と `loop do ... end`
 - Math: `Math.sqrt`・`exp`・`log`（`Math.log(x, b)` も）・`log2`・`sin`・`cos`・`ldexp`・`frexp`・`hypot`・`atan2`・`tan`・`atan`・`asin`・`acos`・`sinh`・`cosh`・`tanh`・`asinh`・`acosh`・`atanh`・`cbrt`・`log10`・`log1p`・`expm1`・`erf`・`erfc`・`gamma`・`lgamma` と `Math::PI`・`Math::E`。exp・log・log2・sin・cos・tan・atan・asin・acos・hypot・atan2 は、結果が丸めの境目のすぐ近くにあると「意味論の対象外」になる（libm の誤差で CRuby の値が決まらないため。docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md・2026-12-21-math-tan-atan-asin-acos.md）。sinh から後ろの関数は、glibc の計算の結果が真の値を正しく丸めた値と同じになる引数だけ値が決まり、整数でない引数の gamma と負の引数の lgamma は対象外。lgamma と frexp の引数はリテラル・定数・ローカル変数だけ（docs/decisions/2026-12-22-math-libm-rest.md）
-- そのほかのクラスとライブラリ: `Marshal.dump`・`Marshal.load`（結果はバイト列の String）、`StringIO`（`require "stringio"`）、`Set`、`Thread::Mutex`・`Thread::Queue`、Rational・Complex、正規表現と MatchData
+- そのほかのクラスとライブラリ: `Marshal.dump`・`Marshal.load`（結果はバイト列の String）、`StringIO`（`require "stringio"`）、`StringScanner`（`require "strscan"`）・`OpenStruct`（`require "ostruct"`）・`JSON.generate`・`to_json`・`JSON.parse`（`require "json"`）・`Monitor`・`Forwardable` の主なメソッド、`Set`、`Thread::Mutex`・`Thread::Queue`、Rational・Complex、正規表現と MatchData
 - 組み込みメソッド（レシーバ付き）: クラスによって使えるメソッドが異なる。下は主なものだけで、ほかにも多くのメソッドに対応している（`nil?`・`dup`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`・`insert`・`upcase!`・`<` など）。全体は [`docs/coverage/features.md`](coverage/features.md) を見る。未対応の組み合わせは `check` が「意味論の対象外」と通知し、書き換え案があれば表示する
   - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`、`shift`・`unshift`・`prepend`・`insert`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
@@ -66,7 +66,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 | `s << t`（String） | `s = s + t` |
 | `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t` |
-| クラスの `def to_s` | 別の名前（`describe` など）。`to_s`・`inspect`・`hash` などは Ruby が暗黙に呼ぶため定義できない |
+| クラスの `def inspect`・`def hash` | 別の名前（`describe` など）。Ruby が暗黙に呼ぶため定義できない。`def to_s` は、呼ばれる場所が文面からわかれば書ける |
 
 ## 4. まだ書けないもの
 
@@ -79,7 +79,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、
   左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）
 - 引数: 組み込みのメソッドのキーワード引数の多く（`format("%<n>d", n: 3)` など）、呼び出し先が文面から決まらないキーワード引数、可変長引数（`*args`）のメソッドにブロックを渡す呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
-- クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:`、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`to_s`・`hash` などを自分のクラスで定義すること
+- クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:`、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`inspect`・`hash`・`===` などを自分のクラスで定義すること（`+` などの演算子と `to_s` は、`sum` のように組み込みのメソッドが中で呼びうる書き方がなければ定義できる）
 - 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`instance_variables`、Hash リテラルのキーや Set の要素にオブジェクトを使うこと、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
 - ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）
 - Enumerator: `Enumerator.new { |y| ... }`、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
