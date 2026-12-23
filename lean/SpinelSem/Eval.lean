@@ -13432,6 +13432,35 @@ def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
       (.error (.exc "NoMethodError" s!"undefined method 'new' for class {c}"), st)
     | _, _ => (.error (.outOfModel s!"new of the class value {c} with {vs.length} argument(s)"), st)
 
+/-- `nilConvO` の続き。クラスの値の比較・`superclass`・`include?`・`new`。1つの `match` の枝が多いと、`simp` が使う等式を作るのに
+時間がかかりすぎるので分ける。 -/
+def nilClassConvO (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  -- docs/decisions/2026-12-23-class-hooks.md: クラスの値の比較（右辺がモジュールの名前なら `%class_cmp_mod`）・`superclass`・`new`
+  | "%conv", [.str "%class_cmp", .str op, k, w] =>
+    match classValOf? k, classValOf? w with
+    | some a, some b => liftE st (classCmpE st.heap false op a b)
+    | some _, none =>
+      if op = "<=>" then (.ok .nil, st) else (.error (.exc "TypeError" "compared with non class/module"), st)
+    | none, _ => (.error (.outOfModel s!"{op} of a value that is not a class with a class"), st)
+  | "%conv", [.str "%class_cmp_mod", .str op, k, .str m] =>
+    match classValOf? k with
+    | some a => liftE st (classCmpE st.heap true op a m)
+    | none => (.error (.outOfModel s!"{op} of a value that is not a class with a module"), st)
+  | "%conv", [.str "%class_include", k, .str m] =>
+    match classValOf? k with
+    | some a => (.ok (.bool ((classUps st.heap a).contains m)), st)
+    | none => (.error (.outOfModel "include? of a value that is not a class with a module"), st)
+  | "%conv", [.str "%class_super", k] =>
+    match classValOf? k with
+    | some a => liftE st (classSuperE st.heap a)
+    | none => (.error (.outOfModel "superclass of a value that is not a class"), st)
+  | "%conv", .str "%class_new" :: k :: args =>
+    match classValOf? k with
+    | some c => classNewO c args st
+    | none => (.error (.outOfModel "new of a value that is not a class"), st)
+  | f, vs => (.error (.outOfModel s!"NilClass#{f} with {vs.length} argument(s) is not in the semantics"), st)
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -13460,29 +13489,6 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     match classValOf? k with
     | some c => (.ok (.bool (classCaseEq st.heap c v)), st)
     | none => (.error danglingError, st)
-  -- docs/decisions/2026-12-23-class-hooks.md: クラスの値の比較（右辺がモジュールの名前なら `%class_cmp_mod`）・`superclass`・`new`
-  | "%conv", [.str "%class_cmp", .str op, k, w] =>
-    match classValOf? k, classValOf? w with
-    | some a, some b => liftE st (classCmpE st.heap false op a b)
-    | some _, none =>
-      if op = "<=>" then (.ok .nil, st) else (.error (.exc "TypeError" "compared with non class/module"), st)
-    | none, _ => (.error (.outOfModel s!"{op} of a value that is not a class with a class"), st)
-  | "%conv", [.str "%class_cmp_mod", .str op, k, .str m] =>
-    match classValOf? k with
-    | some a => liftE st (classCmpE st.heap true op a m)
-    | none => (.error (.outOfModel s!"{op} of a value that is not a class with a module"), st)
-  | "%conv", [.str "%class_include", k, .str m] =>
-    match classValOf? k with
-    | some a => (.ok (.bool ((classUps st.heap a).contains m)), st)
-    | none => (.error (.outOfModel "include? of a value that is not a class with a module"), st)
-  | "%conv", [.str "%class_super", k] =>
-    match classValOf? k with
-    | some a => liftE st (classSuperE st.heap a)
-    | none => (.error (.outOfModel "superclass of a value that is not a class"), st)
-  | "%conv", .str "%class_new" :: k :: args =>
-    match classValOf? k with
-    | some c => classNewO c args st
-    | none => (.error (.outOfModel "new of a value that is not a class"), st)
   | "%conv", [.str "%same", v, w] =>
     match sameObj? v w with
     | some b => (.ok (.bool b), st)
@@ -13526,7 +13532,7 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     | .exc c _ _ => if isExcClass c then allocO "Array" (.arr [v]) st
       else (.error (.outOfModel s!"Array() of an instance of {c}"), st)
     | v => (.error (.outOfModel s!"Array() of an instance of {v.className}"), st)
-  | f, vs => (.error (.outOfModel s!"NilClass#{f} with {vs.length} argument(s) is not in the semantics"), st)
+  | f, vs => nilClassConvO f vs st
 
 /-- `Array(v)` で `to_a` を呼ぶ値（Integer の Range と Hash。`dispatchO` はどちらの `to_a` も本体の表のメソッドで呼ぶ）。 -/
 def convToARecv : List Value → Option Value
