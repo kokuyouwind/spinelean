@@ -579,7 +579,7 @@ theorem enumr_each_slice_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} 
     have hJs : J (ys.length / n) { env := E, out := s'.out, heap := s'.heap, frames := F } := by
       have := hJe _ _ E (hJh _ _ t hJ); rw [hH]; simpa using this
     have hUs : HeapUpd W h s'.heap := heapUpd_tail_iff.1 (hu'.mono (hWin L))
-    simp [hr0, dispatch_array, arraySendO, hg, hlen, evalBinOp, intBinOp]
+    simp [hr0, dispatch_array, arraySendO, hg, hlen, evalBinOp, liftE, intBinOp]
     by_cases hz : ys.length % n = 0
     · have hJs' : J (sliceLen ys.length n) { env := st.env, out := s'.out, heap := s'.heap, frames := F } := by
         rw [sliceLen_of_dvd hn hz]; simpa using hJe _ _ st.env hJs

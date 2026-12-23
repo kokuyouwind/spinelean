@@ -6,10 +6,12 @@
 # `"\xFF"`・`"é".b` などを受け手や引数にする呼び出しをランダムに作り、結果と、呼んだ後の受け手を、CRuby と意味論（CRuby モード）、
 # Spinel と意味論（Spinel モード）で比べる。CRuby と Spinel は、場合ごとにメソッドに分けた1つのプログラムで一度に動かし、意味論は場合ごとに
 # 動かす（1つが意味論の対象外でも、ほかを比べられるように）。--cruby-only では CRuby と意味論だけを比べ、Spinel が CRuby と違う形
-# （SPINEL_DIFFERS）も作る。
+# （SPINEL_DIFFERS・SPINEL_DIFFERS_BINARY）も作る。
 #
 #   harness/byte_str_check.rb [--seed N] [--count N] [--cruby-only] [--show N]
 
+ENV["LC_ALL"] = "C.UTF-8"
+Encoding.default_external = Encoding::UTF_8
 require_relative "runners"
 require "etc"
 
@@ -42,8 +44,11 @@ class ByteCaseGen
   # Spinel が CRuby と違う形: 壊れた UTF-8 で例外にならないメソッド（下書き reports/2026-12-19-broken-utf8-no-error.md）と、範囲の外の
   # `chr(enc)` のメッセージ（reports/2026-12-24-chr-encoding-range-message.md）
   SPINEL_DIFFERS = /
-    \.(?:tr|tr_s|delete|squeeze|count|to_sym|casecmp\?|upcase|downcase|capitalize|swapcase|strip|lstrip|rstrip|split|ord|codepoints|chop)\b |
-    s\ =\ (?:256|12354)\n\ \ r\ =\ s\.chr\(
+    \.(?:casecmp\?|(?:tr|tr_s|delete|squeeze|count|to_sym|upcase|downcase|capitalize|swapcase|strip|lstrip|rstrip|split|ord|codepoints|chop|index|rindex)\b)
+  /x
+  # 受け手がバイト列の String でも Spinel が違うもの
+  SPINEL_DIFFERS_BINARY = /
+    \.(?:prepend|casecmp\?|include\?|setbyte\(-|unpack1?\("U)| s\ =\ (?:256|12354)\n\ \ r\ =\ s\.chr\(
   /x
 
   def initialize(rng, cruby_only)
@@ -54,7 +59,9 @@ class ByteCaseGen
   def case_body
     loop do
       b = body
-      return b if @cruby_only || !b.match?(SPINEL_DIFFERS) || b.match?(/\As = "[^"]*"\.b\n/)
+      return b if @cruby_only
+      next if b.match?(SPINEL_DIFFERS_BINARY)
+      return b if !b.match?(SPINEL_DIFFERS) || b.match?(/\As = "[^"]*"\.b\n/)
     end
   end
 

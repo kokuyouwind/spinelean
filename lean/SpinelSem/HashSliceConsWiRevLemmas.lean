@@ -538,7 +538,7 @@ theorem hash_each_slice_mutL {W : Nat → Prop} {ms : Methods} {k n N a : Nat} {
       htr.upd hb2 (fun p hp _ _ hx => by omega) (fun _ _ h => h)
     dsimp only
     simp only [hr0]
-    simp [dispatch_array, arraySendO, hgS, hlen', evalBinOp, intBinOp]
+    simp [dispatch_array, arraySendO, hgS, hlen', evalBinOp, liftE, intBinOp]
     by_cases hz : F.length % n = 0
     · have hzz : ¬ (0 : Int) < (F.length : Int) % (n : Int) := by rw [← Int.natCast_emod]; omega
       simp [hzz, hs0]

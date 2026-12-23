@@ -5438,6 +5438,9 @@ def strBinO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Valu
 @[simp] theorem strBinO_str (mode : IntMode) (op : BinOp) (a b : String) (st : St) :
     strBinO mode op (.str a) (.str b) st = liftE st (evalBinOp mode op (.str a) (.str b)) := rfl
 
+@[simp] theorem strBinO_str_int (mode : IntMode) (op : BinOp) (a : String) (n : Int) (st : St) :
+    strBinO mode op (.str a) (.int n) st = liftE st (evalBinOp mode op (.str a) (.int n)) := rfl
+
 /-- 二項演算（両辺がヒープのオブジェクトの `==`・`!=` は `eqH` で比べる。ほかは `evalBinOp`）。
 左辺がヒープのオブジェクトでなければ `evalBinOp` そのもの。 -/
 def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value :=
@@ -14197,12 +14200,18 @@ def byteBackO (e : StrEnc) (f : String) (st0 : St) (r : Outcome Value) : Outcome
   | (.ok .nil, st) => (.ok .nil, st)
   | _ => (.error (.outOfModel s!"String#{f} of a byte String"), st0)
 
+/-- バイト列の String の文字（壊れた所は1バイト）を、それぞれ新しい String にしたもの。 -/
+def byteCharItems (a : Nat) (st : St) : Option (List Value × St) :=
+  match byteGet st.heap a with
+  | some (e, bs) => (mapBytes? e bs).bind fun s => byteUnmapAll e (s.toList.map fun c => .str (String.singleton c)) st
+  | none => none
+
 /-- `byteMutO` が書き換えるメソッド。 -/
 def byteMutNames : List String := ["%utf8", "<<", "concat", "append_as_bytes", "setbyte", "replace", "clear", "prepend", "scrub!"]
 
 /-- バイト列の String への組み込みのメソッドの呼び出し（`strRefSendO` から）: 書き換えるものは `byteMutO`、文字の操作は写しで `.str` のメソッドを
 使い、ほかは `byteStrSendO`。リテラル（凍結の印つき）を書き換えるのは意味論の対象外。 -/
-def byteSendMainO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String)
+def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   let oom : Outcome Value := (.error (.outOfModel s!"String#{f} of a byte String"), st)
   if isFrozenAt st.heap a = true ∧ (f = "force_encoding" ∨ byteMutNames.contains f) then
@@ -14235,23 +14244,23 @@ def byteSendMainO (mode : IntMode) (inv : String → List Value → St → Outco
   else if e = .utf8 ∧ byteBadArg st.heap vs = true ∧ ["chomp", "partition", "sub", "gsub", "index", "delete_prefix", "delete_suffix"].contains f then oom
   else if (if e = .binary then byteMapBinNames.contains f else byteMapBadOk bs f) then
     match mapBytes? e bs, vs.mapM (byteMapArg? st.heap e) with
-    | some s, some ws => byteBackO e f st (strSendO mode inv s f ws st)
+    | some s, some ws => byteBackO e f st (strSendO mode (fun g _ st => (.error (.outOfModel s!"{g} of a byte String"), st)) s f ws st)
     | _, _ => byteStrSendO st.heap a e bs f vs st
   else byteStrSendO st.heap a e bs f vs st
 
 /-- `byteSendMainO` に、`%fresh("g", ...)`（`g` の結果を書き換えできる新しい String にする）を足したもの。 -/
-def byteSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String)
+def byteSendO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   | "%fresh", .str g :: ws =>
-    match byteSendMainO mode inv a e bs g ws st with
+    match byteSendMainO mode a e bs g ws st with
     | (.ok (.str t), st1) => allocO "String" (.strBuf t) st1
     | (.ok (.ref "Array" b), st1) =>
       if ((arrGet st1.heap b).getD []).any (fun | .str _ => true | _ => false) then
           (.error (.outOfModel s!"String#{g} of a byte String whose pieces are modified"), st)
         else (.ok (.ref "Array" b), st1)
     | r => r
-  | f, vs => byteSendMainO mode inv a e bs f vs st
+  | f, vs => byteSendMainO mode a e bs f vs st
 
 /-- 凍結した String を書き換えるメソッド `f`（`strOwnNames` のうち `%mut` は書き換えない）。引数が正しければ、書き換えるものがなくても
 FrozenError（CRuby の `str_modify_keep_cr`）。`delete!`・`tr!`・`tr_s!` は空の文字列なら先に nil を返す。 -/
@@ -14294,7 +14303,7 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
         else strSendO mode inv s f (vs.map (strDeref st.heap)) st
       | none =>
       match byteGet st.heap a with
-      | some (e, bs) => byteSendO mode inv a e bs f (vs.map (strDeref st.heap)) st
+      | some (e, bs) => byteSendO mode a e bs f (vs.map (strDeref st.heap)) st
       | none =>
       -- バイトの決まらない ASCII-8BIT の String（`Marshal.dump` の結果）は意味論の対象外
       match binGet st.heap a with
@@ -15949,12 +15958,9 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
     else (.error danglingError, st)
   -- docs/decisions/2026-12-24-byte-literals.md: バイト列の String の `each_char` は、呼んだときの中身の文字（壊れた所は1バイト）を回す
   | "each_char", [], none =>
-    match byteGet st.heap a with
-    | some (e, bs) =>
-      match (mapBytes? e bs).bind (fun s => byteUnmapAll e (s.toList.map (fun c => .str (String.singleton c))) st) with
-      | some (cs, st1) => catchBrkO (blockLoop blk (itemNext cs) 0 bound st1) (fun _ st' => (.ok (.ref "String" a), st'))
-      | none => (.error (.outOfModel "String#each_char of a byte String"), st)
-    | none => (.error danglingError, st)
+    match byteCharItems a st with
+    | some (cs, st1) => catchBrkO (blockLoop blk (itemNext cs) 0 bound st1) (fun _ st' => (.ok (.ref "String" a), st'))
+    | none => (.error (.outOfModel "String#each_char of a byte String"), st)
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
 /-- 引数が1つのブロック（`ps` が名前1つ）を Hash の `each`・`each_pair`・`map`・`sum`・`count` に渡すときに呼ぶ名前

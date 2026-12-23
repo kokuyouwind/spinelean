@@ -125,7 +125,7 @@ theorem range_first_call {ms : Methods} {k : Nat} {a b : Int} {x : Bool} {n : Na
   simp [show isAVH st.heap (Value.int a) "NilClass" = false from rfl, intBinOp, bindO,
     Int.not_lt.mpr (Int.natCast_nonneg n)]
   have hn' : ¬ (16777216 : Int) ≤ n := by omega
-  simp [List.lookup, hn']
+  simp [List.lookup, liftE, evalBinOp, intBinOp, hn']
   obtain ⟨S, h1, h2, h3, h4⟩ := key
   rw [← hxs] at h3
   rw [h1]; cases st; cases S; simp_all [a0]

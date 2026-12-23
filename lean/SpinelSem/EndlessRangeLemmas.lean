@@ -194,10 +194,10 @@ theorem endless_first_call {ms : Methods} {k : Nat} {a : Int} {x : Bool} {n : Na
     simp [bindO, brkResult, hr, hsh, hso, hsf]
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, enumR, enumU, cmpA,
     denoteArgs_nil, hbeg, var, evalBinOp]
-  simp [show isAVH st.heap (Value.int a) "NilClass" = false from rfl, intBinOp, bindO,
+  simp [show isAVH st.heap (Value.int a) "NilClass" = false from rfl, evalBinOp, liftE, intBinOp, bindO,
     Int.not_lt.mpr (Int.natCast_nonneg n)]
   have hn' : ¬ (16777216 : Int) ≤ n := by omega
-  simp [List.lookup, hn']
+  simp [List.lookup, liftE, evalBinOp, intBinOp, hn']
   obtain ⟨S, h1, h2, h3, h4⟩ := key
   rw [h1]; cases st; cases S; simp_all [a0]
 

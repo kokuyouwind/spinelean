@@ -258,7 +258,7 @@ theorem enumr_each_slice_stopsETXM {B X : Prop} {W T : Nat → Prop} {Rin : Nat 
     have hJs : J (N / n) { env := E, out := s'.out, heap := s'.heap, frames := F } := by
       have := hJe _ _ E (hJT _ _ _ hJ (HeapUpd.append _ _ t)); rw [hH]; simpa using this
     have hUs : HeapUpd W h s'.heap := heapUpd_tail_iff.1 hu'
-    simp [hr0, dispatch_array, arraySendO, hg, hlen, evalBinOp, intBinOp]
+    simp [hr0, dispatch_array, arraySendO, hg, hlen, evalBinOp, liftE, intBinOp]
     by_cases hz : N % n = 0
     · have hJs' : J (sliceLen N n) { env := st.env, out := s'.out, heap := s'.heap, frames := F } := by
         rw [sliceLen_of_dvd hn hz]; simpa using hJe _ _ st.env hJs

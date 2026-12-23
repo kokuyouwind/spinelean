@@ -77,7 +77,8 @@ theorem dispatch_str_byteslice0 (call : Callee) (s : String) (m : Int) (h0 : 0 â
 theorem dispatch_bytes_valid_encoding (call : Callee) (a : Nat) (bs : List Nat)
     (hg : st.heap[a]? = some (.byteStr .utf8 bs)) (hb : bytesUtf8? bs = none) :
     dispatch call (.ref "String" a) "valid_encoding?" [] c st = (.ok (.bool false), st) := by
-  simp [dispatch, dispatchO, strRefSendO, isBuiltinMethod, builtinMethodNames, strGet, byteGet, hg, byteStrSendO, hb]
+  simp [dispatch, dispatchO, strRefSendO, isBuiltinMethod, builtinMethodNames, strGet, byteGet, hg, byteSendO, byteSendMainO,
+    byteMutNames, byteMapBadOk, byteMapBadNames, byteStrSendO, hb]
 
 end Run
 

@@ -68,6 +68,7 @@ check-diff: argv-check
 check-diff: input-check
 check-diff: complex-more-check
 check-diff: string-encoding-check
+check-diff: byte-str-check
 check-diff: unicode-norm-check
 .PHONY: check-static
 check-static: proofs
@@ -255,6 +256,13 @@ string-encoding-check: $(LEAN_DEP)
 	$(CRUBY) -W0 harness/string_encoding_check.rb --table
 	$(CRUBY) -W0 harness/string_encoding_check.rb --analysis --seed 1 --count 2000
 	$(CRUBY) harness/string_encoding_check.rb --seed 1 --count 40
+
+# バイト列の String（正しくない UTF-8 のリテラル・ASCII-8BIT）のメソッドのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は
+# --cruby-only で CRuby とだけ比べる。docs/decisions/2026-12-24-byte-literals.md）
+.PHONY: byte-str-check
+byte-str-check: $(LEAN_DEP)
+	$(CRUBY) harness/byte_str_check.rb --seed 1 --count 300
+	$(CRUBY) harness/byte_str_check.rb --seed 1 --count 300 --cruby-only
 
 # 正規化と書記素のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-22-unicode-normalize.md）
 .PHONY: unicode-norm-check

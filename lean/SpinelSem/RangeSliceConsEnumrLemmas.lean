@@ -375,7 +375,7 @@ theorem range_each_slice_stopsGEF {W : Nat → Prop} {ms : Methods} {k n : Nat} 
     have hUs : HeapUpd W h s'.heap := heapUpd_tail_iff.1 hu'
     dsimp only
     simp only [hr0]
-    simp [dispatch_array, arraySendO, hg, hlen, evalBinOp, intBinOp]
+    simp [dispatch_array, arraySendO, hg, hlen, evalBinOp, liftE, intBinOp]
     by_cases hz : ys.length % n = 0
     · have hJs' : J (sliceLen ys.length n) { s' with env := st.env } := by
         rw [sliceLen_of_dvd hn hz]; simpa using hJe _ _ st.env hJs
