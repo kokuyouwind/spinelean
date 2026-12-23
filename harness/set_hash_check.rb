@@ -71,8 +71,12 @@ CRUBY_ONLY = [-> { "x.flatten!" }, -> { "x.to_set.equal?(x)" }].freeze
 
 one = lambda do
   if rng.rand(3).zero?
-    recv = "{#{POOL.sample(rng.rand(0..3), random: rng).map { "#{_1} => #{rng.rand(1..3)}" }.join(', ')}}"
+    pairs = POOL.sample(rng.rand(0..3), random: rng).map { "#{_1} => #{rng.rand(1..3)}" }
     ops = Array.new(3) { pick.(HASH_OPS).call }
+    # 組が8個までの CRuby の Hash は hash の下位1バイトしか比べず、書き換えたキーが 1/256 で見つかってしまうので、9個足しておく
+    # （docs/decisions/2026-12-20-array-keys.md）
+    pairs += (10..18).map { "#{_1} => 0" } if ops.any? { _1.start_with?("g[") }
+    recv = "{#{pairs.join(', ')}}"
     # キーにした後で書き換えた Hash のある表の `rehash` は意味論の対象外
     ops.delete("x.rehash") if ops.any? { _1.start_with?("g[") }
     last = "  p x\n"

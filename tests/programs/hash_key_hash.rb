@@ -13,6 +13,8 @@ rescue KeyError => e
   puts e.message
 end
 # キーにした後で書き換えると、もとの中身でも新しい中身でも見つからない
+# （組が8個までの CRuby の Hash は hash の下位1バイトしか比べないので、先に9個に増やす。docs/decisions/2026-12-20-array-keys.md）
+9.times { |i| h[i] = 0 }
 k[:w] = 3
 p h[k], h[{x: 1, y: [2, {z: nil}]}], h.size
 p h.delete({c: 3}), h.delete({c: 3}), h
