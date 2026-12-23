@@ -78,6 +78,7 @@ theorem look_call (k a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat)
   rw [FloatHashKeys.Code.«look_eq»]
   have hp : FloatHashKeys.«look».params = ["h", "k"] := rfl
   simp only [FloatHashKeys.Code.«look», hp]
+  have : PlainKeyArg [key] := ⟨fun h => ownKeyArg_keyIn hk h []⟩
   simp [rubym, var_run, Env.lookup_cons, List.zip, dispatch_hash]
   exact hash_get (st := { st with env := [("h", .ref "Hash" a), ("k", key)] }) hg hk
 

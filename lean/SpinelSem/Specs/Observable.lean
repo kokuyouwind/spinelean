@@ -3,6 +3,7 @@ import SpinelSem.FromRuby.Observable
 import SpinelSem.RestLemmas
 import SpinelSem.HashEachDeleteLemmas
 import SpinelSem.HashEachRaiseLemmas
+import SpinelSem.PlainKeyLemmas
 
 /-!
 # tests/programs/observable.rb の定理
@@ -285,12 +286,12 @@ theorem add_body_ins (ms : Methods) (T : String) (o k : Nat) (C f : String) (a :
     (hobs : List.lookup "observer" S.env = some (.ref C a)) (hfun : List.lookup "func" S.env = some (.sym f))
     (hk : hashObjKeyOk S.heap T = true) (hfs : fieldsGet S.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : S.heap[p]? = some (.hash es dd n))
-    (hkc : hashObjKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hkc : plainKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
     (hfd : ms.find? (methodKey C f) = some d) (hok : n = 0 ∨ (hashLookup es (.ref C a)).isSome = true) :
     Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S =
       (.ok (.sym f), { S with heap := S.heap.set p (.hash (hashInsert es (.ref C a) (.sym f)) dd n) }) := by
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
-  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
+  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne (keyOk_of_plain hkc)
   have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
   have hsf : selfVal c S = (.ok (.ref T o), S) := by simp [selfVal, evalSelf, hself, liftE]
   have hsl2 : strLit "@observer_peers" c S = (.ok (.str "@observer_peers"), S) := strLit_run (by decide)
@@ -300,7 +301,7 @@ theorem add_body_ins (ms : Methods) (T : String) (o k : Nat) (C f : String) (a :
     simp [hd2]
   have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S = (.ok (.bool true), S) := by
     rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
-    exact table_respond_to (st := S) hrt hkc hpc hin hfd
+    exact table_respond_to (st := S) hrt (keyOk_of_plain hkc) hpc hin hfd
   have hrd : ivar "@observer_peers" c S = (.ok (.ref "Hash" p), S) := by
     simp [ivar, ivarO, curRef, hctor, hself, hfs, hpe]
   have hvo : var "observer" c S = (.ok (.ref C a), S) := by simp [var_run, Env.lookup, hobs]
@@ -308,10 +309,10 @@ theorem add_body_ins (ms : Methods) (T : String) (o k : Nat) (C f : String) (a :
   have hst : dispatch (table ms (k + 1)) (.ref "Hash" p) "[]=" [.ref C a, .sym f] c S =
       (.ok (.sym f), { S with heap := S.heap.set p (.hash (hashInsert es (.ref C a) (.sym f)) dd n) }) := by
     rcases hok with rfl | hl
-    · simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S) hkc, hashObjKeyO, hashGet, hp, hashKeyIn,
+    · simp [dispatch, dispatchO, -ownKeyArg, ownKeyArg_plain hkc, hashSendO, hashRefKeyO_obj (st := S) (keyOk_of_plain hkc), hashObjKeyO, hashGet, hp, hashKeyIn,
         hashKeyLike, hashKeyOk, St.setHeap]
     · have hl' : (hashLookup es (.ref C a)).isNone = false := by simpa [Option.isNone_iff_eq_none, Option.isSome_iff_ne_none] using hl
-      simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S) hkc, hashObjKeyO, hashGet, hp, hashKeyIn,
+      simp [dispatch, dispatchO, -ownKeyArg, ownKeyArg_plain hkc, hashSendO, hashRefKeyO_obj (st := S) (keyOk_of_plain hkc), hashObjKeyO, hashGet, hp, hashKeyIn,
         hashKeyLike, hashKeyOk, St.setHeap, hl']
   have htr1 : (Value.str "instance-variable").truthy = true := rfl
   have htr2 : (Value.bool true).truthy = true := rfl
@@ -327,7 +328,7 @@ theorem add_body_peers (ms : Methods) (T : String) (o k : Nat) (C f : String) (a
     (hobs : List.lookup "observer" S.env = some (.ref C a)) (hfun : List.lookup "func" S.env = some (.sym f))
     (hk : hashObjKeyOk S.heap T = true) (hfs : fieldsGet S.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : S.heap[p]? = some (.hash es dd 0))
-    (hkc : hashObjKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hkc : plainKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
     (hfd : ms.find? (methodKey C f) = some d) (hnew : hashLookup es (.ref C a) = none) :
     Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S =
       (.ok (.sym f), { S with heap := S.heap.set p (.hash (es ++ [(.ref C a, .sym f)]) dd 0) }) := by
@@ -345,7 +346,7 @@ theorem add_observer_ins (ms : Methods) (T : String) (o k : Nat) (C f : String) 
     (hrt : notTaken ms (methodKey C "respond_to?") = true)
     (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd n))
-    (hkc : hashObjKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hkc : plainKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
     (hfd : ms.find? (methodKey C f) = some d) (hok : n = 0 ∨ (hashLookup es (.ref C a)).isSome = true) :
     table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a, .sym f] c st =
       (.ok (.sym f), { st with heap := st.heap.set p (.hash (hashInsert es (.ref C a) (.sym f)) dd n) }) := by
@@ -365,7 +366,7 @@ theorem add_observer_new (ms : Methods) (T : String) (o k : Nat) (C f : String) 
     (hrt : notTaken ms (methodKey C "respond_to?") = true)
     (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd 0))
-    (hkc : hashObjKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hkc : plainKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
     (hfd : ms.find? (methodKey C f) = some d) (hnew : hashLookup es (.ref C a) = none) :
     table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a, .sym f] c st =
       (.ok (.sym f), { st with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym f)]) dd 0) }) := by
@@ -384,7 +385,7 @@ theorem add_observer_default (ms : Methods) (T : String) (o k : Nat) (C : String
     (hrt : notTaken ms (methodKey C "respond_to?") = true)
     (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd 0))
-    (hkc : hashObjKeyOk st.heap C = true)
+    (hkc : plainKeyOk st.heap C = true)
     (hfd : ms.find? (methodKey C "update") = some d) (hnew : hashLookup es (.ref C a) = none) :
     table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a] c st =
       (.ok (.sym "update"), { st with heap := st.heap.set p (.hash (es ++ [(.ref C a, .sym "update")]) dd 0) }) := by
@@ -409,7 +410,7 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
     (hrt : notTaken ms (methodKey C "respond_to?") = true)
     (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
     (hnone : (fs.any fun p => p.1 == "@observer_peers") = false)
-    (hkc : hashObjKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hkc : plainKeyOk st.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
     (hfd : ms.find? (methodKey C f) = some d) :
     table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a, .sym f] c st =
       (.ok (.sym f), { st with heap := st.heap.set o (.fields (Env.put fs "@observer_peers" (.ref "Hash" st.heap.length))) ++
@@ -420,7 +421,7 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
   let H1 : Heap := (st.heap ++ [HeapObj.hash [] .nil 0]).set o (.fields (Env.put fs "@observer_peers" (.ref "Hash" L)))
   let S1 : St := { S0 with heap := H1 }
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
-  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
+  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne (keyOk_of_plain hkc)
   have hol : o < L := fieldsGet_lt hfs
   have hsf : selfVal c S0 = (.ok (.ref T o), S0) := by
     simp [selfVal, evalSelf, S0, E0, selfKey, liftE, List.lookup]
@@ -436,12 +437,12 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
     simp [ivarSet, ivarSetO, curRef, S0, E0, selfKey, ctorKey, List.lookup, hf0, St.setHeap, S1, H1]
   have hgo : (st.heap ++ [HeapObj.hash [] .nil 0])[o]? = some (.fields fs) := by
     rw [List.getElem?_append_left hol]; simp -implicitDefEqProofs only [fieldsGet] at hfs; split at hfs <;> simp_all
-  have hkc1 : hashObjKeyOk H1 C = true := by
+  have hkc1 : plainKeyOk H1 C = true := by
     simp -implicitDefEqProofs only [H1]
-    rw [hashObjKeyOk_set (o' := .fields (Env.put fs "@observer_peers" (.ref "Hash" L))) hgo (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]; exact hkc
+    rw [plainKeyOk, keyInfo_set (o' := .fields (Env.put fs "@observer_peers" (.ref "Hash" L))) hgo (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), keyInfo_append (by simp [HeapObj.noMark])]; exact hkc
   have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S1 = (.ok (.bool true), S1) := by
     rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
-    exact table_respond_to (st := S1) hrt hkc1 hpc hin hfd
+    exact table_respond_to (st := S1) hrt (keyOk_of_plain hkc1) hpc hin hfd
   have hfs1 : fieldsGet H1 o = some (Env.put fs "@observer_peers" (.ref "Hash" L)) := by
     simp -implicitDefEqProofs only [H1, fieldsGet]; rw [List.getElem?_set_self (by simp; omega)]
   have hrd : ivar "@observer_peers" c S1 = (.ok (.ref "Hash" L), S1) := by
@@ -453,7 +454,7 @@ theorem add_observer_first (ms : Methods) (T : String) (o k : Nat) (C f : String
   have hst : dispatch (table ms (k + 1)) (.ref "Hash" L) "[]=" [.ref C a, .sym f] c S1 =
       (.ok (.sym f), { S1 with heap := H1.set L (.hash [(.ref C a, .sym f)] .nil 0) }) := by
     have hS1 : S1.heap = H1 := rfl
-    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S1) hkc1, hashObjKeyO, hashGet, hS1, hpL, hashInsert, hashLookup,
+    simp [dispatch, dispatchO, -ownKeyArg, ownKeyArg_plain hkc1, hashSendO, hashRefKeyO_obj (st := S1) (keyOk_of_plain hkc1), hashObjKeyO, hashGet, hS1, hpL, hashInsert, hashLookup,
       hashKeyIn, hashKeyLike, hashKeyOk, St.setHeap]
   have htr2 : (Value.bool true).truthy = true := rfl
   have hb : denote (table ms (k + 1)) (addM T).body c { st with env := (addM T).params.zip [.ref T o, .ref C a, .sym f] } =
@@ -514,14 +515,14 @@ theorem delete_observer_some (ms : Methods) (T : String) (o k : Nat) (C : String
     (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
     (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd n))
-    (hkc : hashObjKeyOk st.heap C = true) (hv : hashLookup es (.ref C a) = some v) :
+    (hkc : plainKeyOk st.heap C = true) (hv : hashLookup es (.ref C a) = some v) :
     table ms (k + 2) (methodKey T "delete_observer") [.ref T o, .ref C a] c st =
       (.ok v, { st with heap := st.heap.set p (.hash (hashErase es (.ref C a)) dd n) }) := by
   let S0 : St := { st with env := [(selfKey, .ref T o), ("observer", .ref C a)] }
   have hb := delete_body ms T o k (.ref C a) c st fs p hiv hk hfs hpe
   have hd : dispatch (table ms (k + 1)) (.ref "Hash" p) "delete" [.ref C a] c S0 =
       (.ok v, { S0 with heap := st.heap.set p (.hash (hashErase es (.ref C a)) dd n) }) := by
-    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S0) hkc, hashObjKeyO, hashGet, S0, hp, hv,
+    simp [dispatch, dispatchO, -ownKeyArg, ownKeyArg_plain hkc, hashSendO, hashRefKeyO_obj (st := S0) (keyOk_of_plain hkc), hashObjKeyO, hashGet, S0, hp, hv,
       hashKeyIn, hashKeyLike, hashKeyOk, St.setHeap]
   rw [show ({ st with env := [(selfKey, .ref T o), ("observer", .ref C a)] } : St) = S0 from rfl, hd] at hb
   rw [table_call hmd rfl hb (by rfl)]
@@ -533,12 +534,12 @@ theorem delete_observer_none (ms : Methods) (T : String) (o k : Nat) (C : String
     (hiv : notTaken ms (methodKey T "%ivar_defined") = true)
     (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd n))
-    (hkc : hashObjKeyOk st.heap C = true) (hv : hashLookup es (.ref C a) = none) :
+    (hkc : plainKeyOk st.heap C = true) (hv : hashLookup es (.ref C a) = none) :
     table ms (k + 2) (methodKey T "delete_observer") [.ref T o, .ref C a] c st = (.ok .nil, st) := by
   let S0 : St := { st with env := [(selfKey, .ref T o), ("observer", .ref C a)] }
   have hb := delete_body ms T o k (.ref C a) c st fs p hiv hk hfs hpe
   have hd : dispatch (table ms (k + 1)) (.ref "Hash" p) "delete" [.ref C a] c S0 = (.ok .nil, S0) := by
-    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S0) hkc, hashObjKeyO, hashGet, S0, hp, hv,
+    simp [dispatch, dispatchO, -ownKeyArg, ownKeyArg_plain hkc, hashSendO, hashRefKeyO_obj (st := S0) (keyOk_of_plain hkc), hashObjKeyO, hashGet, S0, hp, hv,
       hashKeyIn, hashKeyLike, hashKeyOk]
   rw [show ({ st with env := [(selfKey, .ref T o), ("observer", .ref C a)] } : St) = S0 from rfl, hd] at hb
   rw [table_call hmd rfl hb (by rfl)]
@@ -1025,7 +1026,7 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
     (hw : fieldsGet st.heap w = some fs) (hcn : Env.lookup fs "@calls" = .int n) (hfit : Fits c.mode (n + 1))
     (hout : Env.lookup fs "@out" = .ref "Array" q) (hq : arrGet st.heap q = some ys)
     (hsb : Env.lookup fs "@subject" = .ref T o) (how : o ≠ w)
-    (hk : hashObjKeyOk st.heap T = true) (hkq : hashObjKeyOk st.heap "Quitter" = true)
+    (hk : hashObjKeyOk st.heap T = true) (hkq : plainKeyOk st.heap "Quitter" = true)
     (hfo : fieldsGet st.heap o = some fso) (hpe : Env.lookup fso "@observer_peers" = .ref "Hash" p)
     (hp : st.heap[p]? = some (.hash es dd nn)) (hv : hashLookup es (.ref "Quitter" w) = some v) :
     table ms (k + 3) (methodKey "Quitter" "update") (.ref "Quitter" w :: xs) c st =
@@ -1082,18 +1083,19 @@ theorem quitter_update (ms : Methods) (T : String) (o k w q : Nat) (xs : List Va
     intro i hi h1 h2
     simp -implicitDefEqProofs only [H2, H1, H0]
     rw [List.getElem?_set_ne (Ne.symm h2), List.getElem?_set_ne (Ne.symm h1), List.getElem?_append_left hi]
-  have hk2 : ∀ C, hashObjKeyOk H2 C = hashObjKeyOk st.heap C := by
+  have hi2 : ∀ C, keyInfo H2 C = keyInfo st.heap C := by
     intro C
     simp -implicitDefEqProofs only [H2, H1, H0]
-    rw [hashObjKeyOk_set (o := .arr ys) (by
+    rw [keyInfo_set (o := .arr ys) (by
         rw [List.getElem?_set_ne (Ne.symm hqw), List.getElem?_append_left hql, hgq]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
-      hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
+      keyInfo_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
-      hashObjKeyOk_append (by simp [HeapObj.noMark])]
+      keyInfo_append (by simp [HeapObj.noMark])]
+  have hk2 : ∀ C, hashObjKeyOk H2 C = hashObjKeyOk st.heap C := fun C => congrArg Prod.fst (hi2 C)
   have hdel := delete_observer_some ms T o k "Quitter" w c S2 fso p es dd v nn hmd hiv (by rw [hk2]; exact hk)
     (by simp -implicitDefEqProofs only [fieldsGet, S2]; rw [hg2 o hol how hqo.symm, hgo]) hpe (by simp -implicitDefEqProofs only [S2]; rw [hg2 p hpl hpw hpq, hp])
-    (by rw [hk2]; exact hkq) hv
+    (by rw [plainKeyOk, hi2]; exact hkq) hv
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
   have hdsp : dispatch (table ms (k + 2)) (.ref T o) "delete_observer" [.ref "Quitter" w] c S2 =
       (.ok v, { S2 with heap := H2.set p (.hash (hashErase es (.ref "Quitter" w)) dd nn) }) := by
@@ -1140,7 +1142,7 @@ theorem notify_quitter_watchers (ms : Methods) (T : String) (o k : Nat) (xs : Li
     (hsq : notTaken ms (methodKey "Quitter" "%splat") = true)
     (hmu : ms.find? (methodKey "Watcher" "update") = some updM)
     (hsp : notTaken ms (methodKey "Watcher" "%splat") = true)
-    (hk : hashObjKeyOk st.heap T = true) (hkq : hashObjKeyOk st.heap "Quitter" = true)
+    (hk : hashObjKeyOk st.heap T = true) (hkq : plainKeyOk st.heap "Quitter" = true)
     (hkw : hashObjKeyOk st.heap "Watcher" = true)
     (hfs : fieldsGet st.heap o = some fs) (hst : (Env.lookup fs "@observer_state").truthy = true)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p)
@@ -1177,24 +1179,26 @@ theorem notify_quitter_watchers (ms : Methods) (T : String) (o k : Nat) (xs : Li
     intro i hi hip; simp -implicitDefEqProofs only [h0]; rw [List.getElem?_set_ne (Ne.symm hip), List.getElem?_append_left hi]
   have hl0 : h0.length = L + 1 := by simp [h0, L]
   have hp0 : h0[p]? = some (.hash es dd (m + 1)) := by simp -implicitDefEqProofs only [h0]; rw [List.getElem?_set_self (by simp; omega)]
-  have hk0 : ∀ C, hashObjKeyOk h0 C = hashObjKeyOk st.heap C := by
+  have hi0 : ∀ C, keyInfo h0 C = keyInfo st.heap C := by
     intro C; simp -implicitDefEqProofs only [h0]
-    rw [hashObjKeyOk_set (o := .hash es dd m) (by rw [List.getElem?_append_left hpl, hp]) (by simp [HeapObj.noMark])
-      (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
+    rw [keyInfo_set (o := .hash es dd m) (by rw [List.getElem?_append_left hpl, hp]) (by simp [HeapObj.noMark])
+      (by simp [HeapObj.noMark]), keyInfo_append (by simp [HeapObj.noMark])]
+  have hk0 : ∀ C, hashObjKeyOk h0 C = hashObjKeyOk st.heap C := fun C => congrArg Prod.fst (hi0 C)
   -- `Quitter` の後のヒープ `h1`
   have hgq0 : h0[q]? = some (.arr ys) := by rw [hg0 q hql hpq.symm, hgq]
   have hgw0 : h0[w]? = some (.fields fw) := by rw [hg0 w hwl hpw.symm, hgw]
-  have hk1 : ∀ C, hashObjKeyOk h1 C = hashObjKeyOk st.heap C := by
+  have hi1 : ∀ C, keyInfo h1 C = keyInfo st.heap C := by
     intro C; simp -implicitDefEqProofs only [h1, quitHeap]
-    rw [hashObjKeyOk_set (o := .hash es dd (m + 1)) (by
+    rw [keyInfo_set (o := .hash es dd (m + 1)) (by
         rw [List.getElem?_set_ne (Ne.symm hpq), List.getElem?_set_ne (Ne.symm hpw), List.getElem?_append_left (by omega), hp0])
         (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
-      hashObjKeyOk_set (o := .arr ys) (by
+      keyInfo_set (o := .arr ys) (by
         rw [List.getElem?_set_ne hqw.symm, List.getElem?_append_left (by omega), hgq0]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
-      hashObjKeyOk_set (o := .fields fw) (by rw [List.getElem?_append_left (by omega), hgw0]) (by simp [HeapObj.noMark])
+      keyInfo_set (o := .fields fw) (by rw [List.getElem?_append_left (by omega), hgw0]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
-      hashObjKeyOk_append (by simp [HeapObj.noMark]), hk0]
+      keyInfo_append (by simp [HeapObj.noMark]), hi0]
+  have hk1 : ∀ C, hashObjKeyOk h1 C = hashObjKeyOk st.heap C := fun C => congrArg Prod.fst (hi1 C)
   have hql1 : (quitHeap h0 w q fw n ys xs).length = L + 2 := by simp [quitHeap, hl0]
   have hgp1 : hashGet h1 p = some (rs, dd, m + 1) := by
     simp -implicitDefEqProofs only [hashGet, h1]; rw [List.getElem?_set_self (by omega)]
@@ -1216,11 +1220,11 @@ theorem notify_quitter_watchers (ms : Methods) (T : String) (o k : Nat) (xs : Li
     simp -implicitDefEqProofs only [hashGet] at this; split at this <;> simp_all
   have hND : NotifiedD ms (k + 3) c p L xs dd (m + 1) es (h0, st.out) (H', st.out) := by
     refine .cons (v := .sym "update") (es := es) (es' := rs) (h1 := (h1, st.out)) (by simp [hashGet, hp0]) (List.mem_cons_self ..)
-      (by rw [hk0]; exact hkq) hsq (by decide) (by decide) hmq (fun s hsh hso => ?_) hgp1 (List.sublist_cons_self _ _)
+      (by rw [hk0]; exact keyOk_of_plain hkq) hsq (by decide) (by decide) hmq (fun s hsh hso => ?_) hgp1 (List.sublist_cons_self _ _)
       (by rw [hga1]) (NotifiedD.of_notified hNw hgp1 (fun _ h => h))
     have hq' := quitter_update ms T o k w q xs c s fw fs n ys p es dd (.sym "update") (m + 1) hmq hmd hiv
       (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hgw0]) hcn hfit hout (by simp -implicitDefEqProofs only [arrGet, hsh]; rw [hgq0]) hsb how
-      (by rw [hsh, hk0]; exact hk) (by rw [hsh, hk0]; exact hkq) (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
+      (by rw [hsh, hk0]; exact hk) (by rw [plainKeyOk, hsh, hi0]; exact hkq) (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
       hpe (by rw [hsh]; exact hp0) hv
     rw [hq', her, hsh, ← hso]
   have h := notify_changed_del ms T o (k + 2) xs c st fs fs' p es rs dd m H' st.out hms hiv hk hfs hst hpe hp
@@ -1303,7 +1307,7 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
     (hw : fieldsGet st.heap w = some fs) (hcn : Env.lookup fs "@calls" = .int n) (hfit : Fits c.mode (n + 1))
     (hout : Env.lookup fs "@out" = .ref "Array" q) (hq : arrGet st.heap q = some ys)
     (hsb : Env.lookup fs "@subject" = .ref T o) (htg : Env.lookup fs "@target" = .ref C t) (how : o ≠ w)
-    (hk : hashObjKeyOk st.heap T = true) (hkc : hashObjKeyOk st.heap C = true)
+    (hk : hashObjKeyOk st.heap T = true) (hkc : plainKeyOk st.heap C = true)
     (hfo : fieldsGet st.heap o = some fso) (hpe : Env.lookup fso "@observer_peers" = .ref "Hash" p)
     (hp : st.heap[p]? = some (.hash es dd nn)) (hok : nn = 0 ∨ (hashLookup es (.ref C t)).isSome = true) :
     table ms (k + 3) (methodKey "Switcher" "update") (.ref "Switcher" w :: xs) c st =
@@ -1367,19 +1371,20 @@ theorem switcher_update (ms : Methods) (T C : String) (o k w q t : Nat) (xs : Li
     simp -implicitDefEqProofs only [H3, H2, H1, H0]
     rw [List.getElem?_set_ne (Ne.symm h2), List.getElem?_append_left (by simp; omega), List.getElem?_set_ne (Ne.symm h1),
       List.getElem?_append_left hi]
-  have hk3 : ∀ C', hashObjKeyOk H3 C' = hashObjKeyOk st.heap C' := by
+  have hi3 : ∀ C', keyInfo H3 C' = keyInfo st.heap C' := by
     intro C'
     simp -implicitDefEqProofs only [H3, H2, H1, H0]
-    rw [hashObjKeyOk_set (o := .arr ys) (by
+    rw [keyInfo_set (o := .arr ys) (by
         rw [List.getElem?_append_left (by simp; omega), List.getElem?_set_ne (Ne.symm hqw), List.getElem?_append_left hql, hgq])
         (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
-      hashObjKeyOk_append (by simp [HeapObj.noMark]),
-      hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
+      keyInfo_append (by simp [HeapObj.noMark]),
+      keyInfo_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
-      hashObjKeyOk_append (by simp [HeapObj.noMark])]
+      keyInfo_append (by simp [HeapObj.noMark])]
+  have hk3 : ∀ C', hashObjKeyOk H3 C' = hashObjKeyOk st.heap C' := fun C' => congrArg Prod.fst (hi3 C')
   have hadd := add_observer_ins ms T o k C "deliver" t c S3 fso p es dd nn d hma hiv hrt (by rw [hk3]; exact hk)
     (by simp -implicitDefEqProofs only [fieldsGet, S3]; rw [hg3 o hol how hqo.symm, hgo]) hpe (by simp -implicitDefEqProofs only [S3]; rw [hg3 p hpl hpw hpq, hp])
-    (by rw [hk3]; exact hkc) (by decide) (by decide) hfd hok
+    (by rw [plainKeyOk, hi3]; exact hkc) (by decide) (by decide) hfd hok
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
   have hdsp : dispatch (table ms (k + 2)) (.ref T o) "add_observer" [.ref C t, .sym "deliver"] c S3 =
       (.ok (.sym "deliver"), { S3 with heap := H3.set p (.hash (hashInsert es (.ref C t) (.sym "deliver")) dd nn) }) := by
@@ -1421,7 +1426,7 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
     (hsv : notTaken ms (methodKey "Watcher" "%splat") = true)
     (hrt : notTaken ms (methodKey "Watcher" "respond_to?") = true)
     (hk : hashObjKeyOk st.heap T = true) (hks : hashObjKeyOk st.heap "Switcher" = true)
-    (hkw : hashObjKeyOk st.heap "Watcher" = true)
+    (hkw : plainKeyOk st.heap "Watcher" = true)
     (hfs : fieldsGet st.heap o = some fs) (hst : (Env.lookup fs "@observer_state").truthy = true)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p)
     (hp : st.heap[p]? = some (.hash [(.ref "Switcher" w, .sym "update"), (.ref "Watcher" v, .sym "update")] dd m))
@@ -1469,31 +1474,33 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
   have hp1 : h1[p]? = some (.hash es1 dd (m + 1)) := by
     simp -implicitDefEqProofs only [h1]; rw [List.getElem?_set_self (by rw [swHeap_length, hl0]; omega)]
   have hp2 : h2[p]? = some (.hash es1 dd (m + 1)) := by simp -implicitDefEqProofs only [h2]; rw [dlvHeap_get (by omega) hpq, hp1]
-  have hk0 : ∀ C, hashObjKeyOk h0 C = hashObjKeyOk st.heap C := by
+  have hi0 : ∀ C, keyInfo h0 C = keyInfo st.heap C := by
     intro C; simp -implicitDefEqProofs only [h0]
-    rw [hashObjKeyOk_set (o := .hash es dd m) (by rw [List.getElem?_append_left hpl, hp]) (by simp [HeapObj.noMark])
-      (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
+    rw [keyInfo_set (o := .hash es dd m) (by rw [List.getElem?_append_left hpl, hp]) (by simp [HeapObj.noMark])
+      (by simp [HeapObj.noMark]), keyInfo_append (by simp [HeapObj.noMark])]
+  have hk0 : ∀ C, hashObjKeyOk h0 C = hashObjKeyOk st.heap C := fun C => congrArg Prod.fst (hi0 C)
   -- `Switcher` の後の `@out` の配列
   have hq1 : arrGet h1 q = some (ys ++ [.ref "Array" (L + 2)]) := by
     simp -implicitDefEqProofs only [arrGet, h1, swHeap]
     rw [List.getElem?_set_ne hpq, List.getElem?_set_self (by simp [hl0]; omega)]
     simp [hl0, L]
   have hfv1 : fieldsGet h1 v = some fv := by simp -implicitDefEqProofs only [fieldsGet]; rw [hg1 v hvl hpv.symm hvw hqv.symm, hgv]
-  have hk1 : ∀ C, hashObjKeyOk h1 C = hashObjKeyOk st.heap C := by
+  have hi1 : ∀ C, keyInfo h1 C = keyInfo st.heap C := by
     intro C; simp -implicitDefEqProofs only [h1, swHeap]
     have hgq0 : h0[q]? = some (.arr ys) := by rw [hg0 q hql hpq.symm, hgq]
     have hgw0 : h0[w]? = some (.fields fw) := by rw [hg0 w hwl hpw.symm, hgw]
-    rw [hashObjKeyOk_set (o := .hash es dd (m + 1)) (by
+    rw [keyInfo_set (o := .hash es dd (m + 1)) (by
         rw [List.getElem?_set_ne (Ne.symm hpq), List.getElem?_append_left (by simp [hl0]; omega),
           List.getElem?_set_ne (Ne.symm hpw), List.getElem?_append_left (by omega), hp0])
         (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
-      hashObjKeyOk_set (o := .arr ys) (by
+      keyInfo_set (o := .arr ys) (by
         rw [List.getElem?_append_left (by simp [hl0]; omega), List.getElem?_set_ne hqw.symm,
           List.getElem?_append_left (by omega), hgq0]) (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
-      hashObjKeyOk_append (by simp [HeapObj.noMark]),
-      hashObjKeyOk_set (o := .fields fw) (by rw [List.getElem?_append_left (by omega), hgw0]) (by simp [HeapObj.noMark])
+      keyInfo_append (by simp [HeapObj.noMark]),
+      keyInfo_set (o := .fields fw) (by rw [List.getElem?_append_left (by omega), hgw0]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
-      hashObjKeyOk_append (by simp [HeapObj.noMark]), hk0]
+      keyInfo_append (by simp [HeapObj.noMark]), hi0]
+  have hk1 : ∀ C, hashObjKeyOk h1 C = hashObjKeyOk st.heap C := fun C => congrArg Prod.fst (hi1 C)
   have hga0 : arrGet h0 L = some [x] := by
     simp -implicitDefEqProofs only [arrGet, h0]; rw [List.getElem?_set_ne (by omega)]; simp [L]
   have hga1 : arrGet h1 L = arrGet h0 L := by
@@ -1511,11 +1518,11 @@ theorem notify_switcher_watcher (ms : Methods) (T : String) (o k : Nat) (x : Val
     · have h := switcher_update ms T "Watcher" o k w q v [x] c s fw fs n ys p es dd (m + 1) dlvM hsw hma hiv hrt hmd
         (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 w hwl hpw.symm, hgw]) hcn hfit hout
         (by simp -implicitDefEqProofs only [arrGet, hsh]; rw [hg0 q hql hpq.symm, hgq]) hsb htg how
-        (by rw [hsh, hk0]; exact hk) (by rw [hsh, hk0]; exact hkw) (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
+        (by rw [hsh, hk0]; exact hk) (by rw [plainKeyOk, hsh, hi0]; exact hkw) (by simp -implicitDefEqProofs only [fieldsGet, hsh]; rw [hg0 o hol hpo.symm, hgo])
         hpe (by rw [hsh]; exact hp0) (Or.inr (by simp [es, hashLookup, keyNorm]))
       rw [h, hins, hsh, ← hso]
     · refine .cons (v := .ref "Array" q) (es := es1) (es' := es1) (h1 := (h2, st.out)) (by simp [hashGet, hp1])
-        (by simp [es1]) (by rw [hk1]; exact hkw) hsv (by decide) (by decide) hmd (fun s hsh hso => ?_)
+        (by simp [es1]) (by rw [hk1]; exact keyOk_of_plain hkw) hsv (by decide) (by decide) hmd (fun s hsh hso => ?_)
         (by simp [hashGet, hp2]) (List.Sublist.refl _) (by rw [hga2]) (.nil _)
       have h := watcher_deliver ms (k + 1) v q x c s fv (ys ++ [.ref "Array" (L + 2)]) hmd (hsh ▸ hfv1) hvo (hsh ▸ hq1)
       rw [h]; cases s; simp only at hsh hso; subst hsh hso; rfl
@@ -1557,11 +1564,11 @@ theorem add_body_err (ms : Methods) (T : String) (o k : Nat) (C f : String) (a :
     (hobs : List.lookup "observer" S.env = some (.ref C a)) (hfun : List.lookup "func" S.env = some (.sym f))
     (hk : hashObjKeyOk S.heap T = true) (hfs : fieldsGet S.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : S.heap[p]? = some (.hash es dd n))
-    (hkc : hashObjKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
+    (hkc : plainKeyOk S.heap C = true) (hpc : '%' ∉ f.toList) (hin : f ≠ "initialize")
     (hfd : ms.find? (methodKey C f) = some d) (hn : n ≠ 0) (hnew : hashLookup es (.ref C a) = none) :
     Observable.Code.Observable.«add_observer» (table ms (k + 1)) c S = (.error hashIterAddError, S) := by
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
-  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne hkc
+  obtain ⟨c1, c2, c3, c4⟩ := objKey_ne (keyOk_of_plain hkc)
   have hd2 : (fs.any fun p => p.1 == "@observer_peers") = true := lookup_truthy_any (by simp [hpe, Value.truthy])
   have hsf : selfVal c S = (.ok (.ref T o), S) := by simp [selfVal, evalSelf, hself, liftE]
   have hsl2 : strLit "@observer_peers" c S = (.ok (.str "@observer_peers"), S) := strLit_run (by decide)
@@ -1571,13 +1578,13 @@ theorem add_body_err (ms : Methods) (T : String) (o k : Nat) (C f : String) (a :
     simp [hd2]
   have hrs : dispatch (table ms (k + 1)) (.ref C a) "respond_to?" [.sym f] c S = (.ok (.bool true), S) := by
     rw [dispatch_ref _ a c1 c2 (by simp) _ c3 (by simp [allocName]) c4]
-    exact table_respond_to (st := S) hrt hkc hpc hin hfd
+    exact table_respond_to (st := S) hrt (keyOk_of_plain hkc) hpc hin hfd
   have hrd : ivar "@observer_peers" c S = (.ok (.ref "Hash" p), S) := by
     simp [ivar, ivarO, curRef, hctor, hself, hfs, hpe]
   have hvo : var "observer" c S = (.ok (.ref C a), S) := by simp [var_run, Env.lookup, hobs]
   have hvf : var "func" c S = (.ok (.sym f), S) := by simp [var_run, Env.lookup, hfun]
   have hst : dispatch (table ms (k + 1)) (.ref "Hash" p) "[]=" [.ref C a, .sym f] c S = (.error hashIterAddError, S) := by
-    simp [dispatch, dispatchO, hashSendO, hashRefKeyO_obj (st := S) hkc, hashObjKeyO, hashGet, hp, hashKeyIn,
+    simp [dispatch, dispatchO, -ownKeyArg, ownKeyArg_plain hkc, hashSendO, hashRefKeyO_obj (st := S) (keyOk_of_plain hkc), hashObjKeyO, hashGet, hp, hashKeyIn,
       hashKeyLike, hashKeyOk, hn, hnew]
   have htr1 : (Value.str "instance-variable").truthy = true := rfl
   have htr2 : (Value.bool true).truthy = true := rfl
@@ -1593,7 +1600,7 @@ theorem add_observer_default_err (ms : Methods) (T : String) (o k : Nat) (C : St
     (hrt : notTaken ms (methodKey C "respond_to?") = true)
     (hk : hashObjKeyOk st.heap T = true) (hfs : fieldsGet st.heap o = some fs)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p) (hp : st.heap[p]? = some (.hash es dd n))
-    (hkc : hashObjKeyOk st.heap C = true)
+    (hkc : plainKeyOk st.heap C = true)
     (hfd : ms.find? (methodKey C "update") = some d) (hn : n ≠ 0) (hnew : hashLookup es (.ref C a) = none) :
     table ms (k + 2) (methodKey T "add_observer") [.ref T o, .ref C a] c st = (.error hashIterAddError, st) := by
   let S : St := { st with env := [("func", .sym "update"), (selfKey, .ref T o), ("observer", .ref C a)] }
@@ -1629,7 +1636,7 @@ theorem recruiter_update (ms : Methods) (T C : String) (o k w b : Nat) (xs : Lis
     (hfd : ms.find? (methodKey C "update") = some d)
     (hw : fieldsGet st.heap w = some fs) (hcn : Env.lookup fs "@calls" = .int n) (hfit : Fits c.mode (n + 1))
     (hsb : Env.lookup fs "@subject" = .ref T o) (hrc : Env.lookup fs "@recruit" = .ref C b) (how : o ≠ w)
-    (hk : hashObjKeyOk st.heap T = true) (hkc : hashObjKeyOk st.heap C = true)
+    (hk : hashObjKeyOk st.heap T = true) (hkc : plainKeyOk st.heap C = true)
     (hfo : fieldsGet st.heap o = some fso) (hpe : Env.lookup fso "@observer_peers" = .ref "Hash" p)
     (hp : st.heap[p]? = some (.hash es dd nn)) (hn : nn ≠ 0) (hnew : hashLookup es (.ref C b) = none) :
     table ms (k + 3) (methodKey "Recruiter" "update") (.ref "Recruiter" w :: xs) c st =
@@ -1665,15 +1672,16 @@ theorem recruiter_update (ms : Methods) (T C : String) (o k w b : Nat) (xs : Lis
     intro i hi h1
     simp -implicitDefEqProofs only [H1, H0]
     rw [List.getElem?_set_ne (Ne.symm h1), List.getElem?_append_left hi]
-  have hk1 : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := by
+  have hi1 : ∀ C', keyInfo H1 C' = keyInfo st.heap C' := by
     intro C'
     simp -implicitDefEqProofs only [H1, H0]
-    rw [hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
+    rw [keyInfo_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
         (by simp [HeapObj.noMark]),
-      hashObjKeyOk_append (by simp [HeapObj.noMark])]
+      keyInfo_append (by simp [HeapObj.noMark])]
+  have hk1 : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := fun C' => congrArg Prod.fst (hi1 C')
   have hadd := add_observer_default_err ms T o k C b c S1 fso p es dd nn d hma hiv hrt (by rw [hk1]; exact hk)
     (by simp -implicitDefEqProofs only [fieldsGet, S1]; rw [hg1 o hol how, hgo]) hpe (by simp -implicitDefEqProofs only [S1]; rw [hg1 p hpl hpw, hp])
-    (by rw [hk1]; exact hkc) hfd hn hnew
+    (by rw [plainKeyOk, hi1]; exact hkc) hfd hn hnew
   obtain ⟨h1, h2, h3, h4⟩ := objKey_ne hk
   have hdsp : dispatch (table ms (k + 2)) (.ref T o) "add_observer" [.ref C b] c S1 = (.error hashIterAddError, S1) := by
     rw [dispatch_ref _ o h1 h2 (by simp) _ h3 (by simp [allocName]) h4]; exact hadd
@@ -1711,7 +1719,7 @@ theorem notify_recruit (ms : Methods) (T C : String) (o k : Nat) (xs : List Valu
       (H1, O1))
     (hw : fieldsGet H1 r = some fr) (hcn : Env.lookup fr "@calls" = .int n) (hfit : Fits c.mode (n + 1))
     (hsb : Env.lookup fr "@subject" = .ref T o) (hrc : Env.lookup fr "@recruit" = .ref C b) (hor : o ≠ r)
-    (hkT : hashObjKeyOk H1 T = true) (hkr : hashObjKeyOk H1 "Recruiter" = true) (hkc : hashObjKeyOk H1 C = true)
+    (hkT : hashObjKeyOk H1 T = true) (hkr : hashObjKeyOk H1 "Recruiter" = true) (hkc : plainKeyOk H1 C = true)
     (hfo : fieldsGet H1 o = some fso) (hpe1 : Env.lookup fso "@observer_peers" = .ref "Hash" p)
     (hnew : hashLookup (pre ++ (.ref "Recruiter" r, .sym "update") :: post) (.ref C b) = none) :
     table ms (k + 4) (methodKey T "notify_observers") (.ref T o :: xs) c st =
@@ -1878,25 +1886,30 @@ theorem watcherStep_some {A : Nat} {xs : List Value} {h h1 : Heap} {w : Nat} (hs
     · simp at hs
   · simp at hs
 
-/-- `updHeap` は、どのクラスの名前でも Hash のキーにできるか（`hashObjKeyOk`）を変えない。 -/
-theorem updHeap_keyOk {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value}
+/-- `updHeap` は、どのクラスの名前でも Hash のキーにできるかと `hash`・`eql?` を定義しているか（`keyInfo`）を変えない。 -/
+theorem updHeap_keyInfo {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value}
     (hgw : h[w]? = some (.fields fs)) (hgq : h[q]? = some (.arr ys)) (C : String) :
-    hashObjKeyOk (updHeap h w q fs n ys xs) C = hashObjKeyOk h C := by
+    keyInfo (updHeap h w q fs n ys xs) C = keyInfo h C := by
   have hwl : w < h.length := (List.getElem?_eq_some_iff.1 hgw).1
   have hql : q < h.length := (List.getElem?_eq_some_iff.1 hgq).1
   have hqw : w ≠ q := by rintro rfl; rw [hgw] at hgq; cases hgq
   simp -implicitDefEqProofs only [updHeap]
-  rw [hashObjKeyOk_set (o := .arr ys) (by
+  rw [keyInfo_set (o := .arr ys) (by
       rw [List.getElem?_append_left (by simp; omega), List.getElem?_set_ne hqw,
         List.getElem?_append_left hql, hgq]) (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]),
-    hashObjKeyOk_append (by simp [HeapObj.noMark]),
-    hashObjKeyOk_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
+    keyInfo_append (by simp [HeapObj.noMark]),
+    keyInfo_set (o := .fields fs) (by rw [List.getElem?_append_left hwl, hgw]) (by simp [HeapObj.noMark])
       (by simp [HeapObj.noMark]),
-    hashObjKeyOk_append (by simp [HeapObj.noMark])]
+    keyInfo_append (by simp [HeapObj.noMark])]
 
-/-- `Watcher` の並びに通知しても、どのクラスの名前でも Hash のキーにできるかは変わらない。 -/
-theorem watchersRun_keyOk {A : Nat} {xs : List Value} (C : String) :
-    ∀ (ws : List Nat) (h H' : Heap), watchersRun A xs h ws = some H' → hashObjKeyOk H' C = hashObjKeyOk h C := by
+theorem updHeap_keyOk {h : Heap} {w q : Nat} {fs : List (String × Value)} {n : Int} {ys xs : List Value}
+    (hgw : h[w]? = some (.fields fs)) (hgq : h[q]? = some (.arr ys)) (C : String) :
+    hashObjKeyOk (updHeap h w q fs n ys xs) C = hashObjKeyOk h C :=
+  congrArg Prod.fst (updHeap_keyInfo hgw hgq C)
+
+/-- `Watcher` の並びに通知しても、どのクラスの名前でも Hash のキーにできるか（`keyInfo`）は変わらない。 -/
+theorem watchersRun_keyInfo {A : Nat} {xs : List Value} (C : String) :
+    ∀ (ws : List Nat) (h H' : Heap), watchersRun A xs h ws = some H' → keyInfo H' C = keyInfo h C := by
   intro ws
   induction ws with
   | nil => intro h H' hr; simp -implicitDefEqProofs only [watchersRun, Option.some.injEq] at hr; subst hr; rfl
@@ -1908,7 +1921,11 @@ theorem watchersRun_keyOk {A : Nat} {xs : List Value} (C : String) :
     | some h1 =>
       simp -implicitDefEqProofs only [hs, Option.bind_some] at hr
       obtain ⟨fs, n, q, ys, hgw, hgq, rfl⟩ := watcherStep_some hs
-      rw [ih _ _ hr, updHeap_keyOk hgw hgq]
+      rw [ih _ _ hr, updHeap_keyInfo hgw hgq]
+
+theorem watchersRun_keyOk {A : Nat} {xs : List Value} (C : String) (ws : List Nat) (h H' : Heap)
+    (hr : watchersRun A xs h ws = some H') : hashObjKeyOk H' C = hashObjKeyOk h C :=
+  congrArg Prod.fst (watchersRun_keyInfo C ws h H' hr)
 
 /-- `Watcher` の並び `ws` に通知しても、`ws` にない番地のインスタンス変数の表は変わらない。 -/
 theorem watchersRun_fields {A : Nat} {xs : List Value} :
@@ -1948,7 +1965,7 @@ theorem notify_recruit_watchers (ms : Methods) (T C : String) (o k : Nat) (xs : 
     (hsw : notTaken ms (methodKey "Watcher" "%splat") = true)
     (hrt : notTaken ms (methodKey C "respond_to?") = true) (hfd : ms.find? (methodKey C "update") = some d)
     (hk : hashObjKeyOk st.heap T = true) (hkw : hashObjKeyOk st.heap "Watcher" = true)
-    (hkr : hashObjKeyOk st.heap "Recruiter" = true) (hkc : hashObjKeyOk st.heap C = true)
+    (hkr : hashObjKeyOk st.heap "Recruiter" = true) (hkc : plainKeyOk st.heap C = true)
     (hfs : fieldsGet st.heap o = some fs)
     (hst : (Env.lookup fs "@observer_state").truthy = true)
     (hpe : Env.lookup fs "@observer_peers" = .ref "Hash" p)
@@ -1973,11 +1990,12 @@ theorem notify_recruit_watchers (ms : Methods) (T C : String) (o k : Nat) (xs : 
   have hpl : p < st.heap.length := (List.getElem?_eq_some_iff.1 hp).1
   have hp1 : (st.heap ++ [HeapObj.arr xs])[p]? = some (.hash es dd m) := by
     rw [List.getElem?_append_left hpl, hp]
-  have hkey : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := by
+  have hikey : ∀ C', keyInfo H1 C' = keyInfo st.heap C' := by
     intro C'
-    rw [watchersRun_keyOk C' ws H0 H1 hrun]
+    rw [watchersRun_keyInfo C' ws H0 H1 hrun]
     simp -implicitDefEqProofs only [H0]
-    rw [hashObjKeyOk_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), hashObjKeyOk_append (by simp [HeapObj.noMark])]
+    rw [keyInfo_set hp1 (by simp [HeapObj.noMark]) (by simp [HeapObj.noMark]), keyInfo_append (by simp [HeapObj.noMark])]
+  have hkey : ∀ C', hashObjKeyOk H1 C' = hashObjKeyOk st.heap C' := fun C' => congrArg Prod.fst (hikey C')
   have hfld : ∀ x fx, x ∉ ws → fieldsGet st.heap x = some fx → fieldsGet H1 x = some fx := by
     intro x fx hx hf
     refine watchersRun_fields ws H0 H1 hrun x fx hx ?_
@@ -1994,7 +2012,7 @@ theorem notify_recruit_watchers (ms : Methods) (T C : String) (o k : Nat) (xs : 
     ⟨xs, by simp -implicitDefEqProofs only [H0, arrGet]; rw [List.getElem?_set_ne (by omega)]; simp⟩ hrun
   exact notify_recruit ms T C o k xs c st fs fr fs p r b (ws.map (fun w => (.ref "Watcher" w, .sym "update"))) post dd m
     H1 st.out n d hms hiv hma hmr hsr hrt hfd hk hfs hst hpe hp hfuel (by rw [show k + 3 = k + 1 + 2 by omega]; exact hN)
-    (hfld r fr hrw hw) hcn hfit hsb hrc hor (by rw [hkey]; exact hk) (by rw [hkey]; exact hkr) (by rw [hkey]; exact hkc)
+    (hfld r fr hrw hw) hcn hfit hsb hrc hor (by rw [hkey]; exact hk) (by rw [hkey]; exact hkr) (by rw [plainKeyOk, hikey]; exact hkc)
     (hfld o fs how hfs) hpe hnew
 
 /-- このファイルのプログラムが作るメソッド表（`runTop` がクラスの定義ごとに先頭に足すのと同じ順）。 -/

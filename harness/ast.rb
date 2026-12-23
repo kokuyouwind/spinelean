@@ -338,20 +338,36 @@ module SpinelAst
   def program(source, path = "(source)")
     READ_LOCK.synchronize do
       @problems = nil
-      @proc_passed = false
-      out = read_program(source, path)
-      @proc_passed ? handed_program(source, path) || out : out
-    rescue Unsupported
-      # docs/decisions/2026-12-23-source-rewrite.md: そのまま読めないときだけ、意味論の AST に直接の形がない書き方を、
-      # 同じに動く Ruby に書き換えて読み直す
-      rewritten = SourceRewrite.apply(source)
-      raise if rewritten == source
-
-      @rewritten = true
-      read_program(rewritten, path)
-    ensure
-      @rewritten = false
+      read_first(source, path)[1]
     end
+  end
+
+  # source を読み、[実際に読んだ文面, AST] を返す。
+  # docs/decisions/2026-12-23-source-rewrite.md: そのまま読めないときだけ、意味論の AST に直接の形がない書き方を、
+  # 同じに動く Ruby に書き換えて読み直す。
+  # クラスの `def ==` は、書き換え（OperatorPass。組み込みのメソッドが中で呼ぶ `==` も写す）で読めないときだけ、メソッドの呼び出しとして
+  # 読む（docs/decisions/2026-12-24-value-object-keys.md）
+  def read_first(source, path)
+    rewritten = nil
+    first = nil
+    [false, true].each do |own_eq|
+      [false, true].each do |rewrite|
+        text = rewrite ? (rewritten ||= SourceRewrite.apply(source)) : source
+        next if rewrite && text == source
+
+        @read_own_eq = own_eq
+        @rewritten = rewrite
+        @proc_passed = false
+        out = read_program(text, path)
+        return (@proc_passed && !rewrite && handed_program(source, path)) || [text, out]
+      rescue Unsupported => e
+        first = e if first.nil? || rewrite || own_eq
+      end
+      break unless source.b.match?(/\bdef\s+==|:==|\balias\b/n)
+    end
+    raise first
+  ensure
+    @rewritten = @read_own_eq = false
   end
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
@@ -424,7 +440,7 @@ module SpinelAst
     return nil if rewritten == source
 
     @rewritten = true
-    read_program(rewritten, path)
+    [rewritten, read_program(rewritten, path)]
   rescue Unsupported
     nil
   ensure
@@ -439,6 +455,7 @@ module SpinelAst
       begin
         rewritten = SourceRewrite.apply(source)
         @rewritten = rewritten != source
+        @read_own_eq = true
         read_program(rewritten, path)
       rescue Unsupported => e
         @problems << e.message
@@ -447,16 +464,14 @@ module SpinelAst
       @problems.map { _1.gsub(/(?<=\w)__sr_(?=[A-Z])/, "::") }.uniq.sort_by.with_index { |m, i| [m[/\(line (\d+)\)\z/, 1].to_i, i] }
     ensure
       @problems = nil
-      @rewritten = false
+      @rewritten = @read_own_eq = false
     end
   end
 
   # program が実際に読む文面（書き換えたときはその後のもの。行の番号は source と同じ）
   def source_read(source)
     READ_LOCK.synchronize do
-      @proc_passed = false
-      read_program(source, "(source)")
-      @proc_passed && handed_program(source, "(source)") ? SourceRewrite.apply(source) : source
+      read_first(source, "(source)")[0]
     rescue Unsupported
       SourceRewrite.apply(source)
     end
@@ -724,6 +739,7 @@ module SpinelAst
       r
     end
     out = top_last_match_init(out) if @re_scope
+    out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
     FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods, identity: @by_identity)
@@ -744,6 +760,13 @@ module SpinelAst
     # 要素を同一性で比べる Set があれば、値オブジェクトの同一性も見える（docs/decisions/2026-12-23-set-hash-rest.md）
     @by_identity = !find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :compare_by_identity }.empty?
     @freeze_heap ||= @by_identity
+    # `==`・`eql?`・`hash` を定義したクラスのあるプログラム（docs/decisions/2026-12-24-value-object-keys.md）。値オブジェクトは、同じオブジェクトか
+    # どうかを持たないので、クラスをヒープに置く
+    names = @class_nodes.keys.flat_map { |c| class_member_names(@class_nodes[c]) } + @all_defs.reject(&:receiver).map { _1.name.to_s }
+    @calls_hash = !find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :hash }.empty?
+    @own_eq = names.include?("==")
+    @own_key = names.include?("hash") || names.include?("eql?")
+    @freeze_heap ||= @own_eq || @own_key
     @freeze_quiet = @freezes && !exc_message_read?(root)
     # ARGV の要素は、freeze を書かなくても凍結している
     if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio")
@@ -954,10 +977,17 @@ module SpinelAst
   # （`{k => v}` だけ。`**h` と、`{k:}` のような値の省略は読まない。Symbol のキー `{a: 1}` も読む）。
   # 括弧のない `f(x, "k" => v)`（KeywordHashNode）も、Hash を引数にとる組み込みのメソッドではこの形に読む
   def hash_lit(node)
-    { t: "hash", elems: [{ t: "nil" }] + node.elements.flat_map { |e|
+    pairs = node.elements.flat_map do |e|
       raise Unsupported, "hash element #{e.class} (#{loc(e)})" unless e.is_a?(Prism::AssocNode) && !e.value.nil? && !e.value.is_a?(Prism::ImplicitNode)
       [expr(e.key), expr(e.value)]
-    } }
+    end
+    # `hash`・`eql?` を定義したクラスのあるプログラムでは、キーがそのオブジェクトかもしれない（リテラルのキーは違う）
+    return conv_call("%hash_lit", *pairs) if @own_key && !node.elements.all? { |e| literal_key?(e.key) }
+    { t: "hash", elems: [{ t: "nil" }] + pairs }
+  end
+
+  def literal_key?(n)
+    [Prism::SymbolNode, Prism::StringNode, Prism::IntegerNode, Prism::FloatNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].any? { n.is_a?(_1) }
   end
 
   # `/(?<x>…)/ =~ s`（docs/decisions/2026-12-13-regexp-more.md）: `$~ = re.%tilde(s)` のあと、名前ごとに
@@ -1238,11 +1268,52 @@ module SpinelAst
       end
     end
     b = last_match_init(b) if re_reads?(node.body)
+    b = hash_mix(b) if @calls_hash && json_convs(b).include?("%hash")
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
     h[:defaults] = defaults unless defaults.empty?
     h[:rest] = rest if rest
     h
+  end
+
+  # `x.hash` を書いた本体の計算（`x.hash ^ y.hash`・`31 * h + y.hash` など）。`hash` の値から計算した値も「何から計算したか」で持つので、
+  # 二項演算を `%hash_mix` に読む（両辺がふつうの値なら、ふつうの演算と同じ）
+  HASH_MIX_OPS = %w[+ - * / % ^ & | >> **].freeze
+
+  def hash_mix(j)
+    case j
+    when Array then j.map { hash_mix(_1) }
+    when Hash
+      j = j.transform_values { hash_mix(_1) }
+      if %w[binop op_call].include?(j[:t]) && HASH_MIX_OPS.include?(j[:op])
+        conv_call("%hash_mix", { t: "str", v: j[:op] }, j[:lhs], j[:rhs])
+      elsif j[:t] == "send" && HASH_MIX_OPS.include?(j[:name]) && j[:args].size == 1
+        conv_call("%hash_mix", { t: "str", v: j[:name] }, j[:recv], j[:args][0])
+      else j
+      end
+    else j
+    end
+  end
+
+  # 引数のパターンを `===` で比べる組み込みのメソッド
+  PATTERN_ARG_CALLS = %i[any? all? none? one? grep grep_v].freeze
+
+  # 数の `===` は、相手の `==` を呼ぶ（`5 === obj` は `obj == 5`）。意味論の `===` はメソッドを呼ばないので、`==` を定義したクラスのあるプログラムでは、
+  # `==` を呼ばないとわかるパターンだけを読む（docs/decisions/2026-12-24-value-object-keys.md）
+  def own_eq_pattern_check(node)
+    return unless @own_eq
+    ok = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::RangeNode,
+          Prism::RegularExpressionNode, Prism::ConstantReadNode, Prism::ConstantPathNode].any? { node.is_a?(_1) }
+    raise Unsupported, "=== with #{node.class} in a program that defines == (#{loc(node)})" unless ok
+  end
+
+  # 式の中の `%conv` の種類
+  def json_convs(j)
+    case j
+    when Hash then (j[:name] == "%conv" ? [j[:args][0][:v]] : []) + j.values.flat_map { json_convs(_1) }
+    when Array then j.flat_map { json_convs(_1) }
+    else []
+    end
   end
 
   # 既定引数の式。必須の引数の後ろに並ぶものだけ（`def f(a = 1, b)` の形は params が断る）
@@ -1323,12 +1394,15 @@ module SpinelAst
   # クラス・モジュール・Struct の本体と、開いた組み込みのクラスの本体の def の名前。レシーバなしで書くと組み込みとして読む名前
   # （`block_given?`・`proc { }`・`lambda { }`）は、定義しても本体の中の呼び出しがそちらにならないので、定義させない
   # （attr_reader・attr_accessor の名前は class_member、Struct・Data のメンバーは struct_member_list が同じく断る）
-  def member_def_name(node, also: nil, setter: false)
+  def member_def_name(node, also: [], setter: false)
     name = node.name.to_s
-    raise Unsupported, "method name #{name} (#{loc(node)})" unless METHOD_NAME.match?(name) || name == also || (setter && SETTER_NAME.match?(name))
+    raise Unsupported, "method name #{name} (#{loc(node)})" unless METHOD_NAME.match?(name) || also.include?(name) || (setter && SETTER_NAME.match?(name))
     raise Unsupported, "method name #{name} (read as the builtin without a receiver) (#{loc(node)})" if SYNTAX_METHOD_NAMES.include?(name)
     name
   end
+
+  # `def ==(o)` をメソッドとして読むとき（read_first）に、名前の並びに `==` を足す
+  def own_eq_name(*names) = @read_own_eq ? ["==", *names] : names
 
   # ノードの下の、レシーバなしの呼び出しの名前
   def fcall_names(nodes)
@@ -1960,7 +2034,7 @@ module SpinelAst
       guard do
         raise Unsupported, "only def in a #{kind} body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
         raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
-        mname = member_def_name(n)
+        mname = member_def_name(n, also: own_eq_name)
         if mname == "initialize" || GEN_NAMES.include?(mname) || xs.include?(mname) || xs.include?(mname.chomp("="))
           raise Unsupported, "redefining #{mname} in a #{kind} (#{loc(n)})"
         end
@@ -2045,7 +2119,7 @@ module SpinelAst
       raise Unsupported, "def with receiver (#{loc(n)})" if n.receiver
       # `def <=>(other)`（Comparable が呼ぶ）
       # 代入のメソッド `def x=(v)`（docs/decisions/2026-12-16-rest-setter.md）。呼び出しの `o.x = e` の値は e（attribute_write）
-      mname = member_def_name(n, also: "<=>", setter: true)
+      mname = member_def_name(n, also: own_eq_name("<=>"), setter: true)
       @ctx = { members: names, init: mname == "initialize", parent:, mname:, node: n }
       begin
         def_json(n)
@@ -2966,14 +3040,17 @@ module SpinelAst
   # 二項演算子の呼び出し。Comparable を include するクラスがあるプログラムでは比較の演算子を、Set・Time・Rational・Complex を
   # 使うプログラムではそれぞれの演算子を、左辺のメソッドの呼び出し（op_call）に読む
   def binop_node(op, lhs, rhs)
+    # `==` を定義したクラスのあるプログラムでは、`!=` は `==` を呼んで否定する（`BasicObject#!=`）
+    return { t: "op_call", op:, lhs:, rhs: } if @own_eq && op == "=="
+    return { t: "not", arg: { t: "op_call", op: "==", lhs:, rhs: } } if @own_eq && op == "!="
     call = (@comparable && CMP_OPS.include?(op)) || ((@uses_set || @uses_time) && SET_OPS.include?(op)) ||
            (@uses_num && NUM_OPS.include?(op))
     { t: call ? "op_call" : "binop", op:, lhs:, rhs: }
   end
 
-  # `2 === v`（`in 2` も）は `2 == v` と同じで、v が Comparable を include したクラスのオブジェクトなら `v == 2` を呼ぶ。組み込みの `===` は
+  # `2 === v`（`in 2` も）は `2 == v` と同じで、v が Comparable を include したか `==` を定義したクラスのオブジェクトなら `v == 2` を呼ぶ。組み込みの `===` は
   # メソッドを呼ばないので、そのクラスがあるプログラムでは `==` に読む（docs/decisions/2026-12-24-case-when-equality.md）
-  def number_asks?(pattern) = @comparable && (pattern.is_a?(Prism::IntegerNode) || pattern.is_a?(Prism::FloatNode))
+  def number_asks?(pattern) = (@comparable || @own_eq) && (pattern.is_a?(Prism::IntegerNode) || pattern.is_a?(Prism::FloatNode))
 
   def var_op_write(node)
     name = node.name.to_s
@@ -3069,7 +3146,7 @@ module SpinelAst
       raise Unsupported, "case/in (#{loc(w)})" unless w.is_a?(Prism::WhenNode)
       # 数のパターンは、相手が数でなければ `obj == 2` を呼ぶ。意味論の case は呼ばないので、読む前に if に書き換える（source_rewrite_splat.rb の CasePass）
       if (c = w.conditions.find { |c| number_asks?(c) })
-        raise Unsupported, "Integer when pattern in a program that includes Comparable (#{loc(c)})"
+        raise Unsupported, "Integer when pattern in a program that includes Comparable or defines == (#{loc(c)})"
       end
       w.conditions.map { |c| case_pat(c) }
     end
@@ -3079,6 +3156,7 @@ module SpinelAst
   end
 
   def case_pat(node)
+    own_eq_pattern_check(node)
     case node
     when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
@@ -3822,6 +3900,10 @@ module SpinelAst
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
     # docs/decisions/2026-12-22-freeze.md
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
+    own_eq_pattern_check(node.receiver) if node.name == :=== && node.receiver && !number_asks?(node.receiver)
+    own_eq_pattern_check(node.arguments.arguments[0]) if PATTERN_ARG_CALLS.include?(node.name) && node.receiver && node.arguments
+    # docs/decisions/2026-12-24-value-object-keys.md
+    return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
     return block_call(node) if node.block
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
