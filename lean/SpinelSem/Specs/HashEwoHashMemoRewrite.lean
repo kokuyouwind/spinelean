@@ -174,7 +174,7 @@ theorem hash_mod_until_call (kk pa : Nat) (es : List (Value × Value)) (d : Valu
           simp -implicitDefEqProofs only [dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq0g, arrIndex_pair_one]
           simp -implicitDefEqProofs only [bindO_ok]
-          rw [hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
+          rw [dispatch_hash, hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
           simp -implicitDefEqProofs only [bindO_ok, St.setHeap, List.lookup, beq_self_eq_true, show ("kv" == "w") = false by decide]
           have hq0g' : arrGet (s.heap.set q (.hash (hashInsert (setL [] (fun j => .int (f j)) (fun j => .int (vf j)) 0 i)
               (.int ((kf i).fmod k)) (.int (vf i))) .nil 0)) q0 = some [.int (kf i), .int (vf i)] := by
