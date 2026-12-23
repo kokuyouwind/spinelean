@@ -357,7 +357,9 @@ module SpinelAst
 
         @read_own_eq = own_eq
         @rewritten = rewrite
-        return [text, read_program(text, path)]
+        @proc_passed = false
+        out = read_program(text, path)
+        return (@proc_passed && !rewrite && handed_program(source, path)) || [text, out]
       rescue Unsupported => e
         first = e if first.nil? || rewrite || own_eq
       end
@@ -429,6 +431,20 @@ module SpinelAst
     return e unless e[:t] == "seq"
 
     e.merge(first: set_input(e[:first], values), second: set_input(e[:second], values))
+  end
+
+  # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
+  # （docs/decisions/2026-12-24-proc-parameters.md）
+  def handed_program(source, path)
+    rewritten = SourceRewrite.apply(source)
+    return nil if rewritten == source
+
+    @rewritten = true
+    [rewritten, read_program(rewritten, path)]
+  rescue Unsupported
+    nil
+  ensure
+    @rewritten = false
   end
 
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
@@ -3631,6 +3647,8 @@ module SpinelAst
             end
         # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。
         raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
+        # 書き換えれば、意味論が挙動を定める呼び出しにできるか
+        @proc_passed ||= x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
         e
       else
         proc_lit(node.block, false, block_lit: true)
