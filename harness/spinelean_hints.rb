@@ -219,11 +219,15 @@ module SpineleanHints
        "トップレベルの定数にしてください"]
     when /\Aconstant (\S+) of the superclass (\S+)\z/
       ["すぐ上のクラス `#{$2}` の定数 `#{$1}` を継承して読む形はまだありません", "`#{$2}::#{$1}` と書いてください"]
+    when /\Aconstant (\S+) of the included module (\S+)\z/
+      ["include したモジュール `#{$2}` の定数 `#{$1}` を、名前だけで読む形はまだありません", "`#{$2}::#{$1}` と書いてください"]
+    when /\Aconstant (\S+) before its assignment in the body\z/
+      ["本体の定数 `#{$1}` を、代入より前の定数の式で読む形はまだありません（Ruby は外側の同じ名前の定数を読みます）", "外側の定数と違う名前にしてください"]
     when /\Acall of the private method (\S+) with a receiver\z/
       ["`private` の後に定義したメソッド `#{$1}` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）",
        "レシーバなしで呼ぶか、`private` の前に定義してください"]
     when /\Ainstance_of\? without a single class argument\z/
-      ["`instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）", "`x.class == k` と書いてください"]
+      ["`instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）", "変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでない値を渡すと、Ruby では TypeError になります）"]
     when /\AArray\.new with (\d+) arguments\z/
       ["`Array.new` は `Array.new(n)`・`Array.new(n, v)`・`Array.new(n) { |i| ... }` だけ書けます", nil]
     when /\AArray\.new with a block\z/

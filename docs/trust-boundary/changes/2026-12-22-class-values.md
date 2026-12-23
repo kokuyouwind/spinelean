@@ -32,10 +32,12 @@ main（faea9ef7 に PR 471 を合わせた版まで）との照合は `scripts/s
 数と nil などの計算・比較のエラーのメッセージを CRuby に合わせた。Enumerator の `+` は NoMethodError ではなく意味論の対象外にした。
 
 テストプログラム tests/programs/class_values.rb・object_identity.rb・array_new_block.rb・numeric_error_messages.rb・
-class_value_scope.rb・class_chain.rb。
+class_value_scope.rb・class_chain.rb・module_instance_of_spinel_bugs.rb。
 
 ## 信頼する基盤
 
 `harness/ast.rb` の読み替えを足した: `x.class`・`equal?`・`instance_of?`・クラスの定数を内部のメソッド `nil.%conv(...)` の呼び出しに、
 `Array.new(n) { }` を `(0...n).map { }` に読む。クラスの定義が済んでいるかと、変数に Range のリテラルしか代入されないかも、ここで判定する。
 減らしたもの: `x.class` を `nil.%class(x)` に読む読み替え。
+狭めたもの: `utc`・`gmtime` を新しい値を返す `%getutc` に読むのは、受け手が `Time.at(...)` など Time を作る呼び出しのときだけにした。前は `f(t).utc`・
+`a[0].utc` もこう読んでいて、変数や配列に残る Time が書き換わらず、`equal?` や `utc?` が CRuby と違った。いまは意味論の対象外。

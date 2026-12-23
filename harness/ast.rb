@@ -155,7 +155,7 @@ module SpinelAst
   # docs/decisions/2026-12-14-set-rest.md: Set#merge は引数を4つまで持つ（意味論の setMethods。可変長引数はない）
   SET_MERGE_MAX_ARGS = 4
   # docs/decisions/2026-12-16-time-utc.md: Time（UTC）が持つメソッド（意味論の timeMethods）。`Time.at(n)`・`Time.utc(...)` は
-  # `nil.%time_at(...)`・`nil.%time_utc(...)` に読む。utc・gmtime は受け手を書き換える（受け手が呼び出しの値なら `%getutc`）
+  # `nil.%time_at(...)`・`nil.%time_utc(...)` に読む。utc・gmtime は受け手を書き換える（受け手が `Time.at(...)` などなら `%getutc`）
   TIME_SENDS = %w[year mon month day mday hour min sec wday yday sunday? monday? tuesday? wednesday? thursday? friday? saturday?
                   usec nsec subsec tv_sec tv_usec tv_nsec zone utc gmtime getutc getgm gmt? utc? utc_offset gmt_offset gmtoff
                   dst? isdst ctime asctime iso8601 xmlschema].freeze
@@ -1404,6 +1404,24 @@ module SpinelAst
   # モジュールかクラスの本体で代入する定数の名前
   def scope_const_names(name) = @module_defs.key?(name) ? module_const_names(name) : class_const_names(name)
 
+  # クラス `c` が include したモジュールのうち、定数 name を持つもの（なければ nil）
+  def included_const_module(c, name)
+    node = @class_nodes[c]
+    node && body_includes(class_body(node)).find { |m| module_const_names(m).include?(name) }
+  rescue Unsupported
+    nil
+  end
+
+  # いま読んでいる本体の定数の式の中で、同じ本体の定数 name を代入する前に読むか（Ruby は外側の定数を探す）。
+  # メソッドの中は、本体が動き終わってから呼ばれるものとして読む
+  def const_read_early?(name, node)
+    pos = node.location.start_offset
+    nodes = class_body(@module_defs[@mod] || @class_nodes[@mod])
+    here = nodes.find { |n| n.location.start_offset <= pos && pos < n.location.end_offset }
+    return false unless here.is_a?(Prism::ConstantWriteNode)
+    nodes.none? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name.to_s == name && n.location.end_offset <= pos }
+  end
+
   # クラス `c` の関数 `def self.f` の名前
   def class_function_names(c)
     node = @class_nodes[c]
@@ -2333,13 +2351,22 @@ module SpinelAst
     when Prism::ConstantReadNode
       name = node.name.to_s
       # モジュール・クラスの本体の中では、その本体の定数を先に探す（字句のスコープ）
-      return { t: "const", name: "#{@mod}::#{name}" } if @mod && scope_const_names(@mod).include?(name)
+      if @mod && scope_const_names(@mod).include?(name)
+        raise Unsupported, "constant #{name} before its assignment in the body (#{loc(node)})" if const_read_early?(name, node)
+        return { t: "const", name: "#{@mod}::#{name}" }
+      end
       # クラスの本体の中で、すぐ上のクラスたちの定数を指しうる名前は読まない（Ruby は継承した定数を探す）
       if @mod && @class_nodes.key?(@mod)
         up = @class_parents[@mod]
         seen = [@mod]
+        if (m = included_const_module(@mod, name))
+          raise Unsupported, "constant #{name} of the included module #{m} (#{loc(node)})"
+        end
         while up && !seen.include?(up)
           raise Unsupported, "constant #{name} of the superclass #{up} (#{loc(node)})" if class_const_names(up).include?(name)
+          if (m = included_const_module(up, name))
+            raise Unsupported, "constant #{name} of the included module #{m} (#{loc(node)})"
+          end
           seen << up
           up = @class_parents[up]
         end
@@ -2773,6 +2800,11 @@ module SpinelAst
   def class_value_check(node)
     own = (@class_nodes.keys.flat_map { |c| class_function_names(c) } & CLASS_VALUE_SENDS).first
     raise Unsupported, "a class value in a program that defines self.#{own} (#{loc(node)})" if own
+  end
+
+  # `Time.at(...)`・`Time.utc(...)` のように、新しい Time を作る呼び出しか
+  def time_new_call?(node)
+    node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Time
   end
 
   # node を実行するときに、このファイルのクラス name の定義が必ず済んでいるか。def の外の node は書いた順に動くので、
@@ -3380,7 +3412,8 @@ module SpinelAst
       return class_of(node, expr(node.receiver))
     end
     if node.receiver && node.name == :instance_of? && !@class_methods.include?("instance_of?") &&
-       @class_nodes.keys.none? { |c| class_function_names(c).include?("instance_of?") }
+       @class_nodes.keys.none? { |c| class_function_names(c).include?("instance_of?") } &&
+       @module_defs.keys.none? { |m| module_function_names(m).include?("instance_of?") }
       c = node.arguments&.arguments || []
       unless c.size == 1 && c[0].is_a?(Prism::ConstantReadNode) && class_value_name?(c[0].name.to_s)
         raise Unsupported, "instance_of? without a single class argument (#{loc(node)})"
@@ -3648,9 +3681,10 @@ module SpinelAst
       # 文字列のリテラルに直接書いた `+"..."` は、書き換えできる新しい String（リテラルは凍結しているので CRuby も Spinel も
       # 複製を返し、式展開の結果はほかから指されていないので複製と区別できない）。docs/decisions/2026-12-07-mutable-string.md
       { t: "send", recv: recv, name: "%str_new", args: [] }
-    elsif %w[utc gmtime].include?(name) && args.empty? && node.receiver.is_a?(Prism::CallNode) && @uses_time &&
+    elsif %w[utc gmtime].include?(name) && args.empty? && time_new_call?(node.receiver) && @uses_time &&
           !@class_methods.include?(name)
-      # `Time.at(0).utc` のように受け手が呼び出しの値なら、書き換える先は誰も持っていないので UTC の新しい値と同じ
+      # `Time.at(0).utc` のように受け手が Time を作る呼び出しなら、書き換える先は誰も持っていないので UTC の新しい値と同じ。
+      # ほかの呼び出し（`f(t).utc`・`a[0].utc`）は、変数や配列に入っている Time を返しうる
       { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
