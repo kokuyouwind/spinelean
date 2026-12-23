@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEachPredUniqRaise
 import SpinelSem.Specs.HashEnumrLookupSelect
 import SpinelSem.Specs.HashEwoPredRaise

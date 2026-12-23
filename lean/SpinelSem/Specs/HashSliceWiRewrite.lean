@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceWiRewrite
 import SpinelSem.Specs.HashWiRewrite
 

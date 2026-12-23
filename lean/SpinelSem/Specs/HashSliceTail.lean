@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceTail
 import SpinelSem.HashSliceMutLemmas
 import SpinelSem.Specs.HashConsRewrite

@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RevDeepSlice
 import SpinelSem.Specs.SliceConsRaise
 

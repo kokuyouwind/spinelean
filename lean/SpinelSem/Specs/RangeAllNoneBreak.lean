@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeAllNoneBreak
 import SpinelSem.RangeWiChunkLemmas
 import SpinelSem.Specs.EnumrAllNoneBreak

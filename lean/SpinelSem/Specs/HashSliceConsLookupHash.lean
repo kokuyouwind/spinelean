@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsLookupHash
 import SpinelSem.Specs.HashSliceConsLookupPush
 import SpinelSem.Specs.HashSliceConsSetHash

@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceMapRestore
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.MapExcLemmas

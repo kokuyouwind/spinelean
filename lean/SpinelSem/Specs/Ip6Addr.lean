@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Ip6Addr
 import SpinelSem.Specs.Ip4Addr
 

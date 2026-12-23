@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EnumrAllNoneBreak
 import SpinelSem.Specs.EnumrTwoApply
 import SpinelSem.Specs.HashEwoPredRaise

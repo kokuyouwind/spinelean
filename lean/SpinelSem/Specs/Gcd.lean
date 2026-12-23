@@ -1,5 +1,6 @@
-import SpinelSem.RubyExamples
 import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.Gcd
+import SpinelSem.RubyExamples
 
 /-!
 # tests/programs/gcd.rb の定理

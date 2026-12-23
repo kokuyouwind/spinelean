@@ -1,6 +1,7 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.ArrRangeEwiSliceCons
 import SpinelSem.ArrEwiSliceConsLemmas
 import SpinelSem.EnumrChainLemmas
-import SpinelSem.FromRuby.ArrRangeEwiSliceCons
 import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
 
 /-!

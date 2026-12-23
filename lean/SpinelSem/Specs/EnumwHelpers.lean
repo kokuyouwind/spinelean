@@ -1,5 +1,6 @@
-import SpinelSem.EnumLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EnumwHelpers
+import SpinelSem.EnumLemmas
 import SpinelSem.Specs.IntTimes
 import SpinelSem.YieldLemmas
 

@@ -1,5 +1,6 @@
-import SpinelSem.AseqSliceConsWiRevLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.AseqSliceConsWiRev
+import SpinelSem.AseqSliceConsWiRevLemmas
 import SpinelSem.Specs.SliceConsRaise
 
 /-!

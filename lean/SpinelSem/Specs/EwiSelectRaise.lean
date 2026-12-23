@@ -1,5 +1,6 @@
-import SpinelSem.EwiPackStopsLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwiSelectRaise
+import SpinelSem.EwiPackStopsLemmas
 import SpinelSem.SelectExcLemmas
 import SpinelSem.Specs.WiEachStops
 import SpinelSem.UniqEnumLemmas

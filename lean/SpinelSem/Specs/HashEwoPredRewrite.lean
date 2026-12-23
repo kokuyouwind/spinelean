@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoPredRewrite
 import SpinelSem.HashEwoMutLemmas
 import SpinelSem.Specs.HashConsRewrite

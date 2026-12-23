@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.UniqRangeHash
 import SpinelSem.ObjectLemmas
 import SpinelSem.Specs.UniqStateful

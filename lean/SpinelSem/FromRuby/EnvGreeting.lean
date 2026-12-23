@@ -1,7 +1,6 @@
-import SpinelSem.Input
-import SpinelSem.RubyM
 -- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
 -- 生成元: tests/programs/env_greeting.rb（Prism → harness/ast.rb → spinel-sem lean-src）
+import SpinelSem.Input
 
 namespace SpinelSem.FromRuby.EnvGreeting
 

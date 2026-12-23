@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.WiRevEach
 import SpinelSem.Specs.WiEachStops
 import SpinelSem.WiRevEachLemmas

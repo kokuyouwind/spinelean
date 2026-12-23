@@ -1,5 +1,6 @@
-import SpinelSem.ArrSliceEnumrLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrSliceEnumr
+import SpinelSem.ArrSliceEnumrLemmas
 import SpinelSem.Specs.SliceConsRaise
 
 /-!

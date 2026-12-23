@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SliceRaise
 import SpinelSem.RotateLemmas
 import SpinelSem.SliceErrLemmas

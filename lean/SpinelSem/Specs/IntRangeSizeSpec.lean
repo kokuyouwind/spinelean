@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.IntRangeSizeSpec
 import SpinelSem.RangeSizeLemmas
 import SpinelSem.Specs.EnumeratorSizeSpec

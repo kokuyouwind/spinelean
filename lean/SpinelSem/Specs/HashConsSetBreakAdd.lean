@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashConsSetBreakAdd
 import SpinelSem.Specs.HashSliceSetBreakAdd
 

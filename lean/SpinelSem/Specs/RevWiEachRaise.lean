@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RevWiEachRaise
 import SpinelSem.Specs.RevWiRaise
 

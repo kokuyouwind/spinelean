@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.TruthyProc
 import SpinelSem.Specs.SliceEach
 

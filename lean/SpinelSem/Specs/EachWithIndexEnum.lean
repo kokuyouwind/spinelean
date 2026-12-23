@@ -1,6 +1,7 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.EachWithIndexEnum
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.FindIndexValLemmas
-import SpinelSem.FromRuby.EachWithIndexEnum
 import SpinelSem.Specs.EnumWithIndex
 
 /-!

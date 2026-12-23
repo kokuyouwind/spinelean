@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.StringStepEndlessSpec
 import SpinelSem.Specs.StringRangeSpec
 import SpinelSem.StringStepEndlessLemmas

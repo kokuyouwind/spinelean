@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoPredInnerAdd
 import SpinelSem.Specs.HashEwoPredRaise
 import SpinelSem.Specs.HashSliceConsInnerAdd

@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoSelectUniqRestore
 import SpinelSem.Specs.HashEwoTwo
 import SpinelSem.Specs.WiEachStops

@@ -1,5 +1,6 @@
-import SpinelSem.EnumrRevDeepLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.TimesStops
+import SpinelSem.EnumrRevDeepLemmas
 import SpinelSem.Specs.WiEachStops
 import SpinelSem.TimesStopsLemmas
 

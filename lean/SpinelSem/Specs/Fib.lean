@@ -1,5 +1,6 @@
-import SpinelSem.RubyExamples
 import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.Fib
+import SpinelSem.RubyExamples
 
 /-!
 # tests/programs/fib.rb の定理

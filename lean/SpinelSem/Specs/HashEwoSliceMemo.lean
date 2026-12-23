@@ -1,6 +1,7 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.HashEwoSliceMemo
 import SpinelSem.EnumrChainLemmas
 import SpinelSem.EnumrSliceFreshLemmas
-import SpinelSem.FromRuby.HashEwoSliceMemo
 import SpinelSem.Specs.HashSliceConsEwoMemo
 
 /-!

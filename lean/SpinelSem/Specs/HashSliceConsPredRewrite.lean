@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsPredRewrite
 import SpinelSem.HashSliceConsRewriteLemmas
 import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak

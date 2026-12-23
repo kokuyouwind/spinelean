@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoHashMemo
 import SpinelSem.Specs.RangeArrEwoHashMemo
 

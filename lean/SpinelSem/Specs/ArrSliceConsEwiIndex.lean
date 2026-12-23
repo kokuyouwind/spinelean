@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrSliceConsEwiIndex
 import SpinelSem.Specs.ArrRangeSliceConsWi0
 

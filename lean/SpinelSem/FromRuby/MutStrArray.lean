@@ -1,6 +1,6 @@
-import SpinelSem.Syntax
 -- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
 -- 生成元: tests/programs/mutable_str_array.rb（Prism → harness/ast.rb → spinel-sem lean-src）
+import SpinelSem.RubyM
 
 namespace SpinelSem.FromRuby.MutStrArray
 

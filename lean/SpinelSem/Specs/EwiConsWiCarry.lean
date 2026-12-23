@@ -1,6 +1,7 @@
+import SpinelSem.SpecSupport
+import SpinelSem.FromRuby.EwiConsWiCarry
 import SpinelSem.ArrEwiConsWiCarryLemmas
 import SpinelSem.EnumrTwoFindIndexBreakLemmas
-import SpinelSem.FromRuby.EwiConsWiCarry
 import SpinelSem.Specs.EwiConsCarry
 
 /-!

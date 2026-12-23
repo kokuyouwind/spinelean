@@ -1,5 +1,6 @@
-import SpinelSem.EnumrTwoFindIndexBreakLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashWiRewrite
+import SpinelSem.EnumrTwoFindIndexBreakLemmas
 import SpinelSem.Specs.HashSliceConsPredRewrite
 
 /-!

@@ -1,5 +1,6 @@
-import SpinelSem.EnumrOnePredUniqLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwoUniqSelect
+import SpinelSem.EnumrOnePredUniqLemmas
 import SpinelSem.SelectExcLemmas
 import SpinelSem.Specs.EwoTwoApply
 

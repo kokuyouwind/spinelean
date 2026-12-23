@@ -1,5 +1,6 @@
-import SpinelSem.ArrIterGrowLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrayIterGrow
+import SpinelSem.ArrIterGrowLemmas
 import SpinelSem.MapMutLemmas
 import SpinelSem.Specs.ArrayConsGrow
 

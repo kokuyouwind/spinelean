@@ -7,6 +7,7 @@
 #
 # 先に lake build をしておく（使っている定数は、できあがった .olean から調べる。scripts/ImportDeps.lean）。
 # import の列が長いと、コアがいくつあっても、その列の順にしかビルドできない。使っていない import を外すと列が短くなる。
+# FromRuby/ は生成物なので書き換えない。Specs/ では、bin/spinelean が作る import（SpecSupport と FromRuby.*）を残す。
 # できあがった式に残らないもの（構文・マクロ・elab・simproc・属性をつけるだけの行）は、ソースの文字列で調べて import を残す。
 
 require "open3"
@@ -50,7 +51,16 @@ closure = Hash.new do |h, k|
   h[k] = mods[k].imports.each_with_object({}) { |d, acc| acc[d] = true; acc.merge!(h[d]) }
 end
 word = ->(src, w) { src.match?(/(?<![\w.])#{Regexp.escape(w)}(?![\w'])/) }
+generated = lambda do |m|
+  next m.imports if m.name.start_with?("SpinelSem.FromRuby.")
+  next ["SpinelSem.RubyM"] if m.name == "SpinelSem.Input" # FromRuby/ は Input か RubyM のどちらか1つだけを import する
+  next [] unless m.name.start_with?("SpinelSem.Specs.")
+
+  m.imports.select { |d| d == "SpinelSem.SpecSupport" || d.start_with?("SpinelSem.FromRuby.") }
+end
 need = mods.transform_values do |m|
+  next m.imports if m.name.start_with?("SpinelSem.FromRuby.")
+
   names = used[m.name].values.flatten.flat_map { |n| [n, n.delete_prefix("SpinelSem.")] }.to_h { |n| [n, true] }
   own = m.src.scan(/^(?:@\[[^\]]*\]\s*)?(?:abbrev|def|inductive|structure) (\S+)/).flatten
   seen = names.merge(own.to_h { |n| ["SpinelSem.#{n}", true] })
@@ -60,8 +70,13 @@ need = mods.transform_values do |m|
   opened = m.src.scan(/^open (SpinelSem\.\S+)/).flatten # 使っていなくても、open する名前空間は要る
   # 評価器を開く証明は、match の等式を使い回すために Eval でなく EvalEqns を import する（EvalEqns.lean）
   eqns = closure[m.name]["SpinelSem.EvalEqns"] && used[m.name].key?("SpinelSem.Eval") ? ["SpinelSem.EvalEqns"] : []
-  used[m.name].keys | eqns | closure[m.name].keys.select do |d|
-    opened.include?(d) || simprocs[d].any? || own_rfls[d].any? { |n| words[n] } || decls[d].any? { |n| shown[n.split(".").last] } || simp_rfls[d].any? { |n| rfls[n].all? { |u| seen[u] } } || (tokens[d] + sets[d]).any? { |w| word.(m.src, w.strip) } || tagged[d].any? { |n| names[n] }
+  used[m.name].keys | eqns | generated.(m) | closure[m.name].keys.select do |d|
+    opened.include?(d) || simprocs[d].any? ||
+      own_rfls[d].any? { |n| words[n] } ||
+      simp_rfls[d].any? { |n| rfls[n].all? { |u| seen[u] } } ||
+      decls[d].any? { |n| shown[n.split(".").last] } ||
+      (tokens[d] + sets[d]).any? { |w| word.(m.src, w.strip) } ||
+      tagged[d].any? { |n| names[n] }
   end
 end
 
@@ -72,7 +87,7 @@ visit = lambda do |k|
 end
 changed = 0
 mods.each_value do |m|
-  want = need[m.name].reject { |d| need[m.name].any? { |e| e != d && visit.(e)[d] } }.sort
+  want = (need[m.name].reject { |d| need[m.name].any? { |e| e != d && visit.(e)[d] } } | generated.(m)).sort
   next if want == m.imports.sort
 
   changed += 1

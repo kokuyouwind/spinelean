@@ -1,5 +1,7 @@
-import SpinelSem.ErrinfoLemmas
+import SpinelSem.ArgvLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArgvShout
+import SpinelSem.ErrinfoLemmas
 import SpinelSem.Specs.ArgvCommand
 
 /-!

@@ -1,5 +1,6 @@
-import SpinelSem.EnumSelectMutLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EnumSelfSelect
+import SpinelSem.EnumSelectMutLemmas
 import SpinelSem.Specs.EnumSelfNext
 
 /-!

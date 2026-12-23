@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoAnyRestore
 import SpinelSem.Specs.HashEwoTwo
 

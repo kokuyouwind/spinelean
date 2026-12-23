@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsPredUniq
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.Specs.EwoUniqSelect

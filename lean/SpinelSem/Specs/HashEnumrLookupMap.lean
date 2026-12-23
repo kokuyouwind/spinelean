@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEnumrLookupMap
 import SpinelSem.HashEwoLemmas
 import SpinelSem.MapExcLemmas

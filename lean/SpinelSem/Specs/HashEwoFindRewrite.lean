@@ -1,5 +1,6 @@
-import SpinelSem.EnumrFindBreakLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoFindRewrite
+import SpinelSem.EnumrFindBreakLemmas
 import SpinelSem.Specs.HashEwoRewriteMore
 
 /-!

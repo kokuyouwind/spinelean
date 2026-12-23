@@ -1,5 +1,6 @@
-import SpinelSem.EndlessTakeLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EndlessTake
+import SpinelSem.EndlessTakeLemmas
 import SpinelSem.SliceErrLemmas
 import SpinelSem.Specs.ChunkKeys
 

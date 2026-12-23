@@ -1,5 +1,6 @@
-import SpinelSem.ArrEwiConsEwoCarryLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwiConsEwoCarry
+import SpinelSem.ArrEwiConsEwoCarryLemmas
 import SpinelSem.Specs.EwiConsCarryMemo
 
 /-!

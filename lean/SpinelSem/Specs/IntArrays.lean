@@ -1,5 +1,6 @@
-import SpinelSem.EnumPeekLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.IntArrays
+import SpinelSem.EnumPeekLemmas
 import SpinelSem.Specs.IntGcdOpen
 
 /-!

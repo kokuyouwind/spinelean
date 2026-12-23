@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SliceWiRevEach
 import SpinelSem.SliceWiRevEachLemmas
 import SpinelSem.Specs.SliceConsRaise

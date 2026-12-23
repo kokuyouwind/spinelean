@@ -1,3 +1,4 @@
+import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashConsBoth
 import SpinelSem.Specs.HashConsLastAdd
 
