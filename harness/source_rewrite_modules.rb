@@ -148,18 +148,27 @@ module SourceRewrite
     private
 
     def plan
-      # ブロックの引数の数や、値をいくつ渡すかで動きが変わる
-      return if code.match?(REFLECTION) || code.match?(/\b(?:arity|parameters|lambda|curry|Proc|proc)\b|->/n) || @nodes.any? { |n| n.is_a?(Prism::YieldNode) && arguments(n).size != 1 }
+      # 引数の並びを見せるもの
+      return if code.match?(/\b(?:parameters|binding|eval|local_variables|define_method|instance_method|source_location)\b/n)
+      # ブロックを引数にとると見えるもの、ブロックの self を変えるもの、block_given? のないオブジェクト
+      return if code.match?(/\b(?:instance_eval|instance_exec|class_eval|class_exec|module_eval|module_exec|define_singleton_method|BasicObject)\b/n) || (code.match?(/\bmethod\(/n) && code.match?(/\binspect\b/n))
+
+      # `xs.each(&b)` は、b の引数の数や、値をいくつ渡すかで動きが変わる
+      @counted = code.match?(/\b(?:lambda|curry|Proc|proc)\b|->/n) || @nodes.any? { |n| n.is_a?(Prism::YieldNode) && arguments(n).size != 1 }
 
       @nodes.grep(Prism::DefNode).each do |d|
         b = d.parameters&.block
-        next unless b&.name && target?(d)
+        next unless b&.name
 
         uses = descendants(d).select { |n| n.respond_to?(:name) && n.class.name.include?("LocalVariable") && n.name == b.name }
         next if descendants(d).any? { |n| n.is_a?(Prism::DefNode) && !n.equal?(d) || n.is_a?(Prism::ForwardingSuperNode) || n.is_a?(Prism::SuperNode) }
-        next unless uses.all? { |u| u.is_a?(Prism::LocalVariableReadNode) && rewritable?(u) } && blocks_given?(d, b)
+        next unless uses.all? { |u| u.is_a?(Prism::LocalVariableReadNode) && rewritable?(u) }
+        # ブロックがあるかを聞くだけなら、`yield` はそのまま残る
+        passed = uses.select { |u| @parent[u].is_a?(Prism::BlockArgumentNode) }
+        given = blocks_given?(d, b)
+        next unless uses.all? { |u| asked?(u) } && yields?(d) || (target?(d) && (given || uses.all? { |u| asked?(u) || passed.include?(u) }) && !(@counted && passed.any? { |u| !own_call?(@parent[@parent[u]]) }))
 
-        uses.each { |u| rewrite(u) }
+        uses.each { |u| rewrite(u, given) }
         ps = d.parameters
         @edits[ps] = -> { others = ps.compact_child_nodes - [b]; others.empty? ? "" : render(ps.location.start_offset, others.last.location.end_offset, others) }
       end
@@ -167,9 +176,17 @@ module SourceRewrite
 
     def target?(d)
       m = @parent[@parent[d]]
-      return true if m.is_a?(Prism::ModuleNode)
+      return true if m.is_a?(Prism::ModuleNode) || (m.is_a?(Prism::ClassNode) && d.receiver.is_a?(Prism::SelfNode))
 
       m.is_a?(Prism::ClassNode) && d.name == :each && statements(m).any? { |s| call?(s, :include) && arguments(s).any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == :Enumerable } }
+    end
+
+    def yields?(d) = !d.body.nil? && descendants(d.body).any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :block_given?) }
+
+    # ブロックがあるかを聞くだけの使い方か
+    def asked?(u)
+      par = @parent[u]
+      par.is_a?(Prism::CallNode) ? par.name == :nil? : !par.is_a?(Prism::BlockArgumentNode)
     end
 
     # ブロックなしの呼び出しがないか、ブロックがなければ先に戻る
@@ -184,23 +201,46 @@ module SourceRewrite
       case par
       when Prism::BlockArgumentNode
         c = @parent[par]
-        c.is_a?(Prism::CallNode) && ONE.include?(c.name) && c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !heredocs_in?(c)
+        return false unless c.is_a?(Prism::CallNode) && !heredocs_in?(c) && !c.safe_navigation?
+
+        own_call?(c) ? !own_count.nil? : ONE.include?(c.name) && c.receiver && !c.receiver.is_a?(Prism::SelfNode)
       when Prism::CallNode
-        par.receiver.equal?(u) && ((par.name == :call && par.block.nil? && arguments(par).size == 1 && !arguments(par)[0].is_a?(Prism::SplatNode) && !arguments(par)[0].is_a?(Prism::KeywordHashNode) && !par.safe_navigation?) || (par.name == :nil? && arguments(par).empty?))
+        par.receiver&.equal?(u) && ((par.name == :call && par.block.nil? && arguments(par).none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) } && !par.safe_navigation?) || (par.name == :nil? && arguments(par).empty?))
       when Prism::IfNode, Prism::UnlessNode then par.predicate.equal?(u)
       else false
       end
     end
 
-    def rewrite(u)
+    # このファイルの def だけに届く呼び出しか（組み込みのメソッドにない名前）
+    def own_call?(c) = !BUILTIN[c.name] && @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == c.name }
+
+    # このファイルのメソッドがブロックに渡す値の数。どこでも同じでなければ nil
+    def own_count
+      return @own_count if defined?(@own_count)
+
+      blocks = @nodes.grep(Prism::DefNode).filter_map { |d| d.parameters&.block&.name }
+      gives = @nodes.select { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.name == :call && n.receiver.is_a?(Prism::LocalVariableReadNode) && blocks.include?(n.receiver.name)) }
+      others = @nodes.any? { |n| n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::LocalVariableReadNode) && blocks.include?(n.expression.name) && @parent[n].is_a?(Prism::CallNode) && !own_call?(@parent[n]) }
+      sizes = gives.map { |n| arguments(n).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } ? nil : arguments(n).size }
+      sizes << 1 if others
+      @own_count = sizes.uniq.size == 1 ? sizes[0] : nil
+    end
+
+    def rewrite(u, given)
       par = @parent[u]
       case par
       when Prism::BlockArgumentNode
         c = @parent[par]
-        x = temp
-        @edits[c] = -> { "#{render(c.location.start_offset, c.arguments ? c.arguments.location.end_offset : c.message_loc.end_offset, [c.receiver, c.arguments].compact)}#{")" if c.arguments && c.opening_loc} { |#{x}| yield(#{x}) }" }
+        xs = Array.new(own_call?(c) ? own_count : 1) { temp }
+        block = xs.empty? ? "{ yield }" : "{ |#{xs.join(", ")}| yield(#{xs.join(", ")}) }"
+        @edits[c] = lambda do
+          call = "#{render(c.location.start_offset, c.arguments ? c.arguments.location.end_offset : c.message_loc.end_offset, [c.receiver, c.arguments].compact)}#{")" if c.arguments && c.opening_loc}"
+          # ブロックなしで呼ばれうるなら、ブロックも渡さない
+          call = "#{render(c.location.start_offset, c.message_loc.end_offset, [c.receiver].compact)}(#{text(c.arguments)})" if c.arguments && !c.opening_loc && !c.name.end_with?("=")
+          given ? "#{call} #{block}" : "(block_given? ? #{call} #{block} : #{call})"
+        end
       when Prism::CallNode
-        @edits[par] = par.name == :nil? ? -> { "(!block_given?)" } : -> { "yield(#{text(arguments(par)[0])})" }
+        @edits[par] = par.name == :nil? ? -> { "(!block_given?)" } : -> { arguments(par).empty? ? "(yield)" : "yield(#{arguments(par).map { |a| text(a) }.join(", ")})" }
       else @edits[u] = -> { "block_given?" }
       end
     end
@@ -391,6 +431,47 @@ module SourceRewrite
   end
 
   # クラス・モジュール自身のインスタンス変数を、グローバル変数にする。本体の最初の代入は、書いた値のときだけ、定義の前に出す
+  # `&b` を受け取るメソッドの中の `block_given?` は `!b.nil?`、`yield(x)` は `b.call(x)`（YieldPass が `&b` を外さなかったもの）
+  class AskPass < Pass
+    private
+
+    def plan
+      # ブロックがないときの yield だけは LocalJumpError になる
+      caught = code.match?(/\brescue\b|LocalJumpError/n)
+      @nodes.grep(Prism::DefNode).each do |d|
+        b = d.parameters&.block&.name or next
+        inside = d.body.nil? ? [] : descendants(d.body)
+        next if inside.any? { |n| n.is_a?(Prism::DefNode) || (n.respond_to?(:name) && n.name == b && n.class.name.match?(/LocalVariable(?!Read)|Parameter/)) }
+
+        inside.each do |n|
+          if n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :block_given? && n.arguments.nil?
+            @edits[n] = -> { "(!#{b}.nil?)" }
+          elsif n.is_a?(Prism::YieldNode) && !caught && (n.arguments&.arguments || []).none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } && !heredocs_in?(n)
+            @edits[n] = -> { "#{b}.call(#{text(n.arguments) if n.arguments})" }
+          end
+        end
+      end
+    end
+  end
+
+  # 上にクラスを書いていないクラスの initialize の `super()` は何もしない
+  class RootInitPass < Pass
+    private
+
+    def plan
+      return if code.match?(/\b(?:include|prepend|extend|instance_method|define_method)\b|class (?:Object|BasicObject)\b/n)
+
+      @nodes.grep(Prism::SuperNode).each do |n|
+        d = enclosing(n, Prism::DefNode)
+        c = d && owner_class(d)
+        next unless d&.name == :initialize && d.receiver.nil? && c && n.arguments.nil? && n.block.nil?
+        next unless @nodes.none? { |k| k.is_a?(Prism::ClassNode) && k.name == c.name && k.superclass }
+
+        @edits[n] = -> { "nil" }
+      end
+    end
+  end
+
   class SelfStatePass < Pass
     include ModuleForms
 

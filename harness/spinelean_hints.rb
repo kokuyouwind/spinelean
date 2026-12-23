@@ -121,12 +121,12 @@ module SpineleanHints
     when /\Aconstant (\S+) that names a class or a builtin constant\z/
       ["`#{$1}` はクラスか組み込みの定数の名前なので、定数の名前にできません", "別の名前にしてください"]
     when /\Amultiple assignment whose value is used\z/
-      ["多重代入の値（右辺の配列）を使う形はまだありません（メソッドやブロックの最後の多重代入など）",
+      ["多重代入の値（右辺の配列）を使う形のうち、この形はまだありません（メソッドやブロックの最後の多重代入など）",
        "多重代入の次の行に、返したい値を書いてください（例: `a, b = b, a` の次に `[a, b]`）"]
     when /\Asplat in multiple assignment\z/
       ["`*` を使う多重代入（`a, *rest = xs`）のうち、この形はまだありません", "`xs[0]` のような添字で1つずつ取り出してください"]
     when /\Amultiple assignment target Prism::(\w+)\z/
-      ["左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません",
+      ["左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入のうち、この形はまだありません",
        "一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）"]
     when /\Asymbol :(.*) \(only identifier-like names\)\z/
       ["識別子の形でない Symbol（`:\"a b\"`・`:+` など）はまだありません", "`:red`・`:ok?` のような名前にするか、String で表してください"]
