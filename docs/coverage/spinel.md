@@ -4,10 +4,10 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 3418 | 20.2% |
-| 不一致 | 3 | 0.0% |
+| 一致 | 3422 | 20.2% |
+| 不一致 | 0 | 0.0% |
 | 仕様差 | 8 | 0.0% |
-| fuel 切れ | 34 | 0.2% |
+| fuel 切れ | 33 | 0.2% |
 | 意味論の対象外 | 1835 | 10.8% |
 | 読めない | 11623 | 68.7% |
 | 合計 | 16921 | 100.0% |
@@ -62,9 +62,3 @@
 - rbs_hash_return_box_violation.rb: Spinel 固有と印のあるテスト: the annotations are false; Spinel checks a Hash
 - str_ivar_boxed_store.rb: Spinel 固有と印のあるテスト: 
 - typed_str_index_or_write_boxed.rb: Spinel 固有と印のあるテスト: 
-
-## 不一致（意味論の誤りの候補。3 件のうち先頭 30 件）
-
-- slice_bang_frozen_huge.rb
-- stop_iteration_result_root.rb
-- string_conformance_batch3.rb

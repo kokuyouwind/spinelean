@@ -41,3 +41,7 @@ PR #480 で見つかった `0.3.modulo(Rational(1, 4))` の TypeError は、2026
 
 `a.each.map` の `next` は、Spinel では作ったときの配列を回し、`result` も要素の配列になる。既に下書きのある
 2026-12-03-enumerator-next-live-array と 2026-12-03-stop-iteration-result-map と同じ原因なので、新しい下書きは作らない。
+
+## 集計
+
+`harness/coverage.rb spinel`（16,921 本）の不一致は 3 本から 0 本になった。一致は 3418 本から 3422 本に増え、意味論の対象外は 1835 本のまま。
