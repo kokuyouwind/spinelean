@@ -1,8 +1,9 @@
 # The Lean build and the fast checks of `make check`, plus the differential test of tests/programs.
 # The full `make check` (random differential tests, `bin/spinelean add` checks) stays local.
 #
-# While the repository is private, the jobs run only when started by hand or on a pull request
-# with the `ci` label, so they do not use up the Actions minutes of private repositories.
+# A pull request from a branch of this repository does not run it: local-ci.yml checks the record of the full
+# `make check` instead (docs/decisions/2026-12-23-local-ci.md). Add the `ci` label to run it anyway.
+# It runs on pull requests from forks, and after each merge on main, where it checks the merged state.
 name: check
 
 on:
@@ -14,7 +15,8 @@ on:
 
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  # Runs on main finish, so frequent merges do not keep every run from completing and saving the Lean build
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -26,8 +28,8 @@ env:
 jobs:
   lean:
     if: >-
-      !github.event.repository.private ||
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
       contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-24.04  # setup-ruby has no CRuby 4.0.4 build for ubuntu-26.04
     timeout-minutes: 180
