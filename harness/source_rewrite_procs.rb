@@ -179,8 +179,10 @@ module SourceRewrite
       return call if guarded?(n, name)
 
       # ブロックがないときも、引数は先に評価する
-      still = as.all? { |a| read_only?(a) }
-      "(#{name}.nil? ? #{"([#{as.map { text(_1) }.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
+      keywords = as.last.is_a?(Prism::KeywordHashNode) ? as.last.elements : []
+      still = (as.grep_v(Prism::KeywordHashNode) + keywords.flat_map { |e| e.is_a?(Prism::AssocNode) ? [e.key, e.value.is_a?(Prism::ImplicitNode) ? e.value.value : e.value] : [e.value] }).all? { |a| a && read_only?(a) }
+      shown = as.map { |a| a.is_a?(Prism::KeywordHashNode) && splat_hash?(a.elements) ? hash_text(a.elements) : text(a) }
+      "(#{name}.nil? ? #{"([#{shown.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
     end
 
     # `yield if block_given?`・`if b … yield … end` の中か

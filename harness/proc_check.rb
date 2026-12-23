@@ -37,7 +37,7 @@ class ProcProgram
   def initialize(rng) = @rng = rng
 
   def source
-    parts = Array.new(3 + @rng.rand(3)) { |i| send(pick(%i[variable variable method method returned nested core core shadow]), i) }
+    parts = Array.new(3 + @rng.rand(3)) { |i| send(pick(%i[variable variable method method returned nested core core shadow definition kept_block]), i) }
     [HEAD.chomp, *parts, "p xs, h"].join("\n") + "\n"
   end
 
@@ -142,6 +142,23 @@ class ProcProgram
   # メソッドが作って返す Proc と、引数で受け取る Proc
   def returned(i)
     ["def k#{i}(x) = #{literal.tr("\n", ";")}", "def u#{i}(f) = f.call(#{arguments.then { bound(_1) }})", "g#{i} = k#{i}(3)", *calls("g#{i}"), tried("u#{i}(k#{i}(4))"), tried("u#{i}(#{literal})")].join("\n")
+  end
+
+  # 受け手のクラスが文面から決まらない呼び出しと、後ろの必須の引数・分解する引数を持つ def
+  def definition(i)
+    list, names = shape
+    list, names = shape while list.include?("**nil") || list.include?("**w") || list.match?(/\b[kjx]:/)
+    text = "class D#{i}\n  def m#{i}d(#{list})#{" = (" if (short = chance(0.5))}\n    puts \"got\"#{" ;" if short} [#{names.join(", ")}]\n  #{short ? ")" : "end"}\nend"
+    [text, *Array.new(2) { tried("[D#{i}, D#{i}][0].new.m#{i}d(#{arguments(splat: chance(0.3)).gsub(/(?:, )?(?:\w+: |\*\*|"q" =>).*/, "")})") }].join("\n")
+  end
+
+  # `&b` を受け取るクラスの関数
+  def kept_block(i)
+    opt = pick(["", ", o = 5", ", o = note(6)", ", *r", ", k: 7"])
+    seen = opt[/\w+/] || "nil"
+    text = "class E#{i}\n  def self.f#{i}e(a#{opt}, &b) = [a, #{seen}, b.nil?, b && b.call(#{arguments(splat: false).then { bound(_1) }})]\n  def self.g#{i}e(&b) = f#{i}e(note(8), &b)\nend"
+    more = { ", o = 5" => ", 9", ", o = note(6)" => ", note(9)", ", *r" => ", 9, 10", ", k: 7" => ", k: note(9)" }[opt]
+    [text, "x = 1", tried("E#{i}.f#{i}e(1#{more if chance(0.5)}) #{block_text if chance(0.8)}"), tried("E#{i}.g#{i}e #{block_text}"), tried("E#{i}.f#{i}e(note(1), &nil)"), "p x"].join("\n")
   end
 
   # Proc の中の Proc
