@@ -78,6 +78,7 @@ def run_spinel(src, build_dir, timeout: nil, spinel: SPINEL)
     failed = spinel_cache_fill(dir, src, timeout, spinel) unless File.directory?(dir)
     return failed if failed
 
+    File.utime(nil, nil, dir) # 使った印（scripts/spinel-cache.sh の publish が、この make check で使ったものを選ぶ）
     fail_file = File.join(dir, "fail")
     return Result.new(stdout: "", status: -1, exc: File.read(fail_file, encoding: "UTF-8")) if File.exist?(fail_file)
 
