@@ -58,6 +58,7 @@ check-diff: hash-more-check
 check-diff: array-more-check
 check-diff: array-block-check
 check-diff: freeze-check
+check-diff: set-hash-check
 check-diff: hash-bang-check
 check-diff: date-jd-check
 check-diff: range-more-check
@@ -286,6 +287,13 @@ array-block-check: $(LEAN_DEP)
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200 --cruby-only
+
+# 同一性で比べる Set・Set の freeze・Hash をキーにする Hash のランダムな差分テスト（固定シードの軽い版。
+# docs/decisions/2026-12-23-set-hash-rest.md）
+.PHONY: set-hash-check
+set-hash-check: $(LEAN_DEP)
+	$(CRUBY) harness/set_hash_check.rb --seed 1 --count 120
+	$(CRUBY) harness/set_hash_check.rb --seed 1 --count 120 --cruby-only
 
 # Hash の select! などと Integer#[] の2引数・Range のランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で
 # CRuby とだけ比べる。docs/decisions/2026-12-12-hash-bang-dig.md）

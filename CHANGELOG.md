@@ -20,6 +20,10 @@ The design records behind each change are in [`docs/decisions/`](docs/decisions/
 - Fixed `Complex#**` turning a Rational part with denominator 1 into an Integer: `Complex(Rational(1, 2), 0) ** -4` is `((16/1)+(0/1)*i)`, as in CRuby.
 - `String#encoding` and `StringIO#external_encoding` for ASCII-only Strings, and the constants `Encoding::UTF_8`, `US_ASCII`, `ASCII_8BIT`, and `BINARY`. The reader traces how each String is built. It answers UTF-8 or US-ASCII only when the source proves it; other ASCII-only Strings stay outside the semantics. Spinel has no US-ASCII and reports UTF-8, and Spinel mode does the same.
 
+- `Set#compare_by_identity`, `Set#dup`, and `Set#freeze` and `frozen?`. In a Set compared by identity, looking up a String that was never changed in place can be outside the semantics, because the semantics does not track the identity of such Strings.
+- Hashes as Hash keys and as elements of a Set, `uniq`, `tally`, and the set operations of Array, compared by contents regardless of the order of the pairs. Sets, objects, and mutable Strings can also be keys of a Hash literal.
+- Fixed `Set#^` with an Array that repeats an element: `Set[1] ^ [1, 1]` is `Set[]`, as in CRuby.
+
 ## 0.2.0 (2026-12-20)
 
 ### Distribution

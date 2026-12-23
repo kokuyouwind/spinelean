@@ -143,7 +143,7 @@ module SpinelAst
   ARRAY_MORE_METHODS = %w[repeated_combination repeated_permutation].freeze
   # docs/decisions/2026-12-14-set.md: Set が自分で持つメソッドのうち、ほかの一覧にないもの（意味論の setMethods・toSetMethods）
   SET_SENDS = %w[add add? delete? subset? superset? proper_subset? proper_superset? disjoint? subtract classify reset to_set
-                 divide].freeze
+                 divide compare_by_identity].freeze
   # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作る Integer・Rational のメソッドのうち、ほかの一覧にないもの
   # （意味論の intRatMethods・ratMethods）
   # rationalize は引数が 0 個か 1 個のときに読む。RECEIVER_SENDS に入れない（Float#rationalize(String) が引数の abs を問い合わせるので、
@@ -691,7 +691,7 @@ module SpinelAst
     out = top_last_match_init(out) if @re_scope
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods)
+    FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods, identity: @by_identity)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -706,6 +706,9 @@ module SpinelAst
     @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
     # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
+    # 要素を同一性で比べる Set があれば、値オブジェクトの同一性も見える（docs/decisions/2026-12-23-set-hash-rest.md）
+    @by_identity = !find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :compare_by_identity }.empty?
+    @freeze_heap ||= @by_identity
     @freeze_quiet = @freezes && !exc_message_read?(root)
     # ARGV の要素は、freeze を書かなくても凍結している
     if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio")
