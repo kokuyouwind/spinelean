@@ -1237,7 +1237,16 @@ theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value →
     by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨ f = "%fresh")
     · simp only [h3, ite_true] at h ⊢
       cases hs : strGet st.heap a with
-      | none => rfl
+      | none =>
+        simp only [hs] at h ⊢
+        cases hz : strGetF st.heap a with
+        | none => rfl
+        | some t =>
+          simp only [hz] at h ⊢
+          by_cases h2 : strOwnNames.contains f = true
+          · simp only [h2, ite_true]
+          · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
+            exact strSendO_congr hi h
       | some t =>
         simp only [hs] at h ⊢
         by_cases h2 : strOwnNames.contains f = true
@@ -1271,7 +1280,16 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
     by_cases h3 : (f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f = true ∨ f = "%fresh")
     · simp only [h3, ite_true] at h ⊢
       cases hs : strGet st.heap a with
-      | none => exact Eventually.of fun _ => rfl
+      | none =>
+        simp only [hs] at h ⊢
+        cases hz : strGetF st.heap a with
+        | none => exact Eventually.of fun _ => rfl
+        | some t =>
+          simp only [hz] at h ⊢
+          by_cases h2 : strOwnNames.contains f = true
+          · exact Eventually.of fun _ => by simp only [h2, ite_true]
+          · simp only [h2, Bool.false_eq_true, ite_false] at h ⊢
+            exact strSendO_eventually hi h
       | some t =>
         simp only [hs] at h ⊢
         by_cases h2 : strOwnNames.contains f = true

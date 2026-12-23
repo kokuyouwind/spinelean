@@ -4563,13 +4563,20 @@ def isFrozenAt (h : Heap) (a : Nat) : Bool :=
   | some (.frozen _ _) => true
   | _ => false
 
-/-- 番地 `a` の書き換えできる String の中身（凍結したものも。書き換えるメソッドは `strRefSendO` が先に凍結を調べる）。 -/
+/-- 番地 `a` の書き換えできる String の中身。 -/
 def strGet (h : Heap) (a : Nat) : Option String :=
   match h[a]? with
   | some (.strBuf t) => some t
   | some (.strLock t) => some t
-  | some (.frozen (.strBuf t) _) => some t
   | _ => none
+
+/-- 番地 `a` の書き換えできる String の中身（凍結したものも。読むだけの操作が使う）。 -/
+@[simp] def strGetF (h : Heap) (a : Nat) : Option String :=
+  match strGet h a with
+  | some t => some t
+  | none => match h[a]? with
+    | some (.frozen (.strBuf t) _) => some t
+    | _ => none
 
 /-- 番地 `a` のバイト列の String のエンコーディングとバイト（docs/decisions/2026-12-19-byte-strings.md）。 -/
 def byteGet (h : Heap) (a : Nat) : Option (StrEnc × List Nat) :=
@@ -4600,7 +4607,7 @@ def isByteRef (h : Heap) : Value → Bool
 def strView? (h : Heap) : Value → Option (StrEnc × List Nat)
   | .str s => some (.utf8, strBytes s)
   | .ref "String" a =>
-    match strGet h a with
+    match strGetF h a with
     | some t => some (.utf8, strBytes t)
     | none => byteGet h a
   | _ => none
@@ -4636,7 +4643,7 @@ def binGet (h : Heap) (a : Nat) : Option (List Nat) :=
 def strDeref (h : Heap) (v : Value) : Value :=
   if v.isStrRef then
     match v with
-    | .ref _ a => match strGet h a with
+    | .ref _ a => match strGetF h a with
       | some t => .str t
       | none => v
     | _ => v
@@ -5417,7 +5424,7 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
       | none => none
     -- 書き換えできる String は中身の inspect
     | .ref "String" a =>
-      match strGet h a with
+      match strGetF h a with
       | some t => strInspect? t
       | none =>
         match byteGet h a with
@@ -5550,7 +5557,7 @@ def putsLinesV? (h : Heap) : Nat → List Nat → Value → Option (List String)
     -- 例外のオブジェクトは `to_s`（メッセージ）を1行
     | .exc _ m _ => some [(Value.str m).putsLine]
     -- 書き換えできる String は中身（`puts` は文字列と同じに出す）
-    | .ref "String" a => ((strGet h a).orElse (fun _ => byteText? h a)).map (fun t => [(Value.str t).putsLine])
+    | .ref "String" a => ((strGetF h a).orElse (fun _ => byteText? h a)).map (fun t => [(Value.str t).putsLine])
     -- Struct は `to_s`（= `inspect`）を1行
     | .ref c a =>
       if (structMembersH h c).isSome then (inspectTop? h (.ref c a)).map (fun t => [t])
@@ -5580,7 +5587,7 @@ def objToS? (h : Heap) : Value → Option String
   -- 例外のオブジェクトの `to_s` はメッセージ
   | .exc _ m _ => some m
   -- 書き換えできる String の `to_s` は中身
-  | .ref "String" a => (strGet h a).orElse (fun _ => byteAsciiText? h a)
+  | .ref "String" a => (strGetF h a).orElse (fun _ => byteAsciiText? h a)
   -- Struct の `to_s` は `inspect` と同じ
   | .ref c a => if (structMembersH h c).isSome then inspectTop? h (.ref c a) else none
   -- Rational・Complex（`1/3`・`1+2i`）
@@ -6941,7 +6948,7 @@ Array・Hash のキーは `hashMissO`、ほかの受けつけないキーは意�
 def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   let bad : Outcome Value := (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
   match vs with
-  | .ref "String" b :: r => match strGet st.heap b with
+  | .ref "String" b :: r => match strGetF st.heap b with
     | some s => hashSendCore a f (.str s :: r) st bad
     | none => (.error danglingError, st)
   -- Array・Hash のキー（`hashMissO`）
@@ -12601,7 +12608,7 @@ def mStrOf (bs : List Nat) (enc : Option Bool) : Except Error String :=
 /-- Hash のキーにする値: 読んだ書き換えできる String は中身（CRuby の Hash は String のキーを複製して凍結する）。 -/
 def mKey (h : Heap) (k : Value) : Value :=
   match k with
-  | .ref "String" a => match strGet h a with
+  | .ref "String" a => match strGetF h a with
     | some t => .str t
     | none => k
   | k => k
@@ -12982,7 +12989,7 @@ def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value
 docs/decisions/2026-12-13-regexp.md）。ほかは `evalNeg`。 -/
 def negO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
   match v with
-  | .ref "String" a => match strGet st.heap a with
+  | .ref "String" a => match strGetF st.heap a with
     | some s => (.ok (.str s), st)
     | none => (.error danglingError, st)
   | v => liftE st (evalNeg mode v)
@@ -13114,8 +13121,8 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   -- `+s`・`s.to_s` は自分（`to_s` は新しい String を作らない。docs/decisions/2026-12-07-fresh-strings.md）
   if (f = "+@" ∨ f = "to_s") ∧ vs.isEmpty then
     -- 凍結した String の `+s` は凍結していない複製
-    match f, isFrozenAt st.heap a, strGet st.heap a with
-    | "+@", true, some s => allocO "String" (.strBuf s) st
+    match f, strGet st.heap a, strGetF st.heap a with
+    | "+@", none, some s => allocO "String" (.strBuf s) st
     | _, _, _ => (.ok (.ref "String" a), st)
   -- `s.%fresh("to_s")` も自分
   else if f = "%fresh" ∧ vs = [.str "to_s"] then (.ok (.ref "String" a), st)
@@ -13126,6 +13133,13 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   else if f = "split" ∨ f = "chars" ∨ f = "<=>" ∨ isBuiltinMethod "String" f ∨ f = "%fresh" then
     match strGet st.heap a with
     | none =>
+      match strGetF st.heap a with
+      -- 凍結した String（docs/decisions/2026-12-22-freeze.md）
+      | some s =>
+        if strOwnNames.contains f then
+          strFrozenO a s f (fun st => strOwnO a s f vs (vs.map (strDeref st.heap)) st) st
+        else strSendO mode inv s f (vs.map (strDeref st.heap)) st
+      | none =>
       match byteGet st.heap a with
       | some (e, bs) => byteStrSendO st.heap a e bs f (vs.map (strDeref st.heap)) st
       | none =>
@@ -13135,10 +13149,7 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
       | none => (.error danglingError, st)
     | some s =>
       -- `strUnlock`: 読んでいる途中の String なら、書き換えなかった（`upcase!` などが nil を返した）ときも、書き換えようとした印を残す
-      if strOwnNames.contains f then
-        if isFrozenAt st.heap a then
-          strFrozenO a s f (fun st => strOwnO a s f vs (vs.map (strDeref st.heap)) st) st
-        else strOwnO a s f vs (vs.map (strDeref st.heap)) (strUnlock st a)
+      if strOwnNames.contains f then strOwnO a s f vs (vs.map (strDeref st.heap)) (strUnlock st a)
       else strSendO mode inv s f (vs.map (strDeref st.heap)) st
   -- ブロックなしの `each_line`・`each_char`・`upto` は Enumerator（受け手の参照を覚え、回すときに中身を写して読む。CRuby の
   -- `rb_str_enumerate_lines`・`rb_str_enumerate_chars` も回すときの中身の複製を読み、`rb_str_upto_each` は始まりを複製する。
@@ -13457,7 +13468,7 @@ def mapPairsShowO (keep : Heap → Bool) (gk gv : Value → St → Outcome Strin
 def inspectResult? (h : Heap) : Value → Option String
   | .str s => if isAscii s then some s else none
   | .ref "String" a =>
-    match strGet h a with
+    match strGetF h a with
     | some s => if isAscii s then some s else none
     | none =>
       -- バイト列の String（`"ok".b` など）も、ASCII のバイトだけなら同じ
@@ -14579,7 +14590,7 @@ def callBlockO (inv : St → Outcome Value) (st : St) : Outcome Value :=
 `rb_str_enumerate_bytes` は毎回いまの長さと中身を読む。呼んだときの中身が ASCII なら `each_codepoint`・`codepoints` も同じ
 （`rb_str_enumerate_codepoints` は1バイトの文字だけの文字列なら `rb_str_enumerate_bytes` を呼ぶ）。docs/decisions/2026-12-17-utf8-mutable.md）。 -/
 def refByteNext (a : Nat) (i : Nat) (st : St) : Option Value :=
-  match strGet st.heap a with
+  match strGetF st.heap a with
   | some s => (strByteVals s)[i]?
   | none => match byteGet st.heap a with
     | some (_, bs) => bs[i]?.map fun (b : Nat) => Value.int b
@@ -14587,7 +14598,7 @@ def refByteNext (a : Nat) (i : Nat) (st : St) : Option Value :=
 
 /-- `refByteNext` の繰り返しが止まったあと（長さまで読んだ）: 自分を返す。 -/
 def refBytesEndO (a : Nat) (st : St) : Outcome Value :=
-  match strGet st.heap a with
+  match strGetF st.heap a with
   | some _ => (.ok (.ref "String" a), st)
   | none => if isByteRef st.heap (.ref "String" a) then (.ok (.ref "String" a), st) else (.error danglingError, st)
 
@@ -14617,7 +14628,7 @@ def strLockBlk (f : String) (a : Nat) (s : String) (ps : List Nat) (blk : List V
   bindO (blk ws st) (fun v st1 =>
     if (a :: ps).all (strIsLocked st1.heap) then (.ok v, st1)
     else if ["gsub!", "sub!", "scan", "%gsub_blk!", "%sub_blk!", "%scan_blk", "%scan_blks"].contains f ∧
-        ps.all (strIsLocked st1.heap) ∧ ((strGet st1.heap a).any (fun t => t.utf8ByteSize ≠ s.utf8ByteSize)) = true then
+        ps.all (strIsLocked st1.heap) ∧ ((strGetF st1.heap a).any (fun t => t.utf8ByteSize ≠ s.utf8ByteSize)) = true then
       (.error (.exc "RuntimeError" "string modified"), st1)
     else (.error (.outOfModel s!"String#{f} with a block that modifies the String"), st1))
 
@@ -14674,7 +14685,7 @@ ASCII ならいまの中身のバイトを読みながら、そうでなけれ�
 `sub` は呼んだときの中身の複製に置き換える。`split`・`scan`・`gsub` などは `strMutBlkO`。 -/
 def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
-  match f, vs, strGet st.heap a with
+  match f, vs, strGetF st.heap a with
   | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
   | "each_byte", [], some _ | "bytes", [], some _ =>
     catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refBytesEndO a st')
