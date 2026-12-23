@@ -13146,6 +13146,11 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     | some c => (.ok (.bool (classCaseEq st.heap c v)), st)
     | none => (.error danglingError, st)
   | "%conv", [.str "%same", v, w] =>
+    match sameObj? v w with
+    | some b => (.ok (.bool b), st)
+    | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+  -- `freeze` を書くプログラムの `equal?`（docs/decisions/2026-12-22-freeze.md）
+  | "%conv", [.str "%same_frozen", v, w] =>
     match (if frozenStrTie st.heap v w then none else sameObj? v w) with
     | some b => (.ok (.bool b), st)
     | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)

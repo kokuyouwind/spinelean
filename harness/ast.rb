@@ -597,6 +597,8 @@ module SpinelAst
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
 
   def freeze_init(root)
+    # 凍結した String は CRuby が共有しうるので、`equal?` を `%same_frozen` に読む
+    @writes_freeze = root.slice.include?("freeze")
     calls = find_nodes(root) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     @freeze_literals = calls.any? { _1.name == :frozen? } ||
@@ -3567,7 +3569,7 @@ module SpinelAst
     if node.receiver && node.name == :equal?
       raise Unsupported, "equal? with other than one argument (#{loc(node)})" unless (node.arguments&.arguments || []).size == 1
       recv = expr(node.receiver)
-      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%same" }, recv] + call_args(node) }
+      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: @writes_freeze ? "%same_frozen" : "%same" }, recv] + call_args(node) }
     end
     # docs/decisions/2026-12-03-block-splat.md: `x.chunk_while { |a, b| ... }.to_a`・`x.slice_when { ... }.to_a` は、
     # 内部のメソッド `x.%chunk_while { ... }`・`x.%slice_when { ... }` に読む（CRuby は Enumerator を作り、to_a で回す）
