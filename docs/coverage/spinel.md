@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 3918 | 23.2% |
+| 一致 | 3966 | 23.4% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 8 | 0.0% |
-| fuel 切れ | 39 | 0.2% |
-| 意味論の対象外 | 1981 | 11.7% |
-| 読めない | 10975 | 64.9% |
+| fuel 切れ | 37 | 0.2% |
+| 意味論の対象外 | 1990 | 11.8% |
+| 読めない | 10920 | 64.5% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -17,20 +17,20 @@
 | 理由 | 件数 |
 | --- | ---: |
 | Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 633 |
-| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです | 604 |
-| block on a constant | 452 |
+| モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです | 594 |
+| block on a constant | 455 |
 | argument Prism::KeywordHashNode | 258 |
 | クラスに使えないメソッド名 | 249 |
-| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 239 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 233 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 205 |
-| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 198 |
-| 組み込みメソッド `method` は spinelean の Ruby にありません | 156 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 234 |
+| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 224 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 206 |
+| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 199 |
+| 組み込みメソッド `method` は spinelean の Ruby にありません | 157 |
 | `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 104 |
 | method name == | 101 |
 | `Array` は Ruby の組み込みの名前なので、クラス名にできません | 96 |
+| 左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません | 96 |
 | string that is not valid UTF-8 | 95 |
-| 左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入はまだありません | 95 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
@@ -41,15 +41,15 @@
 | passing a Proc with & to Array#map | 47 |
 | Array#[] with N argument | 37 |
 | Array#[]= with N argument | 37 |
+| self outside an instance method | 37 |
 | equal? of values whose identity is not in the semantics | 36 |
-| self outside an instance method | 36 |
 | a range whose ends are not both Integer or Float or String | 35 |
 | frozen? of a String without identity | 30 |
 | Hash#dup with N argument | 26 |
 | String#[] with N argument | 24 |
 | a Rational or Complex part this large in Spinel mode | 24 |
+| passing a Proc with & to a method without a &block parameter | 23 |
 | String#slice! with N argument | 22 |
-| passing a Proc with & to a method without a &block parameter | 22 |
 | passing a Proc with & to Array#each | 19 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）
