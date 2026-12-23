@@ -23,6 +23,10 @@ The design records behind each change are in [`docs/decisions/`](docs/decisions/
 - Fixed three results that differed from CRuby. `StopIteration#result` of an Array's `map`, `collect`, or `flat_map` Enumerator has one `nil` per yielded value, even when the Array got shorter between calls to `next`. `Array#slice!(i, n)` raises ArgumentError when `i + n` overflows a 64-bit integer. The TypeError of `"a" + true` says `true`, not `TrueClass`.
 - `Enumerator#next` on `reject`, `min_by`, `max_by`, `combination`, or `permutation` of an Array that changes after the first `next` is now outside the semantics, and so is a nested `map` (such as `map.with_index`) of an Array that gets shorter. The results could differ from CRuby.
 
+- `Set#compare_by_identity`, `Set#dup`, and `Set#freeze` and `frozen?`. In a Set compared by identity, looking up a String that was never changed in place can be outside the semantics, because the semantics does not track the identity of such Strings.
+- Hashes as Hash keys and as elements of a Set, `uniq`, `tally`, and the set operations of Array, compared by contents regardless of the order of the pairs. Sets, objects, and mutable Strings can also be keys of a Hash literal.
+- Fixed `Set#^` with an Array that repeats an element: `Set[1] ^ [1, 1]` is `Set[]`, as in CRuby.
+
 ## 0.2.0 (2026-12-20)
 
 ### Distribution
