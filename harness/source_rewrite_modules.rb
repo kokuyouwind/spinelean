@@ -193,16 +193,27 @@ module SourceRewrite
       par.is_a?(Prism::CallNode) ? par.name == :nil? : !par.is_a?(Prism::BlockArgumentNode)
     end
 
-    # ブロックなしの呼び出しがないか、ブロックがなければ先に戻る
-    def blocks_given?(d, b)
+    # ブロックなしの呼び出しがないか、ブロックがなければ先に戻る。asked は調べている途中の def の名前
+    def blocks_given?(d, b, asked = [])
       first = statements(d).first
       guarded = first.is_a?(Prism::UnlessNode) || first.is_a?(Prism::IfNode) ? first.slice.b.match?(/\A\s*return\b.*\bunless (?:block_given\?|#{b.name})\z/n) : false
-      guarded || @nodes.none? { |n| (n.is_a?(Prism::CallNode) && n.name == d.name && !block_shown?(n)) || (n.is_a?(Prism::SymbolNode) && n.unescaped == d.name.to_s) }
+      return true if guarded || asked.include?(d.name)
+
+      @nodes.none? { |n| (n.is_a?(Prism::CallNode) && n.name == d.name && !block_shown?(n, asked + [d.name])) || (n.is_a?(Prism::SymbolNode) && n.unescaped == d.name.to_s) }
     end
 
-    # ブロックを渡すことが文面から決まるか。`&x` の x は nil かもしれない
-    def block_shown?(c)
-      c.block.is_a?(Prism::BlockNode) || (c.block.is_a?(Prism::BlockArgumentNode) && (c.block.expression.is_a?(Prism::SymbolNode) || c.block.expression.is_a?(Prism::LambdaNode)))
+    # ブロックを渡すことが文面から決まるか。`&x` の x は nil かもしれないので、いつもブロックを渡されるメソッドの `&x` だけ
+    def block_shown?(c, asked)
+      return !c.block.nil? unless c.block.is_a?(Prism::BlockArgumentNode)
+
+      x = c.block.expression
+      return x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::LambdaNode) unless x.is_a?(Prism::LocalVariableReadNode)
+
+      d = enclosing(c, Prism::DefNode)
+      b = d&.parameters&.block
+      return false unless b && b.name == x.name && descendants(d).none? { |n| n.respond_to?(:name) && n.name == x.name && !n.equal?(b) && n.class.name.match?(/LocalVariable(?!Read)|Parameter/) }
+
+      blocks_given?(d, b, asked)
     end
 
     def rewritable?(u)
