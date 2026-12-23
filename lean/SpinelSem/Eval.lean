@@ -8836,10 +8836,10 @@ def enumrMapEndE : Expr :=
         .nil))
 
 /-- 集めた結果が、渡した値の数（`map` など）か渡した値そのもの（`reject` など）で決まるメソッド。 -/
-def enumrCollectNames : List String := ["map", "collect", "flat_map"]
-def enumrKeepNames : List String := ["reject", "min_by", "max_by"]
+@[simp] def enumrCollectNames : List String := ["map", "collect", "flat_map"]
+@[simp] def enumrKeepNames : List String := ["reject", "min_by", "max_by"]
 /-- 配列を始めに写してから回すメソッド。 -/
-def enumrCopyNames : List String := ["combination", "permutation", "repeated_combination", "repeated_permutation"]
+@[simp] def enumrCopyNames : List String := ["combination", "permutation", "repeated_combination", "repeated_permutation"]
 
 /-- `next`・`peek` を意味論で扱えるか（扱えなければ意味論の対象外）。レシーバが Enumerator（`with_index` など）ならその Enumerator に聞く
 （自分が `each_slice`・`each_cons`・`reverse_each` なら意味論の対象外。ただし元をたどった受け手が書き換えられない値
