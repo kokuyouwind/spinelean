@@ -1,3 +1,4 @@
+import SpinelSem.MatchEqns
 import SpinelSem.Syntax
 import SpinelSem.StrKey
 import SpinelSem.FloatOps
@@ -16914,5 +16915,25 @@ theorem evalSendMore_eqns : True := by have := @evalSendMore.eq_1; trivial
 theorem blockSendO_eqns : True := by have := @blockSendO.eq_1; trivial
 theorem hasProcRet_eqns : True := by have := @Expr.hasProcRet.eq_1; trivial
 theorem classAncestors_eqns : True := by have := @classAncestors.eq_1; trivial
+
+/-! ## match の等式を前もって作る
+
+`match` を開くための等式（`MatchEqns.lean`）も、枝の多いものはここで1度だけ作り、ほかのファイルで使い回す。`theorem` は並列に作るため。 -/
+
+theorem arrFrozenO_match_eqns : True := by make_match_eqns arrFrozenO; trivial
+theorem blockSendO_match_eqns : True := by make_match_eqns blockSendO; trivial
+theorem evalSend_match_eqns : True := by make_match_eqns evalSend; trivial
+theorem nilConvO_match_eqns : True := by make_match_eqns nilConvO; trivial
+theorem strSendMore_match_eqns : True := by make_match_eqns strSendMore; trivial
+theorem hashSendCore_match_eqns : True := by make_match_eqns hashSendCore; trivial
+theorem evalSendMore_match_eqns : True := by make_match_eqns evalSendMore; trivial
+theorem stepMoreO_match_eqns : True := by make_match_eqns stepMoreO; trivial
+theorem strOwnO_match_eqns : True := by make_match_eqns strOwnO; trivial
+theorem strAllocO_match_eqns : True := by make_match_eqns strAllocO; trivial
+theorem classAncestors_match_eqns : True := by make_match_eqns classAncestors; trivial
+theorem frangeSend_match_eqns : True := by make_match_eqns frangeSend; trivial
+
+share_match_eqns arrFrozenO blockSendO evalSend nilConvO strSendMore hashSendCore evalSendMore
+  stepMoreO strOwnO strAllocO classAncestors frangeSend strMiscSend strBlockO strMutRunO hashBangSendO
 
 end SpinelSem
