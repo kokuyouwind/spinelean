@@ -18,7 +18,7 @@ docs/decisions/2026-12-23-set-hash-rest.md
 
 - `hashSendO_ref_key`（FreshStringLemmas。書き換えできる String のキーは、いまの中身の `.str` をキーにしたのと同じ）に、前提
   `ha : idHashGetF st.heap a = none`（番地 `a` が `compare_by_identity` した Set の表でない）を足した。同一性で比べる表では、中身の
-  等しい別の String は別のキーなので、前提なしでは成り立たない。この補題を使う証明はほかにない
+  等しい別の String は別のキーなので、前提なしでは成り立たない。この補題を使う証明はほかにない（ユーザーが 2026-12-23 に承認）
 
 ## 意味論の範囲
 
