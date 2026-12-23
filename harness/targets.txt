@@ -59,6 +59,7 @@ tests/programs/aseq_map_exc.rb AseqMapExc
 tests/programs/aseq_self.rb AseqSelf
 tests/programs/aseq_slice_cons_wi_rev.rb AseqSliceConsWiRev
 tests/programs/bag.rb Bag
+tests/programs/bankers_round.rb BankersRound
 tests/programs/bignum_limbs.rb BignumLimbs
 tests/programs/binary_search.rb BinarySearch
 tests/programs/blank_values.rb BlankValues output-by-spec

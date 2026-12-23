@@ -1,0 +1,233 @@
+-- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
+-- 生成元: tests/programs/bankers_round.rb（Prism → harness/ast.rb → spinel-sem lean-src）
+import SpinelSem.RubyM
+
+namespace SpinelSem.FromRuby.BankersRound
+
+open SpinelSem
+
+/-- `def __sr_half(h)` -/
+def «__sr_half» : MethodDef where
+  name := "__sr_half"
+  params := ["h"]
+  body := (.seq (.ite (.isA (.var "h") "NilClass") (.ret (.sym "up")) .nil) (.seq (.assign "s" (.ite (.isA (.var "h") "Symbol") (.send (.var "h") "to_s" []) (.var "h"))) (.seq (.ite (.opCall .eq (.var "s") (.str "up")) (.ret (.sym "up")) .nil) (.seq (.ite (.opCall .eq (.var "s") (.str "even")) (.ret (.sym "even")) .nil) (.seq (.ite (.opCall .eq (.var "s") (.str "down")) (.ret (.sym "down")) .nil) (.seq (.ite (.andOp (.isA (.var "s") "String") (.send (.arr [(.str "up"), (.str "even"), (.str "down")]) "include?" [(.send (.var "s") "downcase" [])])) (.send .nil "%oom:round(half:) with a mode in upper case" []) .nil) (.raiseC "ArgumentError" (.interp [(.str "invalid rounding mode: "), (.var "h")]))))))))
+
+/-- `def __sr_round_exact(x, digits, mode)` -/
+def «__sr_round_exact» : MethodDef where
+  name := "__sr_round_exact"
+  params := ["x", "digits", "mode"]
+  body := (.seq (.assign "up" (.send (.var "x") "round" [(.var "digits")])) (.seq (.assign "low" (.send (.var "x") "truncate" [(.var "digits")])) (.seq (.ite (.orOp (.orOp (.opCall .eq (.var "mode") (.sym "up")) (.opCall .eq (.var "up") (.var "low"))) (.opCall .ne (.opCall .sub (.var "x") (.var "low")) (.opCall .sub (.var "up") (.var "x")))) (.ret (.var "up")) .nil) (.seq (.ite (.opCall .eq (.var "mode") (.sym "down")) (.ret (.var "low")) .nil) (.ite (.send (.send (.opCall .div (.var "low") (.opCall .sub (.var "up") (.var "low"))) "to_i" []) "even?" []) (.var "low") (.var "up"))))))
+
+/-- `def __sr_round_scaled(x, scale, mode)` -/
+def «__sr_round_scaled» : MethodDef where
+  name := "__sr_round_scaled"
+  params := ["x", "scale", "mode"]
+  body := (.seq (.assign "a" (.send (.var "x") "abs" [])) (.seq (.assign "whole" (.ite (.opCall .ge (.var "a") (.float 45035996273704960 (-1))) (.var "a") (.send (.send (.var "a") "floor" []) "to_f" []))) (.seq (.ite (.opCall .eq (.var "mode") (.sym "even")) (.seq (.assign "rest" (.opCall .mul (.opCall .sub (.var "a") (.var "whole")) (.var "scale"))) (.seq (.assign "f" (.ite (.opCall .ge (.var "rest") (.float 45035996273704960 (-1))) (.var "rest") (.send (.send (.var "rest") "floor" []) "to_f" []))) (.seq (.assign "u" (.opCall .add (.opCall .mul (.var "whole") (.var "scale")) (.var "f"))) (.seq (.assign "d" (.opCall .sub (.var "rest") (.var "f"))) (.seq (.assign "d" (.ite (.opCall .gt (.var "d") (.float 5 (-1))) (.float 10 (-1)) (.ite (.orOp (.opCall .eq (.var "d") (.float 5 (-1))) (.opCall .le (.opCall .div (.opCall .add (.var "u") (.float 5 (-1))) (.var "scale")) (.var "a"))) (.opCall .mod (.var "u") (.float 20 (-1))) (.float 0 (-1))))) (.assign "r" (.opCall .add (.opCall .mul (.var "whole") (.var "scale")) (.opCall .add (.var "f") (.var "d"))))))))) (.seq (.assign "r" (.opCall .mul (.var "a") (.var "scale"))) (.seq (.ite (.opCall .lt (.var "r") (.float 45035996273704960 (-1))) (.assign "r" (.send (.send (.var "r") "round" []) "to_f" [])) .nil) (.ite (.opCall .ge (.opCall .div (.opCall .sub (.var "r") (.float 5 (-1))) (.var "scale")) (.var "a")) (.assign "r" (.opCall .sub (.var "r") (.float 10 (-1)))) .nil)))) (.ite (.opCall .lt (.var "x") (.float 0 (-1))) (.send (.var "r") "-@" []) (.var "r")))))
+
+/-- `def __sr_round_float(x, digits, mode)` -/
+def «__sr_round_float» : MethodDef where
+  name := "__sr_round_float"
+  params := ["x", "digits", "mode"]
+  body := (.seq (.ite (.andOp (.andOp (.send (.var "x") "infinite?" []) (.opCall .eq (.var "mode") (.sym "even"))) (.opCall .eq (.var "digits") (.int 0))) (.ret (.send (.opCall .sub (.var "x") (.var "x")) "to_i" [])) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.opCall .eq (.var "mode") (.sym "up")) (.send (.var "x") "nan?" [])) (.send (.var "x") "infinite?" [])) (.opCall .eq (.var "x") (.float 0 (-1)))) (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.int 0)) (.ret (.call "__sr_round_exact" [(.send (.var "x") "to_i" []), (.var "digits"), (.var "mode")])) .nil) (.seq (.ite (.opCall .eq (.var "digits") (.int 0)) (.ret (.send (.call "__sr_round_scaled" [(.var "x"), (.float 10 (-1)), (.var "mode")]) "to_i" [])) .nil) (.seq (.assign "e" (.send (.arr [(.send .nil "%math" [(.str "frexp"), (.var "x")]), (.send .nil "%math" [(.str "%frexp_exp"), (.var "x")])]) "[]" [(.int 1)])) (.seq (.ite (.opCall .ge (.var "digits") (.opCall .sub (.int 17) (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .div (.var "e") (.int 4)) (.opCall .sub (.send (.opCall .div (.send (.var "e") "-@" []) (.int 3)) "-@" []) (.int 1))))) (.ret (.var "x")) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.send (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .add (.opCall .div (.var "e") (.int 3)) (.int 1)) (.send (.opCall .div (.send (.var "e") "-@" []) (.int 4)) "-@" [])) "-@" [])) (.ret (.float 0 (-1))) .nil) (.seq (.ite (.opCall .gt (.var "digits") (.int 14)) (.ret (.send (.call "__sr_round_exact" [(.send (.var "x") "to_r" []), (.var "digits"), (.var "mode")]) "to_f" [])) .nil) (.seq (.assign "s" (.send (.float 100 (-1)) "**" [(.var "digits")])) (.opCall .div (.call "__sr_round_scaled" [(.var "x"), (.var "s"), (.var "mode")]) (.var "s")))))))))))
+
+/-- `def __sr_round_to(x, digits, h)` -/
+def «__sr_round_to» : MethodDef where
+  name := "__sr_round_to"
+  params := ["x", "digits", "h"]
+  body := (.seq (.ite (.isA (.var "x") "NilClass") (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.isA (.var "digits") "Integer") .nil (.send .nil "%oom:round(half:) with digits that are not an Integer" [])) (.seq (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.ret (.call "__sr_round_exact" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.seq (.ite (.isA (.var "x") "Float") (.ret (.call "__sr_round_float" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.send .nil "%oom:round(half:) of this class" [])))))
+
+/-- `def settle(amount)` -/
+def «settle» : MethodDef where
+  name := "settle"
+  params := ["amount"]
+  body := (.call "__sr_round_to" [(.var "amount"), (.int (-2)), (.sym "even")])
+
+/-- `tests/programs/bankers_round.rb` のプログラム全体。 -/
+def program : Program := [
+  .defn «__sr_half»,
+  .defn «__sr_round_exact»,
+  .defn «__sr_round_scaled»,
+  .defn «__sr_round_float»,
+  .defn «__sr_round_to»,
+  .defn «settle»,
+  .expr (.pOut [(.call "settle" [(.int 250)]), (.call "settle" [(.int 350)]), (.call "settle" [(.int 251)]), (.call "settle" [(.int (-250))]), (.call "settle" [(.int (-349))])])]
+
+end SpinelSem.FromRuby.BankersRound
+
+/-! ## 読める Lean のコード（翻訳 `denote` の結果） -/
+
+namespace SpinelSem.FromRuby.BankersRound.Code
+
+open SpinelSem
+
+/-- `def __sr_half(h)` を翻訳した Lean のコード（引数はローカル変数 `h`）。 -/
+def «__sr_half» (call : Callee) : RubyM Value := do
+  let _ ← if (← isAM "NilClass" (← var "h")).truthy then (do
+      returnM (← symLit "up")
+    ) else (do
+      pure .nil
+    )
+  let _ ← assign "s" (← (if (← isAM "Symbol" (← var "h")).truthy then (do dispatch call (← var "h") "to_s" []) else (do var "h")))
+  let _ ← if (← binopM call .eq (← var "s") (← strLit "up")).truthy then (do
+      returnM (← symLit "up")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .eq (← var "s") (← strLit "even")).truthy then (do
+      returnM (← symLit "even")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .eq (← var "s") (← strLit "down")).truthy then (do
+      returnM (← symLit "down")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do isAM "String" (← var "s")) (do dispatch call (← arrLit [← strLit "up", ← strLit "even", ← strLit "down"]) "include?" [← dispatch call (← var "s") "downcase" []])).truthy then (do
+      dispatch call .nil "%oom:round(half:) with a mode in upper case" []
+    ) else (do
+      pure .nil
+    )
+  raiseCM "ArgumentError" (← interp [← strLit "invalid rounding mode: ", ← var "h"])
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_half_eq» (call : Callee) : denote call BankersRound.«__sr_half».body = «__sr_half» call := by
+  simp only [BankersRound.«__sr_half», «__sr_half», denote_unfold] <;> rfl
+
+/-- `def __sr_round_exact(x, digits, mode)` を翻訳した Lean のコード（引数はローカル変数 `x`, `digits`, `mode`）。 -/
+def «__sr_round_exact» (call : Callee) : RubyM Value := do
+  let _ ← assign "up" (← dispatch call (← var "x") "round" [← var "digits"])
+  let _ ← assign "low" (← dispatch call (← var "x") "truncate" [← var "digits"])
+  let _ ← if (← orM (do orM (do binopM call .eq (← var "mode") (← symLit "up")) (do binopM call .eq (← var "up") (← var "low"))) (do binopM call .ne (← binopM call .sub (← var "x") (← var "low")) (← binopM call .sub (← var "up") (← var "x")))).truthy then (do
+      returnM (← var "up")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .eq (← var "mode") (← symLit "down")).truthy then (do
+      returnM (← var "low")
+    ) else (do
+      pure .nil
+    )
+  if (← dispatch call (← dispatch call (← binopM call .div (← var "low") (← binopM call .sub (← var "up") (← var "low"))) "to_i" []) "even?" []).truthy then
+    var "low"
+  else
+    var "up"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_round_exact_eq» (call : Callee) : denote call BankersRound.«__sr_round_exact».body = «__sr_round_exact» call := by
+  simp only [BankersRound.«__sr_round_exact», «__sr_round_exact», denote_unfold] <;> rfl
+
+/-- `def __sr_round_scaled(x, scale, mode)` を翻訳した Lean のコード（引数はローカル変数 `x`, `scale`, `mode`）。 -/
+def «__sr_round_scaled» (call : Callee) : RubyM Value := do
+  let _ ← assign "a" (← dispatch call (← var "x") "abs" [])
+  let _ ← assign "whole" (← (if (← binopM call .ge (← var "a") (← floatLitM 45035996273704960 (-1))).truthy then (do var "a") else (do dispatch call (← dispatch call (← var "a") "floor" []) "to_f" [])))
+  let _ ← if (← binopM call .eq (← var "mode") (← symLit "even")).truthy then (do
+      let _ ← assign "rest" (← binopM call .mul (← binopM call .sub (← var "a") (← var "whole")) (← var "scale"))
+      let _ ← assign "f" (← (if (← binopM call .ge (← var "rest") (← floatLitM 45035996273704960 (-1))).truthy then (do var "rest") else (do dispatch call (← dispatch call (← var "rest") "floor" []) "to_f" [])))
+      let _ ← assign "u" (← binopM call .add (← binopM call .mul (← var "whole") (← var "scale")) (← var "f"))
+      let _ ← assign "d" (← binopM call .sub (← var "rest") (← var "f"))
+      let _ ← assign "d" (← (if (← binopM call .gt (← var "d") (← floatLitM 5 (-1))).truthy then (do floatLitM 10 (-1)) else (do (if (← orM (do binopM call .eq (← var "d") (← floatLitM 5 (-1))) (do binopM call .le (← binopM call .div (← binopM call .add (← var "u") (← floatLitM 5 (-1))) (← var "scale")) (← var "a"))).truthy then (do binopM call .mod (← var "u") (← floatLitM 20 (-1))) else (do floatLitM 0 (-1))))))
+      assign "r" (← binopM call .add (← binopM call .mul (← var "whole") (← var "scale")) (← binopM call .add (← var "f") (← var "d")))
+    ) else (do
+      let _ ← assign "r" (← binopM call .mul (← var "a") (← var "scale"))
+      let _ ← if (← binopM call .lt (← var "r") (← floatLitM 45035996273704960 (-1))).truthy then (do
+          assign "r" (← dispatch call (← dispatch call (← var "r") "round" []) "to_f" [])
+        ) else (do
+          pure .nil
+        )
+      if (← binopM call .ge (← binopM call .div (← binopM call .sub (← var "r") (← floatLitM 5 (-1))) (← var "scale")) (← var "a")).truthy then
+        assign "r" (← binopM call .sub (← var "r") (← floatLitM 10 (-1)))
+      else
+        pure .nil
+    )
+  if (← binopM call .lt (← var "x") (← floatLitM 0 (-1))).truthy then
+    dispatch call (← var "r") "-@" []
+  else
+    var "r"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_round_scaled_eq» (call : Callee) : denote call BankersRound.«__sr_round_scaled».body = «__sr_round_scaled» call := by
+  simp only [BankersRound.«__sr_round_scaled», «__sr_round_scaled», denote_unfold] <;> rfl
+
+/-- `def __sr_round_float(x, digits, mode)` を翻訳した Lean のコード（引数はローカル変数 `x`, `digits`, `mode`）。 -/
+def «__sr_round_float» (call : Callee) : RubyM Value := do
+  let _ ← if (← andM (do andM (do dispatch call (← var "x") "infinite?" []) (do binopM call .eq (← var "mode") (← symLit "even"))) (do binopM call .eq (← var "digits") (← lit 0))).truthy then (do
+      returnM (← dispatch call (← binopM call .sub (← var "x") (← var "x")) "to_i" [])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← orM (do orM (do orM (do binopM call .eq (← var "mode") (← symLit "up")) (do dispatch call (← var "x") "nan?" [])) (do dispatch call (← var "x") "infinite?" [])) (do binopM call .eq (← var "x") (← floatLitM 0 (-1)))).truthy then (do
+      returnM (← dispatch call (← var "x") "round" [← var "digits"])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .lt (← var "digits") (← lit 0)).truthy then (do
+      returnM (← call "__sr_round_exact" [← dispatch call (← var "x") "to_i" [], ← var "digits", ← var "mode"])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .eq (← var "digits") (← lit 0)).truthy then (do
+      returnM (← dispatch call (← call "__sr_round_scaled" [← var "x", ← floatLitM 10 (-1), ← var "mode"]) "to_i" [])
+    ) else (do
+      pure .nil
+    )
+  let _ ← assign "e" (← dispatch call (← arrLit [← dispatch call .nil "%math" [← strLit "frexp", ← var "x"], ← dispatch call .nil "%math" [← strLit "%frexp_exp", ← var "x"]]) "[]" [← lit 1])
+  let _ ← if (← binopM call .ge (← var "digits") (← binopM call .sub (← lit 17) (← (if (← binopM call .gt (← var "e") (← lit 0)).truthy then (do binopM call .div (← var "e") (← lit 4)) else (do binopM call .sub (← dispatch call (← binopM call .div (← dispatch call (← var "e") "-@" []) (← lit 3)) "-@" []) (← lit 1)))))).truthy then (do
+      returnM (← var "x")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .lt (← var "digits") (← dispatch call (← (if (← binopM call .gt (← var "e") (← lit 0)).truthy then (do binopM call .add (← binopM call .div (← var "e") (← lit 3)) (← lit 1)) else (do dispatch call (← binopM call .div (← dispatch call (← var "e") "-@" []) (← lit 4)) "-@" []))) "-@" [])).truthy then (do
+      returnM (← floatLitM 0 (-1))
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .gt (← var "digits") (← lit 14)).truthy then (do
+      returnM (← dispatch call (← call "__sr_round_exact" [← dispatch call (← var "x") "to_r" [], ← var "digits", ← var "mode"]) "to_f" [])
+    ) else (do
+      pure .nil
+    )
+  let _ ← assign "s" (← dispatch call (← floatLitM 100 (-1)) "**" [← var "digits"])
+  binopM call .div (← call "__sr_round_scaled" [← var "x", ← var "s", ← var "mode"]) (← var "s")
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_round_float_eq» (call : Callee) : denote call BankersRound.«__sr_round_float».body = «__sr_round_float» call := by
+  simp only [BankersRound.«__sr_round_float», «__sr_round_float», denote_unfold] <;> rfl
+
+/-- `def __sr_round_to(x, digits, h)` を翻訳した Lean のコード（引数はローカル変数 `x`, `digits`, `h`）。 -/
+def «__sr_round_to» (call : Callee) : RubyM Value := do
+  let _ ← if (← isAM "NilClass" (← var "x")).truthy then (do
+      returnM (← dispatch call (← var "x") "round" [← var "digits"])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← isAM "Integer" (← var "digits")).truthy then (do
+      pure .nil
+    ) else (do
+      dispatch call .nil "%oom:round(half:) with digits that are not an Integer" []
+    )
+  let _ ← if (← orM (do isAM "Integer" (← var "x")) (do isAM "Rational" (← var "x"))).truthy then (do
+      returnM (← call "__sr_round_exact" [← var "x", ← var "digits", ← call "__sr_half" [← var "h"]])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← isAM "Float" (← var "x")).truthy then (do
+      returnM (← call "__sr_round_float" [← var "x", ← var "digits", ← call "__sr_half" [← var "h"]])
+    ) else (do
+      pure .nil
+    )
+  dispatch call .nil "%oom:round(half:) of this class" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_round_to_eq» (call : Callee) : denote call BankersRound.«__sr_round_to».body = «__sr_round_to» call := by
+  simp only [BankersRound.«__sr_round_to», «__sr_round_to», denote_unfold] <;> rfl
+
+/-- `def settle(amount)` を翻訳した Lean のコード（引数はローカル変数 `amount`）。 -/
+def «settle» (call : Callee) : RubyM Value := do
+  call "__sr_round_to" [← var "amount", ← lit (-2), ← symLit "even"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «settle_eq» (call : Callee) : denote call BankersRound.«settle».body = «settle» call := by
+  simp only [BankersRound.«settle», «settle», denote_unfold] <;> rfl
+
+end SpinelSem.FromRuby.BankersRound.Code

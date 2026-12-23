@@ -287,8 +287,8 @@ chapters:
         `C = Struct.new(:a, :b)` と `class C < Struct.new(:a, :b)` は、メンバー `a`・`b` を持つクラスを定義します。`Data.define` は
         変更できないレコードを同じく定義します。ブロックかクラスの本体に `def` でメソッドを足せます。
     notes:
-    - en: "`keyword_init:` and member names that Struct or Object already define are not read."
-      ja: "`keyword_init:` と、Struct や Object がすでに持つ名前のメンバーは読みません。"
+    - en: "`keyword_init: true` and `C.new(b: 1, a: 2)` for a Struct are rewritten to positional arguments before reading. Member names that Struct or Object already define are not read."
+      ja: "Struct の `keyword_init: true` と `C.new(b: 1, a: 2)` は、読む前に位置の引数に書き換えます。Struct や Object がすでに持つ名前のメンバーは読みません。"
     prism: [ConstantWriteNode]
   - id: open-class
     title: {en: Reopening built-in classes, ja: 組み込みのクラスを開く}

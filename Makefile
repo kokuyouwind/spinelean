@@ -71,6 +71,7 @@ check-diff: complex-more-check
 check-diff: string-encoding-check
 check-diff: byte-str-check
 check-diff: helper-check
+check-diff: builtin-keyword-check
 check-diff: unicode-norm-check
 .PHONY: check-static
 check-static: proofs
@@ -432,6 +433,11 @@ splat-check:
 .PHONY: helper-check
 helper-check:
 	$(CRUBY) harness/helper_check.rb
+
+# 組み込みのメソッドに渡すキーワード引数の書き換え（harness/source_rewrite_builtin_keywords.rb）の前後が同じに動くかの、ランダムな差分テスト
+.PHONY: builtin-keyword-check
+builtin-keyword-check:
+	$(CRUBY) harness/builtin_keyword_check.rb
 
 # ブロックと proc の引数の書き換え（harness/source_rewrite_procs.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: proc-check
