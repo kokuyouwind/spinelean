@@ -83,6 +83,9 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub
   左にずらすと Lean の構造体の書き方の決まりに外れ、`unexpected identifier; expected '}'` になる（中身が文字列かどうかは関係ない）。
   `{ st with` の直後で改行してフィールドをそろえるか、`St.mk env out heap frames` と書けば避けられる。
 
+ブロックの本体のような大きい式を `simp only` で書き換えると、`lake build` がその定理だけで何分もかかることがある。`simp only [...]` を
+`simp -implicitDefEqProofs only [...]` にすると、カーネルの検査が軽くなる（docs/decisions/2026-12-23-builtin-table-keys.md）。
+
 ### メソッドの呼び出し方で使う補題
 
 | 本体 | 補題 | 例 |

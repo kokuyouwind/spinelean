@@ -83,6 +83,8 @@ simp [rubym, Fib.Code.«fib», Fib.«fib», binop_int, lit_run h1, evalBinOp_sub
   If you indent it further left, the code breaks Lean's layout rule for structure syntax and you get `unexpected identifier; expected '}'`. This happens whether or not the content is a string.
   To avoid it, break the line right after `{ st with` and align the fields, or write `St.mk env out heap frames`.
 
+If you rewrite a large expression, such as a block body, with `simp only`, `lake build` can take minutes on that one theorem. Change `simp only [...]` to `simp -implicitDefEqProofs only [...]` to make the kernel check cheaper (docs/decisions/2026-12-23-builtin-table-keys.md, in Japanese).
+
 ### Lemmas to use for each calling pattern
 
 | Body | Lemma | Example |
