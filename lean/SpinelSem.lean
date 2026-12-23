@@ -1,3 +1,4 @@
+import SpinelSem.ArgvLemmas
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
 import SpinelSem.ArrEwiConsCarryLemmas

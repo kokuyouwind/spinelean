@@ -79,6 +79,7 @@ check-static: layout-check
 check-static: site
 check-static: spinel-cache-check
 check-static: local-ci-check
+check-static: ast-threads-check
 .PHONY: check-multi
 check-multi: harness
 check-multi: utf8-check
@@ -410,6 +411,11 @@ layout-check:
 .PHONY: spinel-cache-check
 spinel-cache-check:
 	$(CRUBY) harness/spinel_cache_check.rb
+
+# AST を読むところを複数のスレッドから同時に呼んでも、結果が変わらないか
+.PHONY: ast-threads-check
+ast-threads-check:
+	$(CRUBY) harness/ast_threads_check.rb
 
 # make local-ci が、make check の通った中身にだけ記録をつけるか（にせの make を使う）
 .PHONY: local-ci-check

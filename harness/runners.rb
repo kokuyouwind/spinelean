@@ -92,18 +92,26 @@ def run_spinel(src, build_dir, args: [], timeout: nil, spinel: SPINEL)
     dir = File.join(SPINEL_CACHE_DIR, spinel_cache_key(src, spinel))
     failed = spinel_cache_fill(dir, src, timeout, spinel) unless File.directory?(dir)
     return failed if failed
-
-    File.utime(nil, nil, dir) # 使った印（scripts/spinel-cache.sh の publish が、この make check で使ったものを選ぶ）
+  end
+  if dir && File.directory?(dir)
+    spinel_cache_mark_used(dir)
     fail_file = File.join(dir, "fail")
     return Result.new(stdout: "", status: -1, exc: File.read(fail_file, encoding: "UTF-8")) if File.exist?(fail_file)
 
     exe = File.join(dir, "exe")
-  else
+  else # キャッシュを使わないか、キャッシュに書き込めない
     exe = File.join(build_dir, File.basename(src, ".rb"))
     failed = spinel_compile(src, exe, timeout, spinel)
     return failed if failed
   end
   run([exe, *args], timeout:, mem: SPINEL_RUN_MEM, env: argv_env(args))
+end
+
+# 使った印（scripts/spinel-cache.sh の publish が、この make check で使ったものを選ぶ）。読むだけのキャッシュにはつけない
+def spinel_cache_mark_used(dir)
+  File.utime(nil, nil, dir)
+rescue SystemCallError
+  nil
 end
 
 # コンパイルして exe に置く。失敗したら（時間切れを含む）その Result、できたら nil
@@ -121,6 +129,7 @@ def spinel_compile(src, exe, timeout, spinel)
 end
 
 # キャッシュの dir を作る。やり直せば変わりうる失敗（時間切れなど）なら何も置かずにその Result を返す。
+# キャッシュに書き込めないときは、dir を作らずに nil を返す。
 # 同じプログラムを並べてコンパイルしてもぶつからないように、呼び出しごとに別の一時ディレクトリに作り、できあがったものを
 # rename で置く（先に置かれていたら捨てて、置かれているほうを使う）。実行ファイルは Spinel に直接書かせる: このプロセスが書き込みで
 # 開くと、ほかのスレッドが同時に起動した子プロセスがそれを引き継ぎ、実行が ETXTBSY で失敗することがある
@@ -133,7 +142,7 @@ def spinel_cache_fill(dir, src, timeout, spinel)
   File.write(File.join(tmp, "fail"), failed.exc) if failed
   File.rename(tmp, dir)
   nil
-rescue Errno::ENOTEMPTY, Errno::EEXIST
+rescue SystemCallError # 先に置かれていた（ENOTEMPTY など）か、書き込めない
   nil
 ensure
   FileUtils.rm_rf(tmp) if tmp

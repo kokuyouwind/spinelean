@@ -460,7 +460,20 @@ def restLean (m : MethodDef) : String :=
 def defaultsLean (m : MethodDef) : String :=
   if m.defaults.isEmpty then "" else s!"\n  defaults := [{", ".intercalate (m.defaults.map exprToLean)}]"
 
+/-- 最初の文の先頭に並ぶ初期化（`harness/ast.rb` の gvar_init）の中に、引数の列を置く文 `ARGV = []` があれば、その右辺を
+`args.map .str` にした Lean のソース（docs/decisions/2026-12-23-argv-theorems.md）。`ARGV = …` は Ruby のソースからは読まないので、
+定数 `ARGV` への代入はこの文だけ。 -/
+def argvExprToLean (args : String) : Expr → Option String
+  | .constSet "ARGV" (.arr []) => some s!"(.constSet \"ARGV\" (.arr ({args}.map .str)))"
+  | .seq a b => match argvExprToLean args a with
+    | some s => some s!"(.seq {s} {exprToLean b})"
+    | none => (argvExprToLean args b).map fun s => s!"(.seq {exprToLean a} {s})"
+  | _ => none
+
 def programToLean (modName srcPath : String) (p : Program) : Except String String := do
+  let mut usesArgv := false
+  -- `args` という名前のメソッドの定義を隠さない名前（Ruby の名前は ' を含まない）
+  let args := if p.any (fun | .defn m => m.name == "args" | _ => false) then "args'" else "args"
   let mut defs : Array String := #[]
   let mut codes : Array String := #[]
   let mut stmts : Array String := #[]
@@ -560,8 +573,23 @@ theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».bod
   simp only [{modName}.«{m.name}», «{m.name}», denote_unfold] <;> rfl
 "
       stmts := stmts.push s!".defn «{m.name}»"
-    | .expr e => stmts := stmts.push s!".expr {exprToLean e}"
+    | .expr e =>
+      match if usesArgv then none else argvExprToLean args e with
+      | some s =>
+        usesArgv := true
+        stmts := stmts.push s!".expr {s}"
+      | none => stmts := stmts.push s!".expr {exprToLean e}"
   let body := ",\n  ".intercalate stmts.toList
+  let programDef := if usesArgv then
+    s!"/-- `{srcPath}` のプログラム全体。`{args}` は、起動のときに渡した引数の列（`ARGV`）。 -/
+def programWith ({args} : List String) : Program := [
+  {body}]
+
+/-- `{srcPath}` を引数なしで起動したときのプログラム全体。 -/
+def program : Program := programWith []"
+    else s!"/-- `{srcPath}` のプログラム全体。 -/
+def program : Program := [
+  {body}]"
   pure s!"-- このファイルは生成物。手で編集しない（再生成: make ruby-lean-update）。
 -- 生成元: {srcPath}（Prism → harness/ast.rb → spinel-sem lean-src）
 import SpinelSem.RubyM
@@ -571,9 +599,7 @@ namespace SpinelSem.FromRuby.{modName}
 open SpinelSem
 
 {"\n".intercalate defs.toList}
-/-- `{srcPath}` のプログラム全体。 -/
-def program : Program := [
-  {body}]
+{programDef}
 
 end SpinelSem.FromRuby.{modName}
 
