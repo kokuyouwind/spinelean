@@ -46,6 +46,7 @@ theorem rescueLoop_caught {body : RubyM Value} {arms : List RescueArm} {hs : Lis
     (hov : (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow" = true) = False)
     (hh : pickM hs j c s = r) (hr : r.1 ≠ .error .retry) :
     rescueLoop body arms hs els he c (n + 1) st = r := by
+  have hov := overflow_perm_eq hov
   simp only [rescueLoop_succ, h, rescueExO, rescueO, hsel, hov, ite_false, hh]
   rcases r with ⟨e | v, s'⟩
   · cases e <;> first | rfl | exact absurd rfl hr
@@ -58,6 +59,7 @@ theorem rescueLoop_retry {body : RubyM Value} {arms : List RescueArm} {hs : List
     (hov : (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow" = true) = False)
     (hh : pickM hs j c s = (.error .retry, s')) :
     rescueLoop body arms hs els he c (n + 1) st = rescueLoop body arms hs els he c n s' := by
+  have hov := overflow_perm_eq hov
   simp only [rescueLoop_succ, h, rescueExO, rescueO, hsel, hov, ite_false, hh, retryO_retry]
 
 /-- どの節も捕まえなければ、その例外。 -/

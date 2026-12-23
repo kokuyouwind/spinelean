@@ -6,7 +6,7 @@ import SpinelSem.FloatMoreLemmas
 # tests/programs/float_more.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`FloatMore.Code.<メソッド名>`）と、
 それが評価器と一致すること（`FloatMore.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/FloatMore.lean` にある。
@@ -23,9 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FloatMore.program =
       { stdout := "1.0\n0.0\n0.75\n2.0\n3\nA\nB\nC\n3/4\n-5/2\n3602879701896397/36028797018963968\n1000000000000000000/1\n0\n1\nInfinity\n1\n1\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\n2.5\n2.5\n-2.5\n0\n0\ntrue\n0\n3.141592653589793\n3.141592653589793\nNaN\n3.14\n-3.14\n-0.0\n2.68\n2.6\n2.7\n-2.67\nArgumentError\nArgumentError\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

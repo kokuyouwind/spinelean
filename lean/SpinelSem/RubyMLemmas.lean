@@ -46,16 +46,16 @@ theorem fits_of_or {m : IntMode} {n : Int} (h : m = .cruby ∨ (0 ≤ n ∧ n �
 
 theorem check_of_fits {m : IntMode} {n : Int} (h : Fits m n) (op : String) : m.check op n = .ok (.int n) := by
   rcases h with h | ⟨h0, h1⟩
-  · subst h; rfl
+  · subst h; exact check_cruby op n
   · cases m
-    · rfl
+    · exact check_cruby op n
     · simp [IntMode.check, inInt64, h0, h1]
 
 theorem checkArgs_of_fits {m : IntMode} {n : Int} (h : Fits m n) (op : String) (args : List Int) :
     m.checkArgs op args n = .ok (.int n) := by
   cases m
-  · rfl
-  · show (if args.all inInt64 = true then _ else _) = _
+  · exact checkArgs_cruby op args n
+  · rw [checkArgs_spinel]
     split
     · exact check_of_fits h op
     · rfl

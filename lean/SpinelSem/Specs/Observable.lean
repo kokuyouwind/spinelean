@@ -8,7 +8,7 @@ import SpinelSem.HashEachRaiseLemmas
 # tests/programs/observable.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Observable.Code.<メソッド名>`）と、
 それが評価器と一致すること（`Observable.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Observable.lean` にある。
@@ -26,9 +26,7 @@ set_option maxHeartbeats 400000 in
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel Observable.program =
       { stdout := "0\n:update\n1\n2\n[[\"w1\", [\"test\", 123]], [\"w1\", [42]], [\"w2\", [42]], [\"w1\", []], [\"w2\", []]]\n\":update\"\n[\"w2\", [:cats]]\n3\n3\n[[\"w2\", [7]], [\"w1\", :deliver, 7]]\n:deliver\n2\nfalse\ntrue\n[[\"w2\", :deliver, 2], [\"w1\", :deliver, 2]]\n0\n10\n\"observer does not respond to `missing'\"\nfalse\n[\"price 12\", \"price 9\"]\nfalse\ntrue\ntrue\nfalse\nfalse\nnil\n2\nfalse\nfalse\n\"price 1\"\n20\n\"price 20\"\n1\n[[\"w3\", [1]], [1], [\"w3\", [2]]]\n[[:switch, [1]], [\"w4\", :deliver, 1]]\n\"can't add a new key into hash during iteration\"\n[[\"w5\", [1]]]\ntrue\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

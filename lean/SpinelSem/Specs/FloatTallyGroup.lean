@@ -6,7 +6,7 @@ import SpinelSem.TallyGroupLemmas
 # tests/programs/float_tally_group.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`FloatTallyGroup.Code.<メソッド名>`）と、
 それが評価器と一致すること（`FloatTallyGroup.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/FloatTallyGroup.lean` にある。
@@ -23,9 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FloatTallyGroup.program =
       { stdout := "{1.5 => 2, -0.0 => 3, 2.0 => 1}\n{0.0 => 2, NaN => 1}\n{}\n{3 => 2, 3.0 => 1}\n{-0.0 => [-0.0, 0.0], 1.0 => [1.0, 1.0]}\n{NaN => [NaN], 2.5 => [2.5]}\n{0.0 => [1.5, -2.0, 3.0, -0.5]}\n{-0.0 => [-1.0, 2.0], NaN => [NaN]}\n{1.0 => [1.2, 1.9], 2.0 => [2.5, 2.0], -1.0 => [-0.5]}\n2\n[0.0]\n1\n[-3.0, 4.0]\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

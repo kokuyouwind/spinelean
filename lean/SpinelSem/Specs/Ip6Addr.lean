@@ -13,7 +13,7 @@ import SpinelSem.Specs.Ip4Addr
 # tests/programs/ip6_addr.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output_cruby`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`Ip6Addr.Code.<メソッド名>`）と、
 それが評価器と一致すること（`Ip6Addr.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/Ip6Addr.lean` にある。
@@ -30,7 +30,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output_cruby :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram .cruby fuel Ip6Addr.program =
       { stdout := "\"2001:0db8:0000:0000:0000:0000:0000:0000\"\n32\ntrue\nfalse\n\"fe80:0000:0000:0000:0000:0000:0000:0000\"\ntrue\ntrue\nfalse\n\"0000:0000:0000:0000:0000:ffff:c0a8:0101\"\n96\n\"invalid address: 340282366920938463463374607431768211456\"\n\"invalid length\"\n", error := none } :=
-  program_output_of_run (F := 200) (by decide +kernel) (by simp)
+  program_output_of_run (F := 200) (by run_output) (by simp)
 
 -- Spinel モードでは意味論の対象外なので、全体の出力の定理は CRuby モードだけ（a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum）
 

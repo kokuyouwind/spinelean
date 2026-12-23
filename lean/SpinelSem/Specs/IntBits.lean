@@ -6,7 +6,7 @@ import SpinelSem.IntBitLemmas
 # tests/programs/int_bits.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`IntBits.Code.<メソッド名>`）と、
 それが評価器と一致すること（`IntBits.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/IntBits.lean` にある。
@@ -23,9 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel IntBits.program =
       { stdout := "0\n0\n6\n6\n0\n0\n0\n0\n0\n1\n0\n7\n7\n8\n0\n1\n0\n0\n3\n4\n7\n3\n40\n2\n1\n1\n0\n0\n6\n-1\n-7\n-8\n-1\n1\n1\n1\n4\n4\n-10\n-14\n-96\n-6\n0\n1\n1\n8\n6\n255\n249\n2040\n127\n1\n1\n0\n8\n0\n-250\n-250\n-2048\n-128\n0\n0\n1\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\n2\n20\n0\n48\n-3\n-4\n1\n7\n13\n[-9, 6]\n10\n6\nTypeError\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

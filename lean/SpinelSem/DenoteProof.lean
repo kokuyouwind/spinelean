@@ -288,7 +288,7 @@ theorem rescueO_congr {mode : IntMode} {arms : List RescueArm} {x x' : Outcome V
         obtain ⟨i, t⟩ := p
         rw [hsel] at h
         simp only at h ⊢
-        by_cases hsp : (mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" = true)
+        by_cases hsp : (c = "RangeError" ∧ m.startsWith "integer overflow" = true ∧ mode = .spinel)
         · simp only [hsp, and_self, ite_true]
         · simp only [hsp, ite_false] at h ⊢
           cases t with
@@ -309,7 +309,7 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
       | none => exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsel]
       | some p =>
         obtain ⟨i, t⟩ := p
-        by_cases hsp : (mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" = true)
+        by_cases hsp : (c = "RangeError" ∧ m.startsWith "integer overflow" = true ∧ mode = .spinel)
         · exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsp, and_self, ite_true]
         · cases t with
           | none =>
@@ -4099,7 +4099,8 @@ theorem denote_of_eval_aux : ∀ F,
         (fun s hc => ihr body arms hs els he s b bd k j i (by omega) (by omega) (by omega) hb hc) h
     refine ⟨fun e st b bd k j hk hj hb h => ?_, fun as st b bd k j hk hj hb h => ?_, ?_, ?_⟩
     · cases e with
-      | int _ | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ | sym _ | const _
+      | int _ => cases mode <;> rfl
+      | bool _ | nil | var _ | str _ | self | ivar _ | float _ _ | blockGiven | cvar _ | procLit _ _ _ _ | sym _ | const _
       | retry => rfl
       | cassign x e =>
         rw [eval_cassign] at h ⊢; rw [denote_cassign]
@@ -4355,7 +4356,7 @@ theorem eval_of_denote_open
     ∀ (e : Expr) (bd : Option Blk) (B : Nat → Option Blk), BlkEv B bd → ∀ (st : St),
       Conv (denote call e ⟨mode, j, bd⟩ st) →
       Eventually (fun F => eval mode ms F e st (B F) = denote call e ⟨mode, j, bd⟩ st)
-  | .int _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
+  | .int _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => by cases mode <;> rfl)
   | .bool _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .nil, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)
   | .var _, _, _, _, _, _ => Eventually.shift (Eventually.of fun _ => rfl)

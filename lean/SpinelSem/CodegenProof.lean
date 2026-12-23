@@ -276,7 +276,7 @@ theorem lits_evals (m : IntMode) (ms : Methods) (st : St) :
   | x :: l, h => .cons
     ⟨1, fun fuel hf => by
       obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
-      simp [eval, evalLit_of_chkM (h x (by simp)), liftE]⟩
+      simp [eval, chkM_some (h x (by simp))]⟩
     (lits_evals m ms st l (fun y hy => h y (by simp [hy])))
 
 /-- 生成したプログラム `def f ...; puts f(n, xs)` は、モードつきのモデルの値を出力して正常終了する。 -/

@@ -8,7 +8,7 @@ spinelean の Ruby ファイルについて、`lean/SpinelSem/Specs/<Module>.lea
 
 1. `bin/spinelean check FILE.rb` で、spinelean で読み込めて意味論の挙動が定まることを確かめる。
 2. `bin/spinelean add FILE.rb Module` で定理の対象に登録する。
-   - ファイル全体の出力定理（`program_output`）は、意味論の評価器で計算し、`decide +kernel` で自動証明される。
+   - ファイル全体の出力定理（`program_output`）は、意味論の評価器で計算し、`run_output`（カーネルの計算）で自動証明される。
    - 計算が重すぎると停止し、`--by-spec` の利用が案内される。
 3. 計算が重いプログラムには `bin/spinelean add FILE.rb Module --by-spec` を使う。全体の出力に関する主張（`ProgramOutput`）だけが生成され、証明は手動で書く。
    トップレベルが `def` と `puts f(リテラル, ...)` だけのプログラムなら、次の 2 つも自動で生成される。

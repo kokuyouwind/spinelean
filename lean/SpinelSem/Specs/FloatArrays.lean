@@ -5,7 +5,7 @@ import SpinelSem.FromRuby.FloatArrays
 # tests/programs/float_arrays.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`FloatArrays.Code.<メソッド名>`）と、
 それが評価器と一致すること（`FloatArrays.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/FloatArrays.lean` にある。
@@ -22,9 +22,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel FloatArrays.program =
       { stdout := "[3, 1.5]\n[-4, -0.5]\n[-4, 0.5]\n[9, 0.09999999999999995]\n[0, 5.0]\n[-1, Infinity]\n2:15.25\nZeroDivisionError: divided by 0\nZeroDivisionError: divided by 0\nFloatDomainError: NaN\nFloatDomainError: Infinity\nTypeError: String can't be coerced into Float\n[2.0, 1.5]\n[2.5, 1.5]\nTypeError: can't convert nil into Float\nTypeError: can't convert true into Float\n[1.5, 0]\n[-0.0, 0]\n[1.5, 0]\n[1.5, 3.141592653589793]\n[0.0, 3.141592653589793]\n[Infinity, 3.141592653589793]\n[3, 0]\n[-3, 0]\n[3, 0]\n[3, 3.141592653589793]\n[0, 0]\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

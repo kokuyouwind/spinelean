@@ -8,7 +8,7 @@ import SpinelSem.Specs.UniqRangeHash
 # tests/programs/group_mutating.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`GroupMutating.Code.<メソッド名>`）と、
 それが評価器と一致すること（`GroupMutating.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/GroupMutating.lean` にある。
@@ -25,9 +25,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel GroupMutating.program =
       { stdout := "{1 => [1], 2 => [2], 3 => [3]}\n[1, 2]\n{7 => [7]}\n{}\n[{1 => [1, 3], 0 => [8, 10, 80, 30]}, [1, 8, 3, 10, 80, 30]]\n[{0 => [20], 1 => [31]}, [20, 31]]\n[{\"a\" => [[1, \"a\"], [3, \"a\"]], \"b\" => [[2, \"b\"]], \"c\" => [[4, \"c\"]]}, [1, 2, 3, 4]]\n[{1 => [[\"x\", 1], [\"y\", 1]]}, [\"x\", \"y\"]]\n[{}, []]\n[{0 => [[1, 10], [3, 32]], 1 => [[2, 21]]}, {1 => 10, 2 => 21, 3 => 32}]\n[{0 => [[5, 0]]}, {5 => 0}]\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

@@ -7,7 +7,7 @@ import SpinelSem.EnumrFindIndexBreakLemmas
 # tests/programs/arr_hash_slice_cons_count_index_break.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ArrHashSliceConsCountIndexBreak.Code.<メソッド名>`）と、
 それが評価器と一致すること（`ArrHashSliceConsCountIndexBreak.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ArrHashSliceConsCountIndexBreak.lean` にある。
@@ -24,9 +24,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ArrHashSliceConsCountIndexBreak.program =
       { stdout := "4\n5\nnil\nnil\nnil\n2\n4\n0\n0\ntrue\n{1 => 5, 2 => 1, 3 => 7, 4 => 2, 5 => 9, 9 => 0}\nnil\ntrue\nfalse\nfalse\n2\n{1 => 5, 2 => 7, 3 => 2, 4 => 0}\nnil\n1\n0\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

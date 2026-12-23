@@ -153,7 +153,7 @@ theorem IExpr.evalL_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r 
     EvalsTo m ms st (e.toExpr rE) (.int v)
   | .lit n, v, _, hv => ⟨1, fun fuel hf => by
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
-    simp [IExpr.toExpr, eval, evalLit_of_chkM hv, liftE]⟩
+    simp [IExpr.toExpr, eval, chkM_some hv]⟩
   | .var x, v, hρ, hv => ⟨1, fun fuel hf => by
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [IExpr.denoteL, Option.some.injEq] at hv

@@ -7,7 +7,7 @@ import SpinelSem.Specs.UniqRangeHash
 # tests/programs/group_tally_enum.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`GroupTallyEnum.Code.<メソッド名>`）と、
 それが評価器と一致すること（`GroupTallyEnum.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/GroupTallyEnum.lean` にある。
@@ -24,9 +24,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel GroupTallyEnum.program =
       { stdout := "{0 => [5, 6], 1 => [7, 8], 2 => [9]}\n{}\n{0 => [1], 1 => [1], 2 => [1]}\n[{1 => [1, 3, 5], 0 => [2, 4]}, [1, 2, 3, 4, 5]]\n[{}, []]\n{3 => 1, 4 => 1, 5 => 1, 6 => 1}\n{}\n[{0 => [4, 6, 8], 1 => [5, 7, 9]}, 6]\n[{}, 0]\n{\"a\" => [[1, \"a\"], [3, \"a\"]], \"b\" => [[2, \"b\"]]}\n{2 => 2, 1 => 1}\n{1.5 => 1, -0.0 => 2}\n[{1 => [3, 5], 0 => [4]}, 3]\n[{1 => [-1], 0 => [0, 2]}, 3]\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

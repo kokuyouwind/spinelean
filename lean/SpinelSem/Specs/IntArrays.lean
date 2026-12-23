@@ -7,7 +7,7 @@ import SpinelSem.EnumPeekLemmas
 # tests/programs/int_arrays.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`IntArrays.Code.<メソッド名>`）と、
 それが評価器と一致すること（`IntArrays.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/IntArrays.lean` にある。
@@ -24,9 +24,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel IntArrays.program =
       { stdout := "[4, 3, 2, 1]\n[15, 15]\n[0]\n[10]\n30\nStandardError: out of domain\nArgumentError: invalid radix 1\nArgumentError: negative radix\n30\n[3, 1]\n[-4, 1]\n[-4, -1]\n[2, 2.0]\n[-3, 0.5]\n[9, 0.09999999999999995]\n17\nZeroDivisionError: divided by 0\nZeroDivisionError: divided by 0\nTypeError: String can't be coerced into Integer\n[2, 1]\n[2.5, 1.0]\nTypeError: can't convert nil into Float\n6\n6\n7\n12\n12\n0\n[6, 36]\nTypeError: not an integer\nTypeError: not an integer\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

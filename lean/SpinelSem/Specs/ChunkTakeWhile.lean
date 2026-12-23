@@ -8,7 +8,7 @@ import SpinelSem.Specs.DropWhile
 # tests/programs/chunk_take_while.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ChunkTakeWhile.Code.<メソッド名>`）と、
 それが評価器と一致すること（`ChunkTakeWhile.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ChunkTakeWhile.lean` にある。
@@ -25,9 +25,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ChunkTakeWhile.program =
       { stdout := "[[true, [2, 4]], [false, [1, 3, 5]]]\n[]\n[]\n[[1, 2, 5], [3, 4]]\n[]\n[[1, 2, 3]]\n[[1, 1], [2, 2]]\n[[true, [1, 3]]]\n[[5, 6]]\n[[1, 2, 4]]\n2\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

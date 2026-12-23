@@ -40,8 +40,8 @@ theorem check_of_chkM {m : IntMode} {n v : Int} (h : chkM m n = some v) (op : St
 theorem checkArgs_of_chkM {m : IntMode} {n v : Int} (h : chkM m n = some v) (op : String) (args : List Int) :
     m.checkArgs op args n = .ok (.int v) := by
   cases m
-  · exact check_of_chkM h op
-  · show (if args.all inInt64 = true then _ else _) = _
+  · exact (checkArgs_cruby op args n).trans ((check_cruby op n).symm.trans (check_of_chkM h op))
+  · rw [checkArgs_spinel]
     split
     · exact check_of_chkM h op
     · rw [chkM_some h]
@@ -98,7 +98,7 @@ theorem IExpr.eval_toExpr (m : IntMode) (ms : Methods) (st : St) (ρ : Env) (r :
     ∃ N, ∀ fuel, N ≤ fuel → eval m ms fuel (e.toExpr rE) st = (.ok (.int v), st)
   | .lit n, v, _, _, hv => ⟨1, fun fuel hf => by
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
-    simp [IExpr.toExpr, eval, evalLit_of_chkM hv, liftE]⟩
+    simp [IExpr.toExpr, eval, chkM_some hv]⟩
   | .var x, v, hρ, _, hv => ⟨1, fun fuel hf => by
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [IExpr.denoteM, Option.some.injEq] at hv
