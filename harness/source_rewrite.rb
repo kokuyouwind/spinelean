@@ -23,6 +23,17 @@ module SourceRewrite
   # 渡されなかったキーワード引数の印
   UNSET = ":#{PREFIX}unset".freeze
 
+  # 何も読み込まない CRuby の、トップレベルのクラスとモジュール（動いているプロセスに聞くと、読み込んだライブラリで変わる）
+  CORE_ERRORS = %i[ArgumentError ClosedQueueError EOFError EncodingError Exception FiberError FloatDomainError FrozenError IOError IndexError
+                   Interrupt KeyError LoadError LocalJumpError NameError NoMatchingPatternError NoMatchingPatternKeyError NoMemoryError NoMethodError
+                   NotImplementedError RangeError RegexpError RuntimeError ScriptError SecurityError SignalException StandardError StopIteration
+                   SyntaxError SystemCallError SystemExit SystemStackError ThreadError TypeError UncaughtThrowError ZeroDivisionError].freeze
+  CORE_NAMES = (CORE_ERRORS + %i[Array BasicObject Binding Class Comparable Complex ConditionVariable Data Dir Encoding Enumerable Enumerator Errno
+                                 FalseClass Fiber File FileTest Float GC Hash IO Integer Kernel Marshal MatchData Math Method Module Mutex NilClass
+                                 Numeric Object ObjectSpace Pathname Proc Process Queue Ractor Random Range Rational Refinement Regexp Ruby RubyVM Set
+                                 Signal SizedQueue String Struct Symbol Thread ThreadGroup Time TracePoint TrueClass UnboundMethod UnicodeNormalize
+                                 Warning ErrorHighlight DidYouMean SyntaxSuggest Gem StringIO]).freeze
+
   # 値を見て、呼ぶメソッドの名前を実行時に決めるもの
   DYNAMIC = %i[send __send__ public_send method public_method instance_method define_method alias_method enum_for to_enum instance_eval
                class_eval module_eval eval].freeze
@@ -142,6 +153,11 @@ module SourceRewrite
       return "#{new[0..-2]}#{"\n" * missing})".b if missing.positive? && new.end_with?(")")
 
       missing.positive? ? "(#{new}#{"\n" * missing})".b : new
+    end
+
+    # コメントを空白にした文面
+    def code
+      @code ||= Prism.parse(@src.dup.force_encoding(@enc)).comments.each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
     end
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
@@ -1103,7 +1119,13 @@ module SourceRewrite
     end
   end
 
-  PASSES = [ParameterPass, StatementPass, CallPass, OperandPass, KeywordPass].freeze
+end
+
+require_relative "source_rewrite_operators"
+require_relative "source_rewrite_libraries"
+
+module SourceRewrite
+  PASSES = [LibraryPass, ParameterPass, StatementPass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

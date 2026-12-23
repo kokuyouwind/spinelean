@@ -3532,6 +3532,10 @@ module SpinelAst
       end
       return throw_call(node, args) if name == "throw"
       return method_obj(node) if name == "method"
+      # harness/source_rewrite_libraries.rb が足した「ここから先は意味論の対象外」の印。`%` を含む名前はどのクラスも持たない
+      if name == "#{SourceRewrite::PREFIX}out_of_model" && args.size == 1 && args[0][:t] == "str"
+        return { t: "send", recv: { t: "nil" }, name: "%oom:#{args[0][:v]}", args: [] }
+      end
       # ファイルの中で定義していないメソッドをレシーバなしで呼ぶ形は読まない。意味論はこれを NoMethodError にするが、
       # CRuby では Kernel のメソッド（rand など）が動き、引数も括弧もない `foo` は NameError になり、
       # Spinel はコンパイルを断る。どれも意味論と食い違うので、spinelean の Ruby では呼ぶメソッドをファイルの中で定義する

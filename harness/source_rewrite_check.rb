@@ -24,6 +24,29 @@ OptionParser.new do |o|
   o.on("--sample N", Integer) { opts[:sample] = _1 }
 end.parse!
 
+# 書き換えが写している表（トップレベルの組み込みのクラス、ライブラリの定義にないメソッド）が、CRuby と一致するか
+def table_problems
+  loaded = Open3.capture2(RUBY, "-W0", "--disable-gems", "-e", "puts Object.constants.select { |c| Object.autoload?(c).nil? && Object.const_get(c).is_a?(Module) }")[0].split.map(&:to_sym)
+  out = ["CORE_NAMES にない組み込みのクラス: #{(loaded - SourceRewrite::CORE_NAMES).inspect}"] unless (loaded - SourceRewrite::CORE_NAMES).empty?
+  out ||= []
+  pass = SourceRewrite::LibraryPass
+  pass::MISSING.each do |lib, missing|
+    next if missing.nil?
+
+    real = Open3.capture2(RUBY, "-W0", "-r", lib, "-e", "puts #{pass::CLASS_OF[lib]}.instance_methods(false)")[0].split.map(&:to_sym)
+    real.reject! { |m| m.end_with?("!") } if lib == "ostruct"
+    left = real - missing - pass.source(lib)[1].keys
+    out << "#{lib} の定義にも MISSING にもないメソッド: #{left.inspect}" unless left.empty?
+  end
+  out
+end
+
+tables = table_problems
+unless tables.empty?
+  puts tables
+  abort "source-rewrite-check: 書き換えの表が CRuby と一致しません"
+end
+
 files = ARGV.dup
 if files.empty?
   dirs = [File.join(ROOT_DIR, "tests/programs")]
@@ -42,6 +65,15 @@ def run(dir, path, src)
   [out, st.exitstatus || st.termsig, err.lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
 end
 
+# 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地を出し、そこまでは同じか
+def outside?(a, b)
+  return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
+
+  la, lb = a[0].lines, b[0].lines
+  i = lb.each_index.find { |k| lb[k] != la[k] }
+  !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x\h{16}/)
+end
+
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
 def check(dir, f, skip)
   src = File.read(f)
@@ -54,6 +86,7 @@ def check(dir, f, skip)
   a = run(dir, f, src)
   b = run(dir, f, new)
   return [true, true, false, nil] if a && a == b
+  return [true, true, true, nil] if a && b && outside?(a, b)
   return [true, true, true, nil] if a.nil? || a != run(dir, f, src)
 
   al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
