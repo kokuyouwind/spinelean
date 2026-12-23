@@ -1,7 +1,4 @@
-spinelean: tests/spinelean/module_comparable.rb は spinelean の Ruby の外です（6 か所）
-  4 行目: モジュールの関数（`def self.f`）ではインスタンス変数を使えません
-       4 |   def self.area(w)
-         → 引数か定数で渡してください
+spinelean: tests/spinelean/module_comparable.rb は spinelean の Ruby の外です（5 か所）
   7 行目: モジュールの関数に `new` という名前は使えません
        7 |   def self.new
          → 別の名前にしてください
