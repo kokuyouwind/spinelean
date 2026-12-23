@@ -78,3 +78,11 @@ Array・Set・Hash のキー（`refKey`）を、ほかの Hash の組の列で�
 tests/programs に `array_hash_keys.rb`（メモ化・リテラル・比較・merge・tally・group_by・uniq・集合の演算）、
 `array_key_mutated.rb`（キーにした後で書き換えた Array）、`set_key_hash_eq.rb`（Set のキーの `==`・`merge`）、`time_to_r.rb` を
 足した。どれも CRuby・Spinel・意味論で一致する。
+
+`array_key_mutated.rb` の Hash には、先に別のキーを9個入れておく（2026-12-24）。CRuby は組が8個までの Hash（`ar_table`）では、
+覚えた `hash` の下位1バイトだけを比べてから `eql?` を呼ぶ。書き換えた後の中身の `hash` とその1バイトが偶然同じだと、見つからないはずの
+キーが見つかる（6,000 回のうち 23 回。1/256 とほぼ同じ）。組が9個以上なら `hash` の全部を比べるので、同じ条件の 6,000 回で
+答えは1通りだった。意味論の「`hash` はぶつからないとする」は、小さい Hash では 1/256 で外れる前提になる。
+`hash_key_hash.rb` も同じ理由で 6,000 回に 28 回ずれていたので、キーを書き換える前に組を9個以上にした。
+`Array#hash`・`Hash#hash`・`Set#hash` をいつも 0 にして tests/programs の 882 本を流すと、出力が変わるのは、この2本と、
+中身の番地を出す3本（`freeze_object.rb`・`inspect_point.rb`・`user_inspect.rb`）だけだった。

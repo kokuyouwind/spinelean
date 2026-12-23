@@ -34,13 +34,13 @@ theorem even_odd_exclusive (n : Int) : (n % 2 == 0) = !(n % 2 == 1) := by
 
 /-- 印字できる ASCII の文字の `chr`。 -/
 theorem evalSend_chr {n : Nat} (h0 : 32 ≤ n) (h1 : n < 127) :
-    evalSend m (.int n) "chr" [] = .ok (.str (String.singleton (Char.ofNat n))) := by
+    evalSend m (.int n) "%chr" [] = .ok (.str (String.singleton (Char.ofNat n))) := by
   have hs : chrShown n = true := by simp [chrShown]; omega
   simp [evalSend, intChr, hs, show (n : Int) < 128 by omega]
 
 /-- 0〜255 の外の `chr` は RangeError。 -/
 theorem evalSend_chr_range {n : Int} (h : n < 0 ∨ 256 ≤ n) :
-    evalSend m (.int n) "chr" [] = .error (.exc "RangeError" s!"{n} out of char range") := by
+    evalSend m (.int n) "%chr" [] = .error (.exc "RangeError" s!"{n} out of char range") := by
   have h1 : ¬(0 ≤ n ∧ n < 128) := by omega
   have h2 : ¬(0 ≤ n ∧ n < 256) := by omega
   simp only [evalSend, intChr, h1, h2, ite_false]

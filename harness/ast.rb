@@ -77,7 +77,7 @@ module SpinelAst
              digits divmod coerce gcd lcm gcdlcm
              rect rectangular polar
              dump dedup encode encode! scrub scrub! valid_encoding? grapheme_clusters append_as_bytes unpack unpack1 encoding b force_encoding
-             unicode_normalize unicode_normalize! unicode_normalized?
+             setbyte unicode_normalize unicode_normalize! unicode_normalized?
              ascii_compatible? dummy?
              match source options casefold? fixed_encoding? names named_captures pre_match post_match captures timeout
              offset byteoffset bytebegin byteend match_length string regexp
@@ -301,7 +301,7 @@ module SpinelAst
   # 開いてメソッドを足せる組み込みのクラスと、意味論が組み込みとして扱うメソッドの名前（Eval.lean の
   # openableClasses・builtinMethodNames と同じ。この名前のメソッドは足せない）
   OPEN_CLASSES = {
-    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs chr times upto downto step succ pred +@ ~
+    "Integer" => %w[initialize to_s to_f floor ceil round truncate inspect even? odd? zero? abs times upto downto step succ pred +@ ~
                    positive? negative? nonzero? integer? finite? infinite? div modulo remainder ceildiv
                    & | ^ << >> [] bit_length allbits? anybits? nobits?
                    magnitude next ord to_i to_int numerator real conj conjugate denominator imag imaginary real? angle arg phase
@@ -319,7 +319,7 @@ module SpinelAst
                    rpartition scan strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix!
                    delete! tr! tr_s! sub! gsub! reverse! succ! next! slice! each_byte each_codepoint each_line
                    dump dedup encode scrub valid_encoding? []= append_as_bytes encode! scrub! grapheme_clusters
-                   each_grapheme_cluster match unpack unpack1 to_r to_c b force_encoding encoding
+                   each_grapheme_cluster match unpack unpack1 to_r to_c b force_encoding encoding setbyte
                    unicode_normalize unicode_normalize! unicode_normalized?]
   }.freeze
   # 意味論が組み込みの値に持つメソッドの名前の全部: レシーバつきの呼び出しとして読む名前（下の call の最後の分かれ目と block_call）と、
@@ -2792,7 +2792,7 @@ module SpinelAst
     when Prism::RetryNode then retry_node(node)
     when Prism::BreakNode then jump_node(node, "break")
     when Prism::ReturnNode then return_node(node)
-    when Prism::StringNode then { t: "str", v: string_value(node) }
+    when Prism::StringNode then string_literal(node)
     when Prism::InterpolatedStringNode
       # 並べたリテラル `"a" "b"` は、1つのリテラル
       return { t: "str", v: node.parts.map { string_value(_1) }.join } if node.parts.all?(Prism::StringNode)
@@ -2900,9 +2900,29 @@ module SpinelAst
     end
     # `r.to_s.encoding`: r が String か、`to_s` が US-ASCII になる組み込みの値のとき
     return conv_call("%to_s_encoding", expr(node.receiver.receiver)) if kind == :to_s
-    name = { t: "str", v: { u: "UTF-8", a: "US-ASCII", b: "ASCII-8BIT" }.fetch(kind) }
+    # `xs.join.encoding`: 空なら（配列が空かもしれないので）ふつうの呼び出し
+    if kind == :join
+      x = { t: "var", name: "%enc#{@enc_tmp += 1}" }
+      return { t: "if", cond: { t: "send", recv: { t: "assign", name: x[:name], value: expr(node.receiver) }, name: "empty?", args: [] },
+               then: { t: "send", recv: x, name: "encoding", args: [] }, else: conv_call("%string_encoding", { t: "str", v: "UTF-8" }, x) }
+    end
+    name = { t: "str", v: { u: "UTF-8", a: "US-ASCII", b: "ASCII-8BIT", chr: "US-ASCII" }.fetch(kind) }
     return conv_call("%string_encoding", name, expr(node.receiver)) if @enc_info.string?(node.receiver)
     encoding_guard(node, "String") { |x| conv_call("%string_encoding", name, x) }
+  end
+
+  # `s.append_as_bytes(...)`・`s.setbyte(i, b)`・`s << 233`: s が UTF-8 の String だと作り方から言い切れるときは、そのことを添えた
+  # `s.%utf8("append_as_bytes", ...)` に読む。ASCII だけの中身では、UTF-8 と、US-ASCII（`1.to_s`）・ASCII-8BIT（`String.new`）の
+  # どれかで結果が変わるのに、意味論の String はそれを区別しないため（docs/decisions/2026-12-24-byte-literals.md）
+  def utf8_write(node)
+    return if @enc_root.nil? || node.safe_navigation? || @safe_recv.key?(node.receiver) || @class_methods.include?(node.name.to_s)
+    args = node.arguments&.arguments || []
+    return if args.empty? || args.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || node.block
+    @enc_info ||= StringEncoding.new(@enc_root)
+    return unless @enc_info.of(node.receiver) == :u && @enc_info.string?(node.receiver)
+    # 128 未満の Integer のリテラルと String を足す `<<` は、ふつうに読んでも同じ
+    return if node.name == :<< && !(args[0].is_a?(Prism::IntegerNode) ? args[0].value >= 128 : @enc_info.number?(args[0]))
+    { t: "send", recv: expr(node.receiver), name: "%utf8", args: [{ t: "str", v: node.name.to_s }, *args.map { expr(_1) }] }
   end
 
   # `x.is_a?(cls) ? (ブロックの値) : x.encoding`。x は1回だけ評価する
@@ -3120,6 +3140,15 @@ module SpinelAst
     int, frac, exp = m[2], m[3] || "", (m[4] || "0").to_i
     lit = { t: "float", m: (int + frac).to_i.to_s, e: (exp - frac.size).to_s }
     m[1] == "-" ? { t: "neg", arg: lit } : lit
+  end
+
+  # 文字列のリテラル。UTF-8 として正しくないバイト列（`"\xff"` など）は、バイトを並べた `nil.%conv("%bytes", 255)` に読む
+  # （新しいバイト列の String を作る。docs/decisions/2026-12-24-byte-literals.md）
+  def string_literal(node)
+    str = node.unescaped.b.force_encoding(Encoding::UTF_8)
+    return { t: "str", v: str } if str.valid_encoding?
+    raise Unsupported, "string literal in a source whose encoding is not UTF-8 (#{loc(node)})" unless node.unescaped.encoding == Encoding::UTF_8
+    conv_call("%bytes", *str.bytes.map { { t: "int", v: _1.to_s } })
   end
 
   # 意味論が扱う文字列は正しい UTF-8 の文字列だけ（docs/decisions/2026-12-17-utf8-strings.md）。
@@ -3817,6 +3846,9 @@ module SpinelAst
       return is_a_node(node)
     end
     if node.receiver && %i[encoding external_encoding].include?(node.name) && !node.arguments && (r = encoding_call(node))
+      return r
+    end
+    if node.receiver && %i[append_as_bytes setbyte <<].include?(node.name) && (r = utf8_write(node))
       return r
     end
     if (r = encoding_name_args(node))

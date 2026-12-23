@@ -35,9 +35,9 @@ require_relative "fresh_strings"
 #   RootInitPass   いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
 #   ModulePass     モジュールの中の include・attr_reader、extend、module_function、private
 #   SelfStatePass  クラス・モジュール自身のインスタンス変数
-#   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、`merge(k: v)`、Array.new
+#   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、Array.new
 #   InitPass       ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
-#   HelperPass     `fetch`・`merge` のブロック、`clone`、`lines(chomp: true)`、`round(half: :even)`、`Hash[xs]` など（同上）
+#   HelperPass     `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（同上）
 #   CasePass       `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
 #   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
 #   RestPass       ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
@@ -456,8 +456,6 @@ module SourceRewrite
   # レシーバとブロックだけで決まるメソッドと、演算子の名前を Symbol で渡すメソッド
   class CallPass < Pass
     BINARY = %i[+ - * / % ** & | ^ << >> < <= > >= == != <=>].freeze
-    # 引数の最後の Hash を、キーワード引数でなく普通の引数として受け取る組み込みのメソッド
-    POSITIONAL = %i[merge merge! update push append unshift prepend p puts insert include? member? delete index].freeze
 
     private
 
@@ -541,7 +539,7 @@ module SourceRewrite
       operator_call(n) unless @src.match?(/\.args\b/n)
     end
 
-    # `xs.inject(:+)`・`xs.inject(&:+)` を `xs.inject { |a, b| a + b }` に、`x.send(:+, y)` を `(x + y)` に、`h.merge(k: v)` を `h.merge({k: v})` に
+    # `xs.inject(:+)`・`xs.inject(&:+)` を `xs.inject { |a, b| a + b }` に、`x.send(:+, y)` を `(x + y)` に
     def operator_call(n)
       as = n.arguments&.arguments || []
       case n.name
@@ -557,14 +555,6 @@ module SourceRewrite
       when :send, :__send__, :public_send
         op = operator(as[0]) if as.size == 2 && n.block.nil? && !as[1].is_a?(Prism::SplatNode) && !as[1].is_a?(Prism::KeywordHashNode)
         @edits[n] = -> { "((#{text(n.receiver)}) #{op} (#{text(as[1])}))" } if op && n.receiver && !n.safe_navigation? && !heredocs_in?(n)
-      when *POSITIONAL
-        kh = as.last
-        # SizedQueue#push は timeout: を受け取る
-        return if @src.include?("Queue")
-        return unless kh.is_a?(Prism::KeywordHashNode) && kh.elements.all?(Prism::AssocNode) && !heredocs_in?(kh) && !repeated_keys?(kh.elements)
-        return if %i[p puts].include?(n.name) != n.receiver.nil? || (n.opening_loc.nil? && as.size == 1)
-
-        @edits[kh] = -> { "{#{render(kh.location.start_offset, kh.location.end_offset, kh.elements)}}" }
       end
     end
 
@@ -1272,9 +1262,11 @@ require_relative "source_rewrite_procs"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_values"
+require_relative "source_rewrite_builtin_keywords"
+require_relative "source_rewrite_struct_keywords"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

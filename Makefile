@@ -68,8 +68,10 @@ check-diff: argv-check
 check-diff: input-check
 check-diff: complex-more-check
 check-diff: string-encoding-check
+check-diff: byte-str-check
 check-diff: helper-check
 check-diff: body-check
+check-diff: builtin-keyword-check
 check-diff: unicode-norm-check
 .PHONY: check-static
 check-static: proofs
@@ -260,6 +262,13 @@ string-encoding-check: $(LEAN_DEP)
 	$(CRUBY) -W0 harness/string_encoding_check.rb --analysis --seed 1 --count 2000
 	$(CRUBY) harness/string_encoding_check.rb --seed 1 --count 40
 
+# バイト列の String（正しくない UTF-8 のリテラル・ASCII-8BIT）のメソッドのランダムな差分テスト（固定シードの軽い版。Spinel と違う形は
+# --cruby-only で CRuby とだけ比べる。docs/decisions/2026-12-24-byte-literals.md）
+.PHONY: byte-str-check
+byte-str-check: $(LEAN_DEP)
+	$(CRUBY) harness/byte_str_check.rb --seed 1 --count 300
+	$(CRUBY) harness/byte_str_check.rb --seed 1 --count 300 --cruby-only
+
 # 正規化と書記素のランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-22-unicode-normalize.md）
 .PHONY: unicode-norm-check
 unicode-norm-check: $(LEAN_DEP)
@@ -423,6 +432,11 @@ helper-check:
 .PHONY: body-check
 body-check: $(LEAN_DEP)
 	$(CRUBY) harness/body_check.rb
+
+# 組み込みのメソッドに渡すキーワード引数の書き換え（harness/source_rewrite_builtin_keywords.rb）の前後が同じに動くかの、ランダムな差分テスト
+.PHONY: builtin-keyword-check
+builtin-keyword-check:
+	$(CRUBY) harness/builtin_keyword_check.rb
 
 # ブロックと proc の引数の書き換え（harness/source_rewrite_procs.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: proc-check

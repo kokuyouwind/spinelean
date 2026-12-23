@@ -152,12 +152,6 @@ module SourceRewrite
       merge!: ["h, os", "h.merge!({}); __sr_merge_all(h, os) { |k, a, b| yield(k, a, b) }", %i[merge!], %i[merge_all]],
       merge: ["h, os", "__sr_merge_all(h.merge({}), os) { |k, a, b| yield(k, a, b) }", %i[merge], %i[merge_all]],
       product: ["r, ps", "ps.each { |x| yield(x) }; r", %i[each]],
-      lines: ["s", "s.lines.map { |l| l.end_with?(\"\\n\") ? l.chomp : l }", %i[lines map end_with? chomp]],
-      each_line: ["s", "s.is_a?(String) ? __sr_lines(s).each { |l| yield(l) } : __sr_out_of_model(\"each_line(chomp: true) of a value other than a String\"); s", %i[each], %i[lines]],
-      round_even: ["x", "f = x.floor; x - f == 0.5 ? (f.even? ? f : f + 1) : x.round", %i[floor - == even? + round]],
-      round_down: ["x", "f = x.floor; x - f == 0.5 ? (x > 0 ? f : f + 1) : x.round", %i[floor - == > + round]],
-      clone: ["x", "x.frozen? ? x.dup.freeze : x.dup", %i[frozen? dup freeze]],
-      unfrozen: ["x", '(x.nil? || x == true || x == false || x.is_a?(Symbol) || x.is_a?(Numeric)) && raise(ArgumentError, "can\'t unfreeze #{x.class}"); x.dup', %i[nil? == class dup]],
       hash_of: ["x", <<~'RUBY', %i[merge each_with_index size [] []= raise class inspect]],
         if x.is_a?(Hash); {}.merge(x)
         elsif x.is_a?(Array); h = {}
@@ -174,12 +168,7 @@ module SourceRewrite
         while y < x; x = y; y = (x + n / x) / 2; end
         x
       RUBY
-      Rational: ["x", "Rational(x); rescue ArgumentError, TypeError, ZeroDivisionError; nil", %i[]],
-      Complex: ["x", "Complex(x); rescue ArgumentError, TypeError; nil", %i[]]
     }.freeze
-    # キーワード引数を持たず、`k: v` をまとめた Hash を最後の引数にするメソッド
-    TAKES_VALUES = %i[push append unshift prepend insert include? member? index rindex find_index delete count].freeze
-    CLONED = /\b(?:initialize_clone|initialize_dup|singleton_class|define_singleton_method|singleton_methods|extend|instance_eval|class_eval|allocate|Class\.new|Module\.new|ObjectSpace|OpenStruct|\w*Queue)\b|\bclass\s*<<\s*(?!self\b)/n
 
     private
 
@@ -234,11 +223,11 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       kh = as.last if as.last.is_a?(Prism::KeywordHashNode)
       block = n.block.is_a?(Prism::BlockNode)
-      return kernel_call(n, as, kh) if n.receiver.nil?
+      return kernel_call(n, as) if n.receiver.nil?
       return output_call(n, as) if stream?(n.receiver)
       return constant_call(n, as, kh) if n.receiver.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(n.receiver.name)
       return if n.receiver.slice == "ENV"
-      return keyword_call(n, as, kh) if kh
+      return if kh
       return if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
       case n.name
@@ -247,7 +236,6 @@ module SourceRewrite
         use(n, n.name) { "#{PREFIX}#{n.name}(#{text(n.receiver)}, [#{as.map { |a| text(a) }.join(", ")}]) #{text(n.block)}" } if block && !as.empty? && !hashed? && merge_block?(n)
       when :product
         use(n, :product) { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{PREFIX}product(#{t}, #{t}.product(#{as.map { |a| text(a) }.join(", ")})) #{text(n.block)})" } if block
-      when :clone then clone_call(n, nil) if as.empty? && n.block.nil?
       when :each_pair
         # Hash の each_pair は each の別の名前。Enumerator の inspect だけが違うので、すぐ次のメソッドを呼ぶ形だけ
         up = @parent[n]
@@ -268,61 +256,7 @@ module SourceRewrite
       descendants(n.block).any? { |x| x.is_a?(Prism::CallNode) && x.receiver.is_a?(Prism::LocalVariableReadNode) && keys.include?(x.receiver.name) }
     end
 
-    def clone_call(n, freeze)
-      return if code.match?(CLONED) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && !d.receiver.nil? && !d.receiver.is_a?(Prism::SelfNode) }
-
-      return @edits[n] = -> { "((#{text(n.receiver)}).dup.freeze)" } if freeze && usable?(:clone, :clone)
-
-      use(n, freeze.nil? ? :clone : :unfrozen) { "#{PREFIX}#{freeze.nil? ? "clone" : "unfrozen"}(#{text(n.receiver)})" }
-    end
-
-    # 値の決まったキーワード引数 { 名前 => ノード }（ほかの形なら nil）
-    def options(kh)
-      return nil unless kh.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && constant?(e.value) } && !repeated_keys?(kh.elements)
-
-      kh.elements.to_h { |e| [e.key.unescaped, e.value] }
-    end
-
-    def keyword_call(n, as, kh)
-      return @edits[kh] = -> { "{#{pairs_text(kh.elements)}}" } if TAKES_VALUES.include?(n.name) && !code.match?(/Queue\b/n) && !@named.include?(n.name) && kh.elements.all?(Prism::AssocNode) && !repeated_keys?(kh.elements)
-
-      opts = options(kh) or return
-      if n.name == :round && as.size == 2 && opts.keys == ["half"] && as[0].is_a?(Prism::IntegerNode) && !as[0].value.zero? && !@named.include?(:round)
-        v = opts["half"]
-        @edits[n] = -> { "((#{text(n.receiver)}).round(#{text(as[0])}))" } if v.is_a?(Prism::NilNode) || (v.is_a?(Prism::SymbolNode) && v.unescaped == "up")
-        return
-      end
-      # `round(0, half: m)` は `round(half: m)` と同じ
-      return unless as.size == 1 || (as.size == 2 && n.name == :round && as[0].is_a?(Prism::IntegerNode) && as[0].value.zero?)
-
-      key, v = opts.first
-      return if opts.size != 1
-
-      case [n.name, key]
-      when [:lines, "chomp"], [:each_line, "chomp"]
-        return if (n.name == :each_line) != n.block.is_a?(Prism::BlockNode) || (n.name == :lines && n.block) || !v.is_a?(Prism::TrueNode)
-
-        use(n, n.name) { "#{PREFIX}#{n.name}(#{text(n.receiver)})#{" #{text(n.block)}" if n.block}" }
-      when [:named_captures, "symbolize_names"]
-        return if n.block || @named.include?(n.name)
-
-        @edits[n] = -> { "((#{text(n.receiver)}).named_captures#{".transform_keys(&:to_sym)" if v.is_a?(Prism::TrueNode)})" } if v.is_a?(Prism::TrueNode) || v.is_a?(Prism::FalseNode) || v.is_a?(Prism::NilNode)
-      when [:round, "half"]
-        mode = v.is_a?(Prism::NilNode) ? "up" : (v.unescaped if v.is_a?(Prism::SymbolNode))
-        return if n.block
-
-        case mode
-        when "up" then @edits[n] = -> { "((#{text(n.receiver)}).round)" } unless @named.include?(:round)
-        when "even", "down" then use(n, :"round_#{mode}") { "#{PREFIX}round_#{mode}(#{text(n.receiver)})" }
-        end
-      when [:clone, "freeze"]
-        return clone_call(n, nil) if v.is_a?(Prism::NilNode)
-
-        clone_call(n, v.is_a?(Prism::TrueNode)) if v.is_a?(Prism::TrueNode) || v.is_a?(Prism::FalseNode)
-      end
-    end
-
-    def kernel_call(n, as, kh)
+    def kernel_call(n, as)
       case n.name
       when :fail
         # `raise` の別の名前
@@ -336,9 +270,6 @@ module SourceRewrite
         up = @parent[up] while up.is_a?(Prism::ArgumentsNode) || up.is_a?(Prism::StatementsNode) || up.is_a?(Prism::ReturnNode)
         guard = up.is_a?(Prism::UnlessNode) || up.is_a?(Prism::IfNode) ? up.predicate.slice : nil
         @edits[n] = -> { "#{PREFIX}out_of_model(\"#{n.name} of a method in this file\")" } if guard&.match?(/\bblock_given\?|\A!?\w+(?:\.nil\?)?\z/) && as.none? { |a| a.is_a?(Prism::SplatNode) } && !@named.include?(n.name)
-      when :Rational, :Complex
-        opts = kh && options(kh)
-        use(n, n.name) { "#{PREFIX}#{n.name}(#{text(as[0])})" } if opts && as.size == 2 && !as[0].is_a?(Prism::SplatNode) && opts.keys == ["exception"] && opts["exception"].is_a?(Prism::FalseNode)
       end
     end
 
@@ -385,8 +316,6 @@ module SourceRewrite
         elsif as.size == 1 then use(n, :hash_of) { "#{PREFIX}hash_of(#{text(as[0])})" }
         elsif as.size.even? then @edits[n] = -> { "({#{as.each_slice(2).map { |k, v| "#{text(k)} => #{text(v)}" }.join(", ")}})" }
         end
-      elsif name == :String && n.name == :new && !core_defs.include?(:initialize) && !code.match?(/\bprepend\b/n) && n.block.nil? && kh && as.size <= 2 && options(kh)&.keys == ["capacity"] && options(kh)["capacity"].is_a?(Prism::IntegerNode)
-        @edits[n] = -> { as.size == 1 ? "String.new" : "String.new(#{text(as[0])})" }
       elsif name == :Integer && n.name == :sqrt && as.size == 1 && kh.nil? && n.block.nil? && !as[0].is_a?(Prism::SplatNode)
         use(n, :isqrt) { "#{PREFIX}isqrt(#{text(as[0])})" }
       elsif name == :Array && n.name == :new && n.block.nil? && kh.nil? && as.size == 2 && as.none? { |a| a.is_a?(Prism::SplatNode) } && !read_only?(as[1]) && !as[1].is_a?(Prism::ConstantReadNode)

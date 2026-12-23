@@ -59,12 +59,14 @@ tests/programs/aseq_map_exc.rb AseqMapExc
 tests/programs/aseq_self.rb AseqSelf
 tests/programs/aseq_slice_cons_wi_rev.rb AseqSliceConsWiRev
 tests/programs/bag.rb Bag
+tests/programs/bankers_round.rb BankersRound
 tests/programs/bignum_limbs.rb BignumLimbs
 tests/programs/binary_search.rb BinarySearch
 tests/programs/blank_values.rb BlankValues output-by-spec
 tests/programs/block_default_total.rb BlockDefaultTotal
 tests/programs/block_return_search.rb BlockReturnSearch
 tests/programs/block_tools.rb BlockTools
+tests/programs/byte_rebuild.rb ByteRebuild
 tests/programs/byte_truncate.rb ByteTruncate
 tests/programs/calendar.rb Calendar
 tests/programs/chunk_each.rb ChunkEach
