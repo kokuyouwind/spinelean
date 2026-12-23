@@ -286,6 +286,7 @@ tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/point_memo.rb PointMemo
 tests/programs/prime.rb Prime
+tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard
 tests/programs/range_all_none_break.rb RangeAllNoneBreak
 tests/programs/range_arr_ewo_hash_memo.rb RangeArrEwoHashMemo

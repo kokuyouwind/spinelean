@@ -193,8 +193,8 @@ chapters:
         可変長引数 `*r`、ブロックの引数 `&blk`（[s:blocks]）の順です。本体には `begin` と同じく `rescue`・`else`・`ensure` の節を書けます
         （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。
     notes:
-    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Required parameters after `*r` are moved before it in the same way. `def obj.m` is not read.
-      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。`*r` の後ろの必須の引数も、同じように前に移して読みます。`def obj.m` は読みません。
+    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Required parameters after optional ones or `*r`, and destructuring parameters `(a, b)`, become assignments at the start of the body. `def obj.m` is not read.
+      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。既定値や `*r` の後ろの必須の引数と、分解する引数 `(a, b)` は、本体の先頭の代入に直して読みます。`def obj.m` は読みません。
     - en: A top-level method may not be named like a method of `Object`, `Kernel` or `main`, nor like a name Ruby asks values for implicitly.
       ja: トップレベルのメソッドには、`Object`・`Kernel`・`main` のメソッドの名前と、Ruby が値に暗黙に問い合わせる名前をつけられません。
     prism: [DefNode, RequiredParameterNode, RestParameterNode]
@@ -607,7 +607,7 @@ chapters:
         A block passed to a method with a receiver is [e:sendBlock]; to a top-level method, [e:callBlock]. The block is not a
         value: it runs in the caller's variables, with its parameters and block-local variables restored afterwards.
         A parameter `(k, v)` destructures an array. Optional parameters, `*r`, required parameters after `*r`, nested destructuring,
-        `&b` and block-local variables are rewritten before reading: the block takes only required parameters and fills the others
+        keyword parameters, `&b` and block-local variables are rewritten before reading: the block takes only required parameters and fills the others
         in at the start of its body. `loop { }` and `for x in c` are read as block calls. Inside a method,
         `yield(args)` is [e:yield] and `block_given?` is [e:blockGiven]. A Proc is made by [e:procLit] from `proc`, `lambda`,
         `Proc.new` or `->`; it captures the variables its body refers to as shared cells. Passing a Proc with `&p` is
@@ -616,7 +616,7 @@ chapters:
       ja: >-
         レシーバつきのメソッドに渡すブロックは [e:sendBlock]、トップレベルのメソッドに渡すブロックは [e:callBlock] です。ブロックは値では
         なく、呼んだ側の変数の中で動き、引数とブロックの中だけの変数は後で元に戻します。引数 `(k, v)` は配列を分解します。
-        既定値つきの引数・`*r`・`*r` の後ろの引数・入れ子の分解・`&b`・ブロックの中だけの変数は、読む前に、必須の引数だけを受け取って
+        既定値つきの引数・`*r`・`*r` の後ろの引数・入れ子の分解・キーワード引数・`&b`・ブロックの中だけの変数は、読む前に、必須の引数だけを受け取って
         本体の先頭でほかの引数を決める形に書き換えます。
         `loop { }` と `for x in c` はブロックつきの呼び出しとして読みます。メソッドの中の `yield(args)` は [e:yield]、`block_given?` は
         [e:blockGiven] です。Proc は `proc`・`lambda`・`Proc.new`・`->` から [e:procLit] が作り、本体が参照する変数を共有のセルとしてとらえ
@@ -638,9 +638,12 @@ chapters:
       f = ->(x) { x + 1 }
     - |-
       [[1, 2], [3]].each { |a, b = 0| p a + b }
+    - |-
+      f = ->(x, by: 1) { x + by }
+      p f.call(1), f.call(1, by: 5)
     notes:
-    - en: "Keyword parameters of blocks are not read. Optional parameters of a Proc are read only when the source shows every place that calls it. `_1`, `it`, and `yield` inside a Proc or in a method that takes `&blk` are rewritten before reading."
-      ja: "ブロックのキーワード引数は読みません。Proc の既定値つきの引数は、その Proc を呼ぶ所が文面から全部わかるときだけ読みます。`_1`・`it` と、Proc の中や `&blk` をとるメソッドの中の `yield` は、読む前に書き換えます。"
+    - en: "Keywords given to a block or a Proc are passed as one Hash after the positional arguments. Optional and keyword parameters of a Proc are read only when the source shows every place that calls it. `_1`, `it`, and `yield` inside a Proc or in a method that takes `&blk` are rewritten before reading."
+      ja: "ブロックや Proc に渡すキーワードは、位置の引数の後ろの1つの Hash にして渡します。Proc の既定値つきの引数とキーワード引数は、その Proc を呼ぶ所が文面から全部わかるときだけ読みます。`_1`・`it` と、Proc の中や `&blk` をとるメソッドの中の `yield` は、読む前に書き換えます。"
     prism: [BlockNode, BlockParametersNode, BlockArgumentNode, LambdaNode, YieldNode, ForNode]
     ast: [sendBlock, callBlock, yield, blockGiven, procLit, callProc, sendProc]
   - id: conditionals
