@@ -175,4 +175,62 @@ def bytesSlice1 (bs : List Nat) (i : Int) : Option (List Nat) :=
   let j := if i < 0 then i + n else i
   if j < 0 ∨ n ≤ j then none else some ((bs.drop j.toNat).take 1)
 
+/-! ## バイト列の文字列をつなぐ・比べる（docs/decisions/2026-12-24-byte-literals.md） -/
+
+/-- どれも ASCII のバイトか（CRuby の `ENC_CODERANGE_7BIT`）。 -/
+def bytesAscii (bs : List Nat) : Bool := bs.all (· < 128)
+
+/-- 2つの文字列をつないだ結果のエンコーディング（CRuby の `rb_enc_compatible`・`rb_enc_cr_str_buf_cat`）: 同じならそれ、右が ASCII だけなら左、
+左が ASCII だけなら右。どちらも ASCII でない文字を含めば合わせられない（`none`）。 -/
+def encJoin (e : StrEnc) (bs : List Nat) (f : StrEnc) (cs : List Nat) : Option StrEnc :=
+  if e = f then some e
+  else if bytesAscii cs then some e
+  else if bytesAscii bs then some f
+  else none
+
+/-- 合わせられないエンコーディングの例外のメッセージ（`Encoding::CompatibilityError`）。 -/
+def encClashMsg (e f : StrEnc) : String :=
+  let show' : StrEnc → String := fun
+    | .utf8 => "UTF-8"
+    | .binary => "BINARY (ASCII-8BIT)"
+  s!"incompatible character encodings: {show' e} and {show' f}"
+
+/-- バイトの辞書順（CRuby の `rb_str_cmp` の `memcmp` と長さ）。 -/
+def bytesCmp : List Nat → List Nat → Int
+  | [], [] => 0
+  | [], _ :: _ => -1
+  | _ :: _, [] => 1
+  | a :: as, b :: bs => if a < b then -1 else if b < a then 1 else bytesCmp as bs
+
+/-! ## 文字の操作に使う、バイト列の文字列の写し
+
+ASCII-8BIT の 128 以上のバイトと、UTF-8 として正しくないバイトを、私用面の終わりの文字（U+10FF80〜U+10FFFF）に写した Lean の文字列。
+文字の数・位置・ASCII の文字の扱いが CRuby と同じになり、大文字・小文字も空白もない文字なので、`.str` のメソッドをそのまま使って、
+結果をバイトに戻せる。もとの文字列がその範囲の文字を含めば写せない（`none`）。 -/
+
+/-- 写す先の文字の始まり。 -/
+def byteCharBase : Nat := 0x10FF00
+
+def byteChar (b : Nat) : Char := Char.ofNat (byteCharBase + b)
+
+/-- 写しの1文字のバイト。 -/
+def byteCharBytes (c : Char) : List Nat :=
+  if byteCharBase ≤ c.toNat then [c.toNat - byteCharBase] else (String.singleton c).toUTF8.data.toList.map (·.toNat)
+
+/-- 写しの文字列のバイト。 -/
+def unmapBytes (s : String) : List Nat := s.toList.flatMap byteCharBytes
+
+/-- 写すときにぶつかる文字を含まないか。 -/
+def noByteChar (s : String) : Bool := s.toList.all (·.toNat < byteCharBase)
+
+/-- バイト列の文字列を写した文字列。 -/
+def mapBytes? (e : StrEnc) (bs : List Nat) : Option String :=
+  match e with
+  | .binary => some (String.ofList (bs.map fun b => if b < 128 then Char.ofNat b else byteChar b))
+  | .utf8 =>
+    let ps := u8Pieces bs
+    if ps.all (fun | .inl c => c.toNat < byteCharBase | .inr _ => true) then
+      some (String.ofList (ps.map fun | .inl c => c | .inr b => byteChar b))
+    else none
+
 end SpinelSem
