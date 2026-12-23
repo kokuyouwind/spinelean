@@ -20,7 +20,7 @@ module FreshStrings
   # レシーバを書き換える String のメソッド。レシーバの位置の計算した文字列（`"k#{x}" << y`）も包む
   MUTATORS = %w[<< concat prepend replace clear insert upcase! downcase!
                 strip! lstrip! rstrip! chomp! chop! capitalize! swapcase! squeeze! delete_prefix! delete_suffix! delete! tr! tr_s!
-                sub! gsub! reverse! succ! next! slice! append_as_bytes encode! scrub!
+                sub! gsub! reverse! succ! next! slice! append_as_bytes setbyte %utf8 encode! scrub!
                 unicode_normalize!].freeze
   # 引数をしまう組み込みのメソッド（Array の push・unshift・append）。`<<` は String では引数を読むだけなので包まない
   # （包むと、ループで `s << "#{x}"` と足すたびにヒープが伸びる。Array#<< でしまった計算した文字列は書き換えのない `.str` のまま）

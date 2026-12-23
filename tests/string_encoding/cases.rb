@@ -374,3 +374,30 @@ class File
 end
 sp = File::SEPARATOR
 puts sp.encoding, Q4::SEPARATOR.encoding
+# ---
+x = "a,b".split(",").map { |y| y.strip }.join
+puts x.encoding, "".split(",").join.encoding, [1, "a"].map { |y| y.to_s }.join.encoding
+# ---
+x = "a".split(",").map { |y, z| z.to_s }.join
+puts x.encoding
+# ---
+zs = "a".split(",")
+zs.unshift(1)
+puts zs.join.encoding, zs.map { |y| y }.join.encoding
+# ---
+x = "a,b".split(",").map { |y| break 1 }.to_s
+puts x.encoding, "a,b".split(",").map { |y| next 1.to_s }.join.encoding
+# ---
+b = "".b
+b << 65 << "K"
+puts b.encoding, (b + "x").encoding
+b << "é"
+puts b.encoding
+# ---
+puts 65.chr.encoding, 65.chr("UTF-8").encoding, 65.chr(Encoding::US_ASCII).encoding, "a".inspect.encoding, 1.inspect.encoding
+puts ["a", 1].join.encoding, [1, "a"].join.encoding, [1, 2].join(",").encoding, [1.to_s, "a"].join.encoding, ["a".b, "b"].join.encoding
+# ---
+class String
+  def chars = [1.to_s]
+end
+puts "a".chars.join.encoding

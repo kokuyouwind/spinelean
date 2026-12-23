@@ -13,7 +13,8 @@ require_relative "core_methods"
 # 式ごとに印 [enc, type] をつける。enc は「その値の中（配列などの要素も含む）にある String」の種類の上限:
 #   :u  どれも UTF-8              :a  US-ASCII の String（中身は必ず ASCII）      :b  ASCII-8BIT の空の String
 #   :m  どれも UTF-8 か US-ASCII  :x  わからない
-# type は :num・:str・:ascii（中身も ASCII だけの String）・:coll（その場で作った配列か Hash）・nil（わからない）。
+# type は :num・:str・:ascii（中身も ASCII だけの String）・:coll（その場で作った配列か Hash）・:strs（その場で作った、要素がどれも String の
+# 配列。変数などに入れたら、後から別の要素が入るかもしれないので :coll にする）・nil（わからない）。
 #
 # 引数・インスタンス変数・定数・メソッドの値・ブロックに渡す値には、名前ごとに、プログラムのどこかから入る印を全部合わせて持つ（@vars）。
 # 印が増えなくなるまで全体を読み直す。どの名前に入るか追えない所（Struct のメンバー・Proc の引数・配列の中身の書き換えなど）には
@@ -48,7 +49,11 @@ class StringEncoding
     to_int to_str to_sym tr tr! tr_s tr_s! transform_keys transform_keys! transform_values transform_values! transpose truncate
     unicode_normalize unicode_normalize! unicode_normalized? union uniq uniq! unshift upcase upcase! update upto valid_encoding?
     value? values values_at with_index with_object write zero? zip | ~ slice readchar readbyte ungetc ungetbyte gets readline readlines
+    append_as_bytes setbyte
   ].to_set.freeze
+
+  # 引数がどの encoding でも、受け手の encoding を変えずにバイトを書き込むもの
+  RAW_WRITES = %w[append_as_bytes setbyte].to_set.freeze
 
   # 値に String を含まない（か、受け手と引数の String を含まない）メソッド。どんな String を渡してもよい
   PLAIN = %w[
@@ -143,12 +148,27 @@ class StringEncoding
   def of(node)
     l = @labels[node] or return nil
     return l.enc if %i[u a b].include?(l.enc)
+    return :join if joined_strings?(node)
+    # `n.chr` は 128 未満なら US-ASCII。128 以上なら意味論の値がバイト列の String で、encoding を持っている
+    return :chr if node.is_a?(Prism::CallNode) && node.name == :chr && node.receiver && node.arguments.nil? && node.block.nil? &&
+                 !record_name?("chr") && @labels[node.receiver]&.type == :num
 
     :to_s if to_s_of_clean?(node)
   end
 
+  # 要素がどれも UTF-8 の String の配列の `join` か。空でなければ最初の要素の encoding で UTF-8、空の配列なら US-ASCII
+  def joined_strings?(node)
+    return false unless node.is_a?(Prism::CallNode) && node.name == :join && node.receiver && node.block.nil? && !record_name?("join")
+
+    recv = @labels[node.receiver]
+    recv&.type == :strs && recv.enc == :u && (node.arguments&.arguments || []).all? { %i[u a].include?(@labels[_1]&.enc) }
+  end
+
   # 値が String だと文面から分かるか
   def string?(node) = %i[str ascii].include?(@labels[node]&.type)
+
+  # 値が Integer か Float だと文面から分かるか
+  def number?(node) = @labels[node]&.type == :num
 
   private
 
@@ -209,8 +229,11 @@ class StringEncoding
   def named(key) = join(base, @vars[key])
 
   def put(key, label)
-    @vars[key] = join(@vars[key], label) if label
+    @vars[key] = join(@vars[key], stored(label)) if label
   end
+
+  # 名前に入れた値の印。配列には後から別の要素が入りうる
+  def stored(label) = label.type == :strs ? Label.new(label.enc, :coll) : label
 
   def join(a, b)
     return b || a if a.nil? || b.nil?
@@ -225,6 +248,8 @@ class StringEncoding
       end
     Label.new(enc, type)
   end
+
+  def strs?(label) = %i[str ascii].include?(label.type)
 
   def joins(list) = list.compact.reduce { join(_1, _2) } || U
 
@@ -241,7 +266,7 @@ class StringEncoding
 
   def assign_var(name, label)
     key = [@scope, name]
-    @vars[key] = join(@vars[key], label)
+    @vars[key] = join(@vars[key], stored(label))
   end
 
   def read_var(name)
@@ -272,7 +297,9 @@ class StringEncoding
     when Prism::InstanceVariableReadNode then named([:ivar, node.name])
     when Prism::InterpolatedStringNode then interpolation(node)
     when Prism::EmbeddedStatementsNode then visit(node.statements)
-    when Prism::ArrayNode then Label.new(joins(node.elements.map { visit(_1) }).enc, :coll)
+    when Prism::ArrayNode
+      ls = node.elements.map { visit(_1) }
+      Label.new(joins(ls).enc, !ls.empty? && ls.all? { strs?(_1) } && node.elements.none?(Prism::SplatNode) ? :strs : :coll)
     when Prism::HashNode, Prism::KeywordHashNode
       Label.new(joins(node.elements.map { visit(_1) }).enc, :coll)
     when Prism::AssocNode then Label.new(join(visit(node.key), visit(node.value)).enc, nil)
@@ -651,7 +678,7 @@ class StringEncoding
 
   # 受け手や、受け手が持つ配列の中身を書き換える呼び出し
   def mutation(name, recv, args, nodes, node)
-    return unless MUTATES.include?(name) || %w[force_encoding encode! binmode set_encoding append_as_bytes].include?(name) || !known?(name)
+    return unless MUTATES.include?(name) || %w[force_encoding encode! binmode set_encoding].include?(name) || !known?(name)
 
     dirty = args.any? { _1.enc != :u }
     r = node&.receiver
@@ -663,6 +690,8 @@ class StringEncoding
       assign_var(r.name, Label.new(joins(args).enc, :coll)) if dirty
       return
     end
+    # ASCII-8BIT の String は、バイトか ASCII だけの文字列を足しても ASCII-8BIT のまま
+    return if recv.enc == :b && recv.type == :str && (RAW_WRITES + %w[<<]).include?(name) && !record_name?(name) && args.all? { %i[num ascii].include?(_1.type) }
     return if recv.enc == :u && known?(name) && (!dirty || takes_ascii?(name, recv, args))
     # 作ったばかりの値を書き換えて、その値だけを使う（`"a".b` などは KEEPS にないので、ここには来ない）
     raise Escape if @clean
@@ -670,7 +699,7 @@ class StringEncoding
     @mutates = true
   end
 
-  REENCODES = %w[force_encoding encode! append_as_bytes].freeze
+  REENCODES = %w[force_encoding encode!].freeze
 
   def known_or_reencodes?(name) = REENCODES.include?(name) || KEEPS.include?(name)
 
@@ -713,17 +742,24 @@ class StringEncoding
     return NUM if NUM_RESULTS.include?(name) && !record_name?(name)
     return NUM if recv.type == :num && NUM_OPS.include?(name) && args.all? { _1.type == :num }
     return U if PLAIN.include?(name)
+    return recv if RAW_WRITES.include?(name)
 
     if TO_STRING.include?(name)
       return literal_to_s(node, recv) if %w[to_s inspect].include?(name)
+      return literal_join(node, recv, args) if name == "join" && node&.receiver.is_a?(Prism::ArrayNode) && !node.receiver.elements.empty?
 
       return Label.new(@clean && ![recv.enc, arg.enc].intersect?(%i[x b]) ? :m : :x, :str)
     end
     if %w[force_encoding encode].include?(name) && nodes.size == 1 && utf8_name?(nodes[0]) && !@consts.include?(:Encoding)
       return Label.new(:u, :str)
     end
+    if name == "chr" && args.size == 1 && recv.type == :num && !@consts.include?(:Encoding)
+      return Label.new(:u, :str) if utf8_name?(nodes[0])
+      return Label.new(:a, :str) if %w[Encoding::US_ASCII Encoding::ASCII].include?(nodes[0]&.slice)
+    end
     # Integer#chr は 128 以上なら ASCII-8BIT
     return recv if name == "chr" && args.empty? && %i[str ascii].include?(recv.type)
+    return Label.new(:b, :str) if name == "b" && args.empty? && %i[str ascii].include?(recv.type)
     return Label.new(:x, nil) if MAKES_OTHER.include?(name) || !KEEPS.include?(name)
     return ascii_result(name, recv, args, nodes) if recv.enc == :a
     return Label.new(join(recv, arg).enc == :u ? :u : :x, nil) if recv.enc != :u && recv.enc != :m
@@ -731,11 +767,22 @@ class StringEncoding
     clean_result(name, recv, args, nodes, arg)
   end
 
+  # `[a, b].join(sep)`: 最初の要素が UTF-8 の String なら UTF-8、要素も sep も数か US-ASCII（か ASCII だけの sep）なら US-ASCII
+  def literal_join(node, recv, args)
+    ls = node.receiver.elements.map { @labels[_1] }
+    unknown = Label.new(@clean && ![recv.enc, *args.map(&:enc)].intersect?(%i[x b]) ? :m : :x, :str)
+    return unknown if unknown.enc == :x || node.receiver.elements.any?(Prism::SplatNode)
+    return Label.new(:u, :str) if ls[0].enc == :u && strs?(ls[0])
+
+    ls.all? { _1.enc == :a || _1.type == :num } && args.all? { _1.enc == :a || _1.type == :ascii } ? Label.new(:a, :str) : unknown
+  end
+
   def literal_to_s(node, recv)
     r = node&.receiver
     return Label.new(:a, :str) if [Prism::NilNode, Prism::TrueNode, Prism::FalseNode].any? { r.is_a?(_1) }
     return Label.new(r.unescaped.ascii_only? ? :a : :u, :str) if r.is_a?(Prism::SymbolNode) && node.name == :to_s
-    # `"a".inspect` の encoding はロケールで変わる
+    # `"a".inspect` は、UTF-8 のロケールで起動すれば UTF-8（`ARGV` と同じ前提。docs/decisions/2026-12-23-argv-frozen.md）
+    return Label.new(:u, :str) if node&.name == :inspect && strs?(recv) && %i[u a].include?(recv.enc)
     return Label.new(@clean && recv.enc != :x ? :m : :x, :str) if node&.name == :inspect && recv.type != :num
 
     to_string(recv)
@@ -747,18 +794,25 @@ class StringEncoding
       l.type == :num || (!%w[[] slice].include?(name) && (l.enc == :a || l.type == :ascii || n.is_a?(Prism::RegularExpressionNode))) ||
         (%w[[] slice].include?(name) && n.is_a?(Prism::RangeNode))
     end
-    ok ? Label.new(:a, :str) : Label.new(:x, nil)
+    # `s[9]` は nil になりうる
+    ok ? Label.new(:a, %w[[] slice].include?(name) ? nil : :str) : Label.new(:x, nil)
   end
 
   STR_TO_STR = %w[+ % upcase downcase capitalize swapcase reverse succ next strip lstrip rstrip chomp chop squeeze delete tr tr_s sub gsub
                   ljust rjust center * dup itself to_str delete_prefix delete_suffix +@ freeze << concat prepend insert clear].to_set.freeze
 
+  # String を分けて、String の配列を返すもの
+  SPLITS = %w[split chars lines].to_set.freeze
+  # 配列の要素を選ぶか並べ替えた配列を返すもの
+  SAME_ELEMS = %w[select filter reject sort sort_by uniq reverse take drop take_while drop_while dup to_a].to_set.freeze
+
   def clean_result(name, recv, args, nodes, arg)
     str = %i[str ascii].include?(recv.type)
     type = :str if str && STR_TO_STR.include?(name)
+    type = :strs if (str && SPLITS.include?(name)) || (recv.type == :strs && SAME_ELEMS.include?(name))
     # 配列 * String は join
     return Label.new(:m, nil) if name == "*" && !str && recv.type != :num && args[0]&.type != :num
-    if %w[[] slice].include?(name) && @symbols && !%i[str ascii coll].include?(recv.type) && !nodes[0].is_a?(Prism::SymbolNode)
+    if %w[[] slice].include?(name) && @symbols && !%i[str ascii coll strs].include?(recv.type) && !nodes[0].is_a?(Prism::SymbolNode)
       return X
     end
     return Label.new(recv.enc, type) if arg.enc == :u
@@ -776,7 +830,7 @@ class StringEncoding
       e = blk.expression
       if e.is_a?(Prism::SymbolNode)
         # `&:sym` は要素の sym を呼ぶブロック
-        elem = Label.new(recv.enc, nil)
+        elem = Label.new(recv.enc, elem_type(name, recv))
         body = builtin(e.unescaped, elem, [], [], nil, nil)
         return block_result(name, body, result, own)
       end
@@ -786,7 +840,7 @@ class StringEncoding
       return join(result, base)
     end
     fold = %w[inject reduce each_with_object].include?(name)
-    param = Label.new(fold ? join(recv, arg).enc : recv.enc, nil)
+    param = Label.new(fold ? join(recv, arg).enc : recv.enc, one_param?(blk) ? elem_type(name, recv) : nil)
     # `unpack` などは、値と同じ種類の String をブロックに渡す
     param = join(param, result) unless KEEPS.include?(name) || (own && !core_name?(name))
     param = join(param, named([:yield, name])) if own
@@ -799,7 +853,20 @@ class StringEncoding
       end
       out = block_result(name, body, result, own)
     end
-    out
+    # `break v` で抜けると、配列でない値になる
+    out.type == :strs && jumps?(blk, Prism::BreakNode) ? Label.new(out.enc, nil) : out
+  end
+
+  # 配列の要素をそのまま1つずつブロックに渡すもの
+  EACH_ELEM = %w[map collect each select filter reject filter_map sort_by].to_set.freeze
+
+  # `:strs` の配列の要素を渡すブロックの引数は String
+  def elem_type(name, recv) = recv.type == :strs && EACH_ELEM.include?(name) && !record_name?(name) ? :str : nil
+
+  # 引数が `|x|` の1つだけのブロックか（`|x, y|` の y は nil になる）
+  def one_param?(blk)
+    ps = blk.parameters.is_a?(Prism::BlockParametersNode) && blk.parameters.parameters
+    ps && ps.compact_child_nodes.size == 1 && ps.requireds.size == 1 && ps.requireds[0].is_a?(Prism::RequiredParameterNode)
   end
 
   # ブロックの値の印 body から、呼び出しの値の印を決める
@@ -815,6 +882,8 @@ class StringEncoding
       @mutates = true if body.enc != :u
       return join(result, body)
     end
-    BLOCK_COLLECTED.include?(name) ? Label.new(join(result, body).enc, nil) : result
+    return result unless BLOCK_COLLECTED.include?(name)
+
+    Label.new(join(result, body).enc, %w[map collect].include?(name) && strs?(body) && !own ? :strs : nil)
   end
 end

@@ -69,7 +69,7 @@ theorem deep_copy_call (ms : Methods) (hf : ms.find? "deep_copy" = some MarshalD
       rw [hlx, dispatch_marshal_dump,
         marshalDumpO_ints ⟨[("xs", Value.ref "Array" pa)], st.out, st.heap, st.frames⟩ pa xs ha hx, bindO_ok]
       simp only [dispatch_marshal_load]
-      rw [marshalLoadO_ints _ st.heap.length xs (by simp [marshalSrc]) hx hl]
+      rw [marshalLoadO_ints _ st.heap.length xs (by simp [marshalSrc, byteGet]) hx hl]
       simp [List.append_assoc])
   rw [h]
 
