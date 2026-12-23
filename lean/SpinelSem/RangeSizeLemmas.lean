@@ -20,10 +20,8 @@ theorem evalSend_range_size (m : IntMode) (a b : Int) (x : Bool) :
 theorem rangeCountE_ok {m : IntMode} {a b : Int} {x : Bool} (h : Fits m (rangeSize a b x)) :
     rangeCountE m a b x = .ok (.int (rangeSize a b x)) := by
   rcases h with h | ⟨h0, h1⟩
-  · subst h; rfl
-  · cases m
-    · rfl
-    · simp [rangeCountE, inInt64, h0, h1]
+  · subst h; rw [rangeCountE]; split <;> rfl
+  · simp [rangeCountE, inInt64, h0, h1]
 
 /-- 要素の数は、最後の要素（端を含まなければ `b - 1`）から `a` を引いて 1 を足し、0 で押さえた数。 -/
 theorem rangeSize_eq (a b : Int) (x : Bool) : rangeSize a b x = max ((if x then b - 1 else b) - a + 1) 0 := by

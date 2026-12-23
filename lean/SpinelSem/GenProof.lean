@@ -52,7 +52,7 @@ theorem GExpr.eval_toExpr :
     EvalsTo m ms st (e.toExpr fn) (.int v)
   | .lit n, v, _, _, hv => ⟨1, fun fuel hf => by
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
-    simp [GExpr.toExpr, eval, evalLit_of_chkM hv, liftE]⟩
+    simp [GExpr.toExpr, eval, chkM_some hv]⟩
   | .var x, v, hx, _, hv => ⟨1, fun fuel hf => by
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simp only [GExpr.den, Option.some.injEq] at hv

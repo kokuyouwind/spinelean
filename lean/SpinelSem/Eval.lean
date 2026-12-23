@@ -402,21 +402,42 @@ def int64Max : Int := 9223372036854775807
 
 def inInt64 (n : Int) : Bool := int64Min ≤ n && n ≤ int64Max
 
+/-- `inInt64` と同じ（`int64Ok_eq`）。検査に使うのは、値に変数があるときにカーネルの計算がすぐ止まるように書いたこの形にする。
+`inInt64` の引き算の比較は、変数があると 2^63 を1つずつ数えはじめる。 -/
+def int64Ok : Int → Bool
+  | .ofNat n => n.ble 9223372036854775807
+  | .negSucc n => n.ble 9223372036854775807
+
+@[simp] theorem int64Ok_eq (n : Int) : int64Ok n = inInt64 n := by
+  have h1 : int64Min = -9223372036854775808 := rfl
+  have h2 : int64Max = 9223372036854775807 := rfl
+  rw [Bool.eq_iff_iff, inInt64, Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff, h1, h2]
+  cases n <;> rw [int64Ok, Nat.ble_eq] <;> try rw [Int.ofNat_eq_natCast]
+  all_goals constructor <;> omega
+
 /-- 演算の結果をモードに応じて検査する。Spinel は範囲外で `RangeError: integer overflow in <op>`。 -/
 def IntMode.check (mode : IntMode) (opName : String) (n : Int) : Except Error Value :=
-  match mode with
-  | .cruby => .ok (.int n)
-  | .spinel =>
-    if inInt64 n then .ok (.int n)
-    else .error (.exc "RangeError" s!"integer overflow in {opName}")
+  if int64Ok n then .ok (.int n)
+  else match mode with
+    | .cruby => .ok (.int n)
+    | .spinel => .error (.exc "RangeError" s!"integer overflow in {opName}")
+
+@[simp] theorem check_cruby (op : String) (n : Int) : IntMode.cruby.check op n = .ok (.int n) := by
+  rw [IntMode.check]; split <;> rfl
 
 /-- 被演算子 `args` を見てから検査する（docs/decisions/2026-12-18-bignum.md）。int64 の外の被演算子（Bignum）を含む演算は、
 Spinel も CRuby と同じく多倍長で計算するので検査しない。被演算子がすべて int64 に収まるときだけ `check` と同じ。
-モードで先に分ける（カーネルがモードの決まらない式で被演算子の範囲を計算しないように）。 -/
+収まるときにモードを見ないのは、結果がモードによらないプログラムを1回の計算で確かめるため（`outputOk_all`）。 -/
 def IntMode.checkArgs (mode : IntMode) (opName : String) (args : List Int) (n : Int) : Except Error Value :=
-  match mode with
-  | .cruby => .ok (.int n)
-  | .spinel => if args.all inInt64 then IntMode.spinel.check opName n else .ok (.int n)
+  if args.all int64Ok then mode.check opName n else .ok (.int n)
+
+@[simp] theorem checkArgs_cruby (op : String) (args : List Int) (n : Int) :
+    IntMode.cruby.checkArgs op args n = .ok (.int n) := by
+  rw [IntMode.checkArgs]; split <;> simp
+
+theorem checkArgs_spinel (op : String) (args : List Int) (n : Int) : IntMode.spinel.checkArgs op args n =
+    if args.all inInt64 then IntMode.spinel.check op n else .ok (.int n) := by
+  simp only [IntMode.checkArgs, show int64Ok = inInt64 from funext int64Ok_eq]
 
 /-! ## sum（docs/decisions/2026-12-01-map-select-sum.md）
 
@@ -660,18 +681,17 @@ def rangeSize (a b : Int) (x : Bool) : Int :=
 
 /-- `(a..b).count`。CRuby は要素の数を返す。Spinel モードで int64 に収まらなければ意味論の対象外。 -/
 def rangeCountE (mode : IntMode) (a b : Int) (x : Bool) : Except Error Value :=
-  match mode with
+  if int64Ok (rangeSize a b x) then .ok (.int (rangeSize a b x))
+  else match mode with
   | .cruby => .ok (.int (rangeSize a b x))
-  | .spinel =>
-    if inInt64 (rangeSize a b x) then .ok (.int (rangeSize a b x))
-    else .error (.outOfModel "Range#count that overflows int64 (Spinel mode)")
+  | .spinel => .error (.outOfModel "Range#count that overflows int64 (Spinel mode)")
 
 /-- `(a..b).min`・`(a..b).max`（空なら nil。`a...b` の `max` は `b - 1`）。 -/
 def rangeMin (a b : Int) (x : Bool) : Value := if rangeSize a b x = 0 then .nil else .int a
 def rangeMax (a b : Int) (x : Bool) : Value := if rangeSize a b x = 0 then .nil else .int (if x then b - 1 else b)
 
-/-- 整数リテラル。int64 の範囲外のリテラルは、Spinel モードでも Bignum（多倍長の値）になる
-（docs/decisions/2026-12-18-bignum.md。それまでは Spinel モードの意味論の対象外だった）。
+/-- 整数リテラル（翻訳したコードの `RubyM.lit` が使う。評価器の `eval` は `.ok (.int n)` と直接書く）。int64 の範囲外のリテラルは、
+Spinel モードでも Bignum（多倍長の値）になる（docs/decisions/2026-12-18-bignum.md。それまでは Spinel モードの意味論の対象外だった）。
 どちらのモードも同じ値だが、モードで場合分けしておく。モードが変数のときに Lean の型検査（kernel・whnf）がリテラルの先の
 プログラムまで評価を進めて重くなるのを、ここで止めるため（場合分けをやめると Specs のいくつかの証明が時間切れになった）。 -/
 def evalLit (mode : IntMode) (n : Int) : Except Error Value :=
@@ -7618,7 +7638,7 @@ def invokeProcO (mode : IntMode) (run : MethodDef → St → Outcome Value) (vs 
     match st.heap[a]? with
     | some (.proc lam ps body env) =>
       if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
-      else if mode = .spinel ∧ body.hasProcRet = true then (.error nestedProcRetSpinel, st)
+      else if body.hasProcRet = true ∧ mode = .spinel then (.error nestedProcRetSpinel, st)
       else
         excO (fun s => { s with env := st.env, frames := st.frames })
           (handleO (withHomeO (lam && body.hasProcRet) (bindParams env ps (if lam then ws else yieldArgs ps ws st.heap)) st
@@ -11998,60 +12018,75 @@ def methodObjMethods : Methods :=
    mthM "parameters" [] [] (.send (.ivar "@proc") "parameters" []),
    mthM "name" [] [] (.ivar "@name")]
 
-/-- 組み込みのクラスの Enumerable の本体の表。 -/
-def builtinEnumTable : Methods :=
-  builtinEnumMethods "Array" ++ builtinEnumMethods "Range" ++ builtinEnumMethods "Hash" ++
+/-- 組み込みのクラスの Enumerable の本体の表を、種類ごとに分けたもの。 -/
+def builtinChunks : List Methods := [
+    builtinEnumMethods "Array",
+    builtinEnumMethods "Range",
+    builtinEnumMethods "Hash",
     -- Enumerator と、Integer・String の Enumerator を作るメソッド
-    enumrMethods ++ enumrPrimMethods ++
+    enumrMethods,
+    enumrPrimMethods,
     -- Kernel#loop
-    [loopM false, loopM true] ++
+    [loopM false, loopM true],
     -- ArithmeticSequence
-    aseqMethods ++
+    aseqMethods,
     -- String の Range のブロックなしの `step`
-    [strStepEnumrM] ++
+    [strStepEnumrM],
     -- Integer の配列を返すメソッドと gcd・lcm
-    intArrMethods ++
+    intArrMethods,
     -- Float の配列を返すメソッドと Integer の rect・polar
-    floatArrMethods ++
+    floatArrMethods,
     -- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド
-    hashMoreMethods ++
+    hashMoreMethods,
     -- Enumerator の Enumerable のメソッドの続き
-    enumrMoreMethods ++
+    enumrMoreMethods,
     -- Regexp・MatchData
-    regexpMethods ++ matchDataMethods ++ encodingMethods ++ classMethods ++ respondToOomMethods ++
+    regexpMethods,
+    matchDataMethods,
+    encodingMethods,
+    classMethods,
+    respondToOomMethods,
     -- Set（docs/decisions/2026-12-14-set.md）
-    setTable ++
+    setTable,
     -- Rational・Complex（docs/decisions/2026-12-15-rational-complex.md）
-    ratCpxTable ++
+    ratCpxTable,
     -- Time（docs/decisions/2026-12-16-time-utc.md）
-    timeMethods ++
+    timeMethods,
     -- StringIO（docs/decisions/2026-12-17-stringio.md）
-    sioTable ++
+    sioTable,
     -- Mutex・Queue（docs/decisions/2026-12-17-mutex-queue.md）
-    mutexMethods ++ queueMethods ++
+    mutexMethods,
+    queueMethods,
     -- catch・throw と Method（docs/decisions/2026-12-18-catch-throw-method.md）
-    [catchM, throwM] ++ methodObjMethods
+    [catchM, throwM],
+    methodObjMethods ]
 
-/-- 表の名前の鍵を並べたリテラル。表から作るので、メソッドを足しても手で直すところはない。 -/
-macro "builtin_keys_lit" : term => do
-  let ks : List (Lean.TSyntax `term) ← builtinEnumTable.mapM fun (m : MethodDef) =>
-    `(nat_lit $(Lean.quote (strKey m.name)))
-  `([$(ks.toArray),*])
+/-- 組み込みのクラスの Enumerable の本体の表。 -/
+def builtinEnumTable : Methods := builtinChunks.flatten
 
-/-- `builtinEnumTable` の名前の鍵（表と同じ順）。 -/
-def builtinKeys : List Nat := builtin_keys_lit
-/-- 鍵の並び `ks` で `k` と同じ位置を探し、表の同じ位置のメソッドを返す。 -/
-def findKey (k : Nat) : List Nat → List MethodDef → Option MethodDef
-  | a :: as, m :: ms => bif a.beq k then some m else findKey k as ms
-  | _, _ => none
+/-- 表を引く木のリテラル（値は `builtinChunks` の何番目の何番目かを `256 * i + j` にしたもの）。表から作るので、メソッドを足しても
+手で直すところはない。 -/
+macro "builtin_tree_lit" : term => do
+  (KeyTree.build (builtinChunks.zipIdx.flatMap fun (c, i) => c.zipIdx.map fun (m, j) => (strKey m.name, 256 * i + j))).quote
+
+/-- `builtinEnumTable` を名前の鍵で引く木。 -/
+def builtinTree : KeyTree := builtin_tree_lit
+
+/-- 鍵 `k` の名前の最初のメソッド。 -/
+def findKey (k : Nat) : Option MethodDef :=
+  match builtinTree.find? k with
+  | some p => match builtinChunks[p / 256]? with
+    | some c => c[p % 256]?
+    | none => none
+  | none => none
 
 /-- 名前 `f` の呼び出し先を組み込みのクラスの Enumerable の本体から探す。`blockName g` の形ならブロックつき（`true`）。
 名前の鍵（`strKey`）で探す。文字列で探すのと同じこと: `builtinEnumTarget?_eq`。鍵の下の桁が 38（`&`）なら `blockName g` の形。 -/
 def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
   let k := strKey f
-  match bif (k % 256).beq 38 then findKey (k / 256) builtinKeys builtinEnumTable else none with
+  match bif (k % 256).beq 38 then findKey (k / 256) else none with
   | some m => some (m, true)
-  | none => (findKey k builtinKeys builtinEnumTable).map (·, false)
+  | none => (findKey k).map (·, false)
 
 /-- `invokeDefO` の、可変長引数のないメソッドを呼ぶ部分（可変長引数のあるメソッドを `MethodDef.restDef` にしてから呼ぶ）。 -/
 def invokeDefN (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
@@ -15624,14 +15659,10 @@ def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Va
 
 /-- `when` のパターン（リテラル）の値。範囲の両端は Integer のリテラルと同じく、Spinel モードで int64 の外なら
 意味論の対象外。 -/
-def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
-  | .int n => evalLit mode n
+def CasePat.eval (_mode : IntMode) : CasePat → Except Error Value
+  | .int n => .ok (.int n)
   | .str s => evalStr s
-  | .range lo hi x =>
-    match evalLit mode lo, evalLit mode hi with
-    | .error e, _ => .error e
-    | _, .error e => .error e
-    | .ok _, .ok _ => .ok (.range lo hi x)
+  | .range lo hi x => .ok (.range lo hi x)
   | .sym s => .ok (.sym s)
   -- Float の範囲（端は Integer のリテラルか Float のリテラル。Range を作るのは `evalRange`）
   | .frange lo hi x =>
@@ -15641,7 +15672,7 @@ def CasePat.eval (mode : IntMode) : CasePat → Except Error Value
     | .ok a, .ok b => evalRange x a b
 where
   litEval : RangeLit → Except Error Value
-    | .int n => evalLit mode n
+    | .int n => .ok (.int n)
     | .float neg m e => .ok (.float (if neg then -(floatLit m e) else floatLit m e))
     | .nil => .ok .nil
     | .str s => evalStr s
@@ -15793,7 +15824,7 @@ def rescueO (mode : IntMode) (arms : List RescueArm) (x : Outcome Value) (k : Na
     match rescueSelect s.heap c arms with
     | none => (.error (.exc c m r), s)
     | some (i, t) =>
-      if mode = .spinel ∧ c = "RangeError" ∧ m.startsWith "integer overflow" then (.error spinelOverflowRescue, s)
+      if c = "RangeError" ∧ m.startsWith "integer overflow" ∧ mode = .spinel then (.error spinelOverflowRescue, s)
       else
         match t with
         | none => k i s
@@ -15835,7 +15866,7 @@ mutual
 最後の引数 `blk` は、いま実行しているメソッドに渡されたブロック（省略すると `none`）。 -/
 def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option Blk := none) → Outcome Value
   | 0, _, st, _ => (.error .outOfFuel, st)
-  | _ + 1, .int n, st, _ => liftE st (evalLit mode n)
+  | _ + 1, .int n, st, _ => (.ok (.int n), st)
   | _ + 1, .bool b, st, _ => (.ok (.bool b), st)
   | _ + 1, .nil, st, _ => (.ok .nil, st)
   | _ + 1, .var x, st, _ => (.ok (st.env.lookup x), st)
@@ -16780,9 +16811,9 @@ def Program.hasBigLit (p : Program) : Bool := p.any TopStmt.hasBigLit
 （docs/decisions/2026-12-18-bignum.md）。 -/
 def spinelPromotion (mode : IntMode) (p : Program) : Error → Error
   | .exc "RangeError" msg r =>
-    if mode = .spinel ∧ p.hasWhile = true then
+    if p.hasWhile = true ∧ mode = .spinel then
       .outOfModel s!"integer overflow in a program with while ({msg}); Spinel may promote the local to a Bignum"
-    else if mode = .spinel ∧ p.hasBigLit = true then
+    else if p.hasBigLit = true ∧ mode = .spinel then
       .outOfModel s!"RangeError in a program with a Bignum literal ({msg}); Spinel may type the value as a Bignum"
     else .exc "RangeError" msg r
   | e => e
@@ -16822,7 +16853,7 @@ def RunResult.fuelOut (r : RunResult) : Bool :=
 意味論の RangeError を Spinel が出さない（値を Bignum の型で持つ）ことがあり、受け止めた先の出力や例外は Spinel と違いうるため
 （`spinelPromotion` は最後まで伝わった RangeError しか見られない。docs/decisions/2026-12-18-bignum.md）。fuel 切れはそのまま。 -/
 def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult :=
-  if mode = .spinel ∧ p.hasBigLit = true ∧ p.hasHandler = true ∧ r.fuelOut = false then
+  if p.hasBigLit = true ∧ p.hasHandler = true ∧ r.fuelOut = false ∧ mode = .spinel then
     { stdout := "", error := some (.outOfModel "a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum") }
   else
     { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) }

@@ -16,8 +16,8 @@ namespace SpinelSem
 theorem checkArgs_of_big {m : IntMode} {op : String} {args : List Int} {n : Int} (h : args.all inInt64 = false) :
     m.checkArgs op args n = .ok (.int n) := by
   cases m
-  · rfl
-  · show (if args.all inInt64 = true then _ else _) = _
+  · exact checkArgs_cruby op args n
+  · rw [checkArgs_spinel]
     simp [h]
 
 theorem checkArgs_ok {m : IntMode} {op : String} {args : List Int} {n : Int}

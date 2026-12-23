@@ -9,7 +9,7 @@ import SpinelSem.EnumrFindBreakLemmas
 # tests/programs/hash_slice_wi_rewrite.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`HashSliceWiRewrite.Code.<メソッド名>`）と、
 それが評価器と一致すること（`HashSliceWiRewrite.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/HashSliceWiRewrite.lean` にある。
@@ -26,9 +26,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel HashSliceWiRewrite.program =
       { stdout := "true\n{0 => 0, 1 => 3, 2 => 0, 3 => 9, 4 => 0}\nfalse\nfalse\ntrue\n{0 => 3, 1 => 0, 2 => 3, 3 => 0, 4 => 3, 5 => 0}\nfalse\ntrue\n2\n{0 => 2, 1 => 0, 2 => 2, 3 => 0, 4 => 2, 5 => 0, 6 => 2}\nnil\n0\n[[[2, 1], [3, 6]], 2]\n{0 => 1, 1 => 4, 2 => 1, 3 => 6, 4 => 1}\nnil\n[[[0, 0], [1, 8], [2, 1]], 1]\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

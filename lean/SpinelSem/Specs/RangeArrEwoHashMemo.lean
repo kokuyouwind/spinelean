@@ -8,7 +8,7 @@ import SpinelSem.ElemsEachSetLemmas
 # tests/programs/range_arr_ewo_hash_memo.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`RangeArrEwoHashMemo.Code.<メソッド名>`）と、
 それが評価器と一致すること（`RangeArrEwoHashMemo.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/RangeArrEwoHashMemo.lean` にある。
@@ -25,9 +25,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel RangeArrEwoHashMemo.program =
       { stdout := "5\n3\n0\n0\n2\n-1\n0\n4\n2\n3\nnil\n[7, {0 => 1, 1 => 7}]\nnil\nnil\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

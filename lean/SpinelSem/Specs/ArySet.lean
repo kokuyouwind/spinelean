@@ -9,7 +9,7 @@ import SpinelSem.IntMoreLemmas
 # tests/programs/ary_set.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ArySet.Code.<メソッド名>`）と、
 それが評価器と一致すること（`ArySet.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ArySet.lean` にある。
@@ -26,9 +26,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ArySet.program =
       { stdout := "[3, 1, 4, 5]\n4\ntrue\nfalse\n[3, 1, 4, 5, 9, 2, 6]\n[5, 3]\n[1, 4]\n[3, 1, 4, 5, 9]\n[3, 4, 5, 9]\n[\"b\", \"a\", :a, nil, true, false]\ntrue\nfalse\n[\"b\", \"a\", :a, nil, true, false, \"c\", 1]\n[:a, false]\n[\"b\", \"a\", nil, true]\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

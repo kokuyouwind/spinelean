@@ -6,7 +6,7 @@ import SpinelSem.UnshiftInsertLemmas
 # tests/programs/array_unshift_float.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ArrayUnshiftFloat.Code.<メソッド名>`）と、
 それが評価器と一致すること（`ArrayUnshiftFloat.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ArrayUnshiftFloat.lean` にある。
@@ -23,9 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ArrayUnshiftFloat.program =
       { stdout := "[0, 1, 2, 3]\n[0, 1, 2, 3]\n[7, 8, 0, 1, 2, 3]\n[7, 8, 0, 1, 2, 3]\n7\n[1, 9, 2, 3]\n[1, 9, 2, 5, 3]\n[1, 9, 2, 5, 3, 6]\n[1, 9, 2, 5, 3, 6, nil, nil, 4]\n[1, 9, 2, 5, 3, 6, nil, nil, 4]\n[10, 11, 1, 9, 2, 5, 3, 6, nil, nil, 4]\nindex -4 too small for array; minimum: -3\n[1, 3, 4, 5, 7]\n[0, 1, 3, 4, 5, 7]\n[0, 1, 3, 4, 5, 7, 9]\n[2]\n[1.5, 2.0, 0.25]\n[1.5, 1.5, 0.25]\n[1.0, 2.0]\n[1, 3]\n1.5\n[2.0, 0.25, 2.0]\n1.0\nnil\n[1, 1.0, 2.5]\n[0.30000000000000004, 0.3]\n{1.5 => 11, 2.0 => 2, 1 => 3}\n2\nfalse\n{1.5 => 2, 2.5 => 1}\n{false => [1.25], true => [2.5, 3.75]}\n{0.5 => [1], 1.0 => [2], 1.5 => [3], 2.0 => [4]}\n[1.5, 2.5, 3.5]\n[1, 2, 3]\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

@@ -8,7 +8,7 @@ This guide explains how to write specification proofs for a file in spinelean's 
 
 1. Run `bin/spinelean check FILE.rb`. It confirms that spinelean can read the file and that the semantics defines its behavior.
 2. Run `bin/spinelean add FILE.rb Module` to register the file as a theorem target.
-   - The theorem for the output of the whole file (`program_output`) is computed with the semantics evaluator and proved automatically by `decide +kernel`.
+   - The theorem for the output of the whole file (`program_output`) is computed with the semantics evaluator and proved automatically by `run_output` (a kernel computation).
    - If the computation is too heavy, the command stops and suggests `--by-spec`.
 3. For a program with a heavy computation, use `bin/spinelean add FILE.rb Module --by-spec`. This generates only the statement about the output of the whole program (`ProgramOutput`). You write the proof by hand.
    If the top level consists only of `def` and `puts f(literal, ...)`, the following two items are also generated automatically.

@@ -7,7 +7,7 @@ import SpinelSem.LogicLemmas
 # tests/programs/int_queries.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`IntQueries.Code.<メソッド名>`）と、
 それが評価器と一致すること（`IntQueries.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/IntQueries.lean` にある。
@@ -24,9 +24,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel IntQueries.program =
       { stdout := "true\nfalse\n7\n8\n6\ntrue\ntrue\nnil\n2\n1\n1\n3\n-3\n-2\n1\n-2\nfalse\ntrue\n-7\n-6\n-8\ntrue\ntrue\nnil\n-3\n2\n-1\n-2\n2\n-1\n-1\n3\nfalse\nfalse\nnil\n1\n-1\ntrue\ntrue\nnil\n0\n0\n0\n0\n0\n0\n0\n0\n4\n3\n0\n-1\n0\n1\n9\n4\n-17\n-2\ndivided by 0\ndivided by 0\nTypeError\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

@@ -1,10 +1,11 @@
 import SpinelSem.HeapLemmas
+import SpinelSem.OutputCheck
 
 /-!
 # `bin/spinelean spec` が作る証明のひな形の共通の補題
 
 `bin/spinelean spec FILE.rb Module` は、Ruby のファイル全体の出力の定理を `lean/SpinelSem/Specs/<Module>.lean` に書き出す。
-その証明は、決めた fuel で評価器を `decide +kernel` で計算し、`program_output_of_run` で
+その証明は、決めた fuel の評価器をカーネルに計算させ（`run_output`）、`program_output_of_run` で
 「十分大きいすべての fuel で同じ結果」の形にする。ここにあるのはそのための補題だけで、意味論の定義は変えない。
 -/
 
