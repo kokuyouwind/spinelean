@@ -2263,15 +2263,15 @@ module SpinelAst
 
   # `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
   # 呼び出し（`P#m(self, args)`）として読む。initialize の中では、値を使わない文として `%ctor = P#initialize(%ctor, args)`
-  # （作りかけのオブジェクトを渡して受け取り直す）。ブロックを渡す形と、ブロック・Proc の中の super は読まない。
+  # （作りかけのオブジェクトを渡して受け取り直す）。書いたブロックは渡す。`&b` を渡す形と、ブロック・Proc の中の super は読まない。
   # Ruby の super は、いまのメソッドが受け取ったブロックも上のクラスのメソッドに渡すが、意味論の呼び出しはブロックを渡さない。
   # そこで、上のクラスのメソッドがブロックを使う（yield・block_given?・&blk。その先の super も）ときは読まない（2026-12-05）
   def super_node(node, discard: false)
     return fn_super_node(node) if @ctx && @ctx[:fn_super]
     raise Unsupported, "super outside an instance method of a subclass (#{loc(node)})" unless @ctx && @ctx[:parent]
-    raise Unsupported, "super with a block (#{loc(node)})" if node.block
+    raise Unsupported, "super with a block (#{loc(node)})" if node.is_a?(Prism::SuperNode) && node.block.is_a?(Prism::BlockArgumentNode)
     raise Unsupported, "super inside a block or a proc (#{loc(node)})" if @jump == :block || @in_proc
-    if super_uses_block?(@ctx[:parent], @ctx[:mname])
+    if node.block.nil? && super_uses_block?(@ctx[:parent], @ctx[:mname])
       raise Unsupported, "super to a method that uses the block (yield, block_given? or &blk; super does not pass the block yet) (#{loc(node)})"
     end
     args =
@@ -2285,10 +2285,19 @@ module SpinelAst
     key = "#{@ctx[:parent]}##{@ctx[:mname]}"
     if @ctx[:init]
       raise Unsupported, "value of super in initialize (#{loc(node)})" unless discard
-      { t: "assign", name: "%ctor", value: { t: "call", name: key, args: [{ t: "var", name: "%ctor" }] + args } }
+      { t: "assign", name: "%ctor", value: super_call(key, [{ t: "var", name: "%ctor" }] + args, node.block) }
     else
-      { t: "call", name: key, args: [{ t: "self" }] + args }
+      super_call(key, [{ t: "self" }] + args, node.block)
     end
+  end
+
+  # 上のクラスのメソッド key の呼び出し。書いたブロックは、key が `&blk` を受け取る名前なら Proc にして渡す（block_call と同じ）
+  def super_call(key, args, blk)
+    return { t: "call", name: key, args: } if blk.nil?
+    return { t: "call_proc", name: key, args:, block: proc_lit(blk, false, block_lit: true) } if @blk_methods.include?(@ctx[:mname])
+
+    b = block(blk)
+    { t: "call_block", name: key, args:, params: b[:params], locals: b[:locals], body: b[:body] }
   end
 
   # クラス `cls`（とその上のクラス）で見つかるメソッド `mname` が、呼び出しで受け取ったブロックを使うか。
@@ -2847,6 +2856,8 @@ module SpinelAst
     when Prism::ReturnNode then return_node(node)
     when Prism::StringNode then string_literal(node)
     when Prism::InterpolatedStringNode
+      # 並べたリテラル `"a" "b"` は、1つのリテラル
+      return { t: "str", v: node.parts.map { string_value(_1) }.join } if node.parts.all?(Prism::StringNode)
       { t: "interp", parts: node.parts.map { |part| interp_part(part) } }
     when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node)
     when Prism::SelfNode
@@ -3012,7 +3023,7 @@ module SpinelAst
   # ビット演算の複合代入 `x &= e` などは、二項演算ではなく左辺へのメソッドの呼び出し `x = x.&(e)` に読む
   # （`&` などは BINOPS にない。docs/decisions/2026-12-11-int-bits.md）
   OP_ASSIGN = %w[+ - * / %].freeze
-  SEND_OP_ASSIGN = %w[& | ^ << >>].freeze
+  SEND_OP_ASSIGN = %w[& | ^ << >> **].freeze
 
   def op_assign_name(node)
     op = node.binary_operator.to_s
@@ -3087,10 +3098,11 @@ module SpinelAst
     (steps + [main]).reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
   end
 
-  # 何度評価しても同じで、副作用も例外もない式（ローカル変数の読み出しと self、Integer のリテラル、
+  # 何度評価しても同じで、副作用も例外もない式（変数・定数の読み出しと self、Integer・Symbol のリテラル、
   # 式展開のない String のリテラル。`h["a"] += 1` のため。String は不変で同一性を見る操作もないので、2回作っても違いは見えない）
   def pure_operand?(node)
-    node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::SelfNode) ||
+    node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::SelfNode) || node.is_a?(Prism::InstanceVariableReadNode) ||
+      node.is_a?(Prism::GlobalVariableReadNode) || node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::SymbolNode) ||
       (node.is_a?(Prism::IntegerNode) && node.value.between?(-(2**63), 2**63 - 1)) ||
       (node.is_a?(Prism::StringNode) && node.unescaped.ascii_only?)
   end
@@ -3411,9 +3423,7 @@ module SpinelAst
     # chunk_while・slice_when のブロックの break（while の中のものは while を抜けるので読む）
     raise Unsupported, "break in a chunk, chunk_while or slice_when block (#{loc(node)})" if tag == "break" && @in_pred && @jump == :block
     args = node.arguments&.arguments || []
-    raise Unsupported, "#{tag} with #{args.size} values (#{loc(node)})" if args.size > 1
-    raise Unsupported, "#{tag} argument #{args[0].class} (#{loc(node)})" if args[0].is_a?(Prism::SplatNode)
-    { t: tag, value: args.empty? ? { t: "nil" } : expr(args[0]) }
+    { t: tag, value: jump_value(tag, args, node) }
   end
 
   # return（docs/decisions/2026-12-01-return.md）。値は0個（nil）か1個。
@@ -3425,9 +3435,16 @@ module SpinelAst
   def return_node(node)
     raise Unsupported, "return outside a method body, or in initialize (#{loc(node)})" unless @ret_ok
     args = node.arguments&.arguments || []
-    raise Unsupported, "return with #{args.size} values (#{loc(node)})" if args.size > 1
-    raise Unsupported, "return argument #{args[0].class} (#{loc(node)})" if args[0].is_a?(Prism::SplatNode)
-    { t: "return", value: args.empty? ? { t: "nil" } : expr(args[0]) }
+    { t: "return", value: jump_value("return", args, node) }
+  end
+
+  # return・next・break の値。`return a, b` は `return [a, b]` と同じ
+  def jump_value(tag, args, node)
+    bad = args.find { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+    raise Unsupported, "#{tag} argument #{bad.class} (#{loc(node)})" if bad
+
+    vs = args.map { expr(_1) }
+    vs.size > 1 ? { t: "array", elems: vs } : vs[0] || { t: "nil" }
   end
 
   def with_ret(ok)
@@ -3464,6 +3481,25 @@ module SpinelAst
     raise Unsupported, "retry outside a rescue clause, or inside a block or a proc (#{loc(node)})" unless @retry_ok
     @retry_hits += 1
     { t: "retry" }
+  end
+
+  # ブロックを渡す呼び出しが、モジュール・クラスの関数 `M.f(…)`（関数の本体の中では `f(…)`・`self.f(…)` も）なら、その名前 "M.f"
+  def self_function(node)
+    name = node.name.to_s
+    r = node.receiver
+    if r.nil? || r.is_a?(Prism::SelfNode)
+      return @ctx && @ctx[:sfuncs]&.include?(name) ? "#{@ctx[:mod]}.#{name}" : nil
+    end
+    return nil unless r.is_a?(Prism::ConstantReadNode)
+
+    m = r.name.to_s
+    found = (@module_defs.key?(m) && module_function_names(m).include?(name)) || (@class_nodes.key?(m) && class_function_names(m).include?(name))
+    return nil unless found
+    if @ctx && @ctx[:const_init] && @ctx[:mod] == m && !@ctx[:sfuncs].include?(name)
+      raise Unsupported, "#{m}.#{name} before its definition in the body (#{loc(node)})"
+    end
+
+    "#{m}.#{name}"
   end
 
   # ブロックつきの呼び出し。組み込みの each・map・times（引数なし）と、ユーザー定義のクラスのメソッド。
@@ -3504,6 +3540,10 @@ module SpinelAst
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
+    end
+    if (fn = self_function(node))
+      b = block(node.block)
+      return { t: "call_block", name: fn, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
     end
     raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
     return loop_call(node) if loop_call?(node)
@@ -3658,9 +3698,10 @@ module SpinelAst
   # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`。ブロックを書いたなら、それを Proc にして渡す
   def proc_call(node)
     name = node.name.to_s
-    raise Unsupported, "& on a constant receiver (#{loc(node)})" if class_receiver?(node.receiver)
+    fn = self_function(node)
+    raise Unsupported, "& on a constant receiver (#{loc(node)})" if fn.nil? && class_receiver?(node.receiver)
     raise Unsupported, "& on #{name} (#{loc(node)})" if BINOPS.include?(name) || %w[puts p].include?(name)
-    recv = node.receiver ? expr(node.receiver) : nil
+    recv = node.receiver && fn.nil? ? expr(node.receiver) : nil
     args = call_args(node)
     pe =
       if node.block.is_a?(Prism::BlockArgumentNode)
@@ -3682,7 +3723,9 @@ module SpinelAst
       else
         proc_lit(node.block, false, block_lit: true)
       end
-    if recv
+    if fn
+      { t: "call_proc", name: fn, args:, block: pe }
+    elsif recv
       { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }

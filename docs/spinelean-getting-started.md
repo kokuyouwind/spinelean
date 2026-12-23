@@ -36,7 +36,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 細かい対応は対応状況の一覧 [`docs/coverage/features.md`](coverage/features.md) と `docs/decisions/` を参照する。
 
 - 値: Integer（CRuby は多倍長。Spinel は int64。int64 の外の整数リテラルと、Spinel がコンパイル時に Bignum と決める整数リテラルどうしの `**`・`<<`（`2 ** 70` など）は Bignum になる。実行時の計算が int64 をあふれると RangeError で、Spinel が Bignum に昇格しうる形は意味論の対象外）、Float、String（UTF-8。`b`・`byteslice` などで作る壊れた UTF-8 と ASCII-8BIT のバイト列も値にあり、`valid_encoding?` で調べられる）、Symbol（`:name` 形式）、`true` / `false` / `nil`、Array、Hash（キーは Integer・String・Symbol・nil・true・false・Float と、それらを要素にする Array・Set。Float は NaN と -0.0 を除く）、Range（`a..b`・`a...b`）
-- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺はローカル変数・インスタンス変数・クラス変数で、式の結果を使わない位置に限る）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値と範囲）、パターンマッチ `case/in`・`expr in pat`・`expr => pat`（値・配列・Hash・find パターン、`=> x` での束縛、ガード、`^x`、`deconstruct`・`deconstruct_keys`）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、単項の `-x`・`+x`（Integer・Float・String。`s = +""` の形も）・`~n`（Integer）、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）
+- 式と文: ローカル変数、トップレベル定数（`LIMIT = 10` のように1回だけ代入し、メソッド内からも読める）、多重代入（`a, b = b, a + b`・`a, b = xs`。左辺は変数のほか、`xs[i]`・`o.x`・`(a, b)`・`*r` も書ける）、複合代入（`+=` など、`||=`）、`if` / `unless` / `elsif` / 三項演算子 / 後置の `if`・`unless`、`case/when`（値・範囲・クラス・正規表現・変数）、パターンマッチ `case/in`・`expr in pat`・`expr => pat`（値・配列・Hash・find パターン、`=> x` での束縛、ガード、`^x`、`deconstruct`・`deconstruct_keys`）、`while` / `until` / `begin ... end while`、`for x in c`（`for a, b in c` も）、`&&` / `||` / `!`、単項の `-x`・`+x`（Integer・Float・String。`s = +""` の形も）・`~n`（Integer）、安全参照 `x&.m(...)`、式展開 `"#{x}"`、グローバル変数 `$count`（代入の前は nil。`$stdout`・`$0` など Ruby があらかじめ定めるものは除く）
 - メソッド: トップレベルの `def`（必須引数、後ろにデフォルト値付き引数 `def f(a, b = a + 1)`、可変長引数 `*r`、`&blk`）、代入のメソッド `def x=(v)`、`*r` の後ろの必須引数 `def f(*r, last)`、呼び出しの splat `f(a, *xs)`（組み込みのメソッド・`yield`・`super`・`return` でも）、再帰、`return`、`yield` / `block_given?`、`alias g f`・`alias_method :g, :f`（同じ本体で前に `def f` と書いたメソッドを写す）、`method(:f)` と `call`、`catch` / `throw`
   - トップレベルの `def` には、全オブジェクトがすでに持つメソッド名（`puts`・`print`・`format`・`to_s`・`hash`・`select` など）と、Ruby が値に対して暗黙に問い合わせる名前（`to_ary`・`to_str`・`each`・`size`・`call` など）を使えない（トップレベルの `def` は Object のメソッドになり、同名の組み込み挙動を上書きしてしまうため）。該当すると `check` が別の名前（`my_size` など）を案内する
   - クラス・モジュール・Struct の本体からトップレベルメソッドや組み込みの `format`・`loop` などをレシーバなしで呼ぶ場合、self のクラスが同名のメソッドを持ちうるとき（Struct 本体内の `sum`、モジュール関数内の `name` など）は読み込めない。`check` がどちらの名前を変えるべきかを案内する（docs/decisions/2026-12-04-receiverless-calls.md）
@@ -65,7 +65,6 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 |---|---|
 | `s << t`（String） | `s = s + t` |
 | `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
-| `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t` |
 | `puts` や代入をする `def hash`・`def eql?` | 値を返すだけの `hash`・`eql?`。Ruby が呼ぶ回数と順は決まっていないため、出力や中身を変えるものは扱えない。`def to_s` は、呼ばれる場所が文面からわかれば書ける |
 
 ## 4. まだ書けないもの
@@ -77,7 +76,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 次のものはまだ書けない（2026-12-19 に `bin/spinelean check` で確かめた）。`check` が「spinelean の Ruby の外」と知らせるものと、読めるが実行すると「意味論の対象外」で止まるものがある。
 
 - 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、
-  左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）
+  識別子の形でない Symbol（`:"a b"`・`:+`）
 - 引数: 組み込みのメソッドのキーワード引数の多く（`format("%<n>d", n: 3)` など）、呼び出し先が文面から決まらないキーワード引数、可変長引数（`*args`）のメソッドにブロックを渡す呼び出しのうち、呼び出し先が文面から決まらないもの、引数の数に上限のないメソッドへの8個を超える要素の splat（`f(*xs)`。読めるが、8個を超えると意味論の対象外で止まる）
 - クラス: 自分で定義したクラスの再オープンのうち、間の文が前の定義のメソッドを使うもの（定義だけが並ぶファイルなら書ける）、Struct の `keyword_init:`、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`inspect`・`hash`・`===` などを自分のクラスで定義すること（`+` などの演算子と `to_s` は、`sum` のように組み込みのメソッドが中で呼びうる書き方がなければ定義できる）
 - 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`instance_variables`、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など

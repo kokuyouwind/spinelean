@@ -464,8 +464,8 @@ chapters:
     notes:
     - en: "`a[i] op= e` and `o.x op= e` are read only when the receiver and index are side-effect free (variables, `self`, Integer or plain String literals)."
       ja: "`a[i] op= e`・`o.x op= e` は、レシーバと添字に副作用がないとき（変数・`self`・Integer と式展開のない String のリテラル）だけ読みます。"
-    - en: Splats and nested targets in multiple assignment (`a, *b = …`, `(a, b), c = …`) are not read.
-      ja: 多重代入の `*` と入れ子（`a, *b = …`・`(a, b), c = …`）は読みません。
+    - en: Multiple assignment to elements, attributes, constants, splats, and nested targets (`xs[i], o.x = …`, `a, *b = …`, `(a, b), c = …`) is rewritten to single assignments before reading.
+      ja: 左辺に添字・属性・定数・`*`・入れ子がある多重代入（`xs[i], o.x = …`・`a, *b = …`・`(a, b), c = …`）は、読む前に1つずつの代入に書き換えます。
     prism: [LocalVariableWriteNode, InstanceVariableWriteNode, GlobalVariableWriteNode, LocalVariableOperatorWriteNode,
             LocalVariableOrWriteNode, LocalVariableAndWriteNode, InstanceVariableOperatorWriteNode, InstanceVariableOrWriteNode,
             InstanceVariableAndWriteNode, GlobalVariableOperatorWriteNode, GlobalVariableOrWriteNode, GlobalVariableAndWriteNode,
@@ -679,8 +679,8 @@ chapters:
       x = 4
       case x when 1, 2 then :a when 3..5 then :b else :c end
     notes:
-    - en: "`case` without a subject and other `when` patterns (classes, regexps, variables) are not read."
-      ja: "対象のない `case`・ほかの `when` のパターン（クラス・正規表現・変数）は読みません。"
+    - en: "`case` without a subject and other `when` patterns (classes, regexps, variables) are rewritten to `if` before reading. They are not read when the file defines `===` itself."
+      ja: "対象のない `case`・ほかの `when` のパターン（クラス・正規表現・変数）は、読む前に `if` に書き換えます。ファイルが `===` を定義していれば読みません。"
     - en: "In a program whose classes define `==` or include Comparable, a `case` with a number pattern is read as an `if` that tests `2 == x`, because `2 === x` then calls the `==` of `x`."
       ja: "`==` を定義するか Comparable を include するクラスがあるプログラムでは、`2 === x` が `x` の `==` を呼ぶので、数のパターンを持つ `case` を `2 == x` を調べる `if` に読みます。"
     prism: [IfNode, UnlessNode, ElseNode, CaseNode, WhenNode]
