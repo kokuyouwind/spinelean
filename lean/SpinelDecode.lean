@@ -221,6 +221,7 @@ def decodeTop (j : Json) : Except String TopStmt := do
     -- Data のクラス・モジュール・include
     let data := match j.getObjVal? "data" >>= (·.getBool?) with | .ok b => b | .error _ => false
     let isModule := match j.getObjVal? "module" >>= (·.getBool?) with | .ok b => b | .error _ => false
+    let again := match j.getObjVal? "again" >>= (·.getBool?) with | .ok b => b | .error _ => false
     let includes ← match j.getObjVal? "includes" with
       | .ok .null => pure []
       | .ok a => (← a.getArr?).toList.mapM (·.getStr?)
@@ -233,7 +234,7 @@ def decodeTop (j : Json) : Except String TopStmt := do
     let name ← str j "name"
     let members ← (← arr j "members").toList.mapM decodeMember
     let cd : ClassDef := { name, members, parent, struct }
-    pure (.classDef { cd with data, isModule, includes, smethods })
+    pure (.classDef { cd with data, isModule, includes, smethods, again })
   | t => throw s!"unknown top-level tag: {t}"
 
 def decodeProgram (j : Json) : Except String Program := do

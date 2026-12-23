@@ -4490,6 +4490,9 @@ inductive HeapObj where
   `arrGet`・`hashGet`・`fieldsGet`・`strGet` は凍結したものに none を返すので、凍結を扱わない操作は意味論の対象外になる（黙って書き換えない）。
   読む操作は `arrGetF`・`hashGetF`・`fieldsGetF`・`strGetF` で中身を見る -/
   | frozen : HeapObj → Bool → HeapObj
+  /-- 要素を同一性で比べる Set（`Set#compare_by_identity`。docs/decisions/2026-12-23-set-hash-rest.md）の要素の表。ふつうの Set の `@h` は
+  `hash` で、これはその代わりに置く。`hashGet` は none を返すので、値で比べる Hash の操作は意味論の対象外になる。Hash の値としては現れない -/
+  | idHash : List Value → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -4857,6 +4860,19 @@ def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat
     | some (.frozen (.hash es d n) _) => some (es, d, n)
     | _ => none
 
+/-- 番地 `a` の、同一性で比べる Set の要素の表。 -/
+def idHashGet (h : Heap) (a : Nat) : Option (List Value) :=
+  match h[a]? with
+  | some (.idHash ks) => some ks
+  | _ => none
+
+/-- 番地 `a` の、同一性で比べる Set の要素の表（凍結したものも）。 -/
+def idHashGetF (h : Heap) (a : Nat) : Option (List Value) :=
+  match h[a]? with
+  | some (.idHash ks) => some ks
+  | some (.frozen (.idHash ks) _) => some ks
+  | _ => none
+
 /-- 凍結をといた中身。 -/
 def HeapObj.thaw : HeapObj → HeapObj
   | .frozen o _ => o
@@ -5011,7 +5027,7 @@ def setHashAddr (h : Heap) (b : Nat) : Option Nat :=
 /-- 番地 `b` の Set の要素。どれも `hashKeyOk` のときだけ（要素を `eql?` で比べるのが値の等しさと同じになる）。 -/
 def setKeyElems (h : Heap) (b : Nat) : Option (List Value) :=
   match setHashAddr h b with
-  | some c => match hashGet h c with
+  | some c => match hashGetF h c with
     | some (es, _, _) => if es.all (fun p => hashKeyOk p.1) then some (es.map (·.1)) else none
     | none => none
   | none => none
@@ -5020,7 +5036,7 @@ def setKeyElems (h : Heap) (b : Nat) : Option (List Value) :=
 def setSameElems (ks ks' : List Value) : Bool :=
   ks.length == ks'.length && ks.all (fun k => (hashLookup (ks'.map (·, Value.nil)) k).isSome)
 
-/-- 要素 `ks` の Set と `eql?` で等しいキーの組を表から探す。表のキーが `hashKeyLike` か `setKeyElems` で読める Set でなければ none
+/-- 要素 `ks` の Set と `eql?` で等しいキーの組を表から探す。表のキーに、`setKeyElems` で読めない Set などがあれば none
 （等しいかを意味論で決めない）。 -/
 def setKeyFind (h : Heap) (ks : List Value) : List (Value × Value) → Option (Option (Value × Value))
   | [] => some none
@@ -5030,7 +5046,9 @@ def setKeyFind (h : Heap) (ks : List Value) : List (Value × Value) → Option (
       | .ref "Set" c => match setKeyElems h c with
         | some ks' => if setSameElems ks ks' then some (some (k, v)) else setKeyFind h ks r
         | none => none
-      | _ => none
+      -- Array・Hash と、`eql?` を定義できないユーザーのクラスのオブジェクトは、Set と等しくない
+      | .ref "Array" _ | .ref "Hash" _ => setKeyFind h ks r
+      | _ => if k.userObj h then setKeyFind h ks r else none
 
 /-! ### Array を Hash のキーにする（docs/decisions/2026-12-20-array-keys.md）
 
@@ -5048,30 +5066,73 @@ def refKey : Value → Bool
 /-- `keyForm` が Array の始まりに置く印（要素の数つき。印は Ruby の値にならない）。 -/
 def arrKeyTag (n : Nat) : Value := .ref "%akey[" n
 
+/-- `keyForm` が Hash の始まりに置く印（組の数つき）。 -/
+def hashFormTag (n : Nat) : Value := .ref "%hkey{" n
+
+/-- 形を並べる順を決める文字列。形に出てくる値（`hashKeyOk` の値と印）どうしなら、文字列が同じなら値も同じ。 -/
+def formAtom : Value → String
+  | .int n => "i" ++ toString n
+  | .str s => "s" ++ s
+  | .sym s => "y" ++ s
+  | .nil => "n"
+  | .bool b => if b then "t" else "f"
+  | .float f => "d" ++ toString f.toBits.toNat
+  | .ref c n => "r" ++ c ++ toString n
+  | _ => "?"
+
+/-- 形 `a` が `b` より前か（`formAtom` の辞書式の順）。 -/
+def formBefore : List Value → List Value → Bool
+  | _, [] => false
+  | [], _ :: _ => true
+  | x :: a, y :: b => if x = y then formBefore a b else strBefore (formAtom x) (formAtom y)
+
+/-- キーの形の順に並んだ組の形の列に、組 `p` を入れる。 -/
+def formInsert (p : List Value × List Value) : List (List Value × List Value) → List (List Value × List Value)
+  | [] => [p]
+  | q :: r => if formBefore q.1 p.1 then q :: formInsert p r else p :: q :: r
+
+/-- 組の形の列（キーの形と値の形）を、挿入した順によらない1つの形にする: 印の後に、キーの形の順に並べる
+（CRuby の `Hash#hash` と `Hash#eql?` は組の順によらない）。 -/
+def hashFormOf (ps : List (List Value × List Value)) : List Value :=
+  hashFormTag ps.length :: (ps.foldr formInsert []).flatMap (fun p => p.1 ++ p.2)
+
 /-- Hash のキーとして `eql?` で比べる形: `hashKeyOk` の値（書き換えできる String はいまの中身）はその値1つ、Array は印と要素の形を
-並べたもの。ほかの値と、入れ子が `fuel` より深い Array（自分を含む Array も）は none。形が等しいことと `eql?` が同じ。 -/
+並べたもの、Hash は `hashFormOf`（既定値は見ない）。ほかの値と、入れ子が `fuel` より深い Array・Hash（自分を含むものも）は none。
+形が等しいことと `eql?` が同じ。 -/
 def keyForm (h : Heap) : Nat → Value → Option (List Value)
   | 0, _ => none
   | fuel + 1, .ref "Array" b =>
     match arrGetF h b with
     | some xs => (xs.mapM (fun x => keyForm h fuel x)).map (fun fs => arrKeyTag xs.length :: fs.flatten)
     | none => none
+  | fuel + 1, .ref "Hash" b =>
+    match hashGetF h b with
+    | some (es, _, _) => (es.mapM (fun (p : Value × Value) =>
+        match keyForm h fuel p.1, keyForm h fuel p.2 with
+        | some fk, some fv => some (fk, fv)
+        | _, _ => none)).map hashFormOf
+    | none => none
   | _ + 1, v => let v := strDeref h v; if hashKeyOk v then some [v] else none
 
-/-- 番地 `b` の Array を Hash のキーにしたときに残した形（`hashArrKeyO`）。 -/
+/-- 番地 `b` の Array・Hash を Hash のキーにしたときに残した形（`hashArrKeyO`）。 -/
 def akeySnaps (h : Heap) (b : Nat) : List (List Value) :=
   h.filterMap (fun o => match o with
     | .arr (.ref "%akey" c :: fm) => if c = b then some fm else none
     | _ => none)
 
-/-- 番地 `b` の Array をキーにしたときの形 `fm` を残す、ヒープの末尾の配列。 -/
+/-- 番地 `b` の Array・Hash をキーにしたときの形 `fm` を残す、ヒープの末尾の配列。 -/
 def akeySnapObj (b : Nat) (fm : List Value) : HeapObj := .arr (.ref "%akey" b :: fm)
 
-/-- 表のキー `ek` が、形 `fk` の Array と `eql?` で等しいか。決められなければ none。CRuby は覚えた `hash` が `fk` の `hash` で、
-いまの中身が `fk` のキーに当たる。Array のキーは、いまの形が `fk` でなければ等しくない。`fk` なら、残した形（覚えた `hash` は
+/-- 形 `fk` が Hash の形か。 -/
+def isHashForm : List Value → Bool
+  | .ref "%hkey{" _ :: _ => true
+  | _ => false
+
+/-- 表のキー `ek` が、形 `fk` の Array・Hash と `eql?` で等しいか。決められなければ none。CRuby は覚えた `hash` が `fk` の `hash` で、
+いまの中身が `fk` のキーに当たる。Array・Hash のキーは、いまの形が `fk` でなければ等しくない。`fk` なら、残した形（覚えた `hash` は
 そのどれか。キーを足す操作はどれも形を残す）がどれも `fk` なら等しく、どれも `fk` でなければ等しくない（`hash` はぶつからないと
 する。ほかのキーの比べ方と同じ）。両方あれば、この Hash がどちらを覚えたかわからないので none。
-Set・Hash の `eql?` は Array に false、`hashKeyLike` の値も Array と等しくない。 -/
+クラスの違うキーと、`hashKeyLike` の値・ユーザーのクラスのオブジェクトは等しくない。 -/
 def arrKeyMatch (h : Heap) (fk : List Value) (ek : Value) : Option Bool :=
   match ek with
   | .ref "Array" c =>
@@ -5085,10 +5146,22 @@ def arrKeyMatch (h : Heap) (fk : List Value) (ek : Value) : Option Bool :=
         else none
       else some false
     | none => none
-  | .ref "Set" _ | .ref "Hash" _ => some false
-  | v => if hashKeyLike v then some false else none
+  | .ref "Hash" c =>
+    if !isHashForm fk then some false
+    else match keyForm h (h.length + 1) ek with
+    | some fc =>
+      if fc = fk then
+        let ss := akeySnaps h c
+        if ss.isEmpty then none
+        else if ss.all (fun s => s = fk) then some true
+        else if ss.all (fun s => s ≠ fk) then some false
+        else none
+      else some false
+    | none => none
+  | .ref "Set" _ => some false
+  | v => if hashKeyLike v || v.userObj h then some false else none
 
-/-- 形 `fk` の Array のキーの組を表から探す（見つからなければ `some none`、決められなければ none）。 -/
+/-- 形 `fk` の Array・Hash のキーの組を表から探す（見つからなければ `some none`、決められなければ none）。 -/
 def arrKeyFind (h : Heap) (fk : List Value) : List (Value × Value) → Option (Option (Value × Value))
   | [] => some none
   | p :: r =>
@@ -5097,20 +5170,20 @@ def arrKeyFind (h : Heap) (fk : List Value) : List (Value × Value) → Option (
     | some false => arrKeyFind h fk r
     | none => none
 
-/-- キー `k` が、Array なら、キーにしてから書き換えていない（いまの形があり、残した形がどれもそれ）。Array でなければ true。 -/
+/-- キー `k` が、Array・Hash なら、キーにしてから書き換えていない（いまの形があり、残した形がどれもそれ）。ほかのキーなら true。 -/
 def arrKeyStable (h : Heap) (k : Value) : Bool :=
   match k with
-  | .ref "Array" c =>
+  | .ref "Array" c | .ref "Hash" c =>
     match keyForm h (h.length + 1) k with
     | some fc => let ss := akeySnaps h c; !ss.isEmpty && ss.all (fun s => s = fc)
     | none => false
   | _ => true
 
-/-- 中身で比べるキー `k`（`refKey`）の組を表から探す。Array は `arrKeyFind`、Set は `setKeyFind`（キーにした Set は書き換えると
-意味論の対象外になるので、いまの要素で比べてよい）、Hash は意味論で決めない（none）。 -/
+/-- 中身で比べるキー `k`（`refKey`）の組を表から探す。Array・Hash は `arrKeyFind`、Set は `setKeyFind`（キーにした Set は書き換えると
+意味論の対象外になるので、いまの要素で比べてよい）。 -/
 def refKeyFind (h : Heap) (es : List (Value × Value)) (k : Value) : Option (Option (Value × Value)) :=
   match k with
-  | .ref "Array" _ =>
+  | .ref "Array" _ | .ref "Hash" _ =>
     match keyForm h (h.length + 1) k with
     | some fk => arrKeyFind h fk es
     | none => none
@@ -5436,7 +5509,7 @@ def setKeysH (h : Heap) (a : Nat) : Option (List Value) :=
   match h[a]? with
   | some (.fields fs) =>
     match fs.lookup "@h" with
-    | some (.ref "Hash" b) => (hashGet h b).map (fun t => t.1.map (·.1))
+    | some (.ref "Hash" b) => ((hashGetF h b).map (fun t => t.1.map (·.1))).orElse (fun _ => idHashGetF h b)
     | _ => none
   | _ => none
 
@@ -5500,6 +5573,8 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
             | .ref "Set" b => (inspectV? h fuel (a :: stk) (.ref "Set" b)).map (· ++ " => ")
             -- Array のキーは `[1, 2] => v`（docs/decisions/2026-12-20-array-keys.md）
             | .ref "Array" b => (inspectV? h fuel (a :: stk) (.ref "Array" b)).map (· ++ " => ")
+            -- Hash のキーは `{a: 1} => v`（docs/decisions/2026-12-23-set-hash-rest.md）
+            | .ref "Hash" b => (inspectV? h fuel (a :: stk) (.ref "Hash" b)).map (· ++ " => ")
             | k => hashKeyShow? k
           let w ← inspectV? h fuel (a :: stk) p.2
           pure (k ++ w))).map hashBraces
@@ -6541,15 +6616,25 @@ def hashPairs : List Value → Option (List (Value × Value))
   | k :: v :: r => (hashPairs r).map ((k, v) :: ·)
   | [_] => none
 
-/-- Array のキーがある Hash リテラルの組（docs/decisions/2026-12-20-array-keys.md）: キーを順に足し（Array は `arrKeyFind`、
-ほかは `hashKeyIn` のキーを `hashInsert`）、新しく足した Array のキーの形を残すヒープの配列（`akeySnapObj`）を集める。
+/-- 番地 `b` の Set に、Hash のキーにした印 `%keyed` をつける。 -/
+def setMarkKeyed (st : St) (b : Nat) : St :=
+  match fieldsGet st.heap b with
+  | some fs => st.setHeap b (.fields (Env.set fs "%keyed" (.bool true)))
+  | none => st
+
+/-- ヒープに置いたクラス `c` のオブジェクトを、同一性で比べるキーにしてよいか: 組み込みのクラスでなく、Struct・Data でない。 -/
+def hashObjKeyOk (h : Heap) (c : String) : Bool :=
+  !(builtinClassNames.contains c) && c != "Regexp" && c != "MatchData" && !c.startsWith "%" && (structMembersH h c).isNone
+
+/-- Array・Hash のキーがある Hash リテラルの組（docs/decisions/2026-12-20-array-keys.md）: キーを順に足し（Array・Hash は `arrKeyFind`、
+Set は `refKeyFind`、書き換えできる String は中身、ほかは `hashKeyIn` のキーと `hashObjKeyOk` のオブジェクトを `hashInsert`）、新しく足した Array のキーの形を残すヒープの配列（`akeySnapObj`）を集める。
 決められないキーがあれば none。 -/
 def hashLitArr (h : Heap) : List (Value × Value) → List (Value × Value) → List HeapObj →
     Option (List (Value × Value) × List HeapObj)
   | [], es, ss => some (es, ss)
   | (k, v) :: r, es, ss =>
     match k with
-    | .ref "Array" b =>
+    | .ref "Array" b | .ref "Hash" b =>
       match keyForm h (h.length + 1) k with
       | some fk =>
         match arrKeyFind (h ++ ss) fk es with
@@ -6557,6 +6642,15 @@ def hashLitArr (h : Heap) : List (Value × Value) → List (Value × Value) → 
         | some none => hashLitArr h r (es ++ [(k, v)]) (ss ++ [akeySnapObj b fk])
         | none => none
       | none => none
+    -- Set のキー（印 `%keyed` は `hashLitO` がつける）と、同一性で比べるオブジェクトのキー
+    | .ref "Set" _ =>
+      match refKeyFind h es k with
+      | some (some q) => hashLitArr h r (es.map (fun p => if p.1 = q.1 then (p.1, v) else p)) ss
+      | some none => hashLitArr h r (es ++ [(k, v)]) ss
+      | none => none
+    -- 書き換えできる String のキーは中身の複製（`hashRefKeyO` と同じ）
+    | .ref c _ =>
+      if hashObjKeyOk h c || hashKeyIn es (strDeref h k) then hashLitArr h r (hashInsert es (strDeref h k) v) ss else none
     | _ => if hashKeyIn es k then hashLitArr h r (hashInsert es k v) ss else none
 
 /-- Hash を作る（`Expr.hash` の値。並びは既定値、キー、値、キー、値…）。同じキーが2回あれば後の値（Ruby と同じ）。 -/
@@ -6569,7 +6663,8 @@ def hashLitO (vs : List Value) (st : St) : Outcome Value :=
         allocO "Hash" (.hash (ps.foldl (fun es p => hashInsert es p.1 p.2) []) d 0) st
       else match hashLitArr st.heap ps [] [] with
         | some (es, ss) =>
-          (.ok (.ref "Hash" st.heap.length), { st with heap := st.heap ++ [.hash es d 0] ++ ss })
+          let st' := es.foldl (fun s p => match p.1 with | .ref "Set" b => setMarkKeyed s b | _ => s) st
+          (.ok (.ref "Hash" st.heap.length), { st' with heap := st'.heap ++ [.hash es d 0] ++ ss })
         | none => (.error (.outOfModel "a Hash key other than Integer, String or Symbol"), st)
     | none => (.error danglingError, st)
   | [] => (.error danglingError, st)
@@ -6611,14 +6706,14 @@ def hashMergeAll (es : List (Value × Value)) (fss : List (List (Value × Value)
   fss.foldl (fun acc fs => fs.foldl (fun acc p => hashInsert acc p.1 p.2) acc) es
 
 /-- 組の列にキー `k` と値 `v` を足す（あるキーは値だけを置き換え、位置とキーは変えない）。Array のキーは `arrKeyFind` で探し、
-新しく足すならいまの形を残す（`akeySnapObj`。CRuby は足すときのいまの中身で `hash` を覚える）。Set のキーは `setKeyFind`。
-Hash のキーと、決められないキーは none。ほかのキーは `hashInsert`。 -/
+新しく足すならいまの形を残す（`akeySnapObj`。CRuby は足すときのいまの中身で `hash` を覚える）。Hash のキーも同じ。
+Set のキーは `setKeyFind`。決められないキーは none。ほかのキーは `hashInsert`。 -/
 def hashInsertR (h : Heap) (acc : List (Value × Value) × List HeapObj) (k v : Value) :
     Option (List (Value × Value) × List HeapObj) :=
   let (es, ss) := acc
   if refKey k then
     match k, keyForm h (h.length + 1) k with
-    | .ref "Array" b, some fk =>
+    | .ref "Array" b, some fk | .ref "Hash" b, some fk =>
       match arrKeyFind (h ++ ss) fk es with
       | some (some q) => some (es.map (fun p => if p.1 = q.1 then (p.1, v) else p), ss)
       | some none => if es.any (fun p => p.1 = k) then none else some (es ++ [(k, v)], ss ++ [akeySnapObj b fk])
@@ -6640,15 +6735,15 @@ def hashMergeR (h : Heap) (es : List (Value × Value)) (fss : List (List (Value 
     fss.foldlM (fun acc fs => fs.foldlM (fun acc p => hashInsertR h acc p.1 p.2) acc) (es, [])
   else some (hashMergeAll es fss, [])
 
-/-- キーに Array（番地 `b`）を渡した Hash（番地 `a`）のメソッド（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。キーの形
+/-- キーに Array か Hash（番地 `b`）を渡した Hash（番地 `a`）のメソッド（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。キーの形
 （`keyForm`）が決まらないか、表のキーと等しいかを決められなければ意味論の対象外。新しいキーを足すときは、キーにしたときの形を
 ヒープの末尾に残す（`akeySnapObj`。CRuby が覚える `hash` の代わり）。キーにした Array は複製しない（CRuby の `rb_hash_aset` は
 String のキーだけを複製する）。 -/
 def hashArrKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : Outcome Value :=
   let oom : Outcome Value :=
-    (.error (.outOfModel "a Hash key that is an Array whose elements are not Integer, String, Symbol, nil, true, false, Float or such Arrays"), st)
+    (.error (.outOfModel "a Hash key that is an Array or a Hash whose elements are not Integer, String, Symbol, nil, true, false, Float or such Arrays and Hashes"), st)
   match k with
-  | .ref "Array" b =>
+  | .ref "Array" b | .ref "Hash" b =>
     match hashGet st.heap a with
     | none => (.error danglingError, st)
     | some (es, d, n) =>
@@ -6672,7 +6767,7 @@ def hashArrKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : 
             | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
             | none =>
               if n ≠ 0 then (.error hashIterAddError, st)
-              else if es.any (fun p => p.1 = k) then (.error (.outOfModel "the same Array object as two keys of a Hash"), st)
+              else if es.any (fun p => p.1 = k) then (.error (.outOfModel "the same Array or Hash object as two keys of a Hash"), st)
               else
                 let st' := st.setHeap a (.hash (es ++ [(k, v)]) d n)
                 (.ok v, { st' with heap := st'.heap ++ [akeySnapObj b fk] })
@@ -6731,6 +6826,71 @@ def isFloatV : Value → Bool
   | .float _ => true
   | _ => false
 
+/-! ### Set をキーにする Hash（docs/decisions/2026-12-14-set-rest.md）
+
+CRuby の Set は `hash` と `eql?` が要素で決まるので、Set を Hash のキー（と Set の要素）にできる。意味論は、要素がどれも
+`hashKeyOk` の Set だけをキーにし、表のキーがどれも `hashKeyLike` か、そういう Set のときだけ、要素の集まりで比べて探す。
+キーにした Set には `%keyed` の印をつけ、その後に書き換えると意味論の対象外にする（CRuby はキーの `hash` を入れたときに覚えるので、
+書き換えた後の探し方は `rehash` するまで中身と食い違う）。 -/
+
+/-- キーに Set（番地 `b`）を渡した Hash（番地 `a`）のメソッド。Set の要素の表が `a` そのもの（`s << s`）なら意味論の対象外。 -/
+def hashSetKeyO (a b : Nat) (f : String) (r : List Value) (st : St) : Outcome Value :=
+  let oom : Outcome Value := (.error (.outOfModel "a Hash key that is a Set whose elements are not Integer, String, Symbol, nil, true, false or Float"), st)
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, d, n) =>
+    match setKeyElems st.heap b with
+    | none => oom
+    | some ks =>
+      if setHashAddr st.heap b = some a then oom else
+      match setKeyFind st.heap ks es with
+      | none => oom
+      | some m =>
+        match f, r with
+        | "[]", [] => (.ok ((m.map (·.2)).getD d), st)
+        | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
+        | "fetch", [dv] => (.ok ((m.map (·.2)).getD dv), st)
+        | "fetch", [] => match m with
+          | some (_, v) => (.ok v, st)
+          | none => (.error (hashKeyError st.heap (.ref "Set" b)), st)
+        | "delete", [] => match m with
+          | some (mk, v) => (.ok v, st.setHeap a (.hash (es.filter (fun p => !(p.1 = mk))) d n))
+          | none => (.ok .nil, st)
+        | "[]=", [v] => match m with
+          | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
+          | none =>
+            if n ≠ 0 then (.error hashIterAddError, st)
+            else (.ok v, (setMarkKeyed st b).setHeap a (.hash (es ++ [(.ref "Set" b, v)]) d n))
+        | _, _ => (.error (.outOfModel s!"Hash#{f} with a Set key is not in the semantics"), st)
+
+/-! ### ユーザーのクラスのオブジェクトをキーにする Hash（docs/decisions/2026-12-16-object-introspect.md）
+
+ユーザーのクラスでは `hash` と `eql?` を定義できない（`reservedMethodNames`）ので、オブジェクトのキーは Object#hash・Object#eql? の
+同一性で比べる。ヒープに置いたオブジェクト（`.ref C b`）は番地が同一性なので、組の列の中で値として等しいキーがちょうど同じ
+オブジェクト。値オブジェクト（`.obj`）は同一性を持たないので、キーにすると意味論の対象外のまま。Struct・Data のクラスは
+`hash`・`eql?` がメンバーで決まるので入れない。 -/
+
+/-- オブジェクトのキー `k` で探す・足す・消す（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。 -/
+def hashObjKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : Outcome Value :=
+  match hashGet st.heap a with
+  | none => (.error danglingError, st)
+  | some (es, d, n) =>
+    let m := hashLookup es k
+    match f, r with
+    | "[]", [] => (.ok (m.getD d), st)
+    | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
+    | "fetch", [dv] => (.ok (m.getD dv), st)
+    | "fetch", [] => match m with
+      | some v => (.ok v, st)
+      | none => (.error (hashKeyError st.heap k), st)
+    | "delete", [] => match m with
+      | some v => (.ok v, st.setHeap a (.hash (hashErase es k) d n))
+      | none => (.ok .nil, st)
+    | "[]=", [v] =>
+      if n ≠ 0 ∧ m.isNone then (.error hashIterAddError, st)
+      else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
+    | _, _ => (.error (.outOfModel s!"Hash#{f} with an object key is not in the semantics"), st)
+
 /-- 組の列を、キーに `hashInsert` で順に入れた Hash の組にする。キーがどれも `hashKeyLike` で NaN が多くても1つのときだけ。 -/
 def hashFromPairs? (ps : List (Value × Value)) : Option (List (Value × Value)) :=
   if hashLitKeysOk ps then some (ps.foldl (fun es p => hashInsert es p.1 p.2) []) else none
@@ -6750,6 +6910,10 @@ def hashSetDefaultO (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat)
   | "%set_assoc", [k, v] =>
     if es.any (fun p => p.1 = k) then (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = k then (p.1, v) else p)) d n))
     else (.error (.outOfModel "Hash#transform_values! whose block deletes the entry it was called for"), st)
+  -- 内部のメソッド（docs/decisions/2026-12-23-set-hash-rest.md）。`%by_identity`: キーを同一性で比べる表にした新しい写し（値は捨てる。Set だけが使う）。
+  -- `%own?(k)`: この表から取り出したキー k が、まだ表にあるか
+  | "%by_identity", [] => allocO "Hash" (.idHash (es.map (·.1))) st
+  | "%own?", [k] => (.ok (.bool (es.any (fun p => p.1 = k))), st)
   | "default_proc=", [_] => (.error (.outOfModel "Hash#default_proc= with a value other than nil (a default block)"), st)
   | f, vs => (.error (.outOfModel s!"Hash#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
@@ -6776,7 +6940,9 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
       if n ≠ 0 ∧ (hashLookup es k).isNone then (.error hashIterAddError, st)
       else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
     else match k with
-      | .ref "Array" _ => hashArrKeyO a k "[]=" [v] st
+      | .ref "Array" _ | .ref "Hash" _ => hashArrKeyO a k "[]=" [v] st
+      | .ref "Set" b => hashSetKeyO a b "[]=" [v] st
+      | .ref c _ => if hashObjKeyOk h c then hashObjKeyO a k "[]=" [v] st else oom "a Hash key other than Integer, String or Symbol"
       | _ => oom "a Hash key other than Integer, String or Symbol"
   -- `dig(k, ...)` は `self[k]`（既定値を使う）から続ける（`digO`）
   | "dig", k :: ks => digO st (.ref "Hash" a) (k :: ks)
@@ -6832,7 +6998,7 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
   | "rehash", [] =>
     if n ≠ 0 then oom "Hash#rehash during each"
     else if es.all (fun p => arrKeyStable h p.1) then (.ok (.ref "Hash" a), st)
-    else oom "Hash#rehash with an Array key changed after it became a key"
+    else oom "Hash#rehash with an Array or Hash key changed after it became a key"
   -- `shift`: 最初の組を取り除いて `[k, v]`。空なら nil（既定値によらない）
   | "shift", [] =>
     if n ≠ 0 then oom "Hash#shift during each"
@@ -6924,81 +7090,6 @@ def hashMissO (a : Nat) (f : String) (k : Value) (r : List Value) (st : St) : Ou
       | _, _ => hashArrKeyO a k f r st
     else hashArrKeyO a k f r st
 
-/-! ### Set をキーにする Hash（docs/decisions/2026-12-14-set-rest.md）
-
-CRuby の Set は `hash` と `eql?` が要素で決まるので、Set を Hash のキー（と Set の要素）にできる。意味論は、要素がどれも
-`hashKeyOk` の Set だけをキーにし、表のキーがどれも `hashKeyLike` か、そういう Set のときだけ、要素の集まりで比べて探す。
-キーにした Set には `%keyed` の印をつけ、その後に書き換えると意味論の対象外にする（CRuby はキーの `hash` を入れたときに覚えるので、
-書き換えた後の探し方は `rehash` するまで中身と食い違う）。 -/
-
-/-- 番地 `b` の Set に、Hash のキーにした印 `%keyed` をつける。 -/
-def setMarkKeyed (st : St) (b : Nat) : St :=
-  match fieldsGet st.heap b with
-  | some fs => st.setHeap b (.fields (Env.set fs "%keyed" (.bool true)))
-  | none => st
-
-/-- キーに Set（番地 `b`）を渡した Hash（番地 `a`）のメソッド。Set の要素の表が `a` そのもの（`s << s`）なら意味論の対象外。 -/
-def hashSetKeyO (a b : Nat) (f : String) (r : List Value) (st : St) : Outcome Value :=
-  let oom : Outcome Value := (.error (.outOfModel "a Hash key that is a Set whose elements are not Integer, String, Symbol, nil, true, false or Float"), st)
-  match hashGet st.heap a with
-  | none => (.error danglingError, st)
-  | some (es, d, n) =>
-    match setKeyElems st.heap b with
-    | none => oom
-    | some ks =>
-      if setHashAddr st.heap b = some a then oom else
-      match setKeyFind st.heap ks es with
-      | none => oom
-      | some m =>
-        match f, r with
-        | "[]", [] => (.ok ((m.map (·.2)).getD d), st)
-        | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
-        | "fetch", [dv] => (.ok ((m.map (·.2)).getD dv), st)
-        | "fetch", [] => match m with
-          | some (_, v) => (.ok v, st)
-          | none => (.error (hashKeyError st.heap (.ref "Set" b)), st)
-        | "delete", [] => match m with
-          | some (mk, v) => (.ok v, st.setHeap a (.hash (es.filter (fun p => !(p.1 = mk))) d n))
-          | none => (.ok .nil, st)
-        | "[]=", [v] => match m with
-          | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
-          | none =>
-            if n ≠ 0 then (.error hashIterAddError, st)
-            else (.ok v, (setMarkKeyed st b).setHeap a (.hash (es ++ [(.ref "Set" b, v)]) d n))
-        | _, _ => (.error (.outOfModel s!"Hash#{f} with a Set key is not in the semantics"), st)
-
-/-! ### ユーザーのクラスのオブジェクトをキーにする Hash（docs/decisions/2026-12-16-object-introspect.md）
-
-ユーザーのクラスでは `hash` と `eql?` を定義できない（`reservedMethodNames`）ので、オブジェクトのキーは Object#hash・Object#eql? の
-同一性で比べる。ヒープに置いたオブジェクト（`.ref C b`）は番地が同一性なので、組の列の中で値として等しいキーがちょうど同じ
-オブジェクト。値オブジェクト（`.obj`）は同一性を持たないので、キーにすると意味論の対象外のまま。Struct・Data のクラスは
-`hash`・`eql?` がメンバーで決まるので入れない。 -/
-
-/-- ヒープに置いたクラス `c` のオブジェクトを、同一性で比べるキーにしてよいか: 組み込みのクラスでなく、Struct・Data でない。 -/
-def hashObjKeyOk (h : Heap) (c : String) : Bool :=
-  !(builtinClassNames.contains c) && c != "Regexp" && c != "MatchData" && !c.startsWith "%" && (structMembersH h c).isNone
-
-/-- オブジェクトのキー `k` で探す・足す・消す（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。 -/
-def hashObjKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : Outcome Value :=
-  match hashGet st.heap a with
-  | none => (.error danglingError, st)
-  | some (es, d, n) =>
-    let m := hashLookup es k
-    match f, r with
-    | "[]", [] => (.ok (m.getD d), st)
-    | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
-    | "fetch", [dv] => (.ok (m.getD dv), st)
-    | "fetch", [] => match m with
-      | some v => (.ok v, st)
-      | none => (.error (hashKeyError st.heap k), st)
-    | "delete", [] => match m with
-      | some v => (.ok v, st.setHeap a (.hash (hashErase es k) d n))
-      | none => (.ok .nil, st)
-    | "[]=", [v] =>
-      if n ≠ 0 ∧ m.isNone then (.error hashIterAddError, st)
-      else (.ok v, st.setHeap a (.hash (hashInsert es k v) d n))
-    | _, _ => (.error (.outOfModel s!"Hash#{f} with an object key is not in the semantics"), st)
-
 /-- `Hash#to_proc` の Proc: 引数 `%k` の lambda で、本体は `%h[%k]`（`%h` は Hash）。`%` を含む名前は Ruby の変数と重ならない -/
 def hashProcObj (a : Nat) : HeapObj :=
   .proc true ["%k"] (.send (.var "%h") "[]" [.var "%k"]) [("%h", .ref "Hash" a)]
@@ -7071,13 +7162,97 @@ def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Val
   | .ref c b :: r => if hashObjKeyOk st.heap c then hashObjKeyO a (.ref c b) f r st else bad
   | _ => bad
 
+/-- CRuby が値そのものを持つ（同じ値がいつも同じオブジェクトになる）Float か: 0.0 と、絶対値が 2^-200〜2^200 のもの
+（flonum。境目は 2^-255 と 2^256 の近くだが、内側だけにする）。 -/
+def flonumLike (x : Float.Model) : Bool :=
+  let a := intToFloat (2 ^ 200)
+  let b := intToFloat 1 / a
+  (x == intToFloat 0 && !floatSignBit x) || (b ≤ x && x ≤ a) || (b ≤ -x && -x ≤ a)
+
+/-- `v.equal?(w)`（docs/decisions/2026-12-22-class-values.md）。同じオブジェクトかが意味論の値から決まらないものは none:
+中身の等しい String・Range・例外・値オブジェクト（意味論は同じ中身の値を区別しない）と、Proc など、CRuby が同じものを
+使い回しうるオブジェクトの番地が違うとき。
+- 即値（nil・true・false・Symbol・62 ビットに収まる Integer・`flonumLike` の Float）とクラスは、値が同じなら同じオブジェクト
+- ヒープのオブジェクトは番地が同じなら同じオブジェクト。番地が違えば、中身を書き換えられるクラスのもの（`identRef`）は別のオブジェクト
+- 値が違えば別のオブジェクト -/
+def sameObj? (v w : Value) : Option Bool :=
+  match v, w with
+  | .ref c a, .ref d b =>
+    if v = w then some true
+    else if a ≠ b ∧ (c ≠ d ∨ identRef c) then some false else none
+  | .ref c _, .obj d _ | .obj c _, .ref d _ => if c = d then none else some false
+  -- 3つ目は raise や捕まえたときに変わる印（`excMark`）なので、同じ例外でも違うことがある
+  | .exc c m _, .exc d n _ => if c = d ∧ m = n then none else some false
+  | _, _ =>
+    if v ≠ w then some false
+    else match v with
+      | .nil | .bool _ | .sym _ | .obj "Class" _ => some true
+      | .int n => if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then some true else none
+      | .float x => if flonumLike x then some true else none
+      | _ => none
+where
+  identRef (c : String) : Bool :=
+    ["Array", "Hash", "String", "Set", "StringIO"].contains c ||
+      !(builtinClassNames.contains c || reservedClassNames.contains c || c.startsWith "%" || c = "Regexp" || c = "MatchData" ||
+        c = "Encoding" || c = "Thread::Mutex" || c = "Thread::Queue")
+
+/-- 中身の等しい、別々の値として持っている凍結した String か（`equal?`）。CRuby は凍結した String を重複なしの表で共有しうるので
+（`"a".freeze` どうしや、その `-s`）、同じオブジェクトかは意味論の値から決まらない。片方が凍結していなければ別のオブジェクト。 -/
+def frozenStrTie (h : Heap) (v w : Value) : Bool :=
+  let fz : Value → Bool := fun
+    | .ref "String" a => isFrozenAt h a
+    | .str _ => true
+    | _ => false
+  v != w && fz v && fz w && strView? h v == strView? h w
+
+/-! ### 要素を同一性で比べる Set の表（docs/decisions/2026-12-23-set-hash-rest.md）
+
+`Set#compare_by_identity` を呼んだ Set の `@h` は、Hash の代わりに `HeapObj.idHash`（要素を挿入した順に）を指す。要素は `equal?`
+（`sameObj?`・`frozenStrTie`）で比べ、同じオブジェクトかが意味論の値から決まらない組に当たったら意味論の対象外にする。 -/
+
+/-- 要素の列 `ks` に `v` と同じオブジェクトがあるか。決まらなければ none。 -/
+def idFind (h : Heap) (v : Value) : List Value → Option Bool
+  | [] => some false
+  | k :: r =>
+    match (if frozenStrTie h k v then none else sameObj? k v) with
+    | some true => some true
+    | some false => idFind h v r
+    | none => none
+
+/-- 同一性で比べる表（番地 `a`、要素 `ks`）のメソッド。Set の本体（`setMethods`）が `@h` に呼ぶものだけ。凍結した表を書き換えるのは
+Set の本体が先に FrozenError にする（`thawedO`）ので、ここまで来たら意味論の対象外。 -/
+def idHashSendO (a : Nat) (ks : List Value) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  let oom (m : String) : Outcome Value := (.error (.outOfModel m), st)
+  let find (v : Value) (k : Bool → Outcome Value) : Outcome Value :=
+    match idFind st.heap v ks with
+    | some b => k b
+    | none => oom "a Set compared by identity with an element whose identity is not in the semantics"
+  let write (ks' : List Value) (r : Value) : Outcome Value :=
+    if isFrozenAt st.heap a then oom s!"Set##{f} that modifies a frozen Set" else (.ok r, st.setHeap a (.idHash ks'))
+  match f, vs with
+  | "size", [] => (.ok (.int ks.length), st)
+  | "empty?", [] => (.ok (.bool ks.isEmpty), st)
+  | "keys", [] => allocO "Array" (.arr ks) st
+  | "key?", [v] => find v (fun b => (.ok (.bool b), st))
+  | "[]=", [v, _] => find v (fun b => if b then (.ok v, st) else write (ks ++ [v]) v)
+  -- 同じオブジェクトは値も等しく、値の等しい別の要素があれば `find` が決まらないので、値の等しい要素を除けばよい
+  | "delete", [v] => find v (fun b => if b then write (ks.filter (fun k => k ≠ v)) (.bool true) else (.ok .nil, st))
+  | "clear", [] => write [] .nil
+  | "compare_by_identity?", [] => (.ok (.bool true), st)
+  | "%own?", [v] => (.ok (.bool (ks.contains v)), st)
+  | f, _ => oom s!"Set compared by identity: {f} is not in the semantics"
+
 /-- Hash のメソッド（`hashSendCore`）。受けつけないキーは `hashRefKeyO`。 -/
 def hashSendO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match hashGet st.heap a with
   | some _ => hashSendCore a f vs st (hashRefKeyO a f vs st)
-  -- 凍結した Hash（docs/decisions/2026-12-22-freeze.md）
-  | none => frozenSendO hashMutNames [] (.ref "Hash" a) a f (fun h h' => hashGet h a = hashGet h' a)
-      (fun st => hashSendCore a f vs st (hashRefKeyO a f vs st)) st
+  | none =>
+    match idHashGetF st.heap a with
+    -- 同一性で比べる Set の要素の表
+    | some ks => idHashSendO a ks f vs st
+    -- 凍結した Hash（docs/decisions/2026-12-22-freeze.md）
+    | none => frozenSendO hashMutNames [] (.ref "Hash" a) a f (fun h h' => hashGet h a = hashGet h' a)
+        (fun st => hashSendCore a f vs st (hashRefKeyO a f vs st)) st
 
 /-- いまのオブジェクトの値（`curRef` と同じく、作りかけのオブジェクトを先に見る）。 -/
 def curSelf (env : Env) : Value :=
@@ -10606,13 +10781,21 @@ def setKeysE : Expr := .send setH "keys" []
 def setNewE (e : Expr) : Expr := .new "Set" [e]
 /-- 回している `each` の数（`%iter`）を `d` だけ増やす。 -/
 def setIterAddE (d : Int) : Expr := .ivarSet "%iter" (.binop .add (.ivar "%iter") (.int d))
+/-- 凍結した Set なら FrozenError（メッセージは `self` の inspect。docs/decisions/2026-12-23-set-hash-rest.md）、そうでなければ `e`。
+CRuby の `rb_check_frozen` と同じく、引数や `each` の途中かを見る前に調べる。 -/
+def setThawE (e : Expr) : Expr := .seq (.send .nil "%conv" [.str "%thawed", .self]) e
+/-- 要素を同一性で比べる Set か（`compare_by_identity?`）。 -/
+def setIdE : Expr := .send setH "compare_by_identity?" []
+/-- `xs`（Array・Range・Set）の要素を入れた、自分と同じ比べ方の新しい Set（CRuby が `rb_obj_dup(set)` から作るもの）。 -/
+def setLikeE (xs : Expr) : Expr :=
+  .ite setIdE (.send (.send (setNewE .nil) "compare_by_identity" []) "merge" [xs]) (setNewE xs)
 /-- `each` の途中か（`%iter` が 0 より大きい）。 -/
 def setIterE : Expr := .binop .gt (.ivar "%iter") (.int 0)
 /-- 要素を `{ |%x| body }` で回す。回す前の要素を順に、まだ入っているものだけ渡す（CRuby は回している間に消した要素を飛ばし、
 新しい要素を足すのは RuntimeError なので、これで同じ順になる）。回している間は `%iter` を増やし、どう抜けても戻す。 -/
 def setEachE (body : Expr) : Expr :=
   .seq (setIterAddE 1)
-    (.ensure (.sendBlock setKeysE "each" [] [enumX] [enumX, enumY, cmpVar] (.ite (.send setH "key?" [.var enumX]) body .nil))
+    (.ensure (.sendBlock setKeysE "each" [] [enumX] [enumX, enumY, cmpVar] (.ite (.send setH "%own?" [.var enumX]) body .nil))
       (setIterAddE (-1)))
 /-- Hash のキーか Set の要素にした Set（`%keyed`）を書き換えるなら意味論の対象外（`hashSetKeyO`）。 -/
 def setKeyedE (e : Expr) : Expr :=
@@ -10621,8 +10804,8 @@ def setKeyedE (e : Expr) : Expr :=
 def setIterErrE (m : String) (e : Expr) : Expr := .ite setIterE (.raiseC "RuntimeError" (.str m)) e
 /-- `add`・`<<`・`add?` の本体: もうあれば `dup`、なければ（`each` の途中なら RuntimeError）足して `ret`。 -/
 def setAddE (ret dup : Expr) : Expr :=
-  .ite (.send setH "key?" [.var cmpA]) dup
-    (setIterErrE "can't add a new item into set during iteration" (setKeyedE (.seq (.send setH "[]=" [.var cmpA, .bool true]) ret)))
+  setThawE (.ite (.send setH "key?" [.var cmpA]) dup
+    (setIterErrE "can't add a new item into set during iteration" (setKeyedE (.seq (.send setH "[]=" [.var cmpA, .bool true]) ret))))
 /-- 配列 `arr` を `{ |%x| body }` で回す。 -/
 def setArrEachE (arr : Expr) (body : Expr) : Expr := .sendBlock arr "each" [] [enumX] [enumX, enumY, cmpVar] body
 /-- 引数 `%a` が Array・Range・Set のどれかなら `body`、Hash なら意味論の対象外、ほかは ArgumentError（`do_with_enum`）。 -/
@@ -10658,9 +10841,16 @@ def setMinMaxBlkE (f : String) (op : BinOp) : Expr := enumMinMaxBlkE "Set" f op 
 def setSubsetE : Expr :=
   .sendBlock setKeysE "all?" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])
 
+/-- 引数 `%a` と共通の要素があるか（`intersect?`）: 自分より大きい Set なら自分の要素を、ほかは引数の要素を回して、もう一方の `include?`
+で調べる（比べ方の違う Set どうしでは、どちらを回すかで結果が変わる）。 -/
+def setIntersectE : Expr :=
+  .ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
+    (.sendBlock setKeysE "any?" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX]))
+    (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))
+
 /-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。 -/
 def setDelIfE (f : String) (del : Bool) : Expr :=
-  setNeedBlockE f (setKeyedE <| .seq (setEachE (.ite (.yield [.var enumX]) (if del then .send setH "delete" [.var enumX] else .nil)
+  setNeedBlockE f (setThawE <| setKeyedE <| .seq (setEachE (.ite (.yield [.var enumX]) (if del then .send setH "delete" [.var enumX] else .nil)
     (if del then .nil else .send setH "delete" [.var enumX]))) .self)
 
 /-- `select!`・`reject!`: 前の数を `%i` に覚え、`keep_if`・`delete_if` の後で数が変わらなければ nil。 -/
@@ -10682,36 +10872,42 @@ def setMethods : Methods :=
    setM "include?" [cmpA] [] (.send setH "key?" [.var cmpA]), setM "member?" [cmpA] [] (.send setH "key?" [.var cmpA]),
    setM "===" [cmpA] [] (.send setH "key?" [.var cmpA]),
    setM "to_a" [] [] setKeysE, setM "to_set" [] [] .self,
-   setM "compare_by_identity?" [] [] (.bool false),
-   setM "reset" [] [] (setIterErrE "reset during iteration" .self),
+   setM "compare_by_identity?" [] [] setIdE,
+   setM "compare_by_identity" [] [] (.ite setIdE .self (setThawE (setIterErrE "compare_by_identity during iteration" (setKeyedE
+     (.seq (.ivarSet "@h" (.send setH "%by_identity" [])) .self))))),
+   setM "dup" [] [] (setLikeE .self),
+   setM "reset" [] [] (setThawE (setIterErrE "reset during iteration" .self)),
    setM "to_s" [] [] (.interp [.self]), setM "inspect" [] [] (.interp [.self]),
    setM "each" [] [] (setNeedBlockE "each" (.seq (setEachE (.yield [.var enumX])) .self)),
    setM "add" [cmpA] [] (setAddE .self .self),
    setM "<<" [cmpA] [] (setAddE .self .self),
    setM "add?" [cmpA] [] (setAddE .self .nil),
-   setM "delete" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) (setKeyedE (.seq (.send setH "delete" [.var cmpA]) .self)) .self),
-   setM "delete?" [cmpA] [] (.ite (.send setH "key?" [.var cmpA]) (setKeyedE (.seq (.send setH "delete" [.var cmpA]) .self)) .nil),
-   setM "clear" [] [] (setKeyedE (.seq (.send setH "clear" []) .self)),
+   setM "delete" [cmpA] [] (setThawE (.ite (.send setH "key?" [.var cmpA]) (setKeyedE (.seq (.send setH "delete" [.var cmpA]) .self)) .self)),
+   setM "delete?" [cmpA] [] (setThawE (.ite (.send setH "key?" [.var cmpA]) (setKeyedE (.seq (.send setH "delete" [.var cmpA]) .self)) .nil)),
+   setM "clear" [] [] (setThawE (setKeyedE (.seq (.send setH "clear" []) .self))),
    setM "==" [cmpA] []
-     (.andOp (.isA (.var cmpA) "Set") (.andOp (.binop .eq (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
+     (.andOp (.isA (.var cmpA) "Set") (.andOp (.binop .eq (.send setH "size" []) (.send (.var cmpA) "size" []))
+       -- 比べ方の違う Set は、空でなければ等しくない
+       (.andOp (.orOp (.send setH "empty?" []) (.binop .eq setIdE (.send (.var cmpA) "compare_by_identity?" []))) setSubsetE))),
    setM "eql?" [cmpA] [] (.opCall .eq .self (.var cmpA)),
    setM "!=" [cmpA] [] (.notOp (.opCall .eq .self (.var cmpA))),
    -- 集合の演算（結果は新しい Set）
-   setM "|" [cmpA] [] (setEnumArgE (setNewE (.binop .add setKeysE setArgToA))),
-   setM "+" [cmpA] [] (setEnumArgE (setNewE (.binop .add setKeysE setArgToA))),
-   setM "union" [cmpA] [] (setEnumArgE (setNewE (.binop .add setKeysE setArgToA))),
-   setM "-" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setNewE (.var cmpA)))
-     (setNewE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
-   setM "difference" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setNewE (.var cmpA)))
-     (setNewE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
+   setM "|" [cmpA] [] (setEnumArgE (setLikeE (.binop .add setKeysE setArgToA))),
+   setM "+" [cmpA] [] (setEnumArgE (setLikeE (.binop .add setKeysE setArgToA))),
+   setM "union" [cmpA] [] (setEnumArgE (setLikeE (.binop .add setKeysE setArgToA))),
+   setM "-" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE (.var cmpA)))
+     (setLikeE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
+   setM "difference" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE (.var cmpA)))
+     (setLikeE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
    setM "&" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
      (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
      (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
    setM "intersection" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
      (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
      (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
-   setM "^" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setNewE .self))
-     (.seq (setArrEachE setArgToA (.ite (.send (.var enumR) "include?" [.var enumX]) (.send (.var enumR) "delete" [.var enumX])
+   setM "^" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE .self))
+     -- Set でない引数は、先に Set にする（重なる要素は1回だけ）
+     (.seq (setArrEachE (.send (.ite (.isA (.var cmpA) "Set") (.var cmpA) (setNewE (.var cmpA))) "to_a" []) (.ite (.send (.var enumR) "include?" [.var enumX]) (.send (.var enumR) "delete" [.var enumX])
        (.send (.var enumR) "add" [.var enumX]))) (.var enumR)))),
    -- 部分集合の比べ方
    setM "subset?" [cmpA] [] (setSetArgE (.andOp (.binop .le (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
@@ -10728,30 +10924,31 @@ def setMethods : Methods :=
          (.ite (.send .self "proper_subset?" [.var cmpA]) (.int (-1)) .nil)
          (.ite (.binop .gt (.send setH "size" []) (.send (.var cmpA) "size" []))
            (.ite (.send .self "proper_superset?" [.var cmpA]) (.int 1) .nil)
-           (.ite (.opCall .eq .self (.var cmpA)) (.int 0) .nil)))
+           (.ite setSubsetE (.int 0) .nil)))
        .nil),
-   setM "intersect?" [cmpA] []
-     (setEnumArgE (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))),
-   setM "disjoint?" [cmpA] []
-     (setEnumArgE (.notOp (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX])))),
+   setM "intersect?" [cmpA] [] (setEnumArgE setIntersectE),
+   setM "disjoint?" [cmpA] [] (setEnumArgE (.notOp setIntersectE)),
    -- 自分を書き換えるメソッド
    -- `merge(*enums)`: 引数は4つまで（`harness/ast.rb` がそれより多い `merge` を断る）。`each` の途中なら引数を見る前に RuntimeError
    setM "merge" [cmpA, cmpB, enumH, enumN] [enumOptU, enumOptV, enumOptU3, enumOptN]
-     (setIterErrE "cannot add to set during iteration" (setKeyedE
+     (setThawE (setIterErrE "cannot add to set during iteration" (setKeyedE
        (.ite (.var enumU) .self (.seq (setMergeOneE (.var cmpA))
          (.ite (.var enumV) .self (.seq (setMergeOneE (.var cmpB))
            (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
-             (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self)))))))))),
-   setM "subtract" [cmpA] [] (setEnumArgE (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))),
-   setM "replace" [cmpA] [] (setIterErrE "cannot replace set during iteration" (setEnumArgE (setKeyedE
-     (.seq (.assign enumR setArgToA) (.seq (.send setH "clear" [])
-       (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))))),
-   setM "map!" [] [] (setNeedBlockE "map!" (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
+             (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self))))))))))),
+   setM "subtract" [cmpA] [] (setThawE (setEnumArgE (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self)))),
+   -- `replace`: 引数が Set なら、比べ方も引数に合わせる
+   setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArgE (setKeyedE
+     (.seq (.assign enumR setArgToA) (.seq (.ite (.isA (.var cmpA) "Set")
+         (.ivarSet "@h" (.ite (.send (.var cmpA) "compare_by_identity?" []) (.send (.hash [.nil]) "%by_identity" []) (.hash [.nil])))
+         (.send setH "clear" []))
+       (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))))),
+   setM "map!" [] [] (setNeedBlockE "map!" (setThawE (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
      (setIterErrE "cannot replace set during iteration" (setKeyedE
-       (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))))),
-   setM "collect!" [] [] (setNeedBlockE "collect!" (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
+       (.seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))))))),
+   setM "collect!" [] [] (setNeedBlockE "collect!" (setThawE (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
      (setIterErrE "cannot replace set during iteration" (setKeyedE
-       (.seq (.send setH "clear" []) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))))),
+       (.seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))))))),
    setM "delete_if" [] [] (setDelIfE "delete_if" true), setM "reject!" [] [] (setBangE "reject!" true),
    setM "keep_if" [] [] (setDelIfE "keep_if" false), setM "select!" [] [] (setBangE "select!" false),
    setM "filter!" [] [] (setBangE "filter!" false),
@@ -12092,7 +12289,10 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
         | [.str x], some fs => ret (if fs.any (fun p => p.1 == x) then .str "instance-variable" else .nil)
         | [.str _], none => some (.inl (.error danglingError, st))
         | _, _ => none
-      else none
+      -- クラスの値 `k.f(...)`: メソッド表の `C.f`（クラスの関数）を、受け手なしで呼ぶ（docs/decisions/2026-12-23-class-hooks.md）
+      else match classValOf? v with
+        | some d => (ms.find? (d ++ "." ++ String.ofList (f.toList.drop 6))).map (fun m => .inr (m, args))
+        | none => none
 
 /-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
@@ -13086,9 +13286,26 @@ def marshalLoadO (v : Value) (st : St) : Outcome Value :=
     else (.error (.exc "TypeError" s!"incompatible marshal file format (can't be read)\n\tformat version 4.8 required; {mj}.{mn} given"), st)
   | some _ => (.error mTooShort, st)
 
+/-- Set（値 `v`）の要素の表の番地。Set は `@h` の表を凍結して、凍結したことにする（`each` の数 `%iter` は書き換え続けるので、Set の
+インスタンス変数の表は包まない。docs/decisions/2026-12-23-set-hash-rest.md）。表にある操作の外で書き換えようとしても、凍結した表は書き換わらない。 -/
+def setTableAddr (h : Heap) (v : Value) : Option Nat :=
+  match v with
+  | .ref "Set" a => setHashAddr h a
+  | _ => none
+
+/-- Set の `freeze`（ほかの値は意味論の対象外）。 -/
+def freezeSetO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
+  match setTableAddr st.heap v with
+  | some c =>
+    match st.heap[c]? with
+    | some (.frozen _ _) => (.ok v, st)
+    | some o => (.ok v, st.setHeap c (.frozen o msgs))
+    | none => (.error danglingError, st)
+  | none => (.error (.outOfModel s!"freeze of an instance of {v.className}"), st)
+
 /-- `v.freeze`（docs/decisions/2026-12-22-freeze.md）: 配列・Hash・書き換えできる String・ユーザーのクラスと Struct のオブジェクトは、
 ヒープの中身を凍結の印 `HeapObj.frozen` で包む（浅い凍結。要素は凍結しない）。凍結しているものと、もともと書き換えられない値はそのまま。
-`msgs` は FrozenError のメッセージをプログラムが読みうるか。Set・Proc・StringIO などと、ブロックが読んでいる途中の String は意味論の対象外。 -/
+`msgs` は FrozenError のメッセージをプログラムが読みうるか。Set は `freezeSetO`。Proc・StringIO などと、ブロックが読んでいる途中の String は意味論の対象外。 -/
 def freezeO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
   match v with
   | .ref c a =>
@@ -13101,7 +13318,7 @@ def freezeO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
           | .strBuf _ => c == "String"
           | .fields _ => userObjClass st.heap c || (structMembersH st.heap c).isSome
           | _ => false) then (.ok v, st.setHeap a (.frozen o msgs))
-      else (.error (.outOfModel s!"freeze of an instance of {c}"), st)
+      else freezeSetO msgs v st
     | none => (.error danglingError, st)
   | .obj c _ =>
     if userObjClass st.heap c || c == "Rational" || c == "Complex" || isDataH st.heap c then (.ok v, st)
@@ -13126,7 +13343,9 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
           | .strBuf _ => c == "String"
           | .fields _ => userObjClass st.heap c || (structMembersH st.heap c).isSome
           | _ => false) then (.ok (.bool false), st)
-      else (.error (.outOfModel s!"frozen? of an instance of {c}"), st)
+      else match setTableAddr st.heap v with
+        | some b => (.ok (.bool (isFrozenAt st.heap b)), st)
+        | none => (.error (.outOfModel s!"frozen? of an instance of {c}"), st)
     | none => (.error danglingError, st)
   | .obj c _ =>
     if c == "Rational" || c == "Complex" || isDataH st.heap c then (.ok (.bool true), st)
@@ -13138,7 +13357,10 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
 def thawedO (v : Value) (st : St) : Outcome Value :=
   match v with
   | .ref "Array" a | .ref "Hash" a => if isFrozenAt st.heap a then (.error (frozenErr st.heap v), st) else (.ok v, st)
-  | v => (.ok v, st)
+  | v =>
+    match setTableAddr st.heap v with
+    | some b => if isFrozenAt st.heap b then (.error (frozenErr st.heap v), st) else (.ok v, st)
+    | none => (.ok v, st)
 
 /-- `v.class` の名前（docs/decisions/2026-12-22-class-values.md）。意味論の内部の表し方がそのまま Ruby のクラスにならないもの
 （Lazy・chunk の Enumerator など）は none（意味論の対象外）。 -/
@@ -13159,49 +13381,6 @@ where
 
 /-- `c === v`（クラス `c`）: `v` のクラスが `c` か、`c` を祖先に持つ（`Module#===` は `is_a?` と同じ）。 -/
 def classCaseEq (h : Heap) (c : String) (v : Value) : Bool := valueClass? h v == some c || isAVH h v c
-
-/-- CRuby が値そのものを持つ（同じ値がいつも同じオブジェクトになる）Float か: 0.0 と、絶対値が 2^-200〜2^200 のもの
-（flonum。境目は 2^-255 と 2^256 の近くだが、内側だけにする）。 -/
-def flonumLike (x : Float.Model) : Bool :=
-  let a := intToFloat (2 ^ 200)
-  let b := intToFloat 1 / a
-  (x == intToFloat 0 && !floatSignBit x) || (b ≤ x && x ≤ a) || (b ≤ -x && -x ≤ a)
-
-/-- `v.equal?(w)`（docs/decisions/2026-12-22-class-values.md）。同じオブジェクトかが意味論の値から決まらないものは none:
-中身の等しい String・Range・例外・値オブジェクト（意味論は同じ中身の値を区別しない）と、Proc など、CRuby が同じものを
-使い回しうるオブジェクトの番地が違うとき。
-- 即値（nil・true・false・Symbol・62 ビットに収まる Integer・`flonumLike` の Float）とクラスは、値が同じなら同じオブジェクト
-- ヒープのオブジェクトは番地が同じなら同じオブジェクト。番地が違えば、中身を書き換えられるクラスのもの（`identRef`）は別のオブジェクト
-- 値が違えば別のオブジェクト -/
-def sameObj? (v w : Value) : Option Bool :=
-  match v, w with
-  | .ref c a, .ref d b =>
-    if v = w then some true
-    else if a ≠ b ∧ (c ≠ d ∨ identRef c) then some false else none
-  | .ref c _, .obj d _ | .obj c _, .ref d _ => if c = d then none else some false
-  -- 3つ目は raise や捕まえたときに変わる印（`excMark`）なので、同じ例外でも違うことがある
-  | .exc c m _, .exc d n _ => if c = d ∧ m = n then none else some false
-  | _, _ =>
-    if v ≠ w then some false
-    else match v with
-      | .nil | .bool _ | .sym _ | .obj "Class" _ => some true
-      | .int n => if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then some true else none
-      | .float x => if flonumLike x then some true else none
-      | _ => none
-where
-  identRef (c : String) : Bool :=
-    ["Array", "Hash", "String", "Set", "StringIO"].contains c ||
-      !(builtinClassNames.contains c || reservedClassNames.contains c || c.startsWith "%" || c = "Regexp" || c = "MatchData" ||
-        c = "Encoding" || c = "Thread::Mutex" || c = "Thread::Queue")
-
-/-- 中身の等しい、別々の値として持っている凍結した String か（`equal?`）。CRuby は凍結した String を重複なしの表で共有しうるので
-（`"a".freeze` どうしや、その `-s`）、同じオブジェクトかは意味論の値から決まらない。片方が凍結していなければ別のオブジェクト。 -/
-def frozenStrTie (h : Heap) (v w : Value) : Bool :=
-  let fz : Value → Bool := fun
-    | .ref "String" a => isFrozenAt h a
-    | .str _ => true
-    | _ => false
-  v != w && fz v && fz w && strView? h v == strView? h w
 
 /-- ASCII だけの中身の String の encoding。`n` は CRuby での名前（作り方から `harness/ast.rb` が決める。
 docs/decisions/2026-12-23-string-encoding.md）。Spinel は US-ASCII を持たず UTF-8 と答える（Spinel の docs/limitations.md の仕様差）。 -/
@@ -13231,6 +13410,91 @@ def toSEncodingE (mode : IntMode) (h : Heap) (v : Value) : Except Error Value :=
   | .sym s => .ok (encodingVal (if isAscii s then asciiEncName mode "US-ASCII" else "UTF-8"))
   | .str _ | .ref "String" _ => strEncodingE mode h "UTF-8" v
   | v => .error (.outOfModel s!"the encoding of to_s of an instance of {v.className}")
+
+/-! ### クラスの値の比較・`superclass`・`new`（docs/decisions/2026-12-23-class-hooks.md） -/
+
+/-- クラス `c` 自身の祖先（`C.ancestors`）。`classAncestorsH` はインスタンスの `is_a?` のためのもので、`Object` と `BasicObject` の
+上や、`Numeric`・`Time` の Comparable を持たない。 -/
+def classUps (h : Heap) (c : String) : List String :=
+  match c with
+  | "Object" => objectTail
+  | "BasicObject" => ["BasicObject"]
+  | "Numeric" => ["Numeric", "Comparable"] ++ objectTail
+  | "Time" => ["Time", "Comparable"] ++ objectTail
+  | "Class" => ["Class", "Module"] ++ objectTail
+  | c => classAncestorsH h c
+
+/-- クラス `a` とクラスかモジュール `b` の `<`・`<=`・`>`・`>=`・`<=>`（CRuby の `rb_class_inherited_p`）。継承の関係がなければ nil。
+`mod` は `b` がモジュールか（モジュールの祖先に `Object` は入らない）。 -/
+def classCmpE (h : Heap) (mod : Bool) (op a b : String) : Except Error Value :=
+  let r : Option Int :=
+    if a = b then some 0
+    else if (classUps h a).contains b then some (-1)
+    else if !mod && (classUps h b).contains a then some 1
+    else none
+  match op, r with
+  | "<=>", some n => .ok (.int n)
+  | "<", some n => .ok (.bool (n < 0))
+  | "<=", some n => .ok (.bool (n ≤ 0))
+  | ">", some n => .ok (.bool (0 < n))
+  | ">=", some n => .ok (.bool (0 ≤ n))
+  | _, none => .ok .nil
+  | op, _ => .error (.outOfModel s!"Class#{op} is not in the semantics")
+
+/-- `C.superclass`。Struct・Data のクラスは、間に名前のないクラスが入ることがある（`class C < Struct.new(:a)`）ので意味論の対象外。 -/
+def classSuperE (h : Heap) (c : String) : Except Error Value :=
+  if (structMembersH h c).isSome || ["Class", "Module", "Enumerator::ArithmeticSequence"].contains c then
+    .error (.outOfModel s!"superclass of {c}")
+  else if reservedClassNames.contains c || isExcClass c then
+    .ok (match (classUps h c).tail.filter (fun d => !(["Comparable", "Enumerable", "Kernel"].contains d)) with
+      | d :: _ => classVal d
+      | [] => .nil)
+  else .ok (classVal ((userParent h c).getD "Object"))
+
+/-- 組み込みのクラスの値の `new`（ユーザーのクラスは `convO` が initialize を呼ぶ）。例外クラスは `C.new`・`C.new(m)`、
+Array・Hash・String は引数なしだけ。`new` を持たないクラスは NoMethodError。 -/
+def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
+  if (classAncestorsH st.heap c).contains "Exception" && vs.length ≤ 1 then
+    match excMsg? c (vs.headD .nil) with
+    | some m => (.ok (.exc c m .nil), st)
+    | none => (.error (.outOfModel s!"{c}.new with a message other than nil, a String, an Integer or a Symbol"), st)
+  else
+    match c, vs with
+    | "Array", [] => allocO "Array" (.arr []) st
+    | "Hash", [] => allocO "Hash" (.hash [] .nil 0) st
+    | "String", [] => allocO "String" (.strBuf "") st
+    | "Integer", _ | "Float", _ | "Symbol", _ | "NilClass", _ | "TrueClass", _ | "FalseClass", _ =>
+      (.error (.exc "NoMethodError" s!"undefined method 'new' for class {c}"), st)
+    | _, _ => (.error (.outOfModel s!"new of the class value {c} with {vs.length} argument(s)"), st)
+
+/-- `nilConvO` の続き。クラスの値の比較・`superclass`・`include?`・`new`。1つの `match` の枝が多いと、`simp` が使う等式を作るのに
+時間がかかりすぎるので分ける。 -/
+def nilClassConvO (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  -- docs/decisions/2026-12-23-class-hooks.md: クラスの値の比較（右辺がモジュールの名前なら `%class_cmp_mod`）・`superclass`・`new`
+  | "%conv", [.str "%class_cmp", .str op, k, w] =>
+    match classValOf? k, classValOf? w with
+    | some a, some b => liftE st (classCmpE st.heap false op a b)
+    | some _, none =>
+      if op = "<=>" then (.ok .nil, st) else (.error (.exc "TypeError" "compared with non class/module"), st)
+    | none, _ => (.error (.outOfModel s!"{op} of a value that is not a class with a class"), st)
+  | "%conv", [.str "%class_cmp_mod", .str op, k, .str m] =>
+    match classValOf? k with
+    | some a => liftE st (classCmpE st.heap true op a m)
+    | none => (.error (.outOfModel s!"{op} of a value that is not a class with a module"), st)
+  | "%conv", [.str "%class_include", k, .str m] =>
+    match classValOf? k with
+    | some a => (.ok (.bool ((classUps st.heap a).contains m)), st)
+    | none => (.error (.outOfModel "include? of a value that is not a class with a module"), st)
+  | "%conv", [.str "%class_super", k] =>
+    match classValOf? k with
+    | some a => liftE st (classSuperE st.heap a)
+    | none => (.error (.outOfModel "superclass of a value that is not a class"), st)
+  | "%conv", .str "%class_new" :: k :: args =>
+    match classValOf? k with
+    | some c => classNewO c args st
+    | none => (.error (.outOfModel "new of a value that is not a class"), st)
+  | f, vs => (.error (.outOfModel s!"NilClass#{f} with {vs.length} argument(s) is not in the semantics"), st)
 
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
@@ -13303,7 +13567,7 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     | .exc c _ _ => if isExcClass c then allocO "Array" (.arr [v]) st
       else (.error (.outOfModel s!"Array() of an instance of {c}"), st)
     | v => (.error (.outOfModel s!"Array() of an instance of {v.className}"), st)
-  | f, vs => (.error (.outOfModel s!"NilClass#{f} with {vs.length} argument(s) is not in the semantics"), st)
+  | f, vs => nilClassConvO f vs st
 
 /-- `Array(v)` で `to_a` を呼ぶ値（Integer の Range と Hash。`dispatchO` はどちらの `to_a` も本体の表のメソッドで呼ぶ）。 -/
 def convToARecv : List Value → Option Value
@@ -13432,6 +13696,17 @@ def convKind : String → Option (String × Bool)
   | "Float?" => some ("Float", false)
   | _ => none
 
+/-- `nil.%conv("%class_new", k, ...)` の k がユーザーのクラス（Struct・Data・include したものも）の値なら、クラスの名前と引数
+（docs/decisions/2026-12-23-class-hooks.md）。組み込みのクラスは `classNewO`。 -/
+@[simp] def classNewUser? (h : Heap) : List Value → Option (String × List Value)
+  | .str "%class_new" :: k :: args =>
+    match classValOf? k with
+    | some c =>
+      if reservedClassNames.contains c || (classAncestorsH h c).contains "Exception" || c.toList.contains ':' || ["Regexp", "MatchData", "Encoding"].contains c then none
+      else some (c, args)
+    | none => none
+  | _ => none
+
 /-- `nil.%conv(k, v, ...)`: ユーザーのクラスのオブジェクトは `userConvO`、Integer の Range と Hash の `Array(v)` は `to_a`、
 ほかは `nilConvO`。 -/
 def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (vs : List Value) (st : St) :
@@ -13443,7 +13718,11 @@ def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value
     | _, _ =>
       match convToARecv vs with
       | some r => inv (methodKey r.className "to_a") [r] st
-      | none => nilConvO mode "%conv" vs st
+      | none =>
+        -- クラスの値の `new` は、`C.new(...)`（`Expr.new`）と同じく initialize を呼ぶ
+        match classNewUser? st.heap vs with
+        | some (c, ws) => inv (ctorName c) (.obj c [] :: ws) st
+        | none => nilConvO mode "%conv" vs st
   | _ => nilConvO mode "%conv" vs st
 
 /-- 単項の `-x`。書き換えできる String は、いまの中身の書き換えのない String（`String#-@` は凍結して重複をなくした文字列を返す。
@@ -13637,6 +13916,7 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .arr a, .arr b => decide (a = b)
   | .cell a, .cell b => decide (a = b)
   | .hash a d n, .hash b e k => decide (a = b) && decide (d = e) && n == k
+  | .idHash a, .idHash b => decide (a = b)
   | .strBuf a, .strBuf b => a == b
   | .strLock a, .strLock b => a == b
   | .const a v, .const b w => a == b && decide (v = w)
@@ -13992,6 +14272,7 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
             match (match k with
               | .ref "Set" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Set" b)).map (· ++ " => ")
               | .ref "Array" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Array" b)).map (· ++ " => ")
+              | .ref "Hash" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Hash" b)).map (· ++ " => ")
               | k => hashKeyShow? k) with
             | some t => (.ok t, s)
             | none => showOom s
@@ -15497,7 +15778,10 @@ def raiseVE : Value → Except Error Value
   | .str m => .error (.exc "RuntimeError" m)
   | .exc c m r => .error (.exc c m r)
   | .ref "String" _ => .error (strRefPure "raise")
-  -- 変数などに入れた例外クラス（`raise klass`）
+  -- 変数などに入れた例外クラス（`raise klass`）。メッセージはクラスの名前
+  | .obj "Class" [("@name", .str n)] =>
+    if isExcClass n then .error (.exc n n)
+    else .error (.outOfModel "raise with a class that is not a built-in exception class")
   | .obj "Class" _ => .error (.outOfModel "raise with a class that is not written as a constant")
   | _ => .error (.exc "TypeError" "exception class/object expected")
 
@@ -16050,7 +16334,10 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
   if openableClasses.contains cd.name then
     cd.parent.isNone && cd.includes.isEmpty && !cd.isModule && cd.smethods.isEmpty && cd.members.all (ClassMember.openOk cd.name) else
   isIdentChars cd.name.toList && (match cd.name.toList.head? with | some c => c.isUpper | none => false) &&
-    !(reservedClassNames.contains cd.name) && (ms.find? (ctorName cd.name)).isNone &&
+    !(reservedClassNames.contains cd.name) &&
+    -- 本体の続き（`again`）は、前に定義したふつうのクラスだけ
+    (if cd.again then (ms.find? (ctorName cd.name)).isSome && !cd.isModule && cd.struct.isNone
+     else (ms.find? (ctorName cd.name)).isNone) &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
     -- モジュールと同じ名前は使わない
     (ms.find? (modMarker cd.name)).isNone &&
@@ -16306,8 +16593,19 @@ def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
         ms.filterMap (MethodDef.inheritTo p cd.name)
       if cd.mutable || cd.inclMutates ms then all.map (MethodDef.allocFirst cd.name) else all
 
+/-- 本体の続き（`ClassDef.again`）を実行したときの状態: include したモジュールの印を、いまの並びに置き換える（なければ置く）。 -/
+def ClassDef.registerAgain (cd : ClassDef) (st : St) : St :=
+  let own : HeapObj → Bool
+    | .incl c _ => c == cd.name
+    | _ => false
+  if cd.includes.isEmpty then st
+  else if st.heap.any own then
+    { st with heap := st.heap.map (fun o => if own o then .incl cd.name cd.includes.reverse else o) }
+  else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
+
 /-- クラスの定義を実行したときの状態: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
 def ClassDef.register (cd : ClassDef) (st : St) : St :=
+  if cd.again then cd.registerAgain st else
   -- include したモジュールの印 `HeapObj.incl C Ms`（include がなければ置かない）
   let st := if cd.includes.isEmpty then st else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
   -- Struct のクラスは印 `HeapObj.strct C xs`（Data のクラスは `HeapObj.dataC C xs`）

@@ -1,7 +1,7 @@
-# Ruby が暗黙に呼ぶフック（`self.included` など）。意味論は呼ばないので、黙って無視せずに読まない
+# Ruby が暗黙に呼ぶフックのうち、意味論が呼ばないもの（`self.prepended` など）。黙って無視せずに読まない
 module Hook
-  def self.included(base)
-    puts "included"
+  def self.prepended(base)
+    puts "prepended"
   end
 
   def self.helper(x)
@@ -10,8 +10,8 @@ module Hook
 end
 
 class Base
-  def self.inherited(sub)
-    puts "inherited"
+  def self.method_removed(name)
+    puts "removed"
   end
 end
 

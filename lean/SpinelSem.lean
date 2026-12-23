@@ -160,6 +160,7 @@ import SpinelSem.HashEwoEwiWiLemmas
 import SpinelSem.HashEwoLemmas
 import SpinelSem.HashEwoMutLemmas
 import SpinelSem.HashIterDeleteLemmas
+import SpinelSem.HashKeyLemmas
 import SpinelSem.HashMemoRewriteLemmas
 import SpinelSem.HashMoreLemmas
 import SpinelSem.HashSliceConsContentsLemmas
