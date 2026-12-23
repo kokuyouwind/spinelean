@@ -322,6 +322,10 @@ module SourceRewrite
     # 足したメソッドを持つ値なら true、ほかの値は元のまま聞く
     def ask(n)
       name = n.arguments.arguments[0].unescaped.to_sym
+      if early?(n.arguments.arguments[0])
+        # まだどの定義もない
+        return native?(name) ? nil : @edits[n] = -> { "(#{text(n.receiver)}; false)" }
+      end
       stage = @stage[n.arguments.arguments[0]]
       known = native?(name) || choices(name, stage).any? { |_, m| m.nil? }
       t = read_only?(n.receiver) ? nil : temp
@@ -486,7 +490,7 @@ module SourceRewrite
       return unless n.is_a?(Prism::CallNode)
 
       symbol_block(n) if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && @groups.key?(n.block.expression.unescaped.to_sym) && !early?(n.block.expression)
-      return ask(n) if asks?(n) && name_literal?(a = n.arguments.arguments[0]) && @groups.key?(a.unescaped.to_sym) && !early?(a)
+      return ask(n) if asks?(n) && name_literal?(a = n.arguments.arguments[0]) && @groups.key?(a.unescaped.to_sym)
       return if !@groups.key?(n.name) || early?(n)
 
       recv = receiver(n) or return
@@ -723,9 +727,8 @@ module SourceRewrite
     def put_helpers
       texts = Hash.new { |h, k| h[k] = [] }.compare_by_identity
       unless @subs.empty?
-        first, last = @opens.select { @subs.key?(_1.name) }.minmax_by { _1.location.start_offset }
-        texts[first].concat(sub_helpers)
-        texts[last] << class_helper if @shown
+        texts[sub_opens(nil).min_by { _1.location.start_offset }].concat(sub_helpers)
+        @classes.each_value { |open, text| texts[open] << text }
       end
       @helpers.each do |fn, (name, size, stage)|
         args = %w[a b c d e f g h].first(size)
@@ -754,7 +757,7 @@ module SourceRewrite
       # Hash は、String のキーは写すが、継承したクラスの値は写さない
       raise GiveUp if @subs.any? { |_, k| k <= String } && (code.match?(/\b(?:group_by|tally|Set|store|to_set)\b/n) || @nodes.any? { |n| open_key?(n) })
 
-      @shown = false
+      @classes = {}
       @plain = {}
       @nodes.each do |n|
         case n
@@ -780,8 +783,8 @@ module SourceRewrite
     # 継承したクラスの定義より前に動く呼び出しは、その値を受け取らない
     def before_subs?(n)
       first, last = @opens.select { @subs.key?(_1.name) }.map { top_index(_1) }.minmax
-      # クラスを答える関数は、継承したクラスが全部そろった後に置く
-      (@settled ||= {})[n.name] ||= settle(n.name, first, n.name == :class ? last : first)
+      # クラスを答える関数は、答えるクラスの定義の後に置く。定義の間に動く呼び出しは、そこまでに定義したクラスから答える
+      (@settled ||= {})[n.name] ||= settle(n.name, first, n.name == :class ? last : first) { |x, i| @stage[x] = i }
       early?(n)
     end
 
@@ -835,8 +838,8 @@ module SourceRewrite
         up = @parent[n]
         raise GiveUp if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !%i[== != name to_s inspect].include?(up.name)
         return if before_subs?(n)
-        @shown = true
-        @edits[n] = -> { "#{PREFIX}class(#{text(n.receiver)})" }
+        fn = class_helper(@stage[n])
+        @edits[n] = -> { "#{fn}(#{text(n.receiver)})" }
       when *COPIES.keys
         kind = COPIES[n.name]
         return if kind && @subs.none? { |_, k| k <= kind[0] }
@@ -856,7 +859,17 @@ module SourceRewrite
     # 継承したクラスの、下から順の並び
     def sub_order = @subs.keys.sort_by.with_index { |k, i| [-@subs[k].ancestors.size, i] }
 
-    def class_helper = "def #{PREFIX}class(r) = #{sub_order.map { |k| "#{PREFIX}is_#{k}(r) ? #{k} : " }.join}r.class"
+    # 継承したクラスの文のうち、stage 番目の文より前のもの（nil なら全部）
+    def sub_opens(stage) = @opens.select { |o| @subs.key?(o.name) && (stage.nil? || top_index(o) < stage) }
+
+    # stage 番目の文から呼ぶ、値のクラスを答える関数の名前
+    def class_helper(stage)
+      opens = sub_opens(stage)
+      fn = "#{PREFIX}class#{"_v#{opens.size}" if opens.size < @subs.size}"
+      names = opens.map(&:name)
+      @classes[fn] ||= [opens.max_by { _1.location.start_offset }, "def #{fn}(r) = #{(sub_order & names).map { |k| "#{PREFIX}is_#{k}(r) ? #{k} : " }.join}r.class"]
+      fn
+    end
 
     def sub_helpers
       order = sub_order
