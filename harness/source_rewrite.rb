@@ -1216,6 +1216,7 @@ end
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_input"
+require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core"
