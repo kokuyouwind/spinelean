@@ -34,7 +34,7 @@ ARRAY_OPS = [
   -> { "x.delete(#{int.()})" }, -> { "x.delete_at(#{rng.rand(0..5)})" }, -> { "x.compact!" }, -> { "x.reverse!" }, -> { "x.rotate!" },
   -> { "x.sort!" }, -> { "x.uniq!" }, -> { "x.fill(#{int.()})" }, -> { "x.slice!(0)" }, -> { "x.flatten!" },
   -> { "x.map! { |v| puts v; v + 1 }" }, -> { "x.select! { |v| puts v; v > 0 }" }, -> { "x.reject! { |v| puts v; v > 0 }" },
-  -> { "x.keep_if { |v| puts v; v > 0 }" }, -> { "x.delete_if { |v| puts v; v > 0 }" }, -> { "x.uniq.size == x.size ? x.sort_by! { |v| puts v; -v } : 0" },
+  -> { "x.keep_if { |v| puts v; v > 0 }" }, -> { "x.delete_if { |v| puts v; v > 0 }" }, -> { "x.size > 1 && x.uniq.size == x.size ? x.sort_by! { |v| puts v; -v } : 0" },
   -> { "x.uniq! { |v| v.abs }" },
   -> { "x.size" }, -> { "x.sum" }, -> { "x.sort" }, -> { "x.max" }, -> { "x.first(2)" }, -> { "x.map { |v| v * 2 }" }, -> { "x + [1]" },
   -> { "[1] + x" }, -> { "x == [1, 2]" }, -> { "x.include?(1)" }, -> { "x.dup.frozen?" }, -> { "x.each_slice(2).to_a" }, -> { "x.reverse" },
