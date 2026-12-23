@@ -101,6 +101,14 @@ theorem fib_call (m : IntMode) (n : Nat) (hn : m = .cruby ∨ n ≤ 92) (k : Nat
     have : fibSpec (j + 2) = fibSpec j + fibSpec (j + 1) := rfl
     rw [this]; push_cast; rw [Int.add_comm]
 
+/-- 両辺が int64 に収まり、和が int64 の最大値を越える足し算は、Spinel モードで RangeError。 -/
+theorem evalBinOp_add_overflow {a b : Int} (ha : inInt64 a = true) (hb : inInt64 b = true) (h : int64Max < a + b) :
+    evalBinOp .spinel .add (.int a) (.int b) = .error (.exc "RangeError" s!"integer overflow in {"+"}") := by
+  simp only [evalBinOp, intBinOp]
+  rw [checkArgs_spinel]
+  simp only [List.all_cons, List.all_nil, ha, hb, Bool.and_true, ite_true]
+  exact check_spinel_overflow h "+"
+
 /-- fib(n) の呼び出しは、Spinel モードで 93 ≤ n（≤ int64 の最大値）なら RangeError で止まる（出力はしない）。 -/
 theorem fib_call_overflow (d : Nat) (h2 : ((93 + d : Nat) : Int) ≤ int64Max) (k : Nat) (hk : 93 + d + 1 ≤ k)
     (c : Ctx) (hc : c.mode = .spinel) (st : St) :
@@ -135,8 +143,14 @@ theorem fib_call_overflow (d : Nat) (h2 : ((93 + d : Nat) : Int) ≤ int64Max) (
       Bool.false_eq_true, ite_false,
       evalBinOp_sub (hfs (((93 + 0 : Nat) : Int) - 1) (by omega) (by omega)),
       evalBinOp_sub (hfs (((93 + 0 : Nat) : Int) - 2) (by omega) (by omega)), e1, e2, h92, h91]
-    show liftE _ (c.mode.check "+" _) = _
-    rw [hc, check_spinel_overflow hov]
+    have i92 : inInt64 (fibSpec 92 : Int) = true := by rw [fibSpec_92]; decide
+    have i91 : inInt64 (fibSpec 91 : Int) = true := by
+      have : fibSpec 92 = fibSpec 90 + fibSpec 91 := rfl
+      have hmin : int64Min = -9223372036854775808 := rfl
+      rw [fibSpec_92] at this
+      simp only [inInt64, Bool.and_eq_true, decide_eq_true_eq]
+      omega
+    rw [hc, evalBinOp_add_overflow i92 i91 hov]
     rfl
   · have e1 : ((93 + (d + 1) : Nat) : Int) - 1 = ((93 + d : Nat) : Int) := by omega
     obtain ⟨st', hst', hout⟩ := ih (by omega) k (by omega) { st with env := [("n", .int ((93 + (d + 1) : Nat) : Int))] }

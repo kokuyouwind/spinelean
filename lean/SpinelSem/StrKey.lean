@@ -68,11 +68,6 @@ def KeyTree.find? (k : Nat) : KeyTree → Option Nat
   | .leaf => none
   | .node l a v r => bif k.beq a then some v else bif k.ble a then l.find? k else r.find? k
 
-/-- 鍵 `k` があるか。 -/
-def KeyTree.mem (k : Nat) : KeyTree → Bool
-  | .leaf => false
-  | .node l a _ r => bif k.beq a then true else bif k.ble a then l.mem k else r.mem k
-
 /-- 木にある鍵と値の組。 -/
 def KeyTree.toList : KeyTree → List (Nat × Nat)
   | .leaf => []
