@@ -6,7 +6,7 @@ import SpinelSem.HashSliceConsContentsLemmas
 # tests/programs/hash_cons_rewrite.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`HashConsRewrite.Code.<メソッド名>`）と、
 それが評価器と一致すること（`HashConsRewrite.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/HashConsRewrite.lean` にある。
@@ -23,9 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel HashConsRewrite.program =
       { stdout := "{0 => 5, 1 => 7, 2 => 5, 3 => 7, 4 => 5}\n{0 => 5, 1 => 7, 2 => 9, 3 => 5, 4 => 7, 5 => 9, 6 => 5}\n{0 => :a, 1 => :b}\n{0 => 1}\n{0 => 3, 1 => 3, 2 => 3}\n[[[0, 1], [1, 1]], [[1, 1], [2, 2]], [[2, 2], [3, 3]], [[3, 3], [4, 5]], [[4, 5], [5, 8]]]\n{0 => 1, 1 => 1, 2 => 2, 3 => 3, 4 => 5, 5 => 8}\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

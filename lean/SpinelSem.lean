@@ -207,6 +207,7 @@ import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumMixLemmas
 import SpinelSem.ObjectIntrospectLemmas
+import SpinelSem.OutputCheck
 import SpinelSem.PLemmas
 import SpinelSem.PairReadLemmas
 import SpinelSem.PartitionLemmas

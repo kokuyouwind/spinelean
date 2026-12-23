@@ -6,7 +6,7 @@ import SpinelSem.ShowLemmas
 # tests/programs/show_table.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`ShowTable.Code.<メソッド名>`）と、
 それが評価器と一致すること（`ShowTable.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/ShowTable.lean` にある。
@@ -23,9 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel ShowTable.program =
       { stdout := "[[1, 2, 3], [2, 4, 6], [3, 6, 9]]\n1\n2\n3\n2\n4\n6\n3\n6\n9\n3\n[1, -2, 30]\n1: [1, 2, 3]\n2: [2, 4, 6]\n3: [3, 6, 9]\n{\"rows\" => 3, \"last\" => [3, 6, 9], \"empty\" => [], \"nested\" => {1 => [nil, \"a\"]}}\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

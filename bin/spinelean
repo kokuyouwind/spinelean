@@ -729,7 +729,7 @@ module Spinelean
     [gen, "\n" + (stubs + hand + [final]).join("\n")]
   end
 
-  # harness/targets.txt の3列目の heartbeats=N（全体の出力の定理の decide +kernel が Lean の既定の上限 200000 を超えるもの）
+  # harness/targets.txt の3列目の heartbeats=N（全体の出力の定理の計算が Lean の既定の上限 200000 を超えるもの）
   def heartbeats_opt(opts)
     opts.find { _1.start_with?("heartbeats=") }&.then { Integer(_1.delete_prefix("heartbeats=")) }
   end
@@ -811,7 +811,7 @@ module Spinelean
            "#{rs}#{sem_locate(file, prog, 'spinel').where}"
     end
     path = rel(file)
-    proof = ->(f) { "program_output_of_run (F := #{f}) (by decide +kernel) (by simp)" }
+    proof = ->(f) { "program_output_of_run (F := #{f}) (by run_output) (by simp)" }
     hb = heartbeats ? "set_option maxHeartbeats #{heartbeats} in\n" : ""
     same = fs && rc == rs
     # output-by-spec で作る主張（def の名前・手で証明する定理の名前）。両モードで同じなら1つ、違えば CRuby モードと Spinel モードに分ける
@@ -849,9 +849,7 @@ module Spinelean
           theorem program_output (m : IntMode) :
               ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel #{mod}.program =
                 #{rc} := by
-            cases m
-            · exact #{proof.(fc)}
-            · exact #{proof.(fs)}
+            exact #{proof.([fc, fs].max)}
         LEAN
       else
         cr = hb + <<~LEAN
@@ -908,7 +906,7 @@ module Spinelean
         "ファイル全体の出力の主張（#{claims.map { "`#{_1.first}`" }.join('・')}）だけを作り、証明は手で書く。"
       else
         "ファイル全体の出力の定理（#{names.map { "`#{_1}`" }.join('・')}）は、\n" \
-          "意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。"
+          "決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。"
       end
     src = <<~LEAN
       #{"import SpinelSem.#{any.mark == "argv" ? "Argv" : "Input"}Lemmas\n" if any}import SpinelSem.SpecSupport
@@ -1064,7 +1062,7 @@ module Spinelean
       keep = File.join(BUILD, "#{mod}.lean")
       FileUtils.mkdir_p(BUILD)
       File.write(keep, src)
-      warn "spinelean: 全体の出力の定理を decide +kernel で証明しようとしましたが、重すぎて止まりました: #{out.lines.grep(/error|秒/).first.to_s.strip}"
+      warn "spinelean: 全体の出力の定理をカーネルの計算で証明しようとしましたが、重すぎて止まりました: #{out.lines.grep(/error|秒/).first.to_s.strip}"
       warn "  変更は元に戻しました（作った定理は #{rel(keep)} に残しています）"
       warn "  意味論で計算した出力を Lean のカーネルでもう一度計算するので、呼び出しやループの回数が多いと重くなります。次のどちらかを選べます:"
       warn "  - 主張だけを作り、証明はメソッドの仕様から手で書く: bin/spinelean add #{path} #{mod} --by-spec"

@@ -6,7 +6,7 @@ import SpinelSem.FloatModLemmas
 # tests/programs/float_round_digits15.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output_cruby`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`FloatRound15.Code.<メソッド名>`）と、
 それが評価器と一致すること（`FloatRound15.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/FloatRound15.lean` にある。
@@ -23,7 +23,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output_cruby :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram .cruby fuel FloatRound15.program =
       { stdout := "0.1\n1.234567890123457\n7.1100723113607e-09\n1.0e-20\n6.865822965589029e-15\n2.0667484505923977e-303\n0.0\n10.6\n-10.18439979373398\n3.0e-318\n0.00871121103164255\n", error := none } :=
-  program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  program_output_of_run (F := 100) (by run_output) (by simp)
 
 -- Spinel モードでは意味論の対象外なので、全体の出力の定理は CRuby モードだけ（Float#round with 15 or more digits (Spinel rounds by decimal conversion, not by Rational)）
 

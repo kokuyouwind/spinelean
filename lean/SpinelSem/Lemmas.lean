@@ -20,7 +20,7 @@ theorem evalLit_spinel_eq_cruby {n : Int} (h : inInt64 n = true) :
 
 /-- CRuby モードの検査は失敗しない。 -/
 theorem IntMode.check_cruby (op : String) (n : Int) :
-    IntMode.cruby.check op n = .ok (.int n) := rfl
+    IntMode.cruby.check op n = .ok (.int n) := SpinelSem.check_cruby op n
 
 /-- Ruby の真偽判定: 偽になるのは false と nil だけ。 -/
 theorem Value.truthy_eq_false_iff (v : Value) :

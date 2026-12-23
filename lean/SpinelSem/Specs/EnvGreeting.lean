@@ -1,13 +1,13 @@
 import SpinelSem.InputLemmas
 import SpinelSem.SpecSupport
-import SpinelSem.StringLemmas
 import SpinelSem.FromRuby.EnvGreeting
+import SpinelSem.StringLemmas
 
 /-!
 # tests/programs/env_greeting.rb の定理
 
 `bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
-意味論の評価器を決めた fuel で `decide +kernel` で計算して証明する。
+決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`EnvGreeting.Code.<メソッド名>`）と、
 それが評価器と一致すること（`EnvGreeting.Code.<メソッド名>_eq`）は `lean/SpinelSem/FromRuby/EnvGreeting.lean` にある。
@@ -24,9 +24,7 @@ open SpinelSem SpinelSem.FromRuby
 theorem program_output (m : IntMode) :
     ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel EnvGreeting.program =
       { stdout := "Hello, world.\n", error := none } := by
-  cases m
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
-  · exact program_output_of_run (F := 100) (by decide +kernel) (by simp)
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

@@ -53,4 +53,49 @@ theorem strKey_beq (a b : String) : (a == b) = (strKey a).beq (strKey b) := by
   · have : strKey a ≠ strKey b := fun e => h (strKey_inj e)
     rw [beq_eq_false_iff_ne.mpr h, eq_comm, Bool.eq_false_iff, ne_eq, Nat.beq_eq]; exact this
 
+/-! ## 鍵の木
+
+名前の一覧を鍵の順に並べた二分木。1000 件の表でも 10 回ほどの自然数の比較で引ける。木はマクロが一覧から作るリテラルで、
+一覧と合っていることは、並んでいることを使わずに、一覧の全部の鍵を引いてみて確かめる（`BuiltinIndex.lean`）。 -/
+
+/-- 鍵 `k` に値 `v` を結ぶ二分木。 -/
+inductive KeyTree where
+  | leaf
+  | node (l : KeyTree) (k v : Nat) (r : KeyTree)
+
+/-- 鍵 `k` の値。 -/
+def KeyTree.find? (k : Nat) : KeyTree → Option Nat
+  | .leaf => none
+  | .node l a v r => bif k.beq a then some v else bif k.ble a then l.find? k else r.find? k
+
+/-- 鍵 `k` があるか。 -/
+def KeyTree.mem (k : Nat) : KeyTree → Bool
+  | .leaf => false
+  | .node l a _ r => bif k.beq a then true else bif k.ble a then l.mem k else r.mem k
+
+/-- 木にある鍵と値の組。 -/
+def KeyTree.toList : KeyTree → List (Nat × Nat)
+  | .leaf => []
+  | .node l a v r => l.toList ++ (a, v) :: r.toList
+
+/-- 鍵の昇順の並びからつり合った木を作る（マクロだけが使う）。 -/
+def KeyTree.ofSorted (a : Array (Nat × Nat)) : Nat → Nat → Nat → KeyTree
+  | 0, _, _ => .leaf
+  | d + 1, i, j =>
+    if h : i < j ∧ j ≤ a.size then
+      let m := (i + j) / 2
+      have : m < a.size := by omega
+      .node (ofSorted a d i m) a[m].1 a[m].2 (ofSorted a d (m + 1) j)
+    else .leaf
+
+/-- 鍵と値の組の並びから木を作る。同じ鍵は前にある組を使う（マクロだけが使う）。 -/
+def KeyTree.build (l : List (Nat × Nat)) : KeyTree :=
+  let a := (l.foldl (fun (acc : List (Nat × Nat)) p => if acc.any (·.1 == p.1) then acc else p :: acc) []).mergeSort (·.1 ≤ ·.1)
+  .ofSorted a.toArray 64 0 a.length
+
+/-- 木のリテラルの構文。 -/
+def KeyTree.quote : KeyTree → Lean.MacroM (Lean.TSyntax `term)
+  | .leaf => `(KeyTree.leaf)
+  | .node l k v r => do `(KeyTree.node $(← l.quote) (nat_lit $(Lean.quote k)) (nat_lit $(Lean.quote v)) $(← r.quote))
+
 end SpinelSem

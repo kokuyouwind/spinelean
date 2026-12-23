@@ -38,7 +38,7 @@ theorem eval_var_succ {F : Nat} {x : String} {st : St} {bk : Option Blk} :
   simp only [eval]
 
 theorem eval_int_succ {F : Nat} {n : Int} {st : St} {bk : Option Blk} :
-    eval mode ms (F + 1) (.int n) st bk = liftE st (evalLit mode n) := by
+    eval mode ms (F + 1) (.int n) st bk = (.ok (.int n), st) := by
   simp only [eval]
 
 theorem evalArgs_nil_succ {F : Nat} {st : St} {bk : Option Blk} :
@@ -73,15 +73,16 @@ def NoOut (x : Except Error α) : Prop := ∀ e, x = .error e → isOut e = fals
 macro "noout_tac" : tactic => `(tactic| (intro e h; (repeat' split at h) <;> first | (cases h; rfl) | simp_all [isOut] | (injection h with h; subst h; rfl)))
 
 theorem check_noOut (mode : IntMode) (o : String) (n : Int) : NoOut (mode.check o n) := by
-  unfold IntMode.check; noout_tac
+  unfold IntMode.check
+  split
+  · intro e h; cases h
+  · split <;> (intro e h; first | cases h; rfl | cases h)
 
 theorem checkArgs_noOut (mode : IntMode) (o : String) (args : List Int) (n : Int) : NoOut (mode.checkArgs o args n) := by
   unfold IntMode.checkArgs
   split
+  · exact check_noOut _ _ _
   · intro e h; cases h
-  · split
-    · exact check_noOut _ _ _
-    · intro e h; cases h
 
 theorem intBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Int) : NoOut (intBinOp mode op a b) := by
   unfold intBinOp
@@ -472,7 +473,7 @@ theorem tame_good : ∀ G,
     obtain ⟨ih, iha⟩ := tame_good G
     refine ⟨fun e st blk h => ?_, fun as st blk h => ?_⟩
     · cases e with
-      | int _ => rw [eval_int_succ]; exact Good.liftE rfl (evalLit_noOut _ _)
+      | int _ => exact Good.ok rfl _
       | bool _ => exact Good.ok rfl _
       | nil => exact Good.ok rfl _
       | var _ => rw [eval_var_succ]; exact Good.ok rfl _
