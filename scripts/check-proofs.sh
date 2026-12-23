@@ -11,7 +11,7 @@ fail=0
 # コメント行を除いたソースから禁止語を探す。
 # コメント行として除くのは、`--` で始まる行と、`/-` で始まってその行でコメントが終わらないか行末で終わる行だけ
 # （`/- ... -/ theorem ...` のように、コメントの後ろにコードが続く行は調べる）
-files=$(find SpinelSem SpinelSem.lean SpinelRun.lean -name '*.lean')
+files=$(find SpinelSem SpinelSem.lean SpinelRun.lean SpinelRunOnly.lean SpinelDecode.lean SpinelJson.lean -name '*.lean')
 comment_line='^[^:]+:[0-9]+:\s*(--|/-([^-]|-[^/])*(-/\s*)?$)'
 decl_mods='(@\[[^]]*\]\s*|private\s+|protected\s+|noncomputable\s+|nonrec\s+|unsafe\s+|partial\s+)*'
 for pat in '\bsorry\b' '\badmit\b' "^\s*${decl_mods}axiom\b" '\bnative_decide\b' '\bimplemented_by\b' '\bextern\b' '\bunsafe\b'; do

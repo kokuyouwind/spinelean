@@ -24,7 +24,7 @@
 #                                      add のうち、全体の出力の定理を stdout に出すだけ（何も書き込まない）
 #                                      （--by-spec か harness/targets.txt の3列目が output-by-spec なら、全体の出力の主張だけを作る。
 #                                      3列目の heartbeats=N は、全体の出力の定理の前に set_option maxHeartbeats N in を置く）
-#   bin/spinelean specs [--update]         harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
+#   bin/spinelean specs [--update] [Module ...]   harness/targets.txt の対象ごとに、Specs/<Module>.lean の生成部分（「メソッドの仕様」の
 #                                      見出しより上）が今の Ruby のファイルから作ったものと一致するか、output-by-spec の対象に手で書く定理が
 #                                      あるかを確かめる。
 #                                      --update なら生成部分を作り直す（足した import と見出しの下の手で書いた部分は残す）
@@ -999,10 +999,14 @@ module Spinelean
 
   # 対象ごとに、Specs/<Module>.lean があり、生成部分が今の Ruby のファイルから作ったものと一致するか、
   # output-by-spec なら手で書く定理があるかを確かめる。
-  # update なら、生成部分を作り直す（足した import と手で書いた部分はそのまま残す）
-  def specs(update: false)
+  # update なら、生成部分を作り直す（足した import と手で書いた部分はそのまま残す）。mods を渡すと、その対象だけを見る
+  def specs(mods = [], update: false)
     bad = []
-    read_targets.each do |path, mod, opts|
+    targets = read_targets
+    unknown = mods - targets.map { |_, mod,| mod }
+    die "#{rel(TARGETS_FILE)} にない対象: #{unknown.join(", ")}" unless unknown.empty?
+    targets = targets.select { |_, mod,| mods.include?(mod) } unless mods.empty?
+    targets.each do |path, mod, opts|
       spec_file = File.join(SPECS_DIR, "#{mod}.lean")
       by_spec = opts.include?(BY_SPEC)
       gen, _names, claims = spec_source(File.join(BASE, path), mod, by_spec:, quiet: true, heartbeats: heartbeats_opt(opts))
@@ -1033,7 +1037,7 @@ module Spinelean
     end
     bad.each { warn "spinelean: #{_1}" }
     exit 1 unless bad.empty?
-    puts "spinelean: Specs/ は #{read_targets.size} 件の対象とそろっています"
+    puts "spinelean: Specs/ は #{targets.size} 件の対象とそろっています"
   end
 
   # --- 外のリポジトリで使うためのコマンド（docs/decisions/2026-12-14-external-project.md） ---
@@ -1192,7 +1196,7 @@ module Spinelean
            bin/spinelean lean FILE.rb [Module]
            bin/spinelean add FILE.rb Module [--by-spec]
            bin/spinelean spec FILE.rb Module [--by-spec]
-           bin/spinelean specs [--update]
+           bin/spinelean specs [--update] [Module ...]
          外のリポジトリで使うとき（spinelean.txt があるディレクトリで）:
            bin/spinelean init [--git URL] [--rev COMMIT | --path DIR]
            bin/spinelean gen [--check]
@@ -1261,8 +1265,10 @@ module Spinelean
     in ["lean", 2 | 3] if !by_spec then print lean_src(file, module_name!(mod || "Program"))
     in ["add", 3] then add(file, mod, by_spec:)
     in ["spec", 3] then spec(file, mod, by_spec:)
-    in ["specs", 1] if !by_spec then specs
-    in ["specs", 2] if !by_spec && file == "--update" then specs(update: true)
+    in ["specs", _] if !by_spec
+      mods = argv.drop(1)
+      update = !mods.delete("--update").nil?
+      specs(mods.map { module_name!(_1) }, update:)
     else
       warn USAGE
       exit 2

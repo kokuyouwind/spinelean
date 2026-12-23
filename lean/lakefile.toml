@@ -15,6 +15,17 @@ leanOptions = { maxRecDepth = 16000 }
 [[lean_exe]]
 name = "spinel-sem"
 root = "SpinelRun"
+# 実行だけの速い版（harness/runners.rb が使う）。片方だけが古いままにならないように、いつも一緒にビルドする
+needs = ["spinel-sem-run"]
+
+[[lean_exe]]
+name = "spinel-sem-run"
+root = "SpinelRunOnly"
+
+# 上の2つが共有する、JSON の読み書きと実行（証明の外）
+[[lean_lib]]
+name = "SpinelCli"
+roots = ["SpinelJson", "SpinelDecode"]
 
 # Ruby で書いたプログラムの定理（SpinelSem/FromRuby/*.lean は harness/ruby_to_lean.rb の生成物）。
 # spinel-sem（生成器）は SpinelSem だけに依存するので、生成物が壊れていても生成し直せるように別のライブラリにする
