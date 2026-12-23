@@ -58,10 +58,11 @@ def argv_lines(src)
   lines.empty? ? [[]] : lines.map { Shellwords.split(_1) }
 end
 
-# 引数の文字列の encoding は、CRuby ではロケールで決まる。意味論に合わせて UTF-8 にする（引数がなければ何も変えない）
-def argv_env(args) = args.empty? ? {} : { "LC_ALL" => "C.UTF-8" }
+# CRuby の inspect の結果と引数の文字列の encoding はロケールで決まる。意味論は UTF-8 のロケールを写すので、
+# make check を流す人の環境によらず UTF-8 にする（docs/decisions/2026-12-23-locale-fixed.md）
+UTF8_ENV = { "LC_ALL" => "C.UTF-8" }.freeze
 
-def run_cruby(src, args: [], timeout: nil) = run([CRUBY, src, *args], timeout:, env: argv_env(args))
+def run_cruby(src, args: [], timeout: nil) = run([CRUBY, src, *args], timeout:, env: UTF8_ENV)
 
 # Spinel のコンパイル結果のキャッシュ。鍵は「ソースの中身 + Spinel の実行ファイルの中身とバージョン表示」の SHA256。
 # Spinel の版が変われば実行ファイルの中身が変わるので鍵も変わり、古いキャッシュは使われない。
@@ -104,7 +105,7 @@ def run_spinel(src, build_dir, args: [], timeout: nil, spinel: SPINEL)
     failed = spinel_compile(src, exe, timeout, spinel)
     return failed if failed
   end
-  run([exe, *args], timeout:, mem: SPINEL_RUN_MEM, env: argv_env(args))
+  run([exe, *args], timeout:, mem: SPINEL_RUN_MEM, env: UTF8_ENV)
 end
 
 # 使った印（scripts/spinel-cache.sh の publish が、この make check で使ったものを選ぶ）。読むだけのキャッシュにはつけない
