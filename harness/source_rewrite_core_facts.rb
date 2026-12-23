@@ -48,6 +48,15 @@ module SourceRewrite
 
     def outside_defs(n) = n.is_a?(Prism::DefNode) ? [] : [n, *n.compact_child_nodes.flat_map { outside_defs(_1) }]
 
+    # 書いた文が動くとき、その場で動くか（あとで呼ぶ proc などの中でない）。要素を順に渡す組み込みのメソッドのブロックは、その場で動く
+    def at_once?(n)
+      b = enclosing(n, Prism::BlockNode, Prism::LambdaNode)
+      return true if b.nil?
+
+      c = @parent[b]
+      b.is_a?(Prism::BlockNode) && c.is_a?(Prism::CallNode) && c.receiver && YieldPass::ONE.include?(c.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name } && at_once?(b)
+    end
+
     # last 番目の文より前に動きうる def の中から呼ぶ名前
     def called_before(last)
       (@called ||= {})[last] ||= begin

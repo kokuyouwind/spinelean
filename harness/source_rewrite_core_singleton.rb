@@ -67,7 +67,7 @@ module SourceRewrite
         loud_before(at.max).each do |i|
           direct_nodes(i).each do |n|
             next unless called_names(n).include?(name)
-            raise GiveUp if i >= at.min || enclosing(n, Prism::BlockNode, Prism::LambdaNode)
+            raise GiveUp if i >= at.min || !at_once?(n)
 
             @early[n] = true
           end
