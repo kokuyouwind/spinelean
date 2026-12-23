@@ -69,7 +69,9 @@ theorem frozenSendO_keeps (hf : st.heap[a]? = some (.frozen o b))
         rw [hf]
         exact heapRefreeze_getElem? hf (hsame _ hs)
       · split <;> rfl
-  · split <;> rfl
+  · split
+    · rfl
+    · split <;> rfl
 
 /-- `muts` の名前のメソッドは、正常に終わらず、状態を変えない。 -/
 theorem frozenSendO_mut (hm : muts.contains f = true) : ∃ e, frozenSendO muts ifs v a f same run st = (.error e, st) := by
@@ -78,7 +80,8 @@ theorem frozenSendO_mut (hm : muts.contains f = true) : ∃ e, frozenSendO muts 
   · dsimp only
     split
     · exact ⟨_, rfl⟩
-    · simp only [hm, Bool.true_or, ite_true]; exact ⟨_, rfl⟩
+    · simp only [hm, Bool.true_or, ite_true]
+      split <;> exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
 
 /-- `muts` の名前のメソッドは、凍結していないときに正常に終わる引数なら FrozenError。 -/

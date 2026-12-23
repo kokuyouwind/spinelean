@@ -488,13 +488,14 @@ theorem enum_rewind {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : S
   have r2 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
   have hrecv' : Env.lookup fs enumrRecv = r := hrecv
   have r3 : ("String" ∈ reservedClassNames) = True := by simp; decide
-  -- 受け手が String なら、`next` の覚えた中身（`@%snap`）も消す
-  cases hs : isAV r "String" <;>
+  have r4 : ("Array" ∈ reservedClassNames) = True := by simp; decide
+  -- 受け手が String か配列なら、`next` の覚えた中身（`@%snap`・`@%snap_len`）も消す
+  cases hs : isAV r "String" <;> cases hs' : isAV r "Array" <;>
   · simp [enumrRewindE, denote, rubym, ivar, ivarO, ivarSet, ivarSetO, curRef, ctorKey, selfKey, hf, hrecv', List.lookup,
-      St.setHeap, isAM, isAVH, r1, r2, r3, hr.1, hr.2, hs, fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf,
+      St.setHeap, isAM, isAVH, r1, r2, r3, r4, hr.1, hr.2, hs, hs', fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf,
       liftE]
     refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [Ne.symm hq]⟩
-    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek, enumrSnap, enumrFeedAt] at hrecv hmeth harg ⊢
+    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek, enumrSnap, enumrSnapLen, enumrFeedAt] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, Value.truthy]
 
 /-! ## 配列の Enumerator への当てはめ -/
