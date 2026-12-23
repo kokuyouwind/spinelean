@@ -36,6 +36,8 @@ module SourceRewrite
                   backtrace set_backtrace succ call begin end exclude_end? class is_a? kind_of? instance_of? nil? object_id __id__ dup clone freeze frozen? write read
                   instance_variables name cause pretty_print pretty_print_cycle encoding marshal_dump marshal_load _dump deconstruct deconstruct_keys
                   dig default div fdiv abs numerator denominator real? real imaginary finite? infinite? integer? negative? zero? divmod quo floor truncate round].freeze
+    # 数の計算が中で呼ぶ名前
+    NUMERIC = %i[div fdiv abs divmod quo floor truncate round finite? infinite? integer? negative? zero?].freeze
     # 決まった書き方のときだけ、中で呼ばれる名前
     INSIDE = { size: /\b(?:each_slice|each_cons|each_entry|to_enum|enum_for|lazy|with_index|cycle|in)\b|^\s*in\b/n, length: /^\s*in\b|\bin\s*[\[{]|=>/n, key?: /^\s*in\b|\bin\s*[\[{]|=>/n,
                min: /\bminmax/n, max: /\bminmax/n, :[] => /^\s*in\b|\bin\s*[\[{]|=>\s*\[|\bdig\b/n,
@@ -159,12 +161,23 @@ module SourceRewrite
     end
 
     def allowed!(n, name)
-      raise GiveUp unless (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !IMPLICIT.include?(name)
-
       k = core(n.name)
+      raise GiveUp unless (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && (!IMPLICIT.include?(name) || written_only?(k, name))
+
       raise GiveUp if k.private_method_defined?(name) || (INSIDE[name] && code.match?(INSIDE[name]))
       # ほかの書き換えやライブラリの定義（harness/library_sources/）が足した呼び出しは、置き換える前のメソッドを呼ぶ
       raise GiveUp if k.method_defined?(name) && code.match?(/__sr_(?:library|stdin|env|out_of_model)/n)
+    end
+
+    # IMPLICIT の名前のうち、このファイルでは、文面に書いた呼び出しからしか呼ばれないもの
+    def written_only?(k, name)
+      case name
+      when :dup, :clone then @subs.empty? && !code.match?(/\b(?:Set|OpenStruct|Marshal)\b/n)
+      # Rational・Complex・Range と Numeric の子の計算が、Integer と Float に呼ぶ
+      when *NUMERIC then [Integer, Float].include?(k) && !code.match?(/\b(?:Rational|Complex|Numeric|step|sum|to_[rc]|quo|numerator|denominator|rationalize|Math)\b|\d[ri]\b|\*\*\s*-/n)
+      when :message then k <= Exception && !code.match?(/\b(?:full_message|detailed_message|inspect|p|warn|abort|exit)\b/n)
+      else false
+      end
     end
 
     def method_of(n, d)
@@ -420,15 +433,30 @@ module SourceRewrite
       owner = k.instance_method(m.name).owner if k.method_defined?(m.name)
       up = k.ancestors.drop_while { !_1.equal?(k) }.drop(1).lazy.filter_map { |a| @groups[m.name].find { |o| core(o.klass).equal?(a) } }.first
       raise GiveUp if owner.equal?(k) || (owner.nil? && up.nil?) || (up && owner && !(core(up.klass) <= owner))
-      raise GiveUp if x.block || heredocs_in?(x) || (x.is_a?(Prism::ForwardingSuperNode) && m.params)
+      raise GiveUp if heredocs_in?(x)
+      # ブロックを書かない super には、受け取ったブロックがそのまま渡る
+      given = x.block || (m.params&.block&.name && "&#{m.params.block.name}")
+      raise GiveUp if given.nil? && blocks_given?(m.name)
 
-      raise GiveUp if OPERATORS.include?(m.name) && x.arguments&.arguments&.size != (m.name == :[]= ? 2 : 1)
+      as = x.is_a?(Prism::SuperNode) ? x.arguments&.arguments || [] : passed_on(m)
+      raise GiveUp if OPERATORS.include?(m.name) && (given || as.size != (m.name == :[]= ? 2 : 1) || as.any?(Prism::SplatNode))
       @edits[x] = lambda do
-        args = x.is_a?(Prism::SuperNode) && x.arguments ? render(x.arguments.location.start_offset, x.arguments.location.end_offset, [x.arguments]) : ""
-        next invoke(up, SELF, args) if up
-
-        native(SELF, m.name, x.is_a?(Prism::SuperNode) && x.arguments && OPERATORS.include?(m.name) ? x.arguments.arguments.map { argument_text(_1) } : args)
+        args = as.map { |a| a.is_a?(String) ? a : argument_text(a) }
+        args << (given.is_a?(String) ? given : text(given)) if given.is_a?(String) || given.is_a?(Prism::BlockArgumentNode)
+        body = " #{text(given)}" if given.is_a?(Prism::BlockNode)
+        up ? invoke(up, SELF, args, body) : native(SELF, m.name, args, body)
       end
+    end
+
+    # name の呼び出しに、ブロックを渡すものがあるか
+    def blocks_given?(name) = @nodes.any? { |c| c.is_a?(Prism::CallNode) && c.name == name && c.block } || code.match?(/\b(?:send|__send__|public_send)\b/n)
+
+    # 引数を書かない super が渡す、引数の今の値
+    def passed_on(m)
+      ps = m.params or return []
+      raise GiveUp if ps.posts.any? || ps.keyword_rest || ps.requireds.any? { !_1.is_a?(Prism::RequiredParameterNode) } || (ps.rest && ps.rest.name.nil?)
+
+      [*(ps.requireds + ps.optionals).map { _1.name.to_s }, *("*#{ps.rest.name}" if ps.rest), *ps.keywords.map { "#{_1.name}: #{_1.name}" }]
     end
 
     # 足したメソッドを呼ぶ文面
@@ -455,11 +483,11 @@ module SourceRewrite
     # --- 呼び出しの文面 ---
 
     def call(n)
-      return unless n.is_a?(Prism::CallNode) && !early?(n)
+      return unless n.is_a?(Prism::CallNode)
 
-      symbol_block(n) if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && @groups.key?(n.block.expression.unescaped.to_sym)
+      symbol_block(n) if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && @groups.key?(n.block.expression.unescaped.to_sym) && !early?(n.block.expression)
       return ask(n) if asks?(n) && name_literal?(a = n.arguments.arguments[0]) && @groups.key?(a.unescaped.to_sym) && !early?(a)
-      return unless @groups.key?(n.name)
+      return if !@groups.key?(n.name) || early?(n)
 
       recv = receiver(n) or return
       raise GiveUp if heredocs_in?(n) || (n.attribute_write? && n.name != :[]=)
