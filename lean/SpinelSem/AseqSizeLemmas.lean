@@ -39,7 +39,7 @@ theorem aseqFits_of_bounds {m : IntMode} {a b s : Int} (hs : s ≠ 0)
 
 theorem builtinEnumTarget_arrAseqSize :
     builtinEnumTarget? "Array#%aseq_size" = some (enumMethod "Array" "%aseq_size" [] [] aseqSizeE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_aseq_size_int {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {x : Bool} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#%aseq_size") (hw : arrGet st.heap w = some [r, .int a, .int b, .int s, .bool x])
@@ -62,7 +62,7 @@ theorem arr_aseq_size_int {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {
 theorem builtinEnumTarget_enumrSize :
     builtinEnumTarget? "Enumerator#size" =
       some (enumMethod "Enumerator" "size" [] [] enumrSizeE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem enumr_aseq_size {ms : Methods} {k a w : Nat} {fs : List (String × Value)} {r : Value} {a' b s : Int} {x : Bool}
     {c : Ctx} {st : St}
@@ -90,7 +90,7 @@ def aseqIntLast (a b s : Int) (x : Bool) : Int :=
 
 theorem builtinEnumTarget_arrAseqLast :
     builtinEnumTarget? "Array#%aseq_last" = some (enumMethod "Array" "%aseq_last" [cmpA] [enumOptU] aseqLastE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_aseq_last_int {ms : Methods} {k w : Nat} {r : Value} {a b s : Int} {x : Bool} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#%aseq_last") (hw : arrGet st.heap w = some [r, .int a, .int b, .int s, .bool x])
@@ -117,7 +117,7 @@ def enumrLastE : Expr :=
 
 theorem builtinEnumTarget_enumrLast :
     builtinEnumTarget? "Enumerator#last" = some (enumMethod "Enumerator" "last" [cmpA] [enumOptU] enumrLastE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ArithmeticSequence の引数なしの `last`**（Integer の列）: `len_1` が負なら nil、ほかは `aseqIntLast`。 -/
 theorem enumr_aseq_last {ms : Methods} {k a w : Nat} {fs : List (String × Value)} {r : Value} {a' b s : Int} {x : Bool}
@@ -207,7 +207,7 @@ theorem dispatch_range_exclude_end (call : Callee) (a b : Int) (x : Bool) (c : C
 
 theorem builtinEnumTarget_rangeStep :
     builtinEnumTarget? "Range#step" = some (enumMethod "Range" "step" [cmpA] [enumOptU] aseqRangeMakeE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem range_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {x : Bool} {c : Ctx} {st : St} (hms : EnumrFree ms)
     (hr : NoDef ms "Range#step") (hs : s ≠ 0) :

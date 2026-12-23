@@ -17,7 +17,7 @@ docs/decisions/2026-12-05-frange-last-endless-index.md。`(1..2.5).last(n)` は�
 namespace SpinelSem
 
 theorem builtinEnumTarget_rangeToA : builtinEnumTarget? "Range#to_a" = some (enumMethod "Range" "to_a" [] [] enumToAE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- Float の Range の Enumerable の本体に渡すメソッド（`frangeFallback`）は、メソッド表の `Range#f` を呼ぶ。String の
 Range のブロックなしの `step` は本体に渡さないので、その形でない前提 `hs` をつけた（`f` が `step` でなければ既定値の `by simp` で省ける）。 -/

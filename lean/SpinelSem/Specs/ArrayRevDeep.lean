@@ -139,7 +139,7 @@ theorem arr_rev2_slice_raise_call (kk p : Nat) (ys : List Value) (k m : Int) (c 
         have hlt : Ex.lookup "t" = .int (min L (i * K) : Nat) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : ((i : Nat) : Int) ≥ m
@@ -308,7 +308,7 @@ theorem arr_rev3_cons_raise_call (kk p : Nat) (zs : List Int) (m : Int) (c : Ctx
           rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : ((i : Nat) : Int) ≥ m

@@ -186,7 +186,7 @@ theorem aseq_gap_sum_call (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s �
               simp [yieldArgs_one, bindParams, Ex]
             subst hY
             rw [yieldBlkO_cons hfr]
-            simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+            simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
             simp only [show ({ s1 with env := Ex, frames := st.frames } : St) = S1 from rfl]
             rcases Nat.lt_or_ge (i + 1) L with hi1 | hi1
             · -- まだ次がある: next は a + (i + 1) * s

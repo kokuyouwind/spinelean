@@ -183,7 +183,7 @@ theorem hash_ewo_slice_last_any_call (kk pa : Nat) (es : List (Value × Value)) 
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E1, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx0, dispatch_array]
@@ -349,7 +349,7 @@ theorem hash_ewo_slice_double_count_call (kk pa : Nat) (es : List (Value × Valu
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E1, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx0, dispatch_array]
@@ -492,7 +492,7 @@ theorem hash_ewo_slice_key_index_call (kk pa : Nat) (es : List (Value × Value))
         have hlu : Ex.lookup "u" = .int u := by simp [Ex, E1, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx0, dispatch_array]
@@ -706,7 +706,7 @@ theorem hash_ewo_slice_dup_find_call (kk pa : Nat) (es : List (Value × Value)) 
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E1, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx0, dispatch_array]

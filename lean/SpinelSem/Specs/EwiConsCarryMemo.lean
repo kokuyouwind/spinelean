@@ -168,7 +168,7 @@ theorem arr_ewi_cons_carry_collect_call (kk pa : Nat) (ys : List Value) (vf : Na
         have hlm : Ex.lookup "m" = .ref "Array" q := by simp [Ex, E1, E0, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), hls, dispatch_array]
@@ -356,7 +356,7 @@ theorem range_ewi_cons_carry_acc_index_call (kk : Nat) (lo up n t : Int) (c : Ct
         have hlm : Ex.lookup "m" = .ref "Array" q := by simp [Ex, E1, E0, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), hls, dispatch_array]
@@ -563,7 +563,7 @@ theorem arr_ewi_cons_carry_any_collect_call (kk pa : Nat) (ys : List Value) (vf 
         have hlm : Ex.lookup "m" = .ref "Array" q := by simp [Ex, E1, E0, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx1, lit_run (fits_zero' c.mode), hls, dispatch_array]

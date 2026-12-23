@@ -125,7 +125,7 @@ theorem arr_cons_break_neg_call (kk aa : Nat) (xs : List Value) (k : Int) (c : C
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["w"] (yieldArgs ["w"] [Value.ref "Array" q] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]
-        simp only [hbind, RubyM.bind_run, var_run, hlw, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hlw, bindO_ok]
         obtain ⟨hlead, hnext⟩ := leadCount_spec (fun x => decide (0 ≤ g x)) i K
         have hu0 : leadNonneg g i K ≤ ps.length := by rw [hpl]; exact leadCount_le _ _ _
         let call := table acMs (kk + 7)
@@ -301,7 +301,7 @@ theorem range_slice_break_neg_call (kk : Nat) (lo hi k : Int) (c : Ctx) (st : St
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["s"] (yieldArgs ["s"] [Value.ref "Array" q] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]
-        simp only [hbind, RubyM.bind_run, var_run, hls, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hls, bindO_ok]
         let M := min K (L - i * K)
         obtain ⟨hlead, hnext⟩ := leadCount_spec (fun x => decide (0 ≤ g x)) (i * K) M
         have hu0 : leadNonneg g (i * K) M ≤ ps.length := by rw [hpl]; exact leadCount_le _ _ _

@@ -48,7 +48,7 @@ theorem sendBlock_range_enum (call : Callee) (lo up : Int) (x : Bool) {f : Strin
 theorem builtinEnumTarget_rangeEachConsB :
     builtinEnumTarget? "Range#each_cons&" =
       some (enumMethod "Range" "each_cons" [cmpA] [] arrEachConsBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_rangeEachCons : ∃ E, builtinEnumTarget? "Range#each_cons" =
     some (enumMethod "Range" "each_cons" [cmpA] [] (enumSizeArgE "each_cons" "invalid size"
@@ -302,7 +302,7 @@ def rangeEachSliceBody : Expr :=
 theorem builtinEnumTarget_rangeEachSliceB :
     builtinEnumTarget? "Range#each_slice&" =
       some (enumMethod "Range" "each_slice" [cmpA] [] rangeEachSliceBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Range の `each_slice(n) { ... }`（例外で抜けてよい形・区切りの配列が新しいことつき）**: `lo..up`（`x` なら端を含まない）の
 `each_slice(n)`（`0 < n < 2^62`）は、要素の列 `rangeVals lo up x` を `n` 個ずつに区切った、呼び出しの前のヒープ `h` より後ろの新しい

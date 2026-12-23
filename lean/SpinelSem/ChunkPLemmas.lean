@@ -162,7 +162,7 @@ theorem reservedSym_index {s : String} (hs : ReservedSym s) (mode : IntMode) :
 
 theorem builtinEnumTarget_arrChunkP :
     builtinEnumTarget? "Array#%chunk_p&" = some (enumMethod "Array" chunkPName [cmpA] [] enumChunkPE, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem lookup_restore_xyc {E0 : Env} (hx : List.lookup "%x" E0 = none) (hy : List.lookup "%y" E0 = none)
     (hc : List.lookup "%c" E0 = none) (E : Env) (z : String) :

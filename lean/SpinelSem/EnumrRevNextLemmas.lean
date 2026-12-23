@@ -46,7 +46,7 @@ where
 theorem builtinEnumTarget_enumrRev :
     builtinEnumTarget? "Enumerator#reverse_each&" =
       some (enumMethod "Enumerator" "reverse_each" [] [] enumrRevBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `reverse_each { ... }` の一般形（中が回しているあいだだけ番地を書き換える形）**: `enumr_reverse_each_stopsGH` の、
 中の `%each_pack` の約束を `ChunkStopsWT`（回しているあいだだけ番地 `T` を書き換え、終わったら戻す）で受け取る形。`T` は呼び出しの前から
@@ -394,7 +394,7 @@ theorem enumr_rev_enumr_packStopsW {W : Nat → Prop} {ms : Methods} {k a b : Na
 
 theorem builtinEnumTarget_enumrRevNB :
     builtinEnumTarget? "Enumerator#reverse_each" = some (enumMethod "Enumerator" "reverse_each" [] [] enumrRevBody, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ブロックなしの `e.reverse_each`**（`e` は Enumerator）は、ヒープの末尾に、受け手 `e` と `reverse_each` を覚えた Enumerator を作る。 -/
 theorem enumr_reverse_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St}

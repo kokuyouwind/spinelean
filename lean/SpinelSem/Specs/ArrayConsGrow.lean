@@ -128,7 +128,7 @@ theorem repeat_cons_call (kk aa : Nat) (xs : List Value) (K m : Nat) (c : Ctx) (
           simp [E0, Env.set, Env.lookup]
         have hres : restoreVars E0 ["w"] (E0.set "w" (.ref "Array" q)) = E0 := by
           simp [restoreVars, E0, Env.set, List.filter, List.lookup]
-        simp only [hbind, RubyM.bind_run, var_run, hlx', bindO_ok, dispatch_array]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hlx', bindO_ok, dispatch_array]
         rw [arr_size_run (st := { env := E0.set "w" (.ref "Array" q), out := s.out, heap := s.heap, frames := st.frames }) rfl hrs]
         simp only [bindO_ok, List.length_take, hFl]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]

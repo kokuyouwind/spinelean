@@ -383,7 +383,7 @@ theorem arev2_wsum_call (k p : Nat) (zs : List Int) (c : Ctx) (st : St)
         have hgd : ws.getD i 0 = ws[i] := by simp [List.getD_eq_getElem?_getD, hiL]
         rw [show zs = ws from rfl, hgd] at hfm
         simp only [show zs = ws from rfl, ewiSumTo, hgd] at hfs
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlt, hlx, hli]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlt, hlx, hli]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hfm]
         simp only [liftE, bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]

@@ -184,7 +184,7 @@ theorem builtinEnumTarget_arrEwo :
     builtinEnumTarget? "Array#each_with_object" = some (enumMethod "Array" "each_with_object" [cmpA] []
       (.ite .blockGiven (.seq (enumEachE (.yield [.var enumX, .var cmpA])) (.var cmpA))
         (enumrNewE "each_with_object" (.var cmpA))), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`xs.each_with_object(g)`（ブロックなし）は、ヒープの末尾に、配列の `each_with_object(g)` を覚えた Enumerator を作る（位置 0）。** -/
 theorem arr_each_with_object_enumr {ms : Methods} {k b : Nat} {g : Value} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -220,7 +220,7 @@ theorem builtinEnumTarget_rangeEwo :
     builtinEnumTarget? "Range#each_with_object" = some (enumMethod "Range" "each_with_object" [cmpA] []
       (.ite .blockGiven (.seq (enumEachE (.yield [.var enumX, .var cmpA])) (.var cmpA))
         (enumrNewE "each_with_object" (.var cmpA))), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`(lo..up).each_with_object(g)`（ブロックなし）は、ヒープの末尾に、Range の `each_with_object(g)` を覚えた Enumerator を作る（位置 0）。** -/
 theorem range_each_with_object_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {g : Value} {c : Ctx} {st : St} (hms : EnumrFree ms)

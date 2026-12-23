@@ -200,7 +200,7 @@ theorem arr_ewi_cons_ewo_wi_carry_collect_call (kk pa : Nat) (ys : List Value) (
         have hlw : Ex.lookup "w" = .ref "Array" q := by simp [Ex, Ed, setVars, E1, E0, Env.set, Env.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hld]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hld]
         erw [masgnM_vars_arr (st := ⟨Ed, s.out, s.heap, st.frames⟩) (c := c) ["s", "w"] hpwg]
         simp only [bindO_ok, show setVars Ed ["s", "w"] [.ref "Array" q0, .ref "Array" q] = Ex from rfl]
         simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
@@ -420,7 +420,7 @@ theorem range_ewi_cons_ewo_wi_carry_acc_index_call (kk : Nat) (lo up n o t : Int
         have hft : Fits c.mode (t + (o + i)) := hfitt i (by rw [← hyl]; omega)
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hld]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hld]
         erw [masgnM_vars_arr (st := ⟨Ed, s.out, s.heap, st.frames⟩) (c := c) ["s", "w"] hpwg]
         simp only [bindO_ok, show setVars Ed ["s", "w"] [.ref "Array" q0, .ref "Array" q] = Ex from rfl]
         simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
@@ -660,7 +660,7 @@ theorem arr_ewi_cons_ewo_wi_carry_any_collect_call (kk pa : Nat) (ys : List Valu
         have hft : Fits c.mode (t + (o + i)) := hfitt i (by omega)
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hld]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hld]
         erw [masgnM_vars_arr (st := ⟨Ed, s.out, s.heap, st.frames⟩) (c := c) ["s", "w"] hpwg]
         simp only [bindO_ok, show setVars Ed ["s", "w"] [.ref "Array" q0, .ref "Array" q] = Ex from rfl]
         simp only [hls, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]

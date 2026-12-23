@@ -319,7 +319,7 @@ theorem rangeIntLast_nil_run {D : Callee} {c : Ctx} {st : St} {e : Int} {n : Nat
     exact ⟨h1, h2, h3, h4⟩
 
 theorem builtinEnumTarget_rangeLast : builtinEnumTarget? "Range#last" = some (rangeLastM, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`(a..b).last(n)`**（`a...b` も。`0 <= n`、`n` は long に収まる）: Range の値の列 `rangeVals a b x` の末尾の `n` 個（`n` が
 長さより大きければ全部）の新しい配列（番地はいまのヒープの長さ）。状態はヒープの末尾が伸びるだけ。集める個数は `2^24` と繰り返しの

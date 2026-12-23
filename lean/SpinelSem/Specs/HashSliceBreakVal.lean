@@ -116,7 +116,7 @@ theorem hash_slice_break_key_call (kk ha : Nat) (es : List (Value × Value)) (d 
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["s"] (yieldArgs ["s"] [Value.ref "Array" q] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]
-        simp only [hbind, RubyM.bind_run, var_run, hls, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, hls, bindO_ok]
         obtain ⟨hlead, hnext⟩ := leadCount_spec (fun x => decide (kf x ≤ vf x)) (i * K) (min K (L - i * K))
         have hu0 : sliceKeyLeLen kf vf L K i ≤ ps.length := by rw [hpl]; exact leadCount_le _ _ _
         let call := table hbMs (kk + 7)

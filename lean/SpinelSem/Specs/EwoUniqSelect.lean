@@ -282,7 +282,7 @@ theorem ewo_select_gt_call (k pa : Nat) (xs : List Int) (t : Int) (c : Ctx) (st 
         left
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
         simp only [liftE, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_, ?_⟩
@@ -374,7 +374,7 @@ theorem range_ewo_select_call (k : Nat) (lo up t : Int) (c : Ctx) (st : St) (hfu
         left
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
         simp only [liftE, retToO, handleO, excO]
         refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_, ?_⟩

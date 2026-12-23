@@ -25,7 +25,7 @@ theorem builtinEnumTarget_enumrCount :
     builtinEnumTarget? "Enumerator#count&" =
       some (enumMethod "Enumerator" "count" [cmpA] [enumOptU]
         (enumrValsE ((enumCountM "Enumerator").body.eachTo "%each_pack")), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **値を2つ渡す Enumerator の `count { ... }` の一般の仕様**: 番地 `a` の Enumerator が値を2つ渡すメソッドを覚えていて（`ValsTwo`）、
 `%each_pack` が、ブロックが番地 `W0` を書き換えてよく、`break` か例外で抜けてよい形で `n` 個の値を順に渡し、回しているあいだだけ

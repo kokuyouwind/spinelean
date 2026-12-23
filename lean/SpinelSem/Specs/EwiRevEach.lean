@@ -119,7 +119,7 @@ theorem ewi_last_over_call (k pa : Nat) (xs : List Int) (m : Int) (c : Ctx) (st 
         have hLi : L - i = (L - 1 - i) + 1 := by omega
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlx, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
         simp only [liftE, bindO_ok]
         by_cases hgt : xs.getD (L - 1 - i) 0 > m

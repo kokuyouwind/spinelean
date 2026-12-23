@@ -254,7 +254,7 @@ theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String 
 
 theorem builtinEnumTarget_intTimes :
     builtinEnumTarget? "Integer#times" = some (enumrMakerM "Integer" ("times", "times", false), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `n.times`（ブロックなし）は、ヒープの末尾に、`times` を覚えた Enumerator を作る（位置 0）。 -/
 theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -287,7 +287,7 @@ theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms 
 
 theorem builtinEnumTarget_intUpto :
     builtinEnumTarget? "Integer#upto" = some (enumrMakerM "Integer" ("upto", "upto", true), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `n.upto(m)`（ブロックなし）は、ヒープの末尾に、`upto` と引数 `m` を覚えた Enumerator を作る（位置 0）。 -/
 theorem upto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -320,7 +320,7 @@ theorem upto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (hms
 
 theorem builtinEnumTarget_intDownto :
     builtinEnumTarget? "Integer#downto" = some (enumrMakerM "Integer" ("downto", "downto", true), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `n.downto(m)`（ブロックなし）は、ヒープの末尾に、`downto` と引数 `m` を覚えた Enumerator を作る（位置 0）。 -/
 theorem downto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -352,7 +352,7 @@ theorem downto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (h
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
 theorem builtinEnumTarget_strEachChar :
     builtinEnumTarget? "String#each_char" = some (enumrMakerM "String" ("each_char", "each_char", false), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `s.each_char`（ブロックなし）は、ヒープの末尾に、`each_char` を覚えた Enumerator を作る（位置 0）。 -/
 theorem each_char_enumr {ms : Methods} {k : Nat} {str : String} {c : Ctx} {st : St} (hms : EnumrFree ms)

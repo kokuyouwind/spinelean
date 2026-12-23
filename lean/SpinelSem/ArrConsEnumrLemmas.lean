@@ -31,7 +31,7 @@ def arrEachConsBody : Expr :=
 theorem builtinEnumTarget_arrEachConsB :
     builtinEnumTarget? "Array#each_cons&" =
       some (enumMethod "Array" "each_cons" [cmpA] [] arrEachConsBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **窓を組み立てるブロックの1回ぶん（組み込みの `each` が呼ぶ形）**: `cons_blk_runEF` の、ブロックを `blockO` で呼ぶ形。
 ローカル変数 `s.env` が `each_cons` の本体の変数で、`frames` は呼び出し元のまま。不変条件は、ローカル変数を `frames` の先頭に

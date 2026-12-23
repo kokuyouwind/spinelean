@@ -105,7 +105,7 @@ theorem slice_count_then_add_call (kk ha : Nat) (es : List (Value × Value)) (d 
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["s"] (yieldArgs ["s"] [v] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]; split <;> rfl
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : (i : Int) ≥ m
@@ -223,7 +223,7 @@ theorem cons_count_then_add_call (kk ha : Nat) (es : List (Value × Value)) (d :
         rw [yieldBlkO_cons hfr]
         have hbind : bindParams (Et i) ["w"] (yieldArgs ["w"] [v] s.heap) = Ex := by
           simp [yieldArgs, bindParams, Ex]; split <;> rfl
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : (i : Int) ≥ m

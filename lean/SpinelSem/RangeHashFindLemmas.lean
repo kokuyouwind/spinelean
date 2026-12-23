@@ -34,7 +34,7 @@ theorem each_range_stops' {blk : List Value → St → Outcome Value} {a b : Int
 
 theorem builtinEnumTarget_rangeFind :
     builtinEnumTarget? "Range#find&" = some (enumFindM "Range" "find", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem range_find_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
     (hms : NoDef ms "Range#find&") (hc : c.blk = some ub) (hfuel : rangeLen lo up x < c.fuel)
@@ -115,7 +115,7 @@ theorem range_find_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : C
 
 theorem builtinEnumTarget_rangeAny :
     builtinEnumTarget? "Range#any?&" = some (enumAnyM "Range", true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem range_any_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
     (hms : NoDef ms "Range#any?&") (hc : c.blk = some ub) (hfuel : rangeLen lo up x < c.fuel)

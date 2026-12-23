@@ -97,7 +97,7 @@ end Run
 
 theorem builtinEnumTarget_rangeMinmax :
     builtinEnumTarget? "Range#minmax" = some (enumMinmaxM "Range" true, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Float の Range の `minmax`（ブロックなし）**: CRuby の `range_minmax` と同じく `min` と `max` を呼び、その2つの新しい配列を
 返す（繰り返さない）。`max` が値 `m` のとき。端が String でない前提をつけた（String の Range は `srangeSend`）。 -/

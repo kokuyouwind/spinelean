@@ -272,7 +272,7 @@ theorem enum_next_end {ms : Methods} {k a i : Nat} {r m g : Value} {ys : List Va
 
 theorem builtinEnumTarget_peek :
     builtinEnumTarget? "Enumerator#peek" = some (enumMethod "Enumerator" "peek" [] [] enumrFetchE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`peek` の一般の仕様**: 覚えた値がなく、位置 `i` が値の列の長さより小さければ、`peek` は `ys[i]` を返して覚える（位置は進めない）。 -/
 theorem enum_peek {ms : Methods} {k a i : Nat} {r m g : Value} {ys : List Value} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -455,7 +455,7 @@ theorem enum_peek_done {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st 
 
 theorem builtinEnumTarget_rewind :
     builtinEnumTarget? "Enumerator#rewind" = some (enumMethod "Enumerator" "rewind" [] [] enumrRewindE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- 番地 `a` が、レシーバ `r` のメソッド `m`（引数 `g`）を覚えた Enumerator（位置や印は問わない）。 -/
 def EnumObj (h : Heap) (a : Nat) (r m g : Value) : Prop :=
@@ -684,7 +684,7 @@ theorem range_enum_src {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {g : Va
 
 theorem builtinEnumTarget_rangeEach :
     builtinEnumTarget? "Range#each" = some (enumrMakerM "Range" ("each", "each", false), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `(lo..up).each`（ブロックなし）は、ヒープの末尾に、Range の `each` を覚えた Enumerator を作る（位置 0）。 -/
 theorem range_each_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St} (hms : EnumrFree ms)

@@ -116,12 +116,12 @@ def enumrFirstBody : Expr :=
 theorem builtinEnumTarget_enumrFirst :
     builtinEnumTarget? "Enumerator#first" =
       some (enumMethod "Enumerator" "first" [cmpA] [enumOptU] enumrFirstBody, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_enumrTake :
     builtinEnumTarget? "Enumerator#take" =
       some (enumMethod "Enumerator" "take" [cmpA] [] ((enumTakeE (.var cmpA)).eachTo "%each_pack"), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `first(n)`・`take(n)` の一般の仕様**（`n ≥ 1`、`take` を足した）: 番地 `a` の Enumerator の
 `%each_pack` が、結果の配列（番地 `h.length`）を書き換えてよい形で値 `f 0, f 1, ...` を順に渡し、`n - 1` 番目までに `break` で

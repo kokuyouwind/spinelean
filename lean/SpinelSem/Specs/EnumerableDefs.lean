@@ -825,7 +825,7 @@ theorem max_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_max_by") = 
 
 theorem builtinEnumTarget_arrMinBy :
     builtinEnumTarget? "Array#min_by&" = some (enumrWrapM "Array" (enumByM "Array" "min_by" .lt), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {kf : Value → Int}
     (hms : NoDef ms "Array#min_by&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
@@ -912,7 +912,7 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
 
 theorem builtinEnumTarget_arrMaxBy :
     builtinEnumTarget? "Array#max_by&" = some (enumrWrapM "Array" (enumByM "Array" "max_by" .gt), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {kf : Value → Int}
     (hms : NoDef ms "Array#max_by&") (hc : c.blk = some ub) (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
@@ -1117,7 +1117,7 @@ theorem builtinEnumTarget_arrPartition :
      (.seq (.assign enumS (.arr [])) (.seq (enumFoldE (.arr [])
        (.ite (.yield [.var enumX]) (enumPushE enumR (.var enumX)) (enumPushE enumS (.var enumX))))
        (.arr [.var enumR, .var enumS])))), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Array の `partition`**: 偽の要素の配列（`%s`）を先に、真の要素の配列（`%r`）を後に作り、組の配列を返す。 -/
 theorem arr_partition_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
@@ -2316,7 +2316,7 @@ theorem minmax_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_minmax_b
 
 theorem builtinEnumTarget_arrMinmaxBy :
     builtinEnumTarget? "Array#minmax_by&" = some (enumrWrapM "Array" (enumMinmaxByM "Array"), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 set_option maxHeartbeats 4000000 in
 theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {kf : Value → Int}

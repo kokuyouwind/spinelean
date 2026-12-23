@@ -24,7 +24,7 @@ def enumrToABody : Expr :=
 
 theorem builtinEnumTarget_enumrToA :
     builtinEnumTarget? "Enumerator#to_a" = some (enumMethod "Enumerator" "to_a" [] [] enumrToABody, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 /-- Enumerator の `select`・`filter`・`find_all` の本体。 -/
 def enumrSelBody (f : String) : Expr :=
   .ite .blockGiven (.seq (.assign enumR (.arr []))
@@ -34,7 +34,7 @@ def enumrSelBody (f : String) : Expr :=
 
 theorem builtinEnumTarget_enumrSelect :
     builtinEnumTarget? "Enumerator#select&" = some (enumMethod "Enumerator" "select" [] [] (enumrSelBody "select"), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 /-- Enumerator の `reject` の本体。 -/
 def enumrRejBody : Expr :=
   .ite .blockGiven (.seq (.assign enumR (.arr []))
@@ -44,7 +44,7 @@ def enumrRejBody : Expr :=
 
 theorem builtinEnumTarget_enumrReject :
     builtinEnumTarget? "Enumerator#reject&" = some (enumMethod "Enumerator" "reject" [] [] enumrRejBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 
 /-- **Enumerator の `to_a` の一般の仕様（2つの終わり方をまとめた形）**: `enumr_to_a_yieldsW`（`%each_pack` が正常に終わる）と `enumr_to_a_errW`

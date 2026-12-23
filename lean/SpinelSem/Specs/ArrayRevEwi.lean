@@ -126,7 +126,7 @@ theorem rev_ewi_upto_call (k p : Nat) (zs : List Int) (m : Int) (c : Ctx) (st : 
         have hlt : Ex.lookup "t" = .int (ewiSumTo ws i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : (i : Int) ≥ m
@@ -250,7 +250,7 @@ theorem rev2_ewi_upto_call (k p : Nat) (zs : List Int) (m : Int) (c : Ctx) (st :
         have hlt : Ex.lookup "t" = .int (ewiSumTo ws i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : (i : Int) ≥ m

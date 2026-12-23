@@ -66,7 +66,7 @@ theorem enumr_with_index_untilW {ms : Methods} {k a N : Nat} {c : Ctx}
 theorem builtinEnumTarget_wiEach :
     builtinEnumTarget? "Enumerator#%with_index_each&" = some (enumMethod "Enumerator" "%with_index_each" [cmpA] []
       (enumrWithIndexE (.var cmpA)), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- 値を2つ受けてそのまま `yield` するブロック `|%x, %y| yield %x, %y` の1回ぶん（外のブロックが値を返す場合）。 -/
 theorem fwdBlk2_ok {call : Callee} {c0 : Ctx} {Y : Blk} {E0 : Env} {F : List Env} {s s2 : St} {v u v' : Value}
@@ -276,7 +276,7 @@ theorem enumr_aseq_inf_wi_each {ms : Methods} {k a b w N : Nat} {fs fsb : List (
 theorem builtinEnumTarget_enumrEachWithIndexNB :
     builtinEnumTarget? "Enumerator#each_with_index" = some (enumMethod "Enumerator" "each_with_index" [] []
       (enumrWithIndexE (.int 0)), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **`e.each_with_index`（ブロックなし。`e` は番地 `b` の Enumerator で、覚えたメソッドは `sm`）は、
 ヒープの末尾に、`e` の `with_index` を添字 0 で覚えた Enumerator を作る**（`enumerator_with_index` の `RETURN_SIZED_ENUMERATOR`。

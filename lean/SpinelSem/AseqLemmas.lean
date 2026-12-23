@@ -117,7 +117,7 @@ theorem mem_stepVals_pos {a b s : Int} (hs : 0 < s) (v : Value) :
 
 theorem builtinEnumTarget_arrAseqY :
     builtinEnumTarget? "Array#%aseq_y&" = some (enumMethod "Array" aseqName [] [] aseqEachE, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **内部の配列 `[r, a, b, s, x]` の `%aseq_y`（途中で止まりうる形）**: `r` が Integer の `a`（端を含む）か Range の `a..b`
 （`x` なら `a...b`）で、幅 `s` が 0 でなければ、`stepVals a b x s` を順にブロックに渡す。ブロックは番地 `W` を書き換えてよく、
@@ -261,11 +261,11 @@ theorem enumr_aseq_pack_stops {W : Nat → Prop} {ms : Methods} {k a w : Nat}
 
 theorem builtinEnumTarget_intStep :
     builtinEnumTarget? "Integer#step" = some (enumMethod "Integer" "step" [cmpA, cmpB] [enumOptU, aseqOptStep] aseqNumMakeE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_aseqForm :
     builtinEnumTarget? "Enumerator#%aseq_form" = some (enumMethod "Enumerator" aseqFormName [cmpA] [] aseqFormE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `a.step(b, s)`（ブロックなし。Integer の `a`・`b`・`s`、`s ≠ 0`）は、ヒープの末尾に内部の配列 `[a, a, b, s, false]` と、
 その `%aseq_y` を覚えた Enumerator を作る。 -/

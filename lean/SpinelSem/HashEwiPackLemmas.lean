@@ -34,7 +34,7 @@ def hashEwiBody : Expr :=
 
 theorem builtinEnumTarget_hashEwi :
     builtinEnumTarget? "Hash#each_with_index" = some (enumMethod "Hash" "each_with_index" [] [] hashEwiBody, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **ブロックなしの `h.each_with_index`** は、ヒープの末尾に、Hash の `each_with_index` を覚えた Enumerator を作る（引数 nil・位置 0）。 -/
 theorem hash_each_with_index_enumr {ms : Methods} {k a : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -67,7 +67,7 @@ theorem hash_each_with_index_enumr {ms : Methods} {k a : Nat} {c : Ctx} {st : St
 
 theorem builtinEnumTarget_hashEwiB :
     builtinEnumTarget? "Hash#each_with_index&" = some (enumMethod "Hash" "each_with_index" [] [] hashEwiBody, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Hash の `each_with_index` の Enumerator の `%each_pack`**: 番地 `b` の Enumerator が番地 `a` の Hash（組の列 `es`）の
 `each_with_index` を覚えていれば、ヒープの長さが `L0` 以上の状態から呼んだ `%each_pack` は、`i` 回目に、ヒープの末尾に作った新しい

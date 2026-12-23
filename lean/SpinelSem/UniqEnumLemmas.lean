@@ -13,7 +13,7 @@ namespace SpinelSem
 
 theorem builtinEnumTarget_rangeUniq :
     builtinEnumTarget? "Range#uniq&" = some (enumMethod "Range" "uniq" [] [] enumUniqE, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **組み込みの Range の `uniq`（状態を変えるブロック）**: Range の値 `xs = rangeVals lo up x` について、ブロックが
 `i` 番目の値を受けて Hash のキーにできる種類の値 `ks[i]`（`hashKeyLike`。NaN は列の中に多くても1つ）を返し、不変条件 `J i` を

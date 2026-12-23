@@ -112,7 +112,7 @@ theorem each_map_lookup_call (kk pa : Nat) (es : List (Value × Value)) (d : Val
           simp [restoreVars, Ex, E0, Env.set, List.filter, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         have hlkv : Ex.lookup "kv" = .ref "Array" p := by simp [Ex, E0, Env.set, Env.lookup]
         have hlh' : Ex.lookup "h" = .ref "Hash" pa := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hlh', hlkv, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
@@ -216,7 +216,7 @@ theorem slice_map_lookup_call (kk pa : Nat) (es : List (Value × Value)) (d : Va
           simp [restoreVars, Ex, E0, Env.set, List.filter, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         have hls : Ex.lookup "s" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup]
         have hlh' : Ex.lookup "h" = .ref "Hash" pa := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hlh', hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
@@ -311,7 +311,7 @@ theorem ewo_map_lookup_call (kk pa : Nat) (es : List (Value × Value)) (d : Valu
           simp [restoreVars, Ex, E0, Env.set, List.filter, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         have hlkv : Ex.lookup "kv" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         have hlm : Ex.lookup "m" = .int o := by simp [Ex, E0, Env.set, Env.lookup]
         have hlh' : Ex.lookup "h" = .ref "Hash" pa := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]

@@ -22,8 +22,8 @@ namespace SpinelSem
 
 /-- `result` つきの StopIteration を起こす内部のメソッド。 -/
 theorem evalSend_stop_iteration (mode : IntMode) (m : String) (r : Value) :
-    evalSend mode (.str m) "%stop_iteration" [r] = .error (.exc "StopIteration" m r) := by
-  simp [evalSend, evalSendMore]
+    evalSend mode (.str m) "%stop_iteration" [r] = .error (.exc "StopIteration" m r) :=
+  rfl
 
 theorem primSendO_stop_iteration (mode : IntMode) (inv : String → List Value → St → Outcome Value) (m : String) (r : Value)
     (st : St) : primSendO mode inv (.str m) "%stop_iteration" [r] st = (.error (.exc "StopIteration" m r), st) := by
@@ -32,8 +32,8 @@ theorem primSendO_stop_iteration (mode : IntMode) (inv : String → List Value �
 
 /-- 例外のオブジェクトの `%result`（値を使う位置の `loop` が使う）。 -/
 theorem evalSend_exc_result (mode : IntMode) (c m : String) (r : Value) :
-    evalSend mode (.exc c m r) "%result" [] = .ok r := by
-  simp [evalSend, evalSendMore]
+    evalSend mode (.exc c m r) "%result" [] = .ok r :=
+  rfl
 
 theorem dispatchO_exc_result (mode : IntMode) (inv : String → List Value → St → Outcome Value) (c m : String) (r : Value)
     (st : St) : dispatchO mode inv (.exc c m r) "%result" [] st = (.ok r, st) := by
@@ -57,11 +57,11 @@ def ArrEnumAt (h : Heap) (a b i : Nat) : Prop :=
 
 theorem builtinEnumTarget_next :
     builtinEnumTarget? "Enumerator#next" = some (enumMethod "Enumerator" "next" [] [] enumrNextE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_pack :
     builtinEnumTarget? "Enumerator#%each_pack&" = some (enumMethod "Enumerator" "%each_pack" [] [] (enumrEachE true), true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Enumerator の `%each_pack`**（ブロックつき）: 配列の `each` の Enumerator なら、配列の要素を順にブロック `y` に渡す。
 ブロックが不変条件 `J i` を `J (i + 1)` に進めるなら正常に終わり、`break`（`brkOut`）で抜けるならその失敗で終わる。 -/
@@ -147,7 +147,7 @@ theorem arr_enum_pack_stops {ms : Methods} {k a b : Nat} {fs : List (String × V
 
 theorem builtinEnumTarget_nextOk :
     builtinEnumTarget? "Enumerator#%next_ok" = some (enumMethod "Enumerator" "%next_ok" [] [] enumrNextOkE, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- 配列の `each` の Enumerator の `%next_ok`（`next` を意味論で扱えるかの検査）は nil を返し、状態を変えない。 -/
 theorem arr_enum_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value)} {c : Ctx} {st : St}
@@ -449,11 +449,11 @@ theorem arr_enum_next_end {ms : Methods} {k a b i : Nat} {ys : List Value} {c : 
 
 theorem builtinEnumTarget_arrEach :
     builtinEnumTarget? "Array#each" = some (enumrMakerM "Array" ("each", "each", false), false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 theorem builtinEnumTarget_enumrInit :
     builtinEnumTarget? "Enumerator#initialize" = some (enumrInitM, false) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `xs.each`（ブロックなし）は、ヒープの末尾に、配列の `each` を覚えた Enumerator を作る（位置 0）。 -/
 theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
@@ -497,7 +497,7 @@ theorem stopIter_catches (heap : Heap) :
   simpa using h'
 
 theorem builtinEnumTarget_loop : builtinEnumTarget? "%loop&" = some (loopM false, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `loop` の本体の繰り返し（`%loop` の中の `while true; yield; end`）。 -/
 theorem loop_while {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Value} {c : Ctx} {F : List Env} {LE : Env}
@@ -562,7 +562,7 @@ theorem loop_stops {ms : Methods} {k : Nat} {ls : List String} {body : RubyM Val
   exact hQ
 
 theorem builtinEnumTarget_loopV : builtinEnumTarget? "%loop_v&" = some (loopM true, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- `rescue StopIteration => %stop` は StopIteration を捕まえる（ヒープによらない）。 -/
 theorem stopIter_catches_var (heap : Heap) :

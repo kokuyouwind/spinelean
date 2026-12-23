@@ -142,7 +142,7 @@ theorem slice_wi_raise_call (kk : Nat) (n k m : Int) (c : Ctx) (st : St) (hk : 0
         have hlt : Ex.lookup "t" = .int (min L (i * K) : Nat) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
         simp only [liftE, bindO_ok]
         by_cases hgt : 1 + (i : Int) > m
@@ -276,7 +276,7 @@ theorem rev_slice_raise_call (kk : Nat) (lo hi k m : Int) (c : Ctx) (st : St) (h
         have hlt : Ex.lookup "t" = .int (min L (i * K) : Nat) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_ge]
         simp only [liftE, bindO_ok]
         by_cases hge : ((i : Nat) : Int) ≥ m
@@ -429,7 +429,7 @@ theorem rev_cons_raise_call (kk : Nat) (n m : Int) (c : Ctx) (st : St)
           rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok, hlw, hlm, lit_run h0, lit_run h1, dispatch_array]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlw, hlm, lit_run h0, lit_run h1, dispatch_array]
         erw [hi1]
         simp only [bindO_ok, var_run, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]

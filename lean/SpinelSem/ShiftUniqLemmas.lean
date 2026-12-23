@@ -294,7 +294,7 @@ theorem arr_uniq_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st
 /-! ## ブロックつきの Array#uniq -/
 
 theorem builtinEnumTarget_arrUniq : builtinEnumTarget? "Array#uniq&" = some (aryUniqM, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- キーの列 `ks` を要素の列 `xs` と並べて与え、キーがはじめて出た位置の要素だけを残した列。ブロックの値が呼んだときの状態で
 決まる `uniq { ... }`の結果で、キーが要素の関数なら `uniqByL` と同じ（`uniqKeysL_map`）。 -/
@@ -606,7 +606,7 @@ theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
 /-! ## ブロックつきの Array#delete -/
 
 theorem builtinEnumTarget_arrDeleteBlk : builtinEnumTarget? "Array#delete&" = some (aryDeleteBlkM, true) := by
-  with_unfolding_all rfl
+  kernel_rfl
 
 /-- **Integer の配列のブロックつきの `delete(n)`**: `n` が要素にあれば、ブロックを呼ばずに `n` に等しい要素を全部取り除いた列を
 その番地に書いて `n` を返す。なければ、ブロックに `n` を渡し、（状態を変えない）ブロックの値 `w` を返す。 -/

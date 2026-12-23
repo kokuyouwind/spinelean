@@ -148,7 +148,7 @@ theorem slice_map_raise_add_call (kk pa : Nat) (es : List (Value × Value)) (d :
           simp [restoreVars, Ex, E1, Env.set, List.filter, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         have hls : Ex.lookup "s" = .ref "Array" q := by simp [Ex, E1, Env.set, Env.lookup]
         have hlk' : Ex.lookup "k" = .int t := by simp [Ex, E1, Env.set, Env.lookup, List.lookup]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
@@ -305,7 +305,7 @@ theorem cons_map_break_add_call (kk pa : Nat) (es : List (Value × Value)) (d : 
           simp [restoreVars, Ex, E0, Env.set, List.filter, List.lookup]
         subst hY
         rw [yieldBlkO_cons hfr]
-        simp only [hbind, RubyM.bind_run, var_run, bindO_ok]
+        simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok]
         have hlw : Ex.lookup "w" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup]
         have hlk' : Ex.lookup "k" = .int t := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hlw, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
