@@ -8,8 +8,10 @@ CRUBY ?= $(shell command -v ruby)
 LEAN_DEP ?= lean
 .PHONY: check
 check: $(LEAN_DEP)
+	scripts/spinel-cache.sh unpack
 	$(MAKE) --no-print-directory -O -j2 LEAN_DEP= check-diff check-add
 	$(MAKE) --no-print-directory LEAN_DEP= check-static
+	scripts/spinel-cache.sh publish
 	@echo "make check: all ok"
 
 .PHONY: check-diff
