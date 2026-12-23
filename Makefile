@@ -91,6 +91,7 @@ check-multi: exc-cause-check
 check-multi: source-rewrite-check
 check-multi: namespace-check
 check-multi: core-class-check
+check-multi: splat-check
 check-multi: spinelean-smoke-ro
 check-multi: spinelean-add-check
 
@@ -404,6 +405,11 @@ namespace-check:
 .PHONY: core-class-check
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
+
+# 引数の `*xs` の書き換え（harness/source_rewrite_splat.rb）の前後が同じに動くかの、ランダムな差分テスト
+.PHONY: splat-check
+splat-check:
+	$(CRUBY) harness/splat_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check
