@@ -430,30 +430,6 @@ module SourceRewrite
     end
   end
 
-  # クラス・モジュール自身のインスタンス変数を、グローバル変数にする。本体の最初の代入は、書いた値のときだけ、定義の前に出す
-  # `&b` を受け取るメソッドの中の `block_given?` は `!b.nil?`、`yield(x)` は `b.call(x)`（YieldPass が `&b` を外さなかったもの）
-  class AskPass < Pass
-    private
-
-    def plan
-      # ブロックがないときの yield だけは LocalJumpError になる
-      caught = code.match?(/\brescue\b|LocalJumpError/n)
-      @nodes.grep(Prism::DefNode).each do |d|
-        b = d.parameters&.block&.name or next
-        inside = d.body.nil? ? [] : descendants(d.body)
-        next if inside.any? { |n| n.is_a?(Prism::DefNode) || (n.respond_to?(:name) && n.name == b && n.class.name.match?(/LocalVariable(?!Read)|Parameter/)) }
-
-        inside.each do |n|
-          if n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :block_given? && n.arguments.nil?
-            @edits[n] = -> { "(!#{b}.nil?)" }
-          elsif n.is_a?(Prism::YieldNode) && !caught && (n.arguments&.arguments || []).none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } && !heredocs_in?(n)
-            @edits[n] = -> { "#{b}.call(#{text(n.arguments) if n.arguments})" }
-          end
-        end
-      end
-    end
-  end
-
   # 上にクラスを書いていないクラスの initialize の `super()` は何もしない
   class RootInitPass < Pass
     private
@@ -472,6 +448,7 @@ module SourceRewrite
     end
   end
 
+  # クラス・モジュール自身のインスタンス変数を、グローバル変数にする。本体の最初の代入は、書いた値のときだけ、定義の前に出す
   class SelfStatePass < Pass
     include ModuleForms
 

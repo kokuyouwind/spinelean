@@ -306,6 +306,8 @@ module SourceRewrite
       return unless kw.nil? || kw.elements.all? { |e| e.is_a?(Prism::AssocNode) ? constant?(e.key) && (e.value.is_a?(Prism::ImplicitNode) || read_only?(e.value)) : read_only?(e.value) }
 
       return unless plain_splats?(as)
+      # lambda の数の合わない呼び出しの「given」も、CRuby は多く書くことがある
+      return if miscounted?(n) && n.is_a?(Prism::CallNode) && %i[call () []].include?(n.name) && called(n).empty? && code.match?(/->|\blambda\b/n)
 
       return if kw && uncopied?(n)
 

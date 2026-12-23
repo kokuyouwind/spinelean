@@ -93,6 +93,7 @@ check-multi: source-rewrite-check
 check-multi: namespace-check
 check-multi: core-class-check
 check-multi: splat-check
+check-multi: proc-check
 check-multi: spinelean-smoke-ro
 check-multi: spinelean-add-check
 
@@ -416,6 +417,11 @@ splat-check:
 .PHONY: helper-check
 helper-check:
 	$(CRUBY) harness/helper_check.rb
+
+# ブロックと proc の引数の書き換え（harness/source_rewrite_procs.rb）の前後が同じに動くかの、ランダムな差分テスト
+.PHONY: proc-check
+proc-check:
+	$(CRUBY) harness/proc_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

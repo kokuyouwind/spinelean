@@ -338,7 +338,9 @@ module SpinelAst
   def program(source, path = "(source)")
     READ_LOCK.synchronize do
       @problems = nil
-      read_program(source, path)
+      @proc_passed = false
+      out = read_program(source, path)
+      @proc_passed ? handed_program(source, path) || out : out
     rescue Unsupported
       # docs/decisions/2026-12-23-source-rewrite.md: そのまま読めないときだけ、意味論の AST に直接の形がない書き方を、
       # 同じに動く Ruby に書き換えて読み直す
@@ -415,6 +417,20 @@ module SpinelAst
     e.merge(first: set_input(e[:first], values), second: set_input(e[:second], values))
   end
 
+  # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
+  # （docs/decisions/2026-12-24-proc-parameters.md）
+  def handed_program(source, path)
+    rewritten = SourceRewrite.apply(source)
+    return nil if rewritten == source
+
+    @rewritten = true
+    read_program(rewritten, path)
+  rescue Unsupported
+    nil
+  ensure
+    @rewritten = false
+  end
+
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
   # 読めない文は飛ばして次を読む（1つの文の中では最初の1つだけ）。メッセージは Unsupported と同じ「理由 (line N)」の形
   def problems(source, path = "(source)")
@@ -438,8 +454,9 @@ module SpinelAst
   # program が実際に読む文面（書き換えたときはその後のもの。行の番号は source と同じ）
   def source_read(source)
     READ_LOCK.synchronize do
+      @proc_passed = false
       read_program(source, "(source)")
-      source
+      @proc_passed && handed_program(source, "(source)") ? SourceRewrite.apply(source) : source
     rescue Unsupported
       SourceRewrite.apply(source)
     end
@@ -3593,6 +3610,8 @@ module SpinelAst
             end
         # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。
         raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
+        # 書き換えれば、意味論が挙動を定める呼び出しにできるか
+        @proc_passed ||= x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
         e
       else
         proc_lit(node.block, false, block_lit: true)
