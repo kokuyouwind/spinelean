@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # Spinel モードの `String#to_c` の補題

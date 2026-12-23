@@ -1,7 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsInnerAdd
 import SpinelSem.Specs.HashSliceConsInnerSet
-import SpinelSem.Specs.HashSliceMapRestore
 
 /-!
 # tests/programs/hash_slice_cons_inner_add.rb の定理

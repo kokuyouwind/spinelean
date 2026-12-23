@@ -1,6 +1,3 @@
-import SpinelSem.RubyMLemmas
-import SpinelSem.SymConstLemmas
-import SpinelSem.HeapLemmas
 import SpinelSem.EnumPeekLemmas
 
 /-!

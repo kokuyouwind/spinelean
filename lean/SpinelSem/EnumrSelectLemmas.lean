@@ -1,4 +1,4 @@
-import SpinelSem.ChunkMapLemmas
+import SpinelSem.ChunkEachLemmas
 
 /-!
 # Enumerator の `to_a`・`select`・`reject`

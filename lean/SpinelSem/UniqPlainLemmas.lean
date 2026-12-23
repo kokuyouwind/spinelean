@@ -1,5 +1,6 @@
-import SpinelSem.UniqEnumLemmas
+import SpinelSem.ObjectLemmas
 import SpinelSem.TmpWriteProtocol
+import SpinelSem.UniqEnumLemmas
 
 /-!
 # ブロックなしの Range・include Enumerable の `uniq`

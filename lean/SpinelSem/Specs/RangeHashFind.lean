@@ -1,8 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeHashFind
-import SpinelSem.RangeHashFindLemmas
-import SpinelSem.Specs.ArrFindAny
 import SpinelSem.PairReadLemmas
+import SpinelSem.Specs.ArrFindAny
 
 /-!
 # tests/programs/range_hash_find.rb の定理

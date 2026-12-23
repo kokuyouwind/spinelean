@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SliceMap
 import SpinelSem.SliceMapLemmas
 import SpinelSem.Specs.SliceEach

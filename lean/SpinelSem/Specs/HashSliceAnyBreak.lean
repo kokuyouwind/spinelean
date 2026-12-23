@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceAnyBreak
 import SpinelSem.Specs.HashSliceConsPredUniq
 

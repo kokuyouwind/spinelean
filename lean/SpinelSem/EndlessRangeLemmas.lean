@@ -1,6 +1,5 @@
-import SpinelSem.FloatRangeMoreLemmas
-import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.EndlessStepLemmas
+import SpinelSem.FloatRangeMoreLemmas
 
 /-!
 # `1..2.5` のブロックなしの `sum`・`count`・`size` と端のない Range

@@ -1,7 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceBoth
 import SpinelSem.Specs.HashConsBoth
-import SpinelSem.Specs.HashSliceSetBreakAdd
 
 /-!
 # tests/programs/hash_slice_both.rb の定理

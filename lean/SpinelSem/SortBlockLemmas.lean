@@ -1,5 +1,5 @@
+import SpinelSem.HeapLemmas
 import SpinelSem.UserCmpSortLemmas
-import SpinelSem.DenoteProof
 
 /-!
 # ブロックつきの sort の補題

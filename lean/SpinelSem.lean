@@ -106,6 +106,7 @@ import SpinelSem.EnumrTwoUniqLemmas
 import SpinelSem.EnumrValsLemmas
 import SpinelSem.ErrinfoLemmas
 import SpinelSem.Eval
+import SpinelSem.EvalEqns
 import SpinelSem.EwiEachStopsLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.EwiPackStopsLemmas
@@ -195,6 +196,7 @@ import SpinelSem.MapMutLemmas
 import SpinelSem.MapWithIndexLemmas
 import SpinelSem.MarshalLemmas
 import SpinelSem.MarshalOps
+import SpinelSem.MatchEqns
 import SpinelSem.MathInvTrigLemmas
 import SpinelSem.MathInvTrigOps
 import SpinelSem.MathLemmas

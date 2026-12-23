@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.InsertionSort
-import SpinelSem.HeapLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/insertion_sort.rb の定理

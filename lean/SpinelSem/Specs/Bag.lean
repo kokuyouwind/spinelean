@@ -1,5 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.Bag
+import SpinelSem.ObjectLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.YieldLemmas
 
 /-!

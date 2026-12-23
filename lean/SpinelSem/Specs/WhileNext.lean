@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.WhileNext
-import SpinelSem.WhileNextLemmas
 import SpinelSem.Specs.LoopNext
+import SpinelSem.WhileNextLemmas
 
 /-!
 # tests/programs/while_next.rb の定理

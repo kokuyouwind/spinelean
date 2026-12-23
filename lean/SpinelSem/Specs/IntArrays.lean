@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
+import SpinelSem.EnumPeekLemmas
 import SpinelSem.FromRuby.IntArrays
 import SpinelSem.Specs.IntGcdOpen
-import SpinelSem.EnumPeekLemmas
 
 /-!
 # tests/programs/int_arrays.rb の定理

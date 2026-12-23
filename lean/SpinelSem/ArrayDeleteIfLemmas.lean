@@ -1,6 +1,5 @@
-import SpinelSem.ArrFindLemmas
-import SpinelSem.ArrayBlockLemmas
 import SpinelSem.ElemsEachPushLemmas
+import SpinelSem.ReverseEachLemmas
 
 
 /-!

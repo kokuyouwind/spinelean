@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.DigitsStr
-import SpinelSem.StringLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/digits_str.rb の定理

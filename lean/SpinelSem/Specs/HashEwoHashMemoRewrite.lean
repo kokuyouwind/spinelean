@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoHashMemoRewrite
 import SpinelSem.Specs.HashEwoHashMemo
 import SpinelSem.Specs.RangeArrEwoHashMemoRewrite

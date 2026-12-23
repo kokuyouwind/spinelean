@@ -1,5 +1,4 @@
-import SpinelSem.AseqSizeLemmas
-import SpinelSem.EnumerableLemmas
+import SpinelSem.AseqLemmas
 
 /-!
 # Enumerator の `sum` と ArithmeticSequence の `sum`

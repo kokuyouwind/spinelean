@@ -1,9 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrConsBreakVal
 import SpinelSem.HashSliceConsDirectLemmas
-import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
-import SpinelSem.ExcLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/arr_cons_break_val.rb の定理

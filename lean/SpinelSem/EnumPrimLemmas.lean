@@ -1,5 +1,6 @@
-import SpinelSem.EnumPeekLemmas
 import SpinelSem.BlockBuiltinLemmas
+import SpinelSem.BuiltinLemmas
+import SpinelSem.EnumPeekLemmas
 
 /-!
 # Integer・String の Enumerator の `next`・`peek`・`rewind`

@@ -1,4 +1,4 @@
-import SpinelSem.MathLemmas
+import SpinelSem.StringLemmas
 
 /-!
 # Math の双曲線関数・cbrt・log10・log1p・expm1・erf・erfc・gamma・lgamma の補題

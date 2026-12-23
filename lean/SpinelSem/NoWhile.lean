@@ -1,3 +1,4 @@
+import SpinelSem.Codegen
 import SpinelSem.Lift
 
 namespace SpinelSem.DSL

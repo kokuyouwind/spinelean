@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SliceEwiRaise
 import SpinelSem.Specs.SliceConsRaise
 

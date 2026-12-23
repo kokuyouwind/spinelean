@@ -1,10 +1,7 @@
-import SpinelSem.SpecSupport
+import SpinelSem.EnumLemmas
 import SpinelSem.FromRuby.EnumwHelpers
-import SpinelSem.BlockRunLemmas
 import SpinelSem.Specs.IntTimes
 import SpinelSem.YieldLemmas
-import SpinelSem.HeapLemmas
-import SpinelSem.EnumLemmas
 
 /-!
 # tests/programs/enumw_helpers.rb の定理

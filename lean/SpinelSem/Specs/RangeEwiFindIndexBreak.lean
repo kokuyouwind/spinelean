@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.RangeEwiFindIndexBreak
 import SpinelSem.EnumrTwoFindIndexBreakLemmas
-import SpinelSem.Specs.RangeSliceConsAnyFindBreak
+import SpinelSem.FromRuby.RangeEwiFindIndexBreak
 import SpinelSem.Specs.RangeAllNoneBreak
+import SpinelSem.Specs.RangeSliceConsAnyFindBreak
 
 /-!
 # tests/programs/range_ewi_find_index_break.rb の定理

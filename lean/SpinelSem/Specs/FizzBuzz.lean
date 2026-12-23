@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.FizzBuzz
-import SpinelSem.StringLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/fizzbuzz.rb の定理

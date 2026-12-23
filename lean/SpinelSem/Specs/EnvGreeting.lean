@@ -1,7 +1,6 @@
+import SpinelSem.FromRuby.EnvGreeting
 import SpinelSem.InputLemmas
 import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EnvGreeting
-import SpinelSem.StringLemmas
 
 /-!
 # tests/programs/env_greeting.rb の定理

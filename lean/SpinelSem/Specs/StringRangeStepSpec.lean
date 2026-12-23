@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.StringRangeStepSpec
-import SpinelSem.StringRangeStepLemmas
 import SpinelSem.Specs.StringRangeSpec
+import SpinelSem.StringRangeStepLemmas
 
 /-!
 # tests/programs/string_range_step_spec.rb の定理

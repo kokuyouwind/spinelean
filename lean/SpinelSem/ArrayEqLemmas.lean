@@ -1,4 +1,4 @@
-import SpinelSem.RangeHashWhileLemmas
+import SpinelSem.ObjectLemmas
 import SpinelSem.PredIndexLemmas
 
 /-!

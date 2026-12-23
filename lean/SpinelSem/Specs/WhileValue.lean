@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.WhileValue
 import SpinelSem.Specs.WhileNext
 

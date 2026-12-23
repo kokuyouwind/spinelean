@@ -38,6 +38,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── lean-toolchain       # 固定したバージョン。勝手に上げない
 │   ├── SpinelSem/Syntax.lean    # Spinel サブセットの AST
 │   ├── SpinelSem/Eval.lean      # fuel 付き big-step 評価器（#eval で実行可能に保つ）
+│   ├── SpinelSem/EvalEqns.lean  # 評価器の match の等式を1度だけ作って使い回す（MatchEqns.lean の仕組みを使う）。評価器を開く証明は Eval でなくこれを import する
 │   ├── SpinelSem/DSL.lean       # モデル記述用の小さな DSL
 │   ├── SpinelSem/Codegen.lean   # DSL → Ruby AST
 │   ├── SpinelSem/Correct.lean   # コード生成器と持ち上げの正しさの定理（主張は凍結。下記参照）
@@ -113,6 +114,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ├── docs/spinelean-spec-guide.md # （英語版は .en.md）メソッドの仕様の書き方（bin/spinelean add --by-spec が作るひな形の埋め方。段階27）
 ├── scripts/check-proofs.sh  # sorry・axiom などの検査
 ├── scripts/AxiomAudit.lean  # lean/SpinelSem/ の全定数の公理・axiom・implemented_by・opaque の検査と、凍結した主張のそれぞれに定理があることの検査（check-proofs.sh が呼ぶ。docs/decisions/2026-12-04-axiom-audit.md）
+├── scripts/min_imports.rb   # lean/SpinelSem/ の import を、使っているものだけにする（ビルドの順番待ちが長くなったら手で流す。docs/decisions/2026-12-23-min-imports.md）
 └── scripts/statement-diff.sh  # 定理の主張と定義が基準のコミット（既定は origin/main）から変わっていないかの照合。証明の書き直しやファイルの移動のあとに手で流す（StatementDump.lean が全定数の型と値のハッシュを書き出し、statement_diff.rb が比べる。2つのビルドが要るので make check には入れていない）
 ```
 

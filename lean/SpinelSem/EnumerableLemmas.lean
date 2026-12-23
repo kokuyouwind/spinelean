@@ -1,8 +1,5 @@
-import SpinelSem.YieldLemmas
-import SpinelSem.ComparableLemmas
-import SpinelSem.ExcLemmas
-import SpinelSem.LogicLemmas
 import SpinelSem.BlockCtlLemmas
+import SpinelSem.ComparableLemmas
 
 /-!
 # include Enumerable の仕様の証明の補題

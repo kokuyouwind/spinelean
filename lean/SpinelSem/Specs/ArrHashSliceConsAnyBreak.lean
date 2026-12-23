@@ -1,8 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrHashSliceConsAnyBreak
 import SpinelSem.Specs.ArrHashSliceConsFindBreak
 import SpinelSem.Specs.EnumrAllNoneBreak
-import SpinelSem.PairReadLemmas
 
 /-!
 # tests/programs/arr_hash_slice_cons_any_break.rb の定理

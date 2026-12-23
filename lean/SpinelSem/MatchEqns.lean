@@ -1,4 +1,6 @@
-import Lean
+import Lean.Elab.BuiltinCommand
+import Lean.Elab.Tactic.Basic
+import Lean.Meta.Match.MatchEqsExt
 
 /-!
 # match の等式と分解の補題の使い回し
@@ -7,12 +9,12 @@ import Lean
 作ったものはほかのファイルから使えない（名前がファイルごとの private になる）。枝の多い `match` では1回に 10 秒ほどかかり、
 それを 100 本ほどのファイルが繰り返していた（docs/decisions/2026-12-24-shared-match-eqns.md）。
 
-- `share_match_eqns f g ...`: 関数 `f`・`g` の中の `match` の等式を作り、ほかのファイルから使えるように記録する（`Eval.lean` の末尾で使う）
+- `share_match_eqns f g ...`: 関数 `f`・`g` の中の `match` の等式を作り、ほかのファイルから使えるように記録する（`EvalEqns.lean` で使う）
 - `namespace` コマンド: 記録された等式を、いまのファイルで作ったものとして登録してから、元の `namespace` を実行する。どのファイルも
   `namespace SpinelSem...` で始まるので、ファイルごとに書き足すものはない
 
-登録するのは、`Eval.lean` でカーネルの検査を通った定理への参照だけで、使う証明はこれまでどおりカーネルが確かめる。Lean の内部の形に
-依存しているので、版を上げて動かなくなったら、このファイルと `share_match_eqns` の行を消せばよい（遅くなるだけで、証明は変わらない）。
+登録するのは、`EvalEqns.lean` でカーネルの検査を通った定理への参照だけで、使う証明はこれまでどおりカーネルが確かめる。Lean の内部の形に
+依存しているので、版を上げて動かなくなったら、このファイルと `EvalEqns.lean` を消せばよい（遅くなるだけで、証明は変わらない）。
 -/
 
 open Lean Meta Elab Command

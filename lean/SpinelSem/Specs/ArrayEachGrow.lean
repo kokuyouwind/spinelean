@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArrayEachGrow
 import SpinelSem.ArrEachGrowLemmas
+import SpinelSem.FromRuby.ArrayEachGrow
 import SpinelSem.Specs.ArrayConsGrow
 
 /-!

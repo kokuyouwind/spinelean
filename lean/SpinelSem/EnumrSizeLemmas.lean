@@ -1,5 +1,4 @@
 import SpinelSem.AseqSizeLemmas
-import SpinelSem.MapWithIndexLemmas
 
 /-!
 # ArithmeticSequence でない Enumerator の `size`

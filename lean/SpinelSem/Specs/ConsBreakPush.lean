@@ -1,9 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ConsBreakPush
 import SpinelSem.ElemsEachPushLemmas
-import SpinelSem.ArrConsEnumrLemmas
+import SpinelSem.FromRuby.ConsBreakPush
+import SpinelSem.HashSliceConsDirectLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
-import SpinelSem.ExcLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/cons_break_push.rb の定理

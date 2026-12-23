@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # 組み込みのメソッドが返す新しい String の補題

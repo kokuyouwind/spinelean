@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EnumStopIter
 import SpinelSem.EnumStopIterLemmas
+import SpinelSem.FromRuby.EnumStopIter
 import SpinelSem.Specs.EnumSelfNext
 
 /-!

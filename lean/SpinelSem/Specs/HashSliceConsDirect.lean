@@ -1,7 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsDirect
+import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
-import SpinelSem.HashSliceConsWiRevLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/hash_slice_cons_direct.rb の定理

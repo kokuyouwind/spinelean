@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.IntBase
-import SpinelSem.StringLemmas
 import SpinelSem.BuiltinLemmas
+import SpinelSem.FromRuby.IntBase
 import SpinelSem.LogicLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.WhileBreakLemmas
 
 /-!

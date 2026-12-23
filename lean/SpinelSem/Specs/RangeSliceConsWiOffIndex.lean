@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeSliceConsWiOffIndex
-import SpinelSem.Specs.ArrRangeSliceConsWiOff
+import SpinelSem.Specs.ArrRangeSliceConsWi0
 
 /-!
 # tests/programs/range_slice_cons_wi_off_index.rb の定理

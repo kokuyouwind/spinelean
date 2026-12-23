@@ -1,7 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceMapRestore
-import SpinelSem.Specs.HashEwoRaiseRestore
 import SpinelSem.HashSliceConsContentsLemmas
+import SpinelSem.MapExcLemmas
+import SpinelSem.Specs.WiEachStops
 
 /-!
 # tests/programs/hash_slice_map_restore.rb の定理

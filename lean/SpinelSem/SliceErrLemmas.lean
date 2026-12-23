@@ -1,5 +1,5 @@
-import SpinelSem.SliceMapLemmas
-import SpinelSem.ChunkErrMoreLemmas
+import SpinelSem.ChunkReservedLemmas
+import SpinelSem.SliceEachLemmas
 
 /-!
 # `chunk_while`・`slice_when` のブロックが例外で止まるとき

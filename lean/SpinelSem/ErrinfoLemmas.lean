@@ -1,6 +1,6 @@
-import SpinelSem.ExcLemmas
-import SpinelSem.HeapLemmas
 import SpinelSem.ExceptionCauseLemmas
+import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # `$!` と `cause` を使うメソッドの仕様の補題

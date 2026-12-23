@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.RangeSliceConsAnyFindBreak
 import SpinelSem.EnumrFindBreakLemmas
+import SpinelSem.FromRuby.RangeSliceConsAnyFindBreak
 import SpinelSem.Specs.RangeSliceConsAllNoneBreak
 
 /-!

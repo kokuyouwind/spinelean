@@ -1,4 +1,5 @@
-import SpinelSem.ChunkEachLemmas
+import SpinelSem.BuiltinLemmas
+import SpinelSem.EnumPeekLemmas
 
 /-!
 # Enumerator::Lazy の段と `min_by(n).to_a`（内部の配列のメソッド）

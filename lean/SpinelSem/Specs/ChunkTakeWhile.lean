@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ChunkTakeWhile
 import SpinelSem.ChunkTakeWhileLemmas
+import SpinelSem.FromRuby.ChunkTakeWhile
 import SpinelSem.Specs.ChunkSelect
-import SpinelSem.Specs.DropWhile
+import SpinelSem.Specs.EnumrPartition
 
 /-!
 # tests/programs/chunk_take_while.rb の定理

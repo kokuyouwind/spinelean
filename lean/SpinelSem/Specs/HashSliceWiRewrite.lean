@@ -1,9 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceWiRewrite
-import SpinelSem.PairReadLemmas
 import SpinelSem.Specs.HashWiRewrite
-import SpinelSem.Specs.ArrHashSliceConsAnyBreak
-import SpinelSem.EnumrFindBreakLemmas
 
 /-!
 # tests/programs/hash_slice_wi_rewrite.rb の定理

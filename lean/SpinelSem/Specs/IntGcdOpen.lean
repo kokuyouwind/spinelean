@@ -1,7 +1,4 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.IntGcdOpen
-import SpinelSem.ExcLemmas
-import SpinelSem.ObjectLemmas
 import SpinelSem.Specs.IntGcd
 
 /-!

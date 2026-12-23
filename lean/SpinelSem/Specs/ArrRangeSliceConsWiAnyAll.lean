@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrRangeSliceConsWiAnyAll
-import SpinelSem.Specs.ArrRangeSliceConsWiOff
+import SpinelSem.Specs.ArrRangeSliceConsWi0
 
 /-!
 # tests/programs/arr_range_slice_cons_wi_any_all.rb の定理

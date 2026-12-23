@@ -1,8 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.RangeArrEwoHashMemo
-import SpinelSem.Specs.ArrRangeEwoMemo
-import SpinelSem.Specs.HashSliceConsSetHash
 import SpinelSem.ElemsEachSetLemmas
+import SpinelSem.EnumrTwoFindIndexBreakLemmas
+import SpinelSem.FromRuby.RangeArrEwoHashMemo
+import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
+import SpinelSem.Specs.HashSliceConsSetHash
 
 /-!
 # tests/programs/range_arr_ewo_hash_memo.rb の定理

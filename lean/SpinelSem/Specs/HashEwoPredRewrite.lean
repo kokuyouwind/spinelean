@@ -1,9 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoPredRewrite
 import SpinelSem.HashEwoMutLemmas
-import SpinelSem.EnumrTwoPredLemmas
-import SpinelSem.Specs.HashEwoPredInnerAdd
 import SpinelSem.Specs.HashConsRewrite
+import SpinelSem.Specs.HashEwoTwo
 
 /-!
 # tests/programs/hash_ewo_pred_rewrite.rb の定理
@@ -31,7 +29,6 @@ theorem program_output (m : IntMode) :
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
 open SpinelSem.Specs.HashEwoTwo (intPairs)
-open SpinelSem.Specs.HashEwoPredInnerAdd (piaMs_free)
 open SpinelSem.Specs.HashConsRewrite (hash_set_existing)
 
 /-- hash_ewo_pred_rewrite.rb のメソッド表。 -/

@@ -1,4 +1,5 @@
-import SpinelSem.EwiPackStopsLemmas
+import SpinelSem.EwiEnumLemmas
+import SpinelSem.YieldProtocol
 
 /-!
 # 配列・Range の `each_with_object` の Enumerator の `%each_pack`（例外で抜けてよい形）

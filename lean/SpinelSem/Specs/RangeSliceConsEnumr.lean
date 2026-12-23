@@ -1,7 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeSliceConsEnumr
+import SpinelSem.RangeSizeLemmas
 import SpinelSem.RangeSliceConsEnumrLemmas
-import SpinelSem.Specs.SliceWiRevEach
+import SpinelSem.Specs.SliceConsRaise
 
 /-!
 # tests/programs/range_slice_cons_enumr.rb の定理

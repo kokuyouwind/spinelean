@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.GroupTallyEnum
 import SpinelSem.GroupTallyEnumLemmas
 import SpinelSem.Specs.UniqRangeHash

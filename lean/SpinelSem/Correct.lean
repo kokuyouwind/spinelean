@@ -1,5 +1,4 @@
 import SpinelSem.Codegen
-import SpinelSem.GenCodegen
 import SpinelSem.Lift
 import SpinelSem.RubyM
 

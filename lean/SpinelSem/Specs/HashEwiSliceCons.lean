@@ -1,8 +1,8 @@
-import SpinelSem.SpecSupport
+import SpinelSem.ElemsEachSetLemmas
+import SpinelSem.EnumrChainLemmas
 import SpinelSem.FromRuby.HashEwiSliceCons
 import SpinelSem.HashEwiSliceConsLemmas
-import SpinelSem.HashSliceConsContentsLemmas
-import SpinelSem.Specs.HashEwoSliceMemo
+import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
 
 /-!
 # tests/programs/hash_ewi_slice_cons.rb の定理

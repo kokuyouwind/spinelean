@@ -1,7 +1,5 @@
-import SpinelSem.RubyMLemmas
-import SpinelSem.HeapLemmas
 import SpinelSem.ExcLemmas
-import SpinelSem.LogicLemmas
+import SpinelSem.HeapLemmas
 
 /-!
 # include Comparable の仕様の証明の補題

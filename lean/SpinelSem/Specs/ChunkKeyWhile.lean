@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ChunkKeyWhile
 import SpinelSem.ChunkKeyWhileLemmas
+import SpinelSem.FromRuby.ChunkKeyWhile
 import SpinelSem.Specs.ChunkSelect
 
 /-!

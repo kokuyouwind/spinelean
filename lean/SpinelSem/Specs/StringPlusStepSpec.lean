@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.StringPlusStepSpec
+import SpinelSem.SpecSupport
 import SpinelSem.StringPlusStepLemmas
-import SpinelSem.WithIndexLemmas
 
 /-!
 # tests/programs/string_plus_step_spec.rb の定理

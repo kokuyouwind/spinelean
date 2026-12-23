@@ -1,4 +1,4 @@
-import SpinelSem.SpecSupport
+import SpinelSem.EnumrChainLemmas
 import SpinelSem.FromRuby.SliceConsRaise
 import SpinelSem.SliceConsStopsELemmas
 import SpinelSem.Specs.RevEwiRaise

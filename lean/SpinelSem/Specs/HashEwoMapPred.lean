@@ -1,6 +1,4 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoMapPred
-import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.Specs.HashEwoTwo
 
 /-!

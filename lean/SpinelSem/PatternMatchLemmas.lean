@@ -1,7 +1,5 @@
-import SpinelSem.HeapLemmas
 import SpinelSem.ExcLemmas
-import SpinelSem.LogicLemmas
-import SpinelSem.SymConstLemmas
+import SpinelSem.HeapLemmas
 
 /-!
 # パターンマッチの読み替えを開く補題

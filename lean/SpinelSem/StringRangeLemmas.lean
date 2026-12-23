@@ -1,4 +1,4 @@
-import SpinelSem.FloatRangeLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # String の Range の `each` と `String#upto`

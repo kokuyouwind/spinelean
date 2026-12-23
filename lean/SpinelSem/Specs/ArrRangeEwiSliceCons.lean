@@ -1,7 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArrRangeEwiSliceCons
 import SpinelSem.ArrEwiSliceConsLemmas
-import SpinelSem.Specs.HashEwiSliceCons
+import SpinelSem.EnumrChainLemmas
+import SpinelSem.FromRuby.ArrRangeEwiSliceCons
+import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
 
 /-!
 # tests/programs/arr_range_ewi_slice_cons.rb の定理

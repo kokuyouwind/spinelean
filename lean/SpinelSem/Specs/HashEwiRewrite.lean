@@ -1,14 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.HashEwiRewrite
-import SpinelSem.PairReadLemmas
-import SpinelSem.Specs.HashSliceConsPredRewrite
-import SpinelSem.Specs.ArrHashSliceConsFindBreak
-import SpinelSem.EnumrFindBreakLemmas
-import SpinelSem.WiSelfLemmas
-import SpinelSem.WithIndexNoArgLemmas
-import SpinelSem.EnumrTwoCountLemmas
-import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.EnumrTwoFindIndexBreakLemmas
+import SpinelSem.FromRuby.HashEwiRewrite
+import SpinelSem.Specs.HashSliceConsPredRewrite
+import SpinelSem.WithIndexNoArgLemmas
 
 /-!
 # tests/programs/hash_ewi_rewrite.rb の定理

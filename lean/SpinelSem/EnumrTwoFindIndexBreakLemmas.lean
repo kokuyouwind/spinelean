@@ -1,6 +1,4 @@
 import SpinelSem.EnumrFindIndexBreakLemmas
-import SpinelSem.EnumrTwoCountLemmas
-import SpinelSem.TmpWriteReadProtocol
 
 /-!
 # 値を2つ渡す Enumerator の `find_index`（利用者のブロックが `break` や例外で抜けてよい形）

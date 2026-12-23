@@ -1,7 +1,7 @@
-import SpinelSem.SpecSupport
+import SpinelSem.FloatRangeLemmas
 import SpinelSem.FromRuby.StringRangeSpec
+import SpinelSem.SpecSupport
 import SpinelSem.StringRangeLemmas
-import SpinelSem.StringLemmas
 
 /-!
 # tests/programs/string_range_spec.rb の定理

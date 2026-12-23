@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EwiFilterMapRaise
 import SpinelSem.EwiPackStopsLemmas
+import SpinelSem.FromRuby.EwiFilterMapRaise
 import SpinelSem.SelectExcLemmas
 import SpinelSem.Specs.WiEachStops
 

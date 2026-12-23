@@ -1,6 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoSelectUniqRestore
-import SpinelSem.Specs.HashEwoRaiseRestore
+import SpinelSem.Specs.HashEwoTwo
+import SpinelSem.Specs.WiEachStops
 
 /-!
 # tests/programs/hash_ewo_select_uniq_restore.rb の定理

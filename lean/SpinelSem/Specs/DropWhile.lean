@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.DropWhile
 import SpinelSem.DropWhileLemmas
+import SpinelSem.FromRuby.DropWhile
 import SpinelSem.Specs.AllNoneIndex
 import SpinelSem.Specs.EnumrPartition
 

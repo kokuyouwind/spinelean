@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArithSeq
-import SpinelSem.AseqLemmas
 import SpinelSem.AseqSizeLemmas
 import SpinelSem.AseqSumLemmas
+import SpinelSem.FromRuby.ArithSeq
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/arith_seq.rb の定理

@@ -1,4 +1,4 @@
-import SpinelSem.ChunkErrMoreLemmas
+import SpinelSem.ChunkTakeWhileLemmas
 
 /-!
 # `take_while` のブロックが、予約された Symbol のキーの例外より前に truthy でない値を返して止まる形

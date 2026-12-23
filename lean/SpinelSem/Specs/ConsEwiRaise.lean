@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
+import SpinelSem.EnumrChainLemmas
 import SpinelSem.FromRuby.ConsEwiRaise
-import SpinelSem.Specs.SliceConsRaise
+import SpinelSem.SliceConsStopsELemmas
+import SpinelSem.Specs.RevEwiRaise
 
 /-!
 # tests/programs/cons_ewi_raise.rb の定理

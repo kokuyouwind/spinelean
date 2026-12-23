@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeHashWhile
 import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.Specs.RangeHashFind

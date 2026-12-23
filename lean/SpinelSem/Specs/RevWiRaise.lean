@@ -1,8 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RevWiRaise
 import SpinelSem.RevWiStopsLemmas
 import SpinelSem.Specs.TimesStops
-import SpinelSem.Specs.EnumeratorRevSrcNextSpec
 
 /-!
 # tests/programs/rev_wi_raise.rb の定理

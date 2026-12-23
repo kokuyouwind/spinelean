@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoTwo
 import SpinelSem.HashEwoLemmas
 import SpinelSem.HashSliceConsContentsLemmas

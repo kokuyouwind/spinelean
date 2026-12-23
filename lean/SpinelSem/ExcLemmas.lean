@@ -1,4 +1,4 @@
-import SpinelSem.SymConstLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # is_a?・raise・rescue・ensure・既定引数を使う仕様の証明の補題

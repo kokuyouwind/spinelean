@@ -1,7 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.AllNoneIndex
 import SpinelSem.PredIndexLemmas
-import SpinelSem.Specs.ArrFindAny
 import SpinelSem.Specs.RangeHashFind
 
 /-!

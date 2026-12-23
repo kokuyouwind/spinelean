@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsLookupHash
-import SpinelSem.Specs.HashSliceConsSetHash
 import SpinelSem.Specs.HashSliceConsLookupPush
+import SpinelSem.Specs.HashSliceConsSetHash
 
 /-!
 # tests/programs/hash_slice_cons_lookup_hash.rb の定理

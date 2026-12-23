@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoRaiseRestore
-import SpinelSem.Specs.HashEwoBreakRestore
+import SpinelSem.Specs.HashEwoTwo
 import SpinelSem.Specs.WiEachStops
 
 /-!

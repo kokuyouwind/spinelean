@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.GlobalVar
-import SpinelSem.HeapLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.SymConstLemmas
 
 /-!

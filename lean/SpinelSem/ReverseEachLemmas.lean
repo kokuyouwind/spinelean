@@ -1,5 +1,4 @@
-import SpinelSem.MapExcLemmas
-import SpinelSem.BlockCtlLemmas
+import SpinelSem.ChunkEachLemmas
 
 /-!
 # `Array#reverse_each` と、ブロックなしの `reverse_each` の Enumerator

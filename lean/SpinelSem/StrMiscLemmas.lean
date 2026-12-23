@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # 添字の代入・dump・書記素の String のメソッドの補題

@@ -1,7 +1,6 @@
-import SpinelSem.DenoteProof
-import SpinelSem.SimpAttr
-import SpinelSem.StrLitSimp
 import SpinelSem.Correct
+import SpinelSem.DenoteProof
+import SpinelSem.StrLitSimp
 
 namespace SpinelSem
 

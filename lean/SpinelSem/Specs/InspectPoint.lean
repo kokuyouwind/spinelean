@@ -1,8 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.InspectPoint
 import SpinelSem.InspectLemmas
-import SpinelSem.ObjectLemmas
-import SpinelSem.StringLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.StrMiscLemmas
 
 /-!

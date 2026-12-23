@@ -1,10 +1,7 @@
-import SpinelSem.SpecSupport
+import SpinelSem.ElemsEachSetLemmas
 import SpinelSem.FromRuby.HashSliceConsEwoMemo
 import SpinelSem.HashSliceConsEwoLemmas
-import SpinelSem.ElemsEachSetLemmas
-import SpinelSem.PairReadLemmas
 import SpinelSem.Specs.ArrRangeSliceConsEwoMemo
-import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
 
 /-!
 # tests/programs/hash_slice_cons_ewo_memo.rb の定理

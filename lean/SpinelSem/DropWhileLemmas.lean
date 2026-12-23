@@ -1,5 +1,4 @@
 import SpinelSem.PartitionLemmas
-import SpinelSem.PredIndexLemmas
 
 /-!
 # `take_while`・`drop_while`

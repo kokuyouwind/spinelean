@@ -1,7 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.UniqRangeHash
-import SpinelSem.UniqEnumLemmas
+import SpinelSem.ObjectLemmas
 import SpinelSem.Specs.UniqStateful
+import SpinelSem.UniqEnumLemmas
 
 /-!
 # tests/programs/uniq_range_hash.rb の定理

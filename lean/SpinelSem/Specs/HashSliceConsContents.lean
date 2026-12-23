@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsContents
 import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.Specs.RevEwiRaise

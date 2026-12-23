@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrHashSliceConsAllNoneBreak
 import SpinelSem.Specs.ArrHashSliceConsAnyBreak
 

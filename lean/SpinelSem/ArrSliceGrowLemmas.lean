@@ -1,4 +1,4 @@
-import SpinelSem.BlockBuiltinLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # ブロックが受け手の配列を伸ばす組み込みの `Array#each_slice`

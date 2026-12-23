@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.GroupMutating
 import SpinelSem.GroupHashLemmas
 import SpinelSem.Specs.UniqMutating

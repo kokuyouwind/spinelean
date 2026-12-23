@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceFullAdd
 import SpinelSem.Specs.HashSliceConsInnerAdd
 import SpinelSem.Specs.HashSliceTail

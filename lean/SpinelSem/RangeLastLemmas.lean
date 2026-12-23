@@ -1,5 +1,4 @@
 import SpinelSem.EndlessRangeLemmas
-import SpinelSem.RangeHashFindLemmas
 
 /-!
 # Integer の Range の `first(n)` と `last(n)`

@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.FloatRound15
-import SpinelSem.FloatModLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/float_round_digits15.rb の定理

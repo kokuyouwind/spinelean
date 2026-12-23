@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.RangeEwiNext
 import SpinelSem.EwiEnumLemmas
+import SpinelSem.FromRuby.RangeEwiNext
 import SpinelSem.Specs.EnumWithIndex
 
 /-!

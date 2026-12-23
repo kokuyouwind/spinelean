@@ -1,4 +1,5 @@
-import SpinelSem.RubyM
+import SpinelSem.StrEditOps
+import SpinelSem.Syntax
 
 /-!
 # 起動したときの外の入力（docs/decisions/2026-12-23-stdin-env.md）

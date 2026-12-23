@@ -1,5 +1,4 @@
 import SpinelSem.WithIndexLemmas
-import SpinelSem.IndexLemmas
 
 /-!
 # ブロックなしの `each_with_index` の Enumerator の `next`・`peek`

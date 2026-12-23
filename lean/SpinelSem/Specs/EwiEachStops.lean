@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EwiEachStops
 import SpinelSem.EwiEachStopsLemmas
+import SpinelSem.FromRuby.EwiEachStops
 import SpinelSem.Specs.WiEachStops
 
 /-!

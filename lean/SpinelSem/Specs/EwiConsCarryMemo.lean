@@ -1,6 +1,4 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EwiConsCarryMemo
-import SpinelSem.Specs.EwiConsCarry
 import SpinelSem.Specs.HashEwoConsCarryMemo
 
 /-!

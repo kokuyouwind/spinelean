@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.EnumrPartition
 import SpinelSem.PartitionLemmas
 import SpinelSem.Specs.SliceMap

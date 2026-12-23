@@ -1,6 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEnumrLookupMap
-import SpinelSem.Specs.HashSliceMapRestore
+import SpinelSem.HashEwoLemmas
+import SpinelSem.MapExcLemmas
 import SpinelSem.Specs.HashSliceConsLookupPush
 
 /-!

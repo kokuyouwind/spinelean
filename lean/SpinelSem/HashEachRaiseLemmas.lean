@@ -1,5 +1,5 @@
-import SpinelSem.RestLemmas
 import SpinelSem.HashLemmas
+import SpinelSem.ReturnLemmas
 
 /-!
 # Hash の `each` の途中のブロックが例外で止まる補題

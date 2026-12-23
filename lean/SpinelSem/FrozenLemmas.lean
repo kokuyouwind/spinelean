@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-! # 凍結したオブジェクトは書き換わらない（docs/decisions/2026-12-22-freeze.md）
 

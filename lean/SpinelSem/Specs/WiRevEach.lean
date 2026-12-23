@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.WiRevEach
-import SpinelSem.WiRevEachLemmas
 import SpinelSem.Specs.WiEachStops
+import SpinelSem.WiRevEachLemmas
 
 /-!
 # tests/programs/rev_wi_rev_each.rb の定理

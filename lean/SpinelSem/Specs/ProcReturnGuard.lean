@@ -1,6 +1,8 @@
-import SpinelSem.SpecSupport
+import SpinelSem.BlockCtlLemmas
 import SpinelSem.FromRuby.ProcReturnGuard
+import SpinelSem.ProcLemmas
 import SpinelSem.ProcReturnLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/proc_return_guard.rb の定理

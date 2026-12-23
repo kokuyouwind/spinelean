@@ -1,5 +1,4 @@
 import SpinelSem.ShiftUniqLemmas
-import SpinelSem.EnumerableLemmas
 
 /-!
 # Float のキーの `tally`・`group_by`（`eql?` で比べる）の一般の仕様

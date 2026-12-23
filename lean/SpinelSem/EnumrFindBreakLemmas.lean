@@ -1,6 +1,4 @@
-import SpinelSem.EnumrOnePredUniqLemmas
 import SpinelSem.EndlessTakeLemmas
-import SpinelSem.TmpWriteShapeProtocol
 import SpinelSem.TmpWriteReadProtocol
 
 /-!

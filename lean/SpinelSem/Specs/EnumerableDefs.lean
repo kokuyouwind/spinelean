@@ -1,15 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EnumerableDefs
-import SpinelSem.ArrFindLemmas
-import SpinelSem.PredIndexLemmas
-import SpinelSem.DropWhileLemmas
-import SpinelSem.EnumMoreLemmas
-import SpinelSem.NumMixLemmas
-import SpinelSem.ComparableLemmas
-import SpinelSem.EnumerableLemmas
 import SpinelSem.ArrFilterGrepLemmas
-import SpinelSem.TallyGroupLemmas
 import SpinelSem.ArrMinmaxFlatLemmas
+import SpinelSem.FromRuby.EnumerableDefs
+import SpinelSem.SpecSupport
+import SpinelSem.TallyGroupLemmas
 
 /-!
 # tests/programs/enumerable_defs.rb の定理

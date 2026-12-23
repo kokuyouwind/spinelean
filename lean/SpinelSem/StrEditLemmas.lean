@@ -1,5 +1,4 @@
-import SpinelSem.Eval
-import SpinelSem.SimpAttr
+import SpinelSem.EvalEqns
 
 /-!
 # 文字の集合・置き換え・数の読み取りの String のメソッドの補題

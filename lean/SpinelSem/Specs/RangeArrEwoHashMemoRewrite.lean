@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RangeArrEwoHashMemoRewrite
-import SpinelSem.Specs.RangeArrEwoHashMemo
 import SpinelSem.HashMemoRewriteLemmas
+import SpinelSem.Specs.RangeArrEwoHashMemo
 
 /-!
 # tests/programs/range_arr_ewo_hash_memo_rewrite.rb の定理

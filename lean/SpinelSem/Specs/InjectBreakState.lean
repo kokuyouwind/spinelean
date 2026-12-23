@@ -1,4 +1,3 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.InjectBreakState
 import SpinelSem.Specs.InjectBreak
 

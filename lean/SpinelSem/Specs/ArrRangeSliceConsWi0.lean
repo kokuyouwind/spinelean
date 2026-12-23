@@ -1,11 +1,9 @@
-import SpinelSem.SpecSupport
+import SpinelSem.EnumrTwoFindIndexBreakLemmas
 import SpinelSem.FromRuby.ArrRangeSliceConsWi0
 import SpinelSem.SliceConsWiLemmas
-import SpinelSem.WithIndexNoArgLemmas
-import SpinelSem.EnumrTwoFindIndexBreakLemmas
-import SpinelSem.EnumrTwoCountLemmas
 import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
 import SpinelSem.Specs.RangeSliceConsAllNoneBreak
+import SpinelSem.WithIndexNoArgLemmas
 
 /-!
 # tests/programs/arr_range_slice_cons_wi0.rb の定理

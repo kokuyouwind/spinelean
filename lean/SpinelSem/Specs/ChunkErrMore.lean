@@ -1,10 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ChunkErrMore
 import SpinelSem.ChunkErrMoreLemmas
+import SpinelSem.FromRuby.ChunkErrMore
 import SpinelSem.Specs.ChunkReserved
-import SpinelSem.Specs.ChunkKeys
-import SpinelSem.TakeWhileErrLemmas
 import SpinelSem.Specs.ChunkSelect
+import SpinelSem.TakeWhileErrLemmas
 
 /-!
 # tests/programs/chunk_err_more.rb の定理

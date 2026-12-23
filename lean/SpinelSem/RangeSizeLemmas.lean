@@ -1,5 +1,4 @@
-import SpinelSem.EnumrChainLemmas
-import SpinelSem.EnumPeekLemmas
+import SpinelSem.EnumrSizeLemmas
 
 /-!
 # Integer の Range の `size`

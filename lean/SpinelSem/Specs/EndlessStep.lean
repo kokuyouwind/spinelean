@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EndlessStep
-import SpinelSem.EndlessStepLemmas
+import SpinelSem.AseqSumLemmas
 import SpinelSem.EndlessAseqLemmas
-import SpinelSem.SymConstLemmas
+import SpinelSem.FromRuby.EndlessStep
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/endless_step.rb の定理

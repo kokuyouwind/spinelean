@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.DoWhile
 import SpinelSem.DoWhileLemmas
+import SpinelSem.FromRuby.DoWhile
 import SpinelSem.Specs.Grades
 
 /-!

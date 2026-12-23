@@ -1,4 +1,3 @@
-import SpinelSem.NumMixLemmas
 import SpinelSem.ArrConsEnumrLemmas
 
 /-!

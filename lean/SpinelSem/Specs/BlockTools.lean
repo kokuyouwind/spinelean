@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.BlockTools
 import SpinelSem.BlockBuiltinLemmas
+import SpinelSem.FromRuby.BlockTools
 import SpinelSem.Specs.Grades
 
 /-!

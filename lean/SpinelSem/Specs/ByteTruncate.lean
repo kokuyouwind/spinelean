@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ByteTruncate
 import SpinelSem.ByteStrLemmas
+import SpinelSem.FromRuby.ByteTruncate
 import SpinelSem.ReturnLemmas
-import SpinelSem.LogicLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/byte_truncate.rb の定理

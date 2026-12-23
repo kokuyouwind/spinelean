@@ -1,6 +1,6 @@
 import SpinelSem.EndlessStepLemmas
-import SpinelSem.FloatStepLemmas
 import SpinelSem.FloatFiniteLemmas
+import SpinelSem.FloatLemmas
 
 /-!
 # Float の終わりのない `step`（ブロックつき）

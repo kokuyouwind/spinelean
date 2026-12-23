@@ -1,4 +1,4 @@
-import SpinelSem.MapExcLemmas
+import SpinelSem.SliceMapLemmas
 import SpinelSem.TmpWriteProtocol
 
 /-!

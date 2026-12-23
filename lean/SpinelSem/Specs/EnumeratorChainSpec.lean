@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EnumeratorChainSpec
 import SpinelSem.EnumrChainLemmas
+import SpinelSem.FromRuby.EnumeratorChainSpec
 import SpinelSem.Specs.EnumeratorSizeSpec
 
 /-!

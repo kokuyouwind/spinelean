@@ -1,6 +1,5 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoBreakRestore
-import SpinelSem.Specs.HashEwoAnyRestore
+import SpinelSem.Specs.HashEwoTwo
 
 /-!
 # tests/programs/hash_ewo_break_restore.rb の定理

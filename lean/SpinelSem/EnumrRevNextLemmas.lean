@@ -1,6 +1,5 @@
-import SpinelSem.EnumrConsNextLemmas
+import SpinelSem.EnumrSliceNextLemmas
 import SpinelSem.ReverseEachLemmas
-import SpinelSem.EnumrChainLemmas
 import SpinelSem.TmpWriteProtocol
 
 /-!

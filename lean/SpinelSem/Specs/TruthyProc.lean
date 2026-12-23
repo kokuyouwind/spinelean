@@ -1,6 +1,4 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.TruthyProc
-import SpinelSem.SliceEachLemmas
 import SpinelSem.Specs.SliceEach
 
 /-!

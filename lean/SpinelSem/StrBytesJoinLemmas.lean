@@ -1,4 +1,4 @@
-import SpinelSem.ByteStrLemmas
+import SpinelSem.StringLemmas
 /-!
 # `append_as_bytes` で組み立てる1文字の補題
 

@@ -1,6 +1,5 @@
-import SpinelSem.WiSelfLemmas
 import SpinelSem.EnumrRevNextLemmas
-import SpinelSem.EnumrSliceNextLemmas
+import SpinelSem.WiSelfLemmas
 
 /-!
 # `with_index(o)` の Enumerator を `reverse_each` で包んで回す

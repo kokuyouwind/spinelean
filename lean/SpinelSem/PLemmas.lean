@@ -1,4 +1,4 @@
-import SpinelSem.ShowLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # `p` の仕様の証明に使う補題

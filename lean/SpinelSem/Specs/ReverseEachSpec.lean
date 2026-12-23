@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ReverseEachSpec
+import SpinelSem.MapExcLemmas
 import SpinelSem.ReverseEachLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/reverse_each_spec.rb の定理

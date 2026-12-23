@@ -1,4 +1,4 @@
-import SpinelSem.DoWhileLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # `next` と `break` を使う `begin ... end while` の不変条件

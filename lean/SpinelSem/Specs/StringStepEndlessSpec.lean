@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.StringStepEndlessSpec
-import SpinelSem.StringStepEndlessLemmas
 import SpinelSem.Specs.StringRangeSpec
+import SpinelSem.StringStepEndlessLemmas
 
 /-!
 # tests/programs/string_step_endless_spec.rb の定理
