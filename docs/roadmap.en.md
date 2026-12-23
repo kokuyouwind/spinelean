@@ -19,9 +19,9 @@ We treat proofs as a demonstration that we can show useful properties on top of 
 | Line | Contents | Status |
 | --- | --- | --- |
 | L0 | Integer, Float, ASCII String, Array, Hash, Range, blocks, Proc, classes without inheritance, return, and commonly used built-ins | Reached |
-| L1 | Symbol, constants, multiple assignment, `raise` / `rescue` (`else`, `ensure`, `retry`), `is_a?`, parameters with defaults, inheritance, the syntax that reopens built-in classes, Struct, Data, `include` of a module, `def self.f`, `M::K`, Comparable, Enumerable, Enumerator, `step`, and `format`, plus rest parameters `*r`, assignment methods `def x=(v)`, pattern matching with `case/in`, and `catch` / `throw` | Reached. Keyword arguments and multiple assignment with `*` remain (see "Next additions" below). |
+| L1 | Symbol, constants, multiple assignment, `raise` / `rescue` (`else`, `ensure`, `retry`), `is_a?`, parameters with defaults, inheritance, the syntax that reopens built-in classes, Struct, Data, `include` of a module, `def self.f`, `M::K`, Comparable, Enumerable, Enumerator, `step`, and `format`, plus rest parameters `*r`, assignment methods `def x=(v)`, pattern matching with `case/in`, and `catch` / `throw` | Reached. Keyword arguments and multiple assignment with `*` are rewritten before reading (forms whose call target cannot be determined remain). |
 | L2 | Bit operations, binary String, `bytes` / `pack`, and mutable String | Reached. Strings are UTF-8, and broken UTF-8 and ASCII-8BIT byte strings are values too. Bignum in Spinel mode and `Marshal.dump` / `load` are also in. (`pack` is not in the semantics.) |
-| L3 | I/O, regular expressions, threads, and metaprogramming | Partly in: regular expressions and MatchData, StringIO, `Thread::Mutex` and `Thread::Queue`, and `respond_to?`, `__send__`, and `method(:name)`. Outside input (`gets`, `ARGV`, `ENV`, `File`, `system`, and `Time.now`) needs a design decision about passing it in as an argument, so it is not in yet. Thread and Fiber come later. |
+| L3 | I/O, regular expressions, threads, and metaprogramming | Partly in: regular expressions and MatchData, StringIO, `Thread::Mutex` and `Thread::Queue`, and `respond_to?`, `__send__`, and `method(:name)`. `ARGV` is read as an empty array. Outside input (`gets`, `ENV`, `File`, `system`, and `Time.now`) needs a design decision about passing it in as an argument, so it is not in yet. Thread and Fiber come later. |
 
 We put the syntax that reopens built-in classes (`class Integer; def gcd(other) ... end; end`) in L1.
 Spinel itself writes `builtins/*.rb` with this syntax, so it is in scope for coverage.
@@ -32,9 +32,10 @@ We pick from the most common reasons a program cannot be read in `make coverage`
 
 - `freeze` and `frozen?` (`x.class` and `equal?` were added on 2026-12-22)
 - `include` and other statements in a module body
-- Parameter forms: keyword arguments (including `**opts`), required parameters after a rest parameter, and multiple assignment with `*`
+- Parameter forms: keyword arguments whose call target cannot be determined, required parameters after a rest parameter, and `f(*xs)`
+- Definitions of operator methods (`def ==`, `def [](i)`), and inheriting from or reopening built-in classes
 - Global variables that Ruby predefines, such as `$!`, and Symbols that are not in identifier form (such as `:+`)
-- Outside input (`ARGV` and libraries loaded with `require`), which needs a design decision about passing it in as an argument
+- Outside input (`gets`, `ENV`, and libraries loaded with `require`), which needs a design decision about passing it in as an argument. `ARGV` is read as an empty array
 
 ## Demonstrations
 

@@ -8,8 +8,10 @@ CRUBY ?= $(shell command -v ruby)
 LEAN_DEP ?= lean
 .PHONY: check
 check: $(LEAN_DEP)
+	scripts/spinel-cache.sh unpack
 	$(MAKE) --no-print-directory -O -j2 LEAN_DEP= check-diff check-add
 	$(MAKE) --no-print-directory LEAN_DEP= check-static
+	scripts/spinel-cache.sh publish
 	@echo "make check: all ok"
 
 # いまのコミットで make check を全部流し、通ったら記録のコミットを足す。PR の local-ci がその記録を確かめる（docs/decisions/2026-12-23-local-ci.md）
@@ -25,6 +27,7 @@ check-diff: float-step-check
 check-diff: arith-seq-check
 check-diff: format-check
 check-diff: fuzz-smoke
+check-diff: source-rewrite-check
 check-diff: spinelean-smoke-ro
 check-diff: project-check
 check-diff: gem-check
@@ -48,6 +51,7 @@ check-diff: unpack-check
 check-diff: str-query-check
 check-diff: str-edit-check
 check-diff: str-block-check
+check-diff: sort-enum-check
 check-diff: hash-enum-check
 check-diff: str-misc-check
 check-diff: regexp-check
@@ -319,6 +323,12 @@ str-block-check: $(LEAN_DEP)
 	$(CRUBY) harness/str_block_check.rb --seed 1 --count 300
 	$(CRUBY) harness/str_block_check.rb --seed 1 --count 200 --cruby-only
 
+# ブロックつきの sort（等しい組のあるものは Spinel と意味論だけ）と、gsub!・2引数の upto の Enumerator のランダムな差分テスト
+# （固定シードの軽い版。docs/decisions/2026-12-22-sort-enumerator-rest.md）
+.PHONY: sort-enum-check
+sort-enum-check: $(LEAN_DEP)
+	$(CRUBY) harness/sort_enum_check.rb --seed 1 --count 60
+
 # 実証「Integer#times の裏づけ」（tests/programs/int_times.rb）の差分テスト（固定シードの軽い版）。
 # int_times の CRuby・Spinel・意味論の一致と、組み込みの times との一致（docs/decisions/2026-12-02-int-times-demo.md）
 .PHONY: int-times-check
@@ -335,6 +345,12 @@ date-jd-check: $(LEAN_DEP)
 .PHONY: exc-cause-check
 exc-cause-check: $(LEAN_DEP)
 	$(CRUBY) harness/exc_cause_check.rb
+
+# 読む前の文面の書き換えの前後が CRuby で同じに動くか（docs/decisions/2026-12-23-source-rewrite.md）。書き換わるものの
+# 10 本に1本を動かす。書き換えを変えたら `$CRUBY harness/source_rewrite_check.rb` で全部を動かす
+.PHONY: source-rewrite-check
+source-rewrite-check:
+	$(CRUBY) harness/source_rewrite_check.rb -j 2 --sample 10
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

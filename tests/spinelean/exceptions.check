@@ -1,6 +1,6 @@
 spinelean: tests/spinelean/exceptions.rb は spinelean の Ruby の外です（3 か所）
-  5 行目: 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keyword_rest）はまだありません
-       5 | def parse(s, **opts)
+  5 行目: 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（posts）は、ここでは読めません
+       5 | def parse(s, *rest, last)
   10 行目: `MyError` は例外クラスではありません
       10 |   raise MyError if s == ""
          → 組み込みの例外クラス（`ArgumentError`・`TypeError` など）か、それを継承したクラス（`class MyError < StandardError; end`）を書いてください
