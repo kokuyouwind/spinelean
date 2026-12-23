@@ -25,12 +25,11 @@ build = File.join(ROOT, "build", "utf8_check")
 FileUtils.mkdir_p(build)
 
 # 1つの式を動かした結果。{ line:, cruby:, spinel:, lean: { "cruby" => Result, "spinel" => Result } } か、読めなければ { line:, unread: 理由 }
-ast_lock = Mutex.new # SpinelAst は読んでいる途中の状態をモジュールに持つ
 check_one = lambda do |line, i|
   src = PRELUDE + line + "\n"
   path = File.join(build, "p#{i}.rb")
   File.write(path, src)
-  json = ast_lock.synchronize { JSON.generate(SpinelAst.program(src, path)) }
+  json = JSON.generate(SpinelAst.program(src, path))
   { line:, cruby: run_cruby(path, timeout: 30), spinel: run_spinel(path, build, timeout: 60),
     lean: %w[cruby spinel].to_h { |mode| [mode, run_lean(json, mode, timeout: 60)] } }
 rescue SpinelAst::Unsupported => e
