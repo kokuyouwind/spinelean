@@ -2860,6 +2860,12 @@ module SpinelAst
     end
     # `r.to_s.encoding`: r が String か、`to_s` が US-ASCII になる組み込みの値のとき
     return conv_call("%to_s_encoding", expr(node.receiver.receiver)) if kind == :to_s
+    # `xs.join.encoding`: 空なら（配列が空かもしれないので）ふつうの呼び出し
+    if kind == :join
+      x = { t: "var", name: "%enc#{@enc_tmp += 1}" }
+      return { t: "if", cond: { t: "send", recv: { t: "assign", name: x[:name], value: expr(node.receiver) }, name: "empty?", args: [] },
+               then: { t: "send", recv: x, name: "encoding", args: [] }, else: conv_call("%string_encoding", { t: "str", v: "UTF-8" }, x) }
+    end
     name = { t: "str", v: { u: "UTF-8", a: "US-ASCII", b: "ASCII-8BIT" }.fetch(kind) }
     return conv_call("%string_encoding", name, expr(node.receiver)) if @enc_info.string?(node.receiver)
     encoding_guard(node, "String") { |x| conv_call("%string_encoding", name, x) }

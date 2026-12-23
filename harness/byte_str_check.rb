@@ -39,9 +39,23 @@ class ByteCaseGen
                rpartition count delete squeeze casecmp casecmp? lines].freeze
   WRITES = %w[<< concat prepend replace append_as_bytes].freeze
 
+  # Spinel が CRuby と違う形: 壊れた UTF-8 で例外にならないメソッド（下書き reports/2026-12-19-broken-utf8-no-error.md）と、範囲の外の
+  # `chr(enc)` のメッセージ（reports/2026-12-24-chr-encoding-range-message.md）
+  SPINEL_DIFFERS = /
+    \.(?:tr|tr_s|delete|squeeze|count|to_sym|casecmp\?|upcase|downcase|capitalize|swapcase|strip|lstrip|rstrip|split|ord|codepoints|chop)\b |
+    s\ =\ (?:256|12354)\n\ \ r\ =\ s\.chr\(
+  /x
+
   def initialize(rng, cruby_only)
     @rng = rng
     @cruby_only = cruby_only
+  end
+
+  def case_body
+    loop do
+      b = body
+      return b if @cruby_only || !b.match?(SPINEL_DIFFERS) || b.match?(/\As = "[^"]*"\.b\n/)
+    end
   end
 
   def pick(xs) = xs.sample(random: @rng)
@@ -86,12 +100,12 @@ end
 
 rng = Random.new(seed)
 gen = ByteCaseGen.new(rng, cruby_only)
-cases = Array.new(count) { |i| gen.method_def(i, gen.body) }
+cases = Array.new(count) { |i| gen.method_def(i, gen.case_body) }
 build = File.join(ROOT, "build", "byte_str_check")
 FileUtils.mkdir_p(build)
 
 # 場合の番号ごとの出力
-def split_cases(out) = out.force_encoding("UTF-8").split(/^(?=@@\d+$)/).to_h { |t| [t[2..].to_i, t] }
+def split_cases(out) = out.b.split(/^(?=@@\d+$)/n).to_h { |t| [t[2..].to_i, t] }
 
 jobs = [Etc.nprocessors, 4].min
 want = Hash.new { |h, k| h[k] = {} }
@@ -101,7 +115,7 @@ cases.each_with_index.each_slice((count / jobs.to_f).ceil).with_index.map do |pa
     File.write(path, part.map(&:first).join)
     [["cruby", run_cruby(path, timeout: 60)], *([["spinel", run_spinel(path, build, timeout: 300)]] unless cruby_only)]
   end
-end.each { |t| t.value.each { |m, r| want[m].merge!(split_cases(r.stdout.dup)) } }
+end.each { |t| t.value.each { |m, r| want[m].merge!(split_cases(r.stdout)) } }
 
 counts = Hash.new(0)
 wrong = []
@@ -118,7 +132,7 @@ Array.new(jobs) do
           if json.nil? then counts[:"unreadable_#{m}"] += 1
           elsif got.exc == "LeanOutOfModel" then counts[:"oom_#{m}"] += 1
           elsif want[m][i].nil? then counts[:"missing_#{m}"] += 1
-          elsif got.stdout.dup.force_encoding("UTF-8") == want[m][i] then counts[:"ok_#{m}"] += 1
+          elsif got.stdout.b == want[m][i] then counts[:"ok_#{m}"] += 1
           else wrong << [m, src, want[m][i], got]
           end
         end
@@ -126,6 +140,6 @@ Array.new(jobs) do
     end
   end
 end.each(&:join)
-wrong.first(show).each { |m, src, w, got| puts "違う (#{m})\n#{src}  #{m}: #{w.inspect}\n  意味論: #{got.show}" }
+wrong.first(show).each { |m, src, w, got| puts "違う (#{m})\n#{src}  #{m}: #{w.dup.force_encoding("UTF-8").inspect}\n  意味論: #{got.show}" }
 puts "byte-str-check: seed=#{seed} 場合 #{count} 個 #{counts.sort.to_h} 違うもの #{wrong.size} 件"
 exit(wrong.empty? && counts[:ok_cruby] * 2 > count ? 0 : 1)

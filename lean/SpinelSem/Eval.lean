@@ -13021,7 +13021,7 @@ def strElems (s : String) : String → List Value → Option (List String)
 def codeHex (n : Int) : String := "0x" ++ String.ofList ((Nat.toDigits 16 n.toNat).map Char.toUpper)
 
 /-- `n.chr`（128 以上なら ASCII-8BIT）と `n.chr(enc)`（docs/decisions/2026-12-24-byte-literals.md）。`enc` は Encoding かその名前。
-`n.chr` の 128 未満は US-ASCII の String で、`intChr` と同じ。UTF-8 で文字にならない番号は RangeError、Unicode の外の番号は意味論の対象外。 -/
+`n.chr` の 128 未満は US-ASCII の String で、`intChr` と同じ。文字にならない番号は RangeError。 -/
 def intChrO (n : Int) (enc : Option Value) (st : St) : Outcome Value :=
   match enc with
   | none => if 128 ≤ n ∧ n < 256 then allocO "String" (.byteStr .binary [n.toNat]) st else liftE st (intChr n)
@@ -13033,14 +13033,15 @@ def intChrO (n : Int) (enc : Option Value) (st : St) : Outcome Value :=
       if ["US-ASCII", "ASCII"].contains name.toUpper then
         if 0 ≤ n ∧ n < 128 then liftE st (intChr n)
         else if 0 ≤ n ∧ n < 256 then (.error (.exc "RangeError" s!"invalid codepoint {codeHex n} in US-ASCII"), st)
-        else (.error (.outOfModel "Integer#chr(US-ASCII) of a number outside 0..255"), st)
+        else (.error (.exc "RangeError" s!"{n} out of char range"), st)
       else match StrEnc.ofName? name with
       | some .binary =>
         if 0 ≤ n ∧ n < 256 then allocO "String" (.byteStr .binary [n.toNat]) st
         else (.error (.exc "RangeError" s!"{n} out of char range"), st)
       | some .utf8 =>
         if 0 ≤ n ∧ n < 128 then liftE st (intChr n)
-        else if n < 0 ∨ 0x110000 ≤ n then (.error (.outOfModel "Integer#chr with a number out of Unicode"), st)
+        else if n < 0 ∨ 0x110000 ≤ n then
+          (.error (if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then .exc "RangeError" s!"{n} out of char range" else .outOfModel "Integer#chr of a Bignum"), st)
         else if 0xD800 ≤ n ∧ n < 0xE000 then
           (.error (.exc "RangeError" s!"invalid codepoint {codeHex n} in UTF-8"), st)
         else (.ok (.str (String.singleton (Char.ofNat n.toNat))), st)
@@ -14231,7 +14232,7 @@ def byteSendMainO (mode : IntMode) (inv : String → List Value → St → Outco
   -- 正しくない UTF-8 の文字列は、どこにも見つからない（CRuby の `rb_str_index` の `is_broken_string(sub)`）
   else if e = .utf8 ∧ byteBadArg st.heap vs = true ∧ (f = "include?" ∨ f = "index") ∧ vs.length = 1 then
     (.ok (if f = "index" then .nil else .bool false), st)
-  else if e = .utf8 ∧ byteBadArg st.heap vs = true ∧ ["chomp", "partition", "sub", "gsub", "index"].contains f then oom
+  else if e = .utf8 ∧ byteBadArg st.heap vs = true ∧ ["chomp", "partition", "sub", "gsub", "index", "delete_prefix", "delete_suffix"].contains f then oom
   else if (if e = .binary then byteMapBinNames.contains f else byteMapBadOk bs f) then
     match mapBytes? e bs, vs.mapM (byteMapArg? st.heap e) with
     | some s, some ws => byteBackO e f st (strSendO mode inv s f ws st)
