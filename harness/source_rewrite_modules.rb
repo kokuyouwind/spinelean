@@ -263,6 +263,7 @@ module SourceRewrite
       return if nested.empty?
       # モジュールどうしの関係を見る書き方（`A < B`・`A.name` など）と、extend したときの並びは扱わない
       raise GiveUp if @mixed.any? { |c| c.name == :extend && arguments(c).any? { |a| a.is_a?(Prism::SelfNode) ? nested.include?(@parent[@parent[c]]) : nested.map(&:name).include?(a.name) } }
+      raise GiveUp if nested.any? { |m| borrowed_constant?(m) }
 
       nested.each { |m| statements(m).each { |c| @edits[c] = -> { "" } if call?(c, :include) } }
       @mixed.each do |c|
@@ -275,6 +276,15 @@ module SourceRewrite
         list -= before + (host.is_a?(Prism::ClassNode) ? inherited_modules(host) : [])
         @edits[c] = -> { list.map { "include #{_1}" }.join("; ") } unless list == arguments(c).map(&:name) && list.size == 1
       end
+    end
+
+    # モジュール m が include で得た定数を、m の中か `m::K` で読んでいるか（include をクラスの側に移すと見えなくなる）
+    def borrowed_constant?(m)
+      names = (chain(m.name) - [m.name]).filter_map { spaces[_1] }.flat_map { statements(_1).grep(Prism::ConstantWriteNode).map(&:name) }
+      return false if names.empty?
+
+      descendants(m).any? { |n| n.is_a?(Prism::ConstantReadNode) && names.include?(n.name) } ||
+        @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && names.include?(n.name) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == m.name }
     end
 
     def inherited_modules(k)
