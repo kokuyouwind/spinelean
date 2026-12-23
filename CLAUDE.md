@@ -82,6 +82,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_namespaces.rb / source_rewrite_modules.rb # 上の続き。入れ子のクラス・モジュール、開き直し、モジュールの include・extend・module_function などの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
 │   ├── source_rewrite_input.rb # 上の続き。標準入力（gets など）と ENV を、行の配列と Hash の読み書きにする書き換え（docs/decisions/2026-12-23-stdin-env.md。source_rewrite_input_prelude.rb は検査用の定義）
 │   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gemspec の files にも並べる）
+│   ├── source_rewrite_core.rb # 上の続き。組み込みのクラスを開いて足すメソッドと、Array・Hash・String の継承を、受け手を引数にとる関数と呼び分けにする書き換え（docs/decisions/2026-12-23-core-class-rewrite.md）
+│   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
 │   ├── namespace_check.rb   # モジュールの入れ子の書き換えで定数の行き先が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の namespace-check）
 │   ├── source_rewrite_check.rb # 上の書き換えの前後が CRuby で同じに動くかを、tests/programs と Spinel のテストで確かめる（make check では 10 本に1本。書き換えを変えたら引数なしで全部流す）
 │   ├── site.rb              # GitHub Pages の HTML（対応状況・文法・意味論）を build/site/ に作る（make site。公開は .github/workflows/pages.yml。docs/decisions/2026-12-16-github-pages.md）

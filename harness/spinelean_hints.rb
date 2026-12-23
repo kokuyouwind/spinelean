@@ -135,7 +135,11 @@ module SpineleanHints
     # docs/decisions/2026-12-02-open-class-inherit.md で継承と組み込みのクラスを開く形が入った。残るのはその外の形
     when /\Asuperclass (\S+) \(only a class defined earlier in this file, or an exception class\)\z/
       ["継承できるのは、このファイルで前に定義したクラスと例外クラスです（`#{$1}` は継承できません）",
-       "`#{$1}` を先に定義するか、継承せずに書いてください"]
+       if %w[Array Hash String].include?($1)
+         "`#{$1}` は、`initialize` と `@x` を持たないなど、決まった形なら継承できます（docs/decisions/2026-12-23-core-class-rewrite.md）。配列などを `@x` に持つクラスにすれば、いつでも書けます"
+       else
+         "`#{$1}` を先に定義するか、継承せずに書いてください"
+       end]
     when /\Asuperclass Prism::(\w+)\z/
       ["`class B < A` の A に書けるのはクラスの名前だけです（`A::B` や式は書けません）", nil]
     when /\Abody of the exception class (\S+) \(only an empty body\)\z/
