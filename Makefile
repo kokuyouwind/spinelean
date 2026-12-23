@@ -89,6 +89,7 @@ check-multi: fuzz-smoke
 check-multi: exc-cause-check
 check-multi: source-rewrite-check
 check-multi: namespace-check
+check-multi: core-class-check
 check-multi: spinelean-smoke-ro
 check-multi: spinelean-add-check
 
@@ -390,6 +391,11 @@ source-rewrite-check:
 .PHONY: namespace-check
 namespace-check:
 	$(CRUBY) harness/namespace_check.rb
+
+# 組み込みのクラスを開く形・継承する形の書き換えで、呼ばれるメソッドが変わらないか（ランダムなプログラムを CRuby で動かす。docs/decisions/2026-12-23-core-class-rewrite.md）
+.PHONY: core-class-check
+core-class-check:
+	$(CRUBY) harness/core_class_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

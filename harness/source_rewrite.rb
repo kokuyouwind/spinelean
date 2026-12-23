@@ -18,6 +18,7 @@ require_relative "fresh_strings"
 #   AccessorPass   `class << self` の中の attr_reader・attr_accessor
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1` などを使うブロック
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+#   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
 #   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
 #   ModulePass     モジュールの中の include・attr_reader、extend、module_function、private
 #   SelfStatePass  クラス・モジュール自身のインスタンス変数
@@ -1161,9 +1162,10 @@ require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
+require_relative "source_rewrite_core"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, ReopenPass, AccessorPass, ParameterPass, CorePass, StatementPass, YieldPass, ModulePass, SelfStatePass, CallPass, OperandPass, OperatorPass, KeywordPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
