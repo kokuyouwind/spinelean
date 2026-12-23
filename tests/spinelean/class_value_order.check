@@ -7,10 +7,10 @@ spinelean: tests/spinelean/class_value_order.rb は spinelean の Ruby の外で
          → クラスの定義を、ほかの文より前に書いてください
   6 行目: `instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）
        6 |   def f(x) = x.instance_of?(N)
-         → 変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでない値を渡すと、Ruby では TypeError になります）
+         → 変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでもモジュールでもない値を渡すと、Ruby では TypeError になります）
   11 行目: `instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）
       11 |   def f(x) = x.instance_of?(Late)
-         → 変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでない値を渡すと、Ruby では TypeError になります）
+         → 変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでもモジュールでもない値を渡すと、Ruby では TypeError になります）
   21 行目: include したモジュール `Limits` の定数 `Inner` を、名前だけで読む形はまだありません
       21 |   def f(x) = x.instance_of?(Inner)
          → `Limits::Inner` と書いてください

@@ -227,7 +227,7 @@ module SpineleanHints
       ["`private` の後に定義したメソッド `#{$1}` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）",
        "レシーバなしで呼ぶか、`private` の前に定義してください"]
     when /\Ainstance_of\? without a single class argument\z/
-      ["`instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）", "変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでない値を渡すと、Ruby では TypeError になります）"]
+      ["`instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）", "変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでもモジュールでもない値を渡すと、Ruby では TypeError になります）"]
     when /\AArray\.new with (\d+) arguments\z/
       ["`Array.new` は `Array.new(n)`・`Array.new(n, v)`・`Array.new(n) { |i| ... }` だけ書けます", nil]
     when /\AArray\.new with a block\z/
