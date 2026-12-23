@@ -1,7 +1,5 @@
 import SpinelSem.EndlessAseqLemmas
 import SpinelSem.PartitionLemmas
-import SpinelSem.ChunkEachLemmas
-import SpinelSem.EnumNextLemmas
 
 /-!
 # 長さより大きい `first(n)` と、Enumerator 自身を書き換えるブロック

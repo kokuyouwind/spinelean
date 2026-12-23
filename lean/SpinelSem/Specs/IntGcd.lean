@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.IntGcd
 import SpinelSem.ExcLemmas
+import SpinelSem.FromRuby.IntGcd
+import SpinelSem.SpecSupport
+import SpinelSem.SymConstLemmas
 
 /-!
 # tests/programs/int_gcd.rb の定理

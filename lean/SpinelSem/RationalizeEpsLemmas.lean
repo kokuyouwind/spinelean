@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # rationalize(eps)・Hash#default=・Enumerator#inspect の補題

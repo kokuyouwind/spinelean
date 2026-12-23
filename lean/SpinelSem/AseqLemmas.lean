@@ -1,6 +1,5 @@
-import SpinelSem.PartitionLemmas
-import SpinelSem.EnumPrimLemmas
-import SpinelSem.SliceErrLemmas
+import SpinelSem.ChunkMapLemmas
+import SpinelSem.EnumrSelectLemmas
 
 /-!
 # ブロックなしの `step` が返す ArithmeticSequence

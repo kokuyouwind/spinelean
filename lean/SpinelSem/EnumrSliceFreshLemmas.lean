@@ -1,5 +1,3 @@
-import SpinelSem.SliceConsStopsELemmas
-import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.HashEwoLemmas
 
 /-!

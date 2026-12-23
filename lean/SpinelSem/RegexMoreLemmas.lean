@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.RegexOps
 
 /-! # 正規表現の続きの補題
 

@@ -1,4 +1,4 @@
-import SpinelSem.ObjectLemmas
+import SpinelSem.StringLemmas
 
 /-!
 # ヒープ・配列・ブロックを使う仕様の証明の補題

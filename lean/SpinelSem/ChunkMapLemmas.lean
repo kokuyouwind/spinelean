@@ -1,5 +1,4 @@
 import SpinelSem.ChunkEachLemmas
-import SpinelSem.ChunkRunLemmas
 import SpinelSem.EnumrValsLemmas
 
 /-!

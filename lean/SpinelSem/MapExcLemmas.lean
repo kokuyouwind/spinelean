@@ -1,4 +1,4 @@
-import SpinelSem.AseqSelfLemmas
+import SpinelSem.PartitionLemmas
 import SpinelSem.TmpWriteProtocol
 
 /-!

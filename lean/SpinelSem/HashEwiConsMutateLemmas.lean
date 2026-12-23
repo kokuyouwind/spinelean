@@ -1,5 +1,5 @@
 import SpinelSem.EnumrConsMutateLemmas
-import SpinelSem.HashEwiSliceConsLemmas
+import SpinelSem.HashEwiPackLemmas
 
 /-!
 # Hash の `each_with_index.each_cons` で窓の配列をブロックが書き換える形

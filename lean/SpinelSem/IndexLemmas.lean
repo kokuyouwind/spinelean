@@ -1,4 +1,3 @@
-import SpinelSem.FoldLemmas
 import SpinelSem.ReturnLemmas
 
 /-!

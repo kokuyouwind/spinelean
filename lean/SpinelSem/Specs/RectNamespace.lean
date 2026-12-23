@@ -1,5 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RectNamespace
+import SpinelSem.ObjectLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/rect_namespace.rb の定理

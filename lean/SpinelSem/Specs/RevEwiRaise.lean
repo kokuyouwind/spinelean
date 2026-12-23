@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.RevEwiRaise
 import SpinelSem.EwiStopsLemmas
-import SpinelSem.ExcLemmas
+import SpinelSem.FromRuby.RevEwiRaise
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/rev_ewi_raise.rb の定理

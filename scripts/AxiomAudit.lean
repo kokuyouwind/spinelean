@@ -15,7 +15,7 @@ open Lean
 2. `axiom` の宣言がない
 3. `@[implemented_by]`・`@[extern]`・`unsafe` の定数がない（コンパイラが帰納型ごとに作る `ctorIdx` の実装 `ctorIdx._impl` を除く）
 4. `opaque` の定数（`partial def` を含む）が、証明の外の表示用のもの（`SpinelSem.Print`、`deriving Repr` のインスタンス、
-   simp の集合の宣言 `SpinelSem.SimpAttr`）だけ。評価器に `partial` が混ざると、証明が見ている定義と動かしている定義がずれる
+   simp の集合の宣言 `SpinelSem.SimpAttr`、match の等式の記録 `SpinelSem.MatchEqns`）だけ。評価器に `partial` が混ざると、証明が見ている定義と動かしている定義がずれる
 5. 凍結した主張（`SpinelSem.Correct` にある、引数のない `Prop` の定義。`CodegenCorrect`・`DenoteCorrect` など）のそれぞれに、
    その主張をちょうど型に持つ定理がある。主要定理を消したり、主張を別のものにすり替えたりすると、ここで見つかる
    （手で並べた一覧が、名前がなくなるとコンパイルできないことで受け持っていた役目）
@@ -26,7 +26,7 @@ open Lean
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 /-- `opaque` を置いてよいモジュール。 -/
-def opaqueModules : List Name := [`SpinelSem.Print, `SpinelSem.SimpAttr]
+def opaqueModules : List Name := [`SpinelSem.Print, `SpinelSem.SimpAttr, `SpinelSem.MatchEqns]
 
 /-- 凍結した主張を置いているモジュール。 -/
 def claimsModule : Name := `SpinelSem.Correct

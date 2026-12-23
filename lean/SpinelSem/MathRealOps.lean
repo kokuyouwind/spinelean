@@ -1,4 +1,5 @@
-import SpinelSem.MathInvTrigOps
+import SpinelSem.MathOps
+import SpinelSem.MathTrigOps
 
 namespace SpinelSem
 

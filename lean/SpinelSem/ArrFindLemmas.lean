@@ -1,4 +1,4 @@
-import SpinelSem.BuiltinEnumLemmas
+import SpinelSem.EnumMoreLemmas
 import SpinelSem.EnumPeekLemmas
 
 /-!

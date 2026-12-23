@@ -1,10 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsFindRewrite
-import SpinelSem.PairReadLemmas
 import SpinelSem.Specs.HashSliceConsPredRewrite
-import SpinelSem.Specs.ArrHashSliceConsFindBreak
-import SpinelSem.Specs.ArrHashSliceConsAnyBreak
-import SpinelSem.EnumrFindIndexBreakLemmas
 
 /-!
 # tests/programs/hash_slice_cons_find_rewrite.rb の定理

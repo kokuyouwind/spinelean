@@ -1,7 +1,9 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEwoEwiWi
+import SpinelSem.ElemsEachSetLemmas
 import SpinelSem.HashEwoEwiWiLemmas
-import SpinelSem.Specs.HashSliceConsEwoWi
+import SpinelSem.Specs.ArrRangeSliceConsEwoMemo
+import SpinelSem.Specs.ArrRangeSliceConsWi0
 
 /-!
 # tests/programs/hash_ewo_ewi_wi.rb の定理
@@ -33,7 +35,6 @@ open SpinelSem.Specs.EnumrAllNoneBreak (firstStopVal firstStopVal_of_none firstS
 open SpinelSem.Specs.ArrHashSliceConsCountIndexBreak (cntPos cntPos_succ breakCntVal breakCntVal_none breakCntVal_brk)
 open SpinelSem.Specs.ArrRangeSliceConsEwoMemo (ewoRF_get memoVals memoVals_succ memoVals_length)
 open SpinelSem.Specs.ArrRangeSliceConsWi0 (wiR_get)
-open SpinelSem.Specs.ArrRangeSliceConsEwoWi (ewoRF_get' memoVals_snoc_at)
 
 /-- hash_ewo_ewi_wi.rb のメソッド表。 -/
 def hxMs : Methods := [HashEwoEwiWi.«hash_ewo_wi_collect», HashEwoEwiWi.«hash_ewi_ewo_count»,

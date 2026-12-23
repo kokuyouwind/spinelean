@@ -1,6 +1,5 @@
 import SpinelSem.ReturnLemmas
-import SpinelSem.ProcLemmas
-import SpinelSem.HeapLemmas
+import SpinelSem.YieldLemmas
 
 namespace SpinelSem
 

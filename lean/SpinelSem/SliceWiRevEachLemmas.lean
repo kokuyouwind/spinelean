@@ -1,5 +1,5 @@
-import SpinelSem.RevWiRevEachLemmas
 import SpinelSem.SliceConsStopsELemmas
+import SpinelSem.WiRevEachLemmas
 
 /-!
 # 一番内側を `each_slice`・`each_cons` にした `with_index(o).reverse_each`

@@ -1,7 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.DataVec
-import SpinelSem.DataLemmas
 import SpinelSem.BuiltinLemmas
+import SpinelSem.DataLemmas
+import SpinelSem.FromRuby.DataVec
+import SpinelSem.SpecSupport
+import SpinelSem.StructLemmas
 
 /-!
 # tests/programs/data_vec.rb の定理

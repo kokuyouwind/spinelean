@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ChunkMap
 import SpinelSem.ChunkMapLemmas
+import SpinelSem.ChunkRunLemmas
+import SpinelSem.FromRuby.ChunkMap
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/chunk_map.rb の定理

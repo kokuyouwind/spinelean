@@ -1,5 +1,4 @@
 import SpinelSem.EnumrSizeLemmas
-import SpinelSem.EnumPrimLemmas
 
 /-!
 # Enumerator を受け手にした、ブロックなしの Enumerable の呼び出し

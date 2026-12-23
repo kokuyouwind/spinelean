@@ -1,5 +1,4 @@
 import SpinelSem.IntMoreLemmas
-import SpinelSem.UserCmpSortLemmas
 
 /-!
 # Comparable の残り（`clamp(Range)`・ユーザーの `<=>` を使う `sort!`・`min(n)`・`max(n)`・`sort_by`）の補題

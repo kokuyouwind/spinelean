@@ -1,9 +1,10 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EnumrTwoApply
-import SpinelSem.WiSelfLemmas
-import SpinelSem.EwiPackStopsLemmas
+import SpinelSem.EnumrTwoCountLemmas
 import SpinelSem.EnumrTwoPredLemmas
 import SpinelSem.EnumrTwoUniqLemmas
+import SpinelSem.EwiPackStopsLemmas
+import SpinelSem.FromRuby.EnumrTwoApply
+import SpinelSem.SpecSupport
+import SpinelSem.WiSelfLemmas
 
 /-!
 # tests/programs/enumr_two_apply.rb の定理

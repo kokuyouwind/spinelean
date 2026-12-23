@@ -1,6 +1,4 @@
-import SpinelSem.FindIndexValLemmas
-import SpinelSem.HashEqLemmas
-import SpinelSem.BuiltinLemmas
+import SpinelSem.PredIndexLemmas
 
 /-!
 # Array#index・Array#delete・Array#uniq・Array#- の一般の仕様

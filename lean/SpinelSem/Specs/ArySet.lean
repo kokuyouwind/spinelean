@@ -1,9 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArySet
-import SpinelSem.ArrFindLemmas
 import SpinelSem.ArrayDeleteIfLemmas
-import SpinelSem.ElemsEachPushLemmas
+import SpinelSem.FromRuby.ArySet
 import SpinelSem.IntMoreLemmas
+import SpinelSem.ObjectLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/ary_set.rb の定理

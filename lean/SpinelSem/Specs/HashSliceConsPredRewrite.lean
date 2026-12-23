@@ -1,9 +1,8 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceConsPredRewrite
-import SpinelSem.Specs.HashConsRewrite
-import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
 import SpinelSem.HashSliceConsRewriteLemmas
-import SpinelSem.EnumrOneCountLemmas
+import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
+import SpinelSem.Specs.HashConsRewrite
 
 /-!
 # tests/programs/hash_slice_cons_pred_rewrite.rb の定理

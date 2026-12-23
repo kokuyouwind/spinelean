@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashSliceBreakVal
+import SpinelSem.HashSliceConsContentsLemmas
 import SpinelSem.HashSliceConsDirectLemmas
-import SpinelSem.HashSliceConsWiRevLemmas
-import SpinelSem.ExcLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/hash_slice_break_val.rb の定理

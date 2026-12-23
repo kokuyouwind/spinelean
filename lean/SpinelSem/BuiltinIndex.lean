@@ -1,4 +1,4 @@
-import SpinelSem.Eval
+import SpinelSem.EvalEqns
 
 /-!
 # 組み込みのメソッドの表を鍵で引いてよいこと

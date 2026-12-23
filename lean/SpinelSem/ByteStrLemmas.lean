@@ -1,6 +1,4 @@
-import SpinelSem.Eval
-import SpinelSem.RubyMLemmas
-import SpinelSem.StrUtf8Lemmas
+import SpinelSem.StringLemmas
 /-!
 # バイト列の String の補題
 

@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.SliceConsRaise
+import SpinelSem.EnumrChainLemmas
 import SpinelSem.SliceConsStopsELemmas
 import SpinelSem.Specs.RevEwiRaise
 import SpinelSem.Specs.TimesStops

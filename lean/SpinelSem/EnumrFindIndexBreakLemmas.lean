@@ -1,5 +1,5 @@
-import SpinelSem.EnumrOneCountLemmas
-import SpinelSem.EnumrFindBreakLemmas
+import SpinelSem.ChunkPLemmas
+import SpinelSem.EnumrValsLemmas
 import SpinelSem.TmpWriteReadProtocol
 
 /-!

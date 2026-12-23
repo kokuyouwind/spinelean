@@ -1,5 +1,4 @@
 import SpinelSem.EndlessWithIndexLemmas
-import SpinelSem.ChunkKeyIndexLemmas
 
 /-!
 # ブロックの値を使う `with_index`・`each_with_index`（`map.with_index(1).each { ... }`）

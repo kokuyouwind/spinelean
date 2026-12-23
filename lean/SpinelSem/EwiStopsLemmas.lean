@@ -1,5 +1,5 @@
-import SpinelSem.TimesStopsLemmas
 import SpinelSem.EnumrRevSrcLemmas
+import SpinelSem.WiEachStopsLemmas
 
 /-!
 # Enumerator の `each_with_index` の一般の仕様（途中で抜けてよい形）と、`reverse_each` の重ねへの当てはめ

@@ -1,7 +1,4 @@
-import SpinelSem.EnumrChainLemmas
 import SpinelSem.AseqSelfLemmas
-import SpinelSem.SliceMapLemmas
-import SpinelSem.BlockBuiltinLemmas
 
 /-!
 # Enumerator を受け手にした `each_slice` の Enumerator の `next`

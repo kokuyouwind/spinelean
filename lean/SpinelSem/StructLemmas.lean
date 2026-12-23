@@ -1,5 +1,5 @@
-import SpinelSem.RetryLemmas
 import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # Struct を使う仕様の証明の補題

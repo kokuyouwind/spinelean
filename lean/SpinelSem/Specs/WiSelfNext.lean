@@ -1,5 +1,6 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.WiSelfNext
+import SpinelSem.MapExcLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.WiSelfLemmas
 
 /-!

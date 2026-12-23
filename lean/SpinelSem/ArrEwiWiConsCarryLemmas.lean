@@ -1,5 +1,5 @@
-import SpinelSem.ArrEwiEwoConsCarryLemmas
-import SpinelSem.WiSelfLemmas
+import SpinelSem.ArrEwiSliceConsLemmas
+import SpinelSem.HashEwoConsCarryLemmas
 
 /-!
 # 配列・Range の `each_with_index.with_index(off).each_cons` で窓の値の組の配列をブロックが書き換えて持ち越す形

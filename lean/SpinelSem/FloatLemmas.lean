@@ -1,5 +1,3 @@
-import SpinelSem.RubyMLemmas
-import SpinelSem.HeapLemmas
 import SpinelSem.StringLemmas
 
 /-!

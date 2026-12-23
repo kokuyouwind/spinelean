@@ -1,6 +1,7 @@
-import SpinelSem.InputLemmas
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.StdinStripComments
+import SpinelSem.InputLemmas
+import SpinelSem.ShiftUniqLemmas
+import SpinelSem.SpecSupport
 import SpinelSem.StrQueryLemmas
 
 /-!

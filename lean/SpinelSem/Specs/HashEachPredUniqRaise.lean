@@ -1,9 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.HashEachPredUniqRaise
-import SpinelSem.EnumrOnePredUniqLemmas
 import SpinelSem.Specs.HashEnumrLookupSelect
 import SpinelSem.Specs.HashEwoPredRaise
-import SpinelSem.Specs.HashEwoSelectUniqRestore
 
 /-!
 # tests/programs/hash_each_pred_uniq_raise.rb の定理

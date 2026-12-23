@@ -1,7 +1,7 @@
-import SpinelSem.YieldProtocol
 import SpinelSem.ChunkModel
-import SpinelSem.EwiEnumLemmas
 import SpinelSem.ProcLemmas
+import SpinelSem.WithIndexLemmas
+import SpinelSem.YieldProtocol
 
 /-!
 # `chunk` の中心の繰り返し（`%chunk_p`）

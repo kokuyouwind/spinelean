@@ -1,5 +1,4 @@
-import SpinelSem.HeapLemmas
-import SpinelSem.ObjectLemmas
+import SpinelSem.StringLemmas
 
 /-!
 # yield とブロックを渡すメソッドの仕様の証明の補題

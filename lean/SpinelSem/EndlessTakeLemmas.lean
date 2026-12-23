@@ -1,4 +1,5 @@
 import SpinelSem.EndlessAseqLemmas
+import SpinelSem.PartitionLemmas
 
 /-!
 # 終わりのない列の `take(n)`・`find`・`take_while`

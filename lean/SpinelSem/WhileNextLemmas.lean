@@ -1,4 +1,4 @@
-import SpinelSem.WhileBreakLemmas
+import SpinelSem.RubyMLemmas
 
 /-!
 # `next` と `break` を使う while の不変条件

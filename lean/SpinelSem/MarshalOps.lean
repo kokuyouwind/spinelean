@@ -1,4 +1,3 @@
-import SpinelSem.FloatOps
 import SpinelSem.FloatParseOps
 
 /-!

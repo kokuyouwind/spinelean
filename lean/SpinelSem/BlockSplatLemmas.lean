@@ -1,4 +1,5 @@
-import SpinelSem.FoldLemmas
+import SpinelSem.HeapLemmas
+import SpinelSem.LogicLemmas
 
 /-!
 # 配列を分解して受け取るブロックと、String の配列の min・max・sort の補題

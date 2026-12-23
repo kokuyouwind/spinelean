@@ -1,6 +1,4 @@
 import SpinelSem.SliceConsWiLemmas
-import SpinelSem.EwoPackStopsLemmas
-import SpinelSem.EndlessWithIndexLemmas
 
 /-!
 # Enumerator に重ねた `each_with_object(memo)` の Enumerator の `%each_pack`

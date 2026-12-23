@@ -1,7 +1,6 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ArrayPages
 import SpinelSem.ArrayMoreLemmas
-import SpinelSem.StringLemmas
+import SpinelSem.FromRuby.ArrayPages
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/array_pages.rb の定理

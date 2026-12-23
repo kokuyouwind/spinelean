@@ -1,8 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EndlessWithIndex
 import SpinelSem.EndlessWithIndexLemmas
-import SpinelSem.FloatEndlessStepLemmas
+import SpinelSem.FloatModLemmas
 import SpinelSem.FloatStepLimitLemmas
+import SpinelSem.FromRuby.EndlessWithIndex
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/endless_with_index.rb の定理

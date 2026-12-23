@@ -1,7 +1,7 @@
-import SpinelSem.SpecSupport
+import SpinelSem.BlockCtlLemmas
 import SpinelSem.FromRuby.ClosureCounter
 import SpinelSem.ProcLemmas
-import SpinelSem.HeapLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/closure_counter.rb の定理

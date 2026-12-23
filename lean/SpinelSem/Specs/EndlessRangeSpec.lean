@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.EndlessRangeSpec
 import SpinelSem.EndlessRangeLemmas
+import SpinelSem.EnumLemmas
+import SpinelSem.FromRuby.EndlessRangeSpec
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/endless_range_spec.rb の定理

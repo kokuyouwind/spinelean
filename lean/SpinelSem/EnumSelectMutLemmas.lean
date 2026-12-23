@@ -1,5 +1,4 @@
 import SpinelSem.EnumStopIterLemmas
-import SpinelSem.SliceMapLemmas
 
 /-!
 # Enumerator 自身を書き換えるブロックを渡す `select`・`reject`・`filter_map`

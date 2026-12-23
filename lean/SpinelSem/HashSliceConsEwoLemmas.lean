@@ -1,6 +1,5 @@
 import SpinelSem.EwoEnumrLemmas
 import SpinelSem.HashSliceConsWiRevLemmas
-import SpinelSem.HashSliceConsContentsLemmas
 
 /-!
 # Hash の `each_slice(n)`・`each_cons(n)` の Enumerator に重ねた `each_with_object(memo)` の Enumerator の `%each_pack`

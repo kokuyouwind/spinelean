@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.ChunkSelect
+import SpinelSem.ChunkRunLemmas
 import SpinelSem.EnumrSelectLemmas
+import SpinelSem.FromRuby.ChunkSelect
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/chunk_select.rb の定理

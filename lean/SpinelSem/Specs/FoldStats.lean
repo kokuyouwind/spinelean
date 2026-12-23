@@ -1,6 +1,7 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.FoldStats
 import SpinelSem.FoldLemmas
+import SpinelSem.FromRuby.FoldStats
+import SpinelSem.RangeLemmas
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/fold_stats.rb の定理

@@ -1,4 +1,5 @@
-import SpinelSem.ArrFindLemmas
+import SpinelSem.EnumMoreLemmas
+import SpinelSem.EnumPeekLemmas
 import SpinelSem.HashLemmas
 
 /-!

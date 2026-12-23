@@ -1,9 +1,8 @@
-import SpinelSem.SpecSupport
-import SpinelSem.FromRuby.InjectBreak
 import SpinelSem.AseqSizeLemmas
-import SpinelSem.BlockCtlLemmas
+import SpinelSem.FoldLemmas
+import SpinelSem.FromRuby.InjectBreak
 import SpinelSem.InjectBreakLemmas
-import SpinelSem.Specs.FoldStats
+import SpinelSem.SpecSupport
 
 /-!
 # tests/programs/inject_break.rb の定理

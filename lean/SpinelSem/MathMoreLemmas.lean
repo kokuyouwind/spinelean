@@ -1,4 +1,4 @@
-import SpinelSem.MathLemmas
+import SpinelSem.FloatMoreLemmas
 
 /-!
 # Math の sin・cos・frexp・ldexp と引数2つの log の補題

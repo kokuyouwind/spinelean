@@ -1,5 +1,5 @@
-import SpinelSem.EnumSelectMutLemmas
 import SpinelSem.EndlessAseqLemmas
+import SpinelSem.EnumStopIterLemmas
 
 /-!
 # ArithmeticSequence の `next` と、`next` を呼ぶブロックを渡す `map`・`select`・`reject`・`filter_map`

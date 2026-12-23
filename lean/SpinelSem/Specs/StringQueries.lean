@@ -1,8 +1,7 @@
-import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.StringQueries
-import SpinelSem.StrQueryLemmas
-import SpinelSem.StringLemmas
 import SpinelSem.RangeLemmas
+import SpinelSem.SpecSupport
+import SpinelSem.StrQueryLemmas
 
 /-!
 # tests/programs/string_queries.rb の定理

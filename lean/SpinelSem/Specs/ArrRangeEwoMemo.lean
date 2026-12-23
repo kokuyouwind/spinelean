@@ -1,8 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.ArrRangeEwoMemo
-import SpinelSem.Specs.EwoTwoApply
+import SpinelSem.EnumrTwoFindIndexBreakLemmas
 import SpinelSem.Specs.ArrHashSliceConsCountIndexBreak
-import SpinelSem.Specs.RangeSliceConsWiOffIndex
 
 /-!
 # tests/programs/arr_range_ewo_memo.rb の定理
