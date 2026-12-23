@@ -13079,13 +13079,14 @@ where
       !(builtinClassNames.contains c || reservedClassNames.contains c || c.startsWith "%" || c = "Regexp" || c = "MatchData" ||
         c = "Encoding" || c = "Thread::Mutex" || c = "Thread::Queue")
 
-/-- 凍結した String と、中身の等しいほかの String か（`equal?`）。CRuby は凍結した String を重複なしの表で共有しうるので
-（`"a".freeze` どうしや、その `-s`）、同じオブジェクトかは意味論の値から決まらない。 -/
+/-- 中身の等しい、別々の値として持っている凍結した String か（`equal?`）。CRuby は凍結した String を重複なしの表で共有しうるので
+（`"a".freeze` どうしや、その `-s`）、同じオブジェクトかは意味論の値から決まらない。片方が凍結していなければ別のオブジェクト。 -/
 def frozenStrTie (h : Heap) (v w : Value) : Bool :=
   let fz : Value → Bool := fun
     | .ref "String" a => isFrozenAt h a
+    | .str _ => true
     | _ => false
-  v != w && (fz v || fz w) && (strView? h v).isSome && strView? h v == strView? h w
+  v != w && fz v && fz w && strView? h v == strView? h w
 
 /-- ASCII だけの中身の String の encoding。`n` は CRuby での名前（作り方から `harness/ast.rb` が決める。
 docs/decisions/2026-12-23-string-encoding.md）。Spinel は US-ASCII を持たず UTF-8 と答える（Spinel の docs/limitations.md の仕様差）。 -/
