@@ -19,9 +19,9 @@
 | ライン | 中身 | 状態 |
 | --- | --- | --- |
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み | 到達 |
-| L1 | Symbol・定数・多重代入・`raise` / `rescue`（`else`・`ensure`・`retry`）・`is_a?`・既定値つきの引数・継承・組み込みクラスを開く構文・Struct・Data・module の include・`def self.f`・`M::K`・Comparable・Enumerable・Enumerator・`step`・`format`、可変長引数 `*r`・代入のメソッド `def x=(v)`・パターンマッチ `case/in`・`catch` / `throw` | 到達。キーワード引数と `*` を使う多重代入が残る（下の「次に足すもの」） |
+| L1 | Symbol・定数・多重代入・`raise` / `rescue`（`else`・`ensure`・`retry`）・`is_a?`・既定値つきの引数・継承・組み込みクラスを開く構文・Struct・Data・module の include・`def self.f`・`M::K`・Comparable・Enumerable・Enumerator・`step`・`format`、可変長引数 `*r`・代入のメソッド `def x=(v)`・パターンマッチ `case/in`・`catch` / `throw` | 到達。キーワード引数と `*` を使う多重代入は、読む前に書き換える（呼び出し先が決まらない形は残る） |
 | L2 | ビット演算・バイナリ String・`bytes` / `pack`・変更可能な String | 到達。String は UTF-8 と、壊れた UTF-8・ASCII-8BIT のバイト列を持ち、Spinel モードの Bignum と `Marshal.dump` / `load` も入れた（`pack` は意味論にない） |
-| L3 | 入出力・正規表現・スレッド・メタプログラミング | 一部を入れた: 正規表現と MatchData、StringIO、`Thread::Mutex`・`Thread::Queue`、`respond_to?`・`__send__`・`method(:name)`。外の入力（`gets`・`ARGV`・`ENV`・`File`・`system`・`Time.now`）は引数にする設計の判断が要るので、まだ入れていない。Thread・Fiber は後回し |
+| L3 | 入出力・正規表現・スレッド・メタプログラミング | 一部を入れた: 正規表現と MatchData、StringIO、`Thread::Mutex`・`Thread::Queue`、`respond_to?`・`__send__`・`method(:name)`。`ARGV` は空の配列として読む。外の入力（`gets`・`ENV`・`File`・`system`・`Time.now`）は引数にする設計の判断が要るので、まだ入れていない。Thread・Fiber は後回し |
 
 組み込みクラスを開く構文（`class Integer; def gcd(other) ... end; end`）は L1 に入れた。
 Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網羅の対象になる。
@@ -32,9 +32,10 @@ Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網�
 
 - `freeze`・`frozen?`（`x.class`・`equal?` は 2026-12-22 に入れた）
 - モジュールの本体の `include` とそのほかの文
-- 引数の形: キーワード引数（`**opts` も）、rest のあとの必須引数、`*` を使う多重代入
+- 引数の形: 呼び出し先が決まらないキーワード引数、rest のあとの必須引数、`f(*xs)`
+- 演算子のメソッドの定義（`def ==`・`def [](i)`）と、組み込みのクラスを継承・再オープンする形
 - `$!` など Ruby があらかじめ定めるグローバル変数、識別子の形でない Symbol（`:+` など）
-- 外の入力（`ARGV`・`require` するライブラリ）。引数にする設計の判断が要る
+- 外の入力（`gets`・`ENV`・`require` するライブラリ）。引数にする設計の判断が要る。`ARGV` は空の配列として読む
 
 ## 実証
 

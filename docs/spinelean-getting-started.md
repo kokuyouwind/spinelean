@@ -65,9 +65,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 |---|---|
 | `s << t`（String） | `s = s + t` |
 | `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
-| `first, *rest = xs` | `xs[0]` のような添字で1つずつ取り出す |
 | `xs[i], xs[j] = xs[j], xs[i]` | `t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t` |
-| `:"key#{k}"` | `"key#{k}".to_sym` |
 | クラスの `def to_s` | 別の名前（`describe` など）。`to_s`・`inspect`・`hash` などは Ruby が暗黙に呼ぶため定義できない |
 
 ## 4. まだ書けないもの
@@ -78,9 +76,9 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 次のものはまだ書けない（2026-12-19 に `bin/spinelean check` で確かめた）。`check` が「spinelean の Ruby の外」と知らせるものと、読めるが実行すると「意味論の対象外」で止まるものがある。
 
-- 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、`*` を使う多重代入（`a, *rest = xs`）、
-  左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）と式展開を含む Symbol（`:"key#{k}"`）
-- 引数: キーワード引数（`format("%<n>d", n: 3)` も）、可変長引数（`*args`）のメソッドにブロックを渡す呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
+- 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、
+  左辺が変数でない多重代入（`xs[i], xs[j] = ...`）、識別子の形でない Symbol（`:"a b"`・`:+`）
+- 引数: 組み込みのメソッドのキーワード引数の多く（`format("%<n>d", n: 3)` など）、呼び出し先が文面から決まらないキーワード引数、可変長引数（`*args`）のメソッドにブロックを渡す呼び出し、トップレベルのメソッドと組み込みのメソッドの呼び出しの splat（`f(*xs)`。クラスのメソッドの `o.f(a, *xs)` は書ける）
 - クラス: 自分で定義したクラスの再オープン、Struct の `keyword_init:`、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`to_s`・`hash` などを自分のクラスで定義すること
 - 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`instance_variables`、Hash リテラルのキーや Set の要素にオブジェクトを使うこと、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
 - ブロック: さらに深い入れ子のブロック引数（`|(a, (b, c))|`）
