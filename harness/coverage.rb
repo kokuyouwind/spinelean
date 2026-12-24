@@ -52,6 +52,7 @@ module Corpus
 
   # 期待する出力が CRuby と違う Spinel 固有の挙動なのに、`# spinel: not-cruby` の印がない Spinel のテスト（2026-12-05 に分類）
   SPEC_DIFF = {
+    "class_value_method_call.rb" => "クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）",
     "masgn_boxed_ivar_slot_mismatch.rb" => "Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）",
     "typed_hash_store_refuses_foreign_kind.rb" => "Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）",
   }.freeze

@@ -187,7 +187,7 @@ module SourceRewrite
 
     # harness/ast.rb が、組み込みの値のメソッドとして読む名前か
     def readable?(f)
-      require_relative "ast"
+      require_relative "ast" unless defined?(SpinelAst)
       SpinelAst::RECEIVER_SENDS.include?(f.to_s)
     end
 
