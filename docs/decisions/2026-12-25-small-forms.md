@@ -20,7 +20,7 @@ Spinel のテストのうち、小さな書き方が1つか2つあるだけで�
 
 番号の値は、意味論が決めない（実行ごとに変わり、CRuby と Spinel でも違う）。そこで `object_id` は番号の代わりに印を返し、
 `==`・`!=`・Hash のキー・`uniq`・`include?` だけが、同じオブジェクトかを答える。印を足し算に使う、文字列にする、出力するなどは、
-意味論の対象外で止める。nil・true・false と、62 ビットに収まる Integer は、CRuby の番号が決まっているので数を返す。
+意味論の対象外で止める。番号は Integer なので、`equal?`・`eql?` でも `==` と同じ答えにする。nil・true・false と、62 ビットに収まる Integer は、CRuby の番号が決まっているので数を返す。
 
 ### instance_variables の並び
 
@@ -64,3 +64,6 @@ CRuby は、値を入れた順に並べる。意味論のオブジェクトは�
   - `instance_variables`: `Marshal.load` で作ったオブジェクトの順、同じ名前の `attr_reader`
   - `x&.f`: `self&.f` で private のメソッドを呼ぶ形、`BasicObject` の子
 - `harness/small_forms_check.rb` を種を変えて 800 本流し、CRuby との違いは 0
+
+`bytesplice` に渡す範囲の終わりが `2**63 - 1` のときは、CRuby の中で桁があふれる。先頭が 0 なら長さ 0、1 以上なら終わりまでになる。
+これも CRuby と同じ答えにした。

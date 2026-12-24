@@ -86,3 +86,11 @@ CRuby で総当たりした表（`harness/implicit_callers.rb`）で決め、扱
 
 作る途中でこの検査が見つけた違いは、書き換えを直すか、書き換えない条件に入れた。例は、2回目の `undef each` が NameError になること、
 `each_slice(n)` と `each_cons(n)` の n が Range の size で切り詰められること、`(..3).last(2)` は組み込みの each のままなら答えが出ること。
+
+## 直した誤り: each を定義し直した後の `cycle`
+
+中で何が呼ばれるかの表（`harness/implicit_callers.rb`）は、`cycle` を終わらない操作として測っていなかった。そのため、
+each を定義し直した Hash（前から読めていた）と Range で、`cycle` が元の each のまま動いていた。ブロックの回数を限れば測れるので、
+`cycle` も測るようにした。each を定義し直した Hash・Range の `cycle` は、読まない。
+
+Hash の `merge`・`compact` と `**h` は、新しい Hash にインスタンス変数を写す。`@x` を持つように開き直した Hash のファイルにこれらがあれば、読まない。
