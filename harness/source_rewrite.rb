@@ -242,6 +242,18 @@ module SourceRewrite
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
 
+    # def・attr_*・define_method・alias・Struct.new などで、このファイルがメソッドにした（かもしれない）名前
+    def method_names
+      @nodes.flat_map do |n|
+        case n
+        when Prism::DefNode then [n.name]
+        when Prism::CallNode then n.receiver.nil? && %i[attr_reader attr_accessor define_method alias_method def_delegator def_delegators].include?(n.name) || %i[new define].include?(n.name) ? (n.arguments&.arguments || []).grep(Prism::SymbolNode).map { _1.unescaped.to_sym } : []
+        when Prism::AliasMethodNode then [n.new_name.unescaped.to_sym]
+        else []
+        end
+      end.uniq
+    end
+
     # 評価しても何も起きず、いつ評価しても同じ値のもの
     def constant?(n)
       case n
@@ -360,6 +372,8 @@ module SourceRewrite
       head = @src.byteslice(d.location.start_offset, head_end - d.location.start_offset).rstrip + "(#{list.join(", ")}#{gap})".b
       tail = render(after, d.location.end_offset, [d.body].compact)
       return head + tail if pre.empty?
+      # 本体の rescue と ensure は、引数を読む間の例外には効かない
+      return head + "; #{pre.join("; ")}; begin; ".b + tail + "; end".b if d.body.is_a?(Prism::BeginNode) && d.body.begin_keyword_loc.nil?
       return head + "; #{pre.join("; ")}; ".b + tail unless d.equal_loc
 
       body = render(d.body.location.start_offset, d.location.end_offset, [d.body])
@@ -1303,13 +1317,18 @@ end
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_case_eq"
+require_relative "source_rewrite_class_blocks"
+require_relative "source_rewrite_class_new"
+require_relative "source_rewrite_class_values"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_dynamic_defs"
 require_relative "source_rewrite_enum_blockless"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
@@ -1318,14 +1337,18 @@ require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
+require_relative "source_rewrite_global_alias"
+require_relative "source_rewrite_hidden_class"
 require_relative "source_rewrite_identity_hash"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_keyword_box"
 require_relative "source_rewrite_last_match"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
+require_relative "source_rewrite_main_self"
 require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
@@ -1337,8 +1360,10 @@ require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_record_class"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_send"
+require_relative "source_rewrite_slices"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_struct_keywords"
@@ -1347,6 +1372,8 @@ require_relative "source_rewrite_thread_effects"
 require_relative "source_rewrite_threads"
 require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_to_proc"
+require_relative "source_rewrite_top_names"
+require_relative "source_rewrite_unused_blocks"
 require_relative "source_rewrite_value_ops"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
@@ -1357,14 +1384,21 @@ module SourceRewrite
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
+    GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
+    ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
+    BodyRescuePass,      # クラス・モジュールの本体に付いた rescue・ensure（source_rewrite_bodies.rb）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
+    DynamicDefPass,      # 条件・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）
+    EarlyNamePass,       # まだ動いていない def の名前（source_rewrite_top_names.rb）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
     ModuleBodyPass,      # モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
+    RecordClassPass,     # Struct・Data で作ったクラスの `def self.f`（source_rewrite_record_class.rb）
     SingletonPass,       # `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
     ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
@@ -1374,6 +1408,7 @@ module SourceRewrite
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
+    InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     InjectPass,          # 名前を渡す `inject(:gcd)`・`inject(op)`・`inject(*as)`（source_rewrite_inject.rb）
@@ -1396,8 +1431,13 @@ module SourceRewrite
     ProcPass,            # ブロック・proc・lambda の、必須でない引数（source_rewrite_procs.rb）
     CoreSingletonPass,   # 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
     NotEqualPass,        # 組み込みのクラスの `==` を定義し直したファイルの `!=`（source_rewrite_implicit.rb）
+    DynamicNewPass,      # 値にしたクラスの `k.new(…) { … }`（source_rewrite_class_values.rb）
+    ClassValueCallPass,  # 値にしたクラスの関数の `k.f(…) { … }`（source_rewrite_class_values.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
+    MainSelfPass,        # トップレベルの `self` の値（source_rewrite_main_self.rb）
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
+    SendBlockPass,       # `x.send(:m, …) { … }`（source_rewrite_unused_blocks.rb）
+    UnusedBlockPass,     # ブロックを使わない組み込みのメソッドに渡したブロック（source_rewrite_unused_blocks.rb）
     MethodPass,          # Method・UnboundMethod の値（source_rewrite_methods.rb）
     YieldCallPass,       # （2回目）
     DefaultProcPass,     # `Hash.new { |h, k| … }`（source_rewrite_dispatch.rb）
@@ -1407,6 +1447,7 @@ module SourceRewrite
     EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
     GeneratorPass,       # `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
     GeneratorPass,       # （2回目）
+    SlicePass,           # `slice_before { … }` などの Enumerator と、`Enumerator.produce`（source_rewrite_slices.rb）
     MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
     RootInitPass,        # いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
     YieldPass,           # モジュールのメソッドと、Enumerable の each の `&b`
@@ -1415,6 +1456,7 @@ module SourceRewrite
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
     ReflectionPass,      # `instance_variable_get` などと、`respond_to?(m, true)`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）
+    DataSplatPass,       # Data の `K.new(**h)`・`x.with(**h)`（source_rewrite_data_splat.rb）
     BuiltinKeywordPass,  # 組み込みのメソッドに渡すキーワード引数（source_rewrite_builtin_keywords.rb）
     CallPass,            # GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、Array.new
     InitPass,            # ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
@@ -1433,9 +1475,13 @@ module SourceRewrite
     BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
     BlocklessPass,       # ブロックなしの `xs.find`・`xs.sort_by` など（source_rewrite_enum_blockless.rb）
     ExplicitBlockPass,   # クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
+    ClassBlockPass,      # 同じ名前のインスタンスメソッドがある、クラスの関数の `&b`（source_rewrite_class_blocks.rb）
     OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）
     KeywordPass,         # メソッドのキーワード引数
+    KeywordBoxPass,      # 呼び先が文面から決まらないキーワード引数（source_rewrite_keyword_box.rb）
     RestPass,            # （2回目）
+    BodyParenPass,       # クラスの本体の文の `( … )`（source_rewrite_bodies.rb）
+    BodyLocalPass,       # （2回目。ほかの書き換えが足した変数）
     PostPass,            # 呼ぶ側が決まらない def の、後ろの必須の引数と、分解する引数（source_rewrite_params.rb）
   ].freeze
 end

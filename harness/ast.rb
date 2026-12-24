@@ -2301,6 +2301,8 @@ module SpinelAst
       ensure
         @ctx = nil
       end
+    # 値を作るだけの文
+    when Prism::SymbolNode, Prism::IntegerNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then []
     else raise Unsupported, "class body #{n.class} (#{loc(n)})"
     end
   end
