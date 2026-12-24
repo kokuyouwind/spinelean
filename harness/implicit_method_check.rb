@@ -209,7 +209,23 @@ class CompareProgram < RandomProgram
   BODIES = ["7", "-3", "nil", "0", "(log(self.class); 1)", "o.is_a?(Integer) ? 5 : -5", "(log(:o); o.is_a?(K) ? nil : 2)"].freeze
   VALUES = ["1", "2", "2.5", "nil", ":a", ":b", "\"s\"", "\"t\"", "K.new", "P.new", "[1, 2]", "[1, 3]", "[1]", "[\"s\", 1]", "[K.new]", "x", "y", "true"].freeze
 
+  # モジュールの `<=>` だけで、比べる順が見える min・max・minmax・sort を呼ぶ
+  LISTS = ["[C.new(X), C.new(X)]", "[C.new(X), D.new(X), C.new(X)]", "[D.new(X), C.new(X), D.new(X), C.new(X)]", "[C.new(X)]", "xs"].freeze
+  ORDERS = ["(LOG; v <=> o.v)", "v <=> o.v", "(LOG; o.v <=> v)", "(LOG; 0)", "(LOG; v == 2 ? nil : v <=> o.v)"].freeze
+
+  def module_source
+    fill = ->(t) { t.gsub("X") { @rng.rand(4).to_s } }
+    order = pick(ORDERS).sub("LOG", "puts(\"\#{v},\#{o.v}\")")
+    # 並べ替える形は、`<=>` が出力すると意味論の対象外
+    calls = ["min", "max", "minmax", *(["min(2)", "max(2)", "sort"] unless order.include?("puts"))]
+    uses = Array.new(@rng.rand(3..7)) { "t { #{fill.(pick(LISTS))}.#{pick(calls)} }" }
+    "module M\ndef <=>(o) = #{order}\nend\nclass C\ninclude M\nattr_reader :v\ndef initialize(v) = @v = v\nend\nclass D < C\nend\n" \
+      "xs = #{fill.(LISTS[2])}\ndef t\nr = yield\np(r.is_a?(C) ? r.v : r.map(&:v))\nrescue ArgumentError, NoMethodError => e\np(e.class)\nend\n#{uses.join("\n")}\n"
+  end
+
   def source
+    return module_source if chance(0.25)
+
     core = %w[Integer Float String Symbol Object NilClass].select { chance(0.35) }
     core = ["Object"] if core.empty?
     text = core.map { |c| "class #{c}\ndef <=>(o) = #{pick(BODIES)}\nend" }
@@ -292,9 +308,8 @@ compare = lambda do |source|
   want, status = output(source)
   want = plain.(want)
   text = SourceRewrite.apply(source)
-  return [:unread, nil] if text == source
-
-  after, ended = output(text)
+  # 書き換えずに読む形（モジュールの `<=>` だけのものなど）も、意味論とは比べる
+  after, ended = text == source ? [want, status] : output(text)
   after = plain.(after)
   return [:different, "#{source}--- 書き換えた後\n#{text}\nCRuby: #{want} (#{status})\n書き換えた後: #{after} (#{ended})"] unless (after == want && ended == status) || (ended == 3 && want.start_with?(after))
 
