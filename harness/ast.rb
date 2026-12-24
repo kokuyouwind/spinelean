@@ -3284,7 +3284,10 @@ module SpinelAst
     inside = ->(n) { n.location.start_offset <= pos && pos < n.location.end_offset }
     here = @top_stmts.index(&inside) or return false
     return true if here == at && @top_stmts[here].is_a?(Prism::ClassNode)
-    return at < here if find_nodes(@top_stmts[here]) { |n| n.is_a?(Prism::DefNode) && inside.(n) }.empty?
+    # def は、書いた所を通ってから呼べるようになるので、クラスより後に書いた def の中も、クラスの定義の後に動く
+    return true if at < here
+    return false if find_nodes(@top_stmts[here]) { |n| n.is_a?(Prism::DefNode) && inside.(n) }.empty?
+
     at < (@top_stmts.index { |s| runs_code?(s) } || @top_stmts.size)
   end
 
