@@ -4,7 +4,7 @@
 #
 #   $CRUBY harness/fiber_check.rb [--seed N] [--count N]
 #
-# 本体の文（くり返し・分岐・begin・代入・式の中の Fiber.yield）を入れ子に組み合わせたプログラムを作り、resume を最後まで呼ぶ。
+# 本体の文（くり返し・分岐・begin・代入・式の中の Fiber.yield）を入れ子に組み合わせたプログラムを作り、resume を、終わるまで（多くても 40 回）呼ぶ。
 # CRuby と意味論（CRuby モード）の出力を比べる。Spinel はこの形の多くをコンパイルしないので、
 # Spinel との比べは tests/programs/fiber*.rb で行う。
 
@@ -181,4 +181,4 @@ if (i, _, why = results.find { _1[1] == :bad })
 end
 n = results.map { _1[1] }.tally
 abort "fiber-check: 最後まで比べられたものがありません" unless n[:same]
-puts "fiber-check: ok（#{count} 本のうち、最後まで一致 #{n[:same]} 本、途中で対象外 #{n[:cut] || 0} 本（そこまでは一致）、読めない #{n[:unread] || 0} 本）"
+puts "fiber-check: ok（#{count} 本のうち、出力が全部一致 #{n[:same]} 本、途中で対象外 #{n[:cut] || 0} 本（そこまでは一致）、読めない #{n[:unread] || 0} 本）"

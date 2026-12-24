@@ -152,7 +152,7 @@ module SourceRewrite
       descendants(b).drop(1).each do |x|
         case x
         when Prism::ReturnNode then raise GiveUp unless [Prism::DefNode, Prism::LambdaNode].any? { |k| (d = enclosing(x, k)) && inside?(d, b) }
-        when Prism::ImplicitNode, Prism::MatchWriteNode, Prism::NumberedParametersNode, Prism::ItParametersNode, Prism::ForNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::FlipFlopNode then raise GiveUp
+        when Prism::ImplicitNode, Prism::MatchWriteNode, Prism::NumberedParametersNode, Prism::ItParametersNode, Prism::ForNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::FlipFlopNode, Prism::RedoNode then raise GiveUp
         end
       end
     end
