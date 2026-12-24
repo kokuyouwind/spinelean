@@ -22,6 +22,7 @@ require_relative "fresh_strings"
 #   BlockLocalPass ブロックの中だけの変数と、`f(&proc { … })`（同上）
 #   ProcPass       ブロック・proc・lambda の、必須でない引数（同上）
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+#   CoreSingletonPass 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
 #   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
 #   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
 #   DefaultProcPass `Hash.new { |h, k| … }`（同上）
