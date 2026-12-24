@@ -2031,7 +2031,7 @@ module SpinelAst
           # 本体で動く文を入れた関数の呼び出し（harness/source_rewrite_bodies.rb）。定数の代入と同じく、書いた順に動かす
           next consts << { t: "expr", e: { t: "call", name: "#{name}.#{n.name}", args: [] } } if body_run?(n, defined_funcs)
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
-          mname = member_def_name(n, setter: n.receiver.nil?)
+          mname = member_def_name(n, also: n.receiver ? [] : ["<=>"], setter: n.receiver.nil?)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す

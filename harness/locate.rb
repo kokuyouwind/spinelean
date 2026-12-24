@@ -43,9 +43,28 @@ module SpinelLocate
     SpinelAst.instance_variable_set(:@trace, true)
     SpinelAst.instance_variable_set(:@trace_id, 0)
     SpinelAst.instance_variable_set(:@trace_procs, !source.b.match?(/\.\s*(?:sort!?|min|max|minmax)\s*\([^()\n]*&/n))
+    SpinelAst.instance_variable_set(:@trace_quiet, quiet_names(source))
     SpinelAst.program(source, path)
   ensure
     SpinelAst.instance_variable_set(:@trace, false)
+  end
+
+  # 印を入れないメソッドの名前: `<=>`・`hash`・`eql?` と、その本体から（いくつか先まで）呼ばれうるもの
+  def quiet_names(source)
+    calls = Hash.new { |h, k| h[k] = [] }
+    each_node(Prism.parse(source).value) do |n|
+      next unless n.is_a?(Prism::DefNode)
+
+      called = calls[n.name]
+      each_node(n) { |m| called << m.name if m.is_a?(Prism::CallNode) }
+    end
+    quiet = %i[<=> hash eql?]
+    quiet.each { |name| quiet.concat((calls.fetch(name, []) & calls.keys) - quiet) }
+  end
+
+  def each_node(node, &)
+    yield node
+    node.compact_child_nodes.each { each_node(_1, &) }
   end
 
   # 印の並びを読んで、[印を除いた stdout, 止まったときの呼び出しの並び（内側から）] を返す
@@ -118,8 +137,9 @@ module SpinelLocate
       return super unless @trace
       # `<=>` の本体には印を入れない。Array#sort は `<=>` が出力もヒープも変えないときだけ意味論で並べる
       # （docs/decisions/2026-12-08-user-cmp-sort.md）ので、印の puts と呼び出しを包む配列で止まり方が変わってしまう
-      # `hash`・`eql?` も同じ（Hash のキーを探すときは、出力もヒープも変えないものだけを呼ぶ。docs/decisions/2026-12-24-value-object-keys.md）
-      return untraced { super } if %i[<=> hash eql?].include?(node.name)
+      # `hash`・`eql?` も同じ（Hash のキーを探すときは、出力もヒープも変えないものだけを呼ぶ。docs/decisions/2026-12-24-value-object-keys.md）。
+      # それらが呼ぶメソッドにも入れない（quiet_names）
+      return untraced { super } if @trace_quiet.include?(node.name)
       saved = @trace_owner
       @trace_owner = if @trace_class
                        node.receiver ? "#{@trace_class}.#{node.name}" : "#{@trace_class}##{node.name}"

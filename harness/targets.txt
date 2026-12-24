@@ -152,6 +152,7 @@ tests/programs/ewi_wi_cons_carry.rb EwiWiConsCarry
 tests/programs/ewo_two_apply.rb EwoTwoApply
 tests/programs/ewo_uniq_select.rb EwoUniqSelect
 tests/programs/exception_cause_message.rb ExceptionCauseMessage
+tests/programs/fee_total.rb FeeTotal
 tests/programs/fib.rb Fib output-by-spec
 tests/programs/fiber_interleave.rb FiberInterleave
 tests/programs/final_round.rb FinalRound
