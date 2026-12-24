@@ -45,6 +45,20 @@ module SourceRewrite
 
     def names_of(as) = as.any? && as.all? { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) } ? as.map { _1.unescaped.to_sym } : nil
 
+    # 上のクラスと、include・extend したモジュールの名前
+    def ups(name, seen = [])
+      return [] if seen.include?(name)
+
+      near = (spaces[name] || []).flat_map do |c|
+        mixed = body_of(c).select { |s| s.is_a?(Prism::CallNode) && %i[include prepend extend].include?(s.name) && s.receiver.nil? }.flat_map { |s| arguments(s) }
+        (mixed + [c.is_a?(Prism::ClassNode) ? c.superclass : nil]).compact.map { |x| x.respond_to?(:name) && x.is_a?(Prism::ConstantReadNode) ? x.name : raise(GiveUp) }
+      end
+      near + near.flat_map { ups(_1, seen + [name]) }
+    end
+
+    # モジュールの中から出したクラスの名前は、元の名前に戻す
+    def shown(e) = spaces.each_key.any? { _1.to_s.include?(PREFIX) } ? "#{e}.to_s.gsub(\"#{PREFIX}\", \"::\")" : e
+
     # rescue した例外の、メッセージのほかの中身（`e.name`・`e.receiver` など）を読むか
     def error_parts_read?
       vars = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.respond_to?(:name) }
@@ -219,9 +233,6 @@ module SourceRewrite
       "def #{m}(*); raise NoMethodError, \"undefined method '#{m}' for #{who}\"; end"
     end
 
-    # モジュールの中から出したクラスの名前は、元の名前に戻す
-    def shown(e) = spaces.each_key.any? { _1.to_s.include?(PREFIX) } ? "#{e}.to_s.gsub(\"#{PREFIX}\", \"::\")" : e
-
     # `remove_method :f` の後は、上のクラスの f が見える。前の def が同じ本体にあって、間に何も動かなければ、def を消すだけでよい
     def removed(r, m, own, above)
       raise GiveUp if own.empty? || !own.all?(Prism::DefNode) || CORE_NAMES.include?(r.space.name) || @nodes.any? { alias_of?(_1, m) }
@@ -274,17 +285,6 @@ module SourceRewrite
     end
 
     def single_above?(space, m) = Object.const_get(space.name).respond_to?(m)
-
-    # 上のクラスと、include・extend したモジュールの名前
-    def ups(name, seen = [])
-      return [] if seen.include?(name)
-
-      near = (spaces[name] || []).flat_map do |c|
-        mixed = body_of(c).select { |s| s.is_a?(Prism::CallNode) && %i[include prepend extend].include?(s.name) && s.receiver.nil? }.flat_map { |s| arguments(s) }
-        (mixed + [c.is_a?(Prism::ClassNode) ? c.superclass : nil]).compact.map { |x| x.respond_to?(:name) && x.is_a?(Prism::ConstantReadNode) ? x.name : raise(GiveUp) }
-      end
-      near + near.flat_map { ups(_1, seen + [name]) }
-    end
 
     # `private` の後に置くと、取り消したメソッドの呼び出しのメッセージが変わる
     def hidden_after?(r)

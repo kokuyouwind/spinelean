@@ -1,0 +1,502 @@
+# frozen_string_literal: true
+
+require_relative "source_rewrite_missing_flow"
+
+module SourceRewrite
+  # `method_missing` と `respond_to_missing?` を、呼ばれうる名前ごとの `def` に書き換える（docs/decisions/2026-12-24-method-table.md）。
+  #
+  #   class G                                  class G
+  #     def method_missing(name, *args)          def foo(*args); [:foo, args]; end; def bar(*args); [:bar, args]; end
+  #       [name, args]
+  #     end                                    end
+  #   end
+  #   G.new.foo(1); G.new.bar                  G.new.foo(1); G.new.bar
+  #
+  # `method_missing` の `super` は NoMethodError になる。`x.respond_to?(:foo)` は、`respond_to_missing?` の本体に尋ねる形にする。
+  # ファイルに書いていない名前（計算した名前の `send`）には `def` がないので、意味論では対象外になる。
+  class MissingPass < Pass
+    include MethodTable
+    include OneLine
+
+    # 足した def が見えるもの
+    LISTS = /\b(?:instance_methods|public_instance_methods|private_instance_methods|protected_instance_methods|undefined_instance_methods|methods|public_methods|private_methods|protected_methods|singleton_methods|method_defined\?|public_method_defined\?|private_method_defined\?|protected_method_defined\?|instance_method|public_instance_method|singleton_method|method|public_method|super_method|owner|define_method|define_singleton_method|undef|undef_method|remove_method|prepend|source_location|__method__|caller|caller_locations|backtrace|refine|using|TracePoint|set_trace_func|ObjectSpace|const_missing|remove_const|const_set|instance_eval|class_eval|class_exec|module_exec|eval|binding|BasicObject|Ractor|Marshal|Delegator|SimpleDelegator|DelegateClass|full_message|detailed_message)(?!\w)/n
+    # Ruby が値に暗黙に問い合わせる変換の名前
+    CONVERSIONS = %i[to_ary to_a to_str to_hash to_proc to_int to_io to_path to_open to_sym to_regexp coerce exception deconstruct deconstruct_keys to_i to_f to_r to_c each call begin end].freeze
+    # 足した def に名前を付けられる演算子。値は引数の数
+    OPERATORS = { :+ => 1, :- => 1, :* => 1, :/ => 1, :% => 1, :** => 1, :<< => 1, :>> => 1, :& => 1, :| => 1, :^ => 1, :< => 1, :> => 1, :<= => 1, :>= => 1, :[]= => 2, :-@ => 0, :+@ => 0, :~ => 0 }.freeze
+    OBJECT = (Object.public_instance_methods - %i[pretty_print pretty_print_cycle pretty_print_inspect pretty_print_instance_variables to_json to_yaml]).freeze
+    KERNEL = Object.private_instance_methods.freeze
+
+    # method_missing か respond_to_missing? を持つクラス・モジュール
+    Owner = Struct.new(:name, :singleton, :missing, :answer)
+    # 1行にした def。node は line を読んだもの、key は名前を受け取る引数
+    Line = Struct.new(:text, :node, :key)
+
+    private
+
+    def plan
+      defs = @nodes.grep(Prism::DefNode)
+      own = defs.select { %i[method_missing respond_to_missing?].include?(_1.name) }
+      return if own.empty? || code.match?(LISTS) || error_parts_read?
+      raise GiveUp if defs.any? { %i[method_added singleton_method_added respond_to? send __send__ public_send].include?(_1.name) } || helpers_redefined?
+
+      @owners = owners(own)
+      @names = names
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method_missing respond_to_missing?].include?(n.name) || (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[method_missing respond_to_missing?].include?(n.unescaped) }
+
+      conversions
+      @asked = {}
+      questions
+      @owners.each { |o| write(o) }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    def helpers_redefined? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[raise is_a? class].include?(d.name) }
+
+    def owners(own)
+      found = {}
+      own.each do |d|
+        c = @parent[@parent[d]]
+        single = d.receiver.is_a?(Prism::SelfNode)
+        if c.is_a?(Prism::SingletonClassNode) && c.expression.is_a?(Prism::SelfNode)
+          single = true
+          c = @parent[@parent[c]]
+        end
+        raise GiveUp unless space?(c) && top?(c) && (spaces[c.name] || []).include?(c) && (d.receiver.nil? || d.receiver.is_a?(Prism::SelfNode)) && !CORE_NAMES.include?(c.name)
+
+        o = found[[c.name, single]] ||= Owner.new(c.name, single)
+        slot = d.name == :method_missing ? :missing : :answer
+        raise GiveUp if o[slot]
+
+        o[slot] = d
+      end
+      found.values
+    end
+
+    # --- 名前 ---
+
+    # 名前 k のクラス・モジュールから上の、このファイルのもの（近い順）。singleton は、クラスの関数を探す順
+    def chain(k, singleton)
+      spaces[k].nil? ? [] : [k, *ups(k)].uniq.select { spaces[_1] && (!singleton || spaces[_1][0].is_a?(Prism::ClassNode) || _1 == k) }
+    end
+
+    def member_names(k, singleton)
+      (@members ||= {})[[k, singleton]] ||= (spaces[k] || []).flat_map { |c| descendants(c) }.flat_map do |s|
+        next [] unless inside(s) == k
+
+        single = s.is_a?(Prism::DefNode) && !s.receiver.nil? || enclosing(s, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::SingletonClassNode)
+        next [] unless single == singleton
+
+        case s
+        when Prism::DefNode then [s.name]
+        when Prism::AliasMethodNode then [s.new_name.unescaped.to_sym]
+        when Prism::CallNode
+          as = s.receiver.nil? ? arguments(s).select { _1.respond_to?(:unescaped) }.map { _1.unescaped.to_sym } : []
+          { attr_reader: as, attr_accessor: as + as.map { :"#{_1}=" }, attr_writer: as.map { :"#{_1}=" }, alias_method: as.first(1), private: [], public: [] }[s.name] || []
+        else []
+        end
+      end
+    end
+
+    def inside(s) = enclosing(s, Prism::ClassNode, Prism::ModuleNode)&.name
+
+    # o を継承か include するクラス（o を含む）
+    def family(o) = (@family ||= {})[[o.name, o.singleton]] ||= spaces.keys.select { |k| chain(k, o.singleton).include?(o.name) }
+
+    # o の method_missing より前に見つかる、本物のメソッドの名前
+    def real(o)
+      (@real ||= {})[[o.name, o.singleton]] ||= begin
+        tops = family(o).map do |k|
+          above = chain(k, o.singleton).drop_while { _1 != o.name }
+          names = above.flat_map { member_names(_1, o.singleton) }
+          up = spaces[k][0].is_a?(Prism::ClassNode) && [k, *ups(k)].filter_map { spaces[_1]&.map { |c| c.respond_to?(:superclass) ? c.superclass : nil }&.compact&.first }.map(&:name).find { spaces[_1].nil? }
+          names += up ? (raise(GiveUp) unless CORE_NAMES.include?(up) && Object.const_defined?(up) && Object.const_get(up).is_a?(Class); o.singleton ? Object.const_get(up).methods : Object.const_get(up).public_instance_methods) : []
+          ups(k).each { |m| names += Object.const_get(m).public_instance_methods if spaces[m].nil? && CORE_NAMES.include?(m) && Object.const_get(m).instance_of?(Module) }
+          names.uniq - %i[method_missing respond_to_missing?]
+        end
+        @loose = (@loose || []) | (tops.reduce(:|) - tops.reduce(:&))
+        tops.reduce(:|) | OBJECT | (o.singleton ? (spaces[o.name][0].is_a?(Prism::ClassNode) ? Class : Module).public_instance_methods : [])
+      end
+    end
+
+    # 値がどこに来うるか。super にしか行かない名前も、method_missing に行くものとして数える
+    def flow(owners, asks)
+      hidden = Hash.new { |h, m| h[m] = owners.any? { |o| !real(o).include?(m) } }
+      MissingFlow.new(@nodes, @parent, family: owners.reject(&:singleton).flat_map { family(_1) }.uniq, singles: owners.select(&:singleton).flat_map { family(_1) }.uniq, stub: hidden, asks:)
+    end
+
+    def missing_flow = @missing_flow ||= flow(@owners, true)
+
+    # 受け手 r が method_missing を持つものでありうるか
+    def may_miss?(r) = r.nil? || missing_flow.bits(r) & MissingFlow::OWN != 0
+
+    # method_missing を持つものへの、受け手を書いた呼び出しと、method_missing を持つクラスの中の受け手なしの呼び出しの名前
+    def names
+      seen = []
+      tops = @nodes.select { |d| d.is_a?(Prism::DefNode) && @parent[@parent[d]].equal?(@root) }.map(&:name)
+      sends = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && !names_of(arguments(n).first(1)) }
+      families = @owners.map { family(_1) }.reduce(:|)
+      @nodes.each do |n|
+        case n
+        when Prism::CallNode
+          m = n.name
+          m = names_of(arguments(n).first(1))&.first if %i[send __send__ public_send].include?(m)
+          next if m.nil?
+          next (seen << m if may_miss?(n.receiver)) unless n.receiver.nil? && n.name == m
+          next unless @nodes.any? { |k| space?(k) && families.include?(k.name) && k.location.start_offset <= n.location.start_offset && n.location.end_offset <= k.location.end_offset }
+          # 受け手なしの呼び出しは、トップレベルの def と Kernel のメソッドに先に行く
+          next (@bare ||= []) << m if tops.include?(m) || KERNEL.include?(m)
+
+          (@vcalls ||= []) << m if n.variable_call?
+          seen << m
+        when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then may_miss?(n.receiver) && seen.push(n.read_name, n.write_name)
+        when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then may_miss?(n.receiver) && seen.push(:[], :[]=)
+        when Prism::CallTargetNode then may_miss?(n.receiver) && seen << n.name
+        when Prism::BlockArgumentNode
+          call = @parent[n]
+          seen << n.expression.unescaped.to_sym if n.expression.is_a?(Prism::SymbolNode) && [call.respond_to?(:receiver) ? call.receiver : nil, *(call.arguments&.arguments || [])].compact.any? { missing_flow.bits(_1) != 0 }
+        when Prism::SymbolNode then seen << n.unescaped.to_sym if sends && n.unescaped.match?(/\A[a-z_]\w*[?!=]?\z/)
+        end
+      end
+      seen = seen.uniq
+      hidden = hidden_names
+      raise GiveUp if hidden.any? { |m| seen.include?(m) && explicit?(m) }
+
+      @tops = tops
+      seen
+    end
+
+    def explicit?(m) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+
+    # private・protected にしたメソッドの名前
+    def hidden_names
+      return [] unless code.match?(/\b(?:private|protected|private_class_method)\b/n)
+
+      @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[private protected private_class_method].include?(n.name) && n.receiver.nil? }.flat_map do |n|
+        as = arguments(n)
+        next as.flat_map { |a| a.is_a?(Prism::DefNode) ? [a.name] : a.respond_to?(:unescaped) ? [a.unescaped.to_sym] : descendants(a).select { _1.respond_to?(:unescaped) }.map { |x| x.unescaped.to_sym } } if as.any?
+
+        after = @parent[n].body.drop_while { !_1.equal?(n) }.drop(1).take_while { |s| !(s.is_a?(Prism::CallNode) && s.name == :public && s.arguments.nil?) }
+        after.flat_map { |s| s.is_a?(Prism::DefNode) ? [s.name] : s.is_a?(Prism::CallNode) ? arguments(s).select { _1.respond_to?(:unescaped) }.map { _1.unescaped.to_sym } : [] }
+      end
+    end
+
+    # o に足す def の名前
+    def stubs(o)
+      return [] if o.missing.nil?
+
+      (@stubs ||= {})[[o.name, o.singleton]] ||= begin
+        out = @names - real(o)
+        raise GiveUp if out.any? { |m| @loose.include?(m) || (@bare || []).include?(m) && explicit?(m) }
+
+        out.select { |m| m.match?(/\A[a-z_A-Z]\w*[?!=]?\z/) || OPERATORS.key?(m) || m == :[] }
+      end
+    end
+
+    def parent_owner(o, slot)
+      ks = family(o).map { |k| chain(k, o.singleton).drop_while { _1 != o.name }.drop(1).find { |u| @owners.any? { |x| x.name == u && x.singleton == o.singleton && x[slot] } } }.uniq
+      raise GiveUp if ks.size > 1
+
+      ks[0] && @owners.find { |x| x.name == ks[0] && x.singleton == o.singleton }
+    end
+
+    # --- 暗黙の変換 ---
+
+    # `puts x`・`*x`・`a, b = x` などは、method_missing に to_ary・to_a を尋ねる。super に行くと決まっていれば、ないのと同じ
+    def conversions
+      open = @owners.select { |o| o.missing && CONVERSIONS.any? { |m| !quiet_conversion?(o, m) } }
+      asks = @owners.any? { |o| o.answer && Settled.new(line(o.answer), :to_str).falsy? != true }
+      # respond_to_missing? だけを持つクラスは、尋ねられても false か、名前のない変換を呼ぶだけ
+      return if open.empty? && !asks
+
+      open = @owners if open.empty?
+      raise GiveUp if (n = flow(open, asks).converted) && (!ENV["SHOWC"] || warn("conv #{n.location.start_line}: #{n.slice[0, 60]} in #{@parent[n].class}") || true)
+    end
+
+    def quiet_conversion?(o, m)
+      return true if denied?(o, m)
+
+      Settled.new(line(o.missing), m).up? && ((up = parent_owner(o, :missing)).nil? || quiet_conversion?(up, m))
+    end
+
+    # respond_to_missing? が、名前 m に false を返すと決まっているか
+    def denied?(o, m)
+      up = parent_owner(o, :answer)
+      return !up.nil? && denied?(up, m) if o.answer.nil?
+
+      s = Settled.new(line(o.answer), m)
+      s.falsy? && (!s.up? || up.nil? || denied?(up, m))
+    end
+
+    # 名前を1つに決めたときに、本体がどうなるかを文面から決める。決まらなければ nil
+    class Settled
+      UP = Object.new.freeze
+      def initialize(line, name)
+        @key = line.key
+        @name = name
+        @result = catch(:unknown) { run(line.node.body) }
+      end
+
+      def up? = @result.equal?(UP)
+
+      # false・nil か、（上に respond_to_missing? がないときの）super
+      def falsy? = up? || @result == [false] || @result == [nil]
+
+      private
+
+      # 値は [v]、super は UP、決まらなければ throw
+      def run(n)
+        case n
+        when nil, Prism::NilNode then [nil]
+        when Prism::StatementsNode
+          n.body[0..-2].each do |s|
+            return run(s.arguments&.arguments&.first) if s.is_a?(Prism::ReturnNode)
+
+            if (s.is_a?(Prism::IfNode) || s.is_a?(Prism::UnlessNode)) && (s.is_a?(Prism::IfNode) ? s.subsequent : s.else_clause).nil?
+              taken = truth(s.predicate) ^ s.is_a?(Prism::UnlessNode)
+              next unless taken
+
+              return run(s.statements.body[0].arguments&.arguments&.first) if s.statements&.body&.first.is_a?(Prism::ReturnNode)
+            end
+            throw :unknown
+          end
+          run(n.body.last)
+        when Prism::ParenthesesNode then run(n.body)
+        when Prism::ReturnNode then run(n.arguments&.arguments&.first)
+        when Prism::SuperNode, Prism::ForwardingSuperNode then UP
+        when Prism::TrueNode then [true]
+        when Prism::FalseNode then [false]
+        when Prism::SymbolNode then [n.unescaped.to_sym]
+        when Prism::StringNode then [n.unescaped]
+        when Prism::RegularExpressionNode then n.closing == "/" ? [Regexp.new(n.unescaped)] : throw(:unknown)
+        when Prism::LocalVariableReadNode then n.name == @key ? [@name] : throw(:unknown)
+        when Prism::ArrayNode then [n.elements.map { plain(_1) }]
+        when Prism::IfNode then truth(n.predicate) ? run(n.statements) : run(n.subsequent)
+        when Prism::UnlessNode then truth(n.predicate) ? run(n.else_clause) : run(n.statements)
+        when Prism::ElseNode then run(n.statements)
+        when Prism::CaseNode
+          v = plain(n.predicate || throw(:unknown))
+          w = n.conditions.find { |c| c.conditions.any? { |x| plain(x) === v } }
+          run(w ? w.statements : n.else_clause)
+        when Prism::AndNode then truth(n.left) ? run(n.right) : [false]
+        when Prism::OrNode then (v = run(n.left)).equal?(UP) ? throw(:unknown) : v[0] ? v : run(n.right)
+        when Prism::CallNode then [call(n)]
+        else throw :unknown
+        end
+      end
+
+      def plain(n) = (v = run(n)).equal?(UP) ? throw(:unknown) : v[0]
+      def truth(n) = plain(n) ? true : false
+
+      def call(n)
+        throw :unknown if n.block || n.safe_navigation? || n.receiver.nil?
+        r = plain(n.receiver)
+        as = (n.arguments&.arguments || []).map { plain(_1) }
+        ok = case r
+             when Symbol then %i[== != to_s name to_sym start_with? end_with? =~ match? id2name length size].include?(n.name)
+             when String then %i[== != to_s to_sym start_with? end_with? include? =~ match? length size].include?(n.name)
+             when Array then %i[include? member?].include?(n.name)
+             when Regexp then %i[match? =~ ===].include?(n.name)
+             when true, false, nil then %i[! nil?].include?(n.name)
+             when Integer then %i[== != > < >= <=].include?(n.name)
+             end
+        throw :unknown unless ok
+        r.public_send(n.name, *as)
+      rescue ArgumentError, TypeError
+        throw :unknown
+      end
+    end
+
+    # --- respond_to? ---
+
+    def questions
+      asks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to? }
+      by_name = asks.group_by { |n| names_of(arguments(n).first(1))&.first }
+      by_name.each do |m, ns|
+        # 名前が値で決まるもの。respond_to_missing? の中のものは、名前を決めてから読む
+        next if m.nil?
+
+        ns.each { |n| question(n, m) unless enclosing(n, Prism::DefNode).then { |d| d && @owners.any? { |o| o.missing.equal?(d) || o.answer.equal?(d) } } }
+      end
+    end
+
+    def question(n, m)
+      return unless may_miss?(n.receiver)
+      raise GiveUp if n.safe_navigation? || arguments(n).size > 2
+
+      concerned = @owners.reject { |o| real(o).include?(m) && !@loose.include?(m) }
+      concerned = concerned.select { |o| o.answer || stubs(o).include?(m) || parent_owner(o, :answer) }
+      # 上のクラスと同じ def に尋ねるもの
+      concerned = concerned.reject { |o| concerned.any? { |x| !x.equal?(o) && x.answer && x.singleton == o.singleton && family(x).include?(o.name) } }
+      return if concerned.empty?
+
+      raise GiveUp if concerned.any? { |o| (family(o) - [o.name]).any? { |k| member_names(k, o.singleton).include?(m) } }
+
+      # 子孫のクラスから順に尋ねる
+      concerned = concerned.sort_by { |o| family(o).size }
+      t = temp
+      tests = concerned.map do |o|
+        who = o.singleton ? "#{t}.equal?(#{o.name})" : "#{t}.is_a?(#{o.name})"
+        raise GiveUp if o.singleton && family(o).size > 1
+
+        a = o.answer ? o : parent_owner(o, :answer)
+        @asked[a] = (@asked[a] || []) | [m] if a
+        "#{who} ? #{a ? "(#{t}.#{answer_name(m)} ? true : false)" : "false"} : "
+      end
+      rest = arguments(n).size == 1 ? "" : ", #{text(arguments(n)[1])}"
+      @edits[n] = -> { "((#{t} = #{n.receiver ? text(n.receiver) : "self"}); #{tests.join}#{t}.respond_to?(:#{m}#{rest}))" }
+    end
+
+    def answer_name(m) = "#{PREFIX}answers_#{m.to_s.sub(/[?!=]\z/) { |x| { "?" => "_p", "!" => "_b", "=" => "_w" }[x] }}"
+
+    # --- 足す def ---
+
+    def write(o)
+      ms = stubs(o)
+      if o.missing
+        defs = ms.map { |m| stub(o, m).b }.join("; ".b)
+        @edits[o.missing] = -> { defs + blank(o.missing) }
+      end
+      return unless o.answer
+
+      # 上のクラスの respond_to_missing? に尋ねるもの
+      asked = @owners.select { |x| x.singleton == o.singleton && x.answer && (x.equal?(o) || family(o).include?(x.name)) }.flat_map { @asked[_1] || [] }.uniq
+      answers = asked.map { |m| answer(o, m).b }.join("; ".b)
+      @edits[o.answer] = -> { answers + blank(o.answer) }
+    end
+
+    def line(d)
+      (@lines ||= {}.compare_by_identity)[d] ||= begin
+        t = one_line(d) || raise(GiveUp)
+        node = Prism.parse(t.dup.force_encoding(@enc)).value.statements.body[0]
+        ps = node.parameters
+        key = ps && (ps.requireds[0] || ps.optionals[0])
+        raise GiveUp if key && !key.respond_to?(:name)
+        raise GiveUp if key.nil? && ps&.rest.nil? && !ps&.keyword_rest.is_a?(Prism::ForwardingParameterNode)
+
+        inner = descendants(node.body || node)
+        raise GiveUp if inner.any? { |n| n.is_a?(Prism::DefNode) && !n.equal?(node) || n.class.name.match?(/::LocalVariable(?!Read)/) && key && n.name == key.name || (n.is_a?(Prism::CallNode) && n.name == :binding) }
+
+        Line.new(t, node, key&.name)
+      end
+    end
+
+    # メソッド m のときの本体。名前の引数は `:m` に、`super` は up が返す文面にする
+    def body(l, m, up)
+      b = l.node.body
+      return "nil" if b.nil?
+
+      from = b.location.start_offset
+      out = l.text.byteslice(from, b.location.length)
+      nodes = descendants(b)
+      parents = {}.compare_by_identity
+      nodes.each { |n| n.compact_child_nodes.each { |c| parents[c] = n } }
+      nodes.filter_map do |n|
+        if n.is_a?(Prism::LocalVariableReadNode) && n.name == l.key
+          up_node = parents[n]
+          up_node = parents[up_node] while up_node && !(up_node.is_a?(Prism::SuperNode))
+          next if up_node
+          raise GiveUp if parents[n].is_a?(Prism::ImplicitNode)
+
+          [n, ":#{symbol(m)}"]
+        elsif n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) then [n, up.(n)]
+        end
+      end.sort_by { |n, _| -n.location.start_offset }.each { |n, t| out[n.location.start_offset - from, n.location.length] = t.b }
+      out
+    end
+
+    def symbol(m) = m.match?(/\A[a-zA-Z_]\w*[?!=]?\z/) ? m.to_s : raise(GiveUp)
+
+    def stub(o, m)
+      l = line(o.missing)
+      parent = parent_owner(o, :missing)
+      parent = nil if parent && !stubs(parent).include?(m) && raise(GiveUp)
+      up = lambda do |n|
+        next forwarded(l, n) if parent
+        raise GiveUp if (@vcalls || []).include?(m) || @tops.include?(m) || KERNEL.include?(m)
+
+        who = o.singleton ? "#{spaces[o.name][0].is_a?(Prism::ClassNode) ? "class" : "module"} \#{#{shown("self.name")}}" : "an instance of \#{#{shown("self.class")}}"
+        "raise(NoMethodError, \"undefined method '#{m}' for #{who}\")"
+      end
+      settled = Settled.new(l, m)
+      head, pre = head(l, m)
+      # super にしか行かないとわかる名前
+      return "def #{"self." if o.missing.receiver}#{m}(*); #{up.(l.node)}; end" if settled.up? && parent.nil? && head.match?(/\A\((?:.*, )?\*/)
+      "def #{"self." if o.missing.receiver}#{m}#{head}; #{pre}#{body(l, m, up)}; end"
+    end
+
+    # 上のクラスの method_missing に行く super は、上のクラスの同じ名前の def に行く
+    def forwarded(l, n)
+      return "super" if n.is_a?(Prism::ForwardingSuperNode) && n.block.nil?
+      raise GiveUp unless n.is_a?(Prism::SuperNode)
+
+      as = n.arguments&.arguments || []
+      raise GiveUp unless as[0].is_a?(Prism::LocalVariableReadNode) && as[0].name == l.key
+
+      rest = as.drop(1).map(&:slice)
+      rest << n.block.slice if n.block.is_a?(Prism::BlockArgumentNode)
+      raise GiveUp if n.block.is_a?(Prism::BlockNode)
+
+      "super(#{rest.join(", ")})"
+    end
+
+    # 名前の後ろの引数の並びと、本体の前に置く文
+    def head(l, m)
+      ps = l.node.parameters
+      forward = ps.keyword_rest.is_a?(Prism::ForwardingParameterNode)
+      rest = ps.rest&.respond_to?(:name) ? ps.rest.name : nil
+      if m.end_with?("=") && m.match?(/\w=\z/) || OPERATORS.key?(m) || m == :[]
+        return fixed(ps, rest, m, forward)
+      end
+      raise GiveUp unless ps.rest || forward || arity_ok?(ps, m)
+
+      if l.key
+        list = ps.compact_child_nodes.drop(1).map(&:slice).join(", ")
+        return ["(#{list})", ""]
+      end
+      return ["(#{ps.slice})", ""] if rest.nil?
+
+      ["(#{ps.slice})", "#{rest} = [:#{symbol(m)}, *#{rest}]; "]
+    end
+
+    def fixed(ps, rest, m, forward)
+      raise GiveUp if forward
+
+      size = OPERATORS[m] || (m == :[] ? index_size : 1)
+      others = (ps.requireds + ps.optionals).drop(ps.requireds.empty? && ps.optionals.empty? ? 0 : 1)
+      vs = Array.new(size) { |i| others[i] ? others[i].name.to_s : "#{PREFIX}a#{i}" }
+      raise GiveUp if others.size > size || ps.requireds.size + ps.optionals.size - 1 < size && ps.rest.nil?
+
+      pre = +""
+      pre << "#{rest} = [#{[*(ps.requireds.empty? && ps.optionals.empty? ? [":#{symbol(m)}"] : []), *vs.drop(others.size)].join(", ")}]; " if rest
+      pre << "#{ps.block.name} = nil; " if ps.block&.name
+      [size.zero? ? "" : "(#{vs.join(", ")})", pre]
+    end
+
+    # `x[…]` の引数の数
+    def index_size
+      sizes = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :[] && n.receiver }.map { arguments(_1).size }.uniq
+      sizes.size == 1 ? sizes[0] : raise(GiveUp)
+    end
+
+    # 引数の数が合わないときの ArgumentError は、数が1つずれる
+    def arity_ok?(ps, m)
+      low = ps.requireds.size - 1
+      high = low + ps.optionals.size
+      @nodes.all? { |n| !n.is_a?(Prism::CallNode) || n.name != m || (arguments(n).none? { _1.is_a?(Prism::SplatNode) || _1.is_a?(Prism::KeywordHashNode) } && arguments(n).size.between?(low, high)) }
+    end
+
+    def answer(o, m)
+      l = line(o.answer)
+      ps = l.node.parameters
+      parent = parent_owner(o, :answer)
+      raise GiveUp if l.key.nil? && !(ps.rest && ps.rest.name.nil?)
+
+      flag = ps && (ps.requireds + ps.optionals)[1]
+      pre = flag && descendants(l.node.body || l.node).any? { |n| n.is_a?(Prism::LocalVariableReadNode) && n.name == flag.name } ? "#{flag.name} = false; " : ""
+      up = ->(_n) { parent ? "super()" : "false" }
+      "def #{"self." if o.answer.receiver}#{answer_name(m)}; #{pre}#{body(l, m, up)}; end"
+    end
+  end
+end
