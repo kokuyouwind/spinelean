@@ -76,9 +76,15 @@ module SourceRewrite
     end
 
     # 名前が name のメソッドを、main でない self で呼びうるか
-    def calls_from_object?(n, name)
+    def calls_from_object?(n, name, through = [name])
       case n
-      when Prism::CallNode then n.name == name && (!n.receiver.nil? || !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?)
+      when Prism::CallNode
+        return false unless n.name == name
+        return true if n.receiver || enclosing(n, Prism::ClassNode, Prism::ModuleNode)
+
+        # ほかのトップレベルの def の中なら、self はそれを呼んだものの self
+        d = enclosing(n, Prism::DefNode)
+        !d.nil? && !through.include?(d.name) && @nodes.any? { |x| calls_from_object?(x, d.name, [*through, d.name]) }
       when Prism::SymbolNode, Prism::StringNode then n.unescaped.b == name.to_s.b
       when Prism::AliasMethodNode then n.old_name.slice.delete_prefix(":") == name.to_s
       end
@@ -425,8 +431,12 @@ module SourceRewrite
     # 組み込みのメソッドを呼ぶ super
     def root_text(s, d, args)
       as = s.is_a?(Prism::SuperNode) ? (s.arguments&.arguments || []).map { text(_1) } : passed_on(d)
+      reads = s.is_a?(Prism::ForwardingSuperNode) || (s.arguments&.arguments || []).all? { read_only?(_1) || (_1.is_a?(Prism::SplatNode) && read_only?(_1.expression)) }
+      # 引数は1度だけ求める
+      return "((#{t = temp} = [#{args}]).empty? ? nil : raise(ArgumentError, \"wrong number of arguments (given \#{#{t}.size}, expected 0)\"))" if d.name == :initialize && !reads
+
       out = ROOT.fetch(d.name).call(as)
-      return "(#{out})" if s.is_a?(Prism::ForwardingSuperNode) || (s.arguments&.arguments || []).all? { read_only?(_1) || (_1.is_a?(Prism::SplatNode) && read_only?(_1.expression)) } || out.include?("equal?")
+      return "(#{out})" if reads || out.include?("equal?")
 
       "([#{args}]; #{out})"
     end

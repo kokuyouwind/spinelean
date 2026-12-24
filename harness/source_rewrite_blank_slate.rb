@@ -37,7 +37,7 @@ module SourceRewrite
       @guards = {}
       @blanks.each_value { |c| edit_class(c) }
       @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) }
-      @nodes.each { |n| symbol(n) if n.is_a?(Prism::SymbolNode) }
+      @nodes.each { |n| symbol(n) if n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) }
       # 見張りがクラスの定義より前に呼ばれうるときは、クラスも先に作る
       prepend_definitions { "#{@blanks.select { early? }.map { |k, c| "class #{k}#{" < #{up_name(c)}" if @blanks.key?(up_name(c))}; #{added(c)}; end; " }.join}#{@guards.values.join("; ")};" } unless @guards.empty?
     rescue GiveUp
@@ -88,6 +88,8 @@ module SourceRewrite
       case n
       when Prism::DefinedNode then descendants(n).any?(Prism::CallNode)
       when Prism::CallNode then n.receiver.nil? && %i[include extend].include?(n.name) && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?
+      # `when v` は `v === x` を呼ぶ
+      when Prism::WhenNode then n.conditions.any? { |c| !fixed_value?(c) && !named_class?(c) && !c.is_a?(Prism::RangeNode) && !c.is_a?(Prism::RegularExpressionNode) }
       when Prism::ConstantReadNode then @blanks.key?(n.name) && n.location.start_offset < @blanks[n.name].location.start_offset && enclosing(n, Prism::DefNode).nil?
       end
     end
@@ -172,7 +174,7 @@ module SourceRewrite
     def call(n)
       return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::ClassNode)&.then { @blanks.key?(_1.name) }
       return unless OBJECT.include?(n.name) || @tops.include?(n.name) || Object.private_method_defined?(n.name)
-      return if constant?(n.receiver) || n.receiver.is_a?(Prism::ConstantPathNode) || (n.receiver.is_a?(Prism::ConstantReadNode) && class_name?(n.receiver.name))
+      return if constant?(n.receiver) || named_class?(n.receiver)
       # NoMethodError を投げる定義を足した
       return if IMPLICIT.include?(n.name) && n.arguments.nil? && n.block.nil?
 
@@ -190,11 +192,18 @@ module SourceRewrite
     end
 
     # 組み込みのクラスか、このファイルのクラス・モジュールの名前か
+    def named_class?(n) = (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && class_name?(n.name) && !value_name?(n.name)
+
+    # クラスやモジュールのほかの値を入れた定数の名前か。同じ名前が、別の場所ではクラスのこともある
+    def value_name?(name) = @nodes.any? { |c| c.is_a?(Prism::ConstantWriteNode) && c.name == name && !maker?(c.value) }
+
+    def maker?(v) = v.is_a?(Prism::CallNode) && v.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data Class Module].include?(v.receiver.name)
+
     def class_name?(name)
       CORE_NAMES.include?(name) || @nodes.any? do |c|
         next false unless c.respond_to?(:name) && c.name == name
 
-        c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || (c.is_a?(Prism::ConstantWriteNode) && c.value.is_a?(Prism::CallNode) && c.value.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data Class Module].include?(c.value.receiver.name))
+        c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || (c.is_a?(Prism::ConstantWriteNode) && maker?(c.value))
       end
     end
 
