@@ -113,7 +113,7 @@ def Struct__sr_base.«__sr_inspect» : MethodDef where
 def Struct__sr_base.«__sr_fields» : MethodDef where
   name := "__sr_fields"
   params := []
-  body := (.seq (.assign "s" (.send .self "__sr_title" [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.send .self "__sr_names" []) "size" [])) (.seq (.assign "s" (.binop .add (.var "s") (.ite (.binop .gt (.var "i") (.int 0)) (.str ", ") (.str " ")))) (.seq (.assign "s" (.send (.binop .add (.var "s") (.binop .add (.binop .add (.send (.send .self "__sr_labels" []) "[]" [(.var "i")]) (.str "=")) (.send (.send .self "__sr_get" [(.var "i")]) "inspect" []))) "%str_new" [])) (.assign "i" (.binop .add (.var "i") (.int 1)))))) (.send (.binop .add (.var "s") (.str ">")) "%str_new" []))))
+  body := (.seq (.assign "s" (.send .self "__sr_title" [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.send .self "__sr_names" []) "size" [])) (.seq (.assign "s" (.binop .add (.var "s") (.ite (.binop .gt (.var "i") (.int 0)) (.str ", ") (.str " ")))) (.seq (.assign "t" (.send (.send .self "__sr_get" [(.var "i")]) "inspect" [])) (.seq (.ite (.isA (.var "t") "String") .nil (.send .nil "%oom:inspect that does not return a String" [])) (.seq (.assign "s" (.send (.binop .add (.var "s") (.binop .add (.binop .add (.send (.send .self "__sr_labels" []) "[]" [(.var "i")]) (.str "=")) (.var "t"))) "%str_new" [])) (.assign "i" (.binop .add (.var "i") (.int 1)))))))) (.send (.binop .add (.var "s") (.str ">")) "%str_new" []))))
 
 /-- `class Struct__sr_base` -/
 def «Struct__sr_base» : ClassDef where
@@ -433,7 +433,13 @@ def Struct__sr_base.«__sr_fields» (call : Callee) : RubyM Value := do
   let _ ← assign "i" (← lit 0)
   let _ ← whileM (do binop .lt (← var "i") (← dispatch call (← dispatch call (← selfVal) "__sr_names" []) "size" [])) (do
     let _ ← assign "s" (← binop .add (← var "s") (← (if (← binop .gt (← var "i") (← lit 0)).truthy then (do strLit ", ") else (do strLit " "))))
-    let _ ← assign "s" (← dispatch call (← binop .add (← var "s") (← binop .add (← binop .add (← dispatch call (← dispatch call (← selfVal) "__sr_labels" []) "[]" [← var "i"]) (← strLit "=")) (← dispatch call (← dispatch call (← selfVal) "__sr_get" [← var "i"]) "inspect" []))) "%str_new" [])
+    let _ ← assign "t" (← dispatch call (← dispatch call (← selfVal) "__sr_get" [← var "i"]) "inspect" [])
+    let _ ← if (← isAM "String" (← var "t")).truthy then (do
+        pure .nil
+      ) else (do
+        dispatch call .nil "%oom:inspect that does not return a String" []
+      )
+    let _ ← assign "s" (← dispatch call (← binop .add (← var "s") (← binop .add (← binop .add (← dispatch call (← dispatch call (← selfVal) "__sr_labels" []) "[]" [← var "i"]) (← strLit "=")) (← var "t"))) "%str_new" [])
     assign "i" (← binop .add (← var "i") (← lit 1))
   )
   dispatch call (← binop .add (← var "s") (← strLit ">")) "%str_new" []

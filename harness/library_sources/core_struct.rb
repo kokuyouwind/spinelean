@@ -95,7 +95,9 @@ class Struct__sr_base
     raise TypeError, "wrong argument type #{ks.class} (expected Array or nil)" unless ks.is_a?(Array)
     return h if ks.size > __sr_names.size
     ks.each do |k|
-      at = k.is_a?(Symbol) ? __sr_slot(k) : nil
+      at = k.is_a?(Integer) && k < __sr_names.size && k >= -__sr_names.size ? k % __sr_names.size : nil
+      at = __sr_slot(k.to_sym) if k.is_a?(Symbol) || k.is_a?(String)
+      __sr_out_of_model("deconstruct_keys with a key that is not a number or a name") unless k.is_a?(Integer) || k.is_a?(Symbol) || k.is_a?(String)
       return h if at.nil?
       h[k] = __sr_get(at)
     end
@@ -109,9 +111,10 @@ class Struct__sr_base
   end
   def dig(k, *ks)
     n = __sr_names.size
+    return nil if (k.is_a?(Symbol) || k.is_a?(String)) && __sr_slot(k.to_sym).nil?
     v = k.is_a?(Integer) && (k >= n || k < -n) ? nil : __sr_get(__sr_index(k))
     return v if ks.empty? || v.nil?
-    raise TypeError, "#{v.class} does not have #dig method" if v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v == true || v == false
+    raise TypeError, "#{v.class} does not have #dig method" if v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v.is_a?(Range) || v.is_a?(Proc) || v == true || v == false
     __sr_out_of_model("dig of a Struct with more than three keys") if ks.size > 2
     ks.size == 1 ? v.dig(ks[0]) : v.dig(ks[0], ks[1])
   end
@@ -144,7 +147,9 @@ class Struct__sr_base
     i = 0
     while i < __sr_names.size
       s += i > 0 ? ", " : " "
-      s += __sr_labels[i] + "=" + __sr_get(i).inspect
+      t = __sr_get(i).inspect
+      __sr_out_of_model("inspect that does not return a String") unless t.is_a?(String)
+      s += __sr_labels[i] + "=" + t
       i += 1
     end
     s + ">"

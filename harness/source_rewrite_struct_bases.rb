@@ -16,11 +16,11 @@ module SourceRewrite
 
     BASE = "Struct#{PREFIX}base"
     # メソッドや変数の一覧、上のクラスを見るもの、フック、写すもの
-    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables?|instance_variable_\w+|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|keyword_init\?|source_location|initialize_copy|subclasses)(?!\w)/n
+    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables?|instance_variable_\w+|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|keyword_init\?|source_location|initialize_copy|subclasses|public_method|JSON|respond_to_missing\?)(?!\w)/n
     # ファイルに名前がなくても、意味論や、足した定義が呼ぶもの
     IMPLICIT = %i[include initialize each inspect __sr_names __sr_labels __sr_slot __sr_all __sr_get __sr_put __sr_fill].freeze
     # 自分では定義できないメンバーの名前
-    REFUSED = %w[class equal? object_id instance_of? is_a? kind_of? nil? initialize hash eql? frozen? respond_to? send __send__ __id__ method raise block_given?].freeze
+    REFUSED = %w[each class equal? object_id instance_of? is_a? kind_of? nil? initialize hash eql? frozen? respond_to? send __send__ __id__ method raise block_given?].freeze
     # each を定義し直したときのメソッド。Enumerable のものと違い、Struct の to_a・select・filter は each を呼ばない
     OWN_EACH = { to_a: "def to_a = #{PREFIX}all", **%i[select filter].to_h { |m| [m, "def #{m}; #{PREFIX}out_of_model(\"#{m} without a block on a Struct\") unless block_given?; r = []; #{PREFIX}all.each { |v| r << v if yield v }; r; end"] } }.freeze
     KEYWORDS = {
@@ -39,7 +39,7 @@ module SourceRewrite
       news = @nodes.select { |n| struct_new?(n) }
       return if news.empty? && @families.empty?
       # pp は長い値を折り返し、自分で定義した inspect を使わない
-      raise GiveUp if code.match?(/\b(?:display|pp|pretty_inspect)\b|\?=[\s(]/n) || code.match?(HIDDEN) || @nodes.any? { |n| opened?(n) || (n.is_a?(Prism::DefNode) && HOOKS.include?(n.name)) }
+      raise GiveUp if code.match?(/\b(?:display|pp|pretty_inspect)\b|\?=[\s("']/n) || code.match?(HIDDEN) || @nodes.any? { |n| opened?(n) || (n.is_a?(Prism::DefNode) && (HOOKS + %i[respond_to?]).include?(n.name)) || unseen?(n) }
 
       @news = news
       @keyed = false
@@ -53,6 +53,28 @@ module SourceRewrite
       base = source
       prepend_definitions { "#{[*("$#{PREFIX}showing = []" if cyclic?), base, *@helpers.values].join("; ")};" }
     end
+
+    # この書き換えだけでは、呼ばれるメソッドや引数が決まらない書き方
+    def unseen?(n)
+      case n
+      when Prism::AliasMethodNode then n.old_name.slice.match?(/\A:?(?:new|\[\])\z/)
+      # 名前が実行時に決まる respond_to? には、足した定義が見える
+      when Prism::CallNode
+        return true if n.name == :respond_to? && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+        return true if n.name == :alias_method && n.arguments&.arguments&.any? { |a| a.respond_to?(:unescaped) && %w[new []].include?(a.unescaped) }
+        # メンバーのメソッドの引数の並び
+        return true if n.name == :method && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) && !member_names.include?(a.unescaped.chomp("=")) }
+        # 名前のないクラスの name は nil
+        return true if n.name == :name && n.receiver && !member_names.include?("name") && !n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.any? { |s| struct_new?(s) && !@parent[s].is_a?(Prism::ConstantWriteNode) && !@parent[s].is_a?(Prism::ClassNode) }
+
+        # メンバーでない同じキーを2度書いたときの、例外の文面の並び
+        n.arguments&.arguments&.last.then { |h| h.is_a?(Prism::KeywordHashNode) && h.elements.filter_map { |e| e.key.unescaped if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && !member_names.include?(e.key.unescaped) }.then { _1.uniq.size != _1.size } }
+      # `P = Data.define(…)` の開き直し
+      when Prism::ClassNode then n.superclass.nil? && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name && w.value.is_a?(Prism::CallNode) && w.value.name == :define }
+      end
+    end
+
+    def member_names = @member_names ||= @nodes.select { |n| struct_new?(n) }.flat_map { |n| n.arguments&.arguments.to_a.grep(Prism::SymbolNode).map(&:unescaped) }
 
     def struct?(c) = (c.is_a?(Prism::ConstantReadNode) && c.name == :Struct) || (c.is_a?(Prism::ConstantPathNode) && c.parent.nil? && c.name == :Struct)
 
@@ -327,7 +349,11 @@ module SourceRewrite
     def class_index(n, as)
       list = text(n.arguments)
       k = temp
-      "((#{k} = (#{text(n.receiver)})).class == Class ? (#{class_values.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{k}.new(#{list}) : #{PREFIX}out_of_model(\"[] of a class value\")) : " \
+      # 後に書いたクラスは、まだない
+      known = class_values.reject { |c| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).nil? && @nodes.none? { |d| (d.is_a?(Prism::ClassNode) || d.is_a?(Prism::ConstantWriteNode)) && full_name(d).end_with?(c.delete_prefix("::")) && d.location.start_offset < n.location.start_offset } }
+      return "#{as.size == 1 ? "#{PREFIX}struct_ref(#{text(n.receiver)}, #{list})" : "#{text(n.receiver)}[#{list}]"}" if known.empty?
+
+      "((#{k} = (#{text(n.receiver)})).class == Class ? (#{known.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{k}.new(#{list}) : #{PREFIX}out_of_model(\"[] of a class value\")) : " \
         "#{as.size == 1 ? "#{PREFIX}struct_ref(#{k}, #{list})" : "#{k}[#{list}]"})"
     end
 
