@@ -75,7 +75,7 @@ __sr_error_of_lack(e).lack                       # e が Shortage なら、中�
 ## 確かめ方と、見つけて直した誤り
 
 - `harness/implicit_method_check.rb`（`make check` の `implicit-method-check`）が、3つの形のランダムなプログラムを、書き換えの前後の CRuby と意味論で比べる。
-  RANDOM_RESULT
+  種を変えた 4,800 本で違い 0 本（3,918 本が意味論まで一致し、残りは読めないか、意味論の対象外）
 - `harness/source_rewrite_check.rb` を Spinel のテスト全部に流す。作っている途中で、例外の書き換えに 15 本、`to_ary` の書き換えに数本の違いが見つかった。
   定義より前に使うクラス、`KeyError` に渡す `receiver:`、開き直した組み込みの例外クラス、`concat` に自分自身を渡す形などで、全部直した
 - テストプログラム: `error_state.rb`・`to_ary_operands.rb`・`reopened_equal.rb`・`withdraw_shortage.rb`
@@ -85,4 +85,15 @@ Spinel との違いを2組見つけ、報告の下書きを作った（`spinel_b
 
 ## 結果
 
-COVERAGE_RESULT
+`harness/coverage.rb spinel`、16,921 本。前後とも、#524 までを含む main の意味論で数えた。
+
+| 分類 | 前 | 後 |
+| --- | ---: | ---: |
+| 一致 | 5247 | 5294 |
+| 不一致 | 0 | 0 |
+| 仕様差 | 10 | 10 |
+| 意味論の対象外 | 2047 | 2056 |
+| 時間切れ（fuel） | 47 | 47 |
+| 読めない | 9570 | 9514 |
+
+一致していたテストで、一致しなくなったものはない。`docs/coverage/spinel.md` は、main の上でまとめて数え直す。
