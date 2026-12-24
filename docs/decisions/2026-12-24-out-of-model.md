@@ -90,4 +90,7 @@ int64 の外の整数リテラルと `rescue` の両方を含むプログラム�
 
 ## 結果
 
-@@RESULT@@
+対象外だった 397 本が CRuby と一致した。新しい不一致は 0 本で、増えた対象外もない。main 全体の本数は docs/coverage/spinel.md にある。
+
+`find` の補題（`builtinEnumTarget_enumrFind`）が通らなかったことから、途中の版の誤りが1つ見つかった。`xs.each_with_index.find(-> { 9 }) { |x, i| … }` の
+ブロックに、値の組ではなく1つ目の値だけを渡していた。`tests/programs/out_of_model_enumerators.rb` に足した。

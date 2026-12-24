@@ -31,3 +31,8 @@ end
   print c
 end
 puts
+# `find` のブロックに、Enumerator が渡す値の組がそのまま届く
+p %w[a b].each_with_index.find(-> { 9 }) { |x, i| i == 1 }
+p %w[a b].each_with_index.find(-> { 9 }) { |x, i| i == 5 }
+p({ a: 1, b: 2 }.each.find(-> { 9 }) { |k, v| v == 2 })
+p [1, 2, 3].each_slice(2).find(-> { 9 }) { |x| x == [3] }

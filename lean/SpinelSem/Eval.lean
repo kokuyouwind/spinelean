@@ -8535,10 +8535,10 @@ def enumFindM (c f : String) : MethodDef :=
   enumMethod c f [cmpA] [enumOptU] (.ite (.var enumU)
     (enumNeedBlockE f (enumFoldE .nil (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumX)) (.brk .nil)) .nil)))
     -- 見つからなければ、nil でない引数の `call` の値（`enum_find` の `rb_funcallv(if_none, id_call, 0, 0)`）
-    (enumNeedBlockE f (.seq (.assign enumF (.bool false))
-      (.seq (.assign enumR (enumFoldE .nil (.ite (.yield [.var enumX])
-        (.seq (.assign enumF (.bool true)) (.seq (.assign enumR (.var enumX)) (.brk .nil))) .nil)))
-        (.ite (.orOp (.var enumF) (.isA (.var cmpA) "NilClass")) (.var enumR) (.send (.var cmpA) "call" []))))))
+    (enumNeedBlockE f (.seq (.assign enumF (.bool false)) (.seq (.assign enumR .nil)
+      (.seq (enumEachE (.ite (.yield [.var enumX])
+        (.seq (.assign enumF (.bool true)) (.seq (.assign enumR (.var enumX)) (.brk .nil))) .nil))
+        (.ite (.orOp (.var enumF) (.isA (.var cmpA) "NilClass")) (.var enumR) (.send (.var cmpA) "call" [])))))))
 
 /-- `first`（名前をつけた。仕様の補題 `enum_first_call` が指す）: 引数がなければ最初の要素で `each` を止める。 -/
 def enumFirstM (c f : String) : MethodDef :=
