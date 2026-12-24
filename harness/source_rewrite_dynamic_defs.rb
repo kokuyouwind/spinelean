@@ -111,6 +111,8 @@ module SourceRewrite
     def classes(path, cs)
       all = @nodes.select { |n| SPACES.include?(n.class) && path(n) == path }
       raise GiveUp if path.size == 1 && CORE_NAMES.include?(path[0])
+      return cs.each { |c| mismatch(c, path) } if cs.all? { |c| mismatch?(c, all[0], path) }
+      raise GiveUp if all.map(&:class).uniq.size > 1
 
       if still?(all[0])
         raise GiveUp if cs.any? { |c| c.is_a?(Prism::ClassNode) && c.superclass }
@@ -118,6 +120,26 @@ module SourceRewrite
       else
         fresh(path, cs, all)
       end
+    end
+
+    # c が、いつも動く前の定義 first（か、クラスでない値を入れた定数）と違う種類か
+    def mismatch?(c, first, path)
+      return true if first.class != c.class && still?(first) && start(first) < start(c)
+
+      writes = @nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == path[0] }
+      path.size == 1 && writes.size == 1 && @parent[@parent[writes[0]]].is_a?(Prism::ProgramNode) && start(writes[0]) < start(c) && constant?(writes[0].value)
+    end
+
+    # 種類の違う `class C` は TypeError になる。message には前の定義の場所が入るので、見せないところだけ
+    def mismatch(c, path)
+      raise GiveUp if code.match?(/\b(?:message|inspect|exception|full_message|detailed_message|cause|p|pp|warn)\b|\$!/n)
+
+      r = c
+      r = @parent[r] until r.nil? || r.is_a?(Prism::RescueModifierNode) || r.is_a?(Prism::DefNode) || r.is_a?(Prism::BeginNode) && r.rescue_clause
+      raise GiveUp if r.nil? || r.is_a?(Prism::DefNode)
+
+      @moved[c] = true
+      @edits[c] = -> { "raise(TypeError, \"#{path[0]} is not a #{c.is_a?(Prism::ClassNode) ? "class" : "module"}\")" }
     end
 
     # 開き直すクラス。中身は def だけで、def の文がそれぞれ番号を変える

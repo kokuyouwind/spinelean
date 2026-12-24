@@ -4230,6 +4230,9 @@ module SpinelAst
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
+    if node.block && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && @private_names.include?(node.name.to_s)
+      raise Unsupported, "call of the private method #{node.name} with a receiver (#{loc(node)})"
+    end
     return block_call(node) if node.block
     # 演算子の `inject(:+)` は、書き換え（harness/source_rewrite.rb の CallPass）がブロックつきの形にする
     if %i[inject reduce].include?(node.name) && (op = node.arguments&.arguments&.last).is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)

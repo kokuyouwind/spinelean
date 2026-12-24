@@ -108,7 +108,7 @@ module SourceRewrite
     def run
       plan
       # `defined?(e)` の値は e の書き方で決まる
-      @nodes.grep(Prism::DefinedNode).each { |d| descendants(d).each { @edits.delete(_1) } }
+      @nodes.grep(Prism::DefinedNode).each { |d| descendants(d).drop(1).each { @edits.delete(_1) } }
       return @src.dup.force_encoding(@enc) if @edits.empty?
 
       out = render(0, @src.bytesize, [@root]).force_encoding(@enc)
@@ -245,7 +245,7 @@ module SourceRewrite
         case n
         when Prism::DefNode then [n.name]
         when Prism::CallNode then n.receiver.nil? && %i[attr_reader attr_accessor define_method alias_method def_delegator def_delegators].include?(n.name) || %i[new define].include?(n.name) ? (n.arguments&.arguments || []).grep(Prism::SymbolNode).map { _1.unescaped.to_sym } : []
-        when Prism::AliasMethodNode then [n.new_name.unescaped.to_sym]
+        when Prism::AliasMethodNode then n.new_name.is_a?(Prism::SymbolNode) ? [n.new_name.unescaped.to_sym] : []
         else []
         end
       end.uniq
@@ -1324,13 +1324,16 @@ require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
 require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
+require_relative "source_rewrite_defined"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_dynamic_defs"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_errors"
+require_relative "source_rewrite_exit_hooks"
 require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_fill"
+require_relative "source_rewrite_fixed_code"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
@@ -1384,6 +1387,10 @@ module SourceRewrite
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    TracePass,           # `set_trace_func(proc { })`（source_rewrite_fixed_code.rb）
+    EvalPass,            # 文面の決まった `eval("…")`（source_rewrite_fixed_code.rb）
+    ExitHookPass,        # `at_exit { … }` と `END { … }`（source_rewrite_exit_hooks.rb）
+    DefinedPass,         # `defined?(X)`・`defined?(o.f)` など（source_rewrite_defined.rb）
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
