@@ -284,6 +284,7 @@ tests/programs/money_operator.rb MoneyOperator output-by-spec
 tests/programs/mutable_str_array.rb MutStrArray
 tests/programs/mutable_string.rb MutableString
 tests/programs/newton_sqrt.rb NewtonSqrt
+tests/programs/nil_cell.rb NilCell
 tests/programs/object_introspect.rb ObjectIntrospect
 tests/programs/observable.rb Observable heartbeats=400000
 tests/programs/open_class.rb OpenClass

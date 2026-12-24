@@ -1,0 +1,231 @@
+# frozen_string_literal: true
+
+require_relative "implicit_callers"
+
+module SourceRewrite
+  # 開いたクラスのメソッドを、このファイルが使う組み込みのメソッドや構文が中で呼びうるか（docs/decisions/2026-12-24-implicit-callers.md）。
+  #
+  # 中で呼ぶものがなければ、`Integer#to_s` や `Array#each` の定義し直しも、文面に書いた呼び出しからしか呼ばれないので、CorePass が関数にできる。
+  # 何が何を呼ぶかは、CRuby で実測した表 IMPLICIT_CALLERS（harness/implicit_callers.rb）で見る。
+  module ImplicitCalls
+    # 表に入れず、いつも断る名前
+    ALWAYS = %i[initialize initialize_copy initialize_dup initialize_clone allocate new inherited included class respond_to? instance_of? exception backtrace set_backtrace
+                full_message detailed_message to_str to_int to_open to_json to_yaml pretty_print pretty_print_cycle marshal_dump marshal_load _dump __id__ instance_variables
+                call name cause].freeze
+
+    # その値が関わるときだけ呼ぶ操作（表の `op@Time`）について、その値がこのファイルにありうるか
+    RARE = {
+      "Rational" => /\b(?:Rational|to_r|rationalize|quo|Time)\b|\d+r\b|\*\*|\bpow\b/n,
+      "Complex" => /\b(?:Complex|to_c|polar|rect|rectangular|i)\b|\di\b|\*\*|\bpow\b/n,
+      "Time" => /\b(?:Time|File|Process)\b/n,
+      "Set" => /\b(?:Set|SortedSet|to_set)\b/n,
+      "Enumerator" => /\b(?:Enumerator|to_enum|enum_for|lazy|each_entry|loop|step|chunk|chunk_while|slice_when|slice_before|slice_after)\b/n
+    }.freeze
+    # ブロックなしで呼ぶと Enumerator を返すもの
+    ENUMERATORS = %i[each each_with_index each_index each_slice each_cons each_with_object each_char each_byte each_line each_key each_value each_pair each_codepoint
+                     each_grapheme_cluster reverse_each times upto downto step cycle map map! collect collect! flat_map collect_concat select select! filter filter!
+                     reject reject! filter_map partition group_by sort_by sort_by! min_by max_by minmax_by find detect find_index find_all delete_if keep_if
+                     take_while drop_while gsub gsub! permutation combination transform_values transform_keys].freeze
+
+    # 構文の印と、それにあたるノード
+    TOKENS = {
+      "%interp" => [Prism::EmbeddedStatementsNode, Prism::EmbeddedVariableNode],
+      "%splat" => [Prism::SplatNode],
+      "%dsplat" => [Prism::AssocSplatNode],
+      "%masgn" => [Prism::MultiWriteNode, Prism::MultiTargetNode],
+      "%block_arg" => [Prism::BlockArgumentNode],
+      "%for" => [Prism::ForNode],
+      "%hash" => [Prism::HashNode],
+      "%rescue" => [Prism::RescueNode, Prism::RescueModifierNode],
+      "%in" => [Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode],
+      "%case" => [Prism::CaseNode, Prism::RescueNode],
+      "%range" => [Prism::RangeNode, Prism::FlipFlopNode]
+    }.freeze
+    # ノードで見分けない印（表に出たら、いつもあるとみなす）
+    EVERYWHERE = %w[%not %safe %defined %yield].freeze
+
+    # 中で呼ぶ操作のうち、呼び出しを文面に書き出せるもの（text_call・proc_call）
+    SPELLED = { to_s: %w[%interp puts print join * String to_s], to_proc: %w[%block_arg] }.freeze
+
+    private
+
+    # クラス k で定義し直した name を、書き出せない形で、組み込みが中で呼びうるか
+    def called_inside?(k, name)
+      return true if ALWAYS.include?(name)
+      # Numeric を継承したクラスの値などは、実測していない。組み込みにない名前なら、どの値でも中では呼ばれない
+      return true if (IMPLICIT_CALLERS.key?(name.to_s) || BUILTIN[name] || CoreFacts::UNWRITTEN.include?(name)) && !GENERAL_MODULES.include?(k) && bases.any? { |b| b <= k }
+
+      (IMPLICIT_CALLERS[name.to_s] || {}).any? do |classes, ops|
+        classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !spelled?(name, op) }
+      end
+    end
+
+    def spelled?(name, op)
+      return false unless SPELLED.fetch(name, []).include?(op)
+      return @nodes.none? { |n| called_names(n).include?(:*) && !product?(n) } if op == "*"
+      # 文面の `x.to_s` の先で、組み込みの to_s が中身の to_s を呼ぶのは、Range の両端と、文字列でない値で作った例外
+      return !inner_text? if op == "to_s"
+
+      @spelled = true
+    end
+
+    # Range か例外の値がありうるか
+    def inner_text? = operations.key?("%range") || operations.key?("%rescue") || code.match?(/\b(?:Range|Exception|\w*Error)\b/n)
+
+    # `*` のうち、配列を join する形（`[1, 2] * ","`）でないとわかるもの
+    def product?(n)
+      n.is_a?(Prism::CallNode) && (text_literal?(n.receiver) || [n.receiver, n.arguments&.arguments&.first].any? { |x| x.is_a?(Prism::IntegerNode) || x.is_a?(Prism::FloatNode) })
+    end
+
+    # to_s・to_proc を中で呼ぶ操作に、足したメソッドの呼び出しを書き出す
+    def spell_calls
+      return unless @spelled
+
+      SPELLED.each_key do |name|
+        ms = @groups[name] or next
+        # 定義がそろう前に動く操作は、どの定義を呼ぶかを追わない
+        raise GiveUp unless loud_before(ms.map { top_index(_1.open) }.max).empty?
+
+        @nodes.each { |n| name == :to_s ? text_call(n) : proc_call(n) }
+      end
+    end
+
+    # 文字列にするところ。String はそのまま使い、to_s を呼ばない
+    def text_call(n)
+      case n
+      when Prism::EmbeddedVariableNode
+        spell(n) { "\#{#{wrap(:text, n.variable.slice)}}" }
+      when Prism::EmbeddedStatementsNode
+        return if n.statements.nil? || text_literal?(n.statements.body.last)
+
+        spell(n) { "\#{#{wrap(:text, "(#{text(n.statements)})")}}" }
+      when Prism::CallNode
+        as = n.arguments&.arguments || []
+        return if as.all? { text_literal?(_1) } && n.name != :join
+
+        case n.name
+        when :puts, :print, :String
+          return if n.name == :String && n.receiver
+          raise GiveUp unless n.receiver.nil? && n.block.nil? && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+
+          kind = n.name == :puts ? :show : :text
+          return spell(n) { wrap(:text, argument_text(as[0])) } if n.name == :String
+
+          spell(n) { "#{n.name}(#{as.map { |a| text_literal?(a) ? argument_text(a) : wrap(kind, argument_text(a)) }.join(", ")})" }
+        when :join
+          raise GiveUp unless n.receiver && n.block.nil? && !n.safe_navigation? && as.size <= 1 && as.none?(Prism::SplatNode)
+
+          spell(n) { "#{wrap(:show, text(n.receiver))}.join(#{as.map { argument_text(_1) }.join})" }
+        end
+      end
+    end
+
+    # `&x` に渡す値。nil はブロックなし、Proc と Symbol は組み込みのまま
+    def proc_call(n)
+      return unless n.is_a?(Prism::BlockArgumentNode) && n.expression && !block_parameter?(n)
+
+      if n.expression.is_a?(Prism::SymbolNode)
+        # `&:m` は、ほかの書き換えがブロックに直す。Symbol の to_proc を定義し直したときは、その定義を呼ぶので直せない
+        raise GiveUp if covers?(:to_proc, Symbol)
+
+        return
+      end
+
+      spell(n) { "&#{wrap(:proc, "(#{text(n.expression)})")}" }
+    end
+
+    def text_literal?(n) = n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode)
+
+    def spell(n, &body)
+      raise GiveUp if @edits[n] || heredocs_in?(n) || in_heredoc?(n)
+
+      @edits[n] = body
+    end
+
+    def in_heredoc?(n)
+      n = @parent[n] until n.nil? || heredoc?(n)
+      !n.nil?
+    end
+
+    def wrap(kind, value)
+      "#{PREFIX}core_#{kind}(#{value})"
+    end
+
+    # spell_calls の文面が呼ぶ関数
+    def spelled_helpers
+      return {} unless @spelled
+
+      out = {}
+      if @groups.key?(:to_s)
+        range = "r.is_a?(Range) ? #{PREFIX}core_text(r.begin) + (r.exclude_end? ? \"...\" : \"..\") + #{PREFIX}core_text(r.end) : " if inner_text? && !covers?(:to_s, Range)
+        error = "r.is_a?(Exception) ? #{PREFIX}out_of_model(\"to_s of an exception\") : " if inner_text?
+        out[:to_s] = "def #{PREFIX}core_str(t) = t.is_a?(String) ? t : #{PREFIX}out_of_model(\"to_s that does not return a String\"); " \
+                     "def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{range}#{error}#{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)); " \
+                     "def #{PREFIX}core_show(r) = r.is_a?(Array) ? r.map { |v| #{PREFIX}core_show(v) } : #{PREFIX}core_text(r)"
+      end
+      if @groups.key?(:to_proc)
+        others = [TrueClass, FalseClass, Integer, Float, String, Array, Range].reject { covers?(:to_proc, _1) }
+        error = "(#{others.map { "r.is_a?(#{_1})" }.join(" || ")}) ? raise(TypeError, \"no implicit conversion of \#{r.class} into Proc\") : " unless others.empty?
+        out[:to_proc] = "def #{PREFIX}core_block(b) = b.is_a?(Proc) ? b : #{PREFIX}out_of_model(\"to_proc that does not return a Proc\"); " \
+                        "def #{PREFIX}core_proc(r) = r.nil? ? nil : #{error}#{PREFIX}core_block(#{helper(:to_proc, 0, nil)}(r))"
+      end
+      out
+    end
+
+    # 足した name が、クラス c の値に届くか
+    def covers?(name, c) = @groups[name].any? { |m| c <= core(m.klass) }
+
+    # クラス c の値の name の呼び出しが、k で定義し直したものに届くか
+    def reaches_value?(k, c, name)
+      # 実測の Object は、このファイルのクラスの値も代表する
+      return GENERAL_MODULES.any? { k.equal?(_1) } || k == Object if c == Object
+      return k <= c unless c <= k
+
+      # c の側に、もっと近い定義がある
+      !(c.method_defined?(name) && (owner = c.instance_method(name).owner) != k && owner <= k && !@opens.any? { |o| core(o.name).equal?(owner) })
+    end
+
+    GENERAL_MODULES = [Object, Kernel, Comparable, Enumerable].freeze
+
+    def used_operation?(op)
+      op, rare = $~[1], $~[2] if op.match(/\A(.+)@([A-Z]\w+)\z/)
+      return false if rare && !rare_value?(rare)
+
+      operations.include?(op)
+    end
+
+    def rare_value?(name)
+      (@rare_values ||= {}).fetch(name) do
+        @rare_values[name] = code.match?(RARE.fetch(name)) || (name == "Enumerator" && @nodes.any? { |n| enumerator?(n) })
+      end
+    end
+
+    # Enumerator を返しうる呼び出しか。`(1..5) % 2` は step と同じ
+    def enumerator?(n)
+      n.is_a?(Prism::CallNode) && n.block.nil? && n.receiver && (ENUMERATORS.include?(n.name) || (n.name == :% && !text_literal?(n.receiver) && code.match?(/\.\.|\bRange\b/n)))
+    end
+
+    # このファイルが使う、メソッドの名前と構文の印
+    def operations
+      @operations ||= begin
+        any_name = @nodes.any? { |n| n.is_a?(Prism::CallNode) && CoreFacts::NAMED.include?(n.name) && n.arguments && !name_literal?(n.arguments.arguments[0]) }
+        out = EVERYWHERE.dup
+        @nodes.each do |n|
+          out.concat((any_name ? mentioned_names(n) : called_names(n)).map(&:to_s))
+          TOKENS.each { |t, kinds| out << t if kinds.any? { |k| n.is_a?(k) } }
+          out << "%params" if (n.is_a?(Prism::BlockParametersNode) || n.is_a?(Prism::NumberedParametersNode)) && spread?(n)
+          out << enclosing(n, Prism::DefNode)&.name.to_s if n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)
+        end
+        out.to_h { [_1, true] }
+      end
+    end
+
+    # 渡された1つの値を、配列として分けうるブロックの引数か
+    def spread?(n)
+      return n.maximum > 1 if n.is_a?(Prism::NumberedParametersNode)
+
+      ps = n.parameters or return false
+      ps.requireds.size + ps.optionals.size + ps.posts.size + (ps.rest ? 1 : 0) > 1 || (ps.requireds + ps.posts).any?(Prism::MultiTargetNode)
+    end
+  end
+end

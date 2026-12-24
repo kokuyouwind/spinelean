@@ -354,7 +354,6 @@ module SpinelAst
   def read_first(source, path)
     rewritten = nil
     first = nil
-    reserved = nil
     [false, true].each do |own_eq|
       [false, true].each do |rewrite|
         text = rewrite ? (rewritten ||= SourceRewrite.apply(source)) : source
@@ -364,17 +363,16 @@ module SpinelAst
         @rewritten = rewrite
         @proc_passed = false
         out = read_program(text, path)
-        # クラスに使えない名前のメソッドは、書き換え（OperatorPass）で読めるかもしれない。読めなければこのまま返し、呼ぶ側が知らせる
-        next reserved ||= [text, out] if !rewrite && reserved_member?(out)
+        # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
+        # 呼ぶ側が知らせる
+        return handed_program(source, path) || [text, out] if !rewrite && (@proc_passed || reserved_member?(out))
 
-        return (@proc_passed && !rewrite && handed_program(source, path)) || [text, out]
+        return [text, out]
       rescue Unsupported => e
         first = e if first.nil? || rewrite || own_eq
       end
       break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
-    return reserved if reserved
-
     raise first
   ensure
     @rewritten = @read_own_eq = false

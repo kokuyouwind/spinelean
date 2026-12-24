@@ -1,12 +1,13 @@
 # 読めるが、意味論がクラスの定義を受け付けない（Ruby が暗黙に呼ぶ to_ary を定義している）プログラム
-class Account
-  def initialize(balance)
-    @balance = balance
+class Pair
+  def initialize(a, b)
+    @a = a
+    @b = b
   end
 
   def to_ary
-    [@balance]
+    [@a, @b]
   end
 end
 
-puts Account.new(10).to_ary.size
+puts Pair.new(1, 2).to_ary.size

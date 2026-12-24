@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_core_facts"
+require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core_subclass"
 
@@ -15,9 +16,11 @@ module SourceRewrite
   # `__sr_on_second(r)` は、r が Array なら足したメソッドを呼ぶ。ほかの値では、組み込みかこのファイルのクラスが同じ名前のメソッドを持つなら
   # `r.second` を呼び、どこにもなければ（Ruby では NoMethodError）意味論の対象外の印を通る。
   #
-  # 組み込みのメソッドが中で呼ぶ名前（`to_s`・`each`・`==` など）は、呼び出しが文面に出ないので扱わない。
+  # 組み込みのメソッドが中で呼ぶ名前（`to_s`・`each` など）は、このファイルの操作が中で呼ばないときと、呼び出しを文面に書き出せるときだけ扱う
+  # （source_rewrite_implicit.rb）。
   class CorePass < Pass
     include CoreFacts
+    include ImplicitCalls
     include CoreSubclass
 
     # 1つのメソッドの定義。klass は開いたクラス、stmt はそのトップレベルの文
@@ -37,20 +40,8 @@ module SourceRewrite
     PREPEND = /(?<!\.)\bprepend\b|\.prepend\b[ (]*[A-Z]/n
     # 名前の値からメソッドを呼ぶもの
     BY_NAME = %i[send __send__ public_send method public_method respond_to? inject reduce enum_for to_enum alias_method instance_variable_get].freeze
-    # 組み込みのメソッドや構文が、値に暗黙に呼ぶ名前。開いたクラスで定義していれば書き換えない
-    IMPLICIT = %i[initialize initialize_copy initialize_dup initialize_clone allocate new inherited included to_s inspect to_a to_ary to_str to_h to_hash to_proc
-                  to_sym to_json to_yaml to_i to_int to_f to_r to_c to_path to_io to_open to_enum each hash eql? equal? coerce respond_to? message exception full_message detailed_message
-                  backtrace set_backtrace succ call begin end exclude_end? class is_a? kind_of? instance_of? nil? object_id __id__ dup clone freeze frozen? write read
-                  instance_variables name cause pretty_print pretty_print_cycle encoding marshal_dump marshal_load _dump deconstruct deconstruct_keys
-                  dig default div fdiv abs numerator denominator real? real imaginary finite? infinite? integer? negative? zero? divmod quo floor truncate round].freeze
-    # 数の計算が中で呼ぶ名前
-    NUMERIC = %i[div fdiv abs divmod quo floor truncate round finite? infinite? integer? negative? zero?].freeze
-    # 決まった書き方のときだけ、中で呼ばれる名前
-    INSIDE = { size: /\b(?:each_slice|each_cons|each_entry|to_enum|enum_for|lazy|with_index|cycle|in)\b|^\s*in\b/n, length: /^\s*in\b|\bin\s*[\[{]|=>/n, key?: /^\s*in\b|\bin\s*[\[{]|=>/n,
-               min: /\bminmax/n, max: /\bminmax/n, :[] => /^\s*in\b|\bin\s*[\[{]|=>\s*\[|\bdig\b/n,
-               :+ => /\b(?:sum|inject|reduce|step)\b/n, :- => /\bstep\b/n, :* => /\b(?:inject|reduce)\b/n }.freeze
     # 名前でなく記号で呼ぶメソッドのうち、扱うもの
-    OPERATORS = %i[[] []= << + - *].freeze
+    OPERATORS = %i[[] []= << + - * / % ** & | ^ >> < > <= >=].freeze
     # ユーザーのクラスの親か、include できるモジュールになるもの
     GENERAL = %i[Object Kernel BasicObject Comparable Enumerable].freeze
     # 値を1つずつブロックに渡す組み込みのメソッド（`&:m` を `{ |x| m(x) }` に直せる）
@@ -81,6 +72,7 @@ module SourceRewrite
       @takes_block = {}.compare_by_identity
       @methods.select(&:node).uniq { _1.node.__id__ }.each { |m| method_body(m) }
       @nodes.each { |n| call(n) }
+      spell_calls
       @class_functions.each { |k, d| class_function(k, d) }
       sub_uses
       put_helpers
@@ -176,23 +168,23 @@ module SourceRewrite
 
     def allowed!(n, name)
       k = core(n.name)
-      raise GiveUp unless (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && (!IMPLICIT.include?(name) || written_only?(k, name))
-
-      raise GiveUp if k.private_method_defined?(name) || (INSIDE[name] && code.match?(INSIDE[name]))
+      raise GiveUp unless OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)
+      # 継承したクラスの値を写す書き換え（sub_call）が、別に扱う名前
+      raise GiveUp if @subs.key?(n.name) && (COPIES.key?(name) || %i[merge is_a? kind_of?].include?(name))
+      raise GiveUp if @subs.any? && %i[dup clone].include?(name)
+      # 継承したクラスの each を呼ぶ組み込みは、CoreSubclass が見分ける
+      inside = k <= Exception ? !written_only?(name) : called_inside?(k, name) && !(name == :each && @subs.value?(k) && each_written?(k))
+      raise GiveUp if k.private_method_defined?(name) || inside
       # ほかの書き換えやライブラリの定義（harness/library_sources/）が足した呼び出しは、置き換える前のメソッドを呼ぶ
       raise GiveUp if k.method_defined?(name) && code.match?(/__sr_(?:library|stdin|env|out_of_model)/n)
     end
 
-    # IMPLICIT の名前のうち、このファイルでは、文面に書いた呼び出しからしか呼ばれないもの
-    def written_only?(k, name)
-      case name
-      when :each then @subs.value?(k) && each_written?(k)
-      when :dup, :clone then @subs.empty? && !code.match?(/\b(?:Set|OpenStruct|Marshal)\b/n)
-      # Rational・Complex・Range と Numeric の子の計算が、Integer と Float に呼ぶ
-      when *NUMERIC then [Integer, Float].include?(k) && !code.match?(/\b(?:Rational|Complex|Numeric|step|sum|to_[rc]|quo|numerator|denominator|rationalize|Math)\b|\d[ri]\b|\*\*\s*-/n)
-      when :message then k <= Exception && !code.match?(/\b(?:full_message|detailed_message|inspect|p|warn|abort|exit)\b/n)
-      else false
-      end
+    # 例外のクラスの name が、文面に書いた呼び出しからしか呼ばれないか。捕まえなかった例外は、プログラムの終わりに Ruby が読む
+    def written_only?(name)
+      return false if ALWAYS.include?(name)
+      return !code.match?(/\b(?:full_message|detailed_message|inspect|p|warn|abort|exit)\b/n) if name == :message
+
+      !Exception.method_defined?(name) || Object.method_defined?(name) && !%i[to_s inspect == hash eql? respond_to? class is_a? kind_of? instance_of? nil? equal?].include?(name)
     end
 
     def method_of(n, d)
@@ -769,6 +761,7 @@ module SourceRewrite
         texts[sub_opens(nil).min_by { _1.location.start_offset }].concat(sub_helpers)
         @classes.each_value { |open, text| texts[open] << text }
       end
+      spelled = spelled_helpers
       @helpers.each do |fn, (name, size, stage)|
         args = %w[a b c d e f g h].first(size)
         raise GiveUp if args.size < size
@@ -778,6 +771,7 @@ module SourceRewrite
         # `x[i] = v` の値は v
         texts[methods_by(name, stage).map(&:open).max_by { _1.location.start_offset }] << (name == :[]= ? "def #{fn}(r#{list}); #{body}; #{args.last}; end" : "def #{fn}(r#{list}) = #{body}")
       end
+      spelled.each { |name, text| texts[@groups[name].map(&:open).max_by { _1.location.start_offset }] << text }
       @helper_texts = {}.compare_by_identity.merge!(texts.transform_values { _1.join("; ") })
     end
 
