@@ -21,5 +21,6 @@
 - `harness/ast_class_body.rb`: 開き直したクラスの本体の、`self` でないものへの `def` を断る
 - `harness/source_rewrite.rb`: クラスとモジュールに同じ名前を使うファイルは、どの段も書き換えない
 - `harness/source_rewrite.rb`: 名前にできないバイト列の文字列で止まった段は、何も書き換えない
+- `harness/source_rewrite_reflection.rb`: 正しくない UTF-8 の文字列は、インスタンス変数の名前とみなさない
 
 確かめているのは `harness/rewrite_mix_check.rb`（`make check` の `rewrite-mix-check`）の `FIXED`。

@@ -9,9 +9,11 @@
 | --- | --- | --- |
 | 開き直したクラスの本体の `def f.g(x)`（`f` は定義していない名前） | 定義を黙って飛ばし、続きを動かす（Ruby は NameError） | 読まない |
 | クラスとモジュールに同じ名前を使う | 読む途中で落ちる（Ruby は TypeError） | ファイルを書き換えず、読む側が断る |
-| UTF-8 として正しくない文字列リテラルと、`allocate` | 読む途中で落ちる | 名前にできない文字列があるファイルでは、その段の書き換えをしない |
+| UTF-8 として正しくない文字列リテラルと、`allocate` か `instance_variable_get` | 読む途中で落ちる | 名前にできない文字列があるファイルでは、`allocate` の段の書き換えをしない。`instance_variable_get` の段は、その文字列を名前とみなさない |
 
 3つとも、いちばん小さい形を `harness/rewrite_mix_check.rb` の `FIXED` に足した。毎回の検査で比べる。
+
+混ぜる書き方も5種類足して、32 種類にした。Fiber、`pack`、自作の `===`、`coerce` と `<=>` と `to_proc`、実行時に決まる名前（`const_get`・`instance_variable_get`・`inject(op)`）。
 
 ## 残した誤り
 

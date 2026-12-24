@@ -225,7 +225,7 @@ module SourceRewrite
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableTargetNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableOperatorWriteNode then n.name.to_s
         when Prism::SymbolNode, Prism::StringNode
           s = n.unescaped
-          s.match?(IVAR) && !s.start_with?("@#{PREFIX}") ? s : (accessor?(n) ? "@#{s}" : nil)
+          s.valid_encoding? && s.match?(IVAR) && !s.start_with?("@#{PREFIX}") ? s : (accessor?(n) ? "@#{s}" : nil)
         end
       }.uniq
       # いちばん外側で値を入れた変数は main のもの
