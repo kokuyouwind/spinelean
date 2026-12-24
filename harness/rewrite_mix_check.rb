@@ -16,7 +16,7 @@ require_relative "runners"
 class RewriteMixProgram
   NAMES = %w[foo bar baz].freeze
   # 混ぜる書き方。1本のプログラムにはこのうちのいくつかだけを使う（全部使うと、どれか1つが対象外なだけで飛ばすことになる）
-  FEATURES = %i[define send missing undef prepend super visible block keyword reopen core error implicit method exec enum singleton own_new pattern splat alias to_s top closure forward struct effects fiber pack case_eq coerce lookup].freeze
+  FEATURES = %i[define send missing undef prepend super visible block keyword reopen core error implicit method exec enum singleton own_new pattern splat alias to_s top closure forward struct effects fiber pack case_eq coerce lookup thread defs box value fold].freeze
 
   attr_reader :features
 
@@ -163,6 +163,9 @@ class RewriteMixProgram
     list << implicit if on?(:implicit) && (@in == "S" || (!mod && chance(0.3)))
     list << each if on?(:enum) && @in == "S"
     list << fiber_method if on?(:fiber)
+    list << defs if on?(:defs)
+    list << boxed if on?(:box)
+    list << thread_method if on?(:thread)
     list << case_eq if on?(:case_eq) && !mod
     list << coerce if on?(:coerce) && (!mod || chance(0.5))
     list << pick(["def self.make(*a) = new(*a)", "class << self\n  def make(x = #{id}) = new(x)\n  attr_accessor :conf\nend", "def self.make(x = 1) = [#{id}, name, x]"]) if on?(:singleton) && !mod
@@ -186,6 +189,23 @@ class RewriteMixProgram
   def fiber_method
     pick(["def fib(n = #{id})\n  Fiber.new do |x|\n    y = Fiber.yield([x, @v])\n    Fiber.yield(#{pick(NAMES)})\n    [y, n]\n  end\nend", "def fib(n = 2) = Fiber.new { [n, @v].each { |y| Fiber.yield y }; #{id} }",
           "def fib(n = 2)\n  Fiber.new do\n    n.times { |i| Fiber.yield #{pick(NAMES)}(i) }\n    :end\n  ensure\n    puts \"ens\"\n  end\nend"])
+  end
+
+  def defs
+    name = pick(NAMES)
+    pick(["if #{pick(%w[true false])}\n  def #{name}(x = #{id}) = [#{id}, x]\nelse\n  def #{name}(x = #{id}) = [x, #{id}]\nend", "unless method_defined?(:#{name})\n  def #{name} = #{id}\nend", "def late(n = #{id})\n  self.class.class_eval { define_method(:#{name}) { n } }\n  #{name}\nend",
+          "def late\n  def self.#{name}(x = 1) = [#{id}, x, @v]\n  self\nend", "def late\n  def tail(x = 2) = [#{id}, x]\n  tail\nend", "alias old #{name}\ndef #{name}(x = 0) = [old(x), #{id}]", "begin\n  def #{name} = #{id}\nrescue NameError\n  def #{name} = 0\nend"])
+  end
+
+  def boxed
+    pick(["def #{pick(NAMES)}(a = #{id}, k: #{id}) = [a, k]", "def #{pick(NAMES)}(*a, k: 1, **o) = [a, k, o]", "def #{pick(NAMES)}(a = 0, **o) = [a, o]", "def #{pick(NAMES)}(a = 0, z: a, &b) = b ? b.call(a, z) : [a, z]", "def self.make(k: #{id}, &b) = b ? b.call(new(k)) : new(k)"])
+  end
+
+  def thread_method
+    pick(["def thr(n = #{id})\n  t = Thread.new(n) { |x| [x, #{pick(NAMES)}(x)] }\n  t.join\n  t.value\nend", "def thr(n = 2) = n.times.map { |i| Thread.new(i) { |k| [k, #{id}] } }.map(&:value)",
+          "def thr(n = 2)\n  q = Queue.new\n  out = []\n  t = Thread.new { while (x = q.pop); out << x; end }\n  n.times { |i| q << [i, @v] }\n  q.close\n  t.join\n  out\nend",
+          "def thr(n = 2)\n  t = Thread.new { raise ArgumentError, \"in\#{n}\" }\n  t.report_on_exception = false\n  t.value\nrescue ArgumentError => e\n  [e.message, @v]\nensure\n  puts \"ens\"\nend",
+          "def thr(n = 2)\n  m = Mutex.new\n  s = 0\n  ts = [1, 2].map { |k| Thread.new { m.synchronize { s += k } } }\n  ts.each(&:join)\n  [s, n]\nend"])
   end
 
   def case_eq
@@ -247,6 +267,13 @@ class RewriteMixProgram
     forms += ["#{o}.#{name}((puts \"a\"; #{id}))", "(puts \"r\"; #{o}).#{name}((puts \"a\"; #{id}))", "[(puts \"x\"; 1), #{o}.#{name}, (puts \"y\"; 2)]", "(#{o}.v = (puts \"v\"; #{id})) + 1", "(#{o}.v ||= #{id}; #{o}.v)", "(#{o}.v = 1; #{o}.v += 1; #{o}.v)"] if on?(:effects)
     forms += ["(f = #{o}.fib; [f.resume(#{id}), f.resume(#{id})])", "(f = #{o}.fib(1); r = []; r << f.resume while f.alive?; r)", "(f = Fiber.new { |x| Fiber.yield(#{o}.#{name}(x)); #{id} }; [f.resume(1), f.resume, f.alive?])",
               "(f = Fiber.new { [1, 2].each { |x| Fiber.yield #{o}.#{name} }; raise ArgumentError, \"fin\" }; [f.resume, f.resume, f.resume])", "(f = #{o}.fib; g = #{o}.fib; [f.resume(1), g.resume(2), f.resume(3)])"] if on?(:fiber)
+    forms += ["#{o}.late", "(x = #{o}; def x.foo(y = 1) = [#{id}, y, v]; x.foo)", "(x = #{o}; x.define_singleton_method(:bar) { |y = 2| [y, v] }; [x.bar, x.singleton_methods])", "(x = #{o}; class << x; def baz = [v, #{id}]; end; x.baz)", "Class.new(#{@of}) { def foo(x = 0) = [#{id}, x] }.new(1).foo"] if on?(:defs)
+    forms += ["#{o}.#{name}(#{id}, k: #{id})", "#{o}.#{name}(k: 1)", "#{o}.#{name}(**{ k: #{id} })", "#{o}.#{name}({ k: 1 })", "#{o}.#{name}(z: 1) { |x, y| [y, x] }", "#{o}.send(:#{name}, 1, k: 2)", "#{@of}.make(k: 3).v", "(h = { k: #{id}, z: 2 }; #{o}.#{name}(1, **h))", "#{o}.#{name}(1, q: (puts \"q\"; 2))"] if on?(:box)
+    forms += ["(k = #{@of}; k.new(#{id}).#{name})", "[#{@classes.join(", ")}].map { |k| k.new(#{id}).#{name} }", "[#{@classes.join(", ")}].map(&:name)", "(k = #{@of}; k.new { 1 }.v)", "(k = [#{@classes.join(", ")}].last; k.new(2).is_a?(#{@of}))", "{ a: #{@of} }[:a].new(#{id}).#{name}"] if on?(:value)
+    forms += ["[1, 2, #{id}].inject(:+)", "[#{id}, 2, 3].inject(10, :*)", "(op = %i[+ - *].sample(random: Random.new(1)); [5, 3].reduce(op))", "[#{o}, #{object}].map(&:v).inject { |a, b| [a, b] }", "[3, 1, 2].each_with_index.map { |x, i| x * i }", "[3, 1].each_slice(1).to_a", "[1, 2, 3].select.with_index { |x, i| i > 0 }",
+              "[#{o}, #{object}].inject(:#{name})", "[4, 5].find_index(5)", "[4, 5, 6].each_cons(2).map(&:sum)", "[#{o}].each_with_object([]).to_a.size", "(1..4).inject(:+) + #{id}"] if on?(:fold)
+    forms += ["#{o}.thr", "#{o}.thr(3)", "Thread.new { #{o}.#{name} }.value", "Thread.new(#{o}) { |x| x.#{name}(1) }.join.value", "(t = Thread.new { #{id} }; t[:a] = #{id}; [t[:a], t.value, t.key?(:b), t.alive?])", "(Thread.current[:z] = #{id}; Thread.current[:z])",
+              "[1, 2].map { |i| Thread.new { i + #{id} } }.map(&:value)", "Thread.new { [1, 2].each { |x| puts x }; #{o}.v }.value", "(t = Thread.new { #{o}.#{name} }; t.join; t.status)"] if on?(:thread)
     forms += ["[#{id}, 300].pack(\"Cn\")", "[#{o}.#{name}].flatten.grep(Integer).pack(\"C*\").unpack(\"C*\")", "[#{o}.v, 2].pack(\"s*\").bytes", "[\"ab\", 3].pack(\"a3C\")", "[#{id}].send(:pack, \"N\").unpack1(\"N\")", "[#{o}.v.to_s].pack(\"m0\")"] if on?(:pack)
     forms += ["(case #{pick(["2", "\"s\"", "nil", o, object, "#{o}.#{name}"])}; when #{pick([o, *@classes, @of])} then :a; when #{pick(@classes)}, Integer then :b; else :c; end)", "#{pick([o, @of])} === #{pick(["2", o, "\"s\""])}", "[1, 2, \"s\", nil].grep(#{pick([o, @of])})", "[2, #{o}].any?(#{pick([o, @of])})",
               "(case 2; in ^#{o} then 1; in #{@of} then 2; else 3; end)"] if on?(:case_eq)
@@ -337,6 +364,15 @@ FIXED = [
   "class Object\n  def foo = 1\nend\nclass K\n  def foo = 2\nend\nx = K.new\np x.foo\nclass K\n  def initialize(a)\n  end\nend",
   # 組み込みのクラスを開き直す前の is_a?
   "p \"a\".is_a?(String), [0].pack(\"C*\")\nclass String\n  def dbl = self * 2\nend\np \"a\".dbl",
+  # 数の演算子は、右の値に coerce を尋ねる。method_missing があれば、それが答える
+  "class A\n  def method_missing(m, *a) = [m, a, 1]\nend\nclass B < A\n  def coerce(o) = [o, 2]\nend\np 3 < B.new\nbegin; p(3 < A.new); rescue StandardError => e; puts \"\#{e.class}: \#{e.message}\"; end\nbegin; p(3 + A.new); rescue StandardError => e; puts \"\#{e.class}: \#{e.message}\"; end",
+  # 後で定義するクラスのオブジェクトから呼んだ method(:f)
+  "class R\n  def self.mk(x) = x\nend\nclass V\n  def self.mk(x) = x\nend\np R.method(:mk).call(5)\nclass Root\n  def f(x) = :root\nend\nclass Base < Root\n  def f(x) = :base\n  def captured = [method(:f).super_method.unbind].first\nend\nclass Child < Base\n  def f(x) = :child\nend\np Child.new.captured.bind_call(Child.new, \"x\")",
+  # 開き直した String の Method と、2度定義したトップレベルのメソッドの Method
+  "class String\n  def add(n) = n + length\nend\nv = [\"ab\", 3].first\np String.instance_method(:add).bind(v).call(5)\nm = \"abc\".method(:upcase)\np m.call",
+  "def twice = yield\nm = method(:twice)\np m.call { 1 }\ndef twice(s) = s * 2\np method(:twice).call(3), m.arity",
+  # トップレベルの def は、ほかのクラスのメソッドの super_method になる
+  "def area(r) = r\nclass S\n  def area(k) = k\nend\nm = S.new.method(:area)\np m.super_method.nil?"
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
