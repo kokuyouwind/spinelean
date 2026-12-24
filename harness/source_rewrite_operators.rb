@@ -73,10 +73,11 @@ module SourceRewrite
       check_to_s if @owners.key?(:to_s)
       @helpers = {}
       check_symbols(names)
+      check_comparable
+      # クラスの値の演算子も @owners に入れてから、組み込みが中で呼ぶところを調べる
+      check_class_values
       check_builtins
       check_equality if @owners.key?(:==)
-      check_comparable
-      check_class_values
       # 関数の中の `=~` が置く `$~` は、呼んだ側から見えない
       raise GiveUp if @owners.key?(:=~) && code.match?(/\$[~1-9&`'+]|\blast_match\b/n)
       @nodes.each { |n| text_call(n) if n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) || (n.is_a?(Prism::CallNode) && !%i[puts print].include?(n.name)) } if @owners.key?(:to_s)
@@ -563,7 +564,15 @@ module SourceRewrite
         return if n.receiver.nil?
 
         if module_constant?(n.receiver)
-          return unless @single[n.receiver.name]&.include?(n.name)
+          own = @single[n.receiver.name] || []
+          base = { :!= => :==, :!~ => :=~ }[n.name]
+          if base && own.include?(base) && !own.include?(n.name)
+            plain_arguments(n)
+            raise GiveUp if n.arguments&.arguments.to_a.size != 1 || n.block
+
+            return @edits[n] = -> { "(#{text(n.receiver)}.#{op_name(base)}(#{list(n)}) ? false : true)" }
+          end
+          return unless own.include?(n.name)
 
           plain_arguments(n)
           @edits[n] = -> { "#{text(n.receiver)}.#{op_name(n.name)}(#{list(n)})#{" #{text(n.block)}" if n.block}" }
@@ -579,14 +588,11 @@ module SourceRewrite
           equality(n, "")
         elsif search?(n) && @owners.key?(:==)
           # 自作の each を持つ受け手では、要素の `==` が見えないところで動く
-          raise GiveUp if code.match?(/\bEnumerable\b/n)
+          raise GiveUp if code.match?(/\bEnumerable\b/n) || own_search?(n.name)
 
           helper(n.name, 1)
           @edits[n] = -> { "#{PREFIX}#{n.name}(#{[text(n.receiver), list(n)].join(", ")})" }
         elsif n.name == :sum && @owners.key?(:+)
-          # check_builtins の後で、クラスの値の `+` が @owners に入ることがある
-          raise GiveUp unless sums_readable?
-
           sum(n)
         elsif %i[include? member?].include?(n.name) && @owners.key?(:==)
           helper(:include, 1)
@@ -652,6 +658,17 @@ module SourceRewrite
     def search?(n)
       n.is_a?(Prism::CallNode) && %i[index find_index count].include?(n.name) && n.receiver && n.block.nil? && !n.safe_navigation? && n.arguments&.arguments.to_a.size == 1 &&
         !n.arguments.arguments[0].is_a?(Prism::SplatNode) && !n.arguments.arguments[0].is_a?(Prism::KeywordHashNode) && !heredocs_in?(n)
+    end
+
+    # Array・Range・Hash を継承したか開いたクラスが、同じ名前のメソッドを自分で定義しているか
+    def own_search?(name)
+      @nodes.any? do |d|
+        next false unless d.is_a?(Prism::DefNode) && d.name == name
+        # モジュールの定義は、どのクラスに入るかがわからない
+        next !@parent[@parent[d]].is_a?(Prism::ProgramNode) unless (c = owner_class(d))
+
+        ([c.name] + ancestors_of(c)).intersect?(%i[Array Range Hash Object Kernel BasicObject])
+      end
     end
 
     # Array#sum は、数が続くあいだは誤差を補いながら足し、数でない値が出たらその後を `+` で足す
