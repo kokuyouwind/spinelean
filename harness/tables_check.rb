@@ -12,7 +12,7 @@
 # 4. lean/SpinelSem/CoreMethodData.lean（意味論が NoMethodError と `respond_to?` に使う、組み込みのクラスのメソッドの名前）が、
 #    固定した CRuby で調べた結果と一致するか（docs/decisions/2026-12-24-out-of-model.md）
 # 5. 組み込みの操作が、定義し直したメソッドを中で呼ぶかの表（harness/implicit_callers.rb）のうち、代表の名前の行が、
-#    固定した CRuby での実測と一致するか（全部の作り直しは 8 分かかるので、CRuby の版を変えたときに手で流す）
+#    固定した CRuby での実測と一致するか（全部の作り直しは 10 分かかるので、CRuby の版を変えたときに手で流す）
 #
 #   ruby harness/tables_check.rb            # 検査
 #   ruby harness/tables_check.rb --update   # harness/core_methods.rb と CoreMethodData.lean を作り直す（CRuby の版を変えたとき）

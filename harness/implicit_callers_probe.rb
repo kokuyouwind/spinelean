@@ -1,6 +1,6 @@
 # 組み込みのメソッドや構文が、値のどのメソッドを中で呼ぶかを、固定した CRuby で実測する（docs/decisions/2026-12-24-implicit-callers.md）。
 #
-#   $CRUBY harness/implicit_callers_probe.rb --update        # harness/implicit_callers.rb を作り直す（4コアで8分ほど）
+#   $CRUBY harness/implicit_callers_probe.rb --update        # harness/implicit_callers.rb を作り直す（4コアで10分ほど）
 #   $CRUBY harness/implicit_callers_probe.rb --check NAME …  # 表の NAME の行が実測と同じか（make check の tables-check が一部の名前で呼ぶ）
 #
 # 名前を1つ選び、組み込みのクラスでそれを定義し直し（持っていなければ新しく定義し）、値と引数の組み合わせで組み込みの操作を総当たりして、
@@ -139,7 +139,7 @@ module Probe
       @op = nil
       rare = @rare ? @rare.keys : []
       @rare = nil
-      @classes.each { |k| h = (@found[k.name] ||= {}); h[op] = h.key?(op) ? h[op] & rare : rare }
+      @classes.each { |k| h = (@found[k.name] ||= {}); (h[op] ||= []) << rare unless h[op]&.any? { |r| (r - rare).empty? } }
     end
   end
   self.found = {}
@@ -265,6 +265,12 @@ module Probe
     ((own.map(&:to_s) + HOOKS).uniq - ALWAYS).reject { _1.start_with?("__", "instance_variable_s") || _1 == "!" }.sort
   end
 
+  # 操作 op の表での書き方。found_with は、見つかったときに関わっていた少ない値のクラスの組の並びで、どの組でも起きる
+  def self.tagged(op, found_with)
+    found_with = found_with.reject { |r| found_with.any? { |q| q != r && (q - r).empty? } }
+    found_with.map { |r| r.empty? ? op : "#{op}@#{r.min}" }.uniq
+  end
+
   # name の行: [[クラスの並び, 操作の並び], ...]
   def self.measure(name)
     r, w = IO.pipe
@@ -276,7 +282,7 @@ module Probe
       methods_of_values(name.to_sym)
       functions
       syntax
-      found.each { |k, ops| w.syswrite("#{k}\t#{ops.map { |op, rare| rare.empty? ? op : "#{op}@#{rare.min}" }.sort.join(" ")}\n") }
+      found.each { |k, ops| w.syswrite("#{k}\t#{ops.flat_map { |op, found_with| tagged(op, found_with) }.sort.join(" ")}\n") }
       w.close
       exit!(0)
     end
