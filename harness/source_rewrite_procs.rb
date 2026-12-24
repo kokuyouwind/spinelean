@@ -120,7 +120,7 @@ module SourceRewrite
     private
 
     def plan
-      return if code.match?(/\b(?:parameters|binding|local_variables)\b/n) || code.match?(/\b(?:def|alias|alias_method) +:?(?:self\.)?block_given\?|:block_given\?/n)
+      return if code.match?(/(?<!@)\b(?:parameters|binding|local_variables)\b/n) || code.match?(/\b(?:def|alias|alias_method) +:?(?:self\.)?block_given\?|:block_given\?/n)
 
       owned = @nodes.select { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.name == :block_given? && n.receiver.nil?) }.group_by { enclosing(_1, Prism::DefNode) }
       owned = owned.reject { |d, _| d.nil? }.to_a

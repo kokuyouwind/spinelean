@@ -32,6 +32,7 @@ require_relative "fresh_strings"
 #   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
 #   MethodPass     Method・UnboundMethod の値（source_rewrite_methods.rb）
 #   DefaultProcPass `Hash.new { |h, k| … }`（同上）
+#   EnumForPass    `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
 #   GeneratorPass  `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
 #   MultiPass      左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
 #   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
@@ -1275,9 +1276,10 @@ require_relative "source_rewrite_values"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_generators"
+require_relative "source_rewrite_enum_for"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, EnumForPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

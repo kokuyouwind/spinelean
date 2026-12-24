@@ -5,19 +5,23 @@
 #
 # 値の渡し方・外の変数・self・制御の形が違う本体と、組み込みのメソッドや `next` での使い方をランダムに組み合わせ、書き換える前の
 # プログラムを動かした CRuby と、書き換えたものを読んだ意味論の出力を比べる。--spinel をつけると Spinel とも比べる。
+# --kind to_enum では、`to_enum(:m)`・`enum_for(:m)` の書き換え（harness/source_rewrite_enum_for.rb）を、harness/enum_for_program.rb の
+# プログラムで同じように比べる（docs/decisions/2026-12-24-to-enum.md）。
 # 先に、値をまとめて渡しても同じになるメソッドの表（GeneratorPass::RAW）を CRuby で確かめる。
 #
-#   $CRUBY harness/generator_check.rb [--seed N] [--count N] [--spinel]
+#   $CRUBY harness/generator_check.rb [--seed N] [--count N] [--kind new|to_enum] [--spinel]
 
 require "optparse"
 require "etc"
 require_relative "runners"
 require_relative "rewrite_output"
+require_relative "enum_for_program"
 
-opts = { seed: 3, count: 800, spinel: false }
+opts = { seed: 3, count: 800, kind: "new", spinel: false }
 OptionParser.new do |o|
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
+  o.on("--kind KIND", %w[new to_enum]) { opts[:kind] = _1 }
   o.on("--spinel") { opts[:spinel] = true }
 end.parse!
 
@@ -174,17 +178,19 @@ class GeneratorProgram
 end
 
 rng = Random.new(opts[:seed])
-sources = Array.new(opts[:count]) { GeneratorProgram.new(rng).source }.select { Prism.parse(_1).success? }
+maker = { "new" => GeneratorProgram, "to_enum" => EnumForProgram }.fetch(opts[:kind])
+sources = Array.new(opts[:count]) { maker.new(rng).source }.select { Prism.parse(_1).success? }
 queue = Queue.new
 sources.each_with_index { |s, i| queue << [s, i] }
 tally = Hash.new(0)
 failures = []
-build = File.join(ROOT, "build", "generator_check")
+build = File.join(ROOT, "build", "generator_check_#{opts[:kind]}")
 FileUtils.mkdir_p(build)
 
 compare = lambda do |source, i|
   json = JSON.generate(SpinelAst.program(source, "generator"), max_nesting: false)
   want, status = output(source)
+  want = want.b.gsub(/(?<=:0x)\h{16}/, "0" * 16)
   next tally[:cruby] += 1 unless status == 0
 
   got = run_lean(json, "cruby", timeout: 30)
@@ -216,8 +222,8 @@ end.each(&:join)
 
 failures.min_by(&:first)&.then do |i, source, want, got|
   puts source, "--- CRuby", want, "--- 意味論", got
-  abort "generator-check: #{failures.size} 本が違う（最初は #{i} 本目。--seed #{opts[:seed]}）"
+  abort "generator-check: #{failures.size} 本が違う（最初は #{i} 本目。--kind #{opts[:kind]} --seed #{opts[:seed]}）"
 end
 abort "generator-check: 比べられたものが少なすぎます: #{tally}" if tally[:same] < opts[:count] / 4
-puts "generator-check: #{sources.size} 本のうち、CRuby と意味論が一致 #{tally[:same]} 本、途中まで一致して意味論の対象外 #{tally[:stopped]} 本、読めない #{tally[:unread]} 本#{"、CRuby が最後まで動かない #{tally[:cruby]} 本" if tally[:cruby] > 0}"
+puts "generator-check（#{opts[:kind]}）: #{sources.size} 本のうち、CRuby と意味論が一致 #{tally[:same]} 本、途中まで一致して意味論の対象外 #{tally[:stopped]} 本、読めない #{tally[:unread]} 本#{"、CRuby が最後まで動かない #{tally[:cruby]} 本" if tally[:cruby] > 0}"
 puts "  Spinel と一致 #{tally[:spinel]} 本、違う #{tally[:spinel_differs]} 本（#{build}/*.diff）" if opts[:spinel]

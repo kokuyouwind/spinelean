@@ -3906,7 +3906,8 @@ module SpinelAst
     end
   end
 
-  # `Enumerator__sr_1.new(…).to_enum(:each)`: 書き換え（harness/source_rewrite_generators.rb）が `Enumerator.new { |y| … }` から作る形。
+  # `Enumerator__sr_1.new(…).to_enum(:each)`: 書き換えが `Enumerator.new { |y| … }`（harness/source_rewrite_generators.rb）と
+  # `to_enum(:m)`・`enum_for(:m)`（harness/source_rewrite_enum_for.rb）から作る形。
   # 意味論の Enumerator は、覚えたメソッドに、ブロックを渡して受け手に呼ぶ。受け手はこのファイルのクラスのオブジェクトでもよい。
   # 値を2つずつ渡すものは `to_enum(:each_with_index)`（意味論が、ブロックに値を2つ渡すと数えているメソッド）
   def generator?(node)

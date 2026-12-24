@@ -65,10 +65,10 @@ module SourceRewrite
       return false if c.is_a?(Prism::CallNode) && OTHERS[c.name] && c.name != :new && c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode)
       return false if c.is_a?(Prism::ForwardingSuperNode) || builtin_target?(c) || heredocs_in?(c) || (c.is_a?(Prism::CallNode) && (c.attribute_write? || c.safe_navigation?))
 
-      pos, = call_args(c)
+      pos, kh = call_args(c)
       n = ps[0].requireds.size
       # 引数の数が合わなければ、例外のメッセージの数が変わる
-      return false if pos.first(n + 1).any?(Prism::SplatNode) || pos.any?(Prism::ForwardingArgumentsNode) || pos.size < n || ps.any? { |p| p.rest.nil? && (pos.size > n + p.optionals.size || pos.any?(Prism::SplatNode)) }
+      return false if pos.first(n + 1).any?(Prism::SplatNode) || pos.any?(Prism::ForwardingArgumentsNode) || pos.size < n || ps.any? { |p| p.rest.nil? && (pos.size + (hash_argument?(kh, p) ? 1 : 0) > n + p.optionals.size || pos.any?(Prism::SplatNode)) }
 
       b = c.block
       case b
@@ -77,6 +77,9 @@ module SourceRewrite
       else !b.expression.nil? && (b.expression.is_a?(Prism::NilNode) || proc_value?(b.expression))
       end
     end
+
+    # キーワード引数のない def に渡すキーワードは、Hash を1つ渡すのと同じ（`**h` は、h が空なら何も渡さない）
+    def hash_argument?(kh, p) = !kh.nil? && p.keywords.empty? && p.keyword_rest.nil?
 
     # e が Proc か nil か。Symbol や Method は、to_proc で別の値になる
     def proc_value?(e)

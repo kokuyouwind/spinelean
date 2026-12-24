@@ -365,6 +365,7 @@ tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
 tests/programs/text_key.rb TextKey
 tests/programs/times_stops.rb TimesStops
+tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc
 tests/programs/unary_plus.rb UnaryPlus
 tests/programs/uniq_mutating.rb UniqMutating
