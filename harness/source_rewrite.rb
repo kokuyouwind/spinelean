@@ -1328,6 +1328,7 @@ require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_values"
 require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_coerce"
+require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_facts"
@@ -1414,6 +1415,7 @@ module SourceRewrite
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
     RespondPass,         # `respond_to?`（source_rewrite_respond.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
+    CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）

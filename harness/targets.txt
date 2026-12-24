@@ -390,6 +390,7 @@ tests/programs/tax_price.rb TaxPrice
 tests/programs/text_key.rb TextKey
 tests/programs/thread_gather.rb ThreadGather
 tests/programs/thread_relay.rb ThreadRelay
+tests/programs/ticket_copy.rb TicketCopy
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc
