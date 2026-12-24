@@ -1261,8 +1261,9 @@ require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core_facts"
-require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_singleton"
+require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_core"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_forms"
@@ -1273,9 +1274,10 @@ require_relative "source_rewrite_values"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_generators"
+require_relative "source_rewrite_super"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, SuperPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

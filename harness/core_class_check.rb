@@ -30,6 +30,10 @@ class CoreClassProgram
     @n = 0
     @names = Array.new(1 + @rng.rand(3)) { pick(NAMES.keys) }.uniq
     @classes = {}
+    @inits = {}
+    @parents = {}
+    @makers = []
+    @tags = false
     @singletons = ["Array.mk", "String.mk2"]
   end
 
@@ -49,12 +53,42 @@ class CoreClassProgram
   def pick(list) = list[@rng.rand(list.size)]
 
   def made(name, base)
+    if (args = init_args(name))
+      block = " { |y| y }" if @rng.rand < 0.2
+      return "#{@rng.rand < 0.3 && @makers.include?(name) ? "#{name}.make" : "#{name}.new"}(#{args.first(args.size - @rng.rand(2)).join(", ")})#{block}"
+    end
     case base
     when "Array" then pick(["#{name}.new([4, 5])", "#{name}.new", "#{name}[1, 2]"])
     when "String" then "#{name}.new(\"xy\")"
     when "Hash" then "#{name}.new"
     else "#{name}.new"
     end
+  end
+
+  # initialize を持つ、いちばん近いクラスの引数
+  def init_args(name)
+    name = @parents[name] until name.nil? || @inits.key?(name)
+    { "Array" => ["[6, 7]", pick(%w[1 :t])], "String" => ['"in"', pick(%w[1 :t])], "Hash" => ["{ z: 1 }", pick(%w[1 :t])] }[@classes[name]] if name
+  end
+
+  # 組み込みのクラスを継承したクラスの、initialize・インスタンス変数・each・クラスの関数
+  def sub_members(name, base)
+    out = []
+    if @rng.rand < 0.6
+      own = { "Array" => ["super(xs)", "super()", "push(8)", "super(2, xs)", "super(2) { |i| i }"], "String" => ["super(xs)", "super()", "self << \"q\""], "Hash" => ["super()", "super(xs)", "self[:w] = xs"] }[base]
+      own = init_args(@parents[name]) ? ["super(xs, t)", "super", "super(xs)"] : own
+      steps = [pick(own), "@t = t", *pick([[], ["@n = size"], ["@t ||= 3"], ["@n = (block_given? ? yield(1) : 0)"]])].shuffle(random: @rng)
+      @inits[name] = true
+      out << "  def initialize(xs, t = 0)\n    #{steps.join("\n    ")}\n  end"
+      if @rng.rand < 0.4 && @parents[name].nil?
+        out << "  def self.make(x, y = 1) = #{pick(["new(x, y)", "#{name}.new(x)", "self.new(x, y)"])}"
+        @makers << name
+      end
+    end
+    out << pick(["  def tag = @t", "  attr_reader :t\n  def tag = [t]", "  def tag = (@c = (@c || 0) + 1)", "  def tag\n    @c ||= 5\n    @c += 1\n    [@c, @t]\n  end"])
+    out << "  def each\n    yield 1\n    self\n  end" if @rng.rand < 0.15
+    @tags = true
+    out
   end
 
   def early_calls(i)
@@ -69,12 +103,14 @@ class CoreClassProgram
       @classes[name] = parent && (@classes.fetch(parent, parent) || "Object")
       head = "class #{name}#{" < #{parent}" if parent}"
       kind = @classes[name]
+      @parents[name] = parent if @classes.key?(parent)
+      extra = sub_members(name, kind) if %w[Array String Hash].include?(kind) && @rng.rand < 0.5
     else
       kind = pick(OPENED)
       head = "#{%w[Kernel Comparable Enumerable].include?(kind) ? "module" : "class"} #{kind}"
     end
     names = @names.shuffle(random: @rng).first(1 + @rng.rand(2))
-    body = names.map { method(_1) }
+    body = [*extra, *names.map { method(_1) }]
     body << "  alias al_#{@n += 1} #{pick(names)}" if @rng.rand < 0.1 && names.all?(/\A\w+\z/)
     body << "  private" << method("hid#{@n += 1}") if @rng.rand < 0.1
     if @rng.rand < 0.1
@@ -109,7 +145,7 @@ class CoreClassProgram
   def extra(v, name)
     copy = pick(["#{v}.dup", "#{v}.clone", "#{v}.to_a", "#{v}.to_s"])
     k = pick(@classes.keys + ["Array", "String"])
-    pick(["#{copy}.class", "#{copy}.is_a?(#{k})", "#{k} === #{v}", "(case #{v} when #{k} then 1 else 2 end)", "#{v} == #{copy}", "#{v}.respond_to?(:#{name})", ("#{copy}.#{name}" if NAMES[name] == 0), "#{v}.itself.class"].compact)
+    pick(["#{copy}.class", "#{copy}.is_a?(#{k})", "#{k} === #{v}", "(case #{v} when #{k} then 1 else 2 end)", "#{v} == #{copy}", "#{v}.respond_to?(:#{name})", ("#{copy}.#{name}" if NAMES[name] == 0), "#{v}.itself.class", "#{v}.instance_of?(#{k})", ("[#{v}.tag, #{v}.dup.tag, #{v}.tag]" if @tags), "#{v}.merge({ q: 2 }).class", "#{v}.each { |z| p z }"].compact)
   end
 
   def own_call
