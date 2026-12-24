@@ -50,6 +50,169 @@ module SourceRewrite
     end
   end
 
+  # 書き換えで名前の変わったクラスの名前が見えるところ（`x.class`・`p x`・例外の message など）を、元の名前に戻す。
+  # 使う側は、名前の変わったクラスの値か（class_value?）と、名前を戻す文面（back）を定める
+  module ShownNames
+    SHOWN = %i[message inspect to_s name].freeze
+    # クラスを引数にとり、名前を見せない組み込みのメソッド
+    CLASS_ARGS = %i[is_a? kind_of? instance_of? include extend raise fail == != equal? === < <= > >=].freeze
+
+    private
+
+    def space_node?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+
+    def names
+      own = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym }
+      rescued = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.is_a?(Prism::LocalVariableTargetNode) }
+      @nodes.each do |n|
+        if n.is_a?(Prism::CallNode)
+          show_call(n, own)
+        elsif class_value?(n)
+          class_value(n)
+        elsif n.is_a?(Prism::LocalVariableReadNode) && rescued.include?(n.name)
+          # 例外そのものを文字列にするところ
+          raise GiveUp if texted?(n) && own.include?(:to_s)
+          shown(n, "#{n.name}.message") if texted?(n)
+        end
+      end
+      hidden_names! if @flows
+    end
+
+    def shown(n, body = nil)
+      old = @edits[n]
+      @edits[n] = -> { "#{body || (old ? instance_exec(&old) : inner(n))}#{back}" }
+    end
+
+    def show_call(n, own)
+      if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
+        class_value(n)
+      elsif %i[p pp].include?(n.name) && n.receiver.nil? && !own.include?(n.name)
+        show_p(n)
+      elsif SHOWN.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil?
+        name_call(n, own)
+      elsif @records && n.name != :puts && %i[print puts join].include?(n.name)
+        nil
+      elsif n.name == :format || n.name == :printf || (n.name == :% && !n.receiver.is_a?(Prism::IntegerNode))
+        raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::StringNode) && x.unescaped.b.match?(/%[-\d.]*p/n) }
+      end
+    end
+
+    def name_call(n, own)
+      r = n.receiver
+      of_class = class_value?(r) || (r.is_a?(Prism::CallNode) && %i[class superclass].include?(r.name) && r.arguments.nil?)
+      return if constant?(r)
+      raise GiveUp if n.safe_navigation? && n.name != :to_s
+
+      case n.name
+      when :message then shown(n) unless own.include?(:message)
+      when :inspect then shown(n)
+      when :name, :to_s
+        return shown(n) if of_class
+        return if n.name == :name
+        return shown(n, "#{r.name}.message") if rescue_variable?(r)
+        raise GiveUp if @records && holder?(r)
+
+        shown(n) if holder?(r) && matched?(n)
+      end
+    end
+
+    # `x.to_s.start_with?("#<M::C")` のように、文字列の中身を調べるところか
+    def matched?(n)
+      c = @parent[n]
+      c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && %i[start_with? include? match match? =~ == != [] slice index sub gsub scan split partition].include?(c.name)
+    end
+
+    def rescue_variable?(r)
+      r.is_a?(Prism::LocalVariableReadNode) && @nodes.grep(Prism::RescueNode).any? { |x| x.reference.is_a?(Prism::LocalVariableTargetNode) && x.reference.name == r.name }
+    end
+
+    def holder?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || (n.is_a?(Prism::CallNode) && n.name == :new)
+
+    # `p a, b` は `puts a.inspect, b.inspect`
+    def show_p(n)
+      as = n.arguments&.arguments || []
+      return if as.empty? || as.all? { plain?(_1) }
+
+      par = @parent[@parent[n]]
+      last = @parent[n].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::DefNode) || par.is_a?(Prism::BlockNode) || par.is_a?(Prism::LambdaNode)) && @parent[n].body.last.equal?(n)
+      raise GiveUp unless @parent[n].is_a?(Prism::StatementsNode) && !last && n.block.nil?
+      raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || heredocs_in?(a) }
+
+      @edits[n] = lambda do
+        "puts(#{as.map { |a| plain?(a) ? "(#{text(a)}).inspect" : "(#{text(a)}).inspect#{back}" }.join(", ")})"
+      end
+    end
+
+    # クラスの名前が出ないとわかる値
+    def plain?(n)
+      return true if constant?(n)
+
+      case n
+      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
+      when Prism::ArrayNode then n.elements.all? { plain?(_1) }
+      when Prism::DefinedNode, Prism::InterpolatedStringNode then true
+      when Prism::AndNode, Prism::OrNode then plain?(n.left) && plain?(n.right)
+      when Prism::CallNode
+        # 組み込みのメソッドのうち、いつも数・真偽値・文字列を返すもの
+        @own_names ||= @nodes.grep(Prism::DefNode).map(&:name)
+        !@own_names.include?(n.name) && (%i[== != < <= > >= ! size length nil? is_a? kind_of? instance_of? respond_to? include? empty? key? frozen? to_i to_f to_s message name inspect join equal? object_id].include?(n.name) || (%i[+ - * / % **].include?(n.name) && plain?(n.receiver)))
+      else false
+      end
+    end
+
+    # 文字列にするところ（式展開・puts・print の引数）か
+    def texted?(n)
+      par = @parent[n]
+      return texted_call?(@parent[par]) if par.is_a?(Prism::ArgumentsNode)
+
+      par.is_a?(Prism::StatementsNode) && par.body.size == 1 && @parent[par].is_a?(Prism::EmbeddedStatementsNode)
+    end
+
+    def texted_call?(c) = c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print].include?(c.name)
+
+    # クラスの値が、名前を見せないところか、名前に戻せるところで使われているか
+    def class_value(n)
+      par = @parent[n]
+      return shown(n, "#{text_once(n)}.to_s") if texted?(n)
+
+      case par
+      when Prism::ClassNode, Prism::ModuleNode, Prism::RescueNode, Prism::WhenNode, Prism::ConstantPathNode, Prism::InNode, Prism::HashPatternNode, Prism::ArrayPatternNode,
+           Prism::AlternationPatternNode, Prism::CapturePatternNode, Prism::FindPatternNode, Prism::CaseNode, Prism::DefinedNode
+        return
+      when Prism::CallNode
+        return if par.receiver.equal?(n)
+      when Prism::ArgumentsNode
+        c = @parent[par]
+        return if c.is_a?(Prism::CallNode) && (CLASS_ARGS.include?(c.name) || (%i[p pp].include?(c.name) && c.receiver.nil?))
+      when Prism::StatementsNode
+        # 使わない値
+        return if space_node?(@parent[par]) || @parent[par].is_a?(Prism::ProgramNode)
+      when Prism::ArrayNode
+        # `p [x.class, 1]`
+        up = @parent[par]
+        return if up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && %i[p pp].include?(@parent[up].name)
+      end
+      @flows = true
+    end
+
+    # クラスが変数や引数に入って行き先がわからないとき、何が入っているかわからない値を文字列にするところがあれば、名前が見えることがある
+    def hidden_names!
+      @nodes.each do |n|
+        next if @edits[n] || plain?(n)
+
+        text = n.is_a?(Prism::CallNode) && n.receiver && %i[name to_s to_sym join full_message format % << + to_str].include?(n.name) && !plain?(n.receiver) && !@edits[n]
+        raise GiveUp if text || (n.is_a?(Prism::CallNode) && %i[format sprintf printf hash].include?(n.name))
+        raise GiveUp if texted?(n) && !@edits[n]
+      end
+    end
+
+    # 名前に戻す前の文面（@edits を差し替える前に取っておく）
+    def text_once(n)
+      e = @edits[n]
+      e ? instance_exec(&e) : inner(n)
+    end
+  end
+
   # クラス・モジュールの中に書いたクラス・モジュールを、トップレベルに出す（docs/decisions/2026-12-23-module-rewrite.md）。
   #
   #   module M; K = 1; class C; def f = K; end; def self.g = C.new; end
@@ -64,11 +227,10 @@ module SourceRewrite
   # クラスの名前が値として見えるところ（`x.class`・`p x`・例外の message など）は、`__sr_` を `::` に戻してから使う。戻せないところに
   # クラスが値として渡るなら書き換えない。捕まえなかった例外の表示に出るクラスの名前だけは、出した先の名前のまま残る。
   class NamespacePass < Pass
+    include ShownNames
+
     # 定数を名前で引く・一覧にする・定義の場所を見るもの
     REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|class_exec|module_exec|instance_eval|instance_exec|eval|binding|ObjectSpace|Marshal|subclasses|ancestors|included_modules|instance_method|method|Ractor|refine|set_temporary_name|backtrace|caller|full_message|detailed_message|warn|YAML|require_relative)(?!\w)/n
-    SHOWN = %i[message inspect to_s name].freeze
-    # クラスを引数にとり、名前を見せない組み込みのメソッド
-    CLASS_ARGS = %i[is_a? kind_of? instance_of? include extend raise fail == != equal? === < <= > >=].freeze
 
     # 定数1つ。kind は :space（クラス・モジュール）・:record（Struct.new などの結果）・:value。node は最初の定義、body は本体のノード
     Entity = Struct.new(:path, :kind, :node, :parent, :hoisted, :superclass, :includes) do
@@ -102,6 +264,7 @@ module SourceRewrite
       # レシーバのない `name` などは、クラス自身の名前のことがある（モジュールだけを出したなら、名前の変わったクラスはない）
       raise GiveUp if @table.any? { |_, e| e.hoisted && e.kind != :value && !e.node.is_a?(Prism::ModuleNode) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && SHOWN.include?(n.name) && n.arguments.nil? && !own_name?(n) }
       containers.each { |n| @edits[n] = -> { container_text(n) } if split?(n) }
+      @records = @table.any? { |_, e| e.hoisted && e.kind == :record }
       names if @table.any? { |_, e| e.hoisted && e.kind != :value }
     rescue GiveUp
       @edits.clear
@@ -121,8 +284,6 @@ module SourceRewrite
           (x.is_a?(Prism::CallNode) && %i[attr_reader attr_accessor].include?(x.name) && (x.arguments&.arguments || []).any? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == n.name.to_s })
       end
     end
-
-    def space_node?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
 
     def rooted?(n) = n.is_a?(Prism::ConstantPathNode) && n.parent.nil? && n.name != :ARGV
 
@@ -318,6 +479,19 @@ module SourceRewrite
       n.depth >= depth
     end
 
+    # 値が出したクラスの定数か、`x.class`・`x.superclass`
+    def class_value?(n)
+      case n
+      when Prism::ConstantReadNode, Prism::ConstantPathNode
+        return false if @parent[n].is_a?(Prism::ConstantPathNode)
+        e = resolve(n, @scopes[n])
+        !e.nil? && e.hoisted && e.kind != :value
+      else false
+      end
+    end
+
+    def back = ".gsub(\"#{PREFIX}\", \"::\")"
+
     def final(e) = e.hoisted ? e.path.join(PREFIX) : e.path.join("::")
 
     def references
@@ -466,173 +640,6 @@ module SourceRewrite
       gap = ";#{gap}" if stmts.empty? && !gap.include?("\n") && !gap.include?(";")
       out << gap
       open ? out << "end" : out
-    end
-
-    # --- 名前が見えるところ ---
-
-    BACK = ".gsub(\"#{PREFIX}\", \"::\")".freeze
-
-    def names
-      own = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym }
-      rescued = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.is_a?(Prism::LocalVariableTargetNode) }
-      @records = @table.any? { |_, e| e.hoisted && e.kind == :record }
-      @nodes.each do |n|
-        if n.is_a?(Prism::CallNode)
-          show_call(n, own)
-        elsif class_value?(n)
-          class_value(n)
-        elsif n.is_a?(Prism::LocalVariableReadNode) && rescued.include?(n.name)
-          # 例外そのものを文字列にするところ
-          raise GiveUp if texted?(n) && own.include?(:to_s)
-          shown(n, "#{n.name}.message") if texted?(n)
-        end
-      end
-      hidden_names! if @flows
-    end
-
-    # 値が出したクラスの定数か、`x.class`・`x.superclass`
-    def class_value?(n)
-      case n
-      when Prism::ConstantReadNode, Prism::ConstantPathNode
-        return false if @parent[n].is_a?(Prism::ConstantPathNode)
-        e = resolve(n, @scopes[n])
-        !e.nil? && e.hoisted && e.kind != :value
-      else false
-      end
-    end
-
-    def shown(n, body = nil)
-      old = @edits[n]
-      @edits[n] = -> { "#{body || (old ? instance_exec(&old) : inner(n))}#{BACK}" }
-    end
-
-    def show_call(n, own)
-      if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
-        class_value(n)
-      elsif %i[p pp].include?(n.name) && n.receiver.nil? && !own.include?(n.name)
-        show_p(n)
-      elsif SHOWN.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil?
-        name_call(n, own)
-      elsif @records && n.name != :puts && %i[print puts join].include?(n.name)
-        nil
-      elsif n.name == :format || n.name == :printf || (n.name == :% && !n.receiver.is_a?(Prism::IntegerNode))
-        raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::StringNode) && x.unescaped.b.match?(/%[-\d.]*p/n) }
-      end
-    end
-
-    def name_call(n, own)
-      r = n.receiver
-      of_class = class_value?(r) || (r.is_a?(Prism::CallNode) && %i[class superclass].include?(r.name) && r.arguments.nil?)
-      return if constant?(r)
-      raise GiveUp if n.safe_navigation? && n.name != :to_s
-
-      case n.name
-      when :message then shown(n) unless own.include?(:message)
-      when :inspect then shown(n)
-      when :name, :to_s
-        return shown(n) if of_class
-        return if n.name == :name
-        return shown(n, "#{r.name}.message") if rescue_variable?(r)
-        raise GiveUp if @records && holder?(r)
-
-        shown(n) if holder?(r) && matched?(n)
-      end
-    end
-
-    # `x.to_s.start_with?("#<M::C")` のように、文字列の中身を調べるところか
-    def matched?(n)
-      c = @parent[n]
-      c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && %i[start_with? include? match match? =~ == != [] slice index sub gsub scan split partition].include?(c.name)
-    end
-
-    def rescue_variable?(r)
-      r.is_a?(Prism::LocalVariableReadNode) && @nodes.grep(Prism::RescueNode).any? { |x| x.reference.is_a?(Prism::LocalVariableTargetNode) && x.reference.name == r.name }
-    end
-
-    def holder?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || (n.is_a?(Prism::CallNode) && n.name == :new)
-
-    # `p a, b` は `puts a.inspect, b.inspect`
-    def show_p(n)
-      as = n.arguments&.arguments || []
-      return if as.empty? || as.all? { plain?(_1) }
-
-      par = @parent[@parent[n]]
-      last = @parent[n].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::DefNode) || par.is_a?(Prism::BlockNode) || par.is_a?(Prism::LambdaNode)) && @parent[n].body.last.equal?(n)
-      raise GiveUp unless @parent[n].is_a?(Prism::StatementsNode) && !last && n.block.nil?
-      raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || heredocs_in?(a) }
-
-      @edits[n] = lambda do
-        "puts(#{as.map { |a| plain?(a) ? "(#{text(a)}).inspect" : "(#{text(a)}).inspect#{BACK}" }.join(", ")})"
-      end
-    end
-
-    # クラスの名前が出ないとわかる値
-    def plain?(n)
-      return true if constant?(n)
-
-      case n
-      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
-      when Prism::ArrayNode then n.elements.all? { plain?(_1) }
-      when Prism::DefinedNode, Prism::InterpolatedStringNode then true
-      when Prism::AndNode, Prism::OrNode then plain?(n.left) && plain?(n.right)
-      when Prism::CallNode
-        # 組み込みのメソッドのうち、いつも数・真偽値・文字列を返すもの
-        @own_names ||= @nodes.grep(Prism::DefNode).map(&:name)
-        !@own_names.include?(n.name) && (%i[== != < <= > >= ! size length nil? is_a? kind_of? instance_of? respond_to? include? empty? key? frozen? to_i to_f to_s message name inspect join equal? object_id].include?(n.name) || (%i[+ - * / % **].include?(n.name) && plain?(n.receiver)))
-      else false
-      end
-    end
-
-    # 文字列にするところ（式展開・puts・print の引数）か
-    def texted?(n)
-      par = @parent[n]
-      return texted_call?(@parent[par]) if par.is_a?(Prism::ArgumentsNode)
-
-      par.is_a?(Prism::StatementsNode) && par.body.size == 1 && @parent[par].is_a?(Prism::EmbeddedStatementsNode)
-    end
-
-    def texted_call?(c) = c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print].include?(c.name)
-
-    # クラスの値が、名前を見せないところか、名前に戻せるところで使われているか
-    def class_value(n)
-      par = @parent[n]
-      return shown(n, "#{text_once(n)}.to_s") if texted?(n)
-
-      case par
-      when Prism::ClassNode, Prism::ModuleNode, Prism::RescueNode, Prism::WhenNode, Prism::ConstantPathNode, Prism::InNode, Prism::HashPatternNode, Prism::ArrayPatternNode,
-           Prism::AlternationPatternNode, Prism::CapturePatternNode, Prism::FindPatternNode, Prism::CaseNode, Prism::DefinedNode
-        return
-      when Prism::CallNode
-        return if par.receiver.equal?(n)
-      when Prism::ArgumentsNode
-        c = @parent[par]
-        return if c.is_a?(Prism::CallNode) && (CLASS_ARGS.include?(c.name) || (%i[p pp].include?(c.name) && c.receiver.nil?))
-      when Prism::StatementsNode
-        # 使わない値
-        return if space_node?(@parent[par]) || @parent[par].is_a?(Prism::ProgramNode)
-      when Prism::ArrayNode
-        # `p [x.class, 1]`
-        up = @parent[par]
-        return if up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && %i[p pp].include?(@parent[up].name)
-      end
-      @flows = true
-    end
-
-    # クラスが変数や引数に入って行き先がわからないとき、何が入っているかわからない値を文字列にするところがあれば、名前が見えることがある
-    def hidden_names!
-      @nodes.each do |n|
-        next if @edits[n] || plain?(n)
-
-        text = n.is_a?(Prism::CallNode) && n.receiver && %i[name to_s to_sym join full_message format % << + to_str].include?(n.name) && !plain?(n.receiver) && !@edits[n]
-        raise GiveUp if text || (n.is_a?(Prism::CallNode) && %i[format sprintf printf hash].include?(n.name))
-        raise GiveUp if texted?(n) && !@edits[n]
-      end
-    end
-
-    # 名前に戻す前の文面（@edits を差し替える前に取っておく）
-    def text_once(n)
-      e = @edits[n]
-      e ? instance_exec(&e) : inner(n)
     end
   end
 
