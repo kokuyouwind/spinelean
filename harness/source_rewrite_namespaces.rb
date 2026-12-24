@@ -669,7 +669,7 @@ module SourceRewrite
   class ReopenPass < Pass
     # 定義されたメソッドの一覧や、ない名前の呼び出しを見せるもの
     REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method_defined\?|public_method_defined\?|private_method_defined\?|respond_to\?|method_missing|respond_to_missing\?|instance_method|public_instance_method|define_method|source_location|__LINE__|caller|caller_locations|backtrace|const_defined\?|const_missing|constants|defined\?|send|public_send|__send__|refine)(?!\w)/n
-    ORDER = /\b(?:ancestors|included_modules|instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method|constants|source_location|__LINE__|prepend|undef_method|remove_method|undef|refine)(?!\w)/n
+    ORDER = /\b(?:ancestors|included_modules|instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method|constants|source_location|__LINE__|caller|caller_locations|backtrace|backtrace_locations|prepend|undef_method|remove_method|undef|refine)(?!\w)/n
     ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
     VISIBILITY = %i[private public protected module_function].freeze
 
@@ -813,6 +813,9 @@ module SourceRewrite
       # 前の本体で定義し直されるもの（消す文）。消すと変わってしまうなら nil
       def replaced(old, new)
         added = new.flat_map { names_of(_1) }
+        # module_function は、クラスのメソッドの写しも作る
+        return nil if (old + new).any? { |s| s.is_a?(Prism::CallNode) && s.name == :module_function } && (old.flat_map { names_of(_1) }.map(&:last) & added.map(&:last)).any?
+
         gone = old.select { |s| (names_of(s) & added).any? }
         return gone if gone.empty?
         return nil unless gone.all?(Prism::DefNode) && (old + new).none? { |s| visibility?(s) && s.name == :module_function }

@@ -56,7 +56,7 @@ module JSON
     case c
     when "{" then __sr_object(chars, at, symbolize, depth)
     when "[" then __sr_array(chars, at, symbolize, depth)
-    when "\"" then __sr_text(chars, at)
+    when "\"" then __sr_parse_text(chars, at)
     when "t" then __sr_word(chars, at, "true", true)
     when "f" then __sr_word(chars, at, "false", false)
     when "n" then __sr_word(chars, at, "null", nil)
@@ -82,7 +82,7 @@ module JSON
     [text.to_f, at]
   end
   def self.__sr_digits?(s) = s != "" && s.chars.all? { |c| "0123456789".include?(c) }
-  def self.__sr_text(chars, at)
+  def self.__sr_parse_text(chars, at)
     out = []
     at += 1
     while chars[at] != "\""
@@ -138,7 +138,7 @@ module JSON
     return [out, at + 1] if chars[at] == "}"
     while true
       __sr_bad unless chars[at] == "\""
-      key, at = __sr_text(chars, at)
+      key, at = __sr_parse_text(chars, at)
       at = __sr_space(chars, at)
       __sr_bad unless chars[at] == ":"
       value, at = __sr_value(chars, __sr_space(chars, at + 1), symbolize, depth + 1)

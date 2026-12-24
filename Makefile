@@ -36,6 +36,7 @@ check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
+check-diff: definition-check
 check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
@@ -95,6 +96,7 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: core-class-check
 check-multi: enum-block-value-check
@@ -103,6 +105,7 @@ check-multi: fiber-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: keyword-box-check
 check-multi: last-match-check
 check-multi: method-table-check
 check-multi: namespace-check
@@ -487,6 +490,14 @@ namespace-check:
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
 
+# 条件や式の中の定義し直し・途中の別名・組み込みと同じ名前のトップレベルの def の書き換え（harness/source_rewrite_dynamic_defs.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-dynamic-definitions.md）
+.PHONY: definition-check
+definition-check: $(LEAN_DEP)
+	$(CRUBY) harness/definition_check.rb --kind dynamic --count 120
+	$(CRUBY) harness/definition_check.rb --kind names --count 120
+	$(CRUBY) harness/definition_check.rb --kind records --count 120
+	$(CRUBY) harness/definition_check.rb --kind objects --count 120
+
 # `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
 .PHONY: method-table-check
 method-table-check:
@@ -512,6 +523,18 @@ super-check:
 .PHONY: case-eq-check
 case-eq-check: $(LEAN_DEP)
 	$(CRUBY) harness/case_eq_check.rb
+
+# 呼び先が文面から決まらないキーワード引数・Data の `**h`・クラスの関数の `&b` の、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-24-keyword-box.md）
+.PHONY: keyword-box-check
+keyword-box-check: $(LEAN_DEP)
+	$(CRUBY) harness/keyword_box_check.rb
+
+# ブロックを取る組み込みの読み替え（捨てられるブロック・merge・slice_when・`kind.new(…) { … }` など）のランダムな差分テスト
+# （docs/decisions/2026-12-24-builtin-blocks.md）
+.PHONY: builtin-block-check
+builtin-block-check: $(LEAN_DEP)
+	$(CRUBY) harness/builtin_block_check.rb
 
 .PHONY: pack-check
 pack-check: $(LEAN_DEP)

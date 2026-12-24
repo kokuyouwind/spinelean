@@ -18,6 +18,31 @@ module SourceRewrite
 
     private
 
+    # `yield 1` を、受け取った Proc の変数 name の呼び出しにした文面
+    def yield_text(n, name)
+      as = n.arguments&.arguments || []
+      call = "#{name}.call(#{as.empty? ? "" : render(as[0].location.start_offset, n.arguments.location.end_offset, as)})"
+      return call if guarded?(n, name)
+
+      # ブロックがないときも、引数は先に評価する
+      keywords = as.last.is_a?(Prism::KeywordHashNode) ? as.last.elements : []
+      still = (as.grep_v(Prism::KeywordHashNode) + keywords.flat_map { |e| e.is_a?(Prism::AssocNode) ? [e.key, e.value.is_a?(Prism::ImplicitNode) ? e.value.value : e.value] : [e.value] }).all? { |a| a && read_only?(a) }
+      shown = as.map { |a| a.is_a?(Prism::KeywordHashNode) && splat_hash?(a.elements) ? hash_text(a.elements) : text(a) }
+      "(#{name}.nil? ? #{"([#{shown.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
+    end
+
+    # `yield if block_given?`・`if b … yield … end` の中か
+    def guarded?(n, name)
+      up = @parent[n]
+      until up.nil? || up.is_a?(Prism::DefNode)
+        return true if up.is_a?(Prism::IfNode) && up.statements && up.statements.location.start_offset <= n.location.start_offset && n.location.end_offset <= up.statements.location.end_offset &&
+                       (up.predicate.slice == "block_given?" || up.predicate.slice.b == name.b)
+
+        up = @parent[up]
+      end
+      false
+    end
+
     def scope_of(n)
       s = enclosing(n, *SCOPES)
       n.depth.times { s = enclosing(s, *SCOPES) } if n.respond_to?(:depth)
@@ -173,30 +198,6 @@ module SourceRewrite
       end
       name ||= b.name.to_s
       ns.each { |n| @edits[n] = n.is_a?(Prism::YieldNode) ? -> { yield_text(n, name) } : -> { "(!#{name}.nil?)" } }
-    end
-
-    def yield_text(n, name)
-      as = n.arguments&.arguments || []
-      call = "#{name}.call(#{as.empty? ? "" : render(as[0].location.start_offset, n.arguments.location.end_offset, as)})"
-      return call if guarded?(n, name)
-
-      # ブロックがないときも、引数は先に評価する
-      keywords = as.last.is_a?(Prism::KeywordHashNode) ? as.last.elements : []
-      still = (as.grep_v(Prism::KeywordHashNode) + keywords.flat_map { |e| e.is_a?(Prism::AssocNode) ? [e.key, e.value.is_a?(Prism::ImplicitNode) ? e.value.value : e.value] : [e.value] }).all? { |a| a && read_only?(a) }
-      shown = as.map { |a| a.is_a?(Prism::KeywordHashNode) && splat_hash?(a.elements) ? hash_text(a.elements) : text(a) }
-      "(#{name}.nil? ? #{"([#{shown.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
-    end
-
-    # `yield if block_given?`・`if b … yield … end` の中か
-    def guarded?(n, name)
-      up = @parent[n]
-      until up.nil? || up.is_a?(Prism::DefNode)
-        return true if up.is_a?(Prism::IfNode) && up.statements && up.statements.location.start_offset <= n.location.start_offset && n.location.end_offset <= up.statements.location.end_offset &&
-                       (up.predicate.slice == "block_given?" || up.predicate.slice.b == name.b)
-
-        up = @parent[up]
-      end
-      false
     end
   end
 
