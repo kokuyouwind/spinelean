@@ -1280,9 +1280,10 @@ require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_super"
+require_relative "source_rewrite_method_table"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, SuperPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, EnumForPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ClassCallPass, UndefPass, PrependPass, ReopenPass, AccessorPass, ParameterPass, SuperPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, EnumForPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

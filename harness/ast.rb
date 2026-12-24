@@ -612,6 +612,7 @@ module SpinelAst
     end
     @defined_modules = []
     hooks_init(root)
+    stages_init(stmts)
     # docs/decisions/2026-12-22-class-values.md: トップレベルの文（クラスの定義の順を調べる）
     @top_stmts = stmts
     @range_vars = range_only_vars(root)
@@ -674,7 +675,7 @@ module SpinelAst
     stmts.grep(Prism::ClassNode).each do |c|
       next unless c.constant_path.is_a?(Prism::ConstantReadNode)
       n = c.constant_path.name.to_s
-      @class_nodes[n] ||= c
+      @class_nodes[n] ||= @stages[n]&.node || c
       @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
     end
     # クラスの関数の名前（継承・extend したものを含む）。クラスの値への呼び出し `k.f(...)` に読む
@@ -1505,6 +1506,7 @@ module SpinelAst
     end
     # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name) && !library_class?(node)
+    return reopened_class(name, node) if @stages[name]&.reopened?(node) && @defined_classes.include?(name)
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
     # 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
     parent = nil
@@ -1526,7 +1528,8 @@ module SpinelAst
     end
     @defined_classes << name
     names = inherited_member_names(name)
-    body_nodes = class_body(node)
+    # 開き直すクラス（ast_class_body.rb の stages_init）は、この `class` の文に書いた分だけを読む
+    body_nodes = @stages[name] ? @stages[name].bodies[0] : class_body(node)
     incs = guard_list { read_includes(body_nodes) }
     # docs/decisions/2026-12-13-class-consts-functions.md: 本体の定数 `K = e`（クラスの定義の後に `C::K = e` として読む）と、
     # クラスの関数 `def self.f`（`C.f`）。引数のない `private` は、この後の def を self 以外のレシーバで呼ばないことだけを確かめる
@@ -1535,7 +1538,7 @@ module SpinelAst
     # （ast_class_body.rb。docs/decisions/2026-12-23-class-hooks.md）
     consts = []
     defined_funcs = []
-    split = class_runs_code?(name, body_nodes)
+    split = class_runs_code?(name, body_nodes) || staged?(name)
     @mod = name
     begin
       body_nodes.each { |n| guard { class_function_check(n, name, defined_funcs) } if n.is_a?(Prism::DefNode) && n.receiver }
