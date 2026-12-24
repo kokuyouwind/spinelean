@@ -320,6 +320,9 @@ module SourceRewrite
     def call(n, d, base, m, k)
       as = arguments(n)
       if on_base?(n, base) && home(n.receiver).equal?(d)
+        # クラスの値に聞く形は ReflectionPass が読む。self に聞く形は読めない
+        raise GiveUp if n.name == :instance_variable_defined?
+
         plain = module_self?(n, d)
         from = (n.message_loc || raise(GiveUp)).start_offset
         return unless plain
