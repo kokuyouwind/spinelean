@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 4480 | 26.5% |
+| 一致 | 4514 | 26.7% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 8 | 0.0% |
 | fuel 切れ | 44 | 0.3% |
-| 意味論の対象外 | 2395 | 14.2% |
-| 読めない | 9994 | 59.1% |
+| 意味論の対象外 | 2379 | 14.1% |
+| 読めない | 9976 | 59.0% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -39,8 +39,8 @@
 | a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 93 |
 | String#<< with N argument | 70 |
 | passing a Proc with & to Array#map | 51 |
+| equal? of values whose identity is not in the semantics | 44 |
 | Array#[]= with N argument | 43 |
-| equal? of values whose identity is not in the semantics | 43 |
 | a range whose ends are not both Integer or Float or String | 42 |
 | self outside an instance method | 41 |
 | Array#[] with N argument | 40 |
@@ -49,8 +49,8 @@
 | String#[] with N argument | 29 |
 | passing a Proc with & to a method without a &block parameter | 29 |
 | a Rational or Complex part this large in Spinel mode | 26 |
-| a proc inside initialize of a value object | 24 |
 | String#slice! with N argument | 23 |
+| a proc inside initialize of a value object | 23 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）
 
