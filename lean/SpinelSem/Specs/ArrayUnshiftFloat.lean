@@ -165,8 +165,11 @@ theorem remove_f_call (k b : Nat) (fs : List Float.Model) (v : Float.Model) (c :
   have hb : denote (table aufMs k) ArrayUnshiftFloat.«remove_f».body c
       { st with env := ["xs", "v"].zip [Value.ref "Array" b, Value.float v] } = arraySendO c.mode b "delete" [.float v] S := by
     rw [ArrayUnshiftFloat.Code.«remove_f_eq»]
+    have hr : arrSearchRoute S.heap b "delete" [.float v] = none := by
+      have hS : arrGet S.heap b = some (fs.map .float) := ha
+      simp [arrSearchRoute, arrGetF, hS, arrSearchCands, eqMayCall]
     simp only [ArrayUnshiftFloat.Code.«remove_f», RubyM.bind_run, var_run, bindO_ok]
-    simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup, S]
+    exact dispatch_array_search _ b (by simp) _ hr
   rw [hd] at hb
   cases hl : (fs.filter (fun f => fEq f v)).getLast? with
   | none =>
