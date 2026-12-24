@@ -8,6 +8,26 @@ class Base
   def cost(n) = n * 2
 end
 
+class Shop
+  def cost(n) = n
+end
+
+# 後で定義するクラスのオブジェクトから呼ばれると、method(:quote) はそのクラスのメソッド
+class Item
+  def quote(n) = :item
+end
+
+class Fruit < Item
+  def quote(n) = :fruit
+  def above = [method(:quote).super_method.unbind].first
+end
+
+class Apple < Fruit
+  def quote(n) = :apple
+end
+
+p Apple.new.above.bind_call(Apple.new, 1), Fruit.new.above.bind_call(Fruit.new, 1)
+
 class Sale < Base
   def cost(n) = n - 1
   def tag(name, len: 3) = name[0, len]
@@ -38,3 +58,12 @@ p c.is_a?(Method), c.unbind.is_a?(UnboundMethod), c.unbind.class
 rescue NameError, ArgumentError, TypeError => e
   puts "#{e.class}: #{e.message}"
 end
+
+# 開き直した String でも、組み込みのメソッドの Method が作れる
+class String
+  def pad(n) = n + length
+end
+
+padded = String.instance_method(:pad).bind(["ab", 3].first)
+loud = "abc".method(:upcase)
+p padded.call(5), loud.call

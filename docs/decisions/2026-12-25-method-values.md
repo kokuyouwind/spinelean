@@ -60,6 +60,16 @@ Method の値は、[2026-12-24-instance-exec.md](2026-12-24-instance-exec.md) �
 - 後で実行される `def self.f`（関数の中の def など）を、もうあるものとして呼んでいた
 - `m.respond_to?(:[])` と、書き換えが作った NameError の `name` は、代わりのオブジェクトでは答えられないので、対象外で止める
 
+順番待ちのほかの変更と合わせた木で、Spinel のテストを2本ずつつなげて CRuby と比べ、直した誤り（どれも間違った出力になっていた。
+例は `harness/rewrite_mix_check.rb` の `FIXED` に入れた）:
+
+- メソッドの中の `method(:f)` が、後で定義する下のクラスのオブジェクトから呼ばれると、上のクラスの Method を返していた
+- トップレベルに同じ名前の `def` があるのに、`super_method` を nil にしていた。いまは対象外で止める
+- `class String` などを開き直したファイルで、`"abc".method(:upcase)` が NameError になっていた
+- トップレベルの `def` を2度書いたファイルで、前の定義の Method が後の定義を呼んでいた。いまは読まない
+- `3 < o` の `o` のクラスに `method_missing` があると、CRuby は `coerce` を尋ねるが、尋ねていなかった（この変更の前からあった誤り。
+  `source_rewrite_missing_flow.rb`）
+
 ## 見つけた Spinel との違い
 
 報告候補の下書きはまだ作っていない。

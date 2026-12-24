@@ -36,4 +36,6 @@ Ruby ソースから意味論の AST への変換に、次が加わる。ここ�
 - 後の段（`source_rewrite_params.rb`・`source_rewrite_operators.rb`・`source_rewrite_keyword_box.rb`）が、`MethodPass` の作った文面を、
   メソッドの形を調べるコードとみなさないこと
 
-確かめているのは `harness/method_value_check.rb` と `harness/source_rewrite_check.rb`。
+- `harness/source_rewrite_missing_flow.rb`: 数の演算子の右の値に `method_missing` があるとき、`coerce` を尋ねるとみなすこと（誤りの直し）
+
+確かめているのは `harness/method_value_check.rb`・`harness/rewrite_mix_check.rb` と `harness/source_rewrite_check.rb`。

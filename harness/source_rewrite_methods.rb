@@ -205,7 +205,7 @@ module SourceRewrite
     def class?(k) = @nodes.any? { |x| x.is_a?(Prism::ClassNode) && x.name == k }
 
     # 上のクラスがどれもこのファイルにあるか
-    def closed?(k) = @classes[ancestors(k).last][0].nil?
+    def closed?(k) = @classes[ancestors(k).last][0].nil? && !CORE_NAMES.include?(ancestors(k).last)
 
     def tops = @tops ||= @root.statements.body.grep(Prism::DefNode).select { _1.receiver.nil? }.to_h { [_1.name, _1] }
 
@@ -245,8 +245,8 @@ module SourceRewrite
 
       # 見つかるメソッドが、上のクラスと違うクラス
       owners = ready.select { |k| class?(k) && (d = definer(k, f)) && (up = @classes[k][0]; !@classes.key?(up) || definer(up, f) != d) }.sort_by { |k| -ancestors(k).size }
-      own = owners.map { |k| "#{v}.is_a?(#{k}) ? #{maker(definer(k, f), f)}(#{v}) : " }.join
-      own += later.select { |k| class?(k) && definer(k, f) }.map { |k| "\"\#{#{v}.class}\" == \"#{k}\" ? #{maker(definer(k, f), f)}(#{v}) : " }.join
+      own = later.select { |k| class?(k) && definer(k, f) }.map { |k| "\"\#{#{v}.class}\" == \"#{k}\" ? #{maker(definer(k, f), f)}(#{v}) : " }.join
+      own += owners.map { |k| "#{v}.is_a?(#{k}) ? #{maker(definer(k, f), f)}(#{v}) : " }.join
       holders = ready.select { |k| ancestors(k).any? { |c| @classes[c][2].key?(f) } }
       own += "#{holders.map { |k| "#{v} == #{k} ? #{class_function(k, f)} : " }.join}" if holders.any?
       "#{own}#{operator?(f) ? has_operator(v, f, n) : !CoreMethods::OBJECT.include?(f.to_s) && own_objects(v, n).any? ? "(!(#{own_objects(v, n).join(" || ")}) && #{has_text(v, f)})" : has_text(v, f)} ? #{builtin(f)}(#{v}) : #{missing(f, v)}"
@@ -317,8 +317,14 @@ module SourceRewrite
       @made[key][0]
     end
 
+    # 上のクラスに f がないときの super_method。トップレベルの def は、どのクラスから見ても上の Object にある
+    def nothing_above(f) = tops.key?(f) ? oom("Method#super_method of a method that a top-level def also has") : "nil"
+
     def top(f)
-      made([:top, f]) { |m| "def #{m}(); #{bound("nil", f, "Object", tops[f]) { |as, b| "#{f}(#{as_list(as, b)})" }}; end;" }
+      # Method は、作ったときの定義を覚えている
+      raise GiveUp if @root.statements.body.count { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == f } > 1
+
+      made([:top, f]) { |m| "def #{m}(); #{bound("nil", f, "Object", tops[f], Object.method_defined?(f) || Object.private_method_defined?(f) ? oom("Method#super_method of a top-level method") : "nil") { |as, b| "#{f}(#{as_list(as, b)})" }}; end;" }
     end
 
     def kernel(f)
@@ -341,7 +347,7 @@ module SourceRewrite
         facts = [owner, *ASKED.map { |of, show| fact(f, of) { |k| show.(k.instance_method(f)) } }]
         shown = core_subclass? ? oom("Method#inspect of a builtin method") : fact(f, :inspect) { |k| SAMPLES[k].method(f).inspect.dump }
         unbound = fact(f, :inspect) { |k| k.instance_method(f).inspect.dump }
-        above = fact(f, :super_method) { |k| SAMPLES[k].method(f).super_method.nil? ? "nil" : oom("Method#super_method of a builtin method") }
+        above = fact(f, :super_method) { |k| SAMPLES[k].method(f).super_method.nil? ? nothing_above(f) : oom("Method#super_method of a builtin method") }
         with = fixed_size(f) ? "->(a, h) { (a = a + [h]; #{run}) }" : nil
         "def #{m}(o); #{value("o", f, *facts, body, fixed_builtin(f), above, rebind(f), id: fact(f, :==) { |k| definition(k, f).dump }, shown:, unbound:, with:)}; end;"
       end
@@ -434,7 +440,7 @@ module SourceRewrite
         up = next_definer(k, f)
         above = if up == :several || d.is_a?(Alias) then oom("Method#super_method of a method of a module or an alias")
                 elsif up then "#{maker(up, f)}(o)"
-                else @classes.keys.all? { |c| !order(c).include?(k) || closed?(c) } && !CoreMethods::OBJECT.include?(f.to_s) ? "nil" : oom("Method#super_method of a method of a builtin class")
+                else @classes.keys.all? { |c| !order(c).include?(k) || closed?(c) } && !CoreMethods::OBJECT.include?(f.to_s) ? nothing_above(f) : oom("Method#super_method of a method of a builtin class")
                 end
         "def #{m}(o); #{bound("o", f, k, d, above) { |as, b| own_call(k, f, d, alone, as, b) }}; end;"
       end
@@ -463,7 +469,7 @@ module SourceRewrite
         copy = above && temp
         @copies << [k, copy, d] if copy
         higher = ancestors(up).drop(1).find { |c| @classes[c][2].key?(f) }
-        next_one = higher ? copied(k, f, higher) : closed?(up) && !Class.method_defined?(f) && !Class.private_method_defined?(f) ? "nil" : oom("Method#super_method of a method of Class")
+        next_one = higher ? copied(k, f, higher) : closed?(up) && !Class.method_defined?(f) && !Class.private_method_defined?(f) ? nothing_above(f) : oom("Method#super_method of a method of Class")
         "def #{m}(); #{bound(class?(k) ? k : oom("Method#receiver of a module"), f, singleton_value(up), d, next_one) { |as, b| "#{k}.#{copy || f}(#{as_list(as, b)})" }}; end;"
       end.then { "#{_1}()" }
     end

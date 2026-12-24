@@ -33,6 +33,9 @@ module SourceRewrite
     CONVERTING = %i[flatten flatten! flat_map collect_concat join sum transpose zip product to_h + - & | concat replace combination pack assoc rassoc to_set
                     <=> == != === eql? sort sort! max min minmax dig * % format].freeze
 
+    # 数の受け手が、引数に coerce を尋ねる演算子
+    COERCING = %i[+ - * / % ** < <= > >= <=> & | ^ div modulo divmod fdiv remainder quo pow].freeze
+
     # このファイルのクラスが継承しうる、値を中に持つ組み込みのクラス
     BUILTIN_CLASSES = [Object, Array, Hash, Struct, String, Set, Range, Integer, Float, Enumerator::Lazy, Proc, Method, Module, Exception, Thread, Queue, Fiber, Mutex, IO].freeze
 
@@ -321,6 +324,8 @@ module SourceRewrite
       return false unless call.is_a?(Prism::CallNode)
 
       name = call.name
+      # `3 < o`・`1 + o` は、o に coerce を尋ねる
+      return false if COERCING.include?(name) && b & OWN != 0 && bits(call.receiver) & OWN == 0
       return true if @defs[name] || STORING.include?(name) || @stub[name] || (name == :new && call.receiver.is_a?(Prism::ConstantReadNode))
       return true if COMPARING.include?(name) && !@asks
       return true if %i[call () send __send__ public_send instance_exec tap then].include?(name)
