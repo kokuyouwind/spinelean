@@ -493,6 +493,8 @@ module SpinelAst
   def library_class?(node)
     # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
     return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+    # 意味論が持たない例外クラス（source_rewrite_small_calls.rb の CoreErrorPass）
+    return true if @rewritten && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
 
     @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end
@@ -2866,7 +2868,6 @@ module SpinelAst
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::RationalNode
-      raise Unsupported, "rational literal #{node.slice} with a decimal point (#{loc(node)})" unless node.numeric.is_a?(Prism::IntegerNode)
       { t: "new", class: "Rational", args: [{ t: "int", v: node.value.numerator.to_s }, { t: "int", v: node.value.denominator.to_s }] }
     when Prism::ImaginaryNode then { t: "new", class: "Complex", args: [{ t: "int", v: "0" }, num_lit(node.numeric)] }
     else raise Unsupported, "imaginary literal #{node.slice} with a Float part (#{loc(node)})"
