@@ -60,6 +60,9 @@
 - `tests/programs/inject_names.rb`・`blockless_enumerators.rb`・`blockless_own_enumerators.rb`・`common_divisor.rb`
 - 仕様: `lean/SpinelSem/Specs/CommonDivisor.lean`
 
+`FoldPass`（[2026-12-24-array-pack](2026-12-24-array-pack.md)）も名前を渡す `inject` を読む。`InjectPass` を先に使い、読まずに残した形だけを `FoldPass` が読む。
+読めるファイルに当てる段（`SourceRewrite.fill`）からは `FoldPass` を外した。`ast.rb` が名前を渡す `inject` を見つけて、全部の段を当てて読み直す。
+
 ## 見つけた Spinel の違い
 
 名前でない値を渡す `inject(nil)` は、要素が2つ以上なければ、CRuby では TypeError、Spinel では最初の要素か nil になる。
