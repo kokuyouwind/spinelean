@@ -36,6 +36,9 @@ module SourceRewrite
       found = made.to_h { |n| [n, target(n)] }.compare_by_identity.compact
       return unless given || found.each_value.any? { |d, _| keywords?(d) }
 
+      # キーワードを `m.call(1, k: 2)` の形だけで渡すファイルは、MethodPass が読む
+      return if @nodes.none? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && (h = n.arguments&.arguments&.last).is_a?(Prism::KeywordHashNode) && !(n.is_a?(Prism::CallNode) && n.name == :call && n.block.nil? && !(n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :to_proc) && h.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }) }
+
       found.each { |n, (d, call)| @edits[n] = -> { lambda_text(n, d, call) } if used_plainly?(n) }
       prepend_definitions { @used.values.join(" ") } if @edits.any? && (@used = found.each_value.filter_map { |d, call| [d, maker(d)] if call == :object }.to_h.compare_by_identity).any?
     end
