@@ -100,6 +100,9 @@ module SourceRewrite
       out = render(0, @src.bytesize, [@root]).force_encoding(@enc)
       # 書き換えた文面が読めないとき（括弧の付き方が変わるなど）は、何も書き換えない
       Prism.parse(out).success? && out.count("\n") == @src.count("\n") ? out : @src.dup.force_encoding(@enc)
+    rescue GiveUp
+      # 文面を作るときに、書き換えられない形だとわかった
+      @src.dup.force_encoding(@enc)
     end
 
     private
@@ -320,6 +323,16 @@ module SourceRewrite
 
       body = render(d.body.location.start_offset, d.location.end_offset, [d.body])
       head + " = (#{pre.join("; ")}; ".b + body + ")".b
+    end
+
+    # d の引数を、そのまま次に渡す文面。書けなければ nil
+    # キーワードは、`**o` の中身が先に並ぶ（受け取る側が Hash で受け取ると順が見える）
+    def passed_on(d)
+      p = d.parameters or return []
+      return nil unless (p.requireds + p.posts).all?(Prism::RequiredParameterNode)
+      return nil unless (p.rest.nil? || (p.rest.is_a?(Prism::RestParameterNode) && p.rest.name)) && (p.keyword_rest.nil? || (p.keyword_rest.is_a?(Prism::KeywordRestParameterNode) && p.keyword_rest.name))
+
+      [*(p.requireds + p.optionals).map { _1.name.to_s }, *("*#{p.rest.name}" if p.rest), *p.posts.map { _1.name.to_s }, *("**#{p.keyword_rest.name}" if p.keyword_rest), *p.keywords.map { "#{_1.name}: #{_1.name}" }]
     end
 
     def heredocs_in?(n) = descendants(n).any? { heredoc?(_1) }
@@ -1259,20 +1272,26 @@ require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_libraries"
+require_relative "source_rewrite_lists"
+require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
+require_relative "source_rewrite_missing"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_operators"
+require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
 require_relative "source_rewrite_values"
+require_relative "source_rewrite_visibility"
 
 module SourceRewrite
   # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
   PASSES = [
+    ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
@@ -1285,6 +1304,12 @@ module SourceRewrite
     SingletonPass,       # `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
     ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
+    ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
+    MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
+    UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
+    PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
+    VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
+    OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
