@@ -14,3 +14,9 @@ module Kernel
     exit!(3)
   end
 end
+
+# Method の値の代わりに置くオブジェクト（harness/source_rewrite_methods.rb）の `==`・`hash` は、意味論では対象外で止まる
+%w[Method__sr_object Unbound__sr_object].each do |name|
+  c = Object.const_set(name, Class.new)
+  %i[== eql? hash].each { |m| c.define_method(m) { |*| __sr_out_of_model("Method##{m}") } }
+end
