@@ -372,7 +372,16 @@ FIXED = [
   "class String\n  def add(n) = n + length\nend\nv = [\"ab\", 3].first\np String.instance_method(:add).bind(v).call(5)\nm = \"abc\".method(:upcase)\np m.call",
   "def twice = yield\nm = method(:twice)\np m.call { 1 }\ndef twice(s) = s * 2\np method(:twice).call(3), m.arity",
   # トップレベルの def は、ほかのクラスのメソッドの super_method になる
-  "def area(r) = r\nclass S\n  def area(k) = k\nend\nm = S.new.method(:area)\np m.super_method.nil?"
+  "def area(r) = r\nclass S\n  def area(k) = k\nend\nm = S.new.method(:area)\np m.super_method.nil?",
+  # 組み込みを継承したクラスとほかのクラスの両方にある dig を、引数なしで呼ぶ
+  "class H < Hash\n  def dig(*keys) = keys.size\nend\nclass Box\n  def dig = :box\nend\np H.new.dig(1, 2), Box.new.dig",
+  # 必須の引数が1つでない `==` と、`$~` を置く index
+  "class String\n  def pm(a) = yield(a)\nend\ns = \"hello\"\n\"ab\".pm(s) { |v| v.index(/(o)/) }\np($~ && $~[0])\nclass Tag\n  def ==(other, *more) = true\nend\np Tag.new == 1",
+  # prepend したモジュールのメソッドを呼ぶ、自作の `===`
+  "class Cache\n  def store = 1\nend\nmodule Bounded\n  def store(key) = 2\nend\nclass Cache\n  prepend Bounded\nend\nclass Cache\n  def ===(o) = store == o.store\nend\np(case Cache.new when Cache.new then 1 else 2 end)",
+  "class Cache\n  def store = 1\nend\nmodule Bounded\n  def store = 2\nend\nclass Cache\n  prepend Bounded\n  def ===(o) = store == o.store\nend\np(case Cache.new when Cache.new then 1 else 2 end)",
+  # クラスとモジュールの同じ名前と、dup
+  "class Outer\nend\ndef normalize(s) = s.dup\np normalize(\"a\")\nmodule Outer\nend",
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__

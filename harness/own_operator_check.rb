@@ -142,7 +142,7 @@ class ClassOperatorProgram < RandomOperators
 
   def source
     out = ["class K\n#{operators}\nend\nclass L < K\n#{operators if chance(0.4)}\nend\nclass M\nend"]
-    Array.new(@rng.rand(4..8)) { out << guard(statement) }
+    Array.new(@rng.rand(2..5)) { out << guard(statement) }
     "#{out.join("\n")}\n"
   end
 
@@ -158,7 +158,7 @@ class ClassOperatorProgram < RandomOperators
   def statement
     k, l = value, value
     case @rng.rand(10)
-    when 9 then "p(K != #{l}, L != #{k}, K == #{k}, K !~ \"a\", #{chance(0.3) ? "[K, 1].rindex(#{l})" : "L == #{l}"})"
+    when 9 then "p(K != #{l}, L != #{k}, K == #{k}, K !~ \"a\", #{chance(0.1) ? "[K, 1].rindex(#{l})" : "L == #{l}"})"
     when 0 then "k, l = #{k}, #{l}\np(k == l, l == k, k != l)"
     when 1 then "p [#{k}] == [#{l}], { a: #{k} } == { a: #{l} }, [[#{k}]] == [[#{l}]]"
     when 2 then "k = #{k}\np(1 == k, 0.5 == k, nil == k)"

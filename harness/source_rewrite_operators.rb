@@ -590,6 +590,8 @@ module SourceRewrite
         elsif search?(n) && @owners.key?(:==)
           # 自作の each を持つ受け手では、要素の `==` が見えないところで動く
           raise GiveUp if code.match?(/\bEnumerable\b/n) || own_search?(n.name)
+          # `s.index(re)` は `$~` を置く。関数の中で呼ぶと、呼んだ側から見えない
+          raise GiveUp if n.name == :index && !literal?(n.arguments.arguments[0]) && code.match?(/\$[~1-9&`'+]|\blast_match\b/n)
 
           helper(n.name, 1)
           @edits[n] = -> { "#{PREFIX}#{n.name}(#{[text(n.receiver), list(n)].join(", ")})" }

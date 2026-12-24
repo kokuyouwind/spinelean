@@ -21,7 +21,7 @@ module SourceRewrite
     CLASS = "ObjectId#{PREFIX[..-2]}"
     FIXED = { Prism::NilNode => nil.object_id, Prism::TrueNode => true.object_id, Prism::FalseNode => false.object_id }.freeze
     # 印が Integer でないことを見せる書き方
-    SHOWN = /\b(?:respond_to\?|instance_of\?|frozen\?|Marshal|ObjectSpace|_id2ref|WeakRef|JSON|integer\?|method_missing)(?!\w)|\b(?:Integer|Float|Rational|Complex|String|Array|format|sprintf|printf)\s*\(|\.\s*hash\b/n
+    SHOWN = /\b(?:respond_to\?|instance_of\?|frozen\?|Marshal|ObjectSpace|_id2ref|WeakRef|JSON|integer\?|method_missing)(?!\w)|\b(?:Integer|Float|Rational|Complex|String|Array|format|sprintf|printf)\s*\(|:equal\?|\bcompare_by_identity\b|\.\s*hash\b/n
     NUMBERS = %i[Integer Numeric Comparable].freeze
     # Integer にあって、ほかのオブジェクトにないメソッド。受け手か演算の相手が印なら、意味論の対象外にする
     OWN = ((Integer.instance_methods - Object.instance_methods) + %i[<=>]).to_h { [_1, true] }.freeze
@@ -59,7 +59,7 @@ module SourceRewrite
       return false unless up.is_a?(Prism::CallNode) && !up.safe_navigation? && up.block.nil?
 
       other = up.arguments&.arguments&.first
-      if %i[== !=].include?(up.name) && id?(up.receiver) && id?(other) && fixed(up.receiver.receiver).nil? && fixed(other.receiver).nil?
+      if %i[== != equal? eql?].include?(up.name) && id?(up.receiver) && id?(other) && fixed(up.receiver.receiver).nil? && fixed(other.receiver).nil?
         (@direct ||= {}.compare_by_identity)[up.receiver] = @direct[other] = true
         @edits[up] = -> { "(#{"!" if up.name == :!=}(#{text(up.receiver.receiver)}).equal?(#{text(other.receiver)}))" }
       elsif up.receiver.equal?(n) && %i[is_a? kind_of? instance_of?].include?(up.name) && other.is_a?(Prism::ConstantReadNode)
@@ -149,6 +149,9 @@ module SourceRewrite
         if %i[is_a? kind_of?].include?(n.name) && c.is_a?(Prism::ConstantReadNode) && NUMBERS.include?(c.name)
           known[c] = @asked = true
           @edits[n] = -> { c.name == :Integer ? "#{PREFIX}id_number(#{text(n.receiver)})" : raise(GiveUp) }
+        elsif n.name == :equal? && c && !c.is_a?(Prism::SplatNode) && !n.receiver.is_a?(Prism::SelfNode)
+          # 番号は Integer なので、同じ番号なら `equal?` も真になる
+          @edits[n] = -> { (x = temp) && "((#{x} = #{text(n.receiver)}).is_a?(#{CLASS}) ? #{x} == (#{text(c)}) : #{x}.equal?(#{text(c)}))" }
         elsif n.name == :class && c.nil? && !n.receiver.is_a?(Prism::SelfNode)
           @classes = true
           @edits[n] = -> { "#{PREFIX}id_class(#{text(n.receiver)})" }

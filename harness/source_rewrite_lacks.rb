@@ -20,6 +20,10 @@ module SourceRewrite
     # この書き方のあるファイルでは、名前がどこで定義されるかが文面から決まらない
     DYNAMIC = /\b(?:method_missing|OpenStruct|const_missing|eval|instance_eval|class_eval|module_eval|define_method|define_singleton_method|Forwardable|Delegator|SimpleDelegator|DelegateClass|BasicObject|refine|undef|undef_method|remove_method|require_relative|respond_to_missing\?)(?!\w)/n
 
+    # ブロックがなければ、いつも Enumerator を返す組み込みのメソッド
+    ENUMERATORS = %i[times upto downto each_with_index each_slice each_cons each_entry each_char each_byte each_line each_key each_value each_pair each_index reverse_each
+                     map collect flat_map collect_concat select filter reject filter_map partition group_by].freeze
+
     private
 
     def plan
@@ -159,6 +163,8 @@ module SourceRewrite
       case v
       # Method と Proc の値。`harness/ast.rb` が `o.method(:f).call(…)` をまとめて読む形も、そのまま残る
       when Prism::CallNode then return [] if %i[method instance_method to_proc proc lambda].include?(v.name) && !method_names.include?(v.name)
+                                # ブロックのないくり返しの値は Enumerator。変数に入れると、`3.times.map(&g)` のような形で読めなくなる
+                                return [] if v.receiver && v.block.nil? && ENUMERATORS.include?(v.name) && !method_names.include?(v.name)
                                 v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) ? [v.receiver.name] : nil
       when Prism::ArrayNode, Prism::HashNode, Prism::InterpolatedStringNode then []
       when Prism::LocalVariableReadNode
