@@ -301,6 +301,7 @@ tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/point_memo.rb PointMemo
 tests/programs/price_table.rb PriceTable
+tests/programs/price_tags.rb PriceTags
 tests/programs/priced_goods.rb PricedGoods
 tests/programs/prime.rb Prime
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote

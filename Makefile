@@ -94,6 +94,7 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: core-class-check
 check-multi: enum-block-value-check
@@ -504,8 +505,14 @@ case-eq-check: $(LEAN_DEP)
 # 呼び先が文面から決まらないキーワード引数・Data の `**h`・クラスの関数の `&b` の、CRuby と意味論のランダムな差分テスト
 # （docs/decisions/2026-12-24-keyword-box.md）
 .PHONY: keyword-box-check
-keyword-box-check:
+keyword-box-check: $(LEAN_DEP)
 	$(CRUBY) harness/keyword_box_check.rb
+
+# ブロックを取る組み込みの読み替え（捨てられるブロック・merge・slice_when・`kind.new(…) { … }` など）のランダムな差分テスト
+# （docs/decisions/2026-12-24-builtin-blocks.md）
+.PHONY: builtin-block-check
+builtin-block-check: $(LEAN_DEP)
+	$(CRUBY) harness/builtin_block_check.rb
 
 .PHONY: pack-check
 pack-check: $(LEAN_DEP)
