@@ -105,7 +105,9 @@ module SourceRewrite
 
       up = n.superclass.name
       return false unless BASES.include?(up) || @subs.key?(up)
-      raise GiveUp if @subs.key?(n.name) || heredocs_in?(n) || !@parent[@parent[n]].is_a?(Prism::ProgramNode) || !(n.body.nil? || n.body.is_a?(Prism::StatementsNode))
+      # 後で開き直して足したメソッドを、前から持つものとして読んでしまう
+      raise GiveUp if @nodes.count { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && k.name == n.name } > 1
+      raise GiveUp if heredocs_in?(n) || !@parent[@parent[n]].is_a?(Prism::ProgramNode) || !(n.body.nil? || n.body.is_a?(Prism::StatementsNode))
 
       @subs[n.name] = Class.new(core(up))
       true
@@ -786,7 +788,7 @@ module SourceRewrite
       raise GiveUp if code.match?(/\b(?:superclass|ancestors|allocate|try_convert|Marshal|initialize_copy|method|public_method|full_message)(?!\w)/n)
       raise GiveUp if @subs.any? { |_, k| k <= Hash } && code.match?(/\bto_h(?!\w)/n)
       # 組み込みのメソッドが投げた例外の文面には、値のクラスの名前が入る
-      raise GiveUp if @nodes.any? { |n| rescue_read?(n) && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n) && (@parent[n].name == :class || (@parent[n].name == :message && plain_error?(n)))) }
+      raise GiveUp if @nodes.any? { |n| rescue_variable?(n) && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n) && (@parent[n].name == :class || (@parent[n].name == :message && plain_error?(n)))) }
 
       # Hash は、String のキーは写すが、継承したクラスの値は写さない
       raise GiveUp if @subs.any? { |_, k| k <= String } && (code.match?(/\b(?:group_by|tally|Set|store|to_set)\b/n) || @nodes.any? { |n| open_key?(n) })
@@ -807,11 +809,6 @@ module SourceRewrite
       key = n.is_a?(Prism::AssocNode) ? n.key : (n.is_a?(Prism::CallNode) && n.name == :[]= ? n.arguments.arguments[0] : nil)
       key ||= n.arguments&.arguments&.first if n.is_a?(Prism::IndexOperatorWriteNode) || n.is_a?(Prism::IndexOrWriteNode) || n.is_a?(Prism::IndexAndWriteNode) || n.is_a?(Prism::IndexTargetNode)
       !key.nil? && !constant?(key)
-    end
-
-    def rescue_read?(n)
-      @rescued ||= @nodes.grep(Prism::RescueNode).filter_map { |x| x.reference.name if x.reference.respond_to?(:name) }
-      n.is_a?(Prism::LocalVariableReadNode) && @rescued.include?(n.name)
     end
 
     def plain_error?(n)

@@ -214,10 +214,17 @@ module SourceRewrite
       above = above?(r, m)
       return removed(r, m, own, above) unless r.undef
 
-      raise GiveUp if own.empty? && !above
+      raise GiveUp if own.empty? && !above || gone_already?(r, m, own)
       own.each { |d| @edits[d] = -> { blank(d) } } if replaceable?(r, m, own)
       gone(r, m)
     end
+
+    # 同じクラスか上のクラスで、もう取り消してあるか。もう一度取り消すと NameError
+    def gone_already?(r, m, own)
+      @dead.any? { |d, x| x == m && [r.space.name, *ups(r.space.name)].include?(d.space.name) && own.none? { before?(d.stmt, _1) } }
+    end
+
+    def marks?(n, m) = n.is_a?(Prism::CallNode) && %i[private protected public private_class_method public_class_method module_function].include?(n.name) && arguments(n).any? { |a| a.respond_to?(:unescaped) && a.unescaped == m.to_s }
 
     # 取り消す def を、文面から消してよいか
     def replaceable?(r, m, own) = own.all? { |d| d.is_a?(Prism::DefNode) && enclosing(d, Prism::ClassNode, Prism::ModuleNode).equal?(r.space) } && quiet_between?(r) && @nodes.none? { alias_of?(_1, m) }
@@ -227,6 +234,8 @@ module SourceRewrite
       raise GiveUp if WIDE.include?(name) || (r.singleton && spaces[name].nil?)
       # main や1つの値が extend したもの
       raise GiveUp if r.space.is_a?(Prism::ModuleNode) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && arguments(n).any? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
+      # 取り消した名前の alias や `private :f` は NameError
+      raise GiveUp if @nodes.any? { |n| before?(r.stmt, n) && (alias_of?(n, m) || marks?(n, m)) }
       # 上に取り消したメソッドがあるときの super は、メッセージが変わる
       raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)) && enclosing(n, Prism::DefNode)&.name == m }
 
