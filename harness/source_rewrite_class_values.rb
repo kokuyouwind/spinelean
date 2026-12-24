@@ -7,6 +7,9 @@ module SourceRewrite
   module ClassTest
     private
 
+    # トップレベルに名前だけで書いたクラスか。ほかは、名前だけではどこからでも読めるとは限らない
+    def top_class?(c) = c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode)
+
     def same(k, c) = method_names.include?(:==) ? "#{c}.equal?(#{k})" : "#{k} == #{c}"
   end
 
@@ -75,7 +78,17 @@ module SourceRewrite
     def known(names, n)
       own = own_class(n)
       names = names.select { |c| family_of(own).include?(c) } if own
-      return names if n.block.nil? && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+      # 自分が initialize を持つクラスなら、クラスを比べない
+      return names if own && @family.include?(own)
+      raise GiveUp unless names.all? { |c| top_class?(@classes[c][0]) }
+
+      if n.block.nil? && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+        # 後ろのクラスより先に、n が動かないときだけ
+        late = names.map { |c| @classes[c][0] }.select { |c| c.location.start_offset > n.location.start_offset }.max_by { |c| c.location.start_offset }
+        raise GiveUp unless late.nil? || defines_only?(late)
+
+        return names
+      end
 
       names.select { |c| @classes[c][0].location.start_offset < n.location.start_offset }
     end
@@ -159,6 +172,10 @@ module SourceRewrite
         next if n.receiver.nil? || n.safe_navigation? || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || heredocs_in?(n)
 
         owners = @classes.keys.select { |c| responds?(c, defs[n.name].map { |d| owner_class(d).name }) }
+        next unless owners.all? { |c| top_class?(@classes[c][0]) }
+
+        # 後ろに書いたクラスは、まだないことがあるので、対象外で止まる枝に任せる
+        owners = owners.select { |c| @classes[c][0].location.start_offset < n.location.start_offset }
         @edits[n] = -> { call_text(n, owners) } unless owners.empty? || owners.size > 6
       end
     end

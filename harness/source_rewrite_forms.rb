@@ -292,8 +292,13 @@ module SourceRewrite
     # キーの hash・eql? を、このファイルが定義している（呼ばれる回数が変わる）
     def hashed? = @named.include?(:hash) || @named.include?(:eql?)
 
+    TRANSFORMS = %i[transform_keys! transform_values!].freeze
+
+    # 足している Hash を、回しながら作り直しうるか。取っておいた `walk = h.transform_keys!` の each からも動く
+    def transformed?(b) = @nodes.any? { |x| x.is_a?(Prism::CallNode) && TRANSFORMS.include?(x.name) && (x.block.nil? || descendants(b).any? { |d| d.equal?(x) }) }
+
     # ブロックが、渡るキーの同一性を見たり、足している Hash からキーを消したりしないか
-    def merge_block?(n) = !(code.match?(MERGE_UNSAFE) && (key_used?(n.block) || code.match?(/\bFiber\b/n))) && !key_changed?(n) && !n.block.slice.b.match?(MERGE_CHANGES)
+    def merge_block?(n) = !(code.match?(MERGE_UNSAFE) && (key_used?(n.block) || code.match?(/\bFiber\b/n))) && !key_changed?(n) && !n.block.slice.b.match?(MERGE_CHANGES) && !transformed?(n.block)
 
     # ブロックが、1つ目の引数（キー）を読むか
     def key_used?(b)

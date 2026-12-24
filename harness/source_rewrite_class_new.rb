@@ -43,9 +43,10 @@ module SourceRewrite
       return if others.empty?
 
       saved = @edits.dup
-      lift(others)
       @flows = others.any? { |n| escapes?(n) }
       names
+      # 名前を隠す書き換えが、同じ文を書き換えていることがある
+      lift(others)
     rescue GiveUp
       @edits.clear
       @edits.update(saved || {})
@@ -142,7 +143,9 @@ module SourceRewrite
 
       # ブロックの中の定数は、書いた場所の外側から探す。上のクラスの中の定数は見えない
       hidden = @nodes.select { |x| x.class.name.match?(/ConstantWriteNode|ClassNode|ModuleNode/) && x.respond_to?(:name) && enclosing(x, Prism::ClassNode, Prism::ModuleNode) && !enclosing(n, Prism::ClassNode, Prism::ModuleNode).equal?(enclosing(x, Prism::ClassNode, Prism::ModuleNode)) }.map(&:name)
-      inside.none? { |x| x.is_a?(Prism::ConstantReadNode) && hidden.include?(x.name) }
+      # 見つからない定数の例外は、クラスの名前を見せる
+      known = @nodes.select { |x| x.respond_to?(:name) && x.class.name.match?(/Constant\w*(?:Write|Target)|ClassNode|ModuleNode/) }.map(&:name)
+      inside.none? { |x| x.is_a?(Prism::ConstantReadNode) && (hidden.include?(x.name) || !(known.include?(x.name) || Object.const_defined?(x.name))) }
     end
 
     # `|k|` の k
