@@ -75,8 +75,6 @@ module SourceRewrite
 
       raise GiveUp if descendants(d.body).any? { |n| n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::YieldNode) || n.is_a?(Prism::ClassVariableReadNode) || n.is_a?(Prism::ClassVariableWriteNode) || (n.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && n.name == base) }
       sites = d.name == :inherited ? subclasses(m) : mixes(m, d)
-      raise GiveUp if sites.empty?
-
       spliced = sites.map { |s| [s, body_text(d, base, m, s)] }
       out = @src.dup
       ([[d, nil]] + spliced).sort_by { |s, _| -spot(s, d) }.each do |s, t|
@@ -146,6 +144,7 @@ module SourceRewrite
         names << name
         out << c
       end
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :inherited }
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :inherited && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.then { !_1.equal?(k) } }
 
       # フックの def より前に継承したもの
@@ -165,7 +164,11 @@ module SourceRewrite
         next unless (name = constant_name(n)) && resolved(name, n) == path
 
         up = @parent[n]
-        next if up.is_a?(Prism::CallNode) && up.receiver.equal?(n)
+        if up.is_a?(Prism::CallNode) && up.receiver.equal?(n)
+          raise GiveUp if HOOKS.key?(up.name)
+
+          next
+        end
 
         c = @parent[up]
         raise GiveUp unless up.is_a?(Prism::ArgumentsNode) && c.is_a?(Prism::CallNode)
@@ -334,11 +337,20 @@ module SourceRewrite
           @edits[i] = -> { here ? text(i.statements) : "nil" }
         elsif singleton_def?(m, n.name)
           @edits[n] = -> { "#{full(m)}.".b + inner(n) }
+        elsif top_function?(n.name) then nil
         elsif !KERNEL.include?(n.name) || method_names.include?(n.name)
           raise GiveUp
         end
       end
       k
+    end
+
+    # self を使わない、トップレベルだけにある def か
+    def top_function?(name)
+      ds = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == name }
+      ds.size == 1 && @parent[@parent[ds[0]]].is_a?(Prism::ProgramNode) && ds[0].receiver.nil? && method_names.count(name) == 1 && descendants(ds[0]).none? do |x|
+        x.is_a?(Prism::SelfNode) || x.class.name.include?("::InstanceVariable") || (x.is_a?(Prism::CallNode) && x.receiver.nil? && !KERNEL.include?(x.name))
+      end
     end
 
     def singleton_def?(m, name) = @nodes.any? { |x| x.is_a?(Prism::DefNode) && x.name == name && x.receiver.is_a?(Prism::SelfNode) && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.then { full(_1) == full(m) } }

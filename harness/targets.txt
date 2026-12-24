@@ -251,6 +251,7 @@ tests/programs/hash_slice_tail.rb HashSliceTail
 tests/programs/hash_slice_wi_rewrite.rb HashSliceWiRewrite
 tests/programs/hash_wi_rev.rb HashWiRev
 tests/programs/hash_wi_rewrite.rb HashWiRewrite
+tests/programs/hook_discount.rb HookDiscount
 tests/programs/index_stats.rb IndexStats
 tests/programs/inf_range_hit.rb InfRangeHit
 tests/programs/inf_range_step.rb InfRangeStep

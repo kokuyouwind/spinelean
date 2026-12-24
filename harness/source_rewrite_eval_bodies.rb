@@ -346,7 +346,7 @@ module SourceRewrite
       raise GiveUp unless r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)
 
       top = n
-      top = @parent[top] until @parent[top].nil? || @parent[top].is_a?(Prism::StatementsNode)
+      top = @parent[top] until @parent[top].nil? || (@parent[top].is_a?(Prism::StatementsNode) && !@parent[@parent[top]].is_a?(Prism::ParenthesesNode))
       raise GiveUp unless @parent[@parent[top]].is_a?(Prism::ProgramNode) && (top.equal?(n) || first?(n, top))
 
       kind = if r.is_a?(Prism::ConstantReadNode)
@@ -387,7 +387,7 @@ module SourceRewrite
         ok = case up
              when Prism::LocalVariableWriteNode, Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode, Prism::ParenthesesNode, Prism::StatementsNode, Prism::InstanceVariableWriteNode then !up.is_a?(Prism::StatementsNode) || up.body.size == 1
              when Prism::CallNode then up.receiver.equal?(n) || false
-             when Prism::ArgumentsNode then @parent[up].is_a?(Prism::CallNode) && @parent[up].receiver.nil? && @parent[up].block.nil? && up.arguments[0].equal?(n)
+             when Prism::ArgumentsNode then @parent[up].is_a?(Prism::CallNode) && @parent[up].block.nil? && [@parent[up].receiver, *up.arguments.take_while { !_1.equal?(n) }].compact.all? { |e| constant?(e) || e.is_a?(Prism::GlobalVariableReadNode) }
              else false
              end
         raise GiveUp unless ok

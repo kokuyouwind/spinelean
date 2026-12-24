@@ -81,7 +81,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - 引数: 組み込みのメソッドのキーワード引数の一部（`shuffle(random: r)`・`Time.at(t, in: "UTC")` など。`round(half: :even)`・`lines(chomp: true)`・`format("%<n>d", n: 3)`・`Rational(s, exception: false)` は書ける）、キーワード引数を受け取るメソッドを `parameters`・`arity`・`method(:f)` で調べるファイルの、呼び出し先が文面から決まらないキーワード引数（調べないファイルなら書ける）、引数の数に上限のないメソッドへの8個を超える要素の splat（`f(*xs)`。読めるが、8個を超えると意味論の対象外で止まる）
 - クラス: 自分で定義したクラスの再オープンのうち、間の文が前の定義のメソッドを使うもの（定義だけが並ぶファイルなら書ける）、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`inspect`・`hash`・`===` などを自分のクラスで定義すること（`+`・`!`・`=~` などの演算子と `to_s` は、`step` のように組み込みのメソッドが中で呼びうる書き方がなければ定義できる。`sum`・`inject(:+)`・`sort` は一緒に使える）
 - 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`instance_variables`、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
-- ブロック: 既定値・`*r`・キーワード引数を持つ proc のうち、配列に入れるなどで呼び出す所が文面から決まらないもの
+- ブロック: キーワード引数を持つ proc のうち、配列に入れるなどで呼び出す所が文面から決まらないもの（既定値・`*r` だけなら書ける）、文字列の `eval` と、中身が実行時に決まる文字列の `class_eval`
 - Enumerator: `y` を保存したりほかのメソッドに渡したりする `Enumerator.new`、大きさを渡す `Enumerator.new(n)`、`to_enum` で作った Enumerator の `size`、Hash の Enumerator と配列の `each_slice` の Enumerator に対する `next`、ブロックなしの `loop`
 - Fiber: ほかのメソッドや `map` などのブロックの中の `Fiber.yield`、`Fiber#raise`・`Fiber#kill`・`Fiber.current`、`Fiber[:key]`、別のスレッドで作った Fiber の `resume`
 - Thread: 同じ配列・Hash を2本以上で書き換えるもの、2本以上が積むか取り出す `Queue`、`Mutex` なしの `n += 1`、待つ前に本体が読むものを書き換えること、`ConditionVariable`・`SizedQueue`、`kill`・`priority=`・時間切れつきの `join`

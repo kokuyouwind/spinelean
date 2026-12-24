@@ -628,6 +628,8 @@ module SourceRewrite
       end
 
       n = COUNTS[c.name]
+      # `h.merge(*hs) { … }` は、HelperPass が受け持つ
+      return nil if n == 3 && c.arguments&.arguments&.any?(Prism::SplatNode)
       kind = kind_of(r)
       return nil if n.nil? || (@odd_receivers && kind.nil?) || kind == :unknown
       return SPREAD.include?(c.name) ? 2 : n if kind == :pairs
