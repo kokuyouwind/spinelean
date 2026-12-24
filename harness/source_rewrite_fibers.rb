@@ -52,7 +52,9 @@ module SourceRewrite
     def plan
       fibers = @nodes.select { |n| fiber?(n) }
       return if fibers.empty?
-      raise GiveUp if code.match?(HIDDEN) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel].include?(n.constant_path.slice) }
+      # ThreadPass が代わりのクラスにした後なら、Thread の本体はもう1本のプログラムの一部
+      shown = code.include?("class Thread; def __sr_library") ? code.gsub(/\bThread\b/n, "") : code
+      raise GiveUp if shown.match?(HIDDEN) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel].include?(n.constant_path.slice) }
 
       @bodies = fibers.to_h { |n| [n.block, n] }.compare_by_identity
       @loops = {}.compare_by_identity

@@ -3698,7 +3698,11 @@ module SpinelAst
       b = block(node.block)
       return { t: "call_block", name: fn, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
     end
-    raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
+    if class_receiver?(node.receiver)
+      raise Unsupported, "Thread whose result may depend on the order of switches (#{loc(node)})" if node.receiver.name == :Thread
+
+      raise Unsupported, "block on a constant (#{loc(node)})"
+    end
     return loop_call(node) if loop_call?(node)
     return catch_call(node) if catch_call?(node)
     return chunk_enum_call(node) if chunk_enum?(node)
