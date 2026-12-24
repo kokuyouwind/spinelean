@@ -69,7 +69,7 @@ def program : Program := [
   .expr (.pOut [(.send (.var "y") "downcase!" [])]),
   .expr (.puts [(.var "y")]),
   .expr (.assign "w" (.send (.binop .add (.str "ab") (.str "c")) "%str_new" [])),
-  .expr (.assign "r" (.sendBlock (.var "w") "each_char" [] ["ch"] ["ch"] (.seq (.ite (.binop .lt (.send (.var "w") "size" []) (.int 5)) (.send (.var "w") "<<" [(.send (.var "ch") "upcase" [])]) .nil) (.puts [(.var "ch")])))),
+  .expr (.assign "r" (.sendBlock (.var "w") "each_char" [] ["ch"] ["ch"] (.seq (.ite (.isA (.var "ch") "String") (.assign "ch" (.send (.var "ch") "%str_new" [])) .nil) (.seq (.ite (.binop .lt (.send (.var "w") "size" []) (.int 5)) (.send (.var "w") "<<" [(.send (.var "ch") "upcase" [])]) .nil) (.puts [(.var "ch")]))))),
   .expr (.send (.var "r") "<<" [(.str "!")]),
   .expr (.puts [(.var "w")])]
 
