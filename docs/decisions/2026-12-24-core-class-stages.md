@@ -101,7 +101,7 @@ i 番目より前の `def` だけになる。同じ名前の `def` は全部呼�
 
 ## 確かめ方
 
-- `harness/source_rewrite_check.rb` を引数なしで流した。@@CHECK@@
+- `harness/source_rewrite_check.rb` を引数なしで流した。書き換えで文面が変わる 5,694 本の前と後を CRuby で動かし、比べられない 241 本を除いて全部同じだった。
 - `harness/core_class_check.rb`（`make check` の `core-class-check`）のプログラム生成器に、定義の間に動く文・クラスのメソッド・`super` のブロック・
   `respond_to?` を足した。Symbol の `&:reverse` を、まだ定義していない関数に書き換える誤りをこれで見つけて直した。直した後は、2つのシードで作った
   3,000 本のうち、書き換わって動いたものが全部同じだった。
