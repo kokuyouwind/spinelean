@@ -44,3 +44,7 @@ end
   puts %i[boo push left= key source upcase +].map { |name| x.respond_to?(name) ? 1 : 0 }.join
 end
 p Ghost.new.ask(:boo), Ghost.new.ask(:foo)
+# 上のクラスより先に、下のクラスの答えを調べる
+[NoMethodError.new("m"), NameError.new("n"), KeyError.new("k"), RuntimeError.new("r")].each do |e|
+  puts %i[args receiver name key message].map { |name| e.respond_to?(name) ? 1 : 0 }.join
+end

@@ -42,6 +42,13 @@ module SourceRewrite
     # 本体の文のうち、メソッドを増やさないか、read_body が読むもの
     BODY = (MARKS + CLASS_MARKS + ATTRS.keys + MIXES + %i[alias_method private_constant module_function freeze]).freeze
 
+    # モジュールの中の例外クラスの例外が起きうる文面
+    NESTED_ERRORS = /::[A-Z]\w*Error|Errno|encod|unicode_normalize|\b(?:Socket|File|Dir|IO|Math|sqrt|JSON)\b/n
+    ADDING = /\brequire\b[ (]*["'](?!(?:set|stringio|strscan|ostruct|monitor|thread|fiber|rational|complex|enumerator)["'])/n
+    # 本体の文でなければ、表に入らないもの
+    ADDS = (MARKS + CLASS_MARKS + ATTRS.keys + %i[extend alias_method module_function]).freeze
+    EVALS = %i[class_eval class_exec module_eval module_exec instance_eval eval define_singleton_method].freeze
+
     # public の範囲に書いても、Ruby が private にするメソッド
     HIDDEN = %w[initialize initialize_copy initialize_clone initialize_dup respond_to_missing?].freeze
 
@@ -53,6 +60,8 @@ module SourceRewrite
     def plan
       @asks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to? }
       return if @asks.empty? && @nodes.none? { own?(_1) }
+      # 組み込みのクラスにメソッドを足すライブラリと、Enumerator の子のクラス（next がないものがある）
+      return if code.match?(ADDING) || code.match?(/\b(?:chain|Chain|product|Product|lazy|Lazy)\b/n) && code.match?(MADE["Enumerator"])
       return if helpers_redefined? || @nodes.any? { |n| space?(n) && CORE_NAMES.include?(n.name) && !(n.is_a?(Prism::ClassNode) && n.superclass) } || code.match?(/\bBasicObject\b/n)
       if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :method_missing }
         # `method_missing` のあるクラスの値の答えは、MissingPass が決める
@@ -93,12 +102,43 @@ module SourceRewrite
       @marks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
       spaces.each { |name, cs| cs.each { |c| read_body(name, c) } }
       raise GiveUp unless @marks.all? { @read[_1] }
+      raise GiveUp if @nodes.any? { stray?(_1) }
+    end
+
+    # メソッドを増やすもののうち、クラス・モジュールの本体（`class << self` の中も）の文でないもの。条件やメソッドの中にあって、いつ動くかが
+    # 文面から決まらないものと、受け手のあるもの（`o.extend(M)`・`K.class_eval { … }` など）。表に入らないので、答えられない
+    def stray?(n)
+      case n
+      when Prism::ClassNode, Prism::ModuleNode then !spaces[n.name]&.include?(n)
+      when Prism::DefNode then !n.name.start_with?(PREFIX) && !(top?(n) ? n.receiver.nil? : in_body?(n) || in_record?(n))
+      when Prism::AliasMethodNode then !in_body?(n) && !in_record?(n)
+      when Prism::CallNode
+        # 中身がこのファイルに見えるブロックの def は、上で見る。文字列は見えない
+        return true if EVALS.include?(n.name) && !(n.name == :instance_eval && n.block.is_a?(Prism::BlockNode))
+        return false unless ADDS.include?(n.name) || n.name == :include && !(n.receiver && arguments(n).none?(Prism::ConstantReadNode))
+
+        !(n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) || !in_body?(n)
+      end
+    end
+
+    # クラス・モジュールの本体に直接書いた文か、その文の `private def f` などの引数か
+    def in_body?(n)
+      s = n
+      s = @parent[@parent[s]] while @parent[s].is_a?(Prism::ArgumentsNode) && @parent[@parent[s]].then { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? && BODY.include?(c.name) }
+      up = @parent[s].is_a?(Prism::StatementsNode) ? @parent[@parent[s]] : nil
+      up = @parent[@parent[up]] if up.is_a?(Prism::SingletonClassNode) && up.expression.is_a?(Prism::SelfNode) && @parent[up].is_a?(Prism::StatementsNode)
+      up.respond_to?(:name) && (up.is_a?(Prism::ClassNode) || up.is_a?(Prism::ModuleNode)) && !!spaces[up.name]&.include?(up)
+    end
+
+    def in_record?(d)
+      b = @parent[@parent[d]]
+      b.is_a?(Prism::BlockNode) && record?(@parent[b])
     end
 
     # クラス k の値が（single なら k 自身が）持つメソッドの表
     def table(k, single)
       (@tables ||= {})[[k, single]] ||= begin
-        raise GiveUp if late? || (spaces[k]&.size || 0) > 1 || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+        raise GiveUp if late? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
         raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) || n.is_a?(Prism::SingletonClassNode) && !n.expression.is_a?(Prism::SelfNode) }
 
         t = layers(k, single).reverse.reduce(Table.new([], [])) do |a, (open, hidden, lost)|
@@ -140,6 +180,7 @@ module SourceRewrite
       @seen.push(k)
       if (r = record_of(k)) then return record_layers(k, r, single) end
       return core_layers(k, single) unless spaces[k]
+      raise GiveUp if spaces[k].size > 1
 
       c = spaces[k][0]
       raise GiveUp unless body_of(c).all? { |s| readable?(s) } && (c.body.nil? || c.body.is_a?(Prism::StatementsNode))
@@ -446,7 +487,9 @@ module SourceRewrite
       if code.match?(/rescue|Error\b|Exception\b|\$!|StopIteration/n)
         same = errors.group_by { |k| core_table(k).then { |t| [within(t.open, "n"), within(t.hidden, "n")] } }
         base = core_table("StandardError").then { |t| [within(t.open, "n"), within(t.hidden, "n")] }
-        same.except(base).each_value { |ks| ks.sort_by { |k| -Object.const_get(k).ancestors.size }.each { |k| out << arm("o.is_a?(#{k})", core_table(k)) } }
+        # 下のクラスから順に調べる。モジュールの中の例外クラス（`Encoding::…`・`Errno::…`）の表は持たない
+        same.except(base).values.flatten.sort_by { |k| -Object.const_get(k).ancestors.size }.each { |k| out << arm("o.is_a?(#{k})", core_table(k)) }
+        out << "#{PREFIX}out_of_model(\"asking an exception of a class inside a module\") if o.is_a?(Exception) && o.class.to_s.include?(\"::\"); " if code.match?(NESTED_ERRORS)
         UNREAD_ERRORS.each { |k| out << arm("o.class.to_s == \"#{k}\"", core_table(k)) if code.include?(k) }
         out << arm("o.is_a?(Exception)", core_table("Exception"))
       end
@@ -509,16 +552,17 @@ module SourceRewrite
       end
     end
 
-    # クラスを値にしているなら、クラスそのものの表
+    # クラスやモジュールを値にしているなら、クラスそのものの表。決まらないものは、意味論の対象外で止める
     def class_arms(ks)
-      ks = ks.reject { |k| spaces[k] && asked_before?(spaces[k][0]) }
       used = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && value_use?(n) }.map(&:name).uniq
       used |= ks if code.match?(/\.class\b(?!\.)/n)
-      ks |= used.select { |k| CORE_NAMES.include?(k) && Object.const_defined?(k) && Object.const_get(k).is_a?(Class) }
-      (used & ks).filter_map do |k|
+      ks |= used.select { |k| spaces[k] || CORE_NAMES.include?(k) && Object.const_defined?(k) && Object.const_get(k).is_a?(Module) }
+      (used & ks).map do |k|
+        next "#{PREFIX}out_of_model(\"asking a class that this file defines later\") if #{within_names([k.to_s], "o.to_s")}; " if spaces[k] && asked_before?(spaces[k][0])
+
         arm("o == #{k}", table(k, true))
       rescue GiveUp
-        nil
+        "#{PREFIX}out_of_model(\"asking a class whose methods are not known\") if o == #{k}; "
       end
     end
 

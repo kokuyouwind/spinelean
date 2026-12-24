@@ -47,6 +47,15 @@ public の名前とそうでない名前の一覧を作り、`o.is_a?(C)` で分
 - `harness/source_rewrite_check.rb` で、読み方が変わったものの書き換えの前後を CRuby で比べた。`instance_exec` に渡したブロックの
   `self.class` が内部の名前になる誤りをここで見つけ、直した。違いが残るのは `poly_object_default_render.rb` の1本で、
   `Object.new` の値をそのまま表示するもの。意味論は前から対象外で止まるので、違う出力にはならない
+- `Range`・`Numeric` などの継承を読む変更（docs/decisions/2026-12-24-core-bases.md）と合わせた木で、`source_rewrite_check.rb` を
+  Spinel のテスト全部に流すと、33 本で前後が違った。33 本とも最後までは読めないので、違う出力は出ていなかった。次のように直し、全部同じになった
+  - 条件・メソッドの中の `def`・`attr_*`・`include`、受け手のある `extend`・`include`、文字列の `class_eval`、トップレベルの `alias` のように、
+    いつ何が増えるかが文面から決まらないものがあれば、一覧で答えない（`stray?`）
+  - 例外のクラスは、下のクラスから順に調べる。前は `NoMethodError` の値を `NameError` の表で答え、`respond_to?(:args)` が false になった
+  - 値として渡されたモジュールにも一覧を使う。決まらないクラスと、モジュールの中の例外クラス（`Encoding::…` など）は対象外で止める
+  - 組み込みのクラスにメソッドを足すライブラリを `require` するファイルと、`Enumerator` の子のクラスを使うファイルは書き換えない
+  - `Object.include(M)` のあるファイルの `Object.new`、`Struct.new` で作ったクラスを開き直したファイルの `super`、
+    `singleton_methods` を尋ねるファイルのクラス自身の変数は、書き換えない
 - `tests/programs/` の `respond_to_tables.rb`・`super_initialize_value.rb`・`object_new_class.rb`・`class_ivar_reflection.rb`・`duck_cost.rb` で、
   CRuby・Spinel・意味論の一致を確かめた。`class_respond_to_private.rb` は Spinel だけが違う（報告候補の下書きに足した）
 
