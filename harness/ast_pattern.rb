@@ -179,7 +179,7 @@ module SpinelAst
     pm_regexp_scope(node) if own && cls.nil?
     return pm_check(ctx, own, cls ? "#{cls} === " : pm_inspect(pm_value(node)), *(" === " unless cls), pm_inspect(v), " does not return true") if own
 
-    return pm_check(ctx, { t: "is_a", recv: v, class: cls }, "#{cls} === ", pm_inspect(v), " does not return true") if cls
+    return pm_check(ctx, is_a_of(v, cls, node), "#{cls} === ", pm_inspect(v), " does not return true") if cls
 
     # `$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（Regexp#=== が `$~` を書く）を読まない
     # （明示的な `===` の re_setter_check と同じ。リテラルの数・文字列・Symbol・nil・true・false・Range は Regexp でない）

@@ -1,4 +1,5 @@
 import SpinelSem.HashLemmas
+import SpinelSem.SumLoopLemmas
 
 /-!
 # map・select・reject・sum の仕様の証明に使う補題
@@ -142,7 +143,7 @@ theorem sum_arr_pure {mode : IntMode} {blk : List Value → St → Outcome Value
     {g : Value → Value} {st : St} {n : Nat} {v : Value} (ha : arrGet st.heap b = some ys)
     (hb : ∀ x ∈ ys, blk [x] st = (.ok (g x), st)) (hn : ys.length < n) (hs : sumInts mode (.int 0) (ys.map g) = .ok v) :
     blockSendO mode blk n (.ref "Array" b) "sum" [] st = (.ok v, st) := by
-  have h := blockLoop_arr_pure ha hb n 0 (by omega)
+  have h := sumIterO_of_blockLoop (k := blockSumO mode (.int 0)) (blockLoop_arr_pure ha hb n 0 (by omega))
   simp [blockSendO, h, blockSumO, hs]
 
 /-! ## Hash -/
@@ -214,8 +215,8 @@ theorem sum_hash_pure {mode : IntMode} {blk : List Value → St → Outcome Valu
     blockSendO mode blk n (.ref "Hash" a) "sum" [] st = (.ok v, st) := by
   have h := blockLoop_hash_pure (hashGet_iterSet' (· + 1) ha) hb n 0 (by omega)
   simp only [List.drop_zero] at h
-  simp only [blockSendO, hashIterO, hashGetF, hashGet_of_eq ha, h, catchBrkO_ok, hashDropSkips, hashGet_iterSet' (· + 1) ha,
-    List.length_map, List.length_drop, Nat.sub_zero, Option.map_some, if_true, blockSumO, hs, hashIterSet_back ha]
+  simp only [blockSendO, hashSumIterO, hashGetF, hashGet_of_eq ha, sumLoop_of_blockLoop _ _ _ _ _ _ h, catchBrkO_ok, hashDropSkips,
+    hashGet_iterSet' (· + 1) ha, List.length_map, List.length_drop, Nat.sub_zero, Option.map_some, if_true, blockSumO, hs, hashIterSet_back ha]
 
 /-! ## Range -/
 

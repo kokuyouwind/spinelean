@@ -108,6 +108,7 @@ check-multi: own-new-check
 check-multi: pack-check
 check-multi: proc-check
 check-multi: reflection-check
+check-multi: rewrite-mix-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
@@ -516,6 +517,11 @@ splat-check:
 .PHONY: helper-check
 helper-check:
 	$(CRUBY) harness/helper_check.rb
+
+# 書き換えがいくつも重なるプログラムの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-rewrite-mix.md）
+.PHONY: rewrite-mix-check
+rewrite-mix-check: $(LEAN_DEP)
+	$(CRUBY) harness/rewrite_mix_check.rb
 
 # `define_method` を `def` にする書き換え（harness/source_rewrite_define_method.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-define-method.md）
 .PHONY: define-method-check

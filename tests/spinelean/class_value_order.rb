@@ -1,4 +1,4 @@
-# クラスの値を、クラスの定義より前に動くところで使う形（CRuby は NameError）は読まない
+# クラスの値を、クラスの定義より前に動くところで使う形（CRuby は NameError）
 K = Late
 class Holder
   L = Late

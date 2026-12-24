@@ -280,6 +280,7 @@ import SpinelSem.StringRangeLemmas
 import SpinelSem.StringRangeStepLemmas
 import SpinelSem.StringStepEndlessLemmas
 import SpinelSem.StructLemmas
+import SpinelSem.SumLoopLemmas
 import SpinelSem.SymConstLemmas
 import SpinelSem.Syntax
 import SpinelSem.TakeWhileErrLemmas

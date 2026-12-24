@@ -48,8 +48,22 @@ module SourceRewrite
     # 自分のソースを読むプログラムは、書き換えると結果が変わる
     return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
 
+    return source if superclass_mismatch?(Prism.parse(utf8).value)
+
     out = rewrite(utf8, passes)
     out == utf8 ? source : out
+  end
+
+  # 開き直すクラスに、前と違う上のクラスを書いているか。Ruby はそこで TypeError になるので、クラスを1つにまとめる書き換えをどれもしない
+  def superclass_mismatch?(node, path = [], ups = {})
+    if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+      path += [node.constant_path.slice]
+      up = node.superclass&.slice if node.is_a?(Prism::ClassNode)
+      return true if up && ups.key?(path) && (ups[path] != up || !up.match?(/\A[\w:]+\z/))
+
+      ups[path] ||= up
+    end
+    node.compact_child_nodes.any? { superclass_mismatch?(_1, path, ups) }
   end
 
   def rewrite(source, passes)
@@ -138,6 +152,20 @@ module SourceRewrite
         !n.class.name.match?(/OperatorWrite|OrWrite|AndWrite|MultiWrite|Index/) && n.compact_child_nodes.all? { quiet?(_1) }
       end
     end
+
+    # rescue で例外を受け取る変数か。同じ名前でも、別のメソッドの変数は別のもの
+    def rescue_variable?(r) = r.is_a?(Prism::LocalVariableReadNode) && bindings(r)&.any? { |b| @parent[b].is_a?(Prism::RescueNode) }
+
+    # rescue で受け取った例外のほかに、値を入れるところがないか
+    def only_rescued?(r) = r.is_a?(Prism::LocalVariableReadNode) && bindings(r)&.all? { |b| @parent[b].is_a?(Prism::RescueNode) }
+
+    # 変数 r を読むメソッド（かクラスの本体・トップレベル）の中で、同じ名前に値を入れるところ
+    def bindings(r)
+      @bindings ||= @nodes.select { |n| n.class.name.match?(/::(?:LocalVariable\w*(?:Write|Target)|\w*Parameter)Node\z/) && n.respond_to?(:name) && n.name }.group_by { |n| [variable_scope(n), n.name] }
+      @bindings[[variable_scope(r), r.name]]
+    end
+
+    def variable_scope(n) = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).object_id
 
     # --- 文面を作る ---
 
