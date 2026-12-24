@@ -58,11 +58,14 @@ module SourceRewrite
 
       raise GiveUp if (@hooks + @owns).any? { |d| !family_def?(d) } || named?
       raise GiveUp if code.match?(SEEN) || code.include?("#{PREFIX}init_")
+      # 名前が実行時に決まる呼び出しは、元の名前で dup・clone を呼びうる
+      raise GiveUp if (@hooks + @owns).any? && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && names_of(arguments(n).first(1)).nil? }
 
       @plain = spaces.keys.select { plain?(_1) }
       @roots = @plain.select { |k| line(k).size == 1 }
       raise GiveUp if (@hooks + @owns).any? { |d| !@plain.include?(@parent[@parent[d]].name) }
-      return if @plain.empty? && records.empty? && @sites.none? { maybe_nil?(_1) }
+      # 写すクラスがなければ、`dup` がそのものを返す値がありうるときだけ書き換える
+      return if @plain.empty? && records.empty? && (@sites.none? { maybe_nil?(_1) } || !code.match?(/\bnil\b/n) && ALIKE.each_value.none? { |re| code.match?(re) })
 
       @nodes.each { |n| @edits[n] = -> { "nil#{blank(n)}" } if n.is_a?(Prism::ClassNode) && n.name == :Object }
       @fresh = code.match?(/\bfreeze\b|\bfrozen\?/n)
@@ -86,7 +89,7 @@ module SourceRewrite
     # 引数のない dup・clone か、`clone(freeze: f)`
     def site?(n)
       return false unless called(n) && n.block.nil? && !n.variable_call? || called(n) && n.receiver.nil? && n.arguments.nil? && n.block.nil?
-      return false if n.receiver.is_a?(Prism::ConstantReadNode) && (spaces[n.receiver.name] || CORE_NAMES.include?(n.receiver.name)) || value?(n.receiver)
+      return false if n.receiver.is_a?(Prism::ConstantReadNode) && (spaces[n.receiver.name] || CORE_NAMES.include?(n.receiver.name) || n.receiver.name == :ENV) || value?(n.receiver)
 
       as = arguments(n)
       as.empty? || n.name == :clone && as.size == 1 && freeze_of(as[0])
@@ -159,6 +162,8 @@ module SourceRewrite
     def records
       @records ||= @nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && top_write?(n) && record?(n.value) }.filter_map do |w|
         ms = names_of(arguments(w.value))
+        # メンバーの読み出しが、写す関数の使うメソッドを隠す
+        raise GiveUp if ms&.any? { |m| %i[dup clone class is_a? frozen? freeze].include?(m) }
         next if ms.nil? || !w.value.block.nil? || @nodes.count { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == w.name } > 1
         next if @nodes.any? { |n| space?(n) && (n.name == w.name || n.is_a?(Prism::ClassNode) && n.superclass.is_a?(Prism::ConstantReadNode) && n.superclass.name == w.name) }
 
