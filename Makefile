@@ -96,6 +96,7 @@ check-multi: exc-cause-check
 check-multi: source-rewrite-check
 check-multi: namespace-check
 check-multi: core-class-check
+check-multi: super-check
 check-multi: splat-check
 check-multi: proc-check
 check-multi: generator-check
@@ -425,6 +426,11 @@ namespace-check:
 .PHONY: core-class-check
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
+
+# `super` の書き換え（harness/source_rewrite_super.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-super-inheritance.md）
+.PHONY: super-check
+super-check:
+	$(CRUBY) harness/super_check.rb
 
 # 引数の `*xs` の書き換え（harness/source_rewrite_splat.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: splat-check

@@ -89,6 +89,9 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gemspec の files にも並べる）
 │   ├── source_rewrite_core.rb # 上の続き。組み込みのクラスを開いて足すメソッドと、Array・Hash・String の継承を、受け手を引数にとる関数と呼び分けにする書き換え（docs/decisions/2026-12-23-core-class-rewrite.md）
 │   ├── source_rewrite_core_facts.rb / source_rewrite_core_singleton.rb # 上の続き。どの文より前に呼ばれるかの判定と、組み込みのクラスに足したクラスのメソッド（docs/decisions/2026-12-24-core-class-stages.md）
+│   ├── source_rewrite_core_subclass.rb # 上の続き。Array・Hash・String を継承するクラスの initialize・インスタンス変数・クラスの関数の書き換え（docs/decisions/2026-12-24-super-inheritance.md）
+│   ├── source_rewrite_super.rb # 上の続き。`super` を、ancestors の次のメソッドの直接の呼び出しにする書き換え（同上）
+│   ├── super_check.rb       # 上の super の書き換えで呼ばれるメソッド・渡る引数とブロック・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の super-check）
 │   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
 │   ├── source_rewrite_splat.rb # 上の続き。呼び出しの `*xs`、`*r` を持つメソッドへのブロック、`*r` の後ろの必須の引数、`when *xs`、受け取った `&b` を渡す形の書き換え（docs/decisions/2026-12-23-splat-arguments.md）
 │   ├── splat_check.rb       # 上の書き換えで渡る値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の splat-check）
@@ -108,7 +111,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_enum_for.rb # 上の続き。`to_enum(:m)`・`enum_for(:m)` を、m を呼ぶ `each` を持つオブジェクトの Enumerator にする書き換え（docs/decisions/2026-12-24-to-enum.md）
 │   ├── generator_check.rb   # 上の書き換えのランダムな差分テスト（CRuby・意味論。--spinel で Spinel も。make check の generator-check）
 │   ├── enum_for_program.rb  # generator_check.rb の `--kind to_enum` が使う、`to_enum`・`enum_for` のランダムなプログラム
-│   ├── rewrite_output.rb    # core_class_check.rb・splat_check.rb・helper_check.rb・builtin_keyword_check.rb・proc_check.rb・generator_check.rb が、プログラムを CRuby で動かす手続き
+│   ├── rewrite_output.rb    # core_class_check.rb・super_check.rb・splat_check.rb・helper_check.rb・builtin_keyword_check.rb・proc_check.rb・generator_check.rb が、プログラムを CRuby で動かす手続き
 │   ├── namespace_check.rb   # モジュールの入れ子の書き換えで定数の行き先が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の namespace-check）
 │   ├── source_rewrite_check.rb # 上の書き換えの前後が CRuby で同じに動くかを、tests/programs と Spinel のテストで確かめる（make check では 10 本に1本。書き換えを変えたら引数なしで全部流す）
 │   ├── site.rb              # GitHub Pages の HTML（対応状況・文法・意味論）を build/site/ に作る（make site。公開は .github/workflows/pages.yml。docs/decisions/2026-12-16-github-pages.md）
