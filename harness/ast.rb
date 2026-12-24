@@ -766,6 +766,7 @@ module SpinelAst
     @retry_ok = false
     @retry_hits = 0
     # `$~` を読むトップレベル（docs/decisions/2026-12-13-regexp.md）
+    @re_values = RegexpValues.new(root)
     @re_scope = stmts.any? { re_reads?(_1) }
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     @top_lines = []
@@ -974,12 +975,28 @@ module SpinelAst
     { t: "var", name: "$~" }
   end
 
+  # 引数が Regexp のときだけ `$~` を書くもの。1つ目の引数（start_with? はどの引数も）が Regexp ではないリテラルなら読む（docs/decisions/2026-12-24-last-match.md）
+  RE_SETTERS_BY_ARG = %w[split index rindex slice slice! partition rpartition start_with? byteindex byterindex].freeze
+
   # `$~` を読むスコープでは、`$~` を書くほかの組み込みのメソッドの名前の呼び出しを読まない
   def re_setter_check(node)
     return unless @re_scope && node.receiver
+    args = node.arguments&.arguments || []
+    return re_index_check(node, args) if %i[[] []=].include?(node.name)
+    return if RE_SETTERS_BY_ARG.include?(node.name.to_s) && (node.name == :start_with? ? args : args.first(1)).all? { |a| RegexpValues::LITERALS.any? { a.is_a?(_1) } }
+    return if node.name == :=== && !@re_values.maybe?(node.receiver)
+    # ブロックのない grep は `$~` を書かない
+    return if %i[grep grep_v].include?(node.name) && node.block.nil?
     return unless RE_SETTERS.include?(node.name.to_s) || (RE_SETTERS_WITH_ARG.include?(node.name.to_s) && node.arguments)
 
     raise Unsupported, "#{node.name} in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
+  end
+
+  # `s[re]`・`s[re] = v`・`s[re] += v` は `$~` を書く。添字が Regexp かもしれなければ読まない（書き換えは source_rewrite_last_match.rb）
+  def re_index_check(node, args)
+    return unless @re_scope && args.any? && @re_values.maybe?(args.first.is_a?(Prism::SplatNode) ? args.first.expression : args.first)
+
+    raise Unsupported, "an index that may be a Regexp in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
   end
 
   # `$~` を読むスコープの、ブロックのない `s.sub(p, t)`・`gsub`・`sub!`・`gsub!`・`s.scan(p)`（docs/decisions/2026-12-13-regexp-lookaround.md）。
@@ -2966,8 +2983,8 @@ module SpinelAst
     when Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
          Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
       var_op_write(node)
-    when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then call_op_write(node)
-    when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then index_logic_write(node)
+    when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then re_index_check(node, node.is_a?(Prism::IndexOperatorWriteNode) ? node.arguments&.arguments || [] : []) || call_op_write(node)
+    when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then re_index_check(node, node.arguments&.arguments || []) || index_logic_write(node)
     when Prism::CaseNode then case_node(node)
     when Prism::CaseMatchNode then case_match_node(node)
     when Prism::MatchRequiredNode then match_required_node(node)

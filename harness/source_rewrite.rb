@@ -1317,6 +1317,7 @@ require_relative "source_rewrite_generators"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_last_match"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
 require_relative "source_rewrite_method_table"
@@ -1410,6 +1411,7 @@ module SourceRewrite
     HelperPass,          # `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（source_rewrite_forms.rb）
     FoldPass,            # `xs.inject(op)`（source_rewrite_reflection.rb）
     PackPass,            # `xs.pack(f)`（source_rewrite_pack.rb）
+    LastMatchPass,       # `$~` を読むメソッドの中の、`s[re]`・`case s; when re` など（source_rewrite_last_match.rb）
     CaseEqPass,          # クラスやモジュールが定義した `===`（source_rewrite_case_eq.rb）
     CasePass,            # `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
     OperandPass,         # `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
