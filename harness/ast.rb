@@ -594,7 +594,7 @@ module SpinelAst
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
     @pass_root = root
-    @pass_symbols = @user_defs = nil
+    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = nil
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
@@ -3755,7 +3755,7 @@ module SpinelAst
       { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
-      passed || { t: "send_proc", recv:, name:, args:, block: pe }
+      passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)
       passed || { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }

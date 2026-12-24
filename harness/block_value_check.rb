@@ -51,20 +51,43 @@ class BlockValueProgram
       def select(&b) = [b.call(1), 2]
       def tally = 9
     end
+    class E
+      include Enumerable
+      def each
+        yield 1
+        yield 2
+      end
+    end
     def one(x) = yield(x)
     def top(x, &b) = one(x, &b)
     def held(x, &b) = b.nil? ? :nil : b.call(x)
+  RUBY
+  # 渡す値の数が、場所で変わるメソッド。each があると、Enumerable のクラスの読み方も変わるので、入れない回もある
+  UNEVEN = <<~RUBY
+    class W
+      def each
+        yield 1
+        yield [2, 3]
+        yield 4, 5
+      end
+      def go(*xs)
+        yield
+        yield(*xs)
+      end
+    end
   RUBY
   VALUES = ["proc { |x| [x, o] }", "proc { |x, y| [y, x] }", "proc { |x, y, z| [x, y, z] }", "lambda { |x| [x] }", "lambda { |x, y| [x, y] }", ":to_s", ":size", ":succ", ":nope", "nil", "{ 1 => 5, \"a\" => 6 }", "3",
             "proc { |x| next 7 if x == 1; x }"].freeze
   OBJECTS = {
     "A.new([1, 2, 3])" => %w[each map go(1) two(1) hold pass(2) fetch(1)], "B.new([1, 2])" => %w[each map go(1) two(1) hold pass(2) fetch(1)], "M.new" => %w[map select],
+    "E.new" => %w[each map select reject sort_by min_by any? find partition first count each_with_index], "W.new" => %w[each go(6) go(6,7)],
+    "[4, 5].each_with_index" => %w[each map select reject flat_map], "[[1, 2]].each" => %w[map each select],
     "[1, 2, 3]" => %w[each map select tap then count any? inject sort_by find_all delete(1) fill uniq! sort! include?(1) size each_with_index first group_by partition zip([7,8,9]) fetch(1,0) fetch(9,0) fetch(1) fetch(9)
-                      slice_when bsearch each_slice(2) min_by reject flat_map],
+                      slice_when chunk chunk_while bsearch bsearch_index grep(1..2) at(0) dig(1) transpose push(4) each_slice(2) min_by reject flat_map],
     "[[1, 2], [3, 4]]" => %w[each map to_h zip([5,6]) tap count find_all each_with_index flat_map select inject], "[\"a\", \"bc\"]" => %w[each map sort_by group_by uniq! find_all count tap],
     "[]" => %w[each map inject first fetch(0) sort! fill], "(1..3)" => %w[to_h each map select inject include?(1) partition find_all count], "4" => %w[times tap then],
-    "{ 1 => 2, 3 => 4 }" => %w[merge({1=>5,7=>8}) merge!({1=>5}) update({3=>0}) fetch(1,0) fetch(9,0) each map select count transform_values transform_keys! transform_values! fetch(1) fetch(9) delete(1) delete(9) size any? reject], "{}" => %w[each map fetch(1)],
-    "\"a1b\"" => ["gsub(/[a-z]/)", "sub(\"a\")", "chars", "bytes", "size", "tap", "then", "each_char"],
+    "{ 1 => 2, 3 => 4 }" => %w[merge({1=>5,7=>8}) merge!({1=>5}) update({3=>0}) fetch(1,0) fetch(9,0) each map select count transform_values transform_keys! transform_values! fetch(1) fetch(9) delete(1) delete(9) size any? reject find detect find_all collect each_pair keep_if delete_if sort_by group_by each_with_index dig(1) take(1)], "{}" => %w[each map fetch(1)],
+    "\"a1b\"" => ["gsub(/[a-z]/)", "sub(\"a\")", "chars", "bytes", "lines", "codepoints", "delete(\"a\")", "size", "tap", "then", "each_char"],
   }.freeze
   # `p` で見せる前に、番地や、Enumerator の inspect を見せない形にする
   BLOCKS = ["{ |x| p x }", "{ |x| next 5 if x == 1; x }", "{ |x| break o if x == 2; o += 1; x }", "{ |x| o += 1; [x, o] }", "{ |x, y| p [x, y] }", "{ |x| return p(x) if o > 1; o += 2 }",
@@ -73,12 +96,14 @@ class BlockValueProgram
   def initialize(rng) = @rng = rng
 
   def source
+    uneven = @rng.rand < 0.3
+    objects = uneven ? OBJECTS : OBJECTS.except("W.new")
     cases = Array.new(2) do |i|
       # 同じ呼び出しを、それが書ける受け手2つに使う
-      object = pick(OBJECTS.keys)
+      object = pick(objects.keys)
       c = pick(OBJECTS[object])
-      other = pick(OBJECTS.select { |_, cs| cs.include?(c) }.keys)
-      block = @rng.rand < 0.4 && !%w[fill sort! slice_when].include?(c)
+      other = pick(objects.select { |_, cs| cs.include?(c) }.keys)
+      block = @rng.rand < 0.4 && !%w[fill sort! slice_when chunk chunk_while].include?(c)
       call = if block then "v.#{c} #{pick(BLOCKS)}"
              elsif @rng.rand < 0.2 then "#{pick(["one(1", "top(1", "held(1"])}, &k)"
              else c.end_with?(")") ? "v.#{c[0..-2]}, &k)" : "v.#{c}(&k)"
@@ -96,7 +121,7 @@ class BlockValueProgram
         [#{object}, #{other}].each_with_index { |v, i| case#{i}(v, ks[i], i) }
       RUBY
     end
-    "#{HEAD}#{cases.join}"
+    "#{HEAD}#{UNEVEN if uneven}#{cases.join}"
   end
 
   private

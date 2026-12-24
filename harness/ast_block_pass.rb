@@ -24,22 +24,26 @@ module SpinelAst
   PASS_ITEM = %w[each_key each_value transform_values transform_keys].freeze
   # 受け手のクラスで渡す値の数が決まるもの: 名前 => [引数の数, クラス => 値の数]
   PASS_BY_CLASS = {
-    "find_all" => [0..0, { "Array" => 1, "Range" => 1 }], "fetch" => [1..2, { "Array" => 1 }], "fill" => [0..2, { "Array" => 1 }],
+    "find_all" => [0..0, { "Array" => 1, "Range" => 1, "Hash" => 1 }],
+    "chunk" => [0..0, { "Array" => 1 }], "bsearch_index" => [0..0, { "Array" => 1 }], "grep" => [1..1, { "Array" => 1 }], "grep_v" => [1..1, { "Array" => 1 }], "codepoints" => [0..0, { "String" => 1 }],
+    "synchronize" => [0..0, { "Thread::Mutex" => 0 }], "fetch" => [1..2, { "Array" => 1 }], "fill" => [0..2, { "Array" => 1 }],
     "delete" => [1..1, { "Array" => 1 }], "zip" => [1..4, { "Array" => 1 }], "to_h" => [0..0, { "Array" => 1, "Range" => 1 }], "uniq!" => [0..0, { "Array" => 1 }],
     "slice_when" => [0..0, { "Array" => 2 }], "chunk_while" => [0..0, { "Array" => 2 }], "bsearch" => [0..0, { "Array" => 1 }], "minmax" => [0..0, { "Array" => 2 }],
     "sort!" => [0..0, { "Array" => 2 }], "transform_keys!" => [0..0, { "Hash" => 1 }], "transform_values!" => [0..0, { "Hash" => 1 }], "gsub" => [1..1, { "String" => 1 }], "sub" => [1..1, { "String" => 1 }],
     "gsub!" => [1..1, { "String" => 1 }], "sub!" => [1..1, { "String" => 1 }], "bytes" => [0..0, { "String" => 1 }], "chars" => [0..0, { "String" => 1 }],
-    "each_codepoint" => [0..0, { "String" => 1 }], "match" => [1..1, { "String" => 1 }], "split" => [0..2, { "String" => 1 }], "lines" => [0..0, { "String" => 1 }]
+    "each_codepoint" => [0..0, { "String" => 1 }], "match" => [1..1, { "String" => 1 }], "split" => [0..2, { "String" => 1 }], "lines" => [0..1, { "String" => 1 }]
   }.freeze
   # Array のメソッドで、ブロックが引数の多い lambda なら、渡す配列を分解するもの: [分解しない arity, 配列の大きさ]
   PASS_SPREAD = { "to_h" => ->(_) { [[1, -1], 2] }, "zip" => ->(n) { [[1, 0, *(-9..-1)], n + 1] } }.freeze
   # 渡したブロックを使わないもの
   PASS_UNUSED = {
-    "Array" => %w[first size length include? insert push append pack take drop slice flatten compact entries to_a union values_at join reverse rotate concat],
-    "Hash" => %w[first size length key? has_key? include? member? slice except store keys values to_a values_at],
-    "String" => %w[size length include? match? upcase downcase reverse],
+    "Array" => %w[first size length include? insert push append pack take drop slice flatten compact entries to_a union values_at join reverse rotate concat dig at transpose],
+    "Hash" => %w[first size length key? has_key? include? member? slice except store keys values to_a values_at dig take drop],
+    "String" => %w[size length include? match? upcase downcase reverse delete],
     "Range" => %w[include? size],
   }.freeze
+  # Hash で、引数が2つの lambda には、キーと値を分けて渡すもの（ほかは組の配列を1つ渡す）
+  PASS_ENTRY = %w[map collect find detect].freeze
   PASS_CLASSES = %w[Array Range Integer String].freeze
 
   module_function
@@ -82,15 +86,70 @@ module SpinelAst
     from = node.receiver
     one = from.is_a?(Prism::CallNode) && from.block.nil? && (PASS_ONE - %w[each_pair]).include?(from.name.to_s) && !PASS_TWO.include?(name)
     plain = (PASS_CLASSES + (PASS_ITEM.include?(name) ? %w[Hash] : []) + (one ? %w[Enumerator] : [])).map { is_a[r, _1] }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
-    hash = { t: "and", lhs: is_a[r, "Hash"], rhs: { t: "not", arg: { t: "send", recv: k, name: "lambda?", args: [] } } }
+    hash = is_a[r, "Hash"]
     n = PASS_TWO.include?(name) ? 2 : 1
     rest = { t: "send_proc", recv: r, name:, args: xs, block: k }
     other = pass_other(name, r, k, xs, plain, call, rest)
+    entry = PASS_PAIR.include?(name) ? call[2] : call[n]
+    entry = { t: "if", cond: { t: "and", lhs: { t: "send", recv: k, name: "lambda?", args: [] }, rhs: arity(k, 2) }, then: call[2], else: entry } if PASS_ENTRY.include?(name)
+    # Enumerator と、このファイルの Enumerable のクラス。渡る値の数がわからないので、k の引数の数に合わせて受け取る
+    if args.empty? && (n == 1 || PASS_PAIR.include?(name))
+      single = one_value_each?
+      others = { t: "or", lhs: is_a[r, "Enumerator"], rhs: is_a[r, "Enumerable"] }
+      if single && (sym = symbol_calls(k, false))
+        other = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "Symbol" }, rhs: { t: "and", lhs: is_a[r, "Enumerable"], rhs: { t: "not", arg: { t: "or", lhs: { t: "or", lhs: plain, rhs: hash }, rhs: is_a[r, "Enumerator"] } } } }, then: call[1] { |x| sym[x] }, else: other }
+      end
+      rest = { t: "if", cond: others, then: by_arity(k, call, rest, one: single && { t: "not", arg: is_a[r, "Enumerator"] }), else: rest }
+    end
     body = { t: "if", cond: { t: "not", arg: is_a[k, "Proc"] }, then: other,
-             else: { t: "if", cond: plain, then: call[n], else: { t: "if", cond: hash, then: call[PASS_PAIR.include?(name) ? 2 : n], else: rest } } }
+             else: { t: "if", cond: plain, then: call[n], else: { t: "if", cond: hash, then: entry, else: rest } } }
     [[r, recv], *xs.zip(args), [k, pe]].reverse.reduce(body) do |acc, (v, e)|
       { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc }
     end
+  end
+
+  def arity(k, n) = { t: "binop", op: "==", lhs: { t: "send", recv: k, name: "arity", args: [] }, rhs: { t: "int", v: n.to_s } }
+
+  # 渡る値の数がわからないブロックで、Proc の k を呼ぶ。引数が1つか2つの proc は、同じ数の引数で受け取って渡せば、分解のしかたも同じになる。
+  # one は、値がいつも1つだとわかる条件の式（わからなければ nil）
+  def by_arity(k, call, rest, one: nil)
+    loose = { t: "not", arg: { t: "send", recv: k, name: "lambda?", args: [] } }
+    out = one ? { t: "if", cond: one, then: call[1], else: rest } : rest
+    return out if trailing_comma?
+
+    { t: "if", cond: { t: "and", lhs: loose, rhs: arity(k, 2) }, then: call[2],
+      else: { t: "if", cond: { t: "and", lhs: loose, rhs: { t: "or", lhs: arity(k, 1), rhs: arity(k, 0) } }, then: call[1], else: out } }
+  end
+
+  # `|x,|` は引数の数が1つでも、配列を分解する
+  def trailing_comma?
+    if @trailing_comma.nil?
+      queue = [@pass_root]
+      @trailing_comma = false
+      while (n = queue.shift)
+        @trailing_comma ||= n.is_a?(Prism::ImplicitRestNode)
+        queue.concat(n.compact_child_nodes)
+      end
+    end
+    @trailing_comma
+  end
+
+  # このファイルの each が、どれもブロックに値を1つだけ渡すか
+  def one_value_each?
+    @one_value_each = (user_defs("each")&.values || [nil]).all? { |d| d && (d.parameters&.block ? one_value_block?(d) : yield_size(d) == 1) } if @one_value_each.nil?
+    @one_value_each
+  end
+
+  # ほかの読み方がない `v.f(&k)`。k が nil なら、組み込みの値にはブロックなしの呼び出し
+  def nil_pass(name, recv, args, pe)
+    @pass_id += 1
+    var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
+    r, k = var["r"], var["k"]
+    xs = args.each_index.map { var["a#{_1}"] }
+    built_in = %w[Array Hash Range Numeric String Symbol].map { { t: "is_a", recv: r, class: _1 } }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
+    body = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "NilClass" }, rhs: built_in }, then: { t: "send", recv: r, name:, args: xs },
+             else: { t: "send_proc", recv: r, name:, args: xs, block: k } }
+    [[r, recv], *xs.zip(args), [k, pe]].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
   end
 
   # Object のメソッドで、受け手をブロックに渡すもの
@@ -122,7 +181,7 @@ module SpinelAst
         ns = PASS_BY_CLASS[name]&.then { |sizes, by| sizes.cover?(args.size) ? by : {} } || {}
         # fetch の既定値は、ブロックがあれば使わない
         one = name == "fetch" && xs.size == 2 ? ->(extra) { plain[extra].merge(args: extra.empty? ? xs : xs[0, 1]) } : plain
-        arms = ns.map { |c, n| [c, yielded(k, n, one, rest, spread: c == "Array" ? PASS_SPREAD[name]&.call(args.size) : nil)] }
+        arms = PASS_LATER.include?(name) ? [["Array", later(name, r, k, rest)]] : ns.map { |c, n| [c, yielded(k, n, one, rest, spread: c == "Array" ? PASS_SPREAD[name]&.call(args.size) : nil)] }
         # Hash の fetch と delete は、キーがないときだけブロックにキーを渡す
         if (name == "delete" && xs.size == 1) || name == "fetch"
           missing = { t: "and", lhs: is_a[k, "Proc"], rhs: { t: "not", arg: { t: "send", recv: r, name: "key?", args: xs[0, 1] } } }
@@ -136,6 +195,16 @@ module SpinelAst
     [[r, recv], *xs.zip(args), [k, pe]].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
   end
 
+  # ブロックを Proc にして覚える Enumerator を返すもの（ast.rb の chunk_enum_call と同じ内部のメソッドに渡す）
+  PASS_LATER = %w[chunk chunk_while slice_when].freeze
+
+  def later(name, r, k, rest)
+    make = ->(f) { { t: "send", recv: r, name: "%#{name}_e", args: [f] } }
+    out = { t: "if", cond: { t: "is_a", recv: k, class: "Proc" }, then: make[k], else: rest }
+    procs = name == "chunk" && symbol_procs(k)
+    procs ? { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: make[procs], else: out } : out
+  end
+
   # `&f` の f が Proc でないとき。nil ならブロックなしの呼び出し、Symbol なら `{ |x| x.sym }`、Hash なら `{ |x| h[x] }`（1つの値を渡すもの）。
   # 意味論には、名前が値で決まる呼び出しがない。ファイルに書いてある Symbol と文字列から名前の候補を作り、実行時の値と比べて呼び分ける。
   # どの候補でもなければ意味論の対象外で止まる
@@ -143,7 +212,7 @@ module SpinelAst
     built_in = { t: "or", lhs: plain, rhs: { t: "is_a", recv: r, class: "Hash" } }
     bare = { t: "send", recv: r, name:, args: xs }
     out = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "NilClass" }, rhs: built_in }, then: bare, else: rest }
-    two = SYM_BLOCK_TWO.include?(name)
+    two = SYM_BLOCK_TWO.include?(name) || name == "each_with_index"
     return out if PASS_TWO.include?(name) && !two
 
     unless two
@@ -213,7 +282,7 @@ module SpinelAst
     @user_defs[name] = ok ? found.sort_by { |k, _| [-depth[k], k] }.to_h { |k, (d, _)| [k, d] } : nil
   end
 
-  # def が yield でブロックに渡す値の数。使わなければ 0、決まらなければ nil
+  # def が yield でブロックに渡す値の数。使わなければ 0、場所で変わるか `*xs` なら :any、決まらなければ nil
   def yield_size(d)
     return nil if d.parameters&.block || (d.body && contains_super?(d.body))
 
@@ -224,13 +293,13 @@ module SpinelAst
 
       if n.is_a?(Prism::YieldNode)
         as = n.arguments&.arguments || []
-        return nil if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+        return nil if as.any? { |a| a.is_a?(Prism::KeywordHashNode) }
 
-        sizes << as.size
+        sizes << (as.any? { |a| a.is_a?(Prism::SplatNode) } ? :any : as.size)
       end
       queue.concat(n.compact_child_nodes)
     end
-    sizes.uniq.size > 1 ? nil : sizes[0] || 0
+    sizes.uniq.size > 1 ? :any : sizes[0] || 0
   end
 
   # `v.f(args, &k)`・`f(args, &k)` の f が、yield でブロックを呼ぶこのファイルのメソッドのとき。値の数 n が決まっているものだけ、
@@ -331,6 +400,15 @@ module SpinelAst
   end
 
   def yielded(k, n, plain, rest, spread: nil)
+    if n == :any
+      call = lambda do |size|
+        xs = (0...size).map { |i| { t: "var", name: "#{k[:name]}x#{i}" } }
+        plain["_block"].merge(params: xs.map { _1[:name] }, locals: xs.map { _1[:name] }, body: { t: "send", recv: k, name: "call", args: xs })
+      end
+      proc = { t: "if", cond: { t: "is_a", recv: k, class: "Proc" }, then: by_arity(k, call, rest), else: rest }
+      return { t: "if", cond: { t: "is_a", recv: k, class: "NilClass" }, then: plain[""], else: proc }
+    end
+
     xs = (0...n).map { |i| { t: "var", name: "#{k[:name]}x#{i}" } }
     names = xs.map { _1[:name] }
     blk = ->(body, more = []) { plain["_block"].merge(params: names, locals: names + more, body:) }
