@@ -203,7 +203,7 @@ module SourceRewrite
         alone = @classes.none? { |c, (_, own, _)| c != k && own.key?(f) && (ancestors(c).include?(k) || ancestors(k).include?(c)) }
         up = ancestors(k).drop(1).find { |c| @classes[c][1].key?(f) }
         above = up ? "#{maker(up, f)}(o)" : closed?(k) && !CoreMethods::OBJECT.include?(f.to_s) ? "nil" : oom("Method#super_method of a method of a builtin class")
-        "def #{m}(o); #{bound("o", f, k, d, above) { |as, b| alone ? "o.#{f}(#{as_list(as, b)})" : "#{k}.instance_method(:#{f}).bind_call(#{as_list("o", as, b)})" }}; end;"
+        "def #{m}(o); #{bound("o", f, k, d, above) { |as, b| alone ? "o.#{f}(#{as_list(as, b)})" : "#{k}.instance_method(#{PREFIX}own = :#{f}).bind_call(#{as_list("o", as, b)})" }}; end;"
       end
     end
 
@@ -271,7 +271,7 @@ module SourceRewrite
     def blocks?
       return @blocks unless @blocks.nil?
 
-      @blocks = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[call bind_call === yield].include?(n.name) && n.block }
+      @blocks = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[call bind_call [] === yield].include?(n.name) && n.block }
     end
 
     # ds がブロックに渡す値の数（1 か 2。決まらなければ 0）
