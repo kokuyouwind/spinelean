@@ -367,7 +367,8 @@ module SpinelAst
         @proc_passed = false
         out = read_program(text, path)
         # 意味論はクラスの to_s を断るが、書き換え（OperatorPass）は呼び出しを書き出して読む
-        return handed_program(source, path) || [text, out] if !rewrite && (@proc_passed || out.any? { |t| t[:t] == "class" && t[:members].any? { _1[:name] == "to_s" } })
+        own_to_s = !rewrite && out.any? { |t| t[:t] == "class" && t[:members].any? { _1[:name] == "to_s" } }
+        return handed_program(source, path, send_only: @proc_passed == :send && !own_to_s) || [text, out] if !rewrite && (@proc_passed || own_to_s)
 
         return [text, out]
       rescue Unsupported => e
@@ -445,9 +446,10 @@ module SpinelAst
 
   # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
   # （docs/decisions/2026-12-24-proc-parameters.md）
-  def handed_program(source, path)
+  # send_only は、読み直す理由が `o.send(m)` だけのとき。SendPass が名前ごとの呼び出しに分けていなければ、元のまま読む
+  def handed_program(source, path, send_only: false)
     rewritten = SourceRewrite.apply(source)
-    return nil if rewritten == source
+    return nil if rewritten == source || (send_only && !rewritten.include?(SourceRewrite::SendPass::ARM))
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
@@ -3815,7 +3817,7 @@ module SpinelAst
         # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。
         raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
         # 書き換えれば、意味論が挙動を定める呼び出しにできるか
-        @proc_passed ||= x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
+        @proc_passed = true if x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
         e
       else
         proc_lit(node.block, false, block_lit: true)
@@ -3916,7 +3918,7 @@ module SpinelAst
     end
     if %w[__send__ send].include?(name) && node.receiver
       raise Unsupported, "#{name}(*x) without a method name (#{loc(node)})" if pre.empty?
-      @proc_passed = true
+      @proc_passed ||= :send
       return { t: "send", recv:, name: "%splat", args: pre + [expr(as.last.expression)] }
     end
     unless @class_methods.include?(name) && !RECEIVER_SENDS.include?(name) && !CoreMethods::OBJECT.include?(name)
@@ -4352,7 +4354,7 @@ module SpinelAst
       # ほかの呼び出し（`f(t).utc`・`a[0].utc`）は、変数や配列に入っている Time を返しうる
       { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
-      @proc_passed ||= name != "respond_to?" && !node.arguments&.arguments&.first.is_a?(Prism::SymbolNode)
+      @proc_passed ||= name != "respond_to?" && !node.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && :send
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
       # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
       raise Unsupported, "#{name} with a block (#{loc(node)})" if node.block

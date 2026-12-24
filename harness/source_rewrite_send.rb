@@ -44,6 +44,8 @@ module SourceRewrite
         next if @own.include?(n.name) || (nested = sites.any? { |o| !o.equal?(n) && inside?(n, o) })
 
         names = candidates(n)
+        next if own_splat?(n, names)
+
         size += names.size * n.location.length
         next if size > MAX_TEXT
 
@@ -53,6 +55,12 @@ module SourceRewrite
     end
 
     def inside?(n, o) = n.location.start_offset >= o.location.start_offset && n.location.end_offset <= o.location.end_offset
+
+    # `o.send(m, *xs)` で、名前がどれもこのファイルのクラスのメソッドなら、元のまま意味論が読む（`*xs` の要素の数に限りがない）
+    def own_splat?(n, names)
+      n.block.nil? && !n.arguments.arguments[0].is_a?(Prism::SplatNode) && n.arguments.arguments.any?(Prism::SplatNode) &&
+        names.all? { |s| (@members.include?(s) || @attrs.include?(s)) && !@tops.key?(s) }
+    end
 
     # 名前の引数があって、その場では値が決まっていないか
     def dynamic?(n)

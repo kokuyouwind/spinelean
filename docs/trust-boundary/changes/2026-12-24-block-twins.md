@@ -1,4 +1,4 @@
-# `minmax`・`max(n)`・`Hash#delete` のブロックと、`sort_by.with_index` を読む（2026-12-24）
+# `minmax`・`max(n)` のブロックと、`sort_by.with_index` を読む（2026-12-24）
 
 決定の記録は [docs/decisions/2026-12-24-block-twins.md](../../decisions/2026-12-24-block-twins.md)。
 
@@ -12,7 +12,7 @@
 
 ## 意味論の範囲
 
-`Eval.lean` は変更なし。読める Ruby が、ブロックつきの `minmax`・`max(n)`・`min(n)`・`Hash#delete` と、`sort_by.with_index` などに広がった。
+`Eval.lean` は変更なし。読める Ruby が、ブロックつきの `minmax`・`max(n)`・`min(n)` と、`sort_by.with_index` などに広がった。
 
 ## 信頼する基盤
 

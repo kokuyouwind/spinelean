@@ -5,7 +5,6 @@
 #
 #   v.minmax { … }             s = v.sort { … }; [s.first, s.last]
 #   v.max(n) { … }             v.sort { … }.reverse.first(n)       （min(n) は reverse なし）
-#   h.delete(k) { … }          キーがないときだけ、ブロックに k を渡した値
 #   v.index(x) { … }           v.index(x)                          （ブロックは使われない）
 #   v.sort_by.with_index { |x, i| … }   番号を数える変数を使って v.sort_by { |x| … }
 #
@@ -21,7 +20,7 @@ module SpinelAst
     name, args = j[:name], j[:args]
     case name
     when "minmax" then return j unless args.empty?
-    when "max", "min", "delete", "index", "find_index", "rindex" then return j unless args.size == 1 && !%w[splat].include?(args[0][:t])
+    when "max", "min", "index", "find_index", "rindex" then return j unless args.size == 1 && !%w[splat].include?(args[0][:t])
     else return j
     end
 
@@ -42,14 +41,6 @@ module SpinelAst
         [{ t: "and", lhs: is_a[r, "Array", "Range"], rhs: count },
          # 0 個ならブロックを呼ばない
          { t: "if", cond: { t: "binop", op: "==", lhs: a, rhs: { t: "int", v: "0" } }, then: { t: "array", elems: [] }, else: send[name == "max" ? send[sorted, "reverse"] : sorted, "first", a] }]
-      when "delete"
-        return j if j[:params].size > 1
-
-        # ブロックを1度だけ呼んで、その値を返す（`[nil, k].inject { |_, k| … }`）。`break` の値もそのまま返る
-        ignored = "%bt#{@pass_id}n"
-        once = same.merge(recv: { t: "array", elems: [{ t: "nil" }, a] }, name: "inject", args: [], params: [ignored] + j[:params], locals: [ignored] + j[:locals])
-        # 凍っていれば、キーがなくても delete が FrozenError にする
-        [is_a[r, "Hash"], set["h", send[r, "key?", a], set["v", send[r, "delete", a], { t: "if", cond: var["h"], then: var["v"], else: once }]]]
       else
         [is_a[r, "Array"], send[r, name, a]]
       end

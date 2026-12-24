@@ -1,4 +1,4 @@
-# `minmax`・`max(n)`・`Hash#delete` のブロックと、`sort_by.with_index` を読む（2026-12-24）
+# `minmax`・`max(n)` のブロックと、`sort_by.with_index` を読む（2026-12-24）
 
 ## 決めたこと
 
@@ -9,7 +9,6 @@ Ruby から意味論の AST への変換（`harness/ast_block_twin.rb`）で読�
 | --- | --- | --- |
 | `v.minmax { … }` | `s = v.sort { … }; [s.first, s.last]` | Array・Range |
 | `v.max(n) { … }`・`v.min(n) { … }` | `v.sort { … }.reverse.first(n)`（`min` は `reverse` なし） | Array・Range |
-| `h.delete(k) { … }` | `h.delete(k)`。キーがなかったときはブロックに `k` を渡した値 | Hash |
 | `v.index(x) { … }`・`find_index`・`rindex` | `v.index(x)`（CRuby もブロックを使わない） | Array |
 | `v.sort_by.with_index(n) { \|x, i\| … }` | 番号を数える変数を足した `v.sort_by { \|x\| … }` | Array・Range |
 
@@ -21,7 +20,7 @@ Ruby から意味論の AST への変換（`harness/ast_block_twin.rb`）で読�
 
 ## 結果
 
-いまの main に、ほかの変更と一緒に取り込んで比べた。関係するテスト 451 本の一致は 143 本から 159 本に増え、一致しなくなったものはない。
+いまの main に、ほかの変更と一緒に取り込んで比べた。関係するテスト 451 本の一致は 143 本から 154 本に増え、一致しなくなったものはない。
 
 1 本（`range_boxed_minmax.rb`）は、先まで動くようになって、前からあった意味論の誤りが見えるようになった。
 `(...2.5).minmax` は、CRuby では「cannot exclude non Integer end value」の TypeError、意味論では RangeError になる。
@@ -36,4 +35,5 @@ Ruby から意味論の AST への変換（`harness/ast_block_twin.rb`）で読�
 
 ## 残り
 
-`a.find`・`a.sort_by`・`a.take_while` などが返す Enumerator を、値として持ち回る形。評価器の変更が要る。
+- ブロックを書いた `h.delete(k) { … }`。読み替えると、Array の `delete` の証明がある `tests/programs/array_shift_uniq.rb` の AST が変わるので、評価器に足す
+- `a.find`・`a.sort_by`・`a.take_while` などが返す Enumerator を、値として持ち回る形。評価器の変更が要る。
