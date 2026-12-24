@@ -30,13 +30,10 @@ module SourceRewrite
       news.each { |n| @edits[n] = -> { "#{NAME}.new" } }
       @nodes.each do |n|
         if instance_of_object?(n) then @edits[n] = -> { NAME }
-        elsif class_call?(n) && n.safe_navigation?
-          v = temp
-          @edits[n] = -> { "((#{v} = #{text(n.receiver)}).nil? ? nil : #{CLASS_OF}(#{v}.class))" }
         elsif class_call?(n) then @edits[n] = -> { "#{CLASS_OF}(#{inner(n)})" }
         elsif n.is_a?(Prism::BlockArgumentNode) && class_symbol?(n.expression)
           c = @parent[n]
-          raise GiveUp unless c.is_a?(Prism::CallNode) && c.block.equal?(n) && %i[map collect group_by each sort_by min_by max_by uniq filter_map flat_map to_h sum count tally_by partition chunk_while].include?(c.name) && c.arguments.nil? && c.receiver
+          raise GiveUp unless c.is_a?(Prism::CallNode) && c.block.equal?(n) && %i[map collect group_by each sort_by min_by max_by uniq filter_map flat_map to_h sum count tally_by partition].include?(c.name) && c.arguments.nil? && c.receiver && !pairs?(c.receiver)
 
           v = temp
           @edits[c] = -> { "#{text(c.receiver)}#{c.call_operator}#{c.name} { |#{v}| #{CLASS_OF}(#{v}.class) }" }
@@ -44,10 +41,13 @@ module SourceRewrite
       end
       names
       asked = @nodes.any? { |n| class_call?(n) || (n.is_a?(Prism::BlockArgumentNode) && class_symbol?(n.expression)) }
-      prepend_definitions { "class #{NAME}; attr_writer :#{PREFIX}w; end;#{" def #{CLASS_OF}(k); k == #{NAME} ? Object : k; end;" if asked}" }
+      prepend_definitions { "class #{NAME}; attr_writer :#{PREFIX}w; end;#{" def #{CLASS_OF}(k); #{same_class("k", NAME)} ? Object : k; end;" if asked}" }
     rescue GiveUp
       @edits.clear
     end
+
+    # ブロックに値を2つ渡す Enumerator。`&:class` は2つめを class の引数にして、ArgumentError になる
+    def pairs?(r) = r.is_a?(Prism::CallNode) && r.name.match?(/with_index|with_object|each_pair|\Achunk_while\z|\Aslice_when\z|\Aeach_entry\z|\A(?:to_enum|enum_for)\z/)
 
     # `Object.include(M)`。M のメソッドの中の super が、足したクラスの名前を見せうる
     def mixed_in?(n) = n.is_a?(Prism::CallNode) && %i[include prepend].include?(n.name) && (object?(n.receiver) || (n.receiver.is_a?(Prism::ConstantReadNode) && %i[Kernel BasicObject].include?(n.receiver.name)))
@@ -94,7 +94,7 @@ module SourceRewrite
 
       c = @parent[up]
       return false unless c.is_a?(Prism::CallNode) && c.name == :instance_of?
-      raise GiveUp if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || code.match?(/\bObject#{PREFIX}\d/n)
+      raise GiveUp if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :instance_of? } || code.match?(/\bObject#{PREFIX}\d/n)
 
       true
     end

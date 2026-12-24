@@ -97,8 +97,11 @@ module SourceRewrite
       return false unless d.is_a?(Prism::DefNode) && @trapped.key?(d.name) && !@subs.key?(owner_class(d)&.name)
 
       own = @nodes.grep(Prism::DefNode).map(&:name)
-      descendants(d).any? { |x| (x.is_a?(Prism::CallNode) && (CHANGES.include?(x.name) || x.name.end_with?("!") || (x.name != d.name && own.include?(x.name)))) || x.class.name.match?(/Index\w*WriteNode|IndexTargetNode|YieldNode/) }
+      descendants(d).any? { |x| changes?(x, own - [d.name]) }
     end
+
+    # 式 x が、入れものの中身を変えうるか。own は、中で変えうるこのファイルのメソッドの名前
+    def changes?(x, own) = (x.is_a?(Prism::CallNode) && (CHANGES.include?(x.name) || x.name.end_with?("!") || own.include?(x.name))) || x.class.name.match?(/Index\w*WriteNode|IndexTargetNode|YieldNode/)
 
     def trap_call(n, names)
       # name 自身の呼び出しは、値そのものなら足したメソッドに行く。組み込みのものは中身のメソッドを呼ぶ
@@ -106,6 +109,10 @@ module SourceRewrite
 
       own, others = names.keys.partition { _1 == n.name }
       raise GiveUp if n.receiver.nil? && enclosing(n, Prism::DefNode)&.then { |d| @methods.any? { _1.node.equal?(d) } } && !Object.private_method_defined?(n.name)
+
+      # 引数を求める間に、もう印をつけた受け手の中身が変わりうる
+      changing = @nodes.grep(Prism::DefNode).select { |d| descendants(d).any? { |x| changes?(x, []) } }.map(&:name)
+      raise GiveUp if n.receiver && !fixed_value?(n.receiver) && (n.arguments&.arguments || []).any? { |a| descendants(a).any? { |x| changes?(x, changing) } }
 
       [n.receiver, *n.arguments&.arguments].compact.each do |x|
         next if x.is_a?(Prism::ConstantReadNode) && class_name?(x.name)
@@ -130,7 +137,7 @@ module SourceRewrite
     end
 
     # 定数 name が、組み込みのクラスか、このファイルのクラス・モジュールの名前か
-    def class_name?(name) = CORE_NAMES.include?(name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name }
+    def class_name?(name) = CORE_NAMES.include?(name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name } && @nodes.none? { |c| c.is_a?(Prism::ConstantWriteNode) && c.name == name }
 
     # `p x` は、x の inspect を出力して x を返す。中身の inspect は止まる
     def own_inspect(n)
@@ -173,7 +180,7 @@ module SourceRewrite
         fn = "#{PREFIX}has_#{SourceRewrite.plain_name(name)}"
         "def #{fn}(v, seen = []) = #{@trapped[name].uniq.map { |k| "#{PREFIX}is_#{k}(v) || " }.join}#{fn}_in(v, seen); " \
           "def #{fn}_in(v, seen = []); return v.is_a?(Range) && (#{fn}(v.begin, seen) || #{fn}(v.end, seen)) unless v.is_a?(Array) || v.is_a?(Hash); " \
-          "return false if seen.any? { |x| x.equal?(v) }; seen += [v]; " \
+          "return false if seen.any? { |x| x.equal?(v) }; seen << v; " \
           "v.is_a?(Array) ? v.any? { |x| #{fn}(x, seen) } : v.any? { |k, x| #{fn}(k, seen) || #{fn}(x, seen) }; end"
       end + @trap_used.map do |fn, (name, inside)|
         "def #{fn}(v) = #{PREFIX}has_#{SourceRewrite.plain_name(name)}#{"_in" if inside}(v) ? #{PREFIX}out_of_model(\"#{name} of a subclass of a built-in class called by a built-in method\") : v"

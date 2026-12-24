@@ -141,10 +141,13 @@ module SourceRewrite
 
       par = @parent[@parent[n]]
       last = @parent[n].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::DefNode) || par.is_a?(Prism::BlockNode) || par.is_a?(Prism::LambdaNode)) && @parent[n].body.last.equal?(n)
-      return @edits[n] = -> { shown_value(as) } if as.any?(Prism::SplatNode) || !@parent[n].is_a?(Prism::StatementsNode) || last
+      return @edits[n] = -> { shown_value(as) } if as.any?(Prism::SplatNode) || !@parent[n].is_a?(Prism::StatementsNode) || last || (as.size > 1 && own_inspect?)
 
       @edits[n] = -> { "puts(#{as.map { |a| shown_text(a, text(a)) }.join(", ")})" }
     end
+
+    # 自作の inspect は、出力したり例外を投げたりしうる
+    def own_inspect? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :inspect && d.receiver.nil? }
 
     def shown_text(a, x) = "(#{x}).inspect#{back unless plain?(a)}"
 
@@ -152,7 +155,11 @@ module SourceRewrite
     def shown_value(as)
       v = temp
       return "(#{v} = (#{text(as[0])}); puts(#{shown_text(as[0], v)}); #{v})" if as.size == 1 && !as[0].is_a?(Prism::SplatNode)
-      return "(#{v} = [#{as.map { text(_1) }.join(", ")}]; puts(#{as.each_with_index.map { |a, i| shown_text(a, "#{v}[#{i}]") }.join(", ")}); #{v})" if as.none?(Prism::SplatNode)
+      if as.none?(Prism::SplatNode)
+        shown = as.each_with_index.map { |a, i| shown_text(a, "#{v}[#{i}]") }
+        # `p` は1つずつ、inspect を呼んでは出力する
+        return "(#{v} = [#{as.map { text(_1) }.join(", ")}]; #{own_inspect? ? shown.map { "puts(#{_1})" }.join("; ") : "puts(#{shown.join(", ")})"}; #{v})"
+      end
 
       x = temp
       "(#{v} = [#{as.map { text(_1) }.join(", ")}]; #{v}.each { |#{x}| puts(#{x}.inspect#{back}) }; #{v}.size < 2 ? #{v}[0] : #{v})"
