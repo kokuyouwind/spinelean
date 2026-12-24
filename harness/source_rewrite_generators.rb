@@ -220,6 +220,9 @@ module SourceRewrite
       raise GiveUp if descendants(block).any? { |n| n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::RedoNode) }
       return "nil" if block.body.nil?
 
+      # 意味論の Enumerator は、`to_a` などでは、`y.yield` に CRuby と違う値を返す
+      raise GiveUp if gen.pushes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :yield && !returned?(n, block) } && !walked?(gen.node) && collects?
+
       jumps(block.body)
       gen.pushes.each { |n| @edits[n] = -> { push_text(gen, n, form) } }
       return one_line(inner(block.body)) if gen.pushes.none? { yields_self?(gen, _1) }
@@ -415,9 +418,12 @@ module SourceRewrite
     # 値を1つずつ持つものを返すメソッド
     SINGLES = %i[to_a entries each_slice each_cons first take sort sort_by select filter reject map flat_map keys values chars].freeze
 
+    # 値をいくつ渡したかが、ブロックのほかからも見える
+    UNPACKED = /\b(?:lazy|next_values|peek_values|to_enum|enum_for|method)\b/n
+
     # RAW のメソッドのブロックが、まとめた配列を受けても同じに動くか（引数が2つ以上なら、Ruby が要素に分ける）
     def packs_same?
-      return false if code.match?(/\b(?:lazy|next_values|peek_values|to_enum|enum_for|method)\b/n)
+      return false if code.match?(self.class::UNPACKED)
 
       @nodes.all? do |n|
         next true unless n.is_a?(Prism::CallNode) && RAW.include?(n.name) && n.block && !single_values?(n.receiver)
@@ -503,6 +509,29 @@ module SourceRewrite
       holder.is_a?(Prism::BlockNode) && (ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == @parent[holder].name }).any? &&
         ds.all? { |d| descendants(d).grep(Prism::YieldNode).all? { |x| @parent[x].is_a?(Prism::StatementsNode) } } && returned?(@parent[holder], block)
     end
+
+    # ブロックの値を、そのままメソッドに返すもの
+    ANSWERS = %i[each with_index each_with_index with_object each_with_object].freeze
+
+    ENUMERATOR = Enumerator.instance_methods.to_h { [_1, true] }.freeze
+
+    # Enumerator を回して、ブロックの値に自分の都合の値を返すメソッドを、配列のリテラルのほかに使うファイルか
+    COLLECTORS = (Enumerable.instance_methods - ANSWERS + EXTERNAL).to_h { [_1, true] }.freeze
+
+    def collects?
+      @nodes.any? { |n| n.is_a?(Prism::SplatNode) || n.is_a?(Prism::MultiWriteNode) || (n.is_a?(Prism::CallNode) && COLLECTORS[n.name] && !n.receiver.is_a?(Prism::ArrayNode)) }
+    end
+
+    # Enumerator になる式 n が、ブロックの値をそのままメソッドに返す呼び出しだけに使われるか（1度変数に入れてもよい）
+    def walked?(n)
+      up = @parent[n]
+      return (ANSWERS.include?(up.name) && up.block.is_a?(Prism::BlockNode)) || up.name == :class || !ENUMERATOR[up.name] if up.is_a?(Prism::CallNode) && up.receiver.equal?(n)
+      return false unless up.is_a?(Prism::LocalVariableWriteNode) && discarded_write?(up)
+
+      @nodes.all? { |x| !variable?(x) || x.name != up.name || !scope_of(x).equal?(scope_of(up)) || (x.is_a?(Prism::LocalVariableReadNode) ? @parent[x].is_a?(Prism::CallNode) && walked?(x) : x.is_a?(Prism::LocalVariableWriteNode)) }
+    end
+
+    def discarded_write?(w) = @parent[w].is_a?(Prism::StatementsNode) && (@parent[@parent[w]].is_a?(Prism::ProgramNode) || !@parent[w].body.last.equal?(w))
 
     # 中の文の値が、そのまま自分の値になるもの
     VALUE_HOLDERS = [Prism::IfNode, Prism::UnlessNode, Prism::ElseNode, Prism::ParenthesesNode, Prism::WhenNode, Prism::CaseNode, Prism::BeginNode, Prism::RescueNode, Prism::EnsureNode].freeze
