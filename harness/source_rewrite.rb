@@ -235,9 +235,14 @@ module SourceRewrite
       descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
     end
 
-    # コメントを空白にした文面
+    # 例外の message の決まり文句（前の段が足した文字列にもある）。中の method は、メソッドの一覧を見る呼び出しではない
+    ADDED_TEXT = /(?:undefined|private|protected|local variable or) method '/n
+
+    # コメントと、上の決まり文句を空白にした文面
     def code
       @code ||= Prism.parse(@src.dup.force_encoding(@enc)).comments.each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
+                     .gsub(ADDED_TEXT) { |t| " " * t.size }
+                     .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }
     end
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
@@ -406,10 +411,11 @@ module SourceRewrite
     # 書き換えた後の文面が呼ぶメソッド
     HELPERS = %i[Array raise [] size take drop concat empty? nil? is_a? each any? + - < > == call].freeze
 
-    # 書き換えた後の文面が呼ぶ Array・Integer などのメソッドを、このファイルが定義し直しているか。BasicObject の中では Array() を呼べない
+    # 書き換えた後の文面が呼ぶ Array・Integer などのメソッドを、このファイルが定義し直しているか。BasicObject の中では Array() を
+    # 呼べない（中身のないクラスなら、呼ぶ所もない）
     def helpers_redefined?
       @nodes.any? do |n|
-        next n.superclass.respond_to?(:name) && n.superclass.name == :BasicObject if n.is_a?(Prism::ClassNode)
+        next !n.body.nil? && n.superclass.respond_to?(:name) && n.superclass.name == :BasicObject if n.is_a?(Prism::ClassNode)
         next false unless n.is_a?(Prism::DefNode) && HELPERS.include?(n.name)
         next true if %i[Array raise nil? is_a?].include?(n.name)
         # いちばん外側の `def take` は Object の private のメソッドで、Array などの take を隠さない
@@ -1341,6 +1347,7 @@ require_relative "source_rewrite_dynamic_defs"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_error_fields"
+require_relative "source_rewrite_error_names"
 require_relative "source_rewrite_errors"
 require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_fill"
@@ -1394,6 +1401,8 @@ module SourceRewrite
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
+    BlankNewPass,        # `BasicObject.new`（source_rewrite_blank_slate.rb。下の段が例外の message を読む前に）
+    ErrorNamePass,       # NameError・NoMethodError の `name`（source_rewrite_error_names.rb）
     ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）

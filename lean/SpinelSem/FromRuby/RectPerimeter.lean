@@ -34,7 +34,7 @@ def «__sr_responds_of_object» : MethodDef where
 def «__sr_responds_by_table» : MethodDef where
   name := "__sr_responds_by_table"
   params := ["o", "n", "all"]
-  body := (.seq (.ite (.isA (.var "o") "Rect") (.ret (.orOp (.binop .eq (.send (.var "n") "reverse" []) (.str "retemirep")) (.binop .eq (.send (.var "n") "reverse" []) (.str "emulov")))) .nil) (.seq (.ite (.binop .eq (.var "o") (.send .nil "%conv" [(.str "%class_const"), (.str "Rect")])) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.var "o") "Proc") (.ret (.bool false)) .nil) (.seq (.ite (.binop .eq (.send (.send (.send .nil "%conv" [(.str "%class"), (.var "o")]) "to_s" []) "reverse" []) (.str "dohteM")) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.var "o") "Exception") (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "o") "NilClass") (.isA (.var "o") "TrueClass")) (.isA (.var "o") "FalseClass")) (.isA (.var "o") "Integer")) (.isA (.var "o") "Float")) (.isA (.var "o") "String")) (.isA (.var "o") "Symbol")) (.isA (.var "o") "Array")) (.isA (.var "o") "Hash")) (.isA (.var "o") "Range")) (.ret (.bool false)) .nil) (.send (.var "o") "respond_to?" [(.var "n")])))))))
+  body := (.seq (.ite (.isA (.var "o") "Rect") (.ret (.orOp (.binop .eq (.send (.var "n") "reverse" []) (.str "retemirep")) (.binop .eq (.send (.var "n") "reverse" []) (.str "emulov")))) .nil) (.seq (.ite (.binop .eq (.var "o") (.send .nil "%conv" [(.str "%class_const"), (.str "Rect")])) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.var "o") "Exception") (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "o") "NilClass") (.isA (.var "o") "TrueClass")) (.isA (.var "o") "FalseClass")) (.isA (.var "o") "Integer")) (.isA (.var "o") "Float")) (.isA (.var "o") "String")) (.isA (.var "o") "Symbol")) (.isA (.var "o") "Array")) (.isA (.var "o") "Hash")) (.isA (.var "o") "Range")) (.ret (.bool false)) .nil) (.send (.var "o") "respond_to?" [(.var "n")])))))
 
 /-- `class Rect` の `def initialize(width, height)` -/
 def Rect.«initialize» : MethodDef where
@@ -150,16 +150,6 @@ def «__sr_responds_by_table» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← if (← binop .eq (← var "o") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Rect"])).truthy then (do
-      returnM (.bool false)
-    ) else (do
-      pure .nil
-    )
-  let _ ← if (← isAM "Proc" (← var "o")).truthy then (do
-      returnM (.bool false)
-    ) else (do
-      pure .nil
-    )
-  let _ ← if (← binop .eq (← dispatch call (← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "o"]) "to_s" []) "reverse" []) (← strLit "dohteM")).truthy then (do
       returnM (.bool false)
     ) else (do
       pure .nil

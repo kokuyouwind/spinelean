@@ -170,6 +170,7 @@ module SourceRewrite
     passes << DefaultProcPass if code.match?(/\.\s*default_proc\s*=/n)
     passes << FoldPass if code.match?(/\.\s*(?:inject|reduce)\b/n)
     passes << PackPass if code.match?(/\.\s*(?:un)?pack1?\b/n)
+    passes << ErrorNamePass if code.match?(/\brescue\b/n) && code.match?(/\.\s*name\b/n)
     passes << FillLacksPass if code.match?(/\brescue\b/n)
     passes << CopyPass if code.match?(/\b(?:dup|clone)\b/n)
     passes.empty? ? source : apply(source, passes)
