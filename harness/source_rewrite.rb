@@ -1265,7 +1265,7 @@ require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_struct_keywords"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, MethodPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

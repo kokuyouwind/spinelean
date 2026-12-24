@@ -34,8 +34,8 @@ module SourceRewrite
       return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Kernel Comparable Enumerable].include?(n.constant_path.slice) }
       # Method の値の呼び出しに、キーワード引数を渡せない
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[call bind_call [] yield].include?(n.name) && n.arguments&.arguments&.any?(Prism::KeywordHashNode) }
-      return if code.include?("===") || @nodes.any? { |w| w.is_a?(Prism::WhenNode) && w.conditions.any? { |c| !fixed_pattern?(c) } }
-      return if sites.all? { |n| n.receiver.nil? && !KERNEL.key?(literal(n)) } && !code.match?(/\.\s*(?:owner|receiver|unbind|super_method|original_name)\b/n)
+      return if code.include?(":===") || @nodes.any? { |w| w.is_a?(Prism::WhenNode) && w.conditions.any? { |c| !fixed_pattern?(c) } }
+      return if sites.all? { |n| n.receiver.nil? && !KERNEL.key?(literal(n)) } && !blocks? && !code.match?(/\.\s*(?:owner|receiver|unbind|super_method|original_name)\b/n)
 
       classes or return
       @made = {}
@@ -171,7 +171,7 @@ module SourceRewrite
     end
 
     def top(f)
-      made([:top, f]) { |m| "def #{m}(); #{bound("nil", f, "Object", tops[f]) { |as, b| "#{f}(#{as}#{b})" }}; end;" }
+      made([:top, f]) { |m| "def #{m}(); #{bound("nil", f, "Object", tops[f]) { |as, b| "#{f}(#{as_list(as, b)})" }}; end;" }
     end
 
     def kernel(f)
@@ -203,13 +203,13 @@ module SourceRewrite
         alone = @classes.none? { |c, (_, own, _)| c != k && own.key?(f) && (ancestors(c).include?(k) || ancestors(k).include?(c)) }
         up = ancestors(k).drop(1).find { |c| @classes[c][1].key?(f) }
         above = up ? "#{maker(up, f)}(o)" : closed?(k) && !CoreMethods::OBJECT.include?(f.to_s) ? "nil" : oom("Method#super_method of a method of a builtin class")
-        "def #{m}(o); #{bound("o", f, k, d, above) { |as, b| alone ? "o.#{f}(#{as}#{b})" : "#{k}.instance_method(:#{f}).bind_call(#{["o", as].reject(&:empty?).join(", ")}#{b})" }}; end;"
+        "def #{m}(o); #{bound("o", f, k, d, above) { |as, b| alone ? "o.#{f}(#{as_list(as, b)})" : "#{k}.instance_method(:#{f}).bind_call(#{as_list("o", as, b)})" }}; end;"
       end
     end
 
     def class_function(k, f)
       up = ancestors(k).find { |c| @classes[c][2].key?(f) } or return
-      made([:function, k, f], k) { |m| "def #{m}(); #{bound(class?(k) ? k : oom("Method#receiver of a module"), f, oom("Method#owner of a class method"), @classes[up][2][f], oom("Method#super_method of a class method")) { |as, b| "#{k}.#{f}(#{as}#{b})" }}; end;" }.then { "#{_1}()" }
+      made([:function, k, f], k) { |m| "def #{m}(); #{bound(class?(k) ? k : oom("Method#receiver of a module"), f, oom("Method#owner of a class method"), @classes[up][2][f], oom("Method#super_method of a class method")) { |as, b| "#{k}.#{f}(#{as_list(as, b)})" }}; end;" }.then { "#{_1}()" }
     end
 
     def unbound(n, f)
@@ -230,13 +230,15 @@ module SourceRewrite
       opt = ps ? ps.optionals.size : 0
       rest = ps && ps.rest
       body = ->(b) { arms(min, opt, rest, b, &call) }
-      va = blocks? ? "->(a, b) { b ? #{body[", &b"]} : #{body[""]} }" : "->(a) { #{body[""]} }"
+      va = blocks? ? "->(a, b) { b ? #{body["&b"]} : #{body[""]} }" : "->(a) { #{body[""]} }"
       args = Array.new(min) { "x#{_1}" }.join(", ")
       # `to_proc` した値にブロックを渡して呼ぶと、渡らない
       fixed = opt.zero? && !rest && !blocks? ? "->(#{args}) { #{call.call(args, "")} }" : "nil"
       bind = owner.is_a?(Symbol) ? "->(x) { x.is_a?(#{owner}) ? #{@made[[owner, f]][0]}(x) : raise(TypeError, \"bind argument must be an instance of #{owner}\") }" : nil
       value(recv, f, owner, opt.zero? && !rest ? min : -min - 1, list(ps), va, fixed, up, bind)
     end
+
+    def as_list(*parts) = parts.reject(&:empty?).join(", ")
 
     def arms(min, opt, rest, b)
       return yield("*a", b) if rest
@@ -255,12 +257,15 @@ module SourceRewrite
     end
 
     def value(recv, f, owner, arity, params, body, fixed, up, bind)
-      owner = oom("Method#owner") unless code.match?(/\bowner\b/n)
-      recv = oom("Method#receiver") if recv != "o" && !code.match?(/\breceiver\b/n)
-      facts = [recv == "nil" ? oom("Method#receiver of main") : recv, owner, arity, params, up || "nil", bind || oom("Method#unbind of this method")]
-      facts = facts.map { "->() { #{_1} }" }
+      # このファイルが問わない事実は置かない
+      facts = { "receiver" => recv == "nil" ? oom("Method#receiver of main") : recv, "owner" => owner, "arity" => arity, "parameters" => params, "super_method" => up || "nil",
+                "unbind" => bind || oom("Method#unbind of this method") }
+      facts = facts.map { |m, v| used?(m) ? "->() { #{v} }" : "nil" }
       "#{BOUND}.new(:#{f}, #{body}, #{fixed}, #{facts.join(", ")})"
     end
+
+    # このファイルに名前 m が出てくるか。`instance_method`・`super_method` は中で unbind を使う
+    def used?(m) = (m == "unbind" && (used?("instance_method") || used?("super_method"))) || code.match?(/(?<!\w)#{Regexp.escape(m)}(?!\w)/n)
 
     # Method の値をブロックつきで呼ぶところがあるか
     def blocks?
@@ -282,11 +287,14 @@ module SourceRewrite
 
     # `m[x]`・`m.class`・`m.to_proc`・`&m` は、Method の値かを実行時に見る
     def guard(n)
+      return hand(n, enclosing(n, Prism::DefNode)&.name) if n.is_a?(Prism::SuperNode)
       return unless n.is_a?(Prism::CallNode)
 
       r = n.receiver
       if n.name == :class && r && n.arguments.nil? && !n.safe_navigation? && !r.is_a?(Prism::SelfNode) && !r.class.name.match?(/GlobalVariable|String|Integer|Array|Hash|Symbol|Float/) && !heredocs_in?(n)
         @edits[n] = -> { "#{PREFIX}class_of(#{text(r)})" }
+      elsif n.name == :=== && n.block.nil? && !n.safe_navigation? && value?(r) && !r.nil? && !heredocs_in?(n) && (as = n.arguments&.arguments || []).size == 1 && !as[0].is_a?(Prism::SplatNode)
+        @edits[n] = -> { "#{PREFIX}eqq_of(#{text(r)}, #{text(as[0])})" }
       elsif n.name == :to_proc && n.arguments.nil? && !n.safe_navigation? && value?(r) && !r.nil?
         @edits[n] = -> { "#{PREFIX}as_proc(#{text(r)}, 3)" }
       elsif n.name == :[] && n.opening_loc && n.block.nil? && !n.safe_navigation? && value?(r) && !heredocs_in?(n) && n.arguments&.arguments&.any?(Prism::SplatNode)
@@ -294,33 +302,50 @@ module SourceRewrite
         @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND}) ? #{t}.call(#{text(n.arguments)}) : #{t}[#{text(n.arguments)}])" }
       elsif n.name == :[] && n.opening_loc && n.block.nil? && (as = n.arguments&.arguments || []).size.between?(1, 2) && !n.safe_navigation? && value?(r) && !heredocs_in?(n) && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
         @edits[n] = -> { "#{PREFIX}at#{as.size}_of(#{[r, *as].map { text(_1) }.join(", ")})" }
-      elsif (e = n.block).is_a?(Prism::BlockArgumentNode) && e.expression && !e.expression.is_a?(Prism::SymbolNode) && !e.expression.is_a?(Prism::LambdaNode)
-        x = e.expression
-        return if x.is_a?(Prism::CallNode) && x.receiver.nil? && %i[proc lambda].include?(x.name)
-
-        ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
-        way = ds.any? ? yielded(ds) : BlockPass::ONE.include?(n.name) ? 1 : BlockPass::TWO.include?(n.name) ? 2 : 0
-        @edits[e] = -> { "&#{PREFIX}as_proc(#{text(x)}, #{way})" }
+      elsif %i[[] ===].include?(n.name) && n.call_operator_loc && n.block.is_a?(Prism::BlockNode) && value?(r) && !r.nil? && !heredocs_in?(n) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+        # ブロックを受け取る `[]`・`===` は、Proc と Method のものだけ
+        @edits[n] = -> { "#{text(r)}#{n.call_operator}call#{"(#{text(n.arguments)})" if n.arguments} #{text(n.block)}" }
+      else
+        hand(n, n.name)
       end
     end
 
+    # 名前 name のメソッドの呼び出し n に渡す `&m`
+    def hand(n, name)
+      e = n.block
+      return unless e.is_a?(Prism::BlockArgumentNode) && e.expression && !e.expression.is_a?(Prism::SymbolNode) && !e.expression.is_a?(Prism::LambdaNode)
+
+      x = e.expression
+      return if x.is_a?(Prism::CallNode) && x.receiver.nil? && %i[proc lambda].include?(x.name)
+
+      ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == name }
+      way = ds.any? ? yielded(ds) : BlockPass::ONE.include?(name) ? 1 : BlockPass::TWO.include?(name) ? 2 : 0
+      @edits[e] = -> { "&#{PREFIX}as_proc(#{text(x)}, #{way})" }
+    end
+
+    # 値のクラスと、値かを見て呼ぶ関数。後の書き換えは文面の `arity` などの名前を見て諦めるので、このファイルが使う名前だけを定義する
     def prelude
       b = blocks? ? ", &b" : ""
       pass = blocks? ? "a, b" : "a"
-      oom_defs = %w[inspect source_location frozen? box].map { |m| "def #{m}; #{oom("Method##{m}")}; end;" }.join(" ")
+      nob = blocks? ? ", nil" : ""
+      refuse = ->(names, of) { names.to_h { |m| [m, "def #{m}(*a); #{oom("#{of}##{m}")}; end;"] } }
+      facts = { "owner" => "@o", "arity" => "@i", "parameters" => "@s" }.to_h { |m, v| [m, "def #{m}; #{v}.call; end;"] }
+      both = refuse.(%w[source_location frozen? box], "Method").merge(facts, "original_name" => "def original_name; @name; end;")
+      bound = both.merge(refuse.(%w[bind bind_call], "Method"), "receiver" => "def receiver; @r.call; end;", "super_method" => "def super_method; @u.call; end;",
+                         "curry" => "def curry; as_lambda.curry; end;", "unbind" => "def unbind; unbind_from(@b.call); end;")
+      unbound = both.merge("super_method" => "def super_method; m = @u.call; m.nil? ? nil : m.unbind; end;", "unbind" => "", "bind" => "def bind(o); @b.call(o); end;",
+                           "bind_call" => "def bind_call(o, *a#{b}); @b.call(o).call(*a#{b}); end;")
+      used = ->(defs) { defs.select { |m, _| used?(m) }.values.join(" ") }
       # `==`・`hash` は、オブジェクトをヒープに置くプログラムでだけ値を持つ。ほかでは意味論がもともと対象外で止まる
-      oom_defs += " def ==(x); #{oom("Method#==")}; end; def hash; #{oom("Method#hash")}; end; def eql?(x); #{oom("Method#eql?")}; end;" if code.match?(HEAP)
+      always = "def inspect; #{oom("Method#inspect")}; end;"
+      always += " def ==(x); #{oom("Method#==")}; end; def hash; #{oom("Method#hash")}; end; def eql?(x); #{oom("Method#eql?")}; end;" if code.match?(HEAP)
       "class #{BOUND}; attr_reader :name; def initialize(n, f, l, r, o, i, s, u, b); @name = n; @f = f; @l = l; @r = r; @o = o; @i = i; @s = s; @u = u; @b = b; end; " \
-        "def call(*a#{b}); @f.call(#{pass}); end; " \
-        "def receiver; @r.call; end; def owner; @o.call; end; def arity; @i.call; end; def parameters; @s.call; end; def original_name; @name; end; def super_method; @u.call; end; " \
-        "def as_lambda; @l || #{oom("Method#to_proc with optional arguments")}; end; def curry; as_lambda.curry; end; def run1(x); @f.call([x]#{", nil" if blocks?}); end; def run2(x, y); @f.call([x, y]#{", nil" if blocks?}); end; " \
-        "def unbind; unbind_from(@b.call); end; def unbind_from(b); #{UNBOUND}.new(@name, @o, @i, @s, @u, b); end; " \
-        "def bind(o); #{oom("Method#bind")}; end; def bind_call(*a); #{oom("Method#bind_call")}; end; #{oom_defs} end; " \
-        "class #{UNBOUND}; attr_reader :name; def initialize(n, o, i, s, u, b); @name = n; @o = o; @i = i; @s = s; @u = u; @b = b; end; def bind(o); @b.call(o); end; def bind_call(o, *a#{b}); @b.call(o).call(*a#{b}); end; " \
-        "def owner; @o.call; end; def arity; @i.call; end; def parameters; @s.call; end; def original_name; @name; end; def super_method; m = @u.call; m.nil? ? nil : m.unbind; end; " \
-        "#{oom_defs} end; " \
+        "def call(*a#{b}); @f.call(#{pass}); end; def as_lambda; @l || #{oom("Method#to_proc with optional arguments")}; end; " \
+        "def run1(x); @f.call([x]#{nob}); end; def run2(x, y); @f.call([x, y]#{nob}); end; " \
+        "def unbind_from(b); #{UNBOUND}.new(@name, @o, @i, @s, @u, b); end; #{used[bound]} #{always} end; " \
+        "class #{UNBOUND}; attr_reader :name; def initialize(n, o, i, s, u, b); @name = n; @o = o; @i = i; @s = s; @u = u; @b = b; end; #{used[unbound]} #{always} end; " \
         "def #{PREFIX}class_of(x); x.is_a?(#{BOUND}) ? Method : x.is_a?(#{UNBOUND}) ? #{oom("UnboundMethod#class")} : x.class; end; " \
-        "def #{PREFIX}no_method(o); #{oom("Object#method of a method outside the semantics")}; end; def #{PREFIX}at1_of(m, i); m.is_a?(#{BOUND}) ? m.run1(i) : m[i]; end; def #{PREFIX}at2_of(m, i, j); m.is_a?(#{BOUND}) ? m.run2(i, j) : m[i, j]; end; " \
+        "def #{PREFIX}eqq_of(m, x); m.is_a?(#{BOUND}) ? m.run1(x) : m === x; end; def #{PREFIX}no_method(o); #{oom("Object#method of a method outside the semantics")}; end; def #{PREFIX}at1_of(m, i); m.is_a?(#{BOUND}) ? m.run1(i) : m[i]; end; def #{PREFIX}at2_of(m, i, j); m.is_a?(#{BOUND}) ? m.run2(i, j) : m[i, j]; end; " \
         "def #{PREFIX}as_proc(m, n); return n == 3 ? m.to_proc : m unless m.is_a?(#{BOUND}); return ->(x) { m.run1(x) } if n == 1; return ->(x, y) { m.run2(x, y) } if n == 2; m.as_lambda; end;"
     end
   end
