@@ -205,6 +205,9 @@ module SourceRewrite
       held = calls.any? { |n| n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
       # クラスを値にしていれば、受け手がクラスそのもののこともある
       single |= used if held && (code.match?(/\.class\b|\b(?:inherited|included|extended)\b/n) || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && passed?(n) && @nodes.any? { |c| own_space?(c) && c.name == n.name } })
+      # クラスに足した関数は、`singleton_methods` の答えに見える
+      return @edits.clear && nil if single.any? && code.match?(/\bsingleton_methods\b/n)
+
       spaces = single.empty? ? roots : (roots + @nodes.grep(Prism::ModuleNode).select { |m| own_space?(m) }).uniq(&:name)
       mark_writes if single.include?(:instance_variable_defined?)
       spaces.each { |c| add(c, c.is_a?(Prism::ClassNode) ? used : [], single) }
