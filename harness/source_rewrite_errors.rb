@@ -401,6 +401,9 @@ module SourceRewrite
         return
       end
       if n.name == :respond_to?
+        # RespondPass の関数は、このファイルのクラスについては表で答えてから、残りの値に聞く
+        return if enclosing(n, Prism::DefNode)&.name.to_s.start_with?("#{PREFIX}responds")
+
         a = n.arguments&.arguments&.first
         raise GiveUp unless a.is_a?(Prism::SymbolNode) && !own && n.arguments.arguments.size == 1
         return asked(n, a.unescaped.to_sym)

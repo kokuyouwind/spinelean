@@ -1,6 +1,4 @@
-# lean-out-of-model: spinel
-# 定義する前のクラスの new は CRuby では NameError。Spinel はクラスをコンパイル時に解決するので動く
-# （reports/2026-11-30-class-before-definition.md）。意味論は Spinel モードでは対象外にする
+# 定義する前のクラスの new は NameError
 puts 1
 x = Later.new
 class Later

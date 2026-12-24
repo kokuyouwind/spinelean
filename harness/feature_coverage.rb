@@ -208,7 +208,7 @@ def semantics(src, name, input)
   end
   return { reason: SpineleanHints.explain(problem)[0].to_s.sub(/（出力は.*\z/, "") } if problem
 
-  r = run([LEAN_SEM, "spinel"], stdin_data: JSON.generate(prog), timeout: 20)
+  r = run([LEAN_SEM, "spinel"], stdin_data: JSON.generate(prog, max_nesting: 0), timeout: 20)
   return { reason: "時間切れ" } if r.exc == "Timeout"
 
   { out: r.stdout, exc: r.exc, reason: r.exc == "LeanOutOfModel" ? "意味論の対象外" : r.exc }

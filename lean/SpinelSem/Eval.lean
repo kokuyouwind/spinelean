@@ -4621,17 +4621,13 @@ def missingOf (f : String) : Error :=
   else .outOfModel s!"method {f} is not defined (methods of Object are not in the semantics)"
 
 /-- メソッド表にないメソッドを呼んだときの失敗。
-- `C#initialize`（`C.new`）: クラス `C` が定義されていない（NameError）
+- `C#initialize`（`C.new`）: クラス `C` をまだ定義していない。CRuby は引数を評価する前に NameError にするが、ここに来るのは評価した後なので、
+  意味論の対象外にする。NameError になる形は、`harness/ast.rb` が引数の前に定数 `C` を読む式にしている
 - `C#m`: クラス `C` に `m` がない。Ruby では Object のメソッド（`to_s`・`inspect`・`object_id` など）が呼ばれうるので、意味論の対象外
-- それ以外（トップレベルのメソッド）: NoMethodError
-
-Spinel はクラスをコンパイル時に解決するので、定義より前の `C.new` も動く（2026-11-30 に実機で確認）。
-Spinel モードでは NameError の代わりに意味論の対象外にする。 -/
-def missingMethod (mode : IntMode) (f : String) : Error :=
+- それ以外（トップレベルのメソッド）: NoMethodError -/
+def missingMethod (_mode : IntMode) (f : String) : Error :=
   if f.endsWith "#initialize" then
-    match mode with
-    | .cruby => .exc "NameError" s!"uninitialized constant ({f})"
-    | .spinel => .outOfModel s!"{f} before the class is defined (Spinel resolves classes at compile time)"
+    .outOfModel s!"{f} before the class is defined"
   -- オブジェクト（Enumerator など）の本体の中の `outOfModelE` は、その理由をそのまま出す
   else if (f.splitOn "#%oom:").length = 2 then .outOfModel ((f.splitOn "#%oom:").getD 1 f)
   else if f.contains '#' then missingOf f
@@ -6012,12 +6008,21 @@ def arrIndex (xs : List Value) (i : Int) : Value :=
   let j := normIndex xs.length i
   if 0 ≤ j ∧ j < xs.length then xs.getD j.toNat .nil else .nil
 
-/-- `ary[i] = v` の後の中身。末尾より後ろなら間を nil で埋める。負で先頭より前なら IndexError（2026-11-30 に Spinel でも同じことを確認）。 -/
+/-- `ary[i] = v` で、いまの終わりから先に伸ばしてよい長さの上限。 -/
+def arrSetGrowMax : Int := 2 ^ 24
+
+/-- `ary[i] = v` の後の中身。末尾より後ろなら間を nil で埋める。負で先頭より前なら IndexError（2026-11-30 に Spinel でも同じことを確認）。
+long に収まらない添字は RangeError。`arrSetGrowMax` より先まで伸ばす添字は意味論の対象外（CRuby は IndexError か NoMemoryError、
+Spinel はメモリ不足で終わる）。 -/
 def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :=
   let j := normIndex xs.length i
-  if j < 0 then .error (.exc "IndexError" s!"index {i} too small for array; minimum: -{xs.length}")
+  if j < 0 then
+    if inInt64 i then .error (.exc "IndexError" s!"index {i} too small for array; minimum: -{xs.length}")
+    else .error (.exc "RangeError" "bignum too big to convert into 'long'")
   else if j < xs.length then .ok (xs.set j.toNat v)
-  else .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
+  else if j - xs.length ≤ arrSetGrowMax then .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
+  else if inInt64 i then .error (.outOfModel "Array#[]= that makes an array longer by more than 2^24")
+  else .error (.exc "RangeError" "bignum too big to convert into 'long'")
 
 /-! ## 配列と入れ子のコレクションの表示（docs/decisions/2026-12-01-show-collections.md） -/
 

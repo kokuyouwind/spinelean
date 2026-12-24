@@ -15,6 +15,7 @@ module SourceRewrite
   class ClassNewPass < Pass
     include Prelude
     include ShownNames
+    include ValuedPrint
 
     NAME = "Class#{PREFIX}"
     # 定義の途中や、クラスの一覧・名前・祖先を見せるもの
@@ -279,18 +280,6 @@ module SourceRewrite
       raise GiveUp if n.name == :name && !constant?(n.receiver) && !own.include?(:name)
 
       super
-    end
-
-    # `p` の値を使うところでも読めるように、値を変数に入れてから表示する
-    def show_p(n)
-      as = n.arguments&.arguments || []
-      return if as.empty? || as.all? { |a| plain?(a) }
-      raise GiveUp if n.block || heredocs_in?(n) || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
-
-      @edits[n] = lambda do
-        ts = as.map { [temp, text(_1)] }
-        "(#{ts.map { |t, x| "#{t} = (#{x})" }.join("; ")}; puts(#{ts.map { |t, _| "#{t}.inspect#{back}" }.join(", ")}); #{ts.size == 1 ? ts[0][0] : "[#{ts.map(&:first).join(", ")}]"})"
-      end
     end
 
     def back = ".gsub(\"#{NAME}\") { #{PREFIX}out_of_model(\"the name of an anonymous class\") }"

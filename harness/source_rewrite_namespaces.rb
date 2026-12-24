@@ -137,14 +137,32 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       return if as.empty? || as.all? { plain?(_1) }
 
+      raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
+
       par = @parent[@parent[n]]
       last = @parent[n].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::DefNode) || par.is_a?(Prism::BlockNode) || par.is_a?(Prism::LambdaNode)) && @parent[n].body.last.equal?(n)
-      raise GiveUp unless @parent[n].is_a?(Prism::StatementsNode) && !last && n.block.nil?
-      raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || heredocs_in?(a) }
+      return @edits[n] = -> { shown_value(as) } if as.any?(Prism::SplatNode) || !@parent[n].is_a?(Prism::StatementsNode) || last || (as.size > 1 && own_inspect?)
 
-      @edits[n] = lambda do
-        "puts(#{as.map { |a| plain?(a) ? "(#{text(a)}).inspect" : "(#{text(a)}).inspect#{back}" }.join(", ")})"
+      @edits[n] = -> { "puts(#{as.map { |a| shown_text(a, text(a)) }.join(", ")})" }
+    end
+
+    # 自作の inspect は、出力したり例外を投げたりしうる
+    def own_inspect? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :inspect && d.receiver.nil? }
+
+    def shown_text(a, x) = "(#{x}).inspect#{back unless plain?(a)}"
+
+    # `p` の値を使うところ。引数が1つならその値、2つ以上なら配列
+    def shown_value(as)
+      v = temp
+      return "(#{v} = (#{text(as[0])}); puts(#{shown_text(as[0], v)}); #{v})" if as.size == 1 && !as[0].is_a?(Prism::SplatNode)
+      if as.none?(Prism::SplatNode)
+        shown = as.each_with_index.map { |a, i| shown_text(a, "#{v}[#{i}]") }
+        # `p` は1つずつ、inspect を呼んでは出力する
+        return "(#{v} = [#{as.map { text(_1) }.join(", ")}]; #{own_inspect? ? shown.map { "puts(#{_1})" }.join("; ") : "puts(#{shown.join(", ")})"}; #{v})"
       end
+
+      x = temp
+      "(#{v} = [#{as.map { text(_1) }.join(", ")}]; #{v}.each { |#{x}| puts(#{x}.inspect#{back}) }; #{v}.size < 2 ? #{v}[0] : #{v})"
     end
 
     # クラスの名前が出ないとわかる値
@@ -214,6 +232,23 @@ module SourceRewrite
     def text_once(n)
       e = @edits[n]
       e ? instance_exec(&e) : inner(n)
+    end
+  end
+
+  # ShownNames の後に include する
+  module ValuedPrint
+    private
+
+    # `p` の値を使うところでも読めるように、値を変数に入れてから表示する
+    def show_p(n)
+      as = n.arguments&.arguments || []
+      return if as.empty? || as.all? { |a| plain?(a) }
+      raise GiveUp if n.block || heredocs_in?(n) || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+
+      @edits[n] = lambda do
+        ts = as.map { [temp, text(_1)] }
+        "(#{ts.map { |t, x| "#{t} = (#{x})" }.join("; ")}; puts(#{ts.map { |t, _| "#{t}.inspect#{back}" }.join(", ")}); #{ts.size == 1 ? ts[0][0] : "[#{ts.map(&:first).join(", ")}]"})"
+      end
     end
   end
 

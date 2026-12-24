@@ -162,14 +162,17 @@ module SourceRewrite
 
   module_function
 
-  # source に、読めるファイルでも要る段（FillPass と、文面にあるものだけの DefaultProcPass・FoldPass・PackPass）を当てたもの（書き換えるものがなければ source）
+  # source に、読めるファイルでも要る段（FillPass と、文面にあるものだけの DefaultProcPass・PackPass・CopyPass）を当てたもの（書き換えるものがなければ source）
   def fill(source)
     code = source.b
     passes = []
     passes << FillPass if code.match?(/\b(?:Rational|Complex)\s*\(|\bdeconstruct|\bin\b|=>/n)
     passes << DefaultProcPass if code.match?(/\.\s*default_proc\s*=/n)
-    passes << FoldPass if code.match?(/\.\s*(?:inject|reduce)\b/n)
     passes << PackPass if code.match?(/\.\s*(?:un)?pack1?\b/n)
+    passes << ErrorNamePass if code.match?(/\brescue\b/n) && code.match?(/\.\s*name\b/n)
+    passes << FillLacksPass if code.match?(/\brescue\b/n)
+    passes << CopyPass if code.match?(/\b(?:dup|clone)\b/n)
+    passes << ClampPass if code.match?(/\.\s*clamp\b/n)
     passes.empty? ? source : apply(source, passes)
   end
 end

@@ -354,10 +354,12 @@ module SpinelAst
     rewritten = nil
     first = nil
     [false, true].each do |own_eq|
-      %i[fill none all].each do |how|
-        rewrite = how == :all
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) } }[how].call
-        next if how != :none && text == source
+      # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
+      # そのときは、足さずに読む
+      %i[fill none all unchecked].each do |how|
+        rewrite = %i[all unchecked].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) } }[how].call
+        next if how != :none && text == source || how == :unchecked && text == rewritten
 
         @read_own_eq = own_eq
         @rewritten = how != :none
@@ -372,7 +374,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || rewrite || own_eq
+        first = e if first.nil? || how == :all || own_eq && how != :unchecked
       end
       break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -448,10 +450,11 @@ module SpinelAst
 
   # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
   # （docs/decisions/2026-12-24-proc-parameters.md）
-  # send_only は、読み直す理由が `o.send(m)` だけのとき。SendPass が名前ごとの呼び出しに分けていなければ、元のまま読む
+  # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
+  # 元のまま読む
   def handed_program(source, path, send_only: false)
     rewritten = SourceRewrite.apply(source)
-    return nil if rewritten == source || (send_only && !rewritten.include?(SourceRewrite::SendPass::ARM))
+    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK].none? { rewritten.include?(_1) })
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
@@ -495,6 +498,8 @@ module SpinelAst
   def library_class?(node)
     # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
     return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+    # 意味論が持たない例外クラス（source_rewrite_small_calls.rb の CoreErrorPass）
+    return true if @rewritten && node.is_a?(Prism::ClassNode) && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
 
     @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end
@@ -614,7 +619,7 @@ module SpinelAst
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
     @pass_root = root
-    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = nil
+    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @named = nil
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
@@ -1290,6 +1295,21 @@ module SpinelAst
     raise Unsupported, "#{name} on an Enumerator::Lazy without a block (#{loc(node)})" if LAZY_FORCE_BLOCK.include?(name) && node.block.nil?
     raise Unsupported, "find_index on an Enumerator::Lazy without a block or a value (#{loc(node)})" if
       name == "find_index" && node.block.nil? && node.arguments.nil?
+    raise Unsupported, "each_with_index or find_index after take(0) (#{loc(node)})" if lazy_take_lost?(node)
+  end
+
+  # CRuby 4.0.4 の `take(0)` は、後ろに each_with_index か find_index があると効かず、元の値がそのまま出てくる。
+  # 意味論の Lazy は空にするので、その前の take の引数が正の整数リテラルのときだけ読む
+  def lazy_take_lost?(node)
+    counted = false
+    while node.is_a?(Prism::CallNode) && node.name != :lazy
+      counted ||= %i[each_with_index find_index].include?(node.name)
+      n = node.arguments&.arguments&.first
+      return true if counted && node.name == :take && !(n.is_a?(Prism::IntegerNode) && n.value.positive?)
+
+      node = unparen(node.receiver)
+    end
+    false
   end
 
   # `x.min_by(n).to_a`・`x.max_by(n).to_a`（docs/decisions/2026-12-15-enumerator-lazy.md）
@@ -1388,12 +1408,30 @@ module SpinelAst
       end
     end
     b = last_match_init(b) if re_reads?(node.body)
+    defaults, b = self_defaults(node, ps, defaults, b) unless ret_ok
     b = hash_mix(b) if @calls_hash && json_convs(b).include?("%hash")
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
     h[:defaults] = defaults unless defaults.empty?
     h[:rest] = rest if rest
     h
+  end
+
+  # `initialize(n = base * 2)` のように self を読む既定値。意味論の `new` は、既定値を計算するときにまだオブジェクトを持たない。
+  # 引数が省かれたら Ruby に書けない名前の Symbol を渡し、本体の頭で計算する。後の既定値も、順番が変わらないように同じにする
+  # （docs/decisions/2026-12-24-value-ops.md）
+  def self_defaults(node, ps, defaults, body)
+    i = defaults.index { |d| JSON.generate(d, max_nesting: 0).match?(/"t":"(?:self|ivar|ivar_set)"/) }
+    names = node.parameters&.optionals.to_a.map { _1.name.to_s }
+    return [defaults, body] if i.nil? || names.size != defaults.size || !(names - ps).empty? || names.any? { (@cells[node] || []).include?(_1.to_sym) }
+
+    unset = { t: "sym", v: "%unset" }
+    sets = names.zip(defaults).drop(i).map do |name, value|
+      v = { t: "var", name: }
+      { t: "if", cond: { t: "is_a", recv: v, class: "Symbol" },
+        then: { t: "if", cond: { t: "binop", op: "==", lhs: v, rhs: unset }, then: { t: "assign", name:, value: }, else: { t: "nil" } }, else: { t: "nil" } }
+    end
+    [defaults.take(i) + sets.map { unset }, sets.reverse.reduce(body) { |b, a| { t: "seq", first: a, second: b } }]
   end
 
   # `x.hash` を書いた本体の計算（`x.hash ^ y.hash`・`31 * h + y.hash` など）。`hash` の値から計算した値も「何から計算したか」で持つので、
@@ -1456,6 +1494,11 @@ module SpinelAst
     [params(node, allow_block: true, allow_optional: true, allow_rest: true), blk&.name&.to_s, rest&.name&.to_s]
   end
 
+  def uncalled?(name)
+    @named ||= find_nodes(@pass_root) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.to_h { |n| [n.is_a?(Prism::CallNode) ? n.name : n.unescaped.to_sym, true] }
+    !@named.key?(name)
+  end
+
   def top(node)
     case node
     when Prism::DefNode
@@ -1463,6 +1506,10 @@ module SpinelAst
       @in_nonmain_top = @nonmain_tops.include?(top_def_name(node))
       begin
         def_json(node)
+      rescue Unsupported
+        # 書き換えが足した関数は、だれも呼ばなければ、定義してもしなくても同じ（docs/decisions/2026-12-25-range-walk.md）
+        raise unless @rewritten && node.name.start_with?(SourceRewrite::PREFIX) && uncalled?(node.name)
+        []
       ensure
         @in_nonmain_top = false
       end
@@ -2019,7 +2066,7 @@ module SpinelAst
   def module_node(node)
     raise Unsupported, "module path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
-    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name)
+    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name) && !library_class?(node)
     if @defined_modules.include?(name) || @defined_classes.include?(name) || !@module_defs[name].equal?(node)
       raise Unsupported, "module #{name} defined twice (#{loc(node)})"
     end
@@ -2870,7 +2917,6 @@ module SpinelAst
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::RationalNode
-      raise Unsupported, "rational literal #{node.slice} with a decimal point (#{loc(node)})" unless node.numeric.is_a?(Prism::IntegerNode)
       { t: "new", class: "Rational", args: [{ t: "int", v: node.value.numerator.to_s }, { t: "int", v: node.value.denominator.to_s }] }
     when Prism::ImaginaryNode then { t: "new", class: "Complex", args: [{ t: "int", v: "0" }, num_lit(node.numeric)] }
     else raise Unsupported, "imaginary literal #{node.slice} with a Float part (#{loc(node)})"
@@ -3501,21 +3547,27 @@ module SpinelAst
   # 定義の前なら NameError になる（docs/decisions/2026-12-24-binary-keys-symbols.md）
   # NameError の文は、クラスやモジュールの中では `Holder::Late` のように外側の名前がつくので、その名前の定数にする
   def late_const(name, node)
+    const = scoped_const(name, node)
+    raise Unsupported, "#{name} before its definition in a nested scope (#{loc(node)})" if const.include?("__sr_")
+    @late_consts << [const, name] unless @late_consts.include?([const, name])
+    { t: "const", name: const }
+  end
+
+  # node に書いた定数 name がないときに、NameError の文に出る名前
+  def scoped_const(name, node)
     pos = node.location.start_offset
     scope = find_nodes(@program_root) do |n|
       (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body && n.body.location.start_offset <= pos && pos < n.body.location.end_offset
     end
-    const = [*scope.map { |n| n.constant_path.slice }, name].join("::")
-    raise Unsupported, "#{name} before its definition in a nested scope (#{loc(node)})" if const.include?("__sr_")
-    @late_consts << [const, name] unless @late_consts.include?([const, name])
-    { t: "const", name: const }
+    [*scope.map { |n| n.constant_path.slice }, name].join("::")
   end
 
   # late_const が読む定数を、クラスを定義した後の最初の文の前に作る（定義だけの間は、ほかのコードは動かない）
   def late_consts_init(out)
     @late_consts.each do |const, name|
       at = out.index { |j| j[:t] == "class" && j[:name] == name }
-      i = at && ((at + 1)...out.size).find { |k| out[k][:t] == "expr" } or next
+      raise Unsupported, "#{name} before its definition, defined in a form the semantics does not have as a class" unless at
+      i = ((at + 1)...out.size).find { |k| out[k][:t] == "expr" } or next
       value = @module_defs.key?(name) ? { t: "true" } : { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }
       out[i] = { t: "expr", e: { t: "seq", first: { t: "const_set", name: const, value: }, second: out[i][:e] } }
     end
@@ -4231,11 +4283,17 @@ module SpinelAst
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
+    # 数でない値の sum など（harness/source_rewrite_value_ops.rb）と、キーを同一性で比べる Hash（harness/source_rewrite_identity_hash.rb）
+    @proc_passed ||= :send if SourceRewrite::ValueOpPass.wanted?(node) || node.name == :compare_by_identity
     return block_call(node) if node.block
-    # 演算子の `inject(:+)` は、書き換え（harness/source_rewrite.rb の CallPass）がブロックつきの形にする
-    if %i[inject reduce].include?(node.name) && (op = node.arguments&.arguments&.last).is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
-      raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})"
+    # 名前を渡す `inject(:+)`・`inject(op)` は、書き換え（harness/source_rewrite_inject.rb と CallPass）がブロックつきの形にする
+    if %i[inject reduce].include?(node.name) && node.receiver && !node.block
+      op = node.arguments&.arguments&.last
+      raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})" if op.is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
+      @proc_passed = true
     end
+    # ブロックなしの `xs.find`・`xs.sort_by`・`xs.each_slice(2)` など（harness/source_rewrite_enum_blockless.rb）
+    @proc_passed ||= :send if SourceRewrite::BlocklessPass::NAMES.include?(node.name) && node.receiver
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
@@ -4515,7 +4573,7 @@ module SpinelAst
       end
       # クラスの本体の定数の式の中では、このファイルのクラスのオブジェクトを作らない（Ruby では本体の残りの def がまだない）
       raise Unsupported, "#{node.receiver.name}.new in a constant of a class body (#{loc(node)})" if @ctx && @ctx[:class_const]
-      return { t: "new", class: node.receiver.name.to_s, args: args }
+      return new_object(node, args)
     end
 
     # 引数のない `private` の後に定義したメソッドの名前は、self 以外のレシーバでは呼ばない（Ruby では NoMethodError）
@@ -4639,7 +4697,20 @@ module SpinelAst
     unless keys == xs.take(keys.size)
       raise Unsupported, "#{node.receiver.name}.new with keywords not in the member order #{xs.join(', ')} (#{loc(node)})"
     end
-    { t: "new", class: node.receiver.name.to_s, args: pairs.map { |_, v| expr(v) } }
+    new_object(node, pairs.map { |_, v| expr(v) })
+  end
+
+  # `C.new(args)`。C をまだ定義していないかもしれなければ、引数より前に定数 C を読んで NameError を写す（意味論の new は、引数の後に
+  # クラスを探す）。書き換えで作った名前は、元の文面のどの定数がないのかがわからないので、そのままにする（定義の前なら意味論の対象外になる）
+  def new_object(node, args)
+    name = node.receiver.name.to_s
+    made = { t: "new", class: name, args: }
+    return made if scoped_const(name, node).include?("__sr_")
+    # `P = Struct.new(...)` の P は、Spinel では代入より前にも使えるので、同じくそのまま
+    return made if @const_names.include?(name)
+    return { t: "seq", first: late_const(name, node), second: made } if late_class?(name, node)
+
+    @class_names.include?(name) || @module_defs.key?(name) ? made : { t: "const", name: scoped_const(name, node) }
   end
 
   # レシーバがクラス（の名前の定数）か。ファイルの中で代入した定数は値なので、ふつうのレシーバとして読む

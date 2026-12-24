@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_send_names"
+
 module SourceRewrite
   # 名前が実行時に決まる呼び出し `o.send(m, …)`・`__send__`・`public_send` と、値としての `Symbol#to_proc`
   # （docs/decisions/2026-12-24-runtime-send.md）。
@@ -11,6 +13,7 @@ module SourceRewrite
   # （harness/ast.rb）。
   class SendPass < Pass
     include Prelude
+    include SendNames
 
     SENDS = %i[send __send__ public_send].freeze
     ARM = ":#{PREFIX}arm"
@@ -159,6 +162,7 @@ module SourceRewrite
       a = a.receiver while a.is_a?(Prism::CallNode) && %i[to_sym to_s intern].include?(a.name) && a.arguments.nil? && a.receiver
       names = if (s = folded(a)) then usable([s])
               elsif pattern?(a) then usable(matching(a))
+              elsif (known = closed_names(a)) != :any && known.any? && usable(known.compact).size == known.compact.size then known.compact
               else @names
               end
       names.size > MAX_NAMES ? names.select { |s| @members.include?(s) || @attrs.include?(s) || @tops.key?(s) }.first(MAX_NAMES) : names
@@ -187,6 +191,12 @@ module SourceRewrite
         plain = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } && n.block.nil?
         arms = names.filter_map { |f| (e = arm(f, r, args, pass, blk, plain, main, fixed == "self", n.name == :public_send)) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }
         head = "#{"#{r} = (#{text(recv)}); " unless fixed}#{first}; #{s} = #{m}.is_a?(Symbol) ? #{m}.to_s : #{m}.is_a?(String) ? #{m} : nil"
+        # 名前がどれも枝になったなら、残るのは nil と false だけ
+        known = closed_names(as[0])
+        if known != :any && plain && known.compact.sort == names.sort && names.size == arms.size
+          other = "raise(TypeError, \"\#{#{m}.inspect} is not a symbol nor a string\")"
+          next "(#{head}; #{arms.join}#{args.empty? ? other : "(#{args.join("; ")}; #{other})"})"
+        end
         "(#{head}; #{arms.join}(#{ARM}; #{"#{r}." unless main}#{n.name}(#{[*rest, *pass].join(", ")})#{blk}))"
       end
     end
