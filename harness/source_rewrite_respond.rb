@@ -180,7 +180,7 @@ module SourceRewrite
       @seen.push(k)
       if (r = record_of(k)) then return record_layers(k, r, single) end
       return core_layers(k, single) unless spaces[k]
-      raise GiveUp if spaces[k].size > 1
+      raise GiveUp if spaces[k].size > 1 || CORE_NAMES.include?(k)
 
       c = spaces[k][0]
       raise GiveUp unless body_of(c).all? { |s| readable?(s) } && (c.body.nil? || c.body.is_a?(Prism::StatementsNode))

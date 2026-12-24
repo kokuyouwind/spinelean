@@ -105,6 +105,7 @@ check-multi: core-base-check
 check-multi: core-class-check
 check-multi: core-reopen-check
 check-multi: enum-block-value-check
+check-multi: error-fields-check
 check-multi: exc-cause-check
 check-multi: fiber-check
 check-multi: fuzz-smoke
@@ -572,6 +573,12 @@ pack-check: $(LEAN_DEP)
 .PHONY: copy-check
 copy-check: $(LEAN_DEP)
 	$(CRUBY) harness/copy_check.rb
+
+# 例外の `e.receiver`・`e.args`・`e.key` と、受け手が持たないメソッドの呼び出しの読み替えの、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-25-error-fields.md）
+.PHONY: error-fields-check
+error-fields-check: $(LEAN_DEP)
+	$(CRUBY) harness/error_fields_check.rb
 
 .PHONY: reflection-check
 reflection-check: $(LEAN_DEP)

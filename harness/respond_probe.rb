@@ -47,4 +47,24 @@ table.("MIXED", "モジュールから、include したクラスの値に足さ�
       (all - all.grep(Class) - [Kernel]).to_h { |k| [k.name.delete_prefix("Thread::"), [names.(k, true).sort, names.(k, false).sort, []]] })
 table.("SELVES", "クラス・モジュールから、それ自身が Class・Module の値に加えて持つ public のメソッド、そうでないメソッド、持たないメソッド",
       (all - [BasicObject]).to_h { |k| [k.name.delete_prefix("Thread::"), SHOW.([k.public_methods.map(&:to_s), (k.private_methods + k.protected_methods).map(&:to_s)], k.is_a?(Class) ? CLASS : MODULE)] })
+# `Process::Status`・`IO::Buffer` のように、ほかのクラスの中にあるものと、定数のないオブジェクト（ARGF・ENV・main）
+nested = []
+walk = lambda do |m|
+  m.constants(false).sort.each do |c|
+    next if m.autoload?(c)
+
+    v = m.const_get(c)
+    next if !v.is_a?(Module) || all.include?(v) || nested.include?(v)
+
+    nested << v
+    walk.(v)
+  end
+end
+# RubyGems や did_you_mean の中のクラスの値は、プログラムに現れない
+TOOLS = %w[Gem DidYouMean ErrorHighlight SyntaxSuggest RubyVM Monitor].freeze
+all.each { |m| walk.(m) unless m == Object || TOOLS.include?(m.name) }
+shown = (all.flat_map { |k| names.(k, true) + k.public_methods.map(&:to_s) } + OBJECT.flatten + CLASS.flatten + MODULE.flatten).to_h { [_1, true] }
+inner = (nested.flat_map { |k| names.(k, true) + k.public_methods.map(&:to_s) } + [ARGF, ENV, TOPLEVEL_BINDING.receiver].flat_map { |o| o.public_methods.map(&:to_s) }).uniq.reject { shown[_1] }.sort
+puts "  # 上のどのクラスにもなく、クラスの中のクラス（`Process::Status` など）か、ARGF・ENV が持つ public のメソッド"
+puts "  INNER = %w[\n#{words.(inner, "    ")}  ].freeze"
 puts "end"
