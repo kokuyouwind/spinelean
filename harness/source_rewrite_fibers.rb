@@ -102,6 +102,10 @@ module SourceRewrite
 
     # loop のブロックの中で、StopIteration が起こりえないか（loop はそれを受け取って終わる）
     def quiet_loop?(b)
+      # `e.first` なども、Enumerator の本体や自作の each から StopIteration を受け取る
+      walks = code.match?(/Enumerator|\b(?:to_enum|enum_for)\b|\bdef\s+each\b/n)
+      return false if walks && descendants(b).any? { |x| x.is_a?(Prism::CallNode) && !fiber_yield?(x) && x.name.match?(/\A[a-z]/) && x.name != :loop }
+
       descendants(b).all? { |x| !x.is_a?(Prism::CallNode) || fiber_yield?(x) || (GeneratorPass::PURE.include?(x.name) && (x.receiver || x.name == :loop) && !defined_names.include?(x.name) && !x.block.is_a?(Prism::BlockArgumentNode)) }
     end
 

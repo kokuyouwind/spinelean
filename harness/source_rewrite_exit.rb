@@ -57,7 +57,7 @@ module SourceRewrite
     def bodies_plain?
       @nodes.all? do |c|
         next true unless [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].any? { |k| c.is_a?(k) }
-        next false if c.is_a?(Prism::ClassNode) && c.superclass && descendants(c.superclass).any? { |n| n.is_a?(Prism::CallNode) && !record?(n) }
+        next false if c.is_a?(Prism::ClassNode) && c.superclass && (!settled?(c.superclass) || descendants(c.superclass).any? { |n| n.is_a?(Prism::CallNode) && !record?(n) })
 
         c.body.nil? || (c.body.is_a?(Prism::StatementsNode) && c.body.body.all? { |s| declares?(s) })
       end
@@ -65,10 +65,22 @@ module SourceRewrite
 
     def declares?(s)
       return true if [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::AliasMethodNode, Prism::UndefNode].any? { |k| s.is_a?(k) }
-      return descendants(s.value).all? { |n| !n.is_a?(Prism::CallNode) || record?(n) || n.name == :freeze } || record_made?(s) if s.is_a?(Prism::ConstantWriteNode)
+      return settled?(s.value) && descendants(s.value).all? { |n| !n.is_a?(Prism::CallNode) || record?(n) || n.name == :freeze } || record_made?(s) if s.is_a?(Prism::ConstantWriteNode)
 
-      s.is_a?(Prism::CallNode) && s.receiver.nil? && DECLARING.include?(s.name)
+      s.is_a?(Prism::CallNode) && s.receiver.nil? && DECLARING.include?(s.name) && settled?(s)
     end
+
+    # 式の中の定数は、どれも終わった後に読めるか。`K = Later` の Later に終わる前の文が代入していなければ、NameError になる
+    def settled?(e)
+      [e, *descendants(e)].grep(Prism::ConstantReadNode).all? do |c|
+        Object.const_defined?(c.name) || @nodes.any? do |d|
+          d.location.start_offset < c.location.start_offset &&
+            (d.is_a?(Prism::ClassNode) || d.is_a?(Prism::ModuleNode) ? d.constant_path.slice == c.slice : d.is_a?(Prism::ConstantWriteNode) && d.name == c.name && (definition?(d) || in_class?(d)))
+        end
+      end
+    end
+
+    def in_class?(d) = !enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil?
 
     def catch_all
       runs = @root.statements.body.chunk_while { |a, b| definition?(a) == definition?(b) }.reject { |r| definition?(r[0]) }

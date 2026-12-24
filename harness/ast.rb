@@ -498,9 +498,9 @@ module SpinelAst
   # 書き換えが `require` の代わりに入れたクラス（harness/library_sources/ の、`__sr_library` を持つもの）か
   def library_class?(node)
     # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
-    return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+    return true if node.is_a?(Prism::ClassNode) && node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
     # `exit` の書き換え（source_rewrite_exit.rb）が置く `class SystemExit < Exception; end`。CRuby では何もしない文
-    return true if @rewritten && node.constant_path.slice == "SystemExit" && node.superclass&.slice == "Exception" && node.body.nil?
+    return true if @rewritten && node.is_a?(Prism::ClassNode) && node.constant_path.slice == "SystemExit" && node.superclass&.slice == "Exception" && node.body.nil?
     # 意味論が持たない例外クラス（source_rewrite_small_calls.rb の CoreErrorPass）
     return true if @rewritten && node.is_a?(Prism::ClassNode) && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
 
