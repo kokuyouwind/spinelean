@@ -179,6 +179,8 @@ module Probe
   FORMATS = %w[%d %f %s %p %x %c %-5s %05d %%].freeze
 
   def self.functions
+    # try の中で配列から取り出すと、その `[]` を操作が呼んだものと数えてしまう
+    block = blocks[2]
     MAKERS.each do |mk|
       KERNEL.each do |f|
         next if f == :loop
@@ -198,7 +200,7 @@ module Probe
           try(m.to_s) { k.public_send(m, mk.call) }
           try(m.to_s) { k.public_send(m, mk.call, mk.call) }
           try(m.to_s) { k.public_send(m, 2, mk.call) }
-          try(m.to_s) { k.public_send(m, mk.call, &blocks[2]) }
+          try(m.to_s) { k.public_send(m, mk.call, &block) }
         end
       end
     end

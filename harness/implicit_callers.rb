@@ -155,8 +155,7 @@ module SourceRewrite
       "String" => "pp"
     },
     "[]" => {
-      "Array" => "%in [] at atan2 cbrt compile escape exp hypot log new now pp sin sqrt try_convert union",
-      "Hash" => "%in pp",
+      "Array Hash" => "%in pp",
       "MatchData String Struct" => "pp"
     },
     "[]=" => {
