@@ -380,7 +380,8 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.none?(Prism::ModuleNode) || code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { HOOKS.include?(_1.name) }
+      # RespondPass が足した関数は、見えないメソッドを先に答えるので、この書き換えで答えが変わらない
+      return if @nodes.none?(Prism::ModuleNode) || code.gsub(RespondPass::ADDED, "").match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { HOOKS.include?(_1.name) }
 
       @mixed = @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[include extend].include?(n.name) }
       # include・extend は、クラス・モジュールの本体に直接書いた、このファイルのモジュールのものだけ
@@ -490,9 +491,7 @@ module SourceRewrite
       stmts = statements(m)
       mixed = @mixed.any? { |c| arguments(c).any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == m.name } }
       if stmts.any? { |s| call?(s, :module_function) || (call?(s, :extend) && arguments(s)[0].is_a?(Prism::SelfNode)) }
-        raise GiveUp if mixed
-
-        own_functions(m, stmts)
+        own_functions(m, stmts, mixed)
       else
         stmts.each { |s| reader(s) if call?(s, :attr_reader) }
       end
@@ -500,7 +499,7 @@ module SourceRewrite
     end
 
     # module_function と `extend self` の def を `def self.f` に
-    def own_functions(m, stmts)
+    def own_functions(m, stmts, mixed)
       all = stmts.find { |s| call?(s, :extend) }
       from = nil
       picked = stmts.flat_map do |s|
@@ -515,8 +514,14 @@ module SourceRewrite
       raise GiveUp if descendants(m).grep(Prism::DefNode).size != names.size
       raise GiveUp if names.uniq.size != names.size || (picked - defs.map(&:name)).any? || defs.any? { |d| descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
 
+      # include したクラスの値の側には、private のメソッドとして残る。`x.f` と呼ばず、名前を値にもしなければ、public との違いは見えない
+      if mixed
+        raise GiveUp if all || picked.any? { |x| BUILTIN[x] || !x.match?(/\A[a-z_]\w*[?!]?\z/) }
+        raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::CallNode) && picked.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !(n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == m.name)) || ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && picked.include?(n.unescaped.b.to_sym) && !call?(@parent[@parent[n]], :module_function)) }
+      end
+
       stmts.each { |s| @edits[s] = -> { blank(s) } if call?(s, :module_function) || (all && s.equal?(all)) }
-      defs.each { |d| @edits[d] = -> { singleton_text(d) } }
+      defs.each { |d| @edits[d] = -> { mixed ? "#{one_line(d, singleton: true) || raise(GiveUp)}; ".b + inner(d) : singleton_text(d) } }
     end
 
     def reader(s)

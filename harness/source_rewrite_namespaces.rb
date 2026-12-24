@@ -137,14 +137,25 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       return if as.empty? || as.all? { plain?(_1) }
 
+      raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
+
       par = @parent[@parent[n]]
       last = @parent[n].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::DefNode) || par.is_a?(Prism::BlockNode) || par.is_a?(Prism::LambdaNode)) && @parent[n].body.last.equal?(n)
-      raise GiveUp unless @parent[n].is_a?(Prism::StatementsNode) && !last && n.block.nil?
-      raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || heredocs_in?(a) }
+      return @edits[n] = -> { shown_value(as) } if as.any?(Prism::SplatNode) || !@parent[n].is_a?(Prism::StatementsNode) || last
 
-      @edits[n] = lambda do
-        "puts(#{as.map { |a| plain?(a) ? "(#{text(a)}).inspect" : "(#{text(a)}).inspect#{back}" }.join(", ")})"
-      end
+      @edits[n] = -> { "puts(#{as.map { |a| shown_text(a, text(a)) }.join(", ")})" }
+    end
+
+    def shown_text(a, x) = "(#{x}).inspect#{back unless plain?(a)}"
+
+    # `p` の値を使うところ。引数が1つならその値、2つ以上なら配列
+    def shown_value(as)
+      v = temp
+      return "(#{v} = (#{text(as[0])}); puts(#{shown_text(as[0], v)}); #{v})" if as.size == 1 && !as[0].is_a?(Prism::SplatNode)
+      return "(#{v} = [#{as.map { text(_1) }.join(", ")}]; puts(#{as.each_with_index.map { |a, i| shown_text(a, "#{v}[#{i}]") }.join(", ")}); #{v})" if as.none?(Prism::SplatNode)
+
+      x = temp
+      "(#{v} = [#{as.map { text(_1) }.join(", ")}]; #{v}.each { |#{x}| puts(#{x}.inspect#{back}) }; #{v}.size < 2 ? #{v}[0] : #{v})"
     end
 
     # クラスの名前が出ないとわかる値

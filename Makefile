@@ -114,6 +114,7 @@ check-multi: own-new-check
 check-multi: pack-check
 check-multi: proc-check
 check-multi: reflection-check
+check-multi: respond-check
 check-multi: rewrite-mix-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
@@ -549,6 +550,11 @@ pack-check: $(LEAN_DEP)
 .PHONY: reflection-check
 reflection-check: $(LEAN_DEP)
 	$(CRUBY) harness/reflection_check.rb
+
+# `respond_to?`・`super`・クラス自身のインスタンス変数の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-respond-to.md）
+.PHONY: respond-check
+respond-check: $(LEAN_DEP)
+	$(CRUBY) harness/respond_check.rb
 
 # 引数の `*xs` の書き換え（harness/source_rewrite_splat.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: splat-check
