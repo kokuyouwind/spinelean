@@ -41,19 +41,19 @@ module SourceRewrite
 
   module_function
 
-  def apply(source)
+  def apply(source, passes = PASSES)
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
     return source if source.b.include?(PREFIX) || !utf8.valid_encoding?
     # 自分のソースを読むプログラムは、書き換えると結果が変わる
     return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
 
-    out = rewrite(utf8)
+    out = rewrite(utf8, passes)
     out == utf8 ? source : out
   end
 
-  def rewrite(source)
-    PASSES.reduce([source, Counter.new(0, {})]) do |(src, count), pass|
+  def rewrite(source, passes)
+    passes.reduce([source, Counter.new(0, {})]) do |(src, count), pass|
       result = Prism.parse(src)
       return source unless result.success?
 
@@ -1252,6 +1252,7 @@ require_relative "source_rewrite_core_subclass"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_enum_for"
+require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_implicit"
@@ -1272,6 +1273,7 @@ require_relative "source_rewrite_values"
 module SourceRewrite
   # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
   PASSES = [
+    FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
