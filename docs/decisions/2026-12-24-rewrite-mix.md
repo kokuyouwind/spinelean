@@ -42,8 +42,8 @@
 
 ## 確かめ方
 
-- `harness/rewrite_mix_check.rb` を、シードを替えて混ぜたもの約 6,000 本と、つなげたもの約 1,200 本で流し、違いがないこと
-- 直す前後に、同じ作り方で Spinel のテストと `tests/programs` をつなげた約 2.0 万本を流した。直した後の 11,000 本で残った違い5件は、
-  名前を替えたせいの無限再帰4件と、`Array#[]` を定義し直して CRuby の例外の表示が壊れたもの1件
+- `harness/rewrite_mix_check.rb` を、シードを替えて混ぜたもの約 7,500 本と、つなげたもの約 1,700 本で流し、違いがないこと
+- 直す前後に、同じ作り方で Spinel のテストと `tests/programs` をつなげた約 2.4 万本を流した。直した後の 14,500 本で残った違い8件は、
+  名前を替えたせいの無限再帰7件と、`Array#[]` を定義し直して CRuby の例外の表示が壊れたもの1件
 - Spinel のテスト 16,992 本の読み方を main と比べた。変わったのは `to_enum_guard_block_pass.rb` の1本だけで、結果は前と同じ
 - `tests/programs/rewrite_mix_forms.rb`・`struct_reopen_module_constant.rb`
