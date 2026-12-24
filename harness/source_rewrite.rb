@@ -26,6 +26,7 @@ require_relative "fresh_strings"
 #   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
 #   MethodPass     Method・UnboundMethod の値（source_rewrite_methods.rb）
 #   DefaultProcPass `Hash.new { |h, k| … }`（同上）
+#   GeneratorPass  `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
 #   MultiPass      左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
 #   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
 #   RootInitPass   いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
@@ -1263,9 +1264,10 @@ require_relative "source_rewrite_procs"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_struct_keywords"
+require_relative "source_rewrite_generators"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

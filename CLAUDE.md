@@ -102,7 +102,9 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_procs.rb # 上の続き。ブロック・proc・lambda の必須でない引数・`*r`・分解・`&b`、`&b` を受け取るメソッドの `yield`、ブロックの中だけの変数の書き換え（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md）
 │   ├── source_rewrite_params.rb # 上の続き。クラスの関数と `C.new` の `&b`、`def` の後ろの必須の引数と分解する引数の書き換え（docs/decisions/2026-12-24-proc-keywords.md）
 │   ├── proc_check.rb        # 上の書き換えで引数の受け取り方・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の proc-check）
-│   ├── rewrite_output.rb    # core_class_check.rb・splat_check.rb・helper_check.rb・builtin_keyword_check.rb・proc_check.rb が、プログラムを CRuby で動かす手続き
+│   ├── source_rewrite_generators.rb # 上の続き。`Enumerator.new { |y| … }` を、本体を `each` に持つオブジェクトの Enumerator にする書き換え（docs/decisions/2026-12-24-enumerator-new.md）
+│   ├── generator_check.rb   # 上の書き換えのランダムな差分テスト（CRuby・意味論。--spinel で Spinel も。make check の generator-check）
+│   ├── rewrite_output.rb    # core_class_check.rb・splat_check.rb・helper_check.rb・builtin_keyword_check.rb・proc_check.rb・generator_check.rb が、プログラムを CRuby で動かす手続き
 │   ├── namespace_check.rb   # モジュールの入れ子の書き換えで定数の行き先が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の namespace-check）
 │   ├── source_rewrite_check.rb # 上の書き換えの前後が CRuby で同じに動くかを、tests/programs と Spinel のテストで確かめる（make check では 10 本に1本。書き換えを変えたら引数なしで全部流す）
 │   ├── site.rb              # GitHub Pages の HTML（対応状況・文法・意味論）を build/site/ に作る（make site。公開は .github/workflows/pages.yml。docs/decisions/2026-12-16-github-pages.md）
