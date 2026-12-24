@@ -45,7 +45,7 @@ chapters:
         Ruby があらかじめ持つ名前や値に暗黙に問い合わせる名前（`to_s`・`each`・`hash`・`puts` など）は、組み込みの値の挙動を変えてしまうので
         トップレベルのメソッドの名前にできません。
     notes:
-    - en: Of the predefined global variables, only some are read: `$stdout` and `$stderr` (also when reassigned), `$/`, `$,` and `$;` when not assigned, `$~`, `$1`… and `$!` (see [s:regexp] and [s:exceptions]). `$0` and `$$`, for example, are not.
+    - en: "Of the predefined global variables, only these are read: `$stdout` and `$stderr` (also when reassigned), `$/`, `$,` and `$;` when not assigned, `$~`, `$1`… and `$!` (see [s:regexp] and [s:exceptions]). `$0` and `$$`, for example, are not."
       ja: "定義ずみのグローバル変数のうち読むのは、`$stdout`・`$stderr`（差し替えも）、代入していない `$/`・`$,`・`$;`、`$~`・`$1` など、`$!` です（[s:regexp]・[s:exceptions]）。`$0`・`$$` などは読みません。"
   - id: numbers
     title: {en: Numeric literals, ja: 数のリテラル}

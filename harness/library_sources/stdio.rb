@@ -25,6 +25,7 @@ class IO
   def sync = @sync
   def sync=(x)
     @sync = x ? true : false
+    x
   end
   def fileno = @out ? 1 : 2
   def to_i = fileno

@@ -106,11 +106,20 @@ module SourceRewrite
         when Prism::ConstantReadNode then n.name == :IO && !asked?(n)
         when Prism::AliasGlobalVariableNode then true
         when Prism::GlobalVariableOperatorWriteNode, Prism::GlobalVariableOrWriteNode, Prism::GlobalVariableAndWriteNode then NAMES.key?(n.name)
-        when Prism::CallNode then streams.any? && COPIES.include?(n.name) && !literal?(n.receiver)
-        when Prism::SymbolNode then streams.any? && (RENAMED + COPIES).include?(n.unescaped.to_sym) && !kernel_method?(n)
+        when Prism::CallNode then (streams.any? && COPIES.include?(n.name) && !literal?(n.receiver)) || process?(n)
+        when Prism::SymbolNode then (streams.any? || @own.any?) && (RENAMED + COPIES + @own.map(&:name)).include?(n.unescaped.to_sym) && !kernel_method?(n)
+        when Prism::StringNode then @own.map { _1.name.to_s }.include?(n.unescaped) && code.match?(/\b(?:__send__|send|public_send|method|to_sym|intern)\b/n)
+        when Prism::XStringNode, Prism::InterpolatedXStringNode then true
         when Prism::DefinedNode then descendants(n).any? { |x| stream(x) }
         end
       end
+    end
+
+    # 代わりのクラスのオブジェクトを知らない、別のプロセスやライブラリを使うか
+    def process?(n)
+      return %w[socket io/console pty open3].include?(n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::StringNode) && a.unescaped }) if n.name == :require
+
+      %i[fork spawn system exec popen].include?(n.name) && !named?(n.name)
     end
 
     def literal?(r) = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::ArrayNode, Prism::HashNode, Prism::IntegerNode, Prism::SymbolNode, Prism::NilNode].any? { r.is_a?(_1) }
