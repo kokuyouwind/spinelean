@@ -51,6 +51,7 @@ check-diff: hash-bang-check
 check-diff: hash-enum-check
 check-diff: hash-more-check
 check-diff: helper-check
+check-diff: implicit-method-check
 check-diff: input-check
 check-diff: instance-exec-check
 check-diff: int-arrays-check
@@ -359,6 +360,14 @@ array-comb-check: $(LEAN_DEP)
 .PHONY: argv-check
 argv-check: $(LEAN_DEP)
 	$(CRUBY) harness/argv_check.rb --seed 1 --count 60
+
+# 本体のある例外クラス・to_ary を定義したクラス・組み込みの == の定義し直しのランダムな差分テスト（固定シードの軽い版。
+# docs/decisions/2026-12-24-implicit-conversions.md）
+.PHONY: implicit-method-check
+implicit-method-check: $(LEAN_DEP)
+	$(CRUBY) harness/implicit_method_check.rb --kind errors --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind to_ary --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind equal --seed 1 --count 120
 
 # ランダムな標準入力と環境変数を渡して起動したときの差分テスト（固定シードの軽い版。docs/decisions/2026-12-23-stdin-env.md）
 .PHONY: input-check

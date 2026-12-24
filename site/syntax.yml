@@ -228,7 +228,7 @@ chapters:
         `attr_accessor` both. Class functions `def self.f` enter the table as `C.f`. A constant in the body, `K = e`, becomes
         the constant `C::K` set after the class. `include M` mixes in a module defined earlier, including `Comparable` (the
         class defines `<=>`) and `Enumerable` (the class defines `each`). The superclass is a class defined earlier in the file
-        or an exception class; an exception class body must be empty. A class whose instance variables are only written in
+        or an exception class; the `initialize` and methods written in an exception class body move to a separate class that the exception carries, before the file is read. A class whose instance variables are only written in
         `initialize` is a value object; otherwise its objects live on the heap.
 
         Class functions are inherited, `extend M` adds the methods of `M` as class functions, and `super` calls the next one with the same
@@ -242,7 +242,7 @@ chapters:
         受け取ります。`attr_reader :x` は `@x` を返す `x`、`attr_writer :x` は `x=`、`attr_accessor` はその両方を定義します。
         クラスの関数 `def self.f` は `C.f` として表に入ります。本体の定数 `K = e` は、クラスの後で代入する定数 `C::K` になります。
         `include M` は前に定義したモジュールを混ぜ込みます（`Comparable` は `<=>` を、`Enumerable` は `each` をクラスが定義する）。
-        上のクラスは、ファイルの中で前に定義したクラスか例外クラスで、例外クラスの本体は空にします。インスタンス変数を `initialize` の
+        上のクラスは、ファイルの中で前に定義したクラスか例外クラスで、例外クラスの本体に書いた `initialize` とメソッドは、読む前の書き換えで、例外が持つ別のクラスに移します。インスタンス変数を `initialize` の
         中でだけ書くクラスは値オブジェクトで、そうでなければオブジェクトはヒープに置きます。
 
         クラスの関数は下のクラスに継承され、`extend M` は `M` のメソッドをクラスの関数として足します。`super` は同じ `self` で次の関数を呼びます。

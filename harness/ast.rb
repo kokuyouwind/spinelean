@@ -4010,8 +4010,27 @@ module SpinelAst
       r.receiver.name.start_with?("Enumerator#{SourceRewrite::PREFIX}")
   end
 
+  # 例外に中身のオブジェクトを持たせる `e.instance_variable_set(:@__sr_error, s)` と、取り出す `e.instance_variable_get(:@__sr_error)`
+  # （harness/source_rewrite_errors.rb が作る文面だけ）。意味論の例外の値が cause を置くところに持つ。cause を読むファイルでは、中身と cause を
+  # いっしょに持つオブジェクトを入れる
+  def error_body?(node)
+    return false unless @rewritten && %i[instance_variable_set instance_variable_get].include?(node.name)
+
+    a = node.arguments&.arguments&.first
+    a.is_a?(Prism::SymbolNode) && a.unescaped == "@__sr_error"
+  end
+
+  def error_body(node)
+    e = expr(node.receiver)
+    return { t: "send", recv: e, name: "cause", args: [] } if node.name == :instance_variable_get
+
+    { t: "assign", name: node.receiver.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
+  end
+
   def call(node)
     return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+
+    return error_body(node) if error_body?(node)
 
     return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), { t: "nil" }] } if generator?(node)
 

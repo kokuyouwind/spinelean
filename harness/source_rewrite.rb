@@ -915,7 +915,8 @@ module SourceRewrite
 
       a = n.arguments&.arguments&.first
       (@raised ||= []) << a.name if a.is_a?(Prism::ConstantReadNode)
-      (@raised ||= []).concat(@classes.keys) if a && !a.is_a?(Prism::ConstantReadNode) && !(a.is_a?(Prism::CallNode) && a.name == :new)
+      # 本体のある例外クラスの中身（ErrorPass）は、raise が作ることはない
+      (@raised ||= []).concat(@classes.keys.reject { _1.end_with?("#{PREFIX}error") }) if a && !a.is_a?(Prism::ConstantReadNode) && !(a.is_a?(Prism::CallNode) && a.name == :new)
     end
 
     # `C.new(...)` が呼ぶ initialize の集まりの名前。ファイルの中に initialize がなければ nil、クラスが決まらなければ :open
@@ -1265,6 +1266,7 @@ require_relative "source_rewrite_core_subclass"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_enum_for"
+require_relative "source_rewrite_errors"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
@@ -1285,6 +1287,7 @@ require_relative "source_rewrite_procs"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
+require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
 
@@ -1313,11 +1316,14 @@ module SourceRewrite
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
+    ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
+    ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
     YieldCallPass,       # `&b` を受け取るメソッドと proc の中の `yield`（source_rewrite_procs.rb）
     BlockLocalPass,      # ブロックの中だけの変数と、`f(&proc { … })`（source_rewrite_procs.rb）
     ProcPass,            # ブロック・proc・lambda の、必須でない引数（source_rewrite_procs.rb）
     CoreSingletonPass,   # 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
+    NotEqualPass,        # 組み込みのクラスの `==` を定義し直したファイルの `!=`（source_rewrite_implicit.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
     MethodPass,          # Method・UnboundMethod の値（source_rewrite_methods.rb）
