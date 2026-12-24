@@ -96,6 +96,7 @@ check-static: unicode-tables
 .PHONY: check-multi
 check-multi: builtin-block-check
 check-multi: case-eq-check
+check-multi: copy-check
 check-multi: core-class-check
 check-multi: enum-block-value-check
 check-multi: exc-cause-check
@@ -518,6 +519,11 @@ builtin-block-check: $(LEAN_DEP)
 .PHONY: pack-check
 pack-check: $(LEAN_DEP)
 	$(CRUBY) harness/pack_check.rb
+
+# `dup`・`clone`・`initialize_copy` の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-object-copies.md）
+.PHONY: copy-check
+copy-check: $(LEAN_DEP)
+	$(CRUBY) harness/copy_check.rb
 
 .PHONY: reflection-check
 reflection-check: $(LEAN_DEP)
