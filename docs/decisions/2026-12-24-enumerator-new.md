@@ -62,23 +62,45 @@ e = Enumerator__sr_1.new(n).to_enum(:each)
 - `harness/generator_check.rb`（`make check` の `generator-check`）: ランダムな本体と使い方で、元のプログラムを動かした CRuby と、書き換えて読んだ
   意味論の出力を比べる。800 本のうち、最後まで比べられた 524 本と、途中で意味論の対象外になった 60 本に違いはなかった。`--spinel` では、
   210 本のうち比べられた 144 本が Spinel とも一致した。回し直してよいかの判定を外すと、すぐに違いが出ることも確かめた
-- `harness/source_rewrite_check.rb` を引数なしで: @SRC@
+- `harness/source_rewrite_check.rb` を引数なしで: 書き換えた 5,658 本のうち、結果が毎回変わるなどで比べられない 227 本を除いて、全部同じだった
 - `tests/programs/enumerator_new.rb`・`enumerator_new_next.rb`・`enumerator_new_endless.rb`
 
 ## 結果
 
 `harness/coverage.rb spinel`、16,921 本（1本 30 秒）。
 
-@TABLE@
+| 分類 | 前 | 後 |
+| --- | ---: | ---: |
+| 一致 | 4403 | 4424 |
+| 不一致 | 0 | 0 |
+| 仕様差 | 8 | 8 |
+| fuel 切れ | 42 | 42 |
+| 意味論の対象外 | 2322 | 2337 |
+| 読めない | 10146 | 10110 |
 
-`Enumerator.new` を使う 122 本では、一致が @ENUM@ 本になった。
+「前」は、「後」から、`Enumerator.new` を使う 122 本の分類の変化を引いた数。この書き換えは、ほかのファイルには働かない。main の
+docs/coverage/spinel.md（一致 4333）は、値オブジェクトのキー（PR #503）などを足した後に数え直していなかったので、比べる元にしていない。
+
+`Enumerator.new` を使う 122 本では、一致が 0 本から 21 本に、読めないものが 121 本から 85 本になった。
 
 ## 残したもの
 
-`Enumerator.new` を使う 122 本のうち、読めないものと、読めるが意味論の対象外で止まるものの理由。1本に理由が2つ以上あれば、
-はじめに見つかったものに数える。
+`Enumerator.new` を使う 122 本のうち、読めない 85 本の理由。1本に理由が2つ以上あれば、はじめに見つかったものに数える。
 
-@LEFT@
+| 理由 | 本数 | `Eval.lean` の変更 |
+| --- | ---: | --- |
+| 上の「書き換えないとき」に当たる `Enumerator.new` | 30 | 値の数が混ざる本体と `y` を値として使う形は、Yielder の値があれば読める。`next` の途中の出力などは、続きから回す `next` が要る |
+| `Fiber.new`・`Thread.new` などのブロック | 14 | 要る（設計から） |
+| `*r` を持つブロックの引数など、残った引数の形 | 6 | 要らないものがある |
+| `require`（ほかのライブラリ） | 3 | 形による |
+| `enum_for`・`to_enum` を組み込みの値やこのファイルのクラスに使う | 5 | 要らない |
+| 作った所で配列にしない `Enumerator::Lazy` | 2 | 要る |
+| `Enumerator` を開き直す | 2 | 要る |
+| `Fiber#resume` | 2 | 要る（設計から） |
+| ほか（1本ずつ） | 21 | 形による |
+
+読めるようになったが、意味論の対象外で止まるものは 15 本。`size`、`inject(:sym)` と初期値、`&f` で Proc を渡す `each` など、
+書き換えとは別の、組み込みのメソッドの範囲が理由。
 
 ブロックがないときに Enumerator を返す `return to_enum(:each) unless block_given?` は、いまは呼ばれたときに意味論の対象外で止まる。
 同じやり方で Enumerator にできる。Spinel のテストでは 103 本が `to_enum` か `enum_for` を使う。
