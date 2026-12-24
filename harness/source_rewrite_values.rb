@@ -25,7 +25,7 @@ module SourceRewrite
     def plan
       news = @nodes.select { |n| object_new?(n) }
       return if news.empty? || @root.statements.body.empty? || code.match?(REFLECTION)
-      return if @nodes.any? { |n| called?(n) || symbol_class?(n) || (n.is_a?(Prism::CallNode) && OF_CLASS.include?(n.name) && !of_class?(n)) || (n.is_a?(Prism::ClassNode) && %i[Object BasicObject].include?(n.name)) }
+      return if @nodes.any? { |n| called?(n) || symbol_class?(n) || (n.is_a?(Prism::CallNode) && OF_CLASS.include?(n.name) && !of_class?(n)) || (n.is_a?(Prism::ClassNode) && %i[Object BasicObject].include?(n.name)) || mixed_in?(n) }
 
       news.each { |n| @edits[n] = -> { "#{NAME}.new" } }
       @nodes.each do |n|
@@ -48,6 +48,9 @@ module SourceRewrite
     rescue GiveUp
       @edits.clear
     end
+
+    # `Object.include(M)`。M のメソッドの中の super が、足したクラスの名前を見せうる
+    def mixed_in?(n) = n.is_a?(Prism::CallNode) && %i[include prepend].include?(n.name) && (object?(n.receiver) || (n.receiver.is_a?(Prism::ConstantReadNode) && %i[Kernel BasicObject].include?(n.receiver.name)))
 
     def object?(n) = n.is_a?(Prism::ConstantReadNode) && n.name == :Object
 

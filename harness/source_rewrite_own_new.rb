@@ -65,7 +65,10 @@ module SourceRewrite
     def named_elsewhere?
       return true if @own.values.any? { _1.key?(:unknown) }
 
-      @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) || n.is_a?(Prism::XStringNode)) && NAMES.key?(n.unescaped.to_sym) } ||
+      named = @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) || n.is_a?(Prism::XStringNode)) && (n.unescaped == "allocate" || n.unescaped == "new" && @own[:new].any?) }
+      return named if @own.values.all?(&:empty?)
+
+      named ||
         @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) } ||
         @nodes.any?(Prism::AliasMethodNode) && @nodes.grep(Prism::AliasMethodNode).any? { |n| NAMES.key?(n.old_name.slice.to_sym) }
     end
@@ -236,10 +239,13 @@ module SourceRewrite
         raise GiveUp if ups(k).any? { |u| spaces[u].nil? && !%i[Object Comparable Enumerable Kernel].include?(u) || spaces[u]&.first.is_a?(Prism::ModuleNode) && spaces[u].any? { |c| body_of(c).any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize } } }
 
         first = cs[0]
-        if inits.any? || top
-          given = inits.any? ? blanks(inits[0]) : ""
+        # キーワードを受け取る initialize は、クラスの名前を書いた new でないと、KeywordPass が呼び先を決められない
+        near = line(k).flat_map { |c| spaces[c].flat_map { body_of(_1) } }.find { |s| s.is_a?(Prism::DefNode) && s.name == :initialize }
+        named = near&.parameters&.keywords&.any?
+        if inits.any? || top || named
+          given = "#{blanks(near) if named || inits.any?}"
           t = temp
-          @tails[first] << "def self.#{BARE_NAME} = (#{BARE} = true; #{t} = new(#{given}); #{BARE} = false; #{t})"
+          @tails[first] << "def self.#{BARE_NAME} = (#{BARE} = true; #{t} = #{"#{k}." if named}new(#{given}); #{BARE} = false; #{t})"
         end
         @tails[first] << "def self.#{NAMES[:allocate]} = #{BARE_NAME}()" if top && (@own[:allocate][k].nil? || later?(:allocate, k))
       end

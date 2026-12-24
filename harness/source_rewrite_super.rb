@@ -119,6 +119,9 @@ module SourceRewrite
         next if CORE_NAMES.include?(n.name) && n.constant_path.is_a?(Prism::ConstantReadNode)
         return nil unless n.constant_path.is_a?(Prism::ConstantReadNode) && !@types.key?(n.name) && (n.body.nil? || n.body.is_a?(Prism::StatementsNode)) && @parent[@parent[n]].is_a?(Prism::ProgramNode)
 
+        # Struct.new などで作ったクラスの開き直しでは、上のクラスがここに書かれていない
+        return nil if n.is_a?(Prism::ClassNode) && n.superclass.nil? && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name }
+
         @types[n.name] = n
       end
       # Struct.new のブロックや、開いた組み込みのクラスの中の include は、並びに入れられない
