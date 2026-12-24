@@ -45,12 +45,12 @@ module SourceRewrite
 
     def plan
       news = @nodes.select { |n| generator?(n) }.filter_map { |n| generator(n) }
-      return if news.empty? || code.match?(REFLECT) || @src.include?("BasicObject") || reopened?
+      return if news.empty? || code.match?(REFLECT) || @src.include?("BasicObject") || reopened? || passes_to_each?
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[to_enum yield].include?(n.name) }
 
       # 中の Enumerator.new から書き換える（外は、次の回に）
       news = news.reject { |g| descendants(g.block).any? { |x| x.is_a?(Prism::CallNode) && generator?(x) } }
-      @external = @nodes.any? { |n| n.is_a?(Prism::CallNode) && EXTERNAL.include?(n.name) }
+      @external = @nodes.any? { |n| names?(n, EXTERNAL) }
       @pushes = news.flat_map { |g| g.pushes.flat_map { |n| n.is_a?(Prism::CallNode) && n.name == :<< ? chain(n) : [n] } }.to_h { [_1, true] }.compare_by_identity
       defs = news.filter_map { |g| rewrite_one(g) }
       return if defs.empty?
@@ -70,6 +70,20 @@ module SourceRewrite
     # Enumerator か、すべてのオブジェクトのメソッドを、このファイルが変えている
     def reopened?
       @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %i[Enumerator Object Kernel Enumerable].include?(n.name) } || code.match?(/\bEnumerator\.(?!new\b|produce\b|product\b)/n)
+    end
+
+    # 呼び出しか、`&:to_a` などの Symbol として、names のメソッドの名前を書いたノードか
+    def names?(n, names)
+      (n.is_a?(Prism::CallNode) && names.include?(n.name)) || (n.is_a?(Prism::SymbolNode) && names.include?(n.unescaped.to_sym))
+    end
+
+    # `e.each(1)` があるファイルか。Enumerator なら、覚えた引数の後ろに 1 を足して回す
+    def passes_to_each?
+      @nodes.any? do |n|
+        next false unless n.is_a?(Prism::CallNode) && n.receiver && n.arguments && !@src.byteslice(n.receiver.location.start_offset, 6).start_with?("@#{PREFIX}")
+
+        n.name == :each || (%i[send __send__ public_send].include?(n.name) && arguments(n).size > 1 && names?(arguments(n)[0], [:each]))
+      end
     end
 
     # gen を書き換え、足すクラスの文面を返す。書き換えられなければ nil
@@ -219,6 +233,9 @@ module SourceRewrite
       end
       raise GiveUp if descendants(block).any? { |n| n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::RedoNode) }
       return "nil" if block.body.nil?
+
+      # 意味論の Enumerator は、`to_a` などでは、`y.yield` に CRuby と違う値を返す
+      raise GiveUp if gen.pushes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :yield && !returned?(n, block) } && !walked?(gen.node) && collects?
 
       jumps(block.body)
       gen.pushes.each { |n| @edits[n] = -> { push_text(gen, n, form) } }
@@ -415,9 +432,12 @@ module SourceRewrite
     # 値を1つずつ持つものを返すメソッド
     SINGLES = %i[to_a entries each_slice each_cons first take sort sort_by select filter reject map flat_map keys values chars].freeze
 
+    # 値をいくつ渡したかが、ブロックのほかからも見える
+    UNPACKED = /\b(?:lazy|next_values|peek_values|to_enum|enum_for|method)\b/n
+
     # RAW のメソッドのブロックが、まとめた配列を受けても同じに動くか（引数が2つ以上なら、Ruby が要素に分ける）
     def packs_same?
-      return false if code.match?(/\b(?:lazy|next_values|peek_values|to_enum|enum_for|method)\b/n)
+      return false if code.match?(self.class::UNPACKED)
 
       @nodes.all? do |n|
         next true unless n.is_a?(Prism::CallNode) && RAW.include?(n.name) && n.block && !single_values?(n.receiver)
@@ -503,6 +523,34 @@ module SourceRewrite
       holder.is_a?(Prism::BlockNode) && (ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == @parent[holder].name }).any? &&
         ds.all? { |d| descendants(d).grep(Prism::YieldNode).all? { |x| @parent[x].is_a?(Prism::StatementsNode) } } && returned?(@parent[holder], block)
     end
+
+    # ブロックの値を、そのままメソッドに返すもの
+    ANSWERS = %i[each with_index each_with_index with_object each_with_object].freeze
+
+    ENUMERATOR = Enumerator.instance_methods.to_h { [_1, true] }.freeze
+
+    # Enumerator を回して、ブロックの値に自分の都合の値を返すメソッドを、配列のリテラルのほかに使うファイルか
+    COLLECTORS = (Enumerable.instance_methods - ANSWERS + EXTERNAL).to_h { [_1, true] }.freeze
+
+    def collects?
+      @nodes.any? do |n|
+        next true if n.is_a?(Prism::SplatNode) || n.is_a?(Prism::MultiWriteNode)
+        next true if n.is_a?(Prism::CallNode) && ((n.name == :Array && n.receiver.nil?) || (n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Set))
+
+        names?(n, COLLECTORS) && !(n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ArrayNode) && n.arguments.nil?)
+      end
+    end
+
+    # Enumerator になる式 n が、ブロックの値をそのままメソッドに返す呼び出しだけに使われるか（1度変数に入れてもよい）
+    def walked?(n)
+      up = @parent[n]
+      return (ANSWERS.include?(up.name) && up.block.is_a?(Prism::BlockNode)) || up.name == :class || !ENUMERATOR[up.name] if up.is_a?(Prism::CallNode) && up.receiver.equal?(n)
+      return false unless up.is_a?(Prism::LocalVariableWriteNode) && discarded_write?(up)
+
+      @nodes.all? { |x| !variable?(x) || x.name != up.name || !scope_of(x).equal?(scope_of(up)) || (x.is_a?(Prism::LocalVariableReadNode) ? @parent[x].is_a?(Prism::CallNode) && walked?(x) : x.is_a?(Prism::LocalVariableWriteNode)) }
+    end
+
+    def discarded_write?(w) = @parent[w].is_a?(Prism::StatementsNode) && (@parent[@parent[w]].is_a?(Prism::ProgramNode) || !@parent[w].body.last.equal?(w))
 
     # 中の文の値が、そのまま自分の値になるもの
     VALUE_HOLDERS = [Prism::IfNode, Prism::UnlessNode, Prism::ElseNode, Prism::ParenthesesNode, Prism::WhenNode, Prism::CaseNode, Prism::BeginNode, Prism::RescueNode, Prism::EnsureNode].freeze
