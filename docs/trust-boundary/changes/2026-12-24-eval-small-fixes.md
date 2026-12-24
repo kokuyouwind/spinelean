@@ -8,7 +8,7 @@
 
 - `hash_delete_blk_found`: Integer のキーがあれば、`h.delete(x) { … }` はブロックを呼ばずに組を消し、その値を返す
 - `hash_delete_blk_missing`: なければ Hash を変えず、ブロックに `x` を渡した値を返す
-- `hashErase_of_lookup_none`・`dispatch_hash_key_int`: 上の2つで使う補題
+- `dispatch_thawed_hash`・`dispatch_hash_key_int`: 上の2つで使う補題
 
 ## 主張の変更
 

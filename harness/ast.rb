@@ -3805,8 +3805,10 @@ module SpinelAst
   # 配列リテラルを渡す yield があるときも読まない（docs/decisions/2026-12-24-mixin-inheritance.md）
   def enumerable_only?(name)
     @enumerable_only ||= begin
+      # `xs.map(&:sum)` の `:sum` はメソッドを定義しない。ほかの Symbol は `alias_method`・`define_method` などの名前かもしれない
+      passed = find_nodes(@program_root) { _1.is_a?(Prism::BlockArgumentNode) }.map { _1.expression.__id__ }
       own = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) }.map { _1.name.to_s } +
-            find_nodes(@program_root) { _1.is_a?(Prism::SymbolNode) && !_1.unescaped.nil? }.map(&:unescaped)
+            find_nodes(@program_root) { _1.is_a?(Prism::SymbolNode) && !_1.unescaped.nil? && !passed.include?(_1.__id__) }.map(&:unescaped)
       eachs = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) && _1.name == :each }
       one = eachs.flat_map { |d| find_nodes(d) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
         as = y.arguments&.arguments.to_a

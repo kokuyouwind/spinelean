@@ -11,7 +11,9 @@ CRuby と値や出力が違っていた2つと、読めなかった1つを、ま
 | 変数に入れた配列の `xs.min`・`xs.max` | `いまの最小 <=> x` | `x <=> いまの最小`（誤り） |
 | `[a, b].min` と直接書いた形（引数・ブロック・`*xs`・`&.` なし） | `x <=> いまの最小` | 同じ |
 | Enumerable のクラスの `min`・`max` | `x <=> いまの最小` | 同じ |
-| `minmax`（どちらの書き方でも） | `max` を先に計算し、次に `min`。どちらも `いまの最小 <=> x` | `min` が先（誤り） |
+| Array と Range の `minmax`（配列はどちらの書き方でも） | `max` を先に計算し、次に `min`。どちらも `いまの最小 <=> x` | `min` が先（誤り） |
+
+Enumerable のクラスの `minmax` は、前から CRuby と同じ、2つずつ組にして比べる順（`enumMinmaxE`）。
 
 直接書いた形が違うのは、CRuby が配列を作らない命令（`opt_newarray_send`）にするため。要素がどれも定数の式なら、CRuby も配列を作る。
 
@@ -24,13 +26,14 @@ CRuby と値や出力が違っていた2つと、読めなかった1つを、ま
 
 ## ブロックつきの `Hash#delete`
 
-意味論の対象外で止まっていた。`hashDeleteBlkM` は、キーがあればブロックなしの `delete` を呼び、なければブロックにキーを渡した値を返す。
-凍った Hash では、キーがなくてもブロックの前に FrozenError になる。
+意味論の対象外で止まっていた。`hashDeleteBlkM` は、凍った Hash なら先に FrozenError にし（キーの `hash` も呼ばない）、
+キーがあればブロックなしの `delete` を呼び、なければブロックにキーを渡した値を返す。
 
 ## 確かめたこと
 
 - `tests/programs/min_max_order.rb`・`hash_delete_block.rb` は CRuby・Spinel・意味論で一致。`minmax_order_spinel_bugs.rb` は Spinel だけ違う
   （ファイルに `minmax`・`sort`・`[*xs]` があると、Spinel の `xs.min` は受け手と引数が逆になる。報告候補の下書きにした）
+- `hash_delete_frozen_key.rb`（キーの `hash` が例外を出す）は CRuby と意味論で一致。Spinel はコンパイルを断る
 - 乱数のテスト `harness/generator_check.rb --kind mixin` に、クラスごとに違う `<=>` の `min`・`max`・`minmax` を入れた
 - 定理の主張は変えていない（`arr_minmax_call`・`arr_minmax_strs_call`・`frange_minmax_call` は、証明だけ直した）
 

@@ -8379,7 +8379,7 @@ def homeO (lit : Bool) (pv : Value) (st : St) (x : Outcome Value) : Outcome Valu
 /-- Comparable を include したクラスの印。メソッド表に `C#%comparable` を置く（`%` を含むので Ruby からは呼べない）。 -/
 def cmpMarker (c : String) : String := methodKey c "%comparable"
 
-/-- Enumerable を include したクラスの印。継承させないため。 -/
+/-- Enumerable を include したクラスの印。 -/
 def enumMarker (c : String) : String := methodKey c "%enumerable"
 
 /-- 意味論の対象外にする式。`self.%oom` を呼ぶ（Ruby のメソッド名にならないので定義はなく、
@@ -11191,11 +11191,11 @@ TypeError、長さが 2 でなければ ArgumentError。キーと値を新しい
 def hashToHBlkM : MethodDef :=
   enumMethod "Hash" "to_h" [] [] (enumNeedBlockE "to_h" (enumFoldE (.hash [.nil]) (setPairE "Hash" [assocKeyE, assocValE])))
 
-/-- ブロックつきの Hash#delete（`rb_hash_delete_m`）: キーがなければブロックにキーを渡してその値を返す。あればブロックを呼ばずに取り除く。
-キーがなくても、凍った Hash なら先に FrozenError（ブロックなしの `delete` が調べる）。 -/
+/-- ブロックつきの Hash#delete（`rb_hash_delete_m`）: 凍った Hash なら、キーを探す前に FrozenError（`%thawed`）。キーがあればブロックを
+呼ばずに取り除き、なければブロックにキーを渡してその値を返す。 -/
 def hashDeleteBlkM : MethodDef :=
-  enumMethod "Hash" "delete" [cmpA] [] (.ite (.send .self "key?" [.var cmpA]) (.send .self "delete" [.var cmpA])
-    (.seq (.send .self "delete" [.var cmpA]) (.yield [.var cmpA])))
+  enumMethod "Hash" "delete" [cmpA] [] (.seq (.send .nil "%conv" [.str "%thawed", .self])
+    (.ite (.send .self "key?" [.var cmpA]) (.send .self "delete" [.var cmpA]) (.yield [.var cmpA])))
 
 /-- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド。`min`・`max` は Enumerable の本体
 （`enumerableMethods`）のまま。表の最後に置く（`builtinEnumTable`）。 -/
