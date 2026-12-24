@@ -38,8 +38,8 @@ module SpinelAst
   def exec_blocks_in_class?(node, where = nil)
     case node
     when Prism::ClassNode then where = :class
-    when Prism::ModuleNode, Prism::SingletonClassNode then where = :functions
-    # `def f` の self は、クラスの中ならオブジェクト。モジュールと `class << self` の中では、モジュール・クラスでありうる
+    when Prism::ModuleNode then where = :functions
+    # `def f` の self は、クラスの中ならオブジェクト。モジュールの中では、モジュールでありうる（`class << self` は、書き換えた後の木に残らない）
     when Prism::DefNode then where = node.receiver || where == :functions ? :functions : nil
     when Prism::BlockNode, Prism::LambdaNode then return true if where
     end
