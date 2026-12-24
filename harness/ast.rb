@@ -2833,7 +2833,7 @@ module SpinelAst
     when Prism::CaseMatchNode then case_match_node(node)
     when Prism::MatchRequiredNode then match_required_node(node)
     when Prism::MatchPredicateNode then match_predicate_node(node)
-    when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
+    when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : guarded_arm(node) || body(node.body)
     # rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
     # rescue / ensure のついた begin
     when Prism::BeginNode
@@ -3806,6 +3806,19 @@ module SpinelAst
     raise Unsupported, "divide with a block that does not take exactly one parameter (#{loc(node)})" unless ok
   end
 
+  # docs/decisions/2026-12-24-runtime-send.md: SendPass（source_rewrite_send.rb）が書く枝 `(:__sr_arm; e)` なら、e を読む。
+  # e が読めなければ、その枝に来たときだけ意味論の対象外で止まる式にする。ほかの括弧は nil
+  def guarded_arm(node)
+    as = node.body.is_a?(Prism::StatementsNode) ? node.body.body : []
+    return nil unless @rewritten && as.size == 2 && as[0].is_a?(Prism::SymbolNode) && as[0].unescaped == "#{SourceRewrite::PREFIX}arm"
+
+    begin
+      expr(as[1])
+    rescue Unsupported => e
+      { t: "send", recv: { t: "nil" }, name: "%oom:a send of a name whose call is not read: #{e.message.sub(/ \(line \d+\)\z/, "")}", args: [] }
+    end
+  end
+
   # docs/decisions/2026-12-16-rest-setter.md: 呼び出しの `*xs` は、最後の引数1つだけ。ユーザーのクラスのメソッドの呼び出し
   # `o.f(a, *xs)`（クラスの中でレシーバなしに書いた `f(*xs)` は `self.f(*xs)`）を内部のメソッド `o.%splat(:f, a, xs)` に、
   # `o.__send__(m, *xs)`・`o.send(m, *xs)` を `o.%splat(m, xs)` に読む。意味論はユーザーのクラスのオブジェクトの `%splat` だけを
@@ -3834,6 +3847,7 @@ module SpinelAst
     end
     if %w[__send__ send].include?(name) && node.receiver
       raise Unsupported, "#{name}(*x) without a method name (#{loc(node)})" if pre.empty?
+      @proc_passed = true
       return { t: "send", recv:, name: "%splat", args: pre + [expr(as.last.expression)] }
     end
     unless @class_methods.include?(name) && !RECEIVER_SENDS.include?(name) && !CoreMethods::OBJECT.include?(name)
@@ -4269,6 +4283,7 @@ module SpinelAst
       # ほかの呼び出し（`f(t).utc`・`a[0].utc`）は、変数や配列に入っている Time を返しうる
       { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
+      @proc_passed ||= name != "respond_to?" && !node.arguments&.arguments&.first.is_a?(Prism::SymbolNode)
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
       # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
       raise Unsupported, "#{name} with a block (#{loc(node)})" if node.block
