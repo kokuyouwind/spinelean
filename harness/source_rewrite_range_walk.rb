@@ -273,7 +273,7 @@ module SourceRewrite
       return "#{help(:ends)}(#{recv}).reverse_each #{text(given)}".b if name == :reverse_each && given.is_a?(Prism::BlockNode)
       raise GiveUp if name == :reverse_each
       return sum(n, recv, args) if name == :sum
-      raise GiveUp if name == :first && @many[true] && @many[false]
+      raise GiveUp if (name == :first || (name == :min && given.nil?)) && @many[true] && @many[false]
       return "#{help(:first)}(#{recv}, #{args[0]})".b if name == :first
       return "#{help(:least)}(#{recv}, #{args[0]})".b if name == :min && given.nil?
       return bounded(recv, as, args, n) if BOUNDS.key?(name) || name == :entries
@@ -340,7 +340,8 @@ module SourceRewrite
       if SIZED.include?(name) && args.size == 1
         r, v = temp, temp
         help(:size)
-        out = "(#{r} = #{recv}; #{v} = #{args[0]}; #{help(:walk)}(#{r}).#{name}(#{WALK}_size(#{r}, #{v}))#{" #{block}" if block})".b
+        none = "#{WALK}_none(#{r}, #{v}) ? #{r} : " if name == :each_cons
+        out = "(#{r} = #{recv}; #{v} = #{args[0]}; #{none}#{help(:walk)}(#{r}).#{name}(#{WALK}_size(#{r}, #{v}))#{" #{block}" if block})".b
       else
         out = "#{help(:walk)}(#{recv}).#{name}#{"(#{args.join(", ")})" if args.any?}#{" #{block}" if block}".b
       end
@@ -366,9 +367,10 @@ module SourceRewrite
       out << sum_text if @used.include?(:sum)
       out << "def #{WALK}_block(f) = f.nil? || f.is_a?(Proc) ? f : #{PREFIX}out_of_model(\"a block argument that is not a Proc\")" if @used.include?(:block)
       out << "def #{WALK}_name(e) = e.is_a?(NoMethodError) && e.message == \"#{MISSING}\" ? :each : #{PREFIX}out_of_model(\"the name of another exception\")" if @used.include?(:name)
-      # each_slice(n)・each_cons(n) の n は、Range の size より大きければ size になる。0 になれば、each_slice は1つにまとめ、each_cons は何も渡さない（100 万個より多く渡す each は、意味論では動かしきれない）
+      # each_slice(n)・each_cons(n) の n は、Range の size より大きければ size になる。0 になれば、each_slice は1つにまとめ、each_cons は each を呼ばない（100 万個より多く渡す each は、意味論では動かしきれない）
       if @used.include?(:size) || @used.any?(/\Aenum_each_(?:slice|cons)\z/)
         out << "def #{WALK}_size(r, n); return n if !r.is_a?(Range) || !n.is_a?(Integer) || n <= 0; s = r.size; s.is_a?(Integer) && s < n ? (s.equal?(0) ? 1000000 : s) : n; end"
+        out << "def #{WALK}_none(r, n) = r.is_a?(Range) && n.is_a?(Integer) && n > 0 && r.size.equal?(0)"
       end
       # Range の min(n) は、ブロックがなければ first(n) と同じ
       out << "def #{WALK}_least(r, n); return r.min(n) unless r.is_a?(Range); raise(RangeError, \"cannot get the minimum of beginless range\") if r.begin.nil?; #{WALK}_first(r, n); end" if @used.include?(:least)
@@ -386,6 +388,7 @@ module SourceRewrite
       arg = SIZED.include?(name) ? "(#{WALK}_size(@w.#{PREFIX}range, @a))" : "(@a)"
       call = "@w.#{name}#{arg if with} { |#{xs}| yield(#{xs}) }"
       call = "#{WALK}_back(#{call})" if SELVES.include?(name)
+      call = "#{WALK}_none(@w.#{PREFIX}range, @a) ? @w.#{PREFIX}range : #{call}" if name == :each_cons
       "class Enumerator#{PREFIX}walk_#{name}; def initialize(w#{", a" if with}); @w = w; #{"@a = a; " if with}end; def #{one}; #{call}; end; end; " \
         "def #{WALK}_enum_#{name}(r#{", a" if with}) = r.is_a?(Range) ? Enumerator#{PREFIX}walk_#{name}.new(#{WALK}(r)#{", a" if with}).to_enum(:#{one}) : r.#{name}#{"(a)" if with}"
     end

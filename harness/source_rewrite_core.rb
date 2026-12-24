@@ -4,6 +4,7 @@ require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_core_view"
 
 module SourceRewrite
   # 組み込みのクラスを開いて足した（置き換えた）メソッドを、トップレベルのメソッドと、受け手を見て呼び分ける関数に書き換える
@@ -22,6 +23,8 @@ module SourceRewrite
     include CoreFacts
     include ImplicitCalls
     include CoreSubclass
+    include CoreIvars
+    include CoreView
 
     # 1つのメソッドの定義。klass は開いたクラス、stmt はそのトップレベルの文
     # 組み込みのメソッドの別名（`alias old_size size`）なら、node は nil で original がその名前
@@ -31,6 +34,8 @@ module SourceRewrite
       def requireds = params ? params.requireds.size + params.posts.size : 0
       def optionals = params ? params.optionals.size : 0
       def keywords? = !params.nil? && (params.keywords.any? || !params.keyword_rest.nil?)
+      # 引数の数が合わないときの ArgumentError の文面
+      def expected = params&.rest ? "#{requireds}+" : optionals.positive? ? "#{requireds}..#{requireds + optionals}" : requireds.to_s
       def takes?(n) = ivar ? n.zero? : node.nil? || n >= requireds && ((params && params.rest) || n <= requireds + optionals)
     end
 
@@ -466,8 +471,12 @@ module SourceRewrite
       raise GiveUp unless enclosing(x, Prism::DefNode).equal?(m.node)
 
       owner = k.instance_method(m.name).owner if k.method_defined?(m.name)
+      # String だけが自分の dup を持つ。上の Kernel#dup も、同じ写しを作る
+      owner = Kernel if k.equal?(String) && m.name == :dup
       up = k.ancestors.drop_while { !_1.equal?(k) }.drop(1).lazy.filter_map { |a| @groups[m.name].find { |o| core(o.klass).equal?(a) } }.first
-      raise GiveUp if owner.equal?(k) || (owner.nil? && up.nil?) || (up && owner && !(core(up.klass) <= owner))
+      view = viewed?(m, owner)
+      @viewed ||= view
+      raise GiveUp if (owner.equal?(k) && !view) || (owner.nil? && up.nil?) || (up && owner && !(core(up.klass) <= owner))
       raise GiveUp if heredocs_in?(x) || (up && called_until?(m, top_index(up.open)))
       # ブロックを書かない super には、受け取ったブロックがそのまま渡る
       given = x.block || (m.params&.block&.name && "&#{m.params.block.name}")
@@ -484,6 +493,10 @@ module SourceRewrite
         args = as.map { |a| a.is_a?(String) ? a : argument_text(a) }
         args << (given.is_a?(String) ? given : text(given)) if given.is_a?(String) || given.is_a?(Prism::BlockArgumentNode)
         body = " #{text(given)}" if given.is_a?(Prism::BlockNode)
+        if view && up.nil?
+          inner_block = given.is_a?(String) ? given : (text(given) if given)
+          next view_text(m.name, args - [inner_block], inner_block).b
+        end
         up ? invoke(up, SELF, args, body) : native(SELF, m.name, args, body)
       end
     end
@@ -547,9 +560,16 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       raise GiveUp if OPERATORS.include?(n.name) && (n.block || (n.safe_navigation? && !%i[== <=>].include?(n.name)) || as.size > 2 || as.any?(Prism::SplatNode))
       plain = n.block.nil? && as.none? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |c| a.is_a?(c) } } && @groups[n.name].none?(&:keywords?)
-      raise GiveUp if plain && !@groups[n.name].all? { |m| m.takes?(as.size) || !fits?(n, m) }
-      raise GiveUp if !plain && !@groups[n.name].all? { |m| accepts?(m, as) }
+      raise GiveUp if !plain && !@groups[n.name].all? { |m| accepts?(m, as) || (counted?(as) && !m.keywords?) }
       plain ? helper_call(n, recv, as) : split_call(n, recv)
+    end
+
+    # 引数の数が、文面で決まっているか
+    def counted?(as) = as.none? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |c| a.is_a?(c) } }
+
+    # 数の合わない引数 args（文面の並び）で m を呼ぶ式。引数を読んでから例外になる
+    def misfit(m, args)
+      "(#{[*args, "raise(ArgumentError, \"wrong number of arguments (given #{args.size}, expected #{m.expected})\")"].join("; ")})"
     end
 
     # 引数の数が合うか（合わないときの ArgumentError は、受け手を引数にしたぶん数がずれる）
@@ -610,6 +630,7 @@ module SourceRewrite
         _, m = choices(n.name, stage).find { |x, _| k <= core(x) }
         # 組み込みのメソッドを呼ぶ
         return if m.nil? && !%i[== <=>].include?(n.name)
+        return @edits[n] = -> { "(#{recv_text(recv)}; #{misfit(m, as.map { argument_text(_1) })})".b } if m && !m.takes?(as.size)
         return @edits[n] = -> { m ? invoke(m, recv_text(recv), as.map { argument_text(_1) }) : native(recv_text(recv), n.name, as.map { argument_text(_1) }) }
       end
 
@@ -643,6 +664,7 @@ module SourceRewrite
     # ブロックやキーワード引数を渡す呼び出しは、その場で呼び分ける
     def split_call(n, recv)
       choices(n.name, @stage[n])
+      as = n.arguments&.arguments || []
       t = n.receiver && !read_only?(n.receiver) ? temp : nil
       @edits[n] = lambda do
         r = recv_text(recv)
@@ -653,6 +675,8 @@ module SourceRewrite
         list = [args, amp].compact.join(", ")
         body = " #{text(block)}" if block.is_a?(Prism::BlockNode)
         out = branches(n.name, v, @stage[n]) do |m|
+          next misfit(m, as.map { |a| argument_text(a) }).b if m && counted?(as) && !m.takes?(as.size) && !m.keywords?
+
           m ? invoke(m, v, list, body) : native(v, n.name, list, body)
         end
         out = "#{v}.nil? ? nil : #{out}" if n.safe_navigation?
@@ -805,13 +829,14 @@ module SourceRewrite
         texts[sub_opens(nil).min_by { _1.location.start_offset }].concat(sub_helpers)
         @classes.each_value { |open, text| texts[open] << text }
       end
+      texts[@opens.min_by { _1.location.start_offset }].concat(view_helpers + object_ivar_helpers + (@subs.empty? ? ivar_helpers : []))
       spelled = spelled_helpers
       @helpers.each do |fn, (name, size, stage)|
         args = %w[a b c d e f g h].first(size)
         raise GiveUp if args.size < size
 
         list = args.map { ", #{_1}" }.join
-        body = branches(name, "r", stage) { |m| m ? invoke(m, "r", args) : native("r", name, args) }
+        body = branches(name, "r", stage) { |m| m ? (m.takes?(size) ? invoke(m, "r", args) : misfit(m, args)) : native("r", name, args) }
         # `x[i] = v` の値は v
         texts[methods_by(name, stage).map(&:open).max_by { _1.location.start_offset }] << (name == :[]= ? "def #{fn}(r#{list}); #{body}; #{args.last}; end" : "def #{fn}(r#{list}) = #{body}")
       end

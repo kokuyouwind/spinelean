@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_core_ivars"
 require_relative "source_rewrite_core_singleton"
 
 module SourceRewrite
@@ -76,7 +77,8 @@ module SourceRewrite
     # --- インスタンス変数 ---
 
     def ivar(m, x)
-      raise GiveUp unless @subs.key?(m.klass) && !code.match?(/\binstance_variable|\bMarshal\b/n)
+      return object_ivar(m, x) unless @subs.key?(m.klass)
+      raise GiveUp if code.match?(/\binstance_variable|\bMarshal\b/n)
 
       @uses_ivars = true
       # 凍結した値への代入は FrozenError になる

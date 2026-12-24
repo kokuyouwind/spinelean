@@ -1,0 +1,102 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # 開いた組み込みのクラスの本体の、インスタンス変数（docs/decisions/2026-12-25-range-walk.md）。
+  # CorePass（source_rewrite_core.rb）の一部で、そのメソッドを使う。
+  #
+  #   class Object; def label = @label; end      def __sr_Object_label(__sr_self) = __sr_iv_label(__sr_self)
+  #   class Tag; …; end                          class Tag; def __sr_get_label = @label; …; end
+  #
+  # Object・Kernel のメソッドの self は、このファイルのクラスのオブジェクトなら、そのクラスに足した読み書きのメソッドを通す。
+  # Array・Hash・String のメソッドの self は、継承したクラス（source_rewrite_core_subclass.rb）と同じ表に、値ごとに持つ。
+  module CoreIvars
+    GET = "#{PREFIX}get_".freeze
+    SET = "#{PREFIX}set_".freeze
+    SLOT = "#{PREFIX}iv_".freeze
+    # 値がいつも凍結しているクラス
+    FROZEN = %w[Integer Float Symbol NilClass TrueClass FalseClass Range Rational Complex].freeze
+    # インスタンス変数や値の写しを、文面に出ない形で見るもの
+    UNSEEN = /\b(?:instance_variable\w*|Marshal|dup|clone|freeze|extend|singleton_class|define_method|instance_eval|instance_exec|class_eval)\b/n
+
+    private
+
+    def object_ivar(m, x)
+      raise GiveUp if @subs.any?
+
+      @ivar_kinds ||= {}
+      kind = %i[Object Kernel].include?(m.klass) ? :object : (%i[Array Hash String].include?(m.klass) ? :table : raise(GiveUp))
+      @ivar_kinds[kind] = true
+      raise GiveUp if @ivar_kinds.size > 1
+
+      name = x.name.to_s.delete_prefix("@")
+      kind == :object ? object_slot(name) : (@uses_ivars = true)
+      raise GiveUp if kind == :table ? code.match?(UNSEEN) : code.match?(/\b(?:extend|define_method|instance_eval|instance_exec|class_eval)\b/n)
+
+      read = kind == :object ? "#{SLOT}#{name}(#{CorePass::SELF})" : "#{CoreSubclass::IVARS}(#{CorePass::SELF})[:#{name}]"
+      write = ->(v) { kind == :object ? "#{SLOT}#{name}_set(#{CorePass::SELF}, #{v})" : "(#{read} = #{v})" }
+      case x
+      when Prism::InstanceVariableReadNode then @edits[x] = -> { read }
+      when Prism::InstanceVariableWriteNode then @edits[x] = -> { write[argument_text(x.value)].b }
+      when Prism::InstanceVariableOrWriteNode then @edits[x] = -> { "(#{read} || #{write[argument_text(x.value)]})".b }
+      when Prism::InstanceVariableAndWriteNode then @edits[x] = -> { "(#{read} && #{write[argument_text(x.value)]})".b }
+      when Prism::InstanceVariableOperatorWriteNode then @edits[x] = -> { write["#{read} #{x.binary_operator} (#{text(x.value)})"].b }
+      when Prism::InstanceVariableTargetNode then rescued_into(x, write)
+      else raise GiveUp
+      end
+    end
+
+    # `rescue => @e` は、変数で受けてから入れる
+    def rescued_into(x, write)
+      r = @parent[x]
+      raise GiveUp unless r.is_a?(Prism::RescueNode) && r.reference.equal?(x) && r.statements
+
+      t = temp
+      @edits[x] = -> { t }
+      first = r.statements.body.first
+      raise GiveUp if @edits.key?(first)
+
+      @edits[first] = -> { "(#{write[t]}; #{inner(first)})".b }
+    end
+
+    # self になりうる、このファイルのクラスに、読み書きのメソッドを足す
+    def object_slot(name)
+      @object_slots ||= {}
+      return if @object_slots.key?(name)
+
+      uses = @nodes.select { |n| n.class.name.include?("InstanceVariable") && n.name.to_s == "@#{name}" }
+      classes = object_classes
+      # クラスそのものや、トップレベルの self が持つ値は、ここでは見分けない
+      raise GiveUp unless uses.all? do |u|
+        d = enclosing(u, Prism::DefNode, Prism::SingletonClassNode)
+        k = enclosing(u, Prism::ClassNode, Prism::ModuleNode)
+        d.is_a?(Prism::DefNode) && d.receiver.nil? && (@opens.include?(k) || classes.include?(k)) && inside_node?(d, k)
+      end
+      @object_slots[name] = classes
+    end
+
+    # 親のない、このファイルのクラス
+    def object_classes
+      own = @nodes.select { |c| c.is_a?(Prism::ClassNode) && !@opens.include?(c) }
+      raise GiveUp if @nodes.any? { |c| c.is_a?(Prism::SingletonClassNode) } || own.any? { |c| !c.constant_path.is_a?(Prism::ConstantReadNode) || CORE_NAMES.include?(c.name) || (c.superclass && own.none? { |o| o.name == (c.superclass.is_a?(Prism::ConstantReadNode) ? c.superclass.name : nil) }) }
+
+      own
+    end
+
+    def inside_node?(n, k) = n.location.start_offset >= k.location.start_offset && n.location.end_offset <= k.location.end_offset
+
+    def object_ivar_helpers
+      return [] unless @object_slots
+
+      roots = object_classes.select { |c| c.superclass.nil? }.uniq(&:name)
+      roots.each do |c|
+        text = @object_slots.keys.map { |v| "def #{GET}#{v} = @#{v}; def #{SET}#{v}(v) = (@#{v} = v)" }.join("; ")
+        @edits[c.constant_path] = -> { "#{c.name}; #{text};" }
+      end
+      frozen = FROZEN.map { |k| "r.is_a?(#{k})" }.join(" || ")
+      @object_slots.keys.flat_map do |v|
+        ["def #{SLOT}#{v}(r) = r.respond_to?(:#{GET}#{v}) ? r.#{GET}#{v} : nil",
+         "def #{SLOT}#{v}_set(r, v) = r.respond_to?(:#{SET}#{v}) ? r.#{SET}#{v}(v) : (#{frozen}) ? raise(FrozenError, \"can't modify frozen \#{r.class}: \#{r.inspect}\") : #{PREFIX}out_of_model(\"an instance variable of a built-in value\")"]
+      end
+    end
+  end
+end
