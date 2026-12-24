@@ -119,6 +119,7 @@ check-multi: namespace-check
 check-multi: own-new-check
 check-multi: pack-check
 check-multi: proc-check
+check-multi: random-use-check
 check-multi: reflection-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
@@ -130,6 +131,7 @@ check-multi: splat-check
 check-multi: stream-check
 check-multi: super-check
 check-multi: sym-block-check
+check-multi: time-value-check
 check-multi: utf8-check
 check-multi: visibility-check
 
@@ -606,10 +608,20 @@ splat-check:
 small-forms-check: $(LEAN_DEP)
 	$(CRUBY) harness/small_forms_check.rb --seed 1 --count 160
 
+# どの値が出ても同じ結果になる乱数の使い方のランダムな差分テスト（docs/decisions/2026-12-25-random-uses.md）
+.PHONY: random-use-check
+random-use-check: $(LEAN_DEP)
+	$(CRUBY) harness/random_use_check.rb --seed 1 --count 30
+
 # 標準出力・標準エラー出力を値として使う形と、`$stdout` を差し替える形のランダムな差分テスト（docs/decisions/2026-12-24-standard-streams.md）
 .PHONY: stream-check
 stream-check: $(LEAN_DEP)
 	$(CRUBY) harness/stream_check.rb --seed 1 --count 160
+
+# 代わりのクラスで読む Time（strftime・時差・端数など）のランダムな差分テスト（docs/decisions/2026-12-25-time-values.md）
+.PHONY: time-value-check
+time-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/time_value_check.rb --seed 1 --count 20
 
 # 組み込みのメソッドの呼び出し・多重代入・case などの書き換え（harness/source_rewrite_forms.rb・source_rewrite_dispatch.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: helper-check
