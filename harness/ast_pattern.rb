@@ -337,7 +337,9 @@ module SpinelAst
     end
     rest_h = -> { pm_send(dv, "except", *keys.map { |k, _| pm_sym(k) }) }
     if named_rest
-      steps << pm_bind(rest.value, rest_h.())
+      # CRuby は写しからキーを消すので、元の Hash の既定値が残る（`except` は残さない）
+      r = pm_fresh("%pr")
+      steps << pm_bind(rest.value, pm_seq(pm_assign(r, pm_send(dv, "dup")), *keys.map { |k, _| pm_send(pm_var(r), "delete", pm_sym(k)) }, pm_var(r)))
     elsif rest.is_a?(Prism::NoKeywordsParameterNode)
       r = pm_fresh("%pr")
       steps << pm_seq(pm_assign(r, rest_h.()),

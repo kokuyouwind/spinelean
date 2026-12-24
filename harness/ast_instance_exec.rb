@@ -28,8 +28,22 @@ module SpinelAst
     calls = [] if @all_defs.any? { EXECS.include?(_1.name) }
     @exec_used = !calls.empty?
     @exec_open = calls.any? { _1.block.is_a?(Prism::BlockArgumentNode) }
+    @exec_in_class = @exec_open && exec_blocks_in_class?(root)
     @exec_defs = {}
     @exec_top = {}.compare_by_identity
+  end
+
+  # クラスの関数か、クラス・モジュールの本体に書いたブロックがあるか。その中の self は、環境になければ書いた場所のクラスと読む
+  # （exec_by_self）ので、self を nil か main に替えたものと区別できない
+  def exec_blocks_in_class?(node, where = nil)
+    case node
+    when Prism::ClassNode then where = :class
+    when Prism::ModuleNode then where = :functions
+    # `def f` の self は、クラスの中ならオブジェクト。モジュールの中では、モジュールでありうる（`class << self` は、書き換えた後の木に残らない）
+    when Prism::DefNode then where = node.receiver || where == :functions ? :functions : nil
+    when Prism::BlockNode, Prism::LambdaNode then return true if where
+    end
+    node.compact_child_nodes.any? { exec_blocks_in_class?(_1, where) }
   end
 
   def exec_call?(node) = @exec_used && EXECS.include?(node.name) && !node.block.nil?
@@ -60,7 +74,9 @@ module SpinelAst
       raise Unsupported, "#{node.name} with & and a Symbol or a Method (#{loc(node)})" if x.is_a?(Prism::SymbolNode) || (x.is_a?(Prism::CallNode) && %i[method instance_method].include?(x.name))
       k = expr(x)
       raise Unsupported, "& with a proc literal (#{loc(node)})" if k[:t] == "proc" && !k[:lambda]
-      return exec_send(k, recv, kind, args) if [node.receiver, x].compact.all? { exec_simple?(_1) }
+      raise Unsupported, "#{node.name} on main with a block that may come from a class (#{loc(node)})" if recv.nil? && @exec_in_class
+      # `%exec` は Proc を先に読むので、引数が Proc の変数を書き換えうるなら使えない
+      return exec_send(k, recv, kind, args) if [node.receiver, x].compact.all? { exec_simple?(_1) } && as.all? { exec_simple?(_1) || exec_literal?(_1) }
     end
     { t: "call_proc", name: exec_def(kind, main: recv.nil?), args: [recv, *args].compact, block: k }
   end
@@ -76,8 +92,12 @@ module SpinelAst
   # 評価しても何も起きず、何度読んでも、ほかの引数の前に読んでも後に読んでも同じもの
   def exec_simple?(n) = n.is_a?(Prism::SelfNode) || n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode)
 
+  def exec_literal?(n) = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].include?(n.class)
+
   def exec_send(k, recv, kind, args)
     return { t: "send", recv: k, name: "%exec_main", args: } if recv.nil?
+
+    recv = { t: "if", cond: { t: "is_a", recv:, class: "NilClass" }, then: exec_oom("instance_exec on nil in a program with blocks in a class"), else: recv } if @exec_in_class
 
     { t: "send", recv: k, name: kind == "splat" ? "%exec_splat" : "%exec", args: [recv, *(kind == "eval" ? [recv] : args)] }
   end
