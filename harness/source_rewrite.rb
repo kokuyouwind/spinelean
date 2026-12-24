@@ -54,16 +54,19 @@ module SourceRewrite
     out == utf8 ? source : out
   end
 
-  # 開き直すクラスに、前と違う上のクラスを書いているか。Ruby はそこで TypeError になるので、クラスを1つにまとめる書き換えをどれもしない
-  def superclass_mismatch?(node, path = [], ups = {})
+  # 開き直すクラスに、前と違う上のクラスを書いているか、クラスとモジュールに同じ名前を使っているか。Ruby はそこで TypeError になるので、
+  # クラスを1つにまとめる書き換えをどれもしない
+  def superclass_mismatch?(node, path = [], seen = {})
     if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
       path += [node.constant_path.slice]
       up = node.superclass&.slice if node.is_a?(Prism::ClassNode)
-      return true if up && ups.key?(path) && (ups[path] != up || !up.match?(/\A[\w:]+\z/))
+      kind, before = seen[path]
+      return true if kind && kind != node.class
+      return true if up && kind && (before != up || !up.match?(/\A[\w:]+\z/))
 
-      ups[path] ||= up
+      seen[path] = [node.class, before || up]
     end
-    node.compact_child_nodes.any? { superclass_mismatch?(_1, path, ups) }
+    node.compact_child_nodes.any? { superclass_mismatch?(_1, path, seen) }
   end
 
   def rewrite(source, passes)
@@ -114,8 +117,8 @@ module SourceRewrite
       out = render(0, @src.bytesize, [@root]).force_encoding(@enc)
       # 書き換えた文面が読めないとき（括弧の付き方が変わるなど）は、何も書き換えない
       Prism.parse(out).success? && out.count("\n") == @src.count("\n") ? out : @src.dup.force_encoding(@enc)
-    rescue GiveUp
-      # 文面を作るときに、書き換えられない形だとわかった
+    rescue GiveUp, EncodingError
+      # 文面を作るときに、書き換えられない形だとわかった。EncodingError は、名前と比べる文字列が、名前にできないバイト列のとき
       @src.dup.force_encoding(@enc)
     end
 

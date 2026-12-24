@@ -545,6 +545,7 @@ module SpinelAst
           st.items << n
           st.dirty = true
           next if include_call?(n) || extend_call?(n) || bare_private?(n)
+          raise Unsupported, "def with receiver #{n.receiver.class} (#{loc(n)})" if n.is_a?(Prism::DefNode) && n.receiver && !n.receiver.is_a?(Prism::SelfNode)
           next notify.("singleton_method_added", n.name.to_s) if n.is_a?(Prism::DefNode) && n.receiver
 
           [st.read_member.(n)].flatten.compact.each do |m|

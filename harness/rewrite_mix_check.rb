@@ -302,6 +302,15 @@ FIXED = [
   # `return x` の x を変える形と、Enumerator.new が同じファイルにある
   "class Lister\n  def each\n    return enum_for(:each) unless block_given?\n    yield 1\n  end\nend\np Lister.new.each.next\nclass K\n  def show\n    out = +\"(\"\n    @keep = -> { return out }.call\n  end\n" \
   "  def other\n    out = +\"[\"\n    out << \"]\"\n  end\nend\np K.new.show, K.new.other",
+  # 開き直したクラスの、self でないものへの def
+  "class C; end\nclass C\n  def f.g(x) = 1\nend\nputs 1",
+  # クラスとモジュールに同じ名前を使うと TypeError
+  "class T\n  def v = @v\nend\np T.allocate.v\nmodule T\n  def w = 1\nend",
+  # 正しくない UTF-8 の文字列と、名前を探す書き換え
+  "class K\n  def initialize = @b = 1\nend\np K.new.instance_variable_get(:@b), \"a\\xFFb\".valid_encoding?",
+  "class K\n  def v = 1\nend\np \"\\x00\\x80\".b.unpack(\"C*\"), K.allocate.v",
+  # 組み込みのクラスを開き直す前の is_a?
+  "p \"a\".is_a?(String), [0].pack(\"C*\")\nclass String\n  def dbl = self * 2\nend\np \"a\".dbl",
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
