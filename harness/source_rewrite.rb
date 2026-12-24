@@ -1254,6 +1254,7 @@ require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
 require_relative "source_rewrite_values"
+require_relative "source_rewrite_visibility"
 
 module SourceRewrite
   # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
@@ -1273,6 +1274,7 @@ module SourceRewrite
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
+    VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor

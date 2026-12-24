@@ -105,6 +105,7 @@ check-multi: splat-check
 check-multi: super-check
 check-multi: sym-block-check
 check-multi: utf8-check
+check-multi: visibility-check
 
 .PHONY: lean
 lean:
@@ -439,6 +440,11 @@ core-class-check:
 .PHONY: method-table-check
 method-table-check:
 	$(CRUBY) harness/method_table_check.rb
+
+# `private`・`protected` などの書き換え（harness/source_rewrite_visibility.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-visibility.md）
+.PHONY: visibility-check
+visibility-check:
+	$(CRUBY) harness/visibility_check.rb
 
 # クラスが自分で定義する new・allocate の書き換え（harness/source_rewrite_own_new.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-new.md）
 .PHONY: own-new-check

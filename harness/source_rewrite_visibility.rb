@@ -1,0 +1,414 @@
+# frozen_string_literal: true
+
+require_relative "source_rewrite_method_table"
+
+module SourceRewrite
+  # `private`・`protected`・`public`・`private_class_method` を消し、断られる呼び出しを NoMethodError を起こす式に書き換える
+  # （docs/decisions/2026-12-24-visibility.md）。意味論のメソッドには可視性がない。
+  #
+  #   class C                                    class C
+  #     def same?(o) = v == o.v                    def same?(o) = v == o.v
+  #     protected attr_reader :v                   attr_reader :v
+  #   end                                        end
+  #   x.v                                        ((t = x).is_a?(C) ? raise(NoMethodError, "protected method 'v' called for …") : t.v)
+  #
+  # 断られるかどうかは、受け手のクラスと、`protected` なら呼ぶ側の self のクラスで決まる。文面からいつも通るとわかる呼び出しは、そのまま残す。
+  class VisibilityPass < Pass
+    include MethodTable
+    include CoreFacts
+
+    MARKS = %i[private protected public].freeze
+    CLASS_MARKS = %i[private_class_method public_class_method].freeze
+    ATTRS = { attr: [""], attr_reader: [""], attr_accessor: ["", "="], attr_writer: ["="] }.freeze
+    # 可視性を見ずに、名前の値からメソッドを呼ぶもの
+    IGNORING = %i[send __send__].freeze
+    # Ruby が中で呼ぶか尋ねる名前。可視性で動きが変わりうる
+    IMPLICIT = (UNWRITTEN - %i[initialize new size length name key?]).freeze
+
+    # そのクラス・モジュール owner が、メソッドを可視性 vis で持つ
+    Entry = Struct.new(:owner, :vis)
+
+    private
+
+    def plan
+      @marks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
+      return if @marks.empty? || shown? || helpers_redefined?
+      return if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (MARKS + CLASS_MARKS + HOOK_DEFS + %i[class respond_to?]).include?(d.name) }
+
+      # 名前から、それを持つクラス・モジュールの並び。@singles はクラスの関数
+      @entries, @singles = Array.new(2) { Hash.new { |h, m| h[m] = [] } }
+      @read = {}.compare_by_identity
+      spaces.each { |name, cs| cs.each { |c| read_body(name, c) } }
+      raise GiveUp unless @marks.all? { @read[_1] }
+
+      @entries.select! { |_, es| es.any? { _1.vis != :public } }
+      @singles.select! { |_, es| es.any? { _1.vis != :public } }
+      check_names
+      @nodes.each { |n| site(n) }
+      return if @edits.empty? && @marks.all? { |n| n.name == :private && arguments(n).empty? }
+
+      raise GiveUp if @raises && error_parts_read?
+      @marks.each { |n| unmark(n) }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    # 可視性やクラスの並びを見せるものか、self を替えるもの（`@owner` のような変数の名前は別）
+    def shown?
+      code.match?(SHOWN) && @nodes.any? do |n|
+        name = case n
+               when Prism::CallNode, Prism::DefNode, Prism::ConstantReadNode then n.name
+               when Prism::SymbolNode, Prism::StringNode then n.unescaped
+               end
+        name && name.to_s.b.match?(/\A#{SHOWN}\z/n)
+      end
+    end
+
+    # --- 可視性を読む ---
+
+    def read_body(name, c)
+      default = :public
+      changed = false
+      body_of(c).each do |s|
+        case s
+        when Prism::SingletonClassNode
+          raise GiveUp if descendants(s).any? { |n| @marks.include?(n) } && !s.expression.is_a?(Prism::SelfNode)
+          inner = :public
+          body_of(s).each { |x| inner = member(@singles, name, x, inner) }
+        when Prism::CallNode
+          if CLASS_MARKS.include?(s.name)
+            @read[s] = changed = true
+            marked(s).each { |m| record(@singles, name, m, s.name == :private_class_method ? :private : :public, mark: true) }
+          else
+            changed = true if MARKS.include?(s.name) && arguments(s).any? { !_1.is_a?(Prism::DefNode) }
+            default = member(@entries, name, s, default)
+          end
+        when Prism::DefNode
+          s.receiver ? record(@singles, name, s.name, :public) : (default = member(@entries, name, s, default))
+        else default = member(@entries, name, s, default)
+        end
+      end
+      # 定義してから可視性を変えるまでに、呼ばれうる
+      raise GiveUp if changed && !quiet_marks?(c)
+    end
+
+    def quiet_marks?(c) = body_of(c).all? { |s| quiet?(s) || (s.is_a?(Prism::CallNode) && CLASS_MARKS.include?(s.name)) || s.is_a?(Prism::SingletonClassNode) }
+
+    # 本体の文 s を読み、その後の既定の可視性を返す
+    def member(table, name, s, default)
+      case s
+      when Prism::DefNode
+        raise GiveUp if s.receiver && table.equal?(@singles)
+        record(table, name, s.name, default) if s.receiver.nil?
+      when Prism::AliasMethodNode
+        names = [s.new_name, s.old_name].map { |x| x.respond_to?(:unescaped) ? x.unescaped.to_sym : raise(GiveUp) }
+        aliased(table, name, *names)
+      when Prism::CallNode
+        return default if s.receiver
+        return mark(table, name, s, default) if MARKS.include?(s.name)
+
+        if ATTRS[s.name]
+          (names_of(arguments(s)) || raise(GiveUp)).each { |m| ATTRS[s.name].each { |x| record(table, name, :"#{m}#{x}", default) } }
+        elsif s.name == :alias_method
+          aliased(table, name, *(names_of(arguments(s)) || raise(GiveUp)))
+        elsif s.name == :module_function && @marks.any? { |n| enclosing(n, Prism::ModuleNode, Prism::ClassNode).equal?(enclosing(s, Prism::ModuleNode, Prism::ClassNode)) }
+          raise GiveUp
+        end
+      end
+      default
+    end
+
+    def mark(table, name, s, default)
+      @read[s] = true
+      return s.name if arguments(s).empty?
+
+      marked(s).each { |m| record(table, name, m, s.name, mark: true) }
+      default
+    end
+
+    # `private def f`・`private :f, :g`・`private attr_reader :f`・`private %i[f g]` の名前
+    def marked(s)
+      raise GiveUp if s.block || arguments(s).empty?
+
+      arguments(s).flat_map do |a|
+        case a
+        when Prism::DefNode then a.receiver && MARKS.include?(s.name) ? raise(GiveUp) : [a.name]
+        when Prism::SymbolNode, Prism::StringNode then names_of([a])
+        when Prism::ArrayNode then a.elements.empty? ? [] : names_of(a.elements) || raise(GiveUp)
+        when Prism::CallNode
+          raise GiveUp unless a.receiver.nil? && ATTRS[a.name] && MARKS.include?(s.name)
+          (names_of(arguments(a)) || raise(GiveUp)).flat_map { |m| ATTRS[a.name].map { |x| :"#{m}#{x}" } }
+        else raise GiveUp
+        end
+      end
+    end
+
+    def record(table, name, m, vis, mark: false)
+      return if m == :initialize && table.equal?(@entries) && vis != :public
+      raise GiveUp if m == :initialize && mark
+
+      own = table[m].find { _1.owner == name }
+      if own.nil?
+        # 上のクラスから来るメソッドの可視性だけを変える形
+        raise GiveUp if mark && !defined_here?(table, name, m) && !(m == :new && table.equal?(@singles))
+        return table[m] << Entry.new(name, vis)
+      end
+      # 開き直して変える形は、前の可視性で呼ばれたかもしれない
+      raise GiveUp if own.vis != vis && spaces[name].size > 1
+      own.vis = vis
+    end
+
+    # `private def f`・`private attr_reader :f` は、印の中で定義する
+    def defined_here?(table, name, m)
+      spaces[name].any? do |c|
+        body_of(c).any? do |s|
+          single = table.equal?(@singles)
+          s.is_a?(Prism::CallNode) && s.receiver.nil? && (MARKS + CLASS_MARKS).include?(s.name) && arguments(s).any? do |a|
+            a.is_a?(Prism::DefNode) && a.name == m && !a.receiver.nil? == (single && CLASS_MARKS.include?(s.name)) ||
+              a.is_a?(Prism::CallNode) && ATTRS[a.name]&.any? { |x| names_of(arguments(a))&.include?(m.to_s.delete_suffix(x).to_sym) && m.to_s.end_with?(x) }
+          end || s.is_a?(Prism::SingletonClassNode) && single && body_of(s).any? { |x| x.is_a?(Prism::CallNode) && MARKS.include?(x.name) && arguments(x).any? { _1.is_a?(Prism::DefNode) && _1.name == m } }
+        end
+      end
+    end
+
+    def aliased(table, name, new, old)
+      from = table[old].find { _1.owner == name }
+      # `alias f initialize` の f は private で、書き換えた後の CRuby でも private のまま
+      raise GiveUp if old == :initialize
+      raise GiveUp if from.nil? && ups(name).any? { |k| table[old].any? { _1.owner == k && _1.vis != :public } }
+
+      record(table, name, new, from ? from.vis : :public)
+    end
+
+    # --- 書き換えてよいか ---
+
+    def hidden?(m) = @entries.key?(m) || @singles.key?(m)
+
+    def check_names
+      raise GiveUp if (@entries.keys + @singles.keys).any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
+      raise GiveUp if @entries.key?(:new) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) }
+      # extend は、クラスの値にモジュールのメソッドを持たせる
+      raise GiveUp if @entries.values.flatten.any? { |e| spaces[e.owner][0].is_a?(Prism::ModuleNode) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend }
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && hidden?(n.unescaped.to_sym) && !harmless?(n) }
+
+      @entries.each_value do |es|
+        es.combination(2) do |a, b|
+          next if a.vis == b.vis && a.vis != :protected || related?(a.owner, b.owner)
+
+          # どちらが先に見つかるかが、並びで決まる
+          raise GiveUp if spaces.each_key.any? { |k| line = [k, *ups(k)]; line.include?(a.owner) && line.include?(b.owner) }
+        end
+      end
+    end
+
+    def related?(a, b) = ups(a).include?(b) || ups(b).include?(a)
+
+    # 名前の値 n から、可視性を見る呼び出しが起きないか
+    def harmless?(n)
+      up = @parent[n]
+      return true if up.is_a?(Prism::AssocNode) && up.key.equal?(n) || up.is_a?(Prism::AliasMethodNode)
+
+      up = @parent[up] if up.is_a?(Prism::ArrayNode)
+      call = @parent[up] if up.is_a?(Prism::ArgumentsNode)
+      return true if call.is_a?(Prism::CallNode) && (MARKS + CLASS_MARKS + ATTRS.keys + IGNORING + %i[alias_method respond_to?]).include?(call.name)
+
+      # 動的な public_send・respond_to?・to_proc は、もう断ってある
+      call.is_a?(Prism::CallNode) && NAMED.include?(call.name) ? false : !(@named_calls ||= named_calls?)
+    end
+
+    # 値の Symbol の名前のメソッドを呼びうるもの（`&b` の b が、受け取ったブロックでないもの。`inject(op)`）
+    def named_calls?
+      blocks = @nodes.grep(Prism::BlockParameterNode).filter_map(&:name)
+      @nodes.any? do |n|
+        case n
+        when Prism::BlockArgumentNode then hidden_block?(n.expression, blocks)
+        when Prism::CallNode then %i[inject reduce enum_for to_enum].include?(n.name) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) && !a.is_a?(Prism::IntegerNode) }
+        end
+      end
+    end
+
+    def hidden_block?(e, blocks)
+      return hidden?(e.unescaped.to_sym) if e.is_a?(Prism::SymbolNode)
+
+      !(e.nil? || e.is_a?(Prism::LambdaNode) || (e.is_a?(Prism::LocalVariableReadNode) && blocks.include?(e.name)))
+    end
+
+    # --- 呼び出し ---
+
+    def site(n)
+      if n.is_a?(Prism::CallNode)
+        return answer(n) if n.name == :respond_to?
+        return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || !hidden?(n.name)
+
+        refuse(n)
+      elsif n.respond_to?(:read_name) && n.respond_to?(:write_name)
+        return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+
+        update(n) if [n.read_name, n.write_name].any? { |m| hidden?(m) && !checks(n, m, "x").empty? }
+      elsif n.is_a?(Prism::CallTargetNode)
+        raise GiveUp if !n.receiver.is_a?(Prism::SelfNode) && hidden?(n.name) && !checks(n, n.name, "x").empty?
+      end
+    end
+
+    # 呼び出し n が断られる条件と、メッセージの並び。t は受け手を入れた変数
+    def checks(n, m, t)
+      r = n.receiver
+      return [] if constant?(r) || r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::HashNode) || r.is_a?(Prism::InterpolatedStringNode)
+      return class_checks(m, r.name) if r.is_a?(Prism::ConstantReadNode) && spaces[r.name]
+      return [] if r.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(r.name)
+
+      [instance_check(n, m, t), single_check(m, t)].compact
+    end
+
+    # クラスの名前から呼ぶ
+    def class_checks(m, k)
+      vis = single_vis(m, k)
+      vis.nil? || vis == :public ? [] : [["true", "#{vis} method '#{m}' called for class #{k}"]]
+    end
+
+    def single_vis(m, k)
+      return nil unless @singles.key?(m)
+
+      [k, *ups(k).select { |u| spaces[u]&.first.is_a?(Prism::ClassNode) }].each { |c| e = @singles[m].find { _1.owner == c } and return e.vis }
+      nil
+    end
+
+    def single_check(m, t)
+      ks = spaces.each_key.select { |k| ![nil, :public].include?(single_vis(m, k)) }
+      return nil if ks.empty?
+
+      vis = ks.map { single_vis(m, _1) }.uniq
+      raise GiveUp if vis.size > 1
+      [ks.map { "#{_1} == #{t}" }.join(" || "), "#{vis[0]} method '#{m}' called for class \#{#{shown(t)}}", ks]
+    end
+
+    def instance_check(n, m, t)
+      return nil unless @entries.key?(m)
+
+      # 近いほうの定義から
+      es = @entries[m].sort_by { |e| -@entries[m].count { |o| ups(e.owner).include?(o.owner) } }
+      bad = es.map { |e| e.vis == :public ? nil : e.vis == :private ? "true" : outside(n, e.owner) }
+      return nil if bad.none?
+
+      es, bad = es[0..bad.rindex { _1 }], bad[0..bad.rindex { _1 }]
+      words = es.map(&:vis)
+      vis = words.uniq.size == 1 ? words[0] : "\#{#{es[0..-2].map { |e| "#{t}.is_a?(#{e.owner}) ? \"#{e.vis}\" : " }.join}\"#{words[-1]}\"}"
+      cond = es.zip(bad).reverse.reduce(nil) do |rest, (e, b)|
+        is = "#{t}.is_a?(#{e.owner})"
+        next(b == "true" ? is : "#{is} && #{b}") if rest.nil?
+
+        "(#{is} ? #{b || "false"} : #{rest})"
+      end
+      [cond, "#{vis} method '#{m}' called for an instance of \#{#{shown("#{t}.class")}}", es.map(&:owner)]
+    end
+
+    # 呼ぶ側の self が、protected のメソッドを持つ owner でない条件。いつも owner なら nil
+    def outside(n, owner)
+      d = enclosing(n, Prism::DefNode)
+      c = d ? @parent[@parent[d]] : nil
+      c = enclosing(c, Prism::ClassNode, Prism::ModuleNode) if @marks.include?(c)
+      return "true" if d.nil?
+      if c.is_a?(Prism::ProgramNode)
+        # トップレベルの def は、どのクラスの中からも呼べる
+        raise GiveUp if @nodes.any? { |x| x.is_a?(Prism::CallNode) && x.name == d.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode) } || code.match?(/\b(?:method|send|__send__)\b/n)
+        return "true"
+      end
+      return "true" if singleton_def?(d) && enclosing(d, Prism::ClassNode, Prism::ModuleNode)
+      raise GiveUp unless space?(c) && spaces[c.name]&.any? { _1.equal?(c) }
+
+      [c.name, *ups(c.name)].include?(owner) ? nil : "!self.is_a?(#{owner})"
+    end
+
+    def refuse(n)
+      list = checks(n, n.name, "x")
+      return if list.empty?
+
+      raise GiveUp if n.safe_navigation? || heredocs_in?(n)
+      ready(n, list)
+      t = temp
+      @raises = true
+      @edits[n] = lambda do
+        r = n.receiver
+        rest = [n.arguments, n.block].compact
+        from = r.location.end_offset
+        call = render(from, n.location.end_offset, rest)
+        as = arguments(n).reject { read_only?(_1) }
+        raise GiveUp if as.any? { |a| a.slice.include?("\n") }
+        given = as.empty? ? "" : "[#{as.map { |a| a.is_a?(Prism::KeywordHashNode) ? "{ ".b + text(a) + " }".b : text(a) }.join(", ".b)}]; ".b
+        out = "#{t}".b + call
+        checks(n, n.name, t).reverse.each do |cond, message, _|
+          refused = "(#{given.dup.force_encoding(@enc)}raise(NoMethodError, \"#{message}\"))".b
+          return refused if cond == "true"
+
+          out = "(#{cond}) ? ".b + refused + " : ".b + out
+        end
+        "(".b + out.sub(t.b, "(#{t} = ".b + text(r) + ")".b) + ")".b
+      end
+    end
+
+    # `o.v ||= e`・`o.v += e`
+    def update(n)
+      raise GiveUp if n.safe_navigation? || heredocs_in?(n) || n.slice.include?("\n")
+
+      [n.read_name, n.write_name].each { |m| ready(n, checks(n, m, "x")) }
+      t, v = temp, temp
+      @raises = true
+      @edits[n] = lambda do
+        read = guarded(checks(n, n.read_name, t), "#{t}.#{n.read_name}")
+        write = ->(e) { "(#{v} = ".b + e + "; ".b + guarded(checks(n, n.write_name, t), "#{t}.#{n.read_name} = #{v}") + ")".b }
+        value = "(".b + text(n.value) + ")".b
+        out = case n
+              when Prism::CallOrWriteNode then read + " || ".b + write[value]
+              when Prism::CallAndWriteNode then read + " && ".b + write[value]
+              else write[read + " #{n.binary_operator} ".b + value]
+              end
+        "(#{t} = ".b + text(n.receiver) + "; ".b + out + ")".b
+      end
+    end
+
+    def guarded(list, call)
+      "(#{list.map { |cond, message, _| "#{cond} ? raise(NoMethodError, \"#{message}\") : " }.join}#{call})".b
+    end
+
+    # 条件に書くクラスが、呼び出しの動くときには全部できているか
+    def ready(n, list)
+      ks = list.flat_map { _1[2] || [] }
+      return if ks.empty?
+
+      last = tops.rindex { |s| space?(s) && ks.include?(s.name) && spaces[s.name][0].equal?(s) }
+      return if n.location.start_offset > tops[last].location.end_offset
+
+      raise GiveUp unless tops[0..last].all? { quiet?(_1) || space?(_1) && quiet_marks?(_1) }
+    end
+
+    # `x.respond_to?(:f)` は、f が public でなければ false
+    def answer(n)
+      m = names_of(arguments(n).first(1))&.first or raise GiveUp
+      return unless hidden?(m)
+      raise GiveUp if arguments(n).size != 1 || n.safe_navigation? || n.slice.include?("\n")
+
+      r = n.receiver
+      return (@edits[n] = -> { [nil, :public].include?(single_vis(m, r.name)) ? n.slice : "false" }) if r.is_a?(Prism::ConstantReadNode) && spaces[r.name]
+
+      es = (@entries.key?(m) ? @entries[m] : []).sort_by { |e| -@entries[m].count { |o| ups(e.owner).include?(o.owner) } }
+      single = single_check(m, "x")
+      raise GiveUp if single && es.any?
+      ready(n, [["", "", es.map(&:owner) + (single ? single[2] : [])]])
+      t = temp
+      @edits[n] = lambda do
+        head = "#{t} = #{r ? text(r).dup.force_encoding(@enc) : "self"}"
+        rest = "#{t}.respond_to?(:#{m})"
+        next "(#{head}; #{single_check(m, t)[0]} ? false : #{rest})" if single
+
+        "(#{head}; #{es.map { |e| "#{t}.is_a?(#{e.owner}) ? #{e.vis == :public} : " }.join}#{rest})"
+      end
+    end
+
+    # --- 印を消す ---
+
+    def unmark(n)
+      kept = arguments(n).select { |a| a.is_a?(Prism::DefNode) || a.is_a?(Prism::CallNode) }
+      @edits[n] = -> { kept.map { text(_1) }.join("; ".b).then { |s| s + "\n" * (n.slice.b.count("\n") - s.count("\n")) } }
+    end
+  end
+end
