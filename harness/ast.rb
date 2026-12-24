@@ -290,11 +290,12 @@ module SpinelAst
   # 固定した CRuby で実測し、実測した名前がこの表か CoreMethods::OBJECT にあることを tables-check が確かめる。
   # 4つ目はキーワード（レシーバなしでは呼べない。`begin`・`end` は添字の Range らしさの問い合わせにも使われる）。
   # Object・Kernel・main がすでに持つ名前（CoreMethods::OBJECT）も定義させない（top_def_name）
-  TOP_RESERVED = (%w[coerce to_str to_int to_ary to_hash to_proc to_sym to_io to_path to_regexp
+  RESERVED_MEMBERS = %w[coerce to_str to_int to_ary to_hash to_proc to_sym to_io to_path to_regexp
                      method_missing respond_to_missing? respond_to? initialize_copy initialize_clone initialize_dup
                      puts p print raise new class send __send__ public_send
                      instance_variable_get instance_variable_set freeze dup clone equal? object_id __id__
-                     hash eql? inspect to_s] +
+                     hash eql? inspect to_s].freeze
+  TOP_RESERVED = (RESERVED_MEMBERS +
                   %w[to_a to_h to_i to_f to_r to_c to_open exception allocate] +
                   %w[call dig each infinite? integer? rewind size succ] +
                   %w[alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or
@@ -353,6 +354,7 @@ module SpinelAst
   def read_first(source, path)
     rewritten = nil
     first = nil
+    reserved = nil
     [false, true].each do |own_eq|
       [false, true].each do |rewrite|
         text = rewrite ? (rewritten ||= SourceRewrite.apply(source)) : source
@@ -362,16 +364,23 @@ module SpinelAst
         @rewritten = rewrite
         @proc_passed = false
         out = read_program(text, path)
+        # クラスに使えない名前のメソッドは、書き換え（OperatorPass）で読めるかもしれない。読めなければこのまま返し、呼ぶ側が知らせる
+        next reserved ||= [text, out] if !rewrite && reserved_member?(out)
+
         return (@proc_passed && !rewrite && handed_program(source, path)) || [text, out]
       rescue Unsupported => e
         first = e if first.nil? || rewrite || own_eq
       end
       break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
+    return reserved if reserved
+
     raise first
   ensure
     @rewritten = @read_own_eq = false
   end
+
+  def reserved_member?(prog) = prog.any? { |c| c[:t] == "class" && c[:members].any? { RESERVED_MEMBERS.include?(_1[:name]) } }
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
   def top_lines(source, path = "(source)")
