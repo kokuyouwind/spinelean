@@ -956,7 +956,7 @@ module SpinelAst
     return false if node.nil?
     return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
     return true if node.is_a?(Prism::NumberedReferenceReadNode) || node.is_a?(Prism::BackReferenceReadNode)
-    return true if node.is_a?(Prism::GlobalVariableReadNode) && node.name == :$~
+    return true if (node.is_a?(Prism::GlobalVariableReadNode) || node.is_a?(Prism::GlobalVariableWriteNode)) && node.name == :$~
 
     node.compact_child_nodes.any? { re_reads?(_1) }
   end
@@ -985,7 +985,7 @@ module SpinelAst
     { t: "var", name: "$~" }
   end
 
-  # 引数が Regexp のときだけ `$~` を書くもの。1つ目の引数（start_with? はどの引数も）が Regexp ではないリテラルなら読む（docs/decisions/2026-12-24-last-match.md）
+  # 引数が Regexp のときだけ `$~` を書くもの。1つ目の引数（start_with? はどの引数も）が Regexp になりえなければ読む（docs/decisions/2026-12-24-last-match.md）
   RE_SETTERS_BY_ARG = %w[split index rindex slice slice! partition rpartition start_with? byteindex byterindex].freeze
 
   # `$~` を読むスコープでは、`$~` を書くほかの組み込みのメソッドの名前の呼び出しを読まない
@@ -993,7 +993,7 @@ module SpinelAst
     return unless @re_scope && node.receiver
     args = node.arguments&.arguments || []
     return re_index_check(node, args) if %i[[] []=].include?(node.name)
-    return if RE_SETTERS_BY_ARG.include?(node.name.to_s) && (node.name == :start_with? ? args : args.first(1)).all? { |a| RegexpValues::LITERALS.any? { a.is_a?(_1) } }
+    return if RE_SETTERS_BY_ARG.include?(node.name.to_s) && (node.name == :start_with? ? args : args.first(1)).none? { |a| @re_values.maybe?(a) }
     return if node.name == :=== && !@re_values.maybe?(node.receiver)
     # ブロックのない grep は `$~` を書かない
     return if %i[grep grep_v].include?(node.name) && node.block.nil?
@@ -1004,6 +1004,7 @@ module SpinelAst
 
   # `s[re]`・`s[re] = v`・`s[re] += v` は `$~` を書く。添字が Regexp かもしれなければ読まない（書き換えは source_rewrite_last_match.rb）
   def re_index_check(node, args)
+    return if node.receiver.is_a?(Prism::GlobalVariableReadNode) && node.receiver.name == :$~ # `$~[k]`
     return unless @re_scope && args.any? && @re_values.maybe?(args.first.is_a?(Prism::SplatNode) ? args.first.expression : args.first)
 
     raise Unsupported, "an index that may be a Regexp in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
@@ -1024,7 +1025,7 @@ module SpinelAst
     args = node.arguments&.arguments || []
     @re_scope && node.receiver && !node.block && !node.safe_navigation? &&
       RE_LAST_ARITY.fetch(node.name.to_s, []).include?(args.size) &&
-      (!RE_LAST_LITERAL_ONLY.include?(node.name.to_s) || args.first.is_a?(Prism::RegularExpressionNode))
+      (!RE_LAST_LITERAL_ONLY.include?(node.name.to_s) || RegexpValues.regexp?(args.first))
   end
 
   def re_last_call(node)
@@ -3019,7 +3020,11 @@ module SpinelAst
       m = { "$&" => "to_s", "$`" => "pre_match", "$'" => "post_match" }[node.name.to_s]
       raise Unsupported, "back reference #{node.name} (#{loc(node)})" unless m
       { t: "if", cond: { t: "var", name: "$~" }, then: { t: "send", recv: { t: "var", name: "$~" }, name: m, args: [] }, else: { t: "nil" } }
-    when Prism::GlobalVariableWriteNode then gvar_write(node, expr(node.value))
+    when Prism::GlobalVariableWriteNode
+      # `$~ = v`。v が nil か MatchData であることは、source_rewrite_regexp.rb が置く式が確かめる
+      next_match = node.name == :$~
+      last_match_read(node) if next_match
+      next_match ? { t: "assign", name: "$~", value: expr(node.value) } : gvar_write(node, expr(node.value))
     when Prism::GlobalVariableOperatorWriteNode
       gvar_write(node, op_apply(op_assign_name(node), gvar_read(node), expr(node.value)))
     when Prism::GlobalVariableOrWriteNode then { t: "or", lhs: gvar_read(node), rhs: gvar_write(node, expr(node.value)) }

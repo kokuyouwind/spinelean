@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# `$~`・`$1` を読むメソッドの中の、`$~` を書くメソッドの読み方のランダムな差分テスト（docs/decisions/2026-12-24-last-match.md）。
+# `$~`・`$1` を読むメソッドの中の、`$~` を書くメソッドの読み方のランダムな差分テスト（docs/decisions/2026-12-24-last-match.md・2026-12-25-regexp-forms.md）。
 #
 #   $CRUBY harness/last_match_check.rb [--seed N] [--count N]
 #
 # 文字列・Symbol・配列・Hash に、正規表現やほかの値を渡す呼び出しを並べ、間で `$~` を出力するプログラムを作る。
 # CRuby と意味論（CRuby モード）、最後まで動いたものは Spinel とも、出力を比べる。
-# harness/source_rewrite_last_match.rb が書き換えない形（`s[re] = v`・2つの引数の byteindex など）も混ぜる。
+# harness/source_rewrite_last_match.rb が書き換えない形（`s[re] += v`・`s&.[](re)` など）も混ぜる。
 # それを黙って読むと、`$~` が古いままになって違いが出る。
 
 require_relative "random_compare"
@@ -23,11 +23,11 @@ until args.empty?
 end
 
 class LastMatchProgram
-  TEXTS = %w[abcabc xbz a1b22 zz].map(&:inspect).push('""').freeze
+  TEXTS = %w[abcabc xbz a1b22 zz aéb1].map(&:inspect).push('""').freeze
   RES = ["/b(.)/", "/a/", "/z/", "/(\\d)+/", "/(x)|b/", "/^/", "/[ab](?<n>.)?/"].freeze
   PLAIN = RES - ["/[ab](?<n>.)?/"]
   OTHERS = ['"b"', '"z"', "1", "0..1", "-1"].freeze
-  SHOW = ["p $~ && $~[0]", "p $1", "p [$~ && $~.begin(0), $&]", "p $~.nil?"].freeze
+  SHOW = ["p $~ && $~[0]", "p $1", "p [$~ && $~.begin(0), $&]", "p $~.nil?", "p $+, \"<\#$+>\"", "p Regexp.last_match(k.is_a?(Integer) ? k : 0)"].freeze
   HEAD = "RES = [/b(.)/, /z/, /a/]\nLAST = /c(.)?/\n"
 
   def initialize(rng)
@@ -61,7 +61,7 @@ class LastMatchProgram
     return pick(["p s[#{arg}]", "p s[k]", "p s[#{pick(PLAIN)}, 1]", "p [s, \"cab\"].map { |t| t[#{arg}] }"]) if @index
     return odd if @odd && @rng.rand < 0.3
 
-    case @rng.rand(19)
+    case @rng.rand(26)
     when 0, 1 then "p s[#{arg}]"
     when 2 then "p s[k]"
     when 3 then "p s.slice(#{arg})"
@@ -79,13 +79,20 @@ class LastMatchProgram
     when 15 then "p [s, \"cab\"].map { |t| t[#{arg}] }"
     when 16 then "p [s, \"cab\"].grep(#{re})"
     when 17 then "p({ \"b\" => 1 }[\"b\"], [4, 5][1], s[0, 2])"
+    when 18 then "t = s.dup\n  t[#{pick(RES)}] = #{pick(['"Q"', '""', '"éé"'])}\n  p t"
+    when 19 then "p s.#{pick(%w[byteindex byterindex])}(#{pick([pick(RES), '"b"'])}, #{@rng.rand(-6..6)})"
+    when 20 then "t = s.dup\n  p t.slice!(#{re}, #{@rng.rand(-2..2)}), t"
+    when 21 then "$~ = #{pick(["nil", "s.match(#{pick(RES)})", "k"])}"
+    when 22 then "o = $~\n  p s =~ #{pick(RES)}\n  $~ = o"
+    when 23 then "p s.rpartition(#{re}), k.is_a?(Regexp)#{", $~.is_a?(MatchData)" if @odd}"
+    when 24 then "2.times { |i| p(s =~ /\#{i}|#{pick(%w[a b])}(.)?/o) }"
     else "p s.index(#{pick([pick(RES), '"b"'])})"
     end
   end
 
   # `$~` を書くが、書き換えない形
   def odd
-    pick(["t = s.dup\n  t[#{pick(RES)}] = \"Q\"", "t = s.dup\n  t[/b/] += \"Q\"", "p s&.[](#{pick(RES)})", "p s.byteindex(#{pick(RES)}, 1)", "p s.split(#{pick(RES)})",
+    pick(["t = s.dup\n  t[/b/] += \"Q\"", "p s&.[](#{pick(RES)})", "p s.split(#{pick(RES)})",
           "p [s].any?(#{pick(RES)})", "p [s].grep(#{pick(RES)}) { |x| x }", "p s.send(:[], #{pick(RES)})", "t = s.dup\n  t[#{pick(RES)}], u = \"Q\", 1", "f = proc { s[#{pick(RES)}] }\n  p f.call", "p s.slice(*[#{pick(RES)}])"])
   end
 
