@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_generators"
+
 module SourceRewrite
   # `to_enum(:m, …)`・`enum_for(:m, …)`（docs/decisions/2026-12-24-to-enum.md）。
   #

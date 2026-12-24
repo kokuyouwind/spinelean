@@ -80,37 +80,20 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── feature_coverage.rb  # 文法要素・組み込みクラスのメソッドごとに、意味論が CRuby と同じ結果を出すかを数える（make coverage-features。make check には入れない。結果は docs/coverage/features.md）
 │   ├── coverage_artifact.rb # docs/coverage/ の Markdown から対応状況の JSON を build/coverage-artifact/ に作る（make coverage-artifact。メンテナー用）
 │   ├── coverage_md.rb       # docs/coverage/ の Markdown を項目の並びに読み直す（coverage_artifact.rb と site.rb が使う）
+│   │                        # 各ファイルの役割は先頭のコメントに書く（一覧は `ruby scripts/layout_check.rb --harness`。新しいファイルをここに1行で足さない）
 │   ├── ast_class_body.rb    # ast.rb の続き。クラスの本体の途中で動くコード（フック・本体の文）と、クラスの関数の継承・extend・super の読み方（信頼する基盤。docs/decisions/2026-12-23-class-hooks.md）
 │   ├── ast_instance_exec.rb / ast_block_pass.rb # ast.rb の続き。`instance_exec`・`instance_eval` と、中身のわからない Proc を組み込みのメソッドに `&` で渡す形の読み方（信頼する基盤。docs/decisions/2026-12-24-instance-exec.md）
 │   ├── ast_regexp.rb        # ast.rb の続き。`Regexp.new` と式展開のある正規表現の読み方（信頼する基盤。docs/decisions/2026-12-24-module-body.md）
 │   ├── source_rewrite.rb    # 意味論の AST に形がない書き方（キーワード引数など）を、読む前に、同じに動く spinelean の Ruby の文面に書き換える（信頼する基盤。ast.rb が呼ぶ。docs/decisions/2026-12-23-source-rewrite.md）
-│   ├── source_rewrite_operators.rb / source_rewrite_libraries.rb # 上の続き。クラスが定義する演算子・to_s と、`require` するライブラリの書き換え（docs/decisions/2026-12-23-library-rewrite.md）
-│   ├── source_rewrite_namespaces.rb / source_rewrite_modules.rb # 上の続き。入れ子のクラス・モジュール、開き直し、モジュールの include・extend・module_function などの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
-│   ├── source_rewrite_input.rb # 上の続き。標準入力（gets など）と ENV を、行の配列と Hash の読み書きにする書き換え（docs/decisions/2026-12-23-stdin-env.md。source_rewrite_input_prelude.rb は検査用の定義）
-│   ├── source_rewrite_input_pieces.rb # 上の続き。標準入力を1文字・バイト数・区切りで読む形（getc・read(n)・gets(sep) など）の書き換え（docs/decisions/2026-12-24-stdin-pieces.md）
-│   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gemspec の files にも並べる）
-│   ├── source_rewrite_core.rb # 上の続き。組み込みのクラスを開いて足すメソッドと、Array・Hash・String の継承を、受け手を引数にとる関数と呼び分けにする書き換え（docs/decisions/2026-12-23-core-class-rewrite.md）
-│   ├── source_rewrite_core_facts.rb / source_rewrite_core_singleton.rb # 上の続き。どの文より前に呼ばれるかの判定と、組み込みのクラスに足したクラスのメソッド（docs/decisions/2026-12-24-core-class-stages.md）
+│   ├── source_rewrite_*.rb # 上の続き。書き換えの段ごとのファイル（信頼する基盤。使う順と説明は source_rewrite.rb の終わりの PASSES。_check は検査、_input_prelude は検査用の定義）
+│   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gem には自動で入る）
 │   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
-│   ├── source_rewrite_splat.rb # 上の続き。呼び出しの `*xs`、`*r` を持つメソッドへのブロック、`*r` の後ろの必須の引数、`when *xs`、受け取った `&b` を渡す形の書き換え（docs/decisions/2026-12-23-splat-arguments.md）
 │   ├── splat_check.rb       # 上の書き換えで渡る値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の splat-check）
-│   ├── source_rewrite_forms.rb # 上の続き。`xs[i], xs[j] = …` などの多重代入、組み込みのメソッドの呼び出しをファイルに置いた定義の呼び出しにする形、`def C.f`、ブロックを渡す `C.new` の書き換え（docs/decisions/2026-12-24-helper-methods.md）
-│   ├── source_rewrite_dispatch.rb # 上の続き。`Hash.new { |h, k| … }`、`public_send`、`method(:f)` の書き換え（同上）
-│   ├── source_rewrite_methods.rb # 上の続き。Method・UnboundMethod の値（`o.method(:f)`・`K.instance_method(:f)`）の書き換え（docs/decisions/2026-12-24-instance-exec.md）
 │   ├── helper_check.rb      # 上の2つの書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の helper-check）
-│   ├── source_rewrite_bodies.rb # 上の続き。モジュールの本体に書いた文、クラス・モジュールの本体のローカル変数、`private_constant` の書き換え（docs/decisions/2026-12-24-module-body.md）
-│   ├── source_rewrite_values.rb # 上の続き。名前を見せる `Object.new` と、`Regexp` の関数の書き換え（同上。`Regexp.new` と式展開のある正規表現は ast_regexp.rb が読む）
 │   ├── body_check.rb        # モジュールの本体の文で動く順と見えるメソッドが変わらないかの、ランダムな差分テスト（CRuby と意味論。make check の body-check）
-│   ├── source_rewrite_builtin_keywords.rb # 上の続き。組み込みのメソッドに渡すキーワード引数（`round(half:)`・`lines(chomp:)`・`push(k: v)` など）と、キーワード引数を受け取らない自作のメソッドに渡すものの書き換え（docs/decisions/2026-12-24-builtin-keywords.md・2026-12-24-own-method-keywords.md）
-│   ├── source_rewrite_struct_keywords.rb # 上の続き。`Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)` の書き換え（同上）
 │   ├── builtin_keyword_check.rb # 組み込みのメソッドのキーワード引数の書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の builtin-keyword-check）
-│   ├── source_rewrite_procs.rb # 上の続き。ブロック・proc・lambda の必須でない引数・`*r`・分解・`&b`、`&b` を受け取るメソッドの `yield`、ブロックの中だけの変数の書き換え（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md）
-│   ├── source_rewrite_params.rb # 上の続き。クラスの関数と `C.new` の `&b`、`def` の後ろの必須の引数と分解する引数の書き換え（docs/decisions/2026-12-24-proc-keywords.md）
 │   ├── proc_check.rb        # 上の書き換えで引数の受け取り方・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の proc-check）
-│   ├── source_rewrite_generators.rb # 上の続き。`Enumerator.new { |y| … }` を、本体を `each` に持つオブジェクトの Enumerator にする書き換え（docs/decisions/2026-12-24-enumerator-new.md）
-│   ├── source_rewrite_enum_for.rb # 上の続き。`to_enum(:m)`・`enum_for(:m)` を、m を呼ぶ `each` を持つオブジェクトの Enumerator にする書き換え（docs/decisions/2026-12-24-to-enum.md）
 │   ├── generator_check.rb   # 上の書き換えのランダムな差分テスト（CRuby・意味論。--spinel で Spinel も。make check の generator-check）
-│   ├── enum_for_program.rb  # generator_check.rb の `--kind to_enum` が使う、`to_enum`・`enum_for` のランダムなプログラム
 │   ├── rewrite_output.rb    # core_class_check.rb・splat_check.rb・helper_check.rb・builtin_keyword_check.rb・proc_check.rb・generator_check.rb が、プログラムを CRuby で動かす手続き
 │   ├── namespace_check.rb   # モジュールの入れ子の書き換えで定数の行き先が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の namespace-check）
 │   ├── source_rewrite_check.rb # 上の書き換えの前後が CRuby で同じに動くかを、tests/programs と Spinel のテストで確かめる（make check では 10 本に1本。書き換えを変えたら引数なしで全部流す）
@@ -133,7 +116,8 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ├── tests/feature_probes/     # 文法要素の試し書き（Spinel の README の対応機能を項目に切った features.tsv。harness/feature_coverage.rb が読む）
 ├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）
 ├── docs/roadmap.md           # （英語版は roadmap.en.md）今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
-├── docs/coverage/           # harness/coverage.rb --update の生成物（拾えるプログラムの数と、拾えない理由の多い順）と、harness/feature_coverage.rb --update の features.md（文法要素・メソッドごとの対応状況）
+├── changelog.d/             # まだリリースしていない変更（1変更1ファイル。リリースのときに CHANGELOG.md へ移す）
+├── docs/coverage/           # harness/coverage.rb --update の生成物（main の上でまとめて作り直す。拾えるプログラムの数と、拾えない理由の多い順）と、harness/feature_coverage.rb --update の features.md（文法要素・メソッドごとの対応状況）
 ├── docs/decisions/          # 設計判断の記録（1判断1ファイル、日付入り）
 ├── docs/trust-boundary.md   # （英語の要約は trust-boundary.en.md）何が「証明済み / テスト済み / 信頼する基盤」かの一覧（主要定理・テストの方法・信頼する基盤）
 ├── docs/trust-boundary/     # 上の長い一覧: changes/（段階116からの変更ごとの記録。1変更1ファイル）と、段階115で閉じた lemmas.md・statement-history.md・semantics.md・ast-history.md
@@ -177,14 +161,20 @@ CRuby・Spinel・意味論の差分テストで支えます。
   （節は「補題と定理」「主張の変更」「意味論の範囲」「信頼する基盤」。書き方は changes/README.md）。
   信頼する基盤の要約が変わったときだけ `docs/trust-boundary.md` を直す
 
-## ぶつかりにくくする決まり（docs/decisions/2026-12-06-conflict-free-layout.md）
+## ぶつかりにくくする決まり（docs/decisions/2026-12-06-conflict-free-layout.md・2026-12-24-conflict-free-layout-2.md）
 
 並行するスレッドや外からの PR が、関係のない変更どうしでぶつからないようにする。`make check` の `layout-check` が確かめる。
 
 - 段階ごとの記録・説明は、共有のファイルの末尾に足さず新しいファイルに書く（`docs/trust-boundary/changes/`、新しい Lean のファイルの
   `/-! # 見出し -/`、報告候補の新しい下書き）。閉じた記録（`docs/trust-boundary/` の lemmas.md・statement-history.md・semantics.md・
-  ast-history.md）は書き換えない
-- 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる
+  ast-history.md・source-rewrite.md）は書き換えない
+- 書き換え（`harness/source_rewrite*.rb`）を足すときは、`PASSES` に1行（段の名前と説明）を足し、範囲と検査は changes/ に書く。
+  `docs/trust-boundary.md`・`docs/trust-boundary.en.md` の書き換えの行には足さない。`spinelean.gemspec` は `require_relative` をたどって
+  ファイルを集めるので、触らなくてよい
+- `docs/coverage/spinel.md`・`bootstrap.md` は、ほかの変更と一緒に書き換えない。増えた数は `make coverage` で数えて PR の説明と決定の記録に書き、
+  2つの表は `git checkout` で戻す。表は、いくつかの PR が入った後に main の上でまとめて作り直す（それだけの PR にする）
+- 利用者に見える変更は `CHANGELOG.md` ではなく `changelog.d/<決定の記録と同じ名前>.md` に英語で書く
+- 一覧（`lean/SpinelSem.lean` の import、`harness/targets.txt`、Makefile の検査の組、`harness/source_rewrite.rb` の `require_relative`）は末尾ではなく名前の順の位置に入れる
 - Makefile の `.PHONY` と、`check-diff`・`check-static`・`check-multi` の前提は1行に1つ
 - 報告候補の下書きは、先頭に `> 束: Tn・優先度: X` を書く。下書きの `reports/README.md` には新しい束のときだけ1行足す
 
