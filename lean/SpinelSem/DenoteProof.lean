@@ -2799,7 +2799,11 @@ theorem eachSliceO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
   · rfl
   · rename_i hk
     simp only [hk, ite_false] at h
-    exact catchBrkO_congr (blockLoop_congr (sliceBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) h
+    split
+    · rfl
+    · rename_i hk'
+      simp only [hk', ite_false] at h
+      exact catchBrkO_congr (blockLoop_congr (sliceBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) h
 
 theorem eachSliceO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {a : Nat} {k : Int} {st : St}
@@ -2811,7 +2815,11 @@ theorem eachSliceO_eventually {blk : List Value → St → Outcome Value} {BLK :
   · exact Eventually.of fun _ => rfl
   · rename_i hk
     simp only [hk, ite_false] at h
-    exact catchBrkO_eventually (fun hc => blockLoop_eventually' (sliceBlk_eventually hb) hc) h
+    split
+    · exact Eventually.of fun _ => rfl
+    · rename_i hk'
+      simp only [hk', ite_false] at h
+      exact catchBrkO_eventually (fun hc => blockLoop_eventually' (sliceBlk_eventually hb) hc) h
 
 /-! ## each_with_object・step -/
 

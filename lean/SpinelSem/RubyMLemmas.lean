@@ -1,5 +1,6 @@
 import SpinelSem.Correct
 import SpinelSem.DenoteProof
+import SpinelSem.BoundaryLemmas
 import SpinelSem.StrLitSimp
 
 namespace SpinelSem
@@ -174,7 +175,7 @@ theorem dispatch_str_gsub (call : Callee) (s : String) (vs : List Value) (hv : v
 /-- 配列を作る String のメソッド（`split`・`chars`）。 -/
 theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
     (hf : f = "split" ∨ f = "chars" := by simp) :
-    dispatch call (.str s) f vs c st = strAllocO s f vs st := dispatchO_str_alloc _ _ _ _ _ _ hf
+    dispatch call (.str s) f vs c st = strAllocO s f vs st c.mode := dispatchO_str_alloc _ _ _ _ _ _ hf
 
 /-- レシーバが値オブジェクトなら、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。 -/
 theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)) {f : String}

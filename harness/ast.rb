@@ -4512,9 +4512,9 @@ module SpinelAst
         unless v.nil? || ARRAY_NEW_FILL.any? { |k| v.is_a?(k) }
           raise Unsupported, "Array.new(n, v) with v other than a literal or a constant (#{loc(node)})"
         end
-        # 負の長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
+        # 負の長さと大きすぎる長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
         size = args[0]
-        size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && size[:v].to_i >= 0)
+        size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && (0..2**30).cover?(size[:v].to_i))
         return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: size }
       end
       # `String.new`・`String.new(s)` は、同じ中身の書き換えできる String を作る内部のメソッド `%str_new`

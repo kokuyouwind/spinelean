@@ -113,7 +113,7 @@ theorem bag_each (b k : Nat) (ys : List Value) (c : Ctx) (y : Blk) (st : St)
           simp only [RubyM.bind_run, ivar_run_of (st := s) "@items" hcs, bindO_ok, var_run]
           simp only [Env.lookup_cons, ite_true, hse, E, dispatch_array, Env.lookup_cons]
           simp only [   
-            arr_index_run (st := s) hsh ha, arrIndex_of_lt ys hlt, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1,
+            arr_index_run (st := s) hsh ha, arrIndexE_natCast hlt, bindO_ok, yieldM_run hcb hm', hys, lit_run hc1,
             hse', hse]
           have hl : (E i).lookup "i" = .int i := by simp [E, Env.lookup_cons]
           simp only [hl, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_add (hfit i hlt), liftE_ok, bindO_ok, assign_run, hse', hse]

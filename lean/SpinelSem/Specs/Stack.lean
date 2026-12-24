@@ -149,8 +149,8 @@ theorem stack_peek (r b k : Nat) (ys : List Int) (v : Int) (c : Ctx) (st : St) (
   have hc1 : Fits c.mode 1 := fits_of_le (by decide) (by decide)
   have hr : curRef [("self", .ref "Stack" r)] = some r := rfl
   have hne : ¬ (((ys ++ [v]).length : Int) = 0) := by simp <;> omega
-  have hidx : arrIndex (ints (ys ++ [v])) (ys.length : Int) = .int v := by
-    rw [arrIndex_ints _ (by simp)]
+  have hidx : arrIndexE (ints (ys ++ [v])) (ys.length : Int) = .ok (.int v) := by
+    rw [arrIndexE_ints _ (by simp)]
     simp
   refine table_call_pure (m := { name := methodKey "Stack" "peek", params := [selfKey], body := Stack.Stack.«peek».body })
     { st with env := [(selfKey, .ref "Stack" r)] } rfl rfl ?_ rfl

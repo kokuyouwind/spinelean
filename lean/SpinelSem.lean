@@ -31,6 +31,7 @@ import SpinelSem.BignumLemmas
 import SpinelSem.BlockBuiltinLemmas
 import SpinelSem.BlockReturnLemmas
 import SpinelSem.BlockSplatLemmas
+import SpinelSem.BoundaryLemmas
 import SpinelSem.BuiltinEnumLemmas
 import SpinelSem.BuiltinIndex
 import SpinelSem.BuiltinLemmas

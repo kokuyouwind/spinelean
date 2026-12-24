@@ -32,13 +32,14 @@ theorem program_output (m : IntMode) :
 def putBack (cs : List Char) (ls : List String) : List String :=
   if cs = [] then ls else String.ofList cs :: ls
 
-/-- `s[i, len]` は文字で切る。 -/
-theorem slice_run (call : Callee) (s : String) (i l : Int) (c : Ctx) (st : St) :
+/-- `s[i, len]` は、`i` と `len` が `long` に収まるか文字列の長さ以下なら、文字で切る。 -/
+theorem slice_run (call : Callee) (s : String) (i l : Int) (c : Ctx) (st : St) (hi : cntLong s.toList.length i = true)
+    (hl : cntLong s.toList.length l = true) :
     dispatch call (.str s) "[]" [.int i, .int l] c st =
       (.ok (match charsSlice2 s.toList i l with | some r => .str (String.ofList r) | none => .nil), st) := by
   rw [dispatch_str call s "[]" [.int i, .int l]]
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, liftE]
-  split <;> simp_all
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, liftE, hi, hl]
+  cases charsSlice2 s.toList i l <;> rfl
 
 /-- 先頭の1文字の後ろ。長さは、文字列全体の長さでも足りる。 -/
 theorem slice_tail (c : Char) (cs : List Char) : charsSlice2 (c :: cs) 1 (cs.length + 1 : Nat) = some cs := by
@@ -97,7 +98,9 @@ theorem get_char_cons (k : Nat) (c : Ctx) (st : St) (ch : Char) (cs : List Char)
         rw [denote_send, show denote call (.var "s") c (s1 (String.ofList (ch :: cs)) ls) = (.ok (.str (String.ofList (ch :: cs))), _) from rfl, bindO_ok,
           denoteArgs_cons, lit_run _ _ (by decide), bindO_ok,
           denoteArgs_cons, hsz, bindO_ok, denoteArgs_nil, bindO_ok, bindO_ok, bindO_ok]
-        refine (slice_run call _ _ _ c _).trans ?_
+        refine (slice_run call _ _ _ c _ rfl (by
+          simp only [cntLong, String.toList_ofList, List.length_cons, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+          omega)).trans ?_
         rw [String.toList_ofList, slice_tail]
       rw [denote_send, denote_const_of (v := .ref "Array" 0) rfl, bindO_ok, denoteArgs_cons, ha, bindO_ok, denoteArgs_nil, bindO_ok, bindO_ok]
       rfl
@@ -105,7 +108,7 @@ theorem get_char_cons (k : Nat) (c : Ctx) (st : St) (ch : Char) (cs : List Char)
         (.ok (.str (String.ofList [ch])), s1 (String.ofList [ch]) (String.ofList cs :: ls)) := by
       rw [denote_assign, denote_send, show denote call (.var "s") c (s1 (String.ofList (ch :: cs)) (String.ofList cs :: ls)) = (.ok (.str (String.ofList (ch :: cs))), _) from rfl,
         bindO_ok, denoteArgs_cons, lit_run _ _ (by decide), bindO_ok, denoteArgs_cons, lit_run _ _ (by decide), bindO_ok, denoteArgs_nil, bindO_ok, bindO_ok, bindO_ok]
-      refine (congrArg (bindO · _) (slice_run call _ _ _ c _)).trans ?_
+      refine (congrArg (bindO · _) (slice_run call _ _ _ c _ rfl rfl)).trans ?_
       rw [String.toList_ofList, slice_head]
       simp [bindO, s1, Env.set]
     rw [show (if (Value.bool (decide (cs ≠ []))).truthy then _ else _) = _ from ite_eq_left (by simp [h, Value.truthy]), denote_seq, hu, bindO_ok, ht, bindO_ok]

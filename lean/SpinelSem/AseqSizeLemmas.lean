@@ -524,7 +524,8 @@ theorem aseq_last_tail_end {ms : Methods} {k w : Nat} {r : Value} {a b s n : Int
 
 theorem arr_aseq_last_n {ms : Methods} {k w : Nat} {r : Value} {a b s n : Int} {x : Bool} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#%aseq_last") (hw : arrGet st.heap w = some [r, .int a, .int b, .int s, .bool x])
-    (hs : s ≠ 0) (hsm : AseqSmall c.mode a b s) (hn : 0 ≤ n) (hfuel : (aseqIntSize a b s x).toNat < c.fuel) :
+    (hs : s ≠ 0) (hsm : AseqSmall c.mode a b s) (hn : 0 ≤ n) (hfuel : (aseqIntSize a b s x).toNat < c.fuel)
+    (hnl : n ≤ 9223372036854775807 := by omega) :
     table ms (k + 1) "Array#%aseq_last" [.ref "Array" w, .int n] c st =
       (.ok (.ref "Array" st.heap.length),
         { st with heap := st.heap ++ [.arr ((stepVals a b x s).drop ((aseqIntSize a b s x).toNat - n.toNat))] }) := by
@@ -560,7 +561,7 @@ theorem arr_aseq_last_n {ms : Methods} {k w : Nat} {r : Value} {a b s n : Int} {
     cases x <;> by_cases hadj : a + s * (b - a).fdiv s = b <;> by_cases hc1 : (b - a).fdiv s < n <;>
       by_cases hc2 : (b - a).fdiv s + 1 < n <;>
       simp only [hadj, hc1, hc2, ite_true, ite_false, Bool.false_eq_true, show ¬ n < 0 by omega,
-        show ¬ (b - a).fdiv s + 1 < 0 by omega]
+        show ¬ 9223372036854775807 < n by omega, show ¬ (b - a).fdiv s + 1 < 0 by omega]
     all_goals first
       | (exfalso; omega)
       | (apply aseq_last_tail_end (hs := hs) (hl := hl) (hn := hn) (hsm := hsm) (hfuel := hfuel) (st := st) (r := r) (w := w) <;>
@@ -578,7 +579,8 @@ theorem enumr_aseq_last_n {ms : Methods} {k a w : Nat} {fs : List (String × Val
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
     (hmeth : Env.lookup fs enumrMeth = .sym aseqName)
     (hw : arrGet st.heap w = some [r, .int a', .int b, .int s, .bool x]) (hs : s ≠ 0) (hsm : AseqSmall c.mode a' b s)
-    (hn : 0 ≤ n) (hfuel : (aseqIntSize a' b s x).toNat < c.fuel) :
+    (hn : 0 ≤ n) (hfuel : (aseqIntSize a' b s x).toNat < c.fuel)
+    (hnl : n ≤ 9223372036854775807 := by omega) :
     table ms (k + 2) "Enumerator#last" [.ref "Enumerator" a, .int n] c st =
       (.ok (.ref "Array" st.heap.length),
         { st with heap := st.heap ++ [.arr ((stepVals a' b x s).drop ((aseqIntSize a' b s x).toNat - n.toNat))] }) := by

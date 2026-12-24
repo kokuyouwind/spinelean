@@ -262,6 +262,7 @@ tests/programs/inject_break_read_state.rb InjectBreakReadState
 tests/programs/inject_break_state.rb InjectBreakState
 tests/programs/insertion_sort.rb InsertionSort
 tests/programs/inspect_point.rb InspectPoint
+tests/programs/int64_index.rb Int64Index
 tests/programs/int_arrays.rb IntArrays
 tests/programs/int_base.rb IntBase
 tests/programs/int_bits.rb IntBits

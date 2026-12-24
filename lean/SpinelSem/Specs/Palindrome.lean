@@ -83,7 +83,7 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
       simp only [truthy_bool, decide_eq_true_eq] at hc
       obtain ⟨jn, rfl⟩ : ∃ jn : Nat, j = jn := ⟨j.toNat, by omega⟩
       have hjn' : jn < cs.length := by omega
-      have hidx := strIndex_of_lt s jn hjn'
+      have hidx := strIndexE_natCast (s := s) hjn'
       refine ⟨.int ((jn : Int) - 1),
         { t with env := (t.env.set "r" (.str (x ++ String.singleton cs[jn]))).set "i" (.int ((jn : Int) - 1)) },
         ?_, ?_, ?_⟩

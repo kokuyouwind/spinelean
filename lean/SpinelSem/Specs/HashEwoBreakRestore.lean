@@ -109,7 +109,7 @@ theorem count_then_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t
         simp only [RubyM.bind_run, var_run, bindO_ok]
         simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
         simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
         simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp only [evalBinOp_gt, liftE, bindO_ok]
@@ -124,7 +124,7 @@ theorem count_then_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t
             var_run, Env.lookup, List.lookup, beq_self_eq_true, dispatch_array,
             show ("kv" == "m") = false by decide,
             lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), lit_run (fits_zero' c.mode)]
-          rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+          rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
           simp only [bindO_ok]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp only [evalBinOp_gt, liftE, retToO, handleO, excO]
@@ -260,7 +260,7 @@ theorem map_then_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t :
         have hlkv : Ex.lookup "kv" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         have hlm : Ex.lookup "m" = .int t := by simp [Ex, E0, Env.set, Env.lookup]
         simp only [hlkv, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
         simp only [bindO_ok, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp only [evalBinOp_gt, liftE, bindO_ok]
@@ -274,7 +274,7 @@ theorem map_then_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t :
         · left
           simp only [decide_eq_false hgt, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlkv, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
           simp only [retToO, handleO, excO]
           refine ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_, ?_, ?_⟩
           · show restoreVars E0 ["kv", "m"] Ex :: st.frames = E0 :: st.frames

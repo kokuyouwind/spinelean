@@ -17,7 +17,7 @@ docs/decisions/2026-12-06-enum-self-next.md。
 
 namespace SpinelSem
 
-/-- **Enumerator の `first(n)`・`take(n)` の一般の仕様（終わりのある列）**（`n ≥ 1`）: 番地 `a` の Enumerator の `%each_pack` が、
+/-- **Enumerator の `first(n)`・`take(n)` の一般の仕様（終わりのある列）**（`1 ≤ n ≤ 2^30`）: 番地 `a` の Enumerator の `%each_pack` が、
 結果の配列（番地 `h.length`）を書き換えてよい形で `N` 個の値 `f 0, ..., f (N - 1)` を順に渡し、途中で `break` で抜けてよいなら
 （`PackStopsW`）、`first(n)`・`take(n)`（`g`）は新しい配列 `[f 0, ..., f (min n N - 1)]` を返す。`n ≤ N` なら `n` 個目を受け取った
 ところで止め、`N < n` なら `%each_pack` を最後まで回して全部を集める。出力とローカル変数は変えず、ヒープは末尾に足して、
@@ -29,11 +29,12 @@ theorem enumr_take_stopsW {ms : Methods} {k a n N : Nat} {fs : List (String × V
     (hpack : PackStopsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) N R)
     (hRf : ∀ i H v, R i H v → v = f i)
-    (st : St) (hst : st.heap = h) :
+    (st : St) (hst : st.heap = h) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some ((List.range (min n N)).map f) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
   have hlt : ¬ ((n : Int) < 0) := by omega
+  have hbig : ¬ (1073741824 < (n : Int)) := by omega
   have hne : ¬ ((n : Int) = 0) := by omega
   subst hst
   have hf' : fieldsGet st.heap a = some fs := hf
@@ -50,7 +51,7 @@ theorem enumr_take_stopsW {ms : Methods} {k a n N : Nat} {fs : List (String × V
       catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
     have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
     simp [Value.truthy, r1]
-    simp [hlt,
+    simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, hlt, hbig,
       show n ≠ 0 by omega]
   case' inl =>
     obtain ⟨h1, h2, h3⟩ := hms
@@ -66,7 +67,7 @@ theorem enumr_take_stopsW {ms : Methods} {k a n N : Nat} {fs : List (String × V
       catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
     have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
     by_cases hma : m = aseqName <;> simp [hma, Value.truthy, r1, isAV]
-    all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, hlt,
+    all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, hlt, hbig,
       show n ≠ 0 by omega]
   all_goals
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -156,14 +157,14 @@ theorem range_min_map_getD (ys : List Value) (n : Nat) :
     have hi : i < ys.length := by omega
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
 
-/-- **値の列で言う `first(n)`・`take(n)`**（`n ≥ 1`）: `%each_pack` が列 `ys` を順に渡して終わる形（`seqR ys` の `PackStopsW`）なら、
+/-- **値の列で言う `first(n)`・`take(n)`**（`1 ≤ n ≤ 2^30`）: `%each_pack` が列 `ys` を順に渡して終わる形（`seqR ys` の `PackStopsW`）なら、
 `first(n)`・`take(n)` は `ys.take n` の新しい配列を返す（`n` が長さより大きければ `ys` 全部）。 -/
 theorem enumr_take_seqR {ms : Methods} {k a n : Nat} {fs : List (String × Value)} {m g : String} {c : Ctx} {h : Heap}
     {ys : List Value} (hg : g = "Enumerator#first" ∨ g = "Enumerator#take")
     (hms : NoDef ms g) (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym m) (hn : 0 < n)
     (hpack : PackStopsW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) ys.length (seqR ys))
-    (st : St) (hst : st.heap = h) :
+    (st : St) (hst : st.heap = h) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some (ys.take n) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
@@ -173,13 +174,13 @@ theorem enumr_take_seqR {ms : Methods} {k a n : Nat} {fs : List (String × Value
   obtain ⟨s', h1, h2, h3, h4, h5⟩ := enumr_take_stopsW hg hms hf hmeth hn hpack hRf st hst
   exact ⟨s', h1, h2, h3, by rw [h4, range_min_map_getD], h5⟩
 
-/-- **配列の `each` の Enumerator の `first(n)`・`take(n)`**（`n ≥ 1`）: `xs.each.first(n)` は `xs.take n` の新しい配列
+/-- **配列の `each` の Enumerator の `first(n)`・`take(n)`**（`1 ≤ n ≤ 2^30`）: `xs.each.first(n)` は `xs.take n` の新しい配列
 （`n` が長さより大きければ `xs` 全部）。 -/
 theorem enumr_arr_take {ms : Methods} {k a b n : Nat} {fs : List (String × Value)} {g : String} {ys : List Value} {c : Ctx}
     {h : Heap} (hg : g = "Enumerator#first" ∨ g = "Enumerator#take") (hms : EnumrFree ms) (hmsg : NoDef ms g)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "each") (ha : arrGet h b = some ys) (hfuel : ys.length < c.fuel) (hn : 0 < n)
-    (st : St) (hst : st.heap = h) :
+    (st : St) (hst : st.heap = h) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some (ys.take n) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
@@ -189,13 +190,13 @@ theorem enumr_arr_take {ms : Methods} {k a b n : Nat} {fs : List (String × Valu
     (arr_packStopsW (W := (· = h.length)) (k := k + 2) hms (by omega) (by omega) (fieldsGet_append_list hf _) hrecv hmeth
       (arrGet_append_list ha _) hfuel) st hst
 
-/-- **Range の `each` の Enumerator の `first(n)`・`take(n)`**（`n ≥ 1`）: `(lo..up).each.first(n)` は、Range の値の列の
+/-- **Range の `each` の Enumerator の `first(n)`・`take(n)`**（`1 ≤ n ≤ 2^30`）: `(lo..up).each.first(n)` は、Range の値の列の
 はじめの `n` 個（長さより大きければ全部）の新しい配列。 -/
 theorem enumr_range_take {ms : Methods} {k a n : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)} {g : String}
     {c : Ctx} {h : Heap} (hg : g = "Enumerator#first" ∨ g = "Enumerator#take") (hms : EnumrFree ms) (hmsg : NoDef ms g)
     (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x)
     (hmeth : Env.lookup fs enumrMeth = .sym "each") (hfuel : rangeLen lo up x < c.fuel) (hn : 0 < n)
-    (st : St) (hst : st.heap = h) :
+    (st : St) (hst : st.heap = h) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some ((rangeVals lo up x).take n) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
@@ -203,7 +204,7 @@ theorem enumr_range_take {ms : Methods} {k a n : Nat} {lo up : Int} {x : Bool} {
   exact enumr_take_seqR hg hmsg hf hmeth hn
     (range_packStopsW (W := (· = h.length)) (k := k + 2) hms (by omega) (fieldsGet_append_list hf _) hrecv hmeth hfuel) st hst
 
-/-- **終わりのある ArithmeticSequence の `first(n)`・`take(n)`**（`n ≥ 1`）: `a.step(b, s).first(n)`・`(a..b).step(s).first(n)` は
+/-- **終わりのある ArithmeticSequence の `first(n)`・`take(n)`**（`1 ≤ n ≤ 2^30`）: `a.step(b, s).first(n)`・`(a..b).step(s).first(n)` は
 `stepVals a b x s` のはじめの `n` 個（長さより大きければ全部）の新しい配列。 -/
 theorem enumr_aseq_take {ms : Methods} {k a w n : Nat} {fs : List (String × Value)} {r : Value} {a' b s : Int} {x : Bool}
     {g : String} {c : Ctx} {h : Heap} (hg : g = "Enumerator#first" ∨ g = "Enumerator#take") (hmsg : NoDef ms g)
@@ -212,7 +213,7 @@ theorem enumr_aseq_take {ms : Methods} {k a w n : Nat} {fs : List (String × Val
     (hmeth : Env.lookup fs enumrMeth = .sym aseqName)
     (hw : arrGet h w = some [r, .int a', .int b, .int s, .bool x])
     (hr : (r = .int a' ∧ x = false) ∨ r = .range a' b x) (hs : s ≠ 0)
-    (hfuel : (stepVals a' b x s).length < c.fuel) (hn : 0 < n) (st : St) (hst : st.heap = h) :
+    (hfuel : (stepVals a' b x s).length < c.fuel) (hn : 0 < n) (st : St) (hst : st.heap = h) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some ((stepVals a' b x s).take n) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by

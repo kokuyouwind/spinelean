@@ -300,10 +300,10 @@ theorem arr_rev3_cons_raise_call (kk p : Nat) (zs : List Int) (m : Int) (c : Ctx
         have h1 : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
         have hi0 : arraySendO c.mode q "[]" [.int 0] { s with env := Ex, frames := st.frames } =
             (.ok (.int (rs.getD i 0)), { s with env := Ex, frames := st.frames }) := by
-          rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
+          rw [arr_index_lit_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
         have hi1 : arraySendO c.mode q "[]" [.int 1] { s with env := Ex, frames := st.frames } =
             (.ok (.int (rs.getD (i + 1) 0)), { s with env := Ex, frames := st.frames }) := by
-          rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
+          rw [arr_index_lit_run (st := { s with env := Ex, frames := st.frames }) rfl hq]; rfl
         subst hY
         rw [yieldBlkO_cons hfr]
         simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hlc, hlm]

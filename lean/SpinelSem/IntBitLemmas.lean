@@ -46,8 +46,8 @@ theorem not_fits64_mul_pow {a : Int} {k : Nat} (ha : a ≠ 0) (hk : 64 ≤ k) :
       simpa using this
     omega
 
-/-- `a << k`（0 以上の k、結果が範囲に収まるとき）: `a * 2^k`。 -/
-theorem evalSend_int_shl {a : Int} {k : Nat} (h : Fits m (a * 2 ^ k)) :
+/-- `a << k`（0 以上 2^30 以下の k、結果が範囲に収まるとき）: `a * 2^k`。 -/
+theorem evalSend_int_shl {a : Int} {k : Nat} (h : Fits m (a * 2 ^ k)) (hk30 : k ≤ 1073741824 := by omega) :
     evalSend m (.int a) "<<" [.int k] = .ok (.int (a * 2 ^ k)) := by
   show intShiftE m "<<" a k = _
   unfold intShiftE intShift
@@ -61,7 +61,13 @@ theorem evalSend_int_shl {a : Int} {k : Nat} (h : Fits m (a * 2 ^ k)) :
       rcases h with h | h
       · rw [hs.1] at h; cases h
       · exact not_fits64_mul_pow hs.2.2.1 (by omega) h
-    · simp only [hs, ite_false]; exact checkArgs_of_fits h "<<" _
+    · have he : intShlErr? a k = none := by
+        rw [intShlErr?, ite_eq_left]
+        exact .inl (by omega)
+      simp only [hs, ite_false, he, show ¬ ("<<" = ">>") by decide, false_and, and_false]
+      split
+      · next ha => subst ha; simp
+      · exact checkArgs_of_fits h "<<" _
 
 /-- `a >> k`（0 以上の k）: 2^k での床除算（あふれない）。 -/
 theorem evalSend_int_shr (a : Int) (k : Nat) :

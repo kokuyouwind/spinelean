@@ -31,6 +31,7 @@ check-diff: array-more-check
 check-diff: array-rest-check
 check-diff: block-value-check
 check-diff: body-check
+check-diff: boundary-int-check
 check-diff: builtin-keyword-check
 check-diff: byte-str-check
 check-diff: complex-more-check
@@ -585,6 +586,12 @@ define-method-check:
 .PHONY: body-check
 body-check: $(LEAN_DEP)
 	$(CRUBY) harness/body_check.rb
+
+# 64ビットの境界の Integer を添字・個数・長さ・ずらす幅として渡す式の差分テスト（決まった式 harness/boundary_int_cases.txt と、固定シードの
+# ランダムな式。docs/decisions/2026-12-24-boundary-ints.md）
+.PHONY: boundary-int-check
+boundary-int-check: $(LEAN_DEP)
+	$(CRUBY) harness/boundary_int_check.rb --seed 1 --count 300
 
 # 組み込みのメソッドに渡すキーワード引数の書き換え（harness/source_rewrite_builtin_keywords.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: builtin-keyword-check

@@ -170,9 +170,9 @@ theorem hash_slice_first_vals_call (kk ha : Nat) (es : List (Value × Value)) (d
           have hfs : Fits c.mode (tailSum f S i + f (S - 1 - i)) := by rw [htv]; exact hfitT _ (by omega)
           simp -implicitDefEqProofs only [decide_eq_false hlt', Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlt, hls, dispatch_array, lit_run (fits_zero' c.mode), lit_run h1]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
           simp -implicitDefEqProofs only [bindO_ok, hidx, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hpg', arrIndex_pair_one, hval]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hpg', arrIndex_pair_one, hval]
           simp -implicitDefEqProofs only [bindO_ok]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
           simp -implicitDefEqProofs only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
@@ -313,9 +313,9 @@ theorem hash_cons_first_keys_call (kk ha : Nat) (es : List (Value × Value)) (d 
           have hfs : Fits c.mode (tailSum kf S i + kf (S - 1 - i)) := by rw [htv]; exact hfitT _ (by omega)
           simp -implicitDefEqProofs only [decide_eq_false hlt', Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlt, hlw, dispatch_array, lit_run (fits_zero' c.mode)]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
           simp -implicitDefEqProofs only [bindO_ok, hidx, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hpg', arrIndex_pair_zero, hval]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hpg', arrIndex_pair_zero, hval]
           simp -implicitDefEqProofs only [bindO_ok]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfs]
           simp -implicitDefEqProofs only [liftE, bindO_ok, assign_run, retToO, handleO, excO]
@@ -464,9 +464,9 @@ theorem hash_cons_vals_into_call (kk ha : Nat) (es : List (Value × Value)) (d :
           have hral : ra < s.heap.length := arrGet_lt hrs
           simp -implicitDefEqProofs only [decide_eq_false hlt', Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlr, hlw, dispatch_array, lit_run (fits_zero' c.mode), lit_run h1]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
           simp -implicitDefEqProofs only [bindO_ok, hidx, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hpg',
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hpg',
             arrIndex_pair_one, hval]
           simp -implicitDefEqProofs only [bindO_ok]
           simp -implicitDefEqProofs only [arraySendO, hrs, retToO, handleO, excO, St.setHeap]

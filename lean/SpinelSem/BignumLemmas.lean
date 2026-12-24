@@ -49,14 +49,6 @@ theorem evalBinOp_add_ok {m : IntMode} {a b : Int} (h : Fits m (a + b) ∨ inInt
   · exact evalBinOp_add h
   · exact evalBinOp_add_big h
 
-theorem inInt64_iff (n : Int) : inInt64 n = true ↔ (-9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807) := by
-  simp only [inInt64, int64Min, int64Max, Bool.and_eq_true]
-  exact ⟨fun h => ⟨of_decide_eq_true h.1, of_decide_eq_true h.2⟩, fun h => ⟨decide_eq_true h.1, decide_eq_true h.2⟩⟩
-
-theorem inInt64_false_iff (n : Int) : inInt64 n = false ↔ (n < -9223372036854775808 ∨ 9223372036854775807 < n) := by
-  have := inInt64_iff n
-  cases h : inInt64 n <;> simp_all <;> omega
-
 theorem fits_of_inInt64 {m : IntMode} {n : Int} (h : inInt64 n = true) : Fits m n := by
   rw [inInt64_iff] at h
   exact .inr ⟨by simp [int64Min]; omega, by simp [int64Max]; omega⟩

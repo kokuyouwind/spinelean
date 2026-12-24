@@ -46,7 +46,7 @@ theorem tick_call (ms : Methods) (hf : ms.find? "tick" = some GlobalVar.«tick»
     (st2 := { st with env := [], heap := st.heap.set a (.arr [.int (n + 1)]) }) (v := .int (n + 1)) ?_
   · rw [hb]; cases st; rfl
   rw [GlobalVar.Code.«tick_eq»]
-  have hidx : arrIndex [.int n] 0 = .int n := by simp [arrIndex, normIndex]
+  have hidx : arrIndexE [.int n] 0 = .ok (.int n) := rfl
   have hK' : constGet ({ st with env := [] } : St).heap "$count" = some (.ref "Array" a) := hK
   simp only [GlobalVar.Code.«tick», GlobalVar.«tick», List.zip, List.zipWith, RubyM.bind_run, bindO_ok, constM_run hK',
     lit_run h0, lit_run h1, dispatch_array, arr_index_run (st := { st with env := [] }) rfl ha, hidx, binop_int,

@@ -29,7 +29,8 @@ theorem send_run (v : Value) (f : String) (vs : List Value) :
 
 theorem evalSend_to_s (n : Int) : evalSend m (.int n) "to_s" [] = .ok (.str (toString n)) := rfl
 theorem evalSend_length (s : String) : evalSend m (.str s) "length" [] = .ok (.int s.length) := rfl
-theorem evalSend_index (s : String) (i : Int) : evalSend m (.str s) "[]" [.int i] = .ok (strIndex s i) := rfl
+/-- `s[i]`: `long` に収まらない添字は RangeError（`strIndexE_cases`）。 -/
+theorem evalSend_index (s : String) (i : Int) : evalSend m (.str s) "[]" [.int i] = strIndexE s i := rfl
 theorem evalSend_to_i (s : String) : evalSend m (.str s) "to_i" [] = strToI m s := rfl
 
 theorem evalBinOp_concat (a b : String) : evalBinOp m .add (.str a) (.str b) = .ok (.str (a ++ b)) := rfl

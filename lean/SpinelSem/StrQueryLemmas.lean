@@ -1,5 +1,4 @@
-import SpinelSem.EvalEqns
-import SpinelSem.SimpAttr
+import SpinelSem.BoundaryLemmas
 
 /-!
 # String と Symbol の問い合わせと新しい String を返すメソッドの補題
@@ -28,13 +27,28 @@ theorem evalSend_str_end_with_utf8 (s t : String) :
     evalSend m (.str s) "end_with?" [.str t] = .ok (.bool (t.toList.isSuffixOf s.toList)) := by
   simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?]
 
-theorem evalSend_str_rjust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false) :
-    evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, hne]
+/-- `ljust`・`rjust`・`center` の幅 w が `long` に収まり、2^30 以下なら、例外にも意味論の対象外にもならない。 -/
+theorem justErr?_none {which : Nat} {cs p : List Char} {w : Int} (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
+    justErr? which cs w p = none := by
+  have hl : int64Ok w = true := by rw [int64Ok_eq, inInt64_iff]; omega
+  unfold justErr?
+  split
+  · rfl
+  · rw [hl]
+    simp only [Bool.true_eq_false, ite_false]
+    rw [ite_eq_left (by omega)]
 
-theorem evalSend_str_ljust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false) :
+theorem evalSend_str_rjust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false)
+    (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
+    evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) := by
+  have hw : inInt64 w = true := (inInt64_iff w).2 (by omega)
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, strJustE.justE, justErr?_none h0 h1, hne, hw]
+
+theorem evalSend_str_ljust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false)
+    (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
     evalSend m (.str s) "ljust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 0 s.toList w p.toList))) := by
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, hne]
+  have hw : inInt64 w = true := (inInt64_iff w).2 (by omega)
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, strJustE.justE, justErr?_none h0 h1, hne, hw]
 
 theorem evalSend_str_start_with (s t : String) (_h : isAscii s = true) (_ht : isAscii t = true) :
     evalSend m (.str s) "start_with?" [.str t] = .ok (.bool (t.toList.isPrefixOf s.toList)) :=
@@ -45,14 +59,14 @@ theorem evalSend_str_end_with (s t : String) (_h : isAscii s = true) (_ht : isAs
   evalSend_str_end_with_utf8 s t
 
 theorem evalSend_str_rjust (s p : String) (w : Int) (_h : isAscii s = true) (_hp : isAscii p = true)
-    (hne : p.isEmpty = false) :
+    (hne : p.isEmpty = false) (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
     evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) :=
-  evalSend_str_rjust_utf8 s p w hne
+  evalSend_str_rjust_utf8 s p w hne h0 h1
 
 theorem evalSend_str_ljust (s p : String) (w : Int) (_h : isAscii s = true) (_hp : isAscii p = true)
-    (hne : p.isEmpty = false) :
+    (hne : p.isEmpty = false) (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
     evalSend m (.str s) "ljust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 0 s.toList w p.toList))) :=
-  evalSend_str_ljust_utf8 s p w hne
+  evalSend_str_ljust_utf8 s p w hne h0 h1
 
 theorem evalSend_str_capitalize (s : String) (h : isAscii s = true) :
     evalSend m (.str s) "capitalize" [] = .ok (.str (String.ofList (charsCapitalize s.toList))) := by

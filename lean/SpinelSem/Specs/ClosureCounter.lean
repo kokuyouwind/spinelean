@@ -172,8 +172,8 @@ theorem counter_shared (k : Nat) (c : Ctx) (st : St) (s : Int) (ds : List Int)
   have hg' : st'.heap[st.heap.length + 2]? = some (.proc false [] getBody (cellEnv st.heap.length)) := by
     rw [h5 _ (by omega)]; exact hg
   refine ⟨st', ?_, h6, h7⟩
-  have hi0 : ∀ x y : Value, arrIndex [x, y] 0 = x := by intro x y; simp [arrIndex, normIndex]
-  have hi1 : ∀ x y : Value, arrIndex [x, y] 1 = y := by intro x y; simp [arrIndex, normIndex]
+  have hi0 : ∀ x y : Value, arrIndexE [x, y] 0 = .ok x := by intro x y; rfl
+  have hi1 : ∀ x y : Value, arrIndexE [x, y] 1 = .ok y := by intro x y; rfl
   have hst1 : ({ st with heap := st.heap ++ counterHeap st.heap.length s } : St).heap = st.heap ++ counterHeap st.heap.length s := rfl
   simp only [RubyM.bind_run, make_counter_run, bindO_ok, dispatch_array, arr_index_run hst1 harr, hi0, hi1]
   rw [h1, bindO_ok]
@@ -224,7 +224,7 @@ theorem apply_each_run (k : Nat) (c : Ctx) (st : St) (p b : Nat) (xs : List Valu
       obtain ⟨v, s', hcall, hse', hJ'⟩ := hstep i hlt s hJi
       refine ⟨.int ((i : Int) + 1), { s' with env := aeEnv p b (i + 1) }, ?_, ⟨i + 1, hlt, rfl, hJ _ _ _ hJ' rfl rfl⟩, ?_⟩
       · simp only [RubyM.bind_run, var_run, hlf, hlx, hli, bindO_ok, dispatch_array, arr_index_run rfl harr,
-          arrIndex_of_lt xs hlt, dispatch_proc, hcall, lit_run hc1, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, hse', evalBinOp_add (hfit i hlt), liftE_ok,
+          arrIndexE_natCast hlt, dispatch_proc, hcall, lit_run hc1, binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, hse', evalBinOp_add (hfit i hlt), liftE_ok,
           assign_run]
         simp [hse, aeEnv, Env.set]
       · simp [μ, hse, aeEnv, Env.lookup_cons]; omega

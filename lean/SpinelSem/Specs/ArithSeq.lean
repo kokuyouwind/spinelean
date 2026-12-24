@@ -190,10 +190,10 @@ theorem step_last_spec (k : Nat) (a b s : Int) (c : Ctx) (st : St) (hs : s ≠ 0
   simp only [hl, ite_false] at hrun
   exact ⟨st', _, hrun, ho, hlast⟩
 
-/-- **`tail_of` の仕様**: `tail_of(a, b, s, n)`（`s ≠ 0`、`n ≥ 0`）は新しい配列を返し、その中身は `a.step(b, s)` が渡す値の
+/-- **`tail_of` の仕様**: `tail_of(a, b, s, n)`（`s ≠ 0`、`0 ≤ n < 2^63`）は新しい配列を返し、その中身は `a.step(b, s)` が渡す値の
 最後の `n` 個（`n` が値の数より大きければ全部）。 -/
 theorem tail_of_call (k : Nat) (a b s n : Int) (c : Ctx) (st : St) (hs : s ≠ 0) (hsm : AseqSmall c.mode a b s) (hn : 0 ≤ n)
-    (hfuel : (stepVals a b false s).length < c.fuel) :
+    (hfuel : (stepVals a b false s).length < c.fuel) (hnl : n ≤ 9223372036854775807) :
     ∃ st', table asMs (k + 6) "tail_of" [.int a, .int b, .int s, .int n] c st =
       (.ok (.ref "Array" (st.heap.length + 2)), st') ∧ st'.out = st.out ∧
       arrGet st'.heap (st.heap.length + 2) =

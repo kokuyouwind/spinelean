@@ -138,7 +138,7 @@ theorem win_first_add {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out :
     simp only [blk, Block.run, blockM, blockO, List.length_singleton, Nat.le_refl, and_self, true_or, ↓reduceIte,
       bindParams, List.headD_cons, RubyM.bind_run, hps0, S0]
     simp only [var_run, hkp, bindO_ok, lit_run hone, dispatch_array]
-    rw [arr_index_run (by rfl) hp, arrIndex_pair_one]
+    rw [arr_index_lit_run (by rfl) hp, arrIndex_pair_one]
     simp only [bindO_ok, lit_run (fits_zero' c.mode)]
     rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
     simp only [liftE, bindO_ok]
