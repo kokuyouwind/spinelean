@@ -179,7 +179,12 @@ module SourceRewrite
     def attribute?(m)
       return false if !m.match?(/\A[a-z_]\w*\z/) || LibraryPass.source("core_struct")[1].key?(m.to_sym)
 
-      @nodes.none? { |n| (n.is_a?(Prism::DefNode) && [m, "#{m}="].include?(n.name.to_s)) || (n.respond_to?(:name) && n.name.to_s == "@#{m}") }
+      return false if code.include?("@#{m}")
+
+      @nodes.none? do |n|
+        (n.is_a?(Prism::DefNode) && [m, "#{m}="].include?(n.name.to_s)) ||
+          (n.is_a?(Prism::CallNode) && %i[attr attr_reader attr_writer attr_accessor].include?(n.name) && descendants(n).any? { |x| x.respond_to?(:unescaped) && x.unescaped == m })
+      end
     end
 
     def made(n)
