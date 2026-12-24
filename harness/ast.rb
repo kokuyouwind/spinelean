@@ -477,13 +477,14 @@ module SpinelAst
   # （docs/decisions/2026-12-24-proc-parameters.md）
   # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
   # 元のまま読む
-  # `&` で渡す値の読み替えがあって読めなければ、読み替えずに試す。代わりの Time が、数でない値の sum などの書き換えと
-  # ぶつかるときは、組み込みの Time のままで読む
+  # `&` で渡す値の読み替えがあって読めなければ、読み替えずに試す。代わりの Range や Time が、ほかの書き換えとぶつかって読めないときは、
+  # 組み込みのクラスのままで読む
   def handed_program(source, path, send_only: false)
     sets = [SourceRewrite::PASSES, SourceRewrite::PASSES - BLOCK_PASSES]
+    sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
     sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
     texts = sets.lazy.map { SourceRewrite.apply(source, _1) }
-    texts.each { |text| (out = handed_text(text, source, path, send_only)) and return out }
+    texts.uniq.each { |text| (out = handed_text(text, source, path, send_only)) and return out }
     nil
   end
 
@@ -491,7 +492,9 @@ module SpinelAst
     return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].none? { rewritten.include?(_1) } && !SourceRewrite::StringFormPass.changes?(source))
 
     @rewritten = true
-    [rewritten, read_program(rewritten, path)]
+    out = read_program(rewritten, path)
+    # 書き換えても使えない名前が残ったものは、読めないのと同じ
+    reserved_member?(out) ? nil : [rewritten, out]
   rescue Unsupported
     return nil if @read_own_eq || !rewritten.include?(SourceRewrite::RangeValuePass::NAME)
 

@@ -363,6 +363,11 @@ FIXED = [
   # `Hash.new(capacity: c)` の c が数でない形と、開き直した Hash の initialize・to_hash を持つクラス
   "module H\n  def initialize(d = nil, capacity: 0) = super\nend\nHash.prepend(H)\nclass O\n  def to_hash = {}\nend\n" \
   "[\"x\", nil, :a, true, [1]].each do |c|\n  Hash.new(capacity: c)\nrescue TypeError => e\n  p e.message\nend\np Hash.new(4, capacity: 8)[1]",
+  # to_int を持つ値が端の Range を、添字に渡す
+  "class I\n  include Comparable\n  attr_reader :n\n  def initialize(n) = @n = n\n  def to_int = (puts \"c\\#{@n}\"; @n)\n  def <=>(o) = @n <=> o.n\nend\n" \
+  "r = I.new(0)..I.new(1)\na = [1, 2, 3, 4]\np a[r], a.values_at(r, 3), \"abc\"[r]\na[r] = 9\np a, a.slice!(r), a, [1, 2, 3].fill(0, r)",
+  # Time と、端がわからない Range と、`downto` の Enumerator
+  "f = ->(n) { (1..n) }\np f.call(3)\nh = -> { Time.at(0) }\np h.call.to_i\nmake = ->(n) { n.downto(1) }\np make.call(3).to_a",
   # Object に足した名前を自分でも定義するクラスを、使った後で開き直す
   "class Object\n  def foo = 1\nend\nclass K\n  def foo = 2\nend\nx = K.new\np x.foo\nclass K\n  def initialize(a)\n  end\nend",
   # 組み込みのクラスを開き直す前の is_a?

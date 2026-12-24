@@ -47,7 +47,7 @@ module SourceRewrite
     # `is_a?` で調べられないので、クラスの名前で調べるクラス。ファイルに出てきそうなときだけ考える
     BY_NAME = { MatchData: /\bmatch\b|=~|\$~|\blast_match\b/n, Regexp: %r{\bRegexp\b|/|%r}n }.freeze
     # 文字列・正規表現・Range・Integer も受け取るもの。組み込みの値が違うときの TypeError は、意味論が調べる
-    LOOSE = %i[[] []= slice slice! fill << concat values_at].freeze
+    LOOSE = %i[[] []= slice slice! byteslice fill << concat values_at].freeze
     # 変換を持たない組み込みのクラス
     WRONG = { to_int: %w[String Symbol Array Hash Range Proc], to_str: %w[Integer Float Symbol Array Hash Range Proc], to_hash: %w[Integer Float String Symbol Array Range Proc] }.freeze
 
@@ -717,6 +717,9 @@ module SourceRewrite
       in :rest then "def #{CV}_rest(x) = x.nil? ? x : #{CV}_need_to_hash(x)"
       in :digs
         "def #{CV}_digs(r, xs); xs.each_with_index { |x, i| return nil if r.nil?; return r.dig(*xs.drop(i)) unless r.is_a?(Array) || r.is_a?(Hash) || #{CV}_own(x); #{CV}_none(x) unless r.is_a?(Array) || r.is_a?(Hash); r = r.dig(#{CV}_dig_1_0(r, x)) }; r; end"
+      in :ends
+        int = need(:to_int)
+        "def #{CV}_ends(x); a = x.begin; a = #{int}(a) unless a.nil?; b = x.end; b = #{int}(b) unless b.nil?; x.exclude_end? ? (a...b) : (a..b); end"
       in :copy then "def #{CV}_copy(r) = r.is_a?(Hash) ? r.merge({}) : r"
       in :copies then "def #{CV}_copies(r, xs) = r.is_a?(Hash) ? r.merge({}) : r"
       else nil
@@ -733,6 +736,13 @@ module SourceRewrite
         "#{"raise TypeError, \"no implicit conversion of nil into Hash\" if x.nil?; " if name == :to_hash}" \
         "#{"return x.to_i if x.is_a?(Float) && x.abs < 1e18; " if name == :to_int}x; end"
     end
+
+    def ends
+      @used[:ends] = true
+      "#{CV}_ends(x)"
+    end
+
+    def own_range? = code.include?("class #{RangeValuePass::NAME}")
 
     def wrong(name) = ConvertTable::WRONG.fetch(name).map { "x.is_a?(#{_1})" }.join(" || ")
 
@@ -754,6 +764,8 @@ module SourceRewrite
         body = "(was = \"\#{r}\"; v = (#{body}); r == was ? v : #{out_of("a conversion that changes the String")})" if k == :String && c != "-" && ConvertTable::BEFORE.include?(name)
         # 組み込みの値で、このクラスの引数の種類によらないもの
         body = "#{CV}_user(x) ? (#{body}) : x" if %w[x S m p w n o c b].include?(c) || (%w[i s h].include?(c) && (ConvertTable::LOOSE.include?(name) || k == :Regexp))
+        # 端がこのファイルのクラスの Range は、端を左から変換して、組み込みの Range にする
+        body = "x.is_a?(#{RangeValuePass::NAME}) ? #{ends} : (#{body})" if own_range? && c == "i" && ConvertTable::LOOSE.include?(name) && (name == :values_at || argc == (%i[[]= fill].include?(name) ? 2 : 1))
         body = "x.nil? ? raise(TypeError, \"no implicit conversion #{c == "i" ? "from nil to integer" : "of nil into String"}\") : (#{body})" if form.match?(/[<>]/) && %w[i s].include?(c) && !%i[match match? fill].include?(name)
         # `a[-9] = v` の範囲の誤りは、凍結より先
         body = "r.frozen?#{" && !x.is_a?(Integer)" if name == :[]= && argc == 2} ? raise(FrozenError, \"can't modify frozen \#{r.class}: \#{r.inspect}\") : (#{body})" if form.include?("!") && c != "-"
