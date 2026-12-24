@@ -87,8 +87,9 @@ module SourceRewrite
         !ws[0].value.is_a?(Prism::LocalVariableReadNode) && instance_of?(ws[0].value, name)
     end
 
-    # 呼ぶか、`&` で渡すか、変数に入れてそうするだけか。ほかの行き先があれば、ファイルが Method に固有のことを聞いていないこと
-    def used_plainly?(n) = called?(n) || !(code.match?(ASKED) || compared?)
+    # 呼ぶか、組み込みのメソッドに `&` で渡すか、変数に入れてそうするだけか。ほかの行き先があれば、ファイルが Method に固有のことを
+    # 聞いていないこと。引数のない curry は、もとの引数の数を使う
+    def used_plainly?(n) = called?(n) || !(code.match?(ASKED) || code.match?(/\.\s*curry\b(?!\()/n) || compared?)
 
     # Method どうしかもしれない値を比べているか
     def compared?
@@ -100,8 +101,11 @@ module SourceRewrite
     def called?(n)
       up = @parent[n]
       case up
-      when Prism::CallNode then up.receiver.equal?(n) && CALLS.include?(up.name)
-      when Prism::BlockArgumentNode then true
+      when Prism::CallNode then up.receiver.equal?(n) && (%i[call () yield [] ===].include?(up.name) || (CALLS.include?(up.name) && (up.name != :curry || !up.arguments.nil?) && called?(up)))
+      when Prism::BlockArgumentNode
+        # 自作のメソッドが受け取るのは、どちらも Proc。引数の並びの答えだけが違う
+        c = @parent[up]
+        (c.is_a?(Prism::CallNode) && !@defs.key?(c.name) && !BUILTIN[c.name].nil?) || !code.match?(/\.\s*(?:arity|parameters|inspect|source_location|hash|eql\?|equal\?)(?!\w)/n)
       when Prism::LocalVariableWriteNode
         return false unless @parent[up].is_a?(Prism::StatementsNode) && !@parent[up].body.last.equal?(up) || @parent[@parent[up]].is_a?(Prism::ProgramNode)
 

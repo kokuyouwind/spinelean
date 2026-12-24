@@ -166,6 +166,9 @@ module SourceRewrite
 
     # 式展開の値を入れた文字列を読んで、ブロックにする。ブロックは EvalBlockPass が本体の文にする
     def eval_text(m)
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[class_eval module_eval].include?(n.name) }
+      # 例外の name が、文面に同じ名前があるかで変わる（EvalTextPass と同じ）
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) && n.arguments&.arguments&.any?(Prism::StringNode) }
       return "#{PREFIX}out_of_model(\"a class body in a string\")" if place(m).nil?
 
       t = m.arguments.arguments[0]

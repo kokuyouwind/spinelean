@@ -97,6 +97,8 @@ module SourceRewrite
         return CORE_NAMES.include?(r.name) && @nodes.none? { |k| k.is_a?(Prism::ClassNode) && k.name == r.name }
       end
       return true if !@defs.key?(c.name) && BUILTIN[c.name]
+      # `require` したライブラリのメソッドなど、ブロックの呼び方がこのファイルに書いていないもの
+      raise GiveUp unless @defs.key?(c.name)
       return false unless BUILTIN[c.name]
       return false if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode)
       return true if @defs[c.name].all? { |d| private_top?(d) } || !kind_of(c.receiver).nil?
@@ -133,6 +135,8 @@ module SourceRewrite
 
     def call_check(n)
       as = n.arguments&.arguments || []
+      # `Kernel.proc { … }`
+      raise GiveUp if %i[proc lambda].include?(n.name) && n.receiver
       return ask(n, as) if n.receiver && INFOS.include?(n.name)
       return composed(n, as) if n.receiver && (n.name == :>> && !as[0].is_a?(Prism::IntegerNode) || n.name == :<< && callable?(n.receiver))
       return converted(n, as) if %i[curry to_proc].include?(n.name) && n.receiver
@@ -328,6 +332,7 @@ module SourceRewrite
       return if c.is_a?(Prism::CallNode) && CALLS.include?(c.name) && @edits[c]
 
       own = c.is_a?(Prism::SuperNode) || !core?(c)
+      @used[BLOCK] = true if own && !e.is_a?(Prism::SymbolNode) && !seen_block?(e)
       return @edits[c.block] = -> { "&#{passed_text(e)}" } if own
       return if e.is_a?(Prism::SymbolNode)
       return @edits[c] = -> { passed_text(e) } if %i[proc].include?(c.name) && c.receiver.nil?
@@ -402,7 +407,7 @@ module SourceRewrite
     def other_calls?
       return @other_calls unless @other_calls.nil?
 
-      @other_calls = @defs.key?(:call) || code.match?(/\b(?:method|public_method|singleton_method)\b|:call\b|["']call["']/n)
+      @other_calls = @defs.key?(:call) || @defs.key?(:yield) || code.match?(/\b(?:method|public_method|singleton_method)\b|:call\b|["']call["']/n)
     end
 
     def packed_text(s, blocks, mode)

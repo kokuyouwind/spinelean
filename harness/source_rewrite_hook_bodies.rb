@@ -74,6 +74,11 @@ module SourceRewrite
       raise GiveUp if native?(d, base)
 
       raise GiveUp if descendants(d.body).any? { |n| n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::YieldNode) || n.is_a?(Prism::ClassVariableReadNode) || n.is_a?(Prism::ClassVariableWriteNode) || (n.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && n.name == base) }
+      # 文字列の中でも include や継承をしているかもしれない
+      raise GiveUp if named_in_text?(@root, [m.constant_path.slice.split("::").last])
+      locals = descendants(d).select { |n| n.class.name.include?("::LocalVariable") && home(n).equal?(d) }.map(&:name).uniq
+      raise GiveUp if named_in_text?(d.body, locals)
+
       sites = d.name == :inherited ? subclasses(m) : mixes(m, d)
       spliced = sites.map { |s| [s, body_text(d, base, m, s)] }
       out = @src.dup
@@ -240,6 +245,9 @@ module SourceRewrite
       @edits = {}.compare_by_identity
       target = d.name == :inherited ? s : (s.receiver.is_a?(Prism::ConstantReadNode) ? nil : @parent[@parent[s]])
       k = target ? target.constant_path.slice.split("::").last : s.receiver.name.to_s
+      # 中のブロックだけの変数が、置く先のクラスの本体の変数と重なると、同じ変数になる
+      raise GiveUp if target&.locals&.intersect?(descendants(d.body).grep(Prism::BlockNode).flat_map(&:locals))
+
       mark = temp
       supers = 0
       stmts = d.body.body
@@ -258,8 +266,11 @@ module SourceRewrite
           to = resolved(name, n)
           at = target ? resolved(name, target.body || target) : name.delete_prefix("::")
           at = resolved(name, s) unless d.name == :inherited || target.nil?
-          @edits[n] = -> { "::#{to}" } if to != at
-          @edits[n] = -> { to } if to != at && !to.start_with?("::")
+          first = to.split("::").first
+          shadowed = spaces_by_path.any? { |q| q.end_with?("::#{first}") }
+          raise GiveUp if shadowed && to == first && m.body && descendants(m.body).any? { |c| c.is_a?(Prism::CallNode) && %i[include prepend].include?(c.name) && @parent[@parent[c]].equal?(m) }
+          # 同じ名前の定数が、クラスの中や上のクラスにもあるかもしれない
+          @edits[n] = -> { shadowed ? "::#{to}" : to } if to != at || (shadowed && to == first)
         when Prism::ConstantWriteNode then raise GiveUp unless defined_inside?(n, d)
         when Prism::SelfNode then @edits[n] = -> { full(m) } if module_self?(n, d)
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableTargetNode

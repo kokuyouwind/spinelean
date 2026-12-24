@@ -83,6 +83,12 @@ module SourceRewrite
     def scoped_constant?(k)
       @nodes.any? { |n| (n.is_a?(Prism::ConstantWriteNode) || space?(n)) && n.name == k && !top_write?(n) } || code.match?(/\bconst_set\b/n)
     end
+
+    # node の中の、文字列のまま残る本体に、names のどれかが出てくるか。変数の名前を替えると、文字列の中の名前と合わなくなる
+    def named_in_text?(node, names)
+      texts = descendants(node).select { |x| x.is_a?(Prism::CallNode) && (NAMES + %i[eval instance_eval]).include?(x.name) && x.arguments }.flat_map { |x| descendants(x.arguments).grep(Prism::StringNode).map(&:unescaped) }
+      texts.any? { |t| names.any? { |v| t.match?(/(?<!\w)#{Regexp.escape(v.to_s)}(?!\w)/) } }
+    end
   end
 
   #   class_eval "def f = 1"                       class_eval do; def f = 1; end
@@ -92,6 +98,13 @@ module SourceRewrite
   #   RUBY
   class EvalTextPass < Pass
     include EvalBodies
+
+    # `remove_method "x"` の例外の name は、文面のどこかに `x` という名前があるかで、String か Symbol になる
+    def run
+      return @src.dup.force_encoding(@enc) if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) && n.arguments&.arguments&.any?(Prism::StringNode) }
+
+      super
+    end
 
     private
 
@@ -156,11 +169,13 @@ module SourceRewrite
     def plain(n, t, first)
       names = visible(n)
       body = read(t.unescaped, names, first)
+      # 文字列からは、後で代入する変数も見える
+      raise GiveUp unless body[:used].all? { |v| introduced?(v, n) }
       raise GiveUp if body[:text].empty?
 
       if (r = n.receiver) && constant_name?(r) && statement_at_top?(n)
         kind = r.is_a?(Prism::ConstantReadNode) ? kind_of(r.name) : path_kind(r)
-        raise GiveUp if kind.nil? || body[:outer]
+        raise GiveUp if kind.nil? || body[:used].any?
 
         return swap(n, t, "#{kind} #{r.slice}; #{body[:text]}; end")
       end
@@ -189,7 +204,11 @@ module SourceRewrite
       end
     end
 
-    # 文字列を読む。outer は、まわりの変数を使うか
+    def introduced?(name, n)
+      @nodes.any? { |x| x.location.start_offset < n.location.start_offset && x.respond_to?(:name) && x.name == name && (x.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) || x.class.name.include?("Parameter")) }
+    end
+
+    # 文字列を読む。used は、使うまわりの変数
     def read(source, names, first)
       raise GiveUp if source.include?("__FILE__") || source.include?("__END__") || source.match?(/^=begin/)
 
@@ -206,7 +225,7 @@ module SourceRewrite
         when Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode, Prism::ConstantTargetNode then x
         end
       end
-      { text: one_line(out.force_encoding(@enc)).sub(/[;\s]+\z/n, ""), constants: consts, outer: all.any? { |x| x.class.name.include?("::LocalVariable") && names.include?(x.name) } }
+      { text: one_line(out.force_encoding(@enc)).sub(/[;\s]+\z/n, ""), constants: consts, used: all.filter_map { |x| x.name if x.class.name.include?("::LocalVariable") && names.include?(x.name) }.uniq }
     end
 
     def top_jump?(x, root)
@@ -244,13 +263,31 @@ module SourceRewrite
 
     # クラスの関数の中の `class_eval do … end` で、メソッドや定数を作らず、self が同じもの
     def within(n, b)
-      raise GiveUp if frame(n).is_a?(Prism::ProgramNode)
+      raise GiveUp unless class_self?(n)
       raise GiveUp if descendants(b).any? { |x| x.is_a?(Prism::DefNode) || x.is_a?(Prism::SingletonClassNode) || x.is_a?(Prism::AliasMethodNode) || x.is_a?(Prism::UndefNode) || x.class.name.match?(/::(?:Constant|ClassVariable)\w*(?:Write|Target|Read)Node/) && !x.is_a?(Prism::ConstantReadNode) || (x.is_a?(Prism::CallNode) && self_call?(x) && MAKING.include?(x.name)) }
 
       setup = locals(n, b)
       raise GiveUp if b.body.nil?
 
       splice(n, "(" + fitted(n, b, setup.b, inner(b.body)) + ")")
+    end
+
+    # n の self が、いつもクラスかモジュールか。`class_eval` は、ほかのオブジェクトにはない
+    def class_self?(n)
+      d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
+      return false if !d.is_a?(Prism::DefNode) || (!frame(n).equal?(d) && code.match?(/\binstance_(?:exec|eval)\b|\bdefine_\w*method\b/n))
+      return d.receiver.is_a?(Prism::SelfNode) && space?(@parent[@parent[d]]) if d.receiver
+
+      up = @parent[@parent[d]]
+      return space?(@parent[@parent[up]]) if up.is_a?(Prism::SingletonClassNode)
+
+      # クラスが extend するだけのモジュール
+      up.is_a?(Prism::ModuleNode) && @nodes.all? do |x|
+        next true unless x.is_a?(Prism::ConstantReadNode) && x.name == up.name && !(space?(@parent[x]) && @parent[x].constant_path.equal?(x))
+
+        c = @parent[@parent[x]]
+        c.is_a?(Prism::CallNode) && c.name == :extend && (c.receiver ? c.receiver.is_a?(Prism::ConstantReadNode) && !kind_of(c.receiver.name).nil? : space?(@parent[@parent[c]]))
+      end
     end
 
     # 見え方や、書いた場所のクラスで決まるもの
@@ -325,6 +362,8 @@ module SourceRewrite
       uses = descendants(b).select { |x| x.class.name.include?("::LocalVariable") && home(x).equal?(b) }
       raise GiveUp unless uses.all? { |x| x.respond_to?(:name) && !@parent[x].is_a?(Prism::ImplicitNode) && !enclosing(x, Prism::MatchWriteNode, Prism::CaseMatchNode, Prism::MatchRequiredNode, Prism::MatchPredicateNode) }
 
+      raise GiveUp if named_in_text?(b, b.locals)
+
       mark = temp
       uses.each { |x| @edits[x] = -> { "#{mark}_#{x.name}".b + render(x.location.start_offset + x.name.to_s.bytesize, x.location.end_offset, x.compact_child_nodes) } }
       sets = b.locals.reject { want.include?(_1) }.map { |v| "#{mark}_#{v} = nil; " }
@@ -358,7 +397,9 @@ module SourceRewrite
       raise GiveUp unless kind
 
       constants(n, b, r)
-      captured(b)
+      # 渡す値は、クラスの本体の中で読むことになる
+      raise GiveUp if arguments(n).any? { |a| descendants(a).any? { |x| x.is_a?(Prism::SelfNode) || x.class.name.include?("::InstanceVariable") || (x.is_a?(Prism::CallNode) && x.receiver.nil?) || (x.is_a?(Prism::ConstantReadNode) && scoped_constant?(x.name)) } }
+      captured(n)
       setup = locals(n, b)
       stmts = b.body&.body || []
       body = b.body ? inner(b.body) : "".b
@@ -408,14 +449,16 @@ module SourceRewrite
         when Prism::ConstantReadNode
           next if enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.then { |c| c.location.start_offset > b.location.start_offset }
 
+          # ない定数は、例外の文に、探したクラスの名前が入る
+          raise GiveUp unless Object.const_defined?(x.name) || @nodes.any? { |w| w.respond_to?(:name) && w.name == x.name && (w.is_a?(Prism::ConstantWriteNode) || space?(w)) }
           raise GiveUp if scoped_constant?(x.name) || (r.is_a?(Prism::ConstantReadNode) && spaces[r.name].nil? && Object.const_defined?(r.name) && r.name != :Object && Object.const_get(r.name).const_defined?(x.name, false))
         end
       end
     end
 
     # ブロックが使うトップレベルの変数を、グローバル変数にする
-    def captured(b)
-      names = descendants(b).select { |x| x.class.name.include?("::LocalVariable") && home(x).equal?(@root) }.map(&:name).uniq
+    def captured(n)
+      names = descendants(n).select { |x| x.class.name.include?("::LocalVariable") && home(x).equal?(@root) }.map(&:name).uniq
       return if names.empty?
 
       uses = @nodes.select { |x| x.class.name.include?("::LocalVariable") && x.respond_to?(:name) && names.include?(x.name) && home(x).equal?(@root) }
