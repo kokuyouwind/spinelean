@@ -45,6 +45,7 @@ class HelperProgram
   PLACES = ["xs[0]", "xs[i]", "xs[note(1)]", "h[:a]", "h[note(:q)]", "pt.x", "pt.y", "a", "b", "i", "$g", "(a, b)", "(xs[1], c)", "d[:k]", "e[i]", "(a, *b)"].freeze
   RIGHTS = ["1, 2", "xs[1], xs[0]", "[1, 2, 3]", "note([5, 6])", "ys", "nil", "7", "i, i + 1", "*xs", "*xs, 9", "pt.show", "[[1, 2], 3]", "[1, 2], [3, 4]", "h[:a], xs[i]"].freeze
   BLOCKS = ["{ |k| note(k) }", "{ 0 }", "{ |k| [k, i] }", "{ |k| next 5 if k; 6 }", "{ |k| break 8 }"].freeze
+  PROCS = ["proc { |t, k| t[k] = note(k) }", "->(t, k) { [t.size, k] }", "->(t, k) { next 7 if k; 8 }", "proc { 9 }", "nil", "->(k) { k }", "5", "->(*a) { a.size }", "d.default_proc", "Proc.new { |t, k| i }"].freeze
   MERGES = ["{ |k, a, b| [k, a, b] }", "{ |k, a, b| b }", "{ |k, a, b| note(k); a }", "{ |k, a, b| next 1 }", "{ |k, a, b| break k }"].freeze
   PATTERNS = ["Integer", "String", "nil", "Pt", "Float", "Comparable", "true", "xs", "i", "/s/", "1..3", ":a", "Array, Hash", "\"s\"", "note(1)", "Object"].freeze
 
@@ -60,7 +61,7 @@ class HelperProgram
   def pick(list) = list[@rng.rand(list.size)]
 
   def call
-    case @rng.rand(16)
+    case @rng.rand(18)
     when 0 then "p((#{pick(["h", "xs", "d", "nil", "note(h)"])}.fetch(#{pick(KEYS)}) #{pick(BLOCKS)}))"
     when 1 then "p((#{pick(["h", "d", "note(h)", "{ a: 0 }"])}.#{pick(%w[merge merge! update])}(#{Array.new(1 + @rng.rand(2)) { pick(HASHES) }.join(", ")}) #{pick(MERGES)}))"
     when 2 then "p #{pick(FLOATS)}.round(#{pick(["half: :even", "half: :down", "half: :up", "half: nil", "0, half: :even", "1, half: :up"])})"
@@ -76,6 +77,7 @@ class HelperProgram
     when 10 then "p((#{pick(%w[d e])}[#{pick(KEYS)}] #{pick(["", "", "+= [1]", "||= 4", "&&= note(3)", "<< 2"])}))"
     when 11 then "p pt.public_send(#{pick([":add, 2, 3", "\"show\"", ":x", "note(:add), xs.size, 1", "[:x, :y][0]", ":show, 1"])})"
     when 12 then "p pt.method(:#{pick(["add).call(2, 3)", "add).call(1)", "show).call", "add).call(note(1), xs.pop)", "x).call"])}"
+    when 15, 16 then "p((#{pick(%w[h d e])}.#{pick(["default_proc = #{pick(PROCS)}", "default = #{pick(["5", "nil", "note(6)"])}"])}).class); p #{pick(%w[h d e])}[#{pick(KEYS)}], h.default, d.default, #{pick(%w[h d e])}.default(#{pick(KEYS)}), h.default_proc.class, e.default_proc.nil?"
     when 13, 14 then "p((case #{pick(VALUES)} #{Array.new(1 + @rng.rand(3)) { |k| "when #{pick(PATTERNS)} then #{pick([k.to_s, "note(#{k})"])} " }.join}#{"else :no " if @rng.rand < 0.7}end))"
     else pick(["xs.push(note(1), k: 2, l: xs.size)", "p [1, 2].product([3, 4]) { |a, b| p [a, b] }", "p \"ab\".match(/(?<q>a)/).named_captures(symbolize_names: true)", "p String.new(\"q\", capacity: 5)", "fail \"stop\"", "fail TypeError, note(\"t\")", "$stdout.puts xs, note(1)", "$stdout.print 1, 2"])
     end

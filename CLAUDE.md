@@ -90,7 +90,6 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
 │   ├── splat_check.rb       # 上の書き換えで渡る値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の splat-check）
 │   ├── helper_check.rb      # 上の2つの書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の helper-check）
-│   ├── fill_check.rb        # 変換と deconstruct_keys の定義を足す書き換え（source_rewrite_fill.rb）で値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の fill-check）
 │   ├── body_check.rb        # モジュールの本体の文で動く順と見えるメソッドが変わらないかの、ランダムな差分テスト（CRuby と意味論。make check の body-check）
 │   ├── builtin_keyword_check.rb # 組み込みのメソッドのキーワード引数の書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の builtin-keyword-check）
 │   ├── proc_check.rb        # 上の書き換えで引数の受け取り方・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の proc-check）
