@@ -487,7 +487,7 @@ module SourceRewrite
       by_name = lambda do |more|
         case name
         when "[]" then block ? raise(GiveUp) : "#{r}[#{[*plain, *more].join(", ")}]"
-        when "===" then "#{r} === #{plain[0]}"
+        when "===" then plain.size == 1 && s.n && more.empty? && block.nil? ? "#{r} === #{plain[0]}" : "#{r}.===(#{[*plain, *more, *("&#{block}" if block)].join(", ")})"
         else "#{r}.#{name}(#{[*plain, *more, *("&#{block}" if block)].join(", ")})"
         end
       end

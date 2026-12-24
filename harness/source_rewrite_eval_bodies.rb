@@ -16,12 +16,20 @@ module SourceRewrite
     # クラスの本体で、self の `instance_variable_set(:@x, v)` を `@x = v` にした文面。ほかは nil
     def own_ivar(n)
       as = arguments(n)
+      return nil if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
       return nil unless as[0].is_a?(Prism::SymbolNode) && as[0].unescaped.match?(/\A@[A-Za-z_]\w*\z/) && n.block.nil? && as.none? { |a| a.is_a?(Prism::SplatNode) }
 
       case [n.name, as.size]
       when [:instance_variable_set, 2] then "(#{as[0].unescaped} = #{text(as[1])})"
       when [:instance_variable_get, 1] then as[0].unescaped
       end
+    end
+
+    # n より前に定義したクラスの種類。後で定義するクラスなら、n は NameError になる
+    def defined_kind(r, n)
+      raise GiveUp if spaces[r.name] && spaces[r.name][0].location.start_offset > n.location.start_offset
+
+      kind_of(r.name)
     end
 
     # 1つ直すごとに読み直す。直せない形が残っても、直したところまでは使う
@@ -174,7 +182,7 @@ module SourceRewrite
       raise GiveUp if body[:text].empty?
 
       if (r = n.receiver) && constant_name?(r) && statement_at_top?(n)
-        kind = r.is_a?(Prism::ConstantReadNode) ? kind_of(r.name) : path_kind(r)
+        kind = r.is_a?(Prism::ConstantReadNode) ? defined_kind(r, n) : path_kind(r)
         raise GiveUp if kind.nil? || body[:used].any?
 
         return swap(n, t, "#{kind} #{r.slice}; #{body[:text]}; end")
@@ -321,9 +329,21 @@ module SourceRewrite
       raise GiveUp if [outer, *inner.map(&:name)].include?(:module_function)
 
       body = b.body ? inner(b.body) : "".b
+      restored = outer != :public || inner.any? { _1.name != :public }
+      # 見え方を戻す文が最後に来ると、クラスの本体の値が変わる
+      raise GiveUp if restored && @parent[n].body.last.equal?(n) && space?(own) && value_used?(own)
+
       body = "public; ".b + body if outer != :public
-      body += "; #{outer}" if outer != :public || inner.any? { _1.name != :public }
+      body += "; #{outer}" if restored
       splice(n, fitted(n, b, "#{setup}".b, body.empty? ? "nil".b : body))
+    end
+
+    # クラスの本体の値が使われうるか
+    def value_used?(k)
+      up = @parent[k]
+      return true unless up.is_a?(Prism::StatementsNode)
+
+      up.body.last.equal?(k) && !@parent[up].is_a?(Prism::ProgramNode) && (!space?(@parent[up]) || value_used?(@parent[up]))
     end
 
     # ブロックの値が使われないか
@@ -389,8 +409,7 @@ module SourceRewrite
       raise GiveUp unless @parent[@parent[top]].is_a?(Prism::ProgramNode) && (top.equal?(n) || first?(n, top))
 
       kind = if r.is_a?(Prism::ConstantReadNode)
-               raise GiveUp if spaces[r.name] && spaces[r.name][0].location.start_offset > n.location.start_offset
-               kind_of(r.name)
+               defined_kind(r, n)
              else
                @nodes.find { |x| space?(x) && x.constant_path.slice == r.slice && x.location.end_offset <= n.location.start_offset }.then { |x| x && (x.is_a?(Prism::ClassNode) ? "class" : "module") }
              end
@@ -428,7 +447,7 @@ module SourceRewrite
         ok = case up
              when Prism::LocalVariableWriteNode, Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode, Prism::ParenthesesNode, Prism::StatementsNode, Prism::InstanceVariableWriteNode then !up.is_a?(Prism::StatementsNode) || up.body.size == 1
              when Prism::CallNode then up.receiver.equal?(n) || false
-             when Prism::ArgumentsNode then @parent[up].is_a?(Prism::CallNode) && @parent[up].block.nil? && [@parent[up].receiver, *up.arguments.take_while { !_1.equal?(n) }].compact.all? { |e| constant?(e) || e.is_a?(Prism::GlobalVariableReadNode) }
+             when Prism::ArgumentsNode then @parent[up].is_a?(Prism::CallNode) && @parent[up].block.nil? && [@parent[up].receiver, *up.arguments.take_while { !_1.equal?(n) }].compact.all? { |e| constant?(e) || steady_global?(e, n) }
              else false
              end
         raise GiveUp unless ok
@@ -437,6 +456,15 @@ module SourceRewrite
       end
       true
     end
+
+    # n の中でも、メソッドやブロックの中でも書き換えないグローバル変数か
+    def steady_global?(e, n)
+      e.is_a?(Prism::GlobalVariableReadNode) && e.name.match?(/\A\$[A-Za-z]\w+\z/) && @nodes.none? do |w|
+        w.class.name.match?(/::GlobalVariable\w*(?:Write|Target)Node\z/) && w.name == e.name && (enclosing(w, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) || inside?(w, n))
+      end
+    end
+
+    def inside?(w, n) = w.location.start_offset >= n.location.start_offset && w.location.end_offset <= n.location.end_offset
 
     # ブロックの中の定数は、ブロックを書いたところ（トップレベル）のもの
     def constants(_n, b, r)

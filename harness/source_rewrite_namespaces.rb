@@ -71,7 +71,7 @@ module SourceRewrite
           class_value(n)
         elsif rescue_variable?(n)
           # 例外そのものを文字列にするところ
-          raise GiveUp if texted?(n) && own.include?(:to_s)
+          raise GiveUp if texted?(n) && (own.include?(:to_s) || !built_in_text?(n))
           message(n, n) if texted?(n)
         end
       end
@@ -137,6 +137,8 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       return if as.empty? || as.all? { plain?(_1) }
 
+      # 書き換えた後は puts を呼ぶ
+      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :puts }
       raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
 
       par = @parent[@parent[n]]
@@ -197,12 +199,19 @@ module SourceRewrite
       par
     end
 
+    # 文字列にするのが、式展開か、組み込みの puts・print か
+    def built_in_text?(n)
+      return true unless (par = holder(n)).is_a?(Prism::ArgumentsNode)
+
+      @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == @parent[par].name }
+    end
+
     def texted_call?(c) = c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print].include?(c.name)
 
     # クラスの値が、名前を見せないところか、名前に戻せるところで使われているか
     def class_value(n)
       par = holder(n)
-      return shown(n, "#{text_once(n)}.to_s") if texted?(n)
+      return shown(n, "#{text_once(n)}.to_s") if texted?(n) && built_in_text?(n)
 
       case par
       when Prism::ClassNode, Prism::ModuleNode, Prism::RescueNode, Prism::WhenNode, Prism::ConstantPathNode, Prism::InNode, Prism::HashPatternNode, Prism::ArrayPatternNode,
