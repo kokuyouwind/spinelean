@@ -143,7 +143,7 @@ module SourceRewrite
 
     # 文面の `a <=> b` は、呼び分ける関数が、足した定義か __sr_core_compare を呼ぶ
     def compare_calls
-      raise GiveUp if @stage.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :<=> } || code.match?(/\b(?:Struct|Data|Set|Time|to_str|to_ary|coerce(?! must))\b/n)
+      raise GiveUp if @stage.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :<=> } || code.match?(/\b(?:Struct|Data|Set|Time|to_str|to_ary|def\s+coerce)\b/n)
     end
 
     # 文字列にするところ。String はそのまま使い、to_s を呼ばない

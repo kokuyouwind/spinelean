@@ -462,7 +462,7 @@ module SourceRewrite
       owner = k.instance_method(m.name).owner if k.method_defined?(m.name)
       up = k.ancestors.drop_while { !_1.equal?(k) }.drop(1).lazy.filter_map { |a| @groups[m.name].find { |o| core(o.klass).equal?(a) } }.first
       raise GiveUp if owner.equal?(k) || (owner.nil? && up.nil?) || (up && owner && !(core(up.klass) <= owner))
-      raise GiveUp if heredocs_in?(x)
+      raise GiveUp if heredocs_in?(x) || (up && called_until?(m, top_index(up.open)))
       # ブロックを書かない super には、受け取ったブロックがそのまま渡る
       given = x.block || (m.params&.block&.name && "&#{m.params.block.name}")
       if given.nil? && blocks_given?(m.name)
@@ -480,6 +480,15 @@ module SourceRewrite
         body = " #{text(given)}" if given.is_a?(Prism::BlockNode)
         up ? invoke(up, SELF, args, body) : native(SELF, m.name, args, body)
       end
+    end
+
+    # m（別名でも）が、last 番目の文より前に呼ばれうるか。super の先を last 番目の文で足すなら、その前の呼び出しは、別のメソッドに行く
+    def called_until?(m, last)
+      from = top_index(m.open)
+      return false if last <= from
+
+      names = @methods.select { _1.node.equal?(m.node) }.map(&:name)
+      names.any? { |k| called_before(last).include?(k) } || loud_before(last).any? { |i| i > from && direct_nodes(i).any? { |n| (called_names(n) & names).any? } }
     end
 
     # name の呼び出しに、ブロックを渡すものがあるか

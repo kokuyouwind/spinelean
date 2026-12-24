@@ -40,7 +40,9 @@ module SourceRewrite
         added[c] = [call, n.name]
       end
       defs.each { |d| at = d.name_loc; @edits[d] = -> { "#{render(d.location.start_offset, at.start_offset, [])}#{name(module_of(d).name)}#{render(at.end_offset, d.location.end_offset, d.compact_child_nodes)}".b } }
-      added.each { |c, (call, m)| @edits[call] = -> { "#{inner(call)}; def inspect = #{name(m)}" } unless own?(c) }
+      # 自分の inspect の super は、モジュールの inspect を呼ぶ
+      raise GiveUp if added.any? { |c, _| own?(c) && descendants(c).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
+      added.each { |c, (call, m)| @edits[call] = -> { "#{inner(call)}; def inspect = #{name(m)}" } unless own?(c) || above(c).any? { |k| added.key?(k) && added[k][1] == m } }
     rescue GiveUp
       @edits.clear
     end
@@ -53,6 +55,12 @@ module SourceRewrite
       raise GiveUp unless ok && d.receiver.nil? && d.parameters.nil? && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
 
       m
+    end
+
+    # c が継承するこのファイルのクラス。上のクラスがもう include したモジュールの include は、何もしない
+    def above(c)
+      ups = @nodes.select { |k| k.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && k.name == c.superclass.name && !k.equal?(c) }
+      ups + ups.flat_map { above(_1) }
     end
 
     # 自分の inspect を持つクラス（開き直したものも見る）

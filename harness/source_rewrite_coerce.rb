@@ -16,7 +16,7 @@ module SourceRewrite
     NUM = "#{PREFIX}num"
     # 演算子 => 関数の名前の終わり・左辺がそのクラスなら coerce を呼ぶ、数のクラス
     REAL = %w[Integer Float Rational].freeze
-    OPERATORS = { :+ => "plus", :- => "minus", :* => "times", :/ => "divide", :% => "modulo", :** => "power" }.to_h { |op, n| [op, [n, REAL + %w[Complex]]] }
+    OPERATORS = { :+ => "plus", :- => "minus", :* => "times", :/ => "divide", :% => "modulo", :** => "power" }.to_h { |op, n| [op, [n, op == :% ? REAL : REAL + %w[Complex]]] }
                 .merge({ :& => "and", :| => "or", :^ => "xor" }.to_h { |op, n| [op, [n, %w[Integer]]] })
                 .merge({ :< => "lt", :<= => "le", :> => "gt", :>= => "ge", :<=> => "cmp" }.to_h { |op, n| [op, [n, REAL]] }).freeze
     # 中で coerce を呼びうるが、書き出していないもの
@@ -24,7 +24,7 @@ module SourceRewrite
                 bsearch bsearch_index upto downto polar rect rectangular gcd lcm gcdlcm ceildiv].freeze
     # 上のうち、引数が coerce を持つ値でなければ呼ばないもの
     BY_ARGUMENT = %i[divmod div modulo remainder fdiv quo pow step clamp between? cover? include? member? === upto downto gcd lcm gcdlcm].freeze
-    REFLECTION = /\b(?:method_missing|respond_to_missing\?|instance_methods?|public_methods?|method_defined\?|methods|define_method|undef|undef_method|remove_method|prepend|refine|
+    REFLECTION = /\b(?:method_missing|def\s+self\.(?:to_s|name|inspect)|respond_to_missing\?|instance_methods?|public_methods?|method_defined\?|methods|define_method|undef|undef_method|remove_method|prepend|refine|
                        instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|public_send|__send__|send|alias|alias_method|Numeric)(?!\w)/xn
     # coerce を持つ値にならない呼び出し
     PLAIN = %i[to_i to_f to_r to_s to_sym size length count abs ord hash object_id inspect name nil? empty? chars bytes].freeze
@@ -142,8 +142,18 @@ module SourceRewrite
              "def #{NUM}_pair(a, r); p = a.#{NAME}(r); p.is_a?(Array) && p.size == 2 ? p : raise(TypeError, \"coerce must return [x, y]\"); end"]
       out << "def #{NUM}_try(a, r); p = a.#{NAME}(r); return p if p.nil?; p.is_a?(Array) && p.size == 2 ? p : raise(TypeError, \"coerce must return [x, y]\"); end" if @used.keys.any? { %i[< <= > >= <=>].include?(_1) }
       out << "def #{NUM}_coerce(r, a) = r.respond_to?(:#{NAME}) ? r.#{NAME}(a) : r.coerce(a)" if @explicit
+      use(:<=>) if @used.keys.any? { %i[< <= > >=].include?(_1) }
       @used.each_key { |op| out << helper(op) }
       out.map { "#{_1}; " }.join
+    end
+
+    # op を持つ値のクラス。このファイルのクラスは、関数を呼ぶ前にどれも定義してあること
+    def bit_owners(op)
+      own = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == op && n.receiver.nil? }.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::DefNode) }
+      own.each { |c| raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode) && defines_only?(c) }
+      raise GiveUp if code.match?(/\b(?:private|protected|Set)\b/n)
+
+      own.map(&:name).uniq + %w[Integer Array NilClass TrueClass FalseClass]
     end
 
     def helper(op)
@@ -156,8 +166,13 @@ module SourceRewrite
       body = case op
              when :<=> then "p = #{NUM}_try(a, r); p.nil? ? nil : #{again}"
              when :<, :<=, :>, :>=
-               "p = #{NUM}_try(a, r); raise ArgumentError, \"comparison of \#{r.class} with \#{a.class} failed\" if p.nil?; " \
-               "v = #{again}; v.nil? ? #{PREFIX}out_of_model(\"a comparison that returns nil\") : v"
+               # Rational の比較は Comparable のもので、`<=>` を呼ぶ
+               "return (c = #{helper_name(:<=>)}(r, a)).nil? ? raise(ArgumentError, \"comparison of Rational with \#{a.class} failed\") : c #{op} 0 if r.is_a?(Rational); " \
+               "p = #{NUM}_try(a, r); v = p.nil? ? nil : #{again}; v.nil? ? raise(ArgumentError, \"comparison of \#{r.class} with \#{a.class} failed\") : v"
+             # 変換した左辺が op を持たなければ TypeError
+             when :&, :|, :^ then "p = #{NUM}_pair(a, r); #{bit_owners(op).map { "p[0].is_a?(#{_1})" }.join(" || ")} ? #{again} : raise(TypeError, \"\#{a.class} can't be coerced into \#{r.class}\")"
+             # Rational の `%` は Numeric のもので、`-`・`*`・`div` を順に呼ぶ
+             when :% then "return #{PREFIX}out_of_model(\"Rational#% with coerce\") if r.is_a?(Rational); p = #{NUM}_pair(a, r); #{again}"
              else "p = #{NUM}_pair(a, r); #{again}"
              end
       "def #{name}(r, a); #{test}; #{body}; end"

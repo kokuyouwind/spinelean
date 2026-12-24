@@ -10,7 +10,7 @@ module SourceRewrite
     include Prelude
 
     NAME = "#{PREFIX}to_proc"
-    REFLECTION = /\b(?:method_missing|respond_to_missing\?|instance_methods?|public_methods?|method_defined\?|methods|define_method|undef|undef_method|remove_method|prepend|refine|
+    REFLECTION = /\b(?:method_missing|def\s+self\.(?:to_s|name|inspect)|respond_to_missing\?|instance_methods?|public_methods?|method_defined\?|methods|define_method|undef|undef_method|remove_method|prepend|refine|
                        instance_eval|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|alias_method)(?!\w)/xn
     # 足す関数が呼ぶメソッド
     CALLED = %i[nil? is_a? respond_to? raise class].freeze
@@ -73,7 +73,10 @@ edit(n) { "#{PREFIX}proc_of(#{n.receiver ? text(n.receiver) : "self"})" }
 
     def helpers
       own = "!x.is_a?(Proc) && !x.is_a?(Method) && !x.is_a?(Symbol) && x.respond_to?(:#{NAME})"
-      "def #{PREFIX}block_of(x); return x if x.nil? || !(#{own}); f = x.#{NAME}; " \
+      # 組み込みのクラスに足した to_proc は、後で CorePass が呼ぶ
+      core = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_proc && (c = owner_class(d)) && CORE_NAMES.include?(c.name) }
+      error = "raise TypeError, \"no implicit conversion of \#{x == true || x == false ? x : x.class} into Proc\" unless x.is_a?(Proc) || x.is_a?(Method) || x.is_a?(Symbol) || x.is_a?(Hash) || x.respond_to?(:#{NAME}); " unless core
+      "def #{PREFIX}block_of(x); return x if x.nil?; #{error}return x unless #{own}; f = x.#{NAME}; " \
         "f.is_a?(Proc) ? f : raise(TypeError, \"can't convert \#{x.class} to Proc (\#{x.class}#to_proc gives \#{f.class})\"); end; " \
         "def #{PREFIX}proc_of(x) = #{own} ? x.#{NAME} : x.to_proc; "
     end
