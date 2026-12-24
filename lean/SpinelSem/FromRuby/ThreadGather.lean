@@ -119,7 +119,7 @@ def «__sr_thread_aset» : MethodDef where
 def «gather» : MethodDef where
   name := "gather"
   params := ["a", "b"]
-  body := (.seq (.assign "log" (.arr [])) (.seq (.assign "t" (.seq (.cassign "__sr_1" (.var "a")) (.new "Thread" [(.procLit false [] ["__sr_1"] (.send (.procLit false ["x"] [] (.arr [(.var "x"), (.sym "first")])) "call" [(.cvar "__sr_1")])), (.int 2)]))) (.seq (.assign "u" (.new "Thread" [(.procLit false [] [] (.raiseC "ArgumentError" (.str "late"))), (.int 2)])) (.seq (.assign "v" (.seq (.cassign "__sr_2" (.var "b")) (.new "Thread" [(.procLit false [] ["__sr_2"] (.send (.procLit false ["y"] [] (.var "y")) "call" [(.cvar "__sr_2")])), (.int 2)]))) (.seq (.call "__sr_still" [(.send (.var "log") "<<" [(.sym "started")])]) (.seq (.rescue (.send (.var "u") "value" []) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.call "__sr_still" [(.send (.var "log") "<<" [(.send (.var "e") "message" [])])])]) (.seq (.call "__sr_still" [(.send (.var "log") "<<" [(.send (.var "v") "value" [])])]) (.seq (.call "__sr_still" [(.send (.var "log") "<<" [(.call "__sr_thread_aref" [(.send (.var "t") "value" []), (.int 0)])])]) (.var "log")))))))))
+  body := (.seq (.assign "log" (.arr [])) (.seq (.assign "t" (.seq (.cassign "__sr_1" (.var "a")) (.new "Thread" [(.procLit false [] ["__sr_1"] (.send (.procLit false ["x"] [] (.arr [(.var "x"), (.sym "first")])) "call" [(.cvar "__sr_1")])), (.int 2)]))) (.seq (.assign "u" (.new "Thread" [(.procLit false [] [] (.raiseC "ArgumentError" (.str "late"))), (.int 2)])) (.seq (.assign "v" (.seq (.cassign "__sr_2" (.var "b")) (.new "Thread" [(.procLit false [] ["__sr_2"] (.send (.procLit false ["y"] [] (.var "y")) "call" [(.cvar "__sr_2")])), (.int 2)]))) (.seq (.send (.var "log") "<<" [(.sym "started")]) (.seq (.rescue (.send (.var "u") "value" []) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.send (.var "log") "<<" [(.send (.var "e") "message" [])])]) (.seq (.send (.var "log") "<<" [(.send (.var "v") "value" [])]) (.seq (.send (.var "log") "<<" [(.call "__sr_thread_aref" [(.send (.var "t") "value" []), (.int 0)])]) (.var "log")))))))))
 
 /-- `tests/programs/thread_gather.rb` のプログラム全体。 -/
 def program : Program := [
@@ -374,15 +374,15 @@ def «gather» (call : Callee) : RubyM Value := do
   let _ ← assign "t" (← (do let _ ← cassign "__sr_1" (← var "a"); newObj call "Thread" [← procM false [] ["__sr_1"] (.send (.procLit false ["x"] [] (.arr [(.var "x"), (.sym "first")])) "call" [(.cvar "__sr_1")]), ← lit 2]))
   let _ ← assign "u" (← newObj call "Thread" [← procM false [] [] (.raiseC "ArgumentError" (.str "late")), ← lit 2])
   let _ ← assign "v" (← (do let _ ← cassign "__sr_2" (← var "b"); newObj call "Thread" [← procM false [] ["__sr_2"] (.send (.procLit false ["y"] [] (.var "y")) "call" [(.cvar "__sr_2")]), ← lit 2]))
-  let _ ← call "__sr_still" [← dispatch call (← var "log") "<<" [← symLit "started"]]
+  let _ ← dispatch call (← var "log") "<<" [← symLit "started"]
   let _ ← rescueM (do
     dispatch call (← var "u") "value" []
   ) [{ classes := ["ArgumentError"], var := some (.var "e") }] [
     (do
-      call "__sr_still" [← dispatch call (← var "log") "<<" [← dispatch call (← var "e") "message" []]]
+      dispatch call (← var "log") "<<" [← dispatch call (← var "e") "message" []]
     )]
-  let _ ← call "__sr_still" [← dispatch call (← var "log") "<<" [← dispatch call (← var "v") "value" []]]
-  let _ ← call "__sr_still" [← dispatch call (← var "log") "<<" [← call "__sr_thread_aref" [← dispatch call (← var "t") "value" [], ← lit 0]]]
+  let _ ← dispatch call (← var "log") "<<" [← dispatch call (← var "v") "value" []]
+  let _ ← dispatch call (← var "log") "<<" [← call "__sr_thread_aref" [← dispatch call (← var "t") "value" [], ← lit 0]]
   var "log"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
