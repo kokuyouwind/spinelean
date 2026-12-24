@@ -60,3 +60,14 @@ xs.first(i)                (t = xs; u = i; u = __sr_cv_first_1_0(t, u); t.first(
 
 - `to_ary` を配列の比較や `flat_map` の中で呼ぶもの、`pack`・`bytesplice` の引数、Range の端の変換
 - ブロックなしの `cycle(n)` など、後から変換するもの
+
+## ほかの書き換えと重ねて見つかった誤り
+
+2本のプログラムをつなげたものと、手で書いた短いプログラムで見つけた。`harness/rewrite_mix_check.rb` の FIXED に、もとになった形がある。
+
+- `byteslice` に Range を渡すと TypeError になっていた。`[]` などと同じように、Range も受け取る
+- 端が `to_int` を持つ値の Range（docs/decisions/2026-12-25-range-values.md の代わりのクラス）を添字にすると TypeError になっていた。端を左から変換して、
+  組み込みの Range にする。CRuby は長さを変換より前に読むので、変換が受け手の長さを変えたら対象外で止める
+- `raise(TypeError, "… #{x} …")` の文面を、変換を持つ値かどうか調べていた。式を埋めた文字列はいつも String なので調べない
+- `Hash.new(capacity: "x")` は、initialize を置き換えた Hash でも TypeError になる（docs/decisions/2026-12-25-core-initialize.md）
+- 代わりの Range や Time を入れた文面が読めないか、意味論が受け付けない名前を残すときは、その段だけを外して読み直す（`handed_program`）
