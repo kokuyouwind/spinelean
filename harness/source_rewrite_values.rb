@@ -13,8 +13,8 @@ module SourceRewrite
 
     NAME = "Object#{PREFIX}new"
     CLASS_OF = "#{PREFIX}object_class"
-    # 特異メソッドやメソッドの一覧を見せるもの、クラスの名前をほかの形で見せるもの
-    REFLECTION = /\b(?:define_singleton_method|singleton_method|class_exec|public_methods|source_location|undef|Marshal|super_method|Ractor|ObjectSpace|full_message|detailed_message|backtrace|subclasses)(?!\w)|class\s*<<\s*(?!self\b)/n
+    # 特異メソッドやメソッドの一覧を見せるもの、クラスの名前をほかの形で見せるもの（組み込みの private のメソッドの Method は、受け手のクラスの名前を見せる）
+    REFLECTION = /\bmethod\s*\(?\s*:(?:initialize|respond_to_missing)|\b(?:define_singleton_method|singleton_method|class_exec|public_methods|source_location|undef|Marshal|super_method|Ractor|ObjectSpace|full_message|detailed_message|backtrace|subclasses)(?!\w)|class\s*<<\s*(?!self\b)/n
     # 受け手（本体に書いたものは self）がこのファイルのクラスか `x.class` なら、Object.new の値とは関係のないもの
     OF_CLASS = %i[extend class_eval ancestors superclass instance_methods instance_method methods singleton_methods singleton_class prepend undef_method remove_method].freeze
     # 書き換えた文面が呼ぶメソッド

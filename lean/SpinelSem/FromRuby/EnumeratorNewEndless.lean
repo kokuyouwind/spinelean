@@ -6,32 +6,32 @@ namespace SpinelSem.FromRuby.EnumeratorNewEndless
 
 open SpinelSem
 
-/-- `class Enumerator__sr_2` の `def initialize(from, step)` -/
-def Enumerator__sr_2.«initialize» : MethodDef where
+/-- `class Enumerator__sr_1` の `def initialize(from, step)` -/
+def Enumerator__sr_1.«initialize» : MethodDef where
   name := "initialize"
   params := ["from", "step"]
   body := (.seq (.ivarSet "@from" (.var "from")) (.ivarSet "@step" (.var "step")))
 
-/-- `class Enumerator__sr_2` の `def each()` -/
-def Enumerator__sr_2.«each» : MethodDef where
+/-- `class Enumerator__sr_1` の `def each()` -/
+def Enumerator__sr_1.«each» : MethodDef where
   name := "each"
   params := []
   body := (.seq (.assign "from" (.ivar "@from")) (.seq (.assign "step" (.ivar "@step")) (.seq (.assign "x" (.var "from")) (.whileLoop (.bool true) (.seq (.yield [(.var "x")]) (.assign "x" (.binop .add (.var "x") (.var "step"))))))))
 
-/-- `class Enumerator__sr_2` -/
-def «Enumerator__sr_2» : ClassDef where
-  name := "Enumerator__sr_2"
-  members := [.defn Enumerator__sr_2.«initialize», .defn Enumerator__sr_2.«each»]
+/-- `class Enumerator__sr_1` -/
+def «Enumerator__sr_1» : ClassDef where
+  name := "Enumerator__sr_1"
+  members := [.defn Enumerator__sr_1.«initialize», .defn Enumerator__sr_1.«each»]
 
 /-- `def count_up(from, step, n)` -/
 def «count_up» : MethodDef where
   name := "count_up"
   params := ["from", "step", "n"]
-  body := (.seq (.assign "numbers" (.new "Enumerator" [(.new "Enumerator__sr_2" [(.var "from"), (.var "step")]), (.sym "each"), .nil])) (.send (.var "numbers") "first" [(.var "n")]))
+  body := (.seq (.assign "numbers" (.new "Enumerator" [(.new "Enumerator__sr_1" [(.var "from"), (.var "step")]), (.sym "each"), .nil])) (.send (.var "numbers") "first" [(.var "n")]))
 
 /-- `tests/programs/enumerator_new_endless.rb` のプログラム全体。 -/
 def program : Program := [
-  .classDef «Enumerator__sr_2»,
+  .classDef «Enumerator__sr_1»,
   .defn «count_up»,
   .expr (.pOut [(.call "count_up" [(.int 3), (.int 4), (.int 5)])]),
   .expr (.pOut [(.call "count_up" [(.int 0), (.int (-2)), (.int 3)])]),
@@ -46,18 +46,18 @@ namespace SpinelSem.FromRuby.EnumeratorNewEndless.Code
 open SpinelSem
 
 set_option linter.unusedVariables false in
-/-- `class Enumerator__sr_2` の `def initialize(from, step)` を翻訳した Lean のコード。 -/
-def Enumerator__sr_2.«initialize» (call : Callee) : RubyM Value := do
+/-- `class Enumerator__sr_1` の `def initialize(from, step)` を翻訳した Lean のコード。 -/
+def Enumerator__sr_1.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@from" (← var "from")
   ivarSet "@step" (← var "step")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem Enumerator__sr_2.«initialize_eq» (call : Callee) : denote call EnumeratorNewEndless.Enumerator__sr_2.«initialize».body = Enumerator__sr_2.«initialize» call := by
-  simp only [EnumeratorNewEndless.Enumerator__sr_2.«initialize», Enumerator__sr_2.«initialize», denote_unfold] <;> rfl
+theorem Enumerator__sr_1.«initialize_eq» (call : Callee) : denote call EnumeratorNewEndless.Enumerator__sr_1.«initialize».body = Enumerator__sr_1.«initialize» call := by
+  simp only [EnumeratorNewEndless.Enumerator__sr_1.«initialize», Enumerator__sr_1.«initialize», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
-/-- `class Enumerator__sr_2` の `def each()` を翻訳した Lean のコード。 -/
-def Enumerator__sr_2.«each» (call : Callee) : RubyM Value := do
+/-- `class Enumerator__sr_1` の `def each()` を翻訳した Lean のコード。 -/
+def Enumerator__sr_1.«each» (call : Callee) : RubyM Value := do
   let _ ← assign "from" (← ivar "@from")
   let _ ← assign "step" (← ivar "@step")
   let _ ← assign "x" (← var "from")
@@ -67,12 +67,12 @@ def Enumerator__sr_2.«each» (call : Callee) : RubyM Value := do
   )
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem Enumerator__sr_2.«each_eq» (call : Callee) : denote call EnumeratorNewEndless.Enumerator__sr_2.«each».body = Enumerator__sr_2.«each» call := by
-  simp only [EnumeratorNewEndless.Enumerator__sr_2.«each», Enumerator__sr_2.«each», denote_unfold] <;> rfl
+theorem Enumerator__sr_1.«each_eq» (call : Callee) : denote call EnumeratorNewEndless.Enumerator__sr_1.«each».body = Enumerator__sr_1.«each» call := by
+  simp only [EnumeratorNewEndless.Enumerator__sr_1.«each», Enumerator__sr_1.«each», denote_unfold] <;> rfl
 
 /-- `def count_up(from, step, n)` を翻訳した Lean のコード（引数はローカル変数 `from`, `step`, `n`）。 -/
 def «count_up» (call : Callee) : RubyM Value := do
-  let _ ← assign "numbers" (← newObj call "Enumerator" [← newObj call "Enumerator__sr_2" [← var "from", ← var "step"], ← symLit "each", .nil])
+  let _ ← assign "numbers" (← newObj call "Enumerator" [← newObj call "Enumerator__sr_1" [← var "from", ← var "step"], ← symLit "each", .nil])
   dispatch call (← var "numbers") "first" [← var "n"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
