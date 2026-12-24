@@ -719,7 +719,8 @@ module SourceRewrite
         "def #{CV}_digs(r, xs); xs.each_with_index { |x, i| return nil if r.nil?; return r.dig(*xs.drop(i)) unless r.is_a?(Array) || r.is_a?(Hash) || #{CV}_own(x); #{CV}_none(x) unless r.is_a?(Array) || r.is_a?(Hash); r = r.dig(#{CV}_dig_1_0(r, x)) }; r; end"
       in :ends
         int = need(:to_int)
-        "def #{CV}_ends(x); a = x.begin; a = #{int}(a) unless a.nil?; b = x.end; b = #{int}(b) unless b.nil?; x.exclude_end? ? (a...b) : (a..b); end"
+        "def #{CV}_ends(r, x); n = r.size; a = x.begin; a = #{int}(a) unless a.nil?; b = x.end; b = #{int}(b) unless b.nil?; " \
+          "#{out_of("a conversion that changes the size")} unless r.size == n; x.exclude_end? ? (a...b) : (a..b); end"
       in :copy then "def #{CV}_copy(r) = r.is_a?(Hash) ? r.merge({}) : r"
       in :copies then "def #{CV}_copies(r, xs) = r.is_a?(Hash) ? r.merge({}) : r"
       else nil
@@ -739,7 +740,7 @@ module SourceRewrite
 
     def ends
       @used[:ends] = true
-      "#{CV}_ends(x)"
+      "#{CV}_ends(r, x)"
     end
 
     def own_range? = code.include?("class #{RangeValuePass::NAME}")
@@ -764,7 +765,7 @@ module SourceRewrite
         body = "(was = \"\#{r}\"; v = (#{body}); r == was ? v : #{out_of("a conversion that changes the String")})" if k == :String && c != "-" && ConvertTable::BEFORE.include?(name)
         # 組み込みの値で、このクラスの引数の種類によらないもの
         body = "#{CV}_user(x) ? (#{body}) : x" if %w[x S m p w n o c b].include?(c) || (%w[i s h].include?(c) && (ConvertTable::LOOSE.include?(name) || k == :Regexp))
-        # 端がこのファイルのクラスの Range は、端を左から変換して、組み込みの Range にする
+        # 端がこのファイルのクラスの Range は、端を左から変換して、組み込みの Range にする。長さは変換より前に読まれる
         body = "x.is_a?(#{RangeValuePass::NAME}) ? #{ends} : (#{body})" if own_range? && c == "i" && ConvertTable::LOOSE.include?(name) && (name == :values_at || argc == (%i[[]= fill].include?(name) ? 2 : 1))
         body = "x.nil? ? raise(TypeError, \"no implicit conversion #{c == "i" ? "from nil to integer" : "of nil into String"}\") : (#{body})" if form.match?(/[<>]/) && %w[i s].include?(c) && !%i[match match? fill].include?(name)
         # `a[-9] = v` の範囲の誤りは、凍結より先
