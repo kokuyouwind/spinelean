@@ -870,9 +870,9 @@ chapters:
     en: >-
       Ruby that falls outside these forms is reported with its line number by `bin/spinelean check` (with a suggested rewrite
       when one is known). Notable gaps:
-      `require`, threads and fibers, and files and other I/O besides standard output. The
+      `require`, threads whose result may depend on the schedule, and files and other I/O besides standard output. The
       coverage page tracks the gaps one by one.
     ja: >-
       これらの形の外の Ruby は、`bin/spinelean check` が行番号つきで知らせます（書き換えの案があれば添える）。主な未対応は、
-      `require`・スレッドとファイバー・標準出力以外の入出力です。対応状況のページで1つずつ追っています。
+      `require`・切り替わる順で結果が変わりうるスレッド・標準出力以外の入出力です。対応状況のページで1つずつ追っています。
   sections: []

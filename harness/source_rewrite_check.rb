@@ -56,6 +56,14 @@ PATTERN_PRELUDE = <<~RUBY
     def singleton_method_added(m) = (singleton_class.alias_method(:===, m) if m == :__sr_case_eq)
   end
 RUBY
+# 代わりの Thread（harness/source_rewrite_threads.rb）は、本物を開き直すと new が本物のスレッドを作ろうとするので、本物を先に外す。
+# 文字列にするところは、意味論と同じように対象外で止める。例外の表示に手を加えるライブラリは本物の Thread を使うので、読み込まない
+THREAD_PRELUDE = <<~RUBY
+  Object.send(:remove_const, :Thread)
+  class Thread
+    def to_s = __sr_out_of_model("Thread#to_s")
+  end
+RUBY
 # 意味論の対象外の印を通ったら、rescue されないように、そこで終える
 MARK = "source-rewrite-check: out of model"
 
@@ -72,7 +80,8 @@ def preludes(dir, src)
   code = src.b
   return [] unless code.include?(SourceRewrite::PREFIX)
 
-  ["-r", INPUT_PRELUDE, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
+  thread = code.include?("class Thread; def __sr_library") ? ["--disable=did_you_mean,error_highlight,syntax_suggest", "-r", File.join(dir, "thread_prelude.rb")] : []
+  ["-r", INPUT_PRELUDE, *thread, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
 def run(dir, path, src)
@@ -121,6 +130,7 @@ end
 
 results = Dir.mktmpdir("source-rewrite") do |dir|
   File.write(File.join(dir, "pattern_prelude.rb"), PATTERN_PRELUDE)
+  File.write(File.join(dir, "thread_prelude.rb"), THREAD_PRELUDE)
   pipes = Array.new(opts[:jobs]) do |i|
     r, w = IO.pipe
     fork do

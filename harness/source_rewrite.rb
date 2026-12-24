@@ -1360,6 +1360,8 @@ require_relative "source_rewrite_slices"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
+require_relative "source_rewrite_thread_effects"
+require_relative "source_rewrite_threads"
 require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_to_proc"
 require_relative "source_rewrite_top_names"
@@ -1407,6 +1409,7 @@ module SourceRewrite
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
+    ThreadPass,          # 順によらない `Thread.new { … }`（source_rewrite_threads.rb）
     FiberPass,           # `Fiber.new { … Fiber.yield … }`（source_rewrite_fibers.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
     EachParameterPass,   # Enumerable のクラスの each の、渡さなくてよい引数（source_rewrite_enum_each.rb）

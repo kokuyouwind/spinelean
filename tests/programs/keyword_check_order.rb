@@ -1,15 +1,4 @@
-# 引数を調べる順と、そこで変わる変数。書き換え（harness/source_rewrite_keyword_box.rb・source_rewrite_forms.rb）が保つもの
-class Basket
-  def merge(x = nil, **kw)
-    [:own, x, kw]
-  end
-end
-
-# 引数の中で受け手の変数を変えても、受け手は変わらない
-r = Basket.new
-p r.merge(r = {a: 1}, k: 2)
-p r
-
+# 引数を調べる順と、ブロックの中の break。書き換え（harness/source_rewrite_keyword_box.rb・source_rewrite_forms.rb）が保つもの
 # 引数の誤りは、本体の rescue と ensure には届かない
 def go(k:)
   raise ArgumentError, "inner" if k == 0

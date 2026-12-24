@@ -77,6 +77,7 @@ check-diff: str-misc-check
 check-diff: str-query-check
 check-diff: string-encoding-check
 check-diff: stringio-check
+check-diff: thread-check
 check-diff: time-check
 check-diff: unicode-norm-check
 check-diff: unpack-check
@@ -333,6 +334,11 @@ block-value-check: $(LEAN_DEP)
 .PHONY: fiber-check
 fiber-check: $(LEAN_DEP)
 	$(CRUBY) harness/fiber_check.rb --seed 1 --count 240
+
+# Thread の書き換えの条件（どの順に切り替わっても結果が同じ）のランダムな検査。切り替わりを乱数で差し込んで何度も動かす（docs/decisions/2026-12-24-thread.md）
+.PHONY: thread-check
+thread-check: $(LEAN_DEP)
+	$(CRUBY) harness/thread_check.rb --seed 1 --count 90 --runs 4
 
 # 名前が実行時に決まる `send` のランダムな差分テスト（docs/decisions/2026-12-24-runtime-send.md）
 .PHONY: runtime-send-check

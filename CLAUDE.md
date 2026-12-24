@@ -113,6 +113,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │                            #   意味論の読み物の規則は semantics.{en,ja}.html.erb、文法は syntax.yml（BNF・説明・例。ast.rb が読む Prism のノードと構成子を必ずどこかの節に書く）、
 │                            #   構成子ごとの評価規則は semantics.yml に手で書く（Lean の定義や ast.rb を変えたら合わせる。docs/decisions/2026-12-17-pages-reference.md）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
+├── tests/thread_order/       # 結果が切り替わる順によりうる Thread のプログラム。harness/thread_check.rb が、どれも最後まで動かない（読めないか対象外）ことを確かめる
 ├── tests/feature_probes/     # 文法要素の試し書き（Spinel の README の対応機能を項目に切った features.tsv。harness/feature_coverage.rb が読む）
 ├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）
 ├── docs/roadmap.md           # （英語版は roadmap.en.md）今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
