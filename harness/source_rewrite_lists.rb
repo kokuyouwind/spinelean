@@ -211,9 +211,9 @@ module SourceRewrite
       core?(head) && Object.const_defined?(name) && Object.const_get(name).is_a?(Module) ? Object.const_get(name) : nil
     end
 
-    # 写し k の表を変える。組み込みのクラスに足すのは def だけ
+    # 写し k の表を変える。組み込みのクラスに足すのは def だけ。名前を持つのは、写しでなく本物のクラス（変えると、この処理系が壊れる）
     def change(k)
-      raise GiveUp if k.is_a?(Core) || k == Object
+      raise GiveUp if k.is_a?(Core) || k.name
 
       yield k
     rescue NameError, ArgumentError, TypeError
