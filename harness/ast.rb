@@ -593,6 +593,9 @@ module SpinelAst
 
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
+    @pass_root = root
+    @pass_symbols = @user_defs = nil
+    @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
     while (lib = require_lib(stmts.first))
@@ -3561,6 +3564,7 @@ module SpinelAst
                params: b[:params], locals: b[:locals], body: b[:body] }
     end
     divide_block_check(node) if name == "divide" && !@class_methods.include?(name)
+    dual = dual_block(node) and return dual
     return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
@@ -3750,13 +3754,15 @@ module SpinelAst
     if fn
       { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
-      passed = block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
+      passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
       passed || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
-      { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }
+      passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)
+      passed || { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }
     elsif @top_methods.include?(name)
       top_call_check(name, node)
-      { t: "call_proc", name:, args:, block: pe }
+      passed = yield_pass(name, nil, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)
+      passed || { t: "call_proc", name:, args:, block: pe }
     else
       raise Unsupported, "& on #{name} without a receiver (#{loc(node)})"
     end
