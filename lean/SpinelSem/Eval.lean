@@ -1881,10 +1881,6 @@ def mdArrElems (g : String) (md : Value) (args : List Value) : Except Error (Lis
         | some (b, e) => [.int b, .int e]
         | none => [.nil, .nil])
     | "names", [] => .ok ((reNamesOf re).map .str)
-    | "values_at", vs =>
-      (vs.filter (· != reNoArg)).mapM (fun v => match v with
-        | .int i => .ok (mdNth s caps i)
-        | _ => .error (.outOfModel "MatchData#values_at with an argument that is not an Integer"))
     | _, _ => .error (.outOfModel s!"MatchData#{g} with {args.length} argument(s) is not in the semantics")
 
 
@@ -2651,7 +2647,7 @@ def coreMissE (v : Value) (f : String) (vs : List Value) : Except Error Value :=
   | "respond_to?", [.sym g] | "respond_to?", [.str g] => respond g
   | _, _ => if coreLacks v.className f then .error (noMethodErr v f) else oom
 
-/-- C の `long` に変換する引数（CRuby の `NUM2LONG`）: Float は 0 の方向に切り捨て、数でない組み込みの値は TypeError。
+/-- C の `long` に変換する引数（CRuby の `NUM2LONG`）: Float と Rational は 0 の方向に切り捨て、数でない組み込みの値は TypeError。
 long に収まらない数と、`to_int` を定義しうるオブジェクトは意味論の対象外。 -/
 def numToLongE : Value → Except Error Int
   | .int n => if inInt64 n then .ok n else .error (.outOfModel "an index that is not a long")
@@ -2661,6 +2657,8 @@ def numToLongE : Value → Except Error Int
     | none => .error (.outOfModel "a Float index that is infinite or NaN")
   | .nil => .error (.exc "TypeError" "no implicit conversion from nil to integer")
   | .bool b => .error (.exc "TypeError" s!"no implicit conversion of {b} into Integer")
+  | .obj "Rational" [("@d", .int d), ("@n", .int n)] =>
+    if inInt64 (n.tdiv d) then .ok (n.tdiv d) else .error (.outOfModel "a Rational index that is not a long")
   | v =>
     if !v.isObj || (match v with | .ref c _ => ["Array", "Hash", "String", "Proc"].contains c | _ => false) then
       .error (.exc "TypeError" s!"no implicit conversion of {v.className} into Integer")
@@ -6698,7 +6696,9 @@ def aryValuesAtE (xs : List Value) : List Value → Except Error (List Value)
             pure (ys ++ List.replicate (l.toNat - ys.length) .nil)
           else .error (.outOfModel "Array#values_at that makes an array longer than 2^24")
         | none, .range b e x => .error (.exc "RangeError" s!"{b}{if x then "..." else ".."}{e} out of range")
-        | none, _ => .error (.outOfModel "Array#values_at with a Range out of range")
+        -- 端が整数か nil の Range だけ（Spinel は Float の端の Range を別に扱う）
+        | none, .frange (.int b) .nil x => .error (.exc "RangeError" s!"{b}{if x then "..." else ".."} out of range")
+        | none, _ => .error (.outOfModel "values_at with a Range out of range")
       | none => (numToLongE w).map (fun i => [arrIndex xs i])
     let zs ← aryValuesAtE xs ws
     pure (ys ++ zs)
@@ -11299,10 +11299,11 @@ def intLcmE : Expr :=
             (.binop .mul (.binop .div (.var "a") (.var "g")) (.var "b"))))))
     (.raiseC "TypeError" (.str "not an integer"))
 
-/-- `n.chr`・`n.chr(enc)`: 128 以上 256 未満の `n.chr` と `enc` のあるものは、新しい String をヒープに置くので `nil.%conv("%chr", ...)`（`intChrO`）。 -/
+/-- `n.chr`・`n.chr(enc)`: 0 以上 128 未満の `n.chr` だけは `%chr`。ほかは新しい String をヒープに置くか、Fixnum に入るかどうかで
+メッセージの変わる RangeError なので `nil.%conv("%chr", ...)`（`intChrO`）。 -/
 def intChrE : Expr :=
   .ite (.var enumU)
-    (.ite (.andOp (.binop .ge .self (.int 128)) (.binop .lt .self (.int 256))) (.send .nil "%conv" [.str "%chr", .self]) (.send .self "%chr" []))
+    (.ite (.andOp (.binop .ge .self (.int 0)) (.binop .lt .self (.int 128))) (.send .self "%chr" []) (.send .nil "%conv" [.str "%chr", .self]))
     (.send .nil "%conv" [.str "%chr", .self, .var cmpA])
 
 /-- `digits(base = 10)`。CRuby の `rb_int_digits` と同じ順に、負の受け手は Math::DomainError、負の base は「negative radix」、
@@ -11444,8 +11445,8 @@ def matchDataMethods : Methods :=
    md "length" [], md "begin" ["%i"], md "end" ["%i"], md "bytebegin" ["%i"], md "byteend" ["%i"], md "match" ["%i"], md "match_length" ["%i"], md "inspect" [],
    md "==" ["%x"], md "eql?" ["%x"],
    mda "captures" [], mda "deconstruct" [], mda "to_a" [], mda "offset" ["%i"], mda "byteoffset" ["%i"], mda "names" [],
-   enumMethod "MatchData" "values_at" ["%a", "%b", "%c"] [reNoArgE, reNoArgE, reNoArgE]
-     (reGateE "%md_arr" "values_at" ["%a", "%b", "%c"]),
+   { enumMethod "MatchData" "values_at" [] [] (reGateE "%re_alloc" "md_values_at" [enumR]) with rest := some enumR },
+   enumMethod "MatchData" "deconstruct_keys" ["%k"] [] (reGateE "%re_alloc" "md_deconstruct_keys" ["%k"]),
    enumMethod "MatchData" "named_captures" [] [] (reGateE "%re_alloc" "md_named_captures" [])]
 
 /-! ### Set（docs/decisions/2026-12-14-set.md）
@@ -13129,8 +13130,51 @@ def reHashArgs (f : String) (vs : List Value) : Bool :=
 
 attribute [simp] reHashArgs
 
+/-- MatchData の組を1つ指す引数（CRuby の `namev_to_backref_number` と `rb_reg_nth_match(NUM2INT(i))`）: 名前（String・Symbol）か番号。
+番号は C の `long` から `int` に変換する。 -/
+def mdGroupAtE (h : Heap) (names : List String) (s : String) (caps : ReCaps) (w : Value) : Except Error Value :=
+  let nth (i : Int) : Except Error Value :=
+    if !inInt64 i then .error rotateLongErr
+    -- CRuby は `int` に収まらない番号を RangeError にするが、Spinel は nil を返す
+    else if (intArgErr? i).isSome then .error (.outOfModel "a MatchData index that is not a C int")
+    else .ok (mdNth s caps i)
+  match strDeref h w with
+  | .str nm | .sym nm => match reNameIdx names nm with
+    | some g => .ok (mdNth s caps g)
+    | none => .error (.exc "IndexError" ("undefined group name reference: " ++ nm))
+  | .int i => nth i
+  | w => (numToLongE w).bind nth
+
+/-- `m.values_at(…)`（CRuby の `match_values_at`）: 引数を順に読む。Range は `to_a` の部分で、足りない分は nil、始まりが前にはみ出せば
+RangeError（`Array#values_at` と同じ `rb_range_beg_len(…, err = 1)`）。 -/
+def mdValuesAtE (h : Heap) (names : List String) (s : String) (caps : ReCaps) : List Value → Except Error (List Value)
+  | [] => .ok []
+  | w :: ws => do
+    let ys ← if (idxRange? w).isSome then aryValuesAtE ((List.range caps.length).map (mdGroup s caps)) [w]
+      else (mdGroupAtE h names s caps w).map ([·])
+    let zs ← mdValuesAtE h names s caps ws
+    pure (ys ++ zs)
+
+/-- C の `Check_Type` が型の違う引数に出す TypeError。 -/
+def argTypeErr (v : Value) (want : String) : Error :=
+  match v with
+  | .nil | .bool _ => .outOfModel s!"nil, true or false where {want} is expected"
+  | v => .exc "TypeError" s!"wrong argument type {v.className} (expected {want})"
+
+/-- `m.deconstruct_keys([:a, …])`（CRuby の `match_deconstruct_keys`）の組: キーが名前の数より多ければ空。前から読み、
+ない名前で止まる。Symbol でないキーは TypeError（nil・true・false のメッセージは CRuby と Spinel で違うので意味論の対象外）。 -/
+def mdKeysE (names : List String) (s : String) (caps : ReCaps) (keys : List Value) : Except Error (List (Value × Value)) :=
+  if names.length < keys.length then .ok [] else go [] keys
+where
+  go (acc : List (Value × Value)) : List Value → Except Error (List (Value × Value))
+    | [] => .ok acc
+    | .sym nm :: ks => match reNameIdx names nm with
+      | some g => go (if acc.any (·.1 == .sym nm) then acc else acc ++ [(.sym nm, mdGroup s caps g)]) ks
+      | none => .ok acc
+    | k :: _ => .error (argTypeErr k "Symbol")
+
 /-- Regexp・MatchData のメソッドのうち、ヒープに置くものを作るもの（`"".%re_alloc("名前", self, …)`。
-docs/decisions/2026-12-13-regexp-more.md）: Regexp の `names`・`named_captures`、MatchData の `named_captures` と `m[i]`・`m[i, len]`。 -/
+docs/decisions/2026-12-13-regexp-more.md）: Regexp の `names`・`named_captures`、MatchData の `named_captures`・`deconstruct_keys`・`values_at` と `m[i]`・`m[i, len]`・`m[r]`。 -/
 def reAllocO (g : String) (v : Value) (args : List Value) (st : St) : Outcome Value :=
   let oom : Outcome Value := (.error (.outOfModel s!"Regexp or MatchData method {g} with {args.length} argument(s)"), st)
   match g, args with
@@ -13148,12 +13192,44 @@ def reAllocO (g : String) (v : Value) (args : List Value) (st : St) : Outcome Va
     | some (re, s, caps) =>
       allocO "Hash" (.hash ((reNamesOf re).zipIdx.map (fun (nm, i) => (.str nm, mdGroup s caps (i + 1)))) .nil 0) st
     | none => oom
-  -- `m[i]`（`mdSend`）と `m[i, len]`（`to_a` の部分。CRuby の `match_ary_subseq`）
+  -- `m[i]`・`m[名前]` と、`to_a` の部分の `m[i, len]`・`m[r]`（CRuby の `match_aref`）
   | "md_aref", [i, l] =>
-    if l = reNoArg then liftE st (mdSend "[]" v [i])
-    else match mdOf? v, i, l with
-      | some (_, s, caps), .int i, .int l => arySubseqO ((List.range caps.length).map (mdGroup s caps)) i l st
-      | _, _, _ => oom
+    match mdOf? v with
+    | none => oom
+    | some (re, s, caps) =>
+      if l = reNoArg then
+        match idxRange? i with
+        -- 範囲は配列の `ary[r]` と同じ（`rb_range_beg_len(…, err = 0)`）
+        | some (.ok r) =>
+          match aryRangeBegLen r.1 r.2.1 r.2.2 caps.length with
+          | some (b, n) => arySubseqO ((List.range caps.length).map (mdGroup s caps)) b n st
+          | none => (.ok .nil, st)
+        | some (.error e) => (.error e, st)
+        | none => liftE st (mdGroupAtE st.heap (reNamesOf re) s caps i)
+      -- CRuby では長さが nil なら省いたのと同じだが、Spinel は TypeError
+      else if l = .nil then oom
+      else match numToLongE i, numToLongE l with
+        | .ok i, .ok l => arySubseqO ((List.range caps.length).map (mdGroup s caps)) i l st
+        | .error e, _ | _, .error e => (.error e, st)
+  | "md_values_at", [.ref "Array" a] =>
+    match mdOf? v, arrGetF st.heap a with
+    | some (re, s, caps), some ws => match mdValuesAtE st.heap (reNamesOf re) s caps ws with
+      | .ok xs => allocO "Array" (.arr xs) st
+      | .error e => (.error e, st)
+    | _, _ => oom
+  | "md_deconstruct_keys", [k] =>
+    match mdOf? v with
+    | none => oom
+    | some (re, s, caps) =>
+      let names := reNamesOf re
+      match k with
+      | .nil => allocO "Hash" (.hash (names.zipIdx.map (fun (nm, i) => (.sym nm, mdGroup s caps (i + 1)))) .nil 0) st
+      | .ref "Array" a => match arrGetF st.heap a with
+        | some ks => match mdKeysE names s caps ks with
+          | .ok es => allocO "Hash" (.hash es .nil 0) st
+          | .error e => (.error e, st)
+        | none => (.error danglingError, st)
+      | k => (.error (argTypeErr k "Array"), st)
   | _, _ => oom
 
 /-- 配列を作る String のメソッド: `split`・`split(sep)`（sep は String）・`chars` と `strArrNames`。 -/
@@ -18188,7 +18264,8 @@ def TopStmt.hasBigLit : TopStmt → Bool
   | .classDef cd => cd.members.any ClassMember.hasBigLit || cd.smethods.any MethodDef.hasBigLit
 
 mutual
-/-- 式が例外を受け止める形（`rescue`・`ensure`）を含むか（docs/decisions/2026-12-18-bignum.md）。 -/
+/-- 式が、どんな例外でも途中で受け止める形（`ensure`）を含むか。`rescue` は、整数のオーバーフローの RangeError を Spinel モードで
+捕まえたところで対象外になる（`rescueO` の `spinelOverflowRescue`）ので数えない（docs/decisions/2026-12-24-big-integer-rescue.md）。 -/
 def Expr.hasHandler : Expr → Bool
   | .int _ => false
   | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ => false
@@ -18215,7 +18292,9 @@ def Expr.hasHandler : Expr → Bool
   | .constSet _ e => e.hasHandler
   | .masgn _ args => Expr.hasHandlerList args
   | .isA e _ | .raiseC _ e | .raiseV e => e.hasHandler
-  | .rescue _ _ _ | .ensure _ _ | .rescueEx _ _ _ _ _ => true
+  | .rescue b _ hs => b.hasHandler || Expr.hasHandlerList hs
+  | .rescueEx b _ hs e _ => b.hasHandler || Expr.hasHandlerList hs || e.hasHandler
+  | .ensure _ _ => true
   | .retry => false
 
 def Expr.hasHandlerList : List Expr → Bool
@@ -18287,19 +18366,19 @@ def RunResult.fuelOut (r : RunResult) : Bool :=
   | some .outOfFuel => true
   | _ => false
 
-/-- int64 の外の整数リテラルと例外を受け止める形（`rescue`・`ensure`）の両方を含むプログラムは、Spinel モードでは結果ごと意味論の対象外。
+/-- int64 の外の整数リテラルと `ensure` の両方を含むプログラムは、Spinel モードでは結果ごと意味論の対象外（`rescue` は捕まえたところで決める）。
 意味論の RangeError を Spinel が出さない（値を Bignum の型で持つ）ことがあり、受け止めた先の出力や例外は Spinel と違いうるため
 （`spinelPromotion` は最後まで伝わった RangeError しか見られない。docs/decisions/2026-12-18-bignum.md）。fuel 切れはそのまま。 -/
 def RunResult.adjust (mode : IntMode) (p : Program) (r : RunResult) : RunResult :=
   if p.hasBigLit = true ∧ p.hasHandler = true ∧ r.fuelOut = false ∧ mode = .spinel then
-    { stdout := "", error := some (.outOfModel "a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum") }
+    { stdout := "", error := some (.outOfModel "a program with a Bignum literal and ensure; Spinel may type a value as a Bignum") }
   else
     { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) }
 
 def runProgram (mode : IntMode) (fuel : Nat) (p : Program) : RunResult :=
   (runProgramRaw mode fuel p).adjust mode p
 
-/-- CRuby モードか、`rescue`・`ensure` か int64 の外の整数リテラルのどちらかを含まないプログラムでは、`adjust` は `while` の読み替えと `spinelPromotion` だけ。 -/
+/-- CRuby モードか、`ensure` か int64 の外の整数リテラルのどちらかを含まないプログラムでは、`adjust` は `while` の読み替えと `spinelPromotion` だけ。 -/
 theorem RunResult.adjust_of_ok {p : Program} {mode : IntMode} (h : mode = .cruby ∨ p.hasHandler = false ∨ p.hasBigLit = false)
     (r : RunResult) :
     r.adjust mode p = { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) } := by
@@ -18307,7 +18386,7 @@ theorem RunResult.adjust_of_ok {p : Program} {mode : IntMode} (h : mode = .cruby
   rw [if_neg]
   rcases h with h | h | h <;> simp [h]
 
-/-- `while` も `rescue`・`ensure` も含まないプログラムでは、`runProgram` は `runTop` の結果に、失敗のときだけ `spinelPromotion` を当てたもの。 -/
+/-- `while` も `ensure` も含まないプログラムでは、`runProgram` は `runTop` の結果に、失敗のときだけ `spinelPromotion` を当てたもの。 -/
 theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (hh : p.hasHandler = false) (mode : IntMode) (fuel : Nat) :
     runProgram mode fuel p =
       match runTop mode fuel [] p { env := [], out := [] } with
@@ -18317,7 +18396,7 @@ theorem runProgram_of_noWhile {p : Program} (h : p.hasWhile = false) (hh : p.has
   rw [if_neg (by simp [hh])]
   split <;> simp [h]
 
-/-- プログラムが `rescue`・`ensure` を含まないこと（`RunResult.adjust_of_safe` の前提）を示す。
+/-- プログラムが `ensure` を含まないこと（`RunResult.adjust_of_safe` の前提）を示す。
 整数リテラルは関係しないので、引数に変数があっても式の形から示せる。 -/
 syntax "no_handler" : tactic
 macro_rules
@@ -18326,7 +18405,7 @@ macro_rules
       | (left; simp [Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList, hasHandlerList_map_int]; done)
       | (left; simp [Program.hasHandler, TopStmt.hasHandler, MethodDef.hasHandler, Expr.hasHandler, Expr.hasHandlerList, hasHandlerList_map_int]; decide +kernel))
 
-/-- `rescue`・`ensure` か int64 の外の整数リテラルのどちらかを含まないプログラムでは、`adjust` は `while` の読み替えと `spinelPromotion` だけ。 -/
+/-- `ensure` か int64 の外の整数リテラルのどちらかを含まないプログラムでは、`adjust` は `while` の読み替えと `spinelPromotion` だけ。 -/
 theorem RunResult.adjust_of_safe {p : Program} (h : p.hasHandler = false ∨ p.hasBigLit = false) (mode : IntMode) (r : RunResult) :
     r.adjust mode p = { r with error := (if p.hasWhile then r.error.bind topError else r.error).map (spinelPromotion mode p) } := by
   unfold RunResult.adjust

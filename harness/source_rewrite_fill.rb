@@ -138,10 +138,11 @@ module SourceRewrite
 
   module_function
 
-  # source に FillPass だけを当てたもの（書き換えるものがなければ source）
+  # source に FillPass と、`h.default_proc = f` があれば DefaultProcPass を当てたもの（書き換えるものがなければ source）
   def fill(source)
-    return source unless source.b.match?(/\b(?:Rational|Complex)\s*\(|\bdeconstruct|\bin\b|=>/n)
-
-    apply(source, [FillPass])
+    passes = []
+    passes << FillPass if source.b.match?(/\b(?:Rational|Complex)\s*\(|\bdeconstruct|\bin\b|=>/n)
+    passes << DefaultProcPass if source.b.match?(/\.\s*default_proc\s*=/n)
+    passes.empty? ? source : apply(source, passes)
   end
 end
