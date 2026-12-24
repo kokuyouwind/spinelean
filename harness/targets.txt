@@ -89,6 +89,7 @@ tests/programs/cons_ewi_raise.rb ConsEwiRaise
 tests/programs/data_vec.rb DataVec
 tests/programs/date_jd.rb DateJd
 tests/programs/dig_paths.rb DigPaths
+tests/programs/digit_mirror.rb DigitMirror
 tests/programs/digits_str.rb DigitsStr
 tests/programs/do_while.rb DoWhile
 tests/programs/do_while_value.rb DoWhileValue
@@ -338,6 +339,7 @@ tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
 tests/programs/shape_registry.rb ShapeRegistry
+tests/programs/share_big.rb ShareBig
 tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
 tests/programs/slice_cons_raise.rb SliceConsRaise
@@ -381,6 +383,7 @@ tests/programs/uniq_plain.rb UniqPlain
 tests/programs/uniq_range_hash.rb UniqRangeHash
 tests/programs/uniq_receiver_mut.rb UniqReceiverMut
 tests/programs/uniq_stateful.rb UniqStateful
+tests/programs/until_answered.rb UntilAnswered
 tests/programs/user_cmp_sort.rb UserCmpSort
 tests/programs/utf8_label.rb Utf8Label
 tests/programs/vote_tally.rb VoteTally

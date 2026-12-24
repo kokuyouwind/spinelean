@@ -93,6 +93,7 @@ check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
 check-multi: core-class-check
+check-multi: enum-block-value-check
 check-multi: exc-cause-check
 check-multi: fuzz-smoke
 check-multi: generator-check
@@ -499,11 +500,17 @@ proc-check:
 fill-check:
 	$(CRUBY) harness/fill_check.rb
 
-# `Enumerator.new { |y| … }` と `to_enum(:m)` の書き換え（harness/source_rewrite_generators.rb・source_rewrite_enum_for.rb）のランダムな差分テスト（CRuby と意味論。固定シードの軽い版）
+# `Enumerator.new { |y| … }`・`to_enum(:m)`・Enumerable のクラスの each の書き換え（harness/source_rewrite_generators.rb・source_rewrite_enum_for.rb・source_rewrite_enum_each.rb）のランダムな差分テスト（CRuby と意味論。固定シードの軽い版）
 .PHONY: generator-check
 generator-check: $(LEAN_DEP)
 	$(CRUBY) harness/generator_check.rb --count 300
 	$(CRUBY) harness/generator_check.rb --kind to_enum --count 300
+	$(CRUBY) harness/generator_check.rb --kind each --count 300
+
+# include Enumerable したクラスの each が `yield` の値を使うときの、CRuby と意味論の一致（docs/decisions/2026-12-24-enumerable-block-value.md）
+.PHONY: enum-block-value-check
+enum-block-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/enum_block_value_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

@@ -24,28 +24,43 @@ module SourceRewrite
 
   # `Hash.new { |h, k| … }`。意味論の Hash は、既定値は持つが、既定値を作るブロックは持たない。
   # ブロックを入れた目印のオブジェクトを既定値にし、`h[k]` を、目印が返ったらブロックを呼ぶ `__sr_at(h, k)` にする
-  # （docs/decisions/2026-12-24-helper-methods.md）。
+  # （docs/decisions/2026-12-24-helper-methods.md）。`h.default_proc = f` も同じ目印を既定値にし、`h.default_proc` と `h.default` は
+  # 目印の中身を見る（docs/decisions/2026-12-24-big-integer-rescue.md）。
   class DefaultProcPass < Pass
     include Prelude
     include OneLine
 
     MARK = "Default#{PREFIX}proc"
+    DEFAULTS = %w[default default= default_proc default_proc=].freeze
     # 既定値を、`h[k]` のほかの書き方で読むもの
-    HIDDEN = /\.\s*(?:dig|default|values_at|to_proc)\b|\bdefault_proc\b|\bMarshal\b|\bObjectSpace\b|%[<{]|:\[\]|"\[\]"|\.\s*\[\]|\bBasicObject\b|\bis_a\?\s*=/n
+    HIDDEN = /\.\s*(?:dig|values_at|to_proc)\b|\bMarshal\b|\bObjectSpace\b|%[<{]|:\[\]|"\[\]"|\.\s*\[\]|\bBasicObject\b|\bis_a\?\s*=/n
+    # 引数を2つ受け取れない lambda（TypeError）や、Proc でないものは、もとの `default_proc=` に任せる
+    SETTER = " def #{PREFIX}set_default_proc(h, f); " \
+             "f.is_a?(Proc) && (!f.lambda? || f.arity == 2 || (f.arity < 0 && f.arity > -4)) ? h.default = #{PREFIX}default(f) : h.default_proc = f; f; end;"
+    GETTERS = " def #{PREFIX}get_default(h); v = h.default; v.is_a?(#{MARK}) ? nil : v; end; " \
+              "def #{PREFIX}get_default_for(h, k); v = h.default(k); v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end; " \
+              "def #{PREFIX}get_default_proc(h); v = h.default; v.is_a?(#{MARK}) ? v.f : h.default_proc; end;"
     INDEXES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode].freeze
 
     private
 
     def plan
       news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash && n.block.is_a?(Prism::BlockNode) && options_only?(n) }
-      return if news.empty? || helpers_redefined? || code.match?(HIDDEN) || @nodes.any? { |n| hides_default?(n) }
+      sets = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :default_proc= }
+      return if (news.empty? && sets.empty?) || helpers_redefined? || code.match?(HIDDEN) || @nodes.any? { |n| hides_default?(n) }
 
       @closed = news.to_h { |n| [n, closed_text(n)] }.compact.compare_by_identity
       news.each { |n| @edits[n] = -> { "Hash.new(#{PREFIX}default(#{proc_text(n)}))" } }
+      readers = @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[default default_proc].include?(n.name) }
+      sets.each { |n| @edits[n] = -> { "#{PREFIX}set_default_proc(#{text(n.receiver)}, (#{text(n.arguments.arguments[0])}))" } }
+      readers.each do |n|
+        k = n.arguments && key(n)
+        @edits[n] = -> { "#{PREFIX}get_#{n.name}#{"_for" if k}(#{text(n.receiver)}#{", (#{text(k)})" if k})" }
+      end
       @nodes.each { |n| index(n) }
       prepend_definitions do
         "class #{MARK}; attr_accessor :f; end; def #{PREFIX}default(f); d = #{MARK}.new; d.f = f; d; end; " \
-          "def #{PREFIX}at(h, k); v = h[k]; v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end;#{@closed.values.map { |name, body| " def #{name}(); #{body}; end;" }.join}"
+          "def #{PREFIX}at(h, k); v = h[k]; v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end;#{SETTER unless sets.empty?}#{GETTERS unless readers.empty?}#{@closed.values.map { |name, body| " def #{name}(); #{body}; end;" }.join}"
       end
     end
 
@@ -53,13 +68,24 @@ module SourceRewrite
 
     def hides_default?(n)
       case n
-      when Prism::DefNode then %i[[] is_a? call].include?(n.name) && ((o = owner_class(n)).nil? || CORE_NAMES.include?(o.name))
+      # 名前だけで渡すもの・自作のもの
+      when Prism::SymbolNode then DEFAULTS.include?(n.unescaped)
+      when Prism::DefNode then DEFAULTS.include?(n.name.to_s) || %i[[] is_a? call].include?(n.name) && ((o = owner_class(n)).nil? || CORE_NAMES.include?(o.name))
+      when Prism::CallTargetNode then DEFAULTS.include?(n.name.to_s)
+      when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then DEFAULTS.include?(n.read_name.to_s)
       # `&h`
       when Prism::BlockArgumentNode then !(n.expression.nil? || n.expression.is_a?(Prism::SymbolNode) || n.expression.is_a?(Prism::LambdaNode) || n.expression.is_a?(Prism::CallNode) || proc_name?(n.expression))
       # `s.gsub(/…/, h)`
-      when Prism::CallNode then %i[sub sub! gsub gsub!].include?(n.name) && n.arguments&.arguments&.size == 2 && !string?(n.arguments.arguments[1])
+      when Prism::CallNode then default_hidden?(n) || %i[sub sub! gsub gsub!].include?(n.name) && n.arguments&.arguments&.size == 2 && !string?(n.arguments.arguments[1])
       else false
       end
+    end
+
+    # `default` と `default_proc` を読み書きする呼び出しのうち、書き換えられないもの（受け手のないもの・`&.` など）
+    def default_hidden?(n)
+      return false unless DEFAULTS.include?(n.name.to_s)
+
+      n.receiver.nil? || n.safe_navigation? || !n.block.nil? || (!n.name.end_with?("=") && !n.arguments.nil? && (n.name == :default_proc || key(n).nil?))
     end
 
     def string?(n) = n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode)
