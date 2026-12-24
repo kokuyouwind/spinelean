@@ -4061,6 +4061,15 @@ module SpinelAst
       r.receiver.name.start_with?("Enumerator#{SourceRewrite::PREFIX}")
   end
 
+  # `[a, b].min`・`[a, b].max` と直接書いた形。CRuby は配列を作らずに比べ、`<=>` の受け手と引数が、変数に入れた配列と逆になる
+  # （意味論の `aryLitMinMaxM`。docs/decisions/2026-12-24-eval-small-fixes.md）。違いが見えるのは自作の `<=>` があるときだけなので、
+  # ほかのファイルではふつうの `min`・`max` に読む。要素がどれも定数の式なら、CRuby も配列を作る
+  def lit_min_max?(node)
+    r = unparen(node.receiver) if node.receiver
+    %i[min max].include?(node.name) && r.is_a?(Prism::ArrayNode) && @class_methods.include?("<=>") && !node.safe_navigation? &&
+      node.arguments.nil? && node.block.nil? && !r.elements.empty? && r.elements.none?(Prism::SplatNode) && !r.elements.all?(&:static_literal?)
+  end
+
   def call(node)
     return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
 
@@ -4083,6 +4092,7 @@ module SpinelAst
       return r
     end
     return by_n_to_a_call(node) if by_n_to_a?(node)
+    return { t: "send", recv: expr(node.receiver), name: "%lit_#{node.name}", args: [] } if lit_min_max?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
     # docs/decisions/2026-12-22-freeze.md
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)

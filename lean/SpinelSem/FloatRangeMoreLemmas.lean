@@ -117,7 +117,7 @@ theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool
     fun call s => by rw [dispatch_frange (f := "min")]; simp [liftE, frangeSend, hlo, hls, hhs]
   have hmx : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "max" [] c s = (.ok m, s) :=
     fun call s => by rw [dispatch_frange (f := "max")]; simp [liftE, frangeSend, hmax, hls, hhs]
-  simp [hmin, hmx, bindO, Expr.hasProcRet, Expr.hasProcRetList]
+  simp [hmin, hmx, bindO, Expr.hasProcRet, Expr.hasProcRetList, enumR, Env.set, Env.lookup, List.lookup]
 
 /-! ## 始まりが Integer で終わりが Float の Range の `each` -/
 

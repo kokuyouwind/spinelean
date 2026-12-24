@@ -8989,11 +8989,11 @@ def enumMinmaxE (c : String) : Expr :=
     .arr [.var enumMn, .var enumMx]]
 
 /-- `minmax` のメソッド。`own` なら Array#minmax・Range#minmax（`rb_ary_minmax`・`range_minmax`）で、
-ブロックがなければ `[self.min, self.max]`。ブロックつき（CRuby は Enumerable#minmax を呼ぶ）と、Enumerable#minmax の
+ブロックがなければ `[self.min, self.max]`（CRuby は `max` を先に計算する。`(...2.5).minmax` の例外と、`<=>` の呼ぶ順に出る）。ブロックつき（CRuby は Enumerable#minmax を呼ぶ）と、Enumerable#minmax の
 ブロックつきは意味論の対象外。 -/
 def enumMinmaxM (c : String) (own : Bool) : MethodDef :=
   enumMethod c "minmax" [] [] (.ite .blockGiven (outOfModelE "Enumerable#minmax with a block")
-    (if own then .arr [.send .self "min" [], .send .self "max" []] else enumMinmaxE c))
+    (if own then .seq (.assign enumR (.send .self "max" [])) (.arr [.send .self "min" [], .var enumR]) else enumMinmaxE c))
 
 def enumQ : String := "%q"
 def enumP : String := "%p"
@@ -10354,6 +10354,8 @@ def builtinEnumBlockNames : String → List String
       "%slice_before", "%slice_after",
       -- docs/decisions/2026-12-15-hash-rest.md
       "to_h", "cycle",
+      -- docs/decisions/2026-12-24-eval-small-fixes.md
+      "delete",
       -- docs/decisions/2026-12-21-aseq-inspect.md（ブロックつきの `to_set`）
       "to_set"]
   | _ => []
@@ -10361,7 +10363,7 @@ def builtinEnumBlockNames : String → List String
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
 本体が意味論の対象外にする（CRuby は Enumerator を返す）。 -/
 def builtinEnumPlainNames : String → List String
-  | "Array" => ["entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "index", "take_while", "drop_while",
+  | "Array" => ["%lit_min", "%lit_max", "entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "index", "take_while", "drop_while",
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
       "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
       -- ブロックなしで Enumerator を返すもの
@@ -11189,10 +11191,16 @@ TypeError、長さが 2 でなければ ArgumentError。キーと値を新しい
 def hashToHBlkM : MethodDef :=
   enumMethod "Hash" "to_h" [] [] (enumNeedBlockE "to_h" (enumFoldE (.hash [.nil]) (setPairE "Hash" [assocKeyE, assocValE])))
 
+/-- ブロックつきの Hash#delete（`rb_hash_delete_m`）: キーがなければブロックにキーを渡してその値を返す。あればブロックを呼ばずに取り除く。
+キーがなくても、凍った Hash なら先に FrozenError（ブロックなしの `delete` が調べる）。 -/
+def hashDeleteBlkM : MethodDef :=
+  enumMethod "Hash" "delete" [cmpA] [] (.ite (.send .self "key?" [.var cmpA]) (.send .self "delete" [.var cmpA])
+    (.seq (.send .self "delete" [.var cmpA]) (.yield [.var cmpA])))
+
 /-- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド。`min`・`max` は Enumerable の本体
 （`enumerableMethods`）のまま。表の最後に置く（`builtinEnumTable`）。 -/
 def hashMoreMethods : Methods :=
-  [enumDropM "Hash", enumOneM "Hash" (hashPatCallE "one?"), enumGrepM "Hash" "grep" true hashEqqE,
+  [hashDeleteBlkM, enumDropM "Hash", enumOneM "Hash" (hashPatCallE "one?"), enumGrepM "Hash" "grep" true hashEqqE,
    enumGrepM "Hash" "grep_v" false hashEqqE, enumEachEntryM "Hash",
    hashEachPartM "each_key" assocKeyE, hashEachPartM "each_value" assocValE,
    hashTransformM "transform_values" false, hashTransformM "transform_keys" true,
@@ -11221,12 +11229,28 @@ def objMinMaxNM (f : String) (sorted : Expr) : MethodDef :=
     (.ite (.binop .lt (.var cmpA) (.int 0)) (.raiseC "ArgumentError" (.interp [.str "negative size (", .var cmpA, .str ")"]))
       (.ite (.binop .eq (.var cmpA) (.int 0)) (.arr []) (.send sorted "first" [.var cmpA])))
 
+/-- `Array#%obj_min`・`Array#%obj_max`: CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `いまの最小 <=> x` を呼び、
+符号が `op`（`min` なら正、`max` なら負）なら `x` に入れ替える（Enumerable#min・max の `enumMinMaxE` とは、受け手と引数が逆。
+docs/decisions/2026-12-24-eval-small-fixes.md）。 -/
+def aryObjMinMaxE (op : BinOp) : Expr :=
+  .seq (.assign enumF (.bool true)) (enumFoldE .nil
+    (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
+      (cmpChkE "Array" (.var enumR) (.var enumX) (cmpClassE "Array" (.var enumR))
+        (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))
+
+/-- `[a, b].min`・`[a, b].max` と直接書いた形（`harness/ast.rb` が `%lit_min`・`%lit_max` と読む）: CRuby は配列を作らずに比べ
+（`opt_newarray_send`）、`x <=> いまの最小` を呼ぶ。最初の要素が数・文字列・Symbol・配列なら、ふつうの `min`・`max`。 -/
+def aryLitMinMaxM (f : String) (op : BinOp) : MethodDef :=
+  enumMethod "Array" ("%lit_" ++ f) [] [] (.seq (.assign enumY (.send .self "first" []))
+    (.ite (["Integer", "Float", "String", "Symbol"].foldr (fun k r => .orOp (.isA (.var enumY) k) r) (.isA (.var enumY) "Array"))
+      (.send .self f []) (enumMinMaxE "Array" op)))
+
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
-`min`・`max` は CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `x <=> いまの最小` を呼ぶ
-（Enumerable#min の本体と同じ）。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
+`min`・`max` は `aryObjMinMaxE`。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
 def aryObjMethods : Methods :=
-  [enumMethod "Array" "%obj_min" [] [] (enumMinMaxE "Array" .lt),
-   enumMethod "Array" "%obj_max" [] [] (enumMinMaxE "Array" .gt),
+  [enumMethod "Array" "%obj_min" [] [] (aryObjMinMaxE .gt),
+   enumMethod "Array" "%obj_max" [] [] (aryObjMinMaxE .lt),
+   aryLitMinMaxM "min" .lt, aryLitMinMaxM "max" .gt,
    enumMethod "Array" "%obj_sort" [] [] (.seq (.assign enumS (.arr []))
      (.seq (enumEachE (enumPushE enumS (.sendBlock .self "map" [] [enumY] [enumY]
         (.send .self "%obj_cmp" [.var enumX, .var enumY]))))
@@ -15266,7 +15290,7 @@ def objRouteName (h : Heap) (f : String) (vs : List Value) (xs : Option (List Va
     | _, _ => none
 
 /-- 配列への `min`・`max`・`sort`・`sort!`・`%sort_by`・`%obj_cmp`。要素がどれもユーザーのクラスのオブジェクトなら（`objRouteName`）、
-Enumerable の本体と同じ形の `Array#%obj_min` などに渡す（`aryObjMethods`）。ほかは `arraySendO`。 -/
+Ruby の式で書いた `Array#%obj_min` などに渡す（`aryObjMethods`）。ほかは `arraySendO`。 -/
 def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
   if f = "%obj_cmp" then objCmpO inv vs st

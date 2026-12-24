@@ -11,12 +11,12 @@ class MixinProgram
   ENUM = ["to_a", "map(&:to_s)", "select(&:odd?)", "group_by(&:even?)", "inject(&:+)", "sum(&:abs)", "map { |x| x + 1 }", "first", "first(2)", "select { |x| x > 1 }", "include?(2)", "count", "max", "min", "sort", "sum", "each_slice(2) { |x| p x }", "each_cons(2) { |x| p x }", "inject { |a, b| a + b }",
           "each_with_index { |x, i| p [x, i] }.class", "each_entry { |x| p x }.class", "reduce(:+)", "to_set.size", "tally", "group_by { |x| x > 1 }", "find { |x| x > 1 }", "each { |x| x }.class", "each { |x| x > 1 }.class",
           "twice", "best", "reject { |x| x > 2 }", "each_with_object([]) { |x, a| a << x }", "zip([1])", "sort_by { |x| -x }", "minmax", "to_h { |x| [x, 1] }", "size", "is_a?(Enumerable)", "respond_to?(:map)", "respond_to?(:lazy)"].freeze
-  CMP = ["a < b", "a > b", "a <= b", "a >= b", "a == b", "a != b", "a.clamp(b, b).class", "a.clamp(b, a).class", "a.between?(b, c)", "[a, b, c].max.n", "[a, b, c].min.n", "[a, b, c].sort.map(&:n)", "a < 1", "a.clamp(1, b)",
+  CMP = ["a < b", "a > b", "a <= b", "a >= b", "a == b", "a != b", "a.clamp(b, b).class", "a.clamp(b, a).class", "a.between?(b, c)", "[a, b, c].max.n", "list.max.n", "list.min.n", "list.minmax.map(&:n)", "[*list, a].min.n", "[a, b, c].min.n", "[a, b, c].sort.map(&:n)", "a < 1", "a.clamp(1, b)",
          "a > nil", "a == 1", "[a, b].include?(c)", "[a, b].index(c)", "[a, b, c].uniq.size", "{ a => 1 }[b]", "a.eql?(b)", "a.equal?(a)", "a.is_a?(Comparable)", "a.lower?(b)", "a.respond_to?(:clamp)", "a <=> b", "a.between?(:x, c)",
          "Base < Comparable", "Kid <= Comparable", "a == a", "[b, a].minmax.map(&:n)"].freeze
 
-  # 比べる順で結果が変わるもの。クラスごとに違う `<=>` があると、CRuby でも `[a, b].min` と `xs.min` の値が違うので使わない
-  PICKS = /max|min\.|sort/
+  # CRuby が比べる組と順が libc で決まるもの。クラスごとに違う `<=>` があると値が決まらないので使わない
+  PICKS = /sort/
 
   def initialize(rng) = @rng = rng
 
@@ -27,7 +27,7 @@ class MixinProgram
     text += klass("Leaf", "Kid") if (leaf = chance(0.5) || @at == :leaf)
     @mixed = CMPS.count { text.include?(_1) } > 1
     names = leaf ? %w[Base Kid Leaf] : %w[Base Kid]
-    "#{text}#{%w[a b c].map { |v| "#{v} = #{made(names)}" }.join("\n")}\n#{Array.new(@rng.rand(2..6)) { use }.join("\n")}\n"
+    "#{text}#{%w[a b c].map { |v| "#{v} = #{made(names)}" }.join("\n")}\nlist = [a, b, c]\n#{Array.new(@rng.rand(2..6)) { use }.join("\n")}\n"
   end
 
   private
