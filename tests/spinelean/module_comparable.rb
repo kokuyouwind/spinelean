@@ -37,3 +37,6 @@ end
 def run
   Shapes::MISSING
 end
+
+# :new という名前の値があると、自作の new は書き換えない
+CONSTRUCTOR = :new

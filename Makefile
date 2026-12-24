@@ -29,6 +29,7 @@ check-diff: array-block-check
 check-diff: array-comb-check
 check-diff: array-more-check
 check-diff: array-rest-check
+check-diff: block-value-check
 check-diff: body-check
 check-diff: builtin-keyword-check
 check-diff: byte-str-check
@@ -96,7 +97,9 @@ check-multi: exc-cause-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: method-table-check
 check-multi: namespace-check
+check-multi: own-new-check
 check-multi: proc-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
@@ -105,6 +108,7 @@ check-multi: splat-check
 check-multi: super-check
 check-multi: sym-block-check
 check-multi: utf8-check
+check-multi: visibility-check
 
 .PHONY: lean
 lean:
@@ -309,6 +313,11 @@ instance-exec-check: $(LEAN_DEP)
 	$(CRUBY) harness/instance_exec_check.rb --seed 1 --count 200
 	$(CRUBY) harness/instance_exec_check.rb --seed 2 --count 200 --cruby-only
 
+# 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
+.PHONY: block-value-check
+block-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_value_check.rb --seed 1 --count 240
+
 .PHONY: freeze-check
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
@@ -442,6 +451,21 @@ namespace-check:
 .PHONY: core-class-check
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
+
+# `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
+.PHONY: method-table-check
+method-table-check:
+	$(CRUBY) harness/method_table_check.rb
+
+# `private`・`protected` などの書き換え（harness/source_rewrite_visibility.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-visibility.md）
+.PHONY: visibility-check
+visibility-check:
+	$(CRUBY) harness/visibility_check.rb
+
+# クラスが自分で定義する new・allocate の書き換え（harness/source_rewrite_own_new.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-new.md）
+.PHONY: own-new-check
+own-new-check:
+	$(CRUBY) harness/own_new_check.rb
 
 # `super` の書き換え（harness/source_rewrite_super.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-super-inheritance.md）
 .PHONY: super-check

@@ -146,7 +146,7 @@ module SpineleanHints
       ["例外クラスを継承したクラス `#{$1}` の本体（`initialize`・メソッド）は、このファイルの使い方では読めません（メッセージのほかの値を受け取る組み込みの例外クラスの継承や、`backtrace`・`full_message`・`dup` などと一緒に使う形）",
        "`class #{$1} < StandardError; end` のように空にして、メッセージは `raise #{$1}, \"...\"` で渡してください"]
     when /\Aclass (\S+) defined twice\z/
-      ["自分で定義したクラス `#{$1}` を開き直す形は、間の文が前の定義のメソッドを使っていると読めません", "1つの `class #{$1} ... end` にまとめてください"]
+      ["自分で定義したクラス `#{$1}` をこの形で開き直すことは、まだ読めません（継承するクラスの書き方が違うもの、本体に `rescue` やローカル変数があるもの、Struct で作ったクラスなど）", "1つの `class #{$1} ... end` にまとめてください"]
     when /\Asuper outside an instance method of a subclass\z/
       ["`super` は、継承したクラスのメソッドの中でだけ書けます", nil]
     when /\Asuper with a block\z/, /\Asuper inside a block or a proc\z/

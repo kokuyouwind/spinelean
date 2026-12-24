@@ -68,8 +68,9 @@ module SourceRewrite
 
     # クラス k で定義し直した name を、書き出せない形で、組み込みが中で呼びうるか
     def called_inside?(k, name)
-      # Numeric を継承したクラスの値などは、実測していない
-      return true if ALWAYS.include?(name) || (!GENERAL_MODULES.include?(k) && bases.any? { |b| b <= k })
+      return true if ALWAYS.include?(name)
+      # Numeric を継承したクラスの値などは、実測していない。組み込みにない名前なら、どの値でも中では呼ばれない
+      return true if (IMPLICIT_CALLERS.key?(name.to_s) || BUILTIN[name] || CoreFacts::UNWRITTEN.include?(name)) && !GENERAL_MODULES.include?(k) && bases.any? { |b| b <= k }
 
       (IMPLICIT_CALLERS[name.to_s] || {}).any? do |classes, ops|
         classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !spelled?(name, op) && !(name == :== && apart?(op)) }

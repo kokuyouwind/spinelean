@@ -45,6 +45,7 @@ module SpinelAst
   def hooks_init(root)
     @called_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) }.group_by(&:name)
     @class_bodies = {}.compare_by_identity
+    @splits = {}
     @node_lex = {}.compare_by_identity
     @hook_pieces = {}
     @fn_tables = {}
@@ -54,6 +55,7 @@ module SpinelAst
     # 定数でないレシーバ（レシーバなし・self を含む）で呼ぶ名前と、クラスの定数をレシーバに呼ぶ名前。継承したクラスの関数のうち、
     # 下のクラスの関数として呼ばれうるものだけを写すために使う
     calls = find_nodes(root) { _1.is_a?(Prism::CallNode) }
+    @bare_call_names = calls.select { _1.receiver.nil? }.map { _1.name.to_s }.uniq
     consts, others = calls.partition { _1.receiver.is_a?(Prism::ConstantReadNode) }
     @open_call_names = others.map { |n| n.name.to_s }.uniq
     @const_call_names = consts.map { |n| [n.receiver.name.to_s, n.name.to_s] }.uniq
@@ -84,6 +86,66 @@ module SpinelAst
     return raw unless @module_defs && @class_bodies && node.is_a?(Prism::ClassNode)
 
     @class_bodies[node] ||= expand_hooks(raw)
+  end
+
+  # --- 使った後に開き直すクラス（docs/decisions/2026-12-24-method-table.md） ---
+
+  # 同じクラスの `class` の文が2つ以上あるときの、文の並び nodes と、それぞれの本体 bodies。node は、本体を全部つなげた1つの `class`
+  ClassStages = Struct.new(:nodes, :bodies, :node) do
+    def reopened?(n) = nodes.drop(1).any? { _1.equal?(n) }
+  end
+
+  # split_class が読み進めた、クラスの本体の状態
+  SplitClass = Struct.new(:items, :members, :shown, :dirty, :read_member, :read_const, :parent)
+
+  # トップレベルに2つ以上書いたクラス。まとめて読める形は、前の書き換え（ReopenPass）がもう1つにまとめている
+  def stages_init(stmts)
+    plain = stmts.grep(Prism::ClassNode).select { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && !OPEN_CLASSES.key?(c.name.to_s) }
+    @stages = plain.group_by { _1.name.to_s }.select { |name, cs| cs.size > 1 && !@module_defs.key?(name) && stageable?(cs) }.to_h do |name, cs|
+      raws = cs.map { |c| c.body.nil? ? [] : c.body.body }
+      body = cs.map(&:body).compact.first
+      node = body.nil? ? cs[0] : cs[0].copy(body: body.copy(body: raws.flatten(1)))
+      bodies = raws.map { expand_hooks(_1) }
+      @class_bodies[node] = bodies.flatten(1)
+      [name, ClassStages.new(cs, bodies, node)]
+    end
+  end
+
+  def stageable?(cs)
+    cs.all? { |c| (c.body.nil? || c.body.is_a?(Prism::StatementsNode)) && c.locals.empty? } &&
+      (cs[0].superclass.nil? || cs[0].superclass.is_a?(Prism::ConstantReadNode)) &&
+      cs.drop(1).all? { |c| c.superclass.nil? || c.superclass.slice == cs[0].superclass&.slice }
+  end
+
+  # 定義が後で増えるクラスか、それを継承するクラスか。どの時点の定義も同じ形になるように、区切って読む
+  def staged?(name) = @stages.key?(name) || class_ups(name).any? { @stages.key?(_1) }
+
+  # 2つ目からの `class C`。C の続きの定義と、それを継承するクラスの、継承し直した定義
+  def reopened_class(name, node)
+    k = @stages[name].nodes.index { _1.equal?(node) }
+    st = @splits[name] or raise Unsupported, "class #{name} defined twice (#{loc(node)})"
+    body = @stages[name].bodies[k]
+    reopened_check(name, body, node)
+    @mod = name
+    body.each { |n| guard { extend_check(n) } if extend_call?(n) }
+    out = run_split(name, node, body, st)
+    @splits.each do |c, sub|
+      next unless class_ups(c).include?(name)
+
+      sub.dirty = true
+      out += run_split(c, @class_nodes[c], [], sub)
+    end
+    out
+  ensure
+    @mod = nil
+  end
+
+  # レシーバなしの呼び出しは、クラスのメンバーの名前なら self のメソッドに読む。その名前を後で足すなら、足すまではトップレベルのメソッドか
+  # Kernel のメソッドを呼ぶので、読まない
+  def reopened_check(name, body, node)
+    added = body.grep(Prism::DefNode).map { _1.name.to_s } + body_includes(body).flat_map { module_method_names(_1) }
+    bad = (added & @bare_call_names).find { |m| @top_methods.include?(m) || (Object.private_method_defined?(m) && m != "initialize") }
+    raise Unsupported, "class #{name} reopened to add #{bad}, also a method of Object (#{loc(node)})" if bad
   end
 
   def expand_hooks(nodes, seen = [])
@@ -202,13 +264,14 @@ module SpinelAst
     node = @class_nodes[c] or return {}
     list = items || class_body(node)
     out = Hash.new { |h, k| h[k] = [] }
-    list.each { |d| out[d.name.to_s] << [d, @node_lex[d] || c] if d.is_a?(Prism::DefNode) && d.receiver.is_a?(Prism::SelfNode) }
+    # 開き直して定義し直した関数は、後のもの
+    list.each { |d| out[d.name.to_s] = [[d, @node_lex[d] || c]] if d.is_a?(Prism::DefNode) && d.receiver.is_a?(Prism::SelfNode) }
     # 上のクラスかこのクラスがもう extend しているモジュールは、場所を変えない
     (extended_modules(list).uniq - class_ups(c).flat_map { extended_modules(class_body(@class_nodes[_1])) }).reverse_each do |m|
       module_statements(m).each { |d| out[d.name.to_s] << [d, m] if d.is_a?(Prism::DefNode) && d.receiver.nil? }
     end
     up = @class_parents[c]
-    fn_chains(up).each { |f, ds| out[f].concat(ds) } if up && @class_nodes.key?(up)
+    fn_chains(up, items && @splits[up]&.items).each { |f, ds| out[f].concat(ds) } if up && @class_nodes.key?(up)
     out.default = nil
     @fn_tables[c] = out if items.nil?
     out
@@ -242,7 +305,7 @@ module SpinelAst
 
       out = []
       chain.each_with_index do |(d, lex), k|
-        out << guard { @fn_cache[[c, d, k]] ||= fn_json(c, f, chain, k, d, lex, names) }
+        out << guard { @fn_cache[[c, d, k, chain.size]] ||= fn_json(c, f, chain, k, d, lex, names) }
         break unless contains_super?(d)
       end
       out.compact
@@ -432,29 +495,32 @@ module SpinelAst
   def split_class(name, node, parent, nodes, read_member, read_const)
     raise Unsupported, "local variable in a class body (#{loc(node)})" unless node.locals.empty?
 
+    @splits[name] = SplitClass.new([], [], false, true, read_member, read_const, parent)
+    run_split(name, node, nodes, @splits[name])
+  end
+
+  # 本体の文 nodes を、いままでの状態 st の続きに読む
+  def run_split(name, node, nodes, st)
+    parent = st.parent
     funcs = fn_chains(name).keys
     out = []
-    items = []
-    members = []
-    shown = false
-    dirty = true
     flush = lambda do
-      next unless dirty
+      next unless st.dirty
 
-      incs = guard_list { read_includes(items) }
+      incs = own_includes(name, parent, guard_list { read_includes(st.items) })
       # each・<=> の定義の前の `include Enumerable`・`include Comparable` は、まだ入れない（その間に使えば意味論の対象外になる）
-      defined = members.map { _1[:name] } + incs.flat_map { |m| @module_defs.key?(m) ? module_method_names(m) : [] }
+      defined = st.members.map { _1[:name] } + incs.flat_map { |m| @module_defs.key?(m) ? module_method_names(m) : [] }
       incs -= ["Enumerable"] unless defined.include?("each")
       incs -= ["Comparable"] unless defined.include?("<=>")
-      h = { t: "class", name:, members: members.dup }
+      h = { t: "class", name:, members: st.members.dup }
       h[:parent] = parent if parent
       h[:includes] = incs unless incs.empty?
-      fns = fn_jsons(name, items)
+      fns = fn_jsons(name, st.items)
       h[:smethods] = fns unless fns.empty?
-      h[:again] = true if shown
+      h[:again] = true if st.shown
       out << h
-      shown = true
-      dirty = false
+      st.shown = true
+      st.dirty = false
     end
     run = lambda do |e|
       flush.call
@@ -463,33 +529,33 @@ module SpinelAst
     klass = -> { with_body(name, name, { sfuncs: funcs, mod: name }) { class_self(node) } }
     # `self.<hook>(値)` を、このクラスの関数にそのフックがあれば呼ぶ。自分の def より前に上のクラスのフックが動く形も、いまの並びから決まる
     notify = lambda do |hook, x|
-      run.({ t: "call", name: "#{name}.#{hook}", args: [{ t: "sym", v: x }] }) if fn_chains(name, items).key?(hook)
+      run.({ t: "call", name: "#{name}.#{hook}", args: [{ t: "sym", v: x }] }) if fn_chains(name, st.items).key?(hook)
     end
-    run.({ t: "call", name: "#{parent}.inherited", args: [klass.call] }) if parent && @class_nodes.key?(parent) && fn_chains(parent).key?("inherited")
+    run.({ t: "call", name: "#{parent}.inherited", args: [klass.call] }) if !st.shown && parent && @class_nodes.key?(parent) && fn_chains(parent).key?("inherited")
     nodes.each do |n|
       guard do
         if body_statement?(n)
           e = body_statement_json(name, n, funcs)
           quiet_statement?(n) ? out << { t: "expr", e: } : run.(e)
         elsif n.is_a?(Prism::ConstantWriteNode)
-          c = read_const.(n)
+          c = st.read_const.(n)
           flush.call
           out << c
         else
-          items << n
-          dirty = true
+          st.items << n
+          st.dirty = true
           next if include_call?(n) || extend_call?(n) || bare_private?(n)
           next notify.("singleton_method_added", n.name.to_s) if n.is_a?(Prism::DefNode) && n.receiver
 
-          [read_member.(n)].flatten.compact.each do |m|
-            members << m
+          [st.read_member.(n)].flatten.compact.each do |m|
+            st.members << m
             notify.("method_added", m[:t] == "writer" ? "#{m[:name]}=" : m[:name])
           end
         end
       end
     end
     flush.call
-    split_mutable(out, incs_mutate: class_body(node).any? { |n| include_call?(n) && mixin_name(n) && module_statements(mixin_name(n)).any? { ivar_write_inside?(_1) } })
+    split_mutable(out, incs_mutate: staged?(name) || class_body(node).any? { |n| include_call?(n) && mixin_name(n) && module_statements(mixin_name(n)).any? { ivar_write_inside?(_1) } })
     out
   end
 
