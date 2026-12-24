@@ -62,7 +62,7 @@ module SourceRewrite
 
     # ごみ集めの時期は、値に出ない
     def stress(n)
-      return unless n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :GC && !defines?(:GC) && constant?(n.arguments.arguments[0])
+      return unless n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :GC && !defines?(:GC) && !method_names.include?(:stress=) && constant?(n.arguments.arguments[0])
       return unless @parent[n].is_a?(Prism::StatementsNode) && (!@parent[n].body.last.equal?(n) || @parent[@parent[n]].is_a?(Prism::ProgramNode))
 
       @edits[n] = -> { "nil" }

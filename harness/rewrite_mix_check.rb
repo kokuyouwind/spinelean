@@ -408,6 +408,7 @@ FIXED = [
   "3.times do |i|\n  begin\n    p i if (i == 0)..(raise \"x\" if i == 0)\n  rescue RuntimeError\n  end\nend",
   "class C\n  define_method(\"respond_to?\") { |*args| false }\n  def f = 1\nend\no = C.new\np defined?(o.f)",
   "def raise(a, b) = 7\ndef f(&b) = proc(&b)\nbegin\n  p f\nrescue ArgumentError\n  p 0\nend",
+  "def make = raise(\"x\")\ndef nothing\n  puts 1\n  nil\nend\np defined?(make == 1), defined?(nothing == 1)",
   # クラスの関数の Method と、その super_method は、違う値
   "class A\n  def self.f; :a; end\nend\nclass B < A\n  def self.f; :b; end\nend\nm = B.method(:f)\np m == m.super_method, m == B.method(:f), B.method(:f) == A.method(:f), m.super_method == A.method(:f)",
   # 演算子 []= を呼んだ値と、代入の値

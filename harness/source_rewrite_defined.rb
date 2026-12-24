@@ -382,7 +382,9 @@ module SourceRewrite
       if %i[! == != equal? __id__ __send__].include?(n.name)
         raise Unknown if code.match?(/\bprivate\b/n)
 
-        return finish(cs + more, str("method"))
+        # 受け手の呼び出しは動かす。例外が出れば nil
+        risky = risky?(n.receiver)
+        return finish(cs + more + (risky ? ["[#{subject}].size == 1"] : []), str("method"), risky)
       end
 
       finish(cs + more + ["(#{subject}).respond_to?(#{symbol(n.name)})"], str("method"), risky?(n.receiver))

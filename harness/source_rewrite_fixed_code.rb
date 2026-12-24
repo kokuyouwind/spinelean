@@ -24,7 +24,12 @@ module SourceRewrite
     def empty?(n)
       return true if n.is_a?(Prism::NilNode)
 
-      n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :proc && n.arguments.nil? && n.block.is_a?(Prism::BlockNode) && n.block.body.nil?
+      n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :proc && n.arguments.nil? && n.block.is_a?(Prism::BlockNode) && n.block.body.nil? && quiet_parameters?(n.block.parameters)
+    end
+
+    # 既定値の式やキーワードのない引数か。例外は出ない
+    def quiet_parameters?(ps)
+      ps.nil? || (ps.is_a?(Prism::BlockParametersNode) && (ps.parameters.nil? || (ps.parameters.optionals.empty? && ps.parameters.keywords.empty? && ps.parameters.keyword_rest.nil?)))
     end
   end
 
