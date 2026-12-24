@@ -424,7 +424,7 @@ module Time__sr
   def self.shift(z)
     return z if z == :utc || z.is_a?(Integer)
     __sr_out_of_model("this value as an offset from UTC") unless z.is_a?(String)
-    return :utc if z == "UTC" || z == "Z" || z == "-00:00"
+    return :utc if z.upcase == "UTC" || z == "Z" || z == "-00:00"
     return (z.ord < 74 ? z.ord - 64 : z.ord < 78 ? z.ord - 65 : 77 - z.ord) * 3600 if z.match?(/\A[A-IK-Y]\z/)
     __sr_out_of_model("this String as an offset from UTC") if z.end_with?("\n")
     ok = z.match?(/\A[-+]\d\d\z/) || z.match?(/\A[-+]\d\d[0-5]\d\z/) || z.match?(/\A[-+]\d\d[0-5]\d[0-5]\d\z/) || z.match?(/\A[-+]\d\d:[0-5]\d\z/) || z.match?(/\A[-+]\d\d:[0-5]\d:[0-5]\d\z/)
