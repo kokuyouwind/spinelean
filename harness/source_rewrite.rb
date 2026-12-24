@@ -279,6 +279,9 @@ module SourceRewrite
       constant?(n) || n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || n.is_a?(Prism::ItLocalVariableReadNode)
     end
 
+    # 変数 x の値が、クラス k そのものか。`equal?` を書くとオブジェクトの置き方が変わるので、自作の `==` があるときだけ使う
+    def same_class(x, k) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :== } ? "#{k}.equal?(#{x})" : "#{x} == #{k}"
+
     def heredoc?(n) = n.respond_to?(:opening_loc) && n.opening_loc&.slice&.start_with?("<<")
 
     # `[x, y].min` と直接書いたときだけ、CRuby は `<=>` を逆の順に呼ぶ（harness/ast.rb の lit_min_max?）。自作の `<=>` があるか

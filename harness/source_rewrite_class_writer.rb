@@ -145,13 +145,17 @@ module SourceRewrite
         raise GiveUp unless read_only?(n.receiver) || kind == :class
 
         t = temp
+        # 右辺が受け手の変数を変えうるときは、受け手を先に覚える
+        held = temp unless kind == :class || constant?(n.receiver) || read_only?(n.value)
         @edits[n] = lambda do
-          r, v = text(n.receiver), text(n.value)
+          v = text(n.value)
+          r = held || text(n.receiver)
+          first = "#{held} = #{text(n.receiver)}; " if held
           put = kind == :unknown ? "#{write_name(name)}(#{r}, #{t})" : "#{r}.#{set_name(name)}(#{t})"
           case n
-          when Prism::CallOrWriteNode then "(#{r}.#{n.read_name} || (#{t} = (#{v}); #{put}; #{t}))"
-          when Prism::CallAndWriteNode then "(#{r}.#{n.read_name} && (#{t} = (#{v}); #{put}; #{t}))"
-          else "(#{t} = #{r}.#{n.read_name} #{n.binary_operator} (#{v}); #{put}; #{t})"
+          when Prism::CallOrWriteNode then "(#{first}#{r}.#{n.read_name} || (#{t} = (#{v}); #{put}; #{t}))"
+          when Prism::CallAndWriteNode then "(#{first}#{r}.#{n.read_name} && (#{t} = (#{v}); #{put}; #{t}))"
+          else "(#{first}#{t} = #{r}.#{n.read_name} #{n.binary_operator} (#{v}); #{put}; #{t})"
           end
         end
       end
@@ -226,7 +230,9 @@ module SourceRewrite
       top = @root.statements.body.find { |s| !(s.is_a?(Prism::CallNode) && s.name == :require) }
       owners.each_with_index { |o, i| after(o, helper_text(name, owners.first(i + 1).map(&:name))) }
       before = @edits[top] || -> { inner(top) }
-      @edits[top] = -> { "#{helper_text(name, [])}; ".b + instance_exec(&before) }
+      # helper_text は、次の名前を調べるときに変わるものを見る
+      words = helper_text(name, [])
+      @edits[top] = -> { "#{words}; ".b + instance_exec(&before) }
     end
 
     def after(stmt, words)

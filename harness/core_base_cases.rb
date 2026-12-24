@@ -167,4 +167,356 @@ CORE_BASE_CASES = [
     end
     p R.new(1, 3).member?(3), R.new(1, 3).include?(3)
   RUBY
+  <<~'RUBY',
+    class B < BasicObject; end
+    b = B.new
+    begin
+      p b.__send__("nil?")
+    rescue NoMethodError
+      puts "missing"
+    end
+  RUBY
+  <<~'RUBY',
+    class B < BasicObject; end
+    b = B.new
+    begin
+      case b
+      when b
+        puts :match
+      end
+    rescue NoMethodError
+      puts :missing
+    end
+  RUBY
+  <<~'RUBY',
+    class A
+      def self.x = @x
+      def self.x=(v)
+        @x = v
+      end
+    end
+    class B
+      def self.x = @x
+      def self.x=(v)
+        @x = v
+      end
+    end
+    A.x = 1
+    B.x = 10
+    r = A
+    r.x += (r = B; 2)
+    p A.x, B.x
+  RUBY
+  <<~'RUBY',
+    class A
+      def self.x = @x
+      def self.x=(v)
+        @x = v
+      end
+    end
+    class B
+      def self.x = @x
+      def self.x=(v)
+        @x = v
+      end
+    end
+    r = A
+    r.x ||= (r = B; 2)
+    p A.x, B.x
+    r = A
+    r.x &&= (r = B; 5)
+    p A.x, B.x
+  RUBY
+  <<~'RUBY',
+    class Box; attr_accessor :x; end
+    def put(o); o.x = 7; end
+    p put(Box.new)
+    class C
+      def self.x=(v); v; end
+      def self.y=(v); v; end
+    end
+    def puty(o) = (o.y = 1)
+    p puty(C)
+  RUBY
+  <<~'RUBY',
+    x = []
+    x = x
+    p x.dup
+  RUBY
+  <<~'RUBY',
+    class C
+      def initialize_copy(o)
+        super
+        puts "copied"
+      end
+    end
+    begin
+      C.new.send(:initialize_copy, 1)
+    rescue TypeError
+      puts "type"
+    end
+  RUBY
+  <<~'RUBY',
+    class C
+      def initialize_copy(o)
+        super
+        puts "copied"
+      end
+    end
+    c = C.new.freeze
+    begin
+      c.send(:initialize_copy, C.new)
+    rescue FrozenError
+      puts "frozen"
+    end
+  RUBY
+  <<~'RUBY',
+    class C
+      attr_accessor :a
+      def self.allocate
+        puts "mine"
+        super
+      end
+    end
+    c = C.new
+    c.a = 1
+    p c.dup.a
+  RUBY
+  <<~'RUBY',
+    class R < Range; end
+    class N < Numeric
+      def to_i = 1
+    end
+    p R.new(1, 2).to_a
+    begin
+      p [5, 6][N.new]
+    rescue TypeError
+      puts "type"
+    end
+  RUBY
+  <<~'RUBY',
+    class A < Array
+      def ==(o) = false
+    end
+    x = []
+    24.times { x = [x, x] }
+    p [1].include?(x)
+  RUBY
+  <<~'RUBY',
+    module M; class C; end; end
+    class B
+      def inspect
+        puts("inspect")
+        "b"
+      end
+    end
+    x = p(M::C, B.new)
+    p x.size
+  RUBY
+  <<~'RUBY',
+    class V
+      def ==(o) = true
+    end
+    p (1..3).find_index(2)
+    p [1, 2].find_index(2)
+    h = { a: 1 }
+    p h.find_index([:a, 1])
+    p [V.new].find_index(3)
+  RUBY
+  <<~'RUBY',
+    class C
+      def self.set
+        @x = raise("boom")
+      end
+    end
+    begin; C.set; rescue RuntimeError; end
+    p C.instance_variable_defined?(:@x)
+  RUBY
+  <<~'RUBY',
+    class C
+      def self.set
+        @x = instance_variable_defined?(:@x)
+      end
+    end
+    p C.set
+    p C.instance_variable_defined?(:@x)
+    p C.set
+  RUBY
+  <<~'RUBY',
+    class B
+      p new.respond_to?(:bar, true)
+      def bar = 1
+      p new.respond_to?(:bar, true)
+    end
+    p B.new.respond_to?(:bar, true)
+  RUBY
+  <<~'RUBY',
+    class C
+      def respond_to?(n, all = false) = respond_to_missing?(n, all)
+      def respond_to_missing?(n, all)
+        super(n, all, 1)
+      end
+    end
+    begin
+      p C.new.respond_to?(:zork)
+    rescue ArgumentError
+      puts "arg"
+    end
+  RUBY
+  <<~'RUBY',
+    class A; end
+    p A.respond_to?(:new, puts("side"))
+    p A.respond_to?(:zork, puts("side2"))
+  RUBY
+  <<~'RUBY',
+    class A
+      def f = 1
+    end
+    p A.new.respond_to?(:f, puts("side"))
+    begin
+      p A.respond_to?(:new, raise("x"))
+    rescue RuntimeError
+      puts "x"
+    end
+  RUBY
+  <<~'RUBY',
+    class A; def self.==(o) = true; end
+    class B; def self.foo = 1; end
+    [B, A].each { |x| p x.respond_to?(:foo, true) }
+  RUBY
+  <<~'RUBY',
+    $n = 0
+    class C
+      def initialize
+        super($n += 1)
+      end
+    end
+    begin
+      C.new
+    rescue ArgumentError => e
+      puts e.message
+    end
+    p $n
+  RUBY
+  <<~'RUBY',
+    def f
+      puts "f"
+      [1, 2]
+    end
+    class C
+      def initialize
+        super(*f)
+      end
+    end
+    begin
+      C.new
+    rescue ArgumentError => e
+      puts e.message
+    end
+    class D
+      def initialize(*a)
+        super(*a)
+        puts "d"
+      end
+    end
+    D.new
+    begin
+      D.new(1)
+    rescue ArgumentError => e
+      puts e.message
+    end
+  RUBY
+  <<~'RUBY',
+    def leaf; super(); end
+    def helper; leaf; end
+    class C
+      def run; helper; end
+    end
+    begin
+      C.new.run
+    rescue NoMethodError => e
+      puts e.message
+    end
+  RUBY
+  <<~'RUBY',
+    class C; def nil? = true; end
+    Object.new
+    p C.new&.class
+  RUBY
+  <<~'RUBY',
+    Object.new
+    begin
+      p [1, 2].chunk_while(&:class).to_a
+    rescue ArgumentError
+      puts "arg"
+    end
+    p [1, 2].map(&:class)
+    begin
+      p [1, 2].inject(&:class)
+    rescue ArgumentError
+      puts "arg"
+    end
+    begin
+      p({ a: 1 }.map(&:class))
+    rescue ArgumentError
+      puts "arg"
+    end
+    begin
+      p [1, 2].each_with_index.map(&:class)
+    rescue ArgumentError
+      puts "arg"
+    end
+  RUBY
+  <<~'RUBY',
+    class A; def self.==(_) = true; end
+    Object.new
+    p A.new.class
+  RUBY
+  <<~'RUBY',
+    class C
+      def instance_of?(k) = k == Object
+    end
+    Object.new
+    p C.new.instance_of?(Object)
+  RUBY
+  <<~'RUBY',
+    class A < Array
+      def ==(o) = true
+    end
+    module M
+      v = [A.new]
+      K = v
+      class K2; end
+      p K.include?(5)
+    end
+    class K; end
+    module N
+      w = [A.new]
+      K = w
+      p K.include?(5)
+    end
+  RUBY
+  <<~'RUBY',
+    class B < BasicObject; end
+    module M
+      K = B.new
+    end
+    begin
+      p M::K.class
+    rescue NoMethodError
+      puts "missing"
+    end
+    begin
+      p M::K.nil?
+    rescue NoMethodError
+      puts "missing"
+    end
+  RUBY
+  <<~'RUBY',
+    class A < Array
+      def ==(o) = true
+    end
+    x = [1]
+    p x.include?((x << A.new; 5))
+  RUBY
 ].freeze

@@ -139,12 +139,12 @@ module SourceRewrite
       as.each do |a|
         next if fixed_value?(a) || literal?(a)
         raise GiveUp if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a)
-        next if @marked.key?(a)
+        next if @marked[a]&.include?(kind)
 
         fn = "#{PREFIX}not_#{kind.downcase}"
         @guards[fn] = "def #{fn}(v) = v.is_a?(#{base(kind)}) ? #{PREFIX}out_of_model(\"a subclass of #{kind} passed to a built-in method\") : v"
         was = @edits[a]
-        @marked[a] = true
+        (@marked[a] ||= []) << kind
         @edits[a] = -> { "#{fn}(#{was ? instance_exec(&was) : inner(a)})" }
       end
     end
@@ -209,7 +209,7 @@ module SourceRewrite
       lw = @edits[left]
       as.each do |right|
         rw = @edits[right]
-        @marked[right] = true
+        (@marked[right] ||= []) << :Numeric
         @edits[right] = -> { "#{fn}(#{t}, #{rw ? instance_exec(&rw) : inner(right)})" }
       end
       @edits[left] = -> { "(#{t} = (#{lw ? instance_exec(&lw) : inner(left)}))" }
