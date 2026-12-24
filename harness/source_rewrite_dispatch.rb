@@ -186,6 +186,8 @@ module SourceRewrite
       return if defs.any? { |d| %i[public_send send method respond_to? method_missing respond_to_missing?].include?(d.name) } || code.match?(/\b(?:private|protected|undef|undef_method|remove_method|instance_eval|class_eval|instance_exec|BasicObject|alias|alias_method)\b/n)
 
       tops = defs.select { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? && d.receiver.nil? }.map(&:name)
+      hiding = @nodes.grep(Prism::CallNode).select { |c| c.name == :private_class_method }
+      @hidden = hiding.flat_map { |c| descendants(c).filter_map { |x| x.is_a?(Prism::DefNode) ? x.name.to_s : literal_name(x) } }
       @nodes.grep(Prism::CallNode).each do |n|
         next if n.receiver.nil? || n.safe_navigation? || heredocs_in?(n)
 
@@ -198,7 +200,7 @@ module SourceRewrite
       return unless @guarded
 
       # トップレベルの def も Object の private のメソッドになる
-      hidden = (PRIVATE + tops).uniq.join(" ")
+      hidden = (PRIVATE + tops + @hidden).uniq.join(" ")
       prepend_definitions { "def #{PREFIX}public(n); %w[#{hidden}].include?(n.to_s) ? #{PREFIX}out_of_model(\"public_send of a non-public method\") : n; end;" }
     end
 
@@ -214,7 +216,7 @@ module SourceRewrite
         first, was = as[0], @edits[as[0]]
         @edits[first] = -> { "#{PREFIX}public(#{was ? instance_exec(&was) : inner(first)})" }
         @edits[n] = -> { render(n.location.start_offset, at, [n.receiver]) + "send".b + render(at + len, n.location.end_offset, [n.arguments, n.block].compact) }
-      elsif name.match?(NAME)
+      elsif name.match?(NAME) && !@hidden.include?(name) && !literal_order?(n, name)
         @edits[n] = lambda do
           args = as.drop(1).map { |a| text(a) }
           block = n.block.is_a?(Prism::BlockArgumentNode) ? (args << text(n.block)) && nil : n.block

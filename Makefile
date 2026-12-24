@@ -67,6 +67,7 @@ check-diff: math-more-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: regexp-check
+check-diff: runtime-send-check
 check-diff: set-hash-check
 check-diff: sort-enum-check
 check-diff: str-block-check
@@ -319,6 +320,11 @@ instance-exec-check: $(LEAN_DEP)
 .PHONY: block-value-check
 block-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/block_value_check.rb --seed 1 --count 240
+
+# 名前が実行時に決まる `send` のランダムな差分テスト（docs/decisions/2026-12-24-runtime-send.md）
+.PHONY: runtime-send-check
+runtime-send-check: $(LEAN_DEP)
+	$(CRUBY) harness/runtime_send_check.rb --seed 1 --count 240
 
 .PHONY: freeze-check
 freeze-check: $(LEAN_DEP)

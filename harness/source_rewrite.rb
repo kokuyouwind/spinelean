@@ -230,6 +230,13 @@ module SourceRewrite
 
     def heredoc?(n) = n.respond_to?(:opening_loc) && n.opening_loc&.slice&.start_with?("<<")
 
+    # `[x, y].min` と直接書いたときだけ、CRuby は `<=>` を逆の順に呼ぶ。自作の `<=>` があれば、名前で呼ぶ形を直接の形にしない
+    def literal_order?(n, name)
+      list = n.receiver
+      list = list.body.body[0] while list.is_a?(Prism::ParenthesesNode) && list.body.is_a?(Prism::StatementsNode) && list.body.body.size == 1
+      %w[min max].include?(name) && list.is_a?(Prism::ArrayNode) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :<=> }
+    end
+
     def descendants(n)
       out = [n]
       i = 0
@@ -523,6 +530,8 @@ module SourceRewrite
       return nil if n.block.is_a?(Prism::BlockArgumentNode) || @src.match?(/\.args\b/n)
 
       m = a.unescaped
+      return nil if literal_order?(n, m)
+
       if n.receiver.nil?
         return nil if n.name == :public_send
         return m if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == m.to_sym && d.receiver.nil? } && !KeywordPass::RESERVED.include?(m.to_sym)
@@ -1285,6 +1294,7 @@ require_relative "source_rewrite_operators"
 require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_send"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
@@ -1316,6 +1326,7 @@ module SourceRewrite
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
+    SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
