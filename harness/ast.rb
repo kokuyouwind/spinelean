@@ -704,6 +704,8 @@ module SpinelAst
       n = c.constant_path.name.to_s
       @class_nodes[n] ||= @stages[n]&.node || c
       @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
+      # `class A < B` と `class B < A`。Ruby では NameError か TypeError
+      raise Unsupported, "a class that is its own ancestor (#{loc(c)})" if ancestors_of(n).include?(n)
     end
     # クラスの関数の名前（継承・extend したものを含む）。クラスの値への呼び出し `k.f(...)` に読む
     @class_fn_names = @class_nodes.keys.flat_map { |c| class_function_names(c) }.uniq
@@ -1641,6 +1643,10 @@ module SpinelAst
     begin
       body_nodes.each { |n| guard { class_function_check(n, name, defined_funcs) } if n.is_a?(Prism::DefNode) && n.receiver }
       read_member = lambda do |n|
+        # 意味論の Enumerator は、受け手の each を、yield だけを受け取る形で呼ぶ。`&b` のままだと、b が nil の呼び出しになる
+        if @rewritten && name.start_with?("Enumerator#{SourceRewrite::PREFIX}") && n.is_a?(Prism::DefNode) && n.name == :each && n.parameters&.block
+          next { t: "def", name: "each", params: [], body: { t: "send", recv: { t: "nil" }, name: "%oom:an Enumerator of a method that keeps its block", args: [] } }
+        end
         @mod = @node_lex[n] || name
         guard { class_member(n, names, parent) }
       ensure

@@ -64,16 +64,15 @@ module SourceRewrite
 
     def names
       own = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym }
-      rescued = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.is_a?(Prism::LocalVariableTargetNode) }
       @nodes.each do |n|
         if n.is_a?(Prism::CallNode)
           show_call(n, own)
         elsif class_value?(n)
           class_value(n)
-        elsif n.is_a?(Prism::LocalVariableReadNode) && rescued.include?(n.name)
+        elsif rescue_variable?(n)
           # 例外そのものを文字列にするところ
           raise GiveUp if texted?(n) && own.include?(:to_s)
-          shown(n, "#{n.name}.message") if texted?(n)
+          message(n, n) if texted?(n)
         end
       end
       hidden_names! if @flows
@@ -110,7 +109,7 @@ module SourceRewrite
       when :name, :to_s
         return shown(n) if of_class
         return if n.name == :name
-        return shown(n, "#{r.name}.message") if rescue_variable?(r)
+        return message(n, r) if rescue_variable?(r)
         raise GiveUp if @records && holder?(r)
 
         shown(n) if holder?(r) && matched?(n)
@@ -123,8 +122,12 @@ module SourceRewrite
       c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && %i[start_with? include? match match? =~ == != [] slice index sub gsub scan split partition].include?(c.name)
     end
 
-    def rescue_variable?(r)
-      r.is_a?(Prism::LocalVariableReadNode) && @nodes.grep(Prism::RescueNode).any? { |x| x.reference.is_a?(Prism::LocalVariableTargetNode) && x.reference.name == r.name }
+    # n の値の文字列を、例外の message を直したものにする。r が例外でない値も入る変数なら、動かすときに分ける
+    def message(n, r)
+      text = "#{r.name}.message"
+      return shown(n, text) if only_rescued?(r)
+
+      @edits[n] = -> { "(#{r.name}.is_a?(Exception) ? #{text}#{back} : #{inner(n)})" }
     end
 
     def holder?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || (n.is_a?(Prism::CallNode) && n.name == :new)
@@ -386,7 +389,7 @@ module SourceRewrite
 
     # 祖先をたどれるように、superclass と include を定義の行き先に替える。Ruby と同じく書いた順に決めるので、前に決まった祖先の定数も見える
     def link
-      jobs = @table.values.select(&:space?).flat_map do |e|
+      jobs = @table.values.flat_map do |e|
         out = e.includes.map { |a, s| [a, s, e, :include] }
         out << [*e.superclass, e, :superclass] if e.superclass
         e.superclass = nil
