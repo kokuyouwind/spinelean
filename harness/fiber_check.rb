@@ -60,9 +60,9 @@ class FiberProgram
       #{two ? "g = Box.new([3, :a, \"b\"]).fiber" : ""}
       vs = [#{Array.new(4) { pick(["1", "nil", ":s", "[1, 2]", "\"q\"", "2, 3"]) }.map { |v| "[#{v}]" }.join(", ")}]
       40.times do |i|
-        break unless f.alive?
+        break unless f.alive?#{" || g.alive?" if two}
         begin
-          p f.resume(*vs[i % 4])
+          p f.resume(*vs[i % 4])#{" if f.alive?" if two}
         rescue ArgumentError, TypeError, NoMethodError, KeyError, RuntimeError => e
           p e.class, e.message.lines.first.to_s[0, 12]
         end
@@ -93,7 +93,7 @@ class FiberProgram
     when 0 then "#{r}if #{expr}\n#{inner[]}\nelse\n#{inner[]}\nend"
     when 1 then "#{i} = 0\nwhile #{i} < #{1 + @rng.rand(2)}\n#{i} += 1\n#{inner[:while]}\nend"
     when 2 then "#{r}#{1 + @rng.rand(2)}.times do |#{i}|\nz = z.inspect\n#{inner[:block]}\nr = [z, #{i}]\nend"
-    when 3 then "#{r}#{pick(["[7, [8, 9]]", "[]", "[:u]", "(1..2)", "{ k: 1 }"])}.each do |#{pick([i, "#{i}, y"])}|\nt += 1\n#{inner[:block]}\nr = #{i}\nend"
+    when 3 then "#{r}#{pick(["[7, [8, 9]]", "[]", "[:u]", "(1..2)", "(2...4)", "{ k: 1 }"])}.each do |#{pick([i, "#{i}, y"])}|\nt += 1\n#{inner[:block]}\nr = #{i}\nend"
     when 4 then "#{i} = 0\n#{r}loop do\n#{i} += 1\nbreak#{pick(["", " #{i}"])} if #{i} > #{1 + @rng.rand(2)}\n#{inner[:block]}\nend"
     when 5 then "#{r}begin\n#{inner[]}\n#{failing}\n#{inner[]}\nrescue #{pick(["ArgumentError => e", "KeyError, TypeError => e", "StandardError => e", "=> e"])}\nnote(e.message.lines.first.to_s[0, 12])\n#{inner[:rescue]}\n#{pick(["", "raise if t > 6", "else\n#{inner[]}"])}\nend"
     when 6 then "#{r}begin\n#{statements(depth - 1, [])}\n#{pick([failing, ""])}\nensure\nt += 1\n#{statements(depth - 1, [])}\nend"

@@ -261,8 +261,6 @@ module SpineleanHints
     when /\Aconstant path /
       ["`A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます",
        "トップレベルに `LIMIT = 10` のように代入した定数か、モジュール・クラスの本体で代入した定数を使ってください"]
-    when /\Ainclude Comparable in a class with a superclass\z/, /\Asuperclass (\S+) includes Comparable\z/
-      ["`include Comparable` するクラスの継承（する側もされる側も）はまだありません", nil]
     when /\Ainclude Comparable without def <=>\z/
       ["`include Comparable` するクラスには `def <=>(other)` が要ります", "比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）"]
     when /\Ainclude Comparable in (Struct|Data)/
@@ -286,8 +284,6 @@ module SpineleanHints
     when /\Ainclude (\S+) \(only Comparable, Enumerable, or a module defined earlier in this file\)\z/
       ["`include #{$1}` は、`Comparable`・`Enumerable` と、このファイルでそれより前に定義したモジュールだけ書けます", "モジュールの定義をクラスより前に書いてください"]
     # docs/decisions/2026-12-02-enumerable.md で include Enumerable が入った
-    when /\Ainclude Enumerable in a class with a superclass\z/, /\Asuperclass (\S+) includes Enumerable\z/
-      ["`include Enumerable` するクラスの継承（する側もされる側も）はまだありません", nil]
     when /\Ainclude Enumerable without def each\z/
       ["`include Enumerable` するクラスには `def each` が要ります", "要素を1つずつ `yield` する `each` を書いてください"]
     when /\Aeach with parameters in a class that includes Enumerable\z/

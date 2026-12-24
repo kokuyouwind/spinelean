@@ -216,11 +216,11 @@ module SourceRewrite
         first, was = as[0], @edits[as[0]]
         @edits[first] = -> { "#{PREFIX}public(#{was ? instance_exec(&was) : inner(first)})" }
         @edits[n] = -> { render(n.location.start_offset, at, [n.receiver]) + "send".b + render(at + len, n.location.end_offset, [n.arguments, n.block].compact) }
-      elsif name.match?(NAME) && !@hidden.include?(name) && !literal_order?(n, name)
+      elsif name.match?(NAME) && !@hidden.include?(name)
         @edits[n] = lambda do
           args = as.drop(1).map { |a| text(a) }
           block = n.block.is_a?(Prism::BlockArgumentNode) ? (args << text(n.block)) && nil : n.block
-          "#{text(n.receiver)}.#{name}(#{args.join(", ")})#{" #{text(block)}" if block}"
+          "#{named_receiver(n, name)}.#{name}(#{args.join(", ")})#{" #{text(block)}" if block}"
         end
       end
     end

@@ -81,6 +81,8 @@ module SourceRewrite
 
         call = @parent[b]
         raise GiveUp unless b.is_a?(Prism::BlockNode) && call.is_a?(Prism::CallNode) && LOOPS[call.name] == arguments(call).size && call.receiver.nil? == (call.name == :loop) && !call.safe_navigation?
+        # 同じ名前のメソッドをこのファイルが定義していれば、組み込みのくり返しとは限らない
+        raise GiveUp if defined_names.include?(call.name)
         raise GiveUp if call.name == :loop && code.match?(/\bStopIteration\b|\.\s*(?:next|peek)\b/n)
 
         @loops[b] = call
@@ -89,12 +91,33 @@ module SourceRewrite
 
     def arguments(n) = n.arguments&.arguments || []
 
+    # def・alias・alias_method で定義する名前
+    def defined_names
+      @defined_names ||= @nodes.flat_map do |n|
+        case n
+        when Prism::DefNode then [n.name]
+        when Prism::AliasMethodNode then n.new_name.is_a?(Prism::SymbolNode) ? [n.new_name.unescaped.to_sym] : []
+        when Prism::CallNode then n.name == :alias_method ? arguments(n).first(1).filter_map { |a| a.unescaped.to_sym if a.respond_to?(:unescaped) } : []
+        else []
+        end
+      end
+    end
+
+    # Fiber の値を、別の名前で持ち回らないか（`F = Fiber; F.new { … }` は代わりのクラスの new になってしまう）
+    def named_use?(n)
+      up = @parent[n]
+      return true if up.is_a?(Prism::WhenNode) || (up.is_a?(Prism::CallNode) && n.equal?(up.receiver))
+
+      up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? === == p puts].include?(c.name)
+    end
+
     # Fiber の値と定数の使い方
     def check_uses(fibers)
       fibers.each { |n| raise GiveUp if n.arguments || !n.block.is_a?(Prism::BlockNode) || heredocs_in?(n) }
       @nodes.each do |n|
         case n
         when Prism::ConstantPathNode, Prism::ConstantWriteNode then raise GiveUp if n.name == :Fiber
+        when Prism::ConstantReadNode then raise GiveUp if n.name == :Fiber && !named_use?(n)
         when Prism::CallNode
           raise GiveUp if fiber_const?(n.receiver) && OWN.include?(n.name)
           raise GiveUp if MISSING.include?(n.name) || (n.name == :respond_to? && !known_name?(arguments(n)[0]))
@@ -486,22 +509,22 @@ module SourceRewrite
       top, inside, again, done, after = label, label, label, label, label
       recv = n.receiver && value(n.receiver)
       limit = value(arguments(n)[0]) if arguments(n).any?
-      i, size = var, var
+      i, size, stop = var, var, var
       list = %i[each each_with_index].include?(n.name)
       case n.name
       when :times then emit("#{PREFIX}fiber_integer(#{recv}); #{i} = 0")
       when :upto, :downto then emit("#{PREFIX}fiber_integer(#{recv}); #{PREFIX}fiber_integer(#{limit}); #{i} = #{recv}")
-      when :each, :each_with_index then emit("#{i} = 0; #{size} = #{PREFIX}fiber_list(#{recv})")
+      when :each, :each_with_index then emit("#{i} = 0; #{size} = #{PREFIX}fiber_list(#{recv}); #{stop} = #{PREFIX}fiber_stop(#{size})")
       end
       go(top)
       start(top)
-      cond = { loop: "true", times: "#{i} < #{recv}", upto: "#{i} <= #{limit}", downto: "#{i} >= #{limit}" }[n.name] || "#{size}.nil? || #{i} < #{size}.size"
+      cond = { loop: "true", times: "#{i} < #{recv}", upto: "#{i} <= #{limit}", downto: "#{i} >= #{limit}" }[n.name] || "#{size}.is_a?(Array) ? #{i} < #{size}.size : #{stop}.nil? || #{i} < #{stop}"
       branch(cond, inside, done)
       start(inside)
       @m.names.concat(b.locals.map { |x| fresh(b, x) })
       b.locals.each { |x| emit("#{fresh(b, x)} = nil") }
       if list
-        item = "#{size}.nil? ? #{recv}.begin + #{i} : #{size}[#{i}]"
+        item = "#{size}.is_a?(Array) ? #{size}[#{i}] : #{size}.begin + #{i}"
         t = var
         emit("#{t} = [#{item}#{", #{i}" if n.name == :each_with_index}]")
         bind(b, t)
@@ -542,7 +565,7 @@ module SourceRewrite
     def class_text
       stop = ->(why) { "#{PREFIX}out_of_model(\"#{why}\")" }
       "class FiberError < StandardError; end; class Fiber; def __sr_library = nil; def initialize(step); @step = step; @state = 0; end; " \
-        "def resume(*as); " \
+        "def resume(*as); #{"#{stop["resume of a frozen Fiber"]} if frozen?; " if code.match?(/freeze/n)}" \
         "raise(FiberError, \"attempt to resume a terminated fiber\") if @state == 2; " \
         "raise(FiberError, $#{PREFIX}fiber.equal?(self) ? \"attempt to resume the current fiber\" : \"attempt to resume a resuming fiber\") if @state == 1; " \
         "@state = 1; before = $#{PREFIX}fiber; $#{PREFIX}fiber = self; done = false; " \
@@ -551,8 +574,9 @@ module SourceRewrite
         "def alive? = @state != 2; " \
         "def inspect = #{stop["a Fiber shown as a String"]}; end; $#{PREFIX}fiber = nil; " \
         "def #{PREFIX}fiber_integer(n) = n.is_a?(Integer) ? n : #{stop["Fiber.yield in a loop over a value that is not an Integer"]}; " \
-        "def #{PREFIX}fiber_list(v); return v if v.is_a?(Array); return nil if v.is_a?(Range) && v.begin.is_a?(Integer) && v.end.nil?; " \
-        "return v.to_a if v.is_a?(Range) && v.begin.is_a?(Integer) && v.end.is_a?(Integer); #{stop["Fiber.yield in each of a value other than an Array and a Range of Integers"]}; end;"
+        "def #{PREFIX}fiber_list(v); return v if v.is_a?(Array) || (v.is_a?(Range) && v.begin.is_a?(Integer) && (v.end.nil? || v.end.is_a?(Integer))); " \
+        "#{stop["Fiber.yield in each of a value other than an Array and a Range of Integers"]}; end; " \
+        "def #{PREFIX}fiber_stop(v) = v.is_a?(Range) && v.end ? v.end - v.begin + (v.exclude_end? ? 0 : 1) : nil;"
     end
   end
 end

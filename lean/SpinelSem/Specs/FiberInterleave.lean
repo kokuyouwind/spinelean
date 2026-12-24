@@ -43,20 +43,20 @@ theorem program_output (m : IntMode) :
 
 /-- メソッド表。 -/
 abbrev methods : Methods :=
-  [FiberInterleave.«interleave», FiberInterleave.«__sr_fiber_list», FiberInterleave.«__sr_fiber_integer»] ++
+  [FiberInterleave.«interleave», FiberInterleave.«__sr_fiber_stop», FiberInterleave.«__sr_fiber_list», FiberInterleave.«__sr_fiber_integer»] ++
     FiberInterleave.«Fiber».methodsIn [] ++ FiberInterleave.«FiberError».methodsIn []
 
 /-- `interleave` の定義まで動かした後の状態。それまでの出力は `out`。 -/
 def ready (m : IntMode) (out : List String) : St :=
-  (denoteTop 1 [] (FiberInterleave.program.take 6) { mode := m, fuel := 1 } { env := [], out }).2
+  (denoteTop 1 [] (FiberInterleave.program.take 7) { mode := m, fuel := 1 } { env := [], out }).2
 
 /-- `ready` は、トップレベルが `interleave` の定義まで例外なく動いた状態で、そのときのメソッド表は `methods`。 -/
 theorem ready_ok (m : IntMode) (k : Nat) (rest : Program) (n : Nat) (out : List String) :
-    denoteTop (k + 1) [] (FiberInterleave.program.take 6 ++ rest) { mode := m, fuel := n } { env := [], out } =
+    denoteTop (k + 1) [] (FiberInterleave.program.take 7 ++ rest) { mode := m, fuel := n } { env := [], out } =
       denoteTop (k + 1) methods rest { mode := m, fuel := n } (ready m out) := by
-  have h : (fun k rest n out => denoteTop (k + 1) [] (FiberInterleave.program.take 6 ++ rest) { mode := .cruby, fuel := n } { env := [], out }) =
+  have h : (fun k rest n out => denoteTop (k + 1) [] (FiberInterleave.program.take 7 ++ rest) { mode := .cruby, fuel := n } { env := [], out }) =
       fun k rest n out => denoteTop (k + 1) methods rest { mode := .cruby, fuel := n } (ready .cruby out) := by kernel_rfl
-  have h' : (fun k rest n out => denoteTop (k + 1) [] (FiberInterleave.program.take 6 ++ rest) { mode := .spinel, fuel := n } { env := [], out }) =
+  have h' : (fun k rest n out => denoteTop (k + 1) [] (FiberInterleave.program.take 7 ++ rest) { mode := .spinel, fuel := n } { env := [], out }) =
       fun k rest n out => denoteTop (k + 1) methods rest { mode := .spinel, fuel := n } (ready .spinel out) := by kernel_rfl
   cases m
   · exact congrFun (congrFun (congrFun (congrFun h k) rest) n) out

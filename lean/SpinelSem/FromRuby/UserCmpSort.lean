@@ -94,10 +94,10 @@ def program : Program := [
   .expr (.puts [(.send (.send (.var "vs") "min" []) "label" [])]),
   .expr (.puts [(.send (.send (.var "vs") "max" []) "label" [])]),
   .expr (.pOut [(.send (.send (.arr [(.new "Money" [(.int 7)])]) "sort" []) "size" [])]),
-  .expr (.pOut [(.send (.send (.arr [(.new "Money" [(.int 7)])]) "min" []) "cents" [])]),
+  .expr (.pOut [(.send (.send (.arr [(.new "Money" [(.int 7)])]) "%lit_min" []) "cents" [])]),
   .classDef «Loud»,
-  .expr (.pOut [(.send (.send (.arr [(.new "Loud" [(.int 2)]), (.new "Loud" [(.int 3)]), (.new "Loud" [(.int 1)])]) "min" []) "n" [])]),
-  .expr (.pOut [(.send (.send (.arr [(.new "Loud" [(.int 2)]), (.new "Loud" [(.int 3)]), (.new "Loud" [(.int 1)])]) "max" []) "n" [])])]
+  .expr (.pOut [(.send (.send (.arr [(.new "Loud" [(.int 2)]), (.new "Loud" [(.int 3)]), (.new "Loud" [(.int 1)])]) "%lit_min" []) "n" [])]),
+  .expr (.pOut [(.send (.send (.arr [(.new "Loud" [(.int 2)]), (.new "Loud" [(.int 3)]), (.new "Loud" [(.int 1)])]) "%lit_max" []) "n" [])])]
 
 end SpinelSem.FromRuby.UserCmpSort
 

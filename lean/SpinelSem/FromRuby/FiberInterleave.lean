@@ -58,7 +58,13 @@ def «__sr_fiber_integer» : MethodDef where
 def «__sr_fiber_list» : MethodDef where
   name := "__sr_fiber_list"
   params := ["v"]
-  body := (.seq (.ite (.isA (.var "v") "Array") (.ret (.var "v")) .nil) (.seq (.ite (.andOp (.andOp (.isA (.var "v") "Range") (.isA (.send (.var "v") "begin" []) "Integer")) (.isA (.send (.var "v") "end" []) "NilClass")) (.ret .nil) .nil) (.seq (.ite (.andOp (.andOp (.isA (.var "v") "Range") (.isA (.send (.var "v") "begin" []) "Integer")) (.isA (.send (.var "v") "end" []) "Integer")) (.ret (.send (.var "v") "to_a" [])) .nil) (.send .nil "%oom:Fiber.yield in each of a value other than an Array and a Range of Integers" []))))
+  body := (.seq (.ite (.orOp (.isA (.var "v") "Array") (.andOp (.andOp (.isA (.var "v") "Range") (.isA (.send (.var "v") "begin" []) "Integer")) (.orOp (.isA (.send (.var "v") "end" []) "NilClass") (.isA (.send (.var "v") "end" []) "Integer")))) (.ret (.var "v")) .nil) (.send .nil "%oom:Fiber.yield in each of a value other than an Array and a Range of Integers" []))
+
+/-- `def __sr_fiber_stop(v)` -/
+def «__sr_fiber_stop» : MethodDef where
+  name := "__sr_fiber_stop"
+  params := ["v"]
+  body := (.ite (.andOp (.isA (.var "v") "Range") (.send (.var "v") "end" [])) (.binop .add (.binop .sub (.send (.var "v") "end" []) (.send (.var "v") "begin" [])) (.ite (.send (.var "v") "exclude_end?" []) (.int 0) (.int 1))) .nil)
 
 /-- `def interleave(a, b, c)` -/
 def «interleave» : MethodDef where
@@ -73,6 +79,7 @@ def program : Program := [
   .expr (.seq (.constSet "$__sr_fiber" (.arr [.nil])) (.send (.const "$__sr_fiber") "[]=" [(.int 0), .nil])),
   .defn «__sr_fiber_integer»,
   .defn «__sr_fiber_list»,
+  .defn «__sr_fiber_stop»,
   .defn «interleave»,
   .expr (.pOut [(.call "interleave" [(.int 1), (.int 2), (.int 3)])]),
   .expr (.pOut [(.call "interleave" [(.str "a"), .nil, (.float 25 (-1))])])]
@@ -167,18 +174,8 @@ theorem «__sr_fiber_integer_eq» (call : Callee) : denote call FiberInterleave.
 
 /-- `def __sr_fiber_list(v)` を翻訳した Lean のコード（引数はローカル変数 `v`）。 -/
 def «__sr_fiber_list» (call : Callee) : RubyM Value := do
-  let _ ← if (← isAM "Array" (← var "v")).truthy then (do
+  let _ ← if (← orM (do isAM "Array" (← var "v")) (do andM (do andM (do isAM "Range" (← var "v")) (do isAM "Integer" (← dispatch call (← var "v") "begin" []))) (do orM (do isAM "NilClass" (← dispatch call (← var "v") "end" [])) (do isAM "Integer" (← dispatch call (← var "v") "end" []))))).truthy then (do
       returnM (← var "v")
-    ) else (do
-      pure .nil
-    )
-  let _ ← if (← andM (do andM (do isAM "Range" (← var "v")) (do isAM "Integer" (← dispatch call (← var "v") "begin" []))) (do isAM "NilClass" (← dispatch call (← var "v") "end" []))).truthy then (do
-      returnM .nil
-    ) else (do
-      pure .nil
-    )
-  let _ ← if (← andM (do andM (do isAM "Range" (← var "v")) (do isAM "Integer" (← dispatch call (← var "v") "begin" []))) (do isAM "Integer" (← dispatch call (← var "v") "end" []))).truthy then (do
-      returnM (← dispatch call (← var "v") "to_a" [])
     ) else (do
       pure .nil
     )
@@ -187,6 +184,17 @@ def «__sr_fiber_list» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «__sr_fiber_list_eq» (call : Callee) : denote call FiberInterleave.«__sr_fiber_list».body = «__sr_fiber_list» call := by
   simp only [FiberInterleave.«__sr_fiber_list», «__sr_fiber_list», denote_unfold] <;> rfl
+
+/-- `def __sr_fiber_stop(v)` を翻訳した Lean のコード（引数はローカル変数 `v`）。 -/
+def «__sr_fiber_stop» (call : Callee) : RubyM Value := do
+  if (← andM (do isAM "Range" (← var "v")) (do dispatch call (← var "v") "end" [])).truthy then
+    binop .add (← binop .sub (← dispatch call (← var "v") "end" []) (← dispatch call (← var "v") "begin" [])) (← (if (← dispatch call (← var "v") "exclude_end?" []).truthy then (do lit 0) else (do lit 1)))
+  else
+    pure .nil
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_fiber_stop_eq» (call : Callee) : denote call FiberInterleave.«__sr_fiber_stop».body = «__sr_fiber_stop» call := by
+  simp only [FiberInterleave.«__sr_fiber_stop», «__sr_fiber_stop», denote_unfold] <;> rfl
 
 /-- `def interleave(a, b, c)` を翻訳した Lean のコード（引数はローカル変数 `a`, `b`, `c`）。 -/
 def «interleave» (call : Callee) : RubyM Value := do

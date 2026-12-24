@@ -230,12 +230,15 @@ module SourceRewrite
 
     def heredoc?(n) = n.respond_to?(:opening_loc) && n.opening_loc&.slice&.start_with?("<<")
 
-    # `[x, y].min` と直接書いたときだけ、CRuby は `<=>` を逆の順に呼ぶ。自作の `<=>` があれば、名前で呼ぶ形を直接の形にしない
+    # `[x, y].min` と直接書いたときだけ、CRuby は `<=>` を逆の順に呼ぶ（harness/ast.rb の lit_min_max?）。自作の `<=>` があるか
     def literal_order?(n, name)
       list = n.receiver
       list = list.body.body[0] while list.is_a?(Prism::ParenthesesNode) && list.body.is_a?(Prism::StatementsNode) && list.body.body.size == 1
       %w[min max].include?(name) && list.is_a?(Prism::ArrayNode) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :<=> }
     end
+
+    # 名前で呼ぶ形を直接の形にするときの受け手。`[x, y].send(:min)` は、変数に入れた配列と同じ順に比べる
+    def named_receiver(n, name) = literal_order?(n, name) ? "[*#{text(n.receiver).force_encoding("UTF-8")}]" : text(n.receiver)
 
     def descendants(n)
       out = [n]
@@ -530,8 +533,6 @@ module SourceRewrite
       return nil if n.block.is_a?(Prism::BlockArgumentNode) || @src.match?(/\.args\b/n)
 
       m = a.unescaped
-      return nil if literal_order?(n, m)
-
       if n.receiver.nil?
         return nil if n.name == :public_send
         return m if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == m.to_sym && d.receiver.nil? } && !KeywordPass::RESERVED.include?(m.to_sym)
@@ -545,7 +546,7 @@ module SourceRewrite
       args = n.arguments.arguments.drop(1)
       from = args.empty? ? 0 : args[0].location.start_offset
       list = args.empty? ? "" : render(from, n.arguments.location.end_offset, args)
-      recv = n.receiver ? "#{text(n.receiver)}#{n.call_operator}" : ""
+      recv = n.receiver ? "#{named_receiver(n, m)}#{n.call_operator}" : ""
       "#{recv}#{m}(#{list})#{" #{text(n.block)}" if n.block}"
     end
 

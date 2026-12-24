@@ -87,3 +87,7 @@ rescue FiberError => e
   p e.message
 end
 p f.is_a?(Fiber), f.class
+
+# 大きい Range も、止まったところまでしか進まない
+big = Fiber.new { (1..1_000_000_000).each { |i| Fiber.yield i * i } }
+p big.resume, big.resume
