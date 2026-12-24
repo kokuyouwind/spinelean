@@ -8,7 +8,7 @@ module SourceRewrite
     private
 
     def plan
-      return unless @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :== && n.receiver.nil? && (c = owner_class(n)) && CORE_NAMES.include?(c.name) }
+      return unless @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :== && n.receiver.nil? && (c = owner_class(n)) && (CORE_NAMES.include?(c.name) || (c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.superclass.name))) }
       return if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && %i[!= !].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!=") }
 
       @nodes.each do |n|
@@ -126,7 +126,7 @@ module SourceRewrite
       SPELLED.each_key do |name|
         ms = @groups[name] or next
         # 定義がそろう前に動く操作は、どの定義を呼ぶかを追わない
-        raise GiveUp unless loud_before(ms.map { top_index(_1.open) }.max).empty?
+        raise GiveUp unless sub_only?(name) || loud_before(ms.map { top_index(_1.open) }.max).empty?
 
         next equal_calls if name == :==
         next compare_calls if name == :<=>
@@ -209,7 +209,7 @@ module SourceRewrite
 
     # spell_calls の文面が呼ぶ関数
     def spelled_helpers
-      return {} unless @spelled
+      return {} unless @spelled || (@groups.key?(:dig) && @subs.any?)
 
       out = {}
       if @groups.key?(:to_s)
@@ -221,7 +221,11 @@ module SourceRewrite
       end
       if @groups.key?(:==)
         # 組み込みの `==`。配列などは要素の `==` を呼ぶ。数と数でない値の比較は、右辺の `==` を呼ぶ
-        out[:==] = "def #{PREFIX}core_equal(r, x) = r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range) || r.is_a?(Exception) ? " \
+        # 継承したクラスだけが `==` を定義するなら、配列どうしは要素を前から比べられる
+        rows = @groups[:==].all? { |m| @subs.key?(m.klass) }
+        fn = helper(:==, 1, nil)
+        array = "r.is_a?(Array) && x.is_a?(Array) ? #{PREFIX}core_same(r, x) : r.is_a?(Hash) && x.is_a?(Hash) ? r.equal?(x) || (r.size == x.size && r.all? { |k, v| x.key?(k) && (v.equal?(x[k]) || #{fn}(v, x[k])) }) : " if rows
+        out[:==] = "#{"def #{PREFIX}core_same(r, x); return true if r.equal?(x); return false if r.size != x.size; i = 0; while i < r.size; return false unless r[i].equal?(x[i]) || #{fn}(r[i], x[i]); i += 1; end; true; end; " if rows}def #{PREFIX}core_equal(r, x) = #{array}r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range) || r.is_a?(Exception) ? " \
                    "#{PREFIX}out_of_model(\"== of a value that compares its parts\") : " \
                    "(r.is_a?(Integer) || r.is_a?(Float)) && !x.is_a?(Integer) && !x.is_a?(Float) ? (#{helper(:==, 1, nil)}(x, r) ? true : false) : r == x"
       end
@@ -234,6 +238,9 @@ module SourceRewrite
                     "r.is_a?(Integer) || r.is_a?(Float) ? (x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational) ? r <=> x : nil) : " \
                     "r.is_a?(Symbol) ? (x.is_a?(Symbol) ? r <=> x : nil) : r <=> x"
       end
+      if @groups.key?(:dig) && @subs.any?
+        out[:dig] = "def #{PREFIX}core_dig(r, k, *ks); v = r.is_a?(Array) || r.is_a?(Hash) ? r[k] : (return r.dig(k, *ks)); ks.empty? || v.nil? ? v : #{helper_dig}; end"
+      end
       if @groups.key?(:to_proc)
         others = [TrueClass, FalseClass, Integer, Float, String, Array, Range].reject { covers?(:to_proc, _1) }
         error = "(#{others.map { "r.is_a?(#{_1})" }.join(" || ")}) ? raise(TypeError, \"no implicit conversion of \#{r.class} into Proc\") : " unless others.empty?
@@ -241,6 +248,11 @@ module SourceRewrite
                         "def #{PREFIX}core_proc(r) = r.nil? ? nil : #{error}#{PREFIX}core_block(#{helper(:to_proc, 0, nil)}(r))"
       end
       out
+    end
+
+    # 中の値の dig。持たない値は TypeError
+    def helper_dig
+      "(v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v == true || v == false ? raise(TypeError, \"\#{v.class} does not have #dig method\") : (#{branches(:dig, "v") { |m| m ? invoke(m, "v", "*ks") : "#{PREFIX}core_dig(v, *ks)" }}))"
     end
 
     # 足した name が、クラス c の値に届くか

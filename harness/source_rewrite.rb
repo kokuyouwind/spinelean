@@ -405,7 +405,9 @@ module SourceRewrite
     # `*x` の x.to_a が組み込みのものだと言えないか
     def own_to_a?
       @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
-        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
+        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name) &&
+          # CoreBasePass が置いた Range の代わりのクラス。`*r` のほうを `*__sr_splat_range(r)` に直してある
+          !(n.name == :to_a && enclosing(n, Prism::ClassNode)&.name == :"Range#{PREFIX}base")
       }
     end
 
@@ -1297,11 +1299,13 @@ module SourceRewrite
 
 end
 
+require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_core"
+require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
@@ -1360,12 +1364,14 @@ module SourceRewrite
     ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
     ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
+    BlankSlatePass,      # `class B < BasicObject`（source_rewrite_blank_slate.rb）
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
+    CoreBasePass,        # `class R < Range`・`class N < Numeric`（source_rewrite_core_bases.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック

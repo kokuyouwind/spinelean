@@ -96,6 +96,7 @@ check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
 check-multi: case-eq-check
+check-multi: core-base-check
 check-multi: core-class-check
 check-multi: enum-block-value-check
 check-multi: exc-cause-check
@@ -474,6 +475,11 @@ source-rewrite-check:
 .PHONY: namespace-check
 namespace-check:
 	$(CRUBY) harness/namespace_check.rb
+
+# Range・Numeric・BasicObject・String・Array・Hash の継承の書き換えの前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-core-bases.md）
+.PHONY: core-base-check
+core-base-check:
+	$(CRUBY) harness/core_base_check.rb --seed 1 --count 600
 
 # 組み込みのクラスを開く形・継承する形の書き換えで、呼ばれるメソッドが変わらないか（ランダムなプログラムを CRuby で動かす。docs/decisions/2026-12-23-core-class-rewrite.md）
 .PHONY: core-class-check

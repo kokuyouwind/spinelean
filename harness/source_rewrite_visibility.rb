@@ -44,6 +44,8 @@ module SourceRewrite
       @entries.select! { |_, es| es.any? { _1.vis != :public } }
       @singles.select! { |_, es| es.any? { _1.vis != :public } }
       check_names
+      # `defined?` の中は書き換えられず、可視性で答えが変わる
+      raise GiveUp if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |n| n.is_a?(Prism::CallNode) && (@entries.key?(n.name) || @singles.key?(n.name)) } }
       @nodes.each { |n| site(n) }
       return if @edits.empty? && @marks.all? { |n| n.name == :private && arguments(n).empty? }
 

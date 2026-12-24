@@ -42,13 +42,18 @@ module SourceRewrite
           @inits[n.name] = CorePass::Method.new(n.name, d.name, d, nil, n)
         else return false
         end
-      elsif d.is_a?(Prism::CallNode) && d.name == :attr_reader && d.receiver.nil? && d.arguments
+      elsif d.is_a?(Prism::CallNode) && %i[attr_reader attr_writer attr_accessor].include?(d.name) && d.receiver.nil? && d.arguments
         d.arguments.arguments.each do |a|
           raise GiveUp unless name_literal?(a)
 
-          allowed!(n, a.unescaped.to_sym)
           @uses_ivars = true
-          out << CorePass::Method.new(n.name, a.unescaped.to_sym, nil, nil, n, a.unescaped.to_sym)
+          [*(a.unescaped unless d.name == :attr_writer), *("#{a.unescaped}=" unless d.name == :attr_reader)].map(&:to_sym).each do |name|
+            allowed!(n, name)
+            # 凍結した値への代入は FrozenError になる
+            raise GiveUp if name.end_with?("=") && code.match?(/\b(?:freeze|clone)\b/n)
+
+            out << CorePass::Method.new(n.name, name, nil, nil, n, name)
+          end
         end
         @edits[d] = -> { "" }
       else return false
@@ -135,6 +140,12 @@ module SourceRewrite
       up = @inits.values.select { |i| up <= core(i.klass) }.max_by { |i| core(i.klass).ancestors.size }
       given = x.block || (m.params&.block&.name && "&#{m.params.block.name}")
       as = x.is_a?(Prism::SuperNode) ? x.arguments&.arguments || [] : passed_on(m)
+      base = sub_base(m.klass)
+      if as.size == 1 && as[0].is_a?(Prism::KeywordHashNode) && up.nil? && base.equal?(Hash) && as[0].elements.size == 1 && (e = as[0].elements[0]).is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.key.unescaped == "capacity"
+        # 大きさの見積もりは、値を計算するだけで、結果に関係しない
+        room = e.value
+        as = []
+      end
       raise GiveUp if as.any?(Prism::KeywordHashNode)
 
       if up
@@ -149,21 +160,44 @@ module SourceRewrite
         end
       end
       # 組み込みの initialize はブロックを使う（Array と Hash）
-      base = sub_base(m.klass)
       unless base.equal?(String)
-        raise GiveUp if given && !(base.equal?(Array) && given.is_a?(Prism::BlockNode) && as.size == 1)
-        raise GiveUp if given.nil? && @nodes.any? { |c| c.is_a?(Prism::CallNode) && c.name == :new && c.block && c.receiver.is_a?(Prism::ConstantReadNode) && @subs.key?(c.receiver.name) }
+        given = nil if given && base.equal?(Array) && as.empty?
+        raise GiveUp if given && as.size != 1 && !(base.equal?(Hash) && as.empty? && !room)
+        raise GiveUp if given.is_a?(Prism::BlockNode) && base.equal?(Hash) && !as.empty?
+        # 書かないブロックも渡る
+        if given.nil? && (base.equal?(Hash) || !as.empty?) && @nodes.any? { |c| c.is_a?(Prism::CallNode) && c.name == :new && c.block && (@subclass_values || (c.receiver.is_a?(Prism::ConstantReadNode) && @subs.key?(c.receiver.name))) }
+          raise GiveUp if descendants(m.node).any? { |y| y.is_a?(Prism::YieldNode) || (y.is_a?(Prism::CallNode) && y.name == :block_given?) }
+
+          given = "&#{PREFIX}blk"
+          @takes_block[m.node] = true
+        end
       end
+      raise GiveUp if given && (as[0].is_a?(Prism::SplatNode) || (as[0].is_a?(String) && as[0].start_with?("*"))) && !base.equal?(String)
       splat = as[0] if as.size == 1 && ((as[0].is_a?(String) && as[0].match?(/\A\*\w/)) || (as[0].is_a?(Prism::SplatNode) && as[0].expression.is_a?(Prism::LocalVariableReadNode)))
       raise GiveUp if splat.nil? && as.any? { |a| a.is_a?(Prism::SplatNode) || (a.is_a?(String) && a.start_with?("*")) }
 
       @arrays = true if base.equal?(Array)
       @edits[x] = lambda do
+        next "(#{text(room)}; #{init_block(base, as, given) || base_init(base, [], nil)})" if room
+        next init_block(base, as, given) if given && !base.equal?(String)
         next base_init_splat(base, splat.is_a?(String) ? splat.delete_prefix("*") : splat.expression.slice) if splat
 
         base_init(base, as.map { |a| a.is_a?(String) ? a : argument_text(a) }, given.is_a?(Prism::BlockNode) ? " #{text(given)}" : nil) || "#{PREFIX}out_of_model(\"super in initialize with #{as.size} arguments\")"
       end
       raise GiveUp if splat.nil? && base_init(base, as.map { "x" }, nil).nil?
+    end
+
+    # ブロックを渡す `super` の文面。渡すブロックが nil なら、ないのと同じ
+    def init_block(base, as, given)
+      return if given.nil?
+
+      me = CorePass::SELF
+      arg = as[0].is_a?(Prism::Node) ? argument_text(as[0]) : as[0]
+      if given.is_a?(Prism::BlockNode)
+        return base.equal?(Array) ? "#{me}.replace(Array.new(#{arg}) #{text(given)})" : "(#{me}.default_proc = proc #{text(given)})"
+      end
+      blk = given.is_a?(String) ? given.delete_prefix("&") : text(given.expression || raise(GiveUp))
+      base.equal?(Array) ? "(#{blk}.nil? ? #{base_init(base, [arg], nil)} : #{me}.replace(Array.new(#{arg}, &#{blk})))" : "(#{blk}.nil? ? #{base_init(base, as.empty? ? [] : [arg], nil)} : #{as.empty? ? "(#{me}.default_proc = #{blk})" : "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\")"})"
     end
 
     # 組み込みの initialize と同じに中身を変える文面。引数の数が合わなければ nil
@@ -218,6 +252,83 @@ module SourceRewrite
 
       after = n.message_loc.end_offset
       @edits[n] = -> { "#{function_name(klass, n.name)}".b + render(after, n.location.end_offset, [n.arguments, n.block].compact) }
+    end
+
+    # --- 値としてのクラス ---
+
+    # `build(S)` のように、クラスの値を渡す所。書き換えた後の S は中身のないクラスなので、S の値を作る所と、S のメソッドを呼ぶ所を直す
+    def class_value(n)
+      up = @parent[n]
+      c = up.is_a?(Prism::ArgumentsNode) ? @parent[up] : up
+      raise GiveUp if up.is_a?(Prism::WhenNode) || up.is_a?(Prism::RescueNode) || up.is_a?(Prism::InNode) || up.is_a?(Prism::SingletonClassNode) || up.is_a?(Prism::DefNode) || up.is_a?(Prism::DefinedNode)
+      raise GiveUp if c.is_a?(Prism::CallNode) && (up.is_a?(Prism::ArgumentsNode) ? CLASS_ARGUMENTS : CLASS_WORDS - %i[name to_s inspect ==] + %i[allocate < <= > >= <=> === instance_method const_get]).include?(c.name)
+
+      @subclass_values = true
+    end
+
+    # クラスを受け取って、その値かを見たり、クラスを作ったりするもの
+    CLASS_ARGUMENTS = %i[new raise === is_a? kind_of? instance_of? grep grep_v any? all? none? one? slice_before slice_after < <= > >= <=> include? extend define_method send __send__ public_send].freeze
+
+    def class_values
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "new" }
+
+      functions = @class_functions.keys.map(&:last).uniq
+      @nodes.each do |n|
+        # 中身がわからない値を、クラスとして見ているかもしれない所
+        raise GiveUp if (n.is_a?(Prism::WhenNode) && n.conditions.any? { |c| class_like?(c) }) || (n.is_a?(Prism::RescueNode) && n.exceptions.any?(Prism::SplatNode))
+        next unless n.is_a?(Prism::CallNode)
+
+        raise GiveUp if %i[=== is_a? kind_of? instance_of?].include?(n.name) && class_like?(n.name == :=== ? n.receiver : n.arguments&.arguments&.first)
+        next if n.receiver.nil? || (constant_receiver?(n.receiver) && !(n.receiver.is_a?(Prism::ConstantReadNode) && named_values.include?(n.receiver.name)))
+
+        raise GiveUp if functions.include?(n.name) || (n.name == :class_eval)
+        if n.name == :new then value_new(n)
+        elsif n.name == :[] && literal_class(n.receiver).nil? then not_a_class(n.receiver)
+        end
+      end
+    end
+
+    # 値を入れる定数の名前。`K = c ? A : B` の K.new は、A の値を作ることがある
+    def named_values = @named_values ||= @nodes.grep(Prism::ConstantWriteNode).map(&:name)
+
+    def class_like?(n) = !(n.nil? || constant?(n) || constant_receiver?(n) || n.is_a?(Prism::RangeNode) || n.is_a?(Prism::RegularExpressionNode) || n.is_a?(Prism::LambdaNode) || n.is_a?(Prism::SplatNode) && constant?(n.expression))
+
+    def constant_receiver?(n) = n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)
+
+    # `k.new(…)`。k が継承したクラスなら、その値を作る文面にする
+    def value_new(n)
+      raise GiveUp if n.safe_navigation? || heredocs_in?(n)
+
+      was = @edits[n]
+      made = sub_order.map do |k|
+        @edits.delete(n)
+        sub_new(n, k)
+        [k, @edits[n]]
+      rescue GiveUp
+        [k, -> { "#{PREFIX}out_of_model(\"new of a subclass of a built-in class\")" }]
+      end
+      raise GiveUp if was
+
+      t = temp
+      @edits[n] = lambda do
+        after = render(n.message_loc.start_offset, n.location.end_offset, [n.arguments, n.block].compact)
+        "(#{t} = (#{text(n.receiver)}); #{made.map { |k, body| "#{t}.equal?(#{k}) ? #{instance_exec(&body)} : " }.join}#{t}.".b + after + ")".b
+      end
+    end
+
+    # `k[…]` の k が継承したクラスなら止まる
+    def not_a_class(x)
+      return if x.is_a?(Prism::SelfNode)
+
+      @guards_class = true
+      was = @edits[x]
+      @edits[x] = -> { "#{PREFIX}value(#{was ? instance_exec(&was) : inner(x)})" }
+    end
+
+    def class_guard
+      return [] unless @guards_class
+
+      ["def #{PREFIX}value(v) = #{sub_order.map { |k| "v.equal?(#{k})" }.join(" || ")} ? #{PREFIX}out_of_model(\"[] of a subclass of a built-in class\") : v"]
     end
 
     # `r.merge(…)` などの、受け手と同じクラスの値を返す組み込みのメソッド
