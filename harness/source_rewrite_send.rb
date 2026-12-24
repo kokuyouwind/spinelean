@@ -65,7 +65,7 @@ module SourceRewrite
 
     def to_proc?(n)
       n.name == :to_proc && n.receiver && n.arguments.nil? && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) &&
-        !(n.receiver.is_a?(Prism::SymbolNode) || n.receiver.is_a?(Prism::LambdaNode) || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::HashNode))
+        !((n.receiver.is_a?(Prism::SymbolNode) && !@parent[n].is_a?(Prism::BlockArgumentNode)) || n.receiver.is_a?(Prism::LambdaNode) || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::HashNode))
     end
 
     def collect_names
@@ -215,7 +215,7 @@ module SourceRewrite
       calls.each { |n| symbol_call(@parent[n], n) }
       passed, values = values.partition { |n| @parent[n].is_a?(Prism::BlockArgumentNode) }
       # nil.to_proc だけは、`&nil` と違って例外になる
-      passed.each { |n| @edits[n] = -> { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{t}.nil? ? #{t}.to_proc : #{t})" } }
+      passed.each { |n| @edits[n] = n.receiver.is_a?(Prism::SymbolNode) ? -> { text(n.receiver) } : -> { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{t}.nil? ? #{t}.to_proc : #{t})" } }
       return if values.empty? || !one_value_calls?
 
       arms = symbol_arms("s", "x", [])
