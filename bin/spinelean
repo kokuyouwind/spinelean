@@ -252,7 +252,7 @@ module Spinelean
     when "LeanOutOfModel" then "意味論の対象外: #{sem.reason}#{sem.where}"
     when "LeanOutOfFuel" then "fuel 切れ（止まらないか、とても長い）#{sem.where}"
     when "Timeout" then "60 秒で終わらない"
-    when nil then "定まる（正常に終わる。出力 #{sem.stdout.lines.size} 行）"
+    when nil then "定まる（#{sem.status.zero? ? "正常に終わる" : "終了ステータス #{sem.status} で終わる"}。出力 #{sem.stdout.lines.size} 行）"
     else "定まる（#{sem.exc} で終わる。出力 #{sem.stdout.lines.size} 行）"
     end
   end
