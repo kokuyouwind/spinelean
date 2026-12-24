@@ -365,7 +365,10 @@ module SpinelAst
         @rewritten = how != :none
         @proc_passed = false
         out = read_program(text, path)
-        return (@proc_passed && !rewrite && handed_program(source, path)) || [text, out]
+        # 意味論はクラスの to_s を断るが、書き換え（OperatorPass）は呼び出しを書き出して読む
+        return handed_program(source, path) || [text, out] if !rewrite && (@proc_passed || out.any? { |t| t[:t] == "class" && t[:members].any? { _1[:name] == "to_s" } })
+
+        return [text, out]
       rescue Unsupported => e
         first = e if first.nil? || rewrite || own_eq
       end

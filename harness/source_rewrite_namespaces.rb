@@ -337,6 +337,8 @@ module SourceRewrite
       end
       # Object の中の定数はトップレベルの定数
       raise GiveUp if [%i[Object], %i[Kernel], %i[BasicObject]].include?(home)
+      # `class Thread; class Mutex` は、組み込みの Thread::Mutex を開く
+      raise GiveUp if core_const?(home, path.last)
       e = add(home, path.last, :space, node)
       # 開き直しで違う superclass を書くと TypeError になる
       raise GiveUp if node.is_a?(Prism::ClassNode) && node.superclass && !e.node.equal?(node)
@@ -514,6 +516,9 @@ module SourceRewrite
       return if par.is_a?(Prism::ConstantPathNode) || par.is_a?(Prism::ConstantPathWriteNode) || (space_node?(par) && par.constant_path.equal?(n))
 
       scopes = @scopes[n]
+      # 組み込みのモジュールの中では、そのモジュールの定数（`module Math` の中の PI）が、外の同じ名前の定数より先に見つかる
+      raise GiveUp if n.is_a?(Prism::ConstantReadNode) && scopes.any? { core_const?(_1, n.name) }
+
       new = reference_text(n, scopes)
       @edits[n] = -> { new } unless new == n.slice
     end
@@ -546,6 +551,13 @@ module SourceRewrite
       return n.name.to_s if n.is_a?(Prism::ConstantReadNode) && !e.hoisted && (e.parent.empty? || e.parent == scopes.first)
 
       e.parent.empty? || e.hoisted ? final(e) : "#{final(@table[e.parent])}::#{e.leaf}"
+    end
+
+    # path が組み込みのクラス・モジュールで、Object の定数でない name を（祖先からでも）持つか
+    def core_const?(path, name)
+      return false unless CORE_NAMES.include?(path.first) && builtin_const?(path) && (m = path.reduce(Object) { _1.const_get(_2) }).is_a?(Module)
+
+      (m.ancestors - Object.ancestors).any? { _1.const_defined?(name, false) }
     end
 
     def builtin_const?(path)
@@ -607,8 +619,9 @@ module SourceRewrite
       true
     end
 
+    # 中に書いた `class ::C` はトップレベルのクラスなので、これも出す（中に残すと `module M; class C` になり、別のクラスを作る）
     def moved?(s)
-      (space_node?(s) && @homes[s].hoisted) || (s.is_a?(Prism::ConstantWriteNode) && @table[@scopes[s].first + [s.name]].hoisted)
+      (space_node?(s) && (@homes[s].hoisted || @homes[s].parent.empty?)) || (s.is_a?(Prism::ConstantWriteNode) && @table[@scopes[s].first + [s.name]].hoisted)
     end
 
     # 出すものの前で本体を閉じ、後にまだ文があれば開き直す
@@ -816,6 +829,8 @@ module SourceRewrite
         # include するモジュールは、移す先より前に定義してある
         used = new.grep(Prism::CallNode).flat_map { |c| (c.arguments&.arguments || []).grep(Prism::ConstantReadNode).map(&:name) }
         return false if between.any? { |s| used.include?(defined_name(s)) }
+        # 間の本体の中の `class ::C` も、トップレベルの C を定義する
+        return false if between.any? { |s| descendants(s).any? { |n| space?(n) && n.constant_path.is_a?(Prism::ConstantPathNode) && [from.name, *used].include?(n.name) } }
         return true if between.all? { quiet?(_1) } && between.none? { |s| s.is_a?(Prism::ConstantWriteNode) && !record(s.value) && !constant?(s.value) }
         return false if code.match?(REFLECTION)
         # 間に何か動く。移すのは新しいメソッドの def だけで、その名前が前の文面にもメソッドの本体にも出てこないときに限る
