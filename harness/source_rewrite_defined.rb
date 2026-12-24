@@ -22,7 +22,7 @@ module SourceRewrite
     # main か、クラスの本体の self だけが持つメソッド
     MODULE_ONLY = %w[private public include define_method using ruby2_keywords].freeze
     # 名前が文面に出ない定数・メソッドを作りうるもの
-    OPEN = /\b(?:const_set|remove_const|const_missing|autoload|private_constant|public_constant|undef|undef_method|remove_method|respond_to_missing\?|method_missing|BasicObject|refine|using|binding|local_variable_set|OpenStruct|load|eval|instance_variable_set|class_variable_set|remove_instance_variable)(?!\w)/n
+    OPEN = /\b(?:const_set|remove_const|const_missing|autoload|private_constant|public_constant|undef|undef_method|remove_method|respond_to_missing\?|method_missing|BasicObject|refine|using|binding|local_variable_set|OpenStruct|load|(?:class_|module_|instance_)?eval|class_exec|module_exec|instance_variable_set|class_variable_set|remove_instance_variable)(?!\w)/n
     SPACES = [Prism::ClassNode, Prism::ModuleNode].freeze
     LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].freeze
 

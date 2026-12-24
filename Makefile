@@ -37,6 +37,7 @@ check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
 check-diff: definition-check
+check-diff: eval-body-check
 check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
@@ -537,6 +538,13 @@ definition-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_check.rb --kind names --count 120
 	$(CRUBY) harness/definition_check.rb --kind records --count 120
 	$(CRUBY) harness/definition_check.rb --kind objects --count 120
+
+# 呼び出し元がわからない Proc と、`class_eval`・フックの本体の書き換え（harness/source_rewrite_packed_procs.rb・source_rewrite_eval_bodies.rb・source_rewrite_hook_bodies.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-packed-procs.md）
+.PHONY: eval-body-check
+eval-body-check: $(LEAN_DEP)
+	$(CRUBY) harness/eval_body_check.rb --kind procs --count 100
+	$(CRUBY) harness/eval_body_check.rb --kind bodies --count 100
+	$(CRUBY) harness/eval_body_check.rb --kind hooks --count 100
 
 # クラス自身の代入のメソッドと、`!`・`!=`・`=~`・クラスの値の演算子の書き換え（harness/source_rewrite_class_writer.rb・source_rewrite_operators.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-operators.md）
 .PHONY: own-operator-check

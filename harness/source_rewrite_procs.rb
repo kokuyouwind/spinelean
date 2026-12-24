@@ -277,7 +277,7 @@ module SourceRewrite
     # lost: 文面に見えないところで呼ばれうる、open: 文面に見えない値が入りうる
     Flow = Struct.new(:up, :lits, :sites, :infos, :lost, :open)
     # args は位置で渡す値、keywords は渡すキーワード（`k: v` と `**h` の並び。なければ nil）、n は args の数（数が決まらなければ nil）、
-    # kind は :call・:yield・:core（組み込みのメソッド）・:hash（受け手が Hash なら2つ、ほかは1つ）
+    # kind は :call・:yield・:exec（キーワードか `*xs` を渡す instance_exec）・:core（組み込みのメソッド）・:hash（受け手が Hash なら2つ、ほかは1つ）
     Site = Struct.new(:kind, :node, :args, :n, :keywords) do
       # 組が1つはある
       def surely_keyed? = keywords.elements.any?(Prism::AssocNode)
@@ -299,8 +299,9 @@ module SourceRewrite
     COUNTS = { 0 => %i[loop],
                1 => (BlockPass::ONE + HASH_TWO + %i[find_all each_slice each_cons each_pair combination permutation repeated_combination repeated_permutation product fill zip cycle minmax_by
                                                     transform_values! transform_keys! uniq! each_grapheme_cluster each_codepoint sub gsub sub! gsub! fetch fetch_values delete then yield_self tap
-                                                    bsearch to_set catch]).uniq,
-               2 => %i[each_with_index each_with_object with_index with_object inject reduce sort sort! min max minmax chunk_while slice_when] }.flat_map { |n, ms| ms.map { [_1, n] } }.to_h.freeze
+                                                    bsearch to_set catch rindex]).uniq,
+               2 => %i[each_with_index each_with_object with_index with_object inject reduce sort sort! min max minmax chunk_while slice_when],
+               3 => %i[merge merge! update] }.flat_map { |n, ms| ms.map { [_1, n] } }.to_h.freeze
     # `each_with_index.map { … }` のように、2つ組を2つの値のまま渡すもの（ほかは [値, 番号] を1つ渡す）
     SPREAD = %i[each map collect flat_map collect_concat filter_map count find_index any? all? none? one? take_while to_h uniq].freeze
     PAIRS = %i[each_with_index with_index each_with_object with_object].freeze
@@ -606,6 +607,8 @@ module SourceRewrite
 
       n = core_count(c)
       f = root(f)
+      return f.sites << site(:exec, c) if n.nil? && c.name == :instance_exec && !@defs.key?(:instance_exec)
+
       n.nil? ? f.lost = true : f.sites << (n == :hash ? Site.new(:hash, c, nil, nil) : Site.new(:core, c, nil, n))
     end
 
@@ -625,6 +628,8 @@ module SourceRewrite
       end
 
       n = COUNTS[c.name]
+      # `h.merge(*hs) { … }` は、HelperPass が受け持つ
+      return nil if n == 3 && c.arguments&.arguments&.any?(Prism::SplatNode)
       kind = kind_of(r)
       return nil if n.nil? || (@odd_receivers && kind.nil?) || kind == :unknown
       return SPREAD.include?(c.name) ? 2 : n if kind == :pairs
@@ -989,14 +994,19 @@ module SourceRewrite
         values = [s.args&.any?(Prism::SplatNode) ? "#{splat_array_text(s.args)}#{" + [#{hash}]" if mode == :value && hash}" : "[#{values.join(", ")}]"]
       end
       # 1つにまとめるときは、キーワードを書いたかで配列の分け方が変わるので、書いていなければ nil を渡す
+      # instance_exec だけは、`**h` の中身が空なら、書いていないのと同じに分ける
+      hash = some_or_nil(hash) if hash && gathered && s.kind == :exec && !s.surely_keyed?
       values += [hash || (gathered ? "nil" : "{}")] if mode == :pass
       return handed_text(c, xs, values.join(", ")) if s.kind == :core
       return "yield(#{values.join(", ")})" if s.kind == :yield
+      return "#{"#{text(c.receiver)}#{c.call_operator}" if c.receiver}instance_exec(#{[*values, *(text(c.block) if c.block.is_a?(Prism::BlockArgumentNode))].join(", ")})#{" #{text(c.block)}" if c.block.is_a?(Prism::BlockNode)}" if s.kind == :exec
 
       raise GiveUp if blocks == :ignored && c.block.is_a?(Prism::BlockArgumentNode)
       values << (c.block.nil? ? "nil" : c.block.is_a?(Prism::BlockNode) ? "proc #{text(c.block)}" : text(c.block.expression)) if blocks == :pass
       "#{text(c.receiver)}#{c.call_operator || "."}call(#{values.join(", ")})"
     end
+
+    def some_or_nil(hash) = "((#{x = temp} = #{hash}).empty? ? nil : #{x})"
 
     def handed_text(c, xs, values)
       as = c.arguments&.arguments || []

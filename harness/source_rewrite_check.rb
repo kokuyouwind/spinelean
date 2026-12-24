@@ -103,7 +103,7 @@ def run(dir, path, src, streams)
 
   # 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
   lines = streams ? err.lines.grep(/\A[^ ]*:\d+:in '.*\([\w:]+\)$|\A#{MARK}/) : err.lines
-  [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
+  [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A(?:\(eval at [^)]*\)|[^ ]*):\d+:in '[^']*': /, "")]
 end
 
 # 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地（プログラムが gsub で伏せたものも）を出し、そこまでは同じか
