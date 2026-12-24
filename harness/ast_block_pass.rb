@@ -43,7 +43,7 @@ module SpinelAst
     return nil unless args.empty? || BUILTIN_ENUM_SENDS.include?(name) || BLOCK_SENDS_WITH_ARGS.include?(name)
     return nil if OPEN_CLASSES.keys.any? { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
 
-    @pass_id = (@pass_id || 0) + 1
+    @pass_id += 1
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
     r, k = var["r"], var["k"]
     xs = args.each_index.map { var["a#{_1}"] }
