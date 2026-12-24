@@ -360,6 +360,9 @@ FIXED = [
   # 正しくない UTF-8 の文字列と、名前を探す書き換え
   "class K\n  def initialize = @b = 1\nend\np K.new.instance_variable_get(:@b), \"a\\xFFb\".valid_encoding?",
   "class K\n  def v = 1\nend\np \"\\x00\\x80\".b.unpack(\"C*\"), K.allocate.v",
+  # `Hash.new(capacity: c)` の c が数でない形と、開き直した Hash の initialize・to_hash を持つクラス
+  "module H\n  def initialize(d = nil, capacity: 0) = super\nend\nHash.prepend(H)\nclass O\n  def to_hash = {}\nend\n" \
+  "[\"x\", nil, :a, true, [1]].each do |c|\n  Hash.new(capacity: c)\nrescue TypeError => e\n  p e.message\nend\np Hash.new(4, capacity: 8)[1]",
   # Object に足した名前を自分でも定義するクラスを、使った後で開き直す
   "class Object\n  def foo = 1\nend\nclass K\n  def foo = 2\nend\nx = K.new\np x.foo\nclass K\n  def initialize(a)\n  end\nend",
   # 組み込みのクラスを開き直す前の is_a?

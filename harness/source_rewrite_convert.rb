@@ -468,7 +468,8 @@ module SourceRewrite
       true
     end
 
-    def literal?(n) = plain?(n) && descendants(n).all? { |x| x.equal?(n) || plain?(x) || x.is_a?(Prism::AssocNode) }
+    # 中に変換のメソッドを持つ値がないと、文面からわかるか。式を埋めた文字列は、できる値が String なので数えない
+    def literal?(n) = n.is_a?(Prism::InterpolatedStringNode) || n.is_a?(Prism::InterpolatedSymbolNode) || plain?(n) && descendants(n).all? { |x| x.equal?(n) || plain?(x) || x.is_a?(Prism::AssocNode) }
 
     def spell_receiver(n)
       return if literal?(n.receiver)

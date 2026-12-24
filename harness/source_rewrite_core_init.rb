@@ -343,12 +343,16 @@ module SourceRewrite
     def hash_keys(keys)
       if keys.any? { splat?(_1) }
         h = temp
-        return ["#{h} = {#{keys.join(", ")}}; ", "#{help(:keys)}(#{h}, [:capacity]); "]
+        return ["#{h} = {#{keys.join(", ")}}; ", "#{help(:keys)}(#{h}, [:capacity]); #{help(:capacity)}(#{h}); "]
       end
       names = keys.map { |k| k[/\A(\w+[?!]?):/, 1] || k[/\A"([^"\\#]*)":/, 1] || raise(GiveUp) }
       unknown = names.reject { _1 == "capacity" }.map { |x| x.to_sym.inspect }
-      return ["{#{keys.join(", ")}}; ", ""] if unknown.empty? && keys.any?
       return ["", ""] if keys.empty?
+      return ["{#{keys.join(", ")}}; ", ""] if keys.all? { _1.match?(/\Acapacity: *\d{1,6}\z/) }
+      if unknown.empty?
+        h = temp
+        return ["#{h} = {#{keys.join(", ")}}; ", "#{help(:capacity)}(#{h}); "]
+      end
 
       ["{#{keys.join(", ")}}; ", "raise(ArgumentError, #{"unknown keyword#{"s" if unknown.size > 1}: #{unknown.join(", ")}".dump}); "]
     end
@@ -396,7 +400,7 @@ module SourceRewrite
       return chain_start(:String, ls, values, [], block, target) if keys.empty?
 
       v, h = temp, temp
-      strict = "raise(TypeError, \"no implicit conversion from nil to integer\") if #{h}.key?(:capacity) && #{h}[:capacity].nil?; raise(TypeError, \"no implicit conversion of nil into String\") if #{h}.key?(:encoding) && #{h}[:encoding].nil?; "
+      strict = "#{help(:capacity)}(#{h}); raise(TypeError, \"no implicit conversion of nil into String\") if #{h}.key?(:encoding) && #{h}[:encoding].nil?; "
       plain = "(#{strict}#{native(:String, values.map { v }, ["**#{h}"], nil, target)})"
       chain = chain_start(:String, ls, values.map { v }, [], block, target)
       "(#{"#{v} = (#{values[0]}); " if values.any?}#{h} = {#{keys.join(", ")}}; #{h}.empty? ? #{chain} : #{plain})"
@@ -449,9 +453,16 @@ module SourceRewrite
       end
     end
 
+    # `capacity: c` の c を Integer にできないときの例外。変換が要る値と、大きい値は、意味論の対象外で止める
+    CAPACITY = "def #{PREFIX}init_capacity(h); c = h.fetch(:capacity, 0); return if c.is_a?(Integer) && c < 1048576 && c > -1048576; " \
+               "raise(TypeError, \"no implicit conversion from nil to integer\") if c.nil?; " \
+               "raise(TypeError, \"no implicit conversion of \#{c == true ? \"true\" : c == false ? \"false\" : c.class} into Integer\") if c == true || c == false || [String, Symbol, Array, Hash].any? { |k| k == c.class }; " \
+               "#{PREFIX}out_of_model(\"new with this capacity\"); end".freeze
+
     def definitions
       out = @layers.keys.map { |k| "#{state(k)} = 0" }
       out << "def #{PREFIX}init_keys(h, known); ks = h.keys - known; raise(ArgumentError, \"unknown keyword\#{\"s\" if ks.size > 1}: \#{ks.map { |k| k.inspect }.join(\", \")}\") unless ks.empty?; end" if @used&.include?(:keys)
+      out << CAPACITY if @used&.include?(:capacity)
       "#{out.join("; ")}; "
     end
 
