@@ -1357,6 +1357,7 @@ require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_cursors"
 require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_defined"
@@ -1488,6 +1489,7 @@ module SourceRewrite
     ObjectIdPass,        # 同じオブジェクトかを比べる `object_id`（source_rewrite_object_ids.rb）
     LazyPass,            # 変数に入れた `xs.lazy.map { … }`（source_rewrite_lazy.rb）
     ThreadPass,          # 順によらない `Thread.new { … }`（source_rewrite_threads.rb）
+    CursorPass,          # GeneratorPass が読めない `Enumerator.new { |y| … }`（source_rewrite_cursors.rb）
     FiberInlinePass,     # Fiber の本体から呼ぶ、自分のメソッドの中の `Fiber.yield`（source_rewrite_fiber_inline.rb）
     FiberPass,           # `Fiber.new { … Fiber.yield … }`（source_rewrite_fibers.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）

@@ -670,6 +670,7 @@ fill-check:
 .PHONY: generator-check
 generator-check: $(LEAN_DEP)
 	$(CRUBY) harness/generator_check.rb --count 300
+	$(CRUBY) harness/generator_check.rb --kind cursor --count 150
 	$(CRUBY) harness/generator_check.rb --kind to_enum --count 300
 	$(CRUBY) harness/generator_check.rb --kind each --count 300
 	$(CRUBY) harness/generator_check.rb --kind mixin --count 300
