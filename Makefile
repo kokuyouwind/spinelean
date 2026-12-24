@@ -103,7 +103,6 @@ check-multi: copy-check
 check-multi: core-base-check
 check-multi: core-class-check
 check-multi: core-reopen-check
-
 check-multi: definition-check
 check-multi: enum-block-value-check
 check-multi: error-fields-check
