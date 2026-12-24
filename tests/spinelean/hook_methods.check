@@ -1,4 +1,7 @@
-spinelean: tests/spinelean/hook_methods.rb は spinelean の Ruby の外です（1 か所）
+spinelean: tests/spinelean/hook_methods.rb は spinelean の Ruby の外です（2 か所）
+  3 行目: Ruby が暗黙に呼ぶフックのうち `def self.prepended` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`。`prepended` などは、動く所が文面から全部わかるとき）
+       3 |   def self.prepended(base)
+         → フックの本体を、自分で呼ぶ関数にしてください
   13 行目: Ruby が暗黙に呼ぶフックのうち `def self.method_removed` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`。`prepended` などは、動く所が文面から全部わかるとき）
       13 |   def self.method_removed(name)
          → フックの本体を、自分で呼ぶ関数にしてください

@@ -101,7 +101,7 @@ module SourceRewrite
 
     # harness/ast.rb と HookPass がそのまま読めるフックか
     def native?(d, base)
-      return false if FEATURES.include?(d.name) || d.name == :prepended
+      return false if FEATURES.include?(d.name)
 
       locals = descendants(d.body).any? { |n| n.class.name.match?(/LocalVariable\w*WriteNode/) && frame(n).equal?(d) }
       evals = 0
