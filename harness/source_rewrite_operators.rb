@@ -50,6 +50,8 @@ module SourceRewrite
 
     def plan_operators(defs)
       raise GiveUp if code.match?(REFLECTION) || code.match?(/:coerce\b/n)
+      # `!~` は `=~` の否定として読む。自分で定義した `!~` は別のメソッド
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :!~) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!~") }
 
       # 読み込んだライブラリや、別名をつけた組み込みのクラスの中の呼び出しは見えない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
@@ -576,10 +578,15 @@ module SourceRewrite
         elsif n.name == :== && @owners.key?(:==)
           equality(n, "")
         elsif search?(n) && @owners.key?(:==)
-          name = n.name
-          helper(name, 1)
-          @edits[n] = -> { "#{PREFIX}#{name}(#{[text(n.receiver), list(n)].join(", ")})" }
+          # 自作の each を持つ受け手では、要素の `==` が見えないところで動く
+          raise GiveUp if code.match?(/\bEnumerable\b/n)
+
+          helper(n.name, 1)
+          @edits[n] = -> { "#{PREFIX}#{n.name}(#{[text(n.receiver), list(n)].join(", ")})" }
         elsif n.name == :sum && @owners.key?(:+)
+          # check_builtins の後で、クラスの値の `+` が @owners に入ることがある
+          raise GiveUp unless sums_readable?
+
           sum(n)
         elsif %i[include? member?].include?(n.name) && @owners.key?(:==)
           helper(:include, 1)
@@ -753,11 +760,13 @@ module SourceRewrite
       kind = TEXTS.key?(op) ? :to_s : op
       classes = @boxed ? owners.select { |c| @single[c]&.include?(op) } : []
       owners = outermost_names(owners & (@objects[kind] || []))
-      mine = [*owners.map { |c| "r.is_a?(#{c})" }, *classes.map { |c| "#{c}.equal?(r)" }].join(" || ")
+      belongs = ->(v) { [*owners.map { |c| "#{v}.is_a?(#{c})" }, *classes.map { |c| "#{c}.equal?(#{v})" }].join(" || ") }
+      mine = belongs.("r")
       case op
       when :include then return "def #{name}(r, a) = r.is_a?(Array) ? r.any? { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.include?(a)"
-      when :index, :find_index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.#{op}(a)"
-      when :count then return "def #{name}(r, a) = r.is_a?(Array) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
+      when :index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.index(a)"
+      when :find_index then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.find_index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.find_index(a)"
+      when :count then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
       when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| #{PREFIX}text(v) }.join(a) : r.join(a)"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
       when :sum, :sum_by
@@ -781,10 +790,10 @@ module SourceRewrite
       case op
       # `"s" =~ obj` は `obj =~ "s"` を呼ぶ
       when :=~
-        "def #{name}(r, a) = #{call}#{"r.is_a?(String) && (#{owners.map { |c| "a.is_a?(#{c})" }.join(" || ")}) ? a.#{op_name(op)}(r) : " unless owners.empty?}r =~ a"
+        "def #{name}(r, a) = #{call}#{"r.is_a?(String) && (#{belongs.("a")}) ? a.#{op_name(op)}(r) : " unless mine.empty?}r =~ a"
       # Object#!= は、`==` の否定
       when :!= then "def #{name}(r, a) = #{call}#{@owners.key?(:==) ? "!#{helper_name(:==, 1)}(r, a)" : "r != a"}"
-      when :== then "def #{name}(r, a) = #{call}#{equality_text(owners)}r == a"
+      when :== then "def #{name}(r, a) = #{call}#{equality_text(belongs.("a"))}r == a"
       when :[]= then "def #{name}(r#{list}); #{call}(r[#{args[0..-2].join(", ")}] = #{args.last}); #{args.last}; end"
       when :[] then "def #{name}(r#{list}) = #{call}r[#{args.join(", ")}]"
       when :to_s then "def #{name}(r) = #{call}r.to_s"
@@ -793,11 +802,11 @@ module SourceRewrite
     end
 
     # 数の `==` は、右辺が数でなければ右辺の `==` に聞く。配列と Hash の `==` は、要素の `==` を呼ぶ
-    def equality_text(owners)
-      return "" if owners.empty?
+    def equality_text(theirs)
+      return "" if theirs.empty?
 
       eq = helper_name(:==, 1)
-      "r.is_a?(Numeric) && (#{owners.map { |c| "a.is_a?(#{c})" }.join(" || ")}) ? (a.#{op_name(:==)}(r) ? true : false) : " \
+      "r.is_a?(Numeric) && (#{theirs}) ? (a.#{op_name(:==)}(r) ? true : false) : " \
         "r.is_a?(Array) && a.is_a?(Array) ? r.size == a.size && (0...r.size).all? { |i| r[i].equal?(a[i]) || #{eq}(r[i], a[i]) } : " \
         "r.is_a?(Hash) && a.is_a?(Hash) ? r.size == a.size && r.keys.all? { |k| a.key?(k) && (r.fetch(k).equal?(a.fetch(k)) || #{eq}(r.fetch(k), a.fetch(k))) } : "
     end
