@@ -43,15 +43,15 @@ def Thread.«__sr_key» : MethodDef where
   params := ["k"]
   body := (.seq (.ite (.orOp (.isA (.var "k") "Symbol") (.isA (.var "k") "String")) (.ret (.send (.var "k") "to_sym" [])) .nil) (.raiseC "TypeError" (.binop .add (.send (.var "k") "inspect" []) (.str " is not a symbol nor a string"))))
 
-/-- `class Thread` の `def __sr_aref(k)` -/
-def Thread.«__sr_aref» : MethodDef where
-  name := "__sr_aref"
+/-- `class Thread` の `def __sr_local_aref(k)` -/
+def Thread.«__sr_local_aref» : MethodDef where
+  name := "__sr_local_aref"
   params := ["k"]
   body := (.send (.ivar "@locals") "[]" [(.send .self "__sr_key" [(.var "k")])])
 
-/-- `class Thread` の `def __sr_aset(k, v)` -/
-def Thread.«__sr_aset» : MethodDef where
-  name := "__sr_aset"
+/-- `class Thread` の `def __sr_local_aset(k, v)` -/
+def Thread.«__sr_local_aset» : MethodDef where
+  name := "__sr_local_aset"
   params := ["k", "v"]
   body := (.seq (.assign "k" (.send .self "__sr_key" [(.var "k")])) (.seq (.ite (.isA (.var "v") "NilClass") (.send (.ivar "@locals") "delete" [(.var "k")]) (.send (.ivar "@locals") "[]=" [(.var "k"), (.var "v")])) (.var "v")))
 
@@ -76,7 +76,7 @@ def Thread.«self.__sr_report_on_exception» : MethodDef where
 /-- `class Thread` -/
 def «Thread» : ClassDef where
   name := "Thread"
-  members := [.defn Thread.«__sr_library», .defn Thread.«initialize», .defn Thread.«join», .defn Thread.«value», .defn Thread.«report_on_exception=», .defn Thread.«__sr_key», .defn Thread.«__sr_aref», .defn Thread.«__sr_aset», .defn Thread.«inspect»]
+  members := [.defn Thread.«__sr_library», .defn Thread.«initialize», .defn Thread.«join», .defn Thread.«value», .defn Thread.«report_on_exception=», .defn Thread.«__sr_key», .defn Thread.«__sr_local_aref», .defn Thread.«__sr_local_aset», .defn Thread.«inspect»]
   smethods := [Thread.«self.report_on_exception», Thread.«self.__sr_report_on_exception»]
 
 /-- `def __sr_still(v)` -/
@@ -89,13 +89,13 @@ def «__sr_still» : MethodDef where
 def «__sr_thread_aref» : MethodDef where
   name := "__sr_thread_aref"
   params := ["r", "k"]
-  body := (.ite (.isA (.var "r") "Thread") (.send (.var "r") "__sr_aref" [(.var "k")]) (.send (.var "r") "[]" [(.var "k")]))
+  body := (.ite (.isA (.var "r") "Thread") (.send (.var "r") "__sr_local_aref" [(.var "k")]) (.send (.var "r") "[]" [(.var "k")]))
 
 /-- `def __sr_thread_aset(r, k, v)` -/
 def «__sr_thread_aset» : MethodDef where
   name := "__sr_thread_aset"
   params := ["r", "k", "v"]
-  body := (.seq (.ite (.isA (.var "r") "Thread") (.send (.var "r") "__sr_aset" [(.var "k"), (.var "v")]) (.send (.var "r") "[]=" [(.var "k"), (.var "v")])) (.var "v"))
+  body := (.seq (.ite (.isA (.var "r") "Thread") (.send (.var "r") "__sr_local_aset" [(.var "k"), (.var "v")]) (.send (.var "r") "[]=" [(.var "k"), (.var "v")])) (.var "v"))
 
 /-- `def gather(a, b)` -/
 def «gather» : MethodDef where
@@ -241,16 +241,16 @@ def Thread.«__sr_key» (call : Callee) : RubyM Value := do
 theorem Thread.«__sr_key_eq» (call : Callee) : denote call ThreadGather.Thread.«__sr_key».body = Thread.«__sr_key» call := by
   simp only [ThreadGather.Thread.«__sr_key», Thread.«__sr_key», denote_unfold] <;> rfl
 
-/-- `class Thread` の `def __sr_aref(k)` を翻訳した Lean のコード。 -/
-def Thread.«__sr_aref» (call : Callee) : RubyM Value := do
+/-- `class Thread` の `def __sr_local_aref(k)` を翻訳した Lean のコード。 -/
+def Thread.«__sr_local_aref» (call : Callee) : RubyM Value := do
   dispatch call (← ivar "@locals") "[]" [← dispatch call (← selfVal) "__sr_key" [← var "k"]]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem Thread.«__sr_aref_eq» (call : Callee) : denote call ThreadGather.Thread.«__sr_aref».body = Thread.«__sr_aref» call := by
-  simp only [ThreadGather.Thread.«__sr_aref», Thread.«__sr_aref», denote_unfold] <;> rfl
+theorem Thread.«__sr_local_aref_eq» (call : Callee) : denote call ThreadGather.Thread.«__sr_local_aref».body = Thread.«__sr_local_aref» call := by
+  simp only [ThreadGather.Thread.«__sr_local_aref», Thread.«__sr_local_aref», denote_unfold] <;> rfl
 
-/-- `class Thread` の `def __sr_aset(k, v)` を翻訳した Lean のコード。 -/
-def Thread.«__sr_aset» (call : Callee) : RubyM Value := do
+/-- `class Thread` の `def __sr_local_aset(k, v)` を翻訳した Lean のコード。 -/
+def Thread.«__sr_local_aset» (call : Callee) : RubyM Value := do
   let _ ← assign "k" (← dispatch call (← selfVal) "__sr_key" [← var "k"])
   let _ ← if (← isAM "NilClass" (← var "v")).truthy then (do
       dispatch call (← ivar "@locals") "delete" [← var "k"]
@@ -260,8 +260,8 @@ def Thread.«__sr_aset» (call : Callee) : RubyM Value := do
   var "v"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem Thread.«__sr_aset_eq» (call : Callee) : denote call ThreadGather.Thread.«__sr_aset».body = Thread.«__sr_aset» call := by
-  simp only [ThreadGather.Thread.«__sr_aset», Thread.«__sr_aset», denote_unfold] <;> rfl
+theorem Thread.«__sr_local_aset_eq» (call : Callee) : denote call ThreadGather.Thread.«__sr_local_aset».body = Thread.«__sr_local_aset» call := by
+  simp only [ThreadGather.Thread.«__sr_local_aset», Thread.«__sr_local_aset», denote_unfold] <;> rfl
 
 /-- `class Thread` の `def inspect()` を翻訳した Lean のコード。 -/
 def Thread.«inspect» (call : Callee) : RubyM Value := do
@@ -304,7 +304,7 @@ theorem «__sr_still_eq» (call : Callee) : denote call ThreadGather.«__sr_stil
 /-- `def __sr_thread_aref(r, k)` を翻訳した Lean のコード（引数はローカル変数 `r`, `k`）。 -/
 def «__sr_thread_aref» (call : Callee) : RubyM Value := do
   if (← isAM "Thread" (← var "r")).truthy then
-    dispatch call (← var "r") "__sr_aref" [← var "k"]
+    dispatch call (← var "r") "__sr_local_aref" [← var "k"]
   else
     dispatch call (← var "r") "[]" [← var "k"]
 
@@ -315,7 +315,7 @@ theorem «__sr_thread_aref_eq» (call : Callee) : denote call ThreadGather.«__s
 /-- `def __sr_thread_aset(r, k, v)` を翻訳した Lean のコード（引数はローカル変数 `r`, `k`, `v`）。 -/
 def «__sr_thread_aset» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "Thread" (← var "r")).truthy then (do
-      dispatch call (← var "r") "__sr_aset" [← var "k", ← var "v"]
+      dispatch call (← var "r") "__sr_local_aset" [← var "k", ← var "v"]
     ) else (do
       dispatch call (← var "r") "[]=" [← var "k", ← var "v"]
     )

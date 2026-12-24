@@ -273,7 +273,8 @@ module SourceRewrite
 
     def aref(receiver, how, args)
       args = args.map { |a| a.dup.force_encoding("UTF-8") }
-      return "#{text(receiver).force_encoding("UTF-8")}.#{PREFIX}#{how}(#{args.join(", ")})" if current?(receiver)
+      # Thread のメソッドの名前は、OperatorPass がトップレベルに置く __sr_aref・__sr_aset と重ならないようにする
+      return "#{text(receiver).force_encoding("UTF-8")}.#{PREFIX}local_#{how}(#{args.join(", ")})" if current?(receiver)
 
       "#{PREFIX}thread_#{how}(#{[text(receiver).dup.force_encoding("UTF-8"), *args].join(", ")})"
     end
@@ -525,7 +526,7 @@ module SourceRewrite
       if @indexed || (LOCALS - %i[[] []=]).any? { used[_1] }
         out << "def #{PREFIX}key(k); #{"#{stop["the variables of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " if @reads.current}return k.to_sym if k.is_a?(Symbol) || k.is_a?(String); raise(TypeError, k.inspect + \" is not a symbol nor a string\"); end; "
         k = "#{PREFIX}key(k)"
-        out << "def #{PREFIX}aref(k) = @locals[#{k}]; def #{PREFIX}aset(k, v); k = #{k}; v.nil? ? @locals.delete(k) : @locals[k] = v; v; end; " if @indexed
+        out << "def #{PREFIX}local_aref(k) = @locals[#{k}]; def #{PREFIX}local_aset(k, v); k = #{k}; v.nil? ? @locals.delete(k) : @locals[k] = v; v; end; " if @indexed
         out << "def keys; #{"#{stop["the variables of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " if @reads.current}@locals.keys; end; " if used[:keys]
         out << "def key?(k) = @locals.key?(#{k}); " if used[:key?]
         out << "def thread_variable_get(k) = @variables[#{k}]; " if used[:thread_variable_get]
@@ -549,7 +550,7 @@ module SourceRewrite
       if @sums.any?
         out << " def #{PREFIX}sum(a, b); #{stop["a sum of values other than small non-negative Integers under a Mutex"]} unless a.is_a?(Integer) && b.is_a?(Integer) && b >= 0 && a + b < 4611686018427387904; a + b; end;"
       end
-      out << " def #{PREFIX}thread_aref(r, k) = r.is_a?(Thread) ? r.#{PREFIX}aref(k) : r[k]; def #{PREFIX}thread_aset(r, k, v); r.is_a?(Thread) ? r.#{PREFIX}aset(k, v) : r[k] = v; v; end;" if @indexed == :any
+      out << " def #{PREFIX}thread_aref(r, k) = r.is_a?(Thread) ? r.#{PREFIX}local_aref(k) : r[k]; def #{PREFIX}thread_aset(r, k, v); r.is_a?(Thread) ? r.#{PREFIX}local_aset(k, v) : r[k] = v; v; end;" if @indexed == :any
       out << " def #{PREFIX}thread_running(t) = t.is_a?(Thread) ? t.#{PREFIX}finish : t.alive?;" if @waits
       out << " def #{PREFIX}pause(n); #{stop["sleep with a negative time"]} if n < 0; nil; end;" if @pauses
       out << lock_text(apart, stop, g) if @locks
