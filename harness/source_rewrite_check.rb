@@ -101,14 +101,14 @@ def run(dir, path, src, streams)
   [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
 end
 
-# 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地を出し、そこまでは同じか
+# 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地（プログラムが gsub で伏せたものも）を出し、そこまでは同じか
 def outside?(a, b)
   return a[0].start_with?(b[0]) if b[2].start_with?(MARK)
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
 
   la, lb = a[0].lines, b[0].lines
   i = lb.each_index.find { |k| lb[k] != la[k] }
-  !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x\h{16}/)
+  !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x/)
 end
 
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
