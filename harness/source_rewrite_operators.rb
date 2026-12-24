@@ -127,6 +127,7 @@ module SourceRewrite
       name = c.is_a?(Prism::BlockNode) ? stmt.name : (c.constant_path.is_a?(Prism::ConstantReadNode) ? c.constant_path.name : raise(GiveUp))
       raise GiveUp if CORE_NAMES.include?(name) || private_before?(d)
       raise GiveUp if c.is_a?(Prism::ClassNode) && c.superclass && !own_superclass?(c.superclass)
+      raise GiveUp if c.is_a?(Prism::ModuleNode) && mixed_into_core?(name)
       # 本体の中で動く式は、関数がこのクラスを見る前に動く
       raise GiveUp if descendants(c).any? { |x| x.is_a?(Prism::CallNode) && NAMES.key?(x.name) && enclosing(x, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode).equal?(c) && !literal?(x.receiver) }
 
@@ -186,6 +187,18 @@ module SourceRewrite
     def private_before?(d)
       @parent[d].body.any? { |s| s.location.start_offset < d.location.start_offset && s.is_a?(Prism::CallNode) && %i[private protected].include?(s.name) && s.arguments.nil? } ||
         @nodes.any? { |s| s.is_a?(Prism::CallNode) && %i[private protected module_function].include?(s.name) && s.arguments && descendants(s).include?(d) }
+    end
+
+    # 組み込みのクラス（とそれを継承したクラス）が include するモジュールより、組み込みのクラスの演算子が先に見つかることがある
+    def mixed_into_core?(name)
+      @nodes.any? do |n|
+        next false unless n.is_a?(Prism::CallNode) && %i[include prepend extend].include?(n.name) && (n.arguments&.arguments || []).any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == name }
+
+        c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)
+        next c.nil? || !n.receiver.is_a?(Prism::SelfNode) if n.receiver
+
+        !(c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode)) || CORE_NAMES.include?(c.name) || (c.superclass && !own_superclass?(c.superclass))
+      end
     end
 
     # `def self.[]` を持つクラスの名前

@@ -309,6 +309,8 @@ chapters:
     notes:
     - en: "Other built-in classes, replacements of built-in methods, and `def self.f` are rewritten to top-level methods before reading. Names that Ruby calls implicitly, such as `each` and `to_s`, are not read."
       ja: "ほかの組み込みのクラス、組み込みのメソッドの置き換え、`def self.f` は、読む前にトップレベルのメソッドに書き換えます。`each`・`to_s` など、Ruby が暗黙に呼ぶ名前は読みません。"
+    - en: "A class that inherits `Array`, `Hash` or `String` is rewritten in the same way, including `initialize`, instance variables, `attr_reader` and `def self.f`."
+      ja: "`Array`・`Hash`・`String` を継承するクラスも、`initialize`・インスタンス変数・`attr_reader`・`def self.f` を含めて、同じように書き換えます。"
   - id: alias
     title: {en: Aliases, ja: 別名}
     grammar: |
@@ -543,7 +545,8 @@ chapters:
         [e:new], which calls `C#initialize`. `x.is_a?(C)` and `x.kind_of?(C)` are [e:isA]. `x.class`, `x.equal?(y)` and a class
         constant used as a value are read as internal methods. `r&.m(args)` evaluates `r` once and
         is `nil` if it is `nil`. `super` calls the superclass's method `P#m` with `self` as the first argument (`super` alone passes
-        the method's parameters). A splat `*xs` as the last argument of a call to a user class's method is read as it is; any other
+        the method's parameters). A `super` in a module method, or one that passes a block, is rewritten before reading to a
+        direct call of the next method. A splat `*xs` as the last argument of a call to a user class's method is read as it is; any other
         splat is rewritten before reading to a choice between ordinary calls by the number of elements. A call ending with
         `key: v` pairs passes a hash to the built-in methods that take one. Kernel functions such as `format`, `Integer()`
         and `Math.sqrt` are read as internal methods.
@@ -553,7 +556,8 @@ chapters:
         メソッドです（定義は Lean にあり、メソッドの一覧は対応状況のページ）。`C.new(args)` は `C#initialize` を呼ぶ [e:new] です。
         `x.is_a?(C)`・`x.kind_of?(C)` は [e:isA] です。`x.class`・`x.equal?(y)` と、値として書いた
         クラスの定数は、内部のメソッドとして読みます。`r&.m(args)` は `r` を1回評価し、`nil` なら `nil` です。`super` は上のクラスの
-        メソッド `P#m` を `self` を1つ目の引数にして呼びます（`super` だけならメソッドの引数をそのまま渡す）。ユーザーの
+        メソッド `P#m` を `self` を1つ目の引数にして呼びます（`super` だけならメソッドの引数をそのまま渡す）。モジュールのメソッドの中の
+        `super` やブロックを渡す `super` は、読む前に、次のメソッドの直接の呼び出しに書き換えます。ユーザーの
         クラスのメソッドの最後の引数の `*xs` はそのまま読み、ほかの `*xs` は、読む前に、要素の数で場合分けしたふつうの
         呼び出しに書き換えます。`key: v` の組で終わる呼び出しは、Hash をとる組み込みのメソッドに Hash を渡します。
         `format`・`Integer()`・`Math.sqrt` などの Kernel の関数は内部のメソッドとして読みます。
