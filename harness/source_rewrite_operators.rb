@@ -65,6 +65,7 @@ module SourceRewrite
       check_symbols(names)
       check_builtins
       check_equality if @owners.key?(:==)
+      check_comparable
       check_class_values
       @helpers = {}
       @nodes.each { |n| text_call(n) if n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) || (n.is_a?(Prism::CallNode) && !%i[puts print].include?(n.name)) } if @owners.key?(:to_s)
@@ -269,6 +270,20 @@ module SourceRewrite
           raise GiveUp unless n.conditions.all? { |c| literal?(c) || c.is_a?(Prism::ConstantReadNode) || fixed_pattern?(c) }
         when Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode then raise GiveUp
         end
+      end
+    end
+
+    # Comparable を include したクラスの `<` などは、モジュールや上のクラスで定義したものより Comparable のものが先に見つかる
+    # （docs/decisions/2026-12-24-mixin-inheritance.md）
+    def check_comparable
+      above = %i[< <= > >= ==].flat_map { @owners[_1] || [] }
+      return if above.empty?
+
+      @nodes.each do |c|
+        next unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.body.is_a?(Prism::StatementsNode)
+        next unless c.body.body.any? { |s| s.is_a?(Prism::CallNode) && s.name == :include && s.receiver.nil? && s.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == :Comparable } }
+
+        raise GiveUp if above.any? { |o| !o.equal?(c) && (o.is_a?(Prism::ModuleNode) || ancestors_of(c).include?(owner_constant(o))) }
       end
     end
 

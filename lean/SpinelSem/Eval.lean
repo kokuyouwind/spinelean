@@ -8401,11 +8401,16 @@ def cmpB : String := "%b"
 def cmpIntE (c : Expr) : Expr :=
   .ite (.isA c "Integer") c (.ite (.opCall .gt c (.int 0)) (.int 1) (.ite (.opCall .lt c (.int 0)) (.int (-1)) (.int 0)))
 
+/-- 値 `e` のクラスが、継承したクラスでなく、ちょうどユーザーのクラス `own` か（`e.class == own`）。 -/
+def exactClassE (own : String) (e : Expr) : Expr :=
+  .binop .eq (.send .nil "%conv" [.str "%class", e]) (.send .nil "%conv" [.str "%class_const", .str own])
+
 /-- 値 `e` のクラスの名前（`rb_cmperr` のメッセージ用）。組み込みのクラスと、Comparable を include したクラス `own` の名前だけを作り、
-ほかのクラスのオブジェクトは意味論の対象外。 -/
+ほかのクラスのオブジェクト（`own` を継承したクラスを含む）は意味論の対象外。 -/
 def cmpClassE (own : String) (e : Expr) : Expr :=
-  (["Integer", "Float", "String", "Symbol", "NilClass", "TrueClass", "FalseClass", "Array", "Hash", "Range", "Proc", own]).foldr
-    (fun k r => .ite (.isA e k) (.str k) r) (outOfModelE "comparison failure with an object of another class")
+  (["Integer", "Float", "String", "Symbol", "NilClass", "TrueClass", "FalseClass", "Array", "Hash", "Range", "Proc"]).foldr
+    (fun k r => .ite (.isA e k) (.str k) r)
+    (.ite (.andOp (.isA e own) (exactClassE own e)) (.str own) (outOfModelE "comparison failure with an object of another class"))
 
 /-- `rb_cmperr` の相手の書き方: 即値（fixnum の範囲の Integer・Symbol・nil・true・false）と Float は `inspect`、ほかはクラスの名前。 -/
 def cmpReprE (own : String) (e : Expr) : Expr :=
@@ -8466,7 +8471,7 @@ def cmpClampMethod (c : String) : MethodDef :=
 - `between?(min, max)`: `self <=> min` の符号が負なら false、`self <=> max` の符号が正なら false、そうでなければ true（`cmp_between`）
 - `clamp(min, max)`: 両方 nil でなく `min <=> max` の符号が正なら ArgumentError。min が nil でなく `self <=> min` が 0 なら self、
   負なら min。max が nil でなく `self <=> max` が正なら max。そうでなければ self（`cmp_clamp`）。引数1つ（Range）は意味論の対象外
-- 印 `C#%comparable`（継承させないため） -/
+- 印 `C#%comparable`（継承したクラスで、クラスの名前の入ったメソッドを作り直すため。`inheritMethods`） -/
 def comparableMethods (c : String) : Methods :=
   [cmpOpMethod c "<" .lt, cmpOpMethod c "<=" .le, cmpOpMethod c ">" .gt, cmpOpMethod c ">=" .ge,
    cmpEqMethod c,
@@ -17645,39 +17650,47 @@ def ClassMember.moduleOk : ClassMember → Bool
   | _ => false
 
 /-- Comparable を include するクラスの条件（docs/decisions/2026-12-02-module-comparable.md）:
-Struct・Data でなく、継承せず、本体か include したモジュールで `<=>` を定義する（`Object#<=>` は意味論に入れていない）。
-Comparable を include したクラスを継承するのは `ClassDef.ok` が断る。 -/
+Struct・Data でなく、本体か include したモジュールか継承したクラスで `<=>` を定義する（`Object#<=>` は意味論に入れていない）。
+継承するなら、上のクラスは `==` を持たない（docs/decisions/2026-12-24-mixin-inheritance.md）。 -/
 def ClassDef.comparableOk (ms : Methods) (cd : ClassDef) : Bool :=
-  cd.struct.isNone && cd.parent.isNone &&
+  cd.struct.isNone && !(cd.parent.any (fun p => (ms.find? (methodKey p "==")).isSome)) &&
     -- `==` も定義すると `Comparable#==` と2つになる
     !cd.members.any (fun m => match m with | .defn d => d.name == "==" | _ => false) &&
     (cd.members.any (fun m => match m with | .defn d => d.name == "<=>" | _ => false) ||
-      cd.includes.any (fun m => (ms.find? (methodKey m "<=>")).isSome))
+      (cd.includes ++ cd.parent.toList).any (fun m => (ms.find? (methodKey m "<=>")).isSome))
 
 /-- Enumerable を include するクラスの `each` として扱えるか: 引数をとらず（メソッド表の形では self だけ）、`&blk` を受け取らず、
 `yield` に値を2つ以上渡さない。 -/
 def MethodDef.enumEachOk (m : MethodDef) : Bool :=
   m.params.length == 1 && m.defaults.isEmpty && m.blockParam.isNone && m.body.yieldsOk
 
-/-- Enumerable を include するクラスの条件（docs/decisions/2026-12-02-enumerable.md）: Struct・Data でなく、継承せず、
-本体で `each` を定義するか（`MethodDef.enumEachOk`）、本体で定義せずに include したモジュールのどれかが定義する（定義するものはどれも
-`enumEachOk`）。Enumerable を include したクラスを継承するのは `ClassDef.ok` が断る。 -/
+/-- クラスの本体の `each`。 -/
+def ClassDef.ownEachs (cd : ClassDef) : Methods :=
+  cd.members.filterMap (fun m => match m with
+    | .defn d => if d.name == "each" then some (ClassMember.toMethod cd.name (.defn d)) else none
+    | _ => none)
+
+/-- include したモジュールの `each`。 -/
+def ClassDef.inclEachs (cd : ClassDef) (ms : Methods) : Methods :=
+  cd.includes.filterMap (fun m => ms.find? (methodKey m "each"))
+
+/-- Enumerable を include するクラスの条件（docs/decisions/2026-12-02-enumerable.md）: Struct・Data でなく、
+本体で `each` を定義するか（`MethodDef.enumEachOk`）、本体で定義せずに include したモジュールか、継承したクラスが定義する（定義するものは
+どれも `enumEachOk`）。 -/
 def ClassDef.enumerableOk (ms : Methods) (cd : ClassDef) : Bool :=
-  cd.struct.isNone && cd.parent.isNone &&
-    (let own := cd.members.filterMap (fun m => match m with
-        | .defn d => if d.name == "each" then some (ClassMember.toMethod cd.name (.defn d)) else none
-        | _ => none)
-     let mods := cd.includes.filterMap (fun m => ms.find? (methodKey m "each"))
+  cd.struct.isNone &&
+    (let own := cd.ownEachs
+     let mods := cd.inclEachs ms ++ cd.parent.toList.filterMap (fun p => ms.find? (methodKey p "each"))
      if own.isEmpty then !mods.isEmpty && mods.all MethodDef.enumEachOk else own.all MethodDef.enumEachOk)
 
-/-- クラスが `size` を定義するか: 本体の `def size`・`attr_reader :size` などか、include したモジュールの `size`。
+/-- クラスが `size` を持つか: 本体の `def size`・`attr_reader :size` などか、include したモジュールか継承したクラスの `size`。
 CRuby の `each_slice`・`each_cons` は `size` があれば呼ぶ（`limit_by_enum_size`・`enum_size_over_p`）。 -/
 def ClassDef.definesSize (ms : Methods) (cd : ClassDef) : Bool :=
   cd.members.any (fun m => match m with
     | .defn d => d.name == "size"
     | .reader x => x == "size"
     | .writer _ => false) ||
-  cd.includes.any (fun m => (ms.find? (methodKey m "size")).isSome)
+  (cd.includes ++ cd.parent.toList).any (fun m => (ms.find? (methodKey m "size")).isSome)
 
 /-- モジュールの関数 `def self.f` として書けるか: spinelean の Ruby のメソッド名で、`&blk` を取らず、インスタンス変数に代入しない。 -/
 def MethodDef.moduleFnOk (m : MethodDef) : Bool :=
@@ -17792,6 +17805,22 @@ def Methods.eachDelegates (ms : Methods) : Bool :=
     (let c := String.ofList (m.name.toList.take (m.name.length - 5))
      (ms.find? (enumMarker c)).isSome && (ms.find? (blkValsMarker c)).isNone))
 
+/-- Comparable・Enumerable を include したクラス `p` を継承できるか（docs/decisions/2026-12-24-mixin-inheritance.md）。`p` のメソッドは
+`cd` の名前で写すので、`cd` で変わるものがないことを確かめる。もう1度 include するのも断る（Ruby では何も起きないが、写すと先に見つかる）。
+- Comparable: `==` を定義しない
+- Enumerable: `each` を定義し直すなら `enumEachOk` のもの。`size` を新しく定義しない（`each_slice`・`each_cons` が変わる）。`yield` の値を
+  使うメソッドを足すなら、`p` にも値を合わせた本体（`MethodDef.blkVals`）が写してある -/
+def ClassDef.mixinParentOk (ms : Methods) (cd : ClassDef) (p : String) : Bool :=
+  ((ms.find? (cmpMarker p)).isNone ||
+    (!(cd.includes.contains "Comparable") &&
+      !cd.members.any (fun m => match m with | .defn d => d.name == "==" || d.name == "!=" | _ => false))) &&
+  ((ms.find? (enumMarker p)).isNone ||
+    (!(cd.includes.contains "Enumerable") && cd.ownEachs.all MethodDef.enumEachOk && (cd.inclEachs ms).all MethodDef.enumEachOk &&
+      (!(cd.definesSize ms) || (ms.find? (methodKey p "size")).isSome) &&
+      ((ms.find? (blkValsMarker p)).isSome ||
+        !Methods.usesYield (cd.members.map (ClassMember.toMethod cd.name) ++
+          cd.includes.flatMap (fun m => ms.filterMap (fun d => if d.name.startsWith (m ++ "#") then some d else none))))))
+
 /-- include の並びが意味論の扱える形か: どれも前に定義したモジュールで、重ならない。Struct・Data のクラスに include するなら、
 モジュールのメソッドはメンバーの読み書きと同じ名前を持たない（Ruby では `C = Struct.new` と `class C < Struct.new` で
 どちらが先に見つかるかが変わるため）。 -/
@@ -17854,9 +17883,7 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
      | some p => if excBased ms p then cd.members.isEmpty else
         -- Struct のクラス（initialize の引数の数の誤りのメッセージが Struct のもの）は継承しない
         match ms.find? (ctorName p) with
-        -- Comparable を include したクラスは継承しない
-        -- Enumerable を include したクラスも継承しない
-        | some m => m.arityMsg.isNone && (ms.find? (cmpMarker p)).isNone && (ms.find? (enumMarker p)).isNone
+        | some m => m.arityMsg.isNone && cd.mixinParentOk ms p
         | none => false) &&
     -- 例外クラスを継承したクラスには include しない
     (match cd.parent with
@@ -18036,6 +18063,16 @@ def MethodDef.inheritTo (p c : String) (m : MethodDef) : Option MethodDef :=
   if m.name.startsWith (p ++ "#") then some { m with name := c ++ "#" ++ String.ofList (m.name.toList.drop (p.length + 1)) }
   else none
 
+/-- クラス `c` が `p` から継承するメソッド。Comparable のメソッドは、例外のメッセージにクラスの名前が入るので、`c` のものに作り直す
+（`comparableMethods` は、印 `%comparable` を最後にして続けて並んでいる）。 -/
+def inheritMethods (p c : String) (ms : Methods) : Methods :=
+  let inh := ms.filterMap (MethodDef.inheritTo p c)
+  if (ms.find? (cmpMarker p)).isSome then
+    let i := inh.findIdx (fun m => m.name == cmpMarker c) + 1
+    let own := comparableMethods c
+    inh.take (i - own.length) ++ own ++ inh.drop i
+  else inh
+
 /-- include したモジュールのメソッドを、クラスのメソッド `C#m` の名前で写したもの。後に include したモジュールが先
 （Ruby の祖先の順）。モジュールのメソッドは本体の `self` をクラスのオブジェクトにして動くので、写せばそのクラスのメソッドとして呼べる。 -/
 def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
@@ -18088,24 +18125,33 @@ def ClassDef.methodsIn (cd : ClassDef) (ms : Methods) : Methods :=
     if excBased ms p then [{ name := excMarker cd.name, params := [], body := .nil }]
     else
       let all := cd.members.reverse.map (ClassMember.toMethod cd.name) ++ cd.inclMethods ms ++
-        ms.filterMap (MethodDef.inheritTo p cd.name)
-      if cd.mutable || cd.inclMutates ms then all.map (MethodDef.allocFirst cd.name) else all
+        inheritMethods p cd.name ms
+      if cd.onHeap || cd.inclMutates ms || (ms.find? (cmpMarker p)).isSome then all.map (MethodDef.allocFirst cd.name) else all
+
+/-- すぐ上のクラス `p` が include した（か、さらに上のクラスからもらった）Comparable・Enumerable。`p` を継承したクラスの印
+`HeapObj.incl` にも書き、`==` を呼ぶか（`cmpClassH`）と `respond_to?` が、クラスの名前だけでわかるようにする
+（docs/decisions/2026-12-24-mixin-inheritance.md）。 -/
+def inheritedMixins (h : Heap) : Option String → List String
+  | none => []
+  | some p => ["Comparable", "Enumerable"].filter (includedH h p).contains
 
 /-- 本体の続き（`ClassDef.again`）を実行したときの状態: include したモジュールの印を、いまの並びに置き換える（なければ置く）。 -/
 def ClassDef.registerAgain (cd : ClassDef) (st : St) : St :=
   let own : HeapObj → Bool
     | .incl c _ => c == cd.name
     | _ => false
+  let incs := cd.includes.reverse ++ inheritedMixins st.heap (userParent st.heap cd.name)
   if cd.includes.isEmpty then st
   else if st.heap.any own then
-    { st with heap := st.heap.map (fun o => if own o then .incl cd.name cd.includes.reverse else o) }
-  else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
+    { st with heap := st.heap.map (fun o => if own o then .incl cd.name incs else o) }
+  else { st with heap := st.heap ++ [.incl cd.name incs] }
 
 /-- クラスの定義を実行したときの状態: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
 def ClassDef.registerCls (cd : ClassDef) (st : St) : St :=
   if cd.again then cd.registerAgain st else
   -- include したモジュールの印 `HeapObj.incl C Ms`（include がなければ置かない）
-  let st := if cd.includes.isEmpty then st else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
+  let incs := cd.includes.reverse ++ inheritedMixins st.heap cd.parent
+  let st := if incs.isEmpty then st else { st with heap := st.heap ++ [.incl cd.name incs] }
   -- Struct のクラスは印 `HeapObj.strct C xs`（Data のクラスは `HeapObj.dataC C xs`）
   if let some xs := cd.struct then { st with heap := st.heap ++ [if cd.data then .dataC cd.name xs else .strct cd.name xs] } else
   match cd.parent with

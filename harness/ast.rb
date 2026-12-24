@@ -639,6 +639,8 @@ module SpinelAst
     @top_stmts = stmts
     @range_vars = range_only_vars(root)
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
+    @program_root = root
+    @enumerable_only = nil
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # docs/decisions/2026-12-16-rest-setter.md: クラスの本体に def で書いた代入のメソッド `x=` の名前と、`o.x = e` の値を
     # 入れておく隠れた変数の番号
@@ -1674,25 +1676,19 @@ module SpinelAst
     extends = body_nodes.select { extend_call?(_1) }
     guard { extends.each { |n| extend_check(n) } }
     if incs.include?("Comparable")
-      # Comparable を include するクラスは、継承せず、本体か include したモジュールで <=> を定義する
-      raise Unsupported, "include Comparable in a class with a superclass (#{loc(node)})" if parent
-      has_cmp = body_nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :<=> } ||
+      # Comparable を include するクラスは、本体か、include したモジュールか、上のクラスで <=> を定義する
+      has_cmp = body_nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :<=> } || !inherited_def(parent, :<=>).nil? ||
                 incs.any? { |m| module_method_names(m).include?("<=>") }
       raise Unsupported, "include Comparable without def <=> (#{loc(node)})" unless has_cmp
     end
-    if parent && @class_nodes[parent] && body_includes(class_body(@class_nodes[parent])).include?("Comparable")
-      raise Unsupported, "superclass #{parent} includes Comparable (#{loc(node)})"
-    end
+    own_eachs = body_nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
     if incs.include?("Enumerable")
-      # Enumerable を include するクラスは、継承せず、本体か include したモジュールで引数のない each を定義する
-      raise Unsupported, "include Enumerable in a class with a superclass (#{loc(node)})" if parent
-      own = body_nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
-      defs = own.empty? ? incs.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]).find { |d| d.is_a?(Prism::DefNode) && d.name == :each && d.receiver.nil? } } : own
+      # Enumerable を include するクラスは、本体か、include したモジュールか、上のクラスで引数のない each を定義する
+      defs = own_eachs.empty? ? included_eachs(incs) + [inherited_def(parent, :each)].compact : own_eachs
       raise Unsupported, "include Enumerable without def each (#{loc(node)})" if defs.empty?
       defs.each { |d| enum_each_check(d) }
-    end
-    if parent && @class_nodes[parent] && body_includes(class_body(@class_nodes[parent])).include?("Enumerable")
-      raise Unsupported, "superclass #{parent} includes Enumerable (#{loc(node)})"
+    elsif inherits_enumerable?(parent)
+      (own_eachs + included_eachs(incs)).each { |d| enum_each_check(d) }
     end
     return out if split
 
@@ -1755,6 +1751,32 @@ module SpinelAst
   end
 
   # --- module と include（docs/decisions/2026-12-02-data-module.md） ---
+
+  # クラス c か、その上のクラスと、include したモジュールの `def name`（近いほうから）
+  def inherited_def(c, name)
+    while c && @class_nodes[c]
+      body = class_body(@class_nodes[c])
+      nodes = [body] + body_includes(body).reverse.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]) }
+      found = nodes.filter_map { |ns| ns.find { |d| d.is_a?(Prism::DefNode) && d.name == name && d.receiver.nil? } }.first
+      return found if found
+
+      c = @class_parents[c]
+    end
+  end
+
+  def included_eachs(incs)
+    incs.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]).find { |d| d.is_a?(Prism::DefNode) && d.name == :each && d.receiver.nil? } }
+  end
+
+  # クラス c か、その上のクラスが Enumerable を include しているか
+  def inherits_enumerable?(c)
+    while c && @class_nodes[c]
+      return true if body_includes(class_body(@class_nodes[c])).include?("Enumerable")
+
+      c = @class_parents[c]
+    end
+    false
+  end
 
   # Enumerable が呼ぶ each は、引数と &blk をとらず、yield に値を2つ以上渡さない
   # （CRuby の Enumerable は、each が yield に渡した値の並びを、メソッドごとに配列にまとめたりまとめなかったりする）
@@ -3775,7 +3797,26 @@ module SpinelAst
     name = node.name.to_s
     node.receiver && !class_receiver?(node.receiver) && !node.safe_navigation? &&
       (SYM_BLOCK_ONE.include?(name) || SYM_BLOCK_TWO.include?(name)) &&
-      !@class_methods.include?(name) && !@blk_methods.include?(name) && !@top_methods.include?(name)
+      (!@class_methods.include?(name) || enumerable_only?(name)) && !@blk_methods.include?(name) && !@top_methods.include?(name)
+  end
+
+  # name を持つユーザーのクラスは、`include Enumerable` でもらったものだけで、その each はブロックに値を1つだけ渡すか。
+  # 値を2つ渡す each では、CRuby の `&:sym` が2つ目を sym の引数にする。書き換え（EachValuesPass）は2つの値を配列リテラルにまとめるので、
+  # 配列リテラルを渡す yield があるときも読まない（docs/decisions/2026-12-24-mixin-inheritance.md）
+  def enumerable_only?(name)
+    @enumerable_only ||= begin
+      own = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) }.map { _1.name.to_s } +
+            find_nodes(@program_root) { _1.is_a?(Prism::SymbolNode) && !_1.unescaped.nil? }.map(&:unescaped)
+      eachs = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) && _1.name == :each }
+      one = eachs.flat_map { |d| find_nodes(d) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
+        as = y.arguments&.arguments.to_a
+        as.size == 1 && ![Prism::ArrayNode, Prism::SplatNode, Prism::KeywordHashNode].any? { |c| as[0].is_a?(c) }
+      end
+      # `alias each m` や、ブロックを `&b` で受け取ったままの each は、渡す値の数がここではわからない
+      known = !own.include?("each") || eachs.size == own.count("each") && eachs.none? { _1.parameters&.block }
+      one && known ? ENUMERABLE_METHODS - own : []
+    end
+    @enumerable_only.include?(name)
   end
 
   # 値を2つ渡す Enumerator の値も、配列1つにまとめてブロックに渡すメソッド（docs/decisions/2026-12-08-enumerator-values.md。
