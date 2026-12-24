@@ -25,6 +25,8 @@ module SourceRewrite
     def plan
       defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :=== }
       return if defs.empty?
+      # 関数の中で呼ぶ Regexp#=== は、呼び出し元の `$~` を書かない
+      raise GiveUp if code.match?(/\$[~&`'+1-9]|\blast_match\b/n)
       raise GiveUp if helpers_redefined? || code.match?(REFLECTION) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && (COUNTING + GREPS + %i[is_a? respond_to? select reject each_entry]).include?(n.name) }
 
       # 自作の `===` をクラスの関数として持つクラス・モジュール（継承したものも）
@@ -73,7 +75,7 @@ module SourceRewrite
 
     # モジュールに書いた `===` を、`include M` したクラス。Object#=== を足すと、モジュールの `===` を隠してしまう
     def check_mixins(defs)
-      mods = defs.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode) }.grep(Prism::ModuleNode).map(&:name) - @singles
+      mods = defs.select { |d| d.receiver.nil? }.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode) }.grep(Prism::ModuleNode).map(&:name)
       @mixed = []
       return if mods.empty?
       raise GiveUp if code.match?(/\bextend\b/n)

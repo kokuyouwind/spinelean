@@ -70,7 +70,13 @@ module SourceRewrite
     }.freeze
 
     def reader(n)
-      return unless n.is_a?(Prism::CallNode) && n.receiver && !n.safe_navigation? && n.block.nil? && !heredocs_in?(n)
+      return unless n.is_a?(Prism::CallNode) && n.receiver
+      if n.safe_navigation? || n.block || heredocs_in?(n)
+        # 書き換えられない読み取りには、目印が見えてしまう
+        raise GiveUp if %i[default default_proc dig values_at].include?(n.name)
+
+        return
+      end
 
       as = n.arguments&.arguments || []
       plain = as.none? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { a.is_a?(_1) } }
@@ -95,6 +101,7 @@ module SourceRewrite
         end
       when :sub, :sub!, :gsub, :gsub!
         return unless as.size == 2 && !string?(as[1])
+        raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
 
         s, r, h = temp, temp, temp
         m = temp
@@ -201,7 +208,7 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == :Set } || code.match?(/\bdef (?:map|nil\?)(?!\w)/n)
+      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == :Set } || code.match?(/\bdef (?:map|nil\?|each_entry)(?!\w)/n)
 
       @nodes.each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Set && n.block.is_a?(Prism::BlockNode) && !heredocs_in?(n)

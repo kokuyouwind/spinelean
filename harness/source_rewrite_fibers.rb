@@ -52,7 +52,7 @@ module SourceRewrite
     def plan
       fibers = @nodes.select { |n| fiber?(n) }
       return if fibers.empty?
-      raise GiveUp if code.match?(HIDDEN) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel].include?(n.constant_path.slice) }
+      raise GiveUp if code.match?(HIDDEN) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
 
       @bodies = fibers.to_h { |n| [n.block, n] }.compare_by_identity
       @loops = {}.compare_by_identity
@@ -552,12 +552,15 @@ module SourceRewrite
       start(after)
     end
 
+    # 止まっているあいだに別の値を入れられない定数か
+    def class_name?(n) = n.is_a?(Prism::ConstantReadNode) && @nodes.none? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name }
+
     # 受け手か引数に Fiber.yield のある呼び出し。左から順に値を変数に入れてから呼ぶ
     def call(n, dest)
       as = arguments(n)
       raise GiveUp if n.safe_navigation? || n.block || n.attribute_write? || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
-      recv = n.receiver && (n.receiver.is_a?(Prism::ConstantReadNode) ? text(n.receiver) : value(n.receiver))
+      recv = n.receiver && (class_name?(n.receiver) ? text(n.receiver) : value(n.receiver))
       list = as.map { |a| value(a) }
       out = if recv.nil? then "#{n.name}(#{list.join(", ")})"
             elsif n.name == :[] then "#{recv}[#{list.join(", ")}]"

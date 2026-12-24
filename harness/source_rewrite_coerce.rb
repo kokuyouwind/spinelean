@@ -53,6 +53,8 @@ module SourceRewrite
     def visit(n)
       case n
       when Prism::DefNode then n.name == :coerce && @edits[n] = -> { rename(n) }
+      when Prism::StringNode then raise GiveUp if n.unescaped == "coerce"
+      when Prism::DefinedNode then raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::CallNode) && x.name == :coerce }
       when Prism::SymbolNode
         s = n.unescaped.to_sym
         raise GiveUp if (s == :coerce || OPERATORS.key?(s) || HIDDEN.include?(s)) && !@parent[n].is_a?(Prism::AssocNode)

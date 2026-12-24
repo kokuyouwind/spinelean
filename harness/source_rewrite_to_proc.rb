@@ -45,6 +45,7 @@ module SourceRewrite
     def visit(n)
       case n
       when Prism::SymbolNode, Prism::StringNode then raise GiveUp if n.unescaped == "to_proc"
+      when Prism::DefinedNode then raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::CallNode) && x.name == :to_proc }
       when Prism::BlockArgumentNode
         x = n.expression
         return if x.nil? || x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::NilNode) || own_block?(n)

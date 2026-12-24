@@ -7,3 +7,12 @@ class C
   include M
 end
 p(C.new === 1)
+
+module Both
+  def ===(x) = true
+  def self.===(x) = false
+end
+class D
+  include Both
+end
+p(D.new === 1, Both === D.new)
