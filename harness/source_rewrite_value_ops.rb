@@ -137,12 +137,27 @@ module SourceRewrite
       case n.name
       when :sum then !n.receiver.nil? && as.size <= 1
       when :clamp then !n.receiver.nil? && as.size == 1 && as[0].is_a?(Prism::RangeNode) && [as[0].left, as[0].right].compact.any? { |e| !plain?(e) }
-      when :chr then !n.receiver.nil? && as.empty? && n.block.nil?
+      when :chr then !n.receiver.nil? && as.empty? && n.block.nil? && !printable?(n.receiver)
       when :name then n.receiver.is_a?(Prism::LocalVariableReadNode) && as.empty? && n.block.nil?
       when :% then as.size == 1 && n.block.nil? && !n.receiver.nil? && (as[0].is_a?(Prism::ArrayNode) ? format?(n.receiver, false, as[0].elements) : string?(n.receiver) && !plain?(as[0]) && !one_number?(n.receiver))
       when :format, :sprintf then n.receiver.nil? && as.size.between?(2, 7) && n.block.nil? && format?(as[0], true, as.drop(1))
       else false
       end
+    end
+
+    # `(e % 95) + 32` のように、印字できる ASCII の番号だとわかる式か（意味論がそのまま読む）
+    def self.printable?(e)
+      e = bare(e)
+      return e.value.between?(32, 126) if e.is_a?(Prism::IntegerNode)
+      return false unless e.is_a?(Prism::CallNode) && e.name == :+ && (low = e.arguments&.arguments&.first).is_a?(Prism::IntegerNode)
+
+      m = bare(e.receiver)
+      m.is_a?(Prism::CallNode) && m.name == :% && (n = m.arguments&.arguments&.first).is_a?(Prism::IntegerNode) && n.value.positive? && low.value >= 32 && low.value + n.value <= 127
+    end
+
+    def self.bare(e)
+      e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body&.body&.size == 1
+      e
     end
 
     # 書式 f に、オブジェクトを文字列にする指定（`%s`・`%p`）や名前、`%c` があるか。書いた文字列でなければ other
@@ -157,7 +172,7 @@ module SourceRewrite
 
     # `"…"`・`(x + "%s")` のように、文字列だとわかる式か
     def self.string?(f)
-      f = f.body.body[0] while f.is_a?(Prism::ParenthesesNode) && f.body&.body&.size == 1
+      f = bare(f)
       f.is_a?(Prism::StringNode) || f.is_a?(Prism::InterpolatedStringNode) || f.is_a?(Prism::CallNode) && f.name == :+ && f.arguments&.arguments&.first.is_a?(Prism::StringNode)
     end
 
