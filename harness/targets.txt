@@ -432,3 +432,4 @@ tests/programs/withdraw_shortage.rb WithdrawShortage
 tests/programs/word_stats.rb WordStats
 tests/programs/word_tools.rb WordTools
 tests/programs/wrap_values.rb WrapValues
+tests/programs/zero_filled_rows.rb ZeroFilledRows

@@ -583,6 +583,7 @@ core-class-check:
 .PHONY: core-reopen-check
 core-reopen-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_reopen_check.rb --kind range --count 200
+	$(CRUBY) harness/core_reopen_check.rb --kind init --count 200
 	$(CRUBY) harness/core_reopen_check.rb --kind members --count 200
 
 # 条件や式の中の定義し直し・途中の別名・組み込みと同じ名前のトップレベルの def の書き換え（harness/source_rewrite_dynamic_defs.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-dynamic-definitions.md）
