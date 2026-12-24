@@ -234,6 +234,7 @@ module SourceRewrite
       when :fetch then use(n, :fetch) { "#{PREFIX}fetch(#{text(n.receiver)}, #{text(as[0])}) #{text(n.block)}" } if block && as.size == 1 && !hashed?
       when :merge, :merge!, :update
         use(n, n.name) { "#{PREFIX}#{n.name}(#{text(n.receiver)}, [#{as.map { |a| text(a) }.join(", ")}]) #{text(n.block)}" } if block && !as.empty? && !hashed? && merge_block?(n)
+        merge_passed(n, as) if n.block.is_a?(Prism::BlockArgumentNode) && !n.safe_navigation? && !as.empty? && !hashed?
       when :product
         use(n, :product) { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{PREFIX}product(#{t}, #{t}.product(#{as.map { |a| text(a) }.join(", ")})) #{text(n.block)})" } if block
       when :each_pair
@@ -244,16 +245,34 @@ module SourceRewrite
       end
     end
 
+    # `h.merge(o, &b)`: b が Proc なら、b を呼ぶブロックを書く。中身はわからないので、ブロックの条件をファイルの全体で見る
+    def merge_passed(n, as)
+      b = n.block.expression
+      return unless b.is_a?(Prism::LocalVariableReadNode) && simple_operand?(n.receiver) && as.all? { simple_operand?(_1) }
+      return if code.match?(MERGE_UNSAFE) || code.match?(MERGE_CHANGES) || key_changed?(n, @nodes)
+
+      use(n, n.name) do
+        xs = as.map { text(_1) }.join(", ")
+        "(#{b.name}.nil? ? #{text(n.receiver)}.#{n.name}(#{xs}) : #{b.name}.is_a?(Proc) ? #{PREFIX}#{n.name}(#{text(n.receiver)}, [#{xs}]) { |__sr_k, __sr_a, __sr_b| #{b.name}.call(__sr_k, __sr_a, __sr_b) } : #{text(n.receiver)}.#{n.name}(#{xs}, &#{b.name}))"
+      end
+    end
+
+    # 2つの枝に書いても、文面が増えすぎず、先に見る b の値を変えないもの
+    def simple_operand?(n) = n.location.length < 60 && descendants(n).none? { |x| x.class.name.match?(/Block|Def|Lambda|LocalVariable.*Write/) }
+
+    MERGE_UNSAFE = /\b(?:equal\?|object_id|__id__|Fiber\b)/n
+    MERGE_CHANGES = /\b(?:delete|delete_if|clear|reject!|select!|filter!|keep_if|shift|replace|compact!|rehash)/n
+
     # キーの hash・eql? を、このファイルが定義している（呼ばれる回数が変わる）
     def hashed? = @named.include?(:hash) || @named.include?(:eql?)
 
     # ブロックが、渡るキーの同一性を見たり、足している Hash からキーを消したりしないか
-    def merge_block?(n) = !code.match?(/\b(?:equal\?|object_id|__id__|Fiber\b)/n) && !key_changed?(n) && !n.block.slice.match?(/\b(?:delete|delete_if|clear|reject!|select!|filter!|keep_if|shift|replace|compact!|rehash)/)
+    def merge_block?(n) = !code.match?(MERGE_UNSAFE) && !key_changed?(n) && !n.block.slice.b.match?(MERGE_CHANGES)
 
     # ブロックが、Hash のキーに使う変数の中身を書き換えるか
-    def key_changed?(n)
+    def key_changed?(n, body = descendants(n.block))
       keys = @nodes.flat_map { |x| x.is_a?(Prism::AssocNode) ? [x.key] : [] }.grep(Prism::LocalVariableReadNode).map(&:name)
-      descendants(n.block).any? { |x| x.is_a?(Prism::CallNode) && x.receiver.is_a?(Prism::LocalVariableReadNode) && keys.include?(x.receiver.name) }
+      body.any? { |x| x.is_a?(Prism::CallNode) && x.receiver.is_a?(Prism::LocalVariableReadNode) && keys.include?(x.receiver.name) }
     end
 
     def kernel_call(n, as)

@@ -29,6 +29,7 @@ check-diff: array-block-check
 check-diff: array-comb-check
 check-diff: array-more-check
 check-diff: array-rest-check
+check-diff: block-value-check
 check-diff: body-check
 check-diff: builtin-keyword-check
 check-diff: byte-str-check
@@ -309,6 +310,11 @@ array-block-check: $(LEAN_DEP)
 instance-exec-check: $(LEAN_DEP)
 	$(CRUBY) harness/instance_exec_check.rb --seed 1 --count 200
 	$(CRUBY) harness/instance_exec_check.rb --seed 2 --count 200 --cruby-only
+
+# 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
+.PHONY: block-value-check
+block-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_value_check.rb --seed 1 --count 240
 
 .PHONY: freeze-check
 freeze-check: $(LEAN_DEP)
