@@ -136,7 +136,7 @@ module SpineleanHints
     when /\Asuperclass (\S+) \(only a class defined earlier in this file, or an exception class\)\z/
       ["継承できるのは、このファイルで前に定義したクラスと例外クラスです（`#{$1}` は継承できません）",
        if %w[Array Hash String].include?($1)
-         "`#{$1}` は、`initialize` と `@x` を持たないなど、決まった形なら継承できます（docs/decisions/2026-12-23-core-class-rewrite.md）。配列などを `@x` に持つクラスにすれば、いつでも書けます"
+         "`#{$1}` は、決まった形なら継承できます（docs/decisions/2026-12-24-super-inheritance.md）。配列などを `@x` に持つクラスにすれば、いつでも書けます"
        else
          "`#{$1}` を先に定義するか、継承せずに書いてください"
        end]
