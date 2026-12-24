@@ -234,6 +234,7 @@ chapters:
         A class body may run code: a statement such as `register self`, and the hooks `self.inherited`, `self.method_added` and
         `self.singleton_method_added`. Such a class becomes a sequence of definitions, each holding every member defined so far
         (`ClassDef.again`), with the code to run between them, so the code sees only what Ruby has defined by then.
+        A class reopened after it was used is read the same way, together with the classes that inherit from it.
       ja: >-
         クラスの定義は [e:TopStmt.classDef] になります。インスタンスメソッドは `C#m` の名前でメソッド表に入り、レシーバを1つ目の引数に
         受け取ります。`attr_reader :x` は `@x` を返す `x`、`attr_writer :x` は `x=`、`attr_accessor` はその両方を定義します。
@@ -247,12 +248,13 @@ chapters:
         クラスの本体ではコードを動かせます（`register self` のような文と、フック `self.inherited`・`self.method_added`・
         `self.singleton_method_added`）。そのクラスは、そこまでに定義したメンバーを全部持つ定義（`ClassDef.again`）の並びになり、動くコードを
         その間に置きます。動くコードからは、Ruby と同じく、その時点までに定義したものだけが見えます。
+        使った後に開き直すクラスも、継承するクラスと一緒に、同じように読みます。
     notes:
     - en: >-
-        Nested classes, `class A::B`, reopening a user class, `private :m`, `protected`, `public` and class variables `@@x` have no AST of their own.
+        Nested classes, `class A::B`, `prepend`, `undef`, `remove_method`, `method_missing`, method lists such as `C.instance_methods(false)`, `private :m`, `protected`, `public` and class variables `@@x` have no AST of their own.
         The reader rewrites them to this form first when the source shows that the result behaves the same, and rejects them otherwise.
       ja: >-
-        入れ子のクラス・`class A::B`・ユーザーのクラスを開き直す形・`private :m`・`protected`・`public`・クラス変数 `@@x` に当たる AST はありません。
+        入れ子のクラス・`class A::B`・`prepend`・`undef`・`remove_method`・`method_missing`・`C.instance_methods(false)` などのメソッドの一覧・`private :m`・`protected`・`public`・クラス変数 `@@x` に当たる AST はありません。
         同じに動くと文面から言い切れるときは、読む前にこの形に書き換えて読み、言い切れなければ読みません。
     prism: [ClassNode]
     ast: [TopStmt.classDef]

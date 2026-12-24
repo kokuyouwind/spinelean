@@ -10,6 +10,7 @@ require_relative "fresh_strings"
 #   $CRUBY harness/source_rewrite.rb FILE.rb   # 書き換えた後の Ruby を stdout に出す
 #
 # 書き換えるもの（クラスごとの説明と、決定の記録の表を見る）:
+#   ListPass       メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
 #   LibraryPass    `require` するライブラリ（source_rewrite_libraries.rb）
 #   InputPass      標準入力と ENV（source_rewrite_input.rb）
 #   HookPass       `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
@@ -20,6 +21,10 @@ require_relative "fresh_strings"
 #   SingletonPass  `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
 #   ObjectPass     `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
 #   RegexpPass     `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（同上）
+#   ClassCallPass  クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
+#   MissingPass    `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
+#   UndefPass      `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
+#   PrependPass    `prepend M`（同上）
 #   ReopenPass     同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
 #   AccessorPass   `class << self` の中の attr_reader・attr_accessor
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
