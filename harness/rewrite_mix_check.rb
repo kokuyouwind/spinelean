@@ -333,6 +333,8 @@ FIXED = [
   # 正しくない UTF-8 の文字列と、名前を探す書き換え
   "class K\n  def initialize = @b = 1\nend\np K.new.instance_variable_get(:@b), \"a\\xFFb\".valid_encoding?",
   "class K\n  def v = 1\nend\np \"\\x00\\x80\".b.unpack(\"C*\"), K.allocate.v",
+  # Object に足した名前を自分でも定義するクラスを、使った後で開き直す
+  "class Object\n  def foo = 1\nend\nclass K\n  def foo = 2\nend\nx = K.new\np x.foo\nclass K\n  def initialize(a)\n  end\nend",
   # 組み込みのクラスを開き直す前の is_a?
   "p \"a\".is_a?(String), [0].pack(\"C*\")\nclass String\n  def dbl = self * 2\nend\np \"a\".dbl",
 ].map { "#{_1}\n" }.freeze

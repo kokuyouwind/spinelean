@@ -16,11 +16,12 @@
 
 ## 信頼する基盤
 
-基盤に加わるものはない。読む前の書き換えと、クラスの本体の読み方の誤りを3つ直した。
+基盤に加わるものはない。読む前の書き換えと、クラスの本体の読み方の誤りを4つ直した。
 
 - `harness/ast_class_body.rb`: 開き直したクラスの本体の、`self` でないものへの `def` を断る
 - `harness/source_rewrite.rb`: クラスとモジュールに同じ名前を使うファイルは、どの段も書き換えない
 - `harness/source_rewrite.rb`: 名前にできないバイト列の文字列で止まった段は、何も書き換えない
 - `harness/source_rewrite_reflection.rb`: 正しくない UTF-8 の文字列は、インスタンス変数の名前とみなさない
+- `harness/source_rewrite_core.rb`: 開いたクラスのメソッドとの呼び分けで、クラスが自分のメソッドを持つのは、はじめに定義した文から
 
 確かめているのは `harness/rewrite_mix_check.rb`（`make check` の `rewrite-mix-check`）の `FIXED`。
