@@ -629,6 +629,9 @@ module SpinelAst
     # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
     @uses_num = num_node?(root)
     @rescues = source.b.match?(/\brescue\b/n)
+    # モジュールの `def <=>` は、`min`・`max`・`minmax` が比べる順の決まらない形があるので、どれもないプログラムでだけ読む
+    # （docs/decisions/2026-12-24-implicit-conversions-2.md）
+    @module_compare = !source.b.match?(/\b(?:min|max|minmax)\b/n)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -2028,7 +2031,7 @@ module SpinelAst
           # 本体で動く文を入れた関数の呼び出し（harness/source_rewrite_bodies.rb）。定数の代入と同じく、書いた順に動かす
           next consts << { t: "expr", e: { t: "call", name: "#{name}.#{n.name}", args: [] } } if body_run?(n, defined_funcs)
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
-          mname = member_def_name(n, setter: n.receiver.nil?)
+          mname = member_def_name(n, also: n.receiver || !@module_compare ? [] : ["<=>"], setter: n.receiver.nil?)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す

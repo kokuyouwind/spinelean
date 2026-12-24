@@ -1,0 +1,166 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # ふつうのクラスに書いた `coerce`（docs/decisions/2026-12-24-implicit-conversions-2.md）。
+  #
+  # `3 * m` は、m が数でなければ `m.coerce(3)` を呼び、返った2つの値で計算し直す。意味論の数の演算子はファイルのメソッドを呼ばないので、
+  # メソッドの名前を __sr_coerce に変え、数が左辺になりうる演算子を関数にする。
+  #
+  #   3 * m  →  __sr_num_times(3, m)     # 3 が数で、m が coerce を持てば、m.__sr_coerce(3) の2つの値で計算し直す
+  #
+  # 中で数の演算子を呼ぶ操作（sum・sort・Range の ===・step など）があれば、ファイルを書き換えない。
+  class CoercePass < Pass
+    include Prelude
+
+    NAME = "#{PREFIX}coerce"
+    NUM = "#{PREFIX}num"
+    # 演算子 => 関数の名前の終わり・左辺がそのクラスなら coerce を呼ぶ、数のクラス
+    REAL = %w[Integer Float Rational].freeze
+    OPERATORS = { :+ => "plus", :- => "minus", :* => "times", :/ => "divide", :% => "modulo", :** => "power" }.to_h { |op, n| [op, [n, REAL + %w[Complex]]] }
+                .merge({ :& => "and", :| => "or", :^ => "xor" }.to_h { |op, n| [op, [n, %w[Integer]]] })
+                .merge({ :< => "lt", :<= => "le", :> => "gt", :>= => "ge", :<=> => "cmp" }.to_h { |op, n| [op, [n, REAL]] }).freeze
+    # 中で coerce を呼びうるが、書き出していないもの
+    HIDDEN = %i[sum divmod div modulo remainder fdiv quo pow step clamp between? cover? include? member? === sort sort! sort_by sort_by! min max minmax min_by max_by minmax_by
+                bsearch bsearch_index upto downto polar rect rectangular gcd lcm gcdlcm ceildiv].freeze
+    # 上のうち、引数が coerce を持つ値でなければ呼ばないもの
+    BY_ARGUMENT = %i[divmod div modulo remainder fdiv quo pow step clamp between? cover? include? member? === upto downto gcd lcm gcdlcm].freeze
+    REFLECTION = /\b(?:method_missing|respond_to_missing\?|instance_methods?|public_methods?|method_defined\?|methods|define_method|undef|undef_method|remove_method|prepend|refine|
+                       instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|public_send|__send__|send|alias|alias_method|Numeric)(?!\w)/xn
+    # coerce を持つ値にならない呼び出し
+    PLAIN = %i[to_i to_f to_r to_s to_sym size length count abs ord hash object_id inspect name nil? empty? chars bytes].freeze
+
+    private
+
+    def plan
+      @defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :coerce }
+      return if @defs.empty?
+      raise GiveUp if code.match?(REFLECTION) || helpers_redefined? || first_statement.nil? || !@defs.all? { |d| plain_owner?(d) }
+
+      @used = {}
+      @nodes.each { |n| visit(n) }
+      prepend_definitions { helpers }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    def plain_owner?(d)
+      c = owner_class(d)
+      d.receiver.nil? && c && !CORE_NAMES.include?(c.name) && unconditional?(d) && !c.slice.match?(/\b(?:private|protected)\b/) &&
+        (c.superclass.nil? || (c.superclass.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.superclass.name))) &&
+        d.parameters&.requireds&.size == 1 && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+    end
+
+    def visit(n)
+      case n
+      when Prism::DefNode then n.name == :coerce && @edits[n] = -> { rename(n) }
+      when Prism::SymbolNode
+        s = n.unescaped.to_sym
+        raise GiveUp if (s == :coerce || OPERATORS.key?(s) || HIDDEN.include?(s)) && !@parent[n].is_a?(Prism::AssocNode)
+      when Prism::WhenNode then raise GiveUp if n.conditions.any? { |c| range?(c) }
+      when Prism::RangeNode then raise GiveUp unless [n.left, n.right].compact.all? { plain?(_1) }
+      when Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode, Prism::FlipFlopNode then raise GiveUp
+      when Prism::CallNode then call(n)
+      when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode
+        op = n.binary_operator
+        if OPERATORS.key?(op) && !plain?(n.value)
+          use(op)
+          spell(n) { "#{n.name} = #{helper_name(op)}(#{n.name}, #{text(n.value)})" }
+        end
+      when Prism::CallOperatorWriteNode, Prism::IndexOperatorWriteNode, Prism::ConstantOperatorWriteNode, Prism::ClassVariableOperatorWriteNode
+        raise GiveUp if OPERATORS.key?(n.binary_operator) && !plain?(n.value)
+      end
+    end
+
+    def range?(n) = n.is_a?(Prism::RangeNode) || (n.is_a?(Prism::ParenthesesNode) && descendants(n).any?(Prism::RangeNode))
+
+    def rename(n)
+      at = n.name_loc
+      "#{render(n.location.start_offset, at.start_offset, [])}#{NAME}#{render(at.end_offset, n.location.end_offset, n.compact_child_nodes)}".b
+    end
+
+    def spell(n, &body)
+      raise GiveUp if @edits[n] || heredocs_in?(n)
+
+      @edits[n] = body
+    end
+
+    # coerce を持つ値にならないとわかる式
+    def plain?(n)
+      case n
+      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
+      when Prism::CallNode then n.receiver && PLAIN.include?(n.name)
+      when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode,
+           Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then true
+      else false
+      end
+    end
+
+    # 数にならないとわかる左辺
+    def other?(n) = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::ArrayNode, Prism::HashNode, Prism::SymbolNode].any? { n.is_a?(_1) }
+
+    def call(n)
+      as = n.arguments&.arguments || []
+      return explicit(n, as) if n.name == :coerce
+
+      raise GiveUp if HIDDEN.include?(n.name) && n.receiver && !(BY_ARGUMENT.include?(n.name) && !as.empty? && as.all? { plain?(_1) })
+      raise GiveUp if %i[Rational Complex].include?(n.name) && n.receiver.nil? && as.size > 1 && !plain?(as[1])
+      return if n.receiver.nil? || !OPERATORS.key?(n.name) || as.size != 1 || plain?(as[0]) || other?(n.receiver)
+      raise GiveUp if n.block || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode)
+
+      use(n.name)
+      return spell(n) { "#{helper_name(n.name)}(#{text(n.receiver)}, #{text(as[0])})" } unless n.safe_navigation?
+
+      t = temp
+      spell(n) { "((#{t} = #{text(n.receiver)}).nil? ? nil : #{helper_name(n.name)}(#{t}, #{text(as[0])}))" }
+    end
+
+    # `x.coerce(y)`
+    def explicit(n, as)
+      raise GiveUp if n.safe_navigation? || n.block || as.size != 1 || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode)
+      raise GiveUp if (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && @defs.none? { |d| owner_class(d).equal?(enclosing(n, Prism::ClassNode)) }
+      return spell(n) { "#{NAME}(#{text(as[0])})" } if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+
+      @explicit = true
+      spell(n) { "#{NUM}_coerce(#{text(n.receiver)}, #{text(as[0])})" }
+    end
+
+    # --- 文面 ---
+
+    def use(op) = @used[op] = true
+
+    def helper_name(op) = "#{NUM}_#{OPERATORS.fetch(op)[0]}"
+
+    # op を定義し直した組み込みのクラスの値は、その定義を呼び、coerce を呼ばない
+    def numbers(op)
+      OPERATORS.fetch(op)[1].reject { |c| @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == op && owner_class(n)&.name.to_s == c } }
+    end
+
+    def helpers
+      # 意味論は、respond_to? に答える組み込みのクラスが限られるので、数は先に除く
+      numbers = %w[Integer Float Rational Complex].map { "a.is_a?(#{_1})" }.join(" || ")
+      out = ["def #{NUM}_own?(a) = !(#{numbers}) && a.respond_to?(:#{NAME})",
+             "def #{NUM}_pair(a, r); p = a.#{NAME}(r); p.is_a?(Array) && p.size == 2 ? p : raise(TypeError, \"coerce must return [x, y]\"); end"]
+      out << "def #{NUM}_try(a, r); p = a.#{NAME}(r); return p if p.nil?; p.is_a?(Array) && p.size == 2 ? p : raise(TypeError, \"coerce must return [x, y]\"); end" if @used.keys.any? { %i[< <= > >= <=>].include?(_1) }
+      out << "def #{NUM}_coerce(r, a) = r.respond_to?(:#{NAME}) ? r.#{NAME}(a) : r.coerce(a)" if @explicit
+      @used.each_key { |op| out << helper(op) }
+      out.map { "#{_1}; " }.join
+    end
+
+    def helper(op)
+      name = helper_name(op)
+      classes = numbers(op)
+      return "def #{name}(r, a) = r #{op} a" if classes.empty?
+
+      test = "return r #{op} a unless (#{classes.map { "r.is_a?(#{_1})" }.join(" || ")}) && #{NUM}_own?(a)"
+      again = "#{name}(p[0], p[1])"
+      body = case op
+             when :<=> then "p = #{NUM}_try(a, r); p.nil? ? nil : #{again}"
+             when :<, :<=, :>, :>=
+               "p = #{NUM}_try(a, r); raise ArgumentError, \"comparison of \#{r.class} with \#{a.class} failed\" if p.nil?; " \
+               "v = #{again}; v.nil? ? #{PREFIX}out_of_model(\"a comparison that returns nil\") : v"
+             else "p = #{NUM}_pair(a, r); #{again}"
+             end
+      "def #{name}(r, a); #{test}; #{body}; end"
+    end
+  end
+end

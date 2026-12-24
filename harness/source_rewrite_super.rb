@@ -24,6 +24,9 @@ module SourceRewrite
       initialize: ->(as) { "nil" if as.empty? },
       :== => ->(as) { "equal?(#{as[0]})" if as.size == 1 },
       eql?: ->(as) { "equal?(#{as[0]})" if as.size == 1 },
+      # オブジェクトの番地が入る
+      inspect: ->(as) { "#{PREFIX}out_of_model(\"Object#inspect\")" if as.empty? },
+      to_s: ->(as) { "#{PREFIX}out_of_model(\"Object#to_s\")" if as.empty? },
       inherited: ->(as) { "nil" if as.size == 1 },
       included: ->(as) { "nil" if as.size == 1 },
       extended: ->(as) { "nil" if as.size == 1 },

@@ -62,7 +62,7 @@ module SourceRewrite
     EVERYWHERE = %w[%not %safe %defined %yield].freeze
 
     # 中で呼ぶ操作のうち、呼び出しを文面に書き出せるもの（text_call・proc_call）
-    SPELLED = { to_s: %w[%interp puts print join * String to_s], to_proc: %w[%block_arg], :== => %w[==] }.freeze
+    SPELLED = { to_s: %w[%interp puts print join * String to_s], to_proc: %w[%block_arg], :== => %w[==], :<=> => %w[<=>] }.freeze
 
     private
 
@@ -73,7 +73,7 @@ module SourceRewrite
       return true if (IMPLICIT_CALLERS.key?(name.to_s) || BUILTIN[name] || CoreFacts::UNWRITTEN.include?(name)) && !GENERAL_MODULES.include?(k) && bases.any? { |b| b <= k }
 
       (IMPLICIT_CALLERS[name.to_s] || {}).any? do |classes, ops|
-        classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !spelled?(name, op) && !(name == :== && apart?(op)) }
+        classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !spelled?(name, op) && !(%i[== <=>].include?(name) && apart?(name, op)) }
       end
     end
 
@@ -86,16 +86,20 @@ module SourceRewrite
       @spelled = true
     end
 
-    # 要素の `==` を呼びうる操作 op が、このファイルでは、数か、このファイルのクラスにだけ使われているか
-    def apart?(op)
-      return false unless %w[- % & | < <= > >= new].include?(op) && @nodes.none? { |n| n.class.name.match?(/OperatorWriteNode/) || (n.is_a?(Prism::SymbolNode) && n.unescaped == op) }
+    # 要素の `==`・`<=>` を呼びうる操作 op が、このファイルでは、数か、このファイルのクラスにだけ使われているか
+    def apart?(name, op)
+      return false unless [*%w[- % & | < <= > >= new], *(%w[[] ==] if name == :<=>)].include?(op) && @nodes.none? { |n| n.class.name.match?(/OperatorWriteNode/) || (n.is_a?(Prism::SymbolNode) && n.unescaped == op) }
 
       calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name.to_s == op }
       # 書式にする文字列がない
       return true if op == "%" && @nodes.none? { |n| n.is_a?(Prism::StringNode) && n.unescaped.b.include?("%") }
+      # 添字の Range は、両端を比べる
+      return calls.all? { |n| (n.arguments&.arguments || []).all? { |a| a.is_a?(Prism::IntegerNode) || a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) } } if op == "[]"
+      # `<=>` を呼ぶのは Range.new だけ
+      return calls.all? { |n| n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name != :Range } if op == "new" && name == :<=>
       return calls.all? { |n| n.receiver.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(n.receiver.name) && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == n.receiver.name } } if op == "new"
 
-      calls.all? { |n| number?(n.receiver) && (!op.match?(/[<>]/) || number?(n.arguments&.arguments&.first)) }
+      calls.all? { |n| number?(n.receiver) && (!op.match?(/[<>=]/) || number?(n.arguments&.arguments&.first)) }
     end
 
     def number?(n)
@@ -103,7 +107,7 @@ module SourceRewrite
       when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && number?(n.body.body.last)
       when Prism::IntegerNode, Prism::FloatNode then true
       when Prism::SelfNode then %i[Integer Float].include?(enclosing(n, Prism::ClassNode)&.name)
-      when Prism::CallNode then %i[+ - * / % abs -@].include?(n.name) && number?(n.receiver)
+      when Prism::CallNode then (%i[+ - * / % abs -@].include?(n.name) && number?(n.receiver)) || (%i[size length].include?(n.name) && n.receiver && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name })
       end
     end
 
@@ -125,6 +129,7 @@ module SourceRewrite
         raise GiveUp unless loud_before(ms.map { top_index(_1.open) }.max).empty?
 
         next equal_calls if name == :==
+        next compare_calls if name == :<=>
 
         @nodes.each { |n| name == :to_s ? text_call(n) : proc_call(n) }
       end
@@ -134,6 +139,11 @@ module SourceRewrite
     def equal_calls
       raise GiveUp if @stage.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :== } || code.match?(/\b(?:Struct|Data|Set|to_str)\b|\bdef !/n)
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :!= }
+    end
+
+    # 文面の `a <=> b` は、呼び分ける関数が、足した定義か __sr_core_compare を呼ぶ
+    def compare_calls
+      raise GiveUp if @stage.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :<=> } || code.match?(/\b(?:Struct|Data|Set|Time|to_str|to_ary|coerce(?! must))\b/n)
     end
 
     # 文字列にするところ。String はそのまま使い、to_s を呼ばない
@@ -214,6 +224,15 @@ module SourceRewrite
         out[:==] = "def #{PREFIX}core_equal(r, x) = r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range) || r.is_a?(Exception) ? " \
                    "#{PREFIX}out_of_model(\"== of a value that compares its parts\") : " \
                    "(r.is_a?(Integer) || r.is_a?(Float)) && !x.is_a?(Integer) && !x.is_a?(Float) ? (#{helper(:==, 1, nil)}(x, r) ? true : false) : r == x"
+      end
+      if @groups.key?(:<=>)
+        # 組み込みの `<=>`。文字列は、文字列でない右辺の `<=>` を呼んで符号を逆にする。配列は要素の `<=>` を前から呼ぶ
+        out[:<=>] = "def #{PREFIX}core_turn(c) = c.nil? ? nil : c > 0 ? -1 : c < 0 ? 1 : 0; " \
+                    "def #{PREFIX}core_rows(r, x); i = 0; while i < r.size && i < x.size; c = #{helper(:<=>, 1, nil)}(r[i], x[i]); return c unless c == 0; i += 1; end; r.size <=> x.size; end; " \
+                    "def #{PREFIX}core_compare(r, x) = r.is_a?(String) ? (x.is_a?(String) ? r <=> x : #{PREFIX}core_turn(#{helper(:<=>, 1, nil)}(x, r))) : " \
+                    "r.is_a?(Array) ? (x.is_a?(Array) ? #{PREFIX}core_rows(r, x) : nil) : " \
+                    "r.is_a?(Integer) || r.is_a?(Float) ? (x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational) ? r <=> x : nil) : " \
+                    "r.is_a?(Symbol) ? (x.is_a?(Symbol) ? r <=> x : nil) : r <=> x"
       end
       if @groups.key?(:to_proc)
         others = [TrueClass, FalseClass, Integer, Float, String, Array, Range].reject { covers?(:to_proc, _1) }

@@ -41,7 +41,7 @@ module SourceRewrite
     # 名前の値からメソッドを呼ぶもの
     BY_NAME = %i[send __send__ public_send method public_method respond_to? inject reduce enum_for to_enum alias_method instance_variable_get].freeze
     # 名前でなく記号で呼ぶメソッドのうち、扱うもの
-    OPERATORS = %i[[] []= << + - * / % ** & | ^ >> < > <= >= ==].freeze
+    OPERATORS = %i[[] []= << + - * / % ** & | ^ >> < > <= >= == <=>].freeze
     # ユーザーのクラスの親か、include できるモジュールになるもの
     GENERAL = %i[Object Kernel BasicObject Comparable Enumerable].freeze
     # 値を1つずつブロックに渡す組み込みのメソッド（`&:m` を `{ |x| m(x) }` に直せる）
@@ -512,6 +512,7 @@ module SourceRewrite
       when :[] then "#{r}[#{args.join(", ")}]"
       when :[]= then "(#{r}[#{args[0]}] = #{args[1]})"
       when :== then @groups.key?(:==) ? "#{PREFIX}core_equal(#{r}, #{args[0]})" : "(#{r} == #{args[0]})"
+      when :<=> then @groups.key?(:<=>) ? "#{PREFIX}core_compare(#{r}, #{args[0]})" : "(#{r} <=> #{args[0]})"
       else "(#{r} #{name} #{args[0]})"
       end
     end
@@ -529,7 +530,7 @@ module SourceRewrite
       raise GiveUp if heredocs_in?(n) || (n.attribute_write? && n.name != :[]=)
 
       as = n.arguments&.arguments || []
-      raise GiveUp if OPERATORS.include?(n.name) && (n.block || n.safe_navigation? || as.size > 2 || as.any?(Prism::SplatNode))
+      raise GiveUp if OPERATORS.include?(n.name) && (n.block || (n.safe_navigation? && !%i[== <=>].include?(n.name)) || as.size > 2 || as.any?(Prism::SplatNode))
       plain = n.block.nil? && as.none? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |c| a.is_a?(c) } } && @groups[n.name].none?(&:keywords?)
       raise GiveUp if plain && !@groups[n.name].all? { |m| m.takes?(as.size) || !fits?(n, m) }
       raise GiveUp if !plain && !@groups[n.name].all? { |m| accepts?(m, as) }
@@ -593,7 +594,7 @@ module SourceRewrite
       if k
         _, m = choices(n.name, stage).find { |x, _| k <= core(x) }
         # 組み込みのメソッドを呼ぶ
-        return if m.nil? && n.name != :==
+        return if m.nil? && !%i[== <=>].include?(n.name)
         return @edits[n] = -> { m ? invoke(m, recv_text(recv), as.map { argument_text(_1) }) : native(recv_text(recv), n.name, as.map { argument_text(_1) }) }
       end
 
@@ -699,7 +700,33 @@ module SourceRewrite
                 MatchData => /match|=~|\$~|\b(?:MatchData|scan|sub!?|gsub!?|index|rindex|partition|rpartition|slice!?|case|grep)\b/n }.freeze
 
     # このファイルで値がありうる組み込みのクラス
-    def value_classes = @value_classes ||= VALUE_CLASSES.reject { |c| MADE_BY[c] && !code.match?(MADE_BY[c]) && !code.match?(/\b(?:require|load|ObjectSpace)\b/n) }
+    def value_classes
+      @value_classes ||= VALUE_CLASSES.reject { |c| MADE_BY[c] && !code.match?(MADE_BY[c]) && !code.match?(/\b(?:require|load|ObjectSpace)\b/n) }
+                                      .then { |cs| class_values? ? cs : cs - [::Module, Class] }
+    end
+
+    # クラスやモジュールそのものを、値として使うことがありうるか（`C.new`・`is_a?(C)`・`rescue C` などのほかに使うか）
+    def class_values?
+      return @class_values unless @class_values.nil?
+
+      names = CORE_NAMES + @nodes.select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) || (n.is_a?(Prism::ConstantWriteNode) && n.value.is_a?(Prism::CallNode)) }.map(&:name)
+      @class_values = code.match?(/(?<![\w@$])(?:class_exec|singleton_class|superclass|ancestors|const_get|constants|Module\.new|Class\.new|module_function)\b|\.(?:class|owner)\b|\bclass\s*<</n) || @nodes.any? do |n|
+        case n
+        when Prism::DefNode then !n.receiver.nil?
+        when Prism::SelfNode then enclosing(n, Prism::DefNode).nil?
+        when Prism::ConstantPathNode then !@parent[n].is_a?(Prism::ConstantPathNode) && names.include?(n.name) && !class_only?(n)
+        when Prism::ConstantReadNode then names.include?(n.name) && !class_only?(n)
+        end
+      end
+    end
+
+    def class_only?(n)
+      up = @parent[n]
+      return true if [Prism::ClassNode, Prism::ModuleNode, Prism::RescueNode, Prism::ConstantPathNode].any? { up.is_a?(_1) }
+      return up.receiver.equal?(n) && !@groups.key?(up.name) if up.is_a?(Prism::CallNode)
+
+      up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && (%i[is_a? kind_of? instance_of?].include?(c.name) || (c.receiver.nil? && %i[raise include].include?(c.name)))
+    end
 
     # 開いたクラスのほかに、この名前のメソッドを持つ値がありうるか
     def native?(name) = BUILTIN[name] || own_classes(name).any?
@@ -952,5 +979,5 @@ module SourceRewrite
   end
 
   # `second?`・`flip!` を、名前の途中に置ける形にする
-  def self.plain_name(name) = (OperatorPass::NAMES[name] unless name == :to_s) || name.to_s.sub("?", "_p").sub("!", "_bang")
+  def self.plain_name(name) = (OperatorPass::NAMES[name] unless name == :to_s) || ("cmp" if name == :<=>) || name.to_s.sub("?", "_p").sub("!", "_bang")
 end

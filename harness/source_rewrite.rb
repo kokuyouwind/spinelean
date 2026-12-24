@@ -1268,6 +1268,7 @@ end
 
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
+require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
@@ -1288,6 +1289,7 @@ require_relative "source_rewrite_lists"
 require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
+require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_operators"
@@ -1299,6 +1301,7 @@ require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
 require_relative "source_rewrite_to_ary"
+require_relative "source_rewrite_to_proc"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
 
@@ -1329,7 +1332,10 @@ module SourceRewrite
     SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
+    CoercePass,          # ふつうのクラスの coerce（source_rewrite_coerce.rb）
+    ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
+    MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
     EachParameterPass,   # Enumerable のクラスの each の、渡さなくてよい引数（source_rewrite_enum_each.rb）
     EachBlockPass,       # Enumerable の each の `&b`（source_rewrite_modules.rb）
