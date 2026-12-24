@@ -167,11 +167,6 @@ module SpinelAst
   # Object のメソッドで、受け手をブロックに渡すもの
   PASS_SELF = %w[tap then yield_self].freeze
 
-  # ブロックなしの min・max・minmax は、意味論が自作の `<=>` を CRuby と逆の順に呼ぶ
-  def blockless_order?(name, args) = args.empty? && %w[min max minmax].include?(name) && @all_defs.any? { |d| d.name == :<=> }
-
-  BLOCKLESS_ORDER = { t: "send", recv: { t: "nil" }, name: "%oom:min, max or minmax with a nil block and a user-defined <=>", args: [] }.freeze
-
   # 受け手のクラスごとに、渡す値の数が違うか、ブロックを使わない組み込みのメソッド
   def pass_by_class(name, recv, args, pe)
     return nil if @class_methods.include?(name) && PASS_SELF.include?(name)
@@ -198,7 +193,6 @@ module SpinelAst
         ns = PASS_BY_CLASS[name]&.then { |sizes, by| sizes.cover?(args.size) ? by : {} } || {}
         # fetch の既定値は、ブロックがあれば使わない
         one = name == "fetch" && xs.size == 2 ? ->(extra) { plain[extra].merge(args: extra.empty? ? xs : xs[0, 1]) } : plain
-        one = ->(extra) { extra.empty? ? BLOCKLESS_ORDER : plain[extra] } if blockless_order?(name, xs)
         arms = PASS_LATER.include?(name) ? [["Array", later(name, r, k, rest)]] : ns.map { |c, n| [c, yielded(k, n, one, rest, spread: c == "Array" ? PASS_SPREAD[name]&.call(args.size) : nil)] }
         # Hash の fetch と delete は、キーがないときだけブロックにキーを渡す
         if (name == "delete" && xs.size == 1) || name == "fetch"
@@ -231,7 +225,7 @@ module SpinelAst
   # どの候補でもなければ意味論の対象外で止まる
   def pass_other(name, r, k, xs, plain, call, rest)
     built_in = { t: "or", lhs: plain, rhs: { t: "is_a", recv: r, class: "Hash" } }
-    bare = blockless_order?(name, xs) ? BLOCKLESS_ORDER : { t: "send", recv: r, name:, args: xs }
+    bare = { t: "send", recv: r, name:, args: xs }
     out = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "NilClass" }, rhs: built_in }, then: bare, else: rest }
     two = SYM_BLOCK_TWO.include?(name) || name == "each_with_index"
     return out if PASS_TWO.include?(name) && !two

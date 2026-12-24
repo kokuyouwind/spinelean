@@ -26,7 +26,7 @@ module SourceRewrite
     # `==` を書き換えられないとき、`!=` を自分で持つクラスは `==` の否定にならない
     LEFT = %i[!= =~ === !].freeze
     # 呼ぶメソッドの名前・あるメソッドの一覧・呼び出しの並びを見せるもの
-    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|coerce|Module\.new|Class\.new)(?!\w)/n
+    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|def\s+coerce|Module\.new|Class\.new)(?!\w)/n
     # 組み込みのメソッドのうち、中で演算子を呼ぶもの（算術は合計と範囲の歩幅、`<`・`>` は比べた結果の符号）
     INSIDE = { %i[+ - * / %] => %i[sum step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
     # 引数か要素を `==` で比べる組み込みのメソッド
@@ -45,7 +45,7 @@ module SourceRewrite
     end
 
     def plan_operators(defs)
-      raise GiveUp if code.match?(REFLECTION)
+      raise GiveUp if code.match?(REFLECTION) || code.match?(/:coerce\b/n)
 
       # 読み込んだライブラリや、別名をつけた組み込みのクラスの中の呼び出しは見えない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
@@ -260,10 +260,12 @@ module SourceRewrite
       # Hash どうしの `<=` などは値を `==` で比べる
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[< <= > >=].include?(n.name) && !literal?(n.receiver) && !literal?(n.arguments.arguments[0]) } && hashes?
 
+      # `==` を持つクラスがどれも `<=>` も持てば、`==` を呼ぶ Object#<=> は動かない
+      own_compare = @nodes.grep(Prism::DefNode).reject { |d| d.name == :<=> && descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }.group_by(&:name).values_at(:==, :<=>).map { |ds| (ds || []).select { |d| d.receiver.nil? }.map { |d| @parent[@parent[d]] } }.then { |eq, cmp| (eq - cmp).empty? }
       @nodes.each do |n|
         case n
         when Prism::CallNode
-          next if library?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
+          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && own_compare) || (n.name == :=== && fixed_pattern?(n.receiver))
 
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode
