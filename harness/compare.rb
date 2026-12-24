@@ -43,7 +43,7 @@ failed = false
 # 返す値は { out:, tags:, bad: }（tags は [組, 判定] の列）
 def check_one(src, prog, input)
   name = [File.basename(src), *(input.label unless input.none?)].join(" ")
-  json = JSON.generate(SpinelAst.with_input(prog, input))
+  json = JSON.generate(SpinelAst.with_input(prog, input), max_nesting: 0)
   c = run_cruby(src, input:, timeout: RUN_TIMEOUT)
   s = run_spinel(src, BUILD, input:, timeout: RUN_TIMEOUT)
   lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
