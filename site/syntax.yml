@@ -681,8 +681,8 @@ chapters:
     notes:
     - en: "`case` without a subject and other `when` patterns (classes, regexps, variables) are rewritten to `if` before reading. They are not read when the file defines `===` itself."
       ja: "対象のない `case`・ほかの `when` のパターン（クラス・正規表現・変数）は、読む前に `if` に書き換えます。ファイルが `===` を定義していれば読みません。"
-    - en: "In a program whose classes define `==` or include Comparable, a `case` with a number pattern is read as an `if` that tests `2 == x`, because `2 === x` then calls the `==` of `x`."
-      ja: "`==` を定義するか Comparable を include するクラスがあるプログラムでは、`2 === x` が `x` の `==` を呼ぶので、数のパターンを持つ `case` を `2 == x` を調べる `if` に読みます。"
+    - en: "In a program whose classes define `==` or include Comparable, a `case` with a number pattern is read as an `if` that tests `2 === x`, because `2 === x` then calls the `==` of `x`."
+      ja: "`==` を定義するか Comparable を include するクラスがあるプログラムでは、`2 === x` が `x` の `==` を呼ぶので、数のパターンを持つ `case` を `2 === x` を調べる `if` に読みます。"
     prism: [IfNode, UnlessNode, ElseNode, CaseNode, WhenNode]
     ast: [ite, caseWhen]
   - id: pattern-matching

@@ -2808,8 +2808,8 @@ def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Val
 
 /-! ### Integer・Float のメソッドに Rational・Complex を渡したとき（docs/decisions/2026-12-20-semantics-fixes-0-2-0.md）
 
-CRuby は Integer・Float の `===`・`**`・`fdiv`・`div` に Rational・Complex を渡すと、相手の `coerce` で揃えてから計算する
-（`rb_num_coerce_bin`。`===` は `num_equal` で `相手 == 自分`）。二項演算子と違って `binopD` を通らないので、
+CRuby は Integer・Float の `**`・`fdiv`・`div` に Rational・Complex を渡すと、相手の `coerce` で揃えてから計算する
+（`rb_num_coerce_bin`。`case` の数のパターンの `===` は `num_equal` で `相手 == 自分`）。二項演算子と違って `binopD` を通らないので、
 値オブジェクトの中身を読んで同じ値をここで計算する。Rational を返す場合（`2 ** 2r` など）と Complex の指数は意味論の対象外。 -/
 
 /-- `x == Rational(n, d)`（x は Integer か Float。ほかの値は false）。 -/
@@ -2860,12 +2860,11 @@ def numPowRatE (mode : IntMode) (x : Value) (rn rd : Int) : Except Error Value :
     else (ratToFloatE rn rd).bind (floatPowFloatE mode (intToFloat n))
   | _ => .error (.outOfModel "** with a Rational exponent")
 
-/-- Integer・Float の `===`・`**`・`pow`・`fdiv`・`div` の、Rational・Complex の引数（それ以外は `none`）。 -/
+/-- Integer・Float の `**`・`pow`・`fdiv`・`div` の、Rational・Complex の引数（それ以外は `none`）。 -/
 def numObjArgE? (mode : IntMode) (x : Value) (f : String) (w : Value) : Option (Except Error Value) :=
   match w with
   | .obj "Rational" _ | .obj "Complex" _ =>
-    if f = "===" then numObjEq? mode x w
-    else match ratParts? w, f, x with
+    match ratParts? w, f, x with
       | some (rn, rd), "**", _ | some (rn, rd), "pow", _ => some (numPowRatE mode x rn rd)
       | some (rn, rd), "fdiv", .int n => some (intFdivRatE n rn rd)
       | some (rn, rd), "div", .int n => some (intDivRatE mode n rn rd)
@@ -2932,7 +2931,6 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
   -- CRuby の Fixnum（-2^62 以上 2^62 未満）は 8、Bignum は |n| を表すのに要るバイトの数
   | "size", [] => .ok (.int (if -2 ^ 62 ≤ n ∧ n < 2 ^ 62 then 8 else ((intBitLength n.natAbs + 7) / 8 : Nat)))
   | "eql?", [w] => .ok (.bool (match w with | .int m => decide (n = m) | _ => false))
-  | "===", [w] => (numObjEq? mode (.int n) w).getD (evalBinOp mode .eq (.int n) w)
   | "between?", [lo, hi] => numBetweenE mode (.int n) lo hi
   | "clamp", [lo, hi] => numClampE mode (.int n) lo hi
   | "clamp", [r] => do let (lo, hi) ← clampRangeE "Integer" r; numClampE mode (.int n) lo hi
@@ -3165,7 +3163,6 @@ def floatSendMore (mode : IntMode) (x : Float.Model) : String → List Value →
   | "%divmod_r", [w] => floatDivmodRE mode x w
   -- docs/decisions/2026-12-13-float-more.md
   | "eql?", [w] => .ok (.bool (match w with | .float y => ordEq (cmpFloat x y) | _ => false))
-  | "===", [w] => (numObjEq? mode (.float x) w).getD (evalBinOp mode .eq (.float x) w)
   | "between?", [lo, hi] => numBetweenE mode (.float x) lo hi
   | "clamp", [lo, hi] => numClampE mode (.float x) lo hi
   | "clamp", [r] => do let (lo, hi) ← clampRangeE "Float" r; numClampE mode (.float x) lo hi
@@ -3427,10 +3424,9 @@ def strSendMore (s : String) (f : String) (vs : List Value) : Except Error Value
   | "eql?", [.str t] | "===", [.str t] => .ok (.bool (s == t))
   | "eql?", [w] | "===", [w] =>
     match w with
-    | .int _ | .float _ | .nil | .bool _ | .sym _ => .ok (.bool false)
-    -- Array・Hash・Range は `to_str` を持たないので false（docs/decisions/2026-12-18-pattern-matching.md）
-    | .ref "Array" _ | .ref "Hash" _ | .range _ _ _ | .frange _ _ _ => .ok (.bool false)
-    | _ => .error (.outOfModel s!"String#{f} with a {w.className}")
+    | .ref "String" _ => .error (.outOfModel s!"String#{f} with a {w.className}")
+    -- ほかの値は `to_str` を持たないので false（ユーザーのクラスにも定義させない）
+    | _ => .ok (.bool false)
   | "casecmp", [w] =>
     match w with
     | .str t => .ok (.int (charsCmp (cs.map Char.toLower) (t.toList.map Char.toLower)))
@@ -4239,7 +4235,7 @@ def builtinMethodNames : String → List String
       "&", "|", "^", "<<", ">>", "[]", "bit_length", "allbits?", "anybits?", "nobits?",
       -- docs/decisions/2026-12-13-int-more.md
       "magnitude", "next", "ord", "to_i", "to_int", "numerator", "real", "conj", "conjugate", "denominator", "imag",
-      "imaginary", "real?", "angle", "arg", "phase", "abs2", "size", "eql?", "===", "between?", "clamp", "**", "pow", "fdiv",
+      "imaginary", "real?", "angle", "arg", "phase", "abs2", "size", "eql?", "between?", "clamp", "**", "pow", "fdiv",
       -- docs/decisions/2026-12-13-int-arrays.md（`divmod` の商。`%` を含む名前は Ruby では定義できない）
       "%divmod_q",
       -- docs/decisions/2026-12-15-rational-complex.md（Spinel モードの Rational・Complex の範囲の検査）
@@ -4249,7 +4245,7 @@ def builtinMethodNames : String → List String
       "abs", "magnitude", "zero?", "positive?", "negative?", "nonzero?", "integer?", "finite?", "infinite?", "nan?", "abs2",
       "to_int", "next_float", "prev_float", "fdiv", "quo", "modulo", "div", "remainder",
       -- docs/decisions/2026-12-13-float-more.md
-      "eql?", "===", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
+      "eql?", "between?", "clamp", "real", "conj", "conjugate", "imag", "imaginary", "real?", "angle", "arg", "phase",
       "numerator", "denominator",
       -- docs/decisions/2026-12-16-complex-polar-float-rat.md（`%hypot`・`%atan2` は Complex の `abs`・`arg` の部品）
       "to_r", "%rationalize", "%hypot", "%atan2",
@@ -4263,7 +4259,7 @@ def builtinMethodNames : String → List String
       "b", "force_encoding", "setbyte", "%utf8",
       -- docs/decisions/2026-12-16-struct-string-more.md、2026-12-16-string-to-c-sub-block.md
       "to_r", "to_c",
-      -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `primEnumrNames`）
+      -- `succ`・`next`（ブロックつきの `upto` は `stepMoreO`、ブロックなしの `upto` は `tableOnlyNames`）
       "succ", "next",
       -- `format(fmt, ...)` を読んだ形（`%` を含む名前は Ruby では定義できない）
       "%format",
@@ -4306,18 +4302,20 @@ def builtinMethodNames : String → List String
 /-- 組み込みのクラス `c` の値への呼び出し `v.f` が、組み込みのメソッドか（`false` なら開いたクラスに足したメソッドを探す）。 -/
 def isBuiltinMethod (c f : String) : Bool := (builtinMethodNames c).contains f
 
-/-- ブロックなしで呼ぶと Enumerator を返す、Integer・String の組み込みのメソッド（ブロックつきは `blockSendO`）。
-ブロックなしの呼び出しは開いたクラスのメソッドと同じ道（`primSendO` の `inv`）を通り、`builtinEnumTable` の本体が Enumerator を作る。 -/
-def primEnumrNames : String → List String
-  | "Integer" => ["times", "upto", "downto", "step"]
+/-- 本体を `builtinEnumTable` に置き、開いたクラスに定義させない、Integer・Float・String のメソッド。呼び出しは開いたクラスのメソッドと
+同じ道（`primSendO` の `inv`）を通る。
+- ブロックなしで呼ぶと Enumerator を返すもの（ブロックつきは `blockSendO`）
+- 引数の `==` を呼ぶことがある `===`（`numCaseEqMethods`） -/
+def tableOnlyNames : String → List String
+  | "Integer" => ["times", "upto", "downto", "step", "==="]
   -- ブロックなしの `step` は ArithmeticSequence
-  | "Float" => ["step"]
+  | "Float" => ["step", "==="]
   -- ブロックつきの `each_line` は `strValBlockO`・`strBlockO`（docs/decisions/2026-12-16-struct-regexp-string-rest.md）
   | "String" => ["each_char", "upto", "each_line"]
   | _ => []
 
-/-- 組み込みのクラス `c` を開いて定義させない名前か（組み込みのメソッドと、Enumerator を作るもの）。 -/
-def isReservedOpen (c f : String) : Bool := isBuiltinMethod c f || (primEnumrNames c).contains f
+/-- 組み込みのクラス `c` を開いて定義させない名前か。 -/
+def isReservedOpen (c f : String) : Bool := isBuiltinMethod c f || (tableOnlyNames c).contains f
 
 /-- `self`。ヒープに置くクラスの initialize の中では、ヒープに移した作りかけのオブジェクト（docs/decisions/2026-12-13-rubyos-rubyfs.md。
 initialize から自分のメソッドを呼べる）。インスタンスメソッドの外と、値オブジェクトの initialize の中では意味論の対象外。 -/
@@ -10956,6 +10954,11 @@ def intArrMethods : Methods :=
        (.arr [.send .self "%gcd" [.var intArgO], .send .self "%lcm" [.var intArgO]])
        (.raiseC "TypeError" (.str "not an integer")))]
 
+/-- Integer・Float の `===` は `==`（CRuby の `rb_int_equal`・`rb_float_equal`）。引数がユーザーのクラスのオブジェクトなら、その `==` を
+呼ぶ（`binopD`）。docs/decisions/2026-12-24-number-case-equality.md -/
+def numCaseEqMethods : Methods :=
+  ["Integer", "Float"].map (fun c => enumMethod c "===" [cmpA] [] (.opCall .eq .self (.var cmpA)))
+
 /-! ### Float の配列を返すメソッドと Integer の rect・polar（docs/decisions/2026-12-13-float-arrays.md）
 
 `intArrMethods` と同じく、本体を意味論の式で書いて組み込みのメソッドの表に置く。 -/
@@ -12321,6 +12324,7 @@ def builtinChunks : List Methods := [
     [strStepEnumrM],
     -- Integer の配列を返すメソッドと gcd・lcm
     intArrMethods,
+    numCaseEqMethods,
     -- Float の配列を返すメソッドと Integer の rect・polar
     floatArrMethods,
     -- Hash の Enumerable のメソッドの続きと、Hash が自分で定義するブロックつきのメソッド
