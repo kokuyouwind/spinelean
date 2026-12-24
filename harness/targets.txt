@@ -373,6 +373,7 @@ tests/programs/uniq_plain.rb UniqPlain
 tests/programs/uniq_range_hash.rb UniqRangeHash
 tests/programs/uniq_receiver_mut.rb UniqReceiverMut
 tests/programs/uniq_stateful.rb UniqStateful
+tests/programs/until_answered.rb UntilAnswered
 tests/programs/user_cmp_sort.rb UserCmpSort
 tests/programs/utf8_label.rb Utf8Label
 tests/programs/vote_tally.rb VoteTally

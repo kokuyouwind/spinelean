@@ -17630,7 +17630,7 @@ def iterNames : List String :=
 /-- 式の中の `yield` の値が、どれも捨てられるか、式の値になるだけか（わからない形は false）。 -/
 def Expr.dropsYield : Expr → Bool
   | .yield args => !Expr.hasYieldList args
-  | .send r f args => !r.hasYield && !Expr.hasYieldList args
+  | .send r _ args => !r.hasYield && !Expr.hasYieldList args
   | .seq a b | .ensure a b => a.dropsYield && b.dropsYield
   | .ite c t e => !c.hasYield && t.dropsYield && e.dropsYield
   | .whileLoop c b | .doWhile c b => !c.hasYield && b.dropsYield
@@ -17639,11 +17639,11 @@ def Expr.dropsYield : Expr → Bool
   | .sendProc r f args pe => iterNames.contains f && !r.hasYield && !Expr.hasYieldList args && !pe.hasYield
   | e => !e.hasYield
 
-/-- 名前が `C#each` のように、値を順に渡すメソッドの名前か。 -/
-def isIterKey (g : String) : Bool := iterNames.any (fun f => g.endsWith ("#" ++ f))
+/-- 名前が `C#each` のように、値を順に渡すメソッドの名前か（`String.endsWith` は `decide` で計算できないので、文字のリストで比べる）。 -/
+def isIterKey (g : String) : Bool := iterNames.any (fun f => ("#" ++ f).toList.isSuffixOf g.toList)
 
 /-- 値を順に渡すメソッドで、`yield` の値を使いうるものがあるか。 -/
-def Methods.usesYield (ms : Methods) : Bool := ms.any (fun m => isIterKey m.name && !m.body.dropsYield)
+def Methods.usesYield (ms : Methods) : Bool := ms.any (fun m => !m.body.dropsYield && isIterKey m.name)
 
 /-- Enumerable の本体の `self.each { |%x| body }` の `body` を `g` で書き換える。 -/
 def Expr.mapEachBody (g : Expr → Expr) : Expr → Expr
@@ -17695,7 +17695,7 @@ def ClassDef.eachUsesYield (cd : ClassDef) (ms : Methods) : Bool :=
 /-- 前に定義した Enumerable のクラスで、`blkVals` の本体を写さず、`each` がほかの値の `each` などを回すものがあるか。その後に
 `yield` の値を使うメソッドを定義すると、写した本体の値が見えうるので、意味論の対象外にする（`ClassDef.ok`）。 -/
 def Methods.eachDelegates (ms : Methods) : Bool :=
-  ms.any (fun m => m.name.endsWith "#each" && m.body.delegates &&
+  ms.any (fun m => m.body.delegates && "#each".toList.isSuffixOf m.name.toList &&
     (let c := String.ofList (m.name.toList.take (m.name.length - 5))
      (ms.find? (enumMarker c)).isSome && (ms.find? (blkValsMarker c)).isNone))
 
@@ -17741,7 +17741,7 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
      else (ms.find? (ctorName cd.name)).isNone) &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
     -- `yield` の値を使うメソッドは、前に定義した Enumerable のクラスの本体の値を見うる
-    !(Methods.usesYield (cd.members.map (ClassMember.toMethod cd.name)) && ms.eachDelegates) &&
+    !(ms.eachDelegates && Methods.usesYield (cd.members.map (ClassMember.toMethod cd.name))) &&
     -- モジュールと同じ名前は使わない
     (ms.find? (modMarker cd.name)).isNone &&
     (if cd.isModule then

@@ -99,6 +99,7 @@ check-multi: namespace-check
 check-multi: core-class-check
 check-multi: splat-check
 check-multi: proc-check
+check-multi: block-value-check
 check-multi: generator-check
 check-multi: spinelean-smoke-ro
 check-multi: spinelean-add-check
@@ -462,6 +463,11 @@ proc-check:
 generator-check: $(LEAN_DEP)
 	$(CRUBY) harness/generator_check.rb --count 300
 	$(CRUBY) harness/generator_check.rb --kind to_enum --count 300
+
+# include Enumerable したクラスの each が `yield` の値を使うときの、CRuby と意味論の一致（docs/decisions/2026-12-24-enumerable-block-value.md）
+.PHONY: block-value-check
+block-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_value_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

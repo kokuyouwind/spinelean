@@ -71,6 +71,7 @@ import SpinelSem.EndlessRangeLemmas
 import SpinelSem.EndlessStepLemmas
 import SpinelSem.EndlessTakeLemmas
 import SpinelSem.EndlessWithIndexLemmas
+import SpinelSem.EnumBlockValLemmas
 import SpinelSem.EnumMoreLemmas
 import SpinelSem.EnumNextLemmas
 import SpinelSem.EnumPeekLemmas
