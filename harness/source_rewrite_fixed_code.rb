@@ -8,7 +8,9 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[set_trace_func proc].include?(n.name) }
+      return if method_names.intersect?(%i[set_trace_func proc])
+      # ほかに中身のある登録があれば、`set_trace_func(nil)` はそれを止める
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :set_trace_func && !(n.arguments&.arguments&.size == 1 && empty?(n.arguments.arguments[0])) }
 
       @nodes.each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :set_trace_func && n.receiver.nil? && n.block.nil? && n.arguments&.arguments&.size == 1 && empty?(n.arguments.arguments[0])
