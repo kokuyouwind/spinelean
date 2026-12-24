@@ -1,0 +1,144 @@
+# frozen_string_literal: true
+
+# 読めるが、意味論がメソッドの中身を持たないために対象外で止まる呼び出しを、spinelean の Ruby で書いた定義で補う
+# （docs/decisions/2026-12-24-heap-objects.md）。ほかの書き換えと違い、そのままで読めるファイルにも使う（`SourceRewrite.fill`）。
+module SourceRewrite
+  # `Rational("1/3")`・`Complex(nil)` のような、整数のリテラルでないものからの変換と、Struct・Data の `deconstruct_keys`
+  class FillPass < Pass
+    include Prelude
+
+    # 1つの数の書き方（`1_000`・`.5`・`1.5e3`）
+    NUMBER = '(?:\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?|\.\d+(?:_\d+)*)(?:[eE][-+]?\d+(?:_\d+)*)?'
+
+    # 名前 => [引数, 本体, 一緒に置く定義]
+    DEFS = {
+      # `can't convert nil into Rational` の、クラスの代わりに出る名前
+      kind: ["x", 'x.nil? ? "nil" : x.is_a?(TrueClass) ? "true" : x.is_a?(FalseClass) ? "false" : x.class.name', []],
+      # 文字列の全体が数でなければ ArgumentError。`1.` のように、後ろに数字のない小数点を含むものと、
+      # 分母が 0 で始まるもの（後ろに余分な文字があっても ZeroDivisionError になりうる）は決めない
+      rational_text: ["s", <<~RUBY, []],
+        t = s.strip
+        if t.match?(/\\A[-+]?#{NUMBER}(?:\\/#{NUMBER})?\\z/) then t.to_r
+        elsif t.match?(/\\.(?!\\d)|\\/[.0]/) || s.include?("\\0") || !s.ascii_only? then __sr_out_of_model("Rational() of a String that the harness does not decide")
+        else raise(ArgumentError, "invalid value for convert(): \#{s.inspect}")
+        end
+      RUBY
+      rational_part: ["x", <<~'RUBY', %i[rational_text]],
+        if x.is_a?(Integer) then Rational(x, 1)
+        elsif x.is_a?(Rational) then x
+        elsif x.is_a?(Float) then x.to_r
+        elsif x.is_a?(String) then __sr_rational_text(x)
+        else __sr_out_of_model("Rational() of a value other than a number or a String")
+        end
+      RUBY
+      rational1: ["x", <<~'RUBY', %i[kind rational_part rational_text]],
+        raise(TypeError, "can't convert #{__sr_kind(x)} into Rational") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
+        __sr_rational_part(x)
+      RUBY
+      rational2: ["x, y", <<~'RUBY', %i[rational_part rational_text]],
+        raise(TypeError, "can't convert nil into Rational") if x.nil? || y.nil?
+        if x.is_a?(Integer) && y.is_a?(Integer) then Rational(x, y)
+        else
+          a = __sr_rational_part(x)
+          a / __sr_rational_part(y)
+        end
+      RUBY
+      complex1: ["x", <<~'RUBY', %i[kind]],
+        raise(TypeError, "can't convert #{__sr_kind(x)} into Complex") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
+        if !x.is_a?(String) then Complex(x)
+        elsif x.match?(/\A[-+]?\d+(?:\.\d+)?(?:[-+]\d+(?:\.\d+)?i)?\z/) then x.to_c
+        elsif x.match?(/\A[a-dg-hk-zA-DF-Z]*\z/) then raise(ArgumentError, "invalid value for convert(): #{x.inspect}")
+        else __sr_out_of_model("Complex() of a String that the harness does not decide")
+        end
+      RUBY
+      complex2: ["x, y", <<~'RUBY', []]
+        raise(TypeError, "can't convert nil into Complex") if x.nil? || y.nil?
+        Complex(x, y)
+      RUBY
+    }.freeze
+
+    private
+
+    def plan
+      return if helpers_redefined? || @root.statements.body.empty? || @src.include?("BasicObject")
+
+      @used = []
+      @nodes.grep(Prism::CallNode).each { |n| conversion(n) }
+      @nodes.each { |n| record(n) } if deconstructs?
+      # 最初の文の書き換えに足すので、ほかの書き換えを決めた後に置く
+      prepend_definitions { @used.flat_map { |k| [*DEFS[k][2], k] }.uniq.map { |k| definition(k) }.join } unless @used.empty?
+    end
+
+    def deconstructs?
+      @nodes.any? { |n| n.is_a?(Prism::HashPatternNode) || n.is_a?(Prism::ArrayPatternNode) || n.is_a?(Prism::FindPatternNode) || (n.is_a?(Prism::CallNode) && %i[deconstruct deconstruct_keys].include?(n.name)) }
+    end
+
+    def definition(k)
+      params, code, = DEFS[k]
+      "def #{PREFIX}#{k}(#{params}); #{code.lines.map(&:strip).join("; ")}; end;"
+    end
+
+    def conversion(n)
+      return unless n.receiver.nil? && %i[Rational Complex].include?(n.name) && n.block.nil? && !heredocs_in?(n)
+      return if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == n.name || %i[to_r to_c ===].include?(d.name)) }
+
+      as = n.arguments&.arguments || []
+      return unless [1, 2].include?(as.size) && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+      # 数のリテラルは、そのままで意味論の値になる
+      return if as.all? { |a| a.is_a?(Prism::IntegerNode) || (n.name == :Complex && a.is_a?(Prism::FloatNode)) }
+
+      k = :"#{n.name.downcase}#{as.size}"
+      @used |= [k]
+      @edits[n] = -> { "#{PREFIX}#{k}(#{as.map { text(_1) }.join(", ")})" }
+    end
+
+    # `Struct.new(:a, …)`・`Data.define(:a, …)` のクラスに `deconstruct_keys` を足す
+    def record(n)
+      made = n.is_a?(Prism::ClassNode) ? n.superclass : (n.value if n.is_a?(Prism::ConstantWriteNode))
+      return unless made.is_a?(Prism::CallNode) && made.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[made.name] == made.receiver.name
+
+      as = (made.arguments&.arguments || []).reject { |a| a.is_a?(Prism::KeywordHashNode) }
+      return unless as.any? && as.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A[a-z_]\w*\z/) }
+      return if made.block.is_a?(Prism::BlockArgumentNode) || own_method?(n.name)
+
+      code = deconstruct_keys(as.map(&:unescaped), made.receiver.name)
+      if n.is_a?(Prism::ClassNode) then after(n, made, "; #{code};")
+      elsif made.block then after(made, made.block.opening_loc, " #{code};", params: made.block.parameters)
+      elsif made.closing_loc then after(n, made, " do #{code}; end")
+      end
+    end
+
+    def own_method?(name)
+      @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[deconstruct deconstruct_keys].include?(d.name) && ((c = owner_class(d)).nil? ? !enclosing(d, Prism::BlockNode).nil? : c.name == name) }
+    end
+
+    # ノード n の中の at のすぐ後ろに文面を挟む
+    def after(n, at, code, params: nil)
+      return if params
+
+      to = at.is_a?(Prism::Location) ? at.end_offset : at.location.end_offset
+      @edits[n] = -> { render(n.location.start_offset, to, n.compact_child_nodes) + code.b + render(to, n.location.end_offset, n.compact_child_nodes) }
+    end
+
+    # rb_struct_deconstruct_keys・rb_data の deconstruct_keys。知らない名前が来たら、そこまでの組を返す
+    def deconstruct_keys(members, kind)
+      index = "k.is_a?(Symbol) || k.is_a?(String) ? [#{members.map { ":#{_1}" }.join(", ")}].index(k.to_sym)"
+      other = if kind == :Data then 'raise(TypeError, "#{k.inspect} is not a symbol nor a string")'
+              else "(k.is_a?(Integer) ? (k >= -#{members.size} && k < #{members.size} ? k : nil) : #{PREFIX}out_of_model(\"Struct#deconstruct_keys with a key that is not a Symbol, a String or an Integer\"))"
+              end
+      "def deconstruct_keys(keys); return { #{members.map { "#{_1}: self.#{_1}" }.join(", ")} } if keys.nil?; " \
+        'raise(TypeError, "wrong argument type #{keys.class} (expected Array or nil)") unless keys.is_a?(Array); ' \
+        "h = {}; return h if keys.size > #{members.size}; vs = [#{members.map { "self.#{_1}" }.join(", ")}]; " \
+        "keys.each { |k| i = #{index} : #{other}; return h if i.nil?; h[k] = vs[i] }; h; end#{"; def deconstruct() = [#{members.map { "self.#{_1}" }.join(", ")}]" if kind == :Data}"
+    end
+  end
+
+  module_function
+
+  # source に FillPass だけを当てたもの（書き換えるものがなければ source）
+  def fill(source)
+    return source unless source.b.match?(/\b(?:Rational|Complex)\s*\(|\bdeconstruct|\bin\b|=>/n)
+
+    apply(source, [FillPass])
+  end
+end

@@ -342,6 +342,7 @@ tests/programs/slice_raise_rotate.rb SliceRaise
 tests/programs/slice_wi_rev_each.rb SliceWiRevEach
 tests/programs/slice_wi_rev_src.rb SliceWiRevSrc
 tests/programs/sort_block_stable.rb SortBlockStable
+tests/programs/span_width.rb SpanWidth
 tests/programs/splat_clamp.rb SplatClamp
 tests/programs/stack.rb Stack
 tests/programs/stats.rb Stats
