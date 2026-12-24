@@ -1360,32 +1360,210 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
       · simp only [if_neg h4] at h ⊢
         exact hi _ _ _ h
 
-theorem binopD_cases (mode : IntMode) (op : BinOp) (v w : Value) (st : St) :
-    (∃ g ws, ∀ inv, binopD mode inv op v w st = inv g ws st) ∨
-    (∀ inv inv', binopD mode inv op v w st = binopD mode inv' op v w st) := by
+/-! ### メソッドを呼ぶ計算が見る呼び出し
+
+`Tame c Φ`: `Φ inv` が fuel 切れでなければ、その値は、fuel 切れでない有限個の呼び出し `inv g ws s` の結果だけで決まる。評価器を「fuel を増やす」
+「等しい呼び出し先に替える」のどちらの向きも、これから出る（`Tame.congr`・`Tame.eventually`）。組み立ては `Tame.const`・`Tame.call`・`Tame.comp`。 -/
+
+abbrev Invoke := String → List Value → St → Outcome Value
+
+/-- fuel 切れでない計算の結果（状態なし）。 -/
+def ConvE (r : Except Error α) : Prop := r ≠ .error .outOfFuel
+
+def Tame (c : β → Prop) (Φ : Invoke → β) : Prop :=
+  ∀ inv, c (Φ inv) → ∃ Q : List (String × List Value × St),
+    (∀ q ∈ Q, Conv (inv q.1 q.2.1 q.2.2)) ∧ ∀ inv', (∀ q ∈ Q, inv' q.1 q.2.1 q.2.2 = inv q.1 q.2.1 q.2.2) → Φ inv' = Φ inv
+
+theorem Tame.const {c : β → Prop} (b : β) : Tame c (fun _ => b) := fun _ _ => ⟨[], by simp, fun _ _ => rfl⟩
+
+theorem Tame.call (g : String) (ws : List Value) (s : St) : Tame Conv (fun inv => inv g ws s) :=
+  fun _ h => ⟨[(g, ws, s)], by simpa using h, fun _ h' => h' (g, ws, s) (by simp)⟩
+
+theorem Tame.comp {cA : α → Prop} {cB : β → Prop} {Φ : Invoke → α} {K : Invoke → α → β} (hΦ : Tame cA Φ)
+    (hK : ∀ a, Tame cB (fun inv => K inv a)) (hf : ∀ inv a, cB (K inv a) → cA a) : Tame cB (fun inv => K inv (Φ inv)) := by
+  intro inv h
+  obtain ⟨Q1, h1, e1⟩ := hΦ inv (hf _ _ h)
+  obtain ⟨Q2, h2, e2⟩ := hK (Φ inv) inv h
+  refine ⟨Q1 ++ Q2, fun q hq => (List.mem_append.1 hq).elim (h1 q) (h2 q), fun inv' h' => ?_⟩
+  have e := e1 inv' fun q hq => h' q (List.mem_append_left _ hq)
+  simp only [e]
+  exact e2 inv' fun q hq => h' q (List.mem_append_right _ hq)
+
+/-- 呼び出しを含む計算 `Φ` の結果に、呼び出しのない `k` を続ける。 -/
+theorem Tame.post {cA : α → Prop} {cB : β → Prop} {Φ : Invoke → α} (k : α → β) (hΦ : Tame cA Φ) (hf : ∀ a, cB (k a) → cA a) :
+    Tame cB (fun inv => k (Φ inv)) :=
+  Tame.comp (K := fun _ => k) hΦ (fun a => Tame.const (k a)) fun _ => hf
+
+theorem Tame.congr {c : β → Prop} {Φ : Invoke → β} (ht : Tame c Φ) {inv inv' : Invoke}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : c (Φ inv)) : Φ inv' = Φ inv := by
+  obtain ⟨Q, h1, e⟩ := ht inv h
+  exact e inv' fun q hq => hi _ _ _ (h1 q hq)
+
+theorem Tame.eventually {c : β → Prop} {Φ : Invoke → β} (ht : Tame c Φ) {inv : Invoke} {I : Nat → Invoke}
+    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s)) (h : c (Φ inv)) :
+    Eventually (fun F => Φ (I F) = Φ inv) := by
+  obtain ⟨Q, h1, e⟩ := ht inv h
+  have : Eventually (fun F => ∀ q ∈ Q, I F q.1 q.2.1 q.2.2 = inv q.1 q.2.1 q.2.2) := by
+    clear e
+    induction Q with
+    | nil => exact Eventually.of fun _ => by simp
+    | cons q Q ih =>
+      exact ((hi _ _ _ (h1 q (by simp))).and (ih fun p hp => h1 p (by simp [hp]))).mono fun F ⟨a, b⟩ p hp =>
+        (List.mem_cons.1 hp).elim (fun h => h ▸ a) (b p)
+  exact this.mono fun F hF => e _ hF
+
+theorem pureCallO_tame (f : String) (vs : List Value) (st : St) : Tame ConvE (fun inv => pureCallO inv f vs st) := by
+  refine Tame.post (fun r => pureCallO (fun _ _ _ => r) f vs st) (Tame.call f vs st) fun a h => ?_
+  intro ha
+  obtain ⟨x, s⟩ := a
+  simp only at ha
+  subst ha
+  exact h rfl
+
+theorem ownSelfEqO_tame (c : String) (v : Value) (st : St) : Tame Conv (fun inv => ownSelfEqO inv c v st) := by
+  refine Tame.post (fun r => match r with
+    | .ok (.bool true) => ((.ok (.bool true), st) : Outcome Value)
+    | .error .outOfFuel => (.error .outOfFuel, st)
+    | _ => (.error (.outOfModel "== of an object with itself that is not simply true"), st)) (pureCallO_tame (methodKey c "==") [v, v] st)
+    fun a h => ?_
+  rintro rfl
+  exact h rfl
+
+theorem binopD_tame (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Tame Conv (fun inv => binopD mode inv op v w st) := by
   unfold binopD
   repeat' split
-  all_goals first | exact .inl ⟨_, _, fun _ => rfl⟩ | exact .inr fun _ _ => rfl
+  all_goals first | exact Tame.call _ _ _ | exact ownSelfEqO_tame _ _ _ | exact Tame.const _
 
 theorem binopD_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {op : BinOp} {v w : Value}
     {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (binopD mode inv op v w st)) :
-    binopD mode inv' op v w st = binopD mode inv op v w st := by
-  rcases binopD_cases mode op v w st with ⟨g, ws, hg⟩ | hr
-  · rw [hg] at h ⊢; rw [hg]; exact hi _ _ _ h
-  · exact hr _ _
+    binopD mode inv' op v w st = binopD mode inv op v w st := (binopD_tame mode op v w st).congr hi h
 
 theorem binopD_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {op : BinOp} {v w : Value} {st : St}
     (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
     (h : Conv (binopD mode inv op v w st)) :
-    Eventually (fun F => binopD mode (I F) op v w st = binopD mode inv op v w st) := by
-  rcases binopD_cases mode op v w st with ⟨g, ws, hg⟩ | hr
-  · rw [hg] at h; simp only [hg]; exact hi _ _ _ h
-  · exact Eventually.of fun _ => hr _ _
+    Eventually (fun F => binopD mode (I F) op v w st = binopD mode inv op v w st) := (binopD_tame mode op v w st).eventually hi h
 
-/-! ### `p` の表示（`pD`・`showO`。docs/decisions/2026-12-19-user-inspect.md）
+theorem ConvE.bind {x : Except Error α} {k : α → Except Error β} (h : ConvE (x.bind k)) : ConvE x := by
+  rintro rfl; exact h rfl
 
-ユーザーの `inspect` を呼ぶ `inv` が十分大きい fuel で同じ結果になれば、表示も同じ結果になる。 -/
+theorem ConvE.map {x : Except Error α} {k : α → β} (h : ConvE (x.map k)) : ConvE x := by
+  rintro rfl; exact h rfl
+
+theorem Tame.mapM {f : Invoke → Value → Except Error α} (hf : ∀ v, Tame ConvE (fun inv => f inv v)) :
+    ∀ xs : List Value, Tame ConvE (fun inv => xs.mapM (f inv))
+  | [] => Tame.const _
+  | x :: xs => by
+    simp only [List.mapM_cons]
+    refine Tame.comp (K := fun inv a => a.bind fun a => (xs.mapM (f inv)).bind fun b => .ok (a :: b)) (hf x) (fun a => ?_)
+      fun _ a h => ConvE.bind h
+    cases a with
+    | error e => exact Tame.const _
+    | ok a => exact Tame.post (fun y : Except Error _ => y.bind fun b => .ok (a :: b)) (Tame.mapM hf xs) fun b h => ConvE.bind h
+
+theorem hashFormO_tame (st : St) : ∀ (fuel : Nat) (v : Value), Tame ConvE (fun inv => hashFormO inv st fuel v)
+  | 0, _ => Tame.const _
+  | fuel + 1, v => by
+    simp only [hashFormO]
+    repeat' split
+    all_goals first
+      | exact Tame.post (Except.map _) (Tame.mapM (hashFormO_tame st fuel) _) fun _ h => ConvE.map h
+      | exact Tame.post (cB := ConvE) (fun a => match a with | .ok r => hashResult st.heap.length r | .error e => .error e)
+          (pureCallO_tame _ _ st) fun a h => by rintro rfl; exact h rfl
+      | exact Tame.const _
+
+theorem ownEql_tame (st : St) (k e : Value) : Tame ConvE (fun inv => ownEql inv st k e) := by
+  unfold ownEql
+  repeat' split
+  all_goals first
+    | exact Tame.post (Except.map Value.truthy) (pureCallO_tame _ _ st) fun _ h => ConvE.map h
+    | exact Tame.const _
+
+theorem ownKeyFind_tame (st : St) (k : Value) (fk : List Value) :
+    ∀ es : List (Value × Value), Tame ConvE (fun inv => ownKeyFind inv st k fk es)
+  | [] => Tame.const _
+  | p :: es => by
+    have ih := ownKeyFind_tame st k fk es
+    have step : ∀ y : Except Error (Option (Value × Value)), Tame ConvE (fun inv => match ownEql inv st k p.1 with
+        | .ok true => y
+        | .ok false => ownKeyFind inv st k fk es
+        | .error e => .error e) := fun y =>
+      Tame.comp (K := fun inv a => match a with | .ok true => y | .ok false => ownKeyFind inv st k fk es | .error e => .error e)
+        (ownEql_tame st k p.1)
+        (fun a => by
+          split
+          · exact Tame.const _
+          · exact ih
+          · exact Tame.const _)
+        fun _ a h => by rintro rfl; exact h rfl
+    simp only [ownKeyFind]
+    repeat' split
+    all_goals first | exact step _ | exact ih | exact Tame.const _
+
+theorem hashOwnKeyO_tame (a : Nat) (f : String) (vs : List Value) (st : St) : Tame Conv (fun inv => hashOwnKeyO inv a f vs st) := by
+  unfold hashOwnKeyO
+  split
+  · rename_i k r
+    have run : ∀ (es : List (Value × Value)) (d : Value) (n : Nat), Tame Conv (fun inv => match hashFormO inv st (st.heap.length + 1) k with
+        | .error e => (.error e, st)
+        | .ok fk =>
+          match ownKeyFind inv st k fk es with
+          | .error e => (.error e, st)
+          | .ok m => ownKeyOpO a es d n k fk m f r st) := fun es d n =>
+      Tame.comp (K := fun inv x => match x with
+          | .error e => ((.error e, st) : Outcome Value)
+          | .ok fk => match ownKeyFind inv st k fk es with
+            | .error e => (.error e, st)
+            | .ok m => ownKeyOpO a es d n k fk m f r st)
+        (hashFormO_tame st _ k)
+        (fun x => by
+          split
+          · exact Tame.const _
+          · rename_i fk
+            exact Tame.post (cB := Conv) (fun y => match y with
+                | .error e => ((.error e, st) : Outcome Value)
+                | .ok m => ownKeyOpO a es d n k fk m f r st)
+              (ownKeyFind_tame st k fk es) fun y h => by rintro rfl; exact h rfl)
+        fun _ x h => by rintro rfl; exact h rfl
+    repeat' split
+    all_goals first | exact run _ _ _ | exact Tame.const _
+  · exact Tame.const _
+
+theorem Tame.bindO {Φ : Invoke → Outcome α} {K : Invoke → α → St → Outcome β} (h1 : Tame Conv Φ)
+    (h2 : ∀ a s, Tame Conv (fun inv => K inv a s)) : Tame Conv (fun inv => bindO (Φ inv) (K inv)) :=
+  Tame.comp (K := fun inv x => SpinelSem.bindO x (K inv)) h1
+    (fun x => by
+      obtain ⟨x, s⟩ := x
+      cases x with
+      | ok a => exact h2 a s
+      | error e => exact Tame.const _)
+    fun _ x h => by
+      obtain ⟨x, s⟩ := x
+      rintro hx
+      simp only at hx
+      subst hx
+      exact h rfl
+
+theorem hashFillO_tame (a : Nat) : ∀ (vs : List Value) (st : St), Tame Conv (fun inv => hashFillO inv a vs st)
+  | [], _ | [_], _ => Tame.const _
+  | k :: v :: r, st => by
+    simp only [hashFillO]
+    refine Tame.bindO ?_ fun _ s => hashFillO_tame a r s
+    split
+    · exact hashOwnKeyO_tame _ _ _ _
+    · exact Tame.const _
+
+theorem hashConvO_tame (mode : IntMode) (k : String) (vs : List Value) (st : St) : Tame Conv (fun inv => hashConvO mode inv k vs st) := by
+  have form : ∀ v : Value, Tame Conv (fun inv => liftE st ((hashFormO inv st (st.heap.length + 1) v).map hashValue)) := fun v =>
+    Tame.post (fun x => liftE st (x.map hashValue)) (hashFormO_tame st _ v) fun x h => by rintro rfl; exact h rfl
+  unfold hashConvO
+  repeat' split
+  all_goals first
+    | exact form _
+    | exact Tame.call _ _ _
+    | exact Tame.bindO (Tame.const _) fun _ s => hashFillO_tame _ _ s
+    | exact binopD_tame _ _ _ _ _
+    | exact Tame.const _
 
 theorem mapShowO_eventually {keep : Heap → Bool} {g : Value → St → Outcome String} {G : Nat → Value → St → Outcome String}
     (hg : ∀ x s, Conv (g x s) → Eventually (fun F => G F x s = g x s)) :
@@ -1752,7 +1930,14 @@ theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St �
         · rename_i hn
           simp only [hn] at h
           exact hi _ _ _ h
-        · rfl
+        · rename_i hn
+          simp only [hn] at h
+          split
+          · rename_i hk
+            simp only [hk, ite_true] at h
+            exact (hashConvO_tame mode _ _ _).congr hi h
+          · rfl
+  · rfl
   · rfl
 
 theorem convO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
@@ -1777,8 +1962,39 @@ theorem convO_eventually {mode : IntMode} {inv : String → List Value → St �
         · rename_i hn
           simp only [hn] at h
           exact hi _ _ _ h
-        · exact Eventually.of fun _ => rfl
+        · rename_i hn
+          simp only [hn] at h
+          split
+          · rename_i hk
+            simp only [hk, ite_true] at h
+            exact (hashConvO_tame mode _ _ _).eventually hi h
+          · exact Eventually.of fun _ => rfl
   · exact Eventually.of fun _ => rfl
+  · exact Eventually.of fun _ => rfl
+
+theorem rbEqualO_tame (mode : IntMode) (e x : Value) (st : St) : Tame Conv (fun inv => rbEqualO mode inv e x st) := by
+  unfold rbEqualO
+  repeat' split
+  all_goals first | exact binopD_tame _ _ _ _ _ | exact Tame.const _
+
+theorem arrSearchRun_tame (mode : IntMode) (a : Nat) (xs : List Value) (x : Value) (first : Bool) :
+    ∀ (ps : List ((Value × Value) × Nat)) (st : St), Tame Conv (fun inv => arrSearchRun mode inv a xs x first ps st)
+  | [], _ => Tame.const _
+  | ((e, y), i) :: r, st => by
+    simp only [arrSearchRun]
+    refine Tame.bindO (rbEqualO_tame mode e x st) fun b s => ?_
+    repeat' split
+    all_goals first
+      | exact Tame.bindO (arrSearchRun_tame mode a xs x first r s) fun _ _ => Tame.const _
+      | exact arrSearchRun_tame mode a xs x first r s
+      | exact Tame.const _
+
+theorem arrSearchO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) :
+    Tame Conv (fun inv => arrSearchO mode inv a f vs st) := by
+  unfold arrSearchO
+  split
+  · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _) fun _ _ => Tame.const _
+  · exact Tame.const _
 
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
@@ -1810,7 +2026,12 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
         by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp"
         · simp only [hm, ite_true] at h ⊢
           exact aryObjSendO_congr hi h
-        · simp only [hm, ite_false]
+        · simp only [hm, ite_false] at h ⊢
+          split
+          · rename_i hs
+            simp only [hs, ite_true] at h
+            exact (arrSearchO_tame mode a f vs st).congr hi h
+          · rfl
     · simp only [hA, ite_false] at h ⊢
       by_cases hH : c = "Hash"
       · subst hH
@@ -1818,7 +2039,12 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
         by_cases hf : enumFallback "Hash" f false = true
         · simp only [hf, ite_true] at h ⊢
           exact hi _ _ _ h
-        · simp only [hf, Bool.false_eq_true, ite_false]
+        · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+          split
+          · rename_i hk
+            simp only [hk, ite_true] at h
+            exact (hashOwnKeyO_tame a f vs st).congr hi h
+          · rfl
       · simp only [hH, ite_false] at h ⊢
         split
         · rename_i hp
@@ -1917,7 +2143,12 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp"
         · simp only [hm, ite_true] at h ⊢
           exact aryObjSendO_eventually hi h
-        · exact Eventually.of fun _ => by simp only [hm, ite_false]
+        · simp only [hm, ite_false] at h ⊢
+          split
+          · rename_i hs
+            simp only [hs, ite_true] at h
+            exact (arrSearchO_tame mode a f vs st).eventually hi h
+          · exact Eventually.of fun _ => rfl
     · simp only [hA, ite_false] at h ⊢
       by_cases hH : c = "Hash"
       · subst hH
@@ -1925,7 +2156,12 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         by_cases hf : enumFallback "Hash" f false = true
         · simp only [hf, ite_true] at h ⊢
           exact hi _ _ _ h
-        · exact Eventually.of fun _ => by simp only [hf, Bool.false_eq_true, ite_false]
+        · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+          split
+          · rename_i hk
+            simp only [hk, ite_true] at h
+            exact (hashOwnKeyO_tame a f vs st).eventually hi h
+          · exact Eventually.of fun _ => rfl
       · simp only [hH, ite_false] at h ⊢
         split
         · rename_i hp

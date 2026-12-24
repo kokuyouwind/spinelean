@@ -139,10 +139,11 @@ section Send
 variable {st : St} {a b : Nat} {es fs : List (Value × Value)} {d d2 : Value} {n n2 : Nat}
 
 /-- `h.merge(g)` は、`h` の組に `g` の組を足した新しい Hash をヒープの末尾に置く（既定値は `h` のもの）。どちらのキーにも
-Array・Set・Hash がないこと（`hke`・`hkf`。中身で比べるキーは `hashMergeR` が探す。docs/decisions/2026-12-20-array-keys.md）。 -/
+Array・Set・Hash・Struct・Data と、`hash`・`eql?` を定義したクラスのオブジェクトがないこと（`hke`・`hkf`。`formKey`。これらは `hashMergeR` が探す。
+docs/decisions/2026-12-20-array-keys.md・2026-12-24-value-object-keys.md）。 -/
 theorem hashSendO_merge (ha : hashGet st.heap a = some (es, d, n)) (hb : hashGet st.heap b = some (fs, d2, n2))
     (he : hasNaNKey es = false) (hf : hasNaNKey fs = false)
-    (hke : es.any (fun p => refKey p.1) = false) (hkf : fs.any (fun p => refKey p.1) = false) :
+    (hke : es.any (fun p => formKey st.heap p.1) = false) (hkf : fs.any (fun p => formKey st.heap p.1) = false) :
     hashSendO a "merge" [.ref "Hash" b] st = allocO "Hash" (.hash (hashMergeAll es [fs]) d 0) st := by
   have hr : hashMergeR st.heap es [fs] = some (hashMergeAll es [fs], []) := by simp [hashMergeR, hke, hkf]
   simp [hashSendO, hashSendMore, hashArgs, strDeref, ha, hb, he, hf, hr, allocO]

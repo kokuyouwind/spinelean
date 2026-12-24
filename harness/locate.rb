@@ -117,7 +117,8 @@ module SpinelLocate
       return super unless @trace
       # `<=>` の本体には印を入れない。Array#sort は `<=>` が出力もヒープも変えないときだけ意味論で並べる
       # （docs/decisions/2026-12-08-user-cmp-sort.md）ので、印の puts と呼び出しを包む配列で止まり方が変わってしまう
-      return untraced { super } if node.name == :<=>
+      # `hash`・`eql?` も同じ（Hash のキーを探すときは、出力もヒープも変えないものだけを呼ぶ。docs/decisions/2026-12-24-value-object-keys.md）
+      return untraced { super } if %i[<=> hash eql?].include?(node.name)
       saved = @trace_owner
       @trace_owner = if @trace_class
                        node.receiver ? "#{@trace_class}.#{node.name}" : "#{@trace_class}##{node.name}"

@@ -116,8 +116,8 @@ theorem each_map_lookup_call (kk pa : Nat) (es : List (Value × Value)) (d : Val
         have hlh' : Ex.lookup "h" = .ref "Hash" pa := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hlh', hlkv, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_hash]
-        rw [hk i hi, hash_get (st := ⟨Ex, s.out, s.heap, st.frames⟩) hg (by rfl), hashLookup_int, ← hk i hi,
+        simp only [bindO_ok]
+        rw [hk i hi, dispatch_hash, hash_get (st := ⟨Ex, s.out, s.heap, st.frames⟩) hg (by rfl), hashLookup_int, ← hk i hi,
           HashSliceConsLookupPush.lookup_nodup hnd i hi]
         simp only [Option.getD_some, retToO, handleO, excO]
         refine .inl ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_, ?_⟩
@@ -222,8 +222,8 @@ theorem slice_map_lookup_call (kk pa : Nat) (es : List (Value × Value)) (d : Va
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_hash]
-        rw [hk _ hjt, hash_get (st := ⟨Ex, s.out, s.heap, st.frames⟩) hg (by rfl), hashLookup_int, ← hk _ hjt,
+        simp only [bindO_ok]
+        rw [hk _ hjt, dispatch_hash, hash_get (st := ⟨Ex, s.out, s.heap, st.frames⟩) hg (by rfl), hashLookup_int, ← hk _ hjt,
           HashSliceConsLookupPush.lookup_nodup hnd _ hjt]
         simp only [Option.getD_some, retToO, handleO, excO]
         refine .inl ⟨_, _, rfl, rfl, HeapUpd.refl _ _, ho, ?_, ?_⟩
@@ -316,8 +316,8 @@ theorem ewo_map_lookup_call (kk pa : Nat) (es : List (Value × Value)) (d : Valu
         have hlh' : Ex.lookup "h" = .ref "Hash" pa := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hlh', hlkv, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
         rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_zero]
-        simp only [bindO_ok, dispatch_hash]
-        rw [hk i hi, hash_get (st := ⟨Ex, s.out, s.heap, st.frames⟩) hg (by rfl), hashLookup_int, ← hk i hi,
+        simp only [bindO_ok]
+        rw [hk i hi, dispatch_hash, hash_get (st := ⟨Ex, s.out, s.heap, st.frames⟩) hg (by rfl), hashLookup_int, ← hk i hi,
           HashSliceConsLookupPush.lookup_nodup hnd i hi, hv i hi]
         simp only [Option.getD_some, bindO_ok, hlm]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]

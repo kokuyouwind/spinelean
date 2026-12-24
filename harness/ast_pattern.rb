@@ -177,6 +177,7 @@ module SpinelAst
       raise Unsupported, "value pattern #{node.class} in a method that reads $~ or $1 (Regexp#=== sets $~) (#{loc(node)})"
     end
 
+    own_eq_pattern_check(node) unless number_asks?(node)
     pe = pm_value(node)
     # 式のパターン `^(e)` は1回だけ評価する（理由のメッセージで inspect するために変数に入れる）
     if ctx.single && node.is_a?(Prism::PinnedExpressionNode)

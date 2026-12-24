@@ -111,6 +111,15 @@ theorem uniqByL_short {α β : Type} [DecidableEq β] (f : α → β) {xs : List
   | [], _ => rfl
   | [x], _ => simp [uniqByL, uniqByAcc, uniqByStep]
 
+/-- 値で比べるキー（`hashKeyLike`）では、ユーザーの `hash`・`eql?` を呼ばない。 -/
+theorem ownKeyArg_keyLike {k : Value} (hk : hashKeyLike k = true) (h : Heap) (vs : List Value) : ownKeyArg h (k :: vs) = false := by
+  cases k <;> simp_all [hashKeyLike, hashKeyOk]
+
+theorem ownKeyArg_keyIn {es : List (Value × Value)} {k : Value} (hk : hashKeyIn es k = true) (h : Heap) (vs : List Value) :
+    ownKeyArg h (k :: vs) = false := by
+  simp only [hashKeyIn, Bool.and_eq_true] at hk
+  exact ownKeyArg_keyLike hk.1 h vs
+
 /-- キーを要素そのものにすると、ブロックなしの `uniqL` と同じ。 -/
 theorem uniqByL_id {α : Type} [DecidableEq α] (xs : List α) : uniqByL id xs = uniqL xs := by
   induction xs using listSnocInd with
@@ -231,7 +240,7 @@ theorem arr_uniq_eql_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
           rw [hsh]; simp [hashGet, L]
         simp [Block.run, blockM, blockO, bindParams, rubym, enumX, enumY, cmpVar, denoteArgs_cons, denoteArgs_nil, denote,
           var, blockGivenM_run, hm1, env_lookup_eq, lookup_set_self, dispatch, dispatchO, enumFallback,
-          builtinEnumPlainNames, hashSendO, hhg, hin, hashLookup_map_pair, hS2, hr2]
+          builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyLike (hkey _ hxi), hashSendO, hhg, hin, hashLookup_map_pair, hS2, hr2]
         have hx2 : List.lookup "%x" ((s.env.set "%x" xs[i]).set "%y" xs[i]) = some xs[i] := by
           rw [lookup_set_ne _ _ (by decide), lookup_set_self]
         have hU : U (i + 1) = if keyNorm xs[i] ∈ (U i).map keyNorm then U i else U i ++ [xs[i]] := by
@@ -364,7 +373,7 @@ theorem uniq_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
     simp [hashGet, hL0']
   have hin' : hashKeyIn (List.map ((fun y => (y, Value.bool true)) ∘ Prod.snd) U) key = true := by
     rw [← List.map_map]; exact hin
-  simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin', hS2]
+  simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin', hS2]
   have hx2 : List.lookup "%x" ((s.env.set "%x" x).set "%y" key) = some x := by
     rw [lookup_set_ne _ _ (by decide), lookup_set_self]
   have hy2 : List.lookup "%y" ((s.env.set "%x" x).set "%y" key) = some key := lookup_set_self _ _ _
@@ -373,7 +382,7 @@ theorem uniq_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
       if keyNorm key ∈ U.map (keyNorm ∘ Prod.snd) then some (.bool true) else none := by
     rw [← List.map_map, hashLookup_map_pair, List.map_map]
   have huu := hu0.trans hu
-  simp only [hlk, hy2, hin', Option.getD_some, ite_true]
+  simp only [hlk, hy2, hin', Option.getD_some, ite_true, ownKeyArg_keyIn hin, Bool.false_eq_true, ite_false]
   by_cases hmem : keyNorm key ∈ U.map (keyNorm ∘ Prod.snd)
   · simp only [hmem, ite_true]
     simp [handleO, excO]
@@ -389,7 +398,7 @@ theorem uniq_blk_step {call : Callee} {c : Ctx} {ub : Blk} (hc : c.blk = some ub
       simp [hashInsert, hlk, hmem]
     have harr : ∀ o, arrGet (h'.set L o) (L + 1) = some (U.map Prod.fst) := by
       intro o; simp [arrGet, hL1']
-    simp [hx2, hins, St.setHeap, hr2, arraySendO, harr, handleO, excO]
+    simp [hx2, hins, St.setHeap, hr2, arraySendO, harr, handleO, excO, -ownKeyArg, ownKeyArg_keyIn hin]
     have hlt : L + 1 < h'.length := by
       rcases Nat.lt_or_ge (L + 1) h'.length with h | h
       · exact h
@@ -628,10 +637,11 @@ theorem arr_delete_blk_int_call {ms : Methods} {k b : Nat} {ns : List Int} {n : 
     Expr.hasProcRet, Expr.hasProcRetList, rubym, denote, selfVal, evalSelf, liftE, List.lookup, Env.lookup,
     selfKey, cmpA, blockMarker, denoteArgs_nil, denoteArgs_cons, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, var]
   simp [selfKey, cmpA, blockMarker] at hinc hdel
-  rw [hinc]
+  have ha1 : ∀ e o f, arrGet (St.heap { env := e, out := o, heap := st.heap, frames := f }) b = some (ns.map .int) := fun _ _ _ => ha
+  rw [arrSearchO_ints (ha1 _ _ _), hinc]
   by_cases hn : n ∈ ns
   · simp [hn] at hdel
-    simp [hn, bindO, Value.truthy, List.lookup, hdel]
+    simp [hn, bindO, Value.truthy, List.lookup, arrSearchO_ints (ha1 _ _ _), hdel]
     cases st; simp [St.setHeap]
   · simp [hn, bindO, Value.truthy, List.lookup, yieldM, yieldO, hc, hq, blockMarker]
 

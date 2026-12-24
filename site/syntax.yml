@@ -194,8 +194,8 @@ chapters:
         可変長引数 `*r`、ブロックの引数 `&blk`（[s:blocks]）の順です。本体には `begin` と同じく `rescue`・`else`・`ensure` の節を書けます
         （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。
     notes:
-    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Required parameters after optional ones or `*r`, and destructuring parameters `(a, b)`, become assignments at the start of the body. `def obj.m` is not read.
-      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。既定値や `*r` の後ろの必須の引数と、分解する引数 `(a, b)` は、本体の先頭の代入に直して読みます。`def obj.m` は読みません。
+    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Keywords passed to a method that takes none become a Hash passed as the last argument. Required parameters after optional ones or `*r`, and destructuring parameters `(a, b)`, become assignments at the start of the body. `def obj.m` is not read.
+      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。キーワード引数を受け取らないメソッドに渡すキーワードは、最後の引数の Hash になります。既定値や `*r` の後ろの必須の引数と、分解する引数 `(a, b)` は、本体の先頭の代入に直して読みます。`def obj.m` は読みません。
     - en: A top-level method may not be named like a method of `Object`, `Kernel` or `main`, nor like a name Ruby asks values for implicitly.
       ja: トップレベルのメソッドには、`Object`・`Kernel`・`main` のメソッドの名前と、Ruby が値に暗黙に問い合わせる名前をつけられません。
     prism: [DefNode, RequiredParameterNode, RestParameterNode]

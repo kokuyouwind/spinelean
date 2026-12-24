@@ -116,6 +116,7 @@ theorem remove_call (k b : Nat) (ns : List Int) (v : Int) (c : Ctx) (st : St)
       simp only [ArrayIndexDelete.Code.«remove», RubyM.bind_run, var_run, bindO_ok]
       simp only [hv, ite_true] at hd
       simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup]
+      rw [arrSearchO_ints (by exact ha)]
       simpa [S] using hd
     rw [table_call (m := ArrayIndexDelete.«remove») rfl rfl hb]
     simp [hv, S, St.setHeap]
@@ -125,6 +126,7 @@ theorem remove_call (k b : Nat) (ns : List Int) (v : Int) (c : Ctx) (st : St)
       simp only [ArrayIndexDelete.Code.«remove», RubyM.bind_run, var_run, bindO_ok]
       simp only [hv, ite_false] at hd
       simp [dispatch, dispatchO, hfb, Env.lookup, List.lookup]
+      rw [arrSearchO_ints (by exact ha)]
       simpa [S] using hd
     rw [table_call (m := ArrayIndexDelete.«remove») rfl rfl hb]
     simp [hv, S]
