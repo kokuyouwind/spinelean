@@ -2,9 +2,30 @@
 # PackPass（harness/source_rewrite_pack.rb）が、`x.pack(f)` を `__sr_pack(x, f)` にし、使う定義だけをファイルの先頭に置く。1行に1つの文だけを書く。
 # ポインタ（p・P）と、NaN を pack したときの符号と下の桁、変換を自分で定義した値は決めずに、意味論の対象外にする。
 def __sr_pack(list, format)
+  out = "".b
+  __sr_pack_onto(out, list, format) == 2 ? out : out.force_encoding("UTF-8")
+end
+# `x.pack(f, buffer: b)`。b の後ろに足し、b を返す。途中で例外になっても、そこまでの分は b に残る
+def __sr_pack_buffer(list, format, buffer)
+  return __sr_pack(list, format) if buffer.nil?
+  raise(TypeError, "buffer must be String, not #{buffer.class}") unless buffer.is_a?(String)
+  buffer << ""
+  out = buffer.b
+  kind = 2
+  begin
+    kind = __sr_pack_onto(out, list, format)
+  ensure
+    # 意味論は ASCII だけの文字列の encoding を答えないので（UTF-8 か US-ASCII か決まらない）、バイト列かどうかは "\0" の表示で見分ける
+    binary = kind == 2 && (buffer.ascii_only? ? (buffer + "\0").inspect.end_with?("x00\"") : buffer.encoding == Encoding::BINARY)
+    __sr_out_of_model("pack of non-ASCII bytes into an ASCII-only buffer") if kind == 2 && !binary && buffer.ascii_only? && !out.ascii_only?
+    buffer.replace(out.force_encoding(binary ? "BINARY" : "UTF-8"))
+  end
+  buffer
+end
+# バイト列 out の後ろに足す。値は、できた文字列のエンコーディングの種類（2 はそのまま）
+def __sr_pack_onto(out, list, format)
   __sr_out_of_model("pack of a value other than an Array") unless list.is_a?(Array)
   raise(TypeError, "no implicit conversion of #{__sr_pack_kind(format)} into String") unless format.is_a?(String)
-  out = "".b
   utf8 = 0
   at = 0
   pos = 0
@@ -64,12 +85,12 @@ def __sr_pack(list, format)
         out << "\0".b * count
       elsif type == 88
         raise(ArgumentError, "X outside of string") if out.bytesize < count
-        out = out.byteslice(0, out.bytesize - count)
+        out.replace(out.byteslice(0, out.bytesize - count))
       elsif type == 64
         if count > out.bytesize
           out << "\0".b * (count - out.bytesize)
         else
-          out = out.byteslice(0, count)
+          out.replace(out.byteslice(0, count))
         end
       elsif type == 37
         raise(ArgumentError, "% is not supported")
@@ -96,7 +117,7 @@ def __sr_pack(list, format)
       end
     end
   end
-  utf8 == 2 ? out : out.force_encoding("UTF-8")
+  utf8
 end
 # 配列の include? でなく、1文字ずつ調べる（配列を作ると、くり返し呼ぶプログラムで意味論の評価器が遅くなる）
 def __sr_pack_among(code, names)

@@ -1,0 +1,413 @@
+# frozen_string_literal: true
+
+require "prism"
+require_relative "source_rewrite_builtin_keywords"
+
+# 呼び先が文面から決まらないキーワード引数（docs/decisions/2026-12-24-keyword-box.md）。
+module SourceRewrite
+  # KeywordPass は、同じ名前の def がどれも同じキーワードを取り、呼ぶ側が全部見えているときに、キーワードをふつうの引数に並べ直す。そうでないとき
+  # （名前を値にして呼ぶ、def ごとにキーワードが違う、組み込みのメソッドと同じ名前など）は、この段が読む。
+  #
+  # 呼ぶ側は、キーワードをまとめた目印のオブジェクトを最後の引数で渡す（`f(x, k: 1)` を `f(x, Keywords__sr_box.new({k: 1}))`）。その名前の def は、
+  # キーワードを取らないものも、引数を `*a` で受け取り、目印があれば外してから、数とキーワードを CRuby と同じ順で確かめて、変数に入れる。
+  class KeywordBoxPass < Pass
+    include Prelude
+
+    BOX = "Keywords#{PREFIX}box"
+    # 文面が見えない呼び出しと、メソッドの引数の並びを調べるもの
+    SEEN = /\b(?:ruby2_keywords|refine|eval|BasicObject|super_method|TracePoint|ObjectSpace)\b/n
+    SHAPE = /\b(?:parameters|arity|curry|inspect|p)\b/n
+
+    # キーワードがなくなると読めるようになる形があるので、書き換えたファイルだけ、前の段をもう一度使う
+    def run
+      out = super
+      return out if out.b == @src
+
+      [SuperPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass].reduce(out) { |src, pass| pass.new(src, Prism.parse(src).value, @counter).run }
+    end
+
+    # 渡したキーワードが、ほかのメソッドにそのまま渡るもの
+    HIDING = %i[call yield [] === >> << bind_call instance_exec class_exec module_exec define_method define_singleton_method curry enum_for to_enum
+                raise fail exception clone each new then tap public_send send __send__].freeze
+
+    # Ruby が、引数の数を調べてから呼ぶか、キーワードをつけて呼ぶもの
+    CALLED = %i[respond_to? respond_to_missing? initialize_clone to_json].freeze
+
+    private
+
+    def plan
+      defs = @nodes.grep(Prism::DefNode)
+      return if defs.none? { keywords?(_1) } || helpers_redefined? || code.match?(SEEN)
+      return if code.match?(SHAPE) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method instance_method public_method].include?(n.name) }
+
+      @names = defs.select { keywords?(_1) }.map(&:name).uniq
+      aliases
+      return if @names.intersect?(CALLED) || (@names.include?(:write) && code.match?(/\$std(?:out|err)\s*=[^=]/n)) || (@names.include?(:deconstruct_keys) && @nodes.any?(Prism::InNode))
+      return if @names.any? { reader_names[_1] } || redefined?
+      @defs = defs.select { @names.include?(_1.name) }
+      return unless @defs.all? { simple?(_1) } && @defs.all? { |d| d.name != :initialize || made_plainly?(d) }
+
+      calls = @nodes.select { |n| boxed_call?(n) }
+      return if calls.any? { heredocs_in?(_1) || uncopied?(_1) } || hidden_keywords?(calls)
+
+      @defs.each { |d| @edits[d] = -> { def_text(d) } }
+      calls.each { |c| @edits[c] = -> { call_text(c) } }
+      # `super` だけの super は、キーワードも渡す
+      @defs.each { |d| descendants(d).grep(Prism::ForwardingSuperNode).each { |s| @edits[s] = -> { forward_text(s, d) } if enclosing(s, Prism::DefNode).equal?(d) } }
+      prepend_definitions { helpers }
+    end
+
+    def keywords?(d) = d.parameters && (!d.parameters.keywords.empty? || !d.parameters.keyword_rest.nil?)
+
+    # `alias g f` の g も、同じ def を呼ぶ
+    def aliases
+      pairs = @nodes.grep(Prism::AliasMethodNode).filter_map { |a| [a.new_name.unescaped.to_sym, a.old_name.unescaped.to_sym] if a.new_name.is_a?(Prism::SymbolNode) && a.old_name.is_a?(Prism::SymbolNode) }
+      pairs += @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :alias_method }.filter_map do |n|
+        as = n.arguments&.arguments || []
+        as.map { _1.unescaped.to_sym } if as.size == 2 && as.all? { _1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode) }
+      end
+      changed = true
+      raise GiveUp if pairs.any? { |a, b| BUILTIN[b] && (@names.include?(a) || @names.include?(b)) }
+      while changed
+        more = pairs.select { |a, b| @names.include?(a) != @names.include?(b) }.flatten.uniq - @names
+        @names += more
+        changed = !more.empty?
+      end
+    end
+
+    def simple?(d)
+      p = d.parameters
+      return true if p.nil?
+
+      return false if descendants(d).any? { |x| x.is_a?(Prism::CallNode) && %i[binding local_variables].include?(x.name) }
+
+      names = [*p.requireds, *p.optionals, p.rest, *p.posts, *p.keywords, p.keyword_rest].compact
+      (p.requireds + p.posts).all?(Prism::RequiredParameterNode) && (p.rest.nil? || p.rest.is_a?(Prism::RestParameterNode)) &&
+        !heredocs_in?(p) &&
+        names.reject { _1.is_a?(Prism::ForwardingParameterNode) || _1.is_a?(Prism::NoKeywordsParameterNode) }.filter_map(&:name).then { _1.uniq.size == _1.size } && p.keywords.none? { KeywordPass::RESERVED.include?(_1.name) }
+    end
+
+    # 同じ名前を define_method で定義するか、メソッドの値で定義するか
+    def redefined?
+      @nodes.any? do |n|
+        next false unless n.is_a?(Prism::CallNode) && %i[define_method define_singleton_method].include?(n.name)
+
+        as = n.arguments&.arguments || []
+        as.size != 1 || n.block.is_a?(Prism::BlockArgumentNode) || !as[0].respond_to?(:unescaped) || @names.include?(as[0].unescaped.to_sym)
+      end
+    end
+
+    # attr_reader・Struct のメンバーなど、`def` のほかの作り方で定義した名前（空の目印を渡すと、数が合わなくなる）
+    def reader_names
+      @reader_names ||= @nodes.select { |n| n.is_a?(Prism::CallNode) && (%i[attr attr_reader attr_accessor].include?(n.name) || (n.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(n.receiver.name))) }
+                              .flat_map { _1.arguments&.arguments || [] }.select { _1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode) }.to_h { [_1.unescaped.to_sym, true] }
+    end
+
+    # initialize を持つクラスの new が、引数をそのまま渡すか（Struct と Data は、引数を並べ直す）
+    def made_plainly?(d)
+      name = owner_class(d)&.name
+      seen = []
+      while classes[name] && !seen.include?(name)
+        seen << name
+        s = classes[name][0].superclass
+        return true if s.nil?
+        return false unless s.is_a?(Prism::ConstantReadNode)
+
+        name = s.name
+      end
+      CORE_NAMES.include?(name) && !%i[Struct Data].include?(name)
+    end
+
+    # 目印で渡す呼び出しか。キーワードがなければ、書いたままで同じ
+    def boxed_call?(n)
+      as = n.arguments&.arguments if n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)
+      return true if as && as.last.is_a?(Prism::ForwardingArgumentsNode)
+      return false unless as && as.last.is_a?(Prism::KeywordHashNode)
+      return @names.include?(enclosing(n, Prism::DefNode)&.name) if n.is_a?(Prism::SuperNode)
+      return true if @names.include?(n.name)
+      return @names.include?(:initialize) if n.name == :new
+      return false unless %i[send __send__ public_send].include?(n.name)
+
+      a = as[0]
+      !(a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) || @names.include?(a.unescaped.to_sym)
+    end
+
+    # キーワードを、文面から呼び先のわからない呼び方で渡すもの。目印にしないと、書き換えた def に届いたときに読み違える
+    def hidden_keywords?(calls)
+      @nodes.any? do |n|
+        next false unless n.is_a?(Prism::YieldNode) || n.is_a?(Prism::SuperNode) || (n.is_a?(Prism::CallNode) && (HIDING.include?(n.name) || (@names.include?(:each) && Enumerable.method_defined?(n.name))))
+
+        n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) && calls.none? { _1.equal?(n) }
+      end
+    end
+
+    # super の行き先が、このファイルの def だと決まるか。上のクラスか、入れたモジュールに、同じ名前の def がある
+    def super_in_file?(n)
+      d = enclosing(n, Prism::DefNode)
+      c = d && owner_class(d)
+      return false if c.nil?
+
+      own = singleton_def?(d)
+      seen = []
+      name = c.name
+      while classes[name] && !seen.include?(name)
+        seen << name
+        return true if name != c.name && defined_in?(name, d.name, own)
+        return true if !own && included(name).any? { |m| defined_in?(m, d.name, false) }
+
+        s = classes[name][0].superclass
+        name = s.is_a?(Prism::ConstantReadNode) ? s.name : nil
+      end
+      false
+    end
+
+    def defined_in?(name, method, own)
+      @defs.any? { |d| d.name == method && singleton_def?(d) == own && enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name == name && unconditional?(d) }
+    end
+
+    # クラス name の本体の `include M`
+    def included(name)
+      @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name == name }
+            .flat_map { _1.arguments&.arguments || [] }.grep(Prism::ConstantReadNode).map(&:name)
+    end
+
+    def call_text(c)
+      as = c.arguments.arguments
+      front = as[0..-2].map { text(_1) }
+      # `**o` だけなら、組がないことがある（受け取る側が、空の目印を何も渡さないのと同じに扱う）
+      if as.last.is_a?(Prism::ForwardingArgumentsNode)
+        front << "*#{PREFIX}rest"
+        hash, some = "#{PREFIX}kwrest", false
+      else
+        hash, some = hash_text(as.last.elements), as.last.elements.any?(Prism::AssocNode)
+      end
+      boxed = [*front, "#{BOX}.new(#{hash})"]
+      unless c.is_a?(Prism::CallNode)
+        raise GiveUp unless super_in_file?(c)
+
+        return call(c, nil, boxed)
+      end
+
+      dynamic = %i[send __send__ public_send].include?(c.name)
+      raise GiveUp if dynamic && (as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::ForwardingArgumentsNode))
+      raise GiveUp if c.attribute_write? || (c.message_loc.nil? && c.name != :call)
+      return call(c, c.receiver && text(c.receiver), boxed) if @names.include?(c.name) && !BUILTIN[c.name]
+
+      pre = []
+      recv = if c.receiver.nil? then nil
+             elsif c.receiver.is_a?(Prism::SelfNode) || c.receiver.is_a?(Prism::ConstantReadNode) || c.receiver.is_a?(Prism::LocalVariableReadNode) then text(c.receiver)
+             else
+               t = temp
+               pre << "#{t} = #{text(c.receiver)}"
+               t
+             end
+      # 引数を2か所に書くか、Hash を先に読むので、読むだけでないものは先に変数へ入れる
+      bound = as.any? { |a| !a.is_a?(Prism::ForwardingArgumentsNode) && !(a.is_a?(Prism::KeywordHashNode) ? a.elements.all? { read_only?(_1.value) } : read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a)) }
+      name = nil
+      if dynamic && !read_only?(as[0])
+        name = temp
+        pre << "#{name} = #{front[0]}"
+        front[0] = name
+        boxed[0] = name
+      end
+      known = if c.name != :new && !dynamic && !@names.include?(c.name) then "false"
+              elsif c.name == :new then new_known(c, recv)
+              else own_receiver(c, dynamic ? as[0] : c.name, recv, name)
+              end
+      raise GiveUp if c.safe_navigation? && known != "true"
+      # `&o` の o.to_proc は、Hash を作る前に動く
+      raise GiveUp if known != "true" && c.block.is_a?(Prism::BlockArgumentNode) && (code.include?("to_proc") || !(c.block.expression.is_a?(Prism::SymbolNode) || read_only?(c.block.expression)))
+      return pre.empty? ? call(c, recv, boxed) : "(#{pre.join("; ")}; #{call(c, recv, boxed)})" if known == "true"
+
+      if bound
+        front = front.map do |a|
+          t = temp
+          star = a.start_with?("*")
+          pre << "#{t} = #{star ? "[#{a}]" : a}"
+          "#{"*" if star}#{t}"
+        end
+        if some
+          t = temp
+          pre << "#{t} = #{hash}"
+          hash = t
+        end
+        boxed = [*front, "#{BOX}.new(#{hash})"]
+      end
+      body = builtin_call(c, recv, front, hash, some)
+      body = "(#{known} ? #{call(c, recv, boxed)} : #{body})" unless known == "false"
+      pre.empty? ? body : "(#{pre.join("; ")}; #{body})"
+    end
+
+    # 受け手がこのファイルのクラスの値でないとき。呼び先が、キーワードを最後の引数の Hash として受け取るなら、そう書く
+    def builtin_call(c, recv, front, hash, some)
+      takes = BuiltinKeywordPass.own_target?(c.name) && (BUILTIN[c.name] || @nodes.any? { _1.is_a?(Prism::DefNode) && _1.name == c.name }) && !(c.name == :merge && code.match?(/\bSet\b|\bto_set\b/n))
+      takes ||= c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && plain_initialize?(c.receiver.name)
+      refused = "#{PREFIX}out_of_model(\"keyword arguments to #{c.name} of another class\")"
+      return takes ? call(c, recv, [*front, hash]) : refused if some
+      h = temp
+      "((#{h} = #{hash}).empty? ? #{call(c, recv, front)} : #{takes ? call(c, recv, [*front, h]) : refused})"
+    end
+
+    # クラス name の new が、このファイルの、キーワードを取らない initialize を呼ぶか
+    def plain_initialize?(name)
+      while classes[name]
+        return true if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize && d.receiver.nil? && owner_class(d)&.name == name }
+
+        s = classes[name][0].superclass
+        name = s.respond_to?(:name) ? s.name : nil
+      end
+      false
+    end
+
+    def call(c, recv, args)
+      b = c.block
+      args += [text(b)] if b.is_a?(Prism::BlockArgumentNode)
+      args += ["&#{PREFIX}blk"] if c.arguments&.arguments&.last.is_a?(Prism::ForwardingArgumentsNode)
+      return "#{recv || raise(GiveUp)}[#{args.join(", ")}]".b if c.is_a?(Prism::CallNode) && c.name == :[] && c.call_operator_loc.nil? && b.nil?
+
+      head = c.is_a?(Prism::SuperNode) ? "super" : "#{"#{recv}#{c.call_operator_loc.slice}" if recv}#{c.message_loc&.slice}"
+      "#{head}(#{args.join(", ")})#{" #{text(b)}" if b.is_a?(Prism::BlockNode)}".b
+    end
+
+    # 受け手 recv の `new` が、このファイルの initialize を呼ぶか
+    def new_known(c, recv)
+      made = classes.keys.select { |k| own_initialize?(k) }
+      if c.receiver.is_a?(Prism::ConstantReadNode)
+        return "true" if made.include?(c.receiver.name)
+        return "false" if classes.key?(c.receiver.name) || CORE_NAMES.include?(c.receiver.name)
+      end
+      made = visible(made, c)
+      made.empty? ? "false" : "[#{made.join(", ")}].include?(#{recv || "self"})"
+    end
+
+    def classes = @class_nodes ||= @nodes.grep(Prism::ClassNode).select { _1.constant_path.is_a?(Prism::ConstantReadNode) }.group_by(&:name)
+
+    def own_initialize?(name, seen = [])
+      return false if seen.include?(name) || !classes[name]
+      return true if @defs.any? { |d| d.name == :initialize && owner_class(d)&.name == name }
+
+      # モジュールの initialize は、どのクラスに入るかを決めない
+      raise GiveUp if @defs.any? { |d| d.name == :initialize && owner_class(d).nil? }
+
+      classes[name].any? { |c| c.superclass.respond_to?(:name) && own_initialize?(c.superclass.name, seen + [name]) }
+    end
+
+    # 受け手が、この名前の def を持つクラスの値か。name がノードなら、実行時に決まる名前
+    # bound は、その名前を先に入れる変数
+    def own_receiver(c, name, recv, bound = nil)
+      one = name.is_a?(Symbol) ? name : name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode) ? name.unescaped.to_sym : nil
+      targets = one ? [one] : @names
+      tests = targets.flat_map { |m| @defs.select { _1.name == m }.map { |d| owner_test(c, d, recv || "self") } }.compact.uniq
+      # いちばん外側の def は、組み込みのクラスの同じ名前のメソッドに隠れる
+      if tests.delete("true")
+        return one ? "true" : "[#{@names.map(&:inspect).join(", ")}].include?(#{bound || text(name)}.to_sym)" if recv.nil? || recv == "self" || targets.none? { BUILTIN[_1] }
+      end
+      return "false" if tests.empty?
+
+      test = tests.join(" || ")
+      one ? "(#{test})" : "([#{@names.map(&:inspect).join(", ")}].include?(#{bound || text(name)}.to_sym) && (#{test}))"
+    end
+
+    def owner_test(call, d, recv)
+      raise GiveUp if d.receiver && !d.receiver.is_a?(Prism::SelfNode)
+
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::SingletonClassNode, Prism::DefNode)
+      return "true" if c.nil?
+      raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode)
+      return visible([c.name], call).empty? ? nil : "#{recv}.is_a?(#{c.name})" if d.receiver.nil?
+
+      below = [c.name]
+      classes.each { |k, ns| below << k if ns.any? { |x| x.superclass.respond_to?(:name) && below.include?(x.superclass.name) } }
+      below = visible(below, call)
+      below.empty? ? nil : "[#{below.join(", ")}].include?(#{recv})"
+    end
+
+    # 呼び出し call が動くときに、もう定義されているクラス・モジュール
+    def visible(names, call)
+      at = names.to_h { |k| [k, @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k }.map { _1.location.start_offset }.min] }
+      raise GiveUp if names.any? { |k| @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k && !@parent[@parent[n]].is_a?(Prism::ProgramNode) } }
+
+      d = enclosing(call, Prism::DefNode)
+      return names.select { at[_1] < call.location.start_offset } if d.nil?
+
+      # メソッドの中の呼び出しは、最後のクラスの定義より前には動かないときだけ
+      late = names.select { at[_1] > call.location.start_offset }.map { at[_1] }.max
+      raise GiveUp if late && !@root.statements.body.take_while { _1.location.start_offset < late }.all? { defines_only?(_1) }
+
+      names
+    end
+
+    # `super` だけの super は、引数の変数のいまの値を渡す
+    def forward_text(s, d)
+      p = d.parameters
+      args = p ? [*(p.requireds + p.optionals).map { _1.name.to_s }, *("*#{rest_name(p)}" if rest?(p)), *p.posts.map { _1.name.to_s }] : []
+      if keywords?(d)
+        raise GiveUp unless super_in_file?(s)
+
+        pairs = "{#{p.keywords.map { "#{_1.name}: #{_1.name}" }.join(", ")}}"
+        args << "#{BOX}.new(#{pairs}#{".merge(#{kwrest_name(p)})" if kwrest?(p)})"
+      end
+      "super(#{args.join(", ")})#{" #{text(s.block)}" if s.block}".b
+    end
+
+    # `...` は、`*r, **o, &b` と同じ
+    def all?(p) = p&.keyword_rest.is_a?(Prism::ForwardingParameterNode)
+    def rest?(p) = !p.nil? && (!p.rest.nil? || all?(p))
+    def kwrest?(p) = !p.nil? && (p.keyword_rest.is_a?(Prism::KeywordRestParameterNode) || all?(p))
+    def rest_name(p) = p.rest&.name || "#{PREFIX}rest"
+    def kwrest_name(p) = (p.keyword_rest.name unless all?(p)) || "#{PREFIX}kwrest"
+
+    def def_text(d)
+      p = d.parameters
+      # `method_missing(name, …)` の name は、いつもある
+      first = d.name == :method_missing && p&.requireds&.any? ? p.requireds.first.name.to_s : nil
+      a, k = "#{PREFIX}args", "#{PREFIX}keys"
+      req = (p&.requireds || []).drop(first ? 1 : 0).map(&:name)
+      opt = p&.optionals || []
+      posts = (p&.posts || []).map(&:name)
+      kws = p&.keywords || []
+      min = req.size + posts.size
+      max = rest?(p) ? -1 : min + opt.size
+      pre = []
+      pre << (keywords?(d) ? "#{k} = #{PREFIX}keywords(#{a})" : "#{PREFIX}positional(#{a})")
+      pre << "raise(ArgumentError, \"no keywords accepted\") unless #{k}.empty?" if p&.keyword_rest.is_a?(Prism::NoKeywordsParameterNode)
+      needed = kws.grep(Prism::RequiredKeywordParameterNode).map(&:name)
+      extra = first ? 1 : 0
+      pre << "#{PREFIX}arity(#{a}.size + #{extra}, #{min + extra}, #{max.negative? ? -1 : max + extra}, #{needed.empty? ? "\"\"" : "\"; required keyword#{"s" if needed.size > 1}: #{needed.join(", ")}\""})".sub(".size + 0", ".size")
+      if keywords?(d)
+        pre << "#{PREFIX}missing([#{needed.map(&:inspect).join(", ")}] - #{k}.keys, \"missing\")" unless needed.empty?
+        pre << "#{PREFIX}missing(#{k}.keys - [#{kws.map { _1.name.inspect }.join(", ")}], \"unknown\")" unless kwrest?(p) || p.keyword_rest
+      end
+      req.each_with_index { |n, i| pre << "#{n} = #{a}[#{i}]" }
+      posts.each_with_index { |n, i| pre << "#{n} = #{a}[#{a}.size - #{posts.size - i}]" }
+      opt.each_with_index { |o, i| pre << "#{o.name} = #{a}.size > #{min + i} ? #{a}[#{req.size + i}] : (#{text(o.value)})" }
+      pre << "#{rest_name(p)} = #{a}.size > #{min + opt.size} ? #{a}[#{req.size + opt.size}, #{a}.size - #{min + opt.size}] : []" if rest?(p)
+      kws.each do |w|
+        n = w.name
+        pre << "#{n} = #{w.is_a?(Prism::RequiredKeywordParameterNode) ? "#{k}[:#{n}]" : "#{k}.key?(:#{n}) ? #{k}[:#{n}] : (#{text(w.value)})"}"
+      end
+      pre << "#{kwrest_name(p)} = #{kws.empty? ? k : "#{k}.reject { |k, _| [#{kws.map { _1.name.inspect }.join(", ")}].include?(k) }"}" if kwrest?(p)
+      list = [first, "*#{a}", (text(p.block) if p&.block), ("&#{PREFIX}blk" if all?(p))].compact
+      p ? rebuilt_def(d, list, pre) : bare_def(d, list, pre)
+    end
+
+    # 引数を書いていない def
+    def bare_def(d, list, pre)
+      at = (d.rparen_loc || d.name_loc).end_offset
+      head = @src.byteslice(d.location.start_offset, d.name_loc.end_offset - d.location.start_offset) + "(#{list.join(", ")})".b
+      tail = render(at, d.location.end_offset, [d.body].compact)
+      return head + "; #{pre.join("; ")}; ".b + tail unless d.equal_loc
+
+      head + " = (#{pre.join("; ")}; ".b + render(d.body.location.start_offset, d.location.end_offset, [d.body]) + ")".b
+    end
+
+    def helpers
+      x = PREFIX
+      "class #{BOX}; def initialize(pairs); @pairs = pairs; end; def pairs; @pairs; end; end; " \
+        "def #{x}keywords(a); return({}) unless !a.empty? && a[a.size - 1].is_a?(#{BOX}); a.pop.pairs; end; " \
+        "def #{x}positional(a); return(nil) unless !a.empty? && a[a.size - 1].is_a?(#{BOX}); h = a.pop.pairs; a.push(h) unless h.empty?; nil; end; " \
+        "def #{x}arity(n, min, max, more); return(nil) if n >= min && (max == -1 || n <= max); raise(ArgumentError, \"wrong number of arguments (given \#{n}, expected \#{max == -1 ? \"\#{min}+\" : (min == max ? min.to_s : \"\#{min}..\#{max}\")}\#{more})\"); end; " \
+        "def #{x}missing(ks, kind); return(nil) if ks.empty?; raise(ArgumentError, \"\#{kind} keyword\#{ks.size > 1 ? \"s\" : \"\"}: \#{ks.map { |k| k.inspect }.join(\", \")}\"); end; ".b
+    end
+  end
+end

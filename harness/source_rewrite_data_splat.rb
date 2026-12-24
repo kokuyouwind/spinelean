@@ -1,0 +1,80 @@
+# frozen_string_literal: true
+
+require "prism"
+
+# Data の `K.new(**h)`・`x.with(**h)` と、Symbol でないキー（docs/decisions/2026-12-24-keyword-box.md）
+module SourceRewrite
+  # キーワードを1つの Hash にまとめ、Hash から順にメンバーへ入れる関数 `__sr_data_K(h)` を通す。関数は、CRuby の rb_data_initialize_m と同じ順で、
+  # 足りないメンバー、知らないキーワードを調べる。`x.with(**h)` は、x の中身に h を重ねて同じ関数に渡す。
+  class DataSplatPass < Pass
+    include Prelude
+
+    private
+
+    def plan
+      makers = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :define && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Data }
+      return if makers.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|const_get|prepend|refine|undef|undef_method|remove_method)\b/n)
+
+      @shapes = @root.statements.body.filter_map { |s| shape(s) }.to_h
+      return if @shapes.size != makers.size || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[initialize new with to_h members allocate].include?(n.name) && !plain_class?(n) }
+      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) && ((n.superclass.is_a?(Prism::ConstantReadNode) && @shapes.key?(n.superclass.name)) || (@shapes.key?(n.name) && !@root.statements.body.include?(n)))) }
+
+      @used = []
+      @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) }
+      prepend_definitions { "#{@used.uniq.map { |k| helper(k) }.join}#{common}" } unless @used.empty?
+    end
+
+    # Data でないクラスの本体の def
+    def plain_class?(d) = !(c = owner_class(d)).nil? && !@shapes.key?(c.name)
+
+    # トップレベルの `K = Data.define(:a, :b)`・`class K < Data.define(:a, :b)` の [K, メンバー]
+    def shape(s)
+      name, made = case s
+                   when Prism::ConstantWriteNode then [s.name, s.value]
+                   when Prism::ClassNode then [s.name, s.superclass]
+                   end
+      return unless made.is_a?(Prism::CallNode) && made.name == :define && made.receiver.is_a?(Prism::ConstantReadNode) && made.receiver.name == :Data
+
+      as = made.arguments&.arguments || []
+      return unless as.any? && as.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A[a-z_]\w*\z/) } && !made.block.is_a?(Prism::BlockArgumentNode)
+
+      [name, as.map(&:unescaped)]
+    end
+
+    def call(n)
+      as = n.arguments&.arguments || []
+      return unless as.size == 1 && as[0].is_a?(Prism::KeywordHashNode) && n.block.nil? && n.receiver && !n.safe_navigation? && !heredocs_in?(n)
+      # `a: 1` だけなら、そのまま読める
+      return if as[0].elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }
+
+      if n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && @shapes.key?(n.receiver.name)
+        @used << n.receiver.name
+        @edits[n] = -> { "#{PREFIX}data_#{n.receiver.name}(#{hash_text(as[0].elements)})" }
+      elsif n.name == :with
+        @used.concat(@shapes.keys)
+        @edits[n] = lambda do
+          x, h = temp, temp
+          arms = @shapes.keys.map { |k| "#{x}.is_a?(#{k}) ? (#{h}.empty? ? #{x} : #{PREFIX}data_#{k}(#{x}.to_h.merge(#{h}))) : " }.join
+          "(#{x} = #{text(n.receiver)}; #{h} = #{hash_text(as[0].elements)}; #{arms}#{PREFIX}out_of_model(\"keyword arguments to with of another class\"))"
+        end
+      end
+    end
+
+    def helper(name)
+      members = @shapes[name]
+      list = "[#{members.map { ":#{_1}" }.join(", ")}]"
+      "def #{PREFIX}data_#{name}(h); v = #{PREFIX}data_values(h, #{list}); #{name}.new(#{members.each_index.map { "v[#{_1}]" }.join(", ")}); end; "
+    end
+
+    def common
+      "def #{PREFIX}data_values(h, names); values = names.map { |n| nil }; given = names.map { |n| false }; extra = []; " \
+        "h.each { |k, v| #{PREFIX}data_key(k); i = names.index(k.to_sym); if i.nil?; extra << k; else; values[i] = v; given[i] = true; end }; " \
+        "lost = []; names.each_with_index { |n, i| lost << n unless given[i] }; " \
+        "raise(ArgumentError, \"missing keyword\#{lost.size > 1 ? \"s\" : \"\"}: \#{lost.map { |n| n.inspect }.join(\", \")}\") unless lost.empty?; " \
+        "raise(ArgumentError, \"unknown keyword\#{extra.size > 1 ? \"s\" : \"\"}: \#{extra.map { |n| n.inspect }.join(\", \")}\") unless extra.empty?; values; end; " \
+        "def #{PREFIX}data_key(k); return(nil) if k.is_a?(Symbol) || k.is_a?(String); " \
+        "raise(TypeError, \"\#{k.inspect} is not a symbol nor a string\") if k.nil? || k == true || k == false || k.is_a?(Numeric); " \
+        "#{PREFIX}out_of_model(\"a keyword of a Data that is not a Symbol or a String\"); end; "
+    end
+  end
+end
