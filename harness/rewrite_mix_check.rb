@@ -16,7 +16,7 @@ require_relative "runners"
 class RewriteMixProgram
   NAMES = %w[foo bar baz].freeze
   # 混ぜる書き方。1本のプログラムにはこのうちのいくつかだけを使う（全部使うと、どれか1つが対象外なだけで飛ばすことになる）
-  FEATURES = %i[define send missing undef prepend super visible block keyword reopen core error implicit method exec enum singleton own_new pattern splat alias to_s top closure forward struct effects].freeze
+  FEATURES = %i[define send missing undef prepend super visible block keyword reopen core error implicit method exec enum singleton own_new pattern splat alias to_s top closure forward struct effects fiber pack case_eq coerce lookup].freeze
 
   attr_reader :features
 
@@ -162,6 +162,9 @@ class RewriteMixProgram
     list << pick(["alias qux #{name}", "alias old_#{name} #{name}\ndef #{name}(x = #{id}) = [#{id}, old_#{name}(x)]", "alias_method :qux, :#{name}", "alias #{pick(NAMES).tap { |to| @defs[@in] |= [to] }} #{name}"]) if on?(:alias) && !mod
     list << implicit if on?(:implicit) && (@in == "S" || (!mod && chance(0.3)))
     list << each if on?(:enum) && @in == "S"
+    list << fiber_method if on?(:fiber)
+    list << case_eq if on?(:case_eq) && !mod
+    list << coerce if on?(:coerce) && (!mod || chance(0.5))
     list << pick(["def self.make(*a) = new(*a)", "class << self\n  def make(x = #{id}) = new(x)\n  attr_accessor :conf\nend", "def self.make(x = 1) = [#{id}, name, x]"]) if on?(:singleton) && !mod
     list << pick(["def self.new(v = #{id}) = super(v)", "def self.new(*a)\n  o = super\n  o.v = [o.v]\n  o\nend"]) if on?(:own_new) && !mod && chance(0.6)
     list << pick(["def to_s = \"s\#{@v}\"", "def inspect = \"i\#{@v}\""]) if on?(:to_s) && !mod
@@ -178,6 +181,20 @@ class RewriteMixProgram
   def implicit
     pick(["def ==(o) = o.is_a?(A) && v == o.v", "def to_ary = [@v, #{id}]", "def <=>(o) = v <=> o.v\ninclude Comparable", "def to_proc = ->(x) { [x, @v] }",
           "def coerce(o) = [o, @v]", "def +(o) = [#{id}, o]", "def [](i) = [#{id}, i]", "def ===(o) = o == #{@n}", "def call(x = 0) = [#{id}, x]", "def eql?(o) = v == o.v\ndef hash = 1"])
+  end
+
+  def fiber_method
+    pick(["def fib(n = #{id})\n  Fiber.new do |x|\n    y = Fiber.yield([x, @v])\n    Fiber.yield(#{pick(NAMES)})\n    [y, n]\n  end\nend", "def fib(n = 2) = Fiber.new { [n, @v].each { |y| Fiber.yield y }; #{id} }",
+          "def fib(n = 2)\n  Fiber.new do\n    n.times { |i| Fiber.yield #{pick(NAMES)}(i) }\n    :end\n  ensure\n    puts \"ens\"\n  end\nend"])
+  end
+
+  def case_eq
+    pick(["def ===(x) = x == #{id} || x.is_a?(String)", "def self.===(x) = x.is_a?(Integer) && x.even?", "def ===(x) = [@v, #{id}].include?(x)", "class << self\n  def ===(x) = x.nil? || super\nend"])
+  end
+
+  def coerce
+    pick(["def coerce(o) = [self.class.new(o), self]\ndef +(o) = [#{id}, o.v, v]\ndef -(o) = [v, o.v]", "def coerce(o) = [o, #{id}]", "def coerce(o) = nil", "def <=>(o) = o.is_a?(A) ? v.to_s <=> o.v.to_s : #{pick(%w[nil 1 -1])}",
+          "def to_proc\n  k = @v\n  proc { |x| [x, k] }\nend", "def <=>(o) = o.v <=> v\ndef coerce(o) = [o, v]", "def inspect = \"#<\#{self.class} \#{@v}>\""])
   end
 
   def each = "include Enumerable\ndef each\n  #{pick(["yield @v\n  yield #{id}", "[@v, #{id}].each { |e| yield e }", "return to_enum(:each) unless block_given?\n  yield #{id}\n  yield #{id}"])}\nend"
@@ -228,6 +245,13 @@ class RewriteMixProgram
     forms += ["#{o}.#{name}(#{id}, #{id})", "#{o}.#{name}(#{id}) { |y| y }"] if on?(:forward)
     forms += ["St.new(1, #{o}).bar#{block}", "St.new(#{id}).foo", "(s = St.new(1, 2); s.v = 3; s)", "St.new(1, 2) == St.new(1, 2)", "\"\#{St.new(#{id}, nil)}\"", "(a, b = *St.new(5, 6); [b, a])", "St.new(1, 2).foo(4)", "(s = St.new(1, 2); s.respond_to?(:swap!) ? s.swap!.to_a : s.w)", "[St.new(2, 1), St.new(1, 2)].map(&:foo)"] if on?(:struct)
     forms += ["#{o}.#{name}((puts \"a\"; #{id}))", "(puts \"r\"; #{o}).#{name}((puts \"a\"; #{id}))", "[(puts \"x\"; 1), #{o}.#{name}, (puts \"y\"; 2)]", "(#{o}.v = (puts \"v\"; #{id})) + 1", "(#{o}.v ||= #{id}; #{o}.v)", "(#{o}.v = 1; #{o}.v += 1; #{o}.v)"] if on?(:effects)
+    forms += ["(f = #{o}.fib; [f.resume(#{id}), f.resume(#{id})])", "(f = #{o}.fib(1); r = []; r << f.resume while f.alive?; r)", "(f = Fiber.new { |x| Fiber.yield(#{o}.#{name}(x)); #{id} }; [f.resume(1), f.resume, f.alive?])",
+              "(f = Fiber.new { [1, 2].each { |x| Fiber.yield #{o}.#{name} }; raise ArgumentError, \"fin\" }; [f.resume, f.resume, f.resume])", "(f = #{o}.fib; g = #{o}.fib; [f.resume(1), g.resume(2), f.resume(3)])"] if on?(:fiber)
+    forms += ["[#{id}, 300].pack(\"Cn\")", "[#{o}.#{name}].flatten.grep(Integer).pack(\"C*\").unpack(\"C*\")", "[#{o}.v, 2].pack(\"s*\").bytes", "[\"ab\", 3].pack(\"a3C\")", "[#{id}].send(:pack, \"N\").unpack1(\"N\")", "[#{o}.v.to_s].pack(\"m0\")"] if on?(:pack)
+    forms += ["(case #{pick(["2", "\"s\"", "nil", o, object, "#{o}.#{name}"])}; when #{pick([o, *@classes, @of])} then :a; when #{pick(@classes)}, Integer then :b; else :c; end)", "#{pick([o, @of])} === #{pick(["2", o, "\"s\""])}", "[1, 2, \"s\", nil].grep(#{pick([o, @of])})", "[2, #{o}].any?(#{pick([o, @of])})",
+              "(case 2; in ^#{o} then 1; in #{@of} then 2; else 3; end)"] if on?(:case_eq)
+    forms += ["1 + #{o}", "2.5 - #{o}", "3 <=> #{o}", "3 < #{o}", "#{o} <=> #{object}", "[#{o}, #{object}].sort.size", "[1, 2].map(&#{o})", "[#{o}, #{object}].max.v", "[1, #{o}] <=> [1, #{object}]", "1 == #{o}", "[#{o}].inspect.gsub(/0x\\h+/, \"\")", "5.send(:+, #{o})"] if on?(:coerce)
+    forms += ["Object.const_get(\"#{@of}\").new(#{id}).#{name}", "#{o}.instance_variable_get(:@v)", "(#{o}.instance_variable_set(\"@v\", #{id}); #{o}.v)", "#{o}.instance_variable_defined?(\"@\" + \"v\")", "%i[+ *].map { |op| [#{id}, 2].inject(op) }", "#{o}.respond_to?(\"#{name}\", true)", "%w[#{@classes.join(" ")}].map { |c| Object.const_get(c).new.#{name} }"] if on?(:lookup)
     pick(forms)
   end
 
@@ -302,6 +326,17 @@ FIXED = [
   # `return x` の x を変える形と、Enumerator.new が同じファイルにある
   "class Lister\n  def each\n    return enum_for(:each) unless block_given?\n    yield 1\n  end\nend\np Lister.new.each.next\nclass K\n  def show\n    out = +\"(\"\n    @keep = -> { return out }.call\n  end\n" \
   "  def other\n    out = +\"[\"\n    out << \"]\"\n  end\nend\np K.new.show, K.new.other",
+  # 開き直したクラスの、self でないものへの def
+  "class C; end\nclass C\n  def f.g(x) = 1\nend\nputs 1",
+  # クラスとモジュールに同じ名前を使うと TypeError
+  "class T\n  def v = @v\nend\np T.allocate.v\nmodule T\n  def w = 1\nend",
+  # 正しくない UTF-8 の文字列と、名前を探す書き換え
+  "class K\n  def initialize = @b = 1\nend\np K.new.instance_variable_get(:@b), \"a\\xFFb\".valid_encoding?",
+  "class K\n  def v = 1\nend\np \"\\x00\\x80\".b.unpack(\"C*\"), K.allocate.v",
+  # Object に足した名前を自分でも定義するクラスを、使った後で開き直す
+  "class Object\n  def foo = 1\nend\nclass K\n  def foo = 2\nend\nx = K.new\np x.foo\nclass K\n  def initialize(a)\n  end\nend",
+  # 組み込みのクラスを開き直す前の is_a?
+  "p \"a\".is_a?(String), [0].pack(\"C*\")\nclass String\n  def dbl = self * 2\nend\np \"a\".dbl",
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
