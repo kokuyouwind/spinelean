@@ -159,7 +159,7 @@ module SourceRewrite
     end
 
     def raw(d, s, block)
-      args = s.is_a?(Prism::ForwardingSuperNode) ? (passed_on(d) || raise(GiveUp)) : arguments(s).map { text(_1) }
+      args = s.is_a?(Prism::ForwardingSuperNode) ? (passed_on(d) || (["*"] if d.parameters.slice == "*") || raise(GiveUp)) : arguments(s).map { text(_1) }
       args += [s.block ? (s.block.is_a?(Prism::BlockArgumentNode) ? text(s.block) : nil) : (block && "&#{block.name}")]
       tail = s.block.is_a?(Prism::BlockNode) ? " ".b + text(s.block) : ""
       "new(#{args.compact.map(&:b).join(", ")})".b + tail + "\n" * (s.slice.b.count("\n") - args.compact.join.b.count("\n") - tail.count("\n")).clamp(0, 99)

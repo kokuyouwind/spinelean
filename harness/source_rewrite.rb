@@ -100,6 +100,9 @@ module SourceRewrite
       out = render(0, @src.bytesize, [@root]).force_encoding(@enc)
       # 書き換えた文面が読めないとき（括弧の付き方が変わるなど）は、何も書き換えない
       Prism.parse(out).success? && out.count("\n") == @src.count("\n") ? out : @src.dup.force_encoding(@enc)
+    rescue GiveUp
+      # 文面を作るときに、書き換えられない形だとわかった
+      @src.dup.force_encoding(@enc)
     end
 
     private
