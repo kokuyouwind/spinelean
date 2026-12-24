@@ -70,6 +70,7 @@ tests/programs/block_tools.rb BlockTools
 tests/programs/byte_rebuild.rb ByteRebuild
 tests/programs/byte_truncate.rb ByteTruncate
 tests/programs/calendar.rb Calendar
+tests/programs/case_bands.rb CaseBands
 tests/programs/chunk_each.rb ChunkEach
 tests/programs/chunk_err_more.rb ChunkErrMore
 tests/programs/chunk_key_index.rb ChunkKeyIndex

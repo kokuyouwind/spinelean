@@ -49,6 +49,13 @@ end
 
 # 標準入力と ENV の書き換え（harness/source_rewrite_input.rb）が読む、起動したときの入力。意味論では harness/ast.rb が定数に置く
 INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
+# 自作の `===` を `__sr_case_eq` に変えても、`case … in` は元の文面のままで、harness/ast_pattern.rb が呼び分ける。CRuby でも動くように `===` を戻す
+PATTERN_PRELUDE = <<~RUBY
+  class Module
+    def method_added(m) = (alias_method(:===, m) if m == :__sr_case_eq)
+    def singleton_method_added(m) = (singleton_class.alias_method(:===, m) if m == :__sr_case_eq)
+  end
+RUBY
 # 意味論の対象外の印を通ったら、rescue されないように、そこで終える
 MARK = "source-rewrite-check: out of model"
 
@@ -59,13 +66,20 @@ if files.empty?
   files = dirs.flat_map { Dir[File.join(_1, "*.rb")].sort }
 end
 
+def preludes(dir, src)
+  code = src.b
+  return [] unless code.include?(SourceRewrite::PREFIX)
+
+  ["-r", INPUT_PRELUDE, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && code.match?(/^\s*in\b|[;\w)\]] in /n))]
+end
+
 def run(dir, path, src)
   # 例外のメッセージの中のパスが前後で変わらないように、同じ名前のファイルに置く
   sub = Dir.mktmpdir(nil, dir)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
   input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, "-W0", *(["-r", INPUT_PRELUDE] if src.b.include?(SourceRewrite::PREFIX)), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, "-W0", *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
   return nil if [124, 137].include?(st.exitstatus)
 
   [out, st.exitstatus || st.termsig, err.lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
@@ -104,6 +118,7 @@ def check(dir, f, skip)
 end
 
 results = Dir.mktmpdir("source-rewrite") do |dir|
+  File.write(File.join(dir, "pattern_prelude.rb"), PATTERN_PRELUDE)
   pipes = Array.new(opts[:jobs]) do |i|
     r, w = IO.pipe
     fork do

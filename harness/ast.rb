@@ -2829,7 +2829,7 @@ module SpinelAst
     when Prism::FalseNode then { t: "false" }
     when Prism::NilNode then { t: "nil" }
     # docs/decisions/2026-12-02-symbol-const-masgn.md: Symbol・定数・多重代入
-    when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
+    when Prism::SymbolNode then { t: "sym", v: symbol_value(node) }
     when Prism::ConstantReadNode
       name = node.name.to_s
       # モジュール・クラスの本体の中では、その本体の定数を先に探す（字句のスコープ）
@@ -3275,7 +3275,7 @@ module SpinelAst
 
   def case_pat(node)
     case node
-    when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
+    when Prism::SymbolNode then { t: "sym", v: symbol_value(node) }
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::StringNode then { t: "str", v: string_value(node) }
     when Prism::RangeNode
@@ -4472,7 +4472,15 @@ module SpinelAst
     recv.is_a?(Prism::ConstantReadNode) && !(@const_names.include?(recv.name.to_s) && !@class_names.include?(recv.name.to_s))
   end
 
-  # Symbol のリテラルの名前。識別子の形（末尾に ? ! = を1つまで）の名前だけ
+  # 値としての Symbol のリテラルの名前。`:+`・`:@v`・`:"a b"` のような識別子でない名前も読む（意味論は `to_sym` で作った同じ Symbol と区別
+  # しない。`inspect` は意味論の対象外。docs/decisions/2026-12-24-array-pack.md）
+  def symbol_value(node)
+    name = node.unescaped
+    raise Unsupported, "a symbol with invalid bytes (#{loc(node)})" unless name.valid_encoding? && [Encoding::UTF_8, Encoding::US_ASCII].include?(name.encoding)
+    name
+  end
+
+  # メソッドや項目の名前に使う Symbol のリテラルの名前。識別子の形（末尾に ? ! = を1つまで）の名前だけ
   def symbol_name(node)
     name = node.unescaped
     raise Unsupported, "symbol :#{name} (only identifier-like names) (#{loc(node)})" unless SYMBOL_NAME.match?(name)

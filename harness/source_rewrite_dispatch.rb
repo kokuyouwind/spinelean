@@ -33,34 +33,71 @@ module SourceRewrite
     MARK = "Default#{PREFIX}proc"
     DEFAULTS = %w[default default= default_proc default_proc=].freeze
     # 既定値を、`h[k]` のほかの書き方で読むもの
-    HIDDEN = /\.\s*(?:dig|values_at|to_proc)\b|\bMarshal\b|\bObjectSpace\b|%[<{]|:\[\]|"\[\]"|\.\s*\[\]|\bBasicObject\b|\bis_a\?\s*=/n
-    # 引数を2つ受け取れない lambda（TypeError）や、Proc でないものは、もとの `default_proc=` に任せる
-    SETTER = " def #{PREFIX}set_default_proc(h, f); " \
-             "f.is_a?(Proc) && (!f.lambda? || f.arity == 2 || (f.arity < 0 && f.arity > -4)) ? h.default = #{PREFIX}default(f) : h.default_proc = f; f; end;"
-    GETTERS = " def #{PREFIX}get_default(h); v = h.default; v.is_a?(#{MARK}) ? nil : v; end; " \
-              "def #{PREFIX}get_default_for(h, k); v = h.default(k); v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end; " \
-              "def #{PREFIX}get_default_proc(h); v = h.default; v.is_a?(#{MARK}) ? v.f : h.default_proc; end;"
+    HIDDEN = /\.\s*to_proc\b|:(?:dig|default|values_at|default_proc)=?(?!\w)|\bMarshal\b|\bObjectSpace\b|%[<{]|:\[\]|"\[\]"|\.\s*\[\]|\bBasicObject\b|\bis_a\?\s*=/n
     INDEXES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode].freeze
 
     private
 
     def plan
       news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash && n.block.is_a?(Prism::BlockNode) && options_only?(n) }
-      sets = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :default_proc= }
+      sets = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :default_proc= && n.receiver && !n.safe_navigation? && n.arguments&.arguments&.size == 1 }
+      # 値にした Hash のクラスの new も、ブロックを渡されうる
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.block && n.receiver.is_a?(Prism::LocalVariableReadNode) } && code.match?(/\bdefault_proc\b/n)
       return if (news.empty? && sets.empty?) || helpers_redefined? || code.match?(HIDDEN) || @nodes.any? { |n| hides_default?(n) }
 
       @closed = news.to_h { |n| [n, closed_text(n)] }.compact.compare_by_identity
       news.each { |n| @edits[n] = -> { "Hash.new(#{PREFIX}default(#{proc_text(n)}))" } }
-      readers = @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[default default_proc].include?(n.name) }
-      sets.each { |n| @edits[n] = -> { "#{PREFIX}set_default_proc(#{text(n.receiver)}, (#{text(n.arguments.arguments[0])}))" } }
-      readers.each do |n|
-        k = n.arguments && key(n)
-        @edits[n] = -> { "#{PREFIX}get_#{n.name}#{"_for" if k}(#{text(n.receiver)}#{", (#{text(k)})" if k})" }
-      end
-      @nodes.each { |n| index(n) }
+      @asked = []
+      @nodes.each { |n| index(n) || reader(n) }
       prepend_definitions do
         "class #{MARK}; attr_accessor :f; end; def #{PREFIX}default(f); d = #{MARK}.new; d.f = f; d; end; " \
-          "def #{PREFIX}at(h, k); v = h[k]; v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end;#{SETTER unless sets.empty?}#{GETTERS unless readers.empty?}#{@closed.values.map { |name, body| " def #{name}(); #{body}; end;" }.join}"
+          "def #{PREFIX}at(h, k); v = h[k]; v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end; #{@asked.uniq.map { |k| READERS[k] }.join}#{@closed.values.map { |name, body| " def #{name}(); #{body}; end;" }.join}"
+      end
+    end
+
+    # 既定値を読み書きする、`h[k]` のほかの書き方の関数。目印を見せずに、CRuby と同じ値を返す
+    READERS = {
+      default: "def #{PREFIX}default_of(h); v = h.default; v.is_a?(#{MARK}) ? nil : v; end; ",
+      default_for: "def #{PREFIX}default_for(h, k); v = h.default(k); v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end; ",
+      default_proc: "def #{PREFIX}default_proc(h); v = h.default; v.is_a?(#{MARK}) ? v.f : h.default_proc; end; ",
+      # 引数を2つ受け取れない lambda（TypeError）や、Proc でないものは、もとの `default_proc=` に任せる
+      set_proc: "def #{PREFIX}set_proc(h, f); " \
+                "f.is_a?(Proc) && (!f.lambda? || f.arity == 2 || (f.arity < 0 && f.arity > -4)) ? h.default = #{PREFIX}default(f) : h.default_proc = f; f; end; ",
+      values_at: "def #{PREFIX}values_at(h, ks); ks.map { |k| #{PREFIX}at(h, k) }; end; ",
+      dig: "def #{PREFIX}dig(h, ks); first = true; ks.each { |k| return nil if h.nil? && !first; " \
+           "raise(TypeError, \"\#{h.class} does not have #dig method\") if !first && (h.is_a?(Integer) || h.is_a?(Float) || h.is_a?(String) || h.is_a?(Symbol) || h.is_a?(TrueClass) || h.is_a?(FalseClass)); " \
+           "h = h.is_a?(Hash) ? #{PREFIX}at(h, k) : h.dig(k); first = false }; h; end; "
+    }.freeze
+
+    def reader(n)
+      return unless n.is_a?(Prism::CallNode) && n.receiver && !n.safe_navigation? && n.block.nil? && !heredocs_in?(n)
+
+      as = n.arguments&.arguments || []
+      plain = as.none? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { a.is_a?(_1) } }
+      call = lambda do |key, name, *rest|
+        @asked << key
+        @edits[n] = -> { "#{PREFIX}#{name}(#{[text(n.receiver), *rest.map(&:call)].join(", ")})" }
+      end
+      case n.name
+      when :default then as.empty? ? call.(:default, :default_of) : (call.(:default_for, :default_for, -> { text(as[0]) }) if plain && as.size == 1)
+      when :default_proc then call.(:default_proc, :default_proc) if as.empty?
+      when :default_proc= then as[0].is_a?(Prism::ArrayNode) ? raise(GiveUp) : call.(:set_proc, :set_proc, -> { "(#{text(as[0])})" })
+      when :dig then plain && !as.empty? ? call.(:dig, :dig, -> { "[#{as.map { text(_1) }.join(", ")}]" }) : raise(GiveUp)
+      when :values_at
+        raise GiveUp unless plain
+
+        @asked << :values_at
+        xs = temp
+        ks = as.map { temp }
+        @edits[n] = lambda do
+          "(#{xs} = #{text(n.receiver)}; #{as.zip(ks).map { |a, k| "#{k} = #{text(a)}; " }.join}#{xs}.is_a?(Hash) ? #{PREFIX}values_at(#{xs}, [#{ks.join(", ")}]) : #{xs}.values_at(#{ks.join(", ")}))"
+        end
+      when :sub, :sub!, :gsub, :gsub!
+        return unless as.size == 2 && !string?(as[1])
+
+        s, r, h = temp, temp, temp
+        m = temp
+        @edits[n] = -> { "(#{s} = #{text(n.receiver)}; #{r} = #{text(as[0])}; #{h} = #{text(as[1])}; #{h}.is_a?(Hash) ? #{s}.#{n.name}(#{r}) { |#{m}| #{PREFIX}at(#{h}, #{m}).to_s } : #{s}.#{n.name}(#{r}, #{h}))" }
       end
     end
 
@@ -75,8 +112,7 @@ module SourceRewrite
       when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then DEFAULTS.include?(n.read_name.to_s)
       # `&h`
       when Prism::BlockArgumentNode then !(n.expression.nil? || n.expression.is_a?(Prism::SymbolNode) || n.expression.is_a?(Prism::LambdaNode) || n.expression.is_a?(Prism::CallNode) || proc_name?(n.expression))
-      # `s.gsub(/…/, h)`
-      when Prism::CallNode then default_hidden?(n) || %i[sub sub! gsub gsub!].include?(n.name) && n.arguments&.arguments&.size == 2 && !string?(n.arguments.arguments[1])
+      when Prism::CallNode then default_hidden?(n)
       else false
       end
     end
@@ -133,7 +169,7 @@ module SourceRewrite
 
     def index(n)
       return unless index?(n)
-      return if heredocs_in?(n)
+      return true if heredocs_in?(n)
       return @edits[n] = -> { "#{PREFIX}at(#{text(n.receiver)}, #{key_text(n)})" } if n.is_a?(Prism::CallNode)
 
       @edits[n] = lambda do
@@ -154,6 +190,27 @@ module SourceRewrite
     def key_text(n)
       k = key(n)
       constant?(k) || k.is_a?(Prism::LocalVariableReadNode) || k.is_a?(Prism::CallNode) ? text(k) : "(#{text(k)})"
+    end
+  end
+
+  # `Set.new(xs) { |x| … }` を `Set.new(xs.map { |x| … })` にする（xs が nil なら空）
+  class SetBlockPass < Pass
+    ENUMERABLE = "#{PREFIX}out_of_model(\"Set.new of a value that is not Enumerable\")".freeze
+
+    private
+
+    def plan
+      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == :Set } || code.match?(/\bdef (?:map|nil\?)(?!\w)/n)
+
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Set && n.block.is_a?(Prism::BlockNode) && !heredocs_in?(n)
+
+        as = n.arguments&.arguments || []
+        next unless as.size == 1 && !as[0].is_a?(Prism::SplatNode) && !as[0].is_a?(Prism::KeywordHashNode)
+
+        xs = temp
+        @edits[n] = -> { "(#{xs} = #{text(as[0])}; #{xs}.nil? ? Set.new : #{xs}.is_a?(Enumerable) ? Set.new(#{xs}.map #{text(n.block)}) : #{ENUMERABLE})" }
+      end
     end
   end
 
