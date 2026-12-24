@@ -19,8 +19,11 @@ module SourceRewrite
     def control?
       return @control unless @control.nil?
 
-      @control = @passed || @stray&.any? || threads? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && (control_call?(n) || (fiber?(n) && n.arguments)) }
+      @control = @passed || @stray&.any? || threads? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && (control_call?(n) || (fiber?(n) && n.arguments)) || compound?(n) }
     end
+
+    # `Fiber[:k] ||= v` など
+    def compound?(n) = !n.is_a?(Prism::CallNode) && n.respond_to?(:receiver) && fiber_const?(n.receiver)
 
     # ThreadPass が置いた代わりのクラス
     def threads? = @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.constant_path.slice == "Thread" && n.slice.b.start_with?("class Thread; def __sr_library".b) }
@@ -67,7 +70,7 @@ module SourceRewrite
       # `f&.raise`・`&:kill`・`Fiber[:k] += 1`
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && (CONTROLS.include?(n.expression.unescaped.to_sym) || n.expression.unescaped == "raise") }
 
-      @nodes.each { |n| storage_update(n) if n.respond_to?(:receiver) && fiber_const?(n.receiver) && !n.is_a?(Prism::CallNode) }
+      @nodes.each { |n| storage_update(n) if compound?(n) }
     end
 
     # スレッドは、どれも自分の main の Fiber を持つ。代わりのクラスが本体を動かすところを包む
@@ -132,7 +135,11 @@ module SourceRewrite
       pairs = as[0].elements.to_h { |e| [e.key.unescaped, e.value] }
       raise GiveUp if pairs.size != as[0].elements.size || !(pairs.keys - %w[blocking storage]).empty? || pairs.values.any? { |v| !read_only?(v) && !v.is_a?(Prism::HashNode) }
 
-      [pairs["blocking"], pairs["storage"]]
+      # 書き換えた後は blocking、storage の順に計算する。ブロックがないときの例外は、その前に起こす
+      s = pairs["storage"]
+      raise GiveUp if s && !read_only?(s) && (pairs.keys[0] == "storage" && pairs["blocking"] && !constant?(pairs["blocking"]) || !n.block.is_a?(Prism::BlockNode))
+
+      [pairs["blocking"], s]
     end
 
     # `Fiber.new(&f)`。f の中に `Fiber.yield` があれば、place が止める

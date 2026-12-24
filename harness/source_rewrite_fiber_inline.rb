@@ -15,7 +15,7 @@ module SourceRewrite
     private
 
     def plan
-      return unless code.match?(/\bFiber\b/n) && !code.match?(/\b(?:block_given\?|binding|__method__|local_variables|define_method|method_missing|instance_eval|class_eval|caller|refine|prepend|alias)\b/n)
+      return unless code.match?(/\bFiber\b/n) && !code.match?(/\b(?:block_given\?|binding|__method__|__callee__|local_variables|define_method|method_missing|instance_eval|class_eval|caller|refine|prepend|alias)\b/n)
 
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
       attrs = @nodes.grep(Prism::SymbolNode).map(&:unescaped)
@@ -23,12 +23,25 @@ module SourceRewrite
         next unless @defs[c.name]&.size == 1 && (c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode)) && c.block.nil? && !c.safe_navigation?
 
         d = @defs[c.name][0]
-        next if attrs.include?(d.name.to_s) || !(in_fiber?(c) || (by = enclosing(c, Prism::DefNode)) && simple?(by)) || !simple?(d) || !same_self?(c, d) || (args = c.arguments&.arguments || []).size != requireds(d).size
+        next if attrs.include?(d.name.to_s) || !(in_fiber?(c) || (by = enclosing(c, Prism::DefNode)) && simple?(by)) || !simple?(d) || !same_self?(c, d) || !defined_before?(c, d) || (args = c.arguments&.arguments || []).size != requireds(d).size
         next if args.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
         @edits[c] = -> { inlined(d, args) }
       end
     end
+
+    # c が動くとき、d の定義が済んでいるか。c がメソッドの中にあれば、d より前の文が、このファイルのメソッドを呼んでいないこと
+    def defined_before?(c, d)
+      made = statement_of(d)
+      return true if enclosing(c, Prism::DefNode).nil? && statement_of(c).location.start_offset > made.location.start_offset
+
+      @root.statements.body.take_while { |s| !s.equal?(made) }.all? do |s|
+        [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].any? { |k| s.is_a?(k) } || [s, *descendants(s)].none? { |x| x.is_a?(Prism::CallNode) && @defs.key?(x.name) }
+      end
+    end
+
+    # n を含む、いちばん外側の文
+    def statement_of(n) = @root.statements.body.find { |s| s.location.start_offset <= n.location.start_offset && n.location.end_offset <= s.location.end_offset }
 
     def requireds(d) = d.parameters&.requireds || []
 
@@ -80,6 +93,9 @@ module SourceRewrite
     def defines_elsewhere?(name) = [Integer, Float, String, Array, Hash, Range, Struct, Comparable, Enumerable, Module].any? { |k| k.instance_methods.include?(name) && !Object.method_defined?(name) }
 
     def inlined(d, args)
+      # 互いに呼び合うメソッドは、置き換えが終わらない
+      raise GiveUp if (@open ||= []).any? { |x| x.equal?(d) }
+
       mark = "#{temp}_"
       # `go(go(3))` の中の go も、同じ def の変数の名前を替える。先に作る
       args = args.map { |a| text(a) }
@@ -95,7 +111,9 @@ module SourceRewrite
       end
       params = requireds(d).map(&:name)
       start = params.zip(args).map { |x, a| "#{mark}#{x} = ".b + a + "; ".b } + (names - params).map { |x| "#{mark}#{x} = nil; ".b }
+      @open << d
       out = "(".b + start.join.b + body_text(d.body) + ")".b
+      @open.pop
       raise GiveUp if Prism.parse(one_line(out).dup.force_encoding(@enc), scopes: [[]]).errors.any? { |e| !e.message.start_with?("Invalid") }
 
       # 2度目の置き換えは別の名前にする

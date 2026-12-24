@@ -39,6 +39,8 @@ module SourceRewrite
       @stepped = @nodes.any? { |n| names?(n, STEPS.keys) }
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && ((@stepped && SAME.include?(n.unescaped.to_sym)) || n.unescaped == "size") }
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && STEPS.key?(n.unescaped.to_sym) }
+      # 関数 enum_body は、Enumerator の each を2度途中まで動かして見分ける。自作の each を呼ぶ Enumerator では、その出力などが増える
+      raise GiveUp if code.match?(/\b(?:to_enum|enum_for)\b/n)
 
       all.each { |n| open_one(n) }
       if @stepped
