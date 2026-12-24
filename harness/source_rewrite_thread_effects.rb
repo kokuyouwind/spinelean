@@ -330,13 +330,15 @@ module SourceRewrite
     end
 
     def effect(n, frame)
+      return if shared_effect?(n)
+
       case n
       when Prism::CallNode then call_effect(n, frame)
       when *LOCAL_WRITES
         key = local(n)
         return if within?(scope_node(key), frame.root)
 
-        sum(n, key) or raise GiveUp
+        sum(n, key) || private_variable?(key) or raise GiveUp
       when Prism::LocalVariableReadNode
         key = local(n)
         return if within?(scope_node(key), frame.root)
@@ -428,6 +430,8 @@ module SourceRewrite
       return current_call(n) if thread_const?(n.receiver.is_a?(Prism::CallNode) ? n.receiver.receiver : nil) && n.receiver.name == :current
       return idle(n) if n.receiver.nil? && %i[sleep].include?(n.name) && !@defs.key?(:sleep)
 
+      return if n.name == :synchronize && !own_synchronize? && arguments(n).empty? && n.block.is_a?(Prism::BlockNode) && lock_key(n.receiver)
+
       @reads.all_ivars = true if %i[inspect dup clone dump].include?(n.name)
       name = n.name
       # `f(…)` は、このファイルの def だけを呼ぶ
@@ -441,7 +445,6 @@ module SourceRewrite
       # `f`・`f(…)` のように受け手がなく、def もないもの
       raise GiveUp if mine && !frame.own && !%i[raise loop proc lambda catch format sprintf block_given? Integer Float String Array Rational Complex Hash __method__ class is_a? respond_to? nil? then tap itself].include?(name)
       raise GiveUp if %i[inject reduce].include?(name) && arguments(n).any? { |a| a.is_a?(Prism::SymbolNode) && !%w[+ - * | & max min].include?(a.unescaped) }
-      return if name == :synchronize && lock_key(n.receiver) && arguments(n).empty? && n.block.is_a?(Prism::BlockNode)
       return if @known[name]
       # GC.start など
       return if n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :GC
@@ -491,7 +494,17 @@ module SourceRewrite
     end
 
     def mutex_new?(n)
-      n.is_a?(Prism::CallNode) && n.name == :new && n.arguments.nil? && n.block.nil? && (n.receiver.is_a?(Prism::ConstantReadNode) || (n.receiver.is_a?(Prism::ConstantPathNode) && thread_const?(n.receiver.parent))) && n.receiver.name == :Mutex
+      n.is_a?(Prism::CallNode) && n.name == :new && n.arguments.nil? && n.block.nil? && (n.receiver.is_a?(Prism::ConstantReadNode) || (n.receiver.is_a?(Prism::ConstantPathNode) && thread_const?(n.receiver.parent))) && (n.receiver.name == :Mutex || library_lock?(n.receiver))
+    end
+
+    # SyncPass が置いた、代わりのクラスの Mutex か Monitor か
+    def library_lock?(n) = %i[Thread__sr_Mutex Monitor].include?(n.name) && code.include?("class #{n.name}; def #{PREFIX}library")
+
+    # `synchronize` を、このファイルの中で自分で定義しているか
+    def own_synchronize?
+      return @own_synchronize unless @own_synchronize.nil?
+
+      @own_synchronize = @defs.key?(:synchronize) && @defs[:synchronize].any? { |d| !d.is_a?(Prism::DefNode) || !(c = enclosing(d, Prism::ClassNode)) || !library_lock?(c.constant_path) }
     end
 
     # n が `m.synchronize { … x += e … }` の x += e なら、x を @sums に入れて真を返す
@@ -500,7 +513,7 @@ module SourceRewrite
 
       b = enclosing(n, *SCOPES)
       call = @parent[b]
-      return false unless b.is_a?(Prism::BlockNode) && call.is_a?(Prism::CallNode) && call.name == :synchronize && !@defs.key?(:synchronize) && (lock = lock_key(call.receiver))
+      return false unless b.is_a?(Prism::BlockNode) && call.is_a?(Prism::CallNode) && call.name == :synchronize && !own_synchronize? && (lock = lock_key(call.receiver))
       # 足し込む変数とロックの組が、いつも同じ組になるもの
       same = case lock[0]
              when :const, :gvar then true

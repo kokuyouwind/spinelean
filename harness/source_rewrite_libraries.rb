@@ -6,7 +6,7 @@ module SourceRewrite
   # `require` を、読める形に書き換える（docs/decisions/2026-12-23-library-rewrite.md）。
   #
   # - 何も変えない `require`（組み込みになった set、そのファイルが使わないライブラリ）は消す。stringio は先頭に移す
-  # - strscan・ostruct・monitor・json は、spinelean の Ruby で書いた定義（harness/library_sources/）のうち、使うメソッドだけを `require` の行に入れる
+  # - strscan・ostruct・json は、spinelean の Ruby で書いた定義（harness/library_sources/）のうち、使うメソッドだけを `require` の行に入れる
   # - forwardable の def_delegator などは、同じに動く def に展開する
   #
   # 定義にないメソッド・定数を使うファイルでは `require` を残し、読めない理由として知らせる。
@@ -40,12 +40,11 @@ module SourceRewrite
     MISSING = {
       "strscan" => %i[concat values_at named_captures get_byte scan_byte scan_integer fixed_anchor? freeze],
       "ostruct" => %i[freeze eql? hash table new_ostruct_member! marshal_dump marshal_load encode_with init_with],
-      "monitor" => %i[new_cond wait_for_cond freeze],
       "json" => nil
     }.freeze
     # 定義にないが、使っていても書き換えるメソッド（Array や String の `<<` と見分けられない）。意味論は、クラスにないメソッドの呼び出しを対象外にする
     UNDEFINED = { "strscan" => %i[<<] }.freeze
-    CLASS_OF = { "strscan" => :StringScanner, "ostruct" => :OpenStruct, "monitor" => :Monitor, "json" => :JSON }.freeze
+    CLASS_OF = { "strscan" => :StringScanner, "ostruct" => :OpenStruct, "json" => :JSON }.freeze
     ALWAYS = %i[initialize inspect __sr_library].freeze
     REFLECTIVE = /\b(?:instance_methods|public_methods|method_defined\?|instance_method|define_method|method_missing|class_eval|instance_eval|instance_exec|instance_variable_get|instance_variable_set|instance_variables|Marshal|dup|clone|encoding|frozen\?|extend(?!\s+(?:Forwardable|SingleForwardable|self)\b))(?!\w)/n
 
@@ -142,7 +141,7 @@ module SourceRewrite
       return if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == name }
       return if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass.is_a?(Prism::ConstantReadNode) && n.superclass.name == name }
       return if MISSING[lib] && !(MISSING[lib] & called).empty?
-      return if without_requires.match?(REFLECTIVE) || (lib == "monitor" && code.match?(/MonitorMixin|Thread|Fiber|Ractor|\btrap\b|Timeout/n)) || (lib == "strscan" && code.include?("\\K"))
+      return if without_requires.match?(REFLECTIVE) || (lib == "strscan" && code.include?("\\K"))
       return json(node) if lib == "json"
 
       extra = lib == "ostruct" ? members : []

@@ -228,6 +228,23 @@ module SourceRewrite
     end
   end
 
+  # ShownNames の後に include する
+  module ValuedPrint
+    private
+
+    # `p` の値を使うところでも読めるように、値を変数に入れてから表示する
+    def show_p(n)
+      as = n.arguments&.arguments || []
+      return if as.empty? || as.all? { |a| plain?(a) }
+      raise GiveUp if n.block || heredocs_in?(n) || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+
+      @edits[n] = lambda do
+        ts = as.map { [temp, text(_1)] }
+        "(#{ts.map { |t, x| "#{t} = (#{x})" }.join("; ")}; puts(#{ts.map { |t, _| "#{t}.inspect#{back}" }.join(", ")}); #{ts.size == 1 ? ts[0][0] : "[#{ts.map(&:first).join(", ")}]"})"
+      end
+    end
+  end
+
   # クラス・モジュールの中に書いたクラス・モジュールを、トップレベルに出す（docs/decisions/2026-12-23-module-rewrite.md）。
   #
   #   module M; K = 1; class C; def f = K; end; def self.g = C.new; end

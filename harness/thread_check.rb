@@ -2,7 +2,7 @@
 
 # `Thread.new { … }` の書き換えの条件（どの順に切り替わっても結果が同じ）のランダムな検査（docs/decisions/2026-12-24-thread.md）。
 #
-#   $CRUBY harness/thread_check.rb [--seed N] [--count N] [--runs N] [--loosen NAME]
+#   $CRUBY harness/thread_check.rb [--seed N] [--count N] [--runs N] [--shared] [--loosen NAME]
 #
 # スレッドを何本か作り、間に main の文をはさんで待つプログラムを作る。順による文（ロックなしの足し算、同じ配列への <<、
 # 読まれている変数の書き換えなど）も混ぜる。
@@ -13,6 +13,7 @@
 #
 # - tests/thread_order/*.rb: 結果が順によるか、順によらないと文面から言えない、手で書いた短いプログラム。どれも、読めないか、対象外で止まる
 #
+# --shared は、いくつものスレッドが書き込む入れ物の形だけを作る。
 # --loosen は、条件の1つをわざとゆるめて流す（LOOSE の名前）。食い違いで落ちれば、この検査がその条件の抜けに気づけることがわかる。
 #
 # 何回動かしても同じだったことは、どの順でも同じことの証明ではない（docs/trust-boundary.md）。
@@ -24,6 +25,7 @@ seed = 1
 count = 160
 runs = 6
 loosened = false
+shared = false
 # 条件をわざとゆるめる書き方
 LOOSE = {
   "guard" => -> { define_method(:guards) { |_| } },                            # 待っていない間の書き換えを止めない
@@ -35,6 +37,10 @@ LOOSE = {
   "look" => -> { define_method(:look) { |_| } },                               # スレッドが動いている間に、Queue の長さなどを見てよい
   "passing" => -> { define_method(:check_passing) {} },                        # 積んだ値を、積んだ後に書き換えてよい
   "owned" => -> { alias_method(:g0, :guarded?); define_method(:guarded?) { |n| n.is_a?(Prism::LocalVariableReadNode) ? @sums.key?(key_of(n)) : g0(n) } }, # 1本だけが書き込む入れ物を、待つ前に見てよい
+  "claim" => -> { alias_method(:t0, :shared_text); define_method(:shared_text) { |stop| t0(stop).gsub(/unless o\.nil\? \|\| o\.equal\?\(t\);/, "if false;") } }, # 2本のスレッドが同じ番号を触ってよい
+  "alias" => -> { define_method(:shown?) { |_| false } },                      # 入れ物にほかの名前が付いてもよい
+  "order" => -> { define_method(:unordered?) { |_| true } },                   # 集めたものの並びを見てよい
+  "private" => -> { define_method(:private_variable?) { |_| true } },          # スレッドの外の変数に、いくつものスレッドが書いてよい
   "peek" => -> { define_method(:shows_sum?) { |_| false } }                    # 足し込んでいる途中の値を、main で attr_reader などから読んでよい
 }.freeze
 args = ARGV.dup
@@ -43,10 +49,11 @@ until args.empty?
   when "--seed" then seed = Integer(args.shift)
   when "--count" then count = Integer(args.shift)
   when "--runs" then runs = Integer(args.shift)
+  when "--shared" then shared = true
   when "--loosen"
     loosened = true
     SourceRewrite::ThreadPass.class_exec(&LOOSE.fetch(args.shift))
-  else abort "usage: harness/thread_check.rb [--seed N] [--count N] [--runs N] [--loosen #{LOOSE.keys.join("|")}]"
+  else abort "usage: harness/thread_check.rb [--seed N] [--count N] [--runs N] [--shared] [--loosen #{LOOSE.keys.join("|")}]"
   end
 end
 
@@ -102,8 +109,9 @@ class ThreadProgram
   RUBY
 
   # risk は、順によるかもしれない文を選ぶ割合
-  def initialize(rng, risk)
+  def initialize(rng, risk, shared: false)
     @rng = rng
+    @shared = shared
     @risk = risk
     @n = 0
   end
@@ -135,8 +143,9 @@ class ThreadProgram
   def group
     @n += 1
     t = "t#{@n}"
-    case @rng.rand(11)
+    case @shared ? 11 : @rng.rand(15)
     when 8..10 then queues(t)
+    when 11..14 then shared(t)
     when 7 # 足し込んでいる途中の値を読む
       add, read = pick([["lock.synchronize do\ntotal += k\nend", "lock.synchronize { total }"], ["box.gain(k)", "box.total"]])
       early = pick(["p #{read}", "", "", "#{t} << Thread.new do\n#{read}\nend"])
@@ -174,6 +183,31 @@ class ThreadProgram
     names = threads.map { _1[/\A\w+/] }
     [*lines, *threads.shuffle(random: @rng), (make unless inside), look, (last unless taken), *names.shuffle(random: @rng).map { "#{_1}.join" },
      "p #{out}, #{pick(["#{qs[0]}.size", "#{qs[-1]}.closed?", "#{qs[0]}.empty?"])}"].compact.join("\n")
+  end
+
+  # いくつものスレッドが書き込む入れ物: 番号ごとの書き込み、同じ Mutex の中の集計・収集、スレッドごとの変数。順による形も、risk の5倍の割合で混ぜる
+  def shared(t)
+    odd = @rng.rand < @risk * 5 ? @rng.rand(4) : nil
+    n = 2 + @rng.rand(3)
+    out = "out#{@n}"
+    made, line, seen =
+      case @rng.rand(4)
+      when 0 # 番号ごと
+        at = pick([0, 3].include?(odd) ? ["i / 2", "0"] : ["i", "#{n - 1} - i", "i * 1"])
+        [pick(["Array.new(#{n}, 0)", "Array.new(#{n})\n#{n}.times { |i| #{out}[i] = i }", "[#{Array.new(n) { @rng.rand(5) }.join(", ")}]"]),
+         "#{out}[#{at}] #{pick(["= i * step", "= [i, #{out}[#{at}]]", "+= 2"])}#{"\n#{out}[i] += 1" if odd.nil?}", odd == 1 ? "p #{out}" : nil]
+      when 1 # 集計
+        ["{ \"a\" => 0, \"b\" => 3 }", odd == 0 ? "#{out}[\"a\"] = #{out}[\"a\"] * 2 + i" : "lock.synchronize { #{out}[#{pick(["\"a\"", "i.odd? ? \"a\" : \"b\"".then { |k| odd == 2 ? "i" : k }])}] += i }", odd == 1 ? "p #{out}" : nil]
+      when 2 # 収集
+        ["[]", "lock.synchronize { #{out} << #{pick(["i", "i * step", "i % 2"])} }", odd == 1 ? "p #{out}.size" : nil]
+      else # スレッドごとの変数
+        ["[]", odd ? "spare = spare * 2 + i" : "2.times { i += step }", nil]
+      end
+    show = made == "[]" && ![0, 3].include?(odd) ? "#{out}.sort, #{out}.size, #{out}.sum" : out
+    also = odd == 2 ? "other#{@n} = #{out}\n" : ""
+    late = odd == 2 ? "p other#{@n}" : nil
+    ["#{out} = #{made}\n#{also}#{t} = #{n}.times.map do |i|\nThread.new do\n#{pick(["", "sleep 0.001", "sleep((#{n} - i) * 0.002)"])}\n#{line}\ni\nend\nend", seen, late,
+     pick([nil, "p data.sum"]), "p #{t}.map(&:value)", "p #{show}"].compact.join("\n")
   end
 
   def waiting(s) = "begin\n#{s}\nrescue ArgumentError, ZeroDivisionError => e\np e.class, e.message\nend"
@@ -229,7 +263,7 @@ fixed.each do |path|
 end
 
 rng = Random.new(seed)
-sources = Array.new(count) { |i| ThreadProgram.new(rng, [0.0, 0.05, 0.2][i % 3]).source }
+sources = Array.new(count) { |i| ThreadProgram.new(rng, [0.0, 0.05, 0.2][i % 3], shared: shared).source }
 build = File.join(ROOT, "build", "thread_check")
 FileUtils.mkdir_p(build)
 jitter = File.join(build, "jitter.rb")

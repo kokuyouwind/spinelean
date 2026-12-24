@@ -2026,7 +2026,7 @@ module SpinelAst
   def module_node(node)
     raise Unsupported, "module path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
-    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name)
+    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name) && !library_class?(node)
     if @defined_modules.include?(name) || @defined_classes.include?(name) || !@module_defs[name].equal?(node)
       raise Unsupported, "module #{name} defined twice (#{loc(node)})"
     end

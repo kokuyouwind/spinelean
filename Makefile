@@ -78,6 +78,7 @@ check-diff: str-misc-check
 check-diff: str-query-check
 check-diff: string-encoding-check
 check-diff: stringio-check
+check-diff: sync-check
 check-diff: thread-check
 check-diff: time-check
 check-diff: unicode-norm-check
@@ -351,6 +352,11 @@ fiber-check: $(LEAN_DEP)
 .PHONY: thread-check
 thread-check: $(LEAN_DEP)
 	$(CRUBY) harness/thread_check.rb --seed 1 --count 90 --runs 4
+
+# SizedQueue・ConditionVariable・Monitor と、Queue・Mutex の代わりのクラスのランダムな差分テスト（docs/decisions/2026-12-25-sync-classes.md）
+.PHONY: sync-check
+sync-check: $(LEAN_DEP)
+	$(CRUBY) harness/sync_check.rb --seed 1 --count 40
 
 # 名前が実行時に決まる `send` のランダムな差分テスト（docs/decisions/2026-12-24-runtime-send.md）
 .PHONY: runtime-send-check
