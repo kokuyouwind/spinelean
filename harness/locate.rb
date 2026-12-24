@@ -42,7 +42,7 @@ module SpinelLocate
   def program(source, path)
     SpinelAst.instance_variable_set(:@trace, true)
     SpinelAst.instance_variable_set(:@trace_id, 0)
-    SpinelAst.instance_variable_set(:@trace_procs, !source.b.match?(/\.\s*(?:sort!?|min|max|minmax)\s*\([^()\n]*&/n))
+    SpinelAst.instance_variable_set(:@trace_procs, !source.b.match?(/\.\s*(?:sort!?|min|max)\s*\([^()\n]*&/n))
     SpinelAst.instance_variable_set(:@trace_quiet, quiet_names(source))
     SpinelAst.program(source, path)
   ensure
@@ -183,8 +183,6 @@ module SpinelLocate
       return untraced { super } if @trace && node.is_a?(Prism::CallNode) && %i[sort sort!].include?(node.name) && node.block
       # Set のブロックつきの min(n)・max(n) も同じ（ブロックつきの sort で並べる。docs/decisions/2026-12-14-set-rest.md）
       return untraced { super } if @trace && node.is_a?(Prism::CallNode) && %i[min max].include?(node.name) && node.block && node.arguments
-      # ブロックつきの minmax も、ブロックつきの sort に読み替えることがある（harness/ast_block_twin.rb）
-      return untraced { super } if @trace && node.is_a?(Prism::CallNode) && node.name == :minmax && node.block
       j = super
       return j unless @trace && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::YieldNode)) && user_code?(j)
       id = (@trace_id += 1)

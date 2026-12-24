@@ -14,7 +14,8 @@ def enumrSizePats : List (List CasePat) :=
       .sym "gsub!", .sym "%sio_lines"],
      [.sym "times"], [.sym "upto"],
    [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"],
-   [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager"]]
+   [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager", .sym "cycle", .sym "combination", .sym "permutation",
+      .sym "repeated_combination", .sym "repeated_permutation"]]
 
 /-- `enumrPlainSizeE` の `case` の枝（最後はどれにも当たらないとき）。 -/
 def enumrSizeBodies : List Expr :=

@@ -117,8 +117,10 @@ module SpineleanHints
     when /\Aconstant (\S+) that is not assigned in this file\z/
       ["定数 `#{$1}` はこのファイルで代入していません（組み込みの定数はまだありません）",
        "spinelean の Ruby では、使う定数をトップレベルで `#{$1} = ...` と代入します"]
-    when /\Aclass (\S+) used as a value before its definition\z/
-      ["クラス `#{$1}` を、定義より前に動くかもしれないところで値として使っています", "クラスの定義を、ほかの文より前に書いてください"]
+    when /\A(\S+) before its definition in a nested scope\z/
+      ["入れ子のモジュールやクラスの中で、クラス `#{$1}` を、定義より前に動くかもしれないところで使っています", "クラスの定義を、ほかの文より前に書いてください"]
+    when /\Arescue (\S+) before its definition\z/
+      ["例外クラス `#{$1}` を、定義より前に動くかもしれない `rescue` に書いています", "例外クラスの定義を、ほかの文より前に書いてください"]
     when /\Aa class value in a program that defines self\.(\S+)\z/
       ["クラスの関数 `self.#{$1}` を定義したプログラムでは、`x.class` やクラスの値をまだ読めません", "クラスの関数を別の名前にしてください"]
     when /\Aconstant (\S+) that names a class or a builtin constant\z/
@@ -131,8 +133,10 @@ module SpineleanHints
     when /\Amultiple assignment target Prism::(\w+)\z/
       ["左辺に変数でないもの（`xs[i]`・`obj.x`・`(a, b)`）を書く多重代入のうち、この形はまだありません",
        "一時変数を使って1つずつ代入してください（`t = xs[i]`、`xs[i] = xs[j]`、`xs[j] = t`）"]
-    when /\Asymbol :(.*) \(only identifier-like names\)\z/
-      ["識別子の形でない Symbol（`:\"a b\"`・`:+` など）はまだありません", "`:red`・`:ok?` のような名前にするか、String で表してください"]
+    when /\Asymbol :(.*) \(names starting with % are reserved\)\z/
+      ["`%` で始まる2文字以上の Symbol は、内部で使う名前と重なるのでまだありません", "別の名前にするか、String で表してください"]
+    when /\Asymbol with invalid bytes\z/
+      ["正しくない UTF-8 の Symbol はまだありません", "String で表してください"]
     when /\APrism::InterpolatedSymbolNode\z/
       ["式展開を含む Symbol（`:\"a\#{x}\"`）はまだありません", "`\"a\#{x}\".to_sym` で書けます"]
     # docs/decisions/2026-12-02-open-class-inherit.md で継承と組み込みのクラスを開く形が入った。残るのはその外の形

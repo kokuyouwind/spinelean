@@ -261,7 +261,7 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[< <= > >=].include?(n.name) && !literal?(n.receiver) && !literal?(n.arguments.arguments[0]) } && hashes?
 
       # `==` を持つクラスがどれも `<=>` も持てば、`==` を呼ぶ Object#<=> は動かない
-      own_compare = @nodes.grep(Prism::DefNode).group_by(&:name).values_at(:==, :<=>).map { |ds| (ds || []).select { |d| d.receiver.nil? }.map { |d| @parent[@parent[d]] } }.then { |eq, cmp| (eq - cmp).empty? }
+      own_compare = @nodes.grep(Prism::DefNode).reject { |d| d.name == :<=> && descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }.group_by(&:name).values_at(:==, :<=>).map { |ds| (ds || []).select { |d| d.receiver.nil? }.map { |d| @parent[@parent[d]] } }.then { |eq, cmp| (eq - cmp).empty? }
       @nodes.each do |n|
         case n
         when Prism::CallNode

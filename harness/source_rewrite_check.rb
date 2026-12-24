@@ -125,7 +125,7 @@ def check(dir, f, skip)
 
   al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
   i = (0...[al.size, bl.size].max).find { al[_1] != bl[_1] }
-  [true, true, false, "違う: #{f}\n  例外: #{b && b[2]}  前: #{al[i].inspect}\n  後: #{bl[i].inspect}"]
+  [true, true, false, "違う: #{f}\n  例外: #{b && b[2].inspect}  前: #{al[i].inspect}\n  後: #{bl[i].inspect}"]
 end
 
 results = Dir.mktmpdir("source-rewrite") do |dir|

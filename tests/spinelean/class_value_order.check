@@ -1,10 +1,4 @@
-spinelean: tests/spinelean/class_value_order.rb は spinelean の Ruby の外です（6 か所）
-  2 行目: クラス `Late` を、定義より前に動くかもしれないところで値として使っています
-       2 | K = Late
-         → クラスの定義を、ほかの文より前に書いてください
-  4 行目: クラス `Late` を、定義より前に動くかもしれないところで値として使っています
-       4 |   L = Late
-         → クラスの定義を、ほかの文より前に書いてください
+spinelean: tests/spinelean/class_value_order.rb は spinelean の Ruby の外です（4 か所）
   6 行目: `instance_of?` に書けるのは、クラスを指す名前1つだけです（クラスを入れた定数や変数はまだ渡せません）
        6 |   def f(x) = x.instance_of?(N)
          → 変数 `k` にクラスを入れているなら、`x.class == k` と書いてください（クラスでもモジュールでもない値を渡すと、Ruby では TypeError になります）

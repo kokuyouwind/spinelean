@@ -308,7 +308,7 @@ module SourceRewrite
         next false unless n.is_a?(Prism::LocalVariableReadNode)
 
         up = @parent[n]
-        (up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ArgumentsNode) && %i[p puts print].include?(@parent[up].name)) || up.is_a?(Prism::EmbeddedStatementsNode) || returned_last?(n)
+        (up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && %i[p puts print].include?(@parent[up].name)) || up.is_a?(Prism::EmbeddedStatementsNode) || returned_last?(n)
       end
     end
 

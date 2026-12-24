@@ -262,6 +262,8 @@ theorem builtinEnumTarget_arrMinmax :
     builtinEnumTarget? "Array#minmax" = some (enumrWrapM "Array" (enumMinmaxM "Array" true), false) := by
   kernel_rfl
 
+theorem hasProcRet_arrMinmaxE : (enumMinmaxE true "Array").hasProcRet = false := by decide
+
 theorem arr_minmax_call {ms : Methods} {k b : Nat} {ns : List Int} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#minmax") (ha : arrGet st.heap b = some (ints ns)) :
     table ms (k + 2) (methodKey "Array" "minmax") [.ref "Array" b] c st =
@@ -271,7 +273,7 @@ theorem arr_minmax_call {ms : Methods} {k b : Nat} {ns : List Int} {c : Ctx} {st
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrMinmax, invokeBuiltinO, invokeDefO, Methods.find?]
   simp [enumrWrapM, enumrWrapNames, methodKey, List.find?, enumMinmaxM, enumMethod, withHomeO, catchRetO,
-    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE]
+    Expr.hasProcRet, Expr.hasProcRetList, hasProcRet_arrMinmaxE]
   have hr : objCmpRoute [] (arrGet st.heap b) = false := objCmpRoute_ints [] (by simpa [ints] using ha)
   have hmin : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "min" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (intsMin ns), ⟨E, o, st.heap, fr⟩) := by
@@ -291,7 +293,7 @@ theorem arr_minmax_strs_call {ms : Methods} {k b : Nat} {s0 : String} {ss : List
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrMinmax, invokeBuiltinO, invokeDefO, Methods.find?]
   simp [enumrWrapM, enumrWrapNames, methodKey, List.find?, enumMinmaxM, enumMethod, withHomeO, catchRetO,
-    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE]
+    Expr.hasProcRet, Expr.hasProcRetList, hasProcRet_arrMinmaxE]
   have hr : objCmpRoute [] (arrGet st.heap b) = false := by simp [ha, objCmpRoute, strVals, Value.isUserObj]
   have hmin : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "min" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (strsMin (s0 :: ss)), ⟨E, o, st.heap, fr⟩) := by

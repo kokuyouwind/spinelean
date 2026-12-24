@@ -1,4 +1,5 @@
 import SpinelSem.HashEachDeleteLemmas
+import SpinelSem.SumLoopLemmas
 
 /-!
 # Hash の値を集める繰り返し（`map`・`count`・`sum`）の途中で組が消える補題
@@ -201,9 +202,11 @@ theorem sum_hash_key_acc {mode : IntMode} {blk : List Value → St → Outcome V
     ∃ acc s', I es₀.length acc s' ∧
       blockSendO mode blk bound (.ref "Hash" a) "sum" [] st =
         ((blockSumO mode (.int 0) acc s').1, hashIterSet (· - 1) a (blockSumO mode (.int 0) acc s').2) := by
-  obtain ⟨acc, s', hI, h⟩ := hashIterO_key_acc (k := fun rs st' => blockSumO mode (.int 0) rs st') hnd I h0 hh hstep
-    hskip hbound hI0
-  exact ⟨acc, s', hI, by simpa [blockSendO] using h⟩
+  have hk := fun k => hashIterO_key_acc (k := k) hnd I h0 hh hstep hskip hbound hI0
+  obtain ⟨acc, s', hI, h⟩ := hk (blockSumO mode (.int 0))
+  obtain ⟨_, _, -, h1⟩ := hk (fun _ s => (.ok .nil, s))
+  obtain ⟨_, _, -, h2⟩ := hk (fun _ s => (.ok (.int 0), s))
+  exact ⟨acc, s', hI, by simpa [blockSendO, hashSumIterO_eq (by rw [h1]) (by rw [h2])] using h⟩
 
 /-! ### 引数が1つのブロック（`%map_assoc`・`%count_assoc`・`%sum_assoc`。組の新しい配列 `[k, v]` を1つ渡す） -/
 
@@ -224,7 +227,7 @@ theorem blockSendO_count_assoc {mode : IntMode} {blk : List Value → St → Out
 /-- `%sum_assoc` は、組の配列を渡す繰り返しのブロックの値を 0 に順に足す。 -/
 theorem blockSendO_sum_assoc {mode : IntMode} {blk : List Value → St → Outcome Value} {bound a : Nat} {st : St} :
     blockSendO mode blk bound (.ref "Hash" a) "%sum_assoc" [] st =
-      hashIterO (hashAssocBlk blk a) bound a (fun rs st' => blockSumO mode (.int 0) rs st') st := rfl
+      hashSumIterO (hashAssocBlk blk a) bound a (blockSumO mode (.int 0)) st := rfl
 
 /-- 引数が1つのブロックを渡す Hash の `count` は、組の配列を1つ渡す `%count_assoc` になる（`pairRename`）。 -/
 theorem sendBlock_hash_count_assoc (call : Callee) (a : Nat) (p : String) (ls : List String) (body : RubyM Value) (c : Ctx)
@@ -309,10 +312,13 @@ theorem sum_assoc_hash_key_acc {mode : IntMode} {blk : List Value → St → Out
     ∃ acc s', I es₀.length acc s' ∧
       blockSendO mode blk bound (.ref "Hash" a) "%sum_assoc" [] st =
         ((blockSumO mode (.int 0) acc s').1, hashIterSet (· - 1) a (blockSumO mode (.int 0) acc s').2) := by
-  obtain ⟨acc, s', hI, h⟩ := hashIterO_key_accW (W := hashAssocBlk blk a)
+  have hk := fun k => hashIterO_key_accW (k := k) (W := hashAssocBlk blk a)
     (F := fun e s => blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr [e.1, e.2]] })
-    (k := fun rs st' => blockSumO mode (.int 0) rs st') (fun ws s e he => by simp [hashAssocBlk, he, allocO, bindO])
-    hnd I h0 hh hstep hskip hbound hI0
-  exact ⟨acc, s', hI, by simpa [blockSendO, stepMoreO, hashBangSendO] using h⟩
+    (fun ws s e he => by simp [hashAssocBlk, he, allocO, bindO]) hnd I h0 hh hstep hskip hbound hI0
+  obtain ⟨acc, s', hI, h⟩ := hk (blockSumO mode (.int 0))
+  obtain ⟨_, _, -, h1⟩ := hk (fun _ s => (.ok .nil, s))
+  obtain ⟨_, _, -, h2⟩ := hk (fun _ s => (.ok (.int 0), s))
+  exact ⟨acc, s', hI, by
+    simpa [blockSendO, stepMoreO, hashBangSendO, hashSumIterO_eq (by rw [h1]) (by rw [h2])] using h⟩
 
 end SpinelSem
