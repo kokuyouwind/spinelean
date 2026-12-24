@@ -65,6 +65,7 @@ check-diff: kernel-conv-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
+check-diff: own-operator-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: regexp-check
@@ -98,6 +99,8 @@ check-static: unicode-tables
 .PHONY: check-multi
 check-multi: builtin-block-check
 check-multi: case-eq-check
+check-multi: copy-check
+check-multi: core-base-check
 check-multi: core-class-check
 check-multi: core-reopen-check
 check-multi: enum-block-value-check
@@ -114,6 +117,7 @@ check-multi: own-new-check
 check-multi: pack-check
 check-multi: proc-check
 check-multi: reflection-check
+check-multi: respond-check
 check-multi: rewrite-mix-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
@@ -486,6 +490,11 @@ source-rewrite-check:
 namespace-check:
 	$(CRUBY) harness/namespace_check.rb
 
+# Range・Numeric・BasicObject・String・Array・Hash の継承の書き換えの前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-core-bases.md）
+.PHONY: core-base-check
+core-base-check:
+	$(CRUBY) harness/core_base_check.rb --seed 1 --count 600
+
 # 組み込みのクラスを開く形・継承する形の書き換えで、呼ばれるメソッドが変わらないか（ランダムなプログラムを CRuby で動かす。docs/decisions/2026-12-23-core-class-rewrite.md）
 .PHONY: core-class-check
 core-class-check:
@@ -504,6 +513,12 @@ definition-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_check.rb --kind names --count 120
 	$(CRUBY) harness/definition_check.rb --kind records --count 120
 	$(CRUBY) harness/definition_check.rb --kind objects --count 120
+
+# クラス自身の代入のメソッドと、`!`・`!=`・`=~`・クラスの値の演算子の書き換え（harness/source_rewrite_class_writer.rb・source_rewrite_operators.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-operators.md）
+.PHONY: own-operator-check
+own-operator-check: $(LEAN_DEP)
+	$(CRUBY) harness/own_operator_check.rb --kind writers --count 100
+	$(CRUBY) harness/own_operator_check.rb --kind operators --count 100
 
 # `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
 .PHONY: method-table-check
@@ -547,9 +562,19 @@ builtin-block-check: $(LEAN_DEP)
 pack-check: $(LEAN_DEP)
 	$(CRUBY) harness/pack_check.rb
 
+# `dup`・`clone`・`initialize_copy` の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-object-copies.md）
+.PHONY: copy-check
+copy-check: $(LEAN_DEP)
+	$(CRUBY) harness/copy_check.rb
+
 .PHONY: reflection-check
 reflection-check: $(LEAN_DEP)
 	$(CRUBY) harness/reflection_check.rb
+
+# `respond_to?`・`super`・クラス自身のインスタンス変数の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-respond-to.md）
+.PHONY: respond-check
+respond-check: $(LEAN_DEP)
+	$(CRUBY) harness/respond_check.rb
 
 # 引数の `*xs` の書き換え（harness/source_rewrite_splat.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: splat-check

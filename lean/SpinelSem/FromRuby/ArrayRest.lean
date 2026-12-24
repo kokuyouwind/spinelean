@@ -6,6 +6,12 @@ namespace SpinelSem.FromRuby.ArrayRest
 
 open SpinelSem
 
+/-- `def __sr_dup_of(x)` -/
+def «__sr_dup_of» : MethodDef where
+  name := "__sr_dup_of"
+  params := ["x"]
+  body := (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Range")) (.ret (.var "x")) .nil) (.send (.var "x") "dup" []))
+
 /-- `def evens(xs)` -/
 def «evens» : MethodDef where
   name := "evens"
@@ -22,7 +28,7 @@ def «squares» : MethodDef where
 def «pad» : MethodDef where
   name := "pad"
   params := ["xs", "n"]
-  body := (.seq (.assign "ys" (.send (.var "xs") "dup" [])) (.seq (.send (.var "ys") "fill" [(.int 0), (.send (.var "ys") "length" []), (.var "n")]) (.var "ys")))
+  body := (.seq (.assign "ys" (.call "__sr_dup_of" [(.var "xs")])) (.seq (.send (.var "ys") "fill" [(.int 0), (.send (.var "ys") "length" []), (.var "n")]) (.var "ys")))
 
 /-- `def last_neg(xs)` -/
 def «last_neg» : MethodDef where
@@ -38,6 +44,7 @@ def «desc» : MethodDef where
 
 /-- `tests/programs/array_rest.rb` のプログラム全体。 -/
 def program : Program := [
+  .defn «__sr_dup_of»,
   .defn «evens»,
   .defn «squares»,
   .defn «pad»,
@@ -70,6 +77,19 @@ namespace SpinelSem.FromRuby.ArrayRest.Code
 
 open SpinelSem
 
+/-- `def __sr_dup_of(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
+def «__sr_dup_of» (call : Callee) : RubyM Value := do
+  let _ ← if (← orM (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))) (do isAM "Range" (← var "x"))).truthy then (do
+      returnM (← var "x")
+    ) else (do
+      pure .nil
+    )
+  dispatch call (← var "x") "dup" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_dup_of_eq» (call : Callee) : denote call ArrayRest.«__sr_dup_of».body = «__sr_dup_of» call := by
+  simp only [ArrayRest.«__sr_dup_of», «__sr_dup_of», denote_unfold] <;> rfl
+
 /-- `def evens(xs)` を翻訳した Lean のコード（引数はローカル変数 `xs`）。 -/
 def «evens» (call : Callee) : RubyM Value := do
   dispatch call (← sendBlock call (← var "xs") "grep" [← rangeM false (← lit 0) (← lit 10)] (blockM ["v"] ["v"] (do
@@ -92,7 +112,7 @@ theorem «squares_eq» (call : Callee) : denote call ArrayRest.«squares».body 
 
 /-- `def pad(xs, n)` を翻訳した Lean のコード（引数はローカル変数 `xs`, `n`）。 -/
 def «pad» (call : Callee) : RubyM Value := do
-  let _ ← assign "ys" (← dispatch call (← var "xs") "dup" [])
+  let _ ← assign "ys" (← call "__sr_dup_of" [← var "xs"])
   let _ ← dispatch call (← var "ys") "fill" [← lit 0, ← dispatch call (← var "ys") "length" [], ← var "n"]
   var "ys"
 

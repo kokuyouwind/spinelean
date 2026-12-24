@@ -44,7 +44,8 @@ Spinel のテストのうち「読めない」理由が1つだけのもの（2,2
 ## 効果
 
 main（d2676de6）と比べて、読んだ後の AST が変わった Spinel のテストは 350 本で、そのうち CRuby と一致するものが 49 本から 203 本になった。
-一致でなくなったものはない。残る不一致は3本で、どれも読めるようになって見えた、前からある意味論の誤り（`Eval.lean` を変えるので、ここでは直さない）。
+一致でなくなったものはない。このとき残った不一致は3本で、どれも読めるようになって見えた、前からある意味論の誤りだった。3本とも、先に main に入った
+PR #538（docs/decisions/2026-12-24-binary-keys-symbols.md）で直り、この変更が main に入った時点（ba5f2509）では一致している。
 
 - `[3, nil].repeated_permutation(2).size` が 4 でなく 2（`poly_recv_repeated_each_index.rb`）
 - 定義する前のクラスを `when Later` で見ると、NameError でなく偽（`case_when_class_never_matching_local.rb`）

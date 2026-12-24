@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "stringio" # CORE_NAMES の名前を Object.const_get で見る
 require_relative "core_methods"
 require_relative "fresh_strings"
 
@@ -132,14 +133,16 @@ module SourceRewrite
     # クラスの本体とトップレベルで、このファイルのメソッドを動かさない呼び出し
     DEFINING = %i[attr_reader attr_writer attr_accessor private public protected module_function private_constant include extend require
                   alias_method def_delegator def_delegators def_instance_delegator def_instance_delegators def_single_delegator def_single_delegators].freeze
-    HOOKS = %i[included extended inherited method_added singleton_method_added const_missing prepended].freeze
+    HOOKS = %i[append_features extend_object prepend_features included extended inherited method_added singleton_method_added const_missing prepended].freeze
 
     # トップレベルの文 stmt までが、クラス・メソッド・値の決まった定数を定義するだけで、このファイルのメソッドを動かさないか
     def defines_only?(stmt)
-      return false if stmt.nil? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
+      return false if stmt.nil? || hooks?
 
       @root.statements.body.take_while { _1.location.start_offset <= stmt.location.start_offset }.all? { |s| quiet?(s) }
     end
+
+    def hooks? = @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
 
     def quiet?(n)
       case n
@@ -252,6 +255,9 @@ module SourceRewrite
     end
 
     # 評価しても何も起きず、いつ評価しても同じ値のもの
+    # constant? のうち、self を含まないもの。self は、クラスの値になりうる
+    def fixed_value?(n) = constant?(n) && descendants(n).none?(Prism::SelfNode)
+
     def constant?(n)
       case n
       when Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::StringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode
@@ -419,7 +425,9 @@ module SourceRewrite
     # `*x` の x.to_a が組み込みのものだと言えないか
     def own_to_a?
       @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
-        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
+        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name) &&
+          # CoreBasePass が置いた Range の代わりのクラス。`*r` のほうを `*__sr_splat_range(r)` に直してある
+          !(n.name == :to_a && enclosing(n, Prism::ClassNode)&.name == :"Range#{PREFIX}base")
       }
     end
 
@@ -1311,14 +1319,18 @@ module SourceRewrite
 
 end
 
+require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_values"
+require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_coerce"
+require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
+require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
@@ -1358,6 +1370,7 @@ require_relative "source_rewrite_range_new"
 require_relative "source_rewrite_range_walk"
 require_relative "source_rewrite_record_class"
 require_relative "source_rewrite_reflection"
+require_relative "source_rewrite_respond"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_splat"
@@ -1400,13 +1413,17 @@ module SourceRewrite
     ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
     ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
+    BlankSlatePass,      # `class B < BasicObject`（source_rewrite_blank_slate.rb）
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
+    RespondPass,         # `respond_to?`（source_rewrite_respond.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
+    CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
+    CoreBasePass,        # `class R < Range`・`class N < Numeric`（source_rewrite_core_bases.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     StreamPass,          # 標準出力・標準エラー出力の値、`warn`・`putc`・`display`（source_rewrite_streams.rb）
     SeparatorPass,       # 差し替えていない `$/`・`$,`・`$;`（source_rewrite_streams.rb）
@@ -1445,12 +1462,13 @@ module SourceRewrite
     GeneratorPass,       # （2回目）
     SlicePass,           # `slice_before { … }` などの Enumerator と、`Enumerator.produce`（source_rewrite_slices.rb）
     MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
+    ClassWriterPass,     # クラス自身の代入のメソッド `def self.x=(v)`（source_rewrite_class_writer.rb）
     RootInitPass,        # いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
     YieldPass,           # モジュールのメソッドと、Enumerable の each の `&b`
     EachValuesPass,      # （2回目）
     ModulePass,          # モジュールの中の include・attr_reader、extend、module_function、private
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
-    ReflectionPass,      # `instance_variable_get` などと、`respond_to?(m, true)`（source_rewrite_reflection.rb）
+    ReflectionPass,      # `instance_variable_get`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）
     DataSplatPass,       # Data の `K.new(**h)`・`x.with(**h)`（source_rewrite_data_splat.rb）
     BuiltinKeywordPass,  # 組み込みのメソッドに渡すキーワード引数（source_rewrite_builtin_keywords.rb）

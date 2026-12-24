@@ -33,6 +33,7 @@ module SourceRewrite
       bare = @nodes.any? { |n| calls?(n, :allocate) && (kind = receiver_kind(n)) != :other && !(kind.is_a?(Symbol) && !spaces[kind]) }
       return if @own.values.all?(&:empty?) && !bare
 
+      raise GiveUp if @nodes.any? { |n| renamed_new?(n) }
       raise GiveUp if code.match?(SEEN) || named_elsewhere? || @own.values.flat_map(&:keys).any? { |k| CORE_NAMES.include?(k) }
       raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (%i[respond_to? class].include?(d.name) || HOOK_DEFS.include?(d.name)) }
 
@@ -43,6 +44,12 @@ module SourceRewrite
       @tails.each { |c, texts| open_body(c, texts) }
     rescue GiveUp
       @edits.clear
+    end
+
+    # `alias new f`・`alias_method :new, :f`。後の段が `def self.new` にすると、足した関数の `new(…)` がそれを呼ぶ
+    def renamed_new?(n)
+      n.is_a?(Prism::AliasMethodNode) && n.new_name.slice.delete_prefix(":") == "new" ||
+        n.is_a?(Prism::CallNode) && n.name == :alias_method && names_of(arguments(n).first(1))&.first.to_s == "new"
     end
 
     # 自分で定義するクラスの名前から、その def の並び
@@ -65,7 +72,10 @@ module SourceRewrite
     def named_elsewhere?
       return true if @own.values.any? { _1.key?(:unknown) }
 
-      @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) || n.is_a?(Prism::XStringNode)) && NAMES.key?(n.unescaped.to_sym) } ||
+      named = @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) || n.is_a?(Prism::XStringNode)) && (n.unescaped == "allocate" || n.unescaped == "new" && @own[:new].any?) }
+      return named if @own.values.all?(&:empty?)
+
+      named ||
         @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) } ||
         @nodes.any?(Prism::AliasMethodNode) && @nodes.grep(Prism::AliasMethodNode).any? { |n| NAMES.key?(n.old_name.slice.to_sym) }
     end
@@ -236,10 +246,13 @@ module SourceRewrite
         raise GiveUp if ups(k).any? { |u| spaces[u].nil? && !%i[Object Comparable Enumerable Kernel].include?(u) || spaces[u]&.first.is_a?(Prism::ModuleNode) && spaces[u].any? { |c| body_of(c).any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize } } }
 
         first = cs[0]
-        if inits.any? || top
-          given = inits.any? ? blanks(inits[0]) : ""
+        # キーワードを受け取る initialize は、クラスの名前を書いた new でないと、KeywordPass が呼び先を決められない
+        near = line(k).flat_map { |c| spaces[c].flat_map { body_of(_1) } }.find { |s| s.is_a?(Prism::DefNode) && s.name == :initialize }
+        named = near&.parameters&.keywords&.any?
+        if inits.any? || top || named
+          given = "#{blanks(near) if named || inits.any?}"
           t = temp
-          @tails[first] << "def self.#{BARE_NAME} = (#{BARE} = true; #{t} = new(#{given}); #{BARE} = false; #{t})"
+          @tails[first] << "def self.#{BARE_NAME} = (#{BARE} = true; #{t} = #{"#{k}." if named}new(#{given}); #{BARE} = false; #{t})"
         end
         @tails[first] << "def self.#{NAMES[:allocate]} = #{BARE_NAME}()" if top && (@own[:allocate][k].nil? || later?(:allocate, k))
       end

@@ -21,7 +21,8 @@ module SourceRewrite
     # どのオブジェクトにもあるメソッドを呼ぶ super の、値の文面。引数の文面を受け取る。
     # 引数が合わなければ GiveUp
     ROOT = {
-      initialize: ->(as) { "nil" if as.empty? },
+      # 引数を渡すと、数が合わない例外になる
+      initialize: ->(as) { as.empty? ? "nil" : "#{"[#{as.join(", ")}].empty? ? nil : " if as.all? { _1.start_with?("*") }}raise(ArgumentError, \"wrong number of arguments (given \#{[#{as.join(", ")}].size}, expected 0)\")" },
       :== => ->(as) { "equal?(#{as[0]})" if as.size == 1 },
       eql?: ->(as) { "equal?(#{as[0]})" if as.size == 1 },
       # オブジェクトの番地が入る
@@ -41,7 +42,7 @@ module SourceRewrite
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[include extend].include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
       return unless read_classes
 
-      @found = {}
+      top_level(supers)
       supers.group_by { |s| (d = enclosing(s, Prism::DefNode)) && owner(d) && [d.name, owner(d).kind] }.each do |key, group|
         next if key.nil?
 
@@ -63,6 +64,49 @@ module SourceRewrite
       end
     end
 
+    # トップレベルの def の super は、上に同じ名前のメソッドがなければ NoMethodError。呼ぶのがトップレベルだけなら、self は main
+    def top_level(supers)
+      supers.group_by { enclosing(_1, Prism::DefNode) }.each do |d, group|
+        next unless d && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) && d.name.match?(/\A[a-z_]\w*[?!]?\z/)
+        next if Object.method_defined?(d.name) || Object.private_method_defined?(d.name) || code.match?(/\b(?:method_missing|require|instance_exec|instance_eval)\b/n) || group.any? { _1.block || heredocs_in?(_1) }
+        next if @nodes.any? { |n| calls_from_object?(n, d.name) }
+
+        group.each { |s| @edits[s] = -> { super_text(s, d, :none, nil, :main) } }
+      end
+    end
+
+    # 名前が name のメソッドを、main でない self で呼びうるか
+    def calls_from_object?(n, name)
+      case n
+      when Prism::CallNode then n.name == name && (!n.receiver.nil? || !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?)
+      when Prism::SymbolNode, Prism::StringNode then n.unescaped.b == name.to_s.b
+      when Prism::AliasMethodNode then n.old_name.slice.delete_prefix(":") == name.to_s
+      end
+    end
+
+    # initialize の super の値を使うか。`harness/ast.rb` は、文として書いた super だけを読む
+    def value_used?(s)
+      # `*r` を渡すものは、後の段が引数の数ごとに分けた式にする
+      return true if s.is_a?(Prism::SuperNode) ? (s.arguments&.arguments || []).any?(Prism::SplatNode) : enclosing(s, Prism::DefNode).parameters&.rest
+
+      n = s
+      loop do
+        up = @parent[n]
+        case up
+        when Prism::StatementsNode
+          return false unless up.body.last.equal?(n)
+
+          n = up
+          return !@parent[n].equal_loc.nil? if @parent[n].is_a?(Prism::DefNode)
+        when Prism::IfNode, Prism::UnlessNode then return true if up.predicate.equal?(n)
+          n = up
+        when Prism::ElseNode then n = up
+        when Prism::WhileNode, Prism::UntilNode then return up.predicate.equal?(n)
+        else return true
+        end
+      end
+    end
+
     def super?(n) = n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)
 
     # --- クラスとモジュール ---
@@ -74,6 +118,9 @@ module SourceRewrite
         next unless n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
         next if CORE_NAMES.include?(n.name) && n.constant_path.is_a?(Prism::ConstantReadNode)
         return nil unless n.constant_path.is_a?(Prism::ConstantReadNode) && !@types.key?(n.name) && (n.body.nil? || n.body.is_a?(Prism::StatementsNode)) && @parent[@parent[n]].is_a?(Prism::ProgramNode)
+
+        # Struct.new などで作ったクラスの開き直しでは、上のクラスがここに書かれていない
+        return nil if n.is_a?(Prism::ClassNode) && n.superclass.nil? && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name }
 
         @types[n.name] = n
       end
@@ -205,6 +252,8 @@ module SourceRewrite
       return true if @types[o.name].is_a?(Prism::ModuleNode) || s.block || enclosing(s, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) != d
       return true if s.is_a?(Prism::ForwardingSuperNode) && d.parameters && (d.parameters.rest || d.parameters.keyword_rest)
 
+      return true if d.name == :initialize && value_used?(s)
+
       ys = nexts(o, d.name).map(&:last).uniq
       ys.empty? || ys.any?(Symbol) || ys.any? { |y| @types[y.name].is_a?(Prism::ModuleNode) || takes_block?(definition(y, d.name)) }
     end
@@ -236,7 +285,7 @@ module SourceRewrite
     # 引数とブロックを直すだけで `harness/ast.rb` が読む super か。次のメソッドは親のクラスのもので、ブロックを使わない
     def plain?(d, o, ys)
       ys.size == 1 && ys[0].is_a?(Owner) && ys[0].kind == o.kind && [o, ys[0]].all? { @types[_1.name].is_a?(Prism::ClassNode) } && !takes_block?(definition(ys[0], d.name)) &&
-        descendants(d).select { super?(_1) }.all? { |s| enclosing(s, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).equal?(d) && !kept_block(s, d, false) }
+        descendants(d).select { super?(_1) }.all? { |s| enclosing(s, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).equal?(d) && !kept_block(s, d, false) && !(d.name == :initialize && value_used?(s)) }
     end
 
     # 次のメソッドに渡すブロックの文面。次のメソッドがブロックを使わなければ（used が false）、作っても何も起きないブロックは渡さない
@@ -339,7 +388,7 @@ module SourceRewrite
 
         descendants(d).select { super?(_1) }.each do |s|
           as = s.is_a?(Prism::SuperNode) ? (s.arguments&.arguments || []).map(&:slice) : passed_on(d)
-          raise GiveUp if as.any? { _1.start_with?("*", "&") } || ROOT.fetch(d.name).call(as).nil?
+          raise GiveUp if as.any? { _1.start_with?(*(d.name == :initialize ? ["**", "&"] : ["*", "&"])) || _1.match?(/\A\w+: /) } || ROOT.fetch(d.name).call(as).nil?
         end
       end
       @rewritten.each do |d, fn|
@@ -365,7 +414,7 @@ module SourceRewrite
              else ""
              end
       return root_text(s, d, args) if fn == :root
-      return "(#{"[#{args}]; " unless args.empty?}raise(NoMethodError, \"super: no superclass method '#{d.name}' for #{kind == :i ? 'an instance of #{self.class}' : 'class #{self.name}'}\"))" if fn == :none
+      return "(#{"[#{args}]; " unless args.empty?}raise(NoMethodError, \"super: no superclass method '#{d.name}' for #{{ i: 'an instance of #{self.class}', s: 'class #{self.name}', main: "main" }[kind]}\"))" if fn == :none
 
       used = nexts(owner(d), d.name).any? { |_, y| takes_block?(definition(y, d.name)) }
       given = s.block.nil? && blk ? "&#{blk}" : kept_block(s, d, used)
