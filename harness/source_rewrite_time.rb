@@ -62,9 +62,12 @@ module SourceRewrite
 
     # `require "time"`（文として書いたもの）
     def library?(n)
-      n.is_a?(Prism::CallNode) && n.name == :require && n.receiver.nil? && @parent[n].is_a?(Prism::StatementsNode) &&
+      n.is_a?(Prism::CallNode) && n.name == :require && n.receiver.nil? && unused?(n) &&
         (as = n.arguments&.arguments.to_a).size == 1 && as[0].is_a?(Prism::StringNode) && as[0].unescaped == "time"
     end
+
+    # 文として書いて、値を使わないか。最後の文の値は、トップレベルのほかでは使うかもしれない
+    def unused?(n) = (up = @parent[n]).is_a?(Prism::StatementsNode) && (@parent[up].is_a?(Prism::ProgramNode) || !up.body.last.equal?(n))
 
     def plan
       return unless @src.match?(/\bTime\b/n)
@@ -150,7 +153,7 @@ module SourceRewrite
 
       descendants(c).each do |n|
         case n
-        when Prism::DefNode then raise GiveUp if inside.include?(n.name) || n.name.start_with?(PREFIX)
+        when Prism::DefNode then raise GiveUp if inside.include?(n.name) || MAKERS.key?(n.name) || PARSERS.key?(n.name) || n.name.start_with?(PREFIX)
         when Prism::CallNode then raise GiveUp if (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && (MAKERS.key?(n.name) || %i[now alias_method define_method include prepend extend undef_method remove_method].include?(n.name))
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::AliasMethodNode, Prism::SuperNode, Prism::ForwardingSuperNode then raise GiveUp
         end

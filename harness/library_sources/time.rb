@@ -293,6 +293,7 @@ class Time__sr_v
     return __sr_time_digits(width > 0 ? width : 9) if c == "N"
     return Time__sr.zone_field(__sr_time_off, pad == "-" && @z == :utc, colons, last, width) if c == "z"
     return __sr_time_text(swap ? "utc" : "UTC", pad, width, up && !swap) if c == "Z" && @z == :utc
+    __sr_out_of_model("the name of the local time zone") if c == "Z" && @z.nil?
     __sr_out_of_model("Time#strftime with a width for the name of no time zone") if c == "Z" && width > 0
     return "" if c == "Z"
     return __sr_time_text(Time__sr.days_of_week[wday], pad, width, up || swap) if c == "A"

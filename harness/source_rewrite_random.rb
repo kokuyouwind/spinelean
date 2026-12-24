@@ -25,7 +25,7 @@ module SourceRewrite
       sample: ["", "xs.size > 1 ? stop : xs[0]"],
       sample_class: ["", "xs.all? { |x| x.class == xs[0].class } ? xs[0].class : stop"],
       sample_nil: ["", "xs.all? { |x| x.nil? } ? true : xs.any? { |x| x.nil? } ? stop : false"],
-      sample_in: ["", "!xs.empty?"],
+      sample_in: ["", "xs.all? { |x| x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(String) || x.is_a?(Symbol) || x.nil? } ? !xs.empty? : stop"],
       sample_n: [", n", "count; n == 0 || xs.empty? ? [] : xs.size == 1 ? [xs[0]] : stop"],
       sample_size: [", n", "count; n < xs.size ? n : xs.size"],
       sample_sort: [", n", "count; n == 0 ? [] : n >= xs.size && plain ? xs.sort : stop"],
@@ -82,6 +82,9 @@ module SourceRewrite
 
     # 同じ名前のメソッドを、ファイルが定義するか、名前で呼ぶか
     def shadowed?
+      # Array を継承したクラスや、1つの配列だけに足したメソッドは、並べ替えた配列にはない
+      return true if code.match?(/<\s*(?:::)?Array\b|\bClass\.new\(\s*(?:::)?Array\b|\b(?:extend|prepend|define_singleton_method|singleton_class)\b|\bdef\s+(?!self\b)\w+\.|\bclass\s*<<\s*(?!self\b)/n)
+
       @nodes.any? do |n|
         case n
         when Prism::DefNode then NAMES.include?(n.name)
@@ -125,6 +128,8 @@ module SourceRewrite
         next unless w.value.is_a?(Prism::CallNode) && DRAWS.include?(w.value.name) && !@drawn.key?(w.value) && (d = draw(w.value))
 
         reads = reads_of(name)
+        next unless dropped?(w, reads)
+
         was = @edits.dup
         reads.each { |n| draw_use(n, d) }
         if reads.all? { |n| @drawn.key?(n) } then put(w.value, "nil", w.value)
@@ -142,6 +147,17 @@ module SourceRewrite
       return unless [a, b].all? { |x| x.is_a?(Prism::CallNode) && DRAWS.include?(x.name) && seeded?(x.receiver) && !x.receiver.arguments.nil? && draw(x) } && a.slice == b.slice
 
       put(c, (c.name == :==).to_s, a)
+    end
+
+    # 代入 w の値を使わず、変数を読むところでは必ず w が動いた後か
+    def dropped?(w, reads) = (@parent[@parent[w]].is_a?(Prism::ProgramNode) || !@parent[w].body.last.equal?(w)) && assigned?(w, reads)
+
+    # 変数を読むところがどれも、w と同じ文の並びの中の、w より後にあるか
+    def assigned?(w, reads) = reads.all? { |n| n.location.start_offset > w.location.start_offset && within_list?(n, @parent[w]) }
+
+    def within_list?(n, list)
+      n = @parent[n] until n.nil? || n.equal?(list)
+      !n.nil?
     end
 
     def reads_of(name) = @nodes.select { |n| n.is_a?(Prism::LocalVariableReadNode) && n.name == name }
@@ -247,15 +263,15 @@ module SourceRewrite
 
     def seeded?(n)
       n.is_a?(Prism::CallNode) && n.name == :new && n.block.nil? && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Random &&
-        (a = n.arguments&.arguments.to_a).size <= 1 && a.all? { |x| number(x) }
+        (a = n.arguments&.arguments.to_a).size <= 1 && a.all? { |x| (v = number(x)) && !(v.is_a?(Float) && !v.finite?) }
     end
 
     # 一度だけ `r = Random.new(種)` と書いた変数
-    def kept = @kept ||= once.select { |_, w| seeded?(w.value) }
+    def kept = @kept ||= once.select { |name, w| seeded?(w.value) && assigned?(w, reads_of(name)) }
 
     # 使うところが全部決まった値になった `r = Random.new(種)` は、作らない
     def generators
-      kept.each { |name, w| put(w.value, "nil", w.value) if reads_of(name).all? { |n| @drawn.key?(@parent[n]) } }
+      kept.each { |name, w| put(w.value, "nil", w.value) if dropped?(w, reads_of(name)) && reads_of(name).all? { |n| @drawn.key?(@parent[n]) } }
     end
 
     # 値を使わない `srand(種)`
@@ -306,7 +322,7 @@ module SourceRewrite
       return nil unless c.receiver.is_a?(Prism::LocalVariableReadNode) && up.is_a?(Prism::ArgumentsNode) && up.arguments.size == 1
 
       call = @parent[up]
-      call if call.is_a?(Prism::CallNode) && call.name == :include? && call.receiver.is_a?(Prism::LocalVariableReadNode) && call.receiver.name == c.receiver.name && call.block.nil?
+      call if @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :== } && call.is_a?(Prism::CallNode) && call.name == :include? && call.receiver.is_a?(Prism::LocalVariableReadNode) && call.receiver.name == c.receiver.name && call.block.nil?
     end
 
     def definitions
