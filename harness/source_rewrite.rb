@@ -1347,6 +1347,7 @@ require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_error_fields"
 require_relative "source_rewrite_errors"
 require_relative "source_rewrite_exit_hooks"
+require_relative "source_rewrite_fiber_inline"
 require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_fixed_code"
@@ -1466,6 +1467,7 @@ module SourceRewrite
     ObjectIdPass,        # 同じオブジェクトかを比べる `object_id`（source_rewrite_object_ids.rb）
     LazyPass,            # 変数に入れた `xs.lazy.map { … }`（source_rewrite_lazy.rb）
     ThreadPass,          # 順によらない `Thread.new { … }`（source_rewrite_threads.rb）
+    FiberInlinePass,     # Fiber の本体から呼ぶ、自分のメソッドの中の `Fiber.yield`（source_rewrite_fiber_inline.rb）
     FiberPass,           # `Fiber.new { … Fiber.yield … }`（source_rewrite_fibers.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
     EachParameterPass,   # Enumerable のクラスの each の、渡さなくてよい引数（source_rewrite_enum_each.rb）
