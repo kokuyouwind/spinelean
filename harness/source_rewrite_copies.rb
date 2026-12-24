@@ -154,7 +154,7 @@ module SourceRewrite
       c = spaces[k][0]
       return false unless c.is_a?(Prism::ClassNode) && k != :Object && !k.to_s.match?(/\AObject#{PREFIX}\d/)
 
-      ups(k).all? { |u| spaces[u] || %i[Object Comparable Enumerable Kernel].include?(u) } && line(k).all? { |u| spaces[u].filter_map(&:superclass).all? { |s| s.is_a?(Prism::ConstantReadNode) && (spaces[s.name] || s.name == :Object) } }
+      ups(k).all? { |u| spaces[u] || %i[Object Comparable Enumerable Kernel].include?(u) } && line(k).all? { |u| spaces[u].filter_map { _1.superclass if _1.is_a?(Prism::ClassNode) }.all? { |s| s.is_a?(Prism::ConstantReadNode) && (spaces[s.name] || s.name == :Object) } }
     end
 
     def line(k)

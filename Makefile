@@ -36,7 +36,7 @@ check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
-check-diff: definition-check
+check-diff: enum-name-check
 check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
@@ -65,7 +65,6 @@ check-diff: kernel-conv-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
-check-diff: own-operator-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: regexp-check
@@ -84,6 +83,7 @@ check-diff: time-check
 check-diff: unicode-norm-check
 check-diff: unpack-check
 check-diff: value-key-check
+check-diff: value-ops-check
 .PHONY: check-static
 check-static: ast-threads-check
 check-static: layout-check
@@ -104,6 +104,7 @@ check-multi: copy-check
 check-multi: core-base-check
 check-multi: core-class-check
 check-multi: core-reopen-check
+check-multi: definition-check
 check-multi: enum-block-value-check
 check-multi: error-fields-check
 check-multi: exc-cause-check
@@ -116,6 +117,7 @@ check-multi: last-match-check
 check-multi: method-table-check
 check-multi: namespace-check
 check-multi: own-new-check
+check-multi: own-operator-check
 check-multi: pack-check
 check-multi: proc-check
 check-multi: reflection-check
@@ -482,6 +484,16 @@ int-times-check: $(LEAN_DEP)
 date-jd-check: $(LEAN_DEP)
 	$(CRUBY) harness/date_jd_check.rb --seed 1 --count 200
 
+# 名前を渡す inject と、ブロックなしの find・sort_by などの書き換えの差分テスト（docs/decisions/2026-12-24-inject-names.md）
+.PHONY: enum-name-check
+enum-name-check: $(LEAN_DEP)
+	$(CRUBY) harness/enum_name_check.rb
+
+# 数でない値の sum・オブジェクトを渡す format・同一性で比べる Hash などの書き換えの差分テスト（docs/decisions/2026-12-24-value-ops.md）
+.PHONY: value-ops-check
+value-ops-check: $(LEAN_DEP)
+	$(CRUBY) harness/value_ops_check.rb
+
 # `$!`・引数のない raise・cause の読み替えのランダムな差分テスト（docs/decisions/2026-12-22-exception-cause.md）
 .PHONY: exc-cause-check
 exc-cause-check: $(LEAN_DEP)
@@ -527,6 +539,7 @@ definition-check: $(LEAN_DEP)
 own-operator-check: $(LEAN_DEP)
 	$(CRUBY) harness/own_operator_check.rb --kind writers --count 100
 	$(CRUBY) harness/own_operator_check.rb --kind operators --count 100
+	$(CRUBY) harness/own_operator_check.rb --kind classes --count 100
 
 # `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
 .PHONY: method-table-check
