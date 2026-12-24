@@ -6,7 +6,7 @@
 #   $CRUBY harness/core_class_check.rb [--seed N] [--count N]
 #
 # 同じ名前のメソッドを、組み込みのクラス・それを継承したクラス・ふつうのクラスに重ねて置いたプログラムを作り、いろいろなクラスの値に
-# 呼ぶ。書き換えの前と後を CRuby で動かして、出力が同じかを比べる。書き換えた後が「意味論の対象外」で止まったら、そこまでを比べる。
+# 呼ぶ。定義の間に文を動かすもの、クラスのメソッドを足すものも混ぜる。書き換えの前と後を CRuby で動かして、出力が同じかを比べる。書き換えた後が「意味論の対象外」で止まったら、そこまでを比べる。
 
 require "optparse"
 require_relative "source_rewrite"
@@ -30,7 +30,7 @@ class CoreClassProgram
     @n = 0
     @names = Array.new(1 + @rng.rand(3)) { pick(NAMES.keys) }.uniq
     @classes = {}
-    @helpers = []
+    @singletons = ["Array.mk", "String.mk2"]
   end
 
   def source
@@ -39,6 +39,8 @@ class CoreClassProgram
     vars = values.each_with_index.map { |v, i| "v#{i} = #{v}" }
     all = (0...values.size).map { "v#{_1}" }
     calls = Array.new(6 + @rng.rand(6)) { show(all, values) }
+    # 定義の間にも文を動かす。そこで作れるのは、もう定義したクラスの値だけ
+    defs = defs.flat_map.with_index { |d, i| [d, *(early_calls(i) if @rng.rand < 0.4)] }
     "#{[*defs, *vars, "all = [#{all.join(", ")}]", *calls].join("\n")}\n"
   end
 
@@ -53,6 +55,11 @@ class CoreClassProgram
     when "Hash" then "#{name}.new"
     else "#{name}.new"
     end
+  end
+
+  def early_calls(i)
+    values = [pick(VALUES), pick(VALUES)]
+    ["e#{i} = #{values[0]}", "f#{i} = #{values[1]}", "all = [e#{i}, f#{i}]", show(["e#{i}", "f#{i}"], values, own: false)]
   end
 
   def definition
@@ -75,6 +82,12 @@ class CoreClassProgram
       head = "module #{mod}\n#{method(pick(NAMES.keys))}\nend\n#{head}"
       body.unshift("  include #{mod}")
     end
+    # クラスのメソッド
+    if !name && @rng.rand < 0.2
+      f = pick(%w[mk mk2])
+      body << "  def self.#{f}(x) = [#{@n += 1}, x, #{pick(["self", "name", "self.name", "[1].map { self }", "#{kind == "Array" ? "new(2, x)" : "block_given?"}", "self.mk(3)", "mk2(4)"])}]"
+      @singletons << "#{kind}.#{f}"
+    end
     # オブジェクトの番地を出力に入れない
     body << "  def to_s = \"obj\"" << "  def inspect = \"obj\"" if name && [nil, "Object"].include?(kind)
     [head, *body, "end"].join("\n")
@@ -84,11 +97,11 @@ class CoreClassProgram
     @n += 1
     arity = NAMES.fetch(name, 0)
     inner = pick(["#{@n}", "[#{@n}, #{own_call}]", "[#{@n}, #{own_call}]", "[#{@n}, super]", "[#{@n}, is_a?(Array)]", "[#{@n}, self.class == Array]", "[#{@n}, self]"])
-    inner = "[#{@n}, super(x)]" if inner.include?("super") && arity == 1
+    inner = pick(["[#{@n}, super(x)]", "[#{@n}, super]", "(x = 0; [#{@n}, super])"]) if inner.include?("super") && arity == 1
     case arity
     when 0 then "  def #{name} = #{inner}"
     when 1 then "  def #{name}(x) = #{inner}"
-    else "  def #{name}\n    [#{@n}, yield(#{@n})]\n  end"
+    else pick(["  def #{name}\n    [#{@n}, yield(#{@n})]\n  end", "  def #{name}(&b) = [#{@n}, super]", "  def #{name} = [#{@n}, super]", "  def #{name}(&b) = [#{@n}, super(&b)]", "  def #{name} = [#{@n}, super { |z| z }]"])
     end
   end
 
@@ -96,7 +109,7 @@ class CoreClassProgram
   def extra(v, name)
     copy = pick(["#{v}.dup", "#{v}.clone", "#{v}.to_a", "#{v}.to_s"])
     k = pick(@classes.keys + ["Array", "String"])
-    pick(["#{copy}.class", "#{copy}.is_a?(#{k})", "#{k} === #{v}", "(case #{v} when #{k} then 1 else 2 end)", "#{v} == #{copy}", ("#{copy}.#{name}" if NAMES[name] == 0), "#{v}.itself.class"].compact)
+    pick(["#{copy}.class", "#{copy}.is_a?(#{k})", "#{k} === #{v}", "(case #{v} when #{k} then 1 else 2 end)", "#{v} == #{copy}", "#{v}.respond_to?(:#{name})", ("#{copy}.#{name}" if NAMES[name] == 0), "#{v}.itself.class"].compact)
   end
 
   def own_call
@@ -108,7 +121,7 @@ class CoreClassProgram
     end
   end
 
-  def show(all, values)
+  def show(all, values, own: true)
     name = pick(@names)
     v = @rng.rand < 0.2 ? "(#{pick(values)})" : pick(all)
     call = case NAMES[name]
@@ -116,8 +129,9 @@ class CoreClassProgram
            when 1 then { "[]" => "#{v}[#{pick([0, ":a"])}]", "+" => "#{v} + #{v}", "<<" => "(#{v} << 7)" }[name] || "#{v}.#{name}(#{pick(["1", '"a"'])})"
            else "#{v}.#{name} { |e| e.inspect }"
            end
-    call = extra(v, name) if @rng.rand < 0.15
-    call = "[#{call}, #{v}.class, #{v}.is_a?(#{pick(@classes.keys + ["Array"])})]" if @rng.rand < 0.3
+    call = "#{pick(@singletons)}(#{v})" if @singletons.size > 2 && @rng.rand < 0.3
+    call = extra(v, name) if own && @rng.rand < 0.15
+    call = "[#{call}, #{v}.class, #{v}.is_a?(#{pick((own ? @classes.keys : []) + ["Array"])})]" if @rng.rand < 0.3
     "begin; p(#{call}); rescue NoMethodError, TypeError, ArgumentError; puts \"error\"; end"
   end
 end
