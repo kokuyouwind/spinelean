@@ -225,7 +225,7 @@ module SourceRewrite
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableTargetNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableOperatorWriteNode then n.name.to_s
         when Prism::SymbolNode, Prism::StringNode
           s = n.unescaped
-          s.match?(IVAR) ? s : (accessor?(n) ? "@#{s}" : nil)
+          s.match?(IVAR) && !s.start_with?("@#{PREFIX}") ? s : (accessor?(n) ? "@#{s}" : nil)
         end
       }.uniq
       # いちばん外側で値を入れた変数は main のもの
@@ -242,6 +242,8 @@ module SourceRewrite
 
     def access?(n)
       as = n.arguments&.arguments || []
+      # 前の段（ErrorPass）が足した、例外に隠して持たせる変数は、意味論がそのまま読む
+      return false if (as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode)) && as[0].unescaped.start_with?("@#{PREFIX}")
       return false unless as.size == ACCESS[n.name] && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && as.none? { _1.is_a?(Prism::SplatNode) || _1.is_a?(Prism::KeywordHashNode) }
       return !n.receiver.is_a?(Prism::ConstantReadNode) && !n.receiver.is_a?(Prism::ConstantPathNode) if n.receiver && !n.receiver.is_a?(Prism::SelfNode)
 
