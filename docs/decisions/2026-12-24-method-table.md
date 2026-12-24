@@ -57,3 +57,16 @@ r.perimeter; r.volume                          end
 - `prepend` と `method_missing` の両方を使うファイル。足した `def` と挟んだクラスの順を決める場合分けが増えるわりに、Spinel のテストにほとんどない
 - `BasicObject` を継承するクラス、`define_method` で名前を計算するもの、`refine`
 - クラスの本体の `protected`（`Eval.lean` に呼び出し元の検査がない）
+
+## 確かめ方
+
+- `harness/method_table_check.rb`（`make check` の `method-table-check`）が、`undef`・`remove_method`・`prepend`・`method_missing`・一覧・開き直しを
+  ランダムに組み合わせたプログラムを作り、書き換えの前後を CRuby で動かして比べる。シード 7〜13 の 28,000 本とシード 21・22 の 6,000 本で違いがない。
+  作る途中で、書き換えの誤りが8つ見つかった（上のクラスにないメソッドの `super` が `method_missing` に行く、後で include したモジュールの順など）
+- 書き換えない読み方（開き直したクラス、include し直し）は、前後を CRuby で比べても誤りが見つからない。同じようなプログラムを CRuby と意味論で比べた
+  （4,500 本）
+- `harness/source_rewrite_check.rb` を引数なしで流した。文面が変わる 6,515 本の前と後で違いはない（比べられない 298 本を除く）
+- 読んだ後の AST を、Spinel のテスト全部について変更の前後で比べ、変わったものだけを CRuby・意味論で動かした
+- `tests/programs/` に足した8本で、CRuby・Spinel・意味論の一致を確かめた
+
+試したプログラムで同じに動くことまでで、書き換えの正しさの証明ではない。
