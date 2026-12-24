@@ -19,7 +19,7 @@ module SourceRewrite
     include OneLine
 
     # 足した def が見えるもの
-    LISTS = /\b(?:instance_methods|public_instance_methods|private_instance_methods|protected_instance_methods|undefined_instance_methods|methods|public_methods|private_methods|protected_methods|singleton_methods|method_defined\?|public_method_defined\?|private_method_defined\?|protected_method_defined\?|instance_method|public_instance_method|singleton_method|method|public_method|super_method|owner|define_method|define_singleton_method|undef|undef_method|remove_method|prepend|source_location|__method__|caller|caller_locations|backtrace|refine|using|TracePoint|set_trace_func|ObjectSpace|const_missing|remove_const|const_set|instance_eval|class_eval|class_exec|module_exec|eval|binding|BasicObject|Ractor|Marshal|Delegator|SimpleDelegator|DelegateClass|full_message|detailed_message)(?!\w)/n
+    LISTS = /\b(?:instance_methods|public_instance_methods|private_instance_methods|protected_instance_methods|undefined_instance_methods|methods|public_methods|private_methods|protected_methods|singleton_methods|method_defined\?|public_method_defined\?|private_method_defined\?|protected_method_defined\?|instance_method|public_instance_method|singleton_method|method|public_method|super_method|owner|define_method|define_singleton_method|undef|undef_method|remove_method|prepend|source_location|__method__|caller|caller_locations|backtrace|refine|using|TracePoint|set_trace_func|ObjectSpace|const_missing|remove_const|const_set|instance_eval|instance_exec|class_eval|class_exec|module_exec|eval|binding|BasicObject|Ractor|Marshal|Delegator|SimpleDelegator|DelegateClass|full_message|detailed_message)(?!\w)/n
     # Ruby が値に暗黙に問い合わせる変換の名前
     CONVERSIONS = %i[to_ary to_a to_str to_hash to_proc to_int to_io to_path to_open to_sym to_regexp coerce exception deconstruct deconstruct_keys to_i to_f to_r to_c each call begin end].freeze
     # 足した def に名前を付けられる演算子。値は引数の数
@@ -28,7 +28,7 @@ module SourceRewrite
     KERNEL = Object.private_instance_methods.freeze
 
     # method_missing か respond_to_missing? を持つクラス・モジュール
-    Owner = Struct.new(:name, :singleton, :missing, :answer)
+    Owner = Struct.new(:name, :singleton, :missing, :answer) { def hash = object_id; def eql?(other) = equal?(other) }
     # 1行にした def。node は line を読んだもの、key は名前を受け取る引数
     Line = Struct.new(:text, :node, :key)
 
@@ -38,18 +38,46 @@ module SourceRewrite
       defs = @nodes.grep(Prism::DefNode)
       own = defs.select { %i[method_missing respond_to_missing?].include?(_1.name) }
       return if own.empty? || code.match?(LISTS) || error_parts_read?
-      raise GiveUp if defs.any? { %i[method_added singleton_method_added respond_to? send __send__ public_send].include?(_1.name) } || helpers_redefined?
+      raise GiveUp if defs.any? { %i[method_added singleton_method_added].include?(_1.name) } || helpers_redefined?
+
+      raise GiveUp if spaces.keys.any? { |k| [true, false].any? { |x| member_names(k, x).any? { |m| %i[respond_to? send __send__ public_send extend].include?(m) } } } || %i[Object Kernel BasicObject Module Class].any? { spaces[_1] }
 
       @owners = owners(own)
+      raise GiveUp if @owners.any? { |o| family(o).any? { |k| CORE_NAMES.include?(k) } || borrowed?(o) }
       @names = names
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method_missing respond_to_missing?].include?(n.name) || (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[method_missing respond_to_missing?].include?(n.unescaped) }
 
+      supers
       conversions
       @asked = {}
       questions
       @owners.each { |o| write(o) }
     rescue GiveUp
       @edits.clear
+    end
+
+    # モジュールの method_missing を、クラスの本体の include・extend のほかで取り込むか、Enumerable が method_missing の each を呼ぶか
+    def borrowed?(o)
+      return true if family(o).any? { |k| !real(o).include?(:each) && ups(k).include?(:Enumerable) }
+
+      @nodes.any? do |n|
+        n.is_a?(Prism::CallNode) && %i[include extend prepend].include?(n.name) && arguments(n).any? { |a| a.respond_to?(:name) && spaces[a.name] && chain(a.name, false).include?(o.name) } &&
+          !(n.receiver.nil? && space?(@parent[@parent[n]]) && !spaces[o.name][0].is_a?(Prism::ClassNode) && o.singleton == false && n.name == :include)
+      end
+    end
+
+    # 上に同じ名前のメソッドがない `super` も、method_missing に行く
+    def supers
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)
+
+        d = enclosing(n, Prism::DefNode)
+        next if d.nil? || %i[method_missing respond_to_missing? initialize].include?(d.name) || (at = inside(d)).nil?
+
+        @owners.select { _1.missing && (OBJECT + KERNEL).none?(d.name) }.flat_map { |o| family(o).map { chain(_1, o.singleton) } }.each do |ks|
+          raise GiveUp if ks.include?(at) && ks.drop_while { _1 != at }.drop(1).none? { |k| [true, false].any? { |x| member_names(k, x).include?(d.name) } }
+        end
+      end
     end
 
     def helpers_redefined? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[raise is_a? class].include?(d.name) }
@@ -63,7 +91,7 @@ module SourceRewrite
           single = true
           c = @parent[@parent[c]]
         end
-        raise GiveUp unless space?(c) && top?(c) && (spaces[c.name] || []).include?(c) && (d.receiver.nil? || d.receiver.is_a?(Prism::SelfNode)) && !CORE_NAMES.include?(c.name)
+        raise GiveUp unless space?(c) && top?(c) && spaces[c.name]&.first.equal?(c) && (d.receiver.nil? || d.receiver.is_a?(Prism::SelfNode)) && !CORE_NAMES.include?(c.name)
 
         o = found[[c.name, single]] ||= Owner.new(c.name, single)
         slot = d.name == :method_missing ? :missing : :answer
@@ -77,8 +105,17 @@ module SourceRewrite
     # --- 名前 ---
 
     # 名前 k のクラス・モジュールから上の、このファイルのもの（近い順）。singleton は、クラスの関数を探す順
-    def chain(k, singleton)
-      spaces[k].nil? ? [] : [k, *ups(k)].uniq.select { spaces[_1] && (!singleton || spaces[_1][0].is_a?(Prism::ClassNode) || _1 == k) }
+    def chain(k, singleton, seen = [])
+      return [] if spaces[k].nil?
+      raise GiveUp if seen.include?(k)
+
+      seen += [k]
+      up = spaces[k].filter_map { |c| c.superclass if c.is_a?(Prism::ClassNode) }.first
+      above = up.is_a?(Prism::ConstantReadNode) ? chain(up.name, singleton, seen) : []
+      mixes = spaces[k].flat_map { |c| body_of(c) }.select { |s| s.is_a?(Prism::CallNode) && s.receiver.nil? && s.name == (singleton ? :extend : :include) }
+      mods = mixes.flat_map { |s| arguments(s).reverse }.map { |a| a.is_a?(Prism::ConstantReadNode) ? a.name : a.is_a?(Prism::SelfNode) ? k : raise(GiveUp) } - [k]
+      # 後で include したものほど先に見つかる
+      [k, *mods.reverse.flat_map { chain(_1, false, seen) }.uniq - above, *above]
     end
 
     def member_names(k, singleton)
@@ -115,7 +152,7 @@ module SourceRewrite
           ups(k).each { |m| names += Object.const_get(m).public_instance_methods if spaces[m].nil? && CORE_NAMES.include?(m) && Object.const_get(m).instance_of?(Module) }
           names.uniq - %i[method_missing respond_to_missing?]
         end
-        @loose = (@loose || []) | (tops.reduce(:|) - tops.reduce(:&))
+        (@loose ||= {})[o] = tops.reduce(:|) - tops.reduce(:&)
         tops.reduce(:|) | OBJECT | (o.singleton ? (spaces[o.name][0].is_a?(Prism::ClassNode) ? Class : Module).public_instance_methods : [])
       end
     end
@@ -135,15 +172,21 @@ module SourceRewrite
     def names
       seen = []
       tops = @nodes.select { |d| d.is_a?(Prism::DefNode) && @parent[@parent[d]].equal?(@root) }.map(&:name)
-      sends = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && !names_of(arguments(n).first(1)) }
-      families = @owners.map { family(_1) }.reduce(:|)
+      # method_missing を持つものに、値で決まる名前を送るか尋ねる形。計算した名前は数え上げられない
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) && may_miss?(n.receiver) && !forwarding?(n) }
+      # self が method_missing を持つものになりうる、クラスとモジュール
+      families = @owners.flat_map { |o| family(o).flat_map { chain(_1, o.singleton) } }.uniq
       @nodes.each do |n|
         case n
         when Prism::CallNode
           m = n.name
           m = names_of(arguments(n).first(1))&.first if %i[send __send__ public_send].include?(m)
           next if m.nil?
+          # send は、private なメソッドも呼ぶ
+          next (@bare ||= []) << m if %i[send __send__].include?(n.name) && (tops.include?(m) || KERNEL.include?(m))
           next (seen << m if may_miss?(n.receiver)) unless n.receiver.nil? && n.name == m
+          # クラスの本体の self はクラス
+          next unless enclosing(n, Prism::DefNode) || @owners.any?(&:singleton)
           next unless @nodes.any? { |k| space?(k) && families.include?(k.name) && k.location.start_offset <= n.location.start_offset && n.location.end_offset <= k.location.end_offset }
           # 受け手なしの呼び出しは、トップレベルの def と Kernel のメソッドに先に行く
           next (@bare ||= []) << m if tops.include?(m) || KERNEL.include?(m)
@@ -156,7 +199,6 @@ module SourceRewrite
         when Prism::BlockArgumentNode
           call = @parent[n]
           seen << n.expression.unescaped.to_sym if n.expression.is_a?(Prism::SymbolNode) && [call.respond_to?(:receiver) ? call.receiver : nil, *(call.arguments&.arguments || [])].compact.any? { missing_flow.bits(_1) != 0 }
-        when Prism::SymbolNode then seen << n.unescaped.to_sym if sends && n.unescaped.match?(/\A[a-z_]\w*[?!=]?\z/)
         end
       end
       seen = seen.uniq
@@ -167,7 +209,14 @@ module SourceRewrite
       seen
     end
 
-    def explicit?(m) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+    # method_missing の中の `@o.send(name, …)` の name は、呼ばれた名前に決まる
+    def forwarding?(n)
+      a = arguments(n)[0]
+      d = enclosing(n, Prism::DefNode)
+      d && a.is_a?(Prism::LocalVariableReadNode) && @owners.any? { |o| o.missing.equal?(d) || o.answer.equal?(d) } && (d.parameters&.requireds&.first || d.parameters&.optionals&.first).then { |p| p.respond_to?(:name) && p.name == a.name }
+    end
+
+    def explicit?(m) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == m || (n.name == :public_send && names_of(arguments(n).first(1)) == [m])) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
 
     # private・protected にしたメソッドの名前
     def hidden_names
@@ -188,10 +237,38 @@ module SourceRewrite
 
       (@stubs ||= {})[[o.name, o.singleton]] ||= begin
         out = @names - real(o)
-        raise GiveUp if out.any? { |m| @loose.include?(m) || (@bare || []).include?(m) && explicit?(m) }
+        raise GiveUp if out.any? { |m| @loose[o].include?(m) || (@bare || []).include?(m) && explicit?(m) }
+
+        raise GiveUp if (@names & real(o)).any? { |m| defined_late?(o, m) }
 
         out.select { |m| m.match?(/\A[a-z_A-Z]\w*[?!=]?\z/) || OPERATORS.key?(m) || m == :[] }
       end
+    end
+
+    # クラスを開き直して足すメソッドを、足す前にも呼ぶか（足す前は method_missing に行く）
+    def defined_late?(o, m)
+      family(o).flat_map { chain(_1, o.singleton) }.uniq.any? do |k|
+        spaces[k].drop(1).any? do |c|
+          gives?(c, m) && spaces[k].take_while { !_1.equal?(c) }.none? { gives?(_1, m) } &&
+            @nodes.any? { |n| n.location.start_offset < c.location.start_offset && (n.is_a?(Prism::CallNode) && (n.name == m || %i[respond_to? send __send__ public_send].include?(n.name))) }
+        end
+      end
+    end
+
+    # クラスの本体 c が、m を定義するか、m を持つモジュールを include するか
+    def gives?(c, m)
+      body = descendants(c)
+      return true if body.any? { |s| inside(s) == c.name && defines?(s, m) }
+
+      body.select { |s| s.is_a?(Prism::CallNode) && %i[include extend].include?(s.name) }.flat_map { arguments(_1) }.any? { |a| a.is_a?(Prism::ConstantReadNode) && spaces[a.name] && chain(a.name, false).any? { |k| member_names(k, false).include?(m) } }
+    end
+
+    # s が、メソッド m を定義する文か
+    def defines?(s, m)
+      return s.name == m if s.is_a?(Prism::DefNode)
+      return s.new_name.unescaped == m.to_s if s.is_a?(Prism::AliasMethodNode)
+
+      s.is_a?(Prism::CallNode) && %i[attr_reader attr_writer attr_accessor alias_method].include?(s.name) && arguments(s).any? { |a| a.respond_to?(:unescaped) && [a.unescaped, "#{a.unescaped}="].include?(m.to_s) }
     end
 
     def parent_owner(o, slot)
@@ -323,15 +400,21 @@ module SourceRewrite
 
     def question(n, m)
       return unless may_miss?(n.receiver)
+      raise GiveUp if @owners.any? { defined_late?(_1, m) }
       raise GiveUp if n.safe_navigation? || arguments(n).size > 2
 
-      concerned = @owners.reject { |o| real(o).include?(m) && !@loose.include?(m) }
+      concerned = @owners.reject { |o| real(o).include?(m) && !@loose[o].include?(m) }
       concerned = concerned.select { |o| o.answer || stubs(o).include?(m) || parent_owner(o, :answer) }
+      concerned = concerned.select { |o| family(o).include?(n.receiver.receiver.name) } if n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :new && n.receiver.receiver.is_a?(Prism::ConstantReadNode)
+      # まだ定義していないクラスの値はない
+      later, concerned = concerned.partition { |o| spaces[o.name][0].location.end_offset > n.location.start_offset && inside(n) != o.name }
+      raise GiveUp if later.any? && enclosing(n, Prism::DefNode)
+
       # 上のクラスと同じ def に尋ねるもの
       concerned = concerned.reject { |o| concerned.any? { |x| !x.equal?(o) && x.answer && x.singleton == o.singleton && family(x).include?(o.name) } }
       return if concerned.empty?
 
-      raise GiveUp if concerned.any? { |o| (family(o) - [o.name]).any? { |k| member_names(k, o.singleton).include?(m) } }
+      raise GiveUp if concerned.any? { |o| (family(o).flat_map { chain(_1, o.singleton) } - chain(o.name, o.singleton)).any? { |k| [true, false].any? { |x| member_names(k, x).include?(m) } } }
 
       # 子孫のクラスから順に尋ねる
       concerned = concerned.sort_by { |o| family(o).size }
@@ -361,7 +444,7 @@ module SourceRewrite
       return unless o.answer
 
       # 上のクラスの respond_to_missing? に尋ねるもの
-      asked = @owners.select { |x| x.singleton == o.singleton && x.answer && (x.equal?(o) || family(o).include?(x.name)) }.flat_map { @asked[_1] || [] }.uniq
+      asked = @owners.select { |x| x.singleton == o.singleton && x.answer && (x.equal?(o) || family(o).include?(x.name) || family(x).include?(o.name)) }.flat_map { @asked[_1] || [] }.uniq
       answers = asked.map { |m| answer(o, m).b }.join("; ".b)
       @edits[o.answer] = -> { answers + blank(o.answer) }
     end

@@ -212,9 +212,6 @@ module SourceRewrite
       return removed(r, m, own, above) unless r.undef
 
       raise GiveUp if own.empty? && !above
-      # 上に取り消したメソッドがあるときの super は、メッセージが変わる
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)) && enclosing(n, Prism::DefNode)&.name == m }
-
       own.each { |d| @edits[d] = -> { blank(d) } } if replaceable?(r, m, own)
       gone(r, m)
     end
@@ -225,6 +222,10 @@ module SourceRewrite
     def gone(r, m)
       name = r.space.name
       raise GiveUp if WIDE.include?(name) || (r.singleton && spaces[name].nil?)
+      # main や1つの値が extend したもの
+      raise GiveUp if r.space.is_a?(Prism::ModuleNode) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && arguments(n).any? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
+      # 上に取り消したメソッドがあるときの super は、メッセージが変わる
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)) && enclosing(n, Prism::DefNode)&.name == m }
 
       @dead << [r, m]
       who = if r.singleton then "#{r.space.is_a?(Prism::ClassNode) ? "class" : "module"} \#{#{shown("self.name")}}"
@@ -311,6 +312,9 @@ module SourceRewrite
         raise GiveUp unless n.receiver && dead.all? { |r, _| !CORE_NAMES.include?(r.space.name) && !r.singleton && r.space.is_a?(Prism::ClassNode) && loud_before(top_index(r.stmt)).empty? && quiet_between?(r) }
         raise GiveUp if @nodes.any? { |d| defines?(d, m) && dead.any? { |r, _| before?(r.stmt, d) || !@edits[d] && below?(d, r.space.name) } }
 
+        # prepend したモジュールや、継承したクラスが include したモジュールにある
+        raise GiveUp if @nodes.any? { |d| defines?(d, m) && enclosing(d, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::ModuleNode) }
+
         t = temp
         @edits[n] = -> { "((#{t} = #{text(n.receiver)}).is_a?(#{dead.map { |r, _| r.space.name }.uniq.join(") || #{t}.is_a?(")}) ? false : #{t}.respond_to?(#{as[0].slice}))" }
       end
@@ -346,7 +350,10 @@ module SourceRewrite
 
     def plan
       @all = @nodes.filter_map { |n| prepended(n) }
-      return if @all.empty? || code.match?(SHOWN)
+      return if @all.empty? || code.match?(SHOWN) || code.match?(/\b(?:constants|const_get|const_defined\?)/n)
+      # `singleton_class.prepend(M)` のように、読めない形の prepend が残るもの
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :prepend) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "prepend") }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :prepend && @all.none? { |p| p.stmt.equal?(n) } && arguments(n).any? { |a| a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) } }
 
       hooks
       @tails = Hash.new { |h, k| h[k] = [] }.compare_by_identity
@@ -399,9 +406,12 @@ module SourceRewrite
       nodes = spaces[name]
       raise GiveUp unless nodes.all?(Prism::ClassNode) && nodes.all? { _1.body.nil? || _1.body.is_a?(Prism::StatementsNode) }
       raise GiveUp unless nodes.all? { |c| body_of(c).all? { |s| declares?(s) } }
+      # `C = Struct.new(…)` を開き直したもの
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == name }
 
       mods = ps.flat_map(&:mods)
       raise GiveUp if mods.uniq.size != mods.size || mods.any? { |m| mixed_elsewhere?(m, ps) || later_module?(m, ps) }
+      shifted!(nodes, ps, mods)
       own_constants(name, nodes)
       ps.each { |p| @edits[p.stmt] = -> { blank(p.stmt) } }
       layers = mods.each_index.map { |i| "#{name}#{LAYER}#{i + 1}" }
@@ -422,6 +432,15 @@ module SourceRewrite
       end
     end
 
+    # 元の定義を上のクラスに移すと変わるもの: M の定数、prepend の後の alias（M のメソッドを指す）、include したモジュールのフックに渡るクラス
+    def shifted!(nodes, ps, mods)
+      raise GiveUp if mods.any? { |m| spaces[m].any? { |c| body_of(c).any? { |s| s.is_a?(Prism::ConstantWriteNode) || space?(s) } } } && nodes.any? { |c| descendants(c).any?(Prism::ConstantReadNode) }
+      raise GiveUp if nodes.flat_map { body_of(_1) }.any? { |s| (s.is_a?(Prism::AliasMethodNode) || (s.is_a?(Prism::CallNode) && s.name == :alias_method)) && ps.any? { |p| p.stmt.location.start_offset < s.location.start_offset } }
+
+      mixed = nodes.flat_map { body_of(_1) }.select { |s| s.is_a?(Prism::CallNode) && %i[include extend].include?(s.name) }.flat_map { arguments(_1) }
+      raise GiveUp if mixed.any? { |a| a.is_a?(Prism::ConstantReadNode) && spaces[a.name]&.any? { |c| body_of(c).any? { |d| d.is_a?(Prism::DefNode) && HOOK_DEFS.include?(d.name) } } }
+    end
+
     def moved(c, name)
       at = c.constant_path.location
       from = c.location.start_offset
@@ -431,7 +450,10 @@ module SourceRewrite
     # モジュール m を挟むクラス k の中身
     def layer(k, m, p)
       texts = spaces[m].select { _1.location.start_offset < p.stmt.location.start_offset }.map { |c| copied(k, c, p.singleton) }
-      mix = "class #{k}; #{p.singleton ? "extend" : "include"} #{m}; end" if !p.singleton && shown_module?(m)
+      mix = "class #{k}; include #{m}; end" if (shown = !p.singleton && shown_module?(m))
+      # 写したメソッドの super は、include した M の同じメソッドに行ってしまう
+      raise GiveUp if shown && spaces[m].any? { |c| descendants(c).any? { |s| s.is_a?(Prism::SuperNode) || s.is_a?(Prism::ForwardingSuperNode) } }
+
       # include のフックは、C を開く形で動かす
       mix = "class #{p.space.name}; include #{m}; end" if hooked?(m)
       [*texts, *mix].join("; ".b)

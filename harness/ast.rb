@@ -672,6 +672,7 @@ module SpinelAst
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
     @class_parents = {}
+    @own_includes = {}
     stmts.grep(Prism::ClassNode).each do |c|
       next unless c.constant_path.is_a?(Prism::ConstantReadNode)
       n = c.constant_path.name.to_s
@@ -1530,7 +1531,7 @@ module SpinelAst
     names = inherited_member_names(name)
     # 開き直すクラス（ast_class_body.rb の stages_init）は、この `class` の文に書いた分だけを読む
     body_nodes = @stages[name] ? @stages[name].bodies[0] : class_body(node)
-    incs = guard_list { read_includes(body_nodes) }
+    incs = own_includes(name, parent, guard_list { read_includes(body_nodes) })
     # docs/decisions/2026-12-13-class-consts-functions.md: 本体の定数 `K = e`（クラスの定義の後に `C::K = e` として読む）と、
     # クラスの関数 `def self.f`（`C.f`）。引数のない `private` は、この後の def を self 以外のレシーバで呼ばないことだけを確かめる
     funcs = class_function_names(name)
@@ -1817,6 +1818,19 @@ module SpinelAst
     end
     raise Unsupported, "including the same module twice (#{loc(nodes.find { |n| include_call?(n) })})" unless incs.uniq.size == incs.size
     incs
+  end
+
+  # include するモジュールのうち、上のクラスがまだ include していないもの。上のクラスが持つモジュールを include しても何も変わらない
+  # （そのクラスで初めて読んだときに決める。後で上のクラスに足しても、下のクラスのものは残る）
+  def own_includes(name, parent, incs)
+    kept = (@own_includes[name] ||= {})
+    incs.select { |m| kept.fetch(m) { kept[m] = !inherited_include?(parent, m) } }
+  end
+
+  def inherited_include?(name, mod)
+    return false if name.nil?
+
+    @own_includes.dig(name, mod) || inherited_include?(@class_parents[name], mod)
   end
 
   # guard のように、読めなければ知らせて空の並びにする

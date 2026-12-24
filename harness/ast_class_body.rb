@@ -502,7 +502,7 @@ module SpinelAst
     flush = lambda do
       next unless st.dirty
 
-      incs = guard_list { read_includes(st.items) }
+      incs = own_includes(name, parent, guard_list { read_includes(st.items) })
       # each・<=> の定義の前の `include Enumerable`・`include Comparable` は、まだ入れない（その間に使えば意味論の対象外になる）
       defined = st.members.map { _1[:name] } + incs.flat_map { |m| @module_defs.key?(m) ? module_method_names(m) : [] }
       incs -= ["Enumerable"] unless defined.include?("each")
