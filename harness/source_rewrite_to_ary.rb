@@ -1,0 +1,299 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # ふつうのクラスに書いた `to_ary`（docs/decisions/2026-12-24-implicit-conversions.md）。
+  #
+  # `[1] + w`・`a, b = w`・`puts w` は、w が配列でなければ中で to_ary を呼ぶ。意味論の組み込みはファイルのメソッドを呼ばないので、
+  # メソッドの名前を __sr_to_ary に変え、呼ぶところを文面に書き出す。
+  #
+  #   [1].concat(w)  →  __sr_ary_concat_1([1], w)     # 配列なら、引数を順に変換してから concat
+  #   a, b = w       →  a, b = __sr_ary_try(w)        # to_ary がないか nil なら w のまま
+  #
+  # 書き出せない操作（引数が2つ以上のブロック・sort など）があれば、ファイルを書き換えない。
+  class ToAryPass < Pass
+    include Prelude
+
+    NAME = "#{PREFIX}to_ary"
+    ARY = "#{PREFIX}ary"
+    # 配列に呼ぶと、引数を変換するもの。:need は変換できなければ TypeError、:try は w のまま、:frozen は変換の前に凍結を調べる
+    ARGUMENTS = { :+ => :need, :- => :need, :| => :need, :& => :need, :<=> => :try, concat: nil, replace: :frozen, union: :need, difference: :need,
+                  intersection: :need, intersect?: :need, product: :need, zip: :try }.freeze
+    OPERATORS = %i[+ - | & <=> *].freeze
+    # 配列の要素（入れ子の先も）を変換するもの
+    ELEMENTS = %i[flatten join transpose].freeze
+    # 中で to_ary を呼びうるが、書き出していないもの
+    HIDDEN = %i[flatten! assoc rassoc to_h flat_map collect_concat sort sort! sort_by sort_by! max min minmax max_by min_by minmax_by try_convert to_set inject reduce
+                transform_values! deconstruct].freeze
+    REFLECTION = /\b(?:method_missing|respond_to_missing\?|respond_to\?|instance_methods?|public_methods?|method_defined\?|methods|define_method|undef|undef_method|remove_method|prepend|refine|
+                       instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|public_send|__send__)(?!\w)/xn
+    # ブロックに、いつも引数を2つ以上渡すもの
+    PAIRS = %i[each_with_index each_with_object each_pair each_index].freeze
+    # 配列にも、to_ary を持つ値にもならない呼び出し
+    PLAIN = %i[inspect to_s to_sym to_i to_f size length count join class name nil? empty? include? equal? is_a? kind_of? instance_of? ! == != < > <= >= frozen? object_id hash
+               to_a map select reject sort uniq reverse keys values lines chars bytes split format sprintf].freeze
+
+    private
+
+    def plan
+      @defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :to_ary }
+      return if @defs.empty?
+
+      raise GiveUp if code.match?(REFLECTION) || helpers_redefined? || first_statement.nil? || core_opened?
+      raise GiveUp unless @defs.all? { |d| plain_owner?(d) }
+      # join の要素は、to_ary より先に to_str を見る
+      raise GiveUp if code.match?(/\bto_str\b/n) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[join *].include?(n.name) }
+
+      @used = {}
+      @nodes.each { |n| visit(n) }
+      prepend_definitions { helpers }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    # `Array` などを開いたか。継承したクラスの値は `is_a?(Array)` で見分けるので読める
+    def core_opened?
+      @nodes.any? { |n| ((n.is_a?(Prism::ClassNode) && n.superclass.nil?) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
+    end
+
+    # to_ary を書いたクラス。途中で凍結する to_ary は、変換の前後で調べる順が変わる。`==` も書いたクラスは、配列との比較（`[1] == w` は `w == [1]`）が変わるので読まない
+    def plain_owner?(d)
+      c = owner_class(d)
+      d.receiver.nil? && c && unconditional?(d) && !c.slice.match?(/\b(?:private|protected)\b/) && !d.slice.match?(/\bfreeze\b/) && @nodes.none? { |n| n.is_a?(Prism::DefNode) && %i[== eql? hash <=> puts].include?(n.name) }
+    end
+
+    def visit(n)
+      case n
+      when Prism::DefNode then n.name == :to_ary && @edits[n] = -> { rename(n) }
+      when Prism::SymbolNode
+        s = n.unescaped.to_sym
+        raise GiveUp if (s == :to_ary || ARGUMENTS.key?(s) || ELEMENTS.include?(s) || HIDDEN.include?(s) || s == :sum) && method_name?(n)
+      when Prism::AliasMethodNode then raise GiveUp if n.slice.include?("to_ary")
+      when Prism::CallNode then call(n)
+      when Prism::MultiWriteNode then multi(n)
+      when Prism::MultiTargetNode, Prism::ForNode then raise GiveUp
+      when Prism::BlockNode, Prism::LambdaNode then block(n)
+      when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode
+        op = n.binary_operator
+        assign(n, op) if (ARGUMENTS.key?(op) || op == :*) && !plain?(n.value)
+      when Prism::CallOperatorWriteNode, Prism::IndexOperatorWriteNode, Prism::ConstantOperatorWriteNode, Prism::ClassVariableOperatorWriteNode
+        raise GiveUp if ARGUMENTS.key?(n.binary_operator) && !plain?(n.value)
+      when Prism::ConstantReadNode
+        # `[Array, 1].first.new(w)` のように、クラスを値として渡す形
+        raise GiveUp if n.name == :Array && @parent[n].is_a?(Prism::ArrayNode) && code.match?(/\.new\b/n)
+      end
+    end
+
+    def assign(n, op)
+      f = use(op, 1)
+      spell(n) { "#{n.name} = #{f}(#{n.name}, #{text(n.value)})" }
+    end
+
+    # `send(:f)`・`&:f`・`alias f g` のように、メソッドの名前として使うか（`:+` のほかの値は、どこかで名前に使うかもしれないとみなす）
+    def method_name?(n)
+      up = @parent[n]
+      return !up.is_a?(Prism::AssocNode) unless n.unescaped.match?(/\Ato_ary\z/)
+
+      up.is_a?(Prism::BlockArgumentNode) || up.is_a?(Prism::AliasMethodNode) || (up.is_a?(Prism::ArgumentsNode) && !%i[p puts push << ==].include?(@parent[up].then { _1.is_a?(Prism::CallNode) ? _1.name : nil }))
+    end
+
+    def rename(n)
+      at = n.name_loc
+      "#{render(n.location.start_offset, at.start_offset, [])}#{NAME}#{render(at.end_offset, n.location.end_offset, n.compact_child_nodes)}".b
+    end
+
+    def spell(n, &body)
+      raise GiveUp if @edits[n] || heredocs_in?(n)
+
+      @edits[n] = body
+    end
+
+    # to_ary を持つ値にも、それを含む配列にもならないとわかる式
+    def plain?(n)
+      case n
+      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
+      when Prism::ArrayNode then n.elements.all? { plain?(_1) }
+      when Prism::CallNode then n.receiver && PLAIN.include?(n.name) && (!%i[to_a map select reject sort uniq reverse keys values].include?(n.name) || plain?(n.receiver))
+      when Prism::RangeNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then true
+      else false
+      end
+    end
+
+    # 引数に変換が要らないとわかる式。配列の中の要素は、引数の変換では見ない
+    def fixed?(n) = plain?(n) || n.is_a?(Prism::ArrayNode) || n.is_a?(Prism::HashNode)
+
+    def call(n)
+      as = n.arguments&.arguments || []
+      return explicit(n) if n.name == :to_ary
+      return output(n, as) if n.name == :puts || (n.name == :Array && n.receiver.nil?)
+      return if n.receiver.nil?
+      return index_write(n, as) if n.name == :[]=
+      return create(n, as) if n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Array
+      raise GiveUp if n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash && n.name == :[]
+      return if plain?(n.receiver) && as.all? { fixed?(_1) }
+
+      raise GiveUp if HIDDEN.include?(n.name) || (n.name == :sum && !as.empty?) || (n.name == :send && !(as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode)))
+      return elements(n, as) if ELEMENTS.include?(n.name) || (n.name == :* && !as[0].is_a?(Prism::IntegerNode))
+      return format(n, as) if n.name == :%
+      return if !ARGUMENTS.key?(n.name) || as.empty? || as.all? { fixed?(_1) }
+
+      raise GiveUp if n.block || n.safe_navigation? || !simple?(as)
+
+      call_helper(n, n.name, as)
+    end
+
+    def simple?(as) = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+
+    def call_helper(n, op, as)
+      f = use(op, as.size)
+      spell(n) { "#{f}(#{[n.receiver, *as].map { text(_1) }.join(", ")})" }
+    end
+
+    # `x.to_ary`
+    def explicit(n)
+      raise GiveUp if n.safe_navigation? || n.block || n.receiver.nil? && n.arguments
+
+      # このクラスに to_ary がなければ、例外の文面が変わる
+      raise GiveUp if (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && @defs.none? { |d| owner_class(d).equal?(enclosing(n, Prism::ClassNode)) }
+      return spell(n) { NAME } if n.receiver.nil?
+      return spell(n) { "self.#{NAME}" } if n.receiver.is_a?(Prism::SelfNode) && n.arguments.nil?
+      raise GiveUp if n.arguments
+
+      @used[:to_ary] = true
+      spell(n) { "#{ARY}_call(#{text(n.receiver)})" }
+    end
+
+    def output(n, as)
+      return if as.all? { plain?(_1) }
+      # 出力しながら to_ary を呼ぶので、to_ary も出力するなら順番が変わる
+      raise GiveUp if !simple?(as) || n.block || n.safe_navigation? || @defs.any? { |d| descendants(d).any? { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print p putc printf].include?(c.name) } }
+
+      @used[n.name] = true
+      kind = n.name == :puts ? "deep" : "try"
+      spell(n) { "#{"#{text(n.receiver)}." if n.receiver}#{n.name}(#{as.map { |a| plain?(a) ? text(a) : "#{ARY}_#{kind}(#{text(a)})" }.join(", ")})" }
+    end
+
+    def create(n, as)
+      raise GiveUp if n.name == :[] && as.any?(Prism::SplatNode)
+      return unless n.name == :new && as.size == 1 && !fixed?(as[0])
+      raise GiveUp if n.block || !simple?(as)
+
+      spell(n) { "Array.new(#{ARY}_try(#{text(as[0])}))" }
+    end
+
+    def elements(n, as)
+      return if n.name == :* && fixed?(n.receiver) && plain?(n.receiver)
+      raise GiveUp if n.block || n.safe_navigation? || !simple?(as) || as.size > 1
+
+      call_helper(n, n.name, as)
+    end
+
+    def format(n, as)
+      return if as.size != 1 || fixed?(as[0]) || n.receiver.is_a?(Prism::IntegerNode)
+
+      call_helper(n, :%, as)
+    end
+
+    # `a[i, n] = w`・`a[1..2] = w`
+    def index_write(n, as)
+      v = as.last
+      return if fixed?(v) || (as.size == 2 && (as[0].is_a?(Prism::IntegerNode) || plain?(as[0]) && !as[0].is_a?(Prism::RangeNode)))
+      raise GiveUp if n.safe_navigation? || !simple?(as)
+
+      call_helper(n, :[]=, as)
+    end
+
+    # `a, b = w`
+    def multi(n)
+      # 右辺が式1つのときだけ、その値を変換する
+      return if n.value.is_a?(Prism::ArrayNode) || plain?(n.value)
+      raise GiveUp if n.value.is_a?(Prism::SplatNode) || @edits[n.value]
+
+      v = n.value
+      from = v.location.start_offset
+      # 代入の値を使うときの値は、変換する前の右辺
+      used = !(@parent[n].is_a?(Prism::StatementsNode) && (!@parent[n].body.last.equal?(n) || @parent[@parent[n]].is_a?(Prism::ProgramNode)))
+      t = temp if used
+      @edits[n] = -> { "#{"(#{t} = #{text(v)}; " if used}#{render(n.location.start_offset, from, n.compact_child_nodes - [v])}#{ARY}_try(#{used ? t : text(v)})#{"; #{t})" if used}".b }
+    end
+
+    # 引数を分けうるブロック
+    def block(n)
+      ps = n.parameters
+      spread = case ps
+               when Prism::NumberedParametersNode then ps.maximum > 1
+               when Prism::BlockParametersNode
+                 q = ps.parameters
+                 q && (q.requireds + q.posts + [q.rest] + q.optionals).compact.then { |l| l.size > 1 || l.any?(Prism::MultiTargetNode) || q.rest.is_a?(Prism::ImplicitRestNode) }
+               end
+      return if !spread || n.is_a?(Prism::LambdaNode)
+
+      c = @parent[n]
+      raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || pairs?(c.receiver)) && !ps.is_a?(Prism::NumberedParametersNode)
+    end
+
+    # 要素が文面でわかるもの
+    def pairs?(r)
+      (r.is_a?(Prism::HashNode)) || (r.is_a?(Prism::ArrayNode) && r.elements.all?(Prism::ArrayNode)) || (r.is_a?(Prism::CallNode) && r.block.nil? && PAIRS.include?(r.name))
+    end
+
+    # --- 文面 ---
+
+    def use(op, argc)
+      @used[[op, argc]] = true
+      "#{ARY}_#{{ :+ => "plus", :- => "minus", :| => "or", :& => "and", :<=> => "cmp", :* => "times", :% => "format", :[]= => "set" }.fetch(op, op.to_s.delete("?"))}_#{argc}"
+    end
+
+    def helpers
+      out = ["def #{ARY}_try(x); return x if x.is_a?(Array) || !x.respond_to?(:#{NAME}); a = x.#{NAME}; return x if a.nil?; " \
+             "raise TypeError, \"can't convert \#{x.class} to Array (\#{x.class}#to_ary gives \#{a.class})\" unless a.is_a?(Array); a; end",
+             "def #{ARY}_need(x); return x if x.is_a?(Array); raise TypeError, \"no implicit conversion of \#{x.nil? || x == true || x == false ? x.inspect : x.class} into Array\" unless x.respond_to?(:#{NAME}); a = x.#{NAME}; " \
+             "raise TypeError, \"can't convert \#{x.class} to Array (\#{x.class}#to_ary gives \#{a.class})\" unless a.is_a?(Array); a; end",
+             "def #{ARY}_deep(x); a = #{ARY}_try(x); a.is_a?(Array) ? a.map { |e| #{ARY}_deep(e) } : a; end",
+             "def #{ARY}_level(r, n) = n == 0 ? r : r.map { |e| a = #{ARY}_try(e); a.is_a?(Array) ? #{ARY}_level(a, n - 1) : a }",
+             "def #{ARY}_one(x); a = #{ARY}_try(x); a.is_a?(Array) ? a : [a]; end"]
+      out << "def #{ARY}_call(x) = x.respond_to?(:#{NAME}) ? x.#{NAME} : x.to_ary" if @used[:to_ary]
+      use(:join, 1) if @used.key?([:*, 1])
+      @used.each_key { |k| out << helper(*k) if k.is_a?(Array) }
+      out.map { "#{_1}; " }.join
+    end
+
+    def helper(op, argc)
+      as = Array.new(argc) { "x#{_1}" }
+      name = "def #{use(op, argc)}(r#{as.map { ", #{_1}" }.join})"
+      plain = call_text(op, "r", as)
+      case op
+      when :[]=
+        last = as.last
+        body = call_text(op, "r", [*as[0..-2], "#{ARY}_one(#{last})"])
+        test = argc == 2 ? "r.is_a?(Array) && x0.is_a?(Range)" : "r.is_a?(Array)"
+        "#{name}; if #{test} && !r.frozen?; #{body}; else; #{plain}; end; #{last}; end"
+      when :% then "#{name} = r.is_a?(String) ? r % #{ARY}_try(x0) : r % x0"
+      when :* then "#{name} = r.is_a?(Array) && x0.is_a?(String) ? #{use(:join, 1)}(r, x0) : r * x0"
+      when :flatten
+        body = argc.zero? ? "#{ARY}_deep(r).flatten" : "#{ARY}_level(r, x0).flatten(x0)"
+        "#{name} = r.is_a?(Array) ? #{body} : #{plain}"
+      when :join
+        # 入れ子の配列は、同じ区切りで join した文字列にする
+        rest = as.map { ", #{_1}" }.join
+        "#{name} = r.is_a?(Array) ? #{call_text(op, "r.map { |e| a = #{ARY}_try(e); a.is_a?(Array) ? #{use(op, argc)}(a#{rest}) : \"\#{a}\" }", as)} : #{plain}"
+      when :transpose then "#{name} = r.is_a?(Array) ? r.map { |e| #{ARY}_need(e) }.transpose : r.transpose"
+      when :concat
+        # 2つ以上なら、1つ変換するたびに中身を写す
+        # 凍結した配列は、変換の前に FrozenError
+        return "#{name} = r.is_a?(Array) ? r.concat(r.frozen? ? [0] : #{ARY}_need(x0)) : #{plain}" if argc == 1
+
+        "#{name}; return #{plain} unless r.is_a?(Array); return r.concat([0]) if r.frozen?; t = []; #{as.map { "t.concat(#{ARY}_need(#{_1}))" }.join("; ")}; r.concat(t); end"
+      else
+        kind = ARGUMENTS.fetch(op)
+        test = "r.is_a?(Array)#{" && !r.frozen?" if kind == :frozen}"
+        "#{name} = #{test} ? #{call_text(op, "r", as.map { "#{ARY}_#{kind == :try ? "try" : "need"}(#{_1})" })} : #{plain}"
+      end
+    end
+
+    def call_text(op, r, as)
+      return "#{r}[#{as[0..-2].join(", ")}] = #{as.last}" if op == :[]=
+
+      OPERATORS.include?(op) ? "#{r} #{op} #{as[0]}" : "#{r}.#{op}#{"(#{as.join(", ")})" unless as.empty?}"
+    end
+  end
+end

@@ -35,6 +35,7 @@ check-diff: builtin-keyword-check
 check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
+check-diff: define-method-check
 check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
@@ -50,6 +51,7 @@ check-diff: hash-bang-check
 check-diff: hash-enum-check
 check-diff: hash-more-check
 check-diff: helper-check
+check-diff: implicit-method-check
 check-diff: input-check
 check-diff: instance-exec-check
 check-diff: int-arrays-check
@@ -65,6 +67,7 @@ check-diff: math-more-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: regexp-check
+check-diff: runtime-send-check
 check-diff: set-hash-check
 check-diff: sort-enum-check
 check-diff: str-block-check
@@ -318,6 +321,11 @@ instance-exec-check: $(LEAN_DEP)
 block-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/block_value_check.rb --seed 1 --count 240
 
+# 名前が実行時に決まる `send` のランダムな差分テスト（docs/decisions/2026-12-24-runtime-send.md）
+.PHONY: runtime-send-check
+runtime-send-check: $(LEAN_DEP)
+	$(CRUBY) harness/runtime_send_check.rb --seed 1 --count 240
+
 .PHONY: freeze-check
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
@@ -359,6 +367,14 @@ array-comb-check: $(LEAN_DEP)
 .PHONY: argv-check
 argv-check: $(LEAN_DEP)
 	$(CRUBY) harness/argv_check.rb --seed 1 --count 60
+
+# 本体のある例外クラス・to_ary を定義したクラス・組み込みの == の定義し直しのランダムな差分テスト（固定シードの軽い版。
+# docs/decisions/2026-12-24-implicit-conversions.md）
+.PHONY: implicit-method-check
+implicit-method-check: $(LEAN_DEP)
+	$(CRUBY) harness/implicit_method_check.rb --kind errors --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind to_ary --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind equal --seed 1 --count 120
 
 # ランダムな標準入力と環境変数を渡して起動したときの差分テスト（固定シードの軽い版。docs/decisions/2026-12-23-stdin-env.md）
 .PHONY: input-check
@@ -473,6 +489,11 @@ splat-check:
 .PHONY: helper-check
 helper-check:
 	$(CRUBY) harness/helper_check.rb
+
+# `define_method` を `def` にする書き換え（harness/source_rewrite_define_method.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-define-method.md）
+.PHONY: define-method-check
+define-method-check:
+	$(CRUBY) harness/define_method_check.rb
 
 # モジュールの本体の文の書き換え（harness/source_rewrite_bodies.rb）で、動く順と見えるメソッドが変わらないかの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-module-body.md）
 .PHONY: body-check

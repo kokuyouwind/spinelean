@@ -60,6 +60,8 @@ module SourceRewrite
       @owners.each_value(&:uniq!)
       defs.each { |d| rename(d) }
       names = defs.map(&:name).uniq
+      # `a.==(b, 2)` は、2つの値を比べる関数にできない
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && names.include?(n.name) && CallPass::BINARY.include?(n.name) && n.call_operator_loc && (n.arguments&.arguments&.size != 1 || n.arguments.arguments[0].is_a?(Prism::SplatNode) || n.block) }
       @nodes.each { |n| alias_owner(n) } if @owners.key?(:to_s)
       check_to_s if @owners.key?(:to_s)
       check_symbols(names)

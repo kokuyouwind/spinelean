@@ -14,6 +14,7 @@ require_relative "ast_pattern"
 require_relative "ast_class_body"
 require_relative "ast_instance_exec"
 require_relative "ast_block_pass"
+require_relative "ast_block_twin"
 require_relative "ast_regexp"
 require_relative "source_rewrite"
 
@@ -364,7 +365,8 @@ module SpinelAst
         out = read_program(text, path)
         # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
         # 呼ぶ側が知らせる
-        return handed_program(source, path) || [text, out] if !rewrite && (@proc_passed || reserved_member?(out))
+        reserved = !rewrite && reserved_member?(out)
+        return handed_program(source, path, send_only: @proc_passed == :send && !reserved) || [text, out] if !rewrite && (@proc_passed || reserved)
 
         return [text, out]
       rescue Unsupported => e
@@ -444,9 +446,10 @@ module SpinelAst
 
   # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
   # （docs/decisions/2026-12-24-proc-parameters.md）
-  def handed_program(source, path)
+  # send_only は、読み直す理由が `o.send(m)` だけのとき。SendPass が名前ごとの呼び出しに分けていなければ、元のまま読む
+  def handed_program(source, path, send_only: false)
     rewritten = SourceRewrite.apply(source)
-    return nil if rewritten == source
+    return nil if rewritten == source || (send_only && !rewritten.include?(SourceRewrite::SendPass::ARM))
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
@@ -606,7 +609,7 @@ module SpinelAst
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
     @pass_root = root
-    @pass_symbols = @user_defs = nil
+    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = nil
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
@@ -2959,7 +2962,7 @@ module SpinelAst
     when Prism::CaseMatchNode then case_match_node(node)
     when Prism::MatchRequiredNode then match_required_node(node)
     when Prism::MatchPredicateNode then match_predicate_node(node)
-    when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : body(node.body)
+    when Prism::ParenthesesNode then node.body.nil? ? { t: "nil" } : guarded_arm(node) || body(node.body)
     # rescue / else / ensure のない `begin ... end` は文の並びをまとめるだけ（括弧と同じ）
     # rescue / ensure のついた begin
     when Prism::BeginNode
@@ -3727,6 +3730,7 @@ module SpinelAst
     return loop_call(node) if loop_call?(node)
     return catch_call(node) if catch_call?(node)
     return chunk_enum_call(node) if chunk_enum?(node)
+    indexed = indexed_call(node) and return indexed
     recv =
       if node.receiver
         expr(node.receiver)
@@ -3756,7 +3760,8 @@ module SpinelAst
       args = call_args(node)
     end
     b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(node.name.to_s))
-    { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
+    out = { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
+    node.safe_navigation? ? out : block_twin(out)
   end
 
   # `(e)`（括弧の中が式1つ）なら e、ほかはそのまま（`(x.slice_before(2)).to_a` を `x.slice_before(2).to_a` と同じに読む）
@@ -3917,7 +3922,7 @@ module SpinelAst
         # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。
         raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
         # 書き換えれば、意味論が挙動を定める呼び出しにできるか
-        @proc_passed ||= x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
+        @proc_passed = true if x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
         e
       else
         proc_lit(node.block, false, block_lit: true)
@@ -3926,7 +3931,7 @@ module SpinelAst
       { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
-      passed || { t: "send_proc", recv:, name:, args:, block: pe }
+      passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)
       passed || { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }
@@ -3977,6 +3982,19 @@ module SpinelAst
     raise Unsupported, "divide with a block that does not take exactly one parameter (#{loc(node)})" unless ok
   end
 
+  # docs/decisions/2026-12-24-runtime-send.md: SendPass（source_rewrite_send.rb）が書く枝 `(:__sr_arm; e)` なら、e を読む。
+  # e が読めなければ、その枝に来たときだけ意味論の対象外で止まる式にする。ほかの括弧は nil
+  def guarded_arm(node)
+    as = node.body.is_a?(Prism::StatementsNode) ? node.body.body : []
+    return nil unless @rewritten && as.size == 2 && as[0].is_a?(Prism::SymbolNode) && as[0].unescaped == "#{SourceRewrite::PREFIX}arm"
+
+    begin
+      expr(as[1])
+    rescue Unsupported => e
+      { t: "send", recv: { t: "nil" }, name: "%oom:a send of a name whose call is not read: #{e.message.sub(/ \(line \d+\)\z/, "")}", args: [] }
+    end
+  end
+
   # docs/decisions/2026-12-16-rest-setter.md: 呼び出しの `*xs` は、最後の引数1つだけ。ユーザーのクラスのメソッドの呼び出し
   # `o.f(a, *xs)`（クラスの中でレシーバなしに書いた `f(*xs)` は `self.f(*xs)`）を内部のメソッド `o.%splat(:f, a, xs)` に、
   # `o.__send__(m, *xs)`・`o.send(m, *xs)` を `o.%splat(m, xs)` に読む。意味論はユーザーのクラスのオブジェクトの `%splat` だけを
@@ -4005,6 +4023,7 @@ module SpinelAst
     end
     if %w[__send__ send].include?(name) && node.receiver
       raise Unsupported, "#{name}(*x) without a method name (#{loc(node)})" if pre.empty?
+      @proc_passed ||= :send
       return { t: "send", recv:, name: "%splat", args: pre + [expr(as.last.expression)] }
     end
     unless @class_methods.include?(name) && !RECEIVER_SENDS.include?(name) && !CoreMethods::OBJECT.include?(name)
@@ -4103,8 +4122,27 @@ module SpinelAst
       node.arguments.nil? && node.block.nil? && !r.elements.empty? && r.elements.none?(Prism::SplatNode) && !r.elements.all?(&:static_literal?)
   end
 
+  # 例外に中身のオブジェクトを持たせる `e.instance_variable_set(:@__sr_error, s)` と、取り出す `e.instance_variable_get(:@__sr_error)`
+  # （harness/source_rewrite_errors.rb が作る文面だけ）。意味論の例外の値が cause を置くところに持つ。cause を読むファイルでは、中身と cause を
+  # いっしょに持つオブジェクトを入れる
+  def error_body?(node)
+    return false unless @rewritten && %i[instance_variable_set instance_variable_get].include?(node.name)
+
+    a = node.arguments&.arguments&.first
+    a.is_a?(Prism::SymbolNode) && a.unescaped == "@__sr_error"
+  end
+
+  def error_body(node)
+    e = expr(node.receiver)
+    return { t: "send", recv: e, name: "cause", args: [] } if node.name == :instance_variable_get
+
+    { t: "assign", name: node.receiver.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
+  end
+
   def call(node)
     return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+
+    return error_body(node) if error_body?(node)
 
     return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), { t: "nil" }] } if generator?(node)
 
@@ -4454,6 +4492,7 @@ module SpinelAst
       # ほかの呼び出し（`f(t).utc`・`a[0].utc`）は、変数や配列に入っている Time を返しうる
       { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
+      @proc_passed ||= name != "respond_to?" && !node.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && :send
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
       # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
       raise Unsupported, "#{name} with a block (#{loc(node)})" if node.block
