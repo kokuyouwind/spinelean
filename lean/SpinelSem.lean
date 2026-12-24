@@ -71,6 +71,7 @@ import SpinelSem.EndlessRangeLemmas
 import SpinelSem.EndlessStepLemmas
 import SpinelSem.EndlessTakeLemmas
 import SpinelSem.EndlessWithIndexLemmas
+import SpinelSem.EnumBlockValLemmas
 import SpinelSem.EnumMoreLemmas
 import SpinelSem.EnumNextLemmas
 import SpinelSem.EnumPeekLemmas
@@ -212,6 +213,7 @@ import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumCaseEqLemmas
 import SpinelSem.NumMixLemmas
+import SpinelSem.NumObjectEqLemmas
 import SpinelSem.ObjectIntrospectLemmas
 import SpinelSem.OutputCheck
 import SpinelSem.PLemmas

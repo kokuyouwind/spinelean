@@ -141,6 +141,12 @@
 
 期待した差分が消えると `STALE` として失敗するため、注釈の消し忘れも検出できる。
 
+### わかっている意味論の誤り
+
+- 添字が int64 に収まらないとき: 引数が1つの `xs[i]`（配列）・`s[i]`（文字列・Symbol）で `i < -2^63` か `2^63 ≤ i` のとき、意味論は nil を返す。CRuby と Spinel は
+  どちらも `RangeError`（`bignum too big to convert into 'long'`）にする。`[1, 2, 3][2**70]` がその例。int64 に収まる添字では関係しない。
+  直すには、どんな整数の添字でも成り立つと書いてある既存の補題に前提を足す必要がある（docs/decisions/2026-12-24-big-integer-rescue.md）
+
 ## 信頼する基盤（TCB）
 
 - Lean 4.36.0 のカーネルと標準ライブラリ（`lean/lean-toolchain` で固定）。段階6から、コアの IEEE 754 論理モデル `Float.Model`（`Init/Data/Float/Model`）も意味論の定義に組み込んでいる。`Float.Model` が IEEE 754 の round-to-nearest-even を正しく定義していることは Lean 側でも未証明であり、CRuby / Spinel との差分テスト（`float-check`）で確かめている
