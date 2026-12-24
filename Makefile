@@ -23,17 +23,33 @@ local-ci:
 	@$(CRUBY) harness/local_ci.rb
 
 .PHONY: check-diff
-check-diff: gen-check
-check-diff: float-check
-check-diff: float-step-check
+check-diff: argv-check
 check-diff: arith-seq-check
-check-diff: format-check
-check-diff: project-check
-check-diff: gem-check
+check-diff: array-block-check
+check-diff: array-comb-check
+check-diff: array-more-check
+check-diff: array-rest-check
+check-diff: body-check
+check-diff: builtin-keyword-check
+check-diff: byte-str-check
+check-diff: complex-more-check
+check-diff: date-jd-check
 check-diff: float-arrays-check
+check-diff: float-check
 check-diff: float-more-check
 check-diff: float-pow-check
 check-diff: float-query-check
+check-diff: float-step-check
+check-diff: format-check
+check-diff: freeze-check
+check-diff: gem-check
+check-diff: gen-check
+check-diff: hash-bang-check
+check-diff: hash-enum-check
+check-diff: hash-more-check
+check-diff: helper-check
+check-diff: input-check
+check-diff: instance-exec-check
 check-diff: int-arrays-check
 check-diff: int-base-check
 check-diff: int-bits-check
@@ -43,65 +59,50 @@ check-diff: int-times-check
 check-diff: kernel-conv-check
 check-diff: marshal-check
 check-diff: math-check
-check-diff: time-check
-check-diff: stringio-check
 check-diff: math-more-check
-check-diff: unpack-check
-check-diff: str-query-check
-check-diff: str-edit-check
-check-diff: str-block-check
-check-diff: sort-enum-check
-check-diff: hash-enum-check
-check-diff: str-misc-check
-check-diff: regexp-check
-check-diff: hash-more-check
-check-diff: array-more-check
-check-diff: array-block-check
-check-diff: freeze-check
-check-diff: set-hash-check
-check-diff: value-key-check
-check-diff: hash-bang-check
-check-diff: date-jd-check
+check-diff: project-check
 check-diff: range-more-check
-check-diff: array-rest-check
-check-diff: array-comb-check
-check-diff: argv-check
-check-diff: input-check
-check-diff: complex-more-check
+check-diff: regexp-check
+check-diff: set-hash-check
+check-diff: sort-enum-check
+check-diff: str-block-check
+check-diff: str-edit-check
+check-diff: str-misc-check
+check-diff: str-query-check
 check-diff: string-encoding-check
-check-diff: byte-str-check
-check-diff: helper-check
-check-diff: body-check
-check-diff: builtin-keyword-check
+check-diff: stringio-check
+check-diff: time-check
 check-diff: unicode-norm-check
+check-diff: unpack-check
+check-diff: value-key-check
 .PHONY: check-static
-check-static: proofs
-check-static: tables-check
-check-static: unicode-tables
-check-static: unicode-norm-tables
-check-static: ruby-lean
-check-static: spinelean-specs
-check-static: reports-check
+check-static: ast-threads-check
 check-static: layout-check
+check-static: local-ci-check
+check-static: proofs
+check-static: reports-check
+check-static: ruby-lean
 check-static: site
 check-static: spinel-cache-check
-check-static: local-ci-check
-check-static: ast-threads-check
+check-static: spinelean-specs
+check-static: tables-check
+check-static: unicode-norm-tables
+check-static: unicode-tables
 .PHONY: check-multi
-check-multi: harness
-check-multi: utf8-check
-check-multi: sym-block-check
-check-multi: fuzz-smoke
-check-multi: exc-cause-check
-check-multi: source-rewrite-check
-check-multi: namespace-check
 check-multi: core-class-check
-check-multi: super-check
-check-multi: splat-check
-check-multi: proc-check
+check-multi: exc-cause-check
+check-multi: fuzz-smoke
 check-multi: generator-check
-check-multi: spinelean-smoke-ro
+check-multi: harness
+check-multi: namespace-check
+check-multi: proc-check
+check-multi: source-rewrite-check
 check-multi: spinelean-add-check
+check-multi: spinelean-smoke-ro
+check-multi: splat-check
+check-multi: super-check
+check-multi: sym-block-check
+check-multi: utf8-check
 
 .PHONY: lean
 lean:
@@ -301,6 +302,11 @@ array-block-check: $(LEAN_DEP)
 
 # freeze と frozen? のランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
 # docs/decisions/2026-12-22-freeze.md）
+.PHONY: instance-exec-check
+instance-exec-check: $(LEAN_DEP)
+	$(CRUBY) harness/instance_exec_check.rb --seed 1 --count 200
+	$(CRUBY) harness/instance_exec_check.rb --seed 2 --count 200 --cruby-only
+
 .PHONY: freeze-check
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
@@ -457,10 +463,11 @@ builtin-keyword-check:
 proc-check:
 	$(CRUBY) harness/proc_check.rb
 
-# `Enumerator.new { |y| … }` の書き換え（harness/source_rewrite_generators.rb）のランダムな差分テスト（CRuby と意味論。固定シードの軽い版）
+# `Enumerator.new { |y| … }` と `to_enum(:m)` の書き換え（harness/source_rewrite_generators.rb・source_rewrite_enum_for.rb）のランダムな差分テスト（CRuby と意味論。固定シードの軽い版）
 .PHONY: generator-check
 generator-check: $(LEAN_DEP)
 	$(CRUBY) harness/generator_check.rb --count 300
+	$(CRUBY) harness/generator_check.rb --kind to_enum --count 300
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

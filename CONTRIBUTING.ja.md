@@ -74,8 +74,10 @@ GitHub Actions のワークフローは、フォークからのプルリクエ�
 
 並行する変更がよくあるので、次を `make check`（`layout-check`）が確かめます。
 
-- 変更の記録は共有のファイルの末尾に足さず、新しいファイルに書く。`docs/trust-boundary/` の閉じた記録（`lemmas.md`・`statement-history.md`・`semantics.md`・`ast-history.md`）は変えない。
-- 一覧のファイル（`lean/SpinelSem.lean` の import、`harness/targets.txt`）は末尾ではなく名前の順の位置に入れる。
+- 変更の記録は共有のファイルの末尾に足さず、新しいファイルに書く。`docs/trust-boundary/` の閉じた記録（`lemmas.md`・`statement-history.md`・`semantics.md`・`ast-history.md`・`source-rewrite.md`）は変えない。
+- 一覧（`lean/SpinelSem.lean` の import、`harness/targets.txt`、`Makefile` の検査の組、`harness/source_rewrite.rb` の `require_relative`）は末尾ではなく名前の順の位置に入れる。
+- 利用者に見える変更は、`CHANGELOG.md` ではなく [`changelog.d/`](changelog.d/README.md) の新しいファイルに英語で書く。
+- `docs/coverage/spinel.md` と `docs/coverage/bootstrap.md` は、ほかの変更と一緒にコミットしない。新しい件数はプルリクエストの説明に書く。2つの表は、`main` の上で、それだけのプルリクエストで数え直す。
 - `Makefile` の `.PHONY` は1行に1つ、`check-diff`・`check-static`・`check-multi` の前提も1行に1つ。
 - `lean/SpinelSem/*.lean` には、役割を書いた `/-! # 見出し -/` をつける。
 - 読み手が開けないページ（非公開の claude.ai のページなど）へのリンクを書かない。

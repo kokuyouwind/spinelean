@@ -394,7 +394,7 @@ module SourceRewrite
 
   # ブロックを渡す `C.new(…) { … }`。initialize をふつうのメソッドにして、`C.new` で作ったオブジェクトに呼ぶ。
   class InitPass < Pass
-    HIDDEN = /\b(?:allocate|define_method|instance_method|class_eval|instance_eval|method_missing|initialize_copy|initialize_dup|Class\.new|superclass|subclasses|freeze|frozen\?|prepend|Marshal|private|protected|method)\b|&:new\b|:new\b|\.\s*class\b|\bself\.new\b/n
+    HIDDEN = /\b(?:allocate|define_method|instance_method|class_eval|method_missing|initialize_copy|initialize_dup|Class\.new|superclass|subclasses|freeze|frozen\?|prepend|Marshal|private|protected|method)\b|&:new\b|:new\b|\bself\.new\b/n
 
     private
 
@@ -403,6 +403,8 @@ module SourceRewrite
       news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new }
       return unless news.any? { |n| n.block && n.receiver.is_a?(Prism::ConstantReadNode) && classes.key?(n.receiver.name) }
       return if code.match?(HIDDEN)
+      # `instance_eval` のブロックは、レシーバなしで initialize を呼べる。引数が文字列なら中身は見えない
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == :initialize || (n.name == :instance_eval && n.block.nil?)) }
 
       family = families(classes)
       family.uniq(&:__id__).each do |names|
@@ -416,7 +418,7 @@ module SourceRewrite
         next unless inits.size == cs.count { |c| descendants(c).any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize } }
         next unless names.all? { |c| classes[c]&.size == 1 && plain_parent?(classes[c][0], names) }
         next if inits.any? { |d| supers(d).any? && !inherits_init?(owner_class(d), classes, inits) }
-        next if mine.any? { |n| heredocs_in?(n) || (n.block && !(n.block.is_a?(Prism::BlockNode) && breaks(n.block.body).empty?)) || !has_init?(classes[n.receiver.name][0], classes, inits) }
+        next if mine.any? { |n| heredocs_in?(n) || (n.block && !passable?(n.block)) || !has_init?(classes[n.receiver.name][0], classes, inits) }
 
         inits.each { |d| @edits[d] = -> { @src.byteslice(d.location.start_offset, d.name_loc.start_offset - d.location.start_offset) + "#{PREFIX}init".b + render(d.name_loc.end_offset, d.location.end_offset, d.compact_child_nodes) } }
         mine.each { |n| @edits[n] = -> { new_text(n) } }
@@ -425,8 +427,9 @@ module SourceRewrite
 
     def new_text(n)
       t = temp
-      args = n.arguments ? "(#{text(n.arguments)})" : ""
-      "(#{t} = #{n.receiver.name}.new; #{t}.#{PREFIX}init#{args}#{" #{text(n.block)}" if n.block}; #{t})"
+      handed, block = n.block.is_a?(Prism::BlockArgumentNode) ? [n.block, nil] : [nil, n.block]
+      args = [n.arguments, handed].compact.map { text(_1) }.join(", ")
+      "(#{t} = #{n.receiver.name}.new; #{t}.#{PREFIX}init#{"(#{args})" unless args.empty?}#{" #{text(block)}" if block}; #{t})"
     end
 
     # 継承でつながったクラスの名前の集まり
@@ -461,6 +464,11 @@ module SourceRewrite
     def has_init?(c, classes, inits) = !c.nil? && (inits.any? { |d| owner_class(d).equal?(c) } || has_init?(parent_class(c, classes), classes, inits))
 
     def inherits_init?(c, classes, inits) = has_init?(parent_class(c, classes), classes, inits)
+
+    # `C.new` の値でなく initialize の値になるところで抜けないブロックか、受け取った `&b`
+    def passable?(b)
+      b.is_a?(Prism::BlockNode) ? breaks(b.body).empty? : b.expression.is_a?(Prism::LocalVariableReadNode)
+    end
 
     # このブロックから抜ける break
     def breaks(n)

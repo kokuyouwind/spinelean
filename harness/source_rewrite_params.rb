@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_procs"
+require_relative "source_rewrite_splat"
+
 # def の引数のうち、ほかの段が残したもの（docs/decisions/2026-12-24-proc-keywords.md）
 module SourceRewrite
   # クラスの関数の `&b` と、`C.new(&b)`・`C.f(&b)`。
@@ -65,12 +68,10 @@ module SourceRewrite
       return false if c.is_a?(Prism::CallNode) && OTHERS[c.name] && c.name != :new && c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode)
       return false if c.is_a?(Prism::ForwardingSuperNode) || builtin_target?(c) || heredocs_in?(c) || (c.is_a?(Prism::CallNode) && (c.attribute_write? || c.safe_navigation?))
 
-      pos, keys = call_args(c)
+      pos, kh = call_args(c)
       n = ps[0].requireds.size
-      # キーワードを受け取らないメソッドでは、キーワードも位置の引数1つに数える
-      return false if ps.any? { |p| p.rest.nil? && p.keywords.empty? && p.keyword_rest.nil? && pos.size == n + p.optionals.size } && keys
       # 引数の数が合わなければ、例外のメッセージの数が変わる
-      return false if pos.first(n + 1).any?(Prism::SplatNode) || pos.any?(Prism::ForwardingArgumentsNode) || pos.size < n || ps.any? { |p| p.rest.nil? && (pos.size > n + p.optionals.size || pos.any?(Prism::SplatNode)) }
+      return false if pos.first(n + 1).any?(Prism::SplatNode) || pos.any?(Prism::ForwardingArgumentsNode) || pos.size < n || ps.any? { |p| p.rest.nil? && (pos.size + (hash_argument?(kh, p) ? 1 : 0) > n + p.optionals.size || pos.any?(Prism::SplatNode)) }
 
       b = c.block
       case b
@@ -79,6 +80,9 @@ module SourceRewrite
       else !b.expression.nil? && (b.expression.is_a?(Prism::NilNode) || proc_value?(b.expression))
       end
     end
+
+    # キーワード引数のない def に渡すキーワードは、Hash を1つ渡すのと同じ（`**h` は、h が空なら何も渡さない）
+    def hash_argument?(kh, p) = !kh.nil? && p.keywords.empty? && p.keyword_rest.nil?
 
     # e が Proc か nil か。Symbol や Method は、to_proc で別の値になる
     def proc_value?(e)

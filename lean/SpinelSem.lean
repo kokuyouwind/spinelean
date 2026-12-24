@@ -54,6 +54,7 @@ import SpinelSem.CodegenProof
 import SpinelSem.ComparableLemmas
 import SpinelSem.ComparableRestLemmas
 import SpinelSem.ComplexArgLemmas
+import SpinelSem.CoreMethodData
 import SpinelSem.Correct
 import SpinelSem.DSL
 import SpinelSem.DataLemmas
@@ -287,6 +288,7 @@ import SpinelSem.TmpWriteFreshProtocol
 import SpinelSem.TmpWriteProtocol
 import SpinelSem.TmpWriteReadProtocol
 import SpinelSem.TmpWriteShapeProtocol
+import SpinelSem.ToEnumLemmas
 import SpinelSem.UnicodeCaseLemmas
 import SpinelSem.UnicodeCaseOps
 import SpinelSem.UnicodeData
