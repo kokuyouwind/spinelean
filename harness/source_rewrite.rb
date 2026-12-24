@@ -1300,11 +1300,13 @@ end
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_case_eq"
+require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_enum_each"
@@ -1317,6 +1319,7 @@ require_relative "source_rewrite_generators"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_keyword_box"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
 require_relative "source_rewrite_method_table"
@@ -1400,6 +1403,7 @@ module SourceRewrite
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
     ReflectionPass,      # `instance_variable_get` などと、`respond_to?(m, true)`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）
+    DataSplatPass,       # Data の `K.new(**h)`・`x.with(**h)`（source_rewrite_data_splat.rb）
     BuiltinKeywordPass,  # 組み込みのメソッドに渡すキーワード引数（source_rewrite_builtin_keywords.rb）
     CallPass,            # GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、Array.new
     InitPass,            # ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
@@ -1414,8 +1418,10 @@ module SourceRewrite
     SplatPass,           # 呼び出しの引数の `*xs`（source_rewrite_splat.rb）
     BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
     ExplicitBlockPass,   # クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
+    ClassBlockPass,      # 同じ名前のインスタンスメソッドがある、クラスの関数の `&b`（source_rewrite_class_blocks.rb）
     OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）
     KeywordPass,         # メソッドのキーワード引数
+    KeywordBoxPass,      # 呼び先が文面から決まらないキーワード引数（source_rewrite_keyword_box.rb）
     RestPass,            # （2回目）
     PostPass,            # 呼ぶ側が決まらない def の、後ろの必須の引数と、分解する引数（source_rewrite_params.rb）
   ].freeze

@@ -32,7 +32,7 @@ module SourceRewrite
     def plan
       packs = @nodes.select { |n| pack?(n) }
       unpacks = @nodes.select { |n| unpack?(n) }
-      roots = [(:"#{PREFIX}pack" unless packs.empty?), (:"#{PREFIX}unpack" unless unpacks.empty?)].compact
+      roots = [(:"#{PREFIX}pack" unless packs.empty?), (:"#{PREFIX}pack_buffer" if packs.any? { buffer(_1) }), (:"#{PREFIX}unpack" unless unpacks.empty?)].compact
       return if roots.empty?
 
       used = closure(roots)
@@ -62,6 +62,8 @@ module SourceRewrite
       list, format = own ? [temp, temp] : nil
       @edits[n] = lambda do
         x, f = text(n.receiver), text(n.arguments.arguments[0])
+        next "#{PREFIX}pack_buffer(#{x}, #{f}, #{value_text(buffer(n))})" if buffer(n)
+
         own ? "(#{list} = #{x}; #{format} = #{f}; #{list}.is_a?(Array) ? #{PREFIX}pack(#{list}, #{format}) : #{list}.pack(#{format}))" : "#{PREFIX}pack(#{x}, #{f})"
       end
     end
@@ -72,7 +74,18 @@ module SourceRewrite
       return false if [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode].any? { n.receiver.is_a?(_1) }
 
       as = n.arguments&.arguments || []
+      return @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :pack } if buffer(n)
+
       as.size == 1 && [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].none? { as[0].is_a?(_1) }
+    end
+
+    # `xs.pack(f, buffer: b)` の `buffer: b`
+    def buffer(n)
+      as = n.arguments&.arguments || []
+      return nil unless as.size == 2 && as[1].is_a?(Prism::KeywordHashNode) && as[1].elements.size == 1 && !as[0].is_a?(Prism::SplatNode)
+
+      e = as[1].elements[0]
+      e if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.key.unescaped == "buffer"
     end
 
     # 書式が文字列リテラルで、数だけのもの
