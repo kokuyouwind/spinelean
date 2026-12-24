@@ -38,6 +38,10 @@ module FreshStrings
   # 要素がいつも新しい String の配列を返すメソッド。要素を書き換えられるように、位置によらず `x.%fresh("split", ...)` に読む
   FRESH_ELEMS = %w[split chars lines partition rpartition scan grapheme_clusters].freeze
 
+  # ブロックに新しい String を渡す String のメソッド。引数の String を書き換えられるように、ブロックの頭で新しい String に
+  # 入れ直す（`scan` が渡す組の配列や nil はそのまま。docs/decisions/2026-12-24-out-of-model.md）
+  FRESH_YIELDS = %w[scan each_char each_line each_grapheme_cluster gsub sub gsub! sub!].freeze
+
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
   # identity: 要素を同一性で比べる Set がある（書き換えるメソッドがなくても、String の同一性が見える）
   def mark(program, user_methods, identity: false)
@@ -164,7 +168,8 @@ module FreshStrings
     # Hash のリテラルの要素は [既定値, キー, 値, キー, 値, ...]。値だけを包む
     when "hash" then n.merge(elems: n[:elems].each_with_index.map { |e, i| i >= 2 && i.even? ? wrap(e) : e })
     when "send" then fresh_call?(n, FRESH_ELEMS) ? fresh_call(n) : send_node(n, array_recv?(orig[:recv], scope))
-    when "send_block", "send_proc" then send_node(n, false)
+    when "send_block" then send_node(fresh_params(n), false)
+    when "send_proc" then send_node(n, false)
     else n
     end
   end
@@ -179,6 +184,18 @@ module FreshStrings
     when "if" then n.merge(then: tail(n[:then]), else: tail(n[:else]))
     else wrap(n)
     end
+  end
+
+  # `each_line(nil)` は受け手そのものを渡すことがあるので、`each_line` は引数のない形だけ
+  def fresh_params(n)
+    return n unless n[:recv] && FRESH_YIELDS.include?(n[:name]) && !@user.include?(n[:name]) && (n[:name] != "each_line" || n[:args].empty?)
+
+    fresh = n[:params].map do |x|
+      v = { t: "var", name: x }
+      { t: "if", cond: { t: "is_a", recv: v, class: "String" },
+        then: { t: "assign", name: x, value: { t: "send", recv: v, name: "%str_new", args: [] } }, else: { t: "nil" } }
+    end
+    n.merge(body: fresh.reverse.reduce(n[:body]) { |b, a| { t: "seq", first: a, second: b } })
   end
 
   def send_node(n, array)

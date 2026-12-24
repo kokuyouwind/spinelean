@@ -316,6 +316,7 @@ tests/programs/regexp_inline_options_specs.rb RegexpInlineOptionsSpecs
 tests/programs/regexp_lookaround_specs.rb RegexpLookaroundSpecs
 tests/programs/regexp_more_specs.rb RegexpMoreSpecs
 tests/programs/regexp_specs.rb RegexpSpecs
+tests/programs/replace_inner.rb ReplaceInner
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/rev_deep_slice.rb RevDeepSlice
 tests/programs/rev_ewi_raise.rb RevEwiRaise
@@ -362,6 +363,7 @@ tests/programs/struct_vec.rb StructVec
 tests/programs/swap_items.rb SwapItems
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
+tests/programs/tank_exec.rb TankExec
 tests/programs/text_key.rb TextKey
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown

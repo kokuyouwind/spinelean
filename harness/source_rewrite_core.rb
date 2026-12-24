@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_core_facts"
+require_relative "source_rewrite_implicit"
+require_relative "source_rewrite_modules"
+
 module SourceRewrite
   # 組み込みのクラスを開いて足した（置き換えた）メソッドを、トップレベルのメソッドと、受け手を見て呼び分ける関数に書き換える
   # （docs/decisions/2026-12-23-core-class-rewrite.md）。

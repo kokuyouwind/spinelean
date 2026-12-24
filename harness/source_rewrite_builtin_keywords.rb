@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_dispatch"
+
 # 組み込みのメソッドに渡すキーワード引数（docs/decisions/2026-12-24-builtin-keywords.md）と、
 # キーワード引数を受け取らない自作のメソッドに渡すもの（docs/decisions/2026-12-24-own-method-keywords.md）
 module SourceRewrite

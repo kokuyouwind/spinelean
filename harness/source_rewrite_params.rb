@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_procs"
+require_relative "source_rewrite_splat"
+
 # def の引数のうち、ほかの段が残したもの（docs/decisions/2026-12-24-proc-keywords.md）
 module SourceRewrite
   # クラスの関数の `&b` と、`C.new(&b)`・`C.f(&b)`。

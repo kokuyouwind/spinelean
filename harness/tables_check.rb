@@ -9,11 +9,14 @@
 #    TOP_RESERVED と CoreMethods::OBJECT を合わせたもの（トップレベルに定義させない名前）が意味論の topReservedNames と同じか
 # 3. Ruby が組み込みの操作の中で値に暗黙に問い合わせる名前（`to_ary`・`each`・`size` など。harness/implicit_calls_probe.rb が
 #    固定した CRuby で実測する）が、トップレベルに定義できない名前に入っているか
-# 4. 組み込みの操作が、定義し直したメソッドを中で呼ぶかの表（harness/implicit_callers.rb）のうち、代表の名前の行が、
+# 5. 組み込みの操作が、定義し直したメソッドを中で呼ぶかの表（harness/implicit_callers.rb）のうち、代表の名前の行が、
 #    固定した CRuby での実測と一致するか（全部の作り直しは 8 分かかるので、CRuby の版を変えたときに手で流す）
 #
+# 4. lean/SpinelSem/CoreMethodData.lean（意味論が NoMethodError と `respond_to?` に使う、組み込みのクラスのメソッドの名前）が、
+#    固定した CRuby で調べた結果と一致するか（docs/decisions/2026-12-24-out-of-model.md）
+#
 #   ruby harness/tables_check.rb            # 検査
-#   ruby harness/tables_check.rb --update   # harness/core_methods.rb を作り直す（CRuby の版を変えたとき）
+#   ruby harness/tables_check.rb --update   # harness/core_methods.rb と CoreMethodData.lean を作り直す（CRuby の版を変えたとき）
 
 require "json"
 require "open3"
@@ -26,6 +29,7 @@ CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
 LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
 abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
 CORE_METHODS_FILE = File.join(ROOT, "harness", "core_methods.rb")
+CORE_DATA_FILE = File.join(ROOT, "lean", "SpinelSem", "CoreMethodData.lean")
 
 # 何も読み込んでいない CRuby で調べる（この検査のプロセスは json などを読み込んでいて、Object にメソッドが足されている）。
 # テストプログラムを動かすとき（harness/runners.rb の run_cruby）と同じく、オプションなしで起動する
@@ -40,6 +44,9 @@ PROBE = <<~'RUBY'
   base = [Object, Kernel, BasicObject]
   own = ->(k) { all.(k).reject { |n| base.include?(k.instance_method(n).owner) } }
   [Integer, Float, String, Struct, Data, Module, Enumerable, Comparable].each { |k| puts "#{k} #{own.(k).join(' ')}" }
+  # 値のクラス k が Object より手前で持つ public のメソッド
+  open = ->(k) { k.instance_methods.map(&:to_s).grep(name_ok).reject { |n| base.include?(k.instance_method(n).owner) }.sort }
+  [Integer, Float, Rational, Complex, String, Symbol, Array, Hash, Range, Proc, NilClass, TrueClass, FalseClass].each { |k| puts "value:#{k} #{open.(k).join(' ')}" }
   # 例外クラスの名前（`spinel-sem tables` に、意味論が例外クラスとして扱うかを尋ねる候補）
   excs = []
   ObjectSpace.each_object(Class) { |c| excs << c.name if c <= Exception && c.name && !c.name.include?("::") }
@@ -50,8 +57,20 @@ PROBE = <<~'RUBY'
   puts "Constants #{Object.constants.map(&:to_s).sort.join(' ')}"
 RUBY
 
-def probe_cruby
-  out, err, st = Open3.capture3(CRUBY, "-e", PROBE)
+# 値のクラスが持つメソッドの名前（演算子を含む。`%` を含む名前は意味論の内部の名前と区別できないので除く）
+VALUE_CLASSES = %w[NilClass TrueClass FalseClass Integer Float String Symbol Array Hash Range].freeze
+DATA_PROBE = <<~RUBY.freeze
+  name_ok = /\\A[^%\\s"\\\\]+\\z/
+  names = ->(k, list) { k.send(list).map(&:to_s).grep(name_ok) }
+  public_names = names.(Object, :instance_methods).uniq.sort
+  main = (singleton_class.instance_methods(false) + singleton_class.private_instance_methods(false)).map(&:to_s)
+  puts "public \#{public_names.join(' ')}"
+  puts "private \#{((names.(Object, :private_instance_methods) + main).uniq - public_names).sort.join(' ')}"
+  [#{VALUE_CLASSES.join(', ')}].each { |k| puts "\#{k} \#{(names.(k, :instance_methods) - public_names).uniq.sort.join(' ')}" }
+RUBY
+
+def probe_cruby(source = PROBE)
+  out, err, st = Open3.capture3(CRUBY, "-e", source)
   abort "tables-check: cannot run #{CRUBY}: #{err}" unless st.success?
   out.lines(chomp: true).to_h { |l| k, *v = l.split(" "); [k, v] }
 end
@@ -85,6 +104,10 @@ def core_methods_source(probe)
       SELF_CLASSES = {
     #{classes.map { |k| "    #{k.inspect} => %w[\n#{wrap(probe.fetch(k), '      ')}\n    ].freeze" }.join(",\n")}
       }.freeze
+      # 値のクラスが、Object より手前で持つ public のメソッド（Object・Kernel のメソッドを定義し直したものは含まない）
+      VALUE_CLASSES = {
+    #{probe.keys.grep(/\Avalue:/).map { |k| "    #{k.delete_prefix('value:').inspect} => %w[\n#{wrap(probe.fetch(k), '      ')}\n    ].freeze" }.join(",\n")}
+      }.freeze
       # トップレベルの定数のうち、クラス・モジュールの名前（このファイルで定義していなければ `C.new` を読まない）
       CLASSES = %w[
     #{wrap(probe.fetch('Classes'), '    ')}
@@ -97,11 +120,56 @@ def core_methods_source(probe)
   RUBY
 end
 
+def lean_strings(names, indent)
+  lines = [+""]
+  names.each do |n|
+    lines << +"" if lines.last.size + n.size + 4 > 110
+    lines.last << "#{n.inspect}, "
+  end
+  "[#{lines.map(&:rstrip).join("\n#{indent}").delete_suffix(',')}]"
+end
+
+def core_data_source(probe)
+  <<~LEAN
+    /-! # CRuby の組み込みのクラスが持つメソッドの名前
+
+    `harness/tables_check.rb --update` の生成物（固定した CRuby を何も読み込まずに起動して調べる。`make check` の tables-check が照合する）。
+    手で編集しない。意味論が、組み込みの値に「CRuby にもないメソッド」を呼んだときの NoMethodError と、`respond_to?` に使う
+    （docs/decisions/2026-12-24-out-of-model.md）。`%` を含む名前（`Integer#%` など）は入れない（意味論の内部の名前と区別できない）。 -/
+
+    namespace SpinelSem
+
+    /-- Object（Kernel を含む）の public のメソッド。 -/
+    def coreObjectPublic : List String :=
+      #{lean_strings(probe.fetch('public'), '       ')}
+
+    /-- Object（Kernel を含む）と main の private のメソッド。 -/
+    def coreObjectPrivate : List String :=
+      #{lean_strings(probe.fetch('private'), '       ')}
+
+    /-- 値のクラスが Object より手前で持つ public のメソッド。表にないクラスは none。 -/
+    def coreClassPublic : String → Option (List String)
+    #{VALUE_CLASSES.map { |k| "  | #{k.inspect} => some\n    #{lean_strings(probe.fetch(k), '     ')}" }.join("\n")}
+      | _ => none
+
+    end SpinelSem
+  LEAN
+end
+
 probe = probe_cruby
 generated = core_methods_source(probe)
 if ARGV.include?("--update")
   File.write(CORE_METHODS_FILE, generated)
   puts "tables-check: wrote #{CORE_METHODS_FILE.delete_prefix("#{ROOT}/")}"
+end
+data = core_data_source(probe_cruby(DATA_PROBE))
+if ARGV.include?("--update")
+  File.write(CORE_DATA_FILE, data)
+  puts "tables-check: wrote #{CORE_DATA_FILE.delete_prefix("#{ROOT}/")}（cd lean && lake build で意味論を作り直してから検査する）"
+end
+unless File.exist?(CORE_DATA_FILE) && File.read(CORE_DATA_FILE) == data
+  abort "tables-check: lean/SpinelSem/CoreMethodData.lean が CRuby #{probe.fetch('RUBY').first} と一致しません" \
+        "（ruby harness/tables_check.rb --update で作り直す）"
 end
 
 unless File.exist?(CORE_METHODS_FILE) && File.read(CORE_METHODS_FILE) == generated
@@ -148,7 +216,7 @@ probed.each do |name, op|
   problems << "Ruby が値に暗黙に問い合わせる名前 #{name}（#{op}）が TOP_RESERVED にありません"
 end
 
-# 4. 組み込みの操作が中で呼ぶメソッドの表（docs/decisions/2026-12-24-implicit-callers.md）
+# 5. 組み込みの操作が中で呼ぶメソッドの表（docs/decisions/2026-12-24-implicit-callers.md）
 out, st = Open3.capture2e(CRUBY, File.join(ROOT, "harness", "implicit_callers_probe.rb"), "--check", "to_s", "to_proc", "each", "size", "<")
 problems << "harness/implicit_callers.rb が実測と違います: #{out}" unless st.success?
 

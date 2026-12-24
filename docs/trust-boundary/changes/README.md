@@ -3,6 +3,7 @@
 [信頼の境界](../../trust-boundary.md) の長い一覧の続き。段階116 からは、段階や変更ごとに、このフォルダに1ファイルで書く
 （docs/decisions/2026-12-06-conflict-free-layout.md）。それより前の記録は、閉じた
 [lemmas.md](../lemmas.md)・[statement-history.md](../statement-history.md)・[semantics.md](../semantics.md)・[ast-history.md](../ast-history.md) にある。
+2026-12-24 までの、読む前の文面の書き換えの説明は、閉じた [source-rewrite.md](../source-rewrite.md) にまとめてある。
 
 共有のファイルの末尾に足す決まりだと、並べて進める2つの変更が必ず同じ場所でぶつかる。1変更1ファイルならぶつからない。
 
