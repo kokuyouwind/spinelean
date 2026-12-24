@@ -241,6 +241,9 @@ module SourceRewrite
     def temp = "#{PREFIX}#{@counter.n += 1}"
 
     # 評価しても何も起きず、いつ評価しても同じ値のもの
+    # constant? のうち、self を含まないもの。self は、クラスの値になりうる
+    def fixed_value?(n) = constant?(n) && descendants(n).none?(Prism::SelfNode)
+
     def constant?(n)
       case n
       when Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::StringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode

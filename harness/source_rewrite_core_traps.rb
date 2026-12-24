@@ -70,6 +70,8 @@ module SourceRewrite
       # 中身を見られない入れもの
       raise GiveUp if code.match?(/\b(?:Struct|Data|Set|to_set|Enumerator|Enumerable|to_enum|enum_for|lazy|ObjectSpace)\b/n) || @nodes.any? { |n| enumerator?(n) }
 
+      raise GiveUp if @nodes.any? { |n| changes_midway?(n) }
+
       places = @traps.slice(*PLACES.keys)
       calls = @traps.reject { |op, _| PLACES.key?(op) }.transform_keys(&:to_sym)
       @nodes.each do |n|
@@ -87,6 +89,17 @@ module SourceRewrite
       end
     end
 
+    # 中身を変えるメソッド
+    CHANGES = %i[<< []= push append unshift prepend insert concat replace store update merge! add fill clear send __send__ public_send instance_exec instance_eval].freeze
+
+    # 組み込みが中で呼ぶ、ふつうのクラスのメソッドが、印をつけた後で入れものの中身を変えうるか
+    def changes_midway?(d)
+      return false unless d.is_a?(Prism::DefNode) && @trapped.key?(d.name) && !@subs.key?(owner_class(d)&.name)
+
+      own = @nodes.grep(Prism::DefNode).map(&:name)
+      descendants(d).any? { |x| (x.is_a?(Prism::CallNode) && (CHANGES.include?(x.name) || x.name.end_with?("!") || (x.name != d.name && own.include?(x.name)))) || x.class.name.match?(/Index\w*WriteNode|IndexTargetNode|YieldNode/) }
+    end
+
     def trap_call(n, names)
       # name 自身の呼び出しは、値そのものなら足したメソッドに行く。組み込みのものは中身のメソッドを呼ぶ
       return own_inspect(n) if n.name == :p && n.receiver.nil? && names.key?(:inspect)
@@ -95,7 +108,7 @@ module SourceRewrite
       raise GiveUp if n.receiver.nil? && enclosing(n, Prism::DefNode)&.then { |d| @methods.any? { _1.node.equal?(d) } } && !Object.private_method_defined?(n.name)
 
       [n.receiver, *n.arguments&.arguments].compact.each do |x|
-        next if x.is_a?(Prism::ConstantReadNode)
+        next if x.is_a?(Prism::ConstantReadNode) && class_name?(x.name)
 
         trap_value(x, others)
         # 組み込みの `==`・`<=>`・dig は、中身をたどる関数に書き出してある（source_rewrite_implicit.rb）
@@ -115,6 +128,9 @@ module SourceRewrite
       else raise GiveUp
       end
     end
+
+    # 定数 name が、組み込みのクラスか、このファイルのクラス・モジュールの名前か
+    def class_name?(name) = CORE_NAMES.include?(name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name }
 
     # `p x` は、x の inspect を出力して x を返す。中身の inspect は止まる
     def own_inspect(n)
@@ -139,7 +155,7 @@ module SourceRewrite
     # x の値に印をつける。`*xs` は中の配列に
     def trap_value(x, names, inside: false)
       x = x.expression || raise(GiveUp) if x.is_a?(Prism::SplatNode)
-      return if names.empty? || constant?(x) || x.is_a?(Prism::InterpolatedStringNode)
+      return if names.empty? || fixed_value?(x) || x.is_a?(Prism::InterpolatedStringNode)
       raise GiveUp if x.is_a?(Prism::KeywordHashNode) || x.is_a?(Prism::ForwardingArgumentsNode) || x.is_a?(Prism::BlockArgumentNode) || heredocs_in?(x) || in_heredoc?(x)
 
       names.each do |name|
@@ -155,8 +171,10 @@ module SourceRewrite
 
       @trap_used.values.map(&:first).uniq.map do |name|
         fn = "#{PREFIX}has_#{SourceRewrite.plain_name(name)}"
-        "def #{fn}(v) = #{@trapped[name].uniq.map { |k| "#{PREFIX}is_#{k}(v) || " }.join}#{fn}_in(v); " \
-          "def #{fn}_in(v) = v.is_a?(Array) ? v.any? { |x| #{fn}(x) } : v.is_a?(Hash) ? v.any? { |k, x| #{fn}(k) || #{fn}(x) } : v.is_a?(Range) && (#{fn}(v.begin) || #{fn}(v.end))"
+        "def #{fn}(v, seen = []) = #{@trapped[name].uniq.map { |k| "#{PREFIX}is_#{k}(v) || " }.join}#{fn}_in(v, seen); " \
+          "def #{fn}_in(v, seen = []); return v.is_a?(Range) && (#{fn}(v.begin, seen) || #{fn}(v.end, seen)) unless v.is_a?(Array) || v.is_a?(Hash); " \
+          "return false if seen.any? { |x| x.equal?(v) }; seen += [v]; " \
+          "v.is_a?(Array) ? v.any? { |x| #{fn}(x, seen) } : v.any? { |k, x| #{fn}(k, seen) || #{fn}(x, seen) }; end"
       end + @trap_used.map do |fn, (name, inside)|
         "def #{fn}(v) = #{PREFIX}has_#{SourceRewrite.plain_name(name)}#{"_in" if inside}(v) ? #{PREFIX}out_of_model(\"#{name} of a subclass of a built-in class called by a built-in method\") : v"
       end + show_helper

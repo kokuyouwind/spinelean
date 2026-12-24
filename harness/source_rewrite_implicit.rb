@@ -224,7 +224,7 @@ module SourceRewrite
         # 継承したクラスだけが `==` を定義するなら、配列どうしは要素を前から比べられる
         rows = @groups[:==].all? { |m| @subs.key?(m.klass) }
         fn = helper(:==, 1, nil)
-        array = "r.is_a?(Array) && x.is_a?(Array) ? #{PREFIX}core_same(r, x) : r.is_a?(Hash) && x.is_a?(Hash) ? r.equal?(x) || (r.size == x.size && r.all? { |k, v| x.key?(k) && (v.equal?(x[k]) || #{fn}(v, x[k])) }) : " if rows
+        array = "r.is_a?(Array) && x.is_a?(Array) ? #{PREFIX}core_same(r, x) : r.is_a?(Hash) && x.is_a?(Hash) ? r.equal?(x) || (r.size == x.size && (r.empty? || r.compare_by_identity? == x.compare_by_identity?) && r.all? { |k, v| x.key?(k) && (v.equal?(x[k]) || #{fn}(v, x[k])) }) : " if rows
         out[:==] = "#{"def #{PREFIX}core_same(r, x); return true if r.equal?(x); return false if r.size != x.size; i = 0; while i < r.size; return false unless r[i].equal?(x[i]) || #{fn}(r[i], x[i]); i += 1; end; true; end; " if rows}def #{PREFIX}core_equal(r, x) = #{array}r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range) || r.is_a?(Exception) ? " \
                    "#{PREFIX}out_of_model(\"== of a value that compares its parts\") : " \
                    "(r.is_a?(Integer) || r.is_a?(Float)) && !x.is_a?(Integer) && !x.is_a?(Float) ? (#{helper(:==, 1, nil)}(x, r) ? true : false) : r == x"
@@ -252,7 +252,8 @@ module SourceRewrite
 
     # 中の値の dig。持たない値は TypeError
     def helper_dig
-      "(v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v == true || v == false ? raise(TypeError, \"\#{v.class} does not have #dig method\") : (#{branches(:dig, "v") { |m| m ? invoke(m, "v", "*ks") : "#{PREFIX}core_dig(v, *ks)" }}))"
+      none = "v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v == true || v == false ? raise(TypeError, \"\#{v.class} does not have #dig method\") : #{PREFIX}core_dig(v, *ks)"
+      "(#{branches(:dig, "v") { |m| m ? invoke(m, "v", "*ks") : "(#{none})" }})"
     end
 
     # 足した name が、クラス c の値に届くか

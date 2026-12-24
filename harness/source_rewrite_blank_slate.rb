@@ -56,7 +56,7 @@ module SourceRewrite
         @nodes.count { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && k.name == c.name } == 1 && (c.body.nil? || c.body.is_a?(Prism::StatementsNode)) &&
         members(c).all? do |d|
           case d
-          when Prism::DefNode then d.receiver.nil? && !%i[respond_to? respond_to_missing? class initialize_copy].include?(d.name)
+          when Prism::DefNode then d.receiver.nil? && !%i[respond_to? respond_to_missing? class initialize_copy is_a? raise].include?(d.name)
           when Prism::CallNode then d.receiver.nil? && %i[attr_reader attr_writer attr_accessor].include?(d.name) && d.arguments&.arguments&.all?(Prism::SymbolNode)
           when Prism::ConstantWriteNode then constant?(d.value)
           end
@@ -146,16 +146,24 @@ module SourceRewrite
 
     # self への呼び出し。このファイルの下のクラスが定義していれば、そちらへ届く
     def bare_call(c, x)
-      return if @blanks.keys.any? { |k| (chain(k).include?(c.name) || chain(c.name).include?(k)) && @names[k].include?(x.name) }
+      # self のクラスになりうるもの。下のクラスから順に
+      kinds = @blanks.keys.select { |k| chain(k).include?(c.name) }.sort_by.with_index { |k, i| [-chain(k).size, i] }
+      lacking = kinds.reject { |k| chain(k).any? { |u| @names[u].include?(x.name) } }
+      return if lacking.empty?
       return unless OBJECT.include?(x.name) || Object.private_method_defined?(x.name) || @tops.include?(x.name)
-      raise GiveUp if %i[initialize].include?(x.name) || @missing.include?(c.name) || x.safe_navigation? || x.attribute_write?
+      # 定義があるクラスとないクラスが混ざる
+      raise GiveUp if lacking.size != kinds.size || %i[initialize].include?(x.name) || @missing.include?(c.name) || x.safe_navigation? || x.attribute_write?
 
       as = x.arguments&.arguments || []
       raise GiveUp if as.any? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |k| a.is_a?(k) } }
       # 名前だけの呼び出しは、ローカル変数の書き忘れかもしれないので NameError になる
       bare = x.variable_call?
       @edits[x] = lambda do
-        raised = bare ? "raise(NameError, \"undefined local variable or method '#{x.name}' for an instance of #{c.name}\")" : error(x.name, c.name)
+        raised = kinds.map do |k|
+          e = bare ? "raise(NameError, \"undefined local variable or method '#{x.name}' for an instance of #{k}\")" : error(x.name, k)
+          k == kinds.last ? e : "is_a?(#{k}) ? #{e} : "
+        end.join
+        raised = "(#{raised})" if kinds.size > 1
         as.empty? ? raised : "(#{[*as.map { |a| text(a) }, raised].join("; ")})"
       end
     end
@@ -164,13 +172,13 @@ module SourceRewrite
     def call(n)
       return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::ClassNode)&.then { @blanks.key?(_1.name) }
       return unless OBJECT.include?(n.name) || @tops.include?(n.name) || Object.private_method_defined?(n.name)
-      return if constant?(n.receiver) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || n.receiver.is_a?(Prism::GlobalVariableReadNode)
+      return if constant?(n.receiver) || n.receiver.is_a?(Prism::ConstantPathNode) || (n.receiver.is_a?(Prism::ConstantReadNode) && class_name?(n.receiver.name))
       # NoMethodError を投げる定義を足した
       return if IMPLICIT.include?(n.name) && n.arguments.nil? && n.block.nil?
 
       lacking = @blanks.keys.reject { |k| chain(k).any? { |u| @names[u].include?(n.name) } }
       return if lacking.empty?
-      raise GiveUp if heredocs_in?(n.receiver) || n.name == :== || (n.arguments && !n.arguments.arguments.all? { |a| read_only?(a) || a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) || a.is_a?(Prism::KeywordHashNode) })
+      raise GiveUp if heredocs_in?(n.receiver) || n.name == :== || (n.arguments && !n.arguments.arguments.all? { |a| read_only?(a) || a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) || (a.is_a?(Prism::KeywordHashNode) && a.elements.all? { |e| e.is_a?(Prism::AssocNode) && read_only?(e.key) && read_only?(e.value) }) })
 
       fn = "#{PREFIX}blank_#{SourceRewrite.plain_name(n.name)}"
       # 下のクラスから順に見る。その名前を持つクラスの値は、そのまま返す
@@ -179,6 +187,15 @@ module SourceRewrite
       r = n.receiver
       was = @edits[r]
       @edits[r] = -> { "#{fn}(#{was ? instance_exec(&was) : inner(r)})" }
+    end
+
+    # 組み込みのクラスか、このファイルのクラス・モジュールの名前か
+    def class_name?(name)
+      CORE_NAMES.include?(name) || @nodes.any? do |c|
+        next false unless c.respond_to?(:name) && c.name == name
+
+        c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || (c.is_a?(Prism::ConstantWriteNode) && c.value.is_a?(Prism::CallNode) && c.value.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data Class Module].include?(c.value.receiver.name))
+      end
     end
 
     def result(k, name, lacking)

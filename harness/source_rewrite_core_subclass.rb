@@ -197,7 +197,12 @@ module SourceRewrite
         return base.equal?(Array) ? "#{me}.replace(Array.new(#{arg}) #{text(given)})" : "(#{me}.default_proc = proc #{text(given)})"
       end
       blk = given.is_a?(String) ? given.delete_prefix("&") : text(given.expression || raise(GiveUp))
-      base.equal?(Array) ? "(#{blk}.nil? ? #{base_init(base, [arg], nil)} : #{me}.replace(Array.new(#{arg}, &#{blk})))" : "(#{blk}.nil? ? #{base_init(base, as.empty? ? [] : [arg], nil)} : #{as.empty? ? "(#{me}.default_proc = #{blk})" : "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\")"})"
+      # 引数とブロックの式は、書いた順に1度だけ計算する
+      a, b = temp, temp
+      made = "#{"#{a} = (#{arg}); " unless as.empty?}#{b} = (#{blk}); "
+      arg &&= a
+      blk = b
+      base.equal?(Array) ? "(#{made}#{blk}.nil? ? #{base_init(base, [arg], nil)} : #{me}.replace(Array.new(#{arg}, &#{blk})))" : "(#{made}#{blk}.nil? ? #{base_init(base, as.empty? ? [] : [arg], nil)} : #{as.empty? ? "(#{me}.default_proc = #{blk})" : "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\")"})"
     end
 
     # 組み込みの initialize と同じに中身を変える文面。引数の数が合わなければ nil
