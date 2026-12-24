@@ -6,7 +6,8 @@
 #
 # writers: クラス自身の代入のメソッド `def self.x=(v)`（source_rewrite_class_writer.rb）、
 # operators: `!`・`!=`・`=~`、変数に入れたクラスの `[]`・`<`、`+` のあるファイルの sum・inject、`<`・`>` のあるファイルの並べ替え
-#            （source_rewrite_operators.rb）。
+#            （source_rewrite_operators.rb）、
+# classes: 演算子をクラス自身だけが定義する（`def self.==(o)` など）プログラム（source_rewrite_operators.rb）。
 # 書き換えの前と後を CRuby で動かし、意味論でも動かして、出力と終了のしかたが同じかを比べる。
 
 require "etc"
@@ -17,7 +18,7 @@ require_relative "rewrite_output"
 
 opts = { kind: "writers", seed: 1, count: 300 }
 OptionParser.new do |o|
-  o.on("--kind KIND", %w[writers operators]) { opts[:kind] = _1 }
+  o.on("--kind KIND", %w[writers operators classes]) { opts[:kind] = _1 }
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
 end.parse!
@@ -42,7 +43,7 @@ class WriterProgram < RandomOperators
     out << pick(["class C\nattr_accessor :x\nend", "class C\ndef x = @x\ndef x=(v)\n@x = [:c, v]\nend\nend", "C = Struct.new(:x)", "class C\nend"])
     out << "p A.x" if chance(0.3)
     out << "class D\nclass << self\n#{pick(["attr_accessor :x", "def x = @x\ndef x=(v)\n@x = v.to_s\nend"])}\nend\nend"
-    out << "def put(o, v) = (o.x = v)\ndef add(o)\no.x ||= 5\no.x\nend" if @unknown
+    out << "def put(o, v) = (o.x = v)\ndef add(o)\no.x ||= 5\no.x\nend\ndef swap(o)\no.x = nil\no.x ||= (o = A; 6)\no.x += (o = B; 1)\no.x\nend" if @unknown
     Array.new(@rng.rand(4..9)) { out << guard(statement) }
     "#{out.join("\n")}\n"
   end
@@ -64,7 +65,7 @@ class WriterProgram < RandomOperators
     when 7 then "a, #{c}.x = 1, #{v}\np a, #{c}.x"
     when 8 then @unknown ? "o = #{pick(%w[A B C.new D])}\np put(o, #{v}), o.x" : "p #{c}.x"
     when 9 then @unknown ? "[#{pick(%w[A B])}, C.new, D].each { |o| p put(o, #{v}), o.x }" : "p [#{c}.x = #{v}]"
-    else @unknown ? "p add(#{pick(%w[A B C.new D nil])})" : "p(#{c}.x &&= #{v})"
+    else @unknown ? "p #{pick(%w[add swap])}(#{pick(%w[A B C.new D nil])}), A.x, B.x" : "p(#{c}.x &&= #{v})"
     end
   end
 end
@@ -112,7 +113,7 @@ class OperatorProgram < RandomOperators
     when 8 then "k = #{pick(%w[K L V.new(1) [5,6,7]])}\np k[1]"
     when 9 then "[K, L, 4].each { |k| p k < 5 }"
     when 10 then "p [3, 1, 2].sort { |a, b| b <=> a }, [3, 1].min, [#{object}, #{object}].min_by(&:n).n"
-    when 11 then "p [#{object}, 3].include?(#{value}), [1, #{object}].index(3), [1, 3].count(3)"
+    when 11 then "p [#{object}, 3].include?(#{value}), [1, #{object}].index(3), [1, 3].count(3), [#{object}, 3].find_index(3)"
     when 12 then "x = #{object}\np [x] == [x], [x].include?(x), [x].index(x), { a: x } == { a: x }"
     when 13 then "p show(#{object} + 1), show(#{object} + #{object})"
     else "x = #{object}\np show(x < 2)\nx += 1\np show(x)"
@@ -120,6 +121,46 @@ class OperatorProgram < RandomOperators
   end
 end
 
-make = { "writers" => WriterProgram, "operators" => OperatorProgram }.fetch(opts[:kind])
+# 演算子を定義したのがクラス自身だけのプログラム
+class ClassOperatorProgram < RandomOperators
+  BODIES = {
+    :== => ["o.equal?(L) || o.is_a?(Integer)", "nil", "1", "puts(\"eq\") || o.nil?"],
+    :=~ => ["o.to_s.size", "nil", "[:km, o]"],
+    :+ => ["[:k, o]", "7", "o"],
+    :[] => ["[:at, o]"]
+  }.freeze
+
+  def source
+    out = ["class K\n#{operators}\nend\nclass L < K\n#{operators if chance(0.4)}\nend\nclass M\nend"]
+    Array.new(@rng.rand(4..8)) { out << guard(statement) }
+    "#{out.join("\n")}\n"
+  end
+
+  private
+
+  def operators
+    list = BODIES.keys.select { chance(0.5) }
+    (list.empty? ? [:==] : list).map { |o| "def self.#{o}(o) = (#{pick(BODIES[o])})" }.join("\n")
+  end
+
+  def value = pick(%w[K L K L M 3 nil "a"])
+
+  def statement
+    k, l = value, value
+    case @rng.rand(9)
+    when 0 then "k, l = #{k}, #{l}\np(k == l, l == k, k != l)"
+    when 1 then "p [#{k}] == [#{l}], { a: #{k} } == { a: #{l} }, [[#{k}]] == [[#{l}]]"
+    when 2 then "k = #{k}\np(1 == k, 0.5 == k, nil == k)"
+    when 3 then "xs = [#{k}, #{l}, 1]\np xs.include?(#{value}), xs.index(#{value}), xs.find_index(#{value}), xs.count(#{value})"
+    when 4 then "k = #{pick(%w[K L])}\np(k =~ \"a\", \"a\" =~ k, k !~ \"a\")"
+    when 5 then "xs = #{pick(["nil", "[K]", "[L, 1]", "[1, 2]"])}\np xs&.sum"
+    when 6 then "k = #{pick(%w[K L [1,2,3]])}\np k[1]"
+    when 7 then "p (1..4).find_index(#{k}), (1..4).count(#{l}), (1..4).include?(3)"
+    else "k = #{pick(%w[K L 4])}\np k + 1"
+    end
+  end
+end
+
+make = { "writers" => WriterProgram, "operators" => OperatorProgram, "classes" => ClassOperatorProgram }.fetch(opts[:kind])
 rng = Random.new(opts[:seed])
 compare_rewrites("own-operator-check（#{opts[:kind]}）", Array.new(opts[:count]) { make.new(rng).source }, "種 #{opts[:seed]}")
