@@ -2790,7 +2790,7 @@ module SpinelAst
     is_a = { t: "is_a", recv: v, class: name }
     return is_a unless late_class?(name, node)
 
-    read = ->(b) { { t: "seq", first: late_const(name), second: { t: b } } }
+    read = ->(b) { { t: "seq", first: late_const(name, node), second: { t: b } } }
     { t: "if", cond: is_a, then: read.("true"), else: read.("false") }
   end
 
@@ -3423,7 +3423,7 @@ module SpinelAst
     name = node.name.to_s
     raise Unsupported, "StringIO without require \"stringio\" at the top (#{loc(node)})" if name == "StringIO" && !@class_names.include?(name) && !@required.include?("stringio")
     class_value_check(node)
-    return late_const(name) if late_class?(name, node)
+    return late_const(name, node) if late_class?(name, node)
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }
   end
 
@@ -3466,18 +3466,25 @@ module SpinelAst
 
   # 定義より前に動くかもしれないところで読むクラスの定数。クラスを定義した後に作る同じ名前の定数（late_consts_init）を読むので、
   # 定義の前なら NameError になる（docs/decisions/2026-12-24-binary-keys-symbols.md）
-  def late_const(name)
-    @late_consts << name unless @late_consts.include?(name)
-    { t: "const", name: }
+  # NameError の文は、クラスやモジュールの中では `Holder::Late` のように外側の名前がつくので、その名前の定数にする
+  def late_const(name, node)
+    pos = node.location.start_offset
+    scope = find_nodes(@program_root) do |n|
+      [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].any? { n.is_a?(_1) } && n.body && n.body.location.start_offset <= pos && pos < n.body.location.end_offset
+    end
+    const = [*scope.map { |n| n.is_a?(Prism::SingletonClassNode) ? "__sr_" : n.constant_path.slice }, name].join("::")
+    raise Unsupported, "#{name} before its definition in a nested scope (#{loc(node)})" if const.include?("__sr_")
+    @late_consts << [const, name] unless @late_consts.include?([const, name])
+    { t: "const", name: const }
   end
 
   # late_const が読む定数を、クラスを定義した後の最初の文の前に作る（定義だけの間は、ほかのコードは動かない）
   def late_consts_init(out)
-    @late_consts.each do |name|
+    @late_consts.each do |const, name|
       at = out.index { |j| j[:t] == "class" && j[:name] == name }
       i = at && ((at + 1)...out.size).find { |k| out[k][:t] == "expr" } or next
       value = @module_defs.key?(name) ? { t: "true" } : { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }
-      out[i] = { t: "expr", e: { t: "seq", first: { t: "const_set", name:, value: }, second: out[i][:e] } }
+      out[i] = { t: "expr", e: { t: "seq", first: { t: "const_set", name: const, value: }, second: out[i][:e] } }
     end
     out
   end

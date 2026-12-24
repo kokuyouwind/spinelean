@@ -25,3 +25,21 @@ def same(v) = Early === v
 p((value rescue $!.message), (same(1) rescue $!.message))
 class Early; end
 p value, same(Early.new), same(1)
+K = (Late rescue $!.message)
+p K
+class Holder
+  L = (Late rescue $!.message)
+  p L
+  def g = Late
+end
+p((Holder.new.g rescue $!.message))
+def h = 1.is_a?(Late)
+p((h rescue $!.message))
+class Late; end
+p Holder.new.g, h
+module Mo
+  def self.w(x) = (case x when Zed then 1 else 2 end rescue $!.message)
+end
+p Mo.w(1)
+class Zed; end
+p Mo.w(Zed.new)

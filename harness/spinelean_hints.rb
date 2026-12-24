@@ -114,6 +114,8 @@ module SpineleanHints
     when /\Aconstant (\S+) that is not assigned in this file\z/
       ["定数 `#{$1}` はこのファイルで代入していません（組み込みの定数はまだありません）",
        "spinelean の Ruby では、使う定数をトップレベルで `#{$1} = ...` と代入します"]
+    when /\A(\S+) before its definition in a nested scope\z/
+      ["入れ子のモジュールやクラスの中で、クラス `#{$1}` を、定義より前に動くかもしれないところで使っています", "クラスの定義を、ほかの文より前に書いてください"]
     when /\Arescue (\S+) before its definition\z/
       ["例外クラス `#{$1}` を、定義より前に動くかもしれない `rescue` に書いています", "例外クラスの定義を、ほかの文より前に書いてください"]
     when /\Aa class value in a program that defines self\.(\S+)\z/

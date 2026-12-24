@@ -3,7 +3,6 @@
 # ast.rb の続き。意味論にない、ブロックつきの組み込みのメソッドを、意味論にある呼び出しの組み合わせに読む（信頼する基盤）。
 # docs/decisions/2026-12-24-block-twins.md
 #
-#   v.minmax { … }             s = v.sort { … }; [s.first, s.last]
 #   v.max(n) { … }             v.sort { … }.reverse.first(n)       （min(n) は reverse なし）
 #   v.index(x) { … }           v.index(x)                          （ブロックは使われない）
 #   v.sort_by.with_index { |x, i| … }   番号を数える変数を使って v.sort_by { |x| … }
@@ -19,7 +18,6 @@ module SpinelAst
   def block_twin(j)
     name, args = j[:name], j[:args]
     case name
-    when "minmax" then return j unless args.empty?
     when "max", "min", "index", "find_index", "rindex" then return j unless args.size == 1 && !%w[splat].include?(args[0][:t])
     else return j
     end
@@ -32,12 +30,10 @@ module SpinelAst
     r, a = var["r"], var["a"]
     # Range は、始まりが Integer のもの
     list = { t: "or", lhs: is_a[r, "Array"], rhs: { t: "and", lhs: is_a[r, "Range"], rhs: is_a[send[r, "begin"], "Integer"] } }
-    same = j.merge(recv: r, args: args.empty? ? [] : [a])
+    same = j.merge(recv: r, args: [a])
     sorted = same.merge(name: "sort", args: [])
     cond, body =
       case name
-      when "minmax"
-        [list, set["s", sorted, { t: "array", elems: [send[var["s"], "first"], send[var["s"], "last"]] }]]
       when "max", "min"
         count = { t: "and", lhs: is_a[a, "Integer"], rhs: { t: "binop", op: ">=", lhs: a, rhs: { t: "int", v: "0" } } }
         [{ t: "and", lhs: list, rhs: count },
@@ -47,8 +43,7 @@ module SpinelAst
         [is_a[r, "Array"], send[r, name, a]]
       end
     out = { t: "if", cond:, then: body, else: same }
-    out = set["a", args[0], out] unless args.empty?
-    set["r", j[:recv], out]
+    set["r", j[:recv], set["a", args[0], out]]
   end
 
   # `v.sort_by.with_index(off) { |x, i| … }`・`each_with_index`。読める形でなければ nil

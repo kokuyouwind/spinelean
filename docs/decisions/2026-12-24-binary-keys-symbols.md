@@ -21,7 +21,7 @@
 | 式展開・`to_sym` で作った、識別子の形でない Symbol の `inspect` | 対象外 | 同上。Hash のキーの表示（`"a b": 1`）も |
 | `combination(2)`・`permutation`・`cycle` の Enumerator の `size` | 対象外 | 組の数。`cycle` は Infinity か、回数をかけた長さ |
 | 配列を渡す `fmt % [a, b]`・`"%d %s" % xs`（`xs` は配列のリテラルを入れた変数） | 対象外 | `format(fmt, a, b)` と同じ |
-| ブロックつきの `minmax` | 対象外 | 2つずつ組にして比べる（CRuby の `minmax_ii` の順） |
+| ブロックつきの `minmax` | 対象外 | 2つずつ組にして比べる（CRuby の `minmax_ii` の順）。`harness/ast_block_twin.rb` の `sort` への読み替えはやめた |
 | Enumerator の `class` | 一部だけ | `cycle`・`min_by`・`each_line` なども Enumerator |
 | クラスを定義する前に動くかもしれない所の、クラスの値 | 読めない | 定義の前なら NameError |
 
@@ -35,7 +35,8 @@
 ## 定義の前のクラス
 
 クラスの定義の直前に、クラスと同じ名前の定数へ代入する文を置いたものとして読む。それより前に動いた文は、意味論が今も持つ「未定義の定数」の
-NameError になる。`Eval.lean` は変えていないので、証明への影響はない。`rescue Later` だけは、比べるときまで NameError にならないので読まない。
+NameError になる。クラスやモジュールの中では、例外の文が `uninitialized constant Holder::Late` になるので、その名前の定数にも代入する。
+入れ子のモジュールの中は読まない。`Eval.lean` は変えていないので、証明への影響はない。`rescue Later` だけは、比べるときまで NameError にならないので読まない。
 
 ## 演算子を渡す inject
 
@@ -87,6 +88,8 @@ NameError になる。`Eval.lean` は変えていないので、証明への影�
 | 値としての `Symbol#to_proc` | 21 |
 
 上の4つは、値の持ち方から変える必要がある。
+
+`Later.new` を定義の前に呼んだときの例外の文は、前から CRuby と違う（`uninitialized constant (Later#initialize)`）。今回は直していない。
 
 ## 確かめたこと
 
