@@ -500,6 +500,9 @@ module SourceRewrite
         return "(#{recv} #{n.name} #{list[0]})" if list.size == 1 && CallPass::BINARY.include?(n.name) && block.nil?
         return "#{PREFIX}out_of_model(\"a call of #{n.name} with #{list.size} arguments\")" if CallPass::BINARY.include?(n.name)
       end
+      # `x.[]=()` は読めない（代入の右辺がない）
+      return "#{PREFIX}out_of_model(\"a call of []= with #{list.size} arguments\")" if n.name == :[]= && list.size < 2
+
       "#{"#{recv}." if recv}#{n.name}(#{list.join(", ")})#{body}"
     end
   end
@@ -568,21 +571,26 @@ module SourceRewrite
 
     def when_text(c, w, i, t)
       v = t || (c.predicate && text(c.predicate))
-      tests = w.conditions.map do |e|
-        unless e.is_a?(Prism::SplatNode)
-          next "#{v}.is_a?(#{e.name})" if v && !c.predicate.is_a?(Prism::IntegerNode) && kind?(e)
-
-          left = constant?(e) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode) ? text(e) : "(#{text(e)})"
-          next v ? "(#{left} === #{v})" : left
-        end
-
-        x = temp
-        "Array(#{text(e.expression)}).any? { |#{x}| #{"#{x} === #{v}" if v}#{x unless v} }"
-      end
+      tests = w.conditions.map { |e| test_text(c, e, v) }
       last = w.conditions.last.location.end_offset
       gap = "\n" * @src.byteslice(w.location.start_offset, last - w.location.start_offset).count("\n")
       "#{i.zero? ? "if" : "elsif"} #{tests.join(" || ")}".b + (gap.empty? ? "" : " #{"then" unless w.then_keyword_loc}#{gap}") + render(last, w.location.end_offset, [w.statements].compact)
     end
+
+    # パターン e を v（`case` の後に何も書かなければ nil）に当てる式
+    def test_text(c, e, v)
+      unless e.is_a?(Prism::SplatNode)
+        return "#{v}.is_a?(#{e.name})" if v && !c.predicate.is_a?(Prism::IntegerNode) && kind?(e)
+
+        left = left_text(e)
+        return v ? "(#{left} === #{v})" : left
+      end
+
+      x = temp
+      "Array(#{text(e.expression)}).any? { |#{x}| #{"#{x} === #{v}" if v}#{x unless v} }"
+    end
+
+    def left_text(e) = constant?(e) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode) ? text(e) : "(#{text(e)})"
   end
   # 受け取ったブロックを組み込みのメソッドに渡す `xs.map(&b)` を、`(b.nil? ? xs.map : xs.map { |x| b.call(x) })` にする。
   # 意味論は、Proc を渡せる組み込みのメソッドが限られる。ブロックに渡る値の数がいつも同じメソッドだけをブロックに直し、ほかは `&b` のまま残す
@@ -607,8 +615,6 @@ module SourceRewrite
       defs = @nodes.grep(Prism::DefNode).to_h { [_1.name, true] }
       @nodes.grep(Prism::CallNode).each do |n|
         next unless n.receiver && !n.safe_navigation? && (ONE + TWO + OTHERS).include?(n.name) && !defs[n.name] && !heredocs_in?(n) && (b = received_block(n))
-        # ブロックなしの min・max は、意味論が自作の `<=>` を CRuby と逆の順に呼ぶ。ast_block_pass.rb が対象外で止める
-        next if %i[min max].include?(n.name) && defs[:<=>]
 
         @edits[n] = lambda do
           args = n.arguments ? render(n.arguments.location.start_offset, n.arguments.location.end_offset, [n.arguments]) : ""

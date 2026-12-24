@@ -491,6 +491,9 @@ module SpinelAst
 
   # 書き換えが `require` の代わりに入れたクラス（harness/library_sources/ の、`__sr_library` を持つもの）か
   def library_class?(node)
+    # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
+    return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+
     @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end
 
@@ -2032,7 +2035,7 @@ module SpinelAst
           # 本体で動く文を入れた関数の呼び出し（harness/source_rewrite_bodies.rb）。定数の代入と同じく、書いた順に動かす
           next consts << { t: "expr", e: { t: "call", name: "#{name}.#{n.name}", args: [] } } if body_run?(n, defined_funcs)
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
-          mname = member_def_name(n, setter: n.receiver.nil?)
+          mname = member_def_name(n, also: n.receiver ? [] : ["<=>"], setter: n.receiver.nil?)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す

@@ -27,8 +27,6 @@ module SourceRewrite
     PRIVATE = (Kernel.private_instance_methods(false).map(&:to_s) - KERNEL).freeze
     # メソッドの一覧や探し方、send の意味が、文面と違いうるもの
     GIVE_UP = /\b(?:BasicObject|(?:Simple)?Delegator|DelegateClass|\w*Socket|class_eval|module_eval|instance_methods)\b/n
-    # 意味論が自作の `<=>` を CRuby と逆の順に呼ぶもの。`<=>` を定義するファイルでは候補にせず、対象外で止める
-    ORDERED = %w[min max minmax].freeze
     MAX_NAMES = 30
     MAX_TEXT = 40_000
 
@@ -154,7 +152,7 @@ module SourceRewrite
       (@members + @attrs + @tops.keys).grep(/\A#{re}\z/)
     end
 
-    def usable(names) = names.select { |s| @known[s.delete_suffix("=")] || @known[s] || OPERATORS.include?(s) || s == "[]" || s == "[]=" }.reject { |s| s.match?(REFLECTIVE) || (PRIVATE.include?(s) && !@members.include?(s)) || (ORDERED.include?(s) && @own.include?(:<=>)) }.uniq
+    def usable(names) = names.select { |s| @known[s.delete_suffix("=")] || @known[s] || OPERATORS.include?(s) || s == "[]" || s == "[]=" }.reject { |s| s.match?(REFLECTIVE) || (PRIVATE.include?(s) && !@members.include?(s)) }.uniq
 
     def candidates(n)
       a = n.arguments.arguments[0]

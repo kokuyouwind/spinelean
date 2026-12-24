@@ -42,9 +42,10 @@ end
 - `instance_variable_get`・`define_method`・`eval` など、呼ぶ場所やメソッドの一覧を見るもの
 - `BasicObject`・`Delegator`・ソケット・`class_eval`・`instance_methods` を使うファイル
 - `send`・`public_send`・`to_proc` をこのファイルが定義している
-- `min`・`max`・`minmax` で、このファイルが `<=>` を定義している。`[x, y].min` と直接書いたときだけ、CRuby は `<=>` を逆の順に呼ぶ。意味論はいつもその順で呼ぶ。
-  `[x, y].public_send(:min)` を直接の形にする前からの書き換えも、同じ理由で止めた
 - ブロックのない `o.send(m, *xs)` で、候補がどれもこのファイルのクラスのメソッド。意味論が元のまま、引数の数の限りなく読むため
+
+自作の `<=>` があるファイルで `[x, y].public_send(:min)` と書いた形は、`[*[x, y]].min` にする。CRuby は `[x, y].min` と直接書いたときだけ
+`<=>` を逆の順に呼ぶため（[2026-12-24-eval-small-fixes.md](2026-12-24-eval-small-fixes.md)）。
 
 ## 確かめ方
 

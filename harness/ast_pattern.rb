@@ -166,16 +166,24 @@ module SpinelAst
     pm_seq({ t: cell?(name, target.depth) ? "cassign" : "assign", name:, value: v }, pm_true)
   end
 
+  def pm_regexp_scope(node)
+    return unless @re_scope && PM_NON_REGEXP_VALUES.none? { |c| node.is_a?(c) }
+
+    raise Unsupported, "value pattern #{node.class} in a method that reads $~ or $1 (Regexp#=== sets $~) (#{loc(node)})"
+  end
+
   # 値のパターン: `pat === v`。クラス・モジュールの名前は `v.is_a?(C)`（Module#===）
   def value_pat(node, v, ctx)
     cls = pm_class_name(node)
+    own = pm_own_case_eq(node, cls, v)
+    pm_regexp_scope(node) if own && cls.nil?
+    return pm_check(ctx, own, cls ? "#{cls} === " : pm_inspect(pm_value(node)), *(" === " unless cls), pm_inspect(v), " does not return true") if own
+
     return pm_check(ctx, is_a_of(v, cls, node), "#{cls} === ", pm_inspect(v), " does not return true") if cls
 
     # `$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（Regexp#=== が `$~` を書く）を読まない
     # （明示的な `===` の re_setter_check と同じ。リテラルの数・文字列・Symbol・nil・true・false・Range は Regexp でない）
-    if @re_scope && PM_NON_REGEXP_VALUES.none? { |c| node.is_a?(c) }
-      raise Unsupported, "value pattern #{node.class} in a method that reads $~ or $1 (Regexp#=== sets $~) (#{loc(node)})"
-    end
+    pm_regexp_scope(node)
 
     pe = pm_value(node)
     # 式のパターン `^(e)` は1回だけ評価する（理由のメッセージで inspect するために変数に入れる）
@@ -185,6 +193,21 @@ module SpinelAst
                     pm_check(ctx, pm_send(pm_var(t), "===", v), pm_inspect(pm_var(t)), " === ", pm_inspect(v), " does not return true"))
     end
     pm_check(ctx, pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
+  end
+
+  # CaseEqPass（harness/source_rewrite_case_eq.rb）が名前を変えた、このファイルの `===` の呼び出し。自作の `===` を呼びえないパターンは nil
+  def pm_own_case_eq(node, cls, v)
+    return nil unless @rewritten && @top_methods.include?(SourceRewrite::CaseEqPass::ASK) && PM_NON_REGEXP_VALUES.none? { |c| node.is_a?(c) }
+
+    name = SourceRewrite::CaseEqPass::NAME
+    if cls
+      own = @module_defs.key?(cls) ? module_function_names(cls) : class_function_names(cls)
+      return own.include?(name) ? { t: "call", name: "#{cls}.#{name}", args: [v] } : nil
+    end
+    # `^(e)` は、理由のメッセージのためにもう一度評価することになる
+    raise Unsupported, "a pinned expression in a program with its own === (#{loc(node)})" if node.is_a?(Prism::PinnedExpressionNode)
+
+    { t: "call", name: SourceRewrite::CaseEqPass::ASK, args: [pm_value(node), v] }
   end
 
   PM_NON_REGEXP_VALUES = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,

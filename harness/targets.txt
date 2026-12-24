@@ -70,6 +70,7 @@ tests/programs/block_tools.rb BlockTools
 tests/programs/byte_rebuild.rb ByteRebuild
 tests/programs/byte_truncate.rb ByteTruncate
 tests/programs/calendar.rb Calendar
+tests/programs/case_bands.rb CaseBands
 tests/programs/chunk_each.rb ChunkEach
 tests/programs/chunk_err_more.rb ChunkErrMore
 tests/programs/chunk_key_index.rb ChunkKeyIndex
@@ -151,7 +152,9 @@ tests/programs/ewi_wi_cons_carry.rb EwiWiConsCarry
 tests/programs/ewo_two_apply.rb EwoTwoApply
 tests/programs/ewo_uniq_select.rb EwoUniqSelect
 tests/programs/exception_cause_message.rb ExceptionCauseMessage
+tests/programs/fee_total.rb FeeTotal
 tests/programs/fib.rb Fib output-by-spec
+tests/programs/fiber_interleave.rb FiberInterleave
 tests/programs/final_round.rb FinalRound
 tests/programs/fizzbuzz.rb FizzBuzz
 tests/programs/float_arrays.rb FloatArrays
