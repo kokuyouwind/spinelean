@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "stringio" # CORE_NAMES の名前を Object.const_get で見る
 require_relative "core_methods"
 require_relative "fresh_strings"
 
