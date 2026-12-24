@@ -42,6 +42,7 @@ end
 - `instance_variable_get`・`define_method`・`eval` など、呼ぶ場所やメソッドの一覧を見るもの
 - `BasicObject`・`Delegator`・ソケット・`class_eval`・`instance_methods` を使うファイル
 - `send`・`public_send`・`to_proc` をこのファイルが定義している
+- ブロックのない `o.send(m, *xs)` で、候補がどれもこのファイルのクラスのメソッド。意味論が元のまま、引数の数の限りなく読むため
 
 ## 確かめ方
 
