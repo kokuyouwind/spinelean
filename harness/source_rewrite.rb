@@ -1316,11 +1316,13 @@ require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
+require_relative "source_rewrite_hidden_class"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
+require_relative "source_rewrite_main_self"
 require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
@@ -1332,6 +1334,7 @@ require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_record_class"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_splat"
@@ -1362,6 +1365,7 @@ module SourceRewrite
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
     ModuleBodyPass,      # モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
+    RecordClassPass,     # Struct・Data で作ったクラスの `def self.f`（source_rewrite_record_class.rb）
     SingletonPass,       # `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
     ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
@@ -1391,6 +1395,7 @@ module SourceRewrite
     CoreSingletonPass,   # 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
     NotEqualPass,        # 組み込みのクラスの `==` を定義し直したファイルの `!=`（source_rewrite_implicit.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
+    MainSelfPass,        # トップレベルの `self` の値（source_rewrite_main_self.rb）
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
     MethodPass,          # Method・UnboundMethod の値（source_rewrite_methods.rb）
     YieldCallPass,       # （2回目）

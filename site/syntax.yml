@@ -300,6 +300,8 @@ chapters:
     notes:
     - en: "`keyword_init: true` and `C.new(b: 1, a: 2)` for a Struct are rewritten to positional arguments before reading. Member names that Struct or Object already define are not read."
       ja: "Struct の `keyword_init: true` と `C.new(b: 1, a: 2)` は、読む前に位置の引数に書き換えます。Struct や Object がすでに持つ名前のメンバーは読みません。"
+    - en: "`def self.f` in the block or class body is rewritten to a function of a separate module before reading, and `C.members` to an array of symbols."
+      ja: "ブロックかクラスの本体の `def self.f` は、別のモジュールの関数に、`C.members` は Symbol の配列に、読む前に書き換えます。"
     prism: [ConstantWriteNode]
   - id: open-class
     title: {en: Reopening built-in classes, ja: 組み込みのクラスを開く}
@@ -434,6 +436,9 @@ chapters:
         [e:cvar] に読みます（値は Proc と共有するヒープのセルにある）。`@x` は [e:ivar]（代入されていなければ `nil`）、`self` は
         [e:self] で、どちらもインスタンスメソッドの中だけです。定数は [e:const] で、`M::K` は名前 `"M::K"` の定数です。グローバル変数
         `$g` は、最初の文の前に作る隠れた要素1つの配列の 0 番目です。`defined?(@x)` は、いまのオブジェクトに `@x` が代入されたかを聞きます。
+    notes:
+    - en: "`self` at the top level is rewritten before reading to one object whose `to_s` is `main`."
+      ja: "トップレベルの `self` は、読む前に、`to_s` が `main` を返す1つのオブジェクトに書き換えます。"
     reads:
     - |-
       $g = 1

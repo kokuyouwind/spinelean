@@ -480,6 +480,8 @@ core-class-check:
 definition-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_check.rb --kind dynamic --count 120
 	$(CRUBY) harness/definition_check.rb --kind names --count 120
+	$(CRUBY) harness/definition_check.rb --kind records --count 120
+	$(CRUBY) harness/definition_check.rb --kind objects --count 120
 
 # `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
 .PHONY: method-table-check

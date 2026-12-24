@@ -6,7 +6,9 @@
 #
 # dynamic: 条件・繰り返し・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）、
 # names: 組み込みのメソッドと同じ名前のトップレベルの def、前に開いた本体や上のクラスのメソッドの alias（source_rewrite_top_names.rb）、
-#        グローバル変数の alias（source_rewrite_global_alias.rb）、クラスの外からの `def C.f`・`class << C`（source_rewrite_forms.rb）。
+#        グローバル変数の alias（source_rewrite_global_alias.rb）、クラスの外からの `def C.f`・`class << C`（source_rewrite_forms.rb）、
+# records: Struct・Data で作ったクラスの `def self.f`（source_rewrite_record_class.rb）、
+# objects: `def o.f`（source_rewrite_forms.rb）、トップレベルの self（source_rewrite_main_self.rb）、`undef ==` など（source_rewrite_method_table.rb）。
 # 書き換えの前と後を CRuby で動かし、意味論でも動かして、出力と終了のしかたが同じかを比べる。
 
 require "etc"
@@ -17,7 +19,7 @@ require_relative "rewrite_output"
 
 opts = { kind: "dynamic", seed: 1, count: 300 }
 OptionParser.new do |o|
-  o.on("--kind KIND", %w[dynamic names]) { opts[:kind] = _1 }
+  o.on("--kind KIND", %w[dynamic names records objects]) { opts[:kind] = _1 }
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
 end.parse!
@@ -156,6 +158,91 @@ class NamesProgram < RandomDefinitions
   end
 end
 
-make = { "dynamic" => DynamicProgram, "names" => NamesProgram }.fetch(opts[:kind])
+class RecordsProgram < RandomDefinitions
+  OPENS = ["P = Struct.new(:x, :y) do\nBODY\nend", "P = Data.define(:x, :y) do\nBODY\nend", "class P < Struct.new(:x, :y)\nBODY\nend", "P = Struct.new(:x, :y)\nclass P\nBODY\nend"].freeze
+
+  def source
+    @count = 0
+    @names = %w[make pair both].first(@rng.rand(1..3))
+    defs = @names.map { |m| single(m) }
+    # 1つは外に書く
+    outer = chance(0.4) ? defs.pop.sub("self.", "P.") : nil
+    defs = ["class << self\n#{defs.join("\n").gsub("self.", "")}\nend"] if chance(0.2) && defs.none? { _1[/\A.*\n?/].count(".") > 1 || _1.scan("self").size > 1 }
+    out = ["def helper(a) = [:helper, a]", "class Q\ndef make(a = 0, b = 0) = [:q, a, b]\ndef self.pair(a = 0, b = 0) = [:qs, a, b]\nend"]
+    out << pick(OPENS).sub("BODY") { [*defs, "def twice = #{pick(["self.class.#{pick(@names)}(x, y)", "[x, x]", "P.#{pick(@names)}(y, x)"])}"].join("\n") }
+    out << outer if outer
+    out << "ks = [#{["P", *("Q" if chance(0.5))].join(", ")}]"
+    Array.new(@rng.rand(3..6)) { out << guard(use) }
+    "#{out.join("\n")}\n"
+  end
+
+  private
+
+  def single(m)
+    before = @names.take_while { _1 != m }
+    body = pick(["new(a, b)", "self.new(b, a)", "[self, a]", "[name, b]", "helper(a)", "members", "[new(a, a), new(b, b)].map { |v| v.x }", "(t = new(a, b); t.x == a ? t : nil)", *before.map { "#{_1}(b, a)" }, *before.map { "self.#{_1}(a)" }])
+    chance(0.3) ? "def self.#{m}(a = 1, b = 2)\n  # c\n  r = #{body}\n  r\nend" : "def self.#{m}(a = 1, b = 2) = #{body}"
+  end
+
+  def use
+    m = pick(@names)
+    as = pick(["", "(3)", "(3, 4)", "(5, 6, 7)"])
+    n = @count += 1
+    case @rng.rand(7)
+    when 0, 1 then "p P.#{m}#{as}"
+    when 2 then "k#{n} = #{pick(["P", "ks[0]", "P.new(1, 2).class"])}\np k#{n}.#{m}#{as}"
+    when 3 then "ks.each { |k| p k.#{m}#{as} }"
+    when 4 then "p P.new(#{n}, 9).twice"
+    when 5 then "p Q.new.make(#{n}), Q.pair"
+    else "p P.#{m}(1, 2) == P.#{m}(1, 2)"
+    end
+  end
+end
+
+class ObjectsProgram < RandomDefinitions
+  def source
+    @count = 0
+    out = ["class A\nattr_accessor :v\ndef initialize(v = 0) = @v = v\ndef f(a = 1) = [:f, a, @v]\ndef kind = self.class\nend"]
+    out << "class B < A\n#{pick(["", "undef f", "undef ==", "undef_method :to_s", "undef_method :<=>, :inspect", "def f(a = 2) = [:b, super]"])}\nend"
+    out << "def me = self\ndef shown = \"<\#{self}>\""
+    @objects = []
+    Array.new(@rng.rand(5..9)) { out << statement }
+    "#{out.join("\n")}\n"
+  end
+
+  private
+
+  # `def o.f` のあるオブジェクトの NoMethodError は、メッセージに番地が出る
+  def guard(body) = super.sub("p e.class, e.message", "p e.class\np e.message if e.is_a?(ArgumentError)")
+
+  def statement
+    return object if @objects.empty? || chance(0.2)
+
+    o = pick(@objects)
+    guard(case @rng.rand(12)
+          when 0 then "p #{o}.f(3)#{", #{o}.only" if chance(0.3)}"
+          when 1 then "p #{o}.only(4)"
+          when 2 then "p #{o}.class, #{o}.kind"
+          when 3 then "p #{o}.only(3, 4)"
+          when 4 then "p #{o}.is_a?(A), A === #{o}, #{o}.class == A"
+          when 5 then "p self, me.inspect, shown"
+          when 6 then "p self.class, me.class, self == me, [self].size"
+          when 7 then "p B.new(1) == B.new(1), [B.new] == [1]"
+          when 8 then "p B.new(1) <=> 1"
+          when 9 then "[#{o}, A.new(5), 1].each { |x| p x.class }"
+          when 10 then "b = B.new(2)\np(b.respond_to?(:f), b.f)"
+          else "case #{o}\nwhen B then p :b\nwhen A then p :a\nelse p 0\nend"
+          end)
+  end
+
+  def object
+    o = pick(["o#{@count += 1}", "O#{@count += 1}"])
+    @objects << o
+    k = pick(["A.new(#{@count})", "B.new", "Object.new"])
+    "#{o} = #{k}\ndef #{o}.only(a) = #{pick(["[a, :only]", "[a, self.class]", "a + 1", "[self.nil?, a]"])}\n#{"def #{o}.f(a = 0) = #{pick(["[:own, a]", "[:own, super]"])}\n" if chance(0.4)}p #{o}.only(1)#{".class" if chance(0.5)}".sub(/^p .*only\(1\)$/, "\\0.nil?")
+  end
+end
+
+make = { "dynamic" => DynamicProgram, "names" => NamesProgram, "records" => RecordsProgram, "objects" => ObjectsProgram }.fetch(opts[:kind])
 rng = Random.new(opts[:seed])
 compare_rewrites("definition-check（#{opts[:kind]}）", Array.new(opts[:count]) { make.new(rng).source }, "種 #{opts[:seed]}")

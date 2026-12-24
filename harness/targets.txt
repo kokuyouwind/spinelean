@@ -379,6 +379,7 @@ tests/programs/swap_items.rb SwapItems
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
+tests/programs/tax_price.rb TaxPrice
 tests/programs/text_key.rb TextKey
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown

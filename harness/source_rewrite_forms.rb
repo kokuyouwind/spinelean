@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_hidden_class"
+
 module SourceRewrite
   # `a[i], b.x = e1, e2`・`(a, b), c = e`・`A, B = 1, 2` のように、左辺に変数でないものがある多重代入と、値を使う多重代入。
   #
@@ -352,9 +354,10 @@ module SourceRewrite
   #   `o = Object.new` と `def o.f(…)` → `class Object__sr_1; end; o = Object__sr_1.new` と `class Object__sr_1; def f(…); …; end`
   #   main の `def self.f(…)`          → `def f(…)`
   class SingletonPass < Pass
+    include HiddenClass
+
     # クラスの名前や、メソッドのありかを見せるもの
-    SHOWN = /\b(?:singleton_class|singleton_methods|define_singleton_method|singleton_method|clone|dup|instance_eval|instance_exec|class_eval|ancestors|instance_methods|methods|public_methods|source_location|method_missing|respond_to_missing\?|instance_of\?|prepend|undef_method|remove_method|undef|Marshal|super_method|Ractor|ObjectSpace|subclasses)(?!\w)|class\s*<<(?!\s*(?:self\b|[A-Z]))/n
-    NAMED = /\.class\b|\brescue\b|\binspect\b|\bto_s\b|\bmessage\b|===|\bsuperclass\b/n
+    SHOWN = /\b(?:singleton_class|singleton_methods|define_singleton_method|singleton_method|clone|dup|instance_eval|instance_exec|class_eval|ancestors|instance_methods|methods|public_methods|source_location|method_missing|respond_to_missing\?|instance_of\?|prepend|remove_method|Marshal|super_method|Ractor|ObjectSpace)(?!\w)|class\s*<<(?!\s*(?:self\b|[A-Z]))/n
 
     private
 
@@ -365,13 +368,33 @@ module SourceRewrite
 
       # `def C.f` は、クラスを開いて書く `def self.f` と同じ。ほかの形は、別のクラスやトップレベルの def にするので、その違いが見えないときだけ
       shown = code.match?(SHOWN) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && !n.receiver.nil? && !n.receiver.is_a?(Prism::ConstantReadNode) }
-      defs.group_by { |d| d.receiver.is_a?(Prism::SelfNode) ? :self : d.receiver.respond_to?(:name) ? d.receiver.name : nil }.each do |name, ds|
+      groups = defs.group_by { |d| d.receiver.is_a?(Prism::SelfNode) ? :self : d.receiver.respond_to?(:name) ? d.receiver.name : nil }
+      left = groups.reject do |name, ds|
         case ds[0].receiver
         when Prism::ConstantReadNode then class_defs(name, ds)
-        when Prism::LocalVariableReadNode then object_defs(name, ds) unless shown
         when Prism::SelfNode then main_defs(ds) unless shown
         end
       end
+      objects(left) unless shown || code.match?(/\bsuperclass\b|\bsubclasses\b/n)
+    end
+
+    # `def o.f`。書き換えられなければ、ここで足した書き換えだけを取り消す
+    def objects(groups)
+      kept = @edits.dup
+      hidden = {}
+      # 自作の to_s がないクラス
+      @bare = []
+      @heads = Hash.new { |h, k| h[k] = [] }.compare_by_identity
+      groups.each { |name, ds| object_defs(name, ds, hidden) if ds[0].receiver.is_a?(Prism::ConstantReadNode) || ds[0].receiver.is_a?(Prism::LocalVariableReadNode) }
+      return if hidden.empty?
+
+      hide_classes(hidden, @bare)
+      @heads.each do |home, heads|
+        before = @edits[home] || -> { inner(home) }
+        @edits[home] = -> { first, after = heads.partition { |x| x.start_with?("class Object") }; [*first, instance_exec(&before), *after].join("; ".b) }
+      end
+    rescue GiveUp
+      @edits.replace(kept)
     end
 
     def inside(d) = render(d.name_loc.start_offset, d.location.end_offset, d.compact_child_nodes - [d.receiver])
@@ -406,17 +429,34 @@ module SourceRewrite
       ds.each { |d| @edits[d] = -> { "#{word} #{name}; def self.".b + inside(d) + "; end".b } }
     end
 
-    def object_defs(name, ds)
-      writes = @nodes.select { |n| n.respond_to?(:name) && n.name == name && n.class.name.match?(/LocalVariable(?!Read)/) }
+    # `o = K.new(…)`・`O = Object.new` の後の `def o.f`。値を、K を継承したクラスのものにする。hidden に、そのクラスと K の名前を足す
+    def object_defs(name, ds, hidden)
+      writes = @nodes.select { |n| n.respond_to?(:name) && n.name == name && n.class.name.match?(/(?:LocalVariable|::Constant(?!Path)\w*)(?!Read)(?<!Read)(?:\w*Write|Target|Parameter)/) }
       w = writes[0]
-      return unless writes.size == 1 && w.is_a?(Prism::LocalVariableWriteNode) && @parent[@parent[w]].is_a?(Prism::ProgramNode) && !code.match?(NAMED)
-      return unless object_new?(w.value) || own_new?(w.value)
+      return unless writes.size == 1 && (w.is_a?(Prism::LocalVariableWriteNode) || w.is_a?(Prism::ConstantWriteNode)) && @parent[@parent[w]].is_a?(Prism::ProgramNode)
+      return if ds.any? { |d| d.location.start_offset < w.location.start_offset } || w.is_a?(Prism::ConstantWriteNode) && CORE_NAMES.include?(name)
+      return unless object_new?(w.value) || own_new?(w.value) && home_first?(opened(w.value.receiver.name, w)[0])
 
       up = w.value.receiver.name
       c = "#{up}#{temp}"
+      hidden[c] = up
+      @bare << c unless ds.any? { _1.name == :to_s } || up != :Object && opened(up, w).any? { |k| k.body.is_a?(Prism::StatementsNode) && k.body.body.any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == :to_s } }
       head = up == :Object ? "class #{c}; attr_writer :#{PREFIX}w; end" : "class #{c} < #{up}; end"
-      @edits[w] = -> { "#{head}; #{name} = #{c}".b + render(w.value.receiver.location.end_offset, w.value.location.end_offset, w.value.compact_child_nodes - [w.value.receiver]) }
+      # `x.class` の書き換えがクラスの名前を書くので、K のすぐ後（Object なら先頭）で作る
+      home = up == :Object ? @root.statements.body[0] : opened(up, w)[0]
+      @heads[home] << head
+      @edits[w] = -> { "#{name} = #{c}".b + render(w.value.receiver.location.end_offset, w.value.location.end_offset, w.value.compact_child_nodes - [w.value.receiver]) }
       ds.each { |d| @edits[d] = -> { "class #{c}; def ".b + inside(d) + "; end".b } }
+    end
+
+    # 足すクラスの名前は、`x.class` などの書き換えが書く。クラスを作る前に、そこが動かないか
+    def home_first?(home)
+      at = home.location.start_offset
+      early = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.location.start_offset < at }
+      loose = early.reject { |n| enclosing(n, Prism::DefNode) }
+      # 定義のほかに何も呼ばなければ、def の中身は動かない
+      early = loose if loose.all? { |n| DEFINING.include?(n.name) || %i[undef_method remove_method].include?(n.name) || n.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[n.name] == n.receiver.name }
+      early.none? { |n| %i[class to_s].include?(n.name) }
     end
 
     def object_new?(v) = v.is_a?(Prism::CallNode) && v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == :Object && v.arguments.nil? && v.block.nil?
