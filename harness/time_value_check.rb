@@ -25,7 +25,7 @@ class TimeProgram
   SECONDS = [0, -1, 1, 86_399, 86_400, -86_400, 951_782_400, 951_868_799, 1_709_164_800, 1_735_603_200, -62_135_596_800, -62_167_219_201,
              253_402_300_799, 253_402_300_800, -2_208_988_801, 4_611_686_018].freeze
   YEARS = [2024, 2023, 2000, 1900, 1970, 1969, 0, -1, -400, 9999, 10_000, 300].freeze
-  ZONES = ['"+09:00"', '"-03:30"', '"+0000"', '"UTC"', '"Z"', '"A"', '"-1159"', '"+23:59:59"', '"+9:00"', '"J"', '"+24:00"', "3600", "-86399", "86400"].freeze
+  ZONES = ['"+09:00"', '"-03:30"', '"+0000"', '"UTC"', '"utc"', '"Z"', '"A"', '"-1159"', '"+23:59:59"', '"+9:00"', '"J"', '"+24:00"', "3600", "-86399", "86400"].freeze
   READS = %w[year month day hour min sec wday yday usec nsec to_i utc? utc_offset zone to_s inspect ctime to_a sunday? iso8601 xmlschema(3) hash.class].freeze
   LETTERS = "YCymBbhdejHkIlMSLNzZAauwGgVUWsnt%cDFvxXrRTpP+".chars.freeze
 
