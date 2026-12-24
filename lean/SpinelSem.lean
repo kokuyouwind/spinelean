@@ -151,6 +151,7 @@ import SpinelSem.GenRangeError
 import SpinelSem.GeneratorLemmas
 import SpinelSem.GroupHashLemmas
 import SpinelSem.GroupTallyEnumLemmas
+import SpinelSem.HashDeleteBlockLemmas
 import SpinelSem.HashEachDeleteLemmas
 import SpinelSem.HashEachRaiseLemmas
 import SpinelSem.HashEnumRevLemmas

@@ -1,12 +1,10 @@
-spinelean: tests/spinelean/enumerable.rb は spinelean の Ruby の外です（5 か所）
+spinelean: tests/spinelean/enumerable.rb は spinelean の Ruby の外です（4 か所）
   2 行目: `include Enumerable` するクラスには `def each` が要ります
        2 | class NoEach
          → 要素を1つずつ `yield` する `each` を書いてください
   18 行目: `include Enumerable` するクラスの `each` は引数をとれません
       18 |   def each(page)
          → 引数は `initialize` で受け取ってインスタンス変数に入れてください
-  30 行目: `include Enumerable` するクラスの継承（する側もされる側も）はまだありません
-      30 | class Child < Base
   33 行目: Struct のクラスに `include Enumerable` する形はまだありません
       33 | Pair = Struct.new(:a, :b) do
          → ふつうのクラスにしてください

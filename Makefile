@@ -521,6 +521,7 @@ generator-check: $(LEAN_DEP)
 	$(CRUBY) harness/generator_check.rb --count 300
 	$(CRUBY) harness/generator_check.rb --kind to_enum --count 300
 	$(CRUBY) harness/generator_check.rb --kind each --count 300
+	$(CRUBY) harness/generator_check.rb --kind mixin --count 300
 
 # include Enumerable したクラスの each が `yield` の値を使うときの、CRuby と意味論の一致（docs/decisions/2026-12-24-enumerable-block-value.md）
 .PHONY: enum-block-value-check
