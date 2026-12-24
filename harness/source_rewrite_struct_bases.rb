@@ -174,6 +174,9 @@ module SourceRewrite
       body = b&.body
       raise GiveUp unless body.nil? || body.is_a?(Prism::StatementsNode)
 
+      # 名前のないクラスは、後で定数に入れると名前がつく
+      raise GiveUp if !c.is_a?(Prism::ClassNode) && !c.is_a?(Prism::ConstantWriteNode) && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && [Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::IndexOperatorWriteNode, Prism::CallNode].any? { |k| w.value.is_a?(k) } && !struct_new?(w.value) && !literal_call?(w.value) }
+
       own = (body&.body || []).filter_map { |d| d.name if d.is_a?(Prism::DefNode) && d.receiver.nil? }
       # 本体の def は、メンバーのメソッドを置き換えるので、super では呼べない
       raise GiveUp if (body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && names.include?(d.name.to_s.chomp("=")) && descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
@@ -186,11 +189,14 @@ module SourceRewrite
       elsif b
         # `Struct.new(…) do` の改行を残す
         head = lines(n.location.start_offset, body, n)
-        @edits[n] = -> { "Class.new(#{up}) do #{defs}; #{head}#{text(body) if body}; #{lines(body ? body.location.end_offset : n.location.end_offset, nil, n)}end" }
+        @edits[n] = -> { "Class.new(#{up}) { #{defs}; #{head}#{text(body) if body}; #{lines(body ? body.location.end_offset : n.location.end_offset, nil, n)}}" }
       else
-        @edits[n] = -> { "Class.new(#{up}) do #{defs}; #{lines(n.location.start_offset, nil, n)}end" }
+        @edits[n] = -> { "Class.new(#{up}) { #{defs}; #{lines(n.location.start_offset, nil, n)}}" }
       end
     end
+
+    # `[1, 2].freeze` のように、クラスを返さないとわかる呼び出しか
+    def literal_call?(v) = v.is_a?(Prism::CallNode) && (v.name == :freeze || (v.receiver.is_a?(Prism::ConstantReadNode) && v.name == :new && v.receiver.name != :Class))
 
     # from から、body の始まり（なければ n の終わり）までの改行
     def lines(from, body, n = nil)
