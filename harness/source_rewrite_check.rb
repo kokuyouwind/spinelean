@@ -105,6 +105,8 @@ end
 def outside?(a, b)
   return a[0].start_with?(b[0]) if b[2].start_with?(MARK)
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
+  # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
+  return true if b[2].include?("can't iterate from Time::v")
 
   la, lb = a[0].lines, b[0].lines
   i = lb.each_index.find { |k| lb[k] != la[k] }

@@ -78,7 +78,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 次のものはまだ書けない（2026-12-19 に `bin/spinelean check` で確かめた）。`check` が「spinelean の Ruby の外」と知らせるものと、読めるが実行すると「意味論の対象外」で止まるものがある。
 
 - 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入
-- 引数: 組み込みのメソッドのキーワード引数の一部（`shuffle(random: r)`・`Time.at(t, in: "UTC")` など。`round(half: :even)`・`lines(chomp: true)`・`format("%<n>d", n: 3)`・`Rational(s, exception: false)` は書ける）、キーワード引数を受け取るメソッドを `parameters`・`arity`・`method(:f)` で調べるファイルの、呼び出し先が文面から決まらないキーワード引数（調べないファイルなら書ける）、引数の数に上限のないメソッドへの8個を超える要素の splat（`f(*xs)`。読めるが、8個を超えると意味論の対象外で止まる）
+- 引数: 組み込みのメソッドのキーワード引数の一部（`shuffle(random: r)` など。`round(half: :even)`・`lines(chomp: true)`・`format("%<n>d", n: 3)`・`Rational(s, exception: false)` は書ける）、キーワード引数を受け取るメソッドを `parameters`・`arity`・`method(:f)` で調べるファイルの、呼び出し先が文面から決まらないキーワード引数（調べないファイルなら書ける）、引数の数に上限のないメソッドへの8個を超える要素の splat（`f(*xs)`。読めるが、8個を超えると意味論の対象外で止まる）
 - クラス: 自分で定義したクラスの再オープンのうち、間の文が前の定義のメソッドを使うもの（定義だけが並ぶファイルなら書ける）、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`inspect`・`hash`・`===` などを自分のクラスで定義すること（`+` などの演算子と `to_s` は、`sum` のように組み込みのメソッドが中で呼びうる書き方がなければ定義できる）
 - 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`instance_variables`、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
 - ブロック: 既定値・`*r`・キーワード引数を持つ proc のうち、配列に入れるなどで呼び出す所が文面から決まらないもの

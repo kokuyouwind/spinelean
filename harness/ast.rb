@@ -366,7 +366,9 @@ module SpinelAst
         # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
         # 呼ぶ側が知らせる
         reserved = !rewrite && reserved_member?(out)
-        return handed_program(source, path, send_only: @proc_passed == :send && !reserved) || [text, out] if !rewrite && (@proc_passed || reserved)
+        # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）
+        time = !rewrite && @uses_time && SourceRewrite::TimePass.better?(source)
+        return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
       rescue Unsupported => e
