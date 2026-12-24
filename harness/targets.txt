@@ -97,6 +97,7 @@ tests/programs/do_while_value.rb DoWhileValue
 tests/programs/drop_while.rb DropWhile
 tests/programs/duck_cost.rb DuckCost
 tests/programs/each_with_index_enum.rb EachWithIndexEnum
+tests/programs/early_exit.rb EarlyExit
 tests/programs/early_return.rb EarlyReturn
 tests/programs/endless_aseq.rb EndlessAseq
 tests/programs/endless_index.rb EndlessIndex

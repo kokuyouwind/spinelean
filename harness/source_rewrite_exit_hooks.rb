@@ -90,6 +90,17 @@ module SourceRewrite
       @edits[n] = -> { before.b + with_lines(n, was ? instance_exec(&was) : inner(n)) + after.b }
     end
 
-    def definition?(n) = DEFINITIONS.any? { n.is_a?(_1) } || n.is_a?(Prism::CallNode) && n.receiver.nil? && DEFINING.include?(n.name)
+    def definition?(n) = DEFINITIONS.any? { n.is_a?(_1) } || record_made?(n) || n.is_a?(Prism::CallNode) && n.receiver.nil? && DEFINING.include?(n.name)
+
+    # `P = Struct.new(:a) { def f … }`。トップレベルの文のままでないと読めない
+    def record_made?(n)
+      return false unless n.is_a?(Prism::ConstantWriteNode) && n.value.is_a?(Prism::CallNode) && record?(n.value)
+
+      b = n.value.block
+      b.nil? || b.is_a?(Prism::BlockNode) && (b.body.nil? || b.body.is_a?(Prism::StatementsNode) && b.body.body.all?(Prism::DefNode))
+    end
+
+    # `Struct.new(…)` と `Data.define(…)`
+    def record?(n) = n.receiver.is_a?(Prism::ConstantReadNode) && [%i[Struct new], %i[Data define]].include?([n.receiver.name, n.name])
   end
 end

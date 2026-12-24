@@ -65,10 +65,12 @@ module SourceRewrite
 
     # GeneratorPass がそのまま書き換えられるもの
     def simple_ones(all)
+      n = @counter.n
       gens = all.select { |n| generator?(n) && descendants(n.block).none? { |x| x.is_a?(Prism::CallNode) && generator?(x) } }.filter_map { |n| generator(n) }
       @external = @nodes.any? { |n| names?(n, EXTERNAL) }
       @pushes = gens.flat_map { |g| g.pushes.flat_map { |n| n.is_a?(Prism::CallNode) && n.name == :<< ? chain(n) : [n] } }.to_h { [_1, true] }.compare_by_identity
-      gens.select { |g| rewrite_one(g).tap { @edits.clear } }.map(&:node)
+      # 試すだけなので、使った番号を戻す（GeneratorPass が付ける名前を変えない）
+      gens.select { |g| rewrite_one(g).tap { @edits.clear } }.map(&:node).tap { @counter.n = n }
     end
 
     # --- 1つの Enumerator.new ---
