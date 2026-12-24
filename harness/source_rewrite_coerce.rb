@@ -22,8 +22,20 @@ module SourceRewrite
     # 中で coerce を呼びうるが、書き出していないもの
     HIDDEN = %i[sum divmod div modulo remainder fdiv quo pow step clamp between? cover? include? member? === sort sort! sort_by sort_by! min max minmax min_by max_by minmax_by
                 bsearch bsearch_index upto downto polar rect rectangular gcd lcm gcdlcm ceildiv].freeze
+    # 上のうち、関数にするもの => 左辺が整数のとき・Float のときの、coerce した後の計算（docs/decisions/2026-12-25-own-names.md）。
+    # d(x) は、coerce した値が数でないときに対象外で止める
+    METHODS = {
+      fdiv: ["d(p = PAIR(a, r)); NUM_call_fdiv(p[0], p[1])", "NUM_divide(r, a)"],
+      div: ["d(p = PAIR(a, r)); NUM_call_div(p[0], p[1])", "d([p = NUM_divide(r, a)]); p.floor"],
+      divmod: ["d(p = PAIR(a, r)); NUM_call_divmod(p[0], p[1])"] * 2,
+      modulo: ["d(p = PAIR(a, r)); NUM_call_modulo(p[0], p[1])"] * 2,
+      remainder: ["d(p = PAIR(a, r)); NUM_own?(p[1]) ? #{PREFIX}out_of_model(\"remainder\") : p[0].remainder(p[1])"] * 2,
+      quo: ["p = PAIR(a, Rational(r, 1)); NUM_divide(p[0], p[1])", "NUM_divide(r, a)"],
+      ceildiv: ["d([p = NUM_minus(0, a)]); -r.div(p)", "r.ceildiv(a)"],
+      pow: ["NUM_power(r, a)", "r.pow(a)"]
+    }.freeze
     # 上のうち、引数が coerce を持つ値でなければ呼ばないもの
-    BY_ARGUMENT = %i[divmod div modulo remainder fdiv quo pow step clamp between? cover? include? member? === upto downto gcd lcm gcdlcm].freeze
+    BY_ARGUMENT = %i[divmod div modulo remainder fdiv quo pow step clamp between? cover? include? member? === upto downto gcd lcm gcdlcm ceildiv].freeze
     REFLECTION = /\b(?:method_missing|def\s+self\.(?:to_s|name|inspect)|respond_to_missing\?|instance_methods?|public_methods?|method_defined\?|methods|define_method|undef|undef_method|remove_method|prepend|refine|
                        instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|public_send|__send__|send|alias|alias_method|Numeric)(?!\w)/xn
     # coerce を持つ値にならない呼び出し
@@ -104,6 +116,11 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       return explicit(n, as) if n.name == :coerce
 
+      return method(n, as) if METHODS.key?(n.name) && n.receiver && as.size == 1 && !plain?(as[0])
+      # 数の引数は1つなので、ほかの数なら例外になるだけ
+      return if METHODS.key?(n.name) && n.receiver && n.name != :pow && as.size != 1 && as.none?(Prism::SplatNode)
+      return sum(n, as) if n.name == :sum && n.receiver
+
       raise GiveUp if HIDDEN.include?(n.name) && n.receiver && !(BY_ARGUMENT.include?(n.name) && !as.empty? && as.all? { plain?(_1) })
       raise GiveUp if %i[Rational Complex].include?(n.name) && n.receiver.nil? && as.size > 1 && !plain?(as[1])
       return if n.receiver.nil? || !OPERATORS.key?(n.name) || as.size != 1 || plain?(as[0]) || other?(n.receiver)
@@ -114,6 +131,25 @@ module SourceRewrite
 
       t = temp
       spell(n) { "((#{t} = #{text(n.receiver)}).nil? ? nil : #{helper_name(n.name)}(#{t}, #{text(as[0])}))" }
+    end
+
+    # `r.fdiv(a)` など
+    def method(n, as)
+      raise GiveUp if n.block || n.safe_navigation? || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode)
+
+      (@methods ||= {})[n.name] = true
+      METHODS[n.name].each { |t| { "divide" => :/, "minus" => :-, "power" => :** }.each { |w, op| use(op) if t.include?("NUM_#{w}") } }
+      spell(n) { "#{NUM}_call_#{n.name}(#{text(n.receiver)}, #{text(as[0])})" }
+    end
+
+    # Array#sum は、数でない値が出たらその後を `+` で足す
+    def sum(n, as)
+      raise GiveUp if n.safe_navigation? || as.size > 1 || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode) || n.block.is_a?(Prism::BlockArgumentNode)
+      raise GiveUp if code.match?(/\bdef (?:self\.)?(?:sum|each)\b/n)
+
+      use(:+)
+      (@sums ||= {})[n.block ? "_by" : ""] = true
+      spell(n) { "#{NUM}_sum#{"_by" if n.block}(#{text(n.receiver)}, #{as[0] ? text(as[0]) : "0"})".b + (n.block ? " ".b + text(n.block) : "") }
     end
 
     # `x.coerce(y)`
@@ -146,6 +182,22 @@ module SourceRewrite
       out << "def #{NUM}_coerce(r, a) = r.respond_to?(:#{NAME}) ? r.#{NAME}(a) : r.coerce(a)" if @explicit
       use(:<=>) if @used.keys.any? { %i[< <= > >=].include?(_1) }
       @used.each_key { |op| out << helper(op) }
+      (@sums || {}).each_key do |by|
+        out << "def #{NUM}_sum#{by}(r, s); return #{PREFIX}out_of_model(\"sum of an object\") unless r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range); #{"return r.sum(s) if r.is_a?(Range) && r.begin.is_a?(Integer) && s.is_a?(Integer); " if by.empty?}" \
+               "xs = []; n = s.is_a?(Numeric); r.each { |x| #{"x = yield(x); " unless by.empty?}if n && x.is_a?(Numeric) then xs << x else (s = xs.sum(s) if n; n = false; s = #{helper_name(:+)}(s, x)) end }; n ? xs.sum(s) : s; end"
+      end
+      if @methods
+        # 比べる相手の `==` を先に呼ぶもの（Float#div）がある
+        raise GiveUp if @methods.key?(:div) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :== }
+
+        out << "def #{NUM}_real(xs) = xs[0].is_a?(Integer) || xs[0].is_a?(Float) || xs[0].is_a?(Rational) ? xs : #{PREFIX}out_of_model(\"a coerce that does not return numbers\")"
+        @methods.each_key do |m|
+          int, float = METHODS[m].map { _1.gsub("PAIR", "#{NUM}_pair").gsub("NUM_", "#{NUM}_").gsub(/\bd\(/, "#{NUM}_real(") }
+          raise GiveUp if %w[Integer Float].any? { |c| @nodes.any? { |d| d.is_a?(Prism::DefNode) && [m, :/, :-, :**].include?(d.name) && owner_class(d)&.name.to_s == c } }
+
+          out << "def #{NUM}_call_#{m}(r, a); return r.#{m}(a) unless (r.is_a?(Integer) || r.is_a?(Float) || r.is_a?(Rational) || r.is_a?(Complex)) && #{NUM}_own?(a); return #{PREFIX}out_of_model(\"#{m} of this receiver with coerce\") if r.is_a?(Rational) || r.is_a?(Complex); if r.is_a?(Integer); #{int}; else; #{float}; end; end"
+        end
+      end
       out.map { "#{_1}; " }.join
     end
 

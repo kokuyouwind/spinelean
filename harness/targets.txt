@@ -307,6 +307,7 @@ tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/parcel_fee.rb ParcelFee
+tests/programs/parcel_labels.rb ParcelLabels
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/point_memo.rb PointMemo

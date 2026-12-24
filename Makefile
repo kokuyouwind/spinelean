@@ -136,6 +136,7 @@ check-multi: last-match-check
 check-multi: method-table-check
 check-multi: method-value-check
 check-multi: namespace-check
+check-multi: own-name-check
 check-multi: own-new-check
 check-multi: own-operator-check
 check-multi: pack-check
@@ -639,6 +640,12 @@ builtin-block-check: $(LEAN_DEP)
 .PHONY: pack-check
 pack-check: $(LEAN_DEP)
 	$(CRUBY) harness/pack_check.rb
+
+# 組み込みと同じ名前のメソッドを定義したクラスと、coerce・to_ary・to_s の読み替えの、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-25-own-names.md）
+.PHONY: own-name-check
+own-name-check: $(LEAN_DEP)
+	$(CRUBY) harness/own_name_check.rb
 
 # 組み込みのメソッドに to_int・to_str・to_hash を持つオブジェクトを渡す書き換えの表が、CRuby と一致するかの検査。make check では
 # 32 個に1個だけ流す。表を変えたら --part なしで全部流す（docs/decisions/2026-12-25-argument-conversions.md）
