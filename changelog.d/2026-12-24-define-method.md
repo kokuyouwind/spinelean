@@ -1,0 +1,4 @@
+### Language and semantics
+
+- `define_method` and `define_singleton_method` with a block, a proc, or a lambda, when the source shows the method name: written directly in a class body, inside `each` over a literal or constant list (`%i[up down].each { |n| define_method("#{n}?") { … } }`), or in a class function called from a class body (`attribute :title`, from the class, its superclass, or a module it extends). `attr_accessor name` and `alias_method` in the same places are read too. The reader rewrites each one to a `def` in the class. Variables that the block captures become global variables, one for each call.
+- Fixed `a.==(b, 2)` and other operators called with more than one argument on a class that defines the operator: the semantics raised ArgumentError. Such a file is no longer read.

@@ -34,6 +34,7 @@ check-diff: builtin-keyword-check
 check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
+check-diff: define-method-check
 check-diff: float-arrays-check
 check-diff: float-check
 check-diff: float-more-check
@@ -447,6 +448,11 @@ splat-check:
 .PHONY: helper-check
 helper-check:
 	$(CRUBY) harness/helper_check.rb
+
+# `define_method` を `def` にする書き換え（harness/source_rewrite_define_method.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-define-method.md）
+.PHONY: define-method-check
+define-method-check:
+	$(CRUBY) harness/define_method_check.rb
 
 # モジュールの本体の文の書き換え（harness/source_rewrite_bodies.rb）で、動く順と見えるメソッドが変わらないかの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-module-body.md）
 .PHONY: body-check

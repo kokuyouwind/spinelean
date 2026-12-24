@@ -175,6 +175,32 @@ module SourceRewrite
       missing.positive? ? "(#{new}#{"\n" * missing})".b : new
     end
 
+    # 改行をなくす。文の終わりの改行は `;` に、ほかの改行とコメントは空白にする
+    def one_line(text)
+      out = text.b
+      Prism.parse(text.dup.force_encoding(@enc)).comments.each { |c| out[c.location.start_offset, c.location.length] = " " * c.location.length }
+      text = out.dup.force_encoding(@enc)
+      Prism.lex(text).value.reverse_each do |tok, _|
+        l = tok.location
+        case tok.type
+        when :NEWLINE then out[l.start_offset, l.length] = ";" if l.slice.include?("\n")
+        when :IGNORED_NEWLINE then out[l.start_offset, l.length] = " "
+        end
+      end
+      # 残った改行は、読み飛ばされた空白か、文字列の中のもの
+      raise GiveUp if out.include?("\n") || shape(out.dup.force_encoding(@enc)) != shape(text)
+
+      out
+    end
+
+    # ノードの種類と名前の並び（位置を除いた木の形）
+    def shape(text)
+      r = Prism.parse(text, scopes: [[]])
+      raise GiveUp unless r.errors.all? { |e| e.message == "Invalid yield" }
+
+      descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
+    end
+
     # コメントを空白にした文面
     def code
       @code ||= Prism.parse(@src.dup.force_encoding(@enc)).comments.each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
@@ -1221,6 +1247,7 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_forms"
@@ -1246,6 +1273,7 @@ module SourceRewrite
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
+    DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
     ModuleBodyPass,      # モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
