@@ -362,8 +362,8 @@ module SpinelAst
         @rewritten = rewrite
         @proc_passed = false
         out = read_program(text, path)
-        # 意味論はクラスの to_s を断るが、書き換え（OperatorPass）は呼び出しを書き出して読む
-        return handed_program(source, path) || [text, out] if !rewrite && (@proc_passed || out.any? { |t| t[:t] == "class" && t[:members].any? { _1[:name] == "to_s" } })
+        # 意味論はクラスの to_s・to_ary を断るが、書き換え（OperatorPass・ToAryPass）は呼び出しを書き出して読む
+        return handed_program(source, path) || [text, out] if !rewrite && (@proc_passed || out.any? { |t| t[:t] == "class" && t[:members].any? { %w[to_s to_ary].include?(_1[:name]) } })
 
         return [text, out]
       rescue Unsupported => e
@@ -3920,8 +3920,27 @@ module SpinelAst
       r.receiver.name.start_with?("Enumerator#{SourceRewrite::PREFIX}")
   end
 
+  # 例外に中身のオブジェクトを持たせる `e.instance_variable_set(:@__sr_error, s)` と、取り出す `e.instance_variable_get(:@__sr_error)`
+  # （harness/source_rewrite_errors.rb が作る文面だけ）。意味論の例外の値が cause を置くところに持つ。cause を読むファイルでは、中身と cause を
+  # いっしょに持つオブジェクトを入れる
+  def error_body?(node)
+    return false unless @rewritten && %i[instance_variable_set instance_variable_get].include?(node.name)
+
+    a = node.arguments&.arguments&.first
+    a.is_a?(Prism::SymbolNode) && a.unescaped == "@__sr_error"
+  end
+
+  def error_body(node)
+    e = expr(node.receiver)
+    return { t: "send", recv: e, name: "cause", args: [] } if node.name == :instance_variable_get
+
+    { t: "assign", name: node.receiver.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
+  end
+
   def call(node)
     return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+
+    return error_body(node) if error_body?(node)
 
     return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), { t: "nil" }] } if generator?(node)
 

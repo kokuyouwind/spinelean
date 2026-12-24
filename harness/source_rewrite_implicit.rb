@@ -3,6 +3,23 @@
 require_relative "implicit_callers"
 
 module SourceRewrite
+  # 組み込みのクラスの `==` を定義し直したファイルの `a != b` を、`!(a == b)` にする（BasicObject#!= は `==` を呼んで、真偽を逆にする）
+  class NotEqualPass < Pass
+    private
+
+    def plan
+      return unless @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :== && n.receiver.nil? && (c = owner_class(n)) && CORE_NAMES.include?(c.name) }
+      return if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && %i[!= !].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!=") }
+
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::CallNode) && n.name == :!= && n.receiver && n.arguments&.arguments&.size == 1 && !n.safe_navigation? && n.block.nil? && !heredocs_in?(n)
+
+        # 引数が `*x` の形は、演算子では書けない
+        @edits[n] = -> { "(!(#{text(n.receiver)} == #{text(n.arguments.arguments[0])}))" } if n.call_operator_loc.nil?
+      end
+    end
+  end
+
   # 開いたクラスのメソッドを、このファイルが使う組み込みのメソッドや構文が中で呼びうるか（docs/decisions/2026-12-24-implicit-callers.md）。
   #
   # 中で呼ぶものがなければ、`Integer#to_s` や `Array#each` の定義し直しも、文面に書いた呼び出しからしか呼ばれないので、CorePass が関数にできる。
@@ -45,7 +62,7 @@ module SourceRewrite
     EVERYWHERE = %w[%not %safe %defined %yield].freeze
 
     # 中で呼ぶ操作のうち、呼び出しを文面に書き出せるもの（text_call・proc_call）
-    SPELLED = { to_s: %w[%interp puts print join * String to_s], to_proc: %w[%block_arg] }.freeze
+    SPELLED = { to_s: %w[%interp puts print join * String to_s], to_proc: %w[%block_arg], :== => %w[==] }.freeze
 
     private
 
@@ -55,7 +72,7 @@ module SourceRewrite
       return true if ALWAYS.include?(name) || (!GENERAL_MODULES.include?(k) && bases.any? { |b| b <= k })
 
       (IMPLICIT_CALLERS[name.to_s] || {}).any? do |classes, ops|
-        classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !spelled?(name, op) }
+        classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !spelled?(name, op) && !(name == :== && apart?(op)) }
       end
     end
 
@@ -66,6 +83,27 @@ module SourceRewrite
       return !inner_text? if op == "to_s"
 
       @spelled = true
+    end
+
+    # 要素の `==` を呼びうる操作 op が、このファイルでは、数か、このファイルのクラスにだけ使われているか
+    def apart?(op)
+      return false unless %w[- % & | < <= > >= new].include?(op) && @nodes.none? { |n| n.class.name.match?(/OperatorWriteNode/) || (n.is_a?(Prism::SymbolNode) && n.unescaped == op) }
+
+      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name.to_s == op }
+      # 書式にする文字列がない
+      return true if op == "%" && @nodes.none? { |n| n.is_a?(Prism::StringNode) && n.unescaped.b.include?("%") }
+      return calls.all? { |n| n.receiver.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(n.receiver.name) && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == n.receiver.name } } if op == "new"
+
+      calls.all? { |n| number?(n.receiver) && (!op.match?(/[<>]/) || number?(n.arguments&.arguments&.first)) }
+    end
+
+    def number?(n)
+      case n
+      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && number?(n.body.body.last)
+      when Prism::IntegerNode, Prism::FloatNode then true
+      when Prism::SelfNode then %i[Integer Float].include?(enclosing(n, Prism::ClassNode)&.name)
+      when Prism::CallNode then %i[+ - * / % abs -@].include?(n.name) && number?(n.receiver)
+      end
     end
 
     # Range か例外の値がありうるか
@@ -85,8 +123,16 @@ module SourceRewrite
         # 定義がそろう前に動く操作は、どの定義を呼ぶかを追わない
         raise GiveUp unless loud_before(ms.map { top_index(_1.open) }.max).empty?
 
+        next equal_calls if name == :==
+
         @nodes.each { |n| name == :to_s ? text_call(n) : proc_call(n) }
       end
+    end
+
+    # 文面の `a == b` は、呼び分ける関数が、足した定義か __sr_core_equal を呼ぶ。`!=` は NotEqualPass が `!(a == b)` にした
+    def equal_calls
+      raise GiveUp if @stage.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :== } || code.match?(/\b(?:Struct|Data|Set|to_str)\b|\bdef !/n)
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :!= }
     end
 
     # 文字列にするところ。String はそのまま使い、to_s を呼ばない
@@ -161,6 +207,12 @@ module SourceRewrite
         out[:to_s] = "def #{PREFIX}core_str(t) = t.is_a?(String) ? t : #{PREFIX}out_of_model(\"to_s that does not return a String\"); " \
                      "def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{range}#{error}#{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)); " \
                      "def #{PREFIX}core_show(r) = r.is_a?(Array) ? r.map { |v| #{PREFIX}core_show(v) } : #{PREFIX}core_text(r)"
+      end
+      if @groups.key?(:==)
+        # 組み込みの `==`。配列などは要素の `==` を呼ぶ。数と数でない値の比較は、右辺の `==` を呼ぶ
+        out[:==] = "def #{PREFIX}core_equal(r, x) = r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range) || r.is_a?(Exception) ? " \
+                   "#{PREFIX}out_of_model(\"== of a value that compares its parts\") : " \
+                   "(r.is_a?(Integer) || r.is_a?(Float)) && !x.is_a?(Integer) && !x.is_a?(Float) ? (#{helper(:==, 1, nil)}(x, r) ? true : false) : r == x"
       end
       if @groups.key?(:to_proc)
         others = [TrueClass, FalseClass, Integer, Float, String, Array, Range].reject { covers?(:to_proc, _1) }
