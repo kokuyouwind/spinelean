@@ -153,10 +153,12 @@ tests/programs/ewi_wi_cons_carry.rb EwiWiConsCarry
 tests/programs/ewo_two_apply.rb EwoTwoApply
 tests/programs/ewo_uniq_select.rb EwoUniqSelect
 tests/programs/exception_cause_message.rb ExceptionCauseMessage
+tests/programs/exit_hooks.rb ExitHooks
 tests/programs/fee_total.rb FeeTotal
 tests/programs/fib.rb Fib output-by-spec
 tests/programs/fiber_interleave.rb FiberInterleave
 tests/programs/final_round.rb FinalRound
+tests/programs/fixed_code.rb FixedCode
 tests/programs/fizzbuzz.rb FizzBuzz
 tests/programs/float_arrays.rb FloatArrays
 tests/programs/float_hash_keys.rb FloatHashKeys
