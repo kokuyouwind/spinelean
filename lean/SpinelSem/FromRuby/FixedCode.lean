@@ -6,6 +6,36 @@ namespace SpinelSem.FromRuby.FixedCode
 
 open SpinelSem
 
+/-- `def __sr_responds_name(m)` -/
+def «__sr_responds_name» : MethodDef where
+  name := "__sr_responds_name"
+  params := ["m"]
+  body := (.seq (.ite (.orOp (.isA (.var "m") "Symbol") (.isA (.var "m") "String")) (.ret (.send (.var "m") "to_s" [])) .nil) (.send .nil "%oom:asking an object about a name that is not a Symbol or a String" []))
+
+/-- `def __sr_responds(o, m)` -/
+def «__sr_responds» : MethodDef where
+  name := "__sr_responds"
+  params := ["o", "m"]
+  body := (.call "__sr_responds_of_object" [(.var "o"), (.var "m"), (.bool false)])
+
+/-- `def __sr_responds_all(o, m, all)` -/
+def «__sr_responds_all» : MethodDef where
+  name := "__sr_responds_all"
+  params := ["o", "m", "all"]
+  body := (.call "__sr_responds_of_object" [(.var "o"), (.var "m"), (.var "all")])
+
+/-- `def __sr_responds_of_object(o, m, all)` -/
+def «__sr_responds_of_object» : MethodDef where
+  name := "__sr_responds_of_object"
+  params := ["o", "m", "all"]
+  body := (.seq (.ite (.call "__sr_responds_by_table" [(.var "o"), (.call "__sr_responds_name" [(.var "m")]), (.var "all")]) (.ret (.bool true)) .nil) (.bool false))
+
+/-- `def __sr_responds_by_table(o, n, all)` -/
+def «__sr_responds_by_table» : MethodDef where
+  name := "__sr_responds_by_table"
+  params := ["o", "n", "all"]
+  body := (.seq (.ite (.isA (.var "o") "Proc") (.ret (.bool false)) .nil) (.seq (.ite (.isA (.var "o") "Enumerator") (.ret (.binop .eq (.send (.var "n") "reverse" []) (.str "+"))) .nil) (.seq (.ite (.binop .eq (.send (.send (.send .nil "%conv" [(.str "%class"), (.var "o")]) "to_s" []) "reverse" []) (.str "dohteM")) (.ret (.bool false)) .nil) (.seq (.ite (.binop .eq (.send (.send .nil "%conv" [(.str "%class"), (.var "o")]) "to_s" []) (.str "Regexp")) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.var "o") "Exception") (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "o") "NilClass") (.isA (.var "o") "TrueClass")) (.isA (.var "o") "FalseClass")) (.isA (.var "o") "Symbol")) (.isA (.var "o") "Hash")) (.isA (.var "o") "Range")) (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.isA (.var "o") "Integer") (.isA (.var "o") "Float")) (.isA (.var "o") "String")) (.isA (.var "o") "Array")) (.ret (.binop .eq (.send (.var "n") "reverse" []) (.str "+"))) .nil) (.send (.var "o") "respond_to?" [(.var "n")]))))))))
+
 /-- `class Meter` の `def initialize(v)` -/
 def Meter.«initialize» : MethodDef where
   name := "initialize"
@@ -64,14 +94,19 @@ def «Meter%2» : ClassDef where
 
 /-- `tests/programs/fixed_code.rb` のプログラム全体。 -/
 def program : Program := [
+  .defn «__sr_responds_name»,
+  .defn «__sr_responds»,
+  .defn «__sr_responds_all»,
+  .defn «__sr_responds_of_object»,
+  .defn «__sr_responds_by_table»,
   .classDef «Meter»,
   .defn «limit»,
   .expr (.seq (.constSet "$__sr_2" (.arr [.nil])) (.seq (.constSet "$__sr_1" (.arr [.nil])) (.pOut [(.call "limit" [])]))),
   .expr (.seq (.send (.const "$__sr_2") "[]=" [(.int 0), (.bool true)]) (.constSet "LIMIT" (.int 3))),
   .expr (.pOut [(.call "limit" [])]),
-  .expr (.pOut [(.str "constant"), .nil, (.str "method"), (.str "nil"), (.str "assignment"), (.ite (.send (.int 1) "respond_to?" [(.sym "+")]) (.str "method") .nil)]),
+  .expr (.pOut [(.str "constant"), .nil, (.str "method"), (.str "nil"), (.str "assignment"), (.ite (.call "__sr_responds" [(.int 1), (.sym "+")]) (.str "method") .nil)]),
   .expr (.pOut [(.send (.new "Meter" [(.int 2)]) "parts" [])]),
-  .expr (.pOut [(.ite (.rescue (.andOp (.send (.assign "__sr_3" (.new "Meter" [(.int 1)])) "respond_to?" [(.sym "add")]) (.send (.send (.var "__sr_3") "add" []) "respond_to?" [(.sym "add")])) [{ classes := ["Exception"], var := none }] [(.bool false)]) (.str "method") .nil), (.ite (.rescue (.andOp (.send (.assign "__sr_4" (.new "Meter" [(.int 1)])) "respond_to?" [(.sym "add")]) (.send (.send (.var "__sr_4") "add" []) "respond_to?" [(.sym "zork")])) [{ classes := ["Exception"], var := none }] [(.bool false)]) (.str "method") .nil)]),
+  .expr (.pOut [(.ite (.rescue (.andOp (.call "__sr_responds" [(.assign "__sr_3" (.new "Meter" [(.int 1)])), (.sym "add")]) (.call "__sr_responds" [(.send (.var "__sr_3") "add" []), (.sym "add")])) [{ classes := ["Exception"], var := none }] [(.bool false)]) (.str "method") .nil), (.ite (.rescue (.andOp (.call "__sr_responds" [(.assign "__sr_4" (.new "Meter" [(.int 1)])), (.sym "add")]) (.call "__sr_responds" [(.send (.var "__sr_4") "add" []), (.sym "zork")])) [{ classes := ["Exception"], var := none }] [(.bool false)]) (.str "method") .nil)]),
   .defn «given»,
   .expr (.pOut [(.call "given" []), (.callBlock "given" [] [] [] .nil)]),
   .defn «keep»,
@@ -88,6 +123,91 @@ end SpinelSem.FromRuby.FixedCode
 namespace SpinelSem.FromRuby.FixedCode.Code
 
 open SpinelSem
+
+/-- `def __sr_responds_name(m)` を翻訳した Lean のコード（引数はローカル変数 `m`）。 -/
+def «__sr_responds_name» (call : Callee) : RubyM Value := do
+  let _ ← if (← orM (do isAM "Symbol" (← var "m")) (do isAM "String" (← var "m"))).truthy then (do
+      returnM (← dispatch call (← var "m") "to_s" [])
+    ) else (do
+      pure .nil
+    )
+  dispatch call .nil "%oom:asking an object about a name that is not a Symbol or a String" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_responds_name_eq» (call : Callee) : denote call FixedCode.«__sr_responds_name».body = «__sr_responds_name» call := by
+  simp only [FixedCode.«__sr_responds_name», «__sr_responds_name», denote_unfold] <;> rfl
+
+/-- `def __sr_responds(o, m)` を翻訳した Lean のコード（引数はローカル変数 `o`, `m`）。 -/
+def «__sr_responds» (call : Callee) : RubyM Value := do
+  call "__sr_responds_of_object" [← var "o", ← var "m", (.bool false)]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_responds_eq» (call : Callee) : denote call FixedCode.«__sr_responds».body = «__sr_responds» call := by
+  simp only [FixedCode.«__sr_responds», «__sr_responds», denote_unfold] <;> rfl
+
+/-- `def __sr_responds_all(o, m, all)` を翻訳した Lean のコード（引数はローカル変数 `o`, `m`, `all`）。 -/
+def «__sr_responds_all» (call : Callee) : RubyM Value := do
+  call "__sr_responds_of_object" [← var "o", ← var "m", ← var "all"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_responds_all_eq» (call : Callee) : denote call FixedCode.«__sr_responds_all».body = «__sr_responds_all» call := by
+  simp only [FixedCode.«__sr_responds_all», «__sr_responds_all», denote_unfold] <;> rfl
+
+/-- `def __sr_responds_of_object(o, m, all)` を翻訳した Lean のコード（引数はローカル変数 `o`, `m`, `all`）。 -/
+def «__sr_responds_of_object» (call : Callee) : RubyM Value := do
+  let _ ← if (← call "__sr_responds_by_table" [← var "o", ← call "__sr_responds_name" [← var "m"], ← var "all"]).truthy then (do
+      returnM (.bool true)
+    ) else (do
+      pure .nil
+    )
+  pure (.bool false)
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_responds_of_object_eq» (call : Callee) : denote call FixedCode.«__sr_responds_of_object».body = «__sr_responds_of_object» call := by
+  simp only [FixedCode.«__sr_responds_of_object», «__sr_responds_of_object», denote_unfold] <;> rfl
+
+/-- `def __sr_responds_by_table(o, n, all)` を翻訳した Lean のコード（引数はローカル変数 `o`, `n`, `all`）。 -/
+def «__sr_responds_by_table» (call : Callee) : RubyM Value := do
+  let _ ← if (← isAM "Proc" (← var "o")).truthy then (do
+      returnM (.bool false)
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← isAM "Enumerator" (← var "o")).truthy then (do
+      returnM (← binop .eq (← dispatch call (← var "n") "reverse" []) (← strLit "+"))
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binop .eq (← dispatch call (← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "o"]) "to_s" []) "reverse" []) (← strLit "dohteM")).truthy then (do
+      returnM (.bool false)
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binop .eq (← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "o"]) "to_s" []) (← strLit "Regexp")).truthy then (do
+      returnM (.bool false)
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← isAM "Exception" (← var "o")).truthy then (do
+      returnM (.bool false)
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← orM (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "o")) (do isAM "TrueClass" (← var "o"))) (do isAM "FalseClass" (← var "o"))) (do isAM "Symbol" (← var "o"))) (do isAM "Hash" (← var "o"))) (do isAM "Range" (← var "o"))).truthy then (do
+      returnM (.bool false)
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← orM (do orM (do orM (do isAM "Integer" (← var "o")) (do isAM "Float" (← var "o"))) (do isAM "String" (← var "o"))) (do isAM "Array" (← var "o"))).truthy then (do
+      returnM (← binop .eq (← dispatch call (← var "n") "reverse" []) (← strLit "+"))
+    ) else (do
+      pure .nil
+    )
+  dispatch call (← var "o") "respond_to?" [← var "n"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_responds_by_table_eq» (call : Callee) : denote call FixedCode.«__sr_responds_by_table».body = «__sr_responds_by_table» call := by
+  simp only [FixedCode.«__sr_responds_by_table», «__sr_responds_by_table», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
 /-- `class Meter` の `def initialize(v)` を翻訳した Lean のコード。 -/
