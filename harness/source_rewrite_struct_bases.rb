@@ -24,7 +24,7 @@ module SourceRewrite
     # each を定義し直したときのメソッド。Enumerable のものと違い、Struct の to_a・select・filter は each を呼ばない
     OWN_EACH = { to_a: "def to_a = #{PREFIX}all", **%i[select filter].to_h { |m| [m, "def #{m}; #{PREFIX}out_of_model(\"#{m} without a block on a Struct\") unless block_given?; r = []; #{PREFIX}all.each { |v| r << v if yield v }; r; end"] } }.freeze
     KEYWORDS = {
-      initialize: "def initialize(*v, **k); if __sr_keyed == true || __sr_keyed.nil? && v.empty? && !k.empty?; __sr_fill_keys(v, k); else; " \
+      initialize: "def initialize(*v, **k); if __sr_keyed == true && (v.size == 1 && k.empty? && v[0].is_a?(Hash)); __sr_fill_keys([], v[0]); elsif __sr_keyed == true || __sr_keyed.nil? && v.empty? && !k.empty?; __sr_fill_keys(v, k); else; " \
                   "v += [k] unless k.empty?; raise ArgumentError, \"struct size differs\" if v.size > __sr_names.size; __sr_fill(v); end; end"
     }.freeze
     # 値の中身を後から変えるメソッド。1つもなければ、値が自分を中に持つことはない
@@ -61,6 +61,7 @@ module SourceRewrite
       # 名前が実行時に決まる respond_to? には、足した定義が見える
       when Prism::CallNode
         return true if n.name == :respond_to? && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+        return true if %i[send __send__ public_send].include?(n.name) && n.arguments&.arguments&.first.then { |a| a.respond_to?(:unescaped) && a.unescaped == "[]" }
         return true if n.name == :alias_method && n.arguments&.arguments&.any? { |a| a.respond_to?(:unescaped) && %w[new []].include?(a.unescaped) }
         # メンバーのメソッドの引数の並び
         return true if n.name == :method && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) && !member_names.include?(a.unescaped.chomp("=")) }
@@ -69,6 +70,8 @@ module SourceRewrite
 
         # メンバーでない同じキーを2度書いたときの、例外の文面の並び
         n.arguments&.arguments&.last.then { |h| h.is_a?(Prism::KeywordHashNode) && h.elements.filter_map { |e| e.key.unescaped if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && !member_names.include?(e.key.unescaped) }.then { _1.uniq.size != _1.size } }
+      # `def self.new(…) = super` は、クラスを作るときも、そのクラスのオブジェクトを作るときも呼ばれる
+      when Prism::DefNode then n.name == :new && enclosing(n, Prism::ClassNode).then { |c| c && @families.any? { _1.equal?(c) } } && descendants(n).any? { |d| d.is_a?(Prism::SuperNode) || d.is_a?(Prism::ForwardingSuperNode) }
       # `P = Data.define(…)` の開き直し
       when Prism::ClassNode then n.superclass.nil? && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name && w.value.is_a?(Prism::CallNode) && w.value.name == :define }
       end

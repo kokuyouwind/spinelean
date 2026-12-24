@@ -40,6 +40,7 @@ end
 - メソッドやインスタンス変数の一覧、上のクラスを見るもの（`instance_methods`・`superclass`・`Marshal` など）がある
 - `pp`・`display` を使う。`pp` は長い値を折り返し、定義し直した `inspect` を使わない
 - メンバーの名前が `each`・`class`・`hash` など、親のクラスのメソッドが呼ぶ名前
+- `Struct.new` のブロックの中の `def` が、メンバーのメソッドを `super` で呼ぶ（CRuby では `NoMethodError` になる）
 - `new` や `[]` に別名をつける、名前が実行時に決まる `respond_to?` がある、メンバーのメソッドを `method` で値にする
 
 ## 仕様

@@ -23,7 +23,7 @@ class StructBaseProgram
             "def initialize(a, b = 7)\n    super\n  end", "def initialize(*r)\n    super(*r)\n    @extra = 1\n  end", "def initialize(b, a)\n    super(a, b)\n  end", "def each\n    yield 10\n    yield 20\n    self\n  end",
             "def size = 99", "def to_a = [:own]", "def show = \"<\#{to_s}>\"", "def swap\n    self.a, self.b = b, a\n    self\n  end", "def <=>(o) = a.to_s <=> o.a.to_s", "include Comparable\n  def <=>(o) = a.to_s <=> o.a.to_s",
             "def self.make(v) = new(v, v)", "attr_accessor :extra", "attr_reader :b", "def keep = (@b = 5; b)", "def hash = 1", "def eql?(o) = true", "def to_h = {own: 1}", "def values = [0]", "def [](i) = [:at, i]", "def []=(i, v)\n    self.a = [i, v]\n  end"].freeze
-  VALUES = ["K.new(1, 2)", "K.new(1)", "K.new", "K[3, 4]", "K.new(nil, [1])", "K.new(\"s\", :t)", "K.new(1.0, 2)", "K.new(K.new(1, 2), 3)", "L.new(1, 2)", "L.new(2, 1)", "K.new(a: 1, b: 2)", "K.new({a: 1})", "K.new(1, 2, 3)"].freeze
+  VALUES = ["K.new(1, 2)", "K.new(1)", "K.new", "K[3, 4]", "K.new(nil, [1])", "K.new(\"s\", :t)", "K.new(1.0, 2)", "K.new(K.new(1, 2), 3)", "L.new(1, 2)", "L.new(2, 1)", "K.new(a: 1, b: 2)", "K.new({a: 1})", "(h = {a: 1}; K.new(h))", "K.new(1, 2, 3)"].freeze
   OTHERS = ["1", "nil", "[1, 2]", "{a: 1}", ":a", "\"b\"", "0", "-1", "5", "K.new(1, 2)", "L.new(1, 2)", "1.9"].freeze
   USES = ["x", "x.a", "x.b", "x.to_a", "x.to_h", "x.size", "x.length", "x.values", "x.members", "K.members", "x == y", "x != y", "x.eql?(y)", "x.hash == y.hash", "x.equal?(x)", "[x].include?(y)", "[x, y].uniq.size", "{x => 1}[y]",
           "x[y]", "x[0]", "x[:b]", "x[\"a\"]", "x[-2]", "x[2]", "x[:zz]", "x.dig(:a)", "x.dig(y)", "x.dig(1, 0)", "x.values_at(0, 1)", "x.values_at(1, -1)", "x.map { |v| [v] }", "x.each { |v| p v }.class", "x.each_pair { |k, v| p [k, v] }.class",
@@ -46,7 +46,7 @@ class StructBaseProgram
     top += pick(["L = X.new(:a, :b)\n", "class L < K; end\n", "class L < K\n  def b = [super]\nend\n", "class L < K\n  attr_accessor :b\n  def keep = (@a = 5; a)\nend\n"])
     top + Array.new(3) do
       x, y = pick(VALUES), pick(VALUES + OTHERS)
-      "begin\n x = #{x}\n y = #{y}\n #{result(pick(USES))}\nrescue NoMethodError, NameError, TypeError, ArgumentError, IndexError, FrozenError => e\n p e.class\nend\n"
+      "begin\n x = #{x}\n y = #{y}\n #{result(pick(USES))}\nrescue NoMethodError, NameError, TypeError, ArgumentError, IndexError, FrozenError => e\n p e.class.to_s\nend\n"
     end.join
   end
 

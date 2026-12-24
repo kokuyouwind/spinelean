@@ -12,7 +12,7 @@ class Struct__sr_base
   def __sr_fill(v) = v
   def __sr_keyed = nil
   def __sr_fill_keys(v, k)
-    raise ArgumentError, "wrong number of arguments (given #{v.size}, expected 0)" unless v.empty?
+    raise ArgumentError, "wrong number of arguments (given #{v.size + (k.empty? ? 0 : 1)}, expected 0)" unless v.empty?
     n = __sr_names.size
     at = {}
     k.each_key do |x|
