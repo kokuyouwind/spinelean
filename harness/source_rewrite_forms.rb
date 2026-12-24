@@ -433,8 +433,9 @@ module SourceRewrite
 
     def new_text(n)
       t = temp
-      args = n.arguments ? "(#{text(n.arguments)})" : ""
-      "(#{t} = #{n.receiver.name}.new; #{t}.#{PREFIX}init#{args}#{" #{text(n.block)}" if n.block}; #{t})"
+      handed, block = n.block.is_a?(Prism::BlockArgumentNode) ? [n.block, nil] : [nil, n.block]
+      args = [n.arguments, handed].compact.map { text(_1) }.join(", ")
+      "(#{t} = #{n.receiver.name}.new; #{t}.#{PREFIX}init#{"(#{args})" unless args.empty?}#{" #{text(block)}" if block}; #{t})"
     end
 
     # 継承でつながったクラスの名前の集まり

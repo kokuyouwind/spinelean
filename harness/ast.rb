@@ -365,7 +365,7 @@ module SpinelAst
       rescue Unsupported => e
         first = e if first.nil? || rewrite || own_eq
       end
-      break unless source.b.match?(/\bdef\s+==|:==|\balias\b/n)
+      break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
     raise first
   ensure

@@ -62,7 +62,7 @@ exec = lambda do
   body = inner.(rng.rand(0..2))
   body = "(next #{int.()} if x > 2; #{body})" if rng.rand(6).zero?
   body = "(raise ArgumentError if x > 3; #{body})" if rng.rand(6).zero?
-  # Spinel は、instance_exec に渡したブロックの break を LocalJumpError にする
+  # Spinel は、instance_exec に渡したブロックの break を LocalJumpError にすることがある
   return "c.instance_exec(#{int.()}) { |x| (break #{int.()} if x > 1); #{body} }" if cruby_only && rng.rand(5).zero?
 
   pick.([-> { "c.instance_exec(#{int.()}) { |x| #{body} }" }, -> { "c.run { |x| #{body} }" }, -> { "c.all(#{int.()}, #{int.()}) { |x| #{body} }" },
@@ -77,7 +77,7 @@ meth = lambda do
   m = pick.(%w[c.method(:add) c.method(:twice) c.method(:up) T.method(:neg) method(:dbl) method(:sum2) c.method(:v)])
   own = m.start_with?("c.") && !m.include?(":v")
   forms = [-> { "m.call" }, -> { "m.call(#{int.()})" }, -> { "m.call(#{int.()}, #{int.()})" }, -> { "m.arity" }, -> { "m.name" },
-           # 引数の数が合わない Method を渡すと、CRuby は ArgumentError、Spinel は値を返す
+           # attr_accessor が作ったメソッドの Method を渡すと、CRuby は ArgumentError、Spinel は値を返す
            -> { cruby_only || m.match?(/dbl|neg|:up/) ? "[#{int.()}, 2].map(&m)" : "m.arity" }]
   forms += [-> { "m.owner" }, -> { "m.unbind.bind(D.new(7)).call(#{int.()}, 1)" }, -> { "m.parameters" }, -> { "m.super_method ? m.super_method.call(1, 2) : 0" },
             -> { "C.instance_method(:add).bind(c).call(#{int.()}, 2)" }, -> { "m.receiver.v" }] if own

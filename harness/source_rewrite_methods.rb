@@ -20,7 +20,9 @@ module SourceRewrite
                Integer: [1, 2, -2, "[[:req, :arg], [:opt, :base], [:key, :exception]]"], Float: [1, 1, -2, "[[:req, :arg], [:key, :exception]]"], Rational: [1, 2, -1, "[[:rest]]"], Complex: [1, 2, -1, "[[:rest]]"],
                String: [1, 1, 1, "[[:req]]"], Array: [1, 1, 1, "[[:req]]"] }.freeze
     # 見つかるメソッドを変えるもの、Method の値かを問うもの
-    HIDDEN = /\b(?:private|protected|undef|undef_method|remove_method|class_eval|module_eval|class_exec|BasicObject|prepend|refine|define_method|define_singleton_method|Method|UnboundMethod|ObjectSpace)\b/n
+    HIDDEN = /\b(?:private|private_class_method|protected|undef|undef_method|remove_method|class_eval|module_eval|class_exec|BasicObject|prepend|refine|define_method|define_singleton_method|Method|UnboundMethod|ObjectSpace)\b/n
+    # harness/ast.rb がクラスをヒープに置くもの
+    HEAP = /\b(?:freeze|frozen\?|compare_by_identity|instance_exec|instance_eval)|\bdef\s+(?:==|eql\?|hash)/n
     RESERVED = %i[method public_method instance_method bind bind_call unbind super_method respond_to? method_missing respond_to_missing? is_a?].freeze
     LOOKUPS = %i[method public_method instance_method].freeze
 
@@ -29,6 +31,9 @@ module SourceRewrite
     def plan
       sites = @nodes.select { |n| n.is_a?(Prism::CallNode) && LOOKUPS.include?(n.name) && n.block.nil? && n.arguments&.arguments&.size == 1 && !n.safe_navigation? }
       return if sites.empty? || helpers_redefined? || code.match?(HIDDEN) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && (RESERVED.include?(d.name) || enclosing(d, Prism::BlockNode)) }
+      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Kernel Comparable Enumerable].include?(n.constant_path.slice) }
+      # Method の値の呼び出しに、キーワード引数を渡せない
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[call bind_call [] yield].include?(n.name) && n.arguments&.arguments&.any?(Prism::KeywordHashNode) }
       return if code.include?("===") || @nodes.any? { |w| w.is_a?(Prism::WhenNode) && w.conditions.any? { |c| !fixed_pattern?(c) } }
       return if sites.all? { |n| n.receiver.nil? && !KERNEL.key?(literal(n)) } && !code.match?(/\.\s*(?:owner|receiver|unbind|super_method|original_name)\b/n)
 
@@ -132,7 +137,7 @@ module SourceRewrite
 
     # f を持たない受け手。NameError のメッセージは作らないので、読むところがあれば止まる
     def missing(f)
-      return oom("Object#method of a name that the object does not have") if DispatchPass::PRIVATE.include?(f) || code.match?(/\.\s*(?:message|full_message|inspect|detailed_message)\b|\bp e\b/n)
+      return oom("Object#method of a name that the object does not have") if tops.key?(f) || DispatchPass::PRIVATE.include?(f) || code.match?(/\.\s*(?:message|full_message|inspect|detailed_message)\b|\bp e\b/n)
 
       "raise(NameError)"
     end
@@ -227,7 +232,8 @@ module SourceRewrite
       body = ->(b) { arms(min, opt, rest, b, &call) }
       va = blocks? ? "->(a, b) { b ? #{body[", &b"]} : #{body[""]} }" : "->(a) { #{body[""]} }"
       args = Array.new(min) { "x#{_1}" }.join(", ")
-      fixed = opt.zero? && !rest ? "->(#{args}) { #{call.call(args, "")} }" : "nil"
+      # `to_proc` した値にブロックを渡して呼ぶと、渡らない
+      fixed = opt.zero? && !rest && !blocks? ? "->(#{args}) { #{call.call(args, "")} }" : "nil"
       bind = owner.is_a?(Symbol) ? "->(x) { x.is_a?(#{owner}) ? #{@made[[owner, f]][0]}(x) : raise(TypeError, \"bind argument must be an instance of #{owner}\") }" : nil
       value(recv, f, owner, opt.zero? && !rest ? min : -min - 1, list(ps), va, fixed, up, bind)
     end
@@ -283,6 +289,9 @@ module SourceRewrite
         @edits[n] = -> { "#{PREFIX}class_of(#{text(r)})" }
       elsif n.name == :to_proc && n.arguments.nil? && !n.safe_navigation? && value?(r) && !r.nil?
         @edits[n] = -> { "#{PREFIX}as_proc(#{text(r)}, 3)" }
+      elsif n.name == :[] && n.opening_loc && n.block.nil? && !n.safe_navigation? && value?(r) && !heredocs_in?(n) && n.arguments&.arguments&.any?(Prism::SplatNode)
+        t = temp
+        @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND}) ? #{t}.call(#{text(n.arguments)}) : #{t}[#{text(n.arguments)}])" }
       elsif n.name == :[] && n.opening_loc && n.block.nil? && (as = n.arguments&.arguments || []).size.between?(1, 2) && !n.safe_navigation? && value?(r) && !heredocs_in?(n) && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
         @edits[n] = -> { "#{PREFIX}at#{as.size}_of(#{[r, *as].map { text(_1) }.join(", ")})" }
       elsif (e = n.block).is_a?(Prism::BlockArgumentNode) && e.expression && !e.expression.is_a?(Prism::SymbolNode) && !e.expression.is_a?(Prism::LambdaNode)
@@ -298,13 +307,15 @@ module SourceRewrite
     def prelude
       b = blocks? ? ", &b" : ""
       pass = blocks? ? "a, b" : "a"
-      oom_defs = %w[inspect source_location frozen?].map { |m| "def #{m}; #{oom("Method##{m}")}; end;" }.join(" ")
+      oom_defs = %w[inspect source_location frozen? box].map { |m| "def #{m}; #{oom("Method##{m}")}; end;" }.join(" ")
+      # `==`・`hash` は、オブジェクトをヒープに置くプログラムでだけ値を持つ。ほかでは意味論がもともと対象外で止まる
+      oom_defs += " def ==(x); #{oom("Method#==")}; end; def hash; #{oom("Method#hash")}; end; def eql?(x); #{oom("Method#eql?")}; end;" if code.match?(HEAP)
       "class #{BOUND}; attr_reader :name; def initialize(n, f, l, r, o, i, s, u, b); @name = n; @f = f; @l = l; @r = r; @o = o; @i = i; @s = s; @u = u; @b = b; end; " \
         "def call(*a#{b}); @f.call(#{pass}); end; " \
         "def receiver; @r.call; end; def owner; @o.call; end; def arity; @i.call; end; def parameters; @s.call; end; def original_name; @name; end; def super_method; @u.call; end; " \
         "def as_lambda; @l || #{oom("Method#to_proc with optional arguments")}; end; def curry; as_lambda.curry; end; def run1(x); @f.call([x]#{", nil" if blocks?}); end; def run2(x, y); @f.call([x, y]#{", nil" if blocks?}); end; " \
         "def unbind; unbind_from(@b.call); end; def unbind_from(b); #{UNBOUND}.new(@name, @o, @i, @s, @u, b); end; " \
-        "#{oom_defs} end; " \
+        "def bind(o); #{oom("Method#bind")}; end; def bind_call(*a); #{oom("Method#bind_call")}; end; #{oom_defs} end; " \
         "class #{UNBOUND}; attr_reader :name; def initialize(n, o, i, s, u, b); @name = n; @o = o; @i = i; @s = s; @u = u; @b = b; end; def bind(o); @b.call(o); end; def bind_call(o, *a#{b}); @b.call(o).call(*a#{b}); end; " \
         "def owner; @o.call; end; def arity; @i.call; end; def parameters; @s.call; end; def original_name; @name; end; def super_method; m = @u.call; m.nil? ? nil : m.unbind; end; " \
         "#{oom_defs} end; " \

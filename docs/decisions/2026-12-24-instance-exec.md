@@ -36,6 +36,8 @@ Proc を作り直さずに呼ぶときだけ環境を替える。
 | `m.super_method`・`m.unbind`・`K.instance_method(:f)`・`bind`・`bind_call` | 上のクラスの f。`harness/ast.rb` が `super` と同じく `K#f` を直接呼ぶ |
 
 `inspect`・`==`・`hash`・`source_location` は、番地や同一性を見せるので対象外で止まる。
+値オブジェクトの `==` と Hash のキーは意味論がもともと対象外にするが、オブジェクトをヒープに置くプログラム（`freeze`・`instance_exec` などを使うもの）では
+番地で比べて違う値になるので、そのときだけ、対象外で止まる `==`・`hash` を定義に入れる。
 
 ### 中身のわからない Proc を組み込みのメソッドに渡す形
 
@@ -49,7 +51,8 @@ Proc を作り直さずに呼ぶときだけ環境を替える。
 ## 読まないとき
 
 - `instance_eval` に文字列を渡す形、ブロックの中の `def`、ブロックの中の `super`、合成した Proc・`curry` した Proc を渡す `instance_exec`
-- `private`・`undef`・`define_method`・モジュールの `include` など、見つかるメソッドを文面から決められないファイルの Method
+- `private`・`private_class_method`・`undef`・`define_method`・モジュールの `include`・`Object` を開く定義など、見つかるメソッドを文面から決められないファイルの Method
+- Method の値の呼び出しに、キーワード引数を渡す形（`method(:Integer).call("z", exception: false)`）
 - 実行時に名前が決まる `o.method(name)`、代入のメソッドの Method（`o.method(:x=)`）
 - `Hash#map(&f)` などで f が lambda のとき（渡る値の数が、Hash のメソッドの作りで変わる）
 
@@ -61,8 +64,8 @@ Proc を作り直さずに呼ぶときだけ環境を替える。
 
 ## 見つけた Spinel との違い
 
-- `instance_exec` に渡したブロックの `break` は、CRuby では `instance_exec` の値になるが、Spinel では LocalJumpError になる
-- 引数が2つのメソッドの Method を `[1, 2].map(&m)` に渡すと、CRuby は ArgumentError、Spinel は値を返す
+- 組み込みの値への `instance_exec`・受け取った `&b` を渡す `instance_exec` で、ブロックの中の `break` は、CRuby では `instance_exec` を呼んだ所（`&b` ならブロックを書いた呼び出し）の値になるが、Spinel では LocalJumpError になるか、C のコンパイルに失敗する
+- `attr_reader` が作ったメソッドの Method を `[1, 2].map(&m)` に渡すと、CRuby は ArgumentError、Spinel は値を返す
 
 ## 数
 
