@@ -17,6 +17,8 @@ module SourceRewrite
     FROZEN = %w[Integer Float Symbol NilClass TrueClass FalseClass Range Rational Complex].freeze
     # インスタンス変数や値の写しを、文面に出ない形で見るもの
     UNSEEN = /\b(?:instance_variable\w*|Marshal|dup|clone|freeze|extend|singleton_class|define_method|instance_eval|instance_exec|class_eval)\b/n
+    # Hash のメソッドのうち、インスタンス変数を写した新しい Hash を返すもの（`**h` を受けた `**o` も写しを持つ）
+    COPYING = /\bmerge\b|\bcompact\b|\*\*(?![\d ])/n
 
     private
 
@@ -27,6 +29,7 @@ module SourceRewrite
       kind = %i[Object Kernel].include?(m.klass) ? :object : (%i[Array Hash String].include?(m.klass) ? :table : raise(GiveUp))
       @ivar_kinds[kind] = true
       raise GiveUp if @ivar_kinds.size > 1
+      raise GiveUp if m.klass == :Hash && code.match?(COPYING)
 
       name = x.name.to_s.delete_prefix("@")
       kind == :object ? object_slot(name) : (@uses_ivars = true)
