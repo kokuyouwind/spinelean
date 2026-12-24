@@ -13,9 +13,19 @@ class Struct__sr_base
   def __sr_keyed = nil
   def __sr_fill_keys(v, k)
     raise ArgumentError, "wrong number of arguments (given #{v.size}, expected 0)" unless v.empty?
-    bad = k.keys.reject { |x| __sr_names.include?(x) }
+    n = __sr_names.size
+    at = {}
+    k.each_key do |x|
+      i = x.is_a?(Integer) && x < n && x >= -n ? x % n : nil
+      i = __sr_slot(x.to_sym) if x.is_a?(Symbol) || x.is_a?(String)
+      __sr_out_of_model("a member of a Struct by a value that is not a number or a name") unless x.is_a?(Integer) || x.is_a?(Symbol) || x.is_a?(String)
+      at[x] = i
+    end
+    bad = k.keys.select { |x| at[x].nil? }
     raise ArgumentError, "unknown keywords: #{bad.join(", ")}" unless bad.empty?
-    __sr_fill(__sr_names.map { |x| k[x] })
+    vs = __sr_names.map { |x| nil }
+    k.each_key { |x| vs[at[x]] = k[x] }
+    __sr_fill(vs)
   end
   def initialize(*v)
     raise ArgumentError, "struct size differs" if v.size > __sr_names.size
@@ -115,12 +125,24 @@ class Struct__sr_base
   def hash = __sr_all.hash
   def inspect = __sr_inspect
   def to_s = __sr_inspect
-  def __sr_title = "#<struct #{self.class.to_s} "
+  def __sr_title = "#<struct #{self.class.to_s}"
   def __sr_inspect
+    if $__sr_showing.any? { |x| x.equal?(self) }
+      return __sr_title + ":...>" if __sr_title.start_with?("#<struct ")
+      __sr_out_of_model("a Struct without a name in itself")
+    end
+    $__sr_showing << self
+    begin
+      __sr_fields
+    ensure
+      $__sr_showing.pop
+    end
+  end
+  def __sr_fields
     s = __sr_title
     i = 0
     while i < __sr_names.size
-      s += ", " if i > 0
+      s += i > 0 ? ", " : " "
       s += __sr_labels[i] + "=" + __sr_get(i).inspect
       i += 1
     end

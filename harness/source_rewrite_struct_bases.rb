@@ -25,6 +25,8 @@ module SourceRewrite
       initialize: "def initialize(*v, **k); if __sr_keyed == true || __sr_keyed.nil? && v.empty? && !k.empty?; __sr_fill_keys(v, k); else; " \
                   "v += [k] unless k.empty?; raise ArgumentError, \"struct size differs\" if v.size > __sr_names.size; __sr_fill(v); end; end"
     }.freeze
+    # 値の中身を後から変えるメソッド。1つもなければ、値が自分を中に持つことはない
+    STORES = %i[[]= << push append unshift prepend insert concat replace store update merge! fill send __send__ public_send instance_variable_set].freeze
 
     private
 
@@ -34,7 +36,8 @@ module SourceRewrite
       @families = @nodes.grep(Prism::ClassNode).select { |c| family?(c) }
       news = @nodes.select { |n| struct_new?(n) }
       return if news.empty? && @families.empty?
-      raise GiveUp if code.match?(HIDDEN) || @nodes.any? { |n| opened?(n) || (n.is_a?(Prism::DefNode) && HOOKS.include?(n.name)) }
+      # pp は長い値を折り返し、自分で定義した inspect を使わない
+      raise GiveUp if code.match?(/\b(?:display|pp|pretty_inspect)\b|\?=[\s(]/n) || code.match?(HIDDEN) || @nodes.any? { |n| opened?(n) || (n.is_a?(Prism::DefNode) && HOOKS.include?(n.name)) }
 
       @news = news
       @keyed = false
@@ -46,7 +49,7 @@ module SourceRewrite
       texts unless defined_here?(:to_s)
       shown_names if @keyed_news
       base = source
-      prepend_definitions { "#{[base, *@helpers.values].join("; ")};" }
+      prepend_definitions { "#{[*("$#{PREFIX}showing = []" if cyclic?), base, *@helpers.values].join("; ")};" }
     end
 
     def struct?(c) = (c.is_a?(Prism::ConstantReadNode) && c.name == :Struct) || (c.is_a?(Prism::ConstantPathNode) && c.parent.nil? && c.name == :Struct)
@@ -114,7 +117,7 @@ module SourceRewrite
     def opened?(n)
       case n
       when Prism::ClassNode, Prism::ModuleNode then %w[Struct Enumerable Object Kernel Comparable Class].include?(n.constant_path.slice.delete_prefix("::"))
-      when Prism::ConstantWriteNode then n.name == :Struct
+      when Prism::ConstantWriteNode then n.name == :Struct || (struct_new?(n.value) && CORE_NAMES.include?(n.name))
       when Prism::ConstantPathNode then n.name == :Struct && !n.parent.nil?
       else false
       end
@@ -155,7 +158,7 @@ module SourceRewrite
         out << "def #{PREFIX}fill(v); #{names.each_index.map { |i| "#{get.(i)} = v[#{i}]" }.join("; ")}; nil; end"
       end
       # 名前のないクラス
-      out << "def #{PREFIX}title = \"#<struct \"" unless title
+      out << "def #{PREFIX}title = \"#<struct#{" " if names.empty?}\"" unless title
       out << "def #{PREFIX}keyed = #{keyed}" unless keyed.nil?
       out << "def self.members = #{list}" if names_written.include?(:members)
       names.each_with_index do |m, i|
@@ -225,7 +228,8 @@ module SourceRewrite
     def bracket_new(n, news)
       return unless n.is_a?(Prism::CallNode) && n.name == :[] && (n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)) && n.call_operator_loc.nil?
       return unless struct_class?(n.receiver, news)
-      raise GiveUp if heredocs_in?(n)
+      # `P[…]` は、自分で定義した `self.new` を呼ばない
+      raise GiveUp if heredocs_in?(n) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[[] new].include?(d.name) && (d.receiver || enclosing(d, Prism::SingletonClassNode)) }
 
       @edits[n] = -> { "#{text(n.receiver)}.new(#{text(n.arguments) if n.arguments})" }
     end
@@ -270,7 +274,8 @@ module SourceRewrite
           next if !%i[[] []=].include?(n.name) || @edits.key?(n) || (other?(n.receiver) && !n.receiver.is_a?(Prism::ConstantReadNode))
 
           as = n.arguments&.arguments || []
-          next if as.empty? || n.block || heredocs_in?(n)
+          raise GiveUp if as.empty?
+          next if n.block || heredocs_in?(n)
 
           n.name == :[] ? read_index(n, as) : write_index(n, as)
         when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then update_index(n)
@@ -284,7 +289,31 @@ module SourceRewrite
     REF = "def #{PREFIX}struct_ref(o, i) = o.is_a?(#{BASE}) ? o.#{PREFIX}ref(i) : o.class == Class ? #{PREFIX}out_of_model(\"[] of a class value\") : o[i]".freeze
     PUT = "def #{PREFIX}struct_set(o, i, v); if o.is_a?(#{BASE}); o.#{PREFIX}set(i, v); else; o[i] = v; end; v; end".freeze
 
+    # 値として使われる Struct のクラスの名前。`k[1, 2]` の k になりうる
+    def class_values
+      @class_values_seen ||= @nodes.select { |n| (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && value_use?(n) && struct_class?(n, @news) }.map { |n| n.slice }.uniq
+    end
+
+    def value_use?(n)
+      up = @parent[n]
+      return false if up.is_a?(Prism::ClassNode) || up.is_a?(Prism::ConstantPathNode) || up.is_a?(Prism::WhenNode) || (up.is_a?(Prism::CallNode) && up.receiver.equal?(n))
+
+      !(up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? include? == equal?].include?(@parent[up].name))
+    end
+
+    # `k[1, 2]`。k が Struct のクラスなら作り、ほかのクラスなら止める
+    def class_index(n, as)
+      list = text(n.arguments)
+      k = temp
+      "((#{k} = (#{text(n.receiver)})).class == Class ? (#{class_values.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{k}.new(#{list}) : #{PREFIX}out_of_model(\"[] of a class value\")) : " \
+        "#{as.size == 1 ? "#{PREFIX}struct_ref(#{k}, #{list})" : "#{k}[#{list}]"})"
+    end
+
     def read_index(n, as)
+      if class_values.any? && !n.receiver.is_a?(Prism::ConstantReadNode) && !splatted?(as) && !n.safe_navigation? && as.none? { |a| descendants(a).any? { |x| x.is_a?(Prism::BlockNode) || x.is_a?(Prism::LocalVariableWriteNode) } }
+        @helpers[:ref] = REF if as.size == 1
+        return @edits[n] = -> { class_index(n, as) }
+      end
       return if as.size != 1 || splatted?(as) || n.safe_navigation?
 
       @helpers[:ref] = REF
@@ -329,6 +358,9 @@ module SourceRewrite
           shown(e[0]) if e&.size == 1 && !heredoc?(@parent[n])
         when Prism::CallNode
           if %i[puts print].include?(n.name) && n.receiver.nil? then (n.arguments&.arguments || []).each { shown(_1) }
+          elsif n.name == :to_s && n.receiver.nil? && n.arguments.nil? && enclosing(n, Prism::DefNode)
+            text_helper
+            @edits[n] = -> { "#{PREFIX}struct_text(self).to_s" }
           elsif n.name == :to_s && n.arguments.nil? && n.block.nil? && !n.safe_navigation? then shown(n.receiver)
           end
         end
@@ -341,10 +373,16 @@ module SourceRewrite
     def shown(e)
       return if other?(e) || e.is_a?(Prism::SplatNode) || heredocs_in?(e) || (e.is_a?(Prism::CallNode) && PLAIN.include?(e.name))
 
-      @helpers[:text] = "def #{PREFIX}struct_text(o) = o.is_a?(#{BASE}) ? o.#{PREFIX}inspect : o"
+      text_helper
       was = @edits[e]
       @edits[e] = -> { "#{PREFIX}struct_text((#{was ? instance_exec(&was) : inner(e)}))" }
     end
+
+    def text_helper
+      @helpers[:text] = "def #{PREFIX}struct_text(o) = o.is_a?(#{BASE}) ? o.#{PREFIX}inspect : o"
+    end
+
+    def cyclic? = @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (STORES.include?(n.name) || n.name.match?(/\A\w+=\z/))) || n.class.name.match?(/Index\w*WriteNode|CallOperatorWriteNode|CallOrWriteNode|CallAndWriteNode|IndexTargetNode|CallTargetNode/) }
 
     # `keyword_init: true` のクラスの inspect は、名前に続けて "(keyword_init: true)" と書く
     def shown_names
@@ -375,6 +413,7 @@ module SourceRewrite
       own = @keyed ? KEYWORDS : {}
       # Enumerable の to_a は each を使う。Struct の to_a は使わない
       own = own.merge(to_a: "def to_a = #{PREFIX}all", entries: nil).compact if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+      own = own.merge(__sr_inspect: "def #{PREFIX}inspect = #{PREFIX}fields") unless cyclic?
       drop = []
       drop += %i[[] []=] unless defined_here?(:[]) || defined_here?(:[]=)
       drop << :to_s unless defined_here?(:to_s)
