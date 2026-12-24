@@ -1466,6 +1466,7 @@ require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_streams"
+require_relative "source_rewrite_strings"
 require_relative "source_rewrite_struct_bases"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
@@ -1525,6 +1526,7 @@ module SourceRewrite
     RecordClassPass,     # Struct・Data で作ったクラスの `def self.f`（source_rewrite_record_class.rb）
     SingletonPass,       # `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
     ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
+    StringFormPass,      # `s.split(nil)`・`s.each_byte.sum`・`s.lines("")` など（source_rewrite_strings.rb）
     RegexpFormPass,      # `$+`・`x.is_a?(Regexp)`・`/#{x}/o`・`Regexp.last_match(k)` など（source_rewrite_regexp.rb）
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
     ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）

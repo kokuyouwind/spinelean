@@ -151,6 +151,7 @@ check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
 check-multi: splat-check
 check-multi: stream-check
+check-multi: string-form-check
 check-multi: struct-base-check
 check-multi: super-check
 check-multi: sym-block-check
@@ -370,6 +371,11 @@ last-match-check: $(LEAN_DEP)
 .PHONY: method-value-check
 method-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/method_value_check.rb --seed 1 --count 60
+
+# String のメソッドの書き換えと、計算で作った文字列を後で書き換える形のランダムな差分テスト（docs/decisions/2026-12-25-string-forms.md）
+.PHONY: string-form-check
+string-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/string_form_check.rb --seed 1 --count 150
 
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check

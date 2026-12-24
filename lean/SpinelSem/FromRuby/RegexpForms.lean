@@ -28,7 +28,7 @@ def «__sr_lm_set2» : MethodDef where
 def «__sr_re_escape» : MethodDef where
   name := "__sr_re_escape"
   params := ["x"]
-  body := (.seq (.assign "s" (.ite (.isA (.var "x") "Symbol") (.send (.var "x") "to_s" []) (.var "x"))) (.seq (.orOp (.isA (.var "s") "String") (.send .nil "%oom:Regexp.escape of a value other than a String or a Symbol" [])) (.send (.sendBlock (.send (.var "s") "%fresh" [(.str "chars")]) "map" [] ["c"] ["c"] (.ite (.send (.send (.str "[]{}()|-*.\\?+^$#") "dup" []) "include?" [(.var "c")]) (.binop .add (.str "\\") (.var "c")) (.ite (.binop .eq (.var "c") (.str " ")) (.str "\\ ") (.ite (.binop .eq (.var "c") (.str "\n")) (.str "\\n") (.ite (.binop .eq (.var "c") (.str "\t")) (.str "\\t") (.ite (.binop .eq (.var "c") (.str "\x0d")) (.str "\\r") (.ite (.binop .eq (.var "c") (.str "\x0c")) (.str "\\f") (.ite (.binop .eq (.var "c") (.str "\x0b")) (.str "\\v") (.var "c"))))))))) "join" [])))
+  body := (.seq (.assign "s" (.ite (.isA (.var "x") "Symbol") (.send (.var "x") "to_s" []) (.var "x"))) (.seq (.orOp (.isA (.var "s") "String") (.send .nil "%oom:Regexp.escape of a value other than a String or a Symbol" [])) (.send (.sendBlock (.send (.var "s") "%fresh" [(.str "chars")]) "map" [] ["c"] ["c"] (.ite (.send (.send (.str "[]{}()|-*.\\?+^$#") "dup" []) "include?" [(.var "c")]) (.send (.binop .add (.str "\\") (.var "c")) "%str_new" []) (.ite (.binop .eq (.var "c") (.str " ")) (.str "\\ ") (.ite (.binop .eq (.var "c") (.str "\n")) (.str "\\n") (.ite (.binop .eq (.var "c") (.str "\t")) (.str "\\t") (.ite (.binop .eq (.var "c") (.str "\x0d")) (.str "\\r") (.ite (.binop .eq (.var "c") (.str "\x0c")) (.str "\\f") (.ite (.binop .eq (.var "c") (.str "\x0b")) (.str "\\v") (.var "c"))))))))) "join" [])))
 
 /-- `def __sr_re_union(xs)` -/
 def «__sr_re_union» : MethodDef where
@@ -197,7 +197,7 @@ def «__sr_re_escape» (call : Callee) : RubyM Value := do
   let _ ← orM (do isAM "String" (← var "s")) (do dispatch call .nil "%oom:Regexp.escape of a value other than a String or a Symbol" [])
   dispatch call (← sendBlock call (← dispatch call (← var "s") "%fresh" [← strLit "chars"]) "map" [] (blockM ["c"] ["c"] (do
     if (← dispatch call (← dispatch call (← strLit "[]{}()|-*.\\?+^$#") "dup" []) "include?" [← var "c"]).truthy then
-      binop .add (← strLit "\\") (← var "c")
+      dispatch call (← binop .add (← strLit "\\") (← var "c")) "%str_new" []
     else
       if (← binop .eq (← var "c") (← strLit " ")).truthy then
         strLit "\\ "

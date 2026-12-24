@@ -21,14 +21,23 @@ module SourceRewrite
     FORWARD = %i[[] slice partition index].freeze
     BACKWARD = %i[rpartition].freeze
     BYTES = { byteindex: "match", byterindex: "rindex" }.freeze
-    NAMES = { :[] => "index", :start_with? => "start", :slice! => "cut", :[]= => "set", :=== => "eqq" }.freeze
+    NAMES = { :[] => "index", :start_with? => "start", :slice! => "cut", :[]= => "set", :=== => "eqq", :sub! => "sub_bang", :gsub! => "gsub_bang" }.freeze
     WRITERS = %i[[] []= slice slice! partition rpartition byteindex byterindex index rindex start_with? === match split sub gsub sub! gsub! scan =~].freeze
+    # ブロックを呼ぶ前に `$~` を書くもの
+    BLOCK_SETTERS = %i[sub gsub sub! gsub! scan].freeze
     # `$~` に nil を入れる式
     NONE = '"".match(/(?!)/)'
 
     BOUNDARY = 'n = 0; k = 0; x.each_char { |c| n < i && (n += c.bytesize; k += 1) }; n == i ? k : raise(IndexError, "offset #{i} does not land on character boundary");'
 
     MARK = ":#{LM}definitions"
+
+    # ブロックのない `s.sub("a", "b")`・`s.scan(x)` で、パターンが正規表現のリテラルでないもの
+    def self.string_pattern?(n)
+      as = n.arguments&.arguments || []
+      n.block.nil? && !n.safe_navigation? && !as.empty? && !RegexpValues.regexp?(as[0]) && (n.name == :scan ? as.size == 1 : %i[sub gsub sub! gsub!].include?(n.name) && as.size == 2) &&
+        as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+    end
 
     def run
       out = super
@@ -152,6 +161,11 @@ module SourceRewrite
         return if !regexp?(as[0]) || as.size != 2
 
         @edits[n] = -> { held(n, as) { |r, vs| "#{r}.match(#{vs[0]}); #{ask(n.name, r, vs)}" } }
+      when :sub, :gsub, :sub!, :gsub!, :scan
+        # 文字列のパターンが残す `$~` は、意味論にない。後で読まないときだけ
+        return if !self.class.string_pattern?(n) || !unread_after?(n, scope, reads)
+
+        @edits[n] = -> { held(n, as) { |r, vs| ask(n.name, r, vs) } }
       when :split
         # CRuby の split は `$~` を変え、Spinel は変えない。後で読まないときだけ
         @edits[n] = -> { held(n, as) { |r, vs| ask(n.name, r, vs) } } if maybe_regexp?(as[0]) && unread_after?(n, scope, reads)
@@ -333,6 +347,7 @@ module SourceRewrite
 
     # n が書いた `$~` を、読まないうちに必ずほかのものが書くか、だれも読まないか
     def unread_after?(n, scope, reads)
+      reads = reads.reject { |r| set_by_block_call?(r, n, scope) }
       at = n.location.end_offset
       up = n
       until up.nil? || up.equal?(scope)
@@ -353,6 +368,17 @@ module SourceRewrite
         end
       end
       true
+    end
+
+    # `s.gsub(re) { $1 }` のブロックの中の読み取り r。ブロックに入るたびに `$~` が決まるので、ブロックの外の n が書いた値は見えない
+    def set_by_block_call?(r, n, scope)
+      until r.nil? || r.equal?(scope)
+        up = @parent[r]
+        return true if r.is_a?(Prism::BlockNode) && up.is_a?(Prism::CallNode) && BLOCK_SETTERS.include?(up.name) && up.receiver && up.arguments && !within_node?(n, r)
+
+        r = up
+      end
+      false
     end
 
     # 文 s を動かすと必ず通る `=~`・`match` か、`$~` を書く形にするもの

@@ -455,7 +455,7 @@ module SpinelAst
   # 元のまま読む
   def handed_program(source, path, send_only: false)
     rewritten = SourceRewrite.apply(source)
-    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK].none? { rewritten.include?(_1) })
+    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].none? { rewritten.include?(_1) } && !SourceRewrite::StringFormPass.changes?(source))
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
@@ -1038,6 +1038,8 @@ module SpinelAst
     # 書き換えできる String にしてしまう
     vars = call_args(node).each_with_index.filter_map { |a, k| ["%ra#{i}_#{k}", a] unless re_pure_arg?(a) }
     args = call_args(node).each_with_index.map { |a, k| re_pure_arg?(a) ? a : { t: "var", name: "%ra#{i}_#{k}" } }
+    # 文字列のパターンは、`$~` を後で読まなければ書き換える（harness/source_rewrite_last_match.rb）
+    @proc_passed ||= :send if SourceRewrite::LastMatchPass.string_pattern?(node)
     md_name = { "sub" => "%sub_md", "sub!" => "%sub_md", "gsub" => "%gsub_md", "gsub!" => "%gsub_md", "scan" => "%scan_md",
                 "index" => "%index_md", "rindex" => "%rindex_md" }[name]
     r = expr(node.receiver)
@@ -4296,6 +4298,8 @@ module SpinelAst
     end
     # 数でない値の sum など（harness/source_rewrite_value_ops.rb）と、キーを同一性で比べる Hash（harness/source_rewrite_identity_hash.rb）
     @proc_passed ||= :send if SourceRewrite::ValueOpPass.wanted?(node) || node.name == :compare_by_identity
+    # `s.split(nil)`・`s.each_byte.sum` など（harness/source_rewrite_strings.rb）
+    @proc_passed ||= :send if SourceRewrite::StringFormPass.kind(node)
     return block_call(node) if node.block
     # 名前を渡す `inject(:+)`・`inject(op)` は、書き換え（harness/source_rewrite_inject.rb と CallPass）がブロックつきの形にする
     if %i[inject reduce].include?(node.name) && node.receiver && !node.block

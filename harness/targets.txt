@@ -385,6 +385,7 @@ tests/programs/stored_lazy.rb StoredLazy
 tests/programs/str_sym_compare.rb StrSymCompare
 tests/programs/string_block_specs.rb StringBlockSpecs
 tests/programs/string_edits.rb StringEdits
+tests/programs/string_forms.rb StringForms
 tests/programs/string_mask.rb StringMask
 tests/programs/string_misc_specs.rb StringMiscSpecs
 tests/programs/string_plus_endless_spec.rb StringPlusEndlessSpec
