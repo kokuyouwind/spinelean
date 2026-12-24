@@ -104,6 +104,7 @@ check-multi: fiber-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: last-match-check
 check-multi: method-table-check
 check-multi: namespace-check
 check-multi: own-new-check
@@ -115,6 +116,7 @@ check-multi: source-rewrite-check
 check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
 check-multi: splat-check
+check-multi: stream-check
 check-multi: super-check
 check-multi: sym-block-check
 check-multi: utf8-check
@@ -323,6 +325,11 @@ instance-exec-check: $(LEAN_DEP)
 	$(CRUBY) harness/instance_exec_check.rb --seed 1 --count 200
 	$(CRUBY) harness/instance_exec_check.rb --seed 2 --count 200 --cruby-only
 
+# `$~` を書くメソッドを、その後の `$~`・`$1` と一緒に使う形のランダムな差分テスト（docs/decisions/2026-12-24-last-match.md）
+.PHONY: last-match-check
+last-match-check: $(LEAN_DEP)
+	$(CRUBY) harness/last_match_check.rb --seed 1 --count 150
+
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check
 block-value-check: $(LEAN_DEP)
@@ -524,6 +531,11 @@ reflection-check: $(LEAN_DEP)
 .PHONY: splat-check
 splat-check:
 	$(CRUBY) harness/splat_check.rb
+
+# 標準出力・標準エラー出力を値として使う形と、`$stdout` を差し替える形のランダムな差分テスト（docs/decisions/2026-12-24-standard-streams.md）
+.PHONY: stream-check
+stream-check: $(LEAN_DEP)
+	$(CRUBY) harness/stream_check.rb --seed 1 --count 160
 
 # 組み込みのメソッドの呼び出し・多重代入・case などの書き換え（harness/source_rewrite_forms.rb・source_rewrite_dispatch.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: helper-check
