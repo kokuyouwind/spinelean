@@ -130,7 +130,8 @@ def check(dir, f, skip, how)
   return [false, false, false, nil] if new == src
   return [true, false, false, nil] if skip
 
-  streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library")
+  # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
+  streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
   a = run(dir, f, src, streams)
   b = run(dir, f, new, streams)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）

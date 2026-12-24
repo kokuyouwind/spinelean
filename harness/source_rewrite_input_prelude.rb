@@ -30,3 +30,9 @@ def Fiber.method_added(name)
   define_method(:to_s) { __sr_out_of_model("Fiber#to_s") }
   define_singleton_method(:yield) { |*| __sr_out_of_model("Fiber.yield") }
 end
+
+# 状態が 1 の終わり（harness/source_rewrite_exit.rb の `__sr_quit`）は、受け取られない SystemExit で終わる。意味論の終了の状態は 1 だが、
+# CRuby の SystemExit はメッセージだけだと 0 になるので、1 を渡す
+SystemExit.prepend(Module.new do
+  def initialize(*args) = super(*(args.map(&:to_s) == ["exit"] && caller_locations(1, 6).any? { _1.label.end_with?("__sr_quit") } ? [1, "exit"] : args))
+end)

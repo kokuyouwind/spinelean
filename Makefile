@@ -107,6 +107,7 @@ check-multi: core-reopen-check
 check-multi: enum-block-value-check
 check-multi: error-fields-check
 check-multi: exc-cause-check
+check-multi: exit-check
 check-multi: fiber-check
 check-multi: fixed-code-check
 check-multi: fuzz-smoke
@@ -496,6 +497,11 @@ date-jd-check: $(LEAN_DEP)
 .PHONY: exc-cause-check
 exc-cause-check: $(LEAN_DEP)
 	$(CRUBY) harness/exc_cause_check.rb
+
+# exit・abort と SystemExit のランダムな差分テスト（docs/decisions/2026-12-25-exit.md）
+.PHONY: exit-check
+exit-check: $(LEAN_DEP)
+	$(CRUBY) harness/exit_check.rb --seed 1 --count 160
 
 # 読む前の文面の書き換えの前後が CRuby で同じに動くか（docs/decisions/2026-12-23-source-rewrite.md）。書き換わるものの
 # 10 本に1本を動かす。書き換えを変えたら `$CRUBY harness/source_rewrite_check.rb` で全部を動かす

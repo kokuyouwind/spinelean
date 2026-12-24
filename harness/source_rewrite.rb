@@ -1367,6 +1367,7 @@ require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_error_fields"
 require_relative "source_rewrite_errors"
+require_relative "source_rewrite_exit"
 require_relative "source_rewrite_exit_hooks"
 require_relative "source_rewrite_fiber_inline"
 require_relative "source_rewrite_fibers"
@@ -1443,6 +1444,7 @@ module SourceRewrite
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
     ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
+    ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
     TimePass,            # 組み込みの Time では読めない使い方（strftime・時差のある Time など。source_rewrite_time.rb）
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）

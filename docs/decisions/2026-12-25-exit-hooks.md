@@ -11,7 +11,7 @@
 
 ## 読まないもの
 
-- `exit`・`abort`。意味論には、例外でない終了ステータスがない
+- `exit`・`abort`。別の書き換えにした（[2026-12-25-exit.md](2026-12-25-exit.md)）
 - `$!` か `cause` と、メソッドやブロックの中の `rescue` が両方あるファイル。CRuby では、終わるときのブロックの中で `rescue` を通ると `$!` が nil になり、`ensure` の中とは違う
 - `exit!`・`fork`・`trap`・`Thread`・`binding`・`caller` など、`ensure` を動かさないか、書き換えが見えるもの
 - トップレベルの `return`
