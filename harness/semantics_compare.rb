@@ -20,6 +20,7 @@ module SemanticsCompare
     OptionParser.new do |o|
       opts.each_key { |k| o.on("--#{k} N", Integer) { opts[k] = _1 } }
     end.parse!(argv)
+    abort "--count と --jobs は1以上にする" unless opts[:count].positive? && opts[:jobs].positive?
     opts
   end
 
@@ -46,7 +47,7 @@ module SemanticsCompare
         end
       end
     }.each(&:join)
-    abort "#{name}: 比べられたものが少なすぎます（#{counts}）" if counts[:same] < opts[:count] / 4
+    abort "#{name}: 比べられたものが少なすぎます（#{counts}）" if counts[:same] * 4 < opts[:count]
     puts "#{name}: #{opts[:count]} 本を作り、CRuby と意味論で全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本、CRuby が例外で終わって比べない #{counts[:stopped]} 本"
   end
 
@@ -55,7 +56,7 @@ module SemanticsCompare
     return [:stopped, nil] unless status == 0
 
     json = JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false)
-    after, err, done = Open3.capture3(SEM, "cruby", stdin_data: json)
+    after, err, done = Open3.capture3("timeout", "-k", "1", "60", SEM, "cruby", stdin_data: json)
     out = err.include?("LeanOutOfModel")
     return [out ? :out : :same, nil] if out ? before.start_with?(after) : done.success? && before == after
 

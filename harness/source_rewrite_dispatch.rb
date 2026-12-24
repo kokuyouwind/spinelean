@@ -208,7 +208,7 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == :Set } || code.match?(/\bdef (?:map|nil\?|each_entry)(?!\w)/n)
+      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == :Set } || code.match?(/\bdef (?:map|nil\?|each_entry|hash|eql\?)(?!\w)/n)
 
       @nodes.each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Set && n.block.is_a?(Prism::BlockNode) && !heredocs_in?(n)
