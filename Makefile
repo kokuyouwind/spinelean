@@ -102,6 +102,7 @@ check-multi: core-class-check
 check-multi: enum-block-value-check
 check-multi: exc-cause-check
 check-multi: fiber-check
+check-multi: fixed-code-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
@@ -357,6 +358,11 @@ runtime-send-check: $(LEAN_DEP)
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200 --cruby-only
+
+# defined?・文面の決まった eval・at_exit・Proc.new(&b)・条件の a..b などのランダムな差分テスト（docs/decisions/2026-12-25-fixed-code.md・2026-12-25-exit-hooks.md）
+.PHONY: fixed-code-check
+fixed-code-check: $(LEAN_DEP)
+	$(CRUBY) harness/fixed_code_check.rb --seed 1 --count 160
 
 # 同一性で比べる Set・Set の freeze・Hash をキーにする Hash のランダムな差分テスト（固定シードの軽い版。
 # docs/decisions/2026-12-23-set-hash-rest.md）

@@ -22,7 +22,7 @@ module SourceRewrite
     # main か、クラスの本体の self だけが持つメソッド
     MODULE_ONLY = %w[private public include define_method using ruby2_keywords].freeze
     # 名前が文面に出ない定数・メソッドを作りうるもの
-    OPEN = /\b(?:const_set|remove_const|const_missing|autoload|undef|undef_method|remove_method|respond_to_missing\?|method_missing|BasicObject|refine|using|binding|local_variable_set|OpenStruct|load|eval|instance_variable_set|class_variable_set|remove_instance_variable)(?!\w)/n
+    OPEN = /\b(?:const_set|remove_const|const_missing|autoload|private_constant|public_constant|undef|undef_method|remove_method|respond_to_missing\?|method_missing|BasicObject|refine|using|binding|local_variable_set|OpenStruct|load|eval|instance_variable_set|class_variable_set|remove_instance_variable)(?!\w)/n
     SPACES = [Prism::ClassNode, Prism::ModuleNode].freeze
     LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].freeze
 
@@ -38,7 +38,7 @@ module SourceRewrite
     def plan
       asks = @nodes.grep(Prism::DefinedNode).reject { |d| d.value.is_a?(Prism::InstanceVariableReadNode) && enclosing(d, Prism::DefNode) }
       constants = @nodes.select { |n| constant_question?(n) }
-      return if asks.empty? && constants.empty? || code.match?(OPEN) || open_definitions? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[require require_relative].include?(n.name) && n.arguments }
+      return if asks.empty? && constants.empty? || code.match?(OPEN) || open_definitions? || @nodes.any?(Prism::PreExecutionNode) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[require require_relative].include?(n.name) && n.arguments }
 
       @values = {}.compare_by_identity
       @found = {}.compare_by_identity
@@ -50,7 +50,7 @@ module SourceRewrite
       end
       @values.each { |d, v| @edits[d] = -> { "(#{v.nil? ? "nil" : looked_at?(d) ? v.gsub(WORD) { $1 } : v})" } }
       constants.each do |n|
-        @found[n] = top_constant(n, n.arguments.arguments[0].unescaped.to_sym)
+        @found[n] = checked { top_constant(n, n.arguments.arguments[0].unescaped.to_sym) }
         @edits[n] = -> { @found[n].is_a?(String) ? "(#{@found[n]} ? true : false)" : "(#{@found[n]})" }
       rescue Unknown
         nil
@@ -174,6 +174,8 @@ module SourceRewrite
 
     # writes のどれかが、n の前に必ず動いているか。どれも動いていないなら false
     def written(writes, n)
+      # `x &&= v` は、ないものを作らない
+      writes = writes.reject { _1.class.name.end_with?("AndWriteNode") }
       return true if writes.any? { |w| sure?(w) && (before?(w, n) || quiet_until?(n, w)) }
       return false if not_yet?(writes, n)
 
@@ -250,13 +252,14 @@ module SourceRewrite
     # 定数を作るノードと、その名前の並び
     def definitions
       @definitions ||= @nodes.filter_map do |n|
+        c = nil
         path = case n
                when *SPACES, Prism::ConstantPathWriteNode, Prism::ConstantPathTargetNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode
                  c = n.respond_to?(:constant_path) ? n.constant_path : n.respond_to?(:target) ? n.target : n
                  names(c)
                when Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode then [n.name]
                end
-        [n, path && scope(n) + path] if path || SPACES.include?(n.class)
+        [n, path && scope(n) + path] if path || c
       end
     end
 
@@ -278,8 +281,35 @@ module SourceRewrite
       scope(c) + (names(c.constant_path) || raise(Unknown))
     end
 
-    def constant(n)
+    def constant(n) = checked { look_up(n) }
+
+    def checked
       raise Unknown if definitions.any? { _1[1].nil? }
+
+      found = yield
+      # このファイルにないモジュールやクラスから、名前の見えない定数を受け継ぐことがある
+      raise Unknown if found == false && foreign?
+
+      found
+    end
+
+    def foreign?
+      return @foreign unless @foreign.nil?
+
+      @foreign = @nodes.any? do |n|
+        case n
+        when Prism::CallNode then %i[include extend prepend].include?(n.name) && (n.arguments&.arguments || []).any? { !plain_module?(_1) }
+        when Prism::ClassNode then n.superclass && !own_superclass?(n) && !n.superclass.slice.b.match?(/\A(?:Object|\w*(?:Error|Exception))\z/n)
+        end
+      end
+    end
+
+    # 定数を持たない組み込みのモジュールか、このファイルのモジュール
+    def plain_module?(m)
+      %w[Comparable Enumerable Kernel].include?(m.slice) || !(path = names(m)).nil? && !CORE.include?(path[0].to_s) && definitions.any? { |d, p| p&.last == path.last && d.is_a?(Prism::ModuleNode) }
+    end
+
+    def look_up(n)
       rooted = n.is_a?(Prism::ConstantPathNode) && n.parent.nil?
       return top_constant(n, n.name) if rooted || n.is_a?(Prism::ConstantReadNode) && definitions.none? { |_, p| p.size > 1 && p.last == n.name }
       return inner_constant(n) if n.is_a?(Prism::ConstantReadNode)
@@ -403,6 +433,8 @@ module SourceRewrite
       defs = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == name }
       top = defs.any? { |x| x.receiver.nil? && @parent[@parent[x]].is_a?(Prism::ProgramNode) && before?(x, n) }
       return true if shown && top
+      # `Integer(x)` など。CoreMethods の表には、大文字で始まる名前がない
+      return true if shown && %i[Integer Float String Array Hash Rational Complex].include?(name) && !defined_names.include?(name)
       return shown || Object.public_method_defined?(name) if CoreMethods::OBJECT.include?(name.to_s) && (shown || !defined_names.include?(name))
       return true if c && d && defs.any? { |x| owner(x).equal?(c) && x.receiver.nil? == d.receiver.nil? && (before?(x, d) || quiet_body?(c)) }
       return true if c && d && d.receiver.nil? && accessors(c).include?(name) && quiet_body?(c)
@@ -436,8 +468,11 @@ module SourceRewrite
       return nil unless settled(k)
 
       cs = definitions.select { |_, p| p == [k.name] }.map(&:first)
+      # 組み込みのクラスは、どのクラスにもある名前だけ
+      return str("method") if cs.empty? && CORE.include?(k.name.to_s) && Object.const_get(k.name).is_a?(Module) && %i[name to_s inspect hash class ==].include?(n.name) && !defined_names.include?(n.name)
+      return str("method") if cs.empty? && %i[Object String Array Hash].include?(k.name) && n.name == :new && !defined_names.include?(:new)
       raise Unknown if cs.empty? || CORE.include?(k.name.to_s) || cs.any? { !SPACES.include?(_1.class) || scope(_1).any? }
-      raise Unknown if code.match?(/\bprivate_class_method\b/n)
+      raise Unknown if code.match?(/\b(?:private|protected|private_class_method)\b/n)
 
       defs = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == n.name }
       return str("method") if defs.any? { |x| x.receiver.is_a?(Prism::SelfNode) && cs.any? { |c| owner(x).equal?(c) && before?(c, n) } }

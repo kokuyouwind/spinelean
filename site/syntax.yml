@@ -430,12 +430,14 @@ chapters:
         as [e:cvar] throughout its scope: its value lives in a cell on the heap shared with the Proc. `@x` is [e:ivar] (`nil`
         if unassigned) and `self` is [e:self], both only inside instance methods. A constant is [e:const]; `M::K` is the
         constant named `"M::K"`. A global variable `$g` is the element 0 of a hidden one-element array created before the first
-        statement. `defined?(@x)` asks the current object whether `@x` was assigned.
+        statement. `defined?(@x)` asks the current object whether `@x` was assigned. A `defined?` on a constant or a method is
+        rewritten before reading to the value that the source settles, or to an expression that checks the same thing.
       ja: >-
         ローカル変数は [e:var] に読み、代入されていなければ `nil` です。どれかの Proc がとらえるローカル変数は、そのスコープ全体で
         [e:cvar] に読みます（値は Proc と共有するヒープのセルにある）。`@x` は [e:ivar]（代入されていなければ `nil`）、`self` は
         [e:self] で、どちらもインスタンスメソッドの中だけです。定数は [e:const] で、`M::K` は名前 `"M::K"` の定数です。グローバル変数
         `$g` は、最初の文の前に作る隠れた要素1つの配列の 0 番目です。`defined?(@x)` は、いまのオブジェクトに `@x` が代入されたかを聞きます。
+        定数やメソッドの `defined?` は、文面から決まる値か、同じことを確かめる式に書き換えて読みます。
     notes:
     - en: "`self` at the top level is rewritten before reading to one object whose `to_s` is `main`."
       ja: "トップレベルの `self` は、読む前に、`to_s` が `main` を返す1つのオブジェクトに書き換えます。"
