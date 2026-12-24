@@ -170,7 +170,7 @@ module SourceRewrite
 
       # トップレベルの def も Object の private のメソッドになる
       hidden = (PRIVATE + tops).uniq.join(" ")
-      prepend_definitions { "def #{PREFIX}public(n); %w[#{hidden}].include?(n.to_s) ? #{PREFIX}out_of_model(\"public_send of a private method\") : n; end;" }
+      prepend_definitions { "def #{PREFIX}public(n); %w[#{hidden}].include?(n.to_s) ? #{PREFIX}out_of_model(\"public_send of a non-public method\") : n; end;" }
     end
 
     def literal_name(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) ? a.unescaped : nil
