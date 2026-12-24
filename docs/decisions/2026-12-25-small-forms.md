@@ -55,8 +55,8 @@ CRuby は、値を入れた順に並べる。意味論のオブジェクトは�
 
 ## 結果
 
-- Spinel のテストで、新しく読めたものは 191 本。最後まで CRuby と一致したものが 106 本、途中で意味論の対象外になるもの（そこまでは一致）が 83 本
-- 残りの2本は、期待する出力が CRuby と違うもの（`regexp_capture_ceiling`。意味論は CRuby と同じ）と、60 秒では終わらないもの（`enum_with_index_source_root`）
-- 読めなくなったものは 0。前から読めていて文面が変わった 63 本も、結果は変わらないか、対象外だった3本が最後まで動くようになった
+- Spinel のテストで、新しく読めたものは 193 本。最後まで CRuby と一致したものが 105 本、途中で意味論の対象外になるもの（そこまでは一致）が 85 本
+- 残りの3本は、期待する出力が CRuby と違うもの（`regexp_capture_ceiling`・`instance_eval_stored_block_ambiguous`。意味論は CRuby と同じ）と、60 秒では終わらないもの（`enum_with_index_source_root`）
+- 読めなくなったものは 0。前から読めていて文面が変わった 72 本も、結果は変わらないか、対象外だった3本が最後まで動くようになった
 - 書き換えの前後を CRuby で比べて、比べられるものは全部同じだった。途中で違いを3つ見つけて直した（`each_with_index` から作った Lazy、`Marshal.load` で作ったオブジェクトの変数の順、`object_id` と単項の `+`）
-- `harness/small_forms_check.rb` を種を変えて 1,600 本流し、CRuby との違いは 0
+- `harness/small_forms_check.rb` を種を変えて 1,760 本流し、CRuby との違いは 0
