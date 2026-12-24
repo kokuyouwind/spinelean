@@ -470,14 +470,15 @@ module SpinelAst
   # （docs/decisions/2026-12-24-proc-parameters.md）
   # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
   # 元のまま読む
-  def handed_program(source, path, send_only: false)
-    rewritten = SourceRewrite.apply(source)
+  def handed_program(source, path, send_only: false, passes: SourceRewrite::PASSES)
+    rewritten = SourceRewrite.apply(source, passes)
     return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].none? { rewritten.include?(_1) } && !SourceRewrite::StringFormPass.changes?(source))
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
   rescue Unsupported
-    nil
+    # 代わりの Time が、数でない値の sum などの書き換えとぶつかるときは、組み込みの Time のままで読む
+    handed_program(source, path, send_only:, passes: passes - [SourceRewrite::TimePass]) if passes.include?(SourceRewrite::TimePass) && source.b.match?(/\bTime\b/n)
   ensure
     @rewritten = false
   end
