@@ -1221,6 +1221,7 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
@@ -1253,6 +1254,8 @@ module SourceRewrite
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
+    EachParameterPass,   # Enumerable のクラスの each の、渡さなくてよい引数（source_rewrite_enum_each.rb）
+    EachBlockPass,       # Enumerable の each の `&b`（source_rewrite_modules.rb）
     YieldCallPass,       # `&b` を受け取るメソッドと proc の中の `yield`（source_rewrite_procs.rb）
     BlockLocalPass,      # ブロックの中だけの変数と、`f(&proc { … })`（source_rewrite_procs.rb）
     ProcPass,            # ブロック・proc・lambda の、必須でない引数（source_rewrite_procs.rb）
@@ -1263,12 +1266,14 @@ module SourceRewrite
     YieldCallPass,       # （2回目）
     DefaultProcPass,     # `Hash.new { |h, k| … }`（source_rewrite_dispatch.rb）
     StatementPass,       # `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+    EachValuesPass,      # Enumerable のクラスの each の `yield a, b`（source_rewrite_enum_each.rb。YieldPass の後にもう一度）
     EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
     GeneratorPass,       # `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
     GeneratorPass,       # （2回目）
     MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
     RootInitPass,        # いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
     YieldPass,           # モジュールのメソッドと、Enumerable の each の `&b`
+    EachValuesPass,      # （2回目）
     ModulePass,          # モジュールの中の include・attr_reader、extend、module_function、private
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）

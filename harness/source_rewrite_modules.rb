@@ -135,12 +135,72 @@ module SourceRewrite
     end
   end
 
+  # 式の値が、値を1つずつブロックに渡す組み込みの値（Array・Hash・Range）と決まるか
+  module BuiltinValues
+    private
+
+    # 式の値が、Array・Hash・Range と決まるか。変数は、代入しているものをすべて調べる
+    def one_by_one?(v, seen = [])
+      case v
+      when Prism::ArrayNode, Prism::HashNode, Prism::RangeNode then true
+      when Prism::ParenthesesNode then v.body.is_a?(Prism::StatementsNode) && one_by_one?(v.body.body.last, seen)
+      when Prism::InstanceVariableReadNode then written_values?(v, seen, Prism::InstanceVariableWriteNode) { |n| n.class.name.include?("InstanceVariable") && n.name == v.name }
+      when Prism::LocalVariableReadNode
+        d = enclosing(v, Prism::DefNode, Prism::ProgramNode, Prism::ClassNode, Prism::ModuleNode)
+        own = descendants(d).select { |n| n.respond_to?(:name) && n.name == v.name && n.class.name.match?(/LocalVariable|Parameter/) }
+        ps = own.select { |n| n.class.name.include?("Parameter") }
+        return false unless ps.all? { |n| d.is_a?(Prism::DefNode) && @parent[n].equal?(d.parameters) && given_values?(d, n, seen) }
+
+        writes = own.reject { |n| n.class.name.include?("Parameter") || n.is_a?(Prism::LocalVariableReadNode) }
+        ps.size + writes.size > 0 && writes.all? { |n| n.is_a?(Prism::LocalVariableWriteNode) && one_by_one?(n.value, seen) }
+      else false
+      end
+    end
+
+    def written_values?(v, seen, write)
+      return true if seen.include?(v.name)
+
+      writes = @nodes.select { |n| yield(n) && !n.is_a?(Prism::InstanceVariableReadNode) }
+      # `@a = xs` をほかの名前で書く、attr_writer など
+      return false if writes.empty? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_writer attr_accessor].include?(n.name) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) || "@#{a.unescaped}" == v.name.to_s } }
+
+      writes.all? { |n| n.is_a?(write) && one_by_one?(n.value, [*seen, v.name]) }
+    end
+
+    # initialize の引数 q に渡す値が、どの `C.new(…)` でも Array・Hash・Range か
+    def given_values?(d, q, seen)
+      return true if q.is_a?(Prism::RestParameterNode)
+      return false unless d.name == :initialize && (q.is_a?(Prism::RequiredParameterNode) || q.is_a?(Prism::OptionalParameterNode))
+      return false if q.is_a?(Prism::OptionalParameterNode) && !one_by_one?(q.value, seen)
+
+      i = (d.parameters.requireds + d.parameters.optionals).index { _1.equal?(q) }
+      owner = enclosing(d, Prism::ClassNode)
+      return false unless i && owner
+
+      made = [owner.name, *children(owner.name)]
+      @nodes.grep(Prism::CallNode).select { _1.name == :new }.all? do |c|
+        next true if c.receiver.is_a?(Prism::ConstantReadNode) && !made.include?(c.receiver.name)
+        next false unless c.receiver.is_a?(Prism::ConstantReadNode) && arguments(c).none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+
+        a = arguments(c)[i]
+        a.nil? ? q.is_a?(Prism::OptionalParameterNode) : one_by_one?(a, seen)
+      end
+    end
+
+    # 名前 name のクラスを継承するクラスの名前
+    def children(name)
+      kids = @nodes.grep(Prism::ClassNode).select { |c| c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == name }.map(&:name)
+      kids + kids.flat_map { children(_1) }
+    end
+  end
+
   # モジュールのメソッドと、Enumerable を include するクラスの each の `&b` を、yield に直す。
   #
   #   def each(&b) = @xs.each(&b)      def each = @xs.each { |x| yield(x) }
   #   def f(&b) = b.call(1)            def f = yield(1)
   class YieldPass < Pass
     include ModuleForms
+    include BuiltinValues
 
     # 値を1つずつブロックに渡す組み込みのメソッド
     ONE = %i[each map collect select filter reject each_entry times upto downto step reverse_each flat_map each_char each_line each_byte each_key each_value find detect any? all? none? count sum sort_by min_by max_by group_by partition filter_map take_while drop_while each_index].freeze
@@ -170,7 +230,7 @@ module SourceRewrite
         # ブロックがあるかを聞くだけなら、`yield` はそのまま残る
         passed = uses.select { |u| @parent[u].is_a?(Prism::BlockArgumentNode) }
         given = blocks_given?(d, b)
-        next unless uses.all? { |u| asked?(u) } && yields?(d) || (target?(d) && (given || uses.all? { |u| asked?(u) || passed.include?(u) }) && !(@counted && passed.any? { |u| !own_call?(@parent[@parent[u]]) }))
+        next unless unused?(d, uses) || (target?(d) && (given || uses.all? { |u| asked?(u) || passed.include?(u) }) && !(@counted && passed.any? { |u| !own_call?(@parent[@parent[u]]) && !hands_one?(@parent[@parent[u]]) }))
 
         uses.each { |u| rewrite(u, given) }
         ps = d.parameters
@@ -178,12 +238,48 @@ module SourceRewrite
       end
     end
 
+    # `xs.each(&b)` の xs が、値を1つずつ渡す組み込みの値と決まり、b に lambda が来ないか。
+    # Hash の each は、引数が2つの lambda にだけ値を2つ渡す
+    def hands_one?(c)
+      return false unless %i[each reverse_each each_entry].include?(c.name) && arguments(c).empty?
+
+      @plain_blocks = plain_blocks? if @plain_blocks.nil?
+      @plain_blocks && one_by_one?(c.receiver)
+    end
+
+    # ブロックを `&x` で渡すところが、`&:sym` か受け取った `&b` か、値を集めるだけの組み込みのメソッドだけか
+    def plain_blocks?
+      return false if code.match?(/\b(?:instance_variable_set|remove_instance_variable|allocate|Marshal|super)\b/n)
+      return false if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %i[Array Hash Range Set Enumerable Object Kernel].include?(n.name) }
+
+      @nodes.grep(Prism::BlockArgumentNode).all? do |n|
+        x = n.expression
+        c = @parent[n]
+        next true if x.nil? || x.is_a?(Prism::SymbolNode) || (c.is_a?(Prism::CallNode) && WALKERS[c.name] && !defined_here?(c.name))
+
+        x.is_a?(Prism::LocalVariableReadNode) && enclosing(n, Prism::DefNode)&.parameters&.block&.name == x.name
+      end
+    end
+
+    # 利用者のブロックを each に渡さず、自分のブロックから呼ぶもの
+    WALKERS = (Enumerable.instance_methods - %i[each_entry]).to_h { [_1, true] }.freeze
+
+    def defined_here?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name }
+
+    # `&b` があるかを聞くだけで、`yield` で呼ぶ d か
+    def unused?(d, uses) = uses.all? { |u| asked?(u) } && yields?(d)
+
     def target?(d)
       m = @parent[@parent[d]]
       return true if m.is_a?(Prism::ModuleNode) || (m.is_a?(Prism::ClassNode) && d.receiver.is_a?(Prism::SelfNode))
 
-      m.is_a?(Prism::ClassNode) && d.name == :each && statements(m).any? { |s| call?(s, :include) && arguments(s).any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == :Enumerable } }
+      # 1つでも `each(&b)` が残ると、意味論では、ほかのクラスの each に渡すブロックも Proc になる
+      m.is_a?(Prism::ClassNode) && d.name == :each && enumerable_file?
     end
+
+    def enumerable_file? = @enumerable.nil? ? @enumerable = @nodes.grep(Prism::ClassNode).any? { |c| enumerable?(c) } : @enumerable
+
+    def enumerable?(c) = statements(c).any? { |s| call?(s, :include) && arguments(s).any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == :Enumerable } }
 
     def yields?(d) = !d.body.nil? && descendants(d.body).any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :block_given?) }
 
@@ -264,6 +360,16 @@ module SourceRewrite
       else @edits[u] = -> { "block_given?" }
       end
     end
+  end
+
+  # YieldPass のうち、Enumerable を include するクラスがあるファイルの each だけ。YieldCallPass が、残った `each(&b)` に合わせて
+  # ほかの each の `yield` を Proc の呼び出しに変える前に使う
+  class EachBlockPass < YieldPass
+    private
+
+    def unused?(d, uses) = d.name == :each && enumerable_file? && super
+
+    def target?(d) = d.name == :each && enumerable_file? && super
   end
 
   # モジュールの中の include をクラスの側に移し、extend・module_function・`extend self` を `def self.f` に、attr_reader を def に直す
