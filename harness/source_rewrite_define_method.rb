@@ -46,10 +46,12 @@ module SourceRewrite
       @env = {}.compare_by_identity
       @makers = @nodes.select { |n| maker?(n) }
       @namers = @nodes.select { |n| namer?(n) }
-      return if (@makers + @namers).empty? && !@src.include?("define_method") || code.match?(HIDDEN) || redefined?
+      @texts = @nodes.select { |n| text_maker?(n) }
+      return if (@makers + @namers + @texts).empty? && !@src.include?("define_method") || code.match?(HIDDEN) || redefined?
 
       @makers.each { |m| @edits[m] = -> { maker_text(m) } }
       @namers.each { |m| @edits[m] = -> { namer_text(m) } }
+      @texts.each { |m| @edits[m] = -> { eval_text(m) } }
       @nodes.each do |n|
         next unless n.is_a?(Prism::CallNode)
 
@@ -155,6 +157,32 @@ module SourceRewrite
       names.empty? ? "nil" : "#{n.name} #{names.join(", ")}"
     end
 
+    # `class_eval "def #{n} = 1"`（source_rewrite_eval_bodies.rb が、1行の文字列にしたもの）
+    def text_maker?(n)
+      n.is_a?(Prism::CallNode) && %i[class_eval module_eval].include?(n.name) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && n.block.nil? && (n.arguments&.arguments || []).then do |as|
+        as.size == 1 && (as[0].is_a?(Prism::StringNode) || as[0].is_a?(Prism::InterpolatedStringNode)) && !heredoc?(as[0])
+      end
+    end
+
+    # 式展開の値を入れた文字列を読んで、ブロックにする。ブロックは EvalBlockPass が本体の文にする
+    def eval_text(m)
+      return "#{PREFIX}out_of_model(\"class_eval\")" if place(m).nil?
+
+      t = m.arguments.arguments[0]
+      source = (t.is_a?(Prism::StringNode) ? [t] : t.parts).map do |x|
+        next x.unescaped if x.is_a?(Prism::StringNode)
+
+        e = x.is_a?(Prism::EmbeddedStatementsNode) && x.statements&.body&.size == 1 ? static(x.statements.body[0]) : nil
+        e&.known ? e.value.to_s : raise(GiveUp)
+      end.join
+      names = @env.keys.flat_map(&:locals) | enclosing(m, *SCOPES).locals
+      r = Prism.parse(source, scopes: [names])
+      raise GiveUp if !r.success? || source.match?(/__FILE__|__LINE__|__END__|^=begin/) || descendants(r.value).any? { |x| x.class.name.include?("::LocalVariable") && names.include?(x.name) }
+      raise GiveUp if r.value.statements.body.any? { |x| [Prism::ReturnNode, Prism::NextNode, Prism::BreakNode, Prism::YieldNode].any? { |k| x.is_a?(k) } }
+
+      placed(m, "class_eval do; #{one_line(source.dup.force_encoding(@enc))}; end")
+    end
+
     # 渡しているブロック・proc・lambda のリテラル
     def literal(n) = (@literals ||= {}.compare_by_identity).fetch(n) { @literals[n] = find_literal(n) }
 
@@ -183,7 +211,7 @@ module SourceRewrite
     end
 
     # 本体に define_method を書いた関数か（中の def は別）
-    def makes?(scope) = (@makers + @namers).any? { |m| inside?(m, scope) }
+    def makes?(scope) = (@makers + @namers + @texts).any? { |m| inside?(m, scope) }
 
     def inside?(n, scope)
       n = @parent[n] until n.nil? || n.equal?(scope) || n.is_a?(Prism::DefNode)

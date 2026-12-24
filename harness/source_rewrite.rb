@@ -1327,6 +1327,7 @@ require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
+require_relative "source_rewrite_class_enumerable"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_values"
 require_relative "source_rewrite_class_writer"
@@ -1344,12 +1345,14 @@ require_relative "source_rewrite_dynamic_defs"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_errors"
+require_relative "source_rewrite_eval_bodies"
 require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
 require_relative "source_rewrite_hidden_class"
+require_relative "source_rewrite_hook_bodies"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
@@ -1400,14 +1403,19 @@ module SourceRewrite
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
+    EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
+    HookBodyPass,        # フックの本体（source_rewrite_hook_bodies.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
+    EvalBlockPass,       # `class_eval do … end`（source_rewrite_eval_bodies.rb）
     BodyRescuePass,      # クラス・モジュールの本体に付いた rescue・ensure（source_rewrite_bodies.rb）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
+    EvalBlockPass,       # （2回目。DefineMethodPass が並べたもの）
     DynamicDefPass,      # 条件・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）
     EarlyNamePass,       # まだ動いていない def の名前（source_rewrite_top_names.rb）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
+    ClassEnumerablePass, # `extend Enumerable` したクラス（source_rewrite_class_enumerable.rb）
     ModuleBodyPass,      # モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
     RecordClassPass,     # Struct・Data で作ったクラスの `def self.f`（source_rewrite_record_class.rb）
     SingletonPass,       # `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）

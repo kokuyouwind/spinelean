@@ -40,6 +40,7 @@ module SourceRewrite
 
       @before = Hash.new { |h, k| h[k] = [] }.compare_by_identity
       @first = {}.compare_by_identity
+      @nodes.each { |c| @edits[c] = -> { "(#{inner(c.block.body)}#{"\n" * (c.slice.b.count("\n") - c.block.body.slice.b.count("\n"))})" } if outside?(c) }
       @moved = {}.compare_by_identity
       @dynamic.reject { _1.is_a?(Prism::DefNode) }.group_by { |c| path(c) }.each { |p, cs| classes(p, cs) }
       @groups = @nodes.grep(Prism::DefNode).reject { inside_moved?(_1) }.group_by { |d| key(d) }
@@ -68,11 +69,21 @@ module SourceRewrite
       names = SPACES.include?(n.class) ? [own_name(n)] : []
       up = n
       while (up = @parent[up])
+        return known(@parent[up].receiver, []) + names if up.is_a?(Prism::BlockNode) && outside?(@parent[up])
         raise GiveUp if up.is_a?(Prism::BlockNode) && @parent[up].is_a?(Prism::CallNode) && EVALS.include?(@parent[up].name)
 
         names.unshift(own_name(up)) if SPACES.include?(up.class)
       end
       names
+    end
+
+    # メソッドや条件の中の `K.class_eval do def f … end` か。def と、self で変わらない値だけのもの
+    def outside?(c)
+      return false unless c.is_a?(Prism::CallNode) && %i[class_eval module_eval].include?(c.name) && c.receiver.is_a?(Prism::ConstantReadNode) && c.block.is_a?(Prism::BlockNode)
+
+      b = c.block
+      b.parameters.nil? && b.locals.empty? && c.arguments.nil? && !c.safe_navigation? && b.body.is_a?(Prism::StatementsNode) && b.body.body.all? { |s| s.is_a?(Prism::DefNode) || constant?(s) && !s.is_a?(Prism::SelfNode) } &&
+        b.body.body.any?(Prism::DefNode) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name }
     end
 
     def own_name(c) = c.constant_path.is_a?(Prism::ConstantReadNode) ? c.name : raise(GiveUp)
