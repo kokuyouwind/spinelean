@@ -98,6 +98,7 @@ check-multi: namespace-check
 check-multi: core-class-check
 check-multi: splat-check
 check-multi: proc-check
+check-multi: generator-check
 check-multi: spinelean-smoke-ro
 check-multi: spinelean-add-check
 
@@ -449,6 +450,11 @@ builtin-keyword-check:
 .PHONY: proc-check
 proc-check:
 	$(CRUBY) harness/proc_check.rb
+
+# `Enumerator.new { |y| … }` の書き換え（harness/source_rewrite_generators.rb）のランダムな差分テスト（CRuby と意味論。固定シードの軽い版）
+.PHONY: generator-check
+generator-check: $(LEAN_DEP)
+	$(CRUBY) harness/generator_check.rb --count 300
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

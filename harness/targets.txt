@@ -114,6 +114,7 @@ tests/programs/enumerator_chain_next_spec.rb EnumeratorChainNextSpec
 tests/programs/enumerator_chain_spec.rb EnumeratorChainSpec
 tests/programs/enumerator_chunk.rb EnumeratorChunk
 tests/programs/enumerator_cons_next_spec.rb EnumeratorConsNextSpec
+tests/programs/enumerator_new_endless.rb EnumeratorNewEndless
 tests/programs/enumerator_next.rb EnumeratorNext
 tests/programs/enumerator_rev_chain_next_spec.rb EnumeratorRevChainNextSpec
 tests/programs/enumerator_rev_cons_next_spec.rb EnumeratorRevConsNextSpec

@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 4458 | 26.3% |
+| 一致 | 4480 | 26.5% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 8 | 0.0% |
-| fuel 切れ | 45 | 0.3% |
-| 意味論の対象外 | 2380 | 14.1% |
-| 読めない | 10030 | 59.3% |
+| fuel 切れ | 44 | 0.3% |
+| 意味論の対象外 | 2395 | 14.2% |
+| 読めない | 9994 | 59.1% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -18,11 +18,11 @@
 | --- | ---: |
 | Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 634 |
 | モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 505 |
-| block on a constant | 392 |
+| block on a constant | 393 |
 | クラスに使えないメソッド名 | 259 |
 | `super` は、継承したクラスのメソッドの中でだけ書けます | 237 |
+| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 226 |
 | 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 225 |
-| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 225 |
 | `Object` は Ruby の組み込みの名前なので、クラス名にできません | 208 |
 | このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 147 |
 | 組み込みメソッド `method` は spinelean の Ruby にありません | 132 |
@@ -36,7 +36,7 @@
 
 | 理由 | 件数 |
 | --- | ---: |
-| a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 92 |
+| a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 93 |
 | String#<< with N argument | 70 |
 | passing a Proc with & to Array#map | 51 |
 | Array#[]= with N argument | 43 |

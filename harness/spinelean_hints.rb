@@ -68,8 +68,8 @@ module SpineleanHints
       ["ブロックつきの `#{m}`#{$2 ? '（引数つき）' : ''} は spinelean の Ruby にありません",
        SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です"]
     when /\AEnumerator\.new\z/
-      ["`Enumerator.new { |y| ... }` は spinelean の Ruby にありません（Enumerator は、ブロックが要る組み込みのメソッドをブロックなしで呼んで作れます）",
-       "`xs.each_slice(2)`・`xs.each_with_index`・`n.times` などで作り、`map`・`to_a`・`with_index` などにつなげてください"]
+      ["この形の `Enumerator.new` は spinelean の Ruby にありません（`y` に値を渡すだけの `Enumerator.new { |y| ... }` は読めます）",
+       "`y << v` か `y.yield(v)` で値を渡し、`y` をほかに使わないでください。`next`・`peek`・`zip` を使うファイルでは、本体で出力や外の変数の書き換えもしないでください"]
     when /\Abreak in a chunk_while or slice_when block\z/
       ["`chunk_while`・`slice_when`・`chunk` のブロックの `break` はまだありません（CRuby では LocalJumpError、Spinel はコンパイルを断ります）",
        "区切るかどうかの真偽だけを返してください。途中で止めたいときは、先に `take(n)` などで配列を短くしてから区切れます"]
