@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_generators"
 require_relative "source_rewrite_fiber_control"
 
 module SourceRewrite
@@ -93,19 +94,27 @@ module SourceRewrite
         raise GiveUp unless b.is_a?(Prism::BlockNode) && call.is_a?(Prism::CallNode) && LOOPS[call.name] == arguments(call).size && call.receiver.nil? == (call.name == :loop) && !call.safe_navigation?
         # 同じ名前のメソッドをこのファイルが定義していれば、組み込みのくり返しとは限らない
         raise GiveUp if defined_names.include?(call.name)
-        raise GiveUp if call.name == :loop && code.match?(/\bStopIteration\b|\.\s*(?:next|peek)\b/n)
+        raise GiveUp if call.name == :loop && code.match?(/\bStopIteration\b|\.\s*(?:next|peek)\b/n) && !quiet_loop?(b)
 
         @loops[b] = call
       end
     end
 
+    # loop のブロックの中で、StopIteration が起こりえないか（loop はそれを受け取って終わる）
+    def quiet_loop?(b)
+      descendants(b).all? { |x| !x.is_a?(Prism::CallNode) || fiber_yield?(x) || (GeneratorPass::PURE.include?(x.name) && (x.receiver || x.name == :loop) && !defined_names.include?(x.name) && !x.block.is_a?(Prism::BlockArgumentNode)) }
+    end
+
     def arguments(n) = n.arguments&.arguments || []
+
+    # 書き換えが足した Enumerator の each か。ブロックを後まで覚えず、受け手が Enumerator なら fiber_list が動いたときに止める
+    def written_each?(d) = d.name == :each && enclosing(d, Prism::ClassNode)&.constant_path&.slice&.start_with?("Enumerator#{PREFIX}")
 
     # def・alias・alias_method で定義する名前
     def defined_names
       @defined_names ||= @nodes.flat_map do |n|
         case n
-        when Prism::DefNode then [n.name]
+        when Prism::DefNode then written_each?(n) ? [] : [n.name]
         when Prism::AliasMethodNode then n.new_name.is_a?(Prism::SymbolNode) ? [n.new_name.unescaped.to_sym] : []
         when Prism::CallNode then n.name == :alias_method ? arguments(n).first(1).filter_map { |a| a.unescaped.to_sym if a.respond_to?(:unescaped) } : []
         else []
@@ -222,7 +231,7 @@ module SourceRewrite
       b = enclosing(n, *SCOPES)
       until b.equal?(scope)
         call = @parent[b]
-        found = b if b.is_a?(Prism::LambdaNode) || !call.is_a?(Prism::CallNode) || KEEPS.include?(call.name) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == call.name }
+        found = b if b.is_a?(Prism::LambdaNode) || !call.is_a?(Prism::CallNode) || KEEPS.include?(call.name) || defined_names.include?(call.name)
 
         b = enclosing(b, *SCOPES)
       end

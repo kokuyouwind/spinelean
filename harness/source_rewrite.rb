@@ -1322,6 +1322,7 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_cursors"
 require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
@@ -1415,6 +1416,7 @@ module SourceRewrite
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
     ThreadPass,          # 順によらない `Thread.new { … }`（source_rewrite_threads.rb）
+    CursorPass,          # GeneratorPass が読めない `Enumerator.new { |y| … }`（source_rewrite_cursors.rb）
     FiberInlinePass,     # Fiber の本体から呼ぶ、自分のメソッドの中の `Fiber.yield`（source_rewrite_fiber_inline.rb）
     FiberPass,           # `Fiber.new { … Fiber.yield … }`（source_rewrite_fibers.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
