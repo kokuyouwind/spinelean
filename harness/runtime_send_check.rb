@@ -72,11 +72,11 @@ class RuntimeSendProgram
 
   def initialize(rng) = @rng = rng
 
-  def source = "#{HEAD}#{Array.new(4) { |i| one(i) }.join}"
+  def source = "#{@rng.rand < 0.3 ? HEAD : HEAD.sub("  private\n", "")}#{body}"
 
   private
 
-  def one(i)
+  def body
     kind = pick(CALLS.keys)
     names = Array.new(2) { pick(CALLS[kind].keys) }
     args = pick(CALLS[kind][names[0]])
@@ -92,14 +92,14 @@ class RuntimeSendProgram
            else "v.#{s}(#{["m", *listed].join(", ")})#{blk if blk.is_a?(String)}"
            end
     <<~RUBY
-      def case#{i}(v, m, k, o)
+      def run_case(v, m, k, o)
         r = #{call}
         p(r.is_a?(Enumerator) ? :enum : r.is_a?(A) ? r.class : r)
         p v.v if v.is_a?(A)
       rescue #{ERRORS} => e
         p e.class
       end
-      [#{made}].each { |m| [#{OBJECTS[kind].join(", ")}].each { |v| case#{i}(v, m, #{pick(["nil", "proc { |x| [x] }", "lambda { |x| x }", ":to_s"])}, 1) } }
+      [#{made}].each { |m| [#{OBJECTS[kind].join(", ")}].each { |v| run_case(v, m, #{pick(["nil", "proc { |x| [x] }", "lambda { |x| x }", ":to_s"])}, 1) } }
     RUBY
   end
 
@@ -140,7 +140,7 @@ pipes = Array.new(jobs) do |j|
       end
       next [i, :bad, "期待: #{bad[0].show}\n実際: #{bad[1].show}"] if bad
 
-      [i, runs[0][1].exc == "LeanOutOfModel" ? :cut : :same, runs[0][1].stdout.lines.size]
+      [i, runs[0][1].exc == "LeanOutOfModel" ? :cut : :same]
     end
     w.write(Marshal.dump(out))
     w.close
