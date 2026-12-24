@@ -351,20 +351,24 @@ module SpinelAst
   def read_first(source, path)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
-    rewritten = classed = nil
+    rewritten = plain = classed = nil
     first = nil
     # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
-    ways = %i[fill none all unchecked structs]
+    ways = %i[fill none all plain unchecked structs]
     ways << :core_time if source.b.match?(/\bTime\b/n)
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
-      # そのときは、足さずに読む
+      # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
+      # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all unchecked structs core_time].include?(how)
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) },
+        rewrite = %i[all plain unchecked structs core_time].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
+                 unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
                  structs: -> { classed ||= SourceRewrite.structs(source) },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass]) } }[how].call
-        next if how != :none && text == source || how == :unchecked && text == rewritten
+        next if how != :none && text == source || %i[plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        # 代わりのクラスの `def ==` は、own_eq のときに読む
+        next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
 
         @read_own_eq = own_eq
         @rewritten = how != :none
@@ -373,13 +377,14 @@ module SpinelAst
         # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
         # 呼ぶ側が知らせる
         reserved = !rewrite && reserved_member?(out)
-        # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）
-        time = !rewrite && @uses_time && SourceRewrite::TimePass.better?(source)
+        # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）。
+        # 端が数でない Range も同じ（docs/decisions/2026-12-25-range-values.md）
+        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source))
         return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[unchecked structs core_time].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[plain unchecked structs core_time].include?(how)
       end
       break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -387,6 +392,8 @@ module SpinelAst
   ensure
     @rewritten = @read_own_eq = false
   end
+
+  BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
   def reserved_member?(prog) = prog.any? { |c| c[:t] == "class" && c[:members].any? { RESERVED_MEMBERS.include?(_1[:name]) } }
 
@@ -470,17 +477,29 @@ module SpinelAst
   # （docs/decisions/2026-12-24-proc-parameters.md）
   # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
   # 元のまま読む
-  def handed_program(source, path, send_only: false, passes: SourceRewrite::PASSES)
-    rewritten = SourceRewrite.apply(source, passes)
+  # `&` で渡す値の読み替えがあって読めなければ、読み替えずに試す。代わりの Time が、数でない値の sum などの書き換えと
+  # ぶつかるときは、組み込みの Time のままで読む
+  def handed_program(source, path, send_only: false)
+    sets = [SourceRewrite::PASSES, SourceRewrite::PASSES - BLOCK_PASSES]
+    sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
+    texts = sets.lazy.map { SourceRewrite.apply(source, _1) }
+    texts.each { |text| (out = handed_text(text, source, path, send_only)) and return out }
+    nil
+  end
+
+  def handed_text(rewritten, source, path, send_only)
     return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].none? { rewritten.include?(_1) } && !SourceRewrite::StringFormPass.changes?(source))
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
   rescue Unsupported
-    # 代わりの Time が、数でない値の sum などの書き換えとぶつかるときは、組み込みの Time のままで読む
-    handed_program(source, path, send_only:, passes: passes - [SourceRewrite::TimePass]) if passes.include?(SourceRewrite::TimePass) && source.b.match?(/\bTime\b/n)
+    return nil if @read_own_eq || !rewritten.include?(SourceRewrite::RangeValuePass::NAME)
+
+    # 代わりのクラスの `def ==` を、メソッドの呼び出しとして読む
+    @read_own_eq = true
+    retry
   ensure
-    @rewritten = false
+    @rewritten = @read_own_eq = false
   end
 
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
@@ -1387,7 +1406,10 @@ module SpinelAst
         analyze(node.block, scopes)
       end
     when Prism::BlockNode
-      node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, false]]) }
+      # `super { ... }` のブロック（ほかの呼び出しのブロックは上で読む）。`&blk` を受け取る名前なら super_call が Proc にする
+      in_def = scopes[0][0]
+      is_proc = in_def.is_a?(Prism::DefNode) && @blk_methods.include?(in_def.name.to_s)
+      node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, is_proc]]) }
     when Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode,
          Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableOrWriteNode
       owner = scopes.size - 1 - node.depth

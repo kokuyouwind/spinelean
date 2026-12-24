@@ -22,6 +22,8 @@ module SourceRewrite
     SENDS = %i[send __send__ public_send].freeze
     # 渡した値の `===` を呼ぶもの
     MATCHERS = %i[grep grep_v any? all? none? one? slice_before slice_after].freeze
+    # どの組み込みのクラスでも、渡したブロックを使わないもの
+    UNUSED = %i[first last size length empty? entries to_a keys values include? key? push append pop shift concat reverse join flatten compact take drop to_s inspect to_i odd? even? zero? succ upcase downcase b].freeze
     HELD = "#{PREFIX}held"
     BLOCK = "#{PREFIX}passed"
     CURRY = "#{PREFIX}curry"
@@ -106,6 +108,19 @@ module SourceRewrite
       raise GiveUp
     end
 
+    def readers
+      @readers ||= @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_accessor].include?(n.name) }.flat_map { |n| n.arguments&.arguments.to_a.grep(Prism::SymbolNode).map { |s| s.unescaped.to_sym } }
+    end
+
+    # 組み込みのメソッドにも自作のメソッドにもなりうる呼び出しで、自作のメソッドを定義しているクラスの名前。どちらかに決まるか、名前がわからなければ nil
+    def owners_beside_core(c)
+      return unless @defs.key?(c.name) && BUILTIN[c.name] && c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !CALLS.include?(c.name) && c.name != :new && kind_of(c.receiver).nil?
+
+      ds = @defs[c.name].reject { |d| private_top?(d) }
+      ks = ds.map { |d| enclosing(d, Prism::ClassNode) if d.receiver.nil? }
+      ks.map(&:name).uniq if ds.any? && ks.all? { |k| k && k.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(k.name) }
+    end
+
     # いちばん外側の def は private なので、受け手を書いた呼び出しは届かない
     def private_top?(d) = d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) && !code.match?(/\bpublic\b/n)
 
@@ -146,6 +161,8 @@ module SourceRewrite
 
       if n.name == :<< && n.receiver && !as[0].then { |a| constant?(a) || a.is_a?(Prism::InterpolatedStringNode) } && !container?(n.receiver) then hold(n)
       elsif SENDS.include?(n.name)
+        # `o.send(m, &b)` は block_argument が直す
+        return if n.block.is_a?(Prism::BlockArgumentNode)
         raise GiveUp if as.empty? || n.block || as[0].is_a?(Prism::SplatNode)
 
         a = as[0]
@@ -332,7 +349,14 @@ module SourceRewrite
       e = c.block.expression or raise GiveUp
       return if c.is_a?(Prism::CallNode) && CALLS.include?(c.name) && @edits[c]
 
-      own = c.is_a?(Prism::SuperNode) || !core?(c)
+      # SendPass が名前ごとに分けた残り。どのメソッドに届くかわからない
+      return @edits[c] = -> { "#{PREFIX}out_of_model(\"a send with & of a name that is not in the source\")" } if c.is_a?(Prism::CallNode) && SENDS.include?(c.name)
+
+      # attr_reader のメソッドは、ブロックを使わない
+      return @edits[c.block] = -> { "" } if c.is_a?(Prism::CallNode) && c.receiver && c.arguments.nil? && c.closing_loc && !@defs.key?(c.name) && !BUILTIN[c.name] && readers.include?(c.name) && seen_block?(e)
+
+      owners = c.is_a?(Prism::CallNode) && owners_beside_core(c)
+      own = c.is_a?(Prism::SuperNode) || (!owners && !core?(c))
       @used[BLOCK] = true if own && !e.is_a?(Prism::SymbolNode) && !seen_block?(e)
       return @edits[c.block] = -> { "&#{passed_text(e)}" } if own
       return called_symbol(c, e) if e.is_a?(Prism::SymbolNode)
@@ -350,10 +374,11 @@ module SourceRewrite
         end
       end
 
-      n = core_count(c)
+      unused = UNUSED.include?(c.name) && c.receiver && !@odd_receivers
+      n = unused ? 0 : core_count(c)
       raise GiveUp unless n.is_a?(Integer) || (n == :hash && c.receiver)
-      # Hash のメソッドは、渡された lambda の引数の数を見て、値の渡し方を変えることがある
-      unsure = lits.any?(&:lambda) && c.receiver && kind_of(c.receiver) != :array && !%i[each_key each_value transform_values transform_keys].include?(c.name)
+      # Hash のメソッドは、渡された lambda の引数の数を見て、値の渡し方を変えることがある。変わるのは2つ以上のときで、SendPass が Symbol と Hash から作る lambda の -2 と 1 では変わらない
+      unsure = !unused && lits.any? { |l| l.lambda && !%W[#{PREFIX}symbol_proc #{PREFIX}to_proc].include?(enclosing(l.node, Prism::DefNode)&.name.to_s) } && c.receiver && kind_of(c.receiver) != :array && !%i[each_key each_value transform_values transform_keys].include?(c.name)
 
       tail = "#{", nil" if mode == :pass}#{", nil" if blocks == :pass}"
       block = lambda do |f, k|
@@ -368,11 +393,15 @@ module SourceRewrite
         f, r = temp, temp
         args = as.empty? ? "" : "(#{render(as[0].location.start_offset, c.arguments.location.end_offset, as)})"
         head = "#{"#{r}." if c.receiver}#{c.name}#{args}"
-        given = if n == :hash then "(#{r}.is_a?(Hash) ? #{head} #{block.(f, 2)} : #{head} #{block.(f, 1)})"
+        given = if unused then head
+                elsif n == :hash then "(#{r}.is_a?(Hash) ? #{head} #{block.(f, 2)} : #{head} #{block.(f, 1)})"
                 else "#{head} #{block.(f, n)}"
                 end
         given = "(#{r}.is_a?(Hash) && #{f}.is_a?(Proc) ? #{PREFIX}out_of_model(\"a lambda given to a Hash\") : #{given})" if unsure
-        given = "(#{f}.nil? ? #{head} : #{given})" unless never_nil?(e)
+        # ブロックなしの then・tap は、書き換えの後の形がない
+        bare = %i[then yield_self tap].include?(c.name) ? "#{PREFIX}out_of_model(\"#{c.name} without a block\")" : head
+        given = "(#{f}.nil? ? #{bare} : #{given})" unless never_nil?(e)
+        given = "(#{owners.map { |k| "#{r}.is_a?(#{k})" }.join(" || ")} ? #{r}.#{c.name}(#{[args[1..-2], "&#{f}"].reject { _1.to_s.empty? }.join(", ")}) : #{given})" if owners
         "(#{"#{r} = #{text(c.receiver)}; " if c.receiver}#{f} = #{passed_text(e)}; #{given})"
       end
     end

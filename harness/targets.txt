@@ -365,6 +365,7 @@ tests/programs/search_break.rb SearchBreak
 tests/programs/shape_registry.rb ShapeRegistry
 tests/programs/share_big.rb ShareBig
 tests/programs/shelf_slots.rb ShelfSlots
+tests/programs/shipping_quote.rb ShippingQuote
 tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
 tests/programs/slice_cons_raise.rb SliceConsRaise
@@ -423,6 +424,7 @@ tests/programs/unit_methods.rb UnitMethods
 tests/programs/until_answered.rb UntilAnswered
 tests/programs/user_cmp_sort.rb UserCmpSort
 tests/programs/utf8_label.rb Utf8Label
+tests/programs/version_range.rb VersionRange
 tests/programs/vote_tally.rb VoteTally
 tests/programs/while_next.rb WhileNext
 tests/programs/while_value.rb WhileValue

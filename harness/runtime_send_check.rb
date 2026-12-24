@@ -84,6 +84,8 @@ class RuntimeSendProgram
     blk = YIELDS.include?(names[0]) && @rng.rand < 0.7 ? pick([*BLOCKS, :pass, :pass]) : nil
     # `[3, 1].sum { |x| break 8 if x == 1; x.to_s }` は、CRuby では 1 つ目で TypeError、意味論では 8 になる（send と関係のない意味論の誤り）
     blk = nil if names.include?("sum") && blk.is_a?(String) && blk.include?("break")
+    # 出力するブロックを渡した sort は、比べる順が CRuby と違うので、意味論は並べ終えてから対象外で止める（先に出した行は CRuby と違う）
+    blk = nil if names.include?("sort") && blk == BLOCKS[0]
     listed = [args, *("&k" if blk == :pass)].reject(&:empty?)
     made = names.map { |n| name(n) }.join(", ")
     call = case @rng.rand(8)

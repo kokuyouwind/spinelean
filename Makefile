@@ -114,6 +114,7 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: block-argument-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: clock-value-check
@@ -144,6 +145,7 @@ check-multi: pack-check
 check-multi: proc-check
 check-multi: random-use-check
 check-multi: random-value-check
+check-multi: range-value-check
 check-multi: reflection-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
@@ -600,6 +602,16 @@ eval-body-check: $(LEAN_DEP)
 	$(CRUBY) harness/eval_body_check.rb --kind procs --count 100
 	$(CRUBY) harness/eval_body_check.rb --kind bodies --count 100
 	$(CRUBY) harness/eval_body_check.rb --kind hooks --count 100
+
+# `&` で渡す Symbol・Method・Hash などの書き換え（harness/source_rewrite_block_arguments.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-block-arguments.md）
+.PHONY: block-argument-check
+block-argument-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_argument_check.rb --count 100
+
+# 端が数でない Range（オブジェクト・Symbol・同一性のある String・nil..nil など）の書き換え（harness/source_rewrite_range_values.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-range-values.md）
+.PHONY: range-value-check
+range-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/range_value_check.rb --count 100
 
 # クラス自身の代入のメソッドと、`!`・`!=`・`=~`・クラスの値の演算子の書き換え（harness/source_rewrite_class_writer.rb・source_rewrite_operators.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-operators.md）
 .PHONY: own-operator-check
