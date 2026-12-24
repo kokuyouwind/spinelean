@@ -74,8 +74,10 @@ These rules have no exceptions. `make check` enforces most of them.
 
 Several changes are often developed at the same time. `make check` (`layout-check`) enforces these rules.
 
-- Write a new file for each change record instead of appending to a shared file. The closed records in `docs/trust-boundary/` (`lemmas.md`, `statement-history.md`, `semantics.md`, `ast-history.md`) never change.
-- Insert entries into list files (the imports in `lean/SpinelSem.lean`, `harness/targets.txt`) in name order, not at the end.
+- Write a new file for each change record instead of appending to a shared file. The closed records in `docs/trust-boundary/` (`lemmas.md`, `statement-history.md`, `semantics.md`, `ast-history.md`, `source-rewrite.md`) never change.
+- Insert entries into lists (the imports in `lean/SpinelSem.lean`, `harness/targets.txt`, the check groups in the `Makefile`, the `require_relative` lines in `harness/source_rewrite.rb`) in name order, not at the end.
+- Write user-visible changes in a new file in [`changelog.d/`](changelog.d/README.md), not in `CHANGELOG.md`.
+- Do not commit `docs/coverage/spinel.md` or `docs/coverage/bootstrap.md` together with other changes. Write the new counts in the pull request description. The two tables are recounted on `main` in a pull request of their own.
 - In the `Makefile`, write one `.PHONY` target per line, and one prerequisite per line for `check-diff`, `check-static`, and `check-multi`.
 - Give every `lean/SpinelSem/*.lean` file a `/-! # Title -/` header that says what it is for.
 - Do not link to pages that readers cannot open, such as private claude.ai pages.

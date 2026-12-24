@@ -9,54 +9,7 @@ require_relative "fresh_strings"
 #
 #   $CRUBY harness/source_rewrite.rb FILE.rb   # 書き換えた後の Ruby を stdout に出す
 #
-# 書き換えるもの（クラスごとの説明と、決定の記録の表を見る）:
-#   ListPass       メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
-#   LibraryPass    `require` するライブラリ（source_rewrite_libraries.rb）
-#   InputPass      標準入力と ENV（source_rewrite_input.rb）
-#   HookPass       `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
-#   BodyLocalPass  クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
-#   PrivateConstantPass `private_constant :K`（同上）
-#   NamespacePass  クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
-#   ModuleBodyPass モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
-#   SingletonPass  `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
-#   ObjectPass     `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
-#   RegexpPass     `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（同上）
-#   ClassCallPass  クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
-#   MissingPass    `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
-#   UndefPass      `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
-#   PrependPass    `prepend M`（同上）
-#   ReopenPass     同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
-#   AccessorPass   `class << self` の中の attr_reader・attr_accessor
-#   ParameterPass  名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
-#   SuperPass      `super`（source_rewrite_super.rb。次のメソッドの直接の呼び出しにする）
-#   YieldCallPass  `&b` を受け取るメソッドと proc の中の `yield`（source_rewrite_procs.rb）
-#   BlockLocalPass ブロックの中だけの変数と、`f(&proc { … })`（同上）
-#   ProcPass       ブロック・proc・lambda の、必須でない引数（同上）
-#   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
-#   CoreSingletonPass 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
-#   CorePass       組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
-#   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
-#   MethodPass     Method・UnboundMethod の値（source_rewrite_methods.rb）
-#   DefaultProcPass `Hash.new { |h, k| … }`（同上）
-#   EnumForPass    `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
-#   GeneratorPass  `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
-#   MultiPass      左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
-#   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
-#   RootInitPass   いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
-#   ModulePass     モジュールの中の include・attr_reader、extend、module_function、private
-#   SelfStatePass  クラス・モジュール自身のインスタンス変数
-#   CallPass       GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、Array.new
-#   InitPass       ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
-#   HelperPass     `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（同上）
-#   CasePass       `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
-#   OperandPass    `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
-#   RestPass       ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
-#   SplatPass      呼び出しの引数の `*xs`（source_rewrite_splat.rb）
-#   BlockPass      受け取った `&b` を組み込みのメソッドに渡す形（同上）
-#   ExplicitBlockPass クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
-#   OperatorPass   クラスが定義する演算子と to_s（source_rewrite_operators.rb）
-#   KeywordPass    メソッドのキーワード引数
-#   PostPass       呼ぶ側が決まらない def の、後ろの必須の引数と、分解する引数（source_rewrite_params.rb）
+# 書き換えるものと順は、このファイルの終わりの PASSES に並べる（クラスごとの説明と、決定の記録の表を見る）。
 #
 # どれも、書き換えて同じに動くと文面から言い切れるときだけ書き換える。言い切れなければそのまま残し、あとで harness/ast.rb が
 # 読めない書き方として断る。変換は証明の外（信頼する基盤）なので、前後を CRuby で動かして比べる（harness/source_rewrite_check.rb）。
@@ -1264,35 +1217,90 @@ module SourceRewrite
 
 end
 
-require_relative "source_rewrite_operators"
-require_relative "source_rewrite_libraries"
-require_relative "source_rewrite_input"
-require_relative "source_rewrite_input_pieces"
-require_relative "source_rewrite_namespaces"
-require_relative "source_rewrite_modules"
+require_relative "source_rewrite_bodies"
+require_relative "source_rewrite_builtin_keywords"
+require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
-require_relative "source_rewrite_core"
-require_relative "source_rewrite_splat"
 require_relative "source_rewrite_dispatch"
-require_relative "source_rewrite_methods"
-require_relative "source_rewrite_forms"
-require_relative "source_rewrite_procs"
-require_relative "source_rewrite_params"
-require_relative "source_rewrite_bodies"
-require_relative "source_rewrite_values"
-require_relative "source_rewrite_builtin_keywords"
-require_relative "source_rewrite_struct_keywords"
-require_relative "source_rewrite_generators"
 require_relative "source_rewrite_enum_for"
-require_relative "source_rewrite_super"
-require_relative "source_rewrite_method_table"
+require_relative "source_rewrite_forms"
+require_relative "source_rewrite_generators"
+require_relative "source_rewrite_input"
+require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
+require_relative "source_rewrite_method_table"
+require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
+require_relative "source_rewrite_modules"
+require_relative "source_rewrite_namespaces"
+require_relative "source_rewrite_operators"
+require_relative "source_rewrite_params"
+require_relative "source_rewrite_procs"
+require_relative "source_rewrite_splat"
+require_relative "source_rewrite_struct_keywords"
+require_relative "source_rewrite_super"
+require_relative "source_rewrite_values"
 
 module SourceRewrite
-  PASSES = [ListPass, LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ClassCallPass, MissingPass, UndefPass, PrependPass, ReopenPass, AccessorPass, ParameterPass, SuperPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, EnumForPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
+  PASSES = [
+    ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
+    LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
+    HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
+    BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
+    PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
+    NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
+    ModuleBodyPass,      # モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
+    SingletonPass,       # `def C.f`、`o = Object.new` と `def o.f`、main の `def self.f`（source_rewrite_forms.rb）
+    ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
+    RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
+    ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
+    MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
+    UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
+    PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
+    ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
+    AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
+    ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
+    SuperPass,           # `super`（source_rewrite_super.rb。次のメソッドの直接の呼び出しにする）
+    YieldCallPass,       # `&b` を受け取るメソッドと proc の中の `yield`（source_rewrite_procs.rb）
+    BlockLocalPass,      # ブロックの中だけの変数と、`f(&proc { … })`（source_rewrite_procs.rb）
+    ProcPass,            # ブロック・proc・lambda の、必須でない引数（source_rewrite_procs.rb）
+    CoreSingletonPass,   # 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
+    CorePass,            # 組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
+    DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
+    MethodPass,          # Method・UnboundMethod の値（source_rewrite_methods.rb）
+    YieldCallPass,       # （2回目）
+    DefaultProcPass,     # `Hash.new { |h, k| … }`（source_rewrite_dispatch.rb）
+    StatementPass,       # `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+    EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
+    GeneratorPass,       # `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
+    GeneratorPass,       # （2回目）
+    MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
+    RootInitPass,        # いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
+    YieldPass,           # モジュールのメソッドと、Enumerable の each の `&b`
+    ModulePass,          # モジュールの中の include・attr_reader、extend、module_function、private
+    SelfStatePass,       # クラス・モジュール自身のインスタンス変数
+    StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）
+    BuiltinKeywordPass,  # 組み込みのメソッドに渡すキーワード引数（source_rewrite_builtin_keywords.rb）
+    CallPass,            # GC.start、then・tap・itself、`inject(:+)`、`send(:f)`、Array.new
+    InitPass,            # ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
+    ObjectPass,          # （2回目）
+    HelperPass,          # `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（source_rewrite_forms.rb）
+    CasePass,            # `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
+    OperandPass,         # `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
+    RestPass,            # ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
+    SplatPass,           # 呼び出しの引数の `*xs`（source_rewrite_splat.rb）
+    BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
+    ExplicitBlockPass,   # クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
+    OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）
+    KeywordPass,         # メソッドのキーワード引数
+    RestPass,            # （2回目）
+    PostPass,            # 呼ぶ側が決まらない def の、後ろの必須の引数と、分解する引数（source_rewrite_params.rb）
+  ].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

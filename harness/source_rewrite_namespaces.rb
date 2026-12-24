@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+# 入れ子のクラス・モジュールと、開き直しの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
 module SourceRewrite
   # 何行かの文を1行にする
   module OneLine

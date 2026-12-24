@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_missing_flow"
 
 module SourceRewrite

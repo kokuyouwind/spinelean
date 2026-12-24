@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_core_facts"
+require_relative "source_rewrite_namespaces"
+
 module SourceRewrite
   # メソッドの表を後から変える書き方（`undef`・`remove_method`・`prepend`）を、`def`・`include`・継承に書き換える
   # （docs/decisions/2026-12-24-method-table.md）。後の書き換えと harness/ast.rb は、`def` と `include` だけを読めばよい。

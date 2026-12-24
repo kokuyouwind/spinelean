@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_core_singleton"
+
 module SourceRewrite
   # `Array`・`Hash`・`String` を継承するクラスの書き換えのうち、値を作るときとインスタンス変数（docs/decisions/2026-12-24-super-inheritance.md）。
   # CorePass（source_rewrite_core.rb）の一部で、そのメソッドを使う。
