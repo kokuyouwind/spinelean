@@ -38,12 +38,22 @@ class WriterProgram < RandomOperators
   def source
     @unknown = chance(0.6)
     out = ["$n = 0"]
-    out << "class A\n#{writer}\ndef self.x = @x\ndef self.put(v) = (self.x = v)\ndef self.twice(v)\nself.x = v\nself.x\nend\ndef into(v) = self.class.x = v\nend"
+    out << "class A\n#{writer}\n#{@unknown ? "def self.x = ($h&.flip; @x)" : "def self.x = @x"}\ndef self.put(v) = (self.x = v)\ndef self.twice(v)\nself.x = v\nself.x\nend\ndef into(v) = self.class.x = v\nend"
     out << "class B < A\n#{chance(0.4) ? writer : ""}\nend"
     out << pick(["class C\nattr_accessor :x\nend", "class C\ndef x = @x\ndef x=(v)\n@x = [:c, v]\nend\nend", "C = Struct.new(:x)", "class C\nend"])
     out << "p A.x" if chance(0.3)
     out << "class D\nclass << self\n#{pick(["attr_accessor :x", "def x = @x\ndef x=(v)\n@x = v.to_s\nend"])}\nend\nend"
-    out << "def put(o, v) = (o.x = v)\ndef add(o)\no.x ||= 5\no.x\nend\ndef swap(o)\no.x = nil\no.x ||= (o = A; 6)\no.x += (o = B; 1)\no.x\nend" if @unknown
+    out << "def put(o, v) = (o.x = v)\ndef add(o)\no.x ||= 5\no.x\nend\ndef swap(o)\no.x = nil\no.x ||= (o = A; 6)\no.x += (o = B; 1)\no.x\nend
+class H
+def initialize(k) = @k = k
+def flip = @k = B
+def go(n)
+@k.x = 1
+@k.x += n
+@k.x ||= n
+[A.x, B.x]
+end
+end" if @unknown
     Array.new(@rng.rand(4..9)) { out << guard(statement) }
     "#{out.join("\n")}\n"
   end
@@ -65,7 +75,7 @@ class WriterProgram < RandomOperators
     when 7 then "a, #{c}.x = 1, #{v}\np a, #{c}.x"
     when 8 then @unknown ? "o = #{pick(%w[A B C.new D])}\np put(o, #{v}), o.x" : "p #{c}.x"
     when 9 then @unknown ? "[#{pick(%w[A B])}, C.new, D].each { |o| p put(o, #{v}), o.x }" : "p [#{c}.x = #{v}]"
-    else @unknown ? "p #{pick(%w[add swap])}(#{pick(%w[A B C.new D nil])}), A.x, B.x" : "p(#{c}.x &&= #{v})"
+    else @unknown ? chance(0.3) ? "$h = H.new(#{c})\np $h.go(2)\n$h = nil" : "p #{pick(%w[add swap])}(#{pick(%w[A B C.new D nil])}), A.x, B.x" : "p(#{c}.x &&= #{v})"
     end
   end
 end
@@ -132,7 +142,7 @@ class ClassOperatorProgram < RandomOperators
 
   def source
     out = ["class K\n#{operators}\nend\nclass L < K\n#{operators if chance(0.4)}\nend\nclass M\nend"]
-    Array.new(@rng.rand(4..8)) { out << guard(statement) }
+    Array.new(@rng.rand(2..5)) { out << guard(statement) }
     "#{out.join("\n")}\n"
   end
 
@@ -147,7 +157,8 @@ class ClassOperatorProgram < RandomOperators
 
   def statement
     k, l = value, value
-    case @rng.rand(9)
+    case @rng.rand(10)
+    when 9 then "p(K != #{l}, L != #{k}, K == #{k}, K !~ \"a\", #{chance(0.1) ? "[K, 1].rindex(#{l})" : "L == #{l}"})"
     when 0 then "k, l = #{k}, #{l}\np(k == l, l == k, k != l)"
     when 1 then "p [#{k}] == [#{l}], { a: #{k} } == { a: #{l} }, [[#{k}]] == [[#{l}]]"
     when 2 then "k = #{k}\np(1 == k, 0.5 == k, nil == k)"
