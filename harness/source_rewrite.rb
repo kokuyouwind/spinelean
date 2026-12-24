@@ -571,6 +571,8 @@ module SourceRewrite
 
     def plan
       own_to_a = own_to_a?
+      # `:"a#{x}"` は、定義し直した to_sym を呼ばない
+      own_to_sym = @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :to_sym }
       @nodes.each do |n|
         case n
         when Prism::HashNode
@@ -583,7 +585,7 @@ module SourceRewrite
           simple = n.is_a?(Prism::CallOperatorWriteNode) && operand?(n.receiver)
           @edits[n] = -> { attribute_text(n) } if n.receiver && !n.safe_navigation? && !simple && !heredocs_in?(n)
         when Prism::InterpolatedSymbolNode
-          @edits[n] = -> { "(#{inner(n)[1..]}.to_sym)".b } if n.opening == ':"'
+          @edits[n] = -> { "(#{inner(n)[1..]}.to_sym)".b } if n.opening == ':"' && !own_to_sym
         end
       end
     end
@@ -1225,6 +1227,7 @@ require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
+require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_libraries"

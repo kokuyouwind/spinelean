@@ -372,7 +372,7 @@ module SourceRewrite
 
         # 自分で定義した def self.f が先に見つかる。ほかの extend と重なる名前は扱わない
         own = statements(host).select { |d| d.is_a?(Prism::DefNode) && d.receiver }.map(&:name)
-        other = @mixed.select { |x| x.name == :extend && !x.equal?(c) && @parent[@parent[x]].equal?(host) && !arguments(x)[0].is_a?(Prism::SelfNode) }.flat_map { |x| statements(spaces[arguments(x)[0].name]).map(&:name) }
+        other = @mixed.select { |x| x.name == :extend && !x.equal?(c) && @parent[@parent[x]].equal?(host) && !arguments(x)[0].is_a?(Prism::SelfNode) }.flat_map { |x| statements(spaces[arguments(x)[0].name]).grep(Prism::DefNode).map(&:name) }
         raise GiveUp if (defs.map(&:name) & other).any?
 
         lines = defs.reject { own.include?(_1.name) }.map { |d| one_line(d, singleton: true) or raise GiveUp }
