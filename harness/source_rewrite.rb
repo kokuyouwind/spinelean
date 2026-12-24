@@ -28,7 +28,7 @@ require_relative "fresh_strings"
 #   ProcPass       ブロック・proc・lambda の、必須でない引数（同上）
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
 #   CoreSingletonPass 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
-#   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
+#   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb。組み込みが中で呼ぶ名前は source_rewrite_implicit.rb）
 #   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
 #   DefaultProcPass `Hash.new { |h, k| … }`（同上）
 #   EnumForPass    `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
@@ -1264,6 +1264,7 @@ require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core_facts"
+require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_splat"

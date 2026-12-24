@@ -9,6 +9,8 @@
 #    TOP_RESERVED と CoreMethods::OBJECT を合わせたもの（トップレベルに定義させない名前）が意味論の topReservedNames と同じか
 # 3. Ruby が組み込みの操作の中で値に暗黙に問い合わせる名前（`to_ary`・`each`・`size` など。harness/implicit_calls_probe.rb が
 #    固定した CRuby で実測する）が、トップレベルに定義できない名前に入っているか
+# 4. 組み込みの操作が、定義し直したメソッドを中で呼ぶかの表（harness/implicit_callers.rb）のうち、代表の名前の行が、
+#    固定した CRuby での実測と一致するか（全部の作り直しは 8 分かかるので、CRuby の版を変えたときに手で流す）
 #
 #   ruby harness/tables_check.rb            # 検査
 #   ruby harness/tables_check.rb --update   # harness/core_methods.rb を作り直す（CRuby の版を変えたとき）
@@ -145,6 +147,10 @@ probed.each do |name, op|
   next if SpinelAst::TOP_RESERVED.include?(name) || CoreMethods::OBJECT.include?(name)
   problems << "Ruby が値に暗黙に問い合わせる名前 #{name}（#{op}）が TOP_RESERVED にありません"
 end
+
+# 4. 組み込みの操作が中で呼ぶメソッドの表（docs/decisions/2026-12-24-implicit-callers.md）
+out, st = Open3.capture2e(CRUBY, File.join(ROOT, "harness", "implicit_callers_probe.rb"), "--check", "to_s", "to_proc", "each", "size", "<")
+problems << "harness/implicit_callers.rb が実測と違います: #{out}" unless st.success?
 
 if problems.empty?
   puts "tables-check: ok（CRuby #{probe.fetch('RUBY').first} のメソッド名の表、意味論と同じ並びの表 6 つ、" \

@@ -89,6 +89,10 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gemspec の files にも並べる）
 │   ├── source_rewrite_core.rb # 上の続き。組み込みのクラスを開いて足すメソッドと、Array・Hash・String の継承を、受け手を引数にとる関数と呼び分けにする書き換え（docs/decisions/2026-12-23-core-class-rewrite.md）
 │   ├── source_rewrite_core_facts.rb / source_rewrite_core_singleton.rb # 上の続き。どの文より前に呼ばれるかの判定と、組み込みのクラスに足したクラスのメソッド（docs/decisions/2026-12-24-core-class-stages.md）
+│   ├── source_rewrite_implicit.rb # 上の続き。組み込みが中で呼ぶ名前（to_s・each など）の定義し直しを、中で呼ばれないか、呼び出しを書き出せるときだけ読む（docs/decisions/2026-12-24-implicit-callers.md）
+│   ├── implicit_callers.rb  # どの組み込みの操作が、値のどのメソッドを中で呼ぶかの表（implicit_callers_probe.rb --update が固定した CRuby で実測した生成物。手で編集しない。CRuby の版を上げたら作り直す）
+│   ├── implicit_callers_probe.rb # 上の表を実測して作る・照合する（tables-check が代表の名前を照合する）
+│   ├── implicit_call_program.rb # core_class_check.rb の `--kind implicit` が使う、組み込みが中で呼びうる名前を定義し直すランダムなプログラム
 │   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
 │   ├── source_rewrite_splat.rb # 上の続き。呼び出しの `*xs`、`*r` を持つメソッドへのブロック、`*r` の後ろの必須の引数、`when *xs`、受け取った `&b` を渡す形の書き換え（docs/decisions/2026-12-23-splat-arguments.md）
 │   ├── splat_check.rb       # 上の書き換えで渡る値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の splat-check）

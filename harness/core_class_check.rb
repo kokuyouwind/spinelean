@@ -3,19 +3,23 @@
 # 組み込みのクラスを開く形・継承する形の書き換え（harness/source_rewrite_core.rb）で、呼ばれるメソッドが変わらないかの
 # ランダムな差分テスト（docs/decisions/2026-12-23-core-class-rewrite.md）。
 #
-#   $CRUBY harness/core_class_check.rb [--seed N] [--count N]
+#   $CRUBY harness/core_class_check.rb [--seed N] [--count N] [--kind core|implicit]
 #
 # 同じ名前のメソッドを、組み込みのクラス・それを継承したクラス・ふつうのクラスに重ねて置いたプログラムを作り、いろいろなクラスの値に
 # 呼ぶ。定義の間に文を動かすもの、クラスのメソッドを足すものも混ぜる。書き換えの前と後を CRuby で動かして、出力が同じかを比べる。書き換えた後が「意味論の対象外」で止まったら、そこまでを比べる。
+#
+# `--kind implicit` は、組み込みが中で呼びうる名前を定義し直すプログラムで調べる（harness/implicit_call_program.rb）。種類を書かなければ両方。
 
 require "optparse"
 require_relative "source_rewrite"
 require_relative "rewrite_output"
+require_relative "implicit_call_program"
 
-opts = { seed: 7, count: 1500 }
+opts = { seed: 7, count: 1500, kinds: %w[core implicit] }
 OptionParser.new do |o|
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
+  o.on("--kind KIND", %w[core implicit]) { opts[:kinds] = [_1] }
 end.parse!
 
 class CoreClassProgram
@@ -136,24 +140,38 @@ class CoreClassProgram
   end
 end
 
-rng = Random.new(opts[:seed])
-changed = 0
-cut = 0
-opts[:count].times do |i|
-  source = CoreClassProgram.new(rng).source
-  rewritten = SourceRewrite.apply(source)
-  next if rewritten == source
+PROGRAMS = { "core" => CoreClassProgram, "implicit" => ImplicitCallProgram }.freeze
 
-  before, status = output(source)
-  next unless status == 0
-
-  changed += 1
-  after, status = output(rewritten)
-  cut += 1 if status == 3
-  next if status == 3 ? before.start_with?(after) : status == 0 && before == after
-
-  puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後（終了ステータス #{status}）", after
-  abort "core-class-check: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"
+# Proc の番地と行、Enumerator などの番地、番地から決まる hash の値は比べない
+def result(source)
+  out, status = output(source)
+  [out.gsub(/#<Proc:0x\h+[^>]*>/, "#<Proc>").gsub(/0x\h{8,}/, "0x").gsub(/-?\b\d{15,}\b/, "N"), status]
 end
-abort "core-class-check: 比べられたものがありません" if changed.zero?
-puts "core-class-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本（途中で対象外になった #{cut} 本を含む）は全部同じ"
+
+def check(kind, seed, count)
+  rng = Random.new(seed)
+  changed = 0
+  cut = 0
+  count.times do |i|
+    source = PROGRAMS.fetch(kind).new(rng).source
+    rewritten = SourceRewrite.apply(source)
+    next if rewritten == source
+    # 組み込みのクラスを開く形が残ったものは、harness/ast.rb が断る
+    next if kind == "implicit" && rewritten.match?(/^class /)
+
+    before, status = result(source)
+    next unless status == 0
+
+    changed += 1
+    after, status = result(rewritten)
+    cut += 1 if status == 3
+    next if status == 3 ? before.start_with?(after) : status == 0 && before == after
+
+    puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後（終了ステータス #{status}）", after
+    abort "core-class-check: #{i} 本目で違う出力になりました（--kind #{kind} --seed #{seed}）"
+  end
+  abort "core-class-check: 比べられたものがありません（#{kind}）" if changed.zero?
+  puts "core-class-check（#{kind}）: #{count} 本を作り、書き換えて動かせた #{changed} 本（途中で対象外になった #{cut} 本を含む）は全部同じ"
+end
+
+opts[:kinds].each { check(_1, opts[:seed], opts[:count]) }
