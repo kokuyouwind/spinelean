@@ -386,7 +386,13 @@ FIXED = [
   "fs = [-> { 1 }, -> { 2 }]\np fs.map(&:call), fs.sum(&:call)\ndef run(&b) = b.call(k: 10)\np(run { |k: 1| k })\ndef y4 = yield(q: 4)\ny4 { |q:| p q }",
   # 名前が実行時に決まる send で、トップレベルの def と同じ名前の組み込みのメソッドがある受け手
   "def s(o, m, *a, &b) = o.__send__({ k: m, j: 2.5 }[:k], *a, &b)\np s([3, 1], :push, 4)\np s([3, 1, 5], :find) { |x| x > 2 && x < 5 }\ndef find(x) = x > 0 ? 1 : nil\np find(1)",
-  "class Bag\n  include Enumerable\n  def each\n    yield 1\n    yield 2\n  end\nend\ndef count(x = 0) = x + 100\ndef go(o, m, *a) = o.__send__(m, *a)\np go(Bag.new, :count), go(3, :count, 5)\nS = Struct.new(:a, :b)\np go(S.new(1, 2), :count)"
+  "class Bag\n  include Enumerable\n  def each\n    yield 1\n    yield 2\n  end\nend\ndef count(x = 0) = x + 100\ndef go(o, m, *a) = o.__send__(m, *a)\np go(Bag.new, :count), go(3, :count, 5)\nS = Struct.new(:a, :b)\np go(S.new(1, 2), :count)",
+  # 本体が空の、または rescue のある class << self と、クラスの外の def P.f
+  "class P < Struct.new(:x)\n  class << self\n  end\nend\ndef P.make(a = 1) = new(a)\np P.make.x",
+  "class Q < Struct.new(:x)\n  class << self\n    def make = 1\n  rescue StandardError\n  end\nend\ndef Q.make(a = 1) = new(a)\np Q.make.x",
+  # 自作の respond_to? と defined?。ブロックの中で定義し直した private のメソッド
+  "class A\n  def respond_to?(a, b) = false\n  def foo = 1\nend\nx = A.new\np defined?(x.foo)",
+  "class A\n  def f = g\n  private\n  def g = 1\nend\ndef late = A.class_eval { def g = :late }\np A.new.f\nlate\np A.new.g",
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__

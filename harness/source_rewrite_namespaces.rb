@@ -843,7 +843,7 @@ module SourceRewrite
         when Prism::DefNode then [[!s.receiver.nil?, s.name]]
         when Prism::ConstantWriteNode then [[:const, s.name]]
         when Prism::AliasMethodNode then [[false, s.new_name.is_a?(Prism::SymbolNode) ? s.new_name.unescaped.to_sym : :"?"]]
-        when Prism::SingletonClassNode then s.body.body.flat_map { |d| names_of(d).map { |_, m| [true, m] } }
+        when Prism::SingletonClassNode then (s.body.is_a?(Prism::BeginNode) ? s.body.statements : s.body)&.body.to_a.flat_map { |d| names_of(d).map { |_, m| [true, m] } }
         when Prism::CallNode
           return (s.arguments&.arguments || []).grep(Prism::DefNode).flat_map { names_of(_1) } if VISIBILITY.include?(s.name)
           return [] unless ATTRS.include?(s.name)
