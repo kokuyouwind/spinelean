@@ -612,7 +612,7 @@ module SpinelAst
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
     @pass_root = root
-    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = nil
+    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @named = nil
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
@@ -1454,6 +1454,11 @@ module SpinelAst
     [params(node, allow_block: true, allow_optional: true, allow_rest: true), blk&.name&.to_s, rest&.name&.to_s]
   end
 
+  def uncalled?(name)
+    @named ||= find_nodes(@pass_root) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.to_h { |n| [n.is_a?(Prism::CallNode) ? n.name : n.unescaped.to_sym, true] }
+    !@named.key?(name)
+  end
+
   def top(node)
     case node
     when Prism::DefNode
@@ -1461,6 +1466,10 @@ module SpinelAst
       @in_nonmain_top = @nonmain_tops.include?(top_def_name(node))
       begin
         def_json(node)
+      rescue Unsupported
+        # 書き換えが足した関数は、だれも呼ばなければ、定義してもしなくても同じ（docs/decisions/2026-12-25-range-walk.md）
+        raise unless @rewritten && node.name.start_with?(SourceRewrite::PREFIX) && uncalled?(node.name)
+        []
       ensure
         @in_nonmain_top = false
       end

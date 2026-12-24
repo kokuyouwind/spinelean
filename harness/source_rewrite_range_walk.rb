@@ -69,6 +69,7 @@ module SourceRewrite
     # each の本体が、文 n（yield）の値を使うか。each の値として返すだけのものは除く
     def answered?(n)
       up = @parent[n]
+      return false if up.is_a?(Prism::DefNode)
       return !VALUE_HOLDERS.include?(up.class) || (up.respond_to?(:predicate) && up.predicate.equal?(n)) || answered?(up) unless up.is_a?(Prism::StatementsNode)
       return false unless up.body.last.equal?(n)
 
