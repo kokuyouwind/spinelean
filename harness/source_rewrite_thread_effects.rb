@@ -76,6 +76,8 @@ module SourceRewrite
       @scope_ids = {}.compare_by_identity
       @structs = {}
       @nodes.each { |n| index_node(n) }
+      # この後は読むだけ。引いただけで key? が真にならないようにする
+      [@defs, @writes].each { |h| h.default_proc = proc { [] } }
       # 読むたびに位置が進むものがあれば、その位置を進める名前は書き換えるものとして扱う
       @known = PURE.dup
       %i[each each_line each_char each_byte getbyte lines scan].each { @known.delete(_1) } if code.match?(/\b(?:StringIO|StringScanner|File|IO|STDIN|ARGF|Dir)\b|\$(?:stdin|<)/n)

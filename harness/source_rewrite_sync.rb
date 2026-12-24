@@ -244,6 +244,8 @@ module SourceRewrite
         break if keep == before
       end
       text = lib.keys.filter_map { |c| "#{lib[c][0]}; #{keep[c].map { |m| LibraryPass.one_line(lib[c][1][m].slice) }.join("; ")}; end" if keep[c]&.any? }.join("; ")
+      # to_a を書いていないファイルでは、Queue.new に渡した知らない値は対象外で止める。読み方が分かれる respond_to? を入れない
+      text = text.gsub("xs.respond_to?(:to_a)", "false") unless code.match?(/\bto_a\b/n)
       threads = code.match?(/\bThread\s*\.\s*(?:new|start|fork|current)\b/n)
       owners = %w[me alive].select { |k| text.include?("__SR_#{k.upcase}__") }
       text = text.gsub("__SR_ME__", threads ? "#{PREFIX}me" : "true").gsub("__SR_ALIVE__", threads ? "#{PREFIX}alive(@owner)" : "true")

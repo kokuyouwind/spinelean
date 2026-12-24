@@ -123,7 +123,13 @@ module SourceRewrite
       raise GiveUp if %i[abort_on_exception=].include?(n.name) && !as[0].is_a?(Prism::FalseNode)
       # 引数のない raise は `$!` を投げ直す。同じ本体の rescue の中だけ。受け手があれば Thread#raise かもしれない
       raise GiveUp if n.name == :raise && (n.receiver || (n.arguments.nil? && !enclosing(n, *SCOPES, Prism::RescueNode).is_a?(Prism::RescueNode)))
-      raise GiveUp if n.name == :respond_to? && !(as[0].is_a?(Prism::SymbolNode) && !Thread.method_defined?(as[0].unescaped.to_sym))
+      if n.name == :respond_to? && enclosing(n, Prism::DefNode)&.name == :"#{RespondPass::ASK}_by_table"
+        # RespondPass が置いた、名前が実行時に決まる問い合わせ。代わりの Thread のクラスには、ないメソッドがある
+        o = text(n.receiver)
+        @edits[n] = -> { "(#{o}.is_a?(Thread) || #{o} == Thread ? #{PREFIX}out_of_model(\"asking a Thread about a name\") : #{inner(n)})" }
+      elsif n.name == :respond_to?
+        raise GiveUp unless as[0].is_a?(Prism::SymbolNode) && !Thread.method_defined?(as[0].unescaped.to_sym)
+      end
       # Fiber と Enumerator の続きは、作ったスレッドの中だけで動く
       raise GiveUp if %i[next peek next_values peek_values rewind].include?(n.name) && n.receiver && as.empty? && elsewhere?(n)
       raise GiveUp if n.name == :resume && elsewhere?(n) && !own_fiber?(n.receiver)
