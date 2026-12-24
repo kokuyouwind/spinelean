@@ -1393,6 +1393,7 @@ require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_values"
 require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_coerce"
+require_relative "source_rewrite_convert"
 require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
@@ -1546,6 +1547,7 @@ module SourceRewrite
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
     CoercePass,          # ふつうのクラスの coerce（source_rewrite_coerce.rb）
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
+    ConvertPass,         # ふつうのクラスの to_int・to_str・to_hash（source_rewrite_convert.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
     ObjectIdPass,        # 同じオブジェクトかを比べる `object_id`（source_rewrite_object_ids.rb）

@@ -116,6 +116,7 @@ check-static: unicode-tables
 .PHONY: check-multi
 check-multi: builtin-block-check
 check-multi: case-eq-check
+check-multi: convert-check
 check-multi: copy-check
 check-multi: core-base-check
 check-multi: core-class-check
@@ -638,6 +639,12 @@ builtin-block-check: $(LEAN_DEP)
 .PHONY: pack-check
 pack-check: $(LEAN_DEP)
 	$(CRUBY) harness/pack_check.rb
+
+# 組み込みのメソッドに to_int・to_str・to_hash を持つオブジェクトを渡す書き換えの表が、CRuby と一致するかの検査。make check では
+# 32 個に1個だけ流す。表を変えたら --part なしで全部流す（docs/decisions/2026-12-25-argument-conversions.md）
+.PHONY: convert-check
+convert-check: $(LEAN_DEP)
+	$(CRUBY) harness/convert_check.rb --part 1/32
 
 # `dup`・`clone`・`initialize_copy` の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-object-copies.md）
 .PHONY: copy-check
