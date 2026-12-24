@@ -1136,15 +1136,11 @@ module SpinelAst
     node.name == :!~ ? { t: "not", arg: pos } : pos
   end
 
-  # 正規表現のリテラル `/.../imx` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i・m・x
-  REGEXP_FLAGS = %i[once? euc_jp? ascii_8bit? windows_31j? utf_8? forced_utf8_encoding? forced_binary_encoding?].freeze
-
+  # 正規表現のリテラル `/.../imx` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i・m・x・u。式展開がなければ、
+  # 一度だけ作る `o` は付けても同じ
   def regexp_lit(node)
-    bad = REGEXP_FLAGS.find { node.send(_1) }
-    raise Unsupported, "regexp option or encoding #{bad} (#{loc(node)})" if bad
-    src = node.unescaped.b
-    raise Unsupported, "regexp with a character that is not printable ASCII (#{loc(node)})" unless src.each_byte.all? { _1.between?(32, 126) }
-    regexp_of({ t: "str", v: src.force_encoding(Encoding::UTF_8) }, { t: "int", v: regexp_flag_bits(node).to_s })
+    src = regexp_text(node, node.unescaped)
+    regexp_of({ t: "str", v: src }, { t: "int", v: regexp_flag_bits(node).to_s })
   end
 
   # docs/decisions/2026-12-07-alias-gvar.md: グローバル変数 `$g` は、隠れた定数 `$g`（Ruby の定数の名前にならない）に入れた

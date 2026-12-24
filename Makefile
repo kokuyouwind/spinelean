@@ -95,6 +95,7 @@ check-static: site
 check-static: spinel-cache-check
 check-static: spinelean-specs
 check-static: tables-check
+check-static: unicode-ctype-tables
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
@@ -115,6 +116,7 @@ check-multi: own-new-check
 check-multi: pack-check
 check-multi: proc-check
 check-multi: reflection-check
+check-multi: regexp-syntax-check
 check-multi: rewrite-mix-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
@@ -161,6 +163,12 @@ tables-check: $(LEAN_DEP)
 .PHONY: unicode-tables
 unicode-tables:
 	$(CRUBY) harness/unicode_tables.rb
+
+# 正規表現の文字の種類の表（lean/SpinelSem/UnicodeCtypeData.lean）が固定した CRuby から作り直したものと同じか
+# （docs/decisions/2026-12-25-regexp-unicode.md）
+.PHONY: unicode-ctype-tables
+unicode-ctype-tables:
+	$(CRUBY) harness/unicode_ctype_tables.rb
 
 # 正規化と書記素の表（lean/SpinelSem/UnicodeNormData.lean）が固定した CRuby から作り直したものと同じか
 # （docs/decisions/2026-12-22-unicode-normalize.md）
@@ -629,6 +637,11 @@ sym-block-check: $(LEAN_DEP)
 .PHONY: regexp-check
 regexp-check: $(LEAN_DEP)
 	$(CRUBY) harness/regexp_check.rb --seed 1 --count 120
+
+# 正規表現の書き方と ASCII でない文字の、文字クラスの総当たりとランダムな差分テスト（docs/decisions/2026-12-25-regexp-unicode.md）
+.PHONY: regexp-syntax-check
+regexp-syntax-check: $(LEAN_DEP)
+	$(CRUBY) harness/regexp_syntax_check.rb --seed 1 --count 200
 
 # ブロックなしの step が返す ArithmeticSequence の差分テスト（固定シードの軽い版。docs/decisions/2026-12-04-arith-seq.md）
 .PHONY: arith-seq-check

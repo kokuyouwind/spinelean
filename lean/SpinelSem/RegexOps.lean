@@ -1,3 +1,6 @@
+import SpinelSem.UnicodeCaseOps
+import SpinelSem.UnicodeCtypeData
+
 /-!
 # 正規表現の読み取りと照合
 
@@ -17,6 +20,13 @@ docs/decisions/2026-12-13-regexp-more.md・2026-12-13-regexp-lookaround.md・202
 
 namespace SpinelSem
 
+/-- `[[:名前:]]`・`\p{名前}` の文字の種類。`propPunct` は `\p{Punct}`（ASCII の `$+<=>^`|~` に当たらない）。 -/
+inductive ReCtype where
+  | alnum | alpha | ascii | blank | cntrl | digit | graph | lower | print | punct | propPunct | space | upper | word | xdigit
+  /-- `\p{L}` のように `\p{…}` だけで書ける種類（`UnicodeCtypeData.propRanges` の名前） -/
+  | prop (name : String)
+  deriving Repr, DecidableEq, Inhabited
+
 /-- 文字クラスの項目。`digit b` などの `b` は肯定（`\d`）か否定（`\D`）か。 -/
 inductive ReItem where
   | ch : Char → ReItem
@@ -25,6 +35,13 @@ inductive ReItem where
   | word : Bool → ReItem
   | space : Bool → ReItem
   | hex : Bool → ReItem
+  /-- `[[:名前:]]`・`\p{名前}`（`ctype t false` は否定）。 -/
+  | ctype : ReCtype → Bool → ReItem
+  /-- 入れ子の文字クラスと `&&`: 何にも当たらないもの・どちらか・両方・否定。 -/
+  | nothing : ReItem
+  | or : ReItem → ReItem → ReItem
+  | and : ReItem → ReItem → ReItem
+  | not : ReItem → ReItem
   deriving Repr, DecidableEq, Inhabited
 
 /-- 正規表現の木。`group (some g)` は g 番目の組（1から）、`group none` は `(?:...)`。
@@ -52,6 +69,8 @@ inductive ReNode where
   /-- 中に書くオプション（`(?i-m:…)`・`(?i)`）: `i`・`m` を、`some` なら付けるか外すかに変えて a を照合する（`none` はそのまま）。
   `x` は読み取りだけで使うので、木には残さない。 -/
   | opt : Option Bool → Option Bool → ReNode → ReNode
+  /-- `(?>…)`: 中が一度当たったら、後戻りで入り直さない。 -/
+  | atomic : ReNode → ReNode
   deriving Repr, Inhabited
 
 /-! ## 文字の種類（ASCII） -/
@@ -67,6 +86,58 @@ def reIsHex (c : Char) : Bool := reIsDigit c || ('a' ≤ c && c ≤ 'f') || ('A'
 def reLower (c : Char) : Char := if 'A' ≤ c && c ≤ 'Z' then Char.ofNat (c.toNat + 32) else c
 def reUpper (c : Char) : Char := if 'a' ≤ c && c ≤ 'z' then Char.ofNat (c.toNat - 32) else c
 
+/-- 文字の番号 n が範囲の並びに入るか。 -/
+def reInRanges (rs : List (Nat × Nat)) (n : Nat) : Bool := rs.any fun (lo, hi) => lo ≤ n && n ≤ hi
+
+/-- 文字の種類 t に ASCII の文字 c が当たるか。 -/
+def reCtypeAscii (t : ReCtype) (c : Char) : Bool :=
+  let alpha := ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z')
+  let graph := 32 < c.toNat && c.toNat < 127
+  match t with
+  | .alnum => alpha || reIsDigit c
+  | .alpha => alpha
+  | .ascii => true
+  | .blank => c == ' ' || c == '\t'
+  | .cntrl => c.toNat < 32 || c.toNat == 127
+  | .digit => reIsDigit c
+  | .graph => graph
+  | .lower => 'a' ≤ c && c ≤ 'z'
+  | .print => graph || c == ' '
+  | .punct => graph && !alpha && !reIsDigit c
+  | .propPunct => graph && !alpha && !reIsDigit c && !"$+<=>^`|~".toList.contains c
+  | .space => reIsSpace c
+  | .upper => 'A' ≤ c && c ≤ 'Z'
+  | .word => reIsWord c
+  | .xdigit => reIsHex c
+  | .prop p => reInRanges ((UnicodeCtypeData.propRanges.lookup p).getD []) c.toNat
+
+/-- 文字の種類 t に文字 c が当たるか（ASCII でない文字は `UnicodeCtypeData.lean` の表で決める）。 -/
+def reCtypeHit (t : ReCtype) (c : Char) : Bool :=
+  let n := c.toNat
+  if n < 128 then reCtypeAscii t c
+  else match t with
+  | .alnum => reInRanges UnicodeCtypeData.alphaRanges n || reInRanges UnicodeCtypeData.digitRanges n
+  | .alpha => reInRanges UnicodeCtypeData.alphaRanges n
+  | .ascii | .xdigit => false
+  | .blank => reInRanges UnicodeCtypeData.blankRanges n
+  | .cntrl => reInRanges UnicodeCtypeData.cntrlRanges n
+  | .digit => reInRanges UnicodeCtypeData.digitRanges n
+  | .graph => reInRanges UnicodeCtypeData.graphRanges n
+  | .lower => reInRanges UnicodeCtypeData.lowerRanges n
+  | .print => reInRanges UnicodeCtypeData.graphRanges n || reInRanges UnicodeCtypeData.blankRanges n
+  | .punct | .propPunct => reInRanges UnicodeCtypeData.punctRanges n
+  | .space => reInRanges UnicodeCtypeData.spaceRanges n
+  | .upper => reInRanges UnicodeCtypeData.upperRanges n
+  | .word => reInRanges UnicodeCtypeData.wordRanges n
+  | .prop p => reInRanges ((UnicodeCtypeData.propRanges.lookup p).getD []) n
+
+/-- 番号 a から b までに、大文字・小文字の写しに出てくる ASCII でない文字がありうるか（あるほうに倒す）。 -/
+def reCasedIn (a b : Nat) : Bool :=
+  let run (rs : List (Nat × Nat × Nat × Int)) := rs.any fun (lo, hi, _, _) => 128 ≤ hi && lo ≤ b && a ≤ hi
+  let multi (ms : List (Nat × List Nat)) := ms.any fun (n, _) => a ≤ n && n ≤ b
+  128 ≤ b && (run UnicodeData.upperRuns || run UnicodeData.lowerRuns || run UnicodeData.foldRuns ||
+    multi UnicodeData.upperMulti || multi UnicodeData.lowerMulti || multi UnicodeData.foldMulti)
+
 /-- 項目 `it` に文字 `c` が当たるか（大文字・小文字を区別する）。 -/
 def ReItem.hit (c : Char) : ReItem → Bool
   | .ch d => c == d
@@ -75,6 +146,14 @@ def ReItem.hit (c : Char) : ReItem → Bool
   | .word b => reIsWord c == b
   | .space b => reIsSpace c == b
   | .hex b => reIsHex c == b
+  | .ctype t b => reCtypeHit t c == b
+  | .nothing => false
+  | .or a b => a.hit c || b.hit c
+  | .and a b => a.hit c && b.hit c
+  | .not a => !a.hit c
+
+/-- 項目の並びを1つの項目にする。 -/
+def ReItem.ofList (its : List ReItem) : ReItem := its.foldr .or .nothing
 
 /-- 文字クラスに当たるか。`i` オプションなら、小文字・大文字に直したものも試す。 -/
 def reClsHit (icase neg : Bool) (items : List ReItem) (c : Char) : Bool :=
@@ -94,14 +173,96 @@ def reClassEsc : Char → Option ReItem
   | 'h' => some (.hex true) | 'H' => some (.hex false)
   | _ => none
 
-/-- `\` の後ろの1文字が表す文字（`\n` などと、記号そのもの）。英字・数字でほかのものは読まない。 -/
+/-- `\` の後ろの1文字が表す文字（`\n` などと、記号そのもの）。意味のない英字（`\q` など）はその文字。意味のある英字・数字と
+ASCII でない文字は読まない。 -/
 def reCharEsc (c : Char) : Option Char :=
   if c == 'n' then some '\n' else if c == 't' then some '\t' else if c == 'r' then some '\r'
   else if c == 'f' then some (Char.ofNat 12) else if c == 'v' then some (Char.ofNat 11)
   else if c == 'e' then some (Char.ofNat 27) else if c == 'a' then some (Char.ofNat 7)
+  else if "EFIijJlLmNoOqQTUVyY".toList.contains c then some c
   else if reIsWord c then none
   else if c.toNat < 32 ∨ 127 ≤ c.toNat then none
   else some c
+
+/-- 数字1つの値（`base` 進。数字でなければ none）。 -/
+def reDigitVal (base : Nat) (c : Char) : Option Nat :=
+  let n := if reIsDigit c then c.toNat - 48 else if 'a' ≤ c && c ≤ 'f' then c.toNat - 87 else if 'A' ≤ c && c ≤ 'F' then c.toNat - 55 else 99
+  if n < base then some n else none
+
+/-- `base` 進の数字を、多くても k 個読む。返すのは値・読んだ数・残り。 -/
+def reNumber (base : Nat) : Nat → List Char → Nat → Nat → Nat × Nat × List Char
+  | k + 1, c :: cs, v, n => match reDigitVal base c with
+    | some d => reNumber base k cs (v * base + d) (n + 1)
+    | none => (v, n, c :: cs)
+  | _, cs, v, n => (v, n, cs)
+
+/-- 文字の番号の文字（サロゲートと範囲の外は none）。 -/
+def reScalar (n : Nat) : Option Char := if n.isValidChar then some (Char.ofNat n) else none
+
+/-- `\u{61 62}` の `{` の後ろを `}` まで読む。 -/
+def reUniList : Nat → List Char → List Char → Option (List Char × List Char)
+  | 0, _, _ => none
+  | fuel + 1, cs, acc =>
+    match cs.dropWhile (· == ' ') with
+    | '}' :: r => if acc.isEmpty then none else some (acc.reverse, r)
+    | cs =>
+      match reNumber 16 6 cs 0 0 with
+      | (_, 0, _) => none
+      | (v, _, r) =>
+        if (r.head?.map (fun c => c == ' ' || c == '}')).getD false then (reScalar v).bind (fun c => reUniList fuel r (c :: acc))
+        else none
+
+/-- `\` の後ろの、文字を番号で書くエスケープ: `\xHH`・`\uHHHH`・`\u{…}`・`\0oo`・`\cX`。返すのは文字の並び（`\u{…}` は
+いくつか書ける）と残り。128 以上の `\x`・`\0oo` はバイトを表すので読まない。 -/
+def reNumEsc (cs : List Char) : Option (List Char × List Char) :=
+  let byte (r : Nat × Nat × List Char) : Option (List Char × List Char) :=
+    if r.1 < 128 then some ([Char.ofNat r.1], r.2.2) else none
+  match cs with
+  | 'x' :: r => match reNumber 16 2 r 0 0 with
+    | (_, 0, _) => none
+    | r => byte r
+  | '0' :: r => byte (reNumber 8 2 r 0 0)
+  | 'u' :: '{' :: r => reUniList (r.length + 1) r []
+  | 'u' :: r => match reNumber 16 4 r 0 0 with
+    | (v, 4, r) => (reScalar v).map (fun c => ([c], r))
+    | _ => none
+  | 'c' :: c :: r => if ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') then some ([Char.ofNat (c.toNat % 32)], r) else none
+  | 'C' :: '-' :: c :: r => if ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') then some ([Char.ofNat (c.toNat % 32)], r) else none
+  | _ => none
+
+/-- 文字の種類の名前（`[[:名前:]]`）。 -/
+def reCtypeNames : List (String × ReCtype) :=
+  [("alnum", .alnum), ("alpha", .alpha), ("ascii", .ascii), ("blank", .blank), ("cntrl", .cntrl), ("digit", .digit), ("graph", .graph),
+   ("lower", .lower), ("print", .print), ("punct", .punct), ("space", .space), ("upper", .upper), ("word", .word), ("xdigit", .xdigit)]
+
+/-- `[[:alpha:]]`・`[[:^alpha:]]` の `[:` の後ろを `:]` まで読む。 -/
+def rePosix (cs : List Char) : Option (ReItem × List Char) :=
+  let (pos, cs) := match cs with
+    | '^' :: r => (false, r)
+    | cs => (true, cs)
+  let nm := cs.takeWhile (fun c => 'a' ≤ c && c ≤ 'z')
+  match cs.drop nm.length with
+  | ':' :: ']' :: r => (reCtypeNames.lookup (String.ofList nm)).map (fun t => (.ctype t pos, r))
+  | _ => none
+
+/-- `\p{Alpha}`・`\p{^Alpha}`・`\P{Alpha}` の `\` の後ろを読む（名前は `[[:名前:]]` にあるものだけ。大文字・小文字は区別しない）。 -/
+def reProp (cs : List Char) : Option (ReItem × List Char) :=
+  let go (pos : Bool) (cs : List Char) : Option (ReItem × List Char) :=
+    let (pos, cs) := match cs with
+      | '^' :: r => (!pos, r)
+      | cs => (pos, cs)
+    let nm := cs.takeWhile reIsWord
+    match cs.drop nm.length with
+    | '}' :: r =>
+      let name := String.ofList ((nm.filter (· != '_')).map reLower)
+      match reCtypeNames.lookup name with
+      | some t => some (.ctype (if t = .punct then .propPunct else t) pos, r)
+      | none => if (UnicodeCtypeData.propRanges.lookup name).isSome then some (.ctype (.prop name) pos, r) else none
+    | _ => none
+  match cs with
+  | 'p' :: '{' :: r => go true r
+  | 'P' :: '{' :: r => go false r
+  | _ => none
 
 /-- 数字の並びを読む（`{n,m}` の中）。 -/
 def reDigits : List Char → Nat → Nat × List Char
@@ -138,13 +299,25 @@ def reBraces (cs : List Char) : Option ((Nat × Option Nat) × List Char) :=
     else none
   | [] => none
 
-/-- 繰り返しの記号を読み、繰り返しの木を作る関数を返す。`+` の後ろの `+`（長さを決めたら戻らない）は読まない。
+/-- `{` の後ろが回数の形（`2}`・`2,}`・`,3}`・`2,3}`）でなく、`{` がただの文字になるか。 -/
+def reBraceLit (cs : List Char) : Bool :=
+  match reDigits cs 0 with
+  | (_, '}' :: _) => cs.head? == some '}'
+  | (_, ',' :: r) => match reDigits r 0 with
+    | (_, '}' :: _) => cs.head? == some ',' && r.head? == some '}'
+    | _ => true
+  | _ => true
+
+/-- 繰り返しの記号を読み、繰り返しの木を作る関数を返す。`*`・`+`・`?` の後ろの `+` は、長さを決めたら戻らない（`(?>…)` と同じ）。
+`{n,m}` の後ろの `+` は、その全体の1回以上の繰り返し。`a**` の2つ目の `*` は意味を変えない（Onigmo は1つにまとめる）。
 `{n}?` は最短一致ではなく「`{n}` を0回か1回」（Onigmo の Ruby の構文。`{n,n}?` は最短一致）。 -/
 def reQuant (cs : List Char) : Option (Option ((ReNode → ReNode) × List Char)) :=
   let lazy (q : Nat × Option Nat) (r : List Char) : Option (Option ((ReNode → ReNode) × List Char)) :=
     match r with
     | '?' :: r => some (some ((fun a => .rep a q.1 q.2 false), r))
-    | '+' :: _ => none
+    | '+' :: r =>
+      if cs.head? = some '{' then none else some (some ((fun a => .atomic (.rep a q.1 q.2 true)), r))
+    | '*' :: r => if cs.head? = some '{' then none else some (some ((fun a => .rep (.rep a q.1 q.2 true) 0 none true), r))
     | _ => some (some ((fun a => .rep a q.1 q.2 true), r))
   match cs with
   | '*' :: r => lazy (0, none) r
@@ -157,45 +330,72 @@ def reQuant (cs : List Char) : Option (Option ((ReNode → ReNode) × List Char)
         some (some ((fun a => if n = 0 then .rep a 0 (some 0) true else .rep (.rep a n (some n) true) 0 (some 1) true), r2))
       else lazy (n, mx) ('?' :: r2)
     | some (q, r) => lazy q r
-    | none => none
+    -- 回数として読めない `{` は、ただの文字
+    | none => if reBraceLit r then some none else none
   | _ => some none
 
-/-- 文字クラス `[...]` の中身（`[` と `^` の後ろ）を `]` まで読む。入れ子・`&&`・POSIX の `[:alpha:]` は読まない。 -/
+/-- 文字クラスの中の1つの文字（範囲の端になりうる）。`c :: cs` の頭から読む。`\u{61 62}` のように2つ以上になるものは none。 -/
+def reClassChar (c : Char) (cs : List Char) : Option (Char × List Char) :=
+  if c != '\\' then some (c, cs)
+  else match cs with
+    | [] => none
+    | 'b' :: r => some (Char.ofNat 8, r)
+    | d :: r =>
+      if '1' ≤ d && d ≤ '7' then
+        match reNumber 8 3 cs 0 0 with
+        | (v, _, r) => if v < 128 then some (Char.ofNat v, r) else none
+      else if d == 'x' || d == '0' || d == 'u' || d == 'c' || d == 'C' then
+        match reNumEsc cs with
+        | some ([e], r) => some (e, r)
+        | _ => none
+      else (reCharEsc d).map (·, r)
+
+/-- 文字クラス `[...]` の中身（`[` と `^` の後ろ）を `]` まで読む。入れ子の `[…]` と `&&`、`[:alpha:]` も読む。`\d` などの
+種類を範囲の端に書いたもの（Onigmo は断るか警告する）は読まない。 -/
 def reClassItems : Nat → List Char → List ReItem → Option (List ReItem × List Char)
   | 0, _, _ => none
   | _ + 1, [], _ => none
   | fuel + 1, c :: cs, acc =>
+    -- 種類の後ろの `-` は、`]` の前でだけただの文字
+    let set (it : ReItem) (r : List Char) : Option (List ReItem × List Char) :=
+      match r with
+      | '-' :: d :: _ => if d == ']' then reClassItems fuel r (it :: acc) else none
+      | _ => reClassItems fuel r (it :: acc)
     if c == ']' then (if acc.isEmpty then none else some (acc.reverse, cs))
-    else if c == '[' then none
-    else if c == '&' ∧ cs.head? = some '&' then none
+    else if c == '[' then
+      match cs with
+      | ':' :: r => (rePosix r).bind (fun (it, r) => set it r)
+      | '^' :: r => (reClassItems fuel r []).bind (fun (its, r) =>
+        -- `[a[^\D]]` は、CRuby では ASCII でない文字にも当たる（Onigmo の誤りと見られる）ので読まない
+        if its.contains (.digit false) then none else set (.not (.ofList its)) r)
+      | r => (reClassItems fuel r []).bind (fun (its, r) => set (.ofList its) r)
+    else if c == '&' ∧ cs.head? = some '&' then
+      if acc.isEmpty then none
+      else (reClassItems fuel (cs.drop 1) []).map (fun (its, r) => ([.and (.ofList acc) (.ofList its)], r))
     else
-      -- 1つの文字（範囲の端になりうる）か、`\d` などの項目
-      let one : Option (Sum Char ReItem × List Char) :=
-        if c == '\\' then
-          match cs with
-          | d :: r => match reClassEsc d with
-            | some it => some (.inr it, r)
-            | none => (reCharEsc d).map (fun e => (.inl e, r))
-          | [] => none
-        else some (.inl c, cs)
-      match one with
-      | none => none
-      | some (.inr it, r) => reClassItems fuel r (it :: acc)
-      | some (.inl a, r) =>
-        match r with
-        | '-' :: d :: r2 =>
-          if d == ']' then reClassItems fuel ('-' :: r) (.ch a :: acc)
-          else
-            let hi : Option (Char × List Char) :=
-              if d == '\\' then
-                match r2 with
-                | e :: r3 => if (reClassEsc e).isSome then none else (reCharEsc e).map (·, r3)
-                | [] => none
-              else if d == '[' then none else some (d, r2)
-            match hi with
-            | some (b, r3) => if a ≤ b then reClassItems fuel r3 (.range a b :: acc) else none
-            | none => none
-        | _ => reClassItems fuel r (.ch a :: acc)
+      let kind : Option (ReItem × List Char) := if c != '\\' then none else match cs with
+        | d :: r => match reClassEsc d with
+          | some it => some (it, r)
+          | none => match reProp cs with
+            | some x => some x
+            | none => match reNumEsc cs with
+              | some (e :: e2 :: es, r) => some (.ofList ((e :: e2 :: es).map .ch), r)
+              | _ => none
+        | [] => none
+      match kind with
+      | some (it, r) => set it r
+      | none =>
+        match reClassChar c cs with
+        | none => none
+        | some (a, r) =>
+          match r with
+          | '-' :: d :: r2 =>
+            if d == ']' then reClassItems fuel ('-' :: d :: r2) (.ch a :: acc)
+            else if d == '[' then none
+            else match reClassChar d r2 with
+              | some (b, r3) => if a ≤ b then reClassItems fuel r3 (.range a b :: acc) else none
+              | none => none
+          | _ => reClassItems fuel r (.ch a :: acc)
 
 /-- 名前つきの組の名前を、閉じる記号 `close` まで読む（英字か `_` で始まり、英字・数字・`_` が続く）。読めなければ none。 -/
 def reGroupName (close : Char) (cs : List Char) : Option (String × List Char) :=
@@ -208,11 +408,19 @@ def reGroupName (close : Char) (cs : List Char) : Option (String × List Char) :
 def reNameIdx (names : List String) (nm : String) : Option Nat :=
   (names.idxOf? nm).map (· + 1)
 
-/-- `x` オプションで読み飛ばすもの: 空白と、`#` から終わりまで（中身は印字できる ASCII だけなので改行はない）。 -/
-def reSkipX : List Char → List Char
-  | ' ' :: r => reSkipX r
-  | '#' :: _ => []
-  | cs => cs
+/-- 読み飛ばすもの: `(?#…)`（中の `\` は次の1文字も飛ばす。閉じなければ、読めない書き方として `(` から残す）と、`x` オプション
+（`ext`）の空白と、`#` から行の終わりまで。`mode` は 0 が外、1 が `#` の中、2 が `(?#` の中。`back` は `(?#` から先。 -/
+def reSkip (ext : Bool) : Nat → List Char → List Char → List Char
+  | 0, _, '(' :: '?' :: '#' :: r => reSkip ext 2 ('(' :: '?' :: '#' :: r) r
+  | 0, _, c :: r =>
+    if ext && reIsSpace c then reSkip ext 0 [] r
+    else if ext && c == '#' then reSkip ext 1 [] r
+    else c :: r
+  | 1, _, c :: r => if c == '\n' then reSkip ext 0 [] r else reSkip ext 1 [] r
+  | 2, back, '\\' :: _ :: r => reSkip ext 2 back r
+  | 2, back, c :: r => if c == ')' then reSkip ext 0 [] r else reSkip ext 2 back r
+  | 2, back, [] => back
+  | _, _, cs => cs
 
 /-- 中に書くオプションの文字の並び（`imx` のどれかが0個以上、あれば `-` と `imx` のどれかが0個以上）を、`)` か `:` の前まで読む。
 返すのは `i`・`m`・`x` のそれぞれを付けるか外すか（書いていなければ none）と、`)` か `:` から始まる残り。`imx` でない文字（`a`・`d`・`u` など）は読まない。 -/
@@ -283,7 +491,7 @@ def reAlt (named ext : Bool) : Nat → List Char → List String → Option (ReN
 def reCat (named ext : Bool) : Nat → List Char → List String → List ReNode → Option (ReNode × List Char × List String)
   | 0, _, _, _ => none
   | fuel + 1, cs0, ns, acc =>
-    let cs := if ext then reSkipX cs0 else cs0
+    let cs := reSkip ext 0 [] cs0
     -- `(?imx-imx)`: 囲む組の終わりまで（後ろの `|` の枝も含めて）を、そのオプションで読む（Onigmo。`/a(?i)b|c/` は `a(?i:b|c)`）
     let flagsHere : Option ((Option Bool × Option Bool × Option Bool) × List Char) := match cs with
       | '(' :: '?' :: r => match reOptFlags r with
@@ -300,7 +508,7 @@ def reCat (named ext : Bool) : Nat → List Char → List String → List ReNode
       match reAtom named ext fuel cs ns with
       | none => none
       | some (a, r, ns) =>
-        match reQuant r with
+        match reQuant (reSkip ext 0 [] r) with
         | none => none
         | some none => reCat named ext fuel r ns (a :: acc)
         | some (some (q, r)) =>
@@ -313,24 +521,27 @@ def reCat (named ext : Bool) : Nat → List Char → List String → List ReNode
 def reAtom (named ext : Bool) : Nat → List Char → List String → Option (ReNode × List Char × List String)
   | 0, _, _ => none
   | fuel + 1, cs, ns =>
-    -- 組を開く: 番号は開いた順（名前の並びの長さ）。同じ名前を2度使うものは読まない
+    -- 組を開く: 番号は開いた順（名前の並びの長さ）。同じ名前を2度使ってよい
     let open_ (nm : String) (r : List Char) : Option (ReNode × List Char × List String) :=
-      if nm != "" && ns.contains nm then none
-      else
-        let ns1 := ns ++ [nm]
-        match reAlt named ext fuel r ns1 with
-        | some (a, ')' :: r, ns2) => some (.group (some ns1.length) a, r, ns2)
-        | _ => none
+      let ns1 := ns ++ [nm]
+      match reAlt named ext fuel r ns1 with
+      | some (a, ')' :: r, ns2) => some (.group (some ns1.length) a, r, ns2)
+      | _ => none
     -- 組にならない括弧の中身（`(?:…)`・先読み・後読み）。後読みの中は組を開かない
     let inner (r : List Char) (ext : Bool := ext) : Option (ReNode × List Char × List String) :=
       match reAlt named ext fuel r ns with
       | some (a, ')' :: r, ns) => some (a, r, ns)
       | _ => none
-    -- `\k<名前>`・`\k'名前'`: すでに開いた名前つきの組への後方参照
+    -- `\k<名前>`・`\k'名前'`: すでに開いた名前つきの組への後方参照（同じ名前が2つ以上あれば読まない）。`\k<1>` は番号
     let kref (close : Char) (r : List Char) : Option (ReNode × List Char × List String) :=
-      (reGroupName close r).bind (fun (nm, r) => (reNameIdx ns nm).map (fun g => (.bref g, r, ns)))
+      match reGroupName close r with
+      | some (nm, r) => if ns.count nm == 1 then (reNameIdx ns nm).map (fun g => (.bref g, r, ns)) else none
+      | none => match reNumber 10 3 r 0 0 with
+        | (g, _, c :: r) => if c == close && 0 < g && !named then some (.bref g, r, ns) else none
+        | _ => none
     match cs with
     | [] => none
+    | '(' :: '?' :: '>' :: r => (inner r).map (fun (a, r, ns) => (.atomic a, r, ns))
     | '(' :: '?' :: ':' :: r => (inner r).map (fun (a, r, ns) => (.group none a, r, ns))
     | '(' :: '?' :: '=' :: r => (inner r).map (fun (a, r, ns) => (.ahead false a, r, ns))
     | '(' :: '?' :: '!' :: r => (inner r).map (fun (a, r, ns) => (.ahead true a, r, ns))
@@ -364,11 +575,27 @@ def reAtom (named ext : Bool) : Nat → List Char → List String → Option (Re
       -- `\1`〜`\9`（後ろに数字が続かないもの）。名前つきの組のある正規表現では読まない。組の数より大きい番号は reParse が断る
       else if '1' ≤ d && d ≤ '9' then
         if named || (r.head?.map reIsDigit).getD false then none else some (.bref (d.toNat - '0'.toNat), r, ns)
+      -- `\R` は改行の並び、`\X` は書記素（ASCII の文字だけなら `\r\n` か1文字。`ReProg.okOn`）
+      else if d == 'R' then
+        some (.atomic (.alt [.cat [.ch '\r', .ch '\n'], .cls false [.range '\n' '\r', .ch (Char.ofNat 0x85), .range (Char.ofNat 0x2028) (Char.ofNat 0x2029)]]), r, ns)
+      else if d == 'X' then
+        some (.atomic (.alt [.cat [.ch '\r', .ch '\n'], .opt none (some true) .any]), r, ns)
       else match reClassEsc d with
         | some it => some (.cls false [it], r, ns)
-        | none => (reCharEsc d).map (fun e => (.ch e, r, ns))
+        | none => match reProp (d :: r) with
+          -- `/\P{Upper}/i` は、大文字・小文字を同じに見てから否定する（文字クラスの中の `[\P{Upper}]` は否定してから）
+          | some (.ctype t b, r) => some (.cls (!b) [.ctype t true], r, ns)
+          | some (it, r) => some (.cls false [it], r, ns)
+          | none => match reNumEsc (d :: r) with
+            -- `\u{61 62}` の2つ目から先は、`\x62` か文字そのものに書き直して続きから読む（CRuby の `unescape_unicode_list`）。
+            -- 後ろの繰り返しは最後の文字だけに付く
+            | some (e :: es, r) => some (.ch e, es.flatMap (fun c =>
+                if c.toNat < 128 then ['\\', 'x', Nat.digitChar (c.toNat / 16), Nat.digitChar (c.toNat % 16)] else [c]) ++ r, ns)
+            | some ([], _) => none
+            | none => (reCharEsc d).map (fun e => (.ch e, r, ns))
     | c :: r =>
-      if c == '*' ∨ c == '+' ∨ c == '?' ∨ c == '{' ∨ c == '}' ∨ c == ']' ∨ c == ')' ∨ c == '\\' then none
+      if c == '*' ∨ c == '+' ∨ c == '?' ∨ c == ')' ∨ c == '\\' then none
+      else if c == '{' ∧ !reBraceLit r then none
       else some (.ch c, r, ns)
 end
 
@@ -376,7 +603,7 @@ mutual
 /-- 木の中の後方参照の番号の最大（なければ 0）。 -/
 def ReNode.maxBref : ReNode → Nat
   | .bref g => g
-  | .group _ a | .ahead _ a | .behind _ _ a | .rep a _ _ _ | .opt _ _ a => a.maxBref
+  | .group _ a | .ahead _ a | .behind _ _ a | .rep a _ _ _ | .opt _ _ a | .atomic a => a.maxBref
   | .cat as | .alt as => reMaxBrefs as
   | _ => 0
 termination_by structural n => n
@@ -387,16 +614,98 @@ def reMaxBrefs : List ReNode → Nat
 termination_by structural as => as
 end
 
+mutual
+/-- 木の中の組の番号。 -/
+def ReNode.groups : ReNode → List Nat
+  | .group (some g) a => g :: a.groups
+  | .group none a | .ahead _ a | .behind _ _ a | .rep a _ _ _ | .opt _ _ a | .atomic a => a.groups
+  | .cat as | .alt as => reGroupsAll as
+  | _ => []
+termination_by structural n => n
+
+def reGroupsAll : List ReNode → List Nat
+  | [] => []
+  | a :: as => a.groups ++ reGroupsAll as
+termination_by structural as => as
+end
+
+mutual
+/-- `i` を付けて照合する部分があるか（`(?i)`）。 -/
+def ReNode.optI : ReNode → Bool
+  | .opt ic _ a => ic == some true || a.optI
+  | .group _ a | .ahead _ a | .behind _ _ a | .rep a _ _ _ | .atomic a => a.optI
+  | .cat as | .alt as => reOptIs as
+  | _ => false
+termination_by structural n => n
+
+def reOptIs : List ReNode → Bool
+  | [] => false
+  | a :: as => a.optI || reOptIs as
+termination_by structural as => as
+end
+
+/-- 項目に、大文字・小文字の写しに出てくる ASCII でない文字が入りうるか（`i` で照合できないもの）。 -/
+def ReItem.cased : ReItem → Bool
+  | .ch c => reCasedIn c.toNat c.toNat
+  | .range a b => reCasedIn a.toNat b.toNat
+  | .or a b | .and a b => a.cased || b.cased
+  | .not a => a.cased
+  | _ => false
+
+mutual
+/-- 木に、大文字・小文字の写しに出てくる ASCII でない文字が入りうるか。 -/
+def ReNode.cased : ReNode → Bool
+  | .ch c => reCasedIn c.toNat c.toNat
+  | .cls _ its => its.any ReItem.cased
+  | .group _ a | .ahead _ a | .behind _ _ a | .rep a _ _ _ | .opt _ _ a | .atomic a => a.cased
+  | .cat as | .alt as => reCaseds as
+  | _ => false
+termination_by structural n => n
+
+def reCaseds : List ReNode → Bool
+  | [] => false
+  | a :: as => a.cased || reCaseds as
+termination_by structural as => as
+end
+
+/-- `i` を付けたとき、ASCII でない大文字と小文字で答えが変わりうるものか（`[[:upper:]]`・`[[:lower:]]` と、`\p{Lu}` など `\p{…}` だけで書ける種類）。 -/
+def ReItem.caseKind : ReItem → Bool
+  | .ctype t _ => match t with
+    | .upper | .lower | .prop _ => true
+    | _ => false
+  | .or a b | .and a b => a.caseKind || b.caseKind
+  | .not a => a.caseKind
+  | _ => false
+
+mutual
+/-- 木の中に、`i` を付けたとき ASCII でない大文字・小文字の組を見るもの（`ReItem.caseKind` と後方参照）があるか。 -/
+def ReNode.caseKind : ReNode → Bool
+  | .cls _ its => its.any ReItem.caseKind
+  | .bref _ => true
+  | .group _ a | .ahead _ a | .behind _ _ a | .rep a _ _ _ | .opt _ _ a | .atomic a => a.caseKind
+  | .cat as | .alt as => reCaseKinds as
+  | _ => false
+termination_by structural n => n
+
+def reCaseKinds : List ReNode → Bool
+  | [] => false
+  | a :: as => a.caseKind || reCaseKinds as
+termination_by structural as => as
+end
+
+/-- `i` で照合すると ASCII の文字と組になる、ASCII でない文字（`ſ` と `s`、`K`（U+212A）と `k`、`ß` と `ss` など）と、
+トルコ語の `ı`・`İ`。 -/
+def reFoldsToAscii (n : Nat) : Bool :=
+  [0xDF, 0x130, 0x131, 0x149, 0x17F, 0x1F0, 0x1E9E, 0x212A].contains n || (0x1E96 ≤ n && n ≤ 0x1E9A) || (0xFB00 ≤ n && n ≤ 0xFB06)
+
 /-- 正規表現の中身を読む。返すのは木と組の名前の並び（名前つきの組がなければ、組の数だけの `""`）。
-名前つきの組があれば、名前のない `(...)` を組にしないで読み直す。印字できる ASCII（空白から `~` まで）でない文字を含むものと、
-読めない書き方と、組の数より大きい番号の後方参照は none。`ext` は `x` オプション。 -/
+名前つきの組があれば、名前のない `(...)` を組にしないで読み直す。読めない書き方と、組の数より大きい番号の後方参照は none。`ext` は `x` オプション。 -/
 def reParse (src : String) (ext : Bool := false) : Option (ReNode × List String) :=
   let cs := src.toList
   let go (named : Bool) := match reAlt named ext (4 * cs.length + 8) cs [] with
     | some (n, [], ns) => if n.maxBref ≤ ns.length then some (n, ns) else none
     | _ => none
-  if !cs.all (fun c => 32 ≤ c.toNat && c.toNat < 127) then none
-  else match go false with
+  match go false with
     | some (n, ns) => if ns.any (· != "") then go true else some (n, ns)
     | none => none
 
@@ -418,13 +727,33 @@ structure ReCtx where
   icase : Bool
   multi : Bool
 
-/-- 位置 i の前後が単語の境目か。 -/
+/-- 位置 i の前後が単語の境目か。`\w` と違って、ASCII でない文字も単語の文字になる（Onigmo の Ruby の構文）。 -/
 def reAtWordB (s : List Char) (i : Nat) : Bool :=
   let before := match i with
     | 0 => false
-    | j + 1 => (s[j]?.map reIsWord).getD false
-  let after := (s[i]?.map reIsWord).getD false
+    | j + 1 => (s[j]?.map (reCtypeHit .word)).getD false
+  let after := (s[i]?.map (reCtypeHit .word)).getD false
   before != after
+
+/-- 繰り返しの1回が空に当たったとき（Onigmo の `NULL_CHECK_END_MEMST`）。`old`・`new` はその回の前と後の組、`gs` は中の組。 -/
+inductive ReNull where
+  /-- 繰り返しを終えて、続きに進む -/
+  | stop : ReNull
+  /-- もう1回くり返す -/
+  | again : ReNull
+  /-- その回を当たらなかったことにする -/
+  | fail : ReNull
+  deriving Repr, DecidableEq
+
+/-- 中の組がその回で変わったかで決める。前に当たっていなかった組か、前は空でなく当たった組が変わっていれば、もう1回。前は別の位置で
+空に当たっていた組が変わっていれば、その回は当たらない。 -/
+def reNullCheck (gs : List Nat) (old new : ReCaps) : ReNull :=
+  let changed := gs.filter (fun g => old[g]? != new[g]?)
+  if changed.any (fun g => match old[g]?.getD none with
+    | none => true
+    | some (b, e) => b != e) then .again
+  else if changed.isEmpty then .stop
+  else .fail
 
 /-- 木 n を位置 i から照合し、当たったら続き k に終わりの位置と組を渡す（後戻りは k が fail を返したとき）。 -/
 def reM (cx : ReCtx) : Nat → ReNode → Nat → ReCaps → (Nat → ReCaps → MRes) → MRes
@@ -483,14 +812,29 @@ def reM (cx : ReCtx) : Nat → ReNode → Nat → ReCaps → (Nat → ReCaps →
       | _ => .fail
     -- 中に書くオプションは a の中だけ（続き k は外のオプションのまま）
     | .opt ic ml a => reM { cx with icase := ic.getD cx.icase, multi := ml.getD cx.multi } fuel a i caps k
+    -- 中が当たったら、続きが当たらなくても中には戻らない
+    | .atomic a =>
+      match reM cx fuel a i caps (fun j c => .ok j c) with
+      | .ok j c => k j c
+      | r => r
     | .rep a m mx g =>
       match m with
-      | m + 1 => reM cx fuel a i caps (fun j c => reM cx fuel (.rep a m (mx.map (· - 1)) g) j c k)
+      -- 上限のない繰り返しの必須の回が空に当たり、`reNullCheck` が `fail` なら、Onigmo は中の大きさで振る舞いを変えるので決めない
+      | m + 1 => reM cx fuel a i caps (fun j c =>
+          if j == i && mx.isNone && reNullCheck a.groups caps c == .fail then .stuck
+          else reM cx fuel (.rep a m (mx.map (· - 1)) g) j c k)
       | 0 =>
         if mx == some 0 then k i caps
         else
           let more := fun (_ : Unit) =>
-            reM cx fuel a i caps (fun j c => if j == i then .stuck else reM cx fuel (.rep a 0 (mx.map (· - 1)) g) j c k)
+            reM cx fuel a i caps (fun j c =>
+              if j == i then
+                if mx.isSome then .stuck
+                else match reNullCheck a.groups caps c with
+                  | .stop => k j c
+                  | .again => reM cx fuel (.rep a 0 mx g) j c k
+                  | .fail => .fail
+              else reM cx fuel (.rep a 0 (mx.map (· - 1)) g) j c k)
           if g then
             match more () with
             | .fail => k i caps
@@ -502,7 +846,7 @@ def reM (cx : ReCtx) : Nat → ReNode → Nat → ReCaps → (Nat → ReCaps →
 
 /-- 木の大きさ（繰り返しの回数の上限を掛けたもの）。fuel を決めるのに使う。 -/
 def ReNode.weight : ReNode → Nat
-  | .group _ a | .ahead _ a | .behind _ _ a | .opt _ _ a => a.weight + 1
+  | .group _ a | .ahead _ a | .behind _ _ a | .opt _ _ a | .atomic a => a.weight + 1
   | .cat as => (as.map ReNode.weight).sum + 1
   | .alt as => (as.map ReNode.weight).sum + 1
   | .rep a m mx _ => (a.weight + 1) * (max m (mx.getD 0) + 2)
@@ -531,7 +875,7 @@ def reSearch (n : ReNode) (ng : Nat) (cx : ReCtx) (start : Nat) : Option (Option
 /-! ## 正規表現のオブジェクトと、それを使う String のメソッド -/
 
 /-- オプションの数（`Regexp::IGNORECASE` = 1、`EXTENDED` = 2、`MULTILINE` = 4 の和）。 -/
-def reOptsOk (o : Int) : Bool := 0 ≤ o && o < 8
+def reOptsOk (o : Int) : Bool := (0 ≤ o && o < 8) || (16 ≤ o && o < 24)
 
 /-- オプションの数 o に b（1・2・4）が入っているか。 -/
 def reOptHas (o : Int) (b : Nat) : Bool := reOptsOk o && (o.toNat / b) % 2 == 1
@@ -543,13 +887,35 @@ structure ReProg where
   icase : Bool
   multi : Bool
   names : List String := []
+  /-- `i` で照合する部分があるか -/
+  foldsCase : Bool := false
+  /-- 対象が ASCII の文字だけのときだけ照合できるか（`\X`） -/
+  asciiOnly : Bool := false
+  /-- `ReNode.caseKind` -/
+  caseKind : Bool := false
+
+/-- 対象の文字の並び s で照合できるか。`i` で照合する部分があれば、中身に出てくる文字は ASCII のものか大文字・小文字のないもの
+（`reCompile`）なので、s の文字は `reFoldsToAscii` でなければよい。大文字と小文字で答えが変わりうるもの（`ReNode.caseKind`）が
+あれば、大文字・小文字のない文字だけ。 -/
+def ReProg.okOn (p : ReProg) (s : List Char) : Bool :=
+  s.all (·.toNat < 128) ||
+    (!p.asciiOnly && !(p.foldsCase && s.any (fun c =>
+      reFoldsToAscii c.toNat || (p.caseKind && reCasedIn c.toNat c.toNat))))
+
+/-- 中身に `\X` があるか（`\` の後ろの1文字ずつ見る）。 -/
+def reHasX : List Char → Bool
+  | '\\' :: c :: r => c == 'X' || reHasX r
+  | _ :: r => reHasX r
+  | [] => false
 
 /-- 中身とオプションから読む。 -/
 def reCompile (src : String) (o : Int) : Option ReProg :=
   if !reOptsOk o then none
-  else (reParse src (reOptHas o 2)).map (fun (n, ns) =>
-    { node := n, ng := ns.length, icase := reOptHas o 1, multi := reOptHas o 4,
-      names := if ns.any (· != "") then ns else [] })
+  else (reParse src (reOptHas o 2)).bind (fun (n, ns) =>
+    let folds := reOptHas o 1 || n.optI
+    if folds && n.cased then none
+    else some { node := n, ng := ns.length, icase := reOptHas o 1, multi := reOptHas o 4, names := if ns.any (· != "") then ns else [],
+                foldsCase := folds, asciiOnly := reHasX src.toList, caseKind := n.caseKind })
 
 /-- 文字の並び s の位置 start から探す（`none` は決めない、`some none` は当たらない）。 -/
 def ReProg.exec (p : ReProg) (s : List Char) (start : Nat) : Option (Option ReCaps) :=
@@ -560,6 +926,12 @@ def capStr (s : List Char) (caps : ReCaps) (g : Nat) : Option (List Char) :=
   match caps[g]? with
   | some (some (b, e)) => some ((s.drop b).take (e - b))
   | _ => none
+
+/-- 名前 nm の組の番号（1から）。同じ名前の組がいくつもあれば、当たったうちの最後の組、どれも当たっていなければ最後の組
+（CRuby の `onig_name_to_backref_number`）。ない名前は none。 -/
+def reNameCap (names : List String) (caps : ReCaps) (nm : String) : Option Nat :=
+  let gs := (names.zipIdx.filter (·.1 == nm)).map (·.2 + 1)
+  ((gs.filter (fun g => (caps[g]?.getD none).isSome)).getLast?).orElse (fun _ => gs.getLast?)
 
 /-- 全体の始まりと終わり。 -/
 def capWhole (caps : ReCaps) : Nat × Nat := (caps[0]?.getD none).getD (0, 0)
@@ -598,7 +970,7 @@ def reSubst (names : List String) (s : List Char) (caps : ReCaps) : List Char �
         let nm := r2.takeWhile (· != '>')
         match _h : r2.drop nm.length with
         | '>' :: r3 =>
-          match reNameIdx names (String.ofList nm) with
+          match reNameCap names caps (String.ofList nm) with
           | some g => (reSubst names s caps r3).map (fun t => (capStr s caps g).getD [] ++ t)
           | none => .error (reNameErr (String.ofList nm))
         | _ => .error ("RuntimeError", "invalid group name reference format")
