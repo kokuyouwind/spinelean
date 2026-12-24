@@ -215,6 +215,8 @@ module SourceRewrite
     def unbound(n, f)
       r = n.receiver
       return unless r.is_a?(Prism::ConstantReadNode)
+      # `o.f` と書くので、このファイルが同じ名前のメソッドを定義していれば、そちらへ届きうる
+      return if CORE_NAMES.include?(r.name) && !@classes.key?(r.name) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == f }
       return "#{builtin(f)}(nil).unbind_from(->(o) { o.is_a?(#{r.name}) ? #{builtin(f)}(o) : raise(TypeError, \"bind argument must be an instance of #{r.name}\") })" if CORE_NAMES.include?(r.name) && !@classes.key?(r.name)
 
       k = @classes[r.name] && ancestors(r.name).find { |c| @classes[c][1].key?(f) } or return

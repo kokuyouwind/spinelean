@@ -47,7 +47,7 @@ o.zork        __sr_lacks(o, "kroz")
 - 足した NoMethodError は、名前・受け手・引数を持たない。例外から `name` などを読みうるファイルには `LacksPass` を使わない
 - 例外のクラスを開き直すもの、例外のクラスが自分で `receiver` などを定義するもの、`method_missing` から引数を変えて `super` を呼ぶもの
 - クラスの `name`・`to_s`・`inspect` を定義し直すもの（message の中の書き方が変わる）と、`inspect` が変数を書き換えるもの
-- 組み込みのクラスにメソッドを足すライブラリを `require` するもの、`BasicObject` のあるもの
+- 組み込みのクラスにメソッドを足すライブラリを `require` するもの
 
 「どのクラスにもない名前」には、`Process::Status` のようにクラスの中のクラスが持つ名前も入れない。この名前は `respond_names.rb` の `INNER` にあり、
 `tables-check` が固定した CRuby と比べる。
@@ -71,6 +71,6 @@ CRuby と一致するものが 122 本から 191 本に増えた。一致しな�
 
 - 凍結したオブジェクトの変数への代入の FrozenError は、`inspect` を定義していても意味論が対象外で止まる（`Eval.lean`）
 - クラスの値・`Rational`・`Time` など、組み込みの値にないメソッドの呼び出し
-- 受け手を渡して作る例外、`e.receiver` が `BasicObject.new` の値になるもの
+- 受け手を渡して作る例外
 - 凍結した配列に、Hash だけが持つ `update` をブロックつきで呼ぶと、意味論は NoMethodError でなく FrozenError にする（前からある誤り。
   `harness/ast.rb` が名前だけを見て凍結を調べる）。`error_fields_check.rb` はこの形を作らない

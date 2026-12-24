@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_namespaces"
 
 module SourceRewrite
   # `class B < BasicObject`（docs/decisions/2026-12-24-core-bases.md）。親を Object にして、Object にあって BasicObject にないメソッドの
@@ -39,7 +40,7 @@ module SourceRewrite
       @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) }
       @nodes.each { |n| symbol(n) if n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) }
       # 見張りがクラスの定義より前に呼ばれうるときは、クラスも先に作る
-      prepend_definitions { "#{@blanks.select { early? }.map { |k, c| "class #{k}#{" < #{up_name(c)}" if @blanks.key?(up_name(c))}; #{added(c)}; end; " }.join}#{@guards.values.join("; ")};" } unless @guards.empty?
+      prepend_definitions { "#{@blanks.select { front? }.map { |k, c| "class #{k}#{" < #{up_name(c)}" if @blanks.key?(up_name(c))}; #{added(c)}; end; " }.join}#{@guards.values.join("; ")};" } unless @guards.empty? && !front?
     rescue GiveUp
       @edits.clear
     end
@@ -97,6 +98,8 @@ module SourceRewrite
     # B の値かを、上のクラスやモジュールで見る所
     def root?(n)
       return false unless (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && %i[Object Kernel BasicObject].include?(n.name)
+      # 前の段が足した関数（ObjectPass の、クラスの名前を戻すものなど）
+      return false if enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX)
 
       up = @parent[n]
       !(up.is_a?(Prism::ClassNode) && up.superclass.equal?(n)) && !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name == :new && n.name != :BasicObject)
@@ -108,11 +111,19 @@ module SourceRewrite
       root = !@blanks.key?(up_name(c))
       at = c.constant_path.location.end_offset
       @edits[c] = lambda do
+        # 先に作ってあり、中身もない。2度開くと、後の段がメソッドの一覧を作れない
+        next "" if front? && c.body.nil?
+
         up = root ? "" : " < #{up_name(c)}"
         body = c.body ? render(c.superclass.location.end_offset, c.location.end_offset, [c.body]) : render(c.superclass.location.end_offset, c.location.end_offset, [])
-        "#{@src.byteslice(c.location.start_offset, at - c.location.start_offset)}#{up}; #{"#{added(c)};" if @guards.empty? || !early?}".b + body.b
+        "#{@src.byteslice(c.location.start_offset, at - c.location.start_offset)}#{up}; #{"#{added(c)};" unless front?}".b + body.b
       end
       members(c).grep(Prism::DefNode).each { |d| inside(c, d) }
+    end
+
+    # クラスを先に作るか。ErrorFieldsPass が足した関数は、控える変数を作る文より後で B を見る
+    def front?
+      early? && !@guards.empty? || @nodes.any? { |n| n.is_a?(Prism::GlobalVariableWriteNode) && n.name.start_with?("$#{PREFIX}") && n.location.start_offset < @blanks.values.map { |c| c.location.start_offset }.max }
     end
 
     # 最後の B の定義より前に、メソッドを呼びうる文があるか
@@ -172,6 +183,8 @@ module SourceRewrite
 
     # レシーバのある呼び出し
     def call(n)
+      # ErrorFieldsPass が足した関数は、受け手がこのクラスの値かを先に調べる
+      return if enclosing(n, Prism::DefNode)&.name&.start_with?("#{PREFIX}error_")
       return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::ClassNode)&.then { @blanks.key?(_1.name) }
       return unless OBJECT.include?(n.name) || @tops.include?(n.name) || Object.private_method_defined?(n.name)
       return if constant?(n.receiver) || named_class?(n.receiver)
@@ -219,5 +232,49 @@ module SourceRewrite
       up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
       raise GiveUp if (up.is_a?(Prism::BlockArgumentNode) || (up.is_a?(Prism::CallNode) && %i[send __send__ public_send method].include?(up.name))) && (OBJECT.include?(n.unescaped.to_sym) || @tops.include?(n.unescaped.to_sym))
     end
+  end
+
+  # `BasicObject.new`（docs/decisions/2026-12-25-basic-object-new.md）。名前だけのクラスのオブジェクトにする。残りは BlankSlatePass が書き換える。
+  #
+  #   BasicObject.new                 class Basic__sr_new < BasicObject; end; Basic__sr_new.new
+  #   e.message                       e.message.gsub("Basic__sr_new", "BasicObject")
+  #
+  class BlankNewPass < Pass
+    include Prelude
+    include ShownNames
+
+    # ObjectPass が名前を戻す "Object__sr_new" を含まない名前にする
+    NAME = "Basic#{PREFIX}new"
+
+    private
+
+    def plan
+      return if @nodes.none? { |n| basic_new?(n) } || @src.match?(/^__END__$/n)
+      # 同じ名前のクラスを開き直しているか、代入している
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ConstantWriteNode)) && n.name == :BasicObject }
+
+      @nodes.each { |n| @edits[n] = -> { "#{NAME}.new" } if basic_new?(n) }
+      names
+      prepend_definitions { "class #{NAME} < BasicObject; end;" }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    def basic_new?(n)
+      n.is_a?(Prism::CallNode) && n.name == :new && n.arguments.nil? && n.block.nil? && !n.safe_navigation? &&
+        (n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) && n.receiver.parent.nil?) && n.receiver.name == :BasicObject
+    end
+
+    # 足したクラスの名前が見えるのは、例外の message だけ。値にクラスや名前を尋ねると、NoMethodError になる
+    def class_value?(_) = false
+    def show_call(n, own) = n.name == :class ? nil : super
+    def name_call(n, own) = n.name == :message || rescue_variable?(n.receiver) || last_error?(n.receiver) ? super : nil
+    def last_error?(n) = n.is_a?(Prism::GlobalVariableReadNode) && n.name == :$!
+
+    def show_p(n)
+      super if descendants(n).any? { |x| rescue_variable?(x) || last_error?(x) }
+    end
+
+    def back = ".gsub(\"#{NAME}\", \"BasicObject\")"
   end
 end

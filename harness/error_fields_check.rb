@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # 例外の `receiver`・`args`・`key` と、受け手が持たないメソッドの呼び出しの書き換えの、ランダムな差分テスト
-# （docs/decisions/2026-12-25-error-fields.md）。
+# （docs/decisions/2026-12-25-error-fields.md）。`e.name` と `BasicObject.new` の値も混ぜる（docs/decisions/2026-12-25-basic-object-new.md）。
 #
 #   $CRUBY harness/error_fields_check.rb [--seed N] [--count N] [--jobs N]
 #
@@ -18,19 +18,22 @@ class ErrorFieldsCase
 
   def source
     @mixin = chance(0.3)
+    @named = chance(0.5)
+    @blank = chance(0.4)
     <<~RUBY
       #{"module Notes\n  def #{pick(NAMES)}(*a) = [:note, a]\nend" if @mixin}
       #{klass("A", nil)}
       #{klass("B", "A")}
       #{klass("C", nil)}
-      def show(v) = v.is_a?(A) || v.is_a?(C) || v.instance_of?(Object) ? v.class : v
+      #{"$blank = BasicObject.new" if @blank}
+      def show(v) = #{"v.equal?($blank) ? :blank : " if @blank}v.is_a?(A) || v.is_a?(C)#{" || v.instance_of?(Object)" unless @blank} ? v.class : v
       def tell(e)
         [e.class, (show(e.receiver) rescue $!.message)]
       end
       def try
         p yield
       rescue NoMethodError => e
-        p [:none, e.message, show(e.receiver), e.args]
+        p [:none, #{"e.name, " if @named}e.message, show(e.receiver), e.args]
       rescue KeyError => e
         p [:key, e.message, e.receiver, e.key]
       rescue FrozenError => e
@@ -56,7 +59,7 @@ class ErrorFieldsCase
     "class #{name}#{" < #{up}" if up}\n  #{"include Notes\n  " if @mixin && chance(0.4)}#{body.join("\n  ")}\nend"
   end
 
-  def value = chance(0.5) ? pick(CORE) : pick(%w[A.new B.new C.new Object.new])
+  def value = @blank && chance(0.3) ? "$blank" : chance(0.5) ? pick(CORE) : pick(["A.new", "B.new", "C.new", @blank ? "BasicObject.new" : "Object.new"])
 
   def arg = pick(["1", "nil", ":a", "[3]", "\"s\"", "xs.size", "xs[1].class", "xs.first(1).size"])
 
@@ -68,7 +71,7 @@ class ErrorFieldsCase
 
   def action
     o = "xs[#{@rng.rand(5)}]"
-    pick([
+    act = pick([
            "xs.each { |x| try { #{call("x")} } }",
            "xs.each { |x| try { deep(x, #{arg}) } }",
            "begin\n  #{call(o)}\nrescue => e\n  p tell(e)\nend",
@@ -76,11 +79,13 @@ class ErrorFieldsCase
            "begin\n  begin\n    #{call(o)}\n  rescue NoMethodError => e\n    raise e\n  end\nrescue => f\n  p tell(f)\nend",
            "begin\n  begin\n    #{call(o)}\n  rescue NoMethodError\n    raise\n  end\nrescue => f\n  p tell(f)\nend",
            "z = begin; #{call(o)}; rescue => e; e; end\np tell(z) if z.is_a?(NoMethodError) || z.is_a?(KeyError)",
-           "begin\n  xs.size\n  raise NoMethodError, \"undefined method 'size' for an instance of Array\"\nrescue => e\n  p((e.receiver rescue $!.message))\nend",
+           # message を自分で書いた例外があるファイルの `e.name` は読まない
+           @named ? "p xs.size" : "begin\n  xs.size\n  raise NoMethodError, \"undefined method 'size' for an instance of Array\"\nrescue => e\n  p((e.receiver rescue $!.message))\nend",
            "begin\n  1 + 1\n  p [1, nil].#{pick(["sum", "map(&:succ)", "each { |v| v + 1 }", "inject { |a, b| b + a }"])}\nrescue NoMethodError => e\n  p [e.message, e.receiver]\nrescue TypeError\n  p :type\nend",
            "p((#{call(o)} rescue $!.class))",
            "h = { a: [1].freeze }\nbegin\n  h[:a].size\n  h[:a] #{pick(["<< 1", "+= [2]"])}\n  h[:a][0] += 1\nrescue FrozenError => e\n  p e.receiver, e.receiver.equal?(h[:a])\nend"
          ])
+    @named ? act.gsub(/p tell\(([ef])\)/, 'p((\1.name if \1.is_a?(NameError)), tell(\1))') : act
   end
 end
 

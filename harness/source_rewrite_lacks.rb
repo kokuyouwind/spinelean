@@ -43,12 +43,14 @@ module SourceRewrite
     # 例外から、受け手・名前・引数を読みうるか（ErrorFieldsPass が書き換えて残ったもの）
     def detail?(n)
       return false unless n.is_a?(Prism::CallNode) && %i[receiver args key private_call? name].include?(n.name) && arguments(n).empty? && n.block.nil? && n.receiver
+      return false if enclosing(n, Prism::DefNode)&.name&.start_with?("#{PREFIX}error_")
       return true if n.receiver.is_a?(Prism::GlobalVariableReadNode) && n.receiver.name == :$! || rescue_variable?(n.receiver)
 
       !method_names.include?(n.name) && (n.name != :name || !n.receiver.is_a?(Prism::ConstantReadNode) && !(n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class))
     end
 
-    def within_list(ks) = "[#{ks.map { |k| k.to_s.inspect }.join(", ")}].include?(v.class.to_s)"
+    # （`include?` と書くと、クラスの上のモジュールを見る呼び出しと取り違える段がある）
+    def within_list(ks) = "[#{ks.map { |k| k.to_s.inspect }.join(", ")}].index(v.class.to_s)"
 
     # 固定した CRuby の組み込みのクラスにも、このファイルにもない名前か
     def unknown?(n)
@@ -114,6 +116,8 @@ module SourceRewrite
         when Prism::BlockNode
           c = @parent[up]
           return false if c.is_a?(Prism::CallNode) && c.receiver.nil? && tops.any? { |d| d.is_a?(Prism::DefNode) && d.name == c.name && descendants(d).any? { |b| b.is_a?(Prism::BeginNode) && rescues?(b) } }
+        # どこで呼ばれるかわからない。このファイルには rescue がある
+        when Prism::LambdaNode then return false
         when Prism::ClassNode, Prism::ModuleNode then return true
         when Prism::DefNode then return !caught_defs.include?(up)
         end
@@ -170,7 +174,7 @@ module SourceRewrite
         read_file
         # 例外のオブジェクトの、message などのほかの呼び出しは調べない
         ks = spaces.keys.select { |k| spaces[k][0].is_a?(Prism::ClassNode) && !CORE_NAMES.include?(k) && (ups(k) & CORE_ERRORS).empty? }
-        raise GiveUp if spaces.keys.any? { |k| CORE_NAMES.include?(k) && %i[Object Kernel].include?(k) }
+        raise GiveUp if spaces.keys.any? { |k| CORE_NAMES.include?(k) && %i[Object Kernel Enumerable Comparable Struct Data].include?(k) }
 
         ks.concat(@nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && record?(n.value) && top_write?(n) }.map(&:name).uniq)
         ks << :Object if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Object }
