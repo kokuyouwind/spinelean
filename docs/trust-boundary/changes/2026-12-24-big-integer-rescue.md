@@ -32,4 +32,7 @@
 
 - `harness/source_rewrite_dispatch.rb` の `DefaultProcPass`: `default_proc=` と、`default`・`default_proc` の読み出しの代わりに入れる定義。
   `default_proc=` のある文面は、そのままで読めても書き換える。`helper-check` と `source-rewrite-check` が、書き換えの前と後を CRuby で比べる
+- `harness/source_rewrite_fill.rb`・`harness/ast.rb`（PR #527 のレビューで見つかった誤りの修正）: include したモジュールが `deconstruct_keys`・`deconstruct` を定義する
+  Struct・Data に、組み込みと同じ定義を足して隠していた。いまは足さない。NUL を含む文字列の `Rational()` は対象外で止まる。
+  同一性を比べるプログラムで `K = C.new` の `initialize` が `K` を読む形は読まない
 - わかっている誤りを `docs/trust-boundary.md` に足した: int64 に収まらない添字は、CRuby と Spinel では RangeError、意味論では nil

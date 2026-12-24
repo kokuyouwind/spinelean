@@ -803,7 +803,11 @@ module SpinelAst
     @member_names = @class_nodes.values.flat_map { class_member_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) }
     inits = @class_nodes.transform_values { |k| class_body(k).grep(Prism::DefNode).find { |d| d.name == :initialize && d.receiver.nil? } }
     writers = @class_nodes.keys.select { |c| writes_ivars?(c) }
-    needs = object_identity?(root) ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c]) { |n| self_or_proc?(n) }.empty? }
+    identity = object_identity?(root)
+    if identity && (c = inits.keys.find { |k| inits[k] && made_constant?(root, k, inits[k]) })
+      raise Unsupported, "K = #{c}.new whose initialize reads K, in a program that compares object identity"
+    end
+    needs = identity ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c]) { |n| self_or_proc?(n) }.empty? }
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
     needs |= inits.keys.select { |c| inits[c] && !contains_super?(inits[c]) && !(ancestors_of(c) & writers).empty? }
     needs - writers

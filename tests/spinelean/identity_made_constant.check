@@ -1,0 +1,3 @@
+spinelean: tests/spinelean/identity_made_constant.rb は spinelean の Ruby の外です（1 か所）
+  K = C.new whose initialize reads K, in a program that compares object identity
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください

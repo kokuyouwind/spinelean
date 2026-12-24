@@ -19,8 +19,9 @@ module SourceRewrite
       # 分母が 0 で始まるもの（後ろに余分な文字があっても ZeroDivisionError になりうる）は決めない
       fill_rational_text: ["s", <<~RUBY, []],
         t = s.strip
-        if t.match?(/\\A[-+]?#{NUMBER}(?:\\/#{NUMBER})?\\z/) then t.to_r
-        elsif t.match?(/\\.(?!\\d)|\\/[.0]/) || s.include?("\\0") || !s.ascii_only? then __sr_out_of_model("Rational() of a String that the harness does not decide")
+        if s.include?("\\0") then __sr_out_of_model("Rational() of a String that contains a null character")
+        elsif t.match?(/\\A[-+]?#{NUMBER}(?:\\/#{NUMBER})?\\z/) then t.to_r
+        elsif t.match?(/\\.(?!\\d)|\\/[.0]/) || !s.ascii_only? then __sr_out_of_model("Rational() of a String that the harness does not decide")
         else raise(ArgumentError, "invalid value for convert(): \#{s.inspect}")
         end
       RUBY
@@ -83,6 +84,8 @@ module SourceRewrite
       return unless n.receiver.nil? && %i[Rational Complex].include?(n.name) && n.block.nil? && !heredocs_in?(n)
       return if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == n.name || %i[to_r to_c ===].include?(d.name)) }
 
+      return if symbols?([n.name])
+
       as = n.arguments&.arguments || []
       return unless [1, 2].include?(as.size) && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
       # 数のリテラルは、そのままで意味論の値になる
@@ -100,7 +103,9 @@ module SourceRewrite
 
       as = (made.arguments&.arguments || []).reject { |a| a.is_a?(Prism::KeywordHashNode) }
       return unless as.any? && as.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A[a-z_]\w*\z/) }
-      return if made.block.is_a?(Prism::BlockArgumentNode) || own_method?(n.name)
+      return if made.block.is_a?(Prism::BlockArgumentNode) || symbols?(%i[deconstruct deconstruct_keys])
+      # 足した定義は、中身をメンバーの名前のメソッドで読む
+      return if own_method?([n.name], %i[deconstruct deconstruct_keys]) || own_method?(descendants(n.name), as.map { _1.unescaped.to_sym })
 
       @used |= [:fill_class_name]
       code = deconstruct_keys(as.map(&:unescaped), made.receiver.name)
@@ -110,9 +115,28 @@ module SourceRewrite
       end
     end
 
-    def own_method?(name)
-      @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[deconstruct deconstruct_keys].include?(d.name) && ((c = owner_class(d)).nil? ? !enclosing(d, Prism::BlockNode).nil? : c.name == name) }
+    # classes のクラスか、それに取り込まれるかもしれないモジュール・ブロックが、names のメソッドを定義するか
+    def own_method?(classes, names)
+      @nodes.any? do |d|
+        next false unless d.is_a?(Prism::DefNode) && names.include?(d.name)
+
+        (c = owner_class(d)).nil? ? !(enclosing(d, Prism::BlockNode) || enclosing(d, Prism::ModuleNode)).nil? : classes.include?(c.name)
+      end
     end
+
+    # name と、このファイルで name を継承するクラスの名前
+    def descendants(name)
+      out = [name]
+      loop do
+        more = @nodes.grep(Prism::ClassNode).select { |k| k.superclass.is_a?(Prism::ConstantReadNode) && out.include?(k.superclass.name) }.map(&:name) - out
+        return out if more.empty?
+
+        out += more
+      end
+    end
+
+    # names を Symbol で書いているか（`alias`・`alias_method`・`define_method` で定義しうる）
+    def symbols?(names) = @nodes.any? { |s| s.is_a?(Prism::SymbolNode) && names.include?(s.unescaped.to_sym) }
 
     # ノード n の中の at のすぐ後ろに文面を挟む
     def after(n, at, code, params: nil)
