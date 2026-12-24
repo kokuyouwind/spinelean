@@ -117,6 +117,8 @@ module SourceRewrite
 
     def on_base?(n, base) = n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name == base
 
+    def on_base_value?(v, base) = v.is_a?(Prism::LocalVariableReadNode) && v.name == base
+
     def readable?(n)
       case n.name
       when :extend, :include, :prepend then arguments(n).all? { |a| a.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(a.name) }
@@ -143,7 +145,11 @@ module SourceRewrite
         next unless c.is_a?(Prism::ClassNode) && c.superclass
 
         up = constant_name(c.superclass) || raise(GiveUp)
-        next unless names.include?(resolved(up, c))
+        unless names.include?(resolved(up, c))
+          raise GiveUp unless known_class?(resolved(up, c))
+
+          next
+        end
         raise GiveUp unless still_body?(c) && c.location.start_offset > k.location.start_offset
 
         names << name
@@ -155,6 +161,16 @@ module SourceRewrite
       # フックの def より前に継承したもの
       out.each { |c| raise GiveUp if c.location.start_offset > k.location.start_offset && c.location.start_offset < k.location.end_offset }
       out
+    end
+
+    # 名前から、K でも K の下のクラスでもないとわかるか。`AliasP = P` のような定数は、K かもしれない
+    def known_class?(name)
+      return true if @nodes.any? { |c| c.is_a?(Prism::ClassNode) && full(c) == name }
+
+      writes = @nodes.select { |w| w.is_a?(Prism::ConstantWriteNode) && w.name.to_s == name.split("::").last }
+      return Object.const_defined?(name) if writes.empty?
+
+      writes.all? { |w| w.value.is_a?(Prism::CallNode) && %i[new define].include?(w.value.name) && w.value.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(w.value.receiver.name) }
     end
 
     # `include M`・`K.include(M)`
@@ -256,6 +272,8 @@ module SourceRewrite
         when Prism::SuperNode, Prism::ForwardingSuperNode
           next if enclosing(n, Prism::DefNode) != d && !enclosing(n, Prism::DefNode).equal?(d)
           raise GiveUp unless stmts.include?(n)
+          # 渡すものが base と違うと、例外になるか、引数の式が動く
+          raise GiveUp if n.is_a?(Prism::SuperNode) && !(arguments(n).size == 1 && on_base_value?(arguments(n)[0], base) && n.block.nil?)
 
           supers += 1
           @edits[n] = -> { FEATURES.include?(d.name) ? "#{HOOKS[d.name]} #{arguments(s).last.slice}" : "nil" }

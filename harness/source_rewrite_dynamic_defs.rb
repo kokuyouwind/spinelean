@@ -82,7 +82,7 @@ module SourceRewrite
       return false unless c.is_a?(Prism::CallNode) && %i[class_eval module_eval].include?(c.name) && c.receiver.is_a?(Prism::ConstantReadNode) && c.block.is_a?(Prism::BlockNode)
 
       b = c.block
-      b.parameters.nil? && b.locals.empty? && c.arguments.nil? && !c.safe_navigation? && b.body.is_a?(Prism::StatementsNode) && b.body.body.all? { |s| s.is_a?(Prism::DefNode) || constant?(s) && !s.is_a?(Prism::SelfNode) } &&
+      b.parameters.nil? && b.locals.empty? && c.arguments.nil? && !c.safe_navigation? && b.body.is_a?(Prism::StatementsNode) && b.body.body.all? { |s| s.is_a?(Prism::DefNode) || constant?(s) && descendants(s).none?(Prism::SelfNode) } &&
         b.body.body.any?(Prism::DefNode) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name } && same_scope?(b, c.receiver.name)
     end
 
@@ -155,6 +155,8 @@ module SourceRewrite
     # 種類の違う `class C` は TypeError になる。message には前の定義の場所が入るので、見せないところだけ
     def mismatch(c, path)
       raise GiveUp if code.match?(/\b(?:cause|full_message)\b|\$!|\$ERROR_INFO/n)
+      # 上のクラスの式は、種類を調べる前に動く
+      raise GiveUp if c.is_a?(Prism::ClassNode) && c.superclass && !(c.superclass.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.superclass.name))
 
       r = c
       r = @parent[r] until r.nil? || r.is_a?(Prism::RescueModifierNode) || r.is_a?(Prism::DefNode) || r.is_a?(Prism::BeginNode) && r.rescue_clause

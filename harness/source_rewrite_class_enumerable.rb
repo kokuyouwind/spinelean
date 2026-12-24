@@ -16,6 +16,8 @@ module SourceRewrite
     include MethodTable
 
     NAMES = (Enumerable.instance_methods - Object.instance_methods).freeze
+    # ブロックをつけると、受け手（クラス）を返すもの
+    SELVES = %i[each_entry each_with_index reverse_each each_slice each_cons].freeze
     # クラスの並びや、メソッドの一覧を見せるもの
     HIDDEN = /\b(?:ancestors|singleton_class|included_modules|singleton_methods|methods|respond_to\?|method|public_send|send|__send__|instance_eval|instance_exec|superclass|refine|binding|eval)(?!\w)/n
 
@@ -64,12 +66,17 @@ module SourceRewrite
         up = @parent[u]
         raise GiveUp unless up.is_a?(Prism::CallNode) && up.receiver.equal?(u) && !up.safe_navigation?
 
-        if %i[is_a? kind_of?].include?(up.name) && arguments(up)[0]&.slice == "Enumerable" then @edits[up] = -> { "true" }; nil
-        else names.include?(up.name) ? up : nil
+        if %i[is_a? kind_of?].include?(up.name) && arguments(up)[0]&.slice == "Enumerable"
+          raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == up.name }
+
+          @edits[up] = -> { "true" }
+          nil
+        elsif names.include?(up.name) then up
         end
       end
       # クラスの関数の中の、受け手のない呼び出し
       bare = own.flat_map { |d| descendants(d).select { |n| n.is_a?(Prism::CallNode) && names.include?(n.name) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) } }
+      raise GiveUp if (calls + bare).any? { |n| SELVES.include?(n.name) && n.block && !unused?(n) }
       # 継承したクラスから呼ぶと、self は継承したクラス
       raise GiveUp if bare.any? && @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice == k.to_s }
       raise GiveUp if own.any? { |d| descendants(d).any? { |n| n.is_a?(Prism::SelfNode) && !n.equal?(d.receiver) && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) } }
@@ -82,6 +89,12 @@ module SourceRewrite
       @edits[last] = -> { inner(last) + "; class #{name}; include Enumerable; def each; #{k}.each { |#{PREFIX}x| yield #{PREFIX}x }; self; end; end".b }
     end
 
+    # 値を使わない文か
+    def unused?(n)
+      up = @parent[n]
+      up.is_a?(Prism::StatementsNode) && (!up.body.last.equal?(n) || @parent[up].is_a?(Prism::ProgramNode))
+    end
+
     # each が、いつも1つの値を渡すか
     def one_value?(d)
       return false if d.parameters || descendants(d).any? { |n| n.is_a?(Prism::CallNode) && %i[to_enum enum_for].include?(n.name) }
@@ -91,7 +104,7 @@ module SourceRewrite
 
     # このファイルのモジュールを extend して入る名前。Enumerable より先でも後でも、どちらが先に見つかるかは書いた順で決まる
     def mixed(bodies)
-      list = bodies.select { |s| s.is_a?(Prism::CallNode) && s.name == :extend && s.receiver.nil? }.flat_map { |s| arguments(s) }
+      list = bodies.select { |s| s.is_a?(Prism::CallNode) && s.name == :extend && (s.receiver.nil? || s.receiver.is_a?(Prism::SelfNode)) }.flat_map { |s| arguments(s) }
       at = list.index { |a| a.slice.delete_prefix("::") == "Enumerable" }
       list.each_with_index.flat_map do |a, i|
         next [] if i == at

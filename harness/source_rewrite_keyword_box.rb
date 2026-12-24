@@ -35,11 +35,13 @@ module SourceRewrite
 
     private
 
+    def direct_method?(a) = a.is_a?(Prism::LocalVariableWriteNode) && a.name == :"#{PREFIX}own"
+
     def plan
       defs = @nodes.grep(Prism::DefNode)
       return if defs.none? { keywords?(_1) } || helpers_redefined? || code.match?(SEEN)
       # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
-      return if code.match?(SHAPE) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method instance_method public_method].include?(n.name) && !n.arguments&.arguments&.first.is_a?(Prism::LocalVariableWriteNode) }
+      return if code.match?(SHAPE) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method instance_method public_method].include?(n.name) && !direct_method?(n.arguments&.arguments&.first) }
 
       @names = defs.select { keywords?(_1) }.map(&:name).uniq
       aliases

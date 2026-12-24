@@ -119,16 +119,20 @@ module SourceRewrite
     end
 
     def lambda_text(n, d, call)
-      call == :self ? proc_text("#{"self." if n.receiver}#{d.name}") : "#{PREFIX}method_#{name_of(d)}(#{text(n.receiver)})"
+      call == :self ? proc_text("#{"self." if n.receiver}#{d.name}") : "#{maker_name(d)}(#{text(n.receiver)})"
     end
 
-    def name_of(d) = d.name.to_s.sub("?", "_p").sub("!", "_b")
+    # `f?` と `f_p` のように似た名前のメソッドがあっても、重ならない名前
+    def maker_name(d)
+      kind = { "?" => "asking_", "!" => "bang_" }.fetch(d.name[-1], "")
+      "#{PREFIX}#{kind}method_#{d.name.to_s.delete("?!")}"
+    end
 
     def proc_text(head)
       a, k, b = "#{PREFIX}a", "#{PREFIX}k", "#{PREFIX}b"
       "->(*#{a}, **#{k}, &#{b}) { #{head}(*#{a}, **#{k}, &#{b}) }"
     end
 
-    def maker(d) = "def #{PREFIX}method_#{name_of(d)}(o); #{proc_text("o.#{d.name}")}; end;"
+    def maker(d) = "def #{maker_name(d)}(o); #{proc_text("o.#{d.name}")}; end;"
   end
 end
