@@ -86,6 +86,12 @@ module SourceRewrite
       [name] + @classes.select { |_, k| k[0].superclass.is_a?(Prism::ConstantReadNode) && k[0].superclass.name == name }.keys.flat_map { |c| family_of(c) }
     end
 
+    # 継承をたどった先の、このファイルにないクラス（なければ nil）
+    def root_of(name)
+      name = @classes[name][0].superclass&.then { |u| u.is_a?(Prism::ConstantReadNode) ? u.name : :"" } while @classes.key?(name)
+      name
+    end
+
     # 引数の文面を2度書くので、中にもう1つあると長くなる
     def nested?(n) = descendants(n).any? { |x| !x.equal?(n) && x.is_a?(Prism::CallNode) && x.name == :new && !fixed?(x.receiver) }
 
@@ -114,6 +120,9 @@ module SourceRewrite
       BUILT.each { |c, make| arms << "#{k} == #{c} ? #{c == :Array && n.arguments.nil? ? "[]" : "#{make}#{args}#{" #{block}" unless c == :String}"} : " if seen?(c) && !own_class(n) && (c == :Array || c == :String || n.arguments.nil?) }
       # initialize のないクラスは、ブロックを使わない
       plain = known(@classes.keys, n) - @family
+      # Array と Hash を継承したクラスは、組み込みの initialize がブロックを使う
+      plain, builtin = plain.partition { |c| !%i[Array Hash].include?(root_of(c)) }
+      builtin.each { |c| arms << "#{k} == #{c} ? #{c}.new#{args} #{block} : " }
       arms << "#{plain.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{k}.new#{args} : " unless plain.empty?
       "(#{k} = (#{recv}); #{arms.join}#{PREFIX}out_of_model(\"new with a block on another class value\"))"
     end

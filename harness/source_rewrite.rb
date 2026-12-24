@@ -55,6 +55,15 @@ module SourceRewrite
     out == utf8 ? source : out
   end
 
+  # Struct をふつうのクラスに書き換えてから、ほかの書き換えをする（harness/source_rewrite_struct_bases.rb）。Struct がなければ source のまま
+  def structs(source)
+    utf8 = source.dup.force_encoding(Encoding::UTF_8)
+    return source unless source.b.include?("Struct")
+    return source if apply(source, [StructBasePass]) == source
+
+    rewrite(utf8, [StructBasePass, *PASSES])
+  end
+
   # 開き直すクラスに、前と違う上のクラスを書いているか。Ruby はそこで TypeError になるので、クラスを1つにまとめる書き換えをどれもしない
   def superclass_mismatch?(node, path = [], ups = {})
     if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
@@ -409,10 +418,21 @@ module SourceRewrite
         next false if n.receiver.nil? && @parent[@parent[n]].is_a?(Prism::ProgramNode)
 
         c = owner_class(n)
+        next false if c.nil? && class_block?(@parent[@parent[n]])
+
         if c.nil? then !n.receiver.is_a?(Prism::SelfNode) && (enclosing(n, Prism::ModuleNode).nil? || code.match?(/\brefine\b|\w\.(?:prepend|include)\b|\bclass (?:#{CORE_NAMES.join("|")})\b/n))
         else CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && %i[Array Hash].include?(c.superclass.name))
         end
       end
+    end
+
+    # `Class.new(C) do … end` のブロックか。C は、組み込みのクラスでないか、書かない
+    def class_block?(b)
+      c = @parent[b]
+      return false unless b.is_a?(Prism::BlockNode) && c.is_a?(Prism::CallNode) && c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :Class
+
+      up = c.arguments&.arguments&.first
+      up.nil? || (up.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(up.name))
     end
 
     # `*x` の x.to_a が組み込みのものだと言えないか
@@ -1359,6 +1379,7 @@ require_relative "source_rewrite_send"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_streams"
+require_relative "source_rewrite_struct_bases"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
 require_relative "source_rewrite_thread_effects"

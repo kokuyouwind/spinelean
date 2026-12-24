@@ -351,12 +351,12 @@ module SpinelAst
   def read_first(source, path)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
-    rewritten = nil
+    rewritten = classed = nil
     first = nil
     [false, true].each do |own_eq|
-      %i[fill none all].each do |how|
-        rewrite = how == :all
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) } }[how].call
+      %i[fill none all structs].each do |how|
+        rewrite = how == :all || how == :structs
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, structs: -> { classed ||= SourceRewrite.structs(source) } }[how].call
         next if how != :none && text == source
 
         @read_own_eq = own_eq
@@ -370,9 +370,9 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || rewrite || own_eq
+        first = e if first.nil? || (rewrite && how != :structs) || own_eq
       end
-      break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
+      break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
     raise first
   ensure

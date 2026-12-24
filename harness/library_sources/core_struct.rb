@@ -1,0 +1,129 @@
+# `Struct` の代わりに、Struct のクラスの親に使うクラス（docs/decisions/2026-12-25-struct-classes.md）。メンバーの値は、
+# StructBasePass（harness/source_rewrite_struct_bases.rb）がクラスごとに作る `__sr_get`・`__sr_put` が、インスタンス変数に読み書きする。
+# 使うメソッドだけをファイルの先頭に入れる。1行に1つの文だけを書く。
+class Struct__sr_base
+  include Enumerable
+  def __sr_names = []
+  def __sr_labels = []
+  def __sr_slot(k) = nil
+  def __sr_all = []
+  def __sr_get(i) = i
+  def __sr_put(i, v) = v
+  def __sr_fill(v) = v
+  def __sr_keyed = nil
+  def __sr_fill_keys(v, k)
+    raise ArgumentError, "wrong number of arguments (given #{v.size}, expected 0)" unless v.empty?
+    bad = k.keys.reject { |x| __sr_names.include?(x) }
+    raise ArgumentError, "unknown keywords: #{bad.join(", ")}" unless bad.empty?
+    __sr_fill(__sr_names.map { |x| k[x] })
+  end
+  def initialize(*v)
+    raise ArgumentError, "struct size differs" if v.size > __sr_names.size
+    __sr_fill(v)
+  end
+  def __sr_index(i)
+    if i.is_a?(Symbol) || i.is_a?(String)
+      k = __sr_slot(i.to_sym)
+      raise NameError, "no member '#{i}' in struct" if k.nil?
+      return k
+    end
+    i = i.to_i if i.is_a?(Float)
+    __sr_out_of_model("a member of a Struct by a value that is not a number or a name") unless i.is_a?(Integer)
+    n = __sr_names.size
+    raise IndexError, "offset #{i} too large for struct(size:#{n})" if i >= n
+    raise IndexError, "offset #{i} too small for struct(size:#{n})" if i < -n
+    i < 0 ? i + n : i
+  end
+  def [](i) = __sr_get(__sr_index(i))
+  def []=(i, v)
+    __sr_put(__sr_index(i), v)
+  end
+  def __sr_ref(i) = __sr_get(__sr_index(i))
+  def __sr_set(i, v) = __sr_put(__sr_index(i), v)
+  def members = __sr_names
+  def values = __sr_all
+  def deconstruct = __sr_all
+  def size = __sr_names.size
+  def length = __sr_names.size
+  def each
+    __sr_out_of_model("each without a block on a Struct") unless block_given?
+    i = 0
+    while i < __sr_names.size
+      yield __sr_get(i)
+      i += 1
+    end
+    self
+  end
+  def each_pair
+    __sr_out_of_model("each_pair without a block on a Struct") unless block_given?
+    i = 0
+    while i < __sr_names.size
+      yield [__sr_names[i], __sr_get(i)]
+      i += 1
+    end
+    self
+  end
+  def to_h
+    h = {}
+    i = 0
+    while i < __sr_names.size
+      if block_given?
+        r = yield(__sr_names[i], __sr_get(i))
+        raise TypeError, "wrong element type #{r.class} (expected array)" unless r.is_a?(Array)
+        raise ArgumentError, "element has wrong array length (expected 2, was #{r.size})" if r.size != 2
+        h[r[0]] = r[1]
+      else
+        h[__sr_names[i]] = __sr_get(i)
+      end
+      i += 1
+    end
+    h
+  end
+  def deconstruct_keys(ks)
+    h = {}
+    return __sr_names.zip(__sr_all).to_h if ks.nil?
+    raise TypeError, "wrong argument type #{ks.class} (expected Array or nil)" unless ks.is_a?(Array)
+    return h if ks.size > __sr_names.size
+    ks.each do |k|
+      at = k.is_a?(Symbol) ? __sr_slot(k) : nil
+      return h if at.nil?
+      h[k] = __sr_get(at)
+    end
+    h
+  end
+  def values_at(*is)
+    is.map do |i|
+      __sr_out_of_model("values_at of a Struct with a Range") unless i.is_a?(Integer)
+      __sr_get(__sr_index(i))
+    end
+  end
+  def dig(k, *ks)
+    n = __sr_names.size
+    v = k.is_a?(Integer) && (k >= n || k < -n) ? nil : __sr_get(__sr_index(k))
+    return v if ks.empty? || v.nil?
+    __sr_out_of_model("dig of a Struct with more than three keys") if ks.size > 2
+    ks.size == 1 ? v.dig(ks[0]) : v.dig(ks[0], ks[1])
+  end
+  def ==(o)
+    return true if self.equal?(o)
+    o.class == self.class && __sr_all == o.__sr_all
+  end
+  def eql?(o)
+    return true if self.equal?(o)
+    o.class == self.class && __sr_all.eql?(o.__sr_all)
+  end
+  def hash = __sr_all.hash
+  def inspect = __sr_inspect
+  def to_s = __sr_inspect
+  def __sr_title = "#<struct #{self.class.to_s} "
+  def __sr_inspect
+    s = __sr_title
+    i = 0
+    while i < __sr_names.size
+      s += ", " if i > 0
+      s += __sr_labels[i] + "=" + __sr_get(i).inspect
+      i += 1
+    end
+    s + ">"
+  end
+end
