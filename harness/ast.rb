@@ -395,7 +395,7 @@ module SpinelAst
 
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
-  def reserved_member?(prog) = prog.any? { |c| c[:t] == "class" && c[:members].any? { RESERVED_MEMBERS.include?(_1[:name]) } }
+  def reserved_member?(prog, names = RESERVED_MEMBERS) = prog.any? { |c| c[:t] == "class" && c[:members].any? { names.include?(_1[:name]) } }
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
   def top_lines(source, path = "(source)")
@@ -493,8 +493,8 @@ module SpinelAst
 
     @rewritten = true
     out = read_program(rewritten, path)
-    # 書き換えても使えない名前が残ったものは、読めないのと同じ
-    reserved_member?(out) ? nil : [rewritten, out]
+    # 書き換えても、意味論が受け付けない名前（Eval.lean の reservedMethodNames）が残ったものは、読めないのと同じ
+    reserved_member?(out, RESERVED_MEMBERS - %w[hash eql? inspect]) ? nil : [rewritten, out]
   rescue Unsupported
     return nil if @read_own_eq || !rewritten.include?(SourceRewrite::RangeValuePass::NAME)
 
