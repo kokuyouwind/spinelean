@@ -2,9 +2,10 @@
 
 # `Fiber.new { … Fiber.yield … }` の書き換えのランダムな差分テスト（docs/decisions/2026-12-24-fiber.md）。
 #
-#   $CRUBY harness/fiber_check.rb [--seed N] [--count N]
+#   $CRUBY harness/fiber_check.rb [--seed N] [--count N] [--control]
 #
 # 本体の文（くり返し・分岐・begin・代入・式の中の Fiber.yield）を入れ子に組み合わせたプログラムを作り、resume を、終わるまで（多くても 40 回）呼ぶ。
+# `--control` は、transfer・Fiber#raise・kill・storage と、メソッドの中の Fiber.yield を混ぜたプログラム（docs/decisions/2026-12-25-fiber-control.md）。
 # CRuby と意味論（CRuby モード）の出力を比べる。Spinel はこの形の多くをコンパイルしないので、
 # Spinel との比べは tests/programs/fiber*.rb で行う。
 
@@ -13,12 +14,14 @@ require_relative "runners"
 
 seed = 1
 count = 240
+control = false
 args = ARGV.dup
 until args.empty?
   case args.shift
   when "--seed" then seed = Integer(args.shift)
   when "--count" then count = Integer(args.shift)
-  else abort "usage: harness/fiber_check.rb [--seed N] [--count N]"
+  when "--control" then control = true
+  else abort "usage: harness/fiber_check.rb [--seed N] [--count N] [--control]"
   end
 end
 
@@ -141,8 +144,100 @@ class FiberProgram
   def pick(xs) = xs[@rng.rand(xs.size)]
 end
 
+# いくつかの Fiber が、互いに移り合ったり、外から例外を起こされたりするプログラム
+class ControlProgram
+  HEAD = <<~RUBY
+    class Tag < StandardError; end
+    def note(x)
+      print "<", x.inspect, ">"
+      x
+    end
+    def relay(x)
+      y = Fiber.yield([:relay, x])
+      z = y if x == 1
+      note([y, z])
+    end
+    def pass(x)
+      Fiber.yield(x)
+      y = x if x.is_a?(Integer)
+      y
+    end
+    def twice(a, b)
+      relay(a)
+      relay(b).inspect
+    end
+  RUBY
+
+  def initialize(rng)
+    @rng = rng
+    @n = 0
+  end
+
+  def source
+    <<~RUBY
+      #{HEAD}
+      $root = Fiber.current
+      #{pick(["", "Fiber[:a] = 2"])}
+      #{Array.new(3) { |i| "$f#{i} = Fiber.new#{pick(["", "", "(storage: { a: 7 })", "(storage: nil)", "(blocking: true)"])} do |a, *b|\nnote([:in, #{i}, a, b])\n#{statements(2)}\n[:end, #{i}, Fiber.current.equal?($f#{i})]\nend" }.join("\n")}
+      #{Array.new(8 + @rng.rand(8)) { "begin\np(#{drive})\nrescue FiberError, Tag, IOError, TypeError, RuntimeError => e\np e.class, e.message\nend" }.join("\n")}
+      p [$f0, $f1, $f2].map(&:alive?), Fiber[:a], Fiber[:b], Fiber.current.equal?($root), Fiber.current.alive?
+    RUBY
+  end
+
+  private
+
+  def fiber = pick(%w[$f0 $f1 $f2])
+  def error = pick(["Tag", "Tag, \"t\"", "IOError", "\"plain\"", "ArgumentError.new(\"arg\")", "", "3"])
+  def values = pick(["", "1", ":v", "1, 2", "[3, 4]", "*[5, 6]", "nil"])
+
+  def drive
+    case @rng.rand(14)
+    when 0..5 then "#{fiber}.resume(#{values})"
+    when 6..8 then "#{fiber}.transfer(#{values})"
+    when 9, 10 then "#{fiber}.raise(#{error})"
+    when 11 then "#{pick(["", "$x = "])}#{fiber}.kill.class"
+    when 12 then pick(["Fiber[:a] = #{@rng.rand(9)}", "Fiber[:b] ||= 4", "Fiber.current.storage", "Fiber.yield(1)", "$root.resume", "$root.transfer(8)", "$root.raise(Tag)"])
+    else "[#{fiber}.alive?, #{fiber}.blocking?, Fiber.blocking?]"
+    end
+  end
+
+  def statements(depth) = Array.new(1 + @rng.rand(3)) { statement(depth) }.join("\n")
+
+  def statement(depth)
+    return simple if depth.zero? || @rng.rand < 0.45
+
+    i = "i#{@n += 1}"
+    inner = -> { statements(depth - 1) }
+    case @rng.rand(5)
+    when 0 then "begin\n#{inner[]}\nrescue #{pick(["Tag", "FiberError, IOError", "StandardError", "Exception"])} => e\nnote([e.class, e.message])\n#{inner[]}\n#{pick(["", "raise"])}\nend"
+    when 1 then "begin\n#{inner[]}\nensure\nnote(:ensure#{@n})\nend"
+    when 2 then "2.times do |#{i}|\n#{inner[]}\nnote(#{i})\n#{pick(["", "next if #{i} == 0", "break if #{i} == 0"])}\nend"
+    when 3 then "if #{pick(["a", "a.nil?", "b.empty?"])}\n#{inner[]}\nend"
+    else "note(Fiber.new { note(Fiber[:a]); Fiber[:b] = 9; #{pick(["", "note($f0.resume)", "note($f1.transfer)"])}; Fiber.yield(:deep); 5 }.resume)"
+    end
+  end
+
+  def simple
+    case @rng.rand(15)
+    when 13, 14 then "note(#{fiber}.resume(#{values}))"
+    when 0..2 then "note(Fiber.yield(#{values}))"
+    when 3, 4 then "note($root.transfer(#{values}))"
+    when 5, 6 then "note(#{fiber}.transfer(#{values}))"
+    when 7 then "note(#{fiber}.resume(#{values}))"
+    when 8 then pick(["relay(#{@rng.rand(3)})", "note(pass(pass(#{@rng.rand(3)})))"])
+    when 9 then "note(twice(1, #{@rng.rand(3)}))"
+    when 10 then "Fiber[:#{pick(%w[a b])}] = #{pick(["a", "nil", "[1]"])}"
+    when 11 then "note([Fiber[:a], Fiber[:b], Fiber.blocking?, Fiber.current.storage])"
+    else pick(["raise Tag, \"own\"", "#{fiber}.raise(#{error})", "note(#{fiber}.alive?)"])
+    end
+  end
+
+  def pick(xs) = xs[@rng.rand(xs.size)]
+end
+
 rng = Random.new(seed)
-sources = Array.new(count) { FiberProgram.new(rng).source }
+kind = control ? ControlProgram : FiberProgram
+sources = Array.new(count) { kind.new(rng).source }
 build = File.join(ROOT, "build", "fiber_check")
 FileUtils.mkdir_p(build)
 jobs = [Etc.nprocessors, 4].min
@@ -153,7 +248,7 @@ pipes = Array.new(jobs) do |j|
     out = sources.each_with_index.filter_map do |s, i|
       next unless i % jobs == j
 
-      path = File.join(build, "#{seed}_#{i}.rb")
+      path = File.join(build, "#{"control_" if control}#{seed}_#{i}.rb")
       File.write(path, s)
       begin
         json = JSON.generate(SpinelAst.program(s, path), max_nesting: 0)
@@ -176,8 +271,8 @@ pipes = Array.new(jobs) do |j|
 end
 results = pipes.flat_map { |pid, r| Marshal.load(r.read).tap { Process.wait(pid) } }.sort_by(&:first)
 if (i, _, why = results.find { _1[1] == :bad })
-  puts sources[i].delete_prefix(FiberProgram::HEAD), why
-  abort "fiber-check: #{i} 本目で違う出力になりました（--seed #{seed}）"
+  puts sources[i].delete_prefix(kind::HEAD), why
+  abort "fiber-check: #{i} 本目で違う出力になりました（--seed #{seed}#{" --control" if control}）"
 end
 n = results.map { _1[1] }.tally
 abort "fiber-check: 最後まで比べられたものがありません" unless n[:same]

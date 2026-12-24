@@ -341,6 +341,7 @@ block-value-check: $(LEAN_DEP)
 .PHONY: fiber-check
 fiber-check: $(LEAN_DEP)
 	$(CRUBY) harness/fiber_check.rb --seed 1 --count 240
+	$(CRUBY) harness/fiber_check.rb --seed 1 --count 100 --control
 
 # Thread の書き換えの条件（どの順に切り替わっても結果が同じ）のランダムな検査。切り替わりを乱数で差し込んで何度も動かす（docs/decisions/2026-12-24-thread.md）
 .PHONY: thread-check
