@@ -57,7 +57,7 @@ module Probe
   PAIR = [1, 3, 7, 11, 15, 21, 25, 30].freeze
   # 呼ぶと、この実測が壊れるか終わらないもの
   SKIP = %i[instance_eval instance_exec class_eval class_exec module_eval module_exec define_singleton_method singleton_method extend display send __send__ public_send
-            instance_variable_set remove_instance_variable cycle method public_method singleton_class define_method undef_method remove_method alias_method
+            instance_variable_set remove_instance_variable method public_method singleton_class define_method undef_method remove_method alias_method
             remove_class_variable class_variable_set const_set remove_const attr attr_accessor attr_reader attr_writer include prepend refine public private
             module_function protected private_class_method public_class_method private_constant deprecate_constant autoload set_temporary_name
             unicode_normalize! crypt freeze pry].freeze
