@@ -273,6 +273,7 @@ tests/programs/int_times.rb IntTimes
 tests/programs/ip4_addr.rb Ip4Addr
 tests/programs/ip6_addr.rb Ip6Addr
 tests/programs/keyword_price.rb KeywordPrice output-by-spec
+tests/programs/last_match_writers.rb LastMatchWriters
 tests/programs/level_names.rb LevelNames
 tests/programs/light_fib.rb LightFib
 tests/programs/linked_list.rb LinkedList
@@ -294,6 +295,7 @@ tests/programs/nil_cell.rb NilCell
 tests/programs/object_introspect.rb ObjectIntrospect
 tests/programs/observable.rb Observable heartbeats=400000
 tests/programs/open_class.rb OpenClass
+tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/paren_seq_value.rb ParenSeqValue
