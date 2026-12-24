@@ -20,12 +20,18 @@ module SourceRewrite
     NAME = "Time__sr_v"
     SOURCE = File.join(__dir__, "library_sources", "time.rb")
     MAKERS = { at: :at, utc: :utc, gm: :utc, local: :local, mktime: :local, new: :make }.freeze
+    # 組み込みの Time を受け取る変換。代わりのクラスは to_f などを持っていても、数としては受け取られない
+    CONVERSIONS = { Float: :to_float, Array: :number, Integer: :number }.freeze
+    FORMATS = %i[format sprintf printf].freeze
     # `require "time"` が足すクラスメソッドと、インスタンスのメソッド
     PARSERS = { iso8601: :schema, xmlschema: :schema, parse: :find }.freeze
     MAIL = %i[httpdate rfc2822 rfc822].freeze
     # 組み込みの Time が持たないメソッド
     NEW = (%i[strftime localtime getlocal deconstruct_keys respond_to?] + MAIL).freeze
     ASKS = %i[is_a? kind_of? instance_of? == !=].freeze
+    # Time を返さないとわかる名前
+    FIXED_VALUES = %i[to_i to_f to_r to_s to_a size length count usec nsec subsec abs].freeze
+    LOCAL_VALUES = %i[year month mon day mday hour min sec wday yday utc_offset gmt_offset strftime inspect].freeze
     HIDDEN = /\b(?:Marshal|_dump|_load|ObjectSpace|Ractor|instance_variables|instance_variable_get|instance_variable_set|instance_eval|instance_exec|method_defined\?|instance_methods?|methods|method_missing|ancestors|refine|to_date|to_datetime|to_time|mtime|atime|birthtime|newer\?|older\?)\b/n
     # 中身を見られうるので、いつも入れるメソッド
     ALWAYS = %i[initialize inspect to_s <=> hash eql?].freeze
@@ -68,8 +74,10 @@ module SourceRewrite
       @reopened = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.slice == "Time" }
       return unless wanted?(times)
 
+      @helpers = []
       check(times)
       times.each { |n| maker?(n) ? maker(@parent[n]) : class_test(n) }
+      convert
       @reopened.each { |c| @edits[c.constant_path] = -> { NAME } }
       @library.each { |n| @edits[n] = -> { "nil" } }
       hide_name
@@ -156,6 +164,51 @@ module SourceRewrite
 
     # --- 書き換え ---
 
+    # `Float(t)` は組み込みの Time と同じ値にし、`Integer(t)`・`Array(t)`・`"%d" % t`（CRuby と Spinel で違う）は対象外で止める。
+    # `Rational(t)` は FillPass の関数が止める
+    def convert
+      @nodes.grep(Prism::CallNode).each do |c|
+        as = c.arguments&.arguments.to_a
+        if c.receiver.nil? && CONVERSIONS.key?(c.name) && as.any? && !plain?(as[0])
+          raise GiveUp if as[0].is_a?(Prism::SplatNode)
+
+          f = CONVERSIONS[c.name]
+          @helpers << f
+          @edits[c] = f == :number || as.size > 1 ? guarded(c) : -> { "Time__sr.#{f}(#{text(as[0])})" }
+        elsif c.receiver.nil? ? FORMATS.include?(c.name) : c.name == :% && !names_only?(c.receiver)
+          as = as[0].elements if c.name == :% && as[0].is_a?(Prism::ArrayNode)
+          as.reject { |a| plain?(a) }.each { |a| guard(a) }
+        end
+      end
+    end
+
+    # 引数がどれも、Time なら対象外で止まる呼び出し
+    def guarded(c)
+      c.arguments.arguments.reject { |a| plain?(a) || a.is_a?(Prism::KeywordHashNode) }.each { |a| guard(a) }
+      -> { inner(c) }
+    end
+
+    def guard(a)
+      raise GiveUp if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a)
+      return if a.is_a?(Prism::KeywordHashNode)
+
+      @helpers << :number
+      before = @edits[a]
+      @edits[a] = -> { "Time__sr.number(".b + (before ? instance_exec(&before) : inner(a)).b + ")".b }
+    end
+
+    # Time にならないことが文面からわかる式か
+    def plain?(a)
+      case a
+      when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then true
+      when Prism::CallNode then a.receiver && (FIXED_VALUES.include?(a.name) || LOCAL_VALUES.include?(a.name))
+      else false
+      end
+    end
+
+    # 数を受け取る指定のない書式か（`"%s"` と `"%p"` だけなら、Time を渡せる）
+    def names_only?(r) = r.is_a?(Prism::StringNode) && r.unescaped.b.gsub("%%", "").scan(/%[-+ 0#\d.*]*(?:<\w+>|\{\w+\})?[-+ 0#\d.*]*(.)/n).all? { |(x)| "sp".include?(x) }
+
     # `is_a?(Time)`・`when Time` は代わりのクラスに聞く。`x.class == Time` は、x.class が Time を返すようにする
     def class_test(n)
       up = @parent[n]
@@ -233,6 +286,8 @@ module SourceRewrite
     def closure(lib)
       queue = lib[:Time__sr_v].keys.select { |m| mentioned.include?(m) || ALWAYS.include?(m) }.reject { MAIL.include?(_1) && @library.empty? }.map { [:Time__sr_v, _1] }
       queue += @edits.keys.grep(Prism::CallNode).flat_map { |c| helpers_of(c) }.map { [:Time__sr, _1] }
+      queue += @helpers.uniq.map { [:Time__sr, _1] }
+      queue << [:Time__sr_v, :to_f] if @helpers.include?(:to_float)
       seen = {}
       while (k = queue.shift)
         next if seen[k]

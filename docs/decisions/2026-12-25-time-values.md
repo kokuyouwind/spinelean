@@ -47,6 +47,7 @@ Time__sr.make([2024, 2, 29, 0, 0, 0, "+09:00"], nil).strftime("%F")
 | `strftime("%Y%")` の例外 | `invalid format: %Y%` | `invalid format` |
 | `strftime("%1d")`（もとの桁より狭い幅） | `5` | `05` |
 | `Time.new(2024, "Feb", 11, 0, 0, 0, in: 3600)` | 2月 | ArgumentError |
+| `Integer(t)`・`Array(t)`・`"%d" % t` | `t.to_i`・`t.to_a`・秒の整数 | TypeError・`[t]`・TypeError |
 | `Time.new("99999-01-01 00:00:00Z")` | 読む | ArgumentError |
 
 3つ目から5つ目は CRuby の側の不自然な動きで、`Time.new` に UTC か負の時差を渡したときだけ起こる。ほかに、±2^62 秒より遠い時刻、

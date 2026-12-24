@@ -543,6 +543,11 @@ module Time__sr
     b = build(a)
     Time__sr_v.new(b[0] - (o == :utc ? 0 : o), b[1], b[2], o, nil)
   end
+  def self.to_float(x) = x.is_a?(Time__sr_v) ? x.to_f : Float(x)
+  def self.number(x)
+    __sr_out_of_model("a Time where a number is expected") if x.is_a?(Time__sr_v) || (x.is_a?(Array) && x.any? { |y| y.is_a?(Time__sr_v) })
+    x
+  end
   def self.schema(s) = read(s, s.match(/\A(\d\d\d\d)-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.(\d+))?(Z|[-+]([01]\d|2[0-3]):?[0-5]\d)\z/))
   def self.find(s) = read(s, s.match(/\A(\d\d\d\d)-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)(\.(\d+))? ?(Z|UTC|[-+]([01]\d|2[0-3]):?[0-5]\d)\z/))
 end
