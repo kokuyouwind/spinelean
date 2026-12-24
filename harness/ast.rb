@@ -3470,6 +3470,9 @@ module SpinelAst
 
   # トップレベルで定義するクラス・モジュール name の参照 node が、定義より前に動くかもしれないか
   def late_class?(name, node)
+    # 組み込みのクラスを開き直す文より前でも、クラスはある
+    return false if SourceRewrite::CORE_NAMES.include?(name.to_sym)
+
     @top_stmts.any? { |s| defines_class?(s, name) } && !class_defined_at?(name, node)
   end
 
@@ -3479,9 +3482,9 @@ module SpinelAst
   def late_const(name, node)
     pos = node.location.start_offset
     scope = find_nodes(@program_root) do |n|
-      [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].any? { n.is_a?(_1) } && n.body && n.body.location.start_offset <= pos && pos < n.body.location.end_offset
+      (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body && n.body.location.start_offset <= pos && pos < n.body.location.end_offset
     end
-    const = [*scope.map { |n| n.is_a?(Prism::SingletonClassNode) ? "__sr_" : n.constant_path.slice }, name].join("::")
+    const = [*scope.map { |n| n.constant_path.slice }, name].join("::")
     raise Unsupported, "#{name} before its definition in a nested scope (#{loc(node)})" if const.include?("__sr_")
     @late_consts << [const, name] unless @late_consts.include?([const, name])
     { t: "const", name: const }
