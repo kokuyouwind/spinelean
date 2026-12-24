@@ -419,9 +419,11 @@ module SourceRewrite
     # 値をいくつ渡したかが、ブロックのほかからも見える
     UNPACKED = /\b(?:lazy|next_values|peek_values|to_enum|enum_for|method)\b/n
 
+    def unpacked? = code.match?(self.class::UNPACKED)
+
     # RAW のメソッドのブロックが、まとめた配列を受けても同じに動くか（引数が2つ以上なら、Ruby が要素に分ける）
     def packs_same?
-      return false if code.match?(self.class::UNPACKED)
+      return false if unpacked?
 
       @nodes.all? do |n|
         next true unless n.is_a?(Prism::CallNode) && RAW.include?(n.name) && n.block && !single_values?(n.receiver)
