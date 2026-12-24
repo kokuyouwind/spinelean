@@ -39,7 +39,7 @@ docs/decisions/2026-12-06-conflict-free-layout.md の決まりの後も、読む
 
 ## 変えていないことの確かめ方
 
-- `PASSES` の並び（45 段）と、gem に入るファイルの一覧（45 個）は、変更の前後で同じ
+- `PASSES` の並び（47 段）と、gem に入るファイルの一覧（48 個）は、変更の前後で同じ
 - `SourceRewrite` の下の全部のクラスについて、祖先・メソッド（どのファイルのどの定義か）・定数の値が、変更の前後で同じ
 - `docs/trust-boundary.md` の2行の文は、文ごとに、新しい2行か `source-rewrite.md` のどちらかにある
 

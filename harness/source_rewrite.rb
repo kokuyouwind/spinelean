@@ -1227,6 +1227,7 @@ require_relative "source_rewrite_generators"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_libraries"
+require_relative "source_rewrite_methods"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_operators"
@@ -1258,6 +1259,8 @@ module SourceRewrite
     CoreSingletonPass,   # 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
+    MethodPass,          # Method・UnboundMethod の値（source_rewrite_methods.rb）
+    YieldCallPass,       # （2回目）
     DefaultProcPass,     # `Hash.new { |h, k| … }`（source_rewrite_dispatch.rb）
     StatementPass,       # `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
     EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）

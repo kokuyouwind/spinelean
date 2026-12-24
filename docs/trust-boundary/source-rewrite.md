@@ -16,6 +16,7 @@
 - ブロックと proc の必須でない引数・キーワード引数
 - 組み込みのメソッドに渡すキーワード引数
 - `Enumerator.new` のブロック
+- Method の値
 - `to_enum`・`enum_for`
 - モジュールの本体の文
 - `Object.new` など
@@ -33,7 +34,7 @@
 
 ## 検査
 
-- 2026-12-24 に 6,103 本を動かし、結果が毎回変わる・意味論の対象外で止まるなどで比べられない 218 本を除いて全部同じだった。
+- 2026-12-24 に 6,210 本を動かし、結果が毎回変わる・意味論の対象外で止まるなどで比べられない 295 本を除いて全部同じだった。
 - モジュールの入れ子・組み込みのクラス・`*xs`・組み込みのメソッドの呼び出し・ブロックと proc の引数などの書き換えは、`namespace-check`・`core-class-check`・`splat-check`・`helper-check`・`builtin-keyword-check`・`proc-check` がランダムなプログラムでも比べる。
 - モジュールの本体の文は、`harness/ast.rb` がモジュールの定義の後に動かすので、`body-check` が CRuby と意味論を比べる。
 - `generator-check` は、`Enumerator.new` と `to_enum`・`enum_for` を書き換えて読んだ意味論の出力を、元のプログラムを動かした CRuby と比べる。
@@ -53,5 +54,6 @@
 - docs/decisions/2026-12-24-own-method-keywords.md
 - docs/decisions/2026-12-24-core-class-stages.md
 - docs/decisions/2026-12-24-enumerator-new.md
+- docs/decisions/2026-12-24-instance-exec.md
 - docs/decisions/2026-12-24-to-enum.md
 - docs/decisions/2026-12-24-module-body.md

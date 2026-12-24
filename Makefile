@@ -49,6 +49,7 @@ check-diff: hash-enum-check
 check-diff: hash-more-check
 check-diff: helper-check
 check-diff: input-check
+check-diff: instance-exec-check
 check-diff: int-arrays-check
 check-diff: int-base-check
 check-diff: int-bits-check
@@ -300,6 +301,11 @@ array-block-check: $(LEAN_DEP)
 
 # freeze と frozen? のランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で CRuby とだけ比べる。
 # docs/decisions/2026-12-22-freeze.md）
+.PHONY: instance-exec-check
+instance-exec-check: $(LEAN_DEP)
+	$(CRUBY) harness/instance_exec_check.rb --seed 1 --count 200
+	$(CRUBY) harness/instance_exec_check.rb --seed 2 --count 200 --cruby-only
+
 .PHONY: freeze-check
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200

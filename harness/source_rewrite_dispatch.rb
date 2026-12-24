@@ -131,14 +131,26 @@ module SourceRewrite
     end
   end
 
+  # `o.method(:f)` の書き換えが使う手続き
+  module MethodNames
+    private
+
+    # v が f を（public で）持つかの式。組み込みの値のクラスは表で、ほかは respond_to? で調べる
+    def has_text(v, f)
+      return "true" if CoreMethods::OBJECT.include?(f.to_s) && !DispatchPass::PRIVATE.include?(f.to_sym)
+
+      has, lacks = CoreMethods::VALUE_CLASSES.partition { |_, fs| fs.include?(f.to_s) }.map { |ks| ks.map { |k, _| "#{v}.is_a?(#{k})" }.join(" || ") }
+      "(#{"#{has} || " unless has.empty?}#{"!(#{lacks}) && " unless lacks.empty?}#{v}.respond_to?(:#{f}))"
+    end
+  end
+
   # 名前で呼ぶ `o.public_send(:f, …)` と `o.method(:f)`。
   class DispatchPass < Pass
     include Prelude
+    include MethodNames
 
     # send では呼べて public_send では呼べない、どのオブジェクトも持つ private のメソッド
     PRIVATE = (Kernel.private_instance_methods(false) + BasicObject.private_instance_methods(false)).sort.freeze
-    # Method の、呼ぶこと以外の使い方
-    METHOD_FACTS = /\.\s*(?:arity|owner|receiver|unbind|bind|super_method|parameters|source_location|curry|original_name|lambda\?|hash|eql\?|inspect|frozen\?|class|dup|clone)(?!\w)|\b(?:Method|Proc|define_method|define_singleton_method|instance_method)\b/n
     NAME = /\A[a-z_]\w*[?!]?\z/
 
     private
@@ -161,7 +173,7 @@ module SourceRewrite
 
       # トップレベルの def も Object の private のメソッドになる
       hidden = (PRIVATE + tops).uniq.join(" ")
-      prepend_definitions { "def #{PREFIX}public(n); %w[#{hidden}].include?(n.to_s) ? #{PREFIX}out_of_model(\"public_send of a private method\") : n; end;" }
+      prepend_definitions { "def #{PREFIX}public(n); %w[#{hidden}].include?(n.to_s) ? #{PREFIX}out_of_model(\"public_send of a non-public method\") : n; end;" }
     end
 
     def literal_name(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) ? a.unescaped : nil
@@ -185,35 +197,23 @@ module SourceRewrite
       end
     end
 
-    # `o.method(:f).call(…)` は `o.f(…)`。Method の値は、このファイルのクラスのメソッドで、呼ぶだけなら、同じ引数を渡す lambda にする
+    # `o.method(:f).call(…)` は `o.f(…)`。ほかの Method の値は MethodPass（source_rewrite_methods.rb）
     def method_object(n, a)
       name = literal_name(a) or return
       return unless name.match?(NAME)
 
       up = @parent[n]
-      return @edits[up] = -> { called_text(n, name, up) } if up.is_a?(Prism::CallNode) && up.name == :call && n.equal?(up.receiver) && !up.safe_navigation? && !heredocs_in?(up)
-
-      ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == name.to_sym }
-      return unless ds.size == 1 && ds[0].receiver.nil? && (c = owner_class(ds[0])) && c.constant_path.is_a?(Prism::ConstantReadNode) && required_only?(ds[0].parameters)
-      return if code.match?(METHOD_FACTS) || @nodes.any? { |x| x.is_a?(Prism::CallNode) && %i[p inspect puts].include?(x.name) && x.arguments&.arguments&.include?(n) }
-      return if descendants(ds[0]).any? { |x| x.is_a?(Prism::YieldNode) } || code.match?(/\bblock_given\?/n)
-
-      @edits[n] = lambda do
-        r = temp
-        xs = (ds[0].parameters&.requireds || []).map { temp }
-        "(#{r} = (#{text(n.receiver)}); #{r}.is_a?(#{c.name}) || #{missing}; ->(#{xs.join(", ")}) { #{r}.#{name}(#{xs.join(", ")}) })"
-      end
+      @edits[up] = -> { called_text(n, name, up) } if up.is_a?(Prism::CallNode) && up.name == :call && n.equal?(up.receiver) && !up.safe_navigation? && !heredocs_in?(up)
     end
 
     # メソッドがなければ、引数を読む前に NameError になる
     def called_text(n, name, call)
       r = temp
       rest = call.arguments || call.block ? render((call.message_loc || call.call_operator_loc).end_offset, call.location.end_offset, [call.arguments, call.block].compact) : ""
-      "(#{r} = (#{text(n.receiver)}); #{r}.respond_to?(:#{name}) || #{missing}; #{r}.#{name}#{rest})"
+      own = n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name.to_sym && singleton_def?(d) }
+      "(#{r} = (#{text(n.receiver)}); #{own ? "true" : has_text(r, name)} || #{missing}; #{r}.#{name}#{rest})"
     end
 
     def missing = "#{PREFIX}out_of_model(\"Object#method of a name that the object does not have\")"
-
-    def required_only?(ps) = ps.nil? || (ps.optionals.empty? && ps.rest.nil? && ps.posts.empty? && ps.keywords.empty? && ps.keyword_rest.nil? && ps.block.nil? && ps.requireds.all?(Prism::RequiredParameterNode))
   end
 end
