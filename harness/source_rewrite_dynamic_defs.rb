@@ -132,15 +132,24 @@ module SourceRewrite
 
     # 種類の違う `class C` は TypeError になる。message には前の定義の場所が入るので、見せないところだけ
     def mismatch(c, path)
-      raise GiveUp if code.match?(/\b(?:message|inspect|exception|full_message|detailed_message|cause|p|pp|warn)\b|\$!/n)
+      raise GiveUp if code.match?(/\b(?:cause|full_message)\b|\$!|\$ERROR_INFO/n)
 
       r = c
       r = @parent[r] until r.nil? || r.is_a?(Prism::RescueModifierNode) || r.is_a?(Prism::DefNode) || r.is_a?(Prism::BeginNode) && r.rescue_clause
-      raise GiveUp if r.nil? || r.is_a?(Prism::DefNode)
+      caught = r.is_a?(Prism::RescueModifierNode) ? inside?(c, r.expression) : r.is_a?(Prism::BeginNode) && inside?(c, r.statements) && catches?(r.rescue_clause)
+      raise GiveUp unless caught
 
       @moved[c] = true
       @edits[c] = -> { "raise(TypeError, \"#{path[0]} is not a #{c.is_a?(Prism::ClassNode) ? "class" : "module"}\")" }
     end
+
+    # はじめの rescue が TypeError を受け取り、その例外を変数に入れず、投げ直しもしないか
+    def catches?(clause)
+      clause.reference.nil? && !clause.slice.b.match?(/\b(?:raise|fail)\b/n) &&
+        (clause.exceptions.empty? || clause.exceptions.any? { |e| %w[TypeError StandardError Exception].include?(e.slice) })
+    end
+
+    def inside?(c, n) = n && start(n) <= start(c) && c.location.end_offset <= n.location.end_offset
 
     # 開き直すクラス。中身は def だけで、def の文がそれぞれ番号を変える
     def reopen(c)

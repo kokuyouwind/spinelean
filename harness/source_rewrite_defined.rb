@@ -37,16 +37,33 @@ module SourceRewrite
 
     def plan
       asks = @nodes.grep(Prism::DefinedNode).reject { |d| d.value.is_a?(Prism::InstanceVariableReadNode) && enclosing(d, Prism::DefNode) }
-      return if asks.empty? || code.match?(OPEN) || open_definitions? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[require require_relative].include?(n.name) && n.arguments }
+      constants = @nodes.select { |n| constant_question?(n) }
+      return if asks.empty? && constants.empty? || code.match?(OPEN) || open_definitions? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[require require_relative].include?(n.name) && n.arguments }
 
       @values = {}.compare_by_identity
+      @found = {}.compare_by_identity
+      @flags = {}.compare_by_identity
       asks.each do |d|
         @values[d] = value(d.value) || nil
       rescue Unknown
         nil
       end
       @values.each { |d, v| @edits[d] = -> { "(#{v.nil? ? "nil" : looked_at?(d) ? v.gsub(WORD) { $1 } : v})" } }
-      @values.each_key { |d| fold(d) }
+      constants.each do |n|
+        @found[n] = top_constant(n, n.arguments.arguments[0].unescaped.to_sym)
+        @edits[n] = -> { @found[n].is_a?(String) ? "(#{@found[n]} ? true : false)" : "(#{@found[n]})" }
+      rescue Unknown
+        nil
+      end
+      [*@values.keys, *@found.keys].each { |d| fold(d) }
+    end
+
+    # `Object.const_defined?(:X)`
+    def constant_question?(n)
+      a = n.arguments&.arguments&.first if n.is_a?(Prism::CallNode) && n.name == :const_defined?
+      return false unless a && n.arguments.arguments.size == 1 && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Object
+
+      (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped.match?(/\A[A-Z]\w*\z/)
     end
 
     # 名前を実行時に決めてメソッドを定義するところがあるか
@@ -109,7 +126,7 @@ module SourceRewrite
         raise Unknown if @nodes.any? { |x| x.class.name.match?(/::ClassVariable\w*(?:Write|Target)/) && x.name == n.name }
 
         nil
-      when Prism::ConstantReadNode, Prism::ConstantPathNode then constant(n) && str("constant")
+      when Prism::ConstantReadNode, Prism::ConstantPathNode then known(constant(n), "constant")
       when Prism::YieldNode then yields(n)
       when Prism::CallNode then call(n)
       else
@@ -143,7 +160,7 @@ module SourceRewrite
       return str("global-variable") if %i[$~ $! $@ $_ $, $; $/ $stdin $stdout $stderr $0 $$ $PROGRAM_NAME].include?(n.name)
       raise Unknown if !n.name.match?(/\A\$[a-z_]\w*\z/) || defined_builtin?(n.name) || @nodes.any?(Prism::AliasGlobalVariableNode)
 
-      written(@nodes.select { |x| x.class.name.match?(/::GlobalVariable\w*(?:Write|Target)/) && x.name == n.name }, n) && str("global-variable")
+      written(@nodes.select { |x| x.class.name.match?(/::GlobalVariable\w*(?:Write|Target)/) && x.name == n.name }, n).then { known(_1, "global-variable") }
     end
 
     def defined_builtin?(name) = %i[$stdin $stdout $stderr $program_name].include?(name)
@@ -152,16 +169,45 @@ module SourceRewrite
     def ivar(n)
       raise Unknown if enclosing(n, Prism::DefNode, *SPACES, Prism::BlockNode, Prism::LambdaNode)
 
-      written(@nodes.select { |x| x.class.name.match?(/::InstanceVariable\w*(?:Write|Target)/) && x.name == n.name }, n) && str("instance-variable")
+      written(@nodes.select { |x| x.class.name.match?(/::InstanceVariable\w*(?:Write|Target)/) && x.name == n.name }, n).then { known(_1, "instance-variable") }
     end
 
     # writes のどれかが、n の前に必ず動いているか。どれも動いていないなら false
     def written(writes, n)
       return true if writes.any? { |w| sure?(w) && (before?(w, n) || quiet_until?(n, w)) }
-      raise Unknown unless not_yet?(writes, n)
+      return false if not_yet?(writes, n)
 
-      false
+      flag(writes)
     end
+
+    # 定義の文が動いたかどうかを、グローバル変数に覚える。その変数の名前を返す
+    def flag(writes)
+      raise Unknown if @strict || !writes.all? { |w| flaggable?(w) }
+
+      @flags[writes[0]] ||= begin
+        x = "$#{temp}"
+        writes.each do |w|
+          # クラスの文と、最後の文は、前で覚える
+          early = SPACES.include?(w.class) || @parent[w].body.last.equal?(w)
+          plain = @parent[@parent[w]].is_a?(Prism::ProgramNode) || SPACES.include?(@parent[@parent[w]].class)
+          @edits[w] = lambda do
+            t = early ? "#{x} = true; ".b + inner(w) : inner(w) + "; #{x} = true".b
+            plain ? t : "(".b + t + ")".b
+          end
+        end
+        x
+      end
+    end
+
+    def flaggable?(w)
+      return false unless @parent[w].is_a?(Prism::StatementsNode) && !@edits.key?(w) && !heredocs_in?(w) || @flags.key?(w)
+      return true if w.is_a?(Prism::ClassNode) && w.superclass.nil? || w.is_a?(Prism::ModuleNode)
+
+      (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::GlobalVariableWriteNode)) && (constant?(w.value) || !@parent[w].body.last.equal?(w))
+    end
+
+    # ある・ない（true・false）か、覚えた変数の名前から、`defined?` の値
+    def known(found, word) = found.is_a?(String) ? "#{found} ? #{str(word)} : nil" : found && str(word)
 
     # n が上から読むときに動き、writes がどれもその後にあるか。`X = 1 unless defined?(X)` の代入も後
     def not_yet?(writes, n) = now?(n) && writes.all? { |w| w.location.start_offset > n.location.start_offset || guarded?(w, n) }
@@ -239,7 +285,7 @@ module SourceRewrite
       return inner_constant(n) if n.is_a?(Prism::ConstantReadNode)
 
       raise Unknown unless n.parent.is_a?(Prism::ConstantReadNode) || n.parent.is_a?(Prism::ConstantPathNode)
-      return false unless constant(n.parent)
+      return false unless settled(n.parent)
 
       path = names(n) || (n.parent.is_a?(Prism::ConstantPathNode) && n.parent.parent.nil? ? [n.parent.name, n.name] : raise(Unknown))
       found = definitions.select { |_, p| p.last == n.name }
@@ -249,7 +295,7 @@ module SourceRewrite
       exact = found.select { |_, p| p == path }
       return written(exact.map(&:first), n) if exact.any?
       # 継承や include があれば、別の場所の定数が見えることがある。`A::String` は Object の定数を見ない
-      raise Unknown if found.any? || CORE.include?(n.name.to_s)
+      raise Unknown if found.any? { |_, p| p.size > 1 } || CORE.include?(n.name.to_s)
 
       parent = definitions.select { |_, p| p == path[0..-2] }.map(&:first)
       raise Unknown unless parent.all? { |c| c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::ClassNode) && own_superclass?(c) }
@@ -259,6 +305,14 @@ module SourceRewrite
 
     # 上のクラスが、ないか、このファイルのクラス
     def own_superclass?(c) = c.superclass.nil? || (c.superclass.is_a?(Prism::ConstantReadNode) && !CORE.include?(c.superclass.name.to_s))
+
+    # 定数があるかどうかが、動かさなくても決まるときだけ
+    def settled(n)
+      before, @strict = @strict, true
+      constant(n)
+    ensure
+      @strict = before
+    end
 
     def top_constant(n, name)
       raise Unknown if ONLY_CRUBY.include?(name.to_s)
@@ -280,7 +334,6 @@ module SourceRewrite
     # --- 呼び出し ---
 
     def call(n)
-      return str("assignment") if n.attribute_write?
       return str("expression") if n.block.is_a?(Prism::BlockNode)
       raise Unknown if n.block || n.safe_navigation?
 
@@ -335,19 +388,26 @@ module SourceRewrite
     # 受け手のない（か self への）呼び出しの名前が、いつもあるか。決まらなければ Unknown
     def own?(n)
       name = n.name
+      # `self.f` では、private のメソッドはないことになる
+      shown = n.receiver.nil?
+      raise Unknown if !shown && code.match?(/\b(?:private|public|module_function)\b/n)
       d = enclosing(n, Prism::DefNode)
       c = enclosing(n, *SPACES)
       raise Unknown if enclosing(n, Prism::SingletonClassNode) || d&.receiver && !d.receiver.is_a?(Prism::SelfNode)
       if MODULE_ONLY.include?(name.to_s)
-        raise Unknown if defined_names.include?(name)
+        raise Unknown if !shown || defined_names.include?(name)
 
         return d.nil? && (c || %i[private public include define_method using].include?(name)) || (raise Unknown if d.nil? || d.receiver)
       end
 
       defs = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == name }
-      return true if defs.any? { |x| x.receiver.nil? && @parent[@parent[x]].is_a?(Prism::ProgramNode) && before?(x, n) && n.receiver.nil? }
-      return true if CoreMethods::OBJECT.include?(name.to_s)
+      top = defs.any? { |x| x.receiver.nil? && @parent[@parent[x]].is_a?(Prism::ProgramNode) && before?(x, n) }
+      return true if shown && top
+      return shown || Object.public_method_defined?(name) if CoreMethods::OBJECT.include?(name.to_s) && (shown || !defined_names.include?(name))
       return true if c && d && defs.any? { |x| owner(x).equal?(c) && x.receiver.nil? == d.receiver.nil? && (before?(x, d) || quiet_body?(c)) }
+      return true if c && d && d.receiver.nil? && accessors(c).include?(name) && quiet_body?(c)
+      return false if !shown && top && defs.size == 1 && !symbols_defined.include?(name)
+      return false if defs.any? && !symbols_defined.include?(name) && not_yet?(defs, n)
       raise Unknown if defined_names.include?(name) || defs.any?
       raise Unknown if @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.superclass && !own_superclass?(k) || SPACES.include?(k.class) && names(k.constant_path)&.size == 1 && CORE.include?(k.constant_path.name.to_s) }
       raise Unknown if c && d.nil? || d&.receiver
@@ -362,12 +422,18 @@ module SourceRewrite
       up.is_a?(Prism::StatementsNode) && SPACES.include?(@parent[up].class) ? @parent[up] : nil
     end
 
+    # クラスの本体に直接書いた attr_reader などの名前
+    def accessors(c)
+      (c.body.is_a?(Prism::StatementsNode) ? c.body.body : []).grep(Prism::CallNode).select { |n| n.receiver.nil? && %i[attr_reader attr_accessor].include?(n.name) }
+                                                             .flat_map { |n| n.arguments.arguments.map { _1.unescaped.to_sym } }
+    end
+
     def quiet_body?(c) = c.body.is_a?(Prism::StatementsNode) && c.body.body.all? { quiet?(_1) }
 
     # `C.f`
     def class_method(n)
       k = n.receiver
-      return nil unless constant(k)
+      return nil unless settled(k)
 
       cs = definitions.select { |_, p| p == [k.name] }.map(&:first)
       raise Unknown if cs.empty? || CORE.include?(k.name.to_s) || cs.any? { !SPACES.include?(_1.class) || scope(_1).any? }
@@ -400,6 +466,8 @@ module SourceRewrite
         l = truth(n.left)
         l == true ? true : (truth(n.right) if l == false)
       when Prism::CallNode
+        return @found[n].is_a?(String) ? nil : @found[n] if @found.key?(n)
+
         t = truth(n.receiver) if n.name == :! && n.arguments.nil?
         t.nil? ? nil : !t
       end

@@ -742,8 +742,8 @@ module SourceRewrite
         when Prism::MultiWriteNode then @edits[n] = -> { multi_text(n) } if splat_targets?(n)
         end
       end
-      # 凍結した main・クラスへの代入は FrozenError になる
-      return if @src.include?("freeze")
+      # 凍結した main・クラスへの代入は FrozenError になる。文字列のリテラルの freeze は関係ない
+      return if @src.gsub("\".freeze", "\"").include?("freeze")
 
       main_ivars
       class_variables
@@ -1363,6 +1363,7 @@ require_relative "source_rewrite_procs"
 require_relative "source_rewrite_record_class"
 require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
+require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
@@ -1387,6 +1388,7 @@ module SourceRewrite
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    SameFormPass,        # `Proc.new(&b)`・`class C` の中の `def C.f`・`/…/o`・条件の `a..b` など（source_rewrite_same_forms.rb）
     TracePass,           # `set_trace_func(proc { })`（source_rewrite_fixed_code.rb）
     EvalPass,            # 文面の決まった `eval("…")`（source_rewrite_fixed_code.rb）
     ExitHookPass,        # `at_exit { … }` と `END { … }`（source_rewrite_exit_hooks.rb）
