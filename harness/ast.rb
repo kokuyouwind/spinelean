@@ -351,14 +351,15 @@ module SpinelAst
   def read_first(source, path)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
-    rewritten = nil
+    rewritten = classed = nil
     first = nil
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む
-      %i[fill none all unchecked].each do |how|
-        rewrite = %i[all unchecked].include?(how)
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) } }[how].call
+      %i[fill none all unchecked structs].each do |how|
+        rewrite = %i[all unchecked structs].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) },
+                 structs: -> { classed ||= SourceRewrite.structs(source) } }[how].call
         next if how != :none && text == source || how == :unchecked && text == rewritten
 
         @read_own_eq = own_eq
@@ -374,9 +375,9 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && how != :unchecked
+        first = e if first.nil? || how == :all || own_eq && !%i[unchecked structs].include?(how)
       end
-      break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
+      break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
     raise first
   ensure

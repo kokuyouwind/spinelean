@@ -39,7 +39,8 @@ module SourceRewrite
     private
 
     def plan
-      defs = @nodes.grep(Prism::DefNode).select { NAMES.key?(_1.name) }
+      # Struct の代わりのクラスの `==` は、書き換えずに読める（docs/decisions/2026-12-24-value-object-keys.md）
+      defs = @nodes.grep(Prism::DefNode).select { |d| NAMES.key?(d.name) && !(d.name == :== && owner_class(d)&.name == :"Struct#{PREFIX}base") }
       return if defs.empty?
 
       plan_operators(defs)
