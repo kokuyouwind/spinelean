@@ -84,6 +84,93 @@ module CoreMethods
       between? clamp
     ].freeze
   }.freeze
+  # 値のクラスが、Object より手前で持つ public のメソッド（Object・Kernel のメソッドを定義し直したものは含まない）
+  VALUE_CLASSES = {
+    "Integer" => %w[
+      abs abs2 allbits? angle anybits? arg between? bit_length ceil ceildiv chr clamp clone coerce conj conjugate
+      denominator digits div divmod downto dup eql? even? fdiv finite? floor gcd gcdlcm i imag imaginary infinite?
+      inspect integer? lcm magnitude modulo negative? next nobits? nonzero? numerator odd? ord phase polar positive?
+      pow pred quo rationalize real real? rect rectangular remainder round singleton_method_added size step succ
+      times to_c to_f to_i to_int to_r to_s truncate upto zero?
+    ].freeze,
+    "Float" => %w[
+      abs abs2 angle arg between? ceil clamp clone coerce conj conjugate denominator div divmod dup eql? fdiv
+      finite? floor hash i imag imaginary infinite? inspect integer? magnitude modulo nan? negative? next_float
+      nonzero? numerator phase polar positive? prev_float quo rationalize real real? rect rectangular remainder
+      round singleton_method_added step to_c to_f to_i to_int to_r to_s truncate zero?
+    ].freeze,
+    "Rational" => %w[
+      abs abs2 angle arg between? ceil clamp clone coerce conj conjugate denominator div divmod dup eql? fdiv
+      finite? floor hash i imag imaginary infinite? inspect integer? magnitude modulo negative? nonzero? numerator
+      phase polar positive? quo rationalize real real? rect rectangular remainder round singleton_method_added step
+      to_c to_f to_i to_int to_r to_s truncate zero?
+    ].freeze,
+    "Complex" => %w[
+      abs abs2 angle arg clone coerce conj conjugate denominator dup eql? fdiv finite? hash imag imaginary infinite?
+      inspect integer? magnitude nonzero? numerator phase polar quo rationalize real real? rect rectangular
+      singleton_method_added to_c to_f to_i to_int to_r to_s zero?
+    ].freeze,
+    "String" => %w[
+      append_as_bytes ascii_only? b between? byteindex byterindex bytes bytesize byteslice bytesplice capitalize
+      capitalize! casecmp casecmp? center chars chomp chomp! chop chop! chr clamp clear codepoints concat count
+      crypt dedup delete delete! delete_prefix delete_prefix! delete_suffix delete_suffix! downcase downcase! dump
+      dup each_byte each_char each_codepoint each_grapheme_cluster each_line empty? encode encode! encoding
+      end_with? eql? force_encoding freeze getbyte grapheme_clusters gsub gsub! hash hex include? index insert
+      inspect intern length lines ljust lstrip lstrip! match match? next next! oct ord partition prepend replace
+      reverse reverse! rindex rjust rpartition rstrip rstrip! scan scrub scrub! setbyte size slice slice! split
+      squeeze squeeze! start_with? strip strip! sub sub! succ succ! sum swapcase swapcase! to_c to_f to_i to_r to_s
+      to_str to_sym tr tr! tr_s tr_s! undump unicode_normalize unicode_normalize! unicode_normalized? unpack unpack1
+      upcase upcase! upto valid_encoding?
+    ].freeze,
+    "Symbol" => %w[
+      between? capitalize casecmp casecmp? clamp downcase empty? encoding end_with? id2name inspect intern length
+      match match? name next size slice start_with? succ swapcase to_proc to_s to_sym upcase
+    ].freeze,
+    "Array" => %w[
+      all? any? append assoc at bsearch bsearch_index chain chunk chunk_while clear collect collect! collect_concat
+      combination compact compact! concat count cycle deconstruct delete delete_at delete_if detect difference dig
+      drop drop_while each each_cons each_entry each_index each_slice each_with_index each_with_object empty?
+      entries eql? fetch fetch_values fill filter filter! filter_map find find_all find_index first flat_map flatten
+      flatten! freeze grep grep_v group_by hash include? index inject insert inspect intersect? intersection join
+      keep_if last lazy length map map! max max_by member? min min_by minmax minmax_by none? one? pack partition
+      permutation pop prepend product push rassoc reduce reject reject! repeated_combination repeated_permutation
+      replace reverse reverse! reverse_each rfind rindex rotate rotate! sample select select! shift shuffle shuffle!
+      size slice slice! slice_after slice_before slice_when sort sort! sort_by sort_by! sum take take_while tally
+      to_a to_ary to_h to_s to_set transpose union uniq uniq! unshift values_at zip
+    ].freeze,
+    "Hash" => %w[
+      all? any? assoc chain chunk chunk_while clear collect collect_concat compact compact! compare_by_identity
+      compare_by_identity? count cycle deconstruct_keys default default_proc delete delete_if detect dig drop
+      drop_while each each_cons each_entry each_key each_pair each_slice each_value each_with_index each_with_object
+      empty? entries eql? except fetch fetch_values filter filter! filter_map find find_all find_index first
+      flat_map flatten freeze grep grep_v group_by has_key? has_value? hash include? inject inspect invert keep_if
+      key key? keys lazy length map max max_by member? merge merge! min min_by minmax minmax_by none? one? partition
+      rassoc reduce rehash reject reject! replace reverse_each select select! shift size slice slice_after
+      slice_before slice_when sort sort_by store sum take take_while tally to_a to_h to_hash to_proc to_s to_set
+      transform_keys transform_keys! transform_values transform_values! uniq update value? values values_at zip
+    ].freeze,
+    "Range" => %w[
+      all? any? begin bsearch chain chunk chunk_while collect collect_concat compact count cover? cycle detect drop
+      drop_while each each_cons each_entry each_slice each_with_index each_with_object end entries eql? exclude_end?
+      filter filter_map find find_all find_index first flat_map grep grep_v group_by hash include? inject inspect
+      last lazy map max max_by member? min min_by minmax minmax_by none? one? overlap? partition reduce reject
+      reverse_each select size slice_after slice_before slice_when sort sort_by step sum take take_while tally to_a
+      to_h to_s to_set uniq zip
+    ].freeze,
+    "Proc" => %w[
+      arity binding call clone curry dup eql? hash inspect lambda? parameters ruby2_keywords source_location to_proc
+      to_s yield
+    ].freeze,
+    "NilClass" => %w[
+      inspect nil? rationalize to_a to_c to_f to_h to_i to_r to_s
+    ].freeze,
+    "TrueClass" => %w[
+      inspect to_s
+    ].freeze,
+    "FalseClass" => %w[
+      inspect to_s
+    ].freeze
+  }.freeze
   # トップレベルの定数のうち、クラス・モジュールの名前（このファイルで定義していなければ `C.new` を読まない）
   CLASSES = %w[
     ArgumentError Array BasicObject Binding Class ClosedQueueError Comparable Complex ConditionVariable Data

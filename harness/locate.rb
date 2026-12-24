@@ -42,6 +42,7 @@ module SpinelLocate
   def program(source, path)
     SpinelAst.instance_variable_set(:@trace, true)
     SpinelAst.instance_variable_set(:@trace_id, 0)
+    SpinelAst.instance_variable_set(:@trace_procs, !source.b.match?(/\.\s*(?:sort!?|min|max)\s*\([^()\n]*&/n))
     SpinelAst.program(source, path)
   ensure
     SpinelAst.instance_variable_set(:@trace, false)
@@ -137,7 +138,11 @@ module SpinelLocate
       h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))
     end
 
-    def proc_lit(node, lam, block_lit: false, pred: false)
+    # Array#sort などは、渡された Proc も、出力も変数も変えないときだけ意味論で並べる。どの Proc が渡るかは文面から決まらないので、
+    # `sort(&f)` などがあるプログラムでは、どの Proc の本体にも印を入れない
+    def proc_lit(node, lam, **)
+      return untraced { super } if @trace && !@trace_procs
+
       h = super
       return h unless @trace
       h.merge(body: SpinelLocate.seq(block_mark(node), h[:body]))

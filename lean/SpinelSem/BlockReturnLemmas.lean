@@ -69,7 +69,7 @@ theorem table_proc_call_brk {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st =
       (.error (.brkProc p v), { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, hh, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, procApplyO, hh, hb, hp]
 
 /-- `&blk` を受け取るメソッドの本体が（`return` でない失敗で）止まると、呼び出しも同じ失敗で止まる（Ruby の例外ならローカル変数を戻す）。 -/
 theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
