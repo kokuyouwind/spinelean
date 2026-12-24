@@ -1,6 +1,5 @@
 $n = 0
 class X
-  include Comparable
   attr_accessor :v
   def initialize(v) = @v = v
   def hash = ($n += 1; 1)

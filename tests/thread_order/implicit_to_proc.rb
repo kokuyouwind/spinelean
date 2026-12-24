@@ -1,6 +1,5 @@
 $n = 0
 class X
-  include Comparable
   attr_accessor :v
   def initialize(v) = @v = v
   def to_proc = ($n += 1; proc { |z| z })
