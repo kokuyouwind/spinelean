@@ -148,7 +148,7 @@ Array.new(4) do
       next unless spinel
 
       s = run_spinel(path, build, timeout: 60)
-      report.("Spinel が CRuby と違う: #{path}") if s.stdout != c.stdout
+      report.("Spinel が CRuby と違う: #{path}") if s.to_h != c.to_h
     end
   end
 end.each(&:join)
