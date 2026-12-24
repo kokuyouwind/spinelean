@@ -217,6 +217,8 @@ module Spinelean
   #    意味論はトップレベルの文を順に実行するので、それより前の文までは元のプログラムと同じに動く
   #    （止まり方は違うことがある。例: while を含まない先頭だけだと、Spinel モードのオーバーフローは対象外ではなく RangeError）
   def sem_locate(file, prog, mode, input = ProgramInput.new)
+    # 乱数の列を書いていなければ、定理の `program` と同じく空の列を渡す
+    input = input.with(random: input.random || [])
     prog = SpinelAst.with_input(prog, input)
     sem = sem_run(prog, mode)
     return sem if sem.settled? || sem.exc == "Timeout"
@@ -762,6 +764,7 @@ module Spinelean
     parts << "stdin := #{lean_string(input.stdin)}" unless input.stdin.empty?
     parts << "env := [#{env.map { |k, v| "(#{lean_string(k)}, #{lean_string(v)})" }.join(', ')}]" unless env.empty?
     parts << "zone := #{input.zone}" unless input.zone.to_i == 0
+    parts << "random := #{input.random}" unless input.random.to_a.empty?
     parts.empty? ? "{}" : "{ #{parts.join(', ')} }"
   end
 

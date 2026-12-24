@@ -31,7 +31,7 @@ module SpineleanHints
   KERNEL_HINTS = {
     # ブロックつきの loop は読む（ブロックなしは Enumerator を返すのでまだない）
     "loop" => "ブロックつきの `loop do ... end` が使えます（ブロックなしの `loop` はまだありません）",
-    "rand" => "乱数はまだありません（出力が決まらないので定理にできません）",
+    "rand" => "`rand(n)`・`Random.new(種).rand(n)`・`xs.shuffle` のように直接書いた乱数だけ読めます（docs/spinelean-spec-guide.md）",
     "gets" => "標準入力は `gets`・`$stdin.gets(chomp: true)`・`readlines`・`$stdin.read`・`$stdin.getc`・`$stdin.read(n)`・`$stdin.gets(\",\")`・値を使わない `$stdin.each_line { ... }`・`$stdin.eof?` で読めます（`$_`・`$.` を使うファイルと、`gets` という名前のメソッドを定義したファイルでは読めません。レシーバのない `gets(chomp: true)` は Spinel が断ります）"
   }.freeze
 
@@ -49,6 +49,9 @@ module SpineleanHints
     end
     if reason.start_with?("Enumerator#next on")
       return "Hash と、配列の each_slice・each_cons の Enumerator の next はまだありません。`to_a` で配列にしてから `each` の Enumerator の next を使えます"
+    end
+    if reason.include?("more random numbers than the input has")
+      return "乱数の値は、外から渡す整数の列から作ります。ファイルの先頭に `# input: {\"random\": [3, 1, 4]}` のように書き、`bin/spinelean add FILE.rb Module --input` で登録します（docs/spinelean-spec-guide.md）"
     end
     return nil unless reason =~ /\A(\w+#\S+) with \d+ argument\(s\) is not in the semantics/
     SEM_HINTS[$1]

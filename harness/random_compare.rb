@@ -22,12 +22,14 @@ module RandomCompare
           File.write(path, s)
           begin
             input = ProgramInput.lines(path).first
-            json = JSON.generate(SpinelAst.with_input(SpinelAst.program(s, path), input), max_nesting: 0)
+            prog = SpinelAst.program(s, path)
           rescue SpinelAst::Unsupported => e
             next [i, :unread, e.message]
           end
-          want = run_cruby(path, input:, timeout: 30)
-          got = run_lean(json, "cruby", timeout: 60)
+          # 乱数を使うなら、CRuby が取り出した値を意味論に渡す
+          drawn = SpinelAst.inputs_used(prog).include?("$%random")
+          want, input = drawn ? run_cruby_recorded(path, input:, timeout: 30) : [run_cruby(path, input:, timeout: 30), input]
+          got = run_lean_input(prog, input, "cruby", timeout: 60)
           cut = got.exc == "LeanOutOfModel"
           bad = cut ? !want.stdout.start_with?(got.stdout) : want.to_h != got.to_h
           next [i, :bad, "CRuby: #{want.show}\n意味論: #{got.show}"] if bad

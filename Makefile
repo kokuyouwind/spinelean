@@ -142,6 +142,7 @@ check-multi: own-operator-check
 check-multi: pack-check
 check-multi: proc-check
 check-multi: random-use-check
+check-multi: random-value-check
 check-multi: reflection-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
@@ -693,6 +694,11 @@ small-forms-check: $(LEAN_DEP)
 .PHONY: random-use-check
 random-use-check: $(LEAN_DEP)
 	$(CRUBY) harness/random_use_check.rb --seed 1 --count 30
+
+# 乱数の値を外から渡す読み方のランダムな差分テスト。本物の CRuby の乱数の値を記録して意味論に渡す（docs/decisions/2026-12-25-random-input.md）
+.PHONY: random-value-check
+random-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/random_value_check.rb --seed 1 --count 60
 
 # 標準出力・標準エラー出力を値として使う形と、`$stdout` を差し替える形のランダムな差分テスト（docs/decisions/2026-12-24-standard-streams.md）
 .PHONY: stream-check

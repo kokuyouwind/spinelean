@@ -166,3 +166,22 @@ def run_lean(json, mode, timeout: nil)
   r.tap { r.exc = shown_exception(r.exc) }
 end
 
+# prog に input を渡して意味論で動かす。乱数を使うのに列を渡していなければ、2つの列で動かし、違う結果になれば exc を "DependsOnRandom" にする
+# （CRuby と Spinel の乱数は渡した列と関係がないので、比べられない。docs/decisions/2026-12-25-random-input.md）
+def run_lean_input(prog, input, mode, timeout: nil)
+  run_one = ->(p) { run_lean(JSON.generate(p, max_nesting: 0), mode, timeout:) }
+  first = run_one[SpinelAst.with_input(prog, input)]
+  other = SpinelAst.other_draws(prog, input)
+  return first if other.nil? || (second = run_one[other]).to_h == first.to_h
+
+  Result.new(stdout: first.stdout, status: first.status, exc: [first, second].find { _1.exc == "LeanOutOfModel" }&.exc || "DependsOnRandom")
+end
+
+# CRuby で動かし、本物の乱数の値を、意味論に渡す整数の列に直して一緒に返す（harness/random_record.rb）
+def run_cruby_recorded(src, input: ProgramInput.new, timeout: nil)
+  record = "#{src}.draws"
+  FileUtils.rm_f(record)
+  got = run([CRUBY, "-r", File.join(__dir__, "random_record.rb"), src, *input.args], stdin_data: input.stdin, timeout:,
+            env: { "LC_ALL" => "C.UTF-8", "RANDOM_RECORD" => record, **input.env.to_h, **input.zone_env })
+  [got, input.with(random: File.exist?(record) ? JSON.parse(File.read(record)) : [])]
+end

@@ -8,12 +8,15 @@ require "shellwords"
 #   stdin 標準入力の全体
 #   zone  環境の時差（UTC からの秒の差。プログラムの間ずっと同じ）。nil なら、動かす側の時差のまま（Time を使わないプログラム）
 #   env   環境変数（名前 => 値）。nil なら、動かす側の環境変数をそのまま受け継ぐ（ENV を使わないプログラム）
-ProgramInput = Data.define(:args, :stdin, :env, :zone) do
-  def initialize(args: [], stdin: "", env: nil, zone: nil) = super
+#   random 乱数を作る 0 以上の整数の列（docs/decisions/2026-12-25-random-input.md）。nil なら、意味論では決まった列 DRAWS を渡す。
+#         CRuby と Spinel には渡せないので、比べるのは、どの列でも出力が同じになるプログラムだけ
+ProgramInput = Data.define(:args, :stdin, :env, :zone, :random) do
+  def initialize(args: [], stdin: "", env: nil, zone: nil, random: nil) = super
 
   # テストプログラムに渡す入力の並び。先頭の 10 行の次の行ごとに1つで、行がなければ、何も渡さない1つだけ
   #   # argv: 3 -x 'a b'          引数だけ。書き方はシェルと同じ（docs/decisions/2026-12-23-argv-args.md）
   #   # input: {"zone": 32400}   環境の時差（docs/decisions/2026-12-25-time-zone-input.md）
+  #   # input: {"random": [3, 1, 4]}   乱数を作る整数の列（意味論にだけ渡す）
   #   # input: {"stdin": "a\nb\n", "env": {"NAME": "x"}, "args": ["-n"]}    JSON。書かなかったものは空
   # ENV を使うプログラムは、書かなくても環境変数を空にして動かす（動かす側の環境変数で結果が変わらないように）
   def self.lines(src)
@@ -28,11 +31,14 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone) do
     given.empty? ? [none] : given
   end
 
-  def none? = args.empty? && stdin.empty? && zone.to_i == 0 && (env.nil? || env.empty?)
+  # CRuby と Spinel に、何も渡さないか
+  def plain? = args.empty? && stdin.empty? && zone.to_i == 0 && (env.nil? || env.empty?)
+
+  def none? = plain? && random.to_a.empty?
 
   # プログラムが受け取る環境変数。CRuby は inspect の結果と、引数と入力の文字列の encoding をロケールで決めるので、UTF-8 にする
   # （docs/decisions/2026-12-23-locale-fixed.md）。ENV を使うプログラムに何も渡さないときだけは、`program` の定理と同じく本当に空にする
-  def full_env = env && none? ? {} : { "LC_ALL" => "C.UTF-8", **env.to_h }
+  def full_env = env && plain? ? {} : { "LC_ALL" => "C.UTF-8", **env.to_h }
 
   # 時差を伝える環境変数。夏時間のない POSIX の書き方で、符号は UTC からの差と逆になる
   def zone_env
@@ -46,8 +52,11 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone) do
 
   # 知らせるときの表示。引数だけなら引数の列
   def label
-    return args.inspect if stdin.empty? && zone.to_i == 0 && env.to_h.empty?
+    return args.inspect if stdin.empty? && zone.to_i == 0 && env.to_h.empty? && random.to_a.empty?
 
-    [("args=#{args.inspect}" unless args.empty?), ("stdin=#{stdin.inspect}" unless stdin.empty?), ("env=#{env.inspect}" unless env.to_h.empty?), ("zone=#{zone}" unless zone.to_i == 0)].compact.join(" ")
+    [("args=#{args.inspect}" unless args.empty?), ("stdin=#{stdin.inspect}" unless stdin.empty?), ("env=#{env.inspect}" unless env.to_h.empty?), ("zone=#{zone}" unless zone.to_i == 0), ("random=#{random.inspect}" unless random.to_a.empty?)].compact.join(" ")
   end
 end
+
+# 渡さなかったときに意味論に渡す乱数の列。2つの列で出力が違うプログラムは、値で結果が変わるので、CRuby や Spinel とは比べられない
+ProgramInput::DRAWS, ProgramInput::OTHER_DRAWS = [1, 2].map { |seed| Random.new(seed).then { |r| Array.new(2000) { r.rand(2**60) }.freeze } }
