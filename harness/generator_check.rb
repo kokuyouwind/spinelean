@@ -7,21 +7,24 @@
 # プログラムを動かした CRuby と、書き換えたものを読んだ意味論の出力を比べる。--spinel をつけると Spinel とも比べる。
 # --kind to_enum では、`to_enum(:m)`・`enum_for(:m)` の書き換え（harness/source_rewrite_enum_for.rb）を、harness/enum_for_program.rb の
 # プログラムで同じように比べる（docs/decisions/2026-12-24-to-enum.md）。
+# --kind each では、Enumerable を include するクラスの each の書き換え（harness/source_rewrite_enum_each.rb）を、
+# harness/enum_each_program.rb のプログラムで比べる（docs/decisions/2026-12-24-enum-each-forms.md）。
 # 先に、値をまとめて渡しても同じになるメソッドの表（GeneratorPass::RAW）を CRuby で確かめる。
 #
-#   $CRUBY harness/generator_check.rb [--seed N] [--count N] [--kind new|to_enum] [--spinel]
+#   $CRUBY harness/generator_check.rb [--seed N] [--count N] [--kind new|to_enum|each] [--spinel]
 
 require "optparse"
 require "etc"
 require_relative "runners"
 require_relative "rewrite_output"
+require_relative "enum_each_program"
 require_relative "enum_for_program"
 
 opts = { seed: 3, count: 800, kind: "new", spinel: false }
 OptionParser.new do |o|
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
-  o.on("--kind KIND", %w[new to_enum]) { opts[:kind] = _1 }
+  o.on("--kind KIND", %w[new to_enum each]) { opts[:kind] = _1 }
   o.on("--spinel") { opts[:spinel] = true }
 end.parse!
 
@@ -178,7 +181,7 @@ class GeneratorProgram
 end
 
 rng = Random.new(opts[:seed])
-maker = { "new" => GeneratorProgram, "to_enum" => EnumForProgram }.fetch(opts[:kind])
+maker = { "new" => GeneratorProgram, "to_enum" => EnumForProgram, "each" => EnumEachProgram }.fetch(opts[:kind])
 sources = Array.new(opts[:count]) { maker.new(rng).source }.select { Prism.parse(_1).success? }
 queue = Queue.new
 sources.each_with_index { |s, i| queue << [s, i] }

@@ -588,6 +588,12 @@ module SpinelAst
     return false if node.nil?
     return true if node.is_a?(Prism::RationalNode) || node.is_a?(Prism::ImaginaryNode)
     return true if node.is_a?(Prism::CallNode) && NUM_MAKERS.include?(node.name)
+    # `2 ** -1`・`2.pow(-1)` は Rational（法のある `5.pow(-1, 3)` は Integer）。指数が変数なら、文面からはわからない（意味論が Rational の演算を対象外にする）
+    if node.is_a?(Prism::CallNode) && %i[** pow].include?(node.name) && node.arguments&.arguments&.size == 1
+      n = node.arguments.arguments.first
+      n = n.body.body.first while n.is_a?(Prism::ParenthesesNode) && n.body.is_a?(Prism::StatementsNode)
+      return true if n.is_a?(Prism::IntegerNode) && n.value.negative?
+    end
     return true if node.is_a?(Prism::ConstantReadNode) && %i[Rational Complex].include?(node.name)
 
     node.compact_child_nodes.any? { num_node?(_1) }

@@ -154,6 +154,21 @@ theorem floatArgE_noOut (cls : String) (w : Value) : NoOut (floatArgE cls w) := 
   intro e h
   (repeat' split at h) <;> first | (cases h; exact isOut_coerceErr _ _) | (cases h; rfl) | (cases h; done) | simp_all
 
+theorem numRatEqE_noOut (x : Value) (n d : Int) : NoOut (numRatEqE x n d) := by
+  unfold numRatEqE
+  split
+  · intro e h; cases h
+  · refine noOut_map _ ?_
+    unfold ratToFloatE; noout_tac
+
+theorem numObjEqE_noOut (x w : Value) : NoOut (numObjEqE x w) := by
+  intro e h
+  unfold numObjEqE at h
+  (repeat' split at h) <;> first | exact numRatEqE_noOut _ _ _ e h | (cases h; rfl) | (cases h; done)
+
+theorem numMixedEqE_noOut (v w : Value) : NoOut (numMixedEqE v w) := by
+  unfold numMixedEqE; split <;> exact numObjEqE_noOut _ _
+
 theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (floatBinOp mode op v w) := by
   intro e h
   unfold floatBinOp at h
@@ -161,6 +176,7 @@ theorem floatBinOp_noOut (mode : IntMode) (op : BinOp) (v w : Value) : NoOut (fl
     | (cases h; rfl)
     | (cases h; done)
     | (cases h; exact isOut_coerceErr _ _)
+    | exact noOut_map _ (numMixedEqE_noOut _ _) e h
     | exact noOut_map _ (floatArgE_noOut _ _) e h
     | (refine noOut_bind (floatArgE_noOut _ _) (fun b => ?_) e h; noout_tac)
 
@@ -190,13 +206,17 @@ theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (eva
         subst h; exact objEq_noOut _ _ _ hq
       · split at h
         · cases h; exact isOut_strValErr _ _ _
-        · simp at h
+        · split at h
+          · exact noOut_map _ (numMixedEqE_noOut _ _) e h
+          · cases h
     · split at h
       · cases hq : objEq _ _ <;> rw [hq] at h <;> simp [Except.map] at h
         subst h; exact objEq_noOut _ _ _ hq
       · split at h
         · cases h; exact isOut_strValErr _ _ _
-        · simp at h
+        · split at h
+          · exact noOut_map _ (numMixedEqE_noOut _ _) e h
+          · cases h
     · split at h
       · exact strBinOp_noOut _ _ _ e h
       all_goals (repeat' split at h) <;> first | (cases h; rfl) | (cases h; exact isOut_coerceErr _ _) | simp_all [isOut]
