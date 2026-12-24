@@ -2258,7 +2258,7 @@ module SpinelAst
     raise Unsupported, "method(:#{f}) of methods with different parameters (#{loc(node)})" unless ps.size == 1
 
     # 値にしている lambda は、呼び出しに渡したブロックを f に渡さない
-    raise Unsupported, "method(:#{f}) of a method that uses its block (#{loc(node)})" if defs.any? { |d| uses_block_node?(d.body) || contains_super?(d.body) }
+    raise Unsupported, "method(:#{f}) of a method that uses its block (#{loc(node)})" if defs.any? { |d| d.body && (uses_block_node?(d.body) || contains_super?(d.body)) }
 
     vars = ps[0].map { { t: "var", name: _1 } }
     call =
