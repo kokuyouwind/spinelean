@@ -3006,34 +3006,8 @@ def intPowFloatE (mode : IntMode) (n : Int) (y : Float.Model) : Except Error Val
 /-! ### Integer・Float のメソッドに Rational・Complex を渡したとき（docs/decisions/2026-12-20-semantics-fixes-0-2-0.md）
 
 CRuby は Integer・Float の `**`・`fdiv`・`div` に Rational・Complex を渡すと、相手の `coerce` で揃えてから計算する
-（`rb_num_coerce_bin`。`case` の数のパターンの `===` は `num_equal` で `相手 == 自分`）。二項演算子と違って `binopD` を通らないので、
+（`rb_num_coerce_bin`）。二項演算子と違って `binopD` を通らないので、
 値オブジェクトの中身を読んで同じ値をここで計算する。Rational を返す場合（`2 ** 2r` など）と Complex の指数は意味論の対象外。 -/
-
-/-- `x == Rational(n, d)`（x は Integer か Float。ほかの値は false）。 -/
-def numEqRatE (mode : IntMode) (x : Value) (n d : Int) : Except Error Value :=
-  match x with
-  | .int k => .ok (.bool (decide (d = 1 ∧ n = k)))
-  | .float f => (ratToFloatE n d).bind fun r => evalBinOp mode .eq (.float f) (.float r)
-  -- String・Symbol のパターン（`when "a"`）の `===` は、数でない相手なら false
-  | _ => .ok (.bool false)
-
-/-- `x === w`（x は Integer か Float、w は Rational か Complex の値オブジェクト）。CRuby は `w == x`。
-Rational・Complex でなければ `none`。 -/
-def numObjEq? (mode : IntMode) (x w : Value) : Option (Except Error Value) :=
-  match w with
-  | .obj "Rational" _ =>
-    match ratParts? w with
-    | some (n, d) => some (numEqRatE mode x n d)
-    | none => some (.error (.outOfModel "Rational#== with a malformed Rational"))
-  | .obj "Complex" fs =>
-    match fs.lookup "@im", fs.lookup "@re" with
-    | some (.int 0), some re =>
-      match ratParts? re with
-      | some (n, d) => some (numEqRatE mode x n d)
-      | none => some (evalBinOp mode .eq x re)
-    | some (.int _), some _ => some (.ok (.bool false))
-    | _, _ => some (.error (.outOfModel "Complex#== with a part that is not an Integer"))
-  | _ => none
 
 /-- `n.fdiv(r)`（Rational の r。`Rational(n, 1).fdiv(r)`）: r が 0 なら `n.to_f / 0.0`、ほかは `(n / r).to_f`。 -/
 def intFdivRatE (n : Int) (rn rd : Int) : Except Error Value :=
@@ -17016,15 +16990,12 @@ where
     | .str s => evalStr s
 
 /-- `pat === v`。Integer と String のリテラルは `==` の別名、Range は `Range#===`（`cover?`）。Integer のリテラルと
-Rational・Complex の値は `numObjEq?`（CRuby は `v == pat`）。 -/
+数と Rational・Complex も `evalBinOp` が値で比べる（CRuby は `v == pat`）。 -/
 def caseEq (mode : IntMode) (pv v : Value) : Except Error Value :=
   match pv with
   | .range a b x => (rangeCover a b x v).map .bool
   | .frange a b x => (frangeCover a b x v).map .bool
-  | _ =>
-    match v with
-    | .obj _ _ => (numObjEq? mode pv v).getD (evalBinOp mode .eq pv v)
-    | _ => evalBinOp mode .eq pv v
+  | _ => evalBinOp mode .eq pv v
 
 /-- パターンを左から順に評価し、`pat === v`（`caseEq`）を調べる。どれかが合えば true。 -/
 def patsMatch (mode : IntMode) (v : Value) : List CasePat → Except Error Bool

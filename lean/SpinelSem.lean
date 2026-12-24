@@ -213,6 +213,7 @@ import SpinelSem.MutStrArrayLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumCaseEqLemmas
 import SpinelSem.NumMixLemmas
+import SpinelSem.NumObjectEqLemmas
 import SpinelSem.ObjectIntrospectLemmas
 import SpinelSem.OutputCheck
 import SpinelSem.PLemmas
