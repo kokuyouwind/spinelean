@@ -70,6 +70,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── program_input.rb     # 起動するときの入力（引数・標準入力・環境変数）と、テストの先頭の `# argv:`・`# input:` の行の読み方
 │   ├── exc_cause_check.rb   # `$!`・cause・引数のない raise の読み替えのランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── freeze_check.rb      # freeze・frozen? のランダムな差分テスト（CRuby・Spinel・意味論。make check の freeze-check）
+│   ├── instance_exec_check.rb # instance_exec・Method の値・中身のわからない Proc を `&` で渡す形のランダムな差分テスト（CRuby・Spinel・意味論。make check の instance-exec-check）
 │   ├── set_hash_check.rb    # 同一性で比べる Set・Set の freeze・Hash をキーにする Hash のランダムな差分テスト（make check の set-hash-check）
 │   ├── byte_str_check.rb    # バイト列の String（正しくない UTF-8 のリテラル・ASCII-8BIT）のメソッドのランダムな差分テスト（make check の byte-str-check）
 │   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
@@ -79,6 +80,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── coverage_artifact.rb # docs/coverage/ の Markdown から対応状況の JSON を build/coverage-artifact/ に作る（make coverage-artifact。メンテナー用）
 │   ├── coverage_md.rb       # docs/coverage/ の Markdown を項目の並びに読み直す（coverage_artifact.rb と site.rb が使う）
 │   ├── ast_class_body.rb    # ast.rb の続き。クラスの本体の途中で動くコード（フック・本体の文）と、クラスの関数の継承・extend・super の読み方（信頼する基盤。docs/decisions/2026-12-23-class-hooks.md）
+│   ├── ast_instance_exec.rb / ast_block_pass.rb # ast.rb の続き。`instance_exec`・`instance_eval` と、中身のわからない Proc を組み込みのメソッドに `&` で渡す形の読み方（信頼する基盤。docs/decisions/2026-12-24-instance-exec.md）
 │   ├── source_rewrite.rb    # 意味論の AST に形がない書き方（キーワード引数など）を、読む前に、同じに動く spinelean の Ruby の文面に書き換える（信頼する基盤。ast.rb が呼ぶ。docs/decisions/2026-12-23-source-rewrite.md）
 │   ├── source_rewrite_operators.rb / source_rewrite_libraries.rb # 上の続き。クラスが定義する演算子・to_s と、`require` するライブラリの書き換え（docs/decisions/2026-12-23-library-rewrite.md）
 │   ├── source_rewrite_namespaces.rb / source_rewrite_modules.rb # 上の続き。入れ子のクラス・モジュール、開き直し、モジュールの include・extend・module_function などの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
@@ -91,6 +93,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── splat_check.rb       # 上の書き換えで渡る値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の splat-check）
 │   ├── source_rewrite_forms.rb # 上の続き。`xs[i], xs[j] = …` などの多重代入、組み込みのメソッドの呼び出しをファイルに置いた定義の呼び出しにする形、`def C.f`、ブロックを渡す `C.new` の書き換え（docs/decisions/2026-12-24-helper-methods.md）
 │   ├── source_rewrite_dispatch.rb # 上の続き。`Hash.new { |h, k| … }`、`public_send`、`method(:f)` の書き換え（同上）
+│   ├── source_rewrite_methods.rb # 上の続き。Method・UnboundMethod の値（`o.method(:f)`・`K.instance_method(:f)`）の書き換え（docs/decisions/2026-12-24-instance-exec.md）
 │   ├── helper_check.rb      # 上の2つの書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の helper-check）
 │   ├── source_rewrite_builtin_keywords.rb # 上の続き。組み込みのメソッドに渡すキーワード引数（`round(half:)`・`lines(chomp:)`・`push(k: v)` など）の書き換え（docs/decisions/2026-12-24-builtin-keywords.md）
 │   ├── source_rewrite_struct_keywords.rb # 上の続き。`Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)` の書き換え（同上）

@@ -7651,8 +7651,20 @@ CRuby では proc を作ったメソッド（か lambda）から戻るが、Spin
 def nestedProcRetSpinel : Error :=
   .outOfModel "return in a proc made inside a proc or lambda body (Spinel returns only from the inner proc)"
 
-/-- 可変長引数 `*r` のあるメソッドにブロックや `&p` を渡す呼び出し（まだ意味論の対象外。docs/decisions/2026-12-16-rest-setter.md）。 -/
-def restBlockOom : Error := .outOfModel "passing a block to a method with a rest parameter (*r)"
+/-- `invokeBlockO` の、可変長引数のないメソッドを呼ぶ部分（可変長引数のあるメソッドを `MethodDef.restDef` にしてから呼ぶ）。 -/
+def invokeBlockN (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
+  if m.params.length = vs.length then
+    match withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s)) with
+    | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+    | (.error e, st2) => (.error e, st2)
+  else if m.optOk vs.length then
+    -- 既定引数
+    match withHomeO (m.withDefaults vs.length).body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st
+        (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
+    | (.ok v, st2) => (.ok v, { st2 with env := st.env })
+    | (.error e, st2) => (.error e, st2)
+  else
+    (.error (arityError m vs), st)
 
 /-- ブロックを渡してメソッド `g` を呼ぶ。本体のローカル変数に `blockMarker` を足し、呼び出しの後は
 ローカル変数だけを元に戻す（呼び出し元の変数を積んだ `frames` は、`callBlockO` が戻す）。 -/
@@ -7662,7 +7674,12 @@ def invokeBlockO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Out
   | none => (.error (missingMethod mode g), st)
   | some m =>
     match m.rest with
-    | some _ => (.error restBlockOom, st)
+    | some r =>
+      -- 可変長引数は `invokeDefO` と同じく新しい配列にまとめる
+      if m.params.length ≤ vs.length then
+        invokeBlockN run (m.restDef r) (vs.take m.params.length ++ [.ref "Array" st.heap.length])
+          { st with heap := st.heap ++ [.arr (vs.drop m.params.length)] }
+      else invokeBlockN run (m.restDef r) vs st
     | none =>
       if m.params.length = vs.length then
         match withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s)) with
@@ -7706,6 +7723,26 @@ def procBodyO (run : MethodDef → St → Outcome Value) (body : Expr) (env : En
   | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
   | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
 
+/-- `instance_exec` で Proc を呼ぶときに、引数の先頭に置く印。中身は、本体の中で self になる値（`%` を含むので Ruby のクラスと
+重ならない）。 -/
+def selfMark (s : Value) : Value := .obj "%self" [(selfKey, s)]
+
+/-- Proc の環境の self を `s` に替える（作った時点の self と、作りかけのオブジェクトは見えなくなる）。 -/
+def rebindSelf (s : Value) (env : Env) : Env :=
+  (selfKey, s) :: env.filter (fun kv => kv.1 != selfKey && kv.1 != ctorKey)
+
+/-- 番地 `a` の Proc（`lam`・`ps`・`body`）を、環境 `env` と引数 `ws` で呼ぶ。`invokeProcO` の本体。 -/
+def procApplyO (mode : IntMode) (run : MethodDef → St → Outcome Value) (a : Nat) (lam : Bool) (ps : List String) (body : Expr)
+    (env : Env) (ws : List Value) (st : St) : Outcome Value :=
+  if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
+  else if body.hasProcRet = true ∧ mode = .spinel then (.error nestedProcRetSpinel, st)
+  else
+    excO (fun s => { s with env := st.env, frames := st.frames })
+      (handleO (withHomeO (lam && body.hasProcRet) (bindParams env ps (if lam then ws else yieldArgs ps ws st.heap)) st
+        (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (run { name := procCallName, params := ps, body } s)))
+      (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
+      (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc a v), s)))
+
 /-- Proc を呼ぶ。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
 `frames` を元に戻す（とらえた変数の書き換えはセルに残る）。
 - proc: 引数の数が合わなければ足りない分は nil、多い分は捨てる。配列1つで引数が2つ以上なら分解する（`yieldArgs`）
@@ -7720,14 +7757,7 @@ def invokeProcO (mode : IntMode) (run : MethodDef → St → Outcome Value) (vs 
   | .ref _ a :: ws =>
     match st.heap[a]? with
     | some (.proc lam ps body env) =>
-      if lam && ps.length != ws.length then (.error (procArityError ps ws), st)
-      else if body.hasProcRet = true ∧ mode = .spinel then (.error nestedProcRetSpinel, st)
-      else
-        excO (fun s => { s with env := st.env, frames := st.frames })
-          (handleO (withHomeO (lam && body.hasProcRet) (bindParams env ps (if lam then ws else yieldArgs ps ws st.heap)) st
-            (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (run { name := procCallName, params := ps, body } s)))
-          (fun v s => (.ok v, { s with env := st.env, frames := st.frames }))
-          (fun v s => if lam then (.ok v, { s with env := st.env, frames := st.frames }) else (.error (.brkProc a v), s)))
+      procApplyO mode run a lam ps body env ws st
     -- `f << g`・`f >> g`: 先の Proc `p` を引数のまま呼び、その値で後の Proc `q` を呼ぶ（CRuby の proc.c の compose）
     | some (.procComp _ p q) =>
       procBodyO run (.call procCallName [.var "%q", .call procCallName (.var "%p" :: procArgExprs ws.length)])
@@ -7737,6 +7767,13 @@ def invokeProcO (mode : IntMode) (run : MethodDef → St → Outcome Value) (vs 
       if ((got ++ ws).length : Int) < n then allocO "Proc" (.procCurry lam n p (got ++ ws)) st
       else procBodyO run (.call procCallName (.var "%p" :: procArgExprs (got ++ ws).length)) (("%p", p) :: procArgEnv (got ++ ws)) st
     | _ => (.error danglingError, st)
+  -- `instance_exec`・`instance_eval`: 環境の self を替えて、同じように呼ぶ（docs/decisions/2026-12-24-instance-exec.md）
+  | .obj _ [(_, slf)] :: .ref _ a :: ws =>
+    match st.heap[a]? with
+    | some (.proc lam ps body env0) =>
+      procApplyO mode run a lam ps body (rebindSelf slf env0) ws st
+    | some (.procComp ..) | some (.procCurry ..) => (.error (.outOfModel "instance_exec with a composed or curried Proc"), st)
+    | _ => (.error danglingError, st)
   | _ => (.error danglingError, st)
 
 /-- `&p` で渡すものとして意味論が扱う値: Proc か nil（`f(&nil)` はブロックなし）。 -/
@@ -7745,6 +7782,21 @@ def procArgOk : Value → Bool
   | .nil => true
   | _ => false
 
+/-- `invokeProcArgO` の、可変長引数のないメソッドを呼ぶ部分。`&b` の `b` に `pv` を入れる。 -/
+def invokeProcArgN (run : MethodDef → St → Outcome Value) (m : MethodDef) (b : String) (pv : Value) (ws : List Value) (st : St) :
+    Outcome Value :=
+  if m.params.length = ws.length then
+    match withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s)) with
+    | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+    | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+  else if m.optOk ws.length then
+    -- 既定引数
+    match withHomeO (m.withDefaults ws.length).body.hasProcRet ((b, pv) :: m.params.zip ws) st
+        (fun s => catchRetO (run (m.withDefaults ws.length) s)) with
+    | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+    | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+  else (.error (arityError m ws), st)
+
 /-- Proc を `&blk` の引数に渡してメソッド `g` を呼ぶ。`vs` の先頭が渡すもの。`g` が `&blk` を受け取らないメソッド
 （`yield` で呼ぶメソッド）なら意味論の対象外。 -/
 def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
@@ -7752,7 +7804,16 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
   match ms.find? g, vs with
   | some m, pv :: ws =>
     match m.rest with
-    | some _ => (.error restBlockOom, st)
+    | some r =>
+      match m.blockParam with
+      | some b =>
+        if procArgOk pv then
+          if m.params.length ≤ ws.length then
+            invokeProcArgN run (m.restDef r) b pv (ws.take m.params.length ++ [.ref "Array" st.heap.length])
+              { st with heap := st.heap ++ [.arr (ws.drop m.params.length)] }
+          else invokeProcArgN run (m.restDef r) b pv ws st
+        else (.error (.outOfModel "passing a non-Proc value with &"), st)
+      | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
     | none =>
       match m.blockParam with
       | some b =>
@@ -14445,6 +14506,16 @@ def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (
       if lam ∧ n ≠ ps.length then
         (.error (.exc "ArgumentError" s!"wrong number of arguments (given {n}, expected {ps.length})"), st)
       else allocO "Proc" (.procCurry lam n (.ref "Proc" a) []) st
+    -- `o.instance_exec(vs, &p)` は `p.%exec(o, vs)`、`o.instance_exec(*xs, &p)` は `p.%exec_splat(o, xs)`（`harness/ast.rb`）
+    | "%exec", s :: ws, _ => inv procCallName (selfMark s :: .ref "Proc" a :: ws) st
+    -- トップレベルに書いたレシーバなしの `instance_exec(vs, &p)`。self は main で、`self` と `@x` は意味論の対象外（どのクラスの
+    -- オブジェクトでもない印を self にする）
+    | "%exec_main", ws, _ =>
+      inv procCallName (selfMark (.ref homeClass st.heap.length) :: .ref "Proc" a :: ws) { st with heap := st.heap ++ [.home] }
+    | "%exec_splat", [s, .ref "Array" b], _ =>
+      match arrGet st.heap b with
+      | some ws => inv procCallName (selfMark s :: .ref "Proc" a :: ws) st
+      | none => (.error danglingError, st)
     | _, _, _ => (.error (.outOfModel s!"Proc#{f} is not in the semantics"), st)
 
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、

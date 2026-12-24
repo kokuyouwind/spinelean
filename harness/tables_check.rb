@@ -38,6 +38,9 @@ PROBE = <<~'RUBY'
   base = [Object, Kernel, BasicObject]
   own = ->(k) { all.(k).reject { |n| base.include?(k.instance_method(n).owner) } }
   [Integer, Float, String, Struct, Data, Module, Enumerable, Comparable].each { |k| puts "#{k} #{own.(k).join(' ')}" }
+  # 値のクラス k が Object より手前で持つ public のメソッド
+  open = ->(k) { k.instance_methods.map(&:to_s).grep(name_ok).reject { |n| base.include?(k.instance_method(n).owner) }.sort }
+  [Integer, Float, Rational, Complex, String, Symbol, Array, Hash, Range, Proc, NilClass, TrueClass, FalseClass].each { |k| puts "value:#{k} #{open.(k).join(' ')}" }
   # 例外クラスの名前（`spinel-sem tables` に、意味論が例外クラスとして扱うかを尋ねる候補）
   excs = []
   ObjectSpace.each_object(Class) { |c| excs << c.name if c <= Exception && c.name && !c.name.include?("::") }
@@ -82,6 +85,10 @@ def core_methods_source(probe)
       # 継承したものと、Object・Kernel のメソッドを定義し直したものを含む）
       SELF_CLASSES = {
     #{classes.map { |k| "    #{k.inspect} => %w[\n#{wrap(probe.fetch(k), '      ')}\n    ].freeze" }.join(",\n")}
+      }.freeze
+      # 値のクラスが、Object より手前で持つ public のメソッド（Object・Kernel のメソッドを定義し直したものは含まない）
+      VALUE_CLASSES = {
+    #{probe.keys.grep(/\Avalue:/).map { |k| "    #{k.delete_prefix('value:').inspect} => %w[\n#{wrap(probe.fetch(k), '      ')}\n    ].freeze" }.join(",\n")}
       }.freeze
       # トップレベルの定数のうち、クラス・モジュールの名前（このファイルで定義していなければ `C.new` を読まない）
       CLASSES = %w[

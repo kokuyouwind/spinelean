@@ -24,6 +24,7 @@ require_relative "fresh_strings"
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
 #   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
 #   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
+#   MethodPass     Method・UnboundMethod の値（source_rewrite_methods.rb）
 #   DefaultProcPass `Hash.new { |h, k| … }`（同上）
 #   MultiPass      左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
 #   YieldPass      モジュールのメソッドと、Enumerable の each の `&b`
@@ -1252,6 +1253,7 @@ require_relative "source_rewrite_modules"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_methods"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_params"
@@ -1259,7 +1261,7 @@ require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_struct_keywords"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, NamespacePass, SingletonPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, MethodPass, DefaultProcPass, StatementPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
