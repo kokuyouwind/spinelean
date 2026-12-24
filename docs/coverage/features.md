@@ -6,8 +6,8 @@
 
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| 文法要素 | 95.5% | `██████████` | 81 | 0 | 4 | 2 |
-| クラスとメソッド | 98.8% | `██████████` | 1272 | 1 | 17 | 110 |
+| 文法要素 | 96.6% | `██████████` | 82 | 0 | 3 | 2 |
+| クラスとメソッド | 99.2% | `██████████` | 1278 | 1 | 11 | 110 |
 
 ## 文法要素
 
@@ -18,7 +18,7 @@
 | ブロック | 100.0% | `██████████` | 7 | 0 | 0 | 0 |
 | ブロックのメソッド | 100.0% | `██████████` | 13 | 0 | 0 | 0 |
 | 例外 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
-| 型 | 87.5% | `█████████░` | 21 | 0 | 3 | 1 |
+| 型 | 91.7% | `█████████░` | 22 | 0 | 2 | 1 |
 | 表示 | 100.0% | `██████████` | 2 | 0 | 0 | 0 |
 | グローバル変数 | 100.0% | `██████████` | 1 | 0 | 0 | 0 |
 | 文字列 | 100.0% | `██████████` | 4 | 0 | 0 | 0 |
@@ -107,7 +107,7 @@
 
 </details>
 
-<details><summary><b>型</b> 87.5% <code>█████████░</code></summary>
+<details><summary><b>型</b> 91.7% <code>█████████░</code></summary>
 
 | 項目 | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -131,7 +131,7 @@
 | Rational | 🟢 済 | 1 / 1 |  |
 | Set | 🟢 済 | 1 / 1 |  |
 | Fiber | 🟢 済 | 1 / 1 |  |
-| Thread | 🔴 未 | 0 / 1 | block on a constant |
+| Thread | 🟢 済 | 1 / 1 |  |
 | Mutex | 🟢 済 | 1 / 1 |  |
 | Queue / SizedQueue | 🟢 済 | 1 / 1 |  |
 | ConditionVariable | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
@@ -228,7 +228,7 @@
 | Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
 | Fiber | 50.0% | `█████░░░░░` | 1 | 0 | 1 | 8 |
-| Thread | 0.0% | `░░░░░░░░░░` | 0 | 0 | 10 | 22 |
+| Thread | 60.0% | `██████░░░░` | 6 | 0 | 4 | 22 |
 
 <details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
 
@@ -1787,41 +1787,41 @@
 
 </details>
 
-<details><summary><b>Thread</b> 0.0% <code>░░░░░░░░░░</code></summary>
+<details><summary><b>Thread</b> 60.0% <code>██████░░░░</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `[]` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `[]=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `abort_on_exception` | 🔴 未 | 0 / 1 | `p(x.abort_on_exception)` block on a constant |
+| `abort_on_exception` | 🟢 済 | 1 / 1 |  |
 | `abort_on_exception=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `add_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `alive?` | 🔴 未 | 0 / 1 | `p(x.alive?)` block on a constant |
+| `alive?` | 🔴 未 | 0 / 1 | `p(x.alive?)` 意味論の対象外 |
 | `fetch` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `group` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `inspect` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `join` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `key?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `keys` | 🔴 未 | 0 / 1 | `p(x.keys)` block on a constant |
+| `keys` | 🟢 済 | 1 / 1 |  |
 | `kill` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `name` | 🔴 未 | 0 / 1 | `p(x.name)` block on a constant |
+| `name` | 🟢 済 | 1 / 1 |  |
 | `name=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `native_thread_id` | ⚪ Spinel で動かず | 0 / 0 | `p(x.native_thread_id)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `priority` | 🔴 未 | 0 / 1 | `p(x.priority)` block on a constant |
+| `priority` | 🟢 済 | 1 / 1 |  |
 | `priority=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `report_on_exception` | 🔴 未 | 0 / 1 | `p(x.report_on_exception)` block on a constant |
+| `report_on_exception` | 🟢 済 | 1 / 1 |  |
 | `report_on_exception=` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `run` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `set_trace_func` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `status` | 🔴 未 | 0 / 1 | `p(x.status)` block on a constant |
-| `stop?` | 🔴 未 | 0 / 1 | `p(x.stop?)` block on a constant |
+| `status` | 🔴 未 | 0 / 1 | `p(x.status)` 意味論の対象外 |
+| `stop?` | 🔴 未 | 0 / 1 | `p(x.stop?)` 意味論の対象外 |
 | `terminate` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable?` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable_get` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `thread_variable_set` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `thread_variables` | 🔴 未 | 0 / 1 | `p(x.thread_variables)` block on a constant |
+| `thread_variables` | 🔴 未 | 0 / 1 | `p(x.thread_variables)` 意味論の対象外 |
 | `to_s` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
-| `value` | 🔴 未 | 0 / 1 | `p(x.value)` block on a constant |
+| `value` | 🟢 済 | 1 / 1 |  |
 | `wakeup` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 
 </details>

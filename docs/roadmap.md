@@ -21,7 +21,7 @@
 | L0 | Integer・Float・ASCII の String・Array・Hash・Range・ブロック・Proc・継承なしのクラス・return・よく使う組み込み | 到達 |
 | L1 | Symbol・定数・多重代入・`raise` / `rescue`（`else`・`ensure`・`retry`）・`is_a?`・既定値つきの引数・継承・組み込みクラスを開く構文・Struct・Data・module の include・`def self.f`・`M::K`・Comparable・Enumerable・Enumerator・`step`・`format`、可変長引数 `*r`・代入のメソッド `def x=(v)`・パターンマッチ `case/in`・`catch` / `throw` | 到達。キーワード引数と `*` を使う多重代入は、読む前に書き換える（呼び出し先が決まらない形は残る） |
 | L2 | ビット演算・バイナリ String・`bytes` / `pack`・変更可能な String | 到達。String は UTF-8 と、壊れた UTF-8・ASCII-8BIT のバイト列を持ち、Spinel モードの Bignum と `Marshal.dump` / `load` も入れた（`pack` は意味論にない） |
-| L3 | 入出力・正規表現・スレッド・メタプログラミング | 一部を入れた: 正規表現と MatchData、StringIO、`Thread::Mutex`・`Thread::Queue`、`respond_to?`・`__send__`・`method(:name)`。`ARGV`・標準入力（`gets` など）・`ENV` は、任意の入力について証明できる。ほかの外の入力（`File`・`system`・`Time.now`）は引数にする設計の判断が要るので、まだ入れていない。Fiber は、`Fiber.yield` が本体に直接書いてある形だけを読む。Thread は後回し |
+| L3 | 入出力・正規表現・スレッド・メタプログラミング | 一部を入れた: 正規表現と MatchData、StringIO、`Thread::Mutex`・`Thread::Queue`、`respond_to?`・`__send__`・`method(:name)`。`ARGV`・標準入力（`gets` など）・`ENV` は、任意の入力について証明できる。ほかの外の入力（`File`・`system`・`Time.now`）は引数にする設計の判断が要るので、まだ入れていない。Fiber は、`Fiber.yield` が本体に直接書いてある形だけを読む。Thread は、どの順に切り替わっても結果が同じだと文面から言えるファイルだけを読む |
 
 組み込みクラスを開く構文（`class Integer; def gcd(other) ... end; end`）は L1 に入れた。
 Spinel 自身が `builtins/*.rb` をこの構文で書いているので、網羅の対象になる。
