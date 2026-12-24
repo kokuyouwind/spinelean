@@ -638,6 +638,7 @@ module SpinelAst
     @top_stmts = stmts
     @late_consts = []
     @range_vars = range_only_vars(root)
+    @array_vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @program_root = root
     @enumerable_only = nil
@@ -3193,10 +3194,27 @@ module SpinelAst
     # `==` を定義したクラスのあるプログラムでは、`!=` は `==` を呼んで否定する（`BasicObject#!=`）
     return { t: "op_call", op:, lhs:, rhs: } if @own_eq && op == "=="
     return { t: "not", arg: { t: "op_call", op: "==", lhs:, rhs: } } if @own_eq && op == "!="
+    lhs = format_receiver(lhs, rhs) if op == "%"
     call = (@comparable && CMP_OPS.include?(op)) || ((@uses_set || @uses_time) && SET_OPS.include?(op)) ||
            (@uses_num && NUM_OPS.include?(op))
     { t: call ? "op_call" : "binop", op:, lhs:, rhs: }
   end
+
+  # 配列を渡す `fmt % ary` の左辺。`%` の二項演算が配列の中身を読むのは、左辺がヒープの String のときだけなので、右辺が
+  # 配列かもしれず、左辺が文字列かもしれないなら、左辺を `dup` する（数なら同じ値で、ほかの値は `%` の NoMethodError が同じ）。右辺を評価する間に左辺の文字列を書き換えられる形は、`dup` だと
+  # 違う値になるので対象にしない。docs/decisions/2026-12-24-binary-keys-symbols.md
+  def format_receiver(lhs, rhs)
+    literal = %w[str interp].include?(lhs[:t])
+    array = rhs[:t] == "array" || (rhs[:t] == "var" && @array_vars.include?(rhs[:name]))
+    return lhs if !array || %w[int float].include?(lhs[:t]) || %w[% dup initialize_copy].any? { @class_methods.include?(_1) }
+    return { t: "send", recv: lhs, name: "%str_new", args: [] } if literal
+    quiet?(rhs) ? { t: "send", recv: lhs, name: "dup", args: [] } : lhs
+  end
+
+  QUIET = %w[array int float str sym nil true false var ivar self].freeze
+
+  # 評価しても、メソッドを呼ばず、何も書き換えない式か
+  def quiet?(e) = QUIET.include?(e[:t]) && (e[:elems] || []).all? { quiet?(_1) }
 
   # `case v` の `when 2` は、v が Comparable を include したか `==` を定義したクラスのオブジェクトなら `v == 2` を呼ぶ。意味論の case は
   # メソッドを呼ばない（docs/decisions/2026-12-24-case-when-equality.md）

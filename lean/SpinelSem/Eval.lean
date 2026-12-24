@@ -5866,8 +5866,6 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
     match w with
     | .ref d b =>
       if d = "String" then strBinO mode op (.str t) (strDeref st.heap (.ref d b)) st
-      -- `"%d %s" % [a, b]`
-      else if op = .mod ∧ d = "Array" then strModArrO t b st
       else liftE st (evalBinOp mode op (.str t) (.ref d b))
     | w => liftE st (evalBinOp mode op (.str t) w)
   | v => liftE st (evalBinOp mode op v w)
