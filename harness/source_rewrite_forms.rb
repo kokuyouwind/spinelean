@@ -185,9 +185,9 @@ module SourceRewrite
       end.uniq
       @used = []
       @nodes.grep(Prism::CallNode).each { |n| call(n) unless n.safe_navigation? || heredocs_in?(n) }
-      return if @used.empty? && !@object
+      return if @used.empty?
 
-      prepend_definitions { @used.flat_map { |k| [*DEFS[k][3], k] }.uniq.map { |k| definition(k) }.join + (@object ? "class Object#{PREFIX}new; attr_writer :#{PREFIX}w; end;" : "") }
+      prepend_definitions { @used.flat_map { |k| [*DEFS[k][3], k] }.uniq.map { |k| definition(k) }.join }
     end
 
     def definition(k)
@@ -316,12 +316,6 @@ module SourceRewrite
         elsif as.size == 1 then use(n, :hash_of) { "#{PREFIX}hash_of(#{text(as[0])})" }
         elsif as.size.even? then @edits[n] = -> { "({#{as.each_slice(2).map { |k, v| "#{text(k)} => #{text(v)}" }.join(", ")}})" }
         end
-      elsif name == :Object && n.name == :new && n.block.nil? && as.empty?
-        # 名前を見せなければ、空のクラスのオブジェクトと同じ
-        return if code.match?(SingletonPass::SHOWN) || code.match?(SingletonPass::NAMED)
-
-        @object = true
-        @edits[n] = -> { "Object#{PREFIX}new.new" }
       elsif name == :Integer && n.name == :sqrt && as.size == 1 && kh.nil? && n.block.nil? && !as[0].is_a?(Prism::SplatNode)
         use(n, :isqrt) { "#{PREFIX}isqrt(#{text(as[0])})" }
       elsif name == :Array && n.name == :new && n.block.nil? && kh.nil? && as.size == 2 && as.none? { |a| a.is_a?(Prism::SplatNode) } && !read_only?(as[1]) && !as[1].is_a?(Prism::ConstantReadNode)

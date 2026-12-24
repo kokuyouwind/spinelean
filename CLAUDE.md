@@ -82,6 +82,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── coverage_md.rb       # docs/coverage/ の Markdown を項目の並びに読み直す（coverage_artifact.rb と site.rb が使う）
 │   ├── ast_class_body.rb    # ast.rb の続き。クラスの本体の途中で動くコード（フック・本体の文）と、クラスの関数の継承・extend・super の読み方（信頼する基盤。docs/decisions/2026-12-23-class-hooks.md）
 │   ├── ast_instance_exec.rb / ast_block_pass.rb # ast.rb の続き。`instance_exec`・`instance_eval` と、中身のわからない Proc を組み込みのメソッドに `&` で渡す形の読み方（信頼する基盤。docs/decisions/2026-12-24-instance-exec.md）
+│   ├── ast_regexp.rb        # ast.rb の続き。`Regexp.new` と式展開のある正規表現の読み方（信頼する基盤。docs/decisions/2026-12-24-module-body.md）
 │   ├── source_rewrite.rb    # 意味論の AST に形がない書き方（キーワード引数など）を、読む前に、同じに動く spinelean の Ruby の文面に書き換える（信頼する基盤。ast.rb が呼ぶ。docs/decisions/2026-12-23-source-rewrite.md）
 │   ├── source_rewrite_operators.rb / source_rewrite_libraries.rb # 上の続き。クラスが定義する演算子・to_s と、`require` するライブラリの書き換え（docs/decisions/2026-12-23-library-rewrite.md）
 │   ├── source_rewrite_namespaces.rb / source_rewrite_modules.rb # 上の続き。入れ子のクラス・モジュール、開き直し、モジュールの include・extend・module_function などの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
@@ -96,6 +97,9 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_dispatch.rb # 上の続き。`Hash.new { |h, k| … }`、`public_send`、`method(:f)` の書き換え（同上）
 │   ├── source_rewrite_methods.rb # 上の続き。Method・UnboundMethod の値（`o.method(:f)`・`K.instance_method(:f)`）の書き換え（docs/decisions/2026-12-24-instance-exec.md）
 │   ├── helper_check.rb      # 上の2つの書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の helper-check）
+│   ├── source_rewrite_bodies.rb # 上の続き。モジュールの本体に書いた文、クラス・モジュールの本体のローカル変数、`private_constant` の書き換え（docs/decisions/2026-12-24-module-body.md）
+│   ├── source_rewrite_values.rb # 上の続き。名前を見せる `Object.new` と、`Regexp` の関数の書き換え（同上。`Regexp.new` と式展開のある正規表現は ast_regexp.rb が読む）
+│   ├── body_check.rb        # モジュールの本体の文で動く順と見えるメソッドが変わらないかの、ランダムな差分テスト（CRuby と意味論。make check の body-check）
 │   ├── source_rewrite_builtin_keywords.rb # 上の続き。組み込みのメソッドに渡すキーワード引数（`round(half:)`・`lines(chomp:)`・`push(k: v)` など）と、キーワード引数を受け取らない自作のメソッドに渡すものの書き換え（docs/decisions/2026-12-24-builtin-keywords.md・2026-12-24-own-method-keywords.md）
 │   ├── source_rewrite_struct_keywords.rb # 上の続き。`Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)` の書き換え（同上）
 │   ├── builtin_keyword_check.rb # 組み込みのメソッドのキーワード引数の書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の builtin-keyword-check）

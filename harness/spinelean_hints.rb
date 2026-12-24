@@ -223,7 +223,7 @@ module SpineleanHints
     when /\Ahook self\.(\S+) of (\S+) that includes or extends \S+ again\z/
       ["フック `self.#{$1}` の中で、同じモジュール `#{$2}` をまた入れる形は読めません", nil]
     when /\Alocal variable in a class body\z/
-      ["クラスの本体に直接書いたローカル変数はまだありません", "定数か、クラスの関数の中のローカル変数にしてください"]
+      ["クラスの本体に直接書いたローカル変数のうち、この形はまだありません（`rescue => e` や `defined?` で使うものなど）", "定数か、クラスの関数の中のローカル変数にしてください"]
     when /\Adefining self\.(\S+) in a class\z/
       ["クラスの関数に `#{$1}` という名前は使えません", "別の名前にしてください"]
     when /\Aclass function (\S+) defined twice\z/, /\Aconstant (\S+) assigned twice in class (\S+)\z/
@@ -280,7 +280,7 @@ module SpineleanHints
     when /\Adefining (\S+) in a module\z/
       ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
     when /\Aonly def and constant assignments in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/
-      ["モジュールの本体に書けるのは、`&blk` を使わない `def`・`def self.f` と定数の代入だけです", "`include`・`extend`・`module_function`・`attr_reader` と入れ子のクラスは、メソッドの一覧や定数の名前を実行時に調べる書き方（`const_get`・`ancestors` など）がファイルになければ読めます"]
+      ["モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など）", "本体で動かす文は、呼ぶ関数や使う定数の定義より後ろに書いてください。`include`・`extend`・`module_function`・`attr_reader` と入れ子のクラスは、メソッドの一覧や定数の名前を実行時に調べる書き方（`const_get`・`ancestors` など）がファイルになければ読めます"]
     when /\A(\S+)\.new on a module\z/
       ["`#{$1}` はモジュールなので `new` できません", "クラスに `include #{$1}` して、そのクラスの `new` を使ってください"]
     when /\Ainclude (\S+) \(only Comparable, Enumerable, or a module defined earlier in this file\)\z/

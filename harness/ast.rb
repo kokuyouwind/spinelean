@@ -14,6 +14,7 @@ require_relative "ast_pattern"
 require_relative "ast_class_body"
 require_relative "ast_instance_exec"
 require_relative "ast_block_pass"
+require_relative "ast_regexp"
 require_relative "source_rewrite"
 
 module SpinelAst
@@ -620,7 +621,7 @@ module SpinelAst
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # docs/decisions/2026-12-16-rest-setter.md: クラスの本体に def で書いた代入のメソッド `x=` の名前と、`o.x = e` の値を
     # 入れておく隠れた変数の番号
-    @def_setters = stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) }.map { |d| d.name.to_s }
+    @def_setters = stmts.select { |c| c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) }.flat_map { |c| class_body(c).grep(Prism::DefNode) }.map { |d| d.name.to_s }
                         .select { |n| SETTER_NAME.match?(n) }.uniq
     @asgn_tmp = 0
     # docs/decisions/2026-12-23-string-encoding.md: `x.encoding` の x の作り方（最初の `encoding` を読むときに調べる）
@@ -1030,8 +1031,7 @@ module SpinelAst
     raise Unsupported, "regexp option or encoding #{bad} (#{loc(node)})" if bad
     src = node.unescaped.b
     raise Unsupported, "regexp with a character that is not printable ASCII (#{loc(node)})" unless src.each_byte.all? { _1.between?(32, 126) }
-    opts = (node.ignore_case? ? 1 : 0) + (node.extended? ? 2 : 0) + (node.multi_line? ? 4 : 0)
-    { t: "send", recv: { t: "str", v: src.force_encoding(Encoding::UTF_8) }, name: "%regexp", args: [{ t: "int", v: opts.to_s }] }
+    regexp_of({ t: "str", v: src.force_encoding(Encoding::UTF_8) }, { t: "int", v: regexp_flag_bits(node).to_s })
   end
 
   # docs/decisions/2026-12-07-alias-gvar.md: グローバル変数 `$g` は、隠れた定数 `$g`（Ruby の定数の名前にならない）に入れた
@@ -1635,6 +1635,7 @@ module SpinelAst
     if class_body(@class_nodes[name]).grep(Prism::ConstantWriteNode).count { |k| k.name.to_s == kname } > 1
       raise Unsupported, "constant #{kname} assigned twice in class #{name} (#{loc(n)})"
     end
+    check_later_functions(n, @class_nodes[name], defined_funcs)
     @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name,
              const_init: true, class_const: true }
     begin
@@ -1898,7 +1899,8 @@ module SpinelAst
           if n.is_a?(Prism::ConstantWriteNode)
             kname = n.name.to_s
             raise Unsupported, "#{record_label(n.value)} in a module (#{loc(n)})" if record_call?(n.value)
-            raise Unsupported, "constant #{kname} assigned twice in module #{name} (#{loc(n)})" if consts.any? { |c| c[:e][:name] == "#{name}::#{kname}" }
+            raise Unsupported, "constant #{kname} assigned twice in module #{name} (#{loc(n)})" if consts.any? { |c| c[:e][:t] == "const_set" && c[:e][:name] == "#{name}::#{kname}" }
+            check_later_functions(n, node, defined_funcs)
             @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name, const_init: true }
             begin
               v = with_flags(in_proc: true) { with_ret(false) { with_jump(nil) { expr(n.value) } } }
@@ -1908,8 +1910,10 @@ module SpinelAst
             consts << { t: "expr", e: { t: "const_set", name: "#{name}::#{kname}", value: v } }
             next
           end
+          # 本体で動く文を入れた関数の呼び出し（harness/source_rewrite_bodies.rb）。定数の代入と同じく、書いた順に動かす
+          next consts << { t: "expr", e: { t: "call", name: "#{name}.#{n.name}", args: [] } } if body_run?(n, defined_funcs)
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
-          mname = member_def_name(n)
+          mname = member_def_name(n, setter: n.receiver.nil?)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
@@ -1948,6 +1952,10 @@ module SpinelAst
     h = { t: "class", name:, members:, module: true }
     h[:smethods] = smethods unless smethods.empty?
     [h] + consts
+  end
+
+  def body_run?(n, funcs)
+    @rewritten && n.is_a?(Prism::CallNode) && n.receiver.nil? && n.block.nil? && n.name.start_with?(SourceRewrite::PREFIX) && funcs.include?(n.name.to_s)
   end
 
   # インスタンス変数を読み書きする式を含むか（開いた組み込みのクラス、Struct の本体、モジュールの関数の本体）
@@ -2763,6 +2771,9 @@ module SpinelAst
       return { t: "const", name: "ARGV" } if argv?(node)
 
       par = node.parent
+      if (option = regexp_const(node))
+        return option
+      end
       return conv_call("%encoding", { t: "str", v: ENCODINGS[node.name.to_s] }) if encoding_const?(node)
       # `Math::PI`・`Math::E` は CRuby の値（M_PI・M_E を double にしたもの）の Float のリテラル
       if math_module?(par) && MATH_CONSTS.key?(node.name.to_s)
@@ -2796,6 +2807,7 @@ module SpinelAst
       end
     # docs/decisions/2026-12-13-regexp.md: 正規表現のリテラルと、`$1`・`$&`・`` $` ``・`$'`
     when Prism::RegularExpressionNode then regexp_lit(node)
+    when Prism::InterpolatedRegularExpressionNode then regexp_interp(node)
     when Prism::NumberedReferenceReadNode
       last_match_read(node)
       { t: "if", cond: { t: "var", name: "$~" }, then: { t: "send", recv: { t: "var", name: "$~" }, name: "[]", args: [{ t: "int", v: node.number.to_s }] },
@@ -4210,6 +4222,7 @@ module SpinelAst
         return exc_op("new", { t: "str", v: node.receiver.name.to_s }, args[0] || { t: "nil" }) if @exc_full
         return { t: "send", recv: { t: "nil" }, name: "%exc_new", args: [{ t: "str", v: node.receiver.name.to_s }, args[0] || { t: "nil" }] }
       end
+      return regexp_new(node, args) if regexp_class?(node.receiver)
       # 組み込みのクラス（Ractor・String・例外クラスなど）の new は意味論にない。意味論はこのファイルで定義していないクラスの
       # new を NameError（定義する前に使った）にするので、ここで断る（2026-12-05）
       if CoreMethods::CLASSES.include?(node.receiver.name.to_s) && !@class_names.include?(node.receiver.name.to_s)
