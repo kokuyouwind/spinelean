@@ -402,7 +402,7 @@ module SourceRewrite
       @nodes.each do |n|
         case n
         when Prism::CallNode
-          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && (own_compare || literal?(n.receiver) || literal?(n.arguments&.arguments&.first))) || search?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
+          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && (own_compare || computed_number?(n.receiver))) || search?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
 
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode
@@ -457,6 +457,13 @@ module SourceRewrite
     def constant?(n) = n.is_a?(Prism::ConstantReadNode)
 
     def number?(n) = n.is_a?(Prism::IntegerNode) || n.is_a?(Prism::FloatNode)
+
+    # 数のリテラルだけの計算か。文字列の `<=>` は相手の `<=>` を呼び、Object#<=> が `==` を呼ぶが、数の `<=>` は呼ばない
+    def computed_number?(n)
+      return computed_number?(n.body.body[0]) if n.is_a?(Prism::ParenthesesNode) && n.body.is_a?(Prism::StatementsNode) && n.body.body.size == 1
+
+      number?(n) || (n.is_a?(Prism::CallNode) && %i[+ - * **].include?(n.name) && n.arguments&.arguments&.size == 1 && computed_number?(n.receiver) && computed_number?(n.arguments.arguments[0]))
+    end
 
     # `===` が `==` を呼ばない受け手とパターン（CasePass が書く形では、範囲と正規表現に括弧がつく）。文字列の範囲は、比べる相手の
     # `<=>` を呼び、Object#<=> が `==` を呼ぶ
