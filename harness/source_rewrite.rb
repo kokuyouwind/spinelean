@@ -54,16 +54,19 @@ module SourceRewrite
     out == utf8 ? source : out
   end
 
-  # 開き直すクラスに、前と違う上のクラスを書いているか。Ruby はそこで TypeError になるので、クラスを1つにまとめる書き換えをどれもしない
-  def superclass_mismatch?(node, path = [], ups = {})
+  # 開き直すクラスに、前と違う上のクラスを書いているか、クラスとモジュールに同じ名前を使っているか。Ruby はそこで TypeError になるので、
+  # クラスを1つにまとめる書き換えをどれもしない
+  def superclass_mismatch?(node, path = [], seen = {})
     if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
       path += [node.constant_path.slice]
       up = node.superclass&.slice if node.is_a?(Prism::ClassNode)
-      return true if up && ups.key?(path) && (ups[path] != up || !up.match?(/\A[\w:]+\z/))
+      kind, before = seen[path]
+      return true if kind && kind != node.class
+      return true if up && kind && (before != up || !up.match?(/\A[\w:]+\z/))
 
-      ups[path] ||= up
+      seen[path] = [node.class, before || up]
     end
-    node.compact_child_nodes.any? { superclass_mismatch?(_1, path, ups) }
+    node.compact_child_nodes.any? { superclass_mismatch?(_1, path, seen) }
   end
 
   def rewrite(source, passes)
@@ -114,8 +117,8 @@ module SourceRewrite
       out = render(0, @src.bytesize, [@root]).force_encoding(@enc)
       # 書き換えた文面が読めないとき（括弧の付き方が変わるなど）は、何も書き換えない
       Prism.parse(out).success? && out.count("\n") == @src.count("\n") ? out : @src.dup.force_encoding(@enc)
-    rescue GiveUp
-      # 文面を作るときに、書き換えられない形だとわかった
+    rescue GiveUp, EncodingError
+      # 文面を作るときに、書き換えられない形だとわかった。EncodingError は、名前と比べる文字列が、名前にできないバイト列のとき
       @src.dup.force_encoding(@enc)
     end
 
@@ -1326,6 +1329,7 @@ require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_dynamic_defs"
+require_relative "source_rewrite_enum_blockless"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_errors"
@@ -1335,7 +1339,9 @@ require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
 require_relative "source_rewrite_hidden_class"
+require_relative "source_rewrite_identity_hash"
 require_relative "source_rewrite_implicit"
+require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_keyword_box"
@@ -1368,6 +1374,7 @@ require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_to_proc"
 require_relative "source_rewrite_top_names"
 require_relative "source_rewrite_unused_blocks"
+require_relative "source_rewrite_value_ops"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
 
@@ -1404,6 +1411,7 @@ module SourceRewrite
     InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
+    InjectPass,          # 名前を渡す `inject(:gcd)`・`inject(op)`・`inject(*as)`（source_rewrite_inject.rb）
     StreamPass,          # 標準出力・標準エラー出力の値、`warn`・`putc`・`display`（source_rewrite_streams.rb）
     SeparatorPass,       # 差し替えていない `$/`・`$,`・`$;`（source_rewrite_streams.rb）
     SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
@@ -1454,6 +1462,8 @@ module SourceRewrite
     InitPass,            # ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
     ObjectPass,          # （2回目）
     HelperPass,          # `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（source_rewrite_forms.rb）
+    IdentityHashPass,    # キーを同一性で比べる Hash（source_rewrite_identity_hash.rb）
+    ValueOpPass,         # 数でない値の `sum`、例外の `name`、オブジェクトを渡す `format`（source_rewrite_value_ops.rb）
     FoldPass,            # `xs.inject(op)`（source_rewrite_reflection.rb）
     PackPass,            # `xs.pack(f)`（source_rewrite_pack.rb）
     LastMatchPass,       # `$~` を読むメソッドの中の、`s[re]`・`case s; when re` など（source_rewrite_last_match.rb）
@@ -1463,6 +1473,7 @@ module SourceRewrite
     RestPass,            # ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
     SplatPass,           # 呼び出しの引数の `*xs`（source_rewrite_splat.rb）
     BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
+    BlocklessPass,       # ブロックなしの `xs.find`・`xs.sort_by` など（source_rewrite_enum_blockless.rb）
     ExplicitBlockPass,   # クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
     ClassBlockPass,      # 同じ名前のインスタンスメソッドがある、クラスの関数の `&b`（source_rewrite_class_blocks.rb）
     OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）

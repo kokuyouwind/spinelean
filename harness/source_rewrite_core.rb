@@ -245,7 +245,7 @@ module SourceRewrite
       @groups.each do |name, ms|
         # 呼び分けるときに読むこのファイルのクラスも、もう定義してあること
         at = ms.map { top_index(_1.open) }
-        settle(name, at.min, [*at, *(own_classes(name).map { own_index(_1) } if general?(name))].max) { |n, i| @stage[n] = i }
+        settle(name, at.min, [*at, *(own_classes(name).map { |c| @own_from[[name, c]] } if general?(name))].max) { |n, i| @stage[n] = i }
       end
     end
 
@@ -265,13 +265,9 @@ module SourceRewrite
       end
     end
 
-    def own_index(name)
-      (@own_index ||= {})[name] ||= @nodes.select { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::ConstantWriteNode)) && c.name == name }.map { top_index(_1) }.max
-    end
-
     # stage は、呼び出しを書いた文の番号（定義が全部すんだ後なら nil）。そこまでに足したメソッドと、定義したこのファイルのクラス
     def methods_by(name, stage) = stage ? @groups[name].select { top_index(_1.open) < stage } : @groups[name]
-    def own_by(name, stage) = stage ? own_classes(name).select { own_index(_1) < stage } : own_classes(name)
+    def own_by(name, stage) = stage ? own_classes(name).select { |c| @own_from[[name, c]] < stage } : own_classes(name)
 
     def early?(n) = @early.key?(n)
 
@@ -747,21 +743,21 @@ module SourceRewrite
     # 開いたクラスのほかに、この名前のメソッドを持つ値がありうるか
     def native?(name) = BUILTIN[name] || own_classes(name).any?
 
-    # このファイルのクラスのうち、この名前のメソッドを自分で定義するもの
+    # このファイルのクラスのうち、この名前のメソッドを自分で定義するもの。@own_from は、開き直したクラスでも、はじめに定義する文の番号
     def own_classes(name)
+      @own_from ||= {}
       (@own ||= {})[name] ||= @nodes.filter_map do |c|
         case c
         when Prism::ClassNode, Prism::ModuleNode
           next if @opens.include?(c)
           next unless defines?(c.body, name) || (c.is_a?(Prism::ClassNode) && c.superclass && struct_member?(c.superclass, name))
           raise GiveUp unless c.constant_path.is_a?(Prism::ConstantReadNode)
-
-          c.name
         when Prism::ConstantWriteNode
           next unless c.value.is_a?(Prism::CallNode) && (struct_member?(c.value, name) || defines?(c.value.block, name))
-
-          c.name
+        else next
         end
+        @own_from[[name, c.name]] = [@own_from[[name, c.name]], top_index(c)].compact.min
+        c.name
       end.uniq
     end
 
