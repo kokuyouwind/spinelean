@@ -47,6 +47,7 @@ end
 ### `to_proc` と `inspect`
 
 - `&x` を `&__sr_block_of(x)` にする。x が Proc・Method・Symbol・nil でなく `to_proc` を持てばそれを呼び、Proc でない値が返れば TypeError
+- `f(*a, &x)` と `f(**h, &x)` があるファイルは書き換えない（読めない）。`to_proc` が a や h を書き換えると、CRuby は書き換えた後の中身を渡すことがある
 - 意味論の `p` は、クラスに書いた `inspect` だけを呼ぶ。モジュールの `inspect` は名前を変え、`include` したクラスに、それを呼ぶ `inspect` を足す。
   クラス自身の `inspect` があるか、親がもう同じモジュールを `include` していれば足さない
 

@@ -49,12 +49,15 @@ module SourceRewrite
         x = n.expression
         return if x.nil? || x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::NilNode) || own_block?(n)
 
+        # `f(*a, &x)` と `f(**h, &x)` は、x.to_proc が a や h を書き換えると、書き換えた後の中身を渡すことがある
+        raise GiveUp if splat_beside?(n)
+
         edit(n) { "&#{PREFIX}block_of(#{text(x)})" }
       when Prism::CallNode
         return unless n.name == :to_proc
         raise GiveUp if n.arguments || n.block || n.safe_navigation?
 
-edit(n) { "#{PREFIX}proc_of(#{n.receiver ? text(n.receiver) : "self"})" }
+        edit(n) { "#{PREFIX}proc_of(#{n.receiver ? text(n.receiver) : "self"})" }
       end
     end
 
@@ -63,6 +66,10 @@ edit(n) { "#{PREFIX}proc_of(#{n.receiver ? text(n.receiver) : "self"})" }
       d = enclosing(n, Prism::DefNode)
       name = d&.parameters&.block&.name
       n.expression.is_a?(Prism::LocalVariableReadNode) && name == n.expression.name && descendants(d).none? { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == name }
+    end
+
+    def splat_beside?(n)
+      @parent[n].arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::SplatNode) || (a.is_a?(Prism::KeywordHashNode) && a.elements.any? { |e| e.is_a?(Prism::AssocSplatNode) }) }
     end
 
     def edit(n, &body)
@@ -75,7 +82,7 @@ edit(n) { "#{PREFIX}proc_of(#{n.receiver ? text(n.receiver) : "self"})" }
       own = "!x.is_a?(Proc) && !x.is_a?(Method) && !x.is_a?(Symbol) && x.respond_to?(:#{NAME})"
       # 組み込みのクラスに足した to_proc は、後で CorePass が呼ぶ
       core = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_proc && (c = owner_class(d)) && CORE_NAMES.include?(c.name) }
-      error = "raise TypeError, \"no implicit conversion of \#{x == true || x == false ? x : x.class} into Proc\" unless x.is_a?(Proc) || x.is_a?(Method) || x.is_a?(Symbol) || x.is_a?(Hash) || x.respond_to?(:#{NAME}); " unless core
+      error = "raise TypeError, \"no implicit conversion of \#{x.class} into Proc\" unless x.is_a?(Proc) || x.is_a?(Method) || x.is_a?(Symbol) || x.is_a?(Hash) || x.respond_to?(:#{NAME}); " unless core
       "def #{PREFIX}block_of(x); return x if x.nil?; #{error}return x unless #{own}; f = x.#{NAME}; " \
         "f.is_a?(Proc) ? f : raise(TypeError, \"can't convert \#{x.class} to Proc (\#{x.class}#to_proc gives \#{f.class})\"); end; " \
         "def #{PREFIX}proc_of(x) = #{own} ? x.#{NAME} : x.to_proc; "
