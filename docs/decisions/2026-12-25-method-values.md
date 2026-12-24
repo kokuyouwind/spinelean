@@ -70,6 +70,14 @@ Method の値は、[2026-12-24-instance-exec.md](2026-12-24-instance-exec.md) �
 - `3 < o` の `o` のクラスに `method_missing` があると、CRuby は `coerce` を尋ねるが、尋ねていなかった（この変更の前からあった誤り。
   `source_rewrite_missing_flow.rb`）
 
+レビューの指摘から直した誤り（例は同じく `FIXED`）:
+
+- 上のクラスの同じ名前の関数を上書きしたクラスで、`B.method(:f) == B.method(:f).super_method` が true になっていた
+- `o.method(:[]=).call(i, v)` と `o.[]=(i, v)` の値が、メソッドの返した値でなく v になっていた。逆に、クラスの関数の `C[i] = v` の値は、v でなく
+  メソッドの返した値になっていた（後の2つは `source_rewrite_operators.rb` に前からあった誤り）
+- `o.method(x)` の x が、`==` を定義した String でも Symbol でもない値だと、候補の名前と等しいとみなすことがあった。いまは対象外で止める
+- まだ定義していないクラスの関数の `C.method(:f).call(x)` が、NameError より先に x を評価していた。いまは対象外で止める
+
 ## 見つけた Spinel との違い
 
 報告候補の下書きはまだ作っていない。

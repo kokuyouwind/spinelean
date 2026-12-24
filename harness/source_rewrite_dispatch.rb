@@ -309,17 +309,17 @@ module SourceRewrite
     # メソッドがなければ、引数を読む前に NameError になる
     def called_text(n, name, call)
       rest = call.arguments || call.block ? render((call.message_loc || call.call_operator_loc).end_offset, call.location.end_offset, [call.arguments, call.block].compact) : ""
-      return "#{text(n.receiver)}.#{name}#{rest}" if n.receiver.is_a?(Prism::ConstantReadNode) && function_holders(name.to_sym, n).include?(n.receiver.name) && plain_function?(name.to_sym)
+      return "#{text(n.receiver)}.#{name}#{rest}" if n.receiver.is_a?(Prism::ConstantReadNode) && function_holders(name.to_sym, n).include?(n.receiver.name) && plain_function?(name.to_sym, n)
 
       r = temp
       own = function_holders(name.to_sym, n).map { |k| "#{r}.equal?(#{k}) || " }.join if n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class
       "(#{r} = (#{text(n.receiver)}); #{own}#{has_text(r, name)} || #{missing}; #{r}.#{name}#{rest})"
     end
 
-    # クラスの関数 f が、クラスごとに、本体に1度だけ書いてあるか（関数やブロックの中の def は、まだ動いていないかもしれない）
-    def plain_function?(f)
+    # クラスの関数 f が、クラスごとに、呼び出し n より前の本体に1度だけ書いてあるか（関数やブロックの中の def は、まだ動いていないかもしれない）
+    def plain_function?(f, n)
       ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == f && singleton_def?(d) }
-      ds.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name }.tally.values.all?(1) &&
+      ds.all? { |d| d.location.end_offset <= n.location.start_offset } && ds.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name }.tally.values.all?(1) &&
         ds.all? { |d| enclosing(d, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::IfNode, Prism::UnlessNode).nil? }
     end
 

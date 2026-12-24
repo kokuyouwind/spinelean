@@ -408,6 +408,14 @@ FIXED = [
   "3.times do |i|\n  begin\n    p i if (i == 0)..(raise \"x\" if i == 0)\n  rescue RuntimeError\n  end\nend",
   "class C\n  define_method(\"respond_to?\") { |*args| false }\n  def f = 1\nend\no = C.new\np defined?(o.f)",
   "def raise(a, b) = 7\ndef f(&b) = proc(&b)\nbegin\n  p f\nrescue ArgumentError\n  p 0\nend",
+  # クラスの関数の Method と、その super_method は、違う値
+  "class A\n  def self.f; :a; end\nend\nclass B < A\n  def self.f; :b; end\nend\nm = B.method(:f)\np m == m.super_method, m == B.method(:f), B.method(:f) == A.method(:f), m.super_method == A.method(:f)",
+  # 演算子 []= を呼んだ値と、代入の値
+  "class C\n  def []=(index, value); 99; end\nend\no = C.new\np o.method(:[]=).call(0, 1), (o[0] = 1), o.[]=(0, 1), o.method(:[]=).to_proc.call(3, 4), [1].method(:[]=).call(0, 7)",
+  "class C\n  def self.[]=(index, value); 99; end\nend\np((C[0] = 1))\nC[2] = 3\np C.[]=(0, 1)",
+  # 名前が文字列でも Symbol でもない method(x) と、まだ定義していない関数の Method
+  "class Name\n  def ==(other); true; end\nend\ncandidate = :size\nname = Name.new\nbegin\nm = [1].method(name)\np m.call\nrescue TypeError => e\n  p e.message\nend",
+  "class C\n  def self.g = C.method(:f).call((puts 1; 0))\n  p 3\n  C.g\n  def self.f(x); x; end\nend"
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__

@@ -269,7 +269,8 @@ module SourceRewrite
       return "(#{o} #{f} #{as[0]})" if BINARY.include?(f)
       return f == :! ? "(!#{o})" : "#{o}.#{f}" if UNARY.include?(f)
       return "#{o}[#{as.join(", ")}]" if f == :[]
-      return "(#{o}[#{as[0..-2].join(", ")}] = #{as[-1]})" if f == :[]=
+      # 代入の式にすると、値がメソッドの返した値でなく、代入した値になる
+      return "#{o}.[]=(#{as.join(", ")})" if f == :[]=
 
       "#{o}.#{f}(#{as.join(", ")})"
     end
@@ -535,7 +536,7 @@ module SourceRewrite
       bind = owner.is_a?(Symbol) ? "->(x) { x.is_a?(#{owner}) ? #{@made[[owner, f]][0]}(x) : #{class?(owner) ? "raise(TypeError, \"bind argument must be an instance of #{owner}\")" : oom("bind of a method of a module to an object without it")} }" : nil
       # キーワードを受け取らないメソッドには、Hash にして最後の引数で渡る
       with = open ? keyword_sets.map { |ks| "h.keys == [#{ks.map { ":#{_1}" }.join(", ")}] ? #{arms(min, opt, rest, "", needed) { |as, b| call.(as, b, *ks) }} : " }.join + oom("these keyword arguments") : "(a = a + [h]; #{body.("")})"
-      value(recv, f, owner.is_a?(Symbol) && !class?(owner) ? module_value(owner.to_s, owner.to_s) : owner, arity(min, opt, rest, needed.any?, open), d == :writer ? "[[:req]]" : list(ps), va, fixed, up, bind, id: "\"#{owner.is_a?(Symbol) ? owner : recv}##{original}\"", original:, with: "->(a, h) { #{with} }")
+      value(recv, f, owner.is_a?(Symbol) && !class?(owner) ? module_value(owner.to_s, owner.to_s) : owner, arity(min, opt, rest, needed.any?, open), d == :writer ? "[[:req]]" : list(ps), va, fixed, up, bind, id: (owner.is_a?(Symbol) ? "#{owner}##{original}" : "#{recv}/#{owner}##{original}").dump, original:, with: "->(a, h) { #{with} }")
     end
 
     # CRuby の Method#arity と同じ数え方。必須のキーワードは、まとめて必須の引数1つに数える
