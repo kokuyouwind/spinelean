@@ -69,7 +69,7 @@ module SpineleanHints
        SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です"]
     when /\AThread whose result may depend/
       ["どの順に切り替わっても結果が同じだと、文面から言えないスレッドです",
-       "作ってすぐに `value`・`join` で待つか、本体で外の変数・配列を書き換えず出力もしない形にして、値を `value` で受け取ってください。外への足し算は、同じ `Mutex` の `synchronize` の中の `n += 1` なら書けます。スレッドの間で値を渡すときは、1本が積んで1本が `pop` で取り出す `Queue` を使ってください"]
+       "作ってすぐに `value`・`join` で待つか、本体で外の変数・配列を書き換えず出力もしない形にして、値を `value` で受け取ってください。外への足し算は、同じ `Mutex` の `synchronize` の中の `n += 1` なら書けます。1本ずつ別の番号に書く `out[i] = x` も書けます。スレッドの間で値を渡すときは、1本が積んで1本が `pop` で取り出す `Queue` を使ってください"]
     when /\AEnumerator\.new\z/
       ["この形の `Enumerator.new` は spinelean の Ruby にありません（`y` に値を渡すだけの `Enumerator.new { |y| ... }` は読めます）",
        "`y << v` か `y.yield(v)` で値を渡し、`y` をほかに使わないでください。`next`・`peek`・`zip` を使うファイルでは、本体で出力や外の変数の書き換えもしないでください"]
@@ -142,8 +142,8 @@ module SpineleanHints
     # docs/decisions/2026-12-02-open-class-inherit.md で継承と組み込みのクラスを開く形が入った。残るのはその外の形
     when /\Asuperclass (\S+) \(only a class defined earlier in this file, or an exception class\)\z/
       ["継承できるのは、このファイルで前に定義したクラスと例外クラスです（`#{$1}` は継承できません）",
-       if %w[Array Hash String].include?($1)
-         "`#{$1}` は、決まった形なら継承できます（docs/decisions/2026-12-24-super-inheritance.md）。配列などを `@x` に持つクラスにすれば、いつでも書けます"
+       if %w[Array Hash String Range Numeric BasicObject].include?($1)
+         "`#{$1}` は、決まった形なら継承できます（docs/decisions/2026-12-24-core-bases.md）。配列などを `@x` に持つクラスにすれば、いつでも書けます"
        else
          "`#{$1}` を先に定義するか、継承せずに書いてください"
        end]
@@ -277,11 +277,11 @@ module SpineleanHints
     when /\Adefined\? of (\S+) \(only an instance variable\)\z/
       ["`defined?` に書けるのはインスタンス変数（`defined?(@x)`）だけです", nil]
     when /\Arespond_to\? in a program with private methods\z/
-      ["`private` を書いたプログラムでは `respond_to?` を使えません（private のメソッドに false を返すのを区別していません）", nil]
+      ["このプログラムでは、`respond_to?` の答えをクラスごとの一覧から決められません（private のメソッドがあり、メソッドを途中で足すなど）", nil]
     when /\A(respond_to\?|__send__|send) with a block\z/
       ["ブロックつきの `#{$1}` は spinelean の Ruby にありません", nil]
     when /\A(respond_to\?|__send__|send) with (\d+) arguments\z/
-      [$1 == "respond_to?" ? "`respond_to?` の引数はメソッドの名前1つだけです" : "`#{$1}` にはメソッドの名前を渡してください", nil]
+      [$1 == "respond_to?" ? "このプログラムでは、`respond_to?` にはメソッドの名前だけを渡せます（2つめの引数の答えを、クラスごとの一覧から決められません）" : "`#{$1}` にはメソッドの名前を渡してください", nil]
     when /\Adefining (\S+) in a module\z/
       ["モジュールで `#{$1}` を定義する形はまだありません", "別の名前のメソッドにしてください"]
     when /\Aonly def and constant assignments in a module body\z/, /\A&block parameter in a module\z/, /\Ainclude inside a module\z/

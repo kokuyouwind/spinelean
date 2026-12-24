@@ -49,10 +49,29 @@ def Thread.«inspect» : MethodDef where
   params := []
   body := (.send .nil "%oom:a Thread shown as a String" [])
 
+/-- `class Thread` の `def self.current()` -/
+def Thread.«self.current» : MethodDef where
+  name := "current"
+  params := []
+  body := (.send (.const "$__sr_thread") "[]" [(.int 0)])
+
+/-- `class Thread` の `def self.main()` -/
+def Thread.«self.main» : MethodDef where
+  name := "main"
+  params := []
+  body := (.send (.const "$__sr_main") "[]" [(.int 0)])
+
+/-- `class Thread` の `def self.pass()` -/
+def Thread.«self.pass» : MethodDef where
+  name := "pass"
+  params := []
+  body := .nil
+
 /-- `class Thread` -/
 def «Thread» : ClassDef where
   name := "Thread"
   members := [.defn Thread.«__sr_library», .defn Thread.«initialize», .defn Thread.«__sr_run», .defn Thread.«__sr_start», .defn Thread.«join», .defn Thread.«value», .defn Thread.«inspect»]
+  smethods := [Thread.«self.current», Thread.«self.main», Thread.«self.pass»]
 
 /-- `def __sr_still(v)` -/
 def «__sr_still» : MethodDef where
@@ -231,6 +250,31 @@ def Thread.«inspect» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Thread.«inspect_eq» (call : Callee) : denote call ThreadRelay.Thread.«inspect».body = Thread.«inspect» call := by
   simp only [ThreadRelay.Thread.«inspect», Thread.«inspect», denote_unfold] <;> rfl
+
+/-- `class Thread` の `def self.current()` を翻訳した Lean のコード。 -/
+def Thread.«self.current» (call : Callee) : RubyM Value := do
+  dispatch call (← constM "$__sr_thread") "[]" [← lit 0]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Thread.«self.current_eq» (call : Callee) : denote call ThreadRelay.Thread.«self.current».body = Thread.«self.current» call := by
+  simp only [ThreadRelay.Thread.«self.current», Thread.«self.current», denote_unfold] <;> rfl
+
+/-- `class Thread` の `def self.main()` を翻訳した Lean のコード。 -/
+def Thread.«self.main» (call : Callee) : RubyM Value := do
+  dispatch call (← constM "$__sr_main") "[]" [← lit 0]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Thread.«self.main_eq» (call : Callee) : denote call ThreadRelay.Thread.«self.main».body = Thread.«self.main» call := by
+  simp only [ThreadRelay.Thread.«self.main», Thread.«self.main», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class Thread` の `def self.pass()` を翻訳した Lean のコード。 -/
+def Thread.«self.pass» (call : Callee) : RubyM Value := do
+  pure .nil
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Thread.«self.pass_eq» (call : Callee) : denote call ThreadRelay.Thread.«self.pass».body = Thread.«self.pass» call := by
+  simp only [ThreadRelay.Thread.«self.pass», Thread.«self.pass», denote_unfold] <;> rfl
 
 /-- `def __sr_still(v)` を翻訳した Lean のコード（引数はローカル変数 `v`）。 -/
 def «__sr_still» (call : Callee) : RubyM Value := do

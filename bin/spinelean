@@ -199,7 +199,7 @@ module Spinelean
   end
 
   def sem_run(prog, mode, timeout: 60)
-    out, err, st = Open3.capture3("timeout", "-k", "2", timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog))
+    out, err, st = Open3.capture3("timeout", "-k", "2", timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
     out = normalize_addresses(out) # CRuby・Spinel の出力（run）と同じ規則で比べる
     return Sem.new(mode:, status: st.exitstatus, exc: "Timeout", stdout: out, reason: "") if [124, 137].include?(st.exitstatus)
 
@@ -334,7 +334,7 @@ module Spinelean
   end
 
   def lean_src(file, mod)
-    json = JSON.generate(read_program(file))
+    json = JSON.generate(read_program(file), max_nesting: 0)
     src, err, st = Open3.capture3(LEAN_SEM, "lean-src", mod, rel(file), stdin_data: json)
     die "Lean のソースにできません: #{err}" unless st.success?
     PROJECT ? src.sub("make ruby-lean-update", "bin/spinelean gen") : src
@@ -800,7 +800,7 @@ module Spinelean
 
   def spec_source(file, mod, by_spec: false, any: nil, quiet: false, heartbeats: nil)
     prog = read_program(file)
-    json = JSON.generate(prog)
+    json = JSON.generate(prog, max_nesting: 0)
     fc, rc = lean_result(json, "cruby")
     die "CRuby モードで意味論の対象外なので、全体の出力の定理を作れません: #{rc}#{sem_locate(file, prog, 'cruby').where}" unless fc
     fs, rs = lean_result(json, "spinel")

@@ -66,6 +66,8 @@ THREAD_PRELUDE = <<~RUBY
 RUBY
 # 代わりの IO（harness/source_rewrite_streams.rb）も、本物を先に外す
 STREAM_PRELUDE = "Object.send(:remove_const, :IO)\n"
+# 代わりの同期クラス（harness/library_sources/sync.rb）の値を文字列にするところも、意味論と同じように対象外で止める
+SYNC_PRELUDE = %w[Mutex ConditionVariable Queue].map { |c| "class Thread__sr_#{c}; def to_s = __sr_out_of_model(\"to_s\"); def inspect = __sr_out_of_model(\"inspect\"); end\n" }.join
 # 意味論の対象外の印を通ったら、rescue されないように、そこで終える
 MARK = "source-rewrite-check: out of model"
 
@@ -84,7 +86,8 @@ def preludes(dir, src)
 
   thread = code.include?("class Thread; def __sr_library") ? ["--disable=did_you_mean,error_highlight,syntax_suggest", "-r", File.join(dir, "thread_prelude.rb")] : []
   stream = code.include?("class IO; def __sr_library") ? ["-r", File.join(dir, "stream_prelude.rb")] : []
-  ["-r", INPUT_PRELUDE, *thread, *stream, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
+  sync = code.include?("class Thread__sr_") ? ["-r", File.join(dir, "sync_prelude.rb")] : []
+  ["-r", INPUT_PRELUDE, *thread, *stream, *sync, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
 def run(dir, path, src, streams)
@@ -101,14 +104,14 @@ def run(dir, path, src, streams)
   [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
 end
 
-# 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地を出し、そこまでは同じか
+# 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地（プログラムが gsub で伏せたものも）を出し、そこまでは同じか
 def outside?(a, b)
   return a[0].start_with?(b[0]) if b[2].start_with?(MARK)
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
 
   la, lb = a[0].lines, b[0].lines
   i = lb.each_index.find { |k| lb[k] != la[k] }
-  !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x\h{16}/)
+  !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x/)
 end
 
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
@@ -138,6 +141,7 @@ results = Dir.mktmpdir("source-rewrite") do |dir|
   File.write(File.join(dir, "pattern_prelude.rb"), PATTERN_PRELUDE)
   File.write(File.join(dir, "thread_prelude.rb"), THREAD_PRELUDE)
   File.write(File.join(dir, "stream_prelude.rb"), STREAM_PRELUDE)
+  File.write(File.join(dir, "sync_prelude.rb"), SYNC_PRELUDE)
   pipes = Array.new(opts[:jobs]) do |i|
     r, w = IO.pipe
     fork do

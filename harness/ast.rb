@@ -354,10 +354,12 @@ module SpinelAst
     rewritten = nil
     first = nil
     [false, true].each do |own_eq|
-      %i[fill none all].each do |how|
-        rewrite = how == :all
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) } }[how].call
-        next if how != :none && text == source
+      # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
+      # そのときは、足さずに読む
+      %i[fill none all unchecked].each do |how|
+        rewrite = %i[all unchecked].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) } }[how].call
+        next if how != :none && text == source || how == :unchecked && text == rewritten
 
         @read_own_eq = own_eq
         @rewritten = how != :none
@@ -370,7 +372,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || rewrite || own_eq
+        first = e if first.nil? || how == :all || own_eq && how != :unchecked
       end
       break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -494,6 +496,8 @@ module SpinelAst
   def library_class?(node)
     # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
     return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+    # 意味論が持たない例外クラス（source_rewrite_small_calls.rb の CoreErrorPass）
+    return true if @rewritten && node.is_a?(Prism::ClassNode) && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
 
     @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end
@@ -613,7 +617,7 @@ module SpinelAst
     root = result.value.accept(AliasExpander.new(@problems))
     stmts = root.statements.body
     @pass_root = root
-    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = nil
+    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @named = nil
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
@@ -1289,6 +1293,21 @@ module SpinelAst
     raise Unsupported, "#{name} on an Enumerator::Lazy without a block (#{loc(node)})" if LAZY_FORCE_BLOCK.include?(name) && node.block.nil?
     raise Unsupported, "find_index on an Enumerator::Lazy without a block or a value (#{loc(node)})" if
       name == "find_index" && node.block.nil? && node.arguments.nil?
+    raise Unsupported, "each_with_index or find_index after take(0) (#{loc(node)})" if lazy_take_lost?(node)
+  end
+
+  # CRuby 4.0.4 の `take(0)` は、後ろに each_with_index か find_index があると効かず、元の値がそのまま出てくる。
+  # 意味論の Lazy は空にするので、その前の take の引数が正の整数リテラルのときだけ読む
+  def lazy_take_lost?(node)
+    counted = false
+    while node.is_a?(Prism::CallNode) && node.name != :lazy
+      counted ||= %i[each_with_index find_index].include?(node.name)
+      n = node.arguments&.arguments&.first
+      return true if counted && node.name == :take && !(n.is_a?(Prism::IntegerNode) && n.value.positive?)
+
+      node = unparen(node.receiver)
+    end
+    false
   end
 
   # `x.min_by(n).to_a`・`x.max_by(n).to_a`（docs/decisions/2026-12-15-enumerator-lazy.md）
@@ -1473,6 +1492,11 @@ module SpinelAst
     [params(node, allow_block: true, allow_optional: true, allow_rest: true), blk&.name&.to_s, rest&.name&.to_s]
   end
 
+  def uncalled?(name)
+    @named ||= find_nodes(@pass_root) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.to_h { |n| [n.is_a?(Prism::CallNode) ? n.name : n.unescaped.to_sym, true] }
+    !@named.key?(name)
+  end
+
   def top(node)
     case node
     when Prism::DefNode
@@ -1480,6 +1504,10 @@ module SpinelAst
       @in_nonmain_top = @nonmain_tops.include?(top_def_name(node))
       begin
         def_json(node)
+      rescue Unsupported
+        # 書き換えが足した関数は、だれも呼ばなければ、定義してもしなくても同じ（docs/decisions/2026-12-25-range-walk.md）
+        raise unless @rewritten && node.name.start_with?(SourceRewrite::PREFIX) && uncalled?(node.name)
+        []
       ensure
         @in_nonmain_top = false
       end
@@ -2036,7 +2064,7 @@ module SpinelAst
   def module_node(node)
     raise Unsupported, "module path #{node.constant_path.class} (#{loc(node)})" unless node.constant_path.is_a?(Prism::ConstantReadNode)
     name = node.constant_path.name.to_s
-    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name)
+    raise Unsupported, "module #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name) && !library_class?(node)
     if @defined_modules.include?(name) || @defined_classes.include?(name) || !@module_defs[name].equal?(node)
       raise Unsupported, "module #{name} defined twice (#{loc(node)})"
     end
@@ -2887,7 +2915,6 @@ module SpinelAst
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
     when Prism::RationalNode
-      raise Unsupported, "rational literal #{node.slice} with a decimal point (#{loc(node)})" unless node.numeric.is_a?(Prism::IntegerNode)
       { t: "new", class: "Rational", args: [{ t: "int", v: node.value.numerator.to_s }, { t: "int", v: node.value.denominator.to_s }] }
     when Prism::ImaginaryNode then { t: "new", class: "Complex", args: [{ t: "int", v: "0" }, num_lit(node.numeric)] }
     else raise Unsupported, "imaginary literal #{node.slice} with a Float part (#{loc(node)})"

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require "stringio" # CORE_NAMES の名前を Object.const_get で見る
 require_relative "core_methods"
 require_relative "fresh_strings"
 
@@ -135,14 +136,16 @@ module SourceRewrite
     # クラスの本体とトップレベルで、このファイルのメソッドを動かさない呼び出し
     DEFINING = %i[attr_reader attr_writer attr_accessor private public protected module_function private_constant include extend require
                   alias_method def_delegator def_delegators def_instance_delegator def_instance_delegators def_single_delegator def_single_delegators].freeze
-    HOOKS = %i[included extended inherited method_added singleton_method_added const_missing prepended].freeze
+    HOOKS = %i[append_features extend_object prepend_features included extended inherited method_added singleton_method_added const_missing prepended].freeze
 
     # トップレベルの文 stmt までが、クラス・メソッド・値の決まった定数を定義するだけで、このファイルのメソッドを動かさないか
     def defines_only?(stmt)
-      return false if stmt.nil? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
+      return false if stmt.nil? || hooks?
 
       @root.statements.body.take_while { _1.location.start_offset <= stmt.location.start_offset }.all? { |s| quiet?(s) }
     end
+
+    def hooks? = @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
 
     def quiet?(n)
       case n
@@ -235,9 +238,14 @@ module SourceRewrite
       descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
     end
 
-    # コメントを空白にした文面
+    # 例外の message の決まり文句（前の段が足した文字列にもある）。中の method は、メソッドの一覧を見る呼び出しではない
+    ADDED_TEXT = /(?:undefined|private|protected|local variable or) method '/n
+
+    # コメントと、上の決まり文句を空白にした文面
     def code
       @code ||= Prism.parse(@src.dup.force_encoding(@enc)).comments.each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
+                     .gsub(ADDED_TEXT) { |t| " " * t.size }
+                     .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }
     end
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
@@ -255,6 +263,9 @@ module SourceRewrite
     end
 
     # 評価しても何も起きず、いつ評価しても同じ値のもの
+    # constant? のうち、self を含まないもの。self は、クラスの値になりうる
+    def fixed_value?(n) = constant?(n) && descendants(n).none?(Prism::SelfNode)
+
     def constant?(n)
       case n
       when Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::StringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode
@@ -270,6 +281,9 @@ module SourceRewrite
     def read_only?(n)
       constant?(n) || n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || n.is_a?(Prism::ItLocalVariableReadNode)
     end
+
+    # 変数 x の値が、クラス k そのものか。`equal?` を書くとオブジェクトの置き方が変わるので、自作の `==` があるときだけ使う
+    def same_class(x, k) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :== } ? "#{k}.equal?(#{x})" : "#{x} == #{k}"
 
     def heredoc?(n) = n.respond_to?(:opening_loc) && n.opening_loc&.slice&.start_with?("<<")
 
@@ -403,10 +417,11 @@ module SourceRewrite
     # 書き換えた後の文面が呼ぶメソッド
     HELPERS = %i[Array raise [] size take drop concat empty? nil? is_a? each any? + - < > == call].freeze
 
-    # 書き換えた後の文面が呼ぶ Array・Integer などのメソッドを、このファイルが定義し直しているか。BasicObject の中では Array() を呼べない
+    # 書き換えた後の文面が呼ぶ Array・Integer などのメソッドを、このファイルが定義し直しているか。BasicObject の中では Array() を
+    # 呼べない（中身のないクラスなら、呼ぶ所もない）
     def helpers_redefined?
       @nodes.any? do |n|
-        next n.superclass.respond_to?(:name) && n.superclass.name == :BasicObject if n.is_a?(Prism::ClassNode)
+        next !n.body.nil? && n.superclass.respond_to?(:name) && n.superclass.name == :BasicObject if n.is_a?(Prism::ClassNode)
         next false unless n.is_a?(Prism::DefNode) && HELPERS.include?(n.name)
         next true if %i[Array raise nil? is_a?].include?(n.name)
         # いちばん外側の `def take` は Object の private のメソッドで、Array などの take を隠さない
@@ -422,7 +437,9 @@ module SourceRewrite
     # `*x` の x.to_a が組み込みのものだと言えないか
     def own_to_a?
       @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
-        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
+        n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name) &&
+          # CoreBasePass が置いた Range の代わりのクラス。`*r` のほうを `*__sr_splat_range(r)` に直してある
+          !(n.name == :to_a && enclosing(n, Prism::ClassNode)&.name == :"Range#{PREFIX}base")
       }
     end
 
@@ -1314,14 +1331,18 @@ module SourceRewrite
 
 end
 
+require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_values"
+require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_coerce"
+require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
+require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
@@ -1332,6 +1353,8 @@ require_relative "source_rewrite_dynamic_defs"
 require_relative "source_rewrite_enum_blockless"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
+require_relative "source_rewrite_error_fields"
+require_relative "source_rewrite_error_names"
 require_relative "source_rewrite_errors"
 require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_fill"
@@ -1344,8 +1367,11 @@ require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
+require_relative "source_rewrite_lacks"
 require_relative "source_rewrite_last_match"
+require_relative "source_rewrite_lazy"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
 require_relative "source_rewrite_main_self"
@@ -1355,19 +1381,26 @@ require_relative "source_rewrite_missing"
 require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
+require_relative "source_rewrite_object_ids"
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_range_new"
+require_relative "source_rewrite_range_walk"
 require_relative "source_rewrite_record_class"
+require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
+require_relative "source_rewrite_respond"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_slices"
+require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
+require_relative "source_rewrite_sync"
 require_relative "source_rewrite_thread_effects"
 require_relative "source_rewrite_threads"
 require_relative "source_rewrite_to_ary"
@@ -1381,17 +1414,25 @@ require_relative "source_rewrite_visibility"
 module SourceRewrite
   # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
   PASSES = [
+    RedoPass,            # `redo`（source_rewrite_redo.rb）
+    SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    SyncPass,            # `SizedQueue`・`ConditionVariable`・`Monitor` と、Queue の `timeout:` など（source_rewrite_sync.rb）
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
+    BlankNewPass,        # `BasicObject.new`（source_rewrite_blank_slate.rb。下の段が例外の message を読む前に）
+    ErrorNamePass,       # NameError・NoMethodError の `name`（source_rewrite_error_names.rb）
+    ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
     BodyRescuePass,      # クラス・モジュールの本体に付いた rescue・ensure（source_rewrite_bodies.rb）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
+    RangeNewPass,        # `Range.new(a, b)` を `a..b` に（source_rewrite_range_new.rb）
+    RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     DynamicDefPass,      # 条件・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）
     EarlyNamePass,       # まだ動いていない def の名前（source_rewrite_top_names.rb）
@@ -1403,13 +1444,18 @@ module SourceRewrite
     ObjectPass,          # `Object.new`（source_rewrite_values.rb。`class Object` を CorePass が関数にした後にもう一度）
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
     ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
+    BlankSlatePass,      # `class B < BasicObject`（source_rewrite_blank_slate.rb）
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
+    RespondPass,         # `respond_to?`（source_rewrite_respond.rb）
+    LacksPass,           # 受け手が持たないメソッドの呼び出し（source_rewrite_lacks.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
+    CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
+    CoreBasePass,        # `class R < Range`・`class N < Numeric`（source_rewrite_core_bases.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     InjectPass,          # 名前を渡す `inject(:gcd)`・`inject(op)`・`inject(*as)`（source_rewrite_inject.rb）
     StreamPass,          # 標準出力・標準エラー出力の値、`warn`・`putc`・`display`（source_rewrite_streams.rb）
@@ -1421,6 +1467,8 @@ module SourceRewrite
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
+    ObjectIdPass,        # 同じオブジェクトかを比べる `object_id`（source_rewrite_object_ids.rb）
+    LazyPass,            # 変数に入れた `xs.lazy.map { … }`（source_rewrite_lazy.rb）
     ThreadPass,          # 順によらない `Thread.new { … }`（source_rewrite_threads.rb）
     FiberPass,           # `Fiber.new { … Fiber.yield … }`（source_rewrite_fibers.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
@@ -1445,16 +1493,19 @@ module SourceRewrite
     StatementPass,       # `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
     EachValuesPass,      # Enumerable のクラスの each の `yield a, b`（source_rewrite_enum_each.rb。YieldPass の後にもう一度）
     EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
+    LoopPass,            # ブロックのない `loop`（source_rewrite_small_calls.rb）
     GeneratorPass,       # `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
     GeneratorPass,       # （2回目）
     SlicePass,           # `slice_before { … }` などの Enumerator と、`Enumerator.produce`（source_rewrite_slices.rb）
     MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
+    ClassWriterPass,     # クラス自身の代入のメソッド `def self.x=(v)`（source_rewrite_class_writer.rb）
     RootInitPass,        # いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
     YieldPass,           # モジュールのメソッドと、Enumerable の each の `&b`
     EachValuesPass,      # （2回目）
     ModulePass,          # モジュールの中の include・attr_reader、extend、module_function、private
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
-    ReflectionPass,      # `instance_variable_get` などと、`respond_to?(m, true)`（source_rewrite_reflection.rb）
+    IvarListPass,        # `o.instance_variables`（source_rewrite_ivar_lists.rb）
+    ReflectionPass,      # `instance_variable_get`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）
     DataSplatPass,       # Data の `K.new(**h)`・`x.with(**h)`（source_rewrite_data_splat.rb）
     BuiltinKeywordPass,  # 組み込みのメソッドに渡すキーワード引数（source_rewrite_builtin_keywords.rb）
@@ -1465,7 +1516,10 @@ module SourceRewrite
     IdentityHashPass,    # キーを同一性で比べる Hash（source_rewrite_identity_hash.rb）
     ValueOpPass,         # 数でない値の `sum`、例外の `name`、オブジェクトを渡す `format`（source_rewrite_value_ops.rb）
     FoldPass,            # `xs.inject(op)`（source_rewrite_reflection.rb）
+    ClampPass,           # String の `clamp`（source_rewrite_small_calls.rb。そのままで読めるファイルにも使う）
+    SmallCallPass,       # `bytesplice`・`Range.new`・`Hash(x)`・`&:itself` など（source_rewrite_small_calls.rb）
     PackPass,            # `xs.pack(f)`（source_rewrite_pack.rb）
+    CoreErrorPass,       # `NotImplementedError`・`RegexpError` など（source_rewrite_small_calls.rb）
     LastMatchPass,       # `$~` を読むメソッドの中の、`s[re]`・`case s; when re` など（source_rewrite_last_match.rb）
     CaseEqPass,          # クラスやモジュールが定義した `===`（source_rewrite_case_eq.rb）
     CasePass,            # `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）

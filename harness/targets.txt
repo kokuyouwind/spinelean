@@ -97,6 +97,7 @@ tests/programs/digits_str.rb DigitsStr
 tests/programs/do_while.rb DoWhile
 tests/programs/do_while_value.rb DoWhileValue
 tests/programs/drop_while.rb DropWhile
+tests/programs/duck_cost.rb DuckCost
 tests/programs/each_with_index_enum.rb EachWithIndexEnum
 tests/programs/early_return.rb EarlyReturn
 tests/programs/endless_aseq.rb EndlessAseq
@@ -288,6 +289,7 @@ tests/programs/map_with_index_state.rb MapWithIndexState
 tests/programs/marshal_deep_copy.rb MarshalDeepCopy
 tests/programs/meter_update.rb MeterUpdate
 tests/programs/money_clamp.rb MoneyClamp
+tests/programs/money_numeric.rb MoneyNumeric
 tests/programs/money_operator.rb MoneyOperator output-by-spec
 tests/programs/move_counter.rb MoveCounter
 tests/programs/mutable_str_array.rb MutStrArray
@@ -314,6 +316,7 @@ tests/programs/range_all_none_break.rb RangeAllNoneBreak
 tests/programs/range_arr_ewo_hash_memo.rb RangeArrEwoHashMemo
 tests/programs/range_arr_ewo_hash_memo_rewrite.rb RangeArrEwoHashMemoRewrite
 tests/programs/range_cycle_slice.rb RangeCycleSlice
+tests/programs/range_ends_each.rb RangeEndsEach
 tests/programs/range_ewi_find_index_break.rb RangeEwiFindIndexBreak
 tests/programs/range_ewi_next.rb RangeEwiNext
 tests/programs/range_hash_find.rb RangeHashFind
@@ -327,6 +330,7 @@ tests/programs/range_slice_cons_any_find_break.rb RangeSliceConsAnyFindBreak
 tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_slice_cons_wi_off_index.rb RangeSliceConsWiOffIndex
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
+tests/programs/rate_limit.rb RateLimit
 tests/programs/rect_namespace.rb RectNamespace
 tests/programs/rect_perimeter.rb RectPerimeter
 tests/programs/regexp_inline_options_specs.rb RegexpInlineOptionsSpecs
@@ -343,6 +347,7 @@ tests/programs/rev_wi_rev_each.rb WiRevEach
 tests/programs/rev_wi_rev_src.rb RevWiRevSrc
 tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
+tests/programs/ring_bell.rb RingBell
 tests/programs/run_ranges.rb RunRanges
 tests/programs/safe_nav.rb SafeNav
 tests/programs/sale_price.rb SalePrice
@@ -368,6 +373,7 @@ tests/programs/stack.rb Stack
 tests/programs/stats.rb Stats
 tests/programs/stdin_strip_comments.rb StdinStripComments input
 tests/programs/stdin_strip_cr.rb StdinStripCr input
+tests/programs/stored_lazy.rb StoredLazy
 tests/programs/str_sym_compare.rb StrSymCompare
 tests/programs/string_block_specs.rb StringBlockSpecs
 tests/programs/string_edits.rb StringEdits
@@ -389,6 +395,7 @@ tests/programs/tax_price.rb TaxPrice
 tests/programs/text_key.rb TextKey
 tests/programs/thread_gather.rb ThreadGather
 tests/programs/thread_relay.rb ThreadRelay
+tests/programs/ticket_copy.rb TicketCopy
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc

@@ -44,8 +44,11 @@ module SourceRewrite
       @entries.select! { |_, es| es.any? { _1.vis != :public } }
       @singles.select! { |_, es| es.any? { _1.vis != :public } }
       check_names
+      # `defined?` の中は書き換えられず、可視性で答えが変わる
+      raise GiveUp if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |n| n.is_a?(Prism::CallNode) && (@entries.key?(n.name) || @singles.key?(n.name)) } }
       @nodes.each { |n| site(n) }
-      return if @edits.empty? && @marks.all? { |n| n.name == :private && arguments(n).empty? }
+      # 引数のない private だけなら読めるが、`respond_to?` と一緒には読めない（RespondPass の関数は、見えないものを先に答えている）
+      return if @edits.empty? && !code.include?("#{PREFIX}responds_by_table") && @marks.all? { |n| n.name == :private && arguments(n).empty? }
 
       raise GiveUp if @raises && error_parts_read?
       @marks.each { |n| unmark(n) }
@@ -175,7 +178,7 @@ module SourceRewrite
 
     def check_names
       raise GiveUp if (@entries.keys + @singles.keys).any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
-      raise GiveUp if @entries.key?(:new) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) }
+      raise GiveUp if @entries.key?(:new) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) && !added?(n) }
       # 定義を取り消すと、上のクラスの可視性に戻る。`respond_to?` などの別名は、名前では見つからない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::UndefNode) || n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) || (old = aliased_name(n)) && (NAMED + %i[is_a?]).include?(old) }
       # 組み込みのクラスに足した private は、リテラルからの呼び出しも断られる。モジュールから入ることもある
@@ -236,7 +239,7 @@ module SourceRewrite
 
     def site(n)
       if n.is_a?(Prism::CallNode)
-        return answer(n) if n.name == :respond_to?
+        return (answer(n) unless added?(n)) if n.name == :respond_to?
         return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || !hidden?(n.name)
 
         refuse(n)
@@ -382,6 +385,9 @@ module SourceRewrite
 
       raise GiveUp unless tops[0..last].all? { quiet?(_1) || space?(_1) && quiet_marks?(_1) }
     end
+
+    # RespondPass が足した関数の中か。見えないメソッドは、もう答えから除いてある
+    def added?(n) = enclosing(n, Prism::DefNode)&.name&.start_with?("#{PREFIX}responds") || false
 
     # `x.respond_to?(:f)` は、f が public でなければ false
     def answer(n)

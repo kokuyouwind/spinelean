@@ -1,0 +1,26 @@
+# frozen_string_literal: true
+
+# 組み込みのクラスを開き直す形の書き換えのランダムな差分テスト（docs/decisions/2026-12-25-range-walk.md）。
+#
+# harness/core_reopen_program.rb が作るプログラムを、書き換えの前と後の CRuby と、意味論で動かして、出力を比べる。
+#
+#   $CRUBY harness/core_reopen_check.rb [--seed N] [--count N] [--kind range|members]
+
+require "optparse"
+require "etc"
+require_relative "runners"
+require_relative "rewrite_output"
+require_relative "core_reopen_program"
+
+KINDS = { "range" => CoreReopenProgram::RangeEach, "members" => CoreReopenProgram::Members }.freeze
+
+opts = { seed: 1, count: 600, kind: "range" }
+OptionParser.new do |o|
+  o.on("--seed N", Integer) { opts[:seed] = _1 }
+  o.on("--count N", Integer) { opts[:count] = _1 }
+  o.on("--kind KIND", KINDS.keys) { opts[:kind] = _1 }
+end.parse!
+
+rng = Random.new(opts[:seed])
+sources = Array.new(opts[:count]) { KINDS.fetch(opts[:kind]).new(rng).source }.select { Prism.parse(_1).success? }
+compare_rewrites("core-reopen-check（#{opts[:kind]}）", sources, "--seed #{opts[:seed]}")

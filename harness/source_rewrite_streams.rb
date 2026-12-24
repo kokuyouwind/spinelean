@@ -149,6 +149,10 @@ module SourceRewrite
 
       writers = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :write }
       @narrow, wide = writers.partition { |d| one_parameter?(d) }
+      # 印は `write` と同じところに置く。クラスの名前で見分けると、そのクラスを書いた行より前の出力で NameError になる
+      raise GiveUp unless @narrow.all? { |d| @parent[d].is_a?(Prism::StatementsNode) }
+
+      @narrow.each { |d| @edits[d] = -> { "def #{PREFIX}narrow = nil; #{render(d.location.start_offset, d.location.end_offset, d.compact_child_nodes)}" } }
       # CRuby は、引数を1つしか受け取らない `write` について `$stderr` に警告を出す
       raise GiveUp if @narrow.any? && (@swapped.include?("err") || (wide.any? && writers.any? { |d| owner(d).is_a?(Prism::ClassNode) && owner(d).superclass }))
     end
@@ -409,10 +413,9 @@ module SourceRewrite
 
     def fill(text)
       io = code.include?("StringIO") ? %w[IO StringIO] : %w[IO]
-      narrow = (@narrow || []).map { |d| owner_name(owner(d)) }.uniq
       # 自分で定義するクラスがなければ、その行は要らない
       text = text.gsub(/^ *return .*__SR_(PUTS|PRINT)__\n/) { owners($1.downcase.to_sym).empty? ? "" : $& }
-      text.gsub("__SR_ONE__") { narrow.empty? ? "" : "return [o.write(s), o.write(t)] if #{is_any("o", narrow)}" }
+      text.gsub("__SR_ONE__") { @narrow.to_a.empty? ? "" : "return [o.write(s), o.write(t)] if o.respond_to?(:#{PREFIX}narrow)" }
           .gsub("__SR_STREAM__") { is_any("o", io) }
           .gsub("__SR_WRITER__") { "#{is_any("o", io)} || o.respond_to?(:write)" }
           .gsub(/__SR_(PUTS|PRINT)__/) { "#{"!o.is_a?(StringIO) && " if io.size > 1}o.respond_to?(:#{PREFIX}#{$1.downcase})" }

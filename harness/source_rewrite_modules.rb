@@ -93,7 +93,8 @@ module SourceRewrite
       return if @writers.size != writers.size || @writers.any? { |_, k| !space?(k) }
 
       writes = @nodes.select { |n| @writers.key?(written(n)) }
-      return unless writes.all? { |n| to_class?(n, @writers[written(n)]) }
+      # ほかの受け手への書き込みもあれば、def に直しておく（書き込みは ClassWriterPass が書き換える）
+      return attrs.each { |s| @edits[s] = -> { arguments(s).flat_map { |a| plain_accessor(s.name, a.unescaped) }.join("; ") } } unless writes.all? { |n| to_class?(n, @writers[written(n)]) }
       return if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && @writers.key?(n.name.to_s.delete_suffix("=")) && n.name.end_with?("=")) || (n.is_a?(Prism::SymbolNode) && n.unescaped.end_with?("=") && @writers.key?(n.unescaped[0..-2])) }
 
       attrs.each { |s| @edits[s] = -> { arguments(s).flat_map { |a| accessor(s.name, a.unescaped) }.join("; ") } }
@@ -119,6 +120,10 @@ module SourceRewrite
 
     def accessor(kind, x)
       (kind == :attr_writer ? [] : ["def #{x}; @#{x}; end"]) + (kind == :attr_reader ? [] : ["def #{PREFIX}set_#{x}(v); @#{x} = v; end"])
+    end
+
+    def plain_accessor(kind, x)
+      (kind == :attr_writer ? [] : ["def #{x}; @#{x}; end"]) + (kind == :attr_reader ? [] : ["def #{x}=(v); @#{x} = v; end"])
     end
 
     def write(n)
@@ -380,7 +385,8 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.none?(Prism::ModuleNode) || code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { HOOKS.include?(_1.name) }
+      # RespondPass が足した関数は、見えないメソッドを先に答えるので、この書き換えで答えが変わらない
+      return if @nodes.none?(Prism::ModuleNode) || code.gsub(RespondPass::ADDED, "").match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { HOOKS.include?(_1.name) }
 
       @mixed = @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[include extend].include?(n.name) }
       # include・extend は、クラス・モジュールの本体に直接書いた、このファイルのモジュールのものだけ
@@ -490,9 +496,7 @@ module SourceRewrite
       stmts = statements(m)
       mixed = @mixed.any? { |c| arguments(c).any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == m.name } }
       if stmts.any? { |s| call?(s, :module_function) || (call?(s, :extend) && arguments(s)[0].is_a?(Prism::SelfNode)) }
-        raise GiveUp if mixed
-
-        own_functions(m, stmts)
+        own_functions(m, stmts, mixed)
       else
         stmts.each { |s| reader(s) if call?(s, :attr_reader) }
       end
@@ -500,7 +504,7 @@ module SourceRewrite
     end
 
     # module_function と `extend self` の def を `def self.f` に
-    def own_functions(m, stmts)
+    def own_functions(m, stmts, mixed)
       all = stmts.find { |s| call?(s, :extend) }
       from = nil
       picked = stmts.flat_map do |s|
@@ -511,12 +515,20 @@ module SourceRewrite
       end
       defs = stmts.select { |s| s.is_a?(Prism::DefNode) && s.receiver.nil? && picked.include?(s.name) }
       names = stmts.grep(Prism::DefNode).map(&:name)
+      # if の中などの `public` も、その後の def を module_function でなくする
+      raise GiveUp if descendants(m).any? { |x| bare?(x, :module_function, :private, :public, :protected) && stmts.none? { |t| t.equal?(x) } && enclosing(x, Prism::ModuleNode, Prism::ClassNode, Prism::SingletonClassNode).equal?(m) }
       # if の中などの def は、いつ定義されるかが決まらない
       raise GiveUp if descendants(m).grep(Prism::DefNode).size != names.size
       raise GiveUp if names.uniq.size != names.size || (picked - defs.map(&:name)).any? || defs.any? { |d| descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
 
+      # include したクラスの値の側には、private のメソッドとして残る。`x.f` と呼ばず、名前を値にもしなければ、public との違いは見えない
+      if mixed
+        raise GiveUp if all || picked.any? { |x| BUILTIN[x] || !x.match?(/\A[a-z_]\w*[?!]?\z/) }
+        raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::CallNode) && picked.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !(n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == m.name)) || ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && picked.include?(n.unescaped.b.to_sym) && !call?(@parent[@parent[n]], :module_function)) }
+      end
+
       stmts.each { |s| @edits[s] = -> { blank(s) } if call?(s, :module_function) || (all && s.equal?(all)) }
-      defs.each { |d| @edits[d] = -> { singleton_text(d) } }
+      defs.each { |d| @edits[d] = -> { mixed ? "#{one_line(d, singleton: true) || raise(GiveUp)}; ".b + inner(d) : singleton_text(d) } }
     end
 
     def reader(s)
@@ -609,6 +621,8 @@ module SourceRewrite
       body, inside = ns.partition { |n| enclosing(n, Prism::DefNode).nil? }
       return unless body.all? { |n| n.is_a?(Prism::InstanceVariableWriteNode) && @parent[@parent[n]].equal?(m) && constant?(n.value) }
       return if body.map(&:name).uniq.size != body.size
+      # 代入を前に出すので、その前に何か動く文があってはいけない
+      return if body.any? && !statements(m).take_while { |s| s.location.start_offset < body.last.location.start_offset }.all? { |s| quiet?(s) }
 
       name = ->(n) { "$#{PREFIX}si_#{m.name}_#{n.name.to_s.delete_prefix("@")}" }
       body.each { |n| @edits[n] = -> { blank(n) } }

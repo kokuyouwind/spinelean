@@ -158,8 +158,7 @@ module SourceRewrite
     end
   end
 
-  # `o.instance_variable_get(n)`・`instance_variable_set(n, v)`・`instance_variable_defined?(n)` を、いちばん上のクラスに足したメソッドの呼び出しに、
-  # `o.respond_to?(m, all)` を関数の呼び出しにする
+  # `o.instance_variable_get(n)`・`instance_variable_set(n, v)`・`instance_variable_defined?(n)` を、いちばん上のクラスに足したメソッドの呼び出しにする
   class ReflectionPass < Pass
     include Prelude
 
@@ -171,54 +170,24 @@ module SourceRewrite
     def plan
       return if helpers_redefined? || code.match?(/\bBasicObject\b/n)
 
-      responds = @nodes.select { |n| respond?(n) }
-      # 見えなくしたメソッドは、書き換えの後では区別できない
-      responds = [] if code.match?(/\b(?:private|protected|module_function|private_class_method|undef|undef_method|remove_method|define_method|alias|alias_method)\b|\bdef (?:self\.)?respond_to/n) || reopened?
-      responds.each { |n| @edits[n] = -> { "#{PREFIX}responds(#{[n.receiver, *n.arguments.arguments].map { text(_1) }.join(", ")})" } }
-      ivars
       asked = ivars
-      prepend_definitions { "#{responds_text unless responds.empty?}#{holder_text(asked) if asked}" } if asked || !responds.empty?
-    end
-
-    # --- respond_to? ---
-
-    def respond?(n)
-      return false unless n.is_a?(Prism::CallNode) && n.name == :respond_to? && n.receiver && !n.safe_navigation? && n.block.nil? && !heredocs_in?(n)
-
-      as = n.arguments&.arguments || []
-      as.size == 2 && as.none? { _1.is_a?(Prism::SplatNode) || _1.is_a?(Prism::KeywordHashNode) }
-    end
-
-    def reopened? = @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
-
-    # 組み込みのクラスのどれかが、見えないところに持つメソッド
-    HIDDEN = Object.private_instance_methods.grep(/\A[A-Za-z_]\w*[?!]?\z/)
-    SOMEWHERE = CORE_NAMES.filter_map { |c| Object.const_get(c) if Object.const_defined?(c) }.grep(Module)
-      .flat_map { |c| c.private_instance_methods(false) + c.singleton_class.private_instance_methods(false) }.uniq.grep(/\A[A-Za-z_]\w*[?!]?\z/).sort - HIDDEN
-
-    # all が真なら、private なメソッドも答えに入る
-    def responds_text
-      hidden = HIDDEN - %i[pp gem gem_original_require]
-      own = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode).nil? }.map(&:name)
-      unsure = %i[pp gem gem_original_require] | own
-      "def #{PREFIX}responds(o, m, all); return o.respond_to?(m) unless all; #{PREFIX}out_of_model(\"respond_to? with a name that is not a Symbol or a String\") unless m.is_a?(Symbol) || m.is_a?(String); " \
-        "#{PREFIX}out_of_model(\"respond_to?(m, true) of a method that this file defines on Object\") if #{Listed.text(unsure, "m.to_s")}; " \
-        "#{Listed.text(hidden, "m.to_s")} || o.respond_to?(m) || (#{PREFIX}out_of_model(\"respond_to?(m, true) of a hidden method of a built-in class\") if #{Listed.text(SOMEWHERE, "m.to_s")}; false); end; ".b
+      prepend_definitions { holder_text(asked) } if asked
     end
 
     # --- インスタンス変数 ---
 
     def holder_text(name)
-      "def #{PREFIX}holder(o); #{PREFIX}out_of_model(\"#{name} of a value that is not an object of a class in this file\") unless o.respond_to?(:#{PREFIX}#{name}); o; end; "
+      "def #{PREFIX}holder(o); #{"return o if o.class == Class && [#{@classes.map { _1.to_s.inspect }.join(", ")}].include?(o.to_s); " if @classes.any?}#{PREFIX}out_of_model(\"#{name} of a value that is not an object of a class in this file\") unless o.respond_to?(:#{PREFIX}#{name}); o; end; "
     end
 
     def ivars
       calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && ACCESS.key?(n.name) }
       return if calls.empty? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && ACCESS.key?(n.name) } || code.match?(/:instance_variable|\b(?:remove_instance_variable|instance_methods|public_methods|methods|define_method|class_eval|instance_eval|instance_exec|Marshal|method_added)\b/n)
 
+      of_class = calls.select { |n| class_access?(n) }
       calls = calls.select { |n| access?(n) }
       roots = @nodes.grep(Prism::ClassNode).select { |c| root?(c) }.uniq(&:name)
-      return if calls.empty? || roots.empty?
+      return if calls.empty? && of_class.empty? || roots.empty? && calls.any?
 
       @names = @nodes.filter_map { |n|
         case n
@@ -230,9 +199,60 @@ module SourceRewrite
       }.uniq
       # いちばん外側で値を入れた変数は main のもの
       calls.each { |n| @edits[n] = -> { access(n) } }
+      of_class.each { |n| @edits[n] = -> { access(n, of_class: true) } }
       used = calls.map(&:name).uniq
-      roots.each { |c| add(c, used) }
-      used[0] if calls.any? { |n| n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+      single = of_class.map(&:name).uniq
+      held = calls.any? { |n| n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+      # クラスを値にしていれば、受け手がクラスそのもののこともある
+      single |= used if held && (code.match?(/\.class\b|\b(?:inherited|included|extended)\b/n) || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && passed?(n) && @nodes.any? { |c| own_space?(c) && c.name == n.name } })
+      # クラスに足した関数は、`singleton_methods` の答えに見える
+      return @edits.clear && nil if single.any? && code.match?(/\bsingleton_methods\b/n)
+
+      spaces = single.empty? ? roots : (roots + @nodes.grep(Prism::ModuleNode).select { |m| own_space?(m) }).uniq(&:name)
+      mark_writes if single.include?(:instance_variable_defined?)
+      spaces.each { |c| add(c, c.is_a?(Prism::ClassNode) ? used : [], single) }
+      @classes = single.empty? ? [] : spaces.grep(Prism::ClassNode).flat_map { |c| [c.name, *@nodes.grep(Prism::ClassNode).select { |x| own_space?(x) && top_root?(x) && above?(x, c) }.map(&:name)] }.uniq
+      used[0] if held
+    end
+
+    def reopened? = @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
+
+    def mark(v) = "@#{PREFIX}has_#{v.delete_prefix("@")}"
+
+    # クラス自身の変数に値を入れた後に、印を置く。右辺が例外で終われば、値は入らない。`||=` などの形や、文でないところの代入があれば、印を使わない
+    def mark_writes
+      writes = @nodes.select { |n| n.class.name.match?(/::InstanceVariable\w*(?:Write|Target)Node\z/) && class_level?(n) }
+      attrs = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[attr_writer attr_accessor].include?(n.name) && enclosing(n, Prism::SingletonClassNode) }
+      return if attrs || code.match?(/\binstance_(?:exec|eval)\b/n) || writes.any? { |n| !n.is_a?(Prism::InstanceVariableWriteNode) || heredocs_in?(n) }
+
+      @marked = true
+      writes.each do |n|
+        plain = @parent[n].is_a?(Prism::StatementsNode) && [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].any? { @parent[@parent[n]].is_a?(_1) }
+        @edits[n] = -> { plain ? inner(n) + "; #{mark(n.name.to_s)} = true".b : "(".b + inner(n) + "; #{mark(n.name.to_s)} = true; #{n.name})".b }
+      end
+    end
+
+    def class_level?(n)
+      d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
+      !d.is_a?(Prism::DefNode) || !d.receiver.nil? || @parent[@parent[d]].is_a?(Prism::SingletonClassNode) || enclosing(d, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::ModuleNode)
+    end
+
+    # 定数を、値として渡すところか
+    def passed?(n)
+      up = @parent[n]
+      up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
+      up.is_a?(Prism::CallNode) ? !up.receiver.equal?(n) && !%i[include extend is_a? kind_of? instance_of? raise].include?(up.name) : up.is_a?(Prism::ArrayNode) || up.is_a?(Prism::StatementsNode) || up.class.name.match?(/WriteNode\z/)
+    end
+
+    def above?(x, c)
+      seen = []
+      while x && !seen.include?(x.name)
+        return true if x.name == c.name
+
+        seen << x.name
+        x = x.superclass.is_a?(Prism::ConstantReadNode) ? @nodes.find { |y| y.is_a?(Prism::ClassNode) && y.name == x.superclass.name } : nil
+      end
+      false
     end
 
     def accessor?(n)
@@ -244,7 +264,7 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       # 前の段（ErrorPass）が足した、例外に隠して持たせる変数は、意味論がそのまま読む
       return false if (as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode)) && as[0].unescaped.start_with?("@#{PREFIX}")
-      return false unless as.size == ACCESS[n.name] && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && as.none? { _1.is_a?(Prism::SplatNode) || _1.is_a?(Prism::KeywordHashNode) }
+      return false unless shape?(n)
       return !n.receiver.is_a?(Prism::ConstantReadNode) && !n.receiver.is_a?(Prism::ConstantPathNode) if n.receiver && !n.receiver.is_a?(Prism::SelfNode)
 
       d = enclosing(n, Prism::DefNode)
@@ -255,12 +275,46 @@ module SourceRewrite
       c.is_a?(Prism::ClassNode) ? !CORE_NAMES.include?(c.name) : c.is_a?(Prism::ModuleNode) && !reopened? && !code.match?(/\b(?:extend|extended|included|inherited|singleton_class)\b|class\s*<</n)
     end
 
+    def shape?(n)
+      as = n.arguments&.arguments || []
+      as.size == ACCESS[n.name] && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && as.none? { _1.is_a?(Prism::SplatNode) || _1.is_a?(Prism::KeywordHashNode) }
+    end
+
     # 受け手が、このファイルのクラスのオブジェクトでなければ対象外にする（組み込みの値も、インスタンス変数を持てる）
-    def access(n)
+    def access(n, of_class: false)
       args = n.arguments.arguments.each_with_index.map { |a, i| i.zero? && a.is_a?(Prism::SymbolNode) ? a.unescaped.inspect : text(a) }.join(", ")
+      return "#{n.receiver ? text(n.receiver) : "self"}.#{PREFIX}#{n.name}(#{args})" if of_class
       return "self.#{PREFIX}#{n.name}(#{args})" if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
 
       "#{PREFIX}holder(#{text(n.receiver)}).#{PREFIX}#{n.name}(#{args})"
+    end
+
+    # このファイルのクラスかモジュール自身のインスタンス変数を見るところ。受け手は、その定数か、クラスの関数の中の self
+    def class_access?(n)
+      return false unless shape?(n)
+      return @nodes.any? { |c| own_space?(c) && c.name == n.receiver.name && (c.is_a?(Prism::ModuleNode) || top_root?(c)) } if n.receiver.is_a?(Prism::ConstantReadNode)
+      return false unless n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+
+      d = enclosing(n, Prism::DefNode)
+      return false unless d && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).equal?(d)
+
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode)
+      single = d.receiver.is_a?(Prism::SelfNode) || (d.receiver.nil? && (s = @parent[@parent[d]]).is_a?(Prism::SingletonClassNode) && s.expression.is_a?(Prism::SelfNode))
+      single && own_space?(c) && (c.is_a?(Prism::ModuleNode) || top_root?(c))
+    end
+
+    def own_space?(c) = (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && @parent[@parent[c]].is_a?(Prism::ProgramNode)
+
+    # いちばん上のクラスまで、このファイルのトップレベルにあるか
+    def top_root?(c)
+      seen = []
+      until c.nil? || root?(c)
+        return false if seen.include?(c.name) || !own_space?(c) || !c.superclass.is_a?(Prism::ConstantReadNode)
+
+        seen << c.name
+        c = @nodes.find { |x| x.is_a?(Prism::ClassNode) && x.name == c.superclass.name }
+      end
+      !c.nil?
     end
 
     def root?(c)
@@ -269,8 +323,8 @@ module SourceRewrite
     end
 
     # このファイルに書いてある名前の変数を、名前で選ぶメソッド
-    def add(c, used)
-      at = (c.superclass || c.constant_path).location.end_offset
+    def add(c, used, single)
+      at = ((c.superclass if c.is_a?(Prism::ClassNode)) || c.constant_path).location.end_offset
       # このファイルにない名前の変数は、値を入れられていない
       other = lambda do |value|
         "else; #{PREFIX}out_of_model(\"an instance variable name that is not a Symbol or a String\") unless n.is_a?(Symbol) || n.is_a?(String); " \
@@ -281,9 +335,14 @@ module SourceRewrite
         instance_variable_set: ["(n, x)", ->(v) { "#{v} = x" }, "#{PREFIX}out_of_model(\"an instance variable name that is not in this file\")"],
         instance_variable_defined?: ["(n)", ->(v) { "!defined?(#{v}).nil?" }, "false"]
       }
-      defs = used.map do |m|
+      # クラス自身の変数の `defined?` は、意味論にない。値を入れるところで、入れた印の変数も置く
+      asked = ->(v) { @marked ? "!#{mark(v)}.nil?" : "#{v}.nil? ? #{PREFIX}out_of_model(\"defined? of an instance variable of a class\") : true" }
+      stored = ->(v) { "#{mark(v)} = true; #{v} = x" }
+      defs = [*used.map { [_1, ""] }, *single.map { [_1, "self."] }].map do |m, me|
         params, value, missing = bodies[m]
-        "def #{PREFIX}#{m}#{params}; case n.is_a?(Symbol) || n.is_a?(String) ? n.to_sym : nil; #{@names.map { |v| "when :#{v} then #{value.(v)}; " }.join}#{other.(missing)}"
+        value = asked if !me.empty? && m == :instance_variable_defined?
+        value = stored if !me.empty? && m == :instance_variable_set && @marked
+        "def #{me}#{PREFIX}#{m}#{params}; case n.is_a?(Symbol) || n.is_a?(String) ? n.to_sym : nil; #{@names.map { |v| "when :#{v} then #{value.(v)}; " }.join}#{other.(missing)}"
       end
       @edits[c] = lambda do
         render(c.location.start_offset, at, c.compact_child_nodes) + "; #{defs.join("; ")};".b + render(at, c.location.end_offset, c.compact_child_nodes)

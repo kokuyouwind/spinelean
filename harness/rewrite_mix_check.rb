@@ -337,6 +337,23 @@ FIXED = [
   "class Object\n  def foo = 1\nend\nclass K\n  def foo = 2\nend\nx = K.new\np x.foo\nclass K\n  def initialize(a)\n  end\nend",
   # 組み込みのクラスを開き直す前の is_a?
   "p \"a\".is_a?(String), [0].pack(\"C*\")\nclass String\n  def dbl = self * 2\nend\np \"a\".dbl",
+  # 組み込みを継承したクラスとほかのクラスの両方にある dig を、引数なしで呼ぶ
+  "class H < Hash\n  def dig(*keys) = keys.size\nend\nclass Box\n  def dig = :box\nend\np H.new.dig(1, 2), Box.new.dig",
+  # 必須の引数が1つでない `==` と、`$~` を置く index
+  "class String\n  def pm(a) = yield(a)\nend\ns = \"hello\"\n\"ab\".pm(s) { |v| v.index(/(o)/) }\np($~ && $~[0])\nclass Tag\n  def ==(other, *more) = true\nend\np Tag.new == 1",
+  # prepend したモジュールのメソッドを呼ぶ、自作の `===`
+  "class Cache\n  def store = 1\nend\nmodule Bounded\n  def store(key) = 2\nend\nclass Cache\n  prepend Bounded\nend\nclass Cache\n  def ===(o) = store == o.store\nend\np(case Cache.new when Cache.new then 1 else 2 end)",
+  "class Cache\n  def store = 1\nend\nmodule Bounded\n  def store = 2\nend\nclass Cache\n  prepend Bounded\n  def ===(o) = store == o.store\nend\np(case Cache.new when Cache.new then 1 else 2 end)",
+  # クラスとモジュールの同じ名前と、dup
+  "class Outer\nend\ndef normalize(s) = s.dup\np normalize(\"a\")\nmodule Outer\nend",
+  # 引数を1つだけ受け取る write を持つクラスより前の出力
+  "p 1\nclass One\n  def write(x) = 1\nend\nbegin\n  $stdout = 3\nrescue TypeError\n  p 2\nend\nputc 65",
+  # クラスの値の `==` と、メソッドの一覧
+  "class K\n  def self.==(o) = o.equal?(self)\n  def a = 1\nend\nclass L < K\n  def b = 1\nend\nputs L.instance_methods(false).size",
+  # 変数に入れた遅延評価の take(0) の後の番号づけ、引数のある count など、2つの値を渡す段
+  *["take(0).each_with_index.to_a", "take(0).each_with_index { |x, i| p x }.size", "take(0).each_with_object([]) { |x, m| m << x }", "take(0).to_a", "count(1)", "find_index(1)", "sum(10)", "min(1)", "any?(1)",
+    "each_with_index.map { |x| x }.to_a", "each_with_index.map { |x, i| x + i }.to_a", "first(nil)"].map { "l = [1, 2].lazy\np l.#{_1}" },
+  "p [1, 2].lazy.take(0).each_with_index.to_a",
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
@@ -362,7 +379,7 @@ pipes = Array.new(workers) do |k|
       src = File.join(dir, "case#{i}.rb")
       File.write(src, sources[i])
       json = begin
-        JSON.generate(SpinelAst.program(sources[i], src))
+        JSON.generate(SpinelAst.program(sources[i], src), max_nesting: 0)
       rescue SpinelAst::Unsupported => e
         next [:skip, i, e.message]
       rescue StandardError, SystemStackError => e

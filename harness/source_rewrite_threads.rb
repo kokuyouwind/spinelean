@@ -2,6 +2,7 @@
 
 require_relative "source_rewrite_thread_effects"
 require_relative "source_rewrite_thread_queues"
+require_relative "source_rewrite_thread_shared"
 
 module SourceRewrite
   # `Thread.new { … }`（docs/decisions/2026-12-24-thread.md）。
@@ -23,6 +24,7 @@ module SourceRewrite
     include Prelude
     include ThreadEffects
     include ThreadQueues
+    include ThreadShared
 
     # 本体を proc に移すか、順によらないと言えなくなるもの
     HIDDEN = Regexp.new("\\b(?:#{%w[cause caller caller_locations backtrace backtrace_locations full_message binding ObjectSpace TracePoint set_trace_func instance_eval
@@ -52,7 +54,7 @@ module SourceRewrite
 
       threads = @nodes.select { |n| thread?(n) }
       return if threads.empty? && @nodes.none? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :Thread && !@parent[n].is_a?(Prism::ConstantPathNode) }
-      raise GiveUp if code.match?(HIDDEN)
+      raise GiveUp if visible_code.match?(HIDDEN)
 
       # `Thread::Mutex`・`Thread::Queue`
       @nodes.each { |n| @edits[n] = -> { n.name.to_s } if n.is_a?(Prism::ConstantPathNode) && thread_const?(n.parent) && %i[Mutex Queue].include?(n.name) }
@@ -66,7 +68,9 @@ module SourceRewrite
       apart.each { |n| check_isolated(n.block) }
       check_passing
       check_sums
+      shared_edits
       threads.each { |n| @edits[n] = -> { started(n) } }
+      owners
       idle_calls
       report_flags
       waiting_loops
@@ -74,6 +78,22 @@ module SourceRewrite
       locks if @nodes.any? { |n| mutex_new?(n) }
       guards(apart) if apart.any?
       prepend_definitions { class_text(apart.any?) }
+    end
+
+    # SyncPass が置いた、ロックの持ち主を見る2つの def（source_rewrite_sync.rb の OWNERS）
+    def owners
+      @nodes.grep(Prism::DefNode).each do |d|
+        case d.name
+        when :"#{PREFIX}me" then @edits[d] = -> { "def #{d.name} = $#{PREFIX}thread" }
+        when :"#{PREFIX}alive" then @edits[d] = -> { "def #{d.name}(t) = t.alive?" }
+        end
+      end
+    end
+
+    # SyncPass が置いた代わりのクラスの Monitor と、対象外で止めるときの説明、`m.exit`（Monitor か、対象外で止める Thread#exit）を除いた文面
+    def visible_code
+      own = code.gsub(/#{PREFIX}out_of_model\("[^"]*"\)/n, "nil").gsub(/(?:(?<!Kernel)\.|\bdef )exit\b(?!!)/n, ".nil?")
+      own.include?("class Monitor; def #{PREFIX}library") ? own.gsub(/\bMonitor(?:Mixin)?\b/n, "nil") : own
     end
 
     def thread_const?(n) = n.is_a?(Prism::ConstantReadNode) && n.name == :Thread
@@ -103,7 +123,13 @@ module SourceRewrite
       raise GiveUp if %i[abort_on_exception=].include?(n.name) && !as[0].is_a?(Prism::FalseNode)
       # 引数のない raise は `$!` を投げ直す。同じ本体の rescue の中だけ。受け手があれば Thread#raise かもしれない
       raise GiveUp if n.name == :raise && (n.receiver || (n.arguments.nil? && !enclosing(n, *SCOPES, Prism::RescueNode).is_a?(Prism::RescueNode)))
-      raise GiveUp if n.name == :respond_to? && !(as[0].is_a?(Prism::SymbolNode) && !Thread.method_defined?(as[0].unescaped.to_sym))
+      if n.name == :respond_to? && enclosing(n, Prism::DefNode)&.name == :"#{RespondPass::ASK}_by_table"
+        # RespondPass が置いた、名前が実行時に決まる問い合わせ。代わりの Thread のクラスには、ないメソッドがある
+        o = text(n.receiver)
+        @edits[n] = -> { "(#{o}.is_a?(Thread) || #{o} == Thread ? #{PREFIX}out_of_model(\"asking a Thread about a name\") : #{inner(n)})" }
+      elsif n.name == :respond_to?
+        raise GiveUp unless as[0].is_a?(Prism::SymbolNode) && !Thread.method_defined?(as[0].unescaped.to_sym)
+      end
       # Fiber と Enumerator の続きは、作ったスレッドの中だけで動く
       raise GiveUp if %i[next peek next_values peek_values rewind].include?(n.name) && n.receiver && as.empty? && elsewhere?(n)
       raise GiveUp if n.name == :resume && elsewhere?(n) && !own_fiber?(n.receiver)
@@ -372,7 +398,7 @@ module SourceRewrite
     # スレッドの中から、待っている側が持つ Mutex を使うと、CRuby は止まるか例外になる。1本のプログラムでは、自分が持つ Mutex に見えるので、確かめる
     def locks
       @nodes.each do |n|
-        next unless n.is_a?(Prism::CallNode) && LOCKS.include?(n.name) && n.receiver && !@defs.key?(n.name)
+        next unless n.is_a?(Prism::CallNode) && LOCKS.include?(n.name) && n.receiver
 
         r = n.receiver
         was = @edits[r]
@@ -393,6 +419,7 @@ module SourceRewrite
 
         was = @edits[n]
         block = n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockNode)
+        if (s = @bags&.[](n)) then was = -> { s.table ? "#{PREFIX}shown(#{n.name}, #{s.table})" : "#{PREFIX}bag(#{n.name})" } end
         @edits[n] = -> { "#{"(#{PREFIX}still(nil); " if block}#{PREFIX}still((".b + (was ? instance_exec(&was) : inner(n)) + "))#{")" if block}".b }
       end
       sums.each { |n| @edits[n] = -> { "#{n.name} = #{PREFIX}sum(#{n.name}, ".b + text(n.value) + ")".b } }
@@ -407,7 +434,8 @@ module SourceRewrite
         return false unless @reads.locals[key = local(n)] || @sums.key?(key)
 
         n.is_a?(Prism::LocalVariableTargetNode) ? :never : true
-      when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode then @sums.key?(key_of(n)) || @owned.key?(key_of(n))
+      when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode then @sums.key?(key_of(n)) || @owned.key?(key_of(n)) || shared_read?(n)
+      when Prism::ConstantReadNode then shared_read?(n)
       when Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
         return false unless @reads.ivars[n.name] || @reads.all_ivars || @sums.key?([:ivar, nil, n.name])
 
@@ -513,7 +541,7 @@ module SourceRewrite
       end
       out << "raise @error if @error; self; end; def value; join; #{"#{stop["a Queue as the value of a Thread"]} if @value == :#{PREFIX}queue; " if @hidden}@value; end; "
       busy = apart ? "#{stop["the state of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " : ""
-      out << "def alive?; #{busy}@state < 2; end; " if used[:alive?]
+      out << "def alive?; #{busy}@state < 2; end; " if used[:alive?] || used[:"#{PREFIX}alive"]
       out << "def #{PREFIX}finish; #{"#{PREFIX}start; " if late}#{"if @state == 2; #{stop["waiting in a Thread that runs side by side"]} if #{g["apart"]}; @state = 3; #{g["live"]} -= 1; end; " if apart}alive?; end; " if @waits
       out << "def status; #{busy}return (self.equal?(#{g["thread"]}) ? \"run\" : #{stop["Thread#status of a waiting Thread"]}) if @state < 2; @error ? nil : false; end; " if used[:status]
       out << "def stop?; #{busy}return (self.equal?(#{g["thread"]}) ? false : #{stop["Thread#stop? of a waiting Thread"]}) if @state < 2; true; end; " if used[:stop?]
@@ -535,7 +563,7 @@ module SourceRewrite
       end
       MISSING.each { |m| out << "def #{m}(*as) = #{stop["Thread##{m}"]}; " if used[m] }
       out << "def inspect = #{stop["a Thread shown as a String"]}; "
-      out << "def self.current = #{g["thread"]}; def self.main = #{g["main"]}; def self.pass = nil; " if used[:current] || used[:main] || used[:pass]
+      out << "def self.current = #{g["thread"]}; def self.main = #{g["main"]}; def self.pass = nil; " if used[:current] || used[:main] || used[:pass] || @shared&.any?
       out << "def self.report_on_exception = #{g["report"]}; def self.#{PREFIX}report_on_exception(v); #{g["report"]} = v ? true : false; v; end; " if code.include?("report_on_exception")
       out << "def self.abort_on_exception = false; def self.#{PREFIX}abort_on_exception(v) = v; def abort_on_exception = false; " if code.include?("abort_on_exception")
       out << "end; "
@@ -547,7 +575,8 @@ module SourceRewrite
         out << " def #{PREFIX}still(v); #{stop["a value that a running Thread may read is changed"]} if #{g["live"]} > 0 && !#{g["apart"]}; v; end;"
       end
       out << queue_text(stop) if @queues&.any?
-      if @sums.any?
+      out << shared_text(stop) if apart
+      if @sums.any? || out.include?("#{PREFIX}sum_at")
         out << " def #{PREFIX}sum(a, b); #{stop["a sum of values other than small non-negative Integers under a Mutex"]} unless a.is_a?(Integer) && b.is_a?(Integer) && b >= 0 && a + b < 4611686018427387904; a + b; end;"
       end
       out << " def #{PREFIX}thread_aref(r, k) = r.is_a?(Thread) ? r.#{PREFIX}local_aref(k) : r[k]; def #{PREFIX}thread_aset(r, k, v); r.is_a?(Thread) ? r.#{PREFIX}local_aset(k, v) : r[k] = v; v; end;" if @indexed == :any

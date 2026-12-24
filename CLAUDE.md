@@ -86,7 +86,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── ast_regexp.rb        # ast.rb の続き。`Regexp.new` と式展開のある正規表現の読み方（信頼する基盤。docs/decisions/2026-12-24-module-body.md）
 │   ├── source_rewrite.rb    # 意味論の AST に形がない書き方（キーワード引数など）を、読む前に、同じに動く spinelean の Ruby の文面に書き換える（信頼する基盤。ast.rb が呼ぶ。docs/decisions/2026-12-23-source-rewrite.md）
 │   ├── source_rewrite_*.rb # 上の続き。書き換えの段ごとのファイル（信頼する基盤。使う順と説明は source_rewrite.rb の終わりの PASSES。_check は検査、_input_prelude は検査用の定義）
-│   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gem には自動で入る）
+│   ├── library_sources/     # strscan・ostruct・json と、Monitor・SizedQueue などの同期のクラスを spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gem には自動で入る）
 │   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
 │   ├── splat_check.rb       # 上の書き換えで渡る値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の splat-check）
 │   ├── helper_check.rb      # 上の2つの書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の helper-check）
