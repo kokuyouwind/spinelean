@@ -84,8 +84,8 @@ module SourceRewrite
 
     def open?(n)
       return false unless (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(n.name)
-      # FiberPass・ThreadPass が置くクラス。このまま残す（意味論はこの3つを知らない）
-      return false if (n.name == :FiberError && n.body.nil?) || (%i[Fiber Thread].include?(n.name) && n.body&.body&.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :__sr_library })
+      # FiberPass・ThreadPass・StreamPass が置くクラス。このまま残す（意味論はこの4つを知らない）
+      return false if (n.name == :FiberError && n.body.nil?) || (%i[Fiber Thread IO].include?(n.name) && n.body&.body&.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :__sr_library })
 
       raise GiveUp unless @parent[@parent[n]].is_a?(Prism::ProgramNode) && (n.body.nil? || n.body.is_a?(Prism::StatementsNode))
       raise GiveUp if heredocs_in?(n)

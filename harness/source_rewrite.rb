@@ -1334,6 +1334,7 @@ require_relative "source_rewrite_procs"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_splat"
+require_relative "source_rewrite_streams"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
 require_relative "source_rewrite_thread_effects"
@@ -1368,6 +1369,8 @@ module SourceRewrite
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
+    StreamPass,          # 標準出力・標準エラー出力の値、`warn`・`putc`・`display`（source_rewrite_streams.rb）
+    SeparatorPass,       # 差し替えていない `$/`・`$,`・`$;`（source_rewrite_streams.rb）
     SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）

@@ -295,6 +295,7 @@ tests/programs/nil_cell.rb NilCell
 tests/programs/object_introspect.rb ObjectIntrospect
 tests/programs/observable.rb Observable heartbeats=400000
 tests/programs/open_class.rb OpenClass
+tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/paren_seq_value.rb ParenSeqValue

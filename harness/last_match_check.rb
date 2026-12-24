@@ -9,8 +9,7 @@
 # harness/source_rewrite_last_match.rb が書き換えない形（`s[re] = v`・2つの引数の byteindex など）も混ぜる。
 # それを黙って読むと、`$~` が古いままになって違いが出る。
 
-require "etc"
-require_relative "runners"
+require_relative "random_compare"
 
 seed = 1
 count = 160
@@ -94,50 +93,4 @@ class LastMatchProgram
 end
 
 rng = Random.new(seed)
-sources = Array.new(count) { LastMatchProgram.new(rng).source }
-build = File.join(ROOT, "build", "last_match_check")
-FileUtils.mkdir_p(build)
-jobs = [Etc.nprocessors, 4].min
-pipes = Array.new(jobs) do |j|
-  r, w = IO.pipe
-  pid = fork do
-    r.close
-    out = sources.each_with_index.filter_map do |s, i|
-      next unless i % jobs == j
-
-      path = File.join(build, "#{seed}_#{i}.rb")
-      File.write(path, s)
-      begin
-        json = JSON.generate(SpinelAst.program(s, path), max_nesting: 0)
-      rescue SpinelAst::Unsupported => e
-        next [i, :unread, e.message]
-      end
-      want = run_cruby(path, timeout: 30)
-      got = run_lean(json, "cruby", timeout: 60)
-      cut = got.exc == "LeanOutOfModel"
-      bad = cut ? !want.stdout.start_with?(got.stdout) : want.to_h != got.to_h
-      next [i, :bad, "CRuby: #{want.show}\n意味論: #{got.show}"] if bad
-      next [i, :cut, got.show] if cut
-
-      native = run_spinel(path, build)
-      # Spinel が読めないもの・Spinel のバグは、CRuby との一致だけを見る
-      [i, native.to_h == want.to_h ? :same : :other, "CRuby: #{want.show}\nSpinel: #{native.show}"]
-    end
-    w.write(Marshal.dump(out))
-    w.close
-    exit!(0)
-  end
-  w.close
-  [pid, r]
-end
-results = pipes.flat_map { |pid, r| Marshal.load(r.read).tap { Process.wait(pid) } }.sort_by(&:first)
-if (i, _, why = results.find { _1[1] == :bad })
-  puts sources[i], why
-  abort "last-match-check: #{i} 本目で違う出力になりました（--seed #{seed}）"
-end
-if ENV["SHOW"]
-  results.each { |i, k, why| puts "#{i} #{k} #{why.to_s[0, 700]}" if k.to_s == ENV["SHOW"] }
-end
-n = results.map { _1[1] }.tally
-abort "last-match-check: 最後まで比べられたものがありません" unless n[:same]
-puts "last-match-check: ok（#{count} 本のうち、3つとも一致 #{n[:same]} 本、CRuby と意味論だけ一致 #{n[:other] || 0} 本、途中で対象外 #{n[:cut] || 0} 本（そこまでは一致）、読めない #{n[:unread] || 0} 本）"
+RandomCompare.compare("last-match-check", seed, Array.new(count) { LastMatchProgram.new(rng).source })
