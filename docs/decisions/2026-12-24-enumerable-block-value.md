@@ -60,8 +60,8 @@ CRuby の Enumerable のメソッドは、C の関数をブロックとして `e
 
 値を使うクラスの仕様は、新しい補題（`lean/SpinelSem/EnumBlockValLemmas.lean`）で書く。前からある `EachYields` は「ブロックがどんな値を返しても、
 すべての要素を渡す」と読むので、真が返ったら抜ける `each` では成り立たない。`EachYieldsNil` は値が nil のブロックに限った約束で、
-`count` の補題 `enum_count_nil_call` はこれだけを仮定する。例の `Asker` では、どんな `n` でも `Asker.new(n).count` が `n` になることを証明した
-（`Specs/UntilAnswered.lean` の `count_call`）。直す前の意味論では、この主張は `n ≥ 2` で偽だった。
+`count` の補題 `enum_count_nil_call` はこれだけを仮定する。例の `Asker` では、どんな自然数 `n` でも、整数のモードに収まり、繰り返しの上限より小さければ、
+`Asker.new(n).count` が `n` になることを証明した（`Specs/UntilAnswered.lean` の `count_call`）。直す前の意味論では、この主張は `n ≥ 2` で偽だった。
 
 ## Spinel との違い
 

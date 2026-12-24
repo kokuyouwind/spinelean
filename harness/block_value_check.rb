@@ -60,9 +60,10 @@ end
 
 rng = Random.new(opts[:seed])
 sources = EACH.values.product(USES).map { |body, use| program(body, use) }
+fixed = sources.size
 sources += Array.new(opts[:count]) { program(random_each(rng), USES.sample(random: rng)) }
 queue = Queue.new
-sources.each { queue << _1 }
+sources.each_with_index { |source, i| queue << [source, i < fixed] }
 queue.close
 tally = Hash.new(0)
 failures = []
@@ -80,14 +81,15 @@ end
 
 Array.new(Etc.nprocessors) {
   Thread.new {
-    while (source = queue.pop)
+    while (source, always = queue.pop)
       kind, text = compare.call(source)
-      lock.synchronize { tally[kind] += 1; failures << text if text }
+      lock.synchronize { tally[kind] += 1; tally[:fixed] += 1 if always && kind == :same; failures << text if text }
     end
   }
 }.each(&:join)
 
 puts "block-value-check: #{sources.size} 本: 一致 #{tally[:same]}、意味論の対象外 #{tally[:stopped]}、CRuby で例外 #{tally[:cruby]}、違い #{tally[:different]}（種 #{opts[:seed]}）"
 puts failures.first(3)
-# 比べられた本数が減ると、この検査は何も確かめなくなる
-exit 1 if failures.any? || tally[:same] < EACH.size * USES.size * 9 / 10
+# 総当たりの分は、どれも CRuby と最後まで一致する。対象外に変わったものがあれば知らせる
+abort "block-value-check: 総当たり #{fixed} 本のうち、最後まで一致したのは #{tally[:fixed]} 本だけ" if tally[:fixed] < fixed
+exit 1 if failures.any?
