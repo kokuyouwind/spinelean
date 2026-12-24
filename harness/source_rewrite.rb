@@ -1221,6 +1221,7 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_input"
@@ -1259,6 +1260,7 @@ module SourceRewrite
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
     DefaultProcPass,     # `Hash.new { |h, k| … }`（source_rewrite_dispatch.rb）
     StatementPass,       # `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+    EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
     GeneratorPass,       # `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
     GeneratorPass,       # （2回目）
     MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）

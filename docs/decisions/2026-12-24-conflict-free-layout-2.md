@@ -29,7 +29,7 @@ docs/decisions/2026-12-06-conflict-free-layout.md の決まりの後も、読む
 - **`spinelean.gemspec`**: `bin/spinelean` から `require_relative` をたどって集める。`harness/*.rb` を全部入れる形にすると、
   検査用のファイル（`source_rewrite_check.rb` など）まで gem に入る
 - **`harness/source_rewrite.rb`**: `PASSES` を1行に1つにし、先頭にあった説明の表を同じ行のコメントに移した（表には `StructKeywordPass` と
-  `BuiltinKeywordPass` が抜けていた）。`require_relative` は名前の順にし、読み込む順が要る5つのファイルは、使うファイルを自分で読み込む
+  `BuiltinKeywordPass` が抜けていた）。`require_relative` は名前の順にし、読み込む順が要る6つのファイルは、使うファイルを自分で読み込む
 - **`CHANGELOG.md`**: リリースしていない変更は `changelog.d/` に1変更1ファイルで書き、リリースのときに移す
 - **`Makefile`**: `check-diff`・`check-static`・`check-multi` の前提を名前の順にする
 - **`CLAUDE.md`**: 書き換えの段ごとのファイルを1行にまとめ、`harness/` の新しいファイルを足さない。役割はファイルの先頭のコメントに書き、
@@ -39,7 +39,7 @@ docs/decisions/2026-12-06-conflict-free-layout.md の決まりの後も、読む
 
 ## 変えていないことの確かめ方
 
-- `PASSES` の並び（44 段）と、gem に入るファイルの一覧（44 個）は、変更の前後で同じ
+- `PASSES` の並び（45 段）と、gem に入るファイルの一覧（45 個）は、変更の前後で同じ
 - `SourceRewrite` の下の全部のクラスについて、祖先・メソッド（どのファイルのどの定義か）・定数の値が、変更の前後で同じ
 - `docs/trust-boundary.md` の2行の文は、文ごとに、新しい2行か `source-rewrite.md` のどちらかにある
 

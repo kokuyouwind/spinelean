@@ -105,9 +105,12 @@ RECOUNTED = %w[docs/coverage/spinel.md docs/coverage/bootstrap.md].freeze
 RECOUNT_WITH = (RECOUNTED + %w[README.md README.ja.md]).freeze
 base = IO.popen(["git", "-C", ROOT, "merge-base", "origin/main", "HEAD"], err: File::NULL, &:read).strip
 unless base.empty?
-  changed = IO.popen(["git", "-C", ROOT, "diff", "--name-only", "-z", base], &:read).split("\0")
-  if changed.intersect?(RECOUNTED) && !(changed - RECOUNT_WITH).empty?
-    errors << "#{(changed & RECOUNTED).join('・')} をほかの変更と一緒に書き換えている。`git checkout #{base[0, 12]} -- #{(changed & RECOUNTED).join(' ')}` で戻し、" \
+  changed_since = ->(rev) { IO.popen(["git", "-C", ROOT, "diff", "--name-only", "-z", rev], &:read).split("\0") }
+  changed = changed_since.(base)
+  # main を取り込む途中では、main が変えた分も base との違いに出る。main と同じなら、この変更が書き換えたものではない
+  recounted = changed & RECOUNTED & changed_since.("origin/main")
+  if !recounted.empty? && !(changed - RECOUNT_WITH).empty?
+    errors << "#{recounted.join('・')} をほかの変更と一緒に書き換えている。`git checkout origin/main -- #{recounted.join(' ')}` で戻し、" \
               "数は PR の説明に書く。表は main の上でまとめて作り直す（docs/decisions/2026-12-24-conflict-free-layout-2.md）"
   end
 end

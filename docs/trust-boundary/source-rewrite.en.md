@@ -15,6 +15,7 @@ This page holds the two long entries about `harness/source_rewrite.rb` that used
 - optional and keyword parameters of blocks and procs
 - keyword arguments of built-in methods
 - `Enumerator.new` with a block
+- `to_enum` and `enum_for`
 - statements in module bodies
 - `Object.new`, and similar forms
 
@@ -31,5 +32,5 @@ How `ARGV`, standard input, and `ENV` are read, and what the theorems assume abo
 ## Checks
 
 - `namespace-check`, `core-class-check`, `splat-check`, `helper-check`, `builtin-keyword-check`, and `proc-check` compare random programs.
-- `generator-check` compares the semantics on random rewritten `Enumerator.new` programs with CRuby on the original.
+- `generator-check` compares the semantics on random rewritten `Enumerator.new` and `to_enum` programs with CRuby on the original.
 - `body-check` compares random module bodies on CRuby and in the semantics, because `harness/ast.rb` runs the statements after the definition of the module.
