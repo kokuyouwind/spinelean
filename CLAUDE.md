@@ -113,7 +113,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── coverage.rb          # Spinel のテストと CRuby の bootstraptest のうち、spinelean で拾える（読めて意味論の出力が期待どおり）件数を数える（make coverage。make check には入れない。結果は docs/coverage/）
 │   ├── spinelean_hints.rb       # bin/spinelean が spinelean の Ruby の外を知らせるときの説明と書き換えの案（段階33）
 │   ├── core_methods.rb      # CRuby の組み込みのクラスが持つメソッドの名前（harness/tables_check.rb --update の生成物。手で編集しない。ast.rb がレシーバなしの呼び出しの読み方を決めるのに使う）
-│   ├── tables_check.rb      # ast.rb が写している表と core_methods.rb が、意味論・CRuby と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md）
+│   ├── tables_check.rb      # ast.rb が写している表・core_methods.rb・lean/SpinelSem/CoreMethodData.lean が、意味論・CRuby と一致するかの検査（make check の tables-check。docs/decisions/2026-12-04-receiverless-calls.md・2026-12-24-out-of-model.md）
 │   ├── unicode_tables.rb    # Unicode の大文字・小文字と inspect の表 lean/SpinelSem/UnicodeData.lean を固定した CRuby から作る（--update）・照合する（make check の unicode-tables。docs/decisions/2026-12-18-utf8-case-inspect.md）
 │   ├── unicode_norm_tables.rb # 正規化と書記素の表 lean/SpinelSem/UnicodeNormData.lean を固定した CRuby から作る（--update）・照合する（make check の unicode-norm-tables。docs/decisions/2026-12-22-unicode-normalize.md）
 │   ├── implicit_calls_probe.rb   # Ruby が値に暗黙に問い合わせる名前（to_ary・each・size など）を CRuby で総当たりして実測する（tables-check が呼ぶ）

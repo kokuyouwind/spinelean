@@ -604,6 +604,7 @@ module SpinelAst
     # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作るかもしれないプログラム（コメントは見ない）では、
     # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
     @uses_num = num_node?(root)
+    @rescues = source.b.match?(/\brescue\b/n)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -4175,7 +4176,10 @@ module SpinelAst
         unless v.nil? || ARRAY_NEW_FILL.any? { |k| v.is_a?(k) }
           raise Unsupported, "Array.new(n, v) with v other than a literal or a constant (#{loc(node)})"
         end
-        return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: args[0] }
+        # 負の長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
+        size = args[0]
+        size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && size[:v].to_i >= 0)
+        return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: size }
       end
       # `String.new`・`String.new(s)` は、同じ中身の書き換えできる String を作る内部のメソッド `%str_new`
       # （docs/decisions/2026-12-07-mutable-string.md。`String.new` は空の文字列の）。キーワード引数（capacity: など）は読まない
