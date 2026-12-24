@@ -65,8 +65,10 @@ module SourceRewrite
       return false if c.is_a?(Prism::CallNode) && OTHERS[c.name] && c.name != :new && c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode)
       return false if c.is_a?(Prism::ForwardingSuperNode) || builtin_target?(c) || heredocs_in?(c) || (c.is_a?(Prism::CallNode) && (c.attribute_write? || c.safe_navigation?))
 
-      pos, = call_args(c)
+      pos, keys = call_args(c)
       n = ps[0].requireds.size
+      # キーワードを受け取らないメソッドでは、キーワードも位置の引数1つに数える
+      return false if ps.any? { |p| p.rest.nil? && p.keywords.empty? && p.keyword_rest.nil? && pos.size == n + p.optionals.size } && keys
       # 引数の数が合わなければ、例外のメッセージの数が変わる
       return false if pos.first(n + 1).any?(Prism::SplatNode) || pos.any?(Prism::ForwardingArgumentsNode) || pos.size < n || ps.any? { |p| p.rest.nil? && (pos.size > n + p.optionals.size || pos.any?(Prism::SplatNode)) }
 

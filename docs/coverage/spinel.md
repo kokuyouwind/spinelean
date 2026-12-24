@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 4515 | 26.7% |
+| 一致 | 4557 | 26.9% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 8 | 0.0% |
-| fuel 切れ | 46 | 0.3% |
-| 意味論の対象外 | 2423 | 14.3% |
-| 読めない | 9929 | 58.7% |
+| fuel 切れ | 43 | 0.3% |
+| 意味論の対象外 | 2441 | 14.4% |
+| 読めない | 9872 | 58.3% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -17,17 +17,17 @@
 | 理由 | 件数 |
 | --- | ---: |
 | Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 634 |
-| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 503 |
-| block on a constant | 395 |
-| クラスに使えないメソッド名 | 265 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 237 |
-| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 227 |
-| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 226 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 194 |
+| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 502 |
+| block on a constant | 396 |
+| クラスに使えないメソッド名 | 268 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 228 |
+| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 228 |
+| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 228 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 193 |
 | このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 148 |
 | 組み込みメソッド `method` は spinelean の Ruby にありません | 132 |
 | `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 111 |
-| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keyword_rest）は、ここでは読めません | 101 |
+| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keyword_rest）は、ここでは読めません | 102 |
 | Prism::DefNode | 99 |
 | `Array` は Ruby の組み込みの名前なので、クラス名にできません | 90 |
 | `define_method` はこのファイルで定義したメソッドではないので、ブロックを渡せません | 88 |
@@ -46,10 +46,10 @@
 | Array#[] with N argument | 40 |
 | Hash#dup with N argument | 40 |
 | frozen? of a String without identity | 38 |
-| passing a Proc with & to a method without a &block parameter | 31 |
+| passing a Proc with & to a method without a &block parameter | 33 |
 | String#[] with N argument | 29 |
-| a Rational or Complex part this large in Spinel mode | 26 |
 | String#slice! with N argument | 25 |
+| a Rational or Complex part this large in Spinel mode | 25 |
 | a proc inside initialize of a value object | 24 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）

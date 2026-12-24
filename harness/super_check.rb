@@ -21,8 +21,8 @@ end.parse!
 class SuperProgram
   NAMES = %w[foo bar go= == initialize].freeze
   # 引数の並びと、そこで使える変数
-  PARAMS = [["", []], ["a", %w[a]], ["a, b = 2", %w[a b]], ["*r", %w[r]], ["a, *r", %w[a r]], ["a, *r, z", %w[a r z]], ["a, k: 5", %w[a k]], ["a = 1, **o", %w[a o]]].freeze
-  ARGS = ["", "1", "1, 2", "*[1, 2]", "[1]", "1, k: 3", "a", "*r", "a, z", "a, *r"].freeze
+  PARAMS = [["", []], ["a", %w[a]], ["a, b = 2", %w[a b]], ["*r", %w[r]], ["a, *r", %w[a r]], ["a, *r, z", %w[a r z]], ["a, k: 5", %w[a k]], ["a = 1, **o", %w[a o]], ["a, k: 5, **o", %w[a k o]]].freeze
+  ARGS = ["", "1", "1, 2", "*[1, 2]", "[1]", "1, k: 3", "1, k: 3, z: 7", "a", "*r", "a, z", "a, *r"].freeze
   BLOCKS = ["", "", "", " { |x| [:lit, x] }", "&b", "&nil", "&:to_s"].freeze
 
   def initialize(rng)

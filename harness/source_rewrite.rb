@@ -23,12 +23,13 @@ require_relative "fresh_strings"
 #   ReopenPass     同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
 #   AccessorPass   `class << self` の中の attr_reader・attr_accessor
 #   ParameterPass  名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
+#   SuperPass      `super`（source_rewrite_super.rb。次のメソッドの直接の呼び出しにする）
 #   YieldCallPass  `&b` を受け取るメソッドと proc の中の `yield`（source_rewrite_procs.rb）
 #   BlockLocalPass ブロックの中だけの変数と、`f(&proc { … })`（同上）
 #   ProcPass       ブロック・proc・lambda の、必須でない引数（同上）
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
 #   CoreSingletonPass 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
-#   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
+#   CorePass       組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
 #   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
 #   DefaultProcPass `Hash.new { |h, k| … }`（同上）
 #   GeneratorPass  `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）

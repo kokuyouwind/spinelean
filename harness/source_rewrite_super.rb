@@ -13,8 +13,8 @@ module SourceRewrite
     # メソッドの持ち主。kind は、オブジェクトのメソッドなら :i、クラスの関数なら :s
     Owner = Struct.new(:name, :kind)
 
-    # ancestors をファイルの文面のほかで変えるもの、メソッドの名前や置き場所を見せるもの
-    REFLECTION = /\b(?:prepend|refine|using|undef|undef_method|remove_method|super_method|instance_methods|public_instance_methods|private_instance_methods|methods|public_methods|private_methods|singleton_methods|instance_method|public_instance_method|bind_call|unbind|owner|source_location|caller|caller_locations|backtrace|set_trace_func|TracePoint|class_eval|module_eval|class_exec|module_exec|eval|binding|remove_const|const_set|method_added|singleton_method_added)(?!\w)/n
+    # ancestors をファイルの文面のほかで変えるもの、メソッドの名前や置き場所を見せるもの。BasicObject の子では raise や定数が見えない
+    REFLECTION = /\b(?:BasicObject|prepend|refine|using|undef|undef_method|remove_method|super_method|instance_methods|public_instance_methods|private_instance_methods|methods|public_methods|private_methods|singleton_methods|instance_method|public_instance_method|bind_call|unbind|owner|source_location|caller|caller_locations|backtrace|set_trace_func|TracePoint|class_eval|module_eval|class_exec|module_exec|eval|binding|remove_const|const_set|method_added|singleton_method_added)(?!\w)/n
     # ブロックの中の self を変えるもの
     REBINDS = %i[instance_eval instance_exec define_method define_singleton_method new].freeze
 
@@ -312,12 +312,13 @@ module SourceRewrite
     end
 
     # d の引数を、そのまま次に渡す文面。書けなければ nil
+    # キーワードは、`**o` の中身が先に並ぶ（受け取る側が Hash で受け取ると順が見える）
     def passed_on(d)
       p = d.parameters or return []
       return nil unless (p.requireds + p.posts).all?(Prism::RequiredParameterNode)
       return nil unless (p.rest.nil? || (p.rest.is_a?(Prism::RestParameterNode) && p.rest.name)) && (p.keyword_rest.nil? || (p.keyword_rest.is_a?(Prism::KeywordRestParameterNode) && p.keyword_rest.name))
 
-      [*(p.requireds + p.optionals).map { _1.name.to_s }, *("*#{p.rest.name}" if p.rest), *p.posts.map { _1.name.to_s }, *p.keywords.map { "#{_1.name}: #{_1.name}" }, *("**#{p.keyword_rest.name}" if p.keyword_rest)]
+      [*(p.requireds + p.optionals).map { _1.name.to_s }, *("*#{p.rest.name}" if p.rest), *p.posts.map { _1.name.to_s }, *("**#{p.keyword_rest.name}" if p.keyword_rest), *p.keywords.map { "#{_1.name}: #{_1.name}" }]
     end
 
     # 包んだメソッドが中身に渡す引数
