@@ -442,8 +442,8 @@ end
 /-- Lean の識別子として `«name»` で書けるメソッド名か（Ruby の識別子の形だけ許す。末尾の `?` / `!` / `=` は可）。 -/
 def leanSafeName (s : String) : Bool :=
   let core := if s.endsWith "?" || s.endsWith "!" || s.endsWith "=" then String.ofList s.toList.dropLast else s
-  -- `<=>`（Lean の名前は `«<=>»`）
-  s == "<=>" || (!core.isEmpty && core.all (fun c => c.isAlphanum || c == '_') && s != "program")
+  -- `<=>` と `==`（Lean の名前は `«<=>»`・`«==»`）
+  s == "<=>" || s == "==" || (!core.isEmpty && core.all (fun c => c.isAlphanum || c == '_') && s != "program")
 
 /-- コメントに書く引数の並び（`&blk` を含む）。 -/
 def rubyParams (m : MethodDef) : String :=

@@ -16,6 +16,5 @@ s = Span.new(3, 10)
 p s.width
 p s.stretch(5).high, s.width
 puts s.tagged("span")
-p s, s == Span.new(3, 15), s[0], s.to_h
-low, high = *s
-p low + high
+p s, s == Span.new(3, 15), s.to_h
+p s.sum
