@@ -49,7 +49,8 @@ module SourceRewrite
     end
 
     def plan_operators(defs)
-      raise GiveUp if code.match?(REFLECTION) || code.match?(/:coerce\b/n)
+      # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
+      raise GiveUp if code.gsub("instance_method(#{PREFIX}own = ", "(").match?(REFLECTION) || code.match?(/:coerce\b/n)
       # `!~` は `=~` の否定として読む。自分で定義した `!~` は別のメソッド
       raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :!~) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!~") }
 

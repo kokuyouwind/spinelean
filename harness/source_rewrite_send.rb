@@ -31,6 +31,7 @@ module SourceRewrite
     # メソッドの一覧や探し方、send の意味が、文面と違いうるもの
     GIVE_UP = /\b(?:BasicObject|(?:Simple)?Delegator|DelegateClass|\w*Socket|class_eval|module_eval|instance_methods)\b/n
     MAX_NAMES = 30
+    MAX_LOOKUPS = 12
     MAX_TEXT = 40_000
 
     private
@@ -39,7 +40,8 @@ module SourceRewrite
       calls = @nodes.grep(Prism::CallNode)
       sites = calls.select { |n| SENDS.include?(n.name) && !n.safe_navigation? && !heredocs_in?(n) && dynamic?(n) }
       procs = calls.select { |n| to_proc?(n) }
-      return if (sites.empty? && procs.empty?) || code.match?(GIVE_UP)
+      lookups = calls.select { |n| MethodPass::LOOKUPS.include?(n.name) && !n.safe_navigation? && !heredocs_in?(n) && n.block.nil? && n.arguments&.arguments&.size == 1 && dynamic?(n) }
+      return if (sites.empty? && procs.empty? && lookups.empty?) || code.match?(GIVE_UP)
 
       collect_names
       size = 0
@@ -54,6 +56,7 @@ module SourceRewrite
 
         dispatch(n, names) if names.any? || nested
       end
+      lookups.each { |n| lookup(n) } unless @nodes.any? { |d| d.is_a?(Prism::DefNode) && MethodPass::RESERVED.include?(d.name) }
       symbol_procs(procs) unless procs.empty? || @own.include?(:to_proc) || code.match?(/\b(?:equal\?|object_id|frozen\?|arity|parameters|no receiver)/n)
     end
 
@@ -94,7 +97,7 @@ module SourceRewrite
       @hidden = hidden_names
       core = CoreMethods::VALUE_CLASSES.values.flatten + CoreMethods::OBJECT
       @known = (core + @members + @attrs + @tops.keys + KERNEL).to_h { [_1, true] }
-      literal = @nodes.filter_map { |n| folded(n) }
+      @literals = literal = @nodes.filter_map { |n| folded(n) }.uniq
       made = @nodes.select { |n| pattern?(n) }.flat_map { |n| matching(n) }
       @names = usable((literal + made).uniq)
     end
@@ -198,6 +201,24 @@ module SourceRewrite
           next "(#{head}; #{arms.join}#{args.empty? ? other : "(#{args.join("; ")}; #{other})"})"
         end
         "(#{head}; #{arms.join}(#{ARM}; #{"#{r}." unless main}#{n.name}(#{[*rest, *pass].join(", ")})#{blk}))"
+      end
+    end
+
+    # 名前が実行時に決まる `o.method(m)`・`K.instance_method(m)` を、候補の名前ごとの `o.method(:f)` にする。値を作るのは MethodPass
+    def lookup(n)
+      names = candidates(n).select { |f| f.match?(NAME) || f.match?(SETTER) || OPERATORS.include?(f) || f == "[]" || f == "[]=" }
+      names = names.select { |f| @tops.key?(f) || KERNEL.include?(f) } if n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?
+      # ファイルに書いてある、どのクラスにもない名前。CRuby は NameError にする
+      unknown = @literals.reject { |f| @known[f] || @known[f.delete_suffix("=")] || f.match?(REFLECTIVE) || PRIVATE.include?(f) }.grep(NAME)
+      names += unknown if n.receiver && names.size + unknown.size <= MAX_LOOKUPS
+      return if names.empty?
+
+      fixed = n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::SelfNode)
+      @edits[n] = lambda do
+        r = n.receiver && (fixed ? text(n.receiver) : temp)
+        m, s = temp, temp
+        arms = names.map { |f| "#{s} == #{f.dump} ? (#{ARM}; #{"#{r}." if r}#{n.name}(:#{f.to_sym.inspect.delete_prefix(":")})) : " }.join
+        "(#{"#{r} = (#{text(n.receiver)}); " if r && !fixed}#{m} = (#{text(n.arguments.arguments[0])}); #{s} = #{m}.is_a?(Symbol) ? #{m}.to_s : #{m}; #{arms}#{PREFIX}out_of_model(\"Object#method of a name that is not in the source\"))"
       end
     end
 

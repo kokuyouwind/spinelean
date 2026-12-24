@@ -106,7 +106,7 @@ module SourceRewrite
       end
     end
 
-    def builtin?(name) = CORE_NAMES.include?(name) && Object.const_get(name).is_a?(Class) && Object.const_get(name) <= Exception && @nodes.none? { |n| n.is_a?(Prism::ClassNode) && n.name == name }
+    def builtin?(name) = CORE_NAMES.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Class) && Object.const_get(name) <= Exception && @nodes.none? { |n| n.is_a?(Prism::ClassNode) && n.name == name }
 
     # 組み込みの例外クラスを開き直しているか
     def builtin_reopened?

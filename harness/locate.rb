@@ -40,13 +40,25 @@ module SpinelLocate
 
   # 印を入れた意味論の AST（JSON にする前のハッシュの並び）
   def program(source, path)
+    # 書き換えが置く `hash`・`eql?`（Method の値など）にも印を入れない
+    rewritten = SourceRewrite.apply(source)
     SpinelAst.instance_variable_set(:@trace, true)
     SpinelAst.instance_variable_set(:@trace_id, 0)
-    SpinelAst.instance_variable_set(:@trace_procs, !source.b.match?(/\.\s*(?:sort!?|min|max)\s*\([^()\n]*&/n))
-    SpinelAst.instance_variable_set(:@trace_quiet, quiet_names(source))
+    SpinelAst.instance_variable_set(:@trace_procs, !source.b.match?(/\.\s*(?:sort!?|min|max)\s*\([^()\n]*&/n) && !quiet_calls_proc?(rewritten))
+    SpinelAst.instance_variable_set(:@trace_quiet, quiet_names(rewritten))
     SpinelAst.program(source, path)
   ensure
     SpinelAst.instance_variable_set(:@trace, false)
+  end
+
+  QUIET = %i[<=> hash eql?].freeze
+
+  # 印を入れないメソッドが Proc を呼ぶか。どの Proc かは文面から決まらない
+  def quiet_calls_proc?(source)
+    each_node(Prism.parse(source).value) do |n|
+      each_node(n) { |m| return true if m.is_a?(Prism::CallNode) && m.name == :call } if n.is_a?(Prism::DefNode) && QUIET.include?(n.name)
+    end
+    false
   end
 
   # 印を入れないメソッドの名前: `<=>`・`hash`・`eql?` と、その本体から（いくつか先まで）呼ばれうるもの
@@ -58,7 +70,7 @@ module SpinelLocate
       called = calls[n.name]
       each_node(n) { |m| called << m.name if m.is_a?(Prism::CallNode) }
     end
-    quiet = %i[<=> hash eql?]
+    quiet = QUIET.dup
     quiet.each { |name| quiet.concat((calls.fetch(name, []) & calls.keys) - quiet) }
   end
 

@@ -116,6 +116,7 @@ check-multi: harness
 check-multi: keyword-box-check
 check-multi: last-match-check
 check-multi: method-table-check
+check-multi: method-value-check
 check-multi: namespace-check
 check-multi: own-new-check
 check-multi: own-operator-check
@@ -345,6 +346,11 @@ instance-exec-check: $(LEAN_DEP)
 .PHONY: last-match-check
 last-match-check: $(LEAN_DEP)
 	$(CRUBY) harness/last_match_check.rb --seed 1 --count 150
+
+# メソッドの値（Method・UnboundMethod）のランダムな差分テスト（docs/decisions/2026-12-25-method-values.md）
+.PHONY: method-value-check
+method-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/method_value_check.rb --seed 1 --count 60
 
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check
