@@ -99,8 +99,8 @@ check-static: unicode-tables
 .PHONY: check-multi
 check-multi: builtin-block-check
 check-multi: case-eq-check
-check-multi: core-base-check
 check-multi: copy-check
+check-multi: core-base-check
 check-multi: core-class-check
 check-multi: enum-block-value-check
 check-multi: exc-cause-check
