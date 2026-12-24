@@ -61,7 +61,7 @@ class SmallFormsProgram
     vars = Array.new(3) { |i| "o#{i} = #{i.positive? && @rng.rand < 0.4 ? "o#{@rng.rand(i)}" : pick(made)}\n" }.join
     asks = Array.new(3) do
       a, b = Array.new(2) { "o#{@rng.rand(3)}" }
-      pick(["#{a}.object_id == #{b}.object_id", "#{a}.object_id != #{b}.object_id", "ids.include?(#{b}.object_id)", "ids.uniq.size", "ids.index(#{b}.object_id)", "ids.tally.size", "#{a}.object_id.is_a?(Integer)",
+      pick(["#{a}.object_id == #{b}.object_id", "#{a}.object_id != #{b}.object_id", "#{a}.object_id.equal?(#{b}.object_id)", "#{a}.object_id.eql?(#{b}.object_id)", "ids[0].equal?(#{b}.object_id)", "ids[1].equal?(ids[2])", "#{a}.equal?(#{b})", "ids.include?(#{b}.object_id)", "ids.uniq.size", "ids.index(#{b}.object_id)", "ids.tally.size", "#{a}.object_id.is_a?(Integer)",
             "{ #{a}.object_id => 1 }[#{b}.object_id]", "#{a}.dup.object_id == #{a}.object_id", "nil.object_id"])
     end
     "#{vars}ids = [o0, o1, o2].map(&:object_id)\n#{asks.map { "p #{_1}\n" }.join}"

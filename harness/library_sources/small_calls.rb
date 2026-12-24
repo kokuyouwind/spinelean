@@ -16,10 +16,10 @@ def __sr_bytesplice(s, xs)
   else
     v = xs[2]
     __sr_out_of_model("bytesplice with a position that is not an Integer") unless xs[0].is_a?(Integer) && xs[1].is_a?(Integer)
-    at = [xs[0], xs[1]]
+    at = [__sr_splice_long(xs[0]), __sr_splice_long(xs[1])]
     __sr_splice_text(v)
     __sr_out_of_model("bytesplice with a position that is not an Integer") unless n == 3 || (xs[3].is_a?(Integer) && xs[4].is_a?(Integer))
-    from = n == 3 ? [0, v.bytesize] : [xs[3], xs[4]]
+    from = n == 3 ? [0, v.bytesize] : [__sr_splice_long(xs[3]), __sr_splice_long(xs[4])]
   end
   i = __sr_splice_at(s, at)
   j = __sr_splice_at(v, from)
@@ -31,12 +31,19 @@ def __sr_splice_text(v)
   __sr_out_of_model("bytesplice of a value that is not a String") unless v.is_a?(String)
 end
 
+def __sr_splice_long(x)
+  raise(RangeError, "bignum too big to convert into 'long'") if x > 9223372036854775807 || x < -9223372036854775807 - 1
+  x
+end
+
+# 先頭から 2**63-1 まで（端を含む）の範囲は、CRuby では長さ 0 になる（端に 1 を足すときに桁があふれる。先頭が 1 以上なら終わりまで）
 def __sr_splice_range(r, size)
   __sr_out_of_model("bytesplice with a value that is not a Range of Integers") unless r.is_a?(Range) && (r.begin.nil? || r.begin.is_a?(Integer)) && (r.end.nil? || r.end.is_a?(Integer))
-  i = r.begin.nil? ? 0 : r.begin
-  j = r.end.nil? ? size : r.end
+  i = r.begin.nil? ? 0 : __sr_splice_long(r.begin)
+  j = r.end.nil? ? size : __sr_splice_long(r.end)
   i += size if i < 0
   raise(RangeError, "#{r.inspect} out of range") if i < 0 || i > size
+  return [0, 0] if i == 0 && j == 9223372036854775807 && !r.exclude_end?
   j += size if j < 0
   j = size if j > size
   j += 1 unless r.end.nil? || r.exclude_end?
