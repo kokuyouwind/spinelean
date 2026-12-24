@@ -22,7 +22,11 @@ module SourceRewrite
     # 呼び出す場所や、メソッドの一覧を見るもの。文面に足すと、ほかの書き換えが諦める
     REFLECTIVE = /\A(?:send|__\w+|public_send|(?:instance|class|module|define|undef|remove|alias|singleton|local|global|public|private|protected|const)_?\w*|eval|binding|methods?|extend|include|prepend|
                      require\w*|load|autoload\??|caller\w*|lambda|proc|loop|block_given\?|initialize\w*|to_enum|enum_for|catch|throw|fork|exec|exit!?|abort|system|spawn|trap|gets|readlines?|open|test|
-                     select!?|at_exit|set_trace_func|trace_var|untrace_var|srand|sleep|warn|method_missing|respond_to_missing\?|to_proc|object_id|equal\?)\z/x
+                     select!?|at_exit|set_trace_func|trace_var|untrace_var|srand|sleep|warn|method_missing|respond_to_missing\?|to_proc|object_id|equal\?|parameters)\z/x
+    # 受け手を書いて呼べない Kernel の関数のうち、上の KERNEL にないもの
+    PRIVATE = (Kernel.private_instance_methods(false).map(&:to_s) - KERNEL).freeze
+    # メソッドの一覧や探し方、send の意味が、文面と違いうるもの
+    GIVE_UP = /\b(?:BasicObject|(?:Simple)?Delegator|DelegateClass|\w*Socket|class_eval|module_eval|instance_methods)\b/n
     MAX_NAMES = 30
     MAX_TEXT = 40_000
 
@@ -32,7 +36,7 @@ module SourceRewrite
       calls = @nodes.grep(Prism::CallNode)
       sites = calls.select { |n| SENDS.include?(n.name) && !n.safe_navigation? && !heredocs_in?(n) && dynamic?(n) }
       procs = calls.select { |n| to_proc?(n) }
-      return if sites.empty? && procs.empty?
+      return if (sites.empty? && procs.empty?) || code.match?(GIVE_UP)
 
       collect_names
       size = 0
@@ -84,10 +88,10 @@ module SourceRewrite
       @names = usable((literal + made).uniq)
     end
 
-    # private・protected にした（かもしれない）メソッドの名前
+    # private・protected にした（かもしれない）メソッドの名前と、Kernel の関数の別名
     def hidden_names
-      calls = @nodes.grep(Prism::CallNode).select { |c| c.receiver.nil? && %i[private protected].include?(c.name) }
-      calls.flat_map do |c|
+      calls = @nodes.grep(Prism::CallNode).select { |c| c.receiver.nil? && %i[private protected private_class_method].include?(c.name) }
+      aliased_functions + calls.flat_map do |c|
         as = c.arguments&.arguments || []
         if as.empty?
           body = @parent[c]
@@ -98,6 +102,13 @@ module SourceRewrite
         else
           as.flat_map { |a| descendants(a).filter_map { |x| x.is_a?(Prism::DefNode) ? x.name.to_s : (x.unescaped if x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode)) }.flat_map { [_1, "#{_1}="] } }
         end
+      end
+    end
+
+    def aliased_functions
+      @nodes.grep(Prism::AliasMethodNode).filter_map do |a|
+        new, old = [a.new_name, a.old_name].map { folded(_1) }
+        new if old && (KERNEL.include?(old) || PRIVATE.include?(old) || @tops.key?(old))
       end
     end
 
@@ -133,7 +144,7 @@ module SourceRewrite
       (@members + @attrs + @tops.keys).grep(/\A#{re}\z/)
     end
 
-    def usable(names) = names.select { |s| @known[s.delete_suffix("=")] || @known[s] || OPERATORS.include?(s) || s == "[]" || s == "[]=" }.reject { _1.match?(REFLECTIVE) }.uniq
+    def usable(names) = names.select { |s| @known[s.delete_suffix("=")] || @known[s] || OPERATORS.include?(s) || s == "[]" || s == "[]=" }.reject { |s| s.match?(REFLECTIVE) || (PRIVATE.include?(s) && !@members.include?(s)) }.uniq
 
     def candidates(n)
       a = n.arguments.arguments[0]
