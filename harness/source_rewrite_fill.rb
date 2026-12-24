@@ -13,45 +13,46 @@ module SourceRewrite
     # 名前 => [引数, 本体, 一緒に置く定義]
     DEFS = {
       # `can't convert nil into Rational` の、クラスの代わりに出る名前
-      kind: ["x", 'x.nil? ? "nil" : x.is_a?(TrueClass) ? "true" : x.is_a?(FalseClass) ? "false" : x.class.name', []],
+      fill_kind: ["x", 'x.nil? ? "nil" : x.is_a?(TrueClass) ? "true" : x.is_a?(FalseClass) ? "false" : x.class.name', []],
+      fill_class_name: ["x", "x.class.name", []],
       # 文字列の全体が数でなければ ArgumentError。`1.` のように、後ろに数字のない小数点を含むものと、
       # 分母が 0 で始まるもの（後ろに余分な文字があっても ZeroDivisionError になりうる）は決めない
-      rational_text: ["s", <<~RUBY, []],
+      fill_rational_text: ["s", <<~RUBY, []],
         t = s.strip
         if t.match?(/\\A[-+]?#{NUMBER}(?:\\/#{NUMBER})?\\z/) then t.to_r
         elsif t.match?(/\\.(?!\\d)|\\/[.0]/) || s.include?("\\0") || !s.ascii_only? then __sr_out_of_model("Rational() of a String that the harness does not decide")
         else raise(ArgumentError, "invalid value for convert(): \#{s.inspect}")
         end
       RUBY
-      rational_part: ["x", <<~'RUBY', %i[rational_text]],
+      fill_rational_part: ["x", <<~'RUBY', %i[fill_rational_text]],
         if x.is_a?(Integer) then Rational(x, 1)
         elsif x.is_a?(Rational) then x
         elsif x.is_a?(Float) then x.to_r
-        elsif x.is_a?(String) then __sr_rational_text(x)
+        elsif x.is_a?(String) then __sr_fill_rational_text(x)
         else __sr_out_of_model("Rational() of a value other than a number or a String")
         end
       RUBY
-      rational1: ["x", <<~'RUBY', %i[kind rational_part rational_text]],
-        raise(TypeError, "can't convert #{__sr_kind(x)} into Rational") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
-        __sr_rational_part(x)
+      fill_rational1: ["x", <<~'RUBY', %i[fill_kind fill_rational_part fill_rational_text]],
+        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Rational") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
+        __sr_fill_rational_part(x)
       RUBY
-      rational2: ["x, y", <<~'RUBY', %i[rational_part rational_text]],
+      fill_rational2: ["x, y", <<~'RUBY', %i[fill_rational_part fill_rational_text]],
         raise(TypeError, "can't convert nil into Rational") if x.nil? || y.nil?
         if x.is_a?(Integer) && y.is_a?(Integer) then Rational(x, y)
         else
-          a = __sr_rational_part(x)
-          a / __sr_rational_part(y)
+          a = __sr_fill_rational_part(x)
+          a / __sr_fill_rational_part(y)
         end
       RUBY
-      complex1: ["x", <<~'RUBY', %i[kind]],
-        raise(TypeError, "can't convert #{__sr_kind(x)} into Complex") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
+      fill_complex1: ["x", <<~'RUBY', %i[fill_kind]],
+        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Complex") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
         if !x.is_a?(String) then Complex(x)
         elsif x.match?(/\A[-+]?\d+(?:\.\d+)?(?:[-+]\d+(?:\.\d+)?i)?\z/) then x.to_c
         elsif x.match?(/\A[a-dg-hk-zA-DF-Z]*\z/) then raise(ArgumentError, "invalid value for convert(): #{x.inspect}")
         else __sr_out_of_model("Complex() of a String that the harness does not decide")
         end
       RUBY
-      complex2: ["x, y", <<~'RUBY', []]
+      fill_complex2: ["x, y", <<~'RUBY', []]
         raise(TypeError, "can't convert nil into Complex") if x.nil? || y.nil?
         Complex(x, y)
       RUBY
@@ -87,7 +88,7 @@ module SourceRewrite
       # 数のリテラルは、そのままで意味論の値になる
       return if as.all? { |a| a.is_a?(Prism::IntegerNode) || (n.name == :Complex && a.is_a?(Prism::FloatNode)) }
 
-      k = :"#{n.name.downcase}#{as.size}"
+      k = :"fill_#{n.name.downcase}#{as.size}"
       @used |= [k]
       @edits[n] = -> { "#{PREFIX}#{k}(#{as.map { text(_1) }.join(", ")})" }
     end
@@ -101,6 +102,7 @@ module SourceRewrite
       return unless as.any? && as.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A[a-z_]\w*\z/) }
       return if made.block.is_a?(Prism::BlockArgumentNode) || own_method?(n.name)
 
+      @used |= [:fill_class_name]
       code = deconstruct_keys(as.map(&:unescaped), made.receiver.name)
       if n.is_a?(Prism::ClassNode) then after(n, made, "; #{code};")
       elsif made.block then after(made, made.block.opening_loc, " #{code};", params: made.block.parameters)
@@ -121,13 +123,14 @@ module SourceRewrite
     end
 
     # rb_struct_deconstruct_keys・rb_data の deconstruct_keys。知らない名前が来たら、そこまでの組を返す
+    # （本体に `.class` を書くと、StructKeywordPass がそのクラスを書き換えなくなる）
     def deconstruct_keys(members, kind)
       index = "k.is_a?(Symbol) || k.is_a?(String) ? [#{members.map { ":#{_1}" }.join(", ")}].index(k.to_sym)"
       other = if kind == :Data then 'raise(TypeError, "#{k.inspect} is not a symbol nor a string")'
               else "(k.is_a?(Integer) ? (k >= -#{members.size} && k < #{members.size} ? k : nil) : #{PREFIX}out_of_model(\"Struct#deconstruct_keys with a key that is not a Symbol, a String or an Integer\"))"
               end
       "def deconstruct_keys(keys); return { #{members.map { "#{_1}: self.#{_1}" }.join(", ")} } if keys.nil?; " \
-        'raise(TypeError, "wrong argument type #{keys.class} (expected Array or nil)") unless keys.is_a?(Array); ' \
+        'raise(TypeError, "wrong argument type #{__sr_fill_class_name(keys)} (expected Array or nil)") unless keys.is_a?(Array); ' \
         "h = {}; return h if keys.size > #{members.size}; vs = [#{members.map { "self.#{_1}" }.join(", ")}]; " \
         "keys.each { |k| i = #{index} : #{other}; return h if i.nil?; h[k] = vs[i] }; h; end#{"; def deconstruct() = [#{members.map { "self.#{_1}" }.join(", ")}]" if kind == :Data}"
     end

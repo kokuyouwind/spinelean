@@ -27,13 +27,14 @@ class FillProgram
     class U < Struct.new(:x, :y)
       def sum = x + y
     end
+    K = Struct.new(:x, :y, keyword_init: true)
     D = Data.define(:x, :y)
     class E < Data.define(:x)
       def show = "e#{x}"
     end
     def note(v) = (puts "note #{v.inspect}"; v)
   RUBY
-  RECORDS = ["S.new(1, 2, 3)", "S.new(1)", "T.new(4)", "U.new(5, \"u\")", "D.new(6, nil)", "E.new([7])", "note(D.new(1, 2))"].freeze
+  RECORDS = ["S.new(1, 2, 3)", "S.new(1)", "T.new(4)", "K.new(x: 1, y: 2)", "U.new(5, \"u\")", "D.new(6, nil)", "E.new([7])", "note(D.new(1, 2))"].freeze
   KEYS = [":x", ":y", ":z", ":w", "\"x\"", "\"q\"", "0", "-1", "-4", "2", "nil", "note(:y)"].freeze
   PATTERNS = ["{ x: Integer => a }", "{ x:, y: }", "{ y: nil }", "{ x: 1, **rest }", "{ x:, **nil }", "[a]", "[a, *]", "[_, b, *c]", "S[x:]", "D(x:, y:)", "E[a]", "U(a, b)", "{ w: }", "{ x: [Integer] }", "[*, 2, *]"].freeze
   DIGITS = ["1", "12", "1_000", "0", "007", "3.25", ".5", "1e3", "2.5e-2", "1__0", "x", "", "1 2", "9" * 20].freeze
