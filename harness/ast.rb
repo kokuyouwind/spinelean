@@ -496,7 +496,7 @@ module SpinelAst
     # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
     return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
     # 意味論が持たない例外クラス（source_rewrite_small_calls.rb の CoreErrorPass）
-    return true if @rewritten && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
+    return true if @rewritten && node.is_a?(Prism::ClassNode) && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
 
     @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end

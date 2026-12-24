@@ -105,7 +105,7 @@ p r\n"
 
   def bytes
     s = pick(['"hello"', '"あいう"', '"aéb"'])
-    range = pick(["#{int}, #{int}", "#{int}..#{int + 1}", "#{int}...#{int + 2}", "-#{1 + int}, 1"])
+    range = pick(["#{int}, #{int}", "#{int}..#{int + 1}", "#{int}...#{int + 2}", "-#{1 + int}, 1", "#{int}..#{2**63 - 1}", "#{int}, #{2**63 - 1}"])
     "s = +#{s}\nbegin\n  p s.bytesplice(#{range}, #{pick(['"X"', '""', '"é"'])}), s\nrescue => e\n  p e.class, e.message\nend\np s.dump.undump, #{pick(['"a\\\\tb\\\\n"', '"\\\\u3042"', '"q"'])}.dump.undump\n"
   end
 

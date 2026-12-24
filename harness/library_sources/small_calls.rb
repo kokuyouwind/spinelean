@@ -38,6 +38,7 @@ def __sr_splice_range(r, size)
   i += size if i < 0
   raise(RangeError, "#{r.inspect} out of range") if i < 0 || i > size
   j += size if j < 0
+  j = size if j > size
   j += 1 unless r.end.nil? || r.exclude_end?
   j = size if j > size
   [i, j < i ? 0 : j - i]
