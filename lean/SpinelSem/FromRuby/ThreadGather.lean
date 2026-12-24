@@ -61,6 +61,24 @@ def Thread.«inspect» : MethodDef where
   params := []
   body := (.send .nil "%oom:a Thread shown as a String" [])
 
+/-- `class Thread` の `def self.current()` -/
+def Thread.«self.current» : MethodDef where
+  name := "current"
+  params := []
+  body := (.send (.const "$__sr_thread") "[]" [(.int 0)])
+
+/-- `class Thread` の `def self.main()` -/
+def Thread.«self.main» : MethodDef where
+  name := "main"
+  params := []
+  body := (.send (.const "$__sr_main") "[]" [(.int 0)])
+
+/-- `class Thread` の `def self.pass()` -/
+def Thread.«self.pass» : MethodDef where
+  name := "pass"
+  params := []
+  body := .nil
+
 /-- `class Thread` の `def self.report_on_exception()` -/
 def Thread.«self.report_on_exception» : MethodDef where
   name := "report_on_exception"
@@ -77,7 +95,7 @@ def Thread.«self.__sr_report_on_exception» : MethodDef where
 def «Thread» : ClassDef where
   name := "Thread"
   members := [.defn Thread.«__sr_library», .defn Thread.«initialize», .defn Thread.«join», .defn Thread.«value», .defn Thread.«report_on_exception=», .defn Thread.«__sr_key», .defn Thread.«__sr_local_aref», .defn Thread.«__sr_local_aset», .defn Thread.«inspect»]
-  smethods := [Thread.«self.report_on_exception», Thread.«self.__sr_report_on_exception»]
+  smethods := [Thread.«self.current», Thread.«self.main», Thread.«self.pass», Thread.«self.report_on_exception», Thread.«self.__sr_report_on_exception»]
 
 /-- `def __sr_still(v)` -/
 def «__sr_still» : MethodDef where
@@ -101,7 +119,7 @@ def «__sr_thread_aset» : MethodDef where
 def «gather» : MethodDef where
   name := "gather"
   params := ["a", "b"]
-  body := (.seq (.assign "log" (.arr [])) (.seq (.assign "t" (.seq (.cassign "__sr_1" (.var "a")) (.new "Thread" [(.procLit false [] ["__sr_1"] (.send (.procLit false ["x"] [] (.arr [(.var "x"), (.sym "first")])) "call" [(.cvar "__sr_1")])), (.int 2)]))) (.seq (.assign "u" (.new "Thread" [(.procLit false [] [] (.raiseC "ArgumentError" (.str "late"))), (.int 2)])) (.seq (.assign "v" (.seq (.cassign "__sr_2" (.var "b")) (.new "Thread" [(.procLit false [] ["__sr_2"] (.send (.procLit false ["y"] [] (.var "y")) "call" [(.cvar "__sr_2")])), (.int 2)]))) (.seq (.send (.var "log") "<<" [(.sym "started")]) (.seq (.rescue (.send (.var "u") "value" []) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.send (.var "log") "<<" [(.send (.var "e") "message" [])])]) (.seq (.send (.var "log") "<<" [(.send (.var "v") "value" [])]) (.seq (.send (.var "log") "<<" [(.call "__sr_thread_aref" [(.send (.var "t") "value" []), (.int 0)])]) (.var "log")))))))))
+  body := (.seq (.assign "log" (.arr [])) (.seq (.assign "t" (.seq (.cassign "__sr_1" (.var "a")) (.new "Thread" [(.procLit false [] ["__sr_1"] (.send (.procLit false ["x"] [] (.arr [(.var "x"), (.sym "first")])) "call" [(.cvar "__sr_1")])), (.int 2)]))) (.seq (.assign "u" (.new "Thread" [(.procLit false [] [] (.raiseC "ArgumentError" (.str "late"))), (.int 2)])) (.seq (.assign "v" (.seq (.cassign "__sr_2" (.var "b")) (.new "Thread" [(.procLit false [] ["__sr_2"] (.send (.procLit false ["y"] [] (.var "y")) "call" [(.cvar "__sr_2")])), (.int 2)]))) (.seq (.call "__sr_still" [(.send (.var "log") "<<" [(.sym "started")])]) (.seq (.rescue (.send (.var "u") "value" []) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.call "__sr_still" [(.send (.var "log") "<<" [(.send (.var "e") "message" [])])])]) (.seq (.call "__sr_still" [(.send (.var "log") "<<" [(.send (.var "v") "value" [])])]) (.seq (.call "__sr_still" [(.send (.var "log") "<<" [(.call "__sr_thread_aref" [(.send (.var "t") "value" []), (.int 0)])])]) (.var "log")))))))))
 
 /-- `tests/programs/thread_gather.rb` のプログラム全体。 -/
 def program : Program := [
@@ -271,6 +289,31 @@ def Thread.«inspect» (call : Callee) : RubyM Value := do
 theorem Thread.«inspect_eq» (call : Callee) : denote call ThreadGather.Thread.«inspect».body = Thread.«inspect» call := by
   simp only [ThreadGather.Thread.«inspect», Thread.«inspect», denote_unfold] <;> rfl
 
+/-- `class Thread` の `def self.current()` を翻訳した Lean のコード。 -/
+def Thread.«self.current» (call : Callee) : RubyM Value := do
+  dispatch call (← constM "$__sr_thread") "[]" [← lit 0]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Thread.«self.current_eq» (call : Callee) : denote call ThreadGather.Thread.«self.current».body = Thread.«self.current» call := by
+  simp only [ThreadGather.Thread.«self.current», Thread.«self.current», denote_unfold] <;> rfl
+
+/-- `class Thread` の `def self.main()` を翻訳した Lean のコード。 -/
+def Thread.«self.main» (call : Callee) : RubyM Value := do
+  dispatch call (← constM "$__sr_main") "[]" [← lit 0]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Thread.«self.main_eq» (call : Callee) : denote call ThreadGather.Thread.«self.main».body = Thread.«self.main» call := by
+  simp only [ThreadGather.Thread.«self.main», Thread.«self.main», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class Thread` の `def self.pass()` を翻訳した Lean のコード。 -/
+def Thread.«self.pass» (call : Callee) : RubyM Value := do
+  pure .nil
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Thread.«self.pass_eq» (call : Callee) : denote call ThreadGather.Thread.«self.pass».body = Thread.«self.pass» call := by
+  simp only [ThreadGather.Thread.«self.pass», Thread.«self.pass», denote_unfold] <;> rfl
+
 /-- `class Thread` の `def self.report_on_exception()` を翻訳した Lean のコード。 -/
 def Thread.«self.report_on_exception» (call : Callee) : RubyM Value := do
   dispatch call (← constM "$__sr_report") "[]" [← lit 0]
@@ -331,15 +374,15 @@ def «gather» (call : Callee) : RubyM Value := do
   let _ ← assign "t" (← (do let _ ← cassign "__sr_1" (← var "a"); newObj call "Thread" [← procM false [] ["__sr_1"] (.send (.procLit false ["x"] [] (.arr [(.var "x"), (.sym "first")])) "call" [(.cvar "__sr_1")]), ← lit 2]))
   let _ ← assign "u" (← newObj call "Thread" [← procM false [] [] (.raiseC "ArgumentError" (.str "late")), ← lit 2])
   let _ ← assign "v" (← (do let _ ← cassign "__sr_2" (← var "b"); newObj call "Thread" [← procM false [] ["__sr_2"] (.send (.procLit false ["y"] [] (.var "y")) "call" [(.cvar "__sr_2")]), ← lit 2]))
-  let _ ← dispatch call (← var "log") "<<" [← symLit "started"]
+  let _ ← call "__sr_still" [← dispatch call (← var "log") "<<" [← symLit "started"]]
   let _ ← rescueM (do
     dispatch call (← var "u") "value" []
   ) [{ classes := ["ArgumentError"], var := some (.var "e") }] [
     (do
-      dispatch call (← var "log") "<<" [← dispatch call (← var "e") "message" []]
+      call "__sr_still" [← dispatch call (← var "log") "<<" [← dispatch call (← var "e") "message" []]]
     )]
-  let _ ← dispatch call (← var "log") "<<" [← dispatch call (← var "v") "value" []]
-  let _ ← dispatch call (← var "log") "<<" [← call "__sr_thread_aref" [← dispatch call (← var "t") "value" [], ← lit 0]]
+  let _ ← call "__sr_still" [← dispatch call (← var "log") "<<" [← dispatch call (← var "v") "value" []]]
+  let _ ← call "__sr_still" [← dispatch call (← var "log") "<<" [← call "__sr_thread_aref" [← dispatch call (← var "t") "value" [], ← lit 0]]]
   var "log"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
