@@ -288,7 +288,7 @@ module SourceRewrite
       return if open.empty? && !asks
 
       open = @owners if open.empty?
-      raise GiveUp if (n = flow(open, asks).converted) && (!ENV["SHOWC"] || warn("conv #{n.location.start_line}: #{n.slice[0, 60]} in #{@parent[n].class}") || true)
+      raise GiveUp if flow(open, asks).converted
     end
 
     def quiet_conversion?(o, m)

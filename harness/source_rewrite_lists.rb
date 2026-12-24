@@ -468,7 +468,8 @@ module SourceRewrite
       names = k.public_send(name, !own)
       return nil if own && k.name
 
-      Answer.new(names.select { |m| builtin_or_own?(k, m) }, !own, path)
+      # 組み込みのものを継がないモジュールの一覧は、継いだものを入れても、ファイルの定義だけで決まる
+      Answer.new(names.select { |m| builtin_or_own?(k, m) }, !own && !(k.instance_of?(Module) && k.ancestors.all? { _1.name.nil? }), path)
     end
 
     # `C.new` か、それを1度だけ代入した変数の、クラス C

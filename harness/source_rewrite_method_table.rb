@@ -204,7 +204,7 @@ module SourceRewrite
     end
 
     def member(r, m)
-      raise GiveUp unless m.match?(/\A[a-z_]\w*[?!]?\z/) && (!UNWRITTEN.include?(m) || m == :each)
+      raise GiveUp unless m.match?(/\A[a-z_]\w*[?!=]?\z/) && (!UNWRITTEN.include?(m) || m == :each)
       raise GiveUp if hidden_after?(r) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && n.variable_call? && enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
 
       own = definitions(r, m)
@@ -244,7 +244,7 @@ module SourceRewrite
       return gone(r, m) unless above
       return nil if same
 
-      "def #{m}(*#{PREFIX}r, &#{PREFIX}b) = super(*#{PREFIX}r, &#{PREFIX}b)"
+      "def #{m}(*#{PREFIX}r, &#{PREFIX}b); super(*#{PREFIX}r, &#{PREFIX}b); end"
     end
 
     def quiet_between?(r) = body_of(r.space).take_while { _1.location.start_offset < r.stmt.location.start_offset }.all? { quiet?(_1) }
@@ -270,7 +270,8 @@ module SourceRewrite
         as = arguments(s)
         return as[0].respond_to?(:unescaped) && as[0].unescaped == m.to_s if s.name == :alias_method
 
-        %i[attr_reader attr_accessor].include?(s.name) && as.any? { _1.respond_to?(:unescaped) && _1.unescaped == m.to_s }
+        made = { attr_reader: [""], attr_accessor: ["", "="], attr_writer: ["="] }[s.name] || []
+        as.any? { |a| a.respond_to?(:unescaped) && made.any? { a.unescaped + _1 == m.to_s } }
       end
     end
 
@@ -308,8 +309,8 @@ module SourceRewrite
         dead = @dead.select { |_, x| x == m }
         next if dead.empty?
 
-        # 取り消す前に聞くと true、後で定義し直せば true。取り消しまでに何も動かず、後に定義もないときだけ
-        raise GiveUp unless n.receiver && dead.all? { |r, _| !CORE_NAMES.include?(r.space.name) && !r.singleton && r.space.is_a?(Prism::ClassNode) && loud_before(top_index(r.stmt)).empty? && quiet_between?(r) }
+        # 取り消す前に聞くと true、後で定義し直せば true。取り消した後にだけ聞き、後に定義もないときだけ
+        raise GiveUp unless n.receiver && dead.all? { |r, _| !CORE_NAMES.include?(r.space.name) && !r.singleton && r.space.is_a?(Prism::ClassNode) && (loud_before(top_index(r.stmt)).empty? && quiet_between?(r) || before?(r.stmt, n) && enclosing(n, Prism::DefNode).nil?) }
         raise GiveUp if @nodes.any? { |d| defines?(d, m) && dead.any? { |r, _| before?(r.stmt, d) || !@edits[d] && below?(d, r.space.name) } }
 
         # prepend したモジュールや、継承したクラスが include したモジュールにある

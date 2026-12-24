@@ -33,6 +33,9 @@ module SourceRewrite
     CONVERTING = %i[flatten flatten! flat_map collect_concat join sum transpose zip product to_h + - & | concat replace combination pack assoc rassoc to_set
                     <=> == != === eql? sort sort! max min minmax dig * % format].freeze
 
+    # このファイルのクラスが継承しうる、値を中に持つ組み込みのクラス
+    BUILTIN_CLASSES = [Object, Array, Hash, Struct, String, Set, Range, Integer, Float, Enumerator::Lazy, Proc, Method, Module, Exception, Thread, Queue, Fiber, Mutex, IO].freeze
+
     # family は method_missing を持つクラス（とその子孫）の名前、singles はクラスそのものが持つもの、
     # stubs は method_missing に行く名前か（手続き）、asks は to_str などへの respond_to_missing? が true になりうるか
     def initialize(nodes, parent, family:, singles:, stub:, asks:)
@@ -126,7 +129,7 @@ module SourceRewrite
 
       name = n.name
       passed(name == :new ? :initialize : name, list(n)) if @defs[name] || name == :new
-      passed(:method_missing, [0, *list(n)]) if bits(n.receiver) & OWN != 0 && @stub[name] || (n.receiver.nil? && @stub[name])
+      passed(:method_missing, [0, *list(n)]) if (n.receiver.nil? || bits(n.receiver) & OWN != 0) && missing?(n)
       add(:yielded, a) if %i[call () yield === [] instance_exec].include?(name)
       # 名前で呼ぶ形は、どの def にも渡りうる
       @defs.each_key { passed(_1, _1 == :method_missing ? list(n) : list(n).drop(1)) } if %i[send __send__ public_send].include?(name)
@@ -216,6 +219,9 @@ module SourceRewrite
       end
     end
 
+    # 呼び出し n が method_missing に行きうるか。受け手なしの呼び出しは、Kernel の private なメソッド（`puts` など）に先に行く
+    def missing?(n) = @stub[n.name] && !(n.receiver.nil? && Object.private_method_defined?(n.name))
+
     def children(n) = n.compact_child_nodes.map { bits(_1) }.reduce(0, :|)
 
     def result(n)
@@ -223,7 +229,7 @@ module SourceRewrite
       out = @defs[name] ? @names[[:ret, name]] : 0
       out |= @names[:"@#{name}"] if @readers.include?(name)
       out |= @names[[:ret, name]]
-      out |= @names[[:ret, :method_missing]] if @stub[name]
+      out |= @names[[:ret, :method_missing]] if missing?(n)
       out |= @names[:block_value] if %i[call () yield [] === then tap instance_exec].include?(name)
       out |= @names.sum { |k, v| k.is_a?(Array) && k[0] == :ret ? v : 0 }.zero? ? 0 : ANY if %i[send __send__ public_send].include?(name)
       return out | OWN if name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && @family.include?(n.receiver.name)
@@ -231,6 +237,8 @@ module SourceRewrite
       return out | MissingFlow.wrap(a) | a & WITHIN if name == :new
       return out | (@singles.empty? ? 0 : OWN) if name == :class
       return out if PLAIN.include?(name)
+      # 中に持つものがない受け手のメソッドは、このファイルの def か attr_reader
+      return out if r & WITHIN == 0 && (@defs[name] || @readers.include?(name)) && BUILTIN_CLASSES.none? { _1.method_defined?(name) }
 
       b = r | a | (n.block.is_a?(Prism::BlockNode) ? bits(n.block.body) : 0)
       return out if b.zero?
