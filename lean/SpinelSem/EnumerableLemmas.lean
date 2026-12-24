@@ -170,7 +170,7 @@ theorem enum_max_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
   rw [table_succ]
   simp only [invokeO, invokeDefO, hf]
   simp [enumMaxM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumMinMaxE, enumMinMaxBlkE, cmpChkE, cmpIntE, cmpClassE,
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumMinMaxE, enumMinMaxBlkE, cmpChkE, cmpIntE, cmpClassE, exactClassE,
     cmpReprE, enumToAE, enumPushE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (optIntV xs.max?), S) ∧ S.out = st.out ∧ S.heap = st.heap := by

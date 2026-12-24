@@ -280,7 +280,7 @@ theorem arr_minmax_call {ms : Methods} {k b : Nat} {ns : List Int} {c : Ctx} {st
       (.ok (intsMax ns), ⟨E, o, st.heap, fr⟩) := by
     intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_run (st := ⟨E, o, st.heap, fr⟩) ha]
   simp [denote, rubym, blockGivenM_run, List.lookup, blockMarker, selfKey, selfVal, evalSelf, liftE,
-    denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO]
+    denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO, bindO, enumR, Env.set]
 
 theorem arr_minmax_strs_call {ms : Methods} {k b : Nat} {s0 : String} {ss : List String} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#minmax") (ha : arrGet st.heap b = some (strVals (s0 :: ss))) :
@@ -300,6 +300,6 @@ theorem arr_minmax_strs_call {ms : Methods} {k b : Nat} {s0 : String} {ss : List
       (.ok (strsMax (s0 :: ss)), ⟨E, o, st.heap, fr⟩) := by
     intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_strs_run (st := ⟨E, o, st.heap, fr⟩) ha]
   simp [denote, rubym, blockGivenM_run, List.lookup, blockMarker, selfKey, selfVal, evalSelf, liftE,
-    denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO]
+    denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO, bindO, enumR, Env.set]
 
 end SpinelSem

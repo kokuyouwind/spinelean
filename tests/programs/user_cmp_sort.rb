@@ -59,7 +59,7 @@ puts vs.max.label
 p [Money.new(7)].sort.size
 p [Money.new(7)].min.cents
 
-# min・max は先頭から順に x <=> いまの最小 を呼ぶ（呼ぶ順も CRuby と同じ）
+# 直接書いた配列の min・max は先頭から順に x <=> いまの最小 を呼ぶ（呼ぶ順も CRuby と同じ）
 class Loud
   attr_reader :n
 

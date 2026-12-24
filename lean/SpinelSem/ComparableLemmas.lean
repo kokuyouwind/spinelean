@@ -56,7 +56,7 @@ theorem clamp_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r1 r2 r3
       dispatch (table ms k) (.ref C x) "<=>" vs c st' = table ms k (methodKey C "<=>") (.ref C x :: vs) c st' :=
     fun x vs st' => dispatch_ref _ x hA hP (by simp) vs hH (hs := hS)
   have hp : (cmpClampMethod C).body.hasProcRet = false := by
-    simp [cmpClampMethod, cmpChkE, clampHiE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
+    simp [cmpClampMethod, cmpChkE, clampHiE, cmpIntE, cmpClassE, exactClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
   simp only [invokeO, invokeDefO, hf, hp, withHomeO, catchRetO]
   simp [rubym, denote, hi, hn, hdisp, h1, h2, h3, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, selfVal, evalSelf, liftE,
@@ -85,7 +85,7 @@ theorem between_call {ms : Methods} {k : Nat} {C : String} {a b d : Nat} {r2 r3 
       dispatch (table ms k) (.ref C x) "<=>" vs c st' = table ms k (methodKey C "<=>") (.ref C x :: vs) c st' :=
     fun x vs st' => dispatch_ref _ x hA hP (by simp) vs hH (hs := hS)
   have hp : (cmpBetweenMethod C).body.hasProcRet = false := by
-    simp [cmpBetweenMethod, cmpChkE, cmpIntE, cmpClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
+    simp [cmpBetweenMethod, cmpChkE, cmpIntE, cmpClassE, exactClassE, cmpReprE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList]
   rw [table_succ]
   simp only [invokeO, invokeDefO, hf, hp, withHomeO, catchRetO]
   simp [rubym, denote, hi, hdisp, h2, h3, evalBinOp_lt, evalBinOp_gt, selfVal, evalSelf, liftE,

@@ -6,7 +6,7 @@ import SpinelSem.StringLemmas
 docs/decisions/2026-12-08-user-cmp-sort.md。
 
 - `dispatch_array_obj`: 要素がどれもユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort` は、
-  Enumerable の本体と同じ形の `Array#%obj_min`・`Array#%obj_max`・`Array#%obj_sort` を呼ぶ
+  Ruby の式で書いた `Array#%obj_min`・`Array#%obj_max`・`Array#%obj_sort` を呼ぶ
 - `cmpOrderOk_trans`: 表が厳密な全順序（`cmpOrderOk`）なら、「小さい」は推移的
 - `idxSort_perm`: 並べた添字は `0` から `n - 1` の並べ替え
 - **`sortRankedO_spec`**: 表で並べた結果（`%sort_ranked`）は、元の配列の並べ替えで、どの2つの要素も前のものが表で小さい

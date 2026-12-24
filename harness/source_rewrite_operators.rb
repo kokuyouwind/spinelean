@@ -67,6 +67,7 @@ module SourceRewrite
       check_symbols(names)
       check_builtins
       check_equality if @owners.key?(:==)
+      check_comparable
       check_class_values
       @helpers = {}
       @nodes.each { |n| text_call(n) if n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) || (n.is_a?(Prism::CallNode) && !%i[puts print].include?(n.name)) } if @owners.key?(:to_s)
@@ -273,6 +274,48 @@ module SourceRewrite
         end
       end
     end
+
+    # Comparable を include したクラスの `<` などは、モジュールや上のクラスで定義したものより Comparable のものが先に見つかる
+    # （docs/decisions/2026-12-24-mixin-inheritance.md）
+    def check_comparable
+      above = %i[< <= > >= ==].flat_map { @owners[_1] || [] }
+      return if above.empty?
+
+      @nodes.each do |c|
+        next unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.body.is_a?(Prism::StatementsNode)
+        next unless c.body.body.any? { |s| s.is_a?(Prism::CallNode) && s.name == :include && s.receiver.nil? && s.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::ConstantReadNode) && a.name == :Comparable } }
+
+        related = related_names(c)
+        raise GiveUp if above.any? { |o| !o.equal?(c) && (related.nil? || related.include?(owner_constant(o))) }
+      end
+    end
+
+    # c のメソッド探索に出てきうるクラスとモジュールの名前（同じ名前を開き直したものも見る）。文面からわからなければ nil
+    def related_names(c)
+      mixes = @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[include prepend].include?(n.name) }
+      return nil if mixes.any? { |n| n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+      return nil if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && %w[include prepend].include?(n.unescaped) }
+      return nil unless constant?(c.constant_path)
+
+      names = [c.name]
+      names.each do |name|
+        return nil if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == name }
+
+        @nodes.each do |d|
+          next unless (d.is_a?(Prism::ClassNode) || d.is_a?(Prism::ModuleNode)) && d.name == name
+
+          inside = d.location.start_offset..d.location.end_offset
+          found = mixes.select { |n| inside.cover?(n.location.start_offset) }.flat_map { |n| n.arguments&.arguments.to_a }
+          found << d.superclass if d.is_a?(Prism::ClassNode) && d.superclass
+          return nil unless found.all? { |a| constant?(a) }
+
+          names.concat(found.map(&:name) - names)
+        end
+      end
+      names
+    end
+
+    def constant?(n) = n.is_a?(Prism::ConstantReadNode)
 
     def number?(n) = n.is_a?(Prism::IntegerNode) || n.is_a?(Prism::FloatNode)
 
