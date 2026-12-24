@@ -149,7 +149,8 @@ module SourceRewrite
 
     # メンバーを読み書きするメソッド。own は、同じ本体で定義し直す名前
     def member_defs(names, keyed, own, title)
-      get = ->(i) { "@#{PREFIX}m#{i}" }
+      plain = names.select { |m| attribute?(m) }
+      get = ->(i) { plain.include?(names[i]) ? "@#{names[i]}" : "@#{PREFIX}m#{i}" }
       list = "[#{names.map { |m| ":#{m}" }.join(", ")}]"
       last = names.size - 1
       out = ["def #{PREFIX}names = #{list}", "def #{PREFIX}labels = [#{names.map { |m| m.match?(/\?\z/) ? "\":#{m}\"" : "\"#{m}\"" }.join(", ")}]",
@@ -163,11 +164,22 @@ module SourceRewrite
       out << "def #{PREFIX}title = \"#<struct#{" " if names.empty?}\"" unless title
       out << "def #{PREFIX}keyed = #{keyed}" unless keyed.nil?
       out << "def self.members = #{list}" if names_written.include?(:members)
+      out << "attr_accessor #{plain.map { |m| ":#{m}" }.join(", ")}" unless plain.empty?
       names.each_with_index do |m, i|
+        next if plain.include?(m)
+
         out << "def #{m} = #{get.(i)}" unless own.include?(m.to_sym)
         out << "def #{m}=(v); #{get.(i)} = v; end" unless m.end_with?("?") || own.include?(:"#{m}=")
       end
       out.join("; ")
+    end
+
+    # メンバー m を attr_accessor で書けるか。`s.m += 1` は、def で書いた代入のメソッドでは読めない。Struct のメンバーは @m とは別なので、
+    # @m がファイルにあれば使わない
+    def attribute?(m)
+      return false if !m.match?(/\A[a-z_]\w*\z/) || LibraryPass.source("core_struct")[1].key?(m.to_sym)
+
+      @nodes.none? { |n| (n.is_a?(Prism::DefNode) && [m, "#{m}="].include?(n.name.to_s)) || (n.respond_to?(:name) && n.name.to_s == "@#{m}") }
     end
 
     def made(n)
@@ -231,10 +243,13 @@ module SourceRewrite
       return unless n.is_a?(Prism::CallNode) && n.name == :[] && (n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)) && n.call_operator_loc.nil?
       return unless struct_class?(n.receiver, news)
       # `P[…]` は、自分で定義した `self.new` を呼ばない
-      raise GiveUp if heredocs_in?(n) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[[] new].include?(d.name) && (d.receiver || enclosing(d, Prism::SingletonClassNode)) }
+      raise GiveUp if heredocs_in?(n) || own_maker?
 
       @edits[n] = -> { "#{text(n.receiver)}.new(#{text(n.arguments) if n.arguments})" }
     end
+
+    # クラスの関数 new か [] を自分で定義しているか
+    def own_maker? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[[] new].include?(d.name) && (d.receiver || enclosing(d, Prism::SingletonClassNode)) }
 
     def struct_class?(r, news, seen = [])
       name = r.slice.split("::").last.to_sym
@@ -313,6 +328,8 @@ module SourceRewrite
 
     def read_index(n, as)
       if class_values.any? && !n.receiver.is_a?(Prism::ConstantReadNode) && !splatted?(as) && !n.safe_navigation? && as.none? { |a| descendants(a).any? { |x| x.is_a?(Prism::BlockNode) || x.is_a?(Prism::LocalVariableWriteNode) } }
+        raise GiveUp if own_maker?
+
         @helpers[:ref] = REF if as.size == 1
         return @edits[n] = -> { class_index(n, as) }
       end

@@ -143,7 +143,7 @@ module SourceRewrite
       # initialize のないクラスは、ブロックを使わない
       own = known(@classes.keys, n) - @family
       # Array と Hash を継承したクラスは、組み込みの initialize がブロックを使う
-      own.select { |c| %i[Array Hash].include?(root_of(c)) }.each { |c| arms << "#{same(k, c)} ? #{c}.new#{args} #{block} : " }
+      own.select { |c| %i[Array Hash].include?(root_of(c)) }.each { |c| arms << "#{same(k, c)} ? #{c}.new#{args}#{" #{block}" unless root_of(c) == :Array && n.arguments.nil?} : " }
       plain = own.select { |c| ignores_block?(c) }
       arms << "#{plain.map { |c| same(k, c) }.join(" || ")} ? #{k}.new#{args} : " unless plain.empty?
       "(#{k} = (#{recv}); #{arms.join}#{PREFIX}out_of_model(\"new with a block on another class value\"))"
