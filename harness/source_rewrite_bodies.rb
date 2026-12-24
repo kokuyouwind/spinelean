@@ -1,6 +1,38 @@
 # frozen_string_literal: true
 
 module SourceRewrite
+  # `class C; …; rescue …; end` を `class C; begin; …; rescue …; end; end` にする
+  class BodyRescuePass < Pass
+    private
+
+    def plan
+      @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body.is_a?(Prism::BeginNode) }.each do |n|
+        first = n.body.compact_child_nodes[0].location.start_offset
+        @edits[n] = lambda do
+          head = @src.byteslice(n.location.start_offset, first - n.location.start_offset)
+          "#{head}begin; ".b + render(first, n.end_keyword_loc.start_offset, n.body.compact_child_nodes) + "end; end".b
+        end
+      end
+    end
+  end
+
+  # クラスの本体の文 `(a; b)` を `a; b` にする。本体の文の値は使われないので、最後の、変数を読むだけの文は消す
+  class BodyParenPass < Pass
+    private
+
+    def plan
+      @nodes.grep(Prism::ParenthesesNode).each do |n|
+        list = @parent[n]
+        next unless list.is_a?(Prism::StatementsNode) && @parent[list].is_a?(Prism::ClassNode) && !@parent[@parent[list]].nil? && n.body.is_a?(Prism::StatementsNode)
+        next if list.body.last.equal?(n) && !@parent[@parent[list]].is_a?(Prism::StatementsNode)
+
+        body = n.body.body
+        body = body[0..-2] if body.size > 1 && (read_only?(body.last) || body.last.is_a?(Prism::GlobalVariableReadNode))
+        @edits[n] = -> { body.map { text(_1) }.join("; ").then { |t| t + "\n" * [n.slice.b.count("\n") - t.count("\n"), 0].max } }
+      end
+    end
+  end
+
   # クラス・モジュールの本体に直接書いたローカル変数を、グローバル変数にする（docs/decisions/2026-12-24-module-body.md）。
   # トップレベルに書いた本体は1度しか動かず、中の def からは見えないので、別の名前をつければ同じ変数になる。
   #

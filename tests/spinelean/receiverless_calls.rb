@@ -1,6 +1,6 @@
 # レシーバなしの呼び出しの行き先が Ruby と意味論で食い違う形（docs/decisions/2026-12-04-receiverless-calls.md）。
-# トップレベルの def は Object の private メソッドになるので、Kernel のメソッドと同じ名前（puts）や Ruby が暗黙に呼ぶ名前
-# （to_ary）は定義できない。self のクラスが同じ名前のメソッドを持つかもしれないところ（Struct の本体の sum、モジュールの関数から
+# トップレベルの def は Object の private メソッドになるので、Ruby が暗黙に呼ぶ名前
+# （to_ary）は定義できない（puts や size は、組み込みの挙動が変わらないので、名前を変えて読む）。self のクラスが同じ名前のメソッドを持つかもしれないところ（Struct の本体の sum、モジュールの関数から
 # 呼ばれる label の中の name）では、トップレベルのメソッドをレシーバなしで呼べない。レシーバなしで書くと組み込みとして読む名前
 # （block_given?・proc・lambda）はクラスにも定義できない（def・attr_reader・Struct のメンバー）。組み込みの format も、
 # 子のクラスが同じ名前のメソッドを持つかもしれないところ（Base の本体）ではレシーバなしで呼べない

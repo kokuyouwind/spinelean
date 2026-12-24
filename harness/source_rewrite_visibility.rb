@@ -55,17 +55,6 @@ module SourceRewrite
       @edits.clear
     end
 
-    # 可視性やクラスの並びを見せるものか、self を替えるもの（`@owner` のような変数の名前は別）
-    def shown?
-      code.match?(SHOWN) && @nodes.any? do |n|
-        name = case n
-               when Prism::CallNode, Prism::DefNode, Prism::ConstantReadNode then n.name
-               when Prism::SymbolNode, Prism::StringNode then n.unescaped
-               end
-        name && name.to_s.b.match?(/\A#{SHOWN}\z/n)
-      end
-    end
-
     # --- 可視性を読む ---
 
     def read_body(name, c)

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_splat"
 
@@ -10,8 +11,11 @@ module SourceRewrite
   # 意味論は、クラスの関数の `&b` と、クラスを受け手にした呼び出しの `&b` を読まない。`def self.f(x, &b)` を `def self.f(x, b)` に、
   # `C.f(1) { … }` を `C.f(1, proc { … })`、ブロックのない `C.f(1)` を `C.f(1, nil)` にする。同じ名前の def と呼び出しが
   # 全部書き換えられるときだけ（RestPass と同じ調べ方）。
+  #
+  # `&x` の x が Proc か nil かわからないときは、`&` と同じ変換をする関数 `__sr_block_value(x)` を通す。
   class ExplicitBlockPass < RestPass
     include Scopes
+    include Prelude
 
     # BUILTIN にないクラス（Mutex など）のメソッド
     OTHERS = %i[Mutex Queue SizedQueue ConditionVariable Dir File Binding Enumerator Process ObjectSpace TracePoint ThreadGroup Ractor]
@@ -37,7 +41,15 @@ module SourceRewrite
         g.defs.each { |d, _| @edits[d] = -> { def_text(d) } }
         g.calls.each { |c| @edits[c] = -> { call_text(c, g.defs[0][0].parameters.requireds.size) } }
       end
+      prepend_definitions { BLOCK_VALUE } if chosen.any? { |g| g.calls.any? { |c| unknown_block?(c) } }
     end
+
+    # Hash にも to_proc がある。Symbol と Hash と Method から作る Proc は、ここでは作らない
+    BLOCK_VALUE = "def #{PREFIX}block_value(x); return(x) if x.nil? || x.is_a?(Proc); " \
+                  "#{PREFIX}out_of_model(\"a block made from a value that is not a Proc\") if x.is_a?(Symbol) || x.is_a?(Hash) || x.is_a?(Method); " \
+                  "raise(TypeError, \"no implicit conversion of \#{x.class} into Proc\"); end; "
+
+    def unknown_block?(c) = c.block.is_a?(Prism::BlockArgumentNode) && !c.block.expression.is_a?(Prism::NilNode) && !proc_value?(c.block.expression)
 
     def target?(g) = g.defs.all? { |d, _| d.parameters&.block&.name }
 
@@ -77,8 +89,17 @@ module SourceRewrite
       case b
       when nil then !c.is_a?(Prism::SuperNode) || chosen.any? { |g| g.defs.any? { |d, _| d.equal?(enclosing(c, Prism::DefNode)) } }
       when Prism::BlockNode then !jumps?(b.body, Prism::BreakNode, Prism::RedoNode)
-      else !b.expression.nil? && (b.expression.is_a?(Prism::NilNode) || proc_value?(b.expression))
+      else !b.expression.nil? && !rebinds_block?(c) && (!unknown_block?(c) || checkable?(c, pos.size > n || !kh.nil?))
       end
+    end
+
+    # 値を調べる関数を通せるか。Proc は引数の列の途中に入るので、後ろの引数より先に評価されてよいときだけ
+    def checkable?(c, followed) = !followed && !c.block.expression.is_a?(Prism::SymbolNode) && !helpers_redefined? && !code.match?(/\b(?:to_proc|method_missing|BasicObject)\b/n) && (method_names & %i[class is_a? nil?]).empty?
+
+    # `C.f(b = proc { … }, &b)` のように、引数が、ブロックに渡す変数を書き換えるか
+    def rebinds_block?(c)
+      names = descendants(c.block.expression).grep(Prism::LocalVariableReadNode).map(&:name)
+      !names.empty? && !c.arguments.nil? && descendants(c.arguments).any? { |x| x.class.name.match?(/LocalVariable\w*(?:Write|Target)/) && names.include?(x.name) }
     end
 
     # キーワード引数のない def に渡すキーワードは、Hash を1つ渡すのと同じ（`**h` は、h が空なら何も渡さない）
@@ -105,7 +126,7 @@ module SourceRewrite
       given = case b
               when nil then c.is_a?(Prism::SuperNode) ? enclosing(c, Prism::DefNode).parameters.block.name.to_s : "nil"
               when Prism::BlockNode then "proc #{text(b)}"
-              else text(b.expression)
+              else unknown_block?(c) ? "#{PREFIX}block_value(#{text(b.expression)})" : text(b.expression)
               end
       "#{head_text(c, c.is_a?(Prism::CallNode) ? c.receiver : nil)}(#{[*as.first(front).map { text(_1) }, given, *as.drop(front).map { text(_1) }].join(", ")})"
     end

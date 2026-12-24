@@ -299,10 +299,12 @@ tests/programs/open_class.rb OpenClass
 tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
+tests/programs/parcel_fee.rb ParcelFee
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/point_memo.rb PointMemo
 tests/programs/price_table.rb PriceTable
+tests/programs/price_tags.rb PriceTags
 tests/programs/priced_goods.rb PricedGoods
 tests/programs/prime.rb Prime
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
@@ -342,6 +344,7 @@ tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
 tests/programs/run_ranges.rb RunRanges
 tests/programs/safe_nav.rb SafeNav
+tests/programs/sale_price.rb SalePrice
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
@@ -381,6 +384,7 @@ tests/programs/swap_items.rb SwapItems
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
+tests/programs/tax_price.rb TaxPrice
 tests/programs/text_key.rb TextKey
 tests/programs/thread_gather.rb ThreadGather
 tests/programs/thread_relay.rb ThreadRelay
