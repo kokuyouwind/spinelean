@@ -50,3 +50,86 @@ module CoreReopenProgram
     end
   end
 end
+
+module CoreReopenProgram
+  # 開いたクラスの @x、Enumerable に届く super、引数の数が合わない呼び出し、同じメソッドの定義し直し、名前を変数で渡す send
+  # （harness/source_rewrite_core.rb・_core_ivars.rb・_core_view.rb・_send_names.rb）
+  class Members
+    VALUES = ["5", "nil", ":s", "[1, 2]", "{ a: 1 }", "\"st\"", "Tag.new(3)", "Tag2.new(4)", "Bare.new", "t", "xs", "(1..3)"].freeze
+    ITERATORS = { "map" => "{ |x| [x] }", "select" => "{ |x| x != 1 }", "count" => "{ |x| x == 2 }", "min_by" => "{ |x| x.to_s }", "sort_by" => "{ |x| x.to_s }", "reject" => "{ |x| x == 1 }", "any?" => "{ |x| x == 2 }",
+                  "find_index" => "{ |x| x == 2 }", "partition" => "{ |x| x == 2 }", "each_slice" => "{ |s| p s }", "take_while" => "{ |x| x != 2 }", "sum" => "{ |x| 2 }", "inject" => "{ |a, b| [a, b] }" }.freeze
+
+    def initialize(rng) = @rng = rng
+
+    def source
+      parts = ["class Tag; def initialize(v) = @v = v; def v = @v; def own = :own; end", "class Tag2 < Tag; def label(a) = [:t2, a]; end", "class Bare; end", "t = Tag.new([0])", "xs = [3, 1, 2]"]
+      @rng.rand(2..4).times do
+        parts << send(pick(%i[slots tables views labels labels sends inner]))
+        parts << use if @used && chance(0.8)
+      end
+      "#{parts.compact.join("\n")}\n"
+    end
+
+    private
+
+    def chance(x) = @rng.rand < x
+    def pick(xs) = xs.sample(random: @rng)
+    def tried(call) = "begin; p(#{call}); rescue StandardError => e; puts e.class; puts e.message.sub(/0x\\h+/, \"\"); end"
+    def use = tried(pick(@used).sub("R") { pick(VALUES) })
+
+    # Object のメソッドの中の @v
+    def slots
+      return if @table || @slots
+
+      @slots = true
+      @used = [*@used, "R.peek", "R.poke(7)", "R.bump"]
+      "class Object\n  def peek = @v\n  def poke(x)\n    @v = x\n    [peek, x]\n  end\n  def bump = #{pick(["@v ||= 1", "@v &&= 2", "@w = @v"])}\nend"
+    end
+
+    # Array のメソッドの中の @seen と、rescue => @err
+    def tables
+      return if @slots || @table
+
+      @table = true
+      @used = [*@used, "xs.note(1)", "xs.note(2)", "[1].note(3)", "xs.fail_with(:a)", "xs.last_failure"]
+      "class Array\n  def note(x) = (@seen ||= []) << x\n  def fail_with(m)\n    raise ArgumentError, \"no \#{m}\"\n  rescue => @err\n    @err.message\n  end\n  def last_failure = @err&.message\nend"
+    end
+
+    # Enumerable の同じ名前のメソッドに届く super
+    def views
+      m = pick(ITERATORS.keys - (@views ||= []))
+      @views << m
+      k, v = pick([["Array", "xs"], ["Hash", "{ 1 => 2, 2 => 1 }"], ["Range", "(1..3)"]])
+      args = m == "each_slice" ? "(2)" : ""
+      @used = [*@used, "#{v}.#{m}#{args} #{ITERATORS[m]}"]
+      "class #{k}\n  def #{m}#{args.sub("2", "n")} = #{pick(["[:own, super]", "super"])}\nend"
+    end
+
+    # 同じ名前の定義し直しと、数の合わない引数
+    def labels
+      @used = [*@used, "R.label", "R.label(1)", "R.label(1, 2)", "R.label { 3 }", "[4, nil].map { |x| x.label(8) }"]
+      ps = pick(["", "(a)", "(a = 1)", "(a, b = 2)", "(*r)"])
+      body = { "" => "[:l]", "(a)" => "[a]", "(a = 1)" => "[a]", "(a, b = 2)" => "[a, b]", "(*r)" => "r" }[ps]
+      "class #{pick(%w[Object Object Integer Array NilClass])}\n  def label#{ps} = #{body} + [#{@rng.rand(9)}]\nend"
+    end
+
+    # 名前がリテラルだけに決まる send
+    def sends
+      return if @sends
+
+      @sends = true
+      @used = [*@used, "Pick.new.run(1)", "Pick.new.run(nil)", "Pick.new.run(:z)"]
+      name = pick(["f == 1 ? :one : :two", "f && :one", "f ? (g = 1; :one) : \"two\"", "(f == 1 && :one) || :two", "begin; f + 1; :one; rescue NoMethodError; :two; end", "case f when 1 then :one when nil then :two end"])
+      "class Pick\n  def one(x) = [1, x]\n  def two(x) = [2, x]\n  def run(f)\n    m = #{name}\n    #{pick(["send(m, f)", "__send__(m, f) if m", "send m, 5"])}\n  end\nend"
+    end
+
+    # self のクラスだけが持つメソッドの、レシーバのない呼び出しと、だれも呼ばないメソッド
+    def inner
+      return if @inner
+
+      @inner = true
+      @used = [*@used, "Tag.new(1).outer", "Tag2.new(2).outer", "\"ab\".shout"]
+      "class Object\n  def outer = [own]\n  def shout = upcase()\n  def unused(k) = Class.new(k) { }\nend"
+    end
+  end
+end

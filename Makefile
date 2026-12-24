@@ -99,6 +99,7 @@ check-static: unicode-tables
 check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: core-class-check
+check-multi: core-reopen-check
 check-multi: enum-block-value-check
 check-multi: exc-cause-check
 check-multi: fiber-check
@@ -489,6 +490,12 @@ namespace-check:
 .PHONY: core-class-check
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
+
+# `Range#each` の定義し直しなど、組み込みのクラスを開き直す形の書き換え（harness/source_rewrite_range_walk.rb・source_rewrite_core*.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-range-walk.md）
+.PHONY: core-reopen-check
+core-reopen-check: $(LEAN_DEP)
+	$(CRUBY) harness/core_reopen_check.rb --kind range --count 200
+	$(CRUBY) harness/core_reopen_check.rb --kind members --count 200
 
 # 条件や式の中の定義し直し・途中の別名・組み込みと同じ名前のトップレベルの def の書き換え（harness/source_rewrite_dynamic_defs.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-dynamic-definitions.md）
 .PHONY: definition-check

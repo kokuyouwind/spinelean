@@ -312,6 +312,7 @@ tests/programs/range_all_none_break.rb RangeAllNoneBreak
 tests/programs/range_arr_ewo_hash_memo.rb RangeArrEwoHashMemo
 tests/programs/range_arr_ewo_hash_memo_rewrite.rb RangeArrEwoHashMemoRewrite
 tests/programs/range_cycle_slice.rb RangeCycleSlice
+tests/programs/range_ends_each.rb RangeEndsEach
 tests/programs/range_ewi_find_index_break.rb RangeEwiFindIndexBreak
 tests/programs/range_ewi_next.rb RangeEwiNext
 tests/programs/range_hash_find.rb RangeHashFind
