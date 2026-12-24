@@ -230,7 +230,10 @@ module SourceRewrite
       if @tops.key?(f) || KERNEL.include?(f)
         return nil if public || @members.include?(f) || @attrs.include?(f) || (@tops.key?(f) && (@tops[f].size > 1 || (!main && uses_self?(@tops[f][0]))))
 
-        return "#{f}#{call}"
+        # Array の find のように、同じ名前の組み込みのメソッドがある受け手には、そちらが動く
+        ks = main ? [] : CoreMethods::VALUE_CLASSES.select { |_, ms| ms.include?(f) }.keys
+        ks += CoreMethods::SELF_CLASSES.slice("Enumerable", "Comparable").select { |k, ms| ms.include?(f) && code.match?(/\b(?:#{k}|Struct)\b/n) }.keys unless main
+        return ks.empty? ? "#{f}#{call}" : "(#{ks.map { |k| "#{r}.is_a?(#{k})" }.join(" || ")} ? #{r}.#{f}#{call} : #{f}#{call})"
       end
       return nil if main
 

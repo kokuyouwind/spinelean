@@ -140,6 +140,7 @@ module SourceRewrite
       return ask(n, as) if n.receiver && INFOS.include?(n.name)
       return composed(n, as) if n.receiver && (n.name == :>> && !as[0].is_a?(Prism::IntegerNode) || n.name == :<< && callable?(n.receiver))
       return converted(n, as) if %i[curry to_proc].include?(n.name) && n.receiver
+      raise GiveUp if %i[inject reduce].include?(n.name) && as.any? { |a| a.is_a?(Prism::SymbolNode) && asks_proc?(a.unescaped.to_sym) }
       raise GiveUp if MATCHERS.include?(n.name) && !as.all? { still?(_1) }
       raise GiveUp if %i[alias_method method public_method singleton_method instance_exec instance_eval].include?(n.name) && !as.none? && !named_method?(n, as)
 
@@ -334,7 +335,7 @@ module SourceRewrite
       own = c.is_a?(Prism::SuperNode) || !core?(c)
       @used[BLOCK] = true if own && !e.is_a?(Prism::SymbolNode) && !seen_block?(e)
       return @edits[c.block] = -> { "&#{passed_text(e)}" } if own
-      return if e.is_a?(Prism::SymbolNode)
+      return called_symbol(c, e) if e.is_a?(Prism::SymbolNode)
       return @edits[c] = -> { passed_text(e) } if %i[proc].include?(c.name) && c.receiver.nil?
       raise GiveUp if heredocs_in?(c) || c.safe_navigation?
 
@@ -386,9 +387,23 @@ module SourceRewrite
       seen_block?(e) ? text(e) : "#{BLOCK}(#{text(e)})"
     end
 
+    # Proc に届くと、引数を配列にまとめて呼ぶことになる名前
+    def asks_proc?(name) = CALLS.include?(name) || INFOS.include?(name) || %i[>> << curry to_proc].include?(name)
+
+    # 組み込みのメソッドに渡した `&:call`。要素の Proc は、引数を配列で受け取る形になっている
+    def called_symbol(c, e)
+      return unless asks_proc?(e.unescaped.to_sym)
+      raise GiveUp unless %w[call yield].include?(e.unescaped) && core_count(c) == 1
+
+      @edits[c.block] = lambda do
+        f = temp
+        "{ |#{f}| #{f}.is_a?(Proc) ? #{f}.call([]#{", nil" if @mode == :pass}#{", nil" if @takes_block}) : #{f}.#{e.unescaped} }"
+      end
+    end
+
     # `&:odd?` の Proc
     def symbol_text(e)
-      raise GiveUp unless e.unescaped.match?(/\A[a-z_]\w*[?!]?\z/)
+      raise GiveUp if !e.unescaped.match?(/\A[a-z_]\w*[?!]?\z/) || asks_proc?(e.unescaped.to_sym)
 
       t = temp
       said = "next([-2, true, [[:req], [:rest]], [[:req], [:rest]], [[:req], [:rest]]]) if #{t}.is_a?(Symbol); " if @used[ABOUT]

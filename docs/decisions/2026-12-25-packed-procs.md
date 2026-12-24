@@ -70,3 +70,12 @@ Method に固有のことを聞かないファイルに限る。
 - `parameters(lambda:)`、文面から決まらない `exception:`、`Kernel.warn(uplevel:)`、キーワード引数を持つ、呼び出し元がわからない proc の一部
 - `included do … end` を自作する書き方（ブロックをモジュールの変数に入れて、後で `class_eval(&b)` に渡す）、条件の中で動くフック、
   `class_eval` のブロックの中の値つきの `next`、文字列の中の `__FILE__`
+
+## ほかの変更と合わせて見つけた誤り
+
+Spinel のテストを2本ずつつなげて CRuby と比べて見つけ、直した（例は `harness/rewrite_mix_check.rb` の `FIXED`）。
+
+- `fs.map(&:call)` の `:call` は、配列で引数を受け取る形になった Proc を、元の形のまま呼んでいた。いまは配列で呼ぶ。`&:arity`・`inject(:>>)` のように
+  Proc の形が見えるほかの名前は、読まない
+- `o.__send__(m)` の `m` が、トップレベルの `def` と同じ名前（`find`・`count` など）になると、`o` が Array でもトップレベルの `def` を呼んでいた。
+  いまは、同じ名前の組み込みのメソッドがある受け手では、そちらを呼ぶ（この変更の前からあった誤り。`harness/source_rewrite_send.rb`）
