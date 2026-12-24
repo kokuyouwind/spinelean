@@ -761,6 +761,7 @@ module Spinelean
     parts << "args := #{lean_strings(input.args)}" unless input.args.empty?
     parts << "stdin := #{lean_string(input.stdin)}" unless input.stdin.empty?
     parts << "env := [#{env.map { |k, v| "(#{lean_string(k)}, #{lean_string(v)})" }.join(', ')}]" unless env.empty?
+    parts << "zone := #{input.zone}" unless input.zone.to_i == 0
     parts.empty? ? "{}" : "{ #{parts.join(', ')} }"
   end
 

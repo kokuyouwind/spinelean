@@ -3,7 +3,7 @@
 # 意味論では組み込みのクラスと同じ名前のクラスを定義できないので、クラスは Time__sr_v と名づけ、見せる名前は source_rewrite_time.rb が直す。
 #
 # @s はエポックからの秒（切り捨て）、@n はナノ秒（0 から 999999999）、@r はナノ秒より細かい端数があるか。
-# @z は :utc か、UTC からの秒の差か、nil（環境の時差のローカル時間。年月日などを読むと対象外で止める）。
+# @z は :utc か、UTC からの秒の差か、nil（環境の時差のローカル時間。時差は Time__sr.here が答え、時差の名前を読むと対象外で止める）。
 # @f は、Float から作ったときのもとの Float（to_f が同じ値を返す）。
 class Time__sr_v
   include Comparable
@@ -18,16 +18,13 @@ class Time__sr_v
     @w = true
     self
   end
-  def __sr_time_s
-    __sr_out_of_model("a Time in the local time zone") if @s.nil?
-    @s
-  end
+  def __sr_time_s = @s
   def __sr_time_n = @n
   def __sr_time_r = @r
   def __sr_time_z = @z
   def __sr_time_f = @f
   def __sr_time_off
-    __sr_out_of_model("a Time in the local time zone") if @z.nil?
+    return Time__sr.here if @z.nil?
     @z == :utc ? 0 : @z
   end
   def __sr_time_day = (__sr_time_s + __sr_time_off).div(86400)
@@ -72,13 +69,10 @@ class Time__sr_v
   def gmt_offset = __sr_time_off
   def gmtoff = __sr_time_off
   def zone
-    __sr_time_off
+    __sr_out_of_model("the name of the local time zone") if @z.nil?
     @z == :utc ? +"UTC" : nil
   end
-  def dst?
-    __sr_time_off
-    false
-  end
+  def dst? = false
   def isdst = dst?
   def __sr_time_move(z)
     __sr_out_of_model("changing the time zone of a frozen Time") if frozen?
@@ -326,6 +320,7 @@ end
 module Time__sr
   def self.months = %w[January February March April May June July August September October November December]
   def self.days_of_week = %w[Sunday Monday Tuesday Wednesday Thursday Friday Saturday]
+  def self.here = __sr_out_of_model("a Time in the local time zone")
   def self.pad(x) = x.to_s.rjust(2, "0")
   def self.year4(y) = y < 0 ? "-#{(-y).to_s.rjust(4, "0")}" : y.to_s.rjust(4, "0")
   def self.civil(day)
@@ -491,7 +486,7 @@ module Time__sr
     range(o) unless o.nil?
     __sr_out_of_model("Time.new in UTC with an hour or a second past its end") if o == :utc && (a[3] == 24 || a[5] == 60)
     __sr_out_of_model("Time.new with a day past the end of its month") if !o.nil? && (o == :utc || o < 0) && spills?(a)
-    t = Time__sr_v.new(o.nil? ? nil : s[0] - (o == :utc ? 0 : o), s[1], s[2], o, nil)
+    t = Time__sr_v.new(s[0] - (o.nil? ? here : o == :utc ? 0 : o), s[1], s[2], o, nil)
     o == :utc ? t.__sr_time_new : t
   end
   def self.ordered(xs)
@@ -513,12 +508,12 @@ module Time__sr
   def self.local(xs)
     __sr_out_of_model("Time.local with this number of arguments") if xs.empty? || xs.size == 8 || xs.size == 9 || xs.size > 10
     a = build(fields(ordered(xs)))
-    t = fraction(a, xs.size == 7 ? xs[6] : nil, nil)
-    Time__sr_v.new(nil, t.__sr_time_n, t.__sr_time_r, nil, nil)
+    fraction([a[0] - here, a[1], a[2]], xs.size == 7 ? xs[6] : nil, nil)
   end
   def self.make(xs, z)
     return parse(xs[0], z) if xs.size == 1 && xs[0].is_a?(String)
-    __sr_out_of_model("Time.new with this number of arguments") if xs.empty? || xs.size > 7
+    __sr_out_of_model("Time.new with this number of arguments") if xs.empty? || (xs.size > 7 && !z.nil?)
+    raise(ArgumentError, "wrong number of arguments (given #{xs.size}, expected 0..7)") if xs.size > 7
     __sr_out_of_model("Time.new with two offsets") if xs.size == 7 && !z.nil?
     __sr_out_of_model("Time.new with the name of a month and in:") if !z.nil? && xs[1].is_a?(String) && !xs[1].match?(/[0-9]/)
     o = xs.size == 7 ? xs[6] : z

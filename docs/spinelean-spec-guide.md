@@ -187,11 +187,11 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 `puts total(ARGV)` のように `ARGV` をメソッドに渡す書き方にすると、メソッドの仕様（どんな文字列の配列でも成り立つ）をそのまま使える。
 
-### 任意の標準入力と環境変数で起動したとき
+### 任意の標準入力・環境変数・時差で起動したとき
 
-標準入力（`gets`・`$stdin` など）か `ENV` を使うプログラムは、`--input` をつけて登録する（`bin/spinelean add FILE.rb Module --input`）。`ARGV` も使うプログラムもこちらを使う。
-プログラム全体は `<Module>.programWith input` になる。`input` は `args`・`stdin`・`env` を持つ `ProgramInput`（`lean/SpinelSem/Input.lean`）。
-例: `Specs/StdinStripComments.lean`（標準入力）・`Specs/EnvGreeting.lean`（環境変数）、いちばん短い例は `tests/spinelean_add/SpineleanInput.hand.lean`。
+標準入力（`gets`・`$stdin` など）か `ENV` か、ローカル時間の Time（`Time.new(2024, 1, 1)`・`Time.at(0).hour` など）を使うプログラムは、`--input` をつけて登録する（`bin/spinelean add FILE.rb Module --input`）。`ARGV` も使うプログラムもこちらを使う。
+プログラム全体は `<Module>.programWith input` になる。`input` は `args`・`stdin`・`env`・`zone` を持つ `ProgramInput`（`lean/SpinelSem/Input.lean`）。
+例: `Specs/StdinStripComments.lean`（標準入力）・`Specs/EnvGreeting.lean`（環境変数）・`Specs/TimeZoneDays.lean`（時差）、いちばん短い例は `tests/spinelean_add/SpineleanInput.hand.lean`。
 
 - `InputOk m i`: 入力についての前提。`gets` は引数があるとファイルを読むので、`gets` を使うプログラムでは `i.args = []` を入れる。
 - `inputOutput m i`: 入力から決まる全体の結果。標準入力の行は `inputLines i.stdin`、環境変数の値は `envGet i.env "NAME"` で書ける。
@@ -200,6 +200,10 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 `gets` は生成物では `STDIN`（まだ読んでいない行の配列）の `shift` になる。`while (line = gets)` の仕様は、残りの行の並びについての帰納法で示す（`Specs/StdinStripComments.lean`）。
 `while (c = $stdin.getc)` の仕様は、残りの文字の並びについての帰納法で示す（`Specs/StdinStripCr.lean`）。
+
+`i.zone` は、動かす環境の時差（UTC からの秒の差。日本なら 32400）。差分テストで渡すには、Ruby のファイルの先頭に `# input: {"zone": 32400}` と書く。
+時差はプログラムの間ずっと同じとみなすので、夏時間のある地域で動かすプログラムについては、定理は何も言わない。
+時差によらない計算だけで足りるなら、`Time.utc(…)` か、時差を書いた `Time.new(…, "+09:00")` を使うと、この前提は要らない。
 
 ## 5. ひな形が作れないとき
 

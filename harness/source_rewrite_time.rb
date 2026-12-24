@@ -11,8 +11,8 @@ module SourceRewrite
   #   Time.at(0).utc.strftime("%Y")              Time__sr.at(0, :keep).utc.strftime("%Y")
   #   Time.new(2000, 1, 2, 3, 4, 5, "+09:00")    Time__sr.make([2000, 1, 2, 3, 4, 5, "+09:00"], nil)
   #
-  # 代わりのクラスは harness/library_sources/time.rb。使うメソッドだけを入れる。環境の時差で値が変わるもの（ローカル時間の年月日など）は、
-  # 読んだうえで、動いたら対象外で止める。いまの時刻（`Time.now`・引数のない `Time.new`）を使うファイルは書き換えない
+  # 代わりのクラスは harness/library_sources/time.rb。使うメソッドだけを入れる。ローカル時間の Time を作りうるファイルでは、環境の時差を
+  # 外の入力 `__sr_zone`（harness/ast.rb が定数 `$%zone` に読む。docs/decisions/2026-12-25-time-zone-input.md）から読む。いまの時刻（`Time.now`・引数のない `Time.new`）を使うファイルは書き換えない
   class TimePass < Pass
     include Prelude
     include HiddenClass
@@ -20,6 +20,12 @@ module SourceRewrite
     NAME = "Time__sr_v"
     SOURCE = File.join(__dir__, "library_sources", "time.rb")
     MAKERS = { at: :at, utc: :utc, gm: :utc, local: :local, mktime: :local, new: :make }.freeze
+    # 環境の時差によらずに Time の中身を読むか、UTC にする呼び出し
+    FIXED = %i[utc gmtime getutc getgm to_i tv_sec to_f to_r usec tv_usec nsec tv_nsec subsec].freeze
+    # 環境の時差で答えが変わるメソッド
+    LOCAL = %i[year month mon day mday hour min sec wday yday sunday? monday? tuesday? wednesday? thursday? friday? saturday? utc_offset gmt_offset gmtoff
+               to_s inspect ctime asctime to_a xmlschema iso8601].freeze
+    SHOWS = %i[p puts print].freeze
     # 組み込みの Time を受け取る変換。代わりのクラスは to_f などを持っていても、数としては受け取られない
     CONVERSIONS = { Float: :to_float, Array: :number, Integer: :number }.freeze
     FORMATS = %i[format sprintf printf].freeze
@@ -32,7 +38,7 @@ module SourceRewrite
     # Time を返さないとわかる名前
     FIXED_VALUES = %i[to_i to_f to_r to_s to_a size length count usec nsec subsec abs].freeze
     LOCAL_VALUES = %i[year month mon day mday hour min sec wday yday utc_offset gmt_offset strftime inspect].freeze
-    HIDDEN = /\b(?:Marshal|_dump|_load|ObjectSpace|Ractor|instance_variables|instance_variable_get|instance_variable_set|instance_eval|instance_exec|method_defined\?|instance_methods?|methods|method_missing|ancestors|refine|to_date|to_datetime|to_time|mtime|atime|birthtime|newer\?|older\?)\b/n
+    HIDDEN = /\b(?:Marshal|_dump|_load|ObjectSpace|Ractor|instance_variables|instance_variable_get|instance_variable_set|instance_eval|instance_exec|method_defined\?|instance_methods?|methods|method_missing|ancestors|refine|to_date|to_datetime|to_time|mtime|atime|birthtime|utime|lutime|newer\?|older\?)\b/n
     # 中身を見られうるので、いつも入れるメソッド
     ALWAYS = %i[initialize inspect to_s <=> hash eql?].freeze
 
@@ -99,8 +105,47 @@ module SourceRewrite
     def wanted?(times)
       return true if times.any? { |n| maker?(n) ? !core?(@parent[n]) : asked?(n) } || @library&.any?
 
-      times.any? { |n| maker?(n) } && @nodes.any? { |n| new_use?(n) }
+      times.any? { |n| maker?(n) } && @nodes.any? { |n| new_use?(n) || (local? && shows_local?(n)) }
     end
+
+    # ローカル時間の Time を作りうるファイルか。`ENV["TZ"]` を書き換えると時差が途中で変わりうるので、ENV を使うファイルでは環境の時差を読まない
+    def local?
+      return @local unless @local.nil?
+
+      return @local = false if @nodes.any? { |n| n.class.name.match?(/\APrism::Constant/) && n.respond_to?(:name) && n.name == :ENV }
+
+      @local = time_reads.any? { |n| maker?(n) && makes_local?(@parent[n]) } ||
+               @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && %i[getlocal localtime].include?(n.name) && !fixed_offset?(n.arguments&.arguments&.first) }
+    end
+
+    def makes_local?(c)
+      up = @parent[c]
+      return false if up.is_a?(Prism::CallNode) && up.receiver.equal?(c) && FIXED.include?(up.name) && MAKERS[c.name] == :at
+
+      as = c.arguments&.arguments.to_a
+      zone = as.last.elements.first.then { |a| a.is_a?(Prism::AssocNode) ? a.value : nil } if as.last.is_a?(Prism::KeywordHashNode)
+      case MAKERS[c.name]
+      when :local then true
+      when :at then zone.nil?
+      when :make
+        return !as[0].unescaped.match?(/(?:UTC|Z|[-+]\d\d:?\d\d)\z/n) if zone.nil? && as.size == 1 && as[0].is_a?(Prism::StringNode)
+
+        !fixed_offset?(zone || as[6]) || as.any?(Prism::SplatNode)
+      else false
+      end
+    end
+
+    # 時差を書いた引数か（nil になりうるものは、ローカル時間にするかもしれない）
+    def fixed_offset?(a) = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode].any? { a.is_a?(_1) } || (a.is_a?(Prism::CallNode) && a.name == :-@ && a.receiver.is_a?(Prism::IntegerNode))
+
+    # 組み込みの Time だと、ローカル時間の Time で対象外になりうる使い方か
+    def shows_local?(n)
+      return n.receiver ? LOCAL.include?(n.name) : SHOWS.include?(n.name) && n.arguments&.arguments.to_a.any? { |a| time_value?(a) } if n.is_a?(Prism::CallNode)
+
+      n.is_a?(Prism::EmbeddedStatementsNode) && n.statements&.body.to_a.any? { |a| time_value?(a) }
+    end
+
+    def time_value?(a) = a.is_a?(Prism::LocalVariableReadNode) || a.is_a?(Prism::InstanceVariableReadNode) || (a.is_a?(Prism::CallNode) && a.receiver.is_a?(Prism::ConstantReadNode) && a.receiver.name == :Time)
 
     def new_use?(n)
       case n
@@ -150,6 +195,7 @@ module SourceRewrite
     # 開き直した `class Time` が、代わりのクラスの中で呼ぶメソッドを定義し直したり、中で新しい Time を作ったりしないか
     def check_reopened(c)
       raise GiveUp unless c.is_a?(Prism::ClassNode)
+      raise GiveUp if descendants(c).any? { |n| n.is_a?(Prism::DefNode) && n.receiver && (MAKERS.key?(n.name) || PARSERS.key?(n.name)) }
 
       descendants(c).each do |n|
         case n
@@ -301,7 +347,7 @@ module SourceRewrite
           queue << [:Time__sr, n.name] if lib[:Time__sr].key?(n.name) && (n.receiver.nil? || n.receiver.slice == "Time__sr")
         end
       end
-      lib.map { |c, defs| defs.filter_map { |m, d| LibraryPass.one_line(d.slice) if seen[[c, m]] } }
+      lib.map { |c, defs| defs.filter_map { |m, d| m == :here && local? ? "def self.here = #{PREFIX}zone" : LibraryPass.one_line(d.slice) if seen[[c, m]] } }
     end
 
     # 代わりのクラスの定義の中の、Time のメソッドの呼び出しか

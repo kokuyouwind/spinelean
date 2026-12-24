@@ -3,18 +3,20 @@ import SpinelSem.RubyM
 /-!
 # 起動したときの外の入力（docs/decisions/2026-12-23-stdin-env.md）
 
-標準入力か `ENV` を使うプログラムの AST は、`ProgramInput` を受け取る関数 `programWith i` になる（`spinel-sem lean-src` が作る）。最初の文の
-先頭で、定数 `ARGV` に引数の配列、`STDIN` にまだ読んでいない行の配列、`ENV` に環境変数の Hash を代入する（使うものだけ）。
+標準入力か `ENV` か環境の時差を使うプログラムの AST は、`ProgramInput` を受け取る関数 `programWith i` になる（`spinel-sem lean-src` が作る）。最初の文の
+先頭で、定数 `ARGV` に引数の配列、`STDIN` にまだ読んでいない行の配列、`ENV` に環境変数の Hash、`$%zone` に環境の時差を代入する（使うものだけ）。
 Ruby の側の同じ形は `harness/program_input.rb`。
 -/
 
 namespace SpinelSem
 
-/-- 起動したときの外の入力。`args` は引数の列、`stdin` は標準入力の全体、`env` は環境変数の名前と値の列。 -/
+/-- 起動したときの外の入力。`args` は引数の列、`stdin` は標準入力の全体、`env` は環境変数の名前と値の列、
+`zone` は環境の時差（UTC からの秒の差。プログラムの間ずっと同じとする。docs/decisions/2026-12-25-time-zone-input.md）。 -/
 structure ProgramInput where
   args : List String := []
   stdin : String := ""
   env : List (String × String) := []
+  zone : Int := 0
 
 /-- 標準入力の行の列。行は改行を含み、最後の行だけは改行がないことがある。つなぐと元に戻る（`inputLines_flatten`）。 -/
 def inputLines (s : String) : List String := (charsLines s.toList).map String.ofList

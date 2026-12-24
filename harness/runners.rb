@@ -66,7 +66,7 @@ def run_cruby(src, input: ProgramInput.new, timeout: nil)
 end
 
 def run_input(cmd, input, **opts)
-  run([*cmd, *input.args], stdin_data: input.stdin, env: input.full_env, clean_env: !input.env.nil?, **opts)
+  run([*cmd, *input.args], stdin_data: input.stdin, env: input.full_env.merge(input.zone_env), clean_env: !input.env.nil?, **opts)
 end
 
 # Spinel のコンパイル結果のキャッシュ。鍵は「ソースの中身 + Spinel の実行ファイルの中身とバージョン表示」の SHA256。

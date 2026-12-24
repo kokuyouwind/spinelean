@@ -353,13 +353,17 @@ module SpinelAst
     filled = SourceRewrite.fill(source)
     rewritten = classed = nil
     first = nil
+    # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
+    ways = %i[fill none all unchecked structs]
+    ways << :core_time if source.b.match?(/\bTime\b/n)
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む
-      %i[fill none all unchecked structs].each do |how|
-        rewrite = %i[all unchecked structs].include?(how)
+      ways.each do |how|
+        rewrite = %i[all unchecked structs core_time].include?(how)
         text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) },
-                 structs: -> { classed ||= SourceRewrite.structs(source) } }[how].call
+                 structs: -> { classed ||= SourceRewrite.structs(source) },
+                 core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass]) } }[how].call
         next if how != :none && text == source || how == :unchecked && text == rewritten
 
         @read_own_eq = own_eq
@@ -375,7 +379,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[unchecked structs].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[unchecked structs core_time].include?(how)
       end
       break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -394,8 +398,8 @@ module SpinelAst
 
   # docs/decisions/2026-12-23-argv-args.md・2026-12-23-stdin-env.md: `program` が読んだ AST の、外の入力を持つ定数の最初の値
   # （空の配列か Hash。gvar_init が最初の文に置く）を、input（ProgramInput）のものにした AST。入力を使わないプログラムはそのまま返す。
-  # 3つの定数への代入は読まないので、AST にあるのは gvar_init のものだけ。
-  #   ARGV: 引数の配列、STDIN: 標準入力の行の配列（改行を含む）、ENV: 環境変数の Hash
+  # この定数への代入は読まないので、AST にあるのは gvar_init のものだけ。
+  #   ARGV: 引数の配列、STDIN: 標準入力の行の配列（改行を含む）、ENV: 環境変数の Hash、$%zone: 環境の時差の秒数
   # 引数と環境変数の値は凍結しているので、凍結を調べるプログラムでは、文字列リテラルの `.freeze`（freeze_call）と同じ式で作る
   # （docs/decisions/2026-12-23-argv-frozen.md）
   def with_input(prog, input)
@@ -407,12 +411,13 @@ module SpinelAst
     values = {
       "ARGV" => { t: "array", elems: input.args.map(&fixed) },
       "STDIN" => { t: "array", elems: utf8(input.stdin).lines.map(&str) },
-      "ENV" => { t: "hash", elems: [{ t: "nil" }] + input.full_env.flat_map { |k, v| [str[k], fixed[v]] } }
+      "ENV" => { t: "hash", elems: [{ t: "nil" }] + input.full_env.flat_map { |k, v| [str[k], fixed[v]] } },
+      "$%zone" => { t: "int", v: input.zone.to_i.to_s }
     }
     prog.dup.tap { _1[i] = prog[i].merge(e: set_input(prog[i][:e], values)) }
   end
 
-  # ARGV・標準入力・ENV のうち、読んだ AST が使うもの
+  # ARGV・標準入力・ENV・環境の時差のうち、読んだ AST が使うもの
   def inputs_used(prog)
     e = prog.find { _1[:t] == "expr" }&.fetch(:e)
     names = []
@@ -423,7 +428,7 @@ module SpinelAst
     end
     names
   end
-  INPUT_CONSTS = %w[ARGV STDIN ENV].freeze
+  INPUT_CONSTS = %w[ARGV STDIN ENV $%zone].freeze
 
   def utf8(s)
     v = s.encode(Encoding::UTF_8)
@@ -707,6 +712,8 @@ module SpinelAst
     @uses_argv = find_nodes(root) { argv?(_1) }.any?
     # 標準入力の行と ENV。書き換え（harness/source_rewrite_input.rb）が作った名前から読む（docs/decisions/2026-12-23-stdin-env.md）
     @uses_stdin, @uses_env = %i[__sr_stdin __sr_env].map { |x| @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == x }.any? }
+    # 環境の時差（harness/source_rewrite_time.rb。docs/decisions/2026-12-25-time-zone-input.md）
+    @uses_zone = @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_zone }.any?
     { "ARGV" => @uses_argv, "STDIN" => @uses_stdin, "ENV" => @uses_env }.each { |x, used| [@const_names, @top_const_names].each { _1 << x } if used }
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
@@ -1173,6 +1180,7 @@ module SpinelAst
     init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
     init << { t: "const_set", name: "STDIN", value: { t: "array", elems: [] } } if @uses_stdin
     init << { t: "const_set", name: "ENV", value: { t: "hash", elems: [{ t: "nil" }] } } if @uses_env
+    init << { t: "const_set", name: "$%zone", value: { t: "int", v: "0" } } if @uses_zone
     # docs/decisions/2026-12-18-catch-throw-method.md: いま動いている catch のタグの配列
     init << { t: "const_set", name: "$%catch", value: { t: "array", elems: [] } } if @uses_catch
     return out if init.empty?
@@ -4264,7 +4272,7 @@ module SpinelAst
   end
 
   def call(node)
-    return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+    return { t: "const", name: { __sr_env: "ENV", __sr_stdin: "STDIN", __sr_zone: "$%zone" }[node.name] } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env __sr_zone].include?(node.name)
 
     return error_body(node) if error_body?(node)
 

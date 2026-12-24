@@ -5,7 +5,7 @@ require_relative "runners"
 Encoding.default_external = Encoding::UTF_8
 
 # ランダムに作ったプログラムを CRuby と意味論（CRuby モード）で動かし、最後まで動いたものは Spinel とも、出力を比べる
-# （last_match_check.rb と stream_check.rb が使う）。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
+# （last_match_check.rb と stream_check.rb が使う）。プログラムに `# input:` の行があれば、その入力を渡す。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
 module RandomCompare
   def self.compare(name, seed, sources)
     build = File.join(ROOT, "build", name.tr("-", "_"))
@@ -21,18 +21,19 @@ module RandomCompare
           path = File.join(build, "#{seed}_#{i}.rb")
           File.write(path, s)
           begin
-            json = JSON.generate(SpinelAst.program(s, path), max_nesting: 0)
+            input = ProgramInput.lines(path).first
+            json = JSON.generate(SpinelAst.with_input(SpinelAst.program(s, path), input), max_nesting: 0)
           rescue SpinelAst::Unsupported => e
             next [i, :unread, e.message]
           end
-          want = run_cruby(path, timeout: 30)
+          want = run_cruby(path, input:, timeout: 30)
           got = run_lean(json, "cruby", timeout: 60)
           cut = got.exc == "LeanOutOfModel"
           bad = cut ? !want.stdout.start_with?(got.stdout) : want.to_h != got.to_h
           next [i, :bad, "CRuby: #{want.show}\n意味論: #{got.show}"] if bad
           next [i, :cut, got.show] if cut
 
-          native = run_spinel(path, build)
+          native = run_spinel(path, build, input:)
           # Spinel が読めないもの・Spinel のバグは、CRuby との一致だけを見る
           [i, native.to_h == want.to_h ? :same : :other, "CRuby: #{want.show}\nSpinel: #{native.show}"]
         end
