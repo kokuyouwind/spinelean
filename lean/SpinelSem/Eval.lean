@@ -726,10 +726,15 @@ def strValErr (what : String) : Value → Value → Error
   | .obj _ _, _ | _, .obj _ _ => .outOfModel "comparing the value of a method hash with a number"
   | _, _ => strRefPure what
 
-/-- 数の計算の相手 `w` が数でないときの TypeError。`x.hash` の値（`hashValue`）は数なので意味論の対象外。 -/
+/-- Rational・Complex の計算を、二項演算の形のまま動かそうとしたとき。`harness/ast.rb` は、Rational・Complex を作ると文面からわかる
+プログラムの演算子を、メソッドの呼び出し（`op_call`）に読む。わからないプログラム（指数が変数の `2 ** n` など）はここに来る。 -/
+def numObjOpErr (what : String) : Error := .outOfModel s!"{what} with a Rational or a Complex the program does not show it makes"
+
+/-- 数の計算の相手 `w` が数でないときの TypeError。`x.hash` の値（`hashValue`）と Rational・Complex は数なので意味論の対象外。 -/
 @[simp] def coerceErr (w : Value) (cls : String) : Error :=
   match w with
   | .obj "Integer" _ => .outOfModel "arithmetic on the value of a method hash"
+  | .obj "Rational" _ | .obj "Complex" _ => numObjOpErr "arithmetic"
   | _ => .exc "TypeError" s!"{cmpRepr w} can't be coerced into {cls}"
 
 /-- 左辺が String の二項演算（`==` / `!=` は `evalBinOp` が先に扱う）。
@@ -837,6 +842,42 @@ def isNumObj : Value → Bool
   | .obj c _ => c = "Rational" ∨ c = "Complex"
   | _ => false
 
+/-- Integer・Float と、Rational・Complex の組か。 -/
+@[simp] def numMixed : Value → Value → Bool
+  | .int _, .obj c _ | .obj c _, .int _ | .float _, .obj c _ | .obj c _, .float _ => decide (c = "Rational" ∨ c = "Complex")
+  | _, _ => false
+
+/-- `x == Rational(n, d)`（x は Integer か Float）。Integer なら既約分数の分母が 1 で分子が同じとき、Float なら `to_f` にして比べる
+（CRuby の `nurat_eqeq_p`）。 -/
+def numRatEqE (x : Value) (n d : Int) : Except Error Bool :=
+  match x with
+  | .int k => .ok (decide (d = 1 ∧ n = k))
+  | _ => (ratToFloatE n d).map fun f => match cmpNum x (.float f) with | some o => ordEq o | none => false
+
+/-- `x == w`（x は Integer か Float、w は Rational か Complex）。Complex は虚部が 0 なら実部と比べる（CRuby の `nucomp_eqeq_p`）。 -/
+def numObjEqE (x w : Value) : Except Error Bool :=
+  match ratParts? w with
+  | some (n, d) => numRatEqE x n d
+  | none =>
+    match w with
+    | .obj "Complex" fs =>
+      match fs.lookup "@im", fs.lookup "@re" with
+      | some (.int 0), some re =>
+        match ratParts? re with
+        | some (n, d) => numRatEqE x n d
+        | none =>
+          match x, re with
+          | .int a, .int b => .ok (decide (a = b))
+          | x, re => .ok (match cmpNum x re with | some o => ordEq o | none => false)
+      | some (.int _), some _ => .ok false
+      | _, _ => .error (.outOfModel "Complex#== with a part that is not an Integer")
+    | _ => .error (.outOfModel "== with a malformed Rational")
+
+/-- `numMixed` の組の `v == w`。数の側がどちらでも同じ（CRuby の Integer・Float の `==` は、相手の `==` を呼ぶ）。 -/
+def numMixedEqE : Value → Value → Except Error Bool
+  | .obj c fs, x => numObjEqE x (.obj c fs)
+  | x, w => numObjEqE x w
+
 /-- Float の四則演算・`%` の、Integer・Float でない引数 w（docs/decisions/2026-12-23-cruby-mismatches.md）。CRuby の Float は Rational の
 引数を `coerce` で `w.to_f` にしてから計算する。Complex は結果が Complex になるので意味論の対象外。ほかの値は TypeError。
 二項演算子の `x % w` は `binopD` が Rational の本体に渡すのでここに来ない。来るのは `x.modulo(w)`・`x.fdiv(w)` などのメソッド。 -/
@@ -873,13 +914,15 @@ def intModObjE (mode : IntMode) (n : Int) (w : Value) : Except Error Value :=
 - `%`: CRuby の `flodivmod` と同じ（`floatMod`。符号の合わせ方だけ Spinel モードでは Spinel に合わせる）。右辺が 0 なら ZeroDivisionError、数でなければ TypeError -/
 def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value :=
   match op with
-  | .eq => .ok (.bool (match cmpNum v w with | some o => ordEq o | none => false))
-  | .ne => .ok (.bool (match cmpNum v w with | some o => !ordEq o | none => true))
+  | .eq => if numMixed v w then (numMixedEqE v w).map .bool
+    else .ok (.bool (match cmpNum v w with | some o => ordEq o | none => false))
+  | .ne => if numMixed v w then (numMixedEqE v w).map (fun b => .bool !b) else .ok (.bool (match cmpNum v w with | some o => !ordEq o | none => true))
   | .lt | .le | .gt | .ge =>
     match cmpNum v w with
     | some o =>
       .ok (.bool (match op with | .lt => ordLt o | .le => ordLe o | .gt => ordGt o | _ => ordGe o))
-    | none => .error (.exc "ArgumentError" s!"comparison of {v.className} with {cmpRepr w} failed")
+    | none => if isNumObj w then .error (numObjOpErr "comparison")
+      else .error (.exc "ArgumentError" s!"comparison of {v.className} with {cmpRepr w} failed")
   | .add | .sub | .mul | .div =>
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
@@ -912,9 +955,11 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
   | v, w =>
     match op with
     | .eq => if v.isObj && w.isObj then (objEq v w).map .bool
-      else if strValRef v w then .error (strValErr "==" v w) else .ok (.bool (decide (v = w)))
+      else if strValRef v w then .error (strValErr "==" v w)
+      else if numMixed v w then (numMixedEqE v w).map .bool else .ok (.bool (decide (v = w)))
     | .ne => if v.isObj && w.isObj then (objEq v w).map (fun b => .bool !b)
-      else if strValRef v w then .error (strValErr "!=" v w) else .ok (.bool (decide (v ≠ w)))
+      else if strValRef v w then .error (strValErr "!=" v w)
+      else if numMixed v w then (numMixedEqE v w).map (fun b => .bool !b) else .ok (.bool (decide (v ≠ w)))
     | _ =>
       match v with
       | .str a => strBinOp op a w
@@ -937,7 +982,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .int _ =>
         match op with
         | .lt | .le | .gt | .ge =>
-          .error (.exc "ArgumentError" s!"comparison of Integer with {cmpRepr w} failed")
+          if isNumObj w then .error (numObjOpErr "comparison")
+          else .error (.exc "ArgumentError" s!"comparison of Integer with {cmpRepr w} failed")
         | _ => .error (coerceErr w "Integer")
       -- Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `%range_mod` に読む）。
       -- 二項演算はヒープを持たずに評価するので、左辺が変数などの `r % s` は意味論の対象外にする
@@ -949,6 +995,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .obj "Class" _ => .error (.outOfModel s!"Class#{op.name} is not in the semantics")
       -- Enumerator の `+`（Enumerator::Chain）は意味論に入れていない
       | .ref "Enumerator" _ => .error (.outOfModel s!"Enumerator#{op.name} is not in the semantics")
+      -- Rational・Complex の演算（文面からわかるプログラムは `op_call` に読む）
+      | .obj "Rational" _ | .obj "Complex" _ => .error (numObjOpErr op.name)
       | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for {v.noMethodRecv}")
 
 /-! ## sum（docs/decisions/2026-12-01-map-select-sum.md）
@@ -1064,6 +1112,7 @@ def evalNeg (mode : IntMode) : Value → Except Error Value
   -- String#-@（2026-12-05）: 凍結して重複をなくした同じ内容の文字列。意味論の文字列は書き換えのない値なので、そのまま返す
   | .str s => .ok (.str s)
   | .ref "String" _ => .error (strRefPure "-@")
+  | .obj "Rational" _ | .obj "Complex" _ => .error (numObjOpErr "-@")
   | v => .error (.exc "NoMethodError" s!"undefined method '-@' for {v.noMethodRecv}")
 
 /-- 式展開の結果: 部分の `to_s` を左からつなぐ。 -/
@@ -6195,9 +6244,6 @@ def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Err
   | [] => .ok 0
   | e :: es =>
     match e, x with
-    -- 数と Rational・Complex は CRuby では値で比べる
-    | .int _, .obj "Rational" _ | .int _, .obj "Complex" _ | .float _, .obj "Rational" _ | .float _, .obj "Complex" _ =>
-      .error (.outOfModel "count(x) comparing a number with a Rational or a Complex")
     | .float f, _ => if f.isNaN then .error (.outOfModel "count(x) comparing a NaN") else
       match evalBinOp mode .eq e x with
       | .ok v => match countEqE mode h x es with
@@ -6227,7 +6273,7 @@ def countEqE (mode : IntMode) (h : Heap) (x : Value) : List Value → Except Err
         | .error err => .error err
       | .error err => .error err
 
-/-- `ary.delete(x)` の1要素ぶんの比べ方 `e == x`（`countEqE` と同じ。Float を含む比較は意味論の対象外、
+/-- `ary.delete(x)` の1要素ぶんの比べ方 `e == x`（`countEqE` と同じ。NaN との比較は意味論の対象外、
 ヒープのオブジェクトどうしは `eqH`、ほかは `evalBinOp`）。 -/
 def delEqE (mode : IntMode) (h : Heap) (x e : Value) : Except Error Bool :=
   match e, x with
