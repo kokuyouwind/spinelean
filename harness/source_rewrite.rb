@@ -1362,6 +1362,7 @@ require_relative "source_rewrite_splat"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
+require_relative "source_rewrite_sync"
 require_relative "source_rewrite_thread_effects"
 require_relative "source_rewrite_threads"
 require_relative "source_rewrite_to_ary"
@@ -1377,6 +1378,7 @@ module SourceRewrite
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    SyncPass,            # `SizedQueue`・`ConditionVariable`・`Monitor` と、Queue の `timeout:` など（source_rewrite_sync.rb）
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）

@@ -69,7 +69,7 @@ module SpineleanHints
        SEND_HINTS[m] || "ブロックつきで書ける組み込みメソッドは #{BLOCK_LIST} と、Array・Range・Hash の Enumerable のメソッド #{ENUM_LIST} です"]
     when /\AThread whose result may depend/
       ["どの順に切り替わっても結果が同じだと、文面から言えないスレッドです",
-       "作ってすぐに `value`・`join` で待つか、本体で外の変数・配列を書き換えず出力もしない形にして、値を `value` で受け取ってください。外への足し算は、同じ `Mutex` の `synchronize` の中の `n += 1` なら書けます。スレッドの間で値を渡すときは、1本が積んで1本が `pop` で取り出す `Queue` を使ってください"]
+       "作ってすぐに `value`・`join` で待つか、本体で外の変数・配列を書き換えず出力もしない形にして、値を `value` で受け取ってください。外への足し算は、同じ `Mutex` の `synchronize` の中の `n += 1` なら書けます。1本ずつ別の番号に書く `out[i] = x` も書けます。スレッドの間で値を渡すときは、1本が積んで1本が `pop` で取り出す `Queue` を使ってください"]
     when /\AEnumerator\.new\z/
       ["この形の `Enumerator.new` は spinelean の Ruby にありません（`y` に値を渡すだけの `Enumerator.new { |y| ... }` は読めます）",
        "`y << v` か `y.yield(v)` で値を渡し、`y` をほかに使わないでください。`next`・`peek`・`zip` を使うファイルでは、本体で出力や外の変数の書き換えもしないでください"]
