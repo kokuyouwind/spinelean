@@ -1309,6 +1309,7 @@ require_relative "source_rewrite_errors"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
+require_relative "source_rewrite_identity_hash"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
@@ -1329,6 +1330,7 @@ require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
 require_relative "source_rewrite_to_ary"
+require_relative "source_rewrite_value_ops"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
 
@@ -1391,6 +1393,8 @@ module SourceRewrite
     InitPass,            # ブロックを渡す `C.new(…) { … }`（source_rewrite_forms.rb）
     ObjectPass,          # （2回目）
     HelperPass,          # `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（source_rewrite_forms.rb）
+    IdentityHashPass,    # キーを同一性で比べる Hash（source_rewrite_identity_hash.rb）
+    ValueOpPass,         # 数でない値の `sum`、例外の `name`、オブジェクトを渡す `format`（source_rewrite_value_ops.rb）
     CasePass,            # `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）
     OperandPass,         # `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
     RestPass,            # ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）

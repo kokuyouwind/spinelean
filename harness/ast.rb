@@ -450,7 +450,7 @@ module SpinelAst
   # 元のまま読む
   def handed_program(source, path, send_only: false)
     rewritten = SourceRewrite.apply(source)
-    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK].none? { rewritten.include?(_1) })
+    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK].none? { rewritten.include?(_1) })
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
@@ -1367,12 +1367,30 @@ module SpinelAst
       end
     end
     b = last_match_init(b) if re_reads?(node.body)
+    defaults, b = self_defaults(node, ps, defaults, b) unless ret_ok
     b = hash_mix(b) if @calls_hash && json_convs(b).include?("%hash")
     h = { t: "def", name: node.name.to_s, params: ps, body: b }
     h[:block] = blk if blk
     h[:defaults] = defaults unless defaults.empty?
     h[:rest] = rest if rest
     h
+  end
+
+  # `initialize(n = base * 2)` のように self を読む既定値。意味論の `new` は、既定値を計算するときにまだオブジェクトを持たない。
+  # 引数が省かれたら Ruby に書けない名前の Symbol を渡し、本体の頭で計算する。後の既定値も、順番が変わらないように同じにする
+  # （docs/decisions/2026-12-24-value-ops.md）
+  def self_defaults(node, ps, defaults, body)
+    i = defaults.index { |d| JSON.generate(d, max_nesting: 0).match?(/"t":"(?:self|ivar|ivar_set)"/) }
+    names = node.parameters&.optionals.to_a.map { _1.name.to_s }
+    return [defaults, body] if i.nil? || names.size != defaults.size || !(names - ps).empty? || names.any? { (@cells[node] || []).include?(_1.to_sym) }
+
+    unset = { t: "sym", v: "%unset" }
+    sets = names.zip(defaults).drop(i).map do |name, value|
+      v = { t: "var", name: }
+      { t: "if", cond: { t: "is_a", recv: v, class: "Symbol" },
+        then: { t: "if", cond: { t: "binop", op: "==", lhs: v, rhs: unset }, then: { t: "assign", name:, value: }, else: { t: "nil" } }, else: { t: "nil" } }
+    end
+    [defaults.take(i) + sets.map { unset }, sets.reverse.reduce(body) { |b, a| { t: "seq", first: a, second: b } }]
   end
 
   # `x.hash` を書いた本体の計算（`x.hash ^ y.hash`・`31 * h + y.hash` など）。`hash` の値から計算した値も「何から計算したか」で持つので、
@@ -4210,6 +4228,8 @@ module SpinelAst
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
+    # 数でない値の sum など（harness/source_rewrite_value_ops.rb）と、キーを同一性で比べる Hash（harness/source_rewrite_identity_hash.rb）
+    @proc_passed ||= :send if SourceRewrite::ValueOpPass.wanted?(node) || node.name == :compare_by_identity
     return block_call(node) if node.block
     # 名前を渡す `inject(:+)`・`inject(op)` は、書き換え（harness/source_rewrite_inject.rb と CallPass）がブロックつきの形にする
     if %i[inject reduce].include?(node.name) && node.receiver && !node.block
@@ -4218,7 +4238,7 @@ module SpinelAst
       @proc_passed = true
     end
     # ブロックなしの `xs.find`・`xs.sort_by`・`xs.each_slice(2)` など（harness/source_rewrite_enum_blockless.rb）
-    @proc_passed ||= :send if SourceRewrite::BlocklessPass::NAMES.include?(node.name) && node.receiver && !@rewritten
+    @proc_passed ||= :send if SourceRewrite::BlocklessPass::NAMES.include?(node.name) && node.receiver
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?

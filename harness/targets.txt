@@ -89,6 +89,7 @@ tests/programs/cons_break_push.rb ConsBreakPush
 tests/programs/cons_ewi_raise.rb ConsEwiRaise
 tests/programs/data_vec.rb DataVec
 tests/programs/date_jd.rb DateJd
+tests/programs/default_height.rb DefaultHeight
 tests/programs/dig_paths.rb DigPaths
 tests/programs/digit_mirror.rb DigitMirror
 tests/programs/digits_str.rb DigitsStr

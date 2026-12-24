@@ -25,6 +25,7 @@ module SourceRewrite
         next unless n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
 
         as = n.arguments&.arguments || []
+        next if class_body?(n) && !(as.size.between?(1, 2) && literal(as.last)&.match?(NAME) && written?(literal(as.last)))
         next if as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
         next if literal_only && !(as.size.between?(1, 2) && literal(as.last))
@@ -38,6 +39,12 @@ module SourceRewrite
           @edits[n] = -> { dynamic_text(n, as) }
         end
       end
+    end
+
+    # クラスの本体に直接書いた呼び出しか。値を取っておくローカル変数を足すと、本体が読めなくなる
+    def class_body?(n)
+      n = @parent[n] until n.nil? || [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].any? { n.is_a?(_1) }
+      [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].any? { n.is_a?(_1) }
     end
 
     def literal(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) ? a.unescaped : nil

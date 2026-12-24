@@ -81,6 +81,7 @@ check-diff: time-check
 check-diff: unicode-norm-check
 check-diff: unpack-check
 check-diff: value-key-check
+check-diff: value-ops-check
 .PHONY: check-static
 check-static: ast-threads-check
 check-static: layout-check
@@ -445,6 +446,11 @@ date-jd-check: $(LEAN_DEP)
 .PHONY: enum-name-check
 enum-name-check: $(LEAN_DEP)
 	$(CRUBY) harness/enum_name_check.rb
+
+# 数でない値の sum・オブジェクトを渡す format・同一性で比べる Hash などの書き換えの差分テスト（docs/decisions/2026-12-24-value-ops.md）
+.PHONY: value-ops-check
+value-ops-check: $(LEAN_DEP)
+	$(CRUBY) harness/value_ops_check.rb
 
 # `$!`・引数のない raise・cause の読み替えのランダムな差分テスト（docs/decisions/2026-12-22-exception-cause.md）
 .PHONY: exc-cause-check
