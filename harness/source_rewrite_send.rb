@@ -218,7 +218,7 @@ module SourceRewrite
         r = n.receiver && (fixed ? text(n.receiver) : temp)
         m, s = temp, temp
         arms = names.map { |f| "#{s} == #{f.dump} ? (#{ARM}; #{"#{r}." if r}#{n.name}(:#{f.to_sym.inspect.delete_prefix(":")})) : " }.join
-        "(#{"#{r} = (#{text(n.receiver)}); " if r && !fixed}#{m} = (#{text(n.arguments.arguments[0])}); #{s} = #{m}.is_a?(Symbol) ? #{m}.to_s : #{m}; #{arms}#{PREFIX}out_of_model(\"Object#method of a name that is not in the source\"))"
+        "(#{"#{r} = (#{text(n.receiver)}); " if r && !fixed}#{m} = (#{text(n.arguments.arguments[0])}); #{s} = #{m}.is_a?(Symbol) ? #{m}.to_s : #{m}.is_a?(String) ? #{m} : nil; #{arms}#{PREFIX}out_of_model(\"Object#method of a name that is not in the source\"))"
       end
     end
 

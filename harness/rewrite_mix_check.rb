@@ -401,6 +401,14 @@ FIXED = [
   *["take(0).each_with_index.to_a", "take(0).each_with_index { |x, i| p x }.size", "take(0).each_with_object([]) { |x, m| m << x }", "take(0).to_a", "count(1)", "find_index(1)", "sum(10)", "min(1)", "any?(1)",
     "each_with_index.map { |x| x }.to_a", "each_with_index.map { |x, i| x + i }.to_a", "first(nil)"].map { "l = [1, 2].lazy\np l.#{_1}" },
   "p [1, 2].lazy.take(0).each_with_index.to_a",
+  # クラスの関数の Method と、その super_method は、違う値
+  "class A\n  def self.f; :a; end\nend\nclass B < A\n  def self.f; :b; end\nend\nm = B.method(:f)\np m == m.super_method, m == B.method(:f), B.method(:f) == A.method(:f), m.super_method == A.method(:f)",
+  # 演算子 []= を呼んだ値と、代入の値
+  "class C\n  def []=(index, value); 99; end\nend\no = C.new\np o.method(:[]=).call(0, 1), (o[0] = 1), o.[]=(0, 1), o.method(:[]=).to_proc.call(3, 4), [1].method(:[]=).call(0, 7)",
+  "class C\n  def self.[]=(index, value); 99; end\nend\np((C[0] = 1))\nC[2] = 3\np C.[]=(0, 1)",
+  # 名前が文字列でも Symbol でもない method(x) と、まだ定義していない関数の Method
+  "class Name\n  def ==(other); true; end\nend\ncandidate = :size\nname = Name.new\nbegin\nm = [1].method(name)\np m.call\nrescue TypeError => e\n  p e.message\nend",
+  "class C\n  def self.g = C.method(:f).call((puts 1; 0))\n  p 3\n  C.g\n  def self.f(x); x; end\nend"
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
