@@ -72,6 +72,9 @@ end
 - テストプログラム: `coerce_operands.rb`・`reopened_compare.rb`・`module_compare.rb`・`object_to_proc.rb`・`fee_total.rb`
 - `fee_total.rb` には、円と銭の足し算が、すべての整数で銭の足し算になることの定理をつけた（`lean/SpinelSem/Specs/FeeTotal.lean` の `total_yen`）
 
+- `harness/locate.rb`（止まった行を調べる印）は、`<=>` が呼ぶメソッドに印を入れて `sort` を止めていた。`<=>`・`hash`・`eql?` から呼ばれうる
+  メソッドにも印を入れないようにした
+
 Spinel との違いを4件見つけ、報告の下書きを作った（`spinel_bug_reopened_nil_compare.rb`・`spinel_bug_coerce_missing_bit.rb`・
 `spinel_bug_to_proc_result.rb`・`spinel_bug_array_compare_object.rb`）。
 
