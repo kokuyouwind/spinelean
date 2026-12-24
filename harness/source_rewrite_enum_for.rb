@@ -36,10 +36,12 @@ module SourceRewrite
 
     def plan
       calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) }
-      return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || @src.include?("BasicObject") || reopened?
+      return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || @src.include?("BasicObject") || reopened? || passes_to_each?
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (NAMES + [:yield]).include?(n.name) }
+      # Enumerator の rewind は、受け手に rewind があれば呼ぶ
+      return if code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
-      @external = @nodes.any? { |n| n.is_a?(Prism::CallNode) && EXTERNAL.include?(n.name) }
+      @external = @nodes.any? { |n| names?(n, EXTERNAL) }
       @asks_size = code.match?(/(?:\.\s*|&:|:)size\b/n)
       @pushes = {}.compare_by_identity
       @yielding = {}
@@ -165,7 +167,8 @@ module SourceRewrite
       raise GiveUp unless owners.all? { |c| c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) }
 
       kinds = BLOCKLESS.select { |_, names| names.include?(t.name) }.keys
-      kinds = [] if @asks_size || !t.keys.empty?
+      check = argument_check(t)
+      kinds = [] if @asks_size || !t.keys.empty? || check.nil?
       mixed = t.name == :each ? [] : @nodes.grep(Prism::ClassNode).select { |c| enumerable?(c) && c.constant_path.is_a?(Prism::ConstantReadNode) && !later?(c, t.node) }.map(&:name).uniq - owners.map(&:name)
       mixed = [] unless ENUMERABLES.include?(t.name)
       raise GiveUp if defs.empty? && kinds.empty? && mixed.empty?
@@ -178,11 +181,24 @@ module SourceRewrite
       call = "r.#{t.name}#{"(#{names(t).join(", ")})" unless t.args.empty?}"
       asks = ->(cs) { cs.map { |c| "r.is_a?(#{c})" }.join(" || ") }
       body = "#{PREFIX}out_of_model(\"to_enum of this value\")"
-      body = "if #{asks.(kinds)} then #{call} else #{body} end" unless kinds.empty?
+      body = "if (#{asks.(kinds)})#{check} then #{call} else #{body} end" unless kinds.empty?
       body = "if #{asks.(mixed)} then #{@made} else #{body} end" unless mixed.empty?
       body = "if #{asks.(owners.map(&:name).uniq)} then #{new} else #{body} end" unless defs.empty?
       @edits[t.node] = -> { "#{f}(#{[text(t.node.receiver), *values(t)].join(", ")})" }
       "#{made}def #{f}(#{params.join(", ")}); #{body}; end; ".b
+    end
+
+    # 組み込みのメソッドを、ブロックなしで先に呼んでよい引数かを調べる条件。数が合わなければ nil。
+    # to_enum は引数を調べず、間違った引数の例外は回すときに起こる
+    def argument_check(t)
+      case t.name
+      when :each_slice, :each_cons then " && a1.is_a?(Integer) && a1 > 0 && a1 < 4611686018427387904" if t.args.size == 1
+      when :upto, :downto then " && a1.is_a?(Integer)" if t.args.size == 1
+      when :combination, :permutation then " && a1.is_a?(Integer) && a1.abs < 4611686018427387904" if t.args.size == 1
+      when :each_with_object then "" if t.args.size == 1
+      when :each_line then t.args.size == 1 ? " && a1.is_a?(String)" : ("" if t.args.empty?)
+      else "" if t.args.empty?
+      end
     end
 
     # 式 n を動かすときには、まだ定義されていないクラスか
@@ -267,6 +283,7 @@ module SourceRewrite
     def reads(d) = descendants(d).select { |n| n.is_a?(Prism::LocalVariableReadNode) && n.name == block_name(d) }
 
     def yield_edits(d, names)
+      raise GiveUp if rebinds?(d)
       raise GiveUp if d.parameters.location.slice.include?("\n") || @edits[d.parameters]
       # Proc の変数を渡す呼び出しは、yield するだけのメソッドでは受け取れない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == d.name && n.block.is_a?(Prism::BlockArgumentNode) && !sent?(n.block, names) }
@@ -275,6 +292,16 @@ module SourceRewrite
       ps = d.parameters
       others = ps.compact_child_nodes - [ps.block]
       edits << [ps, -> { others.map { |x| text(x) }.join(", ") }]
+    end
+
+    BLOCK_WRITES = [Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableOperatorWriteNode].freeze
+
+    # メソッド d の中で、`&b` の b に代入するか、同じ名前の別の変数を使うか
+    def rebinds?(d)
+      b = block_name(d)
+      !b.nil? && descendants(d).any? do |n|
+        (BLOCK_WRITES.any? { n.is_a?(_1) } && n.name == b) || ((n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode)) && n.locals.include?(b))
+      end
     end
 
     # `&:sym` か、直すメソッドが受け取ったブロックか
@@ -391,6 +418,7 @@ module SourceRewrite
 
       b = block_name(d)
       raise GiveUp if d.parameters && (d.parameters.keyword_rest.is_a?(Prism::ForwardingParameterNode) || (d.parameters.block && b.nil?))
+      raise GiveUp if rebinds?(d)
 
       descendants(d).drop(1).flat_map do |n|
         case n
@@ -398,7 +426,6 @@ module SourceRewrite
           plain_arguments?(n) ? [arguments(n).size] : raise(GiveUp)
         when Prism::SuperNode, Prism::ForwardingSuperNode, Prism::DefNode then raise GiveUp
         when Prism::LocalVariableReadNode then n.name == b ? passed(n, d, seen) : []
-        when Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode, Prism::LocalVariableOrWriteNode then n.name == b ? raise(GiveUp) : []
         else []
         end
       end.uniq

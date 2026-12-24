@@ -45,12 +45,12 @@ module SourceRewrite
 
     def plan
       news = @nodes.select { |n| generator?(n) }.filter_map { |n| generator(n) }
-      return if news.empty? || code.match?(REFLECT) || @src.include?("BasicObject") || reopened?
+      return if news.empty? || code.match?(REFLECT) || @src.include?("BasicObject") || reopened? || passes_to_each?
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[to_enum yield].include?(n.name) }
 
       # 中の Enumerator.new から書き換える（外は、次の回に）
       news = news.reject { |g| descendants(g.block).any? { |x| x.is_a?(Prism::CallNode) && generator?(x) } }
-      @external = @nodes.any? { |n| n.is_a?(Prism::CallNode) && EXTERNAL.include?(n.name) }
+      @external = @nodes.any? { |n| names?(n, EXTERNAL) }
       @pushes = news.flat_map { |g| g.pushes.flat_map { |n| n.is_a?(Prism::CallNode) && n.name == :<< ? chain(n) : [n] } }.to_h { [_1, true] }.compare_by_identity
       defs = news.filter_map { |g| rewrite_one(g) }
       return if defs.empty?
@@ -70,6 +70,20 @@ module SourceRewrite
     # Enumerator か、すべてのオブジェクトのメソッドを、このファイルが変えている
     def reopened?
       @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %i[Enumerator Object Kernel Enumerable].include?(n.name) } || code.match?(/\bEnumerator\.(?!new\b|produce\b|product\b)/n)
+    end
+
+    # 呼び出しか、`&:to_a` などの Symbol として、names のメソッドの名前を書いたノードか
+    def names?(n, names)
+      (n.is_a?(Prism::CallNode) && names.include?(n.name)) || (n.is_a?(Prism::SymbolNode) && names.include?(n.unescaped.to_sym))
+    end
+
+    # `e.each(1)` があるファイルか。Enumerator なら、覚えた引数の後ろに 1 を足して回す
+    def passes_to_each?
+      @nodes.any? do |n|
+        next false unless n.is_a?(Prism::CallNode) && n.receiver && n.arguments && !@src.byteslice(n.receiver.location.start_offset, 6).start_with?("@#{PREFIX}")
+
+        n.name == :each || (%i[send __send__ public_send].include?(n.name) && arguments(n).size > 1 && names?(arguments(n)[0], [:each]))
+      end
     end
 
     # gen を書き換え、足すクラスの文面を返す。書き換えられなければ nil
@@ -519,7 +533,12 @@ module SourceRewrite
     COLLECTORS = (Enumerable.instance_methods - ANSWERS + EXTERNAL).to_h { [_1, true] }.freeze
 
     def collects?
-      @nodes.any? { |n| n.is_a?(Prism::SplatNode) || n.is_a?(Prism::MultiWriteNode) || (n.is_a?(Prism::CallNode) && COLLECTORS[n.name] && !n.receiver.is_a?(Prism::ArrayNode)) }
+      @nodes.any? do |n|
+        next true if n.is_a?(Prism::SplatNode) || n.is_a?(Prism::MultiWriteNode)
+        next true if n.is_a?(Prism::CallNode) && ((n.name == :Array && n.receiver.nil?) || (n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Set))
+
+        names?(n, COLLECTORS) && !(n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ArrayNode) && n.arguments.nil?)
+      end
     end
 
     # Enumerator になる式 n が、ブロックの値をそのままメソッドに返す呼び出しだけに使われるか（1度変数に入れてもよい）

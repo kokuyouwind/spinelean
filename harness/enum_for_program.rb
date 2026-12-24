@@ -6,7 +6,8 @@
 class EnumForProgram
   USES = { 1 => ["to_a", "first", "first(2)", "count", "include?(2)", "map { |v| [v] }", "each { |v| p v }", "select { |v| v }", "with_index(1).to_a", "each_with_index { |v, i| p [i, v] }",
                  "each_slice(2).to_a", "inject { |a, b| [a, b] }", "each_with_object([]) { |v, a| a << v }", "lazy.map { |v| [v, 0] }.first(2)", "find { |v| v }", "each { |v| break v }", "map(&:to_s)",
-                 "with_object([]).each { |v, a| a << v }", "sort_by { |v| v.to_s }", "each_entry.to_a", "class", "reject { |v| v }.size", "flat_map { |v| [v, v] }"],
+                 "with_object([]).each { |v, a| a << v }", "sort_by { |v| v.to_s }", "each_entry.to_a", "class", "reject { |v| v }.size", "flat_map { |v| [v, v] }", "each(2) { |v| p v }",
+                 "then { |e| [e].map(&:to_a) }", "then { |e| [1, 2].zip(e) }"],
            2 => ["to_a", "first", "map { |a, b| [b, a] }", "each { |a, b| p [a, b] }", "each { |a| p a }", "count", "select { |a, b| b }", "with_index.map { |(a, b), i| [i, b, a] }", "map { |v| [v] }",
                  "each_slice(2).to_a", "to_h { |a, b| [a.to_s, b] }", "each_with_index.to_a", "find { |a, b| b }"],
            3 => ["to_a", "first(1)", "map { |a, b, c| [c, a, b] }", "each { |a, b, c| p [a, b, c] }", "select { |a, b, c| c }", "count"],
@@ -68,8 +69,12 @@ class EnumForProgram
     pick(nested).call
   end
 
+  # ブロックの変数を隠すか、書き換える文
+  def rebind = pick(["[3].each { |#{@block}| p #{@block} }", "#{@block} &&= nil", "#{@block} = nil if @never", "[4].each { |v; #{@block}| #{@block} = v }"])
+
   def body(xs)
     text = Array.new(@rng.rand(1..3)) { statement(xs) }.join("\n")
+    text = "#{rebind}\n#{text}" if @block && chance(0.06)
     "#{text}\n#{pick(["self", ":done", "nil", "@n"])}" if chance(0.6)
     chance(0.6) ? "#{text}\n#{pick([":done", "nil", *("self.class" if @member)])}" : text
   end
@@ -98,6 +103,7 @@ class EnumForProgram
         attr_reader :n
         def initialize(n, xs) = (@n = n; @xs = xs)
         #{text}
+      #{"  def rewind = (puts \"rewind\"; @n += 1)" if chance(0.05)}
       #{"  def walk_all = #{maker}(:walk, 2)" if chance(0.3)}
       end
       h = Holder.new(#{@rng.rand(1..3)}, [7, 8])
@@ -139,7 +145,7 @@ class EnumForProgram
   # Enumerable のメソッドと、受け手のクラスが混ざる形
   def enumerable
     @arity = 1
-    name, arity = pick([["each", 1], ["map", 1], ["each_slice, 2", 1], ["each_with_index", 2], ["select", 1], ["reverse_each", 1], ["each_cons, 2", 1]])
+    name, arity = pick([["each", 1], ["map", 1], ["each_slice, 2", 1], ["each_slice, #{pick(%w[0 nil -1])}", 1], ["map, 2", 1], ["each_with_index", 2], ["select", 1], ["reverse_each", 1], ["each_cons, 2", 1]])
     @next = false if name.include?("each_") || name == "reverse_each"
     @arity = arity
     <<~RUBY
