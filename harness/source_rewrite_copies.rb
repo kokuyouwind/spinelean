@@ -57,6 +57,8 @@ module SourceRewrite
       return if @nodes.any? { |n| space?(n) && CORE_NAMES.include?(n.name) && !(n.name == :Object && body_of(n).any? && body_of(n).all? { same_as_core?(_1) }) }
 
       raise GiveUp if (@hooks + @owns).any? { |d| !family_def?(d) } || named?
+      # 組み込みの dup は、自作の allocate を呼ばない
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :allocate }
       raise GiveUp if code.match?(SEEN) || code.include?("#{PREFIX}init_")
       # 名前が実行時に決まる呼び出しは、元の名前で dup・clone を呼びうる
       raise GiveUp if (@hooks + @owns).any? && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && names_of(arguments(n).first(1)).nil? }
@@ -103,6 +105,17 @@ module SourceRewrite
 
     # 組み込みのクラスの値だと、書き方からわかるもの
     def value?(r)
+      # `x = x` のように、変数の値が自分に戻るもの
+      asking = (@asking ||= {}.compare_by_identity)
+      return false if r.nil? || asking[r]
+
+      asking[r] = true
+      known_value?(r)
+    ensure
+      asking&.delete(r)
+    end
+
+    def known_value?(r)
       case r
       when Prism::StringNode, Prism::InterpolatedStringNode, Prism::ArrayNode, Prism::HashNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode, Prism::RegularExpressionNode then true
       when Prism::RangeNode, Prism::LambdaNode then code.match?(ASKED)
@@ -305,9 +318,13 @@ module SourceRewrite
       raise GiveUp if @plain.empty?
 
       x, y = temp, temp
+      # 組み込みの initialize_copy は、凍結したものと、別のクラスのものを断る
+      alike = "#{x}.equal?(#{y}) || (#{x}.class.equal?(#{y}.class) && !#{x}.frozen?)"
+      other = "#{PREFIX}out_of_model(\"initialize_copy with an object of another class or a frozen object\")"
       copy = "#{x}.#{HOOKS[:initialize_copy]}(#{y})"
+      copy = "(#{alike} ? #{copy} : #{other})" if @hooks.any? { |d| d.name == :initialize_copy && descendants(d).any? { |s| s.is_a?(Prism::SuperNode) || s.is_a?(Prism::ForwardingSuperNode) } }
       own = @roots.select { |k| HOOKS.each_key.any? { |h| defs_in(family(k), h).any? } }
-      same = "(#{x}.class == #{y}.class ? #{x} : #{PREFIX}out_of_model(\"initialize_copy with an object of another class\"))"
+      same = "(#{alike} ? #{x} : #{other})"
       @edits[n] = lambda do
         pick = [*own.map { |k| "#{of?(x, k)} ? #{copy} : " }, *(@roots - own).map { |k| "#{of?(x, k)} ? #{same} : " }].join
         "(#{x} = #{text(n.receiver)}; #{y} = #{text(arguments(n)[1])}; #{pick}#{PREFIX}out_of_model(\"initialize_copy of a built-in value\"))"

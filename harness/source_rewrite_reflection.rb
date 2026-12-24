@@ -219,7 +219,7 @@ module SourceRewrite
 
     def mark(v) = "@#{PREFIX}has_#{v.delete_prefix("@")}"
 
-    # クラス自身の変数に値を入れる文の前に、印を置く。`||=` などの形や、文でないところの代入があれば、印を使わない
+    # クラス自身の変数に値を入れた後に、印を置く。右辺が例外で終われば、値は入らない。`||=` などの形や、文でないところの代入があれば、印を使わない
     def mark_writes
       writes = @nodes.select { |n| n.class.name.match?(/::InstanceVariable\w*(?:Write|Target)Node\z/) && class_level?(n) }
       attrs = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[attr_writer attr_accessor].include?(n.name) && enclosing(n, Prism::SingletonClassNode) }
@@ -227,8 +227,8 @@ module SourceRewrite
 
       @marked = true
       writes.each do |n|
-        plain = @parent[n].is_a?(Prism::StatementsNode) && !@parent[@parent[n]].is_a?(Prism::DefNode)
-        @edits[n] = -> { plain ? "#{mark(n.name.to_s)} = true; ".b + inner(n) : "(#{mark(n.name.to_s)} = true; ".b + inner(n) + ")".b }
+        plain = @parent[n].is_a?(Prism::StatementsNode) && [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].any? { @parent[@parent[n]].is_a?(_1) }
+        @edits[n] = -> { plain ? inner(n) + "; #{mark(n.name.to_s)} = true".b : "(".b + inner(n) + "; #{mark(n.name.to_s)} = true; #{n.name})".b }
       end
     end
 

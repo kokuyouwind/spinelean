@@ -20,7 +20,7 @@ module SourceRewrite
     TEXTS = { text: [], show: %i[text], join: %i[text] }.freeze
     SUMS = %i[sum sum_by].freeze
     # 配列の要素を引数と `==` で比べるもの。同じオブジェクトなら `==` を呼ばない
-    SEARCHES = %i[include index count].freeze
+    SEARCHES = %i[include index find_index count].freeze
     # 演算子 => 足す名前の終わり。`===` は case・grep・rescue が中で呼ぶので入れない
     NAMES = { :+ => "plus", :- => "minus", :* => "times", :/ => "divide", :% => "modulo", :** => "power", :<< => "shl", :>> => "shr",
               :& => "and", :| => "or", :^ => "xor", :< => "lt", :<= => "le", :> => "gt", :>= => "ge", :== => "eq", :[] => "aref", :[]= => "aset",
@@ -402,7 +402,7 @@ module SourceRewrite
       @nodes.each do |n|
         case n
         when Prism::CallNode
-          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && (own_compare || literal?(n.receiver) || literal?(n.arguments&.arguments&.first))) || search?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
+          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && (own_compare || computed_number?(n.receiver))) || search?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
 
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode
@@ -457,6 +457,13 @@ module SourceRewrite
     def constant?(n) = n.is_a?(Prism::ConstantReadNode)
 
     def number?(n) = n.is_a?(Prism::IntegerNode) || n.is_a?(Prism::FloatNode)
+
+    # 数のリテラルだけの計算か。文字列の `<=>` は相手の `<=>` を呼び、Object#<=> が `==` を呼ぶが、数の `<=>` は呼ばない
+    def computed_number?(n)
+      return computed_number?(n.body.body[0]) if n.is_a?(Prism::ParenthesesNode) && n.body.is_a?(Prism::StatementsNode) && n.body.body.size == 1
+
+      number?(n) || (n.is_a?(Prism::CallNode) && %i[+ - * **].include?(n.name) && n.arguments&.arguments&.size == 1 && computed_number?(n.receiver) && computed_number?(n.arguments.arguments[0]))
+    end
 
     # `===` が `==` を呼ばない受け手とパターン（CasePass が書く形では、範囲と正規表現に括弧がつく）。文字列の範囲は、比べる相手の
     # `<=>` を呼び、Object#<=> が `==` を呼ぶ
@@ -568,7 +575,7 @@ module SourceRewrite
         elsif n.name == :== && @owners.key?(:==)
           equality(n, "")
         elsif search?(n) && @owners.key?(:==)
-          name = n.name == :count ? :count : :index
+          name = n.name
           helper(name, 1)
           @edits[n] = -> { "#{PREFIX}#{name}(#{[text(n.receiver), list(n)].join(", ")})" }
         elsif n.name == :sum && @owners.key?(:+)
@@ -748,7 +755,7 @@ module SourceRewrite
       mine = [*owners.map { |c| "r.is_a?(#{c})" }, *classes.map { |c| "#{c}.equal?(r)" }].join(" || ")
       case op
       when :include then return "def #{name}(r, a) = r.is_a?(Array) ? r.any? { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.include?(a)"
-      when :index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.index(a)"
+      when :index, :find_index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.#{op}(a)"
       when :count then return "def #{name}(r, a) = r.is_a?(Array) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
       when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| #{PREFIX}text(v) }.join(a) : r.join(a)"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"

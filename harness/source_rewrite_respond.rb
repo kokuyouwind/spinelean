@@ -156,6 +156,18 @@ module SourceRewrite
     # まだ定義していないときに尋ねうるもの
     def late_names = @late_names ||= tops.select { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && asked_before?(d) }.map { _1.name.to_s } & (@names || top_names)
 
+    # クラスの本体の途中で尋ねうる、後ろに書いた def の名前。`class B; p new.respond_to?(:f); def f = 1; end`
+    def late_members
+      @late_members ||= spaces.values.flatten.flat_map do |c|
+        body = body_of(c)
+        first = body.index { |s| descendants(s).any? { |n| @asks.include?(n) && enclosing(n, Prism::DefNode).nil? } || !quiet?(s) && !body_word?(s) && @asks.any? { enclosing(_1, Prism::DefNode) } }
+        first ? body.drop(first).select { |s| !s.is_a?(Prism::CallNode) || body_word?(s) }.flat_map { |s| descendants(s).grep(Prism::DefNode) }.map { _1.name.to_s } : []
+      end.uniq & (@names || own_names)
+    end
+
+    # `attr_reader :x`・`private def f` など、定義のほかに何も動かさない文
+    def body_word?(s) = s.is_a?(Prism::DefNode) || s.is_a?(Prism::CallNode) && s.receiver.nil? && BODY.include?(s.name)
+
     # 定義や値の並びを後から変えるものがあるか。`respond_to?` に尋ねる名前だけなら、変わらない
     def late?
       return @late unless @late.nil?
@@ -327,6 +339,7 @@ module SourceRewrite
 
     def super_text(s, d)
       as = s.is_a?(Prism::SuperNode) ? arguments(s).map { text(_1) } : [*d.parameters&.requireds, *d.parameters&.optionals].map { _1.name.to_s }
+      raise GiveUp if d.name == :respond_to_missing? && s.is_a?(Prism::SuperNode) && as.size != 2
       return "false" if d.name == :respond_to_missing?
       raise GiveUp if as.empty? || as.size > 2 || (s.is_a?(Prism::ForwardingSuperNode) && d.parameters&.rest)
 
@@ -400,8 +413,10 @@ module SourceRewrite
       m = names_of(as.first(1))&.first&.to_s
       all = as[1].nil? || as[1].is_a?(Prism::FalseNode) || as[1].is_a?(Prism::NilNode) ? false : as[1].is_a?(Prism::TrueNode) ? true : text(as[1])
       if m
-        return "true" if t.open.include?(m)
-        return "false" unless t.hidden.include?(m)
+        # 2つめの引数は、答えに関わらなくても求める
+        first = "#{all}; " if all.is_a?(String) && !read_only?(as[1])
+        return first ? "(#{first}true)" : "true" if t.open.include?(m)
+        return first ? "(#{first}false)" : "false" unless t.hidden.include?(m)
 
         return all.is_a?(String) ? "(#{all} ? true : false)" : all.to_s
       end
@@ -440,7 +455,7 @@ module SourceRewrite
       out << "def #{ASK}_all(o, m, all); #{own.map { |k| "return o.#{OWN}(m, all) if #{instance_test(k)}; " }.join}#{ASK}_of_object(o, m, all); end; "
       out << "def #{ASK}_of_object(o, m, all); return true if #{ASK}_by_table(o, #{ASK}_name(m), all); #{missing.map { |k| "return (o.#{MISSING}(m.to_sym#{", all" if @missing[k].parameters&.then { |ps| ps.requireds.size + ps.optionals.size + (ps.rest ? 2 : 0) } != 1}) ? true : false) if #{instance_test(k)}; " }.join}false; end; "
       hidden = RespondNames::OBJECT[1] | top_names
-      out << "def #{ASK}_by_table(o, n, all); #{"#{PREFIX}out_of_model(\"asking an object about a name that this file defines later\") if #{within(late_names, "n")}; " if late_names.any?}#{arms.join}#{answer("true", RespondNames::OBJECT[0])}#{answer("true", hidden, "all && ")}#{answer("false", hidden - own_names)}o.respond_to?(n); end; "
+      out << "def #{ASK}_by_table(o, n, all); #{"#{PREFIX}out_of_model(\"asking an object about a name that this file defines later\") if #{within(late_names | late_members, "n")}; " if (late_names | late_members).any?}#{arms.join}#{answer("true", RespondNames::OBJECT[0])}#{answer("true", hidden, "all && ")}#{answer("false", hidden - own_names)}o.respond_to?(n); end; "
       out
     end
 
@@ -560,9 +575,9 @@ module SourceRewrite
       (used & ks).map do |k|
         next "#{PREFIX}out_of_model(\"asking a class that this file defines later\") if #{within_names([k.to_s], "o.to_s")}; " if spaces[k] && asked_before?(spaces[k][0])
 
-        arm("o == #{k}", table(k, true))
+        arm(same_class("o", k), table(k, true))
       rescue GiveUp
-        "#{PREFIX}out_of_model(\"asking a class whose methods are not known\") if o == #{k}; "
+        "#{PREFIX}out_of_model(\"asking a class whose methods are not known\") if #{same_class("o", k)}; "
       end
     end
 
