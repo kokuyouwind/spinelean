@@ -325,6 +325,7 @@ tests/programs/range_slice_cons_any_find_break.rb RangeSliceConsAnyFindBreak
 tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_slice_cons_wi_off_index.rb RangeSliceConsWiOffIndex
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
+tests/programs/rate_limit.rb RateLimit
 tests/programs/rect_namespace.rb RectNamespace
 tests/programs/rect_perimeter.rb RectPerimeter
 tests/programs/regexp_inline_options_specs.rb RegexpInlineOptionsSpecs

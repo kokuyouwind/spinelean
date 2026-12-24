@@ -199,7 +199,8 @@ chapters:
         トップレベルの `def` は [e:TopStmt.defn] になり、実行したときにメソッド表の先頭に入ります（後の同じ名前の定義が勝つ）。
         引数は、必須の名前、既定引数 `b = e`（既定値の式は本体の前に順に評価し、前の引数を読める）、残りの引数を新しい配列にまとめる
         可変長引数 `*r`、ブロックの引数 `&blk`（[s:blocks]）の順です。本体には `begin` と同じく `rescue`・`else`・`ensure` の節を書けます
-        （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。
+        （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。クラス自身の代入のメソッド `def self.x=(v)` は、
+        ふつうの名前のメソッドに書き換えてから読みます。
     notes:
     - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. When the callee of a keyword argument cannot be determined, the call passes the keywords in one marker object, and the callee sorts them into its parameters. A file that inspects parameters (`parameters`, `arity`, `method(:f)`) is not rewritten this way. Keywords passed to a method that takes none become a Hash passed as the last argument. Required parameters after optional ones or `*r`, and destructuring parameters `(a, b)`, become assignments at the start of the body. `def obj.m` is read when `obj` is a class, a module, or an object the program created with `new`.
       ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。キーワード引数の呼び出し先が決まらなければ、キーワードを1つの目印のオブジェクトで渡し、受け取った側で引数に分けます。引数の並びを調べるファイル（`parameters`・`arity`・`method(:f)`）では、この書き換えをしません。キーワード引数を受け取らないメソッドに渡すキーワードは、最後の引数の Hash になります。既定値や `*r` の後ろの必須の引数と、分解する引数 `(a, b)` は、本体の先頭の代入に直して読みます。`def obj.m` は、`obj` がクラス・モジュールか、プログラムが `new` で作ったオブジェクトのときに読みます。
@@ -510,13 +511,15 @@ chapters:
         `Comparable` (or one that uses `Set`, `Time`, `Rational` or `Complex`), these operators are read as [e:opCall], which
         calls the left operand's method when it is such an object and is [e:binop] otherwise. The other operators are calls
         [e:send] of the method of that name. `&&`/`and`, `||`/`or` and `!`/`not` are the short-circuit forms [e:andOp], [e:orOp]
-        and [e:notOp]. `-e` is [e:neg].
+        and [e:notOp]. `-e` is [e:neg]. Operators that a class of the program defines (`+`, `[]`, `!`, `=~` and so on) are rewritten before reading to
+        ordinary methods and a function that picks the method by the left operand.
       ja: >-
         Ruby の演算子はすべてメソッドの呼び出しですが、spinelean の Ruby は組み込みのクラスの演算子を定義し直せないので、算術と比較の
         演算子は組み込みの二項演算 [e:binop] にします。`Comparable` を include するクラスがある（か `Set`・`Time`・`Rational`・`Complex`
         を使う）プログラムでは、これらを [e:opCall] に読みます。左辺がそういうオブジェクトならそのメソッドを呼び、ほかは [e:binop] と
         同じです。ほかの演算子は、その名前のメソッドの呼び出し [e:send] です。`&&`/`and`・`||`/`or`・`!`/`not` は短絡評価の
-        [e:andOp]・[e:orOp]・[e:notOp]、`-e` は [e:neg] です。
+        [e:andOp]・[e:orOp]・[e:notOp]、`-e` は [e:neg] です。このファイルのクラスが定義する演算子（`+`・`[]`・`!`・`=~` など）は、読む前に、
+        ふつうの名前のメソッドと、左の値を見てそれを呼ぶ関数に書き換えます。
     reads:
     - |-
       a = 1

@@ -93,7 +93,8 @@ module SourceRewrite
       return if @writers.size != writers.size || @writers.any? { |_, k| !space?(k) }
 
       writes = @nodes.select { |n| @writers.key?(written(n)) }
-      return unless writes.all? { |n| to_class?(n, @writers[written(n)]) }
+      # ほかの受け手への書き込みもあれば、def に直しておく（書き込みは ClassWriterPass が書き換える）
+      return attrs.each { |s| @edits[s] = -> { arguments(s).flat_map { |a| plain_accessor(s.name, a.unescaped) }.join("; ") } } unless writes.all? { |n| to_class?(n, @writers[written(n)]) }
       return if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && @writers.key?(n.name.to_s.delete_suffix("=")) && n.name.end_with?("=")) || (n.is_a?(Prism::SymbolNode) && n.unescaped.end_with?("=") && @writers.key?(n.unescaped[0..-2])) }
 
       attrs.each { |s| @edits[s] = -> { arguments(s).flat_map { |a| accessor(s.name, a.unescaped) }.join("; ") } }
@@ -119,6 +120,10 @@ module SourceRewrite
 
     def accessor(kind, x)
       (kind == :attr_writer ? [] : ["def #{x}; @#{x}; end"]) + (kind == :attr_reader ? [] : ["def #{PREFIX}set_#{x}(v); @#{x} = v; end"])
+    end
+
+    def plain_accessor(kind, x)
+      (kind == :attr_writer ? [] : ["def #{x}; @#{x}; end"]) + (kind == :attr_reader ? [] : ["def #{x}=(v); @#{x} = v; end"])
     end
 
     def write(n)
@@ -609,6 +614,8 @@ module SourceRewrite
       body, inside = ns.partition { |n| enclosing(n, Prism::DefNode).nil? }
       return unless body.all? { |n| n.is_a?(Prism::InstanceVariableWriteNode) && @parent[@parent[n]].equal?(m) && constant?(n.value) }
       return if body.map(&:name).uniq.size != body.size
+      # 代入を前に出すので、その前に何か動く文があってはいけない
+      return if body.any? && !statements(m).take_while { |s| s.location.start_offset < body.last.location.start_offset }.all? { |s| quiet?(s) }
 
       name = ->(n) { "$#{PREFIX}si_#{m.name}_#{n.name.to_s.delete_prefix("@")}" }
       body.each { |n| @edits[n] = -> { blank(n) } }

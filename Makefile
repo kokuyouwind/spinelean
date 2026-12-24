@@ -65,6 +65,7 @@ check-diff: kernel-conv-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
+check-diff: own-operator-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: regexp-check
@@ -497,6 +498,12 @@ definition-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_check.rb --kind names --count 120
 	$(CRUBY) harness/definition_check.rb --kind records --count 120
 	$(CRUBY) harness/definition_check.rb --kind objects --count 120
+
+# クラス自身の代入のメソッドと、`!`・`!=`・`=~`・クラスの値の演算子の書き換え（harness/source_rewrite_class_writer.rb・source_rewrite_operators.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-operators.md）
+.PHONY: own-operator-check
+own-operator-check: $(LEAN_DEP)
+	$(CRUBY) harness/own_operator_check.rb --kind writers --count 100
+	$(CRUBY) harness/own_operator_check.rb --kind operators --count 100
 
 # `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
 .PHONY: method-table-check
