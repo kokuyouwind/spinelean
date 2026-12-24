@@ -37,7 +37,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) }
+      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && !made?(n) }
       return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || @src.include?("BasicObject") || reopened? || passes_to_each?
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (NAMES + [:yield]).include?(n.name) }
       # Enumerator の rewind は、受け手に rewind があれば呼ぶ
@@ -50,6 +50,9 @@ module SourceRewrite
       defs = calls.filter_map { |n| enumerator(n) }
       prepend_definitions { defs.join } unless defs.empty?
     end
+
+    # ほかの書き換えが作ったクラスの `K__sr_f.new(…).to_enum(:each)`。このまま読める
+    def made?(n) = n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :new && n.receiver.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.receiver.name.to_s.include?(PREFIX)
 
     def block_name(d) = d.parameters&.block.is_a?(Prism::BlockParameterNode) ? d.parameters.block.name : nil
 

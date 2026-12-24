@@ -1354,6 +1354,8 @@ require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_range_new"
+require_relative "source_rewrite_range_walk"
 require_relative "source_rewrite_record_class"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_send"
@@ -1385,6 +1387,8 @@ module SourceRewrite
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
     BodyRescuePass,      # クラス・モジュールの本体に付いた rescue・ensure（source_rewrite_bodies.rb）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
+    RangeNewPass,        # `Range.new(a, b)` を `a..b` に（source_rewrite_range_new.rb）
+    RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     DynamicDefPass,      # 条件・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）
     EarlyNamePass,       # まだ動いていない def の名前（source_rewrite_top_names.rb）
