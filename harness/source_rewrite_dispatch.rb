@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_namespaces"
+
+# `Hash.new { |h, k| … }`、`public_send`、`method(:f)` の書き換え（docs/decisions/2026-12-24-helper-methods.md）
 module SourceRewrite
   # 最初の文の前に定義を置く書き換えが使う手続き
   module Prelude
