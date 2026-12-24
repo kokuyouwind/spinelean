@@ -22,7 +22,28 @@ module SpinelAst
 
   module_function
 
+  # 本体の定数の式 `K = e` は、本体の定義が全部済んでから動かす。e が呼ぶメソッドの先で、K より後に書いた `def self.f` を呼べば、Ruby では
+  # まだないので NameError。名前だけでたどるので、実際には呼ばない形も断ることがある
+  def check_later_functions(n, owner, defined)
+    later = class_body(owner).grep(Prism::DefNode).select(&:receiver).map(&:name) - defined.map(&:to_sym)
+    seen = []
+    names = called_names(n.value)
+    until later.empty? || names.empty?
+      name = names.pop
+      next if seen.include?(name)
+
+      raise Unsupported, "#{owner.name}.#{name} before its definition in the body (#{loc(n)})" if later.include?(name)
+      seen << name
+      names.concat(@called_defs.fetch(name, []).flat_map { called_names(_1) })
+    end
+  end
+
+  def called_names(node)
+    find_nodes(node) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.map { |x| x.is_a?(Prism::CallNode) ? x.name : x.unescaped.to_sym }.uniq
+  end
+
   def hooks_init(root)
+    @called_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) }.group_by(&:name)
     @class_bodies = {}.compare_by_identity
     @node_lex = {}.compare_by_identity
     @hook_pieces = {}
