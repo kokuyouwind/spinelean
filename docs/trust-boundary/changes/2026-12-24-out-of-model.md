@@ -12,7 +12,7 @@
 
 ## 主張の変更
 
-なし。
+中身の変更はなし。定義 `floatRatResult` の名前を `ratResultE` に変えた（中身は同じ）ので、これを指す補題 `floatRationalizeEpsE_int_zero` の文面だけが変わる。
 
 ## 意味論の範囲
 

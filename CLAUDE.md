@@ -90,6 +90,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_input_pieces.rb # 上の続き。標準入力を1文字・バイト数・区切りで読む形（getc・read(n)・gets(sep) など）の書き換え（docs/decisions/2026-12-24-stdin-pieces.md）
 │   ├── library_sources/     # strscan・ostruct・json・monitor を spinelean の Ruby で書いたもの（`require` の代わりに入れる。信頼する基盤。gemspec の files にも並べる）
 │   ├── source_rewrite_core.rb # 上の続き。組み込みのクラスを開いて足すメソッドと、Array・Hash・String の継承を、受け手を引数にとる関数と呼び分けにする書き換え（docs/decisions/2026-12-23-core-class-rewrite.md）
+│   ├── source_rewrite_core_facts.rb / source_rewrite_core_singleton.rb # 上の続き。どの文より前に呼ばれるかの判定と、組み込みのクラスに足したクラスのメソッド（docs/decisions/2026-12-24-core-class-stages.md）
 │   ├── core_class_check.rb  # 上の書き換えで呼ばれるメソッドが変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の core-class-check）
 │   ├── source_rewrite_splat.rb # 上の続き。呼び出しの `*xs`、`*r` を持つメソッドへのブロック、`*r` の後ろの必須の引数、`when *xs`、受け取った `&b` を渡す形の書き換え（docs/decisions/2026-12-23-splat-arguments.md）
 │   ├── splat_check.rb       # 上の書き換えで渡る値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の splat-check）

@@ -27,6 +27,7 @@ require_relative "fresh_strings"
 #   BlockLocalPass ブロックの中だけの変数と、`f(&proc { … })`（同上）
 #   ProcPass       ブロック・proc・lambda の、必須でない引数（同上）
 #   StatementPass  `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+#   CoreSingletonPass 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
 #   CorePass       組み込みのクラスを開いて足したメソッド（source_rewrite_core.rb）
 #   DispatchPass   `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
 #   MethodPass     Method・UnboundMethod の値（source_rewrite_methods.rb）
@@ -1260,7 +1261,9 @@ require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_modules"
+require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core"
+require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_methods"
@@ -1274,7 +1277,7 @@ require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_generators"
 
 module SourceRewrite
-  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
+  PASSES = [LibraryPass, InputPass, HookPass, BodyLocalPass, PrivateConstantPass, NamespacePass, ModuleBodyPass, SingletonPass, ObjectPass, RegexpPass, ReopenPass, AccessorPass, ParameterPass, YieldCallPass, BlockLocalPass, ProcPass, CoreSingletonPass, CorePass, DispatchPass, MethodPass, YieldCallPass, DefaultProcPass, StatementPass, GeneratorPass, GeneratorPass, MultiPass, RootInitPass, YieldPass, ModulePass, SelfStatePass, StructKeywordPass, BuiltinKeywordPass, CallPass, InitPass, ObjectPass, HelperPass, CasePass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass, OperatorPass, KeywordPass, RestPass, PostPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
