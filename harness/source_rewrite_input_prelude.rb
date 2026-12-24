@@ -20,3 +20,13 @@ end
   c = Object.const_set(name, Class.new)
   %i[== eql? hash].each { |m| c.define_method(m) { |*| __sr_out_of_model("Method##{m}") } }
 end
+
+# 代わりの Fiber（harness/source_rewrite_fibers.rb）は、CRuby では本物を開き直したクラスになる。残っている本物のメソッドのうち、
+# `raise` は中の `raise` がそれを呼ばないように消し、文字列にするものと `Fiber.yield` は、意味論と同じように対象外で止める
+def Fiber.method_added(name)
+  return unless name == :__sr_library
+
+  remove_method(:raise)
+  define_method(:to_s) { __sr_out_of_model("Fiber#to_s") }
+  define_singleton_method(:yield) { |*| __sr_out_of_model("Fiber.yield") }
+end

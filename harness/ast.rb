@@ -495,6 +495,9 @@ module SpinelAst
 
   # 書き換えが `require` の代わりに入れたクラス（harness/library_sources/ の、`__sr_library` を持つもの）か
   def library_class?(node)
+    # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
+    return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+
     @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end
 

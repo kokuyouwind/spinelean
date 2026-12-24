@@ -1,0 +1,184 @@
+# frozen_string_literal: true
+
+# `Fiber.new { … Fiber.yield … }` の書き換えのランダムな差分テスト（docs/decisions/2026-12-24-fiber.md）。
+#
+#   $CRUBY harness/fiber_check.rb [--seed N] [--count N]
+#
+# 本体の文（くり返し・分岐・begin・代入・式の中の Fiber.yield）を入れ子に組み合わせたプログラムを作り、resume を最後まで呼ぶ。
+# CRuby と意味論（CRuby モード）の出力を比べる。Spinel はこの形の多くをコンパイルしないので、
+# Spinel との比べは tests/programs/fiber*.rb で行う。
+
+require "etc"
+require_relative "runners"
+
+seed = 1
+count = 240
+args = ARGV.dup
+until args.empty?
+  case args.shift
+  when "--seed" then seed = Integer(args.shift)
+  when "--count" then count = Integer(args.shift)
+  else abort "usage: harness/fiber_check.rb [--seed N] [--count N]"
+  end
+end
+
+class FiberProgram
+  HEAD = <<~RUBY
+    def note(x)
+      print "<", x.inspect, ">"
+      x
+    end
+    class Box
+      def initialize(xs)
+        @xs = xs
+        @sum = 0
+      end
+      def add(x) = @sum += x.to_s.size
+      def fiber
+        Fiber.new { |k| @xs.each { |x| add(x); @sum += Fiber.yield([x, k, @sum]).to_s.size }; add(:done); @sum }
+      end
+    end
+  RUBY
+
+  def initialize(rng)
+    @rng = rng
+    @n = 0
+  end
+
+  def source
+    two = @rng.rand < 0.3
+    <<~RUBY
+      #{HEAD}
+      out = 5
+      procs = []
+      f = Fiber.new do |#{pick(["a", "a, b", "a, *b", "*a"])}|
+        t = 0
+        r = nil
+      #{statements(3, [])}
+        [r, t, out]
+      end
+      #{two ? "g = Box.new([3, :a, \"b\"]).fiber" : ""}
+      vs = [#{Array.new(4) { pick(["1", "nil", ":s", "[1, 2]", "\"q\"", "2, 3"]) }.map { |v| "[#{v}]" }.join(", ")}]
+      40.times do |i|
+        break unless f.alive?
+        begin
+          p f.resume(*vs[i % 4])
+        rescue ArgumentError, TypeError, NoMethodError, KeyError, RuntimeError => e
+          p e.class, e.message.lines.first.to_s[0, 12]
+        end
+        #{two ? "p g.resume(i) if g.alive?" : ""}
+      end
+      p out, f.alive?, procs.map(&:call)
+      begin
+        f.resume unless f.alive?
+      rescue FiberError => e
+        p e.message
+      end
+    RUBY
+  end
+
+  private
+
+  # ctx は、外側のくり返し（:while・:block）と :rescue
+  def statements(depth, ctx) = Array.new(1 + @rng.rand(3)) { statement(depth, ctx) }.join("\n")
+
+  def statement(depth, ctx)
+    return simple(ctx) if depth.zero? || @rng.rand < 0.35
+
+    @n += 1
+    i = "i#{@n}"
+    inner = ->(*add) { statements(depth - 1, ctx + add) }
+    r = pick(["r = ", ""])
+    case @rng.rand(12)
+    when 0 then "#{r}if #{expr}\n#{inner[]}\nelse\n#{inner[]}\nend"
+    when 1 then "#{i} = 0\nwhile #{i} < #{1 + @rng.rand(2)}\n#{i} += 1\n#{inner[:while]}\nend"
+    when 2 then "#{r}#{1 + @rng.rand(2)}.times do |#{i}|\nz = z.inspect\n#{inner[:block]}\nr = [z, #{i}]\nend"
+    when 3 then "#{r}#{pick(["[7, [8, 9]]", "[]", "[:u]", "(1..2)", "{ k: 1 }"])}.each do |#{pick([i, "#{i}, y"])}|\nt += 1\n#{inner[:block]}\nr = #{i}\nend"
+    when 4 then "#{i} = 0\n#{r}loop do\n#{i} += 1\nbreak#{pick(["", " #{i}"])} if #{i} > #{1 + @rng.rand(2)}\n#{inner[:block]}\nend"
+    when 5 then "#{r}begin\n#{inner[]}\n#{failing}\n#{inner[]}\nrescue #{pick(["ArgumentError => e", "KeyError, TypeError => e", "StandardError => e", "=> e"])}\nnote(e.message.lines.first.to_s[0, 12])\n#{inner[:rescue]}\n#{pick(["", "raise if t > 6", "else\n#{inner[]}"])}\nend"
+    when 6 then "#{r}begin\n#{statements(depth - 1, [])}\n#{pick([failing, ""])}\nensure\nt += 1\n#{statements(depth - 1, [])}\nend"
+    when 7 then "#{i} = 0\n#{r}begin\n#{i} += 1\n#{inner[]}\nraise ArgumentError, \"again\" if #{i} < 3\n#{i}\nrescue ArgumentError\nretry if #{i} < 3\n#{simple(ctx)}\nend"
+    when 8 then "#{r}case #{expr}\nwhen Integer, nil\n#{inner[]}\nwhen :s then #{expr}\n#{pick(["", "else\n#{inner[]}"])}\nend"
+    when 9 then "#{r}#{pick(["1.upto(2)", "2.downto(1)", "[5, 6].each_with_index"])} do |#{i}|\n#{inner[:block]}\nt += 1\nend"
+    when 10 then "unless #{expr}\n#{inner[]}\nend"
+    else "#{r}(#{expr}; #{expr})"
+    end
+  end
+
+  def simple(ctx)
+    jumps = ctx & %i[while block]
+    return "#{pick(%w[break next])}#{pick(["", " #{expr}"])} if #{pick(["t > 2", "r.nil?", expr])}" if jumps.any? && @rng.rand < 0.25
+
+    case @rng.rand(9)
+    when 0 then "r = #{expr}"
+    when 1 then "t += #{expr}.to_s.size"
+    when 2 then "x, (y, *r) = #{pick([expr, "#{expr}, #{expr}"])}\np [x, y]"
+    when 3 then "p #{expr}"
+    when 4 then "out += 1"
+    when 5 then "procs << -> { t }"
+    when 6 then "note(#{expr})"
+    when 7 then "[3, 4].each { |q| r = q; next if q == 3; t += q }"
+    else expr
+    end
+  end
+
+  def failing = pick(["raise ArgumentError, \"bad\"", "raise KeyError, \"k\" if t > 1", "Integer(r)", "note(1) + #{expr}", "nil + 1", ""])
+
+  def expr
+    case @rng.rand(11)
+    when 0, 1, 2 then "Fiber.yield(#{pick(["", "t", "note(t), r", "a", "[t]"])})"
+    when 3 then "[note(t), Fiber.yield(:in), t]"
+    when 4 then "(Fiber.yield(:l) || note(:right))"
+    when 5 then "(r && Fiber.yield(:and))"
+    when 6 then "note(Fiber.yield(note(:n))).inspect"
+    when 7 then "(t == Fiber.yield(:eq))"
+    when 8 then "a"
+    when 9 then "r"
+    else "note(t)"
+    end
+  end
+
+  def pick(xs) = xs[@rng.rand(xs.size)]
+end
+
+rng = Random.new(seed)
+sources = Array.new(count) { FiberProgram.new(rng).source }
+build = File.join(ROOT, "build", "fiber_check")
+FileUtils.mkdir_p(build)
+jobs = [Etc.nprocessors, 4].min
+pipes = Array.new(jobs) do |j|
+  r, w = IO.pipe
+  pid = fork do
+    r.close
+    out = sources.each_with_index.filter_map do |s, i|
+      next unless i % jobs == j
+
+      path = File.join(build, "#{seed}_#{i}.rb")
+      File.write(path, s)
+      begin
+        json = JSON.generate(SpinelAst.program(s, path), max_nesting: 0)
+      rescue SpinelAst::Unsupported => e
+        next [i, :unread, e.message]
+      end
+      want = run_cruby(path, timeout: 30)
+      got = run_lean(json, "cruby", timeout: 60)
+      bad = got.exc == "LeanOutOfModel" ? !want.stdout.start_with?(got.stdout) : want.to_h != got.to_h
+      next [i, :bad, "期待: #{want.show}\n実際: #{got.show}"] if bad
+
+      [i, got.exc == "LeanOutOfModel" ? :cut : :same]
+    end
+    w.write(Marshal.dump(out))
+    w.close
+    exit!(0)
+  end
+  w.close
+  [pid, r]
+end
+results = pipes.flat_map { |pid, r| Marshal.load(r.read).tap { Process.wait(pid) } }.sort_by(&:first)
+if (i, _, why = results.find { _1[1] == :bad })
+  puts sources[i].delete_prefix(FiberProgram::HEAD), why
+  abort "fiber-check: #{i} 本目で違う出力になりました（--seed #{seed}）"
+end
+n = results.map { _1[1] }.tally
+abort "fiber-check: 最後まで比べられたものがありません" unless n[:same]
+puts "fiber-check: ok（#{count} 本のうち、最後まで一致 #{n[:same]} 本、途中で対象外 #{n[:cut] || 0} 本（そこまでは一致）、読めない #{n[:unread] || 0} 本）"

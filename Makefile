@@ -36,6 +36,7 @@ check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
+check-diff: fiber-check
 check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
@@ -320,6 +321,11 @@ instance-exec-check: $(LEAN_DEP)
 .PHONY: block-value-check
 block-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/block_value_check.rb --seed 1 --count 240
+
+# `Fiber.new { … Fiber.yield … }` の書き換えのランダムな差分テスト（docs/decisions/2026-12-24-fiber.md）
+.PHONY: fiber-check
+fiber-check: $(LEAN_DEP)
+	$(CRUBY) harness/fiber_check.rb --seed 1 --count 240
 
 # 名前が実行時に決まる `send` のランダムな差分テスト（docs/decisions/2026-12-24-runtime-send.md）
 .PHONY: runtime-send-check
