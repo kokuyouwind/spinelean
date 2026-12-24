@@ -352,15 +352,18 @@ module SpinelAst
   # クラスの `def ==` は、書き換え（OperatorPass。組み込みのメソッドが中で呼ぶ `==` も写す）で読めないときだけ、メソッドの呼び出しとして
   # 読む（docs/decisions/2026-12-24-value-object-keys.md）
   def read_first(source, path)
+    # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
+    filled = SourceRewrite.fill(source)
     rewritten = nil
     first = nil
     [false, true].each do |own_eq|
-      [false, true].each do |rewrite|
-        text = rewrite ? (rewritten ||= SourceRewrite.apply(source)) : source
-        next if rewrite && text == source
+      %i[fill none all].each do |how|
+        rewrite = how == :all
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) } }[how].call
+        next if how != :none && text == source
 
         @read_own_eq = own_eq
-        @rewritten = rewrite
+        @rewritten = how != :none
         @proc_passed = false
         out = read_program(text, path)
         # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
@@ -788,11 +791,71 @@ module SpinelAst
     @own_eq = names.include?("==")
     @own_key = names.include?("hash") || names.include?("eql?")
     @freeze_heap ||= @own_eq || @own_key
+    @heap_classes = heap_classes(root)
     @freeze_quiet = @freezes && !exc_message_read?(root)
     # ARGV の要素は、freeze を書かなくても凍結している
     if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio")
       raise Unsupported, "freeze in a program with StringIO"
     end
+  end
+
+  # 値オブジェクトのままでは意味論が値を決められないので、ヒープに置くクラスの名前（docs/decisions/2026-12-24-heap-objects.md）。
+  # 値オブジェクトは initialize が終わるまで番地も self も持たず、できた後も同じオブジェクトかどうかを持たない。
+  # 意味論は、インスタンス変数を書き換えるクラスを、その initialize の先頭でヒープに置く（ClassDef.mutable）ので、足りないものだけを選ぶ
+  def heap_classes(root)
+    @member_names = @class_nodes.values.flat_map { class_member_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) }
+    inits = @class_nodes.transform_values { |k| class_body(k).grep(Prism::DefNode).find { |d| d.name == :initialize && d.receiver.nil? } }
+    writers = @class_nodes.keys.select { |c| writes_ivars?(c) }
+    needs = object_identity?(root) ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c]) { |n| self_or_proc?(n) }.empty? }
+    # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
+    needs |= inits.keys.select { |c| inits[c] && !contains_super?(inits[c]) && !(ancestors_of(c) & writers).empty? }
+    needs - writers
+  end
+
+  # クラス c の、このファイルで定義した祖先
+  def ancestors_of(c)
+    out = []
+    while (c = @class_parents[c]) && !out.include?(c)
+      out << c
+    end
+    out
+  end
+
+  # 意味論の ClassMember.mutates
+  def writes_ivars?(c)
+    class_member_names(@class_nodes[c]).any? { _1.match?(/\w=\z/) } ||
+      class_body(@class_nodes[c]).grep(Prism::DefNode).any? { |d| d.receiver.nil? && d.name != :initialize && ivar_write_inside?(d) }
+  end
+
+  def self_or_proc?(n)
+    case n
+    when Prism::SelfNode, Prism::LambdaNode then true
+    when Prism::BlockArgumentNode then !n.expression.nil? && !n.expression.is_a?(Prism::SymbolNode)
+    when Prism::CallNode
+      own = @member_names.include?(n.name.to_s)
+      return own || %i[proc lambda method].include?(n.name) || (n.block.is_a?(Prism::BlockNode) && @all_defs.any? { _1.name == n.name }) if n.receiver.nil?
+
+      n.block.is_a?(Prism::BlockNode) && (own || n.name == :new)
+    else false
+    end
+  end
+
+  # `K = C.new` の C の initialize が K を読むか。まだ代入していない K を読んだときの NameError のメッセージを、意味論は CRuby と違う形にする
+  def made_constant?(root, c, d)
+    names = find_nodes(d) { _1.is_a?(Prism::ConstantReadNode) }.map(&:name)
+    !find_nodes(root) { |n| n.is_a?(Prism::ConstantWriteNode) && names.include?(n.name) && n.value.is_a?(Prism::CallNode) && n.value.name == :new && n.value.receiver.is_a?(Prism::ConstantReadNode) && n.value.receiver.name.to_s == c }.empty?
+  end
+
+  # オブジェクトが同じものかを尋ねるプログラムか。`==` は、片方が self か、`x = C.new(…)` の x だとわかるものだけ
+  def object_identity?(root)
+    made = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::CallNode) && n.value.name == :new && n.value.receiver.is_a?(Prism::ConstantReadNode) && @class_nodes.key?(n.value.receiver.name.to_s) }.map(&:name)
+    object = ->(n) { n.is_a?(Prism::SelfNode) || (n.is_a?(Prism::LocalVariableReadNode) && made.include?(n.name)) }
+    !find_nodes(root) do |n|
+      next false unless n.is_a?(Prism::CallNode) && n.receiver
+      next true if n.name == :equal?
+
+      %i[== !=].include?(n.name) && (object[n.receiver] || object[n.arguments&.arguments&.first])
+    end.empty?
   end
 
   # FrozenError のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
@@ -1623,7 +1686,7 @@ module SpinelAst
     end
     return out if split
 
-    members << { t: "writer", name: "%frozen" } if @freeze_heap
+    members << { t: "writer", name: "%frozen" } if @freeze_heap || @heap_classes.include?(name)
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
     h[:includes] = incs unless incs.empty?

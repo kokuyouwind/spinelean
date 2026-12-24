@@ -44,15 +44,18 @@ module SpinelAst
 
   module_function
 
-  # MethodPass（source_rewrite_methods.rb）が書く `K.instance_method(:f).bind_call(o, …)`。K がこのファイルのクラスで f を定義して
-  # いれば、受け手のクラスで f を探さず、super と同じく `K#f` を呼ぶ
+  # MethodPass（source_rewrite_methods.rb）が書く `K.instance_method(__sr_own = :f).bind_call(o, …)`。受け手のクラスで f を探さず、
+  # super と同じく `K#f` を呼ぶ。引数の形は、もとのプログラムに書いてある `instance_method` と区別するための印
   def owned_call?(node)
     m = node.receiver
-    @rewritten && node.name == :bind_call && m.is_a?(Prism::CallNode) && m.name == :instance_method && m.receiver.is_a?(Prism::ConstantReadNode) && @class_nodes.key?(m.receiver.name.to_s)
+    return false unless @rewritten && node.name == :bind_call && m.is_a?(Prism::CallNode) && m.name == :instance_method
+
+    mark = m.arguments&.arguments&.first
+    mark.is_a?(Prism::LocalVariableWriteNode) && mark.name == :"#{SourceRewrite::PREFIX}own"
   end
 
   def owned_call(node)
-    k, f = node.receiver.receiver.name.to_s, node.receiver.arguments.arguments[0].unescaped
+    k, f = node.receiver.receiver.name.to_s, node.receiver.arguments.arguments[0].value.unescaped
     raise Unsupported, "bind_call with a block (#{loc(node)})" if node.block
     raise Unsupported, "bind_call of a method that uses the block (#{loc(node)})" if super_uses_block?(k, f)
 
@@ -78,17 +81,25 @@ module SpinelAst
       names = ps.map { _1[:name] }
       { t: "send_block", recv: r, name:, args: xs, params: names, locals: names + (body ? %w[__bp_x __bp_y] : []), body: body ? body[*ps] : { t: "send", recv: k, name: "call", args: ps } }
     end
-    # `3.times.map(&f)`・`xs.each_slice(2).map(&f)`: 値を1つ渡すと決まっている Enumerator
+    any = ->(e, cs) { cs.map { is_a[e, _1] }.reduce { |a, b| { t: "or", lhs: a, rhs: b } } }
+    plain = any[r, PASS_CLASSES + (PASS_ITEM.include?(name) ? %w[Hash] : [])]
+    # `3.times.map(&f)`・`xs.each_slice(2).map(&f)`: 組み込みのコレクションから作った、値を1つ渡すと決まっている Enumerator。
+    # もとの受け手が Enumerator なら、渡す値の数が文面から決まらない（`xs.each_with_index.each`）
     from = node.receiver
-    one = from.is_a?(Prism::CallNode) && from.block.nil? && (PASS_ONE - %w[each_pair]).include?(from.name.to_s) && !PASS_TWO.include?(name)
-    plain = (PASS_CLASSES + (PASS_ITEM.include?(name) ? %w[Hash] : []) + (one ? %w[Enumerator] : [])).map { is_a[r, _1] }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
+    source = nil
+    if from.is_a?(Prism::CallNode) && from.block.nil? && (PASS_ONE - %w[each_pair]).include?(from.name.to_s) && !PASS_TWO.include?(name) && recv[:t] == "send" && recv[:recv]
+      s = var["s"]
+      source = [s, recv[:recv]]
+      recv = recv.merge(recv: s)
+      plain = { t: "or", lhs: plain, rhs: { t: "and", lhs: is_a[r, "Enumerator"], rhs: any[s, PASS_CLASSES] } }
+    end
     hash = { t: "and", lhs: is_a[r, "Hash"], rhs: { t: "not", arg: { t: "send", recv: k, name: "lambda?", args: [] } } }
     n = PASS_TWO.include?(name) ? 2 : 1
     rest = { t: "send_proc", recv: r, name:, args: xs, block: k }
     other = pass_other(name, r, k, xs, plain, call, rest)
     body = { t: "if", cond: { t: "not", arg: is_a[k, "Proc"] }, then: other,
              else: { t: "if", cond: plain, then: call[n], else: { t: "if", cond: hash, then: call[PASS_PAIR.include?(name) ? 2 : n], else: rest } } }
-    [[r, recv], *xs.zip(args), [k, pe]].reverse.reduce(body) do |acc, (v, e)|
+    [source, [r, recv], *xs.zip(args), [k, pe]].compact.reverse.reduce(body) do |acc, (v, e)|
       { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc }
     end
   end

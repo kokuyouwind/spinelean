@@ -35,6 +35,7 @@ check-diff: builtin-keyword-check
 check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
+check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
 check-diff: float-more-check
@@ -486,6 +487,11 @@ builtin-keyword-check:
 .PHONY: proc-check
 proc-check:
 	$(CRUBY) harness/proc_check.rb
+
+# 変換と deconstruct_keys を補う書き換え（harness/source_rewrite_fill.rb）のランダムな差分テスト（書き換えの前後を CRuby で動かす。固定シードの軽い版）
+.PHONY: fill-check
+fill-check:
+	$(CRUBY) harness/fill_check.rb
 
 # `Enumerator.new { |y| … }` と `to_enum(:m)` の書き換え（harness/source_rewrite_generators.rb・source_rewrite_enum_for.rb）のランダムな差分テスト（CRuby と意味論。固定シードの軽い版）
 .PHONY: generator-check

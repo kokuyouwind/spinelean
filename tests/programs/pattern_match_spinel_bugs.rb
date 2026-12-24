@@ -67,3 +67,10 @@ class AnonKeys
   end
 end
 p((AnonKeys.new in {a: 1, **}))
+
+# `**rest` は、元の Hash の既定値を引きつぐ（Spinel は引きつがない）
+with_default = Hash.new(5)
+with_default[:k] = 1
+case with_default
+in {k: 1, **others} then p others, others[:none], with_default
+end
