@@ -132,4 +132,62 @@ module CoreReopenProgram
       "class Object\n  def outer = [own]\n  def shout = upcase()\n  def unused(k) = Class.new(k) { }\nend"
     end
   end
+
+  # 組み込みの initialize を置き換える `prepend M` と def（harness/source_rewrite_core_init.rb）
+  class Initializers
+    PARAMETERS = {
+      "Array" => ["", "n", "n = 2", "n = (p :n; 2), f = :v", "n, f", "*a", "*a, **kw", "n = 2, k: (p :k; 1)", "*a, k: 1", "*", "*a, &b", "n = 3, &b", "a, b, c"],
+      "Hash" => ["", "d", "d = (p :d; 3)", "d = 3, capacity: 1", "**kw", "d = nil, **kw", "*a", "*a, **kw", "*a, &b", "capacity: (p :c; 2)", "*"],
+      "String" => ["", "s", "s = +\"ab\"", "s = \"x\", encoding: \"UTF-8\"", "*a", "*a, **kw", "s = (p :s; \"q\"), **kw", "*"],
+      "Range" => ["a, b", "a = 1, b = (p :b; a + 2)", "a, b = 5", "a, b, e = true"]
+    }.freeze
+    CALLS = {
+      "Array" => ["", "2", "2, 0", "[4, 5]", "(p :arg; 1)", "1, 2, 3", "2, k: 1", "k: 1", "**h", "2, **h", "*l", "*l, 7", "-1", "2, &f"],
+      "Hash" => ["", "5", "(p :arg; 5)", "capacity: 2", "5, capacity: (p :cap; 2)", "foo: 1", "5, foo: 1, bar: 2", "**h", "5, **h", "capacity: 1, **h", "1, 2", "*l", "&g"],
+      "String" => ["", "\"ab\"", "+\"cd\"", "\"ab\", encoding: \"BINARY\"", "capacity: 10", "\"a\", \"b\"", "foo: 1", "\"z\", **h"],
+      "Range" => ["1, 4", "1", "", "2, 6, true", "3, (p :arg; 4)"]
+    }.freeze
+    BODIES = ["super", "super", "super", "super", "p :before; super; p :after", "nil", "x = super; p :done", "p block_given?; super", "super()", "super if $on"].freeze
+
+    def initialize(rng) = @rng = rng
+
+    def source
+      @modules = 0
+      k = CALLS.keys.sample(random: @rng)
+      parts = ["$on = true", "h = #{["{}", "{ capacity: 3 }", "{ zed: 1 }", "{ encoding: \"BINARY\" }"].sample(random: @rng)}", "l = #{["[]", "[2]", "[2, 0]"].sample(random: @rng)}", "f = proc { |i| i + 1 }", "g = proc { |hh, x| x }"]
+      parts << "def made(h, l) = #{shown(k, no_blocks(k))}" if (made = chance(0.5))
+      parts << use(k) if chance(0.4)
+      @rng.rand(1..3).times do
+        parts << change(k)
+        @rng.rand(1..2).times { parts << use(k) }
+        parts << tried("made(h, l)") if made
+      end
+      "#{parts.join("\n")}\n"
+    end
+
+    private
+
+    def chance(x) = @rng.rand < x
+    def pick(xs) = xs.sample(random: @rng)
+    def no_blocks(k) = pick(CALLS[k].grep_v(/&/))
+    def shown(k, args) = "(x = #{k}.new#{"(#{args})" unless args.empty?}; [x, x.class, #{k == "Hash" ? "x[:none]" : k == "String" ? "x.encoding.to_s" : "x.size"}])"
+    def tried(e) = "begin\n  p(#{e})\nrescue ArgumentError, TypeError => e\n  p e.class, e.message\nend"
+    def use(k) = tried(shown(k, pick(CALLS[k])))
+
+    def initializer(k)
+      ps = pick(PARAMETERS[k])
+      body = pick(BODIES)
+      body = "super(#{pick(["2", "2, 0", "[7]"])})" if k == "Array" && chance(0.15)
+      body = "p :own" if ps == "*"
+      body = "super" if k == "Range"
+      "def initialize#{"(#{ps})" unless ps.empty?}\n    #{body}\n  end"
+    end
+
+    def change(k)
+      return "class #{k}\n  #{initializer(k).gsub(/x = super; |\bsuper\b(?!\().*/, "p :own")}\nend" if k != "Range" && chance(0.25)
+
+      m = "M#{@modules += 1}"
+      "module #{m}\n  #{initializer(k)}\nend\n#{pick(["#{k}.prepend(#{m})", "class #{k}\n  prepend #{m}\nend"])}"
+    end
+  end
 end
