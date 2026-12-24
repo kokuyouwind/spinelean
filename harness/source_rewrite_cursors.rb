@@ -21,7 +21,7 @@ module SourceRewrite
               each_entry take_while drop_while to_enum enum_for lazy dup clone chunk_while slice_when cycle map! select! reject!].freeze
 
     # 本体に rescue・ensure があるときの each。ブロックの例外は本体の `y << v` のところで起こり、break は本体の ensure を動かす
-    GUARDED = "begin; while f.alive?; err = nil; begin; v = %<turn>s; rescue Exception => e; err = e; end; got = err ? f.raise(err) : f.resume(v); end; ensure; $#{PREFIX}many = nil; f.kill if f.alive?; end; "
+    GUARDED = "begin; while %<left>s; err = nil; begin; v = %<turn>s; rescue Exception => e; err = e; end; got = err ? %<fail>s : %<go>s; end; ensure; $#{PREFIX}many = nil; %<stop>s if %<left>s; end; "
 
     private
 
@@ -32,8 +32,9 @@ module SourceRewrite
       return if all.empty? || code.gsub(/\.(?:size|feed|next_values|peek_values)\b/n, "").match?(REFLECT) || @src.include?("BasicObject") || reopened? || passes_to_each?
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[to_enum yield].include?(n.name) }
 
+      derive
       # 1つでも残るなら、全部をこの形にする（書き換えた後の文面では、GeneratorPass の判断が変わる）
-      return if (all - simple_ones(all)).empty? && @nodes.none? { |n| raw_walk?(n) && rest_block?(n.block) }
+      return if @derived.empty? && (all - simple_ones(all)).empty? && @nodes.none? { |n| raw_walk?(n) && rest_block?(n.block) }
 
       @stepped = @nodes.any? { |n| names?(n, STEPS.keys) }
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && ((@stepped && SAME.include?(n.unescaped.to_sym)) || n.unescaped == "size") }
@@ -43,7 +44,7 @@ module SourceRewrite
       if @stepped
         steps
         results
-        @nodes.each { |n| around(n.receiver, "unstepped") if copies?(n) }
+        @nodes.each { |n| around(n.receiver, "unstepped") if copies?(n) && !@derived.key?(n) }
       end
       zips
       sizes
@@ -61,6 +62,88 @@ module SourceRewrite
       raise GiveUp unless ps.is_a?(Prism::BlockParametersNode) && ps.locals.empty? && ps.parameters&.compact_child_nodes&.size == 1 && ps.parameters.requireds[0].is_a?(Prism::RequiredParameterNode)
 
       true
+    end
+
+    # Enumerator から作る Enumerator。意味論の Enumerator は続きから1つずつ進めないので、next や size を呼ぶものは、もとの続きを進めながら
+    # まとめるオブジェクト（SOURCES）を持つ BODY に置き換える
+    DERIVED = { with_index: 0..1, each_with_index: 0..0, each_slice: 1..1, each_cons: 1..1, cycle: 0..1 }.freeze
+    # feed を呼ぶファイルでは、配列と文字列から作るものも
+    FED = { each_byte: 0..0, each_char: 0..0 }.freeze
+
+    # 値がすぐ next などに渡るとわかるものだけを選ぶ。残りは意味論の Enumerator のままで、next を呼んだところで対象外で止まる
+    def derive
+      @derived = {}.compare_by_identity
+      kinds = @nodes.any? { |n| names?(n, [:feed]) } ? DERIVED.merge(FED) : DERIVED
+      return if kinds.each_key.any? { |k| defined_here?(k) }
+
+      starts = @nodes.flat_map do |n|
+        next [] unless n.is_a?(Prism::CallNode) && n.receiver && (STEPS.merge(size: 0)[n.name] == arguments(n).size || (raw_walk?(n) && rest_block?(n.block)))
+        next [n.receiver] unless n.receiver.is_a?(Prism::LocalVariableReadNode)
+
+        n.block ? [] : bindings(n.receiver).to_a.filter_map { |w| w.value if w.is_a?(Prism::LocalVariableWriteNode) }
+      end
+      while (n = starts.pop)
+        next unless n.is_a?(Prism::CallNode) && kinds[n.name]&.cover?(arguments(n).size) && n.receiver && n.block.nil? && !n.safe_navigation?
+        next if @derived.key?(n) || arguments(n).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+
+        @derived[n] = true
+        starts << n.receiver
+      end
+      # with_index は2つの値を渡す
+      @many = true if @derived.each_key.any? { |n| n.name.end_with?("with_index") }
+      @derived.each_key { |n| @edits[n] = -> { "#{PREFIX}enum_#{n.name}(".b + [n.receiver, *arguments(n)].map { |x| text(x) }.join(", ".b) + ")".b } }
+    end
+
+    # もとの続き f から値を取り出す、続きから進むもの。Fiber と同じように、alive? の間は渡す値の配列を、終わったら回したメソッドの値を返す
+    def sources
+      stop = "#{PREFIX}out_of_model"
+      failed = ->(on) { @guarded ? "def #{PREFIX}fail(e); #{on}; end; " : "" }
+      made = ->(name, body) { "class Enumerator#{PREFIX}#{name}; def __sr_library = nil; def #{PREFIX}left? = !@over; #{body}end; " }
+      kill = @guarded ? "def #{PREFIX}stop; @over = true; #{PREFIX}enum_stop(@f) if #{PREFIX}enum_left(@f); nil; end; " : ""
+      packed = "got.size > 1 ? got : got[0]"
+      again = failed.("take(#{PREFIX}enum_fail(@f, e))")
+      out = +""
+      out << "def #{PREFIX}enum_go(f, v) = f.is_a?(Fiber) ? f.resume(v) : f.#{PREFIX}go(v); def #{PREFIX}enum_left(f) = f.is_a?(Fiber) ? f.alive? : f.#{PREFIX}left?; "
+      out << "def #{PREFIX}enum_fail(f, e) = f.is_a?(Fiber) ? f.raise(e) : f.#{PREFIX}fail(e); " if @guarded
+      out << "def #{PREFIX}enum_stop(f) = f.is_a?(Fiber) ? f.kill : f.#{PREFIX}stop; " if @guarded
+      out << made.("Index", "def initialize(f, i); @f = f; @i = i; @over = false; end; def #{PREFIX}go(v) = take(#{PREFIX}enum_go(@f, v)); #{kill}#{again}" \
+                            "def take(got); unless #{PREFIX}enum_left(@f); @over = true; return got; end; i = @i; @i = i + 1; [#{packed}, i]; end; ")
+      # each_slice は、渡し終えてから次の配列に替える。ブロックが例外を起こしたときは、同じ配列に足し続ける
+      out << made.("Slice", "def initialize(f, n, e); @f = f; @n = n; @e = e; @buf = []; @over = false; end; #{kill}" \
+                            "def #{PREFIX}go(v); @buf = [] if @buf.size == @n; unless #{PREFIX}enum_left(@f); @over = true; return @e; end; take(#{PREFIX}enum_go(@f, v)); end; " \
+                            "#{failed.("raise(e) unless #{PREFIX}enum_left(@f); take(#{PREFIX}enum_fail(@f, e))")}" \
+                            "def take(got); while #{PREFIX}enum_left(@f); @buf.push(#{packed}); return [@buf] if @buf.size == @n; got = #{PREFIX}enum_go(@f, nil); end; " \
+                            "if @buf.empty?; @over = true; return @e; end; b = @buf; @buf = []; [b]; end; ")
+      out << made.("Cons", "def initialize(f, n, e); @f = f; @n = n; @e = e; @buf = []; @over = false; end; #{kill}def #{PREFIX}go(v) = take(#{PREFIX}enum_go(@f, v)); #{again}" \
+                           "def take(got); while #{PREFIX}enum_left(@f); @buf.shift if @buf.size == @n; @buf.push(#{packed}); return [@buf.dup] if @buf.size == @n; got = #{PREFIX}enum_go(@f, nil); end; @over = true; @e; end; ")
+      out << made.("Cycle", "def initialize(f, n); @f = f; @n = n; @i = nil; @kept = []; @over = false; end; #{kill}" \
+                            "def #{PREFIX}go(v); if @n && @n <= 0; @over = true; return nil; end; @i.nil? ? take(#{PREFIX}enum_go(@f, nil)) : again; end; #{failed.("raise(e) unless @i.nil?; take(#{PREFIX}enum_fail(@f, e))")}" \
+                            "def take(got); if #{PREFIX}enum_left(@f); got = [got] if got.size > 1; @kept.push(got); return got; end; @i = 0; again; end; " \
+                            "def again; if @i == 0; @n = @n - 1 if @n; if @kept.empty? || @n == 0; @over = true; return nil; end; end; got = @kept[@i]; @i = (@i + 1) % @kept.size; got; end; ")
+      out << made.("List", "def initialize(xs, e); @xs = xs; @e = e; @i = 0; @over = false; end; #{failed.("raise(e)")}#{"def #{PREFIX}stop = @over = true; " if @guarded}" \
+                           "def #{PREFIX}go(v); #{stop}(\"a String changed while an Enumerator walks its bytes\") if @xs.is_a?(String) && @xs != @e; " \
+                           "if @i >= (@xs.is_a?(String) ? @xs.bytesize : @xs.size); @over = true; return @e; end; i = @i; @i = i + 1; [@xs.is_a?(String) ? @xs.getbyte(i) : @xs[i]]; end; ")
+      fed = @nodes.any? { |n| names?(n, [:feed]) }
+      # e の続きを作る Proc。BODY の Enumerator（と、feed を呼ぶファイルの配列）でなければ nil
+      out << "def #{PREFIX}enum_source(e); #{"return -> { Enumerator#{PREFIX}List.new(e, e) } if e.is_a?(Array); " if fed}b = #{PREFIX}enum_body(e); b.nil? ? nil : b.#{PREFIX}source; end; "
+      odd = "#{stop}(\"the size of an Enumerator made from an Enumerator\")"
+      { with_index: ["i = nil", "Index.new(c.call, i.nil? ? 0 : i)", "i.nil? || i.is_a?(Integer)", "(i)"], each_with_index: ["", "Index.new(c.call, 0)", nil, ""],
+        each_slice: ["n", "Slice.new(c.call, n, e)", "n.is_a?(Integer)", "(n)"], each_cons: ["n", "Cons.new(c.call, n, e)", "n.is_a?(Integer)", "(n)"],
+        cycle: ["n = nil", "Cycle.new(c.call, n)", "n.nil? || n.is_a?(Integer)", "(n)"] }.each do |name, (param, made_by, ok, pass)|
+        next unless @derived.each_key.any? { |n| n.name == name }
+
+        # もとの size がなければ nil。あるときの each_slice などの size は写さない
+        size = "from.nil? ? d.size : #{name.end_with?("with_index") ? "from.#{PREFIX}size" : "(from.#{PREFIX}size.nil? ? nil : #{odd})"}"
+        native = name == :cycle ? "(n.nil? ? e.cycle : e.cycle(n))" : name == :with_index ? "(i.nil? ? e.with_index : e.with_index(i))" : "e.#{name}#{pass}"
+        out << "def #{PREFIX}enum_#{name}(e#{", #{param}" unless param.empty?}); d = #{native}; #{"return d unless #{ok}; " if ok}c = #{PREFIX}enum_source(e); return d if c.nil?; from = #{PREFIX}enum_body(e); " \
+               "#{BODY}.new(-> { Enumerator#{PREFIX}#{made_by} }, -> { #{size} }, from).to_enum(:each); end; "
+      end
+      { each_byte: "e.dup, e", each_char: "e.chars, e" }.each do |name, xs|
+        next unless @derived.each_key.any? { |n| n.name == name }
+
+        out << "def #{PREFIX}enum_#{name}(e); return e.#{name} unless e.is_a?(String); #{BODY}.new(-> { Enumerator#{PREFIX}List.new(#{xs}) }, -> { #{odd} }).to_enum(:each); end; "
+      end
+      out
     end
 
     # GeneratorPass がそのまま書き換えられるもの
@@ -243,7 +326,7 @@ module SourceRewrite
         slices.each { |n| around(n.receiver, "unsized") }
       end
       @nodes.each do |n|
-        next unless n.is_a?(Prism::CallNode) && n.name == :size && n.receiver && n.arguments.nil? && !single_values?(n.receiver)
+        next unless n.is_a?(Prism::CallNode) && n.name == :size && n.receiver && n.arguments.nil? && (@derived.key?(n.receiver) || !single_values?(n.receiver))
         raise GiveUp if n.safe_navigation?
 
         @sized = true
@@ -275,6 +358,13 @@ module SourceRewrite
       end
     end
 
+    # next_values は、渡した値の配列のまま返す（enum_next_values）。`o.each_slice(2).lazy` の o は、いつも1つずつ渡す
+    def unpacked?
+      seen = code.gsub(/\.(?:next|peek)_values\b/n, "")
+      seen = seen.gsub(/\.lazy\b/n, "") if @nodes.all? { |n| !n.is_a?(Prism::CallNode) || n.name != :lazy || (n.receiver && single_values?(n.receiver)) }
+      seen.match?(self.class::UNPACKED)
+    end
+
     # `y.yield(1, 2)` の2つの値は、多くのメソッドでは配列1つにまとまる。まとめないメソッド（RAW）は、ブロックの初めで元の数に戻す。
     # 意味論の Enumerator は1つずつしか渡せないので、`each` がまとめた配列を $__sr_many に覚えておき、同じ配列が来たら戻す
     def spread
@@ -282,7 +372,7 @@ module SourceRewrite
       return if packs_same?
 
       # 戻せない形なら、2つ以上の値を渡したときに対象外で止める
-      @spread = !code.match?(self.class::UNPACKED) && @nodes.none? { |n| n.is_a?(Prism::LambdaNode) && descendants(n).any? { |x| raw_walk?(x) } }
+      @spread = !unpacked? && @nodes.none? { |n| n.is_a?(Prism::LambdaNode) && descendants(n).any? { |x| raw_walk?(x) } }
       heads = @nodes.select { |n| raw_walk?(n) }.to_h { |n| [n.block, head_of(n.block)] }.compare_by_identity
       return @spread = false if !@spread || heads.any? { |_, h| h.nil? }
 
@@ -298,12 +388,19 @@ module SourceRewrite
       end
     end
 
+    # 続き f を動かす文面。Fiber のほかに SOURCES もありうるときは、どちらかを見て呼び分ける
+    def fiber(what, arg = nil)
+      return "#{PREFIX}enum_#{what}(f#{", #{arg}" if arg})" if @derived.any?
+
+      { "go" => arg == "nil" ? "f.resume" : "f.resume(#{arg})", "left" => "f.alive?", "stop" => "f.kill", "fail" => "f.raise(#{arg})" }[what]
+    end
+
     def walk
       turn = "yield(#{PREFIX}give(got))"
       turn = "(before = $#{PREFIX}answered; $#{PREFIX}answered = false; v = #{turn}; known = $#{PREFIX}answered; $#{PREFIX}answered = before; $#{PREFIX}known = known; v)" if @answers
-      return format(GUARDED, turn: turn) if @guarded
+      return format(GUARDED, turn: turn, fail: fiber("fail", "err"), go: fiber("go", "v"), left: fiber("left"), stop: fiber("stop")) if @guarded
 
-      turn = "while f.alive?; got = f.resume(#{turn}); end; "
+      turn = "while #{fiber("left")}; got = #{fiber("go", turn)}; end; "
       @spread ? "begin; #{turn}ensure; $#{PREFIX}many = nil; end; " : turn
     end
 
@@ -369,17 +466,18 @@ module SourceRewrite
 
     def definitions
       stop = ->(why) { "#{PREFIX}out_of_model(\"#{why}\")" }
-      asked = @stepped || @zipped || @singled || @sized || @sliced
+      asked = @derived.any? || @stepped || @zipped || @singled || @sized || @sliced
       ask = asked ? "if $#{PREFIX}asking; yield(self); return nil; end; " : ""
       out = +"class #{HANDLE}; def __sr_library = nil; def inspect = #{stop["an Enumerator::Yielder shown as a String"]}; end; "
-      out << "class #{BODY}; def __sr_library = nil; def initialize(c, size); @c = c; @size = size; @over = false; end; " \
-             "def each; #{ask}f = @c.call; got = f.resume; #{walk}got; end; "
-      out << "def #{PREFIX}size = @size.is_a?(Proc) ? @size.call : @size; " if @sized || @sliced
+      out << "class #{BODY}; def __sr_library = nil; def initialize(c, size#{", from = nil" if @derived.any?}); @c = c; @size = size; @over = false; #{"@from = from; " if @derived.any?}end; " \
+             "def each; #{ask}f = @c.call; got = #{fiber("go", "nil")}; #{walk}got; end; "
+      out << "def #{PREFIX}size = @size.is_a?(Proc) ? @size.call : @size; " if @sized || @sliced || @derived.any?
+      out << "def #{PREFIX}source = @c; " if @derived.any?
       if @stepped
         out << "def #{PREFIX}step(keep); if @held.nil?; finish if @over; " \
-               "f = @cursor || @c.call; #{"$#{PREFIX}known = true; " if @answers}v = nil; unless @cursor.nil?; v = @fed; @fed = nil; end; @cursor = nil; got = f.resume(v ? v[0] : nil); " \
-               "if f.alive?; @cursor = f; @held = got; else; @over = true; @fed = nil; @last = got; finish; end; end; " \
-               "v = @held; @held = nil unless keep; v; end; def finish; $#{PREFIX}ended = [@last]; raise(StopIteration, \"iteration reached an end\"); end; def #{PREFIX}feed(v); raise(TypeError, \"feed value already set\") if @fed; @fed = [v]; nil; end; def #{PREFIX}rewind; @over = false; @fed = nil; @held = nil; @cursor = nil; end; "
+               "f = @cursor || @c.call; #{"$#{PREFIX}known = true; " if @answers}v = nil; unless @cursor.nil?; v = @fed; @fed = nil; end; @cursor = nil; got = #{fiber("go", "v ? v[0] : nil")}; " \
+               "if #{fiber("left")}; @cursor = f; @held = got; else; @over = true; @fed = nil; @last = got; finish; end; end; " \
+               "v = @held; @held = nil unless keep; v; end; def finish; $#{PREFIX}ended = [@last]; raise(StopIteration, \"iteration reached an end\"); end; def #{PREFIX}feed(v); raise(TypeError, \"feed value already set\") if @fed; @fed = [v]; nil; end; def #{PREFIX}rewind; #{"@from.#{PREFIX}rewind if @from; " if @derived.any?}@over = false; @fed = nil; @held = nil; @cursor = nil; end; "
       end
       out << "end; " << give_definitions
       out << "def #{PREFIX}classed(x) = x.is_a?(#{HANDLE}) ? #{stop["the class Enumerator::Yielder"]} : x; def #{PREFIX}show_class(x) = x.is_a?(#{HANDLE}) ? puts(\"Enumerator::Yielder\") : p(x.class); " if @handled
@@ -399,16 +497,18 @@ module SourceRewrite
       end
       out << "def #{PREFIX}enum_size(e); return e.size unless e.is_a?(Enumerator); b = #{PREFIX}enum_body(e); b.nil? ? e.size : b.#{PREFIX}size; end; " if @sized
       out << "def #{PREFIX}unsized(e); return e unless e.is_a?(Enumerator); b = #{PREFIX}enum_body(e); #{stop["each_slice of an Enumerator with a size"]} unless b.nil? || b.#{PREFIX}size.nil?; e; end; " if @sliced
+      out << sources if @derived.any?
       return out unless @stepped
 
       out << "def #{PREFIX}unstepped(e) = e.is_a?(Enumerator) && !#{PREFIX}enum_body(e).nil? ? #{stop["an Enumerator made from an Enumerator without a block"]} : e; "
       out << "def #{PREFIX}enum_feed(e, v); b = #{PREFIX}enum_body(e); #{stop["Enumerator#feed"]} if b.nil?; b.#{PREFIX}feed(v); end; " if @nodes.any? { |n| names?(n, [:feed]) }
       out << "$#{PREFIX}ended = nil; def #{PREFIX}enum_ended = $#{PREFIX}ended.nil? ? #{stop["the result of an Enumerator that is not known"]} : $#{PREFIX}ended; "
+      # peek の値を書き換えても、次の next の値は変わらない
       { next: false, peek: true }.each do |name, keep|
-        out << "def #{PREFIX}enum_#{name}(e); b = #{PREFIX}enum_body(e); if b.nil?; $#{PREFIX}ended = nil; return e.#{name}; end; got = b.#{PREFIX}step(#{keep}); got.size > 1 ? got : got[0]; end; "
+        out << "def #{PREFIX}enum_#{name}(e); b = #{PREFIX}enum_body(e); if b.nil?; $#{PREFIX}ended = nil; return e.#{name}; end; got = b.#{PREFIX}step(#{keep}); got.size > 1 ? got#{".dup" if keep} : got[0]; end; "
         next if @nodes.none? { |n| names?(n, [:"#{name}_values"]) }
 
-        out << "def #{PREFIX}enum_#{name}_values(e); b = #{PREFIX}enum_body(e); #{stop["#{name}_values of an Enumerator"]} if b.nil?; b.#{PREFIX}step(#{keep}); end; "
+        out << "def #{PREFIX}enum_#{name}_values(e); b = #{PREFIX}enum_body(e); #{stop["#{name}_values of an Enumerator"]} if b.nil?; b.#{PREFIX}step(#{keep})#{".dup" if keep}; end; "
       end
       out << "def #{PREFIX}enum_rewind(e); b = #{PREFIX}enum_body(e); return e.rewind if b.nil?; b.#{PREFIX}rewind; e; end; "
       out

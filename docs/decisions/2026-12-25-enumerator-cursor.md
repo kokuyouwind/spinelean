@@ -28,7 +28,7 @@ Proc の中から渡す形は読めない。Fiber なら、`yield` は `each` �
 
 ## 対象外で止めるもの
 
-- `e.with_index`・`e.each_slice(2)`・`e.lazy` など、`Enumerator.new` から作った Enumerator の `next`
+- `e.lazy` など、`Enumerator.new` から作った Enumerator の `next`。`e.with_index`・`e.each_slice(2)` などは別に読めるようにした（[2026-12-25-enumerator-derived.md](2026-12-25-enumerator-derived.md)）
 - `y.yield` の値を使う本体を、`to_a` など、ブロックの値を CRuby の中で決めるメソッドで回すこと
 - `y << v` の値（`Enumerator::Yielder`）の表示と、クラスを見ること。`p e.each { … }.class` だけは読む
 - 3つ以上の値（か0個）を渡された `&:f`、もとの数がわからない受け手の `{ |*r| … }`

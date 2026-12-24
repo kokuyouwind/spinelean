@@ -68,7 +68,19 @@ class CursorProgram
   def tried(call) = "begin; p(#{call}); rescue Halt, TypeError => err; puts err.class, err.message; end"
   def step = "begin; p e.#{pick(STEPS)}; rescue StopIteration => stop; p #{pick([":stop", "stop.message", "stop.result"])}; rescue Halt, TypeError => err; puts err.message; end"
 
+  # e から作った Enumerator を続きから進める
+  DERIVED = ["with_index", "with_index(3)", "each_with_index", "each_slice(2)", "each_slice(1)", "each_cons(2)", "each_cons(3)", "cycle", "cycle(2)", "cycle(0)"].freeze
+
+  def derived
+    made = Array.new(pick([1, 1, 2])) { pick(DERIVED) }.join(".")
+    source = chance(0.15) ? "xs" : "e"
+    steps = Array.new(@rng.rand(2..5)) { step.sub("p e.", "p d.") }
+    steps << tried("d.#{pick(["first(3)", "first", "take(2)", "with_index.first(2)"])}") if chance(0.3)
+    ["#{"xs = [6, 7, 8]\n" if source == "xs"}d = #{source}.#{made}", *steps, chance(0.3) ? step : nil].compact.join("\n")
+  end
+
   def use
+    return derived if @stepping && chance(0.3)
     return step if @stepping && chance(0.8)
 
     pick([-> { tried("e.#{pick(WALKS)}") }, -> { tried("e.#{pick(WALKS)}") }, -> { tried("e.#{pick(WALKS)}") }, -> { tried("e.#{pick(WALKS)}") }, -> { tried("spread(e)") }, -> { tried("#{pick(["[]", "[1]", "[1, 2, 3]"])}.zip(e)") },
