@@ -35,6 +35,8 @@ Spinel のテストのうち「読めない」理由が1つだけのもの（2,2
 ## 書き換えないもの
 
 - `pack` の `buffer:`、`case` の `===` を持つものを `rescue`・`slice_before`・ブロックつきの `grep` に渡す形
+- 自作の `===` を持つモジュールを `extend` するファイル、`lazy` の `grep`、自作の `dig`・`each_entry`、`Set.new(xs) { … break … }`
+- 自作の `===` を持つファイルで、`$~`・`$1` を読むメソッドの中の、正規表現のパターン
 - `private`・`undef`・`alias` があるファイルの `respond_to?(m, all)`。書き換えの後では、見えなくしたメソッドを区別できない
 - `private_constant`・`const_set`・`constants` があるファイルの `const_get`、継承や include をするクラスの `const_get`
 - モジュールを `extend` するファイルで、モジュールのメソッドの中から自分の `instance_variable_get` を呼ぶ形

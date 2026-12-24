@@ -228,7 +228,7 @@ module SourceRewrite
       if @groups.key?(:<=>)
         # 組み込みの `<=>`。文字列は、文字列でない右辺の `<=>` を呼んで符号を逆にする。配列は要素の `<=>` を前から呼ぶ
         out[:<=>] = "def #{PREFIX}core_turn(c) = c.nil? ? nil : c > 0 ? -1 : c < 0 ? 1 : 0; " \
-                    "def #{PREFIX}core_rows(r, x); i = 0; while i < r.size && i < x.size; c = #{helper(:<=>, 1, nil)}(r[i], x[i]); return c unless c == 0; i += 1; end; r.size <=> x.size; end; " \
+                    "def #{PREFIX}core_rows(r, x); return 0 if r.equal?(x); i = 0; while i < r.size && i < x.size; c = #{helper(:<=>, 1, nil)}(r[i], x[i]); return c unless c.is_a?(Integer) && c == 0; i += 1; end; r.size <=> x.size; end; " \
                     "def #{PREFIX}core_compare(r, x) = r.is_a?(String) ? (x.is_a?(String) ? r <=> x : #{PREFIX}core_turn(#{helper(:<=>, 1, nil)}(x, r))) : " \
                     "r.is_a?(Array) ? (x.is_a?(Array) ? #{PREFIX}core_rows(r, x) : nil) : " \
                     "r.is_a?(Integer) || r.is_a?(Float) ? (x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational) ? r <=> x : nil) : " \

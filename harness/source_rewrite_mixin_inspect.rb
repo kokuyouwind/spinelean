@@ -66,7 +66,7 @@ module SourceRewrite
     # 自分の inspect を持つクラス（開き直したものも見る）
     def own?(c)
       @nodes.any? do |d|
-        d.is_a?(Prism::DefNode) && d.name == :inspect && enclosing(d, Prism::ClassNode, Prism::ModuleNode).then { |k| k.is_a?(Prism::ClassNode) && k.name == c.name }
+        d.is_a?(Prism::DefNode) && d.name == :inspect && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).then { |k| k.is_a?(Prism::ClassNode) && k.name == c.name }
       end
     end
   end

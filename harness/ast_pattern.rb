@@ -166,19 +166,24 @@ module SpinelAst
     pm_seq({ t: cell?(name, target.depth) ? "cassign" : "assign", name:, value: v }, pm_true)
   end
 
+  def pm_regexp_scope(node)
+    return unless @re_scope && PM_NON_REGEXP_VALUES.none? { |c| node.is_a?(c) }
+
+    raise Unsupported, "value pattern #{node.class} in a method that reads $~ or $1 (Regexp#=== sets $~) (#{loc(node)})"
+  end
+
   # 値のパターン: `pat === v`。クラス・モジュールの名前は `v.is_a?(C)`（Module#===）
   def value_pat(node, v, ctx)
     cls = pm_class_name(node)
     own = pm_own_case_eq(node, cls, v)
+    pm_regexp_scope(node) if own && cls.nil?
     return pm_check(ctx, own, cls ? "#{cls} === " : pm_inspect(pm_value(node)), *(" === " unless cls), pm_inspect(v), " does not return true") if own
 
     return pm_check(ctx, { t: "is_a", recv: v, class: cls }, "#{cls} === ", pm_inspect(v), " does not return true") if cls
 
     # `$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（Regexp#=== が `$~` を書く）を読まない
     # （明示的な `===` の re_setter_check と同じ。リテラルの数・文字列・Symbol・nil・true・false・Range は Regexp でない）
-    if @re_scope && PM_NON_REGEXP_VALUES.none? { |c| node.is_a?(c) }
-      raise Unsupported, "value pattern #{node.class} in a method that reads $~ or $1 (Regexp#=== sets $~) (#{loc(node)})"
-    end
+    pm_regexp_scope(node)
 
     pe = pm_value(node)
     # 式のパターン `^(e)` は1回だけ評価する（理由のメッセージで inspect するために変数に入れる）

@@ -125,7 +125,7 @@ module SourceRewrite
       own = @nodes.grep(Prism::DefNode).map { _1.name.to_s }
       # このファイルが定義したメソッドの名前がリテラルなら、そのままで読める
       folds = @nodes.select { |n| fold?(n) && !((a = n.arguments.arguments.last).is_a?(Prism::SymbolNode) && own.include?(a.unescaped)) }
-      return if folds.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|undef|undef_method|remove_method|to_str)\b/n) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && (n.name == :inject || n.name == :reduce) }
+      return if folds.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|undef|undef_method|remove_method|to_str)\b/n) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inject reduce each_entry].include?(n.name) }
 
       # リテラルで書いた、ほかのメソッドの名前
       names = folds.filter_map { |n| (a = n.arguments.arguments.last).is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A[a-z_]\w*[?!]?\z/) ? a.unescaped : nil }
@@ -257,7 +257,7 @@ module SourceRewrite
 
     # 受け手が、このファイルのクラスのオブジェクトでなければ対象外にする（組み込みの値も、インスタンス変数を持てる）
     def access(n)
-      args = n.arguments.arguments.each_with_index.map { |a, i| i.zero? && a.is_a?(Prism::SymbolNode) ? "\"#{a.unescaped}\"" : text(a) }.join(", ")
+      args = n.arguments.arguments.each_with_index.map { |a, i| i.zero? && a.is_a?(Prism::SymbolNode) ? a.unescaped.inspect : text(a) }.join(", ")
       return "self.#{PREFIX}#{n.name}(#{args})" if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
 
       "#{PREFIX}holder(#{text(n.receiver)}).#{PREFIX}#{n.name}(#{args})"

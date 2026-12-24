@@ -424,6 +424,15 @@ module SourceRewrite
       t
     end
 
+    # くり返しの受け手。リテラルの配列も、くり返しの間と終わりの値で同じものを使う
+    def held(n)
+      return value(n) if [n, *descendants(n)].none? { |x| [Prism::ArrayNode, Prism::HashNode, Prism::StringNode, Prism::InterpolatedStringNode].any? { x.is_a?(_1) } }
+
+      t = var
+      step(n, t)
+      t
+    end
+
     def yielded(n, dest)
       as = arguments(n)
       raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
@@ -469,7 +478,7 @@ module SourceRewrite
     end
 
     def repeat(n, dest)
-      raise GiveUp if n.begin_modifier?
+      raise GiveUp if n.begin_modifier? || [n.predicate, *descendants(n.predicate)].any? { |x| x.is_a?(Prism::BreakNode) || x.is_a?(Prism::NextNode) }
 
       top, inside, done, after = label, label, label, label
       go(top)
@@ -509,7 +518,7 @@ module SourceRewrite
     def iterate(n, dest)
       b = n.block
       top, inside, again, done, after = label, label, label, label, label
-      recv = n.receiver && value(n.receiver)
+      recv = n.receiver && held(n.receiver)
       limit = value(arguments(n)[0]) if arguments(n).any?
       i, size, stop = var, var, var
       list = %i[each each_with_index].include?(n.name)
@@ -530,8 +539,8 @@ module SourceRewrite
         t = var
         emit("#{t} = [#{item}#{", #{i}" if n.name == :each_with_index}]")
         bind(b, t)
-      elsif n.name != :loop
-        emit("#{t = var} = [#{i}]")
+      elsif n.name != :loop || b.parameters
+        emit("#{t = var} = [#{i unless n.name == :loop}]")
         bind(b, t)
       end
       within(Jump.new(b, after, again, dest)) { body(b.body, nil) }
