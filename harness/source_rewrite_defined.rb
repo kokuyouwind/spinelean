@@ -37,7 +37,7 @@ module SourceRewrite
 
     def plan
       asks = @nodes.grep(Prism::DefinedNode).reject { |d| d.value.is_a?(Prism::InstanceVariableReadNode) && enclosing(d, Prism::DefNode) }
-      constants = @nodes.select { |n| constant_question?(n) }
+      constants = method_names.include?(:const_defined?) ? [] : @nodes.select { |n| constant_question?(n) }
       return if asks.empty? && constants.empty? || code.match?(OPEN) || open_definitions? || @nodes.any?(Prism::PreExecutionNode) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[require require_relative].include?(n.name) && n.arguments }
 
       @values = {}.compare_by_identity
@@ -152,6 +152,7 @@ module SourceRewrite
     def yields(n)
       d = enclosing(n, *LATER.take(1), *SPACES)
       return nil unless d.is_a?(Prism::DefNode)
+      raise Unknown if method_names.include?(:block_given?)
 
       "block_given? ? #{str("yield")} : nil"
     end
@@ -169,7 +170,10 @@ module SourceRewrite
     def ivar(n)
       raise Unknown if enclosing(n, Prism::DefNode, *SPACES, Prism::BlockNode, Prism::LambdaNode)
 
-      written(@nodes.select { |x| x.class.name.match?(/::InstanceVariable\w*(?:Write|Target)/) && x.name == n.name }, n).then { known(_1, "instance-variable") }
+      # クラスの本体に直接書いた代入は、クラスの @x
+      writes = @nodes.select { |x| x.class.name.match?(/::InstanceVariable\w*(?:Write|Target)/) && x.name == n.name }
+      writes.reject! { |x| (SPACES + [Prism::SingletonClassNode]).include?(enclosing(x, *LATER, *SPACES, Prism::SingletonClassNode).class) }
+      written(writes, n).then { known(_1, "instance-variable") }
     end
 
     # writes のどれかが、n の前に必ず動いているか。どれも動いていないなら false
@@ -372,10 +376,14 @@ module SourceRewrite
       return finish(cs, class_method(n)) if n.receiver.is_a?(Prism::ConstantReadNode)
 
       # 下で `respond_to?` を呼ぶので、自作の `respond_to?` があるファイルでは読まない（CRuby の `defined?` は、先にメソッドを直に探す）
-      raise Unknown if code.match?(/\bprotected\b|(?:\bdef\s[^\n;(]*?|:["']?|\balias\s+)respond_to\?/n)
+      raise Unknown if code.match?(/\bprotected\b|(?:\bdef\s[^\n;(]*?|[:"']|\balias\s+)respond_to\?/n)
       more, subject = chain(n.receiver)
       return nil if more.nil?
-      return finish(cs + more, str("method")) if %i[! == != equal? __id__ __send__].include?(n.name)
+      if %i[! == != equal? __id__ __send__].include?(n.name)
+        raise Unknown if code.match?(/\bprivate\b/n)
+
+        return finish(cs + more, str("method"))
+      end
 
       finish(cs + more + ["(#{subject}).respond_to?(#{symbol(n.name)})"], str("method"), risky?(n.receiver))
     end

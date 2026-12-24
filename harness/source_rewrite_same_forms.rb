@@ -29,7 +29,7 @@ module SourceRewrite
 
     def block_value(n)
       return unless n.block.is_a?(Prism::BlockArgumentNode) && n.arguments.nil? && (n.name == :proc && n.receiver.nil? || n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Proc)
-      return if method_names.include?(:proc) || defines?(:Proc)
+      return if method_names.intersect?(%i[proc raise]) || defines?(:Proc)
 
       b = n.block.expression
       return unless b.is_a?(Prism::LocalVariableReadNode)
@@ -77,7 +77,8 @@ module SourceRewrite
 
     # 条件の `a..b`。始まってから終わるまで真。覚える変数は、書いたメソッドのもの（ブロックの中からも同じもの）
     def flip_flop(n)
-      return if n.left.nil? || n.right.nil?
+      # 数のリテラルの端は、`$.` と比べる
+      return if n.left.nil? || n.right.nil? || [n.left, n.right].any?(Prism::IntegerNode)
 
       d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
       return if d && (!d.is_a?(Prism::DefNode) || !enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).equal?(d))
@@ -85,7 +86,8 @@ module SourceRewrite
       x = d ? temp : "$#{temp}"
       @edits[n] = lambda do
         a, b = text(n.left), text(n.right)
-        start = n.exclude_end? ? "true" : "!(#{b})"
+        # 終わりの条件が例外を出しても、始まったことは残る
+        start = n.exclude_end? ? "true" : "true; #{x} = !(#{b})"
         "(#{d ? "(#{x} = #{x})" : x} ? (#{x} = !(#{b}); true) : ((#{a}) ? (#{x} = #{start}; true) : false))"
       end
     end

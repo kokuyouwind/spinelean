@@ -3,12 +3,12 @@
 require_relative "source_rewrite_method_table"
 
 module SourceRewrite
-  # `set_trace_func(proc { })`。何もしないブロックなので、消しても動きは変わらない（docs/decisions/2026-12-25-fixed-code.md）
+  # `set_trace_func(proc { })`。何もしないブロックなので、消しても動きは変わらない。lambda は、渡される引数の数が合わないと例外になる（docs/decisions/2026-12-25-fixed-code.md）
   class TracePass < Pass
     private
 
     def plan
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[set_trace_func proc lambda].include?(n.name) }
+      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[set_trace_func proc].include?(n.name) }
 
       @nodes.each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :set_trace_func && n.receiver.nil? && n.block.nil? && n.arguments&.arguments&.size == 1 && empty?(n.arguments.arguments[0])
@@ -21,9 +21,8 @@ module SourceRewrite
     # nil か、本体のない proc
     def empty?(n)
       return true if n.is_a?(Prism::NilNode)
-      return n.body.nil? if n.is_a?(Prism::LambdaNode)
 
-      n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[proc lambda].include?(n.name) && n.arguments.nil? && n.block.is_a?(Prism::BlockNode) && n.block.body.nil?
+      n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :proc && n.arguments.nil? && n.block.is_a?(Prism::BlockNode) && n.block.body.nil?
     end
   end
 
@@ -37,6 +36,8 @@ module SourceRewrite
     include MethodTable
 
     SPECIAL = /\b(?:binding|eval|local_variables|local_variable_\w+|caller|caller_locations|source_location|__FILE__|__LINE__|__dir__|__callee__|backtrace\w*|it|_[1-9]|BEGIN|END|DATA|__END__|frozen_string_literal|encoding|coding)(?!\w)/n
+    # eval の外から、eval の中の行や変数を見るもの
+    SEEN = /\b(?:local_variables|caller|caller_locations|backtrace\w*|full_message|detailed_message)(?!\w)/n
     # 中のブロックやメソッドで受け止めなければ、eval の外に出るもの
     LEAVING = [Prism::ReturnNode, Prism::BreakNode, Prism::NextNode, Prism::RedoNode, Prism::RetryNode, Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode].freeze
 
@@ -44,7 +45,7 @@ module SourceRewrite
 
     def plan
       evals = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :eval && n.receiver.nil? && n.block.nil? && fixed(n) }
-      return if evals.empty? || error_parts_read? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[eval binding].include?(n.name) }
+      return if evals.empty? || error_parts_read? || code.match?(SEEN) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[eval binding].include?(n.name) }
 
       evals.each { |n| inline(n, evals) }
     end
@@ -92,8 +93,15 @@ module SourceRewrite
         break if [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].any? { up.is_a?(_1) }
       end
       all = scopes.flat_map(&:locals).uniq
-      now = all.select { |x| @nodes.any? { |w| w.respond_to?(:name) && w.name == x && w.class.name.match?(/::(?:LocalVariable\w*(?:Write|Target)|\w*Parameter)Node\z/) && w.location.start_offset < n.location.start_offset } }
+      now = all.select { |x| @nodes.any? { |w| w.respond_to?(:name) && w.name == x && w.class.name.match?(/::(?:LocalVariable\w*(?:Write|Target)|\w*Parameter)Node\z/) && w.location.start_offset < n.location.start_offset && scopes.any? { |s| s.equal?(holder(w)) } } }
       [now, all]
+    end
+
+    # 変数 w を持つ、メソッドやブロック
+    def holder(w)
+      up = @parent[w]
+      up = @parent[up] until up.nil? || up.respond_to?(:locals) && up.locals.include?(w.name)
+      up
     end
   end
 end

@@ -24,7 +24,9 @@ module SourceRewrite
     def plan
       hooks = @nodes.select { |n| hook?(n) || n.is_a?(Prism::PostExecutionNode) }
       return if hooks.empty? || code.match?(HIDDEN) || helpers_redefined?
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[at_exit proc push pop].include?(n.name) }
+      return if method_names.intersect?(%i[at_exit proc push pop]) || @nodes.any?(Prism::PreExecutionNode)
+      # クラスの文は `begin` に入れられないので、その中の例外では、ためたブロックを呼べない
+      return unless @root.statements.body.all? { |s| !definition?(s) || s.location.end_offset < hooks[0].location.start_offset || safe?(s) }
       return unless hooks.all? { |n| hook?(n) ? pushed?(n) : @parent[@parent[n]].is_a?(Prism::ProgramNode) && stays?(n.statements) }
       # ブロックの中で rescue を通ると、CRuby の `$!` は、終わらせた例外でなく nil に戻る
       return if code.match?(/\$!|\bcause\b/n) && @nodes.any? { |n| (n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode)) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::PostExecutionNode) }
@@ -77,9 +79,12 @@ module SourceRewrite
     # トップレベルの、定義でない文の並びを `begin` に入れる
     def wrap
       runs = @root.statements.body.chunk_while { |a, b| definition?(a) == definition?(b) }.reject { |r| definition?(r[0]) }
+      # 終わりが定義なら、ブロックを呼ぶのはその後
+      ending = @root.statements.body.last
+      around(ending, "", "; #{@run}") if definition?(ending)
       runs.each do |r|
         first, last = r[0], r[-1]
-        tail = r.equal?(runs[-1]) ? "ensure; #{@run}; end" : "rescue Exception; #{@run}; raise; end"
+        tail = r[-1].equal?(ending) ? "ensure; #{@run}; end" : "rescue Exception; #{@run}; raise; end"
         around(first, "begin; ", "")
         around(last, "", "; #{tail}")
       end
@@ -88,6 +93,14 @@ module SourceRewrite
     def around(n, before, after)
       was = @edits[n]
       @edits[n] = -> { before.b + with_lines(n, was ? instance_exec(&was) : inner(n)) + after.b }
+    end
+
+    # 例外を出しえない定義か。定数の値は、リテラルだけ
+    def safe?(n)
+      return true if n.is_a?(Prism::DefNode)
+      return constant?(n.value) && descendants(n.value).none? { |x| x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode) } if n.is_a?(Prism::ConstantWriteNode) && !record_made?(n)
+
+      quiet?(n) && n.compact_child_nodes.all? { |c| safe?(c) }
     end
 
     def definition?(n) = DEFINITIONS.any? { n.is_a?(_1) } || record_made?(n) || n.is_a?(Prism::CallNode) && n.receiver.nil? && DEFINING.include?(n.name)

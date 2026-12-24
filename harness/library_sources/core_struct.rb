@@ -114,7 +114,7 @@ class Struct__sr_base
     return nil if (k.is_a?(Symbol) || k.is_a?(String)) && __sr_slot(k.to_sym).nil?
     v = k.is_a?(Integer) && (k >= n || k < -n) ? nil : __sr_get(__sr_index(k))
     return v if ks.empty? || v.nil?
-    raise TypeError, "#{v.class} does not have #dig method" if v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v.is_a?(Range) || v.is_a?(Proc) || v == true || v == false
+    raise TypeError, "#{v.class} does not have #dig method" if v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v.is_a?(Range) || v.is_a?(Proc) || v.is_a?(TrueClass) || v.is_a?(FalseClass)
     __sr_out_of_model("dig of a Struct with more than three keys") if ks.size > 2
     ks.size == 1 ? v.dig(ks[0]) : v.dig(ks[0], ks[1])
   end

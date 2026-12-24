@@ -217,6 +217,11 @@ module SourceRewrite
 
       names, keyed = members(n)
       c = @parent[n]
+      # `M::P = Struct.new(…)` の表示には、モジュールの名前もつく
+      raise GiveUp if c.is_a?(Prism::ConstantPathWriteNode)
+      # `foo?=` は、`respond_to?` や `send` からだけ見える
+      raise GiveUp if names.any? { _1.end_with?("?") } && code.match?(/\w\?=["']/n)
+
       b = n.block
       body = b&.body
       raise GiveUp unless body.nil? || body.is_a?(Prism::StatementsNode)
@@ -285,7 +290,9 @@ module SourceRewrite
       name = r.slice.split("::").last.to_sym
       return false if seen.include?(name)
 
-      @nodes.any? do |d|
+      # 同じ名前の、Struct のクラスでない定数がほかの場所にあると、どちらを指すか決めない
+      others = @nodes.any? { |d| (d.is_a?(Prism::ConstantWriteNode) && d.name == name && news.none? { _1.equal?(d.value) }) || (d.is_a?(Prism::ModuleNode) && d.name == name) }
+      found = @nodes.any? do |d|
         case d
         when Prism::ConstantWriteNode then d.name == name && news.any? { _1.equal?(d.value) }
         when Prism::ClassNode
@@ -293,6 +300,9 @@ module SourceRewrite
             (news.any? { _1.equal?(d.superclass) } || ((d.superclass.is_a?(Prism::ConstantReadNode) || d.superclass.is_a?(Prism::ConstantPathNode)) && !struct?(d.superclass) && struct_class?(d.superclass, news, seen + [name])))
         end
       end
+      raise GiveUp if found && others
+
+      found
     end
 
     # Struct のクラスかモジュールが name を定義しているか

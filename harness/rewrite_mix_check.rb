@@ -401,6 +401,13 @@ FIXED = [
   *["take(0).each_with_index.to_a", "take(0).each_with_index { |x, i| p x }.size", "take(0).each_with_object([]) { |x, m| m << x }", "take(0).to_a", "count(1)", "find_index(1)", "sum(10)", "min(1)", "any?(1)",
     "each_with_index.map { |x| x }.to_a", "each_with_index.map { |x, i| x + i }.to_a", "first(nil)"].map { "l = [1, 2].lazy\np l.#{_1}" },
   "p [1, 2].lazy.take(0).each_with_index.to_a",
+  # 終わるときのブロックと後の定義、クラスの @x と main の @x、終わりの条件が例外を出す `a..b`
+  "at_exit { p C.name, f }\nclass C; end\ndef f = 3",
+  "at_exit { puts \"hook\" }\nclass C\n  K = 1 / 0\nend\nputs \"end\"",
+  "class C\n  @x = 1\nend\np defined?(@x)\n@x = 2\np defined?(@x)",
+  "3.times do |i|\n  begin\n    p i if (i == 0)..(raise \"x\" if i == 0)\n  rescue RuntimeError\n  end\nend",
+  "class C\n  define_method(\"respond_to?\") { |*args| false }\n  def f = 1\nend\no = C.new\np defined?(o.f)",
+  "def raise(a, b) = 7\ndef f(&b) = proc(&b)\nbegin\n  p f\nrescue ArgumentError\n  p 0\nend",
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
