@@ -120,9 +120,11 @@ chapters:
     text:
       en: >-
         A symbol literal is read as [e:sym]. Only names of identifier shape are read (`:a`, `:a?`, `:a!`, `:a=`). Non-ASCII characters count as letters (`:日本`, `:é?`).
+        A symbol with interpolation (`:"a#{x}"`) is rewritten to `"a#{x}".to_sym` before it is read.
       ja: >-
         Symbol のリテラルは [e:sym] に読みます。識別子の形の名前（`:a`・`:a?`・`:a!`・`:a=`）だけを読みます。ASCII でない文字は英字と同じに扱います（`:日本`・`:é?`）。
-    prism: [SymbolNode]
+        式展開のある Symbol（`:"a#{x}"`）は、`"a#{x}".to_sym` に書き換えてから読みます。
+    prism: [SymbolNode, InterpolatedSymbolNode]
     ast: [sym]
   - id: regexp-literals
     title: {en: Regular expression literals, ja: 正規表現のリテラル}

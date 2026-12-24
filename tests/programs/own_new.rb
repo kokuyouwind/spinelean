@@ -35,13 +35,6 @@ end
 
 p Even.new(8).half, Even.new(7)
 
-class Plain
-  attr_reader :n
-  def initialize(n) = @n = n
-end
-
-[Even, Plain].each { |k| p k.new(4).class }
-
 # initialize を動かさない allocate
 class Counter
   attr_accessor :count
@@ -63,6 +56,12 @@ c.count += 1
 p c.count, Counter.new(5).count, Counter.allocate.count
 
 # 後で開き直して定義する new
+class Plain
+  attr_reader :n
+  def initialize(n) = @n = n
+end
+p Plain.new(4).n
+
 class Plain
   def self.new(n) = super(n * 10)
 end

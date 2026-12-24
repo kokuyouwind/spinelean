@@ -476,18 +476,36 @@ module SourceRewrite
       nodes = descendants(b)
       parents = {}.compare_by_identity
       nodes.each { |n| n.compact_child_nodes.each { |c| parents[c] = n } }
-      nodes.filter_map do |n|
+      direct = nodes.select { |n| direct?(n, l.key, m) }
+      dropped = direct.map { arguments(_1)[0] }
+      edits = direct.flat_map do |n|
+        first, second = [*arguments(n), n.block].map { _1.location.start_offset }
+        [[n.message_loc.start_offset, n.message_loc.length, m.to_s], [first, second - first, ""]]
+      end
+      edits += nodes.reject { |n| dropped.any? { _1.equal?(n) } }.filter_map do |n|
+        at = [n.location.start_offset, n.location.length]
         if n.is_a?(Prism::LocalVariableReadNode) && n.name == l.key
           up_node = parents[n]
           up_node = parents[up_node] while up_node && !(up_node.is_a?(Prism::SuperNode))
           next if up_node
           raise GiveUp if parents[n].is_a?(Prism::ImplicitNode)
 
-          [n, ":#{symbol(m)}"]
-        elsif n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) then [n, up.(n)]
+          [*at, ":#{symbol(m)}"]
+        elsif n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) then [*at, up.(n)]
         end
-      end.sort_by { |n, _| -n.location.start_offset }.each { |n, t| out[n.location.start_offset - from, n.location.length] = t.b }
+      end
+      edits.sort_by { |start, *| -start }.each { |start, size, t| out[start - from, size] = t.b }
       out
+    end
+
+    # `@o.send(name, …, &b)` を `@o.m(…, &b)` と書けるか。意味論の send は、中身のわからない `&b` を受け取らない。
+    # private なメソッドは send だけが呼べる
+    def direct?(n, key, m)
+      return false unless n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression
+      return false if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || !m.match?(/\A[a-z_]\w*[?!]?\z/)
+
+      a = arguments(n)[0]
+      a.is_a?(Prism::LocalVariableReadNode) && a.name == key && !(KERNEL + Module.private_instance_methods + @tops + hidden_names).include?(m)
     end
 
     def symbol(m) = m.match?(/\A[a-zA-Z_]\w*[?!=]?\z/) ? m.to_s : raise(GiveUp)

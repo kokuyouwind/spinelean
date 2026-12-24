@@ -29,7 +29,7 @@ def try = yield
 rescue NoMethodError => e
   puts e.message
 end
-p a.respond_to?(:balance), a.respond_to?(:open), [a, 1, Sub].map { _1.respond_to?(:lo) }
+p a.respond_to?(:balance), a.respond_to?(:open), [a, b, 1].map { _1.respond_to?(:lo) }
 
 # protected の書き込みと、下のクラスで公開したメソッド
 class Slot

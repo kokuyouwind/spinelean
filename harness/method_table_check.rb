@@ -65,7 +65,12 @@ class MethodTableProgram
     "#{head}\n#{body.map { "  #{_1}" }.join("\n")}\nend"
   end
 
-  def missing = "def method_missing(name, *args)\n    #{pick(MISSING)}\n  end"
+  def missing
+    return "def method_missing(name, *args)\n    #{pick(MISSING)}\n  end" if chance(0.7)
+
+    # 呼び出しをブロックごと配列へ渡す形
+    "def method_missing(name, *args, &block)\n    [3, 1].#{pick(%w[send __send__ public_send])}(name, *args, &block)\n  end"
+  end
 
   def method(name, mod)
     @n += 1
@@ -81,7 +86,8 @@ class MethodTableProgram
           pick(["#{c}.#{pick(ASKS)}(:#{m})", "#{c}.#{pick(ASKS)}(:#{m}, false)", "#{c}.instance_methods(false).sort", "#{c}.instance_methods.include?(:#{m})", "(#{c}.instance_methods - Object.instance_methods).sort",
                 "#{c}.new.methods.include?(:#{m})", "#{c}.private_instance_methods(false).sort", "#{c}.singleton_methods.sort", "%i[foo bar qux].map { |x| #{c}.#{pick(ASKS)}(x) }", "#{c}.instance_methods(false).size"])
         else
-          pick(["#{c}.new.#{m}", "#{c}.new.#{m}", "#{c}.new.#{m}(1)", "#{c}.new.respond_to?(:#{m})", "[#{c}.new, 3].map { |x| x.respond_to?(:#{m}) }", "\"\#{#{c}.new.#{m}}\"", "[*#{c}.new.#{m}]"])
+          forwards = @kind == :missing ? ["#{c}.new.map { |x| x + 1 }", "#{c}.new.sort", "#{c}.new.first(1)", "#{c}.new.sprintf('a')", "#{c}.new.select(&:odd?)"] : []
+          pick([*forwards, "#{c}.new.#{m}", "#{c}.new.#{m}", "#{c}.new.#{m}(1)", "#{c}.new.respond_to?(:#{m})", "[#{c}.new, 3].map { |x| x.respond_to?(:#{m}) }", "\"\#{#{c}.new.#{m}}\"", "[*#{c}.new.#{m}]"])
         end
     "begin; p(#{e}); rescue NoMethodError, ArgumentError => e; puts e.class, e.message; end"
   end
