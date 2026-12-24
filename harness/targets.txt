@@ -79,6 +79,7 @@ tests/programs/chunk_raise.rb ChunkRaise
 tests/programs/chunk_reserved.rb ChunkReserved
 tests/programs/chunk_select.rb ChunkSelect
 tests/programs/chunk_take_while.rb ChunkTakeWhile
+tests/programs/clamped_level.rb ClampedLevel
 tests/programs/class_chain.rb ClassChain
 tests/programs/closure_counter.rb ClosureCounter
 tests/programs/collatz.rb Collatz

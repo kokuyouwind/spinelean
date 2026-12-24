@@ -96,6 +96,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── generator_check.rb   # 上の書き換えのランダムな差分テスト（CRuby・意味論。--spinel で Spinel も。make check の generator-check）
 │   ├── rewrite_output.rb    # core_class_check.rb・splat_check.rb・helper_check.rb・builtin_keyword_check.rb・proc_check.rb・generator_check.rb が、プログラムを CRuby で動かす手続き
 │   ├── method_table_check.rb # undef・prepend・method_missing・メソッドの一覧の書き換えで値・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の method-table-check）
+│   ├── own_new_check.rb     # クラスが自分で定義する new・allocate の書き換えで値・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の own-new-check）
 │   ├── super_check.rb       # super の書き換えで呼ばれるメソッド・渡る引数とブロック・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の super-check）
 │   ├── namespace_check.rb   # モジュールの入れ子の書き換えで定数の行き先が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の namespace-check）
 │   ├── source_rewrite_check.rb # 上の書き換えの前後が CRuby で同じに動くかを、tests/programs と Spinel のテストで確かめる（make check では 10 本に1本。書き換えを変えたら引数なしで全部流す）

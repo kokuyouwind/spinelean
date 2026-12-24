@@ -296,6 +296,16 @@ module SourceRewrite
       head + " = (#{pre.join("; ")}; ".b + body + ")".b
     end
 
+    # d の引数を、そのまま次に渡す文面。書けなければ nil
+    # キーワードは、`**o` の中身が先に並ぶ（受け取る側が Hash で受け取ると順が見える）
+    def passed_on(d)
+      p = d.parameters or return []
+      return nil unless (p.requireds + p.posts).all?(Prism::RequiredParameterNode)
+      return nil unless (p.rest.nil? || (p.rest.is_a?(Prism::RestParameterNode) && p.rest.name)) && (p.keyword_rest.nil? || (p.keyword_rest.is_a?(Prism::KeywordRestParameterNode) && p.keyword_rest.name))
+
+      [*(p.requireds + p.optionals).map { _1.name.to_s }, *("*#{p.rest.name}" if p.rest), *p.posts.map { _1.name.to_s }, *("**#{p.keyword_rest.name}" if p.keyword_rest), *p.keywords.map { "#{_1.name}: #{_1.name}" }]
+    end
+
     def heredocs_in?(n) = descendants(n).any? { heredoc?(_1) }
 
     # クラス・モジュールの本体かトップレベルに直接書いた def か（`private def f` も。if の中などの def は、ないことがある）
@@ -1237,6 +1247,7 @@ require_relative "source_rewrite_missing"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_operators"
+require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_splat"
@@ -1262,6 +1273,7 @@ module SourceRewrite
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
+    OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
