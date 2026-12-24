@@ -113,7 +113,9 @@ end
 - `harness/core_class_check.rb` のプログラム生成器に、`initialize`・`@x`・`attr_reader`・`def self.make`・`each`・`merge`・`instance_of?` を足した。
   どの形も書き換えられた本数を数え、0 本なら失敗にする。`def self.make` が1度も書き換わっていなかった誤りを、手書きのテストで見つけたため。
 - `harness/source_rewrite_check.rb` を引数なしで流した。文面が変わる 6,153 本のうち 3 本で違いが出た（`BasicObject` の子の `raise`、キーワードの並び）。
-  直した後は、この 3 本も同じになった。@@SRC@@
+  直した後にもう一度流すと、書き換わる 6,151 本のうち比べられない 254 本を除いて同じだった。
+  `boxed_enumerable_to_h_entries.rb` だけは一度違ったが、[前の記録](2026-12-24-core-class-stages.md)にあるとおりハッシュの種で変わるもので、
+  続けて 6 回ずつ動かすと前後とも同じだった。
 - `tests/programs/` の `priced_goods.rb`（仕様を証明）・`super_modules.rb`・`core_subclass.rb`・`string_subclass_init.rb` で、CRuby・Spinel・意味論の一致を確かめた。
 
 試したプログラムで同じに動くことまでで、書き換えの正しさの証明ではない。
