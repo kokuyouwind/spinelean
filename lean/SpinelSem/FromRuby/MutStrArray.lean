@@ -6,15 +6,9 @@ namespace SpinelSem.FromRuby.MutStrArray
 
 open SpinelSem
 
-/-- `def __sr_dup_of(x)` -/
-def «__sr_dup_of» : MethodDef where
-  name := "__sr_dup_of"
-  params := ["x"]
-  body := (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.ret (.var "x")) .nil) (.send (.var "x") "dup" []))
 
 /-- `tests/programs/mutable_str_array.rb` のプログラム全体。 -/
 def program : Program := [
-  .defn «__sr_dup_of»,
   .expr (.assign "words" (.send (.str "pear fig apple") "%fresh" [(.str "split"), (.str " ")])),
   .expr (.assign "sorted" (.send (.var "words") "sort" [])),
   .expr (.send (.send (.var "words") "[]" [(.int 1)]) "<<" [(.str "s")]),
@@ -22,7 +16,7 @@ def program : Program := [
   .expr (.pOut [(.send (.var "words") "min" [])]),
   .expr (.pOut [(.send (.var "words") "max" [])]),
   .expr (.assign "names" (.arr [])),
-  .expr (.sendBlock (.arr [(.str "bob"), (.str "al"), (.str "cy")]) "each" [] ["n"] ["n"] (.send (.var "names") "<<" [(.call "__sr_dup_of" [(.var "n")])])),
+  .expr (.sendBlock (.arr [(.str "bob"), (.str "al"), (.str "cy")]) "each" [] ["n"] ["n"] (.send (.var "names") "<<" [(.send (.var "n") "dup" [])])),
   .expr (.pOut [(.send (.var "names") "include?" [(.str "al")])]),
   .expr (.pOut [(.send (.var "names") "include?" [(.str "dan")])]),
   .expr (.pOut [(.send (.var "names") "count" [(.str "cy")])]),
@@ -47,17 +41,5 @@ namespace SpinelSem.FromRuby.MutStrArray.Code
 
 open SpinelSem
 
-/-- `def __sr_dup_of(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
-def «__sr_dup_of» (call : Callee) : RubyM Value := do
-  let _ ← if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))).truthy then (do
-      returnM (← var "x")
-    ) else (do
-      pure .nil
-    )
-  dispatch call (← var "x") "dup" []
-
-/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem «__sr_dup_of_eq» (call : Callee) : denote call MutStrArray.«__sr_dup_of».body = «__sr_dup_of» call := by
-  simp only [MutStrArray.«__sr_dup_of», «__sr_dup_of», denote_unfold] <;> rfl
 
 end SpinelSem.FromRuby.MutStrArray.Code

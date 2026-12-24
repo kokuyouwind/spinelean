@@ -33,6 +33,7 @@ module SourceRewrite
       bare = @nodes.any? { |n| calls?(n, :allocate) && (kind = receiver_kind(n)) != :other && !(kind.is_a?(Symbol) && !spaces[kind]) }
       return if @own.values.all?(&:empty?) && !bare
 
+      raise GiveUp if @nodes.any? { |n| renamed_new?(n) }
       raise GiveUp if code.match?(SEEN) || named_elsewhere? || @own.values.flat_map(&:keys).any? { |k| CORE_NAMES.include?(k) }
       raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (%i[respond_to? class].include?(d.name) || HOOK_DEFS.include?(d.name)) }
 
@@ -43,6 +44,12 @@ module SourceRewrite
       @tails.each { |c, texts| open_body(c, texts) }
     rescue GiveUp
       @edits.clear
+    end
+
+    # `alias new f`・`alias_method :new, :f`。後の段が `def self.new` にすると、足した関数の `new(…)` がそれを呼ぶ
+    def renamed_new?(n)
+      n.is_a?(Prism::AliasMethodNode) && n.new_name.slice.delete_prefix(":") == "new" ||
+        n.is_a?(Prism::CallNode) && n.name == :alias_method && names_of(arguments(n).first(1))&.first.to_s == "new"
     end
 
     # 自分で定義するクラスの名前から、その def の並び
