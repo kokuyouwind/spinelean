@@ -354,10 +354,12 @@ module SpinelAst
     rewritten = nil
     first = nil
     [false, true].each do |own_eq|
-      %i[fill none all].each do |how|
-        rewrite = how == :all
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) } }[how].call
-        next if how != :none && text == source
+      # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
+      # そのときは、足さずに読む
+      %i[fill none all unchecked].each do |how|
+        rewrite = %i[all unchecked].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) } }[how].call
+        next if how != :none && text == source || how == :unchecked && text == rewritten
 
         @read_own_eq = own_eq
         @rewritten = how != :none
@@ -370,7 +372,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || rewrite || own_eq
+        first = e if first.nil? || how == :all || own_eq && how != :unchecked
       end
       break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end

@@ -1,0 +1,187 @@
+# frozen_string_literal: true
+
+require_relative "core_methods"
+require_relative "source_rewrite_error_fields"
+require_relative "source_rewrite_respond"
+
+module SourceRewrite
+  # 受け手が持たないメソッドの呼び出し（docs/decisions/2026-12-25-error-fields.md）。意味論は、ふつうのクラスのオブジェクトにないメソッドを
+  # 呼ぶと対象外で止まり、どのクラスにもない名前の呼び出しは読めない。呼ぶ前に、クラスごとのメソッドの一覧（RespondPass）で調べ、
+  # NoMethodError を起こす。
+  #
+  #   o.push(1)     (__sr_lacks_1(o, "hsup"); o.push(1))
+  #   o.zork        __sr_lacks(o, "kroz")
+  class LacksPass < RespondPass
+    include Hoist
+
+    LACKS = "#{PREFIX}lacks"
+    # rescue に書いてあれば、NoMethodError を受け取るクラス
+    CAUGHT = %i[NoMethodError NameError StandardError].freeze
+    # この書き方のあるファイルでは、名前がどこで定義されるかが文面から決まらない
+    DYNAMIC = /\b(?:method_missing|OpenStruct|const_missing|eval|instance_eval|class_eval|module_eval|define_method|define_singleton_method|Forwardable|Delegator|SimpleDelegator|DelegateClass|BasicObject|refine|undef|undef_method|remove_method|require_relative|respond_to_missing\?)(?!\w)/n
+
+    private
+
+    def plan
+      return if !code.match?(/\brescue\b|NoMethodError|NameError/n) || code.match?(DYNAMIC) || code.match?(ADDING) || helpers_redefined? || renamed_kind?
+      # 足した関数が起こす例外は、受け手・名前・引数を持たない。例外のクラスを開き直していれば、起こし方も変わる
+      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[class nil?].include?(n.name) || space?(n) && CORE_ERRORS.include?(n.name) || detail?(n) }
+
+      @asks = []
+      @names = nil
+      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver && !@parent[n].is_a?(Prism::MatchWriteNode) && !heredocs_in?(n) }
+      @guards = {}
+      # 内側から順に
+      calls.reverse_each { |n| unknown?(n) ? missing(n) : lacking(n) }
+      return if @guards.empty? && !@any
+
+      prepend_definitions { "#{"def #{LACKS}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}" }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    # 例外から、受け手・名前・引数を読みうるか（ErrorFieldsPass が書き換えて残ったもの）
+    def detail?(n)
+      return false unless n.is_a?(Prism::CallNode) && %i[receiver args key private_call? name].include?(n.name) && arguments(n).empty? && n.block.nil? && n.receiver
+      return true if n.receiver.is_a?(Prism::GlobalVariableReadNode) && n.receiver.name == :$! || rescue_variable?(n.receiver)
+
+      !method_names.include?(n.name) && (n.name != :name || !n.receiver.is_a?(Prism::ConstantReadNode) && !(n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class))
+    end
+
+    def within_list(ks) = "[#{ks.map { |k| k.to_s.inspect }.join(", ")}].include?(v.class.to_s)"
+
+    # 固定した CRuby の組み込みのクラスにも、このファイルにもない名前か
+    def unknown?(n)
+      name = n.name.to_s
+      return false if !name.match?(/\A[a-z_]\w*[?!=]?\z/) || name.start_with?(PREFIX) || code.match?(/\brequire\b/n)
+
+      @known ||= (RespondNames::OBJECT + RespondNames::CLASS + RespondNames::MODULE + RespondNames::VALUES.values + RespondNames::SELVES.values + RespondNames::MIXED.values + RespondNames::INNER).flatten.to_h { [_1, true] }.merge(method_names.to_h { [_1.to_s, true] }, @nodes.grep(Prism::DefNode).to_h { [_1.name.to_s, true] })
+      @symbols ||= @nodes.grep(Prism::SymbolNode).map(&:unescaped)
+      !@known[name] && !@symbols.include?(name) && !@symbols.include?(name.delete_suffix("="))
+    end
+
+    def missing(n)
+      return if n.safe_navigation? || !(h = hoist(n))
+
+      if n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::ClassNode, Prism::ModuleNode).nil?
+        # トップレベルの self は、メッセージでは main になる
+        @edits[n] = -> { instance_exec(&h).then { |front, *| "(#{front}raise(NoMethodError, \"undefined method '#{n.name}' for main\"))" } }
+        return
+      end
+      @any = true
+      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{LACKS}(#{r}, \"#{n.name.to_s.reverse}\"))" } }
+    end
+
+    def lacking(n)
+      return unless guarded?(n) && n.receiver && !constant?(n.receiver) && !n.receiver.is_a?(Prism::ConstantReadNode) && !rescue_variable?(n.receiver)
+      # 前の段が足した文面
+      return if enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX) || arguments(n).any? { |a| a.is_a?(Prism::StringNode) && a.unescaped.b.include?(PREFIX) }
+
+      name = n.name.to_s
+      return if name.start_with?(PREFIX) || RespondNames::OBJECT.any? { _1.include?(name) } || top_names.include?(name)
+
+      ks = plain_classes.reject { |k| (t = known_methods(k)).nil? || t.include?(name) }
+      known = made(n.receiver)
+      ks &= known if known
+      return if ks.empty? || skipped?(n) || common?(n)
+      return unless (h = hoist(n))
+
+      fn = @guards[ks] ||= "#{LACKS}_#{@guards.size + 1}"
+      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{fn}(#{r}, \"#{name.reverse}\"); #{inner(n)})" } }
+    end
+
+    def common?(_) = false
+
+    # クラス k の値が持つメソッドの名前。文面から決まらなければ nil
+    def known_methods(k)
+      (@known_methods ||= {}).fetch(k) do
+        @known_methods[k] = begin
+          t = table(k, false)
+          (t.open + t.hidden).to_h { [_1, true] }
+        rescue GiveUp
+          nil
+        end
+      end
+    end
+
+    # 起きた例外を、このファイルが受け取りうる呼び出しだけを調べる。ふつうの呼び出しの読み方は変えない
+    def skipped?(n)
+      up = n
+      while (up = @parent[up])
+        case up
+        when Prism::BeginNode then return false if rescues?(up) && within?(up.statements, n)
+        when Prism::RescueModifierNode then return false if within?(up.expression, n)
+        when Prism::BlockNode
+          c = @parent[up]
+          return false if c.is_a?(Prism::CallNode) && c.receiver.nil? && tops.any? { |d| d.is_a?(Prism::DefNode) && d.name == c.name && descendants(d).any? { |b| b.is_a?(Prism::BeginNode) && rescues?(b) } }
+        when Prism::ClassNode, Prism::ModuleNode then return true
+        when Prism::DefNode then return !caught_defs.include?(up)
+        end
+      end
+      true
+    end
+
+    def within?(at, n) = at && at.location.start_offset <= n.location.start_offset && n.location.end_offset <= at.location.end_offset
+
+    def rescues?(b)
+      r = b.rescue_clause
+      while r
+        return true if r.exceptions.empty? || r.exceptions.any? { |e| e.is_a?(Prism::ConstantReadNode) && CAUGHT.include?(e.name) }
+
+        r = r.subsequent
+      end
+      false
+    end
+
+    # 例外を受け取る所から、名前だけで呼ぶトップレベルのメソッド
+    def caught_defs
+      @caught_defs ||= begin
+        found = []
+        all = tops.grep(Prism::DefNode)
+        @caught_defs = found
+        calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && all.any? { |d| d.name == n.name } }
+        loop do
+          more = calls.reject { |n| skipped?(n) }.flat_map { |n| all.select { |d| d.name == n.name } }.uniq - found
+          break if more.empty?
+
+          found.concat(more)
+        end
+        found
+      end
+    end
+
+    # 文面からわかる、値のクラスの並び。リテラルなら空。わからなければ nil
+    def made(v)
+      case v
+      # Method と Proc の値。`harness/ast.rb` が `o.method(:f).call(…)` をまとめて読む形も、そのまま残る
+      when Prism::CallNode then return [] if %i[method instance_method to_proc proc lambda].include?(v.name) && !method_names.include?(v.name)
+                                v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) ? [v.receiver.name] : nil
+      when Prism::ArrayNode, Prism::HashNode, Prism::InterpolatedStringNode then []
+      when Prism::LocalVariableReadNode
+        bs = bindings(v)
+        bs && bs.all? { |b| b.is_a?(Prism::LocalVariableWriteNode) && !b.value.is_a?(Prism::LocalVariableReadNode) } ? bs.map { |b| made(b.value) }.then { |xs| xs.include?(nil) ? nil : xs.flatten.uniq } : nil
+      else constant?(v) && !v.is_a?(Prism::SelfNode) ? [] : nil
+      end
+    end
+
+    # このファイルのクラスと、`Object.new` の値の Object
+    def plain_classes
+      @plain_classes ||= begin
+        read_file
+        # 例外のオブジェクトの、message などのほかの呼び出しは調べない
+        ks = spaces.keys.select { |k| spaces[k][0].is_a?(Prism::ClassNode) && !CORE_NAMES.include?(k) && (ups(k) & CORE_ERRORS).empty? }
+        raise GiveUp if spaces.keys.any? { |k| CORE_NAMES.include?(k) && %i[Object Kernel].include?(k) }
+
+        ks.concat(@nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && record?(n.value) && top_write?(n) }.map(&:name).uniq)
+        ks << :Object if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Object }
+        ks
+      end
+    end
+  end
+  # そのままで読めるファイルに使うもの。数の演算の読み方を変えないように、計算や比較の演算子は調べない
+  class FillLacksPass < LacksPass
+    private
+
+    def common?(n) = !n.name.match?(/\A\w/) && !%i[[] []= <<].include?(n.name)
+  end
+end

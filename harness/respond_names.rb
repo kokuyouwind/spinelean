@@ -1556,4 +1556,17 @@ module RespondNames
       [],
     ],
   }.freeze
+  # 上のどのクラスにもなく、クラスの中のクラス（`Process::Status` など）か、ARGF・ENV が持つ public のメソッド
+  INNER = %w[
+    and! argv asciicompat_encoding base_label blksize blocks change_privilege convert convpath copy coredump? cstime
+    cstime= cutime cutime= destination_encoding destination_encoding_name dev dev_major dev_minor eager eid eid=
+    error_bytes error_char exited? exitstatus external? file filename finish for force free from_name get_string
+    get_value get_values getegid geteuid getgid getkey getuid grant_privilege hexdump incomplete_input? ino
+    inplace_mode inplace_mode= insert_output internal? issetugid keyword_init? label last_error limit load_path locked
+    mapped? mode nlink not! null? or! primitive_convert primitive_errinfo private? putback ractor raw_data rdev
+    rdev_major rdev_minor re_exchange re_exchangeable? readagain_bytes readonly? replacement replacement= report
+    resize rid search_convpath set_string set_value set_values setegid seteuid setgid setregid setresgid setresuid
+    setreuid setrgid setruid setuid shared? sid_available? signaled? size_of skip source_encoding source_encoding_name
+    stime stime= stopped? stopsig switch termsig to_write_io utime= valid? wait_until wait_while xor!
+  ].freeze
 end

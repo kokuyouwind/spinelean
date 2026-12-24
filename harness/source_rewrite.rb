@@ -1340,6 +1340,7 @@ require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_dynamic_defs"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
+require_relative "source_rewrite_error_fields"
 require_relative "source_rewrite_errors"
 require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_fill"
@@ -1351,6 +1352,7 @@ require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_keyword_box"
+require_relative "source_rewrite_lacks"
 require_relative "source_rewrite_last_match"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
@@ -1392,6 +1394,7 @@ module SourceRewrite
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
+    ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
@@ -1414,6 +1417,7 @@ module SourceRewrite
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
     RespondPass,         # `respond_to?`（source_rewrite_respond.rb）
+    LacksPass,           # 受け手が持たないメソッドの呼び出し（source_rewrite_lacks.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
     CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
