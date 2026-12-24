@@ -913,7 +913,8 @@ def reCompile (src : String) (o : Int) : Option ReProg :=
   if !reOptsOk o then none
   else (reParse src (reOptHas o 2)).bind (fun (n, ns) =>
     let folds := reOptHas o 1 || n.optI
-    if folds && n.cased then none
+    -- Spinel は 32 個以上の組を RegexpError にする（CRuby は 32767 個まで）
+    if 31 < ns.length || (folds && n.cased) then none
     else some { node := n, ng := ns.length, icase := reOptHas o 1, multi := reOptHas o 4, names := if ns.any (· != "") then ns else [],
                 foldsCase := folds, asciiOnly := reHasX src.toList, caseKind := n.caseKind })
 
