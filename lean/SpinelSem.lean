@@ -146,6 +146,7 @@ import SpinelSem.GenDSL
 import SpinelSem.GenExamples
 import SpinelSem.GenProof
 import SpinelSem.GenRangeError
+import SpinelSem.GeneratorLemmas
 import SpinelSem.GroupHashLemmas
 import SpinelSem.GroupTallyEnumLemmas
 import SpinelSem.HashEachDeleteLemmas

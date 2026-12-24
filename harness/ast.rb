@@ -3869,8 +3869,19 @@ module SpinelAst
     end
   end
 
+  # `Enumerator__sr_1.new(…).to_enum(:each)`: 書き換え（harness/source_rewrite_generators.rb）が `Enumerator.new { |y| … }` から作る形。
+  # 意味論の Enumerator は、覚えたメソッドに、ブロックを渡して受け手に呼ぶ。受け手はこのファイルのクラスのオブジェクトでもよい。
+  # 値を2つずつ渡すものは `to_enum(:each_with_index)`（意味論が、ブロックに値を2つ渡すと数えているメソッド）
+  def generator?(node)
+    r = node.receiver
+    @rewritten && node.name == :to_enum && r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) &&
+      r.receiver.name.start_with?("Enumerator#{SourceRewrite::PREFIX}")
+  end
+
   def call(node)
     return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+
+    return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), { t: "nil" }] } if generator?(node)
 
     if lazy_stage?(node)
       raise Unsupported, "an Enumerator::Lazy that is not forced where it is built (#{loc(node)})" unless @lazy_forced.key?(node)
@@ -4124,7 +4135,7 @@ module SpinelAst
         return { t: "send", recv: { t: "nil" }, name: (name == "at" ? "%time_at" : "%time_utc"), args: args }
       end
       raise Unsupported, "constant method #{node.receiver.name}.#{name} (#{loc(node)})" unless name == "new"
-      # 意味論の Enumerator は組み込みのメソッドがブロックなしで作るものだけ（`Enumerator.new { |y| ... }` は読まない）
+      # `Enumerator.new { |y| ... }` は、harness/source_rewrite_generators.rb が書き換えた形だけを読む（書き換えられないものは、ここに来る）
       raise Unsupported, "Enumerator.new (#{loc(node)})" if node.receiver.name == :Enumerator
       raise Unsupported, "Struct.new outside a top-level constant or a class definition (#{loc(node)})" if node.receiver.name == :Struct
       raise Unsupported, "#{node.receiver.name}.new on a module (#{loc(node)})" if @module_defs.key?(node.receiver.name.to_s)
