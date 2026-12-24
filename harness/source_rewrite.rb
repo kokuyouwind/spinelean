@@ -133,14 +133,16 @@ module SourceRewrite
     # クラスの本体とトップレベルで、このファイルのメソッドを動かさない呼び出し
     DEFINING = %i[attr_reader attr_writer attr_accessor private public protected module_function private_constant include extend require
                   alias_method def_delegator def_delegators def_instance_delegator def_instance_delegators def_single_delegator def_single_delegators].freeze
-    HOOKS = %i[included extended inherited method_added singleton_method_added const_missing prepended].freeze
+    HOOKS = %i[append_features extend_object prepend_features included extended inherited method_added singleton_method_added const_missing prepended].freeze
 
     # トップレベルの文 stmt までが、クラス・メソッド・値の決まった定数を定義するだけで、このファイルのメソッドを動かさないか
     def defines_only?(stmt)
-      return false if stmt.nil? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
+      return false if stmt.nil? || hooks?
 
       @root.statements.body.take_while { _1.location.start_offset <= stmt.location.start_offset }.all? { |s| quiet?(s) }
     end
+
+    def hooks? = @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
 
     def quiet?(n)
       case n
@@ -1324,6 +1326,7 @@ require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_values"
+require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
@@ -1453,6 +1456,7 @@ module SourceRewrite
     GeneratorPass,       # （2回目）
     SlicePass,           # `slice_before { … }` などの Enumerator と、`Enumerator.produce`（source_rewrite_slices.rb）
     MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
+    ClassWriterPass,     # クラス自身の代入のメソッド `def self.x=(v)`（source_rewrite_class_writer.rb）
     RootInitPass,        # いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）
     YieldPass,           # モジュールのメソッドと、Enumerable の each の `&b`
     EachValuesPass,      # （2回目）

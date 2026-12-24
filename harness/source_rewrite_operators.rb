@@ -18,20 +18,23 @@ module SourceRewrite
   class OperatorPass < Pass
     # 値を文字列にするところの関数（to_s の結果が String であることを確かめる）と、そこから呼ぶ関数
     TEXTS = { text: [], show: %i[text], join: %i[text] }.freeze
+    SUMS = %i[sum sum_by].freeze
+    # 配列の要素を引数と `==` で比べるもの。同じオブジェクトなら `==` を呼ばない
+    SEARCHES = %i[include index count].freeze
     # 演算子 => 足す名前の終わり。`===` は case・grep・rescue が中で呼ぶので入れない
     NAMES = { :+ => "plus", :- => "minus", :* => "times", :/ => "divide", :% => "modulo", :** => "power", :<< => "shl", :>> => "shr",
               :& => "and", :| => "or", :^ => "xor", :< => "lt", :<= => "le", :> => "gt", :>= => "ge", :== => "eq", :[] => "aref", :[]= => "aset",
-              :+@ => "uplus", :-@ => "uminus", :~ => "invert",
+              :+@ => "uplus", :-@ => "uminus", :~ => "invert", :=~ => "match", :! => "not", :!= => "ne",
               :to_s => "to_s" }.freeze
-    # `==` を書き換えられないとき、`!=` を自分で持つクラスは `==` の否定にならない
-    LEFT = %i[!= =~ === !].freeze
+    # `==` を定義したファイルで、一緒に定義していると書き換えないもの（Object#=== は `==` を呼ぶ）
+    LEFT = %i[===].freeze
     # 呼ぶメソッドの名前・あるメソッドの一覧・呼び出しの並びを見せるもの
     REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|def\s+coerce|Module\.new|Class\.new)(?!\w)/n
     # 組み込みのメソッドのうち、中で演算子を呼ぶもの（算術は合計と範囲の歩幅、`<`・`>` は比べた結果の符号）
     INSIDE = { %i[+ - * / %] => %i[sum step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
     # 引数か要素を `==` で比べる組み込みのメソッド
     EQUALITY = %i[index find_index rindex delete assoc rassoc key value? has_value? === grep grep_v chunk <=> to_ary].freeze
-    EQUALITY_ARG = %i[count any? all? none? one? sum].freeze
+    EQUALITY_ARG = %i[count any? all? none? one?].freeze
 
     private
 
@@ -54,22 +57,25 @@ module SourceRewrite
       raise GiveUp if defs.any? { |d| d.name == :to_s && (singleton_def?(d) || d.parameters) }
 
       own = defs.group_by { |d| singleton_def?(d) ? :singleton : :instance }
-      @single = (own[:singleton] || []).group_by { |d| owner_name(d) }.transform_values { |ds| ds.map(&:name) }
+      @single = below((own[:singleton] || []).group_by { |d| owner_name(d) }.transform_values { |ds| ds.map(&:name) })
       @owners = {}
       (own[:instance] || []).each { |d| (@owners[d.name] ||= []) << owner(d) }
       @owners.each_value(&:uniq!)
+      @objects = @owners.transform_values { |os| os.map { |o| owner_constant(o) } }
       defs.each { |d| rename(d) }
       names = defs.map(&:name).uniq
       # `a.==(b, 2)` は、2つの値を比べる関数にできない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && names.include?(n.name) && CallPass::BINARY.include?(n.name) && n.call_operator_loc && (n.arguments&.arguments&.size != 1 || n.arguments.arguments[0].is_a?(Prism::SplatNode) || n.block) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && names.include?(n.name) && CallPass::BINARY.include?(n.name) && n.call_operator_loc && (n.name == :== && n.arguments&.arguments&.size != 1 || n.arguments&.arguments.to_a[0].is_a?(Prism::SplatNode) || n.block) }
       @nodes.each { |n| alias_owner(n) } if @owners.key?(:to_s)
       check_to_s if @owners.key?(:to_s)
+      @helpers = {}
       check_symbols(names)
       check_builtins
       check_equality if @owners.key?(:==)
       check_comparable
       check_class_values
-      @helpers = {}
+      # 関数の中の `=~` が置く `$~` は、呼んだ側から見えない
+      raise GiveUp if @owners.key?(:=~) && code.match?(/\$[~1-9&`'+]|\blast_match\b/n)
       @nodes.each { |n| text_call(n) if n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) || (n.is_a?(Prism::CallNode) && !%i[puts print].include?(n.name)) } if @owners.key?(:to_s)
       @nodes.each { |n| call(n) unless @edits[n] }
       # puts・print の引数は、ほかの書き換えのあとで包む
@@ -165,27 +171,101 @@ module SourceRewrite
 
       INSIDE.each do |ops, names|
         used = names.select { |m| m == :% ? range_step? : called.include?(m) }
-        used -= %i[inject reduce] unless @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[inject reduce].include?(n.name) && n.block.nil? }
+        used -= %i[inject reduce] unless @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[inject reduce].include?(n.name) && n.block.nil? && !@edits[n] }
+        used -= [:step] if @nodes.all? { |n| !n.is_a?(Prism::CallNode) || n.name != :step || number_step?(n) }
+        used -= [:sum] if ops.include?(:+) && sums_readable?
+        used = [] if ops.include?(:<) && signs?
         raise GiveUp if used.any? && ops.any? { @owners.key?(_1) }
+      end
+    end
+
+    # 数だけで進む `1.step(9, 2)` と `(1..9).step(2)`
+    def number_step?(n)
+      r = n.receiver
+      r = r.body.body[0] if r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
+      number?(r) || r.is_a?(Prism::RangeNode) && [r.left, r.right].compact.all? { number?(_1) }
+    end
+
+    # sum を、`+` を文面に出した関数に書き換えられるか
+    def sums_readable?
+      return false if code.match?(/\bEnumerable\b|\bdef (?:self\.)?(?:sum|each)\b/n)
+
+      @nodes.grep(Prism::CallNode).select { _1.name == :sum }.all? do |n|
+        n.receiver && !n.safe_navigation? && !heredocs_in?(n) && n.arguments&.arguments.to_a.size <= 1 && n.arguments&.arguments.to_a.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } &&
+          (n.block.nil? || n.block.is_a?(Prism::BlockNode) || n.block.expression.is_a?(Prism::SymbolNode) && n.block.expression.unescaped.match?(/\A[a-z_]\w*[?!]?\z/))
+      end
+    end
+
+    # 並べ替えと最大・最小は、`<=>` やブロックの答えを `> 0`・`< 0` で調べる。答えがどれも数か nil と決まるか
+    def signs?
+      return false if @nodes.any? { |n| (n.is_a?(Prism::AliasMethodNode) && n.new_name.is_a?(Prism::SymbolNode) && n.new_name.unescaped == "<=>") || (n.is_a?(Prism::SymbolNode) && n.unescaped == "<=>") }
+
+      answers = @nodes.grep(Prism::DefNode).select { _1.name == :<=> }.map { |d| [d, d.body] }
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::CallNode) && %i[sort sort! min max minmax].include?(n.name) && n.block
+
+        return false unless n.block.is_a?(Prism::BlockNode)
+
+        answers << [n.block, n.block.body]
+      end
+      answers.all? { |d, body| sign?(body) && descendants(d).all? { |x| !(x.is_a?(Prism::ReturnNode) || x.is_a?(Prism::NextNode)) || x.arguments.nil? || (x.arguments.arguments.size == 1 && sign?(x.arguments.arguments[0])) } }
+    end
+
+    def sign?(n)
+      case n
+      when nil, Prism::IntegerNode, Prism::FloatNode, Prism::NilNode, Prism::ReturnNode, Prism::NextNode then true
+      when Prism::StatementsNode then sign?(n.body.last)
+      when Prism::ParenthesesNode, Prism::ElseNode then sign?(n.is_a?(Prism::ElseNode) ? n.statements : n.body)
+      when Prism::IfNode then sign?(n.statements) && sign?(n.subsequent)
+      when Prism::UnlessNode then sign?(n.statements) && sign?(n.else_clause)
+      when Prism::OrNode, Prism::AndNode then sign?(n.left) && sign?(n.right)
+      when Prism::CallNode
+        n.name == :<=> || (n.name == :-@ && sign?(n.receiver)) || (%i[nonzero? casecmp].include?(n.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name })
+      else false
       end
     end
 
     def range_step? = @nodes.any? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) } && code.include?("%")
 
-    # `def self.[]` を持つクラスの値を、名前で書いた受け手のほかに使わない
+    # `def self.[]` を持つクラスの値を、名前で書いた受け手のほかに使うなら、関数 `__sr_aref` などがクラスの値も見分ける
     def check_class_values
+      @boxed = false
       return if @single.empty?
 
-      @nodes.each do |n|
-        next unless n.is_a?(Prism::ConstantReadNode) && @single.key?(n.name)
+      @boxed = @nodes.any? do |n|
+        next false unless n.is_a?(Prism::ConstantReadNode) && @single.key?(n.name)
 
         up = @parent[n]
-        plain = (up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ClassNode) && up.constant_path.equal?(n)) || (up.is_a?(Prism::ModuleNode))
-        raise GiveUp unless plain
+        !((up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ClassNode) && up.constant_path.equal?(n)) || up.is_a?(Prism::ModuleNode))
       end
       # クラスの本体の `self` と、`self[…]`・`self.class[…]`
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && NAMES.key?(n.name) && class_self?(n.receiver) }
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::IndexOrWriteNode) || n.is_a?(Prism::IndexAndWriteNode) || n.is_a?(Prism::IndexOperatorWriteNode)) && n.receiver.is_a?(Prism::ConstantReadNode) && @single.key?(n.receiver.name) }
+      @boxed ||= @nodes.any? { |n| (n.is_a?(Prism::CallNode) && NAMES.key?(n.name) && class_self?(n.receiver)) || (n.is_a?(Prism::SelfNode) && class_self?(n) && !@parent[n].is_a?(Prism::DefNode)) }
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::IndexOrWriteNode) || n.is_a?(Prism::IndexAndWriteNode) || n.is_a?(Prism::IndexOperatorWriteNode)) && (@boxed || n.receiver.is_a?(Prism::ConstantReadNode) && @single.key?(n.receiver.name)) }
+      return unless @boxed
+
+      # 開き直したクラス・モジュールの中のクラスは、関数から値で見分けられない
+      raise GiveUp unless @single.keys.all? { |c| class_statement(c) }
+      @single.each { |c, ops| ops.each { |op| @owners[op] = (@owners[op] || []) | [class_statement(c)] } }
+    end
+
+    def class_statement(name)
+      found = @nodes.select { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name }
+      found[0] if found.size == 1 && found[0].is_a?(Prism::ClassNode) && @parent[@parent[found[0]]].is_a?(Prism::ProgramNode)
+    end
+
+    # クラスのメソッドは、継承したクラスにもある
+    def below(single)
+      names = single.keys
+      names.each do |name|
+        @nodes.each do |c|
+          next unless c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == name
+
+          raise GiveUp unless c.constant_path.is_a?(Prism::ConstantReadNode)
+          single[c.name] = (single[c.name] || []) | single[name]
+          names << c.name unless names.include?(c.name)
+        end
+      end
+      single
     end
 
     def class_self?(r)
@@ -221,8 +301,6 @@ module SourceRewrite
     def owner_name(d)
       c = d.receiver ? @parent[@parent[d]] : @parent[@parent[@parent[@parent[d]]]]
       raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.constant_path.name)
-      raise GiveUp if inherited?(c.constant_path.name)
-
       c.constant_path.name
     end
 
@@ -249,6 +327,7 @@ module SourceRewrite
 
         up = @parent[n]
         next if n.unescaped == "to_s" && up.is_a?(Prism::BlockArgumentNode)
+        next if @edits[passed_to(n)] || symbol_call(n)
         # `%i[…].include?(x)` の要素は比べられるだけで、呼び出しに使われない
         next if up.is_a?(Prism::ArrayNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.name == :include? && c.receiver.equal?(up)
 
@@ -261,10 +340,55 @@ module SourceRewrite
           @edits[n] = -> { op_name(n.unescaped.to_sym) }
         elsif up.is_a?(Prism::CallNode) && up.name == :alias_method && up.receiver.nil?
           @edits[n] = -> { ":#{op_name(n.unescaped.to_sym)}" }
-        elsif n.is_a?(Prism::SymbolNode) || (up.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to? inject reduce].include?(up.name))
+        elsif up.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to? inject reduce to_proc].include?(up.name)
           raise GiveUp
+        elsif n.is_a?(Prism::SymbolNode)
+          raise GiveUp if @parent[n].is_a?(Prism::BlockArgumentNode) || !symbol_value?
         end
       end
+    end
+
+    # 演算子の名前の Symbol を値として持っていても、呼び出しに使わないか（`send(x)` などは check_builtins が断る）
+    def symbol_value?
+      @nodes.all? do |n|
+        case n
+        when Prism::CallNode then n.name != :to_proc && !(n.name == :respond_to? && !n.arguments&.arguments&.first.is_a?(Prism::SymbolNode))
+        when Prism::BlockArgumentNode
+          e = n.expression
+          e.nil? || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || (e.is_a?(Prism::LocalVariableReadNode) && enclosing(n, Prism::DefNode)&.parameters&.block&.name == e.name)
+        else true
+        end
+      end
+    end
+
+    # Symbol n を引数かブロックとして受け取る呼び出し
+    def passed_to(n)
+      up = @parent[n]
+      up = @parent[up] if up.is_a?(Prism::ArgumentsNode) || up.is_a?(Prism::BlockArgumentNode)
+      up if up.is_a?(Prism::CallNode)
+    end
+
+    # `xs.inject(:+)`・`xs.inject(0, :+)`・`xs.inject(&:+)` と、`xs.map(&:-@)`
+    def symbol_call(n)
+      c = passed_to(n)
+      op = n.unescaped.to_sym
+      return false if c && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == c.name }
+      return false unless c && c.receiver && !c.safe_navigation? && op != :to_s && @owners.key?(op) && !heredocs_in?(c)
+
+      as = c.arguments&.arguments.to_a
+      by_block = @parent[n].is_a?(Prism::BlockArgumentNode)
+      return false if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+
+      fold = %i[inject reduce].include?(c.name) && usual_size(op) == 1
+      return false unless fold ? (by_block ? as.size <= 1 : c.block.nil? && as.last.equal?(n) && as.size <= 2) : by_block && as.empty? && usual_size(op).zero? && %i[map collect each select filter reject all? any? none? count].include?(c.name)
+
+      helper(op, fold ? 1 : 0)
+      as -= [n]
+      t, u = temp, (temp if fold)
+      @edits[c] = lambda do
+        "#{text(c.receiver)}.#{c.name}#{"(#{as.map { |a| argument_text(a) }.join(", ")})" if as.any?} { |#{[t, u].compact.join(", ")}| #{helper_name(op, fold ? 1 : 0)}(#{[t, u].compact.join(", ")}) }"
+      end
+      true
     end
 
     # 組み込みの操作が中で `==` を呼ぶ書き方がないこと
@@ -278,7 +402,7 @@ module SourceRewrite
       @nodes.each do |n|
         case n
         when Prism::CallNode
-          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && own_compare) || (n.name == :=== && fixed_pattern?(n.receiver))
+          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && (own_compare || literal?(n.receiver) || literal?(n.arguments&.arguments&.first))) || search?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
 
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode
@@ -433,10 +557,22 @@ module SourceRewrite
 
           plain_arguments(n)
           @edits[n] = -> { "#{text(n.receiver)}.#{op_name(n.name)}(#{list(n)})#{" #{text(n.block)}" if n.block}" }
-        elsif n.name == :!= && @owners.key?(:==)
+        elsif n.name == :!= && @owners.key?(:==) && !@owners.key?(:!=)
           equality(n, "!")
+        elsif n.name == :!~ && @owners.key?(:=~)
+          return if n.receiver.is_a?(Prism::RegularExpressionNode)
+
+          plain_arguments(n)
+          helper(:=~, 1)
+          @edits[n] = -> { "!#{helper_name(:=~, 1)}(#{text(n.receiver)}, #{list(n)})" }
         elsif n.name == :== && @owners.key?(:==)
           equality(n, "")
+        elsif search?(n) && @owners.key?(:==)
+          name = n.name == :count ? :count : :index
+          helper(name, 1)
+          @edits[n] = -> { "#{PREFIX}#{name}(#{[text(n.receiver), list(n)].join(", ")})" }
+        elsif n.name == :sum && @owners.key?(:+)
+          sum(n)
         elsif %i[include? member?].include?(n.name) && @owners.key?(:==)
           helper(:include, 1)
           plain_arguments(n)
@@ -445,7 +581,7 @@ module SourceRewrite
           raise GiveUp if n.name == :member? && @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[include? member?].include?(d.name) && !@parent[@parent[d]].then { |c| c.is_a?(Prism::ClassNode) && c.name.end_with?("#{PREFIX}base") } }
 
           @edits[n] = -> { "#{PREFIX}include(#{[text(n.receiver), list(n)].join(", ")})" }
-        elsif @owners.key?(n.name) && n.name != :to_s && !literal?(n.receiver)
+        elsif @owners.key?(n.name) && n.name != :to_s && (n.name == :=~ || !literal?(n.receiver)) && !n.receiver.is_a?(Prism::RegularExpressionNode)
           plain_arguments(n)
           raise GiveUp if n.block
 
@@ -497,6 +633,23 @@ module SourceRewrite
       @edits[n] = -> { "#{bang}#{helper_name(:==, 1)}(#{text(n.receiver)}, #{list(n)})" }
     end
 
+    # `xs.index(v)`・`xs.count(v)`
+    def search?(n)
+      n.is_a?(Prism::CallNode) && %i[index find_index count].include?(n.name) && n.receiver && n.block.nil? && !n.safe_navigation? && n.arguments&.arguments.to_a.size == 1 &&
+        !n.arguments.arguments[0].is_a?(Prism::SplatNode) && !n.arguments.arguments[0].is_a?(Prism::KeywordHashNode) && !heredocs_in?(n)
+    end
+
+    # Array#sum は、数が続くあいだは誤差を補いながら足し、数でない値が出たらその後を `+` で足す
+    def sum(n)
+      name = n.block ? :sum_by : :sum
+      helper(name, 0)
+      t = temp if n.block.is_a?(Prism::BlockArgumentNode)
+      @edits[n] = lambda do
+        block = t ? " { |#{t}| #{t}.#{n.block.expression.unescaped} }" : (" #{text(n.block)}" if n.block)
+        "#{PREFIX}#{name}(#{text(n.receiver)}, #{n.arguments ? list(n) : "0"})#{block}"
+      end
+    end
+
     def plain_arguments(n)
       raise GiveUp if n.safe_navigation? || n.block.is_a?(Prism::BlockArgumentNode)
       raise GiveUp if n.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
@@ -513,12 +666,16 @@ module SourceRewrite
 
     def command?(a) = a.is_a?(Prism::CallNode) && a.arguments && a.opening_loc.nil? && a.name.match?(/\A[a-z_]/)
 
-    def helper_name(op, size) = "#{PREFIX}#{NAMES.fetch(op, op)}#{size if op == :[] && size != 1 || op == :[]= && size != 2}"
+    def helper_name(op, size) = "#{PREFIX}#{NAMES.fetch(op, op)}#{size unless size == usual_size(op)}"
+
+    # 演算子をふつうに書いたときの引数の数
+    def usual_size(op) = { :[]= => 2, :+@ => 0, :-@ => 0, :~ => 0, :! => 0, :to_s => 0 }.fetch(op) { NAMES.key?(op) || SEARCHES.include?(op) ? 1 : 0 }
 
     def helper(op, size)
       @helpers[[op, size]] = true
-      helper(:==, 1) if op == :include && !@helpers[[:==, 1]]
+      helper(:==, 1) if (SEARCHES.include?(op) || op == :!= && @owners.key?(:==)) && !@helpers[[:==, 1]]
       TEXTS[op]&.each { |need| helper(need, 0) }
+      helper(:+, 1) if SUMS.include?(op)
     end
 
     # 先頭に、元の演算子を呼ぶだけの版を、クラスの定義の後ろに、それまでのクラスを見る版を置く
@@ -526,6 +683,9 @@ module SourceRewrite
       @heads = []
       return if @helpers.empty?
       return place_once if defines_only?(owners_of_helpers.last)
+
+      # クラスの本体の途中で動く呼び出しには、まだそのクラスを見る版がない
+      raise GiveUp if @boxed && (hooks? || !@single.keys.all? { |c| quiet?(class_statement(c)) })
 
       after = {}.compare_by_identity
       @helpers.each_key do |op, size|
@@ -535,7 +695,7 @@ module SourceRewrite
         names = owners.map { owner_constant(_1) }
         owners.each_with_index do |o, i|
           seen = names.first(i + 1)
-          new = helper_text(op, size, seen.reject { |c| (ancestors_of(owners[names.index(c)]) & (seen - [c])).any? }.uniq)
+          new = helper_text(op, size, seen.uniq)
           (after[o] ||= []) << new unless new == text
           text = new
         end
@@ -559,7 +719,7 @@ module SourceRewrite
       last = owners_of_helpers.last
       @heads = [last]
       before = @edits[last]
-      defs = @helpers.keys.map { |op, size| helper_text(op, size, outermost_names(own_operators(op).map { owner_constant(_1) }.uniq)) }.join("; ")
+      defs = @helpers.keys.map { |op, size| helper_text(op, size, own_operators(op).map { owner_constant(_1) }.uniq) }.join("; ")
       @edits[last] = -> { "#{before ? instance_exec(&before) : inner(last)}; #{defs}".b }
     end
 
@@ -571,7 +731,8 @@ module SourceRewrite
     end
 
     def own_operators(op)
-      return @owners[:==] if op == :include
+      return @owners[:==] if SEARCHES.include?(op)
+      return @owners[:+] if SUMS.include?(op)
 
       TEXTS.key?(op) ? @owners[:to_s] : @owners[op]
     end
@@ -581,11 +742,21 @@ module SourceRewrite
     # owners は、演算子を持つクラスの名前
     def helper_text(op, size, owners)
       name = helper_name(op, size)
-      mine = owners.map { |c| "r.is_a?(#{c})" }.join(" || ")
+      kind = TEXTS.key?(op) ? :to_s : op
+      classes = @boxed ? owners.select { |c| @single[c]&.include?(op) } : []
+      owners = outermost_names(owners & (@objects[kind] || []))
+      mine = [*owners.map { |c| "r.is_a?(#{c})" }, *classes.map { |c| "#{c}.equal?(r)" }].join(" || ")
       case op
-      when :include then return "def #{name}(r, a) = r.is_a?(Array) ? r.any? { |v| #{helper_name(:==, 1)}(v, a) } : r.include?(a)"
+      when :include then return "def #{name}(r, a) = r.is_a?(Array) ? r.any? { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.include?(a)"
+      when :index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.index(a)"
+      when :count then return "def #{name}(r, a) = r.is_a?(Array) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
       when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| #{PREFIX}text(v) }.join(a) : r.join(a)"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
+      when :sum, :sum_by
+        block = op == :sum_by
+        core = "r.is_a?(Range) && r.begin.is_a?(Integer) && s.is_a?(Integer)"
+        return "def #{name}(r, s); return #{PREFIX}out_of_model(\"sum of an object\") unless r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range); #{"return r.sum(s) if #{core}; " unless block}" \
+               "xs = []; n = s.is_a?(Numeric); r.each { |x| #{"x = yield(x); " if block}if n && x.is_a?(Numeric) then xs << x else (s = xs.sum(s) if n; n = false; s = #{helper_name(:+, 1)}(s, x)) end }; n ? xs.sum(s) : s; end"
       when :text
         return "def #{name}(r) = r" if owners.empty?
 
@@ -593,9 +764,18 @@ module SourceRewrite
       end
 
       args = %w[a b c d].first(size)
-      call = owners.empty? ? "" : "#{mine} ? r.#{op_name(op)}#{"(#{args.join(", ")})" unless args.empty?} : "
+      call = mine.empty? ? "" : "#{mine} ? r.#{op_name(op)}#{"(#{args.join(", ")})" unless args.empty?} : "
       list = args.map { ", #{_1}" }.join
+      if size != usual_size(op) && !%i[[] []=].include?(op)
+        return "def #{name}(r#{list}) = #{call}#{PREFIX}out_of_model(\"an operator with #{size} arguments\")"
+      end
+
       case op
+      # `"s" =~ obj` は `obj =~ "s"` を呼ぶ
+      when :=~
+        "def #{name}(r, a) = #{call}#{"r.is_a?(String) && (#{owners.map { |c| "a.is_a?(#{c})" }.join(" || ")}) ? a.#{op_name(op)}(r) : " unless owners.empty?}r =~ a"
+      # Object#!= は、`==` の否定
+      when :!= then "def #{name}(r, a) = #{call}#{@owners.key?(:==) ? "!#{helper_name(:==, 1)}(r, a)" : "r != a"}"
       when :== then "def #{name}(r, a) = #{call}#{equality_text(owners)}r == a"
       when :[]= then "def #{name}(r#{list}); #{call}(r[#{args[0..-2].join(", ")}] = #{args.last}); #{args.last}; end"
       when :[] then "def #{name}(r#{list}) = #{call}r[#{args.join(", ")}]"
@@ -610,8 +790,8 @@ module SourceRewrite
 
       eq = helper_name(:==, 1)
       "r.is_a?(Numeric) && (#{owners.map { |c| "a.is_a?(#{c})" }.join(" || ")}) ? (a.#{op_name(:==)}(r) ? true : false) : " \
-        "r.is_a?(Array) && a.is_a?(Array) ? r.size == a.size && (0...r.size).all? { |i| #{eq}(r[i], a[i]) } : " \
-        "r.is_a?(Hash) && a.is_a?(Hash) ? r.size == a.size && r.keys.all? { |k| a.key?(k) && #{eq}(r.fetch(k), a.fetch(k)) } : "
+        "r.is_a?(Array) && a.is_a?(Array) ? r.size == a.size && (0...r.size).all? { |i| r[i].equal?(a[i]) || #{eq}(r[i], a[i]) } : " \
+        "r.is_a?(Hash) && a.is_a?(Hash) ? r.size == a.size && r.keys.all? { |k| a.key?(k) && (r.fetch(k).equal?(a.fetch(k)) || #{eq}(r.fetch(k), a.fetch(k))) } : "
     end
   end
 end
