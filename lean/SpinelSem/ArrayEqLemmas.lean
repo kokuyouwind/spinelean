@@ -211,7 +211,7 @@ theorem hash_find_index_val_call {ms : Methods} {k a : Nat} {es : List (Value ×
 
 /-- クラスの印（Struct・Data・include）を持たないヒープのオブジェクト（配列・Hash など）。 -/
 def HeapObj.noMark : HeapObj → Prop
-  | .strct _ _ | .dataC _ _ | .incl _ _ => False
+  | .strct _ _ | .dataC _ _ | .incl _ _ | .defines _ _ => False
   | _ => True
 
 theorem structMembersH_append_noMark {h ys : Heap} (hys : ∀ o ∈ ys, o.noMark) (x : String) :
@@ -262,12 +262,33 @@ theorem includedH_set_noMark {o o' : HeapObj} (ho : o.noMark) (ho' : o'.noMark) 
     have := includedH_set_noMark ho ho' ha x
     cases p <;> simp [includedH, this]
 
+theorem definesH_append_noMark {h ys : Heap} (hys : ∀ o ∈ ys, o.noMark) (x f : String) : definesH (h ++ ys) x f = definesH h x f := by
+  have : definesH ys x f = false := by
+    simp only [definesH, List.any_eq_false]
+    intro o ho
+    have := hys o ho
+    cases o <;> simp_all [HeapObj.noMark]
+  simp only [definesH] at this ⊢
+  rw [List.any_append, this, Bool.or_false]
+
+theorem definesH_set_noMark {o o' : HeapObj} (ho : o.noMark) (ho' : o'.noMark) :
+    ∀ {h : Heap} {a : Nat}, h[a]? = some o → ∀ x f, definesH (h.set a o') x f = definesH h x f
+  | [], _, ha, _, _ => by simp at ha
+  | p :: h, 0, ha, x, f => by
+    simp at ha; subst ha
+    cases p <;> cases o' <;> simp_all [HeapObj.noMark, definesH]
+  | p :: h, a + 1, ha, x, f => by
+    simp at ha
+    have := definesH_set_noMark ho ho' ha x f
+    simp only [definesH] at this
+    simp only [definesH, List.set_cons_succ, List.any_cons, this]
+
 /-- クラスの印を持たないオブジェクトを末尾に足しても `ArrOk` のまま。 -/
 theorem ArrOk.append {h ys : Heap} (hok : ArrOk h) (hys : ∀ o ∈ ys, o.noMark) : ArrOk (h ++ ys) := by
   obtain ⟨h1, h2⟩ := hok
   refine ⟨by rw [structMembersH_append_noMark hys]; exact h1, ?_⟩
   simp only [cmpClassH] at h2 ⊢
-  rw [includedH_append_noMark hys]; exact h2
+  rw [includedH_append_noMark hys, definesH_append_noMark hys]; exact h2
 
 /-- **組み込みの Hash の `find_index([k0, v0])`**: `obj` が組の配列 `[k0, v0]`（番地 `o`）で、キーと値と Hash の組がどれも
 `PlainV` なら、`find_index(obj)` は `(k0, v0)` に等しい最初の組の添字（なければ nil）を返す。状態はヒープの末尾が伸びるだけ。 -/
@@ -294,7 +315,8 @@ theorem hash_find_index_pair_call {ms : Methods} {k a o : Nat} {es : List (Value
       refine ⟨?_, ?_⟩
       · rw [hs, List.append_assoc, structMembersH_append_noMark hm, structMembersH_set_noMark (o := .hash es d n) (o' := .hash es d (n + 1)) trivial trivial hA]; exact h1
       · simp only [cmpClassH] at h2 ⊢
-        rw [hs, List.append_assoc, includedH_append_noMark hm, includedH_set_noMark (o := .hash es d n) (o' := .hash es d (n + 1)) trivial trivial hA]; exact h2
+        rw [hs, List.append_assoc, includedH_append_noMark hm, includedH_set_noMark (o := .hash es d n) (o' := .hash es d (n + 1)) trivial trivial hA,
+          definesH_append_noMark hm, definesH_set_noMark (o := .hash es d n) (o' := .hash es d (n + 1)) trivial trivial hA]; exact h2
     have hb : arrGet s.heap (st.heap.length + ys.length) = some [kv.1, kv.2] := by
       rw [hs]
       have : st.heap.length + ys.length = (st.heap.set a (.hash es d (n + 1)) ++ ys).length := by simp

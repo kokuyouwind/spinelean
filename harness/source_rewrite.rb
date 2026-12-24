@@ -274,7 +274,11 @@ module SourceRewrite
 
         v = ps[0].value
         t = v.nil? ? "#{PREFIX}kwrest" : text(v)
-        out << (v.nil? || v.is_a?(Prism::HashNode) ? ".merge(#{t})" : ".merge(#{t}.nil? ? {} : #{t})")
+        next out << ".merge(#{t})" if v.nil? || v.is_a?(Prism::HashNode)
+        next out << ".merge(#{t}.nil? ? {} : #{t})" if splat_value?(v)
+
+        x = temp
+        out << ".merge((#{x} = #{t}).nil? ? {} : #{x})"
       end
       "(#{out})"
     end

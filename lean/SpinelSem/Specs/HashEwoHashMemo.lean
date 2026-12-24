@@ -193,7 +193,7 @@ theorem hash_copy_until_call (kk pa : Nat) (es : List (Value × Value)) (d : Val
           simp -implicitDefEqProofs only [dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq0g, arrIndex_pair_one]
           simp -implicitDefEqProofs only [bindO_ok]
-          rw [hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
+          rw [dispatch_hash, hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
           simp -implicitDefEqProofs only [bindO_ok, St.setHeap, List.lookup, beq_self_eq_true, show ("kv" == "w") = false by decide]
           have hq0g' : arrGet (s.heap.set q (.hash (hashInsert (memoPairs kf (fun j => .int (vf j)) i)
               (.int (kf i)) (.int (vf i))) .nil 0)) q0 = some [.int (kf i), .int (vf i)] := by
@@ -369,7 +369,7 @@ theorem hash_count_over_first_h_call (kk pa : Nat) (es : List (Value × Value)) 
           simp -implicitDefEqProofs only [bindO_ok]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq0g, arrIndex_pair_one]
           simp -implicitDefEqProofs only [bindO_ok]
-          rw [hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
+          rw [dispatch_hash, hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
           have hm1 : hashGet (s.heap.set q (.hash (hashInsert (memoPairs (fun j => (j : Int)) (fun j => .int (vf j)) i)
               (.int i) (.int (vf i))) .nil 0)) q =
               some (memoPairs (fun j => (j : Int)) (fun j => .int (vf j)) (i + 1), .nil, 0) := by
@@ -527,7 +527,7 @@ theorem hash_copy_index_call (kk pa : Nat) (es : List (Value × Value)) (d : Val
           simp -implicitDefEqProofs only [dispatch_array]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq0g, arrIndex_pair_one]
           simp -implicitDefEqProofs only [bindO_ok]
-          rw [hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
+          rw [dispatch_hash, hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
           simp -implicitDefEqProofs only [bindO_ok, St.setHeap, List.lookup, beq_self_eq_true, show ("kv" == "w") = false by decide]
           have hq0g' : arrGet (s.heap.set q (.hash (hashInsert (memoPairs kf (fun j => .int (vf j)) i)
               (.int (kf i)) (.int (vf i))) .nil 0)) q0 = some [.int (kf i), .int (vf i)] := by
@@ -718,7 +718,7 @@ theorem hash_keys_find_call (kk pa : Nat) (es : List (Value × Value)) (d : Valu
           simp -implicitDefEqProofs only [bindO_ok]
           rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq0g, arrIndex_pair_zero]
           simp -implicitDefEqProofs only [bindO_ok]
-          rw [hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
+          rw [dispatch_hash, hash_set (st := ⟨_, s.out, s.heap, st.frames⟩) hq rfl]
           have hm1 : memo (i + 1) (s.heap.set q (.hash (hashInsert (memoPairs (fun j => (j : Int)) (fun j => .int (kf j)) i)
               (.int i) (.int (kf i))) .nil 0)) := by
             show hashGet _ q = _

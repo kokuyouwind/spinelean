@@ -796,7 +796,20 @@ def strRefPure (what : String) : Error :=
 /-- 片方が文字列の値で、もう片方が書き換えできる String の参照か。ヒープを読まない `==` では中身を比べられない組。 -/
 @[simp] def strValRef : Value → Value → Bool
   | .str _, .ref c _ | .ref c _, .str _ => decide (c = "String")
+  -- 数と、`x.hash` の値（`hashValue`。どの数かは決めない）
+  | .int _, .obj c _ | .obj c _, .int _ | .float _, .obj c _ | .obj c _, .float _ => decide (c = "Integer")
   | _, _ => false
+
+/-- `strValRef` の組の `==`・`!=` を対象外にする理由。 -/
+def strValErr (what : String) : Value → Value → Error
+  | .obj _ _, _ | _, .obj _ _ => .outOfModel "comparing the value of a method hash with a number"
+  | _, _ => strRefPure what
+
+/-- 数の計算の相手 `w` が数でないときの TypeError。`x.hash` の値（`hashValue`）は数なので意味論の対象外。 -/
+@[simp] def coerceErr (w : Value) (cls : String) : Error :=
+  match w with
+  | .obj "Integer" _ => .outOfModel "arithmetic on the value of a method hash"
+  | _ => .exc "TypeError" s!"{cmpRepr w} can't be coerced into {cls}"
 
 /-- 左辺が String の二項演算（`==` / `!=` は `evalBinOp` が先に扱う）。
 `+` は連結、右辺が String でなければ TypeError。String にない `-` と `/` は NoMethodError。
@@ -830,6 +843,16 @@ def strBinOp (op : BinOp) (a : String) (w : Value) : Except Error Value :=
     else .error (.exc "ArgumentError" s!"comparison of String with {cmpRepr w} failed")
   | _, _ => .error (.outOfModel s!"String#{op.name} is not in the semantics")
 
+/-- `hash` の中で Integer を直に返した値と、`hash` の値から計算した値の印（docs/decisions/2026-12-24-value-object-keys.md）。 -/
+def rawHashTag : Value := .ref "%hint" 0
+def mixHashTag (n : Nat) : Value := .ref "%hmix" n
+
+/-- `hash` の値の形に、形が違っても同じ数になりうるもの（直に返した Integer・計算した値）があるか。 -/
+def hashOpaque (f : List Value) : Bool :=
+  f.any (fun v => match v with
+    | .ref c _ => c == "%hint" || c == "%hmix"
+    | _ => false)
+
 /-- 両辺がオブジェクトの `==`。ヒープの参照同士は同一性（番地）で比べる（`BasicObject#==`）。
 ただし配列同士は `Array#==` が要素を比べるので、番地が違えば意味論の対象外（同じ番地なら true）。
 値オブジェクトを含む組は前と同じく対象外。 -/
@@ -851,6 +874,11 @@ def objEq : Value → Value → Except Error Bool
   | _, .obj "Class" _ => .ok false
   -- Encoding は名前ごとに1つのオブジェクト（docs/decisions/2026-12-15-string-unpack.md）
   | .obj "Encoding" fs, .obj "Encoding" gs => .ok (decide (fs = gs))
+  -- `x.hash` の値（`hashValue`）。同じ形なら同じ数、違う形なら違う数（ぶつからないとする）。計算した値で形が違うものは決めない
+  | .obj "Integer" fs, .obj "Integer" gs =>
+    if fs = gs then .ok true
+    else if hashOpaque (fs.map (·.2)) || hashOpaque (gs.map (·.2)) then .error (.outOfModel "== between computed hash values")
+    else .ok false
   | _, _ => .error (.outOfModel "== between objects compares identity, which the semantics does not model")
 
 /-! ## Float が絡む二項演算（docs/decisions/2026-11-30-float.md） -/
@@ -896,7 +924,7 @@ def floatArgE (cls : String) (w : Value) : Except Error Float.Model :=
     match ratParts? w with
     | some (n, d) => ratToFloatE n d
     | none => .error (.outOfModel s!"{cls} arithmetic with a Complex argument")
-  else .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {cls}")
+  else .error (coerceErr w cls)
 
 /-- 既約で分母が正の Rational `n/d` の値オブジェクト（d ≠ 0）。 -/
 def ratValue (n d : Int) : Value :=
@@ -915,7 +943,7 @@ def intModObjE (mode : IntMode) (n : Int) (w : Value) : Except Error Value :=
         .error (.outOfModel "a Rational or Complex part this large in Spinel mode")
       else .ok (ratValue ((n * rd).fmod rn) rd)
     | none => .error (.outOfModel "Integer arithmetic with a Complex argument")
-  else .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
+  else .error (coerceErr w "Integer")
 
 /-- 左辺が Float か、左辺が Integer で右辺が Float の二項演算。
 - `+ - * /`: 両辺を Float にして IEEE の演算（0 で割っても例外にならず、Infinity か NaN）。右辺が数でなければ TypeError
@@ -937,7 +965,7 @@ def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value 
       .ok (.float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b))
     | some a, none => (floatArgE v.className w).map fun b =>
       .float (match op with | .add => a + b | .sub => a - b | .mul => a * b | _ => a / b)
-    | _, _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {v.className}")
+    | _, _ => .error (coerceErr w v.className)
   | .mod =>
     match v.toFloat?, w.toFloat? with
     | some a, some b =>
@@ -948,7 +976,7 @@ def floatBinOp (mode : IntMode) (op : BinOp) (v w : Value) : Except Error Value 
       match floatMod (decide (mode = .cruby)) a b with
       | some r => .ok (.float r)
       | none => .error (.exc "ZeroDivisionError" "divided by 0")
-    | _, _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into {v.className}")
+    | _, _ => .error (coerceErr w v.className)
 
 
 /-- 二項演算。`==` / `!=` はどの値の組でも定義される（両辺が値オブジェクトなら意味論の対象外）。
@@ -963,9 +991,9 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
   | v, w =>
     match op with
     | .eq => if v.isObj && w.isObj then (objEq v w).map .bool
-      else if strValRef v w then .error (strRefPure "==") else .ok (.bool (decide (v = w)))
+      else if strValRef v w then .error (strValErr "==" v w) else .ok (.bool (decide (v = w)))
     | .ne => if v.isObj && w.isObj then (objEq v w).map (fun b => .bool !b)
-      else if strValRef v w then .error (strRefPure "!=") else .ok (.bool (decide (v ≠ w)))
+      else if strValRef v w then .error (strValErr "!=" v w) else .ok (.bool (decide (v ≠ w)))
     | _ =>
       match v with
       | .str a => strBinOp op a w
@@ -989,7 +1017,7 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
         match op with
         | .lt | .le | .gt | .ge =>
           .error (.exc "ArgumentError" s!"comparison of Integer with {cmpRepr w} failed")
-        | _ => .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
+        | _ => .error (coerceErr w "Integer")
       -- Range#% は `step` と同じ ArithmeticSequence を返す（`harness/ast.rb` は左辺が Range のリテラルなら `%range_mod` に読む）。
       -- 二項演算はヒープを持たずに評価するので、左辺が変数などの `r % s` は意味論の対象外にする
       | .range _ _ _ =>
@@ -2920,7 +2948,7 @@ def intSendMore (mode : IntMode) (n : Int) : String → List Value → Except Er
     | some r => r
     | none =>
       if f = "div" ∨ f = "remainder" ∨ f = "ceildiv" ∨ f = "**" ∨ f = "pow" then intDivArgErr mode f n w
-      else if f = "&" ∨ f = "|" ∨ f = "^" then .error (.exc "TypeError" s!"{cmpRepr w} can't be coerced into Integer")
+      else if f = "&" ∨ f = "|" ∨ f = "^" then .error (coerceErr w "Integer")
       else evalUnary (.int n) f [w]
   | f, vs => evalUnary (.int n) f vs
 
@@ -4483,6 +4511,9 @@ inductive HeapObj where
   /-- 要素を同一性で比べる Set（`Set#compare_by_identity`。docs/decisions/2026-12-23-set-hash-rest.md）の要素の表。ふつうの Set の `@h` は
   `hash` で、これはその代わりに置く。`hashGet` は none を返すので、値で比べる Hash の操作は意味論の対象外になる。Hash の値としては現れない -/
   | idHash : List Value → HeapObj
+  /-- クラス（かモジュール）C が `==`・`eql?`・`hash` のどれか m を自分で定義した（か、継承・include した）ことの印
+  （docs/decisions/2026-12-24-value-object-keys.md）。クラスの定義を実行したときにヒープの末尾に置く -/
+  | defines : String → String → HeapObj
   deriving Repr, Inhabited
 
 /-- ヒープ。番地はリストの位置で、置いたものは消さない（GC は観測できない）。 -/
@@ -4844,8 +4875,22 @@ def structField (h : Heap) (a : Nat) (x : String) : Value :=
   | some fs => (fs.lookup ("@" ++ x)).getD .nil
   | none => .nil
 
-/-- クラス `c` が Comparable を include したか（印 `HeapObj.incl` を見る）。 -/
-def cmpClassH (h : Heap) (c : String) : Bool := (includedH h c).contains "Comparable"
+/-- クラス `c` が `==`・`eql?`・`hash` のうちの `f` を定義しているか（印 `HeapObj.defines` を見る）。 -/
+def definesH (h : Heap) (c f : String) : Bool :=
+  h.any (fun o => match o with
+    | .defines d g => d == c && g == f
+    | _ => false)
+
+/-- クラス `c` のオブジェクトの `==` がメソッドの呼び出しになるか: Comparable を include した（印 `HeapObj.incl`。`Comparable#==` は
+`<=>` を呼ぶ）か、`==` を自分で定義した。 -/
+def cmpClassH (h : Heap) (c : String) : Bool := (includedH h c).contains "Comparable" || definesH h c "=="
+
+/-- 値 `v` を Hash のキーにすると、クラスで定義した `hash` か `eql?` を呼ぶか。 -/
+@[simp] def ownKey (h : Heap) : Value → Bool
+  -- 組み込みのクラスには定義できない
+  | .ref "Array" _ | .ref "Hash" _ | .ref "Set" _ | .ref "String" _ => false
+  | .ref c _ => definesH h c "hash" || definesH h c "eql?"
+  | _ => false
 
 /-- 番地 `a` の Hash の中身（`eqH` が使うのでここに置く。組、既定値、動いている `each` の数）。 -/
 def hashGet (h : Heap) (a : Nat) : Option (List (Value × Value) × Value × Nat) :=
@@ -4928,10 +4973,12 @@ def hasNaNKey (es : List (Value × Value)) : Bool := es.any (fun p => isNaNKey p
 /-- `eqH` が自分では決めず、意味論の対象外にする組。CRuby の `rb_equal` は先に同一性で比べ、違えば `==` を呼ぶ。
 - 両方が NaN の Float: 同じオブジェクトかどうかで結果が変わる（`n = 0.0 / 0; [n] == [n]` は true、
   `[0.0 / 0] == [0.0 / 0]` は false）が、意味論の Float は値で同一性を持たない
-- どちらかが Comparable を include したクラスのオブジェクト（番地が同じ組を除く）: `==` が `<=>` を呼ぶが、`eqH` はメソッドを呼べない -/
+- どちらかが Comparable を include したか `==` を定義したクラスのオブジェクト（番地が同じ組を除く。CRuby の `rb_equal` は同じオブジェクトなら
+  `==` を呼ばない）: `==` がメソッドを呼ぶが、`eqH` はメソッドを呼べない。左辺が `==` を定義していない Struct・Data なら、違うクラスの
+  右辺には中身を見ずに偽 -/
 def eqUnknownH (h : Heap) : Value → Value → Bool
   | .float x, .float y => x.isNaN && y.isNaN
-  | .ref c a, .ref d b => !(a = b && c = d) && (cmpClassH h c || cmpClassH h d)
+  | .ref c a, .ref d b => !(a = b && c = d) && (cmpClassH h c || (cmpClassH h d && !(c ≠ d && (structMembersH h c).isSome)))
   | .ref c _, _ => cmpClassH h c
   | _, .ref d _ => cmpClassH h d
   | _, _ => false
@@ -4997,6 +5044,17 @@ def floatKeyOk (f : Float.Model) : Bool :=
   | .zero .negative => false
   | _ => true
 
+/-- Range の端が、`eql?` で比べるのと値で比べるのが同じか（Float は `floatKeyOk`）。 -/
+def rangeEndKeyOk : RangeEnd → Bool
+  | .float f => floatKeyOk f
+  | _ => true
+
+/-- Rational・Complex の部分が、`eql?` で比べるのと値で比べるのが同じ数か（Rational を部分に持つ Complex は入れない）。 -/
+def numKeyOk : Value → Bool
+  | .int _ => true
+  | .float f => floatKeyOk f
+  | _ => false
+
 /-- `keyNorm` で変わらず、ほかのキーと値の等しさで比べてよい Hash のキー: Integer と String（Symbol、nil・true・false、
 NaN でも -0.0 でもない Float も）。Hash が受けつけるキーは `hashKeyIn`（-0.0 と NaN も）。 -/
 def hashKeyOk : Value → Bool
@@ -5008,6 +5066,11 @@ def hashKeyOk : Value → Bool
   | .bool _ => true
   -- NaN でも -0.0 でもない Float（`floatKeyOk`）
   | .float f => floatKeyOk f
+  -- クラスの値・端が Integer の Range（`eql?` と `hash` が中身で決まり、書き換えられない。docs/decisions/2026-12-24-value-object-keys.md）
+  | .obj "Class" _ => true
+  | .range _ _ _ => true
+  | .frange lo hi _ => rangeEndKeyOk lo && rangeEndKeyOk hi
+  | .obj "Rational" fs | .obj "Complex" fs => fs.all (fun p => numKeyOk p.2)
   | _ => false
 
 /-- Hash のキーにできる値の種類: `hashKeyOk` と、どの Float も（-0.0 と NaN は `hashKeyIn` が表を見て決める）。 -/
@@ -5037,6 +5100,12 @@ def setKeyElems (h : Heap) (b : Nat) : Option (List Value) :=
 def setSameElems (ks ks' : List Value) : Bool :=
   ks.length == ks'.length && ks.all (fun k => (hashLookup (ks'.map (·, Value.nil)) k).isSome)
 
+/-- `hash` と `eql?` を自分で定義していない Struct・Data のオブジェクトか（メンバーで決まるので、中身で比べるキーになる）。 -/
+def structKey (h : Heap) (v : Value) : Bool :=
+  match v with
+  | .ref c _ => (structMembersH h c).isSome && !ownKey h v
+  | _ => false
+
 /-- 要素 `ks` の Set と `eql?` で等しいキーの組を表から探す。表のキーに、`setKeyElems` で読めない Set などがあれば none
 （等しいかを意味論で決めない）。 -/
 def setKeyFind (h : Heap) (ks : List Value) : List (Value × Value) → Option (Option (Value × Value))
@@ -5047,9 +5116,9 @@ def setKeyFind (h : Heap) (ks : List Value) : List (Value × Value) → Option (
       | .ref "Set" c => match setKeyElems h c with
         | some ks' => if setSameElems ks ks' then some (some (k, v)) else setKeyFind h ks r
         | none => none
-      -- Array・Hash と、`eql?` を定義できないユーザーのクラスのオブジェクトは、Set と等しくない
+      -- Array・Hash と、ユーザーのクラスのオブジェクトは、Set と等しくない（探す側の Set の `eql?` で比べるので、クラスの `eql?` は呼ばない）
       | .ref "Array" _ | .ref "Hash" _ => setKeyFind h ks r
-      | _ => if k.userObj h then setKeyFind h ks r else none
+      | _ => if k.userObj h || structKey h k then setKeyFind h ks r else none
 
 /-! ### Array を Hash のキーにする（docs/decisions/2026-12-20-array-keys.md）
 
@@ -5070,6 +5139,9 @@ def arrKeyTag (n : Nat) : Value := .ref "%akey[" n
 /-- `keyForm` が Hash の始まりに置く印（組の数つき）。 -/
 def hashFormTag (n : Nat) : Value := .ref "%hkey{" n
 
+/-- `keyForm` が Struct・Data のオブジェクトの始まりに置く印（クラスとメンバーの数つき。クラスが違えば等しくない）。 -/
+def structFormTag (c : String) (n : Nat) : Value := .ref ("%skey(" ++ c) n
+
 /-- 形を並べる順を決める文字列。形に出てくる値（`hashKeyOk` の値と印）どうしなら、文字列が同じなら値も同じ。 -/
 def formAtom : Value → String
   | .int n => "i" ++ toString n
@@ -5079,7 +5151,7 @@ def formAtom : Value → String
   | .bool b => if b then "t" else "f"
   | .float f => "d" ++ toString f.toBits.toNat
   | .ref c n => "r" ++ c ++ toString n
-  | _ => "?"
+  | v => "?" ++ toString (repr v)
 
 /-- 形 `a` が `b` より前か（`formAtom` の辞書式の順）。 -/
 def formBefore : List Value → List Value → Bool
@@ -5098,7 +5170,7 @@ def hashFormOf (ps : List (List Value × List Value)) : List Value :=
   hashFormTag ps.length :: (ps.foldr formInsert []).flatMap (fun p => p.1 ++ p.2)
 
 /-- Hash のキーとして `eql?` で比べる形: `hashKeyOk` の値（書き換えできる String はいまの中身）はその値1つ、Array は印と要素の形を
-並べたもの、Hash は `hashFormOf`（既定値は見ない）。ほかの値と、入れ子が `fuel` より深い Array・Hash（自分を含むものも）は none。
+並べたもの、Hash は `hashFormOf`（既定値は見ない）、Struct・Data のオブジェクトはクラスの印とメンバーの形。ほかの値と、入れ子が `fuel` より深い Array・Hash（自分を含むものも）は none。
 形が等しいことと `eql?` が同じ。 -/
 def keyForm (h : Heap) : Nat → Value → Option (List Value)
   | 0, _ => none
@@ -5113,7 +5185,17 @@ def keyForm (h : Heap) : Nat → Value → Option (List Value)
         | some fk, some fv => some (fk, fv)
         | _, _ => none)).map hashFormOf
     | none => none
-  | _ + 1, v => let v := strDeref h v; if hashKeyOk v then some [v] else none
+  | fuel + 1, v =>
+    let v := strDeref h v
+    if hashKeyOk v then some [v]
+    -- Struct・Data のオブジェクトは、クラスとメンバーの形（CRuby の `rb_struct_hash`・`rb_struct_eql`）
+    else if structKey h v then
+      match v with
+      | .ref c a => match structMembersH h c with
+        | some xs => (xs.mapM (fun x => keyForm h fuel (structField h a x))).map (fun fs => structFormTag c xs.length :: fs.flatten)
+        | none => none
+      | _ => none
+    else none
 
 /-- 番地 `b` の Array・Hash を Hash のキーにしたときに残した形（`hashArrKeyO`）。 -/
 def akeySnaps (h : Heap) (b : Nat) : List (List Value) :=
@@ -5128,6 +5210,24 @@ def akeySnapObj (b : Nat) (fm : List Value) : HeapObj := .arr (.ref "%akey" b ::
 def isHashForm : List Value → Bool
   | .ref "%hkey{" _ :: _ => true
   | _ => false
+
+/-- 表のキー `ek` が Struct・Data のオブジェクトのときの `arrKeyMatch`（`hash`・`eql?` を定義したクラスのものは none）。 -/
+def structKeyMatch (h : Heap) (fk : List Value) (ek : Value) : Option Bool :=
+  match ek with
+  | .ref _ c =>
+    if structKey h ek then
+      match keyForm h (h.length + 1) ek with
+      | some fc =>
+        if fc = fk then
+          let ss := akeySnaps h c
+          if ss.isEmpty then none
+          else if ss.all (fun s => s = fk) then some true
+          else if ss.all (fun s => s ≠ fk) then some false
+          else none
+        else some false
+      | none => none
+    else none
+  | _ => none
 
 /-- 表のキー `ek` が、形 `fk` の Array・Hash と `eql?` で等しいか。決められなければ none。CRuby は覚えた `hash` が `fk` の `hash` で、
 いまの中身が `fk` のキーに当たる。Array・Hash のキーは、いまの形が `fk` でなければ等しくない。`fk` なら、残した形（覚えた `hash` は
@@ -5160,7 +5260,7 @@ def arrKeyMatch (h : Heap) (fk : List Value) (ek : Value) : Option Bool :=
       else some false
     | none => none
   | .ref "Set" _ => some false
-  | v => if hashKeyLike v || v.userObj h then some false else none
+  | v => if hashKeyLike v || v.userObj h then some false else structKeyMatch h fk v
 
 /-- 形 `fk` の Array・Hash のキーの組を表から探す（見つからなければ `some none`、決められなければ none）。 -/
 def arrKeyFind (h : Heap) (fk : List Value) : List (Value × Value) → Option (Option (Value × Value))
@@ -5178,6 +5278,13 @@ def arrKeyStable (h : Heap) (k : Value) : Bool :=
     match keyForm h (h.length + 1) k with
     | some fc => let ss := akeySnaps h c; !ss.isEmpty && ss.all (fun s => s = fc)
     | none => false
+  | .ref _ c =>
+    -- Struct・Data のキーも同じ。`hash`・`eql?` を定義したクラスのキーは、いまの `hash` を呼ばずには決められないので false
+    if structKey h k then
+      match keyForm h (h.length + 1) k with
+      | some fc => let ss := akeySnaps h c; !ss.isEmpty && ss.all (fun s => s = fc)
+      | none => false
+    else !ownKey h k
   | _ => true
 
 /-- 中身で比べるキー `k`（`refKey`）の組を表から探す。Array・Hash は `arrKeyFind`、Set は `setKeyFind`（キーにした Set は書き換えると
@@ -5192,7 +5299,15 @@ def refKeyFind (h : Heap) (es : List (Value × Value)) (k : Value) : Option (Opt
     match setKeyElems h b with
     | some ks => setKeyFind h ks es
     | none => none
-  | _ => none
+  | _ =>
+    if structKey h k then
+      match keyForm h (h.length + 1) k with
+      | some fk => arrKeyFind h fk es
+      | none => none
+    else none
+
+/-- 値の等しさ（`hashLookup`）では比べられないキーか: 中身で比べるもの（`refKey` と Struct・Data）と、`hash`・`eql?` を定義したクラスのもの。 -/
+def formKey (h : Heap) (v : Value) : Bool := refKey v || structKey h v || ownKey h v
 
 /-- 別の Hash の組の列 `fs` でキー `k` を `eql?` で探す（`==`・`eql?`・`<=` が使う）: 中身で比べるキーは `refKeyFind`、ほかは
 `hashLookup`。 -/
@@ -5201,6 +5316,10 @@ def hashLookupR (h : Heap) (fs : List (Value × Value)) (k : Value) : Except Err
     match refKeyFind h fs k with
     | some r => .ok (r.map (·.2))
     | none => .error (.outOfModel "a Hash key that is a Set, a Hash or an Array whose elements are not Hash keys in the semantics")
+  else if structKey h k || ownKey h k then
+    match refKeyFind h fs k with
+    | some r => .ok (r.map (·.2))
+    | none => .error (.outOfModel "looking up a Struct key, or a key whose class defines hash or eql?, in another Hash")
   else .ok (hashLookup fs k)
 
 /-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
@@ -5479,6 +5598,56 @@ def BinOp.cmpName? : BinOp → Option String
   | .eq => some "==" | .ne => some "!="
   | _ => none
 
+/-- ヒープに置いたものが変わっていないか。書き換えられるもの（インスタンス変数・配列・セル・Hash・書き換えできる String）は
+中身を、書き換えられないもの（Proc・呼び出しの印など）は種類を比べる。 -/
+def HeapObj.same : HeapObj → HeapObj → Bool
+  | .fields a, .fields b => decide (a = b)
+  | .arr a, .arr b => decide (a = b)
+  | .cell a, .cell b => decide (a = b)
+  | .hash a d n, .hash b e k => decide (a = b) && decide (d = e) && n == k
+  | .idHash a, .idHash b => decide (a = b)
+  | .defines a f, .defines b g => a == b && f == g
+  | .strBuf a, .strBuf b => a == b
+  | .strLock a, .strLock b => a == b
+  | .const a v, .const b w => a == b && decide (v = w)
+  | .cls a p, .cls b q => a == b && p == q
+  | .strct a ms, .strct b ns => a == b && ms == ns
+  | .dataC a ms, .dataC b ns => a == b && ms == ns
+  | .incl a ms, .incl b ns => a == b && ms == ns
+  | .proc .., .proc .. => true
+  | .procComp .., .procComp .. => true
+  | .procCurry .., .procCurry .. => true
+  | .home, .home => true
+  | .byteStr e a, .byteStr f b => e == f && a == b
+  | .bin a, .bin b => a == b
+  | .frozen a x, .frozen b y => a.same b && x == y
+  | _, _ => false
+
+/-- 2つのヒープが同じか（`HeapObj.same`）。 -/
+def heapSame (a b : Heap) : Bool := a.length == b.length && (a.zip b).all fun p => p.1.same p.2
+
+/-- 値を返すだけのメソッドの呼び出し。前からあったものと出力を変えなければ値だけを取り出し（新しく置いたものは、値が指さなければ
+どこからもたどれない）、変えたら意味論の対象外。 -/
+def pureCallO (inv : String → List Value → St → Outcome Value) (f : String) (vs : List Value) (st : St) : Except Error Value :=
+  match inv f vs st with
+  | (.error .outOfFuel, _) => .error .outOfFuel
+  | (.error (.outOfModel m), _) => .error (.outOfModel m)
+  | (r, st2) =>
+    if st2.out = st.out ∧ heapSame st.heap (st2.heap.take st.heap.length) = true then
+      match r with
+      | .ok v => .ok v
+      | .error (.exc c m w) => .error (.exc c m w)
+      | .error _ => .error (.outOfModel "hash or eql? that leaves by a jump")
+    else .error (.outOfModel "hash or eql? that has a side effect")
+
+/-- `==` を自分で定義したクラスのオブジェクトの、同じオブジェクトどうしの `==`。`a == a` と書けば呼ぶが、組み込みの操作の中（`include?` など。
+`rb_equal`）では呼ばずに真になる。どちらでも同じになる、何も変えずに true を返すときだけ値を決める。 -/
+def ownSelfEqO (inv : String → List Value → St → Outcome Value) (c : String) (v : Value) (st : St) : Outcome Value :=
+  match pureCallO inv (methodKey c "==") [v, v] st with
+  | .ok (.bool true) => (.ok (.bool true), st)
+  | .error .outOfFuel => (.error .outOfFuel, st)
+  | _ => (.error (.outOfModel "== of an object with itself that is not simply true"), st)
+
 /-- 二項演算の呼び出し（docs/decisions/2026-12-02-module-comparable.md）。
 - 左辺が Comparable を include したクラスのオブジェクトで、演算子が比較（`< <= > >= == !=`）なら、そのクラスのメソッド
   `C#<` などを呼ぶ（`inv`）。ただし `a == a`（同じオブジェクト）は Comparable#== と同じく `<=>` を呼ばずに true
@@ -5496,7 +5665,9 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
     | some f =>
       if cmpClassH st.heap c then
         match op, w with
-        | .eq, .ref _ b => if a = b then (.ok (.bool true), st) else inv (methodKey c f) [v, w] st
+        | .eq, .ref _ b =>
+          if a = b then (if definesH st.heap c "==" then ownSelfEqO inv c v st else (.ok (.bool true), st))
+          else inv (methodKey c f) [v, w] st
         | _, _ => inv (methodKey c f) [v, w] st
       else binopO mode op v w st
     | none => binopO mode op v w st
@@ -5652,6 +5823,7 @@ def inspectV? (h : Heap) : Nat → List Nat → Value → Option String
             | .ref "Array" b => (inspectV? h fuel (a :: stk) (.ref "Array" b)).map (· ++ " => ")
             -- Hash のキーは `{a: 1} => v`（docs/decisions/2026-12-23-set-hash-rest.md）
             | .ref "Hash" b => (inspectV? h fuel (a :: stk) (.ref "Hash" b)).map (· ++ " => ")
+            | .ref c b => if (structMembersH h c).isSome then (inspectV? h fuel (a :: stk) (.ref c b)).map (· ++ " => ") else hashKeyShow? p.1
             | k => hashKeyShow? k
           let w ← inspectV? h fuel (a :: stk) p.2
           pure (k ++ w))).map hashBraces
@@ -6215,7 +6387,7 @@ def hashKeyIn (es : List (Value × Value)) (k : Value) : Bool := hashKeyLike k &
 
 /-- キーに探す Array・Hash（`.ref`）が表のどのキーとも `eql?` で等しくないか: 表のキーがどれも `hashKeyLike`
 （Integer・String・Symbol・nil・true・false・Float）なら等しいものはない。`Array#eql?`・`Hash#eql?` は Array・Hash でない値には
-false で、`hash` と `eql?` はユーザーのクラスに定義できない（`reservedMethodNames`）ので、探す途中でユーザーのメソッドも呼ばれない。 -/
+false。探す側の `eql?` だけを呼ぶので、表のキーのクラスが `eql?` を定義していても呼ばれない。 -/
 def hashMissKey (es : List (Value × Value)) : Value → Bool
   | .ref c _ => (c == "Array" || c == "Hash") && es.all (fun p => hashKeyLike p.1)
   | _ => false
@@ -6732,8 +6904,18 @@ def hashLitArr (h : Heap) : List (Value × Value) → List (Value × Value) → 
       | some none => hashLitArr h r (es ++ [(k, v)]) ss
       | none => none
     -- 書き換えできる String のキーは中身の複製（`hashRefKeyO` と同じ）
-    | .ref c _ =>
-      if hashObjKeyOk h c || hashKeyIn es (strDeref h k) then hashLitArr h r (hashInsert es (strDeref h k) v) ss else none
+    | .ref c b =>
+      if (hashObjKeyOk h c && !ownKey h k) || hashKeyIn es (strDeref h k) then hashLitArr h r (hashInsert es (strDeref h k) v) ss
+      -- Struct・Data のキーは Array と同じ
+      else if structKey h k then
+        match keyForm h (h.length + 1) k with
+        | some fk =>
+          match arrKeyFind (h ++ ss) fk es with
+          | some (some q) => hashLitArr h r (es.map (fun p => if p.1 = q.1 then (p.1, v) else p)) ss
+          | some none => hashLitArr h r (es ++ [(k, v)]) (ss ++ [akeySnapObj b fk])
+          | none => none
+        | none => none
+      else none
     | _ => if hashKeyIn es k then hashLitArr h r (hashInsert es k v) ss else none
 
 /-- Hash を作る（`Expr.hash` の値。並びは既定値、キー、値、キー、値…）。同じキーが2回あれば後の値（Ruby と同じ）。 -/
@@ -6808,13 +6990,22 @@ def hashInsertR (h : Heap) (acc : List (Value × Value) × List HeapObj) (k v : 
       | some none => some (es ++ [(k, v)], ss)
       | none => none
     | _, _ => none
+  else if structKey h k then
+    match k, keyForm h (h.length + 1) k with
+    | .ref _ b, some fk =>
+      match arrKeyFind (h ++ ss) fk es with
+      | some (some q) => some (es.map (fun p => if p.1 = q.1 then (p.1, v) else p), ss)
+      | some none => if es.any (fun p => p.1 = k) then none else some (es ++ [(k, v)], ss ++ [akeySnapObj b fk])
+      | none => none
+    | _, _ => none
+  else if ownKey h k then none
   else some (hashInsert es k v, ss)
 
 /-- `merge`・`update` の組（`hashMergeAll`）。どちらかに中身で比べるキー（Array・Set・Hash）があれば、キーを `hashInsertR` で
 足す（キーを同一性で比べてはいけない）。新しく足した Array のキーの形を残すヒープの配列も返す。決められなければ none。 -/
 def hashMergeR (h : Heap) (es : List (Value × Value)) (fss : List (List (Value × Value))) :
     Option (List (Value × Value) × List HeapObj) :=
-  if (es ++ fss.flatten).any (fun p => refKey p.1) then
+  if (es ++ fss.flatten).any (fun p => formKey h p.1) then
     fss.foldlM (fun acc fs => fs.foldlM (fun acc p => hashInsertR h acc p.1 p.2) acc) (es, [])
   else some (hashMergeAll es fss, [])
 
@@ -6826,7 +7017,7 @@ def hashArrKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : 
   let oom : Outcome Value :=
     (.error (.outOfModel "a Hash key that is an Array or a Hash whose elements are not Integer, String, Symbol, nil, true, false, Float or such Arrays and Hashes"), st)
   match k with
-  | .ref "Array" b | .ref "Hash" b =>
+  | .ref _ b =>
     match hashGet st.heap a with
     | none => (.error danglingError, st)
     | some (es, d, n) =>
@@ -6948,10 +7139,10 @@ def hashSetKeyO (a b : Nat) (f : String) (r : List Value) (st : St) : Outcome Va
 
 /-! ### ユーザーのクラスのオブジェクトをキーにする Hash（docs/decisions/2026-12-16-object-introspect.md）
 
-ユーザーのクラスでは `hash` と `eql?` を定義できない（`reservedMethodNames`）ので、オブジェクトのキーは Object#hash・Object#eql? の
-同一性で比べる。ヒープに置いたオブジェクト（`.ref C b`）は番地が同一性なので、組の列の中で値として等しいキーがちょうど同じ
+`hash` も `eql?` も定義していないクラスのオブジェクトのキーは、Object#hash・Object#eql? の同一性で比べる（定義したクラスのものは
+`hashOwnKeyO`。docs/decisions/2026-12-24-value-object-keys.md）。ヒープに置いたオブジェクト（`.ref C b`）は番地が同一性なので、組の列の中で値として等しいキーがちょうど同じ
 オブジェクト。値オブジェクト（`.obj`）は同一性を持たないので、キーにすると意味論の対象外のまま。Struct・Data のクラスは
-`hash`・`eql?` がメンバーで決まるので入れない。 -/
+`hash`・`eql?` がメンバーで決まるので、形で比べる（`structKey`）。 -/
 
 /-- オブジェクトのキー `k` で探す・足す・消す（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。 -/
 def hashObjKeyO (a : Nat) (k : Value) (f : String) (r : List Value) (st : St) : Outcome Value :=
@@ -7025,7 +7216,9 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
     else match k with
       | .ref "Array" _ | .ref "Hash" _ => hashArrKeyO a k "[]=" [v] st
       | .ref "Set" b => hashSetKeyO a b "[]=" [v] st
-      | .ref c _ => if hashObjKeyOk h c then hashObjKeyO a k "[]=" [v] st else oom "a Hash key other than Integer, String or Symbol"
+      | .ref c _ =>
+        if hashObjKeyOk h c then hashObjKeyO a k "[]=" [v] st
+        else if structKey h k then hashArrKeyO a k "[]=" [v] st else oom "a Hash key other than Integer, String or Symbol"
       | _ => oom "a Hash key other than Integer, String or Symbol"
   -- `dig(k, ...)` は `self[k]`（既定値を使う）から続ける（`digO`）
   | "dig", k :: ks => digO st (.ref "Hash" a) (k :: ks)
@@ -7242,7 +7435,10 @@ def hashRefKeyO (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Val
   -- Set のキー（`hashSetKeyO`）
   | .ref "Set" b :: r => hashSetKeyO a b f r st
   -- ヒープに置いたユーザーのクラスのオブジェクトのキー（`hashObjKeyO`）
-  | .ref c b :: r => if hashObjKeyOk st.heap c then hashObjKeyO a (.ref c b) f r st else bad
+  | .ref c b :: r =>
+    if hashObjKeyOk st.heap c then hashObjKeyO a (.ref c b) f r st
+    -- Struct・Data のキーは Array と同じく中身の形で比べる
+    else if structKey st.heap (.ref c b) then hashArrKeyO a (.ref c b) f r st else bad
   | _ => bad
 
 /-- CRuby が値そのものを持つ（同じ値がいつも同じオブジェクトになる）Float か: 0.0 と、絶対値が 2^-200〜2^200 のもの
@@ -13955,6 +14151,177 @@ def convKind : String → Option (String × Bool)
     | none => none
   | _ => none
 
+/-! ## `hash`・`eql?` を定義したクラスのオブジェクトをキーにする Hash（docs/decisions/2026-12-24-value-object-keys.md）
+
+CRuby の Hash は、キー k で探すとき `k.hash` を呼び、覚えた `hash` が同じキー e に `k.eql?(e)` を呼ぶ。`hash` の値そのもの（種つきの数）は
+決めず、何から計算したかの **形**（`List Value`）で持つ。形が同じなら同じ数、違えば違う数（ぶつからない）とする。`hash` が Integer を直に
+返したら `[%hint, n]`、`hash` の値から計算したら `[%hmix, …]` で、これらは形が違っても、下位の8ビットなどがぶつかって `eql?` が
+呼ばれうるので、`eql?` が偽になることを確かめ、真なら意味論の対象外にする（CRuby の結果が表の大きさで変わる）。
+呼ぶ回数と順は表の大きさと中の作りで変わるので、呼んだメソッドが出力かヒープを変えたら対象外。 -/
+
+/-- `hash` メソッドが返した値の形。Integer でない値（CRuby は `to_int` を呼ぶか TypeError）と、`hash` の中で作ったオブジェクトの同一性による値は対象外。 -/
+def hashResult (n : Nat) : Value → Except Error (List Value)
+  | .int i => .ok [rawHashTag, .int i]
+  | .obj "Integer" fs =>
+    if fs.any (fun p => match p.2 with | .ref c a => !c.startsWith "%" && n ≤ a | _ => false) then
+      .error (.outOfModel "hash of an object that is made inside the method hash")
+    else .ok (fs.map (·.2))
+  | _ => .error (.outOfModel "a method hash that returns a value other than an Integer")
+
+/-- `v.hash` の形。Array は要素の形を並べ、`hash` を定義したクラスのオブジェクトはそのメソッドを呼び、ほかのユーザーのクラスの
+オブジェクトは同一性。 -/
+def hashFormO (inv : String → List Value → St → Outcome Value) (st : St) : Nat → Value → Except Error (List Value)
+  | 0, _ => .error (.outOfModel "hash of an Array nested too deep (or containing itself)")
+  | fuel + 1, v =>
+    let v := strDeref st.heap v
+    if hashKeyIn [] v then (if isNaNKey v then .error (.outOfModel "hash of NaN") else .ok [keyNorm v])
+    else match keyForm st.heap (st.heap.length + 1) v with
+    | some f => .ok f
+    | none =>
+      match v with
+      | .ref c a =>
+        if c = "Array" then
+          match arrGetF st.heap a with
+          | some xs => (xs.mapM (hashFormO inv st fuel)).map (fun fs => arrKeyTag xs.length :: fs.flatten)
+          | none => .error danglingError
+        else if definesH st.heap c "hash" then
+          match pureCallO inv (methodKey c "hash") [v] st with
+          | .ok r => hashResult st.heap.length r
+          | .error e => .error e
+        else if userObjClass st.heap c then .ok [v]
+        else .error (.outOfModel s!"hash of an instance of {c}")
+      | v => .error (.outOfModel s!"hash of an instance of {v.className}")
+
+/-- `x.hash` の値。`is_a?(Integer)` などが答えられるように Integer のクラスの値オブジェクトとして持ち、中身（形）を読む操作は対象外。 -/
+def hashValue (f : List Value) : Value := .obj "Integer" (f.map (fun v => ("", v)))
+
+/-- 表のキー `k` を入れたときに覚えた `hash` の形。 -/
+def storedHash (h : Heap) (k : Value) : Option (List Value) :=
+  match k with
+  | .ref c a =>
+    if refKey k || structKey h k || definesH h c "hash" then
+      if c = "Set" then some [k] else
+      match akeySnaps h a with
+      | s :: ss => if ss.all (fun t => t = s) then some s else none
+      | [] => none
+    else some [k]
+  | k => some [keyNorm k]
+
+/-- `k.eql?(e)`（`k` と `e` は別のオブジェクト。クラスに `eql?` がなければ同一性なので偽）。 -/
+def ownEql (inv : String → List Value → St → Outcome Value) (st : St) (k e : Value) : Except Error Bool :=
+  match k with
+  | .ref c _ => if definesH st.heap c "eql?" then (pureCallO inv (methodKey c "eql?") [k, e] st).map Value.truthy else .ok false
+  | _ => .ok false
+
+/-- `hash` の形が `fk` のキー `k` と等しいキーの組を、表の前から探す。 -/
+def ownKeyFind (inv : String → List Value → St → Outcome Value) (st : St) (k : Value) (fk : List Value) :
+    List (Value × Value) → Except Error (Option (Value × Value))
+  | [] => .ok none
+  | p :: r =>
+    match storedHash st.heap p.1 with
+    | none => .error (.outOfModel "a Hash key whose hash at the time it was stored is not determined")
+    | some fs =>
+      if fs = fk then
+        if p.1 = k then .ok (some p)
+        else match ownEql inv st k p.1 with
+          | .ok true => .ok (some p)
+          | .ok false => ownKeyFind inv st k fk r
+          | .error e => .error e
+      else if hashOpaque fk || hashOpaque fs then
+        if p.1 = k then .error (.outOfModel "a Hash key whose hash changed after it was stored")
+        else match ownEql inv st k p.1 with
+          | .ok true => .error (.outOfModel "eql? is true for keys whose hash differs")
+          | .ok false => ownKeyFind inv st k fk r
+          | .error e => .error e
+      else ownKeyFind inv st k fk r
+
+/-- 最初の引数が、`hash` か `eql?` を定義したクラスのオブジェクトか。 -/
+@[simp] def ownKeyArg (h : Heap) : List Value → Bool
+  | k :: _ => ownKey h k
+  | [] => false
+
+/-- 探して見つかった組 `m` から、Hash（番地 `a`、組 `es`、既定値 `d`、動いている `each` の数 `n`）のメソッドの結果を作る。
+新しいキーには、覚えた `hash` の形 `fk` を残す（`akeySnapObj`）。 -/
+def ownKeyOpO (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (k : Value) (fk : List Value)
+    (m : Option (Value × Value)) (f : String) (r : List Value) (st : St) : Outcome Value :=
+  match f, r with
+  | "[]", [] => (.ok ((m.map (·.2)).getD d), st)
+  | "key?", [] | "has_key?", [] | "include?", [] | "member?", [] => (.ok (.bool m.isSome), st)
+  | "fetch", [dv] => (.ok ((m.map (·.2)).getD dv), st)
+  | "fetch", [] => match m with
+    | some (_, v) => (.ok v, st)
+    | none => (.error (hashKeyError st.heap k), st)
+  | "delete", [] => match m with
+    | some (mk, v) => (.ok v, st.setHeap a (.hash (es.filter (fun p => !(p.1 = mk))) d n))
+    | none => (.ok .nil, st)
+  | "[]=", [v] | "store", [v] => match m with
+    | some (mk, _) => (.ok v, st.setHeap a (.hash (es.map (fun p => if p.1 = mk then (p.1, v) else p)) d n))
+    | none =>
+      if n ≠ 0 then (.error hashIterAddError, st)
+      else if es.any (fun p => p.1 = k) then (.error (.outOfModel "the same object as two keys of a Hash"), st)
+      else
+        let st' := st.setHeap a (.hash (es ++ [(k, v)]) d n)
+        match k with
+        | .ref _ b => (.ok v, { st' with heap := st'.heap ++ [akeySnapObj b fk] })
+        | _ => (.ok v, st')
+  | _, _ => (.error (.outOfModel s!"Hash#{f} with a key whose class defines hash or eql? is not in the semantics"), st)
+
+/-- `hashOwnKeyO` が答えるメソッド。ほかの名前は `hashSendO`。 -/
+def ownKeyNames : List String := ["[]", "key?", "has_key?", "include?", "member?", "fetch", "delete", "[]=", "store"]
+
+/-- キーが `hash` か `eql?` を定義したクラスのオブジェクトの、Hash（番地 `a`）のメソッド。凍結した Hash は、探すだけのメソッドだけ。 -/
+def hashOwnKeyO (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match vs with
+  | k :: r =>
+    if !ownKeyNames.contains f then hashSendO a f vs st else
+    let run (es : List (Value × Value)) (d : Value) (n : Nat) : Outcome Value :=
+      match hashFormO inv st (st.heap.length + 1) k with
+      | .error e => (.error e, st)
+      | .ok fk =>
+        match ownKeyFind inv st k fk es with
+        | .error e => (.error e, st)
+        | .ok m => ownKeyOpO a es d n k fk m f r st
+    match hashGet st.heap a with
+    | some (es, d, n) => run es d n
+    | none =>
+      match hashGetF st.heap a with
+      | some (es, d, n) => if f = "delete" ∨ f = "[]=" ∨ f = "store" then hashSendO a f vs st else run es d n
+      -- 同一性で比べる Set の要素の表
+      | none => hashSendO a f vs st
+  | [] => hashSendO a f vs st
+
+/-- Hash リテラルの組を、`h[k] = v` で順に入れる（`hash`・`eql?` を定義したクラスのあるプログラムの Hash リテラル）。 -/
+def hashFillO (inv : String → List Value → St → Outcome Value) (a : Nat) : List Value → St → Outcome Value
+  | k :: v :: r, st =>
+    bindO (if ownKey st.heap k then hashOwnKeyO inv a "[]=" [k, v] st else hashSendO a "[]=" [k, v] st) (fun _ st1 => hashFillO inv a r st1)
+  | _, st => (.ok (.ref "Hash" a), st)
+
+/-- 内部の呼び出し `nil.%conv(k, …)` のうち、`hash`・`eql?` についてのもの:
+- `%hash x`: `x.hash`
+- `%hash_lit k v k v …`: Hash リテラル
+- `%hash_mix op x y`: `hash` メソッドの中の `x.hash ^ y.hash` などの、`hash` の値からの計算（順を入れ替えた計算は同じ数になりうるので、違う形
+  どうしは比べない） -/
+@[simp] def hashConvNames : List String := ["%hash", "%hash_lit", "%hash_mix"]
+
+def hashConvO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (k : String) (vs : List Value) (st : St) : Outcome Value :=
+  match k, vs with
+  | "%hash", [v] =>
+    match v with
+    | .ref c _ => if c ≠ "Array" ∧ definesH st.heap c "hash" = true then inv (methodKey c "hash") [v] st
+      else liftE st ((hashFormO inv st (st.heap.length + 1) v).map hashValue)
+    | _ => liftE st ((hashFormO inv st (st.heap.length + 1) v).map hashValue)
+  | "%hash_lit", vs => bindO (allocO "Hash" (.hash [] .nil 0) st) (fun _ st1 => hashFillO inv st.heap.length vs st1)
+  | "%hash_mix", [.str op, v, w] =>
+    match v, w with
+    | .obj "Integer" fs, .obj "Integer" gs => (.ok (hashValue (mixHashTag 2 :: .sym op :: fs.map (·.2) ++ mixHashTag 0 :: gs.map (·.2))), st)
+    | .obj "Integer" fs, .int n => (.ok (hashValue (mixHashTag 2 :: .sym op :: fs.map (·.2) ++ [mixHashTag 1, .int n])), st)
+    | .int n, .obj "Integer" gs => (.ok (hashValue (mixHashTag 2 :: .sym op :: mixHashTag 1 :: .int n :: gs.map (·.2))), st)
+    | v, w => match BinOp.ofName? op, v, w with
+      | some o, v, w => binopD mode inv o v w st
+      | none, .int n, .int m => liftE st (intSendMore mode n op [.int m])
+      | none, _, _ => (.error (.outOfModel s!"{v.className}#{op} in a method hash"), st)
+  | _, _ => (.error (.outOfModel s!"{k} with {vs.length} argument(s)"), st)
+
 /-- `nil.%conv(k, v, ...)`: ユーザーのクラスのオブジェクトは `userConvO`、Integer の Range と Hash の `Array(v)` は `to_a`、
 ほかは `nilConvO`。 -/
 def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (vs : List Value) (st : St) :
@@ -13970,7 +14337,8 @@ def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value
         -- クラスの値の `new` は、`C.new(...)`（`Expr.new`）と同じく initialize を呼ぶ
         match classNewUser? st.heap vs with
         | some (c, ws) => inv (ctorName c) (.obj c [] :: ws) st
-        | none => nilConvO mode "%conv" vs st
+        | none => if hashConvNames.contains k then hashConvO mode inv k (v :: rest) st else nilConvO mode "%conv" vs st
+  | [.str "%hash_lit"] => allocO "Hash" (.hash [] .nil 0) st
   | _ => nilConvO mode "%conv" vs st
 
 /-- 単項の `-x`。書き換えできる String は、いまの中身の書き換えのない String（`String#-@` は凍結して重複をなくした文字列を返す。
@@ -14326,33 +14694,6 @@ def objCmpRoute (vs : List Value) : Option (List Value) → Bool
   | some xs => vs.isEmpty && !xs.isEmpty && xs.all Value.isUserObj
   | none => false
 
-/-- ヒープに置いたものが変わっていないか。書き換えられるもの（インスタンス変数・配列・セル・Hash・書き換えできる String）は
-中身を、書き換えられないもの（Proc・呼び出しの印など）は種類を比べる。 -/
-def HeapObj.same : HeapObj → HeapObj → Bool
-  | .fields a, .fields b => decide (a = b)
-  | .arr a, .arr b => decide (a = b)
-  | .cell a, .cell b => decide (a = b)
-  | .hash a d n, .hash b e k => decide (a = b) && decide (d = e) && n == k
-  | .idHash a, .idHash b => decide (a = b)
-  | .strBuf a, .strBuf b => a == b
-  | .strLock a, .strLock b => a == b
-  | .const a v, .const b w => a == b && decide (v = w)
-  | .cls a p, .cls b q => a == b && p == q
-  | .strct a ms, .strct b ns => a == b && ms == ns
-  | .dataC a ms, .dataC b ns => a == b && ms == ns
-  | .incl a ms, .incl b ns => a == b && ms == ns
-  | .proc .., .proc .. => true
-  | .procComp .., .procComp .. => true
-  | .procCurry .., .procCurry .. => true
-  | .home, .home => true
-  | .byteStr e a, .byteStr f b => e == f && a == b
-  | .bin a, .bin b => a == b
-  | .frozen a x, .frozen b y => a.same b && x == y
-  | _, _ => false
-
-/-- 2つのヒープが同じか（`HeapObj.same`）。 -/
-def heapSame (a b : Heap) : Bool := a.length == b.length && (a.zip b).all fun p => p.1.same p.2
-
 /-- `Array#sort` が呼ぶ `x <=> y`（`%obj_cmp`）の結果 `r` を、呼ぶ前の状態 `st` と比べる。出力かヒープが変わったら、
 例外や `break` などで抜けたら意味論の対象外（CRuby で呼ぶ組と順は libc で決まるので）。fuel 切れはそのまま。 -/
 def pureCmpO (r : Outcome Value) (st : St) : Outcome Value :=
@@ -14394,6 +14735,81 @@ def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome
   else match objRouteName st.heap f vs (arrGet st.heap a) with
     | some g => inv (methodKey "Array" g) (.ref "Array" a :: vs) st
     | none => arraySendO mode a f vs st
+
+/-! ### 要素の `==` を呼ぶ配列のメソッド（docs/decisions/2026-12-24-value-object-keys.md）
+
+`include?`・`count(x)`・`delete(x)`・`rindex`・`assoc`・`rassoc` は、要素 `e` ごとに `rb_equal(e, x)`（同じオブジェクトなら真、違えば `e == x`）で比べる。
+比べるものにユーザーのクラスのオブジェクトがあれば、`e == x` をメソッドの呼び出しとして順に行う（`arrSearchO`）。なければ `arraySendO`。 -/
+
+@[simp] def isArrSearch : String → Bool
+  | "include?" | "count" | "delete" | "rindex" | "assoc" | "rassoc" => true
+  | _ => false
+
+/-- `==` がメソッドの呼び出しになりうる値（組み込みのクラスでないヒープのオブジェクト）か。 -/
+def eqMayCall : Value → Bool
+  | .ref "Array" _ | .ref "Hash" _ | .ref "Set" _ | .ref "String" _ => false
+  | .ref _ _ => true
+  | _ => false
+
+/-- 比べる値と、それに対応する要素の並び（`assoc`・`rassoc` は要素の配列の1つ目・2つ目、ほかは要素そのもの）。 -/
+def arrSearchCands (h : Heap) (f : String) (xs : List Value) : List (Value × Value) :=
+  let part (n : Nat) := xs.filterMap (fun x => match x with
+    | .ref "Array" b => ((arrGetF h b).bind (·[n]?)).map (·, x)
+    | _ => none)
+  match f with
+  | "assoc" => part 0
+  | "rassoc" => part 1
+  | _ => xs.map (fun x => (x, x))
+
+/-- 番地 `a` の配列への `f(vs)` が、要素の `==` を呼びうるか。呼びうるなら、配列の中身と探す値。 -/
+def arrSearchRoute (h : Heap) (a : Nat) (f : String) (vs : List Value) : Option (List Value × Value) :=
+  match vs, arrGetF h a with
+  | [x], some xs => if eqMayCall x || (arrSearchCands h f xs).any (fun p => eqMayCall p.1) then some (xs, x) else none
+  | _, _ => none
+
+/-- `rb_equal(e, x)`: 同じオブジェクトなら真、違えば `e == x`。NaN どうしは同じオブジェクトかどうかを決められない。 -/
+def rbEqualO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (e x : Value) (st : St) : Outcome Value :=
+  match e, x with
+  | .float a, .float b => if a.isNaN && b.isNaN then (.error (.outOfModel "== that compares NaN objects by identity"), st)
+      else binopD mode inv .eq e x st
+  | _, _ => if eqMayCall e && decide (e = x) then (.ok (.bool true), st) else binopD mode inv .eq e x st
+
+/-- 並び `ps` を順に `x` と比べ、等しいものの（要素, 位置）を集める。`first` なら最初の1つで止まる。`==` が配列（番地 `a`、中身 `xs`）を
+書き換えたら対象外。 -/
+def arrSearchRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (xs : List Value) (x : Value) (first : Bool) :
+    List ((Value × Value) × Nat) → St → Outcome (List (Value × Nat))
+  | [], st => (.ok [], st)
+  | ((e, y), i) :: r, st =>
+    bindO (rbEqualO mode inv e x st) fun b st1 =>
+      if arrGetF st1.heap a ≠ some xs then (.error (.outOfModel "== that changes the Array being searched"), st1)
+      else if b.truthy then
+        if first then (.ok [(y, i)], st1)
+        else bindO (arrSearchRun mode inv a xs x first r st1) fun l st2 => (.ok ((y, i) :: l), st2)
+      else arrSearchRun mode inv a xs x first r st1
+
+/-- 見つかったものの並び `l` から、メソッド `f` の結果を作る。 -/
+def arrSearchRes (a : Nat) (xs : List Value) (f : String) (l : List (Value × Nat)) (st : St) : Outcome Value :=
+  match f with
+  | "include?" => (.ok (.bool !l.isEmpty), st)
+  | "count" => (.ok (.int l.length), st)
+  | "rindex" => (.ok ((l.head?.map (fun p => Value.int p.2)).getD .nil), st)
+  | "delete" =>
+    if l.isEmpty then (.ok .nil, st)
+    else match arrGet st.heap a with
+      | some _ => (.ok ((l.getLast?.map (·.1)).getD .nil),
+          st.setHeap a (.arr ((xs.zipIdx.filter (fun p => !(l.any (fun q => q.2 == p.2)))).map (·.1))))
+      | none => (.error (.outOfModel "Array#delete on a frozen Array"), st)
+  | _ => (.ok ((l.head?.map (·.1)).getD .nil), st)
+
+/-- 配列への `isArrSearch` のメソッド。 -/
+def arrSearchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  match arrSearchRoute st.heap a f vs with
+  | some (xs, x) =>
+    let ps := (arrSearchCands st.heap f xs).zipIdx
+    let first := f != "count" && f != "delete"
+    bindO (arrSearchRun mode inv a xs x first (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes a xs f)
+  | none => arraySendO mode a f vs st
 
 /-- Proc を呼ぶメソッドの名前: `call` と、その別名の `[]`・`===`・`yield`（CRuby の proc.c の `proc_call`）。 -/
 def procCallAlias (f : String) : Bool := f == "call" || f == "[]" || f == "===" || f == "yield"
@@ -14463,8 +14879,9 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
       (if enumFallback "Array" f false then inv (methodKey "Array" f) (v :: vs) st
        -- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`aryObjSendO`）
        else if f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp" then aryObjSendO mode inv a f vs st
+       else if isArrSearch f then arrSearchO mode inv a f vs st
        else arraySendO mode a f vs st)
-    else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else hashSendO a f vs st)
+    else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else if ownKeyArg st.heap vs then hashOwnKeyO inv a f vs st else hashSendO a f vs st)
     else if c = "Proc" then procSendO inv a f vs st
     -- 書き換えできる String
     else if c = "String" then strRefSendO mode inv a f vs st
@@ -14690,6 +15107,9 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
               | .ref "Set" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Set" b)).map (· ++ " => ")
               | .ref "Array" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Array" b)).map (· ++ " => ")
               | .ref "Hash" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Hash" b)).map (· ++ " => ")
+              | .ref c b =>
+                if (structMembersH s.heap c).isSome then (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref c b)).map (· ++ " => ")
+                else hashKeyShow? k
               | k => hashKeyShow? k) with
             | some t => (.ok t, s)
             | none => showOom s
@@ -16527,8 +16947,7 @@ def reservedMethodNames : List String :=
   ["coerce", "to_str", "to_int", "to_ary", "to_hash", "to_proc", "to_sym", "to_io", "to_path", "to_regexp",
    "method_missing", "respond_to_missing?", "respond_to?", "initialize_copy", "initialize_clone", "initialize_dup",
    "puts", "p", "print", "raise", "new", "class", "send", "__send__", "public_send",
-   "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__",
-   "hash", "eql?", "to_s"]
+   "instance_variable_get", "instance_variable_set", "freeze", "dup", "clone", "equal?", "object_id", "__id__", "to_s"]
 
 /-- `frozen?` か、クラスの中の `freeze` のあるプログラムで、`harness/ast.rb` がクラスに足す見えない attr_writer の名前。クラスをヒープに置く
 （`ClassDef.mutable`）ためだけに使う（値オブジェクトは凍結の印を持てない。docs/decisions/2026-12-22-freeze.md）。 -/
@@ -16555,8 +16974,8 @@ def ClassMember.ok : ClassMember → Bool
   | .reader x => isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .writer x => x == heapWriterName || isMethodName x && !(reservedMethodNames.contains x) && x != "initialize"
   | .defn m =>
-    -- `<=>` も定義できる（Comparable が呼ぶ）。代入のメソッド `x=` も（docs/decisions/2026-12-16-rest-setter.md）
-    (isMethodName m.name || m.name == "<=>" || isSetterName m.name) && !(reservedMethodNames.contains m.name) &&
+    -- `<=>` も定義できる（Comparable が呼ぶ）。`==` も（docs/decisions/2026-12-24-value-object-keys.md）。代入のメソッド `x=` も（docs/decisions/2026-12-16-rest-setter.md）
+    (isMethodName m.name || m.name == "<=>" || m.name == "==" || isSetterName m.name) && !(reservedMethodNames.contains m.name) &&
       m.params.all (fun p => p != selfKey && p != ctorKey)
 
 /-- クラス `c` のメンバーを、メソッド表に入れるメソッドにする。
@@ -16690,6 +17109,8 @@ Struct・Data でなく、継承せず、本体か include したモジュール
 Comparable を include したクラスを継承するのは `ClassDef.ok` が断る。 -/
 def ClassDef.comparableOk (ms : Methods) (cd : ClassDef) : Bool :=
   cd.struct.isNone && cd.parent.isNone &&
+    -- `==` も定義すると `Comparable#==` と2つになる
+    !cd.members.any (fun m => match m with | .defn d => d.name == "==" | _ => false) &&
     (cd.members.any (fun m => match m with | .defn d => d.name == "<=>" | _ => false) ||
       cd.includes.any (fun m => (ms.find? (methodKey m "<=>")).isSome))
 
@@ -17029,7 +17450,7 @@ def ClassDef.registerAgain (cd : ClassDef) (st : St) : St :=
   else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
 
 /-- クラスの定義を実行したときの状態: 継承したクラスなら、ヒープの末尾に印 `HeapObj.cls C P` を置く。 -/
-def ClassDef.register (cd : ClassDef) (st : St) : St :=
+def ClassDef.registerCls (cd : ClassDef) (st : St) : St :=
   if cd.again then cd.registerAgain st else
   -- include したモジュールの印 `HeapObj.incl C Ms`（include がなければ置かない）
   let st := if cd.includes.isEmpty then st else { st with heap := st.heap ++ [.incl cd.name cd.includes.reverse] }
@@ -17038,6 +17459,22 @@ def ClassDef.register (cd : ClassDef) (st : St) : St :=
   match cd.parent with
   | none => st
   | some p => { st with heap := st.heap ++ [.cls cd.name p] }
+
+/-- キーの比べ方を決めるメソッド（`==`・`eql?`・`hash`）のうち、クラス `cd` が本体で定義するか、すぐ上のクラスか include した
+モジュールから受けつぐもの。 -/
+def ClassDef.keyDefs (cd : ClassDef) (h : Heap) : List String :=
+  ["==", "eql?", "hash"].filter (fun f =>
+    cd.members.any (fun m => match m with
+      | .defn d => d.name == f
+      | .reader x => x == f
+      | .writer _ => false) ||
+    (cd.parent.toList ++ cd.includes).any (fun p => definesH h p f))
+
+/-- クラスの定義を実行したときの状態: `registerCls` の印と、`==`・`eql?`・`hash` を持つクラスの印 `HeapObj.defines`。 -/
+def ClassDef.register (cd : ClassDef) (st : St) : St :=
+  match cd.keyDefs st.heap with
+  | [] => cd.registerCls st
+  | fs => let st' := cd.registerCls st; { st' with heap := st'.heap ++ fs.map (.defines cd.name) }
 
 def classDefError : Error :=
   .outOfModel "class definition outside the spinelean subset (reopening, builtin class or reserved method name)"

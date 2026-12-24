@@ -40,14 +40,14 @@ theorem uniq_nb_step {call : Callee} {c : Ctx} {L : Nat} (P : St → Prop)
     rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide)]; exact hr
   have hhg : hashGet s.heap L = some (U.map (fun y => (y, .bool true)), .nil, 0) := by
     simp [hashGet, hL0]
-  simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, hashSendO, hhg, hin, hS2]
+  simp [bindO, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, -ownKeyArg, ownKeyArg_keyIn hin, hashSendO, hhg, hin, hS2]
   have hx2 : List.lookup "%x" ((s.env.set "%x" x).set "%y" x) = some x := by
     rw [lookup_set_ne _ _ (by decide), lookup_set_self]
   have hy2 : List.lookup "%y" ((s.env.set "%x" x).set "%y" x) = some x := lookup_set_self _ _ _
   have hm' : List.lookup "%block" s.env = none := hm
   have hlk : hashLookup (U.map (fun y => (y, Value.bool true))) x =
       if keyNorm x ∈ U.map keyNorm then some (.bool true) else none := hashLookup_map_pair _ _ _
-  simp only [hlk, hy2, hin, Option.getD_some]
+  simp only [hlk, hy2, hin, Option.getD_some, ownKeyArg_keyIn hin, Bool.false_eq_true, ite_false]
   by_cases hmem : keyNorm x ∈ U.map keyNorm
   · have hmem' := hmem
     simp only [List.mem_map] at hmem'
@@ -65,7 +65,7 @@ theorem uniq_nb_step {call : Callee} {c : Ctx} {L : Nat} (P : St → Prop)
       simp [hashInsert, hlk, hmem]
     have harr : ∀ o, arrGet (s.heap.set L o) (L + 1) = some U := by
       intro o; simp [arrGet, hL1]
-    simp [hx2, hins, St.setHeap, hr2, arraySendO, harr, handleO, excO]
+    simp [hx2, hins, St.setHeap, hr2, arraySendO, harr, handleO, excO, -ownKeyArg, ownKeyArg_keyIn hin]
     have hlt : L + 1 < s.heap.length := by
       rcases Nat.lt_or_ge (L + 1) s.heap.length with h | h
       · exact h

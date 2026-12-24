@@ -23,7 +23,38 @@ variable {c : Ctx} {st : St} {mode : IntMode}
 theorem dispatch_array (call : Callee) (a : Nat) (f : String) (vs : List Value)
     [hf : EnumBuiltin "Array" f false] :
     dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
-  simp [dispatch, dispatchO, hf.ok, hf.plain rfl rfl]
+  simp [dispatch, dispatchO, hf.ok, (hf.plain rfl rfl).1, (hf.plain rfl rfl).2, -isArrSearch]
+
+/-- `include?`・`count`・`delete` などは、比べるものにユーザーのクラスのオブジェクトがなければ組み込みのメソッド
+（docs/decisions/2026-12-24-value-object-keys.md）。 -/
+theorem dispatch_array_search (call : Callee) (a : Nat) {f : String}
+    (hf : f = "include?" ∨ f = "count" ∨ f = "delete" ∨ f = "rindex" ∨ f = "assoc" ∨ f = "rassoc") (vs : List Value)
+    (hr : arrSearchRoute st.heap a f vs = none) (hc : enumFallback "Array" f false = false := by decide) :
+    dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [dispatch, dispatchO, hc, isArrSearch, arrSearchO, hr]
+
+/-- 整数の配列から整数を探すのに、要素の `==` は呼ばない。 -/
+theorem arrSearchRoute_ints {h : Heap} {a : Nat} {ns : List Int} (ha : arrGet h a = some (ns.map .int)) (f : String) (n : Int) :
+    arrSearchRoute h a f [.int n] = none := by
+  have hc : ∀ p ∈ arrSearchCands h f (ns.map .int), eqMayCall p.1 = false := by
+    intro p hp
+    unfold arrSearchCands at hp
+    split at hp <;> simp [List.mem_filterMap] at hp
+    obtain ⟨m, _, rfl⟩ := hp
+    rfl
+  have : (arrSearchCands h f (ns.map .int)).any (fun p => eqMayCall p.1) = false := by
+    simp only [List.any_eq_false, Bool.not_eq_true]; exact hc
+  have hn : eqMayCall (.int n) = false := rfl
+  simp only [arrSearchRoute, arrGetF, ha, hn, this, Bool.or_self, Bool.false_eq_true, ite_false]
+
+theorem arrSearchO_ints {mode : IntMode} {inv : String → List Value → St → Outcome Value} {st : St} {a : Nat} {ns : List Int}
+    (ha : arrGet st.heap a = some (ns.map .int)) (f : String) (n : Int) :
+    arrSearchO mode inv a f [.int n] st = arraySendO mode a f [.int n] st := by
+  simp only [arrSearchO, arrSearchRoute_ints ha]
+
+theorem dispatch_array_count (call : Callee) (a : Nat) :
+    dispatch call (.ref "Array" a) "count" [] c st = arraySendO c.mode a "count" [] st :=
+  dispatch_array_search call a (by simp) [] rfl
 
 /-- 配列の `min`・`max`・`sort` は、要素がどれもユーザーのクラスのオブジェクトの配列でなければ（`objCmpRoute`）組み込みのメソッド。 -/
 theorem dispatch_array_cmp (call : Callee) (a : Nat) {f : String} (hf : f = "min" ∨ f = "max" ∨ f = "sort") (vs : List Value)

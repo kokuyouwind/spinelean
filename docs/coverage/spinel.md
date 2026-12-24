@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 4408 | 26.1% |
+| 一致 | 4458 | 26.3% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 8 | 0.0% |
-| fuel 切れ | 44 | 0.3% |
-| 意味論の対象外 | 2327 | 13.8% |
-| 読めない | 10134 | 59.9% |
+| fuel 切れ | 45 | 0.3% |
+| 意味論の対象外 | 2380 | 14.1% |
+| 読めない | 10030 | 59.3% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -18,36 +18,36 @@
 | --- | ---: |
 | Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 634 |
 | モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 505 |
-| block on a constant | 391 |
-| クラスに使えないメソッド名 | 267 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 235 |
-| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 223 |
-| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 223 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 207 |
-| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 183 |
+| block on a constant | 392 |
+| クラスに使えないメソッド名 | 259 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 237 |
+| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 225 |
+| 識別子の形でない Symbol（`:"a b"`・`:+` など）はまだありません | 225 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 208 |
+| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 147 |
 | 組み込みメソッド `method` は spinelean の Ruby にありません | 132 |
-| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 106 |
-| method name == | 102 |
+| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 108 |
 | Prism::DefNode | 99 |
+| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keyword_rest）は、ここでは読めません | 99 |
 | `Array` は Ruby の組み込みの名前なので、クラス名にできません | 97 |
-| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keyword_rest）は、ここでは読めません | 97 |
+| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 89 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
 | a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 92 |
-| String#<< with N argument | 69 |
+| String#<< with N argument | 70 |
 | passing a Proc with & to Array#map | 51 |
+| Array#[]= with N argument | 43 |
 | equal? of values whose identity is not in the semantics | 43 |
-| Array#[]= with N argument | 42 |
-| self outside an instance method | 40 |
-| Array#[] with N argument | 39 |
-| a range whose ends are not both Integer or Float or String | 39 |
+| a range whose ends are not both Integer or Float or String | 42 |
+| self outside an instance method | 41 |
+| Array#[] with N argument | 40 |
 | frozen? of a String without identity | 38 |
 | Hash#dup with N argument | 36 |
 | String#[] with N argument | 29 |
-| passing a Proc with & to a method without a &block parameter | 28 |
+| passing a Proc with & to a method without a &block parameter | 29 |
 | a Rational or Complex part this large in Spinel mode | 26 |
 | a proc inside initialize of a value object | 24 |
 | String#slice! with N argument | 23 |

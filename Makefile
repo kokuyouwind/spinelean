@@ -59,6 +59,7 @@ check-diff: array-more-check
 check-diff: array-block-check
 check-diff: freeze-check
 check-diff: set-hash-check
+check-diff: value-key-check
 check-diff: hash-bang-check
 check-diff: date-jd-check
 check-diff: range-more-check
@@ -309,6 +310,12 @@ freeze-check: $(LEAN_DEP)
 set-hash-check: $(LEAN_DEP)
 	$(CRUBY) harness/set_hash_check.rb --seed 1 --count 120
 	$(CRUBY) harness/set_hash_check.rb --seed 1 --count 120 --cruby-only
+
+# hash・eql?・== を定義したクラスと Struct・Data のオブジェクトを、キーや要素にしたランダムな差分テスト（固定シードの軽い版。
+# docs/decisions/2026-12-24-value-object-keys.md）
+.PHONY: value-key-check
+value-key-check: $(LEAN_DEP)
+	$(CRUBY) harness/value_key_check.rb --seed 1 --count 160
 
 # Hash の select! などと Integer#[] の2引数・Range のランダムな差分テスト（固定シードの軽い版。Spinel と違う形は --cruby-only で
 # CRuby とだけ比べる。docs/decisions/2026-12-12-hash-bang-dig.md）

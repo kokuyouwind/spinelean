@@ -275,6 +275,7 @@ tests/programs/map_mutating.rb MapMutating
 tests/programs/map_with_index_each.rb MapWithIndexEach
 tests/programs/map_with_index_state.rb MapWithIndexState
 tests/programs/marshal_deep_copy.rb MarshalDeepCopy
+tests/programs/meter_update.rb MeterUpdate
 tests/programs/money_clamp.rb MoneyClamp
 tests/programs/money_operator.rb MoneyOperator output-by-spec
 tests/programs/mutable_str_array.rb MutStrArray
@@ -287,6 +288,7 @@ tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
+tests/programs/point_memo.rb PointMemo
 tests/programs/prime.rb Prime
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard

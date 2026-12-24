@@ -65,7 +65,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 |---|---|
 | `s << t`（String） | `s = s + t` |
 | `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
-| クラスの `def inspect`・`def hash` | 別の名前（`describe` など）。Ruby が暗黙に呼ぶため定義できない。`def to_s` は、呼ばれる場所が文面からわかれば書ける |
+| `puts` や代入をする `def hash`・`def eql?` | 値を返すだけの `hash`・`eql?`。Ruby が呼ぶ回数と順は決まっていないため、出力や中身を変えるものは扱えない。`def to_s` は、呼ばれる場所が文面からわかれば書ける |
 
 ## 4. まだ書けないもの
 
@@ -77,7 +77,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 - 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入、
   識別子の形でない Symbol（`:"a b"`・`:+`）
-- 引数: 組み込みのメソッドのキーワード引数の一部（`shuffle(random: r)`・`Time.at(t, in: "UTC")`・`pack(buffer: s)` など。`round(half: :even)`・`lines(chomp: true)`・`format("%<n>d", n: 3)`・`Rational(s, exception: false)` は書ける）、呼び出し先が文面から決まらないキーワード引数、可変長引数（`*args`）のメソッドにブロックを渡す呼び出しのうち、呼び出し先が文面から決まらないもの、引数の数に上限のないメソッドへの8個を超える要素の splat（`f(*xs)`。読めるが、8個を超えると意味論の対象外で止まる）
+- 引数: 組み込みのメソッドのキーワード引数の一部（`shuffle(random: r)`・`Time.at(t, in: "UTC")`・`pack(buffer: s)` など。`round(half: :even)`・`lines(chomp: true)`・`format("%<n>d", n: 3)`・`Rational(s, exception: false)` は書ける）、キーワード引数を受け取るメソッド（`def f(k:)`）への、呼び出し先が文面から決まらないキーワード引数（ファイルの同じ名前のメソッドがどれも受け取らないなら書ける。最後の引数の Hash になる）、可変長引数（`*args`）のメソッドにブロックを渡す呼び出しのうち、呼び出し先が文面から決まらないもの、引数の数に上限のないメソッドへの8個を超える要素の splat（`f(*xs)`。読めるが、8個を超えると意味論の対象外で止まる）
 - クラス: 自分で定義したクラスの再オープンのうち、間の文が前の定義のメソッドを使うもの（定義だけが並ぶファイルなら書ける）、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`inspect`・`hash`・`===` などを自分のクラスで定義すること（`+` などの演算子と `to_s` は、`sum` のように組み込みのメソッドが中で呼びうる書き方がなければ定義できる）
 - 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`instance_variables`、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など
 - ブロック: 既定値・`*r`・キーワード引数を持つ proc のうち、配列に入れるなどで呼び出す所が文面から決まらないもの

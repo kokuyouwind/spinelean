@@ -71,6 +71,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── exc_cause_check.rb   # `$!`・cause・引数のない raise の読み替えのランダムな差分テスト（CRuby・Spinel・意味論）
 │   ├── freeze_check.rb      # freeze・frozen? のランダムな差分テスト（CRuby・Spinel・意味論。make check の freeze-check）
 │   ├── set_hash_check.rb    # 同一性で比べる Set・Set の freeze・Hash をキーにする Hash のランダムな差分テスト（make check の set-hash-check）
+│   ├── value_key_check.rb   # hash・eql?・== を定義したクラスと Struct・Data のオブジェクトを、キーや要素にしたランダムな差分テスト（make check の value-key-check）
 │   ├── byte_str_check.rb    # バイト列の String（正しくない UTF-8 のリテラル・ASCII-8BIT）のメソッドのランダムな差分テスト（make check の byte-str-check）
 │   ├── project_check.rb     # 外のリポジトリで使うときの bin/spinelean（init・add・gen・verify）を、build/project-check/ の使い捨てのプロジェクトで確かめる（make check の project-check）
 │   ├── upstream_check.rb    # Spinel の upstream（master）をビルドし、報告候補の下書き（SPINEL_BUG_REPORTS）と tests/programs が直ったか・壊れたかを固定版と比べる（make upstream-check。make check には入れない。固定版は変えない）
@@ -96,7 +97,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │   ├── source_rewrite_bodies.rb # 上の続き。モジュールの本体に書いた文、クラス・モジュールの本体のローカル変数、`private_constant` の書き換え（docs/decisions/2026-12-24-module-body.md）
 │   ├── source_rewrite_values.rb # 上の続き。名前を見せる `Object.new` と、`Regexp` の関数の書き換え（同上。`Regexp.new` と式展開のある正規表現は ast_regexp.rb が読む）
 │   ├── body_check.rb        # モジュールの本体の文で動く順と見えるメソッドが変わらないかの、ランダムな差分テスト（CRuby と意味論。make check の body-check）
-│   ├── source_rewrite_builtin_keywords.rb # 上の続き。組み込みのメソッドに渡すキーワード引数（`round(half:)`・`lines(chomp:)`・`push(k: v)` など）の書き換え（docs/decisions/2026-12-24-builtin-keywords.md）
+│   ├── source_rewrite_builtin_keywords.rb # 上の続き。組み込みのメソッドに渡すキーワード引数（`round(half:)`・`lines(chomp:)`・`push(k: v)` など）と、キーワード引数を受け取らない自作のメソッドに渡すものの書き換え（docs/decisions/2026-12-24-builtin-keywords.md・2026-12-24-own-method-keywords.md）
 │   ├── source_rewrite_struct_keywords.rb # 上の続き。`Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)` の書き換え（同上）
 │   ├── builtin_keyword_check.rb # 組み込みのメソッドのキーワード引数の書き換えで値・評価の順・例外が変わらないかの、ランダムな差分テスト（書き換えの前後を CRuby で動かす。make check の builtin-keyword-check）
 │   ├── source_rewrite_procs.rb # 上の続き。ブロック・proc・lambda の必須でない引数・`*r`・分解・`&b`、`&b` を受け取るメソッドの `yield`、ブロックの中だけの変数の書き換え（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md）

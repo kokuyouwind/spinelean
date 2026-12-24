@@ -55,13 +55,13 @@ theorem allM_decide_ok {α : Type} {P : α → Prop} [DecidablePred P] :
 /-- **別の番地の Hash どうしの `==`（値がどれも `PlainV`）**: 組の数が等しく、左辺のどの組も右辺で同じキーに同じ値が対応して
 いるかどうか（`HashSame`）。キーは `eql?` で探す。両辺の Hash に NaN のキーがあると、同じ NaN のオブジェクトかどうかで
 結果が変わるので、どちらかには NaN のキーがないこと（`hnan`。足した前提。主張の変更は docs/trust-boundary/statement-history.md）。
-左辺のキーに Array・Set・Hash がないこと（`hks`。足した前提。これらは中身で比べるので `hashLookup` の同一性の比べ方と違う。
-docs/trust-boundary/changes/2026-12-20-array-keys.md）。 -/
+左辺のキーに Array・Set・Hash・Struct・Data と、`hash`・`eql?` を定義したクラスのオブジェクトがないこと（`hks`。足した前提。これらは中身で比べるので
+`hashLookup` の同一性の比べ方と違う。docs/trust-boundary/changes/2026-12-20-array-keys.md・2026-12-24-value-object-keys.md）。 -/
 theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs : List (Value × Value)} {d1 d2 : Value}
     {i1 i2 : Nat} (hok : HashOk h)
     (ha : hashGet h a = some (es, d1, i1)) (hb : hashGet h b = some (fs, d2, i2)) (hab : a ≠ b)
     (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false)
-    (hks : ∀ p ∈ es, refKey p.1 = false) :
+    (hks : ∀ p ∈ es, formKey h p.1 = false) :
     eqH mode h (n + 2) (.ref "Hash" a) (.ref "Hash" b) = .ok (decide (HashSame es fs)) := by
   obtain ⟨hs, hc⟩ := hok
   have hu : eqUnknownH h (.ref "Hash" a) (.ref "Hash" b) = false := by simp [eqUnknownH, hc]
@@ -80,7 +80,10 @@ theorem eqH_hash_plain (mode : IntMode) {h : Heap} (n : Nat) {a b : Nat} {es fs 
             simp only [hasNaNKey, List.any_eq_false] at h1; simpa using h1 p hp
           simp [this]
         · simp [h1]
-      have hr : hashLookupR h fs p.1 = .ok (hashLookup fs p.1) := by simp [hashLookupR, hks p hp]
+      have hr : hashLookupR h fs p.1 = .ok (hashLookup fs p.1) := by
+        have := hks p hp
+        simp only [formKey, Bool.or_eq_false_iff] at this
+        simp [hashLookupR, this, -ownKey]
       simp only [hn, Bool.false_eq_true, ite_false, hr]
       cases hq : hashLookup fs p.1 with
       | some w2 =>
@@ -99,7 +102,7 @@ theorem binopM_hash_eq (call : Callee) {c : Ctx} {st : St} {a b : Nat} {es fs : 
     {i1 i2 : Nat} (hok : HashOk st.heap)
     (ha : hashGet st.heap a = some (es, d1, i1)) (hb : hashGet st.heap b = some (fs, d2, i2)) (hab : a ≠ b)
     (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false)
-    (hks : ∀ p ∈ es, refKey p.1 = false) :
+    (hks : ∀ p ∈ es, formKey st.heap p.1 = false) :
     binopM call .eq (.ref "Hash" a) (.ref "Hash" b) c st = (.ok (.bool (decide (HashSame es fs))), st) := by
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet ha)).1
   obtain ⟨m, hm⟩ : ∃ m, st.heap.length + 1 = m + 2 := ⟨st.heap.length - 1, by omega⟩
@@ -110,7 +113,7 @@ theorem binop_hash_eq {c : Ctx} {st : St} {a b : Nat} {es fs : List (Value × Va
     (hok : HashOk st.heap)
     (ha : hashGet st.heap a = some (es, d1, i1)) (hb : hashGet st.heap b = some (fs, d2, i2)) (hab : a ≠ b)
     (hes : ∀ p ∈ es, PlainV p.2) (hfs : ∀ p ∈ fs, PlainV p.2) (hnan : hasNaNKey es = false ∨ hasNaNKey fs = false)
-    (hks : ∀ p ∈ es, refKey p.1 = false) :
+    (hks : ∀ p ∈ es, formKey st.heap p.1 = false) :
     binop .eq (.ref "Hash" a) (.ref "Hash" b) c st = (.ok (.bool (decide (HashSame es fs))), st) := by
   have hlt : a < st.heap.length := (List.getElem?_eq_some_iff.1 (heap_of_hashGet ha)).1
   obtain ⟨m, hm⟩ : ∃ m, st.heap.length + 1 = m + 2 := ⟨st.heap.length - 1, by omega⟩
