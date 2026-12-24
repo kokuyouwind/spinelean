@@ -28,17 +28,19 @@ module SpinelAst
     var = ->(x) { { t: "var", name: "%bt#{@pass_id}#{x}" } }
     set = ->(x, e, body) { { t: "seq", first: { t: "assign", name: var[x][:name], value: e }, second: body } }
     send = ->(r, n, *as) { { t: "send", recv: r, name: n, args: as } }
-    is_a = ->(e, *cs) { cs.map { { t: "is_a", recv: e, class: _1 } }.reduce { |a, b| { t: "or", lhs: a, rhs: b } } }
+    is_a = ->(e, c) { { t: "is_a", recv: e, class: c } }
     r, a = var["r"], var["a"]
+    # Range は、始まりが Integer のもの
+    list = { t: "or", lhs: is_a[r, "Array"], rhs: { t: "and", lhs: is_a[r, "Range"], rhs: is_a[send[r, "begin"], "Integer"] } }
     same = j.merge(recv: r, args: args.empty? ? [] : [a])
     sorted = same.merge(name: "sort", args: [])
     cond, body =
       case name
       when "minmax"
-        [is_a[r, "Array", "Range"], set["s", sorted, { t: "array", elems: [send[var["s"], "first"], send[var["s"], "last"]] }]]
+        [list, set["s", sorted, { t: "array", elems: [send[var["s"], "first"], send[var["s"], "last"]] }]]
       when "max", "min"
         count = { t: "and", lhs: is_a[a, "Integer"], rhs: { t: "binop", op: ">=", lhs: a, rhs: { t: "int", v: "0" } } }
-        [{ t: "and", lhs: is_a[r, "Array", "Range"], rhs: count },
+        [{ t: "and", lhs: list, rhs: count },
          # 0 個ならブロックを呼ばない
          { t: "if", cond: { t: "binop", op: "==", lhs: a, rhs: { t: "int", v: "0" } }, then: { t: "array", elems: [] }, else: send[name == "max" ? send[sorted, "reverse"] : sorted, "first", a] }]
       else

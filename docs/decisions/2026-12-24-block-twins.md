@@ -7,8 +7,8 @@ Ruby から意味論の AST への変換（`harness/ast_block_twin.rb`）で読�
 
 | 形 | 読み方 | 受け手 |
 | --- | --- | --- |
-| `v.minmax { … }` | `s = v.sort { … }; [s.first, s.last]` | Array・Range |
-| `v.max(n) { … }`・`v.min(n) { … }` | `v.sort { … }.reverse.first(n)`（`min` は `reverse` なし） | Array・Range |
+| `v.minmax { … }` | `s = v.sort { … }; [s.first, s.last]` | Array・始まりが Integer の Range |
+| `v.max(n) { … }`・`v.min(n) { … }` | `v.sort { … }.reverse.first(n)`（`min` は `reverse` なし） | Array・始まりが Integer の Range |
 | `v.index(x) { … }`・`find_index`・`rindex` | `v.index(x)`（CRuby もブロックを使わない） | Array |
 | `v.sort_by.with_index(n) { \|x, i\| … }` | 番号を数える変数を足した `v.sort_by { \|x\| … }` | Array・Range |
 
@@ -22,9 +22,9 @@ Ruby から意味論の AST への変換（`harness/ast_block_twin.rb`）で読�
 
 いまの main に、ほかの変更と一緒に取り込んで比べた。関係するテスト 451 本の一致は 143 本から 154 本に増え、一致しなくなったものはない。
 
-1 本（`range_boxed_minmax.rb`）は、先まで動くようになって、前からあった意味論の誤りが見えるようになった。
-`(...2.5).minmax` は、CRuby では「cannot exclude non Integer end value」の TypeError、意味論では RangeError になる。
-`Eval.lean` を変える次の PR で直す。
+始まりが Integer でない Range の `minmax { … }` は、まだ対象外で止める。先に進めると、前からある意味論の誤りに当たるため
+（`range_boxed_minmax.rb`）。`(...2.5).minmax` は、CRuby では「cannot exclude non Integer end value」の TypeError、
+意味論では RangeError になる。`Eval.lean` を変える別の変更で直す。
 
 ## 確かめ方
 
