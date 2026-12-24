@@ -30,4 +30,4 @@
 
 ## 信頼する基盤
 
-変わらない。`harness/block_value_check.rb`（`make check` の `block-value-check`）が、この部分の意味論を CRuby と比べる。
+変わらない。`harness/enum_block_value_check.rb`（`make check` の `enum-block-value-check`）が、この部分の意味論を CRuby と比べる。

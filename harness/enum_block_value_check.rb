@@ -6,7 +6,7 @@
 # Enumerable のメソッドの呼び方（USES）と、値の見せ方が違う each（EACH）を総当たりする。--count N で、ランダムに組み立てた each も足す。
 # Spinel は CRuby と違う値を返すので比べない（tests/programs/enumerable_block_value.rb の spinel-bug）。
 #
-#   $CRUBY harness/block_value_check.rb [--seed N] [--count N]
+#   $CRUBY harness/enum_block_value_check.rb [--seed N] [--count N]
 
 require "optparse"
 require "etc"
@@ -88,8 +88,8 @@ Array.new(Etc.nprocessors) {
   }
 }.each(&:join)
 
-puts "block-value-check: #{sources.size} 本: 一致 #{tally[:same]}、意味論の対象外 #{tally[:stopped]}、CRuby で例外 #{tally[:cruby]}、違い #{tally[:different]}（種 #{opts[:seed]}）"
+puts "enum-block-value-check: #{sources.size} 本: 一致 #{tally[:same]}、意味論の対象外 #{tally[:stopped]}、CRuby で例外 #{tally[:cruby]}、違い #{tally[:different]}（種 #{opts[:seed]}）"
 puts failures.first(3)
 # 総当たりの分は、どれも CRuby と最後まで一致する。対象外に変わったものがあれば知らせる
-abort "block-value-check: 総当たり #{fixed} 本のうち、最後まで一致したのは #{tally[:fixed]} 本だけ" if tally[:fixed] < fixed
+abort "enum-block-value-check: 総当たり #{fixed} 本のうち、最後まで一致したのは #{tally[:fixed]} 本だけ" if tally[:fixed] < fixed
 exit 1 if failures.any?

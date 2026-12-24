@@ -90,8 +90,8 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
-check-multi: block-value-check
 check-multi: core-class-check
+check-multi: enum-block-value-check
 check-multi: exc-cause-check
 check-multi: fuzz-smoke
 check-multi: generator-check
@@ -478,9 +478,9 @@ generator-check: $(LEAN_DEP)
 	$(CRUBY) harness/generator_check.rb --kind each --count 300
 
 # include Enumerable したクラスの each が `yield` の値を使うときの、CRuby と意味論の一致（docs/decisions/2026-12-24-enumerable-block-value.md）
-.PHONY: block-value-check
-block-value-check: $(LEAN_DEP)
-	$(CRUBY) harness/block_value_check.rb
+.PHONY: enum-block-value-check
+enum-block-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/enum_block_value_check.rb
 
 # Float の step の CRuby・Spinel・意味論の一致（docs/decisions/2026-12-02-float-step.md）
 .PHONY: float-step-check

@@ -70,7 +70,7 @@ Spinel も途中の値を返すので、`yield` の値を使う `each` では CR
 
 ## 確かめ方
 
-- `harness/block_value_check.rb`（`make check` の `block-value-check`）: 62 通りの呼び方と 4 通りの `each` の総当たりに、ランダムに組み立てた
+- `harness/enum_block_value_check.rb`（`make check` の `enum-block-value-check`）: 62 通りの呼び方と 4 通りの `each` の総当たりに、ランダムに組み立てた
   `each` を足して、CRuby と意味論の出力を比べる。`make check` では 348 本。`--count 3000` を種 2・3 で動かした 6,496 本でも違いはなく、
   21 本は途中まで一致して意味論の対象外で止まった
 - 作るときには、82 通りの呼び方（Enumerator を返すもの・`lazy` なども含む）と 4 通りの `each` の 328 本を比べた。直す前は 162 本が CRuby と違い、
