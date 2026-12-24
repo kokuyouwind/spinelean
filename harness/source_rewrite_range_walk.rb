@@ -93,7 +93,7 @@ module SourceRewrite
     def changes_each?(n)
       case n
       when Prism::DefNode then n.name == :each && n.receiver.nil? && range_body?(n)
-      when Prism::UndefNode then n.names.any? { |x| x.is_a?(Prism::SymbolNode) && x.unescaped == "each" } && range_body?(n)
+      when Prism::UndefNode then n.names.any? { |x| !x.is_a?(Prism::SymbolNode) || x.unescaped == "each" } && range_body?(n)
       when Prism::CallNode then UNDEFS.include?(n.name) && (n.receiver.nil? && range_body?(n) || (n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Range && raise(GiveUp)))
       end
     end
@@ -118,9 +118,6 @@ module SourceRewrite
         @edits[c] = -> { "(nil;".b + render(c.constant_path.location.end_offset, c.end_keyword_loc.start_offset, [c.body]) + ")".b }
       else
         raise GiveUp unless mine.all? { |n| body.any? { _1.equal?(n) } } && body.all? { |s| s.is_a?(Prism::DefNode) || s.is_a?(Prism::AliasMethodNode) || mine.include?(s) }
-        # each の別名は、どの each を指すかが、書いた場所で決まる
-        raise GiveUp if body.any? { |s| s.is_a?(Prism::AliasMethodNode) && [s.new_name, s.old_name].any? { |x| !x.is_a?(Prism::SymbolNode) || x.unescaped == "each" } }
-
         mine.each { |n| @edits[n] = -> { "\n" * n.slice.b.count("\n") } }
         @edits[c] = -> { "#{inner(c).force_encoding("UTF-8")}; #{sets.values.last}".b }
       end
@@ -200,7 +197,12 @@ module SourceRewrite
           up = @parent[n]
           up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
           NAMES.include?(n.unescaped.b.to_sym) && (up.is_a?(Prism::BlockArgumentNode) || (up.is_a?(Prism::CallNode) && CoreFacts::NAMED.include?(up.name)))
-        when Prism::CallNode then CoreFacts::NAMED.include?(n.name) && !%i[inject reduce].include?(n.name) && n.arguments && !arguments(n)[0].respond_to?(:unescaped)
+        when Prism::CallNode
+          # 例外の receiver は、意味論が持たない
+          next true if n.name == :receiver && n.receiver && n.arguments.nil? && @versions.any?(&:nil?)
+
+          CoreFacts::NAMED.include?(n.name) && !%i[inject reduce].include?(n.name) && n.arguments && !arguments(n)[0].respond_to?(:unescaped)
+        when Prism::AliasMethodNode then [n.new_name, n.old_name].any? { |x| !x.is_a?(Prism::SymbolNode) || x.unescaped == "each" } && range_body?(n)
         when Prism::SplatNode then !n.expression.nil? && !n.expression.is_a?(Prism::ArrayNode) && !rest_variable?(n.expression)
         end
       end
@@ -229,7 +231,7 @@ module SourceRewrite
       return if as.empty? && n.block.nil? && %i[first last].include?(n.name)
       # 引数の数の例外は、each を呼ぶ前に起きる
       if n.name == :sum && as.size > 1
-        raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) } || n.receiver.nil?
+        raise GiveUp if n.receiver.nil? || n.block.is_a?(Prism::BlockArgumentNode)
 
         return @edits[n] = -> { "(#{[n.receiver, *as].map { |x| text(x) }.join("; ")}; raise(ArgumentError, \"wrong number of arguments (given #{as.size}, expected 0..1)\"))" }
       end

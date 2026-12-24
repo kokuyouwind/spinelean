@@ -21,9 +21,26 @@ module SourceRewrite
 
     def range?(n) = (n.is_a?(Prism::ConstantReadNode) && n.name == :Range) || (n.is_a?(Prism::ConstantPathNode) && n.parent.nil? && n.name == :Range)
 
+    OWNERS = %i[Range Class Module Object Kernel BasicObject].freeze
+
     # Range や Class の new・initialize を定義し直していないこと
     def redefined?
-      @nodes.any? { |n| (n.is_a?(Prism::DefNode) && %i[new initialize].include?(n.name) && %i[Range Class Object Kernel BasicObject].include?(@parent[@parent[@parent[n]]].then { |c| c.respond_to?(:name) ? c.name : nil })) || (n.is_a?(Prism::ConstantWriteNode) && n.name == :Range) || (n.is_a?(Prism::ClassNode) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == :Range && @parent[@parent[n]].then { |u| !u.is_a?(Prism::ProgramNode) }) }
+      return true if code.match?(/\bRange\s*\.\s*(?:extend|prepend|singleton_class|define_singleton_method|\w+_e(?:val|xec))\b/n)
+
+      @nodes.any? do |n|
+        case n
+        when Prism::DefNode then %i[new initialize].include?(n.name) && (range?(n.receiver) || inside_owner?(n))
+        when Prism::AliasMethodNode then n.new_name.is_a?(Prism::SymbolNode) && %w[new initialize].include?(n.new_name.unescaped) && inside_owner?(n)
+        when Prism::CallNode then %i[extend prepend define_method define_singleton_method alias_method].include?(n.name) && n.receiver.nil? && inside_owner?(n)
+        when Prism::ConstantWriteNode then n.name == :Range
+        when Prism::ClassNode then n.name == :Range && n.constant_path.is_a?(Prism::ConstantReadNode) && !@parent[@parent[n]].is_a?(Prism::ProgramNode)
+        end
+      end
+    end
+
+    def inside_owner?(n)
+      c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)
+      c.nil? || OWNERS.include?(c.name)
     end
   end
 end

@@ -193,7 +193,7 @@ module SourceRewrite
         head = "#{"#{r} = (#{text(recv)}); " unless fixed}#{first}; #{s} = #{m}.is_a?(Symbol) ? #{m}.to_s : #{m}.is_a?(String) ? #{m} : nil"
         # 名前がどれも枝になったなら、残るのは nil と false だけ
         known = closed_names(as[0])
-        if known != :any && plain && known.compact.size == arms.size
+        if known != :any && plain && known.compact.sort == names.sort && names.size == arms.size
           other = "raise(TypeError, \"\#{#{m}.inspect} is not a symbol nor a string\")"
           next "(#{head}; #{arms.join}#{args.empty? ? other : "(#{args.join("; ")}; #{other})"})"
         end
