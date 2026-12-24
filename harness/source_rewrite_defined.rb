@@ -371,7 +371,8 @@ module SourceRewrite
       return finish(cs, own?(n) && str("method")) if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
       return finish(cs, class_method(n)) if n.receiver.is_a?(Prism::ConstantReadNode)
 
-      raise Unknown if code.match?(/\bprotected\b/n)
+      # 下で `respond_to?` を呼ぶので、自作の `respond_to?` があるファイルでは読まない（CRuby の `defined?` は、先にメソッドを直に探す）
+      raise Unknown if code.match?(/\bprotected\b|(?:\bdef\s[^\n;(]*?|:["']?|\balias\s+)respond_to\?/n)
       more, subject = chain(n.receiver)
       return nil if more.nil?
       return finish(cs + more, str("method")) if %i[! == != equal? __id__ __send__].include?(n.name)
