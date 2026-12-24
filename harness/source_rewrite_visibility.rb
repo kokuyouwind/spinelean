@@ -187,6 +187,11 @@ module SourceRewrite
     def check_names
       raise GiveUp if (@entries.keys + @singles.keys).any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
       raise GiveUp if @entries.key?(:new) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) }
+      # 定義を取り消すと、上のクラスの可視性に戻る。`respond_to?` などの別名は、名前では見つからない
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::UndefNode) || n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) || (old = aliased_name(n)) && (NAMED + %i[is_a?]).include?(old) }
+      # 組み込みのクラスに足した private は、リテラルからの呼び出しも断られる。モジュールから入ることもある
+      owners = (@entries.values + @singles.values).flatten.map(&:owner)
+      raise GiveUp if owners.any? { CORE_NAMES.include?(_1) } || spaces.each_key.any? { CORE_NAMES.include?(_1) } && owners.any? { spaces[_1][0].is_a?(Prism::ModuleNode) }
       # extend は、クラスの値にモジュールのメソッドを持たせる
       raise GiveUp if @entries.values.flatten.any? { |e| spaces[e.owner][0].is_a?(Prism::ModuleNode) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend }
       raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && hidden?(n.unescaped.to_sym) && !harmless?(n) }
@@ -199,6 +204,11 @@ module SourceRewrite
           raise GiveUp if spaces.each_key.any? { |k| line = [k, *ups(k)]; line.include?(a.owner) && line.include?(b.owner) }
         end
       end
+    end
+
+    def aliased_name(n)
+      old = n.is_a?(Prism::AliasMethodNode) ? n.old_name : (n.is_a?(Prism::CallNode) && n.name == :alias_method ? arguments(n)[1] : nil)
+      old.unescaped.to_sym if old.respond_to?(:unescaped)
     end
 
     def related?(a, b) = ups(a).include?(b) || ups(b).include?(a)
@@ -291,8 +301,9 @@ module SourceRewrite
       return nil if bad.none?
 
       es, bad = es[0..bad.rindex { _1 }], bad[0..bad.rindex { _1 }]
-      words = es.map(&:vis)
-      vis = words.uniq.size == 1 ? words[0] : "\#{#{es[0..-2].map { |e| "#{t}.is_a?(#{e.owner}) ? \"#{e.vis}\" : " }.join}\"#{words[-1]}\"}"
+      named = es.zip(bad).filter_map { |e, b| e if b }
+      words = named.map(&:vis)
+      vis = words.uniq.size == 1 ? words[0] : "\#{#{named[0..-2].map { |e| "#{t}.is_a?(#{e.owner}) ? \"#{e.vis}\" : " }.join}\"#{words[-1]}\"}"
       cond = es.zip(bad).reverse.reduce(nil) do |rest, (e, b)|
         is = "#{t}.is_a?(#{e.owner})"
         next(b == "true" ? is : "#{is} && #{b}") if rest.nil?
@@ -333,6 +344,8 @@ module SourceRewrite
         from = r.location.end_offset
         call = render(from, n.location.end_offset, rest)
         as = arguments(n).reject { read_only?(_1) }
+        passed = n.block.expression if n.block.is_a?(Prism::BlockArgumentNode)
+        as << passed unless passed.nil? || read_only?(passed)
         raise GiveUp if as.any? { |a| a.slice.include?("\n") }
         given = as.empty? ? "" : "[#{as.map { |a| a.is_a?(Prism::KeywordHashNode) ? "{ ".b + text(a) + " }".b : text(a) }.join(", ".b)}]; ".b
         out = "#{t}".b + call

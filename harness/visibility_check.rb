@@ -76,7 +76,7 @@ class VisibilityProgram
   def use
     c, d = pick(@up.keys), pick(@up.keys)
     m = pick(METHODS)
-    e = pick(["#{c}.new.#{m}", "#{c}.new.#{m}(p(#{@n += 1}))", "#{c}.#{m}", "#{c}.new.ask(#{d}.new)", "#{c}.new.ask(#{d}.new)", "#{c}.new.ask(#{d}.new)", "#{c}.ask(#{d}.new)",
+    e = pick(["#{c}.new.#{m}", "#{c}.new.#{m}(p(#{@n += 1}))", "#{c}.new.#{m}(&(puts \"block\"; nil))", "#{c}.#{m}", "#{c}.new.ask(#{d}.new)", "#{c}.new.ask(#{d}.new)", "#{c}.new.ask(#{d}.new)", "#{c}.ask(#{d}.new)",
               "#{c}.new.respond_to?(:#{m})", "#{c}.respond_to?(:#{m})", "outer(#{c}.new)", "[#{c}.new, #{d}, 3].map { |x| x.#{m} }", "[#{c}.new, #{d}, 3].map { |x| x.respond_to?(:#{m}) }"])
     "begin; x = #{e}; puts x.is_a?(#{c}) ? 1 : x.inspect; rescue NoMethodError => e; puts e.message; end"
   end

@@ -23,6 +23,7 @@
 - 可視性を値として見るもの（`private_method_defined?` など。`ListPass` が答えられる形は別）と、`instance_exec` のように self を替えるもの
 - `to_s`・`==`・`to_ary` のように、組み込みが中で呼ぶ名前を private・protected にするもの
 - 使った後に開き直して可視性を変えるもの、上のクラスのメソッドの可視性だけを変えるもの
+- 組み込みのクラスに足した private なメソッドと、`undef`・`remove_method`、`respond_to?` などの別名があるファイル
 - `method_missing` があるファイル（private なメソッドの呼び出しが `method_missing` に行く）
 - `e.name`・`e.receiver` で、断られた呼び出しの中身を読むもの
 
@@ -31,5 +32,12 @@
 前後の比較は、[クラスが自分で定義する `new`](2026-12-24-own-new.md) までの版が基準。Spinel のテストのうち 15 本が新しく読め、13 本が CRuby と一致、
 2 本が意味論の対象外、不一致は 0。
 
-ランダム検査は2つ流した。書き換えの前後を CRuby で比べる `make visibility-check` は、種を変えて書き換えた 4,049 本に違いがない。
+ランダム検査は2つ流した。書き換えの前後を CRuby で比べる `make visibility-check` は、種を変えて書き換えた 5,042 本に違いがない。
 CRuby と意味論を比べる使い捨ての検査も、読めた 643 本に違いがない。
+
+Spinel のテストで前後を CRuby で比べる検査（印のある 660 本）は、ランダム検査が作らない形の誤りを4つ見つけた。どれも断る側か、同じ順の評価に直した。
+
+- `class Object` に足した private なメソッドを、リテラルから呼ぶ
+- `x.f(&e)` の `e` は、断られる前に評価される
+- `remove_method` の後は、上のクラスの可視性に戻る
+- `alias g respond_to?` の `g` にも、可視性が見える
