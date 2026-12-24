@@ -279,6 +279,7 @@ tests/programs/marshal_deep_copy.rb MarshalDeepCopy
 tests/programs/meter_update.rb MeterUpdate
 tests/programs/money_clamp.rb MoneyClamp
 tests/programs/money_operator.rb MoneyOperator output-by-spec
+tests/programs/move_counter.rb MoveCounter
 tests/programs/mutable_str_array.rb MutStrArray
 tests/programs/mutable_string.rb MutableString
 tests/programs/newton_sqrt.rb NewtonSqrt
@@ -291,6 +292,7 @@ tests/programs/palindrome.rb Palindrome
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/point_memo.rb PointMemo
+tests/programs/price_table.rb PriceTable
 tests/programs/priced_goods.rb PricedGoods
 tests/programs/prime.rb Prime
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
