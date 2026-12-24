@@ -151,7 +151,8 @@ module SpinelAst
     @one_value_each
   end
 
-  # ほかの読み方がない `v.f(&k)`。k が nil なら、組み込みの値にはブロックなしの呼び出し
+  # ほかの読み方がない `v.f(&k)`。k が nil なら、組み込みの値にはブロックなしの呼び出し。
+  # `C.new(…).f(&k)` は組み込みの値ではないので、ast.rb はここを呼ばない（文ごとの仕様に分けられる形のままにする）
   def nil_pass(name, recv, args, pe)
     @pass_id += 1
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }

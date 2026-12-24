@@ -3857,7 +3857,7 @@ module SpinelAst
       { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
-      passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
+      passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)
       passed || { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }
