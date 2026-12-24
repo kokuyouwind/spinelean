@@ -178,6 +178,9 @@ module SourceRewrite
       @edits[node] ? with_lines(node, instance_exec(&@edits[node])) : inner(node)
     end
 
+    # def の引数の形を値にするところがあるか。MethodPass が使われていれば、Method の値の答えは文面に書いてある
+    def asks_shape? = code.match?(/\b(?:parameters|arity|curry)\b/n) && !code.include?(MethodPass::BOUND)
+
     def inner(node) = render(node.location.start_offset, node.location.end_offset, node.compact_child_nodes)
 
     # [from, to) の文面。children の下の、書き換えるノードのうちいちばん外側のものを置き換える

@@ -45,7 +45,8 @@ module SourceRewrite
     end
 
     def plan_operators(defs)
-      raise GiveUp if code.match?(REFLECTION) || code.match?(/:coerce\b/n)
+      # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
+      raise GiveUp if code.gsub("instance_method(#{PREFIX}own = ", "(").match?(REFLECTION) || code.match?(/:coerce\b/n)
 
       # 読み込んだライブラリや、別名をつけた組み込みのクラスの中の呼び出しは見えない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
