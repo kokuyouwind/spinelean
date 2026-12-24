@@ -615,6 +615,8 @@ module SourceRewrite
       defs = @nodes.grep(Prism::DefNode).to_h { [_1.name, true] }
       @nodes.grep(Prism::CallNode).each do |n|
         next unless n.receiver && !n.safe_navigation? && (ONE + TWO + OTHERS).include?(n.name) && !defs[n.name] && !heredocs_in?(n) && (b = received_block(n))
+        # ブロックなしの min・max は、意味論が自作の `<=>` を CRuby と逆の順に呼ぶ。ast_block_pass.rb が対象外で止める
+        next if %i[min max].include?(n.name) && defs[:<=>]
 
         @edits[n] = lambda do
           args = n.arguments ? render(n.arguments.location.start_offset, n.arguments.location.end_offset, [n.arguments]) : ""

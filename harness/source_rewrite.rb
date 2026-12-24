@@ -178,6 +178,32 @@ module SourceRewrite
       missing.positive? ? "(#{new}#{"\n" * missing})".b : new
     end
 
+    # 改行をなくす。文の終わりの改行は `;` に、ほかの改行とコメントは空白にする
+    def one_line(text)
+      out = text.b
+      Prism.parse(text.dup.force_encoding(@enc)).comments.each { |c| out[c.location.start_offset, c.location.length] = " " * c.location.length }
+      text = out.dup.force_encoding(@enc)
+      Prism.lex(text).value.reverse_each do |tok, _|
+        l = tok.location
+        case tok.type
+        when :NEWLINE then out[l.start_offset, l.length] = ";" if l.slice.include?("\n")
+        when :IGNORED_NEWLINE then out[l.start_offset, l.length] = " "
+        end
+      end
+      # 残った改行は、読み飛ばされた空白か、文字列の中のもの
+      raise GiveUp if out.include?("\n") || shape(out.dup.force_encoding(@enc)) != shape(text)
+
+      out
+    end
+
+    # ノードの種類と名前の並び（位置を除いた木の形）
+    def shape(text)
+      r = Prism.parse(text, scopes: [[]])
+      raise GiveUp unless r.errors.all? { |e| e.message == "Invalid yield" }
+
+      descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
+    end
+
     # コメントを空白にした文面
     def code
       @code ||= Prism.parse(@src.dup.force_encoding(@enc)).comments.each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
@@ -203,6 +229,13 @@ module SourceRewrite
     end
 
     def heredoc?(n) = n.respond_to?(:opening_loc) && n.opening_loc&.slice&.start_with?("<<")
+
+    # `[x, y].min` と直接書いたときだけ、CRuby は `<=>` を逆の順に呼ぶ。自作の `<=>` があれば、名前で呼ぶ形を直接の形にしない
+    def literal_order?(n, name)
+      list = n.receiver
+      list = list.body.body[0] while list.is_a?(Prism::ParenthesesNode) && list.body.is_a?(Prism::StatementsNode) && list.body.body.size == 1
+      %w[min max].include?(name) && list.is_a?(Prism::ArrayNode) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :<=> }
+    end
 
     def descendants(n)
       out = [n]
@@ -499,6 +532,8 @@ module SourceRewrite
       return nil if n.block.is_a?(Prism::BlockArgumentNode) || @src.match?(/\.args\b/n)
 
       m = a.unescaped
+      return nil if literal_order?(n, m)
+
       if n.receiver.nil?
         return nil if n.name == :public_send
         return m if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == m.to_sym && d.receiver.nil? } && !KeywordPass::RESERVED.include?(m.to_sym)
@@ -891,7 +926,8 @@ module SourceRewrite
 
       a = n.arguments&.arguments&.first
       (@raised ||= []) << a.name if a.is_a?(Prism::ConstantReadNode)
-      (@raised ||= []).concat(@classes.keys) if a && !a.is_a?(Prism::ConstantReadNode) && !(a.is_a?(Prism::CallNode) && a.name == :new)
+      # 本体のある例外クラスの中身（ErrorPass）は、raise が作ることはない
+      (@raised ||= []).concat(@classes.keys.reject { _1.end_with?("#{PREFIX}error") }) if a && !a.is_a?(Prism::ConstantReadNode) && !(a.is_a?(Prism::CallNode) && a.name == :new)
     end
 
     # `C.new(...)` が呼ぶ initialize の集まりの名前。ファイルの中に initialize がなければ nil、クラスが決まらなければ :open
@@ -1239,9 +1275,11 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
+require_relative "source_rewrite_errors"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
@@ -1261,9 +1299,11 @@ require_relative "source_rewrite_pack"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_reflection"
+require_relative "source_rewrite_send"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_struct_keywords"
 require_relative "source_rewrite_super"
+require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
 
@@ -1277,6 +1317,7 @@ module SourceRewrite
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
+    DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
     ModuleBodyPass,      # モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
@@ -1291,7 +1332,10 @@ module SourceRewrite
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
+    SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
+    ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
+    ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
     EachParameterPass,   # Enumerable のクラスの each の、渡さなくてよい引数（source_rewrite_enum_each.rb）
     EachBlockPass,       # Enumerable の each の `&b`（source_rewrite_modules.rb）
@@ -1299,6 +1343,7 @@ module SourceRewrite
     BlockLocalPass,      # ブロックの中だけの変数と、`f(&proc { … })`（source_rewrite_procs.rb）
     ProcPass,            # ブロック・proc・lambda の、必須でない引数（source_rewrite_procs.rb）
     CoreSingletonPass,   # 組み込みのクラスに足したクラスのメソッド（source_rewrite_core_singleton.rb）
+    NotEqualPass,        # 組み込みのクラスの `==` を定義し直したファイルの `!=`（source_rewrite_implicit.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）
     MethodPass,          # Method・UnboundMethod の値（source_rewrite_methods.rb）
