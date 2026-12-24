@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_thread_effects"
+require_relative "source_rewrite_thread_queues"
 
 module SourceRewrite
   # `Thread.new { … }`（docs/decisions/2026-12-24-thread.md）。
@@ -21,6 +22,7 @@ module SourceRewrite
   class ThreadPass < Pass
     include Prelude
     include ThreadEffects
+    include ThreadQueues
 
     # 本体を proc に移すか、順によらないと言えなくなるもの
     HIDDEN = Regexp.new("\\b(?:#{%w[cause caller caller_locations backtrace backtrace_locations full_message binding ObjectSpace TracePoint set_trace_func instance_eval
@@ -60,7 +62,9 @@ module SourceRewrite
       threads.each { |n| check_body(n.block) if n.block }
       index_effects
       apart = threads.select { |n| @sites[n] == :apart && n.block }
+      index_queues(apart)
       apart.each { |n| check_isolated(n.block) }
+      check_passing
       check_sums
       threads.each { |n| @edits[n] = -> { started(n) } }
       idle_calls
@@ -200,7 +204,7 @@ module SourceRewrite
       body = "proc #{block.opening}".b + render(block.opening_loc.end_offset, block.location.end_offset, [block.parameters, block.body].compact)
       body = body.sub(/\Aproc \{/n, "proc {".b)
       run = names.empty? ? body : "proc { ".b + body + ".call(#{names.map(&:first).join(", ")}) }".b
-      call = "Thread.new(".b + run + ", #{@sites[n] == :now ? 3 : 2})".b
+      call = "Thread.new(".b + run + ", #{@sites[n] == :now ? 3 : (@late[n] ? 4 : 2)})".b
       names.empty? ? call : "(".b + names.map { |x, a| "#{x} = (".b + text(a) + "); ".b }.join + call + ")".b
     end
 
@@ -402,7 +406,7 @@ module SourceRewrite
         return false unless @reads.locals[key = local(n)] || @sums.key?(key)
 
         n.is_a?(Prism::LocalVariableTargetNode) ? :never : true
-      when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode then @sums.key?(key_of(n))
+      when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode then @sums.key?(key_of(n)) || @owned.key?(key_of(n))
       when Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
         return false unless @reads.ivars[n.name] || @reads.all_ivars || @sums.key?([:ivar, nil, n.name])
 
@@ -433,6 +437,7 @@ module SourceRewrite
 
     # 組み込みのメソッドを呼んで、何かを書き換えるかもしれないか。このファイルの def は、中の式に印が付く
     def changes?(n)
+      return false if @queue_calls[n]
       return false if @edits[n] && !LOCKS.include?(n.name) && !n.attribute_write?
       return false if thread_const?(n.receiver) || (n.receiver.is_a?(Prism::CallNode) && thread_const?(n.receiver.receiver)) || LOCKS.include?(n.name) || OUTPUTS.include?(n.name)
       return false if @structs[n.name] && arguments(n).empty?
@@ -453,11 +458,16 @@ module SourceRewrite
         @kept[key] = (key[0] != :local || !parameter?(key)) && @writes[key].any? && fresh_writes?(key, nil, []) && @nodes.all? do |r|
           next true unless r.class.name.end_with?("ReadNode") && key_of(r) == key
 
-          up = @parent[r]
-          up.is_a?(Prism::CallNode) && r.equal?(up.receiver) && !@defs.key?(up.name) && !(up.block.is_a?(Prism::BlockArgumentNode) && !up.block.expression.is_a?(Prism::SymbolNode)) &&
-            ((ASKS.include?(up.name) && (up.block || !%i[map collect flat_map select filter reject find sort_by].include?(up.name))) || (FILLS.include?(up.name) && void?(up)))
+          seen_only?(r)
         end
       end
+    end
+
+    # 入れ物の変数 r を、中身を読み書きする呼び出しの受け手にだけ使っているか
+    def contents_only?(r)
+      up = @parent[r]
+      up.is_a?(Prism::CallNode) && r.equal?(up.receiver) && !@defs.key?(up.name) && !(up.block.is_a?(Prism::BlockArgumentNode) && !up.block.expression.is_a?(Prism::SymbolNode)) &&
+        ((ASKS.include?(up.name) && (up.block || !%i[map collect flat_map select filter reject find sort_by].include?(up.name))) || (FILLS.include?(up.name) && void?(up)))
     end
 
     # 独立な本体が呼ぶメソッドと読む定数は、最初のスレッドを作る前に定義が済んでいるか
@@ -478,7 +488,8 @@ module SourceRewrite
 
     # --- 代わりのクラス ---
 
-    # state は 0: main、1: 動いている、2: 動き終わったが、まだだれも待っていない（独立なスレッド）、3: 待ち終わった
+    # state は 0: main、1: 動いている、2: 動き終わったが、まだだれも待っていない（独立なスレッド）、3: 待ち終わった、
+    # 4: まだ動かしていない（Queue から取り出すスレッド。値が要るか、空の Queue から取り出すときに動かす）
     def class_text(apart)
       stop = ->(why) { "#{PREFIX}out_of_model(\"#{why}\")" }
       used = @nodes.grep(Prism::CallNode).to_h { |n| [n.name, true] }
@@ -486,20 +497,23 @@ module SourceRewrite
       g = ->(x) { "$#{PREFIX}#{x}" }
       out = +"class Thread; def __sr_library = nil; def initialize(step, state); @state = 1; @value = nil; @error = nil; @locals = {}; @variables = {}; "
       out << "@name = nil; @priority = 0; @report = #{g["report"]}; "
+      late = @late&.any?
+      out << "if state == 4; @state = 4; @step = step; #{g["live"]} += 1; #{g["late"]} << self; else; #{PREFIX}run(step, state); end; end; def #{PREFIX}run(step, state); " if late
       out << "before = #{g["thread"]}; #{g["thread"]} = self; "
       out << "apart = #{g["apart"]}; #{g["apart"]} = true if state == 2; " if apart
       out << "held = #{g["held"]}; #{g["held"]} = []; " if @locks
       out << "begin; @value = step.call; rescue Exception => e; @error = e; ensure; #{g["thread"]} = before; #{"#{g["apart"]} = apart; " if apart}end; "
       out << "#{stop["a Thread that ends with a locked Mutex"]} if #{g["held"]}.any? { |m| m.locked? }; #{g["held"]} = held; " if @locks
       out << "@state = state; #{"#{g["live"]} += 1 if state == 2; " if apart}end; "
-      out << "def join(limit = nil); #{stop["Thread#join of a Thread that has not ended"]} if @state < 2; "
+      out << "def #{PREFIX}start; if @state == 4; @state = 1; #{g["live"]} -= 1; #{PREFIX}run(@step, 2); end; end; " if late
+      out << "def join(limit = nil); #{"#{PREFIX}start if limit.nil?; " if late}#{stop["Thread#join of a Thread that has not ended"]} if @state < 2; "
       if apart
         out << "if @state == 2; #{stop["Thread#join with a time limit"]} unless limit.nil?; #{stop["Thread#join in a Thread that runs side by side"]} if #{g["apart"]}; @state = 3; #{g["live"]} -= 1; end; "
       end
-      out << "raise @error if @error; self; end; def value; join; @value; end; "
-      busy = apart ? "#{stop["the state of a Thread that may still run"]} if @state == 2; " : ""
+      out << "raise @error if @error; self; end; def value; join; #{"#{stop["a Queue as the value of a Thread"]} if @value == :#{PREFIX}queue; " if @hidden}@value; end; "
+      busy = apart ? "#{stop["the state of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " : ""
       out << "def alive?; #{busy}@state < 2; end; " if used[:alive?]
-      out << "def #{PREFIX}finish; #{"if @state == 2; #{stop["waiting in a Thread that runs side by side"]} if #{g["apart"]}; @state = 3; #{g["live"]} -= 1; end; " if apart}alive?; end; " if @waits
+      out << "def #{PREFIX}finish; #{"#{PREFIX}start; " if late}#{"if @state == 2; #{stop["waiting in a Thread that runs side by side"]} if #{g["apart"]}; @state = 3; #{g["live"]} -= 1; end; " if apart}alive?; end; " if @waits
       out << "def status; #{busy}return (self.equal?(#{g["thread"]}) ? \"run\" : #{stop["Thread#status of a waiting Thread"]}) if @state < 2; @error ? nil : false; end; " if used[:status]
       out << "def stop?; #{busy}return (self.equal?(#{g["thread"]}) ? false : #{stop["Thread#stop? of a waiting Thread"]}) if @state < 2; true; end; " if used[:stop?]
       out << "def name = @name; " if used[:name]
@@ -509,10 +523,10 @@ module SourceRewrite
       out << "def report_on_exception = @report; " if used[:report_on_exception]
       out << "def report_on_exception=(v); @report = v ? true : false; end; " if used[:report_on_exception=]
       if @indexed || (LOCALS - %i[[] []=]).any? { used[_1] }
-        out << "def #{PREFIX}key(k); #{"#{stop["the variables of a Thread that may still run"]} if @state == 2; " if @reads.current}return k.to_sym if k.is_a?(Symbol) || k.is_a?(String); raise(TypeError, k.inspect + \" is not a symbol nor a string\"); end; "
+        out << "def #{PREFIX}key(k); #{"#{stop["the variables of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " if @reads.current}return k.to_sym if k.is_a?(Symbol) || k.is_a?(String); raise(TypeError, k.inspect + \" is not a symbol nor a string\"); end; "
         k = "#{PREFIX}key(k)"
         out << "def #{PREFIX}aref(k) = @locals[#{k}]; def #{PREFIX}aset(k, v); k = #{k}; v.nil? ? @locals.delete(k) : @locals[k] = v; v; end; " if @indexed
-        out << "def keys; #{"#{stop["the variables of a Thread that may still run"]} if @state == 2; " if @reads.current}@locals.keys; end; " if used[:keys]
+        out << "def keys; #{"#{stop["the variables of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " if @reads.current}@locals.keys; end; " if used[:keys]
         out << "def key?(k) = @locals.key?(#{k}); " if used[:key?]
         out << "def thread_variable_get(k) = @variables[#{k}]; " if used[:thread_variable_get]
         out << "def thread_variable_set(k, v); k = #{k}; v.nil? ? @variables.delete(k) : @variables[k] = v; end; " if used[:thread_variable_set]
@@ -525,11 +539,13 @@ module SourceRewrite
       out << "def self.abort_on_exception = false; def self.#{PREFIX}abort_on_exception(v) = v; def abort_on_exception = false; " if code.include?("abort_on_exception")
       out << "end; "
       out << "#{g["live"]} = 0; #{g["apart"]} = false; " if apart
+      out << "#{g["late"]} = []; " if @late&.any?
       out << "#{g["held"]} = []; " if @locks
       out << "#{g["report"]} = true; #{g["thread"]} = nil; #{g["main"]} = Thread.new(proc { nil }, 0); #{g["thread"]} = #{g["main"]};"
       if apart
         out << " def #{PREFIX}still(v); #{stop["a value that a running Thread may read is changed"]} if #{g["live"]} > 0 && !#{g["apart"]}; v; end;"
       end
+      out << queue_text(stop) if @queues&.any?
       if @sums.any?
         out << " def #{PREFIX}sum(a, b); #{stop["a sum of values other than small non-negative Integers under a Mutex"]} unless a.is_a?(Integer) && b.is_a?(Integer) && b >= 0 && a + b < 4611686018427387904; a + b; end;"
       end

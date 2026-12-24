@@ -23,6 +23,7 @@ require_relative "runners"
 seed = 1
 count = 160
 runs = 6
+loosened = false
 # 条件をわざとゆるめる書き方
 LOOSE = {
   "guard" => -> { define_method(:guards) { |_| } },                            # 待っていない間の書き換えを止めない
@@ -30,6 +31,10 @@ LOOSE = {
   "outside" => -> { define_method(:fresh?) { |*| true } },                     # 外の入れ物を書き換えてよい
   "unlocked" => -> { define_method(:sum) { |n, _| SourceRewrite::ThreadEffects::ADD.any? { |k| n.is_a?(k) } } }, # ロックなしの足し算を許す
   "partial" => -> { define_method(:check_sums) {} },                           # 足し込んでいる途中の値を、本体で読んでよい
+  "two_sides" => -> { define_method(:sides) { |_| [] } },                        # 2本以上が積むか取り出してよい
+  "look" => -> { define_method(:look) { |_| } },                               # スレッドが動いている間に、Queue の長さなどを見てよい
+  "passing" => -> { define_method(:check_passing) {} },                        # 積んだ値を、積んだ後に書き換えてよい
+  "owned" => -> { alias_method(:g0, :guarded?); define_method(:guarded?) { |n| n.is_a?(Prism::LocalVariableReadNode) ? @sums.key?(key_of(n)) : g0(n) } }, # 1本だけが書き込む入れ物を、待つ前に見てよい
   "peek" => -> { define_method(:shows_sum?) { |_| false } }                    # 足し込んでいる途中の値を、main で attr_reader などから読んでよい
 }.freeze
 args = ARGV.dup
@@ -38,7 +43,9 @@ until args.empty?
   when "--seed" then seed = Integer(args.shift)
   when "--count" then count = Integer(args.shift)
   when "--runs" then runs = Integer(args.shift)
-  when "--loosen" then SourceRewrite::ThreadPass.class_exec(&LOOSE.fetch(args.shift))
+  when "--loosen"
+    loosened = true
+    SourceRewrite::ThreadPass.class_exec(&LOOSE.fetch(args.shift))
   else abort "usage: harness/thread_check.rb [--seed N] [--count N] [--runs N] [--loosen #{LOOSE.keys.join("|")}]"
   end
 end
@@ -128,7 +135,8 @@ class ThreadProgram
   def group
     @n += 1
     t = "t#{@n}"
-    case @rng.rand(8)
+    case @rng.rand(11)
+    when 8..10 then queues(t)
     when 7 # 足し込んでいる途中の値を読む
       add, read = pick([["lock.synchronize do\ntotal += k\nend", "lock.synchronize { total }"], ["box.gain(k)", "box.total"]])
       early = pick(["p #{read}", "", "", "#{t} << Thread.new do\n#{read}\nend"])
@@ -140,6 +148,32 @@ class ThreadProgram
     when 5 then "#{t} = [1, 2, 3].map do |i|\nThread.new do\n#{body("i")}\nend\nend\n#{between}\n#{waiting("p #{t}.map(&:value)")}"
     else "#{t} = #{2 + @rng.rand(2)}.times.map { |i| Thread.new(i + 1) { |k|\n#{body("k")}\n} }\n#{between}\n#{t}.each do |x|\n#{waiting("p x.value")}\nend"
     end
+  end
+
+  # 作る側から使う側へ、間に stages 本のスレッドをはさんで Queue で渡す。順による形も、risk の5倍の割合で混ぜる
+  def queues(t)
+    odd = @rng.rand < @risk * 5 ? @rng.rand(6) : nil
+    n = 2 + @rng.rand(3)
+    qs = Array.new(1 + @rng.rand(3)) { |i| "q#{@n}#{i}" }
+    out = "out#{@n}"
+    item = pick(["i", "i * 3", "[i, name]", "\"s\" + i.to_s", "data.sum + i"])
+    push = "#{qs[0]}#{pick([" << (#{item})", ".push(#{item})", ".enq(#{item})"])}"
+    push = "own = [i]\n#{qs[0]} << own\nown << 9" if odd == 0
+    make = "#{n}.times do |i|\n#{push}\n#{pick(["", "sleep 0.001"])}\nend\n#{qs[0]}.close"
+    lines = qs.map { |q| "#{q} = Queue.new" } + ["#{out} = []"]
+    threads = []
+    threads << "#{t}a = Thread.new do\n#{make}\nend" if (inside = @rng.rand < 0.6 || [0, 3].include?(odd))
+    threads << "#{t}o = Thread.new do\n#{qs[0]} << 100\nend" if odd == 1
+    qs.each_cons(2).with_index do |(a, b), i|
+      threads << "#{t}m#{i} = Thread.new do\nwhile (x = #{a}.pop)\n#{b} << [x, #{i}]\n#{pick(["", "Thread.pass"])}\nend\n#{b}.close\n#{i}\nend"
+    end
+    last = "while (v = #{qs[-1]}.#{pick(%w[pop shift deq])})\n#{out} << v#{pick(["", ".to_s"])}\nend"
+    threads << "#{t}z = Thread.new do\n#{last}\n#{n}\nend" if (taken = @rng.rand < 0.6)
+    threads << "#{t}y = Thread.new do\n#{qs[-1]}.pop\nend" if odd == 2
+    look = { 3 => "p #{qs[0]}.size", 4 => "p #{out}", 5 => "p #{qs[-1]}.empty?" }[odd]
+    names = threads.map { _1[/\A\w+/] }
+    [*lines, *threads.shuffle(random: @rng), (make unless inside), look, (last unless taken), *names.shuffle(random: @rng).map { "#{_1}.join" },
+     "p #{out}, #{pick(["#{qs[0]}.size", "#{qs[-1]}.closed?", "#{qs[0]}.empty?"])}"].compact.join("\n")
   end
 
   def waiting(s) = "begin\n#{s}\nrescue ArgumentError, ZeroDivisionError => e\np e.class, e.message\nend"
@@ -187,7 +221,7 @@ read = lambda do |path|
 rescue SpinelAst::Unsupported
   nil
 end
-fixed = Dir[File.join(ROOT, "tests", "thread_order", "*.rb")].sort
+fixed = loosened ? [] : Dir[File.join(ROOT, "tests", "thread_order", "*.rb")].sort
 fixed.each do |path|
   json = read[path] or next
   got = run_lean(json, "cruby", timeout: 60)

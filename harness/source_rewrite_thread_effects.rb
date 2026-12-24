@@ -135,6 +135,11 @@ module SourceRewrite
       end
     end
 
+    # ほかで書き換えられる変数を見る条件か
+    def waits_for_write?(cond, frame)
+      descendants(cond).any? { |x| (key = key_of(x)) && @writes[key].size > 1 && (key[0] == :gvar || (key[0] == :local && !within?(scope_node(key), frame.root))) }
+    end
+
     def within?(n, outer)
       n = @parent[n] while n && !n.equal?(outer)
       !n.nil?
@@ -271,6 +276,7 @@ module SourceRewrite
     # block はスレッドの本体。already は、その中で外側の本体としてもう調べたか
     def check_isolated(block)
       @site = block
+      @site_call = @parent[block]
       visit(block, false)
       IMPLICIT.each { |m| visit_named(m, false) }
       # Hash の既定値と Enumerator のブロックは、読むだけの呼び出しからも動く
@@ -346,12 +352,14 @@ module SourceRewrite
         @reads.gvars[n.name] = true
         @reads.heap = true
       when Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
-        return if frame.own && !n.is_a?(Prism::InstanceVariableTargetNode)
+        return @mutating[@site_call] = true if frame.own && !n.is_a?(Prism::InstanceVariableTargetNode)
 
         sum(n, [:ivar, nil, n.name]) or raise GiveUp
       when Prism::GlobalVariableOperatorWriteNode then sum(n, [:gvar, nil, n.name]) or raise GiveUp
       when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode
-        raise GiveUp unless fresh?(n.receiver, frame)
+        raise GiveUp unless fresh?(n.receiver, frame) || (n.is_a?(Prism::IndexOperatorWriteNode) && void?(n) && owned?(n))
+
+        @mutating[@site_call] = true
 
         %i[[] []=].each { |m| visit_named(m, true) } if n.class.name.include?("Index")
         [n.read_name, n.write_name].each { |m| visit_named(m, true) } if n.respond_to?(:read_name)
@@ -360,7 +368,10 @@ module SourceRewrite
         visit_closures unless frame.root.is_a?(Prism::DefNode)
       when Prism::WhileNode, Prism::UntilNode
         # `until stop` のように、ほかのスレッドの書き込みを待つくり返しは、作ったところで動かすと終わらない
-        raise GiveUp if descendants(n.predicate).any? { |x| (key = key_of(x)) && @writes[key].size > 1 && (key[0] == :gvar || (key[0] == :local && !within?(scope_node(key), frame.root))) }
+        raise GiveUp if waits_for_write?(n.predicate, frame)
+      when Prism::IfNode, Prism::UnlessNode
+        # `loop do … break if $stop … end` も同じ
+        raise GiveUp if n.statements&.body&.last.is_a?(Prism::BreakNode) && waits_for_write?(n.predicate, frame)
       when Prism::BlockArgumentNode then block_argument(n, frame)
       when Prism::SuperNode, Prism::ForwardingSuperNode then visit_named(enclosing(n, Prism::DefNode)&.name, frame.own)
       when Prism::ConstantReadNode then constant(n)
@@ -406,6 +417,13 @@ module SourceRewrite
     end
 
     def call_effect(n, frame)
+      if @queue_calls[n]
+        # 呼んだ proc など、本体の文面の外にあるものは、だれが動かすかわからない
+        raise GiveUp unless side(n).equal?(@site_call)
+
+        @reads.heap = true
+        return passes(n)
+      end
       return thread_call(n) if thread_const?(n.receiver)
       return current_call(n) if thread_const?(n.receiver.is_a?(Prism::CallNode) ? n.receiver.receiver : nil) && n.receiver.name == :current
       return idle(n) if n.receiver.nil? && %i[sleep].include?(n.name) && !@defs.key?(:sleep)
@@ -428,7 +446,7 @@ module SourceRewrite
       # GC.start など
       return if n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :GC
       # `s.items = x` と、受け手だけを書き換えるもの
-      return if (MUTATORS[name] || (n.attribute_write? && !BUILTIN.key?(name))) && n.receiver && fresh?(n.receiver, frame)
+      return if (MUTATORS[name] || (n.attribute_write? && !BUILTIN.key?(name))) && n.receiver && (fresh?(n.receiver, frame) || (void?(n) && owned?(n))) && (@mutating[@site_call] = true)
 
       raise GiveUp
     end
