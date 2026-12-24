@@ -515,6 +515,8 @@ module SourceRewrite
       end
       defs = stmts.select { |s| s.is_a?(Prism::DefNode) && s.receiver.nil? && picked.include?(s.name) }
       names = stmts.grep(Prism::DefNode).map(&:name)
+      # if の中などの `public` も、その後の def を module_function でなくする
+      raise GiveUp if descendants(m).any? { |x| bare?(x, :module_function, :private, :public, :protected) && stmts.none? { |t| t.equal?(x) } && enclosing(x, Prism::ModuleNode, Prism::ClassNode, Prism::SingletonClassNode).equal?(m) }
       # if の中などの def は、いつ定義されるかが決まらない
       raise GiveUp if descendants(m).grep(Prism::DefNode).size != names.size
       raise GiveUp if names.uniq.size != names.size || (picked - defs.map(&:name)).any? || defs.any? { |d| descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }

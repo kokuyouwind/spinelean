@@ -327,7 +327,7 @@ pipes = Array.new(workers) do |k|
       src = File.join(dir, "case#{i}.rb")
       File.write(src, sources[i])
       json = begin
-        JSON.generate(SpinelAst.program(sources[i], src))
+        JSON.generate(SpinelAst.program(sources[i], src), max_nesting: 0)
       rescue SpinelAst::Unsupported => e
         next [:skip, i, e.message]
       rescue StandardError, SystemStackError => e

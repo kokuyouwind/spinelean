@@ -381,6 +381,9 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :prepend) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "prepend") }
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :prepend && @all.none? { |p| p.stmt.equal?(n) } && arguments(n).any? { |a| a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) } }
 
+      # prepend したモジュールが Enumerable などを include していると、クラスに書いたものより、そのメソッドが先に見つかる
+      raise GiveUp if @all.any? { |p| !p.singleton && shadowed?(p) }
+
       hooks
       @tails = Hash.new { |h, k| h[k] = [] }.compare_by_identity
       @moved = {}.compare_by_identity
@@ -389,6 +392,11 @@ module SourceRewrite
       @tails.each { |n, texts| @edits[n] = -> { ([@moved[n]&.call || inner(n)] + texts.map(&:call)).join("; ".b) } }
     rescue GiveUp
       @edits.clear
+    end
+
+    def shadowed?(p)
+      ups = p.mods.flat_map { |m| ups(m) } & %i[Enumerable Comparable]
+      (spaces[p.space.name] || []).flat_map { |c| body_of(c) }.grep(Prism::DefNode).any? { |d| d.receiver.nil? && ups.any? { |k| Object.const_get(k).method_defined?(d.name) } }
     end
 
     def prepended(n)

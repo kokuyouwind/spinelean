@@ -56,9 +56,14 @@ module SourceRewrite
       @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[name to_s inspect].include?(n.name) && (n.receiver || enclosing(n, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::SingletonClassNode)) }
     end
 
+    # `class B < BasicObject` の名前。下のクラスから順に。この値には、class も nil? もない
+    def blank_kinds
+      @blank_kinds ||= @nodes.select { |n| n.is_a?(Prism::ClassNode) }.each_with_object([]) { |c, ks| ks.unshift(c.name) if c.superclass.respond_to?(:name) && (c.superclass.name == :BasicObject || ks.include?(c.superclass.name)) }
+    end
+
     # 例外の message の、受け手の書き方
     def kind_text(v)
-      "(#{v}.nil? ? \"nil\" : #{v} == true ? \"true\" : #{v} == false ? \"false\" : %w[Class Module].include?(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
+      "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v} == true ? \"true\" : #{v} == false ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
     end
   end
 
@@ -83,6 +88,8 @@ module SourceRewrite
     AGAIN = "$#{PREFIX}again"
     # どのオブジェクトにもある名前。NoMethodError にも FrozenError にもならない
     EVERYWHERE = %i[to_s inspect class == != ! nil? is_a? kind_of? instance_of? equal? object_id hash respond_to? frozen? itself === message full_message].freeze
+    # BasicObject の値にもある名前
+    ANYWHERE = %i[== != ! equal? message full_message].freeze
     SENDS = %i[send __send__ public_send].freeze
     FAMILY = %i[NameError NoMethodError KeyError FrozenError].freeze
 
@@ -93,8 +100,8 @@ module SourceRewrite
       return if reads.empty?
       raise GiveUp if renamed_kind? || @nodes.any? { |n| own_field?(n) || n.is_a?(Prism::SuperNode) && enclosing(n, Prism::DefNode)&.name == :method_missing }
 
-      # BasicObject の値には、控えたものを確かめるメソッドがない。`inspect` が値を変えると、message を作り直せない
-      raise GiveUp if helpers_redefined? || code.match?(/\bBasicObject\b/n) || @nodes.any? { |n| built?(n) || n.is_a?(Prism::DefNode) && n.name == :inspect && descendants(n).any? { |x| x.class.name.match?(/Variable\w*WriteNode\z/) } }
+      # `inspect` が値を変えると、message を作り直せない。BasicObject は、上のクラスに書いたものだけを扱う（BlankSlatePass と同じ）
+      raise GiveUp if helpers_redefined? || @nodes.any? { |n| basic_value?(n) } || @nodes.any? { |n| built?(n) || n.is_a?(Prism::DefNode) && n.name == :inspect && descendants(n).any? { |x| x.class.name.match?(/Variable\w*WriteNode\z/) } }
 
       @fields = reads.map(&:name).uniq
       reads.each do |n|
@@ -114,6 +121,8 @@ module SourceRewrite
     rescue GiveUp
       @edits.clear
     end
+
+    def basic_value?(n) = (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :BasicObject && !(@parent[n].is_a?(Prism::ClassNode) && n.equal?(@parent[n].superclass))
 
     # 例外のクラスが自分で定義した receiver など
     def own_field?(n)
@@ -209,6 +218,9 @@ module SourceRewrite
     # --- 呼び出しの記録 ---
 
     def record(n)
+      # 前の段が足した関数
+      return if enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX)
+
       case n
       when Prism::CallNode
         return if @parent[n].is_a?(Prism::MatchWriteNode) || heredocs_in?(n) || !guarded?(n)
@@ -257,7 +269,7 @@ module SourceRewrite
     end
 
     def call(n)
-      return if EVERYWHERE.include?(n.name) || field?(n) || rescue_variable?(n.receiver)
+      return if (blank_kinds.empty? ? EVERYWHERE : ANYWHERE).include?(n.name) || field?(n) || rescue_variable?(n.receiver)
       return if n.receiver.is_a?(Prism::ConstantReadNode) && (n.name == :new || CORE_NAMES.include?(n.receiver.name))
 
       as = n.arguments&.arguments || []
@@ -288,7 +300,7 @@ module SourceRewrite
         "if e.is_a?(FrozenError); ok = m == \"can't modify frozen \#{a[0].class}: \#{a[0].inspect}\"; " \
         "elsif e.is_a?(KeyError); ok = a.size == 3 && a[1] == \"hctef\" && a[0].is_a?(Hash) && m == \"key not found: \#{a[2][0].inspect}\"; " \
         "elsif a[1].nil?; ok = false; " \
-        "else; n = a[1].reverse; r = a[0]; k = #{kind_text("r")}; ok = [\"undefined method '\#{n}' for \#{k}\", \"private method '\#{n}' called for \#{k}\", \"protected method '\#{n}' called for \#{k}\", \"undefined local variable or method '\#{n}' for \#{k}\"].include?(m); end; " \
+        "else; n = a[1].reverse; r = a[0]; k = #{kind_text("r")}; ok = [\"undefined method '\#{n}' for \#{k}\", \"private method '\#{n}' called for \#{k}\", \"protected method '\#{n}' called for \#{k}\", \"undefined local variable or method '\#{n}' for \#{k}\"].index(m); end; " \
         "#{unknown} unless ok; end; a; end; "
       # 同じ class と message の例外が2つあれば、どちらかを決めない
       out << "def #{PREFIX}error_find(e); rs = #{ERRORS}.select { |x| x[0] == e.class && x[1] == e.message }; rs.size == 1 ? rs[0][2] : nil; end; " if @searched

@@ -30,8 +30,8 @@ workers = Array.new(4) do
       next unless prog
 
       %w[cruby spinel].each do |mode|
-        a = run_lean(JSON.generate(prog), mode, timeout: 60)
-        b = run_lean(JSON.generate(traced), mode, timeout: 60)
+        a = run_lean(JSON.generate(prog, max_nesting: 0), mode, timeout: 60)
+        b = run_lean(JSON.generate(traced, max_nesting: 0), mode, timeout: 60)
         clean, = SpinelLocate.frames(b.stdout)
         lock.synchronize do
           if b.exc == "LeanOutOfFuel" && a.exc != "LeanOutOfFuel"
