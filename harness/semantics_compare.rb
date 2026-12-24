@@ -9,6 +9,10 @@ require_relative "rewrite_output"
 
 # ランダムに作ったプログラムを CRuby と意味論で動かして、出力を比べる手続き（case_eq_check.rb・pack_check.rb・reflection_check.rb が使う）。
 # 読むときに決まる誤りも見つけるため、書き換えの前後ではなく意味論と比べる。途中で対象外になったら、そこまでの出力を比べる。
+# CRuby の inspect はロケールで変わり、意味論は UTF-8 のロケールを写すので、C.UTF-8 で動かす。
+ENV["LC_ALL"] = "C.UTF-8"
+Encoding.default_external = Encoding::UTF_8
+
 module SemanticsCompare
   SEM = File.expand_path("../lean/.lake/build/bin/spinel-sem-run", __dir__)
 
