@@ -60,6 +60,12 @@ def «__sr_lm_start2» : MethodDef where
   params := ["x", "a1", "a2"]
   body := (.send (.ite (.isA (.var "x") "Symbol") (.send (.var "x") "to_s" []) (.var "x")) "start_with?" [(.var "a1"), (.var "a2")])
 
+/-- `def __sr_dup_of(x)` -/
+def «__sr_dup_of» : MethodDef where
+  name := "__sr_dup_of"
+  params := ["x"]
+  body := (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.ret (.var "x")) .nil) (.send (.var "x") "dup" []))
+
 /-- `def field(line, key)` -/
 def «field» : MethodDef where
   name := "field"
@@ -76,7 +82,7 @@ def «kind» : MethodDef where
 def «cut» : MethodDef where
   name := "cut"
   params := ["text"]
-  body := (.seq (.assign "$~" .nil) (.seq (.pOut [(.seq (.andOp (.call "__sr_lm_text" [(.var "text")]) (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "-(.)") "%regexp" [(.int 0)])]))) (.call "__sr_lm_partition" [(.var "text"), (.send (.str "-(.)") "%regexp" [(.int 0)])])), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]) (.seq (.pOut [(.seq (.seq (.assign "$~" (.send (.var "text") "%rindex_md" [(.send (.str "-(.)") "%regexp" [(.int 0)])])) (.send (.var "text") "rindex" [(.send (.str "-(.)") "%regexp" [(.int 0)])])) (.call "__sr_lm_rpartition" [(.var "text"), (.send (.str "-(.)") "%regexp" [(.int 0)])])), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]) (.seq (.pOut [(.seq (.andOp (.andOp (.andOp (.call "__sr_lm_text" [(.var "text")]) (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "(b)") "%regexp" [(.int 0)])]))) (.binop .gt (.send (.var "$~") "begin" [(.int 0)]) (.int 0))) (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])]))) (.call "__sr_lm_start" [(.var "text"), (.send (.str "(b)") "%regexp" [(.int 0)])])), (.var "$~")]) (.seq (.pOut [(.ite (.call "__sr_lm_text" [(.var "text")]) (.orOp (.seq (.andOp (.andOp (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "z") "%regexp" [(.int 0)])])) (.binop .gt (.send (.var "$~") "begin" [(.int 0)]) (.int 0))) (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])]))) (.notOp (.isA (.var "$~") "NilClass"))) (.seq (.andOp (.andOp (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "a(.)") "%regexp" [(.int 0)])])) (.binop .gt (.send (.var "$~") "begin" [(.int 0)]) (.int 0))) (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])]))) (.notOp (.isA (.var "$~") "NilClass")))) (.call "__sr_lm_start2" [(.var "text"), (.send (.str "z") "%regexp" [(.int 0)]), (.send (.str "a(.)") "%regexp" [(.int 0)])])), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]) (.seq (.pOut [(.seq (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "c") "%regexp" [(.int 0)])])) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" []))), (.send (.var "$~") "pre_match" [])]) (.seq (.assign "rest" (.send (.var "text") "dup" [])) (.seq (.pOut [(.seq (.send (.var "rest") "<<" [(.str "")]) (.ite (.assign "$~" (.send (.var "rest") "%match_md" [(.send (.str "b(-)") "%regexp" [(.int 0)])])) (.seq (.send (.var "rest") "[]=" [(.send (.var "$~") "begin" [(.int 0)]), (.send (.send (.var "$~") "[]" [(.int 0)]) "size" []), (.str "")]) (.send (.var "$~") "[]" [(.int 0)])) .nil)), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil), (.var "rest")]) (.pOut [(.seq (.assign "__sr_4" (.int 0)) (.seq (.assign "%rm0" (.send (.var "text") "%gsub_md" [(.send (.str "[bc]") "%regexp" [(.int 0)]), (.str "")])) (.seq (.assign "%rv0" (.sendBlock (.var "text") "%gsub_blk" [(.send (.str "[bc]") "%regexp" [(.int 0)])] ["%bm", "m"] ["%bm", "m", "i"] (.seq (.assign "$~" (.var "%bm")) (.seq (.assign "i" (.assign "__sr_4" (.binop .add (.var "__sr_4") (.int 1)))) (.interp [(.var "i"), (.send (.var "$~") "[]" [(.int 0)])]))))) (.seq (.assign "$~" (.var "%rm0")) (.var "%rv0"))))), (.send (.var "$~") "[]" [(.int 0)])])))))))))
+  body := (.seq (.assign "$~" .nil) (.seq (.pOut [(.seq (.andOp (.call "__sr_lm_text" [(.var "text")]) (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "-(.)") "%regexp" [(.int 0)])]))) (.call "__sr_lm_partition" [(.var "text"), (.send (.str "-(.)") "%regexp" [(.int 0)])])), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]) (.seq (.pOut [(.seq (.seq (.assign "$~" (.send (.var "text") "%rindex_md" [(.send (.str "-(.)") "%regexp" [(.int 0)])])) (.send (.var "text") "rindex" [(.send (.str "-(.)") "%regexp" [(.int 0)])])) (.call "__sr_lm_rpartition" [(.var "text"), (.send (.str "-(.)") "%regexp" [(.int 0)])])), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]) (.seq (.pOut [(.seq (.andOp (.andOp (.andOp (.call "__sr_lm_text" [(.var "text")]) (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "(b)") "%regexp" [(.int 0)])]))) (.binop .gt (.send (.var "$~") "begin" [(.int 0)]) (.int 0))) (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])]))) (.call "__sr_lm_start" [(.var "text"), (.send (.str "(b)") "%regexp" [(.int 0)])])), (.var "$~")]) (.seq (.pOut [(.ite (.call "__sr_lm_text" [(.var "text")]) (.orOp (.seq (.andOp (.andOp (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "z") "%regexp" [(.int 0)])])) (.binop .gt (.send (.var "$~") "begin" [(.int 0)]) (.int 0))) (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])]))) (.notOp (.isA (.var "$~") "NilClass"))) (.seq (.andOp (.andOp (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "a(.)") "%regexp" [(.int 0)])])) (.binop .gt (.send (.var "$~") "begin" [(.int 0)]) (.int 0))) (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])]))) (.notOp (.isA (.var "$~") "NilClass")))) (.call "__sr_lm_start2" [(.var "text"), (.send (.str "z") "%regexp" [(.int 0)]), (.send (.str "a(.)") "%regexp" [(.int 0)])])), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]) (.seq (.pOut [(.seq (.assign "$~" (.send (.var "text") "%match_md" [(.send (.str "c") "%regexp" [(.int 0)])])) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" []))), (.send (.var "$~") "pre_match" [])]) (.seq (.assign "rest" (.call "__sr_dup_of" [(.var "text")])) (.seq (.pOut [(.seq (.send (.var "rest") "<<" [(.str "")]) (.ite (.assign "$~" (.send (.var "rest") "%match_md" [(.send (.str "b(-)") "%regexp" [(.int 0)])])) (.seq (.send (.var "rest") "[]=" [(.send (.var "$~") "begin" [(.int 0)]), (.send (.send (.var "$~") "[]" [(.int 0)]) "size" []), (.str "")]) (.send (.var "$~") "[]" [(.int 0)])) .nil)), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil), (.var "rest")]) (.pOut [(.seq (.assign "__sr_4" (.int 0)) (.seq (.assign "%rm0" (.send (.var "text") "%gsub_md" [(.send (.str "[bc]") "%regexp" [(.int 0)]), (.str "")])) (.seq (.assign "%rv0" (.sendBlock (.var "text") "%gsub_blk" [(.send (.str "[bc]") "%regexp" [(.int 0)])] ["%bm", "m"] ["%bm", "m", "i"] (.seq (.assign "$~" (.var "%bm")) (.seq (.assign "i" (.assign "__sr_4" (.binop .add (.var "__sr_4") (.int 1)))) (.interp [(.var "i"), (.send (.var "$~") "[]" [(.int 0)])]))))) (.seq (.assign "$~" (.var "%rm0")) (.var "%rv0"))))), (.send (.var "$~") "[]" [(.int 0)])])))))))))
 
 /-- `tests/programs/last_match_writers.rb` のプログラム全体。 -/
 def program : Program := [
@@ -89,6 +95,7 @@ def program : Program := [
   .defn «__sr_lm_rpartition»,
   .defn «__sr_lm_start»,
   .defn «__sr_lm_start2»,
+  .defn «__sr_dup_of»,
   .expr (.seq (.assign "$~" .nil) (.constSet "SIZES" (.arr [(.send (.str "(\\d+)px") "%regexp" [(.int 0)]), (.send (.str "(\\d+)em") "%regexp" [(.int 0)])]))),
   .defn «field»,
   .expr (.pOut [(.call "field" [(.str "w=10px"), (.send (.str "=(\\d+)") "%regexp" [(.int 0)])])]),
@@ -182,6 +189,19 @@ def «__sr_lm_start2» (call : Callee) : RubyM Value := do
 theorem «__sr_lm_start2_eq» (call : Callee) : denote call LastMatchWriters.«__sr_lm_start2».body = «__sr_lm_start2» call := by
   simp only [LastMatchWriters.«__sr_lm_start2», «__sr_lm_start2», denote_unfold] <;> rfl
 
+/-- `def __sr_dup_of(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
+def «__sr_dup_of» (call : Callee) : RubyM Value := do
+  let _ ← if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))).truthy then (do
+      returnM (← var "x")
+    ) else (do
+      pure .nil
+    )
+  dispatch call (← var "x") "dup" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_dup_of_eq» (call : Callee) : denote call LastMatchWriters.«__sr_dup_of».body = «__sr_dup_of» call := by
+  simp only [LastMatchWriters.«__sr_dup_of», «__sr_dup_of», denote_unfold] <;> rfl
+
 /-- `def field(line, key)` を翻訳した Lean のコード（引数はローカル変数 `line`, `key`）。 -/
 def «field» (call : Callee) : RubyM Value := do
   let _ ← assign "$~" .nil
@@ -226,7 +246,7 @@ def «cut» (call : Callee) : RubyM Value := do
   let _ ← pM call [← (do let _ ← andM (do andM (do andM (do call "__sr_lm_text" [← var "text"]) (do assign "$~" (← dispatch call (← var "text") "%match_md" [← dispatch call (← strLit "(b)") "%regexp" [← lit 0]]))) (do binop .gt (← dispatch call (← var "$~") "begin" [← lit 0]) (← lit 0))) (do assign "$~" (← dispatch call (← strLit "") "%match_md" [← dispatch call (← strLit "(?!)") "%regexp" [← lit 0]])); call "__sr_lm_start" [← var "text", ← dispatch call (← strLit "(b)") "%regexp" [← lit 0]]), ← var "$~"]
   let _ ← pM call [← (if (← call "__sr_lm_text" [← var "text"]).truthy then (do orM (do (do let _ ← andM (do andM (do assign "$~" (← dispatch call (← var "text") "%match_md" [← dispatch call (← strLit "z") "%regexp" [← lit 0]])) (do binop .gt (← dispatch call (← var "$~") "begin" [← lit 0]) (← lit 0))) (do assign "$~" (← dispatch call (← strLit "") "%match_md" [← dispatch call (← strLit "(?!)") "%regexp" [← lit 0]])); notM (← isAM "NilClass" (← var "$~")))) (do (do let _ ← andM (do andM (do assign "$~" (← dispatch call (← var "text") "%match_md" [← dispatch call (← strLit "a(.)") "%regexp" [← lit 0]])) (do binop .gt (← dispatch call (← var "$~") "begin" [← lit 0]) (← lit 0))) (do assign "$~" (← dispatch call (← strLit "") "%match_md" [← dispatch call (← strLit "(?!)") "%regexp" [← lit 0]])); notM (← isAM "NilClass" (← var "$~"))))) else (do call "__sr_lm_start2" [← var "text", ← dispatch call (← strLit "z") "%regexp" [← lit 0], ← dispatch call (← strLit "a(.)") "%regexp" [← lit 0]])), ← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil))]
   let _ ← pM call [← (do let _ ← assign "$~" (← dispatch call (← var "text") "%match_md" [← dispatch call (← strLit "c") "%regexp" [← lit 0]]); andM (do var "$~") (do dispatch call (← dispatch call (← var "$~") "pre_match" []) "bytesize" [])), ← dispatch call (← var "$~") "pre_match" []]
-  let _ ← assign "rest" (← dispatch call (← var "text") "dup" [])
+  let _ ← assign "rest" (← call "__sr_dup_of" [← var "text"])
   let _ ← pM call [← (do let _ ← dispatch call (← var "rest") "<<" [← strLit ""]; (if (← assign "$~" (← dispatch call (← var "rest") "%match_md" [← dispatch call (← strLit "b(-)") "%regexp" [← lit 0]])).truthy then (do (do let _ ← dispatch call (← var "rest") "[]=" [← dispatch call (← var "$~") "begin" [← lit 0], ← dispatch call (← dispatch call (← var "$~") "[]" [← lit 0]) "size" [], ← strLit ""]; dispatch call (← var "$~") "[]" [← lit 0])) else (do pure .nil))), ← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil)), ← var "rest"]
   pM call [← (do
     let _ ← assign "__sr_4" (← lit 0)
