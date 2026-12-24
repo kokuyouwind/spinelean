@@ -6,7 +6,7 @@
 #   $CRUBY harness/namespace_check.rb [--seed N] [--count N]
 #
 # 同じ名前の定数・クラス・モジュールを、トップレベル・入れ子・include・継承・開き直しに重ねて置いたプログラムを作り、メソッドの中から
-# `K`・`A::K`・`::K` を読む。書き換えの前と後を CRuby で動かして、読めた値が同じかを比べる。メソッドは定義の途中でも呼ぶ。
+# `K`・`A::K`・`::K` を読む。中から `class ::A` でトップレベルのクラスも開く。書き換えの前と後を CRuby で動かして、読めた値が同じかを比べる。メソッドは定義の途中でも呼ぶ。
 
 require "optparse"
 require_relative "source_rewrite"
@@ -56,13 +56,15 @@ class NamespaceProgram
 
   def space(depth, indent, outer)
     name = pick(SPACES)
-    path = outer + [name]
+    # `class ::A` は、どこに書いてもトップレベルのクラス
+    root = outer.any? && @rng.rand < 0.2 ? "::" : ""
+    path = root.empty? ? outer + [name] : [name]
     kind = @kinds[path] ||= pick(%w[class module])
     superclass = " < #{pick(@classes)}" if kind == "class" && !@seen[path] && @classes.any? && @rng.rand < 0.4
     @seen[path] = true
     body = Array.new(1 + @rng.rand(4)) { member(depth, kind, "#{indent}  ", path) }
     (kind == "class" ? @classes : @modules).push(path.join("::"), name)
-    ["#{indent}#{kind} #{name}#{superclass}", *body, "#{indent}end"].join("\n")
+    ["#{indent}#{kind} #{root}#{name}#{superclass}", *body, "#{indent}end"].join("\n")
   end
 
   def member(depth, kind, indent, path)
