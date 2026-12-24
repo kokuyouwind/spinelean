@@ -77,21 +77,23 @@ class BlockValueProgram
     end
   RUBY
   VALUES = ["proc { |x| [x, o] }", "proc { |x, y| [y, x] }", "proc { |x, y, z| [x, y, z] }", "lambda { |x| [x] }", "lambda { |x, y| [x, y] }", ":to_s", ":size", ":succ", ":nope", "nil", "{ 1 => 5, \"a\" => 6 }", "3",
-            "proc { |x| next 7 if x == 1; x }"].freeze
+            "proc { |x, y| y <=> x }", "proc { |x| next 7 if x == 1; x }"].freeze
   OBJECTS = {
     "A.new([1, 2, 3])" => %w[each map go(1) two(1) hold pass(2) fetch(1)], "B.new([1, 2])" => %w[each map go(1) two(1) hold pass(2) fetch(1)], "M.new" => %w[map select],
     "E.new" => %w[each map select reject sort_by min_by any? find partition first count each_with_index], "W.new" => %w[each go(6) go(6,7)],
     "[4, 5].each_with_index" => %w[each map select reject flat_map], "[[1, 2]].each" => %w[map each select],
     "[1, 2, 3]" => %w[each map select tap then count any? inject sort_by find_all delete(1) fill uniq! sort! include?(1) size each_with_index first group_by partition zip([7,8,9]) fetch(1,0) fetch(9,0) fetch(1) fetch(9)
-                      slice_when chunk chunk_while bsearch bsearch_index grep(1..2) at(0) dig(1) transpose push(4) each_slice(2) min_by reject flat_map],
-    "[[1, 2], [3, 4]]" => %w[each map to_h zip([5,6]) tap count find_all each_with_index flat_map select inject], "[\"a\", \"bc\"]" => %w[each map sort_by group_by uniq! find_all count tap],
-    "[]" => %w[each map inject first fetch(0) sort! fill], "(1..3)" => %w[to_h each map select inject include?(1) partition find_all count], "4" => %w[times tap then],
+                      slice_when chunk chunk_while bsearch bsearch_index grep(1..2) at(0) dig(1) transpose push(4) each_slice(2) min_by reject flat_map
+                      minmax max(2) min(2) max(0) max(-1) index(2) index(9) find_index(1) rindex(3) sort_by.with_index sort_by.with_index(1) group_by.with_index take_while.with_index drop_while.each_with_index find.with_index(2) find_index.with_index partition.with_index min_by.with_index max_by.each_with_index],
+    "[[1, 2], [3, 4]]" => %w[each map to_h zip([5,6]) tap count find_all each_with_index flat_map select inject group_by.with_index sort_by.with_index find.with_index max(1) minmax], "[\"a\", \"bc\"]" => %w[each map sort_by group_by uniq! find_all count tap],
+    "[]" => %w[each map inject first fetch(0) sort! fill], "(1..3)" => %w[to_h each map select inject include?(1) partition find_all count minmax max(2) min(1) sort_by.with_index take_while.with_index(1) find.each_with_index], "4" => %w[times tap then],
     "{ 1 => 2, 3 => 4 }" => %w[merge({1=>5,7=>8}) merge!({1=>5}) update({3=>0}) fetch(1,0) fetch(9,0) each map select count transform_values transform_keys! transform_values! fetch(1) fetch(9) delete(1) delete(9) size any? reject find detect find_all collect each_pair keep_if delete_if sort_by group_by each_with_index dig(1) take(1)], "{}" => %w[each map fetch(1)],
     "\"a1b\"" => ["gsub(/[a-z]/)", "sub(\"a\")", "chars", "bytes", "lines", "codepoints", "delete(\"a\")", "size", "tap", "then", "each_char"],
   }.freeze
+  # 比べるブロックを呼ぶ順は、意味論と CRuby で違ってよい（出力すると対象外になる）ので、minmax などには p のないものを渡す。
   # `p` で見せる前に、番地や、Enumerator の inspect を見せない形にする
   BLOCKS = ["{ |x| p x }", "{ |x| next 5 if x == 1; x }", "{ |x| break o if x == 2; o += 1; x }", "{ |x| o += 1; [x, o] }", "{ |x, y| p [x, y] }", "{ |x| return p(x) if o > 1; o += 2 }",
-            "{ |x| [1, 2].each { |y| break if y == x; o += y }; o }"].freeze
+            "{ |x, y| y <=> x }", "{ |x, y| x <=> y }", "{ |x, i| i }", "{ |x, i| next i > 1 }", "{ |x, i| break i if i == 1; [i, o] }", "{ |x| [1, 2].each { |y| break if y == x; o += y }; o }"].freeze
 
   def initialize(rng) = @rng = rng
 
@@ -104,7 +106,7 @@ class BlockValueProgram
       c = pick(OBJECTS[object])
       other = pick(objects.select { |_, cs| cs.include?(c) }.keys)
       block = @rng.rand < 0.4 && !%w[fill sort! slice_when chunk chunk_while].include?(c)
-      call = if block then "v.#{c} #{pick(BLOCKS)}"
+      call = if block then "v.#{c} #{pick(c.start_with?("minmax", "max(", "min(") ? BLOCKS.grep_v(/\bp\b/) : BLOCKS)}"
              elsif @rng.rand < 0.2 then "#{pick(["one(1", "top(1", "held(1"])}, &k)"
              else c.end_with?(")") ? "v.#{c[0..-2]}, &k)" : "v.#{c}(&k)"
              end

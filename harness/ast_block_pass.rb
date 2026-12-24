@@ -28,8 +28,8 @@ module SpinelAst
     "chunk" => [0..0, { "Array" => 1 }], "bsearch_index" => [0..0, { "Array" => 1 }], "grep" => [1..1, { "Array" => 1 }], "grep_v" => [1..1, { "Array" => 1 }], "codepoints" => [0..0, { "String" => 1 }],
     "synchronize" => [0..0, { "Thread::Mutex" => 0 }], "fetch" => [1..2, { "Array" => 1 }], "fill" => [0..2, { "Array" => 1 }],
     "delete" => [1..1, { "Array" => 1 }], "zip" => [1..4, { "Array" => 1 }], "to_h" => [0..0, { "Array" => 1, "Range" => 1 }], "uniq!" => [0..0, { "Array" => 1 }],
-    "slice_when" => [0..0, { "Array" => 2 }], "chunk_while" => [0..0, { "Array" => 2 }], "bsearch" => [0..0, { "Array" => 1 }], "minmax" => [0..0, { "Array" => 2 }],
-    "sort!" => [0..0, { "Array" => 2 }], "transform_keys!" => [0..0, { "Hash" => 1 }], "transform_values!" => [0..0, { "Hash" => 1 }], "gsub" => [1..1, { "String" => 1 }], "sub" => [1..1, { "String" => 1 }],
+    "slice_when" => [0..0, { "Array" => 2 }], "chunk_while" => [0..0, { "Array" => 2 }], "bsearch" => [0..0, { "Array" => 1 }], "minmax" => [0..0, { "Array" => 2, "Range" => 2 }],
+    "max" => [0..1, { "Array" => 2, "Range" => 2 }], "min" => [0..1, { "Array" => 2, "Range" => 2 }], "sort!" => [0..0, { "Array" => 2 }], "transform_keys!" => [0..0, { "Hash" => 1 }], "transform_values!" => [0..0, { "Hash" => 1 }], "gsub" => [1..1, { "String" => 1 }], "sub" => [1..1, { "String" => 1 }],
     "gsub!" => [1..1, { "String" => 1 }], "sub!" => [1..1, { "String" => 1 }], "bytes" => [0..0, { "String" => 1 }], "chars" => [0..0, { "String" => 1 }],
     "each_codepoint" => [0..0, { "String" => 1 }], "match" => [1..1, { "String" => 1 }], "split" => [0..2, { "String" => 1 }], "lines" => [0..1, { "String" => 1 }]
   }.freeze
@@ -83,7 +83,7 @@ module SpinelAst
     call = lambda do |n, &body|
       ps = (0...n).map { var["x#{_1}"] }
       names = ps.map { _1[:name] }
-      { t: "send_block", recv: r, name:, args: xs, params: names, locals: names + (body ? %w[__bp_x __bp_y] : []), body: body ? body[*ps] : { t: "send", recv: k, name: "call", args: ps } }
+      block_twin({ t: "send_block", recv: r, name:, args: xs, params: names, locals: names + (body ? %w[__bp_x __bp_y] : []), body: body ? body[*ps] : { t: "send", recv: k, name: "call", args: ps } })
     end
     any = ->(e, cs) { cs.map { is_a[e, _1] }.reduce { |a, b| { t: "or", lhs: a, rhs: b } } }
     plain = any[r, PASS_CLASSES + (PASS_ITEM.include?(name) ? %w[Hash] : [])]
@@ -197,7 +197,10 @@ module SpinelAst
         if (name == "delete" && xs.size == 1) || name == "fetch"
           missing = { t: "and", lhs: is_a[k, "Proc"], rhs: { t: "not", arg: { t: "send", recv: r, name: "key?", args: xs[0, 1] } } }
           known = { t: "or", lhs: is_a[k, "Proc"], rhs: is_a[k, "NilClass"] }
-          arms << ["Hash", { t: "if", cond: missing, then: { t: "send", recv: k, name: "call", args: xs[0, 1] }, else: { t: "if", cond: known, then: plain[""], else: rest } }]
+          absent = { t: "send", recv: k, name: "call", args: xs[0, 1] }
+          # 凍っていれば、キーがなくても delete が FrozenError にする
+          absent = { t: "seq", first: plain[""], second: absent } if name == "delete"
+          arms << ["Hash", { t: "if", cond: missing, then: absent, else: { t: "if", cond: known, then: plain[""], else: rest } }]
         end
         callable = %w[NilClass Proc Symbol Hash].map { is_a[k, _1] }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
         PASS_UNUSED.each { |c, ms| arms << [c, { t: "if", cond: callable, then: plain[""], else: rest }] if ms.include?(name) }
@@ -422,7 +425,7 @@ module SpinelAst
 
     xs = (0...n).map { |i| { t: "var", name: "#{k[:name]}x#{i}" } }
     names = xs.map { _1[:name] }
-    blk = ->(body, more = []) { plain["_block"].merge(params: names, locals: names + more, body:) }
+    blk = ->(body, more = []) { block_twin(plain["_block"].merge(params: names, locals: names + more, body:)) }
     out = rest
     out = { t: "if", cond: { t: "is_a", recv: k, class: "Hash" }, then: blk[{ t: "send", recv: k, name: "[]", args: xs }], else: out } if n == 1
     if [1, 2].include?(n) && (body = symbol_calls(k, n == 2))

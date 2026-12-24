@@ -14,6 +14,7 @@ require_relative "ast_pattern"
 require_relative "ast_class_body"
 require_relative "ast_instance_exec"
 require_relative "ast_block_pass"
+require_relative "ast_block_twin"
 require_relative "ast_regexp"
 require_relative "source_rewrite"
 
@@ -3643,6 +3644,7 @@ module SpinelAst
     return loop_call(node) if loop_call?(node)
     return catch_call(node) if catch_call?(node)
     return chunk_enum_call(node) if chunk_enum?(node)
+    indexed = indexed_call(node) and return indexed
     recv =
       if node.receiver
         expr(node.receiver)
@@ -3672,7 +3674,8 @@ module SpinelAst
       args = call_args(node)
     end
     b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(node.name.to_s))
-    { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
+    out = { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
+    node.safe_navigation? ? out : block_twin(out)
   end
 
   # `(e)`（括弧の中が式1つ）なら e、ほかはそのまま（`(x.slice_before(2)).to_a` を `x.slice_before(2).to_a` と同じに読む）
