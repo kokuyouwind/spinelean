@@ -146,10 +146,13 @@ ensure
   FileUtils.rm_rf(tmp) if tmp
 end
 
+# 意味論の実行が知らせた例外クラスの名前を、CRuby の表示に合わせる。
+# 状態が 1 の `exit`・`abort`（harness/source_rewrite_exit.rb）は、受け取られない SystemExit で終わる。CRuby は、このときクラスの名前を出さない
+# モジュールの中から出した例外クラスの名前（harness/source_rewrite_namespaces.rb の `M__sr_E`）を、元の `M::E` に戻す
+def shown_exception(exc) = exc == "SystemExit" ? nil : exc&.gsub("__sr_", "::")
+
 def run_lean(json, mode, timeout: nil)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
-  # 状態が 1 の `exit`・`abort`（harness/source_rewrite_exit.rb）は、受け取られない SystemExit で終わる。CRuby は、このときクラスの名前を出さない
-  # モジュールの中から出した例外クラスの名前（harness/source_rewrite_namespaces.rb の `M__sr_E`）を、元の `M::E` に戻す
-  run([LEAN_RUN, mode], stdin_data: json, timeout:).tap { |r| r.exc = r.exc == "SystemExit" ? nil : r.exc&.gsub("__sr_", "::") }
+  run([LEAN_RUN, mode], stdin_data: json, timeout:).tap { |r| r.exc = shown_exception(r.exc) }
 end
 

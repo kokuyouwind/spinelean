@@ -204,7 +204,7 @@ module Spinelean
     return Sem.new(mode:, status: st.exitstatus, exc: "Timeout", stdout: out, reason: "") if [124, 137].include?(st.exitstatus)
 
     reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")
-    Sem.new(mode:, status: st.exitstatus, exc: exception_class(err), stdout: out, reason:)
+    Sem.new(mode:, status: st.exitstatus, exc: shown_exception(exception_class(err)), stdout: out, reason:)
   end
 
   # 意味論で実行し、対象外・fuel 切れになったら、どこで止まったかを探す。場所を知らせるためだけの道具で、
