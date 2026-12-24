@@ -35,6 +35,19 @@ module SourceRewrite
     end
   end
 
+  # このファイルが定義していて、組み込みのものとは限らないメソッドの名前
+  module DefinedNames
+    private
+
+    def defined_names = @defined_names ||= @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::AliasMethodNode).map { _1.new_name.unescaped.to_sym } + symbols_defined
+
+    # `attr_reader :undump` や `Struct.new(:chain)` のように、Symbol の名前で定義しうるもの
+    def symbols_defined
+      @nodes.grep(Prism::CallNode).select { |n| %i[attr attr_reader attr_accessor define_method alias_method def_delegator def_delegators new define].include?(n.name) }
+            .flat_map { |n| (n.arguments&.arguments || []).select { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }.map(&:unescaped).select(&:valid_encoding?).map(&:to_sym) }
+    end
+  end
+
   # `xs.map(&:name)` を `xs.map { |x| x.name }` にする
   module SymbolBlocks
     # 値を1つだけ渡すメソッド
@@ -70,6 +83,7 @@ module SourceRewrite
   # （docs/decisions/2026-12-25-small-forms.md）。その場で回すもの（`xs.lazy.map { … }.first(2)`）は harness/ast.rb がそのまま読む。
   class LazyPass < Pass
     include Prelude
+    include DefinedNames
     include SymbolBlocks
 
     # Lazy そのもののクラスや、中身を見せるもの
@@ -84,7 +98,7 @@ module SourceRewrite
     def plan
       calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :lazy && n.receiver && n.arguments.nil? && n.block.nil? }
       return if calls.empty?
-      return if helpers_redefined? || code.match?(SHOWN) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && (n.name == :lazy || n.name == :call) }
+      return if helpers_redefined? || code.match?(SHOWN) || defined_names.intersect?(%i[lazy call])
 
       calls.reject! { |n| forced?(n) || n.safe_navigation? || heredocs_in?(n) }
       return if calls.empty? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :class && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !rescue_variable?(n.receiver) }

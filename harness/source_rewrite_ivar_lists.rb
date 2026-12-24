@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_lazy"
 
 module SourceRewrite
   # `o.instance_variables`。クラスごとに、値を入れてある変数の名前を並べるメソッドを足す（docs/decisions/2026-12-25-small-forms.md）。
@@ -13,6 +14,7 @@ module SourceRewrite
   # ほかの変数は、2つ以上に値が入っていたら順を決めず、意味論の対象外にする。
   class IvarListPass < Pass
     include Prelude
+    include DefinedNames
 
     # 順によらない使い方
     UNORDERED = %i[sort size length count empty? include? any? to_set].freeze
@@ -26,7 +28,7 @@ module SourceRewrite
 
     def plan
       calls = @nodes.select { |n| list?(n) }
-      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :instance_variables }
+      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.include?(:instance_variables)
 
       @classes = @nodes.grep(Prism::ClassNode).select { |c| plain_class?(c) }
       return if @classes.empty? || @classes.map(&:name).uniq.size != @classes.size

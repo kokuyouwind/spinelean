@@ -13,10 +13,10 @@ class Lazy__sr
     many = [false]
     Lazy__sr.new(->(k) { src.is_a?(Enumerator) ? __sr_lazy_steps(src, many, k) : __sr_lazy_each(src, k) }, -> { "#<Enumerator::Lazy: #{src.inspect}>" }, src, many)
   end
-  # many は、元の Enumerator が一度に2つ以上の値を渡したかの印。値を変えない段（kept）は同じ印を使う
-  def stage(name, walk, many = [false])
+  # many は、元の Enumerator が一度に2つ以上の値を渡したかの印。値を変えない段は同じ印を使う。src は、ブロックつきの each が返すもの
+  def stage(name, walk, many = [false], src = nil)
     label = @label
-    Lazy__sr.new(walk, -> { "#<Enumerator::Lazy: #{label.call}:#{name}>" }, nil, many)
+    Lazy__sr.new(walk, -> { "#<Enumerator::Lazy: #{label.call}:#{name}>" }, src, many)
   end
   # 一度に2つ以上の値を渡されたとき、引数が1つのブロックが最初の値だけを受け取るか配列を受け取るかは、メソッドごとに違う
   def got(f, x)
@@ -89,9 +89,9 @@ class Lazy__sr
     w = @walk
     stage("compact", ->(k) { w.call(->(x) { x.nil? ? false : k.call(x) }) }, @many)
   end
-  def with_index(n = 0, &f) = numbered("with_index(#{n.inspect})", n, f)
+  def with_index(n = 0, &f) = numbered("with_index(#{n.inspect})", n, f, nil)
   def each_with_index(&f)
-    return numbered("each_with_index", 0, nil) if f.nil?
+    return numbered("each_with_index", 0, nil, @src) if f.nil?
     i = -1
     @walk.call(->(x) { i += 1; f.call(x, i); false })
     @src
@@ -104,12 +104,12 @@ class Lazy__sr
   def each_slice(n, &f)
     __sr_out_of_model("Lazy#each_slice with a block or a value other than a positive Integer") unless n.is_a?(Integer) && n.positive? && f.nil?
     w = @walk
-    stage("each_slice(#{n})", ->(k) { ys = []; stop = false; w.call(->(x) { ys << x; ys.size < n ? false : (zs = ys; ys = []; stop = k.call(zs)) }); k.call(ys) unless stop || ys.empty? })
+    stage("each_slice(#{n})", ->(k) { ys = []; stop = false; w.call(->(x) { ys << x; ys.size < n ? false : (zs = ys; ys = []; stop = k.call(zs)) }); k.call(ys) unless stop || ys.empty? }, [false], self)
   end
   def each_cons(n, &f)
     __sr_out_of_model("Lazy#each_cons with a block or a value other than a positive Integer") unless n.is_a?(Integer) && n.positive? && f.nil?
     w = @walk
-    stage("each_cons(#{n})", ->(k) { ys = []; w.call(->(x) { ys.shift if ys.size == n; ys << x; ys.size < n ? false : k.call(ys.dup) }) })
+    stage("each_cons(#{n})", ->(k) { ys = []; w.call(->(x) { ys.shift if ys.size == n; ys << x; ys.size < n ? false : k.call(ys.dup) }) }, [false], self)
   end
   def chunk_while(&f)
     raise(ArgumentError, "tried to create Proc object without a block") if f.nil?
@@ -120,10 +120,10 @@ class Lazy__sr
     raise(ArgumentError, "wrong number of arguments (given 0, expected 1)") if f.nil?
     chunk_while { |x, y| !f.call(x, y) }
   end
-  def numbered(name, n, f)
+  def numbered(name, n, f, src)
     __sr_out_of_model("Lazy#with_index with a value other than an Integer") unless n.is_a?(Integer)
     w = @walk
-    stage(name, ->(k) { i = n - 1; w.call(->(x) { i += 1; f.nil? ? k.call([x, i]) : (f.call(x, i); k.call(x)) }) })
+    stage(name, ->(k) { i = n - 1; w.call(->(x) { i += 1; f.nil? ? k.call([x, i]) : (f.call(x, i); k.call(x)) }) }, [false], src)
   end
   def to_a
     out = []

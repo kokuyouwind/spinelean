@@ -14,6 +14,7 @@ module SourceRewrite
   class SmallCallPass < Pass
     include Prelude
     include SymbolBlocks
+    include DefinedNames
 
     # 要素を順に取り出すだけで、Enumerator そのものを見せないメソッド
     WALKS = %i[to_a map collect flat_map select filter reject filter_map each_with_object sum count first include? to_h sort sort_by min_by max_by
@@ -29,7 +30,7 @@ module SourceRewrite
       return if helpers_redefined? || code.match?(/\bBasicObject\b|\bmethod_missing\b/n) || @root.statements.body.empty?
 
       # @named: このファイルが定義し直していて、組み込みのものとは限らない名前
-      @named = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::AliasMethodNode).map { _1.new_name.unescaped.to_sym } + symbols_defined
+      @named = defined_names
       @used = []
       @nodes.grep(Prism::CallNode).each { |n| call(n) unless @named.include?(n.name) || heredocs_in?(n) }
       return if @used.empty?
@@ -38,12 +39,6 @@ module SourceRewrite
         defs = SmallCallPass.pieces.functions
         Pieces.closure(defs, @used.map { :"#{PREFIX}#{_1}" }).map { Pieces.line(defs[_1]) }.join.b
       end
-    end
-
-    # `attr_reader :undump` や `Struct.new(:chain)` のように、Symbol の名前で定義しうるもの
-    def symbols_defined
-      @nodes.grep(Prism::CallNode).select { |n| %i[attr_reader attr_accessor define_method alias_method def_delegator def_delegators new define].include?(n.name) }
-            .flat_map { |n| (n.arguments&.arguments || []).grep(Prism::SymbolNode).map { _1.unescaped.to_sym } }
     end
 
     def use(n, name, &blk)
@@ -114,14 +109,16 @@ module SourceRewrite
     private
 
     def plan
-      return if code.match?(/\bdef nil\?/n)
+      return if code.match?(/\bdef nil\?|\bBasicObject\b/n)
 
       @nodes.each do |n|
         next unless (n.is_a?(Prism::CallNode) || WRITES.any? { n.is_a?(_1) }) && n.safe_navigation? && n.message_loc && !heredocs_in?(n)
 
+        # `self&.f` は、private の f も呼べる
+        me = n.receiver.is_a?(Prism::SelfNode)
         @edits[n] = lambda do
-          t = temp
-          "((#{t} = (#{text(n.receiver)})).nil? ? nil : #{t}.#{render(n.message_loc.start_offset, n.location.end_offset, n.compact_child_nodes - [n.receiver])})"
+          t = me ? "self" : temp
+          "(#{me ? t : "(#{t} = (#{text(n.receiver)}))"}.nil? ? nil : #{t}.#{render(n.message_loc.start_offset, n.location.end_offset, n.compact_child_nodes - [n.receiver])})"
         end
       end
     end
@@ -129,11 +126,13 @@ module SourceRewrite
 
   # ブロックのない `loop` を、nil を渡し続ける `Enumerator.new { |y| … }` にする（GeneratorPass が読める形にする）
   class LoopPass < Pass
+    include DefinedNames
+
     private
 
     def plan
       loops = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :loop && n.receiver.nil? && n.arguments.nil? && n.block.nil? }
-      return if loops.empty? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :loop } || @nodes.any? { |n| n.class.name.match?(/LocalVariable/) && n.respond_to?(:name) && n.name == :loop }
+      return if loops.empty? || defined_names.include?(:loop) || @nodes.any? { |n| n.class.name.match?(/LocalVariable/) && n.respond_to?(:name) && n.name == :loop }
 
       sizes, loops = loops.partition { |n| (up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name == :size && up.arguments.nil? }
       sizes.each { |n| @edits[@parent[n]] = -> { "Float::INFINITY" } }
@@ -151,6 +150,7 @@ module SourceRewrite
   # （SEEN）では、比べて選ぶ関数にする。そのままで読めるファイルにも使う（`SourceRewrite.fill`）
   class ClampPass < Pass
     include Prelude
+    include DefinedNames
 
     SEEN = /\bequal\?|\bobject_id\b|__id__|<<|\w!(?!=)|\b(?:replace|insert|concat|prepend|clear|setbyte|force_encoding|append_as_bytes|bytesplice|compare_by_identity)\b|\]\s*=(?![=~])/n
 
@@ -158,7 +158,7 @@ module SourceRewrite
 
     def plan
       calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :clamp && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && clamp?(n.arguments&.arguments || []) }
-      return if calls.empty? || !code.match?(SEEN) || helpers_redefined? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[clamp <=>].include?(n.name) }
+      return if calls.empty? || !code.match?(SEEN) || helpers_redefined? || defined_names.intersect?(%i[clamp <=>])
 
       calls.each { |n| @edits[n] = -> { "#{PREFIX}clamp(#{[n.receiver, *n.arguments.arguments].map { text(_1) }.join(", ")})" } }
       sizes = calls.map { _1.arguments.arguments.size }

@@ -51,7 +51,7 @@ class SmallFormsProgram
     names = steps.each_with_index.map { |s, i| "l#{i + 1} = l#{i}.#{s}\nlog << #{i}" }
     last = "l#{steps.size}"
     # 終わらない元は、限って取り出す
-    ends = src == "(1..)" ? ["#{last}.first(#{int})"] : ["#{last}.to_a", "#{last}.first", "#{last}.first(#{int})", "#{last}.force.size", "#{last}.count", "#{last}.map { 1 }.sum", "#{last}.include?(#{int})", "#{last}.with_index.to_a"]
+    ends = src == "(1..)" ? ["#{last}.first(#{int})"] : ["#{last}.to_a", "#{last}.first", "#{last}.first(#{int})", "#{last}.force.size", "#{last}.count", "#{last}.map { 1 }.sum", "#{last}.include?(#{int})", "#{last}.with_index.to_a", "#{last}.each { |x| log << 7 }", "#{last}.each_with_index.each { |x| log << 8 }"]
     ends = ["l0.first(#{int})", "l0.map { |x| x * 2 }.first(2)", "l0.select(&:even?).first(#{int})"] if src == "(1..)" && steps.any? { _1.match?(/take_while|select|reject|filter/) }
     "log = []\nl0 = #{src}.lazy\n#{names.join("\n")}\np #{pick(ends)}\np #{pick(ends)}, log\n"
   end
@@ -91,7 +91,7 @@ class SmallFormsProgram
     v = pick(["nil", "[3, 1]", "\"xy\"", "4", "SafeN.new(nil)", "SafeN.new(SafeN.new(2))"])
     calls = { "nil" => %w[size first upcase], "[3, 1]" => %w[size first&.succ sort&.first map(&:succ) last], "\"xy\"" => %w[size upcase&.size slice(0) concat("a")], "4" => %w[succ&.to_s abs +(1)] }
               .fetch(v, %w[n n&.n n&.n&.n bump&.n put(3)&.succ])
-    "class SafeN\n  attr_accessor :n\n  def initialize(n) = @n = n\n  def bump = (print \"b\"; self)\n  def put(x) = @n.nil? ? nil : x\nend\nv = #{v}\n" +
+    "class SafeN\n  attr_accessor :n\n  def initialize(n) = @n = n\n  def bump = (print \"b\"; self)\n  def put(x) = @n.nil? ? nil : x\n  def own = self&.hidden\n  private\n  def hidden = @n\nend\np SafeN.new(1).own\nv = #{v}\n" +
       Array.new(3) { "p v&.#{pick(calls)}\n" }.join + "r = v&.then { |w| w.nil? }
 p r\n"
   end

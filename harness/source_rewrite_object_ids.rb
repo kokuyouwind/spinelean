@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_lazy"
 
 module SourceRewrite
   # `object_id`・`__id__`。値は環境で変わるので、同じオブジェクトかを比べる使い方だけを読む（docs/decisions/2026-12-25-small-forms.md）。
@@ -14,6 +15,7 @@ module SourceRewrite
   # nil・true・false と、62 ビットに収まる Integer の番号は決まっているので、そのまま整数にする。
   class ObjectIdPass < Pass
     include Prelude
+    include DefinedNames
 
     NAMES = %i[object_id __id__].freeze
     CLASS = "ObjectId#{PREFIX[..-2]}"
@@ -31,7 +33,9 @@ module SourceRewrite
       ids = @nodes.select { |n| id?(n) }
       passed = @nodes.select { |n| n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && NAMES.include?(n.expression.unescaped.to_sym) }
       return if (ids.empty? && passed.empty?) || helpers_redefined? || code.match?(/\bBasicObject\b|\brefine\b/n)
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && [*NAMES, :equal?].include?(n.name) } || ids.any? { heredocs_in?(_1) }
+      return if defined_names.intersect?([*NAMES, :equal?]) || ids.any? { heredocs_in?(_1) }
+      # レシーバのない `object_id` は書き換えないので、印と比べられない
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && NAMES.include?(n.name) }
 
       done = {}.compare_by_identity
       ids.each { |n| done[n] = true if direct(n) }

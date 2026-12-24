@@ -12,12 +12,12 @@ def Lazy__sr.«initialize» : MethodDef where
   params := ["walk", "label", "src", "many"]
   body := (.seq (.ivarSet "@walk" (.var "walk")) (.seq (.ivarSet "@label" (.var "label")) (.seq (.ivarSet "@src" (.var "src")) (.ivarSet "@many" (.var "many")))))
 
-/-- `class Lazy__sr` の `def stage(name, walk, many = [false])` -/
+/-- `class Lazy__sr` の `def stage(name, walk, many = [false], src = nil)` -/
 def Lazy__sr.«stage» : MethodDef where
   name := "stage"
-  params := ["name", "walk", "many"]
-  body := (.seq (.cassign "label" (.ivar "@label")) (.new "Lazy__sr" [(.var "walk"), (.procLit true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")])), .nil, (.var "many")]))
-  defaults := [(.arr [(.bool false)])]
+  params := ["name", "walk", "many", "src"]
+  body := (.seq (.cassign "label" (.ivar "@label")) (.new "Lazy__sr" [(.var "walk"), (.procLit true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")])), (.var "src"), (.var "many")]))
+  defaults := [(.arr [(.bool false)]), .nil]
 
 /-- `class Lazy__sr` の `def got(f, x)` -/
 def Lazy__sr.«got» : MethodDef where
@@ -159,10 +159,10 @@ def Lazy__sr.«initialize» (call : Callee) : RubyM Value := do
 theorem Lazy__sr.«initialize_eq» (call : Callee) : denote call StoredLazy.Lazy__sr.«initialize».body = Lazy__sr.«initialize» call := by
   simp only [StoredLazy.Lazy__sr.«initialize», Lazy__sr.«initialize», denote_unfold] <;> rfl
 
-/-- `class Lazy__sr` の `def stage(name, walk, many = [false])` を翻訳した Lean のコード。 -/
+/-- `class Lazy__sr` の `def stage(name, walk, many = [false], src = nil)` を翻訳した Lean のコード。 -/
 def Lazy__sr.«stage» (call : Callee) : RubyM Value := do
   let _ ← cassign "label" (← ivar "@label")
-  newObj call "Lazy__sr" [← var "walk", ← procM true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")]), .nil, ← var "many"]
+  newObj call "Lazy__sr" [← var "walk", ← procM true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")]), ← var "src", ← var "many"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Lazy__sr.«stage_eq» (call : Callee) : denote call StoredLazy.Lazy__sr.«stage».body = Lazy__sr.«stage» call := by

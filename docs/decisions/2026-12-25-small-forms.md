@@ -58,5 +58,9 @@ CRuby は、値を入れた順に並べる。意味論のオブジェクトは�
 - Spinel のテストで、新しく読めたものは 193 本。最後まで CRuby と一致したものが 105 本、途中で意味論の対象外になるもの（そこまでは一致）が 85 本
 - 残りの3本は、期待する出力が CRuby と違うもの（`regexp_capture_ceiling`・`instance_eval_stored_block_ambiguous`。意味論は CRuby と同じ）と、60 秒では終わらないもの（`enum_with_index_source_root`）
 - 読めなくなったものは 0。前から読めていて文面が変わった 72 本も、結果は変わらないか、対象外だった3本が最後まで動くようになった
-- 書き換えの前後を CRuby で比べて、比べられるものは全部同じだった。途中で違いを3つ見つけて直した（`each_with_index` から作った Lazy、`Marshal.load` で作ったオブジェクトの変数の順、`object_id` と単項の `+`）
-- `harness/small_forms_check.rb` を種を変えて 1,760 本流し、CRuby との違いは 0
+- 書き換えの前後を CRuby で比べた。新しい書き換えの語が出てくる Spinel のテスト 2,337 本で、比べられるものは全部同じになった。まだ読めないものまで流して、違いを8つ見つけて直した
+  - Lazy: `each_with_index` の Enumerator から作ったもの、`each_slice` などの後のブロックつきの `each` が返す値
+  - `object_id`: 単項の `+`、レシーバのない `object_id`
+  - `instance_variables`: `Marshal.load` で作ったオブジェクトの順、同じ名前の `attr_reader`
+  - `x&.f`: `self&.f` で private のメソッドを呼ぶ形、`BasicObject` の子
+- `harness/small_forms_check.rb` を種を変えて 800 本流し、CRuby との違いは 0
