@@ -576,6 +576,9 @@ module SourceRewrite
           equality(n, "")
         elsif search?(n) && @owners.key?(:==)
           name = n.name
+          # `s.index(re)` は `$~` を置く。関数の中で呼ぶと、呼んだ側から見えない
+          raise GiveUp if name == :index && !literal?(n.arguments.arguments[0]) && code.match?(/\$[~1-9&`'+]|\blast_match\b/n)
+
           helper(name, 1)
           @edits[n] = -> { "#{PREFIX}#{name}(#{[text(n.receiver), list(n)].join(", ")})" }
         elsif n.name == :sum && @owners.key?(:+)

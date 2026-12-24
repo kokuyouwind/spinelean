@@ -134,7 +134,6 @@
 | `# known-diff: spinel-float-round-negative-digits-double` | 負の桁数の `Float#round` を Spinel は倍精度で計算するため、2^53 を超える値などで CRuby と異なる。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `float_round_neg_digits.rb`, `float_floor_ceil_neg_digits.rb`（負の桁数の `floor` / `ceil` も同じ） |
 | `# known-diff: spinel-float-round-15-digits-decimal` | 15 桁以上の `Float#round(n)` を Spinel は10進文字列へ直して丸めるため、CRuby（有理数計算）と異なる値になることがある。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `float_round_digits15.rb` |
 | `# known-diff: spinel-array-sum-float-init` | Float の初期値を渡した `Array#sum`（`[0.1, 0.2, 0.3].sum(0.0)`）について、CRuby の `rb_ary_sum` は補正なしの `+` で足し、Spinel は Kahan-Babuska 補正付きで足す（Enumerable の `sum(0.0)` は CRuby も補正する）。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記。`reports/2026-12-01-array-sum-float-init.md`） | `float_sum_init.rb` |
-| `# known-diff: spinel-static-class` | 定義より前の `C.new` は CRuby で NameError、Spinel ではコンパイル時に解決されて動く。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `object_undefined_class.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `bignum_typed.rb`（Bignum を代入した変数に int64 に収まる値を入れ直すと、Spinel は静的な型で多倍長のまま計算する。docs/decisions/2026-12-18-bignum.md）, `while_promote.rb`（Spinel は昇格して CRuby と同じ値）, `while_overflow.rb`（昇格しない形。Spinel は `RangeError` のため `known-diff` も併記） |
 | `# lean-out-of-model: cruby` | Lean の CRuby モードでは挙動を定めない（CRuby の結果が libc の `qsort_r` など環境で変わるもの）。Spinel と Lean の Spinel モードは比べる。docs/decisions/2026-12-22-sort-enumerator-rest.md | `sort_block_ties.rb`（等しい組のある `sort { }`） |
 | `# spinel-refuses: <理由>` | CRuby では動くが Spinel がコンパイルしない（Spinel の制約により spinelean の Ruby の外）。Spinel が `SpinelCompileError` になるか、実行時に `NoMethodError`・`NotImplementedError` で落ちることを期待し、CRuby と Lean(cruby) の一致を確かめる（動くようになったら STALE） | `yield_recursive.rb`（ブロックを使って再帰するメソッド）, `case_range_big_pattern.rb`（int64 の外を端にした Range。Spinel は Range の両端を int64 で持つ） |
@@ -147,6 +146,9 @@
 - 添字が int64 に収まらないとき: 引数が1つの `xs[i]`（配列）・`s[i]`（文字列・Symbol）で `i < -2^63` か `2^63 ≤ i` のとき、意味論は nil を返す。CRuby と Spinel は
   どちらも `RangeError`（`bignum too big to convert into 'long'`）にする。`[1, 2, 3][2**70]` がその例。int64 に収まる添字では関係しない。
   直すには、どんな整数の添字でも成り立つと書いてある既存の補題に前提を足す必要がある（docs/decisions/2026-12-24-big-integer-rescue.md）
+- `ljust`・`rjust`・`center` の幅が大きすぎるとき: `"x".ljust(2**62)` のように、結果がメモリに収まらない幅では、CRuby と Spinel は NoMemoryError で終わる。
+  意味論は埋めた文字列を値と決めているので、この範囲についても定理を書けるが、実行すると意味論のプロセスが落ちて、差分テストで確かめられない。
+  直すには、どんな幅でも成り立つと書いてある既存の補題に前提を足す必要がある（docs/decisions/2026-12-24-new-before-class.md）
 
 ## 信頼する基盤（TCB）
 

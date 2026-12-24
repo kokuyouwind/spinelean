@@ -96,6 +96,9 @@ module SourceRewrite
       @nodes.grep(Prism::ClassNode).each do |c|
         next unless c.constant_path.is_a?(Prism::ConstantReadNode) && !names.include?(c.name) && !CORE_NAMES.include?(c.name) && (c.superclass.nil? || c.superclass.is_a?(Prism::CallNode))
 
+        # 上のクラスを書かずに開き直しただけのクラス（`prepend` の層など）は、いちばん上ではない
+        next if @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.name == c.name && k.superclass.is_a?(Prism::ConstantReadNode) }
+
         names << c.name
         next if @mixed.include?(c.name)
         next if owners.any? { |o| o.is_a?(Prism::ClassNode) && o.name == c.name } && !@singles.include?(c.name)
