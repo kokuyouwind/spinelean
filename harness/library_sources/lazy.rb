@@ -1,11 +1,13 @@
 # 変数に入れたり渡したりする Enumerator::Lazy の代わりのクラスを、spinelean の Ruby で書いたもの（docs/decisions/2026-12-25-small-forms.md）。
 # `@walk` は、値を1つずつ渡す先 k を受け取って元をたどる Proc。k が真を返したら、そこでやめる。1行に1つの文だけを書く。
 class Lazy__sr
-  def initialize(walk, label, src, many)
+  # none は、`take(0)` を通ったかの印。CRuby 4.0.4 の `take(0)` は、後ろに each_with_index などがあると効かず、元の値がそのまま出てくる
+  def initialize(walk, label, src, many, none = false)
     @walk = walk
     @label = label
     @src = src
     @many = many
+    @none = none
   end
   def self.on(src)
     __sr_out_of_model("lazy of this value") unless src.is_a?(Array) || src.is_a?(Range) || src.is_a?(Hash) || src.is_a?(Enumerator) || src.is_a?(Set)
@@ -14,9 +16,9 @@ class Lazy__sr
     Lazy__sr.new(->(k) { src.is_a?(Enumerator) ? __sr_lazy_steps(src, many, k) : __sr_lazy_each(src, k) }, -> { "#<Enumerator::Lazy: #{src.inspect}>" }, src, many)
   end
   # many は、元の Enumerator が一度に2つ以上の値を渡したかの印。値を変えない段は同じ印を使う。src は、ブロックつきの each が返すもの
-  def stage(name, walk, many = [false], src = nil)
+  def stage(name, walk, many = [false], src = nil, none = @none)
     label = @label
-    Lazy__sr.new(walk, -> { "#<Enumerator::Lazy: #{label.call}:#{name}>" }, src, many)
+    Lazy__sr.new(walk, -> { "#<Enumerator::Lazy: #{label.call}:#{name}>" }, src, many, none)
   end
   # 一度に2つ以上の値を渡されたとき、引数が1つのブロックが最初の値だけを受け取るか配列を受け取るかは、メソッドごとに違う
   def got(f, x)
@@ -73,7 +75,7 @@ class Lazy__sr
     __sr_out_of_model("Lazy#take with a value other than an Integer") unless n.is_a?(Integer)
     raise(ArgumentError, "attempt to take negative size") if n.negative?
     w = @walk
-    stage("take(#{n})", ->(k) { i = 0; n.zero? ? nil : w.call(->(x) { i += 1; k.call(x) || i >= n }) }, @many)
+    stage("take(#{n})", ->(k) { i = 0; n.zero? ? nil : w.call(->(x) { i += 1; k.call(x) || i >= n }) }, @many, nil, @none || n.zero?)
   end
   def drop(n)
     __sr_out_of_model("Lazy#drop with a value other than an Integer") unless n.is_a?(Integer)
@@ -91,12 +93,14 @@ class Lazy__sr
   end
   def with_index(n = 0, &f) = numbered("with_index(#{n.inspect})", n, f, nil)
   def each_with_index(&f)
+    __sr_out_of_model("Lazy#each_with_index after take(0)") if @none
     return numbered("each_with_index", 0, nil, @src) if f.nil?
     i = -1
     @walk.call(->(x) { i += 1; f.call(x, i); false })
     @src
   end
-  def each(&f)
+  def each(*a, &f)
+    __sr_out_of_model("Lazy#each with arguments") unless a.empty?
     return self if f.nil?
     @walk.call(->(x) { got(f, x); false })
     @src
@@ -104,12 +108,12 @@ class Lazy__sr
   def each_slice(n, &f)
     __sr_out_of_model("Lazy#each_slice with a block or a value other than a positive Integer") unless n.is_a?(Integer) && n.positive? && f.nil?
     w = @walk
-    stage("each_slice(#{n})", ->(k) { ys = []; stop = false; w.call(->(x) { ys << x; ys.size < n ? false : (zs = ys; ys = []; stop = k.call(zs)) }); k.call(ys) unless stop || ys.empty? }, [false], self)
+    stage("each_slice(#{n})", ->(k) { ys = []; stop = false; w.call(->(x) { ys << x; ys.size < n ? false : (zs = ys; ys = []; stop = k.call(zs)) }); k.call(ys) unless stop || ys.empty? }, [false], self, false)
   end
   def each_cons(n, &f)
     __sr_out_of_model("Lazy#each_cons with a block or a value other than a positive Integer") unless n.is_a?(Integer) && n.positive? && f.nil?
     w = @walk
-    stage("each_cons(#{n})", ->(k) { ys = []; w.call(->(x) { ys.shift if ys.size == n; ys << x; ys.size < n ? false : k.call(ys.dup) }) }, [false], self)
+    stage("each_cons(#{n})", ->(k) { ys = []; w.call(->(x) { ys.shift if ys.size == n; ys << x; ys.size < n ? false : k.call(ys.dup) }) }, [false], self, false)
   end
   def chunk_while(&f)
     raise(ArgumentError, "tried to create Proc object without a block") if f.nil?
@@ -123,7 +127,7 @@ class Lazy__sr
   def numbered(name, n, f, src)
     __sr_out_of_model("Lazy#with_index with a value other than an Integer") unless n.is_a?(Integer)
     w = @walk
-    stage(name, ->(k) { i = n - 1; w.call(->(x) { i += 1; f.nil? ? k.call([x, i]) : (f.call(x, i); k.call(x)) }) }, [false], src)
+    stage(name, ->(k) { i = n - 1; w.call(->(x) { i += 1; f.nil? ? k.call([x, i]) : (f.call(x, i); k.call(x)) }) }, [f.nil?], src)
   end
   def to_a
     out = []
@@ -131,9 +135,9 @@ class Lazy__sr
     out
   end
   def force = to_a
-  def first(n = nil)
+  def first(n = :__sr_unset)
     out = []
-    if n.nil?
+    if n == :__sr_unset
       @walk.call(->(x) { out << x; true })
       return out[0]
     end
@@ -147,48 +151,66 @@ class Lazy__sr
     @walk.call(->(x) { hit = true if x == v; hit })
     hit
   end
-  def find(&f)
+  def find(*a, &f)
+    __sr_out_of_model("Lazy#find with arguments") unless a.empty?
     __sr_out_of_model("Lazy#find without a block") if f.nil?
     out = nil
     @walk.call(->(x) { got(f, x) ? (out = x; true) : false })
     out
   end
-  def find_index(&f)
-    __sr_out_of_model("Lazy#find_index without a block") if f.nil?
+  def find_index(*a, &f)
+    __sr_out_of_model("Lazy#find_index without a block or a value") if f.nil? && a.empty?
+    __sr_out_of_model("Lazy#find_index after take(0)") if @none
     i = -1
     hit = false
-    @walk.call(->(x) { i += 1; hit = true if got(f, x); hit })
+    @walk.call(->(x) { i += 1; hit = true if a.empty? ? got(f, x) : x == a[0]; hit })
     hit ? i : nil
   end
-  def any?(&f)
+  def any?(*a, &f)
+    __sr_out_of_model("Lazy#any? with arguments") unless a.empty?
     hit = false
     @walk.call(->(x) { hit = true if f.nil? ? x : got(f, x); hit })
     hit
   end
-  def all?(&f)
+  def all?(*a, &f)
+    __sr_out_of_model("Lazy#all? with arguments") unless a.empty?
     miss = false
     @walk.call(->(x) { miss = true unless f.nil? ? x : got(f, x); miss })
     !miss
   end
-  def none?(&f) = !any?(&f)
-  def sum(&f) = f.nil? ? to_a.sum : to_a.sum { |x| got(f, x) }
-  def count(&f) = f.nil? ? to_a.count : to_a.count { |x| got(f, x) }
-  def min(&f) = f.nil? ? to_a.min : to_a.min { |x, y| f.call(x, y) }
-  def max(&f) = f.nil? ? to_a.max : to_a.max { |x, y| f.call(x, y) }
+  def none?(*a, &f) = !any?(*a, &f)
+  def sum(n = 0, &f) = f.nil? ? to_a.sum(n) : to_a.sum(n) { |x| got(f, x) }
+  def count(*a, &f)
+    __sr_out_of_model("Lazy#count with arguments") unless a.empty?
+    f.nil? ? to_a.count : to_a.count { |x| got(f, x) }
+  end
+  def min(*a, &f)
+    __sr_out_of_model("Lazy#min with arguments") unless a.empty?
+    f.nil? ? to_a.min : to_a.min { |x, y| f.call(x, y) }
+  end
+  def max(*a, &f)
+    __sr_out_of_model("Lazy#max with arguments") unless a.empty?
+    f.nil? ? to_a.max : to_a.max { |x, y| f.call(x, y) }
+  end
   def sort(&f) = f.nil? ? to_a.sort : to_a.sort { |x, y| f.call(x, y) }
   def sort_by(&f)
     __sr_out_of_model("Lazy#sort_by without a block") if f.nil?
     to_a.sort_by { |x| got(f, x) }
   end
-  def min_by(&f)
+  def min_by(*a, &f)
+    __sr_out_of_model("Lazy#min_by with arguments") unless a.empty?
     __sr_out_of_model("Lazy#min_by without a block") if f.nil?
     to_a.min_by { |x| got(f, x) }
   end
-  def max_by(&f)
+  def max_by(*a, &f)
+    __sr_out_of_model("Lazy#max_by with arguments") unless a.empty?
     __sr_out_of_model("Lazy#max_by without a block") if f.nil?
     to_a.max_by { |x| got(f, x) }
   end
-  def minmax = to_a.minmax
+  def minmax(&f)
+    __sr_out_of_model("Lazy#minmax with a block") unless f.nil?
+    to_a.minmax
+  end
   def group_by(&f)
     __sr_out_of_model("Lazy#group_by without a block") if f.nil?
     to_a.group_by { |x| got(f, x) }
@@ -197,10 +219,14 @@ class Lazy__sr
     __sr_out_of_model("Lazy#partition without a block") if f.nil?
     to_a.partition { |x| got(f, x) }
   end
-  def tally = to_a.tally
+  def tally(*a)
+    __sr_out_of_model("Lazy#tally with arguments") unless a.empty?
+    to_a.tally
+  end
   def to_h(&f) = f.nil? ? to_a.to_h : to_a.to_h { |x| got(f, x) }
   def to_set = to_a.to_set
   def each_with_object(memo, &f)
+    __sr_out_of_model("Lazy#each_with_object after take(0)") if @none
     __sr_out_of_model("Lazy#each_with_object without a block") if f.nil?
     @walk.call(->(x) { f.call(x, memo); false })
     memo

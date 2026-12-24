@@ -48,7 +48,11 @@ CRuby は、値を入れた順に並べる。意味論のオブジェクトは�
 ## 読まないもの
 
 - 大きさを聞く Lazy（`size`）、`zip`・`chunk`、`Lazy` のクラスを見せるもの
-- 一度に2つ以上の値を渡す Enumerator から作った Lazy に、引数が1つのブロックを渡す形。受け取る値がメソッドごとに違う
+- 一度に2つ以上の値を渡す Enumerator から作った Lazy に、引数が1つのブロックを渡す形。受け取る値がメソッドごとに違う。
+  `with_index`・`each_with_index` の段の後も同じ
+- 変数に入れた Lazy の、引数を取る `count`・`min`・`max`・`any?`・`all?`・`tally` など
+- `take(0)` の後の `each_with_index`・`each_with_object`・`find_index`。CRuby 4.0.4 では `take(0)` が効かず、元の値がそのまま出てくる。
+  変数に入れないもの（`[1, 2].lazy.take(n).each_with_index.to_a`）も、`take` の引数が正の整数リテラルでなければ、代わりのクラスで動かして `n` を調べる
 - 変数のリテラルの文字列に単項の `+` を付ける形が `object_id` と一緒にあるもの
 - 暗黙の `rescue` を持つ `do … end` の中の `redo`
 - `NoMemoryError`。起こす側（大きすぎる幅の `center` など）が意味論にない

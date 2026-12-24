@@ -21,6 +21,8 @@ module SourceRewrite
                   singleton_class def_delegator def_delegators def_instance_delegator def_instance_delegators instance_variable_get append_features extend_object
                   prepend_features include_all load autoload].freeze
     MAKERS = { Class: :new, Module: :new, Struct: :new, Data: :define }.freeze
+    # 写しに尋ねるときに使う名前。クラスが自分で定義していたら追えない
+    ASKED_WITH = %i[send public_send is_a? instance_of? hash eql? ancestors include? instance_method define_method define_singleton_method alias_method remove_method undef_method].freeze
     # 順番によらない使い方
     UNORDERED = %i[sort include? member? size length count empty? any? none?].freeze
 
@@ -223,9 +225,10 @@ module SourceRewrite
       @seen[d] = true
       if d.receiver
         k = d.receiver.is_a?(Prism::SelfNode) ? space : resolve(d.receiver, path)
-        raise GiveUp if k.nil? || k == Object || k.is_a?(Core) || k.name
+        raise GiveUp if k.nil? || k == Object || k.is_a?(Core) || k.name || ASKED_WITH.include?(d.name)
 
-        k.define_singleton_method(d.name) {}
+        # 写しの `==` なども、これに置き換わる
+        k.define_singleton_method(d.name) { |*| }
       elsif space == Object then @tops << d.name
       elsif space.is_a?(Core) then @core[space.real][d.name] = @default == true ? :private : @default
       else add(space, d.name)
@@ -237,7 +240,7 @@ module SourceRewrite
       k.define_method(name) {}
       hidden = %i[initialize initialize_copy initialize_clone initialize_dup respond_to_missing?].include?(name)
       if @default == :module_function
-        k.define_singleton_method(name) {}
+        k.define_singleton_method(name) { |*| }
         k.send(:private, name)
       else
         k.send(hidden ? :private : @default, name)
@@ -290,7 +293,9 @@ module SourceRewrite
         change(k) { |c| add(c, x) }
       when :define_singleton_method
         x = literal(as[0]) || raise(GiveUp)
-        change(k) { |c| c.define_singleton_method(x) {} }
+        raise GiveUp if ASKED_WITH.include?(x)
+
+        change(k) { |c| c.define_singleton_method(x) { |*| } }
       when :alias_method
         new, old = as.map { literal(_1) }
         raise GiveUp unless new && old && as.size == 2

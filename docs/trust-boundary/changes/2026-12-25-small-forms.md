@@ -21,6 +21,7 @@
 ## 信頼する基盤
 
 - `harness/source_rewrite_lazy.rb` と `harness/library_sources/lazy.rb`: 代わりのクラスが、Lazy の段と同じ順に、同じ値だけを元から取り出すこと
+- `harness/ast.rb`（`lazy_take_lost?`）: CRuby で `take(0)` が効かなくなる段の並びを、全部見つけること
 - `harness/source_rewrite_object_ids.rb`: `object_id` の値そのものが結果に出る使い方を、全部見つけて止めること
 - `harness/source_rewrite_ivar_lists.rb`: 文面から決めた、変数に値を入れる順
 - `harness/source_rewrite_redo.rb`・`harness/source_rewrite_small_calls.rb`・`harness/library_sources/small_calls.rb`: 書き換えの前後が同じに動くこと
