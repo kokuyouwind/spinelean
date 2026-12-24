@@ -1,11 +1,12 @@
 # frozen_string_literal: true
 
-# random_value_check.rb が、CRuby でプログラムを動かすときに `-r` で読み込む。本物の乱数で動かしながら、取り出した値を、代わりの定義
+# random_value_check.rb と clock_value_check.rb が、CRuby でプログラムを動かすときに `-r` で読み込む。本物の乱数と時計で動かしながら、取り出した値を、代わりの定義
 # （harness/library_sources/random.rb）が受け取る 0 以上の整数の列に直し、終わりに環境変数 RANDOM_RECORD のファイルに書く。
 # 取り出し方の名前と、同じ種から同じ順に取り出したときに列から取らないことは、代わりの定義と同じにする。
 module RandomRecord
   WIDTH = 2**53
   DRAWS = []
+  CLOCK = []
   SEEDS = {}
   STATES = {}.compare_by_identity
   class << self
@@ -60,7 +61,7 @@ module RandomRecord
     end
 
     # k の近くで、式の値が v になる整数。なければ、代わりの定義の式が違う
-    def near(k, &f) = ->(v) { (k - 8..k + 8).find { |i| i >= 0 && f[i] == v } || abort("random_record: #{v} を作る整数がない") }
+    def near(k, wide = 8, &f) = ->(v) { (k - wide..k + wide).find { |i| i >= 0 && f[i] == v } || abort("random_record: #{v} を作る整数がない") }
 
     # 並べ替えた添字から、代わりの定義の order に渡す整数
     def order(gen, way, n, picked)
@@ -128,10 +129,45 @@ module RandomRecord
     end
   end
 
+  # 時計の読み取り。値を、1970年からのナノ秒に直す。socket や timeout の中の読み取りは、意味論では起きないので記録しない
+  # （C で書かれたものは、呼び出したプログラムの行に見えるので、その行に名前 word があるかで見分ける）
+  PROGRAM = $PROGRAM_NAME.dup.freeze
+  LINES = File.readlines(PROGRAM, encoding: "BINARY").freeze
+
+  def self.program?(places, word) = places[0].path == PROGRAM && LINES[places[0].lineno - 1].include?(word)
+
+  module Clock
+    def now(**)
+      ours = RandomRecord.program?(caller_locations(1, 1), "now")
+      super.tap { |t| CLOCK << t.to_i * 1_000_000_000 + t.nsec if ours }
+    end
+
+    def new(*xs, **)
+      ours = xs.empty? && RandomRecord.program?(caller_locations(1, 1), "new")
+      super.tap { |t| CLOCK << t.to_i * 1_000_000_000 + t.nsec if ours }
+    end
+  end
+
+  module Counter
+    PER = { float_second: 1e9, float_millisecond: 1e6, float_microsecond: 1e3, second: 1_000_000_000, millisecond: 1_000_000, microsecond: 1000, nanosecond: 1 }.freeze
+
+    def clock_gettime(id, unit = :float_second)
+      ours = RandomRecord.program?(caller_locations(1, 1), "clock_gettime")
+      super.tap do |v|
+        next unless ours
+
+        per = PER.fetch(unit)
+        CLOCK << (v.is_a?(Integer) ? v * per : RandomRecord.near((v * per).round, 300) { |i| i / per }.call(v))
+      end
+    end
+  end
+
+  Time.singleton_class.prepend(Clock)
+  Process.singleton_class.prepend(Counter)
   Object.prepend(Kern)
   Kernel.singleton_class.prepend(Kern) # `Kernel.rand`
   Random.prepend(Own)
   Random.singleton_class.prepend(Main)
   Array.prepend(Picks)
-  at_exit { File.write(ENV.fetch("RANDOM_RECORD"), DRAWS.inspect) }
+  at_exit { File.write(ENV.fetch("RANDOM_RECORD"), "{\"random\": #{DRAWS}, \"clock\": #{CLOCK}}") }
 end

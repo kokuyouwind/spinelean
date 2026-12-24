@@ -1392,6 +1392,7 @@ require_relative "source_rewrite_class_enumerable"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_values"
 require_relative "source_rewrite_class_writer"
+require_relative "source_rewrite_clock"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_convert"
 require_relative "source_rewrite_copies"
@@ -1505,6 +1506,7 @@ module SourceRewrite
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
     TimePass,            # 組み込みの Time では読めない使い方（strftime・時差のある Time など。source_rewrite_time.rb）
+    ClockPass,           # `Process.clock_gettime`（source_rewrite_clock.rb）
     RandomDrawPass,      # 値で結果が変わりうる乱数を、外から渡す列から作る（source_rewrite_random_draws.rb）
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）

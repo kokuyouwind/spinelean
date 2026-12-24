@@ -153,9 +153,9 @@ def classify(c, mode, fuel_timeout)
   return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
   return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if st.termsig == 9 || err.start_with?("INTERNAL PANIC: out of memory")
 
-  # 渡す乱数の列で出力が変わるなら、期待する出力とは比べられない（docs/decisions/2026-12-25-random-input.md）
+  # 渡す乱数や時刻の列で出力が変わるなら、期待する出力とは比べられない（docs/decisions/2026-12-25-random-input.md）
   if other && Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(other, max_nesting: 0))[0] != out
-    return Outcome.new(name: c.name, kind: :out_of_model, reason: "乱数の値で出力が変わる")
+    return Outcome.new(name: c.name, kind: :out_of_model, reason: "乱数か時刻の値で出力が変わる")
   end
 
   exc = exception_class(err)

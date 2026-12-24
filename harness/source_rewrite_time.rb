@@ -12,14 +12,15 @@ module SourceRewrite
   #   Time.new(2000, 1, 2, 3, 4, 5, "+09:00")    Time__sr.make([2000, 1, 2, 3, 4, 5, "+09:00"], nil)
   #
   # 代わりのクラスは harness/library_sources/time.rb。使うメソッドだけを入れる。ローカル時間の Time を作りうるファイルでは、環境の時差を
-  # 外の入力 `__sr_zone`（harness/ast.rb が定数 `$%zone` に読む。docs/decisions/2026-12-25-time-zone-input.md）から読む。いまの時刻（`Time.now`・引数のない `Time.new`）を使うファイルは書き換えない
+  # 外の入力 `__sr_zone`（harness/ast.rb が定数 `$%zone` に読む。docs/decisions/2026-12-25-time-zone-input.md）から読む。いまの時刻（`Time.now`・引数のない `Time.new`）は、
+  # 外の入力 `__sr_clock`（定数 `$%clock`。docs/decisions/2026-12-25-current-time-input.md）から読む
   class TimePass < Pass
     include Prelude
     include HiddenClass
 
     NAME = "Time__sr_v"
     SOURCE = File.join(__dir__, "library_sources", "time.rb")
-    MAKERS = { at: :at, utc: :utc, gm: :utc, local: :local, mktime: :local, new: :make }.freeze
+    MAKERS = { at: :at, utc: :utc, gm: :utc, local: :local, mktime: :local, new: :make, now: :now }.freeze
     # 環境の時差によらずに Time の中身を読むか、UTC にする呼び出し
     FIXED = %i[utc gmtime getutc getgm to_i tv_sec to_f to_r usec tv_usec nsec tv_nsec subsec].freeze
     # 環境の時差で答えが変わるメソッド
@@ -131,6 +132,7 @@ module SourceRewrite
         return !as[0].unescaped.match?(/(?:UTC|Z|[-+]\d\d:?\d\d)\z/n) if zone.nil? && as.size == 1 && as[0].is_a?(Prism::StringNode)
 
         !fixed_offset?(zone || as[6]) || as.any?(Prism::SplatNode)
+      when :now then !fixed_offset?(zone)
       else false
       end
     end
@@ -200,7 +202,7 @@ module SourceRewrite
       descendants(c).each do |n|
         case n
         when Prism::DefNode then raise GiveUp if inside.include?(n.name) || MAKERS.key?(n.name) || PARSERS.key?(n.name) || n.name.start_with?(PREFIX)
-        when Prism::CallNode then raise GiveUp if (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && (MAKERS.key?(n.name) || %i[now alias_method define_method include prepend extend undef_method remove_method].include?(n.name))
+        when Prism::CallNode then raise GiveUp if (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && (MAKERS.key?(n.name) || %i[alias_method define_method include prepend extend undef_method remove_method].include?(n.name))
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::AliasMethodNode, Prism::SuperNode, Prism::ForwardingSuperNode then raise GiveUp
         end
       end
@@ -286,10 +288,15 @@ module SourceRewrite
 
     def maker(c)
       as = c.arguments&.arguments.to_a
-      raise GiveUp if as.empty? || c.block || c.safe_navigation? || as.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
+      raise GiveUp if (as.empty? && !%i[now new].include?(c.name)) || c.block || c.safe_navigation? || as.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
 
       zone = as.last.is_a?(Prism::KeywordHashNode) ? zone_of(as.pop) : nil
-      raise GiveUp if as.empty? || (zone && !%i[at new].include?(c.name))
+      if as.empty? && %i[now new].include?(c.name)
+        @helpers.push(:now, :offset)
+        @edits[c] = -> { "Time__sr.now(#{zone ? offset(zone) : "nil"})" }
+        return
+      end
+      raise GiveUp if as.empty? || c.name == :now || (zone && !%i[at new].include?(c.name))
       return parser(c, as) if PARSERS.key?(c.name)
 
       splat = as.any?(Prism::SplatNode)

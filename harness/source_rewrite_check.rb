@@ -6,11 +6,13 @@
 #
 # ファイルを渡さなければ、tests/programs と、Spinel のテスト（$SPINEL の2つ上の test/）を読み、書き換えで文面が変わるものを全部、
 # 前と後の両方を CRuby で動かして、stdout・終了ステータス・例外のクラスとメッセージを比べる。前を2回動かして結果が変わるもの
-# （時刻や乱数を使うもの）と、時間切れになるものは数えない。--sample N は N 本に1本だけ動かす。
+# （乱数を使うものなど）と、時間切れになるものは数えない。時計を読むものは、前が読んだ時刻を記録して、後に渡す（代わりの Thread は
+# 実際には待たないので、本物の時計では経った時間が変わる）。--sample N は N 本に1本だけ動かす。
 # --structs は、Struct をクラスに書き換えてからほかの書き換えをする段（docs/decisions/2026-12-25-struct-classes.md）を比べる。
 
 require "optparse"
 require "etc"
+require "json"
 require "open3"
 require "tmpdir"
 Encoding.default_external = Encoding::UTF_8
@@ -52,6 +54,9 @@ end
 
 # 標準入力と ENV の書き換え（harness/source_rewrite_input.rb）が読む、起動したときの入力。意味論では harness/ast.rb が定数に置く
 INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
+# 時計と乱数の値を記録する。書いたファイルは、後を動かすときに INPUT_PRELUDE が読む
+RECORD_PRELUDE = File.join(__dir__, "random_record.rb")
+READS_CLOCK = /\bTime\.(?:now|new)\b|\bclock_gettime\b/
 # 自作の `===` を `__sr_case_eq` に変えても、`case … in` は元の文面のままで、harness/ast_pattern.rb が呼び分ける。CRuby でも動くように `===` を戻す
 PATTERN_PRELUDE = <<~RUBY
   class Module
@@ -93,19 +98,29 @@ def preludes(dir, src)
   ["-r", INPUT_PRELUDE, *thread, *stream, *sync, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
-def run(dir, path, src, streams)
+# record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
+def run(dir, path, src, streams, record: nil, recording: false)
   # 例外のメッセージの中のパスが前後で変わらないように、同じ名前のファイルに置く
   sub = Dir.mktmpdir(nil, dir)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
+  env = if recording then { "RANDOM_RECORD" => record }
+        elsif record then { "SR_CLOCK" => clock_file(record) }
+        else {}
+        end
   input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "40", RUBY, streams ? "-W1" : "-W0", *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true, **cpu_limit(10))
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8", **env }, "timeout", "-k", "1", "40", RUBY, streams ? "-W1" : "-W0", *(["-r", RECORD_PRELUDE] if recording), *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true, **cpu_limit(10))
   # 上限は CPU 時間で 10 秒（ほかの検査と同時に流しても、混み具合で結果が変わらないように）。眠ったままのプログラムは 40 秒で止める
   return nil if timed_out?(st)
 
   # 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
   lines = streams ? err.lines.grep(/\A[^ ]*:\d+:in '.*\([\w:]+\)$|\A#{MARK}/) : err.lines
   [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A(?:\(eval at [^)]*\)|[^ ]*):\d+:in '[^']*': /, "")]
+end
+
+# 記録した時刻の列を、1行に1つずつ書いたファイル。前が途中で止められて記録がなければ、空の列
+def clock_file(record)
+  "#{record}.clock".tap { |path| File.write(path, File.exist?(record) ? JSON.parse(File.read(record))["clock"].join("\n") : "") }
 end
 
 # 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地（プログラムが gsub で伏せたものも）を出し、そこまでは同じか
@@ -135,8 +150,10 @@ def check(dir, f, skip, how)
 
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
   streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
-  a = run(dir, f, src, streams)
-  b = run(dir, f, new, streams)
+  record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
+  FileUtils.rm_f(record) if record
+  a = run(dir, f, src, streams, record:, recording: !record.nil?)
+  b = run(dir, f, new, streams, record:)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
   return [true, true, false, nil] if a && a == b

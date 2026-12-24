@@ -60,7 +60,7 @@ def inputOutput (_m : IntMode) (i : ProgramInput) : RunResult :=
 
 /-- **4枚のカードをどう混ぜて配っても、抜けも重なりもない**。 -/
 theorem program_output_input : ProgramOutputInput RandomDeal.programWith InputOk inputOutput := by
-  rintro m ⟨args, stdin, env, zone, random⟩ (⟨ha, hr⟩ | ⟨ha, d, hd, hr⟩)
+  rintro m ⟨args, stdin, env, zone, random, _⟩ (⟨ha, hr⟩ | ⟨ha, d, hd, hr⟩)
   · obtain rfl : args = [] := ha
     obtain rfl : random = [] := hr
     exact program_output m

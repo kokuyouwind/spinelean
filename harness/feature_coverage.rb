@@ -211,7 +211,7 @@ def semantics(src, name, input)
   r = run_lean_input(prog, input, "spinel", timeout: 20)
   return { reason: "時間切れ" } if r.exc == "Timeout"
 
-  { out: r.stdout, exc: r.exc, reason: { "LeanOutOfModel" => "意味論の対象外", "DependsOnRandom" => "乱数の値で出力が変わる" }.fetch(r.exc, r.exc) }
+  { out: r.stdout, exc: r.exc, reason: { "LeanOutOfModel" => "意味論の対象外", "DependsOnInput" => "乱数か時刻の値で出力が変わる" }.fetch(r.exc, r.exc) }
 end
 
 def run_probe(pr, name)

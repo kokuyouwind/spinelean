@@ -7,8 +7,7 @@
 # 乱数の値をそのまま出力するプログラムを作り、CRuby で本物の乱数を使って動かす。そのとき取り出された値を整数の列に直して
 # （harness/random_record.rb）意味論に渡し、同じ出力になるかを見る。列の長さも、ちょうど使い切る長さでなければならない。
 
-require_relative "runners"
-Encoding.default_external = Encoding::UTF_8
+require_relative "random_compare"
 
 seed = 1
 count = 60
@@ -61,36 +60,4 @@ class RandomValueProgram
   end
 end
 
-build = File.join(ROOT, "build", "random-value-check")
-FileUtils.mkdir_p(build)
-results = Array.new(count)
-queue = Queue.new
-count.times { queue << _1 }
-Array.new([Integer(ENV.fetch("JOBS", "2")), 1].max) do
-  Thread.new do
-    while (i = (queue.pop(true) rescue nil))
-      path = File.join(build, "#{seed}_#{i}.rb")
-      text = RandomValueProgram.new(Random.new(seed * 100_000 + i)).source
-      File.write(path, text)
-      want, input = run_cruby_recorded(path, timeout: 30)
-      draws = input.random
-      begin
-        prog = SpinelAst.program(text, path)
-      rescue SpinelAst::Unsupported => e
-        next results[i] = [:unread, e.message]
-      end
-      got = run_lean_input(prog, input, "cruby", timeout: 60)
-      short = run_lean_input(prog, ProgramInput.new(random: draws[..-2]), "cruby", timeout: 60) if draws.any?
-      results[i] = if got.exc == "LeanOutOfModel" && want.stdout.start_with?(got.stdout) then [:cut, got.show]
-                   elsif got.to_h != want.to_h then [:bad, "CRuby: #{want.show}\n意味論: #{got.show}"]
-                   elsif short && short.exc != "LeanOutOfModel" then [:bad, "列が余っています（#{draws.size} 個）"]
-                   else [:same, nil]
-                   end
-    end
-  end
-end.each(&:join)
-
-results.each_with_index { |(kind, note), i| puts "#{kind} #{File.join(build, "#{seed}_#{i}.rb")}\n#{note}" if kind == :bad || (ENV["SHOW"] == kind.to_s) }
-tally = results.map(&:first).tally
-puts "random-value-check: #{count} 本（種 #{seed}）: 同じ #{tally[:same].to_i}、対象外で止まる #{tally[:cut].to_i}、読めない #{tally[:unread].to_i}、違う #{tally[:bad].to_i}"
-exit(tally[:bad] || tally[:unread] || tally[:same].to_i < count / 2 ? 1 : 0)
+RandomCompare.recorded("random-value-check", seed, Array.new(count) { |i| RandomValueProgram.new(Random.new(seed * 100_000 + i)).source })

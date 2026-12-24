@@ -1,14 +1,18 @@
 # frozen_string_literal: true
 
 # source_rewrite_check.rb が、書き換えた後の文面を CRuby で動かすときに読み込む。意味論では harness/ast.rb が定数に置く、
-# 起動したときの標準入力の行と環境変数と環境の時差と乱数の列。対象外の印を通ったら、rescue されないように、そこで終える。
+# 起動したときの標準入力の行と環境変数と環境の時差と時刻と乱数の列。対象外の印を通ったら、rescue されないように、そこで終える。
+$__sr_recorded_clock = ENV.delete("SR_CLOCK")&.then { |path| File.readlines(path).map(&:to_i) }
+
 module Kernel
   private
 
   def __sr_stdin = ($__sr_stdin ||= STDIN.each_line.to_a)
   def __sr_env = ($__sr_env ||= ENV.to_h)
   def __sr_zone = ($__sr_zone ||= Time.at(0).utc_offset)
-  # 乱数の列は、ProgramInput::DRAWS と同じ作り方（ここでほかのファイルを読み込むと、ancestors などが変わる）
+  # 時刻と乱数の列は、ProgramInput の CLOCK・DRAWS と同じ作り方（ここでほかのファイルを読み込むと、ancestors などが変わる）
+  # source_rewrite_check.rb が、書き換える前のプログラムが読んだ時刻を渡したときは、それを使う
+  def __sr_clock = ($__sr_clock ||= $__sr_recorded_clock || Array.new(500) { |i| 1_800_000_000_123_456_789 + i * 1_000_003 })
   def __sr_random = ($__sr_random ||= Random.new(1).then { |r| Array.new(2000) { r.rand(2**60) } })
 
   def __sr_out_of_model(*)

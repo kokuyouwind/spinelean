@@ -50,6 +50,9 @@ module SpineleanHints
     if reason.start_with?("Enumerator#next on")
       return "Hash と、配列の each_slice・each_cons の Enumerator の next はまだありません。`to_a` で配列にしてから `each` の Enumerator の next を使えます"
     end
+    if reason.include?("more readings of the clock than the input has")
+      return "いまの時刻は、外から渡すナノ秒の列から読みます。ファイルの先頭に `# input: {\"clock\": [1798761600000000000]}` のように書き、`bin/spinelean add FILE.rb Module --input` で登録します（docs/spinelean-spec-guide.md）"
+    end
     if reason.include?("more random numbers than the input has")
       return "乱数の値は、外から渡す整数の列から作ります。ファイルの先頭に `# input: {\"random\": [3, 1, 4]}` のように書き、`bin/spinelean add FILE.rb Module --input` で登録します（docs/spinelean-spec-guide.md）"
     end

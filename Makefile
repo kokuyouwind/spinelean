@@ -116,6 +116,7 @@ check-static: unicode-tables
 .PHONY: check-multi
 check-multi: builtin-block-check
 check-multi: case-eq-check
+check-multi: clock-value-check
 check-multi: convert-check
 check-multi: copy-check
 check-multi: core-base-check
@@ -699,6 +700,11 @@ random-use-check: $(LEAN_DEP)
 .PHONY: random-value-check
 random-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/random_value_check.rb --seed 1 --count 60
+
+# 時計の値を外から渡す読み方のランダムな差分テスト。CRuby が読んだ時計の値を記録して意味論に渡す（docs/decisions/2026-12-25-current-time-input.md）
+.PHONY: clock-value-check
+clock-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/clock_value_check.rb --seed 1 --count 40
 
 # 標準出力・標準エラー出力を値として使う形と、`$stdout` を差し替える形のランダムな差分テスト（docs/decisions/2026-12-24-standard-streams.md）
 .PHONY: stream-check

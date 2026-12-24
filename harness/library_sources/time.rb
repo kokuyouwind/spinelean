@@ -321,6 +321,12 @@ module Time__sr
   def self.months = %w[January February March April May June July August September October November December]
   def self.days_of_week = %w[Sunday Monday Tuesday Wednesday Thursday Friday Saturday]
   def self.here = __sr_out_of_model("a Time in the local time zone")
+  # いまの時刻。外から渡すナノ秒の列（`__sr_clock`。docs/decisions/2026-12-25-current-time-input.md）の先頭を取り出す
+  def self.now(z)
+    x = __sr_clock.shift
+    __sr_out_of_model("more readings of the clock than the input has") if x.nil?
+    Time__sr_v.new(x.div(1000000000), x % 1000000000, false, z, nil)
+  end
   def self.pad(x) = x.to_s.rjust(2, "0")
   def self.year4(y) = y < 0 ? "-#{(-y).to_s.rjust(4, "0")}" : y.to_s.rjust(4, "0")
   def self.civil(day)

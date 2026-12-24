@@ -10,13 +10,16 @@ require "shellwords"
 #   env   環境変数（名前 => 値）。nil なら、動かす側の環境変数をそのまま受け継ぐ（ENV を使わないプログラム）
 #   random 乱数を作る 0 以上の整数の列（docs/decisions/2026-12-25-random-input.md）。nil なら、意味論では決まった列 DRAWS を渡す。
 #         CRuby と Spinel には渡せないので、比べるのは、どの列でも出力が同じになるプログラムだけ
-ProgramInput = Data.define(:args, :stdin, :env, :zone, :random) do
-  def initialize(args: [], stdin: "", env: nil, zone: nil, random: nil) = super
+#   clock  時計（`Time.now` と `Process.clock_gettime`）を読むたびに先頭から取り出す、ナノ秒の列（docs/decisions/2026-12-25-current-time-input.md）。
+#         nil なら、意味論では決まった列 CLOCK を渡す。CRuby と Spinel には渡せない
+ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock) do
+  def initialize(args: [], stdin: "", env: nil, zone: nil, random: nil, clock: nil) = super
 
   # テストプログラムに渡す入力の並び。先頭の 10 行の次の行ごとに1つで、行がなければ、何も渡さない1つだけ
   #   # argv: 3 -x 'a b'          引数だけ。書き方はシェルと同じ（docs/decisions/2026-12-23-argv-args.md）
   #   # input: {"zone": 32400}   環境の時差（docs/decisions/2026-12-25-time-zone-input.md）
   #   # input: {"random": [3, 1, 4]}   乱数を作る整数の列（意味論にだけ渡す）
+  #   # input: {"clock": [1798761600000000000]}   時計を読んだときの、1970年からのナノ秒の列（意味論にだけ渡す）
   #   # input: {"stdin": "a\nb\n", "env": {"NAME": "x"}, "args": ["-n"]}    JSON。書かなかったものは空
   # ENV を使うプログラムは、書かなくても環境変数を空にして動かす（動かす側の環境変数で結果が変わらないように）
   def self.lines(src)
@@ -34,7 +37,7 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random) do
   # CRuby と Spinel に、何も渡さないか
   def plain? = args.empty? && stdin.empty? && zone.to_i == 0 && (env.nil? || env.empty?)
 
-  def none? = plain? && random.to_a.empty?
+  def none? = plain? && random.to_a.empty? && clock.to_a.empty?
 
   # プログラムが受け取る環境変数。CRuby は inspect の結果と、引数と入力の文字列の encoding をロケールで決めるので、UTF-8 にする
   # （docs/decisions/2026-12-23-locale-fixed.md）。ENV を使うプログラムに何も渡さないときだけは、`program` の定理と同じく本当に空にする
@@ -52,11 +55,15 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random) do
 
   # 知らせるときの表示。引数だけなら引数の列
   def label
-    return args.inspect if stdin.empty? && zone.to_i == 0 && env.to_h.empty? && random.to_a.empty?
+    return args.inspect if stdin.empty? && zone.to_i == 0 && env.to_h.empty? && random.to_a.empty? && clock.to_a.empty?
 
-    [("args=#{args.inspect}" unless args.empty?), ("stdin=#{stdin.inspect}" unless stdin.empty?), ("env=#{env.inspect}" unless env.to_h.empty?), ("zone=#{zone}" unless zone.to_i == 0), ("random=#{random.inspect}" unless random.to_a.empty?)].compact.join(" ")
+    [("args=#{args.inspect}" unless args.empty?), ("stdin=#{stdin.inspect}" unless stdin.empty?), ("env=#{env.inspect}" unless env.to_h.empty?), ("zone=#{zone}" unless zone.to_i == 0), ("random=#{random.inspect}" unless random.to_a.empty?), ("clock=#{clock.inspect}" unless clock.to_a.empty?)].compact.join(" ")
   end
 end
 
 # 渡さなかったときに意味論に渡す乱数の列。2つの列で出力が違うプログラムは、値で結果が変わるので、CRuby や Spinel とは比べられない
 ProgramInput::DRAWS, ProgramInput::OTHER_DRAWS = [1, 2].map { |seed| Random.new(seed).then { |r| Array.new(2000) { r.rand(2**60) }.freeze } }
+
+# 渡さなかったときに意味論に渡す時刻の列。少しずつ進む時計の2つの例で、出力が違うプログラムは比べられない
+ProgramInput::CLOCK = Array.new(500) { |i| 1_800_000_000_123_456_789 + i * 1_000_003 }.freeze
+ProgramInput::OTHER_CLOCK = Array.new(500) { |i| 1_812_345_678_987_654_321 + i * 2_345_679 }.freeze

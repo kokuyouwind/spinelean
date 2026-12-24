@@ -187,11 +187,11 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 `puts total(ARGV)` のように `ARGV` をメソッドに渡す書き方にすると、メソッドの仕様（どんな文字列の配列でも成り立つ）をそのまま使える。
 
-### 任意の標準入力・環境変数・時差・乱数で起動したとき
+### 任意の標準入力・環境変数・時差・乱数・時計で起動したとき
 
-標準入力（`gets`・`$stdin` など）か `ENV` か、ローカル時間の Time（`Time.new(2024, 1, 1)`・`Time.at(0).hour` など）か、値で結果が変わりうる乱数（`rand(6)`・`xs.shuffle` など）を使うプログラムは、`--input` をつけて登録する（`bin/spinelean add FILE.rb Module --input`）。`ARGV` も使うプログラムもこちらを使う。
-プログラム全体は `<Module>.programWith input` になる。`input` は `args`・`stdin`・`env`・`zone`・`random` を持つ `ProgramInput`（`lean/SpinelSem/Input.lean`）。
-例: `Specs/StdinStripComments.lean`（標準入力）・`Specs/EnvGreeting.lean`（環境変数）・`Specs/TimeZoneDays.lean`（時差）・`Specs/RandomDeal.lean`（乱数）、いちばん短い例は `tests/spinelean_add/SpineleanInput.hand.lean`。
+標準入力（`gets`・`$stdin` など）か `ENV` か、ローカル時間の Time（`Time.new(2024, 1, 1)`・`Time.at(0).hour` など）か、値で結果が変わりうる乱数（`rand(6)`・`xs.shuffle` など）か、いまの時刻（`Time.now`・`Process.clock_gettime`）を使うプログラムは、`--input` をつけて登録する（`bin/spinelean add FILE.rb Module --input`）。`ARGV` も使うプログラムもこちらを使う。
+プログラム全体は `<Module>.programWith input` になる。`input` は `args`・`stdin`・`env`・`zone`・`random`・`clock` を持つ `ProgramInput`（`lean/SpinelSem/Input.lean`）。
+例: `Specs/StdinStripComments.lean`（標準入力）・`Specs/EnvGreeting.lean`（環境変数）・`Specs/TimeZoneDays.lean`（時差）・`Specs/RandomDeal.lean`（乱数）・`Specs/ClockMonthEnd.lean`（時計）、いちばん短い例は `tests/spinelean_add/SpineleanInput.hand.lean`。
 
 - `InputOk m i`: 入力についての前提。`gets` は引数があるとファイルを読むので、`gets` を使うプログラムでは `i.args = []` を入れる。
 - `inputOutput m i`: 入力から決まる全体の結果。標準入力の行は `inputLines i.stdin`、環境変数の値は `envGet i.env "NAME"` で書ける。
@@ -210,6 +210,9 @@ theorem call3 (m : IntMode) : Call3 m := by
 （列を作る方法が CRuby と Spinel で違う）が、同じ種から同じ順に取り出せば同じ値になる。
 どの乱数でも成り立つことを言うには、出うる値のすべての組を `InputOk` に並べる。4枚のカードの混ぜ方なら `a < 4`・`b < 3`・`c < 2` の 24 組（`Specs/RandomDeal.lean`）。
 差分テストでは、`# input: {"random": [2, 1, 1]}` の列は意味論にだけ渡り、CRuby と Spinel は本物の乱数で動く。出力が乱数の値によらないプログラムにする。
+
+`i.clock` は、時計を読むたびに先頭から取り出すナノ秒の列。`Time.now` は 1970年からのナノ秒、`Process.clock_gettime` は単位を直す前のナノ秒として読む。
+列は小さい順とは限らないので、時計が戻らないことを使う定理では、それを `InputOk` に書く。`# input: {"clock": [1798761600000000000]}` の列も、意味論にだけ渡る。
 
 ## 5. ひな形が作れないとき
 
