@@ -111,6 +111,7 @@ class Struct__sr_base
     n = __sr_names.size
     v = k.is_a?(Integer) && (k >= n || k < -n) ? nil : __sr_get(__sr_index(k))
     return v if ks.empty? || v.nil?
+    raise TypeError, "#{v.class} does not have #dig method" if v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v == true || v == false
     __sr_out_of_model("dig of a Struct with more than three keys") if ks.size > 2
     ks.size == 1 ? v.dig(ks[0]) : v.dig(ks[0], ks[1])
   end
@@ -122,7 +123,7 @@ class Struct__sr_base
     return true if self.equal?(o)
     o.class == self.class && __sr_all.eql?(o.__sr_all)
   end
-  def hash = __sr_all.hash
+  def hash = [self.class.to_s, __sr_all].hash
   def inspect = __sr_inspect
   def to_s = __sr_inspect
   def __sr_title = "#<struct #{self.class.to_s}"

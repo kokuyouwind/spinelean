@@ -21,6 +21,8 @@ module SourceRewrite
     IMPLICIT = %i[include initialize each inspect __sr_names __sr_labels __sr_slot __sr_all __sr_get __sr_put __sr_fill].freeze
     # 自分では定義できないメンバーの名前
     REFUSED = %w[class equal? object_id instance_of? is_a? kind_of? nil? initialize hash eql? frozen? respond_to? send __send__ __id__ method raise block_given?].freeze
+    # each を定義し直したときのメソッド。Enumerable のものと違い、Struct の to_a・select・filter は each を呼ばない
+    OWN_EACH = { to_a: "def to_a = #{PREFIX}all", **%i[select filter].to_h { |m| [m, "def #{m}; #{PREFIX}out_of_model(\"#{m} without a block on a Struct\") unless block_given?; r = []; #{PREFIX}all.each { |v| r << v if yield v }; r; end"] } }.freeze
     KEYWORDS = {
       initialize: "def initialize(*v, **k); if __sr_keyed == true || __sr_keyed.nil? && v.empty? && !k.empty?; __sr_fill_keys(v, k); else; " \
                   "v += [k] unless k.empty?; raise ArgumentError, \"struct size differs\" if v.size > __sr_names.size; __sr_fill(v); end; end"
@@ -404,7 +406,8 @@ module SourceRewrite
     def source
       seen = names_written
       extra = IMPLICIT.dup
-      extra << :== if compared?
+      # Object の <=> は、中で == を呼ぶ
+      extra << :== if compared? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[sort sort! min max minmax <=>].include?(n.name) }
       extra += %i[== eql? hash] if keyed?
       extra += %i[deconstruct deconstruct_keys] if @nodes.any? { |n| n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) }
       # 名前を実行時に決める呼び出し
@@ -412,7 +415,10 @@ module SourceRewrite
       @keyed ||= @nodes.any? { |n| n.is_a?(Prism::KeywordHashNode) && @parent[@parent[n]].then { |c| (c.is_a?(Prism::CallNode) && %i[new []].include?(c.name) && !struct?(c.receiver) && !struct_new?(c)) || c.is_a?(Prism::SuperNode) } }
       own = @keyed ? KEYWORDS : {}
       # Enumerable の to_a は each を使う。Struct の to_a は使わない
-      own = own.merge(to_a: "def to_a = #{PREFIX}all", entries: nil).compact if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+      if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+        own = own.merge(OWN_EACH)
+        extra << :to_a
+      end
       own = own.merge(__sr_inspect: "def #{PREFIX}inspect = #{PREFIX}fields") unless cyclic?
       drop = []
       drop += %i[[] []=] unless defined_here?(:[]) || defined_here?(:[]=)
