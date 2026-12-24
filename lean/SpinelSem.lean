@@ -287,6 +287,7 @@ import SpinelSem.TmpWriteFreshProtocol
 import SpinelSem.TmpWriteProtocol
 import SpinelSem.TmpWriteReadProtocol
 import SpinelSem.TmpWriteShapeProtocol
+import SpinelSem.ToEnumLemmas
 import SpinelSem.UnicodeCaseLemmas
 import SpinelSem.UnicodeCaseOps
 import SpinelSem.UnicodeData
