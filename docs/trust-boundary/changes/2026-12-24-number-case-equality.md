@@ -2,6 +2,11 @@
 
 決定の記録は [docs/decisions/2026-12-24-number-case-equality.md](../../decisions/2026-12-24-number-case-equality.md)。
 
+## 補題と定理
+
+`lean/SpinelSem/NumCaseEqLemmas.lean`: `n === w` の結果は `n == w` の結果（`int_eqq_run`）。数どうしなら `n = m`（`int_eqq_int`）、
+相手がユーザーのクラスのオブジェクトなら、その `==` に n を渡した結果（`int_eqq_ref`）。
+
 ## 主張の変更
 
 なし。
