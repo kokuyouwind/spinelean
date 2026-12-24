@@ -339,6 +339,7 @@ tests/programs/reverse_each_next_spec.rb ReverseEachNextSpec
 tests/programs/reverse_each_spec.rb ReverseEachSpec
 tests/programs/run_ranges.rb RunRanges
 tests/programs/safe_nav.rb SafeNav
+tests/programs/sale_price.rb SalePrice
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak

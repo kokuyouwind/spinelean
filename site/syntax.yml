@@ -37,12 +37,12 @@ chapters:
       en: >-
         A local variable has the form [nt:local-name], an instance variable [nt:ivar-name], a global variable [nt:gvar-name],
         and a class, module or constant [nt:constant-name]. Method names may end in `?` or `!`; a setter method's name ends in `=`.
-        Names that Ruby predefines or asks values for implicitly (`to_s`, `each`, `hash`, `puts` and so on) cannot be used for
+        Names that Ruby predefines or asks values for implicitly (`to_s`, `to_ary`, `class` and so on) cannot be used for
         top-level methods, because defining them would change the behavior of built-in values.
       ja: >-
         ローカル変数は [nt:local-name]、インスタンス変数は [nt:ivar-name]、グローバル変数は [nt:gvar-name]、クラス・モジュール・定数は
         [nt:constant-name] の形です。メソッド名は `?`・`!` で終わってもよく、代入のメソッドの名前は `=` で終わります。
-        Ruby があらかじめ持つ名前や値に暗黙に問い合わせる名前（`to_s`・`each`・`hash`・`puts` など）は、組み込みの値の挙動を変えてしまうので
+        Ruby があらかじめ持つ名前や値に暗黙に問い合わせる名前（`to_s`・`to_ary`・`class` など）は、組み込みの値の挙動を変えてしまうので
         トップレベルのメソッドの名前にできません。
     notes:
     - en: Predefined global variables such as `$stdout` and `$0` are not read (`$~`, `$1`… and `$!` are, see [s:regexp] and [s:exceptions]).
@@ -201,10 +201,12 @@ chapters:
         可変長引数 `*r`、ブロックの引数 `&blk`（[s:blocks]）の順です。本体には `begin` と同じく `rescue`・`else`・`ensure` の節を書けます
         （[s:exceptions]）。代入のメソッド `x=` と `<=>` はクラスの中で定義できます。
     notes:
-    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Keywords passed to a method that takes none become a Hash passed as the last argument. Required parameters after optional ones or `*r`, and destructuring parameters `(a, b)`, become assignments at the start of the body. `def obj.m` is not read.
-      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。キーワード引数を受け取らないメソッドに渡すキーワードは、最後の引数の Hash になります。既定値や `*r` の後ろの必須の引数と、分解する引数 `(a, b)` は、本体の先頭の代入に直して読みます。`def obj.m` は読みません。
-    - en: A top-level method may not be named like a method of `Object`, `Kernel` or `main`, nor like a name Ruby asks values for implicitly.
-      ja: トップレベルのメソッドには、`Object`・`Kernel`・`main` のメソッドの名前と、Ruby が値に暗黙に問い合わせる名前をつけられません。
+    - en: Keyword parameters, `**opts`, and an anonymous `*` or `&` are rewritten to positional and named parameters before reading, when every call site can be determined from the source. Otherwise they are not read. Keywords passed to a method that takes none become a Hash passed as the last argument. Required parameters after optional ones or `*r`, and destructuring parameters `(a, b)`, become assignments at the start of the body. `def obj.m` is read when `obj` is a class, a module, or an object the program created with `new`.
+      ja: キーワード引数・`**opts`・名前のない `*` と `&` は、文面から呼び出し先が決まるときだけ、読む前に位置の引数や名前のある引数に書き換えます。決まらなければ読みません。キーワード引数を受け取らないメソッドに渡すキーワードは、最後の引数の Hash になります。既定値や `*r` の後ろの必須の引数と、分解する引数 `(a, b)` は、本体の先頭の代入に直して読みます。`def obj.m` は、`obj` がクラス・モジュールか、プログラムが `new` で作ったオブジェクトのときに読みます。
+    - en: "A `def` or `class` inside a conditional, a loop, an expression, or another method is rewritten before reading. Each definition gets a number, the statement stores its number in a global variable, and one method that always exists selects the body by that number. Calling the method before any definition has run raises the same error as in Ruby."
+      ja: "条件・繰り返し・式・ほかのメソッドの中の `def` と `class` は、読む前に書き換えます。定義に番号をつけ、その文は番号をグローバル変数に書く文にして、いつもあるメソッドが番号で本体を選びます。どの定義もまだ動いていないときの呼び出しは、Ruby と同じ例外になります。"
+    - en: A top-level method may not be named like a method of `Object`, `Kernel` or `main`, nor like a name Ruby asks values for implicitly. Kernel functions such as `puts` and `format`, and a few names such as `size` and `call`, are renamed before reading when no built-in behavior can change.
+      ja: トップレベルのメソッドには、`Object`・`Kernel`・`main` のメソッドの名前と、Ruby が値に暗黙に問い合わせる名前をつけられません。ただし、`puts`・`format` などの Kernel の関数と、`size`・`call` などのいくつかの名前は、組み込みの挙動が変わらないと言えるときに、読む前に別の名前に変えて読みます。
     prism: [DefNode, RequiredParameterNode, RestParameterNode]
     ast: [TopStmt.defn]
   - id: class-def
@@ -327,6 +329,9 @@ chapters:
       ja: >-
         `alias new old` は、同じ本体で前に書いた `def old` を `new` という名前で写します。Ruby と同じく、後で `old` を定義し直しても
         `new` は変わりません。
+    notes:
+    - en: An alias of an inherited method, of a method from an earlier opening of the class, or of an attribute reader is rewritten to a copy of the method. `alias $new $old` at the top level is rewritten so that both names use `$old`.
+      ja: 継承したメソッド・前に開いた本体のメソッド・`attr_reader` のメソッドの別名は、写しの定義に書き換えます。トップレベルの `alias $new $old` は、どちらの名前も `$old` と書いたものに直します。
     prism: [AliasMethodNode]
 
 - id: expressions

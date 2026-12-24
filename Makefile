@@ -36,6 +36,7 @@ check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
+check-diff: definition-check
 check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
@@ -473,6 +474,12 @@ namespace-check:
 .PHONY: core-class-check
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
+
+# 条件や式の中の定義し直し・途中の別名・組み込みと同じ名前のトップレベルの def の書き換え（harness/source_rewrite_dynamic_defs.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-dynamic-definitions.md）
+.PHONY: definition-check
+definition-check: $(LEAN_DEP)
+	$(CRUBY) harness/definition_check.rb --kind dynamic --count 120
+	$(CRUBY) harness/definition_check.rb --kind names --count 120
 
 # `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
 .PHONY: method-table-check

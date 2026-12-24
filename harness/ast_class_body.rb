@@ -463,7 +463,7 @@ module SpinelAst
 
       !(ATTRS.include?(n.name) || include_call?(n) || extend_call?(n) || bare_private?(n))
     when Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode,
-         Prism::InstanceVariableOperatorWriteNode, Prism::IfNode, Prism::UnlessNode, Prism::BeginNode, Prism::GlobalVariableWriteNode,
+         Prism::InstanceVariableOperatorWriteNode, Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::BeginNode, Prism::GlobalVariableWriteNode,
          Prism::GlobalVariableOperatorWriteNode then true
     else false
     end
