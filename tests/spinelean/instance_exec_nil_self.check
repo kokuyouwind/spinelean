@@ -1,0 +1,9 @@
+spinelean: tests/spinelean/instance_exec_nil_self.rb は spinelean で読めます
+  メソッド: __sr_instance_exec_0(s)
+  クラス: Maker
+  意味論（CRuby モード）: 意味論の対象外: NilClass#%oom:instance_exec on nil in a program with blocks in a class with 0 argument(s) is not in the semantics（8 行目の文を実行している途中）
+       8 | p nil.instance_exec(&k)
+  意味論（Spinel モード）: 意味論の対象外: NilClass#%oom:instance_exec on nil in a program with blocks in a class with 0 argument(s) is not in the semantics（8 行目の文を実行している途中）
+       8 | p nil.instance_exec(&k)
+spinelean: CRuby モードで挙動が定まらないので、bin/spinelean add で全体の出力の定理を作れません
+exit=1

@@ -207,8 +207,20 @@ module SourceRewrite
     def called_text(n, name, call)
       r = temp
       rest = call.arguments || call.block ? render((call.message_loc || call.call_operator_loc).end_offset, call.location.end_offset, [call.arguments, call.block].compact) : ""
-      own = n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name.to_sym && singleton_def?(d) }
-      "(#{r} = (#{text(n.receiver)}); #{own ? "true" : has_text(r, name)} || #{missing}; #{r}.#{name}#{rest})"
+      own = function_holders(name.to_sym).map { |k| "#{r} == #{k} || " }.join if n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class
+      "(#{r} = (#{text(n.receiver)}); #{own}#{has_text(r, name)} || #{missing}; #{r}.#{name}#{rest})"
+    end
+
+    # クラスの関数 f（継承したものを含む）を持つ、このファイルのクラスの名前
+    def function_holders(f)
+      ks = @nodes.grep(Prism::ClassNode).select { _1.constant_path.is_a?(Prism::ConstantReadNode) }
+      out = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == f && singleton_def?(d) }.filter_map { |d| enclosing(d, Prism::ClassNode)&.name }
+      loop do
+        more = ks.select { |k| k.superclass.is_a?(Prism::ConstantReadNode) && out.include?(k.superclass.name) }.map(&:name) - out
+        return out.uniq if more.empty?
+
+        out += more
+      end
     end
 
     def missing = "#{PREFIX}out_of_model(\"Object#method of a name that the object does not have\")"

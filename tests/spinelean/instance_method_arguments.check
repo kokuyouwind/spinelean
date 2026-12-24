@@ -1,0 +1,5 @@
+spinelean: tests/spinelean/instance_method_arguments.rb は spinelean の Ruby の外です（1 か所）
+  6 行目: constant method C.instance_method
+       6 | p C.instance_method(:f, :g).bind_call(C.new)
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
+exit=1
