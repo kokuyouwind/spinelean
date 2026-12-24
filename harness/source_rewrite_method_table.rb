@@ -15,6 +15,17 @@ module SourceRewrite
 
     private
 
+    # 可視性やクラスの並びを見せるものか、self を替えるもの（`@owner` のような変数の名前は別）
+    def shown?
+      code.match?(SHOWN) && @nodes.any? do |n|
+        name = case n
+               when Prism::CallNode, Prism::DefNode, Prism::ConstantReadNode then n.name
+               when Prism::SymbolNode, Prism::StringNode then n.unescaped
+               end
+        name && name.to_s.b.match?(/\A#{SHOWN}\z/n)
+      end
+    end
+
     def space?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
 
     def top?(n) = @parent[@parent[n]].is_a?(Prism::ProgramNode)
@@ -160,6 +171,8 @@ module SourceRewrite
 
     # 組み込みのクラスのうち、値の表示がクラスの名前でないもの
     SINGLE = { NilClass: "nil", TrueClass: "true", FalseClass: "false" }.freeze
+    # 組み込みのメソッドが、定義があるかを尋ねずに呼ぶ名前。取り消した後は、中で呼ばれても NoMethodError になる
+    ALWAYS = %i[== eql? hash to_s inspect <=>].freeze
     WIDE = %i[Object Kernel BasicObject Comparable Enumerable Module Class].freeze
 
     Removal = Struct.new(:stmt, :space, :singleton, :names, :undef)
@@ -207,7 +220,7 @@ module SourceRewrite
     end
 
     def member(r, m)
-      raise GiveUp unless m.match?(/\A[a-z_]\w*[?!=]?\z/) && (!UNWRITTEN.include?(m) || m == :each)
+      raise GiveUp unless r.undef && ALWAYS.include?(m) && !CORE_NAMES.include?(r.space.name) || m.match?(/\A[a-z_]\w*[?!=]?\z/) && (!UNWRITTEN.include?(m) || m == :each)
       raise GiveUp if hidden_after?(r) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && n.variable_call? && enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
 
       own = definitions(r, m)

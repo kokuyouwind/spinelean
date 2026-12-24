@@ -203,6 +203,11 @@ module SourceRewrite
              end
       # 引数を2か所に書くか、Hash を先に読むので、読むだけでないものは先に変数へ入れる
       bound = as.any? { |a| !a.is_a?(Prism::ForwardingArgumentsNode) && !(a.is_a?(Prism::KeywordHashNode) ? a.elements.all? { read_only?(_1.value) } : read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a)) }
+      if bound && c.receiver.is_a?(Prism::LocalVariableReadNode) && rebound?(c.receiver.name, c)
+        t = temp
+        pre << "#{t} = #{recv}"
+        recv = t
+      end
       name = nil
       if dynamic && !read_only?(as[0])
         name = temp
@@ -236,6 +241,14 @@ module SourceRewrite
       body = builtin_call(c, recv, front, hash, some)
       body = "(#{known} ? #{call(c, recv, boxed)} : #{body})" unless known == "false"
       pre.empty? ? body : "(#{pre.join("; ")}; #{body})"
+    end
+
+    # 引数を先に読む間に、変数 name が変わりうるか
+    def rebound?(name, c)
+      @nodes.any? do |x|
+        x.class.name.match?(/LocalVariable\w*(?:Write|Target)/) && x.name == name &&
+          (enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).then { |s| s && !s.is_a?(Prism::DefNode) } || descendants(c).any? { |d| d.equal?(x) })
+      end
     end
 
     # 受け手がこのファイルのクラスの値でないとき。呼び先が、キーワードを最後の引数の Hash として受け取るなら、そう書く
@@ -396,6 +409,7 @@ module SourceRewrite
       at = (d.rparen_loc || d.name_loc).end_offset
       head = @src.byteslice(d.location.start_offset, d.name_loc.end_offset - d.location.start_offset) + "(#{list.join(", ")})".b
       tail = render(at, d.location.end_offset, [d.body].compact)
+      return head + "; #{pre.join("; ")}; begin; ".b + tail + "; end".b if d.body.is_a?(Prism::BeginNode) && d.body.begin_keyword_loc.nil?
       return head + "; #{pre.join("; ")}; ".b + tail unless d.equal_loc
 
       head + " = (#{pre.join("; ")}; ".b + render(d.body.location.start_offset, d.location.end_offset, [d.body]) + ")".b

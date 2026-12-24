@@ -52,7 +52,7 @@ module SourceRewrite
     # 子クラスが each を定義し直したとき、その each を通して要素を並べるもの
     OWN_EACH = {
       to_a: "def to_a; raise(RangeError, \"cannot convert endless range to an array\") if @__sr_range.end.nil?; a = []; self.each { |v| a << v }; a; end",
-      entries: "def entries = self.to_a",
+      entries: "def entries; a = []; self.each { |v| a << v }; a; end",
       first: "def first(*n) = n.empty? ? @__sr_range.first : __sr_out_of_model(\"first(n) of a subclass of Range with its own each\")",
       last: "def last(*n) = n.empty? ? @__sr_range.last : self.to_a.last(*n)",
       sum: "def sum(x = 0, &b); return @__sr_range.sum(x) if b.nil? && @__sr_range.begin.is_a?(Integer) && @__sr_range.end.is_a?(Integer); self.each { |v| x += b.nil? ? v : b.call(v) }; x; end",
@@ -136,6 +136,8 @@ module SourceRewrite
     end
 
     def either(call, value)
+      raise GiveUp if call.safe_navigation?
+
       t = temp
       @edits[call] = lambda do
         a, b = yield(t)
@@ -149,7 +151,7 @@ module SourceRewrite
     def checked(n, kind)
       as = n.is_a?(Prism::CallNode) ? n.arguments&.arguments || [] : [n]
       as.each do |a|
-        next if constant?(a) || literal?(a)
+        next if fixed_value?(a) || literal?(a)
         raise GiveUp if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a)
         next if @marked.key?(a)
 
@@ -168,7 +170,7 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |n| pattern?(n) }
 
       @nodes.each do |n|
-        raise GiveUp if [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode].any? { n.is_a?(_1) } && n.arguments&.arguments&.any? { !constant?(_1) }
+        raise GiveUp if [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode].any? { n.is_a?(_1) } && n.arguments&.arguments&.any? { !fixed_value?(_1) }
         splatted(n) if n.is_a?(Prism::SplatNode) && n.expression
         # 本物の Range と同じキーになる
         checked(n.key, :Range) if real && n.is_a?(Prism::AssocNode) && !n.key.is_a?(Prism::SymbolNode) && @parent[n].is_a?(Prism::HashNode)
@@ -195,7 +197,7 @@ module SourceRewrite
       @edits[e] = -> { "#{fn}(#{was ? instance_exec(&was) : inner(e)})" }
     end
 
-    def plain_left?(r) = constant?(r)
+    def plain_left?(r) = fixed_value?(r)
 
     # `case x when r` の r が Range の子クラスの値かもしれないか（意味論は、クラスが定義する `===` を持たない）
     def pattern?(n)
@@ -203,14 +205,14 @@ module SourceRewrite
            elsif n.is_a?(Prism::CallNode) && PATTERNS.include?(n.name) then n.name == :=== ? [n.receiver] : n.arguments&.arguments || []
            else return n.is_a?(Prism::InNode)
            end
-      as.any? { |a| !(constant?(a) || a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::RangeNode) || a.is_a?(Prism::RegularExpressionNode)) }
+      as.any? { |a| !(fixed_value?(a) || a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::RangeNode) || a.is_a?(Prism::RegularExpressionNode)) }
     end
 
     # `1 + m` は `m.coerce(1)` を呼ぶ。意味論は coerce を呼ばないので、左が本物の数で右が子クラスの値なら止める
     def arithmetic(n)
       return unless (ARITHMETIC + BOUNDS).include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode)
 
-      as = (n.arguments&.arguments || []).reject { |a| constant?(a) }
+      as = (n.arguments&.arguments || []).reject { |a| fixed_value?(a) }
       return if as.empty? || (ARITHMETIC.include?(n.name) && n.arguments.arguments.size != 1)
       raise GiveUp if as.any?(Prism::SplatNode) || heredocs_in?(n) || n.safe_navigation?
 
@@ -230,7 +232,7 @@ module SourceRewrite
     # `Float(m)` と `Math.sqrt(m)` は `m.to_f` を使う
     def floats(n)
       (n.arguments&.arguments || []).each do |a|
-        next if constant?(a) || a.is_a?(Prism::KeywordHashNode)
+        next if fixed_value?(a) || a.is_a?(Prism::KeywordHashNode)
         raise GiveUp if a.is_a?(Prism::SplatNode) || heredocs_in?(a)
 
         @guards["float"] = "def #{PREFIX}as_float(v) = v.is_a?(#{base(:Numeric)}) ? #{PREFIX}float_of(v.to_f) : v; " \

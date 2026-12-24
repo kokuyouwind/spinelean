@@ -10,6 +10,8 @@ def __sr_pack_buffer(list, format, buffer)
   return __sr_pack(list, format) if buffer.nil?
   raise(TypeError, "buffer must be String, not #{buffer.class}") unless buffer.is_a?(String)
   buffer << ""
+  # CRuby は buffer に直に足すので、要素に buffer 自身があると、途中まで足したものを読む
+  __sr_out_of_model("pack of the buffer itself") if list.is_a?(Array) && list.any? { |x| x.equal?(buffer) }
   out = buffer.b
   kind = 2
   begin

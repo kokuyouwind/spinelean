@@ -3,6 +3,16 @@
 require_relative "source_rewrite_forms"
 
 module SourceRewrite
+  # 値 k が、クラス c か。`==` を定義したファイルでは、それを呼ばない形にする
+  module ClassTest
+    private
+
+    # トップレベルに名前だけで書いたクラスか。ほかは、名前だけではどこからでも読めるとは限らない
+    def top_class?(c) = c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode)
+
+    def same(k, c) = method_names.include?(:==) ? "#{c}.equal?(#{k})" : "#{k} == #{c}"
+  end
+
   # 値にしたクラスにブロックを渡す `k.new(…) { … }`（docs/decisions/2026-12-24-builtin-blocks.md）。
   #
   # InitPass と同じく、ファイルのクラスの initialize を `__sr_init` に変え、`k.new` を、k がどのクラスかで分ける。
@@ -10,6 +20,8 @@ module SourceRewrite
   #   k.new(1) { |x| x }
   #   → (t = k; t == A || t == B ? (o = t.new; o.__sr_init(1) { |x| x }; o) : t == Array ? Array.new(1) { |x| x } : … : 対象外)
   class DynamicNewPass < InitPass
+    include ClassTest
+
     # `new` にブロックを渡せる組み込みのクラスのうち、文面に出てくるもの
     BUILT = { Array: "Array.new", Hash: "Hash.new", Proc: "proc", String: "String.new" }.freeze
 
@@ -66,7 +78,17 @@ module SourceRewrite
     def known(names, n)
       own = own_class(n)
       names = names.select { |c| family_of(own).include?(c) } if own
-      return names if n.block.nil? && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+      # 自分が initialize を持つクラスなら、クラスを比べない
+      return names if own && @family.include?(own)
+      raise GiveUp unless names.all? { |c| top_class?(@classes[c][0]) }
+
+      if n.block.nil? && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+        # 後ろのクラスより先に、n が動かないときだけ
+        late = names.map { |c| @classes[c][0] }.select { |c| c.location.start_offset > n.location.start_offset }.max_by { |c| c.location.start_offset }
+        raise GiveUp unless late.nil? || defines_only?(late)
+
+        return names
+      end
 
       names.select { |c| @classes[c][0].location.start_offset < n.location.start_offset }
     end
@@ -108,23 +130,32 @@ module SourceRewrite
         made = n.block && breaks(n.block.body).any? ? broken_text(n, o, "#{k}.new") : "(#{o} = #{k}.new; #{o}.#{PREFIX}init#{args}#{" #{text(n.block)}" if n.block}; #{o})"
         return "(#{k} = (#{recv}); #{made})" if own
 
-        arms << "#{family.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{one_line(made)} : "
+        arms << "#{family.map { |c| same(k, c) }.join(" || ")} ? #{one_line(made)} : "
       end
       # 引数を取る組み込みのクラスの new は、クラスの名前を書いた形だけを意味論が読む
-      BUILT.each_key { |c| arms << "#{k} == #{c} ? #{c}.new#{args} : " if seen?(c) && c != :Proc } if n.block.nil? && n.arguments&.arguments&.size == 1 && !own_class(n)
+      BUILT.each_key { |c| arms << "#{same(k, c)} ? #{c}.new#{args} : " if seen?(c) && c != :Proc } if n.block.nil? && n.arguments&.arguments&.size == 1 && !own_class(n)
       return "(#{k} = (#{recv}); #{arms.join}#{k}.new#{args})" unless n.block
 
       breaks(n.block.body).each { |x| @edits.delete(x) }
       block = block_line(n.block)
 
-      BUILT.each { |c, make| arms << "#{k} == #{c} ? #{c == :Array && n.arguments.nil? ? "[]" : "#{make}#{args}#{" #{block}" unless c == :String}"} : " if seen?(c) && !own_class(n) && (c == :Array || c == :String || n.arguments.nil?) }
+      BUILT.each { |c, make| arms << "#{same(k, c)} ? #{c == :Array && n.arguments.nil? ? "[]" : "#{make}#{args}#{" #{block}" unless c == :String}"} : " if seen?(c) && !own_class(n) && (c == :Array || c == :String || n.arguments.nil?) }
       # initialize のないクラスは、ブロックを使わない
-      plain = known(@classes.keys, n) - @family
+      own = known(@classes.keys, n) - @family
       # Array と Hash を継承したクラスは、組み込みの initialize がブロックを使う
-      plain, builtin = plain.partition { |c| !%i[Array Hash].include?(root_of(c)) }
-      builtin.each { |c| arms << "#{k} == #{c} ? #{c}.new#{args} #{block} : " }
-      arms << "#{plain.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{k}.new#{args} : " unless plain.empty?
+      own.select { |c| %i[Array Hash].include?(root_of(c)) }.each { |c| arms << "#{same(k, c)} ? #{c}.new#{args} #{block} : " }
+      plain = own.select { |c| ignores_block?(c) }
+      arms << "#{plain.map { |c| same(k, c) }.join(" || ")} ? #{k}.new#{args} : " unless plain.empty?
       "(#{k} = (#{recv}); #{arms.join}#{PREFIX}out_of_model(\"new with a block on another class value\"))"
+    end
+
+    # `class A < Array` の new は、Array の initialize がブロックを使う
+    def ignores_block?(name, seen = [])
+      return false if seen.include?(name)
+
+      @classes[name].filter_map(&:superclass).all? do |up|
+        up.is_a?(Prism::ConstantReadNode) && (@classes.key?(up.name) ? ignores_block?(up.name, seen + [name]) : up.name == :Object || CORE_ERRORS.include?(up.name))
+      end
     end
 
     # ブロックの文面を1行にする（ブロックだけでは読めないので、呼び出しにしてから）
@@ -135,6 +166,8 @@ module SourceRewrite
 
   # 値にしたクラスの関数にブロックを渡す `k.f(…) { … }`。k がどのクラスかで、`C.f(…) { … }` に分ける
   class ClassValueCallPass < Pass
+    include ClassTest
+
     private
 
     def plan
@@ -148,6 +181,10 @@ module SourceRewrite
         next if n.receiver.nil? || n.safe_navigation? || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || heredocs_in?(n)
 
         owners = @classes.keys.select { |c| responds?(c, defs[n.name].map { |d| owner_class(d).name }) }
+        next unless owners.all? { |c| top_class?(@classes[c][0]) }
+
+        # 後ろに書いたクラスは、まだないことがあるので、対象外で止まる枝に任せる
+        owners = owners.select { |c| @classes[c][0].location.start_offset < n.location.start_offset }
         @edits[n] = -> { call_text(n, owners) } unless owners.empty? || owners.size > 6
       end
     end
@@ -165,7 +202,7 @@ module SourceRewrite
     def call_text(n, owners)
       k = temp
       call = one_line("#{n.name}#{"(#{text(n.arguments)})" if n.arguments} #{text(n.block)}")
-      "(#{k} = (#{text(n.receiver)}); #{owners.map { |c| "#{k} == #{c} ? #{c}.#{call} : " }.join}#{PREFIX}out_of_model(\"a class method with a block on another value\"))"
+      "(#{k} = (#{text(n.receiver)}); #{owners.map { |c| "#{same(k, c)} ? #{c}.#{call} : " }.join}#{PREFIX}out_of_model(\"a class method with a block on another value\"))"
     end
   end
 end

@@ -11,6 +11,7 @@
 require "optparse"
 require_relative "source_rewrite"
 require_relative "rewrite_output"
+require_relative "core_base_cases"
 
 opts = { seed: 7, count: 1200 }
 OptionParser.new do |o|
@@ -95,6 +96,23 @@ class CoreBaseProgram
   def result(use) = use.start_with?("puts ") || use.start_with?("p ") ? use : "r = (#{use})\n #{@rng.rand < 0.5 ? "p r" : "p [r]"}"
 end
 
+# 書き換える前と後の違い。同じか、後が対象外で止まるまで同じなら nil
+def difference(source, rewritten, before)
+  after, status = output(rewritten)
+  return if (status == 0 && before == after) || (status == 3 && before.start_with?(after))
+
+  "#{source}\n--- 書き換えた後\n#{rewritten}\n--- 前\n#{before}\n--- 後（終了ステータス #{status}）\n#{after}"
+end
+
+CORE_BASE_CASES.each_with_index do |source, i|
+  before, status = output(source)
+  abort "core-base-check: 決まったプログラム #{i} が CRuby で動きません\n#{source}\n#{before}" unless status == 0
+
+  rewritten = SourceRewrite.apply(source)
+  found = rewritten == source ? nil : difference(source, rewritten, before)
+  abort "#{found}\ncore-base-check: 決まったプログラム #{i} で違う出力になりました" if found
+end
+
 rng = Random.new(opts[:seed])
 changed = 0
 opts[:count].times do |i|
@@ -109,11 +127,9 @@ opts[:count].times do |i|
   next unless status == 0
 
   changed += 1
-  after, status = output(rewritten)
-  next if (status == 0 && before == after) || (status == 3 && before.start_with?(after))
-
-  puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後（終了ステータス #{status}）", after
+  found = difference(source, rewritten, before) or next
+  puts found
   abort "core-base-check: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"
 end
 abort "core-base-check: 比べられたものが少なすぎます（#{changed} 本）" if changed < opts[:count] / 10
-puts "core-base-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本は、対象外で止まるまで全部同じ"
+puts "core-base-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本は、対象外で止まるまで全部同じ（ほかに、決まった #{CORE_BASE_CASES.size} 本も同じ）"

@@ -543,6 +543,11 @@ module SourceRewrite
 
     # 足したメソッドを呼ぶ文面
     def invoke(m, r, args, block = nil)
+      if m.ivar
+        want = m.writer? ? 1 : 0
+        raise GiveUp if args.is_a?(String) ? !args.empty? : args.any? { _1.start_with?("*") }
+        return "(#{[*args, "raise(ArgumentError, \"wrong number of arguments (given #{args.size}, expected #{want})\")"].join("; ")})" if args.size != want
+      end
       return m.writer? ? "(#{IVARS}(#{r})[:#{m.ivar.to_s.chomp("=")}] = #{Array(args)[0]})" : "#{IVARS}(#{r})[:#{m.ivar}]" if m.ivar
       return native(r, m.original, args, block) if m.node.nil?
 
@@ -566,9 +571,15 @@ module SourceRewrite
       return "#{r}.#{name}(#{args})#{block}" if args.is_a?(String) && OPERATORS.include?(name)
       return "#{r}.#{name}#{"(#{Array(args).join(", ")})" unless args.empty?}#{block}" unless OPERATORS.include?(name)
 
+      raise GiveUp if args.is_a?(Array) && args.size != 1 && !%i[[] []=].include?(name)
+
       case name
       when :[] then "#{r}[#{args.join(", ")}]"
-      when :[]= then "(#{r}[#{args[0]}] = #{args[1]})"
+      when :[]=
+        # `alias put []=` には、`a.put(0, 2, x)` のように3つ渡せる
+        raise GiveUp if args.size < 2
+
+        "(#{r}[#{args[0...-1].join(", ")}] = #{args[-1]})"
       when :== then @groups.key?(:==) ? "#{PREFIX}core_equal(#{r}, #{args[0]})" : "(#{r} == #{args[0]})"
       when :<=> then @groups.key?(:<=>) ? "#{PREFIX}core_compare(#{r}, #{args[0]})" : "(#{r} <=> #{args[0]})"
       else "(#{r} #{name} #{args[0]})"
@@ -1095,6 +1106,16 @@ module SourceRewrite
       "#{PREFIX}class"
     end
 
+    # String を変えるメソッドと、凍結や同一性を見るもの
+    CHANGES_TEXT = /\b(?:replace|concat|insert|prepend|clear|force_encoding|setbyte|append_as_bytes|frozen\?|FrozenError|equal\?|object_id|__id__|instance_variable_set|compare_by_identity|attr_writer|attr_accessor|unicode_normalize!|encode!|\w+!(?=[\s(;.]|$))|[\w)\]"'] ?<< ?/n
+
+    # キーにした後で元の値を変えるか、凍結や同一性を見るか。Ruby は、継承したクラスの値をキーにするとき、写しも凍結もしない
+    def key_watched?
+      code.match?(CHANGES_TEXT) || @nodes.grep(Prism::DefNode).any? do |d|
+        d.name != :initialize && descendants(d).any? { |x| x.class.name.match?(/InstanceVariable\w*WriteNode|InstanceVariableTargetNode/) }
+      end
+    end
+
     def sub_helpers
       order = sub_order
       base = ->(k) { BASES.find { |b| @subs[k] <= Object.const_get(b) } }
@@ -1107,7 +1128,7 @@ module SourceRewrite
       out << "def #{PREFIX}array(a) = a.is_a?(Array) ? a + [] : Array.new(a)" if @arrays
       if @string_keys&.any?
         # `[]=` を自分で定義したクラスがあれば、キーは写さずにそのメソッドへ渡る
-        out << "def #{PREFIX}key(v) = #{order.select { |k| @subs[k] <= String }.map { |k| "#{PREFIX}is_#{k}(v) && !v.frozen? ? #{@groups.key?(:[]=) ? "#{PREFIX}out_of_model(\"a subclass of String as a key of a Hash\")" : "#{tagged_copy(k, "v + \"\"").sub("ivars_to(r,", "ivars_to(v,")}.freeze"} : " }.join}v"
+        out << "def #{PREFIX}key(v) = #{order.select { |k| @subs[k] <= String }.map { |k| "#{PREFIX}is_#{k}(v) && !v.frozen? ? #{@groups.key?(:[]=) || key_watched? ? "#{PREFIX}out_of_model(\"a subclass of String as a key of a Hash\")" : "#{tagged_copy(k, "v + \"\"").sub("ivars_to(r,", "ivars_to(v,")}.freeze"} : " }.join}v"
       end
       @plain.each_key do |name|
         kind, copy = COPIES[name]

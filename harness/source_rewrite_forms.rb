@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_hidden_class"
+
 module SourceRewrite
   # `a[i], b.x = e1, e2`・`(a, b), c = e`・`A, B = 1, 2` のように、左辺に変数でないものがある多重代入と、値を使う多重代入。
   #
@@ -20,7 +22,7 @@ module SourceRewrite
       @nodes.grep(Prism::MultiWriteNode).each do |n|
         ts = targets(n)
         next unless ts.all? { |t| target?(t) } && !heredocs_in?(n)
-        next if ts.all? { |t| t.is_a?(Prism::LocalVariableTargetNode) || t.is_a?(Prism::InstanceVariableTargetNode) } && n.rest.nil? && (!used?(n) || pairs?(n))
+        next if ts.all? { |t| t.is_a?(Prism::LocalVariableTargetNode) || (t.is_a?(Prism::InstanceVariableTargetNode) && !in_body?(n)) } && n.rest.nil? && (!used?(n) || pairs?(n))
         # 値の to_ary を呼ぶのは、値を分けるところだけ
         next if own_to_ary && !(bare?(n) && ts.none?(Prism::MultiTargetNode))
 
@@ -46,6 +48,9 @@ module SourceRewrite
     end
 
     def statement?(n) = @parent[n].is_a?(Prism::StatementsNode) && [Prism::ProgramNode, Prism::ClassNode, Prism::ModuleNode].any? { |k| @parent[@parent[n]].is_a?(k) }
+
+    # クラスの本体の文か（harness/ast.rb は、クラス自身のインスタンス変数への多重代入を読まない）
+    def in_body?(n) = @parent[n].is_a?(Prism::StatementsNode) && [Prism::ClassNode, Prism::ModuleNode].any? { |k| @parent[@parent[n]].is_a?(k) }
 
     # 括弧なしで文を並べて書けるところにある、値を使わない文か（`… if c` のように後ろに続くものがない）
     def plain_statement?(n)
@@ -287,8 +292,13 @@ module SourceRewrite
     # キーの hash・eql? を、このファイルが定義している（呼ばれる回数が変わる）
     def hashed? = @named.include?(:hash) || @named.include?(:eql?)
 
+    TRANSFORMS = %i[transform_keys! transform_values!].freeze
+
+    # 足している Hash を、回しながら作り直しうるか。取っておいた `walk = h.transform_keys!` の each からも動く
+    def transformed?(b) = @nodes.any? { |x| x.is_a?(Prism::CallNode) && TRANSFORMS.include?(x.name) && (x.block.nil? || descendants(b).any? { |d| d.equal?(x) }) }
+
     # ブロックが、渡るキーの同一性を見たり、足している Hash からキーを消したりしないか
-    def merge_block?(n) = !(code.match?(MERGE_UNSAFE) && (key_used?(n.block) || code.match?(/\bFiber\b/n))) && !key_changed?(n) && !n.block.slice.b.match?(MERGE_CHANGES)
+    def merge_block?(n) = !(code.match?(MERGE_UNSAFE) && (key_used?(n.block) || code.match?(/\bFiber\b/n))) && !key_changed?(n) && !n.block.slice.b.match?(MERGE_CHANGES) && !transformed?(n.block)
 
     # ブロックが、1つ目の引数（キー）を読むか
     def key_used?(b)
@@ -325,7 +335,7 @@ module SourceRewrite
 
     def simple_block?(b)
       descendants(b).all? do |x|
-        x.is_a?(Prism::CallNode) ? x.receiver && x.block.nil? && SIMPLE.include?(x.name) && !@named.include?(x.name) : [Prism::BlockNode, Prism::BlockParametersNode, Prism::ParametersNode, Prism::RequiredParameterNode, Prism::StatementsNode, Prism::ArgumentsNode, Prism::IntegerNode, Prism::StringNode].any? { |k| x.is_a?(k) } || (x.is_a?(Prism::LocalVariableReadNode) && x.depth.zero?)
+        x.is_a?(Prism::CallNode) ? x.receiver && x.block.nil? && SIMPLE.include?(x.name) && !@named.include?(x.name) && descendants(x).none?(Prism::StringNode) : [Prism::BlockNode, Prism::BlockParametersNode, Prism::ParametersNode, Prism::RequiredParameterNode, Prism::StatementsNode, Prism::ArgumentsNode, Prism::IntegerNode, Prism::StringNode].any? { |k| x.is_a?(k) } || (x.is_a?(Prism::LocalVariableReadNode) && x.depth.zero?)
       end
     end
 
@@ -403,55 +413,130 @@ module SourceRewrite
   #   `o = Object.new` と `def o.f(…)` → `class Object__sr_1; end; o = Object__sr_1.new` と `class Object__sr_1; def f(…); …; end`
   #   main の `def self.f(…)`          → `def f(…)`
   class SingletonPass < Pass
+    include HiddenClass
+
     # クラスの名前や、メソッドのありかを見せるもの
-    SHOWN = /\b(?:singleton_class|singleton_methods|define_singleton_method|singleton_method|extend|clone|dup|instance_eval|instance_exec|class_eval|ancestors|instance_methods|methods|public_methods|source_location|method_missing|respond_to_missing\?|instance_of\?|prepend|undef_method|remove_method|undef|Marshal|super_method|Ractor|ObjectSpace)(?!\w)|class\s*<<\s*(?!self\b)/n
-    NAMED = /\.class\b|\brescue\b|\binspect\b|\bto_s\b|\bmessage\b|===|\bsuperclass\b/n
+    SHOWN = /\b(?:singleton_class|singleton_methods|define_singleton_method|singleton_method|clone|dup|instance_eval|instance_exec|class_eval|ancestors|instance_methods|methods|public_methods|source_location|method_missing|respond_to_missing\?|instance_of\?|prepend|remove_method|Marshal|super_method|Ractor|ObjectSpace)(?!\w)|class\s*<<(?!\s*(?:self\b|[A-Z]))/n
 
     private
 
     def plan
       defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.receiver && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
-      return if defs.empty? || code.match?(SHOWN)
+      @nodes.grep(Prism::SingletonClassNode).each { |n| singleton_class(n) }
+      return if defs.empty?
 
-      defs.group_by { |d| d.receiver.is_a?(Prism::SelfNode) ? :self : d.receiver.respond_to?(:name) ? d.receiver.name : nil }.each do |name, ds|
+      # `def C.f` は、クラスを開いて書く `def self.f` と同じ。ほかの形は、別のクラスやトップレベルの def にするので、その違いが見えないときだけ
+      shown = code.match?(SHOWN) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && !n.receiver.nil? && !n.receiver.is_a?(Prism::ConstantReadNode) }
+      groups = defs.group_by { |d| d.receiver.is_a?(Prism::SelfNode) ? :self : d.receiver.respond_to?(:name) ? d.receiver.name : nil }
+      left = groups.reject do |name, ds|
         case ds[0].receiver
         when Prism::ConstantReadNode then class_defs(name, ds)
-        when Prism::LocalVariableReadNode then object_defs(name, ds)
-        when Prism::SelfNode then main_defs(ds)
+        when Prism::SelfNode then main_defs(ds) unless shown
         end
       end
+      objects(left) unless shown || code.match?(/\bsuperclass\b|\bsubclasses\b/n)
+    end
+
+    # `def o.f`。書き換えられなければ、ここで足した書き換えだけを取り消す
+    def objects(groups)
+      kept = @edits.dup
+      hidden = {}
+      # 自作の to_s がないクラス
+      @bare = []
+      @heads = Hash.new { |h, k| h[k] = [] }.compare_by_identity
+      groups.each { |name, ds| object_defs(name, ds, hidden) if ds[0].receiver.is_a?(Prism::ConstantReadNode) || ds[0].receiver.is_a?(Prism::LocalVariableReadNode) }
+      return if hidden.empty?
+
+      hide_classes(hidden, @bare)
+      @heads.each do |home, heads|
+        before = @edits[home] || -> { inner(home) }
+        @edits[home] = -> { first, after = heads.partition { |x| x.start_with?("class Object") }; [*first, instance_exec(&before), *after].join("; ".b) }
+      end
+    rescue GiveUp
+      @edits.replace(kept)
     end
 
     def inside(d) = render(d.name_loc.start_offset, d.location.end_offset, d.compact_child_nodes - [d.receiver])
 
-    def class_defs(name, ds)
-      cs = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
-      return if cs.empty? || CORE_NAMES.include?(name) || cs.map(&:class).uniq.size != 1 || cs.any? { |c| !@parent[@parent[c]].is_a?(Prism::ProgramNode) || c.location.start_offset > ds[0].location.start_offset }
+    # トップレベルの `class << C; …; end` は `class C; class << self; …; end; end`
+    def singleton_class(n)
+      return unless @parent[@parent[n]].is_a?(Prism::ProgramNode) && n.expression.is_a?(Prism::ConstantReadNode) && (cs = opened(n.expression.name, n)) && same_constants?(cs, [n])
 
-      # クラスの中の定数は、`def C.f` の本体からは見えない
+      word = cs[0].is_a?(Prism::ModuleNode) ? "module" : "class"
+      @edits[n] = -> { "#{word} #{n.expression.name}; class << self".b + render(n.expression.location.end_offset, n.location.end_offset, n.compact_child_nodes - [n.expression]) + "; end".b }
+    end
+
+    # トップレベルで、文 at より前から開いている、このファイルのクラス（かモジュール）name の本体。決まらなければ nil
+    def opened(name, at)
+      cs = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
+      return if cs.empty? || CORE_NAMES.include?(name) || cs.map(&:class).uniq.size != 1 || cs[0].location.start_offset > at.location.start_offset || cs.any? { |c| !@parent[@parent[c]].is_a?(Prism::ProgramNode) }
+
+      cs
+    end
+
+    # クラス cs の中の定数は、`def C.f` の本体からは見えない。クラス変数の持ち主も違う
+    def same_constants?(cs, ds)
       inner = cs.flat_map { |c| descendants(c) }.filter_map { |n| n.name if n.is_a?(Prism::ConstantWriteNode) || ((n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && !cs.include?(n)) }
-      return if ds.any? { |d| descendants(d).any? { |n| (n.is_a?(Prism::ConstantReadNode) && inner.include?(n.name)) || n.class.name.include?("ClassVariable") } }
+      ds.none? { |d| descendants(d).any? { |n| (n.is_a?(Prism::ConstantReadNode) && inner.include?(n.name)) || n.class.name.include?("ClassVariable") } }
+    end
+
+    def class_defs(name, ds)
+      cs = opened(name, ds[0])
+      return unless cs && same_constants?(cs, ds)
 
       word = cs[0].is_a?(Prism::ModuleNode) ? "module" : "class"
       ds.each { |d| @edits[d] = -> { "#{word} #{name}; def self.".b + inside(d) + "; end".b } }
     end
 
-    def object_defs(name, ds)
-      writes = @nodes.select { |n| n.respond_to?(:name) && n.name == name && n.class.name.match?(/LocalVariable(?!Read)/) }
+    # `o = K.new(…)`・`O = Object.new` の後の `def o.f`。値を、K を継承したクラスのものにする。hidden に、そのクラスと K の名前を足す
+    def object_defs(name, ds, hidden)
+      writes = @nodes.select { |n| n.respond_to?(:name) && n.name == name && n.class.name.match?(/(?:LocalVariable|::Constant(?!Path)\w*)(?!Read)(?<!Read)(?:\w*Write|Target|Parameter)/) }
       w = writes[0]
-      return unless writes.size == 1 && w.is_a?(Prism::LocalVariableWriteNode) && @parent[@parent[w]].is_a?(Prism::ProgramNode) && object_new?(w.value) && !code.match?(NAMED)
+      return unless writes.size == 1 && (w.is_a?(Prism::LocalVariableWriteNode) || w.is_a?(Prism::ConstantWriteNode)) && @parent[@parent[w]].is_a?(Prism::ProgramNode)
+      return if ds.any? { |d| d.location.start_offset < w.location.start_offset } || w.is_a?(Prism::ConstantWriteNode) && CORE_NAMES.include?(name)
+      return unless object_new?(w.value) || own_new?(w.value) && home_first?(opened(w.value.receiver.name, w)[0])
 
-      c = "Object#{temp}"
-      @edits[w] = -> { "class #{c}; attr_writer :#{PREFIX}w; end; #{name} = #{c}.new" }
+      up = w.value.receiver.name
+      c = "#{up}#{temp}"
+      hidden[c] = up
+      @bare << c unless ds.any? { _1.name == :to_s } || up != :Object && opened(up, w).any? { |k| k.body.is_a?(Prism::StatementsNode) && k.body.body.any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == :to_s } }
+      head = up == :Object ? "class #{c}; attr_writer :#{PREFIX}w; end" : "class #{c} < #{up}; end"
+      # `x.class` の書き換えがクラスの名前を書くので、K のすぐ後（Object なら先頭）で作る
+      home = up == :Object ? @root.statements.body[0] : opened(up, w)[0]
+      @heads[home] << head
+      @edits[w] = -> { "#{name} = #{c}".b + render(w.value.receiver.location.end_offset, w.value.location.end_offset, w.value.compact_child_nodes - [w.value.receiver]) }
       ds.each { |d| @edits[d] = -> { "class #{c}; def ".b + inside(d) + "; end".b } }
+    end
+
+    # 足すクラスの名前は、`x.class` などの書き換えが書く。クラスを作る前に、そこが動かないか
+    def home_first?(home)
+      at = home.location.start_offset
+      early = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.location.start_offset < at }
+      loose = early.reject { |n| enclosing(n, Prism::DefNode) }
+      # 定義のほかに何も呼ばなければ、def の中身は動かない
+      early = loose if loose.all? { |n| DEFINING.include?(n.name) || %i[undef_method remove_method].include?(n.name) || n.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[n.name] == n.receiver.name }
+      early.none? { |n| %i[class to_s].include?(n.name) }
     end
 
     def object_new?(v) = v.is_a?(Prism::CallNode) && v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == :Object && v.arguments.nil? && v.block.nil?
 
+    # このファイルのふつうのクラスの `K.new(…)`。作るものは、K を継承した空のクラスの値にしても変わらない
+    def own_new?(v)
+      return false unless v.is_a?(Prism::CallNode) && v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && plain_class?(v.receiver.name, v)
+
+      @nodes.none? { |n| n.is_a?(Prism::DefNode) && %i[new allocate inherited].include?(n.name) }
+    end
+
+    # 上のクラスもこのファイルのクラスか
+    def plain_class?(name, at)
+      cs = opened(name, at)
+      cs && cs[0].is_a?(Prism::ClassNode) && cs.filter_map(&:superclass).all? { |up| up.is_a?(Prism::ConstantReadNode) && up.name != name && plain_class?(up.name, cs[0]) }
+    end
+
     # main のメソッドを、受け手なしか self. でだけ、クラスの外から呼ぶとき
     def main_defs(ds)
       ds.group_by(&:name).each do |name, same|
-        next if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == name && !same.include?(n) } || BUILTIN[name] || !name.match?(/\A[a-z_]\w*[?!]?\z/)
+        next if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == name && !same.include?(n) } || Object.method_defined?(name) || Object.private_method_defined?(name) || !name.match?(/\A[a-z_]\w*[?!]?\z/)
         next if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == name.to_s }
 
         calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == name }
@@ -509,10 +594,18 @@ module SourceRewrite
 
     # ブロックの `break v` は、`C.new` の値を v にする
     def broken_text(n, t, made = "#{n.receiver.name}.new")
+      # ensure の中の next などは、break を取り消す
+      raise GiveUp if breaks(n.block.body).any? { |x| ensured?(x, n.block) }
+
       b = temp
       breaks(n.block.body).each { |x| @edits[x] = -> { "(#{b} = [#{break_value(x)}]; break)" } }
       args = n.arguments ? "(#{text(n.arguments)})" : ""
       "(#{b} = nil; #{t} = #{made}; #{t}.#{PREFIX}init#{args} #{text(n.block)}; #{b}.nil? ? #{t} : #{b}[0])"
+    end
+
+    def ensured?(x, block)
+      x = @parent[x] until x.equal?(block) || (x.is_a?(Prism::BeginNode) && x.ensure_clause)
+      !x.equal?(block)
     end
 
     def break_value(x)
@@ -564,7 +657,7 @@ module SourceRewrite
     def breaks(n)
       return [] if n.nil?
       return [n] if n.is_a?(Prism::BreakNode) || n.is_a?(Prism::RedoNode)
-      return [] if [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::WhileNode, Prism::UntilNode].any? { |k| n.is_a?(k) }
+      return [] if [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode].any? { |k| n.is_a?(k) }
 
       n.compact_child_nodes.flat_map { |x| breaks(x) }
     end

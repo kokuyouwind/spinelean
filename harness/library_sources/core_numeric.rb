@@ -22,12 +22,13 @@ class Numeric__sr_base
   def ceil(*n) = self.to_f.ceil(*n)
   def round(*n) = self.to_f.round(*n)
   def truncate(*n) = self.to_f.truncate(*n)
-  def div(other)
+  def div(other) = __sr_quotient(other)
+  def __sr_quotient(other)
     raise(ZeroDivisionError, "divided by 0") if other == 0
     (self / other).floor
   end
   def %(other) = self - other * self.div(other)
   def modulo(other) = self - other * self.div(other)
-  def divmod(other) = [self.div(other), self % other]
+  def divmod(other) = [__sr_quotient(other), self - other * self.div(other)]
   def fdiv(other) = self.to_f / (other.is_a?(Numeric__sr_base) ? __sr_out_of_model("coerce of a subclass of Numeric") : other)
 end

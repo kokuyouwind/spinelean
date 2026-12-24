@@ -48,7 +48,7 @@ class PackCase
       format, values = pack
       if @rng.rand < 0.25
         buffer = pick(['+"ab"', '+""', '+"\\xFF".b', '"ab".b', '"ab".freeze', "nil", "5", '+"é"'])
-        return "b = #{buffer}; begin; r = #{values}.pack(#{format}, buffer: b); p r.b, r.equal?(b), b.encoding == Encoding::BINARY; rescue ArgumentError, TypeError, RangeError, FrozenError => err; puts err.class, err.message; p b; end"
+        return "b = #{buffer}; begin; r = #{values}.pack(#{format}, buffer: b); p r.b, r.equal?(b), (b.nil? ? r : b).encoding == Encoding::BINARY; rescue ArgumentError, TypeError, RangeError, FrozenError => err; puts err.class, err.message; p b; end"
       end
       "begin; r = #{values}.pack(#{format}); p r.b; rescue ArgumentError, TypeError, RangeError => err; puts err.class, err.message; end"
     else

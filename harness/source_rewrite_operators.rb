@@ -442,6 +442,8 @@ module SourceRewrite
           helper(:include, 1)
           plain_arguments(n)
           raise GiveUp unless n.arguments&.arguments&.size == 1
+          # `__sr_include` は include? を呼ぶ。include? か member? の一方だけを定義したクラスでは、答えが違いうる
+          raise GiveUp if n.name == :member? && @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[include? member?].include?(d.name) && !@parent[@parent[d]].then { |c| c.is_a?(Prism::ClassNode) && c.name.end_with?("#{PREFIX}base") } }
 
           @edits[n] = -> { "#{PREFIX}include(#{[text(n.receiver), list(n)].join(", ")})" }
         elsif @owners.key?(n.name) && n.name != :to_s && !literal?(n.receiver)
