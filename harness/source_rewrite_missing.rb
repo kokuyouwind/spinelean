@@ -87,6 +87,8 @@ module SourceRewrite
       found = {}
       own.each do |d|
         c = @parent[@parent[d]]
+        # `private def method_missing`
+        c = @parent[@parent[c]] if c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[private protected].include?(c.name)
         single = d.receiver.is_a?(Prism::SelfNode)
         if c.is_a?(Prism::SingletonClassNode) && c.expression.is_a?(Prism::SelfNode)
           single = true
@@ -439,15 +441,36 @@ module SourceRewrite
     def write(o)
       ms = stubs(o)
       if o.missing
-        defs = ms.map { |m| stub(o, m).b }.join("; ".b)
-        @edits[o.missing] = -> { defs + blank(o.missing) }
+        place(o.missing, ms.map { |m| stub(o, m).b }.join("; ".b))
       end
       return unless o.answer
 
       # 上のクラスの respond_to_missing? に尋ねるもの
       asked = @owners.select { |x| x.singleton == o.singleton && x.answer && (x.equal?(o) || family(o).include?(x.name) || family(x).include?(o.name)) }.flat_map { @asked[_1] || [] }.uniq
       answers = asked.map { |m| answer(o, m).b }.join("; ".b)
-      @edits[o.answer] = -> { answers + blank(o.answer) }
+      place(o.answer, answers)
+    end
+
+    # 書き換える def の d のところに、足す def を置く。`private` の後ろの d は、足す def まで private にしないように、本体の先頭に置く
+    def place(d, defs)
+      up = @parent[d]
+      mark = @parent[up] if up.is_a?(Prism::ArgumentsNode)
+      raise GiveUp if mark && arguments(mark).size > 1
+      return @edits[d] = -> { defs + blank(d) } if mark.nil? && !hidden_after?(d)
+
+      @edits[mark || d] = -> { blank(mark || d) }
+      return if defs.empty?
+
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
+      head = c.is_a?(Prism::SingletonClassNode) ? c.expression : c.is_a?(Prism::ClassNode) && c.superclass || c.constant_path
+      (@heads ||= Hash.new { |h, k| h[k] = [] }.compare_by_identity)[head] << defs
+      @edits[head] = -> { "#{inner(head)}; ".b + @heads[head].join("; ".b) }
+    end
+
+    # d の前に、名前を書かない `private`・`protected` があって、`public` で戻していないか
+    def hidden_after?(d)
+      last = @parent[d].body.take_while { !_1.equal?(d) }.reverse.find { |s| s.is_a?(Prism::CallNode) && s.receiver.nil? && s.arguments.nil? && %i[private protected public module_function].include?(s.name) }
+      last && last.name != :public
     end
 
     def line(d)

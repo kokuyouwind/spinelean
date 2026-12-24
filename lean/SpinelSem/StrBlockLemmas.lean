@@ -121,7 +121,7 @@ theorem blockStrsO_strs (ts : List String) (st : St) : blockStrsO (ts.map .str) 
   | nil => rfl
   | cons t ts ih =>
     simp only [List.map_cons, blockStrsO, interpO, List.any_cons, List.any_nil, Value.isObj, Bool.or_false,
-      Bool.false_eq_true, ite_false, bindO_ok, ih]
+      Bool.false_eq_true, ite_false, isByteRef, bindO_ok, ih]
     simp [interpStr, Value.toS]
 
 /-- 部分の間にみな同じ `r` を入れてつなぐのは、`r` を区切りにしてつなぐのと同じ。 -/

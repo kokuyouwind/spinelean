@@ -81,10 +81,9 @@ module SourceRewrite
 
     # `x.class` の値を、`.name` と `==` のほかに使うか（`p x.class` は `K(keyword_init: true)` を出す）。rescue で受けた例外のクラスはよい
     def class_shown?
-      caught = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.is_a?(Prism::LocalVariableTargetNode) }
       @nodes.any? do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :class
-        next if n.receiver.is_a?(Prism::LocalVariableReadNode) && caught.include?(n.receiver.name)
+        next if only_rescued?(n.receiver)
 
         up = @parent[n]
         !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && %i[name == !=].include?(up.name))
