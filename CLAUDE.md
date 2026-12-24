@@ -32,7 +32,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 .
 ├── CLAUDE.md
 ├── CONTRIBUTING.md          # 人向けの貢献の手引き（英語。日本語は CONTRIBUTING.ja.md）
-├── .github/                 # CI（workflows/check.yml: Lean のビルドと速い検査、tests/programs の差分テスト（main とフォークからの PR で動く）。workflows/local-ci.yml: PR に make local-ci の記録があるか。workflows/pages.yml: GitHub Pages。workflows/release-build.yml: タグの push で Release にビルド済みの意味論を置き、そろったら gem を RubyGems に公開する）と issue・PR のテンプレート
+├── .github/                 # CI（workflows/check.yml: Lean のビルドと速い検査、tests/programs の差分テスト（main とフォークからの PR で動く）。workflows/local-ci.yml: PR に make local-ci の記録があるか（なければステータス local-ci が保留になり、マージできない）。workflows/pages.yml: GitHub Pages。workflows/release-build.yml: タグの push で Release にビルド済みの意味論を置き、そろったら gem を RubyGems に公開する）と issue・PR のテンプレート
 ├── Makefile                 # make check = すべての検査
 ├── lean/                    # Lake パッケージ（Mathlib には依存しない）
 │   ├── lean-toolchain       # 固定したバージョン。勝手に上げない
@@ -113,6 +113,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 │                            #   意味論の読み物の規則は semantics.{en,ja}.html.erb、文法は syntax.yml（BNF・説明・例。ast.rb が読む Prism のノードと構成子を必ずどこかの節に書く）、
 │                            #   構成子ごとの評価規則は semantics.yml に手で書く（Lean の定義や ast.rb を変えたら合わせる。docs/decisions/2026-12-17-pages-reference.md）
 ├── tests/programs/          # 手書きのテストプログラム（Spinel のテスト由来のものは出典を明記）
+├── tests/thread_order/       # 結果が切り替わる順によりうる Thread のプログラム。harness/thread_check.rb が、どれも最後まで動かない（読めないか対象外）ことを確かめる
 ├── tests/feature_probes/     # 文法要素の試し書き（Spinel の README の対応機能を項目に切った features.tsv。harness/feature_coverage.rb が読む）
 ├── tests/spinelean_survey/      # ふつうに書いた Ruby（harness/spinelean_survey.rb で spinelean の Ruby に通るかを調べる。rewritten/ は書き換えた版。段階33）
 ├── docs/roadmap.md           # （英語版は roadmap.en.md）今後の計画（目的は Spinel の文法要素の網羅。ライン L0〜L3 と、ラインを越えたら証明する実証の題材）
@@ -154,7 +155,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ## 完了の定義
 
 - `make check` が通ること。最後のコミットのあとに `make local-ci` で流す（通ると記録のコミットを足す。push すると PR の `local-ci` が通り、
-  CI の `check` を待たずにマージできる）。PR の説明に結果の要約行を貼る。docs/decisions/2026-12-23-local-ci.md
+  CI の `check` を待たずにマージできる）。PR の説明に結果の要約行を貼る。docs/decisions/2026-12-23-local-ci.md・2026-12-24-local-ci-pending.md
 - 対応するクラス・メソッド・文法を変えたら、PR の前に `make coverage-features` で docs/coverage/features.md を作り直す
 - 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
 - 段階や変更ごとの記録は `docs/trust-boundary/changes/<決定の記録と同じ名前>.md` に1ファイルで書く

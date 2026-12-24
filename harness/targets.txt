@@ -379,6 +379,8 @@ tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
 tests/programs/text_key.rb TextKey
+tests/programs/thread_gather.rb ThreadGather
+tests/programs/thread_relay.rb ThreadRelay
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc
