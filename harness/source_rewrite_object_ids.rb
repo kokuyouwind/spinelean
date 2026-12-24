@@ -95,8 +95,8 @@ module SourceRewrite
       asks
       numbers
       prepend_definitions do
-        "class #{CLASS}; def initialize(x); @x = x; end; def #{PREFIX}x = @x; def hash = 0; def eql?(o) = self == o; " \
-          "def inspect = #{PREFIX}out_of_model(\"an object_id shown as a String\"); def ==(o); return @x.equal?(o.#{PREFIX}x) if o.is_a?(#{CLASS}); return false if !o.is_a?(Integer) || o % 8 != 0; #{PREFIX}out_of_model(\"an object_id compared with an Integer\"); end; end; " \
+        "class #{CLASS}; def initialize(x); @#{PREFIX}x = x; end; attr_reader :#{PREFIX}x; def hash = 0; def ==(o) = eql?(o); " \
+          "def inspect = #{PREFIX}out_of_model(\"an object_id shown as a String\"); def eql?(o); return @#{PREFIX}x.equal?(o.#{PREFIX}x) if o.is_a?(#{CLASS}); return false if !o.is_a?(Integer) || o % 8 != 0; #{PREFIX}out_of_model(\"an object_id compared with an Integer\"); end; end; " \
           "def #{PREFIX}object_id(x); return #{nil.object_id} if x.nil?; return #{true.object_id} if x.is_a?(TrueClass); return #{false.object_id} if x.is_a?(FalseClass); " \
           "return x * 2 + 1 if x.is_a?(Integer) && x < 4611686018427387904 && x >= -4611686018427387904; #{CLASS}.new(x); end; " \
           "def #{PREFIX}plain(x); #{PREFIX}out_of_model(\"an object_id used as a number\") if x.is_a?(#{CLASS}); x; end; " \
