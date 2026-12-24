@@ -77,6 +77,7 @@ check-diff: str-misc-check
 check-diff: str-query-check
 check-diff: string-encoding-check
 check-diff: stringio-check
+check-diff: thread-check
 check-diff: time-check
 check-diff: unicode-norm-check
 check-diff: unpack-check
@@ -96,21 +97,27 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: case-eq-check
 check-multi: core-class-check
 check-multi: enum-block-value-check
 check-multi: exc-cause-check
+check-multi: fiber-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: last-match-check
 check-multi: method-table-check
 check-multi: namespace-check
 check-multi: own-new-check
+check-multi: pack-check
 check-multi: proc-check
+check-multi: reflection-check
 check-multi: rewrite-mix-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
 check-multi: splat-check
+check-multi: stream-check
 check-multi: super-check
 check-multi: sym-block-check
 check-multi: utf8-check
@@ -319,10 +326,25 @@ instance-exec-check: $(LEAN_DEP)
 	$(CRUBY) harness/instance_exec_check.rb --seed 1 --count 200
 	$(CRUBY) harness/instance_exec_check.rb --seed 2 --count 200 --cruby-only
 
+# `$~` を書くメソッドを、その後の `$~`・`$1` と一緒に使う形のランダムな差分テスト（docs/decisions/2026-12-24-last-match.md）
+.PHONY: last-match-check
+last-match-check: $(LEAN_DEP)
+	$(CRUBY) harness/last_match_check.rb --seed 1 --count 150
+
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check
 block-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/block_value_check.rb --seed 1 --count 240
+
+# `Fiber.new { … Fiber.yield … }` の書き換えのランダムな差分テスト（docs/decisions/2026-12-24-fiber.md）
+.PHONY: fiber-check
+fiber-check: $(LEAN_DEP)
+	$(CRUBY) harness/fiber_check.rb --seed 1 --count 240
+
+# Thread の書き換えの条件（どの順に切り替わっても結果が同じ）のランダムな検査。切り替わりを乱数で差し込んで何度も動かす（docs/decisions/2026-12-24-thread.md）
+.PHONY: thread-check
+thread-check: $(LEAN_DEP)
+	$(CRUBY) harness/thread_check.rb --seed 1 --count 90 --runs 4
 
 # 名前が実行時に決まる `send` のランダムな差分テスト（docs/decisions/2026-12-24-runtime-send.md）
 .PHONY: runtime-send-check
@@ -372,12 +394,16 @@ argv-check: $(LEAN_DEP)
 	$(CRUBY) harness/argv_check.rb --seed 1 --count 60
 
 # 本体のある例外クラス・to_ary を定義したクラス・組み込みの == の定義し直しのランダムな差分テスト（固定シードの軽い版。
-# docs/decisions/2026-12-24-implicit-conversions.md）
+# docs/decisions/2026-12-24-implicit-conversions.md。coerce・<=>・to_proc・モジュールの inspect は 2026-12-24-implicit-conversions-2.md）
 .PHONY: implicit-method-check
 implicit-method-check: $(LEAN_DEP)
 	$(CRUBY) harness/implicit_method_check.rb --kind errors --seed 1 --count 120
 	$(CRUBY) harness/implicit_method_check.rb --kind to_ary --seed 1 --count 120
 	$(CRUBY) harness/implicit_method_check.rb --kind equal --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind coerce --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind compare --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind to_proc --seed 1 --count 120
+	$(CRUBY) harness/implicit_method_check.rb --kind inspect --seed 1 --count 120
 
 # ランダムな標準入力と環境変数を渡して起動したときの差分テスト（固定シードの軽い版。docs/decisions/2026-12-23-stdin-env.md）
 .PHONY: input-check
@@ -493,10 +519,29 @@ own-new-check:
 super-check:
 	$(CRUBY) harness/super_check.rb
 
+# 自作の `===`・Array#pack と unpack・名前を実行時に決める書き方と Hash の既定値を使うプログラムの、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-24-array-pack.md）
+.PHONY: case-eq-check
+case-eq-check: $(LEAN_DEP)
+	$(CRUBY) harness/case_eq_check.rb
+
+.PHONY: pack-check
+pack-check: $(LEAN_DEP)
+	$(CRUBY) harness/pack_check.rb
+
+.PHONY: reflection-check
+reflection-check: $(LEAN_DEP)
+	$(CRUBY) harness/reflection_check.rb
+
 # 引数の `*xs` の書き換え（harness/source_rewrite_splat.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: splat-check
 splat-check:
 	$(CRUBY) harness/splat_check.rb
+
+# 標準出力・標準エラー出力を値として使う形と、`$stdout` を差し替える形のランダムな差分テスト（docs/decisions/2026-12-24-standard-streams.md）
+.PHONY: stream-check
+stream-check: $(LEAN_DEP)
+	$(CRUBY) harness/stream_check.rb --seed 1 --count 160
 
 # 組み込みのメソッドの呼び出し・多重代入・case などの書き換え（harness/source_rewrite_forms.rb・source_rewrite_dispatch.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: helper-check

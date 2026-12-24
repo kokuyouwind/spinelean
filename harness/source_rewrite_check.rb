@@ -49,6 +49,23 @@ end
 
 # 標準入力と ENV の書き換え（harness/source_rewrite_input.rb）が読む、起動したときの入力。意味論では harness/ast.rb が定数に置く
 INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
+# 自作の `===` を `__sr_case_eq` に変えても、`case … in` は元の文面のままで、harness/ast_pattern.rb が呼び分ける。CRuby でも動くように `===` を戻す
+PATTERN_PRELUDE = <<~RUBY
+  class Module
+    def method_added(m) = (alias_method(:===, m) if m == :__sr_case_eq)
+    def singleton_method_added(m) = (singleton_class.alias_method(:===, m) if m == :__sr_case_eq)
+  end
+RUBY
+# 代わりの Thread（harness/source_rewrite_threads.rb）は、本物を開き直すと new が本物のスレッドを作ろうとするので、本物を先に外す。
+# 文字列にするところは、意味論と同じように対象外で止める。例外の表示に手を加えるライブラリは本物の Thread を使うので、読み込まない
+THREAD_PRELUDE = <<~RUBY
+  Object.send(:remove_const, :Thread)
+  class Thread
+    def to_s = __sr_out_of_model("Thread#to_s")
+  end
+RUBY
+# 代わりの IO（harness/source_rewrite_streams.rb）も、本物を先に外す
+STREAM_PRELUDE = "Object.send(:remove_const, :IO)\n"
 # 意味論の対象外の印を通ったら、rescue されないように、そこで終える
 MARK = "source-rewrite-check: out of model"
 
@@ -59,16 +76,29 @@ if files.empty?
   files = dirs.flat_map { Dir[File.join(_1, "*.rb")].sort }
 end
 
-def run(dir, path, src)
+PATTERNS = [Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode].freeze
+
+def preludes(dir, src)
+  code = src.b
+  return [] unless code.include?(SourceRewrite::PREFIX)
+
+  thread = code.include?("class Thread; def __sr_library") ? ["--disable=did_you_mean,error_highlight,syntax_suggest", "-r", File.join(dir, "thread_prelude.rb")] : []
+  stream = code.include?("class IO; def __sr_library") ? ["-r", File.join(dir, "stream_prelude.rb")] : []
+  ["-r", INPUT_PRELUDE, *thread, *stream, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
+end
+
+def run(dir, path, src, streams)
   # 例外のメッセージの中のパスが前後で変わらないように、同じ名前のファイルに置く
   sub = Dir.mktmpdir(nil, dir)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
   input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, "-W0", *(["-r", INPUT_PRELUDE] if src.b.include?(SourceRewrite::PREFIX)), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, streams ? "-W1" : "-W0", *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
   return nil if [124, 137].include?(st.exitstatus)
 
-  [out, st.exitstatus || st.termsig, err.lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
+  # 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
+  lines = streams ? err.lines.grep(/\A[^ ]*:\d+:in '.*\([\w:]+\)$|\A#{MARK}/) : err.lines
+  [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
 end
 
 # 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地を出し、そこまでは同じか
@@ -90,20 +120,24 @@ def check(dir, f, skip)
   return [false, false, false, nil] if new == src
   return [true, false, false, nil] if skip
 
-  a = run(dir, f, src)
-  b = run(dir, f, new)
+  streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library")
+  a = run(dir, f, src, streams)
+  b = run(dir, f, new, streams)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
   return [true, true, false, nil] if a && a == b
   return [true, true, true, nil] if a && b && outside?(a, b)
-  return [true, true, true, nil] if a.nil? || a != run(dir, f, src)
+  return [true, true, true, nil] if a.nil? || a != run(dir, f, src, streams)
 
   al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
   i = (0...[al.size, bl.size].max).find { al[_1] != bl[_1] }
-  [true, true, false, "違う: #{f}\n  例外: #{b && b[2]}  前: #{al[i].inspect}\n  後: #{bl[i].inspect}"]
+  [true, true, false, "違う: #{f}\n  例外: #{b && b[2].inspect}  前: #{al[i].inspect}\n  後: #{bl[i].inspect}"]
 end
 
 results = Dir.mktmpdir("source-rewrite") do |dir|
+  File.write(File.join(dir, "pattern_prelude.rb"), PATTERN_PRELUDE)
+  File.write(File.join(dir, "thread_prelude.rb"), THREAD_PRELUDE)
+  File.write(File.join(dir, "stream_prelude.rb"), STREAM_PRELUDE)
   pipes = Array.new(opts[:jobs]) do |i|
     r, w = IO.pipe
     fork do

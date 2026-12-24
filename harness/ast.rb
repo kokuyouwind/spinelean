@@ -492,6 +492,9 @@ module SpinelAst
 
   # 書き換えが `require` の代わりに入れたクラス（harness/library_sources/ の、`__sr_library` を持つもの）か
   def library_class?(node)
+    # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
+    return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+
     @rewritten && node.body.is_a?(Prism::StatementsNode) && node.body.body.any? { |s| s.is_a?(Prism::DefNode) && s.name == :__sr_library }
   end
 
@@ -764,6 +767,7 @@ module SpinelAst
     @retry_ok = false
     @retry_hits = 0
     # `$~` を読むトップレベル（docs/decisions/2026-12-13-regexp.md）
+    @re_values = RegexpValues.new(root)
     @re_scope = stmts.any? { re_reads?(_1) }
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     @top_lines = []
@@ -972,12 +976,28 @@ module SpinelAst
     { t: "var", name: "$~" }
   end
 
+  # 引数が Regexp のときだけ `$~` を書くもの。1つ目の引数（start_with? はどの引数も）が Regexp ではないリテラルなら読む（docs/decisions/2026-12-24-last-match.md）
+  RE_SETTERS_BY_ARG = %w[split index rindex slice slice! partition rpartition start_with? byteindex byterindex].freeze
+
   # `$~` を読むスコープでは、`$~` を書くほかの組み込みのメソッドの名前の呼び出しを読まない
   def re_setter_check(node)
     return unless @re_scope && node.receiver
+    args = node.arguments&.arguments || []
+    return re_index_check(node, args) if %i[[] []=].include?(node.name)
+    return if RE_SETTERS_BY_ARG.include?(node.name.to_s) && (node.name == :start_with? ? args : args.first(1)).all? { |a| RegexpValues::LITERALS.any? { a.is_a?(_1) } }
+    return if node.name == :=== && !@re_values.maybe?(node.receiver)
+    # ブロックのない grep は `$~` を書かない
+    return if %i[grep grep_v].include?(node.name) && node.block.nil?
     return unless RE_SETTERS.include?(node.name.to_s) || (RE_SETTERS_WITH_ARG.include?(node.name.to_s) && node.arguments)
 
     raise Unsupported, "#{node.name} in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
+  end
+
+  # `s[re]`・`s[re] = v`・`s[re] += v` は `$~` を書く。添字が Regexp かもしれなければ読まない（書き換えは source_rewrite_last_match.rb）
+  def re_index_check(node, args)
+    return unless @re_scope && args.any? && @re_values.maybe?(args.first.is_a?(Prism::SplatNode) ? args.first.expression : args.first)
+
+    raise Unsupported, "an index that may be a Regexp in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
   end
 
   # `$~` を読むスコープの、ブロックのない `s.sub(p, t)`・`gsub`・`sub!`・`gsub!`・`s.scan(p)`（docs/decisions/2026-12-13-regexp-lookaround.md）。
@@ -2051,7 +2071,7 @@ module SpinelAst
           # 本体で動く文を入れた関数の呼び出し（harness/source_rewrite_bodies.rb）。定数の代入と同じく、書いた順に動かす
           next consts << { t: "expr", e: { t: "call", name: "#{name}.#{n.name}", args: [] } } if body_run?(n, defined_funcs)
           raise Unsupported, "only def and constant assignments in a module body (#{loc(n)})" unless n.is_a?(Prism::DefNode)
-          mname = member_def_name(n, setter: n.receiver.nil?)
+          mname = member_def_name(n, also: n.receiver ? [] : ["<=>"], setter: n.receiver.nil?)
           raise Unsupported, "&block parameter in a module (#{loc(n)})" if n.parameters&.block
           if n.receiver
             # モジュールの関数 `def self.f`。本体の中でレシーバなしに呼ぶ名前は、モジュールの関数を先に探す
@@ -2982,8 +3002,8 @@ module SpinelAst
     when Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
          Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
       var_op_write(node)
-    when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then call_op_write(node)
-    when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then index_logic_write(node)
+    when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode then re_index_check(node, node.is_a?(Prism::IndexOperatorWriteNode) ? node.arguments&.arguments || [] : []) || call_op_write(node)
+    when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then re_index_check(node, node.arguments&.arguments || []) || index_logic_write(node)
     when Prism::CaseNode then case_node(node)
     when Prism::CaseMatchNode then case_match_node(node)
     when Prism::MatchRequiredNode then match_required_node(node)
@@ -3785,7 +3805,11 @@ module SpinelAst
       b = block(node.block)
       return { t: "call_block", name: fn, args: call_args(node), params: b[:params], locals: b[:locals], body: b[:body] }
     end
-    raise Unsupported, "block on a constant (#{loc(node)})" if class_receiver?(node.receiver)
+    if class_receiver?(node.receiver)
+      raise Unsupported, "Thread whose result may depend on the order of switches (#{loc(node)})" if node.receiver.name == :Thread
+
+      raise Unsupported, "block on a constant (#{loc(node)})"
+    end
     return loop_call(node) if loop_call?(node)
     return catch_call(node) if catch_call?(node)
     return chunk_enum_call(node) if chunk_enum?(node)

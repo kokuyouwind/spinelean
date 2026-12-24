@@ -70,6 +70,7 @@ tests/programs/block_tools.rb BlockTools
 tests/programs/byte_rebuild.rb ByteRebuild
 tests/programs/byte_truncate.rb ByteTruncate
 tests/programs/calendar.rb Calendar
+tests/programs/case_bands.rb CaseBands
 tests/programs/chunk_each.rb ChunkEach
 tests/programs/chunk_err_more.rb ChunkErrMore
 tests/programs/chunk_key_index.rb ChunkKeyIndex
@@ -153,7 +154,9 @@ tests/programs/ewi_wi_cons_carry.rb EwiWiConsCarry
 tests/programs/ewo_two_apply.rb EwoTwoApply
 tests/programs/ewo_uniq_select.rb EwoUniqSelect
 tests/programs/exception_cause_message.rb ExceptionCauseMessage
+tests/programs/fee_total.rb FeeTotal
 tests/programs/fib.rb Fib output-by-spec
+tests/programs/fiber_interleave.rb FiberInterleave
 tests/programs/final_round.rb FinalRound
 tests/programs/fizzbuzz.rb FizzBuzz
 tests/programs/float_arrays.rb FloatArrays
@@ -272,6 +275,7 @@ tests/programs/int_times.rb IntTimes
 tests/programs/ip4_addr.rb Ip4Addr
 tests/programs/ip6_addr.rb Ip6Addr
 tests/programs/keyword_price.rb KeywordPrice output-by-spec
+tests/programs/last_match_writers.rb LastMatchWriters
 tests/programs/level_names.rb LevelNames
 tests/programs/light_fib.rb LightFib
 tests/programs/linked_list.rb LinkedList
@@ -293,6 +297,7 @@ tests/programs/nil_cell.rb NilCell
 tests/programs/object_introspect.rb ObjectIntrospect
 tests/programs/observable.rb Observable heartbeats=400000
 tests/programs/open_class.rb OpenClass
+tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/paren_seq_value.rb ParenSeqValue
@@ -378,6 +383,8 @@ tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
 tests/programs/text_key.rb TextKey
+tests/programs/thread_gather.rb ThreadGather
+tests/programs/thread_relay.rb ThreadRelay
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc

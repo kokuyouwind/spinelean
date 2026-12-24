@@ -25,9 +25,10 @@ Result = Struct.new(:stdout, :status, :exc, keyword_init: true) do
   def show = "exit=#{status} exc=#{exc.inspect} stdout=#{stdout.inspect}"
 end
 
+# プログラムが自分で標準エラー出力に書いた行を飛ばして、捕まえなかった例外の行を探す
 def exception_class(stderr)
-  line = stderr.lines.first.to_s
-  line[/\(([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1]
+  stderr.each_line { |line| line[/\(([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1].then { |c| return c if c } }
+  nil
 end
 
 # オブジェクトのアドレス（`Object#inspect`・`Object#to_s` の `#<C:0x00007f…>`）は実行ごとに変わるので、16桁を意味論が出す

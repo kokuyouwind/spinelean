@@ -26,7 +26,7 @@ module SourceRewrite
     # `==` を書き換えられないとき、`!=` を自分で持つクラスは `==` の否定にならない
     LEFT = %i[!= =~ === !].freeze
     # 呼ぶメソッドの名前・あるメソッドの一覧・呼び出しの並びを見せるもの
-    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|coerce|Module\.new|Class\.new)(?!\w)/n
+    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|def\s+coerce|Module\.new|Class\.new)(?!\w)/n
     # 組み込みのメソッドのうち、中で演算子を呼ぶもの（算術は合計と範囲の歩幅、`<`・`>` は比べた結果の符号）
     INSIDE = { %i[+ - * / %] => %i[sum step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
     # 引数か要素を `==` で比べる組み込みのメソッド
@@ -45,7 +45,7 @@ module SourceRewrite
     end
 
     def plan_operators(defs)
-      raise GiveUp if code.match?(REFLECTION)
+      raise GiveUp if code.match?(REFLECTION) || code.match?(/:coerce\b/n)
 
       # 読み込んだライブラリや、別名をつけた組み込みのクラスの中の呼び出しは見えない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
@@ -93,15 +93,28 @@ module SourceRewrite
     # 例外の message は to_s を呼ぶ。Struct・Data の to_s は番地を出さないので、書き換えない場所があると違う出力になる
     def check_to_s
       # 文字列か配列への変換が先に試される。書き出しを自分で定義していると、渡る値が変わる
-      raise GiveUp if code.match?(/\b(?:to_ary|to_str)\b|\$(?:stdout|stderr|,|;)|\bdef (?:self\.)?(?:write|print|puts|join)\b|\b(?:sys|p)?write(?:_nonblock)?\b/n)
+      # StreamPass が書き出しを関数にした後なら、書き出す値はその関数が文字列にする
+      raise GiveUp if code.match?(/\b(?:to_ary|to_str)\b|\$[,;]|\bdef (?:self\.)?join\b/n)
+      raise GiveUp if !streams? && code.match?(/\$(?:stdout|stderr)|\bdef (?:self\.)?(?:write|print|puts)\b|\b(?:sys|p)?write(?:_nonblock)?\b/n)
       @owners[:to_s].each do |o|
         raise GiveUp if ancestors_of(o).any? { |c| CORE_ERRORS.include?(c) }
 
         generated = o.is_a?(Prism::ConstantWriteNode) || (o.is_a?(Prism::ClassNode) && o.superclass.is_a?(Prism::CallNode)) || o.is_a?(Prism::ModuleNode)
-        raise GiveUp if generated && code.match?(/\b(?:format|sprintf|printf|String\(|StringIO|raise|warn|write|\$stdout|\$stderr|STDOUT|inject|reduce)|%/n)
+        raise GiveUp if generated && !streams? && code.match?(/\b(?:warn|write|\$stdout|\$stderr|STDOUT)/n)
+        raise GiveUp if generated && own_code.match?(/\b(?:format|sprintf|printf|String\(|StringIO|raise|inject|reduce)|%/n)
       end
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :to_s && n.safe_navigation? }
     end
+
+    # StreamPass が置いた定義（書き出す値を自分で文字列にする）を除いた文面
+    def own_code
+      @own_code ||= @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && stream_library?(n) }
+                          .each_with_object(code.dup) { |n, out| out[n.location.start_offset, n.location.length] = " " * n.location.length }
+    end
+
+    def streams? = code.include?("class IO; def #{PREFIX}library")
+
+    def stream_library?(c) = c.constant_path.slice.start_with?("Port__sr") || (c.constant_path.slice == "IO" && c.slice.include?("def __sr_library"))
 
     # このファイルのクラスの親をたどった名前
     def ancestors_of(stmt)
@@ -128,7 +141,7 @@ module SourceRewrite
       raise GiveUp unless @parent[@parent[stmt]].is_a?(Prism::ProgramNode)
 
       name = c.is_a?(Prism::BlockNode) ? stmt.name : (c.constant_path.is_a?(Prism::ConstantReadNode) ? c.constant_path.name : raise(GiveUp))
-      raise GiveUp if CORE_NAMES.include?(name) || private_before?(d)
+      raise GiveUp if (CORE_NAMES.include?(name) && !(c.is_a?(Prism::ClassNode) && stream_library?(c))) || private_before?(d)
       raise GiveUp if c.is_a?(Prism::ClassNode) && c.superclass && !own_superclass?(c.superclass)
       raise GiveUp if c.is_a?(Prism::ModuleNode) && mixed_into_core?(name)
       # 本体の中で動く式は、関数がこのクラスを見る前に動く
@@ -260,10 +273,12 @@ module SourceRewrite
       # Hash どうしの `<=` などは値を `==` で比べる
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[< <= > >=].include?(n.name) && !literal?(n.receiver) && !literal?(n.arguments.arguments[0]) } && hashes?
 
+      # `==` を持つクラスがどれも `<=>` も持てば、`==` を呼ぶ Object#<=> は動かない
+      own_compare = @nodes.grep(Prism::DefNode).reject { |d| d.name == :<=> && descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }.group_by(&:name).values_at(:==, :<=>).map { |ds| (ds || []).select { |d| d.receiver.nil? }.map { |d| @parent[@parent[d]] } }.then { |eq, cmp| (eq - cmp).empty? }
       @nodes.each do |n|
         case n
         when Prism::CallNode
-          next if library?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
+          next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && own_compare) || (n.name == :=== && fixed_pattern?(n.receiver))
 
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode

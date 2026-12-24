@@ -1,7 +1,12 @@
 # Checks that the pull request's last commit carries a record of a passing `make check` for exactly these files
 # (`make local-ci`, docs/decisions/2026-12-23-local-ci.md). It runs no check itself, so it ends in seconds.
-# The ruleset of main requires this job. GitHub counts a skipped job as passed, so a pull request from a fork
-# is not blocked here: check.yml runs on it, and a maintainer decides.
+#
+# The ruleset of main requires `local-ci`. This workflow reports it as a commit status: success with a record,
+# pending without one. A pending status blocks the merge like a failure does, but the run does not fail, so a
+# push of unfinished work sends no failure notification (docs/decisions/2026-12-24-local-ci-pending.md).
+#
+# Keep the job's name different from `local-ci` where the status is used. A commit without the status is also
+# blocked, so a run that breaks before it reports never lets a pull request through.
 name: local-ci
 
 on:
@@ -11,14 +16,47 @@ permissions:
   contents: read
 
 jobs:
-  local-ci:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+  record:
+    # The token of a pull request from a fork cannot write a status. There the job itself is `local-ci` and passes:
+    # check.yml runs on it, and a maintainer decides.
+    name: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'record' || 'local-ci' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write  # also raises the read-only default token of Dependabot's pull requests
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}  # not the merge commit: the record is on the head commit
+          ref: ${{ env.HEAD_SHA }}  # not the merge commit: the record is on the head commit
           persist-credentials: false
 
-      - run: ruby harness/local_ci.rb verify
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        id: verify
+        run: |
+          if out=$(ruby harness/local_ci.rb verify 2>&1); then
+            state=success
+          elif [[ $out == *"記録がない"* ]]; then
+            state=pending
+          else
+            echo "$out"  # the check itself broke: fail, and leave the commit without a status
+            exit 1
+          fi
+          echo "$out"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ steps.verify.outputs.state }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$STATE" in
+            success) description="The last commit records a passing make check" ;;
+            pending) description="Waiting for a commit made by make local-ci" ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent \
+            -f context=local-ci -f state="$STATE" -f description="$description" -f target_url="$RUN_URL"
