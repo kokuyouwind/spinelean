@@ -139,8 +139,13 @@ module SourceRewrite
     # クラスの関数か、extend するかもしれないモジュールのメソッドか
     def class_function?(d) = !d.receiver.nil? || !enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).then { |c| c.nil? || c.is_a?(Prism::ClassNode) }
 
+    # 並べられなかった所の、名前がリテラルのものは、そのままにする（フックの中の class_eval など、後の段か読む側が扱う）
     def namer_text(n)
-      return "#{PREFIX}out_of_model(\"#{n.name}\")" if place(n).nil?
+      if place(n).nil?
+        return inner(n) if n.arguments.arguments.all? { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+
+        return "#{PREFIX}out_of_model(\"#{n.name}\")"
+      end
 
       names = n.arguments.arguments.flat_map do |a|
         vs = a.is_a?(Prism::SplatNode) && a.expression ? elements(a.expression, []) : [static(a)]
