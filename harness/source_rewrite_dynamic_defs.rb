@@ -83,7 +83,18 @@ module SourceRewrite
 
       b = c.block
       b.parameters.nil? && b.locals.empty? && c.arguments.nil? && !c.safe_navigation? && b.body.is_a?(Prism::StatementsNode) && b.body.body.all? { |s| s.is_a?(Prism::DefNode) || constant?(s) && !s.is_a?(Prism::SelfNode) } &&
-        b.body.body.any?(Prism::DefNode) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name }
+        b.body.body.any?(Prism::DefNode) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name } && same_scope?(b, c.receiver.name)
+    end
+
+    # ブロックの中の定数とクラス変数は、クラスでなく書いた場所からたどる。クラスの中に書いても同じものを指すときだけ
+    def same_scope?(b, k)
+      inner = descendants(b)
+      return false if inner.any? { |x| x.class.name.include?("::ClassVariable") }
+
+      names = inner.grep(Prism::ConstantReadNode).map(&:name)
+      return false if CORE_NAMES.include?(k) && names.any? { |x| Object.const_get(k).const_defined?(x, false) }
+
+      @nodes.none? { |x| (x.is_a?(Prism::ConstantWriteNode) || SPACES.include?(x.class)) && names.include?(x.name) && enclosing(x, *SPACES) }
     end
 
     def own_name(c) = c.constant_path.is_a?(Prism::ConstantReadNode) ? c.name : raise(GiveUp)
