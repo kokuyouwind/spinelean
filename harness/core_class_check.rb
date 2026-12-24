@@ -175,6 +175,9 @@ end
 rng = Random.new(opts[:seed])
 changed = 0
 cut = 0
+# 継承したクラスの形ごとに、書き換えた文面に出た本数。0 本の形は検査できていない
+FORMS = { "initialize" => /def __sr_K\d+_initialize/, "@x" => /__sr_ivars\(__sr_self\)/, "def self.make" => /def __sr_K\d+_c_make/ }.freeze
+forms = FORMS.transform_values { 0 }
 opts[:count].times do |i|
   source = CoreClassProgram.new(rng).source
   rewritten = SourceRewrite.apply(source)
@@ -184,6 +187,7 @@ opts[:count].times do |i|
   next unless status == 0
 
   changed += 1
+  FORMS.each { |k, re| forms[k] += 1 if rewritten.match?(re) }
   after, status = output(rewritten)
   cut += 1 if status == 3
   next if status == 3 ? before.start_with?(after) : status == 0 && before == after
@@ -192,4 +196,6 @@ opts[:count].times do |i|
   abort "core-class-check: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"
 end
 abort "core-class-check: 比べられたものがありません" if changed.zero?
-puts "core-class-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本（途中で対象外になった #{cut} 本を含む）は全部同じ"
+missing = forms.select { |_, n| n.zero? }.keys
+abort "core-class-check: 1本も書き換えられなかった形があります: #{missing.join("、")}" if missing.any? && opts[:count] >= 1000
+puts "core-class-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本（途中で対象外になった #{cut} 本を含む）は全部同じ（#{forms.map { |k, n| "#{k} #{n}" }.join("、")}）"

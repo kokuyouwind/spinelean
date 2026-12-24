@@ -191,7 +191,7 @@ module SourceRewrite
       name, = key
       raise GiveUp if @subs.any? { |k, c| k != name && c < @subs[name] }
 
-      inside = descendants(d).drop(1)
+      inside = descendants(d) - [d, d.receiver]
       raise GiveUp if inside.any? { |x| x.is_a?(Prism::DefNode) || x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) || x.class.name.match?(/InstanceVariable|ClassVariable|AliasMethod|UndefNode|SingletonClass/) }
 
       inside.each do |x|
