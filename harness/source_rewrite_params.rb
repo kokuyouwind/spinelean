@@ -89,12 +89,18 @@ module SourceRewrite
       case b
       when nil then !c.is_a?(Prism::SuperNode) || chosen.any? { |g| g.defs.any? { |d, _| d.equal?(enclosing(c, Prism::DefNode)) } }
       when Prism::BlockNode then !jumps?(b.body, Prism::BreakNode, Prism::RedoNode)
-      else !b.expression.nil? && (!unknown_block?(c) || checkable?(c, pos.size > n || !kh.nil?))
+      else !b.expression.nil? && !rebinds_block?(c) && (!unknown_block?(c) || checkable?(c, pos.size > n || !kh.nil?))
       end
     end
 
     # 値を調べる関数を通せるか。Proc は引数の列の途中に入るので、後ろの引数より先に評価されてよいときだけ
-    def checkable?(c, followed) = !followed && !c.block.expression.is_a?(Prism::SymbolNode) && !helpers_redefined? && !code.match?(/\b(?:to_proc|method_missing|BasicObject)\b/n)
+    def checkable?(c, followed) = !followed && !c.block.expression.is_a?(Prism::SymbolNode) && !helpers_redefined? && !code.match?(/\b(?:to_proc|method_missing|BasicObject)\b/n) && (method_names & %i[class is_a? nil?]).empty?
+
+    # `C.f(b = proc { … }, &b)` のように、引数が、ブロックに渡す変数を書き換えるか
+    def rebinds_block?(c)
+      names = descendants(c.block.expression).grep(Prism::LocalVariableReadNode).map(&:name)
+      !names.empty? && !c.arguments.nil? && descendants(c.arguments).any? { |x| x.class.name.match?(/LocalVariable\w*(?:Write|Target)/) && names.include?(x.name) }
+    end
 
     # キーワード引数のない def に渡すキーワードは、Hash を1つ渡すのと同じ（`**h` は、h が空なら何も渡さない）
     def hash_argument?(kh, p) = !kh.nil? && p.keywords.empty? && p.keyword_rest.nil?

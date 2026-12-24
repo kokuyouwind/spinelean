@@ -36,10 +36,10 @@ module SourceRewrite
       return if news.empty? || code.match?(REFUSED) || helpers_redefined?
 
       named, others = news.partition { |n| named?(n) }
-      named.each { |n| w = @parent[n]; @edits[w] = -> { class_text(n, w.name) } if liftable?(n) }
+      named.each { |n| w = @parent[n]; @edits[w] = -> { class_text(n, w.name) } if liftable?(n) && !names_itself?(n.block, w.name) }
       others = [] if code.match?(ANONYMOUS)
       # 中にもう1つあるものは、内側だけ
-      others = others.select { |n| anonymous?(n) && liftable?(n) && news.none? { |x| !x.equal?(n) && descendants(n).any? { |d| d.equal?(x) } } }
+      others = others.select { |n| anonymous?(n) && liftable?(n) && !names_itself?(n.block, nil) && movable?(n) && news.none? { |x| !x.equal?(n) && descendants(n).any? { |d| d.equal?(x) } } }
       return if others.empty?
 
       saved = @edits.dup
@@ -160,14 +160,42 @@ module SourceRewrite
       when Prism::ReturnNode, Prism::BreakNode, Prism::NextNode, Prism::YieldNode
         d = enclosing(x, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
         d.nil? || d.equal?(b)
-      when Prism::CallNode
-        # 本体の途中では、クラスにまだ名前がない
-        x.receiver.nil? && %i[name to_s inspect p puts print].include?(x.name) && !inside?(enclosing(x, Prism::DefNode), b)
       else
         return true if x.class.name.include?("ClassVariable")
 
         x.respond_to?(:depth) && x.class.name.include?("LocalVariable") && outer_variable?(x, b)
       end
+    end
+
+    # 本体の途中では、クラスにまだ名前がなく、代入する定数 const もない。それを読むか
+    def names_itself?(b, const)
+      return false if b.nil?
+
+      descendants(b).any? do |x|
+        next false if x.equal?(b) || inside?(enclosing(x, Prism::DefNode), b)
+        next true if x.is_a?(Prism::ConstantReadNode) && x.name == const && !enclosing(x, Prism::LambdaNode)
+        next !@parent[x].is_a?(Prism::SingletonClassNode) && !@parent[x].is_a?(Prism::DefNode) && !receiver?(x) if class_itself?(x, b)
+
+        x.is_a?(Prism::CallNode) && (x.receiver.nil? || class_itself?(x.receiver, b)) && (%i[name to_s inspect p puts print].include?(x.name) || named_in_def?(x.name))
+      end
+    end
+
+    def class_itself?(x, b) = x.is_a?(Prism::SelfNode) || (x.is_a?(Prism::LocalVariableReadNode) && x.name == param_of(b))
+
+    def param_of(b) = b.parameters && param(b)
+
+    def receiver?(x) = @parent[x].is_a?(Prism::CallNode) && @parent[x].receiver.equal?(x)
+
+    # name という def の中で、自分の名前を見せうるか
+    def named_in_def?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name && d.body && d.body.slice.b.match?(/\b(?:name|to_s|inspect|self)\b/n) }
+
+    # 本体を、n を含む文の前に動かしてもよいか。定義だけの本体か、n が文の最初に必ず動くとき
+    def movable?(n)
+      return true if n.block.nil? || n.block.body.nil? || (quiet?(n.block.body) && descendants(n.block).none? { |x| x.is_a?(Prism::GlobalVariableWriteNode) && !inside?(enclosing(x, Prism::DefNode), n.block) })
+
+      up = @parent[n]
+      up = @parent[up] while up.is_a?(Prism::LocalVariableWriteNode) || up.is_a?(Prism::GlobalVariableWriteNode) || up.is_a?(Prism::InstanceVariableWriteNode)
+      up.is_a?(Prism::StatementsNode) && @parent[up].is_a?(Prism::ProgramNode)
     end
 
     def inside?(d, b) = !d.nil? && d.location.start_offset > b.location.start_offset

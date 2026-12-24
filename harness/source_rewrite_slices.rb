@@ -102,8 +102,12 @@ module SourceRewrite
     def replayable?(n)
       code[REFUSED].match?(/next/n) && !code.match?(Regexp.union(/\b(?:peek|peek_values|next_values|zip|lazy|rewind|to_enum|enum_for|BasicObject|method_missing)\b/n)) &&
         (n.arguments.nil? || n.arguments.arguments.all? { |a| constant?(a) }) &&
+        descendants(n.block).grep(Prism::LocalVariableReadNode).all? { |x| inner_name?(x, n.block) } &&
         descendants(n.block).all? { |x| PURE.any? { |k| x.is_a?(k) } || (x.is_a?(Prism::CallNode) && CallPass::BINARY.include?(x.name) && !@named.include?(x.name)) }
     end
+
+    # ブロック b の引数か。外の変数は、回し直すまでに変わりうる
+    def inner_name?(x, b) = descendants(b).any? { |r| r.is_a?(Prism::RequiredParameterNode) && r.name == x.name }
 
     # Proc にしても抜け方の変わらないブロックか
     def calm?(b)

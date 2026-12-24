@@ -330,7 +330,7 @@ module SourceRewrite
 
     def simple_block?(b)
       descendants(b).all? do |x|
-        x.is_a?(Prism::CallNode) ? x.receiver && x.block.nil? && SIMPLE.include?(x.name) && !@named.include?(x.name) : [Prism::BlockNode, Prism::BlockParametersNode, Prism::ParametersNode, Prism::RequiredParameterNode, Prism::StatementsNode, Prism::ArgumentsNode, Prism::IntegerNode, Prism::StringNode].any? { |k| x.is_a?(k) } || (x.is_a?(Prism::LocalVariableReadNode) && x.depth.zero?)
+        x.is_a?(Prism::CallNode) ? x.receiver && x.block.nil? && SIMPLE.include?(x.name) && !@named.include?(x.name) && descendants(x).none?(Prism::StringNode) : [Prism::BlockNode, Prism::BlockParametersNode, Prism::ParametersNode, Prism::RequiredParameterNode, Prism::StatementsNode, Prism::ArgumentsNode, Prism::IntegerNode, Prism::StringNode].any? { |k| x.is_a?(k) } || (x.is_a?(Prism::LocalVariableReadNode) && x.depth.zero?)
       end
     end
 
@@ -589,10 +589,18 @@ module SourceRewrite
 
     # ブロックの `break v` は、`C.new` の値を v にする
     def broken_text(n, t, made = "#{n.receiver.name}.new")
+      # ensure の中の next などは、break を取り消す
+      raise GiveUp if breaks(n.block.body).any? { |x| ensured?(x, n.block) }
+
       b = temp
       breaks(n.block.body).each { |x| @edits[x] = -> { "(#{b} = [#{break_value(x)}]; break)" } }
       args = n.arguments ? "(#{text(n.arguments)})" : ""
       "(#{b} = nil; #{t} = #{made}; #{t}.#{PREFIX}init#{args} #{text(n.block)}; #{b}.nil? ? #{t} : #{b}[0])"
+    end
+
+    def ensured?(x, block)
+      x = @parent[x] until x.equal?(block) || (x.is_a?(Prism::BeginNode) && x.ensure_clause)
+      !x.equal?(block)
     end
 
     def break_value(x)
@@ -644,7 +652,7 @@ module SourceRewrite
     def breaks(n)
       return [] if n.nil?
       return [n] if n.is_a?(Prism::BreakNode) || n.is_a?(Prism::RedoNode)
-      return [] if [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::WhileNode, Prism::UntilNode].any? { |k| n.is_a?(k) }
+      return [] if [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode].any? { |k| n.is_a?(k) }
 
       n.compact_child_nodes.flat_map { |x| breaks(x) }
     end

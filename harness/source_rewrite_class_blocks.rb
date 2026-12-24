@@ -60,7 +60,7 @@ module SourceRewrite
       case c.block
       when nil then true
       when Prism::BlockNode then !jumps?(c.block.body, Prism::BreakNode, Prism::RedoNode)
-      else !c.block.expression.nil? && (!unknown_block?(c) || checkable?(c, pos.size > front || !kh.nil?))
+      else !c.block.expression.nil? && !rebinds_block?(c) && (!unknown_block?(c) || checkable?(c, pos.size > front || !kh.nil?))
       end
     end
 

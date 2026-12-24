@@ -369,6 +369,8 @@ module SourceRewrite
       head = @src.byteslice(d.location.start_offset, head_end - d.location.start_offset).rstrip + "(#{list.join(", ")}#{gap})".b
       tail = render(after, d.location.end_offset, [d.body].compact)
       return head + tail if pre.empty?
+      # 本体の rescue と ensure は、引数を読む間の例外には効かない
+      return head + "; #{pre.join("; ")}; begin; ".b + tail + "; end".b if d.body.is_a?(Prism::BeginNode) && d.body.begin_keyword_loc.nil?
       return head + "; #{pre.join("; ")}; ".b + tail unless d.equal_loc
 
       body = render(d.body.location.start_offset, d.location.end_offset, [d.body])
