@@ -712,6 +712,7 @@ module SpinelAst
     @exc_full = exc_dynamic?(root, :top)
     @exc_bt = @exc_full && !find_nodes(root) { exc_name?(_1, EXC_BT_NAMES) }.empty?
     @exc_id = 0
+    @pass_id = 0
     @exc_stack = []
     @exc_same = {}.compare_by_identity
     # ブロックや lambda の中から、外側のローカル変数に代入している変数の名前
