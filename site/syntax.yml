@@ -779,8 +779,8 @@ chapters:
     - |-
       while true do break end
     notes:
-    - en: "`return` at the top level or in `initialize` is not read; `redo` is not read."
-      ja: "トップレベルと `initialize` の中の `return`、`redo` は読みません。"
+    - en: "`return` at the top level or in `initialize` is not read. `redo` is read by rewriting the block or loop body into a loop, except in a body with its own `rescue`."
+      ja: "トップレベルと `initialize` の中の `return` は読みません。`redo` は、本体を繰り返しに書き換えて読みます（`rescue` を持つ本体を除く）。"
     prism: [WhileNode, UntilNode, BreakNode, NextNode, ReturnNode, RetryNode]
     ast: [whileLoop, doWhile, brk, next, ret, retry]
   - id: exceptions

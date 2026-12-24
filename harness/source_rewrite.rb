@@ -1351,9 +1351,11 @@ require_relative "source_rewrite_hidden_class"
 require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
 require_relative "source_rewrite_lacks"
 require_relative "source_rewrite_last_match"
+require_relative "source_rewrite_lazy"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
 require_relative "source_rewrite_main_self"
@@ -1363,6 +1365,7 @@ require_relative "source_rewrite_missing"
 require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
+require_relative "source_rewrite_object_ids"
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
@@ -1371,10 +1374,12 @@ require_relative "source_rewrite_procs"
 require_relative "source_rewrite_range_new"
 require_relative "source_rewrite_range_walk"
 require_relative "source_rewrite_record_class"
+require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_slices"
+require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_struct_keywords"
@@ -1392,6 +1397,8 @@ require_relative "source_rewrite_visibility"
 module SourceRewrite
   # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
   PASSES = [
+    RedoPass,            # `redo`（source_rewrite_redo.rb）
+    SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
@@ -1440,6 +1447,8 @@ module SourceRewrite
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
+    ObjectIdPass,        # 同じオブジェクトかを比べる `object_id`（source_rewrite_object_ids.rb）
+    LazyPass,            # 変数に入れた `xs.lazy.map { … }`（source_rewrite_lazy.rb）
     ThreadPass,          # 順によらない `Thread.new { … }`（source_rewrite_threads.rb）
     FiberPass,           # `Fiber.new { … Fiber.yield … }`（source_rewrite_fibers.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
@@ -1464,6 +1473,7 @@ module SourceRewrite
     StatementPass,       # `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
     EachValuesPass,      # Enumerable のクラスの each の `yield a, b`（source_rewrite_enum_each.rb。YieldPass の後にもう一度）
     EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
+    LoopPass,            # ブロックのない `loop`（source_rewrite_small_calls.rb）
     GeneratorPass,       # `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
     GeneratorPass,       # （2回目）
     SlicePass,           # `slice_before { … }` などの Enumerator と、`Enumerator.produce`（source_rewrite_slices.rb）
@@ -1474,6 +1484,7 @@ module SourceRewrite
     EachValuesPass,      # （2回目）
     ModulePass,          # モジュールの中の include・attr_reader、extend、module_function、private
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
+    IvarListPass,        # `o.instance_variables`（source_rewrite_ivar_lists.rb）
     ReflectionPass,      # `instance_variable_get`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）
     DataSplatPass,       # Data の `K.new(**h)`・`x.with(**h)`（source_rewrite_data_splat.rb）
@@ -1483,7 +1494,10 @@ module SourceRewrite
     ObjectPass,          # （2回目）
     HelperPass,          # `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（source_rewrite_forms.rb）
     FoldPass,            # `xs.inject(op)`（source_rewrite_reflection.rb）
+    ClampPass,           # String の `clamp`（source_rewrite_small_calls.rb。そのままで読めるファイルにも使う）
+    SmallCallPass,       # `bytesplice`・`Range.new`・`Hash(x)`・`&:itself` など（source_rewrite_small_calls.rb）
     PackPass,            # `xs.pack(f)`（source_rewrite_pack.rb）
+    CoreErrorPass,       # `NotImplementedError`・`RegexpError` など（source_rewrite_small_calls.rb）
     LastMatchPass,       # `$~` を読むメソッドの中の、`s[re]`・`case s; when re` など（source_rewrite_last_match.rb）
     CaseEqPass,          # クラスやモジュールが定義した `===`（source_rewrite_case_eq.rb）
     CasePass,            # `when C`・`when *xs` と、`case` の後に何も書かない case、`==` を呼ぶ `when 2`（source_rewrite_splat.rb）

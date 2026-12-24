@@ -172,6 +172,7 @@ module SourceRewrite
     passes << PackPass if code.match?(/\.\s*(?:un)?pack1?\b/n)
     passes << FillLacksPass if code.match?(/\brescue\b/n)
     passes << CopyPass if code.match?(/\b(?:dup|clone)\b/n)
+    passes << ClampPass if code.match?(/\.\s*clamp\b/n)
     passes.empty? ? source : apply(source, passes)
   end
 end

@@ -121,6 +121,7 @@ check-multi: proc-check
 check-multi: reflection-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
+check-multi: small-forms-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
@@ -593,6 +594,11 @@ respond-check: $(LEAN_DEP)
 .PHONY: splat-check
 splat-check:
 	$(CRUBY) harness/splat_check.rb
+
+# 変数に入れた Lazy・object_id・instance_variables・redo などの小さな書き方のランダムな差分テスト（docs/decisions/2026-12-25-small-forms.md）
+.PHONY: small-forms-check
+small-forms-check: $(LEAN_DEP)
+	$(CRUBY) harness/small_forms_check.rb --seed 1 --count 160
 
 # 標準出力・標準エラー出力を値として使う形と、`$stdout` を差し替える形のランダムな差分テスト（docs/decisions/2026-12-24-standard-streams.md）
 .PHONY: stream-check

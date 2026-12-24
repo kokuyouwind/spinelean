@@ -173,6 +173,7 @@ module SourceRewrite
       a = as[0]
       if a.is_a?(Prism::IntegerNode) && a.value >= 0 then @edits[n] = -> { a.value.zero? ? "$&" : "$#{a.value}" }
       elsif constant?(a) then @edits[n] = -> { "($~ && $~[#{text(a)}])" }
+      else @edits[n] = -> { (t = temp) && "(#{t} = (#{text(a)}); $~ && $~[#{t}])" }
       end
     end
 
