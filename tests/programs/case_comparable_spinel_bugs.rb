@@ -25,6 +25,12 @@ end
 puts label(Level.new(2))
 puts label(Level.new(-3))
 puts label(Level.new(4))
-puts 2 === Level.new(2)
-puts 3 === Level.new(2)
-puts 2.0 === Level.new(2)
+
+def pattern(x)
+  case x
+  in 1 | 2 then "low"
+  else "other"
+  end
+end
+
+puts pattern(Level.new(2))

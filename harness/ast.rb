@@ -1295,18 +1295,6 @@ module SpinelAst
     end
   end
 
-  # 引数のパターンを `===` で比べる組み込みのメソッド
-  PATTERN_ARG_CALLS = %i[any? all? none? one? grep grep_v].freeze
-
-  # 数の `===` は、相手の `==` を呼ぶ（`5 === obj` は `obj == 5`）。意味論の `===` はメソッドを呼ばないので、`==` を定義したクラスのあるプログラムでは、
-  # `==` を呼ばないとわかるパターンだけを読む（docs/decisions/2026-12-24-value-object-keys.md）
-  def own_eq_pattern_check(node)
-    return unless @own_eq
-    ok = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::RangeNode,
-          Prism::RegularExpressionNode, Prism::ConstantReadNode, Prism::ConstantPathNode].any? { node.is_a?(_1) }
-    raise Unsupported, "=== with #{node.class} in a program that defines == (#{loc(node)})" unless ok
-  end
-
   # 式の中の `%conv` の種類
   def json_convs(j)
     case j
@@ -3060,8 +3048,8 @@ module SpinelAst
     { t: call ? "op_call" : "binop", op:, lhs:, rhs: }
   end
 
-  # `2 === v`（`in 2` も）は `2 == v` と同じで、v が Comparable を include したか `==` を定義したクラスのオブジェクトなら `v == 2` を呼ぶ。組み込みの `===` は
-  # メソッドを呼ばないので、そのクラスがあるプログラムでは `==` に読む（docs/decisions/2026-12-24-case-when-equality.md）
+  # `case v` の `when 2` は、v が Comparable を include したか `==` を定義したクラスのオブジェクトなら `v == 2` を呼ぶ。意味論の case は
+  # メソッドを呼ばない（docs/decisions/2026-12-24-case-when-equality.md）
   def number_asks?(pattern) = (@comparable || @own_eq) && (pattern.is_a?(Prism::IntegerNode) || pattern.is_a?(Prism::FloatNode))
 
   def var_op_write(node)
@@ -3168,7 +3156,6 @@ module SpinelAst
   end
 
   def case_pat(node)
-    own_eq_pattern_check(node)
     case node
     when Prism::SymbolNode then { t: "sym", v: symbol_name(node) }
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
@@ -3923,8 +3910,6 @@ module SpinelAst
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
     # docs/decisions/2026-12-22-freeze.md
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
-    own_eq_pattern_check(node.receiver) if node.name == :=== && node.receiver && !number_asks?(node.receiver)
-    own_eq_pattern_check(node.arguments.arguments[0]) if PATTERN_ARG_CALLS.include?(node.name) && node.receiver && node.arguments
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
     return block_call(node) if node.block
@@ -4228,9 +4213,7 @@ module SpinelAst
        (node.receiver.is_a?(Prism::LocalVariableReadNode) && @range_vars.include?(node.receiver.name)))
       return { t: "send", recv: recv, name: "%range_mod", args: args }
     end
-    if name == "===" && args.size == 1 && number_asks?(node.receiver)
-      binop_node("==", recv, args[0])
-    elsif BINOPS.include?(name) && args.size == 1
+    if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
