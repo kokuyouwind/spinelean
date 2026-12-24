@@ -33,6 +33,7 @@ check-diff: block-value-check
 check-diff: body-check
 check-diff: builtin-keyword-check
 check-diff: byte-str-check
+check-diff: case-eq-check
 check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
@@ -65,8 +66,10 @@ check-diff: kernel-conv-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
+check-diff: pack-check
 check-diff: project-check
 check-diff: range-more-check
+check-diff: reflection-check
 check-diff: regexp-check
 check-diff: runtime-send-check
 check-diff: set-hash-check
@@ -485,6 +488,20 @@ own-new-check:
 .PHONY: super-check
 super-check:
 	$(CRUBY) harness/super_check.rb
+
+# 自作の `===`・Array#pack と unpack・名前を実行時に決める書き方と Hash の既定値を使うプログラムの、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-24-array-pack.md）
+.PHONY: case-eq-check
+case-eq-check:
+	$(CRUBY) harness/case_eq_check.rb
+
+.PHONY: pack-check
+pack-check:
+	$(CRUBY) harness/pack_check.rb
+
+.PHONY: reflection-check
+reflection-check:
+	$(CRUBY) harness/reflection_check.rb
 
 # 引数の `*xs` の書き換え（harness/source_rewrite_splat.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: splat-check

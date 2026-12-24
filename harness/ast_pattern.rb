@@ -169,6 +169,9 @@ module SpinelAst
   # 値のパターン: `pat === v`。クラス・モジュールの名前は `v.is_a?(C)`（Module#===）
   def value_pat(node, v, ctx)
     cls = pm_class_name(node)
+    own = pm_own_case_eq(node, cls, v)
+    return pm_check(ctx, own, cls ? "#{cls} === " : pm_inspect(pm_value(node)), *(" === " unless cls), pm_inspect(v), " does not return true") if own
+
     return pm_check(ctx, { t: "is_a", recv: v, class: cls }, "#{cls} === ", pm_inspect(v), " does not return true") if cls
 
     # `$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（Regexp#=== が `$~` を書く）を読まない
@@ -185,6 +188,21 @@ module SpinelAst
                     pm_check(ctx, pm_send(pm_var(t), "===", v), pm_inspect(pm_var(t)), " === ", pm_inspect(v), " does not return true"))
     end
     pm_check(ctx, pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
+  end
+
+  # CaseEqPass（harness/source_rewrite_case_eq.rb）が名前を変えた、このファイルの `===` の呼び出し。自作の `===` を呼びえないパターンは nil
+  def pm_own_case_eq(node, cls, v)
+    return nil unless @rewritten && @top_methods.include?(SourceRewrite::CaseEqPass::ASK) && PM_NON_REGEXP_VALUES.none? { |c| node.is_a?(c) }
+
+    name = SourceRewrite::CaseEqPass::NAME
+    if cls
+      own = @module_defs.key?(cls) ? module_function_names(cls) : class_function_names(cls)
+      return own.include?(name) ? { t: "call", name: "#{cls}.#{name}", args: [v] } : nil
+    end
+    # `^(e)` は、理由のメッセージのためにもう一度評価することになる
+    raise Unsupported, "a pinned expression in a program with its own === (#{loc(node)})" if node.is_a?(Prism::PinnedExpressionNode)
+
+    { t: "call", name: SourceRewrite::CaseEqPass::ASK, args: [pm_value(node), v] }
   end
 
   PM_NON_REGEXP_VALUES = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
