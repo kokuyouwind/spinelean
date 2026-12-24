@@ -68,7 +68,10 @@ end
 
 - `harness/struct_base_check.rb`（`make check` の `struct-base-check`）。Struct の定義の形、メンバーの定義し直し、継承、使い方を組み合わせたプログラムを作り、
   書き換えの前後を CRuby で比べる
-- `harness/source_rewrite_check.rb --structs`。テストプログラムを、この段だけで書き換えて、前後を CRuby で比べる
+- `harness/source_rewrite_check.rb --structs`。テストプログラムを、この段だけで書き換えて、前後を CRuby で比べる。`Struct` の出てくる 1,160 本のうち
+  665 本が書き換わり、次の2つの形の4本を除いて違いはない。どちらも意味論では止まり、違う値は出ない
+  - 自分を中に持つ Struct どうしの `==` と `hash`。意味論では燃料切れ
+  - `dig` のないオブジェクトまで進む `dig`。CRuby は `TypeError`、意味論は対象外
 - `tests/programs/struct_classes.rb` を CRuby・Spinel・意味論で比べる
 
 ## 残したもの
