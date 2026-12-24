@@ -1,4 +1,5 @@
 import SpinelSem.LogicLemmas
+import SpinelSem.SumLoopLemmas
 
 /-!
 # 受け手の配列を伸ばし続ける組み込みの繰り返し（each 以外）
@@ -78,6 +79,7 @@ theorem arr_iter_outOfFuel {blk : List Value → St → Outcome Value} {b bound 
     | exact catchBrkO_loop_outOfFuel hplain
     | exact catchBrkO_loop_outOfFuel hsel
     | exact catchBrkO_loop_outOfFuel hrej
+    | exact catchBrkO_loop_outOfFuel (hplain.imp fun s' h => sumLoop_outOfFuel bound [] 0 st s' h)
 
 /-- **終わらない配列の `each_with_index`**: 上限 `bound` より前のどの回でも、いまの配列に `i` 番目 `x` があってブロックが
 `[x, i]` を受けて成功するなら、呼び出しは上限で尽きる（`.outOfFuel`）。 -/

@@ -553,10 +553,13 @@ theorem pair_sum_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : Na
       (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
         { st with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) }) := by
   have hal : ha < st.heap.length := (List.getElem?_eq_some_iff.1 hh).1
-  obtain ⟨s', hse, hsf, hso, hsh, hrun⟩ := pairs_count_loop (table psMs kk) c st hh hnd hfuel (var "k")
+  have hall := fun K => pairs_count_loop (table psMs kk) c st hh hnd hfuel (var "k")
     (fun k _ => .int k) (fun _ _ => rfl)
     (fun k w s hk _ => by simp [var_run, Env.lookup, hk])
-    (fun s' es' x hg => hash_delete_int (table psMs kk) c hg x) (fun rs st' => blockSumO c.mode (.int 0) rs st')
+    (fun s' es' x hg => hash_delete_int (table psMs kk) c hg x) K
+  obtain ⟨s', hse, hsf, hso, hsh, hrun⟩ := hall (blockSumO c.mode (.int 0))
+  obtain ⟨_, _, _, _, _, h1⟩ := hall (fun _ s => (.ok .nil, s))
+  obtain ⟨_, _, _, _, _, h2⟩ := hall (fun _ s => (.ok (.int 0), s))
   have hsum := sumInts_ints (mode := c.mode) 0 ((pairsRun es es.length).2.map Prod.fst) hfit
   have hb : denote (table psMs kk) HashMapDelete.«pair_sum».body c
       { st with env := HashMapDelete.«pair_sum».params.zip [.ref "Hash" ha] } =
@@ -569,7 +572,7 @@ theorem pair_sum_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : Na
           { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) }) := by
       rw [sendBlock_hash]
       simp only [blockSendO]
-      rw [hrun]
+      rw [hashSumIterO_eq (by rw [h1]) (by rw [h2]), hrun]
       simp only [ints, List.map_map, Function.comp_def] at hsum
       simp [blockSumO, hsum, pairsHashHeap_done hal s' hsh]
     rw [HashMapDelete.Code.«pair_sum_eq»]
@@ -897,10 +900,12 @@ theorem pair_sum_m_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : 
         { st with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
             (pairsRun es es.length).2.map arrP }) := by
   have hal : ha < st.heap.length := (List.getElem?_eq_some_iff.1 hh).1
-  obtain ⟨s', hse, hsf, hso, hsh, hrun⟩ := pairs_m_loop (table psmMs kk) c st hh hnd hfuel (var "k")
+  have hall := fun K => pairs_m_loop (table psmMs kk) c st hh hnd hfuel (var "k")
     (fun k _ => .int k) (fun _ _ => rfl)
-    (fun k w s hk _ => by simp [var_run, Env.lookup, hk])
-    (fun rs st' => blockSumO c.mode (.int 0) rs st')
+    (fun k w s hk _ => by simp [var_run, Env.lookup, hk]) K
+  obtain ⟨s', hse, hsf, hso, hsh, hrun⟩ := hall (blockSumO c.mode (.int 0))
+  obtain ⟨_, _, _, _, _, h1⟩ := hall (fun _ s => (.ok .nil, s))
+  obtain ⟨_, _, _, _, _, h2⟩ := hall (fun _ s => (.ok (.int 0), s))
   have hsum := sumInts_ints (mode := c.mode) 0 ((pairsRun es es.length).2.map Prod.fst) hfit
   have hb : denote (table psmMs kk) HashMapDelete.«pair_sum_m».body c
       { st with env := HashMapDelete.«pair_sum_m».params.zip [.ref "Hash" ha] } =
@@ -914,7 +919,7 @@ theorem pair_sum_m_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : 
         (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
           { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
               (pairsRun es es.length).2.map arrP }) := by
-      rw [sendBlock_hash_sum_assoc, blockSendO_sum_assoc, hrun]
+      rw [sendBlock_hash_sum_assoc, blockSendO_sum_assoc, hashSumIterO_eq (by rw [h1]) (by rw [h2]), hrun]
       simp only [ints, List.map_map, Function.comp_def] at hsum
       simp [blockSumO, hsum, pairsHeap_done hal s' hsh]
     rw [HashMapDelete.Code.«pair_sum_m_eq»]

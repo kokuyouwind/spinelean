@@ -213,13 +213,44 @@ instance (b : Nat) : NoStrRef (.ref "Array" b) := ⟨by simp⟩
 instance (b : Nat) : NoStrRef (.ref "Hash" b) := ⟨by simp⟩
 instance (s : String) (i : Int) : NoStrRef (strIndex s i) := ⟨by unfold strIndex; intro y; dsimp only; repeat' split; all_goals simp⟩
 
-theorem binop_str (op : BinOp) (x : String) (b : Value) [hb : NoStrRef b] :
+/-- 二項演算 `"..." op b` が配列を渡す `%`（`strModArrO`。docs/decisions/2026-12-24-binary-keys-symbols.md）でない:
+`op` が `%` でないか、`b` が配列の参照でない。`NoArrMul` と同じく、具体的な `op` か `b` からインスタンスで決まる。 -/
+class NoStrModArr (op : BinOp) (b : Value) : Prop where
+  h : ∀ y, b = .ref "Array" y → op ≠ .mod
+
+instance (b : Value) : NoStrModArr .add b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .sub b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .mul b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .div b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .lt b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .le b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .gt b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .ge b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .eq b := ⟨by simp⟩
+instance (b : Value) : NoStrModArr .ne b := ⟨by simp⟩
+instance (op : BinOp) (n : Int) : NoStrModArr op (.int n) := ⟨by simp⟩
+instance (op : BinOp) (x : Float.Model) : NoStrModArr op (.float x) := ⟨by simp⟩
+instance (op : BinOp) (x : String) : NoStrModArr op (.str x) := ⟨by simp⟩
+instance (op : BinOp) (x : String) : NoStrModArr op (.sym x) := ⟨by simp⟩
+instance (op : BinOp) (x : Bool) : NoStrModArr op (.bool x) := ⟨by simp⟩
+instance (op : BinOp) : NoStrModArr op .nil := ⟨by simp⟩
+instance (op : BinOp) (c : String) (fs : List (String × Value)) : NoStrModArr op (.obj c fs) := ⟨by simp⟩
+instance (op : BinOp) (x y : Int) (e : Bool) : NoStrModArr op (.range x y e) := ⟨by simp⟩
+instance (op : BinOp) (x y : RangeEnd) (e : Bool) : NoStrModArr op (.frange x y e) := ⟨by simp⟩
+instance (op : BinOp) (x m : String) (r : Value) : NoStrModArr op (.exc x m r) := ⟨by simp⟩
+instance (op : BinOp) (b : Nat) : NoStrModArr op (.ref "String" b) := ⟨by simp⟩
+instance (op : BinOp) (b : Nat) : NoStrModArr op (.ref "Hash" b) := ⟨by simp⟩
+instance (op : BinOp) (s : String) (i : Int) : NoStrModArr op (strIndex s i) :=
+  ⟨by unfold strIndex; intro y; dsimp only; repeat' split; all_goals simp⟩
+
+theorem binop_str (op : BinOp) (x : String) (b : Value) [hb : NoStrRef b] [hm : NoStrModArr op b] :
     binop op (.str x) b c st = liftE st (evalBinOp c.mode op (.str x) (strDeref st.heap b)) := by
   cases b <;> try rfl
   rename_i d y
   by_cases hd : d = "String"
   · subst hd; exact absurd rfl (hb.h y)
-  · simp [binop, binopO, hd, strDeref, Value.isStrRef]
+  · have hm' : ¬ (op = .mod ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
+    simp [binop, binopO, hd, hm', strDeref, Value.isStrRef]
 /-- 右辺が書き換えできる String なら、中身の文字列にしてから計算する（`"a" == s`）。バイト列の String なら `byteBinO`。 -/
 theorem binop_str_sref (op : BinOp) (x : String) (y : Nat) :
     binop op (.str x) (.ref "String" y) c st = strBinO c.mode op (.str x) (strDeref st.heap (.ref "String" y)) st := rfl
@@ -311,13 +342,14 @@ theorem binop_r_str_any (op : BinOp) (a : Value) (x : String) [hm : NoArrMul op 
   · subst hd; rfl
   · have hm' : ¬ (op = .mul ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
     simp [binop, binopO, hd, strDeref, Value.isStrRef, hm', strBinO, byteBinO, isByteRef]
-theorem binop_str_any (op : BinOp) (x : String) (b : Value) :
+theorem binop_str_any (op : BinOp) (x : String) (b : Value) [hm : NoStrModArr op b] :
     binop op (.str x) b c st = strBinO c.mode op (.str x) (strDeref st.heap b) st := by
   cases b <;> try rfl
   rename_i d y
   by_cases hd : d = "String"
   · subst hd; rfl
-  · simp [binop, binopO, hd, strDeref, Value.isStrRef, strBinO, byteBinO, isByteRef]
+  · have hm' : ¬ (op = .mod ∧ d = "Array") := fun ⟨h1, h2⟩ => hm.h y (by rw [h2]) h1
+    simp [binop, binopO, hd, hm', strDeref, Value.isStrRef, strBinO, byteBinO, isByteRef]
 
 theorem isByteRef_of_noStrRef (h : Heap) (a : Value) [ha : NoStrRef a] : isByteRef h a = false := by
   unfold isByteRef

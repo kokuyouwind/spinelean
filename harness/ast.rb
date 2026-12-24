@@ -331,10 +331,6 @@ module SpinelAst
   # harness/tables_check.rb が、この名前の操作の中で Ruby が値に暗黙に問い合わせる名前を実測する（TOP_RESERVED）
   RECEIVER_SENDS = (SENDS + BUILTIN_ENUM_SENDS + ENUMERATOR_SENDS + BLOCK_SENDS + SLICE_WHEN + COMPARABLE_METHODS + GEN_NAMES + INTROSPECT_SENDS +
                     %w[is_a? kind_of? with new] + OPEN_CLASSES.values.flatten).uniq.freeze
-  # Symbol のリテラルとして読む名前（意味論の symSimple と同じ形。`:"a b"`・`:+` などは読まない）
-  # ASCII でない文字は英字と同じに扱う（CRuby の is_identchar。docs/decisions/2026-12-18-utf8-case-inspect.md）
-  SYMBOL_NAME = /\A[A-Za-z_\u0080-\u{10FFFF}][A-Za-z0-9_\u0080-\u{10FFFF}]*[?!=]?\z/
-
   # 読んでいる途中の状態をモジュールに持つので、複数のスレッドから呼ばれても1つずつ読む
   READ_LOCK = Mutex.new
   private_constant :READ_LOCK
@@ -637,6 +633,7 @@ module SpinelAst
     stages_init(stmts)
     # docs/decisions/2026-12-22-class-values.md: トップレベルの文（クラスの定義の順を調べる）
     @top_stmts = stmts
+    @late_consts = []
     @range_vars = range_only_vars(root)
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @program_root = root
@@ -774,7 +771,7 @@ module SpinelAst
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(gvar_init(root, out), @class_methods | @top_methods, identity: @by_identity)
+    FreshStrings.mark(gvar_init(root, late_consts_init(out)), @class_methods | @top_methods, identity: @by_identity)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -2705,6 +2702,7 @@ module SpinelAst
       unless c.is_a?(Prism::ConstantReadNode) && exc_class_name?(c.name.to_s)
         raise Unsupported, "rescue class #{c.is_a?(Prism::ConstantReadNode) ? c.name : c.class} (only builtin exception classes) (#{loc(c)})"
       end
+      raise Unsupported, "rescue #{c.name} before its definition (#{loc(c)})" if late_class?(c.name.to_s, c)
       c.name.to_s
     end
     var =
@@ -2780,7 +2778,16 @@ module SpinelAst
     unless IS_A_CLASSES.include?(name) || EXC_CLASSES.include?(name) || @class_names.include?(name) || @module_defs.key?(name)
       raise Unsupported, "#{node.name}(#{name}) (#{loc(c)})"
     end
-    { t: "is_a", recv: expr(node.receiver), class: name }
+    is_a_of(expr(node.receiver), name, c)
+  end
+
+  # `v.is_a?(name)`。定数 name の参照 node が、クラスの定義より前に動くかもしれなければ、v の後に定数を読んで NameError を写す
+  def is_a_of(v, name, node)
+    is_a = { t: "is_a", recv: v, class: name }
+    return is_a unless late_class?(name, node)
+
+    read = ->(b) { { t: "seq", first: late_const(name), second: { t: b } } }
+    { t: "if", cond: is_a, then: read.("true"), else: read.("false") }
   end
 
   # --- 多重代入（docs/decisions/2026-12-02-symbol-const-masgn.md） ---
@@ -3394,8 +3401,8 @@ module SpinelAst
   def class_const_value(node)
     name = node.name.to_s
     raise Unsupported, "StringIO without require \"stringio\" at the top (#{loc(node)})" if name == "StringIO" && !@class_names.include?(name) && !@required.include?("stringio")
-    raise Unsupported, "class #{name} used as a value before its definition (#{loc(node)})" if @class_names.include?(name) && !class_defined_at?(name, node)
     class_value_check(node)
+    return late_const(name) if late_class?(name, node)
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }
   end
 
@@ -3423,7 +3430,7 @@ module SpinelAst
     pos = node.location.start_offset
     inside = ->(n) { n.location.start_offset <= pos && pos < n.location.end_offset }
     here = @top_stmts.index(&inside) or return false
-    return true if here == at && @top_stmts[here].is_a?(Prism::ClassNode)
+    return true if here == at && !@top_stmts[here].is_a?(Prism::ConstantWriteNode)
     # def は、書いた所を通ってから呼べるようになるので、クラスより後に書いた def の中も、クラスの定義の後に動く
     return true if at < here
     return false if find_nodes(@top_stmts[here]) { |n| n.is_a?(Prism::DefNode) && inside.(n) }.empty?
@@ -3431,8 +3438,32 @@ module SpinelAst
     at < (@top_stmts.index { |s| runs_code?(s) } || @top_stmts.size)
   end
 
+  # トップレベルで定義するクラス・モジュール name の参照 node が、定義より前に動くかもしれないか
+  def late_class?(name, node)
+    @top_stmts.any? { |s| defines_class?(s, name) } && !class_defined_at?(name, node)
+  end
+
+  # 定義より前に動くかもしれないところで読むクラスの定数。クラスを定義した後に作る同じ名前の定数（late_consts_init）を読むので、
+  # 定義の前なら NameError になる（docs/decisions/2026-12-24-binary-keys-symbols.md）
+  def late_const(name)
+    @late_consts << name unless @late_consts.include?(name)
+    { t: "const", name: }
+  end
+
+  # late_const が読む定数を、クラスを定義した後の最初の文の前に作る（定義だけの間は、ほかのコードは動かない）
+  def late_consts_init(out)
+    @late_consts.each do |name|
+      at = out.index { |j| j[:t] == "class" && j[:name] == name }
+      i = at && ((at + 1)...out.size).find { |k| out[k][:t] == "expr" } or next
+      value = @module_defs.key?(name) ? { t: "true" } : { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }
+      out[i] = { t: "expr", e: { t: "seq", first: { t: "const_set", name:, value: }, second: out[i][:e] } }
+    end
+    out
+  end
+
   def defines_class?(stmt, name)
     case stmt
+    when Prism::ModuleNode then stmt.constant_path.is_a?(Prism::ConstantReadNode) && stmt.constant_path.name.to_s == name
     when Prism::ClassNode then stmt.constant_path.is_a?(Prism::ConstantReadNode) && stmt.constant_path.name.to_s == name
     when Prism::ConstantWriteNode then stmt.name.to_s == name && record_call?(stmt.value)
     else false
@@ -4101,6 +4132,10 @@ module SpinelAst
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
     return block_call(node) if node.block
+    # 演算子の `inject(:+)` は、書き換え（harness/source_rewrite.rb の CallPass）がブロックつきの形にする
+    if %i[inject reduce].include?(node.name) && (op = node.arguments&.arguments&.last).is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
+      raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})"
+    end
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
@@ -4525,10 +4560,11 @@ module SpinelAst
     recv.is_a?(Prism::ConstantReadNode) && !(@const_names.include?(recv.name.to_s) && !@class_names.include?(recv.name.to_s))
   end
 
-  # Symbol のリテラルの名前。識別子の形（末尾に ? ! = を1つまで）の名前だけ
+  # Symbol のリテラルの名前。`%` で始まる2文字以上の名前は、意味論の中で使う名前と重なるので読まない
   def symbol_name(node)
     name = node.unescaped
-    raise Unsupported, "symbol :#{name} (only identifier-like names) (#{loc(node)})" unless SYMBOL_NAME.match?(name)
+    raise Unsupported, "symbol with invalid bytes (#{loc(node)})" unless name.dup.force_encoding("UTF-8").valid_encoding?
+    raise Unsupported, "symbol :#{name.inspect} (names starting with % are reserved) (#{loc(node)})" if name.match?(/\A%./m)
     name
   end
 

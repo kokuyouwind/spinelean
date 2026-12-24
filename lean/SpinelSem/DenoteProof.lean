@@ -2372,6 +2372,71 @@ theorem blockLoop_eventually' {blk : List Value → St → Outcome Value} {BLK :
   obtain ⟨N, hN⟩ := blockLoop_eventually hb n i st h
   exact ⟨N, fun F hF => hN F F hF hF⟩
 
+/-- ブロックつきの `sum` の繰り返し（`sumLoop`）の `blockLoop_congr`。 -/
+theorem sumLoop_congr {chk : List Value → Bool} {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ (n n' : Nat) (acc : List Value) (i : Nat) (st : St), n ≤ n' → Conv (sumLoop chk blk next acc i n st) →
+      sumLoop chk blk' next acc i n' st = sumLoop chk blk next acc i n st
+  | 0, _, _, _, _, _, h => absurd rfl h
+  | n + 1, n', acc, i, st, hn, h => by
+    obtain ⟨n', rfl⟩ : ∃ m, n' = m + 1 := ⟨n' - 1, by omega⟩
+    simp only [sumLoop] at h ⊢
+    cases hx : next i st with
+    | none => rfl
+    | some x =>
+      simp only [hx] at h ⊢
+      have hc : Conv (blk [x] st) := fun he => h (by
+        rcases hbx : blk [x] st with ⟨r, st1⟩
+        simp only [hbx] at he
+        subst he
+        simp)
+      rw [hb _ _ hc]
+      rcases hbx : blk [x] st with ⟨e | v, st1⟩
+      · cases e <;> rfl
+      · simp only [hbx] at h ⊢
+        exact bindO_congr (sumLoop_congr hb n n' (v :: acc) (i + 1) st1 (by omega)) (fun _ _ _ _ => rfl) h
+
+/-- `sumLoop_congr` の「十分大きい fuel」版。 -/
+theorem sumLoop_eventually {chk : List Value → Bool} {blk : List Value → St → Outcome Value}
+    {BLK : Nat → List Value → St → Outcome Value} {next : Nat → St → Option Value}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ (n : Nat) (acc : List Value) (i : Nat) (st : St), Conv (sumLoop chk blk next acc i n st) →
+      ∃ N, ∀ F G, N ≤ F → N ≤ G → sumLoop chk (BLK G) next acc i F st = sumLoop chk blk next acc i n st
+  | 0, _, _, _, h => absurd rfl h
+  | n + 1, acc, i, st, h => by
+    simp only [sumLoop] at h
+    cases hx : next i st with
+    | none => exact ⟨1, fun F G hF _ => by
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [sumLoop, hx]⟩
+    | some x =>
+      simp only [hx] at h
+      have hc : Conv (blk [x] st) := fun he => h (by
+        rcases hbx : blk [x] st with ⟨r, st1⟩
+        simp only [hbx] at he
+        subst he
+        simp)
+      obtain ⟨N1, hN1⟩ := hb [x] st hc
+      rcases hbx : blk [x] st with ⟨e | v, st1⟩
+      · refine ⟨N1 + 1, fun F G hF hG => ?_⟩
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [sumLoop, hx, hN1 G (by omega), hbx]
+        cases e <;> rfl
+      · simp only [hbx] at h
+        obtain ⟨hc3, _⟩ := conv_bindO h
+        obtain ⟨N2, hN2⟩ := sumLoop_eventually hb n (v :: acc) (i + 1) st1 hc3
+        refine ⟨N1 + N2 + 1, fun F G hF hG => ?_⟩
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        simp only [sumLoop, hx, hN1 G (by omega), hbx, hN2 F G (by omega) (by omega)]
+
+theorem sumLoop_eventually' {chk : List Value → Bool} {blk : List Value → St → Outcome Value}
+    {BLK : Nat → List Value → St → Outcome Value} {next : Nat → St → Option Value} {n i : Nat} {acc : List Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (sumLoop chk blk next acc i n st)) :
+    Eventually (fun F => sumLoop chk (BLK F) next acc i F st = sumLoop chk blk next acc i n st) := by
+  obtain ⟨N, hN⟩ := sumLoop_eventually hb n acc i st h
+  exact ⟨N, fun F hF => hN F F hF hF⟩
+
 /-! ## Hash の each -/
 
 theorem hashEntryBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat}
@@ -2445,6 +2510,32 @@ theorem hashIterO_eventually {W : List Value → St → Outcome Value} {WF : Nat
     rw [heq] at h
     have hc : Conv (catchBrkO (blockLoop (hashSkipW _ a W) (timesNext _) 0 n (hashIterSet (· + 1) a st)) (fun rs s => k (hashDropSkips _ a rs s) s)) := h
     exact (catchBrkO_eventually (fun hc => blockLoop_eventually' (hashSkipW_eventually hb) hc) hc).mono
+      fun F hF => by rw [hF]
+
+theorem hashSumIterO_congr {W W' : List Value → St → Outcome Value} {n n' : Nat} {a : Nat}
+    {k : List Value → St → Outcome Value} {st : St}
+    (hb : ∀ ws s, Conv (W ws s) → W' ws s = W ws s) (hn : n ≤ n')
+    (h : Conv (hashSumIterO W n a k st)) : hashSumIterO W' n' a k st = hashSumIterO W n a k st := by
+  unfold hashSumIterO at h ⊢
+  split
+  · rfl
+  · rename_i heq
+    rw [heq] at h
+    have hc : Conv (catchBrkO (sumLoop _ (hashSkipW _ a W) (timesNext _) [] 0 n (hashIterSet (· + 1) a st)) (fun rs s => k (hashDropSkips _ a rs s) s)) := h
+    rw [catchBrkO_congr (sumLoop_congr (hashSkipW_congr hb) n n' [] 0 _ hn) (fun _ _ _ => rfl) hc]
+
+theorem hashSumIterO_eventually {W : List Value → St → Outcome Value} {WF : Nat → List Value → St → Outcome Value}
+    {n : Nat} {a : Nat} {k : List Value → St → Outcome Value} {st : St}
+    (hb : ∀ ws s, Conv (W ws s) → Eventually (fun F => WF F ws s = W ws s))
+    (h : Conv (hashSumIterO W n a k st)) :
+    Eventually (fun F => hashSumIterO (WF F) F a k st = hashSumIterO W n a k st) := by
+  unfold hashSumIterO at h ⊢
+  split
+  · exact Eventually.of fun _ => rfl
+  · rename_i heq
+    rw [heq] at h
+    have hc : Conv (catchBrkO (sumLoop _ (hashSkipW _ a W) (timesNext _) [] 0 n (hashIterSet (· + 1) a st)) (fun rs s => k (hashDropSkips _ a rs s) s)) := h
+    exact (catchBrkO_eventually (fun hc => sumLoop_eventually' (hashSkipW_eventually hb) hc) hc).mono
       fun F hF => by rw [hF]
 
 theorem hashEachO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat} {st : St}
@@ -3263,6 +3354,7 @@ theorem hashBangSendO_congr {mode : IntMode} {blk blk' : List Value → St → O
     first
     | exact fun h => hashKeepBangO_congr hb hn h
     | exact fun h => hashIterO_congr (hashAssocBlk_congr hb) hn h
+    | exact fun h => hashSumIterO_congr (hashAssocBlk_congr hb) hn h
     | exact fun h => fetchValuesO_congr hb hn h
     | exact fun h => strValBlockO_congr hb hn h
     | exact fun _ => rfl
@@ -3278,6 +3370,7 @@ theorem hashBangSendO_eventually {mode : IntMode} {blk : List Value → St → O
     first
     | exact fun h => hashKeepBangO_eventually hb h
     | exact fun h => hashIterO_eventually (hashAssocBlk_eventually hb) h
+    | exact fun h => hashSumIterO_eventually (hashAssocBlk_eventually hb) h
     | exact fun h => fetchValuesO_eventually hb h
     | exact fun h => strValBlockO_eventually hb h
     | exact fun _ => Eventually.of fun _ => rfl
@@ -3698,6 +3791,8 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact hashEachO_congr hb hn h
     | exact hashIterO_congr (hashAssocBlk_congr hb) hn h
     | exact hashIterO_congr (hashEntryBlk_congr hb) hn h
+    | exact catchBrkO_congr (sumLoop_congr hb n n' [] 0 st hn) (fun _ _ _ => rfl) h
+    | exact hashSumIterO_congr (hashEntryBlk_congr hb) hn h
     | exact hashSelO_congr hb hn h
     | exact injectO_congr hb hn h
     | exact catchBrkO_congr (blockLoop_congr (postBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) (by unfold eachIdxO at h; exact h)
@@ -3724,6 +3819,8 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact hashEachO_eventually hb h
     | exact hashIterO_eventually (hashAssocBlk_eventually hb) h
     | exact hashIterO_eventually (hashEntryBlk_eventually hb) h
+    | exact catchBrkO_eventually (fun hc => sumLoop_eventually' hb hc) h
+    | exact hashSumIterO_eventually (hashEntryBlk_eventually hb) h
     | exact hashSelO_eventually hb h
     | exact injectO_eventually hb h
     | exact catchBrkO_eventually (fun hc => blockLoop_eventually' (postBlk_eventually hb) hc) (by unfold eachIdxO at h; exact h)

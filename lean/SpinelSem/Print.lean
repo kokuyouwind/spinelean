@@ -21,6 +21,16 @@ def rubyStrBody (s : String) : String :=
       "\\x" ++ String.ofList (if h.length < 2 then '0' :: h else h)
     else String.singleton c
 
+/-- Symbol のリテラル。識別子の形（末尾に `?`・`!`・`=` を1つまで）でない名前は `:"a b"` と引用符で囲む。 -/
+def symToRuby (s : String) : String :=
+  let ident (cs : List Char) : Bool :=
+    match cs with
+    | c :: r => (c.isAlpha || c == '_' || 128 ≤ c.toNat) && r.all (fun c => c.isAlphanum || c == '_' || 128 ≤ c.toNat)
+    | [] => false
+  let cs := s.toList
+  if ident cs || (cs.getLast?.any (fun c => c == '?' || c == '!' || c == '=') && ident cs.dropLast) then s!":{s}"
+  else s!":\"{rubyStrBody s}\""
+
 def intToRuby (n : Int) : String := if n < 0 then s!"({n})" else toString n
 
 /-- `when` のパターン（値と範囲）。 -/
@@ -28,7 +38,7 @@ def CasePat.toRuby : CasePat → String
   | .int n => intToRuby n
   | .str s => s!"\"{rubyStrBody s}\""
   | .range lo hi x => s!"{intToRuby lo}{if x then "..." else ".."}{intToRuby hi}"
-  | .sym s => s!":{s}"
+  | .sym s => symToRuby s
   | .frange lo hi x => s!"{litToRuby lo}{if x then "..." else ".."}{litToRuby hi}"
 where
   litToRuby : RangeLit → String
@@ -106,7 +116,7 @@ partial def Expr.toRuby : Expr → String
     let els := (bodies.drop arms.length).head?.map (fun e => s!" else {e.toRuby}") |>.getD ""
     s!"(case {sub.toRuby}{String.join whens}{els} end)"
   | .range a b x => s!"({a.toRuby}{if x then "..." else ".."}{b.toRuby})"
-  | .sym s => s!":{s}"
+  | .sym s => symToRuby s
   | .const x => x
   | .constSet x e => s!"({x} = {e.toRuby})"
   | .masgn ts es => s!"({", ".intercalate (ts.map MTarget.toRuby)} = {", ".intercalate (es.map Expr.toRuby)}; nil)"

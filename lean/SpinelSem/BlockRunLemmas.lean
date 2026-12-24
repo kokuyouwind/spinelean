@@ -476,27 +476,46 @@ theorem Good.strBinO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} 
     | none => exact Good.liftE h (evalBinOp_noOut _ _ _ _)
     | some r => exact Good.byteBinO h hr
 
+/-- `byteConcat` の例外は、ブロックの外へ抜ける印ではない。 -/
+theorem byteConcat_noOut : ∀ (r : List (StrEnc × List Nat)) e bs x, byteConcat e bs r = .error x →
+    ∀ d v, x ≠ .brkOut d v ∧ x ≠ .retOut d v
+  | [], e, bs, x, hx => by cases hx
+  | p :: r, e, bs, x, hx => by
+    simp only [byteConcat] at hx
+    split at hx
+    · exact byteConcat_noOut r _ _ _ hx
+    · cases hx; exact fun _ _ => ⟨by simp, by simp⟩
+
 /-- バイト列の String がかかわる連結（`byteJoinO`）。 -/
-theorem Good.byteJoinO {F : List Env} {a7 : Bool} {vs : List Value} {sep : Option Value} {err : Error} {st : St}
+theorem Good.byteJoinO {F : List Env} {vs : List Value} {sep : Option Value} {err : Error} {st : St}
     (h : st.frames = F) (herr : ∀ d v, err ≠ .brkOut d v ∧ err ≠ .retOut d v) :
-    Good F (SpinelSem.byteJoinO a7 vs sep err st) := by
-  have hc : ∀ (r : List (StrEnc × List Nat)) e bs x, byteConcat e bs r = .error x → ∀ d v, x ≠ .brkOut d v ∧ x ≠ .retOut d v := by
-    intro r
-    induction r with
-    | nil => intro e bs x hx; cases hx
-    | cons p r ih =>
-      intro e bs x hx
-      simp only [byteConcat] at hx
-      split at hx
-      · exact ih _ _ _ hx
-      · cases hx; exact fun _ _ => ⟨by simp, by simp⟩
+    Good F (SpinelSem.byteJoinO vs sep err st) := by
   unfold SpinelSem.byteJoinO
   dsimp only
   repeat' split
   all_goals first
     | exact Good.err h herr
     | exact Good.mkBytesO h
-    | (rename_i hx; exact Good.err h (hc _ _ _ _ hx))
+    | (rename_i hx; exact Good.err h (byteConcat_noOut _ _ _ _ hx))
+
+/-- バイト列の String を含む式展開（`interpByteO`）。 -/
+theorem Good.interpByteO {F : List Env} {vs : List Value} {err : Error} {st : St}
+    (h : st.frames = F) (herr : ∀ d v, err ≠ .brkOut d v ∧ err ≠ .retOut d v) :
+    Good F (SpinelSem.interpByteO vs err st) := by
+  unfold SpinelSem.interpByteO
+  dsimp only
+  repeat' split
+  all_goals first
+    | exact Good.err h herr
+    | exact Good.mkBytesO h
+    | (rename_i hx; exact Good.err h (byteConcat_noOut _ _ _ _ hx))
+
+theorem Good.strModArrO {F : List Env} {t : String} {b : Nat} {st : St} (h : st.frames = F) :
+    Good F (SpinelSem.strModArrO t b st) := by
+  unfold SpinelSem.strModArrO
+  split
+  · exact Good.liftE h (formatE_noOut _ _)
+  · exact Good.err h (fun _ _ => ⟨by simp, by simp⟩)
 
 theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {st : St} (h : st.frames = F) :
     Good F (SpinelSem.binopO mode op v w st) := by
@@ -504,6 +523,7 @@ theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {
   repeat' split
   all_goals first
     | exact Good.arrDiffO h
+    | exact Good.strModArrO h
     | exact Good.hashCmpO h
     | exact Good.arrPlusO h
     | exact Good.arrTimesO h
@@ -545,10 +565,12 @@ theorem putsO_frames (vs : List Value) (st : St) : Good st.frames (putsO vs st) 
 theorem interpO_frames (vs : List Value) (st : St) : Good st.frames (interpO vs st) := by
   unfold interpO
   split
+  · exact Good.interpByteO rfl (fun _ _ => ⟨by simp, by simp⟩)
   · split
+    · split
+      · exact Good.ok rfl _
+      · exact Good.err rfl (fun _ _ => ⟨by simp, by simp⟩)
     · exact Good.ok rfl _
-    · exact Good.byteJoinO rfl (fun _ _ => ⟨by simp, by simp⟩)
-  · exact Good.ok rfl _
 
 theorem tame_good : ∀ G,
     (∀ e st blk, tame e = true → Good st.frames (eval mode ms G e st blk)) ∧

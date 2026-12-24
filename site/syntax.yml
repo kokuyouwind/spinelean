@@ -116,13 +116,13 @@ chapters:
   - id: symbols
     title: {en: Symbols, ja: Symbol}
     grammar: |
-      symbol-literal ::= ':' ( method-name | setter-name )
+      symbol-literal ::= ':' ( method-name | setter-name | ivar-name | gvar-name | constant-name | «operator|演算子» | string-literal )
     text:
       en: >-
-        A symbol literal is read as [e:sym]. Only names of identifier shape are read (`:a`, `:a?`, `:a!`, `:a=`). Non-ASCII characters count as letters (`:日本`, `:é?`).
+        A symbol literal is read as [e:sym]. You can write any of `:a`, `:+`, `:@a`, and `:"a b"`. The exceptions are names that are not valid UTF-8, and names of two or more characters that start with `%`, which are reserved for internal use. Non-ASCII characters count as letters (`:日本`, `:é?`).
         A symbol with interpolation (`:"a#{x}"`) is rewritten to `"a#{x}".to_sym` before it is read.
       ja: >-
-        Symbol のリテラルは [e:sym] に読みます。識別子の形の名前（`:a`・`:a?`・`:a!`・`:a=`）だけを読みます。ASCII でない文字は英字と同じに扱います（`:日本`・`:é?`）。
+        Symbol のリテラルは [e:sym] に読みます。`:a`・`:+`・`:@a`・`:"a b"` のどれも読めます。読めないのは、正しい UTF-8 でない名前と、`%` で始まる2文字以上の名前（内部で使う）です。ASCII でない文字は英字と同じに扱います（`:日本`・`:é?`）。
         式展開のある Symbol（`:"a#{x}"`）は、`"a#{x}".to_sym` に書き換えてから読みます。
     prism: [SymbolNode, InterpolatedSymbolNode]
     ast: [sym]

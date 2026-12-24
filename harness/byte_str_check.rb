@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # バイト列の String（UTF-8 として正しくないリテラル・ASCII-8BIT）のメソッドのランダムな差分テスト
-# （docs/decisions/2026-12-24-byte-literals.md）。
+# （docs/decisions/2026-12-24-byte-literals.md）。式展開と Hash のキー（docs/decisions/2026-12-24-binary-keys-symbols.md）も混ぜる。
 #
 # `"\xFF"`・`"é".b` などを受け手や引数にする呼び出しをランダムに作り、結果と、呼んだ後の受け手を、CRuby と意味論（CRuby モード）、
 # Spinel と意味論（Spinel モード）で比べる。CRuby と Spinel は、場合ごとにメソッドに分けた1つのプログラムで一度に動かし、意味論は場合ごとに
@@ -70,9 +70,26 @@ class ByteCaseGen
   def any = pick([BROKEN, BINARY, PLAIN, PLAIN].sample(random: @rng))
   def int = @rng.rand(-4..5)
 
+  # Hash のキーにする値（同じ文字の UTF-8 とバイナリ、制御文字も混ぜる）
+  KEYS = ['"\xFF"', '"\xFF".b', '"é"', '"é".b', '"a"', '"a".b', '"\x01".b', '["\xFF".b]', '["a".b, 1]', "1", ":a"].freeze
+
+  def hash_case
+    k = pick(KEYS)
+    lit = "{ #{Array.new(@rng.rand(0..3)) { |i| "#{pick(KEYS)} => #{i}" }.join(", ")} }"
+    pick(["s = #{lit}\n  r = s[#{k}]", "s = #{lit}\n  s[#{k}] = 7\n  r = s.keys.map { |x| x.frozen? }",
+          "s = #{lit}\n  r = [s.key?(#{k}), s.fetch(#{k}, 9), s.delete(#{pick(KEYS)}), s.size]",
+          "t = \"\\xFFa\".b\n  s = #{lit}\n  s[t] = 1\n  t << \"z\"\n  r = [s[t], s[\"\\xFFa\".b], t]",
+          "s = #{lit}\n  r = s.merge({ #{k} => 8 })", "s = #{lit}\n  r = s == { #{k} => 0 }", "s = #{lit}\n  r = s.fetch(#{k})",
+          "s = [#{Array.new(4) { pick(KEYS) }.join(", ")}]\n  r = #{pick(["s.uniq", "s.tally", "s.group_by { |x| x }", "s - [#{k}]"])}"])
+  end
+
   # 1つの場合の本体（`r` に結果、`s` に受け手）
   def body
-    case @rng.rand(12)
+    case @rng.rand(16)
+    when 12, 13 then hash_case
+    when 14, 15
+      parts = Array.new(@rng.rand(1..3)) { pick([any, bytes, '"\x01".b', "1", "nil", "2.5", ":a", "[1]", "1.to_s"]) }
+      "s = #{parts[0]}\n  r = \"#{pick(["", "", "-", "é"])}\#{s}#{parts.drop(1).map { "\#{#{_1}}" }.join}#{pick(["", "!", "é"])}\""
     when 0, 1 then "s = #{bytes}\n  r = s.#{pick(READS)}"
     when 2, 3 then "s = #{bytes}\n  r = s.#{pick(STR_ARG)}(#{any})"
     when 4 then "s = #{any}\n  r = s #{pick(%w[+ == != < <=])} #{bytes}"

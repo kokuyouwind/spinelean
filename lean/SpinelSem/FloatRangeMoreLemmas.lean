@@ -99,6 +99,8 @@ theorem builtinEnumTarget_rangeMinmax :
     builtinEnumTarget? "Range#minmax" = some (enumMinmaxM "Range" true, false) := by
   kernel_rfl
 
+theorem hasProcRet_rangeMinmaxE : (enumMinmaxE true "Range").hasProcRet = false := by decide
+
 /-- **Float の Range の `minmax`（ブロックなし）**: CRuby の `range_minmax` と同じく `min` と `max` を呼び、その2つの新しい配列を
 返す（繰り返さない）。`max` が値 `m` のとき。端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
 theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool} {c : Ctx} {st : St} {m : Value}
@@ -110,9 +112,9 @@ theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeMinmax, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [enumMinmaxM, enumMethod, withHomeO, catchRetO, Expr.hasProcRet, Expr.hasProcRetList]
+  simp [enumMinmaxM, enumMethod, withHomeO, catchRetO, Expr.hasProcRet, Expr.hasProcRetList, hasProcRet_rangeMinmaxE]
   simp [rubym, denote, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
-    arrLit, allocO, blockGivenM_run, blockMarker, outOfModelE]
+    arrLit, allocO, blockGivenM_run, blockMarker]
   have hmin : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "min" [] c s = (.ok (frangeMin lo hi x), s) :=
     fun call s => by rw [dispatch_frange (f := "min")]; simp [liftE, frangeSend, hlo, hls, hhs]
   have hmx : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "max" [] c s = (.ok m, s) :=
