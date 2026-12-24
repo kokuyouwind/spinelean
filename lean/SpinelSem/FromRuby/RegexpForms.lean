@@ -24,6 +24,18 @@ def «__sr_lm_set2» : MethodDef where
   params := ["x", "a1", "a2"]
   body := (.send (.var "x") "[]=" [(.var "a1"), (.var "a2")])
 
+/-- `class RegexpError < StandardError` -/
+def «RegexpError» : ClassDef where
+  name := "RegexpError"
+  members := []
+  parent := some "StandardError"
+
+/-- `def __sr_dup_of(x)` -/
+def «__sr_dup_of» : MethodDef where
+  name := "__sr_dup_of"
+  params := ["x"]
+  body := (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Range")) (.ret (.var "x")) .nil) (.send (.var "x") "dup" []))
+
 /-- `def __sr_re_escape(x)` -/
 def «__sr_re_escape» : MethodDef where
   name := "__sr_re_escape"
@@ -36,12 +48,6 @@ def «__sr_re_union» : MethodDef where
   params := ["xs"]
   body := (.seq (.assign "ys" (.ite (.andOp (.binop .eq (.send (.var "xs") "size" []) (.int 1)) (.isA (.send (.var "xs") "[]" [(.int 0)]) "Array")) (.send (.var "xs") "[]" [(.int 0)]) (.var "xs"))) (.seq (.sendBlock (.var "ys") "each" [] ["y"] ["y"] (.andOp (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "y") "NilClass") (.andOp (.binop .gt (.send (.var "ys") "size" []) (.int 1)) (.isA (.var "y") "Symbol"))) (.binop .eq (.var "y") (.bool true))) (.binop .eq (.var "y") (.bool false))) (.isA (.var "y") "Integer")) (.isA (.var "y") "Float")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.ite (.orOp (.isA (.var "y") "Numeric") (.isA (.var "y") "Symbol")) (.send .nil "%conv" [(.str "%class"), (.var "y")]) (.send (.var "y") "inspect" [])), (.str " into String")])))) (.seq (.andOp (.sendBlock (.var "ys") "any?" [] ["y"] ["y"] (.andOp (.andOp (.notOp (.isA (.var "y") "String")) (.notOp (.isA (.var "y") "Symbol"))) (.notOp (.send (.send .nil "%conv" [(.str "%class_const"), (.str "Regexp")]) "===" [(.var "y")])))) (.send .nil "%oom:Regexp.union of a value other than a Regexp, a String or a Symbol" [])) (.seq (.assign "zs" (.sendBlock (.var "ys") "map" [] ["y"] ["y"] (.ite (.send (.send .nil "%conv" [(.str "%class_const"), (.str "Regexp")]) "===" [(.var "y")]) (.send (.var "y") "to_s" []) (.call "__sr_re_escape" [(.var "y")])))) (.ite (.andOp (.binop .eq (.send (.var "ys") "size" []) (.int 1)) (.send (.send .nil "%conv" [(.str "%class_const"), (.str "Regexp")]) "===" [(.send (.var "ys") "[]" [(.int 0)])])) (.send (.var "ys") "[]" [(.int 0)]) (.send (.ite (.send (.var "ys") "empty?" []) (.str "(?!)") (.send (.var "zs") "join" [(.str "|")])) "%regexp" [(.int 0)]))))))
 
-/-- `class RegexpError < StandardError` -/
-def «RegexpError» : ClassDef where
-  name := "RegexpError"
-  members := []
-  parent := some "StandardError"
-
 /-- `def group_digits(text)` -/
 def «group_digits» : MethodDef where
   name := "group_digits"
@@ -52,25 +58,25 @@ def «group_digits» : MethodDef where
 def «last_group» : MethodDef where
   name := "last_group"
   params := ["line"]
-  body := (.seq (.assign "$~" .nil) (.seq (.ite (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "^(\\w+)(?:=(\\w+))?$") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) .nil (.ret (.str "none"))) (.send (.interp [(.andOp (.var "$~") (.send (.send (.send (.var "$~") "captures" []) "compact" []) "last" [])), (.str " of "), (.send (.seq (.assign "__sr_1" (.int (-2))) (.andOp (.var "$~") (.ite (.isA (.var "__sr_1") "Range") (.raiseC "TypeError" (.str "no implicit conversion of Range into Integer")) (.send (.var "$~") "[]" [(.var "__sr_1")])))) "inspect" [])]) "%str_new" [])))
+  body := (.seq (.assign "$~" .nil) (.seq (.ite (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "^(\\w+)(?:=(\\w+))?$") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) .nil (.ret (.str "none"))) (.send (.interp [(.andOp (.var "$~") (.send (.send (.send (.var "$~") "captures" []) "compact" []) "last" [])), (.str " of "), (.send (.seq (.assign "__sr_2" (.int (-2))) (.andOp (.var "$~") (.ite (.isA (.var "__sr_2") "Range") (.raiseC "TypeError" (.str "no implicit conversion of Range into Integer")) (.send (.var "$~") "[]" [(.var "__sr_2")])))) "inspect" [])]) "%str_new" [])))
 
 /-- `def take_header(line)` -/
 def «take_header» : MethodDef where
   name := "take_header"
   params := ["line"]
-  body := (.seq (.assign "$~" .nil) (.seq (.assign "rest" (.send (.var "line") "dup" [])) (.seq (.assign "name" (.seq (.send (.var "rest") "<<" [(.str "")]) (.andOp (.assign "$~" (.send (.var "rest") "%match_md" [(.send (.str "\\A\\[(\\w+)\\] ?") "%regexp" [(.int 0)])])) (.seq (.assign "__sr_6" (.int 1)) (.ite (.binop .lt (.var "__sr_6") (.send (.var "$~") "size" [])) (.seq (.andOp (.isA (.send (.var "$~") "[]" [(.var "__sr_6")]) "NilClass") (.send .nil "%oom:String#slice! of a group that did not match" [])) (.seq (.send (.var "rest") "[]=" [(.send (.var "$~") "begin" [(.var "__sr_6")]), (.send (.send (.var "$~") "[]" [(.var "__sr_6")]) "size" []), (.str "")]) (.send (.var "$~") "[]" [(.var "__sr_6")]))) .nil))))) (.arr [(.var "name"), (.andOp (.var "$~") (.send (.var "$~") "[]" [(.int 0)])), (.var "rest")]))))
+  body := (.seq (.assign "$~" .nil) (.seq (.assign "rest" (.call "__sr_dup_of" [(.var "line")])) (.seq (.assign "name" (.seq (.send (.var "rest") "<<" [(.str "")]) (.andOp (.assign "$~" (.send (.var "rest") "%match_md" [(.send (.str "\\A\\[(\\w+)\\] ?") "%regexp" [(.int 0)])])) (.seq (.assign "__sr_6" (.int 1)) (.ite (.binop .lt (.var "__sr_6") (.send (.var "$~") "size" [])) (.seq (.andOp (.isA (.send (.var "$~") "[]" [(.var "__sr_6")]) "NilClass") (.send .nil "%oom:String#slice! of a group that did not match" [])) (.seq (.send (.var "rest") "[]=" [(.send (.var "$~") "begin" [(.var "__sr_6")]), (.send (.send (.var "$~") "[]" [(.var "__sr_6")]) "size" []), (.str "")]) (.send (.var "$~") "[]" [(.var "__sr_6")]))) .nil))))) (.arr [(.var "name"), (.andOp (.var "$~") (.send (.var "$~") "[]" [(.int 0)])), (.var "rest")]))))
 
 /-- `def keep_match(line)` -/
 def «keep_match» : MethodDef where
   name := "keep_match"
   params := ["line"]
-  body := (.seq (.assign "$~" .nil) (.seq (.ite (.assign "$~" (.send (.str "k1") "%tilde" [(.send (.str "k(\\d)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) (.seq (.assign "saved" (.var "$~")) (.seq (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "z(.)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) (.seq (.assign "inner" (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)) (.seq (.assign "$~" (.seq (.assign "__sr_2" (.var "saved")) (.ite (.orOp (.isA (.var "__sr_2") "NilClass") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "MatchData")]) "===" [(.var "__sr_2")])) (.var "__sr_2") (.raiseC "TypeError" (.interp [(.str "wrong argument type "), (.send .nil "%conv" [(.str "%class"), (.var "__sr_2")]), (.str " (expected MatchData)")]))))) (.arr [(.var "inner"), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)])))))))
+  body := (.seq (.assign "$~" .nil) (.seq (.ite (.assign "$~" (.send (.str "k1") "%tilde" [(.send (.str "k(\\d)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) (.seq (.assign "saved" (.var "$~")) (.seq (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "z(.)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) (.seq (.assign "inner" (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)) (.seq (.assign "$~" (.seq (.assign "__sr_3" (.var "saved")) (.ite (.orOp (.isA (.var "__sr_3") "NilClass") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "MatchData")]) "===" [(.var "__sr_3")])) (.var "__sr_3") (.raiseC "TypeError" (.interp [(.str "wrong argument type "), (.send .nil "%conv" [(.str "%class"), (.var "__sr_3")]), (.str " (expected MatchData)")]))))) (.arr [(.var "inner"), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)])))))))
 
 /-- `def replace_first(line, word)` -/
 def «replace_first» : MethodDef where
   name := "replace_first"
   params := ["line", "word"]
-  body := (.seq (.assign "$~" .nil) (.rescue (.seq (.assign "t" (.send (.var "line") "dup" [])) (.seq (.assign "new" (.seq (.assign "$~" (.send (.var "t") "%match_md" [(.send (.str "(\\d+)") "%regexp" [(.int 0)])])) (.call "__sr_lm_set2" [(.var "t"), (.send (.str "(\\d+)") "%regexp" [(.int 0)]), (.var "word")]))) (.arr [(.var "t"), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil), (.var "new")]))) [{ classes := ["IndexError"], var := some (.var "e") }] [(.arr [(.send (.var "e") "message" []), (.var "$~")])]))
+  body := (.seq (.assign "$~" .nil) (.rescue (.seq (.assign "t" (.call "__sr_dup_of" [(.var "line")])) (.seq (.assign "new" (.seq (.assign "$~" (.send (.var "t") "%match_md" [(.send (.str "(\\d+)") "%regexp" [(.int 0)])])) (.call "__sr_lm_set2" [(.var "t"), (.send (.str "(\\d+)") "%regexp" [(.int 0)]), (.var "word")]))) (.arr [(.var "t"), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil), (.var "new")]))) [{ classes := ["IndexError"], var := some (.var "e") }] [(.arr [(.send (.var "e") "message" []), (.var "$~")])]))
 
 /-- `def kind(x)` -/
 def «kind» : MethodDef where
@@ -83,16 +89,17 @@ def program : Program := [
   .defn «__sr_lm_offset»,
   .defn «__sr_lm_last_offset»,
   .defn «__sr_lm_set2»,
+  .classDef «RegexpError»,
+  .defn «__sr_dup_of»,
   .defn «__sr_re_escape»,
   .defn «__sr_re_union»,
-  .classDef «RegexpError»,
   .defn «group_digits»,
   .defn «last_group»,
   .defn «take_header»,
   .defn «keep_match»,
   .defn «replace_first»,
   .defn «kind»,
-  .expr (.seq (.constSet "$__sr_4_once" (.arr [.nil])) (.seq (.assign "$~" .nil) (.pOut [(.call "group_digits" [(.str "1234567")]), (.call "group_digits" [(.str "12")])]))),
+  .expr (.seq (.constSet "$__sr_1" (.arr [.nil])) (.seq (.assign "$~" .nil) (.pOut [(.call "group_digits" [(.str "1234567")]), (.call "group_digits" [(.str "12")])]))),
   .expr (.pOut [(.call "last_group" [(.str "a=b")]), (.call "last_group" [(.str "a")]), (.call "last_group" [(.str "?")])]),
   .expr (.pOut [(.call "take_header" [(.str "[info] ready")]), (.call "take_header" [(.str "ready")])]),
   .expr (.pOut [(.call "keep_match" [(.str "xzy")]), (.call "keep_match" [(.str "a")])]),
@@ -102,8 +109,8 @@ def program : Program := [
   .expr (.pOut [(.seq (.assign "__sr_7" (.call "__sr_lm_offset" [(.str "a-b"), (.int 1)])) (.seq (.ite (.var "__sr_7") (.assign "$~" (.send (.str "a-b") "%match_md" [(.send (.str "(b)") "%regexp" [(.int 0)]), (.var "__sr_7")])) (.notOp (.isA (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])])) "NilClass"))) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" [])))), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]),
   .expr (.pOut [(.seq (.assign "__sr_8" (.call "__sr_lm_last_offset" [(.str "a-b"), (.int 2)])) (.seq (.ite (.var "__sr_8") (.seq (.assign "$~" (.send (.str "a-b") "%rindex_md" [(.send (.str "(a|b)") "%regexp" [(.int 0)]), (.var "__sr_8")])) (.send (.str "a-b") "rindex" [(.send (.str "(a|b)") "%regexp" [(.int 0)]), (.var "__sr_8")])) (.notOp (.isA (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])])) "NilClass"))) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" [])))), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]),
   .expr (.rescue (.seq (.assign "__sr_9" (.call "__sr_lm_offset" [(.str "aéb"), (.int 2)])) (.seq (.ite (.var "__sr_9") (.assign "$~" (.send (.str "aéb") "%match_md" [(.send (.str "b") "%regexp" [(.int 0)]), (.var "__sr_9")])) (.notOp (.isA (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])])) "NilClass"))) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" [])))) [{ classes := ["IndexError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
-  .expr (.rescue (.assign "$~" (.seq (.assign "__sr_3" (.int 3)) (.ite (.orOp (.isA (.var "__sr_3") "NilClass") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "MatchData")]) "===" [(.var "__sr_3")])) (.var "__sr_3") (.raiseC "TypeError" (.interp [(.str "wrong argument type "), (.send .nil "%conv" [(.str "%class"), (.var "__sr_3")]), (.str " (expected MatchData)")]))))) [{ classes := ["TypeError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
-  .expr (.sendBlock (.arr [(.int 1), (.int 2)]) "each" [] ["n"] ["n"] (.pOut [(.ite (.assign "$~" (.send (.str "a1b2") "%tilde" [(.orOp (.send (.const "$__sr_4_once") "[]" [(.int 0)]) (.send (.const "$__sr_4_once") "[]=" [(.int 0), (.send (.interp [(.str "[ab]"), (.var "n")]) "%regexp" [(.int 0)])]))])) (.send (.var "$~") "begin" [(.int 0)]) .nil)])),
+  .expr (.rescue (.assign "$~" (.seq (.assign "__sr_4" (.int 3)) (.ite (.orOp (.isA (.var "__sr_4") "NilClass") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "MatchData")]) "===" [(.var "__sr_4")])) (.var "__sr_4") (.raiseC "TypeError" (.interp [(.str "wrong argument type "), (.send .nil "%conv" [(.str "%class"), (.var "__sr_4")]), (.str " (expected MatchData)")]))))) [{ classes := ["TypeError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
+  .expr (.sendBlock (.arr [(.int 1), (.int 2)]) "each" [] ["n"] ["n"] (.pOut [(.ite (.assign "$~" (.send (.str "a1b2") "%tilde" [(.orOp (.send (.const "$__sr_1") "[]" [(.int 0)]) (.send (.const "$__sr_1") "[]=" [(.int 0), (.send (.interp [(.str "[ab]"), (.var "n")]) "%regexp" [(.int 0)])]))])) (.send (.var "$~") "begin" [(.int 0)]) .nil)])),
   .expr (.pOut [(.call "__sr_re_union" [(.arr [(.send (.str "a") "%regexp" [(.int 1)]), (.str "b.c")])]), (.call "__sr_re_union" [(.arr [(.send (.str "a") "%regexp" [(.int 1)])])]), (.call "__sr_re_union" [(.arr [(.arr [])])]), (.seq (.assign "__sr_5" (.str "a")) (.ite (.send (.send .nil "%conv" [(.str "%class_const"), (.str "Regexp")]) "===" [(.var "__sr_5")]) (.var "__sr_5") .nil))]),
   .expr (.rescue (.call "__sr_re_union" [(.arr [(.sym "a"), (.str "b")])]) [{ classes := ["TypeError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.rescue (.raiseC "RegexpError" (.str "bad pattern")) [{ classes := ["RegexpError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])])]
@@ -191,6 +198,19 @@ def «__sr_lm_set2» (call : Callee) : RubyM Value := do
 theorem «__sr_lm_set2_eq» (call : Callee) : denote call RegexpForms.«__sr_lm_set2».body = «__sr_lm_set2» call := by
   simp only [RegexpForms.«__sr_lm_set2», «__sr_lm_set2», denote_unfold] <;> rfl
 
+/-- `def __sr_dup_of(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
+def «__sr_dup_of» (call : Callee) : RubyM Value := do
+  let _ ← if (← orM (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))) (do isAM "Range" (← var "x"))).truthy then (do
+      returnM (← var "x")
+    ) else (do
+      pure .nil
+    )
+  dispatch call (← var "x") "dup" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_dup_of_eq» (call : Callee) : denote call RegexpForms.«__sr_dup_of».body = «__sr_dup_of» call := by
+  simp only [RegexpForms.«__sr_dup_of», «__sr_dup_of», denote_unfold] <;> rfl
+
 /-- `def __sr_re_escape(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
 def «__sr_re_escape» (call : Callee) : RubyM Value := do
   let _ ← assign "s" (← (if (← isAM "Symbol" (← var "x")).truthy then (do dispatch call (← var "x") "to_s" []) else (do var "x")))
@@ -271,7 +291,7 @@ def «last_group» (call : Callee) : RubyM Value := do
     ) else (do
       returnM (← strLit "none")
     )
-  dispatch call (← interp [← andM (do var "$~") (do dispatch call (← dispatch call (← dispatch call (← var "$~") "captures" []) "compact" []) "last" []), ← strLit " of ", ← dispatch call (← (do let _ ← assign "__sr_1" (← lit (-2)); andM (do var "$~") (do (if (← isAM "Range" (← var "__sr_1")).truthy then (do raiseCM "TypeError" (← strLit "no implicit conversion of Range into Integer")) else (do dispatch call (← var "$~") "[]" [← var "__sr_1"]))))) "inspect" []]) "%str_new" []
+  dispatch call (← interp [← andM (do var "$~") (do dispatch call (← dispatch call (← dispatch call (← var "$~") "captures" []) "compact" []) "last" []), ← strLit " of ", ← dispatch call (← (do let _ ← assign "__sr_2" (← lit (-2)); andM (do var "$~") (do (if (← isAM "Range" (← var "__sr_2")).truthy then (do raiseCM "TypeError" (← strLit "no implicit conversion of Range into Integer")) else (do dispatch call (← var "$~") "[]" [← var "__sr_2"]))))) "inspect" []]) "%str_new" []
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «last_group_eq» (call : Callee) : denote call RegexpForms.«last_group».body = «last_group» call := by
@@ -280,7 +300,7 @@ theorem «last_group_eq» (call : Callee) : denote call RegexpForms.«last_group
 /-- `def take_header(line)` を翻訳した Lean のコード（引数はローカル変数 `line`）。 -/
 def «take_header» (call : Callee) : RubyM Value := do
   let _ ← assign "$~" .nil
-  let _ ← assign "rest" (← dispatch call (← var "line") "dup" [])
+  let _ ← assign "rest" (← call "__sr_dup_of" [← var "line"])
   let _ ← assign "name" (← (do let _ ← dispatch call (← var "rest") "<<" [← strLit ""]; andM (do assign "$~" (← dispatch call (← var "rest") "%match_md" [← dispatch call (← strLit "\\A\\[(\\w+)\\] ?") "%regexp" [← lit 0]])) (do (do let _ ← assign "__sr_6" (← lit 1); (if (← binop .lt (← var "__sr_6") (← dispatch call (← var "$~") "size" [])).truthy then (do (do let _ ← andM (do isAM "NilClass" (← dispatch call (← var "$~") "[]" [← var "__sr_6"])) (do dispatch call .nil "%oom:String#slice! of a group that did not match" []); let _ ← dispatch call (← var "rest") "[]=" [← dispatch call (← var "$~") "begin" [← var "__sr_6"], ← dispatch call (← dispatch call (← var "$~") "[]" [← var "__sr_6"]) "size" [], ← strLit ""]; dispatch call (← var "$~") "[]" [← var "__sr_6"])) else (do pure .nil))))))
   arrLit [← var "name", ← andM (do var "$~") (do dispatch call (← var "$~") "[]" [← lit 0]), ← var "rest"]
 
@@ -303,7 +323,7 @@ def «keep_match» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← assign "inner" (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil)))
-  let _ ← assign "$~" (← (do let _ ← assign "__sr_2" (← var "saved"); (if (← orM (do isAM "NilClass" (← var "__sr_2")) (do dispatch call (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "MatchData"]) "===" [← var "__sr_2"])).truthy then (do var "__sr_2") else (do raiseCM "TypeError" (← interp [← strLit "wrong argument type ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "__sr_2"], ← strLit " (expected MatchData)"])))))
+  let _ ← assign "$~" (← (do let _ ← assign "__sr_3" (← var "saved"); (if (← orM (do isAM "NilClass" (← var "__sr_3")) (do dispatch call (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "MatchData"]) "===" [← var "__sr_3"])).truthy then (do var "__sr_3") else (do raiseCM "TypeError" (← interp [← strLit "wrong argument type ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "__sr_3"], ← strLit " (expected MatchData)"])))))
   arrLit [← var "inner", ← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil))]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -314,7 +334,7 @@ theorem «keep_match_eq» (call : Callee) : denote call RegexpForms.«keep_match
 def «replace_first» (call : Callee) : RubyM Value := do
   let _ ← assign "$~" .nil
   rescueM (do
-    let _ ← assign "t" (← dispatch call (← var "line") "dup" [])
+    let _ ← assign "t" (← call "__sr_dup_of" [← var "line"])
     let _ ← assign "new" (← (do let _ ← assign "$~" (← dispatch call (← var "t") "%match_md" [← dispatch call (← strLit "(\\d+)") "%regexp" [← lit 0]]); call "__sr_lm_set2" [← var "t", ← dispatch call (← strLit "(\\d+)") "%regexp" [← lit 0], ← var "word"]))
     arrLit [← var "t", ← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil)), ← var "new"]
   ) [{ classes := ["IndexError"], var := some (.var "e") }] [

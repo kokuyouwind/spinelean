@@ -36,11 +36,17 @@ def «__sr_lines» : MethodDef where
   params := ["s", "sep", "chomp"]
   body := (.seq (.ite (.isA (.var "s") "String") .nil (.send .nil "%oom:lines(chomp:) of this class" [])) (.seq (.ite (.orOp (.isA (.var "sep") "NilClass") (.notOp (.var "chomp"))) (.ret (.send (.var "s") "%fresh" [(.str "lines"), (.var "sep")])) .nil) (.seq (.call "__sr_separator" [(.var "sep")]) (.sendBlock (.send (.var "s") "%fresh" [(.str "lines"), (.var "sep")]) "map" [] ["line"] ["line"] (.call "__sr_chomp" [(.var "line"), (.var "sep")])))))
 
+/-- `def __sr_dup_of(x)` -/
+def «__sr_dup_of» : MethodDef where
+  name := "__sr_dup_of"
+  params := ["x"]
+  body := (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Range")) (.ret (.var "x")) .nil) (.send (.var "x") "dup" []))
+
 /-- `def __sr_split_limit(x, n)` -/
 def «__sr_split_limit» : MethodDef where
   name := "__sr_split_limit"
   params := ["x", "n"]
-  body := (.seq (.orOp (.andOp (.isA (.var "x") "String") (.isA (.var "n") "Integer")) (.send .nil "%oom:split with a limit" [])) (.ite (.andOp (.binop .eq (.var "n") (.int 1)) (.notOp (.send (.var "x") "empty?" []))) (.arr [(.send (.var "x") "dup" [])]) (.seq (.assign "y" (.send (.var "x") "%fresh" [(.str "sub"), (.send (.str "\\A[\\t\\n\\v\\f\\r ]+") "%regexp" [(.int 0)]), (.str "")])) (.ite (.send (.var "y") "empty?" []) (.ite (.orOp (.send (.var "x") "empty?" []) (.binop .eq (.var "n") (.int 0))) (.arr []) (.arr [(.str "")])) (.send (.var "y") "%fresh" [(.str "split"), (.send (.str "[\\t\\n\\v\\f\\r ]+") "%regexp" [(.int 0)]), (.var "n")])))))
+  body := (.seq (.orOp (.andOp (.isA (.var "x") "String") (.isA (.var "n") "Integer")) (.send .nil "%oom:split with a limit" [])) (.ite (.andOp (.binop .eq (.var "n") (.int 1)) (.notOp (.send (.var "x") "empty?" []))) (.arr [(.call "__sr_dup_of" [(.var "x")])]) (.seq (.assign "y" (.send (.var "x") "%fresh" [(.str "sub"), (.send (.str "\\A[\\t\\n\\v\\f\\r ]+") "%regexp" [(.int 0)]), (.str "")])) (.ite (.send (.var "y") "empty?" []) (.ite (.orOp (.send (.var "x") "empty?" []) (.binop .eq (.var "n") (.int 0))) (.arr []) (.arr [(.str "")])) (.send (.var "y") "%fresh" [(.str "split"), (.send (.str "[\\t\\n\\v\\f\\r ]+") "%regexp" [(.int 0)]), (.var "n")])))))
 
 /-- `def __sr_each_byte(x)` -/
 def «__sr_each_byte» : MethodDef where
@@ -109,6 +115,7 @@ def program : Program := [
   .defn «__sr_chomp»,
   .defn «__sr_separator»,
   .defn «__sr_lines»,
+  .defn «__sr_dup_of»,
   .defn «__sr_split_limit»,
   .defn «__sr_each_byte»,
   .defn «__sr_paragraphs»,
@@ -208,11 +215,24 @@ def «__sr_lines» (call : Callee) : RubyM Value := do
 theorem «__sr_lines_eq» (call : Callee) : denote call StringForms.«__sr_lines».body = «__sr_lines» call := by
   simp only [StringForms.«__sr_lines», «__sr_lines», denote_unfold] <;> rfl
 
+/-- `def __sr_dup_of(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
+def «__sr_dup_of» (call : Callee) : RubyM Value := do
+  let _ ← if (← orM (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))) (do isAM "Range" (← var "x"))).truthy then (do
+      returnM (← var "x")
+    ) else (do
+      pure .nil
+    )
+  dispatch call (← var "x") "dup" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_dup_of_eq» (call : Callee) : denote call StringForms.«__sr_dup_of».body = «__sr_dup_of» call := by
+  simp only [StringForms.«__sr_dup_of», «__sr_dup_of», denote_unfold] <;> rfl
+
 /-- `def __sr_split_limit(x, n)` を翻訳した Lean のコード（引数はローカル変数 `x`, `n`）。 -/
 def «__sr_split_limit» (call : Callee) : RubyM Value := do
   let _ ← orM (do andM (do isAM "String" (← var "x")) (do isAM "Integer" (← var "n"))) (do dispatch call .nil "%oom:split with a limit" [])
   if (← andM (do binop .eq (← var "n") (← lit 1)) (do notM (← dispatch call (← var "x") "empty?" []))).truthy then
-    arrLit [← dispatch call (← var "x") "dup" []]
+    arrLit [← call "__sr_dup_of" [← var "x"]]
   else
     let _ ← assign "y" (← dispatch call (← var "x") "%fresh" [← strLit "sub", ← dispatch call (← strLit "\\A[\\t\\n\\v\\f\\r ]+") "%regexp" [← lit 0], ← strLit ""])
     if (← dispatch call (← var "y") "empty?" []).truthy then
