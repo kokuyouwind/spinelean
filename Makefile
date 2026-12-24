@@ -95,6 +95,7 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: core-base-check
 check-multi: core-class-check
@@ -104,6 +105,7 @@ check-multi: fiber-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: keyword-box-check
 check-multi: last-match-check
 check-multi: method-table-check
 check-multi: namespace-check
@@ -111,6 +113,7 @@ check-multi: own-new-check
 check-multi: pack-check
 check-multi: proc-check
 check-multi: reflection-check
+check-multi: respond-check
 check-multi: rewrite-mix-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
@@ -519,6 +522,18 @@ super-check:
 case-eq-check: $(LEAN_DEP)
 	$(CRUBY) harness/case_eq_check.rb
 
+# 呼び先が文面から決まらないキーワード引数・Data の `**h`・クラスの関数の `&b` の、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-24-keyword-box.md）
+.PHONY: keyword-box-check
+keyword-box-check: $(LEAN_DEP)
+	$(CRUBY) harness/keyword_box_check.rb
+
+# ブロックを取る組み込みの読み替え（捨てられるブロック・merge・slice_when・`kind.new(…) { … }` など）のランダムな差分テスト
+# （docs/decisions/2026-12-24-builtin-blocks.md）
+.PHONY: builtin-block-check
+builtin-block-check: $(LEAN_DEP)
+	$(CRUBY) harness/builtin_block_check.rb
+
 .PHONY: pack-check
 pack-check: $(LEAN_DEP)
 	$(CRUBY) harness/pack_check.rb
@@ -526,6 +541,11 @@ pack-check: $(LEAN_DEP)
 .PHONY: reflection-check
 reflection-check: $(LEAN_DEP)
 	$(CRUBY) harness/reflection_check.rb
+
+# `respond_to?`・`super`・クラス自身のインスタンス変数の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-respond-to.md）
+.PHONY: respond-check
+respond-check: $(LEAN_DEP)
+	$(CRUBY) harness/respond_check.rb
 
 # 引数の `*xs` の書き換え（harness/source_rewrite_splat.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: splat-check

@@ -13,9 +13,11 @@
 #    固定した CRuby で調べた結果と一致するか（docs/decisions/2026-12-24-out-of-model.md）
 # 5. 組み込みの操作が、定義し直したメソッドを中で呼ぶかの表（harness/implicit_callers.rb）のうち、代表の名前の行が、
 #    固定した CRuby での実測と一致するか（全部の作り直しは 10 分かかるので、CRuby の版を変えたときに手で流す）
+# 6. harness/respond_names.rb（組み込みのクラスの値とクラスそのものが `respond_to?` に何と答えるか。`respond_to?` の書き換えが使う）が、
+#    固定した CRuby で調べた結果（harness/respond_probe.rb）と一致するか（docs/decisions/2026-12-24-respond-to.md）
 #
 #   ruby harness/tables_check.rb            # 検査
-#   ruby harness/tables_check.rb --update   # harness/core_methods.rb と CoreMethodData.lean を作り直す（CRuby の版を変えたとき）
+#   ruby harness/tables_check.rb --update   # harness/core_methods.rb・harness/respond_names.rb と CoreMethodData.lean を作り直す（CRuby の版を変えたとき）
 
 require "json"
 require "open3"
@@ -28,6 +30,7 @@ CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
 LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
 abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
 CORE_METHODS_FILE = File.join(ROOT, "harness", "core_methods.rb")
+RESPOND_NAMES_FILE = File.join(ROOT, "harness", "respond_names.rb")
 CORE_DATA_FILE = File.join(ROOT, "lean", "SpinelSem", "CoreMethodData.lean")
 
 # 何も読み込んでいない CRuby で調べる（この検査のプロセスは json などを読み込んでいて、Object にメソッドが足されている）。
@@ -160,6 +163,16 @@ generated = core_methods_source(probe)
 if ARGV.include?("--update")
   File.write(CORE_METHODS_FILE, generated)
   puts "tables-check: wrote #{CORE_METHODS_FILE.delete_prefix("#{ROOT}/")}"
+end
+respond, err, st = Open3.capture3({ "LC_ALL" => "C.UTF-8" }, CRUBY, File.join(ROOT, "harness", "respond_probe.rb"))
+abort "tables-check: harness/respond_probe.rb が落ちました: #{err}" unless st.success?
+if ARGV.include?("--update")
+  File.write(RESPOND_NAMES_FILE, respond)
+  puts "tables-check: wrote #{RESPOND_NAMES_FILE.delete_prefix("#{ROOT}/")}"
+end
+unless File.exist?(RESPOND_NAMES_FILE) && File.read(RESPOND_NAMES_FILE) == respond
+  abort "tables-check: harness/respond_names.rb が CRuby #{probe.fetch('RUBY').first} と一致しません" \
+        "（ruby harness/tables_check.rb --update で作り直す）"
 end
 data = core_data_source(probe_cruby(DATA_PROBE))
 if ARGV.include?("--update")

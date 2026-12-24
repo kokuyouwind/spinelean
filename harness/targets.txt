@@ -95,6 +95,7 @@ tests/programs/digits_str.rb DigitsStr
 tests/programs/do_while.rb DoWhile
 tests/programs/do_while_value.rb DoWhileValue
 tests/programs/drop_while.rb DropWhile
+tests/programs/duck_cost.rb DuckCost
 tests/programs/each_with_index_enum.rb EachWithIndexEnum
 tests/programs/early_return.rb EarlyReturn
 tests/programs/endless_aseq.rb EndlessAseq
@@ -299,10 +300,12 @@ tests/programs/open_class.rb OpenClass
 tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
+tests/programs/parcel_fee.rb ParcelFee
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/point_memo.rb PointMemo
 tests/programs/price_table.rb PriceTable
+tests/programs/price_tags.rb PriceTags
 tests/programs/priced_goods.rb PricedGoods
 tests/programs/prime.rb Prime
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
