@@ -12,6 +12,8 @@ require_relative "string_encoding"
 require_relative "fresh_strings"
 require_relative "ast_pattern"
 require_relative "ast_class_body"
+require_relative "ast_instance_exec"
+require_relative "ast_block_pass"
 require_relative "ast_regexp"
 require_relative "source_rewrite"
 
@@ -364,7 +366,7 @@ module SpinelAst
       rescue Unsupported => e
         first = e if first.nil? || rewrite || own_eq
       end
-      break unless source.b.match?(/\bdef\s+==|:==|\balias\b/n)
+      break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
     raise first
   ensure
@@ -604,6 +606,7 @@ module SpinelAst
     # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作るかもしれないプログラム（コメントは見ない）では、
     # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
     @uses_num = num_node?(root)
+    @rescues = source.b.match?(/\brescue\b/n)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -633,6 +636,7 @@ module SpinelAst
     # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
     @all_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
     @uses_catch = false
+    exec_init(root)
     # ファイルの中のクラスの名前と、代入している定数の名前（どちらでもない定数の参照は読まない）
     @class_names = stmts.grep(Prism::ClassNode).map { |c| c.constant_path.name.to_s rescue nil }.compact - OPEN_CLASSES.keys
     # docs/decisions/2026-12-02-struct-retry.md: Struct のクラス。トップレベルの `C = Struct.new(:a, ...)`（do ... end の
@@ -713,6 +717,8 @@ module SpinelAst
     # ブロックや lambda の中から、外側のローカル変数に代入している変数の名前
     @exc_closure_writes = find_nodes(root) { exc_local_write?(_1) && _1.depth.positive? }.map { _1.name.to_s }.uniq
     freeze_init(root)
+    # initialize の中の self と、ブロックの中の `@x = e` があるので、クラスはどれもヒープに置く
+    @freeze_heap ||= @exec_used
     analyze(root, [[root, false]])
     @scopes = [root]
     @in_proc = false
@@ -739,6 +745,7 @@ module SpinelAst
       @top_lines.concat([n.location.start_line] * r.size)
       r
     end
+    out = exec_defs_top(out) unless @exec_defs.empty?
     out = top_last_match_init(out) if @re_scope
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
@@ -1094,7 +1101,7 @@ module SpinelAst
     name = node.name.to_s
     (node.receiver.nil? && PROC_KERNEL.include?(name)) ||
       (node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new") ||
-      @blk_methods.include?(name) || chunk_enum?(node) || lazy_block_op?(node)
+      @blk_methods.include?(name) || chunk_enum?(node) || lazy_block_op?(node) || exec_call?(node)
   end
 
   # docs/decisions/2026-12-15-enumerator-lazy.md: Enumerator::Lazy を返す呼び出しか（`x.lazy` と、その段に段を足すもの）。
@@ -1408,6 +1415,8 @@ module SpinelAst
       else find_nodes(n) { |d| d.is_a?(Prism::DefNode) }
       end
     end
+    # `instance_exec` で self が替わりうるブロックは、トップレベルとトップレベルのメソッドにも書ける
+    inner += stmts.flat_map { |n| find_nodes(n) { _1.is_a?(Prism::BlockNode) || _1.is_a?(Prism::LambdaNode) } } if @exec_used
     reach = fcall_names(inner) & @top_methods
     loop do
       more = (fcall_names(stmts.grep(Prism::DefNode).select { |d| reach.include?(d.name.to_s) }) & @top_methods) - reach
@@ -1446,6 +1455,7 @@ module SpinelAst
 
   # レシーバなしの呼び出し `name(...)` を、トップレベルのメソッド `name` の呼び出しとして読んでよいかを確かめる
   def top_call_check(name, node)
+    return if @exec_top.key?(node)
     owner = nonmain_owner(name) or return
     raise Unsupported, "call of the top-level method #{name} where self may have its own #{name} (#{owner}) (#{loc(node)})"
   end
@@ -2244,6 +2254,9 @@ module SpinelAst
     ps = defs.map { |d| params(d.parameters) }.uniq
     raise Unsupported, "method(:#{f}) of methods with different parameters (#{loc(node)})" unless ps.size == 1
 
+    # 値にしている lambda は、呼び出しに渡したブロックを f に渡さない
+    raise Unsupported, "method(:#{f}) of a method that uses its block (#{loc(node)})" if defs.any? { |d| d.body && (uses_block_node?(d.body) || contains_super?(d.body)) }
+
     vars = ps[0].map { { t: "var", name: _1 } }
     call =
       if @ctx && @ctx[:members].include?(f)
@@ -2702,6 +2715,9 @@ module SpinelAst
 
   def expr(node)
     return @safe_recv[node] if @safe_recv.key?(node)
+    if @ctx&.dig(:rebind) == :class && (node.class.name.start_with?("Prism::InstanceVariable") || node.is_a?(Prism::DefinedNode))
+      return exec_by_self { expr(node) }
+    end
     return class_ivar(node) if singleton_self? && node.class.name.start_with?("Prism::InstanceVariable")
     case node
     when Prism::IntegerNode then { t: "int", v: node.value.to_s }
@@ -2862,6 +2878,7 @@ module SpinelAst
     when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node)
     when Prism::SelfNode
       raise Unsupported, "self outside an instance method (#{loc(node)})" unless @ctx
+      return exec_by_self { expr(node) } if @ctx[:rebind] == :class
       return class_self(node) if class_self?
       raise Unsupported, "a module as a value (#{loc(node)})" if singleton_self?
       { t: "self" }
@@ -3382,9 +3399,12 @@ module SpinelAst
   # proc（lambda でないもの。`&blk` に渡すブロックを含む）の return は、proc を作ったメソッドから戻るので、
   # initialize の中では読まない（CRuby では new の値に影響しないが、意味論ではメソッドの値になってしまう）。
   # トップレベルに書いたものはプログラムを終える（意味論の topError）。lambda の return は lambda から戻るので、いつも読む
-  def proc_lit(node, lam, block_lit: false, pred: false)
+  # exec: `instance_exec` に書いたブロックで、self がいつも替わる（ast_instance_exec.rb）
+  def proc_lit(node, lam, block_lit: false, pred: false, exec: false)
     ret_ok = !(!lam && @in_init) && !pred
     saved_pred = @in_pred
+    saved_ctx = @ctx
+    @ctx = exec_ctx(exec)
     @in_pred = true if pred
     b = with_scope(node) do
       with_init(lam ? false : @in_init) do
@@ -3394,6 +3414,7 @@ module SpinelAst
     { t: "proc", lambda: lam, params: block_params(node), captures: (@captures[node] || []).uniq, body: b }
   ensure
     @in_pred = saved_pred
+    @ctx = saved_ctx
   end
 
   def with_init(v)
@@ -3728,7 +3749,8 @@ module SpinelAst
     if fn
       { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
-      { t: "send_proc", recv:, name:, args:, block: pe }
+      passed = block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
+      passed || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       { t: "send_proc", recv: { t: "self" }, name:, args:, block: pe }
     elsif @top_methods.include?(name)
@@ -3909,6 +3931,11 @@ module SpinelAst
       node = node.copy(name: :to_a) if node.name == :force
       # docs/decisions/2026-12-15-enumerator-lazy-two.md: `eager` は段の Enumerator を回すふつうの Enumerator
       return { t: "send", recv: expr(node.receiver), name: "%lazy_eager", args: [] } if node.name == :eager
+    end
+    return exec_call(node) if exec_call?(node)
+    return owned_call(node) if owned_call?(node)
+    if node.receiver.nil? && @ctx&.dig(:rebind) && (r = exec_implicit(node))
+      return r
     end
     return by_n_to_a_call(node) if by_n_to_a?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
@@ -4164,7 +4191,10 @@ module SpinelAst
         unless v.nil? || ARRAY_NEW_FILL.any? { |k| v.is_a?(k) }
           raise Unsupported, "Array.new(n, v) with v other than a literal or a constant (#{loc(node)})"
         end
-        return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: args[0] }
+        # 負の長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
+        size = args[0]
+        size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && size[:v].to_i >= 0)
+        return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: size }
       end
       # `String.new`・`String.new(s)` は、同じ中身の書き換えできる String を作る内部のメソッド `%str_new`
       # （docs/decisions/2026-12-07-mutable-string.md。`String.new` は空の文字列の）。キーワード引数（capacity: など）は読まない

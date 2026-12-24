@@ -31,7 +31,7 @@ theorem floatRationalizeEpsE_int_zero (x : Float.Model) (hneg : Float.Model.lt x
     floatRationalizeEpsE m x (.int 0) =
       match floatRat x with
       | none => .error (.exc "FloatDomainError" (floatDomainMsg x))
-      | some (n, d) => floatRatResult m n d := by
+      | some (n, d) => ratResultE m n d := by
   have hs : (FloatRat.RatEnds.float x x).same = true := hsame
   simp only [floatRationalizeEpsE, floatEpsEnds?, hneg]
   simp only [ite_true, Bool.false_eq_true, ite_false]

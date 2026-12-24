@@ -22,7 +22,11 @@ def enumrFindBody : Expr :=
   .ite (.var enumU) (enumNeedBlockE "find" (.seq (.assign enumR .nil)
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
       (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumX)) (.brk .nil)) .nil)) (.var enumR))))
-    (outOfModelE "Enumerable#find with ifnone")
+    (enumNeedBlockE "find" (.seq (.assign enumF (.bool false)) (.seq (.assign enumR .nil)
+      (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
+        (.ite (.yield [.var enumX])
+          (.seq (.assign enumF (.bool true)) (.seq (.assign enumR (.var enumX)) (.brk .nil))) .nil))
+        (.ite (.orOp (.var enumF) (.isA (.var cmpA) "NilClass")) (.var enumR) (.send (.var cmpA) "call" []))))))
 
 theorem builtinEnumTarget_enumrFind :
     builtinEnumTarget? "Enumerator#find&" =

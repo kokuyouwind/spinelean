@@ -701,60 +701,83 @@ end Shape
 
 /-! ## invokeO と whileLoop の補題 -/
 
+theorem invokeBlockN_congr {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeBlockN run m vs st)) :
+    invokeBlockN run' m vs st = invokeBlockN run m vs st := by
+  unfold invokeBlockN at h ⊢
+  by_cases hl : m.params.length = vs.length
+  · simp only [hl, ite_true] at h ⊢
+    have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
+      conv_of_restoreMatch h
+    rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
+  · simp only [hl, ite_false] at h ⊢
+    by_cases ho : m.optOk vs.length = true
+    · simp only [ho, ite_true] at h ⊢
+      have hc := conv_of_restoreMatch h
+      rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+    · simp only [ho, Bool.false_eq_true, ite_false]
+
+theorem invokeBlockN_eventually {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s)) (h : Conv (invokeBlockN run m vs st)) :
+    Eventually (fun F => invokeBlockN (R F) m vs st = invokeBlockN run m vs st) := by
+  unfold invokeBlockN at h ⊢
+  by_cases hl : m.params.length = vs.length
+  · simp only [hl, ite_true] at h ⊢
+    have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
+      conv_of_restoreMatch h
+    exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
+      (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+      fun F hF => by rw [hF]
+  · simp only [hl, ite_false] at h ⊢
+    by_cases ho : m.optOk vs.length = true
+    · simp only [ho, ite_true] at h ⊢
+      have hc := conv_of_restoreMatch h
+      exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
+        (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+        fun F hF => by rw [hF]
+    · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+
+/-- `invokeBlockO` は、可変長引数を配列にまとめてから `invokeBlockN` を呼ぶ。 -/
+theorem invokeBlockO_eq (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
+    (st : St) : invokeBlockO mode ms run g vs st =
+      match ms.find? g with
+      | none => (.error (missingMethod mode g), st)
+      | some m =>
+        match m.rest with
+        | none => invokeBlockN run m vs st
+        | some r =>
+          if m.params.length ≤ vs.length then
+            invokeBlockN run (m.restDef r) (vs.take m.params.length ++ [.ref "Array" st.heap.length])
+              { st with heap := st.heap ++ [.arr (vs.drop m.params.length)] }
+          else invokeBlockN run (m.restDef r) vs st := by
+  unfold invokeBlockO
+  cases ms.find? g with
+  | none => rfl
+  | some m => cases hrs : m.rest <;> simp only [hrs] <;> rfl
+
 theorem invokeBlockO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {g : String}
     {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeBlockO mode ms run g vs st)) :
     invokeBlockO mode ms run' g vs st = invokeBlockO mode ms run g vs st := by
-  unfold invokeBlockO at h ⊢
-  cases hf : ms.find? g with
-  | none => rfl
-  | some m =>
-    rw [hf] at h
-    cases hrs : m.rest with
-    | some _ => simp only [hrs]
-    | none =>
-      simp only [hrs] at h ⊢
-      by_cases hl : m.params.length = vs.length
-      · simp only [hl, ite_true] at h ⊢
-        have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
-          conv_of_restoreMatch h
-        rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-      · simp only [hl, ite_false] at h ⊢
-        by_cases ho : m.optOk vs.length = true
-        · simp only [ho, ite_true] at h ⊢
-          have hc := conv_of_restoreMatch h
-          rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
-        · simp only [ho, Bool.false_eq_true, ite_false]
+  simp only [invokeBlockO_eq] at h ⊢
+  split at h
+  · rfl
+  · split at h
+    · exact invokeBlockN_congr hr h
+    · split at h <;> rename_i hl <;> simp only [hl, ite_true, ite_false] <;> exact invokeBlockN_congr hr h
 
 theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {g : String} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
     (h : Conv (invokeBlockO mode ms run g vs st)) :
     Eventually (fun F => invokeBlockO mode ms (R F) g vs st = invokeBlockO mode ms run g vs st) := by
-  unfold invokeBlockO at h ⊢
-  cases hf : ms.find? g with
-  | none => exact Eventually.of fun _ => rfl
-  | some m =>
-    rw [hf] at h
-    cases hrs : m.rest with
-    | some _ => exact Eventually.of fun _ => by simp only [hrs]
-    | none =>
-      simp only [hrs] at h ⊢
-      by_cases hl : m.params.length = vs.length
-      · simp only [hl, ite_true] at h ⊢
-        have hc : Conv (withHomeO m.body.hasProcRet ((blockMarker, .bool true) :: m.params.zip vs) st (fun s => catchRetO (run m s))) :=
-          conv_of_restoreMatch h
-        exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
-          (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-          fun F hF => by rw [hF]
-      · simp only [hl, ite_false] at h ⊢
-        by_cases ho : m.optOk vs.length = true
-        · simp only [ho, ite_true] at h ⊢
-          have hc := conv_of_restoreMatch h
-          exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults vs.length) s))
-            (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-            fun F hF => by rw [hF]
-        · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+  simp only [invokeBlockO_eq] at h ⊢
+  split at h
+  · exact Eventually.of fun _ => rfl
+  · split at h
+    · exact invokeBlockN_eventually hr h
+    · split at h <;> rename_i hl <;> simp only [hl, ite_true, ite_false] <;> exact invokeBlockN_eventually hr h
 
   /-! ### Proc の呼び出し -/
 
@@ -764,7 +787,14 @@ theorem procSendO_congr {inv inv' : String → List Value → St → Outcome Val
   unfold procSendO at h ⊢
   by_cases hc : procCallAlias f = true
   · rw [if_pos hc] at h; rw [if_pos hc, if_pos hc]; exact hi _ _ _ h
-  · rw [if_neg hc, if_neg hc]
+  · rw [if_neg hc] at h; rw [if_neg hc, if_neg hc]
+    split at h <;> first
+      | exact hi _ _ _ h
+      | rfl
+      | (rename_i b; revert h
+         cases arrGet st.heap b with
+         | none => intro _; rfl
+         | some ws => intro h; exact hi _ _ _ h)
 
 theorem procSendO_eventually {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
@@ -774,7 +804,14 @@ theorem procSendO_eventually {inv : String → List Value → St → Outcome Val
   unfold procSendO at h ⊢
   by_cases hc : procCallAlias f = true
   · rw [if_pos hc] at h; exact (hi _ _ _ h).mono fun F hF => by rw [if_pos hc, if_pos hc, hF]
-  · exact Eventually.of fun _ => by rw [if_neg hc, if_neg hc]
+  · rw [if_neg hc] at h; simp only [if_neg hc]
+    split at h <;> first
+      | exact hi _ _ _ h
+      | exact Eventually.of fun _ => rfl
+      | (rename_i b; revert h
+         cases arrGet st.heap b with
+         | none => intro _; exact Eventually.of fun _ => rfl
+         | some ws => intro h; exact hi _ _ _ h)
 
 theorem procBodyO_congr {run run' : MethodDef → St → Outcome Value} {body : Expr} {env : Env} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (procBodyO run body env st)) :
@@ -789,160 +826,181 @@ theorem procBodyO_eventually {run : MethodDef → St → Outcome Value}
   unfold procBodyO at h ⊢
   exact (hr _ _ (conv_of_restoreMatch h)).mono fun F hF => by rw [hF]
 
+theorem procApplyO_congr {mode : IntMode} {run run' : MethodDef → St → Outcome Value} {a : Nat} {lam : Bool}
+    {ps : List String} {body : Expr} {env : Env} {ws : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (procApplyO mode run a lam ps body env ws st)) :
+    procApplyO mode run' a lam ps body env ws st = procApplyO mode run a lam ps body env ws st := by
+  unfold procApplyO at h ⊢
+  split
+  · rfl
+  · rename_i hl
+    simp only [hl] at h
+    split
+    · rfl
+    · rename_i hs
+      simp only [hs] at h
+      exact excO_congr (fun h => handleO_congr
+        (fun hc => withHomeO_congr (fun s hs' => by rw [hr _ _ (conv_of_retSel hs')]) hc)
+        (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
+
+theorem procApplyO_eventually {mode : IntMode} {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {a : Nat} {lam : Bool} {ps : List String} {body : Expr} {env : Env}
+    {ws : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
+    (h : Conv (procApplyO mode run a lam ps body env ws st)) :
+    Eventually (fun F => procApplyO mode (R F) a lam ps body env ws st = procApplyO mode run a lam ps body env ws st) := by
+  unfold procApplyO at h ⊢
+  split
+  · exact Eventually.of fun _ => rfl
+  · rename_i hl
+    simp only [hl] at h
+    split
+    · exact Eventually.of fun _ => rfl
+    · rename_i hs
+      simp only [hs] at h
+      exact excO_eventually (fun h => handleO_eventually
+        (X := fun F' => withHomeO (lam && body.hasProcRet) _ st
+          (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (R F' _ s)))
+        (fun hc => withHomeO_eventually (K := fun F' s => (if lam then catchRetO else retToO (procRetErr env a)) (R F' _ s))
+          (fun s hs' => (hr _ _ (conv_of_retSel hs')).mono fun F' hF => by simp only [hF]) hc)
+        (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
+
 theorem invokeProcO_congr {mode : IntMode} {run run' : MethodDef → St → Outcome Value} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeProcO mode run vs st)) :
     invokeProcO mode run' vs st = invokeProcO mode run vs st := by
-  rcases vs with _ | ⟨v, ws⟩
-  · rfl
-  cases v <;> try rfl
-  rename_i c a
   unfold invokeProcO at h ⊢
-  simp only at h ⊢
-  cases hh : st.heap[a]? with
-  | none => rfl
-  | some o =>
-    rw [hh] at h
-    cases o with
-    | proc lam ps body env =>
-      simp only at h ⊢
-      split
-      · rfl
-      · rename_i hl
-        simp only [hl] at h
-        split
-        · rfl
-        · rename_i hs
-          simp only [hs] at h
-          exact excO_congr (fun h => handleO_congr
-            (fun hc => withHomeO_congr (fun s hs' => by rw [hr _ _ (conv_of_retSel hs')]) hc)
-            (fun _ _ _ => rfl) (fun _ _ _ => rfl) h) h
-    | procComp lam p q =>
-      simp only at h ⊢
-      exact procBodyO_congr hr h
-    | procCurry lam n p got =>
-      simp only at h ⊢
-      by_cases hl : (((got ++ ws).length : Int) < n)
-      · simp only [hl, ite_true]
-      · simp only [hl, ite_false] at h ⊢
-        exact procBodyO_congr hr h
-    | _ => rfl
+  split at h
+  · split at h
+    · exact procApplyO_congr hr h
+    · exact procBodyO_congr hr h
+    · split at h
+      · rename_i hl; simp only [hl, ite_true]
+      · rename_i hl; simp only [hl, ite_false]; exact procBodyO_congr hr h
+    · rfl
+  · split at h
+    · exact procApplyO_congr hr h
+    all_goals rfl
+  · rfl
 
 theorem invokeProcO_eventually {mode : IntMode} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s)) (h : Conv (invokeProcO mode run vs st)) :
     Eventually (fun F => invokeProcO mode (R F) vs st = invokeProcO mode run vs st) := by
-  rcases vs with _ | ⟨v, ws⟩
-  · exact Eventually.of fun _ => rfl
-  cases v <;> try exact Eventually.of fun _ => rfl
-  rename_i c a
   unfold invokeProcO at h ⊢
-  simp only at h ⊢
-  cases hh : st.heap[a]? with
-  | none => exact Eventually.of fun _ => rfl
-  | some o =>
-    rw [hh] at h
-    cases o with
-    | proc lam ps body env =>
-      simp only at h ⊢
-      split
-      · exact Eventually.of fun _ => rfl
-      · rename_i hl
-        simp only [hl] at h
-        split
-        · exact Eventually.of fun _ => rfl
-        · rename_i hs
-          simp only [hs] at h
-          exact excO_eventually (fun h => handleO_eventually
-            (X := fun F' => withHomeO (lam && body.hasProcRet) _ st
-              (fun s => (if lam then catchRetO else retToO (procRetErr env a)) (R F' _ s)))
-            (fun hc => withHomeO_eventually (K := fun F' s => (if lam then catchRetO else retToO (procRetErr env a)) (R F' _ s))
-              (fun s hs' => (hr _ _ (conv_of_retSel hs')).mono fun F' hF => by simp only [hF]) hc)
-            (fun _ _ _ => Eventually.of fun _ => rfl) (fun _ _ _ => Eventually.of fun _ => rfl) h) h
-    | procComp lam p q =>
-      simp only at h ⊢
-      exact procBodyO_eventually hr h
-    | procCurry lam n p got =>
-      simp only at h ⊢
-      by_cases hl : (((got ++ ws).length : Int) < n)
-      · exact Eventually.of fun _ => by simp only [hl, ite_true]
-      · simp only [hl, ite_false] at h ⊢
-        exact procBodyO_eventually hr h
-    | _ => exact Eventually.of fun _ => rfl
+  split at h
+  · split at h
+    · exact procApplyO_eventually hr h
+    · exact procBodyO_eventually hr h
+    · split at h
+      · rename_i hl; exact Eventually.of fun _ => by simp only [hl, ite_true]
+      · rename_i hl; simp only [hl, ite_false]; exact procBodyO_eventually hr h
+    · exact Eventually.of fun _ => rfl
+  · split at h
+    · exact procApplyO_eventually hr h
+    all_goals exact Eventually.of fun _ => rfl
+  · exact Eventually.of fun _ => rfl
+
+theorem invokeProcArgN_congr {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {b : String} {pv : Value}
+    {ws : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeProcArgN run m b pv ws st)) :
+    invokeProcArgN run' m b pv ws st = invokeProcArgN run m b pv ws st := by
+  unfold invokeProcArgN at h ⊢
+  by_cases hl : m.params.length = ws.length
+  · simp only [hl, ite_true] at h ⊢
+    have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
+      conv_of_restoreMatch h
+    rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
+  · simp only [hl, ite_false] at h ⊢
+    by_cases ho : m.optOk ws.length = true
+    · simp only [ho, ite_true] at h ⊢
+      have hc := conv_of_restoreMatch h
+      rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
+    · simp only [ho, Bool.false_eq_true, ite_false]
+
+theorem invokeProcArgN_eventually {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {m : MethodDef} {b : String} {pv : Value} {ws : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s)) (h : Conv (invokeProcArgN run m b pv ws st)) :
+    Eventually (fun F => invokeProcArgN (R F) m b pv ws st = invokeProcArgN run m b pv ws st) := by
+  unfold invokeProcArgN at h ⊢
+  by_cases hl : m.params.length = ws.length
+  · simp only [hl, ite_true] at h ⊢
+    have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
+      conv_of_restoreMatch h
+    exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
+      (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+      fun F hF => by rw [hF]
+  · simp only [hl, ite_false] at h ⊢
+    by_cases ho : m.optOk ws.length = true
+    · simp only [ho, ite_true] at h ⊢
+      have hc := conv_of_restoreMatch h
+      exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults ws.length) s))
+        (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
+        fun F hF => by rw [hF]
+    · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
+
+/-- `invokeProcArgO` は、可変長引数を配列にまとめてから `invokeProcArgN` を呼ぶ。 -/
+theorem invokeProcArgO_eq (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (pv : Value)
+    (ws : List Value) (st : St) : invokeProcArgO mode ms run g (pv :: ws) st =
+      match ms.find? g with
+      | none => (.error (missingMethod mode g), st)
+      | some m =>
+        match m.blockParam with
+        | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
+        | some b =>
+          if procArgOk pv then
+            match m.rest with
+            | none => invokeProcArgN run m b pv ws st
+            | some r =>
+              if m.params.length ≤ ws.length then
+                invokeProcArgN run (m.restDef r) b pv (ws.take m.params.length ++ [.ref "Array" st.heap.length])
+                  { st with heap := st.heap ++ [.arr (ws.drop m.params.length)] }
+              else invokeProcArgN run (m.restDef r) b pv ws st
+          else (.error (.outOfModel "passing a non-Proc value with &"), st) := by
+  unfold invokeProcArgO
+  cases ms.find? g with
+  | none => rfl
+  | some m => cases hrs : m.rest <;> cases hb : m.blockParam <;> simp only [hrs, hb] <;> rfl
 
 theorem invokeProcArgO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {g : String}
     {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeProcArgO mode ms run g vs st)) :
     invokeProcArgO mode ms run' g vs st = invokeProcArgO mode ms run g vs st := by
-  unfold invokeProcArgO at h ⊢
-  cases hf : ms.find? g with
-  | none => rfl
-  | some m =>
-    rw [hf] at h
-    rcases vs with _ | ⟨pv, ws⟩
-    · rfl
-    simp only at h ⊢
-    cases hrs : m.rest with
-    | some _ => simp only [hrs]
-    | none =>
-      simp only [hrs] at h ⊢
-      cases hb : m.blockParam with
-      | none => rfl
-      | some b =>
-        rw [hb] at h
-        simp only at h ⊢
-        by_cases hp : procArgOk pv = true
-        · by_cases hl : m.params.length = ws.length
-          · simp only [hp, hl, ite_true] at h ⊢
-            have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
-              conv_of_restoreMatch h
-            rw [withHomeO_congr (fun s hs => by rw [hr m s (conv_of_catchRetO hs)]) hc]
-          · simp only [hp, hl, ite_true, ite_false] at h ⊢
-            by_cases ho : m.optOk ws.length = true
-            · simp only [ho, ite_true] at h ⊢
-              have hc := conv_of_restoreMatch h
-              rw [withHomeO_congr (fun s hs => by rw [hr _ s (conv_of_catchRetO hs)]) hc]
-            · simp only [ho, Bool.false_eq_true, ite_false]
-        · simp only [hp, Bool.false_eq_true, ite_false]
+  rcases vs with _ | ⟨pv, ws⟩
+  · unfold invokeProcArgO; cases ms.find? g <;> rfl
+  simp only [invokeProcArgO_eq] at h ⊢
+  split at h
+  · rfl
+  split at h
+  · rfl
+  split at h
+  · rename_i hp
+    simp only [hp, ite_true]
+    split at h
+    · exact invokeProcArgN_congr hr h
+    · split at h <;> rename_i hl <;> simp only [hl, ite_true, ite_false] <;> exact invokeProcArgN_congr hr h
+  · rename_i hp
+    simp only [hp, Bool.false_eq_true, ite_false]
 
 theorem invokeProcArgO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {g : String} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
     (h : Conv (invokeProcArgO mode ms run g vs st)) :
     Eventually (fun F => invokeProcArgO mode ms (R F) g vs st = invokeProcArgO mode ms run g vs st) := by
-  unfold invokeProcArgO at h ⊢
-  cases hf : ms.find? g with
-  | none => exact Eventually.of fun _ => rfl
-  | some m =>
-    rw [hf] at h
-    rcases vs with _ | ⟨pv, ws⟩
-    · exact Eventually.of fun _ => rfl
-    simp only at h ⊢
-    cases hrs : m.rest with
-    | some _ => exact Eventually.of fun _ => by simp only [hrs]
-    | none =>
-      simp only [hrs] at h ⊢
-      cases hb : m.blockParam with
-      | none => exact Eventually.of fun _ => rfl
-      | some b =>
-        rw [hb] at h
-        simp only at h ⊢
-        by_cases hp : procArgOk pv = true
-        · by_cases hl : m.params.length = ws.length
-          · simp only [hp, hl, ite_true] at h ⊢
-            have hc : Conv (withHomeO m.body.hasProcRet ((b, pv) :: m.params.zip ws) st (fun s => catchRetO (run m s))) :=
-              conv_of_restoreMatch h
-            exact (withHomeO_eventually (K := fun F s => catchRetO (R F m s))
-              (fun s hs => (hr m s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-              fun F hF => by rw [hF]
-          · simp only [hp, hl, ite_true, ite_false] at h ⊢
-            by_cases ho : m.optOk ws.length = true
-            · simp only [ho, ite_true] at h ⊢
-              have hc := conv_of_restoreMatch h
-              exact (withHomeO_eventually (K := fun F s => catchRetO (R F (m.withDefaults ws.length) s))
-                (fun s hs => (hr _ s (conv_of_catchRetO hs)).mono fun F hF => by simp only [hF]) hc).mono
-                fun F hF => by rw [hF]
-            · exact Eventually.of fun _ => by simp only [ho, Bool.false_eq_true, ite_false]
-        · exact Eventually.of fun _ => by simp only [hp, Bool.false_eq_true, ite_false]
+  rcases vs with _ | ⟨pv, ws⟩
+  · unfold invokeProcArgO; exact Eventually.of fun _ => by cases ms.find? g <;> rfl
+  simp only [invokeProcArgO_eq] at h ⊢
+  split at h
+  · exact Eventually.of fun _ => rfl
+  split at h
+  · exact Eventually.of fun _ => rfl
+  split at h
+  · rename_i hp
+    simp only [hp, ite_true]
+    split at h
+    · exact invokeProcArgN_eventually hr h
+    · split at h <;> rename_i hl <;> simp only [hl, ite_true, ite_false] <;> exact invokeProcArgN_eventually hr h
+  · rename_i hp
+    exact Eventually.of fun _ => by simp only [hp, Bool.false_eq_true, ite_false]
 
 theorem invokeDefN_congr {run run' : MethodDef → St → Outcome Value} {m : MethodDef} {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeDefN run m vs st)) :
