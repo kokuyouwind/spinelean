@@ -87,6 +87,8 @@ Spinel モードの桁が負の `Float#round` が3本、ほかは1〜2本ずつ�
 | `raise`・`KeyError.new` の `cause:`・`key:` など | 2 | 形による |
 | ほか（1本ずつ。`GC.start(full_mark:)`・`Dir.glob(base:)`・`parameters(lambda:)` など） | 28 | 形による |
 
+1行目の 28 本は [2026-12-24-own-method-keywords.md](2026-12-24-own-method-keywords.md) で対応した。
+
 本数は、`Prism` で呼び出しのメソッド名とキーワードの名前を読んで数えた。
 
 ほかに、読めても意味論の対象外で止まるものがある: 空の区切りの `lines("", chomp: true)`、Spinel モードの桁が負の `Float#round`、

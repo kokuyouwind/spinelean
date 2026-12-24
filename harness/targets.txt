@@ -274,6 +274,7 @@ tests/programs/map_mutating.rb MapMutating
 tests/programs/map_with_index_each.rb MapWithIndexEach
 tests/programs/map_with_index_state.rb MapWithIndexState
 tests/programs/marshal_deep_copy.rb MarshalDeepCopy
+tests/programs/meter_update.rb MeterUpdate
 tests/programs/money_clamp.rb MoneyClamp
 tests/programs/money_operator.rb MoneyOperator output-by-spec
 tests/programs/mutable_str_array.rb MutStrArray
