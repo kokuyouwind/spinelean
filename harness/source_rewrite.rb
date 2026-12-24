@@ -1302,6 +1302,7 @@ require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_enum_blockless"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_errors"
@@ -1309,6 +1310,7 @@ require_relative "source_rewrite_fill"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_implicit"
+require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_libraries"
@@ -1354,6 +1356,7 @@ module SourceRewrite
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     ReopenPass,          # 同じファイルで開き直したクラス・モジュール（source_rewrite_namespaces.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
+    InjectPass,          # 名前を渡す `inject(:gcd)`・`inject(op)`・`inject(*as)`（source_rewrite_inject.rb）
     SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
@@ -1393,6 +1396,7 @@ module SourceRewrite
     RestPass,            # ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
     SplatPass,           # 呼び出しの引数の `*xs`（source_rewrite_splat.rb）
     BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
+    BlocklessPass,       # ブロックなしの `xs.find`・`xs.sort_by` など（source_rewrite_enum_blockless.rb）
     ExplicitBlockPass,   # クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
     OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）
     KeywordPass,         # メソッドのキーワード引数

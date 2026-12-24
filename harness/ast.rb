@@ -446,10 +446,11 @@ module SpinelAst
 
   # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
   # （docs/decisions/2026-12-24-proc-parameters.md）
-  # send_only は、読み直す理由が `o.send(m)` だけのとき。SendPass が名前ごとの呼び出しに分けていなければ、元のまま読む
+  # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
+  # 元のまま読む
   def handed_program(source, path, send_only: false)
     rewritten = SourceRewrite.apply(source)
-    return nil if rewritten == source || (send_only && !rewritten.include?(SourceRewrite::SendPass::ARM))
+    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK].none? { rewritten.include?(_1) })
 
     @rewritten = true
     [rewritten, read_program(rewritten, path)]
@@ -4204,10 +4205,14 @@ module SpinelAst
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
     return block_call(node) if node.block
-    # 演算子の `inject(:+)` は、書き換え（harness/source_rewrite.rb の CallPass）がブロックつきの形にする
-    if %i[inject reduce].include?(node.name) && (op = node.arguments&.arguments&.last).is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
-      raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})"
+    # 名前を渡す `inject(:+)`・`inject(op)` は、書き換え（harness/source_rewrite_inject.rb と CallPass）がブロックつきの形にする
+    if %i[inject reduce].include?(node.name) && node.receiver && !node.block
+      op = node.arguments&.arguments&.last
+      raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})" if op.is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
+      @proc_passed = true
     end
+    # ブロックなしの `xs.find`・`xs.sort_by`・`xs.each_slice(2)` など（harness/source_rewrite_enum_blockless.rb）
+    @proc_passed ||= :send if SourceRewrite::BlocklessPass::NAMES.include?(node.name) && node.receiver && !@rewritten
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?

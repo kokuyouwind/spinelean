@@ -36,6 +36,7 @@ check-diff: byte-str-check
 check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
+check-diff: enum-name-check
 check-diff: fill-check
 check-diff: float-arrays-check
 check-diff: float-check
@@ -439,6 +440,11 @@ int-times-check: $(LEAN_DEP)
 .PHONY: date-jd-check
 date-jd-check: $(LEAN_DEP)
 	$(CRUBY) harness/date_jd_check.rb --seed 1 --count 200
+
+# 名前を渡す inject と、ブロックなしの find・sort_by などの書き換えの差分テスト（docs/decisions/2026-12-24-inject-names.md）
+.PHONY: enum-name-check
+enum-name-check: $(LEAN_DEP)
+	$(CRUBY) harness/enum_name_check.rb
 
 # `$!`・引数のない raise・cause の読み替えのランダムな差分テスト（docs/decisions/2026-12-22-exception-cause.md）
 .PHONY: exc-cause-check
