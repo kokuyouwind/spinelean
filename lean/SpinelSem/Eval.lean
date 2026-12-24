@@ -5646,11 +5646,16 @@ def ownSelfEqO (inv : String → List Value → St → Outcome Value) (c : Strin
   | .error .outOfFuel => (.error .outOfFuel, st)
   | _ => (.error (.outOfModel "== of an object with itself that is not simply true"), st)
 
+/-- 呼び出しの結果の値を true か false にする（CRuby の `num_equal` は、相手の `==` が返した値を真偽値に直して返す）。 -/
+def boolO : Outcome Value → Outcome Value
+  | (.ok v, st) => (.ok (.bool v.truthy), st)
+  | r => r
+
 /-- 二項演算の呼び出し（docs/decisions/2026-12-02-module-comparable.md）。
 - 左辺が Comparable を include したクラスのオブジェクトで、演算子が比較（`< <= > >= == !=`）なら、そのクラスのメソッド
   `C#<` などを呼ぶ（`inv`）。ただし `a == a`（同じオブジェクト）は Comparable#== と同じく `<=>` を呼ばずに true
 - 左辺が Integer・Float で右辺が Comparable のオブジェクトの `==`・`!=` は、CRuby の `Integer#==`（`num_equal`）と同じく
-  右辺の `==` を左右を入れ替えて呼ぶ（`!=` は `!(a == b)`）
+  右辺の `==` を左右を入れ替えて呼び、結果を true か false にする（`!=` は `!(a == b)`）
 - ほかは `binopO` -/
 def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Value) (op : BinOp) (v w : Value) (st : St) :
     Outcome Value :=
@@ -5671,8 +5676,8 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
     | none => binopO mode op v w st
   | .int _ | .float _ =>
     match op, w with
-    | .eq, .ref d _ => if cmpClassH st.heap d then inv (methodKey d "==") [w, v] st else binopO mode op v w st
-    | .ne, .ref d _ => if cmpClassH st.heap d then inv (methodKey d "!=") [w, v] st else binopO mode op v w st
+    | .eq, .ref d _ => if cmpClassH st.heap d then boolO (inv (methodKey d "==") [w, v] st) else binopO mode op v w st
+    | .ne, .ref d _ => if cmpClassH st.heap d then boolO (inv (methodKey d "!=") [w, v] st) else binopO mode op v w st
     -- 右辺が Rational・Complex なら、右辺の `%rop+` などが左辺を Rational・Complex（Float なら右辺を Float）に直して計算する
     -- （CRuby の `coerce`）
     | _, .obj d _ => if d = "Rational" ∨ d = "Complex" then inv (methodKey d ("%rop" ++ op.name)) [w, v] st else binopO mode op v w st
@@ -11706,7 +11711,8 @@ def cpxNegImE : Expr :=
     (.andOp (.isA cpxIm "Float") (.andOp (.opCall .eq cpxIm (.int 0)) (.opCall .lt (.opCall .div (.float 1 0) cpxIm) (.int 0))))
 def cpxSignE : Expr := .ite cpxNegImE (.str "-") (.str "+")
 
-/-- 左辺が Integer・Float で右辺が Complex（self）の二項演算 `op`: `Complex(左辺, 0)` にして計算する（Float は意味論の対象外）。 -/
+/-- 左辺が Integer・Float で右辺が Complex（self）の二項演算 `op`: `Complex(左辺, 0)` にして計算する（Float は意味論の対象外）。
+`==`・`!=` は左右を入れ替える（`num_equal`。左辺が無限大や NaN でも比べられる）。 -/
 def cpxRopM (op : BinOp) : MethodDef :=
   cpxM ("%rop" ++ op.name) [cmpA] []
     (.ite (.orOp (.isA ratA "Integer") (.isA ratA "Float"))
@@ -11714,6 +11720,7 @@ def cpxRopM (op : BinOp) : MethodDef :=
       -- ほかは `coerce` で `Complex(左辺, 0)` にして計算する
       (match op with
         | .add | .mul => .ite (.isA ratA "Integer") (.opCall op .self ratA) (.opCall op (cpxNewE ratA (.int 0)) .self)
+        | .eq | .ne => .opCall op .self ratA
         | _ => .opCall op (cpxNewE ratA (.int 0)) .self)
       (outOfModelE "Complex arithmetic with a value that is not a number"))
 

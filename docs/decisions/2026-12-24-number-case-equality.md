@@ -28,6 +28,14 @@ def numCaseEqMethods : Methods :=
 
 `Integer#===`・`Float#===` を開いて定義し直すプログラムは、これまでどおり断る（`tableOnlyNames`）。
 
+## 一緒に直したもの
+
+- 数の `==` は、相手の `==` が返した値を true か false に直す（`num_equal`）。前は `1 == obj` が `0` や `nil` をそのまま返していた。
+  二項演算 `binopD` の中で直したので、`===` も同じになる
+- `inf == Complex(0, 0)` は、左右を入れ替えて比べる。前は `Complex(inf, 0)` を作ろうとして対象外になっていた
+- `case @x` を `if` に書き換えるとき、パターンの `==`・`===` や式が何かを書き換えるかもしれなければ、`@x` を先に1度だけ読む。
+  前は数のリテラルがあるときだけそうしていて、`when n` や `when change` が `@x` を書き換えると、後のパターンが新しい値と比べていた
+
 ## 読む側から消したもの
 
 意味論が正しくなったので、偽になるのを避けるための読み方をやめた。
@@ -60,6 +68,7 @@ def numCaseEqMethods : Methods :=
 
 ## 確かめ方
 
-- `tests/programs/number_case_equality.rb` で、CRuby・Spinel・意味論の出力が一致する
+- `tests/programs/number_case_equality.rb` で、CRuby・Spinel・意味論の出力が一致する。`number_equality_bool.rb`（真偽値でない値を
+  返す `==`・無限大と NaN）と `case_subject_once.rb`（比べる値を1度だけ読む）も同じ
 - `harness/value_key_check.rb` の4つに1つを、数とも等しくなるオブジェクトを数のパターンで調べるメソッドにした。48 個のシードの 1,920 個で、
   CRuby と意味論が一致した。Spinel は上の違いがあるので比べない

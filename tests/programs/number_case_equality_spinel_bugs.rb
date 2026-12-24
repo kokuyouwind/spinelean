@@ -11,6 +11,13 @@ class Level
   end
 end
 
+class Zero
+  def ==(other)
+    0
+  end
+end
+
 puts 2.0 === Level.new(2)
+puts 2.0 === Zero.new
 puts 3.0 === Level.new(2)
 puts 2 === Level.new(2)

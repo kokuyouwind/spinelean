@@ -527,11 +527,18 @@ module SourceRewrite
         next unless c.predicate.nil? || splat || asks || cs.any? { |e| !literal?(e) }
         next if heredocs_in?(c.predicate || c.conditions[0].conditions[0]) || cs.any? { heredocs_in?(_1) } || (own && splat)
 
-        # 呼んだ `==` が、読み直す変数を書き換えることがある
-        t = c.predicate && (asks || !read_only?(c.predicate)) ? temp : nil
+        # 呼んだ `==`・`===` やパターンの式が、読み直す変数を書き換えることがある
+        again = constant?(c.predicate) || (read_only?(c.predicate) && !own && cs.all? { quiet?(_1) }) if c.predicate
+        t = temp if c.predicate && !again
         c.conditions.each_with_index { |w, i| @edits[w] = -> { when_text(c, w, i, t) } }
         @edits[c] = -> { "(#{"#{t} = (#{text(c.predicate)}); " if t}#{render(c.predicate ? c.predicate.location.end_offset : c.case_keyword_loc.end_offset, c.location.end_offset, [*c.conditions, c.else_clause].compact)})" }
       end
+    end
+
+    # 評価しても何も書き換えないパターン
+    def quiet?(e)
+      e = e.expression if e.is_a?(Prism::SplatNode)
+      read_only?(e) || literal?(e) || e.is_a?(Prism::RegularExpressionNode) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode)
     end
 
     def number?(e) = NUMBERS.any? { e.is_a?(_1) }
