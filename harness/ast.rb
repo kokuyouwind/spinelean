@@ -1298,6 +1298,21 @@ module SpinelAst
     raise Unsupported, "#{name} on an Enumerator::Lazy without a block (#{loc(node)})" if LAZY_FORCE_BLOCK.include?(name) && node.block.nil?
     raise Unsupported, "find_index on an Enumerator::Lazy without a block or a value (#{loc(node)})" if
       name == "find_index" && node.block.nil? && node.arguments.nil?
+    raise Unsupported, "each_with_index or find_index after take(0) (#{loc(node)})" if lazy_take_lost?(node)
+  end
+
+  # CRuby 4.0.4 の `take(0)` は、後ろに each_with_index か find_index があると効かず、元の値がそのまま出てくる。
+  # 意味論の Lazy は空にするので、その前の take の引数が正の整数リテラルのときだけ読む
+  def lazy_take_lost?(node)
+    counted = false
+    while node.is_a?(Prism::CallNode) && node.name != :lazy
+      counted ||= %i[each_with_index find_index].include?(node.name)
+      n = node.arguments&.arguments&.first
+      return true if counted && node.name == :take && !(n.is_a?(Prism::IntegerNode) && n.value.positive?)
+
+      node = unparen(node.receiver)
+    end
+    false
   end
 
   # `x.min_by(n).to_a`・`x.max_by(n).to_a`（docs/decisions/2026-12-15-enumerator-lazy.md）

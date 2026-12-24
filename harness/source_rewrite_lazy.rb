@@ -115,7 +115,7 @@ module SourceRewrite
       up = @parent[n]
       up = @parent[up] while up.is_a?(Prism::ParenthesesNode) || up.is_a?(Prism::StatementsNode)
       return false unless up.is_a?(Prism::CallNode) && inside_receiver?(up, n)
-      return SpinelAst::LAZY_FORCE.include?(up.name.to_s) unless stage?(up)
+      return SpinelAst::LAZY_FORCE.include?(up.name.to_s) && !SpinelAst.lazy_take_lost?(up) unless stage?(up)
 
       forced?(up)
     end

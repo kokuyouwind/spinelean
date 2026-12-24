@@ -393,6 +393,14 @@ FIXED = [
   # 自作の respond_to? と defined?。ブロックの中で定義し直した private のメソッド
   "class A\n  def respond_to?(a, b) = false\n  def foo = 1\nend\nx = A.new\np defined?(x.foo)",
   "class A\n  def f = g\n  private\n  def g = 1\nend\ndef late = A.class_eval { def g = :late }\np A.new.f\nlate\np A.new.g",
+  # 引数を1つだけ受け取る write を持つクラスより前の出力
+  "p 1\nclass One\n  def write(x) = 1\nend\nbegin\n  $stdout = 3\nrescue TypeError\n  p 2\nend\nputc 65",
+  # クラスの値の `==` と、メソッドの一覧
+  "class K\n  def self.==(o) = o.equal?(self)\n  def a = 1\nend\nclass L < K\n  def b = 1\nend\nputs L.instance_methods(false).size",
+  # 変数に入れた遅延評価の take(0) の後の番号づけ、引数のある count など、2つの値を渡す段
+  *["take(0).each_with_index.to_a", "take(0).each_with_index { |x, i| p x }.size", "take(0).each_with_object([]) { |x, m| m << x }", "take(0).to_a", "count(1)", "find_index(1)", "sum(10)", "min(1)", "any?(1)",
+    "each_with_index.map { |x| x }.to_a", "each_with_index.map { |x, i| x + i }.to_a", "first(nil)"].map { "l = [1, 2].lazy\np l.#{_1}" },
+  "p [1, 2].lazy.take(0).each_with_index.to_a",
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__

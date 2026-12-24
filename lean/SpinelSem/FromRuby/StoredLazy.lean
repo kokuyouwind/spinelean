@@ -6,18 +6,19 @@ namespace SpinelSem.FromRuby.StoredLazy
 
 open SpinelSem
 
-/-- `class Lazy__sr` の `def initialize(walk, label, src, many)` -/
+/-- `class Lazy__sr` の `def initialize(walk, label, src, many, none = false)` -/
 def Lazy__sr.«initialize» : MethodDef where
   name := "initialize"
-  params := ["walk", "label", "src", "many"]
-  body := (.seq (.ivarSet "@walk" (.var "walk")) (.seq (.ivarSet "@label" (.var "label")) (.seq (.ivarSet "@src" (.var "src")) (.ivarSet "@many" (.var "many")))))
+  params := ["walk", "label", "src", "many", "none"]
+  body := (.seq (.ivarSet "@walk" (.var "walk")) (.seq (.ivarSet "@label" (.var "label")) (.seq (.ivarSet "@src" (.var "src")) (.seq (.ivarSet "@many" (.var "many")) (.ivarSet "@none" (.var "none"))))))
+  defaults := [(.bool false)]
 
-/-- `class Lazy__sr` の `def stage(name, walk, many = [false], src = nil)` -/
+/-- `class Lazy__sr` の `def stage(name, walk, many = [false], src = nil, none = @none)` -/
 def Lazy__sr.«stage» : MethodDef where
   name := "stage"
-  params := ["name", "walk", "many", "src"]
-  body := (.seq (.cassign "label" (.ivar "@label")) (.new "Lazy__sr" [(.var "walk"), (.procLit true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")])), (.var "src"), (.var "many")]))
-  defaults := [(.arr [(.bool false)]), .nil]
+  params := ["name", "walk", "many", "src", "none"]
+  body := (.seq (.cassign "label" (.ivar "@label")) (.new "Lazy__sr" [(.var "walk"), (.procLit true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")])), (.var "src"), (.var "many"), (.var "none")]))
+  defaults := [(.arr [(.bool false)]), .nil, (.ivar "@none")]
 
 /-- `class Lazy__sr` の `def got(f, x)` -/
 def Lazy__sr.«got» : MethodDef where
@@ -65,12 +66,12 @@ def Lazy__sr.«to_a» : MethodDef where
   params := []
   body := (.seq (.cassign "out" (.arr [])) (.seq (.send (.ivar "@walk") "call" [(.procLit true ["x"] ["out"] (.seq (.send (.cvar "out") "<<" [(.var "x")]) (.bool false)))]) (.cvar "out")))
 
-/-- `class Lazy__sr` の `def first(n = nil)` -/
+/-- `class Lazy__sr` の `def first(n = :__sr_unset)` -/
 def Lazy__sr.«first» : MethodDef where
   name := "first"
   params := ["n"]
-  body := (.seq (.cassign "out" (.arr [])) (.seq (.ite (.isA (.cvar "n") "NilClass") (.seq (.send (.ivar "@walk") "call" [(.procLit true ["x"] ["out"] (.seq (.send (.cvar "out") "<<" [(.var "x")]) (.bool true)))]) (.ret (.send (.cvar "out") "[]" [(.int 0)]))) .nil) (.seq (.ite (.isA (.cvar "n") "Integer") .nil (.send .nil "%oom:Lazy#first with a value other than an Integer" [])) (.seq (.ite (.send (.cvar "n") "negative?" []) (.raiseC "ArgumentError" (.str "attempt to take negative size")) .nil) (.seq (.ite (.send (.cvar "n") "zero?" []) .nil (.send (.ivar "@walk") "call" [(.procLit true ["x"] ["out", "n"] (.seq (.send (.cvar "out") "<<" [(.var "x")]) (.opCall .ge (.send (.cvar "out") "size" []) (.cvar "n"))))])) (.cvar "out"))))))
-  defaults := [.nil]
+  body := (.seq (.cassign "out" (.arr [])) (.seq (.ite (.opCall .eq (.cvar "n") (.sym "__sr_unset")) (.seq (.send (.ivar "@walk") "call" [(.procLit true ["x"] ["out"] (.seq (.send (.cvar "out") "<<" [(.var "x")]) (.bool true)))]) (.ret (.send (.cvar "out") "[]" [(.int 0)]))) .nil) (.seq (.ite (.isA (.cvar "n") "Integer") .nil (.send .nil "%oom:Lazy#first with a value other than an Integer" [])) (.seq (.ite (.send (.cvar "n") "negative?" []) (.raiseC "ArgumentError" (.str "attempt to take negative size")) .nil) (.seq (.ite (.send (.cvar "n") "zero?" []) .nil (.send (.ivar "@walk") "call" [(.procLit true ["x"] ["out", "n"] (.seq (.send (.cvar "out") "<<" [(.var "x")]) (.opCall .ge (.send (.cvar "out") "size" []) (.cvar "n"))))])) (.cvar "out"))))))
+  defaults := [(.sym "__sr_unset")]
 
 /-- `class Lazy__sr` の `def lazy(*xs)` -/
 def Lazy__sr.«lazy» : MethodDef where
@@ -148,21 +149,22 @@ namespace SpinelSem.FromRuby.StoredLazy.Code
 open SpinelSem
 
 set_option linter.unusedVariables false in
-/-- `class Lazy__sr` の `def initialize(walk, label, src, many)` を翻訳した Lean のコード。 -/
+/-- `class Lazy__sr` の `def initialize(walk, label, src, many, none = false)` を翻訳した Lean のコード。 -/
 def Lazy__sr.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@walk" (← var "walk")
   let _ ← ivarSet "@label" (← var "label")
   let _ ← ivarSet "@src" (← var "src")
-  ivarSet "@many" (← var "many")
+  let _ ← ivarSet "@many" (← var "many")
+  ivarSet "@none" (← var "none")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Lazy__sr.«initialize_eq» (call : Callee) : denote call StoredLazy.Lazy__sr.«initialize».body = Lazy__sr.«initialize» call := by
   simp only [StoredLazy.Lazy__sr.«initialize», Lazy__sr.«initialize», denote_unfold] <;> rfl
 
-/-- `class Lazy__sr` の `def stage(name, walk, many = [false], src = nil)` を翻訳した Lean のコード。 -/
+/-- `class Lazy__sr` の `def stage(name, walk, many = [false], src = nil, none = @none)` を翻訳した Lean のコード。 -/
 def Lazy__sr.«stage» (call : Callee) : RubyM Value := do
   let _ ← cassign "label" (← ivar "@label")
-  newObj call "Lazy__sr" [← var "walk", ← procM true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")]), ← var "src", ← var "many"]
+  newObj call "Lazy__sr" [← var "walk", ← procM true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")]), ← var "src", ← var "many", ← var "none"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Lazy__sr.«stage_eq» (call : Callee) : denote call StoredLazy.Lazy__sr.«stage».body = Lazy__sr.«stage» call := by
@@ -255,10 +257,10 @@ def Lazy__sr.«to_a» (call : Callee) : RubyM Value := do
 theorem Lazy__sr.«to_a_eq» (call : Callee) : denote call StoredLazy.Lazy__sr.«to_a».body = Lazy__sr.«to_a» call := by
   simp only [StoredLazy.Lazy__sr.«to_a», Lazy__sr.«to_a», denote_unfold] <;> rfl
 
-/-- `class Lazy__sr` の `def first(n = nil)` を翻訳した Lean のコード。 -/
+/-- `class Lazy__sr` の `def first(n = :__sr_unset)` を翻訳した Lean のコード。 -/
 def Lazy__sr.«first» (call : Callee) : RubyM Value := do
   let _ ← cassign "out" (← arrLit [])
-  let _ ← if (← isAM "NilClass" (← cvar "n")).truthy then (do
+  let _ ← if (← binopM call .eq (← cvar "n") (← symLit "__sr_unset")).truthy then (do
       let _ ← dispatch call (← ivar "@walk") "call" [← procM true ["x"] ["out"] (.seq (.send (.cvar "out") "<<" [(.var "x")]) (.bool true))]
       returnM (← dispatch call (← cvar "out") "[]" [← lit 0])
     ) else (do
