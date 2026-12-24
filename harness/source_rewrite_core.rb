@@ -62,6 +62,8 @@ module SourceRewrite
       @methods = @opens.flat_map { |n| methods_of(n) }
       @opens += @mixed
       @groups = @methods.group_by(&:name)
+      # `<=>` と `cmp` のように、足す関数の名前が同じになるもの
+      raise GiveUp if @groups.keys.map { SourceRewrite.plain_name(_1) }.uniq.size < @groups.size
       @groups.each_value { |ms| raise GiveUp if ms.map(&:klass).uniq.size != ms.size }
       check_order
       check_names
@@ -734,7 +736,8 @@ module SourceRewrite
     def class_only?(n)
       up = @parent[n]
       return true if [Prism::ClassNode, Prism::ModuleNode, Prism::RescueNode, Prism::ConstantPathNode].any? { up.is_a?(_1) }
-      return up.receiver.equal?(n) && !@groups.key?(up.name) if up.is_a?(Prism::CallNode)
+      # `Array.itself` などは、クラスそのものを返す
+      return up.receiver.equal?(n) && !@groups.key?(up.name) && !%i[itself then yield_self tap dup clone freeze send __send__ public_send].include?(up.name) if up.is_a?(Prism::CallNode)
 
       up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && (%i[is_a? kind_of? instance_of?].include?(c.name) || (c.receiver.nil? && %i[raise include].include?(c.name)))
     end

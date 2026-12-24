@@ -88,7 +88,7 @@ module SourceRewrite
     def plain?(n)
       case n
       when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
-      when Prism::CallNode then n.receiver && PLAIN.include?(n.name)
+      when Prism::CallNode then n.receiver && PLAIN.include?(n.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
       when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode,
            Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then true
       else false

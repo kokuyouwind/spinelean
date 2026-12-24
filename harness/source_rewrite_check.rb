@@ -66,11 +66,13 @@ if files.empty?
   files = dirs.flat_map { Dir[File.join(_1, "*.rb")].sort }
 end
 
+PATTERNS = [Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode].freeze
+
 def preludes(dir, src)
   code = src.b
   return [] unless code.include?(SourceRewrite::PREFIX)
 
-  ["-r", INPUT_PRELUDE, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && code.match?(/^\s*in\b|[;\w)\]] in /n))]
+  ["-r", INPUT_PRELUDE, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
 def run(dir, path, src)

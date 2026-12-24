@@ -47,7 +47,7 @@ module SemanticsCompare
       end
     }.each(&:join)
     abort "#{name}: 比べられたものが少なすぎます（#{counts}）" if counts[:same] < opts[:count] / 4
-    puts "#{name}: #{opts[:count]} 本を作り、CRuby と意味論で全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本"
+    puts "#{name}: #{opts[:count]} 本を作り、CRuby と意味論で全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本、CRuby が例外で終わって比べない #{counts[:stopped]} 本"
   end
 
   def compare(source)

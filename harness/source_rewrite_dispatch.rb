@@ -82,7 +82,8 @@ module SourceRewrite
       when :default then as.empty? ? call.(:default, :default_of) : (call.(:default_for, :default_for, -> { text(as[0]) }) if plain && as.size == 1)
       when :default_proc then call.(:default_proc, :default_proc) if as.empty?
       when :default_proc= then as[0].is_a?(Prism::ArrayNode) ? raise(GiveUp) : call.(:set_proc, :set_proc, -> { "(#{text(as[0])})" })
-      when :dig then plain && !as.empty? ? call.(:dig, :dig, -> { "[#{as.map { text(_1) }.join(", ")}]" }) : raise(GiveUp)
+      # 自作の dig には、残りのキーをまとめて渡すことになる
+      when :dig then plain && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :dig } && !as.empty? ? call.(:dig, :dig, -> { "[#{as.map { text(_1) }.join(", ")}]" }) : raise(GiveUp)
       when :values_at
         raise GiveUp unless plain
 
@@ -206,11 +207,18 @@ module SourceRewrite
         next unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Set && n.block.is_a?(Prism::BlockNode) && !heredocs_in?(n)
 
         as = n.arguments&.arguments || []
-        next unless as.size == 1 && !as[0].is_a?(Prism::SplatNode) && !as[0].is_a?(Prism::KeywordHashNode)
+        next unless as.size == 1 && !as[0].is_a?(Prism::SplatNode) && !as[0].is_a?(Prism::KeywordHashNode) && !breaks_out?(n.block.body)
 
         xs = temp
         @edits[n] = -> { "(#{xs} = #{text(as[0])}; #{xs}.nil? ? Set.new : #{xs}.is_a?(Enumerable) ? Set.new(#{xs}.map #{text(n.block)}) : #{ENUMERABLE})" }
       end
+    end
+
+    # このブロックから抜ける break があるか（Set.new の値になる）
+    def breaks_out?(n)
+      return false if n.nil? || [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode].any? { n.is_a?(_1) }
+
+      n.is_a?(Prism::BreakNode) || n.compact_child_nodes.any? { breaks_out?(_1) }
     end
   end
 

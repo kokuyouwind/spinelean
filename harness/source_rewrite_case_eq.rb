@@ -25,7 +25,7 @@ module SourceRewrite
     def plan
       defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :=== }
       return if defs.empty?
-      raise GiveUp if helpers_redefined? || code.match?(REFLECTION) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && (COUNTING + GREPS + %i[is_a? respond_to? select reject]).include?(n.name) }
+      raise GiveUp if helpers_redefined? || code.match?(REFLECTION) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && (COUNTING + GREPS + %i[is_a? respond_to? select reject each_entry]).include?(n.name) }
 
       # 自作の `===` をクラスの関数として持つクラス・モジュール（継承したものも）
       @singles = defs.filter_map { |d| singleton_name(d) }
@@ -35,6 +35,7 @@ module SourceRewrite
       end
       defs.each { |d| rename(d) }
       check_rescues
+      check_mixins(defs)
       objects(defs.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode) })
       @nodes.each { |n| n.is_a?(Prism::CaseNode) ? case_node(n) : (call(n) if n.is_a?(Prism::CallNode)) }
       prepend_definitions { "def #{ASK}(p, v); p.is_a?(String) ? p == v : !p.is_a?(Proc) && p.respond_to?(:#{NAME}) ? p.#{NAME}(v) : p === v; end;" }
@@ -70,6 +71,23 @@ module SourceRewrite
       end
     end
 
+    # モジュールに書いた `===` を、`include M` したクラス。Object#=== を足すと、モジュールの `===` を隠してしまう
+    def check_mixins(defs)
+      mods = defs.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode) }.grep(Prism::ModuleNode).map(&:name) - @singles
+      @mixed = []
+      return if mods.empty?
+      raise GiveUp if code.match?(/\bextend\b/n)
+
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil? && (n.arguments&.arguments || []).any? { |a| !a.is_a?(Prism::ConstantReadNode) || mods.include?(a.name) }
+
+        c = @parent[@parent[n]]
+        raise GiveUp unless c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode)
+
+        @mixed << c.name
+      end
+    end
+
     # `===` を定義していないクラスのオブジェクトの `===`（Object#===。同じものか、`==` が真か）。いちばん上のクラスに足す
     def objects(owners)
       names = []
@@ -77,6 +95,7 @@ module SourceRewrite
         next unless c.constant_path.is_a?(Prism::ConstantReadNode) && !names.include?(c.name) && !CORE_NAMES.include?(c.name) && (c.superclass.nil? || c.superclass.is_a?(Prism::CallNode))
 
         names << c.name
+        next if @mixed.include?(c.name)
         next if owners.any? { |o| o.is_a?(Prism::ClassNode) && o.name == c.name } && !@singles.include?(c.name)
 
         at = (c.superclass || c.constant_path).location.end_offset
@@ -134,9 +153,15 @@ module SourceRewrite
         raise GiveUp if as.size != 1 || as[0].is_a?(Prism::SplatNode) || n.block || heredocs_in?(n) || INSIDE.include?(n.name)
 
         xs, p, x = temp, temp, temp
-        body = GREPS.include?(n.name) ? "to_a.#{n.name == :grep ? :select : :reject}" : n.name
         keep = as[0].is_a?(Prism::ConstantReadNode) && @singles.include?(as[0].name)
-        @edits[n] = -> { "(#{xs} = #{text(n.receiver)}; #{"#{p} = #{text(as[0])}; " unless keep}#{xs}.#{body} { |#{x}| #{ask(as[0], p, x)} })" }
+        body = if !GREPS.include?(n.name) then "#{xs}.#{n.name} { |#{x}| \0 }"
+               elsif code.match?(/\blazy\b/n) then raise GiveUp
+               elsif code.match?(/\bEnumer(?:able|ator)\b/n) # 並べることと `===` を、要素ごとに交互に行う
+                 ys = temp
+                 "#{ys} = []; #{xs}.each_entry { |#{x}| #{ys} << #{x} #{n.name == :grep ? :if : :unless} \0 }; #{ys}"
+               else "#{xs}.to_a.#{n.name == :grep ? :select : :reject} { |#{x}| \0 }"
+               end
+        @edits[n] = -> { "(#{xs} = #{text(n.receiver)}; #{"#{p} = #{text(as[0])}; " unless keep}#{body.sub("\0") { ask(as[0], p, x) }})" }
       end
     end
 
