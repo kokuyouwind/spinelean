@@ -17155,6 +17155,114 @@ def MethodDef.moduleFnOk (m : MethodDef) : Bool :=
   isMethodName m.name && !(reservedMethodNames.contains m.name) && m.name != "initialize" && m.blockParam.isNone &&
     !m.body.hasIvarSet && m.params.all (fun p => p != selfKey && p != ctorKey)
 
+/-! ### `each` が `yield` の値を使うクラスの Enumerable（docs/decisions/2026-12-24-enumerable-block-value.md）
+
+CRuby の Enumerable のメソッドが `each` に渡すブロックは C の関数で、その値はメソッドごとに決まっている（`to_a`・`map`・`count` などは nil、
+`each_with_index`・`each_slice` などは利用者のブロックの値）。`enumerableMethods` などの本体は、集めている配列のような途中の値を返す。
+`each` が `yield` の値を捨てるなら違いは見えないので、値を使いうるクラスにだけ、CRuby と同じ値を返す本体（`MethodDef.blkVals`）を写す。 -/
+
+mutual
+/-- `yield` か、ブロックの値を返しうる呼び出し（`f.call`・`&b` を渡す呼び出し）を含むか。 -/
+def Expr.hasYield : Expr → Bool
+  | .int _ | .bool _ | .nil | .var _ | .str _ | .self | .ivar _ | .float _ _ | .blockGiven | .cvar _ | .sym _ | .const _ | .retry => false
+  | .yield _ | .callProc .. | .sendProc .. => true
+  | .assign _ e | .neg e | .ivarSet _ e | .next e | .brk e | .cassign _ e | .notOp e | .ret e | .constSet _ e
+  | .isA e _ | .raiseC _ e | .raiseV e => e.hasYield
+  | .binop _ a b | .opCall _ a b | .seq a b | .whileLoop a b | .doWhile a b | .andOp a b | .orOp a b | .range a b _
+  | .ensure a b => a.hasYield || b.hasYield
+  | .ite c t e => c.hasYield || t.hasYield || e.hasYield
+  | .call _ args | .puts args | .interp args | .new _ args | .arr args | .hash args | .pOut args | .printOut args
+  | .masgn _ args => Expr.hasYieldList args
+  | .send r f args => f == "call" || r.hasYield || Expr.hasYieldList args
+  | .sendBlock r _ args _ _ body => r.hasYield || Expr.hasYieldList args || body.hasYield
+  | .callBlock _ args _ _ body => Expr.hasYieldList args || body.hasYield
+  | .procLit _ _ _ body => body.hasYield
+  | .caseWhen sub _ bodies => sub.hasYield || Expr.hasYieldList bodies
+  | .rescue b _ hs => b.hasYield || Expr.hasYieldList hs
+  | .rescueEx b _ hs e _ => b.hasYield || Expr.hasYieldList hs || e.hasYield
+
+def Expr.hasYieldList : List Expr → Bool
+  | [] => false
+  | e :: es => e.hasYield || Expr.hasYieldList es
+end
+
+/-- ブロックの値を捨てる、値を順に渡すメソッドの名前（利用者のクラスの同じ名前のメソッドは `Methods.usesYield` が調べる）。 -/
+def iterNames : List String :=
+  ["each", "each_with_index", "reverse_each", "each_pair", "each_key", "each_value", "each_char", "each_index", "each_slice", "each_cons",
+   "each_entry", "times", "upto", "downto", "step"]
+
+/-- 式の中の `yield` の値が、どれも捨てられるか、式の値になるだけか（わからない形は false）。 -/
+def Expr.dropsYield : Expr → Bool
+  | .yield args => !Expr.hasYieldList args
+  | .send r f args => !r.hasYield && !Expr.hasYieldList args
+  | .seq a b | .ensure a b => a.dropsYield && b.dropsYield
+  | .ite c t e => !c.hasYield && t.dropsYield && e.dropsYield
+  | .whileLoop c b | .doWhile c b => !c.hasYield && b.dropsYield
+  | .ret e | .next e => e.dropsYield
+  | .sendBlock r f args _ _ body => iterNames.contains f && !r.hasYield && !Expr.hasYieldList args && body.dropsYield
+  | .sendProc r f args pe => iterNames.contains f && !r.hasYield && !Expr.hasYieldList args && !pe.hasYield
+  | e => !e.hasYield
+
+/-- 名前が `C#each` のように、値を順に渡すメソッドの名前か。 -/
+def isIterKey (g : String) : Bool := iterNames.any (fun f => g.endsWith ("#" ++ f))
+
+/-- 値を順に渡すメソッドで、`yield` の値を使いうるものがあるか。 -/
+def Methods.usesYield (ms : Methods) : Bool := ms.any (fun m => isIterKey m.name && !m.body.dropsYield)
+
+/-- Enumerable の本体の `self.each { |%x| body }` の `body` を `g` で書き換える。 -/
+def Expr.mapEachBody (g : Expr → Expr) : Expr → Expr
+  | .sendBlock .self "each" args ps ls body => .sendBlock .self "each" args ps ls (g body)
+  | .seq a b => .seq (a.mapEachBody g) (b.mapEachBody g)
+  | .ite c t e => .ite c (t.mapEachBody g) (e.mapEachBody g)
+  | .send r f args => .send (r.mapEachBody g) f args
+  | .assign x e => .assign x (e.mapEachBody g)
+  | e => e
+
+/-- ブロックの本体の値を、利用者のブロックを呼んだときはその値、ほかは nil にする。`yield` の後に代入が続く形
+（`each_with_index` の添字、`each_slice` の区切り）は、値を `%y` に覚えてから代入する。 -/
+def Expr.userVal : Expr → Expr
+  | .yield args => .yield args
+  | .seq (.yield args) (.assign x e) => .seq (.assign enumY (.yield args)) (.seq (.assign x e) (.var enumY))
+  | .seq a b => .seq a b.userVal
+  | .ite c t e => .ite c t.userVal e.userVal
+  | .brk e => .brk e
+  | .nil => .nil
+  | e => .seq e .nil
+
+/-- 利用者のブロックの値を `each` に返すメソッド（CRuby の `each_with_index_i`・`each_with_object_i`・`each_slice_i`・`each_cons_i`）。
+ほかのメソッドは、組を足した Hash を返す `to_h`（`enum_to_h_ii`）のほかは、nil を返す。 -/
+def enumUserValNames : List String := ["each_with_index", "each_with_object", "each_slice", "each_cons"]
+
+/-- `each` に渡すブロックの値を CRuby と同じにした、クラス `c` の Enumerable のメソッド。 -/
+def MethodDef.blkVals (c : String) (m : MethodDef) : MethodDef :=
+  let g : Expr → Expr :=
+    if enumUserValNames.any (fun f => methodKey c f == m.name) then Expr.userVal
+    else if m.name == methodKey c "to_h" then fun b => .seq b (.var enumR) else fun b => .seq b .nil
+  { m with body := m.body.mapEachBody g }
+
+/-- `blkVals` の本体を写したクラス `c` の印。 -/
+def blkValsMarker (c : String) : String := c ++ "#%blkvals"
+
+/-- `each` の本体が、ほかの値の `each` などにブロックを渡して回すか。 -/
+def Expr.delegates : Expr → Bool
+  | .sendBlock .. | .sendProc .. => true
+  | .seq a b | .ensure a b | .whileLoop a b | .doWhile a b => a.delegates || b.delegates
+  | .ite _ t e => t.delegates || e.delegates
+  | .ret e | .next e => e.delegates
+  | _ => false
+
+/-- Enumerable を include したクラス `cd` の `each` が、`yield` の値を使いうるか。`each` が値をほかの `each` に渡すこともあるので、
+前に定義したメソッドも見る。 -/
+def ClassDef.eachUsesYield (cd : ClassDef) (ms : Methods) : Bool :=
+  Methods.usesYield (cd.members.map (ClassMember.toMethod cd.name)) || ms.usesYield
+
+/-- 前に定義した Enumerable のクラスで、`blkVals` の本体を写さず、`each` がほかの値の `each` などを回すものがあるか。その後に
+`yield` の値を使うメソッドを定義すると、写した本体の値が見えうるので、意味論の対象外にする（`ClassDef.ok`）。 -/
+def Methods.eachDelegates (ms : Methods) : Bool :=
+  ms.any (fun m => m.name.endsWith "#each" && m.body.delegates &&
+    (let c := String.ofList (m.name.toList.take (m.name.length - 5))
+     (ms.find? (enumMarker c)).isSome && (ms.find? (blkValsMarker c)).isNone))
+
 /-- include の並びが意味論の扱える形か: どれも前に定義したモジュールで、重ならない。Struct・Data のクラスに include するなら、
 モジュールのメソッドはメンバーの読み書きと同じ名前を持たない（Ruby では `C = Struct.new` と `class C < Struct.new` で
 どちらが先に見つかるかが変わるため）。 -/
@@ -17196,6 +17304,8 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
     (if cd.again then (ms.find? (ctorName cd.name)).isSome && !cd.isModule && cd.struct.isNone
      else (ms.find? (ctorName cd.name)).isNone) &&
     (ms.find? (excMarker cd.name)).isNone && !(isExcClass cd.name) &&
+    -- `yield` の値を使うメソッドは、前に定義した Enumerable のクラスの本体の値を見うる
+    !(Methods.usesYield (cd.members.map (ClassMember.toMethod cd.name)) && ms.eachDelegates) &&
     -- モジュールと同じ名前は使わない
     (ms.find? (modMarker cd.name)).isNone &&
     (if cd.isModule then
@@ -17405,8 +17515,10 @@ def ClassDef.inclMethods (cd : ClassDef) (ms : Methods) : Methods :=
     if m = "Comparable" then comparableMethods cd.name else
     -- 組み込みのモジュール Enumerable
     -- 残りの Enumerable（`size` を定義するクラスかどうかで each_slice・each_cons が変わる）
-    if m = "Enumerable" then enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms) ++ enumZipMinmaxMethods cd.name
-      ++ enumSliceWhenMethods cd.name ++ enumExtraMethods cd.name
+    if m = "Enumerable" then
+      let es := enumerableMethods cd.name ++ enumMoreMethods cd.name (cd.definesSize ms) ++ enumZipMinmaxMethods cd.name
+        ++ enumSliceWhenMethods cd.name ++ enumExtraMethods cd.name
+      if cd.eachUsesYield ms then { name := blkValsMarker cd.name, params := [], body := .nil } :: es.map (MethodDef.blkVals cd.name) else es
     else ms.filterMap (MethodDef.inheritTo m cd.name))
 
 /-- ヒープに置くクラスか（Comparable を include したクラスも、`==` が同一性を見るのでヒープに置く）。 -/
