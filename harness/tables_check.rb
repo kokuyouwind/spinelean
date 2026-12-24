@@ -134,7 +134,7 @@ same.call("GEN_NAMES と structGenNames", SpinelAst::GEN_NAMES, lean.fetch("stru
 same.call("OPEN_CLASSES のクラスと openableClasses", SpinelAst::OPEN_CLASSES.keys, lean.fetch("openClasses").keys)
 lean.fetch("openClasses").each do |c, names|
   # `%` を含む名前（意味論の内部のメソッド）は Ruby では定義できないので、ast.rb の表には入れていない
-  same.call("OPEN_CLASSES[#{c}] と builtinMethodNames・primEnumrNames", SpinelAst::OPEN_CLASSES.fetch(c, []), names.reject { _1.include?("%") })
+  same.call("OPEN_CLASSES[#{c}] と builtinMethodNames・tableOnlyNames", SpinelAst::OPEN_CLASSES.fetch(c, []), names.reject { _1.include?("%") })
 end
 missing = lean.fetch("reservedMethodNames") - SpinelAst::TOP_RESERVED
 problems << "TOP_RESERVED に、意味論の reservedMethodNames の #{missing.inspect} がありません" unless missing.empty?

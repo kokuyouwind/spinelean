@@ -508,59 +508,40 @@ module SourceRewrite
   # `when A, *xs` は、書いた順に `A === v`、xs の中身の `x === v` を調べる。
   #
   # `when 2` の `2 === v` は、v が数でなければ `v == 2` を呼ぶ。意味論の `case` はメソッドを呼ばないので、ファイルが `==` を定義するか
-  # Comparable を include していれば、数のパターンを持つ case も if にし、リテラルのパターンは `2 == v` と書く
-  # （docs/decisions/2026-12-24-case-when-equality.md）
+  # Comparable を include していれば、数のパターンを持つ case も if にする（docs/decisions/2026-12-24-case-when-equality.md）
   class CasePass < Pass
     NUMBERS = [Prism::IntegerNode, Prism::FloatNode].freeze
-    # `===` が `==` と同じリテラル
-    PLAIN = (NUMBERS + [Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode]).freeze
 
     private
 
     def plan
       # 組み込みの値の `x === v` は、このファイルが定義した `==` を呼ぶことがある
       own = own_to_a? || helpers_redefined? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) } || code.match?(/\binclude Comparable\b/n)
-      asked = own_equality?
+      asked = @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :== } || code.match?(/\binclude\b[^\n;]*\bComparable\b/n)
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :=== } && code.match?(/\bprivate\b/n)
 
       @nodes.grep(Prism::CaseNode).each do |c|
         cs = c.conditions.flat_map(&:conditions)
         splat = cs.any?(Prism::SplatNode)
-        asks = asked && !c.predicate.nil? && cs.any? { number?(_1) } && cs.all? { |e| plain?(e) || fixed?(e) }
-        # 数の `===` が自分の `==` を呼びうるのに `==` と書けないもの
-        next if asked && !asks && !splat && cs.any? { number?(_1) } && !c.predicate.nil?
+        asks = asked && !c.predicate.nil? && cs.any? { number?(_1) }
         next unless c.predicate.nil? || splat || asks || cs.any? { |e| !literal?(e) }
         next if heredocs_in?(c.predicate || c.conditions[0].conditions[0]) || cs.any? { heredocs_in?(_1) } || (own && splat)
 
-        # 呼んだ `==` が、読み直す変数を書き換えることがある
-        t = c.predicate && (asks || !read_only?(c.predicate)) ? temp : nil
-        c.conditions.each_with_index { |w, i| @edits[w] = -> { when_text(c, w, i, t, asks) } }
+        # 呼んだ `==`・`===` やパターンの式が、読み直す変数を書き換えることがある
+        again = constant?(c.predicate) || (read_only?(c.predicate) && !own && cs.all? { quiet?(_1) }) if c.predicate
+        t = temp if c.predicate && !again
+        c.conditions.each_with_index { |w, i| @edits[w] = -> { when_text(c, w, i, t) } }
         @edits[c] = -> { "(#{"#{t} = (#{text(c.predicate)}); " if t}#{render(c.predicate ? c.predicate.location.end_offset : c.case_keyword_loc.end_offset, c.location.end_offset, [*c.conditions, c.else_clause].compact)})" }
       end
     end
 
-    # 数の `===` が呼ぶ `==` を、このファイルが定義しているか。数や文字列の `==`・`===` を定義し直していれば、リテラルの `===` を `==` と書けない
-    def own_equality?
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) }
-      return false if defs.any? { |d| (o = enclosing(d, Prism::ClassNode, Prism::ModuleNode)).nil? || (o.constant_path.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(o.name)) }
-
-      defs.any? { _1.name == :== } || code.match?(/\binclude\b[^\n;]*\bComparable\b/n)
+    # 評価しても何も書き換えないパターン
+    def quiet?(e)
+      e = e.expression if e.is_a?(Prism::SplatNode)
+      read_only?(e) || literal?(e) || e.is_a?(Prism::RegularExpressionNode) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode)
     end
 
     def number?(e) = NUMBERS.any? { e.is_a?(_1) }
-    def plain?(e) = PLAIN.any? { e.is_a?(_1) }
-
-    # `===` が、このファイルの `==` を呼ばないパターン（数のリテラルの範囲、正規表現、クラスとモジュール）。
-    # 文字列の範囲は、`"a" <=> obj` が `obj <=> "a"` を呼び、Object#<=> が `==` を呼ぶ
-    def fixed?(e)
-      case e
-      when Prism::RangeNode then [e.left, e.right].compact.all? { number?(_1) }
-      when Prism::RegularExpressionNode then true
-      when Prism::ConstantReadNode
-        CORE_NAMES.include?(e.name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && c.name == e.name }
-      else false
-      end
-    end
 
     # harness/ast.rb の case が、そのまま読むパターン
     def literal?(e)
@@ -585,11 +566,10 @@ module SourceRewrite
         (KINDS.include?(e.name) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == e.name })
     end
 
-    def when_text(c, w, i, t, asks)
+    def when_text(c, w, i, t)
       v = t || (c.predicate && text(c.predicate))
       tests = w.conditions.map do |e|
         unless e.is_a?(Prism::SplatNode)
-          next "(#{text(e)} == #{t})" if asks && plain?(e)
           next "#{v}.is_a?(#{e.name})" if v && !c.predicate.is_a?(Prism::IntegerNode) && kind?(e)
 
           left = constant?(e) || e.is_a?(Prism::ConstantReadNode) || e.is_a?(Prism::ConstantPathNode) ? text(e) : "(#{text(e)})"

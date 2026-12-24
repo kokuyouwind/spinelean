@@ -1429,10 +1429,17 @@ theorem ownSelfEqO_tame (c : String) (v : Value) (st : St) : Tame Conv (fun inv 
   rintro rfl
   exact h rfl
 
+theorem boolO_tame {Φ : Invoke → Outcome Value} (h : Tame Conv Φ) : Tame Conv (fun inv => boolO (Φ inv)) := by
+  refine Tame.post boolO h fun a ha => ?_
+  obtain ⟨x, s⟩ := a
+  cases x with
+  | ok v => simp [Conv]
+  | error e => exact ha
+
 theorem binopD_tame (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Tame Conv (fun inv => binopD mode inv op v w st) := by
   unfold binopD
   repeat' split
-  all_goals first | exact Tame.call _ _ _ | exact ownSelfEqO_tame _ _ _ | exact Tame.const _
+  all_goals first | exact Tame.call _ _ _ | exact boolO_tame (Tame.call _ _ _) | exact ownSelfEqO_tame _ _ _ | exact Tame.const _
 
 theorem binopD_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {op : BinOp} {v w : Value}
     {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (binopD mode inv op v w st)) :
