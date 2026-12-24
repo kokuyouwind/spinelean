@@ -36,18 +36,17 @@
 
 | 理由 | 件数 |
 | --- | ---: |
-| a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 93 |
+| a program with a Bignum literal and rescue/ensure; Spinel may type a value as a Bignum | 94 |
 | String#<< with N argument | 70 |
 | passing a Proc with & to Array#map | 51 |
+| equal? of values whose identity is not in the semantics | 44 |
 | Array#[]= with N argument | 43 |
-| equal? of values whose identity is not in the semantics | 43 |
 | a range whose ends are not both Integer or Float or String | 42 |
 | self outside an instance method | 41 |
 | Array#[] with N argument | 40 |
 | frozen? of a String without identity | 38 |
 | Hash#dup with N argument | 36 |
 | String#[] with N argument | 29 |
-| passing a Proc with & to a method without a &block parameter | 29 |
 | a Rational or Complex part this large in Spinel mode | 26 |
 | a proc inside initialize of a value object | 24 |
 | String#slice! with N argument | 23 |
