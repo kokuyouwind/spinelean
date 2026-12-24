@@ -247,32 +247,6 @@ module SourceRewrite
       "#{PREFIX}y = #{YIELDER}.new; ".b + one_line(inner(block.body))
     end
 
-    # 改行をなくす。文の終わりの改行は `;` に、ほかの改行とコメントは空白にする
-    def one_line(text)
-      out = text.b
-      Prism.parse(text.dup.force_encoding(@enc)).comments.each { |c| out[c.location.start_offset, c.location.length] = " " * c.location.length }
-      text = out.dup.force_encoding(@enc)
-      Prism.lex(text).value.reverse_each do |tok, _|
-        l = tok.location
-        case tok.type
-        when :NEWLINE then out[l.start_offset, l.length] = ";" if l.slice.include?("\n")
-        when :IGNORED_NEWLINE then out[l.start_offset, l.length] = " "
-        end
-      end
-      # 残った改行は、読み飛ばされた空白か、文字列の中のもの
-      raise GiveUp if out.include?("\n") || shape(out.dup.force_encoding(@enc)) != shape(text)
-
-      out
-    end
-
-    # ノードの種類と名前の並び（位置を除いた木の形）
-    def shape(text)
-      r = Prism.parse(text, scopes: [[]])
-      raise GiveUp unless r.errors.all? { |e| e.message == "Invalid yield" }
-
-      descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
-    end
-
     # --- next で回し直してよいか ---
 
     # 本体が、何度回しても同じ値を渡し、ほかに何も起こさないか

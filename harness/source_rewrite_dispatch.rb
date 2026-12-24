@@ -186,6 +186,8 @@ module SourceRewrite
       return if defs.any? { |d| %i[public_send send method respond_to? method_missing respond_to_missing?].include?(d.name) } || code.match?(/\b(?:private|protected|undef|undef_method|remove_method|instance_eval|class_eval|instance_exec|BasicObject|alias|alias_method)\b/n)
 
       tops = defs.select { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? && d.receiver.nil? }.map(&:name)
+      hiding = @nodes.grep(Prism::CallNode).select { |c| c.name == :private_class_method }
+      @hidden = hiding.flat_map { |c| descendants(c).filter_map { |x| x.is_a?(Prism::DefNode) ? x.name.to_s : literal_name(x) } }
       @nodes.grep(Prism::CallNode).each do |n|
         next if n.receiver.nil? || n.safe_navigation? || heredocs_in?(n)
 
@@ -198,7 +200,7 @@ module SourceRewrite
       return unless @guarded
 
       # トップレベルの def も Object の private のメソッドになる
-      hidden = (PRIVATE + tops).uniq.join(" ")
+      hidden = (PRIVATE + tops + @hidden).uniq.join(" ")
       prepend_definitions { "def #{PREFIX}public(n); %w[#{hidden}].include?(n.to_s) ? #{PREFIX}out_of_model(\"public_send of a non-public method\") : n; end;" }
     end
 
@@ -214,7 +216,7 @@ module SourceRewrite
         first, was = as[0], @edits[as[0]]
         @edits[first] = -> { "#{PREFIX}public(#{was ? instance_exec(&was) : inner(first)})" }
         @edits[n] = -> { render(n.location.start_offset, at, [n.receiver]) + "send".b + render(at + len, n.location.end_offset, [n.arguments, n.block].compact) }
-      elsif name.match?(NAME)
+      elsif name.match?(NAME) && !@hidden.include?(name) && !literal_order?(n, name)
         @edits[n] = lambda do
           args = as.drop(1).map { |a| text(a) }
           block = n.block.is_a?(Prism::BlockArgumentNode) ? (args << text(n.block)) && nil : n.block
@@ -236,17 +238,21 @@ module SourceRewrite
     def called_text(n, name, call)
       r = temp
       rest = call.arguments || call.block ? render((call.message_loc || call.call_operator_loc).end_offset, call.location.end_offset, [call.arguments, call.block].compact) : ""
-      own = function_holders(name.to_sym).map { |k| "#{r} == #{k} || " }.join if n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class
+      own = function_holders(name.to_sym, n).map { |k| "#{r}.equal?(#{k}) || " }.join if n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class
       "(#{r} = (#{text(n.receiver)}); #{own}#{has_text(r, name)} || #{missing}; #{r}.#{name}#{rest})"
     end
 
-    # クラスの関数 f（継承したものを含む）を持つ、このファイルのクラスの名前
-    def function_holders(f)
+    # クラスの関数 f（継承したものを含む）を持つ、このファイルのクラスの名前。n より前に書いたクラスだけ
+    # （後のクラスは、n が動くときにまだないかもしれない）。`==` は定義し直せるので、呼ぶ側は `equal?` で比べる
+    def function_holders(f, n)
+      return [] if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :equal? }
+
       ks = @nodes.grep(Prism::ClassNode).select { _1.constant_path.is_a?(Prism::ConstantReadNode) }
+      before = ks.select { _1.location.start_offset < n.location.start_offset }.map(&:name)
       out = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == f && singleton_def?(d) }.filter_map { |d| enclosing(d, Prism::ClassNode)&.name }
       loop do
         more = ks.select { |k| k.superclass.is_a?(Prism::ConstantReadNode) && out.include?(k.superclass.name) }.map(&:name) - out
-        return out.uniq if more.empty?
+        return out.uniq & before if more.empty?
 
         out += more
       end

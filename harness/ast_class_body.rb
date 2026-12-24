@@ -433,6 +433,11 @@ module SpinelAst
 
     if name == "new" && ((r.is_a?(Prism::ConstantReadNode) && exc_class_name?(r.name.to_s) && !EXC_CLASSES.include?(r.name.to_s)) || !r.is_a?(Prism::ConstantReadNode)) &&
        !r.is_a?(Prism::ConstantPathNode) && !r.is_a?(Prism::SelfNode)
+      # 文面でわかる例外クラスの `C.new`・`C.new(m)` は、組み込みの例外クラスと同じに読む（`expr(r)` は、C が定義の後かを確かめるだけ）
+      if @exc_full && r.is_a?(Prism::ConstantReadNode) && args.size <= 1 && !args.any? { _1.is_a?(Prism::SplatNode) || _1.is_a?(Prism::KeywordHashNode) } && node.block.nil?
+        expr(r)
+        return exc_op("new", { t: "str", v: r.name.to_s }, args.empty? ? { t: "nil" } : expr(args[0]))
+      end
       raise Unsupported, "new of a class value in a program that reads $! or cause (#{loc(node)})" if @exc_full
       raise Unsupported, "argument Prism::KeywordHashNode (#{loc(node)})" if args.last.is_a?(Prism::KeywordHashNode)
       return conv.("%class_new", expr(r), *call_args(node)) unless args.any?(Prism::SplatNode)

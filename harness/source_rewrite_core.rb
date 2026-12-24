@@ -41,7 +41,7 @@ module SourceRewrite
     # 名前の値からメソッドを呼ぶもの
     BY_NAME = %i[send __send__ public_send method public_method respond_to? inject reduce enum_for to_enum alias_method instance_variable_get].freeze
     # 名前でなく記号で呼ぶメソッドのうち、扱うもの
-    OPERATORS = %i[[] []= << + - * / % ** & | ^ >> < > <= >=].freeze
+    OPERATORS = %i[[] []= << + - * / % ** & | ^ >> < > <= >= ==].freeze
     # ユーザーのクラスの親か、include できるモジュールになるもの
     GENERAL = %i[Object Kernel BasicObject Comparable Enumerable].freeze
     # 値を1つずつブロックに渡す組み込みのメソッド（`&:m` を `{ |x| m(x) }` に直せる）
@@ -511,6 +511,7 @@ module SourceRewrite
       case name
       when :[] then "#{r}[#{args.join(", ")}]"
       when :[]= then "(#{r}[#{args[0]}] = #{args[1]})"
+      when :== then @groups.key?(:==) ? "#{PREFIX}core_equal(#{r}, #{args[0]})" : "(#{r} == #{args[0]})"
       else "(#{r} #{name} #{args[0]})"
       end
     end
@@ -592,8 +593,8 @@ module SourceRewrite
       if k
         _, m = choices(n.name, stage).find { |x, _| k <= core(x) }
         # 組み込みのメソッドを呼ぶ
-        return if m.nil?
-        return @edits[n] = -> { invoke(m, recv_text(recv), as.map { argument_text(_1) }) }
+        return if m.nil? && n.name != :==
+        return @edits[n] = -> { m ? invoke(m, recv_text(recv), as.map { argument_text(_1) }) : native(recv_text(recv), n.name, as.map { argument_text(_1) }) }
       end
 
       fn = helper(n.name, as.size, stage)

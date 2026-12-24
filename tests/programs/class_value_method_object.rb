@@ -8,3 +8,8 @@ class Child < Named
 end
 
 p Named.new.class.method(:tag).call(1), Child.new.class.method(:tag).call(3)
+
+# 後で定義するクラスの同じ名前の関数
+class Later
+  def self.tag(x) = x + 2
+end
