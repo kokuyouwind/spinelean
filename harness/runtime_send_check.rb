@@ -82,6 +82,8 @@ class RuntimeSendProgram
     args = pick(CALLS[kind][names[0]])
     s = pick(SENDS)
     blk = YIELDS.include?(names[0]) && @rng.rand < 0.7 ? pick([*BLOCKS, :pass, :pass]) : nil
+    # `[3, 1].sum { |x| break 8 if x == 1; x.to_s }` は、CRuby では 1 つ目で TypeError、意味論では 8 になる（send と関係のない意味論の誤り）
+    blk = nil if names.include?("sum") && blk.is_a?(String) && blk.include?("break")
     listed = [args, *("&k" if blk == :pass)].reject(&:empty?)
     made = names.map { |n| name(n) }.join(", ")
     call = case @rng.rand(8)

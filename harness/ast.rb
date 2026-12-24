@@ -291,11 +291,12 @@ module SpinelAst
   # 固定した CRuby で実測し、実測した名前がこの表か CoreMethods::OBJECT にあることを tables-check が確かめる。
   # 4つ目はキーワード（レシーバなしでは呼べない。`begin`・`end` は添字の Range らしさの問い合わせにも使われる）。
   # Object・Kernel・main がすでに持つ名前（CoreMethods::OBJECT）も定義させない（top_def_name）
-  TOP_RESERVED = (%w[coerce to_str to_int to_ary to_hash to_proc to_sym to_io to_path to_regexp
+  RESERVED_MEMBERS = %w[coerce to_str to_int to_ary to_hash to_proc to_sym to_io to_path to_regexp
                      method_missing respond_to_missing? respond_to? initialize_copy initialize_clone initialize_dup
                      puts p print raise new class send __send__ public_send
                      instance_variable_get instance_variable_set freeze dup clone equal? object_id __id__
-                     hash eql? inspect to_s] +
+                     hash eql? inspect to_s].freeze
+  TOP_RESERVED = (RESERVED_MEMBERS +
                   %w[to_a to_h to_i to_f to_r to_c to_open exception allocate] +
                   %w[call dig each infinite? integer? rewind size succ] +
                   %w[alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or
@@ -366,9 +367,10 @@ module SpinelAst
         @rewritten = how != :none
         @proc_passed = false
         out = read_program(text, path)
-        # 意味論はクラスの to_s を断るが、書き換え（OperatorPass）は呼び出しを書き出して読む
-        own_to_s = !rewrite && out.any? { |t| t[:t] == "class" && t[:members].any? { _1[:name] == "to_s" } }
-        return handed_program(source, path, send_only: @proc_passed == :send && !own_to_s) || [text, out] if !rewrite && (@proc_passed || own_to_s)
+        # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
+        # 呼ぶ側が知らせる
+        reserved = !rewrite && reserved_member?(out)
+        return handed_program(source, path, send_only: @proc_passed == :send && !reserved) || [text, out] if !rewrite && (@proc_passed || reserved)
 
         return [text, out]
       rescue Unsupported => e
@@ -380,6 +382,8 @@ module SpinelAst
   ensure
     @rewritten = @read_own_eq = false
   end
+
+  def reserved_member?(prog) = prog.any? { |c| c[:t] == "class" && c[:members].any? { RESERVED_MEMBERS.include?(_1[:name]) } }
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
   def top_lines(source, path = "(source)")
@@ -627,6 +631,7 @@ module SpinelAst
     end
     @defined_modules = []
     hooks_init(root)
+    stages_init(stmts)
     # docs/decisions/2026-12-22-class-values.md: トップレベルの文（クラスの定義の順を調べる）
     @top_stmts = stmts
     @range_vars = range_only_vars(root)
@@ -687,10 +692,11 @@ module SpinelAst
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
     @class_parents = {}
+    @own_includes = {}
     stmts.grep(Prism::ClassNode).each do |c|
       next unless c.constant_path.is_a?(Prism::ConstantReadNode)
       n = c.constant_path.name.to_s
-      @class_nodes[n] ||= c
+      @class_nodes[n] ||= @stages[n]&.node || c
       @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
     end
     # クラスの関数の名前（継承・extend したものを含む）。クラスの値への呼び出し `k.f(...)` に読む
@@ -1588,6 +1594,7 @@ module SpinelAst
     end
     # 組み込みのクラスや定数を開き直さない（意味論の reservedClassNames より広く、実行中の Ruby の定数で見る）
     raise Unsupported, "class #{name} reopens a builtin constant (#{loc(node)})" if CoreMethods::CONSTANTS.include?(name) && !library_class?(node)
+    return reopened_class(name, node) if @stages[name]&.reopened?(node) && @defined_classes.include?(name)
     raise Unsupported, "class #{name} defined twice (#{loc(node)})" if @defined_classes.include?(name)
     # 継承。すぐ上のクラスは、このファイルで前に定義したクラスか、例外クラス（組み込みか、このファイルで定義したもの）
     parent = nil
@@ -1609,8 +1616,9 @@ module SpinelAst
     end
     @defined_classes << name
     names = inherited_member_names(name)
-    body_nodes = class_body(node)
-    incs = guard_list { read_includes(body_nodes) }
+    # 開き直すクラス（ast_class_body.rb の stages_init）は、この `class` の文に書いた分だけを読む
+    body_nodes = @stages[name] ? @stages[name].bodies[0] : class_body(node)
+    incs = own_includes(name, parent, guard_list { read_includes(body_nodes) })
     # docs/decisions/2026-12-13-class-consts-functions.md: 本体の定数 `K = e`（クラスの定義の後に `C::K = e` として読む）と、
     # クラスの関数 `def self.f`（`C.f`）。引数のない `private` は、この後の def を self 以外のレシーバで呼ばないことだけを確かめる
     funcs = class_function_names(name)
@@ -1618,7 +1626,7 @@ module SpinelAst
     # （ast_class_body.rb。docs/decisions/2026-12-23-class-hooks.md）
     consts = []
     defined_funcs = []
-    split = class_runs_code?(name, body_nodes)
+    split = class_runs_code?(name, body_nodes) || staged?(name)
     @mod = name
     begin
       body_nodes.each { |n| guard { class_function_check(n, name, defined_funcs) } if n.is_a?(Prism::DefNode) && n.receiver }
@@ -1897,6 +1905,19 @@ module SpinelAst
     end
     raise Unsupported, "including the same module twice (#{loc(nodes.find { |n| include_call?(n) })})" unless incs.uniq.size == incs.size
     incs
+  end
+
+  # include するモジュールのうち、上のクラスがまだ include していないもの。上のクラスが持つモジュールを include しても何も変わらない
+  # （そのクラスで初めて読んだときに決める。後で上のクラスに足しても、下のクラスのものは残る）
+  def own_includes(name, parent, incs)
+    kept = (@own_includes[name] ||= {})
+    incs.select { |m| kept.fetch(m) { kept[m] = !inherited_include?(parent, m) } }
+  end
+
+  def inherited_include?(name, mod)
+    return false if name.nil?
+
+    @own_includes.dig(name, mod) || inherited_include?(@class_parents[name], mod)
   end
 
   # guard のように、読めなければ知らせて空の並びにする

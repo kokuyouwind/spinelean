@@ -89,8 +89,9 @@ MIN_AGREE = 300
 # reports/2026-12-08-enumerator-uniq-symbol-wraps.md）。Spinel は each_with_index の Enumerator の each_slice・map を
 # コンパイルしない（`[1, 2].each_with_index.map.select { |x| x }` も unsupported call）。Spinel は Hash の `inject(&:+)` を
 # NoMethodError にする（ブロックなら動く。reports/2026-12-12-hash-inject-symbol-block.md。配列の `+` を意味論に入れて
-# 意味論が答えを出すようになった）。この4つの形は CRuby と意味論で比べる
-SPINEL_SKIP = /\]\.map\.(?!with_index)|\.(each|each_char|reverse_each)\.uniq\(&|\.each_with_index\.(each_slice|map)\b|\}\.inject\(&/
+# 意味論が答えを出すようになった）。Spinel は `1.step(7, 3).each(&:to_s)`・`(1..6).step(2).each(&:to_s)` で、ArithmeticSequence の代わりに
+# 1・1..6 を返す（ブロックでも同じ。変数に入れてから呼ぶと正しい。reports/2026-12-24-step-each-value.md）。この5つの形は CRuby と意味論で比べる
+SPINEL_SKIP = /\.step\([^)]*\)\.each\(&|\]\.map\.(?!with_index)|\.(each|each_char|reverse_each)\.uniq\(&|\.each_with_index\.(each_slice|map)\b|\}\.inject\(&/
 
 cases = []
 RECEIVERS.each do |recv, syms|

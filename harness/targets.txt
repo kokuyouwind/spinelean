@@ -8,6 +8,7 @@
 # docs/decisions/2026-12-23-argv-theorems.md）
 # input: 標準入力と ENV を含む任意の入力で起動したときの定理（program_output_input）も手で書くもの（--input が付ける。docs/decisions/2026-12-23-stdin-env.md）
 # 行はパスの順に並べる（ぶつかりにくくするため。bin/spinelean add がその位置に入れ、make check の layout-check が確かめる）
+tests/programs/account_compare.rb AccountCompare
 tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
@@ -79,6 +80,7 @@ tests/programs/chunk_raise.rb ChunkRaise
 tests/programs/chunk_reserved.rb ChunkReserved
 tests/programs/chunk_select.rb ChunkSelect
 tests/programs/chunk_take_while.rb ChunkTakeWhile
+tests/programs/clamped_level.rb ClampedLevel
 tests/programs/class_chain.rb ClassChain
 tests/programs/closure_counter.rb ClosureCounter
 tests/programs/collatz.rb Collatz
@@ -315,6 +317,7 @@ tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_slice_cons_wi_off_index.rb RangeSliceConsWiOffIndex
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
 tests/programs/rect_namespace.rb RectNamespace
+tests/programs/rect_perimeter.rb RectPerimeter
 tests/programs/regexp_inline_options_specs.rb RegexpInlineOptionsSpecs
 tests/programs/regexp_lookaround_specs.rb RegexpLookaroundSpecs
 tests/programs/regexp_more_specs.rb RegexpMoreSpecs

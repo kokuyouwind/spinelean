@@ -97,7 +97,9 @@ check-multi: exc-cause-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: method-table-check
 check-multi: namespace-check
+check-multi: own-new-check
 check-multi: proc-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
@@ -106,6 +108,7 @@ check-multi: splat-check
 check-multi: super-check
 check-multi: sym-block-check
 check-multi: utf8-check
+check-multi: visibility-check
 
 .PHONY: lean
 lean:
@@ -445,6 +448,21 @@ namespace-check:
 .PHONY: core-class-check
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
+
+# `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
+.PHONY: method-table-check
+method-table-check:
+	$(CRUBY) harness/method_table_check.rb
+
+# `private`・`protected` などの書き換え（harness/source_rewrite_visibility.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-visibility.md）
+.PHONY: visibility-check
+visibility-check:
+	$(CRUBY) harness/visibility_check.rb
+
+# クラスが自分で定義する new・allocate の書き換え（harness/source_rewrite_own_new.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-new.md）
+.PHONY: own-new-check
+own-new-check:
+	$(CRUBY) harness/own_new_check.rb
 
 # `super` の書き換え（harness/source_rewrite_super.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-super-inheritance.md）
 .PHONY: super-check
