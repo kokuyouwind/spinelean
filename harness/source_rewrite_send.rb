@@ -162,7 +162,7 @@ module SourceRewrite
       a = a.receiver while a.is_a?(Prism::CallNode) && %i[to_sym to_s intern].include?(a.name) && a.arguments.nil? && a.receiver
       names = if (s = folded(a)) then usable([s])
               elsif pattern?(a) then usable(matching(a))
-              elsif (known = closed_names(a)) != :any then usable(known.compact)
+              elsif (known = closed_names(a)) != :any && known.any? && usable(known.compact).size == known.compact.size then known.compact
               else @names
               end
       names.size > MAX_NAMES ? names.select { |s| @members.include?(s) || @attrs.include?(s) || @tops.key?(s) }.first(MAX_NAMES) : names

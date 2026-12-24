@@ -69,7 +69,6 @@ module SourceRewrite
       @groups = @methods.group_by(&:name)
       # `<=>` と `cmp` のように、足す関数の名前が同じになるもの
       raise GiveUp if @groups.keys.map { SourceRewrite.plain_name(_1) }.uniq.size < @groups.size
-      @groups.each_value { |ms| raise GiveUp if ms.map(&:klass).uniq.size != ms.size }
       check_order
       check_names
       @methods += @inits.values
@@ -216,7 +215,7 @@ module SourceRewrite
       if (m = before.find { _1.name == old })
         return Method.new(n.name, new, m.node, m.original, n)
       end
-      raise GiveUp unless core(n.name).method_defined?(old) && !OPERATORS.include?(old) && @opens.none? { |o| !o.equal?(n) && core(n.name) < core(o.name) && (o.body&.body || []).any? { |x| x.is_a?(Prism::DefNode) && x.name == old } }
+      raise GiveUp unless core(n.name).method_defined?(old) && !OPERATORS.include?(old) && @opens.none? { |o| !o.equal?(n) && core(n.name) <= core(o.name) && (o.body&.body || []).any? { |x| x.is_a?(Prism::DefNode) && x.name == old } }
 
       Method.new(n.name, new, nil, old, n)
     end
@@ -275,7 +274,9 @@ module SourceRewrite
     end
 
     # stage は、呼び出しを書いた文の番号（定義が全部すんだ後なら nil）。そこまでに足したメソッドと、定義したこのファイルのクラス
-    def methods_by(name, stage) = stage ? @groups[name].select { top_index(_1.open) < stage } : @groups[name]
+    # 同じクラスの同じ名前は、後の定義が前の定義を置き換える
+    def methods_by(name, stage) = defined_by(name, stage).reverse.uniq(&:klass).reverse
+    def defined_by(name, stage) = stage ? @groups[name].select { top_index(_1.open) < stage } : @groups[name]
     def own_by(name, stage) = stage ? own_classes(name).select { own_index(_1) < stage } : own_classes(name)
 
     def early?(n) = @early.key?(n)
@@ -459,8 +460,19 @@ module SourceRewrite
       if k.public_method_defined?(x.name) || (k.instance_of?(Module) && BUILTIN[x.name])
         @edits[x] = -> { "#{SELF}.#{inner(x)}" }
       else
-        raise GiveUp unless @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == x.name && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }
+        return if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == x.name && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }
+
+        inner_call(m, x)
       end
+    end
+
+    # Object か Kernel のメソッドの中の、Object が持たない名前の呼び出し。self のクラスが持つメソッドに届く
+    def inner_call(m, x)
+      raise GiveUp if !OBJECTS.include?(m.klass) || code.match?(/\b(?:private|protected|module_function)\b/n) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == x.name && d.receiver }
+      return @edits[x] = -> { "#{SELF}.#{inner(x)}" } unless x.variable_call?
+
+      # 持たないときは NameError になり、レシーバのある呼び出しと文面が違う
+      @edits[x] = -> { "(#{SELF}.respond_to?(:#{x.name}) ? #{SELF}.#{x.name} : #{PREFIX}out_of_model(\"a variable or method that may not be defined\"))" }
     end
 
     # 置き換えたメソッドの super は、上のクラスのメソッド。開いたクラス自身が持っていたメソッドは、置き換えたので呼べない
@@ -474,6 +486,8 @@ module SourceRewrite
       # String だけが自分の dup を持つ。上の Kernel#dup も、同じ写しを作る
       owner = Kernel if k.equal?(String) && m.name == :dup
       up = k.ancestors.drop_while { !_1.equal?(k) }.drop(1).lazy.filter_map { |a| @groups[m.name].find { |o| core(o.klass).equal?(a) } }.first
+      # 上のクラスの定義が置き換わると、行き先が呼び出しの時で変わる
+      raise GiveUp if up && @groups[m.name].count { |o| o.klass == up.klass } > 1
       view = viewed?(m, owner)
       @viewed ||= view
       raise GiveUp if (owner.equal?(k) && !view) || (owner.nil? && up.nil?) || (up && owner && !(core(up.klass) <= owner))
@@ -530,7 +544,12 @@ module SourceRewrite
     end
 
     # 別名でも、関数の名前は def の名前から作る
-    def helper_name(m) = "#{PREFIX}#{m.klass}_#{SourceRewrite.plain_name(m.node.name)}"
+    # 同じクラスで定義し直した名前は、前の定義に番号を付ける
+    def helper_name(m)
+      @same_defs ||= @methods.select(&:node).group_by { |x| [x.klass, x.node.name] }.transform_values { |xs| xs.map(&:node).uniq(&:__id__) }
+      i = @same_defs[[m.klass, m.node.name]].index { _1.equal?(m.node) }
+      "#{PREFIX}#{m.klass}_#{SourceRewrite.plain_name(m.node.name)}#{"_r#{i}" if i < @same_defs[[m.klass, m.node.name]].size - 1}"
+    end
 
     # 組み込みのメソッドを呼ぶ文面。args は引数の並びか、その文面
     def native(r, name, args, block = nil)
@@ -649,7 +668,7 @@ module SourceRewrite
     # 呼び分ける関数の名前。定義の途中で呼ぶものは、そこまでの定義から選ぶ別の関数にする
     def helper(name, size, stage)
       choices(name, stage)
-      ms, own = [methods_by(name, stage), own_by(name, stage)]
+      ms, own = [defined_by(name, stage), own_by(name, stage)]
       part = "_v#{ms.size}_#{own.size}" if stage && (ms.size < @groups[name].size || (general?(name) && own.size < own_classes(name).size))
       fn = "#{PREFIX}on_#{SourceRewrite.plain_name(name)}#{"_#{size}" unless size.zero?}#{part}"
       @helpers[fn] ||= [name, size, part && stage]
@@ -696,7 +715,7 @@ module SourceRewrite
     # クラスの名前と、その値に呼ぶ足したメソッド（組み込みのメソッドなら nil）の並び
     def choices(name, stage = nil)
       ms = methods_by(name, stage)
-      key = [name, ms.size]
+      key = [name, defined_by(name, stage).size]
       return @choices[key] if @choices.key?(key)
 
       # Comparable などのモジュールは Object より近い

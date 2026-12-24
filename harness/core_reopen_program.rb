@@ -39,7 +39,8 @@ module CoreReopenProgram
     def chance(x) = @rng.rand < x
     def pick(xs) = xs.sample(random: @rng)
     def tried(call) = "begin; p(#{call}); rescue StandardError => e; puts e.class; puts e.message; end"
-    def uses(n) = Array.new(n) { tried(pick(CALLS).sub("R") { pick(RANGES) }) }
+    # `(..3).reverse_each { … }` は終わらない
+    def uses(n) = Array.new(n) { (call = pick(CALLS)) && tried(call.sub("R") { pick(call.include?("reverse_each") ? RANGES - ["(..3)"] : RANGES) }) }
 
     def change
       text = chance(0.2) ? pick(["undef each", "undef_method :each"]) : "def each#{pick(["", "", "", "", "()", "(a = 1)", "(a = 1, *r)", "(*r)", "(a = [3, 4].map { |v| v + 1 }.sum)", "(a)"])}\n    #{pick(BODIES)}\n  end"
