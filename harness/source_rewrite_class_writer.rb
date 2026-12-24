@@ -145,8 +145,8 @@ module SourceRewrite
         raise GiveUp unless read_only?(n.receiver) || kind == :class
 
         t = temp
-        # 右辺が受け手の変数を変えうるときは、受け手を先に覚える
-        held = temp unless kind == :class || constant?(n.receiver) || read_only?(n.value)
+        # 読むメソッドや右辺が受け手の変数を変えうるので、受け手を先に覚える
+        held = temp unless kind == :class || constant?(n.receiver)
         @edits[n] = lambda do
           v = text(n.value)
           r = held || text(n.receiver)
