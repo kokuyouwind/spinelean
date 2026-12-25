@@ -31,7 +31,20 @@ module SourceRewrite
       return unless %i[proc lambda].include?(n.name) && n.arguments.nil? && !n.safe_navigation? && %w[Kernel ::Kernel].include?(n.receiver.slice)
       return if @nodes.any? { |x| defines?(x, n.name) || x.is_a?(Prism::ModuleNode) && x.name == :Kernel && enclosing(x, Prism::ClassNode, Prism::ModuleNode) }
 
+      # BasicObject を継承するクラスの中では、受け手のない proc は Kernel に届かない
+      return if (c = enclosing(n, Prism::ClassNode)) && blank_classes.include?(c.name)
+
       @edits[n] = -> { "#{n.name} #{text(n.block)}" }
+    end
+
+    # BasicObject から Object を通らずに継承するクラスの名前。上のクラスが別のクラスでも、開き直した本体でもよい
+    def blank_classes
+      @blank_classes ||= begin
+        ups = @nodes.select { |x| x.is_a?(Prism::ClassNode) && x.superclass.respond_to?(:name) }.map { |x| [x.name, x.superclass.name] }
+        found = [:BasicObject]
+        nil while (more = ups.filter_map { |k, up| k if found.include?(up) } - found).any? && found.concat(more)
+        found
+      end
     end
 
     def defines?(x, name)
