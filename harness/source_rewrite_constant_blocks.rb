@@ -31,6 +31,9 @@ module SourceRewrite
       return unless %i[proc lambda].include?(n.name) && n.arguments.nil? && !n.safe_navigation? && %w[Kernel ::Kernel].include?(n.receiver.slice)
       return if @nodes.any? { |x| defines?(x, n.name) || x.is_a?(Prism::ModuleNode) && x.name == :Kernel && enclosing(x, Prism::ClassNode, Prism::ModuleNode) }
 
+      # BasicObject を継承するクラスの中では、受け手のない proc は Kernel に届かない
+      return if (c = enclosing(n, Prism::ClassNode)) && c.superclass&.slice&.delete_prefix("::") == "BasicObject"
+
       @edits[n] = -> { "#{n.name} #{text(n.block)}" }
     end
 

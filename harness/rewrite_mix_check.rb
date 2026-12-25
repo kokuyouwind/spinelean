@@ -339,6 +339,11 @@ end
 
 # この検査が見つけた誤りの、いちばん小さい形。読むなら CRuby と同じになること（読めないか、対象外で止まるのはよい）
 FIXED = [
+  # BasicObject を継承するクラスの中の Kernel.proc は、受け手を消すと Kernel に届かない
+  "class D\n  def to_proc = proc { |a| a * 7 }\nend\nclass A < BasicObject\n  def to_proc = ::Kernel.proc { |a| a + 1 }\nend\np [1, 2].map(&A.new)",
+  "class A < BasicObject\n  def f = ::Kernel.lambda { |a| a + 1 }\n  def add(x) = f.call(x)\nend\np A.new.add(4)",
+  # 開き直した組み込みのモジュールは、もとのメソッドも持つ
+  "class A\n  include Comparable\n  attr_reader :n\n  def initialize(n) = @n = n\n  def <=>(o) = n <=> o.n\n  def mid = clamp(A.new(1), A.new(3)).n\nend\nmodule Comparable\n  def same = self\nend\np A.new(5).mid",
   # 取り消したメソッドをもう一度取り消すと NameError
   "class A\n  def foo = 1\nend\nclass B < A\n  undef foo\nend\nclass C < B\n  undef_method :foo\nend\nputs 1",
   # 取り消したメソッドの alias と private は NameError
