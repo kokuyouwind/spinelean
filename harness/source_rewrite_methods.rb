@@ -76,6 +76,7 @@ module SourceRewrite
       edits.each { |n, new| @edits[n] = -> { new.respond_to?(:call) ? instance_exec(&new) : new } }
       @nodes.each { |n| guard(n) }
       @nodes.each { |n| shown(n) } if shows?
+      guard_messages([BOUND, UNBOUND])
       front, after = @made.values.partition { |_, _, k| k.nil? }
       ms, cs = after.group_by { |_, _, k| k }, @copies.group_by(&:first)
       ms.each_key do |k|

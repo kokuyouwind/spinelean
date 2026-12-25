@@ -607,7 +607,8 @@ module SourceRewrite
       classes = @nodes.grep(Prism::ClassNode).group_by(&:name)
       news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new }
       return unless news.any? { |n| n.block && n.receiver.is_a?(Prism::ConstantReadNode) && classes.key?(n.receiver.name) }
-      return if code.match?(HIDDEN)
+      # リテラルの freeze は、オブジェクトに届かない
+      return if code.gsub(/[\]})]\.freeze\b/n, "").match?(HIDDEN)
       # `instance_eval` のブロックは、レシーバなしで initialize を呼べる。引数が文字列なら中身は見えない
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == :initialize || (n.name == :instance_eval && n.block.nil?)) }
 
@@ -615,8 +616,9 @@ module SourceRewrite
       family.uniq(&:__id__).each do |names|
         mine = news.select { |n| n.receiver.is_a?(Prism::ConstantReadNode) && names.include?(n.receiver.name) }
         next unless mine.any?(&:block)
-        # 受け手のクラスが文面で決まらない new
-        next if news.any? { |n| !n.receiver.is_a?(Prism::ConstantReadNode) } || constants_passed?(names)
+        # 受け手のクラスが文面で決まらない new は、受け手を見て呼び分ける
+        loose = news.reject { |n| n.receiver.is_a?(Prism::ConstantReadNode) && (classes.key?(n.receiver.name) || CORE_NAMES.include?(n.receiver.name)) }
+        next if (loose.any? || constants_passed?(names)) && (!told_apart?(loose) || names.any? { |c| classes[c].size != 1 || loose.any? { |n| !settled?(classes[c][0], n) } })
 
         cs = names.flat_map { |c| classes[c] || [] }
         inits = cs.flat_map { |c| (c.body.is_a?(Prism::StatementsNode) ? c.body.body : []).select { |d| d.is_a?(Prism::DefNode) && d.name == :initialize } }
@@ -627,7 +629,10 @@ module SourceRewrite
 
         inits.each { |d| @edits[d] = -> { @src.byteslice(d.location.start_offset, d.name_loc.start_offset - d.location.start_offset) + "#{PREFIX}init".b + render(d.name_loc.end_offset, d.location.end_offset, d.compact_child_nodes) } }
         mine.each { |n| @edits[n] = -> { new_text(n) } }
+        made = names.select { |c| has_init?(classes[c][0], classes, inits) }
+        loose.each { |n| (@loose ||= {}.compare_by_identity)[n] = (@loose[n] || []) + made.select { |c| before?(classes[c][0], n) } }
       end
+      @loose&.each { |n, made| @edits[n] = -> { told_text(n, made) } if made.any? }
     end
 
     def new_text(n)
@@ -637,6 +642,32 @@ module SourceRewrite
       handed, block = n.block.is_a?(Prism::BlockArgumentNode) ? [n.block, nil] : [nil, n.block]
       args = [n.arguments, handed].compact.map { text(_1) }.join(", ")
       "(#{t} = #{n.receiver.name}.new; #{t}.#{PREFIX}init#{"(#{args})" unless args.empty?}#{" #{text(block)}" if block}; #{t})"
+    end
+
+    # どの new も、`==` で受け手のクラスを見分けられるか
+    def told_apart?(loose)
+      return false if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == :new || d.name == :== && (d.receiver || enclosing(d, Prism::SingletonClassNode))) }
+      return false if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send extend].include?(n.name) && !name_literal?(n.arguments&.arguments&.first) }
+
+      loose.all? { |n| n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) }
+    end
+
+    def before?(c, n) = c.location.start_offset < n.location.start_offset
+
+    # 文 n が動くときに、クラス c があるかどうかが文面で決まるか。メソッドやブロックの中は、クラスと def のほかの文がどれも c の後にあるとき
+    def settled?(c, n)
+      return false unless @parent[@parent[c]].is_a?(Prism::ProgramNode)
+      return true if enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).nil?
+
+      first = @root.statements.body.find { |x| [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].none? { |k| x.is_a?(k) } }
+      before?(c, n) && enclosing(n, Prism::DefNode).nil? || first.nil? || before?(c, first)
+    end
+
+    # `k.new(1)`
+    def told_text(n, made)
+      k, t = temp, temp
+      args = n.arguments ? "(#{text(n.arguments)})" : ""
+      "(#{made.each_with_index.map { |c, i| "#{c} == #{i.zero? ? "(#{k} = #{n.receiver ? text(n.receiver) : "self"})" : k}" }.join(" || ")} ? (#{t} = #{k}.new; #{t}.#{PREFIX}init#{args}; #{t}) : #{k}.new#{args})"
     end
 
     # ブロックの `break v` は、`C.new` の値を v にする

@@ -308,6 +308,29 @@ module SourceRewrite
       n.call
     end
 
+    # 組み込みの例外の文に、代わりのクラスの名前（names）が出たら、意味論の対象外で止める（`Integer(ENV)` など）
+    def guard_messages(names)
+      caught = @nodes.grep(Prism::RescueNode).filter_map { |n| n.reference.name if n.reference.is_a?(Prism::LocalVariableTargetNode) }
+      asked = ->(x) { "(#{names.map { |k| "#{x}.include?(\"#{k}\")" }.join(" || ")})" }
+      why = "#{PREFIX}out_of_model(\"an exception with the name of a class that the rewriting added\")"
+      @nodes.each do |n|
+        e = n.is_a?(Prism::CallNode) && n.name == :message && n.arguments.nil? && !n.safe_navigation? ? n.receiver : n
+        next unless e.is_a?(Prism::GlobalVariableReadNode) && e.name == :$! || e.is_a?(Prism::LocalVariableReadNode) && caught.include?(e.name)
+        next if @edits[n] || e.equal?(n) && !printed?(n)
+
+        t = temp
+        @edits[n] = -> { e.equal?(n) ? "(#{asked.("#{inner(n)}.to_s")} ? #{why} : #{inner(n)})" : "((#{t} = #{inner(n)}).is_a?(String) && #{asked.(t)} ? #{why} : #{t})" }
+      end
+    end
+
+    # `"#{n}"`・`puts n`
+    def printed?(n)
+      up = @parent[n]
+      return @parent[up].is_a?(Prism::EmbeddedStatementsNode) if up.is_a?(Prism::StatementsNode)
+
+      up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print p].include?(c.name)
+    end
+
     LOUD = %i[puts print p pp putc printf warn display].freeze
     THROWS = %i[raise fail throw exit abort].freeze
 
@@ -684,6 +707,11 @@ module SourceRewrite
     # 書き換えた後の文面が呼ぶメソッド
     HELPERS = %i[Array raise [] size take drop concat empty? nil? is_a? each any? + - < > == call].freeze
 
+    def name_literal?(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)
+
+    # 書き換えが置いた、組み込みのクラス（File など）の代わりか
+    def stand_in?(n) = (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body.is_a?(Prism::StatementsNode) && n.body.body.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :"#{PREFIX}library" }
+
     # 書き換えた後の文面が呼ぶ Array・Integer などのメソッドを、このファイルが定義し直しているか。BasicObject の中では Array() を
     # 呼べない（中身のないクラスなら、呼ぶ所もない）
     def helpers_redefined?
@@ -698,7 +726,7 @@ module SourceRewrite
         next false if c.nil? && class_block?(@parent[@parent[n]])
 
         if c.nil? then !n.receiver.is_a?(Prism::SelfNode) && (enclosing(n, Prism::ModuleNode).nil? || code.match?(/\brefine\b|\w\.(?:prepend|include)\b|\bclass (?:#{CORE_NAMES.join("|")})\b/n))
-        else CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && %i[Array Hash].include?(c.superclass.name))
+        else (CORE_NAMES.include?(c.name) && !stand_in?(c)) || (c.superclass.respond_to?(:name) && %i[Array Hash].include?(c.superclass.name))
         end
       end
     end
@@ -1618,6 +1646,7 @@ require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_clock"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_const_missing"
+require_relative "source_rewrite_constant_blocks"
 require_relative "source_rewrite_convert"
 require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
@@ -1705,6 +1734,7 @@ require_relative "source_rewrite_regexp"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_send"
+require_relative "source_rewrite_shown_forms"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
@@ -1743,6 +1773,7 @@ module SourceRewrite
     LiteralFormPass,     # `7::C = 1`・`Object::X` など（source_rewrite_literal_forms.rb。EvalPass の後）
     LiteralValuePass,    # `"a".frozen?`・`print($~)`（source_rewrite_literal_forms.rb。そのままで読めるファイルにも使う）
     PlainFormPass,       # `[**h]`・`x[*i] = v`・トップレベルの `public def f` など（source_rewrite_plain_forms.rb）
+    ShownFormPass,       # 後の引数が前の引数の値を変える `puts a, a.up` と、`xs.map(&:class)`（source_rewrite_shown_forms.rb）
     ConstMissingPass,    # クラス自身の `const_missing`（source_rewrite_const_missing.rb）
     ClassVariablePass,   # いくつものクラスや、値が入る前から使うクラス変数（source_rewrite_class_variables.rb。クラスの書き方が元の形で見えるところに置く）
     ExitHookPass,        # `at_exit { … }` と `END { … }`（source_rewrite_exit_hooks.rb）
@@ -1766,6 +1797,7 @@ module SourceRewrite
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     EnvPass,             # InputPass が読めない ENV の使い方（source_rewrite_env.rb）
     RecordMembersPass,   # `Struct.new(*KEYS)`・`Struct.new(nil, :a)` のメンバーの並び（source_rewrite_record_members.rb）
+    ConstantBlockPass,   # `Kernel.proc { … }`・変数に入れた親の `Class.new(k) { … }`（source_rewrite_constant_blocks.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     AnonymousRecordPass, # 名前のない `k = Struct.new(:a)`・`Data.define(:a)`（source_rewrite_anonymous_records.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
@@ -1903,6 +1935,7 @@ module SourceRewrite
     KeywordCallPass,     # 組み込みのメソッドに渡すキーワード引数の残り（source_rewrite_keyword_calls.rb）
     CountPass,           # 引数の数が合わない、組み込みのメソッドの呼び出し（source_rewrite_counts.rb。そのままで読めるファイルにも使う）
     BlockParameterPass,  # 上の書き換えが `&b` を渡すようにした呼び出しの、`&b` を受け取らない呼び先（source_rewrite_block_arguments.rb）
+    ShownBackPass,       # ShownFormPass が変数に入れて、どの段も使わなかった引数（source_rewrite_shown_forms.rb）
   ].freeze
 end
 

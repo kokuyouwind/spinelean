@@ -133,6 +133,7 @@ check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: class-statement-check
 check-multi: clock-value-check
+check-multi: constant-block-check
 check-multi: convert-check
 check-multi: copy-check
 check-multi: core-base-check
@@ -517,6 +518,10 @@ module-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/module_value_check.rb --seed 1 --count 250
 
 # 小さな書き方・トップレベルの define_method・組み込みのクラスの演算子の置き換えなどのランダムな差分テスト（docs/decisions/2026-12-25-plain-forms.md）
+.PHONY: constant-block-check
+constant-block-check: $(LEAN_DEP)
+	$(CRUBY) harness/constant_block_check.rb --seed 1 --count 200
+
 .PHONY: plain-form-check
 plain-form-check: $(LEAN_DEP)
 	$(CRUBY) harness/plain_form_check.rb --seed 1 --count 200

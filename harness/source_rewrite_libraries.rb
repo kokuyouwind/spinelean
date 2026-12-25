@@ -90,6 +90,8 @@ module SourceRewrite
         seen[lib] = true if @edits[n]
       end
       hoist(top) unless @hoist.empty?
+      # OpenStruct は、どんな名前の変換にも nil を返して、ふつうのオブジェクトと違う例外になる
+      guard_messages(["OpenStruct into ", "class/object expected"]) if seen["ostruct"]
     end
 
     def library(n)

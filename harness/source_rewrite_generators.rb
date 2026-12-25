@@ -316,10 +316,18 @@ module SourceRewrite
         next true unless n.respond_to?(:name) && n.name == name && !n.is_a?(Prism::CallNode)
         next descendants(n.value).none? { |x| x.is_a?(Prism::LocalVariableReadNode) } && (n.value.is_a?(Prism::ArrayNode) || n.value.is_a?(Prism::HashNode) || n.value.is_a?(Prism::StringNode) || n.value.is_a?(Prism::CallNode) && n.value.name == :+@) if n.is_a?(Prism::LocalVariableWriteNode)
         next false unless n.is_a?(Prism::LocalVariableReadNode)
+        next true if shown_only?(n)
 
         up = @parent[n]
         (up.is_a?(Prism::CallNode) && up.receiver.equal?(n)) || (up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && %i[p puts print].include?(@parent[up].name)) || up.is_a?(Prism::EmbeddedStatementsNode) || returned_last?(n)
       end
+    end
+
+    # ShownFormPass が `t = (x)` と書いた x か。t は `puts(t, u)` が読むだけ
+    def shown_only?(n)
+      up = @parent[n]
+      up = @parent[up] while up.is_a?(Prism::ParenthesesNode) || (up.is_a?(Prism::StatementsNode) && up.body.size == 1)
+      up.is_a?(Prism::LocalVariableWriteNode) && up.name.start_with?(ShownFormPass::SHOWN)
     end
 
     # 読み n が、メソッドの最後の文か。返した後は、その変数からは変えられない（Proc が覚えていなければ）
