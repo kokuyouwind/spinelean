@@ -111,6 +111,10 @@ import SpinelSem.EnumrValsLemmas
 import SpinelSem.ErrinfoLemmas
 import SpinelSem.Eval
 import SpinelSem.EvalEqns
+import SpinelSem.EvalEqns1
+import SpinelSem.EvalEqns2
+import SpinelSem.EvalEqns3
+import SpinelSem.EvalEqns4
 import SpinelSem.EwiEachStopsLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.EwiPackStopsLemmas
