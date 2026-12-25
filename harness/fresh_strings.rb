@@ -13,6 +13,8 @@
 # 包まない位置（puts・p の引数、式展開の部分、二項演算の辺、条件など）は、値をすぐ読んで捨てるので、書き換えは見えない。
 # ブロックの値も、`map` などが配列にしまうもの（COLLECTING）のほかは包まない。包まない値は書き換えのない `.str` のままなので、
 # それを書き換えるプログラムは、これまでどおり意味論の対象外になる。
+require_relative "string_flow"
+
 module FreshStrings
   module_function
 
@@ -24,6 +26,8 @@ module FreshStrings
   # 引数をしまう組み込みのメソッド（Array の push・unshift・append）。`<<` は String では引数を読むだけなので包まない
   # （包むと、ループで `s << "#{x}"` と足すたびにヒープが伸びる。Array#<< でしまった計算した文字列は書き換えのない `.str` のまま）
   STORING = %w[push unshift append].freeze
+  # 引数が同じオブジェクトか、凍結しているかを調べる内部の呼び出し
+  ASKS = %w[%frozen? %same %same_frozen].freeze
   # いつも新しい String を返す組み込みのメソッド（意味論の strFreshNames・numFreshNames。docs/decisions/2026-12-08-fresh-results.md。
   # unicode_normalize は ASCII でない文字列だけ。意味論の freshO）。
   # しまう位置で、このファイルで同じ名前のメソッドを定義していなければ `x.%fresh("g", ...)` に読む
@@ -47,20 +51,30 @@ module FreshStrings
   FRESH_YIELDS = %w[scan each_char each_line each_grapheme_cluster gsub sub gsub! sub!].freeze
 
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
-  # identity: 要素を同一性で比べる Set がある（書き換えるメソッドがなくても、String の同一性が見える）
-  def mark(program, user_methods, identity: false)
+  # sets: 要素を同一性で比べる Set がある（書き換えるメソッドがなくても、String の同一性が見える）
+  # frozen: 先頭に `frozen_string_literal: true` と書いたファイルで、リテラルの凍結が見えうる。しまう位置のリテラルを、凍結した String にする
+  def mark(program, user_methods, sets: false, frozen: false)
+    @frozen = frozen
     # String を書き換えるメソッドの呼び出しがなければ、どの String の同一性も見えないので包まない
     # （包むとヒープが伸び、ループで計算した文字列を作るプログラムが遅くなる）
     @kinds = var_kinds(program)
     @counters = counter_params(program)
-    return program unless identity || mutates?(program)
+    changes = mutates?(program)
+    return program unless sets || changes || asks?(program)
 
+    # String を書き換えないプログラムでは、同一性か凍結が見えうる式だけを包む
+    @narrow = !changes && !sets
+    @flow = StringFlow.new(program, mutators: MUTATORS, asks: ASKS, fresh: FRESH_CALLS, added: method(:added?)) { |r, scope| array_recv?(r, scope) }
     @user = user_methods
     @mutated = mutated_vars(program)
     # `xs << 0` は、配列に足すものがほとんど。そのときまで `map` の値をヒープに置くと、長い配列を作るプログラムが遅くなる
     @collects = mutates?(program) { |n| n[:name] == "<<" && n[:args].first&.fetch(:t) == "int" }
     begin
-      walk(program, nil)
+      program.map do |top|
+        # 書き換えが足したものは、枝の中までは包まない（手で書いた仕様があり、読み方を変えない）
+        @added = added?(top)
+        walk(top, nil)
+      end
     rescue SystemStackError
       # bootstraptest には数千段に入れ子の式がある。読めないものとして知らせる
       raise SpinelAst::Unsupported, "an expression nested too deeply to read computed strings"
@@ -77,6 +91,14 @@ module FreshStrings
       MUTATORS.include?(n[:name]) && n[:t] == "send" && !(n[:name] == "<<" && array_recv?(n[:recv], scope)) && !skip&.call(n)
     end
   end
+
+  # 式の同一性か凍結を調べる。書き換えが足したクラスとメソッドの中は数えない
+  def asks?(program)
+    scoped_nodes(program.reject { added?(_1) }).any? { |n, _| n[:t] == "send" && n[:name] == "%conv" && ASKS.include?(n[:args][0][:v]) }
+  end
+
+  # 書き換えが足したクラスとメソッド（代わりの Time など）
+  def added?(top) = top[:name].to_s.include?("__sr")
 
   # 変数・インスタンス変数ごとの、代入する値が配列かどうかの並び
   def var_kinds(root)
@@ -164,7 +186,23 @@ module FreshStrings
 
   def stringish?(n) = n.is_a?(Hash) && (n[:t] == "str" || producer?(n) || (n[:t] == "send" && n[:name] == "%str_new"))
 
+  # 計算した文字列を前から包んでいた位置のほかは、同一性か凍結が見えうる式だけを包む
+  def seen(n) = @flow.seen?(n) ? wrap(n) : n
+
   def wrap(n)
+    return n if @narrow && !@flow.seen?(n)
+
+    case n
+    # 値になりうる枝の全部。`a && b` の左が値になるのは nil か false のときだけ
+    in { t: "if" } unless @added then return n.merge(then: wrap(n[:then]), else: wrap(n[:else]))
+    in { t: "or" } unless @added then return n.merge(lhs: wrap(n[:lhs]), rhs: wrap(n[:rhs]))
+    in { t: "and" } unless @added then return n.merge(rhs: wrap(n[:rhs]))
+    in { t: "seq" } if !@added && @flow.seen?(n) then return n.merge(second: wrap(n[:second]))
+    in { t: "case" } if !@added && @flow.seen?(n) then return n.merge(bodies: n[:bodies].map { wrap(_1) })
+    in { t: "rescue" } if !@added && @flow.seen?(n) then return n.merge(body: wrap(n[:body]), handlers: n[:handlers].map { wrap(_1) })
+    in { t: "str" } if @frozen && @flow.seen?(n) then return SpinelAst.frozen_str(n[:v])
+    else
+    end
     return { t: "send", recv: n, name: "%str_new", args: [] } if producer?(n)
     return fresh_call(n) if fresh_call?(n, FRESH_CALLS)
 
@@ -189,16 +227,27 @@ module FreshStrings
                       .flatten.select { _1.is_a?(String) }
   end
 
-  def fresh_call(n) = n.merge(name: "%fresh", args: [{ t: "str", v: n[:name] }] + n[:args])
+  # String を書き換えないプログラムでは、受け手が変数なら String かを実行時に見る（nil や Enumerator の `next` もありうる）
+  def fresh_call(n)
+    fresh = n.merge(name: "%fresh", args: [{ t: "str", v: n[:name] }] + n[:args])
+    return fresh unless @narrow && %w[var ivar cvar].include?(n[:recv][:t]) && n[:args].none? { _1.key?(:args) }
+
+    { t: "if", cond: string?(n[:recv]), then: fresh, else: n }
+  end
 
   # scope: 囲むメソッドの定義（scoped_nodes と同じ）
   def walk(n, scope)
     return n.map { walk(_1, scope) } if n.is_a?(Array)
     return n unless n.is_a?(Hash)
 
-    inner = n[:t] == "def" ? n : scope
-    orig = n
-    n = n.transform_values { walk(_1, inner) }
+    out = walk_node(n, scope)
+    @flow.moved(n, out)
+    out
+  end
+
+  def walk_node(orig, scope)
+    inner = orig[:t] == "def" ? orig : scope
+    n = orig.transform_values { walk(_1, inner) }
     case n[:t]
     when "assign", "ivar_set" then store(n, scope)
     # メソッドの戻り値（本体の最後の式と return の値）
@@ -206,11 +255,13 @@ module FreshStrings
     # store が足した並びは、前の文と同じ深さに並べる（入れ子の並びは、Lean の読める文面にできない）
     when "seq" then orig[:first][:t] == "seq" ? n : chain(n[:first], n[:second])
     when "return" then n.merge(value: wrap(n[:value]))
+    when "masgn" then n.merge(values: n[:values].map { seen(_1) })
+    when "cassign", "const_set", "next" then n.merge(value: seen(n[:value]))
     when "yield", "call", "new", "call_proc", "call_block" then n.merge(args: n[:args].map { wrap(_1) })
     when "array" then n.merge(elems: n[:elems].map { wrap(_1) })
     # Hash のリテラルの要素は [既定値, キー, 値, キー, 値, ...]。値だけを包む
     when "hash" then n.merge(elems: n[:elems].each_with_index.map { |e, i| i >= 2 && i.even? ? wrap(e) : e })
-    when "send" then fresh_call?(n, FRESH_ELEMS) ? fresh_call(n) : send_node(n, array_recv?(orig[:recv], scope))
+    when "send" then (!@narrow || @flow.elements?) && fresh_call?(n, FRESH_ELEMS) ? fresh_call(n) : send_node(n, array_recv?(orig[:recv], scope))
     when "send_block" then send_node(fresh_params(fresh_body(n)), false)
     when "send_proc" then send_node(n, false)
     else n
@@ -246,6 +297,7 @@ module FreshStrings
 
   # `each_line(nil)` は受け手そのものを渡すことがあるので、`each_line` は引数のない形だけ
   def fresh_params(n)
+    return n if @narrow && !@flow.elements?
     return n unless n[:recv] && FRESH_YIELDS.include?(n[:name]) && !@user.include?(n[:name]) && (n[:name] != "each_line" || n[:args].empty?)
 
     fresh = n[:params].map do |x|
@@ -259,10 +311,12 @@ module FreshStrings
   def send_node(n, array)
     args = n[:args]
     args =
-      if n[:name] == "[]=" then args[0..-2] + [wrap(args[-1])]
+      # `x.frozen?`・`x.equal?(y)`
+      if n[:name] == "%conv" && ASKS.include?(args[0][:v]) then [args[0]] + args[1..].map { wrap(_1) }
+      elsif n[:name] == "[]=" then args[0..-2] + [wrap(args[-1])]
       elsif STORING.include?(n[:name]) || @user.include?(n[:name]) then args.map { wrap(_1) }
       # 配列とみなせるレシーバへの `a << x.to_s` の x.to_s（Array#<< ではしまう）
-      elsif n[:name] == "<<" && array then args.map { fresh_call?(_1, FRESH_CALLS) ? fresh_call(_1) : _1 }
+      elsif n[:name] == "<<" && array then args.map { fresh_call?(_1, FRESH_CALLS) ? wrap(_1) : _1 }
       else args
       end
     n = n.merge(args:)

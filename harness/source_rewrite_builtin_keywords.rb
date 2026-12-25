@@ -5,6 +5,46 @@ require_relative "source_rewrite_dispatch"
 # 組み込みのメソッドに渡すキーワード引数（docs/decisions/2026-12-24-builtin-keywords.md）と、
 # キーワード引数を受け取らない自作のメソッドに渡すもの（docs/decisions/2026-12-24-own-method-keywords.md）
 module SourceRewrite
+  module OwnNames
+    private
+
+    # このファイルが定義するメソッドの名前（def・attr_reader・Struct のメンバーなど）
+    def own_names(defs = true)
+      makers = %i[attr_reader attr_writer attr_accessor define_method define_singleton_method alias_method def_delegator def_delegators def_instance_delegator
+                  def_instance_delegators def_single_delegator def_single_delegators instance_delegate delegate]
+      names = defs ? @nodes.grep(Prism::DefNode).map(&:name) : []
+      @nodes.each do |n|
+        if n.is_a?(Prism::AliasMethodNode) then names.concat(descendants(n).grep(Prism::SymbolNode).map { _1.unescaped.to_sym })
+        elsif n.is_a?(Prism::CallNode) && (makers.include?(n.name) || (n.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(n.receiver.name)))
+          names.concat(descendants(n).select { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) }.map { _1.unescaped.b.to_sym })
+        end
+      end
+      names.to_h { [_1, true] }
+    end
+
+    # モジュールやクラスの中で、このファイルが定義する定数 name か。`Hash.new` などが、組み込みのクラスとは限らない
+    def own_constant?(name)
+      @nodes.any? do |n|
+        case n
+        when Prism::ClassNode, Prism::ModuleNode then n.name == name && (n.constant_path.is_a?(Prism::ConstantPathNode) || !enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::DefNode).nil?)
+        when Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantTargetNode, Prism::ConstantPathTargetNode then n.name == name
+        when Prism::ConstantPathWriteNode then n.target.name == name
+        when Prism::CallNode then n.name == :const_set
+        end
+      end
+    end
+
+    # `private :methods`・`undef size` など、このファイルが見えなくする名前
+    def closed_names
+      @nodes.flat_map do |n|
+        if n.is_a?(Prism::UndefNode) then n.names.grep(Prism::SymbolNode)
+        elsif n.is_a?(Prism::CallNode) && %i[private protected undef_method remove_method private_constant].include?(n.name) then descendants(n).select { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) }
+        else []
+        end
+      end.to_h { [_1.unescaped.b.to_sym, true] }
+    end
+  end
+
   # `x.round(half: :even)`・`s.lines(chomp: true)` などを、同じ値を作る関数の呼び出しに書き換える。関数は、使うものだけを先頭の文の行に足す。
   #
   #   price.round(-2, half: :even)      __sr_round_to(price, -2, :even)
@@ -15,6 +55,7 @@ module SourceRewrite
   # そのどれもがキーワード引数を受け取らず、組み込みのほうも最後の引数の Hash にするときだけ、上の2つ目と3つ目の形に書き換える。
   class BuiltinKeywordPass < Pass
     include Prelude
+    include OwnNames
 
     # 位置の引数の数・受け取るキーワード・置き換える関数。関数の引数は、受け手、位置の引数（書いていなければ missing）、キーワードの値
     Rule = Struct.new(:positional, :keyword, :helper, :missing)
@@ -195,7 +236,10 @@ module SourceRewrite
       "__sr_rational2" => <<~'RUBY',
         def __sr_rational2(a, b, must)
           return __sr_unconverted(nil, "Rational", must) if a.nil? || b.nil?
-          __sr_out_of_model("Rational() of these values") if must && [a, b].any? { |v| v.is_a?(Array) || v.is_a?(Hash) || v.is_a?(Symbol) }
+          if must && [a, b].any? { |v| v == true || v == false || v.is_a?(Array) || v.is_a?(Hash) || v.is_a?(Symbol) }
+            [a, b].each { |v| __sr_rational(v, true) if v.is_a?(String) }
+            raise(TypeError, "not an integer")
+          end
           x = __sr_rational(a, must)
           y = __sr_rational(b, must)
           x.nil? || y.nil? ? nil : x / y
@@ -228,8 +272,8 @@ module SourceRewrite
       RUBY
       "__sr_unconverted" => <<~'RUBY',
         def __sr_unconverted(x, name, must)
-          __sr_out_of_model("Rational() or Complex() of this class") unless x.nil? || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(Symbol)
-          raise(TypeError, "can't convert #{x.nil? ? "nil" : x.class} into #{name}") if must
+          __sr_out_of_model("Rational() or Complex() of this class") unless x.nil? || x == true || x == false || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(Symbol)
+          raise(TypeError, "can't convert #{x.nil? || x == true || x == false ? x.inspect : x.class} into #{name}") if must
           nil
         end
       RUBY
@@ -274,7 +318,7 @@ module SourceRewrite
     # このファイルが同じ名前のメソッドを定義しているとき、組み込みのほうもキーワードを最後の引数の Hash として受け取るか
     def self.own_target?(name) = name != :initialize && name != :new && (!TAKING.include?(name) || name == :rand) && !KEYWORDED[name]
     # clone が、中身と凍結のほかにも写すものがありうるファイル
-    CLONED = /\bextend\b|singleton|compare_by_identity|\bdef (?!self\b)\w+\.|class\s*<<\s*(?!self\b)|\b(?:instance_eval|class_eval|instance_variable_set|allocate|Class\.new|Module\.new|OpenStruct|\w*Queue)\b/n
+    CLONED = /\bextend\b|singleton|compare_by_identity|\bdef (?!self\b)\w+\.|class\s*<<(?!\s*self\b)|\b(?:instance_eval|class_eval|instance_variable_set|allocate|Class\.new|Module\.new|OpenStruct|\w*Queue)\b/n
     # each_line の値を、続けて呼ぶメソッドが順に読むだけのもの
     READING = %i[map to_a each with_index each_with_index map! flat_map filter_map select filter reject each_with_object inject reduce find detect first count].freeze
 
@@ -302,20 +346,6 @@ module SourceRewrite
 
         n.is_a?(Prism::ClassNode) && (CORE_NAMES.include?(n.name) || (n.superclass.is_a?(Prism::ConstantReadNode) && %i[Array Hash String Integer Float Numeric Range].include?(n.superclass.name)))
       end
-    end
-
-    # このファイルが定義するメソッドの名前（def・attr_reader・Struct のメンバーなど）
-    def own_names(defs = true)
-      makers = %i[attr_reader attr_writer attr_accessor define_method define_singleton_method alias_method def_delegator def_delegators def_instance_delegator
-                  def_instance_delegators def_single_delegator def_single_delegators instance_delegate delegate]
-      names = defs ? @nodes.grep(Prism::DefNode).map(&:name) : []
-      @nodes.each do |n|
-        if n.is_a?(Prism::AliasMethodNode) then names.concat(descendants(n).grep(Prism::SymbolNode).map { _1.unescaped.to_sym })
-        elsif n.is_a?(Prism::CallNode) && (makers.include?(n.name) || (n.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(n.receiver.name)))
-          names.concat(descendants(n).select { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) }.map { _1.unescaped.b.to_sym })
-        end
-      end
-      names.to_h { [_1, true] }
     end
 
     def call(n)
@@ -473,7 +503,7 @@ module SourceRewrite
       kw = only(els, r.keyword) || (options?(n, pos, els) ? [] : nil)
       return if kw.nil? || n.block || splats?(pos) || !r.positional.cover?(pos.size) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)
       # 特異メソッドと、写すときに呼ばれるメソッド。gets は、呼んだところの `$_` に入れる
-      return if n.name == :clone && (%i[initialize_clone initialize_dup dup].any? { @own[_1] } || code.match?(CLONED))
+      return if n.name == :clone && (%i[initialize_clone initialize_dup dup freeze].any? { @own[_1] } || code.match?(CLONED))
       # メモリの使い方を見るプログラムでは、足した関数が作る値も数えられる
       return if code.match?(/\bObjectSpace\b|\bGC\.(?!start\b)/n)
       return if %i[gets readline].include?(n.name) && code.match?(/\$_\b|\$LAST_READ_LINE/n)
@@ -487,7 +517,7 @@ module SourceRewrite
                 else els.empty? ? "nil" : "__sr_keyword(#{text(n.receiver)}, #{text(n.receiver)}.is_a?(#{KLASS.fetch(n.name)}), #{hash_text(els)}, :#{r.keyword})"
                 end
         # 桁を書かない Integer#round は、キーワードを調べない
-        given = "(#{text(n.receiver)}.is_a?(Integer) ? nil : #{given})" if n.name == :round && pos.empty? && kw.empty? && els.any?
+        given = "(#{text(n.receiver)}.is_a?(Integer) ? (#{hash_text(els)}; nil) : #{given})" if n.name == :round && pos.empty? && kw.empty? && els.any?
         args = pos.map { text(_1) } + r.missing.drop(pos.size) + [given]
         next "#{h}(#{[text(n.receiver), *args].join(", ")})" unless n.safe_navigation?
 
@@ -509,18 +539,29 @@ module SourceRewrite
       return if n.block.nil? && !((c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n) && READING.include?(c.name))
 
       use("__sr_lines")
-      @edits[n] = lambda do
-        list = ->(s) { "__sr_lines(#{[s, *(pos.empty? ? ['"\n"'] : [text(pos[0])]), value_text(kw[0])].join(", ")})" }
-        next "#{list[text(n.receiver)]}.each" unless n.block
+      list = ->(s) { "__sr_lines(#{[s, *(pos.empty? ? ['"\n"'] : [text(pos[0])]), value_text(kw[0])].join(", ")})" }
+      return lines_block(n, list) if n.block
 
+      @edits[n] = -> { "#{list[text(n.receiver)]}.each" }
+    end
+
+    # 行の配列 list を回して、受け手を返す。ブロックの break は、その値を返す
+    def lines_block(n, list)
+      breaks = descendants(n.block).select { |b| b.is_a?(Prism::BreakNode) && enclosing(b, Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode).equal?(n.block) }
+      stopped = temp if breaks.any?
+      breaks.each { |b| @edits[b] = -> { "(#{stopped} = true; break#{" #{text(b.arguments)}" if b.arguments})" } }
+      @edits[n] = lambda do
         t = temp
-        "(#{t} = #{text(n.receiver)}; #{list[t]}.each #{text(n.block)}; #{t})"
+        next "(#{t} = #{text(n.receiver)}; #{list[t]}.each #{text(n.block)}; #{t})" unless stopped
+
+        v = temp
+        "(#{t} = #{text(n.receiver)}; #{stopped} = false; #{v} = #{list[t]}.each #{text(n.block)}; #{stopped} ? #{v} : #{t})"
       end
     end
 
     # String.new の capacity: と encoding:、Hash.new の capacity:。書いた値だけ
     def builtin_new(n, pos, els)
-      return unless n.receiver.is_a?(Prism::ConstantReadNode) && !splats?(pos) && !n.safe_navigation?
+      return unless n.receiver.is_a?(Prism::ConstantReadNode) && !own_constant?(n.receiver.name) && !splats?(pos) && !n.safe_navigation?
 
       kw = only(els, *{ String: %w[capacity encoding], Hash: %w[capacity] }.fetch(n.receiver.name) { return }) or return
       by = kw.to_h { |e| [e.key.unescaped, e.value] }

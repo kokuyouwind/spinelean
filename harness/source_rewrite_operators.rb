@@ -117,7 +117,7 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :to_s && n.safe_navigation? }
     end
 
-    # StreamPass が置いた定義（書き出す値を自分で文字列にする）を除いた文面
+    # StreamPass・FilePass が置いた定義（書き出す値を自分で文字列にする）を除いた文面
     def own_code
       @own_code ||= @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && stream_library?(n) }
                           .each_with_object(code.dup) { |n, out| out[n.location.start_offset, n.location.length] = " " * n.location.length }
@@ -125,7 +125,7 @@ module SourceRewrite
 
     def streams? = code.include?("class IO; def #{PREFIX}library")
 
-    def stream_library?(c) = c.constant_path.slice.start_with?("Port__sr") || (c.constant_path.slice == "IO" && c.slice.include?("def __sr_library"))
+    def stream_library?(c) = c.constant_path.slice.match?(/\A(?:Port|Files|FileData)__sr\b/) || (%w[IO File Dir Errno].include?(c.constant_path.slice) && c.slice.include?("def __sr_library"))
 
     # このファイルのクラスの親をたどった名前
     def ancestors_of(stmt)
@@ -205,7 +205,7 @@ module SourceRewrite
 
     # sum を、`+` を文面に出した関数に書き換えられるか
     def sums_readable?
-      return false if code.match?(/\bEnumerable\b|\bdef (?:self\.)?(?:sum|each)\b/n)
+      return false if @nodes.any? { |n| (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :Enumerable || n.is_a?(Prism::DefNode) && %i[sum each].include?(n.name) }
 
       @nodes.grep(Prism::CallNode).select { _1.name == :sum }.all? do |n|
         n.receiver && !n.safe_navigation? && !heredocs_in?(n) && n.arguments&.arguments.to_a.size <= 1 && n.arguments&.arguments.to_a.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } &&
@@ -537,7 +537,9 @@ module SourceRewrite
         if %i[puts print].include?(n.name) && n.receiver.nil? && as.any? && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || heredocs_in?(a) }
           name = n.name == :puts ? :show : :text
           helper(name, 0)
-          as.each { |a| wrap(a) { |t| "#{PREFIX}#{name}(#{t})" } unless literal?(a) || (a.is_a?(Prism::CallNode) && a.name == :to_s) }
+          return print_each(n, as, name) if as.size > 1 && loud_to_s?
+
+          as.each { |a| wrap(a) { |t| "#{PREFIX}#{name}(#{n.name == :puts ? one_text(t) : t})" } unless literal?(a) || (a.is_a?(Prism::CallNode) && a.name == :to_s) }
         elsif n.name == :join && n.receiver && as.size <= 1 && n.block.nil? && !n.safe_navigation? && as.none?(Prism::SplatNode) && !heredocs_in?(n)
           # 自作の join には、書いた数の引数を渡す
           own = as.empty? && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :join }
@@ -564,6 +566,17 @@ module SourceRewrite
           helper(:to_s, as.size)
           @edits[n] = -> { "#{helper_name(:to_s, as.size)}(#{n.receiver ? text(n.receiver) : "self"}, #{list(n)})" }
         end
+      end
+    end
+
+    # 出力や例外のある to_s があるときの `puts a, b`。引数を全部評価してから、1つずつ to_s を呼んで出力する
+    def print_each(n, as, name)
+      raise GiveUp if @edits[n]
+
+      @edits[n] = lambda do
+        ts = as.map { temp }
+        shown = ts.zip(as).map { |t, a| literal?(a) ? t : "#{PREFIX}#{name}(#{n.name == :puts ? one_text(t) : t})" }
+        "(#{[*ts.zip(as).map { |t, a| "#{t} = (#{text(a)})" }, *shown.map { |x| "#{n.name}(#{x})" }].join("; ")})"
       end
     end
 

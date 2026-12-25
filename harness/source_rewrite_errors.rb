@@ -103,9 +103,18 @@ module SourceRewrite
         base = c.superclass.name
         base = errors[base].superclass.name while errors.key?(base)
         raise GiveUp unless BASES.include?(base)
+        raise GiveUp if super_value?(c)
       end
     end
 
+    # initialize の中の `super(m)` の値（作っている例外そのもの）を使うか。入れ物のオブジェクトでは、値が違うものになる
+    def super_value?(c)
+      descendants(c).any? do |n|
+        next false unless n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)
+
+        enclosing(n, Prism::DefNode).name == :initialize && value_used?(n)
+      end
+    end
     def builtin?(name) = CORE_NAMES.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Class) && Object.const_get(name) <= Exception && @nodes.none? { |n| n.is_a?(Prism::ClassNode) && n.name == name }
 
     # 組み込みの例外クラスを開き直しているか
@@ -380,7 +389,8 @@ module SourceRewrite
       # 中身のオブジェクトが持つメソッド
       return if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (@methods.key?(up.name) || SHOWN.include?(up.name))
       return if up.class.name.match?(/Call(?:Operator|Or|And)WriteNode/) && @methods.key?(up.read_name)
-      raise GiveUp if enclosing(n, Prism::DefNode).name == :initialize
+      # to_s の中で中身のオブジェクトを作ると、また to_s が呼ばれる
+      raise GiveUp if %i[initialize to_s].include?(enclosing(n, Prism::DefNode).name)
 
       @edits[n] = -> { SUFFIX }
     end

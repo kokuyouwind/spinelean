@@ -12,14 +12,14 @@ def output(source)
     $stdout.reopen(w)
     $stderr.reopen(File::NULL)
     Process.setrlimit(Process::RLIMIT_CPU, 5)
-    TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\n#{source}")
+    TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\ndef __sr_env = ($__sr_env ||= ENV.to_h)\n#{source}")
     $stdout.flush
     exit!(0)
   rescue Exception # rubocop:disable Lint/RescueException
     exit!(1)
   end
   w.close
-  out = r.read
+  out = r.read.b
   Process.wait(pid)
   [out, $?.exitstatus]
 end
@@ -62,7 +62,7 @@ def compare_rewrite(source)
   want, status = output(source)
   text = SourceRewrite.apply(source)
   after, ended = text == source ? [want, status] : output(text)
-  return [:different, "#{source}--- 書き換えた後\n#{text}\nCRuby: #{want} (#{status})\n書き換えた後: #{after} (#{ended})"] unless (after == want && ended == status) || (ended == 3 && want.start_with?(after))
+  return [:different, "#{source}--- 書き換えた後\n#{text}\nCRuby: #{want.dup.force_encoding("UTF-8")} (#{status})\n書き換えた後: #{after.dup.force_encoding("UTF-8")} (#{ended})"] unless (after == want && ended == status) || (ended == 3 && want.start_with?(after))
 
   begin
     ast = SpinelAst.program(source, "rewrite")

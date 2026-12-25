@@ -4,11 +4,18 @@
 # 起動したときの標準入力の行と環境変数と環境の時差と時刻と乱数の列。対象外の印を通ったら、rescue されないように、そこで終える。
 $__sr_recorded_clock = ENV.delete("SR_CLOCK")&.then { |path| File.readlines(path).map(&:to_i) }
 
+# 本物の Time は、書き換えた ENV の TZ を見ない（意味論では、このとき時差による操作が対象外で止まる）
+ZONE_ENV__sr = lambda do |env|
+  env.define_singleton_method(:[]=) { |k, v| (ENV["TZ"] = v if k == "TZ"; super(k, v)) }
+  env.define_singleton_method(:delete) { |k| (ENV.delete(k) if k == "TZ"; super(k)) }
+  env
+end
+
 module Kernel
   private
 
   def __sr_stdin = ($__sr_stdin ||= STDIN.each_line.to_a)
-  def __sr_env = ($__sr_env ||= ENV.to_h)
+  def __sr_env = ($__sr_env ||= ZONE_ENV__sr[ENV.to_h])
   def __sr_zone = ($__sr_zone ||= Time.at(0).utc_offset)
   # 時刻と乱数の列は、ProgramInput の CLOCK・DRAWS と同じ作り方（ここでほかのファイルを読み込むと、ancestors などが変わる）
   # source_rewrite_check.rb が、書き換える前のプログラムが読んだ時刻を渡したときは、それを使う

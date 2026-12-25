@@ -103,7 +103,7 @@ module SourceRewrite
 
     # c の initialize が値を入れる順の、わかるところまでと、最後までわかったか
     def sequence(c)
-      d = @nodes.find { |n| n.is_a?(Prism::DefNode) && n.name == :initialize && n.receiver.nil? && @parent[@parent[n]].equal?(c) }
+      d = @nodes.reverse.find { |n| n.is_a?(Prism::DefNode) && n.name == :initialize && n.receiver.nil? && @parent[@parent[n]].equal?(c) }
       return [[], false] if descendants(c).any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :include } && @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :initialize && enclosing(n, Prism::ModuleNode) }
       return above(c) if d.nil?
 

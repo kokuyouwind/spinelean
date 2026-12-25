@@ -84,7 +84,13 @@ module Corpus
     collector = <<~'RUBY'
       require "json"
       $cases = []
-      def assert_equal(expected, src, *, **) = $cases << [expected, src, caller_locations(1, 1)[0].lineno]
+      # 起動の指定で文字列のリテラルを凍結するものは、同じことを文面に書けないので数えない
+      def assert_equal(expected, src, message = nil, opt = "", frozen_string_literal: nil, **)
+        return if opt.to_s.include?("--enable-frozen-string-literal")
+
+        src = "#frozen_string_literal: #{frozen_string_literal}\n#{src}" unless frozen_string_literal.nil?
+        $cases << [expected, src, caller_locations(1, 1)[0].lineno]
+      end
       %i[assert_match assert_not_match assert_valid_syntax assert_normal_exit assert_finish assert_check].each do |m|
         define_method(m) { |*, **| nil }
       end

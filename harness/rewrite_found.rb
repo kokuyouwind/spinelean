@@ -1,0 +1,302 @@
+# frozen_string_literal: true
+
+# 書き換えに隠れていた誤りの、見つけたときの小さいプログラム（docs/decisions/2026-12-25-hidden-mistakes.md）。`#---` で区切る。
+# harness/rewrite_mix_check.rb が、直したあとも CRuby と違う値にならないことを毎回確かめる。
+REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
+  c = Object.new
+  def c.f = 1
+  p Object.new, c
+  #---
+  class O; def message(a = 0) = 1; end
+  begin; Object.new.zork; rescue => e; puts e.message; end
+  #---
+  o = Object.new
+  o.instance_eval { @a = 5 }
+  p o
+  #---
+  class O; def self.is_a?(*a) = 1; end
+  def f(x) = x.is_a?(Integer)
+  p f(O)
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_slice(1).to_a
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_cons(2).map { |x| 6 }
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_cons(2).with_index.map { |x, i| 5 }
+  #---
+  def first = 5
+  def t = [first, 3]
+  class Array; def foo = t; end
+  p [1,2].foo
+  #---
+  def upcase = 5
+  def t = [upcase, 3]
+  class Symbol; def foo = t; end
+  p(:a.foo)
+  #---
+  def begin_ = 5
+  def last(x) = 5
+  def t = [last(1), 3]
+  class Range; def foo = t; end
+  p((1..3).foo)
+  #---
+  def last(x) = 5
+  def t = [last(1), 3]
+  class A < Array; def foo = t; end
+  p A[7].foo
+  #---
+  class M < Numeric; attr_reader :c; def initialize(c) = @c = c; def <=>(o) = (p [@c, o.c]; @c <=> o.c); end
+  a = M.new(1); b = M.new(2)
+  x = [a, b]
+  p x.min.c, x.max.c
+  p [a, b].min.c, [a, b].max.c, [a,b].minmax.size
+  #---
+  def t(n, x) = (puts "t#{n}"; x)
+  r2 = begin; [1].freeze << 2; rescue FrozenError => e; t(1, e).receiver; end
+  p r2
+  begin; 42.frob; rescue NoMethodError => e; p t(2, e).receiver; end
+  p(begin; t(0, {a: 1}).nope; rescue NoMethodError => e; t(1, e).receiver.class; end)
+  #---
+  c = Object.new
+  def c.hash = 5
+  def c.eql?(o) = true
+  h = { c => :ok }
+  p h
+  p Object.new
+  p [Object.new], { a: Object.new }
+  #---
+  class O; def self.is_a?(*a) = 1; end
+  p O.is_a?(Integer)
+  #---
+  class O; def self.include?(*a) = 1; end
+  module M; end
+  p O.include?(M)
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_with_index.to_a
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_slice(2).map { |x| 6 }
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_with_index.map { |x, i| 5 }
+  #---
+  class S; include Enumerable; def each; return to_enum(:each) unless block_given?; x = yield 1; p x; yield 2; end; end
+  p S.new.each_slice(1).to_a
+  #---
+  def t(x)
+    yield(x)
+    p 1
+  rescue NoMethodError => e
+    p [2, e.args]
+  end
+  z = (t(Object.new) { |x| x.any?(1) })
+  p z
+  #---
+  def t(x) = (puts "t"; x)
+  class A; def f = 1; end
+  p((A.new.method(:f).super_method.bind(t(1)) rescue $!.message))
+  p((A.instance_method(:f).bind(t(1)) rescue $!.class))
+  #---
+  def t(x) = (puts "t"; x)
+  def u(x) = t(x)
+  class R; def puts(x) = print("own ", x, "\n"); def go = u(3); end
+  p R.new.go
+  #---
+  def last(x) = 5
+  def t = [last(1), 3]
+  module Enumerable; def foo = t; end
+  p [7].foo
+  #---
+  def last(x) = 5
+  def t = [1].map { last(1) }
+  class Array; def foo = [1].map { t }; end
+  p [7].foo
+  #---
+  class K; def initialize(a) = @a = a; def to_s = (p @a; "k"); end
+  puts K.new(1), K.new(2)
+  #---
+  class Integer; def to_s = (p :x; "I"); end
+  puts 1, 2
+  #---
+  class K; def initialize(a) = @a = a; def to_s = (p @a; "k"); end
+  x = [K.new(1), K.new(2)]
+  puts x
+  #---
+  class Money < Numeric
+    attr_reader :cents
+    def initialize(cents) = @cents = cents
+    def <=>(other) = (x = (@cents <=> (other.is_a?(Money) ? other.cents : other)); p x; x)
+    def -@ = Money.new(-@cents)
+  end
+  debt = Money.new(-250); fee = Money.new(30)
+  p [fee, debt].min.cents
+  p [debt, fee].min.cents, [debt, fee].max.cents, [fee, debt].max.cents
+  #---
+  c = Object.new
+  h = { c => :ok }
+  p h
+  #---
+  class K; def initialize = @a = 1; end
+  k = K.new
+  def k.f = 2
+  p k, [k], k.f
+  #---
+  o = Object.new
+  o.instance_variable_set(:@a, 1)
+  p o
+  #---
+  class O; def self.kind_of?(*a) = 1; end
+  p O.kind_of?(Integer)
+  #---
+  class O; def z(*a) = [:own, a.size]; alias method z; end
+  p O.new.method(:f)
+  m = 5.method(:+)
+  p m.call(2), m.owner
+  #---
+  m = Mutex.new
+  class O; def synchronize(a = 0, k: 3) = [:own, a, k]; end
+  p O.new.synchronize { |a, b| [a, b] }, m.synchronize { m.locked? }, m.locked?
+  #---
+  class E < StandardError
+    def initialize(m) = p(super(m))
+  end
+  E.new("a")
+  #---
+  def t(x) = (puts "t"; x)
+  class R; def puts(x) = print("own ", x, "\n"); def go = t(3); end
+  p R.new.go
+  #---
+  def last(x) = 5
+  def t = [last(1), 3]
+  p [7].instance_exec { t }
+  #---
+  def last(x) = 5
+  def t = [last(1), 3]
+  class Object; def foo = t; end
+  p [7].foo
+  #---
+  def arity = 5
+  def t = [arity, 3]
+  class Proc; def foo = t; end
+  p proc { |x| x }.foo
+  #---
+  def last(x) = 5
+  define_method(:t) { last(1) }
+  class Array; def foo = t; end
+  p [7].foo
+  #---
+  class K; def initialize(a) = @a = a; def to_s = (p @a; "k"); end
+  puts [K.new(1), K.new(2)]
+  #---
+  class Integer; def to_s = (p :x; "I"); end
+  puts [1, 2]
+  #---
+  class K < Struct.new(:a); def to_s = (p a; "k"); end
+  puts K.new(1), K.new(2)
+  #---
+  class K; def initialize(a) = @a = a; def to_s = h; def h = raise("z"); end
+  begin; puts 1, K.new(2); rescue => e; p e.message; end
+  #---
+  class O; def self.nil?(*a) = 1; end
+  p O.nil?
+  #---
+  p Object.new
+  #---
+  class O; def self.nil? = 1; end
+  def f(x) = x.nil?
+  p f(O), f(1)
+  #---
+  o = Object.new
+  def o.x = @x = 3
+  o.x
+  p o
+  #---
+  class O; def z(*a) = [:own, a.size]; alias reduce z; end
+  p O.new.reduce(:gcd), [4, 6].reduce(:gcd), [1, 2].inject(:lcm)
+  #---
+  class E < StandardError
+    def initialize(m)
+      x = super("a#{m}")
+      p x.class
+    end
+  end
+  puts E.new("a").message
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_cons(2).to_a
+  #---
+  class S; include Enumerable; def each; x = yield 2; p x; p((yield 3)); 8; end; end
+  p S.new.each_slice(2).with_index.to_a
+  #---
+  class O; def z(*a) = [:own, a.size]; alias super_method z; end
+  class A; def initialize = 1; def f = 1; end
+  class B < A; def f = 2; end
+  p O.new.super_method, B.new.method(:f).super_method.call
+  #---
+  class O; def self.sum(*a) = [:cls, a.size]; end
+  class Range; def each = yield(9); end
+  p [O].map { |o| o.sum }, (1..3).sum
+  #---
+  def t(x) = (print "t"; x)
+  class R; def print(x) = p(x); def go = t(3); end
+  p R.new.go
+  #---
+  def last(x) = 5
+  def t = [last(1), 3]
+  module Kernel; def foo = t; end
+  p [7].foo
+  #---
+  def zero? = 5
+  def t = [zero?, 3]
+  class Object; def foo = t; end
+  p 1.foo
+  #---
+  class K; def initialize(a) = @a = a; def to_s = (p @a; "k"); end
+  print K.new(1), K.new(2), "\n"
+  #---
+  class Integer; def to_s = (p :x; "I"); end
+  print 1, 2
+  #---
+  a = [1, 2, 3, 4]
+  p a.each.sum("") { |x| a.pop; x.to_s }, a
+  p a.each_with_index.sum([]) { |x, i| [i] }, a.each_with_index.sum([]), a.each_slice(1).sum([]) { |x| x }
+  #---
+  module Twice
+    def f(s) = s + "1"
+    alias u f
+    def f(s) = s + "2"
+  end
+  class K; extend Twice; end
+  p K.f("a"), K.u("a")
+  #---
+  p Later rescue p $!.message
+  class Later; def to_int = 1; end
+  def pick(i) = [nil, "abc", [1]][i]
+  3.times { |i| p(pick(i).insert(1, "a")) rescue p $!.class }
+  #---
+  def later = Later
+  p later rescue p $!.message
+  class Later < Array; def zz = size; end
+  p Later.new([1]).zz
+  #---
+  def later = Later
+  p later rescue p $!.message
+  class Later < BasicObject; def zz = 1; end
+  p Later.new.zz
+  p Later.new.zzz rescue p $!.class
+  #---
+  class Integer; def <=>(o) = 7; end
+  p [1, 2].each_cons(5).size
+  #---
+  class Holder
+    def later = LATE
+    def self.later = [1].map { LATE }
+  end
+  p((Holder.new.later rescue $!.message), (Holder.later rescue $!.message))
+  LATE = 1
+  p Holder.new.later, Holder.later
+RUBY

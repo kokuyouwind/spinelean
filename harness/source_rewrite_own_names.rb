@@ -234,8 +234,8 @@ module SourceRewrite
       if k.nil?
         return :other if d.nil?
 
-        # トップレベルの def を、m を定義したクラスの中から呼ぶと、self はそのクラスのもの
-        raise GiveUp if @nodes.any? { |c| c.is_a?(Prism::CallNode) && c.name == d.name && (c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode)) && enclosing(c, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode) }
+        # トップレベルの def を、m を定義したクラスの中から（ほかの関数を通してでも）呼ぶと、self はそのクラスのもの
+        raise GiveUp if called_from?(d.name) { |c| enclosing(c, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode) }
 
         return :other
       end

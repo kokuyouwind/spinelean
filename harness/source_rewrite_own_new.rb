@@ -247,7 +247,7 @@ module SourceRewrite
 
         first = cs[0]
         # キーワードを受け取る initialize は、クラスの名前を書いた new でないと、KeywordPass が呼び先を決められない
-        near = line(k).flat_map { |c| spaces[c].flat_map { body_of(_1) } }.find { |s| s.is_a?(Prism::DefNode) && s.name == :initialize }
+        near = line(k).filter_map { |c| spaces[c].flat_map { body_of(_1) }.reverse.find { |s| s.is_a?(Prism::DefNode) && s.name == :initialize } }.first
         named = near&.parameters&.keywords&.any?
         if inits.any? || top || named
           given = "#{blanks(near) if named || inits.any?}"

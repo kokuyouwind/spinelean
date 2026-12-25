@@ -104,7 +104,13 @@ module SourceRewrite
       raise GiveUp if n.safe_navigation? && n.name != :to_s
 
       case n.name
-      when :message then shown(n) unless own.include?(:message)
+      when :message
+        return shown(n) unless own.include?(:message)
+
+        # 自作の message は、文字列を返すとは限らない
+        old = @edits[n]
+        t = temp
+        @edits[n] = -> { "((#{t} = ".b + (old ? instance_exec(&old) : inner(n)) + ").is_a?(String) ? #{t}#{back} : #{t})".b }
       when :inspect then shown(n)
       when :name, :to_s
         return shown(n) if of_class
@@ -141,15 +147,13 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :puts }
       raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
 
-      par = @parent[@parent[n]]
-      last = @parent[n].is_a?(Prism::StatementsNode) && (par.is_a?(Prism::DefNode) || par.is_a?(Prism::BlockNode) || par.is_a?(Prism::LambdaNode)) && @parent[n].body.last.equal?(n)
-      return @edits[n] = -> { shown_value(as) } if as.any?(Prism::SplatNode) || !@parent[n].is_a?(Prism::StatementsNode) || last || (as.size > 1 && own_inspect?)
+      return @edits[n] = -> { shown_value(as) } if as.any?(Prism::SplatNode) || value_used?(n) || (as.size > 1 && own_inspect?)
 
       @edits[n] = -> { "puts(#{as.map { |a| shown_text(a, text(a)) }.join(", ")})" }
     end
 
     # 自作の inspect は、出力したり例外を投げたりしうる
-    def own_inspect? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :inspect && d.receiver.nil? }
+    def own_inspect? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :inspect && d.receiver.nil? && !added?(d) }
 
     def shown_text(a, x) = "(#{x}).inspect#{back unless plain?(a)}"
 
@@ -236,12 +240,28 @@ module SourceRewrite
     # クラスが変数や引数に入って行き先がわからないとき、何が入っているかわからない値を文字列にするところがあれば、名前が見えることがある
     def hidden_names!
       @nodes.each do |n|
-        next if @edits[n] || plain?(n)
+        next if @edits[n] || plain?(n) || guarded_text?(n)
 
         text = n.is_a?(Prism::CallNode) && n.receiver && %i[name to_s to_sym join full_message format % << + to_str].include?(n.name) && !plain?(n.receiver) && !@edits[n]
         raise GiveUp if text || (n.is_a?(Prism::CallNode) && %i[format sprintf printf hash].include?(n.name))
         raise GiveUp if texted?(n) && !@edits[n]
       end
+    end
+
+    # FilePass と ErrnoPass が足した定義の中か。値を文字列にする所（`Files__sr.string`）が、名前の変わったクラスを自分で断る
+    def guarded_text?(n)
+      if n.is_a?(Prism::CallNode)
+        # File のクラスメソッドが受け取るのはパスだけ。リテラルの `<<` は、クラスを文字列にしない
+        return true if n.receiver.is_a?(Prism::ConstantReadNode) && %i[File Files__sr Sockets__sr].include?(n.receiver.name)
+        return true if %i[<< format sprintf printf].include?(n.name) && n.arguments&.arguments.to_a.all? { |a| plain?(a) }
+      end
+      return true if n.is_a?(Prism::CallNode) && %I[#{PREFIX}errno_text #{PREFIX}failed].include?(n.name)
+
+      d = enclosing(n, Prism::DefNode)
+      return false if d.nil?
+
+      space = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
+      space ? (FilePass.library.key?(space.name) || SocketForms.library.key?(space.name)) && @nodes.any? { |m| m.is_a?(Prism::ModuleNode) && m.name == :Files__sr } : d.name == :"#{PREFIX}errno_text"
     end
 
     # 名前に戻す前の文面（@edits を差し替える前に取っておく）
@@ -393,8 +413,8 @@ module SourceRewrite
       end
       # Object の中の定数はトップレベルの定数
       raise GiveUp if [%i[Object], %i[Kernel], %i[BasicObject]].include?(home)
-      # `class Thread; class Mutex` は、組み込みの Thread::Mutex を開く
-      raise GiveUp if core_const?(home, path.last)
+      # `class Thread; class Mutex` は、組み込みの Thread::Mutex を開く。`Errno` は ErrnoPass が置いた、名前だけの定義のことがある
+      raise GiveUp if core_const?(home, path.last) && !(home == [:Errno] && @table[home].node.slice.include?("self.#{PREFIX}library"))
       e = add(home, path.last, :space, node)
       # 開き直しで違う superclass を書くと TypeError になる
       raise GiveUp if node.is_a?(Prism::ClassNode) && node.superclass && !e.node.equal?(node)
@@ -598,7 +618,8 @@ module SourceRewrite
 
           return "#{reference_text(n.parent, scopes)}::#{n.name}"
         end
-        raise GiveUp unless CORE_NAMES.include?(n.name)
+        # ARGV などは、このファイルが定義していなければ、どこに書いても組み込みのもの
+        raise GiveUp unless CORE_NAMES.include?(n.name) || %i[ARGV ENV STDIN STDOUT STDERR].include?(n.name)
 
         return n.name.to_s
       end

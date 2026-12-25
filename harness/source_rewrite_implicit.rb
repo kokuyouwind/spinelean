@@ -164,10 +164,11 @@ module SourceRewrite
           return if n.name == :String && n.receiver
           raise GiveUp unless n.receiver.nil? && n.block.nil? && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
 
+          raise GiveUp if as.size > 1 && loud_to_s?
           kind = n.name == :puts ? :show : :text
           return spell(n) { wrap(:text, argument_text(as[0])) } if n.name == :String
 
-          spell(n) { "#{n.name}(#{as.map { |a| text_literal?(a) ? argument_text(a) : wrap(kind, argument_text(a)) }.join(", ")})" }
+          spell(n) { "#{n.name}(#{as.map { |a| text_literal?(a) ? argument_text(a) : wrap(kind, n.name == :puts ? one_text(argument_text(a)) : argument_text(a)) }.join(", ")})" }
         when :join
           raise GiveUp unless n.receiver && n.block.nil? && !n.safe_navigation? && as.size <= 1 && as.none?(Prism::SplatNode)
 

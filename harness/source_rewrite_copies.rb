@@ -29,7 +29,7 @@ module SourceRewrite
     OF = COPIES.to_h { [_1, "#{PREFIX}#{_1}_of"] }.freeze
     SET = "#{PREFIX}iv_"
     # 写すものが、インスタンス変数と凍結のほかにもありうるか、変数の並びが見えるもの
-    SEEN = /\b(?:extend|singleton_class|define_singleton_method|instance_variables|remove_instance_variable|instance_eval|class_eval|instance_exec|Module\.new|Class\.new|Marshal|Delegator|SimpleDelegator|DelegateClass|refine|using|prepend)(?!\w)|class\s*<<\s*(?!self\b)|\bdef (?!self\b)\w+\./n
+    SEEN = /\b(?:extend|singleton_class|define_singleton_method|instance_variables|remove_instance_variable|instance_eval|class_eval|instance_exec|Module\.new|Class\.new|Marshal|Delegator|SimpleDelegator|DelegateClass|refine|using|prepend)(?!\w)|class\s*<<(?!\s*self\b)|\bdef (?!self\b)\w+\./n
     NIL_LIKE = %w[NilClass TrueClass FalseClass Numeric Symbol].freeze
     # 同じオブジェクトかどうかを尋ねなければ、写しがもとの値と同じに見えるもの
     # （文面にあるときだけ書く。Proc という字があると、YieldPass がブロックの受け取り方を見分けられなくなる）
@@ -58,7 +58,8 @@ module SourceRewrite
 
       raise GiveUp if (@hooks + @owns).any? { |d| !family_def?(d) } || named?
       # 組み込みの dup は、自作の allocate を呼ばない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :allocate }
+      # 写しを凍らせるときに、クラスが定義した freeze・frozen? を呼んでしまう。CRuby は呼ばない
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (n.name == :allocate || (%i[freeze frozen?].include?(n.name) && code.match?(/\bclone\b/n))) }
       raise GiveUp if code.match?(SEEN) || code.include?("#{PREFIX}init_")
       # 名前が実行時に決まる呼び出しは、元の名前で dup・clone を呼びうる
       raise GiveUp if (@hooks + @owns).any? && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && names_of(arguments(n).first(1)).nil? }

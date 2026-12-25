@@ -6,6 +6,18 @@ namespace SpinelSem.FromRuby.RegexpForms
 
 open SpinelSem
 
+/-- `def __sr_miscounted(message)` -/
+def «__sr_miscounted» : MethodDef where
+  name := "__sr_miscounted"
+  params := ["message"]
+  body := (.raiseC "ArgumentError" (.var "message"))
+
+/-- `def __sr_known(x, names)` -/
+def «__sr_known» : MethodDef where
+  name := "__sr_known"
+  params := ["x", "names"]
+  body := (.notOp (.isA (.send (.var "names") "index" [(.send (.send .nil "%conv" [(.str "%class"), (.var "x")]) "to_s" [])]) "NilClass"))
+
 /-- `def __sr_lm_offset(x, i)` -/
 def «__sr_lm_offset» : MethodDef where
   name := "__sr_lm_offset"
@@ -86,6 +98,8 @@ def «kind» : MethodDef where
 
 /-- `tests/programs/regexp_forms.rb` のプログラム全体。 -/
 def program : Program := [
+  .defn «__sr_miscounted»,
+  .defn «__sr_known»,
   .defn «__sr_lm_offset»,
   .defn «__sr_lm_last_offset»,
   .defn «__sr_lm_set2»,
@@ -108,7 +122,7 @@ def program : Program := [
   .expr (.ite (.assign "$~" (.send (.str "ok") "%tilde" [(.send (.str "k") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil),
   .expr (.pOut [(.seq (.assign "__sr_7" (.call "__sr_lm_offset" [(.str "a-b"), (.int 1)])) (.seq (.ite (.var "__sr_7") (.assign "$~" (.send (.str "a-b") "%match_md" [(.send (.str "(b)") "%regexp" [(.int 0)]), (.var "__sr_7")])) (.notOp (.isA (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])])) "NilClass"))) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" [])))), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]),
   .expr (.pOut [(.seq (.assign "__sr_8" (.call "__sr_lm_last_offset" [(.str "a-b"), (.int 2)])) (.seq (.ite (.var "__sr_8") (.seq (.assign "$~" (.send (.str "a-b") "%rindex_md" [(.send (.str "(a|b)") "%regexp" [(.int 0)]), (.var "__sr_8")])) (.send (.str "a-b") "rindex" [(.send (.str "(a|b)") "%regexp" [(.int 0)]), (.var "__sr_8")])) (.notOp (.isA (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])])) "NilClass"))) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" [])))), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)]),
-  .expr (.rescue (.seq (.assign "__sr_9" (.call "__sr_lm_offset" [(.str "aéb"), (.int 2)])) (.seq (.ite (.var "__sr_9") (.assign "$~" (.send (.str "aéb") "%match_md" [(.send (.str "b") "%regexp" [(.int 0)]), (.var "__sr_9")])) (.notOp (.isA (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])])) "NilClass"))) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" [])))) [{ classes := ["IndexError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
+  .expr (.rescue (.seq (.assign "__sr_9" (.call "__sr_lm_offset" [(.str "aéb"), (.int 2)])) (.seq (.ite (.var "__sr_9") (.seq (.assign "__sr_10" (.str "aéb")) (.seq (.assign "__sr_11" (.send (.str "b") "%regexp" [(.int 0)])) (.seq (.ite (.call "__sr_known" [(.var "__sr_10"), (.arr [(.str "MatchData")])]) (.call "__sr_miscounted" [(.str "wrong number of arguments (given 2, expected 1)")]) .nil) (.assign "$~" (.send (.var "__sr_10") "%match_md" [(.var "__sr_11"), (.var "__sr_9")]))))) (.notOp (.isA (.assign "$~" (.send (.str "") "%match_md" [(.send (.str "(?!)") "%regexp" [(.int 0)])])) "NilClass"))) (.andOp (.var "$~") (.send (.send (.var "$~") "pre_match" []) "bytesize" [])))) [{ classes := ["IndexError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.rescue (.assign "$~" (.seq (.assign "__sr_4" (.int 3)) (.ite (.orOp (.isA (.var "__sr_4") "NilClass") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "MatchData")]) "===" [(.var "__sr_4")])) (.var "__sr_4") (.raiseC "TypeError" (.interp [(.str "wrong argument type "), (.send .nil "%conv" [(.str "%class"), (.var "__sr_4")]), (.str " (expected MatchData)")]))))) [{ classes := ["TypeError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.sendBlock (.arr [(.int 1), (.int 2)]) "each" [] ["n"] ["n"] (.pOut [(.ite (.assign "$~" (.send (.str "a1b2") "%tilde" [(.orOp (.send (.const "$__sr_1") "[]" [(.int 0)]) (.send (.const "$__sr_1") "[]=" [(.int 0), (.send (.interp [(.str "[ab]"), (.var "n")]) "%regexp" [(.int 0)])]))])) (.send (.var "$~") "begin" [(.int 0)]) .nil)])),
   .expr (.pOut [(.call "__sr_re_union" [(.arr [(.send (.str "a") "%regexp" [(.int 1)]), (.str "b.c")])]), (.call "__sr_re_union" [(.arr [(.send (.str "a") "%regexp" [(.int 1)])])]), (.call "__sr_re_union" [(.arr [(.arr [])])]), (.seq (.assign "__sr_5" (.str "a")) (.ite (.send (.send .nil "%conv" [(.str "%class_const"), (.str "Regexp")]) "===" [(.var "__sr_5")]) (.var "__sr_5") .nil))]),
@@ -122,6 +136,23 @@ end SpinelSem.FromRuby.RegexpForms
 namespace SpinelSem.FromRuby.RegexpForms.Code
 
 open SpinelSem
+
+set_option linter.unusedVariables false in
+/-- `def __sr_miscounted(message)` を翻訳した Lean のコード（引数はローカル変数 `message`）。 -/
+def «__sr_miscounted» (call : Callee) : RubyM Value := do
+  raiseCM "ArgumentError" (← var "message")
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_miscounted_eq» (call : Callee) : denote call RegexpForms.«__sr_miscounted».body = «__sr_miscounted» call := by
+  simp only [RegexpForms.«__sr_miscounted», «__sr_miscounted», denote_unfold] <;> rfl
+
+/-- `def __sr_known(x, names)` を翻訳した Lean のコード（引数はローカル変数 `x`, `names`）。 -/
+def «__sr_known» (call : Callee) : RubyM Value := do
+  notM (← isAM "NilClass" (← dispatch call (← var "names") "index" [← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "x"]) "to_s" []]))
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_known_eq» (call : Callee) : denote call RegexpForms.«__sr_known».body = «__sr_known» call := by
+  simp only [RegexpForms.«__sr_known», «__sr_known», denote_unfold] <;> rfl
 
 /-- `def __sr_lm_offset(x, i)` を翻訳した Lean のコード（引数はローカル変数 `x`, `i`）。 -/
 def «__sr_lm_offset» (call : Callee) : RubyM Value := do
