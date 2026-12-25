@@ -24,3 +24,10 @@ end
 ["1+2i", "2i", "-35", "1+i", "1+", ""].each { |x| tried { Complex(x) } }
 tried { Complex(1, :a, exception: false) }
 tried { Complex(:a, 1, exception: false) }
+p Rational(Complex(1.5), 2), Rational(2, Complex(0.5))
+begin
+  Rational(Complex(Float::NAN), Float::INFINITY)
+rescue FloatDomainError => e
+  puts e.message
+end
+p Complex(Object.new, exception: false)

@@ -286,7 +286,7 @@ module SourceRewrite
       text += "; def #{PREFIX}range_overlap(r, q) = (r.is_a?(Range) && q.is_a?(#{NAME}) ? #{NAME}.new(r.begin, r.end, r.exclude_end?) : r).overlap?(q)" if @overlaps
       if @inspected
         text += "; def #{PREFIX}range_inside?(xs, d) = d < 9 && xs.any? { |x| x.is_a?(#{NAME}) || (x.is_a?(Array) && #{PREFIX}range_inside?(x, d + 1)) }; " \
-                "def #{PREFIX}range_inspect(v, d) = d < 9 && v.is_a?(Array) && #{PREFIX}range_inside?(v, d) ? \"[\" + v.map { |x| #{PREFIX}range_inspect(x, d + 1) }.join(\", \") + \"]\" : v.inspect"
+                "def #{PREFIX}range_inspect(v, d) = d < 9 && v.is_a?(Array) && #{PREFIX}range_inside?(v, d) ? \"[\" + v.map { |x| #{PREFIX}range_inspect(x, d + 1) }.join(\", \") + \"]\" : v.is_a?(Enumerator) ? #{PREFIX}out_of_model(\"inspect of an Enumerator\") : v.inspect"
       end
       @splats ? "#{text}; def #{PREFIX}range_list(v) = v.is_a?(#{NAME}) ? v.to_a : v" : text
     end

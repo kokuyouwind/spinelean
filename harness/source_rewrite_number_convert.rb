@@ -47,7 +47,7 @@ module SourceRewrite
           elsif x.is_a?(String) then __sr_rational_text(x, must)
           elsif x.is_a?(Complex)
             __sr_out_of_model("Rational() of a Complex whose imaginary part is not 0") unless x.imaginary.is_a?(Integer) && x.imaginary == 0
-            x.real
+            x.real.is_a?(Float) ? x.real.to_r : x.real
           elsif x.nil? || x.is_a?(TrueClass) || x.is_a?(FalseClass) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) then x
           elsif !x.respond_to?(:to_r) && x.respond_to?(:to_int)
             __sr_out_of_model("Rational() of an object whose to_int does not return an Integer") unless x.to_int.is_a?(Integer)
@@ -92,7 +92,7 @@ module SourceRewrite
           x = x.real if x.is_a?(Complex) && x.imaginary.is_a?(Integer) && x.imaginary == 0
           y = y.real if y.is_a?(Complex) && y.imaginary.is_a?(Integer) && y.imaginary == 0
           __sr_out_of_model("Complex() of a Complex whose imaginary part is not 0") if x.is_a?(Complex) || y.is_a?(Complex)
-          __sr_out_of_model("Complex() of a Numeric that the program defines") if __sr_own_numeric(x) || __sr_own_numeric(y)
+          __sr_out_of_model("Complex() of a number class that the program defines") if __sr_own_numeric(x) || __sr_own_numeric(y)
           if !(y.is_a?(Integer) || y.is_a?(Rational) || y.is_a?(Float))
             raise(TypeError, "not a real") if must
             return nil
@@ -131,8 +131,8 @@ module SourceRewrite
       RUBY
     }.freeze
 
-    # 組み込みの値のほかに `to_r`・`to_int`・`to_c` を持つ値が、文面 source のプログラムにありうる
-    OPEN = /\bTime\b|\bNumeric\b|\bdef\s+(?:\w+\.)?to_(?:r|int|c)\b|:to_(?:r|int|c)\b|["']to_(?:r|int|c)["']|\bmethod_missing\b/n
+    # 組み込みの値と Time のほかに `to_r`・`to_int`・`to_c` を持つ値が、文面 source のプログラムにありうる
+    OPEN = /\bNumeric\b|<\s*(?:::)?Time\b|\(\s*(?:::)?Time\s*\)|\bdef\s+(?:\w+\.)?to_(?:r|int|c)\b|:to_(?:r|int|c)\b|["']to_(?:r|int|c)["']|\bmethod_missing\b/n
 
     # 定義 name の、1行にした文面。ありえなければ `respond_to?` を false にする（`respond_to?` があると止まる書き換えのため）
     def self.code(name, source)
@@ -140,6 +140,9 @@ module SourceRewrite
       # Numeric の子クラスを書いていないファイルに Numeric の名前を足すと、coerce を持つクラスの書き換え（CoercePass）が諦める
       line = line.sub(/x\.is_a\?\(Numeric\) && !\(.*?\)\)/, "false") unless source.b.match?(/\bNumeric\b/n)
       return line if source.b.match?(OPEN)
+
+      # `to_r` を持つ組み込みの値は、数のほかには Time だけ
+      line = line.gsub(/(\w+)\.respond_to\?\(:to_r\)/, '(\1.class.name == "Time")') if source.b.match?(/\bTime\b/n)
 
       line.gsub(/\w+\.respond_to\?\(:to_(?:r|int|c)\)/, "false")
     end
