@@ -1285,7 +1285,8 @@ module Spinelean
     return nil if changed.include?(PROJECT_FILE) && !bst.success?
 
     listed = changed.include?(PROJECT_FILE) ? read_targets.reject { |p, m, o| before.lines.map(&:split).include?([p, m, *o]) }.map { _2 } : []
-    read_targets.select { |path, mod, _| listed.include?(mod) || changed.include?(path) || changed.include?(rel(gen_file(mod))) || changed.include?(rel(File.join(SPECS_DIR, "#{mod}.lean"))) }.map { _2 }
+    # require_relative で読み込むファイルが変わっても、その対象を流す
+    read_targets.select { |path, mod, _| listed.include?(mod) || changed.include?(path) || RequiredFiles.files(File.join(PROJECT, path)).any? { changed.include?(rel(_1)) } || changed.include?(rel(gen_file(mod))) || changed.include?(rel(File.join(SPECS_DIR, "#{mod}.lean"))) }.map { _2 }
   end
 
   # verify: CI で呼ぶ1本。生成物が Ruby と一致する・Specs が生成部分とそろい sorry がない・lake build が通る・公理が許されたものだけ・

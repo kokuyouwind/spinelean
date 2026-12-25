@@ -40,9 +40,12 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock) do
 
   # Spinel のテストの入力。引数と標準入力は、同じ名前のファイル（`x.rb.args`・`x.rb.stdin`）にある
   # 環境変数は、env で決めないなら、上の lines と同じく ENV を使うものだけ空にする
-  def self.beside(path, env: (RequiredFiles.read(path).b.match?(/\bENV\b/n) ? {} : nil))
+  # 時差も、Time を使うものは UTC にそろえる
+  def self.beside(path, env: :by_text)
+    whole = RequiredFiles.read(path).b
+    env = whole.match?(/\bENV\b/n) ? {} : nil if env == :by_text
     args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
-    new(args: args.split, stdin:, env:)
+    new(args: args.split, stdin:, env:, zone: env.nil? && whole.match?(/\bTime\b/n) ? 0 : nil)
   end
 
   # CRuby と Spinel に、何も渡さないか

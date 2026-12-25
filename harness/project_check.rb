@@ -57,6 +57,17 @@ out, st = run("verify", "--since", "HEAD")
 check(st.success? && out.include?("変更: Twice") && out.include?("差分テスト lib/twice.rb") && !out.include?("差分テスト lib/clamp.rb"),
       "verify --since HEAD が変わった対象だけを流しません", out.lines.grep(/spinelean:|==/).join)
 
+# 読み込むファイルだけが変わり、生成物が変わらないとき（コメントの書き足し）も、読み込む側の差分テストを流す
+File.write(File.join(DIR, "lib", "helper.rb"), "def thrice(x) = x * 3\n")
+File.write(File.join(DIR, "lib", "uses_helper.rb"), "require_relative \"helper\"\nputs thrice(4)\n")
+out, st = run("add", "lib/uses_helper.rb", "UsesHelper")
+check(st.success?, "add lib/uses_helper.rb が通りません", out)
+git("add", "-A")
+git("commit", "-q", "-m", "helper")
+File.write(File.join(DIR, "lib", "helper.rb"), "def thrice(x) = x * 3 # 3倍\n")
+out, st = run("verify", "--since", "HEAD")
+check(st.success? && out.include?("変更: UsesHelper"), "verify --since が、読み込むファイルの変更を見落とします", out.lines.grep(/spinelean:|==/).join)
+
 File.write(File.join(DIR, "lib", "clamp.rb"), File.read(File.join(DIR, "lib", "clamp.rb")).sub("hi\n  else", "hi + 1\n  else"))
 out, st = run("gen", "--check")
 check(!st.success? && out.include?("STALE"), "Ruby を書き換えたのに gen --check が通ります", out)
