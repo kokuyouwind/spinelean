@@ -29,7 +29,9 @@ TIMEOUTS = %w[loop quiet_loop sleep].freeze
 def results(files, warm)
   ENV["WARM"] = warm
   # 作業フォルダを移ってから呼ぶ検査がある（待たせている CRuby は、起動したときのフォルダにいる）
-  files.to_h { |name, file| [name, Dir.chdir(name == "folder" ? File.dirname(file) : ROOT) { run_cruby(file, timeout: TIMEOUTS.include?(name) ? 1 : 20) }.to_h] }
+  got = files.to_h { |name, file| [name, Dir.chdir(name == "folder" ? File.dirname(file) : ROOT) { run_cruby(file, timeout: TIMEOUTS.include?(name) ? 1 : 20) }.to_h] }
+  # CPU 時間と経過時間のどちらの上限に先に当たるかは混み具合で変わり、終了ステータスだけが違う（time_limit.rb）
+  got.transform_values { |r| r[:exc] == "Timeout" ? r.except(:status) : r }
 end
 
 Dir.mktmpdir do |dir|
