@@ -173,7 +173,7 @@ def native_outputs(xs, mode, name)
 end
 
 sweep = File.readlines(File.join(__dir__, "boundary_int_templates.txt"), chomp: true).reject { _1.start_with?("#") }.flat_map do |l|
-  VALUES.map { |v| [l[2..].gsub(/(?<![A-Za-z_])_(?![A-Za-z_])/, v.to_s), l[0] == "!" && !v.between?(-2**63, 2**63 - 1)] }
+  VALUES.map { |v| [l[2..].gsub(/(?<![A-Za-z_])_(?![A-Za-z_])/, v.to_s), l[0] == "!" && !v.between?(-2**63, 2**63 - 1) || l[0] == "m" && v >= 2**31] }
 end
 sweep = sweep.sample(300, random: rng) unless all
 # [[モード, 式, 実物, 意味論], …] と、比べた数
