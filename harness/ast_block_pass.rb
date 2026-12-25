@@ -164,6 +164,26 @@ module SpinelAst
     [[r, recv], *xs.zip(args), [k, pe]].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
   end
 
+  # 開いた Integer・Float・String に足したメソッドを、ブロックつきで呼ぶ形。評価器は、数と、書き換えのない String の受け手のブロックつきの呼び出しを組み込みのメソッドとしか
+  # 見ないので、受け手がそのクラスの値なら、クラスのメソッドを直接呼ぶ（`owned_call` と同じ形）。`out` は読み終わったもとの呼び出し
+  def opened_block_call(node, out)
+    name = node.name.to_s
+    opened = OPEN_CLASSES.keys.select { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
+    return out if opened.empty? || out[:t] != "send_block"
+
+    @pass_id = (@pass_id || 0) + 1
+    var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
+    r = var["r"]
+    xs = out[:args].each_index.map { var["a#{_1}"] }
+    body = opened.reduce(out.merge(recv: r, args: xs)) do |rest, c|
+      direct = out.slice(:params, :locals, :body).merge(t: "call_block", name: "#{c}##{name}", args: [r, *xs])
+      { t: "if", cond: { t: "is_a", recv: r, class: c }, then: direct, else: rest }
+    end
+    [[r, out[:recv]], *xs.zip(out[:args])].reverse.reduce(body) do |acc, (v, e)|
+      { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc }
+    end
+  end
+
   # Object のメソッドで、受け手をブロックに渡すもの
   PASS_SELF = %w[tap then yield_self].freeze
 

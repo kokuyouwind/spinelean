@@ -4050,7 +4050,8 @@ module SpinelAst
     raise Unsupported, "deconstruct_keys with a block (#{loc(node)})" if name == "deconstruct_keys" && !user
 
     out = { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
-    node.safe_navigation? ? out : block_twin(out)
+    out = block_twin(out) unless node.safe_navigation?
+    opened_block_call(node, out)
   end
 
   # `(e)`（括弧の中が式1つ）なら e、ほかはそのまま（`(x.slice_before(2)).to_a` を `x.slice_before(2).to_a` と同じに読む）

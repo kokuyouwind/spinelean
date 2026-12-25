@@ -72,3 +72,5 @@
 - `scan` が 14 バイトまでの ASCII の文字列で `string modified` にならないこと。CRuby で、文字列の作り方と書き換え方を総当たりして確かめた
 - `harness/ast.rb`: `Array.new([1, 2])` のように配列リテラルを1つ渡す形を、そのリテラルとして読む。`deconstruct_keys` にブロックを渡す形と、
   `to_set` に引数とブロックを渡す形は読まない
+- `harness/ast_block_pass.rb` の `opened_block_call`: 開いた Integer・Float・String に足したメソッドのブロックつきの呼び出しを、受け手が
+  そのクラスの値ならクラスのメソッドを直接呼ぶ形に読む。`tests/programs/opened_class_blocks.rb` の差分テストが支える
