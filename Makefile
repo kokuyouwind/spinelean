@@ -50,6 +50,7 @@ check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
 check-diff: enum-name-check
+check-diff: env-check
 check-diff: eval-body-check
 check-diff: fill-check
 check-diff: float-arrays-check
@@ -77,6 +78,7 @@ check-diff: int-query-check
 check-diff: int-times-check
 check-diff: kernel-conv-check
 check-diff: known-differences-check
+check-diff: keyword-call-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
@@ -118,6 +120,7 @@ check-static: unicode-tables
 check-multi: block-argument-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
+check-multi: class-statement-check
 check-multi: clock-value-check
 check-multi: convert-check
 check-multi: copy-check
@@ -130,6 +133,7 @@ check-multi: error-fields-check
 check-multi: exc-cause-check
 check-multi: exit-check
 check-multi: fiber-check
+check-multi: file-check
 check-multi: fixed-code-check
 check-multi: fuzz-smoke
 check-multi: generator-check
@@ -143,6 +147,7 @@ check-multi: own-name-check
 check-multi: own-new-check
 check-multi: own-operator-check
 check-multi: pack-check
+check-multi: plain-form-check
 check-multi: proc-check
 check-multi: random-use-check
 check-multi: random-value-check
@@ -151,15 +156,18 @@ check-multi: reflection-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
 check-multi: small-forms-check
+check-multi: socket-check
 check-multi: source-rewrite-check
 check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
 check-multi: splat-check
 check-multi: stream-check
 check-multi: string-form-check
+check-multi: string-identity-check
 check-multi: struct-base-check
 check-multi: super-check
 check-multi: sym-block-check
+check-multi: time-class-check
 check-multi: time-value-check
 check-multi: utf8-check
 check-multi: visibility-check
@@ -387,6 +395,11 @@ method-value-check: $(LEAN_DEP)
 string-form-check: $(LEAN_DEP)
 	$(CRUBY) harness/string_form_check.rb --seed 1 --count 150
 
+# String の同一性と凍結のランダムな差分テスト（docs/decisions/2026-12-25-string-identity.md）
+.PHONY: string-identity-check
+string-identity-check: $(LEAN_DEP)
+	$(CRUBY) harness/string_identity_check.rb --seed 1 --count 160
+
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check
 block-value-check: $(LEAN_DEP)
@@ -397,6 +410,16 @@ block-value-check: $(LEAN_DEP)
 fiber-check: $(LEAN_DEP)
 	$(CRUBY) harness/fiber_check.rb --seed 1 --count 240
 	$(CRUBY) harness/fiber_check.rb --seed 1 --count 100 --control
+
+# ファイル・パイプ・ディレクトリ・パスの計算の書き換えのランダムな差分テスト（docs/decisions/2026-12-25-program-files.md）
+.PHONY: file-check
+file-check: $(LEAN_DEP)
+	$(CRUBY) harness/file_check.rb --seed 1 --count 120
+
+# 同じプログラムの中でつながるソケットの書き換えのランダムな差分テスト（docs/decisions/2026-12-25-program-sockets.md）
+.PHONY: socket-check
+socket-check: $(LEAN_DEP)
+	$(CRUBY) harness/socket_check.rb --seed 1 --count 60
 
 # Thread の書き換えの条件（どの順に切り替わっても結果が同じ）のランダムな検査。切り替わりを乱数で差し込んで何度も動かす（docs/decisions/2026-12-24-thread.md）
 .PHONY: thread-check
@@ -417,6 +440,16 @@ runtime-send-check: $(LEAN_DEP)
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200 --cruby-only
+
+# 小さな書き方・トップレベルの define_method・組み込みのクラスの演算子の置き換えなどのランダムな差分テスト（docs/decisions/2026-12-25-plain-forms.md）
+.PHONY: plain-form-check
+plain-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/plain_form_check.rb --seed 1 --count 200
+
+# クラス変数、式やループの中の class・def、binding などのランダムな差分テスト（docs/decisions/2026-12-25-class-statements.md）
+.PHONY: class-statement-check
+class-statement-check: $(LEAN_DEP)
+	$(CRUBY) harness/class_statement_check.rb --seed 1 --count 160
 
 # defined?・文面の決まった eval・at_exit・Proc.new(&b)・条件の a..b などのランダムな差分テスト（docs/decisions/2026-12-25-fixed-code.md・2026-12-25-exit-hooks.md）
 .PHONY: fixed-code-check
@@ -730,6 +763,11 @@ clock-value-check: $(LEAN_DEP)
 stream-check: $(LEAN_DEP)
 	$(CRUBY) harness/stream_check.rb --seed 1 --count 160
 
+# Time を継承したクラスと、値として渡す Time のランダムな差分テスト（docs/decisions/2026-12-25-time-classes.md）
+.PHONY: time-class-check
+time-class-check: $(LEAN_DEP)
+	$(CRUBY) harness/time_class_check.rb --seed 1 --count 20
+
 # 代わりのクラスで読む Time（strftime・時差・端数など）のランダムな差分テスト（docs/decisions/2026-12-25-time-values.md）
 .PHONY: time-value-check
 time-value-check: $(LEAN_DEP)
@@ -759,6 +797,17 @@ body-check: $(LEAN_DEP)
 .PHONY: builtin-keyword-check
 builtin-keyword-check:
 	$(CRUBY) harness/builtin_keyword_check.rb
+
+# 組み込みのメソッドに渡すキーワード引数の残りと、引数の数が合わない呼び出し（harness/source_rewrite_keyword_calls.rb・source_rewrite_counts.rb）の
+# ランダムな差分テスト（docs/decisions/2026-12-25-keyword-calls.md）
+.PHONY: keyword-call-check
+keyword-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/keyword_call_check.rb
+
+# ENV を代わりのオブジェクトにする書き換え（harness/source_rewrite_env.rb）のランダムな差分テスト（docs/decisions/2026-12-25-env-object.md）
+.PHONY: env-check
+env-check: $(LEAN_DEP)
+	$(CRUBY) harness/env_check.rb
 
 # ブロックと proc の引数の書き換え（harness/source_rewrite_procs.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: proc-check

@@ -414,6 +414,7 @@ module SourceRewrite
   #   main の `def self.f(…)`          → `def f(…)`
   class SingletonPass < Pass
     include HiddenClass
+    include AddressText
 
     # クラスの名前や、メソッドのありかを見せるもの
     SHOWN = /\b(?:singleton_class|singleton_methods|define_singleton_method|singleton_method|clone|dup|instance_eval|instance_exec|class_eval|ancestors|instance_methods|methods|public_methods|source_location|method_missing|respond_to_missing\?|instance_of\?|prepend|remove_method|Marshal|super_method|Ractor|ObjectSpace)(?!\w)|class\s*<<(?!\s*(?:self\b|[A-Z]))/n
@@ -500,7 +501,8 @@ module SourceRewrite
       c = "#{up}#{temp}"
       hidden[c] = up
       @bare << c unless ds.any? { _1.name == :to_s } || up != :Object && opened(up, w).any? { |k| k.body.is_a?(Prism::StatementsNode) && k.body.body.any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == :to_s } }
-      head = up == :Object ? "class #{c}; attr_writer :#{PREFIX}w; end" : "class #{c} < #{up}; end"
+      shown = address_inspect(up, ivars: ds.any? { |d| descendants(d).any? { _1.class.name.include?("InstanceVariable") } }) unless ds.any? { _1.name == :inspect }
+      head = up == :Object ? "class #{c}; attr_writer :#{PREFIX}w;#{shown} end" : "class #{c} < #{up};#{shown} end"
       # `x.class` の書き換えがクラスの名前を書くので、K のすぐ後（Object なら先頭）で作る
       home = up == :Object ? @root.statements.body[0] : opened(up, w)[0]
       @heads[home] << head

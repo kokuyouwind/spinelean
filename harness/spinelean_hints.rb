@@ -228,6 +228,8 @@ module SpineleanHints
       ["Ruby が暗黙に呼ぶフックのうち `def self.#{$1}` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`。`prepended` などは、動く所が文面から全部わかるとき）",
        "フックの本体を、自分で呼ぶ関数にしてください"]
     # docs/decisions/2026-12-23-class-hooks.md
+    when /\Areturn in a top-level proc of a file with lambdas\z/
+      ["トップレベルに書いた proc の `return` は、lambda のあるファイルではまだ読めません。lambda が動いている間に呼ぶと、プログラムを終えずに LocalJumpError になります", nil]
     when /\Aself\.(\S+) that mixes base\.extend or base\.class_eval with a local variable or return\z/
       ["フック `self.#{$1}` の中で、`base.extend`・`base.include`・`base.class_eval` とローカル変数・`return` を一緒に使う形はまだありません",
        "ローカル変数を使う部分を、モジュールの関数に分けてください"]

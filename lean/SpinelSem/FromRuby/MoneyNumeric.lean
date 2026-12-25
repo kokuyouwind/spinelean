@@ -104,7 +104,7 @@ def program : Program := [
   .expr (.pOut [(.send (.send (.var "debt") "abs" []) "cents" [])]),
   .expr (.pOut [(.send (.var "debt") "positive?" []), (.send (.var "fee") "positive?" [])]),
   .expr (.pOut [(.opCall .lt (.assign "__sr_5" (.var "debt")) (.call "__sr_operand" [(.var "__sr_5"), (.var "fee")])), (.opCall .lt (.var "debt") (.int 0))]),
-  .expr (.pOut [(.send (.send (.call "__sr_not_mixed" [(.arr [(.var "fee"), (.var "debt")])]) "min" []) "cents" [])]),
+  .expr (.pOut [(.send (.send (.arr [(.assign "__sr_6" (.var "fee")), (.seq (.assign "__sr_7" (.var "debt")) (.seq (.call "__sr_not_mixed" [(.arr [(.var "__sr_6"), (.var "__sr_7")])]) (.var "__sr_7")))]) "%lit_min" []) "cents" [])]),
   .expr (.pOut [(.seq (.assign "__sr_1" (.var "debt")) (.orOp (.isA (.var "__sr_1") "Numeric") (.isA (.var "__sr_1") "Numeric__sr_base"))), (.isA (.var "debt") "Integer")])]
 
 end SpinelSem.FromRuby.MoneyNumeric

@@ -19,17 +19,18 @@ module SourceRewrite
       sum: ["xs, v, given, block", <<~'RUBY', %i[sum each + - all? abs is_a? nan? infinite? to_a]],
         ary = xs.is_a?(Array)
         !xs.is_a?(Range) || block || v.is_a?(Integer) || v.is_a?(Float) || !xs.begin.is_a?(Integer) || !xs.end.is_a?(Integer) || xs.none? || __sr_out_of_model("Range#sum with this initial value")
-        xs = xs.to_a if xs.is_a?(Hash) || xs.is_a?(Enumerator) || (xs.is_a?(Range) && (block || !v.is_a?(Integer)))
-        if !xs.is_a?(Array)
+        walked = block && xs.is_a?(Enumerator)
+        xs = xs.to_a if !walked && xs.is_a?(Enumerator) || (xs.is_a?(Range) && (block || !v.is_a?(Integer)))
+        if !xs.is_a?(Array) && !xs.is_a?(Hash) && !walked
         if given; block ? xs.sum(v) { |e| yield(e) } : xs.sum(v); else block ? xs.sum { |e| yield(e) } : xs.sum; end
-        elsif !block && v.is_a?(Integer) && xs.all? { |e| e.is_a?(Integer) || e.is_a?(Float) }; xs.sum(v)
+        elsif !block && !xs.is_a?(Hash) && v.is_a?(Integer) && xs.all? { |e| e.is_a?(Integer) || e.is_a?(Float) }; xs.sum(v)
         else
         f = ary && v.is_a?(Float)
         init = v
         es = []
         m = v.is_a?(Integer) || v.is_a?(Rational) ? 0 : v.is_a?(Float) ? 1 : 2
         c = 0.0
-        xs.each { |x|
+        xs.each_with_index { |x, _|
         e = block ? yield(x) : x
         es.push(e) if f
         ary || m < 2 || !(v.is_a?(Integer) || v.is_a?(Rational) || v.is_a?(Float)) || __sr_out_of_model("Enumerable#sum that goes back to a number")
@@ -198,7 +199,7 @@ module SourceRewrite
       params, body = DEFS[k]
       # 自作の `+` があると、OperatorPass は、組み込みの sum を呼ぶファイルを読まない。数だけの配列も1つずつ足せば同じ値になる
       if k == :sum && @named.include?(:+)
-        body = body.sub(/^if given;.*$/, "#{PREFIX}out_of_model(\"sum of a value that is not a collection\")").sub(/^elsif !block && v\.is_a.*$/, "").sub(/^elsif es\.all\?.*$/, "")
+        body = body.sub(/^if given;.*$/, "#{PREFIX}out_of_model(\"sum of a value that is not a collection\")").sub(/^elsif !block && !xs.*$/, "").sub(/^elsif es\.all\?.*$/, "")
                    .sub("(xs.is_a?(Range) && (block || !v.is_a?(Integer)))", "xs.is_a?(Range)")
       end
       "#{MARK}#{k}(#{params}); #{body.lines.map(&:strip).join("; ").gsub(/([{|]);/, '\1')}; end;"

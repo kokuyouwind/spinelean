@@ -2,16 +2,18 @@
 
 # 書き換え（harness/source_rewrite*.rb）がいくつも重なるプログラムの、ランダムな差分テスト（docs/decisions/2026-12-24-rewrite-mix.md）。
 #
-#   $CRUBY harness/rewrite_mix_check.rb [--seed N] [--count N] [--joined N]
+#   $CRUBY harness/rewrite_mix_check.rb [--seed N] [--count N] [--joined N] [--mutated N]
 #
 # ほかの *_check.rb は、書き換えを1つずつ、書き換えの前後の文面で比べる。ここでは、define_method・send・method_missing・undef・prepend・super・
 # 可視性・ブロックの受け渡し・キーワード引数・クラスの開き直し・組み込みのクラスの継承などを、同じ小さいクラスの木の上に混ぜ、
 # CRuby と意味論（CRuby モード）を比べる（--count 本）。もう1つ、tests/programs の2〜3本をつなげて、半分ではクラスとメソッドの名前をぶつけた
-# プログラムも比べる（--joined 本）。書き換えはファイルの全体を見て決めるので、離れたところの書き方にも左右される。読めないものと意味論の対象外で止まるものは飛ばし、飛ばしすぎたら失敗にする。
+# プログラムも比べる（--joined 本）。tests/programs の1本を少しだけ書き変えたものなど（harness/rewrite_mutation.rb、--mutated 本）も比べる。書き換えはファイルの全体を見て決めるので、離れたところの書き方にも左右される。読めないものと意味論の対象外で止まるものは飛ばし、飛ばしすぎたら失敗にする。
 
 require "etc"
 require "optparse"
 require_relative "runners"
+require_relative "rewrite_found"
+require_relative "rewrite_mutation"
 
 class RewriteMixProgram
   NAMES = %w[foo bar baz].freeze
@@ -426,22 +428,39 @@ FIXED = [
   "class C\n  def self.[]=(index, value); 99; end\nend\np((C[0] = 1))\nC[2] = 3\np C.[]=(0, 1)",
   # 名前が文字列でも Symbol でもない method(x) と、まだ定義していない関数の Method
   "class Name\n  def ==(other); true; end\nend\ncandidate = :size\nname = Name.new\nbegin\nm = [1].method(name)\np m.call\nrescue TypeError => e\n  p e.message\nend",
-  "class C\n  def self.g = C.method(:f).call((puts 1; 0))\n  p 3\n  C.g\n  def self.f(x); x; end\nend"
+  "class C\n  def self.g = C.method(:f).call((puts 1; 0))\n  p 3\n  C.g\n  def self.f(x); x; end\nend",
+  # Hash の sum のブロックの中で、まだ渡していない組を消す。Rational があると sum を書き換える
+  "def total(h) = h.sum { |k, v| h.delete(v); k }\np total({1 => 2, 2 => 1, 3 => 4, 4 => 3})\np total({1 => Rational(1, 2)})",
+  # coerce を持つクラスがあるときの sum。数でない値が出た後は誤差を直さず、Array でなければ -0.0 が 0.0 になる
+  "class Box\n  attr_reader :v\n  def initialize(v) = @v = v\n  def coerce(x) = [Box.new(x), self]\n  def +(o) = Box.new([@v, o.v])\nend\np [0.1, 0.2, 0.3, Box.new(1)].sum.v, ({ a: 0.1, b: 0.2, c: 0.3, d: Box.new(1) }.sum { |k, v| v }.v)\np (2..1).sum(-0.0), [].sum(-0.0), ({ a: -0.0 }.sum(-0.0) { |k, v| v })"
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
 
-opts = { seed: 3, count: 400, joined: 100 }
+opts = { seed: 3, count: 400, joined: 100, mutated: 150 }
 OptionParser.new do |o|
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
   o.on("--joined N", Integer) { opts[:joined] = _1 }
+  o.on("--mutated N", Integer) { opts[:mutated] = _1 }
 end.parse!
 
 dir = File.join(ROOT, "build", "rewrite-mix-check")
 FileUtils.mkdir_p(dir)
 rng = Random.new(opts[:seed])
-sources = Array.new(opts[:count]) { RewriteMixProgram.new(rng).source } + Array.new(opts[:joined]) { JoinedProgram.new(rng).source } + FIXED
+# 書き変える前から意味論と違うテスト（環境に左右されるものなど）を見分けるために、元の文面も持つ
+mutation = RewriteMutation.new(rng)
+short = JoinedProgram.texts.reject { |t| t.lines.size > 120 || t.match?(/frozen_string_literal|Timeout|\bsleep\b/) }
+mutated = []
+until mutated.size == opts[:mutated]
+  text = short.sample(random: rng)
+  made = mutation.call(RewriteMutation::KINDS[mutated.size % RewriteMutation::KINDS.size], text)
+  mutated << [made, text] if made && Prism.parse(made).success?
+end
+# 並べ替えの比べ方の中で出力するもの。意味論は、CRuby と違う組を比べてから、結果が順によると見て止まる
+LOUD_ORDER = /(?:\bsort!?|\bminmax|\bmin|\bmax)\b[^\n]*(?:\{|\bdo\b)[^\n]*\b[vt]__\(|def <=>[^\n]*(?:\n[^\n]*){0,3}?\b(?:[vt]__\(|p\b|puts\b)/
+ORIGINALS = mutated.to_h.freeze
+sources = Array.new(opts[:count]) { RewriteMixProgram.new(rng).source } + Array.new(opts[:joined]) { JoinedProgram.new(rng).source } + mutated.map(&:first) + FIXED + REWRITE_FOUND
 # 読む側（harness/ast.rb）は Ruby で書いてあるので、スレッドではなくプロセスで分ける
 workers = [Etc.nprocessors, 4].min
 pipes = Array.new(workers) do |k|
@@ -459,16 +478,26 @@ pipes = Array.new(workers) do |k|
         next [:bad, i, "#{src}\n  読む途中で落ちる: #{e.class} #{e.message.lines[0]} #{e.backtrace[0]}"]
       end
       lean = run_lean(json, "cruby", timeout: 20)
-      next [:skip, i, lean.exc] if %w[LeanOutOfModel LeanOutOfFuel Timeout].include?(lean.exc)
+      next [:skip, i, lean.exc] if %w[LeanOutOfFuel Timeout].include?(lean.exc)
 
-      cruby = run_cruby(src, timeout: 20)
+      # 意味論には何も渡していないので、ENV を使うものは環境変数を空にして動かす
+      cruby = run_cruby(src, input: ProgramInput.new(env: sources[i].match?(/\bENV\b/) ? {} : nil), timeout: 20)
       next [:skip, i, "SystemStackError"] if cruby.exc == "SystemStackError"
+      # 対象外で止まったものは、止まる前の出力だけを比べる
+      next [:skip, i, lean.exc] if lean.exc == "LeanOutOfModel" && (cruby.stdout.b.start_with?(lean.stdout.b) || sources[i].match?(LOUD_ORDER))
       # 例外の表示そのものが、定義し直した組み込みのメソッドで壊れたもの
       next [:skip, i, "no exception shown"] if cruby.exc.nil? && cruby.status != 0
       # 例外で終わったスレッドの報告は標準エラー出力に出るが、プログラムは続く
       cruby.exc = nil if cruby.status == 0
       next [:same, i] if cruby.stdout == lean.stdout && cruby.status == lean.status && cruby.exc == lean.exc
 
+      # 書き変える前のテストが、この環境ではじめから違う
+      if ORIGINALS.key?(sources[i])
+        File.write(old = "#{src}.orig.rb", ORIGINALS[sources[i]])
+        before = run_cruby(old, timeout: 20)
+        after = run_lean(JSON.generate(SpinelAst.program(ORIGINALS[sources[i]], old), max_nesting: 0), "cruby", timeout: 20) rescue nil
+        next [:skip, i, "differs before"] if after&.exc == "LeanOutOfModel" ? !before.stdout.b.start_with?(after.stdout.b) : after && [before.stdout, before.exc] != [after.stdout, after.exc]
+      end
       [:bad, i, "#{src}\n  CRuby  #{cruby.show}\n  意味論 #{lean.show}"]
     end
     w.write(Marshal.dump(results))
@@ -481,11 +510,12 @@ end
 results = pipes.flat_map { |r| Marshal.load(r.read) } # rubocop:disable Security/MarshalLoad
 Process.waitall
 bad = results.select { _1[0] == :bad }
-same, joined = results.select { _1[0] == :same && _1[1] < sources.size - FIXED.size }.partition { _1[1] < opts[:count] }.map(&:size)
+sizes = [opts[:count], opts[:joined], opts[:mutated], FIXED.size + REWRITE_FOUND.size]
+same, joined, changed = sizes.each_index.map { |k| (at = sizes.first(k).sum) && results.count { |r| r[0] == :same && (at...at + sizes[k]).cover?(r[1]) } }
 puts results.select { _1[0] == :skip }.map { _1[2].gsub(/\d+|'[^']*'/, "N") }.tally.sort_by { -_2 }.first(45).map { "#{_2} #{_1}" } if ENV["STOPS"]
 
 abort [*bad.map { _1[2] }, "rewrite-mix-check: 違う結果になりました（--seed #{opts[:seed]}）"].join("\n") unless bad.empty?
-if same < opts[:count] / 10 || joined < opts[:joined] / 2
-  abort "rewrite-mix-check: 比べられたものが少なすぎます（#{same} / #{opts[:count]} 本、つなげたもの #{joined} / #{opts[:joined]} 本）"
+if same < opts[:count] / 10 || joined < opts[:joined] / 2 || changed < opts[:mutated] / 3
+  abort "rewrite-mix-check: 比べられたものが少なすぎます（#{same} / #{opts[:count]} 本、つなげたもの #{joined} / #{opts[:joined]} 本、書き変えたもの #{changed} / #{opts[:mutated]} 本）"
 end
-puts "rewrite-mix-check: 混ぜたもの #{opts[:count]} 本のうち読めて意味論で定まる #{same} 本と、つなげたもの #{opts[:joined]} 本のうち #{joined} 本は CRuby と全部同じ"
+puts "rewrite-mix-check: 混ぜたもの #{opts[:count]} 本のうち読めて意味論で定まる #{same} 本と、つなげたもの #{opts[:joined]} 本のうち #{joined} 本と、テストを書き変えたもの #{opts[:mutated]} 本のうち #{changed} 本は CRuby と全部同じ"

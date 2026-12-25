@@ -182,9 +182,10 @@ module SourceRewrite
       out << "def #{NUM}_coerce(r, a) = r.respond_to?(:#{NAME}) ? r.#{NAME}(a) : r.coerce(a)" if @explicit
       use(:<=>) if @used.keys.any? { %i[< <= > >=].include?(_1) }
       @used.each_key { |op| out << helper(op) }
+      # 数でない値が出ると、CRuby はそれまでの誤差の補正を捨てる。Array でないものの sum は、空でも補正の 0.0 を足す（-0.0 が 0.0 になる）
       (@sums || {}).each_key do |by|
         out << "def #{NUM}_sum#{by}(r, s); return #{PREFIX}out_of_model(\"sum of an object\") unless r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range); #{"return r.sum(s) if r.is_a?(Range) && r.begin.is_a?(Integer) && s.is_a?(Integer); " if by.empty?}" \
-               "xs = []; n = s.is_a?(Numeric); r.each { |x| #{"x = yield(x); " unless by.empty?}if n && x.is_a?(Numeric) then xs << x else (s = xs.sum(s) if n; n = false; s = #{helper_name(:+)}(s, x)) end }; n ? xs.sum(s) : s; end"
+               "xs = []; n = s.is_a?(Numeric); r.each { |x| #{"x = yield(x); " unless by.empty?}if n && x.is_a?(Numeric) then xs << x else (xs.each { |y| s = #{helper_name(:+)}(s, y) } if n; n = false; s = #{helper_name(:+)}(s, x)) end }; n ? (r.is_a?(Array) ? xs : xs.each).sum(s) : s; end"
       end
       if @methods
         # 比べる相手の `==` を先に呼ぶもの（Float#div）がある

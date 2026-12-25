@@ -252,6 +252,14 @@ module SourceRewrite
       @guards[fn] = "def #{fn}(v) = v.is_a?(Array) && v.any? { |x| x.is_a?(Numeric) } && v.any? { |x| x.is_a?(#{base(:Numeric)}) } ? #{PREFIX}out_of_model(\"coerce of a subclass of Numeric\") : v"
       left = n.receiver
       was = @edits[left]
+      if left.is_a?(Prism::ArrayNode) && !left.elements.empty? && left.elements.none?(Prism::SplatNode) && was.nil? && n.arguments.nil?
+        # `[a, b].min` は、変数に入れた配列の min と違う順に比べるので、配列のリテラルのまま残す
+        ts = left.elements.map { temp }
+        return @edits[left] = lambda do
+          es = left.elements.each_with_index.map { |e, i| "#{ts[i]} = (#{text(e)})" }
+          "[#{[*es[0..-2], "(#{es[-1]}; #{fn}([#{ts.join(", ")}]); #{ts[-1]})"].join(", ")}]"
+        end
+      end
       @edits[left] = -> { "#{fn}(#{was ? instance_exec(&was) : inner(left)})" }
     end
 

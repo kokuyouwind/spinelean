@@ -49,7 +49,7 @@ module Probe
     -> { (1..3) }, -> { (1...3) }, -> { (1.0..2.0) }, -> { ("a".."c") }, -> { proc { |x| x } }, -> { lambda { |x| x } },
     -> { Probe.rare(Set[1, 2]) }, -> { Probe.rare(Set[[1], +"zz"]) }, -> { /z(z)/ }, -> { "zz".match(/z(z)/) }, -> { Probe.rare(Time.at(0)) }, -> { Made.new(1, +"zz") }, -> { Made.new([1], nil) },
     -> { RuntimeError.new("zz") }, -> { Plain.new }, -> { Cmp.new(1) }, -> { Enu.new(2, 1) }, -> { Enu.new([1, 2], [3, 4]) }, -> { Enu.new(+"zz", +"zy") },
-    -> { Probe.rare([2, 1].each) }, -> { Probe.rare((1..3).each_slice(2)) }, -> { Probe.rare(1.step(5, 2)) }, -> { Probe.rare((1.0..2.0).step(0.5)) }, -> { 10**20 }, -> { Integer }, -> { Array }
+    -> { Probe.rare([2, 1].each) }, -> { Probe.rare((1..3).each_slice(2)) }, -> { Probe.rare((1..3).each_cons(2)) }, -> { Probe.rare(1.step(5, 2)) }, -> { Probe.rare((1.0..2.0).step(0.5)) }, -> { 10**20 }, -> { Integer }, -> { Array }
   ].map { |mk| -> { Probe.quietly(&mk) } }.freeze
   # ブロックの回数や長さにすると終わらない値
   HUGE = MAKERS[-3]
@@ -311,6 +311,17 @@ module Probe
     queue.map { |r| Thread.new { r.read } }.flat_map { Marshal.load(_1.value) }.tap { Process.waitall }
   end
 
+  # ハッシュの値がぶつかったときだけ呼ばれる名前。起動ごとに種が変わって見つかる組も変わるので、前の表の組を残す
+  KEPT = %w[eql?].freeze
+
+  def self.keep(name, rows)
+    return [name, rows] unless KEPT.include?(name) && File.exist?(FILE)
+
+    load FILE
+    pairs = (rows + (SourceRewrite::IMPLICIT_CALLERS[name] || {}).to_a).flat_map { |ks, ops| ks.split.product(ops.split) }
+    [name, pairs.group_by(&:first).map { |k, ps| [k, ps.map(&:last).uniq.sort.join(" ")] }.group_by(&:last).map { |ops, ks| [ks.map(&:first).sort.join(" "), ops] }.sort]
+  end
+
   def self.table_text(rows)
     body = rows.reject { _2.empty? }.sort.map do |name, groups|
       "    #{name.inspect} => {\n#{groups.map { |ks, ops| "      #{ks.inspect} => #{ops.inspect}" }.join(",\n")}\n    }"
@@ -332,7 +343,7 @@ end
 if __FILE__ == $PROGRAM_NAME
   case ARGV.shift
   when "--update"
-    File.write(Probe::FILE, Probe.table_text(Probe.measure_all(Probe.names.shuffle(random: Random.new(1)))))
+    File.write(Probe::FILE, Probe.table_text(Probe.measure_all(Probe.names.shuffle(random: Random.new(1))).map { Probe.keep(*_1) }))
   when "--check"
     load Probe::FILE
     bad = Probe.measure_all(ARGV).reject { |name, rows| (SourceRewrite::IMPLICIT_CALLERS[name] || {}).to_a.sort == rows }

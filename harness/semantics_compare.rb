@@ -50,7 +50,7 @@ module SemanticsCompare
     json = JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false)
     after, err, done = Open3.capture3("timeout", "-k", "1", "60", SEM, "cruby", stdin_data: json)
     out = err.include?("LeanOutOfModel")
-    return [out ? :out : :same, nil] if out ? before.start_with?(after) : done.success? && before == after
+    return [out ? :out : :same, nil] if out ? before.b.start_with?(after.b) : done.success? && before.b == after.b
 
     [:different, [source, "--- 書き換えた後", SourceRewrite.apply(source), "--- CRuby", before, "--- 意味論（終了ステータス #{done.exitstatus}）", after, err]]
   rescue SpinelAst::Unsupported
