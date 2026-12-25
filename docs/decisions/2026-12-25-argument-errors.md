@@ -82,7 +82,7 @@ CRuby の `String#scan` は、ブロックを呼んだ後に、受け手の長�
   CRuby・Spinel・意味論で比べる
 - 1度だけ流した総当たり: 21 個のクラスのメソッドを、14 種類の引数の0〜6個の組で呼び、空の値（`""`・`[]`・`{}`・0 など）を受け手にしたものも含めて
   CRuby と比べた
-- `tests/programs/argument_errors.rb`・`scan_changes_receiver.rb`・`exact_builtin_values.rb`
+- `tests/programs/argument_errors.rb`・`scan_changes_receiver.rb`・`exact_builtin_values.rb`・`bignum_times_complex.rb`・`slice_buffer_too_big.rb`
 
 ## 読まないもの
 
