@@ -10,12 +10,12 @@
 require "tmpdir"
 
 module Warm
-  # 待たせておく CRuby の中で動く。依頼は「作業フォルダ\0パス\0出力先\0エラーの出力先\0時間の上限（なければ上限なし）」の1行、答えは終了ステータスの1行
+  # 待たせておく CRuby の中で動く。依頼は「作業フォルダ\0パス\0出力先\0エラーの出力先\0時間の上限（空なら上限なし）\0警告の段\0先に読み込むファイル…」の1行、答えは終了ステータスの1行
   CRUBY_SERVER = <<~'RUBY'
     r = IO.for_fd(3, "rb")
     w = IO.for_fd(4, "wb")
     while (line = r.gets)
-      pwd, path, out, err, limit = line.chomp.split("\0")
+      pwd, path, out, err, limit, level, *before = line.chomp.split("\0")
       pid = fork do
         r.close
         w.close
@@ -28,10 +28,12 @@ module Warm
         STDERR.sync = true
         Dir.chdir(pwd)
         $0 = path
-        r = w = i = o = pwd = out = err = limit = line = pid = timer = status = nil
+        $VERBOSE = nil if level == "0"
+        before.each { require(_1) }
+        r = w = i = o = pwd = out = err = limit = level = before = line = pid = timer = status = nil
         load(path)
       end
-      timer = Thread.new { sleep limit.to_f; Process.kill(:KILL, pid) rescue nil } if limit
+      timer = Thread.new { sleep limit.to_f; Process.kill(:KILL, pid) rescue nil } unless limit.empty?
       # 別のスレッドで待つ。ここで Process.wait を呼ぶと、次のプログラムの $? に、このプログラムの終わり方が残る
       status = Process.detach(pid).value
       timer&.kill
@@ -70,9 +72,9 @@ module Warm
     end
 
     # [stdout, stderr, 終了ステータス]。時間切れか、シグナルで終わったなら nil
-    def cruby(path, timeout)
+    def cruby(path, timeout, level, before)
       files = ["#{@base}.out", "#{@base}.err"]
-      @to.write([Dir.pwd, path, *files, *timeout].join("\0"), "\n")
+      @to.write([Dir.pwd, path, *files, timeout, level, *before].join("\0"), "\n")
       status = @from.gets&.to_i
       return if status.nil? || status == -1
 
@@ -101,7 +103,8 @@ module Warm
 
   module_function
 
-  def cruby(path, timeout) = File.binread(path).match?(SPECIAL) ? nil : use(:cruby) { _1.cruby(path, timeout) }
+  # level が 0 なら -W0、before は -r で渡すファイル
+  def cruby(path, timeout, level: 1, before: []) = File.binread(path).match?(SPECIAL) ? nil : use(:cruby) { _1.cruby(path, timeout, level, before) }
   def lean(json, mode, timeout) = use(:lean) { _1.lean(json, mode, timeout) }
 
   # 空いているものを1つ借りる。答えがあれば返して次に使い、なければ止めて捨てる

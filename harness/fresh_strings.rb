@@ -55,6 +55,7 @@ module FreshStrings
   # frozen: 先頭に `frozen_string_literal: true` と書いたファイルで、リテラルの凍結が見えうる。しまう位置のリテラルを、凍結した String にする
   def mark(program, user_methods, sets: false, frozen: false)
     @frozen = frozen
+    @program = [program, nil]
     # String を書き換えるメソッドの呼び出しがなければ、どの String の同一性も見えないので包まない
     # （包むとヒープが伸び、ループで計算した文字列を作るプログラムが遅くなる）
     @kinds = var_kinds(program)
@@ -120,10 +121,17 @@ module FreshStrings
 
   def array_value?(v) = v.is_a?(Hash) && (v[:t] == "array" || (v[:t] == "send" && ARRAY_MAKERS.include?(v[:name])))
 
-  def var_key(local, name, scope) = local ? [scope, name] : [nil, name]
+  # メソッドの定義は、同じものかで見分ける（中身を比べると、大きい定義のハッシュを変数ごとに計算する）
+  def var_key(local, name, scope) = local ? [scope.__id__, name] : [nil, name]
 
-  # すべてのノードと、それを囲むメソッドの定義（なければ nil）の組
+  # すべてのノードと、それを囲むメソッドの定義（なければ nil）の組。プログラム全体のものは覚えておく
   def scoped_nodes(root)
+    return @program[1] ||= list_nodes(root) if root.equal?(@program[0])
+
+    list_nodes(root)
+  end
+
+  def list_nodes(root)
     out = []
     stack = [[root, nil]]
     until stack.empty?
