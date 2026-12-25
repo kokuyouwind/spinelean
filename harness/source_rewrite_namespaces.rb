@@ -280,8 +280,10 @@ module SourceRewrite
       return true if space && %i[Random__sr Random__sr_v].include?(space.name) && !descendants(d).any? { |x| x.is_a?(Prism::CallNode) && x.name == :inspect || x.is_a?(Prism::EmbeddedStatementsNode) && x.slice == "\#{x}" }
       # TimePass の定義が文字列にするのは、数と文字列と、組み込みのクラスの名前だけ（library_sources/time.rb の `x.class` は、どれもその前で x の種類を絞っている。`deconstruct_keys` は絞っていない）
       return true if space && %i[Time__sr Time__sr_v].include?(space.name) && d.name != :deconstruct_keys
-      space ? (FilePass.library.key?(space.name) || SocketForms.library.key?(space.name)) && @nodes.any? { |m| m.is_a?(Prism::ModuleNode) && m.name == :Files__sr } : d.name == :"#{PREFIX}errno_text"
+      space ? (FilePass.library.key?(space.name) || SocketForms.library.key?(space.name)) && files_library? : d.name == :"#{PREFIX}errno_text"
     end
+
+    def files_library? = defined?(@files_library) ? @files_library : @files_library = @nodes.any? { |m| m.is_a?(Prism::ModuleNode) && m.name == :Files__sr }
 
     # 名前に戻す前の文面（@edits を差し替える前に取っておく）
     def text_once(n)
