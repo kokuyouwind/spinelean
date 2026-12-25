@@ -43,4 +43,5 @@
 読む前の書き換えの `FillPass` と `BuiltinKeywordPass` が足す `Rational()`・`Complex()` の定義に、数でない値の例外を足した。
 `to_r` などの変換か、`class`・`is_a?`・`method_missing` などをファイルが定義していれば（`define_singleton_method` を含む。`own_conversions?`）、
 その値をどう変換するかを決めず、対象外で止める。
+`Time` と、`Time` を継承したクラスの値も、対象外で止める（`with_time_subclasses`。確かめているのは `time_class_check.rb`）。
 確かめているのは `harness/rational_operands_check.rb`・`fill_check.rb`・`builtin_keyword_check.rb`。
