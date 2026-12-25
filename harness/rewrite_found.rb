@@ -510,4 +510,135 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   #---
   def f(x) = x
   p method(:f).source_location[1]
+  #---
+  class K
+    def with_index
+      [7].each
+    end
+  end
+  def g(f) = K.new.with_index.map(&f)
+  f = ->(k, v) { [k, v] }
+  begin
+    p g(f)
+  rescue ArgumentError => e
+    puts e.message
+  end
+  #---
+  def g(x) = x
+
+  def f(x) = x
+  p method(:f).to_proc.source_location
+  #---
+  def f(a = 1)
+    a
+  end
+  v = method(:f).to_proc
+  p v.to_proc == v
+  p method(:f).to_proc == v
+  p v.to_proc.call(3)
+  #---
+  class W
+    def self.to_s
+      puts 99
+      "W"
+    end
+    def method_missing(*) = [1]
+  end
+  p [W.new].flatten
+  #---
+  class W
+    def initialize
+      @o = "abcd"
+    end
+    def method_missing(m, *a)
+      @o.send(m, *a)
+    end
+  end
+  p W.new[*[1, 2]]
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  def add(xs)
+    xs.push(W.new)
+    nil
+  end
+  xs = [[1, 2]]
+  xs.find(add(xs)) { |a, b| p b; b != 2 }
+  #---
+  def f(a, (b, c), d) = b
+  p method(:f).source_location, method(:f)
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [[1, 2]]
+  ys = xs
+  ys << W.new
+  xs.each { |a, b| p b }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  def add(xs)
+    xs << W.new
+  end
+  xs = [[1, 2]]
+  add(xs)
+  xs.each { |a, b| p b }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  class K
+    def initialize(xs)
+      @xs = xs
+    end
+    def go
+      @xs << W.new
+    end
+  end
+  xs = []
+  K.new(xs).go
+  p xs.flatten
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [[]]
+  xs[0] << W.new
+  xs.each { |x| x.each { |a, b| p b } }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [[]]
+  xs.each { |x| x << W.new }
+  p xs.flatten
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  def go
+    xs = []
+    yield xs
+    p xs.flatten
+  end
+  go { |x| x << W.new }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [1]
+  ys = xs
+  ys.map! { W.new }
+  p xs.flatten
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [1]
+  ys = xs
+  ys[0], b = W.new, 2
+  p xs.flatten
 RUBY

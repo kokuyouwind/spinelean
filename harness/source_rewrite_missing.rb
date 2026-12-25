@@ -303,8 +303,8 @@ module SourceRewrite
       c = @parent[b]
       raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver && !method_names.include?(c.name) && !%i[send __send__ public_send call instance_exec instance_eval define_method new tap then].include?(c.name)
       raise GiveUp if arguments(c).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || f.own?(a) }
-      # 要素は、回し始める前に1度だけ調べる
-      raise GiveUp if changes?(b) || (descendants(b).any? { |x| x.is_a?(Prism::CallNode) && method_names.include?(x.name) } && @nodes.any? { |d| d.is_a?(Prism::DefNode) && changes?(d) })
+      # 要素は、引数より前に、1度だけ調べる
+      raise GiveUp if [b, *arguments(c)].any? { |a| changes?(a) || (descendants(a).any? { |x| x.is_a?(Prism::CallNode) && method_names.include?(x.name) } && @nodes.any? { |d| d.is_a?(Prism::DefNode) && changes?(d) }) }
 
       c.receiver
     end
@@ -364,13 +364,16 @@ module SourceRewrite
       mine = spaces.keys.select { |k| spaces[k][0].is_a?(Prism::ClassNode) && ([k, *ups(k)].all? { |u| spaces[u] && spaces[u].all? { |c| c.is_a?(Prism::ModuleNode) || c.superclass.nil? || c.superclass.is_a?(Prism::ConstantReadNode) && spaces[c.superclass.name] } }) }
       # 中身を調べる each などが自作なら、元の操作にない呼び出しが増える
       raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[each begin end].include?(d.name) && !mine.include?(owner_class(d)&.name) }
+      # クラスを名前で調べるので、自作の `def self.to_s` があると、元の操作にない呼び出しが増える
+      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[to_s name inspect].include?(d.name) && (d.receiver || singleton_def?(d)) }
 
       list = ->(ks) { "[#{ks.map { _1.to_s.inspect }.join(", ")}]" }
       stop = "#{PREFIX}out_of_model(\"a conversion of an object that answers any name\")"
       own = ["#{list.(objects)}.include?(x.class.to_s)", *("[\"Class\", \"Module\"].include?(x.class.to_s) && #{list.(classes)}.include?(\"\#{x}\")" if classes.any?)].join(" || ")
       plain = [*%w[Integer Float String Symbol NilClass TrueClass FalseClass Proc].map { "x.is_a?(#{_1})" }, "[\"Class\", \"Module\"].include?(x.class.to_s)"].join(" || ")
-      "def #{PREFIX}missing_plain(x, n = 0) = (#{own}) ? #{stop} : #{PREFIX}missing_within(x, n); " \
-        "def #{PREFIX}missing_within(x, n = 0); if n > 100; #{PREFIX}out_of_model(\"a value nested this deep\"); elsif x.is_a?(Array); x.each { |e| #{PREFIX}missing_plain(e, n + 1) }; elsif x.is_a?(Hash); x.each { |k, v| #{PREFIX}missing_plain(k, n + 1); #{PREFIX}missing_plain(v, n + 1) }; " \
+      # 同じ配列を何度も中に持つ値は、深さが小さくても回数が増えるので、調べた配列と Hash の数 c にも上限を置く
+      "def #{PREFIX}missing_plain(x, n = 0, c = [0]) = (#{own}) ? #{stop} : #{PREFIX}missing_within(x, n, c); " \
+        "def #{PREFIX}missing_within(x, n = 0, c = [0]); if n > 100 || ((x.is_a?(Array) || x.is_a?(Hash)) && (c[0] += 1) > 5_000); #{PREFIX}out_of_model(\"a value nested this deep\"); elsif x.is_a?(Array); x.each { |e| #{PREFIX}missing_plain(e, n + 1, c) }; elsif x.is_a?(Hash); x.each { |k, v| #{PREFIX}missing_plain(k, n + 1, c); #{PREFIX}missing_plain(v, n + 1, c) }; " \
         "elsif x.is_a?(Range); #{PREFIX}missing_plain(x.begin); #{PREFIX}missing_plain(x.end); " \
         "elsif !(#{plain} || #{list.(mine)}.include?(x.class.to_s)); #{PREFIX}out_of_model(\"a value that may hold an object that answers any name\"); end; x; end; " + (@guards.value?("split") ? "def #{PREFIX}missing_split(x); if #{own}; #{list.(holders)}.include?(x.class.to_s) ? #{PREFIX}missing_split(x.#{HELD}) : #{stop}; else; #{PREFIX}missing_within(x); end; x; end; " : "")
     end
@@ -632,6 +635,8 @@ module SourceRewrite
       if held(o) && (OPERATORS.key?(m) || m == :[]) && m != :[]=
         # 演算子は、名前を Symbol で渡さずに書く。ブロックは渡さないので、つけて呼ぶところがあれば読まない
         raise GiveUp if o.missing.parameters.block && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block && (n.name == m || (a = arguments(n)[0]).is_a?(Prism::SymbolNode) && a.unescaped.to_sym == m) }
+
+        raise GiveUp if m == :[] && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && arguments(n).any?(Prism::SplatNode) }
 
         vs = Array.new(OPERATORS[m] || index_size) { "#{PREFIX}a#{_1}" }
         text = m == :[] ? "#{held(o)}[#{vs.join(", ")}]" : vs.empty? ? "#{m.to_s.delete("@")}#{held(o)}" : "#{held(o)} #{m} #{vs[0]}"

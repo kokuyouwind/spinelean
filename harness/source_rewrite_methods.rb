@@ -572,7 +572,10 @@ module SourceRewrite
       return d == :writer ? "_" : "" if ps.nil?
 
       name = ->(x) { x.name.to_s.start_with?(PREFIX) ? "" : x.name.to_s }
-      required = ->(xs) { xs.each_with_index.map { |x, i| x.is_a?(Prism::MultiTargetNode) ? "(_#{i}#{xs.size}, *)" : x.name.to_s } }
+      # 分割代入の引数につける名前。ほかの引数と重ならないようにする
+      made = "_"
+      made += "_" while d.is_a?(Prism::DefNode) && d.parameters.slice.b.include?(made)
+      required = ->(xs) { xs.each_with_index.map { |x, i| x.is_a?(Prism::MultiTargetNode) ? "(#{made}#{i}#{xs.size}, *)" : x.name.to_s } }
       out = required.(ps.requireds) + ps.optionals.map { "#{_1.name} = nil" }
       out << "*#{name.(ps.rest)}" if ps.rest.is_a?(Prism::RestParameterNode)
       out += required.(ps.posts) + ps.keywords.map { _1.is_a?(Prism::RequiredKeywordParameterNode) ? "#{_1.name}:" : "#{_1.name}: nil" }
@@ -901,7 +904,7 @@ module SourceRewrite
 
     def proc_class
       none = %w[name owner receiver unbind original_name super_method].select { |m| used?(m) }.map { |m| "def #{own_name(m)}; #{oom("Proc##{m}")}; end; " }.join
-      "class #{VALUE} < #{BOUND}; def lambda?; true; end; def inspect; #{oom("Proc#inspect")}; end; #{none}end; "
+      "class #{VALUE} < #{BOUND}; def lambda?; true; end; def as_value; self; end; def inspect; #{oom("Proc#inspect")}; end; #{none}end; "
     end
 
     # `==`・`eql?` と、2つの受け手が同じオブジェクトか
