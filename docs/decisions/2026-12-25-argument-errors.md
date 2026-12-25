@@ -56,6 +56,24 @@ CRuby の `String#scan` は、ブロックを呼んだ後に、受け手の長�
 - `Rational#pow`（CRuby にない）は NoMethodError。前は対象外だった Rational・Complex・Set にも、CRuby にないメソッドの表を広げた
 - メッセージが空の例外の `detailed_message` は、RuntimeError ならば `unhandled exception`、ほかはクラスの名前。前はどれも RuntimeError の文だった
 - ブロックなしの `[].find(1, 2)` は対象外。前は引数の数の例外にしていたが、CRuby は Enumerator を返す
+- 値を2つ渡す Enumerator の `any?`・`all?`・`none?` のパターンは、2つの値をまとめた配列に当てる（`[1, 2].each_with_index.any?([2, 1])` は true）。
+  前は1つめの値だけに当てていた（`Expr.splitYield`）
+- `Marshal.load` は、エンコーディングの印のない String をいつも ASCII-8BIT で読む。前は ASCII だけなら UTF-8 の String にしていた
+- Bignum と Complex の積は、`Complex(左辺, 0)` にしてから掛ける（`rb_big_mul` は `coerce` を通る）。前は Fixnum と同じ計算をしたので、
+  実部が Float で虚部が Integer の Complex を掛けた虚部が Integer のままだった
+- `format` の `%f` は、Integer を Float にせずに桁を出す（`fmtFixedInt`）。前は 2^53 を超えると丸まった
+- `size` のない受け手（自作の Enumerable、終わりが数でない Range）の `each_slice(n)`・`each_cons(n)` は、n が 2^60 以上なら ArgumentError
+  （`array size too big`）、2^30 を超えれば対象外（場所が取れるかが環境で変わる）。Spinel は場所を取らないので値を返す（`enumBufOfE`）
+
+### 足した Integer・Array・zip の形
+
+- `Integer#upto`・`downto` の、Integer でない端。Float なら比べながら進み、比べられなければブロックを呼ぶ前に ArgumentError
+- `Integer#fdiv` の 2^53 を超える整数。最大公約数で割った分子が Fixnum で、分母が 2^53 より小さいときだけ決める。ほかは CRuby が Bignum の割り算を
+  するので対象外
+- 数・nil・true・false が混ざった配列の `max`・`min` と、長さ 2 までの `sort`。長さ 3 以上の `sort` の例外は、比べる順が `qsort_r` で決まるので対象外
+- ブロックつきの `sort` の、Float を返すブロック
+- `Array#zip` の Range と Hash の引数、Hash と Integer の Range の `zip` の Range の引数
+- `round`・`floor`・`ceil`・`truncate` の、Float と Rational の桁数（受け手が Integer のとき）と、NaN・無限大の桁数の RangeError
 
 ## 確かめ方
 
@@ -64,11 +82,13 @@ CRuby の `String#scan` は、ブロックを呼んだ後に、受け手の長�
   CRuby・Spinel・意味論で比べる
 - 1度だけ流した総当たり: 21 個のクラスのメソッドを、14 種類の引数の0〜6個の組で呼び、空の値（`""`・`[]`・`{}`・0 など）を受け手にしたものも含めて
   CRuby と比べた
-- `tests/programs/argument_errors.rb`・`scan_changes_receiver.rb`
+- `tests/programs/argument_errors.rb`・`scan_changes_receiver.rb`・`exact_builtin_values.rb`
 
 ## 読まないもの
 
 - `split(x)` の x が実行時に nil になる形、バイト列の文字列の `split`・`sub`
+- Bignum どうしの `fdiv`、`max(n)`・`min(n)` の混ざった配列、`zip` の Enumerator と自作のオブジェクト、Integer などへの `dig`
+- `format` の `%f` に渡す Rational（Spinel は Float にするので、桁が違うことがある）
 - `lines`・`join`・`clamp`・`Range#last`・`Proc#curry`・`unicode_normalize` の、受け手やほかの引数の値で決まる例外
 - `"abc".count(1) { … }` のように、使わないブロックを渡した呼び出しの、引数の型の例外
 - `to_set` に引数とブロックを渡す形、`deconstruct_keys(nil) { … }`（`harness/ast.rb` が断る）

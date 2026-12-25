@@ -10,6 +10,10 @@
 - `argMiss_cases`: `argMiss` は、Ruby の例外か、渡した理由の意味論の対象外
 
 `lean/SpinelSem/DenoteProof.lean`: `scanLiveO`・`refScanO`・`strRelockBlk` の `_congr` と `_eventually`（`denote_correct` が使う）。
+`intToO`（`Integer#upto`・`downto` の Integer でない端）の `_congr` と `_eventually` も同じ。
+
+`lean/SpinelSem/RangeSliceConsEnumrLemmas.lean`: `denote_rangeBuf`（Integer の Range の `each_slice`・`each_cons` は、個数の上限の検査をしても
+本体の値が変わらない）と `rangeBuf_hasProcRet`。
 
 仕様（`lean/SpinelSem/Specs/`）:
 
@@ -20,7 +24,10 @@
 
 ## 主張の変更
 
-なし。前からある定理と補題は、主張も前提もそのままで、証明だけを直した。
+仕様に使う定理と補題は、主張も前提もそのままで、証明だけを直した。
+
+組み込みの本体を名指しする補題 `builtinEnumTarget_rangeEachConsB` は、本体の名前を `arrEachConsBody` から `rangeEachConsBody` に変えた。Range の本体に
+個数の検査を足して、配列の本体と違う式になったため。前提は足していない。`range_each_cons_stopsGEF` などの、これを使う補題の主張は同じ。
 
 ## 意味論の範囲
 
@@ -29,11 +36,17 @@
 - `String#scan` のブロックが受け手を書き換える形。長さが変われば RuntimeError、同じ長さなら ASCII だけの 14 バイトまでの文字列で続ける
 - 大文字・小文字の指定（`:ascii` など）、`tr` などの逆斜線、文字列のパターンの置き換えの逆斜線、`Integer#div`・`remainder`・`ceildiv` の
   Float と Rational の相手
+- `Integer#upto`・`downto` の Integer でない端、`Integer#fdiv` の 2^53 を超える整数、数と nil・true・false が混ざった配列の `max`・`min`・`sort`、
+  Float を返す `sort` のブロック、`zip` の Range と Hash、Integer でない桁数の丸め
 - 前に値を出していた形の誤りを直した
   - `Hash#reverse_each`・`Set#reverse_each`・`[].find(1, 2)` に、ブロックなしで多すぎる引数を渡す形を対象外にした。前は ArgumentError にしていたが、
     CRuby は Enumerator を返す
   - 最後の引数が Symbol のキーだけの Hash の Enumerator の `inspect` を対象外にした。CRuby はキーワード引数の形で書く
   - RuntimeError でない例外の、空の文の `detailed_message` を、`unhandled exception` からクラスの名前に直した
+  - 値を2つ渡す Enumerator の `any?`・`all?`・`none?` のパターンを、2つの値をまとめた配列に当てる
+  - `Marshal.load` が、ASCII だけの ASCII-8BIT の String を ASCII-8BIT で読む
+  - Bignum と Complex の積の虚部、`format` の `%f` に渡した 2^53 を超える整数の桁
+  - `size` のない受け手の `each_slice`・`each_cons` の、2^30 を超える個数
   - ブロックつきとブロックなしで違う、引数の数の例外の文（`inject` の `expected 0..2` と `expected 1..2` など）を分けた
 
 ## 信頼する基盤

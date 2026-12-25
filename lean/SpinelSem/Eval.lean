@@ -10317,10 +10317,10 @@ def Expr.splitYield : Expr → Expr
   | .ite c t e => .ite c.splitYield t.splitYield e.splitYield
   | .assign x e => .assign x e.splitYield
   | .send r f [a] => .send r.splitYield f [a.splitYield]
-  | .sendBlock r f args [x] ls (.send p "===" [.var y]) =>
+  | .sendBlock (.var s) f args [x] ls (.send p "===" [.var y]) =>
     if x = enumX ∧ y = enumX then
-      .sendBlock r f args [enumX, enumY] [enumX, enumY] (.send p "===" [.arr [.var enumX, .var enumY]])
-    else .sendBlock r f args [x] ls (.send p "===" [.var y])
+      .sendBlock (.var s) f args [enumX, enumY] [enumX, enumY] (.send p "===" [.arr [.var enumX, .var enumY]])
+    else .sendBlock (.var s) f args [x] ls (.send p "===" [.var y])
   | .sendBlock r f args ps ls body => .sendBlock r f args ps ls body.splitYield
   | e => e
 

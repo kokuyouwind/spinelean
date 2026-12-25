@@ -43,9 +43,28 @@ theorem sendBlock_range_enum (call : Callee) (lo up : Int) (x : Bool) {f : Strin
 
 /-! ## `each_cons` -/
 
+/-- **Integer の Range の `each_slice`・`each_cons` は、個数の上限（`enumBufE`）を見ない**: `size` が決まる受け手なので、本体 `k` と同じ。 -/
+theorem denote_rangeBuf (call : Callee) (k : Expr) (c : Ctx) (st : St) {lo up : Int} {x : Bool}
+    (hself : List.lookup selfKey st.env = some (.range lo up x)) :
+    denote call (enumBufOfE "Range" k) c st = denote call k c st := by
+  have hfb : enumFallback "Range" "end" false = false := by decide
+  have he : ∀ inv, primSendO c.mode inv (.range lo up x) "end" [] st = (.ok (.int up), st) := fun _ => rfl
+  simp [enumBufOfE, denote, rubym, selfVal, evalSelf, liftE, hself, denoteArgs_nil, dispatch, dispatchO, hfb, he, isAVH, isAV,
+    Value.className, classAncestors, objectTail, reservedClassNames]
+
+theorem rangeBuf_hasProcRet (k : Expr) : (enumBufOfE "Range" k).hasProcRet = k.hasProcRet := by
+  simp [enumBufOfE, enumBufE, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE]
+
+/-- Range の `each_cons` の本体。`arrEachConsBody` に、終わりが数でない Range の個数の検査（`enumBufOfE`）を足したもの。 -/
+def rangeEachConsBody : Expr :=
+  enumSizeArgE "each_cons" "invalid size" (.ite .blockGiven
+    (enumBufOfE "Range" (.seq (.assign enumR (.arr []))
+      (.seq (.sendBlock .self "each" [] [enumX] [enumX, enumY, cmpVar] consBlkE) .self)))
+    (enumrNewE "each_cons" (.var cmpA)))
+
 theorem builtinEnumTarget_rangeEachConsB :
     builtinEnumTarget? "Range#each_cons&" =
-      some (enumMethod "Range" "each_cons" [cmpA] [] arrEachConsBody, true) := by
+      some (enumMethod "Range" "each_cons" [cmpA] [] rangeEachConsBody, true) := by
   kernel_rfl
 
 theorem builtinEnumTarget_rangeEachCons : ∃ E, builtinEnumTarget? "Range#each_cons" =
@@ -99,7 +118,7 @@ theorem range_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k n : Nat} {
       (fun i H v => eachConsR (rangeVals lo up x) n i H v ∧ ∃ q, v = .ref "Array" q ∧ h.length ≤ q) := by
   intro Y st J Q _ hst hJe hJh hJ0 hY
   obtain ⟨h1, h2, h3⟩ := hms
-  have hpr : arrEachConsBody.hasProcRet = false := by decide
+  have hpr : rangeEachConsBody.hasProcRet = false := by decide
   have hpr2 : consBlkE.hasProcRet = false := by decide
   have hlt : ¬ ((4611686018427387904 : Int) ≤ (n : Int)) := by omega
   have hn0 : n ≠ 0 := by omega
@@ -110,7 +129,7 @@ theorem range_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k n : Nat} {
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeEachConsB]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [arrEachConsBody, enumSizeArgE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [rangeEachConsBody, denote_rangeBuf (lo := lo) (up := up) (x := x), rangeBuf_hasProcRet, enumSizeArgE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, hpr2, cmpA, isAVH, isAV, Value.className, classAncestors, objectTail,
     reservedClassNames, evalBinOp_le, evalBinOp_ge, hlt, hn0,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
@@ -290,7 +309,7 @@ theorem slice_blk_stepB {W Wi Wq : Nat → Prop} {ms : Methods} {k n : Nat} {sv 
 `%each_pack` が `each` になったもの。 -/
 def rangeEachSliceBody : Expr :=
   enumSizeArgE "each_slice" "invalid slice size" (.ite .blockGiven
-    (.seq (.assign enumR (.arr []))
+    (enumBufOfE "Range" <| .seq (.assign enumR (.arr []))
       (.seq (.sendBlock .self "each" [] [enumX] [enumX, enumY, cmpVar] (.seq (enumPushE enumR (.var enumX))
            (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
              (.seq (.yield [.var enumR]) (.assign enumR (.arr []))) .nil)))
@@ -323,7 +342,7 @@ theorem range_each_slice_stopsGEF {W : Nat → Prop} {ms : Methods} {k n : Nat} 
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeEachSliceB]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [rangeEachSliceBody, enumSizeArgE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [rangeEachSliceBody, denote_rangeBuf (lo := lo) (up := up) (x := x), rangeBuf_hasProcRet, enumSizeArgE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, cmpA, isAVH, isAV, Value.className, classAncestors, objectTail,
     reservedClassNames, evalBinOp_le, evalBinOp_ge, hlt, hn0,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
