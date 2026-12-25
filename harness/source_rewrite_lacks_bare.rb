@@ -121,7 +121,10 @@ module SourceRewrite
     # このファイルのモジュール m か、組み込みのモジュール m が、name を持たないか
     def module_lacks?(m, name)
       ms = @nodes.select { |x| x.is_a?(Prism::ModuleNode) && x.name == m }
-      return %i[Comparable Enumerable Kernel].include?(m) && !Object.const_get(m).method_defined?(name) if ms.empty?
+      core = Object.const_get(m) if %i[Comparable Enumerable Kernel].include?(m)
+      return !core.nil? && !core.method_defined?(name) if ms.empty?
+      # 開き直した組み込みのモジュールは、もとのメソッドも持つ
+      return false if core&.method_defined?(name)
 
       ms.none? { |x| descendants(x).any? { |n| (n.is_a?(Prism::DefNode) && n.name == name) || (n.is_a?(Prism::CallNode) && n.receiver.nil? && (%i[include extend prepend define_method].include?(n.name) || (n.name.start_with?("attr") && arguments(n).any? { |a| a.respond_to?(:unescaped) && a.unescaped == name.to_s }))) } }
     end
