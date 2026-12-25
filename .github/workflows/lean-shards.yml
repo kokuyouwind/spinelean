@@ -27,7 +27,7 @@ permissions:
 
 env:
   SHARDS: "16"  # keep in step with the matrix below and with join-lean-shards
-  SPLIT_FROM_MINUTES: "0"  # CPU minutes to rebuild. One runner has 4 cores, so less than this takes it under 10 minutes
+  SPLIT_FROM_MINUTES: "30"  # CPU minutes to rebuild. One runner has 4 cores, so less than this takes it under 10 minutes
 
 jobs:
   plan:
