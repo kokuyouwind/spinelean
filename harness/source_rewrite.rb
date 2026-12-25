@@ -1738,6 +1738,7 @@ require_relative "source_rewrite_shown_forms"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
+require_relative "source_rewrite_stored_enums"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_strings"
 require_relative "source_rewrite_struct_bases"
@@ -1923,6 +1924,7 @@ module SourceRewrite
     SplatPass,           # 呼び出しの引数の `*xs`（source_rewrite_splat.rb）
     BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
     BlocklessPass,       # ブロックなしの `xs.find`・`xs.sort_by` など（source_rewrite_enum_blockless.rb）
+    StoredEnumPass,      # 意味論も BlocklessPass も読まない、組み込みの値のブロックなしの `h.map` など（source_rewrite_stored_enums.rb）
     ExplicitBlockPass,   # クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
     ClassBlockPass,      # 同じ名前のインスタンスメソッドがある、クラスの関数の `&b`（source_rewrite_class_blocks.rb）
     OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）

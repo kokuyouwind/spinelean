@@ -310,6 +310,7 @@ tests/programs/mutable_string.rb MutableString
 tests/programs/newest_backup.rb NewestBackup
 tests/programs/newton_sqrt.rb NewtonSqrt
 tests/programs/nil_cell.rb NilCell
+tests/programs/number_lines.rb NumberLines
 tests/programs/object_introspect.rb ObjectIntrospect
 tests/programs/observable.rb Observable heartbeats=400000
 tests/programs/open_class.rb OpenClass

@@ -405,6 +405,8 @@ module SpinelAst
     @rewritten = @read_own_eq = false
   end
 
+  ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
+  MARKS = [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
   # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
@@ -506,13 +508,20 @@ module SpinelAst
     sets.unshift([SourceRewrite::ProcJumpPass]) if SourceRewrite::ProcJumpPass.better?(source)
     sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
     sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
+    # ほかの書き換えが要らないファイルでは、Enumerator と lazy だけを書き換える（関係のない書き換えで、読めていたものが読めなくならないように）
+    sets.unshift(ENUM_PASSES) if send_only && !marked?(SourceRewrite.apply(source, SourceRewrite::PASSES - ENUM_PASSES), source)
     texts = sets.lazy.map { SourceRewrite.apply(source, _1) }
     texts.uniq.each { |text| (out = handed_text(text, source, path, send_only)) and return out }
     nil
   end
 
+  # 書き換えないと意味論が止まる形があったか
+  def marked?(rewritten, source)
+    MARKS.any? { rewritten.include?(_1) } || SourceRewrite::StringFormPass.changes?(source)
+  end
+
   def handed_text(rewritten, source, path, send_only)
-    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].none? { rewritten.include?(_1) } && !SourceRewrite::StringFormPass.changes?(source))
+    return nil if rewritten == source || (send_only && !marked?(rewritten, source))
 
     @rewritten = true
     out = read_program(rewritten, path)
@@ -4483,7 +4492,9 @@ module SpinelAst
     e = expr(node.receiver)
     return { t: "send", recv: e, name: "cause", args: [] } if node.name == :instance_variable_get
 
-    { t: "assign", name: node.receiver.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
+    r = node.receiver
+    r = r.body.body[0] while r.is_a?(Prism::ParenthesesNode)
+    { t: "assign", name: r.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
   end
 
   # 起動したファイルの名前（`ruby FILE` の FILE）。定理は、読んだときと同じ名前で起動したときの話になる
@@ -4546,8 +4557,8 @@ module SpinelAst
       raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})" if op.is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
       @proc_passed = true
     end
-    # ブロックなしの `xs.find`・`xs.sort_by`・`xs.each_slice(2)` など（harness/source_rewrite_enum_blockless.rb）
-    @proc_passed ||= :send if SourceRewrite::BlocklessPass::NAMES.include?(node.name) && node.receiver
+    # ブロックなしの `xs.find`・`xs.each_slice(2)`・`h.map` など（harness/source_rewrite_enum_blockless.rb・source_rewrite_stored_enums.rb）と、その場で回さない lazy
+    @proc_passed ||= :send if node.receiver && (SourceRewrite::BlocklessPass::NAMES.include?(node.name) || node.name == :lazy || (SourceRewrite::StoredEnumPass::NAMES.include?(node.name) && node.arguments.nil?))
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
