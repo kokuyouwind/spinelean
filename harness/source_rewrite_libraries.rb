@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "prism"
 
 module SourceRewrite
@@ -40,12 +41,17 @@ module SourceRewrite
     MISSING = {
       "strscan" => %i[concat values_at named_captures get_byte scan_byte scan_integer fixed_anchor? freeze],
       "ostruct" => %i[freeze eql? hash table new_ostruct_member! marshal_dump marshal_load encode_with init_with],
-      "json" => nil
+      "json" => nil,
+      "date" => %i[to_time to_datetime new_offset jisx0301 marshal_dump marshal_load _dump _load _parse _iso8601 _strptime]
     }.freeze
     # 定義にないが、使っていても書き換えるメソッド（Array や String の `<<` と見分けられない）。意味論は、クラスにないメソッドの呼び出しを対象外にする
     UNDEFINED = { "strscan" => %i[<<] }.freeze
-    CLASS_OF = { "strscan" => :StringScanner, "ostruct" => :OpenStruct, "json" => :JSON }.freeze
+    CLASS_OF = { "strscan" => :StringScanner, "ostruct" => :OpenStruct, "json" => :JSON, "date" => :Date }.freeze
     ALWAYS = %i[initialize inspect __sr_library].freeze
+    # 名前が文面になくても、組み込みのメソッドが呼ぶもの
+    ALSO = { "date" => %i[<=> succ to_s] }.freeze
+    # クラスの中に書く定義
+    BODIES = { "date" => "include Comparable; " }.freeze
     REFLECTIVE = /\b(?:instance_methods|public_methods|method_defined\?|instance_method|define_method|method_missing|class_eval|instance_eval|instance_exec|instance_variable_get|instance_variable_set|instance_variables|Marshal|dup|clone|encoding|frozen\?|extend(?!\s+(?:Forwardable|SingleForwardable|self)\b))(?!\w)/n
 
     # ライブラリの定義: 名前 => [クラスかモジュールの見出し, メソッド名 => 1行にした def]
@@ -56,6 +62,11 @@ module SourceRewrite
         defs = node.body.body.to_h { |d| [d.name, d] }
         ["#{node.is_a?(Prism::ModuleNode) ? "module" : "class"} #{node.constant_path.name}", defs]
       end
+    end
+
+    # 定義の並び。同じ名前の `def self.f` と `def f` は両方ある
+    def self.methods_of(lib)
+      (@methods ||= {})[lib] ||= Prism.parse(File.read(File.join(__dir__, "library_sources", "#{lib}.rb"), encoding: "UTF-8")).value.statements.body[0].body.body
     end
 
     # 1行に1つの文だけを書いたものを、`;` でつなぐ
@@ -140,6 +151,7 @@ module SourceRewrite
     def library_class(lib, node)
       name = CLASS_OF[lib]
       return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
+      return date(node) if lib == "date"
       return if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == name }
       return if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass.is_a?(Prism::ConstantReadNode) && n.superclass.name == name }
       return if MISSING[lib] && !(MISSING[lib] & called).empty?
@@ -169,18 +181,18 @@ module SourceRewrite
     def build(lib, names, extra = [])
       head, defs = LibraryPass.source(lib)
       keep = {}
-      queue = defs.keys & (names + ALWAYS)
+      queue = defs.keys & (names + ALWAYS + ALSO.fetch(lib, []))
       queue.delete(:==) unless compares?
       queue << :to_s if defs.key?(:to_s) && (names.include?(:puts) || names.include?(:print) || @nodes.any? { |n| n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) })
       while (m = queue.shift)
         next if keep[m]
 
         keep[m] = true
-        queue.concat(defs[m].body ? descendants(defs[m]).flat_map { |x| calls_in(x) } & defs.keys : [])
+        queue.concat(LibraryPass.methods_of(lib).select { |d| d.name == m }.flat_map { |d| d.body ? descendants(d).flat_map { |x| calls_in(x) } : [] } & defs.keys)
       end
-      body = defs.filter_map { |m, d| LibraryPass.one_line(d.slice) if keep[m] } + extra
+      body = LibraryPass.methods_of(lib).filter_map { |d| LibraryPass.one_line(d.slice) if keep[d.name] } + extra
       own = "%i[#{hiding(defs.keys).join(" ")}]"
-      "#{head}; #{body.join("; ")}; end".gsub("__SR_OWN__", own).b
+      "#{head}; #{BODIES[lib]}#{body.join("; ")}; end".gsub("__SR_OWN__", own).b
     end
 
     def calls_in(x)
@@ -216,6 +228,40 @@ module SourceRewrite
       reads.select { _1.match?(/\A[a-z_]\w*[?!]?\z/) && !_1.start_with?("__sr") && _1 != :new }.map { |m|
         with_args.include?(m) ? "def #{m}(*a) = a.empty? ? @table[:#{m}] : __sr_out_of_model(\"an OpenStruct member called with arguments\")" : "def #{m} = @table[:#{m}]"
       } + writes.select { _1.match?(/\A[a-z_]\w*=\z/) }.map { |m| "def #{m}(value); __sr_store(:#{m.to_s.chomp("=")}, value); end" }
+    end
+
+    # --- date ---
+
+    DATE_NAMES = { MONTHNAMES: Date::MONTHNAMES, ABBR_MONTHNAMES: Date::ABBR_MONTHNAMES, DAYNAMES: Date::DAYNAMES, ABBR_DAYNAMES: Date::ABBR_DAYNAMES }.transform_values(&:inspect).freeze
+    DATE_CONSTANTS = DATE_NAMES.merge(ITALY: "2299161", ENGLAND: "2361222", JULIAN: "Float::INFINITY", GREGORIAN: "(-Float::INFINITY)").freeze
+
+    # 日の単位の Date だけのファイル。DateTime や、Time との変換を使うファイルは読まない
+    def date(node)
+      return if without_requires.gsub(/\b(?:dup|clone|encoding|frozen\?)(?!\w)/n, "").match?(REFLECTIVE) || without_requires.match?(/DateTime/n) || !(MISSING["date"] & mentioned).empty?
+
+      paths = @nodes.select { |n| n.is_a?(Prism::ConstantPathNode) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == :Date }
+      return unless paths.all? { |n| n.name == :Error || DATE_CONSTANTS.key?(n.name) }
+
+      paths.each { |n| @edits[n] = -> { DATE_CONSTANTS[n.name] } unless n.name == :Error }
+      text = build("date", mentioned + (@nodes.any?(Prism::HashPatternNode) ? [:deconstruct_keys] : []) + (hashed? ? %i[eql? hash] : []))
+      # `Date::Error` の名前がどこに出るかを追えないファイルでは、正しくない日付は意味論の対象外にする
+      named = paths.any? { |n| n.name == :Error } || @nodes.none? { |n| n.is_a?(Prism::RescueNode) && n.reference } && !code.match?(/\$!/n)
+      text = named ? text.sub("include Comparable; ", "include Comparable; class Error < ArgumentError; end; ") : text.gsub('raise(Error, "invalid date")', "#{PREFIX}out_of_model(\"an invalid date\")")
+      @edits[node] = -> { text }
+    end
+
+    # 値を Hash のキーや、同じ値をまとめるメソッドに使うかもしれないか。使わないと言えるときだけ、eql? と hash を置かない
+    def hashed?
+      @nodes.any? do |n|
+        case n
+        when Prism::AssocNode then !constant?(n.key)
+        when Prism::HashNode then n.elements.empty? || n.elements.any?(Prism::AssocSplatNode)
+        when Prism::ConstantReadNode then %i[Set Hash].include?(n.name)
+        when Prism::CallNode then %i[uniq uniq! tally tally_by group_by to_h to_set hash eql? union difference intersection intersect? disjoint? & | ^ invert transform_keys chunk product].include?(n.name) || n.name == :- && !(a = n.arguments&.arguments&.first).nil? && !constant?(a) && !(a.is_a?(Prism::CallNode) && a.receiver.is_a?(Prism::ConstantReadNode)) || n.name == :[]= && !constant?(n.arguments.arguments[0])
+        when Prism::SymbolNode then %w[uniq tally group_by to_h to_set hash eql? & | - ^].include?(n.unescaped)
+        else false
+        end
+      end
     end
 
     # --- json ---

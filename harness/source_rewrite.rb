@@ -1881,6 +1881,7 @@ require_relative "source_rewrite_record_members"
 require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
+require_relative "source_rewrite_requires"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_self_redefine"
@@ -1889,6 +1890,7 @@ require_relative "source_rewrite_shown_forms"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
+require_relative "source_rewrite_splat_forms"
 require_relative "source_rewrite_stored_enums"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_strings"
@@ -1917,6 +1919,7 @@ module SourceRewrite
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
+    RequirePass,         # 値を使う `require`・ない名前の `require`（source_rewrite_requires.rb）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
     MarshalPass,         # ふつうのクラスのオブジェクトなどの `Marshal.dump`・`Marshal.load`（source_rewrite_marshal.rb）
     SameFormPass,        # `Proc.new(&b)`・`class C` の中の `def C.f`・`/…/o`・条件の `a..b` など（source_rewrite_same_forms.rb）
@@ -1925,6 +1928,7 @@ module SourceRewrite
     BindingPass,         # 文面の決まった `eval("…", b)` の `binding`（source_rewrite_bindings.rb）
     LiteralFormPass,     # `7::C = 1`・`Object::X` など（source_rewrite_literal_forms.rb。EvalPass の後）
     LiteralValuePass,    # `"a".frozen?`・`print($~)`（source_rewrite_literal_forms.rb。そのままで読めるファイルにも使う）
+    SplatFormPass,       # `[*"a".."e"]`・`Hash[*xs]`・`singleton_class.attr_accessor(…)`（source_rewrite_splat_forms.rb）
     PlainFormPass,       # `[**h]`・`x[*i] = v`・トップレベルの `public def f` など（source_rewrite_plain_forms.rb）
     ShownFormPass,       # 後の引数が前の引数の値を変える `puts a, a.up` と、`xs.map(&:class)`（source_rewrite_shown_forms.rb）
     ConstMissingPass,    # クラス自身の `const_missing`（source_rewrite_const_missing.rb）

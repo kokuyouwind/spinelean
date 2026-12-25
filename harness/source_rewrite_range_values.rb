@@ -39,7 +39,7 @@ module SourceRewrite
     WALKERS = %i[to_a map collect with_index each_with_index with_object select filter reject filter_map flat_map each_slice each_cons sum].freeze
     INDEXES = %i[[] slice slice! byteslice []=].freeze
     HIDDEN = /\b(?:instance_methods?|public_methods|(?<!["'])methods|method_defined\?|respond_to_missing\?|define_method|method_missing|class_eval|instance_variables|superclass|ancestors|Marshal|ObjectSpace|prepend|refine|
-                    BasicObject|Date|DateTime|full_message|to_enum|enum_for|coerce)(?!\w)/xn
+                    BasicObject|full_message|to_enum|enum_for|coerce)(?!\w)/xn
 
     # そのまま読めても、意味論の Range にならない値で止まりそうなファイルか（harness/ast.rb の read_first）
     def self.better?(source) = source.b.match?(/\.\.|\bRange\b/n) && new(source, Prism.parse(source).value, nil).stops?
@@ -278,8 +278,8 @@ module SourceRewrite
         text = text.sub("def __sr_key(e) = e") { "def __sr_key(e) = __sr_time?(e) ? [#{parts}] : e" }
       end
       text += "; def __sr_time?(e) = #{code.include?(TimePass::NAME) ? "e.is_a?(#{TimePass::NAME})" : '"#{e.class}" == "Time"'}" if text.include?("__sr_time?")
-      text = text.gsub(/\b__sr_succ\?/) { defining(:succ).map { |c| "@a.is_a?(#{c})" }.join(" || ").then { |t| t.empty? ? "false" : "(#{t})" } }
-      text = text.gsub(/ \|\| __sr_int\?\(e\)/) { defining(:to_int).map { |c| " || (e.is_a?(#{c}) && !e.to_int.nil?)" }.join }
+      text = text.gsub(/\b__sr_succ\?/) { defining(:succ).map { |c| kind_test("@a", c) }.join(" || ").then { |t| t.empty? ? "false" : "(#{t})" } }
+      text = text.gsub(/ \|\| __sr_int\?\(e\)/) { defining(:to_int).map { |c| " || (#{kind_test("e", c)} && !e.to_int.nil?)" }.join }
       # 凍っているかを聞くファイルでは、オブジェクトを凍らせる。`dup` は凍っていない Range を作り、`clone` は凍ったままにする
       text = text.sub(/def #{PREFIX}made\b.*?; self/) { |t| t.sub(/self\z/, "self.freeze") } if code.match?(/\b(?:frozen\?|instance_variable_set)/n)
       text += "; def #{PREFIX}range_at(a, b, x) = a.nil? && b.nil? ? (0..) : #{MAKE}(a, b, x)" if @indexed
@@ -296,11 +296,23 @@ module SourceRewrite
       defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == name }
       other = @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s && !@parent[n].is_a?(Prism::BlockArgumentNode) }
       raise GiveUp if other || defs.any? { |d| d.receiver || !@parent[@parent[d]].respond_to?(:constant_path) }
-      # クラスの定義より先に Range のメソッドが動くと、まだないクラスの名前を読む
+      # クラスの定義より先に Range のメソッドが動くと、まだないクラスの名前を読む。後から定義するクラスは、名前で見分ける
       first = (ranges + made).reject { |n| enclosing(n, Prism::DefNode) }.map { |n| n.location.start_offset }.min
-      raise GiveUp if first && defs.any? { |d| @parent[@parent[d]].location.start_offset > first }
+      late = first ? defs.map { |d| @parent[@parent[d]] }.select { |c| c.location.start_offset > first } : []
+      raise GiveUp unless late.all? { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode) } && (late.empty? || !code.match?(/\bClass\.new\b|\bsingleton_class\b|\bdef class\b/n))
 
+      @late = (@late || []) | late.map { |c| c.constant_path.slice }
       defs.map { |d| @parent[@parent[d]].constant_path.slice }.uniq
+    end
+
+    # 値 x が、クラス c（とその下のクラス）の値か
+    def kind_test(x, c)
+      return "#{x}.is_a?(#{c})" unless @late&.include?(c)
+
+      names = [c]
+      classes = @nodes.grep(Prism::ClassNode).select { |k| k.superclass }
+      names.each { |up| names.concat(classes.select { |k| k.superclass.slice == up }.map { |k| k.constant_path.slice } - names) }
+      "(#{names.map { |k| "\"\#{#{x}.class}\" == #{k.dump}" }.join(" || ")})"
     end
 
     # Range かもしれない値を文字列にするところ。書き換えないところ（`&:to_s` や join）で文字列にすると、意味論の対象外で止まる

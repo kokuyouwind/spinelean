@@ -159,6 +159,7 @@ check-multi: harness
 check-multi: io-buffer-check
 check-multi: keyword-box-check
 check-multi: last-match-check
+check-multi: library-check
 check-multi: marshal-object-check
 check-multi: method-table-check
 check-multi: method-value-check
@@ -771,6 +772,11 @@ own-operator-check: $(LEAN_DEP)
 	$(CRUBY) harness/own_operator_check.rb --kind writers --count 100
 	$(CRUBY) harness/own_operator_check.rb --kind operators --count 100
 	$(CRUBY) harness/own_operator_check.rb --kind classes --count 100
+
+# `require` の値と、`require "date"` の Date の、ランダムな差分テスト（docs/decisions/2026-12-25-require-date.md）
+.PHONY: library-check
+library-check: $(LEAN_DEP)
+	$(CRUBY) harness/library_check.rb --seed 1 --count 160
 
 # `undef`・`prepend`・`method_missing`・メソッドの一覧の書き換え（harness/source_rewrite_method_table.rb など）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-method-table.md）
 .PHONY: method-table-check

@@ -40,7 +40,7 @@ module SourceRewrite
 
     def plan
       # Struct の代わりのクラスの `==` は、書き換えずに読める（docs/decisions/2026-12-24-value-object-keys.md）
-      defs = @nodes.grep(Prism::DefNode).select { |d| NAMES.key?(d.name) && !(d.name == :== && owner_class(d)&.name == :"Struct#{PREFIX}base") }
+      defs = @nodes.grep(Prism::DefNode).select { |d| NAMES.key?(d.name) && !(d.name == :== && [:"Struct#{PREFIX}base", :"Range#{PREFIX}v"].include?(owner_class(d)&.name)) }
       return if defs.empty?
 
       # 組み込みのメソッドが中で `==` を呼びうるファイルでも、ほかの演算子は書き換えられる。残した `==` は、読む側がメソッドとして読む
@@ -184,11 +184,15 @@ module SourceRewrite
         used = names.select { |m| m == :% ? range_step? : called.include?(m) }
         used -= %i[inject reduce] unless @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[inject reduce].include?(n.name) && n.block.nil? && !@edits[n] }
         used -= [:step] if @nodes.all? { |n| !n.is_a?(Prism::CallNode) || n.name != :step || number_step?(n) || walks_numbers?(n) }
+        used -= %i[step %] if ops.include?(:+) && written_ranges?
         used -= [:sum] if ops.include?(:+) && sums_readable?
         used = [] if ops.include?(:<) && signs?
         raise GiveUp if used.any? && ops.any? { @owners.key?(_1) }
       end
     end
+
+    # 端が数でない Range は、RangeValuePass が `+` を文面に出したクラスにした後か、このファイルにない
+    def written_ranges? = code.include?("class Range#{PREFIX}v") || @nodes.none? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) || n.is_a?(Prism::ConstantReadNode) && n.name == :Range }
 
     # SendPass が名前ごとに分けた呼び出しの、最後の枝か。書き換える演算子は、どれも前の枝にあること。to_s は、なければ Object#to_s になり、
     # 対象外で止まる
@@ -251,7 +255,7 @@ module SourceRewrite
       end
     end
 
-    def range_step? = @nodes.any? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) } && @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :% || n.respond_to?(:binary_operator) && n.binary_operator == :%) && !generated?(n) }
+    def range_step? = @nodes.any? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) } && @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :% || n.respond_to?(:binary_operator) && n.binary_operator == :%) && !(n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::StringNode)) && !generated?(n) }
 
     # `def self.[]` を持つクラスの値を、名前で書いた受け手のほかに使うなら、関数 `__sr_aref` などがクラスの値も見分ける
     def check_class_values

@@ -681,7 +681,7 @@ module SourceRewrite
     def operands?(n)
       r = n.receiver
       as = n.arguments&.arguments || []
-      r && value?(r) && !n.safe_navigation? && as.size == 1 && value?(as[0]) && !as[0].is_a?(Prism::SplatNode) && [r, as[0]].none? { |x| PLAIN.include?(x.class) } && !heredocs_in?(n)
+      r && n.block.nil? && value?(r) && !n.safe_navigation? && as.size == 1 && value?(as[0]) && !as[0].is_a?(Prism::SplatNode) && [r, as[0]].none? { |x| PLAIN.include?(x.class) } && !heredocs_in?(n)
     end
 
     # Method の値を文字列にしうるファイルか
@@ -759,7 +759,7 @@ module SourceRewrite
       elsif n.name == :call && r && n.block.nil? && !n.safe_navigation? && (h = keywords(n)) && value?(r) && !heredocs_in?(n) && n.arguments.arguments.none?(Prism::SplatNode)
         t = temp
         @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND}) ? #{t}.call_with([#{n.arguments.arguments[0..-2].map { text(_1) }.join(", ")}], {#{text(h)}}) : #{defs?(:call) ? "#{t}.call(#{text(n.arguments)})" : oom("a call with keyword arguments of an object other than a Method")})" }
-      elsif n.name == :class && r && n.arguments.nil? && !n.safe_navigation? && !r.is_a?(Prism::SelfNode) && !r.class.name.match?(/GlobalVariable|String|Integer|Array|Hash|Symbol|Float/) && !heredocs_in?(n)
+      elsif n.name == :class && r && n.block.nil? && n.arguments.nil? && !n.safe_navigation? && !r.is_a?(Prism::SelfNode) && !r.class.name.match?(/GlobalVariable|String|Integer|Array|Hash|Symbol|Float/) && !heredocs_in?(n)
         @edits[n] = -> { "#{PREFIX}class_of(#{text(r)})" }
       elsif n.name == :=== && n.block.nil? && !n.safe_navigation? && value?(r) && !r.nil? && !heredocs_in?(n) && (as = n.arguments&.arguments || []).size == 1 && !as[0].is_a?(Prism::SplatNode)
         @edits[n] = sets_last_match?(r) ? in_place(r, as, 1) { |m, x| "#{m} === #{x}" } : -> { "#{PREFIX}eqq_of(#{text(r)}, #{text(as[0])})" }
@@ -815,7 +815,7 @@ module SourceRewrite
     PAIRS = %i[each_with_index with_index each_with_object with_object each_pair to_enum enum_for each_entry].freeze
     def pairs? = (@pairs ||= [@nodes.any? { |n| n.is_a?(Prism::CallNode) && ((PAIRS.include?(n.name) && !n.block.is_a?(Prism::BlockNode)) || (n.name == :new && n.receiver&.slice == "Enumerator")) }])[0]
 
-    def hash_call?(n) = n.is_a?(Prism::CallNode) && n.name == :hash && n.receiver && n.arguments.nil? && !n.safe_navigation?
+    def hash_call?(n) = n.is_a?(Prism::CallNode) && n.name == :hash && n.receiver && n.block.nil? && n.arguments.nil? && !n.safe_navigation?
 
     # `a.hash == b.hash` は、Method どうしなら `a.eql?(b)` と同じ（違う Method のハッシュ値が、たまたま同じになることは考えない）
     def hash_comparison(n, a, b)

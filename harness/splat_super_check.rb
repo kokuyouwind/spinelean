@@ -18,7 +18,7 @@ require_relative "runners"
 require_relative "source_rewrite"
 require_relative "rewrite_output"
 
-KINDS = %i[splats splats errors supers conditional reopened walks].freeze
+KINDS = %i[splats splats errors supers conditional reopened walks forms].freeze
 opts = { seed: 1, count: 100, kinds: KINDS }
 OptionParser.new do |o|
   o.on("--seed N", Integer) { opts[:seed] = _1 }
@@ -126,6 +126,28 @@ class SplatSuperProgram
     body = pick(["#{each} { |x| yield x if x.odd? }", "#{each} { |x| yield x }\nself", "yield 7\n#{each} { |x| yield x + 1 }"])
     use = pick(["to_a", "map { |x| x * 2 }", "first(2)", "select(&:odd?)", "with_index.to_a", "include?(3)", "class", "sum"])
     ["class #{k}\ndef walk\nreturn #{pick(%w[to_enum enum_for])}(:walk) unless block_given?\n#{body}\nend\nend", "#{v}.walk { |x| p x }", tried("#{v}.walk.#{use}"), "e = #{v}.walk", tried("e.#{pick(["to_a", "map { |x| [x] }", "count"])}")].join("\n")
+  end
+
+  # `*` の付いた Range・Enumerator と、`Hash[*xs]`・`attr_accessor(*NAMES)`（source_rewrite_splat_forms.rb）
+  def forms
+    xs = pick(["[1, 2, 3, 4]", "[]", "[:a, 1]", '["k", 1, "k", 2, 5]', "[{ a: 1 }]", "[[[1, 2], [3]]]", "[[[1, 2, 3]]]", "[[4]]", "[[:s]]", "[nil]", "[[[]]]"])
+    splat = lambda do
+      pick(['*"a".."e"', '*("a"..."d")', '*"y".."ab"', '*"c".."a"', "*(1..)", "*(..3)", "*1..3", "*xs", "*xs.each_slice(2)", "*xs.each_cons(#{pick([1, 2, 0])})", "*xs.each_with_index", '*"xyz".each_char',
+            "*1.upto(#{@rng.rand(4)})", "*3.downto(1)", "*1.step(7, #{@rng.rand(1..3)})", "*2.times", "*xs.reverse_each", "*w.each_slice(2)", "*(w.each_with_index)", "7", "*nil"])
+    end
+    out = ["class Walk\ninclude Enumerable\ndef each = (yield 1; yield 2; yield 3)\nend", "w = Walk.new", "xs = #{xs}", "def take(*r) = [r.size, r]"]
+    3.times { out << tried(pick(["[#{splat.call}, #{splat.call}]", "[#{splat.call}]", "take(#{splat.call})", "take(0, #{splat.call}, #{splat.call})"])) }
+    out << "def table(*r) = Hash[*r]" << tried(pick(["Hash[*xs]", "table(*xs)", "Hash[:z, 0, *xs]", "Hash[*xs, *xs]", "table(#{pick(["1, 2", "[[1, 2]]", "{ b: 2 }", "3", '"q"', ""])})"]))
+    names = %w[aa bb cc].first(@rng.rand(1..3))
+    list = pick(["%i[#{names.join(" ")}]", "%w[#{names.join(" ")}]"])
+    held, freeze = pick([["NAMES", ".freeze"], ["names", ""], ["NAMES", ""]])
+    single = chance(0.6)
+    out << "#{pick(%w[class module]).then { |k| single ? k : "class" }} Held\n#{held} = #{list}#{freeze}\n#{"singleton_class." if single}attr_#{word = pick(%w[accessor writer reader])}(*#{held}#{pick(["", ", :dd"])})\ndef self.set(v) = @aa = @bb = @cc = @dd = v\ndef put(v) = @aa = @bb = @cc = @dd = v\nend"
+    out << (single ? "Held.set(5)" : "k = Held.new\nk.put(5)")
+    k = single ? "Held" : "k"
+    out << "#{k}.aa = 3" unless word == "reader"
+    out << "p #{k}.aa" unless word == "writer"
+    out.join("\n")
   end
 end
 
