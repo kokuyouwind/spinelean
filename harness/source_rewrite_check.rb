@@ -98,8 +98,9 @@ def run(dir, path, src, streams)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
   input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "10", RUBY, streams ? "-W1" : "-W0", *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true)
-  return nil if [124, 137].include?(st.exitstatus)
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "40", RUBY, streams ? "-W1" : "-W0", *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true, rlimit_cpu: 10)
+  # 上限は CPU 時間で 10 秒（ほかの検査と同時に流しても、混み具合で結果が変わらないように）。眠ったままのプログラムは 40 秒で止める
+  return nil if [124, 137, 152].include?(st.exitstatus)
 
   # 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
   lines = streams ? err.lines.grep(/\A[^ ]*:\d+:in '.*\([\w:]+\)$|\A#{MARK}/) : err.lines
@@ -126,9 +127,10 @@ def check(dir, f, skip, how)
   src = File.read(f)
   return [false, false, false, nil] unless src.valid_encoding?
 
+  return [false, false, false, nil] if skip
+
   new = SourceRewrite.public_send(how, src)
   return [false, false, false, nil] if new == src
-  return [true, false, false, nil] if skip
 
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
   streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
@@ -169,5 +171,5 @@ bad = results.filter_map { _1[3] }
 puts bad
 changed, total, skipped = (0..2).map { |k| results.count { _1[k] } }
 failed = !bad.empty?
-puts "source-rewrite-check: #{files.size} 本のうち書き換えたもの #{changed} 本、動かした #{total} 本、比べられない #{skipped} 本#{failed ? "、違うものあり" : "、全部同じ"}"
+puts "source-rewrite-check: #{files.size} 本のうち、選んだ中で書き換えたもの #{changed} 本、動かした #{total} 本、比べられない #{skipped} 本#{failed ? "、違うものあり" : "、全部同じ"}"
 exit 1 if failed

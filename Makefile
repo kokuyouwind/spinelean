@@ -1,19 +1,17 @@
 # make check = すべての検査（ローカル実行が基本。GitHub Actions には依存しない）
 CRUBY ?= $(shell command -v ruby)
 
-# 検査を2組に分けて流す（docs/decisions/2026-12-23-check-groups.md）。
-#   check-diff・check-static … 1つの検査が CPU を1つしか使わないもの。CHECK_JOBS 本（既定は CPU の数）を同時に流す。
-#     check-diff はビルド済みの spinel-sem と tests/ を読む差分テスト、check-static はソースを読む検査。どれもリポジトリのファイルを書き換えない
-#   check-multi … 1つの検査が自分で CPU の数だけ並べて流すもの。1つずつ流す（重ねると、実行の時間切れが起きやすくなる）
-# 新しい検査は、自分で並べて流さないなら check-diff か check-static に足す。
+# 検査は全部、長くかかるものから順に、CHECK_JOBS 本（既定は CPU の数 + 1）ずつ同時に流す（harness/run_checks.rb。
+# docs/decisions/2026-12-25-check-under-ten.md）。どの検査もリポジトリのファイルを書き換えない。組は種類を表すだけ。
+#   check-diff … ビルド済みの spinel-sem と tests/ を読む差分テスト
+#   check-static … ソースを読む検査
+#   check-multi … 差分テストのうち、自分でもプログラムを並べて動かすもの
 # LEAN_DEP を空にするのは、子の make が lake build を二重に走らせないため
 LEAN_DEP ?= lean
-CHECK_JOBS ?= $(shell getconf _NPROCESSORS_ONLN)
 .PHONY: check
 check: $(LEAN_DEP)
 	scripts/spinel-cache.sh unpack
-	$(MAKE) --no-print-directory -O -j$(CHECK_JOBS) LEAN_DEP= check-diff check-static
-	$(MAKE) --no-print-directory -j1 LEAN_DEP= check-multi
+	@$(CRUBY) harness/run_checks.rb $$(sed -nE 's/^check-(diff|static|multi): //p' $(firstword $(MAKEFILE_LIST)))
 	scripts/spinel-cache.sh publish
 	@echo "make check: all ok"
 
@@ -23,8 +21,7 @@ check: $(LEAN_DEP)
 check-pr: $(LEAN_DEP)
 	scripts/spinel-cache.sh unpack
 	@$(CRUBY) harness/pr_checks.rb
-	@names=$$($(CRUBY) harness/pr_checks.rb parallel) && $(MAKE) --no-print-directory -O -j$(CHECK_JOBS) LEAN_DEP= $$names
-	@names=$$($(CRUBY) harness/pr_checks.rb serial) && $(MAKE) --no-print-directory -j1 LEAN_DEP= $$names
+	@names=$$($(CRUBY) harness/pr_checks.rb parallel && $(CRUBY) harness/pr_checks.rb serial) && $(CRUBY) harness/run_checks.rb $$names
 	scripts/spinel-cache.sh publish
 	@echo "make check-pr: all ok"
 
