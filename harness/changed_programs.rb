@@ -4,7 +4,7 @@
 # 読む側（harness/ast*.rb・source_rewrite*.rb・library_sources/）の変更で、読み方が変わったプログラムだけを動かして比べる
 # （make check-pr の changed-programs。docs/decisions/2026-12-25-check-pr.md）。
 #
-#   $CRUBY harness/changed_programs.rb [--base REF] [-j N] [--list FILE]
+#   $CRUBY harness/changed_programs.rb [--base REF] [-j N] [--list FILE] [FILE.rb ...]
 #
 # 1. tests/programs と Spinel のテスト（$SPINEL の2つ上の test/）を、基準のコミット（既定は origin/main との分かれ目）の harness/ と
 #    いまの harness/ の両方で読む。書き換えの段は前の段の出力を読むので、変えたファイルの名前からは、どのプログラムに響くかを決められない
@@ -12,7 +12,7 @@
 #    一致していたものが読めなくなった・対象外で止まるようになったときは、名前を知らせるだけにする（読まない側に倒す直しは正しいことがある）
 # 3. 同じものを harness/source_rewrite_check.rb に渡し、書き換えの前後が CRuby で同じに動くかを確かめる
 #
-# --list FILE で、変わったものの名前と前後の結果を書き出す。
+# 読む側のファイルが変わっていなければ、何もしない。ファイルを渡すと、それだけを調べる。--list FILE で、変わったものの名前と前後の結果を書き出す。
 
 require "rbconfig"
 # 入れ子の深いテストの AST は、スレッドの既定のスタックに収まらない（harness/coverage.rb と同じ）
@@ -25,6 +25,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require_relative "pr_checks"
 ENV["LC_ALL"] = "C.UTF-8"
 Encoding.default_external = Encoding::UTF_8
 
@@ -54,19 +55,28 @@ module ChangedPrograms
     end
   end
 
-  # items を jobs 個のプロセスで分けて block に渡し、結果を items の順に返す
+  # items を jobs 個のプロセスで分けて block に渡し、結果を items の順に返す。重いものが片寄らないように、手の空いたプロセスが次の番号を取る
   def in_processes(items, jobs)
-    pipes = Array.new(jobs) do |j|
+    todo, feed = IO.pipe(binmode: true)
+    pipes = Array.new(jobs) do
       r, w = IO.pipe(binmode: true)
       fork do
         r.close
-        w.write(Marshal.dump(items.each_with_index.filter_map { |x, i| [i, yield(x)] if i % jobs == j }))
+        feed.close
+        done = []
+        while (i = todo.sysread(4).unpack1("N") rescue nil) # EOFError: 番号が尽きた
+          done << [i, yield(items[i])]
+        end
+        w.write(Marshal.dump(done))
         w.close
         exit!(0)
       end
       w.close
       r
     end
+    todo.close
+    items.each_index { |i| feed.syswrite([i].pack("N")) }
+    feed.close
     found = pipes.map { |r| Thread.new { r.read } }.flat_map do |t|
       abort "changed-programs: 途中で落ちたプロセスがある" if t.value.empty?
       Marshal.load(t.value)
@@ -167,10 +177,12 @@ module ChangedPrograms
     File.join(dir, "harness")
   end
 
-  def run(ref:, jobs:, list:)
-    files = programs
+  def compare(ref:, jobs:, list:, files:)
     commit = base(ref)
-    old = base_digests(commit, files, jobs)
+    touched = git("diff", "--name-only", commit, "--", "harness").split("\n") + git("ls-files", "--others", "--exclude-standard", "harness").split("\n")
+    return puts("changed-programs: 読む側は変わっていない") if touched.grep(PrChecks::READER).empty?
+
+    old = files.empty? ? base_digests(commit, files = programs, jobs) : digests(base_harness(commit), files, jobs)
     new = digests(__dir__, files, jobs)
     abort "changed-programs: 読んだ数が合わない" unless [old, new].all? { _1.size == files.size }
 
@@ -196,12 +208,13 @@ if $PROGRAM_NAME == __FILE__
   in ["--digests", dir, jobs] then ChangedPrograms.print_digests(dir, Integer(jobs))
   in ["--results", dir, jobs] then ChangedPrograms.print_results(dir, Integer(jobs))
   else
-    opts = { ref: "origin/main", jobs: Etc.nprocessors, list: nil }
+    opts = { ref: "origin/main", jobs: Etc.nprocessors, list: nil, files: [] }
     OptionParser.new do |o|
       o.on("--base REF") { opts[:ref] = _1 }
       o.on("-j N", Integer) { opts[:jobs] = _1 }
       o.on("--list FILE") { opts[:list] = _1 }
     end.parse!
-    ChangedPrograms.run(**opts)
+    opts[:files] = ARGV.map { File.expand_path(_1) }
+    ChangedPrograms.compare(**opts)
   end
 end
