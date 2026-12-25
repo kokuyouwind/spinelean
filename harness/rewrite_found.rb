@@ -317,4 +317,105 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   w = W.new
   w[:a] = 1
   p w
+  #---
+  class K
+    def chunk = yield 1
+  end
+  def f
+    [1].chunk { |x| yield x }.to_a
+  end
+  p f { |x| x }
+  #---
+  class W
+    def  to_proc = proc { |x| x + 1 }
+  end
+  k = W.new
+  begin
+    p [1].map(&k)
+  rescue TypeError => e
+    p e.message
+  end
+  #---
+  class C; def self.to_int = 2; end
+  p Integer(C)
+  #---
+  puts "require_relative"
+  class A
+    def go = area
+  end
+  class B < A
+    def area = 9
+  end
+  begin
+    p B.new.go
+  rescue NameError
+    p :none
+  end
+  #---
+  class M
+    def merge(o = nil, **kw) = [o, kw]
+  end
+  def g(x) = x.merge(a: 1) {}
+  p g(M.new)
+  p g({b: 2})
+  #---
+  @x = 1
+  def foo = @x
+  class C
+    def g = foo
+    p new.g
+    def foo = 2
+  end
+  p foo
+  #---
+  def f(a = 1) = a
+  m = method(:f)
+  a = m.to_proc
+  b = m.to_proc
+  p a == b
+  p a == m, m == a, a == a, m == method(:f), a.eql?(b)
+  #---
+  class W
+    def initialize(o) = @o = o
+    def method_missing(m, x = 99, *a) = @o.send(m, *a)
+    def respond_to_missing?(*) = true
+  end
+  w = W.new(1)
+  begin; p w + 2; rescue ArgumentError => e; p e.message; end
+  #---
+  class W
+    def initialize(o) = @o = o
+    def method_missing(m, *a, &b) = @o.send(m, *a, &b)
+    def respond_to_missing?(*) = true
+  end
+  xs = [nil, nil]
+  xs.each { |a, b| p b; xs[1] = W.new([3, 4]) }
+  #---
+  class K
+    def raise(klass, message) = :own
+    def make = proc { break 1 }
+  end
+  begin
+    p K.new.make.call
+  rescue LocalJumpError
+    p :caught
+  end
+  #---
+  begin
+    :zork.to_proc.call(1, puts(:argument))
+  rescue NoMethodError => e
+    puts e.class
+  end
+  #---
+  $s = nil
+  def keep(&b)
+    $s ||= b
+    begin; $s.call; p :no; rescue LocalJumpError; p :lje; end
+    1
+  end
+  i = 0
+  while i < 2
+    p(keep { break 5 })
+    i += 1
+  end
 RUBY
