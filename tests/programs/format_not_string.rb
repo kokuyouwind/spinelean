@@ -1,4 +1,4 @@
-# format・sprintf の1つ目が String でないときは TypeError（docs/decisions/2026-12-24-value-ops.md）。
+# format・sprintf の1つ目が String でないときは TypeError（docs/decisions/2026-12-25-rewrite-mistakes.md）。
 # `f % x` と違い、f のクラスの `%` は呼ばない。引数は先に計算する
 def show(f, x)
   p format(f, x)

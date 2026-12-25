@@ -438,6 +438,13 @@ module SourceRewrite
     # constant? のうち、self を含まないもの。self は、クラスの値になりうる
     def fixed_value?(n) = constant?(n) && descendants(n).none?(Prism::SelfNode)
 
+    # `s[k]`・`k === s` が置く `$~` を、このファイルが読むかもしれないか。`$~` はメソッドの呼び出しごとにあるので、
+    # 補いの関数の中で動かすと、呼んだ側から見えない。真なら、その場に展開する
+    def sets_last_match?(k)
+      @reads_match = [code.match?(/\$[~&`'+1-9]|\$LAST_MATCH_INFO|\blast_match\b/n)] if @reads_match.nil?
+      @reads_match[0] && !(constant?(k) || k.is_a?(Prism::InterpolatedStringNode) || k.is_a?(Prism::RangeNode))
+    end
+
     def constant?(n)
       case n
       when Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::StringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode
