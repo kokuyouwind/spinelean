@@ -6,7 +6,7 @@ require_relative "runners"
 Encoding.default_external = Encoding::UTF_8
 
 # ランダムに作ったプログラムを CRuby と意味論（CRuby モード）で動かし、最後まで動いたものは Spinel とも、出力を比べる
-# （last_match_check.rb・stream_check.rb・file_check.rb が使う）。fresh: true なら、毎回、新しい空のディレクトリの中で動かす。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
+# （last_match_check.rb・stream_check.rb・file_check.rb・directory_check.rb・io_buffer_check.rb が使う）。fresh: true なら、毎回、新しい空のディレクトリの中で動かす。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
 module RandomCompare
   def self.inside(fresh) = fresh ? Dir.mktmpdir { |d| Dir.chdir(d) { yield } } : yield
 
@@ -31,7 +31,9 @@ module RandomCompare
           end
           # 乱数か時計を使うなら、CRuby が取り出した値を意味論に渡す
           drawn = SpinelAst.inputs_used(prog).intersect?(%w[$%random $%clock])
-          want, input = drawn ? inside(fresh) { run_cruby_recorded(path, input:, timeout: 30) } : [inside(fresh) { run_cruby(path, input:, timeout: 30) }, input]
+          want, input = drawn ? inside(fresh) { run_cruby_recorded(path, input:, timeout: 5) } : [inside(fresh) { run_cruby(path, input:, timeout: 5) }, input]
+          # ディレクトリの並ぶ順は記録できない。乱数を取り出していなければ、決まった2つの列で動かす
+          input = input.with(random: nil) if drawn && input.random.empty?
           got = run_lean_input(prog, input, "cruby", timeout: 60)
           cut = got.exc == "LeanOutOfModel"
           bad = cut ? !want.stdout.start_with?(got.stdout) : want.to_h != got.to_h

@@ -59,6 +59,13 @@ class IO
     @peer = h
   end
   def __sr_path = @path
+  # 中身。たまっている自分の書き込みは先に出す
+  def __sr_data
+    raise(IOError, "closed stream") if @closed
+    __sr_out_of_model("the size of a pipe") if @pipe
+    __sr_settle
+    @data
+  end
   # 読んで空いた所までの位置
   def __sr_taken = @ahead > @pos ? @ahead : @pos
   def self.pipe
@@ -118,7 +125,7 @@ class IO
     n = @data.io.size
     @ahead = @ahead + 8192 > n ? n : @ahead + 8192 while @ahead < to || (@ahead == @pos && @ahead < n)
   end
-  def __sr_text(s) = @binary && s ? s.b : s
+  def __sr_as_text(s) = @binary && s ? s.b : s
   def __sr_writing
     raise(IOError, "closed stream") if @closed
     raise(IOError, "not opened for writing") unless @writes
@@ -255,7 +262,7 @@ class IO
       s = __sr_whole.read
       @pos = @data.io.pos
       @ahead = 0
-      return __sr_give(__sr_text(s), buf)
+      return __sr_give(__sr_as_text(s), buf)
     end
     __sr_length(n, "negative length #{n} given")
     __sr_buffer(buf)
@@ -322,7 +329,7 @@ class IO
       @lineno += 1
     end
     @pos = to
-    __sr_text(s)
+    __sr_as_text(s)
   end
   def __sr_chomp(s, sep)
     return s if s.nil?
@@ -713,14 +720,14 @@ class Dir
   end
   def self.delete(path) = Dir.rmdir(path)
   def self.unlink(path) = Dir.rmdir(path)
-  def self.children(path) = Files__sr.children(path)
-  def self.entries(path) = [".", ".."] + Files__sr.children(path)
-  def self.each_child(path)
+  def self.children(path, enc = nil) = Files__sr.children(path, enc, false)
+  def self.entries(path, enc = nil) = Files__sr.children(path, enc, true)
+  def self.each_child(path, enc = nil)
     __sr_out_of_model("Dir.each_child without a block") unless block_given?
-    Files__sr.children(path).each { |x| yield x }
+    Files__sr.children(path, enc, false).each { |x| yield x }
     nil
   end
-  def self.empty?(path) = Files__sr.children(path).empty?
+  def self.empty?(path) = !Files__sr.at(path).is_a?(FileData__sr) && Files__sr.names(Files__sr.dir_key(path, "rb_dir_s_empty_p")).empty?
   def self.mktmpdir(prefix = nil, parent = nil)
     __sr_out_of_model("Dir.mktmpdir in a given directory") unless parent.nil?
     __sr_out_of_model("Dir.mktmpdir with a prefix of this kind") unless prefix.nil? || prefix.is_a?(String)
@@ -760,24 +767,52 @@ module Files__sr
   def self.key(x)
     s = text(x)
     __sr_out_of_model("a path of this form") if s.empty? || s.start_with?("~") || s.start_with?("|")
+    __sr_out_of_model("a path of bytes") if !s.ascii_only? && s.encoding == Encoding::BINARY
     parts = s.split("/").reject { |y| y.empty? || y == "." }
-    __sr_out_of_model("a path with ..") if parts.include?("..")
-    return parts.empty? ? "." : "./#{parts.join("/")}" unless s.start_with?("/")
-    "/#{parts.join("/")}"
+    top = s.start_with?("/") ? "" : $__sr_cwd == "/" ? "" : $__sr_cwd
+    # はじめの場所（Dir.pwd の値）
+    if s.start_with?("/") && parts[0] == "\u{F0000}cwd"
+      top = "."
+      parts = parts.drop(1)
+    end
+    return up(top, parts) if parts.include?("..")
+    return top == "" ? "/" : top if parts.empty?
+    "#{top}/#{parts.join("/")}"
+  end
+  # `..` を含む名前。プログラムが作ったディレクトリから上に戻るところだけ
+  def self.up(top, parts)
+    k = top
+    parts.each do |y|
+      if y == ".."
+        __sr_out_of_model("a path with ..") unless $__sr_new_dirs.key?(k) && $__sr_files[k] == :dir
+        k = parent(k)
+      else
+        k = "#{k}/#{y}"
+      end
+    end
+    k
   end
   # その名前にあるもの。何もなければ nil。プログラムが触っていない名前は、はじめの状態で決まるので答えられない
   def self.at(x)
-    d = state(key(x))
+    d = state_of(key(x))
     __sr_out_of_model("whether a file exists before the program writes it") if d == :unknown
+    unslashed(x) unless d.nil? || d == :dir
     d
   end
-  def self.state(k)
+  # ディレクトリでないものを指す名前の終わりに `/` か `/.` が付いた形。例外の種類が、することごとに違う
+  def self.unslashed(x)
+    __sr_out_of_model("a name that ends with a slash but is not a directory") if slashed?(x)
+  end
+  def self.slashed?(x) = text(x).end_with?("/") || text(x).end_with?("/.")
+  def self.state_of(k)
     return $__sr_files[k] if $__sr_files.key?(k)
     return :dir if k == "/" || k == "."
     return :null if k == "/dev/null"
-    d = state(parent(k))
+    d = state_of(parent(k))
     return nil if d.nil?
     __sr_out_of_model("a file inside a file") if d.is_a?(FileData__sr)
+    # プロセス番号の入った名前は、ほかで使っていないと考える
+    return nil if k[parent(k).size, k.size].include?("\u{F0000}pid")
     # プログラムが作ったディレクトリの中身は全部わかる
     $__sr_new_dirs.key?(parent(k)) ? nil : :unknown
   end
@@ -823,10 +858,11 @@ module Files__sr
     k = key(x)
     reads, writes, trunc, appends, create, bin, enc2 = mode(m)
     bin = binary?(enc || enc2) || (bin && enc.nil? && enc2.nil?)
-    d = state(k)
+    d = state_of(k)
     # はじめて空にして書く名前。はじめから何があっても、書き込みは失敗しないと考える
     first = d == :unknown && trunc && create
     d = first ? nil : at(x)
+    unslashed(x) if d.nil?
     if d == :null
       d = FileData__sr.new
       d.__sr_discard
@@ -835,7 +871,7 @@ module Files__sr
     raise(Errno::EISDIR, "#{__sr_failed("Is a directory", "rb_sysopen", x)}") if d == :dir && writes
     __sr_out_of_model("opening a directory") if d == :dir
     if d.nil?
-      raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_sysopen", x)}") if !create || state(parent(k)).nil?
+      raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_sysopen", x)}") if !create || state_of(parent(k)).nil?
       d = FileData__sr.new
       $__sr_files[k] = d
     elsif trunc
@@ -857,32 +893,30 @@ module Files__sr
   def self.rename(from, to)
     d = at(from)
     # 移す先の途中がファイルなら、移す元がなくても ENOTDIR になる
-    state(key(to))
+    state_of(key(to))
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_rename", "(#{text(from)}, #{text(to)})")}") if d.nil?
-    __sr_out_of_model("renaming something that is not a file") if !d.is_a?(FileData__sr) || [:dir, :null].include?(state(key(to)))
+    __sr_out_of_model("renaming something that is not a file") if !d.is_a?(FileData__sr) || [:dir, :null].include?(state_of(key(to)))
+    unslashed(to) unless state_of(key(to)) == :dir
     # 移す先。その名前に何があったかは結果に出ない（書き込みは失敗しないと考える）
     __sr_out_of_model("renaming a file to a name inside it") if key(to).start_with?("#{key(from)}/")
-    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_rename", "(#{text(from)}, #{text(to)})")}") if state(key(to)).nil? && state(parent(key(to))).nil?
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_rename", "(#{text(from)}, #{text(to)})")}") if state_of(key(to)).nil? && state_of(parent(key(to))).nil?
     $__sr_files[key(from)] = nil
     $__sr_files[key(to)] = d
   end
   def self.make_dir(x)
-    d = state(key(x))
-    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_s_mkdir", x)}") if d.nil? && state(parent(key(x))).nil?
+    d = state_of(key(x))
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_s_mkdir", x)}") if d.nil? && state_of(parent(key(x))).nil?
     # はじめて触る名前は、作るのに失敗しないと考える
     d = nil if d == :unknown
+    unslashed(x) unless d.nil? || d == :dir
     raise(Errno::EEXIST, "#{__sr_failed("File exists", "dir_s_mkdir", x)}") unless d.nil?
     $__sr_files[key(x)] = :dir
     $__sr_new_dirs[key(x)] = true
   end
   def self.names(k) = $__sr_files.select { |f, d| d && parent(f) == k }.keys.map { |f| f[k.size + 1, f.size] }
-  def self.children(x)
-    d = at(x)
-    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_initialize", x)}") if d.nil?
-    __sr_out_of_model("the files of a directory that the program did not make") if d != :dir || !$__sr_new_dirs.key?(key(x))
-    xs = names(key(x))
-    __sr_out_of_model("the order of the files in a directory") if xs.size > 1
-    xs
+  def self.children(x, enc, all)
+    xs = mixed((all ? [".", ".."] : []) + names(dir_key(x, "dir_initialize")).each { |y| shown(y) })
+    binary?(enc) ? xs.map { |y| y.b } : xs
   end
   def self.remove_dir(x)
     __sr_out_of_model("removing a directory that the program did not make") unless at(x).nil? || $__sr_new_dirs.key?(key(x))
@@ -900,8 +934,8 @@ module Files__sr
     __sr_out_of_model("a path that starts with ~") if s.start_with?("~")
     __sr_out_of_model("a path that starts with //") if s.start_with?("//")
     unless s.start_with?("/")
-      __sr_out_of_model("a path relative to the working directory") if base.nil?
-      s = "#{expand(base, nil)}/#{s}"
+      __sr_out_of_model("a path relative to the working directory") if base.nil? && $__sr_cwd == "."
+      s = "#{base.nil? ? $__sr_cwd : expand(base, nil)}/#{s}"
     end
     out = []
     s.split("/").each do |y|
@@ -931,6 +965,11 @@ module Files__sr
     out || ""
   end
   # キーワード引数を渡す呼び出し。ほかの種類のオブジェクトには、もとの形で呼ぶ
+  # 引数のある each の受け手。IO#each の区切りは扱わない
+  def self.not_io(o)
+    __sr_out_of_model("IO#each with an argument") if o.is_a?(IO)
+    o
+  end
   def self.gets_chomp(o, sep = :__sr_unset, limit = :__sr_unset)
     return o.__sr_gets(sep, limit) if o.is_a?(IO)
     plain(sep)

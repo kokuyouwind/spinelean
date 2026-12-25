@@ -129,6 +129,7 @@ check-multi: core-base-check
 check-multi: core-class-check
 check-multi: core-reopen-check
 check-multi: definition-check
+check-multi: directory-check
 check-multi: enum-block-value-check
 check-multi: error-fields-check
 check-multi: exc-cause-check
@@ -139,6 +140,7 @@ check-multi: fixed-code-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: io-buffer-check
 check-multi: keyword-box-check
 check-multi: last-match-check
 check-multi: method-table-check
@@ -417,6 +419,16 @@ fiber-check: $(LEAN_DEP)
 .PHONY: file-check
 file-check: $(LEAN_DEP)
 	$(CRUBY) harness/file_check.rb --seed 1 --count 120
+
+# ディレクトリの列挙と、Dir.glob・File.fnmatch の書き換えのランダムな差分テスト（docs/decisions/2026-12-25-directories.md）
+.PHONY: directory-check
+directory-check: $(LEAN_DEP)
+	$(CRUBY) harness/directory_check.rb --seed 1 --count 60
+
+# IO::Buffer の書き換えのランダムな差分テスト（docs/decisions/2026-12-25-io-buffer.md）
+.PHONY: io-buffer-check
+io-buffer-check: $(LEAN_DEP)
+	$(CRUBY) harness/io_buffer_check.rb --seed 1 --count 50
 
 # 同じプログラムの中でつながるソケットの書き換えのランダムな差分テスト（docs/decisions/2026-12-25-program-sockets.md）
 .PHONY: socket-check

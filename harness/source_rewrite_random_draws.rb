@@ -56,17 +56,21 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && n.slice.match?(/\bRandom\b/) }
       calls.each { |c| compare(c) if %i[== != eql? hash].include?(c.name) }
 
-      hide_classes({ NAME => "Random" })
+      # ディレクトリの並ぶ順（FilePass の Files__sr.mixed）だけに使うなら、Random の値はプログラムから見えない
+      @inside = @edits.keys.all? { |c| enclosing(c, Prism::ModuleNode)&.name == :Files__sr }
+      hide_classes({ NAME => "Random" }) unless @inside
       prepend_definitions { "#{definitions} $#{PREFIX}random_seeds = {}; $#{PREFIX}random_main = #{NAME}.new;" }
     end
 
     # 使うメソッドと、そこから呼ぶメソッドの定義
     def definitions
       lib = RandomDrawPass.library
-      queue = %i[initialize to_s inspect main] + RandomDrawPass.names_in(@root) + @helpers
+      queue = (@inside ? %i[initialize main] : %i[initialize to_s inspect main]) + RandomDrawPass.names_in(@root) + @helpers
       seen = {}
       while (m = queue.shift)
         next if seen[m]
+
+        next if @inside && %i[to_s inspect].include?(m)
 
         seen[m] = true
         lib.each_value { |defs| queue.concat(defs[m][1]) if defs.key?(m) }
@@ -180,10 +184,11 @@ module SourceRewrite
     # 意味論に Random というクラスの値はないので、`r.class` は対象外で止める
     def asked_class(n, hidden) = super(n, hidden.transform_values { "#{PREFIX}out_of_model(\"the class Random as a value\")" })
 
-    def generator?(n)
+    # seen: たどった変数（`a = b` と `b = a` の両方があると終わらない）
+    def generator?(n, seen = [])
       return n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Random && n.name == :new if n.is_a?(Prism::CallNode)
 
-      n.is_a?(Prism::LocalVariableReadNode) && @nodes.any? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == n.name && generator?(w.value) }
+      n.is_a?(Prism::LocalVariableReadNode) && !seen.include?(n.name) && @nodes.any? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == n.name && generator?(w.value, seen + [n.name]) }
     end
   end
 end

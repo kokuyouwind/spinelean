@@ -248,7 +248,7 @@ module SourceRewrite
       end
     end
 
-    # FilePass と ErrnoPass が足した定義の中か。値を文字列にする所（`Files__sr.string`）が、名前の変わったクラスを自分で断る
+    # FilePass・ErrnoPass・IoBufferPass が足した定義の中か。値を文字列にする所（`Files__sr.string`）が、名前の変わったクラスを自分で断る
     def guarded_text?(n)
       if n.is_a?(Prism::CallNode)
         # File のクラスメソッドが受け取るのはパスだけ。リテラルの `<<` は、クラスを文字列にしない
@@ -261,6 +261,9 @@ module SourceRewrite
       return false if d.nil?
 
       space = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
+      return true if space && (space.name == :BufferMemory__sr || (space.name == :Buffer && enclosing(space, Prism::ClassNode)&.name == :IO))
+      # RandomDrawPass の定義のうち、渡されたオブジェクトを文字列にしないもの
+      return true if space && %i[Random__sr Random__sr_v].include?(space.name) && !descendants(d).any? { |x| x.is_a?(Prism::CallNode) && x.name == :inspect || x.is_a?(Prism::EmbeddedStatementsNode) && x.slice == "\#{x}" }
       space ? (FilePass.library.key?(space.name) || SocketForms.library.key?(space.name)) && @nodes.any? { |m| m.is_a?(Prism::ModuleNode) && m.name == :Files__sr } : d.name == :"#{PREFIX}errno_text"
     end
 
@@ -413,8 +416,8 @@ module SourceRewrite
       end
       # Object の中の定数はトップレベルの定数
       raise GiveUp if [%i[Object], %i[Kernel], %i[BasicObject]].include?(home)
-      # `class Thread; class Mutex` は、組み込みの Thread::Mutex を開く。`Errno` は ErrnoPass が置いた、名前だけの定義のことがある
-      raise GiveUp if core_const?(home, path.last) && !(home == [:Errno] && @table[home].node.slice.include?("self.#{PREFIX}library"))
+      # `class Thread; class Mutex` は、組み込みの Thread::Mutex を開く。ほかの書き換えが置いた定義（placed?）ならよい
+      raise GiveUp if core_const?(home, path.last) && !placed?(home)
       e = add(home, path.last, :space, node)
       # 開き直しで違う superclass を書くと TypeError になる
       raise GiveUp if node.is_a?(Prism::ClassNode) && node.superclass && !e.node.equal?(node)
@@ -593,7 +596,7 @@ module SourceRewrite
 
       scopes = @scopes[n]
       # 組み込みのモジュールの中では、そのモジュールの定数（`module Math` の中の PI）が、外の同じ名前の定数より先に見つかる
-      raise GiveUp if n.is_a?(Prism::ConstantReadNode) && scopes.any? { core_const?(_1, n.name) }
+      raise GiveUp if n.is_a?(Prism::ConstantReadNode) && scopes.any? { core_const?(_1, n.name) && !placed?(_1) }
 
       new = reference_text(n, scopes)
       @edits[n] = -> { new } unless new == n.slice
@@ -631,6 +634,9 @@ module SourceRewrite
     end
 
     # path が組み込みのクラス・モジュールで、Object の定数でない name を（祖先からでも）持つか
+    # ErrnoPass の `Errno` と、IoBufferPass の `IO::Buffer` を入れる IO か。組み込みのものは残っていない
+    def placed?(path) = %i[Errno IO].include?(path.first) && @table[path.first(1)].node.slice.match?(/def (?:self\.)?#{PREFIX}library/)
+
     def core_const?(path, name)
       return false unless CORE_NAMES.include?(path.first) && builtin_const?(path) && (m = path.reduce(Object) { _1.const_get(_2) }).is_a?(Module)
 

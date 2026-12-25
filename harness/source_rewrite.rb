@@ -1548,6 +1548,7 @@ require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_io_buffer"
 require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
 require_relative "source_rewrite_keyword_calls"
@@ -1639,6 +1640,7 @@ module SourceRewrite
     ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
+    IoBufferPass,        # IO::Buffer（source_rewrite_io_buffer.rb。FilePass の前）
     FilePass,            # ファイル・パイプ・パスの計算（source_rewrite_files.rb）
     ErrnoPass,           # システムコールの例外 `Errno::ENOENT` などと SystemCallError（source_rewrite_errno.rb。FilePass の後）
     TimePass,            # 組み込みの Time では読めない使い方（strftime・時差のある Time など。source_rewrite_time.rb）
