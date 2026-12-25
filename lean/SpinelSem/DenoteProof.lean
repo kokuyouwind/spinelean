@@ -3485,12 +3485,12 @@ theorem gsubBangO_eventually {blk : List Value → St → Outcome Value} {BLK : 
   all_goals first | exact fun h => gsubRunO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
 
 /-- 受け手を書き換えてよい `scan` の繰り返し（`scanLiveO`）の `blockLoop_congr`。 -/
-theorem scanLiveO_congr {blk blk' : List Value → St → Outcome Value} {a : Nat} {re : Value}
+theorem scanLiveO_congr {blk blk' : List Value → St → Outcome Value} {a : Nat} {re : Value} {md : Bool}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
-    ∀ (n n' : Nat) (s : String) (ms : List ReCaps) (st : St), n ≤ n' → Conv (scanLiveO blk a re n s ms st) →
-      scanLiveO blk' a re n' s ms st = scanLiveO blk a re n s ms st
-  | 0, _, _, _, _, _, h => absurd rfl h
-  | n + 1, n', s, ms, st, hn, h => by
+    ∀ (n n' : Nat) (tr : Option (Option ReCaps × ReCaps)) (s : String) (ms : List ReCaps) (st : St), n ≤ n' → Conv (scanLiveO blk a re md n tr s ms st) →
+      scanLiveO blk' a re md n' tr s ms st = scanLiveO blk a re md n tr s ms st
+  | 0, _, _, _, _, _, _, h => absurd rfl h
+  | n + 1, n', tr, s, ms, st, hn, h => by
     obtain ⟨n', rfl⟩ : ∃ m, n' = m + 1 := ⟨n' - 1, by omega⟩
     cases ms with
     | nil => rfl
@@ -3500,22 +3500,22 @@ theorem scanLiveO_congr {blk blk' : List Value → St → Outcome Value} {a : Na
       revert hk
       split
       · split
-        · exact fun hk => scanLiveO_congr hb n n' _ _ _ (by omega) hk
+        · exact fun hk => scanLiveO_congr hb n n' _ _ _ _ (by omega) hk
         · split
-          · exact fun hk => scanLiveO_congr hb n n' _ _ _ (by omega) hk
+          · exact fun hk => scanLiveO_congr hb n n' _ _ _ _ (by omega) hk
           · exact fun _ => rfl
       · exact fun _ => rfl
 
 /-- `scanLiveO_congr` の「十分大きい fuel」版。 -/
 theorem scanLiveO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value} {a : Nat}
-    {re : Value} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
-    ∀ (n : Nat) (s : String) (ms : List ReCaps) (st : St), Conv (scanLiveO blk a re n s ms st) →
-      ∃ N, ∀ F G, N ≤ F → N ≤ G → scanLiveO (BLK G) a re F s ms st = scanLiveO blk a re n s ms st
-  | 0, _, _, _, h => absurd rfl h
-  | n + 1, s, [], st, _ => ⟨1, fun F G hF _ => by
+    {re : Value} {md : Bool} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ (n : Nat) (tr : Option (Option ReCaps × ReCaps)) (s : String) (ms : List ReCaps) (st : St), Conv (scanLiveO blk a re md n tr s ms st) →
+      ∃ N, ∀ F G, N ≤ F → N ≤ G → scanLiveO (BLK G) a re md F tr s ms st = scanLiveO blk a re md n tr s ms st
+  | 0, _, _, _, _, h => absurd rfl h
+  | n + 1, tr, s, [], st, _ => ⟨1, fun F G hF _ => by
       obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
       rfl⟩
-  | n + 1, s, caps :: ms, st, h => by
+  | n + 1, tr, s, caps :: ms, st, h => by
     simp only [scanLiveO] at h
     have hc : Conv (blk [mdVal re s caps] st) := (conv_bindO h).1
     obtain ⟨N1, hN1⟩ := hb _ st hc
@@ -3524,8 +3524,8 @@ theorem scanLiveO_eventually {blk : List Value → St → Outcome Value} {BLK : 
       obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
       simp only [scanLiveO, hN1 G (by omega), hbx, bindO]
     · simp only [hbx, bindO] at h
-      suffices key : ∃ N, ∀ F G, N ≤ F → N ≤ G → scanLiveO (BLK G) a re (F + 1) s (caps :: ms) st =
-          scanLiveO blk a re (n + 1) s (caps :: ms) st from by
+      suffices key : ∃ N, ∀ F G, N ≤ F → N ≤ G → scanLiveO (BLK G) a re md (F + 1) tr s (caps :: ms) st =
+          scanLiveO blk a re md (n + 1) tr s (caps :: ms) st from by
         obtain ⟨N2, hN2⟩ := key
         refine ⟨N2 + 1, fun F G hF hG => ?_⟩
         obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
@@ -3536,7 +3536,7 @@ theorem scanLiveO_eventually {blk : List Value → St → Outcome Value} {BLK : 
         simp only [hg] at h
         by_cases ht : t = s
         · simp only [ht, ite_true] at h
-          obtain ⟨N2, hN2⟩ := scanLiveO_eventually hb n _ _ _ h
+          obtain ⟨N2, hN2⟩ := scanLiveO_eventually hb n _ _ _ _ h
           exact ⟨N1 + N2, fun F G hF hG => by
             simp only [scanLiveO, hN1 G (by omega), hbx, bindO, hg, ht, ite_true, hN2 F G (by omega) (by omega)]⟩
         · simp only [ht, ite_false] at h
@@ -3544,7 +3544,7 @@ theorem scanLiveO_eventually {blk : List Value → St → Outcome Value} {BLK : 
           | none => exact ⟨N1, fun F G _ hG => by simp only [scanLiveO, hN1 G hG, hbx, bindO, hg, ht, ite_false, hr]⟩
           | some ms' =>
             simp only [hr] at h
-            obtain ⟨N2, hN2⟩ := scanLiveO_eventually hb n _ _ _ h
+            obtain ⟨N2, hN2⟩ := scanLiveO_eventually hb n _ _ _ _ h
             exact ⟨N1 + N2, fun F G hF hG => by
               simp only [scanLiveO, hN1 G (by omega), hbx, bindO, hg, ht, ite_false, hr, hN2 F G (by omega) (by omega)]⟩
 
@@ -3555,7 +3555,7 @@ theorem refScanO_congr {blk blk' : List Value → St → Outcome Value} {n n' a 
   revert h
   unfold refScanO
   split
-  · exact fun h => catchBrkO_congr (scanLiveO_congr (mdScanBlk_congr _ _ hb) n n' _ _ _ hn) (fun _ _ _ => rfl) h
+  · exact fun h => catchBrkO_congr (scanLiveO_congr (mdScanBlk_congr _ _ hb) n n' _ _ _ _ hn) (fun _ _ _ => rfl) h
   · exact fun _ => rfl
 
 theorem refScanO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value} {n a : Nat}
@@ -3567,7 +3567,7 @@ theorem refScanO_eventually {blk : List Value → St → Outcome Value} {BLK : N
   unfold refScanO
   split
   · refine fun h => catchBrkO_eventually (fun hc => ?_) h
-    obtain ⟨N, hN⟩ := scanLiveO_eventually (mdScanBlk_eventually _ _ hb) n _ _ _ hc
+    obtain ⟨N, hN⟩ := scanLiveO_eventually (mdScanBlk_eventually _ _ hb) n _ _ _ _ hc
     exact ⟨N, fun F hF => hN F F hF hF⟩
   · exact fun _ => Eventually.of fun _ => rfl
 

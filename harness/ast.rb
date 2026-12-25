@@ -1166,20 +1166,24 @@ module SpinelAst
     @safe_count += 1
     r = expr(node.receiver)
     a = call_args(node).first
-    recv, pat = [[r, "%rs#{i}"], [a, "%ra#{i}_0"]].map { |e, v| re_pure_arg?(e) ? e : { t: "var", name: v } }
-    b = block(node.block, discard: name == "scan")
+    # `scan` のブロックは受け手を書き換えられるので、`$~` は、終わった後に scan の値（受け手自身）から探し直す。
+    # パターンの変数は、ブロックが代入しうるので隠れた変数に移す
+    scan = name == "scan"
+    recv, pat = [[r, "%rs#{i}"], [a, "%ra#{i}_0"]].map.with_index do |(e, v), k|
+      re_pure_arg?(e) && !(scan && k == 1 && e[:t] == "var") ? e : { t: "var", name: v }
+    end
+    b = block(node.block, discard: scan)
     blk_name = RE_LAST_BLOCK[name]
     # 引数が2つ以上の `scan` のブロックは、組を1つずつ受け取る
-    blk_name = "%scan_blks" if name == "scan" && b[:params].size > 1
+    blk_name = "%scan_blks" if scan && b[:params].size > 1
     set = { t: "assign", name: "$~", value: { t: "var", name: "%bm" } }
-    md_args = name == "scan" ? [pat] : [pat, { t: "str", v: "" }]
+    md = { t: "assign", name: "%rm#{i}",
+           value: { t: "send", recv: scan ? { t: "var", name: "%rv#{i}" } : recv, name: "%#{name.delete("!")}_md", args: scan ? [pat] : [pat, { t: "str", v: "" }] } }
+    run = { t: "assign", name: "%rv#{i}",
+            value: { t: "send_block", recv:, name: blk_name, args: [pat], params: ["%bm"] + b[:params], locals: ["%bm"] + b[:locals],
+                     body: { t: "seq", first: set, second: b[:body] } } }
     steps = [[r, recv], [a, pat]].filter_map { |e, v| { t: "assign", name: v[:name], value: e } unless e.equal?(v) } +
-            [{ t: "assign", name: "%rm#{i}", value: { t: "send", recv:, name: "%#{name.delete("!")}_md", args: md_args } },
-             { t: "assign", name: "%rv#{i}",
-               value: { t: "send_block", recv:, name: blk_name, args: [pat], params: ["%bm"] + b[:params], locals: ["%bm"] + b[:locals],
-                        body: { t: "seq", first: set, second: b[:body] } } },
-             { t: "assign", name: "$~", value: { t: "var", name: "%rm#{i}" } },
-             { t: "var", name: "%rv#{i}" }]
+            (scan ? [run, md] : [md, run]) + [{ t: "assign", name: "$~", value: { t: "var", name: "%rm#{i}" } }, { t: "var", name: "%rv#{i}" }]
     steps.reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
   end
 

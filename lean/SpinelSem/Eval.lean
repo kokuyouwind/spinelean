@@ -17907,18 +17907,34 @@ def strRelockBlk (keep : Bool) (a : Nat) (s : String) (blk : List Value → St �
       | _ => (.ok v, st1))
   else blk ws st
 
+/-- `scan` が終わったときの中身 `s` から探す `$~` が、CRuby と同じになるか。`tr` は、最後に渡したところと、その前に渡したところ。
+CRuby は、最後に渡したところを探し始めた位置から、いまの中身で探し直す（`rb_str_scan`）。`harness/ast.rb` は、終わった後の中身を
+はじめから探して最後に当たったところ（`%scan_md`）を `$~` に入れるので、ブロックが書き換えたときは違いうる。 -/
+def scanEndOk (re : Value) (tr : Option (Option ReCaps × ReCaps)) (s : String) : Bool :=
+  match (reProgOf? re).bind (fun p => if p.okOn s.toList then reHits p true s.toList else none) with
+  | some hits =>
+    match tr with
+    | none => hits.isEmpty
+    | some (none, _) => decide (hits.head? = hits.getLast?)
+    | some (some c, _) => decide ((reHitsAfter re s c).map (·.head?) = some hits.getLast?)
+  | none => false
+
 /-- 書き換えできる String（番地 `a`）の正規表現の `scan` の繰り返し: 中身 `s` の残りの当たったところ `ms` を順に渡し、ブロックが中身を
-書き換えていたら（`strRelockBlk` が許したときだけ）、続きの位置から新しい中身で探し直す（CRuby の `rb_str_scan` は、毎回いまの中身を探す）。 -/
-def scanLiveO (blk : List Value → St → Outcome Value) (a : Nat) (re : Value) : Nat → String → List ReCaps → St → Outcome Value
-  | 0, _, _, st => (.error .outOfFuel, st)
-  | _ + 1, _, [], st => (.ok .nil, st)
-  | n + 1, s, caps :: ms, st =>
+書き換えていたら（`strRelockBlk` が許したときだけ）、続きの位置から新しい中身で探し直す（CRuby の `rb_str_scan` は、毎回いまの中身を探す）。
+`md`（`$~` を読むスコープ）なら、終わりに `scanEndOk` を確かめる。 -/
+def scanLiveO (blk : List Value → St → Outcome Value) (a : Nat) (re : Value) (md : Bool) :
+    Nat → Option (Option ReCaps × ReCaps) → String → List ReCaps → St → Outcome Value
+  | 0, _, _, _, st => (.error .outOfFuel, st)
+  | _ + 1, tr, s, [], st =>
+    if md && !scanEndOk re tr s then (.error (.outOfModel "$~ after String#scan with a block that modifies the String"), st)
+    else (.ok .nil, st)
+  | n + 1, tr, s, caps :: ms, st =>
     bindO (blk [mdVal re s caps] st) (fun _ st1 =>
       match strGetF st1.heap a with
       | some t =>
-        if t = s then scanLiveO blk a re n s ms st1
+        if t = s then scanLiveO blk a re md n (some (tr.map (·.2), caps)) s ms st1
         else match reHitsAfter re t caps with
-          | some ms' => scanLiveO blk a re n t ms' st1
+          | some ms' => scanLiveO blk a re md n (some (tr.map (·.2), caps)) t ms' st1
           | none => (.error (.outOfModel "String#scan with a regular expression that is not in the semantics"), st1)
       | none => (.error danglingError, st1))
 
@@ -17926,7 +17942,7 @@ def scanLiveO (blk : List Value → St → Outcome Value) (a : Nat) (re : Value)
 def refScanO (blk : List Value → St → Outcome Value) (bound : Nat) (md spread : Bool) (a : Nat) (s : String) (re : Value)
     (st : St) : Outcome Value :=
   match (reProgOf? re).bind (fun p => if p.okOn s.toList then reHits p true s.toList else none) with
-  | some ms => catchBrkO (scanLiveO (mdScanBlk md spread blk) a re bound s ms st) (fun _ st' => (.ok (.ref "String" a), st'))
+  | some ms => catchBrkO (scanLiveO (mdScanBlk md spread blk) a re md bound none s ms st) (fun _ st' => (.ok (.ref "String" a), st'))
   | none => (.error (.outOfModel "String#scan with a block and these arguments is not in the semantics"), st)
 
 /-- `gsub!`・`sub!` のブロックつきの呼び出し: 当たらなければ nil、当たれば置き換えた中身に書き換えて自分を返す
@@ -17998,10 +18014,9 @@ def strRefAddrs (vs : List Value) : List Nat :=
     | .ref "String" a => some a
     | _ => none
 
-/-- 正規表現の `scan` で、外側のメソッドが同じ String を読んでいないか（読んでいれば、書き換えは外側のメソッドにも見えなければならない）。
-`$~` を読むスコープの `scan`（`%scan_blk`）は、終わった後の `$~` を書き換える前の中身から決めているので、入れない。 -/
+/-- 正規表現の `scan` で、外側のメソッドが同じ String を読んでいないか（読んでいれば、書き換えは外側のメソッドにも見えなければならない）。 -/
 def scanKeeps (h : Heap) (a : Nat) (f : String) (vs : List Value) : Bool :=
-  f == "scan" && (vs.all (fun v => v.className == "Regexp")) && !strIsLocked h a
+  (f == "scan" || f == "%scan_blk" || f == "%scan_blks") && (vs.all (fun v => v.className == "Regexp")) && !strIsLocked h a
 
 /-- 書き換えできる String（番地 `a`、中身 `s`）の、中身を読みながらブロックを呼ぶメソッド。 -/
 def strMutBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (s : String) (f : String) (vs : List Value)

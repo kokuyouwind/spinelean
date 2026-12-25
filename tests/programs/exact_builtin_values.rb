@@ -87,3 +87,15 @@ class Bag
   end
 end
 p Bag.new.to_set(1) { |x| x + 1 }
+
+# 終わった後の $~ は、書き換えた後の中身から探し直したもの
+def last_scan
+  s = +"a1b2"
+  r = []
+  s.scan(/\d/) { |m| r << m; s[3] = "z" }
+  p r, $~[0], s
+  s = +"a1b2"
+  s.scan(/\d/) { s[1] = "9" }
+  p $~[0], $~.pre_match, s
+end
+last_scan
