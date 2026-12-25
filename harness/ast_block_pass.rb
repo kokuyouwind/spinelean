@@ -445,7 +445,7 @@ module SpinelAst
              [[nil, ds.size == 1 ? yield_size(ds[0]) : nil, ds[0]]]
            end
     ds = arms.map { _1[2] }.compact.select { |d| d.parameters&.block }
-    return nil if arms.none? { |_, n, _| n } && !(pe[:t] != "proc" && callable_values? && ds.any? && ds.all? { |d| one_value_block?(d) })
+    return nil if arms.none? { |_, n, _| n } && !(!proc_value?(node.block.expression) && callable_values? && ds.any? && ds.all? { |d| one_value_block?(d) })
 
     @pass_id = (@pass_id || 0) + 1
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
@@ -508,6 +508,24 @@ module SpinelAst
     out = { t: "if", cond: { t: "is_a", recv: k, class: "Hash" }, then: { t: "send", recv: k, name: "to_proc", args: [] }, else: k }
     procs = symbol_procs(k) or return out
     { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: procs, else: out }
+  end
+
+  # `&e` の e が、いつも Proc か（代入の前に読めば nil）。proc・lambda のリテラルと、ファイル全体で同じ名前にそれしか代入しない
+  # ローカル変数。引数や多重代入の名前と重なるものは、値がわからないので false
+  def proc_value?(e)
+    e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
+    return proc_literal?(e) unless e.is_a?(Prism::LocalVariableReadNode)
+
+    pass_symbols
+    writes = @pass_writes[e.name]
+    writes&.any? && writes.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && proc_literal?(w.value) }
+  end
+
+  def proc_literal?(e)
+    return true if e.is_a?(Prism::LambdaNode)
+
+    pass_symbols
+    e.is_a?(Prism::CallNode) && e.receiver.nil? && PROC_KERNEL.include?(e.name.to_s) && e.block.is_a?(Prism::BlockNode) && !@pass_own_proc
   end
 
   # Proc でない値を `&` で渡しうるか。Symbol も Hash も文面になければ、読み替えない
@@ -685,10 +703,14 @@ module SpinelAst
       names = []
       queue = [@pass_root]
       nodes = []
-      @pass_callable = @pass_made = false
+      @pass_callable = @pass_made = @pass_own_proc = false
+      @pass_writes = Hash.new { |h, k| h[k] = [] }
       while (n = queue.shift)
         nodes << n
         @pass_callable ||= [Prism::SymbolNode, Prism::InterpolatedSymbolNode, Prism::HashNode, Prism::KeywordHashNode].any? { n.is_a?(_1) } || (n.is_a?(Prism::CallNode) && %i[to_sym intern to_h].include?(n.name))
+        # ローカル変数に値を入れるノード（代入・多重代入・引数・`for` など）。どれも名前が name にある
+        @pass_writes[n.name] << n if n.class.name.match?(/::(?:LocalVariable\w*(?:Write|Target)|\w*Parameter|BlockLocalVariable)Node\z/) && n.respond_to?(:name)
+        @pass_own_proc ||= n.is_a?(Prism::DefNode) && PROC_KERNEL.include?(n.name.to_s)
         names << n.unescaped if (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && n.unescaped.match?(/\A[a-z_]\w*[?!]?\z/)
         queue.concat(n.compact_child_nodes)
       end

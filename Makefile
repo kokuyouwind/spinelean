@@ -1022,6 +1022,7 @@ reports-check:
 .PHONY: fuzz-smoke
 fuzz-smoke: $(LEAN_DEP)
 	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 1 --count 60
+	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 7 --count 60 --only 13
 
 # bin/spinelean（spinelean のコマンド）が動くことと、harness/targets.txt の全対象の Specs/<Module>.lean の生成部分
 # （全体の出力の定理）がいまの Ruby ファイルから作り直したものと一致することの確認（bin/spinelean specs）。
