@@ -100,7 +100,7 @@ theorem enum_first_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
   rw [table_succ]
   simp only [invokeO, invokeDefO, hf]
   simp [enumFirstM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumTakeE, enumPushE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, argErrE, enumOptU, enumTakeE, enumPushE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c ⟨[(selfKey, Value.obj C fs)], st.out, st.heap, st.frames⟩ =
       (.ok (xs.head?.getD .nil), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by

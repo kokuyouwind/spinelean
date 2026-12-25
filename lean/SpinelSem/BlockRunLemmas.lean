@@ -1,3 +1,4 @@
+import SpinelSem.ArgErrorLemmas
 import SpinelSem.DenoteProof
 
 /-!
@@ -144,10 +145,19 @@ theorem isOut_timesHugeE (mode : IntMode) (c : String) (len cap : Nat) (n : Int)
   · rfl
   · split <;> rfl
 
+theorem isOut_argErr?_getD (c f : String) (vs : List Value) (d : Error) (hd : isOut d = false) :
+    isOut ((argErr? c f vs).getD d) = false := by
+  rcases argErr?_getD c f vs d with ⟨_, _, h⟩ | h <;> rw [h]
+  · rfl
+  · exact hd
+
+theorem isOut_argMiss (c f : String) (vs : List Value) (why : String) : isOut (argMiss c f vs why) = false :=
+  isOut_argErr?_getD c f vs _ rfl
+
 theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) (mode : IntMode) : NoOut (strBinOp op a w mode) := by
   unfold strBinOp
   intro e h
-  (repeat' split at h) <;> first | (cases h; exact isOut_timesHugeE _ _ _ _ _) | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
+  (repeat' split at h) <;> first | (cases h; exact isOut_timesHugeE _ _ _ _ _) | (cases h; exact isOut_argMiss _ _ _ _) | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
 
 theorem isOut_coerceErr (w : Value) (cls : String) : isOut (coerceErr w cls) = false := by
   unfold coerceErr; split <;> rfl
@@ -225,7 +235,8 @@ theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (eva
           · cases h
     · split at h
       · exact strBinOp_noOut _ _ _ _ e h
-      all_goals (repeat' split at h) <;> first | (cases h; rfl) | (cases h; exact isOut_coerceErr _ _) | simp_all [isOut]
+      all_goals (repeat' split at h) <;> first | (cases h; rfl) | (cases h; exact isOut_coerceErr _ _) | (cases h; exact isOut_argMiss _ _ _ _) |
+        (cases h; exact isOut_argErr?_getD _ _ _ _ rfl) | simp_all [isOut]
 
 theorem evalLit_noOut (mode : IntMode) (n : Int) : NoOut (evalLit mode n) := by
   cases mode <;> intro e h <;> cases h

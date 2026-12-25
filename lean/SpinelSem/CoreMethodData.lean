@@ -110,6 +110,31 @@ def coreClassPublic : String → Option (List String)
      "overlap?", "partition", "reduce", "reject", "reverse_each", "select", "size", "slice_after", "slice_before",
      "slice_when", "sort", "sort_by", "step", "sum", "take", "take_while", "tally", "to_a", "to_h", "to_set",
      "uniq", "zip"]
+  | "Rational" => some
+    ["*", "**", "+", "+@", "-", "-@", "/", "<", "<=", ">", ">=", "abs", "abs2", "angle", "arg", "between?",
+     "ceil", "clamp", "coerce", "conj", "conjugate", "denominator", "div", "divmod", "fdiv", "finite?", "floor",
+     "i", "imag", "imaginary", "infinite?", "integer?", "magnitude", "modulo", "negative?", "nonzero?",
+     "numerator", "phase", "polar", "positive?", "quo", "rationalize", "real", "real?", "rect", "rectangular",
+     "remainder", "round", "singleton_method_added", "step", "to_c", "to_f", "to_i", "to_int", "to_r", "truncate",
+     "zero?"]
+  | "Complex" => some
+    ["*", "**", "+", "+@", "-", "-@", "/", "abs", "abs2", "angle", "arg", "coerce", "conj", "conjugate",
+     "denominator", "fdiv", "finite?", "imag", "imaginary", "infinite?", "integer?", "magnitude", "nonzero?",
+     "numerator", "phase", "polar", "quo", "rationalize", "real", "real?", "rect", "rectangular",
+     "singleton_method_added", "to_c", "to_f", "to_i", "to_int", "to_r", "zero?"]
+  | "Set" => some
+    ["&", "+", "-", "<", "<<", "<=", ">", ">=", "^", "add", "add?", "all?", "any?", "chain", "chunk",
+     "chunk_while", "classify", "clear", "collect", "collect!", "collect_concat", "compact",
+     "compare_by_identity", "compare_by_identity?", "count", "cycle", "delete", "delete?", "delete_if", "detect",
+     "difference", "disjoint?", "divide", "drop", "drop_while", "each", "each_cons", "each_entry", "each_slice",
+     "each_with_index", "each_with_object", "empty?", "entries", "filter", "filter!", "filter_map", "find",
+     "find_all", "find_index", "first", "flat_map", "flatten", "flatten!", "grep", "grep_v", "group_by",
+     "include?", "inject", "intersect?", "intersection", "join", "keep_if", "lazy", "length", "map", "map!",
+     "max", "max_by", "member?", "merge", "min", "min_by", "minmax", "minmax_by", "none?", "one?", "partition",
+     "proper_subset?", "proper_superset?", "reduce", "reject", "reject!", "replace", "reset", "reverse_each",
+     "select", "select!", "size", "slice_after", "slice_before", "slice_when", "sort", "sort_by", "subset?",
+     "subtract", "sum", "superset?", "take", "take_while", "tally", "to_a", "to_h", "to_set", "union", "uniq",
+     "zip", "|"]
   | _ => none
 
 end SpinelSem

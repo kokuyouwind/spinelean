@@ -158,7 +158,7 @@ theorem hashKeyIn_of_prefix {Z : List (Value × Value)} {ks : List Value} (hkey 
 
 /-- 引数の Hash に足す `tally(h)` の本体（`tallyBodyE` の、引数があるときの枝）。 -/
 def tallyIntoE : Expr :=
-  .ite (.notOp (.isA (.var cmpA) "Hash")) (outOfModelE "Enumerable#tally with an argument that is not a Hash")
+  .ite (.notOp (.isA (.var cmpA) "Hash")) (argErrE "Set" "tally" [.var cmpA] "Enumerable#tally with an argument that is not a Hash")
     (.seq (enumEachE (.seq (.assign enumW (.send (.var cmpA) "fetch" [.var enumX, .int 0]))
         (.ite (.isA (.var enumW) "Integer") (.send (.var cmpA) "[]=" [.var enumX, .binop .add (.var enumW) (.int 1)])
           (outOfModelE "Enumerable#tally with a Hash whose value is not an Integer"))))
@@ -238,7 +238,7 @@ theorem arr_tally_eql_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrTally, invokeBuiltinO, invokeDefO, Methods.find?]
   simp [tallyBodyE_eq, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, tallyIntoE, outOfModelE, enumOptU, tallyItemE_hasProcRet]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, tallyIntoE, outOfModelE, argErrE, enumOptU, tallyItemE_hasProcRet]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms k) B c { env := [(selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } =
       (.ok (.ref "Hash" st.heap.length), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.hash (tallyEql xs) .nil 0] := by

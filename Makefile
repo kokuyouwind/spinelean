@@ -39,6 +39,7 @@ local-ci:
 	@$(CRUBY) harness/local_ci.rb
 
 .PHONY: check-diff
+check-diff: arg-error-check
 check-diff: argv-check
 check-diff: arith-seq-check
 check-diff: array-block-check
@@ -106,6 +107,7 @@ check-diff: value-key-check
 check-diff: value-ops-check
 check-diff: warm-check
 .PHONY: check-static
+check-static: arg-error-tables
 check-static: ast-threads-check
 check-static: layout-check
 check-static: local-ci-check
@@ -212,6 +214,17 @@ proofs: $(LEAN_DEP)
 .PHONY: tables-check
 tables-check: $(LEAN_DEP)
 	$(CRUBY) harness/tables_check.rb
+
+# 引数の数や型が合わないときの例外の表（lean/SpinelSem/ArgErrorData.lean）が固定した CRuby から作り直したものと同じか
+# （docs/decisions/2026-12-25-argument-errors.md）
+.PHONY: arg-error-tables
+arg-error-tables:
+	$(CRUBY) harness/arg_error_tables.rb
+
+# 引数の数や型が合わない呼び出しのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-25-argument-errors.md）
+.PHONY: arg-error-check
+arg-error-check: $(LEAN_DEP)
+	$(CRUBY) harness/arg_error_check.rb --seed 1 --count 60
 
 # Unicode の大文字・小文字と inspect の表（lean/SpinelSem/UnicodeData.lean）が固定した CRuby から作り直したものと同じか
 # （docs/decisions/2026-12-18-utf8-case-inspect.md）

@@ -12,6 +12,7 @@ tests/programs/account_compare.rb AccountCompare
 tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
+tests/programs/argument_errors.rb ArgumentErrors
 tests/programs/argv_command.rb ArgvCommand argv
 tests/programs/argv_shout.rb ArgvShout argv
 tests/programs/argv_total.rb ArgvTotal argv
@@ -366,6 +367,7 @@ tests/programs/ring_bell.rb RingBell
 tests/programs/run_ranges.rb RunRanges
 tests/programs/safe_nav.rb SafeNav
 tests/programs/sale_price.rb SalePrice
+tests/programs/scan_changes_receiver.rb ScanChangesReceiver
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak

@@ -3239,6 +3239,19 @@ theorem strLockBlk_congr {f : String} {a : Nat} {s : String} {ps : List Nat} : W
 theorem strLockBlk_eventually {f : String} {a : Nat} {s : String} {ps : List Nat} : WrapEv (strLockBlk f a s ps) :=
   fun _ _ hb ws s h => bindO_eventually (fun hc => hb ws s hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
 
+theorem strRelockBlk_congr {keep : Bool} {a : Nat} {s : String} : WrapCongr (strRelockBlk keep a s) := by
+  intro _ _ hb ws st h
+  revert h; unfold strRelockBlk
+  split
+  · exact fun h => bindO_congr (fun hc => hb ws st hc) (fun _ _ _ _ => rfl) h
+  · exact fun h => hb _ _ h
+theorem strRelockBlk_eventually {keep : Bool} {a : Nat} {s : String} : WrapEv (strRelockBlk keep a s) := by
+  intro _ _ hb ws st h
+  revert h; unfold strRelockBlk
+  split
+  · exact fun h => bindO_eventually (fun hc => hb ws st hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+  · exact fun h => hb _ _ h
+
 theorem mdWholeBlk_congr : WrapCongr mdWholeBlk := by
   intro _ _ hb ws s h
   revert h; unfold mdWholeBlk
@@ -3445,6 +3458,93 @@ theorem gsubBangO_eventually {blk : List Value → St → Outcome Value} {BLK : 
   repeat' split
   all_goals first | exact fun h => gsubRunO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
 
+/-- 受け手を書き換えてよい `scan` の繰り返し（`scanLiveO`）の `blockLoop_congr`。 -/
+theorem scanLiveO_congr {blk blk' : List Value → St → Outcome Value} {a : Nat} {re : Value}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
+    ∀ (n n' : Nat) (s : String) (ms : List ReCaps) (st : St), n ≤ n' → Conv (scanLiveO blk a re n s ms st) →
+      scanLiveO blk' a re n' s ms st = scanLiveO blk a re n s ms st
+  | 0, _, _, _, _, _, h => absurd rfl h
+  | n + 1, n', s, ms, st, hn, h => by
+    obtain ⟨n', rfl⟩ : ∃ m, n' = m + 1 := ⟨n' - 1, by omega⟩
+    cases ms with
+    | nil => rfl
+    | cons caps ms =>
+      simp only [scanLiveO] at h ⊢
+      refine bindO_congr (fun hc => hb _ _ hc) (fun _ st1 _ hk => ?_) h
+      revert hk
+      split
+      · split
+        · exact fun hk => scanLiveO_congr hb n n' _ _ _ (by omega) hk
+        · split
+          · exact fun hk => scanLiveO_congr hb n n' _ _ _ (by omega) hk
+          · exact fun _ => rfl
+      · exact fun _ => rfl
+
+/-- `scanLiveO_congr` の「十分大きい fuel」版。 -/
+theorem scanLiveO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value} {a : Nat}
+    {re : Value} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    ∀ (n : Nat) (s : String) (ms : List ReCaps) (st : St), Conv (scanLiveO blk a re n s ms st) →
+      ∃ N, ∀ F G, N ≤ F → N ≤ G → scanLiveO (BLK G) a re F s ms st = scanLiveO blk a re n s ms st
+  | 0, _, _, _, h => absurd rfl h
+  | n + 1, s, [], st, _ => ⟨1, fun F G hF _ => by
+      obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+      rfl⟩
+  | n + 1, s, caps :: ms, st, h => by
+    simp only [scanLiveO] at h
+    have hc : Conv (blk [mdVal re s caps] st) := (conv_bindO h).1
+    obtain ⟨N1, hN1⟩ := hb _ st hc
+    rcases hbx : blk [mdVal re s caps] st with ⟨e | v, st1⟩
+    · refine ⟨N1 + 1, fun F G hF hG => ?_⟩
+      obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+      simp only [scanLiveO, hN1 G (by omega), hbx, bindO]
+    · simp only [hbx, bindO] at h
+      suffices key : ∃ N, ∀ F G, N ≤ F → N ≤ G → scanLiveO (BLK G) a re (F + 1) s (caps :: ms) st =
+          scanLiveO blk a re (n + 1) s (caps :: ms) st from by
+        obtain ⟨N2, hN2⟩ := key
+        refine ⟨N2 + 1, fun F G hF hG => ?_⟩
+        obtain ⟨F, rfl⟩ : ∃ m, F = m + 1 := ⟨F - 1, by omega⟩
+        exact hN2 F G (by omega) (by omega)
+      cases hg : strGetF st1.heap a with
+      | none => exact ⟨N1, fun F G _ hG => by simp only [scanLiveO, hN1 G hG, hbx, bindO, hg]⟩
+      | some t =>
+        simp only [hg] at h
+        by_cases ht : t = s
+        · simp only [ht, ite_true] at h
+          obtain ⟨N2, hN2⟩ := scanLiveO_eventually hb n _ _ _ h
+          exact ⟨N1 + N2, fun F G hF hG => by
+            simp only [scanLiveO, hN1 G (by omega), hbx, bindO, hg, ht, ite_true, hN2 F G (by omega) (by omega)]⟩
+        · simp only [ht, ite_false] at h
+          cases hr : reHitsAfter re t caps with
+          | none => exact ⟨N1, fun F G _ hG => by simp only [scanLiveO, hN1 G hG, hbx, bindO, hg, ht, ite_false, hr]⟩
+          | some ms' =>
+            simp only [hr] at h
+            obtain ⟨N2, hN2⟩ := scanLiveO_eventually hb n _ _ _ h
+            exact ⟨N1 + N2, fun F G hF hG => by
+              simp only [scanLiveO, hN1 G (by omega), hbx, bindO, hg, ht, ite_false, hr, hN2 F G (by omega) (by omega)]⟩
+
+theorem refScanO_congr {blk blk' : List Value → St → Outcome Value} {n n' a : Nat} {md spread : Bool} {s : String} {re : Value}
+    {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (refScanO blk n md spread a s re st)) :
+    refScanO blk' n' md spread a s re st = refScanO blk n md spread a s re st := by
+  revert h
+  unfold refScanO
+  split
+  · exact fun h => catchBrkO_congr (scanLiveO_congr (mdScanBlk_congr _ _ hb) n n' _ _ _ hn) (fun _ _ _ => rfl) h
+  · exact fun _ => rfl
+
+theorem refScanO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value} {n a : Nat}
+    {md spread : Bool} {s : String} {re : Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (refScanO blk n md spread a s re st)) :
+    Eventually (fun F => refScanO (BLK F) F md spread a s re st = refScanO blk n md spread a s re st) := by
+  revert h
+  unfold refScanO
+  split
+  · refine fun h => catchBrkO_eventually (fun hc => ?_) h
+    obtain ⟨N, hN⟩ := scanLiveO_eventually (mdScanBlk_eventually _ _ hb) n _ _ _ hc
+    exact ⟨N, fun F hF => hN F F hF hF⟩
+  · exact fun _ => Eventually.of fun _ => rfl
+
 theorem strMutRunO_congr {blk blk' : List Value → St → Outcome Value} {n n' a : Nat} {s f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (strMutRunO blk n a s f vs st)) : strMutRunO blk' n' a s f vs st = strMutRunO blk n a s f vs st := by
@@ -3459,7 +3559,7 @@ theorem strMutRunO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
          · exact fun h => gsubBangO_congr (fun _ _ hc => bindO_congr (fun h' => hb _ _ h') (fun _ _ _ _ => rfl) hc) hn h
          · exact fun _ => rfl
        · exact fun _ => rfl)
-    | exact fun h => reScanBlkO_congr hb hn h
+    | exact fun h => refScanO_congr hb hn h
     | exact fun h => strItemsO_congr hb hn h
     | exact fun h => strValBlockO_congr hb hn h
     | exact fun _ => rfl
@@ -3482,7 +3582,7 @@ theorem strMutRunO_eventually {blk : List Value → St → Outcome Value} {BLK :
                (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
          · exact fun _ => Eventually.of fun _ => rfl
        · exact fun _ => Eventually.of fun _ => rfl)
-    | exact fun h => reScanBlkO_eventually hb h
+    | exact fun h => refScanO_eventually hb h
     | exact fun h => strItemsO_eventually hb h
     | exact fun h => strValBlockO_eventually hb h
     | exact fun _ => Eventually.of fun _ => rfl
@@ -3500,7 +3600,7 @@ theorem strMutBlkO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
         exact strMutRunO_congr hb hn h
       · simp only [h2, h3, ite_false, Bool.false_eq_true]
   · simp only [h1, ite_false, Bool.false_eq_true] at h ⊢
-    exact strLockO_congr (fun _ hc => strMutRunO_congr (strLockBlk_congr _ _ hb) hn hc) h
+    exact strLockO_congr (fun _ hc => strMutRunO_congr (strLockBlk_congr _ _ (strRelockBlk_congr _ _ hb)) hn hc) h
 
 theorem strMutBlkO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n a : Nat} {s f : String} {vs : List Value} {st : St}
@@ -3517,7 +3617,7 @@ theorem strMutBlkO_eventually {blk : List Value → St → Outcome Value} {BLK :
         exact strMutRunO_eventually hb h
       · simp only [h2, h3, ite_false, Bool.false_eq_true]; exact Eventually.of fun _ => trivial
   · simp only [h1, ite_false, Bool.false_eq_true] at h ⊢
-    exact strLockO_eventually (fun _ hc => strMutRunO_eventually (strLockBlk_eventually _ _ hb) hc) h
+    exact strLockO_eventually (fun _ hc => strMutRunO_eventually (strLockBlk_eventually _ _ (strRelockBlk_eventually _ _ hb)) hc) h
 
 theorem strBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n' a : Nat} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
