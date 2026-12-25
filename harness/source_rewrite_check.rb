@@ -152,6 +152,9 @@ def outside?(a, b)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
   return true if b[2].include?("can't iterate from Time::v")
 
+  # 自分を含む配列の `puts`。書き換えが足す flatten は、意味論では対象外で止まる
+  return true if b[1] != 0 && b[2].start_with?("tried to flatten recursive array") && a[0].start_with?(b[0])
+
   la, lb = a[0].lines, b[0].lines
   i = lb.each_index.find { |k| lb[k] != la[k] }
   !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x/)
