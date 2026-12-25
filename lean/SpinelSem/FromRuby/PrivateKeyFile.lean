@@ -289,7 +289,7 @@ def File.«self.__sr_write» : MethodDef where
 def File.«self.stat» : MethodDef where
   name := "stat"
   params := ["path"]
-  body := (.call "Files__sr.stat" [(.var "path"), (.str "rb_file_s_stat")])
+  body := (.call "Files__sr.stat" [(.call "Files__sr.text" [(.var "path")]), (.str "rb_file_s_stat")])
 
 /-- `class File` の `def self.join(*xs)` -/
 def File.«self.join» : MethodDef where
@@ -363,14 +363,14 @@ def Dir.«__sr_library» : MethodDef where
 def Dir.«initialize» : MethodDef where
   name := "initialize"
   params := ["path", "enc"]
-  body := (.seq (.ivarSet "@path" (.call "Files__sr.text" [(.var "path")])) (.seq (.ivarSet "@binary" (.call "Files__sr.binary?" [(.var "enc")])) (.seq (.ivarSet "@key" (.call "Files__sr.dir_key" [(.var "path"), (.str "dir_initialize")])) (.seq (.ivarSet "@names" .nil) (.seq (.ivarSet "@at" (.int 0)) (.ivarSet "@closed" (.bool false)))))))
+  body := (.seq (.ivarSet "@path" (.call "Files__sr.text" [(.var "path")])) (.seq (.ivarSet "@binary" (.call "Files__sr.binary?" [(.var "enc")])) (.seq (.ivarSet "@key" (.call "Files__sr.dir_key" [(.var "path"), (.str "dir_initialize")])) (.seq (.ivarSet "@made" (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]" [(.ivar "@key")])) (.seq (.ivarSet "@names" .nil) (.seq (.ivarSet "@at" (.int 0)) (.ivarSet "@closed" (.bool false))))))))
   defaults := [.nil]
 
 /-- `class Dir` の `def self.mktmpdir(prefix = nil, parent = nil)` -/
 def Dir.«self.mktmpdir» : MethodDef where
   name := "mktmpdir"
   params := ["prefix", "parent"]
-  body := (.seq (.ite (.isA (.var "parent") "NilClass") .nil (.send .nil "%oom:Dir.mktmpdir in a given directory" [])) (.seq (.ite (.orOp (.isA (.var "prefix") "NilClass") (.isA (.var "prefix") "String")) .nil (.send .nil "%oom:Dir.mktmpdir with a prefix of this kind" [])) (.seq (.send (.const "$__sr_dirs") "[]=" [(.int 0), (.binop .add (.send (.const "$__sr_dirs") "[]" [(.int 0)]) (.int 1))]) (.seq (.assign "path" (.interp [(.str "/󰀀tmp/d"), (.send (.const "$__sr_dirs") "[]" [(.int 0)])])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "path"), (.sym "dir")]) (.seq (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]=" [(.var "path"), (.bool true)]) (.seq (.send (.send (.const "$__sr_dir_meta") "[]" [(.int 0)]) "[]=" [(.var "path"), (.call "Files__sr.__sr_meta_temp" [])]) (.seq (.ite .blockGiven .nil (.ret (.var "path"))) (.ensure (.yield [(.var "path")]) (.call "Files__sr.remove_tree" [(.var "path")]))))))))))
+  body := (.seq (.ite (.isA (.var "parent") "NilClass") .nil (.send .nil "%oom:Dir.mktmpdir in a given directory" [])) (.seq (.ite (.orOp (.isA (.var "prefix") "NilClass") (.isA (.var "prefix") "String")) .nil (.send .nil "%oom:Dir.mktmpdir with a prefix of this kind" [])) (.seq (.send (.const "$__sr_dirs") "[]=" [(.int 0), (.binop .add (.send (.const "$__sr_dirs") "[]" [(.int 0)]) (.int 1))]) (.seq (.assign "path" (.interp [(.str "/󰀀tmp/d"), (.send (.const "$__sr_dirs") "[]" [(.int 0)])])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "path"), (.sym "dir")]) (.seq (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]=" [(.var "path"), (.int 1)]) (.seq (.send (.send (.const "$__sr_dir_meta") "[]" [(.int 0)]) "[]=" [(.var "path"), (.call "Files__sr.__sr_meta_temp" [])]) (.seq (.ite .blockGiven .nil (.ret (.var "path"))) (.ensure (.yield [(.var "path")]) (.call "Files__sr.remove_tree" [(.var "path")]))))))))))
   defaults := [.nil, .nil]
 
 /-- `class Dir` -/
@@ -503,7 +503,7 @@ def Files__sr.«self.binary?» : MethodDef where
 def Files__sr.«self.open» : MethodDef where
   name := "open"
   params := ["x", "m", "enc", "perm"]
-  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.assign "fresh" (.andOp (.andOp (.isA (.var "m") "String") (.send (.var "m") "start_with?" [(.str "w")])) (.opCall .eq (.send (.send (.send (.var "m") "split" [(.str ":"), (.int 2)]) "[]" [(.int 0)]) "count" [(.str "x")]) (.int 1)))) (.seq (.ite (.var "fresh") (.assign "m" (.send (.var "m") "sub" [(.str "x"), (.str "")])) .nil) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.andOp (.opCall .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create")) (.notOp (.var "fresh")))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.andOp (.var "fresh") (.var "d")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.andOp (.opCall .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]) (.send (.var "d") "__sr_meta_made" [(.ite (.isA (.var "perm") "NilClass") (.int 438) (.call "Files__sr.perm" [(.var "perm")]))])))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))))))))))))))
+  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.assign "fresh" (.andOp (.andOp (.isA (.var "m") "String") (.send (.var "m") "start_with?" [(.str "w")])) (.opCall .eq (.send (.send (.send (.var "m") "split" [(.str ":"), (.int 2)]) "[]" [(.int 0)]) "count" [(.str "x")]) (.int 1)))) (.seq (.ite (.var "fresh") (.assign "m" (.send (.var "m") "sub" [(.str "x"), (.str "")])) .nil) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.ite (.isA (.var "perm") "NilClass") .nil (.assign "perm" (.call "Files__sr.perm" [(.var "perm")]))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.andOp (.opCall .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create")) (.notOp (.var "fresh")))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.andOp (.var "fresh") (.var "d")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.andOp (.opCall .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]) (.send (.var "d") "__sr_meta_made" [(.ite (.isA (.var "perm") "NilClass") (.int 438) (.var "perm"))])))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)]))))))))))))))))
   defaults := [.nil]
 
 /-- `module Files__sr` の `def self.remove_tree(k)` -/
@@ -1216,7 +1216,7 @@ theorem File.«self.__sr_write_eq» (call : Callee) : denote call PrivateKeyFile
 
 /-- `class File` の `def self.stat(path)` を翻訳した Lean のコード。 -/
 def File.«self.stat» (call : Callee) : RubyM Value := do
-  call "Files__sr.stat" [← var "path", ← strLit "rb_file_s_stat"]
+  call "Files__sr.stat" [← call "Files__sr.text" [← var "path"], ← strLit "rb_file_s_stat"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem File.«self.stat_eq» (call : Callee) : denote call PrivateKeyFile.File.«self.stat».body = File.«self.stat» call := by
@@ -1336,6 +1336,7 @@ def Dir.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@path" (← call "Files__sr.text" [← var "path"])
   let _ ← ivarSet "@binary" (← call "Files__sr.binary?" [← var "enc"])
   let _ ← ivarSet "@key" (← call "Files__sr.dir_key" [← var "path", ← strLit "dir_initialize"])
+  let _ ← ivarSet "@made" (← dispatch call (← dispatch call (← constM "$__sr_new_dirs") "[]" [← lit 0]) "[]" [← ivar "@key"])
   let _ ← ivarSet "@names" .nil
   let _ ← ivarSet "@at" (← lit 0)
   ivarSet "@closed" (.bool false)
@@ -1359,7 +1360,7 @@ def Dir.«self.mktmpdir» (call : Callee) : RubyM Value := do
   let _ ← dispatch call (← constM "$__sr_dirs") "[]=" [← lit 0, ← binop .add (← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]) (← lit 1)]
   let _ ← assign "path" (← interp [← strLit "/󰀀tmp/d", ← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]])
   let _ ← dispatch call (← dispatch call (← constM "$__sr_files") "[]" [← lit 0]) "[]=" [← var "path", ← symLit "dir"]
-  let _ ← dispatch call (← dispatch call (← constM "$__sr_new_dirs") "[]" [← lit 0]) "[]=" [← var "path", (.bool true)]
+  let _ ← dispatch call (← dispatch call (← constM "$__sr_new_dirs") "[]" [← lit 0]) "[]=" [← var "path", ← lit 1]
   let _ ← dispatch call (← dispatch call (← constM "$__sr_dir_meta") "[]" [← lit 0]) "[]=" [← var "path", ← call "Files__sr.__sr_meta_temp" []]
   let _ ← if (← blockGivenM).truthy then (do
       pure .nil
@@ -1800,6 +1801,11 @@ def Files__sr.«self.open» (call : Callee) : RubyM Value := do
     )
   let _ ← masgnM [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [← call "Files__sr.mode" [← var "m"]]
   let _ ← assign "bin" (← orM (do call "Files__sr.binary?" [← orM (do var "enc") (do var "enc2")]) (do andM (do andM (do var "bin") (do isAM "NilClass" (← var "enc"))) (do isAM "NilClass" (← var "enc2"))))
+  let _ ← if (← isAM "NilClass" (← var "perm")).truthy then (do
+      pure .nil
+    ) else (do
+      assign "perm" (← call "Files__sr.perm" [← var "perm"])
+    )
   let _ ← assign "d" (← call "Files__sr.state_of" [← var "k"])
   let _ ← assign "first" (← andM (do andM (do andM (do binopM call .eq (← var "d") (← symLit "unknown")) (do var "trunc")) (do var "create")) (do notM (← var "fresh")))
   let _ ← assign "d" (← (if (← var "first").truthy then (do pure .nil) else (do call "Files__sr.at" [← var "x"])))
@@ -1838,7 +1844,7 @@ def Files__sr.«self.open» (call : Callee) : RubyM Value := do
         )
       let _ ← assign "d" (← newObj call "FileData__sr" [])
       let _ ← dispatch call (← dispatch call (← constM "$__sr_files") "[]" [← lit 0]) "[]=" [← var "k", ← var "d"]
-      dispatch call (← var "d") "__sr_meta_made" [← (if (← isAM "NilClass" (← var "perm")).truthy then (do lit 438) else (do call "Files__sr.perm" [← var "perm"]))]
+      dispatch call (← var "d") "__sr_meta_made" [← (if (← isAM "NilClass" (← var "perm")).truthy then (do lit 438) else (do var "perm"))]
     ) else (do
       if (← var "trunc").truthy then
         let _ ← if (← dispatch call (← var "d") "writer" []).truthy then (do
