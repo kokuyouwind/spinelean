@@ -33,6 +33,13 @@ module SourceRewrite
     CONVERTING = %i[flatten flatten! flat_map collect_concat join sum transpose zip product to_h + - & | concat replace combination pack assoc rassoc to_set
                     <=> == != === eql? sort sort! max min minmax dig * % format].freeze
 
+    # ブロックの値を、受け手の中に入れるもの
+    FILLING = %i[map! collect! fill merge! update transform_values! transform_keys!].freeze
+
+    # 引数を、受け手の中に入れうる組み込みのメソッド。SET_FILLING は、受け手が Set か Queue のときだけ
+    GROWING = %i[<< push append unshift prepend insert concat replace fill store []= merge! update default= instance_variable_set].freeze
+    SET_FILLING = %i[add add? merge enq].freeze
+
     # 数の受け手が、引数に coerce を尋ねる演算子
     COERCING = %i[+ - * / % ** < <= > >= <=> & | ^ div modulo divmod fdiv remainder quo pow].freeze
 
@@ -50,6 +57,7 @@ module SourceRewrite
       @asks = asks
       @names = Hash.new(0)
       @defs = nodes.grep(Prism::DefNode).group_by(&:name)
+      @sets = nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && %i[Set Queue].include?(n.name) || n.is_a?(Prism::CallNode) && n.name == :to_set }
       @readers = nodes.grep(Prism::CallNode).select { %i[attr_reader attr_accessor attr_writer].include?(_1.name) }
                       .flat_map { |c| c.arguments&.arguments || [] }.filter_map { _1.unescaped.to_sym if _1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode) }.uniq
       settle
@@ -64,11 +72,28 @@ module SourceRewrite
       end
     end
 
-    # 暗黙の変換を問い合わせられるところに来うる、最初の式（なければ nil）
+    # 暗黙の変換を問い合わせられるところに来うる式
     def converted
       @memo = {}.compare_by_identity
-      @nodes.find { |n| (b = bits(n)) != 0 && !safe?(n, b) } || splitting_block
+      @nodes.select { |n| (b = bits(n)) != 0 && !safe?(n, b) }
     end
+
+
+    # 配列に変えられるかを要素に問い合わせるブロック（`|a, b|` など）で、method_missing を持つものが来うるもの
+    def splitting_blocks
+      @nodes.grep(Prism::BlockNode).select do |n|
+        ps = n.parameters
+        next false unless ps.is_a?(Prism::BlockParametersNode) ? splits?(ps.parameters) : ps.is_a?(Prism::NumberedParametersNode) && ps.maximum > 1
+
+        call = @parent[n]
+        next false if call.is_a?(Prism::CallNode) && PAIRING.include?(call.name) && !@defs[call.name]
+
+        @names[:yielded] & OWN != 0 || (call.is_a?(Prism::CallNode) && iterated(call) & OWN != 0)
+      end
+    end
+
+    # 式か引数の並びに、method_missing を持つものが来うるか
+    def own?(n) = bits(n) & OWN != 0
 
     private
 
@@ -77,6 +102,7 @@ module SourceRewrite
         before = @names.dup
         @memo = {}.compare_by_identity
         @nodes.each { |n| step(n) }
+        @nodes.each { |n| back(n) }
         break if before == @names
       end
     end
@@ -99,6 +125,7 @@ module SourceRewrite
         spread = n.value.is_a?(Prism::ArrayNode) ? n.value.elements.map { bits(_1) }.reduce(0, :|) : (b.zero? ? 0 : ANY)
         walk(n).each { |t| add(key(t), spread) if t.class.name.end_with?("TargetNode") && t.respond_to?(:name) }
         walk(n).each { |t| add(:"@#{t.name.to_s.delete_suffix("=")}", spread) if t.is_a?(Prism::CallTargetNode) }
+        walk(n).each { |t| into(t.receiver, spread) if t.is_a?(Prism::IndexTargetNode) || t.is_a?(Prism::CallTargetNode) }
       when Prism::DefNode
         add([:ret, n.name], [bits(n.body), *walk(n).grep(Prism::ReturnNode).map { |r| (r.arguments&.arguments || []).map { bits(_1) }.reduce(0, :|) }].reduce(0, :|))
       when Prism::OptionalParameterNode, Prism::OptionalKeywordParameterNode then add(local(n, n.name), bits(n.value))
@@ -128,6 +155,7 @@ module SourceRewrite
 
     def call(n)
       a = args(n)
+      into(n.receiver, @names[:block_value]) if n.block && FILLING.include?(n.name)
       return if a.zero?
 
       name = n.name
@@ -137,24 +165,75 @@ module SourceRewrite
       # 名前で呼ぶ形は、どの def にも渡りうる
       @defs.each_key { passed(_1, _1 == :method_missing ? list(n) : list(n).drop(1)) } if %i[send __send__ public_send].include?(name)
       add(:"@#{name.to_s.delete_suffix("=")}", a) if name.end_with?("=")
-      into(n.receiver, a)
+      into(n.receiver, a, GROWING.include?(name) || (name.end_with?("=") && !COMPARING.include?(name)) || (SET_FILLING.include?(name) && (@sets || !@defs[name])))
     end
 
     # 受け手 r の中に入れた値は、r を作っている名前のどれかから見える
-    def into(r, b)
+    def into(r, b, grows = true)
       return if r.nil? || b.zero?
 
-      b = MissingFlow.wrap(b) | b & WITHIN
+      filled(r, MissingFlow.wrap(b) | b & WITHIN, 1, grows)
+    end
+
+    # 式 r の値の中身が増えた。r を作っている名前に、増えたことを残す。level は、値そのものに足したなら 1、値のさらに中かもしれないなら 3
+    #（`xs[0] << o` の xs は、どちらの配列に足したかを区別しない）。grows でなければ、中に持ちうることだけを残す
+    def filled(r, b = WITHIN, level = 3, grows = true)
+      return if grows && level == 1 && fresh?(r)
 
       walk(r).each do |x|
+        more, at = x.equal?(r) ? [b, level] : [grows ? WITHIN : b, 3]
+        at = 0 unless grows
         case x
         when Prism::CallNode
-          add([:ret, x.name], b)
-          add(:"@#{x.name}", b) if @readers.include?(x.name)
-        when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::ConstantReadNode, Prism::ClassVariableReadNode then add(key(x), b)
-        when Prism::SelfNode then add(:self, b)
+          @defs[x.name] ? grow([:ret, x.name], more, at) : add([:ret, x.name], more)
+          grow(:"@#{x.name}", more, at) if @readers.include?(x.name)
+        when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::ConstantReadNode, Prism::ClassVariableReadNode then grow(key(x), more, at)
+        when Prism::SelfNode then add(:self, more)
         end
       end
+    end
+
+    # 新しい値を返し、その値そのものはほかの名前から見えない式か
+    def fresh?(n)
+      n.is_a?(Prism::ArrayNode) || n.is_a?(Prism::HashNode) || (n.is_a?(Prism::CallNode) && !@defs[n.name] && !@readers.include?(n.name) && (PLAIN.include?(n.name) || %i[+ - * / %].include?(n.name)))
+    end
+
+    def grow(key, b, level)
+      add(key, b)
+      add([:grown, key], level)
+    end
+
+    def grown(key) = @names.fetch([:grown, key], 0)
+    def grown?(key) = grown(key) != 0
+
+    # 中身が増えた名前に入れた値も、同じ配列かもしれない（`ys = xs; ys << o` の xs）。名前から、入れた式にさかのぼる
+    def back(n)
+      case n
+      when Prism::MultiWriteNode
+        filled(n.value) if walk(n).any? { |t| t.class.name.end_with?("TargetNode") && t.respond_to?(:name) && grown?(t.is_a?(Prism::CallTargetNode) ? :"@#{t.name.to_s.delete_suffix("=")}" : key(t)) }
+      when Prism::DefNode
+        [n.body.is_a?(Prism::StatementsNode) ? n.body.body.last : n.body, *walk(n).grep(Prism::ReturnNode).filter_map { _1.arguments }].compact.each { filled(_1, WITHIN, grown([:ret, n.name])) } if grown?([:ret, n.name])
+      when Prism::BlockNode, Prism::LambdaNode
+        return unless n.parameters.is_a?(Prism::BlockParametersNode) && walk(n.parameters).any? { |p| p.respond_to?(:name) && p.name && grown?(local(n, p.name)) }
+
+        call = @parent[n]
+        [call.receiver, call.arguments].compact.each { filled(_1) } if call.is_a?(Prism::CallNode)
+        add([:grown, :yielded], 3)
+      when Prism::YieldNode then filled(n.arguments) if n.arguments && grown?(:yielded)
+      when Prism::CallNode, Prism::SuperNode
+        return if n.arguments.nil?
+
+        name = n.is_a?(Prism::SuperNode) ? enclosing_def(n)&.name : n.name
+        filled(n.arguments) if grown_parameter?(name == :new ? :initialize : name) || (%i[call () yield === [] instance_exec].include?(name) && grown?(:yielded)) ||
+                                       (name && name.end_with?("=") && grown?(:"@#{name.to_s.delete_suffix("=")}")) ||
+                                       (n.is_a?(Prism::CallNode) && n.receiver && !PLAIN.include?(name) && walk(n.receiver).any? { |x| x.class.name.match?(/Variable\w*ReadNode|ConstantReadNode/) && x.respond_to?(:name) && grown(key(x)) == 3 })
+      else
+        filled(n.value, WITHIN, grown(key(n))) if n.class.name.match?(/(?:Variable|Constant)(?:Or|And)?WriteNode\z/) && grown?(key(n))
+      end
+    end
+
+    def grown_parameter?(name)
+      (@defs[name] || []).any? { |d| d.parameters && walk(d.parameters).any? { |p| p.respond_to?(:name) && p.name && grown?(local(d, p.name)) } }
     end
 
     # メソッド name に、ビットが bs の引数が順に渡る（nil は `*xs`）
@@ -333,19 +412,6 @@ module SourceRewrite
       return true if name.end_with?("=") && name.match?(/\A[a-z_]/)
 
       %i[print].include?(name) && b & WITHIN == 0
-    end
-
-    # 配列に変えられるかを要素に問い合わせるブロック（`|a, b|` など）に来うるもの
-    def splitting_block
-      @nodes.grep(Prism::BlockNode).find do |n|
-        ps = n.parameters
-        next false unless ps.is_a?(Prism::BlockParametersNode) ? splits?(ps.parameters) : ps.is_a?(Prism::NumberedParametersNode) && ps.maximum > 1
-
-        call = @parent[n]
-        next false if call.is_a?(Prism::CallNode) && PAIRING.include?(call.name) && !@defs[call.name]
-
-        @names[:yielded] & OWN != 0 || (call.is_a?(Prism::CallNode) && iterated(call) & OWN != 0)
-      end
     end
 
     def splits?(ps)

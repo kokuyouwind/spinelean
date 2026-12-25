@@ -23,6 +23,8 @@ module SourceRewrite
     COPIES = %i[dup clone].freeze
     HOOKS = { initialize_copy: "#{PREFIX}init_copy", initialize_dup: "#{PREFIX}init_dup", initialize_clone: "#{PREFIX}init_clone" }.freeze
     HOOK_NAMES = HOOKS.keys.map(&:to_s).freeze
+    # `clone(freeze: f)` の f が真偽値でないときの例外
+    FREEZE_CHECK = "raise(ArgumentError, \"unexpected value for freeze: \#{f.class}\") unless f.nil? || f == true || f == false; ".freeze
     # 自分で定義した dup・clone の新しい名前
     OWN = COPIES.to_h { [_1, "#{PREFIX}own_#{_1}"] }.freeze
     BASE = COPIES.to_h { [_1, "#{PREFIX}copy_#{_1}"] }.freeze
@@ -190,11 +192,23 @@ module SourceRewrite
     def rename_def(d)
       at = d.name_loc
       name = HOOKS[d.name] || OWN[d.name]
-      raise GiveUp if OWN[d.name] && d.parameters
+      raise GiveUp if OWN[d.name] && d.parameters && !own_keyword?
       raise GiveUp if descendants(d).any? { |n| n.is_a?(Prism::CallNode) && n.name == :__method__ || n.is_a?(Prism::YieldNode) }
 
+      # `clone(freeze: nil)` は、ふつうの引数にする
+      @edits[d.parameters] = -> { "freeze = nil#{blank(d.parameters)}" } if OWN[d.name] && d.parameters
       @edits[d] = -> { @src.byteslice(d.location.start_offset, at.start_offset - d.location.start_offset) + name + render(at.end_offset, d.location.end_offset, d.compact_child_nodes) }
       supers(d)
+    end
+
+    # 自作の clone が、どれも `freeze: nil` だけを受け取るか
+    def own_keyword?
+      return @own_keyword unless @own_keyword.nil?
+
+      ps = @owns.select { _1.name == :clone }.map(&:parameters)
+      @own_keyword = ps.any? && @owns.none? { |d| d.name == :dup && d.parameters } && ps.all? do |q|
+        q && q.compact_child_nodes.size == 1 && (k = q.keywords[0]).is_a?(Prism::OptionalKeywordParameterNode) && k.name == :freeze && k.value.is_a?(Prism::NilNode)
+      end
     end
 
     def supers(d)
@@ -208,7 +222,8 @@ module SourceRewrite
         if OWN[d.name]
           raise GiveUp if s.is_a?(Prism::SuperNode) && arguments(s).any?
 
-          @edits[s] = -> { "#{BASE[d.name]}(#{"nil" if d.name == :clone})#{blank(s)}" }
+          # 引数を書かない super は、変数の今の値を渡す
+          @edits[s] = -> { "#{BASE[d.name]}(#{own_keyword? && s.is_a?(Prism::ForwardingSuperNode) ? "freeze" : "nil" if d.name == :clone})#{blank(s)}" }
           next
         end
         o = d.parameters&.requireds&.first
@@ -249,8 +264,8 @@ module SourceRewrite
                elsif hooked then "t.#{HOOKS[:initialize_copy]}(self); "
                end
         froze = "t.freeze if f == true || (f.nil? && frozen?); " if m == :clone && @fresh
-        out << "def #{BASE[m]}#{"(f)" if m == :clone}; t = self.class.allocate; #{vars.map { |v| "t.#{SET}#{v}(@#{v})#{" if defined?(@#{v})" if asked.include?(v)}; " }.join}#{call}#{froze}t; end"
-        out << "def #{OWN[m]} = #{BASE[m]}(#{"nil" if m == :clone})" if defs_in(ks, m).any? && defs_in([k], m).none? { |d| first.any? { _1.equal?(d) } }
+        out << "def #{BASE[m]}#{"(f)" if m == :clone}; #{FREEZE_CHECK if m == :clone && own_keyword?}t = self.class.allocate; #{vars.map { |v| "t.#{SET}#{v}(@#{v})#{" if defined?(@#{v})" if asked.include?(v)}; " }.join}#{call}#{froze}t; end"
+        out << (m == :clone && own_keyword? ? "def #{OWN[m]}(f = nil) = #{BASE[m]}(f)" : "def #{OWN[m]} = #{BASE[m]}(#{"nil" if m == :clone})") if defs_in(ks, m).any? && defs_in([k], m).none? { |d| first.any? { _1.equal?(d) } }
       end
       out
     end
@@ -346,18 +361,21 @@ module SourceRewrite
     # 受け手のクラスで分ける関数
     def helper(m)
       f = m == :clone ? ", f" : ""
-      check = m == :clone ? "raise(ArgumentError, \"unexpected value for freeze: \#{f.class}\") unless f.nil? || f == true || f == false; " : ""
-      check = "" unless @sites.any? { |s| arguments(s).any? }
-      arms = @roots.map do |k|
+      check = m == :clone ? FREEZE_CHECK : ""
+      check = "" unless (asked = m == :clone && @sites.any? { |s| arguments(s).any? })
+      # `freeze:` を受け取る自作の clone は、どんな値も受け取る
+      first, rest = m == :clone && own_keyword? ? @roots.partition { |k| defs_in(family(k), m).any? } : [[], @roots]
+      check = first.map { |k| "return x.#{OWN[m]}(f) if #{of?("x", k)}; " }.join + check
+      arms = rest.map do |k|
         next "return x.#{BASE[m]}(#{"f" if m == :clone}) if #{of?("x", k)}; " if defs_in(family(k), m).none?
-        raise GiveUp if check != "" && @sites.any? { |s| arguments(s)[0] && ![Prism::TrueNode, Prism::FalseNode].include?(freeze_of(arguments(s)[0]).class) }
+        raise GiveUp if asked && @sites.any? { |s| arguments(s)[0] && ![Prism::TrueNode, Prism::FalseNode].include?(freeze_of(arguments(s)[0]).class) }
 
-        no = "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\") if !f.nil? && #{of?("x", k)}; " if check != ""
+        no = "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\") if !f.nil? && #{of?("x", k)}; " if asked
         "#{no}return x.#{OWN[m]}() if #{of?("x", k)}; "
       end
       arms += records.map { |k, (ms, struct)| "if #{of?("x", k)}; t = #{k}.new(#{ms.map { struct ? "x[:#{_1}]" : "x.#{_1}" }.join(", ")}); #{"t.freeze if f == true || (f.nil? && x.frozen?); " if m == :clone && @fresh && struct}return t; end; " }
-      refuse = "raise(ArgumentError, \"can't unfreeze \#{x.class}\") if f == false; " if check != ""
-      "def #{OF[m]}(x#{f}); #{check}#{arms.join}if #{(NIL_LIKE + (code.match?(ASKED) ? [] : ALIKE.select { |_, re| code.match?(re) }.keys)).map { "x.is_a?(#{_1})" }.join(" || ")}; #{refuse}return x; end; #{m == :clone ? (check == "" ? "x.clone" : "f.nil? ? x.clone : x.clone(freeze: f)") : "x.dup"}; end;"
+      refuse = "raise(ArgumentError, \"can't unfreeze \#{x.class}\") if f == false; " if asked
+      "def #{OF[m]}(x#{f}); #{check}#{arms.join}if #{(NIL_LIKE + (code.match?(ASKED) ? [] : ALIKE.select { |_, re| code.match?(re) }.keys)).map { "x.is_a?(#{_1})" }.join(" || ")}; #{refuse}return x; end; #{m == :clone ? (!asked ? "x.clone" : "f.nil? ? x.clone : x.clone(freeze: f)") : "x.dup"}; end;"
     end
 
     # x がクラス k の値かを調べる式。クラスを全部作る前に動きうるなら、まだない定数を書けないので、クラスの名前で調べる

@@ -37,6 +37,24 @@ module SourceRewrite
         descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
     end
 
+    # `puts "to_proc"` のように、書き出すだけの文字列か
+    def printed?(n)
+      c = @parent[@parent[n]]
+      # `p` は引数を返す
+      n.is_a?(Prism::StringNode) && c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts p print].include?(c.name) && !method_names.include?(c.name) && (c.name != :p || @parent[@parent[c]].is_a?(Prism::ProgramNode))
+    end
+
+    # どの to_proc も、書き出しと Proc を作ることのほかに何もしないか
+    def still?
+      return @still unless @still.nil?
+
+      @still = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_proc }.all? do |d|
+        outside = descendants(d).reject { |x| enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode) != d }
+        outside.all? { |x| !x.is_a?(Prism::CallNode) || x.receiver.nil? && %i[puts p proc lambda].include?(x.name) && !method_names.include?(x.name) && (x.arguments&.arguments || []).all? { |a| [Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode].any? { a.is_a?(_1) } } } &&
+          outside.none? { |x| x.class.name.match?(/Write|Target|Yield/) }
+      end
+    end
+
     def rename(n)
       at = n.name_loc
       "#{render(n.location.start_offset, at.start_offset, [])}#{NAME}#{render(at.end_offset, n.location.end_offset, n.compact_child_nodes)}".b
@@ -44,14 +62,14 @@ module SourceRewrite
 
     def visit(n)
       case n
-      when Prism::SymbolNode, Prism::StringNode then raise GiveUp if n.unescaped == "to_proc"
+      when Prism::SymbolNode, Prism::StringNode then raise GiveUp if n.unescaped == "to_proc" && !printed?(n)
       when Prism::DefinedNode then raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::CallNode) && x.name == :to_proc }
       when Prism::BlockArgumentNode
         x = n.expression
         return if x.nil? || x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::NilNode) || own_block?(n)
 
         # `f(*a, &x)` と `f(**h, &x)` は、x.to_proc が a や h を書き換えると、書き換えた後の中身を渡すことがある
-        raise GiveUp if splat_beside?(n)
+        raise GiveUp if splat_beside?(n) && !still?
 
         edit(n) { "&#{PREFIX}block_of(#{text(x)})" }
       when Prism::CallNode

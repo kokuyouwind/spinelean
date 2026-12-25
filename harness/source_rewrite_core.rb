@@ -245,7 +245,7 @@ module SourceRewrite
     def inherited(n, name)
       return unless @subs.key?(n.name)
 
-      @known.select { |m| m.name == name && @subs.key?(m.klass) && core(n.name) < core(m.klass) }.max_by { core(_1.klass).ancestors.size }
+      @known.select { |m| m.name == name && @subs.key?(m.klass) && core(n.name) < core(m.klass) }.reverse.max_by { core(_1.klass).ancestors.size }
     end
 
     # `class Array; include M; end` の M のメソッド。M は、ここで1度だけ include する、def だけのモジュール

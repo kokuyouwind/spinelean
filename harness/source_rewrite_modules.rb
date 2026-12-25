@@ -593,7 +593,7 @@ module SourceRewrite
     private
 
     def plan
-      ivars = @nodes.select { |n| StatementPass::IVARS.any? { n.is_a?(_1) } }
+      ivars = @nodes.select { |n| MainIvarPass::IVARS.any? { n.is_a?(_1) } }
       return if ivars.empty? || @src.include?("freeze") || code.match?(REFLECTION) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :inspect && n.receiver }
 
       ivars.group_by { |n| owner(n) }.each { |m, ns| state(m, ns) if m }

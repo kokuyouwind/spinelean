@@ -532,7 +532,8 @@ module SourceRewrite
     def helpers
       out = +""
       out << "def #{HELD}(x); #{PREFIX}out_of_model(\"a Proc called where the rewriting does not see it\") if x.is_a?(Proc); x; end; " if @used[HELD]
-      out << "def #{BLOCK}(f); return(f) if f.nil? || f.is_a?(Proc); #{PREFIX}out_of_model(\"& on a value that is not a Proc\"); end; " if @used[BLOCK]
+      out << "def #{BLOCK}(f); return(f) if f.nil? || f.is_a?(Proc); #{"return(#{PREFIX}to_proc(f)) if f.is_a?(Symbol); " if code.include?("def #{PREFIX}to_proc(v);")}" \
+             "raise(TypeError, \"no implicit conversion of \#{f.class} into Proc\") unless f.is_a?(Symbol) || f.is_a?(Hash) || f.is_a?(Method); #{PREFIX}out_of_model(\"& on a value that is not a Proc\"); end; " if @used[BLOCK]
       more = "#{", nil" if @mode == :pass}#{", b" if @takes_block}"
       ps = "#{", h" if @mode == :pass}#{", b" if @takes_block}"
       stop = "#{PREFIX}out_of_model(\"arity of a composed or curried Proc\") if t.is_a?(Symbol); " if @used[ABOUT]

@@ -14,12 +14,12 @@ module SourceRewrite
     VALUE = "#{PREFIX}block_of"
     CHECK = "#{PREFIX}block_check"
     PARAM = "#{PREFIX}blk"
-    # Proc にも Symbol にもならない組み込みの値
-    PLAIN = %w[Integer Float String Array TrueClass FalseClass Range].freeze
-    REFLECTIVE = /\b(?:parameters|instance_method|binding|method_missing|refine|prepend|def to_proc)\b/n
+    # `to_proc` を持つ組み込みのクラス。自分のクラスに to_proc を足したファイルは、この段では読まない（REFLECTIVE）
+    CALLABLE = %w[Proc Symbol Hash Method].freeze
+    REFLECTIVE = /\b(?:parameters|instance_method|binding|method_missing|refine|prepend|def\s+(?:self\s*\.\s*)?to_proc)\b/n
 
     # そのまま読めても、`&` で渡す値かその受け手で止まりそうなファイルか（harness/ast.rb の read_first）
-    def self.better?(source) = source.b.match?(/&[\s(]*[@$a-z\[]|&\s*\(|\.to_proc\b/n) && new(source, Prism.parse(source).value, nil).stops?
+    def self.better?(source) = source.b.match?(/&[\s(]*[@$a-z0-9"\[]|&\s*\(|\.to_proc\b/n) && new(source, Prism.parse(source).value, nil).stops?
 
     def stops?
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
@@ -39,7 +39,7 @@ module SourceRewrite
       refused.each { |n| wrap(n, CHECK) }
       spelled.each { |n| @edits[n.block.expression] = -> { text(bare(n.block.expression)) } unless @edits.key?(n.block.expression) }
       texts = [
-        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") if #{PLAIN.map { |c| "v.is_a?(#{c})" }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
+        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") unless v.nil? || #{CALLABLE.map { |c| "v.is_a?(#{c})" }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
         ("def #{VALUE}(v) = v.nil? || v.is_a?(Proc) ? v : v.is_a?(Symbol) || v.is_a?(Hash) || v.is_a?(Method) ? v.to_proc : #{CHECK}(v);" if symbolic.any?)
       ].compact
       prepend_definitions { texts.join(" ") } if texts.any?
@@ -62,10 +62,13 @@ module SourceRewrite
 
     def bare(e) = e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1 ? bare(e.body.body[0]) : e
 
-    # Proc にできない値を組み込みのメソッドに渡し、TypeError を受け取りうる呼び出し
+    # Proc にできない値を、組み込みのメソッドか、それと同じ名前の自作のメソッドに渡し、TypeError を受け取りうる呼び出し
     def refused
-      @refused ||= code.match?(/\bTypeError\b|\brescue\b/n) ? given.select { |n| targets(n).empty? && n.block.expression.then { |e| loose?(e) && !e.is_a?(Prism::SymbolNode) } } : []
+      @refused ||= code.match?(/\bTypeError\b|\brescue\b/n) ? given.select { |n| (targets(n).empty? || (!symbolic.include?(n) && value_receiver?(n))) && n.block.expression.then { |e| loose?(e) && !e.is_a?(Prism::SymbolNode) } } : []
     end
+
+    # クラスの関数の呼び出しでないと文面からわかるもの
+    def value_receiver?(n) = n.is_a?(Prism::CallNode) && !n.receiver.nil? && !n.receiver.is_a?(Prism::SelfNode) && (!n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.name == :ENV)
 
     # このファイルのメソッドに、中身が文面から決まらない値を渡す呼び出し
     def sites = @sites ||= given.select { |n| targets(n).any? }

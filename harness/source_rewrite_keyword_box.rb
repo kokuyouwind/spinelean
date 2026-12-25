@@ -37,6 +37,14 @@ module SourceRewrite
 
     def direct_method?(a) = a.is_a?(Prism::LocalVariableWriteNode) && a.name == :"#{PREFIX}own"
 
+    # 上の形の `K.instance_method(__sr_own = :f).bind_call(o, …)` の f
+    def direct_name(n)
+      return unless n.is_a?(Prism::CallNode) && n.name == :bind_call && (r = n.receiver).is_a?(Prism::CallNode) && r.name == :instance_method
+
+      a = r.arguments&.arguments&.first
+      a.value.unescaped.to_sym if direct_method?(a)
+    end
+
     def plan
       defs = @nodes.grep(Prism::DefNode)
       return if defs.none? { keywords?(_1) } || helpers_redefined? || code.match?(SEEN)
@@ -127,7 +135,7 @@ module SourceRewrite
       return true if as && as.last.is_a?(Prism::ForwardingArgumentsNode)
       return false unless as && as.last.is_a?(Prism::KeywordHashNode)
       return @names.include?(enclosing(n, Prism::DefNode)&.name) if n.is_a?(Prism::SuperNode)
-      return true if @names.include?(n.name)
+      return true if @names.include?(n.name) || @names.include?(direct_name(n))
       return @names.include?(:initialize) if n.name == :new
       return false unless %i[send __send__ public_send].include?(n.name)
 
@@ -190,6 +198,8 @@ module SourceRewrite
 
         return call(c, nil, boxed)
       end
+
+      return call(c, text(c.receiver), boxed) if direct_name(c)
 
       dynamic = %i[send __send__ public_send].include?(c.name)
       raise GiveUp if dynamic && (as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::ForwardingArgumentsNode))

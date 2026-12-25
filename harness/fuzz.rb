@@ -643,7 +643,7 @@ module Fuzz
     File.write(src, render(prog))
     parsed =
       begin
-        JSON.parse(JSON.generate(SpinelAst.program(File.read(src), src)))
+        JSON.parse(JSON.generate(SpinelAst.program(File.read(src), src, reread: false)))
       rescue SpinelAst::Unsupported
         # 縮小の途中で、呼び出しを残したままメソッドの定義を消した候補などは読めない。分類を変えたものとして捨てる
         nil
