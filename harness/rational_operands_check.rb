@@ -69,7 +69,7 @@ lean = lambda do |mode|
     path = File.join(build, "#{mode}.rb")
     File.write(path, program.(rest))
     r = run_lean(JSON.generate(SpinelAst.program(File.read(path), path)), mode, timeout: 300)
-    abort "rational-operands-check: 意味論(#{mode}) が動かなかった: #{r.show[0, 300]}" unless r.exc.nil? || r.exc == "LeanOutOfModel"
+    abort "rational-operands-check: 意味論(#{mode}) が動かなかった: #{r.show[0, 300]}" unless r.exc == "LeanOutOfModel" || (r.exc.nil? && r.status.zero?)
     stuck = r.exc && r.stdout.scan(/^@(\d+)$/).flatten.last.to_i
     out << (stuck ? r.stdout[/\A.*?(?=^@#{stuck}$)/m] : r.stdout)
     done = rest.take_while { |i, _| i != stuck }

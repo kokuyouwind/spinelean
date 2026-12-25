@@ -277,7 +277,35 @@ module SourceRewrite
     # Rational()・Complex() が中で呼ぶメソッド
     CONVERSIONS = %i[to_r to_c to_i to_int].freeze
 
+    # 値の分類と、例外の文に出るクラスの名前に使うメソッド。定義し直してあると、書き換えた後だけそれを呼ぶ
+    CLASSIFIERS = %i[class is_a? nil?].freeze
+    CLASS_TEXTS = %i[name to_s].freeze
+    DEFINERS = %i[define_method define_singleton_method alias_method send __send__ public_send].freeze
+
     def defines_any?(names) = method_names.intersect?(names)
+
+    # Rational()・Complex() の引数を、数でも文字列でもないと決めてよいかが、このファイルの定義で変わるか。名前が決まらない定義があれば true
+    def own_conversions?
+      return @own_conversions unless @own_conversions.nil?
+
+      names = [*CONVERSIONS, *CLASSIFIERS, :method_missing, :respond_to_missing?]
+      @own_conversions = defines_any?(names) || defines_on_object?([*names, *CLASS_TEXTS]) ||
+                         @nodes.grep(Prism::SingletonClassNode).flat_map { descendants(_1) }.any? { |n| n.is_a?(Prism::DefNode) && CLASS_TEXTS.include?(n.name) }
+    end
+
+    # 受け手つきの def と、`o.define_singleton_method(:f)` など
+    def defines_on_object?(names)
+      @nodes.any? do |n|
+        case n
+        when Prism::DefNode then n.receiver && names.include?(n.name)
+        when Prism::CallNode
+          next false unless DEFINERS.include?(n.name) && (as = n.arguments&.arguments)
+
+          texts = as.filter_map { |a| a.unescaped.b.to_sym if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+          texts.intersect?(names) || (n.name.start_with?("define_") && !(as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode)))
+        end
+      end
+    end
 
     # 評価しても何も起きず、いつ評価しても同じ値のもの
     # constant? のうち、self を含まないもの。self は、クラスの値になりうる

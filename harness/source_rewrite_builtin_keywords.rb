@@ -335,13 +335,13 @@ module SourceRewrite
     end
 
     # Numeric の子クラスを書いていないファイルに Numeric の名前を足すと、coerce を持つクラスの書き換え（CoercePass）が諦める。
-    # to_r などを定義しているファイルでは、組み込みの値のほかは決めない
+    # to_r などを定義しているファイルでは、組み込みの値のほかは決めない（定義し直した class なども呼ばない）
     def helper_text(name)
       return HELPERS[name] unless name == "__sr_unnumbered"
 
       text = code.match?(/\bNumeric\b/) ? HELPERS[name] : HELPERS[name].sub("x.is_a?(Numeric) || ", "")
-      builtin = "!(x.nil? || x.is_a?(TrueClass) || x.is_a?(FalseClass) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash))"
-      defines_any?(CONVERSIONS) ? text.sub("__sr_convertible(x)", builtin) : text.sub(" || __sr_convertible(x)", "")
+      builtin = "!(x.is_a?(NilClass) || x.is_a?(TrueClass) || x.is_a?(FalseClass) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash))"
+      own_conversions? ? text.sub('x.class.name == "Time" || __sr_convertible(x)', builtin) : text.sub(" || __sr_convertible(x)", "")
     end
 
     def call(n)

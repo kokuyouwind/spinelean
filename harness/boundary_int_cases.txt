@@ -608,3 +608,51 @@ c a = [1,2,3] ;; a[..2**63] = 9 ;; a
 c s = +"abc" ;; s[0..2**63] = "x" ;; s
 c s = +"abc" ;; s[1..2**63-1] = "x" ;; s
 c s = +"abc" ;; s[2**63..] = "x"
+= (s = "a".dup; [s.slice!(/a/, 2**63), s])
+= (s = "a".dup; s[/a/, 2**63] = "x"; s)
+c (s = "a".dup; [s.slice!(/b/, 2**63), s])
+c (s = "a".dup; s[/b/, 2**63] = "x"; s)
+c (s = "a".dup; [s.slice!(/a/, 2**63-1), s])
+c (s = "a".dup; s[/a/, 2**63-1] = "x"; s)
+= (s = "a".dup; [s.slice!(/b/, 2**63-1), s])
+= (s = "a".dup; s[/b/, 2**63-1] = "x"; s)
+c (s = "a".dup; [s.slice!(/a/, 2**62), s])
+c (s = "a".dup; s[/a/, 2**62] = "x"; s)
+= (s = "a".dup; [s.slice!(/b/, 2**62), s])
+= (s = "a".dup; s[/b/, 2**62] = "x"; s)
+c (s = "a".dup; [s.slice!(/a/, 2**31), s])
+c (s = "a".dup; s[/a/, 2**31] = "x"; s)
+= (s = "a".dup; [s.slice!(/b/, 2**31), s])
+= (s = "a".dup; s[/b/, 2**31] = "x"; s)
+= (s = "a".dup; [s.slice!(/a/, 2**31-1), s])
+= (s = "a".dup; s[/a/, 2**31-1] = "x"; s)
+= (s = "a".dup; [s.slice!(/b/, 2**31-1), s])
+= (s = "a".dup; s[/b/, 2**31-1] = "x"; s)
+c (s = "a".dup; [s.slice!(/a/, -2**31-1), s])
+c (s = "a".dup; s[/a/, -2**31-1] = "x"; s)
+= (s = "a".dup; [s.slice!(/b/, -2**31-1), s])
+= (s = "a".dup; s[/b/, -2**31-1] = "x"; s)
+= (s = "a".dup; [s.slice!(/a/, -2**31), s])
+= (s = "a".dup; [s.slice!(/b/, -2**31), s])
+= (s = "a".dup; s[/b/, -2**31] = "x"; s)
+c (s = "a".dup; [s.slice!(/a/, -2**63), s])
+c (s = "a".dup; s[/a/, -2**63] = "x"; s)
+= (s = "a".dup; [s.slice!(/b/, -2**63), s])
+= (s = "a".dup; s[/b/, -2**63] = "x"; s)
+= (s = "a".dup; [s.slice!(/a/, -2**63-1), s])
+= (s = "a".dup; s[/a/, -2**63-1] = "x"; s)
+c (s = "a".dup; [s.slice!(/b/, -2**63-1), s])
+c (s = "a".dup; s[/b/, -2**63-1] = "x"; s)
+b (1..).max(-1) {|a,b| a<=>b}
+c (1..).max(-2**63-1) {|a,b| a<=>b}
+b (1..).max(2**63) {|a,b| a<=>b}
+b (1..).max(2**63-1) {|a,b| a<=>b}
+b (1..).min(-1) {|a,b| a<=>b}
+c (1..).min(-2**63-1) {|a,b| a<=>b}
+b (1..).min(2**63) {|a,b| a<=>b}
+b (1..).min(2**63-1) {|a,b| a<=>b}
+c "a".match(/a/).begin(2**31)
+c "a".match(/a/).end(2**32)
+c "a".match(/a/).offset(-2**31-1)
+= "a".match(/a/).byteoffset(2**63)
+c "a".match(/a/).match(2**31)

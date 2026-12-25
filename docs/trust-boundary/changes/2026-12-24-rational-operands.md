@@ -33,9 +33,14 @@
 - 書き換えできない String の組み込みのメソッドに渡した、書き換えできる String の中身を読むようにした。ブロックなしの `gsub(pat)` は、pat を覚える Enumerator なので除く
 - Spinel モードで、終わりが 2^63 - 1 の Range を渡す `fill` と `slice!`、引数が2つとも変換できない `s[x, y] = v` の結果を、Spinel と同じにした。[boundary-ints](2026-12-24-boundary-ints.md) の決定では、`fill` を CRuby と同じ結果に、ほかを対象外にしていた
 - `Integer(x, b)` の基数が C の `int` に収まらないときの RangeError と、`b` が -2^31 のときの例外の文を直した
+- `s.slice!(re, n)` と `s[re, n] = v` の組の番号が C の `long` か `int` に収まらないときの RangeError を足した（`groupArgErr?`）。
+  `s[re, -2**31] = v` は、CRuby が配列の外を読んで落ちることがあるので、対象外にした
+- 終わりのない Range にブロックつきの `max(n)`・`min(n)` を呼んだときは、`n` が負でも RangeError にした
 - CRuby にない `Rational#pow` を消した
 
 ## 信頼する基盤
 
 読む前の書き換えの `FillPass` と `BuiltinKeywordPass` が足す `Rational()`・`Complex()` の定義に、数でない値の例外を足した。
+`to_r` などの変換か、`class`・`is_a?`・`method_missing` などをファイルが定義していれば（`define_singleton_method` を含む。`own_conversions?`）、
+その値をどう変換するかを決めず、対象外で止める。
 確かめているのは `harness/rational_operands_check.rb`・`fill_check.rb`・`builtin_keyword_check.rb`。

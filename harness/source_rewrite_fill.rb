@@ -103,7 +103,7 @@ module SourceRewrite
 
     def conversion(n)
       return unless n.receiver.nil? && %i[Rational Complex].include?(n.name) && n.block.nil? && !heredocs_in?(n)
-      return if defines_any?([n.name, *CONVERSIONS, :===])
+      return if defines_any?([n.name, :===]) || own_conversions?
 
       return if symbols?([n.name])
 

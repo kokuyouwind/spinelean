@@ -763,6 +763,12 @@ def cIntErr? (mode : IntMode) (n : Int) : Option Error :=
   | some e =>
     if mode = .spinel ∧ inInt64 n = true then some (.outOfModel "an Integer argument that is not a C int (Spinel mode)") else some e
 
+/-- 正規表現の組の番号 `n` を取る `slice!(re, n)`・`s[re, n] = v` の、番号の RangeError。CRuby は、正規表現が当たってから C の `int` に
+変換する。Spinel は、当たるかを見る前に `long` に変換し、`int` に収まるかは見ない。`matched` は、当たった後か。 -/
+def groupArgErr? (mode : IntMode) (matched : Bool) (n : Int) : Option Error :=
+  if mode = .spinel then if inInt64 n = true then none else some longArgErr
+  else if matched then intArgErr? n else none
+
 /-- 長さ `len` の列に渡した添字 `i` を読んでよいか: `long` に収まるか、列の中を指す（Ruby の列の長さは `long` に収まるので、
 列の中を指す添字は必ず収まる。長さと比べるだけで決まるので、中を指す添字の補題には `long` の前提が要らない）。 -/
 def idxLong (len : Nat) (i : Int) : Bool :=
@@ -13903,12 +13909,18 @@ def strSliceBangO (a : Nat) (s : String) (ws : List Value) (st : St) (mode : Int
       (.ok (.str (String.ofList r)), st.setHeap a (.strBuf (String.ofList (cs.take j ++ cs.drop (j + r.length)))))
     | none => (.ok .nil, st)
   -- 正規表現の組 k（CRuby の `rb_str_slice_bang` の Regexp の場合。当たらないか、ない番号なら nil）
+  let bad (matched : Bool) (k : Value) : Except Error Unit :=
+    match k with
+    | .int i => match groupArgErr? mode matched i with
+      | some e => .error e
+      | none => .ok ()
+    | _ => .ok ()
   let sub (re : Value) (k : Value) : Except Error (Value × String) :=
-    match reMatchV re s 0 with
+    match bad false k *> reMatchV re s 0 with
     | .error e => .error e
     | .ok r => match mdOf? r with
       | none => .ok (.nil, s)
-      | some (_, _, caps) => match mdNameArgs (reNamesOf re) caps "[]" [k] with
+      | some (_, _, caps) => match bad true k *> mdNameArgs (reNamesOf re) caps "[]" [k] with
         | .error e => .error e
         | .ok [.int i] =>
           let j := if i < 0 then i + caps.length else i
@@ -13960,10 +13972,18 @@ def strAsetE (s : String) (ws : List Value) (mode : IntMode := .cruby) : Except 
   let oom : Except Error String :=
     .error (.outOfModel s!"String#[]= with {ws.length} argument(s) of these classes is not in the semantics")
   -- 正規表現の組 g が当たったところを置き換える（CRuby の `rb_str_subpat_set`）
+  let bad (matched : Bool) (g : Int) : Except Error Unit :=
+    match groupArgErr? mode matched g with
+    | some e => .error e
+    | none => .ok ()
   let asetRe (re : Value) (g : Int) (v : Value) : Except Error String := do
+    bad false g
     match mdOf? (← reMatchV re s 0) with
     | none => .error (.exc "IndexError" "regexp not matched")
     | some (_, _, caps) =>
+      bad true g
+      -- CRuby は番号の符号を `int` のまま反転するので、-2^31 では配列の外を読む（Segmentation fault になることがある）
+      if mode = .cruby ∧ g = -(2 ^ 31) then .error (.outOfModel "String#[]= with a regular expression and the group -2**31") else
       let k := if g < 0 then g + caps.length else g
       if caps.length ≤ k ∨ k < 0 ∨ (g < 0 ∧ k = 0) then .error (.exc "IndexError" s!"index {g} out of regexp")
       else match capAt caps k.toNat with

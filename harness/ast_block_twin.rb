@@ -28,8 +28,9 @@ module SpinelAst
     send = ->(r, n, *as) { { t: "send", recv: r, name: n, args: as } }
     is_a = ->(e, c) { { t: "is_a", recv: e, class: c } }
     r, a = var["r"], var["a"]
-    # Range は、始まりが Integer のもの
-    list = { t: "or", lhs: is_a[r, "Array"], rhs: { t: "and", lhs: is_a[r, "Range"], rhs: is_a[send[r, "begin"], "Integer"] } }
+    # Range は、始まりが Integer で終わりのあるもの（終わりがなければ、個数を見る前に RangeError になる）
+    ends = { t: "and", lhs: is_a[send[r, "begin"], "Integer"], rhs: { t: "not", arg: is_a[send[r, "end"], "NilClass"] } }
+    list = { t: "or", lhs: is_a[r, "Array"], rhs: { t: "and", lhs: is_a[r, "Range"], rhs: ends } }
     same = j.merge(recv: r, args: [a])
     sorted = same.merge(name: "sort", args: [])
     cond, body =

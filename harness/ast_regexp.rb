@@ -40,11 +40,15 @@ module SpinelAst
     end
   end
 
-  # 正規表現に書かれた文面 text（UTF-8 として正しいもの）
-  def regexp_text(node, text)
+  # 読まないオプションがあれば断る
+  def regexp_flags(node)
     bad = REGEXP_FLAGS.find { node.send(_1) }
     raise Unsupported, "regexp option or encoding #{bad} (#{loc(node)})" if bad
+  end
 
+  # 正規表現に書かれた文面 text（UTF-8 として正しいもの）
+  def regexp_text(node, text)
+    regexp_flags(node)
     text = text.b.force_encoding(Encoding::UTF_8)
     raise Unsupported, "regexp with a string that is not valid UTF-8 (#{loc(node)})" unless text.valid_encoding?
 
@@ -57,6 +61,7 @@ module SpinelAst
   def regexp_interp(node)
     raise Unsupported, "regexp option or encoding once? (#{loc(node)})" if node.once?
 
+    regexp_flags(node)
     node.parts.grep(Prism::StringNode).each { |part| regexp_text(node, part.unescaped) }
     regexp_of({ t: "interp", parts: node.parts.map { |part| interp_part(part) } }, { t: "int", v: regexp_flag_bits(node).to_s })
   end

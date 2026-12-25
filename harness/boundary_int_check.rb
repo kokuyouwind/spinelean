@@ -81,6 +81,8 @@ def mark(code, i)
   return ["x", why] unless kind == :same
 
   native = run_spinel(path, BUILD, timeout: 60)
+  return ["x", "Spinel のコンパイラが途中で止められました: #{native.show}"] if native.status == -2
+
   model = lean(json, "spinel")
   near = model.exc == "LeanOutOfModel" || native.exc.to_s.start_with?("SpinelCompileError") || model.to_h == native.to_h
   same = native.to_h == want.to_h && near

@@ -1,6 +1,6 @@
 ### Language and semantics
 
-- `Rational` arithmetic, comparison, and rounding now work in Spinel mode whenever the reduced result fits in 64-bit integers. The limit was 31 bits before.
+- `Rational` arithmetic, comparison, and rounding now work in Spinel mode whenever the reduced denominator and the absolute value of the reduced numerator are less than 2**63. The limit was 2**31 before.
 - `Rational#div`, `divmod`, `%`, `remainder`, and `fdiv` now take a Float, and `Math` functions take a Rational.
 - `Rational#===` and `Complex#===` now work in `case`.
 - A Rational with an operand that is not a number now raises the same TypeError as CRuby. `Rational()` and `Complex()` do the same for values they cannot convert.
