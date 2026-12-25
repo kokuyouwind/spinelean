@@ -18,9 +18,9 @@
 | `harness/coverage.rb` | 「意味論の対象外」に数えるだけ | 止まる前の出力が違えば「不一致」 |
 | `harness/compare.rb`（`make harness`）の `# lean-out-of-model:` | 対象外で止まることだけを確かめる | 止まる前の出力も比べる |
 | byte-str・string-encoding・sym-block・utf8 の検査 | 数えるだけ | 止まる前の出力も比べる |
-| body・enum-name・value-ops の検査 | 飛ばす | 止まる前の出力も比べる |
+| body・boundary-int・enum-name・string-identity・value-ops の検査 | 飛ばす | 止まる前の出力も比べる |
 
-すでにある実行の結果を使うので、`coverage.rb`・`compare.rb` などで動かす回数は増えない。body・enum-name・sym-block・value-ops の検査だけは、
+すでにある実行の結果を使うので、`coverage.rb`・`compare.rb` などで動かす回数は増えない。body・boundary-int・enum-name・sym-block・value-ops の検査だけは、
 対象外のときに省いていた CRuby の実行が増える（全部で数秒）。
 `changed_programs.rb` と、ほかのランダムな検査の多くは前から比べていた。対象外の行を外して流し直す検査（math など）は、残りの行を別に比べているので変えない。
 `rewrite_mix_check.rb` は、書き換えの誤りを直す変更（書き換えのまとめ）の中で同じように直す。

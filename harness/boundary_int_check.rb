@@ -71,9 +71,11 @@ def compare(src, path)
   json = JSON.generate(SpinelAst.program(src, path), max_nesting: 0)
   got = lean(json, "cruby")
   # 燃料切れ（大きな回数のくり返し）は、CRuby でも終わらない
-  return [:cut, got.show, json] if %w[LeanOutOfModel LeanOutOfFuel].include?(got.exc)
+  return [:cut, got.show, json] if got.exc == "LeanOutOfFuel"
 
   want = run([CRUBY, "--disable-gems", path], timeout: 20, mem: MEM)
+  return [:cut, got.show, json] if got.stopped? && got.agrees?(want)
+
   [want.to_h == got.to_h ? :same : :bad, "CRuby: #{want.show}\n意味論: #{got.show}", json, want]
 rescue SpinelAst::Unsupported => e
   [:unread, e.message]
