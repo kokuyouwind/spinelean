@@ -55,7 +55,7 @@ class FileProgram
     show(pick(["File.read(\"a\")", "File.read(\"a\", mode: \"rb\").encoding", "File.read(\"a\", encoding: \"UTF-8\")", "File.binread(\"a\", #{size})", "File.write(\"a\", #{text}, mode: \"a\")", "File.write(\"a\", #{text}, #{pick([0, 1, 5])})", "File.binwrite(\"a\", #{text})",
                "File.readlines(\"a\", chomp: true)", "File.foreach(\"a\", chomp: true) { |x| p x }", "File.open(\"a\", #{mode.inspect}) { |h| h.#{reading.gsub("BUF", "+\"\"")} }", "File.open(File::NULL, \"w\") { |h| h.write(#{text}) }", "File.read(\"/dev/null\")", "File.write(File::NULL, #{text})",
                "IO.copy_stream(\"a\", \"copy\")", "[IO.copy_stream(\"a\", \"copy\"), File.read(\"copy\")]", "IO.copy_stream(g, \"copy\")", "File.expand_path(#{path}, \"/r/s\")", "File.absolute_path(#{path}, \"/r\")", "File.join(*[#{path}, #{path}])", "File.join(\"q\", *[#{path}])",
-               "File.size(\"a\")", "File.exist?(\"a\")", "File.read", "File.write(\"a\")", "File.read(nil)", "File.basename(1)", "File.join(nil)", "File.open(\"a\", \"q\")", "f.gets(1, 2, 3)", "f.pos(1)", "f.close(1)", "f.readpartial", "File.exist?", "File.read(\"a\\0b\")", "File.join(\"a\\0b\", \"c\")", "File.basename(\"a\\0b\")", "File.read(\"a\", -1)"]))
+               "File.size(\"a\")", "File.exist?(\"a\")", "File.read", "File.write(\"a\")", "File.read(nil)", "File.basename(1)", "File.join(nil)", "File.open(\"a\", \"q\")", "File.open(\"a\", \"\")", "File.open(\"a\", \"wx\") { |h| h << \"n\" }", "File.open(\"a\", \"rx\")", "f.gets(1, 2, 3)", "f.pos(1)", "f.close(1)", "f.readpartial", "File.exist?", "File.read(\"a\\0b\")", "File.join(\"a\\0b\", \"c\")", "File.basename(\"a\\0b\")", "File.read(\"a\", -1)"]))
   end
 
   def step(io)
@@ -114,4 +114,4 @@ end
 
 # パイプを読む側が書く側を待ったまま止まるプログラムもできる。どれも短いので、上限を短くして、早く時間切れにする
 rng = Random.new(seed)
-RandomCompare.compare("file-check", seed, Array.new(count) { FileProgram.new(rng).source }, fresh: true, limit: 3)
+RandomCompare.compare("file-check", seed, Array.new(count) { FileProgram.new(rng).source }, fresh: true, limit: 3, read_all: true)

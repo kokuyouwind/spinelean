@@ -641,7 +641,105 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   ys = xs
   ys[0], b = W.new, 2
   p xs.flatten
-#---
+  #---
+  Comparable__sr_v = 1
+  puts Comparable__sr_v
+  #---
+  def item
+    Struct.new(:a).new(1)
+  end
+  box = Struct.new(:name).new(item)
+  p item == box.name
+  #---
+  def show(x)
+    p x
+  end
+  k = Struct.new(:a)
+  show(k.new(1))
+  #---
+  k = Data.define
+  p k.new
+  j = Struct.new(:a)
+  p j.new(1)
+  #---
+  $k = Struct.new(:a)
+  class Factory
+    def self.new = $k
+  end
+  K = Factory.new
+  p $k.name
+  #---
+  k = Struct.new(:a)
+  xs = [1, [2]]
+  print xs
+  print "\n"
+  p k.new(1).a
+  #---
+  class Sink
+    def write(v)
+      p v
+    end
+  end
+  k = Struct.new(:a)
+  x = 1
+  Sink.new.write(x)
+  p k.new(2).a
+  #---
+  s = +"abc"
+  begin
+    IO::Buffer.for(s) { |b| (s).setbyte(0, 90); p b.get_string }
+  rescue RuntimeError => e
+    p e.class
+  end
+  #---
+  module M
+  end
+  v = M
+  begin
+    eval("1")
+  rescue
+  end
+  p v
+  class C < M
+  end
+  puts "ok"
+  #---
+  module M
+  end
+  v = M
+  class C < M
+  end
+  puts "ok"
+  #---
+  module M
+  end
+  v = M
+  begin
+    raise "for class M"
+  rescue => e
+    puts e.message
+  end
+  p v
+  #---
+  S = Struct.new(*{ a: puts(:side) }.keys)
+  p S.new(1).a
+  #---
+  ks = %w[a]
+  def chg(s)
+    s.replace("b")
+  end
+  chg(*ks)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  k = Data.define
+  p k.new
+  puts "#{k.new}"
+  #---
+  S = Struct.new(*{ a: 1 }.keys)
+  p S.new(1)
+  #---
+  #---
   t = Time.at(0).getlocal("+09:00")
   puts t, t.gmtime
   #---
@@ -676,4 +774,398 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   #---
   m = 1.method(:+)
   begin; "a" + m; rescue => e; puts e.class, e.message; end
+  #---
+  def fold(list, &rule) = list.inject(&rule)
+  p fold([1, 2, 3], &:+), fold([[1], [2]], &:concat)
+  class Own
+    def inject(a = 0) = [:own, a]
+  end
+  class Sub < Own; end
+  p Own.new.inject, fold(Sub.new, &:+), fold([4, 5], &:+)
+  #---
+  s = +"d"
+  Dir.mkdir("d")
+  d = Dir.new(s)
+  s.replace("other")
+  p d.path
+  d.path.replace("x")
+  p d.path
+  #---
+  Dir.mkdir("d")
+  Dir.chdir("d") do
+    File.write("a", "A")
+    p File.exist?(File.join(Dir.pwd, "a"))
+    p File.read("#{Dir.pwd}/a")
+  end
+  #---
+  Dir.mkdir("d")
+  Dir.chdir("d") { p File.expand_path("a").start_with?("/d") }
+  #---
+  File.write("a", "A")
+  File.chmod(0, "a")
+  p File.read("a")
+  #---
+  File.write("a", "A", perm: 0)
+  p File.read("a")
+  #---
+  File.open("a", "w", 0o600) { |f| f.write("q") }
+  p File.read("a")
+  File.chmod(0o400, "a")
+  p File.read("a")
+  #---
+  def item
+    Struct.new(:a).new(1)
+  end
+  p({ item => 1, item => 2 }.size)
+  #---
+  $k = Struct.new(:a)
+  K = 1.then { $k }
+  p $k.name
+  #---
+  File.write("a", "A")
+  begin
+    p FileTest.ftype("a")
+  rescue NoMethodError => e
+    p e.class
+  end
+  #---
+  require "tmpdir"
+  begin
+    Dir.glob("*", sort: Dir.tmpdir)
+  rescue ArgumentError => e
+    puts e.message.size > 2000
+    puts e.message
+  end
+  #---
+  $s = +"abc"
+  class C; def initialize; $s.setbyte(0, 90); end; end
+  begin
+    IO::Buffer.for($s) { |b| C.new; p b.get_string }
+  rescue => e
+    p e.class
+  end
+  #---
+  s = +"abc"
+  begin
+    IO::Buffer.for(s) { |b| s.public_send(:setbyte, 0, 90); p b.get_string }
+  rescue => e
+    p e.class
+  end
+  #---
+  module M
+    def self.size = self
+  end
+  v = M
+  p M.size < Object
+  #---
+  module M; end
+  begin
+    raise "x"
+  rescue => e
+    e = M
+    p e.class
+  end
+  #---
+  puts :start
+  class A
+    def map
+      yield 1, 2
+    end
+  end
+  class B < A; end
+  class C < B; end
+  f = proc { |x = 0| p x }
+  C.new.map(&f)
+  #---
+  ks = %w[a]
+  ks.count { |s| s.replace("b"); true }
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  p defined?(__FILE__ == $0)
+  #---
+  require "socket"
+  Dir.mkdir("d")
+  s = UNIXServer.new("d/s")
+  File.chmod(0600, "d/s")
+  p 1
+  #---
+  require "socket"
+  Dir.mkdir("d")
+  s = UNIXServer.new("d/s")
+  File.delete("d/s")
+  File.chmod(0700, "d")
+  p 1
+  #---
+  require "socket"
+  Dir.mkdir("d")
+  s = UNIXServer.new("d/s")
+  File.chmod(0o600, "d/s")
+  p File.read("d/s")
+  #---
+  Dir.mkdir("d")
+  begin
+    p FileTest::SEPARATOR
+  rescue NameError => e
+    p e.class
+  end
+  #---
+  $s = +"abc"
+  class C; def self.new = $s.setbyte(0, 90); end
+  begin
+    IO::Buffer.for($s) { |b| C.new; p b.get_string }
+  rescue => e
+    p e.class
+  end
+  #---
+  IO::Buffer.for(+"abc") { |b| p :clear; p b.get_string }
+  #---
+  module M; end
+  v = M
+  class Box
+    def size = self
+    def class = (puts "asked"; 1)
+    def <(o) = 2
+  end
+  p v.name, Box.new.size < 3
+  #---
+  puts :start
+  module M
+    class C
+      def map = yield(1, 2)
+    end
+  end
+  class C
+    def map(&b) = [[3, 4]].map(&b)
+  end
+  f = proc { |x = 0| p x }
+  M::C.new.map(&f)
+  C.new.map(&f)
+  #---
+  begin
+    class A < B; end
+  rescue NameError => e
+    p e.class
+  end
+  class B < A; end if false
+  k = RuntimeError
+  begin
+    raise k, "m"
+  rescue => e
+    p e.class
+  end
+  #---
+  E = RuntimeError
+  class C < E; end
+  [C].each do |k|
+    begin
+      raise k, "m"
+    rescue => e
+      p e.class
+    end
+  end
+  #---
+  class A
+    KEYS = %i[a]
+  end
+  begin
+    S = Struct.new(*KEYS)
+  rescue NameError
+    puts "missing"
+  end
+  #---
+  class A
+    KEYS = %i[a]
+    S = Struct.new(*KEYS)
+  end
+  T = Struct.new(*A::KEYS)
+  p A::S.new(1).a, T.new(2).a
+  #---
+  class C
+    def +(s)
+      s.replace("b")
+      self
+    end
+  end
+  ks = %w[a]
+  ks.sum(C.new)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  Dir.mkdir("d")
+  File.write("d/a", "A")
+  File.chmod(0, "d")
+  p File.read("d/a")
+  #---
+  Dir.mkdir("d")
+  File.chmod(0o700, "d")
+  File.write("d/a", "A")
+  p File.read("d/a"), Dir.children("d"), File.exist?("d/b")
+  File.chmod(0o755, "d")
+  p File.stat("d").directory?
+  #---
+  Dir.mkdir("d", 0)
+  p Dir.exist?("d")
+  File.chmod(0o500, "d")
+  p Dir.exist?("d")
+  p Dir.children("d")
+  #---
+  Dir.mkdir("d")
+  Dir.mkdir("t")
+  File.write("t/f", "x")
+  File.symlink("../t/f", "d/l")
+  File.chmod(0, "d")
+  p File.read("d/l")
+  #---
+  require "tmpdir"
+  Dir.mktmpdir do |d|
+    Dir.mkdir("#{d}/sub")
+    File.write("#{d}/sub/f", "x")
+    File.chmod(0, "#{d}/sub")
+  end
+  puts "done"
+  #---
+  Dir.mkdir("d")
+  File.chmod(0, "d")
+  Dir.rmdir("d")
+  p Dir.exist?("d")
+  #---
+  Dir.mkdir("d")
+  File.chmod(0, "d")
+  Dir.chdir("d") { p 1 }
+  #---
+  class V
+    def |(other)
+      puts "positional"
+      0
+    end
+  end
+  module K
+    A = V.new
+    B = V.new
+  end
+  Dir.mkdir("d")
+  p Dir.glob("*", K::A | K::B, flags: 0, base: "d")
+  #---
+  s = +"abc"
+  IO::Buffer.for(s) do |b|
+    m = :setbyte
+    begin
+      s.method(m).call(0, 90)
+    rescue => e
+      p e.class
+    end
+    p b.get_string
+  end
+  #---
+  module M
+    KEYS = [:a]
+    private_constant :KEYS
+  end
+  begin
+    S = Struct.new(*M::KEYS)
+  rescue NameError
+    puts :missing
+  end
+  #---
+  class Mutator
+    def to_ary = []
+    def ==(xs)
+      xs[0] = :b
+      true
+    end
+  end
+  ks = [:a]
+  ks == Mutator.new
+  S = Struct.new(*ks)
+  p S.members
+  #---
+  ks = %w[a]
+  ks.first.to_s.replace("b")
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  ks = %w[a]
+  def chg(s) = s.replace("b")
+  chg(*ks.reverse)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  ks = %w[a]
+  class X
+    def to_str = "x"
+    def ==(s)
+      s.replace("b")
+      true
+    end
+  end
+  ks.count(X.new)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  ks = %w[a].freeze
+  2.times do
+    p Struct.new(*ks.map(&:to_sym)).members
+    ks.first.replace("b")
+  end
+  #---
+  KEYS = %w[a b].freeze
+  S = Struct.new(*KEYS.map(&:to_sym))
+  KEYS.each { |k| puts k }
+  p S.members
+  #---
+  p IO::Buffer.respond_to?(:for), IO::Buffer.respond_to?(:string)
+  #---
+  $s = +"abc"
+  begin
+    IO::Buffer.for($s) { $s <<= "d" }
+  rescue RuntimeError => e
+    puts e.class
+  end
+  p $s
+  #---
+  s = +"abc"
+  begin
+    IO::Buffer.for(s) do |outer|
+      IO::Buffer.for(s) { |inner| p inner.get_string }
+    end
+  rescue RuntimeError => e
+    puts e.class
+  end
+  #---
+  b = IO::Buffer.new(4)
+  p b.instance_variable_defined?(:@memory)
+  #---
+  require "tmpdir"
+  Dir.mktmpdir { |d| p File.basename(d).start_with?("d") }
+  #---
+  require "tmpdir"
+  Dir.mktmpdir { |d| puts d.delete_prefix(Dir.tmpdir).size > 4 }
+  #---
+  require "tmpdir"
+  Dir.mktmpdir do |d|
+    File.write("#{d}/b", "x")
+    File.write("#{d}/a", "y")
+    puts Dir.glob("#{d}/*").sort.map { |f| File.basename(f) }
+    p Dir.glob("#{d}/a") == ["#{d}/a"]
+  end
+  #---
+  Dir.mkdir("d")
+  File.write("d/a", "x")
+  p File.stat("d/a").size
+  p File.read(File::NULL)
+  #---
+  class C
+    def ==(x) = :ok
+  end
+  Dir.mkdir("d")
+  p(C.new == Dir.pwd)
+  #---
+  begin
+    p(__FILE__.==($0, &raise("boom")))
+  rescue RuntimeError => e
+    puts e.message
+  end
+  p(__FILE__ == $0)
 RUBY
+abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

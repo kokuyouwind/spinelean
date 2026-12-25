@@ -26,6 +26,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require "pathname"
 require_relative "pr_checks"
 require_relative "known_differences"
 ENV["LC_ALL"] = "C.UTF-8"
@@ -90,7 +91,7 @@ module ChangedPrograms
   # 読む側のコード dir（harness/ の形のディレクトリ）で path を読む。読めなければ nil。例外で落ちたら、その説明の文字列。
   # name は起動するときのファイル名（`__FILE__` を表示するプログラムでは、CRuby に渡す名前とそろえる）
   def read(path, name = File.basename(path))
-    SpinelAst.program(File.read(path), name)
+    SpinelAst.program(defined?(RequiredFiles) ? RequiredFiles.read(path) : File.read(path), name)
   rescue SpinelAst::Unsupported
     nil
   rescue StandardError, SystemStackError => e
@@ -133,7 +134,10 @@ module ChangedPrograms
 
     args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
     # 環境変数を空にするのは、ENV を使うものだけ（空だとロケールも決まらず、CRuby の inspect の結果が変わる）
-    input = ProgramInput.new(args: args.split, stdin:, env: File.binread(path).match?(/\bENV\b/n) ? {} : nil)
+    files = defined?(RequiredFiles) ? RequiredFiles.files(path) : [path]
+    texts = files.map { File.binread(_1) }
+    env = {} if texts.any? { _1.match?(/\bENV\b/n) }
+    input = ProgramInput.new(args: args.split, stdin:, env:, zone: env.nil? && texts.any? { _1.match?(/\bTime\b/n) } ? 0 : nil)
     sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
     return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
 
@@ -151,14 +155,30 @@ module ChangedPrograms
     key = reader_key(dir)
     stores = CACHES.select { File.directory?(File.dirname(_1)) }
     known = stores.reduce({}) { |found, store| found.merge(kept(File.join(store, key))) }
-    names = files.map { |f| Digest::SHA256.hexdigest("#{File.basename(f)}\0#{File.binread(f)}") }
+    require_relative "required_files"
+    # require_relative で読み込むファイルの場所と中身も、読み方を決める
+    names = keys(files)
     left = files.zip(names).reject { |_, name| known.key?(name) }
     unless left.empty?
-      known.merge!(left.map(&:last).zip(digests(dir, left.map(&:first), jobs)).to_h)
+      read = left.map(&:last).zip(digests(dir, left.map(&:first), jobs))
+      # 読んでいる間に中身が変わったものは、鍵と結果が違う版になりうる
+      abort "changed-programs: 読んでいる間にプログラムが変わった" unless keys(left.map(&:first)) == left.map(&:last)
+      known.merge!(read.to_h)
       stores.each { |store| keep(store, key, known) }
     end
     puts "changed-programs: #{files.size} 本のうち #{left.size} 本を読んだ（残りは前に読んだもの）"
     known.values_at(*names)
+  end
+
+  # 名前と、読み込むファイルも含めた中身を表す鍵
+  def keys(files)
+    files.map do |f|
+      others = RequiredFiles.files(f).drop(1)
+      top = File.dirname(File.realpath(f))
+      # 同じファイルを読み込んでいても、読み込む場所が違えば、つなげた文面が違う
+      whole = others.empty? ? [] : [RequiredFiles.read(f).b]
+      Digest::SHA256.hexdigest([File.basename(f), File.binread(f), *whole, *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
+    end
   end
 
   # dir の ast.rb が読み込むファイル（library_sources/ は、書き換えが文面として読む）の中身と、CRuby の版
@@ -207,6 +227,8 @@ module ChangedPrograms
     return puts("changed-programs: 読む側は変わっていない") if touched.grep(PrChecks::READER).empty?
 
     files = programs if files.empty?
+    require_relative "required_files"
+    versions = files.zip(keys(files)).to_h
     old, new = [base_harness(commit), __dir__].map { readings(_1, files, jobs) }
     abort "changed-programs: 読んだ数が合わない" unless [old, new].all? { _1.size == files.size }
 
@@ -215,6 +237,7 @@ module ChangedPrograms
     return if changed.empty?
 
     before, after = [base_harness(commit), __dir__].map { results(_1, changed, jobs) }
+    abort "changed-programs: 動かしている間にプログラムが変わった" unless keys(changed) == versions.values_at(*changed)
     rows = changed.zip(before, after)
     File.write(list, rows.map { |f, b, a| "#{f}\t#{RESULTS[b]}\t#{RESULTS[a]}\n" }.join) if list
     rows.map { |_, b, a| "#{RESULTS[b]} → #{RESULTS[a]}" }.tally.sort.each { |k, n| puts "  #{k}: #{n} 本" }

@@ -1,4 +1,4 @@
-spinelean: tests/spinelean/struct_retry.rb は spinelean の Ruby の外です（5 か所）
+spinelean: tests/spinelean/struct_retry.rb は spinelean の Ruby の外です（4 か所）
   2 行目: Struct のメンバーに `size` は使えません（識別子の名前で、Struct がすでに持つメソッドの名前でないもの）
        2 | Point = Struct.new(:x, :size)
          → 別の名前にしてください
@@ -7,8 +7,6 @@ spinelean: tests/spinelean/struct_retry.rb は spinelean の Ruby の外です�
          → `@x` ではなく `x`・`self.x = v` と書いてください
   14 行目: `Struct.new` で作ったクラス `Pair` を継承する形はまだありません
       14 | class Triple < Pair
-  18 行目: `Struct.new` はトップレベルの定数への代入（`P = Struct.new(:x, :y)`）か `class P < Struct.new(:x, :y)` にだけ書けます
-      18 |   Struct.new(:z)
   26 行目: `retry` は `rescue` の節の本体（ブロック・proc・メソッドの定義の中を除く）にだけ書けます
       26 |       retry
   spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください

@@ -32,7 +32,7 @@ abort "ruby-to-lean: harness/targets.txt にないファイル: #{unknown.join('
 TARGETS.each do |rel, mod|
   next unless only.empty? || only.include?(rel)
 
-  json = JSON.generate(SpinelAst.program(File.read(File.join(ROOT, rel)), rel), max_nesting: 0)
+  json = JSON.generate(SpinelAst.program(RequiredFiles.read(File.join(ROOT, rel)), rel), max_nesting: 0)
   src, err, ok = SemCache.run(LEAN_SEM, "lean-src", mod, rel, json)
   abort "ruby-to-lean: #{rel}: #{err}" unless ok
   out = File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean")

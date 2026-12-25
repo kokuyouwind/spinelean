@@ -1629,6 +1629,7 @@ module SourceRewrite
 end
 
 require_relative "source_rewrite_alias_copies"
+require_relative "source_rewrite_anonymous_records"
 require_relative "source_rewrite_bindings"
 require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_block_arguments"
@@ -1688,6 +1689,7 @@ require_relative "source_rewrite_implicit"
 require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_io_buffer"
 require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
 require_relative "source_rewrite_keyword_calls"
@@ -1705,6 +1707,7 @@ require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
 require_relative "source_rewrite_mixin_inspect"
+require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_object_ids"
@@ -1717,12 +1720,14 @@ require_relative "source_rewrite_params"
 require_relative "source_rewrite_plain_forms"
 require_relative "source_rewrite_proc_jumps"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_raised_values"
 require_relative "source_rewrite_random"
 require_relative "source_rewrite_random_draws"
 require_relative "source_rewrite_range_new"
 require_relative "source_rewrite_range_values"
 require_relative "source_rewrite_range_walk"
 require_relative "source_rewrite_record_class"
+require_relative "source_rewrite_record_members"
 require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
@@ -1781,6 +1786,7 @@ module SourceRewrite
     ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
+    IoBufferPass,        # IO::Buffer（source_rewrite_io_buffer.rb。FilePass の前）
     FilePass,            # ファイル・パイプ・パスの計算（source_rewrite_files.rb）
     ErrnoPass,           # システムコールの例外 `Errno::ENOENT` などと SystemCallError（source_rewrite_errno.rb。FilePass の後）
     TimePass,            # 組み込みの Time では読めない使い方（strftime・時差のある Time など。source_rewrite_time.rb）
@@ -1790,8 +1796,10 @@ module SourceRewrite
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     EnvPass,             # InputPass が読めない ENV の使い方（source_rewrite_env.rb）
+    RecordMembersPass,   # `Struct.new(*KEYS)`・`Struct.new(nil, :a)` のメンバーの並び（source_rewrite_record_members.rb）
     ConstantBlockPass,   # `Kernel.proc { … }`・変数に入れた親の `Class.new(k) { … }`（source_rewrite_constant_blocks.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
+    AnonymousRecordPass, # 名前のない `k = Struct.new(:a)`・`Data.define(:a)`（source_rewrite_anonymous_records.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
     HookBodyPass,        # フックの本体（source_rewrite_hook_bodies.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
@@ -1889,6 +1897,8 @@ module SourceRewrite
     EachValuesPass,      # （2回目）
     ModulePass,          # モジュールの中の include・attr_reader、extend、module_function、private
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
+    ModuleValuePass,     # 値として使うモジュール `x = M`・`xs.grep(Comparable)`（source_rewrite_module_values.rb）
+    RaisedValuePass,     # 例外クラスでないクラスの値もあるファイルの `raise k, msg`（source_rewrite_raised_values.rb）
     IvarListPass,        # `o.instance_variables`（source_rewrite_ivar_lists.rb）
     ReflectionPass,      # `instance_variable_get`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）

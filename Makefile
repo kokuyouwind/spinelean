@@ -125,6 +125,7 @@ check-static: unicode-ctype-tables
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: anonymous-record-check
 check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: boundary-int-check
@@ -139,20 +140,24 @@ check-multi: core-base-check
 check-multi: core-class-check
 check-multi: core-reopen-check
 check-multi: definition-check
+check-multi: directory-check
 check-multi: enum-block-value-check
 check-multi: error-fields-check
 check-multi: exc-cause-check
 check-multi: exit-check
 check-multi: fiber-check
 check-multi: file-check
+check-multi: file-stat-check
 check-multi: fixed-code-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: io-buffer-check
 check-multi: keyword-box-check
 check-multi: last-match-check
 check-multi: method-table-check
 check-multi: method-value-check
+check-multi: module-value-check
 check-multi: namespace-check
 check-multi: own-name-check
 check-multi: own-new-check
@@ -166,6 +171,7 @@ check-multi: random-value-check
 check-multi: range-value-check
 check-multi: reflection-check
 check-multi: regexp-syntax-check
+check-multi: required-files-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
 check-multi: small-forms-check
@@ -456,6 +462,21 @@ fiber-check: $(LEAN_DEP)
 file-check: $(LEAN_DEP)
 	$(CRUBY) harness/file_check.rb --seed 1 --count 120
 
+# 権限・時刻・umask・リンクの書き換えのランダムな差分テスト（docs/decisions/2026-12-25-file-stat.md）
+.PHONY: file-stat-check
+file-stat-check: $(LEAN_DEP)
+	$(CRUBY) harness/file_stat_check.rb --seed 1 --count 60
+
+# ディレクトリの列挙と、Dir.glob・File.fnmatch の書き換えのランダムな差分テスト（docs/decisions/2026-12-25-directories.md）
+.PHONY: directory-check
+directory-check: $(LEAN_DEP)
+	$(CRUBY) harness/directory_check.rb --seed 1 --count 60
+
+# IO::Buffer の書き換えのランダムな差分テスト（docs/decisions/2026-12-25-io-buffer.md）
+.PHONY: io-buffer-check
+io-buffer-check: $(LEAN_DEP)
+	$(CRUBY) harness/io_buffer_check.rb --seed 1 --count 50
+
 # 同じプログラムの中でつながるソケットの書き換えのランダムな差分テスト（docs/decisions/2026-12-25-program-sockets.md）
 .PHONY: socket-check
 socket-check: $(LEAN_DEP)
@@ -480,6 +501,21 @@ runtime-send-check: $(LEAN_DEP)
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200 --cruby-only
+
+# require_relative で分かれたプログラムを1つの文面にする読み方のランダムな差分テスト（docs/decisions/2026-12-25-required-files.md）
+.PHONY: required-files-check
+required-files-check: $(LEAN_DEP)
+	$(CRUBY) harness/required_files_check.rb --seed 1 --count 500
+
+# 名前のない Struct・Data のランダムな差分テスト（docs/decisions/2026-12-25-anonymous-records.md）
+.PHONY: anonymous-record-check
+anonymous-record-check: $(LEAN_DEP)
+	$(CRUBY) harness/anonymous_record_check.rb --seed 1 --count 200
+
+# 値として使うモジュールのランダムな差分テスト（docs/decisions/2026-12-25-module-values.md）
+.PHONY: module-value-check
+module-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/module_value_check.rb --seed 1 --count 250
 
 # 小さな書き方・トップレベルの define_method・組み込みのクラスの演算子の置き換えなどのランダムな差分テスト（docs/decisions/2026-12-25-plain-forms.md）
 .PHONY: constant-block-check

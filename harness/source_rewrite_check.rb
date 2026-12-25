@@ -16,6 +16,7 @@ require "json"
 require "open3"
 require "tmpdir"
 Encoding.default_external = Encoding::UTF_8
+require_relative "required_files"
 require_relative "source_rewrite"
 require_relative "time_limit"
 require_relative "warm"
@@ -57,7 +58,7 @@ end
 INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
 # 時計と乱数の値を記録する。書いたファイルは、後を動かすときに INPUT_PRELUDE が読む
 RECORD_PRELUDE = File.join(__dir__, "random_record.rb")
-READS_CLOCK = /\bTime\.(?:now|new)\b|\bclock_gettime\b/
+READS_CLOCK = /\bTime\.(?:now|new)\b|\bclock_gettime\b|\b(?:File|FileTest)\b.*\b(?:l?stat|[mac]time|birthtime|umask|world_\w+\?)|\.(?:l?stat|[mac]time|umask)\b/
 # 自作の `===` を `__sr_case_eq` に変えても、`case … in` は元の文面のままで、harness/ast_pattern.rb が呼び分ける。CRuby でも動くように `===` を戻す
 PATTERN_PRELUDE = <<~RUBY
   class Module
@@ -149,6 +150,9 @@ def outside?(a, b)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
   return true if b[2].include?("can't iterate from Time::v")
 
+  # 自分を含む配列の `puts`。書き換えが足す flatten は、意味論では対象外で止まる
+  return true if b[1] != 0 && b[2].start_with?("tried to flatten recursive array") && a[0].start_with?(b[0])
+
   la, lb = a[0].lines, b[0].lines
   i = lb.each_index.find { |k| lb[k] != la[k] }
   !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x/)
@@ -160,7 +164,7 @@ def struct_stop?(a, b) = b[1] != 0 && b[2].match?(/\Astack level too deep|\Aunde
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
 # 起動を使い回して同じにならなければ、1本ずつ起動して比べ直す
 def check(dir, f, skip, how, warm: true)
-  src = File.read(f)
+  src = RequiredFiles.read(f)
   return [false, false, false, nil] unless src.valid_encoding?
 
   return [false, false, false, nil] if skip

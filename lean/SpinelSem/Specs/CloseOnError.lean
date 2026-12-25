@@ -44,7 +44,7 @@ theorem program_output (m : IntMode) :
 -/
 
 /-- トップレベルの `write_log` の定義まで（読む前の書き換えが入れたクラスを含む）。 -/
-def defs : Program := CloseOnError.program.take 14
+def defs : Program := CloseOnError.program.take 11
 
 /-- `defs` を動かした後のメソッド表。 -/
 def methods : Methods :=

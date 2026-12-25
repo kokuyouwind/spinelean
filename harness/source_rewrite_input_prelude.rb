@@ -32,6 +32,9 @@ module Kernel
   end
 end
 
+# 値として書いた組み込みのモジュール（harness/source_rewrite_module_values.rb）
+[Comparable, Enumerable, Kernel, Module].each { |m| Object.const_set("#{m}__sr_v", m) }
+
 # Method の値の代わりに置くオブジェクト（harness/source_rewrite_methods.rb）の `==`・`hash` は、意味論では対象外で止まる
 %w[Method__sr_object Unbound__sr_object].each do |name|
   c = Object.const_set(name, Class.new)
