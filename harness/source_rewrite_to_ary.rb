@@ -28,6 +28,10 @@ module SourceRewrite
                        instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|public_send|__send__)(?!\w)/xn
     # ブロックに、いつも引数を2つ以上渡すもの
     PAIRS = %i[each_with_index each_with_object each_pair each_index].freeze
+    # 受け手が何でも、ブロックに値を1つずつ渡すもの
+    ONE = %i[each map collect flat_map each_value each_key transform_values transform_keys sum group_by each_entry reverse_each cycle filter_map].freeze
+    # Hash の片方だけを渡すもの
+    VALUES = %i[each_value each_key transform_values transform_keys].freeze
     # 配列にも、to_ary を持つ値にもならない呼び出し
     PLAIN = %i[inspect to_s to_sym to_i to_f size length count join class name nil? empty? include? equal? is_a? kind_of? instance_of? ! == != < > <= >= frozen? object_id hash
                to_a map select reject sort uniq reverse keys values lines chars bytes split format sprintf].freeze
@@ -38,7 +42,8 @@ module SourceRewrite
       @defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :to_ary }
       return if @defs.empty?
 
-      raise GiveUp if code.match?(REFLECTION) || helpers_redefined? || first_statement.nil? || core_opened?
+      # 前の段が足した `respond_to?(:__sr_…)` は、この段が名前を変えるメソッドを調べない
+      raise GiveUp if code.gsub(/\brespond_to\?\(:#{PREFIX}/n, "").match?(REFLECTION) || helpers_redefined? || first_statement.nil? || core_opened?
       raise GiveUp unless @defs.all? { |d| plain_owner?(d) }
       # join の要素は、to_ary より先に to_str を見る
       raise GiveUp if code.match?(/\bto_str\b/n) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[join *].include?(n.name) }
@@ -70,7 +75,8 @@ module SourceRewrite
       when Prism::AliasMethodNode then raise GiveUp if n.slice.include?("to_ary")
       when Prism::CallNode then call(n)
       when Prism::MultiWriteNode then multi(n)
-      when Prism::MultiTargetNode, Prism::ForNode then raise GiveUp
+      when Prism::ForNode then raise GiveUp
+      when Prism::MultiTargetNode then raise GiveUp unless @spread&.key?(n)
       when Prism::BlockNode, Prism::LambdaNode then block(n)
       when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode
         op = n.binary_operator
@@ -216,20 +222,54 @@ module SourceRewrite
       @edits[n] = -> { "#{"(#{t} = #{text(v)}; " if used}#{render(n.location.start_offset, from, n.compact_child_nodes - [v])}#{ARY}_try(#{used ? t : text(v)})#{"; #{t})" if used}".b }
     end
 
-    # 引数を分けうるブロック
+    # 引数を分けうるブロック。`xs.each { |a, b| … }` を `xs.each { |t; a, b| a, b = __sr_ary_try(t); … }` に
     def block(n)
       ps = n.parameters
-      spread = case ps
-               when Prism::NumberedParametersNode then ps.maximum > 1
-               when Prism::BlockParametersNode
-                 q = ps.parameters
-                 q && (q.requireds + q.posts + [q.rest] + q.optionals).compact.then { |l| l.size > 1 || l.any?(Prism::MultiTargetNode) || q.rest.is_a?(Prism::ImplicitRestNode) }
-               end
-      return if !spread || n.is_a?(Prism::LambdaNode)
+      return if ps.nil? || n.is_a?(Prism::LambdaNode)
+      raise GiveUp if ps.is_a?(Prism::NumberedParametersNode) && ps.maximum > 1
+
+      q = ps.parameters if ps.is_a?(Prism::BlockParametersNode)
+      return if q.nil?
+
+      all = (q.requireds + q.posts + [q.rest] + q.optionals).compact
+      return unless all.size > 1 || all.any?(Prism::MultiTargetNode) || q.rest.is_a?(Prism::ImplicitRestNode)
 
       c = @parent[n]
-      raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || pairs?(c.receiver)) && !ps.is_a?(Prism::NumberedParametersNode)
+      # 値をいつも2つ以上渡すか、要素が文面でわかる配列なら、そのまま分かれる
+      split = all.size > 1 && !(c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || pairs?(c.receiver) && !VALUES.include?(c.name)))
+      return if !split && all.none?(Prism::MultiTargetNode)
+
+      raise GiveUp unless !split || c.is_a?(Prism::CallNode) && c.receiver && ONE.include?(c.name) && !method_names.include?(c.name) && !method_names.include?(:each)
+      raise GiveUp if all.size != q.requireds.size || ps.locals.any?
+
+      spread(n, ps, q.requireds, split)
     end
+
+    def spread(n, ps, params, split)
+      names = []
+      steps = []
+      heads = params.map do |r|
+        next r.name.to_s.tap { |v| names << v if split } if r.is_a?(Prism::RequiredParameterNode)
+
+        parts = r.lefts + [r.rest].compact + r.rights
+        raise GiveUp unless parts.all? { |x| x.is_a?(Prism::RequiredParameterNode) || x.is_a?(Prism::SplatNode) && x.expression.is_a?(Prism::RequiredParameterNode) }
+
+        (@spread ||= {}.compare_by_identity)[r] = true
+        names.concat(parts.map { |x| (x.is_a?(Prism::SplatNode) ? x.expression : x).name.to_s })
+        t = temp
+        names << t if split
+        steps << "#{parts.map(&:slice).join(", ")}#{"," if parts.size == 1 && parts[0].is_a?(Prism::RequiredParameterNode)} = #{ARY}_try(#{t})"
+        t
+      end
+      if split
+        t = temp
+        steps.unshift("#{heads.join(", ")} = #{ARY}_try(#{t})")
+        heads = [t]
+      end
+      @edits[ps] = -> { "|#{heads.join(", ")}; #{names.uniq.join(", ")}| #{steps.join("; ")};#{" nil" if n.body.nil?}#{blank_lines(ps)}" }
+    end
+
+    def blank_lines(n) = "\n" * n.slice.b.count("\n")
 
     # 要素が文面でわかるもの
     def pairs?(r)

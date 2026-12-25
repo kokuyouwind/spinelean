@@ -2,6 +2,8 @@
 
 # 書き換えの前後を比べるランダムな差分テスト（これを require_relative する *_check.rb）が、プログラムを動かす手続き
 
+require "etc"
+
 # 別のプロセスで動かした stdout と、最後まで動いたか
 def output(source)
   r, w = IO.pipe
@@ -22,14 +24,31 @@ def output(source)
   [out, $?.exitstatus]
 end
 
+# items の1つずつに block を動かした結果の並び。読む側（harness/ast.rb）は Ruby で書いてあるので、スレッドではなくプロセスで分ける
+def in_processes(items, jobs = Etc.nprocessors)
+  pipes = Array.new(jobs) do |k|
+    r, w = IO.pipe
+    pid = fork do
+      r.close
+      w.binmode.write(Marshal.dump((k...items.size).step(jobs).map { |i| [i, yield(items[i])] }))
+      w.close
+      exit!(0)
+    end
+    w.close
+    [r.binmode, pid]
+  end
+  parts = pipes.map do |r, pid|
+    text = r.read
+    Process.wait(pid)
+    abort "比べている途中でプロセスが止まりました" unless $?.success?
+    Marshal.load(text)
+  end
+  parts.flatten(1).sort_by(&:first).map(&:last)
+end
+
 # プログラム sources を、書き換えの前と後の CRuby と、意味論で動かして比べる。結果を表示し、違いがあれば終了ステータス 1 で終わる
 def compare_rewrites(title, sources, note)
-  queue = Queue.new
-  sources.each { queue << _1 }
-  queue.close
-  found = Queue.new
-  Array.new(Etc.nprocessors) { Thread.new { while (s = queue.pop) do found << compare_rewrite(s) end } }.each(&:join)
-  found = Array.new(found.size) { found.pop }
+  found = in_processes(sources) { |x| compare_rewrite(x) }
   tally = found.map(&:first).tally
   tally.default = 0
   puts "#{title}: #{sources.size} 本: 一致 #{tally[:same]}、意味論の対象外 #{tally[:stopped]}、読めない #{tally[:unread]}、違い #{tally[:different]}（#{note}）"

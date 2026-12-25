@@ -36,7 +36,7 @@ module SourceRewrite
         # 引数の数が合わない呼び出しなど、書き換えられないものは、動いたら対象外で止める
         next @edits[c] = -> { STOP } unless passable?(c, c.receiver.is_a?(Prism::ConstantReadNode) ? [d] : ds, front)
 
-        @checked ||= unknown_block?(c)
+        @checked ||= unknown_block?(c) && !made_block?(c)
         @edits[c] = -> { "#{text(c.receiver) + c.call_operator_loc.slice.b if c.receiver}#{new_name(name)}#{call_text(c, front).delete_prefix(head_text(c, c.receiver))}" }
       end
     end

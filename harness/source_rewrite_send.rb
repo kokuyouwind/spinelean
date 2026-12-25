@@ -25,9 +25,9 @@ module SourceRewrite
     # 呼び出す場所や、メソッドの一覧を見るもの。文面に足すと、ほかの書き換えが諦める
     REFLECTIVE = /\A(?:send|__\w+|public_send|(?:instance|class|module|define|undef|remove|alias|singleton|local|global|public|private|protected|const)_?\w*|eval|binding|methods?|extend|include|prepend|
                      require\w*|load|autoload\??|caller\w*|lambda|proc|loop|block_given\?|initialize\w*|to_enum|enum_for|catch|throw|fork|exec|exit!?|abort|system|spawn|trap|gets|readlines?|open|test|
-                     select!?|at_exit|set_trace_func|trace_var|untrace_var|srand|sleep|warn|method_missing|respond_to_missing\?|to_proc|object_id|equal\?|parameters)\z/x
-    # 受け手を書いて呼べない Kernel の関数のうち、上の KERNEL にないもの
-    PRIVATE = (Kernel.private_instance_methods(false).map(&:to_s) - KERNEL).freeze
+                     at_exit|set_trace_func|trace_var|untrace_var|srand|sleep|warn|method_missing|respond_to_missing\?|to_proc|object_id|equal\?|parameters)\z/x
+    # 受け手を書いて呼べない Kernel の関数のうち、上の KERNEL にないもの。select は、Array・Hash・Range にだけ呼ぶ（arm）
+    PRIVATE = (Kernel.private_instance_methods(false).map(&:to_s) - KERNEL - %w[select]).freeze
     # メソッドの一覧や探し方、send の意味が、文面と違いうるもの
     GIVE_UP = /\b(?:BasicObject|(?:Simple)?Delegator|DelegateClass|\w*Socket|class_eval|module_eval|instance_methods)\b/n
     MAX_NAMES = 30
@@ -57,7 +57,13 @@ module SourceRewrite
         dispatch(n, names) if names.any? || nested
       end
       lookups.each { |n| lookup(n) } unless @nodes.any? { |d| d.is_a?(Prism::DefNode) && MethodPass::RESERVED.include?(d.name) }
-      symbol_procs(procs) unless procs.empty? || @own.include?(:to_proc) || code.match?(/\b(?:equal\?|object_id|frozen\?|arity|parameters|no receiver)/n)
+      return if procs.empty? || @own.include?(:to_proc)
+
+      facts, procs = procs.partition { |n| symbol_fact(n) }
+      facts.each { |n| @edits[@parent[n]] = -> { (t = temp) && "((#{t} = (#{text(n.receiver)})).is_a?(Symbol) ? #{symbol_fact(n)} : #{t}.to_proc.#{@parent[n].name})" } }
+      return if %i[equal? object_id frozen? arity parameters].any? { |f| @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == f && facts.none? { |x| @parent[x].equal?(n) }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == f.to_s) } }
+
+      symbol_procs(procs) unless procs.empty?
     end
 
     def inside?(n, o) = n.location.start_offset >= o.location.start_offset && n.location.end_offset <= o.location.end_offset
@@ -79,7 +85,7 @@ module SourceRewrite
 
     def to_proc?(n)
       n.name == :to_proc && n.receiver && n.arguments.nil? && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) &&
-        !((n.receiver.is_a?(Prism::SymbolNode) && !@parent[n].is_a?(Prism::BlockArgumentNode)) || n.receiver.is_a?(Prism::LambdaNode) || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::HashNode))
+        !(n.receiver.is_a?(Prism::LambdaNode) || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::HashNode))
     end
 
     def collect_names
@@ -242,14 +248,32 @@ module SourceRewrite
       when "[]=" then plain && args.size == 2 && !@members.include?(f) ? "(#{r}[#{args[0]}] = #{args[1]})" : nil
       when *OPERATORS then plain && args.size == 1 && !@members.include?(f) ? "(#{r} #{f} (#{args[0]}))" : nil
       when SETTER then plain && args.size == 1 && @attrs.include?(f) && !@members.include?(f) ? "(#{r}.#{f.delete_suffix("=")} = #{args[0]})" : nil
-      when NAME then "#{r}.#{f}#{call}"
+      when "select" then @members.include?(f) ? nil : "(#{%w[Array Hash Range].map { |c| "#{r}.is_a?(#{c})" }.join(" || ")} ? #{r}.#{f}#{call} : #{PREFIX}out_of_model(\"a send of select to a value that is not an Array, Hash or Range\"))"
+      when NAME then f == "itself" && args.empty? && !@members.include?(f) ? r : "#{r}.#{f}#{call}"
       end
     end
 
     def uses_self?(d) = descendants(d).any? { |x| x.is_a?(Prism::SelfNode) || x.is_a?(Prism::InstanceVariableReadNode) || x.is_a?(Prism::InstanceVariableWriteNode) }
 
-    # 値を2つ渡しうるもの
-    PAIRS = %i[inject reduce each_with_index each_with_object sort min max minmax sort! each_pair any? all? zip map flat_map merge merge! update to_h chunk_while slice_when each_entry define_method].freeze
+    # `k.to_proc.arity`・`k.to_proc.lambda?` の、k が Symbol のときの値
+    def symbol_fact(n)
+      up = @parent[n]
+      return unless up.is_a?(Prism::CallNode) && n.equal?(up.receiver) && up.arguments.nil? && up.block.nil? && !up.safe_navigation?
+
+      { arity: "-2", lambda?: "true" }[up.name]
+    end
+
+    # 意味論が読む形に直せる、`to_proc` した Symbol の使い方か
+    def self.symbol_proc?(n, parent)
+      return false unless n.is_a?(Prism::CallNode) && n.name == :to_proc && n.receiver && n.arguments.nil? && n.block.nil?
+
+      up = parent[n]
+      up.is_a?(Prism::CallNode) && n.equal?(up.receiver) && %i[call === [] arity lambda?].include?(up.name) || !n.receiver.is_a?(Prism::SymbolNode)
+    end
+
+    # `&f` の f が `->(x) { x.sym }` のときと Symbol のときで、結果が違いうるもの（値を2つ渡すか、Hash で配列の分け方が違う）
+    PAIRS = %i[inject reduce each_with_index each_with_object sort sort! min max minmax merge merge! update to_h select reject filter select! reject! filter! keep_if delete_if chunk_while slice_when
+               define_method].freeze
 
     # `k.to_proc` は、k が Symbol なら、その名前を呼ぶ lambda。引数の数は決まっていないので、呼ぶ所の形ごとに読む
     def symbol_procs(sites)
@@ -257,23 +281,37 @@ module SourceRewrite
       calls.each { |n| symbol_call(@parent[n], n) }
       passed, values = values.partition { |n| @parent[n].is_a?(Prism::BlockArgumentNode) }
       # nil.to_proc だけは、`&nil` と違って例外になる
-      passed.each { |n| @edits[n] = n.receiver.is_a?(Prism::SymbolNode) ? -> { text(n.receiver) } : -> { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{t}.nil? ? #{t}.to_proc : #{t})" } }
-      return if values.empty? || !one_value_calls?
+      passed.each { |n| @edits[n] = n.receiver.is_a?(Prism::SymbolNode) ? -> { text(n.receiver) } : -> { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{t}.nil? ? raise(NoMethodError, \"undefined method 'to_proc' for nil\") : #{t})" } }
+      return if values.empty?
 
-      arms = symbol_arms("s", "x", [])
+      one = one_value_calls?
+      # Method の to_proc は MethodPass が読む
+      return if !one && code.match?(/\b(?:\w+_)?method\b/n) && !code.include?(BlockArgumentPass::VALUE)
+
+      arms = symbol_arms("s", one ? "x" : "r[0]", [])
       return if arms.empty?
+
+      # 値をいくつ渡されるかわからなければ、1つと2つを分ける
+      body = one ? "|x| #{arms}#{no_symbol}" : "|*r| r.size == 1 ? (#{arms}#{no_symbol}) : r.size == 2 ? (#{symbol_arms("s", "r[0]", ["r[1]"])}#{no_symbol}) : " \
+                                              "r.empty? ? raise(ArgumentError, \"no receiver given\") : #{PREFIX}out_of_model(\"Symbol#to_proc with many arguments\")"
 
       values.each { |n| @edits[n] = -> { "#{PREFIX}to_proc(#{text(n.receiver)})" } }
       prepend_definitions do
-        "def #{PREFIX}to_proc(v); v.is_a?(Symbol) ? #{PREFIX}symbol_proc(v.to_s) : v.to_proc; end; " \
-          "def #{PREFIX}symbol_proc(s); lambda { |x| #{arms}#{no_symbol} }; end;"
+        # 値を配列で受け取る proc に直せるように（PackedProcPass）、`v.to_proc` を残さない
+        other = one ? "v.to_proc" : "v.is_a?(Proc) ? v : v.is_a?(Hash) ? lambda { |k| v[k] } : #{"v.is_a?(Method) ? lambda { |*r| v.call(*r) } : " unless handed_blocks?}#{PREFIX}out_of_model(\"to_proc of a value that is not a Symbol, Proc, Hash or Method\")"
+        "def #{PREFIX}to_proc(v); v.is_a?(Symbol) ? #{PREFIX}symbol_proc(v.to_s) : #{other}; end; " \
+          "def #{PREFIX}symbol_proc(s); lambda { #{body} }; end;"
       end
     end
 
+    # Proc かもしれない値をブロックつきで呼ぶか。Method の代わりの lambda は、ブロックを受け取らない
+    def handed_blocks? = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && n.block && %i[call [] yield ===].include?(n.name) }
+
     def no_symbol = "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")"
 
+    # `x.map` のようにブロックなしで Enumerator を作る名前と、`x.any?(y)` は、候補にしない（あるだけで PackedProcPass が諦める）
     def symbol_arms(s, x, args, plain: true)
-      @names.filter_map { |f| (e = arm(f, x, args, [], "", plain, false, false, true)) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }.join
+      @names.reject { |f| (ProcPass::MAKERS + (args.any? ? PackedProcPass::MATCHERS : [])).include?(f.to_sym) && !@members.include?(f) }.filter_map { |f| (e = arm(f, x, args, [], "", plain, false, false, true)) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }.join
     end
 
     # `k.to_proc.call(x, y)` は、k が Symbol なら `x.k(y)`

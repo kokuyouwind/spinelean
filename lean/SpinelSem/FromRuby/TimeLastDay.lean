@@ -22,7 +22,7 @@ def Time__sr_v.«__sr_time_new» : MethodDef where
 def Time__sr_v.«__sr_time_s» : MethodDef where
   name := "__sr_time_s"
   params := []
-  body := (.seq (.ite (.isA (.ivar "@s") "NilClass") (.send .nil "%oom:a Time in the local time zone" []) .nil) (.ivar "@s"))
+  body := (.ivar "@s")
 
 /-- `class Time__sr_v` の `def __sr_time_n()` -/
 def Time__sr_v.«__sr_time_n» : MethodDef where
@@ -46,7 +46,7 @@ def Time__sr_v.«__sr_time_f» : MethodDef where
 def Time__sr_v.«__sr_time_off» : MethodDef where
   name := "__sr_time_off"
   params := []
-  body := (.seq (.ite (.isA (.ivar "@z") "NilClass") (.send .nil "%oom:a Time in the local time zone" []) .nil) (.ite (.opCall .eq (.ivar "@z") (.sym "utc")) (.int 0) (.ivar "@z")))
+  body := (.seq (.ite (.isA (.ivar "@z") "NilClass") (.ret (.call "Time__sr.here" [])) .nil) (.ite (.opCall .eq (.ivar "@z") (.sym "utc")) (.int 0) (.ivar "@z")))
 
 /-- `class Time__sr_v` の `def __sr_time_day()` -/
 def Time__sr_v.«__sr_time_day» : MethodDef where
@@ -306,6 +306,12 @@ def Time__sr.«self.days_of_week» : MethodDef where
   params := []
   body := (.arr [(.str "Sunday"), (.str "Monday"), (.str "Tuesday"), (.str "Wednesday"), (.str "Thursday"), (.str "Friday"), (.str "Saturday")])
 
+/-- `module Time__sr` の `def self.here()` -/
+def Time__sr.«self.here» : MethodDef where
+  name := "here"
+  params := []
+  body := (.send .nil "%oom:a Time in the local time zone" [])
+
 /-- `module Time__sr` の `def self.pad(x)` -/
 def Time__sr.«self.pad» : MethodDef where
   name := "pad"
@@ -442,13 +448,13 @@ def Time__sr.«self.spills?» : MethodDef where
 def Time__sr.«self.zoned» : MethodDef where
   name := "zoned"
   params := ["a", "o"]
-  body := (.seq (.ite (.andOp (.andOp (.andOp (.notOp (.isA (.var "o") "NilClass")) (.opCall .ne (.var "o") (.sym "utc"))) (.opCall .ge (.send (.var "o") "abs" []) (.int 86400))) (.call "Time__sr.outside?" [(.var "a")])) (.send .nil "%oom:Time.new with a part and an offset out of range" []) .nil) (.seq (.assign "s" (.call "Time__sr.build" [(.var "a")])) (.seq (.ite (.isA (.var "o") "NilClass") .nil (.call "Time__sr.range" [(.var "o")])) (.seq (.ite (.andOp (.opCall .eq (.var "o") (.sym "utc")) (.orOp (.opCall .eq (.send (.var "a") "[]" [(.int 3)]) (.int 24)) (.opCall .eq (.send (.var "a") "[]" [(.int 5)]) (.int 60)))) (.send .nil "%oom:Time.new in UTC with an hour or a second past its end" []) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "o") "NilClass")) (.orOp (.opCall .eq (.var "o") (.sym "utc")) (.opCall .lt (.var "o") (.int 0)))) (.call "Time__sr.spills?" [(.var "a")])) (.send .nil "%oom:Time.new with a day past the end of its month" []) .nil) (.seq (.assign "t" (.new "Time__sr_v" [(.ite (.isA (.var "o") "NilClass") .nil (.call "__sr_minus" [(.send (.var "s") "[]" [(.int 0)]), (.ite (.opCall .eq (.var "o") (.sym "utc")) (.int 0) (.var "o"))])), (.send (.var "s") "[]" [(.int 1)]), (.send (.var "s") "[]" [(.int 2)]), (.var "o"), .nil])) (.ite (.opCall .eq (.var "o") (.sym "utc")) (.send (.var "t") "__sr_time_new" []) (.var "t"))))))))
+  body := (.seq (.ite (.andOp (.andOp (.andOp (.notOp (.isA (.var "o") "NilClass")) (.opCall .ne (.var "o") (.sym "utc"))) (.opCall .ge (.send (.var "o") "abs" []) (.int 86400))) (.call "Time__sr.outside?" [(.var "a")])) (.send .nil "%oom:Time.new with a part and an offset out of range" []) .nil) (.seq (.assign "s" (.call "Time__sr.build" [(.var "a")])) (.seq (.ite (.isA (.var "o") "NilClass") .nil (.call "Time__sr.range" [(.var "o")])) (.seq (.ite (.andOp (.opCall .eq (.var "o") (.sym "utc")) (.orOp (.opCall .eq (.send (.var "a") "[]" [(.int 3)]) (.int 24)) (.opCall .eq (.send (.var "a") "[]" [(.int 5)]) (.int 60)))) (.send .nil "%oom:Time.new in UTC with an hour or a second past its end" []) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "o") "NilClass")) (.orOp (.opCall .eq (.var "o") (.sym "utc")) (.opCall .lt (.var "o") (.int 0)))) (.call "Time__sr.spills?" [(.var "a")])) (.send .nil "%oom:Time.new with a day past the end of its month" []) .nil) (.seq (.assign "t" (.new "Time__sr_v" [(.call "__sr_minus" [(.send (.var "s") "[]" [(.int 0)]), (.ite (.isA (.var "o") "NilClass") (.call "Time__sr.here" []) (.ite (.opCall .eq (.var "o") (.sym "utc")) (.int 0) (.var "o")))]), (.send (.var "s") "[]" [(.int 1)]), (.send (.var "s") "[]" [(.int 2)]), (.var "o"), .nil])) (.ite (.opCall .eq (.var "o") (.sym "utc")) (.send (.var "t") "__sr_time_new" []) (.var "t"))))))))
 
 /-- `module Time__sr` の `def self.make(xs, z)` -/
 def Time__sr.«self.make» : MethodDef where
   name := "make"
   params := ["xs", "z"]
-  body := (.seq (.ite (.andOp (.opCall .eq (.send (.var "xs") "size" []) (.int 1)) (.isA (.send (.var "xs") "[]" [(.int 0)]) "String")) (.ret (.call "Time__sr.parse" [(.send (.var "xs") "[]" [(.int 0)]), (.var "z")])) .nil) (.seq (.ite (.orOp (.send (.var "xs") "empty?" []) (.opCall .gt (.send (.var "xs") "size" []) (.int 7))) (.send .nil "%oom:Time.new with this number of arguments" []) .nil) (.seq (.ite (.andOp (.opCall .eq (.send (.var "xs") "size" []) (.int 7)) (.notOp (.isA (.var "z") "NilClass"))) (.send .nil "%oom:Time.new with two offsets" []) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "z") "NilClass")) (.isA (.send (.var "xs") "[]" [(.int 1)]) "String")) (.notOp (.send (.send (.var "xs") "[]" [(.int 1)]) "match?" [(.send (.str "[0-9]") "%regexp" [(.int 0)])]))) (.send .nil "%oom:Time.new with the name of a month and in:" []) .nil) (.seq (.assign "o" (.ite (.opCall .eq (.send (.var "xs") "size" []) (.int 7)) (.send (.var "xs") "[]" [(.int 6)]) (.var "z"))) (.seq (.assign "a" (.call "Time__sr.fields" [(.var "xs")])) (.call "Time__sr.zoned" [(.var "a"), (.ite (.isA (.var "o") "NilClass") .nil (.call "Time__sr.shift" [(.var "o")]))])))))))
+  body := (.seq (.ite (.andOp (.opCall .eq (.send (.var "xs") "size" []) (.int 1)) (.isA (.send (.var "xs") "[]" [(.int 0)]) "String")) (.ret (.call "Time__sr.parse" [(.send (.var "xs") "[]" [(.int 0)]), (.var "z")])) .nil) (.seq (.ite (.orOp (.send (.var "xs") "empty?" []) (.andOp (.opCall .gt (.send (.var "xs") "size" []) (.int 7)) (.notOp (.isA (.var "z") "NilClass")))) (.send .nil "%oom:Time.new with this number of arguments" []) .nil) (.seq (.ite (.opCall .gt (.send (.var "xs") "size" []) (.int 7)) (.raiseC "ArgumentError" (.interp [(.str "wrong number of arguments (given "), (.call "__sr_text" [(.send (.var "xs") "size" [])]), (.str ", expected 0..7)")])) .nil) (.seq (.ite (.andOp (.opCall .eq (.send (.var "xs") "size" []) (.int 7)) (.notOp (.isA (.var "z") "NilClass"))) (.send .nil "%oom:Time.new with two offsets" []) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "z") "NilClass")) (.isA (.send (.var "xs") "[]" [(.int 1)]) "String")) (.notOp (.send (.send (.var "xs") "[]" [(.int 1)]) "match?" [(.send (.str "[0-9]") "%regexp" [(.int 0)])]))) (.send .nil "%oom:Time.new with the name of a month and in:" []) .nil) (.seq (.assign "o" (.ite (.opCall .eq (.send (.var "xs") "size" []) (.int 7)) (.send (.var "xs") "[]" [(.int 6)]) (.var "z"))) (.seq (.assign "a" (.call "Time__sr.fields" [(.var "xs")])) (.call "Time__sr.zoned" [(.var "a"), (.ite (.isA (.var "o") "NilClass") .nil (.call "Time__sr.shift" [(.var "o")]))]))))))))
 
 /-- `module Time__sr` の `def self.parse(s, z)` -/
 def Time__sr.«self.parse» : MethodDef where
@@ -461,7 +467,7 @@ def «Time__sr» : ClassDef where
   name := "Time__sr"
   members := []
   isModule := true
-  smethods := [Time__sr.«self.months», Time__sr.«self.days_of_week», Time__sr.«self.pad», Time__sr.«self.year4», Time__sr.«self.civil», Time__sr.«self.days», Time__sr.«self.zone», Time__sr.«self.zone_field», Time__sr.«self.float», Time__sr.«self.gap», Time__sr.«self.at_parts», Time__sr.«self.split», Time__sr.«self.split_float», Time__sr.«self.shift», Time__sr.«self.range», Time__sr.«self.whole», Time__sr.«self.month», Time__sr.«self.part», Time__sr.«self.seconds», Time__sr.«self.fit», Time__sr.«self.fields», Time__sr.«self.outside?», Time__sr.«self.build», Time__sr.«self.spills?», Time__sr.«self.zoned», Time__sr.«self.make», Time__sr.«self.parse»]
+  smethods := [Time__sr.«self.months», Time__sr.«self.days_of_week», Time__sr.«self.here», Time__sr.«self.pad», Time__sr.«self.year4», Time__sr.«self.civil», Time__sr.«self.days», Time__sr.«self.zone», Time__sr.«self.zone_field», Time__sr.«self.float», Time__sr.«self.gap», Time__sr.«self.at_parts», Time__sr.«self.split», Time__sr.«self.split_float», Time__sr.«self.shift», Time__sr.«self.range», Time__sr.«self.whole», Time__sr.«self.month», Time__sr.«self.part», Time__sr.«self.seconds», Time__sr.«self.fit», Time__sr.«self.fields», Time__sr.«self.outside?», Time__sr.«self.build», Time__sr.«self.spills?», Time__sr.«self.zoned», Time__sr.«self.make», Time__sr.«self.parse»]
 
 /-- `def last_day(year)` -/
 def «last_day» : MethodDef where
@@ -513,13 +519,9 @@ def Time__sr_v.«__sr_time_new» (call : Callee) : RubyM Value := do
 theorem Time__sr_v.«__sr_time_new_eq» (call : Callee) : denote call TimeLastDay.Time__sr_v.«__sr_time_new».body = Time__sr_v.«__sr_time_new» call := by
   simp only [TimeLastDay.Time__sr_v.«__sr_time_new», Time__sr_v.«__sr_time_new», denote_unfold] <;> rfl
 
+set_option linter.unusedVariables false in
 /-- `class Time__sr_v` の `def __sr_time_s()` を翻訳した Lean のコード。 -/
 def Time__sr_v.«__sr_time_s» (call : Callee) : RubyM Value := do
-  let _ ← if (← isAM "NilClass" (← ivar "@s")).truthy then (do
-      dispatch call .nil "%oom:a Time in the local time zone" []
-    ) else (do
-      pure .nil
-    )
   ivar "@s"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -556,7 +558,7 @@ theorem Time__sr_v.«__sr_time_f_eq» (call : Callee) : denote call TimeLastDay.
 /-- `class Time__sr_v` の `def __sr_time_off()` を翻訳した Lean のコード。 -/
 def Time__sr_v.«__sr_time_off» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "NilClass" (← ivar "@z")).truthy then (do
-      dispatch call .nil "%oom:a Time in the local time zone" []
+      returnM (← call "Time__sr.here" [])
     ) else (do
       pure .nil
     )
@@ -1355,6 +1357,14 @@ def Time__sr.«self.days_of_week» (call : Callee) : RubyM Value := do
 theorem Time__sr.«self.days_of_week_eq» (call : Callee) : denote call TimeLastDay.Time__sr.«self.days_of_week».body = Time__sr.«self.days_of_week» call := by
   simp only [TimeLastDay.Time__sr.«self.days_of_week», Time__sr.«self.days_of_week», denote_unfold] <;> rfl
 
+/-- `module Time__sr` の `def self.here()` を翻訳した Lean のコード。 -/
+def Time__sr.«self.here» (call : Callee) : RubyM Value := do
+  dispatch call .nil "%oom:a Time in the local time zone" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Time__sr.«self.here_eq» (call : Callee) : denote call TimeLastDay.Time__sr.«self.here».body = Time__sr.«self.here» call := by
+  simp only [TimeLastDay.Time__sr.«self.here», Time__sr.«self.here», denote_unfold] <;> rfl
+
 /-- `module Time__sr` の `def self.pad(x)` を翻訳した Lean のコード。 -/
 def Time__sr.«self.pad» (call : Callee) : RubyM Value := do
   dispatch call (← call "__sr_to_s" [← var "x"]) "%fresh" [← strLit "rjust", ← lit 2, ← strLit "0"]
@@ -1806,7 +1816,7 @@ def Time__sr.«self.zoned» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← assign "t" (← newObj call "Time__sr_v" [← (if (← isAM "NilClass" (← var "o")).truthy then (do pure .nil) else (do call "__sr_minus" [← dispatch call (← var "s") "[]" [← lit 0], ← (if (← binopM call .eq (← var "o") (← symLit "utc")).truthy then (do lit 0) else (do var "o"))])), ← dispatch call (← var "s") "[]" [← lit 1], ← dispatch call (← var "s") "[]" [← lit 2], ← var "o", .nil])
+  let _ ← assign "t" (← newObj call "Time__sr_v" [← call "__sr_minus" [← dispatch call (← var "s") "[]" [← lit 0], ← (if (← isAM "NilClass" (← var "o")).truthy then (do call "Time__sr.here" []) else (do (if (← binopM call .eq (← var "o") (← symLit "utc")).truthy then (do lit 0) else (do var "o"))))], ← dispatch call (← var "s") "[]" [← lit 1], ← dispatch call (← var "s") "[]" [← lit 2], ← var "o", .nil])
   if (← binopM call .eq (← var "o") (← symLit "utc")).truthy then
     dispatch call (← var "t") "__sr_time_new" []
   else
@@ -1823,8 +1833,13 @@ def Time__sr.«self.make» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← if (← orM (do dispatch call (← var "xs") "empty?" []) (do binopM call .gt (← dispatch call (← var "xs") "size" []) (← lit 7))).truthy then (do
+  let _ ← if (← orM (do dispatch call (← var "xs") "empty?" []) (do andM (do binopM call .gt (← dispatch call (← var "xs") "size" []) (← lit 7)) (do notM (← isAM "NilClass" (← var "z"))))).truthy then (do
       dispatch call .nil "%oom:Time.new with this number of arguments" []
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .gt (← dispatch call (← var "xs") "size" []) (← lit 7)).truthy then (do
+      raiseCM "ArgumentError" (← interp [← strLit "wrong number of arguments (given ", ← call "__sr_text" [← dispatch call (← var "xs") "size" []], ← strLit ", expected 0..7)"])
     ) else (do
       pure .nil
     )

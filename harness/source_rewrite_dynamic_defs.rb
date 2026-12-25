@@ -155,8 +155,8 @@ module SourceRewrite
     # 種類の違う `class C` は TypeError になる。message には前の定義の場所が入るので、見せないところだけ
     def mismatch(c, path)
       raise GiveUp if code.match?(/\b(?:cause|full_message)\b|\$!|\$ERROR_INFO/n)
-      # 上のクラスの式は、種類を調べる前に動く
-      raise GiveUp if c.is_a?(Prism::ClassNode) && c.superclass && !(c.superclass.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.superclass.name))
+      # 上のクラスの式は、種類を調べる前に動く。StringIO は、読み込んでいなければ NameError になる
+      raise GiveUp if c.is_a?(Prism::ClassNode) && c.superclass && !(c.superclass.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.superclass.name) && c.superclass.name != :StringIO)
 
       r = c
       r = @parent[r] until r.nil? || r.is_a?(Prism::RescueModifierNode) || r.is_a?(Prism::DefNode) || r.is_a?(Prism::BeginNode) && r.rescue_clause

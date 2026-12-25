@@ -59,7 +59,7 @@ For the detailed mapping, see docs/coverage/features.md (Japanese) and `docs/dec
   - Mutable String: create one with `String.new`, `String.new(s)`, `s.dup`, or a literal written as `+"..."`, and change it with `<<` (a String or an Integer from 0 to 127), `concat`, `prepend`, `replace`, and `clear`. You cannot change a literal, or the result of `"a" + b` or `"#{x}"`, as it is (recreate it with `+"..."` or `dup`). When you compare, concatenate, or repeat, as in `s == "a"`, `"a" == s`, `"a" + s`, and `s * 3`, the mutable String can be on either side (`s % x` is not supported yet).
   - Integer and Float: the four arithmetic operations and comparison; `to_s`, `to_f`, `to_i`, `floor`, `ceil`, `round`, and `truncate` (Float also accepts a number of digits); Integer's `even?`, `odd?`, `zero?`, `abs`, and `chr` (printable ASCII and named control characters such as `\n`)
   - Symbol: `==`, `!=`, `to_s`, `to_sym`, `inspect`, `length`, and `size` (including String's `to_sym`), and `when :a` in `case/when`
-  - Range: `include?`, `member?`, `cover?`, `===`, `first`, `last`, `sum`, `count`, `min`, `max`
+  - Range: `include?`, `member?`, `cover?`, `===`, `first`, `last`, `sum`, `count`, `min`, `max`. The ends can be numbers, strings, objects with `<=>`, symbols, or `Time` values
 - Output: `puts`, `p`, `print`, and `printf` (`p` and `puts` print objects of your own classes the same way CRuby does). For format strings: `format`, `sprintf`, `"%05.2f" % x`, and `"%d-%d" % [a, b]` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%s`, and `%%`, with the flags `-`, `0`, `+`, and space, plus width and precision)
 
 ## 3. Rewriting ordinary Ruby

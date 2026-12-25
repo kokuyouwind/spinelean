@@ -119,21 +119,24 @@ module SourceRewrite
   #
   #   Regexp.last_match(1)       $1
   #   Regexp.escape(s)           __sr_re_escape(s)
-  #   Regexp.union("a", /b/)     Regexp.new(__sr_re_union(["a", /b/]))
+  #   Regexp.union("a", /b/)     __sr_re_union(["a", /b/])
   class RegexpPass < Pass
     include Prelude
 
     ESCAPE = <<~'RUBY'.lines.map(&:strip).join("; ").freeze
       s = x.is_a?(Symbol) ? x.to_s : x
       s.is_a?(String) || __sr_out_of_model("Regexp.escape of a value other than a String or a Symbol")
-      s.chars.map { |c| "[]{}()|-*.\\?+^$#".include?(c) ? "\\" + c : c == " " ? "\\ " : c == "\n" ? "\\n" : c == "\t" ? "\\t" : c == "\r" ? "\\r" : c == "\f" ? "\\f" : c == "\v" ? "\\v" : c }.join
+      s.chars.map { |c| "[]{}()|-*.\\?+^$#".dup.include?(c) ? "\\" + c : c == " " ? "\\ " : c == "\n" ? "\\n" : c == "\t" ? "\\t" : c == "\r" ? "\\r" : c == "\f" ? "\\f" : c == "\v" ? "\\v" : c }.join
     RUBY
+    # 1つなら Regexp はそのもの、String と Symbol は中身を写したもの。2つ以上なら Regexp は `to_s`（オプションが付く）、Symbol は TypeError
     UNION = <<~'RUBY'.lines.map(&:strip).join("; ").freeze
       ys = xs.size == 1 && xs[0].is_a?(Array) ? xs[0] : xs
-      ys.any? { |y| !y.is_a?(String) && !y.is_a?(Symbol) } && __sr_out_of_model("Regexp.union of a value other than a String or a Symbol")
-      ys.empty? ? "(?!)" : ys.map { |y| __sr_re_escape(y) }.join("|")
+      ys.each { |y| (y.nil? || (ys.size > 1 && y.is_a?(Symbol)) || y == true || y == false || y.is_a?(Integer) || y.is_a?(Float)) && raise(TypeError, "no implicit conversion of #{y.is_a?(Numeric) || y.is_a?(Symbol) ? y.class : y.inspect} into String") }
+      ys.any? { |y| !y.is_a?(String) && !y.is_a?(Symbol) && !(Regexp === y) } && __sr_out_of_model("Regexp.union of a value other than a Regexp, a String or a Symbol")
+      zs = ys.map { |y| Regexp === y ? y.to_s : __sr_re_escape(y) }
+      ys.size == 1 && Regexp === ys[0] ? ys[0] : Regexp.new(ys.empty? ? "(?!)" : zs.join("|"))
     RUBY
-    USES = %i[is_a? to_s chars map include? == + join any? size [] empty?].freeze
+    USES = %i[is_a? dup to_s chars map include? == + join any? size [] empty? each].freeze
 
     private
 
@@ -159,10 +162,11 @@ module SourceRewrite
         @escape = true
         @edits[n] = -> { "#{PREFIX}re_escape(#{text(as[0])})" }
       when :union
-        return unless plain_builtins?
+        # `/…/n` は、ほかの組み合わせで結果の encoding が変わる
+        return if !plain_builtins? || @nodes.any? { |x| (x.is_a?(Prism::RegularExpressionNode) || x.is_a?(Prism::InterpolatedRegularExpressionNode)) && x.ascii_8bit? }
 
         @union = true
-        @edits[n] = -> { "Regexp.new(#{PREFIX}re_union([#{as.map { |a| text(a) }.join(", ")}]))" }
+        @edits[n] = -> { "#{PREFIX}re_union([#{as.map { |a| text(a) }.join(", ")}])" }
       end
     end
 
