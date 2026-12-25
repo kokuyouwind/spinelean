@@ -240,37 +240,67 @@ def decodeTop (j : Json) : Except String TopStmt := do
 def decodeProgram (j : Json) : Except String Program := do
   (← j.getArr?).toList.mapM decodeTop
 
+/-- プログラムを動かした stdout と、stderr に出す1行（なければ空）と、終了ステータス。 -/
+def runText (mode : IntMode) (fuel : Nat) (input : String) : String × String × UInt32 :=
+  match Json.parse input >>= SpinelRun.decodeProgram with
+  | .error e => ("", s!"spinel-sem: cannot read program: {e}", 4)
+  | .ok prog =>
+    let r := runProgram mode fuel prog
+    let (err, status) : String × UInt32 := match r.error with
+      | none => ("", 0)
+      | some (.exc cls msg _) => (s!"spinel-sem: {msg} ({cls})", 1)
+      | some .outOfFuel => ("spinel-sem: out of fuel (LeanOutOfFuel)", 3)
+      | some (.outOfModel why) => (s!"spinel-sem: {why} (LeanOutOfModel)", 3)
+      -- ブロックか while の外まで出た next / break（spinelean の Ruby のプログラムでは起きない。Prism が構文エラーにする）
+      | some (.next _) | some (.brk _) | some (.brkOut _ _) => ("spinel-sem: next/break outside a block or loop (LeanOutOfModel)", 3)
+      -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）
+      | some (.ret _) => ("spinel-sem: return outside a method (LeanOutOfModel)", 3)
+      -- rescue の節の外まで出た retry（harness/ast.rb は rescue の節の中にだけ retry を作るので起きない）
+      | some .retry => ("spinel-sem: retry outside a rescue clause (LeanOutOfModel)", 3)
+      -- ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
+      -- （topError が読み替えるので、while もブロックも Proc も含まないプログラムでしか起きない）
+      | some (.retOut _ _) | some (.brkProc _ _) | some (.retProc _ _) | some (.retHome _ _) =>
+        ("spinel-sem: return/break escaped from a block (LeanOutOfModel)", 3)
+    (r.stdout, err, status)
+
+def parseMode? : String → Option IntMode
+  | "cruby" => some .cruby
+  | "spinel" => some .spinel
+  | _ => none
+
 /-- `spinel-sem <cruby|spinel> [fuel]`: 標準入力のプログラムを動かし、終了ステータスを返す。 -/
 def runMain (args : List String) : IO UInt32 := do
   let (mode, fuel) ← match args with
     | [m] => pure (m, 1000000)
     | [m, f] => pure (m, f.toNat!)
     | _ => IO.eprintln "usage: spinel-sem <cruby|spinel> [fuel] < program.json"; return 4
-  let mode ← match mode with
-    | "cruby" => pure IntMode.cruby
-    | "spinel" => pure IntMode.spinel
-    | m => IO.eprintln s!"unknown mode: {m}"; return 4
-  let input ← (← IO.getStdin).readToEnd
-  let prog ← match Json.parse input >>= SpinelRun.decodeProgram with
-    | .ok p => pure p
-    | .error e => IO.eprintln s!"spinel-sem: cannot read program: {e}"; return 4
-  let r := runProgram mode fuel prog
-  IO.print r.stdout
-  match r.error with
-  | none => return 0
-  | some (.exc cls msg _) => IO.eprintln s!"spinel-sem: {msg} ({cls})"; return 1
-  | some .outOfFuel => IO.eprintln "spinel-sem: out of fuel (LeanOutOfFuel)"; return 3
-  | some (.outOfModel why) => IO.eprintln s!"spinel-sem: {why} (LeanOutOfModel)"; return 3
-  -- ブロックか while の外まで出た next / break（spinelean の Ruby のプログラムでは起きない。Prism が構文エラーにする）
-  | some (.next _) | some (.brk _) | some (.brkOut _ _) =>
-    IO.eprintln "spinel-sem: next/break outside a block or loop (LeanOutOfModel)"; return 3
-  -- メソッドの外まで出た return（harness/ast.rb はトップレベルの return を読まないので起きない）
-  | some (.ret _) => IO.eprintln "spinel-sem: return outside a method (LeanOutOfModel)"; return 3
-  -- rescue の節の外まで出た retry（harness/ast.rb は rescue の節の中にだけ retry を作るので起きない）
-  | some .retry => IO.eprintln "spinel-sem: retry outside a rescue clause (LeanOutOfModel)"; return 3
-  -- ブロックを渡した呼び出しの外まで出た return・受け止められなかった proc の break / return
-  -- （topError が読み替えるので、while もブロックも Proc も含まないプログラムでしか起きない）
-  | some (.retOut _ _) | some (.brkProc _ _) | some (.retProc _ _) | some (.retHome _ _) =>
-    IO.eprintln "spinel-sem: return/break escaped from a block (LeanOutOfModel)"; return 3
+  let some mode := parseMode? mode | IO.eprintln s!"unknown mode: {mode}"; return 4
+  let (out, err, status) := runText mode fuel (← (← IO.getStdin).readToEnd)
+  IO.print out
+  unless err.isEmpty do IO.eprintln err
+  return status
+
+/-- ちょうど `n` バイト読む（途中で終わったら、そこまで）。 -/
+partial def readBytes (h : IO.FS.Stream) (n : Nat) (acc : ByteArray := .empty) : IO ByteArray := do
+  if acc.size ≥ n then return acc
+  let b ← h.read (n - acc.size).toUSize
+  if b.isEmpty then return acc
+  readBytes h n (acc ++ b)
+
+/-- 起動を使い回して、プログラムを順に動かす。1本は「`<cruby|spinel> <JSON のバイト数>` の行と JSON」で受け取り、
+「`<終了ステータス> <stdout のバイト数> <stderr のバイト数>` の行と、stdout と stderr」を返す。 -/
+partial def serve : IO UInt32 := do
+  let stdin ← IO.getStdin
+  let stdout ← IO.getStdout
+  let line ← stdin.getLine
+  if line.isEmpty then return 0
+  let [mode, size] := line.trimAscii.toString.splitOn " " | IO.eprintln s!"bad request: {line}"; return 4
+  let some mode := parseMode? mode | IO.eprintln s!"unknown mode: {mode}"; return 4
+  let (out, err, status) := runText mode 1000000 (String.fromUTF8! (← readBytes stdin size.toNat!))
+  stdout.putStr s!"{status} {out.utf8ByteSize} {err.utf8ByteSize}\n"
+  stdout.putStr out
+  stdout.putStr err
+  stdout.flush
+  serve
 
 end SpinelRun

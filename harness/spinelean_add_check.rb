@@ -249,6 +249,19 @@ def run_scenario(name)
 end
 
 # 作業用のコピー: 追跡されているファイルと、まだ追跡されていない手元のファイル（lean/.lake と build/ は除く）に、ビルド済みの lean/.lake を足す
+# 成果物のほとんど（約2 GB）は .olean。Lean は .olean を別の名前で書いてから置き換えるので、元のファイルとハードリンクで共有できる。
+# ほかのファイル（.trace など）は、その場で書き換えられるので写す
+def copy_build(from, to)
+  Dir.glob("**/*", File::FNM_DOTMATCH, base: from).each do |f|
+    src = File.join(from, f)
+    dst = File.join(to, f)
+    if File.directory?(src) then FileUtils.mkdir_p(dst)
+    elsif f.end_with?(".olean") then File.link(src, dst)
+    else FileUtils.cp(src, dst, preserve: true)
+    end
+  end
+end
+
 def make_copy(dest)
   FileUtils.rm_rf(dest)
   FileUtils.mkdir_p(dest)
@@ -260,7 +273,7 @@ def make_copy(dest)
   abort "spinelean_add_check: コピーに失敗しました\n#{out}" unless st.success?
   FileUtils.rm_f(listfile)
   lake = File.join(REPO, "lean", ".lake")
-  FileUtils.cp_r(lake, File.join(dest, "lean"), preserve: true) if File.directory?(lake)
+  copy_build(lake, File.join(dest, "lean", ".lake")) if File.directory?(lake)
 end
 
 if ARGV[0]

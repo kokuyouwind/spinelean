@@ -96,7 +96,7 @@ module SourceRewrite
         result = Prism.parse(src)
         return source unless result.success?
 
-        tree = Tree.of(result.value)
+        tree = Tree.of(result.value, result.comments)
       end
       out = pass.new(src, tree.root, count, tree).run
       tree = nil unless out == src
@@ -106,17 +106,23 @@ module SourceRewrite
   end
 
   # 木のノードの並び（上から、左から）と、それぞれの親。段は読むだけで、書き換えない
-  Tree = Struct.new(:root, :nodes, :parent) do
-    def self.of(root)
+  # comments はコメントの並び（知らなければ nil）、code は Pass#code が最初に作ったもの
+  Tree = Struct.new(:root, :nodes, :parent, :comments, :code) do
+    def self.of(root, comments = nil)
       parent = {}.compare_by_identity
-      nodes = []
+      nodes = Nodes.new
       stack = [root]
       while (n = stack.pop)
         nodes << n
         n.compact_child_nodes.reverse_each { |c| parent[c] = n; stack << c }
       end
-      new(root, nodes.freeze, parent.freeze)
+      new(root, nodes, parent.freeze, comments)
     end
+  end
+
+  # ノードの並び。クラスを渡す grep の答えは覚えておく（どの段も、同じクラスのノードを探す）
+  class Nodes < Array
+    def grep(pattern, &) = block_given? || !pattern.is_a?(Class) ? super : ((@found ||= {})[pattern] ||= super.freeze)
   end
 
   # 足した変数の番号と、RestPass が `*r` をふつうの引数にした def の r（いつも配列が入る）
@@ -142,6 +148,7 @@ module SourceRewrite
       @src = source.b
       @enc = source.encoding
       @root = root
+      @tree = tree
       @nodes = tree.nodes
       @parent = tree.parent
       @edits = {}.compare_by_identity
@@ -277,9 +284,9 @@ module SourceRewrite
 
     # コメントと、上の決まり文句を空白にした文面
     def code
-      @code ||= Prism.parse(@src.dup.force_encoding(@enc)).comments.each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
+      @code ||= @tree.code ||= (@tree.comments || Prism.parse(@src.dup.force_encoding(@enc)).comments).each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
                      .gsub(ADDED_TEXT) { |t| " " * t.size }
-                     .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }
+                     .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }.freeze
     end
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
