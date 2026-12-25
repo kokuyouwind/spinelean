@@ -43,6 +43,7 @@ module SourceRewrite
     # Method と UnboundMethod だけが持つメソッド。別の名前にして、後の書き換えが諦めないようにする
     RENAMED = %i[super_method unbind bind bind_call original_name].freeze
     REST_SIZE = 6
+    ATTRS = %i[attr_reader attr_accessor attr_writer].freeze
     # 中で要素を `==` や `eql?` で比べる組み込みのメソッド
     COMPARING = %i[include? member? index find_index rindex delete count uniq uniq! union difference intersection intersect? assoc rassoc key tally group_by to_h to_set].freeze
     SETS = %i[- & |].freeze
@@ -159,7 +160,7 @@ module SourceRewrite
 
     # クラスの本体の attr_reader・attr_accessor・attr_writer が作るメソッド（def はないので :reader か :writer）
     def readers(k)
-      calls = (k.body.is_a?(Prism::StatementsNode) ? k.body.body : []).select { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[attr_reader attr_accessor attr_writer].include?(c.name) }
+      calls = (k.body.is_a?(Prism::StatementsNode) ? k.body.body : []).select { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? && ATTRS.include?(c.name) }
       calls.each_with_object({}) do |c, out|
         (c.arguments&.arguments || []).grep(Prism::SymbolNode).each do |a|
           out[a.unescaped.to_sym] = :reader unless c.name == :attr_writer
@@ -333,7 +334,7 @@ module SourceRewrite
     def kernel(f)
       min, max, arity, ps = KERNEL[f]
       call = max ? arms(min, max - min, false, "") { |as, _| "#{f}(#{as})" } : "#{f}(*a)"
-      made([:kernel, f]) { |m| "def #{m}(); #{value("nil", f, owner_value(Kernel), arity, ps, "->(a#{", b" if blocks?}) { #{call} }", "nil", nil, nil, id: "\"Kernel##{f}\"", shown: "#<Method: Object(Kernel)#{Kernel.instance_method(f).inspect[/#\w+\(.*/]}".dump)}; end;" }
+      made([:kernel, f]) { |m| "def #{m}(); #{value("nil", f, owner_value(Kernel), arity, ps, "->(a#{", b" if blocks?}) { #{call} }", "nil", nil, nil, id: "\"Kernel##{f}\"", shown: "#<Method: Object(Kernel)#{Kernel.instance_method(f).inspect[/#\w+\(.*/]}".dump, at: Kernel.instance_method(f).source_location.inspect)}; end;" }
     end
 
     # 組み込みの値のメソッド f の Method。意味論が読めないメソッドは、呼んだときに対象外で止まる
@@ -350,9 +351,10 @@ module SourceRewrite
         facts = [owner, *ASKED.map { |of, show| fact(f, of) { |k| show.(k.instance_method(f)) } }]
         shown = core_subclass? ? oom("Method#inspect of a builtin method") : fact(f, :inspect) { |k| SAMPLES[k].method(f).inspect.dump }
         unbound = fact(f, :inspect) { |k| k.instance_method(f).inspect.dump }
+        at = fact(f, "source_location") { |k| k.instance_method(f).source_location.inspect }
         above = fact(f, :super_method) { |k| SAMPLES[k].method(f).super_method.nil? ? nothing_above(f) : oom("Method#super_method of a builtin method") }
         with = fixed_size(f) ? "->(a, h) { (a = a + [h]; #{run}) }" : nil
-        "def #{m}(o); #{value("o", f, *facts, body, fixed_builtin(f), above, rebind(f), id: fact(f, :==) { |k| definition(k, f).dump }, shown:, unbound:, with:)}; end;"
+        "def #{m}(o); #{value("o", f, *facts, body, fixed_builtin(f), above, rebind(f), id: fact(f, :==) { |k| definition(k, f).dump }, shown:, unbound:, with:, at:)}; end;"
       end
     end
 
@@ -368,7 +370,7 @@ module SourceRewrite
       made([:unbound, k, f]) do |m|
         facts = [owner_value(x.owner), *ASKED.map { |_, show| show.(x) }]
         bind = "->(o) { o.is_a?(#{x.owner}) ? #{x.owner == Object.const_get(k) || x.owner.is_a?(Class) ? "#{make}(o)" : oom("UnboundMethod#bind of a method of a module")} : raise(TypeError, \"bind argument must be an instance of #{x.owner}\") }"
-        "def #{m}(); #{value("nil", f, *facts, "nil", "nil", oom("Method#super_method of a builtin method"), bind, id: definition(Object.const_get(k), f).dump, unbound: x.inspect.dump)}.#{PREFIX}its_unbind; end;"
+        "def #{m}(); #{value("nil", f, *facts, "nil", "nil", oom("Method#super_method of a builtin method"), bind, id: definition(Object.const_get(k), f).dump, unbound: x.inspect.dump, at: x.source_location.inspect)}.#{PREFIX}its_unbind; end;"
       end
     end
 
@@ -442,7 +444,7 @@ module SourceRewrite
         alone = @classes.keys.none? { |c| (o = order(c)).include?(k) && o.any? { |x| x != k && @classes[x][1].key?(f) } }
         up = next_definer(k, f)
         above = if up == :several || d.is_a?(Alias) then oom("Method#super_method of a method of a module or an alias")
-                elsif up then "#{maker(up, f)}(o)"
+                elsif up then "#{maker(up, f)}(o)#{".#{PREFIX}above" if shows?}"
                 else @classes.keys.all? { |c| !order(c).include?(k) || closed?(c) } && !CoreMethods::OBJECT.include?(f.to_s) ? nothing_above(f) : oom("Method#super_method of a method of a builtin class")
                 end
         "def #{m}(o); #{bound("o", f, k, d, above) { |as, b| own_call(k, f, d, alone, as, b) }}; end;"
@@ -473,7 +475,7 @@ module SourceRewrite
         @copies << [k, copy, d] if copy
         higher = ancestors(up).drop(1).find { |c| @classes[c][2].key?(f) }
         next_one = higher ? copied(k, f, higher) : closed?(up) && !Class.method_defined?(f) && !Class.private_method_defined?(f) ? nothing_above(f) : oom("Method#super_method of a method of Class")
-        "def #{m}(); #{bound(class?(k) ? k : oom("Method#receiver of a module"), f, singleton_value(up), d, next_one) { |as, b| "#{k}.#{copy || f}(#{as_list(as, b)})" }}; end;"
+        "def #{m}(); #{bound(class?(k) ? k : oom("Method#receiver of a module"), f, [k, up], d, next_one) { |as, b| "#{k}.#{copy || f}(#{as_list(as, b)})" }}; end;"
       end.then { "#{_1}()" }
     end
 
@@ -517,6 +519,7 @@ module SourceRewrite
     end
 
     # def d を呼ぶ Method の値。block は、引数の文面と、渡すブロックの文面から、呼び出しの文面を作る
+    # owner は、クラスの名前（Symbol）か、クラスの関数なら [受け手, 定義したクラス]
     def bound(recv, f, owner, d, up = "nil", &call)
       original = d.is_a?(Alias) ? d.old : f
       d = d.d if d.is_a?(Alias)
@@ -538,7 +541,64 @@ module SourceRewrite
       bind = owner.is_a?(Symbol) ? "->(x) { x.is_a?(#{owner}) ? #{@made[[owner, f]][0]}(x) : #{class?(owner) ? "raise(TypeError, \"bind argument must be an instance of #{owner}\")" : oom("bind of a method of a module to an object without it")} }" : nil
       # キーワードを受け取らないメソッドには、Hash にして最後の引数で渡る
       with = open ? keyword_sets.map { |ks| "h.keys == [#{ks.map { ":#{_1}" }.join(", ")}] ? #{arms(min, opt, rest, "", needed) { |as, b| call.(as, b, *ks) }} : " }.join + oom("these keyword arguments") : "(a = a + [h]; #{body.("")})"
-      value(recv, f, owner.is_a?(Symbol) && !class?(owner) ? module_value(owner.to_s, owner.to_s) : owner, arity(min, opt, rest, needed.any?, open), d == :writer ? "[[:req]]" : list(ps), va, fixed, up, bind, id: (owner.is_a?(Symbol) ? "#{owner}##{original}" : "#{recv}/#{owner}##{original}").dump, original:, with: "->(a, h) { #{with} }")
+      value(recv, f, owner.is_a?(Array) ? singleton_value(owner[1]) : owner.is_a?(Symbol) && !class?(owner) ? module_value(owner.to_s, owner.to_s) : owner, arity(min, opt, rest, needed.any?, open), d == :writer ? "[[:req]]" : list(ps), va, fixed, up, bind, id: (owner.is_a?(Symbol) ? "#{owner}##{original}" : "#{[recv, *owner].join("/")}##{original}").dump, original:, with: "->(a, h) { #{with} }", **(shows? || used?("source_location") ? place(recv, f, original, owner, d, ps) : {}))
+    end
+
+    # `inspect` と `source_location` の文面
+    def place(recv, f, original, owner, d, ps)
+      line = line_of(d, original, owner)
+      return {} if line.nil?
+
+      at = "[#{PREFIX}file, #{line}]"
+      told = "#{f}#{"(#{original})" if f != original}(#{shown_parameters(d, ps)}) "
+      tail = "\"#{told}\" + #{PREFIX}file + \":#{line}>\""
+      return { at: } if told.match?(/[^\x20-\x7e]|(?<!\w)(?:#{WORDS.keys.join("|")})(?!\w)/)
+
+      # クラスの関数は [受け手, 定義したクラス]
+      if owner.is_a?(Array)
+        k, up = owner
+        { at:, shown: "\"#<Method: #{k == up ? k : "#{k}(#{up})"}.\" + #{tail}", unbound: "\"#<UnboundMethod: #<Class:#{up}>#\" + #{tail}" }
+      else
+        shown = if recv == "nil" then "\"#<Method: #{owner}#\" + #{tail}"
+                else "\"#<Method: \" + (\"\#{o.class}\" == \"#{owner}\" ? \"\" : \"\#{o.class}(\") + \"#{owner}\" + (\"\#{o.class}\" == \"#{owner}\" ? \"#\" : \")#\") + #{tail}"
+                end
+        { at:, shown:, unbound: "\"#<UnboundMethod: #{owner}#\" + #{tail}" }
+      end
+    end
+
+    # 引数の並びを、Method#inspect と同じに書く。`...` のまとめ方が細かいので、同じ引数のメソッドを作って CRuby に聞く
+    def shown_parameters(d, ps)
+      return d == :writer ? "_" : "" if ps.nil?
+
+      name = ->(x) { x.name.to_s.start_with?(PREFIX) ? "" : x.name.to_s }
+      required = ->(xs) { xs.each_with_index.map { |x, i| x.is_a?(Prism::MultiTargetNode) ? "(_#{i}#{xs.size}, *)" : x.name.to_s } }
+      out = required.(ps.requireds) + ps.optionals.map { "#{_1.name} = nil" }
+      out << "*#{name.(ps.rest)}" if ps.rest.is_a?(Prism::RestParameterNode)
+      out += required.(ps.posts) + ps.keywords.map { _1.is_a?(Prism::RequiredKeywordParameterNode) ? "#{_1.name}:" : "#{_1.name}: nil" }
+      out << "**#{name.(ps.keyword_rest)}" if ps.keyword_rest.is_a?(Prism::KeywordRestParameterNode)
+      out << "&#{name.(ps.block)}" if ps.block.is_a?(Prism::BlockParameterNode)
+      made = Module.new.tap { _1.module_eval("def shown(#{out.join(", ")}) = nil") }
+      made.instance_method(:shown).inspect[/#shown\((.*)\) /, 1]
+    end
+
+    # 定義 d の行。前の段は行の数を変えないが、文を動かすことはあるので、元のソースの同じ名前の定義と行が全部そろうときだけ答える
+    def line_of(d, name, owner)
+      return if @counter.original.nil?
+
+      @was ||= descendants(Prism.parse(@counter.original).value)
+      if d.is_a?(Symbol)
+        k = @nodes.find { |c| c.is_a?(Prism::ClassNode) && c.name == owner } or return
+        calls = [@nodes.select { |c| enclosing(c, Prism::ClassNode).equal?(k) }, @was].map { |ns| ns.select { |c| attribute?(c, name) }.map { |c| c.location.start_line } }
+        return calls[0].size == 1 && calls[1].include?(calls[0][0]) ? calls[0][0] : nil
+      end
+      now, was = [@nodes, @was].map { |ns| ns.select { |x| x.is_a?(Prism::DefNode) && x.name == d.name }.map { |x| x.location.start_line } }
+      d.location.start_line if now == was
+    end
+
+    # `attr_reader :x` などが、名前 name のメソッドを作るか
+    def attribute?(c, name)
+      c.is_a?(Prism::CallNode) && c.receiver.nil? && ATTRS.include?(c.name) && c.location.start_line == c.location.end_line &&
+        (c.arguments&.arguments || []).grep(Prism::SymbolNode).any? { |a| name.end_with?("=") ? c.name != :attr_reader && "#{a.unescaped}=" == name.to_s : c.name != :attr_writer && a.unescaped == name.to_s }
     end
 
     # CRuby の Method#arity と同じ数え方。必須のキーワードは、まとめて必須の引数1つに数える
@@ -573,19 +633,21 @@ module SourceRewrite
       return oom("Method#parameters of a method with ...") if ps.keyword_rest.is_a?(Prism::ForwardingParameterNode)
 
       required = ->(xs) { xs.map { |x| x.is_a?(Prism::MultiTargetNode) ? "[:req]" : "[:req, :#{x.name}]" } }
+      # 前の段は、名前のない `*`・`&` に名前を付けることがある
+      known = ->(x) { x.name unless x.name.to_s.start_with?(PREFIX) }
       out = required.(ps.requireds) + ps.optionals.map { "[:opt, :#{_1.name}]" }
-      out << "[:rest, :#{ps.rest.name || "*"}]" if ps.rest.is_a?(Prism::RestParameterNode)
+      out << "[:rest, :#{known.(ps.rest) || "*"}]" if ps.rest.is_a?(Prism::RestParameterNode)
       out += required.(ps.posts)
       needed, others = ps.keywords.partition { _1.is_a?(Prism::RequiredKeywordParameterNode) }
       out += needed.map { "[:keyreq, :#{_1.name}]" } + others.map { "[:key, :#{_1.name}]" }
-      out << "[:keyrest, :#{ps.keyword_rest.name || "**"}]" if ps.keyword_rest.is_a?(Prism::KeywordRestParameterNode)
+      out << "[:keyrest, :#{known.(ps.keyword_rest) || "**"}]" if ps.keyword_rest.is_a?(Prism::KeywordRestParameterNode)
       out << "[:nokey]" if ps.keyword_rest.is_a?(Prism::NoKeywordsParameterNode)
-      out << "[:block, :#{ps.block.name || "&"}]" if ps.block.is_a?(Prism::BlockParameterNode)
+      out << "[:block, :#{known.(ps.block) || "&"}]" if ps.block.is_a?(Prism::BlockParameterNode)
       "[#{out.join(", ")}]"
     end
 
     # id は、メソッドの定義を区別する文字列の文面（別名は同じになる）。receiver が "nil" なら main のメソッド
-    def value(recv, f, owner, arity, params, body, fixed, up, bind, id:, shown: nil, unbound: nil, with: nil, original: f)
+    def value(recv, f, owner, arity, params, body, fixed, up, bind, id:, shown: nil, unbound: nil, with: nil, original: f, at: nil)
       # このファイルが問わない事実は置かない
       facts = { "receiver" => recv == "nil" ? oom("Method#receiver of main") : recv, "owner" => owner, "arity" => arity, "parameters" => params, "super_method" => up || "nil",
                 "unbind" => bind || "->(x) { #{oom("UnboundMethod#bind of this method")} }" }.to_h { |m, v| [m, used?(m) && v] }
@@ -594,6 +656,7 @@ module SourceRewrite
       facts["UnboundMethod#inspect"] = shows? && (unbound || oom("UnboundMethod#inspect"))
       facts["=="] = compares? && id
       facts["same receiver"] = compares? && ({ "nil" => "true", "o" => "o" }[recv] || ":function")
+      facts["source_location"] = used?("source_location") && (at || oom("Method#source_location"))
       facts = facts.values.map { |v| v ? "->() { #{v} }" : "nil" }
       "#{BOUND}.new(#{symbol(f)}, #{body}, #{fixed}, #{facts.join(", ")}#{", #{with || "nil"}" if keyword_sets.any?})"
     end
@@ -640,7 +703,7 @@ module SourceRewrite
     # `x.m` の x が Method か UnboundMethod だけで、名前を替えてよいか
     def renamed?(m)
       return true if RENAMED.include?(m)
-      return false unless %i[arity parameters owner].include?(m)
+      return false unless %i[arity parameters owner source_location].include?(m)
 
       (@renamed ||= {}).fetch(m) do
         procs = m != :owner && (@nodes.any? { |n| n.is_a?(Prism::LambdaNode) || n.is_a?(Prism::BlockParameterNode) || (n.is_a?(Prism::CallNode) && %i[proc lambda to_proc curry >> << default_proc].include?(n.name)) } || code.match?(/\bProc\b/n))
@@ -784,8 +847,8 @@ module SourceRewrite
       nob = blocks? ? ", nil" : ""
       refuse = ->(names, of) { names.to_h { |m| [m, "def #{own_name(m)}(*a); #{oom("#{of}##{m}")}; end;"] } }
       absent = ->(names, of) { names.to_h { |m| [m, "def #{own_name(m)}(*a); raise(NoMethodError, #{split_name("undefined method '#{m}' for an instance of #{of}", m)}); end;"] } }
-      facts = { "owner" => "@o", "arity" => "@i", "parameters" => "@s" }.to_h { |m, v| [m, "def #{own_name(m)}; #{v}.call; end;"] }
-      both = refuse.(%w[source_location frozen? box], "Method").merge(facts, "original_name" => "def #{PREFIX}its_original_name; @e.nil? ? @name : @e.call; end;")
+      facts = { "owner" => "@o", "arity" => "@i", "parameters" => "@s", "source_location" => "@t" }.to_h { |m, v| [m, "def #{own_name(m)}; #{v}.call; end;"] }
+      both = refuse.(%w[frozen? box], "Method").merge(facts, "original_name" => "def #{PREFIX}its_original_name; @e.nil? ? @name : @e.call; end;")
       bound = both.merge(absent.(%w[bind bind_call], "Method"), "receiver" => "def receiver; @r.call; end;", "super_method" => "def #{PREFIX}its_super_method; @u.call; end;",
                          "curry" => "def curry; as_lambda.curry; end;", "unbind" => "def #{PREFIX}its_unbind; unbind_from(@b.call); end;")
       unbound = both.merge("super_method" => "def #{PREFIX}its_super_method; m = @u.call; m.nil? ? nil : m.#{PREFIX}its_unbind; end;", "unbind" => absent.(%w[unbind], "UnboundMethod")["unbind"], "bind" => "def #{PREFIX}its_bind(o); @b.call(o); end;",
@@ -802,12 +865,12 @@ module SourceRewrite
       elsif code.match?(HEAP)
         always += " def ==(x); #{oom("Method#==")}; end; def hash; #{oom("Method#hash")}; end; def eql?(x); #{oom("Method#eql?")}; end;"
       end
-      "class #{BOUND}; attr_reader :name; def initialize(n, f, l, r, o, i, s, u, b, e, p, w, d, q#{", k" if keyword_sets.any?}); @name = n; @f = f; @l = l; @r = r; @o = o; @i = i; @s = s; @u = u; @b = b; @e = e; @p = p; @w = w; @d = d; @q = q;#{" @k = k;" if keyword_sets.any?} end; " \
+      "class #{BOUND}; attr_reader :name; def initialize(n, f, l, r, o, i, s, u, b, e, p, w, d, q, t#{", k" if keyword_sets.any?}); @name = n; @f = f; @l = l; @r = r; @o = o; @i = i; @s = s; @u = u; @b = b; @e = e; @p = p; @w = w; @d = d; @q = q; @t = t;#{" @k = k;" if keyword_sets.any?} end; " \
         "#{"def origin; @q.call; end; def equal_to(x); same_definition(x) && #{PREFIX}one(@q.call, x.origin); end; " if compares?}" \
         "def call(*a#{b}); @f.call(#{pass}); end; #{"def call_with(a, h); @k.nil? ? #{oom("a keyword argument of Method#call to a builtin method")} : @k.call(a, h); end; " if keyword_sets.any?}def as_lambda; @l || #{oom("Method#to_proc with optional arguments")}; end; " \
         "def run1(x); @f.call([x]#{nob}); end; def run2(x, y); @f.call([x, y]#{nob}); end; " \
-        "def unbind_from(b); #{UNBOUND}.new(@name, @o, @i, @s, @u, b, @e, @w, @d); end; #{used[bound]} #{always} end; " \
-        "class #{UNBOUND}; attr_reader :name; def initialize(n, o, i, s, u, b, e, p, d); @name = n; @e = e; @o = o; @i = i; @s = s; @u = u; @b = b; @p = p; @d = d; end; #{used[unbound]} #{always} end; " \
+        "def unbind_from(b); #{UNBOUND}.new(@name, @o, @i, @s, @u, b, @e, @w, @d, @t); end; #{"def #{PREFIX}above; w = @w; #{BOUND}.new(@name, @f, @l, @r, @o, @i, @s, @u, @b, @e, ->() { w.call.sub(\"Unbound\", \"\") }, @w, @d, @q, @t#{", @k" if keyword_sets.any?}); end; " if shows?}#{used[bound]} #{always} end; " \
+        "class #{UNBOUND}; attr_reader :name; def initialize(n, o, i, s, u, b, e, p, d, t); @name = n; @e = e; @o = o; @i = i; @s = s; @u = u; @b = b; @p = p; @d = d; @t = t; end; #{used[unbound]} #{always} end; " \
         "class #{MODULE}; attr_reader :name; def initialize(s, n); @s = s; @name = n; end; def inspect; @s; end; end; " \
         "def #{PREFIX}class_of(x); x.is_a?(#{BOUND}) ? Method : x.is_a?(#{UNBOUND}) ? #{module_value("UnboundMethod", "UnboundMethod")} : x.is_a?(#{MODULE}) ? #{oom("the class of a module")} : x.class; end; " \
         "#{(@modules || {}).values.map { |c, v| "#{c} = #{v}; " }.join}" \

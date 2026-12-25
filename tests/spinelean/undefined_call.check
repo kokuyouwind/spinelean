@@ -2,7 +2,7 @@ spinelean: tests/spinelean/undefined_call.rb は spinelean の Ruby の外です
   7 行目: Kernel のメソッド `system` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`）
        7 | puts system(twice(21))
   8 行目: `total` はこのファイルで定義されていません
-       8 | puts total
+       8 | puts total(*[1, 2])
          → spinelean の Ruby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）
   spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1

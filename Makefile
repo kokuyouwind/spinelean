@@ -116,6 +116,7 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
@@ -711,6 +712,11 @@ convert-check: $(LEAN_DEP)
 .PHONY: copy-check
 copy-check: $(LEAN_DEP)
 	$(CRUBY) harness/copy_check.rb
+
+# 受け手のない呼び出しとトップレベルの `@x` の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-25-bare-calls.md）
+.PHONY: bare-call-check
+bare-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/bare_call_check.rb
 
 # 例外の `e.receiver`・`e.args`・`e.key` と、受け手が持たないメソッドの呼び出しの読み替えの、CRuby と意味論のランダムな差分テスト
 # （docs/decisions/2026-12-25-error-fields.md）

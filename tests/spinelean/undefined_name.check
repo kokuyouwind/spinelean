@@ -1,0 +1,12 @@
+spinelean: tests/spinelean/undefined_name.rb は spinelean で読めます
+  メソッド: (なし)
+  クラス: Order
+  警告: 4 行目: `taxx` の定義が見つかりません。ここを実行すると NameError になります
+       4 |   def total = @price + taxx
+  警告: 5 行目: `titel` の定義が見つかりません。ここを実行すると NoMethodError になります
+       5 |   def label = titel(@price)
+  警告: 15 行目: `ratio` の定義が見つかりません。ここを実行すると NameError になります
+      15 | puts [1, 2].sum { |x| x * ratio } if order.nil?
+  意味論（CRuby モード）: 定まる（正常に終わる。出力 1 行）
+  意味論（Spinel モード）: 定まる（正常に終わる。出力 1 行）
+exit=0

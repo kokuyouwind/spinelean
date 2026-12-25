@@ -177,6 +177,16 @@ module Spinelean
     die (["#{rel(file)} は spinelean の Ruby の外です（#{count} か所）"] + out + [GUIDE_HINT]).join("\n")
   end
 
+  # 読めるが、定義の見つからない名前を呼ぶところ。打ち間違いのことが多いので知らせる。終了ステータスは変えない
+  def undefined_warnings(file)
+    source = File.read(file)
+    lines = source.lines(chomp: true)
+    SourceRewrite.undefined_names(source).each do |n, name, error|
+      puts "  警告: #{n} 行目: `#{name}` の定義が見つかりません。ここを実行すると #{error} になります"
+      puts format("    %4d | %s", n, lines[n - 1])
+    end
+  end
+
   # 意味論の TopStmt ごとの、もとのトップレベルの文の行番号（クラスやモジュールは、いくつかの TopStmt になることがある）
   def top_lines(file) = SpinelAst.top_lines(File.read(file), rel(file))
 
@@ -268,6 +278,7 @@ module Spinelean
     puts "spinelean: #{rel(file)} は spinelean で読めます"
     puts "  メソッド: #{defs.empty? ? '(なし)' : defs.join(', ')}"
     puts "  クラス: #{classes.join(', ')}" unless classes.empty?
+    undefined_warnings(file)
     # 1つ目は入力なし（bin/spinelean add が計算する全体の出力）。`# argv:`・`# input:` の行があれば、その入力でも確かめる
     runs = [ProgramInput.new, *ProgramInput.lines(file).reject(&:none?)].uniq.map { |i| [i, %w[cruby spinel].map { sem_locate(file, prog, _1, i) }] }
     c, s = runs[0][1]

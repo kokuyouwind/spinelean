@@ -658,6 +658,7 @@ module SpinelAst
   end
 
   def read_program(source, path)
+    @file = path
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
@@ -3193,6 +3194,7 @@ module SpinelAst
     when Prism::BreakNode then jump_node(node, "break")
     when Prism::ReturnNode then return_node(node)
     when Prism::StringNode then string_literal(node)
+    when Prism::SourceFileNode then { t: "str", v: program_file(node) }
     when Prism::InterpolatedStringNode
       # 並べたリテラル `"a" "b"` は、1つのリテラル
       return { t: "str", v: node.parts.map { string_value(_1) }.join } if node.parts.all?(Prism::StringNode)
@@ -4398,7 +4400,23 @@ module SpinelAst
     { t: "assign", name: node.receiver.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
   end
 
+  # 起動したファイルの名前（`ruby FILE` の FILE）。定理は、読んだときと同じ名前で起動したときの話になる
+  # （docs/decisions/2026-12-25-method-places.md）
+  def program_file(node)
+    raise Unsupported, "__FILE__ of a program without a file name (#{loc(node)})" unless @file.end_with?(".rb")
+
+    @file
+  end
+
+  # `__FILE__ == $0`。読むのは起動するファイルだけなので、いつも真
+  def started_file?(node)
+    sides = [node.receiver, *node.arguments&.arguments]
+    node.name == :== && sides.size == 2 && sides.partition { _1.is_a?(Prism::SourceFileNode) }.then { |f, g| f.size == 1 && g.size == 1 && g[0].is_a?(Prism::GlobalVariableReadNode) && %i[$0 $PROGRAM_NAME].include?(g[0].name) }
+  end
+
   def call(node)
+    return { t: "true" } if started_file?(node)
+    return { t: "str", v: program_file(node) } if @rewritten && node.receiver.nil? && node.name == :__sr_file
     return { t: "const", name: { __sr_env: "ENV", __sr_stdin: "STDIN", __sr_zone: "$%zone", __sr_random: "$%random", __sr_clock: "$%clock" }[node.name] } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env __sr_zone __sr_random __sr_clock].include?(node.name)
 
     return error_body(node) if error_body?(node)

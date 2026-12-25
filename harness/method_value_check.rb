@@ -110,7 +110,7 @@ class MethodValueProgram
                  "(s = m.super_method; s.nil? ? s : [s.arity, s.name, s.call(#{arguments})])", "[m == #{value[0].sub(/(\w)_name/) { ":#{$1}" }}, m != m, m.eql?(m)]", "m.unbind == #{v}.unbind",
                  "m.to_proc.call(#{arguments})", "[#{int}, 2].map(&m)", "(m >> ->(x) { [x] }).call(#{int})", "(->(x) { x } >> m).call(#{int})", "(m << ->(x) { x }).call(#{int})",
                  "case m when Method then 1 else 2 end", "[m.is_a?(UnboundMethod), m.unbind.is_a?(UnboundMethod), m.class]", "m.receiver.class", "m[#{int}]", "m === #{int}",
-                 "m.hash == #{v}.hash", "m.unbind.class", "m.original_name", "m.call(#{int}, k: 7)", "m.curry.class", *("m.inspect" if builtin), *("m.unbind" if builtin), *("\"\#{m}\"" if builtin)])
+                 "m.hash == #{v}.hash", "m.unbind.class", "m.original_name", "m.call(#{int}, k: 7)", "m.curry.class", "m.inspect", "m.unbind", "\"\#{m}\"", "m.source_location", "[m.super_method, m.unbind.source_location]"])
     "m = #{v}; p(#{form})"
   end
 end
