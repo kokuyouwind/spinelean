@@ -1,8 +1,8 @@
 # 前からある、意味論と CRuby の違い（known_differences.rb が読む。docs/decisions/2026-12-25-stopped-output.md）。
 # Spinel のテストの名前、原因（意味論か読む側）、理由、担当を、タブで区切って名前の順に書く。直ったら行を消す（make known-differences-check が知らせる）
-array_fill_range_bounds.rb	意味論	Array#fill に最大の整数までの範囲を渡すと、CRuby 4.0.4 は何も埋めず、意味論は ArgumentError になる	なし（4.0.4 だけの誤りで、4.0.10 で意味論と同じになる）
+array_fill_range_bounds.rb	意味論	始まりが先頭で終わりが最大の整数の範囲を、CRuby 4.0.4 は長さ0として扱う。意味論の fill は ArgumentError になる	意味論の9回目のまとめ
 array_index_sum_overflow.rb	意味論	64ビットに収まらない整数を添字にすると、RangeError にならず nil になる	大きい整数の添字の PR
-array_slice_bang_huge_length.rb	意味論	Array#slice! に最大の整数までの範囲を渡すと、CRuby 4.0.4 は ArgumentError、意味論は末尾まで取り出す	なし（4.0.4 だけの動きで、新しい CRuby に合わせたテストの期待は意味論と同じ）
+array_slice_bang_huge_length.rb	意味論	slice! に最大の整数までの範囲を渡すと、CRuby 4.0.4 は ArgumentError、意味論は末尾まで取り出す	意味論の9回目のまとめ
 boxed_bignum_index.rb	意味論	64ビットに収まらない整数を添字にすると、RangeError にならず nil になる	大きい整数の添字の PR
 boxed_pow_integer_only.rb	意味論	Rational に、CRuby にはない pow がある	意味論の8回目のまとめ
 complex_real_mul_part_kind.rb	意味論	Integer * Complex の積が64ビットを超えるとき、虚部が Float にならない	意味論の8回目のまとめ
@@ -14,6 +14,6 @@ float_array_search.rb	意味論	配列の index が、同じ NaN を見つけな
 format_f_exact_integer.rb	意味論	%f に渡した大きい整数が、Float に丸まる	意味論の8回目のまとめ
 joint_guard_key_overflow.rb	意味論	64ビットに収まらない整数の添字への代入が、RangeError にならない	大きい整数の添字の PR
 marshal_load_binary_string.rb	意味論	Marshal の往復で、配列の中のバイト列の String が UTF-8 になる	意味論の8回目のまとめ
-poly_cmp_bigint_answer.rb	意味論	並べ替えの <=> の中の出力。CRuby と違う組を比べてから、対象外で止まる	なし（比べる順は環境で変わるので、直さない）
+poly_cmp_bigint_answer.rb	意味論	並べ替えの <=> の中の出力。CRuby と違う組を比べた出力を残したまま、対象外で止まる	意味論の9回目のまとめ
 rational_round_digits_integer.rb	意味論	Rational の round・floor・ceil・truncate に nil を渡しても、TypeError にならない	意味論の8回目のまとめ
 string_charset_ascii_edges.rb	意味論	正しくない UTF-8 の String の lstrip に文字の集まりを渡しても、ArgumentError にならない	意味論の8回目のまとめ
