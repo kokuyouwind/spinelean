@@ -60,7 +60,7 @@ PROBE = <<~'RUBY'
 RUBY
 
 # 値のクラスが持つメソッドの名前（演算子を含む。`%` を含む名前は意味論の内部の名前と区別できないので除く）
-VALUE_CLASSES = %w[NilClass TrueClass FalseClass Integer Float String Symbol Array Hash Range].freeze
+VALUE_CLASSES = %w[NilClass TrueClass FalseClass Integer Float String Symbol Array Hash Range Rational Complex Set].freeze
 DATA_PROBE = <<~RUBY.freeze
   name_ok = /\\A[^%\\s"\\\\]+\\z/
   names = ->(k, list) { k.send(list).map(&:to_s).grep(name_ok) }

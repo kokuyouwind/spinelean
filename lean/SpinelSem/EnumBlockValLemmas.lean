@@ -26,6 +26,9 @@ theorem EachYields.nil {ms : Methods} {k : Nat} {C : String} {v : Value} {xs : L
     (h : EachYields ms k C v xs c) : EachYieldsNil ms k C v xs c :=
   fun y st J hJ h0 hy => h y st J hJ h0 fun i hi s hs hh => ⟨.nil, hy i hi s hs hh⟩
 
+/-- 要素から探す前の確かめ（`nanSearchE`）には `each` がないので、ブロックの本体の書き換えで変わらない。 -/
+@[simp] theorem nanSearchE_mapEachBody (g : Expr → Expr) : nanSearchE.mapEachBody g = nanSearchE := rfl
+
 /-- **`count` の一般の仕様**（引数とブロックなし、ブロックの値を nil にした本体）: `each` が `xs` を順に渡すなら、`count` は
 `xs.length` を返し、状態を変えない。 -/
 theorem enum_count_nil_call {ms : Methods} {k : Nat} {C : String} {fs : List (String × Value)} {xs : List Value} {c : Ctx} {st : St}

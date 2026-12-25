@@ -154,7 +154,7 @@ theorem enumr_each_cons_stopsETXSGVF {B X : Prop} {W T : Nat → Prop} {Rv : Nat
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_enumrEachCons]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [enumrEachConsBody, enumSizeArgE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [enumrEachConsBody, enumSizeArgE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, hpr2, cmpA, isAVH, isAV, Value.className, classAncestors, objectTail,
     reservedClassNames, evalBinOp_le, evalBinOp_ge, hlt, hn0,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]

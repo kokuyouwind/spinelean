@@ -147,6 +147,9 @@
   CRuby・Spinel と比べる（docs/decisions/2026-12-24-boundary-ints.md）
 - 結果か、先に作る入れ物が 2^30 個を超える呼び出し（`"x".ljust(2**62)`・`1 << 2**62` など）は意味論の対象外にする。NoMemoryError になるかどうかが、
   環境のメモリの大きさで変わるため
+- `size` のない受け手（自作の Enumerable、終わりが数でない Range）の `each_slice(n)`・`each_cons(n)` も、CRuby が長さ n の配列の場所を先に取るので、
+  2^30 < n < 2^60 は意味論の対象外にする。2^60 以上は配列の長さの上限（`ARY_MAX_SIZE`）を超え、メモリの大きさによらず ArgumentError になるので、
+  意味論も ArgumentError にする。Spinel は場所を取らないので、Spinel モードはどの n でも値を返す（docs/decisions/2026-12-25-argument-errors.md）
 
 ## 信頼する基盤（TCB）
 

@@ -243,7 +243,7 @@ theorem include_call (x y z n : Int) (k : Nat) (c : Ctx) (st : St) :
   let eq : Value → Bool := fun v => match v with
     | .int m => decide (m = n)
     | _ => false
-  have hr := enum_include_call (st := st) (obj := .int n) (eq := eq) (by with_unfolding_all rfl) h (by
+  have hr := enum_include_call (st := st) (obj := .int n) (eq := eq) (by with_unfolding_all rfl) h rfl (by
     intro v hv c' s
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
     rcases hv with rfl | rfl | rfl <;>

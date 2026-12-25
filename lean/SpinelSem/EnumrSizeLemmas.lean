@@ -216,7 +216,7 @@ theorem arr_size_arg_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {f msg
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hpr : (enumSizeArgE f msg (.ite .blockGiven E (enumrNewE f (.var cmpA)))).hasProcRet = false := by
-    simp [enumSizeArgE, Expr.hasProcRet, Expr.hasProcRetList, hE, enumrNewE, outOfModelE]
+    simp [enumSizeArgE, Expr.hasProcRet, Expr.hasProcRetList, hE, enumrNewE, argErrE]
   have hlt : ¬ (4611686018427387904 : Int) ≤ n := by omega
   have hle : ¬ n ≤ 0 := by omega
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
@@ -225,7 +225,7 @@ theorem arr_size_arg_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {f msg
   rw [table_succ] <;>
   simp [invokeO, h1, h2, h3, procCallName, ht, invokeBuiltinO, invokeDefO, enumMethod] <;>
   simp only [hpr, withHomeO_false] <;>
-  simp [hlt, hle, enumSizeArgE, enumrNewE, denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey,
+  simp [hlt, hle, enumSizeArgE, argErrE, enumrNewE, denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey,
     denoteArgs_cons, denoteArgs_nil, newObj, ctorName, methodKey, symLit, cmpA, var, isAVH, isAV, Value.className,
     classAncestors, objectTail, reservedClassNames, evalBinOp_le, Env.lookup] <;>
   simp only [table_succ] <;>

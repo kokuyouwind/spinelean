@@ -100,7 +100,7 @@ theorem enum_first_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
   rw [table_succ]
   simp only [invokeO, invokeDefO, hf]
   simp [enumFirstM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumTakeE, enumPushE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, argErrE, enumOptU, enumTakeE, enumPushE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c ⟨[(selfKey, Value.obj C fs)], st.out, st.heap, st.frames⟩ =
       (.ok (xs.head?.getD .nil), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
@@ -147,11 +147,12 @@ theorem enum_first_call {ms : Methods} {k : Nat} {C : String} {fs : List (String
 
 /-- **`include?` の一般の仕様**（Enumerable#include?・member?）: `each` が値 `xs` を順に渡し（途中で止まりうる形 `EachStops`）、
 要素 `x` と `obj` の `x == obj` が状態を変えずに真偽 `eq x` になるなら、`include?(obj)` は `xs.any eq` を返し、状態を変えない。
-見つけたところで `break` して `each` を止める（CRuby の `member_i` の `rb_iter_break`）。`==` は要素の側のメソッド（`rb_equal`）。 -/
+見つけたところで `break` して `each` を止める（CRuby の `member_i` の `rb_iter_break`）。`==` は要素の側のメソッド（`rb_equal`）。`obj` は NaN でない
+ことを前提にする（CRuby は同じ NaN のオブジェクトを等しいとするが、同じかどうかは意味論にない）。 -/
 theorem enum_include_call {ms : Methods} {k : Nat} {C : String} {fs : List (String × Value)} {xs : List Value} {c : Ctx}
     {st : St} {obj : Value} {eq : Value → Bool}
     (hf : ms.find? (methodKey C "include?") = some (enumIncludeM C "include?"))
-    (he : EachStops ms k C (.obj C fs) xs c)
+    (he : EachStops ms k C (.obj C fs) xs c) (hnan : isNaNKey obj = false)
     (hq : ∀ x ∈ xs, ∀ c' s, binopM (table ms (k + 1)) .eq x obj c' s = (.ok (.bool (eq x)), s)) :
     table ms (k + 2) (methodKey C "include?") [.obj C fs, obj] c st = (.ok (.bool (xs.any eq)), st) := by
   rw [table_succ]
@@ -162,6 +163,8 @@ theorem enum_include_call {ms : Methods} {k : Nat} {C : String} {fs : List (Stri
       (.ok (.bool (xs.any eq)), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, denoteArgs_nil]
+    rw [denote_nanSearch rfl rfl, nanSearchHit_of_not_nan hnan]
+    simp [List.lookup]
     rw [sendBlock_obj _ _ _ (by decide)]
     generalize hY : yieldBlkO _ _ _ = Y
     let p : Value → Bool := eq
