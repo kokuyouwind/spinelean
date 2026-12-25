@@ -45,6 +45,7 @@ module SourceRewrite
       if rest.any?
         classes
         hashes
+        guard_messages(%w[Env__sr])
       end
       (uses - copied).each { |n| @edits[n] = -> { "ENV__sr" } }
       copied.each { |n| @edits[n] = -> { "ENV__sr.to_h" } }

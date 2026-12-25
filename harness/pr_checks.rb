@@ -160,6 +160,7 @@ class PrChecks
     "source_rewrite_send.rb" => %w[block-passing-check core-reopen-check enum-name-check runtime-send-check],
     "source_rewrite_send_names.rb" => %w[core-reopen-check enum-name-check runtime-send-check],
     "source_rewrite_slices.rb" => %w[builtin-block-check],
+    "source_rewrite_shown_forms.rb" => %w[rewrite-mix-check],
     "source_rewrite_small_calls.rb" => %w[core-class-check implicit-method-check small-forms-check],
     "source_rewrite_sockets.rb" => %w[socket-check],
     "source_rewrite_splat.rb" => %w[definition-check splat-check],

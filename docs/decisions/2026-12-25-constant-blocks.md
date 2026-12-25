@@ -17,6 +17,21 @@ Spinel のテストのうち読めないものを理由で分けると、「キ�
 
 最後の行は、書き換えが File と IO の代わりに置いたクラスを、プログラムが組み込みのクラスを開き直したものと取り違えていた。
 
+## 6番目のまとめの見直しで直した誤り
+
+6番目のまとめで人の目を通していなかったファイルを、書き方を総当たりした小さなプログラムで調べ、CRuby と違う値を出す形を見つけて直した。
+
+| 書き方 | 違い | 直し方 |
+| --- | --- | --- |
+| `puts t, t.gmtime` のように、後の引数が前の引数の値を変える表示 | 変える前の値を出していた | 引数を全部計算してから出す（`source_rewrite_shown_forms.rb`） |
+| `s[*i] = v` の引数の数が合わないとき | 例外の文が違った | Struct は CRuby と同じ文にし、わからない受け手は対象外で止まる（`source_rewrite_plain_forms.rb`） |
+| `xs.map(&:class)`・`&:inspect`・`&:to_s` | 書き換えが足したクラスの名前が出た | `x.class` と同じに読む（`source_rewrite_hidden_class.rb`） |
+| ENV・Method・OpenStruct を `"a" + x` や `Float(x)` に渡したとき | 例外の文に、足したクラスの名前や違う説明が出た | その文を表示するところで、対象外で止まる（`guard_messages`） |
+| Array・Hash・String を継承したクラスの値を `when o.class` や `o.class === o` で調べる形 | 一致しないことになっていた | 読まない（`source_rewrite_core_subclass.rb`） |
+
+`Integer($stdout)` は、CRuby では IO の `to_i` を使って番号になるが、意味論では TypeError になる。標準入出力を整数に変えるプログラムは
+テストになく、書き換えでは直していない（`Eval.lean` を変えるときに直す）。
+
 ## 確かめ方
 
 `harness/constant_block_check.rb`（`make constant-block-check`）が、上の形のランダムなプログラムを、書き換える前の CRuby・書き換えた後の

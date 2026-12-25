@@ -89,6 +89,7 @@ module SourceRewrite
       @class_functions.each { |k, d| class_function(k, d) }
       sub_uses
       class_values if @subclass_values
+      raise GiveUp if @class_shown && class_tested?
       set_traps
       trap_keys
       put_helpers
@@ -1172,6 +1173,7 @@ module SourceRewrite
         if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !%i[== != name to_s inspect].include?(up.name)
           up.name == :new ? @subclass_values = true : raise(GiveUp)
         end
+        @class_shown = true if @subs.any?
         fn = class_helper
         @edits[n] = -> { "#{fn}(#{text(n.receiver)})" }
       when *COPIES.keys
