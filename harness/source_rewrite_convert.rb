@@ -367,10 +367,10 @@ module SourceRewrite
       # to_int の例外は捨てて、次の変換に進む
       when :Integer
         int = @names.include?(:to_int) ? "if b.nil? && (#{own([:to_int])}); v = begin; x.#{PREFIX}to_int; rescue Exception; nil; end; return v if v.is_a?(Integer); end; " : ""
-        to_i = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_i }.map { home(_1) }
-        raise GiveUp if to_i.any? { |c| c.nil? || CORE_NAMES.include?(c.name) } || code.match?(/(?:\balias|\balias_method|\bdefine_method)\b[ (]*:?to_i\b/n)
+        to_i = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_i }
+        raise GiveUp if to_i.any? { |d| home(d).nil? || CORE_NAMES.include?(home(d).name) || enclosing(d, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::SingletonClassNode) } || code.match?(/(?:\balias|\balias_method|\bdefine_method)\b[ (]*:?to_i\b/n)
 
-        own_i = to_i.map { "x.is_a?(#{_1.name})" }.uniq.join(" || ")
+        own_i = owned(to_i, "x").join(" || ")
         # 基数 -2**31 の例外の文は、意味論が CRuby と違う（docs/decisions/2026-12-25-argument-conversions.md）
         "def #{CV}_Integer(x, b = nil, quiet = false); #{out_of("Integer() with the radix -2**31")} if b == -2147483648; return quiet ? Integer(x, exception: false) : b.nil? ? Integer(x) : Integer(x, b) unless #{CV}_user(x); #{int}#{str.call("quiet ? Integer(v, exception: false) : b.nil? ? Integer(v) : Integer(v, b)")}" \
           "raise ArgumentError, \"base specified for non string value\" unless b.nil?; " \
@@ -653,9 +653,14 @@ module SourceRewrite
 
     # x が、このファイルの変換のメソッドを持つか
     def own(names = @names, x = "x")
-      of_class, of_object = @defs.select { |d| names.include?(converter(d)) }.partition { of_class?(_1) }
-      tests = of_object.map { "#{x}.is_a?(#{home(_1).name})" } + of_class.flat_map { heirs(home(_1).name) }.map { same_class(x, _1) }
-      tests.empty? ? "false" : tests.uniq.join(" || ")
+      tests = owned(@defs.select { |d| names.include?(converter(d)) }, x)
+      tests.empty? ? "false" : tests.join(" || ")
+    end
+
+    # x が、defs のどれかを自分のメソッドとして持つかを調べる式の並び
+    def owned(defs, x)
+      of_class, of_object = defs.partition { of_class?(_1) }
+      (of_object.map { "#{x}.is_a?(#{home(_1).name})" } + of_class.flat_map { heirs(home(_1).name) }.map { same_class(x, _1) }).uniq
     end
 
     # `def self.to_hash` か

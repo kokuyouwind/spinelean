@@ -769,7 +769,7 @@ module SourceRewrite
         @edits[n] = -> { "#{PREFIX}hash_of(#{text(r)})" }
       elsif %i[dup clone].include?(n.name) && r && value?(r) && n.arguments.nil? && !n.safe_navigation? && !heredocs_in?(n) && @nodes.none? { |x| x.is_a?(Prism::CallNode) && x.name == :equal? }
         t = temp
-        @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND}) || #{t}.is_a?(#{UNBOUND}) ? #{t} : #{t}.#{n.name})" }
+        @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND})#{" && !#{t}.is_a?(#{VALUE})" if values?} || #{t}.is_a?(#{UNBOUND}) ? #{t} : #{t}.#{n.name})" }
       elsif n.name == :to_proc && n.arguments.nil? && !n.safe_navigation? && value?(r) && !r.nil?
         up = @parent[n]
         called = up.is_a?(Prism::CallNode) && up.name == :call && n.equal?(up.receiver) && !up.block

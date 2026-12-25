@@ -144,10 +144,42 @@ module SourceRewrite
       raise GiveUp if call.name == :new && call.receiver.is_a?(Prism::ConstantReadNode) && %i[Thread Fiber Enumerator Ractor].include?(call.receiver.name)
 
       @defs ||= @nodes.grep(Prism::DefNode).group_by(&:name)
+      return true if renamed?(call.name)
+
       ds = @defs[call.name]
       return !WALKS.include?(call.name) if ds.nil?
 
-      ds.any? { |d| d.parameters&.block || d.parameters&.keyword_rest.is_a?(Prism::ForwardingParameterNode) }
+      ds.any? { |d| d.parameters&.block || d.parameters&.keyword_rest.is_a?(Prism::ForwardingParameterNode) || yields_later?(d) }
     end
+
+    # `def` のほかの書き方（alias・define_method・method_missing など）で、name の中身が決まりうるか
+    def renamed?(name)
+      @renamed ||= @nodes.flat_map do |n|
+        case n
+        when Prism::AliasMethodNode then [n.new_name.is_a?(Prism::SymbolNode) ? n.new_name.unescaped.to_sym : :*]
+        when Prism::DefNode then n.name == :method_missing ? [:*] : []
+        when Prism::CallNode
+          next [] unless %i[alias_method define_method define_singleton_method def_delegator def_delegators].include?(n.name)
+
+          as = n.arguments&.arguments || []
+          as = as[0, 1] unless n.name.start_with?("def_")
+          as.map { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) ? a.unescaped.to_sym : :* }
+        else []
+        end
+      end.uniq
+      @renamed.include?(:*) || @renamed.include?(name)
+    end
+
+    # 渡されたブロックを、d が終わった後に動きうるブロックの中から yield で呼ぶか
+    def yields_later?(d)
+      (@later ||= {}.compare_by_identity)[d] ||= [descendants(d).grep(Prism::YieldNode).any? do |y|
+        up = @parent[y]
+        up = @parent[up] until up.equal?(d) || up.is_a?(Prism::LambdaNode) || (up.is_a?(Prism::BlockNode) && (call = @parent[up]) && !(call.is_a?(Prism::CallNode) && walks?(call)))
+        !up.equal?(d)
+      end]
+      @later[d][0]
+    end
+
+    def walks?(call) = WALKS.include?(call.name) && !@defs.key?(call.name) && !renamed?(call.name)
   end
 end
