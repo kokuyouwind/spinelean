@@ -136,6 +136,8 @@ module SourceRewrite
 
     # 定数の読み n が、w で入れた定数に着くか。`A::K` は、A の本体で入れたもの
     def reaches?(n, w)
+      return false if n.is_a?(Prism::ConstantPathNode) && code.match?(/\bprivate_constant\b/n)
+
       space = enclosing(w, *SPACES)
       return space.nil? ? n.parent.nil? : n.parent&.slice == space.constant_path.slice && enclosing(space, *SPACES).nil? if n.is_a?(Prism::ConstantPathNode)
 
@@ -163,6 +165,9 @@ module SourceRewrite
       end
       return true if up.is_a?(Prism::StatementsNode) && @parent[up].is_a?(Prism::EmbeddedStatementsNode)
       return false unless up.is_a?(Prism::CallNode) && up.receiver.equal?(x)
+
+      # `ks == x` は、x が自分で決めた to_ary や == に、名前の配列か中の文字列を渡しうる
+      return false if %i[== != include? member? key? has_key?].include?(up.name) && !up.arguments&.arguments.to_a.all? { |a| constant?(a) }
 
       ((READERS.include?(up.name) && (!deep || (up.block.nil? && !(up.name == :sum && up.arguments)))) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))) && (!SELVES.include?(up.name) || kept?(up, deep))
     end

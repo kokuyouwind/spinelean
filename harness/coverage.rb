@@ -72,7 +72,7 @@ module Corpus
     cases = files.map do |f|
       src = RequiredFiles.read(f)
       name = File.basename(f)
-      not_cruby = src.b[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
+      not_cruby = File.binread(f)[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
       # 引数か標準入力を渡して起動するテスト。引数は Spinel の mk/test.mk と同じく空白で分ける（docs/decisions/2026-12-23-argv-args.md）
       input = ProgramInput.beside(f, env: TEST_ENV)
       Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true, input:)

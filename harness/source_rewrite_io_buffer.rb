@@ -126,10 +126,10 @@ module SourceRewrite
       raise GiveUp if inside.any? { |n| (n.is_a?(Prism::CallNode) && CHANGES.include?(n.name) && !literal?(n.receiver)) || [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::LocalVariableOperatorWriteNode].any? { |k| n.is_a?(k) && n.respond_to?(:binary_operator) && n.binary_operator == :<< } }
     end
 
-    # `map(&:upcase!)`・`inject(:<<)`・`method(:clear)` のように、メソッドの名前として渡す Symbol か
+    # `map(&:upcase!)`・`inject(:<<)`・`m = :clear` のように、メソッドの名前になりうる Symbol か。`p :clear` は違う
     def called_name?(n)
       up = @parent[n]
-      up.is_a?(Prism::BlockArgumentNode) || (up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && (!c.receiver.nil? || c.name == :method))
+      !(up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.receiver.nil? && %i[p puts print].include?(c.name))
     end
 
     def definitions
