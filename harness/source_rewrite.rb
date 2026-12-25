@@ -1567,6 +1567,7 @@ require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
 require_relative "source_rewrite_mixin_inspect"
+require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_object_ids"
@@ -1579,6 +1580,7 @@ require_relative "source_rewrite_params"
 require_relative "source_rewrite_plain_forms"
 require_relative "source_rewrite_proc_jumps"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_raised_values"
 require_relative "source_rewrite_random"
 require_relative "source_rewrite_random_draws"
 require_relative "source_rewrite_range_new"
@@ -1752,6 +1754,8 @@ module SourceRewrite
     EachValuesPass,      # （2回目）
     ModulePass,          # モジュールの中の include・attr_reader、extend、module_function、private
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
+    ModuleValuePass,     # 値として使うモジュール `x = M`・`xs.grep(Comparable)`（source_rewrite_module_values.rb）
+    RaisedValuePass,     # 例外クラスでないクラスの値もあるファイルの `raise k, msg`（source_rewrite_raised_values.rb）
     IvarListPass,        # `o.instance_variables`（source_rewrite_ivar_lists.rb）
     ReflectionPass,      # `instance_variable_get`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）

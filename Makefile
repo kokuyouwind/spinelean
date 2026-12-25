@@ -147,6 +147,7 @@ check-multi: keyword-box-check
 check-multi: last-match-check
 check-multi: method-table-check
 check-multi: method-value-check
+check-multi: module-value-check
 check-multi: namespace-check
 check-multi: own-name-check
 check-multi: own-new-check
@@ -472,6 +473,11 @@ required-files-check: $(LEAN_DEP)
 .PHONY: anonymous-record-check
 anonymous-record-check: $(LEAN_DEP)
 	$(CRUBY) harness/anonymous_record_check.rb --seed 1 --count 200
+
+# 値として使うモジュールのランダムな差分テスト（docs/decisions/2026-12-25-module-values.md）
+.PHONY: module-value-check
+module-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/module_value_check.rb --seed 1 --count 250
 
 # 小さな書き方・トップレベルの define_method・組み込みのクラスの演算子の置き換えなどのランダムな差分テスト（docs/decisions/2026-12-25-plain-forms.md）
 .PHONY: plain-form-check

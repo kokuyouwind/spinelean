@@ -412,6 +412,7 @@ tests/programs/string_step_endless_spec.rb StringStepEndlessSpec
 tests/programs/struct_vec.rb StructVec
 tests/programs/sum_until_stop.rb SumUntilStop
 tests/programs/swap_items.rb SwapItems
+tests/programs/swapped_codec.rb SwappedCodec
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
