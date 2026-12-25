@@ -136,6 +136,7 @@ check-multi: exc-cause-check
 check-multi: exit-check
 check-multi: fiber-check
 check-multi: file-check
+check-multi: file-stat-check
 check-multi: fixed-code-check
 check-multi: fuzz-smoke
 check-multi: generator-check
@@ -419,6 +420,11 @@ fiber-check: $(LEAN_DEP)
 .PHONY: file-check
 file-check: $(LEAN_DEP)
 	$(CRUBY) harness/file_check.rb --seed 1 --count 120
+
+# 権限・時刻・umask・リンクの書き換えのランダムな差分テスト（docs/decisions/2026-12-25-file-stat.md）
+.PHONY: file-stat-check
+file-stat-check: $(LEAN_DEP)
+	$(CRUBY) harness/file_stat_check.rb --seed 1 --count 60
 
 # ディレクトリの列挙と、Dir.glob・File.fnmatch の書き換えのランダムな差分テスト（docs/decisions/2026-12-25-directories.md）
 .PHONY: directory-check

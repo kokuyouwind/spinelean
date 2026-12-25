@@ -6,7 +6,7 @@ require_relative "runners"
 Encoding.default_external = Encoding::UTF_8
 
 # ランダムに作ったプログラムを CRuby と意味論（CRuby モード）で動かし、最後まで動いたものは Spinel とも、出力を比べる
-# （last_match_check.rb・stream_check.rb・file_check.rb・directory_check.rb・io_buffer_check.rb が使う）。fresh: true なら、毎回、新しい空のディレクトリの中で動かす。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
+# （last_match_check.rb・stream_check.rb・file_check.rb・directory_check.rb・io_buffer_check.rb が使う）。fresh: true なら、毎回、新しい空のディレクトリの中で動かす。read_all: true なら、どれも読めるはずのもので、20本に1本より多く読めなければ誤りにする。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
 module RandomCompare
   def self.inside(fresh) = fresh ? Dir.mktmpdir { |d| Dir.chdir(d) { yield } } : yield
 

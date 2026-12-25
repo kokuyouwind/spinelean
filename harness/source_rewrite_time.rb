@@ -39,7 +39,9 @@ module SourceRewrite
     # Time を返さないとわかる名前
     FIXED_VALUES = %i[to_i to_f to_r to_s to_a size length count usec nsec subsec abs].freeze
     LOCAL_VALUES = %i[year month mon day mday hour min sec wday yday utc_offset gmt_offset strftime inspect].freeze
-    HIDDEN = /\b(?:Marshal|_dump|_load|ObjectSpace|Ractor|instance_variables|instance_variable_get|instance_variable_set|instance_eval|instance_exec|method_defined\?|instance_methods?|methods|method_missing|ancestors|refine|to_date|to_datetime|to_time|mtime|atime|birthtime|utime|lutime|newer\?|older\?)\b/n
+    HIDDEN = /\b(?:Marshal|_dump|_load|ObjectSpace|Ractor|instance_variables|instance_variable_get|instance_variable_set|instance_eval|instance_exec|method_defined\?|instance_methods?|methods|method_missing|ancestors|refine|to_date|to_datetime|to_time)\b/n
+    # 本物のファイルの時刻。FilePass が代わりのファイルにしたプログラムでは、時計と同じ列から作った Time になる
+    FILE_TIMES = /\b(?:mtime|atime|birthtime|utime|lutime|newer\?|older\?)\b/n
     # 中身を見られうるので、いつも入れるメソッド
     ALWAYS = %i[initialize inspect to_s <=> hash eql?].freeze
 
@@ -206,7 +208,7 @@ module SourceRewrite
 
     def check(times)
       raise GiveUp if library_changed?
-      raise GiveUp if code.match?(HIDDEN) || times.any? { |n| !maker?(n) && !asked?(n) }
+      raise GiveUp if code.match?(HIDDEN) || (code.match?(FILE_TIMES) && !code.include?("class FileData__sr")) || times.any? { |n| !maker?(n) && !asked?(n) }
       raise GiveUp if @nodes.any? do |n|
         case n
         when Prism::ClassNode then n.superclass&.slice&.match?(/\A(?:::)?Time\z/)
@@ -295,7 +297,7 @@ module SourceRewrite
     def hide_name
       caught = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
       raise GiveUp unless caught.all?(Prism::LocalVariableTargetNode)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) && !added?(n) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) && !added?(n) && !file_class?(n) }
 
       caught = caught.map(&:name).uniq
       @nodes.each do |n|
@@ -309,6 +311,9 @@ module SourceRewrite
         end
       end
     end
+
+    # FilePass が置いた、代わりの IO・File・Dir の中の def か
+    def file_class?(d) = code.include?("class FileData__sr") && (c = enclosing(d, Prism::ClassNode)) && %i[IO File Dir Stat].include?(c.name) && c.slice.include?("def #{PREFIX}library")
 
     def maker(c)
       as = c.arguments&.arguments.to_a

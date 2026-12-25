@@ -56,7 +56,7 @@ end
 INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
 # 時計と乱数の値を記録する。書いたファイルは、後を動かすときに INPUT_PRELUDE が読む
 RECORD_PRELUDE = File.join(__dir__, "random_record.rb")
-READS_CLOCK = /\bTime\.(?:now|new)\b|\bclock_gettime\b/
+READS_CLOCK = /\bTime\.(?:now|new)\b|\bclock_gettime\b|\b(?:File|FileTest)\b.*\b(?:l?stat|[mac]time|birthtime|umask|world_\w+\?)|\.(?:l?stat|[mac]time|umask)\b/
 # 自作の `===` を `__sr_case_eq` に変えても、`case … in` は元の文面のままで、harness/ast_pattern.rb が呼び分ける。CRuby でも動くように `===` を戻す
 PATTERN_PRELUDE = <<~RUBY
   class Module

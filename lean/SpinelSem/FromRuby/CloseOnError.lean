@@ -258,7 +258,7 @@ def File.«__sr_library» : MethodDef where
 def File.«self.open» : MethodDef where
   name := "open"
   params := ["path", "mode", "perm"]
-  body := (.seq (.assign "f" (.call "Files__sr.open" [(.var "path"), (.var "mode"), .nil])) (.seq (.ite .blockGiven .nil (.ret (.var "f"))) (.ensure (.yield [(.var "f")]) (.send (.var "f") "close" []))))
+  body := (.seq (.assign "f" (.call "Files__sr.open" [(.var "path"), (.var "mode"), .nil, (.var "perm")])) (.seq (.ite .blockGiven .nil (.ret (.var "f"))) (.ensure (.yield [(.var "f")]) (.send (.var "f") "close" []))))
   defaults := [(.str "r"), .nil]
 
 /-- `class File` の `def self.read(path, n = nil, at = nil, options = nil)` -/
@@ -358,7 +358,7 @@ def Files__sr.«self.slashed?» : MethodDef where
 def Files__sr.«self.state_of» : MethodDef where
   name := "state_of"
   params := ["k"]
-  body := (.seq (.ite (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "key?" [(.var "k")]) (.ret (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]" [(.var "k")])) .nil) (.seq (.ite (.orOp (.binop .eq (.var "k") (.str "/")) (.binop .eq (.var "k") (.str "."))) (.ret (.sym "dir")) .nil) (.seq (.ite (.binop .eq (.var "k") (.str "/dev/null")) (.ret (.sym "null")) .nil) (.seq (.assign "d" (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])])) (.seq (.ite (.isA (.var "d") "NilClass") (.ret .nil) .nil) (.seq (.ite (.isA (.var "d") "FileData__sr") (.send .nil "%oom:a file inside a file" []) .nil) (.seq (.ite (.send (.send (.var "k") "[]" [(.send (.call "Files__sr.parent" [(.var "k")]) "size" []), (.send (.var "k") "size" [])]) "include?" [(.str "󰀀pid")]) (.ret .nil) .nil) (.ite (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "key?" [(.call "Files__sr.parent" [(.var "k")])]) .nil (.sym "unknown")))))))))
+  body := (.seq (.ite (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "key?" [(.var "k")]) (.ret (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]" [(.var "k")])) .nil) (.seq (.ite (.orOp (.orOp (.binop .eq (.var "k") (.str "/")) (.binop .eq (.var "k") (.str "."))) (.binop .eq (.var "k") (.str "/󰀀tmp"))) (.ret (.sym "dir")) .nil) (.seq (.ite (.binop .eq (.var "k") (.str "/dev/null")) (.ret (.sym "null")) .nil) (.seq (.assign "d" (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])])) (.seq (.ite (.isA (.var "d") "NilClass") (.ret .nil) .nil) (.seq (.ite (.isA (.var "d") "FileData__sr") (.send .nil "%oom:a file inside a file" []) .nil) (.seq (.ite (.send (.send (.var "k") "[]" [(.send (.call "Files__sr.parent" [(.var "k")]) "size" []), (.send (.var "k") "size" [])]) "include?" [(.str "󰀀pid")]) (.ret .nil) .nil) (.ite (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "key?" [(.call "Files__sr.parent" [(.var "k")])]) .nil (.sym "unknown")))))))))
 
 /-- `module Files__sr` の `def self.parent(k)` -/
 def Files__sr.«self.parent» : MethodDef where
@@ -390,11 +390,12 @@ def Files__sr.«self.binary?» : MethodDef where
   params := ["enc"]
   body := (.seq (.ite (.isA (.var "enc") "NilClass") (.ret (.bool false)) .nil) (.seq (.assign "s" (.send (.interp [(.var "enc")]) "%fresh" [(.str "downcase")])) (.seq (.ite (.orOp (.binop .eq (.var "s") (.str "utf-8")) (.binop .eq (.var "s") (.str "utf-8:utf-8"))) (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.binop .eq (.var "s") (.str "binary")) (.binop .eq (.var "s") (.str "ascii-8bit"))) .nil (.send .nil "%oom:reading a file in this encoding" [])) (.bool true)))))
 
-/-- `module Files__sr` の `def self.open(x, m, enc)` -/
+/-- `module Files__sr` の `def self.open(x, m, enc, perm = nil)` -/
 def Files__sr.«self.open» : MethodDef where
   name := "open"
-  params := ["x", "m", "enc"]
+  params := ["x", "m", "enc", "perm"]
   body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.binop .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create"))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.andOp (.binop .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)]))))))))))))
+  defaults := [.nil]
 
 /-- `module Files__sr` の `def self.remove(x)` -/
 def Files__sr.«self.remove» : MethodDef where
@@ -1066,7 +1067,7 @@ theorem File.«__sr_library_eq» (call : Callee) : denote call CloseOnError.File
 
 /-- `class File` の `def self.open(path, mode = "r", perm = nil)` を翻訳した Lean のコード。 -/
 def File.«self.open» (call : Callee) : RubyM Value := do
-  let _ ← assign "f" (← call "Files__sr.open" [← var "path", ← var "mode", .nil])
+  let _ ← assign "f" (← call "Files__sr.open" [← var "path", ← var "mode", .nil, ← var "perm"])
   let _ ← if (← blockGivenM).truthy then (do
       pure .nil
     ) else (do
@@ -1318,7 +1319,7 @@ def Files__sr.«self.state_of» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← if (← orM (do binop .eq (← var "k") (← strLit "/")) (do binop .eq (← var "k") (← strLit "."))).truthy then (do
+  let _ ← if (← orM (do orM (do binop .eq (← var "k") (← strLit "/")) (do binop .eq (← var "k") (← strLit "."))) (do binop .eq (← var "k") (← strLit "/󰀀tmp"))).truthy then (do
       returnM (← symLit "dir")
     ) else (do
       pure .nil
@@ -1443,7 +1444,7 @@ def Files__sr.«self.binary?» (call : Callee) : RubyM Value := do
 theorem Files__sr.«self.binary?_eq» (call : Callee) : denote call CloseOnError.Files__sr.«self.binary?».body = Files__sr.«self.binary?» call := by
   simp only [CloseOnError.Files__sr.«self.binary?», Files__sr.«self.binary?», denote_unfold] <;> rfl
 
-/-- `module Files__sr` の `def self.open(x, m, enc)` を翻訳した Lean のコード。 -/
+/-- `module Files__sr` の `def self.open(x, m, enc, perm = nil)` を翻訳した Lean のコード。 -/
 def Files__sr.«self.open» (call : Callee) : RubyM Value := do
   let _ ← assign "k" (← call "Files__sr.key" [← var "x"])
   let _ ← masgnM [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [← call "Files__sr.mode" [← var "m"]]

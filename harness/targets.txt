@@ -322,6 +322,7 @@ tests/programs/price_table.rb PriceTable
 tests/programs/price_tags.rb PriceTags
 tests/programs/priced_goods.rb PricedGoods
 tests/programs/prime.rb Prime
+tests/programs/private_key_file.rb PrivateKeyFile
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard
 tests/programs/radix_label.rb RadixLabel
