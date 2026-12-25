@@ -86,7 +86,7 @@ module SourceRewrite
       "FalseClass" => "!=@Time %case %in %range < <= <=> === ==@Time > >= cover? new rassoc@Time",
       "Float" => "!=@Time % %case %in %range < <= <=> === ==@Time > >= [] all? any? assoc@Time between? bsearch bsearch_index clamp count@Time cover? delete@Time find_index@Time first@Enumerator grep grep_v include? index@Time max max_by member? min min_by minmax minmax_by@Enumerator new none? one? overlap? rindex@Time sort@Enumerator sort_by@Enumerator step",
       "Hash" => "!=@Time %case %in %range < <= <=> === ==@Time > >= any? between? clamp cover? grep grep_v max_by min_by minmax_by new none? one? rassoc@Time sort sort! sort_by sort_by!",
-      "Integer" => "!=@Time % %case %in %range %splat < <= <=> === ==@Time > >= [] all? any? assoc@Time between? clamp count@Time cover? delete@Time div@Time divmod@Rational fdiv@Rational find_index@Time first@Enumerator grep grep_v has_value?@Time include? index@Time key@Time max max_by member? min min_by minmax minmax_by modulo@Rational new none? one? overlap? pp rassoc@Time rindex@Time round@Time sort sort! sort_by sort_by! step value?@Time",
+      "Integer" => "!=@Time % %case %in %range %splat < <= <=> === ==@Time > >= [] all? any? assoc@Time between? clamp count@Time cover? delete@Time div@Time divmod@Rational each_cons@Enumerator each_slice@Enumerator fdiv@Rational find_index@Time first@Enumerator grep grep_v has_value?@Time include? index@Time key@Time max max_by member? min min_by minmax minmax_by modulo@Rational new none? one? overlap? pp rassoc@Time rindex@Time round@Time size@Enumerator sort sort! sort_by sort_by! step value?@Time",
       "NilClass" => "!=@Time %case %in %range < <= <=> === ==@Time > >= all? any? assoc@Time between? cover? grep grep_v max max_by min min_by minmax minmax_by new none? one? sort sort! sort_by sort_by!",
       "Object" => "!= %@Rational %case %in %range %splat < <= <=> == === > >= all? any? assoc between? clamp count cover? delete div divmod@Rational fdiv@Rational find_index grep grep_v has_value? include? index key member? modulo@Rational new none? one? rassoc rindex value?",
       "Proc" => "!=@Time %case %in %range < <= <=> === ==@Time > >= between? clamp cover? new",
@@ -296,6 +296,9 @@ module SourceRewrite
       "Struct" => "%for &@Set +@Set -@Set ^@Set all? any? collect collect_concat compact count cycle detect difference@Set disjoint?@Set drop drop_while each_cons each_entry each_slice each_with_index each_with_object entries filter_map find find_all find_index first flat_map grep grep_v group_by include? inject intersect?@Set intersection@Set map max max_by member? merge@Set min min_by minmax minmax_by new none? one? partition reduce reject replace@Set reverse_each sort sort_by subtract@Set sum take take_while tally to_set union@Set uniq zip |@Set",
       "Time" => "%for@Time &@Set +@Set -@Set ^@Set difference@Set intersection@Set merge@Set new@Time replace@Set subtract@Set union@Set zip@Time |@Set"
     },
+    "each_cons" => {
+      "Range" => "%for@Enumerator %rescue@Enumerator %splat@Enumerator &@Enumerator +@Enumerator -@Enumerator Array@Enumerator ^@Enumerator all?@Enumerator any?@Enumerator collect@Enumerator collect_concat@Enumerator compact@Enumerator count@Enumerator cycle@Enumerator detect@Enumerator difference@Enumerator disjoint?@Enumerator drop@Enumerator drop_while@Enumerator each@Enumerator each_cons@Enumerator each_entry@Enumerator each_slice@Enumerator each_with_index@Enumerator each_with_object@Enumerator entries@Enumerator filter@Enumerator filter_map@Enumerator find@Enumerator find_all@Enumerator find_index@Enumerator first@Enumerator flat_map@Enumerator grep@Enumerator grep_v@Enumerator group_by@Enumerator include?@Enumerator inject@Enumerator intersect?@Enumerator intersection@Enumerator map@Enumerator max@Enumerator max_by@Enumerator member?@Enumerator merge@Enumerator min@Enumerator min_by@Enumerator minmax@Enumerator minmax_by@Enumerator new@Enumerator next@Enumerator next_values@Enumerator none?@Enumerator one?@Enumerator partition@Enumerator peek@Enumerator peek_values@Enumerator reduce@Enumerator reject@Enumerator replace@Enumerator reverse_each@Enumerator select@Enumerator sort@Enumerator sort_by@Enumerator subtract@Enumerator sum@Enumerator take@Enumerator take_while@Enumerator tally@Enumerator to_a@Enumerator to_h@Enumerator to_set@Enumerator union@Enumerator uniq@Enumerator with_index@Enumerator with_object@Enumerator zip@Enumerator |@Enumerator"
+    },
     "each_entry" => {
       "Array" => "&@Set -@Set difference@Set intersection@Set subtract@Set",
       "Complex" => "&@Complex +@Complex -@Complex ^@Complex difference@Complex intersection@Complex merge@Complex new@Complex replace@Complex subtract@Complex union@Complex |@Complex",
@@ -332,13 +335,15 @@ module SourceRewrite
       "Array" => "!=@Set %hash %range@Set & +@Set - <=>@Set <=@Set ==@Set >=@Set [] ^@Set all?@Set any?@Set delete difference dig disjoint?@Set eql? except fetch fetch_values grep@Set grep_v@Set has_key? include? intersect? intersection key? member? merge@Set new@Set none?@Set one?@Set slice subset?@Set subtract@Set sum@Set superset?@Set union values_at |",
       "Complex" => "%hash@Complex []@Complex",
       "Enumerator" => "member?@Enumerator",
+      "Exception Regexp" => "%hash",
       "FalseClass" => "%hash@Complex %hash@Rational",
       "Float" => "& - difference eql? intersect? intersection union |",
-      "Hash Integer" => "%hash & - [] difference eql? intersect? intersection union |",
+      "Hash" => "%hash & - [] delete difference dig eql? except fetch fetch_values group_by has_key? include? intersect? intersection key? member? slice tally union uniq uniq! values_at |",
+      "Integer" => "%hash & - [] difference eql? intersect? intersection union |",
       "MatchData Struct" => "%hash []",
       "NilClass Symbol TrueClass" => "%hash & - difference intersect? intersection union |",
-      "Object" => "%hash",
-      "Proc" => "%hash dig except values_at",
+      "Object" => "%hash include?",
+      "Proc" => "%hash dig except fetch values_at",
       "Range" => "%hash & - [] difference intersect? intersection union |",
       "Rational" => "%hash@Rational []@Rational",
       "Set" => "%hash@Set []@Set divide@Set",

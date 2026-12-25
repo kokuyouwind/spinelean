@@ -291,6 +291,13 @@ module SourceRewrite
     # 前の段が足したクラスの def か
     def added?(d) = enclosing(d, Prism::ClassNode)&.name.to_s.include?(PREFIX)
 
+    # クラス c の定義より前に、その名前を読みうるか（CRuby では NameError になるので、クラスを先に作れない）
+    def named_before?(c)
+      used = @nodes.find { |x| x.is_a?(Prism::ConstantReadNode) && x.name == c.name }
+      used.location.start_offset < c.location.start_offset &&
+        @root.statements.body.any? { |s| s.location.end_offset > used.location.start_offset && s.location.start_offset < c.location.start_offset && !quiet?(s) }
+    end
+
     # トップレベルの def
     def top_defs = @top_defs ||= @nodes.select { |x| x.is_a?(Prism::DefNode) && x.receiver.nil? && enclosing(x, Prism::ClassNode, Prism::ModuleNode).nil? }
 

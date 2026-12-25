@@ -264,4 +264,39 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   a = [1, 2, 3, 4]
   p a.each.sum("") { |x| a.pop; x.to_s }, a
   p a.each_with_index.sum([]) { |x, i| [i] }, a.each_with_index.sum([]), a.each_slice(1).sum([]) { |x| x }
+  #---
+  module Twice
+    def f(s) = s + "1"
+    alias u f
+    def f(s) = s + "2"
+  end
+  class K; extend Twice; end
+  p K.f("a"), K.u("a")
+  #---
+  p Later rescue p $!.message
+  class Later; def to_int = 1; end
+  def pick(i) = [nil, "abc", [1]][i]
+  3.times { |i| p(pick(i).insert(1, "a")) rescue p $!.class }
+  #---
+  def later = Later
+  p later rescue p $!.message
+  class Later < Array; def zz = size; end
+  p Later.new([1]).zz
+  #---
+  def later = Later
+  p later rescue p $!.message
+  class Later < BasicObject; def zz = 1; end
+  p Later.new.zz
+  p Later.new.zzz rescue p $!.class
+  #---
+  class Integer; def <=>(o) = 7; end
+  p [1, 2].each_cons(5).size
+  #---
+  class Holder
+    def later = LATE
+    def self.later = [1].map { LATE }
+  end
+  p((Holder.new.later rescue $!.message), (Holder.later rescue $!.message))
+  LATE = 1
+  p Holder.new.later, Holder.later
 RUBY

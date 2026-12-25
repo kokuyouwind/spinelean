@@ -10,7 +10,7 @@ CRuby と意味論（CRuby モード）を比べて探し、直す。`Eval.lean`
 
 ## 探し方
 
-`harness/rewrite_mutation.rb` が作る5種類を、`harness/rewrite_mix_check.rb` が毎回150本比べる（`--mutated`）。
+`harness/rewrite_mutation.rb` が作る6種類を、`harness/rewrite_mix_check.rb` が毎回150本比べる（`--mutated`）。
 
 | 種類 | 作るもの | 見えるようになるもの |
 | --- | --- | --- |
@@ -19,8 +19,9 @@ CRuby と意味論（CRuby モード）を比べて探し、直す。`Eval.lean`
 | value | 文を、値を使う式に変える | 捨てられていた値の違い |
 | yielded | each の中の `yield` の値を表示するクラスに、Enumerable のメソッドを1つ呼ぶ | ブロックの値と、呼ぶ順の違い |
 | hidden | 組み込みのクラスのメソッドから、組み込みと同じ名前の関数を呼ぶ関数を呼ぶ | self の取り違え |
+| again | def の前に、同じ名前の別の def を足す | 前の定義を使う誤り |
 
-直す前の main では、own・trace・value の約1万5千本で約55本の違いが出た。見つけた形のうち小さいもの61本は `harness/rewrite_found.rb` に置き、毎回比べる。
+直す前の main では、own・trace・value の約1万5千本で約55本の違いが出た。見つけた形のうち小さいもの67本は `harness/rewrite_found.rb` に置き、毎回比べる。
 検査に足した時間は約10秒。
 
 ## 見つけた誤り
@@ -44,11 +45,30 @@ CRuby と意味論（CRuby モード）を比べて探し、直す。`Eval.lean`
 | 出力する `to_s` を持つ値の `puts a, b`・`puts [a, b]` | a と b の `to_s` を先に呼ぶ | 対象外か、読まない |
 | 中で Hash を変える `h.sum(0) { … }` | はじめの中身を全部足す | 変えた後の中身を足す |
 | Numeric の子クラスの `[a, b].min` | `<=>` の受け手と引数が逆 | 配列のリテラルのまま残す |
+| 同じ名前の def が2つあるモジュールの `extend` | 前の def が動く | 後の def が動く |
+| クラスの定義より前に、その名前を読む形（変換のメソッドを持つクラス、Array や BasicObject の子クラス） | 先に作った空のクラスが見える | 読まないか、対象外 |
+| `Integer#<=>` を定義し直したファイルの `each_cons(n).size` | 組み込みの比べ方の値 | 読まない（組み込みが中で呼ぶ名前の表を測り直した） |
+| クラスの中の def が、代入より前に読むトップレベルの定数 | `uninitialized constant X` | `uninitialized constant Holder::X` |
 
 ## 数
 
 約2万本（`tests/programs`、Spinel のテスト、bootstraptest）で、読めなくなったものはなく、読めるようになったものは3本。
 読み方が変わったもので、CRuby と違う値になったものはない。一致していたもののうち、対象外で止まるようになったものは1本（`ivar_only_nil_memo_value.rb`）。
+
+## 対象外で止まる前の出力
+
+対象外で止まったプログラムは「違う」に数えていなかったが、止まる前の出力がもう違うことがある。Spinel のテストなど約1万2千本を調べると12本あった。
+`rewrite-mix-check` でも、止まる前の出力が CRuby の出力の始まりと同じかを見る（比べ方の中で出力する並べ替えは除く）。
+読む側の誤りは1本（上の表の最後の行）で、残りは `Eval.lean` の誤り。直すには意味論を変える必要があるので、ここでは直さない。
+
+| 形 | CRuby | 意味論 |
+| --- | --- | --- |
+| `[1, 2].each_with_index.any?([2, 1])`・`all?(Array)`・`none?`・`one?`（2つの値を渡す Enumerator とパターン） | true | false（1つめの値だけをパターンと比べる） |
+| `Rational(7, 3).round(nil)`（`floor`・`ceil`・`truncate` も） | TypeError | 引数がないときの値 |
+| `(1..3).take(2**62)`・`first`・`each_slice` など、要素の数の上限を超える個数（Range・Hash・Enumerable） | ArgumentError | あるだけの値 |
+| `Marshal.load(Marshal.dump(["\x12a".b]))` | ASCII-8BIT のまま | UTF-8 になる |
+| `4611686018427387904 * Complex(1.0, 2)` の虚部 | Float | Integer |
+| `format("%.1f", 9007199254740993)` | 整数の桁のまま | Float に丸めた値 |
 
 ## 残り
 

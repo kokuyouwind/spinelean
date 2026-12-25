@@ -9,10 +9,11 @@ require "prism"
 #   :value    文を、値を使う式に変える（捨てられていた値が見える）
 #   :yielded  each の中の yield の値を表示する Enumerable のクラスに、メソッドを1つ呼ぶ
 #   :hidden   組み込みのクラスのメソッドから、組み込みと同じ名前の関数を呼ぶ関数を呼ぶ
+#   :again    def の前に、同じ名前の別の def を足す（後の def が使われる）
 #
-# :own・:trace・:value は source を書き変える。書き変える場所がなければ nil を返す。
+# :own・:trace・:value・:again は source を書き変える。書き変える場所がなければ nil を返す。
 class RewriteMutation
-  KINDS = %i[own trace value yielded hidden].freeze
+  KINDS = %i[own trace value yielded hidden again].freeze
   # レシーバなしで呼ぶと、宣言や構文として読むもの
   KERNEL = %i[print require require_relative raise loop proc lambda private public protected attr_accessor attr_reader attr_writer include extend prepend
               define_method block_given? using module_function].freeze
@@ -136,6 +137,18 @@ class RewriteMutation
     body = pick(["x = yield 2; p x; p((yield 3)); 8", "p((yield 2)); yield 3", "p [(yield 2), (yield 5)]", "x = (yield 2) || 0; yield 3; p x; self"])
     call = pick(ENUM_CALLS)
     "class S__\n  include Enumerable\n  def each\n    #{guard}#{body}\n  end\nend\n#{pick(["p S__.new.#{call}", "s = S__.new\np s.#{call}, s.count", "def go(s) = s.#{call}\np go(S__.new)"])}\n"
+  end
+
+  def again(source)
+    defs = []
+    walk(Prism.parse(source).value) { |n, parents| defs << n if n.is_a?(Prism::DefNode) && parents.last.is_a?(Prism::StatementsNode) }
+    return if defs.empty?
+
+    replace(source, defs, 1 + @rng.rand(2)) do |d, i|
+      to = "#{d.receiver.slice}." if d.receiver
+      params = pick([d.parameters&.slice.to_s, "*", ""])
+      "def #{to}#{d.name}#{"(#{params})" unless params.empty?}\n#{pick(["puts \"old#{i}\"", "yield(1, 2)", "@old__ = :old#{i}", "[:old#{i}]"])}\nend\n#{d.slice}"
+    end
   end
 
   def hidden(_)

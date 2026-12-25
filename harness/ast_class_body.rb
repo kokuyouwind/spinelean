@@ -268,7 +268,8 @@ module SpinelAst
     list.each { |d| out[d.name.to_s] = [[d, @node_lex[d] || c]] if d.is_a?(Prism::DefNode) && d.receiver.is_a?(Prism::SelfNode) }
     # 上のクラスかこのクラスがもう extend しているモジュールは、場所を変えない
     (extended_modules(list).uniq - class_ups(c).flat_map { extended_modules(class_body(@class_nodes[_1])) }).reverse_each do |m|
-      module_statements(m).each { |d| out[d.name.to_s] << [d, m] if d.is_a?(Prism::DefNode) && d.receiver.nil? }
+      # 同じ名前を定義し直したモジュールでは、後の def
+      module_statements(m).grep(Prism::DefNode).select { _1.receiver.nil? }.to_h { [_1.name.to_s, _1] }.each { |f, d| out[f] << [d, m] }
     end
     up = @class_parents[c]
     fn_chains(up, items && @splits[up]&.items).each { |f, ds| out[f].concat(ds) } if up && @class_nodes.key?(up)

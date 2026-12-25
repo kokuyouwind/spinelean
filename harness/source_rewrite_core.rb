@@ -1241,7 +1241,7 @@ module SourceRewrite
       out << "def #{PREFIX}class(r) = #{order.map { |k| "#{PREFIX}is_#{k}(r) ? #{k} : " }.join}r.class" if @asks_class
       out += ivar_helpers + like_helper + trap_helpers + class_guard
       # クラスを答える関数が、定義の前にも名前を読めるように、始めに置く
-      raise GiveUp if @opens.any? { |o| @subs.key?(o.name) && loud_before(top_index(o)).any? { |i| direct_nodes(i).any? { |x| x.is_a?(Prism::ConstantReadNode) && x.name == o.name } } }
+      raise GiveUp if @opens.any? { |o| @subs.key?(o.name) && named_before?(o) }
       order.map { |k| "class #{k}; end" } + out + order.map { |k| "$#{PREFIX}all_#{k} = []" }
     end
   end

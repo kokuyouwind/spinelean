@@ -692,6 +692,7 @@ module SpinelAst
     # docs/decisions/2026-12-22-class-values.md: トップレベルの文（クラスの定義の順を調べる）
     @top_stmts = stmts
     @late_consts = []
+    @late_top_consts = []
     @range_vars = range_only_vars(root)
     @array_vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
@@ -843,7 +844,7 @@ module SpinelAst
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(gvar_init(root, late_consts_init(out)), @class_methods | @top_methods, sets: @by_identity, frozen: @frozen_literals)
+    FreshStrings.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), @class_methods | @top_methods, sets: @by_identity, frozen: @frozen_literals)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -895,7 +896,7 @@ module SpinelAst
   # 意味論は、インスタンス変数を書き換えるクラスを、その initialize の先頭でヒープに置く（ClassDef.mutable）ので、足りないものだけを選ぶ
   def heap_classes(root)
     @member_names = @class_nodes.values.flat_map { class_member_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) }
-    inits = @class_nodes.transform_values { |k| class_body(k).grep(Prism::DefNode).find { |d| d.name == :initialize && d.receiver.nil? } }
+    inits = @class_nodes.transform_values { |k| class_body(k).grep(Prism::DefNode).reverse.find { |d| d.name == :initialize && d.receiver.nil? } }
     writers = @class_nodes.keys.select { |c| writes_ivars?(c) }
     identity = object_identity?(root)
     if identity && (c = inits.keys.find { |k| inits[k] && made_constant?(root, k, inits[k]) })
@@ -1912,7 +1913,7 @@ module SpinelAst
     while c && @class_nodes[c]
       body = class_body(@class_nodes[c])
       nodes = [body] + body_includes(body).reverse.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]) }
-      found = nodes.filter_map { |ns| ns.find { |d| d.is_a?(Prism::DefNode) && d.name == name && d.receiver.nil? } }.first
+      found = nodes.filter_map { |ns| ns.reverse.find { |d| d.is_a?(Prism::DefNode) && d.name == name && d.receiver.nil? } }.first
       return found if found
 
       c = @class_parents[c]
@@ -1920,7 +1921,7 @@ module SpinelAst
   end
 
   def included_eachs(incs)
-    incs.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]).find { |d| d.is_a?(Prism::DefNode) && d.name == :each && d.receiver.nil? } }
+    incs.filter_map { |m| @module_defs[m] && class_body(@module_defs[m]).reverse.find { |d| d.is_a?(Prism::DefNode) && d.name == :each && d.receiver.nil? } }
   end
 
   # クラス c か、その上のクラスが Enumerable を include しているか
@@ -3071,7 +3072,7 @@ module SpinelAst
       end
       return class_const_value(node) if class_value_name?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
-      { t: "const", name: }
+      { t: "const", name: late_top_const(name, node) }
     # モジュールの定数 `M::K`
     when Prism::ConstantPathNode
       return { t: "const", name: "ARGV" } if argv?(node)
@@ -3686,6 +3687,36 @@ module SpinelAst
       out[i] = { t: "expr", e: { t: "seq", first: { t: "const_set", name: const, value: }, second: out[i][:e] } }
     end
     out
+  end
+
+  # クラスやモジュールの中の def で読む、トップレベルの定数の名前。代入より前に動くかもしれないなら、外側の名前のついた写し
+  # （`Holder::X`。NameError の文に出る）を読む。rescue のないファイルでは、文は見えないので区別しない
+  def late_top_const(name, node)
+    const = scoped_const(name, node).gsub(/(?<=\w)__sr_(?=[A-Z])/, "::")
+    return name if const == name || find_nodes(@program_root) { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }.empty?
+
+    pos = node.location.start_offset
+    here = @top_stmts.index { |s| s.location.start_offset <= pos && pos < s.location.end_offset }
+    set = @top_stmts.index { |s| s.is_a?(Prism::ConstantWriteNode) && s.name.to_s == name }
+    return name if here.nil? || set.nil? || set < here || @top_stmts[here..set].none? { runs_code?(_1) }
+    raise Unsupported, "#{name} before its assignment in a nested scope (#{loc(node)})" if const.include?("__sr_")
+
+    @late_top_consts |= [[const, name]]
+    const
+  end
+
+  # late_top_const が読む写しを、元の定数に代入したすぐ後に作る
+  def late_top_consts_init(json)
+    return json if @late_top_consts.empty?
+
+    case json
+    when Array then json.map { late_top_consts_init(_1) }
+    when Hash
+      made = json.transform_values { late_top_consts_init(_1) }
+      copies = json[:t] == "const_set" ? @late_top_consts.select { |_, name| name == json[:name] } : []
+      copies.reduce(made) { |e, (const, name)| { t: "seq", first: e, second: { t: "const_set", name: const, value: { t: "const", name: } } } }
+    else json
+    end
   end
 
   def defines_class?(stmt, name)

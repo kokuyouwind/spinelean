@@ -453,6 +453,8 @@ until mutated.size == opts[:mutated]
   made = mutation.call(RewriteMutation::KINDS[mutated.size % RewriteMutation::KINDS.size], text)
   mutated << [made, text] if made && Prism.parse(made).success?
 end
+# 並べ替えの比べ方の中で出力するもの。意味論は、CRuby と違う組を比べてから、結果が順によると見て止まる
+LOUD_ORDER = /(?:\bsort!?|\bminmax|\bmin|\bmax)\b[^\n]*(?:\{|\bdo\b)[^\n]*\b[vt]__\(|def <=>[^\n]*(?:\n[^\n]*)?\b(?:[vt]__\(|p\b|puts\b)/
 ORIGINALS = mutated.to_h.freeze
 sources = Array.new(opts[:count]) { RewriteMixProgram.new(rng).source } + Array.new(opts[:joined]) { JoinedProgram.new(rng).source } + mutated.map(&:first) + FIXED + REWRITE_FOUND
 # 読む側（harness/ast.rb）は Ruby で書いてあるので、スレッドではなくプロセスで分ける
@@ -472,11 +474,13 @@ pipes = Array.new(workers) do |k|
         next [:bad, i, "#{src}\n  読む途中で落ちる: #{e.class} #{e.message.lines[0]} #{e.backtrace[0]}"]
       end
       lean = run_lean(json, "cruby", timeout: 20)
-      next [:skip, i, lean.exc] if %w[LeanOutOfModel LeanOutOfFuel Timeout].include?(lean.exc)
+      next [:skip, i, lean.exc] if %w[LeanOutOfFuel Timeout].include?(lean.exc)
 
       # 意味論には何も渡していないので、ENV を使うものは環境変数を空にして動かす
       cruby = run_cruby(src, input: ProgramInput.new(env: sources[i].match?(/\bENV\b/) ? {} : nil), timeout: 20)
       next [:skip, i, "SystemStackError"] if cruby.exc == "SystemStackError"
+      # 対象外で止まったものは、止まる前の出力だけを比べる
+      next [:skip, i, lean.exc] if lean.exc == "LeanOutOfModel" && (cruby.stdout.b.start_with?(lean.stdout.b) || sources[i].match?(LOUD_ORDER))
       # 例外の表示そのものが、定義し直した組み込みのメソッドで壊れたもの
       next [:skip, i, "no exception shown"] if cruby.exc.nil? && cruby.status != 0
       # 例外で終わったスレッドの報告は標準エラー出力に出るが、プログラムは続く
@@ -488,7 +492,7 @@ pipes = Array.new(workers) do |k|
         File.write(old = "#{src}.orig.rb", ORIGINALS[sources[i]])
         before = run_cruby(old, timeout: 20)
         after = run_lean(JSON.generate(SpinelAst.program(ORIGINALS[sources[i]], old), max_nesting: 0), "cruby", timeout: 20) rescue nil
-        next [:skip, i, "differs before"] if after && [before.stdout, before.exc] != [after.stdout, after.exc]
+        next [:skip, i, "differs before"] if after&.exc == "LeanOutOfModel" ? !before.stdout.b.start_with?(after.stdout.b) : after && [before.stdout, before.exc] != [after.stdout, after.exc]
       end
       [:bad, i, "#{src}\n  CRuby  #{cruby.show}\n  意味論 #{lean.show}"]
     end

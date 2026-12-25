@@ -39,6 +39,8 @@ module SourceRewrite
       @blanks.each_value { |c| edit_class(c) }
       @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) }
       @nodes.each { |n| symbol(n) if n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) }
+      raise GiveUp if front? && @blanks.each_value.any? { |c| named_before?(c) }
+
       # 見張りがクラスの定義より前に呼ばれうるときは、クラスも先に作る
       prepend_definitions { "#{@blanks.select { front? }.map { |k, c| "class #{k}#{" < #{up_name(c)}" if @blanks.key?(up_name(c))}; #{added(c)}; end; " }.join}#{@guards.values.join("; ")};" } unless @guards.empty? && !front?
     rescue GiveUp
