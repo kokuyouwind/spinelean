@@ -71,6 +71,6 @@ Spinel のテストのうち Time か乱数を使う 639 本（[2026-12-25-rando
 ## 残り
 
 - Time を端に持つ範囲（`t1..t2`）。意味論の範囲の端は数と文字列だけ
-- `Time.strptime`・`Time.httpdate`・形のゆるい `Time.parse`、`require "date"`、Time の継承
+- `Time.strptime`・`Time.httpdate`・形のゆるい `Time.parse`、`require "date"`（Time の継承は [2026-12-25-time-classes.md](2026-12-25-time-classes.md)）
 - `Time.new("…Z", in: "+09:00")` のように時差が2つある形
 - 環境の時差と現在時刻を、引数のように外から渡す入力として扱うこと（ユーザーの判断待ち）

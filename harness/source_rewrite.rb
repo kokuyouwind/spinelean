@@ -36,7 +36,8 @@ module SourceRewrite
                class_eval module_eval eval].freeze
   BUILTIN = ([BasicObject, Object, Kernel, Module, Class, Comparable, Enumerable, Array, Hash, String, Symbol, Integer, Float, Rational,
               Complex, Range, Proc, Method, UnboundMethod, Exception, NameError, KeyError, StopIteration, Struct, Data, Regexp, MatchData, Enumerator,
-              Enumerator::Lazy, Time, IO, NilClass, TrueClass, FalseClass, Random, Thread, Fiber, Set].flat_map { |c|
+              Enumerator::Lazy, Enumerator::Yielder, Enumerator::Chain, Time, IO, NilClass, TrueClass, FalseClass, Random, Thread, Fiber, Set, Mutex, Queue,
+              SizedQueue, ConditionVariable, Encoding].flat_map { |c|
                 c.instance_methods + c.private_instance_methods
               } + %i[rewind string read write getc ungetc truncate reopen date year month day call new]).uniq.to_h { [_1, true] }.freeze
 
@@ -56,10 +57,14 @@ module SourceRewrite
     # 自分のソースを読むプログラムは、書き換えると結果が変わる
     return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
 
-    return source if superclass_mismatch?(Prism.parse(utf8).value)
+    if superclass_mismatch?(Prism.parse(utf8).value)
+      utf8 = rewrite(utf8, [MismatchPass])
+      return source if superclass_mismatch?(Prism.parse(utf8).value)
+    end
+    return source if HiddenSelf.new(utf8, Prism.parse(utf8).value, nil).any?
 
     out = rewrite(utf8, passes)
-    out == utf8 ? source : out
+    out == source.dup.force_encoding(Encoding::UTF_8) ? source : out
   end
 
   # Struct をふつうのクラスに書き換えてから、ほかの書き換えをする（harness/source_rewrite_struct_bases.rb）。Struct がなければ source のまま
@@ -239,7 +244,74 @@ module SourceRewrite
       nodes.flat_map do |n|
         next [] if n.location.end_offset <= from || n.location.start_offset >= to
 
-        @edits[n] ? [n] : outermost(n.compact_child_nodes, from, to)
+        @edits[n] ? [n] : outermost(n.is_a?(Prism::MatchWriteNode) ? [match_call(n)] : n.compact_child_nodes, from, to)
+      end
+    end
+
+    # `/(?<a>.)(?<b>.)/ =~ s` の a と b は、どれも正規表現と同じ場所を指すノードなので、別の文面にはできない
+    def match_call(n)
+      raise GiveUp if n.targets.any? { |t| @edits[t] && ![t.slice.b, t.name.to_s.b].include?(text(t).b) }
+
+      n.call
+    end
+
+    LOUD = %i[puts print p pp putc printf warn display].freeze
+    THROWS = %i[raise fail throw exit abort].freeze
+
+    # 自作の to_s が、（ほかのメソッドを通してでも）出力したり例外を投げたりしうるか。`puts a, b` は、a を出してから b の to_s を呼ぶ
+    def loud_to_s?
+      return @to_s_writes unless @to_s_writes.nil?
+
+      defs = @nodes.grep(Prism::DefNode).group_by(&:name)
+      # [メソッドの名前, to_s そのものか、そこからレシーバなしで直接呼ぶものか]。遠くの例外は、起きる値を調べてから投げるものがほとんどなので数えない
+      reach = [[:to_s, true]]
+      reach.each do |name, own|
+        (defs[name] || []).each do |d|
+          descendants(d).each do |x|
+            return @to_s_writes = true if x.is_a?(Prism::GlobalVariableReadNode) && %i[$stdout $stderr $>].include?(x.name)
+            next unless x.is_a?(Prism::CallNode)
+
+            near = name == :to_s && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode))
+            next reach << [x.name, near] if defs.key?(x.name) && !reach.include?([x.name, near])
+            return @to_s_writes = true if !defs.key?(x.name) && (LOUD.include?(x.name) || own && THROWS.include?(x.name))
+          end
+        end
+      end
+      @to_s_writes = false
+    end
+
+    # 出力する to_s があるとき、`puts x` の x が配列なら対象外で止める文面
+    def one_text(x)
+      return x unless loud_to_s?
+
+      t = temp
+      "(#{t} = (#{x}); #{t}.is_a?(Array) ? #{PREFIX}out_of_model(\"puts of an array with a to_s that writes\") : #{t})"
+    end
+
+    # 前の段が足したクラスの def か
+    def added?(d) = enclosing(d, Prism::ClassNode)&.name.to_s.include?(PREFIX)
+
+    # クラス c の定義より前に、その名前を読みうるか（CRuby では NameError になるので、クラスを先に作れない）
+    def named_before?(c)
+      used = @nodes.find { |x| x.is_a?(Prism::ConstantReadNode) && x.name == c.name }
+      used.location.start_offset < c.location.start_offset &&
+        @root.statements.body.any? { |s| s.location.end_offset > used.location.start_offset && s.location.start_offset < c.location.start_offset && !quiet?(s) }
+    end
+
+    # トップレベルの def
+    def top_defs = @top_defs ||= @nodes.select { |x| x.is_a?(Prism::DefNode) && x.receiver.nil? && enclosing(x, Prism::ClassNode, Prism::ModuleNode).nil? }
+
+    # トップレベルの関数 name が、ブロックの選ぶ呼び出しから（ほかの関数を通してでも）レシーバなしで呼ばれうるか。関数の中の self は、呼んだ所の self と同じ
+    def called_from?(name, &from)
+      reach = [name]
+      loop do
+        callers = @nodes.select { |x| x.is_a?(Prism::CallNode) && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) && reach.include?(x.name) }
+        return true if callers.any?(&from)
+
+        more = top_defs.select { |t| callers.any? { |x| enclosing(x, Prism::DefNode).equal?(t) } }.map(&:name) - reach
+        return false if more.empty?
+
+        reach += more
       end
     end
 
@@ -274,7 +346,7 @@ module SourceRewrite
     # ノードの種類と名前の並び（位置を除いた木の形）
     def shape(text)
       r = Prism.parse(text, scopes: [[]])
-      raise GiveUp unless r.errors.all? { |e| e.message == "Invalid yield" }
+      raise GiveUp unless r.errors.all? { |e| e.message.match?(/\AInvalid (?:yield|break|next|redo)\z/) }
 
       descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
     end
@@ -406,7 +478,14 @@ module SourceRewrite
     end
 
     # `**h` の h。nil は空の Hash と同じなので、2回読んでも同じものだけ
-    def splat_value?(v) = v.is_a?(Prism::HashNode) || read_only?(v)
+    def splat_value?(v) = v.is_a?(Prism::HashNode) || read_only?(v) || env_copy?(v)
+
+    # EnvPass が、Hash に変換される ENV の代わりに書いたもの
+    def env_copy?(v)
+      return false unless v.is_a?(Prism::CallNode)
+
+      (v.name == :to_h && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == :ENV__sr) || (v.name == :"#{PREFIX}env_hash" && read_only?(v.arguments.arguments[0]))
+    end
 
     def hash_text(elements)
       parts = elements.chunk_while { |a, b| a.is_a?(Prism::AssocNode) && b.is_a?(Prism::AssocNode) }.to_a
@@ -440,6 +519,33 @@ module SourceRewrite
       return text(v) unless v.is_a?(Prism::ImplicitNode)
 
       v.value.is_a?(Prism::CallNode) ? "#{assoc.key.unescaped}()" : assoc.key.unescaped
+    end
+
+    # ブロックの値を使わない、組み込みの繰り返し
+    VALUE_IGNORED = %i[each each_with_index each_pair each_key each_value each_char each_entry each_slice each_cons each_index times upto downto step reverse_each loop].to_h { [_1, true] }.freeze
+
+    # each の中の `yield` の値を、each が使うか。to_a などの Enumerator では、この値は nil になるが、間に別の each を挟むと違う値になる
+    def each_reads_yield?
+      @nodes.any? do |n|
+        next false unless n.is_a?(Prism::YieldNode) || n.is_a?(Prism::CallNode) && %i[call yield].include?(n.name) && n.receiver.is_a?(Prism::LocalVariableReadNode)
+
+        enclosing(n, Prism::DefNode)&.name == :each && value_used?(n, in_each: true)
+      end
+    end
+
+    # n の値が使われうるか
+    def value_used?(n, in_each: false)
+      up = @parent[n]
+      case up
+      when nil, Prism::ProgramNode then false
+      when Prism::StatementsNode then !up.body.last.equal?(n) || @parent[up].is_a?(Prism::EnsureNode) ? false : value_used?(up, in_each:)
+      when Prism::IfNode, Prism::UnlessNode then up.predicate.equal?(n) || value_used?(up, in_each:)
+      when Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::ElseNode, Prism::BeginNode, Prism::RescueNode, Prism::ParenthesesNode then value_used?(up, in_each:)
+      when Prism::WhileNode, Prism::UntilNode then up.predicate.equal?(n)
+      when Prism::DefNode then up.name != :initialize && !(in_each && up.name == :each)
+      when Prism::BlockNode then !(in_each && VALUE_IGNORED[@parent[up].name])
+      else true
+      end
     end
 
     def enclosing(n, *kinds)
@@ -651,6 +757,9 @@ module SourceRewrite
             @edits[n] = -> { n.name == :tap ? tap_text(n) : then_text(n) }
           elsif n.name == :itself && n.receiver && !defined.include?(:itself) && n.arguments.nil? && n.block.nil?
             @edits[n] = -> { "(#{text(n.receiver)})" } if !n.safe_navigation? && !heredocs_in?(n)
+          elsif n.name == :itself && n.receiver && (ks = own_itself) && n.arguments.nil? && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
+            t = temp
+            @edits[n] = -> { "(#{t} = #{text(n.receiver)}; #{ks.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")} ? #{t}.itself : #{t})" }
           elsif n.name == :new && (c = self_new(n))
             @edits[n.receiver || n] = n.receiver ? -> { c } : -> { "#{c}.#{inner(n)}" }
           elsif n.name == :new && as_array_new?(n)
@@ -662,6 +771,15 @@ module SourceRewrite
           end
         end
       end
+    end
+
+    # `itself` を自分で定義する、トップレベルのふつうのクラスの名前。ほかの形の定義があれば nil
+    def own_itself
+      defs = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :itself }
+      ks = defs.map { |d| @parent[@parent[d]] }
+      return if @nodes.any? { |s| s.is_a?(Prism::SymbolNode) && s.unescaped == "itself" } || defs.any?(&:receiver)
+
+      ks.map { _1.name.to_s }.uniq if ks.all? { |c| c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && @parent[@parent[c]].is_a?(Prism::ProgramNode) }
     end
 
     # `def self.f` の中の `new(…)` と、メソッドの中の `self.class.new(…)` の、クラスの名前
@@ -924,14 +1042,27 @@ module SourceRewrite
       # self（main）を渡すと、インスタンス変数がほかから見える
       return if @nodes.grep(Prism::SelfNode).any? { |n| enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }
 
-
-      kinds = @nodes.any? { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) || (n.is_a?(Prism::CallNode) && %i[new define].include?(n.name) && n.block) }
-      return if kinds && ivars.any? { |n| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) }
+      kinds = @nodes.select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) || (n.is_a?(Prism::CallNode) && %i[new define].include?(n.name) && n.block) }
+      return if !kinds.empty? && ivars.any? { |n| (f = enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)) && !main_only?(f, kinds) }
       return if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |x| ivars.include?(x) } }
 
       ivars.each do |n|
         @edits[n] = -> { global_text(n, "$#{PREFIX}iv_#{n.name.to_s.delete_prefix("@")}") }
       end
+    end
+
+    # トップレベルの def f の self が、いつも main か。このファイルのクラスの中から（ほかの def を通しても）呼ばず、名前を値にもしないとき
+    def main_only?(f, kinds)
+      return false unless f.is_a?(Prism::DefNode) && f.receiver.nil? && @parent[@parent[f]].is_a?(Prism::ProgramNode) && !@src.match?(/\b(?:method_missing|public|eval|refine)\b/n)
+      return false if @nodes.any? { |n| ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.b == f.name.to_s.b) || (n.is_a?(Prism::CallNode) && n.receiver && n.name == f.name) }
+
+      calls = ->(ns) { ns.flat_map { descendants(_1) }.select { |x| x.is_a?(Prism::CallNode) && x.receiver.nil? }.map(&:name).uniq }
+      tops = @root.statements.body.grep(Prism::DefNode)
+      seen = calls[kinds]
+      while (more = calls[tops.select { seen.include?(_1.name) }] - seen).any?
+        seen += more
+      end
+      !seen.include?(f.name) && (seen & %i[send __send__ public_send method]).empty?
     end
 
     def target?(t)
@@ -1425,6 +1556,8 @@ module SourceRewrite
 
 end
 
+require_relative "source_rewrite_alias_copies"
+require_relative "source_rewrite_bindings"
 require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_block_arguments"
 require_relative "source_rewrite_bodies"
@@ -1433,10 +1566,13 @@ require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_enumerable"
 require_relative "source_rewrite_class_new"
+require_relative "source_rewrite_class_statements"
 require_relative "source_rewrite_class_values"
+require_relative "source_rewrite_class_variables"
 require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_clock"
 require_relative "source_rewrite_coerce"
+require_relative "source_rewrite_const_missing"
 require_relative "source_rewrite_convert"
 require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
@@ -1445,6 +1581,7 @@ require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
+require_relative "source_rewrite_counts"
 require_relative "source_rewrite_cursors"
 require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
@@ -1454,6 +1591,8 @@ require_relative "source_rewrite_dynamic_defs"
 require_relative "source_rewrite_enum_blockless"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
+require_relative "source_rewrite_env"
+require_relative "source_rewrite_errno"
 require_relative "source_rewrite_error_fields"
 require_relative "source_rewrite_error_names"
 require_relative "source_rewrite_errors"
@@ -1462,12 +1601,14 @@ require_relative "source_rewrite_exit"
 require_relative "source_rewrite_exit_hooks"
 require_relative "source_rewrite_fiber_inline"
 require_relative "source_rewrite_fibers"
+require_relative "source_rewrite_files"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_fixed_code"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
 require_relative "source_rewrite_hidden_class"
+require_relative "source_rewrite_hidden_self"
 require_relative "source_rewrite_hook_bodies"
 require_relative "source_rewrite_identity_hash"
 require_relative "source_rewrite_implicit"
@@ -1476,11 +1617,13 @@ require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
 require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
+require_relative "source_rewrite_keyword_calls"
 require_relative "source_rewrite_lacks"
 require_relative "source_rewrite_last_match"
 require_relative "source_rewrite_lazy"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
+require_relative "source_rewrite_literal_forms"
 require_relative "source_rewrite_main_self"
 require_relative "source_rewrite_method_keywords"
 require_relative "source_rewrite_method_table"
@@ -1496,6 +1639,7 @@ require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
 require_relative "source_rewrite_packed_procs"
 require_relative "source_rewrite_params"
+require_relative "source_rewrite_plain_forms"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_random"
 require_relative "source_rewrite_random_draws"
@@ -1521,6 +1665,7 @@ require_relative "source_rewrite_sync"
 require_relative "source_rewrite_thread_effects"
 require_relative "source_rewrite_threads"
 require_relative "source_rewrite_time"
+require_relative "source_rewrite_time_classes"
 require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_to_proc"
 require_relative "source_rewrite_top_names"
@@ -1532,6 +1677,7 @@ require_relative "source_rewrite_visibility"
 module SourceRewrite
   # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
   PASSES = [
+    AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
@@ -1541,6 +1687,12 @@ module SourceRewrite
     SameFormPass,        # `Proc.new(&b)`・`class C` の中の `def C.f`・`/…/o`・条件の `a..b` など（source_rewrite_same_forms.rb）
     TracePass,           # `set_trace_func(proc { })`（source_rewrite_fixed_code.rb）
     EvalPass,            # 文面の決まった `eval("…")`（source_rewrite_fixed_code.rb）
+    BindingPass,         # 文面の決まった `eval("…", b)` の `binding`（source_rewrite_bindings.rb）
+    LiteralFormPass,     # `7::C = 1`・`Object::X` など（source_rewrite_literal_forms.rb。EvalPass の後）
+    LiteralValuePass,    # `"a".frozen?`・`print($~)`（source_rewrite_literal_forms.rb。そのままで読めるファイルにも使う）
+    PlainFormPass,       # `[**h]`・`x[*i] = v`・トップレベルの `public def f` など（source_rewrite_plain_forms.rb）
+    ConstMissingPass,    # クラス自身の `const_missing`（source_rewrite_const_missing.rb）
+    ClassVariablePass,   # いくつものクラスや、値が入る前から使うクラス変数（source_rewrite_class_variables.rb。クラスの書き方が元の形で見えるところに置く）
     ExitHookPass,        # `at_exit { … }` と `END { … }`（source_rewrite_exit_hooks.rb）
     DefinedPass,         # `defined?(X)`・`defined?(o.f)` など（source_rewrite_defined.rb）
     SyncPass,            # `SizedQueue`・`ConditionVariable`・`Monitor` と、Queue の `timeout:` など（source_rewrite_sync.rb）
@@ -1551,11 +1703,15 @@ module SourceRewrite
     ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
+    FilePass,            # ファイル・パイプ・パスの計算（source_rewrite_files.rb）
+    ErrnoPass,           # システムコールの例外 `Errno::ENOENT` などと SystemCallError（source_rewrite_errno.rb。FilePass の後）
     TimePass,            # 組み込みの Time では読めない使い方（strftime・時差のある Time など。source_rewrite_time.rb）
+    TimeClassPass,       # Time の継承と、値として渡す Time（source_rewrite_time_classes.rb）
     ClockPass,           # `Process.clock_gettime`（source_rewrite_clock.rb）
     RandomDrawPass,      # 値で結果が変わりうる乱数を、外から渡す列から作る（source_rewrite_random_draws.rb）
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
+    EnvPass,             # InputPass が読めない ENV の使い方（source_rewrite_env.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
     HookBodyPass,        # フックの本体（source_rewrite_hook_bodies.rb）
@@ -1567,6 +1723,8 @@ module SourceRewrite
     RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     EvalBlockPass,       # （2回目。DefineMethodPass が並べたもの）
+    UnsetPass,           # 組み込みのクラスの def が読む、だれも入れない `@x`（source_rewrite_plain_forms.rb）
+    ClassStatementPass,  # 式や繰り返しの中の class の、本体で動く文（source_rewrite_class_statements.rb）
     DynamicDefPass,      # 条件・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）
     EarlyNamePass,       # まだ動いていない def の名前（source_rewrite_top_names.rb）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
@@ -1601,6 +1759,7 @@ module SourceRewrite
     MethodKeywordPass,   # キーワード引数で呼ぶ Method の値（source_rewrite_method_keywords.rb）
     BlockArgumentPass,   # このファイルのメソッドに `&x` で渡す Symbol など（source_rewrite_block_arguments.rb）
     SendPass,            # 名前が実行時に決まる `o.send(m)` と、`k.to_proc`（source_rewrite_send.rb）
+    ParametersPass,      # `f.parameters(lambda: true)`（source_rewrite_keyword_calls.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
     CoercePass,          # ふつうのクラスの coerce（source_rewrite_coerce.rb）
@@ -1681,6 +1840,8 @@ module SourceRewrite
     BodyParenPass,       # クラスの本体の文の `( … )`（source_rewrite_bodies.rb）
     BodyLocalPass,       # （2回目。ほかの書き換えが足した変数）
     PostPass,            # 呼ぶ側が決まらない def の、後ろの必須の引数と、分解する引数（source_rewrite_params.rb）
+    KeywordCallPass,     # 組み込みのメソッドに渡すキーワード引数の残り（source_rewrite_keyword_calls.rb）
+    CountPass,           # 引数の数が合わない、組み込みのメソッドの呼び出し（source_rewrite_counts.rb。そのままで読めるファイルにも使う）
     BlockParameterPass,  # 上の書き換えが `&b` を渡すようにした呼び出しの、`&b` を受け取らない呼び先（source_rewrite_block_arguments.rb）
   ].freeze
 end

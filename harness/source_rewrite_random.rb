@@ -93,7 +93,7 @@ module SourceRewrite
     # 同じ名前のメソッドを、ファイルが定義するか、名前で呼ぶか
     def shadowed?
       # Array を継承したクラスや、1つの配列だけに足したメソッドは、並べ替えた配列にはない
-      return true if code.match?(/<\s*(?:::)?Array\b|\bClass\.new\(\s*(?:::)?Array\b|\b(?:extend|prepend|define_singleton_method|singleton_class)\b|\bdef\s+(?!self\b)\w+\.|\bclass\s*<<\s*(?!self\b)/n)
+      return true if code.match?(/<\s*(?:::)?Array\b|\bClass\.new\(\s*(?:::)?Array\b|\b(?:extend|prepend|define_singleton_method|singleton_class)\b|\bdef\s+(?!self\b)\w+\.|\bclass\s*<<(?!\s*self\b)/n)
 
       @nodes.any? do |n|
         case n

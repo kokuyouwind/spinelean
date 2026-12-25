@@ -37,7 +37,20 @@ module SourceRewrite
       d = enclosing(n, Prism::DefNode)
       return unless d&.parameters&.block.is_a?(Prism::BlockParameterNode) && d.parameters.block.name == b.name && bindings(b).size == 1
 
+      # 値を使わなければ、ブロックがあるかだけを見る
+      unused = @parent[n].is_a?(Prism::StatementsNode) && (!@parent[n].body.last.equal?(n) || @parent[@parent[n]].is_a?(Prism::EnsureNode)) && enclosing(n, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).equal?(d) || discarded_times?(n, d)
+      return @edits[n] = -> { "(block_given? || raise(ArgumentError, \"tried to create Proc object without a block\"))" } if unused
+
       @edits[n] = -> { "(#{b.name} || raise(ArgumentError, \"tried to create Proc object without a block\"))" }
+    end
+
+    # `1.times { proc(&b) }` の本体の最後か。times はブロックの値を使わない
+    def discarded_times?(n, d)
+      return false if @nodes.any? { |x| x.is_a?(Prism::DefNode) && x.name == :times || x.is_a?(Prism::SymbolNode) && x.unescaped == "times" }
+
+      list = @parent[n]
+      b = @parent[list]
+      list.is_a?(Prism::StatementsNode) && b.is_a?(Prism::BlockNode) && @parent[b].is_a?(Prism::CallNode) && @parent[b].name == :times && @parent[b].receiver.is_a?(Prism::IntegerNode) && enclosing(b, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).equal?(d)
     end
 
     def defines?(name) = @nodes.any? { |n| CONSTANT_DEFINITIONS.any? { |k| n.is_a?(k) } && (n.respond_to?(:name) ? n.name : n.target.name) == name }

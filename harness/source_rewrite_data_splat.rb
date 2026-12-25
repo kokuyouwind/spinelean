@@ -16,6 +16,7 @@ module SourceRewrite
       return if makers.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|const_get|prepend|refine|undef|undef_method|remove_method)\b/n)
 
       @shapes = @root.statements.body.filter_map { |s| shape(s) }.to_h
+      @makers = @root.statements.body.filter_map { |s| (k = shape(s)) && [k[0], s.location.start_offset] }.to_h
       return if @shapes.size != makers.size || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[initialize new with to_h members allocate].include?(n.name) && !plain_class?(n) }
       return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) && ((n.superclass.is_a?(Prism::ConstantReadNode) && @shapes.key?(n.superclass.name)) || (@shapes.key?(n.name) && !@root.statements.body.include?(n)))) }
 
@@ -51,10 +52,14 @@ module SourceRewrite
         @used << n.receiver.name
         @edits[n] = -> { "#{PREFIX}data_#{n.receiver.name}(#{hash_text(as[0].elements)})" }
       elsif n.name == :with
-        @used.concat(@shapes.keys)
+        # 後ろで作るクラスは、ここを通るときにまだないことがある。そのクラスの値が来たら対象外で止まる
+        known = @shapes.keys.select { |k| @makers[k] < n.location.start_offset }
+        return if known.empty?
+
+        @used.concat(known)
         @edits[n] = lambda do
           x, h = temp, temp
-          arms = @shapes.keys.map { |k| "#{x}.is_a?(#{k}) ? (#{h}.empty? ? #{x} : #{PREFIX}data_#{k}(#{x}.to_h.merge(#{h}))) : " }.join
+          arms = known.map { |k| "#{x}.is_a?(#{k}) ? (#{h}.empty? ? #{x} : #{PREFIX}data_#{k}(#{x}.to_h.merge(#{h}))) : " }.join
           "(#{x} = #{text(n.receiver)}; #{h} = #{hash_text(as[0].elements)}; #{arms}#{PREFIX}out_of_model(\"keyword arguments to with of another class\"))"
         end
       end

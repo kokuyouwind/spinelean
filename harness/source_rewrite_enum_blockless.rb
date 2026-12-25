@@ -118,7 +118,7 @@ module SourceRewrite
       return "r.is_a?(Array)" if ARRAY_ONLY.include?(name)
 
       # `next` は、続きからではなく初めから回し直すので、何度回しても同じ組み込みの値だけ
-      any = !@external && !(SPREADS.include?(name) && paired_each?)
+      any = !@external && !each_reads_yield? && !(SPREADS.include?(name) && paired_each?)
       return any ? "r.is_a?(Enumerable) && !r.is_a?(Enumerator) && !#{BUILTIN}" : nil if own
 
       any ? "r.is_a?(Enumerable)" : BUILTIN

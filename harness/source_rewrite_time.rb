@@ -28,7 +28,7 @@ module SourceRewrite
                to_s inspect ctime asctime to_a xmlschema iso8601].freeze
     SHOWS = %i[p puts print].freeze
     # 組み込みの Time を受け取る変換。代わりのクラスは to_f などを持っていても、数としては受け取られない
-    CONVERSIONS = { Float: :to_float, Array: :number, Integer: :number }.freeze
+    CONVERSIONS = { Float: :to_float, Array: :number, Integer: :number, Rational: :number, Complex: :number }.freeze
     FORMATS = %i[format sprintf printf].freeze
     # `require "time"` が足すクラスメソッドと、インスタンスのメソッド
     PARSERS = { iso8601: :schema, xmlschema: :schema, parse: :find }.freeze
@@ -43,11 +43,27 @@ module SourceRewrite
     # 中身を見られうるので、いつも入れるメソッド
     ALWAYS = %i[initialize inspect to_s <=> hash eql?].freeze
 
+    # 代わりのクラスの中の計算が使う値のクラスと、その上にあるもの
+    INSIDE = %w[Integer Float Rational Numeric String Array Symbol NilClass Comparable Enumerable Object Kernel].freeze
+
     # 定義の本体: { Time__sr_v: { 名前 => def のノード }, Time__sr: … }
     def self.library
       @library ||= Prism.parse(File.read(SOURCE, encoding: "UTF-8")).value.statements.body.to_h do |n|
         [n.constant_path.slice.to_sym, n.body.body.grep(Prism::DefNode).to_h { |d| [d.name, d] }]
       end
+    end
+
+    # 代わりのクラスの中で呼ぶメソッドの名前
+    def self.library_calls
+      @library_calls ||= library.each_value.flat_map(&:values).flat_map do |d|
+        out = []
+        stack = [d]
+        while (n = stack.pop)
+          out << n.name if n.is_a?(Prism::CallNode)
+          stack.concat(n.compact_child_nodes)
+        end
+        out
+      end.uniq
     end
 
     # 代わりのクラスにない、Time のメソッド
@@ -113,7 +129,7 @@ module SourceRewrite
     def local?
       return @local unless @local.nil?
 
-      return @local = false if @nodes.any? { |n| n.class.name.match?(/\APrism::Constant/) && n.respond_to?(:name) && n.name == :ENV }
+      return @local = false if @nodes.any? { |n| n.class.name.match?(/\APrism::Constant/) && n.respond_to?(:name) && %i[ENV ENV__sr].include?(n.name) }
 
       @local = time_reads.any? { |n| maker?(n) && makes_local?(@parent[n]) } ||
                @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && %i[getlocal localtime].include?(n.name) && !fixed_offset?(n.arguments&.arguments&.first) }
@@ -181,7 +197,15 @@ module SourceRewrite
       up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && ASKS.include?(c.name)
     end
 
+    # 代わりのクラスの中の計算が使うメソッドを、ファイルが組み込みのクラスで定義し直しているか（`class Integer; def +(o) = …`）
+    def library_changed?
+      cores = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && INSIDE.include?(n.constant_path.slice.delete_prefix("::")) }
+      names = cores.flat_map { |c| descendants(c) }.filter_map { |n| n.is_a?(Prism::DefNode) ? n.name : (n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped.valid_encoding?) }
+      names.intersect?(TimePass.library_calls)
+    end
+
     def check(times)
+      raise GiveUp if library_changed?
       raise GiveUp if code.match?(HIDDEN) || times.any? { |n| !maker?(n) && !asked?(n) }
       raise GiveUp if @nodes.any? do |n|
         case n
@@ -271,7 +295,7 @@ module SourceRewrite
     def hide_name
       caught = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
       raise GiveUp unless caught.all?(Prism::LocalVariableTargetNode)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) && !added?(n) }
 
       caught = caught.map(&:name).uniq
       @nodes.each do |n|

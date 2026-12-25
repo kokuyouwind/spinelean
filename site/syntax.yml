@@ -95,7 +95,7 @@ chapters:
     grammar: |
       string-literal ::= "'" { «character or \' or \\|文字か \' か \\» } "'"
         | '"' { «character or escape|文字かエスケープ» | interpolation } '"'
-      interpolation ::= '#{' stmts '}'
+      interpolation ::= '#{' stmts '}' | '#' ( ivar-name | gvar-name )
     text:
       en: >-
         A string without interpolation is read as [e:str]; a string with interpolation is [e:interp], whose parts are evaluated
@@ -111,7 +111,10 @@ chapters:
     - |-
       x = 1
       "a#{x}b"
-    prism: [StringNode, InterpolatedStringNode, EmbeddedStatementsNode]
+    - |-
+      $x = 1
+      "a#$x"
+    prism: [StringNode, InterpolatedStringNode, EmbeddedStatementsNode, EmbeddedVariableNode]
     ast: [str, interp]
   - id: symbols
     title: {en: Symbols, ja: Symbol}

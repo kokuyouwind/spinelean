@@ -673,7 +673,7 @@ module SourceRewrite
         up = c.is_a?(Prism::ClassNode) ? c.superclass : nil
         above = up && @nodes.find { |k| k.is_a?(Prism::ClassNode) && k.name == up.name }
         add.call(above) if above
-        raise GiveUp unless @parent[@parent[c]].is_a?(Prism::ProgramNode) && c.constant_path.is_a?(Prism::ConstantReadNode)
+        raise GiveUp unless @parent[@parent[c]].is_a?(Prism::ProgramNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !named_before?(c)
 
         found[c.name] = "#{c.is_a?(Prism::ModuleNode) ? "module" : "class"} #{c.name}#{" < #{up.name}" if up}; end"
       end
