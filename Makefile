@@ -82,6 +82,7 @@ check-diff: int-query-check
 check-diff: int-times-check
 check-diff: kernel-conv-check
 check-diff: keyword-call-check
+check-diff: known-differences-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
@@ -275,6 +276,11 @@ int-base-check: $(LEAN_DEP)
 .PHONY: kernel-conv-check
 kernel-conv-check: $(LEAN_DEP)
 	$(CRUBY) harness/kernel_conv_check.rb --seed 1 --count 400
+
+# 前からある違いの一覧（harness/known_differences.tsv）に、直ったものが残っていないか（docs/decisions/2026-12-25-stopped-output.md）
+.PHONY: known-differences-check
+known-differences-check: $(LEAN_DEP)
+	$(CRUBY) harness/known_differences_check.rb
 
 # Math の三角関数・双曲線関数・gamma などのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-math-module.md・2026-12-22-math-libm-rest.md）
 .PHONY: math-more-check

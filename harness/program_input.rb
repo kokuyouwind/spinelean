@@ -34,6 +34,13 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock) do
     given.empty? ? [none] : given
   end
 
+  # Spinel のテストの入力。引数と標準入力は、同じ名前のファイル（`x.rb.args`・`x.rb.stdin`）にある
+  # 環境変数は、env で決めないなら、上の lines と同じく ENV を使うものだけ空にする
+  def self.beside(path, env: (File.binread(path).match?(/\bENV\b/n) ? {} : nil))
+    args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
+    new(args: args.split, stdin:, env:)
+  end
+
   # CRuby と Spinel に、何も渡さないか
   def plain? = args.empty? && stdin.empty? && zone.to_i == 0 && (env.nil? || env.empty?)
 
