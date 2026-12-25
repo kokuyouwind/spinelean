@@ -99,6 +99,7 @@ tests/programs/do_while_value.rb DoWhileValue
 tests/programs/drop_while.rb DropWhile
 tests/programs/duck_cost.rb DuckCost
 tests/programs/each_with_index_enum.rb EachWithIndexEnum
+tests/programs/early_exit.rb EarlyExit
 tests/programs/early_return.rb EarlyReturn
 tests/programs/endless_aseq.rb EndlessAseq
 tests/programs/endless_index.rb EndlessIndex
@@ -155,10 +156,12 @@ tests/programs/ewi_wi_cons_carry.rb EwiWiConsCarry
 tests/programs/ewo_two_apply.rb EwoTwoApply
 tests/programs/ewo_uniq_select.rb EwoUniqSelect
 tests/programs/exception_cause_message.rb ExceptionCauseMessage
+tests/programs/exit_hooks.rb ExitHooks
 tests/programs/fee_total.rb FeeTotal
 tests/programs/fib.rb Fib output-by-spec
 tests/programs/fiber_interleave.rb FiberInterleave
 tests/programs/final_round.rb FinalRound
+tests/programs/fixed_code.rb FixedCode
 tests/programs/fizzbuzz.rb FizzBuzz
 tests/programs/float_arrays.rb FloatArrays
 tests/programs/float_hash_keys.rb FloatHashKeys
@@ -253,6 +256,7 @@ tests/programs/hash_slice_tail.rb HashSliceTail
 tests/programs/hash_slice_wi_rewrite.rb HashSliceWiRewrite
 tests/programs/hash_wi_rev.rb HashWiRev
 tests/programs/hash_wi_rewrite.rb HashWiRewrite
+tests/programs/hook_discount.rb HookDiscount
 tests/programs/index_stats.rb IndexStats
 tests/programs/inf_range_hit.rb InfRangeHit
 tests/programs/inf_range_step.rb InfRangeStep
@@ -367,6 +371,7 @@ tests/programs/slice_raise_rotate.rb SliceRaise
 tests/programs/slice_wi_rev_each.rb SliceWiRevEach
 tests/programs/slice_wi_rev_src.rb SliceWiRevSrc
 tests/programs/sort_block_stable.rb SortBlockStable
+tests/programs/span_record.rb SpanRecord
 tests/programs/span_width.rb SpanWidth
 tests/programs/splat_clamp.rb SplatClamp
 tests/programs/stack.rb Stack
@@ -391,11 +396,13 @@ tests/programs/swap_items.rb SwapItems
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
+tests/programs/tax_method.rb TaxMethod
 tests/programs/tax_price.rb TaxPrice
 tests/programs/text_key.rb TextKey
 tests/programs/thread_gather.rb ThreadGather
 tests/programs/thread_relay.rb ThreadRelay
 tests/programs/ticket_copy.rb TicketCopy
+tests/programs/time_last_day.rb TimeLastDay
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc

@@ -7,7 +7,7 @@
 | | 割合 | | 🟢 | 🟡 | 🔴 | ⚪ |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 文法要素 | 96.6% | `██████████` | 82 | 0 | 3 | 2 |
-| クラスとメソッド | 99.2% | `██████████` | 1279 | 0 | 11 | 110 |
+| クラスとメソッド | 99.4% | `██████████` | 1280 | 2 | 8 | 110 |
 
 ## 文法要素
 
@@ -220,14 +220,14 @@
 | Complex | 97.2% | `██████████` | 35 | 0 | 1 | 7 |
 | Rational | 100.0% | `██████████` | 59 | 0 | 0 | 3 |
 | Set | 100.0% | `██████████` | 109 | 0 | 0 | 0 |
-| Time | 94.1% | `█████████░` | 59 | 0 | 2 | 8 |
+| Time | 97.1% | `██████████` | 59 | 2 | 0 | 8 |
 | StringIO | 100.0% | `██████████` | 94 | 0 | 0 | 14 |
 | Math | 100.0% | `██████████` | 24 | 0 | 0 | 4 |
 | Marshal | 100.0% | `██████████` | 2 | 0 | 0 | 0 |
 | Mutex | 100.0% | `██████████` | 4 | 0 | 0 | 3 |
 | Queue | 100.0% | `██████████` | 8 | 0 | 0 | 6 |
 | ConditionVariable | — | `░░░░░░░░░░` | 0 | 0 | 0 | 4 |
-| Fiber | 50.0% | `█████░░░░░` | 1 | 0 | 1 | 8 |
+| Fiber | 100.0% | `██████████` | 2 | 0 | 0 | 8 |
 | Thread | 60.0% | `██████░░░░` | 6 | 0 | 4 | 22 |
 
 <details><summary><b>Integer</b> 100.0% <code>██████████</code></summary>
@@ -1489,7 +1489,7 @@
 
 </details>
 
-<details><summary><b>Time</b> 94.1% <code>█████████░</code></summary>
+<details><summary><b>Time</b> 97.1% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
@@ -1506,7 +1506,7 @@
 | `floor` | 🟢 済 | 2 / 2 |  |
 | `friday?` | 🟢 済 | 1 / 1 |  |
 | `getgm` | 🟢 済 | 1 / 1 |  |
-| `getlocal` | 🔴 未 | 0 / 2 | `p(x.getlocal)` 組み込みメソッド `getlocal` は spinelean の Ruby にありません |
+| `getlocal` | 🟡 一部 | 1 / 2 | `p(x.getlocal)` 意味論の対象外 |
 | `getutc` | 🟢 済 | 1 / 1 |  |
 | `gmt?` | 🟢 済 | 1 / 1 |  |
 | `gmt_offset` | 🟢 済 | 1 / 1 |  |
@@ -1516,7 +1516,7 @@
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `isdst` | 🟢 済 | 1 / 1 |  |
 | `iso8601` | 🟢 済 | 2 / 2 |  |
-| `localtime` | 🔴 未 | 0 / 2 | `p(x.localtime)` 組み込みメソッド `localtime` は spinelean の Ruby にありません |
+| `localtime` | 🟡 一部 | 1 / 2 | `p(x.localtime)` 意味論の対象外 |
 | `mday` | 🟢 済 | 1 / 1 |  |
 | `min` | 🟢 済 | 1 / 1 |  |
 | `mon` | 🟢 済 | 1 / 1 |  |
@@ -1770,14 +1770,14 @@
 
 </details>
 
-<details><summary><b>Fiber</b> 50.0% <code>█████░░░░░</code></summary>
+<details><summary><b>Fiber</b> 100.0% <code>██████████</code></summary>
 
 | メソッド | 状態 | 一致 / 試した数 | 止まったところ |
 | --- | --- | :---: | --- |
 | `alive?` | 🟢 済 | 1 / 1 |  |
 | `backtrace` | ⚪ Spinel で動かず | 0 / 0 | `p(x.backtrace)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
 | `backtrace_locations` | ⚪ Spinel で動かず | 0 / 0 | `p(x.backtrace_locations)` Spinel: コンパイルできない: spinel: 1 refusal, nothing written |
-| `blocking?` | 🔴 未 | 0 / 1 | `p(x.blocking?)` block on a constant |
+| `blocking?` | 🟢 済 | 1 / 1 |  |
 | `inspect` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `kill` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |
 | `raise` | ⚪ 数えられず | 0 / 0 | CRuby で動いて毎回同じ結果になる書き方を作れなかった |

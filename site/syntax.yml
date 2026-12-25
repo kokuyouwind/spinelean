@@ -276,14 +276,19 @@ chapters:
         A module holds instance methods to be included in classes, module functions `def self.f` (called as `M.f`, read as the
         receiverless call [e:call] `"M.f"`), and constants `M::K`. Modules have no instances. The hooks `self.included(base)` and
         `self.extended(base)` run right after `include M` and `extend M` in a class body; `base.extend(K)`, `base.include(K)` and
-        `base.class_eval do ... end` in them are read as if written in that class body. Other hooks (`self.prepended`,
-        `self.const_missing`, and so on) are refused, here and in classes.
+        `base.class_eval do ... end` in them are read as if written in that class body. Longer bodies, and the hooks
+        `self.prepended`, `self.inherited`, `self.append_features`, `self.extend_object` and `self.prepend_features`, are
+        rewritten before reading to statements at each place where the hook runs, when the source shows all of those places.
+        A `class_eval` with a block, or with a string that is written in the source, becomes statements of the class body.
+        Other hooks (`self.const_missing` and so on) are refused, here and in classes.
       ja: >-
         モジュールは、クラスに include するインスタンスメソッドと、モジュールの関数 `def self.f`（`M.f` で呼ぶ。名前 `"M.f"` の
         レシーバなしの呼び出し [e:call] に読む）と、定数 `M::K` を持ちます。インスタンスは作りません。
         フック `self.included(base)`・`self.extended(base)` は、クラスの本体の `include M`・`extend M` のすぐ後に動きます。その中の
         `base.extend(K)`・`base.include(K)`・`base.class_eval do ... end` は、そのクラスの本体に書いたのと同じに読みます。
-        ほかのフック（`self.prepended`・`self.const_missing` など）は、クラスの中でも読みません。
+        もっと長い本体と、フック `self.prepended`・`self.inherited`・`self.append_features`・`self.extend_object`・`self.prepend_features` は、
+        動くところが文面から全部わかるとき、読む前に、動くところの文に書き換えます。`class_eval` に渡したブロックと、文面に書いた文字列は、
+        クラスの本体の文に書き換えます。ほかのフック（`self.const_missing` など）は、クラスの中でも読みません。
     prism: [ModuleNode]
   - id: records
     title: {en: Struct and Data, ja: Struct と Data}
@@ -431,12 +436,14 @@ chapters:
         as [e:cvar] throughout its scope: its value lives in a cell on the heap shared with the Proc. `@x` is [e:ivar] (`nil`
         if unassigned) and `self` is [e:self], both only inside instance methods. A constant is [e:const]; `M::K` is the
         constant named `"M::K"`. A global variable `$g` is the element 0 of a hidden one-element array created before the first
-        statement. `defined?(@x)` asks the current object whether `@x` was assigned.
+        statement. `defined?(@x)` asks the current object whether `@x` was assigned. A `defined?` on a constant or a method is
+        rewritten before reading to the value that the source settles, or to an expression that checks the same thing.
       ja: >-
         ローカル変数は [e:var] に読み、代入されていなければ `nil` です。どれかの Proc がとらえるローカル変数は、そのスコープ全体で
         [e:cvar] に読みます（値は Proc と共有するヒープのセルにある）。`@x` は [e:ivar]（代入されていなければ `nil`）、`self` は
         [e:self] で、どちらもインスタンスメソッドの中だけです。定数は [e:const] で、`M::K` は名前 `"M::K"` の定数です。グローバル変数
         `$g` は、最初の文の前に作る隠れた要素1つの配列の 0 番目です。`defined?(@x)` は、いまのオブジェクトに `@x` が代入されたかを聞きます。
+        定数やメソッドの `defined?` は、文面から決まる値か、同じことを確かめる式に書き換えて読みます。
     notes:
     - en: "`self` at the top level is rewritten before reading to one object whose `to_s` is `main`."
       ja: "トップレベルの `self` は、読む前に、`to_s` が `main` を返す1つのオブジェクトに書き換えます。"

@@ -39,7 +39,8 @@ module SourceRewrite
     private
 
     def plan
-      defs = @nodes.grep(Prism::DefNode).select { NAMES.key?(_1.name) }
+      # Struct の代わりのクラスの `==` は、書き換えずに読める（docs/decisions/2026-12-24-value-object-keys.md）
+      defs = @nodes.grep(Prism::DefNode).select { |d| NAMES.key?(d.name) && !(d.name == :== && owner_class(d)&.name == :"Struct#{PREFIX}base") }
       return if defs.empty?
 
       plan_operators(defs)
@@ -48,7 +49,8 @@ module SourceRewrite
     end
 
     def plan_operators(defs)
-      raise GiveUp if code.match?(REFLECTION) || code.match?(/:coerce\b/n)
+      # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
+      raise GiveUp if code.gsub("instance_method(#{PREFIX}own = ", "(").match?(REFLECTION) || code.match?(/:coerce\b/n)
       # `!~` は `=~` の否定として読む。自分で定義した `!~` は別のメソッド
       raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :!~) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!~") }
 
@@ -574,6 +576,13 @@ module SourceRewrite
           return unless own.include?(n.name)
 
           plain_arguments(n)
+          # `C[i] = v` の値は v
+          if n.name == :[]= && n.call_operator_loc.nil?
+            return @edits[n] = lambda do
+              vs = n.arguments.arguments.map { [temp, text(_1)] }
+              "(#{vs.map { |v, t| "#{v} = (#{t}); " }.join}#{text(n.receiver)}.#{op_name(:[]=)}(#{vs.map(&:first).join(", ")}); #{vs.last[0]})"
+            end
+          end
           @edits[n] = -> { "#{text(n.receiver)}.#{op_name(n.name)}(#{list(n)})#{" #{text(n.block)}" if n.block}" }
         elsif n.name == :!= && @owners.key?(:==) && !@owners.key?(:!=)
           equality(n, "!")
@@ -607,8 +616,10 @@ module SourceRewrite
           plain_arguments(n)
           raise GiveUp if n.block
 
-          helper(n.name, n.arguments&.arguments.to_a.size)
-          @edits[n] = -> { "#{helper_name(n.name, n.arguments&.arguments.to_a.size)}(#{[text(n.receiver), *(list(n) if n.arguments)].join(", ")})" }
+          # `o.[]=(i, v)` と書いた呼び出しの値は、代入と違って、メソッドが返した値
+          op = n.name == :[]= && n.call_operator_loc ? :aset_call : n.name
+          helper(op, n.arguments&.arguments.to_a.size)
+          @edits[n] = -> { "#{helper_name(op, n.arguments&.arguments.to_a.size)}(#{[text(n.receiver), *(list(n) if n.arguments)].join(", ")})" }
         end
       when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode
         return unless @owners.key?(n.binary_operator)
@@ -764,6 +775,7 @@ module SourceRewrite
     end
 
     def own_operators(op)
+      return @owners[:[]=] if op == :aset_call
       return @owners[:==] if SEARCHES.include?(op)
       return @owners[:+] if SUMS.include?(op)
 
@@ -775,6 +787,7 @@ module SourceRewrite
     # owners は、演算子を持つクラスの名前
     def helper_text(op, size, owners)
       name = helper_name(op, size)
+      op, called = :[]=, true if op == :aset_call
       kind = TEXTS.key?(op) ? :to_s : op
       classes = @boxed ? owners.select { |c| @single[c]&.include?(op) } : []
       owners = outermost_names(owners & (@objects[kind] || []))
@@ -812,7 +825,7 @@ module SourceRewrite
       # Object#!= は、`==` の否定
       when :!= then "def #{name}(r, a) = #{call}#{@owners.key?(:==) ? "!#{helper_name(:==, 1)}(r, a)" : "r != a"}"
       when :== then "def #{name}(r, a) = #{call}#{equality_text(belongs.("a"))}r == a"
-      when :[]= then "def #{name}(r#{list}); #{call}(r[#{args[0..-2].join(", ")}] = #{args.last}); #{args.last}; end"
+      when :[]= then "def #{name}(r#{list}); #{"return r.#{op_name(op)}(#{args.join(", ")}) if #{mine}; " if called && !mine.empty?}#{call}(r[#{args[0..-2].join(", ")}] = #{args.last}); #{args.last}; end"
       when :[] then "def #{name}(r#{list}) = #{call}r[#{args.join(", ")}]"
       when :to_s then "def #{name}(r) = #{call}r.to_s"
       else "def #{name}(r#{list}) = #{call}#{size.zero? ? "#{op.to_s[0]}r" : "r #{op} a"}"

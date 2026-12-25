@@ -219,7 +219,7 @@ module SpineleanHints
       ["`def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです", nil]
     # docs/decisions/2026-12-13-class-consts-functions.md でクラスの定数・クラスの関数・private が入った
     when /\Adefining self\.(#{SpinelAst::HOOK_METHOD_NAMES.join("|")}) in a (?:class|module)\z/
-      ["Ruby が暗黙に呼ぶフックのうち `def self.#{$1}` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`）",
+      ["Ruby が暗黙に呼ぶフックのうち `def self.#{$1}` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`。`prepended` などは、動く所が文面から全部わかるとき）",
        "フックの本体を、自分で呼ぶ関数にしてください"]
     # docs/decisions/2026-12-23-class-hooks.md
     when /\Aself\.(\S+) that mixes base\.extend or base\.class_eval with a local variable or return\z/

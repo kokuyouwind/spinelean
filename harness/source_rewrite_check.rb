@@ -2,11 +2,12 @@
 
 # harness/source_rewrite.rb の書き換えの前後が、CRuby で同じに動くかを確かめる（docs/decisions/2026-12-23-source-rewrite.md）。
 #
-#   $CRUBY harness/source_rewrite_check.rb [-j N] [--sample N] [FILE.rb ...]
+#   $CRUBY harness/source_rewrite_check.rb [-j N] [--sample N] [--structs] [FILE.rb ...]
 #
 # ファイルを渡さなければ、tests/programs と、Spinel のテスト（$SPINEL の2つ上の test/）を読み、書き換えで文面が変わるものを全部、
 # 前と後の両方を CRuby で動かして、stdout・終了ステータス・例外のクラスとメッセージを比べる。前を2回動かして結果が変わるもの
 # （時刻や乱数を使うもの）と、時間切れになるものは数えない。--sample N は N 本に1本だけ動かす。
+# --structs は、Struct をクラスに書き換えてからほかの書き換えをする段（docs/decisions/2026-12-25-struct-classes.md）を比べる。
 
 require "optparse"
 require "etc"
@@ -18,10 +19,11 @@ require_relative "source_rewrite"
 ROOT_DIR = File.expand_path("..", __dir__)
 RUBY = ENV["CRUBY"] || RbConfig.ruby
 
-opts = { jobs: Etc.nprocessors, sample: 1 }
+opts = { jobs: Etc.nprocessors, sample: 1, how: :apply }
 OptionParser.new do |o|
   o.on("-j N", Integer) { opts[:jobs] = _1 }
   o.on("--sample N", Integer) { opts[:sample] = _1 }
+  o.on("--structs") { opts[:how] = :structs }
 end.parse!
 
 # 書き換えが写している表（トップレベルの組み込みのクラス、ライブラリの定義にないメソッド）が、CRuby と一致するか
@@ -101,35 +103,41 @@ def run(dir, path, src, streams)
 
   # 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
   lines = streams ? err.lines.grep(/\A[^ ]*:\d+:in '.*\([\w:]+\)$|\A#{MARK}/) : err.lines
-  [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A[^ ]*:\d+:in '[^']*': /, "")]
+  [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A(?:\(eval at [^)]*\)|[^ ]*):\d+:in '[^']*': /, "")]
 end
 
 # 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地（プログラムが gsub で伏せたものも）を出し、そこまでは同じか
 def outside?(a, b)
   return a[0].start_with?(b[0]) if b[2].start_with?(MARK)
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
+  # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
+  return true if b[2].include?("can't iterate from Time::v")
 
   la, lb = a[0].lines, b[0].lines
   i = lb.each_index.find { |k| lb[k] != la[k] }
   !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x/)
 end
 
+# Struct の段だけの違い。自分を中に持つ Struct の比較は意味論では燃料切れ、`dig` のないオブジェクトの dig は対象外で止まり、違う値は出ない
+def struct_stop?(a, b) = b[1] != 0 && b[2].match?(/\Astack level too deep|\Aundefined method 'dig' for /) && a[0].start_with?(b[0])
+
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
-def check(dir, f, skip)
+def check(dir, f, skip, how)
   src = File.read(f)
   return [false, false, false, nil] unless src.valid_encoding?
 
-  new = SourceRewrite.apply(src)
+  new = SourceRewrite.public_send(how, src)
   return [false, false, false, nil] if new == src
   return [true, false, false, nil] if skip
 
-  streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library")
+  # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
+  streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
   a = run(dir, f, src, streams)
   b = run(dir, f, new, streams)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
   return [true, true, false, nil] if a && a == b
-  return [true, true, true, nil] if a && b && outside?(a, b)
+  return [true, true, true, nil] if a && b && (outside?(a, b) || (how == :structs && struct_stop?(a, b)))
   return [true, true, true, nil] if a.nil? || a != run(dir, f, src, streams)
 
   al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
@@ -146,7 +154,7 @@ results = Dir.mktmpdir("source-rewrite") do |dir|
     r, w = IO.pipe
     fork do
       r.close
-      out = files.each_with_index.filter_map { |f, j| check(dir, f, (j / opts[:jobs]) % opts[:sample] != 0) if j % opts[:jobs] == i }
+      out = files.each_with_index.filter_map { |f, j| check(dir, f, (j / opts[:jobs]) % opts[:sample] != 0, opts[:how]) if j % opts[:jobs] == i }
       w.write(Marshal.dump(out))
       w.close
       exit!(0)

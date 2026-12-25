@@ -39,7 +39,7 @@ module SourceRewrite
   module DefinedNames
     private
 
-    def defined_names = @defined_names ||= @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::AliasMethodNode).map { _1.new_name.unescaped.to_sym } + symbols_defined
+    def defined_names = @defined_names ||= @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::AliasMethodNode).map { |a| a.new_name.is_a?(Prism::SymbolNode) ? a.new_name.unescaped.to_sym : raise(GiveUp) } + symbols_defined
 
     # `attr_reader :undump` や `Struct.new(:chain)` のように、Symbol の名前で定義しうるもの
     def symbols_defined

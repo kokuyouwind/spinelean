@@ -41,3 +41,4 @@ Spinel のテストで前後を CRuby で比べる検査（印のある 660 本�
 - `x.f(&e)` の `e` は、断られる前に評価される
 - `remove_method` の後は、上のクラスの可視性に戻る
 - `alias g respond_to?` の `g` にも、可視性が見える
+- メソッドやブロックの中（`def f = A.class_eval { def g = 1 }` など）で private なメソッドを定義し直すと、その後は public になる。そういうファイルは読まない

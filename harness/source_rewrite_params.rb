@@ -25,7 +25,7 @@ module SourceRewrite
 
     def plan
       return unless @nodes.any? { |n| n.is_a?(Prism::BlockParameterNode) }
-      return if code.match?(/\b(?:parameters|arity|ruby2_keywords|curry)\b|\.args\b/n)
+      return if asks_shape? || code.match?(/\b(?:ruby2_keywords)\b|\.args\b/n)
 
       @classes = @nodes.grep(Prism::ClassNode).group_by { _1.name }
       build_groups
@@ -141,7 +141,7 @@ module SourceRewrite
 
     def plan
       ds = @nodes.grep(Prism::DefNode).select { |d| d.parameters && (!d.parameters.posts.empty? || d.parameters.requireds.any?(Prism::MultiTargetNode)) }
-      return if ds.empty? || helpers_redefined? || code.match?(/\b(?:parameters|arity|binding|local_variables|ruby2_keywords|curry|to_ary)\b|\.args\b/n)
+      return if ds.empty? || helpers_redefined? || asks_shape? || code.match?(/\b(?:binding|local_variables|ruby2_keywords|to_ary)\b|\.args\b/n)
 
       calls = @nodes.select { |n| n.respond_to?(:arguments) && (n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)) }
       ds.each do |d|

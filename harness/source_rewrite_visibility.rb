@@ -22,6 +22,8 @@ module SourceRewrite
     ATTRS = { attr: [""], attr_reader: [""], attr_accessor: ["", "="], attr_writer: ["="] }.freeze
     # 可視性を見ずに、名前の値からメソッドを呼ぶもの
     IGNORING = %i[send __send__].freeze
+    # 本体が後で動くもの
+    LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].freeze
     # Ruby が中で呼ぶか尋ねる名前。可視性で動きが変わりうる
     IMPLICIT = (UNWRITTEN - %i[initialize new size length name key?]).freeze
 
@@ -44,6 +46,7 @@ module SourceRewrite
       @entries.select! { |_, es| es.any? { _1.vis != :public } }
       @singles.select! { |_, es| es.any? { _1.vis != :public } }
       check_names
+      raise GiveUp if defined_later?
       # `defined?` の中は書き換えられず、可視性で答えが変わる
       raise GiveUp if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |n| n.is_a?(Prism::CallNode) && (@entries.key?(n.name) || @singles.key?(n.name)) } }
       @nodes.each { |n| site(n) }
@@ -54,6 +57,17 @@ module SourceRewrite
       @marks.each { |n| unmark(n) }
     rescue GiveUp
       @edits.clear
+    end
+
+    # `def f = A.class_eval { def g = 1 }` のように、メソッドやブロックの中で定義し直すと、その後は可視性が変わる
+    def defined_later?
+      @nodes.any? do |n|
+        names = case n
+                when Prism::DefNode then [n.name] if n.receiver.nil?
+                when Prism::CallNode then names_of(arguments(n)) if ATTRS[n.name] || %i[define_method alias_method].include?(n.name)
+                end
+        names&.any? { |m| @entries.key?(m) || @entries.key?(:"#{m}=") } && LATER.include?(enclosing(n, *LATER, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).class)
+      end
     end
 
     # --- 可視性を読む ---
