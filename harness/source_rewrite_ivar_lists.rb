@@ -30,8 +30,6 @@ module SourceRewrite
 
     def plan
       calls = @nodes.select { |n| list?(n) }
-      # 名前が実行時に決まる `instance_variable_set`（reflection の書き換えが読めば、受け手が付く）
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :instance_variable_set && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && ![Prism::SymbolNode, Prism::StringNode].any? { |k| n.arguments&.arguments&.first.is_a?(k) } }
       return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.include?(:instance_variables)
 
       @classes = @nodes.grep(Prism::ClassNode).select { |c| plain_class?(c) }

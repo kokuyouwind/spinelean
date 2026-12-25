@@ -325,6 +325,7 @@ end
 # `s.unpack(f)`・`s.unpack1(f)`（one が true）。offset は読み始める位置
 def __sr_unpack_all(s, format, one, offset)
   __sr_out_of_model("unpack of a value other than a String") unless s.is_a?(String)
+  raise(RangeError, "bignum too big to convert into 'long'") if offset.is_a?(Integer) && (offset < -9223372036854775808 || offset > 9223372036854775807)
   raise(TypeError, "no implicit conversion of #{__sr_pack_kind(format)} into String") unless format.is_a?(String)
   __sr_out_of_model("unpack with an offset that is not an Integer") unless offset.is_a?(Integer)
   raise(ArgumentError, "offset can't be negative") if offset < 0

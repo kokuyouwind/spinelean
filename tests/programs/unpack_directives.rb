@@ -25,3 +25,8 @@ try { "ab".unpack("x3") }
 try { "ab".unpack("a", offset: 3) }
 try { "!!".unpack("m0") }
 try { "ab".unpack("a!") }
+[9223372036854775808, -9223372036854775809, 9223372036854775807, -9223372036854775808].each do |i|
+  "abcde".unpack("a", offset: i)
+rescue RangeError, ArgumentError => e
+  puts "#{e.class}: #{e.message}"
+end

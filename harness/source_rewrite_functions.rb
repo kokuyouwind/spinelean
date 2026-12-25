@@ -8,6 +8,8 @@ module SourceRewrite
 
     # どの値にも呼ぶメソッド。どこで定義し直しても、足した定義の動きが変わりうる
     EVERYWHERE = %i[is_a? nil? raise class].freeze
+    # ファイルとソケットの代わりのクラス（FilePass）
+    FILES = %i[IO File Dir BasicSocket Socket].freeze
 
     # source の定義の名前 => [1行にした定義, その中で呼ぶメソッドの名前]
     def self.read(source)
@@ -52,7 +54,7 @@ module SourceRewrite
 
     def prepend_library(used) = prepend_definitions { used.map { |k| "#{library[k][0]};" }.join(" ") }
 
-    # 定義が触る値になりうる組み込みのクラスか。ファイルの代わりのクラス（FilePass）の値は、この定義の中に出てこない
-    def core?(c) = !c.nil? && !%i[IO File Dir].include?(c.name) && (CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && CORE_NAMES.include?(c.superclass.name)))
+    # 定義が触る値になりうる組み込みのクラスか。FILES の値は、この定義の中に出てこない
+    def core?(c) = !c.nil? && !FILES.include?(c.name) && (CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && CORE_NAMES.include?(c.superclass.name)))
   end
 end
