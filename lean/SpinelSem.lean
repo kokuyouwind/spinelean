@@ -277,6 +277,7 @@ import SpinelSem.StrToROps
 import SpinelSem.StrUtf8Lemmas
 import SpinelSem.StringEncodingLemmas
 import SpinelSem.StringLemmas
+import SpinelSem.StringLiteralLemmas
 import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas
 import SpinelSem.StringRangeLemmas

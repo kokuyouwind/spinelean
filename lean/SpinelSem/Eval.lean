@@ -15336,6 +15336,10 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   | "%conv", [.str "%freeze", v] => freezeO true v st
   | "%conv", [.str "%freeze_q", v] => freezeO false v st
   | "%conv", [.str "%frozen?", v] => frozenQO v st
+  -- 同一性か凍結が見えうる位置に書いた文字列リテラル（docs/decisions/2026-12-25-string-literals.md）。
+  -- CRuby では書き換えできる新しい String、Spinel では凍結した String
+  | "%conv", [.str "%str_lit", .str s] =>
+    allocO "String" (match mode with | .cruby => .strBuf s | .spinel => .frozen (.strBuf s) true) st
   | "%conv", [.str "%thawed", v] => thawedO v st
   | "%conv", [.str "%thawed_array", v] => thawedInO "%thawed_array" v st
   | "%conv", [.str "%thawed_hash", v] => thawedInO "%thawed_hash" v st
