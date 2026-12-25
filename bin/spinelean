@@ -138,19 +138,19 @@ module Spinelean
   # 読めないところを全部、行と日本語の説明と書き換えの案つきで出して終わる（harness/spinelean_hints.rb）
   def read_program(file)
     die "#{file} がありません" unless File.file?(file)
-    source = File.read(file)
+    source = RequiredFiles.read(file)
     prog = SpinelAst.program(source, rel(file))
     class_problems(file, source, prog)
     prog
   rescue SpinelAst::Unsupported
     probs = SpinelAst.problems(source, rel(file))
-    lines = File.readlines(file, chomp: true, encoding: "UTF-8")
+    lines = source.lines(chomp: true)
     out = ["#{rel(file)} は spinelean の Ruby の外です（#{probs.size} か所）"]
     probs.each do |msg|
       what, hint = SpineleanHints.explain(msg)
       n = SpineleanHints.line_of(msg)
-      out << "  #{n ? "#{n} 行目: " : ''}#{what}"
-      out << format("    %4d | %s", n, lines[n - 1]) if n && lines[n - 1]
+      out << "  #{n ? "#{place(file, n)} 行目: " : ''}#{what}"
+      out << format("    %4s | %s", place(file, n), lines[n - 1]) if n && lines[n - 1]
       out << "         → #{hint}" if hint
     end
     out << GUIDE_HINT
@@ -165,8 +165,8 @@ module Spinelean
     lines = source.lines(chomp: true)
     SpineleanHints.reserved_members(source, prog).each do |cname, m, n|
       count += 1
-      out << "  #{n ? "#{n} 行目: " : ''}クラス #{cname} のメソッド名 `#{m}` は、Ruby が暗黙に呼ぶか組み込みと区別できない名前なので使えません"
-      out << format("    %4d | %s", n, lines[n - 1]) if n && lines[n - 1]
+      out << "  #{n ? "#{place(file, n)} 行目: " : ''}クラス #{cname} のメソッド名 `#{m}` は、Ruby が暗黙に呼ぶか組み込みと区別できない名前なので使えません"
+      out << format("    %4s | %s", place(file, n), lines[n - 1]) if n && lines[n - 1]
       out << "         → 別の名前（例: `#{m == 'to_s' ? 'describe' : "my_#{m.delete('?!=')}"}`）にしてください"
     end
     SpineleanHints.reopened_classes(prog).each do |cname|
@@ -188,11 +188,17 @@ module Spinelean
   end
 
   # 意味論の TopStmt ごとの、もとのトップレベルの文の行番号（クラスやモジュールは、いくつかの TopStmt になることがある）
-  def top_lines(file) = SpinelAst.top_lines(File.read(file), rel(file))
+  def top_lines(file) = SpinelAst.top_lines(RequiredFiles.read(file), rel(file))
+
+  # require_relative のファイルを入れた文面（harness/required_files.rb）の n 行目の、元の場所。ほかのファイルの行なら "lib/a.rb:5"
+  def place(file, n)
+    from, line = RequiredFiles.places(file)[n - 1]
+    from.nil? || from == file ? (line || n) : "#{rel(from)}:#{line}"
+  end
 
   # 意味論（spinel-sem）で実行した結果。exc は harness と同じ分類（"LeanOutOfModel" など）、reason は stderr に出た理由。
   # line は止まったときに実行していたトップレベルの文の行、frames は止まったときの呼び出しの並び（内側から。SpinelLocate::Frame）
-  Sem = Struct.new(:mode, :status, :exc, :stdout, :reason, :line, :frames, keyword_init: true) do
+  Sem = Struct.new(:mode, :status, :exc, :stdout, :reason, :line, :frames, :source, keyword_init: true) do
     def to_h = { stdout:, status:, exc: }
     def settled? = !%w[LeanOutOfModel LeanOutOfFuel Timeout].include?(exc)
     def nested? = frames && frames.size > 1
@@ -233,10 +239,12 @@ module Spinelean
     sem = sem_run(prog, mode)
     return sem if sem.settled? || sem.exc == "Timeout"
 
-    traced = sem_run(SpinelAst.with_input(SpinelLocate.program(File.read(file), rel(file)), input), mode)
+    traced = sem_run(SpinelAst.with_input(SpinelLocate.program(RequiredFiles.read(file), rel(file)), input), mode)
     if traced.exc == sem.exc && traced.reason == sem.reason
       _, frames = SpinelLocate.frames(traced.stdout)
       unless frames.empty?
+        sem.source = source_line(file, frames.first.line)
+        frames.each { |f| f.line = place(file, f.line) }
         sem.frames = frames
         sem.line = frames.last.line
         return sem
@@ -245,16 +253,15 @@ module Spinelean
 
     lines = top_lines(file)
     k = (1...prog.size).find { |n| !sem_run(prog.first(n), mode).status.zero? } || prog.size
-    sem.line = lines[k - 1]
+    sem.source = source_line(file, lines[k - 1])
+    sem.line = place(file, lines[k - 1]) if lines[k - 1]
     sem
   end
 
   # 止まった行のソース（いちばん内側の段の行）
-  def source_line(file, sem)
-    n = sem.frames ? sem.frames.first.line : sem.line
-    return nil unless n
-    text = File.readlines(file, chomp: true, encoding: "UTF-8")[n - 1] or return nil
-    format("    %4d | %s", n, text)
+  def source_line(file, n)
+    text = n && RequiredFiles.read(file).lines(chomp: true)[n - 1] or return nil
+    format("    %4s | %s", place(file, n), text)
   end
 
   def mode_label(mode) = mode == "cruby" ? "CRuby モード" : "Spinel モード"
@@ -284,7 +291,7 @@ module Spinelean
     c, s = runs[0][1]
     runs.flat_map { |i, sems| sems.map { [i, _1] } }.each do |i, sem|
       puts "  意味論（#{mode_label(sem.mode)}#{"、入力 #{i.label}" unless i.none?}）: #{describe_sem(sem)}"
-      src = source_line(file, sem) unless sem.settled?
+      src = sem.source unless sem.settled?
       puts src if src
       hint = SpineleanHints.sem_hint(sem.reason.to_s) if sem.exc == "LeanOutOfModel"
       puts "         → #{hint}" if hint
@@ -511,12 +518,12 @@ module Spinelean
     steps = info["steps"]
     defs = info["defs"]
     lines = top_lines(file)
-    src_lines = File.readlines(file, chomp: true, encoding: "UTF-8")
+    src_lines = RequiredFiles.read(file).lines(chomp: true)
     label = lambda do |i|
       n = lines[defs + i - 1]
       text = src_lines[n - 1].to_s.strip
       text = "#{text[0, 60]}…" if text.size > 60
-      "#{n} 行目 `#{text}`"
+      "#{place(file, n)} 行目 `#{text}`"
     end
     # メソッド表（後に定義したものが先頭）
     ms = info["methods"].reduce("[]") do |acc, h|

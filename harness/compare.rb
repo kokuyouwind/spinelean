@@ -91,7 +91,7 @@ end
 # 先に Prism で読む（読めないものはここで報告して飛ばす）。実行は JOBS 本の並列（既定は CPU の数）で、出力は元の順に出す
 jobs = []
 files.each do |src|
-  jobs << [src, SpinelAst.program(File.read(src), src)]
+  jobs << [src, SpinelAst.program(RequiredFiles.read(src), src)]
 rescue SpinelAst::Unsupported => e
   jobs << [src, nil, format("%-11s %s  (%s)\n", "UNSUPPORTED", File.basename(src), e.message)]
 end

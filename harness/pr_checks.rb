@@ -53,6 +53,7 @@ class PrChecks
     "library_sources/strscan.rb" => %w[],
     "library_sources/sync.rb" => %w[sync-check],
     "library_sources/time.rb" => %w[clock-value-check time-value-check],
+    "required_files.rb" => %w[required-files-check],
     "source_rewrite_alias_copies.rb" => %w[rewrite-mix-check],
     "source_rewrite_bindings.rb" => %w[class-statement-check],
     "source_rewrite_blank_slate.rb" => %w[core-base-check error-fields-check],
@@ -187,7 +188,7 @@ class PrChecks
     "string_encoding.rb" => %w[string-encoding-check],
     "string_flow.rb" => %w[string-identity-check]
   }.freeze
-  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|fresh_strings|string_encoding|string_flow|library_sources/\w+)\.rb\z}
+  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|fresh_strings|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
   # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）
   ENTRIES = %w[harness/ast.rb harness/core_methods.rb harness/source_rewrite.rb].freeze
 

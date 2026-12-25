@@ -16,6 +16,7 @@ require_relative "ast_instance_exec"
 require_relative "ast_block_pass"
 require_relative "ast_block_twin"
 require_relative "ast_regexp"
+require_relative "required_files"
 require_relative "source_rewrite"
 
 module SpinelAst
@@ -4931,7 +4932,7 @@ end
 if $PROGRAM_NAME == __FILE__
   path = ARGV.fetch(0) { abort "usage: ast.rb FILE.rb" }
   begin
-    puts JSON.generate(SpinelAst.program(File.read(path), path))
+    puts JSON.generate(SpinelAst.program(RequiredFiles.read(path), path))
   rescue SpinelAst::Unsupported => e
     warn "unsupported: #{e.message}"
     exit 2

@@ -94,7 +94,9 @@ SPINEL_SHOWS_PATH = /__FILE__|__dir__|source_location|method\b/n
 def spinel_cache_key(src, spinel)
   require "digest"
   text = File.binread(src)
-  Digest::SHA256.hexdigest("#{spinel_identity(spinel)}\0#{text}#{"\0#{src}" if text.match?(SPINEL_SHOWS_PATH)}")
+  # 読み込むファイルが変わったら、コンパイルし直す（1つのファイルのプログラムの鍵は、中身とファイル名だけで決まる）
+  rest = RequiredFiles.files(src).drop(1).map { |f| "\0#{f}\0#{File.binread(f)}" }.join
+  Digest::SHA256.hexdigest("#{spinel_identity(spinel)}\0#{text}#{"\0#{src}" if (text + rest).match?(SPINEL_SHOWS_PATH)}#{rest}")
 end
 
 # timeout を渡すと、コンパイルにも同じ時間切れをつける（コンパイルの時間切れは exc = "Timeout"）

@@ -158,6 +158,7 @@ check-multi: random-use-check
 check-multi: random-value-check
 check-multi: range-value-check
 check-multi: reflection-check
+check-multi: required-files-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
 check-multi: small-forms-check
@@ -460,6 +461,11 @@ runtime-send-check: $(LEAN_DEP)
 freeze-check: $(LEAN_DEP)
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200
 	$(CRUBY) harness/freeze_check.rb --seed 1 --count 200 --cruby-only
+
+# require_relative で分かれたプログラムを1つの文面にする読み方のランダムな差分テスト（docs/decisions/2026-12-25-required-files.md）
+.PHONY: required-files-check
+required-files-check: $(LEAN_DEP)
+	$(CRUBY) harness/required_files_check.rb --seed 1 --count 500
 
 # 小さな書き方・トップレベルの define_method・組み込みのクラスの演算子の置き換えなどのランダムな差分テスト（docs/decisions/2026-12-25-plain-forms.md）
 .PHONY: plain-form-check

@@ -88,7 +88,7 @@ module ChangedPrograms
   # 読む側のコード dir（harness/ の形のディレクトリ）で path を読む。読めなければ nil。例外で落ちたら、その説明の文字列。
   # name は起動するときのファイル名（`__FILE__` を表示するプログラムでは、CRuby に渡す名前とそろえる）
   def read(path, name = File.basename(path))
-    SpinelAst.program(File.read(path), name)
+    SpinelAst.program(defined?(RequiredFiles) ? RequiredFiles.read(path) : File.read(path), name)
   rescue SpinelAst::Unsupported
     nil
   rescue StandardError, SystemStackError => e
@@ -146,7 +146,9 @@ module ChangedPrograms
   # 基準のコミットの読み方。どの PR でも同じなので、手元（.cache/）と、あれば共有の置き場所に残して使い回す。
   # 鍵は、基準の harness/ の中身、CRuby の版、プログラムの中身
   def base_digests(commit, files, jobs)
-    key = Digest::SHA256.hexdigest([git("rev-parse", "#{commit}:harness"), RUBY_VERSION, *files.flat_map { |f| [File.basename(f), File.binread(f)] }].join("\0"))
+    key = Digest::SHA256.hexdigest([git("rev-parse", "#{commit}:harness"), RUBY_VERSION, *files.flat_map { |f| [File.basename(f), File.binread(f)] },
+                                   # require_relative で読み込むファイル
+                                   *Dir[File.join(ROOT, "tests", "programs", "*", "**", "*.rb")].sort.map { File.binread(_1) }].join("\0"))
     stores = CACHES.select { File.directory?(File.dirname(_1)) }
     stores.each do |dir|
       kept = File.join(dir, key)

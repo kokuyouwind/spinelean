@@ -16,6 +16,7 @@ require "json"
 require "open3"
 require "tmpdir"
 Encoding.default_external = Encoding::UTF_8
+require_relative "required_files"
 require_relative "source_rewrite"
 require_relative "time_limit"
 
@@ -147,7 +148,7 @@ def struct_stop?(a, b) = b[1] != 0 && b[2].match?(/\Astack level too deep|\Aunde
 
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
 def check(dir, f, skip, how)
-  src = File.read(f)
+  src = RequiredFiles.read(f)
   return [false, false, false, nil] unless src.valid_encoding?
 
   return [false, false, false, nil] if skip
