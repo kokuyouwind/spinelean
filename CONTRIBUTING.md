@@ -25,15 +25,15 @@ You need:
 export CRUBY=/path/to/ruby      # CRuby 4.0.4
 export SPINEL=/path/to/spinel   # Spinel 3e1072e301
 cd lean && lake build && cd ..  # the first build takes a long time
-make check                      # must end with "make check: all ok"
+make check-pr                   # must end with "make check-pr: all ok"
 ```
 
-The GitHub Actions workflow runs only part of `make check`, on pull requests from forks and on `main`. Run the full `make check` locally before you open a pull request.
+Run `make check-pr` locally before you open a pull request. It runs the checks that every change needs and the ones that match the files you changed. The full `make check` runs on `main` on a schedule. The GitHub Actions workflow runs part of `make check` on pull requests from forks and on `main`.
 
 ## Open a pull request
 
 1. Branch from `main`. Keep one topic per pull request.
-2. Run `make check`. It must end with `make check: all ok`. Paste that line into the pull request description. On a branch of this repository, run `make local-ci` after your last commit instead: it runs `make check` and adds a commit that records the result, which the pull request needs before it can be merged.
+2. Run `make check-pr`. It must end with `make check-pr: all ok`. Paste that line into the pull request description. On a branch of this repository, run `make local-ci` after your last commit instead: it runs `make check-pr` and adds a commit that records the result, which the pull request needs before it can be merged.
 3. Write one record of your change in `docs/trust-boundary/changes/`. Name it after the decision record in `docs/decisions/` if there is one, or use a date and a short English name. See [`docs/trust-boundary/changes/README.md`](docs/trust-boundary/changes/README.md) (Japanese) for the sections.
 4. If you changed which classes, methods, or syntax the semantics supports, regenerate `docs/coverage/features.md` with `make coverage-features`.
 5. Fill in the pull request template. Say whether you changed any theorem statement.

@@ -38,9 +38,9 @@ def setup(dir)
   repo
 end
 
-OK = "echo 'make check: all ok'"
+OK = "echo 'make check-pr: all ok'"
 
-# ブロックに local-ci を流す関数を渡し、終わったあとの HEAD で verify が通るか（recorded）と、make check を流した回数を確かめる
+# ブロックに local-ci を流す関数を渡し、終わったあとの HEAD で verify が通るか（recorded）と、make check-pr を流した回数を確かめる
 def scenario(name, recorded:, runs:)
   Dir.mktmpdir do |dir|
     repo = setup(dir)
@@ -52,7 +52,7 @@ def scenario(name, recorded:, runs:)
     log = Dir.chdir(repo) { yield local_ci }
     out, st = local_ci.("verify")
     count = File.exist?("#{dir}/runs") ? File.readlines("#{dir}/runs").size : 0
-    abort "FAIL #{name}（make check は #{count} 回）\n#{log}\n#{out}" unless st.success? == recorded && count == runs
+    abort "FAIL #{name}（make check-pr は #{count} 回）\n#{log}\n#{out}" unless st.success? == recorded && count == runs
     puts "ok   #{name}"
   end
 end

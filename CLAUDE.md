@@ -33,7 +33,7 @@ CRuby・Spinel・意味論の差分テストで支えます。
 ├── CLAUDE.md
 ├── CONTRIBUTING.md          # 人向けの貢献の手引き（英語。日本語は CONTRIBUTING.ja.md）
 ├── .github/                 # CI（workflows/check.yml: Lean のビルドと速い検査、tests/programs の差分テスト（main とフォークからの PR で動く）。workflows/local-ci.yml: PR に make local-ci の記録があるか（なければステータス local-ci が保留になり、マージできない）。workflows/pages.yml: GitHub Pages。workflows/release-build.yml: タグの push で Release にビルド済みの意味論を置き、そろったら gem を RubyGems に公開する）と issue・PR のテンプレート
-├── Makefile                 # make check = すべての検査
+├── Makefile                 # make check = すべての検査（main で流す）、make check-pr = 差分に当たる検査（PR で流す）
 ├── lean/                    # Lake パッケージ（Mathlib には依存しない）
 │   ├── lean-toolchain       # 固定したバージョン。勝手に上げない
 │   ├── SpinelSem/Syntax.lean    # Spinel サブセットの AST
@@ -154,8 +154,13 @@ CRuby・Spinel・意味論の差分テストで支えます。
 
 ## 完了の定義
 
-- `make check` が通ること。最後のコミットのあとに `make local-ci` で流す（通ると記録のコミットを足す。push すると PR の `local-ci` が通り、
-  CI の `check` を待たずにマージできる）。PR の説明に結果の要約行を貼る。docs/decisions/2026-12-23-local-ci.md・2026-12-24-local-ci-pending.md
+- `make check-pr`（差分に当たる検査）が通ること。最後のコミットのあとに `make local-ci` で流す（通ると記録のコミットを足す。push すると
+  PR の `local-ci` が通り、CI の `check` を待たずにマージできる）。PR の説明に結果の要約行を貼る。
+  docs/decisions/2026-12-23-local-ci.md・2026-12-24-local-ci-pending.md・2026-12-25-check-pr.md
+- いくつかの PR を1つにまとめるときは、マージの前に `$CRUBY harness/rewrite_mix_check.rb --seed <前と違う数> --count 400 --joined 1000` も流す
+- 全部の検査（`make check`）は main で1日2回流す。落ちたら次のマージより先に直す。半日で直せなければ、その形を読まないようにするか、原因の
+  PR を取り消す。見つけた形はテストプログラム集に足す。リリースのタグは、`make check` が通ったコミットにだけ付ける
+- 書き換えのファイル（`harness/source_rewrite_*.rb` など）を足したら、`harness/pr_checks.rb` の `READER_CHECKS` に、それを試す検査を1行足す
 - 対応するクラス・メソッド・文法を変えたら、PR の前に `make coverage-features` で docs/coverage/features.md を作り直す
 - 定理を足しても一覧に並べる作業は要らない（`make check` の `proofs` が `lean/SpinelSem/` の全定数の公理を調べる。docs/decisions/2026-12-04-remove-checks-lean.md）
 - 段階や変更ごとの記録は `docs/trust-boundary/changes/<決定の記録と同じ名前>.md` に1ファイルで書く

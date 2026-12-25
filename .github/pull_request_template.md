@@ -21,7 +21,7 @@ None.
 
 ## Checklist
 
-- [ ] `make check` passes. Summary line: `make check: all ok`
+- [ ] `make check-pr` passes. Summary line: `make check-pr: all ok`
 - [ ] No `sorry`, `admit`, new `axiom`, or `native_decide`
 - [ ] A change record is in `docs/trust-boundary/changes/` (if the proofs, semantics, or trusted computing base changed)
 - [ ] `docs/coverage/features.md` is regenerated with `make coverage-features` (if supported classes, methods, or syntax changed)

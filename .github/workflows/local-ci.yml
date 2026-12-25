@@ -1,4 +1,4 @@
-# Checks that the pull request's last commit carries a record of a passing `make check` for exactly these files
+# Checks that the pull request's last commit carries a record of a passing `make check-pr` for exactly these files
 # (`make local-ci`, docs/decisions/2026-12-23-local-ci.md). It runs no check itself, so it ends in seconds.
 #
 # The ruleset of main requires `local-ci`. This workflow reports it as a commit status: success with a record,
@@ -55,7 +55,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           case "$STATE" in
-            success) description="The last commit records a passing make check" ;;
+            success) description="The last commit records a passing make check-pr" ;;
             pending) description="Waiting for a commit made by make local-ci" ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent \
