@@ -127,14 +127,14 @@ theorem hash_cons_break_neg_call (kk ha : Nat) (es : List (Value × Value)) (d :
             Env.lookup_set_self _ _ _
           simp only [cbK, untilSt, hpt, RubyM.bind_run, var_run, hkp, bindO_ok,
             lit_run (fits_of_or (.inr ⟨by decide, by decide⟩) : Fits c.mode 1), dispatch_array]
-          rw [arr_index_run (by rfl) hpg, arrIndex_pair_one, hv _ hjt]
+          rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one, hv _ hjt]
           simp only [bindO_ok, lit_run (fits_zero' c.mode)]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
           simp only [liftE, bindO_ok]
           by_cases hg : vf (i + t) < 0
           · simp only [hg, decide_true, Value.truthy, ↓reduceIte, RubyM.bind_run, var_run, hkp, bindO_ok,
               lit_run (fits_of_or (.inr ⟨by decide, by decide⟩) : Fits c.mode 1), dispatch_array]
-            rw [arr_index_run (by rfl) hpg, arrIndex_pair_one, hv _ hjt]
+            rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one, hv _ hjt]
             simp [breakM_run]
           · simp [hg, Value.truthy]
         obtain ⟨vin, hin, hvA, hvK⟩ := pairs_each_add_until (call := call) (c := c) (H := s.heap) (out := s.out)
@@ -304,16 +304,16 @@ theorem hash_cons_break_prod_call (kk ha : Nat) (es : List (Value × Value)) (d 
             Env.lookup_set_self _ _ _
           simp only [cbK, untilSt, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run (fits_zero' c.mode),
             lit_run hone, dispatch_array]
-          rw [arr_index_run (by rfl) hpg, arrIndex_pair_zero, hkey _ (by omega)]
+          rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_zero, hkey _ (by omega)]
           simp only [bindO_ok, hkp, dispatch_array]
-          rw [arr_index_run (by rfl) hpg, arrIndex_pair_one, hv _ (by omega)]
+          rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one, hv _ (by omega)]
           simp only [bindO_ok]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_eq]
           simp only [liftE, bindO_ok]
           by_cases hg : kf (i + t) = vf (i + t)
           · simp only [hg, decide_true, Value.truthy, ↓reduceIte, RubyM.bind_run, var_run, hkp, bindO_ok,
               lit_run (fits_zero' c.mode), dispatch_array]
-            rw [arr_index_run (by rfl) hpg, arrIndex_pair_zero, hkey _ (by omega), hg]
+            rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_zero, hkey _ (by omega), hg]
             simp [breakM_run]
           · simp [hg, Value.truthy]
         have hge : ∀ t (ht : t < ps.length), t < consNeLen kf vf K i →
@@ -325,9 +325,9 @@ theorem hash_cons_break_prod_call (kk ha : Nat) (es : List (Value × Value)) (d 
             Env.lookup_set_self _ _ _
           simp only [geK, untilSt, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run (fits_zero' c.mode),
             lit_run hone, dispatch_array]
-          rw [arr_index_run (by rfl) hpg, arrIndex_pair_zero, hkey _ (by omega)]
+          rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_zero, hkey _ (by omega)]
           simp only [bindO_ok, hkp, dispatch_array]
-          rw [arr_index_run (by rfl) hpg, arrIndex_pair_one, hv _ (by omega)]
+          rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one, hv _ (by omega)]
           simp only [bindO_ok]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul (hmul _ (by omega))]
           rfl

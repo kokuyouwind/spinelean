@@ -232,11 +232,11 @@ theorem odds_kw_call (k : Nat) (n : Int) (c : Ctx) (st : St) (hfuel : (stepVals 
 足すため）。
 -/
 
-/-- **`first_k` の呼び出しの仕様**（`k ≥ 1`、`s ≠ 0`）: `first_k(a, s, k)` は新しい配列を返し、その中身は
+/-- **`first_k` の呼び出しの仕様**（`1 ≤ k ≤ 2^30`、`s ≠ 0`）: `first_k(a, s, k)` は新しい配列を返し、その中身は
 `a + i * s`（`i < k`）。出力は変えず、ヒープは末尾に足すだけ。どちらのモードでも同じ。 -/
 theorem first_k_call (kk : Nat) (a s : Int) (n : Nat) (c : Ctx) (st : St) (hs : s ≠ 0)
     (hfa : fixnumOk a = true) (hfs : fixnumOk s = true) (hfix : ∀ i < n, fixnumOk (a + i * s) = true)
-    (hn : 0 < n) (hfuel : n ≤ c.fuel) :
+    (hn : 0 < n) (hfuel : n ≤ c.fuel) (hn30 : n ≤ 1073741824) :
     ∃ st', table esMs (kk + 6) "first_k" [.int a, .int s, .int n] c st = (.ok (.ref "Array" (st.heap.length + 2)), st') ∧
       st'.out = st.out ∧ arrGet st'.heap (st.heap.length + 2) = some ((List.range n).map (fun i => .int (a + i * s))) ∧
       HeapUpd (fun j => st.heap.length ≤ j) st.heap st'.heap := by

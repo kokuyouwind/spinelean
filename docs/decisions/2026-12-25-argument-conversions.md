@@ -39,7 +39,7 @@ xs.first(i)                (t = xs; u = i; u = __sr_cv_first_1_0(t, u); t.first(
 ## 途中で見つけた、前からの誤り
 
 - 意味論の `Integer("1f", -2**31)` の message が `invalid radix 2147483648` になる（CRuby は `invalid radix -2147483648`）。
-  `Eval.lean` の誤りなので、ここでは直さない
+  2026-12-24-boundary-ints.md で直した
 - 固定した Spinel は、`a[i] += v` の `i` を1回しか変換しない（CRuby は読むときと書くときの2回）。報告の下書きを書いた
 
 ## 効果
@@ -60,8 +60,6 @@ xs.first(i)                (t = xs; u = i; u = __sr_cv_first_1_0(t, u); t.first(
 
 - `to_ary` を配列の比較や `flat_map` の中で呼ぶもの、`pack`・`bytesplice` の引数、Range の端の変換
 - ブロックなしの `cycle(n)` など、後から変換するもの
-- `Integer("1f", -2**31)` の例外の文は、意味論が `invalid radix 2147483648` を出す（CRuby は `invalid radix -2147483648`）。前からある意味論の誤りで、
-  意味論の側で直すまで、書き換えた呼び出しは対象外で止める。止めなければ `kernel_integer_negative_radix.rb` が違う出力になる
 
 ## ほかの書き換えと重ねて見つかった誤り
 

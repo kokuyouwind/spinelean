@@ -163,9 +163,9 @@ theorem cycle_vals_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) 
         have hfit : Fits c.mode ((i : Int) + (K : Int)) := fits_of_or (.inr ⟨by omega, by omega⟩)
         simp only [hbind, show E0.set "w" (.ref "Array" q) = Ew from rfl, RubyM.bind_run, var_run, hlw, bindO_ok,
           lit_run (fits_zero' c.mode), dispatch_array]
-        rw [arr_index_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+        rw [arr_index_lit_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
         simp only [bindO_ok, hw0, dispatch_array]
-        rw [arr_index_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
         simp only [bindO_ok, hlk']
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfit, ← Int.natCast_add]
         simp only [liftE, bindO_ok, assign_run]
@@ -184,9 +184,9 @@ theorem cycle_vals_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) 
         by_cases hlt : i + K < L
         · simp only [show 0 ≤ i + K ∧ i + K < 0 + L by omega, and_self, ↓reduceIte, Option.isSome_some, Value.truthy,
             RubyM.bind_run, var_run, hlh', hlx, hlw', bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
           simp only [bindO_ok, hw0, lit_run hone, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g,
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g,
             arrIndex_pair_one]
           simp only [bindO_ok, dispatch_hash]
           rw [hash_set_existing (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) hgs (hkin _)

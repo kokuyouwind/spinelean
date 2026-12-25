@@ -35,20 +35,21 @@ theorem arr_prepend_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (
 /-! ## insert -/
 
 /-- **`insert(i, w, ...)`**: 入れる位置 `arrInsertPos` が決まれば、その位置の前に値を入れた列をその番地に書き、配列そのものを返す。
-位置が先頭より前なら IndexError。 -/
+位置が先頭より前なら IndexError（`arrInsertPos` が意味論の対象外にする大きな位置の例外は `aryHugeIdx`）。 -/
 theorem arr_insert_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs)
     (i : Int) (w : Value) (ws : List Value) :
     arraySendO mode a "insert" (.int i :: w :: ws) st =
       match arrInsertPos xs.length i with
       | .ok p => (.ok (.ref "Array" a), st.setHeap a (.arr (arrInsertAt xs p (w :: ws))))
-      | .error e => (.error e, st) := by
+      | .error e => (.error (aryHugeIdx mode i e), st) := by
   simp [arraySendO, h]
   cases arrInsertPos xs.length i <;> rfl
 
-/-- **`insert(i)`**（値なし）: 何もせずに配列そのものを返す。 -/
-theorem arr_insert_none_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs) (i : Int) :
+/-- **`insert(i)`**（値なし。i は `long` に収まる）: 何もせずに配列そのものを返す。 -/
+theorem arr_insert_none_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs) (i : Int)
+    (hi : inInt64 i = true) :
     arraySendO mode a "insert" [.int i] st = (.ok (.ref "Array" a), st) := by
-  simp [arraySendO, h]
+  simp [arraySendO, h, hi]
 
 /-- 0 以上 `2^30` 以下の位置はそのまま。 -/
 theorem arrInsertPos_nonneg {n : Nat} {i : Int} (h0 : 0 ≤ i) (h1 : i ≤ 2 ^ 30) : arrInsertPos n i = .ok i.toNat := by
@@ -73,13 +74,14 @@ theorem arrInsertPos_neg {n : Nat} {i : Int} (h0 : -(n : Int) - 1 ≤ i) (h1 : i
   have : ¬ i < -(n : Int) - 1 := by omega
   simp [*]
 
-/-- `i < -(長さ) - 1` は IndexError。 -/
-theorem arrInsertPos_small {n : Nat} {i : Int} (h : i < -(n : Int) - 1) :
+/-- `long` に収まる `i < -(長さ) - 1` は IndexError。 -/
+theorem arrInsertPos_small {n : Nat} {i : Int} (h : i < -(n : Int) - 1) (hi : -9223372036854775808 ≤ i := by omega) :
     arrInsertPos n i = .error (.exc "IndexError"
       ("index " ++ toString i ++ " too small for array; minimum: " ++ toString (-(n : Int) - 1))) := by
   unfold arrInsertPos
   have : ¬ i = -1 := by omega
   have : i < 0 := by omega
+  have := (inInt64_iff i).2 (by omega)
   simp [*]
 
 /-- 長さ以下の位置に入れるときは、間を埋める nil がない。 -/

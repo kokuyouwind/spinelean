@@ -49,10 +49,10 @@ theorem tval_mk (s : String) (m : Nat) (st : St) :
     refine ⟨_, _, mkBytesO_utf8_none hb st, .inr ⟨st.heap.length, rfl, ?_, hb⟩, rfl, rfl⟩
     simp
 
-/-- **`truncate_bytes` の仕様**: `Fits` に収まる `n` について、`truncate_bytes(s, n)` は壊れていない文字列 `t` を返し
+/-- **`truncate_bytes` の仕様**: `Fits` と `long` に収まる `n` について、`truncate_bytes(s, n)` は壊れていない文字列 `t` を返し
   （`byteslice` が作る壊れた文字列を返すことはない）、`t` は `TruncSpec` を満たす。何も出力しない。 -/
 theorem truncate_bytes_spec (s : String) (n : Nat) (call : Callee) (c : Ctx) (st : St)
-    (hfit : Fits c.mode n) (hfuel : n < c.fuel) :
+    (hfit : Fits c.mode n) (hfuel : n < c.fuel) (hnl : (n : Int) ≤ 9223372036854775807) :
     ∃ t st', (ByteTruncate.Code.«truncate_bytes» call c { st with env := [("s", .str s), ("n", .int n)] } = (.ok (.str t), st') ∨
         ByteTruncate.Code.«truncate_bytes» call c { st with env := [("s", .str s), ("n", .int n)] } = (.error (.ret (.str t)), st')) ∧
       st'.out = st.out ∧ TruncSpec s n t := by

@@ -144,7 +144,7 @@ module SourceRewrite
     # 名前 => [引数, 本体, 本体が呼ぶ組み込みのメソッド, 一緒に置く定義]
     DEFS = {
       fetch: ["r, k", <<~RUBY, %i[size [] key? fetch]],
-        if r.is_a?(Array); k.is_a?(Integer) ? (k < r.size && k >= -r.size ? r[k] : yield(k)) : __sr_out_of_model("Array#fetch with a block and an index that is not an Integer")
+        if r.is_a?(Array); k.is_a?(Integer) ? (k < r.size && k >= -r.size ? r[k] : (r[k]; yield(k))) : __sr_out_of_model("Array#fetch with a block and an index that is not an Integer")
         elsif r.is_a?(Hash); r.key?(k) ? r[k] : yield(k)
         else r.fetch(k)
         end

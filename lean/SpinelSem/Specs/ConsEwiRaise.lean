@@ -143,7 +143,7 @@ theorem cons_ewi_raise_call (kk : Nat) (n k m : Int) (c : Ctx) (st : St) (hk : 0
         have hlt : Ex.lookup "t" = .int (idxSum i) := by simp [Ex, Et, Env.set, Env.lookup, List.lookup]
         have hi0 : arraySendO c.mode q "[]" [.int 0] { s with env := Ex, frames := st.frames } =
             (.ok (.int ((i : Nat) : Int)), { s with env := Ex, frames := st.frames }) := by
-          rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hq, hw0]
+          rw [arr_index_lit_run (st := { s with env := Ex, frames := st.frames }) rfl hq, hw0]
         subst hY
         rw [yieldBlkO_cons hfr]
         simp -implicitDefEqProofs only [hbind, RubyM.bind_run, var_run, bindO_ok, hli, hlm]

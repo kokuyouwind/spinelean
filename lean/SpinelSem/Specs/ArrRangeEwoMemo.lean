@@ -301,7 +301,7 @@ theorem count_over_first_call (kk pa : Nat) (xs : List Int) (c : Ctx) (st : St)
             show ("x" == "w") = false by decide, lit_run (fits_zero' c.mode), dispatch_array]
           have hq1 : arrGet (s.heap.set q (.arr ((xs.take i).map .int ++ [.int xs[i]]))) q =
               some ((xs.take i).map .int ++ [.int xs[i]]) := arrGet_set_self hql _
-          erw [arr_index_run rfl hq1]
+          erw [arr_index_lit_run rfl hq1]
           simp only [bindO_ok, arrIndex_take_snoc_zero xs i hi']
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp only [evalBinOp_gt, liftE, retToO, handleO, excO]

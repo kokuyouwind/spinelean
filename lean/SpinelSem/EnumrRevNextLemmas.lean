@@ -205,7 +205,7 @@ theorem enumr_reverse_each_stopsGHT {W Win T : Nat → Prop} {Rin Rout : Nat →
             yieldM __do_lift : RubyM Value) c' s = o := by
         intro o ho
         simp [rubym, var, hes, hEj, binop, binopO, evalBinOp_sub hj1, assign, hEjj, hl1, denoteArgs_cons, denoteArgs_nil,
-          hEr, dispatch_array, arraySendO, hgs, arrIndex, normIndex, yieldM, yieldO, hc, c', hEm, denote]
+          hEr, dispatch_array, arraySendO, hgs, hlt, arrIndex, normIndex, yieldM, yieldO, hc, c', hEm, denote]
         simp only [hneg, ite_false, Int.toNat_natCast]
         rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some]
         exact ho

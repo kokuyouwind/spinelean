@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.LevelNames
+import SpinelSem.IndexCallLemmas
 import SpinelSem.ObjectLemmas
 
 /-!
@@ -82,12 +83,13 @@ theorem register_call {ms : Methods} (hd : Defs ms) (i b a : Nat) (xs : List Val
     arrIndex, normIndex, St.setHeap] at hs ⊢
   simp [hs, liftE]
 
-/-- **name_of の仕様**: `name_of(level)` は、`level` 番目に登録した名前を返す（Ruby の配列の添字と同じ。範囲の外なら nil）。何も変えない。 -/
+/-- **name_of の仕様**: `name_of(level)` は、`level` 番目に登録した名前を返す（Ruby の配列の添字と同じ。範囲の外なら nil、`long` に収まらなければ
+RangeError）。何も変えない。 -/
 theorem name_of_call {ms : Methods} (hd : Defs ms) (i b a : Nat) (xs : List Value) (level : Int) (c : Ctx) (st : St)
     (hn : Names st.heap b a xs) :
-    table ms (i + 1) "LevelNames.name_of" [.int level] c st = (.ok (arrIndex xs level), st) := by
+    table ms (i + 1) "LevelNames.name_of" [.int level] c st = (arrIndexE xs level, st) := by
   let S : St := { st with env := [("level", .int level)] }
-  rw [table_call (st2 := S) hd.name_of rfl ?_ rfl]
+  refine table_call_index (st2 := S) hd.name_of rfl ?_ fun _ => arrIndexE_error
   rw [LevelNames.Code.LevelNames.«self.name_of_eq»]
   have hc := hn.cell; have ht := hn.table; have hx := hn.names
   have h0 : arrIndex [Value.ref "Array" a] 0 = .ref "Array" a := by simp [arrIndex, normIndex]
@@ -100,9 +102,8 @@ theorem register_then_name_of {ms : Methods} (hd : Defs ms) (i b a : Nat) (xs : 
       table ms (i + 1) "LevelNames.name_of" [.int n] c st' = (.ok name, st') := by
   refine ⟨_, _, register_call hd i b a xs name c st hn hm, ?_⟩
   rw [name_of_call hd i b a _ _ c _ (hn.set (xs ++ [name]))]
-  have : normIndex (xs.length + 1) (xs.length : Int) = xs.length := by simp [normIndex]; omega
-  simp [arrIndex, this]
-  omega
+  rw [arrIndexE_natCast (by simp)]
+  simp
 
 /-- **本体の文の仕様**: 本体の `register(:low)`・`register(:mid)` は `__sr_2` という関数として読む。それを動かすと、`@names` の末尾に
 `:low` と `:mid` がこの順に足される。 -/

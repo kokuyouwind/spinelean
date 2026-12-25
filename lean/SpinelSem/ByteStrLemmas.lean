@@ -78,9 +78,10 @@ theorem dispatch_str_valid_encoding (call : Callee) (s : String) :
   simp [evalSend, evalSendMore, strQueryNames, strMiscNames, strMiscSend, liftE]
 
 /-- `s.byteslice(0, m)`（`m ≥ 0`）は先頭の `m` バイト（`mkBytesO`）。 -/
-theorem dispatch_str_byteslice0 (call : Callee) (s : String) (m : Int) (h0 : 0 ≤ m) :
+theorem dispatch_str_byteslice0 (call : Callee) (s : String) (m : Int) (h0 : 0 ≤ m)
+    (h1 : m ≤ 9223372036854775807 := by omega) :
     dispatch call (.str s) "byteslice" [.int 0, .int m] c st = mkBytesO .utf8 ((strBytes s).take m.toNat) st := by
-  simp [dispatch, dispatchO, strAllocO, strArrNames, bytesSlice2_zero _ _ h0]
+  simp [dispatch, dispatchO, strAllocO, strArrNames, bytesSlice2_zero _ _ h0, cntLong, (inInt64_iff m).2 (by omega)]
 
 /-- 壊れた UTF-8 のバイト列の String の `valid_encoding?` は偽。 -/
 theorem dispatch_bytes_valid_encoding (call : Callee) (a : Nat) (bs : List Nat)

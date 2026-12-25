@@ -107,7 +107,8 @@ theorem eql_dispatch (call : Callee) (y x : Key) (c : Ctx) (s : St) :
     cases x <;> simp [Key.val, eqlv]
   | str a h =>
     show dispatch call (.str a) "eql?" [x.val] c s = _
-    rw [dispatch_str call a "eql?" [x.val] (by simp) (by simp) (by decide) (by simp) (by simp) (by decide) (by cases x <;> rfl), str_eql _ a h]; rfl
+    rw [dispatch_str call a "eql?" [x.val] (by simp) (by simp) (by decide) (by simp) (by simp) (by decide) (by cases x <;> rfl)
+      (by simp) (by cases x <;> simp [strArgRefs, Key.val]), str_eql _ a h]; rfl
   | sym a =>
     show ((Except.ok (.bool (x.val == .sym a)) : Except Error Value), s) = _
     have hb : (x.val == .sym a) = decide (Value.sym a = x.val) := by

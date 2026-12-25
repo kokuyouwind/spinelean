@@ -166,9 +166,9 @@ theorem hash_slice_heads_call (kk ha : Nat) (es : List (Value × Value)) (d : Va
           rw [Env.lookup_set_of_ne _ _ (by decide)]; simp [E0, Env.lookup, List.lookup]
         simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hlw, hlg, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
         have h0 : arrIndex ps 0 = ps[0] := arrIndex_of_lt ps hps0
-        rw [arr_index_run (by rfl) hqg, h0, hp0]
+        rw [arr_index_lit_run (by rfl) hqg, h0, hp0]
         simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
-        rw [arr_index_run (by rfl) hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (by rfl) hp0g, arrIndex_pair_zero]
         simp -implicitDefEqProofs only [bindO_ok]
         rw [hlw]
         simp -implicitDefEqProofs only [dispatch_array]
@@ -266,9 +266,9 @@ theorem hash_cons_tails_call (kk ha : Nat) (es : List (Value × Value)) (d : Val
           rw [Env.lookup_set_of_ne _ _ (by decide)]; simp [E0, Env.lookup, List.lookup]
         simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hlw, hlg, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
         have h0 : arrIndex ps 0 = ps[0] := arrIndex_of_lt ps hps0
-        rw [arr_index_run (by rfl) hqg, h0, hp0]
+        rw [arr_index_lit_run (by rfl) hqg, h0, hp0]
         simp -implicitDefEqProofs only [bindO_ok, dispatch_array]
-        rw [arr_index_run (by rfl) hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (by rfl) hp0g, arrIndex_pair_zero]
         obtain ⟨p1, hp1, -, hp1g⟩ := assocR_kv' (ga := ga) hkey hv (by simp [H4, ga]) (hp (K - 1) (by omega))
         have h1 : arrIndex ps (-1) = ps[K - 1]'(by omega) := by
           simp -implicitDefEqProofs only [arrIndex, normIndex, hpl]
@@ -279,9 +279,9 @@ theorem hash_cons_tails_call (kk ha : Nat) (es : List (Value × Value)) (d : Val
         simp -implicitDefEqProofs only [bindO_ok]
         rw [hlw]
         simp -implicitDefEqProofs only [dispatch_array, lit_run hneg, bindO_ok]
-        rw [arr_index_run (by rfl) hqg, h1, hp1]
+        rw [arr_index_lit_run (by rfl) hqg, h1, hp1]
         simp -implicitDefEqProofs only [bindO_ok, dispatch_array, lit_run hone]
-        rw [arr_index_run (by rfl) hp1g, arrIndex_pair_one]
+        rw [arr_index_lit_run (by rfl) hp1g, arrIndex_pair_one]
         simp -implicitDefEqProofs only [bindO_ok, dispatch_hash]
         rw [hash_set (st := ⟨E0.set "w" (.ref "Array" q), s.out, s.heap, st.frames⟩) hgs rfl]
         simp -implicitDefEqProofs only [retToO, handleO, excO]

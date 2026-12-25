@@ -56,7 +56,7 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
     · exact fits_small h0 (by omega)
   have hsub : Fits c.mode ((s.length : Int) - 1) := hfitz _ (by omega) (by omega)
   simp only [Palindrome.Code.«reverse», RubyM.bind_run, bindO_ok, strLit_run (by decide : isAscii "" = true),
-    assign_run, var_run, dispatch_str, reduceStrArrNames, reduceReHashArgs, reduceStrLitEq, reduceIsBuiltinMethod, evalSend_length, liftE_ok, lit_run (fits_small (by omega) (by omega) : Fits c.mode 1),
+    assign_run, var_run, dispatch_str, reduceStrArrNames, reduceReHashArgs, reduceStrArgRefs, reduceStrLitEq, reduceIsBuiltinMethod, evalSend_length, liftE_ok, lit_run (fits_small (by omega) (by omega) : Fits c.mode 1),
     binop_r_int, strDeref_int, strDeref_str, strDeref_nil, strDeref_bool, strDeref_float, strDeref_sym, evalBinOp_sub hsub, Env.lookup_set_of_ne _ _ (show "s" ≠ "r" by decide), Env.lookup_cons, ite_true]
   generalize hW : whileM _ _ c _ = W
   let cs := s.toList
@@ -83,7 +83,7 @@ theorem reverse_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.length �
       simp only [truthy_bool, decide_eq_true_eq] at hc
       obtain ⟨jn, rfl⟩ : ∃ jn : Nat, j = jn := ⟨j.toNat, by omega⟩
       have hjn' : jn < cs.length := by omega
-      have hidx := strIndex_of_lt s jn hjn'
+      have hidx := strIndexE_natCast (s := s) hjn'
       refine ⟨.int ((jn : Int) - 1),
         { t with env := (t.env.set "r" (.str (x ++ String.singleton cs[jn]))).set "i" (.int ((jn : Int) - 1)) },
         ?_, ?_, ?_⟩

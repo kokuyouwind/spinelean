@@ -87,9 +87,10 @@ theorem swap_call (a i j : Nat) (ys : List Value) (k : Nat) (c : Ctx) (st : St)
   have t1 : arrGet h1 st.heap.length = some t := arrGet_append_self _ _
   have t2 : arrGet h2 st.heap.length = some t := by rw [arrGet_set_ne hne.symm]; exact t1
   -- ヒープが heap のときの、配列 b の n 番目の読みと、`xs` の n 番目への代入
-  have get : ∀ {heap : Heap} {b : Nat} {zs : List Value} (n : Nat), arrGet heap b = some zs → ∀ st' : St, st'.heap = heap →
+  have get : ∀ {heap : Heap} {b : Nat} {zs : List Value} (n : Nat), arrGet heap b = some zs → n < zs.length →
+      ∀ st' : St, st'.heap = heap →
       dispatch (table methods k) (.ref "Array" b) "[]" [.int n] c st' = (.ok (zs.getD n .nil), st') :=
-    fun n hz st' hs => by rw [dispatch_array, arr_index_run hs hz, arrIndex_nat]
+    fun n hz hn st' hs => by rw [dispatch_array, arr_index_run hs hz, arrIndexE_of_lt hn, arrIndex_nat]
   have put : ∀ {heap : Heap} {zs : List Value} {n : Nat} (v : Value), arrGet heap a = some zs → n < zs.length → ∀ st' : St, st'.heap = heap →
       dispatch (table methods k) (.ref "Array" a) "[]=" [.int n, v] c st' = (.ok v, { st' with heap := heap.set a (.arr (zs.set n v)) }) :=
     fun v hz hn st' hs => by subst hs; rw [dispatch_array, arr_set_run rfl hz (arrSet_nat hn v)]; rfl
@@ -99,10 +100,10 @@ theorem swap_call (a i j : Nat) (ys : List Value) (k : Nat) (c : Ctx) (st : St)
     rw [SwapItems.Code.«swap_eq»]
     have p1 := put (ys.getD j .nil) g1 hi
     have p2 := put (ys.getD i .nil) g2 (by simpa using hj)
-    have r0 := get 0 t1
-    have r1 := get 1 t2
+    have r0 := get 0 t1 (by simp [t])
+    have r1 := get 1 t2 (by simp [t])
     simp [t, h1, h2, -List.append_assoc] at r0 r1 p1 p2
-    simp [rubym, SwapItems.Code.«swap», arrLit, allocO, get j h, get i h, Env.set, r0, r1, p1, p2, h1, h2, h3, t, env, swapSpec]
+    simp [rubym, SwapItems.Code.«swap», arrLit, allocO, get j h hj, get i h hi, Env.set, r0, r1, p1, p2, h1, h2, h3, t, env, swapSpec]
   · exact arrGet_set_self (by simp [h2, h1]; omega) _
   · intro b hb hba
     simp [h3, h2, h1, List.getElem?_set_ne (Ne.symm hba), List.getElem?_append_left hb]

@@ -68,11 +68,29 @@ theorem evalSend_ord_empty {s : String} (h : s.toList = []) :
     evalSend m (.str s) "ord" [] = .error (.exc "ArgumentError" "empty string") := by
   simp [evalSend, h]
 
-/-- `s * n`（結果が 2^30 文字以下）。 -/
-theorem evalBinOp_str_mul {s : String} {n : Nat} (h : s.length * n ≤ 2 ^ 30) :
+/-- `s * n`（n は `long` に収まり、結果が 2^30 文字以下）。 -/
+theorem evalBinOp_str_mul {s : String} {n : Nat} (h : s.length * n ≤ 2 ^ 30)
+    (hl : n ≤ 9223372036854775807 := by omega) :
     evalBinOp m .mul (.str s) (.int n) = .ok (.str (String.join (List.replicate n s))) := by
   have h' : ¬ (s.length * n > 2 ^ 30) := by omega
-  simp [evalBinOp, strBinOp, h']
+  have hneg : ¬ ((n : Int) < 0) := by omega
+  have hi : inInt64 (n : Int) = true := (inInt64_iff n).2 (by omega)
+  by_cases hb : (n : Int) ≤ 2 ^ 30
+  · have hb' : ¬ (1073741824 < (n : Int)) := by omega
+    simp [evalBinOp, strBinOp, h', hneg, hb']
+  · have hx : s = "" := by
+      rw [← String.length_eq_zero_iff]
+      rcases Nat.eq_zero_or_pos s.length with h0 | h0
+      · exact h0
+      · have := Nat.mul_le_mul_right n h0
+        omega
+    subst hx
+    have hj : ∀ k, String.join (List.replicate k "") = "" := by
+      intro k
+      induction k with
+      | zero => rfl
+      | succ k ih => simpa [List.replicate_succ, String.join_cons] using ih
+    simp [evalBinOp, strBinOp, hneg, hi, hj]
 
 /-- `String#include?` は「続けて現れる」（`List.IsInfix`）こと。 -/
 theorem charsHas_iff (t : List Char) : ∀ cs : List Char, charsHas t cs = true ↔ t <:+: cs

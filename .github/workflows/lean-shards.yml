@@ -1,0 +1,127 @@
+# Builds the Lean package on 16 runners at once (docs/decisions/2026-12-25-lean-shards.md). check.yml calls it on main,
+# lean-build.yml on a pull request. The caller joins the parts with .github/actions/join-lean-shards and runs
+# `lake build`, which is the judge: a shard that hits a Lean error only warns, and the caller's build reports it.
+#
+# No paid resource: standard runners are free in public repositories, and the Actions cache is free up to 10 GB, a limit
+# that only the owner can raise. Artifacts are not used, because GitHub does not say that their storage is free here.
+name: lean-shards
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build
+        type: string
+        required: true
+      split:
+        description: "'auto' splits when much has to be rebuilt; 'always' and 'never' do what they say"
+        type: string
+        default: auto
+    outputs:
+      split:
+        description: "'true' when the shards ran and their parts are in the cache"
+        value: ${{ jobs.plan.outputs.split }}
+
+permissions:
+  contents: read
+
+env:
+  SHARDS: "16"  # keep in step with the matrix below and with join-lean-shards
+  SPLIT_FROM_MINUTES: "30"  # CPU minutes to rebuild. One runner has 4 cores, so less than this takes it under 10 minutes
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      split: ${{ steps.decide.outputs.split }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # Looks up which build check.yml would start from. The key ends with the commit of that build
+      - name: Find the cached Lean build
+        id: cached
+        uses: actions/cache/restore@v6
+        with:
+          path: lean/.lake
+          key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-${{ inputs.ref }}
+          restore-keys: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}-
+          lookup-only: true
+
+      - name: Decide whether to split
+        id: decide
+        env:
+          MATCHED_KEY: ${{ steps.cached.outputs.cache-matched-key }}
+          MODE: ${{ inputs.split }}
+        run: |
+          minutes=$(ruby scripts/lean_shards.rb --minutes "${MATCHED_KEY##*-}")
+          case "$MODE" in
+            always) split=true ;;
+            never) split=false ;;
+            *) if [ "$minutes" -ge "$SPLIT_FROM_MINUTES" ]; then split=true; else split=false; fi ;;
+          esac
+          echo "cached build: ${MATCHED_KEY:-none}, to rebuild: $minutes CPU minutes, split: $split" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "split=$split" >> "$GITHUB_OUTPUT"
+
+  # ARM runners: their CPUs are alike, while the x86 ones differ by 60% and the slowest shard decides the time.
+  # What Lean writes for a module (.olean) is the same file format on both
+  shard:
+    needs: plan
+    if: needs.plan.outputs.split == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    env:
+      INDEX: ${{ matrix.index }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/install-elan
+      - name: Build the modules of this shard
+        run: |
+          targets=$(ruby scripts/lean_shards.rb "$SHARDS" "$INDEX")
+          cd lean
+          # shellcheck disable=SC2086 # one target per word
+          lake build $targets || echo "::warning::shard $INDEX did not build all its modules"
+      - name: Collect what this shard hands over
+        run: |
+          mkdir -p "lean-shards/$INDEX"
+          ruby scripts/lean_shards.rb "$SHARDS" "$INDEX" --files > "$RUNNER_TEMP/files"
+          cd lean/.lake/build
+          # -r: when a module that everything imports has an error, there may be nothing to hand over
+          xargs -r -d '\n' cp -l --parents -t "$GITHUB_WORKSPACE/lean-shards/$INDEX" < "$RUNNER_TEMP/files"
+      - uses: actions/cache/save@v6
+        with:
+          path: lean-shards/${{ matrix.index }}
+          key: lean-shard-${{ github.run_id }}-${{ matrix.index }}
+
+  # The executables run on x86, so an x86 runner compiles them
+  cli:
+    needs: plan
+    if: needs.plan.outputs.split == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/install-elan
+      - name: Build spinel-sem
+        working-directory: lean
+        run: lake build spinel-sem || echo "::warning::spinel-sem did not build"
+      - run: mkdir -p lean-shards lean/.lake/build && mv lean/.lake/build lean-shards/cli
+      - uses: actions/cache/save@v6
+        with:
+          path: lean-shards/cli
+          key: lean-shard-${{ github.run_id }}-cli
