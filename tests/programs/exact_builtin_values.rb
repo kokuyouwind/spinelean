@@ -99,3 +99,15 @@ def last_scan
   p $~[0], $~.pre_match, s
 end
 last_scan
+
+# 正しくない UTF-8 の文字列に、文字の集合を渡す
+report { "\xffab".lstrip("a") }
+report { "ab\xff".lstrip("a") }
+report { "aa\xffb".lstrip("a") }
+report { "a\xff".lstrip("^b") }
+report { "ab\xff".rstrip("a") }
+report { "ab\xff".strip("a") }
+report { "\xffab".strip("b") }
+report { "\xffab".strip("c-a") }
+report { "\xffab".count("c-a") }
+report { "\xffab".tr("a", "c-a") }

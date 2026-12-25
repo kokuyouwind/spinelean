@@ -15911,6 +15911,41 @@ def byteBadArgsOk (f : String) (vs : List Value) : Bool :=
   | "tr", [v, w] | "tr_s", [v, w] => isStr v && isStr w
   | _, _ => false
 
+/-- 文字の集合の引数を順に読む（壊れた UTF-8 の受け手の `lstrip`・`count` など）。誤った範囲と、正しくない UTF-8 の引数は、先に見つかったほうの
+ArgumentError。文字列でない引数と、範囲もある正しくない引数は意味論の対象外。 -/
+def byteSetsE (h : Heap) : List Value → Except Error (List (Bool × List Char))
+  | [] => .ok []
+  | v :: vs =>
+    match strView? h v with
+    | some (e, cs) =>
+      match (if e = .utf8 ∨ bytesAscii cs then bytesUtf8? cs else none) with
+      | some t => match parseSelB t.toList with
+        | .ok s => (byteSetsE h vs).map (s :: ·)
+        | .error m => .error (.exc "ArgumentError" m)
+      | none =>
+        if e = .utf8 ∧ !cs.contains 0x2D then .error (.exc "ArgumentError" "invalid byte sequence in UTF-8")
+        else .error (.outOfModel "a character set that is not valid UTF-8")
+    | none => .error (.outOfModel "a character set that is not a String")
+
+/-- 集合 `ss` の文字を前から除いた、次の文字が正しくないか（`byteBadHead` の、集合を渡す版）。 -/
+def byteStopBad (ss : List (Bool × List Char)) (bs : List Nat) : Bool :=
+  match (u8Pieces bs).dropWhile (fun | .inl c => selsMem ss c | .inr _ => false) with
+  | .inr _ :: _ => true
+  | _ => false
+
+/-- 壊れた UTF-8 の文字列 `bs` に、文字の集合を渡すメソッド `f` の例外。`lstrip` は、集合の文字を除いた次の文字が正しくなければ
+ArgumentError（除くところより後は見ない）。`rstrip` は、集合が正しければいつも Encoding::CompatibilityError。`strip` は `lstrip` が先。
+`count`・`delete`・`squeeze`・`tr`・`tr_s` は、集合の誤りだけをここで決める（ほかは `byteStrSendO`）。例外にならなければ `none`。 -/
+def byteSetErr? (h : Heap) (e : StrEnc) (bs : List Nat) (f : String) (vs : List Value) : Option Error :=
+  if e = .utf8 ∧ !vs.isEmpty ∧ ["lstrip", "rstrip", "strip", "count", "delete", "squeeze", "tr", "tr_s"].contains f then
+    match byteSetsE h vs with
+    | .error x => some x
+    | .ok ss =>
+      if (f = "lstrip" ∨ f = "strip") ∧ byteStopBad ss bs = true then some (.exc "ArgumentError" "invalid byte sequence in UTF-8")
+      else if f = "rstrip" ∨ f = "strip" then some (.exc "Encoding::CompatibilityError" "invalid byte sequence in UTF-8")
+      else none
+  else none
+
 /-- `unpack` の値。バイトの文字列は、`unpackVal` が値にしないものも ASCII-8BIT の String にする。 -/
 def unpackValO (x : UnpackItem) (st : St) : Outcome Value :=
   match unpackVal x, x with
@@ -16111,6 +16146,7 @@ def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : S
     | [] => (.error (.exc "ArgumentError" "empty string"), st)
   else if e = .utf8 ∧ (f = "lstrip" ∨ f = "strip") ∧ vs.isEmpty ∧ byteBadHead bs = true then
     (.error (.exc "ArgumentError" "invalid byte sequence in UTF-8"), st)
+  else if let some x := byteSetErr? st.heap e bs f vs then (.error x, st)
   -- 正しくない UTF-8 の文字列は、どこにも見つからない（CRuby の `rb_str_index` の `is_broken_string(sub)`）
   else if e = .utf8 ∧ byteBadArg st.heap vs = true ∧ (f = "include?" ∨ f = "index") ∧ vs.length = 1 then
     (.ok (if f = "index" then .nil else .bool false), st)
