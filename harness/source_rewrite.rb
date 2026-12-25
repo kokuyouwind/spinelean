@@ -42,7 +42,14 @@ module SourceRewrite
 
   module_function
 
+  # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
+    key, out = @last
+    key, out = @last = [[source.dup, source.encoding, passes], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes]
+    out == source ? source : out.dup
+  end
+
+  def apply_passes(source, passes)
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
     return source if source.b.include?(PREFIX) || !utf8.valid_encoding?
@@ -70,13 +77,37 @@ module SourceRewrite
     node.compact_child_nodes.any? { superclass_mismatch?(_1, path, seen) }
   end
 
+  # どの段も、前の段と文面が同じなら、読んだ木（Tree）を使い回す
   def rewrite(source, passes)
-    passes.reduce([source, Counter.new(0, {})]) do |(src, count), pass|
-      result = Prism.parse(src)
-      return source unless result.success?
+    count = Counter.new(0, {})
+    src = source
+    tree = nil
+    passes.each do |pass|
+      unless tree
+        result = Prism.parse(src)
+        return source unless result.success?
 
-      [pass.new(src, result.value, count).run, count]
-    end[0]
+        tree = Tree.of(result.value)
+      end
+      out = pass.new(src, tree.root, count, tree).run
+      tree = nil unless out == src
+      src = out
+    end
+    src
+  end
+
+  # 木のノードの並び（上から、左から）と、それぞれの親。段は読むだけで、書き換えない
+  Tree = Struct.new(:root, :nodes, :parent) do
+    def self.of(root)
+      parent = {}.compare_by_identity
+      nodes = []
+      stack = [root]
+      while (n = stack.pop)
+        nodes << n
+        n.compact_child_nodes.reverse_each { |c| parent[c] = n; stack << c }
+      end
+      new(root, nodes.freeze, parent.freeze)
+    end
   end
 
   # 足した変数の番号と、RestPass が `*r` をふつうの引数にした def の r（いつも配列が入る）
@@ -98,13 +129,12 @@ module SourceRewrite
 
   # 1回の書き換え。`plan` が、書き換えるノードとその後の文面を作る手続きを @edits に入れる
   class Pass
-    def initialize(source, root, counter)
+    def initialize(source, root, counter, tree = Tree.of(root))
       @src = source.b
       @enc = source.encoding
       @root = root
-      @parent = {}.compare_by_identity
-      @nodes = []
-      collect(root)
+      @nodes = tree.nodes
+      @parent = tree.parent
       @edits = {}.compare_by_identity
       @counter = counter
     end
@@ -124,14 +154,6 @@ module SourceRewrite
     end
 
     private
-
-    def collect(root)
-      stack = [root]
-      while (n = stack.pop)
-        @nodes << n
-        n.compact_child_nodes.reverse_each { |c| @parent[c] = n; stack << c }
-      end
-    end
 
     # クラスの本体とトップレベルで、このファイルのメソッドを動かさない呼び出し
     DEFINING = %i[attr_reader attr_writer attr_accessor private public protected module_function private_constant include extend require

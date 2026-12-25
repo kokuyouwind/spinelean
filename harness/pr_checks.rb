@@ -1,0 +1,227 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# PR の差分に当たる検査を選ぶ（make check-pr。docs/decisions/2026-12-25-check-pr.md）。全部の検査は、main で make check が流す。
+#
+#   ruby harness/pr_checks.rb                    # 選んだ検査と、選んだ理由
+#   ruby harness/pr_checks.rb parallel|serial    # make に渡す名前（check-diff・check-static から選んだもの／check-multi から選んだもの）
+#
+# いつも流すのは ALWAYS。ほかは、origin/main との分かれ目から変わったファイルで決める。
+#   - 検査のプログラムか、それが読む道具を変えたら、その検査（Makefile の行を足した検査も）
+#   - 書き換えのファイルを変えたら、その書き換えを試す検査（READER_CHECKS）。表にないファイルなら、表に出てくる検査を全部
+#   - 意味論を動かす Lean のファイルを変えたら、check-diff を全部
+#   - Lean・Spinel・CRuby の版を変えたら、全部
+# 書き換えの重なりで離れたところに響くものは、名前からは選べない。changed_programs.rb（読み方が変わったプログラム）と rewrite-mix-check が
+# 拾い、残りは main の make check が拾う
+
+require "open3"
+Encoding.default_external = Encoding::UTF_8
+
+class PrChecks
+  ROOT = File.expand_path("..", __dir__)
+  GROUPS = { "check-diff" => :parallel, "check-static" => :parallel, "check-multi" => :serial }.freeze
+  # check-static の全部と、これ
+  ALWAYS = %w[changed-programs fuzz-smoke harness rewrite-mix-check spinelean-smoke-ro].freeze
+  CLI = %w[gem-check project-check spinelean-add-check].freeze
+  PINS = %w[lean/lean-toolchain lean/lakefile.toml lean/lake-manifest.json .github/workflows/check.yml].freeze
+  # 読む側のファイル（harness/ からの名前）と、それを試すランダム検査（検査のプログラムの中で、その書き換えがよく働いたもの）。1行に1つ、名前の順。
+  # 空の行は、テストプログラム集だけが試すもの
+  READER_CHECKS = {
+    "ast_block_pass.rb" => %w[block-value-check builtin-block-check instance-exec-check],
+    "ast_block_twin.rb" => %w[block-value-check],
+    "ast_class_body.rb" => %w[body-check],
+    "ast_instance_exec.rb" => %w[instance-exec-check],
+    "ast_pattern.rb" => %w[case-eq-check],
+    "ast_regexp.rb" => %w[last-match-check regexp-check],
+    "fresh_strings.rb" => %w[freeze-check str-edit-check],
+    "library_sources/core_numeric.rb" => %w[core-base-check],
+    "library_sources/core_range.rb" => %w[core-base-check],
+    "library_sources/json.rb" => %w[],
+    "library_sources/lazy.rb" => %w[small-forms-check],
+    "library_sources/ostruct.rb" => %w[],
+    "library_sources/pack.rb" => %w[pack-check],
+    "library_sources/small_calls.rb" => %w[small-forms-check],
+    "library_sources/stdio.rb" => %w[stream-check],
+    "library_sources/strscan.rb" => %w[],
+    "library_sources/sync.rb" => %w[sync-check],
+    "source_rewrite_blank_slate.rb" => %w[core-base-check error-fields-check],
+    "source_rewrite_bodies.rb" => %w[body-check define-method-check],
+    "source_rewrite_builtin_keywords.rb" => %w[builtin-keyword-check copy-check helper-check],
+    "source_rewrite_case_eq.rb" => %w[case-eq-check],
+    "source_rewrite_class_blocks.rb" => %w[keyword-box-check],
+    "source_rewrite_class_new.rb" => %w[builtin-block-check],
+    "source_rewrite_class_values.rb" => %w[builtin-block-check],
+    "source_rewrite_class_writer.rb" => %w[own-operator-check],
+    "source_rewrite_coerce.rb" => %w[implicit-method-check],
+    "source_rewrite_copies.rb" => %w[copy-check last-match-check],
+    "source_rewrite_core.rb" => %w[core-class-check core-reopen-check implicit-method-check],
+    "source_rewrite_core_bases.rb" => %w[core-base-check],
+    "source_rewrite_core_facts.rb" => %w[core-reopen-check implicit-method-check],
+    "source_rewrite_core_ivars.rb" => %w[core-reopen-check implicit-method-check],
+    "source_rewrite_core_singleton.rb" => %w[core-class-check],
+    "source_rewrite_core_subclass.rb" => %w[core-base-check core-class-check core-reopen-check implicit-method-check],
+    "source_rewrite_core_traps.rb" => %w[core-reopen-check implicit-method-check],
+    "source_rewrite_core_view.rb" => %w[core-reopen-check implicit-method-check],
+    "source_rewrite_data_splat.rb" => %w[keyword-box-check],
+    "source_rewrite_define_method.rb" => %w[define-method-check],
+    "source_rewrite_dispatch.rb" => %w[enum-name-check helper-check reflection-check],
+    "source_rewrite_dynamic_defs.rb" => %w[definition-check],
+    "source_rewrite_enum_blockless.rb" => %w[core-reopen-check enum-name-check],
+    "source_rewrite_enum_each.rb" => %w[generator-check],
+    "source_rewrite_enum_for.rb" => %w[generator-check],
+    "source_rewrite_error_fields.rb" => %w[error-fields-check],
+    "source_rewrite_error_names.rb" => %w[error-fields-check value-ops-check],
+    "source_rewrite_errors.rb" => %w[implicit-method-check],
+    "source_rewrite_fibers.rb" => %w[fiber-check],
+    "source_rewrite_fill.rb" => %w[fill-check],
+    "source_rewrite_forms.rb" => %w[definition-check helper-check],
+    "source_rewrite_generators.rb" => %w[generator-check],
+    "source_rewrite_global_alias.rb" => %w[definition-check],
+    "source_rewrite_hidden_class.rb" => %w[builtin-block-check definition-check],
+    "source_rewrite_identity_hash.rb" => %w[value-ops-check],
+    "source_rewrite_implicit.rb" => %w[implicit-method-check],
+    "source_rewrite_inject.rb" => %w[enum-name-check],
+    "source_rewrite_input.rb" => %w[input-check],
+    "source_rewrite_input_pieces.rb" => %w[input-check],
+    "source_rewrite_ivar_lists.rb" => %w[small-forms-check],
+    "source_rewrite_keyword_box.rb" => %w[keyword-box-check],
+    "source_rewrite_lacks.rb" => %w[generator-check implicit-method-check own-operator-check],
+    "source_rewrite_last_match.rb" => %w[last-match-check],
+    "source_rewrite_lazy.rb" => %w[small-forms-check],
+    "source_rewrite_libraries.rb" => %w[builtin-keyword-check stream-check],
+    "source_rewrite_lists.rb" => %w[method-table-check],
+    "source_rewrite_main_self.rb" => %w[definition-check],
+    "source_rewrite_method_table.rb" => %w[definition-check method-table-check],
+    "source_rewrite_methods.rb" => %w[instance-exec-check thread-check],
+    "source_rewrite_missing.rb" => %w[method-table-check],
+    "source_rewrite_missing_flow.rb" => %w[method-table-check],
+    "source_rewrite_mixin_inspect.rb" => %w[implicit-method-check],
+    "source_rewrite_modules.rb" => %w[body-check own-operator-check],
+    "source_rewrite_namespaces.rb" => %w[definition-check namespace-check],
+    "source_rewrite_object_ids.rb" => %w[small-forms-check],
+    "source_rewrite_operators.rb" => %w[body-check own-operator-check],
+    "source_rewrite_own_new.rb" => %w[own-new-check],
+    "source_rewrite_pack.rb" => %w[pack-check],
+    "source_rewrite_params.rb" => %w[proc-check],
+    "source_rewrite_procs.rb" => %w[block-value-check implicit-method-check proc-check],
+    "source_rewrite_range_new.rb" => %w[core-reopen-check],
+    "source_rewrite_range_walk.rb" => %w[core-reopen-check],
+    "source_rewrite_record_class.rb" => %w[definition-check],
+    "source_rewrite_redo.rb" => %w[small-forms-check],
+    "source_rewrite_reflection.rb" => %w[reflection-check],
+    "source_rewrite_respond.rb" => %w[respond-check],
+    "source_rewrite_send.rb" => %w[core-reopen-check enum-name-check runtime-send-check],
+    "source_rewrite_send_names.rb" => %w[core-reopen-check enum-name-check runtime-send-check],
+    "source_rewrite_slices.rb" => %w[builtin-block-check],
+    "source_rewrite_small_calls.rb" => %w[core-class-check implicit-method-check small-forms-check],
+    "source_rewrite_splat.rb" => %w[definition-check splat-check],
+    "source_rewrite_streams.rb" => %w[stream-check],
+    "source_rewrite_struct_keywords.rb" => %w[builtin-keyword-check],
+    "source_rewrite_super.rb" => %w[super-check],
+    "source_rewrite_sync.rb" => %w[sync-check],
+    "source_rewrite_thread_effects.rb" => %w[sync-check thread-check],
+    "source_rewrite_thread_queues.rb" => %w[sync-check thread-check],
+    "source_rewrite_thread_shared.rb" => %w[sync-check thread-check],
+    "source_rewrite_threads.rb" => %w[sync-check thread-check],
+    "source_rewrite_to_ary.rb" => %w[implicit-method-check],
+    "source_rewrite_to_proc.rb" => %w[implicit-method-check],
+    "source_rewrite_top_names.rb" => %w[definition-check],
+    "source_rewrite_unused_blocks.rb" => %w[builtin-block-check],
+    "source_rewrite_value_ops.rb" => %w[own-operator-check value-ops-check],
+    "source_rewrite_values.rb" => %w[error-fields-check respond-check small-forms-check],
+    "source_rewrite_visibility.rb" => %w[visibility-check],
+    "string_encoding.rb" => %w[string-encoding-check],
+  }.freeze
+  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|fresh_strings|string_encoding|library_sources/\w+)\.rb\z}
+  # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）
+  ENTRIES = %w[harness/ast.rb harness/core_methods.rb harness/source_rewrite.rb].freeze
+
+  attr_reader :chosen
+
+  # changed は変わったファイル、makefile_diff は Makefile の変わった行
+  def initialize(changed, makefile_diff: "", root: ROOT)
+    @root = root
+    @makefile = read("Makefile")
+    @groups = GROUPS.keys.to_h { |g| [g, @makefile.scan(/^#{g}: (\S+)$/).flatten] }
+    @chosen = {}
+    choose(@groups["check-static"] + ALWAYS, "いつも流す")
+    makefile_diff.scan(/^[+-](?!\+\+|--).*$/).each { |l| choose(l.scan(/[\w-]+-check\b/) + scripts_checks(l.scan(%r{harness/\w+\.rb})), "Makefile") }
+    changed.each { choose(checks_for(_1), _1) }
+  end
+
+  def names(kind) = @chosen.keys.select { kind_of_check(_1) == kind }.sort
+
+  private
+
+  def read(rel) = File.read(File.join(@root, rel), encoding: "UTF-8")
+  def all = @groups.values.flatten
+  def kind_of_check(name) = name == "changed-programs" ? :serial : GROUPS[@groups.find { |_, v| v.include?(name) }&.first]
+
+  def choose(names, why)
+    names.each { |n| @chosen[n] ||= why if n == "changed-programs" || all.include?(n) }
+  end
+
+  def checks_for(file)
+    return all if PINS.include?(file)
+    return semantics.include?(file) ? @groups["check-diff"] : [] if file.end_with?(".lean")
+    return CLI if file.start_with?("bin/") || file == "spinelean.gemspec"
+    return [] unless file.start_with?("harness/")
+
+    return [] if ENTRIES.include?(file)
+
+    direct = scripts_checks([file])
+    return direct unless file.match?(READER)
+
+    direct | READER_CHECKS.fetch(file.delete_prefix("harness/")) { READER_CHECKS.values.flatten.uniq }
+  end
+
+  # files のどれかを使う検査
+  def scripts_checks(files) = files.empty? ? [] : uses.filter_map { |name, used| name if files.any? { used.include?(_1) } }
+
+  # 検査の名前と、その検査が動かす harness/ のファイル（読む側のファイルの先はたどらない）
+  def uses
+    @uses ||= all.to_h do |name|
+      recipe = @makefile[/^#{Regexp.escape(name)}:.*\n((?:\t.*\n)*)/, 1].to_s
+      [name, closure(recipe.scan(%r{harness/\w+\.rb}).uniq) { |f| f.match?(READER) ? [] : read(f).scan(/^\s*require_relative "([\w\/]+)"/).flatten.map { |r| "harness/#{r}.rb" } }]
+    end
+  end
+
+  # 意味論を動かす実行ファイルに入る Lean のファイル
+  def semantics
+    @semantics ||= closure(["lean/SpinelRunOnly.lean"]) { |f| read(f).scan(/^import (Spinel[\w.]+)/).flatten.map { |m| "lean/#{m.tr(".", "/")}.lean" } } + ["lean/SpinelRun.lean"]
+  end
+
+  def closure(files)
+    seen = []
+    until files.empty?
+      f = files.shift
+      next if seen.include?(f) || !File.file?(File.join(@root, f))
+
+      seen << f
+      files += yield(f)
+    end
+    seen
+  end
+
+  class << self
+    def git(*args)
+      out, err, st = Open3.capture3("git", "-c", "core.quotePath=false", *args, chdir: ROOT)
+      abort "pr-checks: git #{args.join(" ")} が失敗した\n#{err}" unless st.success?
+      out
+    end
+
+    def current
+      base = git("merge-base", "origin/main", "HEAD").strip
+      changed = git("diff", "--name-only", "--no-renames", base).lines(chomp: true) + git("ls-files", "--others", "--exclude-standard").lines(chomp: true)
+      new(changed, makefile_diff: git("diff", "-U0", base, "--", "Makefile"))
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  checks = PrChecks.current
+  case ARGV
+  in [] then checks.chosen.sort.each { |name, why| puts "#{name}: #{why}" }
+  in ["parallel" | "serial" => kind] then puts checks.names(kind.to_sym)
+  end
+end

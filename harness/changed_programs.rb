@@ -1,0 +1,207 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# 読む側（harness/ast*.rb・source_rewrite*.rb・library_sources/）の変更で、読み方が変わったプログラムだけを動かして比べる
+# （make check-pr の changed-programs。docs/decisions/2026-12-25-check-pr.md）。
+#
+#   $CRUBY harness/changed_programs.rb [--base REF] [-j N] [--list FILE]
+#
+# 1. tests/programs と Spinel のテスト（$SPINEL の2つ上の test/）を、基準のコミット（既定は origin/main との分かれ目）の harness/ と
+#    いまの harness/ の両方で読む。書き換えの段は前の段の出力を読むので、変えたファイルの名前からは、どのプログラムに響くかを決められない
+# 2. AST が変わったものを CRuby と意味論（CRuby モード）で動かして比べる。前は食い違っていなかったのに食い違うものがあれば失敗にする。
+#    一致していたものが読めなくなった・対象外で止まるようになったときは、名前を知らせるだけにする（読まない側に倒す直しは正しいことがある）
+# 3. 同じものを harness/source_rewrite_check.rb に渡し、書き換えの前後が CRuby で同じに動くかを確かめる
+#
+# --list FILE で、変わったものの名前と前後の結果を書き出す。
+
+require "rbconfig"
+# 入れ子の深いテストの AST は、スレッドの既定のスタックに収まらない（harness/coverage.rb と同じ）
+unless ENV["RUBY_THREAD_VM_STACK_SIZE"]
+  exec({ "RUBY_THREAD_VM_STACK_SIZE" => "33554432", "RUBY_THREAD_MACHINE_STACK_SIZE" => "67108864" }, RbConfig.ruby, __FILE__, *ARGV)
+end
+require "digest"
+require "etc"
+require "fileutils"
+require "json"
+require "open3"
+require "optparse"
+ENV["LC_ALL"] = "C.UTF-8"
+Encoding.default_external = Encoding::UTF_8
+
+module ChangedPrograms
+  ROOT = File.expand_path("..", __dir__)
+  BUILD = File.join(ROOT, "build", "changed-programs")
+  CACHES = [File.join(ROOT, ".cache", "changed-programs"), ENV.fetch("SPINELEAN_SHARED_READINGS", "/mnt/project-files/changed-programs")].freeze
+  KEPT = 20
+  RESULTS = { same: "一致", different: "不一致", out: "対象外", unread: "読めない", skipped: "比べられない" }.freeze
+
+  module_function
+
+  def git(*args)
+    out, err, st = Open3.capture3("git", *args, chdir: ROOT, binmode: true)
+    abort "changed-programs: git #{args.join(" ")} が失敗した\n#{err}" unless st.success?
+    out
+  end
+
+  def base(ref) = git("merge-base", ref, "HEAD").strip
+
+  def programs
+    spinel = ENV.fetch("SPINEL") { abort "changed-programs: SPINEL が未設定" }
+    dirs = [File.join(ROOT, "tests/programs"), File.join(File.dirname(File.dirname(spinel)), "test")]
+    FileUtils.mkdir_p(File.dirname(CACHES.first))
+    dirs.flat_map do |dir|
+      Dir[File.join(dir, "*.rb")].sort.tap { abort "changed-programs: #{dir} にプログラムがない" if _1.empty? }
+    end
+  end
+
+  # items を jobs 個のプロセスで分けて block に渡し、結果を items の順に返す
+  def in_processes(items, jobs)
+    pipes = Array.new(jobs) do |j|
+      r, w = IO.pipe(binmode: true)
+      fork do
+        r.close
+        w.write(Marshal.dump(items.each_with_index.filter_map { |x, i| [i, yield(x)] if i % jobs == j }))
+        w.close
+        exit!(0)
+      end
+      w.close
+      r
+    end
+    found = pipes.map { |r| Thread.new { r.read } }.flat_map do |t|
+      abort "changed-programs: 途中で落ちたプロセスがある" if t.value.empty?
+      Marshal.load(t.value)
+    end
+    Process.waitall
+    found.sort_by(&:first).map(&:last)
+  end
+
+  # 読む側のコード dir（harness/ の形のディレクトリ）で path を読む。読めなければ nil。例外で落ちたら、その説明の文字列
+  def read(path)
+    SpinelAst.program(File.read(path), File.basename(path))
+  rescue SpinelAst::Unsupported
+    nil
+  rescue StandardError, SystemStackError => e
+    "#{e.class}: #{e.message.lines.first}"
+  end
+
+  # 別のプロセスで dir の読む側を使い、files のそれぞれの AST のハッシュを返す
+  def digests(dir, files, jobs)
+    out, st = Open3.capture2(RbConfig.ruby, __FILE__, "--digests", dir, jobs.to_s, stdin_data: files.join("\n"), binmode: true)
+    abort "changed-programs: #{dir} で読めなかった" unless st.success?
+    out.split("\n")
+  end
+
+  def print_digests(dir, jobs)
+    require File.join(dir, "ast")
+    puts in_processes($stdin.read.split("\n"), jobs) { |f|
+      ast = read(f)
+      ast ? Digest::SHA256.hexdigest(ast.is_a?(String) ? ast : JSON.generate(ast, max_nesting: 0)) : "unread"
+    }
+  end
+
+  # dir の読む側で files を読み、CRuby の結果と比べて RESULTS のどれかを返す
+  def print_results(dir, jobs)
+    # 意味論は、どちらの読む側にもいまのビルドを使う
+    ENV["SPINELEAN_SEM"] ||= File.join(ROOT, "lean/.lake/build/bin/spinel-sem")
+    require File.join(dir, "runners")
+    puts in_processes($stdin.read.split("\n"), jobs) { result(_1) }
+  end
+
+  def results(dir, files, jobs)
+    out, st = Open3.capture2(RbConfig.ruby, __FILE__, "--results", dir, jobs.to_s, stdin_data: files.join("\n"), binmode: true)
+    abort "changed-programs: #{dir} の読み方で動かせなかった" unless st.success?
+    out.split("\n").map(&:to_sym)
+  end
+
+  def result(path)
+    ast = read(path)
+    return :unread if ast.nil?
+    return :different if ast.is_a?(String)
+
+    args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
+    input = ProgramInput.new(args: args.split, stdin:, env: {})
+    sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
+    return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
+
+    # 時刻や乱数を使うものは CRuby でも毎回変わる
+    want, again = Array.new(2) { run_cruby(path, input:, timeout: 30) }
+    return :skipped if want.exc == "Timeout" || want.to_h != again.to_h
+    return want.stdout.b.start_with?(sem.stdout.b) ? :out : :different if sem.exc == "LeanOutOfModel"
+
+    [want.stdout.b, want.status, want.exc] == [sem.stdout.b, sem.status, sem.exc] ? :same : :different
+  end
+
+  # 基準のコミットの読み方。どの PR でも同じなので、手元（.cache/）と、あれば共有の置き場所に残して使い回す。
+  # 鍵は、基準の harness/ の中身、CRuby の版、プログラムの中身
+  def base_digests(commit, files, jobs)
+    key = Digest::SHA256.hexdigest([git("rev-parse", "#{commit}:harness"), RUBY_VERSION, *files.flat_map { |f| [File.basename(f), File.binread(f)] }].join("\0"))
+    stores = CACHES.select { File.directory?(File.dirname(_1)) }
+    stores.each do |dir|
+      kept = File.join(dir, key)
+      return File.readlines(kept, chomp: true) if File.exist?(kept)
+    end
+    digests(base_harness(commit), files, jobs).tap do |found|
+      stores.each { |dir| keep(dir, key, found) }
+    end
+  end
+
+  # 並行する書き込みとぶつからないように、別の名前で書いてから替える。使い回せないだけなので、失敗しても続ける
+  def keep(dir, key, lines)
+    FileUtils.mkdir_p(dir)
+    Dir.glob(File.join(dir, "*")).sort_by { File.mtime(_1) }[0...-KEPT]&.each { File.delete(_1) }
+    tmp = File.join(dir, "#{key}.#{Process.pid}")
+    File.write(tmp, lines.map { "#{_1}\n" }.join)
+    File.rename(tmp, File.join(dir, key))
+  rescue SystemCallError => e
+    warn "changed-programs: #{dir} に残せない（#{e.message}）"
+  end
+
+  # 基準のコミットの harness/ を build/ に取り出す
+  def base_harness(commit)
+    dir = File.join(BUILD, commit)
+    return File.join(dir, "harness") if File.exist?(File.join(dir, "harness/ast.rb"))
+
+    FileUtils.rm_rf(BUILD)
+    FileUtils.mkdir_p(dir)
+    Open3.capture2("tar", "-x", "-C", dir, stdin_data: git("archive", commit, "harness"), binmode: true)
+    File.join(dir, "harness")
+  end
+
+  def run(ref:, jobs:, list:)
+    files = programs
+    commit = base(ref)
+    old = base_digests(commit, files, jobs)
+    new = digests(__dir__, files, jobs)
+    abort "changed-programs: 読んだ数が合わない" unless [old, new].all? { _1.size == files.size }
+
+    changed = files.each_index.reject { old[_1] == new[_1] }.map { files[_1] }
+    puts "changed-programs: #{files.size} 本のうち、読み方が変わったもの #{changed.size} 本"
+    return if changed.empty?
+
+    before, after = [base_harness(commit), __dir__].map { results(_1, changed, jobs) }
+    rows = changed.zip(before, after)
+    File.write(list, rows.map { |f, b, a| "#{f}\t#{RESULTS[b]}\t#{RESULTS[a]}\n" }.join) if list
+    rows.map { |_, b, a| "#{RESULTS[b]} → #{RESULTS[a]}" }.tally.sort.each { |k, n| puts "  #{k}: #{n} 本" }
+    rows.each { |f, b, a| puts "  一致しなくなった（#{RESULTS[a]}）: #{f}" if b == :same && %i[out unread].include?(a) }
+    bad = rows.filter_map { |f, b, a| f if a == :different && b != :different }
+    puts bad.map { "  食い違う: #{_1}" }
+    rewritten = system(RbConfig.ruby, File.join(__dir__, "source_rewrite_check.rb"), "-j", jobs.to_s, *changed)
+    exit 1 unless bad.empty? && rewritten
+    puts "changed-programs: ok"
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  case ARGV
+  in ["--digests", dir, jobs] then ChangedPrograms.print_digests(dir, Integer(jobs))
+  in ["--results", dir, jobs] then ChangedPrograms.print_results(dir, Integer(jobs))
+  else
+    opts = { ref: "origin/main", jobs: Etc.nprocessors, list: nil }
+    OptionParser.new do |o|
+      o.on("--base REF") { opts[:ref] = _1 }
+      o.on("-j N", Integer) { opts[:jobs] = _1 }
+      o.on("--list FILE") { opts[:list] = _1 }
+    end.parse!
+    ChangedPrograms.run(**opts)
+  end
+end

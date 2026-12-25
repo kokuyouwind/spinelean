@@ -17,7 +17,23 @@ check: $(LEAN_DEP)
 	scripts/spinel-cache.sh publish
 	@echo "make check: all ok"
 
-# いまのコミットで make check を全部流し、通ったら記録のコミットを足す。PR の local-ci がその記録を確かめる（docs/decisions/2026-12-23-local-ci.md）
+# PR で流す検査: いつも流すものと、origin/main との差分に当たるもの（harness/pr_checks.rb が選ぶ）。全部の検査は main で make check が
+# 1日2回流す（docs/decisions/2026-12-25-check-pr.md）
+.PHONY: check-pr
+check-pr: $(LEAN_DEP)
+	scripts/spinel-cache.sh unpack
+	@$(CRUBY) harness/pr_checks.rb
+	@names=$$($(CRUBY) harness/pr_checks.rb parallel) && $(MAKE) --no-print-directory -O -j$(CHECK_JOBS) LEAN_DEP= $$names
+	@names=$$($(CRUBY) harness/pr_checks.rb serial) && $(MAKE) --no-print-directory -j1 LEAN_DEP= $$names
+	scripts/spinel-cache.sh publish
+	@echo "make check-pr: all ok"
+
+# 読む側（harness/ast*.rb・source_rewrite*.rb）の変更で読み方が変わったプログラムだけを、CRuby・意味論と、書き換えの前後で比べる
+.PHONY: changed-programs
+changed-programs: $(LEAN_DEP)
+	$(CRUBY) harness/changed_programs.rb
+
+# いまのコミットで make check-pr を流し、通ったら記録のコミットを足す。PR の local-ci がその記録を確かめる（docs/decisions/2026-12-23-local-ci.md）
 .PHONY: local-ci
 local-ci:
 	@$(CRUBY) harness/local_ci.rb
@@ -88,6 +104,7 @@ check-diff: value-ops-check
 check-static: ast-threads-check
 check-static: layout-check
 check-static: local-ci-check
+check-static: pr-checks-check
 check-static: proofs
 check-static: reports-check
 check-static: ruby-lean
@@ -708,6 +725,11 @@ ast-threads-check:
 .PHONY: local-ci-check
 local-ci-check:
 	$(CRUBY) harness/local_ci_check.rb
+
+# PR で流す検査の選び方（harness/pr_checks.rb）の検査
+.PHONY: pr-checks-check
+pr-checks-check:
+	$(CRUBY) harness/pr_checks_check.rb
 
 .PHONY: reports-check
 reports-check:
