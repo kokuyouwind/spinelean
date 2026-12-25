@@ -8,5 +8,4 @@
 
 ### Fixes
 
-- `format` with a first argument that is not a String raises the same `TypeError` message as CRuby.
 - `o.f(a, b, *xs)` with a wrong number of arguments no longer claims an `ArgumentError` message that differs from CRuby 4.0.4, which counts the arguments twice there. The program is outside the semantics instead.

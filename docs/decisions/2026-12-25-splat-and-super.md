@@ -41,8 +41,8 @@ Spinel のテストのうち、まだ読めないものを理由ごとに数え�
 
 `make splat-check` の種を変えて見つけた。どちらも今回の変更より前からある。
 
-- `format(5, 1)` のように書式が文字列でないとき、書き換えが `%` と同じ関数を呼び、`Integer#%` の例外の文になっていた。書式が文字列でなければ
-  TypeError にする（`harness/source_rewrite_value_ops.rb`）
+- `format(5, 1)` のように書式が文字列でないとき、書き換えが `%` と同じ関数を呼び、`Integer#%` の例外の文になっていた。別の変更
+  （[2026-12-25-constant-blocks.md](2026-12-25-constant-blocks.md)）が先に直した
 - `o.f(a, b, *xs)` の引数の数が合わないと、CRuby 4.0.4 は「given」に多すぎる数を書くことがある。Spinel と意味論は正しい数を書く。
   トップレベルのメソッドと同じく、数が合わなければ意味論の対象外にする（`harness/ast.rb` と `harness/source_rewrite_splat.rb`）
 
