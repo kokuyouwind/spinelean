@@ -16,13 +16,13 @@ def «__sr_fill_rational» : MethodDef where
 def «__sr_fill_rational_operand» : MethodDef where
   name := "__sr_fill_rational_operand"
   params := ["x", "must"]
-  body := (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.var "x") (.ite (.isA (.var "x") "Float") (.send (.var "x") "to_r" []) (.ite (.isA (.var "x") "String") (.call "__sr_fill_rational_text" [(.var "x"), (.var "must")]) (.ite (.isA (.var "x") "Complex") (.seq (.ite (.andOp (.isA (.send (.var "x") "imaginary" []) "Integer") (.opCall .eq (.send (.var "x") "imaginary" []) (.int 0))) .nil (.send .nil "%oom:Rational() of a Complex whose imaginary part is not 0" [])) (.send (.var "x") "real" [])) (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.opCall .eq (.var "x") (.bool true))) (.opCall .eq (.var "x") (.bool false))) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.var "x") (.ite (.andOp (.notOp (.bool false)) (.bool false)) (.seq (.ite (.isA (.send (.var "x") "to_int" []) "Integer") .nil (.send .nil "%oom:Rational() of an object whose to_int does not return an Integer" [])) (.send (.var "x") "to_int" [])) (.var "x")))))))
+  body := (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.var "x") (.ite (.isA (.var "x") "Float") (.send (.var "x") "to_r" []) (.ite (.isA (.var "x") "String") (.call "__sr_fill_rational_text" [(.var "x"), (.var "must")]) (.ite (.isA (.var "x") "Complex") (.seq (.ite (.andOp (.isA (.send (.var "x") "imaginary" []) "Integer") (.opCall .eq (.send (.var "x") "imaginary" []) (.int 0))) .nil (.send .nil "%oom:Rational() of a Complex whose imaginary part is not 0" [])) (.ite (.isA (.send (.var "x") "real" []) "Float") (.send (.send (.var "x") "real" []) "to_r" []) (.send (.var "x") "real" []))) (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.var "x") (.ite (.andOp (.notOp (.bool false)) (.bool false)) (.seq (.ite (.isA (.send (.var "x") "to_int" []) "Integer") .nil (.send .nil "%oom:Rational() of an object whose to_int does not return an Integer" [])) (.send (.var "x") "to_int" [])) (.var "x")))))))
 
 /-- `def __sr_fill_unconverted(x, name, must)` -/
 def «__sr_fill_unconverted» : MethodDef where
   name := "__sr_fill_unconverted"
   params := ["x", "name", "must"]
-  body := (.seq (.ite (.var "must") (.raiseC "TypeError" (.interp [(.str "can't convert "), (.ite (.orOp (.orOp (.isA (.var "x") "NilClass") (.opCall .eq (.var "x") (.bool true))) (.opCall .eq (.var "x") (.bool false))) (.send (.var "x") "inspect" []) (.send .nil "%conv" [(.str "%class"), (.var "x")])), (.str " into "), (.var "name")])) .nil) .nil)
+  body := (.seq (.ite (.var "must") (.raiseC "TypeError" (.interp [(.str "can't convert "), (.ite (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.send (.var "x") "inspect" []) (.send .nil "%conv" [(.str "%class"), (.var "x")])), (.str " into "), (.var "name")])) .nil) .nil)
 
 /-- `def __sr_fill_rational_text(s, must)` -/
 def «__sr_fill_rational_text» : MethodDef where
@@ -98,9 +98,12 @@ def «__sr_fill_rational_operand» (call : Callee) : RubyM Value := do
             ) else (do
               dispatch call .nil "%oom:Rational() of a Complex whose imaginary part is not 0" []
             )
-          dispatch call (← var "x") "real" []
+          if (← isAM "Float" (← dispatch call (← var "x") "real" [])).truthy then
+            dispatch call (← dispatch call (← var "x") "real" []) "to_r" []
+          else
+            dispatch call (← var "x") "real" []
         else
-          if (← orM (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do binopM call .eq (← var "x") (.bool true))) (do binopM call .eq (← var "x") (.bool false))) (do isAM "Symbol" (← var "x"))) (do isAM "Array" (← var "x"))) (do isAM "Hash" (← var "x"))).truthy then
+          if (← orM (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Symbol" (← var "x"))) (do isAM "Array" (← var "x"))) (do isAM "Hash" (← var "x"))).truthy then
             var "x"
           else
             if (← andM (do notM (.bool false)) (do pure (.bool false))).truthy then
@@ -120,7 +123,7 @@ theorem «__sr_fill_rational_operand_eq» (call : Callee) : denote call ShareRat
 /-- `def __sr_fill_unconverted(x, name, must)` を翻訳した Lean のコード（引数はローカル変数 `x`, `name`, `must`）。 -/
 def «__sr_fill_unconverted» (call : Callee) : RubyM Value := do
   let _ ← if (← var "must").truthy then (do
-      raiseCM "TypeError" (← interp [← strLit "can't convert ", ← (if (← orM (do orM (do isAM "NilClass" (← var "x")) (do binopM call .eq (← var "x") (.bool true))) (do binopM call .eq (← var "x") (.bool false))).truthy then (do dispatch call (← var "x") "inspect" []) else (do dispatch call .nil "%conv" [← strLit "%class", ← var "x"])), ← strLit " into ", ← var "name"])
+      raiseCM "TypeError" (← interp [← strLit "can't convert ", ← (if (← orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))).truthy then (do dispatch call (← var "x") "inspect" []) else (do dispatch call .nil "%conv" [← strLit "%class", ← var "x"])), ← strLit " into ", ← var "name"])
     ) else (do
       pure .nil
     )
