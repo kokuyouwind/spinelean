@@ -21,12 +21,23 @@ module SourceRewrite
     FORWARD = %i[[] slice partition index].freeze
     BACKWARD = %i[rpartition].freeze
     BYTES = { byteindex: "match", byterindex: "rindex" }.freeze
-    NAMES = { :[] => "index", :start_with? => "start", :=== => "eqq" }.freeze
+    NAMES = { :[] => "index", :start_with? => "start", :slice! => "cut", :[]= => "set", :=== => "eqq", :sub! => "sub_bang", :gsub! => "gsub_bang" }.freeze
     WRITERS = %i[[] []= slice slice! partition rpartition byteindex byterindex index rindex start_with? === match split sub gsub sub! gsub! scan =~].freeze
+    # ブロックを呼ぶ前に `$~` を書くもの
+    BLOCK_SETTERS = %i[sub gsub sub! gsub! scan].freeze
     # `$~` に nil を入れる式
     NONE = '"".match(/(?!)/)'
 
+    BOUNDARY = 'n = 0; k = 0; x.each_char { |c| n < i && (n += c.bytesize; k += 1) }; n == i ? k : raise(IndexError, "offset #{i} does not land on character boundary");'
+
     MARK = ":#{LM}definitions"
+
+    # ブロックのない `s.sub("a", "b")`・`s.scan(x)` で、パターンが正規表現のリテラルでないもの
+    def self.string_pattern?(n)
+      as = n.arguments&.arguments || []
+      n.block.nil? && !n.safe_navigation? && !as.empty? && !RegexpValues.regexp?(as[0]) && (n.name == :scan ? as.size == 1 : %i[sub gsub sub! gsub!].include?(n.name) && as.size == 2) &&
+        as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+    end
 
     def run
       out = super
@@ -38,7 +49,7 @@ module SourceRewrite
     def plan
       return unless code.match?(/\$[~&`'+1-9]|\$LAST_MATCH_INFO/n)
       # `\K` は当たった位置を後ろにずらすので、先頭で当たったかを `begin(0)` で決められない
-      return if code.include?('\K')
+      @keeps = code.include?('\K')
 
       @scopes = [@root, *@nodes.grep(Prism::DefNode)].filter_map do |s|
         inside = inside(s)
@@ -121,35 +132,73 @@ module SourceRewrite
 
         @edits[n] = -> { held(n, as) { |r, (v)| eqq(n.receiver, r, v) } }
       when *FORWARD
+        return if read?(n.receiver) # `$~[k]`
+
         # 位置の引数がある index は、始める場所が違う。正規表現のリテラルなら harness/ast.rb が読む
         return if !maybe_regexp?(as[0]) || as.size > (%i[[] slice].include?(n.name) ? 2 : 1) || (n.name == :index && regexp?(as[0]))
 
         @edits[n] = -> { held(n, as) { |r, vs| "#{sets(as[0], r, vs[0])}#{r}.match(#{vs[0]}); #{ask(n.name, r, vs)}" } }
       when *BACKWARD
-        return if !regexp?(as[0]) || as.size > 1
+        return if !maybe_regexp?(as[0]) || as.size > 1
 
-        @edits[n] = -> { held(n, as) { |r, vs| "#{r}.rindex(#{vs[0]}); #{ask(n.name, r, vs)}" } }
+        @edits[n] = -> { held(n, as) { |r, vs| "#{sets(as[0], r, vs[0])}#{last_search(r, vs[0], as[0])}; #{ask(n.name, r, vs)}" } }
       when *BYTES.keys
         # 意味論の byteindex は、正規表現を受け取らない
-        return if !regexp?(as[0]) || as.size > 1
+        return if !regexp?(as[0]) || as.size > 2
+        return byte_offset(n, as) if as.size == 2
 
         @edits[n] = -> { held(n, as) { |r, vs| "#{r}.#{BYTES[n.name]}(#{vs[0]}); $~ && $~.pre_match.bytesize" } }
       when :start_with?
         return start_with_any(n, as) if as.size > 1
         return unless maybe_regexp?(as[0])
 
-        # いちばん前に当たるところを探すので、先頭で当たるなら、それが見つかる
-        @edits[n] = -> { held(n, as) { |r, vs| "#{sets(as[0], r, vs[0])}#{r}.match(#{vs[0]}) && $~.begin(0) > 0 && #{NONE}; #{ask(n.name, r, vs)}" } }
+        @edits[n] = -> { held(n, as) { |r, vs| "#{sets(as[0], r, vs[0])}#{match_at_start(r, vs[0])}; #{ask(n.name, r, vs)}" } }
       when :slice!
-        return if !regexp?(as[0]) || as.size > 1
+        return if !maybe_regexp?(as[0]) || as.size > 2 || (as[1] && !as[1].is_a?(Prism::IntegerNode))
 
-        r, set = read_only?(n.receiver) ? [text(n.receiver), nil] : (t = temp) && [t, -> { "#{t} = (#{text(n.receiver)}); " }]
-        @edits[n] = -> { "(#{set&.call}#{r} << \"\"; #{r}.match(#{text(as[0])}) ? (#{r}[$~.begin(0), $~[0].size] = \"\"; $~[0]) : nil)" }
+        @edits[n] = -> { held(n, as) { |r, vs| regexp?(as[0]) ? sliced(r, vs, as[1]) : "#{ask_regexp(vs[0])} ? (#{sliced(r, vs, as[1])}) : #{ask(n.name, r, vs)}" } }
+      when :[]=
+        return if !regexp?(as[0]) || as.size != 2
+
+        @edits[n] = -> { held(n, as) { |r, vs| "#{r}.match(#{vs[0]}); #{ask(n.name, r, vs)}" } }
+      when :sub, :gsub, :sub!, :gsub!, :scan
+        # 文字列のパターンが残す `$~` は、意味論にない。後で読まないときだけ
+        return if !self.class.string_pattern?(n) || !unread_after?(n, scope, reads)
+
+        @edits[n] = -> { held(n, as) { |r, vs| ask(n.name, r, vs) } }
       when :split
         # CRuby の split は `$~` を変え、Spinel は変えない。後で読まないときだけ
         @edits[n] = -> { held(n, as) { |r, vs| ask(n.name, r, vs) } } if maybe_regexp?(as[0]) && unread_after?(n, scope, reads)
       end
     end
+
+    # 後ろから探して `$~` を決める。harness/ast.rb は、`rindex` に正規表現のリテラルを渡すものだけを読む
+    def last_search(r, v, node) = regexp?(node) ? "#{r}.rindex(#{v})" : "#{r}.rindex(/\#{#{v}.to_s}/)"
+
+    # `s.byteindex(re, i)`。位置を文字の数に直す。文字の途中なら IndexError、範囲の外なら nil
+    def byte_offset(n, as)
+      last = n.name == :byterindex
+      @asked[last ? :last_offset : :offset] = true
+      @edits[n] = lambda do
+        held(n, as) do |r, vs|
+          i = temp
+          "#{i} = #{LM}#{"last_" if last}offset(#{r}, #{vs[1]}); #{i} ? #{r}.#{last ? "rindex" : "match"}(#{vs[0]}, #{i}) : !#{NONE}.nil?; $~ && $~.pre_match.bytesize"
+        end
+      end
+    end
+
+    # `s.slice!(re)`・`s.slice!(re, 2)`。当たらなかった組は CRuby が ""、Spinel が nil
+    def sliced(r, vs, group)
+      return "#{r} << \"\"; #{r}.match(#{vs[0]}) ? (#{r}[$~.begin(0), $~[0].size] = \"\"; $~[0]) : nil" unless group
+
+      k = temp
+      from, ok = group.value.negative? ? ["$~.size - #{-group.value}", "#{k} > 0"] : [vs[1], "#{k} < $~.size"]
+      "#{r} << \"\"; #{r}.match(#{vs[0]}) && (#{k} = #{from}; #{ok} ? ($~[#{k}].nil? && __sr_out_of_model(\"String#slice! of a group that did not match\"); " \
+        "#{r}[$~.begin(#{k}), $~[#{k}].size] = \"\"; $~[#{k}]) : nil)"
+    end
+
+    # 先頭で当たるものだけを `$~` に残す。いちばん前に当たるところを探すので、先頭で当たるなら、それが見つかる
+    def match_at_start(r, v) = @keeps ? "#{r}.match(/\\A\#{#{v}.to_s}/)" : "#{r}.match(#{v}) && $~.begin(0) > 0 && #{NONE}"
 
     # `s.start_with?(/a/, "b")`。前から順に、当たるまで試す
     def start_with_any(n, as)
@@ -158,7 +207,7 @@ module SourceRewrite
       @asked[:text] = true
       @edits[n] = lambda do
         held(n, as) do |r, vs|
-          tests = as.zip(vs).map { |a, v| regexp?(a) ? "(#{r}.match(#{v}) && $~.begin(0) > 0 && #{NONE}; !$~.nil?)" : "#{r}.start_with?(#{v})" }
+          tests = as.zip(vs).map { |a, v| regexp?(a) ? "!(#{match_at_start(r, v)}; $~).nil?" : "#{r}.start_with?(#{v})" }
           "#{LM}text(#{r}) ? (#{tests.join(" || ")}) : #{ask(:start_with?, r, vs)}"
         end
       end
@@ -210,12 +259,16 @@ module SourceRewrite
         case k
         when :text then "def #{LM}text(x); x.is_a?(String) || x.is_a?(Symbol); end;"
         when :regexp then "def #{LM}regexp(x); Regexp === x; end;"
+        when :offset
+          "def #{LM}offset(x, i); i += x.bytesize if i < 0; return nil if i < 0 || i > x.bytesize; #{BOUNDARY} end;"
+        when :last_offset
+          "def #{LM}last_offset(x, i); i += x.bytesize if i < 0; return nil if i < 0; i = x.bytesize if i > x.bytesize; #{BOUNDARY} end;"
         when :sets then "def #{LM}sets(x, a); Regexp === a && (x.is_a?(String) || x.is_a?(Symbol)); end;"
         else
           name, size = k
           vs = (1..size).map { |i| "a#{i unless size == 1}" }
           # 意味論は、Symbol の start_with? に正規表現を渡せない
-          body = { :[] => "x[#{vs.join(", ")}]", :=== => "x === a", :start_with? => "(x.is_a?(Symbol) ? x.to_s : x).start_with?(#{vs.join(", ")})" }[name] || "x.#{name}(#{vs.join(", ")})"
+          body = { :[] => "x[#{vs.join(", ")}]", :[]= => "x[a1] = a2", :=== => "x === a", :start_with? => "(x.is_a?(Symbol) ? x.to_s : x).start_with?(#{vs.join(", ")})" }[name] || "x.#{name}(#{vs.join(", ")})"
           "def #{helper(name, size)}(#{["x", *vs].join(", ")}); #{body}; end;"
         end
       end.join(" ")
@@ -294,6 +347,7 @@ module SourceRewrite
 
     # n が書いた `$~` を、読まないうちに必ずほかのものが書くか、だれも読まないか
     def unread_after?(n, scope, reads)
+      reads = reads.reject { |r| set_by_block_call?(r, n, scope) }
       at = n.location.end_offset
       up = n
       until up.nil? || up.equal?(scope)
@@ -314,6 +368,17 @@ module SourceRewrite
         end
       end
       true
+    end
+
+    # `s.gsub(re) { $1 }` のブロックの中の読み取り r。ブロックに入るたびに `$~` が決まるので、ブロックの外の n が書いた値は見えない
+    def set_by_block_call?(r, n, scope)
+      until r.nil? || r.equal?(scope)
+        up = @parent[r]
+        return true if r.is_a?(Prism::BlockNode) && up.is_a?(Prism::CallNode) && BLOCK_SETTERS.include?(up.name) && up.receiver && up.arguments && !within_node?(n, r)
+
+        r = up
+      end
+      false
     end
 
     # 文 s を動かすと必ず通る `=~`・`match` か、`$~` を書く形にするもの

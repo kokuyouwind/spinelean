@@ -423,6 +423,8 @@ chapters:
     notes:
     - en: Splats `[*a]`, `**h`, and omitted values `{x:}` are not read.
       ja: "`[*a]`・`**h`・値を省いた `{x:}` は読みません。"
+    - en: "A range whose ends are neither numbers nor plain strings (objects with `<=>`, symbols, `Time`, mutable strings, `nil..nil`) is rewritten before reading to an object of a class that defines the methods of `Range` in Ruby."
+      ja: "端が数でもただの文字列でもない Range（`<=>` を持つオブジェクト・Symbol・`Time`・中身を書き換えうる文字列・`nil..nil`）は、読む前に、`Range` のメソッドを Ruby で定義したクラスのオブジェクトに書き換えます。"
     prism: [ArrayNode, HashNode, AssocNode, KeywordHashNode, ImplicitNode, RangeNode]
     ast: [arr, hash, range]
   - id: variables
@@ -681,6 +683,8 @@ chapters:
     notes:
     - en: "Keywords given to a block or a Proc are passed as one Hash after the positional arguments. Optional and keyword parameters of a Proc are read only when the source shows every place that calls it. `_1`, `it`, and `yield` inside a Proc or in a method that takes `&blk` are rewritten before reading."
       ja: "ブロックや Proc に渡すキーワードは、位置の引数の後ろの1つの Hash にして渡します。Proc の既定値つきの引数とキーワード引数は、その Proc を呼ぶ所が文面から全部わかるときだけ読みます。`_1`・`it` と、Proc の中や `&blk` をとるメソッドの中の `yield` は、読む前に書き換えます。"
+    - en: "`&x` whose value may be a Symbol, a Method or a Hash is rewritten before reading to a Proc. The names a Symbol may hold are the ones written in the source; any other name stops as outside the semantics."
+      ja: "Symbol・Method・Hash かもしれない値を渡す `&x` は、読む前に Proc に書き換えます。Symbol の名前の候補はファイルに書いてあるもので、ほかの名前は意味論の対象外で止まります。"
     prism: [BlockNode, BlockParametersNode, ImplicitRestNode, BlockArgumentNode, LambdaNode, YieldNode, ForNode]
     ast: [sendBlock, callBlock, yield, blockGiven, procLit, callProc, sendProc]
   - id: conditionals

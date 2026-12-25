@@ -31,14 +31,14 @@ module SpinelAst
     "slice_when" => [0..0, { "Array" => 2 }], "chunk_while" => [0..0, { "Array" => 2 }], "bsearch" => [0..0, { "Array" => 1 }], "minmax" => [0..0, { "Array" => 2, "Range" => 2 }],
     "max" => [0..1, { "Array" => 2, "Range" => 2 }], "min" => [0..1, { "Array" => 2, "Range" => 2 }], "sort!" => [0..0, { "Array" => 2 }], "transform_keys!" => [0..0, { "Hash" => 1 }], "transform_values!" => [0..0, { "Hash" => 1 }], "gsub" => [1..1, { "String" => 1 }], "sub" => [1..1, { "String" => 1 }],
     "gsub!" => [1..1, { "String" => 1 }], "sub!" => [1..1, { "String" => 1 }], "bytes" => [0..0, { "String" => 1 }], "chars" => [0..0, { "String" => 1 }],
-    "each_codepoint" => [0..0, { "String" => 1 }], "match" => [1..1, { "String" => 1 }], "split" => [0..2, { "String" => 1 }], "lines" => [0..1, { "String" => 1 }]
+    "each_codepoint" => [0..0, { "String" => 1 }], "grapheme_clusters" => [0..0, { "String" => 1 }], "match" => [1..1, { "String" => 1 }], "split" => [0..2, { "String" => 1 }], "lines" => [0..1, { "String" => 1 }]
   }.freeze
   # Array のメソッドで、ブロックが引数の多い lambda なら、渡す配列を分解するもの: [分解しない arity, 配列の大きさ]
   PASS_SPREAD = { "to_h" => ->(_) { [[1, -1], 2] }, "zip" => ->(n) { [[1, 0, *(-9..-1)], n + 1] } }.freeze
   # 渡したブロックを使わないもの
   PASS_UNUSED = {
     "Array" => %w[first size length include? insert push append pack take drop slice flatten compact entries to_a union values_at join reverse rotate concat dig at transpose],
-    "Hash" => %w[first size length key? has_key? include? member? slice except store keys values to_a values_at dig take drop],
+    "Hash" => %w[first entries size length key? has_key? include? member? slice except store keys values to_a values_at dig take drop],
     "String" => %w[size length include? match? upcase downcase reverse delete],
     "Range" => %w[include? size],
   }.freeze
@@ -145,9 +145,9 @@ module SpinelAst
     @trailing_comma
   end
 
-  # このファイルの each が、どれもブロックに値を1つだけ渡すか
+  # このファイルの each が、どれもブロックに値を1つだけ渡すか、渡さないか
   def one_value_each?
-    @one_value_each = (user_defs("each")&.values || [nil]).all? { |d| d && (d.parameters&.block ? one_value_block?(d) : yield_size(d) == 1) } if @one_value_each.nil?
+    @one_value_each = (user_defs("each")&.values || [nil]).all? { |d| d && (d.parameters&.block ? one_value_block?(d) : [0, 1].include?(yield_size(d))) } if @one_value_each.nil?
     @one_value_each
   end
 
@@ -169,7 +169,9 @@ module SpinelAst
 
   # 受け手のクラスごとに、渡す値の数が違うか、ブロックを使わない組み込みのメソッド
   def pass_by_class(name, recv, args, pe)
-    return nil if @class_methods.include?(name) && PASS_SELF.include?(name)
+    own = PASS_SELF.include?(name) && @class_methods.include?(name) ? user_defs(name) : {}
+    return nil if own.nil?
+
     return nil if OPEN_CLASSES.keys.any? { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
 
     @pass_id = (@pass_id || 0) + 1
@@ -187,7 +189,7 @@ module SpinelAst
         if (sym = symbol_calls(k, false))
           out = { t: "if", cond: is_a[k, "Symbol"], then: done[sym[r]], else: out }
         end
-        out
+        own.keys.reduce(out) { |acc, c| { t: "if", cond: is_a[r, c], then: rest, else: acc } }
       else
         plain = ->(extra) { { t: "send#{extra}", recv: r, name:, args: xs } }
         ns = PASS_BY_CLASS[name]&.then { |sizes, by| sizes.cover?(args.size) ? by : {} } || {}

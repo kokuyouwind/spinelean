@@ -351,16 +351,24 @@ module SpinelAst
   def read_first(source, path)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
-    rewritten = classed = nil
+    rewritten = plain = classed = nil
     first = nil
+    # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
+    ways = %i[fill none all plain unchecked structs]
+    ways << :core_time if source.b.match?(/\bTime\b/n)
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
-      # そのときは、足さずに読む
-      %i[fill none all unchecked structs].each do |how|
-        rewrite = %i[all unchecked structs].include?(how)
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) },
-                 structs: -> { classed ||= SourceRewrite.structs(source) } }[how].call
-        next if how != :none && text == source || how == :unchecked && text == rewritten
+      # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
+      # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
+      ways.each do |how|
+        rewrite = %i[all plain unchecked structs core_time].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
+                 unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
+                 structs: -> { classed ||= SourceRewrite.structs(source) },
+                 core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass]) } }[how].call
+        next if how != :none && text == source || %i[plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        # 代わりのクラスの `def ==` は、own_eq のときに読む
+        next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
 
         @read_own_eq = own_eq
         @rewritten = how != :none
@@ -369,13 +377,14 @@ module SpinelAst
         # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
         # 呼ぶ側が知らせる
         reserved = !rewrite && reserved_member?(out)
-        # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）
-        time = !rewrite && @uses_time && SourceRewrite::TimePass.better?(source)
+        # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）。
+        # 端が数でない Range も同じ（docs/decisions/2026-12-25-range-values.md）
+        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source))
         return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[unchecked structs].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[plain unchecked structs core_time].include?(how)
       end
       break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -384,7 +393,9 @@ module SpinelAst
     @rewritten = @read_own_eq = false
   end
 
-  def reserved_member?(prog) = prog.any? { |c| c[:t] == "class" && c[:members].any? { RESERVED_MEMBERS.include?(_1[:name]) } }
+  BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
+
+  def reserved_member?(prog, names = RESERVED_MEMBERS) = prog.any? { |c| c[:t] == "class" && c[:members].any? { names.include?(_1[:name]) } }
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
   def top_lines(source, path = "(source)")
@@ -394,8 +405,9 @@ module SpinelAst
 
   # docs/decisions/2026-12-23-argv-args.md・2026-12-23-stdin-env.md: `program` が読んだ AST の、外の入力を持つ定数の最初の値
   # （空の配列か Hash。gvar_init が最初の文に置く）を、input（ProgramInput）のものにした AST。入力を使わないプログラムはそのまま返す。
-  # 3つの定数への代入は読まないので、AST にあるのは gvar_init のものだけ。
-  #   ARGV: 引数の配列、STDIN: 標準入力の行の配列（改行を含む）、ENV: 環境変数の Hash
+  # この定数への代入は読まないので、AST にあるのは gvar_init のものだけ。
+  #   ARGV: 引数の配列、STDIN: 標準入力の行の配列（改行を含む）、ENV: 環境変数の Hash、$%zone: 環境の時差の秒数、$%random: 乱数を作る整数の配列、
+  #   $%clock: 時計を読むたびに取り出すナノ秒の配列
   # 引数と環境変数の値は凍結しているので、凍結を調べるプログラムでは、文字列リテラルの `.freeze`（freeze_call）と同じ式で作る
   # （docs/decisions/2026-12-23-argv-frozen.md）
   def with_input(prog, input)
@@ -407,12 +419,24 @@ module SpinelAst
     values = {
       "ARGV" => { t: "array", elems: input.args.map(&fixed) },
       "STDIN" => { t: "array", elems: utf8(input.stdin).lines.map(&str) },
-      "ENV" => { t: "hash", elems: [{ t: "nil" }] + input.full_env.flat_map { |k, v| [str[k], fixed[v]] } }
+      "ENV" => { t: "hash", elems: [{ t: "nil" }] + input.full_env.flat_map { |k, v| [str[k], fixed[v]] } },
+      "$%zone" => { t: "int", v: input.zone.to_i.to_s },
+      "$%random" => { t: "array", elems: (input.random || ProgramInput::DRAWS).map { |x| { t: "int", v: x.to_s } } },
+      "$%clock" => { t: "array", elems: (input.clock || ProgramInput::CLOCK).map { |x| { t: "int", v: x.to_s } } }
     }
     prog.dup.tap { _1[i] = prog[i].merge(e: set_input(prog[i][:e], values)) }
   end
 
-  # ARGV・標準入力・ENV のうち、読んだ AST が使うもの
+  # 乱数か時計を使うのに列を渡していないとき、別の列を渡した AST（出力が同じかを調べる）。ほかは nil
+  def other_draws(prog, input)
+    used = inputs_used(prog)
+    more = {}
+    more[:random] = ProgramInput::OTHER_DRAWS if input.random.nil? && used.include?("$%random")
+    more[:clock] = ProgramInput::OTHER_CLOCK if input.clock.nil? && used.include?("$%clock")
+    with_input(prog, input.with(**more)) unless more.empty?
+  end
+
+  # ARGV・標準入力・ENV・環境の時差・乱数の列・時刻の列のうち、読んだ AST が使うもの
   def inputs_used(prog)
     e = prog.find { _1[:t] == "expr" }&.fetch(:e)
     names = []
@@ -423,7 +447,7 @@ module SpinelAst
     end
     names
   end
-  INPUT_CONSTS = %w[ARGV STDIN ENV].freeze
+  INPUT_CONSTS = %w[ARGV STDIN ENV $%zone $%random $%clock].freeze
 
   def utf8(s)
     v = s.encode(Encoding::UTF_8)
@@ -453,16 +477,32 @@ module SpinelAst
   # （docs/decisions/2026-12-24-proc-parameters.md）
   # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
   # 元のまま読む
+  # `&` で渡す値の読み替えがあって読めなければ、読み替えずに試す。代わりの Range や Time が、ほかの書き換えとぶつかって読めないときは、
+  # 組み込みのクラスのままで読む
   def handed_program(source, path, send_only: false)
-    rewritten = SourceRewrite.apply(source)
-    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK].none? { rewritten.include?(_1) })
+    sets = [SourceRewrite::PASSES, SourceRewrite::PASSES - BLOCK_PASSES]
+    sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
+    sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
+    texts = sets.lazy.map { SourceRewrite.apply(source, _1) }
+    texts.uniq.each { |text| (out = handed_text(text, source, path, send_only)) and return out }
+    nil
+  end
+
+  def handed_text(rewritten, source, path, send_only)
+    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].none? { rewritten.include?(_1) } && !SourceRewrite::StringFormPass.changes?(source))
 
     @rewritten = true
-    [rewritten, read_program(rewritten, path)]
+    out = read_program(rewritten, path)
+    # 書き換えても、意味論が受け付けない名前（Eval.lean の reservedMethodNames）が残ったものは、読めないのと同じ
+    reserved_member?(out, RESERVED_MEMBERS - %w[hash eql? inspect]) ? nil : [rewritten, out]
   rescue Unsupported
-    nil
+    return nil if @read_own_eq || !rewritten.include?(SourceRewrite::RangeValuePass::NAME)
+
+    # 代わりのクラスの `def ==` を、メソッドの呼び出しとして読む
+    @read_own_eq = true
+    retry
   ensure
-    @rewritten = false
+    @rewritten = @read_own_eq = false
   end
 
   # spinelean で読めないところを全部集める。トップレベルの文・クラスのメンバー・文の並びの文ごとに読み、
@@ -707,6 +747,12 @@ module SpinelAst
     @uses_argv = find_nodes(root) { argv?(_1) }.any?
     # 標準入力の行と ENV。書き換え（harness/source_rewrite_input.rb）が作った名前から読む（docs/decisions/2026-12-23-stdin-env.md）
     @uses_stdin, @uses_env = %i[__sr_stdin __sr_env].map { |x| @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == x }.any? }
+    # 環境の時差（harness/source_rewrite_time.rb。docs/decisions/2026-12-25-time-zone-input.md）
+    @uses_zone = @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_zone }.any?
+    # 乱数を作る整数の列（harness/source_rewrite_random_draws.rb。docs/decisions/2026-12-25-random-input.md）
+    @uses_random = @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_random }.any?
+    # 時計を読むたびに取り出すナノ秒の列（harness/source_rewrite_time.rb・source_rewrite_clock.rb。docs/decisions/2026-12-25-current-time-input.md）
+    @uses_clock = @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_clock }.any?
     { "ARGV" => @uses_argv, "STDIN" => @uses_stdin, "ENV" => @uses_env }.each { |x, used| [@const_names, @top_const_names].each { _1 << x } if used }
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
@@ -956,7 +1002,7 @@ module SpinelAst
     return false if node.nil?
     return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
     return true if node.is_a?(Prism::NumberedReferenceReadNode) || node.is_a?(Prism::BackReferenceReadNode)
-    return true if node.is_a?(Prism::GlobalVariableReadNode) && node.name == :$~
+    return true if (node.is_a?(Prism::GlobalVariableReadNode) || node.is_a?(Prism::GlobalVariableWriteNode)) && node.name == :$~
 
     node.compact_child_nodes.any? { re_reads?(_1) }
   end
@@ -985,7 +1031,7 @@ module SpinelAst
     { t: "var", name: "$~" }
   end
 
-  # 引数が Regexp のときだけ `$~` を書くもの。1つ目の引数（start_with? はどの引数も）が Regexp ではないリテラルなら読む（docs/decisions/2026-12-24-last-match.md）
+  # 引数が Regexp のときだけ `$~` を書くもの。1つ目の引数（start_with? はどの引数も）が Regexp になりえなければ読む（docs/decisions/2026-12-24-last-match.md）
   RE_SETTERS_BY_ARG = %w[split index rindex slice slice! partition rpartition start_with? byteindex byterindex].freeze
 
   # `$~` を読むスコープでは、`$~` を書くほかの組み込みのメソッドの名前の呼び出しを読まない
@@ -993,7 +1039,7 @@ module SpinelAst
     return unless @re_scope && node.receiver
     args = node.arguments&.arguments || []
     return re_index_check(node, args) if %i[[] []=].include?(node.name)
-    return if RE_SETTERS_BY_ARG.include?(node.name.to_s) && (node.name == :start_with? ? args : args.first(1)).all? { |a| RegexpValues::LITERALS.any? { a.is_a?(_1) } }
+    return if RE_SETTERS_BY_ARG.include?(node.name.to_s) && (node.name == :start_with? ? args : args.first(1)).none? { |a| @re_values.maybe?(a) }
     return if node.name == :=== && !@re_values.maybe?(node.receiver)
     # ブロックのない grep は `$~` を書かない
     return if %i[grep grep_v].include?(node.name) && node.block.nil?
@@ -1004,6 +1050,7 @@ module SpinelAst
 
   # `s[re]`・`s[re] = v`・`s[re] += v` は `$~` を書く。添字が Regexp かもしれなければ読まない（書き換えは source_rewrite_last_match.rb）
   def re_index_check(node, args)
+    return if node.receiver.is_a?(Prism::GlobalVariableReadNode) && node.receiver.name == :$~ # `$~[k]`
     return unless @re_scope && args.any? && @re_values.maybe?(args.first.is_a?(Prism::SplatNode) ? args.first.expression : args.first)
 
     raise Unsupported, "an index that may be a Regexp in a method that reads $~ or $1 (it also sets $~) (#{loc(node)})"
@@ -1024,7 +1071,7 @@ module SpinelAst
     args = node.arguments&.arguments || []
     @re_scope && node.receiver && !node.block && !node.safe_navigation? &&
       RE_LAST_ARITY.fetch(node.name.to_s, []).include?(args.size) &&
-      (!RE_LAST_LITERAL_ONLY.include?(node.name.to_s) || args.first.is_a?(Prism::RegularExpressionNode))
+      (!RE_LAST_LITERAL_ONLY.include?(node.name.to_s) || RegexpValues.regexp?(args.first))
   end
 
   def re_last_call(node)
@@ -1037,6 +1084,8 @@ module SpinelAst
     # 書き換えできる String にしてしまう
     vars = call_args(node).each_with_index.filter_map { |a, k| ["%ra#{i}_#{k}", a] unless re_pure_arg?(a) }
     args = call_args(node).each_with_index.map { |a, k| re_pure_arg?(a) ? a : { t: "var", name: "%ra#{i}_#{k}" } }
+    # 文字列のパターンは、`$~` を後で読まなければ書き換える（harness/source_rewrite_last_match.rb）
+    @proc_passed ||= :send if SourceRewrite::LastMatchPass.string_pattern?(node)
     md_name = { "sub" => "%sub_md", "sub!" => "%sub_md", "gsub" => "%gsub_md", "gsub!" => "%gsub_md", "scan" => "%scan_md",
                 "index" => "%index_md", "rindex" => "%rindex_md" }[name]
     r = expr(node.receiver)
@@ -1170,6 +1219,9 @@ module SpinelAst
     init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
     init << { t: "const_set", name: "STDIN", value: { t: "array", elems: [] } } if @uses_stdin
     init << { t: "const_set", name: "ENV", value: { t: "hash", elems: [{ t: "nil" }] } } if @uses_env
+    init << { t: "const_set", name: "$%zone", value: { t: "int", v: "0" } } if @uses_zone
+    init << { t: "const_set", name: "$%random", value: { t: "array", elems: [] } } if @uses_random
+    init << { t: "const_set", name: "$%clock", value: { t: "array", elems: [] } } if @uses_clock
     # docs/decisions/2026-12-18-catch-throw-method.md: いま動いている catch のタグの配列
     init << { t: "const_set", name: "$%catch", value: { t: "array", elems: [] } } if @uses_catch
     return out if init.empty?
@@ -1357,7 +1409,10 @@ module SpinelAst
         analyze(node.block, scopes)
       end
     when Prism::BlockNode
-      node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, false]]) }
+      # `super { ... }` のブロック（ほかの呼び出しのブロックは上で読む）。`&blk` を受け取る名前なら super_call が Proc にする
+      in_def = scopes[0][0]
+      is_proc = in_def.is_a?(Prism::DefNode) && @blk_methods.include?(in_def.name.to_s)
+      node.compact_child_nodes.each { |c| analyze(c, scopes + [[node, is_proc]]) }
     when Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode,
          Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableOrWriteNode
       owner = scopes.size - 1 - node.depth
@@ -3019,7 +3074,11 @@ module SpinelAst
       m = { "$&" => "to_s", "$`" => "pre_match", "$'" => "post_match" }[node.name.to_s]
       raise Unsupported, "back reference #{node.name} (#{loc(node)})" unless m
       { t: "if", cond: { t: "var", name: "$~" }, then: { t: "send", recv: { t: "var", name: "$~" }, name: m, args: [] }, else: { t: "nil" } }
-    when Prism::GlobalVariableWriteNode then gvar_write(node, expr(node.value))
+    when Prism::GlobalVariableWriteNode
+      # `$~ = v`。v が nil か MatchData であることは、source_rewrite_regexp.rb が置く式が確かめる
+      next_match = node.name == :$~
+      last_match_read(node) if next_match
+      next_match ? { t: "assign", name: "$~", value: expr(node.value) } : gvar_write(node, expr(node.value))
     when Prism::GlobalVariableOperatorWriteNode
       gvar_write(node, op_apply(op_assign_name(node), gvar_read(node), expr(node.value)))
     when Prism::GlobalVariableOrWriteNode then { t: "or", lhs: gvar_read(node), rhs: gvar_write(node, expr(node.value)) }
@@ -4257,7 +4316,7 @@ module SpinelAst
   end
 
   def call(node)
-    return { t: "const", name: node.name == :__sr_env ? "ENV" : "STDIN" } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env].include?(node.name)
+    return { t: "const", name: { __sr_env: "ENV", __sr_stdin: "STDIN", __sr_zone: "$%zone", __sr_random: "$%random", __sr_clock: "$%clock" }[node.name] } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env __sr_zone __sr_random __sr_clock].include?(node.name)
 
     return error_body(node) if error_body?(node)
 
@@ -4291,6 +4350,8 @@ module SpinelAst
     end
     # 数でない値の sum など（harness/source_rewrite_value_ops.rb）と、キーを同一性で比べる Hash（harness/source_rewrite_identity_hash.rb）
     @proc_passed ||= :send if SourceRewrite::ValueOpPass.wanted?(node) || node.name == :compare_by_identity
+    # `s.split(nil)`・`s.each_byte.sum` など（harness/source_rewrite_strings.rb）
+    @proc_passed ||= :send if SourceRewrite::StringFormPass.kind(node)
     return block_call(node) if node.block
     # 名前を渡す `inject(:+)`・`inject(op)` は、書き換え（harness/source_rewrite_inject.rb と CallPass）がブロックつきの形にする
     if %i[inject reduce].include?(node.name) && node.receiver && !node.block

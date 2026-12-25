@@ -1,11 +1,12 @@
 # frozen_string_literal: true
 
 require "etc"
+require "etc"
 require_relative "runners"
 Encoding.default_external = Encoding::UTF_8
 
 # ランダムに作ったプログラムを CRuby と意味論（CRuby モード）で動かし、最後まで動いたものは Spinel とも、出力を比べる
-# （last_match_check.rb と stream_check.rb が使う）。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
+# （last_match_check.rb と stream_check.rb が使う）。プログラムに `# input:` の行があれば、その入力を渡す。環境変数 SHOW に other などを入れると、その分類のものの出力を見せる
 module RandomCompare
   def self.compare(name, seed, sources)
     build = File.join(ROOT, "build", name.tr("-", "_"))
@@ -21,18 +22,21 @@ module RandomCompare
           path = File.join(build, "#{seed}_#{i}.rb")
           File.write(path, s)
           begin
-            json = JSON.generate(SpinelAst.program(s, path), max_nesting: 0)
+            input = ProgramInput.lines(path).first
+            prog = SpinelAst.program(s, path)
           rescue SpinelAst::Unsupported => e
             next [i, :unread, e.message]
           end
-          want = run_cruby(path, timeout: 30)
-          got = run_lean(json, "cruby", timeout: 60)
+          # 乱数か時計を使うなら、CRuby が取り出した値を意味論に渡す
+          drawn = SpinelAst.inputs_used(prog).intersect?(%w[$%random $%clock])
+          want, input = drawn ? run_cruby_recorded(path, input:, timeout: 30) : [run_cruby(path, input:, timeout: 30), input]
+          got = run_lean_input(prog, input, "cruby", timeout: 60)
           cut = got.exc == "LeanOutOfModel"
           bad = cut ? !want.stdout.start_with?(got.stdout) : want.to_h != got.to_h
           next [i, :bad, "CRuby: #{want.show}\n意味論: #{got.show}"] if bad
           next [i, :cut, got.show] if cut
 
-          native = run_spinel(path, build)
+          native = run_spinel(path, build, input:)
           # Spinel が読めないもの・Spinel のバグは、CRuby との一致だけを見る
           [i, native.to_h == want.to_h ? :same : :other, "CRuby: #{want.show}\nSpinel: #{native.show}"]
         end
@@ -54,5 +58,48 @@ module RandomCompare
     n = results.map { _1[1] }.tally
     abort "#{name}: 最後まで比べられたものがありません" unless n[:same]
     puts "#{name}: ok（#{sources.size} 本のうち、3つとも一致 #{n[:same]} 本、CRuby と意味論だけ一致 #{n[:other] || 0} 本、途中で対象外 #{n[:cut] || 0} 本（そこまでは一致）、読めない #{n[:unread] || 0} 本）"
+  end
+
+  # 乱数や時計の値をそのまま出力するプログラムを、値を記録しながら CRuby で動かし（harness/random_record.rb）、その値を渡した意味論
+  # （CRuby モード）と比べる。渡した列は、ちょうど使い切らなければならない
+  def self.recorded(name, seed, sources)
+    build = File.join(ROOT, "build", name.tr("-", "_"))
+    FileUtils.mkdir_p(build)
+    results = Array.new(sources.size)
+    queue = Queue.new
+    sources.each_index { queue << _1 }
+    Array.new([Integer(ENV.fetch("JOBS", Etc.nprocessors.to_s)), 1].max) do
+      Thread.new do
+        while (i = (queue.pop(true) rescue nil))
+          path = File.join(build, "#{seed}_#{i}.rb")
+          File.write(path, sources[i])
+          results[i] = recorded_one(path, sources[i])
+        end
+      end
+    end.each(&:join)
+
+    results.each_with_index do |(kind, why), i|
+      puts "#{kind} #{File.join(build, "#{seed}_#{i}.rb")}", why if %i[bad unread].include?(kind) || ENV["SHOW"] == kind.to_s
+    end
+    n = results.map(&:first).tally
+    abort "#{name}: 違う出力か、読めないものがあります（--seed #{seed}）" if n[:bad] || n[:unread]
+    abort "#{name}: 最後まで比べられたものが半分もありません" if n[:same].to_i * 2 < sources.size
+    puts "#{name}: ok（#{sources.size} 本のうち、CRuby と意味論で一致 #{n[:same]} 本、途中で対象外 #{n[:cut].to_i} 本（そこまでは一致））"
+  end
+
+  def self.recorded_one(path, source)
+    prog = SpinelAst.program(source, path)
+    want, input = run_cruby_recorded(path, input: ProgramInput.lines(path).first, timeout: 30)
+    got = run_lean_input(prog, input, "cruby", timeout: 60)
+    return [want.stdout.start_with?(got.stdout) ? :cut : :bad, "CRuby: #{want.show}\n意味論: #{got.show}"] if got.exc == "LeanOutOfModel"
+    return [:bad, "CRuby: #{want.show}\n意味論: #{got.show}"] if got.to_h != want.to_h
+
+    %i[random clock].each do |k|
+      list = input.public_send(k)
+      return [:bad, "#{k} の列が余っています（#{list.size} 個）"] if list.any? && run_lean_input(prog, input.with(k => list[..-2]), "cruby", timeout: 60).exc != "LeanOutOfModel"
+    end
+    [:same, nil]
+  rescue SpinelAst::Unsupported => e
+    [:unread, e.message]
   end
 end

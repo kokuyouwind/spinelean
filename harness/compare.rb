@@ -43,11 +43,10 @@ failed = false
 # 返す値は { out:, tags:, bad: }（tags は [組, 判定] の列）
 def check_one(src, prog, input)
   name = [File.basename(src), *(input.label unless input.none?)].join(" ")
-  json = JSON.generate(SpinelAst.with_input(prog, input), max_nesting: 0)
   c = run_cruby(src, input:, timeout: RUN_TIMEOUT)
   s = run_spinel(src, BUILD, input:, timeout: RUN_TIMEOUT)
-  lc = run_lean(json, "cruby", timeout: LEAN_TIMEOUT)
-  ls = run_lean(json, "spinel", timeout: LEAN_TIMEOUT)
+  lc = run_lean_input(prog, input, "cruby", timeout: LEAN_TIMEOUT)
+  ls = run_lean_input(prog, input, "spinel", timeout: LEAN_TIMEOUT)
   known = annotation(src, "known-diff")
   out_of_model = annotation(src, "lean-out-of-model")
   bug = annotation(src, "spinel-bug")

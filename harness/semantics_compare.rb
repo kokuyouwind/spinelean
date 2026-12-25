@@ -32,25 +32,13 @@ module SemanticsCompare
   def run(name, opts)
     abort "#{name}: #{SEM} がありません（make build）" unless File.executable?(SEM)
     rng = Random.new(opts[:seed])
-    queue = Queue.new
-    opts[:count].times { |i| queue << [i, yield(rng)] }
-    queue.close
-    counts = Hash.new(0)
-    lock = Mutex.new
-    Array.new(opts[:jobs]) {
-      Thread.new do
-        while (i, source = queue.pop)
-          kind, report = compare(source)
-          lock.synchronize do
-            counts[kind] += 1
-            next unless kind == :different
-
-            puts report
-            abort "#{name}: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"
-          end
-        end
-      end
-    }.each(&:join)
+    found = in_processes(Array.new(opts[:count]) { yield(rng) }, opts[:jobs]) { |source| compare(source) }
+    if (i = found.index { |kind, _| kind == :different })
+      puts found[i][1]
+      abort "#{name}: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"
+    end
+    counts = found.map(&:first).tally
+    counts.default = 0
     abort "#{name}: 比べられたものが少なすぎます（#{counts}）" if counts[:same] * 4 < opts[:count]
     puts "#{name}: #{opts[:count]} 本を作り、CRuby と意味論で全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本、CRuby が例外で終わって比べない #{counts[:stopped]} 本"
   end

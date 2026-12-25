@@ -26,4 +26,4 @@ xs = []
 xs << fib(10)
 puts xs.compact.size
 1.step(9, 3) { |i| puts i }
-[1, 2].each_with_object([]) { |x, acc| rand(x) }
+[1, 2].each_with_object([]) { |x, acc| system(x) }
