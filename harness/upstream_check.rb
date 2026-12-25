@@ -163,9 +163,20 @@ changes = []
   changes << "#{x[:name]}: #{b ? b[:status] : '(新規)'} → #{x[:status]}" if prev && b&.dig(:status) != x[:status]
 end
 
+# 実行の出力には正しくない UTF-8 のバイト列もある（putc で文字の途中までを出すなど）。状態は比べ終わっているので、
+# JSON に書くときだけ、そのような文字列を置き換え文字で埋める
+def json_safe(x)
+  case x
+  when Hash then x.transform_values { json_safe(it) }
+  when Array then x.map { json_safe(it) }
+  when String then x.valid_encoding? ? x : x.scrub("\uFFFD")
+  else x
+  end
+end
+
 result = { checked_at: Time.now.utc.iso8601, cruby: `#{CRUBY} -v`.strip, pinned: version(SPINEL), upstream: upstream_version,
            reports:, programs: }
-File.write(File.join(OUT, "result.json"), JSON.pretty_generate(result))
+File.write(File.join(OUT, "result.json"), JSON.pretty_generate(json_safe(result)))
 # Spinel バグ台帳（Artifact）が読む小さな版。実行の中身は入れない
 File.write(File.join(OUT, "ledger.json"), JSON.pretty_generate(
   { checked_at: result[:checked_at], pinned: result[:pinned], upstream: upstream_version,
