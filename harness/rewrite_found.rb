@@ -782,4 +782,105 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   end
   class Sub < Own; end
   p Own.new.inject, fold(Sub.new, &:+), fold([4, 5], &:+)
+  #---
+  s = +"d"
+  Dir.mkdir("d")
+  d = Dir.new(s)
+  s.replace("other")
+  p d.path
+  d.path.replace("x")
+  p d.path
+  #---
+  Dir.mkdir("d")
+  Dir.chdir("d") do
+    File.write("a", "A")
+    p File.exist?(File.join(Dir.pwd, "a"))
+    p File.read("#{Dir.pwd}/a")
+  end
+  #---
+  Dir.mkdir("d")
+  Dir.chdir("d") { p File.expand_path("a").start_with?("/d") }
+  #---
+  File.write("a", "A")
+  File.chmod(0, "a")
+  p File.read("a")
+  #---
+  File.write("a", "A", perm: 0)
+  p File.read("a")
+  #---
+  File.open("a", "w", 0o600) { |f| f.write("q") }
+  p File.read("a")
+  File.chmod(0o400, "a")
+  p File.read("a")
+  #---
+  def item
+    Struct.new(:a).new(1)
+  end
+  p({ item => 1, item => 2 }.size)
+  #---
+  $k = Struct.new(:a)
+  K = 1.then { $k }
+  p $k.name
+  #---
+  File.write("a", "A")
+  begin
+    p FileTest.ftype("a")
+  rescue NoMethodError => e
+    p e.class
+  end
+  #---
+  require "tmpdir"
+  begin
+    Dir.glob("*", sort: Dir.tmpdir)
+  rescue ArgumentError => e
+    puts e.message.size > 2000
+    puts e.message
+  end
+  #---
+  $s = +"abc"
+  class C; def initialize; $s.setbyte(0, 90); end; end
+  begin
+    IO::Buffer.for($s) { |b| C.new; p b.get_string }
+  rescue => e
+    p e.class
+  end
+  #---
+  s = +"abc"
+  begin
+    IO::Buffer.for(s) { |b| s.public_send(:setbyte, 0, 90); p b.get_string }
+  rescue => e
+    p e.class
+  end
+  #---
+  module M
+    def self.size = self
+  end
+  v = M
+  p M.size < Object
+  #---
+  module M; end
+  begin
+    raise "x"
+  rescue => e
+    e = M
+    p e.class
+  end
+  #---
+  puts :start
+  class A
+    def map
+      yield 1, 2
+    end
+  end
+  class B < A; end
+  class C < B; end
+  f = proc { |x = 0| p x }
+  C.new.map(&f)
+  #---
+  ks = %w[a]
+  ks.count { |s| s.replace("b"); true }
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  p defined?(__FILE__ == $0)
 RUBY

@@ -161,7 +161,7 @@ results = Dir.mktmpdir("required-files") do |dir|
     opts[:count].times { |i| jobs << [RequiredFilesCheck.write(Random.new(opts[:seed] * 100_000 + i), File.join(dir, i.to_s)), File.join(dir, i.to_s)] }
     Dir[File.join(__dir__, "..", "tests", "programs", "*.rb")].sort.each { |f| jobs << [File.expand_path(f), File.join(dir, File.basename(f))] if File.read(f).match?(/^\s*require_relative/) }
   else
-    ARGV.each { |f| jobs << [File.expand_path(f), File.join(dir, File.basename(f))] }
+    ARGV.each_with_index { |f, i| jobs << [File.expand_path(f), File.join(dir, i.to_s)] }
   end
   jobs.close
   done = Queue.new

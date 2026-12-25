@@ -25,6 +25,9 @@ module SourceRewrite
     STAT = "File__sr_Stat"
     # File と IO のどちらでも呼べるもの。`IO.read("| cmd")` のような名前は、動いたら対象外で止まる
     SHARED = %i[read write readlines foreach binread binwrite].freeze
+    # FileTest にもあるもの（File のクラスメソッドのうち、`?` の付くものと size）
+    FILE_TESTS = %i[blockdev? chardev? directory? empty? executable? executable_real? exist? file? grpowned? identical? owned? pipe? readable? readable_real? setgid? setuid? size size? socket? sticky?
+                    symlink? world_readable? world_writable? writable? writable_real? zero?].freeze
     # パスを受け取り、パスを含まない値を返すクラスメソッドのうち、引数の全部がパスのもの（残りは1つ目だけ）
     ALL_PATHS = %i[join delete unlink rename expand_path absolute_path copy_stream chmod utime lutime identical? symlink link].freeze
     # パスの文字列を返すもの
@@ -235,6 +238,7 @@ module SourceRewrite
         if c.is_a?(Prism::ConstantPathNode) then raise GiveUp unless CONSTANTS.key?(c.name.to_s) && !@parent[c].is_a?(Prism::ConstantPathNode)
         else
           raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && !c.safe_navigation?
+          raise GiveUp if n.name == :FileTest && !FILE_TESTS.include?(c.name)
 
           own = library[model_of(c)]
           next if (c.name == :new && c.receiver.name == :File && c.block.nil?) || (SocketForms::CLASSES.include?(c.receiver.name) && %i[new class name to_s inspect == ===].include?(c.name) && c.block.nil?) || (c.name == :tmpdir && c.arguments.nil?)
@@ -333,7 +337,7 @@ module SourceRewrite
       when Prism::AssocNode
         # `Dir.glob("*", base: dir)`。結果に dir は出ない
         c = @parent[@parent[@parent[up]]] if @parent[up].is_a?(Prism::KeywordHashNode)
-        raise GiveUp unless model_call?(c) && c.receiver.name == :Dir && up.value.equal?(n)
+        raise GiveUp unless model_call?(c) && c.receiver.name == :Dir && up.value.equal?(n) && up.key.slice == "base:"
       when Prism::CallNode then receiver(n, up)
       else raise GiveUp
       end
@@ -544,7 +548,10 @@ module SourceRewrite
 
     def links? = @links ||= mentioned.include?(:symlink)
 
-    def meta? = @meta ||= mentioned.intersect?(META) || stats?
+    def meta? = @meta ||= mentioned.intersect?(META) || stats? || permitted?
+
+    # 権限を決めてファイルを作る形（`File.open(path, "w", 0600)`・`perm: 0600`）があるか
+    def permitted? = code.match?(/\bperm:/n) || @nodes.any? { |n| model_call?(n) && %i[open new].include?(n.name) && n.arguments&.arguments.to_a.grep_v(Prism::KeywordHashNode).size > 2 }
 
     def stats? = @stats ||= code.match?(/\bFile::Stat\b/n) || mentioned.intersect?(META - %i[chmod umask utime lutime identical? link])
 

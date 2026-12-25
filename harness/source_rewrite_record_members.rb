@@ -155,7 +155,7 @@ module SourceRewrite
       return true if up.is_a?(Prism::StatementsNode) && @parent[up].is_a?(Prism::EmbeddedStatementsNode)
       return false unless up.is_a?(Prism::CallNode) && up.receiver.equal?(x)
 
-      (READERS.include?(up.name) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))) && (!SELVES.include?(up.name) || kept?(up, deep))
+      ((READERS.include?(up.name) && (!deep || up.block.nil?)) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))) && (!SELVES.include?(up.name) || kept?(up, deep))
     end
 
     # 名前の値そのものを返す式 c の結果を、捨てるか、書き換えずに読むだけか
@@ -172,7 +172,7 @@ module SourceRewrite
       return true if up.is_a?(Prism::SplatNode)
       return true if %i[map collect].include?(c.name) && c.block && mapped([], c)
 
-      up.is_a?(Prism::CallNode) && up.receiver.equal?(c) && READERS.include?(up.name)
+      up.is_a?(Prism::CallNode) && up.receiver.equal?(c) && READERS.include?(up.name) && [c, up].all? { |x| x.block.nil? }
     rescue Unknown
       false
     end

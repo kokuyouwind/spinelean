@@ -299,6 +299,9 @@ module RequiredFiles
 
         pair = [n.receiver, n.arguments.arguments[0]]
         pair.one?(Prism::SourceFileNode) && pair.one? { |x| x.is_a?(Prism::GlobalVariableReadNode) && %i[$0 $PROGRAM_NAME].include?(x.name) }
+      end.tap do |found|
+        # `defined?(__FILE__ == $0)` は、真偽の値に置き換えると答えが変わる
+        raise GiveUp if nodes(unit.root).grep(Prism::DefinedNode).any? { |d| found.any? { |n| inside?(n, d) } }
       end
     end
 

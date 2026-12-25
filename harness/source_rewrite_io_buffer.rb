@@ -120,8 +120,9 @@ module SourceRewrite
       raise GiveUp unless c.block.is_a?(Prism::BlockNode)
 
       inside = descendants(c.block)
-      inside += @nodes.grep(Prism::DefNode).flat_map { |d| descendants(d) } if inside.any? { |n| n.is_a?(Prism::CallNode) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name } }
+      inside += @nodes.grep(Prism::DefNode).flat_map { |d| descendants(d) } if inside.any? { |n| n.is_a?(Prism::CallNode) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == (n.name == :new ? :initialize : n.name) } }
       inside += @nodes.select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }.flat_map { |b| descendants(b) } if inside.any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[call ()].include?(n.name)) }
+      raise GiveUp if inside.any? { |n| (n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && CHANGES.include?(n.unescaped.to_sym)) }
       raise GiveUp if inside.any? { |n| (n.is_a?(Prism::CallNode) && CHANGES.include?(n.name) && !literal?(n.receiver)) || [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::LocalVariableOperatorWriteNode].any? { |k| n.is_a?(k) && n.respond_to?(:binary_operator) && n.binary_operator == :<< } }
     end
 

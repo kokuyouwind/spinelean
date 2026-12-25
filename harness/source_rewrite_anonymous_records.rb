@@ -80,6 +80,8 @@ module SourceRewrite
       @compared = @nodes.any? do |x|
         case x
         when Prism::CallNode then compares?(x, keyed)
+        # `{ k => 1, j => 2 }` は、キーどうしを比べる
+        when Prism::HashNode then x.elements.size > 1 && x.elements.any? { |e| e.is_a?(Prism::AssocNode) && !constant?(e.key) }
         when Prism::SymbolNode then COMPARES.include?(x.unescaped.to_sym)
         when Prism::WhenNode then x.conditions.any? { |c| !constant?(c) && !c.is_a?(Prism::ConstantReadNode) }
         when Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode then true

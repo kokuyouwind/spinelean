@@ -48,6 +48,12 @@ def FileData__sr.«__sr_meta_read» : MethodDef where
   params := []
   body := (.ivarSet "@times" (.arr [(.send (.ivar "@times") "[]" [(.int 0)]), (.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 2)]), (.send (.ivar "@times") "[]" [(.int 3)])]))
 
+/-- `class FileData__sr` の `def __sr_meta_usable(reads, writes)` -/
+def FileData__sr.«__sr_meta_usable» : MethodDef where
+  name := "__sr_meta_usable"
+  params := ["reads", "writes"]
+  body := (.seq (.assign "n" (.ite (.isA (.send (.ivar "@perm") "[]" [(.int 1)]) "NilClass") (.send (.ivar "@perm") "[]" [(.int 0)]) (.send (.send (.ivar "@perm") "[]" [(.int 0)]) "&" [(.send (.send (.ivar "@perm") "[]" [(.int 1)]) "~" [])]))) (.ite (.orOp (.andOp (.var "reads") (.send (.send (.var "n") "&" [(.int 256)]) "zero?" [])) (.andOp (.var "writes") (.send (.send (.var "n") "&" [(.int 128)]) "zero?" []))) (.send .nil "%oom:opening a file without the permission" []) .nil))
+
 /-- `class FileData__sr` の `def __sr_stat()` -/
 def FileData__sr.«__sr_stat» : MethodDef where
   name := "__sr_stat"
@@ -105,7 +111,7 @@ def FileData__sr.«changed» : MethodDef where
 /-- `class FileData__sr` -/
 def «FileData__sr» : ClassDef where
   name := "FileData__sr"
-  members := [.defn FileData__sr.«__sr_library», .defn FileData__sr.«initialize», .defn FileData__sr.«__sr_meta_made», .defn FileData__sr.«__sr_meta_named», .defn FileData__sr.«__sr_meta_written», .defn FileData__sr.«__sr_meta_changed», .defn FileData__sr.«__sr_meta_read», .defn FileData__sr.«__sr_stat», .defn FileData__sr.«null», .defn FileData__sr.«__sr_discard», .defn FileData__sr.«io», .defn FileData__sr.«resize», .defn FileData__sr.«writer», .defn FileData__sr.«hold», .defn FileData__sr.«version», .defn FileData__sr.«changed»]
+  members := [.defn FileData__sr.«__sr_library», .defn FileData__sr.«initialize», .defn FileData__sr.«__sr_meta_made», .defn FileData__sr.«__sr_meta_named», .defn FileData__sr.«__sr_meta_written», .defn FileData__sr.«__sr_meta_changed», .defn FileData__sr.«__sr_meta_read», .defn FileData__sr.«__sr_meta_usable», .defn FileData__sr.«__sr_stat», .defn FileData__sr.«null», .defn FileData__sr.«__sr_discard», .defn FileData__sr.«io», .defn FileData__sr.«resize», .defn FileData__sr.«writer», .defn FileData__sr.«hold», .defn FileData__sr.«version», .defn FileData__sr.«changed»]
 
 /-- `class IO` の `def __sr_library()` -/
 def IO.«__sr_library» : MethodDef where
@@ -363,7 +369,7 @@ def Dir.«__sr_library» : MethodDef where
 def Dir.«initialize» : MethodDef where
   name := "initialize"
   params := ["path", "enc"]
-  body := (.seq (.ivarSet "@path" (.call "Files__sr.text" [(.var "path")])) (.seq (.ivarSet "@binary" (.call "Files__sr.binary?" [(.var "enc")])) (.seq (.ivarSet "@key" (.call "Files__sr.dir_key" [(.var "path"), (.str "dir_initialize")])) (.seq (.ivarSet "@made" (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]" [(.ivar "@key")])) (.seq (.ivarSet "@names" .nil) (.seq (.ivarSet "@at" (.int 0)) (.ivarSet "@closed" (.bool false))))))))
+  body := (.seq (.ivarSet "@path" (.send (.call "Files__sr.text" [(.var "path")]) "dup" [])) (.seq (.ivarSet "@binary" (.call "Files__sr.binary?" [(.var "enc")])) (.seq (.ivarSet "@key" (.call "Files__sr.dir_key" [(.var "path"), (.str "dir_initialize")])) (.seq (.ivarSet "@made" (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]" [(.ivar "@key")])) (.seq (.ivarSet "@names" .nil) (.seq (.ivarSet "@at" (.int 0)) (.ivarSet "@closed" (.bool false))))))))
   defaults := [.nil]
 
 /-- `class Dir` の `def self.mktmpdir(prefix = nil, parent = nil)` -/
@@ -503,7 +509,7 @@ def Files__sr.«self.binary?» : MethodDef where
 def Files__sr.«self.open» : MethodDef where
   name := "open"
   params := ["x", "m", "enc", "perm"]
-  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.assign "fresh" (.andOp (.andOp (.isA (.var "m") "String") (.send (.var "m") "start_with?" [(.str "w")])) (.opCall .eq (.send (.send (.send (.var "m") "split" [(.str ":"), (.int 2)]) "[]" [(.int 0)]) "count" [(.str "x")]) (.int 1)))) (.seq (.ite (.var "fresh") (.assign "m" (.send (.var "m") "sub" [(.str "x"), (.str "")])) .nil) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.ite (.isA (.var "perm") "NilClass") .nil (.assign "perm" (.call "Files__sr.perm" [(.var "perm")]))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.andOp (.opCall .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create")) (.notOp (.var "fresh")))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.andOp (.var "fresh") (.var "d")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.andOp (.opCall .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]) (.send (.var "d") "__sr_meta_made" [(.ite (.isA (.var "perm") "NilClass") (.int 438) (.var "perm"))])))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)]))))))))))))))))
+  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.assign "fresh" (.andOp (.andOp (.isA (.var "m") "String") (.send (.var "m") "start_with?" [(.str "w")])) (.opCall .eq (.send (.send (.send (.var "m") "split" [(.str ":"), (.int 2)]) "[]" [(.int 0)]) "count" [(.str "x")]) (.int 1)))) (.seq (.ite (.var "fresh") (.assign "m" (.send (.var "m") "sub" [(.str "x"), (.str "")])) .nil) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.ite (.isA (.var "perm") "NilClass") .nil (.assign "perm" (.call "Files__sr.perm" [(.var "perm")]))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.andOp (.opCall .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create")) (.notOp (.var "fresh")))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.andOp (.var "fresh") (.var "d")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.isA (.var "d") "FileData__sr") (.send (.var "d") "__sr_meta_usable" [(.var "reads"), (.var "writes")]) .nil) (.seq (.ite (.andOp (.opCall .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.opCall .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]) (.send (.var "d") "__sr_meta_made" [(.ite (.isA (.var "perm") "NilClass") (.int 438) (.var "perm"))])))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))))))))))))))))
   defaults := [.nil]
 
 /-- `module Files__sr` の `def self.remove_tree(k)` -/
@@ -631,6 +637,18 @@ def FileData__sr.«__sr_meta_read» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem FileData__sr.«__sr_meta_read_eq» (call : Callee) : denote call PrivateKeyFile.FileData__sr.«__sr_meta_read».body = FileData__sr.«__sr_meta_read» call := by
   simp only [PrivateKeyFile.FileData__sr.«__sr_meta_read», FileData__sr.«__sr_meta_read», denote_unfold] <;> rfl
+
+/-- `class FileData__sr` の `def __sr_meta_usable(reads, writes)` を翻訳した Lean のコード。 -/
+def FileData__sr.«__sr_meta_usable» (call : Callee) : RubyM Value := do
+  let _ ← assign "n" (← (if (← isAM "NilClass" (← dispatch call (← ivar "@perm") "[]" [← lit 1])).truthy then (do dispatch call (← ivar "@perm") "[]" [← lit 0]) else (do dispatch call (← dispatch call (← ivar "@perm") "[]" [← lit 0]) "&" [← dispatch call (← dispatch call (← ivar "@perm") "[]" [← lit 1]) "~" []])))
+  if (← orM (do andM (do var "reads") (do dispatch call (← dispatch call (← var "n") "&" [← lit 256]) "zero?" [])) (do andM (do var "writes") (do dispatch call (← dispatch call (← var "n") "&" [← lit 128]) "zero?" []))).truthy then
+    dispatch call .nil "%oom:opening a file without the permission" []
+  else
+    pure .nil
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem FileData__sr.«__sr_meta_usable_eq» (call : Callee) : denote call PrivateKeyFile.FileData__sr.«__sr_meta_usable».body = FileData__sr.«__sr_meta_usable» call := by
+  simp only [PrivateKeyFile.FileData__sr.«__sr_meta_usable», FileData__sr.«__sr_meta_usable», denote_unfold] <;> rfl
 
 /-- `class FileData__sr` の `def __sr_stat()` を翻訳した Lean のコード。 -/
 def FileData__sr.«__sr_stat» (call : Callee) : RubyM Value := do
@@ -1333,7 +1351,7 @@ theorem Dir.«__sr_library_eq» (call : Callee) : denote call PrivateKeyFile.Dir
 
 /-- `class Dir` の `def initialize(path, enc = nil)` を翻訳した Lean のコード。 -/
 def Dir.«initialize» (call : Callee) : RubyM Value := do
-  let _ ← ivarSet "@path" (← call "Files__sr.text" [← var "path"])
+  let _ ← ivarSet "@path" (← dispatch call (← call "Files__sr.text" [← var "path"]) "dup" [])
   let _ ← ivarSet "@binary" (← call "Files__sr.binary?" [← var "enc"])
   let _ ← ivarSet "@key" (← call "Files__sr.dir_key" [← var "path", ← strLit "dir_initialize"])
   let _ ← ivarSet "@made" (← dispatch call (← dispatch call (← constM "$__sr_new_dirs") "[]" [← lit 0]) "[]" [← ivar "@key"])
@@ -1823,6 +1841,11 @@ def Files__sr.«self.open» (call : Callee) : RubyM Value := do
       let _ ← assign "d" (← newObj call "FileData__sr" [])
       let _ ← dispatch call (← var "d") "__sr_discard" []
       returnM (← newObj call "File" [← var "d", ← call "Files__sr.text" [← var "x"], ← var "reads", ← var "writes", ← var "appends", ← var "bin", (.bool false)])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← isAM "FileData__sr" (← var "d")).truthy then (do
+      dispatch call (← var "d") "__sr_meta_usable" [← var "reads", ← var "writes"]
     ) else (do
       pure .nil
     )

@@ -156,9 +156,9 @@ module ChangedPrograms
     require_relative "required_files"
     # require_relative で読み込むファイルの場所と中身も、読み方を決める
     names = files.map do |f|
-      main, *others = RequiredFiles.files(f)
-      top = File.dirname(File.expand_path(main))
-      Digest::SHA256.hexdigest([File.basename(f), File.binread(main), *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
+      others = RequiredFiles.files(f).drop(1)
+      top = File.dirname(File.realpath(f))
+      Digest::SHA256.hexdigest([File.basename(f), File.binread(f), *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
     end
     left = files.zip(names).reject { |_, name| known.key?(name) }
     unless left.empty?
