@@ -330,7 +330,9 @@ module SourceRewrite
       as, ps = arguments(n), l.node.parameters
       plain = as.size == 2 && as[0].is_a?(Prism::LocalVariableReadNode) && as[0].name == l.key && as[1].is_a?(Prism::SplatNode) && as[1].expression.is_a?(Prism::LocalVariableReadNode) && as[1].expression.name == (ps.rest.name if ps.rest.respond_to?(:name))
       only = ps.requireds.size == 1 && [ps.optionals, ps.posts, ps.keywords].all?(&:empty?) && ps.keyword_rest.nil?
-      n.receiver.name if plain && only
+      # 自分のブロックを足す転送は、値に渡すだけの形ではない
+      passed = n.block.nil? || n.block.is_a?(Prism::BlockArgumentNode) && (n.block.expression.nil? || n.block.expression.is_a?(Prism::LocalVariableReadNode) && n.block.expression.name == ps.block&.name)
+      n.receiver.name if plain && only && passed
     end
 
     HELD = "#{PREFIX}missing_held"

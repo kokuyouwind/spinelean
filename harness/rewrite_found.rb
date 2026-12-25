@@ -418,4 +418,63 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
     p(keep { break 5 })
     i += 1
   end
+  #---
+  class C
+    def self.to_int = nil
+    def self.to_i = 3
+  end
+  p Integer(C)
+  p Integer(C, exception: false)
+  #---
+  class V
+    def +(n)
+      block_given? ? yield + n : n
+    end
+  end
+  class W
+    def initialize; @o = V.new; end
+    def method_missing(m, *a)
+      @o.send(m, *a) { 9 }
+    end
+  end
+  p W.new + 2
+  #---
+  class K
+    def keep(&b) = @b = b
+    alias tap keep
+    def go = @b.call
+  end
+  def pr(&b) = b
+  k = K.new
+  x = pr { break 1 }
+  begin
+    x.call
+  rescue LocalJumpError
+    puts "one"
+  end
+  k.tap { break 5 }
+  begin
+    k.go
+  rescue LocalJumpError
+    puts "two"
+  end
+  #---
+  class K
+    def keep = @b = proc { yield }
+    def go = @b.call
+  end
+  def pr(&b) = b
+  k = K.new
+  x = pr { break 1 }
+  begin
+    x.call
+  rescue LocalJumpError
+    puts "one"
+  end
+  k.keep { break 5 }
+  begin
+    k.go
+  rescue LocalJumpError
+    puts "two"
+  end
 RUBY
