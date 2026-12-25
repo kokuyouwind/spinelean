@@ -739,7 +739,7 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   S = Struct.new(*{ a: 1 }.keys)
   p S.new(1)
   #---
-#---
+  #---
   t = Time.at(0).getlocal("+09:00")
   puts t, t.gmtime
   #---
@@ -1009,4 +1009,75 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   File.chmod(0o500, "d")
   p Dir.exist?("d")
   p Dir.children("d")
+  #---
+  Dir.mkdir("d")
+  Dir.mkdir("t")
+  File.write("t/f", "x")
+  File.symlink("../t/f", "d/l")
+  File.chmod(0, "d")
+  p File.read("d/l")
+  #---
+  require "tmpdir"
+  Dir.mktmpdir do |d|
+    Dir.mkdir("#{d}/sub")
+    File.write("#{d}/sub/f", "x")
+    File.chmod(0, "#{d}/sub")
+  end
+  puts "done"
+  #---
+  Dir.mkdir("d")
+  File.chmod(0, "d")
+  Dir.rmdir("d")
+  p Dir.exist?("d")
+  #---
+  Dir.mkdir("d")
+  File.chmod(0, "d")
+  Dir.chdir("d") { p 1 }
+  #---
+  class V
+    def |(other)
+      puts "positional"
+      0
+    end
+  end
+  module K
+    A = V.new
+    B = V.new
+  end
+  Dir.mkdir("d")
+  p Dir.glob("*", K::A | K::B, flags: 0, base: "d")
+  #---
+  s = +"abc"
+  IO::Buffer.for(s) do |b|
+    m = :setbyte
+    begin
+      s.method(m).call(0, 90)
+    rescue => e
+      p e.class
+    end
+    p b.get_string
+  end
+  #---
+  module M
+    KEYS = [:a]
+    private_constant :KEYS
+  end
+  begin
+    S = Struct.new(*M::KEYS)
+  rescue NameError
+    puts :missing
+  end
+  #---
+  class Mutator
+    def to_ary = []
+    def ==(xs)
+      xs[0] = :b
+      true
+    end
+  end
+  ks = [:a]
+  ks == Mutator.new
+  S = Struct.new(*ks)
+  p S.members
 RUBY
+abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

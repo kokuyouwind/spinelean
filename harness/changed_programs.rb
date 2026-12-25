@@ -135,7 +135,9 @@ module ChangedPrograms
     args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
     # 環境変数を空にするのは、ENV を使うものだけ（空だとロケールも決まらず、CRuby の inspect の結果が変わる）
     files = defined?(RequiredFiles) ? RequiredFiles.files(path) : [path]
-    input = ProgramInput.new(args: args.split, stdin:, env: files.any? { File.binread(_1).match?(/\bENV\b/n) } ? {} : nil)
+    texts = files.map { File.binread(_1) }
+    env = {} if texts.any? { _1.match?(/\bENV\b/n) }
+    input = ProgramInput.new(args: args.split, stdin:, env:, zone: env.nil? && texts.any? { _1.match?(/\bTime\b/n) } ? 0 : nil)
     sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
     return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
 

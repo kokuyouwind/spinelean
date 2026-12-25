@@ -92,6 +92,7 @@ class Dir
     __sr_out_of_model("the home directory") if path.nil?
     was = $__sr_cwd
     k = Files__sr.dir_key(path, "chdir_path")
+    Files__sr.__sr_meta_closed("")
     $__sr_cwd = k
     return 0 unless block_given?
     begin

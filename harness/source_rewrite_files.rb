@@ -53,13 +53,11 @@ module SourceRewrite
     end
 
     def self.source_text(text, meta, links)
-      text = without_meta(text, meta)
+      text = text.gsub(/^(?! *def ).*\b__sr_meta_.*\n/, "") unless meta
       return text.gsub(/^(?! *def ).*\b__sr_link_.*\n/, "") unless links
 
       text.sub("def self.key(x)", "def self.plain_key(x)").sub("def self.__sr_link_key(x)", "def self.key(x)")
     end
-
-    def self.without_meta(text, meta) = meta ? text : text.gsub(/^(?! *def ).*\b__sr_meta_.*\n/, "")
 
     private
 
@@ -162,8 +160,8 @@ module SourceRewrite
       @nodes.any? { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == v.name && (descendants(a).any? { |x| x.equal?(w) } || !enclosing(w, *frames).equal?(enclosing(v, *frames))) }
     end
 
-    # 計算する順を変えてもよい値
-    def simple_value?(v) = [Prism::StringNode, Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::IntegerNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode, Prism::FloatNode].any? { v.is_a?(_1) } || (v.is_a?(Prism::CallNode) && v.name == :| && v.block.nil? && [v.receiver, *v.arguments&.arguments].all? { |x| x.is_a?(Prism::ConstantPathNode) || (x.is_a?(Prism::CallNode) && simple_value?(x)) })
+    # 計算する順を変えてもよい値。`|` は、`File::FNM_DOTMATCH | File::FNM_PATHNAME` のような数の定数だけ
+    def simple_value?(v) = [Prism::StringNode, Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::IntegerNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode, Prism::FloatNode].any? { v.is_a?(_1) } || (v.is_a?(Prism::CallNode) && v.name == :| && v.block.nil? && [v.receiver, *v.arguments&.arguments].all? { |x| (x.is_a?(Prism::ConstantPathNode) && x.slice.match?(/\AFile::(?:Constants::)?[A-Z_]+\z/)) || (x.is_a?(Prism::CallNode) && simple_value?(x)) })
 
     # `io.gets(chomp: true)`・`io.read_nonblock(n, exception: false)`
     def keyword_method(n, as)
@@ -195,7 +193,7 @@ module SourceRewrite
     def library
       return FilePass.library(meta: meta?, links: links?) unless sockets?
 
-      @library ||= SocketForms.library(meta: meta?).each_with_object(FilePass.library(meta: meta?, links: links?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
+      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
     end
 
     # ソケットのクラスが、上のクラスから受け継ぐクラスメソッドを持つクラス

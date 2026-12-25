@@ -53,7 +53,7 @@ module SourceRewrite
     def nested?(name) = @nodes.grep(Prism::ClassNode).any? { |c| c.name.to_s == name && !@parent[@parent[c]].is_a?(Prism::ProgramNode) }
 
     def exception?(name, parents)
-      seen = []
+      seen = Set.new
       while parents.key?(name)
         raise GiveUp if seen.include?(name)
 

@@ -1093,7 +1093,6 @@ module Files__sr
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_link", "(#{text(from)}, #{text(to)})")}") if d.nil? || state_of(parent(key(to))).nil?
     __sr_out_of_model("a second name of something that is not a file") unless d.is_a?(FileData__sr)
     raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_file_s_link", "(#{text(from)}, #{text(to)})")}") unless [nil, :unknown].include?(state_of(key(to)))
-    __sr_meta_inside(key(to), 128)
     $__sr_files[key(to)] = d
     d.__sr_meta_named(1)
     0
@@ -1162,6 +1161,7 @@ module Files__sr
   # リンクをたどった名前
   def self.__sr_link_key(x) = __sr_link_follow(plain_key(x), 0)
   def self.__sr_link_follow(k, depth)
+    __sr_meta_closed(k)
     __sr_out_of_model("a loop of links") if depth > 20
     i = 1
     while (j = k.index("/", i))
@@ -1205,7 +1205,6 @@ module Files__sr
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_symlink", "(#{t}, #{text(x)})")}") if state_of(parent(k)).nil?
     raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_file_s_symlink", "(#{t}, #{text(x)})")}") if $__sr_files[k].is_a?(LinkData__sr) || ![nil, :unknown].include?(state_of(k))
     __sr_out_of_model("a link to a name of this form") if t.empty? || slashed?(x)
-    __sr_meta_inside(k, 128)
     $__sr_files[k] = LinkData__sr.new(t)
     0
   end
@@ -1247,12 +1246,12 @@ module Files__sr
     __sr_out_of_model("a name that ends with a slash but is not a directory") if slashed?(x)
   end
   def self.slashed?(x) = text(x).end_with?("/") || text(x).end_with?("/.")
-  # 権限を外したディレクトリの中には、管理者でなければ届かない。bit は、中の名前に届く 64・並べる 256・作るか消す 128
-  def self.__sr_meta_inside(k, bit)
-    $__sr_dir_meta.each { |d, m| __sr_out_of_model("a name inside a directory without the permission") if m[0] && k.start_with?("#{d}/") && (m[0][0] & ~(m[0][1].nil? ? 0 : m[0][1]) & bit) != bit }
+  # 持ち主の権限を外したディレクトリがある間は、そのディレクトリ自身のことしか答えない（中の名前には、管理者でなければ届かないことがある）
+  def self.__sr_meta_closed(k)
+    $__sr_dir_meta.each { |d, m| __sr_out_of_model("a name beside a directory without the permission") if d != k && m[0] && $__sr_files[d] == :dir && (m[0][0] & ~(m[0][1].nil? ? 0 : m[0][1]) & 448) != 448 }
   end
   def self.state_of(k)
-    __sr_meta_inside(k, 64)
+    __sr_meta_closed(k)
     __sr_link_refuse(k)
     return $__sr_files[k] if $__sr_files.key?(k)
     return :dir if k == "/" || k == "." || k == "/\u{F0000}tmp"
@@ -1331,7 +1330,6 @@ module Files__sr
     if d.nil?
       raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_sysopen", x)}") if !create || state_of(parent(k)).nil?
       d = FileData__sr.new
-      __sr_meta_inside(k, 128)
       $__sr_files[k] = d
       d.__sr_meta_made(perm.nil? ? 438 : perm)
     elsif trunc
@@ -1341,7 +1339,6 @@ module Files__sr
     File.new(d, text(x), reads, writes, appends, bin, false)
   end
   def self.remove(x)
-    __sr_meta_inside(__sr_link_there?(x) ? __sr_link_place(x) : key(x), 128)
     return $__sr_files[__sr_link_place(x)] = nil if __sr_link_there?(x)
     d = at(x)
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "apply2files", x)}") if d.nil?
@@ -1366,9 +1363,7 @@ module Files__sr
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_rename", "(#{text(from)}, #{text(to)})")}") if state_of(key(to)).nil? && state_of(parent(key(to))).nil?
     __sr_out_of_model("renaming a file to another name of the same file") if d.equal?($__sr_files[key(to)]) && d.__sr_meta_many?
     $__sr_files[key(to)].__sr_meta_named(-1) if $__sr_files[key(to)].is_a?(FileData__sr) && key(from) != key(to)
-    __sr_meta_inside(key(from), 128)
     $__sr_files[key(from)] = nil
-    __sr_meta_inside(key(to), 128)
     $__sr_files[key(to)] = d
     d.__sr_meta_changed
   end
@@ -1380,12 +1375,11 @@ module Files__sr
     d = nil if d == :unknown
     unslashed(x) unless d.nil? || d == :dir
     raise(Errno::EEXIST, "#{__sr_failed("File exists", "dir_s_mkdir", x)}") unless d.nil?
-    __sr_meta_inside(key(x), 128)
     $__sr_files[key(x)] = :dir
     $__sr_new_dirs[key(x)] = ($__sr_new_dirs[key(x)] || 0) + 1
   end
   def self.names(k)
-    __sr_meta_inside("#{k}/", 256)
+    __sr_meta_closed("")
     $__sr_files.select { |f, d| d && parent(f) == k }.keys.map { |f| f[k.size + 1, f.size] }
   end
   def self.children(x, enc, all)
@@ -1397,12 +1391,11 @@ module Files__sr
     __sr_out_of_model("removing a directory that the program did not make") unless at(x).nil? || $__sr_new_dirs.key?(key(x))
     __sr_out_of_model("removing a file with Dir.rmdir") if at(x).is_a?(FileData__sr)
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_s_rmdir", x)}") if at(x).nil?
-    raise(Errno::ENOTEMPTY, "#{__sr_failed("Directory not empty", "dir_s_rmdir", x)}") unless names(key(x)).empty?
-    __sr_meta_inside(key(x), 128)
+    raise(Errno::ENOTEMPTY, "#{__sr_failed("Directory not empty", "dir_s_rmdir", x)}") if $__sr_files.any? { |f, d| d && parent(f) == key(x) }
     $__sr_files[key(x)] = nil
   end
   def self.remove_tree(k)
-    __sr_meta_inside("#{k}/", 448)
+    __sr_meta_closed("")
     $__sr_files.each { |f, d| d.__sr_meta_named(-1) if d.is_a?(FileData__sr) && f.start_with?("#{k}/") }
     $__sr_files.keys.each { |f| $__sr_files[f] = nil if f == k || f.start_with?("#{k}/") }
   end

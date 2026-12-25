@@ -45,11 +45,14 @@ module RequiredFiles
 
   def places(path)
     text = File.read(path)
-    expand(path, text)&.last || (1..text.lines.size).map { [path, _1] }
+    expand(path, text)&.at(1) || (1..text.lines.size).map { [path, _1] }
   end
 
   # 読み込むファイルも含めた、プログラムのファイル。中身が変わったことを見分けるために使う
-  def files(path) = places(path).map(&:first).uniq
+  def files(path)
+    text = File.read(path)
+    [path, *(expand(path, text)&.last(1)&.first || [])]
+  end
 
   def expand(path, text)
     return unless text.b.match?(/\brequire(?:_relative)?\b|__FILE__ *== *\$|\$(?:0|PROGRAM_NAME) *== *__FILE__/n) && text.valid_encoding? && text.encoding == Encoding::UTF_8
@@ -65,7 +68,7 @@ module RequiredFiles
       @name = path
     end
 
-    # [文面, 行ごとの [ファイル, 行]]。入れるものがなければ nil
+    # [文面, 行ごとの [ファイル, 行], 読み込んだファイル]。入れるものがなければ nil
     def expand
       loaded = visit(@main, @main.root.statements.body, { @main.path => :main })
       return if loaded.size == 1 && guards(@main).empty?
@@ -75,7 +78,7 @@ module RequiredFiles
       text = parts.map(&:first).join
       raise GiveUp unless Prism.parse(text).errors.empty?
 
-      [text, parts.map(&:last)]
+      [text, parts.map(&:last), loaded.keys.drop(1)]
     end
 
     private
@@ -148,6 +151,7 @@ module RequiredFiles
       return unless s.location.start_offset == node.location.start_offset && whole_line?(unit, node) && (file = target(unit, s)) && loaded[file].nil?
 
       lib = unit(file, File.read(file, encoding: "UTF-8"))
+      (@inner ||= Set.new.compare_by_identity) << s
       edits(unit)[node] = Wrapped.new(node.is_a?(Prism::IfNode) ? "if" : "unless", node.predicate, lib)
       visit(lib, lib.root.statements.body, loaded.merge(file => :yes))
     end
@@ -244,6 +248,8 @@ module RequiredFiles
       return if unit.equal?(@main)
 
       raise GiveUp if frame.any? { |n| n.is_a?(Prism::ReturnNode) }
+      # 残る読み込みは、入れた先のファイルの場所から探してしまう
+      raise GiveUp if nodes(unit.root).any? { |n| n.is_a?(Prism::CallNode) && !edits(unit).key?(n) && !(@inner ||= Set.new.compare_by_identity).include?(n) && target(unit, n) }
       raise GiveUp if nodes(unit.root).any? do |n|
         case n
         when Prism::PreExecutionNode then true

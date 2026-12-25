@@ -1274,10 +1274,10 @@ module Spinelean
   # REF から変わった対象のモジュール名。対象の Ruby・生成物・Specs のどれかが変わったものだけ。lakefile・lake-manifest・lean-toolchain が変わったら、
   # 依存が変わったので全部（nil）。spinelean.txt は変わった行の対象だけ。REF と作業ツリーの差を見る（まだコミットしていない変更も入る）
   def changed_modules(ref)
-    out, st = Open3.capture2("git", "diff", "--name-only", "--relative", ref, "--", chdir: PROJECT)
+    out, st = Open3.capture2("git", "diff", "-z", "--name-only", "--relative", ref, "--", chdir: PROJECT)
     die "git diff #{ref} ができません（REF が存在するか確かめてください）" unless st.success?
-    untracked, = Open3.capture2("git", "ls-files", "--others", "--exclude-standard", chdir: PROJECT)
-    changed = (out.lines + untracked.lines).map(&:strip)
+    untracked, = Open3.capture2("git", "ls-files", "-z", "--others", "--exclude-standard", chdir: PROJECT)
+    changed = (out + untracked).split("\0").map { |x| x.dup.force_encoding("UTF-8") }
     return nil if changed.intersect?(%w[lakefile.toml lake-manifest.json lean-toolchain])
 
     # spinelean.txt は、REF になかった行（足した対象・オプションを変えた対象）だけを変わったものとする

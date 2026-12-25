@@ -445,6 +445,15 @@ OptionParser.new do |o|
   o.on("--mutated N", Integer) { opts[:mutated] = _1 }
 end.parse!
 
+# 空のディレクトリで動かす。ファイルを作るプログラムどうしが混ざらないようにし、権限を外したものも片づける
+def in_fresh_dir
+  Dir.mktmpdir do |d|
+    Dir.chdir(d) { yield }
+  ensure
+    FileUtils.chmod_R(0o700, d)
+  end
+end
+
 dir = File.join(ROOT, "build", "rewrite-mix-check")
 FileUtils.mkdir_p(dir)
 rng = Random.new(opts[:seed])
@@ -481,7 +490,7 @@ pipes = Array.new(workers) do |k|
       next [:skip, i, lean.exc] if %w[LeanOutOfFuel Timeout].include?(lean.exc)
 
       # 意味論には何も渡していないので、ENV を使うものは環境変数を空にして動かす
-      cruby = run_cruby(src, input: ProgramInput.new(env: sources[i].match?(/\bENV\b/) ? {} : nil), timeout: 20)
+      cruby = in_fresh_dir { run_cruby(src, input: ProgramInput.new(env: sources[i].match?(/\bENV\b/) ? {} : nil), timeout: 20) }
       next [:skip, i, "SystemStackError"] if cruby.exc == "SystemStackError"
       # 対象外で止まったものは、止まる前の出力だけを比べる
       next [:skip, i, lean.exc] if lean.exc == "LeanOutOfModel" && (cruby.stdout.b.start_with?(lean.stdout.b) || sources[i].match?(LOUD_ORDER))
