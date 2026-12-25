@@ -519,6 +519,8 @@ class IO
     __sr_out_of_model("IO#each_byte without a block") unless block_given?
     # CRuby は Errno::EBADF にし、文に番号が入る
     __sr_out_of_model("IO#each_byte of a stream not opened for reading") unless @closed || @reads
+    # CRuby は、書き込みを流す前の場所から読む
+    __sr_out_of_model("IO#each_byte after a write that is not yet flushed") if !@closed && @data.writer
     while (s = getbyte)
       yield s
     end
@@ -1256,9 +1258,11 @@ module Files__sr
     return flags(m) if m.is_a?(Integer)
     raise(TypeError, "no implicit conversion of #{m.class} into String") unless m.is_a?(String)
     name, enc = m.split(":", 2)
+    name = "" if name.nil?
     b = name[0, 1]
     rest = name[1, name.size] || ""
-    raise(ArgumentError, "invalid access mode #{m}") unless ["r", "w", "a"].include?(b) && ["", "+", "b", "t", "+b", "b+", "+t", "t+"].include?(rest)
+    raise(ArgumentError, "invalid access mode #{m}") unless ["r", "w", "a"].include?(b) && rest.delete("+btx").empty?
+    __sr_out_of_model("File.open with this mode") unless ["", "+", "b", "t", "+b", "b+", "+t", "t+"].include?(rest)
     both = rest.include?("+")
     [b == "r" || both, b != "r" || both, b == "w", b == "a", b != "r", rest.include?("b"), enc]
   end
@@ -1275,12 +1279,16 @@ module Files__sr
   end
   def self.open(x, m, enc, perm = nil)
     k = key(x)
+    # `"wx"`: もうある名前なら例外
+    fresh = m.is_a?(String) && m.start_with?("w") && m.split(":", 2)[0].count("x") == 1
+    m = m.sub("x", "") if fresh
     reads, writes, trunc, appends, create, bin, enc2 = mode(m)
     bin = binary?(enc || enc2) || (bin && enc.nil? && enc2.nil?)
     d = state_of(k)
     # はじめて空にして書く名前。はじめから何があっても、書き込みは失敗しないと考える
-    first = d == :unknown && trunc && create
+    first = d == :unknown && trunc && create && !fresh
     d = first ? nil : at(x)
+    raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_sysopen", x)}") if fresh && d
     unslashed(x) if d.nil?
     if d == :null
       d = FileData__sr.new

@@ -129,7 +129,7 @@ class AnonymousRecordProgram
                         ["KEYS = { x: #{syms}, y: 1 }#{freeze}", "KEYS[:x]"], ["ks = #{syms}", "ks"], ["ks = #{strs}", "ks.map { |s| s.to_sym }"], ["KEYS = #{syms}", "#{strs}.map(&:intern)"], ["module Mm\n  KEYS = #{syms}#{freeze}\nend", "Mm::KEYS"]])
     k = lines[/KEYS|ks/]
     k = "Mm::KEYS" if lines.start_with?("module")
-    between = pick(["", "", "", "p #{k}.size", "p #{k}", "#{k} << :z rescue p(:frozen)", "#{k}.each { |s| p s }", "def chg(q) = q.clear\nchg(#{k}) rescue p(:frozen)", "#{k}.clear rescue p(:frozen)", "puts \"\#{#{k}}\"", *("ks = [:other]" if k == "ks"), "#{k}[0] = :zz rescue p(:frozen)", "u8 = #{k}\nu8.#{k == "KEYS" && lines.include?("{") ? "clear" : "pop"} rescue p(:frozen)"])
+    between = pick(["", "", "", "p #{k}.size", "p #{k}", "#{k} << :z rescue p(:frozen)", "#{k}.each { |s| p s }", "#{k}.#{pick(%w[to_a to_h freeze])}.#{pick(%w[clear pop shift])} rescue p(:frozen)", "#{k}.each { |s| s }.clear rescue p(:frozen)", "p(#{k}).clear rescue p(:frozen)", "#{k}.#{pick(%w[to_a freeze])}.each { |s| s << \"q\" } rescue p(:frozen)", "def chg(q) = q.clear\nchg(#{k}) rescue p(:frozen)", "#{k}.clear rescue p(:frozen)", "puts \"\#{#{k}}\"", *("ks = [:other]" if k == "ks"), "#{k}[0] = :zz rescue p(:frozen)", "u8 = #{k}\nu8.#{k == "KEYS" && lines.include?("{") ? "clear" : "pop"} rescue p(:frozen)"])
     data = @rng.rand(4).zero?
     front = !data && @rng.rand(5).zero? ? "nil, " : ""
     extra = @rng.rand(5).zero? ? ", :z9" : ""

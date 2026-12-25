@@ -74,13 +74,14 @@ module RequiredFilesCheck
     d = deps.sample(random: rng)
     call = ["require_relative \"lib/#{d}\"", "require_relative \"lib/#{d}\"", "require_relative \"lib/#{d}.rb\"", "require File.join(__dir__, \"lib\", \"#{d}\")", "require \"\#{__dir__}/lib/#{d}\"",
             "require File.expand_path(\"lib/#{d}\", __dir__)"].sample(random: rng)
-    case rng.rand(10)
+    case rng.rand(11)
     when 0 then "#{call} if $count > #{rng.rand(9)}"
     when 1 then "if $count.odd?\n  #{call}\nelse\n  puts \"even\"\n  require_relative \"lib/#{deps.sample(random: rng)}\"\nend"
     when 2 then "begin\n  #{call}\nrescue LoadError\n  puts \"no\"\nend"
     when 3 then "#{call} unless $count.zero?"
     when 4 then "puts #{call}"
     when 5 then "#{call} # 読み込む"
+    when 6 then "begin\n  #{call}\n  $count += 1\n  raise \"again\" if $count < 6\nrescue\n  #{["retry", "puts \"over\""].sample(random: rng)}\nend"
     else call
     end
   end

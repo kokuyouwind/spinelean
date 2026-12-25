@@ -22,6 +22,7 @@ Ruby は、ファイルを最初に読み込むときに1度だけ、その場�
   - トップレベルの引数のない `private`・`public`、`$~` や `$1` をトップレベルで読む、`using`・`binding`
   - 読み込まれるファイルの `__FILE__`・`__dir__`・`DATA`・`BEGIN`、トップレベルの `return`
 - 読み込んだかどうかが、`if` の枝や、`begin` の途中の例外で変わるファイルを、後でもう一度読み込むとき
+- `retry` のある `begin` の中の読み込み（CRuby は、2度目に通っても読み込まない）
 - `caller`・`source_location`・`$LOADED_FEATURES`・`autoload` など、場所や読み込んだファイルを見るとき
 - `require` を、名前を渡す `send` などで呼ぶとき
 

@@ -101,6 +101,9 @@ module RequiredFiles
         when Prism::IfNode, Prism::UnlessNode
           loaded = branches(unit, s, loaded)
         when Prism::BeginNode
+          # `retry` で本体をもう一度通っても、読み込みは1度だけ
+          next if s.rescue_clause && nodes(s.rescue_clause).any?(Prism::RetryNode)
+
           after = visit(unit, s.statements&.body || [], loaded)
           # 途中で例外が起きて rescue に移ると、読み込んだことにならない
           loaded = after.to_h { |f, how| [f, s.rescue_clause && !loaded.key?(f) ? :maybe : how] }

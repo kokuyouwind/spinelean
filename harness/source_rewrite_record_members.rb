@@ -20,6 +20,9 @@ module SourceRewrite
     # 中身を渡すが、中身が Symbol や数なら変えようがないもの
     LENDERS = %i[each each_with_index each_pair each_key map collect sort reverse first last values [] fetch to_a to_h zip select reject filter_map any? all? none? dup].freeze
 
+    # 受け手そのものを返しうるもの。返った値の行き先も見る
+    SELVES = %i[each each_with_index each_pair each_key to_a to_h freeze].freeze
+
     # 計算できない
     Unknown = Class.new(StandardError)
 
@@ -141,11 +144,21 @@ module SourceRewrite
     def untouched?(x, deep)
       up = @parent[x]
       return true if up.is_a?(Prism::SplatNode) || (up.is_a?(Prism::AssocSplatNode) && !deep)
-      return up.receiver.nil? && %i[p puts print].include?(up.name) if up.is_a?(Prism::ArgumentsNode) && (up = @parent[up]).is_a?(Prism::CallNode)
+      if up.is_a?(Prism::ArgumentsNode) && (up = @parent[up]).is_a?(Prism::CallNode)
+        return up.receiver.nil? && (%i[puts print].include?(up.name) || (up.name == :p && kept?(up, deep)))
+      end
       return true if up.is_a?(Prism::StatementsNode) && @parent[up].is_a?(Prism::EmbeddedStatementsNode)
       return false unless up.is_a?(Prism::CallNode) && up.receiver.equal?(x)
 
-      READERS.include?(up.name) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))
+      (READERS.include?(up.name) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))) && (!SELVES.include?(up.name) || kept?(up, deep))
+    end
+
+    # 名前の値そのものを返す式 c の結果を、捨てるか、書き換えずに読むだけか
+    def kept?(c, deep)
+      up = @parent[c]
+      return true if up.is_a?(Prism::StatementsNode) && (@parent[up].is_a?(Prism::ProgramNode) || !up.body.last.equal?(c))
+
+      up.is_a?(Prism::ConstantWriteNode) || up.is_a?(Prism::LocalVariableWriteNode) ? false : untouched?(c, deep)
     end
 
     # `Struct.new(*H[:k])`・`w.map(&:to_sym)` のように、計算できる式の一部か
