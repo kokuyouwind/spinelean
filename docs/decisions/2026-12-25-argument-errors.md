@@ -65,6 +65,21 @@ CRuby の `String#scan` は、ブロックを呼んだ後に、受け手の長�
 - `size` のない受け手（自作の Enumerable、終わりが数でない Range）の `each_slice(n)`・`each_cons(n)` は、n が 2^60 以上なら ArgumentError
   （`array size too big`）、2^30 を超えれば対象外（場所が取れるかが環境で変わる）。Spinel は場所を取らないので値を返す（`enumBufOfE`）
 
+### each_slice・each_cons の大きい個数の線引き
+
+CRuby の `enum_each_slice`・`enum_each_cons` は、要素を回す前に長さ n の配列の場所を取る。`size` のある受け手は n を要素の数まで縮めるが、
+`size` のない受け手は n のまま取るので、結果が n の大きさで3つに分かれる。
+
+| n（`size` のない受け手、CRuby モード） | CRuby | 意味論 |
+| --- | --- | --- |
+| 2^30 まで | 値を返す（8 GiB まで） | 値を返す |
+| 2^30 を超え、2^60 より小さい | 場所が取れれば値、取れなければ NoMemoryError。境目は、メモリの大きさと OS の割り当て方（overcommit）で変わる | 対象外 |
+| 2^60 以上 | 配列の長さの上限（`ARY_MAX_SIZE`、2^60 − 1）を超えるので、どの環境でも ArgumentError | ArgumentError |
+
+真ん中の範囲は、同じ CRuby でも環境で答えが違うので、どちらかに決めると別の環境で誤りになる。2^30 は、`ljust` や `1 << n` などの、入れ物を先に作る
+ほかの呼び出しと同じ線（docs/trust-boundary.md の「64ビットの境界とメモリの大きさ」）。2^30 以下でもメモリの小さい環境では NoMemoryError に
+なりうるが、意味論はメモリが足りることを前提にしている。
+
 ### 足した Integer・Array・zip の形
 
 - `Integer#upto`・`downto` の、Integer でない端。Float なら比べながら進み、比べられなければブロックを呼ぶ前に ArgumentError
