@@ -44,7 +44,6 @@ check-diff: array-more-check
 check-diff: array-rest-check
 check-diff: block-value-check
 check-diff: body-check
-check-diff: boundary-int-check
 check-diff: builtin-keyword-check
 check-diff: byte-str-check
 check-diff: complex-more-check
@@ -118,6 +117,7 @@ check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
 check-multi: block-argument-check
+check-multi: boundary-int-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: clock-value-check
