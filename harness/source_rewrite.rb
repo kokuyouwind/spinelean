@@ -744,9 +744,86 @@ module SourceRewrite
     def own_to_a?
       @src.match?(/\b(?:to_a|to_ary|method_missing|respond_to_missing\?|respond_to\?)(?!\w)/n) && @nodes.any? { |n|
         n.is_a?(Prism::DefNode) && %i[to_a to_ary method_missing respond_to_missing? respond_to?].include?(n.name) &&
-          # CoreBasePass と RangeValuePass が置いた Range の代わりのクラス。`*r` のほうを `*__sr_splat_range(r)`・`*__sr_range_list(r)` に直してある
-          !(n.name == :to_a && [:"Range#{PREFIX}base", :"Range#{PREFIX}v"].include?(enclosing(n, Prism::ClassNode)&.name))
+          !(n.name == :to_a && range_stand_in?(enclosing(n, Prism::ClassNode)))
       }
+    end
+
+    # `*x` を Array(x) に書き換えられないか。ふつうのクラスの to_a は、意味論の Array(x) が `*x` と同じに呼ぶ（nil なら [x]、配列でなければ
+    # TypeError）。to_ary は Array(x) だけが見る。組み込みのクラスとその子の to_a は、後の段が関数にするので呼ばれない
+    def splat_differs?
+      return false unless own_to_a? || code.match?(/\bto_a\b/n)
+
+      @nodes.any? do |n|
+        case n
+        when Prism::DefNode
+          next true if %i[to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
+          next false unless n.name == :to_a && !range_stand_in?(enclosing(n, Prism::ClassNode))
+
+          !n.receiver.nil? || core_owner?(n) || silent_nil?(n)
+        when Prism::AliasMethodNode then n.new_name.slice.delete_prefix(":") == "to_a" && (core_owner?(n) || silent_named?(n.old_name.slice.delete_prefix(":")))
+        when Prism::CallNode
+          as = n.arguments&.arguments || []
+          next false unless %i[attr_reader attr_accessor alias_method define_method].include?(n.name) && as.any? { |a| a.respond_to?(:unescaped) && a.unescaped == "to_a" }
+
+          core_owner?(n) || n.name == :define_method || (n.name == :alias_method && !(as[1].respond_to?(:unescaped) && !silent_named?(as[1].unescaped)))
+        end
+      end
+    end
+
+    # 引数 a を読んでも、ほかの引数の値が変わらないか。`*x` は自作の to_a を動かすことがある
+    def still_argument?(a) = a.is_a?(Prism::SplatNode) ? read_only?(a.expression) && !runs_to_a? : read_only?(a)
+
+    def runs_to_a?
+      return @runs_to_a unless @runs_to_a.nil?
+
+      @runs_to_a = code.match?(/\bto_a\b/n) && @nodes.any? do |n|
+        case n
+        when Prism::DefNode then n.name == :to_a && !range_stand_in?(enclosing(n, Prism::ClassNode))
+        when Prism::AliasMethodNode then n.new_name.slice.delete_prefix(":") == "to_a"
+        when Prism::CallNode then %i[attr_reader attr_accessor alias_method].include?(n.name) && (n.arguments&.arguments || []).any? { |a| a.respond_to?(:unescaped) && a.unescaped == "to_a" }
+        end
+      end
+    end
+
+    # def d が、何かした後に nil を返しうるか。意味論の Array(x) は、to_a が nil を返すと、呼んでいる間の出力と変更を落とす
+    # （Eval.lean の userConvO の誤り。直ったら外す）
+    def silent_nil?(d)
+      return false if d.body.nil?
+      return true unless d.body.is_a?(Prism::StatementsNode)
+
+      inside = descendants(d.body)
+      last = d.body.body.last
+      last = last.body.body.last while last.is_a?(Prism::ParenthesesNode) && last.body.is_a?(Prism::StatementsNode)
+      filled = last.is_a?(Prism::ArrayNode) || (last.is_a?(Prism::CallNode) && last.receiver && !last.safe_navigation? && ARRAY_CALLS.include?(last.name))
+      !(filled && inside.none?(Prism::ReturnNode)) && inside.any? { |n| CHANGING.include?(n.class) || (n.is_a?(Prism::CallNode) && n.name != :block_given?) }
+    end
+
+    # 名前 name の def に、何かした後に nil を返しうるものがあるか
+    def silent_named?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name.to_s == name && silent_nil?(d) }
+
+    # 配列の、いつも配列を返すメソッド
+    ARRAY_CALLS = %i[+ - * & | dup map collect select filter reject reverse sort sort_by push unshift concat append prepend compact flatten uniq drop take].freeze
+    # 値のほかに何かを変えるノード
+    CHANGING = [Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode, *Prism.constants.grep(/Write|Target/).map { Prism.const_get(_1) }].freeze
+
+    # CoreBasePass と RangeValuePass が置いた Range の代わりのクラスか。`*r` のほうを `*__sr_splat_range(r)`・`*__sr_range_list(r)` に直してある
+    def range_stand_in?(c) = [:"Range#{PREFIX}base", :"Range#{PREFIX}v"].include?(c&.name)
+
+    # n が、このファイルのふつうのクラスの本体の外にあるか
+    def core_owner?(n)
+      c = enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
+      seen = []
+      while c.is_a?(Prism::ClassNode)
+        return true if CORE_NAMES.include?(c.name) || seen.include?(c.name)
+
+        seen << c.name
+        up = @nodes.find { |x| x.is_a?(Prism::ClassNode) && x.name == c.name && x.superclass }&.superclass
+        return false if up.nil?
+        return true unless up.is_a?(Prism::ConstantReadNode)
+
+        c = @nodes.find { |x| x.is_a?(Prism::ClassNode) && x.name == up.name }
+      end
+      true
     end
 
     # `*x` の前に2つ以上の引数があるか、前にも後ろにも引数がある呼び出しで数が合わないとき、CRuby 4.0.4 は ArgumentError の「given」に
@@ -771,7 +848,7 @@ module SourceRewrite
       texts = parts.each_with_index.map do |es, i|
         next "[#{es.map { |e| text(e) }.join(", ")}]" unless es[0].is_a?(Prism::SplatNode)
 
-        still = i.positive? || parts.drop(1).flatten.all? { |e| read_only?(e.is_a?(Prism::SplatNode) ? e.expression : e) }
+        still = i.positive? || parts.drop(1).flatten.all? { |e| still_argument?(e) }
         still && (i.positive? || parts.size > 1) ? "Array(#{text(es[0].expression)})" : "[] + Array(#{text(es[0].expression)})"
       end
       "(#{texts.join(" + ")})"
@@ -1001,7 +1078,7 @@ module SourceRewrite
     private
 
     def plan
-      own_to_a = own_to_a?
+      own_to_a = splat_differs?
       # `:"a#{x}"` は、定義し直した to_sym を呼ばない
       own_to_sym = @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :to_sym }
       @nodes.each do |n|
@@ -1009,7 +1086,7 @@ module SourceRewrite
         when Prism::HashNode
           @edits[n] = -> { hash_text(n.elements) } if n.elements.any?(Prism::AssocSplatNode) && splat_hash?(n.elements)
         when Prism::ArrayNode
-          @edits[n] = -> { splat_array_text(n.elements) } if !own_to_a && n.elements.any?(Prism::SplatNode) && n.elements.none? { _1.is_a?(Prism::SplatNode) && _1.expression.nil? } && n.opening == "[" && !heredocs_in?(n) && !masgn?(n)
+          @edits[n] = -> { splat_array_text(n.elements) } if !own_to_a && n.elements.any?(Prism::SplatNode) && n.elements.none? { _1.is_a?(Prism::SplatNode) && _1.expression.nil? } && [nil, "["].include?(n.opening) && !heredocs_in?(n)
         when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode
           @edits[n] = -> { index_text(n) } if index_write?(n)
         when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode
@@ -1020,9 +1097,6 @@ module SourceRewrite
         end
       end
     end
-
-    # 多重代入の右辺の配列（`a, b = *x, 1`）は括弧がない
-    def masgn?(n) = n.opening_loc.nil?
 
     # harness/ast.rb がそのまま読む受け手・添字
     def operand?(n)
@@ -1874,6 +1948,7 @@ module SourceRewrite
     NotEqualPass,        # 組み込みのクラスの `==` を定義し直したファイルの `!=`（source_rewrite_implicit.rb）
     DynamicNewPass,      # 値にしたクラスの `k.new(…) { … }`（source_rewrite_class_values.rb）
     ClassValueCallPass,  # 値にしたクラスの関数の `k.f(…) { … }`（source_rewrite_class_values.rb）
+    CoreEnumForPass,     # 開き直した組み込みのクラスの中の `to_enum`（source_rewrite_enum_for.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
     MainSelfPass,        # トップレベルの `self` の値（source_rewrite_main_self.rb）
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）

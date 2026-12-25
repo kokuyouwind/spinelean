@@ -20,6 +20,8 @@ module SourceRewrite
     EVALS = %i[class_eval module_eval class_exec module_exec instance_eval instance_exec define_method define_singleton_method new define refine].freeze
     # def があるかどうかで、組み込みの動きが変わる名前（値を返して「定義がない」とは言えない）
     ASKED = %i[to_ary to_str to_int to_hash to_proc to_path to_io to_a to_sym to_r to_c to_f to_i to_enum coerce each respond_to? respond_to_missing? method_missing deconstruct deconstruct_keys initialize_dup initialize_clone begin end exception call to_open marshal_dump marshal_load encode_with to_json <=> === hash eql? ! != =~].freeze
+    # 条件の中で開き直しても読む組み込みのクラス。例外の文面で、値の名前が `an instance of C` になるもの
+    REOPENED = %i[Integer Float String Symbol Array Hash Range].freeze
     # 名前の値からメソッドを呼ぶか、尋ねるもの
     BY_NAME = %i[send public_send __send__ respond_to? method_defined? public_method_defined? private_method_defined? protected_method_defined? inject reduce to_enum enum_for each_entry].freeze
     PUBLISHED = %i[private public protected module_function private_class_method public_class_method].freeze
@@ -132,7 +134,7 @@ module SourceRewrite
     # 条件の中のクラス cs。前に、いつも動く定義があれば開き直し、なければ新しいクラス
     def classes(path, cs)
       all = @nodes.select { |n| SPACES.include?(n.class) && path(n) == path }
-      raise GiveUp if path.size == 1 && CORE_NAMES.include?(path[0])
+      return cs.each { |c| core_reopen(c, path[0]) } if path.size == 1 && CORE_NAMES.include?(path[0])
       return cs.each { |c| mismatch(c, path) } if cs.all? { |c| mismatch?(c, all[0], path) }
       raise GiveUp if all.map(&:class).uniq.size > 1
 
@@ -142,6 +144,14 @@ module SourceRewrite
       else
         fresh(path, cs, all)
       end
+    end
+
+    # 条件の中で開き直す組み込みのクラス。中身がふつうの def だけのもの
+    def core_reopen(c, name)
+      raise GiveUp unless c.is_a?(Prism::ClassNode) && c.superclass.nil? && REOPENED.include?(name) && body(c).all? { |s| s.is_a?(Prism::DefNode) && s.receiver.nil? }
+
+      (@cores ||= []) << name
+      reopen(c)
     end
 
     # c が、いつも動く前の定義 first（か、クラスでない値を入れた定数）と違う種類か
@@ -283,7 +293,7 @@ module SourceRewrite
 
     def methods(key, ds)
       raise GiveUp if key.single.is_a?(Prism::DefNode) || ds.any? { |d| heredocs_in?(d) }
-      raise GiveUp if key.path.size == 1 && CORE_NAMES.include?(key.path[0])
+      raise GiveUp if key.path.size == 1 && CORE_NAMES.include?(key.path[0]) && !@cores&.include?(key.path[0])
       raise GiveUp if @nodes.any? { |n| other_definition?(n, key.name) }
 
       maybe = @dynamic.include?(ds[0])
@@ -298,7 +308,8 @@ module SourceRewrite
       flag = "$#{temp}"
       ds.each_with_index { |d, i| @edits[d] = -> { switch(d, "#{flag} = #{i + 1}", ":#{symbol(d.name)}") } }
       made = -> { definition(key, ds, flag, maybe) }
-      at = anchor(ds[0])
+      # 組み込みのクラスの def は、番号が変わるまでもとのメソッドを呼ぶので、どの呼び出しよりも前に置ける
+      at = core?(key) ? @root.statements.body[0] : anchor(ds[0])
       if maybe
         @before[at] << -> { opened(key, ds[0], at, made.call) }
       else
@@ -361,8 +372,10 @@ module SourceRewrite
 
     # 定義 text を、文 at の前に置くための形
     def opened(key, d, at, text)
-      here = path(at)
+      # at がクラスの文なら、その外側に置く
+      here = SPACES.include?(at.class) ? path(at)[0..-2] : path(at)
       return text if here == key.path && !(key.path.empty? && key.single)
+      return "class #{key.path[0]}; #{text}; end" if here.empty? && core?(key)
       raise GiveUp unless here.empty? && key.path.size == 1
 
       c = @nodes.find { |n| SPACES.include?(n.class) && path(n) == key.path } || raise(GiveUp)
@@ -376,23 +389,24 @@ module SourceRewrite
       gone = maybe ? missing(key, ds) : nil
       params = ds.map { |d| d.parameters&.slice.to_s }.uniq
       # 定義がないときは、ここにある引数の並びと関係なく、NoMethodError が起きるか、上のメソッドが引数を受け取る
-      loose = gone&.match?(/\A(?:raise|super)/) && !fitting?(key.name, ds)
-      if params.size == 1 && !clash?(ds) && !loose
+      loose = gone&.match?(/\A(?:raise|super|alias)/) && !fitting?(key.name, ds)
+      base = gone == "alias" ? "#{temp}_#{SourceRewrite.plain_name(key.name)}" : nil
+      if params.size == 1 && !clash?(ds) && !loose && base.nil?
         chosen = branches(ds.map { |d| bare_body(d) }, flag, gone)
         return "def #{own}#{key.name}#{"(#{flat(params[0])})" unless params[0].empty?}; #{chosen}; end"
       end
 
       raise GiveUp if ds.any? { |d| descendants(d).any? { |n| n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) } || d.parameters&.keywords&.any? || d.parameters&.keyword_rest }
       names = ds.map { "#{temp}_v" }
-      block = ds.any? { |d| d.parameters&.block || descendants(d).any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[block_given? proc lambda].include?(n.name)) } }
+      block = base && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == key.name && n.block } || ds.any? { |d| d.parameters&.block || descendants(d).any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[block_given? proc lambda].include?(n.name)) } }
       count = ds.map { |d| only_required(d) }.uniq
       args = count.size == 1 && count[0] && !loose ? Array.new(count[0]) { temp } : ["*#{temp}"]
       args << "&#{temp}" if block
       versions = ds.zip(names).map { |d, n| "def #{own}#{n}#{"(#{flat(d.parameters.slice)})" if d.parameters}; #{bare_body(d)}; end" }
-      gone = "super(#{args.join(", ")})" if gone == "super"
+      gone = "#{base || "super"}(#{args.join(", ")})" if base || gone == "super"
       gone = gone.sub(/\Araise_by\((.*), (raise.*)\)\z/) { "(#{args[0].delete("*")}.empty? ? #{$1} : #{$2})" } if gone
       pass = args.empty? ? "" : "(#{args.join(", ")})"
-      "#{versions.join("; ")}; def #{own}#{key.name}#{pass}; #{branches(names.map { |n| "#{n}#{pass.empty? ? "()" : pass}" }, flag, gone)}; end"
+      "#{"alias #{base} #{key.name}; " if base}#{versions.join("; ")}; def #{own}#{key.name}#{pass}; #{branches(names.map { |n| "#{n}#{pass.empty? ? "()" : pass}" }, flag, gone)}; end"
     end
 
     # m を呼ぶところの引数の数が、どれも ds に合うか
@@ -455,6 +469,7 @@ module SourceRewrite
     # まだどの def も動いていないときの動き。ds は m の def
     def missing(key, ds)
       m = key.name
+      return core_method(key, ds) if core?(key)
       return "super" if above_in_program?(key, ds)
       return object_method(key, ds) if Object.method_defined?(m) || Object.private_method_defined?(m) || (key.single && Class.method_defined?(m))
       raise GiveUp if m == :initialize
@@ -475,6 +490,19 @@ module SourceRewrite
       # 変数のような書き方の呼び出しだけが、引数を渡さない
       raise GiveUp if calls.any? { |c| !c.variable_call? && (arguments(c).empty? || arguments(c).any?(Prism::SplatNode)) }
       "raise_by(#{name}, #{call})"
+    end
+
+    # 条件の中で開き直した、組み込みのクラスか
+    def core?(key) = key.path.size == 1 && @cores&.include?(key.path[0])
+
+    # 組み込みのクラスの m がまだ置き換わっていないときの動き。もとのメソッドに別名を付けて呼ぶ。もとからなければ NoMethodError
+    def core_method(key, ds)
+      k = Object.const_get(key.path[0])
+      raise GiveUp if k.private_method_defined?(key.name) || ds.any? { |d| hidden?(d) } || @nodes.any? { |n| SPACES.include?(n.class) && path(n) == key.path && !@dynamic.include?(n) }
+      return "alias" if k.method_defined?(key.name)
+      raise GiveUp if ASKED.include?(key.name) || MissingPass::CONVERSIONS.include?(key.name) || code.match?(/\brespond_to\?/n)
+
+      "raise(NoMethodError, \"undefined method '#{key.name}' for an instance of \#{self.class}\")"
     end
 
     # Object が持つ m と同じ動き
@@ -506,7 +534,12 @@ module SourceRewrite
         raise GiveUp if !found && (from.any? { |_, m| anywhere?([m], key.name) } || (seen.size > 1 && anywhere?([name], key.name)))
         up = cs.filter_map { |c| c.superclass if c.is_a?(Prism::ClassNode) }[0]
         raise GiveUp unless up.nil? || up.is_a?(Prism::ConstantReadNode)
-        raise GiveUp if up && CORE_NAMES.include?(up.name)
+        if up && CORE_NAMES.include?(up.name)
+          # `class B < String` の def がまだないときは、組み込みのメソッドに進む
+          k = Object.const_get(up.name) if %i[String Array Hash].include?(up.name)
+          raise GiveUp if found || key.single || k.nil? || Object.method_defined?(key.name) || k.private_method_defined?(key.name)
+          return k.method_defined?(key.name)
+        end
         name = up&.name
       end
       found

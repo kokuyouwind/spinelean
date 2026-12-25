@@ -378,6 +378,7 @@ tests/programs/scan_changes_receiver.rb ScanChangesReceiver
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
+tests/programs/seat_status.rb SeatStatus
 tests/programs/shape_registry.rb ShapeRegistry
 tests/programs/share_big.rb ShareBig
 tests/programs/shared_rate.rb SharedRate

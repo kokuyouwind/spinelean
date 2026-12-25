@@ -4385,6 +4385,11 @@ module SpinelAst
     unless @class_methods.include?(name) && !RECEIVER_SENDS.include?(name) && !CoreMethods::OBJECT.include?(name)
       raise Unsupported, "*x in a call of #{name}, which is not a method of a class in the file (#{loc(node)})"
     end
+    # 前に2つ以上の引数があって数が合わないと、CRuby 4.0.4 は例外の文の「given」に多すぎる数を書くことがある。
+    # 合わないことがありうる def なら、数で場合分けする書き換えに任せる
+    if pre.size >= 2 && find_nodes(@program_root) { |d| d.is_a?(Prism::DefNode) && d.name == node.name && (d.parameters&.rest.nil? || d.parameters.requireds.size + d.parameters.posts.size > pre.size) }.any?
+      raise Unsupported, "*x after two or more arguments in a call of #{name}, which does not take any number of arguments (#{loc(node)})"
+    end
     { t: "send", recv:, name: "%splat", args: [{ t: "sym", v: name }] + pre + [expr(as.last.expression)] }
   end
 

@@ -279,7 +279,7 @@ module SourceRewrite
     def case_node(c)
       cs = c.conditions.flat_map(&:conditions)
       return if c.predicate.nil? || cs.none? { |e| maybe_regexp?(e.is_a?(Prism::SplatNode) ? e.expression : e) || (e.is_a?(Prism::SplatNode) && @values.flows) }
-      return if heredocs_in?(c.predicate) || cs.any? { heredocs_in?(_1) } || (own_to_a? && cs.any?(Prism::SplatNode))
+      return if heredocs_in?(c.predicate) || cs.any? { heredocs_in?(_1) } || (splat_differs? && cs.any?(Prism::SplatNode))
 
       t = temp
       c.conditions.each_with_index { |w, i| @edits[w] = -> { when_text(c, w, i, t) } }

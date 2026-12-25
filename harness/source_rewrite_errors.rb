@@ -501,7 +501,7 @@ module SourceRewrite
     def class_text(name, c)
       up = c.superclass.name
       base = @bodies.key?(up) ? "#{up}#{SUFFIX}" : ROOT
-      body = c.body ? render(c.superclass.location.end_offset, c.end_keyword_loc.start_offset, [c.body]) : "; "
+      body = render(c.superclass.location.end_offset, c.end_keyword_loc.start_offset, [c.body].compact)
       text = overrides?(name) ? '"#{to_s}"' : "#{SUFFIX}_text"
       shown = " def #{SUFFIX}_raise = raise(#{name}.new(\"\#{message}\"));" if @methods.key?(:message)
       "class #{name}#{SUFFIX} < #{base}; def #{SUFFIX} = #{SUFFIX}_with(#{name}.new(#{text}), self); def #{SUFFIX}_name = #{name.to_s.gsub(/(?<=\w)__sr_(?=[A-Z])/, "::").dump};#{shown} #{body.to_s.sub(/\A\s*;/, "")}end".b

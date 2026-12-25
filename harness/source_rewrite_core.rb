@@ -151,7 +151,7 @@ module SourceRewrite
       out = []
       (@building ||= []) << out
       (n.body&.body || []).each do |d|
-        next if sub_member(n, d, out)
+        next if sub_member(n, d, out) || flag_set?(d)
 
         case d
         when Prism::DefNode
@@ -188,6 +188,13 @@ module SourceRewrite
       end
       @known.concat(out)
       out
+    end
+
+    # DynamicDefPass が条件の中の def の代わりに置いた `$__sr_1 = 1 if c` か。c は、このクラスの値に届かない式
+    def flag_set?(d)
+      return false unless (d.is_a?(Prism::IfNode) && d.subsequent.nil? || d.is_a?(Prism::UnlessNode) && d.else_clause.nil?) && d.statements&.body&.all? { |s| s.is_a?(Prism::GlobalVariableWriteNode) && s.name.start_with?("$#{PREFIX}") && s.value.is_a?(Prism::IntegerNode) }
+
+      descendants(d.predicate).none? { |x| x.is_a?(Prism::SelfNode) || (x.is_a?(Prism::CallNode) && x.receiver.nil?) || x.is_a?(Prism::DefNode) || x.class.name.include?("InstanceVariable") }
     end
 
     def hide(name)
