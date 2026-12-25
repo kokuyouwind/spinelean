@@ -34,10 +34,11 @@ module SourceRewrite
     def plain_classes
       raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == :raise || (d.receiver && %i[name exception].include?(d.name))) }
 
-      parents = @nodes.grep(Prism::ClassNode).to_h { |c| [c.name.to_s, c.superclass&.slice.to_s.delete_prefix("::")] }
+      # `class RuntimeError; …; end` は、もとのクラスの開き直し
+      parents = @nodes.grep(Prism::ClassNode).select(&:superclass).to_h { |c| [c.name.to_s, c.superclass.slice.delete_prefix("::")] }
       records, made = @nodes.grep(Prism::ConstantWriteNode).partition { |w| makes_class?(w.value) }.map { |ws| ws.map { _1.name.to_s } }
       names = @nodes.grep(Prism::ConstantReadNode).map { _1.name.to_s.delete_suffix("#{PREFIX}v") }.uniq - made
-      raise GiveUp if parents.keys.any? { |c| nested?(c) }
+      raise GiveUp if @nodes.grep(Prism::ClassNode).any? { |c| nested?(c.name.to_s) }
       raise GiveUp if @nodes.any? { |n| makes_class?(n) && !(@parent[n].is_a?(Prism::ConstantWriteNode) && n.receiver.name != :Class) }
 
       names.reject { |c| exception?(c, parents) } | records
