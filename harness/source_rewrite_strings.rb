@@ -174,22 +174,28 @@ module SourceRewrite
                   "n == 1 && !x.empty? ? [x.dup] : (y = x.sub(/\\A[\\t\\n\\v\\f\\r ]+/, \"\"); " \
                   "y.empty? ? (x.empty? || n == 0 ? [] : [\"\"]) : y.split(/[\\t\\n\\v\\f\\r ]+/, n)); end;".freeze
 
-    # `\\r\\n` で終わる行は扱わない。段落の後に続く改行は、どの段落にも入らない。最後の段落は chomp でも改行を落とさない
-    PARAGRAPHS = <<~RUBY.lines.map(&:strip).join(" ").freeze
-      def #{PREFIX}paragraphs(x, chomp);
+    # 段落の後に続く改行は、どの段落にも入らない。最後の段落は chomp でも改行を落とさない。
+    # chomp が落とす "\r" は、改行の前に奇数個並ぶときの1つだけ（CRuby の動き）
+    PARAGRAPHS = <<~'RUBY'.lines.map(&:strip).join(" ").gsub("PREFIX__", PREFIX).freeze
+      def PREFIX__paragraphs(x, chomp);
       return (chomp ? x.each_line("", chomp: true).to_a : x.each_line("").to_a) if !x.is_a?(String);
-      x.index("\\r").nil? || #{PREFIX}out_of_model("each_line(\\"\\") of this value");
       out = [];
       i = 0;
       while i < x.size;
-      j = x.index("\\n\\n", i);
-      if j.nil?;
-      out.push(x[i..]);
+      a = x.index("\n\n", i);
+      b = x.index("\n\r\n", i);
+      if a.nil? && b.nil?;
+      out.push(x[i, x.size]);
       i = x.size;
       else;
-      out.push(x[i, j - i + (chomp ? 0 : 2)]);
-      i = j + 2;
-      i += 1 while x[i] == "\\n";
+      wide = a.nil? || (!b.nil? && b < a);
+      j = wide ? b : a;
+      k = j + (wide ? 3 : 2);
+      n = 0;
+      n += 1 while chomp && n < j - i && x[j - 1 - n] == "\r";
+      out.push(chomp ? x[i, j - i - n % 2] : x[i, k - i]);
+      i = k;
+      i += (x[i] == "\n" ? 1 : 2) while x[i] == "\n" || x[i, 2] == "\r\n";
       end;
       end;
       out;

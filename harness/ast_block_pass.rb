@@ -431,12 +431,15 @@ module SpinelAst
 
   # `v.f(args, &k)`・`f(args, &k)` の f が、yield でブロックを呼ぶこのファイルのメソッドのとき。値の数 n が決まっているものだけ、
   # `v.f(args) { |x| k.call(x) }` に読む。recv がなければトップレベルのメソッド
-  def yield_pass(name, recv, args, pe, node)
+  def yield_pass(name, recv, args, pe, node, fn: nil)
     return nil if node.safe_navigation?
 
     arms = if recv
              users = user_defs(name) or return nil
-             users.map { |c, d| [c, d.parameters&.block ? nil : yield_size(d), d] }
+             users.map { |c, d| [c, d.parameters&.block ? nil : yield_size(d), d] } + mixin_arms(name, args.size, users)
+           elsif fn
+             d = function_def(fn) or return nil
+             [[nil, d.parameters&.block ? nil : yield_size(d), d]]
            else
              ds = @top_stmts.grep(Prism::DefNode).select { |d| d.receiver.nil? && d.name.to_s == name }
              [[nil, ds.size == 1 ? yield_size(ds[0]) : nil, ds[0]]]
@@ -457,6 +460,44 @@ module SpinelAst
       c ? { t: "if", cond: { t: "is_a", recv: r, class: c }, then: e, else: acc } : e
     end
     vars.reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
+  end
+
+  # Enumerable を取り込んだこのファイルのクラスのうち、name を自分では定義しないもの。each はいつも値を1つ渡し、name はブロックに
+  # 決まった数の値を渡す
+  MIXIN_SIZES = { "find_all" => 1, "inject" => 2, "reduce" => 2, "each_with_index" => 2, "each_with_object" => 2, "zip" => 1, "each_slice" => 1, "each_cons" => 1 }.freeze
+
+  def mixin_arms(name, argc, users)
+    n = MIXIN_SIZES[name]
+    return [] if n.nil? || !@class_methods.include?(name) || argc != { "each_with_object" => 1, "each_slice" => 1, "each_cons" => 1, "zip" => 1 }.fetch(name, 0) && !(argc == 1 && %w[inject reduce].include?(name))
+    return [] unless plain_each?
+
+    @class_nodes.keys.select { |c| !users.key?(c) && body_includes(class_body(@class_nodes[c])).include?("Enumerable") }.map { |c| [c, n, nil] }
+  end
+
+  # このファイルの each が、どれも値を1つ渡すか（`yield [a, b]` は、ブロックの引数に分けられる）
+  def plain_each?
+    return @plain_each unless @plain_each.nil?
+
+    eachs = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) && _1.name == :each }
+    @plain_each = eachs.any? && eachs.none? { _1.parameters&.block } && eachs.flat_map { |d| find_nodes(d) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
+      as = y.arguments&.arguments.to_a
+      as.size == 1 && ![Prism::ArrayNode, Prism::SplatNode, Prism::KeywordHashNode].any? { |c| as[0].is_a?(c) }
+    end
+  end
+
+  # `M.f` の、このファイルの def。上のクラスのものも見る。1つに決まらなければ nil
+  def function_def(fn)
+    m, name = fn.split(".", 2)
+    seen = []
+    while m && !seen.include?(m)
+      seen << m
+      body = (@class_nodes[m] || @module_defs[m])&.body
+      ds = body.is_a?(Prism::StatementsNode) ? body.body.select { |d| d.is_a?(Prism::DefNode) && d.name.to_s == name && d.receiver.is_a?(Prism::SelfNode) } : []
+      return ds[0] if ds.size == 1
+      return nil if ds.any?
+
+      m = @class_parents[m]
+    end
   end
 
   # `&k` で `&blk` を受け取る定義 ds に渡す式。Symbol の k は `->(x) { x.sym }`、Hash の k は `k.to_proc` にする。
@@ -541,6 +582,8 @@ module SpinelAst
     blk = ->(body, more = []) { block_twin(plain["_block"].merge(params: names, locals: names + more, body:)) }
     out = rest
     out = { t: "if", cond: { t: "is_a", recv: k, class: "Hash" }, then: blk[{ t: "send", recv: k, name: "[]", args: xs }], else: out } if n == 1
+    # ブロックを使わない def には、中身のないブロックで足りる
+    out = { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: blk[{ t: "nil" }], else: out } if n.zero?
     if [1, 2].include?(n) && (body = symbol_calls(k, n == 2))
       out = { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: blk[body[*xs], %w[__bp_x __bp_y]], else: out }
     end

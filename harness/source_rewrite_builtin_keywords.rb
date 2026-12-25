@@ -4,6 +4,8 @@ require_relative "source_rewrite_dispatch"
 
 # 組み込みのメソッドに渡すキーワード引数（docs/decisions/2026-12-24-builtin-keywords.md）と、
 # キーワード引数を受け取らない自作のメソッドに渡すもの（docs/decisions/2026-12-24-own-method-keywords.md）
+require_relative "source_rewrite_strings"
+
 module SourceRewrite
   module OwnNames
     private
@@ -146,7 +148,17 @@ module SourceRewrite
       "__sr_round_to" => <<~'RUBY',
         def __sr_round_to(x, digits, h)
           return x.round(digits) if x.nil?
-          __sr_out_of_model("round(half:) with digits that are not an Integer") unless digits.is_a?(Integer)
+          if x.is_a?(Rational) && !digits.is_a?(Integer)
+            __sr_half(h)
+            raise(TypeError, "not an integer")
+          end
+          if !digits.is_a?(Integer) && (x.is_a?(Integer) || x.is_a?(Float))
+            raise(TypeError, "no implicit conversion from nil to integer") if digits.nil?
+            raise(TypeError, "no implicit conversion of #{digits == true || digits == false ? digits : digits.class} into Integer") if digits == true || digits == false || digits.is_a?(String) || digits.is_a?(Symbol) || digits.is_a?(Array) || digits.is_a?(Hash)
+            __sr_out_of_model("round(half:) with digits that are not a number") unless digits.is_a?(Float) || digits.is_a?(Rational)
+            raise(RangeError, "float #{digits.nan? ? "NaN" : digits > 0 ? "Inf" : "-Inf"} out of range of integer") if digits.is_a?(Float) && (digits.nan? || digits.infinite?)
+            digits = digits.to_i
+          end
           return __sr_round_exact(x, digits, __sr_half(h)) if x.is_a?(Integer) || x.is_a?(Rational)
           return __sr_round_float(x, digits, __sr_half(h)) if x.is_a?(Float)
           __sr_out_of_model("round(half:) of this class")
@@ -167,11 +179,14 @@ module SourceRewrite
       "__sr_lines" => <<~'RUBY',
         def __sr_lines(s, sep, chomp)
           __sr_out_of_model("lines(chomp:) of this class") unless s.is_a?(String)
+          return __sr_blank_lines(s, chomp ? true : false) if sep == ""
           return s.lines(sep) if sep.nil? || !chomp
           __sr_separator(sep)
           s.lines(sep).map { |line| __sr_chomp(line, sep) }
         end
       RUBY
+      # 区切りが "" のとき（段落に分ける）
+      "__sr_blank_lines" => StringFormPass::PARAGRAPHS.sub("__sr_paragraphs", "__sr_blank_lines").sub(/return [^;]*String\); /, "").gsub("; ", "\n"),
       "__sr_gets" => <<~'RUBY',
         def __sr_gets(io, sep, chomp)
           __sr_separator(sep)
@@ -382,6 +397,7 @@ module SourceRewrite
       return convert(n, pos, kh) if n.receiver.nil? && %i[Rational Complex].include?(n.name) && (kh || @converting) && !@own[n.name]
       return if kh && n.name == :new && n.receiver && !heredocs_in?(n) && made_by_new(n, pos, filled(kh))
       return own_call(n, pos, kh) if kh && @plain[n.name] && !heredocs_in?(n)
+      return shared(n, pos, kh) if kh && @own[n.name] && SHARED.include?(n.name)
       return if @own[n.name] || heredocs_in?(n) || (n.receiver.nil? && !%i[p puts print format sprintf printf].include?(n.name))
       return named_format(n, pos[0], pos.drop(1), kh) if n.receiver.nil? && %i[format sprintf printf].include?(n.name) && kh
       return named_format(n, n.receiver, [], as[0]) if n.name == :% && as.size == 1 && as[0].is_a?(Prism::HashNode)
@@ -393,6 +409,57 @@ module SourceRewrite
       return ruled(n, pos, els) if RULES[n.name] && (kh || (n.name == :clone && as.empty?))
 
       hash_argument(n, pos, kh, els) if kh && (n.receiver ? value_method?(n) : true)
+    end
+
+    # このファイルのクラスにも、キーワードを取る同じ名前のメソッドがあっても、受け手のクラスで分けて書くもの
+    SHARED = %i[round lines each_line step].freeze
+    STEP = :"#{PREFIX}kw_step"
+
+    # `(t = x; t.is_a?(Foo) ? t.round(half: :even) : __sr_round(t, :even))`
+    def shared(n, pos, kh)
+      return if n.safe_navigation? || n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || heredocs_in?(n) || n.location.slice.include?("\n") || own_names(false)[n.name] || !kh.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.value && !e.value.is_a?(Prism::ImplicitNode) && read_only?(e.value) } || !pos.all? { read_only?(_1) }
+      return if n.block.is_a?(Prism::BlockArgumentNode) && !read_only?(n.block.expression)
+
+      owners = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == n.name }.map { |d| [enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode), d.receiver] }
+      return unless owners.all? { |c, r| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(c, Prism::ClassNode, Prism::ModuleNode).nil? && (r.nil? ? true : r.is_a?(Prism::SelfNode)) }
+      # クラスの関数は、下のクラスからも呼べる
+      return if owners.any? { |c, r| r && @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.superclass.respond_to?(:name) && k.superclass.name == c.name } }
+
+      # まだ定義していないクラスの値は、トップレベルの文にはない。def やブロックの中からは、いつ呼ばれるかわからない
+      late = owners.select { |c, _| c.location.start_offset > n.location.start_offset }
+      return if late.any? && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+
+      owners -= late
+      made = builtin_text(n, pos, kh) or return
+      tests = owners.map { |c, r| [c.name, r] }.uniq { |c, r| [c, r.nil?] }
+      @edits[n] = lambda do
+        t = temp
+        recv = text(n.receiver)
+        with = @edits[n.receiver]
+        @edits[n.receiver] = -> { t }
+        other = made.call
+        with ? @edits[n.receiver] = with : @edits.delete(n.receiver)
+        own = "#{t}.#{n.name}(#{render(n.arguments.location.start_offset, n.arguments.location.end_offset, [n.arguments])}#{", #{text(n.block)}" if n.block.is_a?(Prism::BlockArgumentNode)})#{" #{text(n.block)}" if n.block.is_a?(Prism::BlockNode)}"
+        next "(#{t} = (#{recv}); #{other})" if tests.empty?
+
+        "(#{t} = (#{recv}); #{tests.map { |c, r| r ? "#{t} == #{c}" : "#{t}.is_a?(#{c})" }.join(" || ")} ? #{own} : #{other})"
+      end
+    end
+
+    # 受け手が組み込みのクラスの値のときの文面を作る手続き。読めない形なら nil
+    def builtin_text(n, pos, kh)
+      if n.name == :step
+        ks = kh.elements.map { _1.key.unescaped }
+        return nil unless (ks - %w[to by]).empty? && ks.uniq.size == ks.size && (pos.empty? || (pos.size == 1 && ks == %w[by])) && !splats?(pos) && !n.block.is_a?(Prism::BlockArgumentNode)
+
+        return lambda do
+          args = [*(pos.empty? ? [] : [":to", text(pos[0])]), *kh.elements.flat_map { [":#{_1.key.unescaped}", text(_1.value)] }]
+          "#{text(n.receiver)}.#{STEP}(#{args.join(", ")})#{" #{text(n.block)}" if n.block}"
+        end
+      end
+      n.name == :each_line || (n.name == :lines && n.block) ? each_line(n, pos, filled(kh)) : ruled(n, pos, filled(kh))
+      made = @edits.delete(n)
+      made
     end
 
     # 空の `**{}` を除いた組

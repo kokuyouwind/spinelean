@@ -15,6 +15,10 @@ module SourceRewrite
     include Hoist
 
     LACKS = "#{PREFIX}lacks"
+    # NoMethodError とその上のクラス
+    RAISED = %i[NoMethodError NameError StandardError Exception].freeze
+    # 例外の起こし方と見え方を変えるメソッド
+    SHOWN = %i[initialize message to_s full_message detailed_message inspect exception new class backtrace set_backtrace cause == ===].freeze
     # rescue に書いてあれば、NoMethodError を受け取るクラス
     CAUGHT = %i[NoMethodError NameError StandardError].freeze
     # この書き方のあるファイルでは、名前がどこで定義されるかが文面から決まらない
@@ -24,12 +28,20 @@ module SourceRewrite
     ENUMERATORS = %i[times upto downto each_with_index each_slice each_cons each_entry each_char each_byte each_line each_key each_value each_pair each_index reverse_each
                      map collect flat_map collect_concat select filter reject filter_map partition group_by].freeze
 
+    # このファイルのメソッドにも組み込みのメソッドにもない名前の呼び出しを、NoMethodError を起こす文にしてよいか（CorePass も使う）
+    def self.tells?(source) = new(source, Prism.parse(source).value, nil).tells?
+
+    def tells?
+      return false if code.match?(DYNAMIC) || code.match?(ADDING) || helpers_redefined? || renamed_kind?
+
+      # 足した関数が起こす例外は、受け手・名前・引数を持たない。例外のクラスを開き直していれば、起こし方も変わる
+      @nodes.none? { |n| n.is_a?(Prism::DefNode) && %i[class nil?].include?(n.name) || n.is_a?(Prism::DefNode) && SHOWN.include?(n.name) && RAISED.include?(enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name) || detail?(n) }
+    end
+
     private
 
     def plan
-      return if !code.match?(/\brescue\b|NoMethodError|NameError/n) || code.match?(DYNAMIC) || code.match?(ADDING) || helpers_redefined? || renamed_kind?
-      # 足した関数が起こす例外は、受け手・名前・引数を持たない。例外のクラスを開き直していれば、起こし方も変わる
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[class nil?].include?(n.name) || space?(n) && CORE_ERRORS.include?(n.name) || detail?(n) }
+      return if !code.match?(/\brescue\b|NoMethodError|NameError/n) || !tells?
 
       @asks = []
       @names = nil

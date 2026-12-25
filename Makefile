@@ -87,6 +87,7 @@ check-diff: known-differences-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
+check-diff: misfit-call-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: rational-operands-check
@@ -453,6 +454,11 @@ string-identity-check: $(LEAN_DEP)
 .PHONY: block-passing-check
 block-passing-check: $(LEAN_DEP)
 	$(CRUBY) harness/block_passing_check.rb --seed 1 --count 200
+
+# 組み込みのメソッドが受け取らない呼び出しのランダムな差分テスト（docs/decisions/2026-12-25-misfit-calls.md）
+.PHONY: misfit-call-check
+misfit-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/misfit_call_check.rb --seed 1 --count 200
 
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check

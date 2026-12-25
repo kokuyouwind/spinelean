@@ -288,7 +288,7 @@ module SourceRewrite
         @edits[n] = lambda do
           front, r, shown = instance_exec(&h)
           name = sent ? "#{shown.shift}.to_s.reverse" : backward(n.name)
-          "(#{front}#{CALL} = [#{r}, #{name}, [#{shown.join(", ")}]]; #{inner(n)})"
+          "(#{front}#{CALL} = [#{environment?(n) ? ":#{PREFIX}env" : r}, #{name}, [#{shown.join(", ")}]]; #{inner(n)})"
         end
       elsif read_only?(n.receiver)
         # 引数は控えられない。受け手だけなら控えられる
@@ -296,6 +296,9 @@ module SourceRewrite
         @edits[n] = -> { "(#{CALL} = [#{text(n.receiver)}, #{name}]; #{inner(n)})" }
       end
     end
+
+    # ENV は値として扱えない。`e.key` と `e.message` に要る分だけ控える
+    def environment?(n) = n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :ENV && n.name == :fetch
 
     # --- 足す関数 ---
 
@@ -306,7 +309,9 @@ module SourceRewrite
         "def #{PREFIX}error_call(e, a); #{unknown} if a.nil?; " \
         "unless a.empty?; m = e.message; " \
         "if e.is_a?(FrozenError); ok = m == \"can't modify frozen \#{a[0].class}: \#{a[0].inspect}\"; " \
-        "elsif e.is_a?(KeyError); ok = a.size == 3 && a[1] == \"hctef\" && a[0].is_a?(Hash) && m == \"key not found: \#{a[2][0].inspect}\"; " \
+        "elsif e.is_a?(KeyError); h = a[0]; " \
+        "a = [h, a[1], a[2].reject { |k| h.key?(k) }] if a.size == 3 && a[1] == \"seulav_hctef\" && h.is_a?(Hash); " \
+        "ok = a.size == 3 && (a[1] == \"hctef\" || a[1] == \"seulav_hctef\") && (h.is_a?(Hash) || h == :#{PREFIX}env) && !a[2].empty? && m == \"key not found: \#{a[2][0].inspect}\"; " \
         "elsif a[1].nil?; ok = false; " \
         "else; n = a[1].reverse; r = a[0]; k = #{kind_text("r")}; ok = [\"undefined method '\#{n}' for \#{k}\", \"private method '\#{n}' called for \#{k}\", \"protected method '\#{n}' called for \#{k}\", \"undefined local variable or method '\#{n}' for \#{k}\"].index(m); end; " \
         "#{unknown} unless ok; end; a; end; "
@@ -316,7 +321,7 @@ module SourceRewrite
         next unless @fields.include?(name)
 
         value = case name
-                when :receiver then "raise(ArgumentError, \"no receiver is available\") if a.empty?; a[0]"
+                when :receiver then "raise(ArgumentError, \"no receiver is available\") if a.empty?; #{PREFIX}out_of_model(\"ENV as the receiver of an exception\") if a[0] == :#{PREFIX}env; a[0]"
                 when :key then "raise(ArgumentError, \"no key is available\") if a.empty?; a[2][0]"
                 else "#{PREFIX}out_of_model(\"args of an exception\") if a.size < 3; a[2]"
                 end

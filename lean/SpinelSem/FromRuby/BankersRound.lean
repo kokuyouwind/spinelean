@@ -34,7 +34,7 @@ def «__sr_round_float» : MethodDef where
 def «__sr_round_to» : MethodDef where
   name := "__sr_round_to"
   params := ["x", "digits", "h"]
-  body := (.seq (.ite (.isA (.var "x") "NilClass") (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.isA (.var "digits") "Integer") .nil (.send .nil "%oom:round(half:) with digits that are not an Integer" [])) (.seq (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.ret (.call "__sr_round_exact" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.seq (.ite (.isA (.var "x") "Float") (.ret (.call "__sr_round_float" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.send .nil "%oom:round(half:) of this class" [])))))
+  body := (.seq (.ite (.isA (.var "x") "NilClass") (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.andOp (.isA (.var "x") "Rational") (.notOp (.isA (.var "digits") "Integer"))) (.seq (.call "__sr_half" [(.var "h")]) (.raiseC "TypeError" (.str "not an integer"))) .nil) (.seq (.ite (.andOp (.notOp (.isA (.var "digits") "Integer")) (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Float"))) (.seq (.ite (.isA (.var "digits") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.opCall .eq (.var "digits") (.bool true)) (.opCall .eq (.var "digits") (.bool false))) (.isA (.var "digits") "String")) (.isA (.var "digits") "Symbol")) (.isA (.var "digits") "Array")) (.isA (.var "digits") "Hash")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.ite (.orOp (.opCall .eq (.var "digits") (.bool true)) (.opCall .eq (.var "digits") (.bool false))) (.var "digits") (.send .nil "%conv" [(.str "%class"), (.var "digits")])), (.str " into Integer")])) .nil) (.seq (.ite (.orOp (.isA (.var "digits") "Float") (.isA (.var "digits") "Rational")) .nil (.send .nil "%oom:round(half:) with digits that are not a number" [])) (.seq (.ite (.andOp (.isA (.var "digits") "Float") (.orOp (.send (.var "digits") "nan?" []) (.send (.var "digits") "infinite?" []))) (.raiseC "RangeError" (.interp [(.str "float "), (.ite (.send (.var "digits") "nan?" []) (.str "NaN") (.ite (.opCall .gt (.var "digits") (.int 0)) (.str "Inf") (.str "-Inf"))), (.str " out of range of integer")])) .nil) (.assign "digits" (.send (.var "digits") "to_i" [])))))) .nil) (.seq (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.ret (.call "__sr_round_exact" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.seq (.ite (.isA (.var "x") "Float") (.ret (.call "__sr_round_float" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.send .nil "%oom:round(half:) of this class" []))))))
 
 /-- `def settle(amount)` -/
 def «settle» : MethodDef where
@@ -201,10 +201,36 @@ def «__sr_round_to» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← if (← isAM "Integer" (← var "digits")).truthy then (do
-      pure .nil
+  let _ ← if (← andM (do isAM "Rational" (← var "x")) (do notM (← isAM "Integer" (← var "digits")))).truthy then (do
+      let _ ← call "__sr_half" [← var "h"]
+      raiseCM "TypeError" (← strLit "not an integer")
     ) else (do
-      dispatch call .nil "%oom:round(half:) with digits that are not an Integer" []
+      pure .nil
+    )
+  let _ ← if (← andM (do notM (← isAM "Integer" (← var "digits"))) (do orM (do isAM "Integer" (← var "x")) (do isAM "Float" (← var "x")))).truthy then (do
+      let _ ← if (← isAM "NilClass" (← var "digits")).truthy then (do
+          raiseCM "TypeError" (← strLit "no implicit conversion from nil to integer")
+        ) else (do
+          pure .nil
+        )
+      let _ ← if (← orM (do orM (do orM (do orM (do orM (do binopM call .eq (← var "digits") (.bool true)) (do binopM call .eq (← var "digits") (.bool false))) (do isAM "String" (← var "digits"))) (do isAM "Symbol" (← var "digits"))) (do isAM "Array" (← var "digits"))) (do isAM "Hash" (← var "digits"))).truthy then (do
+          raiseCM "TypeError" (← interp [← strLit "no implicit conversion of ", ← (if (← orM (do binopM call .eq (← var "digits") (.bool true)) (do binopM call .eq (← var "digits") (.bool false))).truthy then (do var "digits") else (do dispatch call .nil "%conv" [← strLit "%class", ← var "digits"])), ← strLit " into Integer"])
+        ) else (do
+          pure .nil
+        )
+      let _ ← if (← orM (do isAM "Float" (← var "digits")) (do isAM "Rational" (← var "digits"))).truthy then (do
+          pure .nil
+        ) else (do
+          dispatch call .nil "%oom:round(half:) with digits that are not a number" []
+        )
+      let _ ← if (← andM (do isAM "Float" (← var "digits")) (do orM (do dispatch call (← var "digits") "nan?" []) (do dispatch call (← var "digits") "infinite?" []))).truthy then (do
+          raiseCM "RangeError" (← interp [← strLit "float ", ← (if (← dispatch call (← var "digits") "nan?" []).truthy then (do strLit "NaN") else (do (if (← binopM call .gt (← var "digits") (← lit 0)).truthy then (do strLit "Inf") else (do strLit "-Inf")))), ← strLit " out of range of integer"])
+        ) else (do
+          pure .nil
+        )
+      assign "digits" (← dispatch call (← var "digits") "to_i" [])
+    ) else (do
+      pure .nil
     )
   let _ ← if (← orM (do isAM "Integer" (← var "x")) (do isAM "Rational" (← var "x"))).truthy then (do
       returnM (← call "__sr_round_exact" [← var "x", ← var "digits", ← call "__sr_half" [← var "h"]])

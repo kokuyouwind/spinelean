@@ -242,6 +242,7 @@ module SourceRewrite
     # 引数の数に上限のないメソッドと、組み込みのメソッドの、数える引数の数
     MANY = 8
     FEW = 4
+    WIDEST = 24
     # 組み込みのメソッドのうち、引数がいくつでもよいもの
     VARIADIC = %i[push append unshift prepend insert concat union difference intersection merge merge! update zip product values_at fetch_values
                   slice except dig format sprintf printf call yield () new delete count tr send __send__ public_send].freeze
@@ -249,6 +250,8 @@ module SourceRewrite
     LIMITS = { send: [1, MANY], __send__: [1, MANY], public_send: [1, MANY], format: [1, MANY], sprintf: [1, MANY], printf: [1, MANY], merge: [0, 4], merge!: [0, 4], update: [0, 4],
                permutation: [0, 1], raise: [0, 2] }.freeze
     NEW_LIMITS = { Hash: [0, 1], String: [0, 1], StringIO: [0, 1], Object: [0, 0], Set: [0, 1], Array: [0, 2], Regexp: [1, 2] }.freeze
+    # 組み込みのクラスの new が受け取る引数の数（多すぎるときの message の書き方）
+    NEW_COUNTS = { Hash: "0..1", String: "0..1", Array: "0..2", Object: "0", Set: "0..1", Regexp: "1..2" }.freeze
     # 1つずつ呼んでも同じに出力するもの
     OUTPUT = %i[p puts print].freeze
     # 場合分けの文面の長さの上限。ブロックは枝の数だけ写すので、入れ子になると長くなる
@@ -431,12 +434,16 @@ module SourceRewrite
       end
 
       fixed = front.size + back.size
-      min, max, error = arity(n)
+      min, max, error, short = arity(n)
+      short ||= error
+      given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}}, expected"
       out = ([min - fixed, 0].max..[max - fixed, 0].max).map do |k|
+        next "#{list}.size == #{k} ? raise(ArgumentError, \"wrong number of arguments #{given} #{short})\") : " if short && kw.nil? && k + fixed < called(n).map { takes(_1)[0] }.max && called(n).any? { keywords?(_1) }
+
         "#{list}.size == #{k} ? #{bare_call(n, recv, [*front, *Array.new(k) { "#{list}[#{_1}]" }, *back], kw, block)} : "
       end
-      last = if error && kw.nil? && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments (given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}}, expected #{error})\")"
-             else "#{PREFIX}out_of_model(\"*x with more than #{[max - fixed, 0].max} elements\")"
+      last = if error && kw.nil? && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments #{given} #{error})\")"
+             else wrong_count(n, recv, given, kw) || "#{PREFIX}out_of_model(\"*x with more than #{[max - fixed, 0].max} elements\")"
              end
       out = out.join + last
       if %i[push append].include?(name) && n.receiver && n.block.nil? && kw.nil? && !@defs.key?(name)
@@ -446,9 +453,36 @@ module SourceRewrite
       out
     end
 
+    # 組み込みのクラスの new と、受け手がこのファイルのクラスの値の呼び出しで、引数が多すぎるときの ArgumentError。決められなければ nil
+    def wrong_count(n, recv, given, kw)
+      return nil if !n.is_a?(Prism::CallNode) || n.block || miscounted?(n)
+      # キーワード引数の値は、例外の前に決まる
+      return nil if kw && !kw.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.value && !e.value.is_a?(Prism::ImplicitNode) }
+
+      ds = called(n)
+      if n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && ds.empty?
+        expected = NEW_COUNTS[n.receiver.name] or return nil
+        return "(#{"[#{kw.elements.map { text(_1.value) }.join(", ")}]; " if kw}raise(ArgumentError, \"wrong number of arguments #{given} #{expected})\"))"
+      end
+      return nil if kw || n.receiver.nil? || BUILTIN[n.name] || ds.empty? || ds.any? { |d| asks_keyword?(d) || singleton_def?(d) || !owner_class(d).is_a?(Prism::ClassNode) || !unconditional?(d) || owner_class(d).location.start_offset > n.location.start_offset } || code.match?(/\bmethod_missing\b|\bprivate\b|\bprotected\b|\bdefine_method\b/n)
+
+      return nil if ds.map { owner_class(_1).name }.uniq.size < ds.size || ds.any? { |d| takes(d)[1].nil? } || ds.any? { |d| (up = owner_class(d).superclass) && !up.is_a?(Prism::ConstantReadNode) }
+
+      ks = ds.map { [owner_class(_1), *takes(_1)] }
+      # 上下のクラスの両方が定義していれば、数え方が同じときだけ
+      return nil if ks.map { _1.drop(1) }.uniq.size > 1 && ks.any? { |c, *| c.superclass }
+
+      tests = ks.group_by { _1.drop(1) }.map do |(min, max), cs|
+        "#{cs.map { "#{recv}.is_a?(#{_1[0].name})" }.join(" || ").then { cs.size > 1 ? "(#{_1})" : _1 }} ? raise(ArgumentError, \"wrong number of arguments #{given} #{min == max ? max : "#{min}..#{max}"})\") : "
+      end
+      "#{tests.join}#{PREFIX}out_of_model(\"*x with too many elements\")"
+    end
+
+    def asks_keyword?(d) = !d.parameters.nil? && (d.parameters.keywords.any?(Prism::RequiredKeywordParameterNode) || d.parameters.keyword_rest.is_a?(Prism::NoKeywordsParameterNode))
+
     # 数える引数の数の下限と上限と、上限より多いときの ArgumentError の「expected」（呼ぶメソッドが1つに決まらなければ nil）
     def arity(n)
-      return [0, MANY, nil] if n.is_a?(Prism::YieldNode)
+      return [0, many, nil] if n.is_a?(Prism::YieldNode)
 
       ds = called(n)
       builtin = n.is_a?(Prism::SuperNode) || (BUILTIN[n.name] && !(n.name == :new && !ds.empty?) && !(n.receiver.nil? && !ds.empty?))
@@ -457,20 +491,32 @@ module SourceRewrite
       # キーワード引数を持つメソッドの、数の合わない呼び出しは、KeywordPass が読めない
       kw = ds.any? { |d| keywords?(d) }
       least = kw || ds.empty? ? sizes.map(&:first).min : 0
-      return [least, MANY, nil] if sizes.any? { _1[1].nil? }
+      if sizes.any? { _1[1].nil? }
+        # `def f(a, *, **)` に足りないとき
+        short = "#{sizes[0][0]}+" if kw && fixed_target?(n, ds, builtin)
+        return [short ? 0 : least, many, nil, short]
+      end
 
       top = sizes.map(&:last).max
-      return [least, kw || ds.empty? || miscounted?(n) ? top : top + 2, nil] unless ds.size == 1 && !builtin && n.receiver.nil? && !keywords?(ds[0]) && owner_class(ds[0]).nil? && unconditional?(ds[0])
+      return [least, kw || ds.empty? || miscounted?(n) ? top : top + 2, nil] unless fixed_target?(n, ds, builtin)
 
       min, max = sizes[0]
       [0, max, min == max ? max.to_s : "#{min}..#{max}"]
+    end
+
+    # レシーバのない呼び出しで、呼ぶのがトップレベルの1つの def と決まるか
+    def fixed_target?(n, ds, builtin) = ds.size == 1 && !builtin && n.receiver.nil? && !asks_keyword?(ds[0]) && owner_class(ds[0]).nil? && unconditional?(ds[0])
+
+    # いくつでもよい引数を並べる数の上限。このファイルのブロックや def が、それより多く受け取るなら、その数
+    def many
+      @many ||= [MANY, [@nodes.grep(Prism::ParametersNode).reject { |p| enclosing(p, Prism::ClassNode)&.name&.to_s&.include?(PREFIX) }.map { |p| p.requireds.size + p.optionals.size + p.posts.size }.max || 0, WIDEST].min].max
     end
 
     def builtin_sizes(n)
       return [0, FEW] unless n.is_a?(Prism::CallNode)
 
       found = n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) ? NEW_LIMITS[n.receiver.name] : LIMITS[n.name]
-      found || [0, VARIADIC.include?(n.name) ? MANY : FEW]
+      found || [0, VARIADIC.include?(n.name) ? many : FEW]
     end
 
     # def が受け取る引数の数の、下限と上限（`*r` があれば nil）

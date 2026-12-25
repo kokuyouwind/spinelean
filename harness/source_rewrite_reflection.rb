@@ -144,7 +144,12 @@ module SourceRewrite
 
     def fold(n)
       as = n.arguments.arguments.map { text(_1) }
-      "#{PREFIX}fold#{as.size}(#{text(n.receiver)}, #{as.join(", ")})"
+      # nil の NoMethodError は、名前がわかるところで起こす
+      nothing = "raise(NoMethodError, \"undefined method '#{n.name}' for nil\")" if code.include?("NoMethodError")
+      return "#{PREFIX}fold#{as.size}(#{text(n.receiver)}, #{as.join(", ")})" unless nothing
+
+      ts = Array.new(as.size + 1) { temp }
+      "(#{ts.zip([text(n.receiver), *as]).map { |t, a| "#{t} = #{a}" }.join("; ")}; #{ts[0]}.nil? ? #{nothing} : #{PREFIX}fold#{as.size}(#{ts.join(", ")}))"
     end
 
     def fold_text

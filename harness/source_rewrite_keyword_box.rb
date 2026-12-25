@@ -269,9 +269,26 @@ module SourceRewrite
       takes = BuiltinKeywordPass.own_target?(c.name) && (BUILTIN[c.name] || @nodes.any? { _1.is_a?(Prism::DefNode) && _1.name == c.name }) && !(c.name == :merge && code.match?(/\bSet\b|\bto_set\b/n))
       takes ||= c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && plain_initialize?(c.receiver.name)
       refused = "#{PREFIX}out_of_model(\"keyword arguments to #{c.name} of another class\")"
-      return takes ? call(c, recv, [*front, hash]) : refused if some
+      if some
+        return call(c, recv, [*front, hash]) if takes
+
+        r = temp
+        missing = missing_on_core(c.name, r) unless c.receiver.nil? || c.name == :new
+        return missing ? "(#{r} = #{recv}; #{[*front.map { |a| a.start_with?("*") ? "[#{a}]" : a }, hash].join("; ")}; #{missing}#{refused})" : refused
+      end
       h = temp
       "((#{h} = #{hash}).empty? ? #{call(c, recv, front)} : #{takes ? call(c, recv, [*front, h]) : refused})"
+    end
+
+    # 値 r が、そのメソッドのない組み込みのクラスの値なら NoMethodError にする `条件 ? raise(…) : `
+    def missing_on_core(name, r)
+      return nil if Object.method_defined?(name) || Object.private_method_defined?(name) || !LacksPass.tells?(@src)
+      return nil if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name && !(o = owner_class(d)) || o && CORE_NAMES.include?(o.name) }
+
+      kinds = %i[Integer Float String Symbol Array Hash NilClass].reject { |k| Object.const_get(k).method_defined?(name) || classes.key?(k) }
+      return nil if kinds.empty?
+
+      "#{kinds.map { |k| "#{r}.instance_of?(#{k})" }.join(" || ")} ? raise(NoMethodError, \"undefined method '#{name}' for \#{#{r}.nil? ? \"nil\" : \"an instance of \#{#{r}.class}\"}\") : "
     end
 
     # クラス name の new が、このファイルの、キーワードを取らない initialize を呼ぶか

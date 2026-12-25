@@ -695,7 +695,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
@@ -713,6 +713,7 @@ module SpinelAst
     # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
     @uses_num = find_nodes(root) { num_node?(_1) }.any?
     @rescues = source.b.match?(/\brescue\b/n)
+    @top_defs = stmts.grep(Prism::DefNode).select { _1.receiver.nil? }.map(&:name)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -2465,6 +2466,8 @@ module SpinelAst
         if OPEN_CLASSES[name].include?(mname)
           raise Unsupported, "redefining the builtin method #{name}##{mname} (#{loc(n)})"
         end
+        # ほかのクラスの値に呼んだときの message が `private method '…' called for` になる。意味論は `undefined method` にする
+        raise Unsupported, "method #{mname} in a reopened #{name} and at the top level (#{loc(n)})" if @rescues && @top_defs.include?(n.name)
         raise Unsupported, "&block parameter in a reopened #{name} (#{loc(n)})" if n.parameters&.block
         raise Unsupported, "instance variable in a reopened #{name} (#{loc(n)})" if ivar_inside?(n)
         @ctx = { members: class_member_names(node), init: false, builtin: name }
@@ -4063,7 +4066,7 @@ module SpinelAst
     end
     divide_block_check(node) if name == "divide" && !@class_methods.include?(name)
     dual = dual_block(node) and return dual
-    return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
+    return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || (@blk_methods.include?(name) && !blockless_function?(node))
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
     end
@@ -4093,6 +4096,7 @@ module SpinelAst
       else
         raise Unsupported, "block on #{name} without a receiver (#{loc(node)})"
       end
+    name = "step" if step_kw?(node)
     user = @class_methods.include?(name)
     enum = BUILTIN_ENUM_SENDS.include?(name)
     raise Unsupported, "block on #{name} (#{loc(node)})" unless user || enum || BLOCK_SENDS.include?(name)
@@ -4255,6 +4259,9 @@ module SpinelAst
     blk
   end
 
+  # 同じ名前のほかの def が `&blk` を受け取っていても、`&blk` を受け取らない `M.f` の呼び出しか
+  def blockless_function?(node) = (fn = self_function(node)) && (d = function_def(fn)) && d.parameters&.block.nil?
+
   # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`。ブロックを書いたなら、それを Proc にして渡す
   def proc_call(node)
     name = node.name.to_s
@@ -4284,7 +4291,8 @@ module SpinelAst
         proc_lit(node.block, false, block_lit: true)
       end
     if fn
-      { t: "call_proc", name: fn, args:, block: pe }
+      passed = yield_pass(fn, nil, args, pe, node, fn:) if node.block.is_a?(Prism::BlockArgumentNode)
+      passed || { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
       passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
@@ -4926,7 +4934,7 @@ module SpinelAst
 
   # docs/decisions/2026-12-04-endless-step.md: レシーバつきの `step` で、最後の引数がキーワード引数か
   def step_kw?(node)
-    node.receiver && node.name == :step && node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode)
+    node.receiver && (@rewritten && node.name == SourceRewrite::BuiltinKeywordPass::STEP || node.name == :step && node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode))
   end
 
   # `step` のキーワード引数を、キーの Symbol と値を書いた順に並べた `%step_kw` の引数にする。キーは to・by だけ（CRuby の
@@ -4934,6 +4942,9 @@ module SpinelAst
   # ArgumentError にする形（`x.step(e, to: m)`・`x.step(e, s, by: t)`・ほかのキー）は spinelean の Ruby の外にする。
   # クラスに step を定義していれば、レシーバがそのクラスのオブジェクトかもしれないので読まない
   def step_kw_args(node)
+    # `x.__sr_kw_step(:to, e, :by, s)`: step を定義するクラスもあるファイルの、受け手が組み込みのクラスの値のとき
+    return node.arguments.arguments.map { expr(_1) } if node.name != :step
+
     raise Unsupported, "step with keywords in a program that defines a step method (#{loc(node)})" if @class_methods.include?("step")
     *pos, kh = node.arguments.arguments
     pairs = keyword_pairs(kh)
