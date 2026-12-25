@@ -419,6 +419,7 @@ tests/programs/sum_until_stop.rb SumUntilStop
 tests/programs/swap_items.rb SwapItems
 tests/programs/swapped_codec.rb SwappedCodec
 tests/programs/symbol_block.rb SymbolBlock
+tests/programs/tagged_name.rb TaggedName
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec
 tests/programs/tax_method.rb TaxMethod

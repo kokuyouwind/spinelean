@@ -23,7 +23,7 @@ def program : Program := [
   .expr (.send (.send (.var "names") "[]" [(.int 0)]) "<<" [(.str "by")]),
   .expr (.pOut [(.send (.var "names") "sort" [])]),
   .expr (.pOut [(.send (.var "names") "max" [])]),
-  .expr (.assign "mixed" (.arr [(.str "m"), (.send (.str "k") "%str_new" []), (.str "z")])),
+  .expr (.assign "mixed" (.arr [(.send .nil "%conv" [(.str "%str_lit"), (.str "m")]), (.send (.str "k") "%str_new" []), (.send .nil "%conv" [(.str "%str_lit"), (.str "z")])])),
   .expr (.pOut [(.send (.var "mixed") "sort" [])]),
   .expr (.pOut [(.send (.var "mixed") "min" [])]),
   .expr (.pOut [(.send (.var "mixed") "max" [])]),

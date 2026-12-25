@@ -13,7 +13,7 @@ class StringFlow
   STORES = %w[push unshift append insert store fill << []= fetch concat replace].freeze
 
   # いつも新しいオブジェクトを返す組み込みのメソッド（受け手や要素そのものは返さない）
-  MAKES = %w[dup clone %str_new %fresh split chars map collect flat_map select filter reject filter_map sort sort_by to_a keys values zip
+  MAKES = %w[dup clone to_ary to_h %str_new %fresh split chars map collect flat_map select filter reject filter_map sort sort_by to_a keys values zip
              flatten uniq compact drop take reverse rotate bytes codepoints lines partition rpartition scan each_slice group_by].freeze
   # 要素の1つを返す組み込みのメソッド
   PICKS = %w[[] at first last].freeze
@@ -84,7 +84,7 @@ class StringFlow
       called("initialize", n[:args], scope)
       n[:args].each { @elements << [_1, scope] }
     when "yield" then n[:args].each { @elements << [_1, scope] }
-    when "array" then n[:elems].each { @elements << [_1, scope] }
+    when "array" then n[:elems].each { @elements << [_1, scope] } unless n[:elems].all? { _1[:t] == "str" }
     when "hash" then n[:elems].each_with_index { |e, i| @elements << [e, scope] if i.even? }
     when "next" then @block_values << [n[:value], scope]
     when "send", "send_block", "send_proc" then note_send(n, scope)

@@ -873,7 +873,7 @@ module SpinelAst
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), @class_methods | @top_methods, sets: @by_identity, frozen: @frozen_literals)
+    FreshStrings.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), @class_methods | @top_methods, sets: @by_identity, literals: @literals)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -890,6 +890,19 @@ module SpinelAst
     end
   end
 
+  # 同一性か凍結が見えうるリテラルの読み方（docs/decisions/2026-12-25-string-literals.md）。:frozen は凍結した String、:fresh は `%str_lit`
+  # （CRuby では書き換えできる String、Spinel では凍結した String）、nil は読まない（意味論が対象外で止まる）。
+  # 次のファイルは読まない: `x.+@`（CRuby の `+x` は、x が書き換える前のリテラルのときだけ複製する）、リテラルの `.freeze`
+  # （凍結を調べないファイルでは、ただのリテラルに読む）
+  def literals_as(root, calls)
+    return :frozen if @frozen_literals
+
+    text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
+    copies = ->(n) { n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : n.is_a?(Prism::SymbolNode) && n.unescaped == "+@" }
+    freezes = !@freeze_literals && calls.any? { _1.name == :freeze && text.(_1.receiver) }
+    frozen_literals?(root) || freezes || !find_nodes(root, &copies).empty? ? nil : :fresh
+  end
+
   def freeze_init(root)
     # `frozen_string_literal: true` と書いたファイルのリテラル。StringIO は凍結した String を渡すと読むだけになるので、足さない
     @frozen_literals = root.slice.match?(/frozen\?|FrozenError|equal\?/) && !@required.include?("stringio") && frozen_literals?(root)
@@ -902,6 +915,7 @@ module SpinelAst
     @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
     # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
+    @literals = literals_as(root, calls)
     # 要素を同一性で比べる Set があれば、値オブジェクトの同一性も見える（docs/decisions/2026-12-23-set-hash-rest.md）
     @by_identity = !find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :compare_by_identity }.empty?
     @freeze_heap ||= @by_identity

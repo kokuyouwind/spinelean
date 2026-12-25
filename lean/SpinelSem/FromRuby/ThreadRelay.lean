@@ -105,7 +105,7 @@ def program : Program := [
   .defn «__sr_take»,
   .defn «relay»,
   .expr (.pOut [(.call "relay" [(.int 1), (.int 2)])]),
-  .expr (.pOut [(.call "relay" [(.str "a"), (.float 25 (-1))])])]
+  .expr (.pOut [(.call "relay" [(.send .nil "%conv" [(.str "%str_lit"), (.str "a")]), (.float 25 (-1))])])]
 
 end SpinelSem.FromRuby.ThreadRelay
 
