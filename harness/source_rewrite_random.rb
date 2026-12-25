@@ -36,7 +36,7 @@ module SourceRewrite
     }.freeze
     WORDS = {
       stop: "#{PREFIX}out_of_model(\"a value that depends on a random number\")",
-      count: "#{PREFIX}out_of_model(\"a random sample with a size that is not an Integer\") unless n.is_a?(Integer); raise(ArgumentError, \"negative sample number\") if n < 0",
+      count: "#{PREFIX}out_of_model(\"a random sample with a size that is not an Integer\") unless n.is_a?(Integer); raise(RangeError, \"bignum too big to convert into 'long'\") if n > 9223372036854775807 || n < -9223372036854775808; raise(ArgumentError, \"negative sample number\") if n < 0",
       plain: "(xs.all? { |x| x.is_a?(Integer) } || (xs.all? { |x| x.is_a?(String) } && xs.uniq.size == xs.size))"
     }.freeze
     # 出うる値の範囲。最大の値が出ないときは open

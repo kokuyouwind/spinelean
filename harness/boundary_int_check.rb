@@ -11,8 +11,10 @@
 #      b  CRuby と意味論が一致し、意味論の Spinel モードも Spinel と違う（Spinel のバグの候補）
 #      o  意味論の対象外（CRuby が NoMemoryError になりうる大きさなど。CRuby では動かさない）
 # 2. 受け手・メソッド・引数をランダムに組み合わせた式を、CRuby と意味論（CRuby モード）で比べる。対象外と読めないものは数えるだけ。
+# 3. harness/boundary_int_templates.txt の式に境界の値を入れ、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
+#    ふだんは種で選んだものだけ。--all で全部（10分以上かかる）
 #
-#   harness/boundary_int_check.rb [--seed N] [--count N] [--update]
+#   harness/boundary_int_check.rb [--seed N] [--count N] [--update] [--all]
 
 require "etc"
 require_relative "runners"
@@ -21,13 +23,15 @@ Encoding.default_external = Encoding::UTF_8
 seed = 1
 count = 400
 update = false
+all = false
 args = ARGV.dup
 until args.empty?
   case args.shift
   when "--seed" then seed = Integer(args.shift)
   when "--count" then count = Integer(args.shift)
   when "--update" then update = true
-  else abort "usage: harness/boundary_int_check.rb [--seed N] [--count N] [--update]"
+  when "--all" then all = true
+  else abort "usage: harness/boundary_int_check.rb [--seed N] [--count N] [--update] [--all]"
   end
 end
 
@@ -82,7 +86,7 @@ def mark(code, i)
   return ["x", why] unless kind == :same
 
   native = run_spinel(path, BUILD, timeout: 60)
-  return ["x", "Spinel のコンパイラが途中で止められました: #{native.show}"] if native.status == -2
+  return ["x", "Spinel が時間切れか、途中で止められました: #{native.show}"] if native.status.nil? || native.status == -2 || native.exc == "Timeout"
 
   model = lean(json, "spinel")
   near = model.exc == "LeanOutOfModel" || native.exc.to_s.start_with?("SpinelCompileError") || model.to_h == native.to_h
@@ -144,8 +148,58 @@ if (k = results.index { |kind, _| kind == :bad })
   puts random[k], results[k][1]
   abort "boundary-int-check: ランダムな式で CRuby と意味論が違います（--seed #{seed}）"
 end
+
+VALUES = [2**31 - 1, 2**31, 2**31 + 1, 2**32 + 1, 2**62 - 1, 2**62, 2**62 + 1, 2**63 - 2, 2**63 - 1, 2**63, 2**63 + 1, 2**64 - 1, 2**64, 2**64 + 1]
+         .flat_map { |v| [v, -v] }.push(-2**63 - 2, 1, -1, -400).freeze
+# 式の番号の行の後に、式の値か例外のクラスを出す。変数の型がほかの式と混ざらないように、式ごとにメソッドにする
+def swept(xs)
+  xs.map do |i, code|
+    *setup, last = code.split(" ;; ")
+    "puts \"@#{i}\"\ndef f#{i}\n#{setup.join("\n")}\nbegin; p((#{last})); rescue => e; puts e.class; end\nend\nf#{i}\n"
+  end.join
+end
+
+# 番号 => 出力。まとめて動かし、コンパイルを断られたり途中で終わったりしたら分ける。1つでも動かないものは入れない
+def native_outputs(xs, mode, name)
+  path = File.join(BUILD, "#{name}.rb")
+  File.write(path, swept(xs))
+  r = mode == "cruby" ? run([CRUBY, "--disable-gems", path], timeout: 20, mem: MEM) : run_spinel(path, BUILD, timeout: 60)
+  return r.stdout.split(/^@(\d+)\n/).drop(1).each_slice(2).to_h { |i, out| [i.to_i, out] } if r.exc.nil? && r.status == 0
+  return {} if xs.size == 1 && r.exc.to_s.start_with?("SpinelCompileError") && r.status != -2
+  return { xs[0][0] => r.show } if xs.size == 1
+
+  half = xs.size / 2
+  native_outputs(xs[0...half], mode, "#{name}a").merge(native_outputs(xs[half..], mode, "#{name}b"))
+end
+
+sweep = File.readlines(File.join(__dir__, "boundary_int_templates.txt"), chomp: true).reject { _1.start_with?("#") }.flat_map do |l|
+  VALUES.map { |v| [l[2..].gsub(/(?<![A-Za-z_])_(?![A-Za-z_])/, v.to_s), l[0] == "!" && !v.between?(-2**63, 2**63 - 1)] }
+end
+sweep = sweep.sample(300, random: rng) unless all
+# [[モード, 式, 実物, 意味論], …] と、比べた数
+swept_results = in_parallel(sweep.each_slice(25).to_a) do |part, k|
+  xs = part.each_with_index.to_a
+  %w[cruby spinel].map do |mode|
+    model = xs.filter_map do |(code, skip), i|
+      next if skip && mode == "spinel"
+
+      path = File.join(BUILD, "sweep#{k}.rb")
+      got = lean(JSON.generate(SpinelAst.program(swept([[i, code]]), path), max_nesting: 0), mode)
+      [i, code, got.exc || got.status != 0 ? got.show : got.stdout.sub(/\A@\d+\n/, "")] unless %w[LeanOutOfModel LeanOutOfFuel].include?(got.exc)
+    rescue SpinelAst::Unsupported
+      nil
+    end
+    real = model.empty? ? {} : native_outputs(model.map { |i, code, _| [i, code] }, mode, "sweep#{k}#{mode}")
+    [mode, real.size, model.filter_map { |i, code, out| [code, real[i], out] if real.key?(i) && real[i] != out }]
+  end
+end.flatten(1)
+wrong = swept_results.flat_map { |mode, _, bad| bad.map { |code, real, out| "#{code}\n  #{mode}: #{real.inspect}\n  意味論(#{mode}): #{out.inspect}" } }
+abort "#{wrong.join("\n")}\nboundary-int-check: 境界の値を入れた式で #{wrong.size} 件の違い（--seed #{seed}）" unless wrong.empty?
+swept_count = %w[cruby spinel].to_h { |mode| [mode, swept_results.sum { |m, size, _| m == mode ? size : 0 }] }
+
 n = results.map(&:first).tally
 abort "boundary-int-check: 比べられたランダムな式がありません" unless n[:same]
 t = marks.map(&:first).tally
 puts "boundary-int-check: ok（決まった式 #{cases.size} 件: 3つとも一致 #{t["="] || 0}、意味論の Spinel モードだけ対象外 #{t["s"] || 0}、CRuby と意味論が一致 #{(t["c"] || 0) + (t["b"] || 0)}、対象外 #{t["o"] || 0}。" \
-     "ランダムな式 #{random.size} 件: 一致 #{n[:same]}、対象外 #{n[:cut] || 0}、読めない #{n[:unread] || 0}）"
+     "ランダムな式 #{random.size} 件: 一致 #{n[:same]}、対象外 #{n[:cut] || 0}、読めない #{n[:unread] || 0}。" \
+     "境界の値を入れた式 #{sweep.size} 件: CRuby と一致 #{swept_count["cruby"]}、Spinel と一致 #{swept_count["spinel"]}）"

@@ -349,6 +349,14 @@ module SpinelAst
   # クラスの `def ==` は、書き換え（OperatorPass。組み込みのメソッドが中で呼ぶ `==` も写す）で読めないときだけ、メソッドの呼び出しとして
   # 読む（docs/decisions/2026-12-24-value-object-keys.md）
   def read_first(source, path)
+    # 書き換えた文面は UTF-8 として読むので、ASCII でない文字を UTF-8 以外の約束（`# encoding: euc-jp` など）で書いたファイルは先に断る
+    if source.b.match?(/coding[:=]/n) && !source.b.ascii_only?
+      parsed = Prism.parse(source)
+      # Prism は、`ascii-8bit` と書いたファイルの encoding も UTF-8 と答える
+      binary = parsed.magic_comments.any? { |c| c.key.match?(/coding\z/i) && c.value.match?(/\A(?:ascii-8bit|binary)\z/i) }
+      raise Unsupported, "non-ASCII characters in a source whose encoding is not UTF-8" if binary || parsed.encoding != Encoding::UTF_8
+    end
+
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
     rewritten = plain = classed = nil

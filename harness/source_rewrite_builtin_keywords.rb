@@ -162,6 +162,7 @@ module SourceRewrite
       "__sr_from" => <<~'RUBY',
         def __sr_from(s, format, offset)
           __sr_out_of_model("unpack(offset:) of these values") unless s.is_a?(String) && format.is_a?(String) && offset.is_a?(Integer) && !format.include?("@") && !format.include?("X")
+          raise(RangeError, "bignum too big to convert into 'long'") if offset > 9223372036854775807 || offset < -9223372036854775808
           raise(ArgumentError, "offset can't be negative") if offset < 0
           raise(ArgumentError, "offset outside of string") if offset > s.bytesize
           s.byteslice(offset, s.bytesize - offset)

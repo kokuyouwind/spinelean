@@ -309,7 +309,7 @@ module SourceRewrite
     # 値の分類と、例外の文に出るクラスの名前に使うメソッド。定義し直してあると、書き換えた後だけそれを呼ぶ
     CLASSIFIERS = %i[class is_a? nil?].freeze
     CLASS_TEXTS = %i[name to_s].freeze
-    DEFINERS = %i[define_method define_singleton_method alias_method send __send__ public_send].freeze
+    DEFINERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_accessor send __send__ public_send].freeze
 
     def defines_any?(names) = method_names.intersect?(names)
 
@@ -319,7 +319,12 @@ module SourceRewrite
 
       names = [*CONVERSIONS, *CLASSIFIERS, :method_missing, :respond_to_missing?]
       @own_conversions = defines_any?(names) || defines_on_object?([*names, *CLASS_TEXTS]) ||
-                         @nodes.grep(Prism::SingletonClassNode).flat_map { descendants(_1) }.any? { |n| n.is_a?(Prism::DefNode) && CLASS_TEXTS.include?(n.name) }
+                         @nodes.any? { |n| class_value_body?(n) && descendants(n).any? { _1.is_a?(Prism::DefNode) && CLASS_TEXTS.include?(_1.name) } }
+    end
+
+    # 中の def が、クラスの値のメソッドになりうるか（`class << C`・`class Class`・`class Module` と、`C.extend(M)` の M）
+    def class_value_body?(n)
+      n.is_a?(Prism::SingletonClassNode) || n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ClassNode) && %i[Class Module].include?(n.name)
     end
 
     # 受け手つきの def と、`o.define_singleton_method(:f)` など
@@ -330,8 +335,12 @@ module SourceRewrite
         when Prism::CallNode
           next false unless DEFINERS.include?(n.name) && (as = n.arguments&.arguments)
 
-          texts = as.filter_map { |a| a.unescaped.b.to_sym if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
-          texts.intersect?(names) || (n.name.start_with?("define_") && !(as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode)))
+          texts = as.map { |a| a.unescaped.b.to_sym if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+          next true if texts.compact.intersect?(names)
+
+          definer = n.name
+          definer = texts.shift if %i[send __send__ public_send].include?(definer) # `send(:define_method, …)`
+          definer.nil? ? false : definer.start_with?("attr") ? texts.include?(nil) : DEFINERS.include?(definer) && texts[0].nil?
         end
       end
     end

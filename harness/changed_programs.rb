@@ -34,8 +34,6 @@ module ChangedPrograms
   BUILD = File.join(ROOT, "build", "changed-programs")
   CACHES = [File.join(ROOT, ".cache", "changed-programs"), ENV.fetch("SPINELEAN_SHARED_READINGS", "/mnt/project-files/changed-programs")].freeze
   KEPT = 20
-  # 空にすると、入力のないプログラムの CRuby がロケールなしで動き、p が UTF-8 の文字を `\u6771` のように書く（ProgramInput#full_env）
-  RUN_ENV = { "HOME" => "/home/user", "PATH" => "/usr/bin:/bin" }.freeze
   RESULTS = { same: "一致", different: "不一致", out: "対象外", unread: "読めない", skipped: "比べられない" }.freeze
 
   module_function
@@ -131,7 +129,8 @@ module ChangedPrograms
     return :different if ast.is_a?(String)
 
     args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
-    input = ProgramInput.new(args: args.split, stdin:, env: RUN_ENV)
+    # 環境変数を空にすると LC_ALL も消え、CRuby が UTF-8 の文字を \u で表示する。ENV を読まないプログラムには、いまの環境を渡す
+    input = ProgramInput.new(args: args.split, stdin:, env: File.read(path).match?(/\bENV\b/) ? {} : nil)
     sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
     return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
 

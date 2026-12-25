@@ -81,11 +81,15 @@
 - `timesHugeE`・`hugeCntE`・`nminHugeE` など: 大きすぎる個数の ArgumentError
 - 意味論の対象外に移したもの: 結果か、先に作る入れ物が 2^30 個を超える呼び出し（NoMemoryError になるかどうかが環境で変わる）と、
   Spinel の結果が CRuby と違う大きな個数（Spinel モードだけ）
-- テスト: `harness/boundary_int_check.rb`（式の一覧は `harness/boundary_int_cases.txt`）、`tests/programs/int64_index.rb`・
+- Integer の `floor`・`ceil`・`truncate` の桁数が `long` に収まって `int` に収まらないときは、Spinel が値を返すので Spinel モードの対象外
+- テスト: `harness/boundary_int_check.rb`（式の一覧は `harness/boundary_int_cases.txt`。`harness/boundary_int_templates.txt` の約 200 個の形には
+  境界の値を入れ、CRuby と Spinel のそれぞれを意味論の同じモードと比べる）、`tests/programs/int64_index.rb`・
   `tests/programs/int64_boundary_errors.rb`
 
 ## 信頼する基盤
 
 - `harness/ast.rb`: `rescue` のあるファイルで、`Array.new` の大きさが 0 から 2^30 の間のリテラルでなければ、大きさの検査を足す
 - `harness/ast_block_twin.rb`: ブロックつきの `max(n)`・`min(n)` の個数の検査を、先に行う
+- `harness/source_rewrite_builtin_keywords.rb`・`harness/source_rewrite_random.rb`: `unpack` の `offset:` と `sample` の個数が `long` に収まらなければ RangeError
+- `harness/ast.rb`: ASCII でない文字を UTF-8 以外の約束で書いたファイルは、読む前に断る
 - `harness/source_rewrite_forms.rb`: `fetch` の書き換えが、`long` に収まらない添字で RangeError になるようにした

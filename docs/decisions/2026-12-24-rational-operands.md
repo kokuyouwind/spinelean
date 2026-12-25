@@ -7,7 +7,7 @@
 
 | 形 | 前 | 後 |
 | --- | --- | --- |
-| Rational の四則・`<=>`・`round`（Spinel モード） | 分子・分母が 2^31 以上なら対象外 | 結果の分子・分母が 2^63 未満なら値が決まる。Spinel は途中の値を 128 ビットで計算する |
+| Rational の四則・`<=>`・`round`（Spinel モード） | 分子の絶対値か分母が 2^31 以上なら対象外 | 約分した結果の分子の絶対値と分母が 2^63 未満なら値が決まる。Spinel は途中の値を 128 ビットで計算する |
 | `r.div(1.5)`・`r.fdiv(x)`・`r.remainder(Float::INFINITY)` | 対象外か、最後の桁が Spinel と違う | CRuby の `num_div`・`nurat_fdiv`・`num_remainder` と同じ。Spinel モードの `fdiv` は `to_f / to_f` |
 | `r + nil`・`r.divmod("x")` | 対象外 | TypeError（`nil can't be coerced into Rational`） |
 | `Rational(nil)`・`Complex(:a)`・`Rational([1], 2, exception: false)` | 対象外 | CRuby と同じ例外か nil。読む前の書き換え（`FillPass`・`BuiltinKeywordPass`）が足す定義で決める |
@@ -31,7 +31,7 @@ CRuby にない `Rational#pow` の定義を消した。
 
 ## 対象外のままの形
 
-- Spinel モードで、結果の分子か分母が 2^63 以上の Rational。Spinel は RangeError にするときと値が変わるときがある
+- Spinel モードで、結果の分子の絶対値か分母が 2^63 以上の Rational。Spinel は RangeError にするときと値が変わるときがある
 - 部分が無限大か NaN の Complex どうしの `*` と、`/`・`**`・`arg`。`complex.c` は `safe_mul` などの別の規則で計算する
 - Spinel モードの Complex と、数でない相手の計算。Spinel は、相手の型がコンパイルのときに決まらないと別の例外にする
 - `Complex(:a, nil)`・`Complex(:a, "x")`。Spinel が先に調べる引数が CRuby と違う

@@ -1257,7 +1257,8 @@ def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Val
     | .cruby =>
       match floatToIntWith .trunc f with
       | none => .error (.exc "FloatDomainError" (floatDomainMsg f))
-      | some n => .ok (.int (intRoundPow10 n (-nd).toNat))
+      -- 有限の倍精度の値は 10^309 より小さい。大きな累乗を作らない
+      | some n => .ok (.int (if nd < -400 then 0 else intRoundPow10 n (-nd).toNat))
   else
     let r := floatRoundDigits f nd
     match mode with
@@ -1304,13 +1305,15 @@ def intRoundTo (r : FloatRound) (n : Int) (k : Nat) : Int :=
   | .trunc => if 0 ≤ n then intFloorPow10 n k else intCeilPow10 n k
 
 /-- `Integer#floor(nd)`・`ceil(nd)`・`round(nd)`・`truncate(nd)`（docs/decisions/2026-12-01-block-return.md）。
-- `nd` が C の `int` に収まらないとき: RangeError（`NUM2INT`）
+- `nd` が C の `int` に収まらないとき: RangeError（`NUM2INT`）。Spinel の `floor`・`ceil`・`truncate` は `long` のまま読んで値を返すので、
+  `long` に収まる `nd` は Spinel モードでは対象外
 - `nd ≥ 0`: 値そのもの
 - `nd < 0`: `10^(-nd)` の倍数に丸める。CRuby モードは正確な整数（Bignum になりうる）。`-nd > 400` は対象外（Float のものと同じ線引き）。
   Spinel モードは `-nd ≤ 18` で結果が int64 に収まるときだけ（2026-12-01 に確かめた。`-nd ≥ 19` で Spinel は 0 を返し、
   結果が int64 を超えるとき例外にならず違う値を返すので、どちらも対象外。`reports/2026-12-01-int-round-digits-overflow.md`） -/
 def intRoundN (mode : IntMode) (r : FloatRound) (n nd : Int) : Except Error Value :=
-  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error ((intArgErr? nd).getD longArgErr)
+  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then
+    .error (((match r with | .round => intArgErr? nd | _ => cIntErr? mode nd)).getD longArgErr)
   else if 0 ≤ nd then .ok (.int n)
   else if nd < -400 then .error (.outOfModel "Integer#floor/ceil/round/truncate with more than 400 negative digits")
   else
@@ -14443,7 +14446,7 @@ def convTypeErr (into : String) (v : Value) : Except Error Value :=
 
 /-- `Integer(s, base)` の文字列 s（`rb_str_convert_to_inum` の `badcheck`。`strictInum`）。Spinel モードで int64 に
 収まらなければ、`String#to_i` と同じ RangeError（2026-12-14 に Spinel の固定版で確認）。`exc` が偽（`exception: false`）なら、
-読めない文字列は nil（基数が 2〜36 でない ArgumentError はそのまま。Spinel モードの収まらない数も nil で、Spinel の固定版と同じ）。 -/
+読めない文字列は nil（基数が 2〜36 でない ArgumentError は、CRuby ではそのまま、Spinel では nil。Spinel モードの収まらない数も nil で、Spinel の固定版と同じ）。 -/
 def strIntConv (mode : IntMode) (exc : Bool) (s : String) (base : Int) : Except Error Value :=
   -- NUL を含む文字列は、CRuby の読み取りが `_` の有無で NUL を終わりとみなすかが変わるので意味論の対象外
   if s.toList.contains '\x00' then .error (.outOfModel "Integer() of a string with a NUL character") else
@@ -14455,7 +14458,9 @@ def strIntConv (mode : IntMode) (exc : Bool) (s : String) (base : Int) : Except 
       else convOrNil exc (.error (.exc "RangeError" s!"integer overflow parsing {s.quote}"))
   -- CRuby は接頭辞のない負の基数の符号を C の `int` で反転する。-2^31 だけは反転しても変わらない。
   -- Spinel は、それより小さい基数もそのまま書く
-  | .radix b => .error (.exc "ArgumentError" s!"invalid radix {if base ≤ -(2 ^ 31) then base else b}")
+  | .radix b =>
+    let e : Except Error Value := .error (.exc "ArgumentError" s!"invalid radix {if base ≤ -(2 ^ 31) then base else b}")
+    if mode = .spinel then convOrNil exc e else e
   | .bad => match strInspect? s with
     | some q => convOrNil exc (.error (.exc "ArgumentError" s!"invalid value for Integer(): {q}"))
     | none => .error (.outOfModel "Integer() of a string whose inspect is not in the semantics")

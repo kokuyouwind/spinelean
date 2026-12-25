@@ -89,7 +89,8 @@ counts = { "cruby" => ->(path) { run_cruby(path, timeout: 120) }, "spinel" => ->
     File.write(path, program.(kept))
     break unless mode == "spinel"
 
-    said, = Open3.capture2e(ENV.fetch("SPINEL"), path, "-o", File.join(build, "refused.bin"))
+    said, st = Open3.capture2e("timeout", "-k", "2", "120", ENV.fetch("SPINEL"), path, "-o", File.join(build, "refused.bin"))
+    abort "rational-operands-check: Spinel のコンパイルが時間切れになった" if [124, 137].include?(st.exitstatus)
     at = said[/^spinel: .*?\.rb:(\d+): /, 1] or break
     index = (at.to_i - HEAD.lines.size - 1) / 2
     abort "rational-operands-check: Spinel が式でない所を断った: #{said[0, 300]}" unless index.between?(0, kept.size - 1)
