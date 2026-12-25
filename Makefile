@@ -6,6 +6,9 @@ CRUBY ?= $(shell command -v ruby)
 #   check-diff … ビルド済みの spinel-sem と tests/ を読む差分テスト
 #   check-static … ソースを読む検査
 #   check-multi … 差分テストのうち、自分でもプログラムを並べて動かすもの
+# CRuby は、ENV の文字列の encoding と p の表示を、起動したときのロケールで決める。意味論は UTF-8 のロケールを写すので、どの環境でもそろえる
+export LC_ALL := C.UTF-8
+
 # LEAN_DEP を空にするのは、子の make が lake build を二重に走らせないため
 LEAN_DEP ?= lean
 .PHONY: check
