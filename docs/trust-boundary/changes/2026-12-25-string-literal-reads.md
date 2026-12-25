@@ -13,7 +13,7 @@
 
 ## 主張の変更
 
-なし。`draft_version.rb`・`enumerable_defs.rb`・`mutable_str_array.rb`・`regexp_forms.rb`・`string_forms.rb`・`thread_relay.rb` は、
+なし。`draft_version.rb`・`enumerable_defs.rb`・`mutable_str_array.rb`・`regexp_forms.rb`・`string_forms.rb` は、
 トップレベルの文の読み方が変わったので、全体の出力の定理が指すプログラムも変わる。出力とメソッドの仕様は同じ。
 
 ## 意味論の範囲
