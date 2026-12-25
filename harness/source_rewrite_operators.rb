@@ -535,9 +535,10 @@ module SourceRewrite
       when Prism::CallNode
         as = n.arguments&.arguments.to_a
         if %i[puts print].include?(n.name) && n.receiver.nil? && as.any? && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || heredocs_in?(a) }
-          raise GiveUp if as.size > 1 && loud_to_s?
           name = n.name == :puts ? :show : :text
           helper(name, 0)
+          return print_each(n, as, name) if as.size > 1 && loud_to_s?
+
           as.each { |a| wrap(a) { |t| "#{PREFIX}#{name}(#{n.name == :puts ? one_text(t) : t})" } unless literal?(a) || (a.is_a?(Prism::CallNode) && a.name == :to_s) }
         elsif n.name == :join && n.receiver && as.size <= 1 && n.block.nil? && !n.safe_navigation? && as.none?(Prism::SplatNode) && !heredocs_in?(n)
           # 自作の join には、書いた数の引数を渡す
@@ -565,6 +566,17 @@ module SourceRewrite
           helper(:to_s, as.size)
           @edits[n] = -> { "#{helper_name(:to_s, as.size)}(#{n.receiver ? text(n.receiver) : "self"}, #{list(n)})" }
         end
+      end
+    end
+
+    # 出力や例外のある to_s があるときの `puts a, b`。引数を全部評価してから、1つずつ to_s を呼んで出力する
+    def print_each(n, as, name)
+      raise GiveUp if @edits[n]
+
+      @edits[n] = lambda do
+        ts = as.map { temp }
+        shown = ts.zip(as).map { |t, a| literal?(a) ? t : "#{PREFIX}#{name}(#{n.name == :puts ? one_text(t) : t})" }
+        "(#{[*ts.zip(as).map { |t, a| "#{t} = (#{text(a)})" }, *shown.map { |x| "#{n.name}(#{x})" }].join("; ")})"
       end
     end
 
