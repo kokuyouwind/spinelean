@@ -27,10 +27,11 @@ module SourceRewrite
     end
 
     # k が、pieces を2つ以上つないだものか
-    def made?(k, pieces, first = true)
-      return !first if k.empty?
-
-      pieces.any? { |s| k.start_with?(s) && made?(k[s.size..], pieces, false) }
+    def made?(k, pieces)
+      # reached[i]: k の始めの i 文字が、pieces をつないだものになる
+      reached = [true] + [false] * k.size
+      k.size.times { |i| pieces.each { |s| reached[i + s.size] = true if k[i, s.size] == s && s != k } if reached[i] }
+      reached[k.size]
     end
   end
 end

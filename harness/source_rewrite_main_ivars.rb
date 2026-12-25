@@ -128,8 +128,19 @@ module SourceRewrite
       b = enclosing(b, Prism::BlockNode, Prism::LambdaNode, *outs) while (b.is_a?(Prism::BlockNode) || b.is_a?(Prism::LambdaNode)) && block_place(b).nil?
       return false unless b.equal?(at)
 
-      # クラスの本体の文は、def より前に動くかもしれない
-      !d.nil? && k.body.body.any? { |x| x.is_a?(Prism::DefNode) && x.name == n.name && x.receiver.class == d.receiver.class }
+      # クラスの本体の文は、def より前に動くかもしれない。ほかの文が d を呼ぶ前に、同じ名前の def が済んでいるものだけ
+      return false if d.nil?
+
+      before = k.body.body.take_while { |x| !(x.is_a?(Prism::DefNode) && x.name == n.name && x.receiver.class == d.receiver.class) }
+      before.size < k.body.body.size && before.all? { |x| x.is_a?(Prism::DefNode) || declares?(x) }
+    end
+
+    # `attr_reader :a`・`include M`・`K = 1` のように、このファイルのメソッドを呼ばない文か
+    def declares?(x)
+      return x.value.is_a?(Prism::IntegerNode) || x.value.is_a?(Prism::StringNode) || x.value.is_a?(Prism::SymbolNode) if x.is_a?(Prism::ConstantWriteNode)
+
+      x.is_a?(Prism::CallNode) && x.receiver.nil? && x.block.nil? && %i[attr_reader attr_writer attr_accessor include private public protected].include?(x.name) &&
+        (x.arguments&.arguments || []).all? { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::ConstantReadNode) }
     end
 
     def called(at, f, names, edges)

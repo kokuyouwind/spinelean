@@ -690,7 +690,7 @@ module SourceRewrite
     end
 
     def helpers
-      out = [*(early? ? nil : front), "def #{CV}_own(x) = #{own}", "def #{CV}_user(x) = #{user_classes.map { |c| "x.is_a?(#{c.name})" }.join(" || ")}"]
+      out = [*(early? ? nil : front), "def #{CV}_own(x) = #{own}", "def #{CV}_user(x) = #{[*user_classes.map { |c| "x.is_a?(#{c.name})" }, *("#{CV}_own(x)" if @defs.any? { |d| d.is_a?(Prism::DefNode) && d.receiver })].join(" || ")}"]
       out << "def #{CV}_none(x) = #{CV}_own(x) ? #{out_of("a value with a conversion method")} : x"
       out << "def #{CV}_none_in(x); #{CV}_none(x); if x.is_a?(Array); x.each { |e| #{CV}_none_in(e) }; elsif x.is_a?(Hash); x.each { |k, e| #{CV}_none(k); #{CV}_none_in(e) }; end; x; end"
       if @used[:join]

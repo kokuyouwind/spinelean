@@ -16,7 +16,7 @@ module SourceRewrite
     PARAM = "#{PREFIX}blk"
     # `to_proc` を持つ組み込みのクラス。自分のクラスに to_proc を足したファイルは、この段では読まない（REFLECTIVE）
     CALLABLE = %w[Proc Symbol Hash Method].freeze
-    REFLECTIVE = /\b(?:parameters|instance_method|binding|method_missing|refine|prepend|def to_proc)\b/n
+    REFLECTIVE = /\b(?:parameters|instance_method|binding|method_missing|refine|prepend|def\s+(?:self\s*\.\s*)?to_proc)\b/n
 
     # そのまま読めても、`&` で渡す値かその受け手で止まりそうなファイルか（harness/ast.rb の read_first）
     def self.better?(source) = source.b.match?(/&[\s(]*[@$a-z0-9"\[]|&\s*\(|\.to_proc\b/n) && new(source, Prism.parse(source).value, nil).stops?

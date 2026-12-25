@@ -148,6 +148,7 @@ module SourceRewrite
       return @edits[n] = plain unless n.variable_call? && rescued? == :yes
 
       no_details
+      read_spaces
       missing = @nodes.select { |x| x.is_a?(Prism::ClassNode) && above(x.name).include?(c.name) }.map(&:name).uniq.reject { |k| table(k, kind == :single).then { |t| (t.open + t.hidden).include?(n.name.to_s) } }
       return @edits[n] = plain if missing.empty?
 
@@ -156,12 +157,16 @@ module SourceRewrite
       @edits[n] = -> { "([#{missing.map { |k| k.to_s.inspect }.join(", ")}].index(#{own}) ? #{raising(n, kind)} : self.#{n.name})".b }
     end
 
+    def read_spaces
+      read_file unless @spaces_read
+      @spaces_read = true
+    end
+
     # どこにも定義がない名前か
     def unknown_name?(n)
       return false if code.match?(LacksPass::DYNAMIC) || code.match?(LacksPass::ADDING)
 
-      read_file unless @spaces_read
-      @spaces_read = true
+      read_spaces
       name = n.name.to_s
       @file_names ||= (method_names + @nodes.grep(Prism::DefNode).map(&:name)).to_h { [_1.to_s, true] }.merge(@nodes.grep(Prism::SymbolNode).to_h { [_1.unescaped.delete_suffix("="), true] })
       !@file_names[name] && !code.match?(/\brequire\b/n) && !Module.private_method_defined?(name) && !Class.method_defined?(name)
