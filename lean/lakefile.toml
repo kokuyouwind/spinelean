@@ -8,8 +8,10 @@ defaultTargets = ["SpinelSem", "SpinelSemRuby", "SpinelSemSpecs", "spinel-sem"]
 
 [[lean_lib]]
 name = "SpinelSem"
-# 組み込みのメソッドの表（builtinEnumTable）が長いので、表から探す定理の `rfl` が深く潜れるようにする
-leanOptions = { maxRecDepth = 16000 }
+# 組み込みのメソッドの表（builtinEnumTable）が長いので、表から探す定理の `rfl` が深く潜れるようにする。
+# `evalSend` の `match` の等式（EvalEqns.lean）を作る時間が既定の 200000 を超えるので、上限も上げる。等式はファイルの
+# `set_option` を見ずに作られるので、ここに書く
+leanOptions = { maxRecDepth = 16000, maxHeartbeats = 400000 }
 
 # 意味論を CLI として動かす（harness から呼ぶ。証明の外）
 [[lean_exe]]

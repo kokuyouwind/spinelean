@@ -157,9 +157,9 @@ theorem cons_set_break_add_min_call (kk ha : Nat) (f : Nat → Value) (L : Nat) 
           have hc1 : Fits c.mode ((j : Int) + 1) := fits_of_or (.inr ⟨by omega, by omega⟩)
           simp -implicitDefEqProofs only [decide_eq_false hge, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlh', hls, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+          rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
           simp -implicitDefEqProofs only [bindO_ok, hw0, dispatch_array]
-          rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+          rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
           simp -implicitDefEqProofs only [bindO_ok, hlc, dispatch_hash]
           have hkin : ∀ es : List (Value × Value), hashKeyIn es (.int (j : Int)) = true :=
             fun es => hashKeyIn_of_ok es rfl

@@ -227,7 +227,7 @@ theorem count_vowels_body (s : String) (c : Ctx) (hm : c.mode = .cruby ∨ s.len
     · intro hc
       simp only [truthy_bool, decide_eq_true_eq] at hc
       have hx' : x < cs.length := by simp only [cs, hlen]; omega
-      have hidx := strIndex_of_lt s x hx'
+      have hidx := strIndexE_natCast (s := s) hx'
       have hadd1 : Fits c.mode ((x : Int) + 1) := hfit _ (by omega) (by omega)
       have hcnt : ((cs.take x).filter isVowel).length ≤ x := by
         have := List.length_filter_le isVowel (cs.take x); simp at this; omega

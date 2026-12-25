@@ -49,7 +49,7 @@ theorem splice_inner (x z : Value) (mid ys : List Value) :
 
 /-- Range の添字への代入は `arySliceO` が決める。 -/
 theorem set_range_eq {mode : IntMode} {a : Nat} {xs : List Value} {lo hi : Int} {x : Bool} {v : Value} {st : St} :
-    arraySendMore mode a xs "[]=" [.range lo hi x, v] st = arySliceO a xs "[]=" [.range lo hi x, v] st := rfl
+    arraySendMore mode a xs "[]=" [.range lo hi x, v] st = arySliceO a xs "[]=" [.range lo hi x, v] st mode := rfl
 
 /-- 書き換えできる配列 `a` への `xs[1...-1] = ys` の1歩。 -/
 theorem set_inner_run {mode : IntMode} {a b : Nat} {x z : Value} {mid ys : List Value} {st : St}
@@ -60,7 +60,7 @@ theorem set_inner_run {mode : IntMode} {a b : Nat} {x z : Value} {mid ys : List 
     simp [aryRangeBegLen]; omega
   simp [arraySendO, h]
   rw [set_range_eq]
-  simp only [arySliceO, idxRange?, hr, aryRplE, arrGetF, hb, splice_inner]
+  simp only [arySliceO, idxRange?, show (int64Ok 1 && int64Ok (-1)) = true from rfl, ite_true, hr, aryRplE, arrGetF, hb, splice_inner]
 
 /-- **`replace_inner(xs, ys)` は `xs` を返し、`xs` の両端の間を `ys` の要素に置き換える。** ほかの配列・オブジェクトと出力は変わらない。 -/
 theorem replace_inner_call (a b : Nat) (x z : Value) (mid ys : List Value) (k : Nat) (c : Ctx) (st : St)

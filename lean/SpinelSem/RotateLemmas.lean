@@ -32,8 +32,8 @@ theorem arr_rotate_n_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} 
 /-- `rotate(n)`・`rotate!(n)` の `n` が int64 に収まらなければ RangeError。 -/
 theorem arr_rotate_big {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs)
     {n : Int} (hn : inInt64 n = false) :
-    arraySendO mode a "rotate" [.int n] st = (.error rotateLongErr, st) ∧
-      arraySendO mode a "rotate!" [.int n] st = (.error rotateLongErr, st) := by
+    arraySendO mode a "rotate" [.int n] st = (.error longArgErr, st) ∧
+      arraySendO mode a "rotate!" [.int n] st = (.error longArgErr, st) := by
   constructor <;> simp [arraySendO, h, hn]
 
 /-- **`rotate!`**: 1つ回した列をその番地に書き、配列そのものを返す。 -/

@@ -84,10 +84,17 @@ theorem arr_size_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp)
   subst hh
   simp [arraySendO, h]
 
+/-- `ary[i]`: `long` に収まらない添字は RangeError（`arrIndexE_cases`）。 -/
 theorem arr_index_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) (i : Int) :
-    arraySendO mode a "[]" [.int i] st = (.ok (arrIndex ys i), st) := by
+    arraySendO mode a "[]" [.int i] st = (arrIndexE ys i, st) := by
   subst hh
   simp [arraySendO, h]
+
+/-- 添字が `long` に収まるときの `ary[i]`。添字がリテラルなら前提は `decide` が示す。 -/
+theorem arr_index_lit_run {a : Nat} {ys : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) {i : Int}
+    (hi : inInt64 i = true := by decide) :
+    arraySendO mode a "[]" [.int i] st = (.ok (arrIndex ys i), st) := by
+  rw [arr_index_run hh h, arrIndexE_of_inInt64 hi]
 
 theorem arr_set_run {a : Nat} {ys zs : List Value} {hp : Heap} (hh : st.heap = hp) (h : arrGet hp a = some ys) {i : Int} {v : Value}
     (hs : arrSet ys i v = .ok zs) :
@@ -243,6 +250,10 @@ theorem arrIndex_ints (xs : List Int) {i : Nat} (hi : i < xs.length) :
   have hi' : (0 : Int) ≤ i ∧ (i : Int) < xs.length := ⟨by omega, by omega⟩
   simp only [arrIndex, ints, List.length_map, hn, hi', and_self, ite_true, Int.toNat_natCast]
   simp [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hi]
+
+theorem arrIndexE_ints (xs : List Int) {i : Nat} (hi : i < xs.length) :
+    arrIndexE (ints xs) i = .ok (.int (xs.getD i 0)) := by
+  rw [arrIndexE_of_lt (by simpa [ints] using hi), arrIndex_ints xs hi]
 
 theorem arrSet_ints (xs : List Int) {i : Nat} (hi : i < xs.length) (v : Int) :
     arrSet (ints xs) i (.int v) = .ok (ints (xs.set i v)) := by

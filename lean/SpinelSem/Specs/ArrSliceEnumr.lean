@@ -115,7 +115,7 @@ theorem arr_slice_wi_rev_call (kk pa : Nat) (ys : List Value) (k m : Int) (c : C
       (p := pa) (L := H3.length) (o := 1) (h := H3) asMs_free (asMs_nodef _ (by simp)) (asMs_nodef _ (by simp))
       (fun _ h => h.elim) (Nat.le_refl _) (hW0.wiRecv) (fieldsGet_append_list hf2 _) hr2 hm2 ha2
       (arrGet_append_list (arrGet_append_list ha _) _) hK (by rw [htl]; exact hfuel) (by rw [htl]; exact hmode)
-      (fun j hj => hfitL _ (by omega) (by rw [htl, hSd] at hj; omega))
+      (fun j hj => hfitL _ (by omega) (by rw [htl, hSd] at hj; omega)) (by omega)
       Y { env := Et 0, out := st.out, heap := H3, frames := Et 0 :: st.frames } J Q rfl (HeapUpd.refl _ _)
       (fun i s e h => h) (fun i s t h => h) ⟨Nat.zero_le _, rfl, rfl⟩
       (by

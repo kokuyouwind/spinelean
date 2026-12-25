@@ -28,17 +28,23 @@ module SpinelAst
     send = ->(r, n, *as) { { t: "send", recv: r, name: n, args: as } }
     is_a = ->(e, c) { { t: "is_a", recv: e, class: c } }
     r, a = var["r"], var["a"]
-    # Range は、始まりが Integer のもの
-    list = { t: "or", lhs: is_a[r, "Array"], rhs: { t: "and", lhs: is_a[r, "Range"], rhs: is_a[send[r, "begin"], "Integer"] } }
+    # Range は、始まりが Integer で終わりのあるもの（終わりがなければ、個数を見る前に RangeError になる）
+    ends = { t: "and", lhs: is_a[send[r, "begin"], "Integer"], rhs: { t: "not", arg: is_a[send[r, "end"], "NilClass"] } }
+    list = { t: "or", lhs: is_a[r, "Array"], rhs: { t: "and", lhs: is_a[r, "Range"], rhs: ends } }
     same = j.merge(recv: r, args: [a])
     sorted = same.merge(name: "sort", args: [])
     cond, body =
       case name
       when "max", "min"
-        count = { t: "and", lhs: is_a[a, "Integer"], rhs: { t: "binop", op: ">=", lhs: a, rhs: { t: "int", v: "0" } } }
+        # Spinel は、ブロックがあると `long` に収まらない負の数も「negative size」にする
+        long = { t: "binop", op: ">=", lhs: a, rhs: { t: "int", v: (-2**63).to_s } }
+        count = { t: "and", lhs: is_a[a, "Integer"], rhs: { t: "or", lhs: long, rhs: { t: "not", arg: send[{ t: "nil" }, "%spinel"] } } }
+        # 負の数と大きすぎる数は、要素を見る前に例外になる。空の配列の `max(n)` の例外と同じ
+        check = send[{ t: "array", elems: [] }, name, a]
+        sort = send[name == "max" ? send[sorted, "reverse"] : sorted, "first", a]
         [{ t: "and", lhs: list, rhs: count },
          # 0 個ならブロックを呼ばない
-         { t: "if", cond: { t: "binop", op: "==", lhs: a, rhs: { t: "int", v: "0" } }, then: { t: "array", elems: [] }, else: send[name == "max" ? send[sorted, "reverse"] : sorted, "first", a] }]
+         { t: "if", cond: { t: "binop", op: "==", lhs: a, rhs: { t: "int", v: "0" } }, then: { t: "array", elems: [] }, else: { t: "seq", first: check, second: sort } }]
       else
         [is_a[r, "Array"], send[r, name, a]]
       end

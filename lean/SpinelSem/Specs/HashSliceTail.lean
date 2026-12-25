@@ -192,9 +192,9 @@ theorem slice_tail_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) 
         have hfit : Fits c.mode ((((j * K) : Nat) : Int) + (K : Int)) := fits_of_or (.inr ⟨by omega, by omega⟩)
         simp only [hbind, show E0.set "s" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, hls, bindO_ok,
           lit_run (fits_zero' c.mode), dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
         simp only [bindO_ok, hw0, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
         simp only [bindO_ok, hlk']
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfit, ← Int.natCast_add]
         simp only [liftE, bindO_ok, assign_run]
@@ -221,9 +221,9 @@ theorem slice_tail_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) 
         by_cases hlt : j * K + K < L
         · simp only [show 0 ≤ j * K + K ∧ j * K + K < 0 + L by omega, and_self, ↓reduceIte, Option.isSome_some,
             RubyM.bind_run, var_run, hlh', hlx, hls', bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
           simp only [bindO_ok, hw0, lit_run hone, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g,
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g,
             arrIndex_pair_one]
           simp only [bindO_ok, dispatch_hash]
           rw [hash_set_existing (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) hg (hkin _)
@@ -290,9 +290,9 @@ theorem slice_tail_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Value) 
         have hfit : Fits c.mode ((((L / K * K) : Nat) : Int) + (K : Int)) := fits_of_or (.inr ⟨by omega, by omega⟩)
         simp only [hbind, show E0.set "s" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, hls, bindO_ok,
           lit_run (fits_zero' c.mode), dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hg']
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hg']
         simp only [bindO_ok, hw0, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
         simp only [bindO_ok, hlk']
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfit, ← Int.natCast_add]
         simp only [liftE, bindO_ok, assign_run]

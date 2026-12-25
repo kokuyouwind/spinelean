@@ -81,9 +81,9 @@ theorem total_run (es : List (Int × Option Int)) (as : List Nat) (b k : Nat) (c
     have hisa : isAVH st.heap (.ref "Array" a) "Array" = true := rfl
     have hsize : ∀ st' : St, st'.heap = st.heap → dispatch call (.ref "Array" a) "size" [] c st' = (.ok (.int (entryValues es[i]).length), st') :=
       fun st' hs => by rw [dispatch_array]; exact arr_size_run hs ha
-    have hget : ∀ (j : Int) (st' : St), st'.heap = st.heap →
+    have hget : ∀ (j : Int) (st' : St), st'.heap = st.heap → inInt64 j = true →
         dispatch call (.ref "Array" a) "[]" [.int j] c st' = (.ok (arrIndex (entryValues es[i]) j), st') :=
-      fun j st' hs => by rw [dispatch_array]; exact arr_index_run hs ha j
+      fun j st' hs hj => by rw [dispatch_array]; exact arr_index_lit_run hs ha hj
     rcases he : es[i] with ⟨p, _ | n⟩ <;> rw [he] at hm hadd hsize hget
     · have hm' : Fits c.mode (p * 1) := hm
       have hadd' : Fits c.mode (totalSpec (es.take i) + p) := by simpa [amount] using hadd

@@ -39,6 +39,9 @@ def rangeBegLen (n : Nat) (a b : Option Int) (x : Bool) : Except (String × Stri
       | some b => (if x then id else (· + 1)) (if b < 0 then b + len else b)
       | none => len
     let e := if len < e then len else e
-    .ok (beg, if e - beg < 0 then 0 else e - beg)
+    -- `LONG_MAX` を含む Range は、終わりに 1 を足して `long` をあふれさせる（`end++`）: 始まりが 0 なら長さは負になって 0、
+    -- ほかは始まりを引くときにもう一度あふれて正になる
+    if x = false ∧ b = some 9223372036854775807 then .ok (beg, if beg = 0 then 0 else 9223372036854775808 - beg)
+    else .ok (beg, if e - beg < 0 then 0 else e - beg)
 
 end SpinelSem

@@ -208,9 +208,11 @@ theorem sliceCap_of_lt {a k : Nat} {xs : List Value} {st : St} (ha : arrGet st.h
 -/
 
 /-- **`pad_last` の仕様（要素が `K` 個より少ない配列）**: 番地 `aa` の配列の中身が `xs`（長さ `L`）で `2 ≤ L < K` のとき、
-`pad_last(xs, K)` は 2 を返し、配列は 0 を2つ足したものになる。出力は変えない。前提は、繰り返しの上限が 1 より大きいこと。 -/
+`pad_last(xs, K)` は 2 を返し、配列は 0 を2つ足したものになる。出力は変えない。前提は、`K` が `long` に
+収まることと、繰り返しの上限が 1 より大きいこと。 -/
 theorem pad_last_short_call (kk aa : Nat) (xs : List Value) (K : Nat) (c : Ctx) (st : St)
-    (ha : arrGet st.heap aa = some xs) (h2 : 2 ≤ xs.length) (hLK : xs.length < K) (hfuel : 1 < c.fuel) :
+    (ha : arrGet st.heap aa = some xs) (h2 : 2 ≤ xs.length) (hLK : xs.length < K) (hfuel : 1 < c.fuel)
+    (hkl : (K : Int) ≤ 9223372036854775807) :
     ∃ st', table plMs (kk + 1) "pad_last" [.ref "Array" aa, .int K] c st =
       (.ok (.int 2), st') ∧ st'.out = st.out ∧ arrGet st'.heap aa = some (xs ++ [.int 0, .int 0]) := by
   have hcap := sliceCap_of_lt (k := K) ha (by omega) hLK
@@ -323,11 +325,11 @@ theorem pad_last_short_call (kk aa : Nat) (xs : List Value) (K : Nat) (c : Ctx) 
 CRuby でも終わらない（メモリを使い切るまで配列を伸ばし続ける）。
 -/
 
-/-- **`pad_last` は要素1つの配列では終わらない**: 番地 `aa` の配列の中身が `[x]` で `2 ≤ K` のとき、`pad_last(xs, K)` はどの繰り返しの
+/-- **`pad_last` は要素1つの配列では終わらない**: 番地 `aa` の配列の中身が `[x]` で `2 ≤ K < 2^63` のとき、`pad_last(xs, K)` はどの繰り返しの
 上限（`c.fuel`）でも、その上限で尽きる（`.outOfFuel`）。上限によらずこうなるので、意味論でもこの呼び出しは終わらない。前提の
 `c.fuel < 2^62` は、数える `c` が Integer に収まる範囲（Spinel モードでは、それより先は数があふれて例外になる）。 -/
 theorem pad_last_single_outOfFuel (kk aa : Nat) (x : Value) (K : Nat) (c : Ctx) (st : St)
-    (ha : arrGet st.heap aa = some [x]) (hK2 : 2 ≤ K) (hfuel : c.fuel < 2 ^ 62) :
+    (ha : arrGet st.heap aa = some [x]) (hK2 : 2 ≤ K) (hfuel : c.fuel < 2 ^ 62) (hkl : (K : Int) ≤ 9223372036854775807) :
     ∃ st', table plMs (kk + 1) "pad_last" [.ref "Array" aa, .int K] c st = (.error .outOfFuel, st') := by
   have hK : 0 < K := by omega
   have hcap := sliceCap_single (k := K) hK ha

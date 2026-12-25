@@ -1,0 +1,84 @@
+name: Join the Lean shards
+description: >-
+  Puts what the jobs of lean-shards.yml built into lean/.lake/build. A shard that is missing is no error: the
+  `lake build` that follows builds what it lacks.
+runs:
+  using: composite
+  steps:
+    # One step per shard: actions/cache restores one key at a time, and a step cannot loop over an action
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/0
+        key: lean-shard-${{ github.run_id }}-0
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/1
+        key: lean-shard-${{ github.run_id }}-1
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/2
+        key: lean-shard-${{ github.run_id }}-2
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/3
+        key: lean-shard-${{ github.run_id }}-3
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/4
+        key: lean-shard-${{ github.run_id }}-4
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/5
+        key: lean-shard-${{ github.run_id }}-5
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/6
+        key: lean-shard-${{ github.run_id }}-6
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/7
+        key: lean-shard-${{ github.run_id }}-7
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/8
+        key: lean-shard-${{ github.run_id }}-8
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/9
+        key: lean-shard-${{ github.run_id }}-9
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/10
+        key: lean-shard-${{ github.run_id }}-10
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/11
+        key: lean-shard-${{ github.run_id }}-11
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/12
+        key: lean-shard-${{ github.run_id }}-12
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/13
+        key: lean-shard-${{ github.run_id }}-13
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/14
+        key: lean-shard-${{ github.run_id }}-14
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/15
+        key: lean-shard-${{ github.run_id }}-15
+    - uses: actions/cache/restore@v6
+      with:
+        path: lean-shards/cli
+        key: lean-shard-${{ github.run_id }}-cli
+    # cli comes last: its x86 objects and executables must win over a file of the same name from an ARM shard
+    - shell: bash
+      run: |
+        mkdir -p lean/.lake/build
+        for i in $(seq 0 15) cli; do
+          if [ -d "lean-shards/$i" ]; then cp -alf "lean-shards/$i/." lean/.lake/build/; else echo "::warning::shard $i is missing"; fi
+        done
+        rm -rf lean-shards

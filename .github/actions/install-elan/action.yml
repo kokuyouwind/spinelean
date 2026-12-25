@@ -1,0 +1,11 @@
+name: Install elan
+description: Installs elan (the Lean version comes from lean/lean-toolchain) and puts lake on the PATH
+runs:
+  using: composite
+  steps:
+    # With many jobs starting at once, the download sometimes answers 503
+    - shell: bash
+      run: |
+        curl -sSfL --retry 8 --retry-all-errors https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+          | sh -s -- -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"

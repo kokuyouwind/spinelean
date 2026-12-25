@@ -183,10 +183,10 @@ theorem insert_call (a : Nat) (c : Ctx) (n : Nat) :
     have hlen1 : ys.length + 1 < (ys ++ l :: v :: rest).length := by simp
     have hsub : evalBinOp c.mode .sub (.int ((ys.length : Int) + 1)) (.int 1) = .ok (.int ys.length) := by
       rw [evalBinOp_sub (hfit _ (by omega) (by omega))]; congr 2; omega
-    have hgl : arrIndex (ints (ys ++ l :: v :: rest)) (ys.length : Int) = .int l := by
-      rw [arrIndex_ints _ hlen, getD_mid]
-    have hgv : arrIndex (ints (ys ++ l :: v :: rest)) ((ys.length : Int) + 1) = .int v := by
-      rw [show (ys.length : Int) + 1 = ((ys.length + 1 : Nat) : Int) by omega, arrIndex_ints _ hlen1, getD_mid1]
+    have hgl : arrIndexE (ints (ys ++ l :: v :: rest)) (ys.length : Int) = .ok (.int l) := by
+      rw [arrIndexE_ints _ hlen, getD_mid]
+    have hgv : arrIndexE (ints (ys ++ l :: v :: rest)) ((ys.length : Int) + 1) = .ok (.int v) := by
+      rw [show (ys.length : Int) + 1 = ((ys.length + 1 : Nat) : Int) by omega, arrIndexE_ints _ hlen1, getD_mid1]
     by_cases hlv : v < l
     · have hs1 : arrSet (ints (ys ++ l :: v :: rest)) ((ys.length : Int) + 1) (.int l) = .ok (ints (ys ++ l :: l :: rest)) := by
         rw [show (ys.length : Int) + 1 = ((ys.length + 1 : Nat) : Int) by omega, arrSet_ints _ hlen1, set_mid1]

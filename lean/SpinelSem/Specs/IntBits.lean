@@ -29,10 +29,10 @@ theorem program_output (m : IntMode) :
 
 open SpinelSem.FromRuby
 
-/-- **mul_pow2 の仕様**: 0 以上の k で `mul_pow2(x, k)`（`x << k`）は `x * 2^k` を返し、状態を変えない
+/-- **mul_pow2 の仕様**: 0 以上で 2^30 以下の k で `mul_pow2(x, k)`（`x << k`）は `x * 2^k` を返し、状態を変えない
 （Spinel モードでは結果が int64 に収まる前提 `h`）。 -/
 theorem mul_pow2_call (ms : Methods) (hf : ms.find? "mul_pow2" = some IntBits.«mul_pow2») (x : Int) (k : Nat) (n : Nat)
-    (c : Ctx) (st : St) (h : Fits c.mode (x * 2 ^ k)) :
+    (c : Ctx) (st : St) (h : Fits c.mode (x * 2 ^ k)) (hk30 : k ≤ 1073741824) :
     table ms (n + 1) "mul_pow2" [.int x, .int k] c st = (.ok (.int (x * 2 ^ k)), st) := by
   refine table_call_pure { st with env := [("x", .int x), ("k", .int k)] } hf rfl ?_ rfl
   rw [IntBits.Code.«mul_pow2_eq»]
@@ -53,10 +53,10 @@ theorem div_pow2_call (ms : Methods) (hf : ms.find? "div_pow2" = some IntBits.«
   rw [dispatch_int (hb := by decide), evalSend_int_shr, Int.fdiv_eq_ediv_of_nonneg _ (Int.le_of_lt (Int.pow_pos (by decide)))]
   rfl
 
-/-- **low_bits の仕様**: 0 以上の k で `low_bits(x, k)`（`x & ((1 << k) - 1)`）は x を 2^k で割った余り（負の x でも 0 以上）を返し、
+/-- **low_bits の仕様**: 0 以上で 2^30 以下の k で `low_bits(x, k)`（`x & ((1 << k) - 1)`）は x を 2^k で割った余り（負の x でも 0 以上）を返し、
 状態を変えない（Spinel モードでは 2^k が int64 に収まる前提 `h`）。 -/
 theorem low_bits_call (ms : Methods) (hf : ms.find? "low_bits" = some IntBits.«low_bits») (x : Int) (k : Nat) (n : Nat)
-    (c : Ctx) (st : St) (h : Fits c.mode (2 ^ k)) :
+    (c : Ctx) (st : St) (h : Fits c.mode (2 ^ k)) (hk30 : k ≤ 1073741824) :
     table ms (n + 1) "low_bits" [.int x, .int k] c st = (.ok (.int (x % 2 ^ k)), st) := by
   have hp : (0 : Int) < 2 ^ k := Int.pow_pos (by decide)
   have h1 : Fits c.mode (1 * 2 ^ k) := by rw [Int.one_mul]; exact h

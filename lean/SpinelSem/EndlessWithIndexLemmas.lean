@@ -347,6 +347,6 @@ theorem enumr_first_zero {ms : Methods} {k a : Nat} {fs : List (String × Value)
       catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
     have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
     by_cases hma : m = aseqName <;> simp [hma, Value.truthy, r1, isAV]
-  all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq]
+  all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_gt, evalBinOp_eq]
 
 end SpinelSem

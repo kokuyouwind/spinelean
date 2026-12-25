@@ -253,11 +253,12 @@ example : charCount "hello world" "o" = 2 := by decide
 /-- `each_slice` で作られた配列（ヒープの末尾に順に増える）。 -/
 def sliceObjs (xs : List Value) (k n : Nat) : List HeapObj := (List.range n).map (fun j => .arr (sliceAt xs k j))
 
-/-- **`count_slices(xs, k)` の仕様**: 番地 `b` の配列 `xs` を k 個ずつ（k は正）に分けた数 `sliceLen xs.length k` を返す。
+/-- **`count_slices(xs, k)` の仕様**: 番地 `b` の配列 `xs` を k 個ずつ（k は正で `long` に収まる）に分けた数 `sliceLen xs.length k` を返す。
 分けた配列はヒープの末尾に順に置かれ、ほかの状態は変えない。Spinel モードでは長さが int64 に収まること。 -/
 theorem count_slices_call (ms : Methods) (hf : ms.find? "count_slices" = some BlockTools.«count_slices») (b kk : Nat)
     (xs : List Value) (k : Nat) (c : Ctx) (st : St) (hk : 0 < kk) (ha : arrGet st.heap b = some xs)
-    (hm : c.mode = .cruby ∨ xs.length ≤ 9223372036854775807) (hfuel : sliceLen xs.length kk < c.fuel) :
+    (hm : c.mode = .cruby ∨ xs.length ≤ 9223372036854775807) (hfuel : sliceLen xs.length kk < c.fuel)
+    (hkl : (kk : Int) ≤ 9223372036854775807) :
     table ms (k + 1) "count_slices" [.ref "Array" b, .int kk] c st =
       (.ok (.int (sliceLen xs.length kk)), { st with heap := st.heap ++ sliceObjs xs kk (sliceLen xs.length kk) }) := by
   have hc0 : Fits c.mode 0 := fits_of_le (by decide) (by decide)
