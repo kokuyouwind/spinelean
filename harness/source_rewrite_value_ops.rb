@@ -76,6 +76,14 @@ module SourceRewrite
         else e.name
         end
       RUBY
+      # format(f, x) の f が String でなければ TypeError（f % x は f のクラスの % を呼ぶ）。to_str を持つかもしれない値は決めない
+      sprintf: ["f, x", <<~'RUBY', %i[class is_a? nil? inspect]],
+        if f.is_a?(String); __sr_value_format(f, x)
+        elsif f.nil? || f.is_a?(TrueClass) || f.is_a?(FalseClass); raise(TypeError, "no implicit conversion of #{f.inspect} into String")
+        elsif f.is_a?(Integer) || f.is_a?(Float) || f.is_a?(Symbol) || f.is_a?(Array) || f.is_a?(Hash); raise(TypeError, "no implicit conversion of #{f.class} into String")
+        else; __sr_out_of_model("format with a value that is not a String")
+        end
+      RUBY
       format: ["f, x", <<~'RUBY', %i[% format gsub scan to_s to_sym key? [] each_with_index size]],
         if !f.is_a?(String) || x.is_a?(Integer) || x.is_a?(Float); f % x
         elsif f.match?(/%[-+ 0#\d.]*[*$]/); __sr_out_of_model("format with * or $ and an object")
@@ -237,7 +245,10 @@ module SourceRewrite
 
       if n.name == :% then use(n, :format) { "#{PREFIX}value_format(#{text(n.receiver)}, #{text(as[0])})" }
       else
-        use(n, :format) { "#{PREFIX}value_format(#{text(as[0])}, [#{as.drop(1).map { |a| text(a) }.join(", ")}])" }
+        known = self.class.string?(f)
+        return if !known && core_open? && @src.match?(/\bto_str\b|\bmethod_missing\b/n)
+
+        use(n, *(:sprintf unless known), :format) { "#{PREFIX}value_#{known ? "format" : "sprintf"}(#{text(f)}, [#{as.drop(1).map { |a| text(a) }.join(", ")}])" }
       end
     end
 
@@ -330,10 +341,10 @@ module SourceRewrite
       end
     end
 
-    def use(n, k, &blk)
-      return if DEFS[k][2].intersect?(@named - %i[name to_s each]) && core_open?
+    def use(n, *ks, &blk)
+      return if ks.any? { |k| DEFS[k][2].intersect?(@named - %i[name to_s each]) } && core_open?
 
-      @used << k
+      @used.concat(ks)
       @edits[n] = blk
     end
   end
