@@ -405,7 +405,7 @@ module SourceRewrite
       name = call.name
       # `3 < o`・`1 + o` は、o に coerce を尋ねる
       return false if COERCING.include?(name) && b & OWN != 0 && bits(call.receiver) & OWN == 0
-      return true if @defs[name] || STORING.include?(name) || @stub[name] || (name == :new && call.receiver.is_a?(Prism::ConstantReadNode))
+      return true if @defs[name] || STORING.include?(name) || missing?(call) && (call.receiver.nil? || bits(call.receiver) & OWN != 0) || (name == :new && call.receiver.is_a?(Prism::ConstantReadNode))
       return true if COMPARING.include?(name) && !@asks
       return true if %i[call () send __send__ public_send instance_exec tap then].include?(name)
       return true if name == :[]= && call.arguments.arguments.last.equal?(n)

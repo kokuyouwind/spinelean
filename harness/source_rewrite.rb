@@ -47,9 +47,19 @@ module SourceRewrite
   # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
     key, out = @last
-    key, out = @last = [[source.dup, source.encoding, passes], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes]
+    key, out = @last = [[source.dup, source.encoding, passes, @text_kept], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes, @text_kept]
     out == source ? source : out.dup
   end
+
+  # 文字列の中身も、呼び出しかもしれないものとして調べる（Pass#code が空白にしない）読み方で、ブロックを動かす
+  def keeping_text
+    @text_kept = true
+    yield
+  ensure
+    @text_kept = false
+  end
+
+  def text_kept? = @text_kept ? true : false
 
   def apply_passes(source, passes, undefined = nil)
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
@@ -430,9 +440,49 @@ module SourceRewrite
     # 例外の message の決まり文句（前の段が足した文字列にもある）。中の method は、メソッドの一覧を見る呼び出しではない
     ADDED_TEXT = /(?:undefined|private|protected|local variable or) method '/n
 
-    # コメントと、上の決まり文句と、DispatchPass が書いた private のメソッドの名前の並びを、空白にした文面
+    # 引数の文字列が、メソッドの名前かプログラムになる呼び出し
+    NAME_TAKERS = /eval\z|exec\z|send(?:__)?\z|method\z|_method\z|method_defined\?\z|\Arespond_to\?\z|\A(?:to_enum|enum_for|inject|reduce|to_sym|intern|to_proc|binding|autoload|require|require_relative|load)\z|\A(?:const|instance_variable|class_variable)_/
+    # 1つの名前か演算子だけの文字列
+    ONE_NAME = /\A[^\s,;()]*\z/n
+
+    # 空白や区切りのある文字列リテラルの中身を、空白にした文面。中の `methods` などは、呼び出しではない
+    def without_prose(text)
+      return text if SourceRewrite.text_kept? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name.match?(NAME_TAKERS) && takes_text?(n) }
+
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::StringNode) && (!(at = n.content_loc.slice.b).match?(ONE_NAME) || label?(n))
+
+        text[n.content_loc.start_offset, at.bytesize] = at.gsub(/[^\n]/n, " ")
+      end
+      text
+    end
+
+    # 文面からは決まらない名前を渡しているか。前の段が置いた関数の中のものは、その段が渡すものを調べている
+    def takes_text?(n)
+      a = n.arguments&.arguments&.first
+      return false if a.nil? ? !(%i[to_sym intern to_proc binding].include?(n.name) || n.block.is_a?(Prism::BlockArgumentNode)) : a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) && !n.name.end_with?("eval")
+
+      !generated?(n)
+    end
+
+    # 前の段が置いた関数か、代わりのクラスの中か
+    def generated?(n)
+      enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX) || enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name&.match?(/__sr/) || false
+    end
+
+    # このファイルのトップレベルのメソッドに渡す文字列（`t("methods") { … }` など）か
+    def label?(n)
+      call = @parent[n].is_a?(Prism::ArgumentsNode) ? @parent[@parent[n]] : nil
+      return false unless call.is_a?(Prism::CallNode) && call.receiver.nil?
+
+      @labelers ||= @nodes.first.is_a?(Prism::ProgramNode) ? @nodes.first.statements.body.grep(Prism::DefNode).to_set(&:name) : Set.new
+      @labelers.include?(call.name)
+    end
+
+    # コメントと、上の決まり文句と、DispatchPass が書いた private のメソッドの名前の並びと、文章の文字列の中身を、空白にした文面
     def code
       @code ||= @tree.code ||= (@tree.comments || Prism.parse(@src.dup.force_encoding(@enc)).comments).each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
+                     .then { |t| without_prose(t) }
                      .gsub(ADDED_TEXT) { |t| " " * t.size }
                      .gsub(/(?<=def #{PREFIX}public\(n\); )%w\[[^\]]*\]/n) { |t| " " * t.size }
                      .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }.freeze

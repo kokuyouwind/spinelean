@@ -352,14 +352,35 @@ module SpinelAst
   # クラスの `def ==` は、書き換え（OperatorPass。組み込みのメソッドが中で呼ぶ `==` も写す）で読めないときだけ、メソッドの呼び出しとして
   # 読む（docs/decisions/2026-12-24-value-object-keys.md）
   def read_first(source, path, reread: true)
-    # 書き換えた文面は UTF-8 として読むので、ASCII でない文字を UTF-8 以外の約束（`# encoding: euc-jp` など）で書いたファイルは先に断る
-    if source.b.match?(/coding[:=]/n) && !source.b.ascii_only?
-      parsed = Prism.parse(source)
-      # Prism は、`ascii-8bit` と書いたファイルの encoding も UTF-8 と答える
-      binary = parsed.magic_comments.any? { |c| c.key.match?(/coding\z/i) && c.value.match?(/\A(?:ascii-8bit|binary)\z/i) }
-      raise Unsupported, "non-ASCII characters in a source whose encoding is not UTF-8" if binary || parsed.encoding != Encoding::UTF_8
-    end
+    refuse_other_encodings(source)
+    begin
+      read_ways(source, path, reread:)
+    rescue Unsupported => e
+      # 文字列の中身を空白にして調べたために動いた書き換えで、読めない形になったのかもしれない
+      text = SourceRewrite.apply(source)
+      SourceRewrite.keeping_text do
+        raise e if SourceRewrite.apply(source) == text
 
+        begin
+          read_ways(source, path, reread:)
+        rescue Unsupported
+          raise e
+        end
+      end
+    end
+  end
+
+  # 書き換えた文面は UTF-8 として読むので、ASCII でない文字を UTF-8 以外の約束（`# encoding: euc-jp` など）で書いたファイルは先に断る
+  def refuse_other_encodings(source)
+    return unless source.b.match?(/coding[:=]/n) && !source.b.ascii_only?
+
+    parsed = Prism.parse(source)
+    # Prism は、`ascii-8bit` と書いたファイルの encoding も UTF-8 と答える
+    binary = parsed.magic_comments.any? { |c| c.key.match?(/coding\z/i) && c.value.match?(/\A(?:ascii-8bit|binary)\z/i) }
+    raise Unsupported, "non-ASCII characters in a source whose encoding is not UTF-8" if binary || parsed.encoding != Encoding::UTF_8
+  end
+
+  def read_ways(source, path, reread: true)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
     rewritten = plain = classed = nil
@@ -367,17 +388,20 @@ module SpinelAst
     # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
     ways = %i[fill none all symbols plain unchecked structs]
     ways << :core_time if source.b.match?(/\bTime\b/n)
+    # 代わりの Range の Enumerator を読めなければ、ブロックなしの呼び出しを対象外で止める形で読む
+    ways.insert(3, :ranges) if source.b.include?("..")
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all symbols plain unchecked structs core_time].include?(how)
+        rewrite = %i[all ranges symbols plain unchecked structs core_time].include?(how)
         text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
+                 ranges: -> { rewritten.include?(SourceRewrite::RangeValuePass::NAME) ? SourceRewrite.apply(source, BLOCK_RANGES) : rewritten },
                  structs: -> { classed ||= SourceRewrite.structs(source) },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
-        next if how != :none && text == source || %i[symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        next if how != :none && text == source || %i[ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
         next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
         next if how == :symbols && !own_eq && rewritten.include?("def ==")
@@ -396,7 +420,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[plain unchecked structs core_time].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[ranges plain unchecked structs core_time].include?(how)
       end
       break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -407,6 +431,7 @@ module SpinelAst
 
   ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
   MARKS = [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
+  BLOCK_RANGES = SourceRewrite::PASSES.map { |k| k == SourceRewrite::RangeValuePass ? SourceRewrite::BlockRangePass : k }.freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
   # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
@@ -506,6 +531,7 @@ module SpinelAst
     sets.insert(1, STRICT_PASSES) if source.b.match?(STRICT)
     # proc の return・break だけを書き換えて読めれば、ほかは元のまま読む
     sets.unshift([SourceRewrite::ProcJumpPass]) if SourceRewrite::ProcJumpPass.better?(source)
+    sets += [BLOCK_RANGES, BLOCK_RANGES - BLOCK_PASSES] if SourceRewrite::RangeValuePass.better?(source)
     sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
     sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
     # ほかの書き換えが要らないファイルでは、Enumerator と lazy だけを書き換える（関係のない書き換えで、読めていたものが読めなくならないように）

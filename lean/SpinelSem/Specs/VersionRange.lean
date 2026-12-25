@@ -59,9 +59,9 @@ theorem ne_self {x : String} (h : x ∈ ["other", "a", "b", "c", "v", "x", "m", 
   simp at h; rcases h with h | h | h | h | h | h | h | h <;> simp [h, selfKey]
 
 /-- バージョンは、組み込みのクラスの値ではない。 -/
-theorem version_not (h : Heap) (n : Int) {cls : String} (hc : cls ∈ ["NilClass", "Integer", "Float", "String", "Range"]) :
+theorem version_not (h : Heap) (n : Int) {cls : String} (hc : cls ∈ ["NilClass", "Integer", "Float", "String", "Range", "Numeric"]) :
     isAVH h (version n) cls = false := by
-  simp at hc; rcases hc with e | e | e | e | e <;> subst e <;> rfl
+  simp at hc; rcases hc with e | e | e | e | e | e <;> subst e <;> rfl
 
 theorem version_not' (n : Int) {cls : String} (hc : cls ∈ ["NilClass", "Integer", "Float", "String", "Range"]) :
     isAV (version n) cls = false := by

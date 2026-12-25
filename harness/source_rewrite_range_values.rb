@@ -36,7 +36,8 @@ module SourceRewrite
     IMPLICIT = %i[__sr_library __sr_made __sr_shown include initialize begin end exclude_end? inspect].freeze
     # 組み込みの操作が中で each を呼ぶので、名前が文面になくても入れるもの
     WALKS = %i[each].freeze
-    INDEXES = %i[slice slice! byteslice []=].freeze
+    WALKERS = %i[to_a map collect with_index each_with_index with_object select filter reject filter_map flat_map each_slice each_cons include? first sum].freeze
+    INDEXES = %i[[] slice slice! byteslice []=].freeze
     HIDDEN = /\b(?:instance_methods?|public_methods|(?<!["'])methods|method_defined\?|respond_to_missing\?|define_method|method_missing|class_eval|instance_variables|superclass|ancestors|Marshal|ObjectSpace|prepend|refine|
                     BasicObject|Date|DateTime|full_message|to_enum|enum_for|coerce)(?!\w)/xn
 
@@ -80,9 +81,9 @@ module SourceRewrite
     # 意味論の Range にならない端か。変数と呼び出しは、オブジェクトらしいものがファイルにあるときだけ
     def odd?(a, b)
       ks = [kinds(a), kinds(b)]
-      return true if ks == [[:nil], [:nil]] || ks.flatten.intersect?(%i[object text])
+      return true if ks.all? { |k| k.include?(:nil) } || ks.flatten.intersect?(%i[object text])
 
-      ks.flatten.include?(:unknown) && code.match?(/\bdef succ\b|\bdef <=>|\+["']|\bString\.new\b|\bTime\b/n)
+      ks.flatten.include?(:unknown) && code.match?(/\bdef succ\b|\bdef <=>|\+["']|\bString\.new\b|\bTime\b|\b\d[\d_.]*r\b/n)
     end
 
     # 式の値になりうるものの種類
@@ -92,7 +93,10 @@ module SourceRewrite
       when Prism::IntegerNode, Prism::FloatNode then [:num]
       when Prism::StringNode, Prism::InterpolatedStringNode then [:string]
       when Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode, Prism::RationalNode, Prism::InterpolatedSymbolNode then [:object]
-      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) ? kinds(n.body.body.last) : [:unknown]
+      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) ? kinds(n.body) : [:unknown]
+      when Prism::StatementsNode then kinds(n.body.last)
+      when Prism::IfNode then kinds(n.statements) | kinds(n.subsequent)
+      when Prism::ElseNode then kinds(n.statements)
       when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::ConstantReadNode then variable(n.name)
       when Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode then kinds(n.value)
       when Prism::CallNode then called(n)
@@ -107,6 +111,8 @@ module SourceRewrite
       @kinds[name] = [:unknown]
       writes = @nodes.select { |w| (w.is_a?(Prism::LocalVariableWriteNode) || w.is_a?(Prism::InstanceVariableWriteNode) || w.is_a?(Prism::GlobalVariableWriteNode) || w.is_a?(Prism::ConstantWriteNode)) && w.name == name }
       found = writes.flat_map { |w| kinds(w.value) }.uniq
+      # 値を入れないことがあるインスタンス変数は、nil のまま読まれる
+      found |= [:nil] if name.start_with?("@") && writes.any? && writes.all? { |w| enclosing(w, Prism::IfNode, Prism::DefNode).is_a?(Prism::IfNode) }
       found |= [:unknown] if writes.empty? || @nodes.any? { |w| (w.is_a?(Prism::RequiredParameterNode) || w.is_a?(Prism::OptionalParameterNode) || w.is_a?(Prism::LocalVariableTargetNode)) && w.name == name }
       @kinds[name] = found
     end
@@ -117,12 +123,35 @@ module SourceRewrite
         return [:text] if r.name == :String && n.name == :new
         return [:object] if n.name == :new && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == r.name } || r.name == :Time
       end
+      return answered(n.name) if r.nil? && n.block.nil?
+      return elements(r) if %i[[] first last].include?(n.name) && r.is_a?(Prism::LocalVariableReadNode)
       return kinds(r) == [:num] ? [:num] : [:unknown] if %i[-@].include?(n.name)
       return [:text] if %i[+@ dup].include?(n.name) && n.arguments.nil? && kinds(r).intersect?(%i[string text])
       return [:object] if %i[== != < > <= >= ! nil?].include?(n.name)
       return [:num] if %i[+ - * size length to_i].include?(n.name) && r && (n.arguments&.arguments.to_a + [r]).all? { |a| kinds(a) == [:num] }
 
       [:unknown]
+    end
+
+    # 配列リテラルだけを入れた変数の、要素の種類
+    def elements(v)
+      writes = @nodes.select { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == v.name }
+      return [:unknown] unless writes.any? && writes.all? { |w| w.value.is_a?(Prism::ArrayNode) }
+
+      writes.flat_map { |w| w.value.elements.flat_map { |e| kinds(e) } }.uniq
+    end
+
+    # ファイルが1つだけ定義するメソッドの値の種類
+    def answered(name)
+      key = [:call, name]
+      return @kinds[key] if @kinds.key?(key)
+
+      @kinds[key] = [:unknown]
+      defs = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == name }
+      return @kinds[key] unless defs.size == 1 && defs[0].body.is_a?(Prism::StatementsNode)
+
+      early = @nodes.any? { |x| x.is_a?(Prism::ReturnNode) && enclosing(x, Prism::DefNode).equal?(defs[0]) }
+      @kinds[key] = kinds(defs[0].body) | (early ? [:unknown] : [])
     end
 
     def blocked?(n)
@@ -139,7 +168,14 @@ module SourceRewrite
     def range(n)
       raise GiveUp if heredocs_in?(n)
       # 添字の `nil..nil` は、全部を指す
-      return @edits[n] = -> { "(0..)" } if kinds(n.left) == [:nil] && kinds(n.right) == [:nil] && (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && INDEXES.include?(c.name) && @parent[n].is_a?(Prism::ArgumentsNode)
+      index = (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && INDEXES.include?(c.name) && @parent[n].is_a?(Prism::ArgumentsNode)
+      return @edits[n] = -> { "(0..)" } if kinds(n.left) == [:nil] && kinds(n.right) == [:nil] && index
+
+      # 動くまでわからない `a..b` の添字も、両端が nil なら全部を指す。Hash のキーなら、`nil..nil` のまま
+      if index && @nodes.none? { |x| (x.is_a?(Prism::HashNode) || x.is_a?(Prism::ConstantReadNode) && x.name == :Hash || x.is_a?(Prism::DefNode) && INDEXES.include?(x.name)) && !generated?(x) }
+        @indexed = true
+        return @edits[n] = -> { "#{PREFIX}range_at(#{n.left ? value(n.left) : "nil"}, #{n.right ? value(n.right) : "nil"}, #{n.exclude_end?})" }
+      end
 
       @edits[n] = -> { "#{MAKE}(#{n.left ? value(n.left) : "nil"}, #{n.right ? value(n.right) : "nil"}, #{n.exclude_end?})" }
     end
@@ -168,7 +204,14 @@ module SourceRewrite
 
           @overlaps = true
           @edits[n] = -> { "#{PREFIX}range_overlap(#{text(n.receiver)}, #{value(as[0])})" }
-        elsif n.name == :% && as.size == 1 && !settled?(unwrapped(n.receiver)) && !as[0].is_a?(Prism::SplatNode)
+        elsif %i[dup clone].include?(n.name) && as.empty? && n.block.nil? && n.receiver && !settled?(unwrapped(n.receiver)) && (!generated?(n) || CopyPass::OF.value?(enclosing(n, Prism::DefNode)&.name.to_s))
+          # 意味論のクラスは、`dup`・`clone` を定義できない
+          raise GiveUp if n.safe_navigation? || heredocs_in?(n)
+
+          @copied = true
+          t = temp
+          @edits[n] = -> { "((#{t} = (#{text(n.receiver)})).is_a?(#{NAME}) ? #{t}.#{PREFIX}#{n.name} : #{t}.#{n.name})" }
+        elsif n.name == :% && as.size == 1 && !generated?(n) && !settled?(unwrapped(n.receiver)) && !as[0].is_a?(Prism::SplatNode)
           # 意味論のクラスは、`%` を定義できない
           raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n)
 
@@ -215,19 +258,36 @@ module SourceRewrite
       extra = IMPLICIT.dup
       extra += WALKS
       extra << :step if @steps
+      extra += %i[__sr_dup __sr_clone] if @copied
       extra << :to_a if @splats || @nodes.any? { |n| n.is_a?(Prism::ForNode) }
       extra << :=== if @nodes.any? { |n| n.is_a?(Prism::CaseNode) || (n.is_a?(Prism::CallNode) && CoreBasePass::PATTERNS.include?(n.name) && n.arguments) }
       extra += %i[== <=>] if equal_asked?
       extra += %i[== <=> eql? hash] if key_asked?
       # 代わりのクラスの中の `==` は、端どうしを比べるもの。クラスに `==` があると、ファイルのクラスが全部ヒープに置かれる
       text = library_class("range_values", extra, {}, dropped + (%i[== eql? hash] - extra))
-      text = text.gsub(/return (?:to_enum\(:(\w+)\)|Enumerator\.new \{ .*? \} \}) unless block_given\?/) { |t| blockless?(($1 || "step").to_sym) ? t : "#{PREFIX}out_of_model(\"a Range method without a block\") unless block_given?" }
+      text = text.gsub(/return (?:to_enum\(:(\w+)\)|Enumerator\.new \{ .*? \} \}) unless block_given\?/) do |t|
+        name = ($1 || "step").to_sym
+        next t if blockless?(name)
+
+        # 文字列と Symbol を順に渡すだけなら、並べた配列の Enumerator と同じ
+        listed = "return to_a.#{name} if !block_given? && !@b.nil? && (@a.is_a?(String) || @a.is_a?(Symbol)) && (@b.is_a?(String) || @b.is_a?(Symbol)); " if %i[each reverse_each].include?(name) && walked?(name)
+        "#{listed}#{PREFIX}out_of_model(\"a Range method without a block\") unless block_given?"
+      end
+      if code.match?(/\bTime\b/n)
+        parts = code.include?("class #{TimePass::NAME}") ? "e.__sr_time_s, e.__sr_time_exact" : "e.to_i, e.nsec"
+        text = text.sub("def __sr_key(e) = e") { "def __sr_key(e) = __sr_time?(e) ? [#{parts}] : e" }
+      end
       text += "; def __sr_time?(e) = #{code.include?(TimePass::NAME) ? "e.is_a?(#{TimePass::NAME})" : '"#{e.class}" == "Time"'}" if text.include?("__sr_time?")
       text = text.gsub(/\b__sr_succ\?/) { defining(:succ).map { |c| "@a.is_a?(#{c})" }.join(" || ").then { |t| t.empty? ? "false" : "(#{t})" } }
       text = text.gsub(/ \|\| __sr_int\?\(e\)/) { defining(:to_int).map { |c| " || (e.is_a?(#{c}) && !e.to_int.nil?)" }.join }
-      # `dup` は凍っていない Range を作るが、`clone` は凍ったままにする
-      text = text.sub(/def frozen\? = true/) { "def frozen? = #{PREFIX}out_of_model(\"frozen? of a copied Range\")" } if code.match?(/\bdup\b/)
+      # 凍っているかを聞くファイルでは、オブジェクトを凍らせる。`dup` は凍っていない Range を作り、`clone` は凍ったままにする
+      text = text.sub(/def #{PREFIX}made\b.*?; self/) { |t| t.sub(/self\z/, "self.freeze") } if code.match?(/\b(?:frozen\?|instance_variable_set)/n)
+      text += "; def #{PREFIX}range_at(a, b, x) = a.nil? && b.nil? ? (0..) : #{MAKE}(a, b, x)" if @indexed
       text += "; def #{PREFIX}range_overlap(r, q) = (r.is_a?(Range) && q.is_a?(#{NAME}) ? #{NAME}.new(r.begin, r.end, r.exclude_end?) : r).overlap?(q)" if @overlaps
+      if @inspected
+        text += "; def #{PREFIX}range_inside?(xs, d) = d < 9 && xs.any? { |x| x.is_a?(#{NAME}) || (x.is_a?(Array) && #{PREFIX}range_inside?(x, d + 1)) }; " \
+                "def #{PREFIX}range_inspect(v, d) = d < 9 && v.is_a?(Array) && #{PREFIX}range_inside?(v, d) ? \"[\" + v.map { |x| #{PREFIX}range_inspect(x, d + 1) }.join(\", \") + \"]\" : v.inspect"
+      end
       @splats ? "#{text}; def #{PREFIX}range_list(v) = v.is_a?(#{NAME}) ? v.to_a : v" : text
     end
 
@@ -254,6 +314,12 @@ module SourceRewrite
           return if n.safe_navigation? || heredocs_in?(n) || n.receiver.is_a?(Prism::SelfNode)
 
           @edits[n] = -> { "#{TEXT}(#{text(n.receiver)}).to_s" }
+        elsif n.name == :inspect && n.receiver && n.arguments.nil? && n.block.nil? && !n.receiver.is_a?(Prism::SelfNode) && !settled?(n.receiver) && !generated?(n)
+          return if n.safe_navigation? || heredocs_in?(n)
+
+          # 意味論の Array#inspect は、要素のオブジェクトの inspect を呼ばない
+          @inspected = true
+          @edits[n] = -> { "#{PREFIX}range_inspect(#{text(n.receiver)}, 0)" }
         elsif %i[puts print].include?(n.name) && (n.receiver.nil? || n.receiver.is_a?(Prism::GlobalVariableReadNode))
           n.arguments&.arguments.to_a.each { |a| texted(a, TEXT) unless settled?(a) }
         end
@@ -295,7 +361,23 @@ module SourceRewrite
       end
     end
 
-    def blockless?(name) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == name || name == :step && n.name == :%) && n.receiver && n.block.nil? || n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s }
+    def blockless?(name) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == name || name == :step && n.name == :% && !generated?(n)) && n.receiver && n.block.nil? && !settled?(unwrapped(n.receiver)) || n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s }
+
+    # ブロックなしの `r.each` などを、すぐに回すところにだけ書いたファイルか（size や inspect は、配列の Enumerator と違う）
+    def walked?(name)
+      @nodes.none? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s } &&
+        @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == name && n.receiver && n.block.nil? && !generated?(n) }.all? do |n|
+          at = n
+          at = @parent[at] while @parent[at].is_a?(Prism::ParenthesesNode) || @parent[at].is_a?(Prism::StatementsNode) && @parent[@parent[at]].is_a?(Prism::ParenthesesNode) && @parent[at].body.last.equal?(at)
+          # LacksPass は `x.each.to_a` を `(t = x.each; __sr_lacks_1(t, …); t.to_a)` にする
+          up = @parent[at]
+          next walks?(at) unless up.is_a?(Prism::LocalVariableWriteNode) && up.name.start_with?(PREFIX)
+
+          @nodes.select { |v| v.is_a?(Prism::LocalVariableReadNode) && v.name == up.name }.all? { |v| walks?(v) || (c = @parent[@parent[v]]).is_a?(Prism::CallNode) && c.name.start_with?("#{PREFIX}lacks") }
+        end
+    end
+
+    def walks?(n) = (up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && WALKERS.include?(up.name)
 
     # Range にも、Range の入った配列にもならない式
     def settled?(n)
@@ -309,5 +391,12 @@ module SourceRewrite
 
     # 文面に名前があっても、Range のものとは限らないので、いつも入れなくてよいもの
     def dropped = names_written.include?(:===) || @nodes.any? { |n| n.is_a?(Prism::CaseNode) } ? [] : [:===]
+  end
+
+  # 代わりのクラスのメソッドが返す Enumerator を読めないファイルのための、ブロックなしの呼び出しを対象外で止める RangeValuePass
+  class BlockRangePass < RangeValuePass
+    private
+
+    def blockless?(_name) = false
   end
 end
