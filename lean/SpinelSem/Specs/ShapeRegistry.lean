@@ -73,7 +73,8 @@ theorem build_call {ms : Methods} (hf : ms.find? "Shape.build" = some
   rw [table_call (st2 := S) hf rfl ?_ rfl]
   rw [ShapeRegistry.Code.Shape.«self.build_eq»]
   have hn := class_new_call n i c S hC
-  simp [ShapeRegistry.Code.Shape.«self.build», S, rubym, constM, constO, hK, Env.lookup_cons, dispatch_array, arraySendO, ha, hj] at hn ⊢
+  simp [ShapeRegistry.Code.Shape.«self.build», S, rubym, constM, constO, hK, Env.lookup_cons, dispatch_array, arraySendO, ha,
+    arrIndexE_of_eq hj (by simp [classVal])] at hn ⊢
   exact hn
 
 /-- **scale の仕様**: どのクラス `C` のオブジェクトでも、`scale(k)` は大きさが `k` 倍の、同じクラス `C` のオブジェクトを返す

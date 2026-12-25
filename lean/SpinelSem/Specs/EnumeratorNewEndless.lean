@@ -101,10 +101,10 @@ theorem source_new {k : Nat} {a s : Int} {c : Ctx} {st : St} :
   rw [EnumeratorNewEndless.Code.Enumerator__sr_1.«initialize_eq»]
   exact ⟨_, _, rfl, rfl, rfl, rfl⟩
 
-/-- **`count_up(a, s, n)` の仕様**（`n ≥ 1`）: 終わりのない列から、等間隔に並んだ `n` 個の新しい配列 `[a, a + s, …, a + (n - 1) * s]` を返す。
+/-- **`count_up(a, s, n)` の仕様**（`1 ≤ n ≤ 2^30`）: 終わりのない列から、等間隔に並んだ `n` 個の新しい配列 `[a, a + s, …, a + (n - 1) * s]` を返す。
 出力は変えず、もとからあった配列やオブジェクトも変えない。前提は、並べる値が整数のモードに収まること、`n` が繰り返しの上限を超えないこと。 -/
 theorem count_up_call (k n : Nat) (a s : Int) (c : Ctx) (st : St) (hn : 0 < n) (hfuel : n ≤ c.fuel)
-    (hfit : ∀ i < n, Fits c.mode (a + i * s)) :
+    (hfit : ∀ i < n, Fits c.mode (a + i * s)) (hn30 : n ≤ 1073741824) :
     ∃ st' b, table methods (k + 7) "count_up" [.int a, .int s, .int n] c st = (.ok (.ref "Array" b), st') ∧
       arrGet st'.heap b = some ((List.range n).map fun i => .int (a + i * s)) ∧
       st'.out = st.out ∧ st'.env = st.env ∧ HeapUpd (fun j => st.heap.length ≤ j) st.heap st'.heap := by

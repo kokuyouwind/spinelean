@@ -150,9 +150,9 @@ theorem cons_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m 
         have hlw : Ew.lookup "w" = .ref "Array" q := by simp [Ew, E0, Env.set, Env.lookup]
         simp -implicitDefEqProofs only [hbind, show E0.set "w" (.ref "Array" q) = Ew from rfl, RubyM.bind_run, var_run, hlw, bindO_ok,
           lit_run hneg, dispatch_array]
-        rw [arr_index_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+        rw [arr_index_lit_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
         simp -implicitDefEqProofs only [bindO_ok, hw1, lit_run (fits_zero' c.mode), dispatch_array]
-        rw [arr_index_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hp1g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (st := { env := Ew, out := s.out, heap := s.heap, frames := st.frames }) rfl hp1g, arrIndex_pair_zero]
         simp -implicitDefEqProofs only [bindO_ok, assign_run]
         let Ex := Ew.set "x" (Value.int ((i + (K - 1) : Nat) : Int))
         have hlh' : Ex.lookup "h" = .ref "Hash" ha := by simp [Ex, Ew, E0, Env.set, Env.lookup, List.lookup]
@@ -162,13 +162,13 @@ theorem cons_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m 
           fun es y => hashKeyIn_of_ok es rfl
         simp -implicitDefEqProofs only [show Ew.set "x" (Value.int ((i + (K - 1) : Nat) : Int)) = Ex from rfl, hlh', hlw', bindO_ok,
           lit_run hone, dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
         simp -implicitDefEqProofs only [bindO_ok, hw0, dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
         simp -implicitDefEqProofs only [bindO_ok, hlw', dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
         simp -implicitDefEqProofs only [bindO_ok, hw1, dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp1g, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp1g, arrIndex_pair_one]
         simp -implicitDefEqProofs only [bindO_ok, dispatch_hash]
         rw [hash_set_existing (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) hgs (hkin _ i)
           (by rw [hashLookup_int, keyed_lookup]; simp; omega)]
@@ -201,13 +201,13 @@ theorem cons_both_call (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value) (m 
             RubyM.bind_run, var_run, hlh', hlx, bindO_ok, lit_run hone]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfx, hx1]
           simp -implicitDefEqProofs only [liftE, bindO_ok, hlw', lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
           simp -implicitDefEqProofs only [bindO_ok, hw0, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp0g1, arrIndex_pair_one]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp0g1, arrIndex_pair_one]
           simp -implicitDefEqProofs only [bindO_ok, hlw', lit_run hneg, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
           simp -implicitDefEqProofs only [bindO_ok, hw1, dispatch_array]
-          rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp1g1, arrIndex_pair_one]
+          rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp1g1, arrIndex_pair_one]
           have hsum : gv f K i + gv f K (i + (K - 1)) = gv f K (i + K) := by
             rw [gv_ge f K (i + K) hK (by omega), show i + K - K = i by omega, show i + K - 1 = i + (K - 1) by omega]
           have hfs : Fits c.mode (gv f K i + gv f K (i + (K - 1))) := hsum ▸ hg (i + K) hlt

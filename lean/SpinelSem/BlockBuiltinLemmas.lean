@@ -248,7 +248,7 @@ theorem eachSliceO_stops {blk : List Value → St → Outcome Value} {recv : Val
         I (i + 1) s') ∨
       (∃ e s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.error e, s') ∧
         Q e s'))
-    (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) :
+    (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) (hkl : (k : Int) ≤ 9223372036854775807 := by omega) :
     (∃ s', eachSliceO blk bound recv a k st = (.ok recv, s') ∧ I (sliceLen xs.length k) s') ∨
     (∃ e s', eachSliceO blk bound recv a k st =
       catchBrkO ((.error e, s') : Outcome (List Value)) (fun _ st' => (.ok recv, st')) ∧ Q e s') := by
@@ -263,9 +263,10 @@ theorem eachSliceO_stops {blk : List Value → St → Outcome Value} {recv : Val
     rw [hat i hi]
     exact hstep i hi s hs
   have hkz : ¬ ((k : Int) ≤ 0) := by omega
+  have hkl' : ¬ ((k : Int) > 9223372036854775807) := by omega
   have hunf : eachSliceO blk bound recv a k st = catchBrkO (blockLoop (sliceBlk blk recv a (sliceCap a k st))
       (sliceNext a (sliceCap a k st)) 0 bound st) (fun _ st' => (.ok recv, st')) := by
-    simp only [eachSliceO, hkz, ite_false, Int.toNat_natCast]
+    simp only [eachSliceO, hkz, hkl', ite_false, Int.toNat_natCast]
   rw [hunf]
   rcases sliceLoop_stops (recv := recv) hk' I Q harr hstep' bound 0 st (by omega) (by omega) h0 with
     ⟨s', h, hI⟩ | ⟨e, s', h, hQ⟩
@@ -280,7 +281,7 @@ theorem each_slice_inv {blk : List Value → St → Outcome Value} {a : Nat} {k 
     (hstep : ∀ i, i < sliceLen xs.length k → ∀ s, I i s →
       ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.ok v, s') ∧
         I (i + 1) s')
-    (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) :
+    (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) (hkl : (k : Int) ≤ 9223372036854775807 := by omega) :
     ∃ s', blockSendO mode blk bound (.ref "Array" a) "each_slice" [.int k] st = (.ok (.ref "Array" a), s') ∧
       I (sliceLen xs.length k) s' := by
   rcases eachSliceO_stops (recv := .ref "Array" a) (Q := fun _ _ => False) hk I harr
@@ -288,12 +289,12 @@ theorem each_slice_inv {blk : List Value → St → Outcome Value} {a : Nat} {k 
   · exact ⟨s', by simpa [blockSendO] using h, hI⟩
   · exact hQ.elim
 
-/-- `each_slice` の大きさが正でなければ ArgumentError。 -/
+/-- `each_slice` の大きさが正でなければ（`long` に収まるとき） ArgumentError。 -/
 theorem each_slice_nonpos {blk : List Value → St → Outcome Value} {a : Nat} {k : Int} {bound : Nat} {st : St}
-    (hk : k ≤ 0) :
+    (hk : k ≤ 0) (hkl : -9223372036854775808 ≤ k := by omega) :
     blockSendO mode blk bound (.ref "Array" a) "each_slice" [.int k] st =
       (.error (.exc "ArgumentError" "invalid slice size"), st) := by
-  simp [blockSendO, eachSliceO, hk]
+  simp [blockSendO, eachSliceO, hk, (inInt64_iff k).2 (by omega)]
 
 /-- 先頭から n 回ぶんの部分をつなぐと、先頭の `n * k` 個。 -/
 theorem sliceAt_flatten_take (xs : List Value) (k : Nat) :

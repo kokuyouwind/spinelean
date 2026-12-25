@@ -176,7 +176,7 @@ theorem ioBody_run (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (s : St) (i :
   have hidx : arraySendO c.mode b "[]" [.int i] { s with env := [("i", .int i), ("xs", .ref "Array" b), ("t", .int t)], frames := F } =
       (.ok (.int xs[i]), { s with env := [("i", .int i), ("xs", .ref "Array" b), ("t", .int t)], frames := F }) := by
     rw [arr_index_run (st := { s with env := [("i", .int i), ("xs", .ref "Array" b), ("t", .int t)], frames := F }) rfl ha,
-      arrIndex_ints xs hi]
+      arrIndexE_ints xs hi]
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
   by_cases hx : xs[i] = t
   · simp [ioBody, yieldArgs, bindParams, ioEnv, Env.set, rubym, Env.lookup_cons, dispatch_array, hidx, evalBinOp_eq, hx,

@@ -384,6 +384,65 @@ module SourceRewrite
       end.uniq
     end
 
+    # Rational()・Complex() が中で呼ぶメソッド
+    CONVERSIONS = %i[to_r to_c to_i to_int].freeze
+
+    # 値の分類と、例外の文に出るクラスの名前に使うメソッド。定義し直してあると、書き換えた後だけそれを呼ぶ
+    CLASSIFIERS = %i[class is_a? nil?].freeze
+    CLASS_TEXTS = %i[name to_s].freeze
+    DEFINERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_accessor send __send__ public_send].freeze
+
+    def defines_any?(names) = method_names.intersect?(names)
+
+    # Rational()・Complex() の引数を、数でも文字列でもないと決めてよいかが、このファイルの定義で変わるか。名前が決まらない定義があれば true
+    def own_conversions?
+      return @own_conversions unless @own_conversions.nil?
+
+      names = [*CONVERSIONS, *CLASSIFIERS, :method_missing, :respond_to_missing?]
+      @own_conversions = defines_any?(names) || defines_on_object?([*names, *CLASS_TEXTS]) ||
+                         @nodes.any? { |n| class_value_body?(n) && descendants(n).any? { _1.is_a?(Prism::DefNode) && CLASS_TEXTS.include?(_1.name) } }
+    end
+
+    # `x.class.name == "Time"` を、Time を継承したクラスを書きうるファイルでは `x.is_a?(Time)` にする。ふつうのファイルに Time の名前を足すと、
+    # Time の書き換え（TimeClassPass）が要らないところまで働く。その書き換えの後では、Time は Time__sr_v になっている
+    def with_time_subclasses(text)
+      time = code.match?(/\bTime__sr_v\b/n) ? "Time__sr_v" : ("Time" if time_as_value?)
+      time ? text.gsub('x.class.name == "Time"', "x.is_a?(#{time})") : text
+    end
+
+    # Time を、`Time.at(3)` のような呼び出しの受け手のほかで使うか（`class S < Time` など）
+    def time_as_value?
+      called = @nodes.grep(Prism::CallNode).to_h { |n| [n.receiver, true] }.compare_by_identity
+      @nodes.any? do |n|
+        next n.unescaped == "Time" if n.is_a?(Prism::SymbolNode)
+
+        (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :Time && !called[n]
+      end
+    end
+
+    # 中の def が、クラスの値のメソッドになりうるか（`class << C`・`class Class`・`class Module` と、`C.extend(M)` の M）
+    def class_value_body?(n)
+      n.is_a?(Prism::SingletonClassNode) || n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ClassNode) && %i[Class Module].include?(n.name)
+    end
+
+    # 受け手つきの def と、`o.define_singleton_method(:f)` など
+    def defines_on_object?(names)
+      @nodes.any? do |n|
+        case n
+        when Prism::DefNode then n.receiver && names.include?(n.name)
+        when Prism::CallNode
+          next false unless DEFINERS.include?(n.name) && (as = n.arguments&.arguments)
+
+          texts = as.map { |a| a.unescaped.b.to_sym if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+          next true if texts.compact.intersect?(names)
+
+          definer = n.name
+          definer = texts.shift if %i[send __send__ public_send].include?(definer) # `send(:define_method, …)`
+          definer.nil? ? false : definer.start_with?("attr") ? texts.include?(nil) : DEFINERS.include?(definer) && texts[0].nil?
+        end
+      end
+    end
+
     # 評価しても何も起きず、いつ評価しても同じ値のもの
     # constant? のうち、self を含まないもの。self は、クラスの値になりうる
     def fixed_value?(n) = constant?(n) && descendants(n).none?(Prism::SelfNode)

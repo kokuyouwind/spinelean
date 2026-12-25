@@ -137,7 +137,7 @@ theorem repeat_cons_call (kk aa : Nat) (xs : List Value) (K m : Nat) (c : Ctx) (
         · have hmin : min m (L + i) = L + i := by omega
           simp only [hmin, show ((L + i : Nat) : Int) < (m : Int) by omega, decide_true, Value.truthy, ↓reduceIte,
             RubyM.bind_run, var_run, hlx', hlw, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := { env := E0.set "w" (.ref "Array" q), out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+          rw [arr_index_lit_run (st := { env := E0.set "w" (.ref "Array" q), out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
           simp only [bindO_ok, hw0]
           rw [arr_shovel_run (st := { env := E0.set "w" (.ref "Array" q), out := s.out, heap := s.heap, frames := st.frames }) rfl hrs]
           simp only [retToO, handleO, excO]

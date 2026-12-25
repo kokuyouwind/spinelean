@@ -69,7 +69,7 @@ theorem arr_pop_n_run {mode : IntMode} {st : St} {a : Nat} {ys : List Value} {hp
     simp only [arraySendO, h]; rfl
   rw [e]
   have e2 : arraySendRest mode a ys "pop" [.int m] st =
-      (if !inInt64 (m : Int) then (.error (.outOfModel "Array#pop with an Integer that is not a long"), st)
+      (if !inInt64 (m : Int) then (.error longArgErr, st)
        else if (m : Int) < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
        else allocO "Array" (.arr (ys.drop (ys.length - (m : Int).toNat))) (st.setHeap a (.arr (ys.take (ys.length - (m : Int).toNat))))) := rfl
   rw [e2]
@@ -126,8 +126,8 @@ theorem arr_delete_if_pure {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
         refine ⟨by simp [n, hin], .inl ?_⟩
         have hKi := delKept_length_le q xs i
         have hxi : (K i ++ xs.drop (K i).length)[i]'(by rw [hlen i hi]; exact hin) = xs[i] := append_drop_getElem hKi hin
-        have hidx : arrIndex (K i ++ xs.drop (K i).length) i = xs[i] := by
-          rw [arrIndex_of_lt _ (by rw [hlen i hi]; exact hin), hxi]
+        have hidx : arrIndexE (K i ++ xs.drop (K i).length) i = .ok xs[i] := by
+          rw [arrIndexE_natCast (by rw [hlen i hi]; exact hin), hxi]
         have hmem : xs[i] ∈ xs := List.getElem_mem hin
         let s1 : St := { s with env := s.env.set enumX xs[i] }
         have hy1 : ub [xs[i]] s1 = (.ok (q xs[i]), s1) := hq _ hmem s1 hsf

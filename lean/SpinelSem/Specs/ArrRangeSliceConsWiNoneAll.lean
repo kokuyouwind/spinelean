@@ -140,7 +140,7 @@ theorem arr_slice_wio_none_call (kk pa : Nat) (ys : List Value) (vf : Nat → In
         simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("s" == "i") = false by decide]
         have hEf : List.filter (fun a => a.fst != "i" && a.fst != "s") E0 = E0 := by simp [E0, List.filter]
         simp -implicitDefEqProofs only [lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
-        rw [arr_index_run (by rfl) hqg]
+        rw [arr_index_lit_run (by rfl) hqg]
         simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
         simp -implicitDefEqProofs only [hEf, E0, List.lookup, show ("t" == "i") = false by decide, show ("t" == "s") = false by decide, show ("t" == "a") = false by decide, show ("t" == "n") = false by decide, show ("t" == "o") = false by decide, show ("t" == "t") = true by decide]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
@@ -269,7 +269,7 @@ theorem range_slice_wio_none_call (kk : Nat) (lo hi n o t u : Int) (c : Ctx) (st
         simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("s" == "i") = false by decide]
         have hEf : List.filter (fun a => a.fst != "i" && a.fst != "s") E0 = E0 := by simp [E0, List.filter]
         simp -implicitDefEqProofs only [lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
-        rw [arr_index_run (by rfl) hqg]
+        rw [arr_index_lit_run (by rfl) hqg]
         simp -implicitDefEqProofs only [bindO_ok, hidx]
         simp -implicitDefEqProofs only [hEf, E0, List.lookup, show ("t" == "i") = false by decide, show ("t" == "s") = false by decide, show ("t" == "lo") = false by decide, show ("t" == "hi") = false by decide, show ("t" == "n") = false by decide, show ("t" == "o") = false by decide, show ("t" == "t") = true by decide]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
@@ -279,7 +279,7 @@ theorem range_slice_wio_none_call (kk : Nat) (lo hi n o t u : Int) (c : Ctx) (st
           simp -implicitDefEqProofs only [decide_eq_true hgt, Value.truthy, ↓reduceIte, RubyM.bind_run, var_run, bindO_ok,
             Env.lookup, List.lookup, beq_self_eq_true, show ("s" == "i") = false by decide,
             lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (by rfl) hqg]
+          rw [arr_index_lit_run (by rfl) hqg]
           simp -implicitDefEqProofs only [bindO_ok, hidx, breakM_run, retToO, handleO, excO, excFix, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => ⟨ho, by simp [restoreVars, List.lookup, List.filter, E0], i, hil, rfl, hJ, hgt⟩⟩
         · left
@@ -393,7 +393,7 @@ theorem arr_cons_ewi_count_call (kk pa : Nat) (ys : List Value) (vf : Nat → In
         simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("w" == "i") = false by decide]
         have hEf : List.filter (fun a => a.fst != "i" && a.fst != "w") E0 = E0 := by simp [E0, List.filter]
         simp -implicitDefEqProofs only [lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
-        rw [arr_index_run (by rfl) hqg]
+        rw [arr_index_lit_run (by rfl) hqg]
         simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
         simp -implicitDefEqProofs only [hEf, E0, List.lookup, show ("t" == "i") = false by decide, show ("t" == "w") = false by decide, show ("t" == "a") = false by decide, show ("t" == "n") = false by decide, show ("t" == "t") = true by decide]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
@@ -407,7 +407,7 @@ theorem arr_cons_ewi_count_call (kk pa : Nat) (ys : List Value) (vf : Nat → In
           simp -implicitDefEqProofs only [decide_eq_false hgt, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, Env.lookup, List.lookup, beq_self_eq_true, show ("w" == "i") = false by decide,
             lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (by rfl) hqg]
+          rw [arr_index_lit_run (by rfl) hqg]
           simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
@@ -515,7 +515,7 @@ theorem arr_cons_wio_all_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int)
         simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("w" == "i") = false by decide]
         have hEf : List.filter (fun a => a.fst != "i" && a.fst != "w") E0 = E0 := by simp [E0, List.filter]
         simp -implicitDefEqProofs only [lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
-        rw [arr_index_run (by rfl) hqg]
+        rw [arr_index_lit_run (by rfl) hqg]
         simp -implicitDefEqProofs only [bindO_ok, hidx, hval]
         simp -implicitDefEqProofs only [hEf, E0, List.lookup, show ("t" == "i") = false by decide, show ("t" == "w") = false by decide, show ("t" == "a") = false by decide, show ("t" == "n") = false by decide, show ("t" == "o") = false by decide, show ("t" == "t") = true by decide, show ("t" == "u") = false by decide,
           show ("u" == "i") = false by decide, show ("u" == "w") = false by decide, show ("u" == "a") = false by decide, show ("u" == "n") = false by decide, show ("u" == "o") = false by decide, show ("u" == "t") = false by decide, show ("u" == "u") = true by decide]
@@ -526,7 +526,7 @@ theorem arr_cons_wio_all_call (kk pa : Nat) (ys : List Value) (vf : Nat → Int)
           simp -implicitDefEqProofs only [decide_eq_true hgt, Value.truthy, ↓reduceIte, RubyM.bind_run, var_run, bindO_ok,
             Env.lookup, List.lookup, beq_self_eq_true, show ("w" == "i") = false by decide,
             lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (by rfl) hqg]
+          rw [arr_index_lit_run (by rfl) hqg]
           simp -implicitDefEqProofs only [bindO_ok, hidx, hval, breakM_run, retToO, handleO, excO, excFix, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => ⟨ho, by simp [restoreVars, List.lookup, List.filter, E0], i, hil, rfl, hJ, hgt⟩⟩
         · left
