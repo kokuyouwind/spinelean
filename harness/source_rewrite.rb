@@ -1574,6 +1574,7 @@ require_relative "source_rewrite_pack"
 require_relative "source_rewrite_packed_procs"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_plain_forms"
+require_relative "source_rewrite_proc_jumps"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_random"
 require_relative "source_rewrite_random_draws"
@@ -1657,6 +1658,7 @@ module SourceRewrite
     RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     EvalBlockPass,       # （2回目。DefineMethodPass が並べたもの）
+    ProcJumpPass,        # LocalJumpError を受け取る rescue のあるファイルの、proc の `return`・`break`（source_rewrite_proc_jumps.rb）
     UnsetPass,           # 組み込みのクラスの def が読む、だれも入れない `@x`（source_rewrite_plain_forms.rb）
     ClassStatementPass,  # 式や繰り返しの中の class の、本体で動く文（source_rewrite_class_statements.rb）
     DynamicDefPass,      # 条件・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）

@@ -612,9 +612,13 @@ module SourceRewrite
       # `xs.each_with_index.map(&b)` の b には、値が2つ渡る
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.nil? && %i[each_with_index with_index each_with_object with_object].include?(n.name) }
 
+      # Hash の map などは、引数が2つの lambda にだけ、キーと値を分けて渡す。lambda かどうかを見て呼び分けるのは harness/ast_block_pass.rb
+      ones = code.match?(/->|\blambda\b|\bmethod\b/n) ? [] : ONE
+      # Hash の min・max は、受け手のクラスを見て呼び分ける（同じく ast_block_pass.rb）
+      twos = TWO - %i[min max]
       defs = @nodes.grep(Prism::DefNode).to_h { [_1.name, true] }
       @nodes.grep(Prism::CallNode).each do |n|
-        next unless n.receiver && !n.safe_navigation? && (ONE + TWO + OTHERS).include?(n.name) && !defs[n.name] && !heredocs_in?(n) && (b = received_block(n))
+        next unless n.receiver && !n.safe_navigation? && (ones + twos + OTHERS).include?(n.name) && !defs[n.name] && !heredocs_in?(n) && (b = received_block(n))
 
         @edits[n] = lambda do
           args = n.arguments ? render(n.arguments.location.start_offset, n.arguments.location.end_offset, [n.arguments]) : ""

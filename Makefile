@@ -42,6 +42,7 @@ check-diff: array-block-check
 check-diff: array-comb-check
 check-diff: array-more-check
 check-diff: array-rest-check
+check-diff: block-passing-check
 check-diff: block-value-check
 check-diff: body-check
 check-diff: builtin-keyword-check
@@ -394,6 +395,11 @@ string-form-check: $(LEAN_DEP)
 .PHONY: string-identity-check
 string-identity-check: $(LEAN_DEP)
 	$(CRUBY) harness/string_identity_check.rb --seed 1 --count 160
+
+# proc の return・break と rescue、`&` で渡す値、実行時に決まる名前の to_proc のランダムな差分テスト（docs/decisions/2026-12-25-block-passing.md）
+.PHONY: block-passing-check
+block-passing-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_passing_check.rb --seed 1 --count 200
 
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check

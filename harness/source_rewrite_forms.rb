@@ -240,7 +240,7 @@ module SourceRewrite
       return output_call(n, as) if stream?(n.receiver)
       return constant_call(n, as, kh) if n.receiver.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(n.receiver.name)
       return if n.receiver.slice == "ENV"
-      return if kh && !(block && MERGES.include?(n.name) && as.size == 1)
+      return if kh && !(MERGES.include?(n.name) && (block && as.size == 1 || n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression))
       splat = as.any?(Prism::SplatNode)
       return use(n, :then) { "#{PREFIX}then(#{text(n.receiver)}) #{text(n.block)}" } if %i[class_eval module_eval].include?(n.name) && as.empty? && block && selfless?(n)
       return if as.any? { |a| a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) } || (splat && !(block && (MERGES.include?(n.name) || n.name == :product)) && !(MERGES.include?(n.name) && n.block.is_a?(Prism::BlockArgumentNode)))
@@ -259,7 +259,8 @@ module SourceRewrite
         use(n, :reinitialize) { "#{PREFIX}reinitialize(#{text(n.receiver)}, #{text(as[1])}) #{text(n.block)}" } if block && as.size == 2 && as[0].is_a?(Prism::SymbolNode) && as[0].unescaped == "initialize" && simple_block?(n.block)
       when :merge, :merge!, :update
         use(n, n.name) { "#{PREFIX}#{n.name}(#{held(n)}, [#{kh ? hash_text(kh.elements) : as.map { |a| text(a) }.join(", ")}]) #{text(n.block)}" } if block && !as.empty? && !hashed? && merge_block?(n)
-        merge_passed(n, as) if n.block.is_a?(Prism::BlockArgumentNode) && !n.safe_navigation? && !as.empty? && !hashed?
+        merge_own(n, as, kh) if block && !as.empty? && !hashed? && !n.safe_navigation? && @named.include?(n.name) && merge_block?(n)
+        merge_passed(n, as, kh) if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression && !n.safe_navigation? && !hashed?
       when :product
         use(n, :product) { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{PREFIX}product(#{t}, #{t}.product(#{as.map { |a| text(a) }.join(", ")})) #{text(n.block)})" } if block
       when :each_pair
@@ -271,14 +272,48 @@ module SourceRewrite
     end
 
     # `h.merge(o, &b)`: b が Proc なら、b を呼ぶブロックを書く。中身はわからないので、ブロックの条件をファイルの全体で見る
-    def merge_passed(n, as)
+    def merge_passed(n, as, kh)
       b = n.block.expression
-      return unless b.is_a?(Prism::LocalVariableReadNode) && simple_operand?(n.receiver) && as.all? { simple_operand?(_1) }
       return if code.match?(MERGE_UNSAFE) || code.match?(MERGE_CHANGES) || key_changed?(n, @nodes)
+      return merge_any(n, as, kh) if kh || as.empty? || @named.include?(n.name) || !(b.is_a?(Prism::LocalVariableReadNode) && simple_operand?(n.receiver) && as.all? { simple_operand?(_1) && !_1.is_a?(Prism::SplatNode) })
 
       use(n, n.name) do
         xs = as.map { text(_1) }.join(", ")
         "(#{b.name}.nil? ? #{text(n.receiver)}.#{n.name}(#{xs}) : #{b.name}.is_a?(Proc) ? #{PREFIX}#{n.name}(#{text(n.receiver)}, [#{xs}]) { |__sr_k, __sr_a, __sr_b| #{b.name}.call(__sr_k, __sr_a, __sr_b) } : #{text(n.receiver)}.#{n.name}(#{xs}, &#{b.name}))"
+      end
+    end
+
+    # このファイルのクラスも持つ名前の `x.merge(o) { … }`。受け手が Hash のときだけ書き下す
+    def merge_own(n, as, kh)
+      return if as.any?(Prism::SplatNode) || kh && as.size > 1 || n.block.location.length > 400 || core_defs.include?(n.name) || (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs)
+      return if heredocs_in?(n) || descendants(n.block).any? { |x| x.is_a?(Prism::CallNode) && MERGES.include?(x.name) && x.block }
+
+      r, xs = temp, temp
+      @used |= [n.name]
+      @edits[n] = lambda do
+        list = kh ? hash_text(kh.elements) : as.map { text(_1) }.join(", ")
+        "(#{r} = (#{text(n.receiver)}); #{xs} = [#{list}]; #{r}.is_a?(Hash) ? #{PREFIX}#{n.name}(#{r}, #{xs}) #{text(n.block)} : #{r}.#{n.name}(#{as.each_index.map { "#{xs}[#{_1}]" }.join(", ")}) #{text(n.block)})"
+      end
+    end
+
+    # 受け手・引数・ブロックを変数に置いて、Hash のときだけ書き下す。このファイルのクラスが同じ名前のメソッドを持っていれば、
+    # Hash でない受け手には、もとの呼び出しをする
+    def merge_any(n, as, kh)
+      return if [n.receiver, *as, n.block.expression].any? { |x| descendants(x).any? { |d| d.is_a?(Prism::BlockNode) && !d.equal?(n.block) && heredocs_in?(d) } }
+      return if kh && (as.size > 1 || kh.elements.any? { !_1.is_a?(Prism::AssocNode) || _1.value.nil? || _1.value.is_a?(Prism::ImplicitNode) })
+      return if (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs) || core_defs.include?(n.name)
+
+      own = @named.include?(n.name)
+      return if own && as.any?(Prism::SplatNode)
+
+      r, xs, b = temp, temp, temp
+      @used |= [n.name]
+      @edits[n] = lambda do
+        list = kh ? hash_text(kh.elements) : as.map { text(_1) }.join(", ")
+        other = own ? "#{r}.#{n.name}(#{as.each_index.map { "#{xs}[#{_1}]" }.join(", ")}, &#{b})" : "#{r}.#{n.name}"
+        "(#{r} = (#{text(n.receiver)}); #{xs} = [#{list}]; #{b} = (#{text(n.block.expression)}); " \
+          "!#{r}.is_a?(Hash) ? #{other} : #{b}.nil? ? #{PREFIX}#{n.name}(#{r}, #{xs}) { |_, _, __sr_b| __sr_b } : " \
+          "#{b}.is_a?(Proc) ? #{PREFIX}#{n.name}(#{r}, #{xs}) { |__sr_k, __sr_a, __sr_b| #{b}.call(__sr_k, __sr_a, __sr_b) } : #{PREFIX}out_of_model(\"#{n.name} with a block that is not a Proc\"))"
       end
     end
 

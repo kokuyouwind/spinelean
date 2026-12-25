@@ -413,6 +413,7 @@ tests/programs/tank_exec.rb TankExec
 tests/programs/tax_method.rb TaxMethod
 tests/programs/tax_price.rb TaxPrice
 tests/programs/text_key.rb TextKey
+tests/programs/then_price.rb ThenPrice
 tests/programs/thread_gather.rb ThreadGather
 tests/programs/thread_relay.rb ThreadRelay
 tests/programs/ticket_copy.rb TicketCopy

@@ -26,8 +26,11 @@ module SpinelAst
   PASS_BY_CLASS = {
     "find_all" => [0..0, { "Array" => 1, "Range" => 1, "Hash" => 1 }],
     "chunk" => [0..0, { "Array" => 1 }], "bsearch_index" => [0..0, { "Array" => 1 }], "grep" => [1..1, { "Array" => 1 }], "grep_v" => [1..1, { "Array" => 1 }], "codepoints" => [0..0, { "String" => 1 }],
+    "combination" => [1..1, { "Array" => 1 }], "permutation" => [0..1, { "Array" => 1 }], "repeated_combination" => [1..1, { "Array" => 1 }],
+    "repeated_permutation" => [1..1, { "Array" => 1 }], "cycle" => [0..1, { "Array" => 1, "Range" => 1 }],
+    "scan" => [1..1, { "String" => 1 }], "with_index" => [0..1, { "Enumerator" => 2 }], "with_object" => [1..1, { "Enumerator" => 2 }],
     "synchronize" => [0..0, { "Thread::Mutex" => 0 }], "fetch" => [1..2, { "Array" => 1 }], "fill" => [0..2, { "Array" => 1 }],
-    "delete" => [1..1, { "Array" => 1 }], "zip" => [1..4, { "Array" => 1 }], "to_h" => [0..0, { "Array" => 1, "Range" => 1 }], "uniq!" => [0..0, { "Array" => 1 }],
+    "delete" => [1..1, { "Array" => 1 }], "zip" => [1..4, { "Array" => 1 }], "to_h" => [0..0, { "Array" => 1, "Range" => 1, "Hash" => 2 }], "uniq!" => [0..0, { "Array" => 1 }],
     "slice_when" => [0..0, { "Array" => 2 }], "chunk_while" => [0..0, { "Array" => 2 }], "bsearch" => [0..0, { "Array" => 1 }], "minmax" => [0..0, { "Array" => 2, "Range" => 2 }],
     "max" => [0..1, { "Array" => 2, "Range" => 2 }], "min" => [0..1, { "Array" => 2, "Range" => 2 }], "sort!" => [0..0, { "Array" => 2 }], "transform_keys!" => [0..0, { "Hash" => 1 }], "transform_values!" => [0..0, { "Hash" => 1 }], "gsub" => [1..1, { "String" => 1 }], "sub" => [1..1, { "String" => 1 }],
     "gsub!" => [1..1, { "String" => 1 }], "sub!" => [1..1, { "String" => 1 }], "bytes" => [0..0, { "String" => 1 }], "chars" => [0..0, { "String" => 1 }],
@@ -44,6 +47,8 @@ module SpinelAst
   }.freeze
   # Hash で、引数が2つの lambda には、キーと値を分けて渡すもの（ほかは組の配列を1つ渡す）
   PASS_ENTRY = %w[map collect find detect].freeze
+  # そのうち、引数が2つの Method（`&method(:f)`）には分けずに渡すもの。lambda と見分けられないので、Method があれば読まない
+  PASS_FOUND = %w[find detect].freeze
   PASS_CLASSES = %w[Array Range Integer String].freeze
 
   module_function
@@ -99,10 +104,13 @@ module SpinelAst
     end
     hash = is_a[r, "Hash"]
     n = PASS_TWO.include?(name) ? 2 : 1
-    rest = { t: "send_proc", recv: r, name:, args: xs, block: k }
+    rest = pass_builtin(name, r, k, xs, { t: "send_proc", recv: r, name:, args: xs, block: k })
     other = pass_other(name, r, k, xs, plain, call, rest)
     entry = PASS_PAIR.include?(name) ? call[2] : call[n]
-    entry = { t: "if", cond: { t: "and", lhs: { t: "send", recv: k, name: "lambda?", args: [] }, rhs: arity(k, 2) }, then: call[2], else: entry } if PASS_ENTRY.include?(name)
+    if PASS_ENTRY.include?(name)
+      two = PASS_FOUND.include?(name) && method_values? ? rest : call[2]
+      entry = { t: "if", cond: { t: "and", lhs: { t: "send", recv: k, name: "lambda?", args: [] }, rhs: arity(k, 2) }, then: two, else: entry }
+    end
     # Enumerator と、このファイルの Enumerable のクラス。渡る値の数がわからないので、k の引数の数に合わせて受け取る
     if args.empty? && (n == 1 || PASS_PAIR.include?(name))
       single = one_value_each?
@@ -110,11 +118,12 @@ module SpinelAst
       if single && (sym = symbol_calls(k, false))
         other = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "Symbol" }, rhs: { t: "and", lhs: is_a[r, "Enumerable"], rhs: { t: "not", arg: { t: "or", lhs: { t: "or", lhs: plain, rhs: hash }, rhs: is_a[r, "Enumerator"] } } } }, then: call[1] { |x| sym[x] }, else: other }
       end
-      rest = { t: "if", cond: others, then: by_arity(k, call, rest, one: single && { t: "not", arg: is_a[r, "Enumerator"] }), else: rest }
+      many = from.is_a?(Prism::CallNode) && from.block.nil? && %i[each_with_index with_index].include?(from.name) ? pair_lambda(name, k, call, rest) : rest
+      rest = { t: "if", cond: others, then: by_arity(k, call, many, one: single && { t: "not", arg: is_a[r, "Enumerator"] }), else: rest }
     end
     body = { t: "if", cond: { t: "not", arg: is_a[k, "Proc"] }, then: other,
              else: { t: "if", cond: plain, then: call[n], else: { t: "if", cond: hash, then: entry, else: rest } } }
-    [source, [r, recv], *xs.zip(args), [k, pe]].compact.reverse.reduce(body) do |acc, (v, e)|
+    [source, [r, recv], *xs.zip(args), [k, pass_value(k, pe)]].compact.reverse.reduce(body) do |acc, (v, e)|
       { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc }
     end
   end
@@ -130,6 +139,33 @@ module SpinelAst
 
     { t: "if", cond: { t: "and", lhs: loose, rhs: arity(k, 2) }, then: call[2],
       else: { t: "if", cond: { t: "and", lhs: loose, rhs: { t: "or", lhs: arity(k, 1), rhs: arity(k, 0) } }, then: call[1], else: out } }
+  end
+
+  # 値を2つ渡す Enumerator（`xs.each_with_index.map(&f)`）で、lambda の k を呼ぶ。2つに分けたまま渡すメソッドと、組にまとめて渡す
+  # （引数が2つなら分解される）メソッドがある
+  def pair_lambda(name, k, call, rest)
+    two = { t: "if", cond: { t: "send", recv: k, name: "lambda?", args: [] }, then: call[2], else: rest }
+    return two if PAIR_SPLIT.include?(name)
+    return rest unless PAIR_WHOLE.include?(name)
+
+    { t: "if", cond: { t: "and", lhs: { t: "send", recv: k, name: "lambda?", args: [] }, rhs: arity(k, 2) }, then: method_values? ? rest : call[2],
+      else: { t: "if", cond: { t: "and", lhs: { t: "send", recv: k, name: "lambda?", args: [] }, rhs: arity(k, 1) }, then: call[1], else: rest } }
+  end
+
+  PAIR_SPLIT = %w[map collect flat_map collect_concat filter_map find_index any? all? none? one? count each take_while uniq].freeze
+  PAIR_WHOLE = %w[select filter find_all reject find detect min_by max_by sort_by group_by partition each_entry drop_while].freeze
+
+  # このファイルに、Method の値を作る呼び出しがありうるか
+  def method_values?
+    if @method_values.nil?
+      queue = [@pass_root]
+      @method_values = false
+      while (n = queue.shift)
+        @method_values ||= n.is_a?(Prism::CallNode) && n.name.match?(/method\z|\A(?:__send__|send|public_send)\z/) && n.name != :define_method
+        queue.concat(n.compact_child_nodes)
+      end
+    end
+    @method_values
   end
 
   # `|x,|` は引数の数が1つでも、配列を分解する
@@ -160,12 +196,53 @@ module SpinelAst
     xs = args.each_index.map { var["a#{_1}"] }
     built_in = %w[Array Hash Range Numeric String Symbol].map { { t: "is_a", recv: r, class: _1 } }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
     body = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "NilClass" }, rhs: built_in }, then: { t: "send", recv: r, name:, args: xs },
-             else: { t: "send_proc", recv: r, name:, args: xs, block: k } }
-    [[r, recv], *xs.zip(args), [k, pe]].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
+             else: pass_builtin(name, r, k, xs, { t: "send_proc", recv: r, name:, args: xs, block: k }) }
+    [[r, recv], *xs.zip(args), [k, pass_value(k, pe)]].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
   end
 
   # Object のメソッドで、受け手をブロックに渡すもの
   PASS_SELF = %w[tap then yield_self].freeze
+
+  # `&k` の値。Method は、CRuby と同じく to_proc で Proc にしてから渡す
+  def pass_value(k, pe)
+    return pe unless method_values? && !%w[proc nil sym].include?(pe[:t])
+
+    { t: "seq", first: { t: "assign", name: k[:name], value: pe },
+      second: { t: "if", cond: { t: "is_a", recv: k, class: "Method" }, then: { t: "send", recv: k, name: "to_proc", args: [] }, else: k } }
+  end
+
+  # 組み込みの値のうち、メソッド name がブロックを使わないものと、name を持たないもの（NoMethodError になる）には、k を渡さずに呼ぶ
+  def pass_builtin(name, r, k, xs, rest)
+    return rest if OPEN_CLASSES.keys.any? { |c| @class_nodes[c] }
+
+    plain = { t: "send", recv: r, name:, args: xs }
+    callable = %w[NilClass Proc Symbol Hash].map { { t: "is_a", recv: k, class: _1 } }
+    ks = CoreMethods::VALUE_CLASSES
+    without = PASS_VALUES.reject { |c| ks.fetch(c).include?(name) || CoreMethods::OBJECT.include?(name) }
+    without = PASS_IGNORED.include?(name) ? PASS_VALUES : rescues? ? without : []
+    return rest if without.empty?
+
+    any = ->(xs) { xs.reduce { |a, b| { t: "or", lhs: a, rhs: b } } }
+    { t: "if", cond: { t: "and", lhs: any[callable], rhs: any[without.map { { t: "is_a", recv: r, class: _1 } }] }, then: plain, else: rest }
+  end
+
+  # 組み込みの値のクラス（意味論が、CRuby にないメソッドの NoMethodError を起こすもの）
+  PASS_VALUES = CoreMethods::VALUE_CLASSES.keys.freeze
+  # どのクラスでもブロックを使わないもの。ast.rb が別の形に読む名前は除く
+  PASS_IGNORED = (SourceRewrite::UnusedBlockPass::NAMES.map(&:to_s) + %w[eql?] - %w[is_a? kind_of? instance_of? nil? equal? frozen? hash inspect to_s]).freeze
+
+  # NoMethodError を受け取りうるファイルか
+  def rescues?
+    if @rescues.nil?
+      queue = [@pass_root]
+      @rescues = false
+      while (n = queue.shift)
+        @rescues ||= n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode)
+        queue.concat(n.compact_child_nodes)
+      end
+    end
+    @rescues
+  end
 
   # 受け手のクラスごとに、渡す値の数が違うか、ブロックを使わない組み込みのメソッド
   def pass_by_class(name, recv, args, pe)
@@ -178,7 +255,7 @@ module SpinelAst
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
     r, k = var["r"], var["k"]
     xs = args.each_index.map { var["a#{_1}"] }
-    rest = { t: "send_proc", recv: r, name:, args: xs, block: k }
+    rest = pass_builtin(name, r, k, xs, { t: "send_proc", recv: r, name:, args: xs, block: k })
     is_a = ->(e, c) { { t: "is_a", recv: e, class: c } }
     body =
       if PASS_SELF.include?(name)
@@ -195,7 +272,10 @@ module SpinelAst
         ns = PASS_BY_CLASS[name]&.then { |sizes, by| sizes.cover?(args.size) ? by : {} } || {}
         # fetch の既定値は、ブロックがあれば使わない
         one = name == "fetch" && xs.size == 2 ? ->(extra) { plain[extra].merge(args: extra.empty? ? xs : xs[0, 1]) } : plain
+        # Hash の min・max・minmax は、組の配列にしたのと同じ
+        pairs = ->(extra) { plain[extra].merge(recv: { t: "send", recv: r, name: "to_a", args: [] }) }
         arms = PASS_LATER.include?(name) ? [["Array", later(name, r, k, rest)]] : ns.map { |c, n| [c, yielded(k, n, one, rest, spread: c == "Array" ? PASS_SPREAD[name]&.call(args.size) : nil)] }
+        arms << ["Hash", yielded(k, 2, pairs, rest)] if %w[min max minmax].include?(name)
         # Hash の fetch と delete は、キーがないときだけブロックにキーを渡す
         if (name == "delete" && xs.size == 1) || name == "fetch"
           missing = { t: "and", lhs: is_a[k, "Proc"], rhs: { t: "not", arg: { t: "send", recv: r, name: "key?", args: xs[0, 1] } } }
@@ -209,7 +289,7 @@ module SpinelAst
         PASS_UNUSED.each { |c, ms| arms << [c, { t: "if", cond: callable, then: plain[""], else: rest }] if ms.include?(name) }
         arms.reverse.reduce(rest) { |acc, (c, e)| { t: "if", cond: is_a[r, c], then: e, else: acc } }
       end
-    [[r, recv], *xs.zip(args), [k, pe]].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
+    [[r, recv], *xs.zip(args), [k, pass_value(k, pe)]].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
   end
 
   # ブロックを Proc にして覚える Enumerator を返すもの（ast.rb の chunk_enum_call と同じ内部のメソッドに渡す）
@@ -229,14 +309,24 @@ module SpinelAst
     built_in = { t: "or", lhs: plain, rhs: { t: "is_a", recv: r, class: "Hash" } }
     bare = { t: "send", recv: r, name:, args: xs }
     out = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "NilClass" }, rhs: built_in }, then: bare, else: rest }
-    two = SYM_BLOCK_TWO.include?(name) || name == "each_with_index"
+    two = SYM_BLOCK_TWO.include?(name) || %w[each_with_index each_with_object].include?(name)
     return out if PASS_TWO.include?(name) && !two
 
     unless two
       out = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "Hash" }, rhs: plain }, then: call[1] { |x| { t: "send", recv: k, name: "[]", args: [x] } }, else: out }
     end
     body = symbol_calls(k, two) or return out
-    { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "Symbol" }, rhs: plain }, then: call[two ? 2 : 1] { |*ps| body[*ps] }, else: out }
+    # Hash の値は [キー, 値] の組。キーと値を分けて渡すメソッド（select など）は、`key.sym(value)` になるので読まない
+    ok = two || PASS_PAIR.include?(name) || !made_symbols? ? plain : built_in
+    # Hash でも、組をそのまま渡すと決まっているもの
+    ok = built_in if %w[inject reduce sort each_with_object].include?(name)
+    { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "Symbol" }, rhs: ok }, then: call[two ? 2 : 1] { |*ps| body[*ps] }, else: out }
+  end
+
+  # Symbol を、文面のリテラルのほかにも作りうるか
+  def made_symbols?
+    pass_symbols
+    @pass_made
   end
 
   NO_SYMBOL = { t: "send", recv: { t: "nil" }, name: "%oom:a Symbol passed with & whose name is not in the source", args: [] }.freeze
@@ -338,10 +428,10 @@ module SpinelAst
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
     r, k = var["r"], var["k"]
     xs = args.each_index.map { var["a#{_1}"] }
-    vars = [*([r, recv] if recv)].each_slice(2).to_a + xs.zip(args) + [[k, pe]]
+    vars = [*([r, recv] if recv)].each_slice(2).to_a + xs.zip(args) + [[k, pass_value(k, pe)]]
     plain = ->(extra) { recv ? { t: "send#{extra}", recv: r, name:, args: xs } : { t: "call#{extra}", name:, args: xs } }
     rest = plain["_proc"].merge(block: blk_value(k, ds))
-    others = recv ? (block_pass(node, name, r, xs, k) || rest) : rest
+    others = recv ? (block_pass(node, name, r, xs, k) || pass_builtin(name, r, k, xs, rest)) : rest
     body = arms.reverse.reduce(others) do |acc, (c, n, _)|
       e = n ? yielded(k, n, plain, rest) : rest
       c ? { t: "if", cond: { t: "is_a", recv: r, class: c }, then: e, else: acc } : e
@@ -438,21 +528,56 @@ module SpinelAst
     { t: "if", cond: { t: "is_a", recv: k, class: "NilClass" }, then: plain[""], else: out }
   end
 
+  # dual_block の、組み込みの値での読み方がふつうの `send_block` でないメソッド。[受け手のクラス（nil なら何でも）, 式] を返す手続き
+  def special_block(node)
+    name = node.name.to_s
+    return nil if OPEN_CLASSES.keys.any? { |c| @class_nodes[c] }
+
+    if PASS_SELF.include?(name)
+      return nil if node.arguments || breaks?(node.block)
+
+      lambda do |r, _, raw, _|
+        run = raw.merge(recv: { t: "array", elems: [r] }, name: name == "tap" ? "each" : "map")
+        [nil, name == "tap" ? { t: "seq", first: run, second: r } : { t: "send", recv: run, name: "[]", args: [{ t: "int", v: "0" }] }]
+      end
+    elsif PASS_LATER.include?(name) && node.arguments.nil?
+      ->(r, _, _, passed) { passed[:block] && [%w[Array], { t: "send", recv: r, name: "%#{name}_e", args: [passed[:block]] }] }
+    elsif PASS_IGNORED.include?(name)
+      ->(r, xs, _, _) { [PASS_VALUES, { t: "send", recv: r, name:, args: xs }] }
+    end
+  end
+
+  # ブロックの中に、そのブロックを抜ける break がありうるか
+  def breaks?(block)
+    queue = [block.body].compact
+    while (n = queue.shift)
+      return true if n.is_a?(Prism::BreakNode)
+
+      queue.concat(n.compact_child_nodes)
+    end
+    false
+  end
+
   # `v.f(args) { … }` で、このファイルのどこかの f が `&blk` を受け取るとき。意味論の組み込みのメソッドと、yield でブロックを呼ぶ
   # メソッドにはブロックのまま、`&blk` を受け取るメソッドには Proc にして渡す。受け手のクラスは実行時に見る。読み替えないなら nil
   def dual_block(node)
     name = node.name.to_s
     return nil if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || !node.block.is_a?(Prism::BlockNode) || class_receiver?(node.receiver) || self_function(node)
     return nil if node.safe_navigation?
-    return nil unless @blk_methods.include?(name) && (@dual_depth || 0) < DUAL_DEPTH
-    return nil if chunk_enum?(node) || lazy_block_op?(node) || keyword_args?(node) || step_kw?(node)
+    return nil unless @class_methods.include?(name) && (@dual_depth || 0) < DUAL_DEPTH
+
+    special = special_block(node)
+    return nil unless @blk_methods.include?(name) || special
+
+    return nil if chunk_enum?(node) && !special || lazy_block_op?(node) || keyword_args?(node) || step_kw?(node)
     return nil if BINOPS.include?(name) || %w[puts p].include?(name)
 
     users = user_defs(name) or return nil
     built_in = (BUILTIN_ENUM_SENDS.include?(name) || BLOCK_SENDS.include?(name)) &&
                (node.arguments.nil? || BUILTIN_ENUM_SENDS.include?(name) || BLOCK_SENDS_WITH_ARGS.include?(name)) &&
                OPEN_CLASSES.keys.none? { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
-    return nil unless built_in || users.values.any? { |d| d.parameters&.block.nil? }
+    built_in = false if special
+    return nil unless special || built_in || users.values.any? { |d| d.parameters&.block.nil? }
 
     @pass_id = (@pass_id || 0) + 1
     @dual_depth = (@dual_depth || 0) + 1
@@ -473,6 +598,13 @@ module SpinelAst
     ensure
       @dual_depth -= 1
     end
+    if special
+      cs, own = special[r, xs, raw, passed]
+      classes = cs&.map { { t: "is_a", recv: r, class: _1 } }&.reduce { |a, c| { t: "or", lhs: a, rhs: c } }
+      other = classes ? { t: "if", cond: classes, then: own, else: passed } : own
+      body = users.to_a.reverse.reduce(other) { |acc, (k, d)| { t: "if", cond: { t: "is_a", recv: r, class: k }, then: d.parameters&.block.nil? ? raw : passed, else: acc } }
+      return [[r, recv], *xs.zip(args)].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
+    end
     last = built_in ? BUILTIN_RECEIVERS.map { { t: "is_a", recv: r, class: _1 } }.reduce { |a, c| { t: "or", lhs: a, rhs: c } } : { t: "false" }
     cond = users.to_a.reverse.reduce(last) do |acc, (k, d)|
       { t: "if", cond: { t: "is_a", recv: r, class: k }, then: { t: d.parameters&.block.nil? ? "true" : "false" }, else: acc }
@@ -489,13 +621,16 @@ module SpinelAst
     @pass_symbols ||= begin
       names = []
       queue = [@pass_root]
-      @pass_callable = false
+      nodes = []
+      @pass_callable = @pass_made = false
       while (n = queue.shift)
+        nodes << n
         @pass_callable ||= [Prism::SymbolNode, Prism::InterpolatedSymbolNode, Prism::HashNode, Prism::KeywordHashNode].any? { n.is_a?(_1) } || (n.is_a?(Prism::CallNode) && %i[to_sym intern to_h].include?(n.name))
         names << n.unescaped if (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && n.unescaped.match?(/\A[a-z_]\w*[?!]?\z/)
         queue.concat(n.compact_child_nodes)
       end
-      names = names.uniq
+      @pass_made = nodes.any? { |x| x.is_a?(Prism::CallNode) && %i[to_sym intern].include?(x.name) || x.is_a?(Prism::InterpolatedSymbolNode) }
+      names |= SourceRewrite::MadeNames.of(nodes, CoreMethods::VALUE_CLASSES.values.flatten.uniq | @class_methods.to_a.map(&:to_s))
       names.size > 24 ? [] : names
     end
   end

@@ -13,6 +13,7 @@ module SourceRewrite
     include MethodNames
 
     BOUND = "Method#{PREFIX}object"
+    VALUE = "#{BOUND}_proc"
     MODULE = "Module#{PREFIX}object"
     UNBOUND = "Unbound#{PREFIX}object"
     NAME = /\A[a-z_]\w*[?!=]?\z/
@@ -869,8 +870,8 @@ module SourceRewrite
         "#{"def origin; @q.call; end; def equal_to(x); same_definition(x) && #{PREFIX}one(@q.call, x.origin); end; " if compares?}" \
         "def call(*a#{b}); @f.call(#{pass}); end; #{"def call_with(a, h); @k.nil? ? #{oom("a keyword argument of Method#call to a builtin method")} : @k.call(a, h); end; " if keyword_sets.any?}def as_lambda; @l || #{oom("Method#to_proc with optional arguments")}; end; " \
         "def run1(x); @f.call([x]#{nob}); end; def run2(x, y); @f.call([x, y]#{nob}); end; " \
-        "def unbind_from(b); #{UNBOUND}.new(@name, @o, @i, @s, @u, b, @e, @w, @d, @t); end; #{"def #{PREFIX}above; w = @w; #{BOUND}.new(@name, @f, @l, @r, @o, @i, @s, @u, @b, @e, ->() { w.call.sub(\"Unbound\", \"\") }, @w, @d, @q, @t#{", @k" if keyword_sets.any?}); end; " if shows?}#{used[bound]} #{always} end; " \
-        "class #{UNBOUND}; attr_reader :name; def initialize(n, o, i, s, u, b, e, p, d, t); @name = n; @e = e; @o = o; @i = i; @s = s; @u = u; @b = b; @p = p; @d = d; @t = t; end; #{used[unbound]} #{always} end; " \
+        "#{"def as_value; @l || #{VALUE}.new(#{fields.join(", ")}); end; " if values?}def unbind_from(b); #{UNBOUND}.new(@name, @o, @i, @s, @u, b, @e, @w, @d, @t); end; #{"def #{PREFIX}above; w = @w; #{BOUND}.new(@name, @f, @l, @r, @o, @i, @s, @u, @b, @e, ->() { w.call.sub(\"Unbound\", \"\") }, @w, @d, @q, @t#{", @k" if keyword_sets.any?}); end; " if shows?}#{used[bound]} #{always} end; " \
+        "#{proc_class if values?}class #{UNBOUND}; attr_reader :name; def initialize(n, o, i, s, u, b, e, p, d, t); @name = n; @e = e; @o = o; @i = i; @s = s; @u = u; @b = b; @p = p; @d = d; @t = t; end; #{used[unbound]} #{always} end; " \
         "class #{MODULE}; attr_reader :name; def initialize(s, n); @s = s; @name = n; end; def inspect; @s; end; end; " \
         "def #{PREFIX}class_of(x); x.is_a?(#{BOUND}) ? Method : x.is_a?(#{UNBOUND}) ? #{module_value("UnboundMethod", "UnboundMethod")} : x.is_a?(#{MODULE}) ? #{oom("the class of a module")} : x.class; end; " \
         "#{(@modules || {}).values.map { |c, v| "#{c} = #{v}; " }.join}" \
@@ -878,7 +879,20 @@ module SourceRewrite
         "raise(NoMethodError, \"undefined method '\#{m}' for \#{x.nil? ? \"nil\" : x == true ? \"true\" : x == false ? \"false\" : \"an instance of \#{k}\"}\"); end; " if @nodes.any? { |n| n.is_a?(Prism::CallNode) && renamed?(n.name) }}" \
         "#{"def #{PREFIX}text_of(x); x.is_a?(#{BOUND}) || x.is_a?(#{UNBOUND}) || x.is_a?(#{MODULE}) ? x.inspect : x; end; " if shows?}" \
         "#{"def #{PREFIX}eqq_of(m, x); m.is_a?(#{BOUND}) ? m.run1(x) : m === x; end; " if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :=== }}def #{PREFIX}holder_of(x); k = \"\#{x.class}\"; k == \"Class\" ? \"#<Class:\#{x}>\" : k == \"Module\" ? #{oom("NameError of a method of a module")} : k; end; def #{PREFIX}no_method(o); #{oom("Object#method of a method outside the semantics")}; end; def #{PREFIX}at1_of(m, i); m.is_a?(#{BOUND}) ? m.run1(i) : m[i]; end; def #{PREFIX}at2_of(m, i, j); m.is_a?(#{BOUND}) ? m.run2(i, j) : m[i, j]; end; " \
-        "def #{PREFIX}as_proc(m, n); return n >= 3 ? m.to_proc : m unless m.is_a?(#{BOUND}); return m if n == 4; return ->(x) { m.run1(x) } if n == 1; return ->(x, y) { m.run2(x, y) } if n == 2; m.as_lambda; end;#{comparison if compares?}#{composition if code.match?(/>>|<</n)}"
+        "def #{PREFIX}as_proc(m, n); return n >= 3 ? m.to_proc : m unless m.is_a?(#{BOUND}); return m if n == 4; return ->(x) { m.run1(x) } if n == 1; return ->(x, y) { m.run2(x, y) } if n == 2; #{"return m.as_value if n == 3; " if values?}m.as_lambda; end;#{comparison if compares?}#{composition if code.match?(/>>|<</n)}"
+    end
+
+    # 必須でない引数のあるメソッドの `m.to_proc` を値として使うところがあるか。値は、Proc と同じに答える BOUND の下のクラス（VALUE）で表すので、
+    # Proc か Method かを聞くファイルでは使わない
+    def values? = to_procs? && !code.match?(/\b(?:Proc|Method|UnboundMethod|eval|binding|refine)\b|\.(?:class|kind_of\?|respond_to\?|instance_of\?)|===?\s*\w*[pP]roc/n)
+
+    def to_procs? = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :to_proc && n.receiver }
+
+    def fields = %w[@name @f @l @r @o @i @s @u @b @e @p @w @d @q @t] + (keyword_sets.any? ? ["@k"] : [])
+
+    def proc_class
+      none = %w[name owner receiver unbind original_name super_method].select { |m| used?(m) }.map { |m| "def #{own_name(m)}; #{oom("Proc##{m}")}; end; " }.join
+      "class #{VALUE} < #{BOUND}; def lambda?; true; end; def inspect; #{oom("Proc#inspect")}; end; #{none}end; "
     end
 
     # `==`・`eql?` と、2つの受け手が同じオブジェクトか
