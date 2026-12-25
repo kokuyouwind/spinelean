@@ -44,6 +44,43 @@ module SourceRewrite
 
   module_function
 
+  # 組み込みのメソッドのうち Ruby で書かれていて、引数を1つまでしか受け取らないもの
+  RUBY_BUILTINS = { first: 1, last: 1, sample: 1, unpack: 1, unpack1: 1, truncate: 1, ceildiv: 1 }
+                  .merge(%i[shuffle shuffle! abs magnitude zero? even? odd? positive? negative? to_i to_int to_f to_sym size ord integer? numerator
+                            denominator bit_length times tap then yield_self class frozen? clone].to_h { [_1, 0] }).freeze
+
+  # メソッドの名前と、受け取れる引数の数の上限（同じ名前の def のうち、いちばん少ないもの。`*r` を持つ def は数えない）
+  def capacities(nodes)
+    out = {}
+    fit = ->(name, n) { out[name] = [out[name], n].compact.min }
+    nodes.each do |n|
+      case n
+      when Prism::DefNode
+        ps = n.parameters
+        max = ps ? ps.requireds.size + ps.optionals.size + ps.posts.size : 0
+        fit[n.name == :initialize ? :new : n.name, max] unless ps&.rest
+      when Prism::CallNode
+        next unless n.receiver.nil? && %i[attr_reader attr_accessor].include?(n.name)
+
+        (n.arguments&.arguments || []).each { |a| fit[a.unescaped.to_sym, 0] if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+      end
+    end
+    RUBY_BUILTINS.merge(out)
+  end
+
+  # `*x` の前だけで、受け取れる数より2つ以上多い呼び出し。CRuby 4.0.4 は ArgumentError の「given」に、渡した数より多い数を書くことがある
+  # （`def m(a)` に `m(1, 2, 3, *[])` で given 4。`&b` を持つ def や Method#call では正しい）
+  def overfull?(call, capacities)
+    as = call.arguments&.arguments || []
+    front = as.index { _1.is_a?(Prism::SplatNode) } or return false
+    name = call.name
+    if %i[send __send__ public_send].include?(name) && (as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode))
+      name = as[0].unescaped.to_sym
+      front -= 1
+    end
+    capacities.key?(name) && front >= capacities[name] + 2
+  end
+
   # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
     key, out = @last
@@ -863,6 +900,10 @@ module SourceRewrite
       i = as.index { _1.is_a?(Prism::SplatNode) }
       !i.nil? && (i >= 2 || (i == 1 && as.size > 2))
     end
+
+    def overfull?(call) = call.is_a?(Prism::CallNode) && SourceRewrite.overfull?(call, @capacities ||= SourceRewrite.capacities(@nodes))
+
+    def overfull_text = "#{PREFIX}out_of_model(\"a call with *x and too many arguments\")"
 
     # キーワード引数もある `f(*xs, xs.pop, k: 1)` では、CRuby 4.0.4 は xs を写さずに後ろの引数を読む。後ろの引数が xs を変えると結果が変わる
     def uncopied?(call)

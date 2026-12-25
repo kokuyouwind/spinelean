@@ -757,6 +757,7 @@ module SpinelAst
     @array_vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @program_root = root
+    @capacities = nil
     @enumerable_only = nil
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # docs/decisions/2026-12-16-rest-setter.md: クラスの本体に def で書いた代入のメソッド `x=` の名前と、`o.x = e` の値を
@@ -4415,6 +4416,8 @@ module SpinelAst
     unless as.count { |a| a.is_a?(Prism::SplatNode) } == 1 && as.last.is_a?(Prism::SplatNode) && as.last.expression
       raise Unsupported, "*x other than one splat as the last argument (#{loc(node)})"
     end
+    @capacities ||= [@program_root].then { |nodes| SourceRewrite.capacities(nodes.each { |n| nodes.concat(n.compact_child_nodes) }) }
+    raise Unsupported, "a call with *x and too many arguments (#{loc(node)})" if SourceRewrite.overfull?(node, @capacities)
     name = node.name.to_s
     recv =
       if node.receiver.nil?

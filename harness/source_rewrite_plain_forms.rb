@@ -184,6 +184,7 @@ module SourceRewrite
     def empty_splat(n, as)
       s = as.last
       return unless s.is_a?(Prism::SplatNode) && s.expression.is_a?(Prism::ArrayNode) && s.expression.elements.empty? && n.opening_loc && !n.block.is_a?(Prism::BlockArgumentNode)
+      return @edits[n] = -> { overfull_text } if overfull?(n)
 
       from = as.size > 1 ? as[-2].location.end_offset : n.arguments.location.start_offset
       raise GiveUp if @src.byteslice(from, s.location.start_offset - from).match?(/[^\s,]/n)

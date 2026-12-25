@@ -301,6 +301,8 @@ module SourceRewrite
       return if n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantPathNode) && code.match?(/\bprivate_constant\b/n)
       return if converted_block?(n)
 
+      return @edits[n] = -> { overfull_text } if overfull?(n)
+
       as = n.arguments.arguments.flat_map { |a| spread(a) }
       if n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_accessor attr_writer].include?(n.name)
         as = as.map { |a| a.is_a?(String) ? a.sub(/\A"(.*)"\z/, ':\1') : a }.flat_map { |a| (a.is_a?(Prism::SplatNode) && (a.expression.is_a?(Prism::ConstantReadNode) || a.expression.is_a?(Prism::LocalVariableReadNode)) && constant_names(a.expression)) || [a] }
