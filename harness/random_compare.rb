@@ -10,7 +10,7 @@ Encoding.default_external = Encoding::UTF_8
 module RandomCompare
   def self.inside(fresh) = fresh ? Dir.mktmpdir { |d| Dir.chdir(d) { yield } } : yield
 
-  def self.compare(name, seed, sources, fresh: false)
+  def self.compare(name, seed, sources, fresh: false, read_all: false)
     build = File.join(ROOT, "build", name.tr("-", "_"))
     FileUtils.mkdir_p(build)
     jobs = [Etc.nprocessors, 4].min
@@ -61,6 +61,7 @@ module RandomCompare
     end
     n = results.map { _1[1] }.tally
     abort "#{name}: 最後まで比べられたものがありません（#{n}）" unless n[:same]
+    abort "#{name}: 読めないものが多すぎます（#{n}）: #{results.find { _1[1] == :unread }[2]}" if read_all && n[:unread].to_i * 20 > sources.size
     puts "#{name}: ok（#{sources.size} 本のうち、3つとも一致 #{n[:same]} 本、CRuby と意味論だけ一致 #{n[:other] || 0} 本、途中で対象外 #{n[:cut] || 0} 本（そこまでは一致）、読めない #{n[:unread] || 0} 本）"
   end
 

@@ -113,4 +113,4 @@ class FileProgram
 end
 
 rng = Random.new(seed)
-RandomCompare.compare("file-check", seed, Array.new(count) { FileProgram.new(rng).source }, fresh: true)
+RandomCompare.compare("file-check", seed, Array.new(count) { FileProgram.new(rng).source }, fresh: true, read_all: true)

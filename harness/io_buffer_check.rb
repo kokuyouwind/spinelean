@@ -82,4 +82,4 @@ class BufferProgram
 end
 
 rng = Random.new(seed)
-RandomCompare.compare("io-buffer-check", seed, Array.new(count) { BufferProgram.new(rng).source }, fresh: true)
+RandomCompare.compare("io-buffer-check", seed, Array.new(count) { BufferProgram.new(rng).source }, fresh: true, read_all: true)

@@ -100,4 +100,4 @@ class DirectoryProgram
 end
 
 rng = Random.new(seed)
-RandomCompare.compare("directory-check", seed, Array.new(count) { DirectoryProgram.new(rng).source }, fresh: true)
+RandomCompare.compare("directory-check", seed, Array.new(count) { DirectoryProgram.new(rng).source }, fresh: true, read_all: true)

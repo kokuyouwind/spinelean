@@ -517,6 +517,8 @@ module SourceRewrite
         own.insert(1, "include Enumerable") if c == :IO || (c == :Dir && seen[[:Dir, [false, :each]]])
         own.concat(stubs) if c == :IO
         own.concat((FilePass.missing_dir & mentioned).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"Dir##{m}\")" }) if c == :Dir && opens_dirs?
+        # Dir.glob の定義は、base に Dir が渡されたときだけこれを呼ぶ
+        own << "def #{PREFIX}base = nil" if c == :Dir && !dir_objects? && seen[[:Files__sr, [true, :glob]]]
         own.concat((SocketForms.absent(c) & mentioned).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"#{c.to_s.delete_suffix("__sr")}##{m}\")" }) if sockets?
         head = { Files__sr: "module Files__sr", File: "class File < IO" }.fetch(c) { sockets? ? socket_head(c) : "class #{c}" }
         "#{head}; #{own.join("; ")}; end; "
