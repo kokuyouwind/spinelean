@@ -426,7 +426,7 @@ def Files__sr.«self.__sr_failed» : MethodDef where
 def Files__sr.«self.mode» : MethodDef where
   name := "mode"
   params := ["m"]
-  body := (.seq (.ite (.isA (.var "m") "Integer") (.ret (.call "Files__sr.flags" [(.var "m")])) .nil) (.seq (.ite (.isA (.var "m") "String") .nil (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.send .nil "%conv" [(.str "%class"), (.var "m")]), (.str " into String")]))) (.seq (.masgn [(.var "name"), (.var "enc")] [(.send (.var "m") "split" [(.str ":"), (.int 2)])]) (.seq (.assign "b" (.send (.var "name") "[]" [(.int 0), (.int 1)])) (.seq (.assign "rest" (.orOp (.send (.var "name") "[]" [(.int 1), (.send (.var "name") "size" [])]) (.str ""))) (.seq (.ite (.andOp (.send (.arr [(.str "r"), (.str "w"), (.str "a")]) "include?" [(.var "b")]) (.send (.arr [(.str ""), (.str "+"), (.str "b"), (.str "t"), (.str "+b"), (.str "b+"), (.str "+t"), (.str "t+")]) "include?" [(.var "rest")])) .nil (.raiseC "ArgumentError" (.interp [(.str "invalid access mode "), (.var "m")]))) (.seq (.assign "both" (.send (.var "rest") "include?" [(.str "+")])) (.arr [(.orOp (.binop .eq (.var "b") (.str "r")) (.var "both")), (.orOp (.binop .ne (.var "b") (.str "r")) (.var "both")), (.binop .eq (.var "b") (.str "w")), (.binop .eq (.var "b") (.str "a")), (.binop .ne (.var "b") (.str "r")), (.send (.var "rest") "include?" [(.str "b")]), (.var "enc")]))))))))
+  body := (.seq (.ite (.isA (.var "m") "Integer") (.ret (.call "Files__sr.flags" [(.var "m")])) .nil) (.seq (.ite (.isA (.var "m") "String") .nil (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.send .nil "%conv" [(.str "%class"), (.var "m")]), (.str " into String")]))) (.seq (.masgn [(.var "name"), (.var "enc")] [(.send (.var "m") "split" [(.str ":"), (.int 2)])]) (.seq (.ite (.isA (.var "name") "NilClass") (.assign "name" (.str "")) .nil) (.seq (.assign "b" (.send (.var "name") "[]" [(.int 0), (.int 1)])) (.seq (.assign "rest" (.orOp (.send (.var "name") "[]" [(.int 1), (.send (.var "name") "size" [])]) (.str ""))) (.seq (.ite (.andOp (.send (.arr [(.str "r"), (.str "w"), (.str "a")]) "include?" [(.var "b")]) (.send (.send (.var "rest") "delete" [(.str "+btx")]) "empty?" [])) .nil (.raiseC "ArgumentError" (.interp [(.str "invalid access mode "), (.var "m")]))) (.seq (.ite (.send (.arr [(.str ""), (.str "+"), (.str "b"), (.str "t"), (.str "+b"), (.str "b+"), (.str "+t"), (.str "t+")]) "include?" [(.var "rest")]) .nil (.send .nil "%oom:File.open with this mode" [])) (.seq (.assign "both" (.send (.var "rest") "include?" [(.str "+")])) (.arr [(.orOp (.binop .eq (.var "b") (.str "r")) (.var "both")), (.orOp (.binop .ne (.var "b") (.str "r")) (.var "both")), (.binop .eq (.var "b") (.str "w")), (.binop .eq (.var "b") (.str "a")), (.binop .ne (.var "b") (.str "r")), (.send (.var "rest") "include?" [(.str "b")]), (.var "enc")]))))))))))
 
 /-- `module Files__sr` の `def self.flags(m)` -/
 def Files__sr.«self.flags» : MethodDef where
@@ -444,7 +444,7 @@ def Files__sr.«self.binary?» : MethodDef where
 def Files__sr.«self.open» : MethodDef where
   name := "open"
   params := ["x", "m", "enc", "perm"]
-  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.binop .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create"))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.andOp (.binop .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)]))))))))))))
+  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.assign "fresh" (.andOp (.andOp (.isA (.var "m") "String") (.send (.var "m") "start_with?" [(.str "w")])) (.binop .eq (.send (.send (.send (.var "m") "split" [(.str ":"), (.int 2)]) "[]" [(.int 0)]) "count" [(.str "x")]) (.int 1)))) (.seq (.ite (.var "fresh") (.assign "m" (.send (.var "m") "sub" [(.str "x"), (.str "")])) .nil) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.andOp (.binop .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create")) (.notOp (.var "fresh")))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.andOp (.var "fresh") (.var "d")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.andOp (.binop .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))))))))))))))
   defaults := [.nil]
 
 /-- `module Files__sr` の `def self.names(k)` -/
@@ -1555,12 +1555,22 @@ def Files__sr.«self.mode» (call : Callee) : RubyM Value := do
       raiseCM "TypeError" (← interp [← strLit "no implicit conversion of ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "m"], ← strLit " into String"])
     )
   let _ ← masgnM [(.var "name"), (.var "enc")] [← dispatch call (← var "m") "split" [← strLit ":", ← lit 2]]
+  let _ ← if (← isAM "NilClass" (← var "name")).truthy then (do
+      assign "name" (← strLit "")
+    ) else (do
+      pure .nil
+    )
   let _ ← assign "b" (← dispatch call (← var "name") "[]" [← lit 0, ← lit 1])
   let _ ← assign "rest" (← orM (do dispatch call (← var "name") "[]" [← lit 1, ← dispatch call (← var "name") "size" []]) (do strLit ""))
-  let _ ← if (← andM (do dispatch call (← arrLit [← strLit "r", ← strLit "w", ← strLit "a"]) "include?" [← var "b"]) (do dispatch call (← arrLit [← strLit "", ← strLit "+", ← strLit "b", ← strLit "t", ← strLit "+b", ← strLit "b+", ← strLit "+t", ← strLit "t+"]) "include?" [← var "rest"])).truthy then (do
+  let _ ← if (← andM (do dispatch call (← arrLit [← strLit "r", ← strLit "w", ← strLit "a"]) "include?" [← var "b"]) (do dispatch call (← dispatch call (← var "rest") "delete" [← strLit "+btx"]) "empty?" [])).truthy then (do
       pure .nil
     ) else (do
       raiseCM "ArgumentError" (← interp [← strLit "invalid access mode ", ← var "m"])
+    )
+  let _ ← if (← dispatch call (← arrLit [← strLit "", ← strLit "+", ← strLit "b", ← strLit "t", ← strLit "+b", ← strLit "b+", ← strLit "+t", ← strLit "t+"]) "include?" [← var "rest"]).truthy then (do
+      pure .nil
+    ) else (do
+      dispatch call .nil "%oom:File.open with this mode" []
     )
   let _ ← assign "both" (← dispatch call (← var "rest") "include?" [← strLit "+"])
   arrLit [← orM (do binop .eq (← var "b") (← strLit "r")) (do var "both"), ← orM (do binop .ne (← var "b") (← strLit "r")) (do var "both"), ← binop .eq (← var "b") (← strLit "w"), ← binop .eq (← var "b") (← strLit "a"), ← binop .ne (← var "b") (← strLit "r"), ← dispatch call (← var "rest") "include?" [← strLit "b"], ← var "enc"]
@@ -1609,11 +1619,22 @@ theorem Files__sr.«self.binary?_eq» (call : Callee) : denote call NewestBackup
 /-- `module Files__sr` の `def self.open(x, m, enc, perm = nil)` を翻訳した Lean のコード。 -/
 def Files__sr.«self.open» (call : Callee) : RubyM Value := do
   let _ ← assign "k" (← call "Files__sr.key" [← var "x"])
+  let _ ← assign "fresh" (← andM (do andM (do isAM "String" (← var "m")) (do dispatch call (← var "m") "start_with?" [← strLit "w"])) (do binop .eq (← dispatch call (← dispatch call (← dispatch call (← var "m") "split" [← strLit ":", ← lit 2]) "[]" [← lit 0]) "count" [← strLit "x"]) (← lit 1)))
+  let _ ← if (← var "fresh").truthy then (do
+      assign "m" (← dispatch call (← var "m") "sub" [← strLit "x", ← strLit ""])
+    ) else (do
+      pure .nil
+    )
   let _ ← masgnM [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [← call "Files__sr.mode" [← var "m"]]
   let _ ← assign "bin" (← orM (do call "Files__sr.binary?" [← orM (do var "enc") (do var "enc2")]) (do andM (do andM (do var "bin") (do isAM "NilClass" (← var "enc"))) (do isAM "NilClass" (← var "enc2"))))
   let _ ← assign "d" (← call "Files__sr.state_of" [← var "k"])
-  let _ ← assign "first" (← andM (do andM (do binop .eq (← var "d") (← symLit "unknown")) (do var "trunc")) (do var "create"))
+  let _ ← assign "first" (← andM (do andM (do andM (do binop .eq (← var "d") (← symLit "unknown")) (do var "trunc")) (do var "create")) (do notM (← var "fresh")))
   let _ ← assign "d" (← (if (← var "first").truthy then (do pure .nil) else (do call "Files__sr.at" [← var "x"])))
+  let _ ← if (← andM (do var "fresh") (do var "d")).truthy then (do
+      dispatch call .nil "%oom:a system call error" []
+    ) else (do
+      pure .nil
+    )
   let _ ← if (← isAM "NilClass" (← var "d")).truthy then (do
       call "Files__sr.unslashed" [← var "x"]
     ) else (do
