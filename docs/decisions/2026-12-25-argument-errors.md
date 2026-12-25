@@ -68,6 +68,16 @@ CRuby の `String#scan` は、ブロックを呼んだ後に、受け手の長�
 - `format` の `%f` は、Integer を Float にせずに桁を出す（`fmtFixedInt`）。前は 2^53 を超えると丸まった
 - `size` のない受け手（自作の Enumerable、終わりが数でない Range）の `each_slice(n)`・`each_cons(n)` は、n が 2^60 以上なら ArgumentError
   （`array size too big`）、2^30 を超えれば対象外（場所が取れるかが環境で変わる）。Spinel は場所を取らないので値を返す（`enumBufOfE`）
+- 正しくない UTF-8 の文字列の `lstrip(set)` は、集合の文字を除いた次の文字が正しくなければ ArgumentError。前は、そこで止まって残りを返していた。
+  `rstrip(set)`・`strip(set)` の例外と、`count`・`delete`・`squeeze`・`tr`・`tr_s` の範囲の誤り（`"c-a"`）が先に出ることも、同じところで決める
+  （`byteSetErr?`）
+- NaN の要素から NaN を探す `index`・`find_index`・`member?` と、Enumerator・Struct・自作の Enumerable の `include?`・`count` は対象外
+  （`nanSearchE`）。CRuby の `rb_equal` は、同じオブジェクトなら `==` を呼ばずに等しいとするので、`[Float::NAN].index(Float::NAN)` は 0。
+  別の NaN なら nil になり、2つの NaN が同じオブジェクトかは意味論にない。前はいつも等しくないとしていた。配列の `include?`・`count`・`delete`・
+  `rindex`・`==` は、前から対象外で止まる
+  - NaN に「どのオブジェクトか」を持たせて値を決める案も調べた。新しく一致する Spinel のテストは 5 本だけで、`Eval.lean` に 200〜300 行と補題
+    10〜20 ファイルの変更が要る見積もり。NaN を普通の Float に戻す処理を1か所でも忘れると、黙って違う値を出す。別々に作った NaN は CRuby と
+    Spinel でも結果が違うので、補題の前提も消えない。このため対象外にした（ユーザーが決定）
 
 ### each_slice・each_cons の大きい個数の線引き
 

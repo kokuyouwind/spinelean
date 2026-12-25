@@ -15,6 +15,9 @@
 `lean/SpinelSem/RangeSliceConsEnumrLemmas.lean`: `denote_rangeBuf`（Integer の Range の `each_slice`・`each_cons` は、個数の上限の検査をしても
 本体の値が変わらない）と `rangeBuf_hasProcRet`。
 
+`lean/SpinelSem/NanSearchLemmas.lean`: `denote_nanSearch`（要素から探す前の確かめは、NaN どうしに当たりうるときだけ対象外で、ほかは何もしない）と、
+配列・Range・Hash ごとの `nanSearchHit` の値。
+
 仕様（`lean/SpinelSem/Specs/`）:
 
 - `ArgumentErrors.letters_in_other`: `text.count(set)` を TypeError の rescue で包んだメソッドは、`set` が数・nil・true・false・Symbol・Range なら、
@@ -24,7 +27,17 @@
 
 ## 主張の変更
 
-仕様に使う定理と補題は、主張も前提もそのままで、証明だけを直した。
+メソッドの仕様（`Specs/`）の主張は変えていない。証明の途中で使う補題3つに、NaN から NaN を探さないという前提を足した（ユーザーが承認）。
+
+| 補題 | 足した前提 |
+| --- | --- |
+| `arr_find_index_val_call`・`arr_index_val_call` | `isNaNKey v = true → ∀ x ∈ xs, isNaNKey x = false`（`v` が NaN なら、配列に NaN がない） |
+| `enum_include_call` | `isNaNKey obj = false`（`obj` は NaN でない） |
+
+前の主張は、NaN の配列から NaN を探すと「見つからない」としていたが、CRuby は同じ NaN のオブジェクトを見つける。Integer を探す系
+（`arr_find_index_int_call`・`arr_index_int_call`・`ScoreCard` の `include?`）は、NaN が出ないので前と同じ主張のまま。
+
+ほかの定理と補題は、主張も前提もそのままで、証明だけを直した。
 
 組み込みの本体を名指しする補題 `builtinEnumTarget_rangeEachConsB` は、本体の名前を `arrEachConsBody` から `rangeEachConsBody` に変えた。Range の本体に
 個数の検査を足して、配列の本体と違う式になったため。前提は足していない。`range_each_cons_stopsGEF` などの、これを使う補題の主張は同じ。
@@ -47,6 +60,8 @@
   - `Marshal.load` が、ASCII だけの ASCII-8BIT の String を ASCII-8BIT で読む
   - Bignum と Complex の積の虚部、`format` の `%f` に渡した 2^53 を超える整数の桁
   - `size` のない受け手の `each_slice`・`each_cons` の、2^30 を超える個数
+  - 正しくない UTF-8 の文字列に文字の集合を渡す `lstrip`・`rstrip`・`strip`・`count`・`delete`・`squeeze`・`tr`・`tr_s` の例外
+  - NaN の要素から NaN を探す `index`・`find_index`・`member?` などを対象外にした
   - ブロックつきとブロックなしで違う、引数の数の例外の文（`inject` の `expected 0..2` と `expected 1..2` など）を分けた
 
 ## 信頼する基盤

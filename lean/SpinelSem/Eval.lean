@@ -5700,6 +5700,16 @@ def hashLookup (es : List (Value × Value)) (k : Value) : Option Value :=
 /-- 組の列に NaN のキーがあるか。 -/
 def hasNaNKey (es : List (Value × Value)) : Bool := es.any (fun p => isNaNKey p.1)
 
+/-- `r` の要素から NaN の `x` を探すと、同じ NaN に当たりうるか。配列は要素に NaN があるとき。Range と Hash の要素は NaN にならない。
+ほかの受け手（Enumerator・Struct・自作の Enumerable）は、要素を先に知れないので、`x` が NaN ならいつも真。 -/
+def nanSearchHit (h : Heap) (r x : Value) : Bool :=
+  isNaNKey x && match r with
+  | .range _ _ _ | .ref "Hash" _ => false
+  | .ref "Array" a => match arrGetF h a with
+    | some xs => xs.any isNaNKey
+    | none => true
+  | _ => true
+
 /-- `eqH` が自分では決めず、意味論の対象外にする組。CRuby の `rb_equal` は先に同一性で比べ、違えば `==` を呼ぶ。
 - 両方が NaN の Float: 同じオブジェクトかどうかで結果が変わる（`n = 0.0 / 0; [n] == [n]` は true、
   `[0.0 / 0] == [0.0 / 0]` は false）が、意味論の Float は値で同一性を持たない
@@ -9082,6 +9092,10 @@ def argErrE (c f : String) (args : List Expr) (what : String) : Expr :=
 /-- Comparable のメソッドの中で `<=>` の結果を入れる変数と、引数の名前（Ruby のローカル変数の名前にならない）。 -/
 def cmpVar : String := "%c"
 def cmpA : String := "%a"
+
+/-- `index(x)`・`include?(x)` などの本体が、要素を順に比べる前に確かめること（`nanSearchHit`）。CRuby の `rb_equal` は、同じオブジェクトなら
+`==` を呼ばずに等しいとするので、同じ NaN は見つかる。NaN が同じオブジェクトかどうかは意味論にないので、対象外にする。 -/
+def nanSearchE : Expr := .send .nil "%conv" [.str "%nan_search", .self, .var cmpA]
 def cmpB : String := "%b"
 
 /-- `rb_cmpint(c)`: Integer ならそのまま、そうでなければ `c > 0` なら 1、`c < 0` なら -1、どちらでもなければ 0
@@ -9275,9 +9289,9 @@ def enumFindIndexE : Expr :=
   .seq (.assign enumI (.int 0)) (.ite (.var enumU)
      (enumNeedBlockE "find_index" (enumFoldE .nil
        (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumI)) (.brk .nil)) (.assign enumI (.binop .add (.var enumI) (.int 1))))))
-     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (enumFoldE .nil
+     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (.seq nanSearchE (enumFoldE .nil
        (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
-         (.assign enumI (.binop .add (.var enumI) (.int 1)))))))
+         (.assign enumI (.binop .add (.var enumI) (.int 1))))))))
 
 /-- `uniq` の本体（Array#uniq と共有するために名前をつけた。中身は前のまま）: ブロックの値（なければ要素）を Hash の
 キーにして、はじめて出たものだけを集める。 -/
@@ -9302,7 +9316,7 @@ def enumCountM (c : String) : MethodDef :=
   enumMethod c "count" [cmpA] [enumOptU] (.ite (.var enumU)
      (enumFoldE (.int 0) (.ite (.ite .blockGiven (.yield [.var enumX]) (.bool true)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil))
      (.ite .blockGiven (outOfModelE "Enumerable#count with both a value and a block")
-       (enumFoldE (.int 0) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil))))
+       (.seq nanSearchE (enumFoldE (.int 0) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil)))))
 /-- `rb_nmin_run` の負の n の例外（説明は `msg`）。ブロックつきの呼び出しでは、Spinel は `long` に収まらない n も同じ ArgumentError に
 することがあるので、そのときは Spinel モードでは意味論の対象外。 -/
 def nminNegE (msg : Expr) : Expr :=
@@ -9373,8 +9387,8 @@ def enumPredM (c f : String) (pre body : Expr) : MethodDef :=
 
 /-- `include?`・`member?`（名前をつけた。仕様の補題 `enum_include_call` が指す）: `%x == obj` が真になったら止める。 -/
 def enumIncludeM (c f : String) : MethodDef :=
-  enumMethod c f [cmpA] []
-    (enumFoldE (.bool false) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil))
+  enumMethod c f [cmpA] [] (.seq nanSearchE
+    (enumFoldE (.bool false) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil)))
 
 /-- `any?`（名前をつけた。仕様の補題 `enum_any_call` が指す）: 条件が真になったところで `each` を止めて true。 -/
 def enumAnyM (c : String) : MethodDef :=
@@ -15473,6 +15487,8 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     match arrGet st.heap a, arrGet st.heap b with
     | some xs, some ys => (.ok (.bool (decide (xs = ys))), st)
     | _, _ => (.error danglingError, st)
+  | "%conv", [.str "%nan_search", r, x] =>
+    if nanSearchHit st.heap r x then (.error (.outOfModel "a search for NaN among NaN objects"), st) else (.ok .nil, st)
   | "%conv", [.str "%array_size", .int n] =>
     if int64Ok n = false then (.error longArgErr, st)
     else if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)

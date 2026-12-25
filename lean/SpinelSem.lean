@@ -213,6 +213,7 @@ import SpinelSem.MathOps
 import SpinelSem.MathRealOps
 import SpinelSem.MathTrigOps
 import SpinelSem.MutStrArrayLemmas
+import SpinelSem.NanSearchLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumCaseEqLemmas
 import SpinelSem.NumMixLemmas
