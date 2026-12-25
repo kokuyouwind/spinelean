@@ -1079,5 +1079,27 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   ks == Mutator.new
   S = Struct.new(*ks)
   p S.members
+  #---
+  class Doubler
+    attr_reader :to_proc
+    def initialize = @to_proc = proc { |x| x * 2 }
+  end
+  [Doubler.new, :to_s].each { |o| p(([1].map(&o) rescue $!.class)) }
+  #---
+  class Tag
+    def kw(a: 1, b:) = nil
+  end
+  t = Tag.new
+  p t.method(:kw).to_proc.parameters
+  p t.method(:kw).to_proc.parameters(lambda: true)
+  p 1.method(:+).to_proc.parameters(lambda: false)
+  #---
+  @cell = Class.new { attr_accessor :b }.new
+  def @cell.b=(x)
+    :v
+  end
+  @cell.b = false
+  p(@cell.b ||= 20)
+  p @cell.b
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

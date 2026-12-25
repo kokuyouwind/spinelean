@@ -27,6 +27,8 @@ module SourceRewrite
       child = n
       while (n = @parent[n])
         case n
+        # `def @x.f` の @x は、外側の self
+        when ->(d) { d.is_a?(Prism::DefNode) && child.equal?(d.receiver) } then nil
         when Prism::ClassNode, Prism::ModuleNode
           # `class C < e` の e は、外側の self
           return :other if child.equal?(n.body)

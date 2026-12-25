@@ -573,6 +573,7 @@ module SourceRewrite
       req = !v.is_a?(Prism::FalseNode)
       b = literal(n.receiver)
       return @edits[n] = -> { listed(b, req ? ":req" : ":opt") } if b
+      return if from_methods?
       # :opt は、必須の引数と既定値のある引数のどちらにもなる
       return if req && (optional_blocks? || !n.receiver.is_a?(Prism::LocalVariableReadNode))
 
@@ -581,9 +582,11 @@ module SourceRewrite
     end
 
     def optional_blocks?
-      @nodes.any? { |x| (x.is_a?(Prism::OptionalParameterNode) && !enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).is_a?(Prism::DefNode)) || (x.is_a?(Prism::CallNode) && %i[method to_proc instance_method].include?(x.name)) } ||
-        code.match?(/&:/n)
+      @nodes.any? { |x| x.is_a?(Prism::OptionalParameterNode) && !enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).is_a?(Prism::DefNode) }
     end
+
+    # 組み込みのメソッドから作った Proc があるか。名前のない引数は、`lambda:` に何を渡しても変わらない
+    def from_methods? = code.match?(/&:/n) || @nodes.any? { |x| x.is_a?(Prism::CallNode) && %i[method to_proc instance_method].include?(x.name) }
 
     # `proc { |x| }`・`->(x) { }` と書いたもの
     def literal(r)
