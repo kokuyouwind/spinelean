@@ -59,11 +59,21 @@ module SourceRewrite
       prepend_definitions { yielder + defs.join }
     end
 
+    # `$~` は、書いたブロックを作ったメソッドの変数。本体をクラスのメソッドに移すと、外から見えなくなる
+    def matches?(n)
+      code.match?(/\$[~&`'+1-9]|\$LAST_MATCH_INFO|\blast_match\b/n) && descendants(n.block).any? do |x|
+        (x.is_a?(Prism::CallNode) && MATCHING.include?(x.name)) || x.is_a?(Prism::CaseNode) || x.class.name.match?(/Regular|Match|Reference/) ||
+          (x.is_a?(Prism::GlobalVariableReadNode) && %i[$~ $LAST_MATCH_INFO].include?(x.name))
+      end
+    end
+
+    MATCHING = %i[[] []= slice slice! partition rpartition byteindex byterindex index rindex start_with? === =~ match split sub gsub sub! gsub! scan grep grep_v last_match].freeze
+
     def generator?(n)
       return false unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Enumerator && n.block.is_a?(Prism::BlockNode)
 
       ps = n.block.parameters&.parameters
-      n.arguments.nil? && ps && n.block.parameters.locals.empty? && ps.requireds.size == 1 && ps.requireds[0].is_a?(Prism::RequiredParameterNode) && ps.compact_child_nodes.size == 1 &&
+      n.arguments.nil? && ps && !matches?(n) && n.block.parameters.locals.empty? && ps.requireds.size == 1 && ps.requireds[0].is_a?(Prism::RequiredParameterNode) && ps.compact_child_nodes.size == 1 &&
         (n.block.body.nil? || n.block.body.is_a?(Prism::StatementsNode)) && !heredocs_in?(n)
     end
 
@@ -409,9 +419,11 @@ module SourceRewrite
     # 値をいくつ渡したかが、ブロックのほかからも見える
     UNPACKED = /\b(?:lazy|next_values|peek_values|to_enum|enum_for|method)\b/n
 
+    def unpacked? = code.match?(self.class::UNPACKED)
+
     # RAW のメソッドのブロックが、まとめた配列を受けても同じに動くか（引数が2つ以上なら、Ruby が要素に分ける）
     def packs_same?
-      return false if code.match?(self.class::UNPACKED)
+      return false if unpacked?
 
       @nodes.all? do |n|
         next true unless n.is_a?(Prism::CallNode) && RAW.include?(n.name) && n.block && !single_values?(n.receiver)

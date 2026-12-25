@@ -71,7 +71,7 @@ module SourceRewrite
           class_value(n)
         elsif rescue_variable?(n)
           # 例外そのものを文字列にするところ
-          raise GiveUp if texted?(n) && own.include?(:to_s)
+          raise GiveUp if texted?(n) && (own.include?(:to_s) || !built_in_text?(n))
           message(n, n) if texted?(n)
         end
       end
@@ -110,9 +110,9 @@ module SourceRewrite
         return shown(n) if of_class
         return if n.name == :name
         return message(n, r) if rescue_variable?(r)
-        raise GiveUp if @records && holder?(r)
+        raise GiveUp if @records && holding?(r)
 
-        shown(n) if holder?(r) && matched?(n)
+        shown(n) if holding?(r) && matched?(n)
       end
     end
 
@@ -130,13 +130,15 @@ module SourceRewrite
       @edits[n] = -> { "(#{r.name}.is_a?(Exception) ? #{text}#{back} : #{inner(n)})" }
     end
 
-    def holder?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || (n.is_a?(Prism::CallNode) && n.name == :new)
+    def holding?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || (n.is_a?(Prism::CallNode) && n.name == :new)
 
     # `p a, b` は `puts a.inspect, b.inspect`
     def show_p(n)
       as = n.arguments&.arguments || []
       return if as.empty? || as.all? { plain?(_1) }
 
+      # 書き換えた後は puts を呼ぶ
+      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :puts }
       raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
 
       par = @parent[@parent[n]]
@@ -184,18 +186,32 @@ module SourceRewrite
 
     # 文字列にするところ（式展開・puts・print の引数）か
     def texted?(n)
-      par = @parent[n]
+      par = holder(n)
       return texted_call?(@parent[par]) if par.is_a?(Prism::ArgumentsNode)
 
       par.is_a?(Prism::StatementsNode) && par.body.size == 1 && @parent[par].is_a?(Prism::EmbeddedStatementsNode)
+    end
+
+    # n を囲むノード。`(n)` の括弧は飛ばす
+    def holder(n)
+      par = @parent[n]
+      par = @parent[@parent[par]] while par.is_a?(Prism::StatementsNode) && par.body.size == 1 && @parent[par].is_a?(Prism::ParenthesesNode)
+      par
+    end
+
+    # 文字列にするのが、式展開か、組み込みの puts・print か
+    def built_in_text?(n)
+      return true unless (par = holder(n)).is_a?(Prism::ArgumentsNode)
+
+      @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == @parent[par].name }
     end
 
     def texted_call?(c) = c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print].include?(c.name)
 
     # クラスの値が、名前を見せないところか、名前に戻せるところで使われているか
     def class_value(n)
-      par = @parent[n]
-      return shown(n, "#{text_once(n)}.to_s") if texted?(n)
+      par = holder(n)
+      return shown(n, "#{text_once(n)}.to_s") if texted?(n) && built_in_text?(n)
 
       case par
       when Prism::ClassNode, Prism::ModuleNode, Prism::RescueNode, Prism::WhenNode, Prism::ConstantPathNode, Prism::InNode, Prism::HashPatternNode, Prism::ArrayPatternNode,
@@ -348,6 +364,8 @@ module SourceRewrite
         path = static_path(node.target)
         raise GiveUp unless scopes.empty?
         raise GiveUp if path.nil? || path.size < 2
+        # `A = 7` の後の `A::C = 1` は TypeError
+        raise GiveUp if @table[path[0..-2]]&.kind == :value
         add(path[0..-2], path.last, record?(node.value) ? :record : :value, node)
         node.compact_child_nodes.each { define(_1, scopes) }
       when Prism::ConstantTargetNode, Prism::ConstantPathTargetNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode,
@@ -834,7 +852,7 @@ module SourceRewrite
         when Prism::DefNode then [[!s.receiver.nil?, s.name]]
         when Prism::ConstantWriteNode then [[:const, s.name]]
         when Prism::AliasMethodNode then [[false, s.new_name.is_a?(Prism::SymbolNode) ? s.new_name.unescaped.to_sym : :"?"]]
-        when Prism::SingletonClassNode then s.body.body.flat_map { |d| names_of(d).map { |_, m| [true, m] } }
+        when Prism::SingletonClassNode then (s.body.is_a?(Prism::BeginNode) ? s.body.statements : s.body)&.body.to_a.flat_map { |d| names_of(d).map { |_, m| [true, m] } }
         when Prism::CallNode
           return (s.arguments&.arguments || []).grep(Prism::DefNode).flat_map { names_of(_1) } if VISIBILITY.include?(s.name)
           return [] unless ATTRS.include?(s.name)

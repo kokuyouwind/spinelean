@@ -3,6 +3,38 @@
 require_relative "source_rewrite_libraries"
 
 module SourceRewrite
+  # 組み込みのクラスの代わりに親にするクラスの文面
+  module LibraryClass
+    # 値を `==` で比べるもの
+    COMPARES = %i[include? member? index find_index rindex delete count uniq tally - & | assoc rassoc key value? has_value? eql? difference union intersection intersect? group_by to_set hash].freeze
+    # そのうち `eql?` と `hash` も使わないもの
+    EQUAL_ONLY = %i[include? member? index find_index rindex delete count assoc rassoc value? has_value?].freeze
+
+    private
+
+    # harness/library_sources/ の lib から、ファイルに名前の出てくるメソッドと、extra と、それらが呼ぶメソッドを取り出す。
+    # own は、置き換えるメソッドの文面、drop は入れないメソッド
+    def library_class(lib, extra, own = {}, drop = [])
+      head, defs = LibraryPass.source(lib)
+      defs = defs.merge(own.transform_values { |t| Prism.parse(t).value.statements.body[0] }).except(*drop)
+      queue = defs.keys & (names_written + extra)
+      all = queue.dup
+      while (m = queue.pop)
+        more = (descendants(defs[m]).grep(Prism::CallNode).map(&:name) & defs.keys) - all
+        all.concat(more)
+        queue.concat(more)
+      end
+      "#{head}; #{defs.slice(*defs.keys & all).values.map { |d| LibraryPass.one_line(d.slice) }.join("; ")}; end"
+    end
+
+    def names_written = @nodes.filter_map { |n| n.is_a?(Prism::CallNode) || n.is_a?(Prism::DefNode) ? n.name : (n.unescaped.b.to_sym if n.is_a?(Prism::SymbolNode)) }
+
+    def compared? = @compared ||= @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES + %i[== !=]).include?(n.name)) || n.is_a?(Prism::HashNode) || n.is_a?(Prism::CaseNode) }
+
+    # 値を Hash のキーと同じに比べうるか
+    def keyed? = @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES - EQUAL_ONLY).include?(n.name)) || (n.is_a?(Prism::HashNode) && !n.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }) }
+  end
+
   # `class R < Range` と `class N < Numeric`（docs/decisions/2026-12-24-core-bases.md）。
   #
   #   class Money < Numeric; …; end       class Numeric__sr_base; include Comparable; …; end; class Money < Numeric__sr_base; …; end
@@ -12,6 +44,7 @@ module SourceRewrite
   # 本物の Range や Numeric の値だけを受け取る組み込みのメソッドには、子クラスの値が渡ったら意味論の対象外で止まる印をつける。
   class CoreBasePass < Pass
     include Prelude
+    include LibraryClass
 
     BASES = { Range: "core_range", Numeric: "core_numeric" }.freeze
     # 文面に名前がなくても、組み込みの操作が呼ぶもの
@@ -32,10 +65,6 @@ module SourceRewrite
     TAKES_RANGE = %i[[] []= slice slice! byteslice fill values_at rand random_number clamp cover?].freeze
     # 値を `===` の左辺にするもの
     PATTERNS = %i[=== grep grep_v any? all? none? one? slice_before slice_after].freeze
-    # 値を `==` で比べるもの
-    COMPARES = %i[include? member? index find_index rindex delete count uniq tally - & | assoc rassoc key value? has_value? eql? difference union intersection intersect? group_by to_set hash].freeze
-    # そのうち `eql?` と `hash` も使わないもの
-    EQUAL_ONLY = %i[include? member? index find_index rindex delete count assoc rassoc value? has_value?].freeze
     # 引数が Numeric のクラスの値かを見て、変換するもの
     CONVERTS = %i[Rational Complex Integer format sprintf printf rand sleep].freeze
 
@@ -80,27 +109,12 @@ module SourceRewrite
 
     # 名前の出てくるメソッドと、それが呼ぶメソッド
     def source(k)
-      head, defs = LibraryPass.source(BASES[k])
-      seen = @nodes.filter_map { |n| n.is_a?(Prism::CallNode) || n.is_a?(Prism::DefNode) ? n.name : (n.unescaped.b.to_sym if n.is_a?(Prism::SymbolNode)) }
-      seen << :== if k == :Range && compared?
-      seen += %i[== eql? hash] if k == :Range && keyed?
-      if k == :Range && @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
-        defs = defs.merge(OWN_EACH.transform_values { |t| Prism.parse(t).value.statements.body[0] })
-      end
-      queue = defs.keys & (seen + IMPLICIT[k])
-      all = queue.dup
-      while (m = queue.pop)
-        more = (descendants(defs[m]).grep(Prism::CallNode).map(&:name) & defs.keys) - all
-        all.concat(more)
-        queue.concat(more)
-      end
-      "#{head}; #{defs.slice(*defs.keys & all).values.map { |d| LibraryPass.one_line(d.slice) }.join("; ")}; end"
+      extra = IMPLICIT[k].dup
+      extra << :== if k == :Range && compared?
+      extra += %i[== eql? hash] if k == :Range && keyed?
+      own = k == :Range && @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+      library_class(BASES[k], extra, own ? OWN_EACH : {})
     end
-
-    def compared? = @compared ||= @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES + %i[== !=]).include?(n.name)) || n.is_a?(Prism::HashNode) || n.is_a?(Prism::CaseNode) }
-
-    # 値を Hash のキーと同じに比べうるか
-    def keyed? = @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES - EQUAL_ONLY).include?(n.name)) || (n.is_a?(Prism::HashNode) && !n.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }) }
 
     # `Range` と `Numeric` の定数の、読める使い方
     def constant_use(n)

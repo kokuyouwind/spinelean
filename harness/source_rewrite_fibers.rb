@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_generators"
+require_relative "source_rewrite_fiber_control"
 
 module SourceRewrite
   # `Fiber.new { … Fiber.yield v … }`（docs/decisions/2026-12-24-fiber.md）。
@@ -20,14 +22,15 @@ module SourceRewrite
   #                  out }) }.call
   #
   # `resume` は proc を1回呼ぶ。本体の文はもとの順に1回ずつ動くので、出力や代入があってもよい。
-  # `Fiber.yield` は、本体の並び・if・while・loop・times・each・begin などの中に、文面で書いてあるものだけを扱う。ほかのメソッドの中に
-  # あれば、ファイルの全体を書き換えない。
+  # `Fiber.yield` は、本体の並び・if・while・loop・times・each・begin などの中に、文面で書いてあるもので区切る。
+  # ほかの所にある `Fiber.yield` は、動いたら対象外で止める。`resume` のほかの切り替え方は FiberControl（docs/decisions/2026-12-25-fiber-control.md）。
   class FiberPass < Pass
     include Prelude
+    include FiberControl
 
     # 代わりのクラスにない、クラスの関数とメソッド
-    OWN = (Fiber.singleton_methods(false) - %i[yield]).freeze
-    MISSING = (Fiber.instance_methods(false) - %i[resume alive? inspect to_s raise]).freeze
+    OWN = (Fiber.singleton_methods(false) - %i[yield] - FiberControl::CLASS_METHODS).freeze
+    MISSING = (Fiber.instance_methods(false) - %i[resume alive? inspect to_s raise] - FiberControl::CONTROLS).freeze
     # 本体を proc に移すと、見えるものが変わるもの（`$!`・cause・`$~` は Fiber ごとに別になる）
     HIDDEN = Regexp.new("\\b(?:#{%w[cause caller caller_locations backtrace full_message binding Thread ObjectSpace to_ary TracePoint set_trace_func
       instance_eval instance_exec class_eval local_variables instance_variables instance_variable_get instance_variable_set methods instance_methods
@@ -50,8 +53,8 @@ module SourceRewrite
     private
 
     def plan
-      fibers = @nodes.select { |n| fiber?(n) }
-      return if fibers.empty?
+      passed, fibers = @nodes.select { |n| fiber?(n) }.partition { |n| !n.block.is_a?(Prism::BlockNode) }
+      return if fibers.empty? && passed.empty?
       # ThreadPass が代わりのクラスにした後なら、Thread の本体はもう1本のプログラムの一部
       shown = code.include?("class Thread; def __sr_library") ? code.gsub(/\bThread\b/n, "") : code
       raise GiveUp if shown.match?(HIDDEN) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
@@ -59,12 +62,18 @@ module SourceRewrite
       @bodies = fibers.to_h { |n| [n.block, n] }.compare_by_identity
       @loops = {}.compare_by_identity
       yields = @nodes.select { |n| fiber_yield?(n) }
-      yields.each { |y| place(y) }
+      yields.each { |y| place_or_refuse(y) }
+      place_transfers
       check_uses(fibers)
+      check_passed(passed)
+      check_control(fibers + passed)
       @scopes = {}.compare_by_identity
       (@bodies.keys + @loops.keys).each { |b| @scopes[b] = @counter.n += 1 }
+      @copies = {}.compare_by_identity
       @nodes.each { |n| rename(n) }
       fibers.each { |n| @edits[n] = -> { machine(n) } }
+      passed.each { |n| @edits[n] = -> { passed_machine(n) } }
+      @copies.each { |k, names| copied(k, names) }
       prepend_definitions { class_text }
     end
 
@@ -72,7 +81,7 @@ module SourceRewrite
 
     def fiber?(n) = n.is_a?(Prism::CallNode) && n.name == :new && fiber_const?(n.receiver)
 
-    def fiber_yield?(n) = n.is_a?(Prism::CallNode) && n.name == :yield && fiber_const?(n.receiver)
+    def fiber_yield?(n) = n.is_a?(Prism::CallNode) && n.name == :yield && fiber_const?(n.receiver) && !@stray&.key?(n)
 
     # yield から本体までの間が、扱えるループだけか
     def place(y)
@@ -85,19 +94,31 @@ module SourceRewrite
         raise GiveUp unless b.is_a?(Prism::BlockNode) && call.is_a?(Prism::CallNode) && LOOPS[call.name] == arguments(call).size && call.receiver.nil? == (call.name == :loop) && !call.safe_navigation?
         # 同じ名前のメソッドをこのファイルが定義していれば、組み込みのくり返しとは限らない
         raise GiveUp if defined_names.include?(call.name)
-        raise GiveUp if call.name == :loop && code.match?(/\bStopIteration\b|\.\s*(?:next|peek)\b/n)
+        raise GiveUp if call.name == :loop && code.match?(/\bStopIteration\b|\.\s*(?:next|peek)\b/n) && !quiet_loop?(b)
 
         @loops[b] = call
       end
     end
 
+    # loop のブロックの中で、StopIteration が起こりえないか（loop はそれを受け取って終わる）
+    def quiet_loop?(b)
+      # `e.first` なども、Enumerator の本体や自作の each から StopIteration を受け取る
+      walks = code.match?(/Enumerator|\b(?:to_enum|enum_for)\b|\bdef\s+each\b/n)
+      return false if walks && descendants(b).any? { |x| x.is_a?(Prism::CallNode) && !fiber_yield?(x) && x.name.match?(/\A[a-z]/) && x.name != :loop }
+
+      descendants(b).all? { |x| !x.is_a?(Prism::CallNode) || fiber_yield?(x) || (GeneratorPass::PURE.include?(x.name) && (x.receiver || x.name == :loop) && !defined_names.include?(x.name) && !x.block.is_a?(Prism::BlockArgumentNode)) }
+    end
+
     def arguments(n) = n.arguments&.arguments || []
+
+    # 書き換えが足した Enumerator の each か。ブロックを後まで覚えず、受け手が Enumerator なら fiber_list が動いたときに止める
+    def written_each?(d) = d.name == :each && enclosing(d, Prism::ClassNode)&.constant_path&.slice&.start_with?("Enumerator#{PREFIX}")
 
     # def・alias・alias_method で定義する名前
     def defined_names
       @defined_names ||= @nodes.flat_map do |n|
         case n
-        when Prism::DefNode then [n.name]
+        when Prism::DefNode then written_each?(n) ? [] : [n.name]
         when Prism::AliasMethodNode then n.new_name.is_a?(Prism::SymbolNode) ? [n.new_name.unescaped.to_sym] : []
         when Prism::CallNode then n.name == :alias_method ? arguments(n).first(1).filter_map { |a| a.unescaped.to_sym if a.respond_to?(:unescaped) } : []
         else []
@@ -108,14 +129,14 @@ module SourceRewrite
     # Fiber の値を、別の名前で持ち回らないか（`F = Fiber; F.new { … }` は代わりのクラスの new になってしまう）
     def named_use?(n)
       up = @parent[n]
-      return true if up.is_a?(Prism::WhenNode) || (up.is_a?(Prism::CallNode) && n.equal?(up.receiver))
+      return true if up.is_a?(Prism::WhenNode) || ([Prism::CallNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode].any? { up.is_a?(_1) } && n.equal?(up.receiver))
 
       up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? === == p puts].include?(c.name)
     end
 
     # Fiber の値と定数の使い方
     def check_uses(fibers)
-      fibers.each { |n| raise GiveUp if n.arguments || !n.block.is_a?(Prism::BlockNode) || heredocs_in?(n) }
+      fibers.each { |n| raise GiveUp if !n.block.is_a?(Prism::BlockNode) || heredocs_in?(n) }
       @nodes.each do |n|
         case n
         when Prism::ConstantPathNode, Prism::ConstantWriteNode then raise GiveUp if n.name == :Fiber
@@ -123,8 +144,8 @@ module SourceRewrite
         when Prism::CallNode
           raise GiveUp if fiber_const?(n.receiver) && OWN.include?(n.name)
           raise GiveUp if MISSING.include?(n.name) || (n.name == :respond_to? && !known_name?(arguments(n)[0]))
-          # 引数のない raise は `$!` を投げ直す。`$!` は Fiber ごとに別なので、同じ本体の rescue の中だけ。受け手があれば Fiber#raise かもしれない
-          raise GiveUp if n.name == :raise && (n.receiver || (n.arguments.nil? && !enclosing(n, *SCOPES, Prism::RescueNode).is_a?(Prism::RescueNode)))
+          # 引数のない raise は `$!` を投げ直す。`$!` は Fiber ごとに別なので、同じ本体の rescue の中だけ。受け手があれば Fiber#raise（FiberControl）
+          raise GiveUp if n.name == :raise && n.receiver.nil? && (n.arguments.nil? && !enclosing(n, *SCOPES, Prism::RescueNode).is_a?(Prism::RescueNode))
           # Fiber の外の catch には届かない
           raise GiveUp if n.name == :throw && !caught?(n) && (enclosing(n, Prism::DefNode, Prism::LambdaNode) || inside_body?(n))
         end
@@ -132,7 +153,7 @@ module SourceRewrite
       @bodies.each_key { |b| check_body(b) }
     end
 
-    def known_name?(n) = n.is_a?(Prism::SymbolNode) && !MISSING.include?(n.unescaped.to_sym) && n.unescaped != "raise"
+    def known_name?(n) = n.is_a?(Prism::SymbolNode) && !MISSING.include?(n.unescaped.to_sym) 
 
     # `catch(:t) { … throw :t … }` と、同じ本体の中に書いてあるか
     def caught?(n)
@@ -153,8 +174,9 @@ module SourceRewrite
     def check_body(b)
       descendants(b).drop(1).each do |x|
         case x
+        when Prism::ForNode then raise GiveUp if descendants(x).any? { |y| (fiber_yield?(y) || @transfers[y]) && !inside?(y, x.collection) }
         when Prism::ReturnNode then raise GiveUp unless [Prism::DefNode, Prism::LambdaNode].any? { |k| (d = enclosing(x, k)) && inside?(d, b) }
-        when Prism::ImplicitNode, Prism::MatchWriteNode, Prism::NumberedParametersNode, Prism::ItParametersNode, Prism::ForNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::FlipFlopNode, Prism::RedoNode then raise GiveUp
+        when Prism::ImplicitNode, Prism::MatchWriteNode, Prism::NumberedParametersNode, Prism::ItParametersNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::FlipFlopNode, Prism::RedoNode then raise GiveUp
         end
       end
     end
@@ -179,9 +201,15 @@ module SourceRewrite
       return unless n.respond_to?(:depth) && n.respond_to?(:name) && n.class.name.include?("LocalVariable") && @scopes.key?(s = scope_of(n))
 
       # くり返しごとに新しい変数を、後まで残るブロックが覚えていれば、1つにまとめられない
-      raise GiveUp if @loops.key?(s) && kept?(n, s)
-
       new = fresh(s, n.name)
+      if @loops.key?(s) && (b = kept?(n, s))
+        k = b.is_a?(Prism::BlockNode) ? @parent[b] : b
+        # ブロックの引数で、ほかに書き換えるところがなければ、値を写せばよい
+        raise GiveUp unless n.is_a?(Prism::LocalVariableReadNode) && only_parameter?(n.name, s) && [Prism::CallNode, Prism::LambdaNode].any? { |c| k.is_a?(c) }
+        raise GiveUp if descendants(k).any? { |y| (fiber_yield?(y) || @transfers[y]) && !inside?(y, b) }
+
+        (@copies[k] ||= {})[new] = new = "#{new}_#{@scopes[s]}"
+      end
       @edits[n] = if LOCAL_WRITES.any? { n.is_a?(_1) }
                     -> { new.b + render(n.name_loc.end_offset, n.location.end_offset, n.compact_child_nodes) }
                   else
@@ -189,15 +217,29 @@ module SourceRewrite
                   end
     end
 
+    # 変数 name の値が、くり返しのブロック s の引数として入るだけか
+    def only_parameter?(name, s)
+      s.locals.include?(name) && @nodes.none? { |x| x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && x.name == name && scope_of(x).equal?(s) } &&
+        descendants(s.parameters).any? { |x| x.is_a?(Prism::RequiredParameterNode) && x.name == name }
+    end
+
+    # 覚えたブロックを、くり返しごとの値を写した proc で包む
+    def copied(k, names)
+      made = @edits[k] || -> { inner(k) }
+      @edits[k] = -> { "proc { |#{names.values.join(", ")}| ".b + instance_exec(&made) + " }.call(#{names.keys.join(", ")})".b }
+    end
+
+    # 変数を後まで覚えるブロックがあれば、そのいちばん外側のもの
     def kept?(n, scope)
+      found = false
       b = enclosing(n, *SCOPES)
       until b.equal?(scope)
         call = @parent[b]
-        return true if b.is_a?(Prism::LambdaNode) || !call.is_a?(Prism::CallNode) || KEEPS.include?(call.name) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == call.name }
+        found = b if b.is_a?(Prism::LambdaNode) || !call.is_a?(Prism::CallNode) || KEEPS.include?(call.name) || defined_names.include?(call.name)
 
         b = enclosing(b, *SCOPES)
       end
-      false
+      found
     end
 
     # --- 本体を区切る ---
@@ -215,8 +257,8 @@ module SourceRewrite
       parts = @m.parts.reject { |i, _| i == last }.map { |i, lines| "#{i.zero? ? "if" : "elsif"} #{pc} == #{i}; #{guarded(lines.join("; "), @m.guards[i])}" }
       vars = @m.names + b.locals.map { |x| fresh(b, x) }
       out = "#{PREFIX}out#{@m.id}"
-      "proc { #{pc} = 0; #{vars.uniq.map { |x| "#{x} = nil; " }.join}Fiber.new(proc { |#{PREFIX}v#{@m.id}, #{PREFIX}as#{@m.id}| #{out} = nil; while #{out}.nil?; ".b +
-        parts.join("; ").b + "; else; #{out} = [false, #{result}]; end; end; #{out} }) }.call".b
+      "proc { #{pc} = 0; #{vars.uniq.map { |x| "#{x} = nil; " }.join}Fiber.new(proc { |#{PREFIX}v#{@m.id}, #{PREFIX}as#{@m.id}#{", #{PREFIX}err#{@m.id}" if control?}| #{out} = nil; while #{out}.nil?; ".b +
+        parts.join("; ").b + "; else; #{out} = [false, #{result}]; end; end; #{out} }".b + option_text(n) + ") }.call".b
     ensure
       @m = outer
     end
@@ -264,7 +306,7 @@ module SourceRewrite
     def cut?(n)
       return false if n.nil?
 
-      descendants(n).any? { |x| (fiber_yield?(x) && own?(x)) || ((x.is_a?(Prism::BreakNode) || x.is_a?(Prism::NextNode)) && @m.jumps.any? { |j| j.node.equal?(target(x)) }) || (x.is_a?(Prism::RetryNode) && @m.retries.key?(retried(x))) }
+      descendants(n).any? { |x| ((fiber_yield?(x) || @transfers[x]) && own?(x)) || ((x.is_a?(Prism::BreakNode) || x.is_a?(Prism::NextNode)) && @m.jumps.any? { |j| j.node.equal?(target(x)) }) || (x.is_a?(Prism::RetryNode) && @m.retries.key?(retried(x))) }
     end
 
     # いま組み立てている Fiber の yield か（中の Fiber のものでなく）
@@ -275,7 +317,11 @@ module SourceRewrite
     end
 
     # break・next の行き先のブロックかループ
-    def target(x) = enclosing(x, Prism::WhileNode, Prism::UntilNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode)
+    def target(x)
+      t = enclosing(x, Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode)
+      # `for x in …` の … は、for の外
+      t.is_a?(Prism::ForNode) && inside?(x, t.collection) ? target(t) : t
+    end
 
     # retry がやり直す begin
     def retried(x)
@@ -294,6 +340,7 @@ module SourceRewrite
     def step(n, dest)
       return emit(dest ? "#{dest} = (#{plain(n)})" : plain(n)) unless cut?(n)
       return yielded(n, dest) if fiber_yield?(n)
+      return transferred(n, dest) if @transfers[n]
 
       case n
       when Prism::ParenthesesNode then body(n.body, dest)
@@ -328,6 +375,13 @@ module SourceRewrite
         start(after)
       when Prism::WhileNode, Prism::UntilNode then repeat(n, dest)
       when Prism::BreakNode, Prism::NextNode then jump(n)
+      when Prism::ForNode
+        raise GiveUp if cut?(n.index) || cut?(n.statements)
+
+        t = value(n.collection)
+        list, last = n.collection.location, n.location
+        loop_text = render(last.start_offset, list.start_offset, [n.index]) + t.b + render(list.end_offset, last.end_offset, [n.statements].compact)
+        emit(dest ? "#{dest} = (".b + loop_text + ")".b : loop_text)
       when Prism::RetryNode
         go(@m.retries.fetch(retried(n)))
         start(label)
@@ -366,6 +420,8 @@ module SourceRewrite
       end
       other, after = label, label
       text = clauses.map { |x, i, e| "rescue #{x.exceptions.map { |y| text(y).force_encoding("UTF-8") }.join(", ")} => #{e}; #{pc} = #{i}" }.join("; ")
+      # Fiber#kill は、どの rescue にも止められない
+      text = "rescue FiberKill#{PREFIX}end => #{k = var}; raise(#{k}); #{text}" if control? && kills?
       within_guard(text) do |i|
         @m.retries[n] = i
         body(n.statements, n.else_clause ? nil : dest)
@@ -376,7 +432,7 @@ module SourceRewrite
       go(after)
       clauses.each do |x, i, e|
         # 引数のない raise は、いま受け取った例外を投げ直す
-        descendants(x.statements).each { |y| @edits[y] = -> { "raise(#{e})" } if y.is_a?(Prism::CallNode) && y.name == :raise && y.arguments.nil? && enclosing(y, Prism::RescueNode).equal?(x) } if x.statements
+        descendants(x.statements).each { |y| @edits[y] = -> { "raise(#{e})" } if y.is_a?(Prism::CallNode) && y.name == :raise && y.receiver.nil? && y.arguments.nil? && enclosing(y, Prism::RescueNode).equal?(x) } if x.statements
         start(i)
         emit("#{text(x.reference)} = #{e}") if x.reference
         body(x.statements, dest)
@@ -435,13 +491,26 @@ module SourceRewrite
 
     def yielded(n, dest)
       as = arguments(n)
-      raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+      return spread(n, dest) if as.any?(Prism::SplatNode) && n.block.nil?
+      raise GiveUp if n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
       list = as.map { |a| cut?(a) || as.size > 1 ? value(a) : "(#{text(a)})" }
       after = label
-      emit("#{PREFIX}out#{@m.id} = [true, #{list.size > 1 ? "[#{list.join(", ")}]" : list[0] || "nil"}]")
+      suspend("[true, #{list.size > 1 ? "[#{list.join(", ")}]" : list[0] || "nil"}]", after, dest)
+    end
+
+    # `Fiber.yield(1, *xs)`
+    def spread(n, dest)
+      t = var
+      emit("#{t} = #{listed(arguments(n))}")
+      suspend("[true, #{t}.size > 1 ? #{t} : #{t}[0]]", label, dest)
+    end
+
+    def suspend(out, after, dest)
+      emit("#{PREFIX}out#{@m.id} = #{control? ? "#{PREFIX}fiber_yielding(#{out})" : out}")
       go(after)
       start(after)
+      thrown
       emit("#{dest} = #{PREFIX}v#{@m.id}") if dest
     end
 
@@ -578,6 +647,8 @@ module SourceRewrite
 
     def class_text
       stop = ->(why) { "#{PREFIX}out_of_model(\"#{why}\")" }
+      return control_text(stop) + loop_text(stop) if control?
+
       "class FiberError < StandardError; end; class Fiber; def __sr_library = nil; def initialize(step); @step = step; @state = 0; end; " \
         "def resume(*as); #{"#{stop["resume of a frozen Fiber"]} if frozen?; " if code.match?(/freeze/n)}" \
         "raise(FiberError, \"attempt to resume a terminated fiber\") if @state == 2; " \
@@ -586,8 +657,11 @@ module SourceRewrite
         "begin; out = @step.call(as.size > 1 ? as : as[0], as); done = true; ensure; $#{PREFIX}fiber = before; @state = 2 unless done; end; " \
         "@state = out[0] ? 0 : 2; out[1]; end; " \
         "def alive? = @state != 2; " \
-        "def inspect = #{stop["a Fiber shown as a String"]}; end; $#{PREFIX}fiber = nil; " \
-        "def #{PREFIX}fiber_integer(n) = n.is_a?(Integer) ? n : #{stop["Fiber.yield in a loop over a value that is not an Integer"]}; " \
+        "def inspect = #{stop["a Fiber shown as a String"]}; end; $#{PREFIX}fiber = nil; " + loop_text(stop)
+    end
+
+    def loop_text(stop)
+      "def #{PREFIX}fiber_integer(n) = n.is_a?(Integer) ? n : #{stop["Fiber.yield in a loop over a value that is not an Integer"]}; " \
         "def #{PREFIX}fiber_list(v); return v if v.is_a?(Array) || (v.is_a?(Range) && v.begin.is_a?(Integer) && (v.end.nil? || v.end.is_a?(Integer))); " \
         "#{stop["Fiber.yield in each of a value other than an Array and a Range of Integers"]}; end; " \
         "def #{PREFIX}fiber_stop(v) = v.is_a?(Range) && v.end ? v.end - v.begin + (v.exclude_end? ? 0 : 1) : nil;"

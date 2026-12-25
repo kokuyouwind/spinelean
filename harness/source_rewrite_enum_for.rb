@@ -37,7 +37,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && !made?(n) }
+      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && !made?(n) && !n.receiver&.slice&.start_with?(CLASS) }
       return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || @src.include?("BasicObject") || reopened? || passes_to_each?
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (NAMES + [:yield]).include?(n.name) }
       # Enumerator の rewind は、受け手に rewind があれば呼ぶ

@@ -351,14 +351,15 @@ module SpinelAst
   def read_first(source, path)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
-    rewritten = nil
+    rewritten = classed = nil
     first = nil
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む
-      %i[fill none all unchecked].each do |how|
-        rewrite = %i[all unchecked].include?(how)
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) } }[how].call
+      %i[fill none all unchecked structs].each do |how|
+        rewrite = %i[all unchecked structs].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass]) },
+                 structs: -> { classed ||= SourceRewrite.structs(source) } }[how].call
         next if how != :none && text == source || how == :unchecked && text == rewritten
 
         @read_own_eq = own_eq
@@ -368,13 +369,15 @@ module SpinelAst
         # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
         # 呼ぶ側が知らせる
         reserved = !rewrite && reserved_member?(out)
-        return handed_program(source, path, send_only: @proc_passed == :send && !reserved) || [text, out] if !rewrite && (@proc_passed || reserved)
+        # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）
+        time = !rewrite && @uses_time && SourceRewrite::TimePass.better?(source)
+        return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && how != :unchecked
+        first = e if first.nil? || how == :all || own_eq && !%i[unchecked structs].include?(how)
       end
-      break unless [source, rewritten].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
+      break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
     raise first
   ensure
@@ -495,7 +498,9 @@ module SpinelAst
   # 書き換えが `require` の代わりに入れたクラス（harness/library_sources/ の、`__sr_library` を持つもの）か
   def library_class?(node)
     # `Fiber` の書き換え（source_rewrite_fibers.rb）が置く `class FiberError < StandardError; end`。CRuby では何もしない文
-    return true if node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+    return true if node.is_a?(Prism::ClassNode) && node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
+    # `exit` の書き換え（source_rewrite_exit.rb）が置く `class SystemExit < Exception; end`。CRuby では何もしない文
+    return true if @rewritten && node.is_a?(Prism::ClassNode) && node.constant_path.slice == "SystemExit" && node.superclass&.slice == "Exception" && node.body.nil?
     # 意味論が持たない例外クラス（source_rewrite_small_calls.rb の CoreErrorPass）
     return true if @rewritten && node.is_a?(Prism::ClassNode) && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
 
@@ -4281,6 +4286,9 @@ module SpinelAst
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
+    if node.block && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && @private_names.include?(node.name.to_s)
+      raise Unsupported, "call of the private method #{node.name} with a receiver (#{loc(node)})"
+    end
     # 数でない値の sum など（harness/source_rewrite_value_ops.rb）と、キーを同一性で比べる Hash（harness/source_rewrite_identity_hash.rb）
     @proc_passed ||= :send if SourceRewrite::ValueOpPass.wanted?(node) || node.name == :compare_by_identity
     return block_call(node) if node.block
