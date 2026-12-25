@@ -311,7 +311,7 @@ module SourceRewrite
     end
 
     def maker(c)
-      as = c.arguments&.arguments.to_a
+      as = c.arguments&.arguments.to_a.dup
       raise GiveUp if (as.empty? && !%i[now new].include?(c.name)) || c.block || c.safe_navigation? || as.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
 
       zone = as.last.is_a?(Prism::KeywordHashNode) ? zone_of(as.pop) : nil
