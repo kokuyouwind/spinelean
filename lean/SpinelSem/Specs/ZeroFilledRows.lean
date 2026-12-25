@@ -107,7 +107,7 @@ theorem blank_row_call (ms : Methods) (hb : ms.find? "blank_row" = some ZeroFill
     simp only [ZeroFilledRows.Code.«blank_row», ZeroFilledRows.«blank_row», List.zip, List.zipWith, RubyM.bind_run]
     simp [arrLit, allocO, assign_run, Env.set]
     rw [show constM "$__sr_init_Array" c _ = _ from constM_run (st := st1) hK']
-    simp only [bindO_ok, lit_run h0, lit_run h1, dispatch_array, arr_index_run (st := st1) rfl ha', hidx, binop_int]
+    simp only [bindO_ok, lit_run h0, lit_run h1, dispatch_array, arr_index_lit_run (st := st1) rfl ha' (i := 0), hidx, binop_int]
     simp only [show evalBinOp c.mode .eq (.int 1) (.int 1) = .ok (.bool true) by rfl, liftE_ok, bindO_ok]
     rw [ite_eq_left (by rfl)]
     simp only [RubyM.bind_run, var_run, bindO_ok, Env.lookup,

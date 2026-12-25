@@ -85,14 +85,14 @@ theorem insert_at_call (k b i : Nat) (xs : List Value) (v : Value) (c : Ctx) (st
   rw [table_call (m := ArrayUnshiftFloat.«insert_at») rfl rfl hb]
   simp [St.setHeap]
 
-/-- **`insert_at` が IndexError で止まる**: `i < -(長さ) - 1` なら状態を変えずに IndexError（メッセージは CRuby と同じ）。 -/
+/-- **`insert_at` が IndexError で止まる**: `long` に収まる `i < -(長さ) - 1` なら状態を変えずに IndexError（メッセージは CRuby と同じ）。 -/
 theorem insert_at_small_call (k b : Nat) (i : Int) (xs : List Value) (v : Value) (c : Ctx) (st : St)
-    (ha : arrGet st.heap b = some xs) (hi : i < -(xs.length : Int) - 1) :
+    (ha : arrGet st.heap b = some xs) (hi : i < -(xs.length : Int) - 1) (hlo : -9223372036854775808 ≤ i) :
     table aufMs (k + 1) "insert_at" [.ref "Array" b, .int i, v] c st =
       (.error (.exc "IndexError" ("index " ++ toString i ++ " too small for array; minimum: " ++ toString (-(xs.length : Int) - 1))), st) := by
   have hfb : enumFallback "Array" "insert" false = false := by decide
   have hs := arr_insert_run (mode := c.mode) (st := { st with env := [("xs", .ref "Array" b), ("i", .int i), ("v", v)] }) ha i v []
-  rw [arrInsertPos_small hi] at hs
+  rw [arrInsertPos_small hi hlo] at hs
   have hb : denote (table aufMs k) ArrayUnshiftFloat.«insert_at».body c
       { st with env := ["xs", "i", "v"].zip [Value.ref "Array" b, Value.int i, v] } =
       arraySendO c.mode b "insert" [.int i, v] { st with env := [("xs", .ref "Array" b), ("i", .int i), ("v", v)] } := by
@@ -102,7 +102,7 @@ theorem insert_at_small_call (k b : Nat) (i : Int) (xs : List Value) (v : Value)
   simp only at hs
   rw [hs] at hb
   rw [table_call_error (m := ArrayUnshiftFloat.«insert_at») rfl rfl hb]
-  simp [excFix]
+  simp [excFix, aryHugeIdx]
 
 /-- **`dedup_f` の仕様**: NaN でも -0.0 でもない Float の配列 `fs` について、`dedup_f(xs)`（`xs.uniq`）は、前から見てはじめて出た
 要素だけを残した列 `uniqL fs` の新しい配列を返す。その列には同じ要素が2度出ず、要素は `fs` の要素と同じ。 -/
@@ -229,9 +229,8 @@ theorem insert_sorted_call (k b : Nat) (ns : List Int) (v : Int) (c : Ctx) (st :
         simp [arraySendO, hh, ha]
       by_cases hj : j < ns.length
       · have hidx := arr_index_run (mode := c.mode) (st := t) hh ha j
-        have hix : arrIndex (ns.map Value.int) j = .int ns[j] := by
-          have h0 : ¬ ((j : Int) < 0) := by omega
-          simp [arrIndex, normIndex, h0, hj, show (j : Int) < ns.length by omega]
+        have hix : arrIndexE (ns.map Value.int) j = .ok (.int ns[j]) := by
+          rw [arrIndexE_natCast (by simpa using hj), List.getElem_map]
         refine ⟨.bool (pv ns[j]), t, ?_, ?_, ?_⟩
         · simp [rubym, hi, hx, hv, andM_run, dispatch, dispatchO, hfbl, hfbi, hlenr, hidx, hix, binop_int, evalBinOp_lt,
             liftE, show (j : Int) < ns.length by omega, pv]

@@ -46,10 +46,10 @@ theorem esnMs_nodef (f : String) (hf : f ∈ ["Enumerator#first", "Enumerator#ea
 `enumr_arr_take`（配列の `each` の Enumerator の `first(n)` は `xs.take n`）を重ねる。`n` が長さより大きくても同じ式で言える。
 -/
 
-/-- **`first_upto` の仕様**: 配列 `xs`（番地 `pa`）と `n ≥ 1` について、`first_upto(xs, n)` は `xs.take n` の新しい配列を返す
+/-- **`first_upto` の仕様**: 配列 `xs`（番地 `pa`）と `1 ≤ n ≤ 2^30` について、`first_upto(xs, n)` は `xs.take n` の新しい配列を返す
 （`n` が長さより大きければ `xs` の要素全部）。出力は変えない。前提は、要素の数が繰り返しの上限より小さいこと。 -/
 theorem first_upto_call (k pa n : Nat) (ys : List Value) (c : Ctx) (st : St) (ha : arrGet st.heap pa = some ys)
-    (hfuel : ys.length < c.fuel) (hn : 0 < n) :
+    (hfuel : ys.length < c.fuel) (hn : 0 < n) (hn30 : n ≤ 1073741824) :
     ∃ st', table esnMs (k + 6) "first_upto" [.ref "Array" pa, .int n] c st =
       (.ok (.ref "Array" (st.heap.length + 1)), st') ∧ st'.out = st.out ∧
       arrGet st'.heap (st.heap.length + 1) = some (ys.take n) := by

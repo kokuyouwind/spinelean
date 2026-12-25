@@ -157,7 +157,7 @@ theorem digit_char_call (d : Nat) (hd : d < 36) (k : Nat) (c : Ctx) (st : St) :
   refine table_call_pure { st with env := [("d", .int d)] } (m := IntBase.«digit_char») rfl rfl ?_ rfl
   rw [IntBase.Code.«digit_char_eq»]
   have hp : IntBase.«digit_char».params = ["d"] := rfl
-  have hi := strIndex_of_lt "0123456789abcdefghijklmnopqrstuvwxyz" d (by simpa using hd)
+  have hi := strIndexE_natCast (s := "0123456789abcdefghijklmnopqrstuvwxyz") (i := d) (by simpa using hd)
   have hd' : d < digitsTable.length := by simpa [digitsTable] using hd
   simp [rubym, IntBase.Code.«digit_char», hp, hi, digitChar, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hd']
   rfl
@@ -319,7 +319,7 @@ theorem skip_spaces_call (s : String) (i0 : Nat) (hi0 : i0 ≤ s.length) (k : Na
     clear hW
     rintro t ⟨hout, hs, j, hjL, hi, hD⟩
     by_cases hj : j < cs.length
-    · have hidx := strIndex_of_lt s j hj
+    · have hidx := strIndexE_natCast (s := s) hj
       have hsp := space_call cs[j] k c t
       refine ⟨.bool (isRubySpace cs[j]), t, ?_, ?_, ?_⟩
       · simp [rubym, hi, hs, andM_run, hidx, hsp, show (j : Int) < s.length by omega, cs]
@@ -373,7 +373,7 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
     rw [IntBase.Code.«read_digits_eq»]; exact h
   by_cases hfirst : ∃ h : i0 < cs.length, digitValue cs[i0] < b
   · obtain ⟨hlt, hdv⟩ := hfirst
-    have hidx := strIndex_of_lt s i0 hlt
+    have hidx := strIndexE_natCast (s := s) hlt
     have hR : readVal b (cs.drop i0) = readB b 0 (cs.drop i0) := by
       rw [List.drop_eq_getElem_cons hlt]; simp [readVal, hdv]
     simp [IntBase.Code.«read_digits», rubym, lit_run (hfz 0 (by omega) (by omega)), andM_run,
@@ -396,7 +396,7 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
       rintro t ⟨⟨hout, hs, hbase⟩, j, v, hjL, hi, hv, hRv⟩
       by_cases hj : j < cs.length
       · refine ⟨.bool true, t, by simp [rubym, hi, hs, show (j : Int) < s.length by omega], fun _ => ?_, by simp⟩
-        have hidx := strIndex_of_lt s j hj
+        have hidx := strIndexE_natCast (s := s) hj
         have hdrop := List.drop_eq_getElem_cons hj
         have hRge : v ≤ R := hRv ▸ readB_ge b (by omega) _ v
         by_cases hd : digitValue cs[j] < b
@@ -422,7 +422,7 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
             exact this
           by_cases hu : cs[j] = '_' ∧ j + 1 < cs.length ∧ ∃ h : j + 1 < cs.length, digitValue cs[j + 1] < b
           · obtain ⟨hu, hj1, _h, hd1⟩ := hu
-            have hidx1 := strIndex_of_lt s (j + 1) hj1
+            have hidx1 := strIndexE_natCast (s := s) hj1
             push_cast at hidx1
             left
             refine ⟨.int ((j : Int) + 1), { t with env := (t.env.set "d" (.int (digitValue cs[j]))).set "i" (.int ((j : Int) + 1)) },
@@ -453,7 +453,7 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
             refine ⟨.nil, { t with env := t.env.set "d" (.int (digitValue cs[j])) }, ?_, hout, ?_⟩
             · by_cases hu0 : cs[j] = '_'
               · by_cases hj1 : j + 1 < cs.length
-                · have hidx1 := strIndex_of_lt s (j + 1) hj1
+                · have hidx1 := strIndexE_natCast (s := s) hj1
                   push_cast at hidx1
                   have hd1 : ¬ digitValue cs[j + 1] < b := fun h => hu ⟨hu0, hj1, hj1, h⟩
                   have hd1' : ¬ (digitValue cs[j + 1] : Int) < b := by omega
@@ -483,7 +483,7 @@ theorem read_digits_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) 
       · rw [List.drop_eq_nil_of_le (by omega)]; rfl
     rw [hR0]
     by_cases hlt : i0 < cs.length
-    · have hidx := strIndex_of_lt s i0 hlt
+    · have hidx := strIndexE_natCast (s := s) hlt
       have : ¬ (digitValue cs[i0] : Int) < b := fun h => hfirst ⟨hlt, by omega⟩
       exact ⟨{ st with env := Env.set [("s", .str s), ("i", .int i0), ("base", .int b)] "v" (.int 0) },
         by simp [IntBase.Code.«read_digits», rubym, lit_run (hfz 0 (by omega) (by omega)), andM_run,
@@ -539,7 +539,7 @@ theorem str_to_i_call (b : Nat) (hb : 2 ≤ b) (hb' : b ≤ 36) (s : String) (k 
     rw [IntBase.Code.«str_to_i_eq»]; exact h
   have h0 : Fits c.mode 0 := fits_small (by omega) (by omega)
   by_cases hj : j < cs.length
-  · have hidx := strIndex_of_lt s j hj
+  · have hidx := strIndexE_natCast (s := s) hj
     have hdrop := List.drop_eq_getElem_cons hj
     by_cases hmi : cs[j] = '-'
     · have hsp : sp = (true, cs.drop (j + 1)) := by

@@ -138,10 +138,16 @@ theorem formatE_noOut (fmt : String) (vs : List Value) : NoOut (formatE fmt vs) 
   · exact noOut_map _ (fmtPieces_noOut _ vs) e h
   · cases h; rfl
 
-theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) : NoOut (strBinOp op a w) := by
+theorem isOut_timesHugeE (mode : IntMode) (c : String) (len cap : Nat) (n : Int) : isOut (timesHugeE mode c len cap n) = false := by
+  unfold timesHugeE
+  split
+  · rfl
+  · split <;> rfl
+
+theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) (mode : IntMode) : NoOut (strBinOp op a w mode) := by
   unfold strBinOp
   intro e h
-  (repeat' split at h) <;> first | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
+  (repeat' split at h) <;> first | (cases h; exact isOut_timesHugeE _ _ _ _ _) | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
 
 theorem isOut_coerceErr (w : Value) (cls : String) : isOut (coerceErr w cls) = false := by
   unfold coerceErr; split <;> rfl
@@ -218,7 +224,7 @@ theorem evalBinOp_noOut (mode : IntMode) (op : BinOp) (a b : Value) : NoOut (eva
           · exact noOut_map _ (numMixedEqE_noOut _ _) e h
           · cases h
     · split at h
-      · exact strBinOp_noOut _ _ _ e h
+      · exact strBinOp_noOut _ _ _ _ e h
       all_goals (repeat' split at h) <;> first | (cases h; rfl) | (cases h; exact isOut_coerceErr _ _) | simp_all [isOut]
 
 theorem evalLit_noOut (mode : IntMode) (n : Int) : NoOut (evalLit mode n) := by
@@ -390,14 +396,18 @@ theorem Good.arrPlusO {F : List Env} {a b : Nat} {st : St} (h : st.frames = F) :
   · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
 
 /-- 配列と Integer の `*`（`arrTimesO`）。 -/
-theorem Good.arrTimesO {F : List Env} {a : Nat} {n : Int} {st : St} (h : st.frames = F) :
-    Good F (SpinelSem.arrTimesO a n st) := by
+theorem Good.arrTimesO {F : List Env} {a : Nat} {n : Int} {st : St} {mode : IntMode} (h : st.frames = F) :
+    Good F (SpinelSem.arrTimesO a n st mode) := by
   unfold SpinelSem.arrTimesO
   split
   · split
-    · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+    · exact Good.err h (fun d v => by split <;> exact ⟨by simp [longArgErr], by simp [longArgErr]⟩)
     · split
-      · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
+      · split
+        · exact Good.ok (st := { st with heap := _ }) h _
+        · refine Good.err h (fun d v => ?_)
+          have h' := isOut_timesHugeE mode "Array" ‹List Value›.length 1152921504606846975 n
+          constructor <;> (intro he; rw [he] at h'; cases h')
       · exact Good.ok (st := { st with heap := _ }) h _
   · exact Good.err h (fun d v => ⟨by simp, by simp⟩)
 
@@ -465,7 +475,7 @@ theorem Good.byteBinO {F : List Env} {op : BinOp} {v w : Value} {st : St} (h : s
         | exact Good.liftE h (hm _)
         | exact Good.mkBytesO h
         | exact Good.ok h _
-        | exact Good.err h (fun _ _ => ⟨by simp, by simp⟩))
+        | exact Good.err h (fun _ _ => ⟨by simp [longArgErr], by simp [longArgErr]⟩))
 
 theorem Good.strBinO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {st : St} (h : st.frames = F) :
     Good F (SpinelSem.strBinO mode op v w st) := by

@@ -2079,6 +2079,12 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
   | str s =>
     simp only at h ⊢
     split
+    · rename_i hr
+      simp only [hr, ite_true] at h
+      exact strSendO_congr hi h
+    rename_i hr
+    simp only [hr, Bool.false_eq_true, ite_false] at h
+    split
     · rfl
     · rename_i ha
       simp only [ha, ite_false] at h
@@ -2195,6 +2201,12 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
                 exact hi _ _ _ h
   | str s =>
     simp only at h ⊢
+    split
+    · rename_i hr
+      simp only [hr, ite_true] at h
+      exact strSendO_eventually hi h
+    rename_i hr
+    simp only [hr, Bool.false_eq_true, ite_false] at h
     split
     · exact Eventually.of fun _ => rfl
     · rename_i ha
@@ -2799,7 +2811,11 @@ theorem eachSliceO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
   · rfl
   · rename_i hk
     simp only [hk, ite_false] at h
-    exact catchBrkO_congr (blockLoop_congr (sliceBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) h
+    split
+    · rfl
+    · rename_i hk'
+      simp only [hk', ite_false] at h
+      exact catchBrkO_congr (blockLoop_congr (sliceBlk_congr hb) n n' 0 st hn) (fun _ _ _ => rfl) h
 
 theorem eachSliceO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {a : Nat} {k : Int} {st : St}
@@ -2811,7 +2827,11 @@ theorem eachSliceO_eventually {blk : List Value → St → Outcome Value} {BLK :
   · exact Eventually.of fun _ => rfl
   · rename_i hk
     simp only [hk, ite_false] at h
-    exact catchBrkO_eventually (fun hc => blockLoop_eventually' (sliceBlk_eventually hb) hc) h
+    split
+    · exact Eventually.of fun _ => rfl
+    · rename_i hk'
+      simp only [hk', ite_false] at h
+      exact catchBrkO_eventually (fun hc => blockLoop_eventually' (sliceBlk_eventually hb) hc) h
 
 /-! ## each_with_object・step -/
 

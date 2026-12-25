@@ -51,7 +51,7 @@ def sliceBreakNegSum (g : Nat → Int) (L K j : Nat) : Int :=
 
 /-- **`arr_slice_break_neg` の仕様**: 番地 `aa` の配列 `xs`（`L = xs.length`）の `j` 番目が整数 `g j` のとき、
 `arr_slice_break_neg(a, k)` は、要素を `K` 個ずつに区切った `sliceLen L K` 個の区切りのそれぞれで、前から 0 以上で続く要素と、
-そのあとに負の要素があればその2倍を足したもの（`sliceBreakNegSum`）の和を返す。出力は変えない。前提は、`0 < K`、`L` が
+そのあとに負の要素があればその2倍を足したもの（`sliceBreakNegSum`）の和を返す。出力は変えない。前提は、`0 < K` で `K` が `long` に収まること、`L` が
 繰り返しの上限より小さいこと、途中の和と負の要素の2倍が整数のモードに収まること。 -/
 theorem arr_slice_break_neg_call (kk aa : Nat) (xs : List Value) (K : Nat) (c : Ctx) (st : St) (g : Nat → Int)
     (ha : arrGet st.heap aa = some xs) (hx : ∀ j (hj : j < xs.length), xs[j] = .int (g j))
@@ -60,7 +60,7 @@ theorem arr_slice_break_neg_call (kk aa : Nat) (xs : List Value) (K : Nat) (c : 
       Fits c.mode (rangeSum (sliceBreakNegSum g xs.length K) 0 i + rangeSum g (i * K) u))
     (hfit2 : ∀ j, j < xs.length → Fits c.mode (g j * 2))
     (hfit' : ∀ i : Nat, i < sliceLen xs.length K →
-      Fits c.mode (rangeSum (sliceBreakNegSum g xs.length K) 0 (i + 1))) :
+      Fits c.mode (rangeSum (sliceBreakNegSum g xs.length K) 0 (i + 1))) (hKl : (K : Int) ≤ 9223372036854775807) :
     ∃ st', table asMs (kk + 1) "arr_slice_break_neg" [.ref "Array" aa, .int K] c st =
       (.ok (.int (rangeSum (sliceBreakNegSum g xs.length K) 0 (sliceLen xs.length K))), st') ∧
       st'.out = st.out := by

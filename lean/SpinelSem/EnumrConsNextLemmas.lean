@@ -49,10 +49,7 @@ theorem copy_loop {call : Callee} {c : Ctx} {E : Env} {out : List String} {H : H
     intro j hm hsj hjl i hi
     obtain ⟨i, rfl⟩ : ∃ i', i = i' + 1 := ⟨i - 1, by omega⟩
     have hjL : j < L.length := by omega
-    have hidx : arrIndex L j = L[j] := by
-      have h0 : ¬ ((j : Int) < 0) := by omega
-      have h1 : (j : Int) < (L.length : Int) := by omega
-      simp [arrIndex, normIndex, h0, h1, hjL]
+    have hidx : arrIndexE L j = .ok L[j] := arrIndexE_natCast hjL
     have hg : arrGet (H ++ [HeapObj.arr ((L.take j).drop st)]) H.length = some ((L.take j).drop st) := by
       simp [arrGet]
     have hset : (H ++ [HeapObj.arr ((L.take j).drop st)]).set H.length (.arr ((L.take j).drop st ++ [L[j]])) =

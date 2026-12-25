@@ -129,7 +129,7 @@ theorem bsearch_body (xs : List Int) (x : Int) (a : Nat) (c : Ctx) (call : Calle
         rw [Int.fdiv_eq_ediv_of_nonneg _ (by decide), hmI]; exact hfit _ (by omega) (by omega)
       have hdiv : evalBinOp c.mode .div (.int ((lo : Int) + hi)) (.int 2) = .ok (.int mid) := by
         rw [evalBinOp_div (by decide) hfd, Int.fdiv_eq_ediv_of_nonneg _ (by decide), hmI]
-      have hix : arrIndex (ints xs) (mid : Int) = .int (xs.getD mid 0) := arrIndex_ints xs hmidn
+      have hix : arrIndexE (ints xs) (mid : Int) = .ok (.int (xs.getD mid 0)) := arrIndexE_ints xs hmidn
       by_cases hcmp : xs.getD mid 0 < x
       · have hadd1 : Fits c.mode ((mid : Int) + 1) := hfit _ (by omega) (by omega)
         refine ⟨.int ((mid : Int) + 1), { s with env := (s.env.set "mid" (.int mid)).set "lo" (.int ((mid : Int) + 1)) },
@@ -164,7 +164,7 @@ theorem bsearch_body (xs : List Int) (x : Int) (a : Nat) (c : Ctx) (call : Calle
   obtain ⟨s', rfl, hout, hheap, hsa, hsx, lo, hlo, hln, hL, hH⟩ := hres
   have hfin := bsearch_final hs hln hL hH
   by_cases hl : lo < xs.length
-  · have hix := arrIndex_ints xs hl
+  · have hix := arrIndexE_ints xs hl
     by_cases he : xs.getD lo 0 = x
     · rw [ite_eq_left ⟨hl, he⟩] at hfin
       refine ⟨lo, s', ?_, by rw [hout, hheap], hfin⟩

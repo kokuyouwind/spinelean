@@ -274,6 +274,7 @@ tests/programs/inject_break_read_state.rb InjectBreakReadState
 tests/programs/inject_break_state.rb InjectBreakState
 tests/programs/insertion_sort.rb InsertionSort
 tests/programs/inspect_point.rb InspectPoint
+tests/programs/int64_index.rb Int64Index
 tests/programs/int_arrays.rb IntArrays
 tests/programs/int_base.rb IntBase
 tests/programs/int_bits.rb IntBits
@@ -348,6 +349,7 @@ tests/programs/range_slice_cons_enumr.rb RangeSliceConsEnumr
 tests/programs/range_slice_cons_wi_off_index.rb RangeSliceConsWiOffIndex
 tests/programs/range_wi_rev_each.rb RangeWiRevEach
 tests/programs/rate_limit.rb RateLimit
+tests/programs/ratio_of.rb RatioOf
 tests/programs/rect_namespace.rb RectNamespace
 tests/programs/rect_perimeter.rb RectPerimeter
 tests/programs/regexp_forms.rb RegexpForms
@@ -355,6 +357,7 @@ tests/programs/regexp_inline_options_specs.rb RegexpInlineOptionsSpecs
 tests/programs/regexp_lookaround_specs.rb RegexpLookaroundSpecs
 tests/programs/regexp_more_specs.rb RegexpMoreSpecs
 tests/programs/regexp_specs.rb RegexpSpecs
+tests/programs/regexp_unicode_specs.rb RegexpUnicodeSpecs
 tests/programs/replace_inner.rb ReplaceInner
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/rev_deep_slice.rb RevDeepSlice

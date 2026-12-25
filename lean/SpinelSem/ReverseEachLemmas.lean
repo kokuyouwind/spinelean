@@ -98,36 +98,31 @@ theorem arr_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k b : Nat} {x
         ⟨v', s2, hy1, he2, hh2, hJ2⟩ | ⟨d, w, s2, hy1, -, hQ⟩ | ⟨cl, m, rv, s2, hy1, hQ⟩
       · left
         have hb3 : arrGet s2.heap b = some xs := (hhs.trans hh2).arrGet hbW hb
+        have hlt : n - i - 1 < xs.length := by omega
         refine ⟨.nil, s2, ?_, ?_⟩
         · simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
             denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
-            arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
+            arrIndexE_natCast hlt, yieldM, yieldO, blockMarker, hc]
           dsimp only [E, enumJ] at hy1 he2
-          have hlt : n - i - 1 < xs.length := by omega
-          have hneg : ¬ (((n - i - 1 : Nat) : Int) < 0) := by omega
-          simp only [hneg, ite_false, Int.toNat_natCast]
-          rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
+          rw [hy1]
           simp [he2, List.lookup, dispatch_array, arraySendO, hb3, evalBinOp_lt]
           omega
         · exact ⟨by rw [he2, Nat.sub_add_eq], hhs.trans hh2, hJ2⟩
       all_goals
         right
-        have hneg : ¬ (((n - i - 1 : Nat) : Int) < 0) := by omega
         have hlt : n - i - 1 < xs.length := by omega
         dsimp only [E, enumJ] at hy1
       · refine ⟨.brkOut d w, s2, ?_, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, Or.inl ⟨⟨d, w, rfl⟩, by simpa using hQ s2.env⟩⟩
         simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
           denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
-          arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
-        simp only [hneg, ite_false, Int.toNat_natCast]
-        rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
+          arrIndexE_natCast hlt, yieldM, yieldO, blockMarker, hc]
+        rw [hy1]
         rfl
       · refine ⟨.exc cl m rv, s2, ?_, fun _ h => Error.noConfusion h, fun _ h => Error.noConfusion h, Or.inr ⟨cl, m, rv, rfl, hQ⟩⟩
         simp [rubym, var, hes, E, Env.lookup, List.lookup, enumJ, binop, binopO, evalBinOp_sub hj1, assign, Env.set,
           denoteArgs_cons, denoteArgs_nil, denote, selfVal, evalSelf, liftE, selfKey, dispatch_array, arraySendO, hb2,
-          arrIndex, normIndex, yieldM, yieldO, blockMarker, hc]
-        simp only [hneg, ite_false, Int.toNat_natCast]
-        rw [ite_eq_left (by omega), List.getElem?_eq_getElem hlt, Option.getD_some, hy1]
+          arrIndexE_natCast hlt, yieldM, yieldO, blockMarker, hc]
+        rw [hy1]
         rfl
     · intro hn
       subst hn

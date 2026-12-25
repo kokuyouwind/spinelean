@@ -126,9 +126,9 @@ theorem slice_any_break_add_call (kk pa : Nat) (es : List (Value × Value)) (d :
         have hls : Ex.lookup "s" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup]
         have hlk' : Ex.lookup "k" = .int t := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+        rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), dispatch_array]
-        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg, arrIndex_pair_one, hval]
+        rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg, arrIndex_pair_one, hval]
         simp only [bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp only [evalBinOp_lt, liftE, bindO_ok]
@@ -140,9 +140,9 @@ theorem slice_any_break_add_call (kk pa : Nat) (es : List (Value × Value)) (d :
         · left
           simp only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hls, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
           simp only [bindO_ok, hidx, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg, arrIndex_pair_one, hval]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hpg, arrIndex_pair_one, hval]
           simp only [bindO_ok, hlk']
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp only [liftE, retToO, handleO, excO]

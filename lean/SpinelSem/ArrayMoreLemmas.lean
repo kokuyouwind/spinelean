@@ -138,12 +138,24 @@ theorem arraySendO_or (h : arrGet st.heap a = some xs) (hb : arrGet st.heap b = 
   rw [e]
   simp [arySetOpO, arrArgs, hb, hok]
 
-/-- **`xs * n`**（`0 ≤ n`、長さが 2^30 以下）: `n` 回くり返した新しい配列。 -/
-theorem binopO_arr_times (h : arrGet st.heap a = some xs) {n : Nat} (hn : xs.length * n ≤ 2 ^ 30) :
+/-- **`xs * n`**（n は 0 以上で `long` に収まる。長さが 2^30 以下）: `n` 回くり返した新しい配列。 -/
+theorem binopO_arr_times (h : arrGet st.heap a = some xs) {n : Nat} (hn : xs.length * n ≤ 2 ^ 30)
+    (hl : n ≤ 9223372036854775807 := by omega) :
     binopO mode .mul (.ref "Array" a) (.int n) st = allocO "Array" (.arr (List.replicate n xs).flatten) st := by
   have hn' : ¬ (2 ^ 30 < xs.length * n) := by omega
   have hneg : ¬ ((n : Int) < 0) := by omega
-  simp [binopO, arrTimesO, h, hn', hneg]
+  have hi : inInt64 (n : Int) = true := (inInt64_iff n).2 (by omega)
+  by_cases hb : (n : Int) ≤ 2 ^ 30
+  · have hb' : ¬ (1073741824 < (n : Int)) := by omega
+    simp [binopO, arrTimesO, h, hn', hneg, hb']
+  · have hx : xs = [] := by
+      cases xs with
+      | nil => rfl
+      | cons x xs =>
+        rw [List.length_cons, Nat.add_mul] at hn
+        omega
+    subst hx
+    simp [binopO, arrTimesO, h, hneg, hi]
 
 end Run
 

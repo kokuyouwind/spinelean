@@ -234,9 +234,9 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
       have hls : Es.lookup "s" = .ref "Array" q := by simp [Es, E0, Env.set, Env.lookup]
       simp -implicitDefEqProofs only [hbind, show E0.set "s" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, hls, bindO_ok,
         lit_run (fits_zero' c.mode), dispatch_array]
-      rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+      rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
       simp -implicitDefEqProofs only [bindO_ok, hw0, dispatch_array]
-      rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+      rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
       simp -implicitDefEqProofs only [bindO_ok, assign_run]
       let Ex := Es.set "x" (Value.int ((j * K : Nat) : Int))
       have hlh' : Ex.lookup "h" = .ref "Hash" ha := by simp [Ex, Es, E0, Env.set, Env.lookup, List.lookup]
@@ -245,9 +245,9 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
       have hlk' : Ex.lookup "k" = .int K := by simp [Ex, Es, E0, Env.set, Env.lookup, List.lookup]
       simp -implicitDefEqProofs only [show Es.set "x" (Value.int ((j * K : Nat) : Int)) = Ex from rfl, hlh', hlx, hls', bindO_ok,
         lit_run hneg, dispatch_array]
-      rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
+      rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hqg]
       simp -implicitDefEqProofs only [bindO_ok, hw1, lit_run hone, dispatch_array]
-      rw [arr_index_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp1g, arrIndex_pair_one]
+      rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) rfl hp1g, arrIndex_pair_one]
       simp -implicitDefEqProofs only [bindO_ok, dispatch_hash]
       rw [hash_set_existing (st := { env := Ex, out := s.out, heap := s.heap, frames := st.frames }) hgs (hkin _ (j * K))
         (by rw [hashLookup_int, keyed_lookup]; simp; omega)]
@@ -281,13 +281,13 @@ theorem slice_both_call_all (kk ha : Nat) (f : Nat → Int) (L : Nat) (d : Value
           RubyM.bind_run, var_run, hlh', hlx, hlk', bindO_ok]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfx, hx1]
         simp -implicitDefEqProofs only [liftE, bindO_ok, hls', lit_run (fits_zero' c.mode), dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
         simp -implicitDefEqProofs only [bindO_ok, hw0, lit_run hone, dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp0g1, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp0g1, arrIndex_pair_one]
         simp -implicitDefEqProofs only [bindO_ok, hls', lit_run hneg, dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hqg1]
         simp -implicitDefEqProofs only [bindO_ok, hw1, lit_run hone, dispatch_array]
-        rw [arr_index_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp1g1, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := { env := Ex, out := s.out, heap := H1, frames := st.frames }) rfl hp1g1, arrIndex_pair_one]
         have hmod : (j * K + K) % K = 0 := by rw [← Nat.succ_mul]; exact Nat.mul_mod_left _ _
         have hsum : gv f K (j * K) + gv f K P = gv f K (j * K + K) := by
           rw [gv_ge f K (j * K + K) hK (by omega) hmod, show j * K + K - K = j * K by omega,

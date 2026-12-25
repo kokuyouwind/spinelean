@@ -26,11 +26,22 @@ env:
   SPINEL_REV: "3e1072e301b87ae93cac708475462d685ee1f0e3"
 
 jobs:
-  lean:
+  # Builds on 16 runners when most modules have to be rebuilt, and does nothing otherwise
+  shards:
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository ||
       contains(github.event.pull_request.labels.*.name, 'ci')
+    uses: ./.github/workflows/lean-shards.yml
+    with:
+      ref: ${{ github.sha }}
+      # The token of a pull request from a fork cannot delete the shards from the cache, and what stays there would
+      # push out the builds of main
+      split: ${{ github.event.pull_request.head.repo.fork && 'never' || 'auto' }}
+
+  lean:
+    needs: shards
+    if: ${{ !cancelled() && needs.shards.result != 'skipped' }}
     runs-on: ubuntu-24.04  # setup-ruby has no CRuby 4.0.4 build for ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -40,14 +51,15 @@ jobs:
         with:
           ruby-version: ${{ env.CRUBY_VERSION }}
 
-      - name: Install elan
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/install-elan
+
+      - if: needs.shards.outputs.split == 'true'
+        uses: ./.github/actions/join-lean-shards
 
       # lake rebuilds only what changed since the restored build (it compares content hashes)
       - name: Restore the Lean build
+        # On a re-run the shards are gone, but the first attempt may have saved the whole build
+        if: needs.shards.outputs.split != 'true' || github.run_attempt > 1
         uses: actions/cache/restore@v6
         with:
           path: lean/.lake
@@ -80,8 +92,25 @@ jobs:
       - name: Tables copied from the semantics and CRuby
         run: make tables-check LEAN_DEP= CRUBY=ruby
 
+  drop-shards:
+    needs: [shards, lean]
+    if: ${{ always() && needs.shards.outputs.split == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the shards from the cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 0 15) cli; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=lean-shard-$GITHUB_RUN_ID-$i" --silent || true
+          done
+
   differential:
     needs: lean
+    if: ${{ !cancelled() && needs.lean.result == 'success' }}  # the shards that were not needed count as skipped
     runs-on: ubuntu-24.04  # setup-ruby has no CRuby 4.0.4 build for ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -91,11 +120,7 @@ jobs:
         with:
           ruby-version: ${{ env.CRUBY_VERSION }}
 
-      - name: Install elan
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/install-elan
 
       - name: Restore the Lean build
         uses: actions/cache/restore@v6

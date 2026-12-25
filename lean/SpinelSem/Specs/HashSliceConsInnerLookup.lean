@@ -81,7 +81,7 @@ theorem h_get_kv1 {call : Callee} {c : Ctx} {s : St} {p ha : Nat} {x y : Int} {e
   obtain ⟨m, hm⟩ := hh
   have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hlh, hl, bindO_ok, lit_run hone, dispatch_array]
-  rw [arr_index_run (by rfl) hp, arrIndex_pair_one]
+  rw [arr_index_lit_run (by rfl) hp, arrIndex_pair_one]
   simp -implicitDefEqProofs only [bindO_ok, dispatch_hash]
   rw [hash_get hm (by rfl), hashLookup_int]
   rfl
@@ -149,7 +149,7 @@ theorem win_set_look {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out : 
     have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
     have hkp : (Ex.set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp -implicitDefEqProofs only [cbN, hsetStN, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hone, dispatch_array]
-    rw [arr_index_run (by rfl) hpg, arrIndex_pair_one]
+    rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one]
     simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
     rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
     simp -implicitDefEqProofs only [liftE, bindO_ok]

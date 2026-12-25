@@ -269,7 +269,7 @@ module SourceRewrite
       names = ALL.keys.select { @used[_1] && !made[_1] }
       raise GiveUp if names.any? && (KeywordCallPass.called(names) & core_names).any?
 
-      prepend_definitions { names.map { "#{ALL[_1]};" }.join(" ") } unless names.empty?
+      prepend_definitions { names.map { "#{helper_text(_1, ALL[_1])};" }.join(" ") } unless names.empty?
     end
 
     # 関数 names の中で呼ぶメソッドの名前

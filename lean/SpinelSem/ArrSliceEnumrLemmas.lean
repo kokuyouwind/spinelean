@@ -25,7 +25,7 @@ theorem each_slice_stops {blk : List Value → St → Outcome Value} {a k : Nat}
         I (i + 1) s') ∨
       (∃ e s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr (sliceAt xs k i)] } = (.error e, s') ∧
         Q e s'))
-    (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) :
+    (hbound : sliceLen xs.length k < bound) (h0 : I 0 st) (hkl : (k : Int) ≤ 9223372036854775807 := by omega) :
     (∃ s', blockSendO mode blk bound (.ref "Array" a) "each_slice" [.int k] st = (.ok (.ref "Array" a), s') ∧
       I (sliceLen xs.length k) s') ∨
     (∃ e s', blockSendO mode blk bound (.ref "Array" a) "each_slice" [.int k] st = (brkResult e, s') ∧ Q e s') := by
@@ -44,7 +44,8 @@ theorem arr_slice_enumr_chunkStopsE {W : Nat → Prop} {ms : Methods} {k b p n :
     (hms0 : NoDef ms "Enumerator#%each_pack&") (hbW : ¬ W b) (hpW : ¬ W p)
     (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" p)
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
-    (ha : arrGet h p = some ys) (hn : 0 < n) (hfuel : sliceLen ys.length n < c.fuel) :
+    (ha : arrGet h p = some ys) (hn : 0 < n) (hfuel : sliceLen ys.length n < c.fuel)
+    (hkl : (n : Int) ≤ 9223372036854775807 := by omega) :
     ChunkStopsE W (fun y s => table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" b]
       { c with blk := some y } s) (fun _ => True) h (sliceLen ys.length n) (eachSliceRF ys n h.length) := by
   intro y st J Q _ hst hJe hJh hJ0 hy
@@ -135,7 +136,7 @@ theorem arr_slice_wi_reverse_each_stopsE {W : Nat → Prop} {ms : Methods} {k a 
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
     (ha : arrGet h p = some ys) (hn : 0 < n)
     (hfuel : ys.length < c.fuel) (hmode : c.mode = .cruby ∨ ys.length < 9223372036854775807)
-    (hfit : ∀ j : Nat, j ≤ sliceLen ys.length n → Fits c.mode (o + j)) :
+    (hfit : ∀ j : Nat, j ≤ sliceLen ys.length n → Fits c.mode (o + j)) (hkl : (n : Int) ≤ 9223372036854775807 := by omega) :
     ChunkStopsE W (fun y s => table ms (k + 7) (blockName "Enumerator#reverse_each") [.ref "Enumerator" a]
       { c with blk := some y } s) (fun s => s.heap.length = L) h (sliceLen ys.length n)
       (revR (sliceLen ys.length n) (wiR (eachSliceRF ys n (L + 1)) o (L + 1))) := by

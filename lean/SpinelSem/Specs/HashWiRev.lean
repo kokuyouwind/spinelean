@@ -132,7 +132,7 @@ theorem hash_wi_last_over_call (k pa : Nat) (kvs : List (Int × Int)) (d : Value
         have hlm : Ex.lookup "m" = .int m := by simp [Ex, Er, Env.set, Env.lookup, List.lookup]
         have hidx : arraySendO c.mode p "[]" [.int 1] { s with env := Ex, frames := st.frames } =
             (.ok (.int kvs[L - 1 - i].2), { s with env := Ex, frames := st.frames }) := by
-          rw [arr_index_run (st := { s with env := Ex, frames := st.frames }) rfl hpg]; rfl
+          rw [arr_index_lit_run (st := { s with env := Ex, frames := st.frames }) rfl hpg]; rfl
         have hLi : L - i = (L - 1 - i) + 1 := by omega
         subst hY
         rw [yieldBlkO_cons hfr]

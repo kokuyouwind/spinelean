@@ -1,5 +1,6 @@
 import SpinelSem.Correct
 import SpinelSem.DenoteProof
+import SpinelSem.BoundaryLemmas
 import SpinelSem.StrLitSimp
 
 namespace SpinelSem
@@ -106,12 +107,13 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (h3 : (f = "dup") = False := by simp) (h4 : (f = "%str_new") = False := by simp)
     (h5 : strArrNames.contains f = false := by decide) (hn : rangeNArg f vs = false := by simp [rangeNArg])
-    (h6 : reHashArgs f vs = false := by simp) (h7 : (f = "gsub") = False := by simp) :
+    (h6 : reHashArgs f vs = false := by simp) (h7 : (f = "gsub") = False := by simp)
+    (hr : strArgRefs f vs = false := by simp [strArgRefs]) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
   cases v with
   | int n => exact dispatchO_int _ _ _ _ _ _ hb
   | float x => exact dispatchO_float _ _ _ _ _ _ hb
-  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5 h6 h7
+  | str s => exact dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5 h6 h7 hr
   | obj _ _ => simp at h
   | ref _ _ => simp at h
   | range x y z =>
@@ -152,7 +154,8 @@ theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "
     (ha : (f = "to_a") = False := by simp) (hh : (f = "to_h") = False := by simp) (hc : (f = "%conv") = False := by simp) :
     dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf ha hh hc
 /-- 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。 -/
-theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false) :
+theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false)
+    (hr : strArgRefs "<=>" [w] = false := by simp [strArgRefs]) :
     dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
   cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
     enumFallback, frangeFallback, builtinEnumPlainNames, strArrNames, rangeNArg]
@@ -160,21 +163,23 @@ theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) (h3 : (f = "dup") = False := by simp)
     (h4 : (f = "%str_new") = False := by simp) (h5 : strArrNames.contains f = false := by decide)
-    (h6 : reHashArgs f vs = false := by simp) (h7 : (f = "gsub") = False := by simp) :
+    (h6 : reHashArgs f vs = false := by simp) (h7 : (f = "gsub") = False := by simp)
+    (hr : strArgRefs f vs = false := by simp [strArgRefs]) :
     dispatch call (.str s) f vs c st = liftE st (evalSend c.mode (.str s) f vs) :=
-  dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5 h6 h7
+  dispatchO_str _ _ _ _ _ _ h1 h2 hb h3 h4 h5 h6 h7 hr
 /-- 引数が1つでない `gsub`（置き換える文字列つきなど）は、ほかの組み込みのメソッドと同じ。 -/
 theorem dispatch_str_gsub (call : Callee) (s : String) (vs : List Value) (hv : vs.length ≠ 1)
-    (h6 : reHashArgs "gsub" vs = false := by simp) :
+    (h6 : reHashArgs "gsub" vs = false := by simp)
+    (hr : strArgRefs "gsub" vs = false := by simp [strArgRefs]) :
     dispatch call (.str s) "gsub" vs c st = liftE st (evalSend c.mode (.str s) "gsub" vs) := by
-  simp only [dispatch, dispatchO, primSendO, Value.className, h6, hv, and_false, or_self,
+  simp only [dispatch, dispatchO, primSendO, Value.className, hr, h6, hv, and_false, or_self,
     Bool.false_eq_true, ite_false, ite_true, show isBuiltinMethod "String" "gsub" = true by decide,
     show strArrNames.contains "gsub" = false by decide]
   simp
 /-- 配列を作る String のメソッド（`split`・`chars`）。 -/
 theorem dispatch_str_alloc (call : Callee) (s : String) (f : String) (vs : List Value)
-    (hf : f = "split" ∨ f = "chars" := by simp) :
-    dispatch call (.str s) f vs c st = strAllocO s f vs st := dispatchO_str_alloc _ _ _ _ _ _ hf
+    (hf : f = "split" ∨ f = "chars" := by simp) (hr : strArgRefs f vs = false := by simp [strArgRefs]) :
+    dispatch call (.str s) f vs c st = strAllocO s f vs st c.mode := dispatchO_str_alloc _ _ _ _ _ _ hf hr
 
 /-- レシーバが値オブジェクトなら、クラスのメソッド `C#f` をレシーバを1つ目の引数にして呼ぶ。 -/
 theorem dispatch_obj (call : Callee) (cls : String) (fs : List (String × Value)) {f : String}
