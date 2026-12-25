@@ -397,8 +397,18 @@ module SourceRewrite
     # `x.class.name == "Time"` を、Time を継承したクラスを書きうるファイルでは `x.is_a?(Time)` にする。ふつうのファイルに Time の名前を足すと、
     # Time の書き換え（TimeClassPass）が要らないところまで働く。その書き換えの後では、Time は Time__sr_v になっている
     def with_time_subclasses(text)
-      time = code[/\bTime__sr_v\b/n] || code[/\bTime\b(?!\s*\.)/n]
+      time = code.match?(/\bTime__sr_v\b/n) ? "Time__sr_v" : ("Time" if time_as_value?)
       time ? text.gsub('x.class.name == "Time"', "x.is_a?(#{time})") : text
+    end
+
+    # Time を、`Time.at(3)` のような呼び出しの受け手のほかで使うか（`class S < Time` など）
+    def time_as_value?
+      called = @nodes.grep(Prism::CallNode).to_h { |n| [n.receiver, true] }.compare_by_identity
+      @nodes.any? do |n|
+        next n.unescaped == "Time" if n.is_a?(Prism::SymbolNode)
+
+        (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :Time && !called[n]
+      end
     end
 
     # 中の def が、クラスの値のメソッドになりうるか（`class << C`・`class Class`・`class Module` と、`C.extend(M)` の M）
