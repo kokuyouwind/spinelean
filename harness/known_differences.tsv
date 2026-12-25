@@ -7,5 +7,6 @@ float_array_search.rb	意味論	配列の index が、同じ NaN を見つけな
 format_f_exact_integer.rb	意味論	%f に渡した大きい整数が、Float に丸まる	意味論の8回目のまとめ
 marshal_load_binary_string.rb	意味論	Marshal の往復で、配列の中のバイト列の String が UTF-8 になる	意味論の8回目のまとめ
 poly_cmp_bigint_answer.rb	意味論	並べ替えの <=> の中の出力。CRuby と違う組を比べた出力を残したまま、対象外で止まる	意味論の9回目のまとめ
+rational_operand_not_a_number.rb	意味論	Rational の floor に nil を渡しても、TypeError にならない	意味論の8回目のまとめ
 rational_round_digits_integer.rb	意味論	Rational の round・floor・ceil・truncate に nil を渡しても、TypeError にならない	意味論の8回目のまとめ
 string_charset_ascii_edges.rb	意味論	正しくない UTF-8 の String の lstrip に文字の集まりを渡しても、ArgumentError にならない	意味論の8回目のまとめ
