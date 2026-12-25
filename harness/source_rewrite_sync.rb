@@ -44,11 +44,11 @@ module SourceRewrite
       used = uses.map { |n| sync_constant(n) }.uniq
       # 意味論の Mutex・Queue を、長い名前で書いたもの
       uses.each { |n| @edits[n] = -> { n.name.to_s } if n.is_a?(Prism::ConstantPathNode) && MODELED.include?(n.name) }
-      return if used.empty? || ((used - MODELED).empty? && timed.empty? && !asks?(uses) && !closed_pops?(used))
+      return if used.empty? || ((used - MODELED).empty? && timed.empty? && !asks?(uses))
 
       check(used)
       replaced = used - MODELED
-      replaced << :Queue if used.include?(:SizedQueue) || timed.any? || asked?(uses, :Queue) || own_items?(uses) || closed_pops?(used)
+      replaced << :Queue if used.include?(:SizedQueue) || timed.any? || asked?(uses, :Queue) || own_items?(uses)
       replaced << :Mutex if asked?(uses, :Mutex) || sleeps? || (used.include?(:ConditionVariable) && mentioned.include?(:wait))
       # 持ち主はスレッドではなく Fiber ごと
       raise GiveUp if code.match?(/\bFiber\b/n) && (replaced & %i[Mutex Monitor MonitorMixin]).any? && (mentioned & HELD).any?
@@ -122,10 +122,6 @@ module SourceRewrite
         sync_constant(n) == :Queue && up.is_a?(Prism::CallNode) && n.equal?(up.receiver) && up.name == :new && arguments(up).any? { |a| !a.is_a?(Prism::ArrayNode) }
       end
     end
-
-    # 閉じて空になった Queue の `q.pop(true)` は ThreadError。意味論の Queue は nil を返すので、直るまでの間、代わりのクラスにする
-    # （Eval.lean の quePopE を直したら消してよい。書き換えなくても読めるファイルには効かない）
-    def closed_pops?(used) = used.include?(:Queue) && mentioned.include?(:close) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[pop shift deq send public_send __send__].include?(n.name) && n.receiver && n.arguments }
 
     # `m.sleep(0.1)`
     def sleeps? = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :sleep && n.receiver && n.receiver.slice != "Kernel" }
