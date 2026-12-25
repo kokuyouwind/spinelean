@@ -338,10 +338,11 @@ module SpinelAst
   READ_LOCK = Mutex.new
   private_constant :READ_LOCK
 
-  def program(source, path = "(source)")
+  # reread が偽なら、そのまま読めたものを、対象外で止まりにくい文面に書き換えて読み直すことをしない（文字列化した AST の照合。harness/fuzz.rb）
+  def program(source, path = "(source)", reread: true)
     READ_LOCK.synchronize do
       @problems = nil
-      read_first(source, path)[1]
+      read_first(source, path, reread:)[1]
     end
   end
 
@@ -350,11 +351,11 @@ module SpinelAst
   # 同じに動く Ruby に書き換えて読み直す。
   # クラスの `def ==` は、書き換え（OperatorPass。組み込みのメソッドが中で呼ぶ `==` も写す）で読めないときだけ、メソッドの呼び出しとして
   # 読む（docs/decisions/2026-12-24-value-object-keys.md）
-  def read_first(source, path)
+  def read_first(source, path, reread: true)
     @growth_source = source
     @growth_root = source.b.include?("while") ? Prism.parse(source).value : nil
     @growth_locals = nil
-    text, out = read_first_program(source, path)
+    text, out = read_first_program(source, path, reread:)
     return [text, out] unless @growth_root && Growth.possible?(@growth_root) && !GrowthMarks.grows?(out)
 
     @top_lines << @top_lines.last if @top_lines&.any?
@@ -369,7 +370,7 @@ module SpinelAst
     @exact = same ? growth.exact : {}
   end
 
-  def read_first_program(source, path)
+  def read_first_program(source, path, reread:)
     # 書き換えた文面は UTF-8 として読むので、ASCII でない文字を UTF-8 以外の約束（`# encoding: euc-jp` など）で書いたファイルは先に断る
     if source.b.match?(/coding[:=]/n) && !source.b.ascii_only?
       parsed = Prism.parse(source)
@@ -383,21 +384,22 @@ module SpinelAst
     rewritten = plain = classed = nil
     first = nil
     # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
-    ways = %i[fill none all plain unchecked structs]
+    ways = %i[fill none all symbols plain unchecked structs]
     ways << :core_time if source.b.match?(/\bTime\b/n)
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all plain unchecked structs core_time].include?(how)
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
+        rewrite = %i[all symbols plain unchecked structs core_time].include?(how)
+        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
                  structs: -> { classed ||= SourceRewrite.structs(source) },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
-        next if how != :none && text == source || %i[plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        next if how != :none && text == source || %i[symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
         next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
+        next if how == :symbols && !own_eq && rewritten.include?("def ==")
 
         @read_own_eq = own_eq
         @rewritten = how != :none
@@ -408,8 +410,8 @@ module SpinelAst
         reserved = !rewrite && reserved_member?(out)
         # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）。
         # 端が数でない Range も同じ（docs/decisions/2026-12-25-range-values.md）
-        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source))
-        return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if !rewrite && (@proc_passed || reserved || time)
+        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source))
+        return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if reread && !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
       rescue Unsupported => e
@@ -424,7 +426,10 @@ module SpinelAst
 
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
-  def reserved_member?(prog, names = RESERVED_MEMBERS) = prog.any? { |c| c[:t] == "class" && c[:members].any? { names.include?(_1[:name]) } }
+  # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
+  def reserved_member?(prog, names = RESERVED_MEMBERS)
+    prog.any? { |c| c[:t] == "class" && (c[:members].any? { names.include?(_1[:name]) } || (c[:smethods] || []).any? { (names - %w[hash eql? inspect]).include?(_1[:name]) }) }
+  end
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
   def top_lines(source, path = "(source)")
@@ -502,6 +507,11 @@ module SpinelAst
     e.merge(first: set_input(e[:first], values), second: set_input(e[:second], values))
   end
 
+  STRICT = /\bto_proc\b/n
+  STRICT_PASSES = SourceRewrite::PASSES.map { _1 == SourceRewrite::SendPass ? SourceRewrite::SendStrictPass : _1 }.freeze
+
+  def strict_text(source) = (SourceRewrite.apply(source, STRICT_PASSES) if source.b.match?(STRICT))
+
   # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
   # （docs/decisions/2026-12-24-proc-parameters.md）
   # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
@@ -510,6 +520,9 @@ module SpinelAst
   # 組み込みのクラスのままで読む
   def handed_program(source, path, send_only: false)
     sets = [SourceRewrite::PASSES, SourceRewrite::PASSES - BLOCK_PASSES]
+    sets.insert(1, STRICT_PASSES) if source.b.match?(STRICT)
+    # proc の return・break だけを書き換えて読めれば、ほかは元のまま読む
+    sets.unshift([SourceRewrite::ProcJumpPass]) if SourceRewrite::ProcJumpPass.better?(source)
     sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
     sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
     texts = sets.lazy.map { SourceRewrite.apply(source, _1) }
@@ -684,6 +697,7 @@ module SpinelAst
   end
 
   def read_program(source, path)
+    @file = path
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
@@ -691,7 +705,8 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @named = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = nil
+    @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
@@ -2806,6 +2821,9 @@ module SpinelAst
     "#{prefix}#{@exc_id}"
   end
 
+  # rescue の節のクラス。ProcJumpPass が書き換えたファイルでは、戻る先のある proc の `return`・`break` だけが伝わるので、そのまま通す
+  def jump_classes(classes) = @live_jumps ? [*(classes.empty? ? ["StandardError"] : classes), "%pass_jump"] : classes
+
   # rescue のついた begin の前の `$!` を入れておく変数（@exc_full のときだけ）
   def exc_saved_name = @exc_full ? exc_tmp("%es") : nil
 
@@ -2895,7 +2913,7 @@ module SpinelAst
     return b unless @exc_full
 
     y = exc_tmp("%ey")
-    { t: "rescue", body: b, arms: [{ classes: EXC_ANY, var: { t: "var", name: y } }],
+    { t: "rescue", body: b, arms: [{ classes: jump_classes(EXC_ANY), var: { t: "var", name: y } }],
       handlers: [exc_seq(err_set(exc_op("catch", { t: "var", name: y }, err_gvar)), { t: "raise_v", value: err_gvar })] }
   end
 
@@ -2939,7 +2957,7 @@ module SpinelAst
         { t: "ivar", name: rc.reference.name.to_s }
       else raise Unsupported, "rescue reference #{rc.reference.class} (#{loc(rc)})"
       end
-    { classes:, var: }
+    { classes: jump_classes(classes), var: }
   end
 
   # `raise`: `raise "m"`・`raise e`（式の値）、`raise C`・`raise C, m`・`raise C.new`・`raise C.new(m)`（組み込みの例外クラス）
@@ -3224,7 +3242,7 @@ module SpinelAst
     when Prism::RescueModifierNode
       saved = exc_saved_name
       b = expr(node.expression)
-      arm, h = exc_handler({ classes: [], var: nil }, node.rescue_expression, saved) { expr(node.rescue_expression) }
+      arm, h = exc_handler({ classes: jump_classes([]), var: nil }, node.rescue_expression, saved) { expr(node.rescue_expression) }
       exc_save(saved, { t: "rescue", body: b, arms: [arm], handlers: [h] })
     when Prism::StatementsNode then stmts(node.body)
     when Prism::IfNode then if_node(node)
@@ -3253,6 +3271,7 @@ module SpinelAst
     when Prism::BreakNode then jump_node(node, "break")
     when Prism::ReturnNode then return_node(node)
     when Prism::StringNode then string_literal(node)
+    when Prism::SourceFileNode then { t: "str", v: program_file(node) }
     when Prism::InterpolatedStringNode
       # 並べたリテラル `"a" "b"` は、1つのリテラル
       return { t: "str", v: node.parts.map { string_value(_1) }.join } if node.parts.all?(Prism::StringNode)
@@ -4118,7 +4137,7 @@ module SpinelAst
                         r.receiver && !r.safe_navigation?
 
     blk = r.arguments.nil? && r.block.is_a?(Prism::BlockNode)
-    return blk if SLICE_WHEN.include?(r.name.to_s)
+    return blk if SLICE_WHEN.include?(r.name.to_s) && !@class_methods.include?(r.name.to_s)
     return false unless SLICE_PAT.include?(r.name.to_s)
 
     pat = r.block.nil? && r.arguments && r.arguments.arguments.size == 1 &&
@@ -4262,7 +4281,7 @@ module SpinelAst
         # `f(&proc { ... })` は、意味論の AST では `f { ... }` と区別できない（break / return の行き先が違う）ので読まない。
         raise Unsupported, "& with a proc literal (#{loc(node)})" if e[:t] == "proc" && !e[:lambda]
         # 書き換えれば、意味論が挙動を定める呼び出しにできるか
-        @proc_passed = true if x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
+        @proc_passed = true if recv && SourceRewrite::HelperPass::MERGES.include?(name.to_sym) || x.is_a?(Prism::LocalVariableReadNode) && (recv ? !@class_methods.include?(name) : !@blk_methods.include?(name))
         e
       else
         proc_lit(node.block, false, block_lit: true)
@@ -4482,7 +4501,23 @@ module SpinelAst
     { t: "assign", name: node.receiver.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
   end
 
+  # 起動したファイルの名前（`ruby FILE` の FILE）。定理は、読んだときと同じ名前で起動したときの話になる
+  # （docs/decisions/2026-12-25-method-places.md）
+  def program_file(node)
+    raise Unsupported, "__FILE__ of a program without a file name (#{loc(node)})" unless @file.end_with?(".rb")
+
+    @file
+  end
+
+  # `__FILE__ == $0`。読むのは起動するファイルだけなので、いつも真
+  def started_file?(node)
+    sides = [node.receiver, *node.arguments&.arguments]
+    node.name == :== && node.block.nil? && sides.size == 2 && sides.partition { _1.is_a?(Prism::SourceFileNode) }.then { |f, g| f.size == 1 && g.size == 1 && g[0].is_a?(Prism::GlobalVariableReadNode) && %i[$0 $PROGRAM_NAME].include?(g[0].name) }
+  end
+
   def call(node)
+    return { t: "true" } if started_file?(node)
+    return { t: "str", v: program_file(node) } if @rewritten && node.receiver.nil? && node.name == :__sr_file
     return { t: "const", name: { __sr_env: "ENV", __sr_stdin: "STDIN", __sr_zone: "$%zone", __sr_random: "$%random", __sr_clock: "$%clock" }[node.name] } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env __sr_zone __sr_random __sr_clock].include?(node.name)
 
     return error_body(node) if error_body?(node)

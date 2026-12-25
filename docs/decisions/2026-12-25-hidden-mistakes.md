@@ -21,7 +21,7 @@ CRuby と意味論（CRuby モード）を比べて探し、直す。`Eval.lean`
 | hidden | 組み込みのクラスのメソッドから、組み込みと同じ名前の関数を呼ぶ関数を呼ぶ | self の取り違え |
 | again | def の前に、同じ名前の別の def を足す | 前の定義を使う誤り |
 
-直す前の main では、own・trace・value の約1万5千本で約55本の違いが出た。見つけた形のうち小さいもの67本は `harness/rewrite_found.rb` に置き、毎回比べる。
+直す前の main では、own・trace・value の約1万5千本で約55本の違いが出た。見つけた形のうち小さいもの68本は `harness/rewrite_found.rb` に置き、毎回比べる。
 検査に足した時間は約10秒。
 
 ## 見つけた誤り
@@ -46,6 +46,7 @@ CRuby と意味論（CRuby モード）を比べて探し、直す。`Eval.lean`
 | 中で Hash を変える `h.sum(0) { … }` | はじめの中身を全部足す | 変えた後の中身を足す |
 | Numeric の子クラスの `[a, b].min` | `<=>` の受け手と引数が逆 | 配列のリテラルのまま残す |
 | 同じ名前の def が2つあるモジュールの `extend` | 前の def が動く | 後の def が動く |
+| Hash の子クラスで2回定義した `[]=` を、その子クラスで `alias_method` した形 | 前の def が動く | 後の def が動く |
 | クラスの定義より前に、その名前を読む形（変換のメソッドを持つクラス、Array や BasicObject の子クラス） | 先に作った空のクラスが見える | 読まないか、対象外 |
 | `Integer#<=>` を定義し直したファイルの `each_cons(n).size` | 組み込みの比べ方の値 | 読まない（組み込みが中で呼ぶ名前の表を測り直した） |
 | クラスの中の def が、代入より前に読むトップレベルの定数 | `uninitialized constant X` | `uninitialized constant Holder::X` |

@@ -46,6 +46,7 @@ check-diff: array-block-check
 check-diff: array-comb-check
 check-diff: array-more-check
 check-diff: array-rest-check
+check-diff: block-passing-check
 check-diff: block-value-check
 check-diff: body-check
 check-diff: builtin-keyword-check
@@ -128,6 +129,7 @@ check-static: unicode-ctype-tables
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: boundary-int-check
 check-multi: builtin-block-check
@@ -158,6 +160,7 @@ check-multi: namespace-check
 check-multi: own-name-check
 check-multi: own-new-check
 check-multi: own-operator-check
+check-multi: own-protocol-check
 check-multi: pack-check
 check-multi: plain-form-check
 check-multi: proc-check
@@ -434,6 +437,11 @@ string-form-check: $(LEAN_DEP)
 .PHONY: string-identity-check
 string-identity-check: $(LEAN_DEP)
 	$(CRUBY) harness/string_identity_check.rb --seed 1 --count 160
+
+# proc の return・break と rescue、`&` で渡す値、実行時に決まる名前の to_proc のランダムな差分テスト（docs/decisions/2026-12-25-block-passing.md）
+.PHONY: block-passing-check
+block-passing-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_passing_check.rb --seed 1 --count 200
 
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check
@@ -773,10 +781,21 @@ own-name-check: $(LEAN_DEP)
 convert-check: $(LEAN_DEP)
 	$(CRUBY) harness/convert_check.rb --part 1/32
 
+# クラスが自分で決める約束ごと（クラス自身の to_hash・`freeze:` を受け取る clone・受け流す method_missing）の読み替えの、
+# CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-25-own-protocols.md）
+.PHONY: own-protocol-check
+own-protocol-check: $(LEAN_DEP)
+	$(CRUBY) harness/own_protocol_check.rb
+
 # `dup`・`clone`・`initialize_copy` の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-object-copies.md）
 .PHONY: copy-check
 copy-check: $(LEAN_DEP)
 	$(CRUBY) harness/copy_check.rb
+
+# 受け手のない呼び出しとトップレベルの `@x` の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-25-bare-calls.md）
+.PHONY: bare-call-check
+bare-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/bare_call_check.rb
 
 # 例外の `e.receiver`・`e.args`・`e.key` と、受け手が持たないメソッドの呼び出しの読み替えの、CRuby と意味論のランダムな差分テスト
 # （docs/decisions/2026-12-25-error-fields.md）

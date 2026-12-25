@@ -299,4 +299,346 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   p((Holder.new.later rescue $!.message), (Holder.later rescue $!.message))
   LATE = 1
   p Holder.new.later, Holder.later
+  #---
+  class Base < Hash
+    def []=(*args)
+      puts "old1"
+    end
+    def []=(key, value)
+      super(key, "base:#{value}")
+    end
+  end
+  class W < Base
+    alias_method :writer, :[]=
+    def []=(key, value)
+      writer(key.to_s, value)
+    end
+  end
+  w = W.new
+  w[:a] = 1
+  p w
+  #---
+  class K
+    def chunk = yield 1
+  end
+  def f
+    [1].chunk { |x| yield x }.to_a
+  end
+  p f { |x| x }
+  #---
+  class W
+    def  to_proc = proc { |x| x + 1 }
+  end
+  k = W.new
+  begin
+    p [1].map(&k)
+  rescue TypeError => e
+    p e.message
+  end
+  #---
+  class C; def self.to_int = 2; end
+  p Integer(C)
+  #---
+  puts "require_relative"
+  class A
+    def go = area
+  end
+  class B < A
+    def area = 9
+  end
+  begin
+    p B.new.go
+  rescue NameError
+    p :none
+  end
+  #---
+  class M
+    def merge(o = nil, **kw) = [o, kw]
+  end
+  def g(x) = x.merge(a: 1) {}
+  p g(M.new)
+  p g({b: 2})
+  #---
+  @x = 1
+  def foo = @x
+  class C
+    def g = foo
+    p new.g
+    def foo = 2
+  end
+  p foo
+  #---
+  def f(a = 1) = a
+  m = method(:f)
+  a = m.to_proc
+  b = m.to_proc
+  p a == b
+  p a == m, m == a, a == a, m == method(:f), a.eql?(b)
+  #---
+  class W
+    def initialize(o) = @o = o
+    def method_missing(m, x = 99, *a) = @o.send(m, *a)
+    def respond_to_missing?(*) = true
+  end
+  w = W.new(1)
+  begin; p w + 2; rescue ArgumentError => e; p e.message; end
+  #---
+  class W
+    def initialize(o) = @o = o
+    def method_missing(m, *a, &b) = @o.send(m, *a, &b)
+    def respond_to_missing?(*) = true
+  end
+  xs = [nil, nil]
+  xs.each { |a, b| p b; xs[1] = W.new([3, 4]) }
+  #---
+  class K
+    def raise(klass, message) = :own
+    def make = proc { break 1 }
+  end
+  begin
+    p K.new.make.call
+  rescue LocalJumpError
+    p :caught
+  end
+  #---
+  begin
+    :zork.to_proc.call(1, puts(:argument))
+  rescue NoMethodError => e
+    puts e.class
+  end
+  #---
+  $s = nil
+  def keep(&b)
+    $s ||= b
+    begin; $s.call; p :no; rescue LocalJumpError; p :lje; end
+    1
+  end
+  i = 0
+  while i < 2
+    p(keep { break 5 })
+    i += 1
+  end
+  #---
+  class C
+    def self.to_int = nil
+    def self.to_i = 3
+  end
+  p Integer(C)
+  p Integer(C, exception: false)
+  #---
+  class V
+    def +(n)
+      block_given? ? yield + n : n
+    end
+  end
+  class W
+    def initialize; @o = V.new; end
+    def method_missing(m, *a)
+      @o.send(m, *a) { 9 }
+    end
+  end
+  p W.new + 2
+  #---
+  class K
+    def keep(&b) = @b = b
+    alias tap keep
+    def go = @b.call
+  end
+  def pr(&b) = b
+  k = K.new
+  x = pr { break 1 }
+  begin
+    x.call
+  rescue LocalJumpError
+    puts "one"
+  end
+  k.tap { break 5 }
+  begin
+    k.go
+  rescue LocalJumpError
+    puts "two"
+  end
+  #---
+  class K
+    def keep = @b = proc { yield }
+    def go = @b.call
+  end
+  def pr(&b) = b
+  k = K.new
+  x = pr { break 1 }
+  begin
+    x.call
+  rescue LocalJumpError
+    puts "one"
+  end
+  k.keep { break 5 }
+  begin
+    k.go
+  rescue LocalJumpError
+    puts "two"
+  end
+  #---
+  class V
+    def +(n)
+      block_given? ? yield + n : n
+    end
+    def [](n)
+      block_given? ? yield + n : n
+    end
+  end
+  class W
+    def initialize
+      @o = V.new
+    end
+    def method_missing(m, *a, &b)
+      @o.send(m, *a, &b)
+    end
+  end
+  p W.new.+(2) { 9 }
+  p W.new.[](2) { 9 }
+  p W.new + 2
+  #---
+  def f(a, p: proc { return a })
+    p.call
+    5
+  end
+  begin
+    p f(3)
+  rescue LocalJumpError
+    p :caught
+  end
+  #---
+  def f(x) = x
+  p method(:f).source_location[1]
+  #---
+  class K
+    def with_index
+      [7].each
+    end
+  end
+  def g(f) = K.new.with_index.map(&f)
+  f = ->(k, v) { [k, v] }
+  begin
+    p g(f)
+  rescue ArgumentError => e
+    puts e.message
+  end
+  #---
+  def g(x) = x
+
+  def f(x) = x
+  p method(:f).to_proc.source_location
+  #---
+  def f(a = 1)
+    a
+  end
+  v = method(:f).to_proc
+  p v.to_proc == v
+  p method(:f).to_proc == v
+  p v.to_proc.call(3)
+  #---
+  class W
+    def self.to_s
+      puts 99
+      "W"
+    end
+    def method_missing(*) = [1]
+  end
+  p [W.new].flatten
+  #---
+  class W
+    def initialize
+      @o = "abcd"
+    end
+    def method_missing(m, *a)
+      @o.send(m, *a)
+    end
+  end
+  p W.new[*[1, 2]]
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  def add(xs)
+    xs.push(W.new)
+    nil
+  end
+  xs = [[1, 2]]
+  xs.find(add(xs)) { |a, b| p b; b != 2 }
+  #---
+  def f(a, (b, c), d) = b
+  p method(:f).source_location, method(:f)
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [[1, 2]]
+  ys = xs
+  ys << W.new
+  xs.each { |a, b| p b }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  def add(xs)
+    xs << W.new
+  end
+  xs = [[1, 2]]
+  add(xs)
+  xs.each { |a, b| p b }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  class K
+    def initialize(xs)
+      @xs = xs
+    end
+    def go
+      @xs << W.new
+    end
+  end
+  xs = []
+  K.new(xs).go
+  p xs.flatten
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [[]]
+  xs[0] << W.new
+  xs.each { |x| x.each { |a, b| p b } }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [[]]
+  xs.each { |x| x << W.new }
+  p xs.flatten
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  def go
+    xs = []
+    yield xs
+    p xs.flatten
+  end
+  go { |x| x << W.new }
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [1]
+  ys = xs
+  ys.map! { W.new }
+  p xs.flatten
+  #---
+  class W
+    def method_missing(*) = [3, 4]
+  end
+  xs = [1]
+  ys = xs
+  ys[0], b = W.new, 2
+  p xs.flatten
 RUBY

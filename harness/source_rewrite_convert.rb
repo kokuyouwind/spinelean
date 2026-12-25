@@ -142,7 +142,7 @@ module SourceRewrite
 
     def plain_owner?(d)
       c = home(d)
-      c && !later?(d, c) && !(d.is_a?(Prism::DefNode) && (d.receiver || needs_arguments?(d.parameters))) && @parent[@parent[d]].equal?(c) && !CORE_NAMES.include?(c.name) && !c.slice.match?(/\b(?:private|protected)\b/) &&
+      c && !later?(d, c) && !(d.is_a?(Prism::DefNode) && (d.receiver && !d.receiver.is_a?(Prism::SelfNode) || needs_arguments?(d.parameters))) && @parent[@parent[d]].equal?(c) && !CORE_NAMES.include?(c.name) && !c.slice.match?(/\b(?:private|protected)\b/) &&
         (c.is_a?(Prism::ModuleNode) || c.superclass.nil? || (c.superclass.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.superclass.name))) &&
         (converter(d) == :to_int || !equality?(c))
     end
@@ -367,10 +367,10 @@ module SourceRewrite
       # to_int の例外は捨てて、次の変換に進む
       when :Integer
         int = @names.include?(:to_int) ? "if b.nil? && (#{own([:to_int])}); v = begin; x.#{PREFIX}to_int; rescue Exception; nil; end; return v if v.is_a?(Integer); end; " : ""
-        to_i = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_i }.map { home(_1) }
-        raise GiveUp if to_i.any? { |c| c.nil? || CORE_NAMES.include?(c.name) } || code.match?(/(?:\balias|\balias_method|\bdefine_method)\b[ (]*:?to_i\b/n)
+        to_i = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_i }
+        raise GiveUp if to_i.any? { |d| home(d).nil? || CORE_NAMES.include?(home(d).name) || enclosing(d, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::SingletonClassNode) } || code.match?(/(?:\balias|\balias_method|\bdefine_method)\b[ (]*:?to_i\b/n)
 
-        own_i = to_i.map { "x.is_a?(#{_1.name})" }.uniq.join(" || ")
+        own_i = owned(to_i, "x").join(" || ")
         "def #{CV}_Integer(x, b = nil, quiet = false); return quiet ? Integer(x, exception: false) : b.nil? ? Integer(x) : Integer(x, b) unless #{CV}_user(x); #{int}#{str.call("quiet ? Integer(v, exception: false) : b.nil? ? Integer(v) : Integer(v, b)")}" \
           "raise ArgumentError, \"base specified for non string value\" unless b.nil?; " \
           "#{"if #{own_i}; v = quiet ? (begin; x.to_i; rescue Exception; nil; end) : x.to_i; return v if v.is_a?(Integer); return nil if quiet; raise TypeError, \"can't convert \#{x.class} to Integer (\#{x.class}#to_i gives \#{v.class})\"; end; " unless own_i.empty?}" \
@@ -401,6 +401,8 @@ module SourceRewrite
     # `x.to_int`
     def explicit(n, as)
       raise GiveUp if n.safe_navigation? || n.block || !as.empty?
+      # self がクラスかオブジェクトかで、呼べるかが変わる
+      raise GiveUp if (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && @defs.any? { of_class?(_1) }
       return spell(n) { "#{"self." if n.receiver}#{PREFIX}#{n.name}" } if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
 
       @used[[:call, n.name]] = true
@@ -650,11 +652,21 @@ module SourceRewrite
 
     # x が、このファイルの変換のメソッドを持つか
     def own(names = @names, x = "x")
-      classes = @defs.select { |d| names.include?(converter(d)) }.map { home(_1).name }.uniq
-      return "false" if classes.empty?
-
-      classes.map { |c| "#{x}.is_a?(#{c})" }.join(" || ")
+      tests = owned(@defs.select { |d| names.include?(converter(d)) }, x)
+      tests.empty? ? "false" : tests.join(" || ")
     end
+
+    # x が、defs のどれかを自分のメソッドとして持つかを調べる式の並び
+    def owned(defs, x)
+      of_class, of_object = defs.partition { of_class?(_1) }
+      (of_object.map { "#{x}.is_a?(#{home(_1).name})" } + of_class.flat_map { heirs(home(_1).name) }.map { same_class(x, _1) }).uniq
+    end
+
+    # `def self.to_hash` か
+    def of_class?(d) = d.is_a?(Prism::DefNode) && !d.receiver.nil?
+
+    # name のクラスと、それを継承したクラス。クラスの関数は、継承したクラスにもある
+    def heirs(name) = [name, *@nodes.select { |c| c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == name && c.name != name }.flat_map { heirs(_1.name) }].uniq
 
     def early?
       last = user_classes.map { |c| c.location.start_offset }.max
@@ -682,7 +694,7 @@ module SourceRewrite
     end
 
     def helpers
-      out = [*(early? ? nil : front), "def #{CV}_own(x) = #{own}", "def #{CV}_user(x) = #{user_classes.map { |c| "x.is_a?(#{c.name})" }.join(" || ")}"]
+      out = [*(early? ? nil : front), "def #{CV}_own(x) = #{own}", "def #{CV}_user(x) = #{[*user_classes.map { |c| "x.is_a?(#{c.name})" }, *("#{CV}_own(x)" if @defs.any? { |d| d.is_a?(Prism::DefNode) && d.receiver })].join(" || ")}"]
       out << "def #{CV}_none(x) = #{CV}_own(x) ? #{out_of("a value with a conversion method")} : x"
       out << "def #{CV}_none_in(x); #{CV}_none(x); if x.is_a?(Array); x.each { |e| #{CV}_none_in(e) }; elsif x.is_a?(Hash); x.each { |k, e| #{CV}_none(k); #{CV}_none_in(e) }; end; x; end"
       if @used[:join]
@@ -768,6 +780,8 @@ module SourceRewrite
         # 端がこのファイルのクラスの Range は、端を左から変換して、組み込みの Range にする。長さは変換より前に読まれる
         body = "x.is_a?(#{RangeValuePass::NAME}) ? #{ends} : (#{body})" if own_range? && c == "i" && ConvertTable::LOOSE.include?(name) && (name == :values_at || argc == (%i[[]= fill].include?(name) ? 2 : 1))
         body = "x.nil? ? raise(TypeError, \"no implicit conversion #{c == "i" ? "from nil to integer" : "of nil into String"}\") : (#{body})" if form.match?(/[<>]/) && %w[i s].include?(c) && !%i[match match? fill].include?(name)
+        # 変換の中で受け手が凍結したとき、`update` はブロックを呼んだ後に例外にし、`replace` は例外にしない
+        body = "(v = (#{body}); r.frozen? ? #{out_of("a conversion that freezes the Hash")} : v)" if %i[update merge! replace].include?(name) && c == "h"
         # `a[-9] = v` の範囲の誤りは、凍結より先
         body = "r.frozen?#{" && !x.is_a?(Integer)" if name == :[]= && argc == 2} ? raise(FrozenError, \"can't modify frozen \#{r.class}: \#{r.inspect}\") : (#{body})" if form.include?("!") && c != "-"
         "return #{body} if #{instance("r", k)}"

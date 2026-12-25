@@ -25,6 +25,25 @@ module SourceRewrite
     private
 
     def plan
+      plain_calls
+      calls = @edits.dup
+      main_values
+    rescue GiveUp
+      @edits.replace(calls)
+    end
+
+    # `self.f(…)` は `f(…)` と同じ。self が何でも同じなので、下の書き換えができないときも置き換える
+    def plain_calls
+      @nodes.grep(Prism::SelfNode).each do |n|
+        c = @parent[n]
+        next unless enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? && plain_call?(c, n) && !c.attribute_write? && !c.safe_navigation? && c.name.match?(/\A[a-z_]\w*[?!]?\z/)
+
+        bare = c.arguments.nil? && c.block.nil? && c.opening_loc.nil?
+        @edits[c] = -> { render(c.message_loc.start_offset, c.location.end_offset, c.compact_child_nodes - [n]) + (bare ? "()" : "").b }
+      end
+    end
+
+    def main_values
       selfs = @nodes.select { |n| n.is_a?(Prism::SelfNode) && !@parent[n].is_a?(Prism::DefNode) && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? }
       selfs = selfs.reject { |n| plain_call?(@parent[n], n) || record_body?(n) }
       return if selfs.empty? || shown? || code.match?(/\bdup\b|\bclone\b|\binstance_of\?/n) || helpers_redefined?
@@ -44,8 +63,6 @@ module SourceRewrite
       stmts = @root.statements.body
       before(stmts.find { |s| !quiet?(s) } || stmts[-1], "#{VALUE} = #{OBJECT}.new; ")
       before(stmts[0], "class #{OBJECT}; def to_s = \"main\"; def inspect = \"main\"; end; ")
-    rescue GiveUp
-      @edits.clear
     end
 
     # `Struct.new(…) do … end` の中の self は、作ったクラスか、その値
@@ -76,7 +93,7 @@ module SourceRewrite
       @edits[stmt] = -> { words.b + instance_exec(&old) }
     end
 
-    # トップレベルの def の呼び出し（harness/ast.rb がそのまま読む）
+    # トップレベルの def の呼び出し
     def plain_call?(up, n) = up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !SAME.include?(up.name) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == up.name && top?(d) }
 
     # トップレベルの def d の self が、いつも main か。クラスの中からは呼ばない

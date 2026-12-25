@@ -100,9 +100,13 @@ def spinel_identity(spinel)
   end
 end
 
+# 実行ファイルに埋め込まれるファイル名を表示できるプログラム。同じ文面でも、ファイル名が違えば別のもの
+SPINEL_SHOWS_PATH = /__FILE__|__dir__|source_location|method\b/n
+
 def spinel_cache_key(src, spinel)
   require "digest"
-  Digest::SHA256.hexdigest("#{spinel_identity(spinel)}\0#{File.binread(src)}")
+  text = File.binread(src)
+  Digest::SHA256.hexdigest("#{spinel_identity(spinel)}\0#{text}#{"\0#{src}" if text.match?(SPINEL_SHOWS_PATH)}")
 end
 
 # timeout を渡すと、コンパイルにも同じ時間切れをつける（コンパイルの時間切れは exc = "Timeout"）
