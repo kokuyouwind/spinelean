@@ -39,6 +39,12 @@ class RuntimeSendProgram
       def each_v = yield(@v)
       def held(x = 0, &b) = b ? b.call(x) : :none
       def size = -1
+      def level=(x)
+        @log << x
+        @v = x
+        :set
+      end
+      def ==(other) = other == @v
       def run(m, *a) = send(m, *a)
       def pub(m, *a) = public_send(m, *a)
       private
@@ -56,13 +62,13 @@ class RuntimeSendProgram
   RUBY
   # 名前 => 渡す引数。受け手が持たない名前も混ぜる
   CALLS = {
-    "A" => { "add" => ["note(1)", "note(1), note(2)", ""], "v" => [""], "v=" => ["note(7)"], "on_a" => ["1", ""], "on_b" => ["", "1", "note(1), 2"], "size" => [""], "secret" => ["", "1"], "twice" => ["3"],
+    "A" => { "add" => ["note(1)", "note(1), note(2)", ""], "v" => [""], "v=" => ["note(7)"], "level=" => ["note(8)"], "==" => ["3", "note(4)"], "on_a" => ["1", ""], "on_b" => ["", "1", "note(1), 2"], "size" => [""], "secret" => ["", "1"], "twice" => ["3"],
              "each_v" => [""], "held" => ["", "4"], "upcase" => [""], "puts" => ["1", "\"z\", 2"], "is_a?" => ["A"], "nil?" => [""], "class" => [""] },
     "[]" => { "size" => ["", "1"], "map" => [""], "first" => ["", "2"], "push" => ["note(9)"], "sort" => [""], "include?" => ["2"], "select" => [""], "at" => ["0"], "sum" => [""], "upcase" => [""], "fetch" => ["0", "9"],
               "twice" => ["1"], "join" => ["\"-\""], "reverse" => [""], "nil?" => [""] },
     "{}" => { "size" => [""], "fetch" => [":a", ":z"], "key?" => [":a"], "map" => [""], "keys" => [""], "select" => [""], "to_a" => [""] },
     "s" => { "size" => [""], "upcase" => ["", "1"], "include?" => ["\"b\""], "center" => ["6", "6, \"*\""], "sub" => ["\"a\", \"q\""], "map" => [""], "nil?" => [""], "to_sym" => [""] },
-    "1" => { "abs" => [""], "succ" => [""], "pow" => ["2"], "times" => [""], "twice" => ["4"], "upcase" => [""], "clamp" => ["2, 5"], "zero?" => [""] },
+    "1" => { "+" => ["2", "note(1)", "1, 2"], "==" => ["5"], "<" => ["note(3)"], "abs" => [""], "succ" => [""], "pow" => ["2"], "times" => [""], "twice" => ["4"], "upcase" => [""], "clamp" => ["2, 5"], "zero?" => [""] },
   }.freeze
   OBJECTS = { "A" => ["A.new(3)", "B.new(4)"], "[]" => ["[3, 1, 2]", "[]"], "{}" => ["{ a: 1, b: 2 }", "{}"], "s" => ["\"abc\"", "\"\""], "1" => ["5", "-2", "0"] }.freeze
   BLOCKS = [" { |x| p x }", " { |x| x }", " { |x| break 8 if x == 1; x.to_s }", " { |x| [x, o] }"].freeze

@@ -201,7 +201,7 @@ module SourceRewrite
         pass = n.block.is_a?(Prism::BlockArgumentNode) ? [text(n.block)] : []
         blk = n.block.is_a?(Prism::BlockNode) ? " #{text(n.block)}" : ""
         plain = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } && n.block.nil?
-        arms = names.filter_map { |f| (e = arm(f, r, args, pass, blk, plain, main, fixed == "self", n.name == :public_send)) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }
+        arms = names.filter_map { |f| (e = arm(f, r, args, pass, blk, plain, main, fixed == "self", n.name == :public_send) || (all && as.size == 1 && n.block.nil? && !main && splat_operator(f, r, all))) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }
         head = "#{"#{r} = (#{text(recv)}); " unless fixed}#{first}; #{s} = #{m}.is_a?(Symbol) ? #{m}.to_s : #{m}.is_a?(String) ? #{m} : nil"
         # 名前がどれも枝になったなら、残るのは nil と false だけ
         known = closed_names(as[0])
@@ -235,6 +235,8 @@ module SourceRewrite
     def arm(f, r, args, pass, blk, plain, main, own_self, public)
       return nil if @hidden.include?(f) && (public || !own_self)
 
+      # Kernel の関数は、キーワードを Hash 1つで受け取る
+      args = args.map { |a| a.match?(/\A\w+: /) ? "{ #{a} }" : a } if %w[String Array Hash].include?(f) && !@tops.key?(f)
       call = "(#{[*args, *pass].join(", ")})#{blk}"
       if @tops.key?(f) || KERNEL.include?(f)
         return nil if public || @members.include?(f) || @attrs.include?(f) || (@tops.key?(f) && (@tops[f].size > 1 || (!main && uses_self?(@tops[f][0]))))
@@ -249,11 +251,25 @@ module SourceRewrite
       case f
       when "[]" then plain ? "#{r}[#{args.join(", ")}]" : nil
       when "[]=" then plain && args.size == 2 && !@members.include?(f) ? "(#{r}[#{args[0]}] = #{args[1]})" : nil
-      when *OPERATORS then plain && args.size == 1 && !@members.include?(f) ? "(#{r} #{f} (#{args[0]}))" : nil
-      when SETTER then plain && args.size == 1 && @attrs.include?(f) && !@members.include?(f) ? "(#{r}.#{f.delete_suffix("=")} = #{args[0]})" : nil
+      when *OPERATORS then plain && args.size == 1 && !unread_operator?(f) ? "(#{r} #{f} (#{args[0]}))" : nil
+      when SETTER
+        # 自分で定義した `x=` を send で呼ぶと、代入の式と違って、メソッドの値が返る
+        if @members.include?(f) then plain && args.size == 1 ? "#{r}.__send__(#{f.to_sym.inspect}, #{args[0]})" : nil
+        elsif plain && args.size == 1 && @attrs.include?(f) then "(#{r}.#{f.delete_suffix("=")} = #{args[0]})"
+        end
       when "select" then @members.include?(f) ? nil : "(#{%w[Array Hash Range].map { |c| "#{r}.is_a?(#{c})" }.join(" || ")} ? #{r}.#{f}#{call} : #{PREFIX}out_of_model(\"a send of select to a value that is not an Array, Hash or Range\"))"
       when NAME then f == "itself" && args.empty? && !@members.include?(f) ? r : "#{r}.#{f}#{call}"
       end
+    end
+
+    # ファイルのクラスが定義していると、演算子の式が、そのメソッドを呼ぶのと同じにならないもの
+    def unread_operator?(f) = @members.include?(f) && %w[!= === =~].include?(f)
+
+    # `o.send(*xs)` の、名前が演算子の枝。組み込みの演算子の引数は1つ
+    def splat_operator(f, r, all)
+      return if unread_operator?(f) || !OPERATORS.include?(f)
+
+      "(#{all}.size == 2 ? #{r} #{f} (#{all}[1]) : raise(ArgumentError, \"wrong number of arguments (given \#{#{all}.size - 1}, expected 1)\"))"
     end
 
     def uses_self?(d) = descendants(d).any? { |x| x.is_a?(Prism::SelfNode) || x.is_a?(Prism::InstanceVariableReadNode) || x.is_a?(Prism::InstanceVariableWriteNode) }
