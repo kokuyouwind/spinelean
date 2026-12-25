@@ -353,8 +353,10 @@ module SourceRewrite
       # 組み込みのクラスの継承を読む段（CorePass）は、文面に `.class` があると諦める
       return "" if @own.include?(:method_missing) || code.match?(/\bclass\s+\w+\s*<\s*(?:Array|Hash|String)\b/n) || code.match?(/\.(?:receiver|args|name)\b/n) || args.any? { |a| a.start_with?("*") }
 
+      # 引数は、例外より先に計算する
+      first = args.all?(/\A\w+\z/) ? "" : "[#{args.join(", ")}]; "
       unknown_names.first(MAX_LOOKUPS).map do |f|
-        "#{s} == #{f.dump} ? (#{ARM}; \"\#{#{x}.class}\" == \"Class\" || \"\#{#{x}.class}\" == \"Module\" ? #{PREFIX}out_of_model(\"NoMethodError of a method of a class\") : raise(NoMethodError, \"undefined method '#{f}' for \#{#{x}.nil? ? \"nil\" : #{x} == true ? \"true\" : #{x} == false ? \"false\" : \"an instance of \#{#{x}.class}\"}\")) : "
+        "#{s} == #{f.dump} ? (#{ARM}; #{first}\"\#{#{x}.class}\" == \"Class\" || \"\#{#{x}.class}\" == \"Module\" ? #{PREFIX}out_of_model(\"NoMethodError of a method of a class\") : raise(NoMethodError, \"undefined method '#{f}' for \#{#{x}.nil? ? \"nil\" : #{x} == true ? \"true\" : #{x} == false ? \"false\" : \"an instance of \#{#{x}.class}\"}\")) : "
       end.join
     end
 

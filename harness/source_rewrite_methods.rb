@@ -897,7 +897,9 @@ module SourceRewrite
 
     # `==`・`eql?` と、2つの受け手が同じオブジェクトか
     def comparison
-      test = ->(op) { "x.is_a?(#{BOUND}) ? y.is_a?(#{BOUND}) && x.equal_to(y) : x.is_a?(#{UNBOUND}) ? y.is_a?(#{UNBOUND}) && x.same_definition(y) : #{op}" }
+      # Proc の代わりの値は、同じものどうしだけが等しい
+      procs = values? ? "x.is_a?(#{VALUE}) || y.is_a?(#{VALUE}) ? x.equal?(y) : " : ""
+      test = ->(op) { "#{procs}x.is_a?(#{BOUND}) ? y.is_a?(#{BOUND}) && x.equal_to(y) : x.is_a?(#{UNBOUND}) ? y.is_a?(#{UNBOUND}) && x.same_definition(y) : #{op}" }
       same = operators? ? oom("Method#== in a file that defines an operator") : "x.equal?(y)"
       out = " def #{PREFIX}equal_of(x, y); #{test["x == y"]}; end; " \
         "def #{PREFIX}one(x, y); return x.class == y.class && x == y if x.nil? || x == true || x == false || x.is_a?(Symbol) || (x.is_a?(Integer) && x.abs < 4611686018427387904); " \

@@ -40,7 +40,8 @@ module SourceRewrite
     # `puts "to_proc"` のように、書き出すだけの文字列か
     def printed?(n)
       c = @parent[@parent[n]]
-      n.is_a?(Prism::StringNode) && c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts p print].include?(c.name) && !method_names.include?(c.name)
+      # `p` は引数を返す
+      n.is_a?(Prism::StringNode) && c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts p print].include?(c.name) && !method_names.include?(c.name) && (c.name != :p || @parent[@parent[c]].is_a?(Prism::ProgramNode))
     end
 
     # どの to_proc も、書き出しと Proc を作ることのほかに何もしないか

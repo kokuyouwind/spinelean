@@ -4447,7 +4447,7 @@ module SpinelAst
   # `__FILE__ == $0`。読むのは起動するファイルだけなので、いつも真
   def started_file?(node)
     sides = [node.receiver, *node.arguments&.arguments]
-    node.name == :== && sides.size == 2 && sides.partition { _1.is_a?(Prism::SourceFileNode) }.then { |f, g| f.size == 1 && g.size == 1 && g[0].is_a?(Prism::GlobalVariableReadNode) && %i[$0 $PROGRAM_NAME].include?(g[0].name) }
+    node.name == :== && node.block.nil? && sides.size == 2 && sides.partition { _1.is_a?(Prism::SourceFileNode) }.then { |f, g| f.size == 1 && g.size == 1 && g[0].is_a?(Prism::GlobalVariableReadNode) && %i[$0 $PROGRAM_NAME].include?(g[0].name) }
   end
 
   def call(node)

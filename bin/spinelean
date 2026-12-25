@@ -136,10 +136,11 @@ module Spinelean
   GUIDE_HINT = "  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください"
 
   # 読めないところを全部、行と日本語の説明と書き換えの案つきで出して終わる（harness/spinelean_hints.rb）
-  def read_program(file)
+  # name は `__FILE__` の値になる名前。動かして比べるときは、CRuby に渡す名前と同じものにする
+  def read_program(file, name = rel(file))
     die "#{file} がありません" unless File.file?(file)
     source = RequiredFiles.read(file)
-    prog = SpinelAst.program(source, rel(file))
+    prog = SpinelAst.program(source, name)
     class_problems(file, source, prog)
     prog
   rescue SpinelAst::Unsupported
@@ -330,7 +331,7 @@ module Spinelean
   # 意味論の対象外は不一致にしない（意味論が挙動を定めないだけ）が、理由と止まった場所を出す。
   # `# argv:`・`# input:` の行（harness/program_input.rb）があれば、行ごとにその入力で動かす
   def run_all(file)
-    prog = read_program(file)
+    prog = read_program(file, file)
     FileUtils.mkdir_p(BUILD)
     lines = ProgramInput.lines(file)
     ok = lines.map do |input|

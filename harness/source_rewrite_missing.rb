@@ -303,8 +303,19 @@ module SourceRewrite
       c = @parent[b]
       raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver && !method_names.include?(c.name) && !%i[send __send__ public_send call instance_exec instance_eval define_method new tap then].include?(c.name)
       raise GiveUp if arguments(c).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || f.own?(a) }
+      # 要素は、回し始める前に1度だけ調べる
+      raise GiveUp if changes?(b) || (descendants(b).any? { |x| x.is_a?(Prism::CallNode) && method_names.include?(x.name) } && @nodes.any? { |d| d.is_a?(Prism::DefNode) && changes?(d) })
 
       c.receiver
+    end
+
+    # 配列や Hash の中身を変えうるものが、n の中にあるか
+    def changes?(n)
+      descendants(n).any? do |x|
+        x.class.name.match?(/::(?:Index|Call)\w*(?:Write|Target)Node\z/) ||
+          (x.is_a?(Prism::CallNode) && %i[[]= << push append unshift prepend insert concat replace fill store map! collect! merge! update sort! sort_by! reverse! rotate! shuffle! flatten! default=].include?(x.name) &&
+            !(x.name == :<< && x.receiver.is_a?(Prism::IntegerNode)))
+      end
     end
 
     # `def method_missing(m, *a, &b) = @o.send(m, *a, &b)` の `@o` の名前。ほかの形なら nil
@@ -318,7 +329,8 @@ module SourceRewrite
 
       as, ps = arguments(n), l.node.parameters
       plain = as.size == 2 && as[0].is_a?(Prism::LocalVariableReadNode) && as[0].name == l.key && as[1].is_a?(Prism::SplatNode) && as[1].expression.is_a?(Prism::LocalVariableReadNode) && as[1].expression.name == (ps.rest.name if ps.rest.respond_to?(:name))
-      n.receiver.name if plain && ps.compact_child_nodes.size <= 3
+      only = ps.requireds.size == 1 && [ps.optionals, ps.posts, ps.keywords].all?(&:empty?) && ps.keyword_rest.nil?
+      n.receiver.name if plain && only
     end
 
     HELD = "#{PREFIX}missing_held"
@@ -352,8 +364,8 @@ module SourceRewrite
       stop = "#{PREFIX}out_of_model(\"a conversion of an object that answers any name\")"
       own = ["#{list.(objects)}.include?(x.class.to_s)", *("[\"Class\", \"Module\"].include?(x.class.to_s) && #{list.(classes)}.include?(\"\#{x}\")" if classes.any?)].join(" || ")
       plain = [*%w[Integer Float String Symbol NilClass TrueClass FalseClass Proc].map { "x.is_a?(#{_1})" }, "[\"Class\", \"Module\"].include?(x.class.to_s)"].join(" || ")
-      "def #{PREFIX}missing_plain(x) = (#{own}) ? #{stop} : #{PREFIX}missing_within(x); " \
-        "def #{PREFIX}missing_within(x); if x.is_a?(Array); x.each { |e| #{PREFIX}missing_plain(e) }; elsif x.is_a?(Hash); x.each { |k, v| #{PREFIX}missing_plain(k); #{PREFIX}missing_plain(v) }; " \
+      "def #{PREFIX}missing_plain(x, n = 0) = (#{own}) ? #{stop} : #{PREFIX}missing_within(x, n); " \
+        "def #{PREFIX}missing_within(x, n = 0); if n > 100; #{PREFIX}out_of_model(\"a value nested this deep\"); elsif x.is_a?(Array); x.each { |e| #{PREFIX}missing_plain(e, n + 1) }; elsif x.is_a?(Hash); x.each { |k, v| #{PREFIX}missing_plain(k, n + 1); #{PREFIX}missing_plain(v, n + 1) }; " \
         "elsif x.is_a?(Range); #{PREFIX}missing_plain(x.begin); #{PREFIX}missing_plain(x.end); " \
         "elsif !(#{plain} || #{list.(mine)}.include?(x.class.to_s)); #{PREFIX}out_of_model(\"a value that may hold an object that answers any name\"); end; x; end; " + (@guards.value?("split") ? "def #{PREFIX}missing_split(x); if #{own}; #{list.(holders)}.include?(x.class.to_s) ? #{PREFIX}missing_split(x.#{HELD}) : #{stop}; else; #{PREFIX}missing_within(x); end; x; end; " : "")
     end

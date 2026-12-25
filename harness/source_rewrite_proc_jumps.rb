@@ -27,7 +27,7 @@ module SourceRewrite
     def self.better?(source) = source.b.match?(/\brescue\b/n) && source.b.match?(/\b(?:break|return)\b/n) && new(source, Prism.parse(source).value, nil).jumps?
 
     def jumps?
-      catches? && !code.match?(ASKED) && sites.any?
+      catches? && !code.match?(ASKED) && sites.any? && @nodes.none? { |n| (n.is_a?(Prism::DefNode) && n.name == :raise) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "raise") }
     rescue GiveUp
       false
     end
@@ -123,7 +123,16 @@ module SourceRewrite
       return nil if !stored?(call) || (call.is_a?(Prism::CallNode) && LAMBDAS.include?(call.name))
       raise GiveUp unless call.is_a?(Prism::CallNode) && !heredocs_in?(call)
 
-      [n, literal_proc?(call) ? nil : call]
+      return [n, nil] if literal_proc?(call)
+      # 同じ場所を同じ変数のまま何度も通ると、前の回の戻る先と見分けられない
+      raise GiveUp if repeated?(call)
+
+      [n, call]
+    end
+
+    def repeated?(call)
+      up = enclosing(call, Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode)
+      [Prism::WhileNode, Prism::UntilNode, Prism::ForNode].any? { |k| up.is_a?(k) } || code.match?(/\b(?:retry|redo)\b/n)
     end
 
     def literal_proc?(call) = (call.receiver.nil? && call.name == :proc) || (call.name == :new && call.receiver.is_a?(Prism::ConstantReadNode) && call.receiver.name == :Proc)

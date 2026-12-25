@@ -599,7 +599,7 @@ module SpinelAst
       @dual_depth -= 1
     end
     if special
-      cs, own = special[r, xs, raw, passed]
+      cs, own = special[r, xs, raw, passed] || [nil, passed]
       classes = cs&.map { { t: "is_a", recv: r, class: _1 } }&.reduce { |a, c| { t: "or", lhs: a, rhs: c } }
       other = classes ? { t: "if", cond: classes, then: own, else: passed } : own
       body = users.to_a.reverse.reduce(other) { |acc, (k, d)| { t: "if", cond: { t: "is_a", recv: r, class: k }, then: d.parameters&.block.nil? ? raw : passed, else: acc } }

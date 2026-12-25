@@ -285,15 +285,25 @@ module SourceRewrite
 
     # このファイルのクラスも持つ名前の `x.merge(o) { … }`。受け手が Hash のときだけ書き下す
     def merge_own(n, as, kh)
-      return if as.any?(Prism::SplatNode) || kh && as.size > 1 || n.block.location.length > 400 || core_defs.include?(n.name) || (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs)
+      return if as.any?(Prism::SplatNode) || kh && (as.size > 1 || !named_only?(kh)) || n.block.location.length > 400 || core_defs.include?(n.name) || (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs)
       return if heredocs_in?(n) || descendants(n.block).any? { |x| x.is_a?(Prism::CallNode) && MERGES.include?(x.name) && x.block }
 
       r, xs = temp, temp
       @used |= [n.name]
       @edits[n] = lambda do
         list = kh ? hash_text(kh.elements) : as.map { text(_1) }.join(", ")
-        "(#{r} = (#{text(n.receiver)}); #{xs} = [#{list}]; #{r}.is_a?(Hash) ? #{PREFIX}#{n.name}(#{r}, #{xs}) #{text(n.block)} : #{r}.#{n.name}(#{as.each_index.map { "#{xs}[#{_1}]" }.join(", ")}) #{text(n.block)})"
+        "(#{r} = (#{text(n.receiver)}); #{xs} = [#{list}]; #{r}.is_a?(Hash) ? #{PREFIX}#{n.name}(#{r}, #{xs}) #{text(n.block)} : #{r}.#{n.name}(#{kept_args(as, kh, xs)}) #{text(n.block)})"
       end
+    end
+
+    # `a: 1` の形だけのキーワード引数か
+    def named_only?(kh) = kh.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.key.unescaped.match?(/\A[a-z_]\w*\z/) } && kh.elements.map { _1.key.unescaped }.uniq.size == kh.elements.size
+
+    # 変数 xs に置いた引数を渡し直す文面。キーワード引数は、キーワード引数のまま渡す
+    def kept_args(as, kh, xs)
+      return kh.elements.map { |e| "#{e.key.unescaped}: #{xs}[0][:#{e.key.unescaped}]" }.join(", ") if kh
+
+      as.each_index.map { "#{xs}[#{_1}]" }.join(", ")
     end
 
     # 受け手・引数・ブロックを変数に置いて、Hash のときだけ書き下す。このファイルのクラスが同じ名前のメソッドを持っていれば、
@@ -304,13 +314,13 @@ module SourceRewrite
       return if (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs) || core_defs.include?(n.name)
 
       own = @named.include?(n.name)
-      return if own && as.any?(Prism::SplatNode)
+      return if own && (as.any?(Prism::SplatNode) || kh && !named_only?(kh))
 
       r, xs, b = temp, temp, temp
       @used |= [n.name]
       @edits[n] = lambda do
         list = kh ? hash_text(kh.elements) : as.map { text(_1) }.join(", ")
-        other = own ? "#{r}.#{n.name}(#{as.each_index.map { "#{xs}[#{_1}]" }.join(", ")}, &#{b})" : "#{r}.#{n.name}"
+        other = own ? "#{r}.#{n.name}(#{kept_args(as, kh, xs)}, &#{b})" : "#{r}.#{n.name}"
         "(#{r} = (#{text(n.receiver)}); #{xs} = [#{list}]; #{b} = (#{text(n.block.expression)}); " \
           "!#{r}.is_a?(Hash) ? #{other} : #{b}.nil? ? #{PREFIX}#{n.name}(#{r}, #{xs}) { |_, _, __sr_b| __sr_b } : " \
           "#{b}.is_a?(Proc) ? #{PREFIX}#{n.name}(#{r}, #{xs}) { |__sr_k, __sr_a, __sr_b| #{b}.call(__sr_k, __sr_a, __sr_b) } : #{PREFIX}out_of_model(\"#{n.name} with a block that is not a Proc\"))"
