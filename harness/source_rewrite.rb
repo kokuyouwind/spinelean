@@ -1793,6 +1793,7 @@ require_relative "source_rewrite_packed_procs"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_plain_forms"
 require_relative "source_rewrite_proc_jumps"
+require_relative "source_rewrite_proc_same"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_raised_values"
 require_relative "source_rewrite_random"
@@ -1807,6 +1808,7 @@ require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_same_forms"
+require_relative "source_rewrite_self_redefine"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_shown_forms"
 require_relative "source_rewrite_slices"
@@ -1883,6 +1885,7 @@ module SourceRewrite
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
     RangeNewPass,        # `Range.new(a, b)` を `a..b` に（source_rewrite_range_new.rb）
     RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
+    SelfRedefinePass,    # 自分を `define_singleton_method` で定義し直すクラスの関数（source_rewrite_self_redefine.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     EvalBlockPass,       # （2回目。DefineMethodPass が並べたもの）
     ProcJumpPass,        # LocalJumpError を受け取る rescue のあるファイルの、proc の `return`・`break`（source_rewrite_proc_jumps.rb）
@@ -1910,6 +1913,7 @@ module SourceRewrite
     BareCallPass,        # 下のクラスだけにあるか、どこにもないメソッドの、受け手のない呼び出し（source_rewrite_lacks_bare.rb）
     LacksPass,           # 受け手が持たないメソッドの呼び出し（source_rewrite_lacks.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
+    ProcSamePass,        # 別々に作った Proc どうしの `equal?`（source_rewrite_proc_same.rb）
     CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）

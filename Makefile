@@ -93,6 +93,7 @@ check-diff: range-more-check
 check-diff: rational-operands-check
 check-diff: regexp-check
 check-diff: runtime-send-check
+check-diff: self-redefine-check
 check-diff: set-hash-check
 check-diff: sort-enum-check
 check-diff: str-block-check
@@ -459,6 +460,11 @@ block-passing-check: $(LEAN_DEP)
 .PHONY: misfit-call-check
 misfit-call-check: $(LEAN_DEP)
 	$(CRUBY) harness/misfit_call_check.rb --seed 1 --count 200
+
+# 自分を定義し直すクラスの関数、Proc の写し、自作の merge がある所の Hash#merge のランダムな差分テスト（docs/decisions/2026-12-25-self-redefine.md）
+.PHONY: self-redefine-check
+self-redefine-check: $(LEAN_DEP)
+	$(CRUBY) harness/self_redefine_check.rb --seed 1 --count 120
 
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check

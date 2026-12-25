@@ -330,6 +330,7 @@ tests/programs/prime.rb Prime
 tests/programs/private_key_file.rb PrivateKeyFile
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard
+tests/programs/quadruple_copy.rb QuadrupleCopy
 tests/programs/radix_label.rb RadixLabel
 tests/programs/random_deal.rb RandomDeal input
 tests/programs/range_all_none_break.rb RangeAllNoneBreak
