@@ -140,7 +140,7 @@ theorem status_spec (s w : Int) (hf : Fits c.mode (s - w)) :
       (m := SeatStatus.«status») rfl rfl ?_ rfl rfl
     rw [SeatStatus.Code.«status_eq»]
     refine (rescueM_caught_var (cls := "FullError") (msg := "full") (x := "e") (i := 0) (rv := excMark state true .nil)
-      (s := { env := [("seats", .int s), ("wanted", .int w)], out := out, heap := classes, frames := fr }) ?_ rfl (by simp)).trans ?_
+      (s := { env := [("seats", .int s), ("wanted", .int w)], out := out, heap := classes, frames := fr }) ?_ rfl).trans ?_
     · exact reserve_full k c _ out fr (by omega)
     · change (do dispatch (table methods (k + 5)) (← table methods (k + 5) "__sr_error_of_code" [← var "e"]) "code" [] : RubyM Value) c _ = _
       exact code_of (k + 1) c [("e", full), ("seats", .int s), ("wanted", .int w)] out fr
