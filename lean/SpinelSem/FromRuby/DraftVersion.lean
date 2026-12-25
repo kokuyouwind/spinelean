@@ -100,8 +100,8 @@ def program : Program := [
   .defn «cloned_note»,
   .defn «reopened?»,
   .defn «sealed?»,
-  .expr (.seq (.constSet "$__sr_bare" (.arr [.nil])) (.pOut [(.call "cloned_title" [(.str "plan"), (.int 3)]), (.call "cloned_note" [(.str "plan"), (.int 3)])])),
-  .expr (.pOut [(.call "reopened?" [(.str "plan"), (.int 3)]), (.call "sealed?" [(.str "plan"), (.int 3)])])]
+  .expr (.seq (.constSet "$__sr_bare" (.arr [.nil])) (.pOut [(.call "cloned_title" [(.send .nil "%conv" [(.str "%str_lit"), (.str "plan")]), (.int 3)]), (.call "cloned_note" [(.send .nil "%conv" [(.str "%str_lit"), (.str "plan")]), (.int 3)])])),
+  .expr (.pOut [(.call "reopened?" [(.send .nil "%conv" [(.str "%str_lit"), (.str "plan")]), (.int 3)]), (.call "sealed?" [(.send .nil "%conv" [(.str "%str_lit"), (.str "plan")]), (.int 3)])])]
 
 end SpinelSem.FromRuby.DraftVersion
 
