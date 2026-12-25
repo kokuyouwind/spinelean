@@ -11,7 +11,8 @@ on:
     types: [labeled]
 
 concurrency:
-  group: lean-build-${{ github.event.pull_request.number }}
+  # With the label in the name, adding another label does not push a waiting build out of the queue
+  group: lean-build-${{ github.event.pull_request.number }}-${{ github.event.label.name }}
 
 permissions:
   contents: read
@@ -24,7 +25,7 @@ jobs:
     uses: ./.github/workflows/lean-shards.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}  # not the merge commit: the author builds on the head commit
-      always: true
+      split: always
 
   publish:
     needs: shards

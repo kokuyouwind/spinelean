@@ -30,7 +30,12 @@ request() {
   read -r pr sha < <(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" --jq '.[0] // empty | "\(.number) \(.head.sha)"') \
     || die "ブランチ $branch の PR がない。先に push して、PR（draft でよい）を作る"
   [ "$sha" = "$head" ] || die "PR #$pr の先頭（${sha:0:8}）が HEAD（${head:0:8}）と違う。先に push する"
-  mergeable="$(gh api "repos/$repo/pulls/$pr" --jq .mergeable_state)"
+  # push の直後は、GitHub がまだ調べていなくて unknown になる
+  for _ in 1 2 3 4 5 6; do
+    mergeable="$(gh api "repos/$repo/pulls/$pr" --jq .mergeable_state)"
+    [ "$mergeable" = unknown ] || break
+    sleep 5
+  done
   [ "$mergeable" != dirty ] || die "PR #$pr が main とぶつかっているので、Actions が動かない。先に main を取り込む"
   gh api "repos/$repo/issues/$pr/labels" -f "labels[]=$label" --silent
   say "PR #$pr のビルドを頼んだ"
@@ -41,7 +46,7 @@ labels() { gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" --jq '
 requested=
 deadline=$((SECONDS + wait_minutes * 60))
 until id="$(asset_id)" && [ -n "$id" ]; do
-  [ "$SECONDS" -lt "$deadline" ] || die "$wait_minutes 分待っても終わらない。PR の Actions の画面を見る"
+  [ "$SECONDS" -lt "$deadline" ] || die "$wait_minutes 分待っても終わらない。PR の Actions の画面を見る。ビルドが動いていなければ、ラベル $label を外してからやり直す"
   # 読めなかったとき（通信の失敗）は、終わったと取り違えないように、待ってから見直す
   if ! names="$(labels)" || grep -qx "$label" <<< "$names"; then
     sleep 20

@@ -13,10 +13,10 @@ on:
         description: Commit to build
         type: string
         required: true
-      always:
-        description: Split the build even when a cached build covers most of it
-        type: boolean
-        default: false
+      split:
+        description: "'auto' splits when much has to be rebuilt; 'always' and 'never' do what they say"
+        type: string
+        default: auto
     outputs:
       split:
         description: "'true' when the shards ran and their parts are in the cache"
@@ -57,11 +57,14 @@ jobs:
         id: decide
         env:
           MATCHED_KEY: ${{ steps.cached.outputs.cache-matched-key }}
-          ALWAYS: ${{ inputs.always }}
+          MODE: ${{ inputs.split }}
         run: |
           minutes=$(ruby scripts/lean_shards.rb --minutes "${MATCHED_KEY##*-}")
-          split=false
-          if [ "$ALWAYS" = true ] || [ "$minutes" -ge "$SPLIT_FROM_MINUTES" ]; then split=true; fi
+          case "$MODE" in
+            always) split=true ;;
+            never) split=false ;;
+            *) if [ "$minutes" -ge "$SPLIT_FROM_MINUTES" ]; then split=true; else split=false; fi ;;
+          esac
           echo "cached build: ${MATCHED_KEY:-none}, to rebuild: $minutes CPU minutes, split: $split" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "split=$split" >> "$GITHUB_OUTPUT"
 
@@ -95,7 +98,8 @@ jobs:
           mkdir -p "lean-shards/$INDEX"
           ruby scripts/lean_shards.rb "$SHARDS" "$INDEX" --files > "$RUNNER_TEMP/files"
           cd lean/.lake/build
-          xargs -d '\n' cp -l --parents -t "$GITHUB_WORKSPACE/lean-shards/$INDEX" < "$RUNNER_TEMP/files"
+          # -r: when a module that everything imports has an error, there may be nothing to hand over
+          xargs -r -d '\n' cp -l --parents -t "$GITHUB_WORKSPACE/lean-shards/$INDEX" < "$RUNNER_TEMP/files"
       - uses: actions/cache/save@v6
         with:
           path: lean-shards/${{ matrix.index }}

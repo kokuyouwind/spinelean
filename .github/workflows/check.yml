@@ -35,6 +35,9 @@ jobs:
     uses: ./.github/workflows/lean-shards.yml
     with:
       ref: ${{ github.sha }}
+      # The token of a pull request from a fork cannot delete the shards from the cache, and what stays there would
+      # push out the builds of main
+      split: ${{ github.event.pull_request.head.repo.fork && 'never' || 'auto' }}
 
   lean:
     needs: shards
@@ -55,7 +58,8 @@ jobs:
 
       # lake rebuilds only what changed since the restored build (it compares content hashes)
       - name: Restore the Lean build
-        if: needs.shards.outputs.split != 'true'
+        # On a re-run the shards are gone, but the first attempt may have saved the whole build
+        if: needs.shards.outputs.split != 'true' || github.run_attempt > 1
         uses: actions/cache/restore@v6
         with:
           path: lean/.lake
