@@ -279,6 +279,8 @@ theorem range_find_index_val_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bo
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, enumI, denoteArgs_nil,
       blockGivenM_run, blockMarker, lit_run hf0]
+    rw [denote_nanSearch rfl rfl, nanSearchHit_range]
+    simp [List.lookup]
     rw [sendBlock_range]
     generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] _).run ws c s) = BK
     let p : Value → Bool := fun x => (q x).truthy

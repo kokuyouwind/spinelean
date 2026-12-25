@@ -47,9 +47,9 @@ def enumFindIndexM (c : String) : MethodDef :=
   enumMethod c "find_index" [cmpA] [enumOptU] (.seq (.assign enumI (.int 0)) (.ite (.var enumU)
      (enumNeedBlockE "find_index" (enumFoldE .nil
        (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumI)) (.brk .nil)) (.assign enumI (.binop .add (.var enumI) (.int 1))))))
-     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (enumFoldE .nil
+     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (.seq nanSearchE (enumFoldE .nil
        (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
-         (.assign enumI (.binop .add (.var enumI) (.int 1))))))))
+         (.assign enumI (.binop .add (.var enumI) (.int 1)))))))))
 
 /-! ## include Enumerable したクラス（`each` の高階の仕様 `EachStops`） -/
 

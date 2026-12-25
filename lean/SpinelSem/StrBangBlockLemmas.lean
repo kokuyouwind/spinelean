@@ -39,6 +39,10 @@ theorem strUnlock_set (h : st.heap[a]? = some (.strBuf s)) (u : String) :
   rw [strLock_eq h, strUnlock_strBuf (t := u) (by simp [St.setHeap, hlt])]
   simp [St.setHeap]
 
+/-- `gsub!` は、受け手を書き換えたブロックの後に続けない。 -/
+theorem strRelockBlk_gsub {h : Heap} {vs : List Value} : strRelockBlk (scanKeeps h a "gsub!" vs) a s blk = blk := by
+  funext ws st; simp [strRelockBlk, scanKeeps]
+
 /-- 受け手を書き換えないブロックは、`strLockBlk` を通しても同じ。 -/
 theorem strLockBlk_ok {f : String} {ws : List Value} {v : Value} {st1 : St} (hb : blk ws st = (.ok v, st1))
     (hl : strIsLocked st1.heap a = true) : strLockBlk f a s [] blk ws st = (.ok v, st1) := by
@@ -65,7 +69,7 @@ theorem gsub_bang_const (h : st.heap[a]? = some (.strBuf s))
   have hsr : (Value.str t).isStrRef = false := rfl
   simp only [strMutBlkO, hnf, strRefAddrs, List.filterMap_cons, List.filterMap_nil, strLockO, List.filter_cons, hnl,
     List.filter_nil, List.foldl_cons, List.foldl_nil, List.map_cons, List.map_nil, strMutRunO, gsubBangO, gsubPlan, strGsubPlan,
-    strDeref, hsr, Bool.not_false, ite_true, Bool.false_eq_true, ite_false, Bool.true_or]
+    strDeref, hsr, strRelockBlk_gsub, Bool.not_false, ite_true, Bool.false_eq_true, ite_false, Bool.true_or]
   by_cases hn : (gsubPieces t.toList s.toList).length ≤ 1
   · have h0 : (gsubPieces t.toList s.toList).length - 1 = 0 := by omega
     simp [hn, h0, strUnlock_lock h]

@@ -1,3 +1,4 @@
+import SpinelSem.NanSearchLemmas
 import SpinelSem.PredIndexLemmas
 
 /-!
@@ -28,10 +29,12 @@ theorem builtinEnumTarget_arrIndex :
 
 /-- **組み込みの Array の `index(obj)`（値を渡す形、ブロックなし）**: 各要素 `x` について、`x == obj` の比べ方（`binopM`）が
 状態を変えずに `q x` を返すなら、`index(obj)` は `q x` が真になる最初の要素の添字（なければ nil）を返し、状態を変えない。
+`v` が NaN なら、`xs` に NaN がないことを前提にする（CRuby は同じ NaN のオブジェクトを等しいとするが、同じかどうかは意味論にない）。
 添字 `%i` を1ずつ足すので、Spinel のモードでは要素の数が `2^63 - 1` より小さいことを前提にする。 -/
 theorem arr_index_val_call {ms : Methods} {k b : Nat} {xs : List Value} {v : Value} {c : Ctx} {st : St} {q : Value → Value}
     (hms : NoDef ms "Array#index") (ha : arrGet st.heap b = some xs) (hfuel : xs.length < c.fuel)
     (hmode : c.mode = .cruby ∨ xs.length < 9223372036854775807)
+    (hnan : isNaNKey v = true → ∀ x ∈ xs, isNaNKey x = false)
     (hq : ∀ x ∈ xs, ∀ (call : Callee) (c' : Ctx) s, c'.mode = c.mode → binopM call .eq x v c' s = (.ok (q x), s)) :
     table ms (k + 2) (methodKey "Array" "index") [.ref "Array" b, v] c st =
       (.ok (idxVal (xs.findIdx? (fun x => (q x).truthy))), st) := by
@@ -49,6 +52,8 @@ theorem arr_index_val_call {ms : Methods} {k b : Nat} {xs : List Value} {v : Val
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, enumI, denoteArgs_nil,
       blockGivenM_run, blockMarker, lit_run hf0]
+    rw [denote_nanSearch rfl rfl, nanSearchHit_array ha hnan]
+    simp [List.lookup]
     rw [sendBlock_array]
     generalize hBK : (fun ws s => (blockM [enumX] [enumX, enumY, cmpVar] _).run ws c s) = BK
     let p : Value → Bool := fun x => (q x).truthy
@@ -112,7 +117,7 @@ theorem arr_index_int_call {ms : Methods} {k b : Nat} {xs : List Int} {n : Int} 
   let q : Value → Value := fun x => match x with
     | .int a => .bool (decide (a = n))
     | _ => .nil
-  have h := arr_index_val_call (k := k) (v := .int n) (q := q) hms ha (by simpa using hfuel) (by simpa using hmode) (by
+  have h := arr_index_val_call (k := k) (v := .int n) (q := q) hms ha (by simpa using hfuel) (by simpa using hmode) nofun (by
     intro x hx call c' s hc
     obtain ⟨a, -, rfl⟩ := List.mem_map.1 hx
     rw [binopM_int _ _ _ _ (by intro d y h; cases h)]
