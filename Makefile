@@ -152,12 +152,14 @@ check-multi: fiber-check
 check-multi: file-check
 check-multi: file-stat-check
 check-multi: fixed-code-check
+check-multi: format-directives-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
 check-multi: io-buffer-check
 check-multi: keyword-box-check
 check-multi: last-match-check
+check-multi: marshal-object-check
 check-multi: method-table-check
 check-multi: method-value-check
 check-multi: module-value-check
@@ -807,6 +809,16 @@ keyword-box-check: $(LEAN_DEP)
 .PHONY: builtin-block-check
 builtin-block-check: $(LEAN_DEP)
 	$(CRUBY) harness/builtin_block_check.rb
+
+# 意味論の `format` が持たない書式と値を書き換えた関数と、CRuby の format のランダムな差分テスト（docs/decisions/2026-12-25-format-directives.md）
+.PHONY: format-directives-check
+format-directives-check: $(LEAN_DEP)
+	$(CRUBY) harness/format_directives_check.rb
+
+# ふつうのクラス・Struct・Data のオブジェクトの Marshal のランダムな差分テスト（docs/decisions/2026-12-25-marshal-objects.md）
+.PHONY: marshal-object-check
+marshal-object-check: $(LEAN_DEP)
+	$(CRUBY) harness/marshal_object_check.rb
 
 .PHONY: pack-check
 pack-check: $(LEAN_DEP)

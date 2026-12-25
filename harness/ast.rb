@@ -4751,6 +4751,10 @@ module SpinelAst
       end
       return throw_call(node, args) if name == "throw"
       return method_obj(node) if name == "method"
+      # 整数と Float だけの Marshal（harness/library_sources/marshal.rb）
+      if (kind = { "#{SourceRewrite::PREFIX}marshal_leaf" => "%marshal_dump", "#{SourceRewrite::PREFIX}marshal_unleaf" => "%marshal_load" }[name])
+        return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, args[0]] }
+      end
       # harness/source_rewrite_libraries.rb が足した「ここから先は意味論の対象外」の印。`%` を含む名前はどのクラスも持たない
       if name == "#{SourceRewrite::PREFIX}out_of_model" && args.size == 1 && args[0][:t] == "str"
         return { t: "send", recv: { t: "nil" }, name: "%oom:#{args[0][:v]}", args: [] }

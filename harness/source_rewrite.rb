@@ -1823,7 +1823,9 @@ require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_files"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_fixed_code"
+require_relative "source_rewrite_format"
 require_relative "source_rewrite_forms"
+require_relative "source_rewrite_functions"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
 require_relative "source_rewrite_hidden_class"
@@ -1847,6 +1849,7 @@ require_relative "source_rewrite_lists"
 require_relative "source_rewrite_literal_forms"
 require_relative "source_rewrite_main_ivars"
 require_relative "source_rewrite_main_self"
+require_relative "source_rewrite_marshal"
 require_relative "source_rewrite_method_keywords"
 require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
@@ -1915,6 +1918,7 @@ module SourceRewrite
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    MarshalPass,         # ふつうのクラスのオブジェクトなどの `Marshal.dump`・`Marshal.load`（source_rewrite_marshal.rb）
     SameFormPass,        # `Proc.new(&b)`・`class C` の中の `def C.f`・`/…/o`・条件の `a..b` など（source_rewrite_same_forms.rb）
     TracePass,           # `set_trace_func(proc { })`（source_rewrite_fixed_code.rb）
     EvalPass,            # 文面の決まった `eval("…")`（source_rewrite_fixed_code.rb）
@@ -2004,6 +2008,7 @@ module SourceRewrite
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
     CoercePass,          # ふつうのクラスの coerce（source_rewrite_coerce.rb）
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
+    FormatPass,          # 意味論の `format` が持たない書式と値（source_rewrite_format.rb。そのままで読めるファイルにも使う）
     ConvertPass,         # ふつうのクラスの to_int・to_str・to_hash（source_rewrite_convert.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
@@ -2061,7 +2066,7 @@ module SourceRewrite
     ObjectPass,          # （2回目）
     HelperPass,          # `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（source_rewrite_forms.rb）
     IdentityHashPass,    # キーを同一性で比べる Hash（source_rewrite_identity_hash.rb）
-    ValueOpPass,         # 数でない値の `sum`、例外の `name`、オブジェクトを渡す `format`（source_rewrite_value_ops.rb）
+    ValueOpPass,         # 数でない値の `sum`、例外の `name` など（source_rewrite_value_ops.rb）
     FoldPass,            # `xs.inject(op)`（source_rewrite_reflection.rb）
     ClampPass,           # String の `clamp`（source_rewrite_small_calls.rb。そのままで読めるファイルにも使う）
     SmallCallPass,       # `bytesplice`・`Range.new`・`Hash(x)`・`&:itself` など（source_rewrite_small_calls.rb）

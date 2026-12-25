@@ -50,7 +50,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - Thread: 作ってすぐに `value`・`join` で待つスレッドと、本体が外を書き換えず出力もしないスレッド（同じ `Mutex` の `synchronize` の中の `n += 1`、1本が積んで1本が `pop` で取り出す `Queue`、1本だけが書き込む配列・Hash、番号ごとに1本だけが書く `out[i] = x`、同じ `Mutex` の中の `out << x`（後で `out.sort`・`out.size` のように並びによらない値だけを使うもの）は書ける）。どの順に切り替わっても結果が同じだと文面から言えるファイルだけを読む。そのことは Lean の証明ではなく、読むときの判定とテストで支える（[trust-boundary.md](trust-boundary.md)）
 - Math: `Math.sqrt`・`exp`・`log`（`Math.log(x, b)` も）・`log2`・`sin`・`cos`・`ldexp`・`frexp`・`hypot`・`atan2`・`tan`・`atan`・`asin`・`acos`・`sinh`・`cosh`・`tanh`・`asinh`・`acosh`・`atanh`・`cbrt`・`log10`・`log1p`・`expm1`・`erf`・`erfc`・`gamma`・`lgamma` と `Math::PI`・`Math::E`。exp・log・log2・sin・cos・tan・atan・asin・acos・hypot・atan2 は、結果が丸めの境目のすぐ近くにあると「意味論の対象外」になる（libm の誤差で CRuby の値が決まらないため。docs/decisions/2026-12-15-math-functions.md・2026-12-15-math-module.md・2026-12-21-math-tan-atan-asin-acos.md）。sinh から後ろの関数は、glibc の計算の結果が真の値を正しく丸めた値と同じになる引数だけ値が決まり、整数でない引数の gamma と負の引数の lgamma は対象外。lgamma と frexp の引数はリテラル・定数・ローカル変数だけ（docs/decisions/2026-12-22-math-libm-rest.md）
 - ファイルを分けること: トップレベル（と、トップレベルの `if`・`begin` の中）の `require_relative "lib/a"`。`if __FILE__ == $0` も書ける。最初に動かすファイルを `bin/spinelean` に渡すと、読み込むファイルも一緒に読む
-- そのほかのクラスとライブラリ: `Marshal.dump`・`Marshal.load`（結果はバイト列の String）、`StringIO`（`require "stringio"`）、`StringScanner`（`require "strscan"`）・`OpenStruct`（`require "ostruct"`）・`JSON.generate`・`to_json`・`JSON.parse`（`require "json"`）・`Monitor`・`Forwardable` の主なメソッド、`Set`、`Thread::Mutex`・`Thread::Queue`・`SizedQueue`・`ConditionVariable`・`MonitorMixin`、Rational・Complex、正規表現と MatchData
+- そのほかのクラスとライブラリ: `Marshal.dump`・`Marshal.load`（結果はバイト列の String。自作のクラス・Struct・Data のオブジェクトもよい）、`StringIO`（`require "stringio"`）、`StringScanner`（`require "strscan"`）・`OpenStruct`（`require "ostruct"`）・`JSON.generate`・`to_json`・`JSON.parse`（`require "json"`）・`Monitor`・`Forwardable` の主なメソッド、`Set`、`Thread::Mutex`・`Thread::Queue`・`SizedQueue`・`ConditionVariable`・`MonitorMixin`、Rational・Complex、正規表現と MatchData
 - 組み込みメソッド（レシーバ付き）: クラスによって使えるメソッドが異なる。下は主なものだけで、ほかにも多くのメソッドに対応している（`nil?`・`dup`・`**`・`divmod`、Array の `compact`・`sort!`・`+`、String の `center`・`insert`・`upcase!`・`<` など）。全体は [`docs/coverage/features.md`](coverage/features.md) を見る。未対応の組み合わせは `check` が「意味論の対象外」と通知し、書き換え案があれば表示する
   - Array: `length`・`size`・`[]`・`[]=`・`push`・`<<`・`pop`・`first`・`last`・`empty?`・`include?`・`reverse`・`join`・`sum`・`count`・`min`・`max`・`sort`・`to_s`・`inspect`、`shift`・`unshift`・`prepend`・`insert`
   - Hash: `[]`・`[]=`・`fetch`・`key?`・`has_key?`・`include?`・`member?`・`delete`・`keys`・`values`・`empty?`・`length`・`size`・`count`・`to_s`・`inspect`
@@ -59,7 +59,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
   - Integer・Float: 四則演算と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数指定も可能）、Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字可能な ASCII と `\n` など名前付きの制御文字）
   - Symbol: `==`・`!=`・`to_s`・`to_sym`・`inspect`・`length`・`size`（String の `to_sym` も含む）、`case/when` の `when :a`
   - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`。端は数と String のほか、`<=>` を定義したオブジェクト・Symbol・Time もよい
-- 出力: `puts`・`p`・`print`・`printf`（`p`・`puts` は自分で定義したクラスのオブジェクトも CRuby と同じ形で出す）。書式指定は `format`・`sprintf`・`"%05.2f" % x`・`"%d-%d" % [a, b]`（`%d`・`%i`・`%u`・`%x`・`%X`・`%o`・`%b`・`%f`・`%s`・`%%` と、フラグ `-`・`0`・`+`・空白、幅、精度）
+- 出力: `puts`・`p`・`print`・`printf`（`p`・`puts` は自分で定義したクラスのオブジェクトも CRuby と同じ形で出す）。書式指定は `format`・`sprintf`・`"%05.2f" % x`・`"%d-%d" % [a, b]`（`%d`・`%i`・`%u`・`%x`・`%X`・`%o`・`%b`・`%f`・`%e`・`%g`・`%a`・`%c`・`%p`・`%s`・`%%` と、フラグ `-`・`0`・`+`・`#`・空白、幅、精度、`%1$s`・`%<n>d`・`%{n}`）
 
 ## 3. ふつうの Ruby からの書き換え
 
@@ -88,7 +88,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 - Fiber: `map` などのブロック・ほかのオブジェクトのメソッド・再帰するメソッドの中の `Fiber.yield`、Fiber が呼ぶメソッドの中の `transfer`、動いている Fiber の `kill`、`inspect`
 - Thread: 同じ番号や要素の並びを2本以上で書き換える配列・Hash、2本以上が積むか取り出す `Queue`、`Mutex` なしの `n += 1`、待つ前に本体が読むものを書き換えること、`ConditionVariable`・`SizedQueue`・`Monitor` で待ち合うスレッド、`kill`・`priority=`・時間切れつきの `join`
 - 例外: `raise` した例外の `backtrace`・`full_message`、Spinel モードで整数のオーバーフロー（RangeError）を `rescue` すること
-- 書式: `%e`、`stringio` を require するプログラムの引数のない `print`、右辺がオブジェクトの `s % x`
+- 出力: `stringio` を require するプログラムの引数のない `print`
 - リテラルや式展開の結果の String をそのまま書き換えること（`s << t` など。Spinel ではリテラルが凍結していて FrozenError になる。`+"..."` か `dup` で作り直す）
 - `$_`・`$0` など Ruby があらかじめ定めるグローバル変数
 - ファイル内で定義していないメソッドをレシーバなしで呼ぶこと（`rand`・`sleep`・意味論にないライブラリの `require`・未定義の `foo`）。

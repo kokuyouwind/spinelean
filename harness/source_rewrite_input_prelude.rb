@@ -25,6 +25,10 @@ module Kernel
   # 起動したファイルの名前（harness/source_rewrite_methods.rb の Method#inspect など）
   def __sr_file = $0
 
+  # 整数と Float だけの Marshal（harness/ast.rb が意味論の操作にする）
+  def __sr_marshal_leaf(x) = Marshal.dump(x)
+  def __sr_marshal_unleaf(s) = Marshal.load(s)
+
   def __sr_out_of_model(*)
     $stdout.flush
     $stderr.puts "source-rewrite-check: out of model"

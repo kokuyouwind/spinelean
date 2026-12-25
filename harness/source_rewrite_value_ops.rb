@@ -7,7 +7,6 @@ module SourceRewrite
   #   xs.sum(init) { … }   配列の中身が Integer・Float だけでなければ、CRuby の ary_sum・enum_sum と同じ順に足す。
   #                        Float の初めの値から配列を足すとき、誤差を直すかは CRuby 4.0.4 と 4.0.7（Spinel）で違う。値が変われば対象外にする
   #   e.name               NameError・NoMethodError の文から名前を取り出す
-  #   f % x・format(f, x)  `%s` に渡すオブジェクトは to_s で文字列にし、`%{a}`・`%<a>d` は Hash から取り出して順に並べる
   #   x.clamp(a..b)        端がオブジェクトの Range は意味論にないので、2つの端を渡す `x.clamp(a, b)` にする
   #   s << n.chr           名前のない制御文字の `n.chr` は、inspect の結果が CRuby と Spinel で違うので意味論の対象外。UTF-8 の文字列に
   #                        足す、長さやバイトを読む、print するところでは違いが見えないので、UTF-8 の1文字にする
@@ -76,67 +75,6 @@ module SourceRewrite
         else e.name
         end
       RUBY
-      # format(f, x) の f が String でなければ TypeError（f % x は f のクラスの % を呼ぶ）。to_str を持つかもしれない値は決めない
-      sprintf: ["f, x", <<~'RUBY', %i[class is_a? nil? inspect]],
-        if f.is_a?(String); __sr_value_format(f, x)
-        elsif f.nil? || f.is_a?(TrueClass) || f.is_a?(FalseClass); raise(TypeError, "no implicit conversion of #{f.inspect} into String")
-        elsif f.is_a?(Integer) || f.is_a?(Float) || f.is_a?(Symbol) || f.is_a?(Array) || f.is_a?(Hash); raise(TypeError, "no implicit conversion of #{f.class} into String")
-        else; __sr_out_of_model("format with a value that is not a String")
-        end
-      RUBY
-      format: ["f, x", <<~'RUBY', %i[% format gsub scan to_s to_sym key? [] each_with_index size]],
-        if !f.is_a?(String) || x.is_a?(Integer) || x.is_a?(Float); f % x
-        elsif f.match?(/%[-+ 0#\d.]*[*$]/); __sr_out_of_model("format with * or $ and an object")
-        else
-        h = x.is_a?(Array) && x.size == 1 ? x[0] : x
-        if h.is_a?(Hash) && f.match?(/%[-+ 0#\d.]*[<{]/)
-        f.match?(/%[-+ 0#\d.]*[a-zA-Z]/) && __sr_out_of_model("format that mixes named and unnumbered references")
-        h.default.nil? || __sr_out_of_model("format with a Hash that has a default value")
-        vs = []
-        f = f.gsub(/%([-+ 0#\d.]*)<(\w+)>([-+ 0#\d.]*[a-zA-Z])|%([-+ 0#\d.]*)\{(\w+)\}|%%/) { |t|
-        if t == "%%"; t
-        else
-        a, n, b, w, l = $1, $2, $3, $4, $5
-        k = (n || l).to_sym
-        h.key?(k) || raise(KeyError, n ? "key<#{n}> not found" : "key{#{l}} not found")
-        vs << (n ? h[k] : "#{h[k]}")
-        n ? "%#{a}#{b}" : "%#{w}s"
-        end
-        }
-        else vs = x.is_a?(Array) ? x : [x]
-        end
-        ds = f.scan(/%[-+ 0#\d.]*[a-zA-Z%]/)
-        zs = []
-        i = 0
-        f = f.gsub(/%([-+ 0#\d.]*)[pc]|%%/) { |t| t == "%%" ? t : "%#{$1}s" }
-        ds.each { |d|
-        if d != "%%"
-        if i < vs.size
-        v = vs[i]
-        if d.end_with?("s"); zs << "#{v}"
-        elsif d.end_with?("p"); zs << "#{v.inspect}"
-        elsif d.end_with?("c")
-        d == "%c" || d.match?(/\A%-?[1-9]\d*c\z/) || __sr_out_of_model("format with %c and flags")
-        v.is_a?(String) || v.is_a?(Integer) && v >= 0 && v < 55296 || __sr_out_of_model("format %c of this value")
-        zs << (v.is_a?(String) ? v[0, 1] : v.chr("UTF-8"))
-        else zs << v
-        end
-        end
-        i += 1
-        end
-        }
-        k = zs.size
-        if k == 0; format(f)
-        elsif k == 1; format(f, zs[0])
-        elsif k == 2; format(f, zs[0], zs[1])
-        elsif k == 3; format(f, zs[0], zs[1], zs[2])
-        elsif k == 4; format(f, zs[0], zs[1], zs[2], zs[3])
-        elsif k == 5; format(f, zs[0], zs[1], zs[2], zs[3], zs[4])
-        elsif k == 6; format(f, zs[0], zs[1], zs[2], zs[3], zs[4], zs[5])
-        else __sr_out_of_model("format with more than 6 values and an object")
-        end
-        end
-      RUBY
     }.freeze
     LITERAL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode].freeze
     NUMERIC = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode].freeze
@@ -151,8 +89,6 @@ module SourceRewrite
       when :clamp then !n.receiver.nil? && as.size == 1 && as[0].is_a?(Prism::RangeNode) && [as[0].left, as[0].right].compact.any? { |e| !plain?(e) }
       when :chr then !n.receiver.nil? && as.empty? && n.block.nil? && !printable?(n.receiver)
       when :name then n.receiver.is_a?(Prism::LocalVariableReadNode) && as.empty? && n.block.nil?
-      when :% then as.size == 1 && n.block.nil? && !n.receiver.nil? && (as[0].is_a?(Prism::ArrayNode) ? format?(n.receiver, false, as[0].elements) : string?(n.receiver) && !plain?(as[0]) && !one_number?(n.receiver))
-      when :format, :sprintf then n.receiver.nil? && as.size.between?(2, 7) && n.block.nil? && format?(as[0], true, as.drop(1))
       else false
       end
     end
@@ -170,22 +106,6 @@ module SourceRewrite
     def self.bare(e)
       e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body&.body&.size == 1
       e
-    end
-
-    # 書式 f に、オブジェクトを文字列にする指定（`%s`・`%p`）や名前、`%c` があるか。書いた文字列でなければ other
-    def self.format?(f, other, as)
-      return other && as.any? { !plain?(_1) } unless string?(f)
-
-      f.slice.b.match?(/%[-+ 0#\d.]*[pc<{]/n) || (f.slice.b.match?(/%[-+ 0#\d.]*s/n) && as.any? { !plain?(_1) })
-    end
-
-    # 数の指定が1つだけの、書いた書式か（`"%04x" % n`。意味論がそのまま読む）
-    def self.one_number?(f) = f.is_a?(Prism::StringNode) && f.unescaped.b.gsub("%%", "").scan(/%[^a-zA-Z<{]*./n).then { |ds| ds.size == 1 && ds[0].match?(/[dioxXbBeEfgGaAu]\z/n) }
-
-    # `"…"`・`(x + "%s")` のように、文字列だとわかる式か
-    def self.string?(f)
-      f = bare(f)
-      f.is_a?(Prism::StringNode) || f.is_a?(Prism::InterpolatedStringNode) || f.is_a?(Prism::CallNode) && f.name == :+ && f.arguments&.arguments&.first.is_a?(Prism::StringNode)
     end
 
     # 意味論がそのまま扱える、値の決まった引数か
@@ -230,25 +150,6 @@ module SourceRewrite
         return if !@rescued.include?(n.receiver.name) || string_named? || @src.match?(/\b(?:NameError|NoMethodError)\s*(?:\.new|,|\))|<\s*(?:NameError|NoMethodError)\b/n)
 
         use(n, :name) { "#{PREFIX}value_name(#{text(n.receiver)})" }
-      when :%, :format, :sprintf then format_call(n, as)
-      end
-    end
-
-    # 足りないキーの KeyError を自分で上げると、`e.key`・`e.receiver` を持たない
-    def format_call(n, as)
-      return if @named.include?(n.name) || @nodes.any? { |c| c.is_a?(Prism::CallNode) && %i[key receiver].include?(c.name) && c.receiver.is_a?(Prism::LocalVariableReadNode) && @rescued.include?(c.receiver.name) }
-
-      # `%s` だけの書式は、オブジェクトを作らないファイルなら意味論がそのまま読む
-      f = n.name == :% ? n.receiver : as[0]
-      return if f.is_a?(Prism::StringNode) && !f.unescaped.b.match?(/%[-+ 0#\d.]*[pc<{]/n) && !@src.match?(/\b(?:class|Struct|Data|Class|Object|Time|Set|StringIO|Proc|proc|lambda|method|Range|Rational|Complex|rescue)\b|->|\.\.|\d[ri]\b/n) &&
-                (n.name != :% || as[0].is_a?(Prism::ArrayNode))
-
-      if n.name == :% then use(n, :format) { "#{PREFIX}value_format(#{text(n.receiver)}, #{text(as[0])})" }
-      else
-        known = self.class.string?(f)
-        return if !known && core_open? && @src.match?(/\bto_str\b|\bmethod_missing\b/n)
-
-        use(n, *(:sprintf unless known), :format) { "#{PREFIX}value_#{known ? "format" : "sprintf"}(#{text(f)}, [#{as.drop(1).map { |a| text(a) }.join(", ")}])" }
       end
     end
 

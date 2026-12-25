@@ -519,6 +519,8 @@ module SourceRewrite
     def ruled(n, pos, els)
       r = RULES[n.name]
       kw = only(els, r.keyword) || (options?(n, pos, els) ? [] : nil)
+      # `s.unpack(f, offset: i)` は PackPass が書き換える
+      return if %i[unpack unpack1].include?(n.name) && !kw.nil? && kw.size == 1 && els.size == 1 && !n.safe_navigation?
       return if kw.nil? || n.block || splats?(pos) || !r.positional.cover?(pos.size) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)
       # 特異メソッドと、写すときに呼ばれるメソッド。gets は、呼んだところの `$_` に入れる
       return if n.name == :clone && (%i[initialize_clone initialize_dup dup freeze].any? { @own[_1] } || code.match?(CLONED))
