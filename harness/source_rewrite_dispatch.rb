@@ -178,11 +178,15 @@ module SourceRewrite
     def index(n)
       return unless index?(n)
       return true if heredocs_in?(n)
-      return @edits[n] = -> { "#{PREFIX}at(#{text(n.receiver)}, #{key_text(n)})" } if n.is_a?(Prism::CallNode)
+      direct = sets_last_match?(key(n))
+      return @edits[n] = -> { "#{PREFIX}at(#{text(n.receiver)}, #{key_text(n)})" } if n.is_a?(Prism::CallNode) && !direct
 
       @edits[n] = lambda do
         h, k = temp, temp
         now = "#{PREFIX}at(#{h}, #{k})"
+        now = "(#{h}.is_a?(String) || #{h}.is_a?(Symbol) ? #{h}[#{k}] : #{now})" if direct
+        next "(#{h} = (#{text(n.receiver)}); #{k} = #{key_text(n)}; #{now})" if n.is_a?(Prism::CallNode)
+
         write = "#{h}[#{k}] = "
         value = "(#{text(n.value)})"
         value = value[1..-2] if constant?(n.value)
