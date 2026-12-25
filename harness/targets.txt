@@ -94,6 +94,7 @@ tests/programs/data_vec.rb DataVec
 tests/programs/date_jd.rb DateJd
 tests/programs/default_height.rb DefaultHeight
 tests/programs/default_name.rb DefaultName
+tests/programs/deposit_total.rb DepositTotal
 tests/programs/dig_paths.rb DigPaths
 tests/programs/digit_mirror.rb DigitMirror
 tests/programs/digits_str.rb DigitsStr

@@ -50,7 +50,7 @@ module SourceRewrite
     out == source ? source : out.dup
   end
 
-  def apply_passes(source, passes)
+  def apply_passes(source, passes, undefined = nil)
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
     return source if source.b.include?(PREFIX) || !utf8.valid_encoding?
@@ -63,8 +63,15 @@ module SourceRewrite
     end
     return source if HiddenSelf.new(utf8, Prism.parse(utf8).value, nil).any?
 
-    out = rewrite(utf8, passes)
+    out = rewrite(utf8, passes, undefined)
     out == source.dup.force_encoding(Encoding::UTF_8) ? source : out
+  end
+
+  # どこにも定義がなく、BareCallPass が例外に書き換える名前の [行番号, 名前, 例外のクラス] の並び（bin/spinelean check の警告）
+  def undefined_names(source)
+    apply_passes(source, PASSES.take(PASSES.index(BareCallPass) + 1), found = [])
+    lines = source.b.lines
+    found.uniq.select { |line, name,| lines[line - 1]&.include?(name.b) }.sort
   end
 
   # Struct をふつうのクラスに書き換えてから、ほかの書き換えをする（harness/source_rewrite_struct_bases.rb）。Struct がなければ source のまま
@@ -92,8 +99,8 @@ module SourceRewrite
   end
 
   # どの段も、前の段と文面が同じなら、読んだ木（Tree）を使い回す
-  def rewrite(source, passes)
-    count = Counter.new(0, {})
+  def rewrite(source, passes, undefined = nil)
+    count = Counter.new(0, {}, source, undefined)
     src = source
     tree = nil
     passes.each do |pass|
@@ -130,8 +137,9 @@ module SourceRewrite
     def grep(pattern, &) = block_given? || !pattern.is_a?(Class) ? super : ((@found ||= {})[pattern] ||= super.freeze)
   end
 
-  # 足した変数の番号と、RestPass が `*r` をふつうの引数にした def の r（いつも配列が入る）
-  Counter = Struct.new(:n, :lists)
+  # 足した変数の番号と、RestPass が `*r` をふつうの引数にした def の r（いつも配列が入る）と、書き換える前のソースと、
+  # 定義の見つからない名前を集める配列（集めないときは nil。undefined_names）
+  Counter = Struct.new(:n, :lists, :original, :undefined)
 
   # 書き換えると同じに動くと言い切れない
   class GiveUp < StandardError; end
@@ -935,7 +943,6 @@ module SourceRewrite
       # 凍結した main・クラスへの代入は FrozenError になる。文字列のリテラルの freeze は関係ない
       return if @src.gsub("\".freeze", "\"").include?("freeze")
 
-      main_ivars
       class_variables
     end
 
@@ -988,39 +995,6 @@ module SourceRewrite
       at = d.name_loc.start_offset
       @src.byteslice(d.location.start_offset, at - d.location.start_offset) + "self." +
         render(at, d.location.end_offset, d.compact_child_nodes)
-    end
-
-    IVARS = [Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableTargetNode, Prism::InstanceVariableOperatorWriteNode,
-             Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode].freeze
-
-    # main のインスタンス変数は、ほかから見えなければグローバル変数と同じ
-    def main_ivars
-      ivars = @nodes.select { |n| IVARS.any? { n.is_a?(_1) } && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? }
-      return if ivars.empty? || @src.match?(/instance_variable|instance_eval|instance_exec|class_eval|module_eval|define_method|define_singleton/n)
-      # self（main）を渡すと、インスタンス変数がほかから見える
-      return if @nodes.grep(Prism::SelfNode).any? { |n| enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }
-
-      kinds = @nodes.select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) || (n.is_a?(Prism::CallNode) && %i[new define].include?(n.name) && n.block) }
-      return if !kinds.empty? && ivars.any? { |n| (f = enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)) && !main_only?(f, kinds) }
-      return if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |x| ivars.include?(x) } }
-
-      ivars.each do |n|
-        @edits[n] = -> { global_text(n, "$#{PREFIX}iv_#{n.name.to_s.delete_prefix("@")}") }
-      end
-    end
-
-    # トップレベルの def f の self が、いつも main か。このファイルのクラスの中から（ほかの def を通しても）呼ばず、名前を値にもしないとき
-    def main_only?(f, kinds)
-      return false unless f.is_a?(Prism::DefNode) && f.receiver.nil? && @parent[@parent[f]].is_a?(Prism::ProgramNode) && !@src.match?(/\b(?:method_missing|public|eval|refine)\b/n)
-      return false if @nodes.any? { |n| ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.b == f.name.to_s.b) || (n.is_a?(Prism::CallNode) && n.receiver && n.name == f.name) }
-
-      calls = ->(ns) { ns.flat_map { descendants(_1) }.select { |x| x.is_a?(Prism::CallNode) && x.receiver.nil? }.map(&:name).uniq }
-      tops = @root.statements.body.grep(Prism::DefNode)
-      seen = calls[kinds]
-      while (more = calls[tops.select { seen.include?(_1.name) }] - seen).any?
-        seen += more
-      end
-      !seen.include?(f.name) && (seen & %i[send __send__ public_send method]).empty?
     end
 
     def target?(t)
@@ -1577,11 +1551,13 @@ require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
 require_relative "source_rewrite_keyword_calls"
 require_relative "source_rewrite_lacks"
+require_relative "source_rewrite_lacks_bare"
 require_relative "source_rewrite_last_match"
 require_relative "source_rewrite_lazy"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
 require_relative "source_rewrite_literal_forms"
+require_relative "source_rewrite_main_ivars"
 require_relative "source_rewrite_main_self"
 require_relative "source_rewrite_method_keywords"
 require_relative "source_rewrite_method_table"
@@ -1702,6 +1678,7 @@ module SourceRewrite
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
     RespondPass,         # `respond_to?`（source_rewrite_respond.rb）
+    BareCallPass,        # 下のクラスだけにあるか、どこにもないメソッドの、受け手のない呼び出し（source_rewrite_lacks_bare.rb）
     LacksPass,           # 受け手が持たないメソッドの呼び出し（source_rewrite_lacks.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
     CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
@@ -1751,7 +1728,8 @@ module SourceRewrite
     YieldCallPass,       # （2回目）
     DefaultProcPass,     # `Hash.new { |h, k| … }`（source_rewrite_dispatch.rb）
     SetBlockPass,        # `Set.new(xs) { |x| … }`（source_rewrite_dispatch.rb）
-    StatementPass,       # `class << self` の中の def、`*` を使う多重代入、main のインスタンス変数、クラス変数
+    MainIvarPass,        # main のインスタンス変数（source_rewrite_main_ivars.rb）
+    StatementPass,       # `class << self` の中の def、`*` を使う多重代入、クラス変数
     EachValuesPass,      # Enumerable のクラスの each の `yield a, b`（source_rewrite_enum_each.rb。YieldPass の後にもう一度）
     EnumForPass,         # `to_enum(:m)`・`enum_for(:m)`（source_rewrite_enum_for.rb）
     LoopPass,            # ブロックのない `loop`（source_rewrite_small_calls.rb）

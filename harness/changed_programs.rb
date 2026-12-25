@@ -85,9 +85,10 @@ module ChangedPrograms
     found.sort_by(&:first).map(&:last)
   end
 
-  # 読む側のコード dir（harness/ の形のディレクトリ）で path を読む。読めなければ nil。例外で落ちたら、その説明の文字列
-  def read(path)
-    SpinelAst.program(File.read(path), File.basename(path))
+  # 読む側のコード dir（harness/ の形のディレクトリ）で path を読む。読めなければ nil。例外で落ちたら、その説明の文字列。
+  # name は起動するときのファイル名（`__FILE__` を表示するプログラムでは、CRuby に渡す名前とそろえる）
+  def read(path, name = File.basename(path))
+    SpinelAst.program(File.read(path), name)
   rescue SpinelAst::Unsupported
     nil
   rescue StandardError, SystemStackError => e
@@ -124,7 +125,7 @@ module ChangedPrograms
   end
 
   def result(path)
-    ast = read(path)
+    ast = read(path, path)
     return :unread if ast.nil?
     return :different if ast.is_a?(String)
 

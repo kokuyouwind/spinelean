@@ -102,11 +102,13 @@ chapters:
         from left to right and joined with `to_s`. A literal whose bytes are not valid UTF-8
         (`"\xFF"`) makes a new byte string on the heap.
         Adjacent literals (`"a" "b"`) are joined. A string literal is immutable until a method such as `<<` makes a mutable
-        copy on the heap.
+        copy on the heap. `__FILE__` is read as [e:str] with the file name that was given when the program was read,
+        so theorems are about running the program under that same name. `__FILE__ == $0` is read as [e:bool].
       ja: >-
         式展開のない文字列は [e:str]、式展開のある文字列は [e:interp] に読みます。部分を左から評価し、`to_s` をつなぎます。
         UTF-8 として正しくないリテラル（`"\xFF"`）は、バイト列の文字列をヒープに新しく作ります。並べたリテラル（`"a" "b"`）はつながります。
         文字列のリテラルは不変で、`<<` などのメソッドが変更できる写しをヒープに作ります。
+        `__FILE__` は、読んだときのファイル名の [e:str] に読みます。定理は、同じ名前で起動したときの話になります。`__FILE__ == $0` は [e:bool] に読みます。
     reads:
     - |-
       x = 1
@@ -114,7 +116,7 @@ chapters:
     - |-
       $x = 1
       "a#$x"
-    prism: [StringNode, InterpolatedStringNode, EmbeddedStatementsNode, EmbeddedVariableNode]
+    prism: [StringNode, InterpolatedStringNode, EmbeddedStatementsNode, EmbeddedVariableNode, SourceFileNode]
     ast: [str, interp]
   - id: symbols
     title: {en: Symbols, ja: Symbol}
