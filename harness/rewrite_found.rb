@@ -641,4 +641,39 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   ys = xs
   ys[0], b = W.new, 2
   p xs.flatten
+#---
+  t = Time.at(0).getlocal("+09:00")
+  puts t, t.gmtime
+  #---
+  def add(a) = a.push(2)
+  a = [1]
+  puts a.size, add(a).size, a.size
+  p a, a.push(3), a
+  #---
+  S2 = Struct.new(:a, :b)
+  s = S2.new(1, 2)
+  i = [0, 1]
+  begin; s[*i] = 5; rescue => e; puts e.class, e.message; end
+  #---
+  o = [1, :a, "b"]
+  p o.map(&:class)
+  class Object; def zz = 1; end
+  p o.map(&:class).map(&:name)
+  #---
+  class K < Array; def zz = 1; end
+  o = K.new([1])
+  case o when o.class then puts 1 else puts 2 end
+  k = o.class
+  p k === o
+  #---
+  require "ostruct"
+  o = OpenStruct.new(a: 1)
+  begin; "a" + o; rescue => e; puts e.class, e.message; end
+  begin; Float(o); rescue => e; puts e.class, e.message; end
+  #---
+  begin; Integer(ENV); rescue => e; puts e.class; end
+  begin; "a" + ENV; rescue => e; puts e.class, e.message; end
+  #---
+  m = 1.method(:+)
+  begin; "a" + m; rescue => e; puts e.class, e.message; end
 RUBY

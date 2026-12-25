@@ -89,6 +89,7 @@ module SourceRewrite
       @class_functions.each { |k, d| class_function(k, d) }
       sub_uses
       class_values if @subclass_values
+      raise GiveUp if @class_shown && class_tested?
       set_traps
       trap_keys
       put_helpers
@@ -354,7 +355,7 @@ module SourceRewrite
         when Prism::CallNode
           # 呼ぶ名前が文面にない。RespondPass の関数は、組み込みのクラスを継いだクラスの値には、足した名前も含む表で先に答えている
           next if n.name == :respond_to? && enclosing(n, Prism::DefNode)&.name&.start_with?("#{PREFIX}responds")
-          raise GiveUp if BY_NAME.include?(n.name) && n.arguments && !%i[inject reduce].include?(n.name) && !name_literal?(n.arguments.arguments[0]) && nameable?
+          guard_name(n) if BY_NAME.include?(n.name) && n.arguments && !%i[inject reduce].include?(n.name) && !name_literal?(n.arguments.arguments[0]) && nameable?
           raise GiveUp if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::CallNode) && n.block.expression.name == :to_sym
         when Prism::SuperNode, Prism::ForwardingSuperNode
           d = enclosing(n, Prism::DefNode)
@@ -375,6 +376,16 @@ module SourceRewrite
         end
       end
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && CORE_NAMES.include?(n.name) }
+    end
+
+    # `x.public_send(m)` の m が、動かしてみて足した名前だったら、対象外で止める
+    def guard_name(n)
+      a = n.arguments.arguments[0]
+      raise GiveUp if n.name == :alias_method || @edits[n] || heredocs_in?(n) || @subs.any? || code.match?(/\bmethod_missing\b/n)
+
+      name = a.is_a?(Prism::SplatNode) && a.expression.is_a?(Prism::LocalVariableReadNode) ? "#{a.expression.name}[0]" : a.is_a?(Prism::LocalVariableReadNode) ? a.name.to_s : raise(GiveUp)
+      asked = @groups.keys.flat_map { |k| [k.inspect, k.to_s.inspect] }.map { "#{_1} == #{name}" }.join(" || ")
+      @edits[n] = -> { "((#{asked}) && #{PREFIX}out_of_model(\"a call of a method added to a core class by a computed name\"); #{inner(n)})" }
     end
 
     # 足した名前の値が、このファイルで作られうるか（リテラルにも、組み立てた文字列にも出てこなければ、`send(m)` の m にはならない）
@@ -436,8 +447,6 @@ module SourceRewrite
     def block_parameter?(b)
       b.expression.nil? || (b.expression.is_a?(Prism::LocalVariableReadNode) && enclosing(b, Prism::DefNode)&.parameters&.block&.name == b.expression.name)
     end
-
-    def name_literal?(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)
 
     # ユーザーのクラスの値にも届くメソッドか
     def general?(name) = @groups[name].any? { |m| GENERAL.include?(m.klass) || bases.any? { |b| b <= core(m.klass) } }
@@ -1164,6 +1173,7 @@ module SourceRewrite
         if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !%i[== != name to_s inspect].include?(up.name)
           up.name == :new ? @subclass_values = true : raise(GiveUp)
         end
+        @class_shown = true if @subs.any?
         fn = class_helper
         @edits[n] = -> { "#{fn}(#{text(n.receiver)})" }
       when *COPIES.keys

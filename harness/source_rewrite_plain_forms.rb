@@ -106,7 +106,8 @@ module SourceRewrite
     # --- `x[*i] = v` ---
 
     STORE = "def #{PREFIX}store(x, i, v); case i.size when 1 then x[i[0]] = v when 2 then x[i[0], i[1]] = v " \
-            "else raise(ArgumentError, \"wrong number of arguments (given \#{i.size + 1}, expected \#{x.is_a?(Hash) ? \"2\" : \"2..3\"})\") end; v; end;"
+            "else x.is_a?(Array) || x.is_a?(String) || x.is_a?(Hash) || x.is_a?(Struct) || #{PREFIX}out_of_model(\"[]= with this number of arguments\"); " \
+            "raise(ArgumentError, \"wrong number of arguments (given \#{i.size + 1}, expected \#{x.is_a?(Array) || x.is_a?(String) ? \"2..3\" : \"2\"})\") end; v; end;"
 
     def own_store? = method_names.any? { |m| %i[[]= to_a size is_a?].include?(m) } || code.match?(/:\[\]=|"\[\]="|\bmethod_missing\b/n)
 

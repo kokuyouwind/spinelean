@@ -87,8 +87,6 @@ module SourceRewrite
 
     def arguments(n) = n.arguments&.arguments || []
 
-    def name_literal?(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)
-
     # Range の each を定義するか、なくす文か
     def changes_each?(n)
       case n
