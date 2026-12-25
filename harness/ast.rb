@@ -903,14 +903,28 @@ module SpinelAst
   # 同一性か凍結が見えうるリテラルの読み方（docs/decisions/2026-12-25-string-literals.md）。:frozen は凍結した String、:fresh は `%str_lit`
   # （CRuby では書き換えできる String、Spinel では凍結した String）、nil は読まない（意味論が対象外で止まる）。
   # 次のファイルは読まない: `x.+@`（CRuby の `+x` は、x が書き換える前のリテラルのときだけ複製する）、リテラルの `.freeze`
-  # （凍結を調べないファイルでは、ただのリテラルに読む）
+  # （凍結を調べないファイルでは、ただのリテラルに読む）。そのうち `"lit".frozen?` のように、じかに調べるリテラルだけは読める（:asked）
   def literals_as(root, calls)
     return :frozen if @frozen_literals
 
     text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
     copies = ->(n) { n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : n.is_a?(Prism::SymbolNode) && n.unescaped == "+@" }
     freezes = !@freeze_literals && calls.any? { _1.name == :freeze && text.(_1.receiver) }
-    frozen_literals?(root) || freezes || !find_nodes(root, &copies).empty? ? nil : :fresh
+    return nil if frozen_literals?(root)
+
+    freezes || !find_nodes(root, &copies).empty? ? :asked : :fresh
+  end
+
+  # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）
+  def frozen_literal_changed?(root)
+    return false if find_nodes(root) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty?
+
+    lits = find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :freeze && _1.receiver.is_a?(Prism::StringNode) }
+    return false if lits.empty?
+
+    vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && lits.any? { |l| l.equal?(n.value) } }.map(&:name)
+    changed = find_nodes(root) { |n| n.is_a?(Prism::CallNode) && FreshStrings::MUTATORS.include?(n.name.to_s) }.map(&:receiver)
+    changed.any? { |r| lits.any? { |l| l.equal?(r) } || (r.is_a?(Prism::LocalVariableReadNode) && vars.include?(r.name)) }
   end
 
   def freeze_init(root)
@@ -921,7 +935,8 @@ module SpinelAst
     calls = find_nodes(root) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     @freeze_literals = calls.any? { _1.name == :frozen? } ||
-                       !find_nodes(root) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty?
+                       !find_nodes(root) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty? ||
+                       frozen_literal_changed?(root)
     @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
     # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
@@ -4884,6 +4899,8 @@ module SpinelAst
     end
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
+    elsif name == "-@" && args.empty? && @freeze_literals && node.receiver.is_a?(Prism::StringNode)
+      frozen_str(recv[:v])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
     elsif name == "+@" && args.empty? &&

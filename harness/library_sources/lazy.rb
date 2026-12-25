@@ -8,12 +8,22 @@ class Lazy__sr
     @src = src
     @many = many
     @none = none
+    @size = nil
+  end
+  # size の答えを返す Proc を覚える。覚えていない段の size は、対象外で止める
+  def sized(f)
+    @size = f
+    self
+  end
+  def size
+    __sr_out_of_model("Lazy#size") if @size.nil?
+    @size.call
   end
   def self.on(src)
     __sr_out_of_model("lazy of this value") unless src.is_a?(Array) || src.is_a?(Range) || src.is_a?(Hash) || src.is_a?(Enumerator) || src.is_a?(Set)
     raise(TypeError, "can't iterate from #{src.begin.class}") if src.is_a?(Range) && !src.begin.is_a?(Integer) && !src.begin.is_a?(String)
     many = [false]
-    Lazy__sr.new(->(k) { src.is_a?(Enumerator) ? __sr_lazy_steps(src, many, k) : __sr_lazy_each(src, k) }, -> { "#<Enumerator::Lazy: #{src.inspect}>" }, src, many)
+    Lazy__sr.new(->(k) { src.is_a?(Enumerator) ? __sr_lazy_steps(src, many, k) : __sr_lazy_each(src, k) }, -> { "#<Enumerator::Lazy: #{src.inspect}>" }, src, many).sized(-> { src.is_a?(Range) && src.begin.is_a?(String) ? nil : src.size })
   end
   # many は、元の Enumerator が一度に2つ以上の値を渡したかの印。値を変えない段は同じ印を使う。src は、ブロックつきの each が返すもの
   def stage(name, walk, many = [false], src = nil, none = @none)
@@ -29,67 +39,67 @@ class Lazy__sr
   def map(&f)
     raise(ArgumentError, "tried to call lazy map without a block") if f.nil?
     w = @walk
-    stage("map", ->(k) { w.call(->(x) { k.call(got(f, x)) }) })
+    stage("map", ->(k) { w.call(->(x) { k.call(got(f, x)) }) }).sized(-> { size })
   end
   def collect(&f)
     raise(ArgumentError, "tried to call lazy map without a block") if f.nil?
     w = @walk
-    stage("collect", ->(k) { w.call(->(x) { k.call(got(f, x)) }) })
+    stage("collect", ->(k) { w.call(->(x) { k.call(got(f, x)) }) }).sized(-> { size })
   end
   def select(&f)
     raise(ArgumentError, "tried to call lazy select without a block") if f.nil?
     w = @walk
-    stage("select", ->(k) { w.call(->(x) { got(f, x) ? k.call(x) : false }) }, @many)
+    stage("select", ->(k) { w.call(->(x) { got(f, x) ? k.call(x) : false }) }, @many).sized(-> { nil })
   end
   def filter(&f)
     raise(ArgumentError, "tried to call lazy select without a block") if f.nil?
     w = @walk
-    stage("filter", ->(k) { w.call(->(x) { got(f, x) ? k.call(x) : false }) }, @many)
+    stage("filter", ->(k) { w.call(->(x) { got(f, x) ? k.call(x) : false }) }, @many).sized(-> { nil })
   end
   def reject(&f)
     raise(ArgumentError, "tried to call lazy reject without a block") if f.nil?
     w = @walk
-    stage("reject", ->(k) { w.call(->(x) { got(f, x) ? false : k.call(x) }) }, @many)
+    stage("reject", ->(k) { w.call(->(x) { got(f, x) ? false : k.call(x) }) }, @many).sized(-> { nil })
   end
   def filter_map(&f)
     raise(ArgumentError, "tried to call lazy filter_map without a block") if f.nil?
     w = @walk
-    stage("filter_map", ->(k) { w.call(->(x) { (y = got(f, x)) ? k.call(y) : false }) })
+    stage("filter_map", ->(k) { w.call(->(x) { (y = got(f, x)) ? k.call(y) : false }) }).sized(-> { nil })
   end
   def flat_map(&f)
     raise(ArgumentError, "tried to call lazy flat_map without a block") if f.nil?
     w = @walk
-    stage("flat_map", ->(k) { w.call(->(x) { __sr_lazy_flat(got(f, x), k) }) })
+    stage("flat_map", ->(k) { w.call(->(x) { __sr_lazy_flat(got(f, x), k) }) }).sized(-> { nil })
   end
   def take_while(&f)
     raise(ArgumentError, "tried to call lazy take_while without a block") if f.nil?
     w = @walk
-    stage("take_while", ->(k) { w.call(->(x) { got(f, x) ? k.call(x) : true }) }, @many)
+    stage("take_while", ->(k) { w.call(->(x) { got(f, x) ? k.call(x) : true }) }, @many).sized(-> { nil })
   end
   def drop_while(&f)
     raise(ArgumentError, "tried to call lazy drop_while without a block") if f.nil?
     w = @walk
-    stage("drop_while", ->(k) { on = false; w.call(->(x) { on = true if !on && !got(f, x); on ? k.call(x) : false }) }, @many)
+    stage("drop_while", ->(k) { on = false; w.call(->(x) { on = true if !on && !got(f, x); on ? k.call(x) : false }) }, @many).sized(-> { nil })
   end
   def take(n)
     __sr_out_of_model("Lazy#take with a value other than an Integer") unless n.is_a?(Integer)
     raise(ArgumentError, "attempt to take negative size") if n.negative?
     w = @walk
-    stage("take(#{n})", ->(k) { i = 0; n.zero? ? nil : w.call(->(x) { i += 1; k.call(x) || i >= n }) }, @many, nil, @none || n.zero?)
+    stage("take(#{n})", ->(k) { i = 0; n.zero? ? nil : w.call(->(x) { i += 1; k.call(x) || i >= n }) }, @many, nil, @none || n.zero?).sized(-> { (m = size).nil? ? nil : m < n ? m : n })
   end
   def drop(n)
     __sr_out_of_model("Lazy#drop with a value other than an Integer") unless n.is_a?(Integer)
     raise(ArgumentError, "attempt to drop negative size") if n.negative?
     w = @walk
-    stage("drop(#{n})", ->(k) { i = 0; w.call(->(x) { i += 1; i > n ? k.call(x) : false }) }, @many)
+    stage("drop(#{n})", ->(k) { i = 0; w.call(->(x) { i += 1; i > n ? k.call(x) : false }) }, @many).sized(-> { (m = size).nil? ? nil : m > n ? m - n : 0 })
   end
   def uniq(&f)
     w = @walk
-    stage("uniq", ->(k) { seen = {}; w.call(->(x) { y = f.nil? ? x : got(f, x); seen.key?(y) ? false : (seen[y] = true; k.call(x)) }) }, @many)
+    stage("uniq", ->(k) { seen = {}; w.call(->(x) { y = f.nil? ? x : got(f, x); seen.key?(y) ? false : (seen[y] = true; k.call(x)) }) }, @many).sized(-> { nil })
   end
   def compact
     w = @walk
-    stage("compact", ->(k) { w.call(->(x) { x.nil? ? false : k.call(x) }) }, @many)
+    stage("compact", ->(k) { w.call(->(x) { x.nil? ? false : k.call(x) }) }, @many).sized(-> { nil })
   end
   def with_index(n = 0, &f) = numbered("with_index(#{n.inspect})", n, f, nil)
   def each_with_index(&f)
@@ -127,7 +137,12 @@ class Lazy__sr
   def numbered(name, n, f, src)
     __sr_out_of_model("Lazy#with_index with a value other than an Integer") unless n.is_a?(Integer)
     w = @walk
-    stage(name, ->(k) { i = n - 1; w.call(->(x) { i += 1; f.nil? ? k.call([x, i]) : (f.call(x, i); k.call(x)) }) }, [f.nil?], src)
+    stage(name, ->(k) { i = n - 1; w.call(->(x) { i += 1; f.nil? ? k.call([x, i]) : (f.call(x, i); k.call(x)) }) }, [f.nil?], src).sized(-> { size })
+  end
+  def zip(*ys, &f)
+    __sr_out_of_model("Lazy#zip with a block or a value other than an Array") unless f.nil? && ys.all? { |y| y.is_a?(Array) }
+    w = @walk
+    stage("zip(#{ys.map { |y| y.inspect }.join(", ")})", ->(k) { i = -1; w.call(->(x) { i += 1; k.call([x] + ys.map { |y| y[i] }) }) }).sized(-> { size })
   end
   def to_a
     out = []

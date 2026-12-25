@@ -28,7 +28,7 @@ def Fiber.«initialize» : MethodDef where
 def Fiber.«resume» : MethodDef where
   name := "resume"
   params := []
-  body := (.seq (.ite (.binop .eq (.ivar "@state") (.int 2)) (.raiseC "FiberError" (.str "attempt to resume a terminated fiber")) .nil) (.seq (.ite (.binop .eq (.ivar "@state") (.int 1)) (.raiseC "FiberError" (.ite (.send .nil "%conv" [(.str "%same"), (.send (.const "$__sr_fiber") "[]" [(.int 0)]), .self]) (.str "attempt to resume the current fiber") (.str "attempt to resume a resuming fiber"))) .nil) (.seq (.ivarSet "@state" (.int 1)) (.seq (.assign "before" (.send (.const "$__sr_fiber") "[]" [(.int 0)])) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), .self]) (.seq (.assign "done" (.bool false)) (.seq (.ensure (.seq (.assign "out" (.send (.ivar "@step") "call" [(.ite (.binop .gt (.send (.var "as") "size" []) (.int 1)) (.var "as") (.send (.var "as") "[]" [(.int 0)])), (.var "as")])) (.assign "done" (.bool true))) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), (.var "before")]) (.ite (.var "done") .nil (.ivarSet "@state" (.int 2))))) (.seq (.ivarSet "@state" (.ite (.send (.var "out") "[]" [(.int 0)]) (.int 0) (.int 2))) (.send (.var "out") "[]" [(.int 1)])))))))))
+  body := (.seq (.ite (.binop .eq (.ivar "@state") (.int 2)) (.raiseC "FiberError" (.str "attempt to resume a terminated fiber")) .nil) (.seq (.ite (.binop .eq (.ivar "@state") (.int 1)) (.raiseC "FiberError" (.ite (.send .nil "%conv" [(.str "%same"), (.send (.const "$__sr_fiber") "[]" [(.int 0)]), .self]) (.str "attempt to resume the current fiber") (.str "attempt to resume a resuming fiber"))) .nil) (.seq (.ivarSet "@state" (.int 1)) (.seq (.assign "before" (.send (.const "$__sr_fiber") "[]" [(.int 0)])) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), .self]) (.seq (.assign "done" (.bool false)) (.seq (.ensure (.seq (.assign "out" (.send (.ivar "@step") "call" [(.ite (.binop .gt (.send (.var "as") "size" []) (.int 1)) (.var "as") (.send (.var "as") "[]" [(.int 0)])), (.var "as")])) (.assign "done" (.bool true))) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), (.var "before")]) (.ite (.var "done") .nil (.ivarSet "@state" (.int 2))))) (.seq (.ivarSet "@state" (.ite (.send (.var "out") "[]" [(.int 0)]) (.int 0) (.int 2))) (.ite (.orOp (.isA (.var "out") "String") (.isA (.var "out") "MatchData")) (.seq (.assign "%fs1" (.send (.var "out") "[]" [(.int 1)])) (.ite (.isA (.var "%fs1") "String") (.send (.var "%fs1") "%str_new" []) (.var "%fs1"))) (.send (.var "out") "[]" [(.int 1)]))))))))))
   rest := some "as"
 
 /-- `class Fiber` の `def alive?()` -/
@@ -138,7 +138,14 @@ def Fiber.«resume» (call : Callee) : RubyM Value := do
       ivarSet "@state" (← lit 2)
   )
   let _ ← ivarSet "@state" (← (if (← dispatch call (← var "out") "[]" [← lit 0]).truthy then (do lit 0) else (do lit 2)))
-  dispatch call (← var "out") "[]" [← lit 1]
+  if (← orM (do isAM "String" (← var "out")) (do isAM "MatchData" (← var "out"))).truthy then
+    let _ ← assign "%fs1" (← dispatch call (← var "out") "[]" [← lit 1])
+    if (← isAM "String" (← var "%fs1")).truthy then
+      dispatch call (← var "%fs1") "%str_new" []
+    else
+      var "%fs1"
+  else
+    dispatch call (← var "out") "[]" [← lit 1]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Fiber.«resume_eq» (call : Callee) : denote call FiberInterleave.Fiber.«resume».body = Fiber.«resume» call := by

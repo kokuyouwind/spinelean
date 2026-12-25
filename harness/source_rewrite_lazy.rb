@@ -94,6 +94,9 @@ module SourceRewrite
     # 代わりのクラスにない、Lazy のメソッド
     MISSING = (Enumerator::Lazy.instance_methods - Object.instance_methods).grep(/\A\w+[?!]?\z/).freeze
 
+    # 代わりのクラスの、大きさを覚える部分
+    SIZES = /\.sized(?<args>\((?:[^()]|\g<args>)*\))|; @size = nil/
+
     def self.pieces = @pieces ||= Pieces.new("lazy.rb")
 
     private
@@ -110,9 +113,17 @@ module SourceRewrite
       return if calls.empty? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :class && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !rescue_variable?(n.receiver) }
 
       calls.each { |n| @edits[n] = -> { "#{PREFIX}lazy(#{text(n.receiver)})" } }
+      # `x.chunk_while { … }.to_a` を、ast.rb は組み込みのクラスの値だけの形に読むので、名前を変える
+      grouped = @nodes.select { |n| grouped?(n) && lazy_value?(n.receiver) }
+      grouped.each { |n| @edits[n] = -> { "#{text(n.receiver)}.force" } }
+      mentioned << :force if grouped.any?
       # 代わりのクラスのメソッドは自作のメソッドなので、`&:name` を受け取れない
       @nodes.each { |n| plain_block(n) if n.is_a?(Prism::CallNode) && n.receiver && !n.safe_navigation? && !heredocs_in?(n) && symbol_block(n) }
       prepend_definitions { definitions(left.empty? ? [] : [:lazy]) }
+    end
+
+    def grouped?(n)
+      n.is_a?(Prism::CallNode) && n.name == :to_a && n.arguments.nil? && n.block.nil? && n.receiver.is_a?(Prism::CallNode) && SpinelAst::SLICE_WHEN.include?(n.receiver.name.to_s) && !heredocs_in?(n)
     end
 
     # 受け手の並びのいちばん元が、`lazy` を呼んだものか、それを入れた変数か
@@ -152,8 +163,12 @@ module SourceRewrite
     def definitions(unnamed)
       defs = LazyPass.pieces.class_defs
       kept = Pieces.closure(defs, mentioned + %i[initialize on inspect stage to_a])
+      # 大きさを聞かないファイルには、大きさを覚える部分を入れない
+      sizes = mentioned.include?(:size)
+      kept -= %i[size sized] unless sizes
+      line = ->(m) { sizes ? Pieces.line(defs[m]) : Pieces.line(defs[m]).gsub(SIZES, "") }
       stubs = ((MISSING & mentioned) - defs.keys - unnamed).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"Lazy##{m}\"); " }
-      "class Lazy#{PREFIX[..-2]}; #{kept.map { Pieces.line(defs[_1]) }.join}#{stubs.join}end; #{LazyPass.pieces.functions.values.map { Pieces.line(_1) }.join}".b
+      "class Lazy#{PREFIX[..-2]}; #{kept.map(&line).join}#{stubs.join}end; #{LazyPass.pieces.functions.values.map { Pieces.line(_1) }.join}".b
     end
   end
 end

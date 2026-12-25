@@ -57,6 +57,8 @@ module FreshStrings
     @literals = literals
     @made = false
     @program = [program, nil]
+    @holds = 0
+    @temps = []
     # String を書き換えるメソッドの呼び出しがなければ、どの String の同一性も見えないので包まない
     # （包むとヒープが伸び、ループで計算した文字列を作るプログラムが遅くなる）
     @kinds = var_kinds(program)
@@ -166,18 +168,21 @@ module FreshStrings
   #   x = a + b     x = a + b; x = x.%str_new if x.is_a?(String)
   #   x = s[0, 2]   s.is_a?(String) のときだけ同じ形。配列や Hash の `[]` は、しまってある String そのものを返す
   def store(n, scope)
-    value = wrap(n[:value])
+    # `t = s[i, n]; t << …` は、しまった後に包む（下の held）
+    value = sliced?(n[:value]) && @mutated.include?(var_key(n[:t] == "assign", n[:name], scope)) ? n[:value] : wrap(n[:value])
     out = n.merge(value:)
     return out if !value.equal?(n[:value]) || !@mutated.include?(var_key(n[:t] == "assign", n[:name], scope))
 
     var = { t: n[:t] == "assign" ? "var" : "ivar", name: n[:name] }
     held = { t: "seq", first: out, second: { t: "if", cond: string?(var), then: n.merge(value: { t: "send", recv: var, name: "%str_new", args: [] }), else: var } }
     if %w[binop op_call].include?(value[:t]) && value[:op] == "+" && !@user.include?("+") then held
-    elsif value[:t] == "send" && %w[[] slice].include?(value[:name]) && !@user.include?(value[:name]) && %w[var ivar].include?(value.dig(:recv, :t))
+    elsif sliced?(value)
       { t: "if", cond: string?(value[:recv]), then: held, else: out }
     else out
     end
   end
+
+  def sliced?(n) = n[:t] == "send" && %w[[] slice].include?(n[:name]) && !@user.include?(n[:name]) && %w[var ivar].include?(n.dig(:recv, :t))
 
   def string?(e) = { t: "is_a", recv: e, class: "String" }
 
@@ -210,17 +215,100 @@ module FreshStrings
     in { t: "seq" } if !@added && @flow.seen?(n) then return n.merge(second: wrap(n[:second]))
     in { t: "case" } if !@added && @flow.seen?(n) then return n.merge(bodies: n[:bodies].map { wrap(_1) })
     in { t: "rescue" } if !@added && @flow.seen?(n) then return n.merge(body: wrap(n[:body]), handlers: n[:handlers].map { wrap(_1) })
-    in { t: "str" } if @literals && !@added && @flow.seen?(n)
+    in { t: "str" } if @literals && @literals != :asked && !@added && @flow.seen?(n)
       return SpinelAst.frozen_str(n[:v]) if @literals == :frozen
 
-      @made = true
-      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%str_lit" }, n] }
+      return literal(n)
     else
     end
     return { t: "send", recv: n, name: "%str_new", args: [] } if producer?(n)
     return fresh_call(n) if fresh_call?(n, FRESH_CALLS)
 
-    n
+    !@added && @flow.seen?(n) ? loose(n) : n
+  end
+
+  # CRuby では書き換えできる新しい String、Spinel では凍結した String
+  def literal(n)
+    @made = true
+    { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%str_lit" }, n] }
+  end
+
+  # 受け手のクラスが文面からわからない呼び出し。値が書き換えられうるときだけ、実行時に受け手のクラスを見て包む
+  # （docs/decisions/2026-12-25-string-receivers.md）
+  # - `to_s`: 下のクラスは新しい String を返す。String は自分を返し、nil・true・false は凍結した String を返すので、そのまま。
+  #   Symbol の `to_s` は、CRuby では新しい String、Spinel では凍結した String なので、リテラルと同じに読む
+  # - `inspect`: 上のクラスに String と nil を足したもの
+  # - ほか: String と MatchData は新しい String か nil を返す。配列や Hash は、しまってある String そのものを返す
+  def loose(n)
+    return { t: "send", recv: n, name: "%str_new", args: [] } if times_text?(n)
+    return n unless n[:t] == "send" && n[:recv].is_a?(Hash) && !@user.include?(n[:name]) && n[:args].none? { _1.key?(:args) && _1[:t] == "splat" }
+
+    classes = LOOSE[n[:name]] or return n
+    return n if %w[to_s inspect].include?(n[:name]) && !n[:args].empty?
+    return n if n[:name] == "[]" && container?(n[:recv], n[:args])
+    return { t: "send", recv: n, name: "%str_new", args: [] } if n[:recv][:t] == "str" && %w[delete reverse inspect].include?(n[:name])
+
+    # MatchData に引数を2つ渡すと、配列を返す
+    classes -= ["MatchData"] if n[:args].size > 1
+    held(n[:recv]) do |r|
+      call = n.merge(recv: r)
+      # to_s と inspect は、下のクラスならいつも String を返す
+      made = if %w[to_s inspect].include?(n[:name]) then { t: "send", recv: call, name: "%str_new", args: [] }
+             else held(call) { |v| { t: "if", cond: string?(v), then: { t: "send", recv: v, name: "%str_new", args: [] }, else: v } }
+             end
+      made = { t: "if", cond: one_of(r, classes), then: made, else: call }
+      n[:name] == "to_s" ? { t: "if", cond: one_of(r, ["Symbol"]), then: literal(call), else: made } : made
+    end
+  end
+
+  # `+x` で、x がまだ書き換えていないリテラル。CRuby でも Spinel でも、新しい String になる（docs/decisions/2026-12-25-string-receivers.md）
+  def copy(n)
+    held(n[:recv]) { |r| { t: "if", cond: string?(r), then: { t: "send", recv: r, name: "%str_new", args: [] }, else: n.merge(recv: r) } }
+  end
+
+  # MatchData の、値がいつも新しい String（か nil）の Hash を返すメソッド
+  CAPTURES = %w[named_captures deconstruct_keys].freeze
+
+  def captures(n)
+    held(n[:recv]) do |r|
+      call = n.merge(recv: r)
+      v = { t: "var", name: "%fs#{@holds += 1}" }
+      fresh = { t: "if", cond: string?(v), then: { t: "send", recv: v, name: "%str_new", args: [] }, else: v }
+      { t: "if", cond: one_of(r, ["MatchData"]), else: call,
+        then: { t: "send_block", recv: call, name: "transform_values", args: [], params: [v[:name]], locals: [v[:name]], body: fresh } }
+    end
+  end
+
+  TEXTS = %w[Integer Float Array Hash Rational Complex].freeze
+  LOOSE = { "to_s" => TEXTS, "inspect" => TEXTS + %w[String Symbol NilClass], "[]" => %w[String MatchData], "slice" => %w[String],
+            "delete" => %w[String], "reverse" => %w[String] }.freeze
+
+  # `x.to_s * n`・`x.to_s + y`
+  def times_text?(n)
+    %w[binop op_call].include?(n[:t]) && %w[+ *].include?(n[:op]) && n[:lhs][:t] == "send" &&
+      %w[to_s inspect].include?(n[:lhs][:name]) && n[:lhs][:args].empty? && !@user.include?(n[:lhs][:name])
+  end
+
+  # 配列か Hash とわかる受け手。書き換えが足した変数は、配列と Hash だけを入れている
+  # ブロックの引数の `x[0]`・`x[0][1]` の x は、組の配列とみなす。外れたときは、対象外で止まる
+  def container?(r, args = [])
+    return true if array_value?(r) || r[:t] == "hash"
+    return container?(r[:recv], args) if r[:t] == "send" && r[:name] == "[]" && r[:recv].is_a?(Hash) && r[:args].map { _1[:t] } == ["int"]
+    return true if r[:t] == "var" && args.map { _1[:t] } == ["int"] && @flow.block_param?(r[:name])
+
+    %w[var ivar cvar const].include?(r[:t]) &&
+      (r[:name].match?(/\A\$?__sr_/) || (vs = @flow.assigned(r[:name])).any? && vs.all? { array_value?(_1) || _1[:t] == "hash" })
+  end
+
+  def one_of(r, classes) = classes.map { |c| { t: "is_a", recv: r, class: c } }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
+
+  # 式 e を1度だけ計算して、その値を読む式をブロックに渡す
+  def held(e)
+    return yield(e) if %w[var ivar cvar].include?(e[:t])
+
+    name = "%fs#{@holds += 1}"
+    @temps << name
+    { t: "seq", first: { t: "assign", name:, value: e }, second: yield({ t: "var", name: }) }
   end
 
   # ブロックのない、レシーバのある組み込みのメソッドの呼び出しで、このファイルで同じ名前のメソッドを定義していないもの
@@ -272,11 +360,18 @@ module FreshStrings
 
   def walk_node(orig, scope)
     inner = orig[:t] == "def" ? orig : scope
+    outer = @temps
+    @temps = [] if orig[:locals]
     n = orig.transform_values { walk(_1, inner) }
+    # 足した変数は、囲むブロックの変数にする
+    n = n.merge(locals: n[:locals] + @temps) if orig[:locals]
+    @temps = outer if orig[:locals]
     case n[:t]
     when "assign", "ivar_set" then store(n, scope)
     # メソッドの戻り値（本体の最後の式と return の値）
-    when "def" then n.merge(body: tail(n[:body]) { |e| formatted?(e) || joined?(e) ? e : wrap(e) })
+    when "def"
+      n = n.merge(defaults: n[:defaults].map { seen(_1) }) if n[:defaults] && !@added
+      n.merge(body: tail(n[:body]) { |e| formatted?(e) || joined?(e) ? e : wrap(e) })
     # store が足した並びは、前の文と同じ深さに並べる（入れ子の並びは、Lean の読める文面にできない）
     when "seq" then orig[:first][:t] == "seq" ? n : chain(n[:first], n[:second])
     when "return" then n.merge(value: wrap(n[:value]))
@@ -286,7 +381,12 @@ module FreshStrings
     when "array" then n.merge(elems: n[:elems].map { wrap(_1) })
     # Hash のリテラルの要素は [既定値, キー, 値, キー, 値, ...]。値だけを包む
     when "hash" then n.merge(elems: n[:elems].each_with_index.map { |e, i| i >= 2 && i.even? ? wrap(e) : e })
-    when "send" then (!@narrow || @flow.elements?) && fresh_call?(n, FRESH_ELEMS) ? fresh_call(n) : send_node(n, array_recv?(orig[:recv], scope))
+    when "send"
+      return copy(n) if n[:name] == "+@" && n[:args].empty? && !@added && orig[:recv] && @flow.literal?(orig[:recv], scope)
+
+      return captures(n) if CAPTURES.include?(n[:name]) && n[:recv] && !@added && @flow.elements? && !@user.include?(n[:name])
+
+      (!@narrow || @flow.elements?) && fresh_call?(n, FRESH_ELEMS) ? fresh_call(n) : send_node(n, array_recv?(orig[:recv], scope))
     when "send_block" then send_node(fresh_params(fresh_body(n)), false)
     when "send_proc" then send_node(n, false)
     else n
@@ -337,7 +437,7 @@ module FreshStrings
     args = n[:args]
     args =
       # `x.frozen?`・`x.equal?(y)`
-      if n[:name] == "%conv" && ASKS.include?(args[0][:v]) then [args[0]] + args[1..].map { wrap(_1) }
+      if n[:name] == "%conv" && ASKS.include?(args[0][:v]) then [args[0]] + args[1..].map { @literals == :asked && _1[:t] == "str" && !@added ? literal(_1) : wrap(_1) }
       elsif n[:name] == "[]=" then args[0..-2] + [wrap(args[-1])]
       elsif STORING.include?(n[:name]) || @user.include?(n[:name]) then args.map { wrap(_1) }
       # 配列とみなせるレシーバへの `a << x.to_s` の x.to_s（Array#<< ではしまう）
@@ -345,6 +445,8 @@ module FreshStrings
       else args
       end
     n = n.merge(args:)
-    MUTATORS.include?(n[:name]) ? n.merge(recv: wrap(n[:recv])) : n
+    # `x[i] << v` の x は、ほとんどが配列か Hash。String のときは対象外で止まる
+    picked = n[:recv].is_a?(Hash) && n[:recv][:t] == "send" && n[:recv][:name] == "[]" && n[:recv][:args].size == 1
+    MUTATORS.include?(n[:name]) && !picked ? n.merge(recv: wrap(n[:recv])) : n
   end
 end
