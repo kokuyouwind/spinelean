@@ -382,10 +382,17 @@ class IO
     __sr_out_of_model("reading a line that a pipe has not finished") if @pipe && !@peer.closed? && to == io.size && (s.nil? || !(sep == :__sr_unset && s.end_with?("\n")))
     if s
       __sr_fill(to)
-      @lineno += 1
+      @lineno += 1 if __sr_whole_line?(s, sep, limit)
     end
     @pos = to
     __sr_as_text(s)
+  end
+  # 上限で行の途中までしか読まなかったときは、行番号が進まない（CRuby 4.0.4 で確かめた）。
+  def __sr_whole_line?(s, sep, limit)
+    n = sep.is_a?(Integer) ? sep : limit
+    return true if n == :__sr_unset || n.nil? || n < 0 || s.bytesize < n
+    return false if sep.nil?
+    s.end_with?(sep.is_a?(Integer) || sep == :__sr_unset ? "\n" : sep == "" ? "\n\n" : sep)
   end
   def __sr_chomp(s, sep)
     return s if s.nil?
@@ -1182,11 +1189,13 @@ module Files__sr
     raise(Errno::EINVAL, "#{__sr_failed("Invalid argument", "rb_readlink", x)}")
   end
   def self.lutime(a, m, xs)
-    b = nanos(a)
-    c = nanos(m)
     __sr_out_of_model("setting only one of the times to now") if a.nil? != m.nil?
-    xs.each { |x| __sr_link_there?(x) ? __sr_link_at(x).__sr_set_times(b, c) : utime(a, m, [x]) }
+    xs.each { |x| lutime_one(a, m, x) }
     xs.size
+  end
+  def self.lutime_one(a, m, x)
+    return __sr_link_at(x).__sr_set_times(nanos(a), nanos(m)) if __sr_link_there?(x)
+    utime(a, m, [x])
   end
   # `..` を含む名前。プログラムが作ったディレクトリから上に戻るところだけ
   def self.up(top, parts)
@@ -1345,6 +1354,7 @@ module Files__sr
     $__sr_files[key(x)] = nil
   end
   def self.remove_tree(k)
+    $__sr_files.each { |f, d| d.__sr_meta_named(-1) if d.is_a?(FileData__sr) && f.start_with?("#{k}/") }
     $__sr_files.keys.each { |f| $__sr_files[f] = nil if f == k || f.start_with?("#{k}/") }
   end
   # 動かした場所によらない、絶対パスの計算

@@ -203,7 +203,13 @@ def IO.«read» : MethodDef where
 def IO.«__sr_line» : MethodDef where
   name := "__sr_line"
   params := ["sep", "limit"]
-  body := (.seq (.assign "io" (.send .self "__sr_reading" [])) (.seq (.ite (.orOp (.orOp (.orOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.isA (.var "sep") "NilClass")) (.isA (.var "sep") "String")) (.isA (.var "sep") "Integer")) .nil (.send .nil "%oom:a line separator or a limit of this kind" [])) (.seq (.ite (.orOp (.binop .eq (.var "sep") (.int 0)) (.binop .eq (.var "limit") (.int 0))) (.ret (.str "")) .nil) (.seq (.ite (.andOp (.ivar "@binary") (.orOp (.isA (.var "sep") "Integer") (.binop .ne (.var "limit") (.sym "__sr_unset")))) (.send .nil "%oom:a limit of a line in a binary file" []) .nil) (.seq (.assign "s" (.ite (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "io") "gets" []) (.ite (.binop .eq (.var "limit") (.sym "__sr_unset")) (.send (.var "io") "gets" [(.var "sep")]) (.send (.var "io") "gets" [(.var "sep"), (.var "limit")])))) (.seq (.assign "to" (.send (.var "io") "pos" [])) (.seq (.ite (.andOp (.andOp (.andOp (.ivar "@pipe") (.notOp (.send (.ivar "@peer") "closed?" []))) (.binop .eq (.var "to") (.send (.var "io") "size" []))) (.orOp (.isA (.var "s") "NilClass") (.notOp (.andOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "s") "end_with?" [(.str "\n")]))))) (.send .nil "%oom:reading a line that a pipe has not finished" []) .nil) (.seq (.ite (.var "s") (.seq (.send .self "__sr_fill" [(.var "to")]) (.ivarSet "@lineno" (.binop .add (.ivar "@lineno") (.int 1)))) .nil) (.seq (.ivarSet "@pos" (.var "to")) (.send .self "__sr_as_text" [(.var "s")]))))))))))
+  body := (.seq (.assign "io" (.send .self "__sr_reading" [])) (.seq (.ite (.orOp (.orOp (.orOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.isA (.var "sep") "NilClass")) (.isA (.var "sep") "String")) (.isA (.var "sep") "Integer")) .nil (.send .nil "%oom:a line separator or a limit of this kind" [])) (.seq (.ite (.orOp (.binop .eq (.var "sep") (.int 0)) (.binop .eq (.var "limit") (.int 0))) (.ret (.str "")) .nil) (.seq (.ite (.andOp (.ivar "@binary") (.orOp (.isA (.var "sep") "Integer") (.binop .ne (.var "limit") (.sym "__sr_unset")))) (.send .nil "%oom:a limit of a line in a binary file" []) .nil) (.seq (.assign "s" (.ite (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "io") "gets" []) (.ite (.binop .eq (.var "limit") (.sym "__sr_unset")) (.send (.var "io") "gets" [(.var "sep")]) (.send (.var "io") "gets" [(.var "sep"), (.var "limit")])))) (.seq (.assign "to" (.send (.var "io") "pos" [])) (.seq (.ite (.andOp (.andOp (.andOp (.ivar "@pipe") (.notOp (.send (.ivar "@peer") "closed?" []))) (.binop .eq (.var "to") (.send (.var "io") "size" []))) (.orOp (.isA (.var "s") "NilClass") (.notOp (.andOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "s") "end_with?" [(.str "\n")]))))) (.send .nil "%oom:reading a line that a pipe has not finished" []) .nil) (.seq (.ite (.var "s") (.seq (.send .self "__sr_fill" [(.var "to")]) (.ite (.send .self "__sr_whole_line?" [(.var "s"), (.var "sep"), (.var "limit")]) (.ivarSet "@lineno" (.binop .add (.ivar "@lineno") (.int 1))) .nil)) .nil) (.seq (.ivarSet "@pos" (.var "to")) (.send .self "__sr_as_text" [(.var "s")]))))))))))
+
+/-- `class IO` の `def __sr_whole_line?(s, sep, limit)` -/
+def IO.«__sr_whole_line?» : MethodDef where
+  name := "__sr_whole_line?"
+  params := ["s", "sep", "limit"]
+  body := (.seq (.assign "n" (.ite (.isA (.var "sep") "Integer") (.var "sep") (.var "limit"))) (.seq (.ite (.orOp (.orOp (.orOp (.binop .eq (.var "n") (.sym "__sr_unset")) (.isA (.var "n") "NilClass")) (.binop .lt (.var "n") (.int 0))) (.binop .lt (.send (.var "s") "bytesize" []) (.var "n"))) (.ret (.bool true)) .nil) (.seq (.ite (.isA (.var "sep") "NilClass") (.ret (.bool false)) .nil) (.send (.var "s") "end_with?" [(.ite (.orOp (.isA (.var "sep") "Integer") (.binop .eq (.var "sep") (.sym "__sr_unset"))) (.str "\n") (.ite (.binop .eq (.var "sep") (.str "")) (.str "\n\n") (.var "sep")))]))))
 
 /-- `class IO` の `def each()` -/
 def IO.«each» : MethodDef where
@@ -245,7 +251,7 @@ def IO.«pid» : MethodDef where
 /-- `class IO` -/
 def «IO» : ClassDef where
   name := "IO"
-  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«__sr_path», .defn IO.«__sr_taken», .defn IO.«__sr_open», .defn IO.«__sr_reading», .defn IO.«__sr_settle», .defn IO.«__sr_whole», .defn IO.«__sr_fill», .defn IO.«__sr_as_text», .defn IO.«__sr_writing», .defn IO.«__sr_put», .defn IO.«write», .defn IO.«__sr_keeps», .defn IO.«close», .defn IO.«closed?», .defn IO.«__sr_length», .defn IO.«__sr_buffer», .defn IO.«__sr_give», .defn IO.«__sr_into», .defn IO.«read», .defn IO.«__sr_line», .defn IO.«each», .defn IO.«__sr_seekable», .defn IO.«__sr_move», .defn IO.«__sr_pos», .defn IO.«inspect», .defn IO.«pid»]
+  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«__sr_path», .defn IO.«__sr_taken», .defn IO.«__sr_open», .defn IO.«__sr_reading», .defn IO.«__sr_settle», .defn IO.«__sr_whole», .defn IO.«__sr_fill», .defn IO.«__sr_as_text», .defn IO.«__sr_writing», .defn IO.«__sr_put», .defn IO.«write», .defn IO.«__sr_keeps», .defn IO.«close», .defn IO.«closed?», .defn IO.«__sr_length», .defn IO.«__sr_buffer», .defn IO.«__sr_give», .defn IO.«__sr_into», .defn IO.«read», .defn IO.«__sr_line», .defn IO.«__sr_whole_line?», .defn IO.«each», .defn IO.«__sr_seekable», .defn IO.«__sr_move», .defn IO.«__sr_pos», .defn IO.«inspect», .defn IO.«pid»]
   includes := ["Enumerable"]
 
 /-- `class File` の `def __sr_library()` -/
@@ -948,7 +954,10 @@ def IO.«__sr_line» (call : Callee) : RubyM Value := do
     )
   let _ ← if (← var "s").truthy then (do
       let _ ← dispatch call (← selfVal) "__sr_fill" [← var "to"]
-      ivarSet "@lineno" (← binop .add (← ivar "@lineno") (← lit 1))
+      if (← dispatch call (← selfVal) "__sr_whole_line?" [← var "s", ← var "sep", ← var "limit"]).truthy then
+        ivarSet "@lineno" (← binop .add (← ivar "@lineno") (← lit 1))
+      else
+        pure .nil
     ) else (do
       pure .nil
     )
@@ -958,6 +967,25 @@ def IO.«__sr_line» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem IO.«__sr_line_eq» (call : Callee) : denote call CloseOnError.IO.«__sr_line».body = IO.«__sr_line» call := by
   simp only [CloseOnError.IO.«__sr_line», IO.«__sr_line», denote_unfold] <;> rfl
+
+/-- `class IO` の `def __sr_whole_line?(s, sep, limit)` を翻訳した Lean のコード。 -/
+def IO.«__sr_whole_line?» (call : Callee) : RubyM Value := do
+  let _ ← assign "n" (← (if (← isAM "Integer" (← var "sep")).truthy then (do var "sep") else (do var "limit")))
+  let _ ← if (← orM (do orM (do orM (do binop .eq (← var "n") (← symLit "__sr_unset")) (do isAM "NilClass" (← var "n"))) (do binop .lt (← var "n") (← lit 0))) (do binop .lt (← dispatch call (← var "s") "bytesize" []) (← var "n"))).truthy then (do
+      returnM (.bool true)
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← isAM "NilClass" (← var "sep")).truthy then (do
+      returnM (.bool false)
+    ) else (do
+      pure .nil
+    )
+  dispatch call (← var "s") "end_with?" [← (if (← orM (do isAM "Integer" (← var "sep")) (do binop .eq (← var "sep") (← symLit "__sr_unset"))).truthy then (do strLit "\n") else (do (if (← binop .eq (← var "sep") (← strLit "")).truthy then (do strLit "\n\n") else (do var "sep"))))]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem IO.«__sr_whole_line?_eq» (call : Callee) : denote call CloseOnError.IO.«__sr_whole_line?».body = IO.«__sr_whole_line?» call := by
+  simp only [CloseOnError.IO.«__sr_whole_line?», IO.«__sr_whole_line?», denote_unfold] <;> rfl
 
 /-- `class IO` の `def each()` を翻訳した Lean のコード。 -/
 def IO.«each» (call : Callee) : RubyM Value := do
