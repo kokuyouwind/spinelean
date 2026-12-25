@@ -91,7 +91,9 @@ counts = { "cruby" => ->(path) { run_cruby(path, timeout: 120) }, "spinel" => ->
 
     said, = Open3.capture2e(ENV.fetch("SPINEL"), path, "-o", File.join(build, "refused.bin"))
     at = said[/^spinel: .*?\.rb:(\d+): /, 1] or break
-    kept.delete_at((at.to_i - HEAD.lines.size - 1) / 2)
+    index = (at.to_i - HEAD.lines.size - 1) / 2
+    abort "rational-operands-check: Spinel が式でない所を断った: #{said[0, 300]}" unless index.between?(0, kept.size - 1)
+    kept.delete_at(index)
   end
   r = run.(path)
   abort "rational-operands-check: #{mode} の実行が失敗した: #{r.show[0, 300]}" unless r.status == 0

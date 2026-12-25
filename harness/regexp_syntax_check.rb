@@ -5,6 +5,7 @@
 # 1. 文字の種類: `[[:名前:]]`・`\p{名前}`・`\w` などと、それを組み合わせた文字クラスを、ASCII の全部の文字と代表の文字に総当たりで照合する
 # 2. ランダムな正規表現: Onigmo の書き方（`\u`・`&&`・`(?>…)`・`\k<1>`・`*+`・空に当たる繰り返しなど）で作り、日本語などを含む文字列に
 #    `match`・`gsub`・`sub`・`scan`・`split`・`index`・`rindex`・`partition`・`rpartition`・`inspect` を呼ぶ
+# 3. ランダムな入れ子の文字クラス（`[a[^[\D]]]` など）: 固定した文字列の中の、当たる文字を比べる
 #
 # CRuby が RegexpError にする書き方は捨てる。意味論が読まない書き方と決めない照合は数えるだけにする（近い形に読み替えていれば 1・2 が見つける）。
 #
@@ -85,6 +86,17 @@ empties = lambda do |depth|
   end.join
 end
 
+# 入れ子の文字クラス。CRuby は、二重の否定を集合の計算と違う答えにすることがある
+CLASS_ITEMS = %w[a 1 é b-y à-ü \u0080-\u{10ffff} \d \w \s \h \D \W \S \H [:alpha:] [:digit:] [:^alpha:] [:^digit:] \p{Alpha} \P{Digit} \p{^Alpha}].freeze
+nested = lambda do |depth|
+  item = -> { depth.positive? && rng.rand < 0.5 ? nested.(depth - 1) : pick.(CLASS_ITEMS) }
+  "[#{"^" if rng.rand < 0.45}#{Array.new(1 + rng.rand(2)) { item.() }.join}#{"&&#{item.()}" if rng.rand < 0.2}]"
+end
+
+NESTED_BODY = <<~'RUBY'
+  def show(src, _, text) = p(text.scan(Regexp.new(src)))
+RUBY
+
 BODY = <<~'RUBY'
   def show(src, opts, text)
     re = Regexp.new(src, opts)
@@ -113,6 +125,12 @@ while cases.size < count
     rejected += 1
   end
 end
+nested_cases = Array.new(count * 5) { nested.(1 + rng.rand(2)) }.uniq.filter_map do |src|
+  Regexp.new(src)
+  [src, 0, "aé1 Zü_あ\n"]
+rescue RegexpError
+  nil
+end
 $VERBOSE = quiet
 
 run_pair = lambda do |program, name|
@@ -131,17 +149,18 @@ run_pair = lambda do |program, name|
 end
 
 # 対象外で止まったら、止まったものを1つずつに分けてもう一度動かす
-run_cases = lambda do |cs, name|
-  program = BODY + cs.map { |src, opts, text| "show(#{src.dump}, #{opts}, #{text.dump})\n" }.join
+run_cases = lambda do |cs, name, body = BODY|
+  program = body + cs.map { |src, opts, text| "show(#{src.dump}, #{opts}, #{text.dump})\n" }.join
   kind, why = run_pair.(program, name)
   next [[kind, cs.size, why]] if kind != :cut || cs.size == 1
 
   half = cs.size / 2
-  run_cases.(cs[0...half], "#{name}a") + run_cases.(cs[half..], "#{name}b")
+  run_cases.(cs[0...half], "#{name}a", body) + run_cases.(cs[half..], "#{name}b", body)
 end
 
 jobs = class_programs.each_with_index.map { |prog, i| -> { run_pair.(prog, "class#{i}").then { |k, why| [[k == :cut ? :bad : k, 0, why]] } } } +
-       cases.each_slice(12).each_with_index.map { |cs, i| -> { run_cases.(cs, "#{seed}_#{i}") } }
+       cases.each_slice(12).each_with_index.map { |cs, i| -> { run_cases.(cs, "#{seed}_#{i}") } } +
+       nested_cases.each_slice(100).each_with_index.map { |cs, i| -> { run_cases.(cs, "nested#{seed}_#{i}", NESTED_BODY).map { |k, m, why| [k == :bad ? k : :"nested_#{k}", m, why] } } }
 workers = [Etc.nprocessors, 4].min
 pipes = Array.new(workers) do |w|
   reader, writer = IO.pipe
@@ -160,4 +179,4 @@ if (bad = results.find { _1[0] == :bad })
 end
 n = results.group_by(&:first).transform_values { |rs| rs.sum { _1[1] } }
 abort "regexp-syntax-check: 最後まで比べられたものが少ない（#{n}）" if n.fetch(:same, 0) * 3 < count
-puts "regexp-syntax-check: ok（文字クラス #{CLASSES.size * 2 + CASELESS.size} 個と文字の総当たり、ランダムな正規表現 #{count} 個のうち一致 #{n[:same]}・意味論の対象外 #{n.fetch(:cut, 0)}、CRuby が断って捨てたもの #{rejected}）"
+puts "regexp-syntax-check: ok（文字クラス #{CLASSES.size * 2 + CASELESS.size} 個と文字の総当たり、ランダムな正規表現 #{count} 個のうち一致 #{n[:same]}・意味論の対象外 #{n.fetch(:cut, 0)}、入れ子の文字クラス #{nested_cases.size} 個のうち一致 #{n.fetch(:nested_same, 0)}・意味論の対象外 #{n.fetch(:nested_cut, 0)}、CRuby が断って捨てたもの #{rejected}）"

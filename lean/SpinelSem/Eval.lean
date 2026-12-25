@@ -3792,6 +3792,10 @@ def rangeEndWraps (e : Option Int) (x : Bool) : Bool := !x && e == some 92233720
 /-- Spinel モードの `rangeEndWraps`。 -/
 def rangeWrapOom : Error := .outOfModel "a Range that includes 2**63-1 as an index (Spinel mode)"
 
+/-- `String#[]=` の Range の終わり。`rangeEndWraps` の Range は、Spinel では終わりのない Range と同じく末尾まで読む。 -/
+def strRangeEnd (mode : IntMode) (e : Option Int) (x : Bool) : Option Int :=
+  if mode = .spinel ∧ rangeEndWraps e x = true then none else e
+
 /-- String の `[]`・`slice`・`byteslice` の、Range の引数と Integer でない引数（CRuby 4.0.4 の `rb_str_aref`）。
 ほかの呼び出しは `evalUnary`。 -/
 def strIdxE (s : String) (f : String) (ws : List Value) (mode : IntMode := .cruby) : Except Error Value :=
@@ -13990,7 +13994,7 @@ def strAsetE (s : String) (ws : List Value) (mode : IntMode := .cruby) : Except 
         | none => .error (.exc "IndexError" s!"regexp group {g} not matched")
         | some (b, e) => upd b (e - b : Nat) (← strArgE v)
   let rng (a b : Option Int) (x : Bool) (t : String) (ws : List Value) : Except Error String :=
-    match rangeBegLen cs.length a b x with
+    match rangeBegLen cs.length a (strRangeEnd mode b x) x with
     | .ok (b, l) => upd b l t
     | .error (c, m) => .error (.exc c s!"{(ws.headD .nil).toS} {m}")
   match ws with
@@ -14010,7 +14014,7 @@ def strAsetE (s : String) (ws : List Value) (mode : IntMode := .cruby) : Except 
       match idxRange? w with
       | some r => do
         let (a, b, x) ← r
-        match rangeBegLen cs.length a b x with
+        match rangeBegLen cs.length a (strRangeEnd mode b x) x with
         | .ok (b, l) => upd b l (← strArgE v)
         | .error (c, m) => .error (.exc c (s!"{w.toS} {m}"))
       | none =>

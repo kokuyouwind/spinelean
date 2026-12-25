@@ -19,6 +19,7 @@ CRuby は、添字・個数・長さの引数を C の `long` に変換する（
 | 個数 | `first`・`take`・`drop`・`last`・`min(n)`・`max(n)`・`rotate`・`combination`・`cycle`・`each_slice`・`*` | 入れ物を先に作るものは、`2**60` 以上で ArgumentError（`array size too big` など） |
 | C の `int` | 組の番号・`split` の上限・基数・丸める桁数 | `2**31` から RangeError（`integer … too big to convert to 'int'`） |
 | 終わりが `2**63 - 1` の Range | `slice`・`slice!`・`values_at`・`fill` | CRuby は終わりに 1 を足してあふれる。`xs[0..2**63-1]` は空の配列、`xs.slice!(1..2**63-1)` は ArgumentError |
+| 終わりが `2**63 - 1` の Range への代入 | `String#[]=` | CRuby は同じようにあふれ、`s[0..2**63-1] = "x"` が先頭への挿入になる。Spinel は末尾まで置き換える（Spinel モードもそうする） |
 | 幅 | `ljust`・`rjust`・`center` | `2**63 - 1` は ArgumentError（`argument too big`） |
 
 Spinel の結果が CRuby と違うところ（大きな個数でも値を返す `min(n)` など）は、Spinel モードでは意味論の対象外にした。

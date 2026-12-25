@@ -44,6 +44,13 @@ inductive ReItem where
   | not : ReItem → ReItem
   deriving Repr, DecidableEq, Inhabited
 
+/-- 否定の項目（`\D`・`[:^alpha:]`・`[^…]` など）を、入れ子の中にでも含むか。 -/
+def ReItem.hasNeg : ReItem → Bool
+  | .ch _ | .range _ _ | .nothing => false
+  | .digit b | .word b | .space b | .hex b | .ctype _ b => !b
+  | .or a b | .and a b => a.hasNeg || b.hasNeg
+  | .not _ => true
+
 /-- 正規表現の木。`group (some g)` は g 番目の組（1から）、`group none` は `(?:...)`。
 `rep a m mx g` は a の m 回以上 mx 回以下（`none` は上限なし）の繰り返しで、g なら長い方から試す。 -/
 inductive ReNode where
@@ -366,8 +373,9 @@ def reClassItems : Nat → List Char → List ReItem → Option (List ReItem × 
       match cs with
       | ':' :: r => (rePosix r).bind (fun (it, r) => set it r)
       | '^' :: r => (reClassItems fuel r []).bind (fun (its, r) =>
-        -- `[a[^\D]]` は、CRuby では ASCII でない文字にも当たる（Onigmo の誤りと見られる）ので読まない
-        if its.contains (.digit false) then none else set (.not (.ofList its)) r)
+        -- `[a[^\D]]`・`[a[^[\D]]]`・`[[^\S[^a]]]` のような二重の否定は、CRuby の答えが集合の計算と合わないことがある
+        -- （Onigmo の誤りと見られる）ので読まない
+        if its.any ReItem.hasNeg then none else set (.not (.ofList its)) r)
       | r => (reClassItems fuel r []).bind (fun (its, r) => set (.ofList its) r)
     else if c == '&' ∧ cs.head? = some '&' then
       if acc.isEmpty then none

@@ -77,6 +77,7 @@
 - `arrIndexE`・`strIndexE`: 配列と String の添字。`long` に収まらなければ RangeError
 - `longArgErr`・`intArgErr?`: C の `long`・`int` に変換できない引数の RangeError。添字・個数・長さ・幅・組の番号・基数・桁数を取る
   組み込みのメソッドが使う
+- `strRangeEnd`: `s[a..2**63-1] = t` の終わり。CRuby は終わりに 1 を足してあふれ、Spinel は末尾まで読むので、モードで分けた
 - `timesHugeE`・`hugeCntE`・`nminHugeE` など: 大きすぎる個数の ArgumentError
 - 意味論の対象外に移したもの: 結果か、先に作る入れ物が 2^30 個を超える呼び出し（NoMemoryError になるかどうかが環境で変わる）と、
   Spinel の結果が CRuby と違う大きな個数（Spinel モードだけ）
