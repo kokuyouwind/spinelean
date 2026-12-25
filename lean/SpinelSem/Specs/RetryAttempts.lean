@@ -122,7 +122,7 @@ theorem attempts_loop (n limit : Int) (k : Nat) (c : Ctx) (st : St) (hlim : Fits
       · -- 失敗して、まだ上限に届いていないので retry
         have hh : pickM [handlerM] 0 c (triesSt st n limit (t + 1)) = (.error .retry, triesSt st n limit (t + 1)) := by
           simp [pickM, handlerM, rubym, var_run, triesSt, Env.lookup, List.lookup, evalBinOp_lt, hl, retryM_run]
-        rw [rescueLoop_retry hbody (select_arg _) (by simp) hh]
+        rw [rescueLoop_retry hbody (select_arg _) hh]
         obtain ⟨x, hx⟩ := ih (t + 1) (by omega) hl (by omega)
         refine ⟨x, hx.trans ?_⟩
         have : max n (t + 1 + 1) = max n (t + 1) := by omega
@@ -131,7 +131,7 @@ theorem attempts_loop (n limit : Int) (k : Nat) (c : Ctx) (st : St) (hlim : Fits
         have hh : pickM [handlerM] 0 c (triesSt st n limit (t + 1)) = (.ok (.int (-1)), triesSt st n limit (t + 1)) := by
           simp [pickM, handlerM, rubym, var_run, triesSt, Env.lookup, List.lookup, evalBinOp_lt, hl, lit_run hm1]
         refine ⟨t + 1, ?_⟩
-        rw [rescueLoop_caught hbody (select_arg _) (by simp) hh (by simp)]
+        rw [rescueLoop_caught hbody (select_arg _) hh (by simp)]
         have : ¬ n ≤ limit := by omega
         simp [this]
     · -- 成功したので else の節（tries の値）

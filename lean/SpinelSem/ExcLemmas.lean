@@ -48,24 +48,17 @@ theorem rescueM_uncaught {body : RubyM Value} {arms : List RescueArm} {hs : List
     rescueM body arms hs c st = (.error (.exc cls msg rv), s) := by
   simp [rescueM, rescueO, h, hn]
 
-/-- `rescueO` は例外の種類を先に見るので、前提の並びを入れ替える。 -/
-theorem overflow_perm_eq {a b d : Prop} (h : (a ∧ b ∧ d) = False) : (b ∧ d ∧ a) = False :=
-  eq_false fun ⟨hb, hd, ha⟩ => h ▸ ⟨ha, hb, hd⟩
-
-/-- 本体が例外 `cls` で止まり、`i` 番目の節（変数なし）が捕まえるなら、その節の本体を実行する
-（Spinel モードの整数のオーバーフローを除く）。 -/
+/-- 本体が例外 `cls` で止まり、`i` 番目の節（変数なし）が捕まえるなら、その節の本体を実行する。 -/
 theorem rescueM_caught {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {cls msg : String} {rv : Value} {s : St}
-    {i : Nat} (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (i, none))
-    (hov : ¬ (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow")) :
+    {i : Nat} (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (i, none)) :
     rescueM body arms hs c st = pickM hs i c s := by
-  simp only [rescueM, rescueO, h, hsel, ite_eq_right_of_eq_false _ _ (overflow_perm_eq (eq_false hov))]
+  simp only [rescueM, rescueO, h, hsel]
 
 /-- `rescue => e` の節が捕まえるなら、ローカル変数 `e` に例外を入れてから、その節の本体を実行する。 -/
 theorem rescueM_caught_var {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {cls msg x : String} {rv : Value}
-    {s : St} {i : Nat} (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (i, some (.var x)))
-    (hov : ¬ (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow")) :
+    {s : St} {i : Nat} (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (i, some (.var x))) :
     rescueM body arms hs c st = pickM hs i c { s with env := s.env.set x (.exc cls msg rv) } := by
-  simp only [rescueM, rescueO, h, hsel, ite_eq_right_of_eq_false _ _ (overflow_perm_eq (eq_false hov)), mtargetO, bindO]
+  simp only [rescueM, rescueO, h, hsel, mtargetO, bindO]
 
 /-- 本体が正常に終われば、ensure の本体を実行し、本体の値を返す。 -/
 theorem ensureM_ok {body e : RubyM Value} {v w : Value} {s s' : St}

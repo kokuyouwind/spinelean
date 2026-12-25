@@ -156,6 +156,7 @@ def __sr_pack_shown(x)
 end
 def __sr_pack_integer(x)
   return x if x.is_a?(Integer)
+  return __sr_pack_whole(x) if x.is_a?(Float) && x.finite? && (x >= 9223372036854775808.0 || x < -9223372036854775808.0)
   return x.to_i if x.is_a?(Float) || x.is_a?(Rational)
   raise(TypeError, "no implicit conversion of #{__sr_pack_kind(x)} into Integer")
 end
@@ -347,11 +348,18 @@ def __sr_unpack(s, format, one)
   end
   one ? nil : values
 end
+# 64 ビットに収まらない Float の整数の値（`to_i` は、Spinel では RangeError）
+def __sr_pack_whole(x)
+  parts = Math.frexp(x)
+  __sr_exact_shift((parts[0] * 9007199254740992.0).to_i, parts[1] - 53)
+end
+def __sr_exact_shift(n, k) = n << k
 def __sr_unpack_number(s, at, type, size, little)
   top = s.getbyte(little ? at + size - 1 : at)
-  n = __sr_pack_among(type, "QJ") ? top : __sr_pack_among(type, "qj") ? (top >= 128 ? top - 256 : top) : top & 127
+  n = __sr_pack_among(type, "QJqj") ? (top >= 128 ? top - 256 : top) : top & 127
   (size - 1).times { |i| n = n * 256 + s.getbyte(little ? at + size - 2 - i : at + 1 + i) }
-  if __sr_pack_among(type, "QJqj") then n
+  if __sr_pack_among(type, "QJ") && n < 0 then n + __sr_exact_shift(1, 64)
+  elsif __sr_pack_among(type, "QJqj") then n
   elsif size == 8 then __sr_unpack_float(top >= 128, n >> 52, n & 4503599627370495, 2047, 1075, 4503599627370496)
   else __sr_unpack_float(top >= 128, n >> 23, n & 8388607, 255, 150, 8388608)
   end

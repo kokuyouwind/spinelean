@@ -1,6 +1,4 @@
-# lean-out-of-model: spinel
-# Spinel モードの Integer のあふれ（RangeError）を rescue したときは意味論の対象外。
-# CRuby では多倍長になるので rescue に入らない
+# while の中で増える変数は、Spinel が Bignum の型にする。CRuby と同じく多倍長になり、rescue に入らない
 def big(n)
   x = 1
   i = 0

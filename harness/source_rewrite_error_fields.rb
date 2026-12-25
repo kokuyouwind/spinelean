@@ -320,7 +320,7 @@ module SourceRewrite
                 when :key then "raise(ArgumentError, \"no key is available\") if a.empty?; a[2][0]"
                 else "#{PREFIX}out_of_model(\"args of an exception\") if a.size < 3; a[2]"
                 end
-        lacks = "#{"#{PREFIX}out_of_model(\"key of an exception\") if e.class.to_s == \"NoMatchingPatternKeyError\"; " if name == :key && code.include?("NoMatchingPattern")}#{"raise(ArgumentError, \"wrong number of arguments (given 0, expected 1)\") if e.is_a?(Hash); " if name == :key}raise(NoMethodError, \"undefined method '#{name}' for an instance of \#{e.class}\")"
+        lacks = "#{"#{PREFIX}out_of_model(\"key of an exception\") if e.class.to_s == \"NoMatchingPatternKeyError\"; " if name == :key && code.include?("NoMatchingPattern")}#{"raise(ArgumentError, \"wrong number of arguments (given 0, expected 1)\") if e.is_a?(Hash); " if name == :key}raise(NoMethodError, \"undefined method '#{name}' for \#{#{kind_text("e")}}\")"
         out << "def #{PREFIX}error_#{name}(e, c); unless #{owners.map { |k| "e.is_a?(#{k})" }.join(" || ")}; #{lacks}; end; a = #{PREFIX}error_call(e, c); #{value}; end; "
       end
       out

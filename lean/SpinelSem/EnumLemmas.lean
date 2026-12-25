@@ -144,7 +144,8 @@ theorem sum_arr_pure {mode : IntMode} {blk : List Value → St → Outcome Value
     (hb : ∀ x ∈ ys, blk [x] st = (.ok (g x), st)) (hn : ys.length < n) (hs : sumInts mode (.int 0) (ys.map g) = .ok v) :
     blockSendO mode blk n (.ref "Array" b) "sum" [] st = (.ok v, st) := by
   have h := sumIterO_of_blockLoop (k := blockSumO mode (.int 0)) (blockLoop_arr_pure ha hb n 0 (by omega))
-  simp [blockSendO, h, blockSumO, hs]
+  rw [show blockSumO mode (.int 0) _ st = (.ok v, st) by simp [blockSumO, hs]] at h
+  exact sumStopO_of_iter h
 
 /-! ## Hash -/
 

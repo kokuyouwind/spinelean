@@ -72,6 +72,7 @@ tests/programs/byte_rebuild.rb ByteRebuild
 tests/programs/byte_truncate.rb ByteTruncate
 tests/programs/calendar.rb Calendar
 tests/programs/case_bands.rb CaseBands
+tests/programs/checked_add.rb CheckedAdd
 tests/programs/chunk_each.rb ChunkEach
 tests/programs/chunk_err_more.rb ChunkErrMore
 tests/programs/chunk_key_index.rb ChunkKeyIndex
@@ -297,6 +298,7 @@ tests/programs/map_mutating.rb MapMutating
 tests/programs/map_with_index_each.rb MapWithIndexEach
 tests/programs/map_with_index_state.rb MapWithIndexState
 tests/programs/marshal_deep_copy.rb MarshalDeepCopy
+tests/programs/meter_status.rb MeterStatus
 tests/programs/meter_update.rb MeterUpdate
 tests/programs/money_clamp.rb MoneyClamp
 tests/programs/money_numeric.rb MoneyNumeric
@@ -309,6 +311,7 @@ tests/programs/nil_cell.rb NilCell
 tests/programs/object_introspect.rb ObjectIntrospect
 tests/programs/observable.rb Observable heartbeats=400000
 tests/programs/open_class.rb OpenClass
+tests/programs/optional_price.rb OptionalPrice
 tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
@@ -316,6 +319,7 @@ tests/programs/parcel_fee.rb ParcelFee
 tests/programs/parcel_labels.rb ParcelLabels
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
+tests/programs/peak_temperature.rb PeakTemperature
 tests/programs/point_memo.rb PointMemo
 tests/programs/price_table.rb PriceTable
 tests/programs/price_tags.rb PriceTags
@@ -426,6 +430,7 @@ tests/programs/time_zone_days.rb TimeZoneDays input
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc
+tests/programs/turned_shapes.rb TurnedShapes
 tests/programs/unary_plus.rb UnaryPlus
 tests/programs/uniq_mutating.rb UniqMutating
 tests/programs/uniq_plain.rb UniqPlain

@@ -43,11 +43,9 @@ theorem rescueLoop_ok {body : RubyM Value} {arms : List RescueArm} {hs : List (R
 theorem rescueLoop_caught {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {els : RubyM Value}
     {he : Bool} {n j : Nat} {cls msg : String} {rv : Value} {s : St} {r : Outcome Value}
     (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (j, none))
-    (hov : (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow" = true) = False)
     (hh : pickM hs j c s = r) (hr : r.1 ≠ .error .retry) :
     rescueLoop body arms hs els he c (n + 1) st = r := by
-  have hov := overflow_perm_eq hov
-  simp only [rescueLoop_succ, h, rescueExO, rescueO, hsel, hov, ite_false, hh]
+  simp only [rescueLoop_succ, h, rescueExO, rescueO, hsel, hh]
   rcases r with ⟨e | v, s'⟩
   · cases e <;> first | rfl | exact absurd rfl hr
   · rfl
@@ -56,11 +54,9 @@ theorem rescueLoop_caught {body : RubyM Value} {arms : List RescueArm} {hs : Lis
 theorem rescueLoop_retry {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {els : RubyM Value}
     {he : Bool} {n j : Nat} {cls msg : String} {rv : Value} {s s' : St}
     (h : body c st = (.error (.exc cls msg rv), s)) (hsel : rescueSelect s.heap cls arms = some (j, none))
-    (hov : (c.mode = .spinel ∧ cls = "RangeError" ∧ msg.startsWith "integer overflow" = true) = False)
     (hh : pickM hs j c s = (.error .retry, s')) :
     rescueLoop body arms hs els he c (n + 1) st = rescueLoop body arms hs els he c n s' := by
-  have hov := overflow_perm_eq hov
-  simp only [rescueLoop_succ, h, rescueExO, rescueO, hsel, hov, ite_false, hh, retryO_retry]
+  simp only [rescueLoop_succ, h, rescueExO, rescueO, hsel, hh, retryO_retry]
 
 /-- どの節も捕まえなければ、その例外。 -/
 theorem rescueLoop_uncaught {body : RubyM Value} {arms : List RescueArm} {hs : List (RubyM Value)} {els : RubyM Value}

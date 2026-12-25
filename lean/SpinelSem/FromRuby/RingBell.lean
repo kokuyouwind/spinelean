@@ -28,13 +28,13 @@ def «__sr_error_call» : MethodDef where
 def «__sr_error_receiver» : MethodDef where
   name := "__sr_error_receiver"
   params := ["e", "c"]
-  body := (.seq (.ite (.orOp (.orOp (.isA (.var "e") "NameError") (.isA (.var "e") "KeyError")) (.isA (.var "e") "FrozenError")) .nil (.raiseC "NoMethodError" (.interp [(.str "undefined method 'receiver' for an instance of "), (.send .nil "%conv" [(.str "%class"), (.var "e")])]))) (.seq (.assign "a" (.call "__sr_error_call" [(.var "e"), (.var "c")])) (.seq (.ite (.send (.var "a") "empty?" []) (.raiseC "ArgumentError" (.str "no receiver is available")) .nil) (.send (.var "a") "[]" [(.int 0)]))))
+  body := (.seq (.ite (.orOp (.orOp (.isA (.var "e") "NameError") (.isA (.var "e") "KeyError")) (.isA (.var "e") "FrozenError")) .nil (.raiseC "NoMethodError" (.interp [(.str "undefined method 'receiver' for "), (.ite (.isA (.var "e") "NilClass") (.str "nil") (.ite (.binop .eq (.var "e") (.bool true)) (.str "true") (.ite (.binop .eq (.var "e") (.bool false)) (.str "false") (.ite (.send (.arr [(.str "Class"), (.str "Module")]) "index" [(.send (.send .nil "%conv" [(.str "%class"), (.var "e")]) "to_s" [])]) (.interp [(.ite (.binop .eq (.send (.send .nil "%conv" [(.str "%class"), (.var "e")]) "to_s" []) (.str "Class")) (.str "class") (.str "module")), (.str " "), (.var "e")]) (.interp [(.str "an instance of "), (.send .nil "%conv" [(.str "%class"), (.var "e")])])))))]))) (.seq (.assign "a" (.call "__sr_error_call" [(.var "e"), (.var "c")])) (.seq (.ite (.send (.var "a") "empty?" []) (.raiseC "ArgumentError" (.str "no receiver is available")) .nil) (.send (.var "a") "[]" [(.int 0)]))))
 
 /-- `def __sr_error_args(e, c)` -/
 def «__sr_error_args» : MethodDef where
   name := "__sr_error_args"
   params := ["e", "c"]
-  body := (.seq (.ite (.isA (.var "e") "NoMethodError") .nil (.raiseC "NoMethodError" (.interp [(.str "undefined method 'args' for an instance of "), (.send .nil "%conv" [(.str "%class"), (.var "e")])]))) (.seq (.assign "a" (.call "__sr_error_call" [(.var "e"), (.var "c")])) (.seq (.ite (.binop .lt (.send (.var "a") "size" []) (.int 3)) (.send .nil "%oom:args of an exception" []) .nil) (.send (.var "a") "[]" [(.int 2)]))))
+  body := (.seq (.ite (.isA (.var "e") "NoMethodError") .nil (.raiseC "NoMethodError" (.interp [(.str "undefined method 'args' for "), (.ite (.isA (.var "e") "NilClass") (.str "nil") (.ite (.binop .eq (.var "e") (.bool true)) (.str "true") (.ite (.binop .eq (.var "e") (.bool false)) (.str "false") (.ite (.send (.arr [(.str "Class"), (.str "Module")]) "index" [(.send (.send .nil "%conv" [(.str "%class"), (.var "e")]) "to_s" [])]) (.interp [(.ite (.binop .eq (.send (.send .nil "%conv" [(.str "%class"), (.var "e")]) "to_s" []) (.str "Class")) (.str "class") (.str "module")), (.str " "), (.var "e")]) (.interp [(.str "an instance of "), (.send .nil "%conv" [(.str "%class"), (.var "e")])])))))]))) (.seq (.assign "a" (.call "__sr_error_call" [(.var "e"), (.var "c")])) (.seq (.ite (.binop .lt (.send (.var "a") "size" []) (.int 3)) (.send .nil "%oom:args of an exception" []) .nil) (.send (.var "a") "[]" [(.int 2)]))))
 
 /-- `class Bell` の `def initialize(sound)` -/
 def Bell.«initialize» : MethodDef where
@@ -195,7 +195,7 @@ def «__sr_error_receiver» (call : Callee) : RubyM Value := do
   let _ ← if (← orM (do orM (do isAM "NameError" (← var "e")) (do isAM "KeyError" (← var "e"))) (do isAM "FrozenError" (← var "e"))).truthy then (do
       pure .nil
     ) else (do
-      raiseCM "NoMethodError" (← interp [← strLit "undefined method 'receiver' for an instance of ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]])
+      raiseCM "NoMethodError" (← interp [← strLit "undefined method 'receiver' for ", ← (if (← isAM "NilClass" (← var "e")).truthy then (do strLit "nil") else (do (if (← binop .eq (← var "e") (.bool true)).truthy then (do strLit "true") else (do (if (← binop .eq (← var "e") (.bool false)).truthy then (do strLit "false") else (do (if (← dispatch call (← arrLit [← strLit "Class", ← strLit "Module"]) "index" [← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]) "to_s" []]).truthy then (do interp [← (if (← binop .eq (← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]) "to_s" []) (← strLit "Class")).truthy then (do strLit "class") else (do strLit "module")), ← strLit " ", ← var "e"]) else (do interp [← strLit "an instance of ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]]))))))))])
     )
   let _ ← assign "a" (← call "__sr_error_call" [← var "e", ← var "c"])
   let _ ← if (← dispatch call (← var "a") "empty?" []).truthy then (do
@@ -214,7 +214,7 @@ def «__sr_error_args» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "NoMethodError" (← var "e")).truthy then (do
       pure .nil
     ) else (do
-      raiseCM "NoMethodError" (← interp [← strLit "undefined method 'args' for an instance of ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]])
+      raiseCM "NoMethodError" (← interp [← strLit "undefined method 'args' for ", ← (if (← isAM "NilClass" (← var "e")).truthy then (do strLit "nil") else (do (if (← binop .eq (← var "e") (.bool true)).truthy then (do strLit "true") else (do (if (← binop .eq (← var "e") (.bool false)).truthy then (do strLit "false") else (do (if (← dispatch call (← arrLit [← strLit "Class", ← strLit "Module"]) "index" [← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]) "to_s" []]).truthy then (do interp [← (if (← binop .eq (← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]) "to_s" []) (← strLit "Class")).truthy then (do strLit "class") else (do strLit "module")), ← strLit " ", ← var "e"]) else (do interp [← strLit "an instance of ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]]))))))))])
     )
   let _ ← assign "a" (← call "__sr_error_call" [← var "e", ← var "c"])
   let _ ← if (← binop .lt (← dispatch call (← var "a") "size" []) (← lit 3)).truthy then (do

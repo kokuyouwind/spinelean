@@ -189,7 +189,7 @@ theorem iter_error_call (ms : Methods) (hf : ms.find? "iter_error" = some FloatR
   · rw [FloatRangeSpec.Code.«iter_error_eq»]
     have hp : FloatRangeSpec.«iter_error».params = ["a", "b"] := rfl
     simp only [FloatRangeSpec.Code.«iter_error», hp, List.zip_cons_cons, List.zip_nil_left]
-    rw [rescueM_caught_var hbody (rescueSelect_typeError _) (by simp)]
+    rw [rescueM_caught_var hbody (rescueSelect_typeError _)]
     rfl
   · simpa using ho
 

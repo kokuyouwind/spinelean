@@ -74,19 +74,17 @@ def wBigBody (n : Int) : List Nat :=
   let bs := if bs.length % 2 = 1 then bs ++ [0] else bs
   (if n < 0 then 45 else 43) :: wLong (bs.length / 2) ++ bs
 
-/-- `l` より後を読む: 符号、語の数、その2倍のバイト。 -/
+/-- `l` より後を読む: 符号、語の数、その2倍のバイト。符号は、`-` のほかはどのバイトも正（CRuby の `r_object`）。 -/
 def rBigBody : List Nat → Option (Int × List Nat)
   | s :: r =>
-    if s = 43 ∨ s = 45 then
-      match rLong r with
-      | some (len, r') =>
-        if 0 ≤ len ∧ 2 * len.toNat ≤ r'.length then
-          match leNat (2 * len.toNat) r' with
-          | some (m, r'') => some (if s = 45 then -(m : Int) else m, r'')
-          | none => none
-        else none
-      | none => none
-    else none
+    match rLong r with
+    | some (len, r') =>
+      if 0 ≤ len ∧ 2 * len.toNat ≤ r'.length then
+        match leNat (2 * len.toNat) r' with
+        | some (m, r'') => some (if s = 45 then -(m : Int) else m, r'')
+        | none => none
+      else none
+    | none => none
   | [] => none
 
 /-- `w_float` が書く文字列: NaN は `nan`、無限大は `inf`・`-inf`、0 は `0`・`-0`、ほかは最短の数字の並び（`ruby_dtoa` のモード0）を、

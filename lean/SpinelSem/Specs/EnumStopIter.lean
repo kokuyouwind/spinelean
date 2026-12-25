@@ -307,7 +307,7 @@ theorem pair_diffs_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St) (ha : a
           simp [popFrameSt, hfr]
     obtain ⟨sE, hBody, heE, hoE, hrE⟩ := hB
     simp only [List.length_append, List.length_singleton, List.append_assoc, List.cons_append, List.nil_append]
-    erw [rescueM_caught hBody (stopIter_catches _) (by simp)]
+    erw [rescueM_caught hBody (stopIter_catches _)]
     simp only [pickM]
     refine ⟨sE, ?_, hoE, hrE⟩
     change bindO (Except.ok Value.nil, sE) _ = _

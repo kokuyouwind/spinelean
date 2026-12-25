@@ -94,6 +94,13 @@ module SourceRewrite
           return low if mode == :down
           (low / (up - low)).to_i.even? ? low : up
         end
+        def __sr_round_tens(x, digits, mode)
+          low = x.truncate(digits)
+          half = -5 * 10 ** (-digits - 1)
+          rest = x < low ? x - low : low - x
+          return low if rest > half || rest == half && (mode == :down || mode == :even && (low / half) % 4 == 0)
+          x.round(digits)
+        end
       RUBY
       # CRuby の numeric.c の round_half_even・round_half_down（どちらも x の絶対値で計算する）
       "__sr_round_scaled" => <<~'RUBY',
@@ -146,8 +153,13 @@ module SourceRewrite
       "__sr_round_to" => <<~'RUBY',
         def __sr_round_to(x, digits, h)
           return x.round(digits) if x.nil?
+          if x.is_a?(Rational) && !digits.is_a?(Integer)
+            __sr_half(h) rescue __sr_out_of_model("Rational#round(half:) with two wrong arguments")
+            raise(TypeError, "not an integer")
+          end
           __sr_out_of_model("round(half:) with digits that are not an Integer") unless digits.is_a?(Integer)
-          return __sr_round_exact(x, digits, __sr_half(h)) if x.is_a?(Integer) || x.is_a?(Rational)
+          return __sr_round_exact(x, digits, __sr_half(h)) if x.is_a?(Integer) || x.is_a?(Rational) && (digits >= 0 || digits < -19)
+          return __sr_round_tens(x, digits, __sr_half(h)) if x.is_a?(Rational)
           return __sr_round_float(x, digits, __sr_half(h)) if x.is_a?(Float)
           __sr_out_of_model("round(half:) of this class")
         end

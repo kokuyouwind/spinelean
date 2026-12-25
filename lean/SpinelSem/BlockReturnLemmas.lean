@@ -90,19 +90,10 @@ theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : Me
 /-- `Integer#floor(-k)`・`ceil(-k)`・`round(-k)`・`truncate(-k)`（`1 ≤ k ≤ 18`）は、結果がモードの範囲に収まれば
 `10^k` の倍数への丸め `intRoundTo r n k`。 -/
 theorem intRoundN_neg {mode : IntMode} {r : FloatRound} {n : Int} {k : Nat} (hk1 : 1 ≤ k) (hk2 : k ≤ 18)
-    (hf : Fits mode (intRoundTo r n k)) : intRoundN mode r n (-(k : Int)) = .ok (.int (intRoundTo r n k)) := by
+    (_hf : Fits mode (intRoundTo r n k)) : intRoundN mode r n (-(k : Int)) = .ok (.int (intRoundTo r n k)) := by
   have hk : (-(-(k : Int))).toNat = k := by omega
   unfold intRoundN
-  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
-  simp only [hk]
-  cases mode with
-  | cruby => rfl
-  | spinel =>
-    rcases hf with hf | ⟨hlo, hhi⟩
-    · cases hf
-    · have h5 : inInt64 (intRoundTo r n k) = true := by
-        simp only [inInt64, Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hlo, hhi⟩
-      rw [ite_eq_left ⟨by omega, h5⟩]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), hk]
 
 /-- 100 での切り捨て（`fdiv` は正の除数では `/` と同じ）。 -/
 theorem fdiv_pow10_two (a : Int) : a.fdiv (10 ^ 2) = a / 100 := by

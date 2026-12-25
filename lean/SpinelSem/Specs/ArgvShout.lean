@@ -48,7 +48,7 @@ theorem shout_frozen_call (k a : Nat) (s : String) (b : Bool) (c : Ctx) (st : St
   obtain ⟨m, hm⟩ := strRef_push_frozen (call := table [ArgvShout.«shout»] k) (c := c) (t := "!") hS
   show rescueM _ _ _ c S = _
   rw [rescueM_caught (st := S) (s := S) (i := 0) (cls := "FrozenError") (msg := m) (rv := .nil)
-    (by simpa [S, rubym, Env.lookup_cons] using hm) (rescueSelect_frozenError _) (by simp)]
+    (by simpa [S, rubym, Env.lookup_cons] using hm) (rescueSelect_frozenError _)]
   have hg : strGetF S.heap a = some s := by simp [strGetF, strGet, hS]
   simp [-strGetF, S, pickM, rubym, Env.lookup_cons, binop, binopO, strDeref, Value.isStrRef, hg]
 

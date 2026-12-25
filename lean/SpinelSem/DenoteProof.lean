@@ -288,12 +288,9 @@ theorem rescueO_congr {mode : IntMode} {arms : List RescueArm} {x x' : Outcome V
         obtain ⟨i, t⟩ := p
         rw [hsel] at h
         simp only at h ⊢
-        by_cases hsp : (c = "RangeError" ∧ m.startsWith "integer overflow" = true ∧ mode = .spinel)
-        · simp only [hsp, and_self, ite_true]
-        · simp only [hsp, ite_false] at h ⊢
-          cases t with
-          | none => exact hk i s h
-          | some t => exact bindO_congr (fun _ => rfl) (fun _ s' _ hc => hk i s' hc) h
+        cases t with
+        | none => exact hk i s h
+        | some t => exact bindO_congr (fun _ => rfl) (fun _ s' _ hc => hk i s' hc) h
     | _ => rfl
   · rfl
 
@@ -309,23 +306,21 @@ theorem rescueO_eventually {mode : IntMode} {arms : List RescueArm} {x : Outcome
       | none => exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsel]
       | some p =>
         obtain ⟨i, t⟩ := p
-        by_cases hsp : (c = "RangeError" ∧ m.startsWith "integer overflow" = true ∧ mode = .spinel)
-        · exact hX.mono fun F hF => by rw [hF]; simp only [rescueO, hsp, and_self, ite_true]
-        · cases t with
-          | none =>
-            have h' : Conv (k i s) := by simpa only [rescueO, hsel, hsp, ite_false] using h
-            exact (hX.and (hk i s h')).mono fun F ⟨h1, h2⟩ => by
+        cases t with
+        | none =>
+          have h' : Conv (k i s) := by simpa only [rescueO, hsel] using h
+          exact (hX.and (hk i s h')).mono fun F ⟨h1, h2⟩ => by
+            rw [h1]
+            simp only [rescueO, hsel]
+            exact h2
+        | some t =>
+          have h' : Conv (bindO (mtargetO t (.exc c m r) s) (fun _ s' => k i s')) := by
+            simpa only [rescueO, hsel] using h
+          exact (hX.and (bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ s' _ hc => hk i s' hc) h')).mono
+            fun F ⟨h1, h2⟩ => by
               rw [h1]
-              simp only [rescueO, hsel, hsp, ite_false]
+              simp only [rescueO, hsel]
               exact h2
-          | some t =>
-            have h' : Conv (bindO (mtargetO t (.exc c m r) s) (fun _ s' => k i s')) := by
-              simpa only [rescueO, hsel, hsp, ite_false] using h
-            exact (hX.and (bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ s' _ hc => hk i s' hc) h')).mono
-              fun F ⟨h1, h2⟩ => by
-                rw [h1]
-                simp only [rescueO, hsel, hsp, ite_false]
-                exact h2
     | _ => exact hX.mono fun F hF => by rw [hF]; rfl
   · exact hX.mono fun F hF => by rw [hF]; rfl
 
@@ -359,7 +354,7 @@ theorem conv_of_rescueExO {mode : IntMode} {arms : List RescueArm} {x : Outcome 
     {ke : Value → St → Outcome Value} {kr : St → Outcome Value}
     (h : Conv (rescueExO mode arms x k ke kr)) : Conv x := by
   rcases x with ⟨e | v, s⟩
-  · exact conv_of_rescueO (k := fun i s' => retryO (k i s') kr) h
+  · exact conv_of_rescueO (mode := mode) (k := fun i s' => retryO (k i s') kr) h
   · exact conv_ok _ _
 
 theorem rescueExO_congr {mode : IntMode} {arms : List RescueArm} {x x' : Outcome Value} {k k' : Nat → St → Outcome Value}
@@ -1102,6 +1097,29 @@ theorem invokeBuiltinO_eventually {mode : IntMode} {run : MethodDef → St → O
   · exact invokeDefO_eventually hr h
   · exact invokeBlockO_eventually hr h
 
+theorem classCallO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
+    {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (classCallO mode ms run f vs st)) :
+    classCallO mode ms run' f vs st = classCallO mode ms run f vs st := by
+  unfold classCallO at h ⊢
+  cases hp : classCallPlan mode ms f vs st with
+  | done o => rfl
+  | withBlock g ws => rw [hp] at h; exact invokeBlockO_congr hr h
+  | withProc g ws => rw [hp] at h; exact invokeProcArgO_congr hr h
+  | method d ws => rw [hp] at h; exact invokeDefO_congr hr h
+
+theorem classCallO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
+    {R : Nat → MethodDef → St → Outcome Value} {f : String} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → Eventually (fun F => R F m s = run m s))
+    (h : Conv (classCallO mode ms run f vs st)) :
+    Eventually (fun F => classCallO mode ms (R F) f vs st = classCallO mode ms run f vs st) := by
+  unfold classCallO at h ⊢
+  cases hp : classCallPlan mode ms f vs st with
+  | done o => exact Eventually.of fun _ => rfl
+  | withBlock g ws => rw [hp] at h; exact invokeBlockO_eventually hr h
+  | withProc g ws => rw [hp] at h; exact invokeProcArgO_eventually hr h
+  | method d ws => rw [hp] at h; exact invokeDefO_eventually hr h
+
 theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
     {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (invokeO mode ms run f vs st)) :
@@ -1127,7 +1145,7 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
           | none =>
             simp only [ht] at h ⊢
             cases hi : objIntrospect ms f vs st with
-            | none => rfl
+            | none => simp only [hi] at h ⊢; exact classCallO_congr hr h
             | some r =>
               rcases r with o | ⟨d, ws⟩
               · rfl
@@ -1173,7 +1191,7 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
           | none =>
             simp only [ht] at h ⊢
             cases hi : objIntrospect ms f vs st with
-            | none => exact Eventually.of fun _ => rfl
+            | none => simp only [hi] at h ⊢; exact classCallO_eventually hr h
             | some r =>
               rcases r with o | ⟨d, ws⟩
               · exact Eventually.of fun _ => rfl
@@ -3925,6 +3943,87 @@ theorem arySortBlockO_eventually {mode : IntMode} {blk : List Value → St → O
       | true => exact Eventually.of fun _ => rfl
       | false => exact bindO_eventually (fun hc => sortBlockModeO_eventually hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
 
+/-- 配列・Range のブロックつきの `sum` の congr。 -/
+theorem sumStopO_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value} {n n' : Nat}
+    {k : List Value → St → Outcome Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (sumStopO blk next n k st)) : sumStopO blk' next n' k st = sumStopO blk next n k st := by
+  have iter (nx : Nat → St → Option Value) (hc : Conv (sumIterO blk nx n k st)) : sumIterO blk' nx n' k st = sumIterO blk nx n k st :=
+    catchBrkO_congr (sumLoop_congr hb n n' [] 0 st hn) (fun _ _ _ => rfl) hc
+  have h1 : Conv (sumIterO blk next n k st) := by
+    intro he
+    generalize hr : sumIterO blk next n k st = r at he
+    rcases r with ⟨e | v, s⟩
+    · cases he
+      exact h (by simp only [sumStopO, hr])
+    · cases he
+  unfold sumStopO at h ⊢
+  rw [iter next h1]
+  split
+  · rename_i m s hr
+    simp only [hr] at h
+    split
+    · rename_i hm
+      simp only [hm, if_true] at h
+      have h2 : Conv (sumLoop (sumOk k) blk next [] 0 n st) := by
+        intro he
+        generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at he h
+        rcases q with ⟨e | v, s'⟩
+        · cases he
+          exact h rfl
+        · cases he
+      rw [sumLoop_congr hb n n' [] 0 st hn h2]
+      split
+      · rename_i rs s' hq
+        simp only [hq] at h
+        exact iter _ h
+      · rfl
+    · rfl
+  · rfl
+
+/-- 配列・Range のブロックつきの `sum` の「十分大きい fuel」版。 -/
+theorem sumStopO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {next : Nat → St → Option Value} {n : Nat} {k : List Value → St → Outcome Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (sumStopO blk next n k st)) :
+    Eventually (fun F => sumStopO (BLK F) next F k st = sumStopO blk next n k st) := by
+  have iter (nx : Nat → St → Option Value) (hc : Conv (sumIterO blk nx n k st)) :
+      Eventually (fun F => sumIterO (BLK F) nx F k st = sumIterO blk nx n k st) :=
+    catchBrkO_eventually (fun hc => sumLoop_eventually' hb hc) hc
+  have h1 : Conv (sumIterO blk next n k st) := by
+    intro he
+    generalize hr : sumIterO blk next n k st = r at he
+    rcases r with ⟨e | v, s⟩
+    · cases he
+      exact h (by simp only [sumStopO, hr])
+    · cases he
+  have e1 := iter next h1
+  unfold sumStopO at h ⊢
+  generalize hr : sumIterO blk next n k st = r at h e1 ⊢
+  split at h
+  · rename_i m s
+    by_cases hm : m = sumStopMsg
+    · simp only [hm, if_true] at h ⊢
+      have h2 : Conv (sumLoop (sumOk k) blk next [] 0 n st) := by
+        intro he
+        generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at he h
+        rcases q with ⟨e | v, s'⟩
+        · cases he
+          exact h rfl
+        · cases he
+      have e2 := sumLoop_eventually' hb h2
+      generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at h e2 ⊢
+      split at h
+      · rename_i rs s'
+        exact ((e1.and e2).and (iter _ h)).mono fun F ⟨⟨a, b⟩, c⟩ => by simp only [a, hm, if_true, b]; exact c
+      · exact (e1.and e2).mono fun F ⟨a, b⟩ => by simp only [a, hm, if_true, b]
+    · exact e1.mono fun F a => by simp only [a, hm, if_false]
+  · rename_i hne
+    refine e1.mono fun F a => ?_
+    rw [a]
+    rcases r with ⟨e | v, s⟩
+    · cases e <;> first | rfl | exact absurd rfl (hne _ _)
+    · rfl
+
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (blockSendO mode blk n v f vs st)) : blockSendO mode blk' n' v f vs st = blockSendO mode blk n v f vs st := by
@@ -3937,7 +4036,7 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact hashEachO_congr hb hn h
     | exact hashIterO_congr (hashAssocBlk_congr hb) hn h
     | exact hashIterO_congr (hashEntryBlk_congr hb) hn h
-    | exact catchBrkO_congr (sumLoop_congr hb n n' [] 0 st hn) (fun _ _ _ => rfl) h
+    | exact sumStopO_congr hb hn h
     | exact hashSumIterO_congr (hashEntryBlk_congr hb) hn h
     | exact hashSelO_congr hb hn h
     | exact injectO_congr hb hn h
@@ -3965,7 +4064,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact hashEachO_eventually hb h
     | exact hashIterO_eventually (hashAssocBlk_eventually hb) h
     | exact hashIterO_eventually (hashEntryBlk_eventually hb) h
-    | exact catchBrkO_eventually (fun hc => sumLoop_eventually' hb hc) h
+    | exact sumStopO_eventually hb h
     | exact hashSumIterO_eventually (hashEntryBlk_eventually hb) h
     | exact hashSelO_eventually hb h
     | exact injectO_eventually hb h

@@ -69,7 +69,7 @@ theorem low_eq (n : Int) : low n = if 0 ≤ n then n / 100 * 100 else -(-n / 100
   simp only [low, intRoundTo, intFloorPow10, intCeilPow10, fdiv_pow10_two]; rfl
 
 abbrev ms : Methods := [BankersRound.«settle», BankersRound.«__sr_round_to», BankersRound.«__sr_round_float», BankersRound.«__sr_round_scaled»,
-  BankersRound.«__sr_round_exact», BankersRound.«__sr_half»]
+  BankersRound.«__sr_round_tens», BankersRound.«__sr_round_exact», BankersRound.«__sr_half»]
 
 theorem isNil_int (h : Heap) (n : Int) : isAVH h (.int n) "NilClass" = false := rfl
 theorem isNil_sym (h : Heap) (x : String) : isAVH h (.sym x) "NilClass" = false := rfl
@@ -162,6 +162,8 @@ theorem settle_run (k : Nat) (c : Ctx) (st : St) (n : Int) (hf : Fits c.mode (up
     rw [BankersRound.Code.«__sr_round_to_eq»]
     simp [BankersRound.Code.«__sr_round_to», BankersRound.«__sr_round_to», rubym, Env.lookup_cons, isNil_int,
       half_run, exact_run _ _ _ n hf]
+    intro h1 h2
+    simp [h1] at h2
   refine table_call_pure { st with env := [("amount", .int n)] } (m := BankersRound.«settle») rfl rfl ?_ rfl rfl
   rw [BankersRound.Code.«settle_eq»]
   simp [BankersRound.Code.«settle», BankersRound.«settle», rubym, Env.lookup_cons, lit_run hm2, symLit, hto]

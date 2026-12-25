@@ -1,7 +1,5 @@
-# lean-out-of-model: spinel
 # known-diff: spinel-int64-overflow
-# 昇格のパターンに当たらない加算は、Spinel でも RangeError になる。ただし意味論は
-# どの変数が昇格するかを定めないので、while を含むプログラムのオーバーフローは一律に対象外にする。
+# 昇格のパターンに当たらない加算は、while の中でも Spinel は RangeError になる（docs/decisions/2026-12-25-int-overflow.md）
 def f(n)
   y = 1
   while y < n

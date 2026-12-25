@@ -61,7 +61,13 @@ RUBY
 
 # 値のクラスが持つメソッドの名前（演算子を含む。`%` を含む名前は意味論の内部の名前と区別できないので除く）
 VALUE_CLASSES = %w[NilClass TrueClass FalseClass Integer Float String Symbol Array Hash Range Rational Complex Set].freeze
+# 値のクラスのほかに、意味論が値やクラスの値を持つ組み込みのクラスと、クラスに取り込めるモジュール（例外クラスは PROBE と同じに全部調べる）
+OTHER_CLASSES = %w[Class Comparable Data Encoding Enumerable Enumerator Enumerator::ArithmeticSequence Enumerator::Lazy File MatchData
+                   Method Proc Random Regexp StringIO Struct Thread Thread::Mutex Thread::Queue Time UnboundMethod].freeze
+# harness/ast.rb が `require` を読む標準ライブラリ（読み込んだときに増えるメソッドも数える）
+DATA_LIBRARIES = %w[stringio set].freeze
 DATA_PROBE = <<~RUBY.freeze
+  #{DATA_LIBRARIES.map { |l| "require #{l.inspect}" }.join('; ')}
   name_ok = /\\A[^%\\s"\\\\]+\\z/
   names = ->(k, list) { k.send(list).map(&:to_s).grep(name_ok) }
   public_names = names.(Object, :instance_methods).uniq.sort
@@ -69,6 +75,23 @@ DATA_PROBE = <<~RUBY.freeze
   puts "public \#{public_names.join(' ')}"
   puts "private \#{((names.(Object, :private_instance_methods) + main).uniq - public_names).sort.join(' ')}"
   [#{VALUE_CLASSES.join(', ')}].each { |k| puts "\#{k} \#{(names.(k, :instance_methods) - public_names).uniq.sort.join(' ')}" }
+  own = ->(k) { (names.(k, :instance_methods) - public_names).uniq.sort }
+  others = %w[#{OTHER_CLASSES.join(' ')}].map { |n| [n, Object.const_get(n)] }
+  others.each { |n, k| puts "other:\#{n} \#{own.(k).join(' ')}" }
+  # 例外クラス: 親のクラスにないメソッドを持つもの（ほかの例外クラスのメソッドは、親をたどれば決まる）
+  excs = ObjectSpace.each_object(Class).select { |k| k <= Exception && k.name && k.name =~ /\\A(?!Gem)[A-Z]/ && Object.const_defined?(k.name) }
+  excs.sort_by(&:name).each { |k| puts "exc:\#{k.name} \#{own.(k).join(' ')}" unless own.(k) == own.(k.superclass) }
+  # クラスの値（`Integer` など）の public のメソッド: ふつうのクラス（Class.new）と比べて増えるものと、ないもの
+  plain = Class.new.public_methods.map(&:to_s).uniq
+  fns = others.reject { |n, _| %w[Class Comparable Enumerable].include?(n) } +
+        [#{VALUE_CLASSES.join(', ')}, Object, BasicObject, Numeric, Exception].map { |k| [k.name, k] }
+  fns.each do |n, k|
+    ps = k.public_methods.map(&:to_s).grep(name_ok)
+    puts "fns:\#{n} \#{(ps - plain).uniq.sort.join(' ')}"
+    puts "nofns:\#{n} \#{(plain - ps).sort.join(' ')}"
+  end
+  # Class のインスタンスの private のメソッドと、組み込みのクラス・モジュールのどれかが自分だけで持つ関数の名前（private も）
+  puts "class-private \#{(names.(Class, :private_instance_methods) - names.(Object, :private_instance_methods)).uniq.sort.join(' ')}"
 RUBY
 
 def probe_cruby(source = PROBE)
@@ -131,6 +154,13 @@ def lean_strings(names, indent)
   "[#{lines.map(&:rstrip).join("\n#{indent}").delete_suffix(',')}]"
 end
 
+# 調べた結果のうち `prefix:クラス名` の行を、クラス名での場合分けにする
+def lean_table(probe, prefix, some: "some ")
+  keys = probe.keys.grep(/\A#{prefix}:/)
+  keys = keys.reject { |k| probe.fetch(k).empty? } if some.empty?
+  keys.map { |k| "  | #{k.delete_prefix("#{prefix}:").inspect} => #{some}#{lean_strings(probe.fetch(k), '     ')}" }.join("\n")
+end
+
 def core_data_source(probe)
   <<~LEAN
     /-! # CRuby の組み込みのクラスが持つメソッドの名前
@@ -153,6 +183,27 @@ def core_data_source(probe)
     def coreClassPublic : String → Option (List String)
     #{VALUE_CLASSES.map { |k| "  | #{k.inspect} => some\n    #{lean_strings(probe.fetch(k), '     ')}" }.join("\n")}
       | _ => none
+
+    /-- 値のクラスのほかの組み込みのクラス・モジュールが、Object より手前で持つ public のメソッド。表にないクラスは none
+    （例外クラスは、親のクラスにないメソッドを持つものだけ）。 -/
+    def coreOtherPublic : String → Option (List String)
+    #{lean_table(probe, 'other')}
+    #{lean_table(probe, 'exc')}
+      | _ => none
+
+    /-- 組み込みのクラスの値 `K` の public のメソッドのうち、ふつうのクラス（`Class.new`）にないもの。表にないクラスは none。 -/
+    def coreClassFns : String → Option (List String)
+    #{lean_table(probe, 'fns')}
+      | _ => none
+
+    /-- ふつうのクラスにあって、組み込みのクラスの値 `K` にない public のメソッド（`Integer.new` など）。 -/
+    def coreClassNoFns : String → List String
+    #{lean_table(probe, 'nofns', some: '')}
+      | _ => []
+
+    /-- Class の private のメソッドのうち、Object にないもの。 -/
+    def coreClassPrivate : List String :=
+      #{lean_strings(probe.fetch('class-private'), '       ')}
 
     end SpinelSem
   LEAN
@@ -203,6 +254,13 @@ same = lambda do |what, ruby, sem|
   next if ruby.sort == sem.sort
   problems << "#{what}: harness/ast.rb にだけある #{(ruby - sem).inspect}、意味論にだけある #{(sem - ruby).inspect}"
 end
+# 使う分だけファイルに入れる標準ライブラリのクラス（定義していない名前も CRuby にはあるので、意味論は「ない」と言わない）
+library = Dir[File.join(ROOT, "harness", "library_sources", "*.rb")].flat_map do |f|
+  Prism.parse_file(f).value.statements.body.grep_v(Prism::DefNode).filter_map { |n| n.constant_path.slice if n.respond_to?(:constant_path) }
+end
+library = library.uniq.reject { |n| n.include?("__sr_") || n.end_with?("__sr") }
+names = lean.fetch("partialLibraryClasses")
+problems << "harness/library_sources/ のクラス #{library.inspect} と、意味論の partialLibraryClasses #{names.inspect} が違います" unless library.sort == names.sort
 same.call("EXC_CLASSES と excParent", SpinelAst::EXC_CLASSES, lean.fetch("excClasses"))
 same.call("IS_A_CLASSES と builtinClassNames", SpinelAst::IS_A_CLASSES, lean.fetch("builtinClassNames"))
 same.call("GEN_NAMES と structGenNames", SpinelAst::GEN_NAMES, lean.fetch("structGenNames"))

@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RatioOf
+import SpinelSem.BoundaryLemmas
 import SpinelSem.Specs.IntArrays
 
 /-!
@@ -71,8 +72,17 @@ theorem ratOpE_div (m : IntMode) (n w : Int) (hw : w ≠ 0) (hf : RatFits m n w)
   cases m
   · rfl
   · obtain ⟨h1, h2⟩ := hf rfl
+    have ok : ∀ x : Int, x.natAbs < 2 ^ 63 → inInt64 x = true := fun x hx => (inInt64_iff x).2 (by omega)
+    have h := And.intro (ok _ h1) (ok _ h2)
     simp only [ratio, reducer] at *
-    simp; omega
+    simp [h.1, h.2]
+
+/-- 分子・分母が int64 で、約分した結果が収まらなければ、Spinel モードでは RangeError（`-2^63 / -1` など）。 -/
+theorem ratOpE_div_overflow (n w : Int) (hw : w ≠ 0) (hn : inInt64 n = true) (hd : inInt64 w = true)
+    (h : inInt64 (n / reducer n w) = false ∨ inInt64 (w / reducer n w) = false) :
+    ratOpE .spinel "/" n 1 w 1 = .error ratRangeErr := by
+  simp only [ratOpE, Int.mul_one, Int.one_mul, hw, ite_false, ratResultE, reducer] at *
+  rcases h with h | h <;> simp [hn, hd, h, inInt64_iff]
 
 theorem builtinEnumTarget_ratInit :
     builtinEnumTarget? (ctorName "Rational") =
