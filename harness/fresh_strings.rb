@@ -52,9 +52,10 @@ module FreshStrings
 
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
   # sets: 要素を同一性で比べる Set がある（書き換えるメソッドがなくても、String の同一性が見える）
-  # frozen: 先頭に `frozen_string_literal: true` と書いたファイルで、リテラルの凍結が見えうる。しまう位置のリテラルを、凍結した String にする
-  def mark(program, user_methods, sets: false, frozen: false)
-    @frozen = frozen
+  # literals: 同一性か凍結が見えうるリテラルの読み方（ast.rb の literals_as）
+  def mark(program, user_methods, sets: false, literals: nil)
+    @literals = literals
+    @made = false
     @program = [program, nil]
     # String を書き換えるメソッドの呼び出しがなければ、どの String の同一性も見えないので包まない
     # （包むとヒープが伸び、ループで計算した文字列を作るプログラムが遅くなる）
@@ -71,11 +72,12 @@ module FreshStrings
     # `xs << 0` は、配列に足すものがほとんど。そのときまで `map` の値をヒープに置くと、長い配列を作るプログラムが遅くなる
     @collects = mutates?(program) { |n| n[:name] == "<<" && n[:args].first&.fetch(:t) == "int" }
     begin
-      program.map do |top|
+      out = program.map do |top|
         # 書き換えが足したものは、枝の中までは包まない（手で書いた仕様があり、読み方を変えない）
         @added = added?(top)
         walk(top, nil)
       end
+      @made ? ties(out) : out
     rescue SystemStackError
       # bootstraptest には数千段に入れ子の式がある。読めないものとして知らせる
       raise SpinelAst::Unsupported, "an expression nested too deeply to read computed strings"
@@ -208,7 +210,11 @@ module FreshStrings
     in { t: "seq" } if !@added && @flow.seen?(n) then return n.merge(second: wrap(n[:second]))
     in { t: "case" } if !@added && @flow.seen?(n) then return n.merge(bodies: n[:bodies].map { wrap(_1) })
     in { t: "rescue" } if !@added && @flow.seen?(n) then return n.merge(body: wrap(n[:body]), handlers: n[:handlers].map { wrap(_1) })
-    in { t: "str" } if @frozen && @flow.seen?(n) then return SpinelAst.frozen_str(n[:v])
+    in { t: "str" } if @literals && !@added && @flow.seen?(n)
+      return SpinelAst.frozen_str(n[:v]) if @literals == :frozen
+
+      @made = true
+      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%str_lit" }, n] }
     else
     end
     return { t: "send", recv: n, name: "%str_new", args: [] } if producer?(n)
@@ -241,6 +247,17 @@ module FreshStrings
     return fresh unless @narrow && %w[var ivar cvar].include?(n[:recv][:t]) && n[:args].none? { _1.key?(:args) }
 
     { t: "if", cond: string?(n[:recv]), then: fresh, else: n }
+  end
+
+  # Spinel は中身の同じリテラルを1つの String にするので、リテラルを包んだプログラムの `equal?` は `%same_frozen` に読む
+  def ties(n)
+    case n
+    when Array then n.map { ties(_1) }
+    when Hash
+      n = n.transform_values { ties(_1) }
+      n[:name] == "%conv" && n[:args][0][:v] == "%same" ? n.merge(args: [{ t: "str", v: "%same_frozen" }, *n[:args].drop(1)]) : n
+    else n
+    end
   end
 
   # scope: 囲むメソッドの定義（scoped_nodes と同じ）

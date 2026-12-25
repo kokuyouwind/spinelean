@@ -13,7 +13,7 @@ class StringFlow
   STORES = %w[push unshift append insert store fill << []= fetch concat replace].freeze
 
   # いつも新しいオブジェクトを返す組み込みのメソッド（受け手や要素そのものは返さない）
-  MAKES = %w[dup clone %str_new %fresh split chars map collect flat_map select filter reject filter_map sort sort_by to_a keys values zip
+  MAKES = %w[dup clone to_ary to_h %str_new %fresh split chars map collect flat_map select filter reject filter_map sort sort_by to_a keys values zip
              flatten uniq compact drop take reverse rotate bytes codepoints lines partition rpartition scan each_slice group_by].freeze
   # 要素の1つを返す組み込みのメソッド
   PICKS = %w[[] at first last].freeze
@@ -34,6 +34,8 @@ class StringFlow
     @block_params = Set.new
     @scopes = {}
     @readers = Set.new
+    @lists = Set.new
+    @stored = Hash.new { |h, k| h[k] = [] }
     @seeds = []
     @seen = Set.new.compare_by_identity
     @keys = Set.new
@@ -41,7 +43,7 @@ class StringFlow
       @added = added.call(top)
       index(top)
     end
-    @work = @seeds
+    @work = @seeds.reject { |n, scope| list?(n, scope) }
     follow(*@work.pop) until @work.empty?
   end
 
@@ -84,12 +86,14 @@ class StringFlow
       called("initialize", n[:args], scope)
       n[:args].each { @elements << [_1, scope] }
     when "yield" then n[:args].each { @elements << [_1, scope] }
-    when "array" then n[:elems].each { @elements << [_1, scope] }
+    when "array" then n[:elems].each { @elements << [_1, scope] } unless n[:elems].all? { _1[:t] == "str" }
     when "hash" then n[:elems].each_with_index { |e, i| @elements << [e, scope] if i.even? }
     when "next" then @block_values << [n[:value], scope]
     when "send", "send_block", "send_proc" then note_send(n, scope)
     end
     return unless n[:params] && n[:t] != "def"
+
+    @lists << [scope.__id__, n[:params][1]] if n[:name] == "each_with_object" && n[:args].to_a.dig(0, :t) == "array"
 
     n[:params].each { @block_params << [scope.__id__, _1] }
     @block_values << [n[:body], scope]
@@ -100,12 +104,31 @@ class StringFlow
     called(name, n[:args], scope)
     n[:args].each { @elements << [_1, scope] } if STORES.include?(name)
     @values["@#{name.delete_suffix('=')}"] << [n[:args].last, scope] if name.match?(/\A\w+=\z/)
+    @stored[n[:recv][:name]] << n[:args].last if name == "[]=" && n[:recv][:t] == "const"
     return if @added
 
     if name == "%conv" then n[:args].drop(1).each { @seeds << [_1, scope] } if @asks.include?(n[:args][0][:v])
-    elsif @mutators.include?(name) && !(name == "<<" && @array.call(n[:recv], scope)) then @seeds << [n[:recv], scope]
+    elsif @mutators.include?(name) && !(name == "<<" && (number?(n[:args][0]) || @array.call(n[:recv], scope))) then @seeds << [n[:recv], scope]
     end
   end
+
+  # 配列とわかる式か。配列のリテラル、それだけを入れる定数・グローバル変数、配列の配列の要素、`each_with_object([])` のブロックの2つ目の引数
+  def list?(n, scope)
+    case n[:t]
+    when "array" then true
+    when "const" then (vs = @values.fetch(key(n, scope), [])).any? && vs.all? { |v, _| v[:t] == "array" }
+    when "var" then @lists.include?(key(n, scope))
+    when "send"
+      return false unless n[:name] == "[]" && n[:recv][:t] == "const" && list?(n[:recv], scope)
+
+      # `$log = []` は、`$log = [nil]; $log[0] = []` と読む
+      held = @values[key(n[:recv], scope)].flat_map { |v, _| v[:elems] } + @stored[n[:recv][:name]]
+      held.any? { _1[:t] == "array" } && held.all? { %w[array nil].include?(_1[:t]) }
+    end
+  end
+
+  # 数とわかる引数。`xs << 0`・`xs << x * 2` は、ほとんどが配列に足すもの
+  def number?(n) = n[:t] == "int" || (n[:t] == "binop" && n[:rhs][:t] == "int")
 
   def called(name, args, scope) = @args[name[/[^.#]+\z/] || name] << [args, scope]
 

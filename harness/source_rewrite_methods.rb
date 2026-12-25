@@ -60,6 +60,8 @@ module SourceRewrite
       return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Kernel Comparable Enumerable].include?(n.constant_path.slice) }
       # Method の値にキーワード引数を渡すのは、`m.call(1, k: 2)` の形だけを読む
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[call bind_call [] yield].include?(n.name) && (h = keywords(n)) && !(n.name == :call && n.block.nil? && keyword_names(h)) }
+      # 代わりのオブジェクトの parameters は、`lambda:` を受け取らない
+      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :parameters && n.arguments }
       # `f(**h, &x)` の x を先に読むと、x の to_proc が h を書き換えられる。`K.singleton_class` は、owner が返す代わりのオブジェクトと比べられない
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && keywords(n)&.elements&.any?(Prism::AssocSplatNode) }
       return if code.include?("singleton_class") && code.match?(/\b(?:owner|receiver)\b/n)

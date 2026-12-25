@@ -425,6 +425,8 @@ module SpinelAst
     @rewritten = @read_own_eq = false
   end
 
+  ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
+  MARKS = [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
   # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
@@ -526,13 +528,20 @@ module SpinelAst
     sets.unshift([SourceRewrite::ProcJumpPass]) if SourceRewrite::ProcJumpPass.better?(source)
     sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
     sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
+    # ほかの書き換えが要らないファイルでは、Enumerator と lazy だけを書き換える（関係のない書き換えで、読めていたものが読めなくならないように）
+    sets.unshift(ENUM_PASSES) if send_only && !marked?(SourceRewrite.apply(source, SourceRewrite::PASSES - ENUM_PASSES), source)
     texts = sets.lazy.map { SourceRewrite.apply(source, _1) }
     texts.uniq.each { |text| (out = handed_text(text, source, path, send_only)) and return out }
     nil
   end
 
+  # 書き換えないと意味論が止まる形があったか
+  def marked?(rewritten, source)
+    MARKS.any? { rewritten.include?(_1) } || SourceRewrite::StringFormPass.changes?(source)
+  end
+
   def handed_text(rewritten, source, path, send_only)
-    return nil if rewritten == source || (send_only && [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].none? { rewritten.include?(_1) } && !SourceRewrite::StringFormPass.changes?(source))
+    return nil if rewritten == source || (send_only && !marked?(rewritten, source))
 
     @rewritten = true
     out = read_program(rewritten, path)
@@ -895,7 +904,7 @@ module SpinelAst
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), @class_methods | @top_methods, sets: @by_identity, frozen: @frozen_literals)
+    FreshStrings.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), @class_methods | @top_methods, sets: @by_identity, literals: @literals)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -912,6 +921,19 @@ module SpinelAst
     end
   end
 
+  # 同一性か凍結が見えうるリテラルの読み方（docs/decisions/2026-12-25-string-literals.md）。:frozen は凍結した String、:fresh は `%str_lit`
+  # （CRuby では書き換えできる String、Spinel では凍結した String）、nil は読まない（意味論が対象外で止まる）。
+  # 次のファイルは読まない: `x.+@`（CRuby の `+x` は、x が書き換える前のリテラルのときだけ複製する）、リテラルの `.freeze`
+  # （凍結を調べないファイルでは、ただのリテラルに読む）
+  def literals_as(root, calls)
+    return :frozen if @frozen_literals
+
+    text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
+    copies = ->(n) { n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : n.is_a?(Prism::SymbolNode) && n.unescaped == "+@" }
+    freezes = !@freeze_literals && calls.any? { _1.name == :freeze && text.(_1.receiver) }
+    frozen_literals?(root) || freezes || !find_nodes(root, &copies).empty? ? nil : :fresh
+  end
+
   def freeze_init(root)
     # `frozen_string_literal: true` と書いたファイルのリテラル。StringIO は凍結した String を渡すと読むだけになるので、足さない
     @frozen_literals = root.slice.match?(/frozen\?|FrozenError|equal\?/) && !@required.include?("stringio") && frozen_literals?(root)
@@ -924,6 +946,7 @@ module SpinelAst
     @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
     # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
+    @literals = literals_as(root, calls)
     # 要素を同一性で比べる Set があれば、値オブジェクトの同一性も見える（docs/decisions/2026-12-23-set-hash-rest.md）
     @by_identity = !find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :compare_by_identity }.empty?
     @freeze_heap ||= @by_identity
@@ -4407,6 +4430,11 @@ module SpinelAst
     unless @class_methods.include?(name) && !RECEIVER_SENDS.include?(name) && !CoreMethods::OBJECT.include?(name)
       raise Unsupported, "*x in a call of #{name}, which is not a method of a class in the file (#{loc(node)})"
     end
+    # 前に2つ以上の引数があって数が合わないと、CRuby 4.0.4 は例外の文の「given」に多すぎる数を書くことがある。
+    # 合わないことがありうる def なら、数で場合分けする書き換えに任せる
+    if pre.size >= 2 && find_nodes(@program_root) { |d| d.is_a?(Prism::DefNode) && d.name == node.name && (d.parameters&.rest.nil? || d.parameters.requireds.size + d.parameters.posts.size > pre.size) }.any?
+      raise Unsupported, "*x after two or more arguments in a call of #{name}, which does not take any number of arguments (#{loc(node)})"
+    end
     { t: "send", recv:, name: "%splat", args: [{ t: "sym", v: name }] + pre + [expr(as.last.expression)] }
   end
 
@@ -4517,7 +4545,9 @@ module SpinelAst
     e = expr(node.receiver)
     return { t: "send", recv: e, name: "cause", args: [] } if node.name == :instance_variable_get
 
-    { t: "assign", name: node.receiver.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
+    r = node.receiver
+    r = r.body.body[0] while r.is_a?(Prism::ParenthesesNode)
+    { t: "assign", name: r.name.to_s, value: exc_op("catch", e, expr(node.arguments.arguments[1])) }
   end
 
   # 起動したファイルの名前（`ruby FILE` の FILE）。定理は、読んだときと同じ名前で起動したときの話になる
@@ -4580,8 +4610,8 @@ module SpinelAst
       raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})" if op.is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
       @proc_passed = true
     end
-    # ブロックなしの `xs.find`・`xs.sort_by`・`xs.each_slice(2)` など（harness/source_rewrite_enum_blockless.rb）
-    @proc_passed ||= :send if SourceRewrite::BlocklessPass::NAMES.include?(node.name) && node.receiver
+    # ブロックなしの `xs.find`・`xs.each_slice(2)`・`h.map` など（harness/source_rewrite_enum_blockless.rb・source_rewrite_stored_enums.rb）と、その場で回さない lazy
+    @proc_passed ||= :send if node.receiver && (SourceRewrite::BlocklessPass::NAMES.include?(node.name) || node.name == :lazy || (SourceRewrite::StoredEnumPass::NAMES.include?(node.name) && node.arguments.nil?))
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?

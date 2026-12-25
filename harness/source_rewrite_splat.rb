@@ -16,7 +16,7 @@ module SourceRewrite
 
     def plan
       return unless @nodes.any? { |n| n.is_a?(Prism::RestParameterNode) || (n.is_a?(Prism::ParametersNode) && !n.posts.empty?) }
-      return if own_to_a? || helpers_redefined? || code.match?(/\bruby2_keywords\b/n)
+      return if splat_differs? || helpers_redefined? || code.match?(/\bruby2_keywords\b/n)
       # NoMethodError の args は、書いたままの引数
       return if code.match?(/\.args\b/n) && code.match?(/\b(?:NoMethodError|NameError)\b/n)
 
@@ -217,7 +217,7 @@ module SourceRewrite
       pre = []
       recv = receiver_of(c)
       show = ->(a) { text(a) }
-      if moved && !as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) }
+      if moved && !as.all? { |a| still_argument?(a) }
         raise GiveUp if as.any?(Prism::SplatNode) || (c.is_a?(Prism::CallNode) && c.safe_navigation?)
 
         setup, recv = bind_receiver(c)
@@ -261,7 +261,7 @@ module SourceRewrite
       return if helpers_redefined? || code.match?(/\bruby2_keywords\b/n)
 
       # `*x` は x.to_a を呼ぶ。このファイルが定義していれば、配列だと分かるものだけを書き換える
-      @own_to_a = own_to_a?
+      @own_to_a = splat_differs?
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
       @nodes.each do |n|
         case n
@@ -296,6 +296,7 @@ module SourceRewrite
       return if heredocs_in?(n) || (n.is_a?(Prism::CallNode) && (n.attribute_write? || n.variable_call?))
       # 受け手の定数が読めなければ、引数より先に NameError になる
       return if n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantPathNode) && code.match?(/\bprivate_constant\b/n)
+      return if converted_block?(n)
 
       as = n.arguments.arguments.flat_map { |a| spread(a) }
       if n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_accessor attr_writer].include?(n.name)
@@ -327,6 +328,23 @@ module SourceRewrite
 
       @edits[n] = -> { dispatch(n, as, kw) }
     end
+
+    # `f(*a, &x)` の x が、自作の to_proc を持つかもしれないか。a を配列に入れる前に、to_proc が a を書き換えることがある
+    def converted_block?(n)
+      x = !n.is_a?(Prism::YieldNode) && n.block.is_a?(Prism::BlockArgumentNode) ? n.block.expression : nil
+      return false if x.nil? || x.is_a?(Prism::SymbolNode) || (x.is_a?(Prism::LocalVariableReadNode) && x.name == enclosing(n, Prism::DefNode)&.parameters&.block&.name)
+
+      @nodes.any? do |d|
+        next false unless d.is_a?(Prism::DefNode) && d.name == :to_proc
+
+        descendants(d).any? do |m|
+          (m.class.name.match?(/Write|Target/) || (m.is_a?(Prism::CallNode) && !(m.receiver.nil? && QUIET.include?(m.name)))) && enclosing(m, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).equal?(d)
+        end
+      end
+    end
+
+    # to_proc の中で呼んでも、ほかの値を変えない名前
+    QUIET = %i[puts p print proc lambda method].freeze
 
     # `*[a, b]` は a と b、`*nil` は何もない
     def spread(a)
@@ -362,6 +380,8 @@ module SourceRewrite
 
       ds = @defs.fetch(n.name, [])
       return false if ds.empty? || ds.any? { |d| keywords?(d) || singleton_def?(d) || owner_class(d).nil? }
+      # 数が合わないときの例外の文が、CRuby と違いうる
+      return false if miscounted?(n) && !ds.all? { |d| takes(d).then { |min, max| max.nil? && min <= as.size - 1 } }
       return !n.receiver.is_a?(Prism::ConstantReadNode) && !n.receiver.is_a?(Prism::ConstantPathNode) if n.receiver
 
       d = enclosing(n, Prism::DefNode)
@@ -373,7 +393,7 @@ module SourceRewrite
     # --- 場合分けの文面 ---
 
     def dispatch(n, as, kw)
-      still = as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) } && (!n.is_a?(Prism::CallNode) || n.receiver.nil? || read_only?(n.receiver))
+      still = as.all? { |a| still_argument?(a) || (a.is_a?(Prism::SplatNode) && rest_name([a])) } && (!n.is_a?(Prism::CallNode) || n.receiver.nil? || read_only?(n.receiver))
       setup = []
       recv = receiver_text(n)
       if n.is_a?(Prism::CallNode) && n.receiver && !still && !fixed_receiver?(n.receiver)

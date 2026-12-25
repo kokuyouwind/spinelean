@@ -1080,6 +1080,28 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   S = Struct.new(*ks)
   p S.members
   #---
+  class Doubler
+    attr_reader :to_proc
+    def initialize = @to_proc = proc { |x| x * 2 }
+  end
+  [Doubler.new, :to_s].each { |o| p(([1].map(&o) rescue $!.class)) }
+  #---
+  class Tag
+    def kw(a: 1, b:) = nil
+  end
+  t = Tag.new
+  p t.method(:kw).to_proc.parameters
+  p t.method(:kw).to_proc.parameters(lambda: true)
+  p 1.method(:+).to_proc.parameters(lambda: false)
+  #---
+  @cell = Class.new { attr_accessor :b }.new
+  def @cell.b=(x)
+    :v
+  end
+  @cell.b = false
+  p(@cell.b ||= 20)
+  p @cell.b
+  #---
   ks = %w[a]
   ks.first.to_s.replace("b")
   S = Struct.new(*ks.map(&:to_sym))
