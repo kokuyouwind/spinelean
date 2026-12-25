@@ -64,7 +64,7 @@ module SourceRewrite
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && keywords(n)&.elements&.any?(Prism::AssocSplatNode) }
       return if code.include?("singleton_class") && code.match?(/\b(?:owner|receiver)\b/n)
       return if code.include?(":===") || @nodes.any? { |w| w.is_a?(Prism::WhenNode) && w.conditions.any? { |c| !fixed_pattern?(c) } }
-      return if sites.all? { |n| n.receiver.nil? && !KERNEL.key?(literal(n)) && plain?(tops[literal(n)]) } && !blocks? && !code.match?(/\.\s*(?:owner|receiver|unbind|super_method|original_name)\b/n)
+      return if sites.all? { |n| n.receiver.nil? && !KERNEL.key?(literal(n)) && plain?(tops[literal(n)]) } && !blocks? && !code.match?(/\.\s*(?:owner|receiver|unbind|super_method|original_name|source_location)\b/n)
 
       classes or return
       @made = {}

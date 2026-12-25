@@ -228,14 +228,15 @@ module Spinelean
   #    先頭から k 個の文だけのプログラムを順に実行し、はじめて正常に終わらなかった k 個目の文が止まった場所。
   #    意味論はトップレベルの文を順に実行するので、それより前の文までは元のプログラムと同じに動く
   #    （止まり方は違うことがある。例: while を含まない先頭だけだと、Spinel モードのオーバーフローは対象外ではなく RangeError）
-  def sem_locate(file, prog, mode, input = ProgramInput.new)
+  #    name は prog を読んだときの名前（read_program）
+  def sem_locate(file, prog, mode, input = ProgramInput.new, name = rel(file))
     # 乱数と時刻の列を書いていなければ、定理の `program` と同じく空の列を渡す
     input = input.with(random: input.random || [], clock: input.clock || [])
     prog = SpinelAst.with_input(prog, input)
     sem = sem_run(prog, mode)
     return sem if sem.settled? || sem.exc == "Timeout"
 
-    traced = sem_run(SpinelAst.with_input(SpinelLocate.program(File.read(file), rel(file)), input), mode)
+    traced = sem_run(SpinelAst.with_input(SpinelLocate.program(File.read(file), name), input), mode)
     if traced.exc == sem.exc && traced.reason == sem.reason
       _, frames = SpinelLocate.frames(traced.stdout)
       unless frames.empty?
@@ -338,7 +339,7 @@ module Spinelean
   def run_with(file, prog, input)
     c = run_cruby(file, input:, timeout: 60)
     s = run_spinel(file, BUILD, input:, timeout: 60)
-    lc, ls = %w[cruby spinel].map { sem_locate(file, prog, _1, input) }
+    lc, ls = %w[cruby spinel].map { sem_locate(file, prog, _1, input, file) }
     { "CRuby" => c, "Spinel" => s, "Lean(cruby)" => lc, "Lean(spinel)" => ls }.each do |k, v|
       puts format("%-16s exit=%-3s exc=%-18s stdout=%s", k, v.status, v.exc.inspect, v.stdout.inspect)
     end

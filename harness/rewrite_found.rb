@@ -477,4 +477,37 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   rescue LocalJumpError
     puts "two"
   end
+  #---
+  class V
+    def +(n)
+      block_given? ? yield + n : n
+    end
+    def [](n)
+      block_given? ? yield + n : n
+    end
+  end
+  class W
+    def initialize
+      @o = V.new
+    end
+    def method_missing(m, *a, &b)
+      @o.send(m, *a, &b)
+    end
+  end
+  p W.new.+(2) { 9 }
+  p W.new.[](2) { 9 }
+  p W.new + 2
+  #---
+  def f(a, p: proc { return a })
+    p.call
+    5
+  end
+  begin
+    p f(3)
+  rescue LocalJumpError
+    p :caught
+  end
+  #---
+  def f(x) = x
+  p method(:f).source_location[1]
 RUBY
