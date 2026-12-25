@@ -854,7 +854,7 @@ module SpinelAst
   def frozen_literals?(node)
     case node
     when Prism::StringNode then node.frozen?
-    when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::InterpolatedXStringNode, Prism::InterpolatedRegularExpressionNode then false
+    when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::InterpolatedRegularExpressionNode then false
     when Prism::AssocNode then frozen_literals?(node.value)
     when Prism::WhenNode then !node.statements.nil? && frozen_literals?(node.statements)
     else node.compact_child_nodes.any? { frozen_literals?(_1) }

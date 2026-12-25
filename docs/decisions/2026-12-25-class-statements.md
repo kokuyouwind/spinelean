@@ -12,7 +12,7 @@
 | `rescue` の中の、class と module の食い違い・親クラスの食い違い | `raise(TypeError, …)` | 同じ |
 | `def self.const_missing` | ない定数を読むところを、その呼び出しにする | `source_rewrite_const_missing.rb` |
 | `binding` と、文面の決まった `eval("…", b)`・`b.eval("…")` | 文面を番号で選んで動かす lambda | `source_rewrite_bindings.rb` |
-| `alias :"m#{"3"}" m1`・`7::C = 1`・`Object::X \|\|= v`・`"a".frozen?`・`print $~` など | 文面から決まる値か、同じに動く書き方 | `source_rewrite_literal_forms.rb` |
+| `alias :"m#{"3"}" m1`・`7::C = 1`・`Object::X \|\|= v`・`# frozen_string_literal: true` のファイルの `"a".frozen?`・`print $~` など | 文面から決まる値か、同じに動く書き方 | `source_rewrite_literal_forms.rb` |
 | 式展開の `"#@x"`・`"#$x"` | `"#{@x}"` と同じ | `ast.rb` |
 | 値を使わない `proc(&b)`・`Proc.new(&b)` | ブロックがあるかを見て、なければ例外にする | `source_rewrite_same_forms.rb` |
 

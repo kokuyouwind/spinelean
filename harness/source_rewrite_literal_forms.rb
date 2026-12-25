@@ -132,7 +132,7 @@ module SourceRewrite
 
   # リテラルと `$~` の値。そのままで読めるファイルにも使う（意味論は、文字列のリテラルの frozen? と、MatchData の表示を定めない）
   #
-  #   "a".frozen?・__FILE__.frozen?       false（`# frozen_string_literal: true` があれば true）
+  #   "a".frozen?・__FILE__.frozen?       true（`# frozen_string_literal: true` があるときだけ。なければ CRuby は false、固定した Spinel は true）
   #   print($~)・"#{$~}"                  print($~.to_s)・"#{$~.to_s}"
   class LiteralValuePass < Pass
     MAGIC = /\A(?:#.*\n)*#.*frozen[_-]string[_-]literal: *true/ni
@@ -149,7 +149,7 @@ module SourceRewrite
       end
     end
 
-    # 文字列のリテラルの frozen?。式展開のある文字列は、いつも凍結していない
+    # 文字列のリテラルの frozen?。実行時に作る文字列は、いつも凍結していない
     def frozen(n)
       return unless n.name == :frozen? && n.arguments.nil? && n.block.nil? && n.receiver && !@made.include?(:frozen?)
 
@@ -158,10 +158,13 @@ module SourceRewrite
       return if heredoc?(r)
 
       case r
-      when Prism::StringNode, Prism::SourceFileNode then @edits[n] = -> { "(#{@src.match?(MAGIC)})" }
-      when Prism::InterpolatedStringNode then @edits[n] = -> { "(#{inner(r)}; false)" }
+      when Prism::StringNode, Prism::SourceFileNode then @edits[n] = -> { "(true)" } if @src.match?(MAGIC)
+      when Prism::InterpolatedStringNode then @edits[n] = -> { "(#{inner(r)}; false)" } if computed?(r)
       end
     end
+
+    # 実行時に作る文字列か。固定した Spinel は、文字列だけの式展開をリテラルにまとめる
+    def computed?(r) = r.parts.grep(Prism::EmbeddedStatementsNode).any? { |e| !(v = e.statements&.body&.last).nil? && !v.is_a?(Prism::StringNode) && !v.is_a?(Prism::InterpolatedStringNode) }
 
     # `print(…)`・`puts(…)` の引数の値になる `$~`
     def printed(n)

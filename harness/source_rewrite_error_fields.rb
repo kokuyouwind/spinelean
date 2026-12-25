@@ -63,6 +63,10 @@ module SourceRewrite
 
     # 例外の message の、受け手の書き方
     def kind_text(v)
+      # 定義する前のクラスの名前は NameError になる
+      first = @nodes.find { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
+      raise GiveUp if first && @nodes.any? { |n| n.is_a?(Prism::ClassNode) && blank_kinds.include?(n.name) && n.location.start_offset > first.location.start_offset }
+
       "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v} == true ? \"true\" : #{v} == false ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
     end
   end
