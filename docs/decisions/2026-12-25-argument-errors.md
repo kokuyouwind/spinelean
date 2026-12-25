@@ -82,6 +82,8 @@ CRuby の `String#scan` は、ブロックを呼んだ後に、受け手の長�
   数の受け手では組み込みのメソッドしか見ない。CRuby にない名前を NoMethodError にしたので、足したメソッドまで「ない」になっていた。
   評価器は変えず、`harness/ast_block_pass.rb` の `opened_block_call` が、受け手がそのクラスの値のときにクラスのメソッドを直接呼ぶ形に読む。
   書き換えのない String の受け手（前は対象外）も同じに読むので、Spinel のテスト 4 本が新しく一致した
+- `Rational#coerce` に数でない値を渡す形は、CRuby と同じ TypeError にする。固定版の Spinel は「メソッドがない」という例外を出すが、数を渡せば
+  CRuby と同じ値を返すので、Spinel のバグとして扱い、`rational-operands-check` の Spinel との比較から外した
 
 ### each_slice・each_cons の大きい個数の線引き
 
