@@ -45,8 +45,9 @@ module SourceRewrite
     STANDS = { Port__sr: Integer, SocketAddress__sr: String }.freeze
     INTEGERS = %w[Integer Numeric Comparable].freeze
 
-    def self.library
-      @library ||= Prism.parse(File.read(SOURCE, encoding: "UTF-8")).value.statements.body.select(&:body).to_h do |n|
+    # meta が偽なら、FilePass.library と同じく、権限を調べる行を除く
+    def self.library(meta: true)
+      (@library ||= {})[meta] ||= Prism.parse(FilePass.without_meta(File.read(SOURCE, encoding: "UTF-8"), meta)).value.statements.body.select(&:body).to_h do |n|
         [n.constant_path.slice.to_sym, [(n.superclass&.slice if n.is_a?(Prism::ClassNode)), n.is_a?(Prism::ModuleNode), n.body.body.grep(Prism::DefNode).to_h { |d| [[!d.receiver.nil?, d.name], d] }]]
       end
     end

@@ -53,11 +53,13 @@ module SourceRewrite
     end
 
     def self.source_text(text, meta, links)
-      text = text.gsub(/^(?! *def ).*\b__sr_meta_.*\n/, "") unless meta
+      text = without_meta(text, meta)
       return text.gsub(/^(?! *def ).*\b__sr_link_.*\n/, "") unless links
 
       text.sub("def self.key(x)", "def self.plain_key(x)").sub("def self.__sr_link_key(x)", "def self.key(x)")
     end
+
+    def self.without_meta(text, meta) = meta ? text : text.gsub(/^(?! *def ).*\b__sr_meta_.*\n/, "")
 
     private
 
@@ -193,7 +195,7 @@ module SourceRewrite
     def library
       return FilePass.library(meta: meta?, links: links?) unless sockets?
 
-      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
+      @library ||= SocketForms.library(meta: meta?).each_with_object(FilePass.library(meta: meta?, links: links?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
     end
 
     # ソケットのクラスが、上のクラスから受け継ぐクラスメソッドを持つクラス
