@@ -77,8 +77,8 @@ check-diff: int-more-check
 check-diff: int-query-check
 check-diff: int-times-check
 check-diff: kernel-conv-check
-check-diff: known-differences-check
 check-diff: keyword-call-check
+check-diff: known-differences-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
