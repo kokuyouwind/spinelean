@@ -129,7 +129,8 @@ module ChangedPrograms
     return :different if ast.is_a?(String)
 
     args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
-    input = ProgramInput.new(args: args.split, stdin:, env: {})
+    # 環境変数を空にすると LC_ALL も消え、CRuby が UTF-8 の文字を \u で表示する。ENV を読まないプログラムには、いまの環境を渡す
+    input = ProgramInput.new(args: args.split, stdin:, env: File.read(path).match?(/\bENV\b/) ? {} : nil)
     sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
     return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
 
