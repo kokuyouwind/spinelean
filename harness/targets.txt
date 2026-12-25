@@ -12,6 +12,7 @@ tests/programs/account_compare.rb AccountCompare
 tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
+tests/programs/anonymous_span.rb AnonymousSpan
 tests/programs/argv_command.rb ArgvCommand argv
 tests/programs/argv_shout.rb ArgvShout argv
 tests/programs/argv_total.rb ArgvTotal argv

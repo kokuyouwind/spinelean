@@ -117,6 +117,7 @@ check-static: tables-check
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
+check-multi: anonymous-record-check
 check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: builtin-block-check
@@ -466,6 +467,11 @@ freeze-check: $(LEAN_DEP)
 .PHONY: required-files-check
 required-files-check: $(LEAN_DEP)
 	$(CRUBY) harness/required_files_check.rb --seed 1 --count 500
+
+# 名前のない Struct・Data のランダムな差分テスト（docs/decisions/2026-12-25-anonymous-records.md）
+.PHONY: anonymous-record-check
+anonymous-record-check: $(LEAN_DEP)
+	$(CRUBY) harness/anonymous_record_check.rb --seed 1 --count 200
 
 # 小さな書き方・トップレベルの define_method・組み込みのクラスの演算子の置き換えなどのランダムな差分テスト（docs/decisions/2026-12-25-plain-forms.md）
 .PHONY: plain-form-check

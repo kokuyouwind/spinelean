@@ -41,7 +41,7 @@ docs/decisions/2026-12-25-struct-classes.md。`Record < Struct` の `Record.new(
 /-- ファイルのクラスを全部定義した後のメソッド表。 -/
 abbrev methods : Methods :=
   let ms := SpanRecord.«Struct__sr_base».methodsIn []
-  let ms := SpanRecord.«Record».methodsIn (SpanRecord.«__sr_struct_text» :: ms) ++ SpanRecord.«__sr_struct_text» :: ms
+  let ms := SpanRecord.«Record».methodsIn (SpanRecord.«__sr_struct_texts» :: SpanRecord.«__sr_struct_text» :: ms) ++ SpanRecord.«__sr_struct_texts» :: SpanRecord.«__sr_struct_text» :: ms
   SpanRecord.«Span».methodsIn ms ++ ms
 
 /-- 番地 `a` に、メンバーが `l` と `h` の `Span` がある。 -/

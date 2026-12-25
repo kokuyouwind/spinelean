@@ -1490,6 +1490,7 @@ module SourceRewrite
 end
 
 require_relative "source_rewrite_alias_copies"
+require_relative "source_rewrite_anonymous_records"
 require_relative "source_rewrite_bindings"
 require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_block_arguments"
@@ -1584,6 +1585,7 @@ require_relative "source_rewrite_range_new"
 require_relative "source_rewrite_range_values"
 require_relative "source_rewrite_range_walk"
 require_relative "source_rewrite_record_class"
+require_relative "source_rewrite_record_members"
 require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
@@ -1650,7 +1652,9 @@ module SourceRewrite
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     EnvPass,             # InputPass が読めない ENV の使い方（source_rewrite_env.rb）
+    RecordMembersPass,   # `Struct.new(*KEYS)`・`Struct.new(nil, :a)` のメンバーの並び（source_rewrite_record_members.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
+    AnonymousRecordPass, # 名前のない `k = Struct.new(:a)`・`Data.define(:a)`（source_rewrite_anonymous_records.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
     HookBodyPass,        # フックの本体（source_rewrite_hook_bodies.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
