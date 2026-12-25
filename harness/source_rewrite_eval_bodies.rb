@@ -27,7 +27,8 @@ module SourceRewrite
 
     # n より前に定義したクラスの種類。後で定義するクラスなら、n は NameError になる
     def defined_kind(r, n)
-      raise GiveUp if spaces[r.name] && spaces[r.name][0].location.start_offset > n.location.start_offset
+      places = (spaces[r.name] || []) + @nodes.select { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == r.name }
+      raise GiveUp if places.any? && places.map { _1.location.start_offset }.min > n.location.start_offset
 
       kind_of(r.name)
     end
