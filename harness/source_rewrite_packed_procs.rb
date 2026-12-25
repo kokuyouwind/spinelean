@@ -121,6 +121,19 @@ module SourceRewrite
       ks.map(&:name).uniq if ds.any? && ks.all? { |k| k && k.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(k.name) }
     end
 
+    # r がクラス k の値かを調べる式。k を作る前にも動きうるなら、定数がまだないので、クラスの名前で調べる
+    def owned_by(r, k)
+      cs = @nodes.select { |x| x.is_a?(Prism::ClassNode) && x.name == k }
+      first = cs.map { |x| x.location.start_offset }.min
+      return "#{r}.is_a?(#{k})" if @root.statements.body.take_while { |s| s.location.end_offset <= first }.all? { |s| quiet?(s) } && @parent[@parent[cs[0]]].is_a?(Prism::ProgramNode)
+
+      names = [k]
+      names.each { |up| @nodes.each { |x| names |= [x.name] if x.is_a?(Prism::ClassNode) && x.superclass&.slice == up.to_s } }
+      raise GiveUp if @defs.key?(:class) || %i[to_s name].any? { |m| @defs[m]&.any? { |d| d.receiver || enclosing(d, Prism::SingletonClassNode) } }
+
+      "[#{names.map { |n| n.to_s.inspect }.join(", ")}].include?(#{r}.class.to_s)"
+    end
+
     # いちばん外側の def は private なので、受け手を書いた呼び出しは届かない
     def private_top?(d) = d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) && !code.match?(/\bpublic\b/n)
 
@@ -401,7 +414,7 @@ module SourceRewrite
         # ブロックなしの then・tap は、書き換えの後の形がない
         bare = %i[then yield_self tap].include?(c.name) ? "#{PREFIX}out_of_model(\"#{c.name} without a block\")" : head
         given = "(#{f}.nil? ? #{bare} : #{given})" unless never_nil?(e)
-        given = "(#{owners.map { |k| "#{r}.is_a?(#{k})" }.join(" || ")} ? #{r}.#{c.name}(#{[args[1..-2], "&#{f}"].reject { _1.to_s.empty? }.join(", ")}) : #{given})" if owners
+        given = "(#{owners.map { |k| owned_by(r, k) }.join(" || ")} ? #{r}.#{c.name}(#{[args[1..-2], "&#{f}"].reject { _1.to_s.empty? }.join(", ")}) : #{given})" if owners
         "(#{"#{r} = #{text(c.receiver)}; " if c.receiver}#{f} = #{passed_text(e)}; #{given})"
       end
     end

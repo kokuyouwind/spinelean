@@ -774,4 +774,12 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   #---
   m = 1.method(:+)
   begin; "a" + m; rescue => e; puts e.class, e.message; end
+  #---
+  def fold(list, &rule) = list.inject(&rule)
+  p fold([1, 2, 3], &:+), fold([[1], [2]], &:concat)
+  class Own
+    def inject(a = 0) = [:own, a]
+  end
+  class Sub < Own; end
+  p Own.new.inject, fold(Sub.new, &:+), fold([4, 5], &:+)
 RUBY

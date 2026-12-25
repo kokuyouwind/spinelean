@@ -155,7 +155,11 @@ module ChangedPrograms
     known = stores.reduce({}) { |found, store| found.merge(kept(File.join(store, key))) }
     require_relative "required_files"
     # require_relative で読み込むファイルの場所と中身も、読み方を決める
-    names = files.map { |f| Digest::SHA256.hexdigest([File.basename(f), *RequiredFiles.files(f).flat_map { [Pathname(_1).expand_path.relative_path_from(File.expand_path(File.dirname(f))).to_s, File.binread(_1)] }].join("\0")) }
+    names = files.map do |f|
+      main, *others = RequiredFiles.files(f)
+      top = File.dirname(File.expand_path(main))
+      Digest::SHA256.hexdigest([File.basename(f), File.binread(main), *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
+    end
     left = files.zip(names).reject { |_, name| known.key?(name) }
     unless left.empty?
       known.merge!(left.map(&:last).zip(digests(dir, left.map(&:first), jobs)).to_h)

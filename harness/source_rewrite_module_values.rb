@@ -47,7 +47,7 @@ module SourceRewrite
 
     # 値として使うモジュールの名前か。受け手・include の引数・`module M` の M は除く
     def value?(n)
-      return false unless n.is_a?(Prism::ConstantReadNode) && (BUILT_IN.include?(n.name) ? modules(n.name).empty? : modules(n.name).any?)
+      return false unless n.is_a?(Prism::ConstantReadNode) && (BUILT_IN.include?(n.name) ? modules(n.name).empty? && !assigned.include?(n.name) : modules(n.name).any?)
 
       up = @parent[n]
       return false if [Prism::ModuleNode, Prism::ClassNode, Prism::ConstantPathNode, Prism::SingletonClassNode, Prism::DefNode, Prism::RescueNode, Prism::WhenNode].any? { |k| up.is_a?(k) }
@@ -57,6 +57,9 @@ module SourceRewrite
       c = @parent[up]
       !(up.is_a?(Prism::ArgumentsNode) && c.is_a?(Prism::CallNode) && (MIXINS.include?(c.name) || (%i[is_a? kind_of?].include?(c.name) && up.arguments.size == 1) || class_include?(c) || class_order?(c)))
     end
+
+    # このファイルで代入する定数。`Kernel = Comparable` の後の Kernel は、組み込みのモジュールではない
+    def assigned = @assigned ||= @nodes.select { |x| x.class.name.match?(/::Constant(?!Path)\w*(?:Write|Target)Node/) }.map(&:name)
 
     # `C.include?(M)`。ast.rb がそのまま読む
     def class_include?(c) = c.name == :include? && c.receiver.is_a?(Prism::ConstantReadNode) && @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.name == c.receiver.name }
