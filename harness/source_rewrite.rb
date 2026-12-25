@@ -684,6 +684,11 @@ module SourceRewrite
     # 書き換えた後の文面が呼ぶメソッド
     HELPERS = %i[Array raise [] size take drop concat empty? nil? is_a? each any? + - < > == call].freeze
 
+    def name_literal?(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)
+
+    # 書き換えが置いた、組み込みのクラス（File など）の代わりか
+    def stand_in?(n) = (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body.is_a?(Prism::StatementsNode) && n.body.body.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :"#{PREFIX}library" }
+
     # 書き換えた後の文面が呼ぶ Array・Integer などのメソッドを、このファイルが定義し直しているか。BasicObject の中では Array() を
     # 呼べない（中身のないクラスなら、呼ぶ所もない）
     def helpers_redefined?
@@ -698,7 +703,7 @@ module SourceRewrite
         next false if c.nil? && class_block?(@parent[@parent[n]])
 
         if c.nil? then !n.receiver.is_a?(Prism::SelfNode) && (enclosing(n, Prism::ModuleNode).nil? || code.match?(/\brefine\b|\w\.(?:prepend|include)\b|\bclass (?:#{CORE_NAMES.join("|")})\b/n))
-        else CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && %i[Array Hash].include?(c.superclass.name))
+        else (CORE_NAMES.include?(c.name) && !stand_in?(c)) || (c.superclass.respond_to?(:name) && %i[Array Hash].include?(c.superclass.name))
         end
       end
     end
@@ -1617,6 +1622,7 @@ require_relative "source_rewrite_class_writer"
 require_relative "source_rewrite_clock"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_const_missing"
+require_relative "source_rewrite_constant_blocks"
 require_relative "source_rewrite_convert"
 require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
@@ -1759,6 +1765,7 @@ module SourceRewrite
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）
     EnvPass,             # InputPass が読めない ENV の使い方（source_rewrite_env.rb）
+    ConstantBlockPass,   # `Kernel.proc { … }`・変数に入れた親の `Class.new(k) { … }`（source_rewrite_constant_blocks.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
     HookBodyPass,        # フックの本体（source_rewrite_hook_bodies.rb）

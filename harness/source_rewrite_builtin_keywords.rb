@@ -356,6 +356,8 @@ module SourceRewrite
     # 組み込みのクラスを開くか、String などを継承しているか（関数の中で呼ぶ組み込みのメソッドが、差し替えられていることがある）
     def core_opened?
       code.match?(/\b(?:prepend|refine)\b/n) || @nodes.any? do |n|
+        # 書き換えが置いた File や IO の代わりは、ここで呼ぶ組み込みのクラスを変えない
+        next false if stand_in?(n)
         next CORE_NAMES.include?(n.name) if n.is_a?(Prism::ModuleNode)
 
         n.is_a?(Prism::ClassNode) && (CORE_NAMES.include?(n.name) || (n.superclass.is_a?(Prism::ConstantReadNode) && %i[Array Hash String Integer Float Numeric Range].include?(n.superclass.name)))

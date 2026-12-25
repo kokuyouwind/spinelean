@@ -33,7 +33,7 @@ module SourceRewrite
     MARK = "Default#{PREFIX}proc"
     DEFAULTS = %w[default default= default_proc default_proc=].freeze
     # 既定値を、`h[k]` のほかの書き方で読むもの
-    HIDDEN = /\.\s*to_proc\b|:(?:dig|default|values_at|default_proc)=?(?!\w)|\bMarshal\b|\bObjectSpace\b|%[<{]|:\[\]|"\[\]"|\.\s*\[\]|\bBasicObject\b|\bis_a\?\s*=/n
+    HIDDEN = /:(?:dig|default|values_at|default_proc)=?(?!\w)|\bMarshal\b|\bObjectSpace\b|%[<{]|:\[\]|"\[\]"|\.\s*\[\]|\bBasicObject\b|\bis_a\?\s*=/n
     INDEXES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode].freeze
 
     private
@@ -48,7 +48,7 @@ module SourceRewrite
       @closed = news.to_h { |n| [n, closed_text(n)] }.compact.compare_by_identity
       news.each { |n| @edits[n] = -> { "Hash.new(#{PREFIX}default(#{proc_text(n)}))" } }
       @asked = []
-      @nodes.each { |n| index(n) || reader(n) }
+      @nodes.each { |n| index(n) || reader(n) || handed(n) }
       prepend_definitions do
         "class #{MARK}; attr_accessor :f; end; def #{PREFIX}default(f); d = #{MARK}.new; d.f = f; d; end; " \
           "def #{PREFIX}at(h, k); v = h[k]; v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end; #{@asked.uniq.map { |k| READERS[k] }.join}#{@closed.values.map { |name, body| " def #{name}(); #{body}; end;" }.join}"
@@ -59,6 +59,8 @@ module SourceRewrite
     READERS = {
       default: "def #{PREFIX}default_of(h); v = h.default; v.is_a?(#{MARK}) ? nil : v; end; ",
       default_for: "def #{PREFIX}default_for(h, k); v = h.default(k); v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end; ",
+      block: "def #{PREFIX}hash_block(h) = h.is_a?(Hash) ? lambda { |k| #{PREFIX}at(h, k) } : h; ",
+      to_proc: "def #{PREFIX}hash_proc(h); h.is_a?(Hash) ? lambda { |k| #{PREFIX}at(h, k) } : h.to_proc; end; ",
       default_proc: "def #{PREFIX}default_proc(h); v = h.default; v.is_a?(#{MARK}) ? v.f : h.default_proc; end; ",
       # 引数を2つ受け取れない lambda（TypeError）や、Proc でないものは、もとの `default_proc=` に任せる
       set_proc: "def #{PREFIX}set_proc(h, f); " \
@@ -68,6 +70,16 @@ module SourceRewrite
            "raise(TypeError, \"\#{h.class} does not have #dig method\") if !first && (h.is_a?(Integer) || h.is_a?(Float) || h.is_a?(String) || h.is_a?(Symbol) || h.is_a?(TrueClass) || h.is_a?(FalseClass)); " \
            "h = h.is_a?(Hash) ? #{PREFIX}at(h, k) : h.dig(k); first = false }; h; end; "
     }.freeze
+
+    # `&h`
+    def handed(n)
+      return unless n.is_a?(Prism::BlockArgumentNode) && !(e = n.expression).nil?
+      return if [Prism::SymbolNode, Prism::LambdaNode, Prism::CallNode, Prism::HashNode].any? { e.is_a?(_1) } || proc_name?(e)
+      raise GiveUp if heredocs_in?(n)
+
+      @asked << :block
+      @edits[n] = -> { "&#{PREFIX}hash_block(#{text(e)})" }
+    end
 
     def reader(n)
       return unless n.is_a?(Prism::CallNode) && n.receiver
@@ -86,6 +98,7 @@ module SourceRewrite
       end
       case n.name
       when :default then as.empty? ? call.(:default, :default_of) : (call.(:default_for, :default_for, -> { text(as[0]) }) if plain && as.size == 1)
+      when :to_proc then call.(:to_proc, :hash_proc) if as.empty?
       when :default_proc then call.(:default_proc, :default_proc) if as.empty?
       when :default_proc= then as[0].is_a?(Prism::ArrayNode) ? raise(GiveUp) : call.(:set_proc, :set_proc, -> { "(#{text(as[0])})" })
       # 自作の dig には、残りのキーをまとめて渡すことになる
@@ -118,8 +131,6 @@ module SourceRewrite
       when Prism::DefNode then DEFAULTS.include?(n.name.to_s) || %i[[] is_a? call].include?(n.name) && ((o = owner_class(n)).nil? || CORE_NAMES.include?(o.name))
       when Prism::CallTargetNode then DEFAULTS.include?(n.name.to_s)
       when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then DEFAULTS.include?(n.read_name.to_s)
-      # `&h`
-      when Prism::BlockArgumentNode then !(n.expression.nil? || n.expression.is_a?(Prism::SymbolNode) || n.expression.is_a?(Prism::LambdaNode) || n.expression.is_a?(Prism::CallNode) || proc_name?(n.expression))
       when Prism::CallNode then default_hidden?(n)
       else false
       end
