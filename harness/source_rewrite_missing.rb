@@ -18,6 +18,7 @@ module SourceRewrite
   class MissingPass < Pass
     include MethodTable
     include OneLine
+    include Prelude
 
     # 足した def が見えるもの
     LISTS = /\b(?:instance_methods|public_instance_methods|private_instance_methods|protected_instance_methods|undefined_instance_methods|methods|public_methods|private_methods|protected_methods|singleton_methods|method_defined\?|public_method_defined\?|private_method_defined\?|protected_method_defined\?|instance_method|public_instance_method|singleton_method|method|public_method|super_method|owner|define_method|define_singleton_method|undef|undef_method|remove_method|prepend|source_location|__method__|caller|caller_locations|backtrace|refine|using|TracePoint|set_trace_func|ObjectSpace|const_missing|remove_const|const_set|instance_eval|instance_exec|class_eval|class_exec|module_exec|eval|binding|BasicObject|Ractor|Marshal|Delegator|SimpleDelegator|DelegateClass|full_message|detailed_message)(?!\w)/n
@@ -53,6 +54,7 @@ module SourceRewrite
       @asked = {}
       questions
       @owners.each { |o| write(o) }
+      guard
     rescue GiveUp
       @edits.clear
     end
@@ -291,7 +293,69 @@ module SourceRewrite
       return if open.empty? && !asks
 
       open = @owners if open.empty?
-      raise GiveUp if flow(open, asks).converted
+      f = flow(open, asks)
+      @guards = f.converted.to_h { |n| [n, @parent[n].is_a?(Prism::CallNode) ? "within" : "plain"] }.compare_by_identity
+      f.splitting_blocks.each { |b| @guards[splitter(b, f)] = "split" }
+    end
+
+    # ブロック b に要素を渡す受け手。受け手が、要素を1つずつ渡す組み込みのメソッドか、それを中の値に渡すだけの method_missing のとき
+    def splitter(b, f)
+      c = @parent[b]
+      raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver && !method_names.include?(c.name) && !%i[send __send__ public_send call instance_exec instance_eval define_method new tap then].include?(c.name)
+      raise GiveUp if arguments(c).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || f.own?(a) }
+
+      c.receiver
+    end
+
+    # `def method_missing(m, *a, &b) = @o.send(m, *a, &b)` の `@o` の名前。ほかの形なら nil
+    def held(o)
+      return nil if o.missing.nil? || o.singleton
+
+      l = line(o.missing)
+      n = l.node.body
+      n = n.body[0] if n.is_a?(Prism::StatementsNode) && n.body.size == 1
+      return nil unless n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && n.receiver.is_a?(Prism::InstanceVariableReadNode) && !n.safe_navigation?
+
+      as, ps = arguments(n), l.node.parameters
+      plain = as.size == 2 && as[0].is_a?(Prism::LocalVariableReadNode) && as[0].name == l.key && as[1].is_a?(Prism::SplatNode) && as[1].expression.is_a?(Prism::LocalVariableReadNode) && as[1].expression.name == (ps.rest.name if ps.rest.respond_to?(:name))
+      n.receiver.name if plain && ps.compact_child_nodes.size <= 3
+    end
+
+    HELD = "#{PREFIX}missing_held"
+
+    # 変換を問い合わせられるところに来うる式を、method_missing を持つものが来たら対象外で止まる関数で包む。受け手は、要素だけを調べる
+    # （method_missing を持つものが受け手なら、変換でなく、その名前で method_missing を呼ぶ）
+    def guard
+      return if @guards.nil? || @guards.empty?
+
+      @guards.each do |n, f|
+        up = @parent[n]
+        place = up.is_a?(Prism::CallNode) || up.is_a?(Prism::SplatNode) || up.is_a?(Prism::MultiWriteNode) && n.equal?(up.value) || up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode)
+        raise GiveUp if !place || [Prism::SelfNode, Prism::SplatNode, Prism::KeywordHashNode, Prism::BlockArgumentNode, Prism::BlockNode, Prism::ForwardingArgumentsNode].any? { n.is_a?(_1) } || heredocs_in?(n)
+        raise GiveUp if (d = enclosing(n, Prism::DefNode)) && @owners.any? { |o| o.missing.equal?(d) || o.answer.equal?(d) }
+
+        was = @edits[n]
+        @edits[n] = -> { "#{PREFIX}missing_#{f}(#{was ? instance_exec(&was) : inner(n)})" }
+      end
+      prepend_definitions { guards }
+    end
+
+    # 定義より前に動きうるので、クラスは名前で調べる
+    def guards
+      objects = @owners.reject(&:singleton).flat_map { family(_1) }.uniq
+      classes = @owners.select(&:singleton).flat_map { family(_1) }.uniq
+      # 中の値にそのまま渡すもの
+      holders = objects.select { |k| chain(k, false).filter_map { |u| @owners.find { |o| o.name == u && !o.singleton && o.missing } }.first.then { |o| o && held(o) } }
+      # 組み込みのクラスやモジュールを受け継がないクラスのオブジェクトは、要素を持たない
+      mine = spaces.keys.select { |k| spaces[k][0].is_a?(Prism::ClassNode) && ([k, *ups(k)].all? { |u| spaces[u] && spaces[u].all? { |c| c.is_a?(Prism::ModuleNode) || c.superclass.nil? || c.superclass.is_a?(Prism::ConstantReadNode) && spaces[c.superclass.name] } }) }
+      list = ->(ks) { "[#{ks.map { _1.to_s.inspect }.join(", ")}]" }
+      stop = "#{PREFIX}out_of_model(\"a conversion of an object that answers any name\")"
+      own = ["#{list.(objects)}.include?(x.class.to_s)", *("[\"Class\", \"Module\"].include?(x.class.to_s) && #{list.(classes)}.include?(\"\#{x}\")" if classes.any?)].join(" || ")
+      plain = [*%w[Integer Float String Symbol NilClass TrueClass FalseClass Proc].map { "x.is_a?(#{_1})" }, "[\"Class\", \"Module\"].include?(x.class.to_s)"].join(" || ")
+      "def #{PREFIX}missing_plain(x) = (#{own}) ? #{stop} : #{PREFIX}missing_within(x); " \
+        "def #{PREFIX}missing_within(x); if x.is_a?(Array); x.each { |e| #{PREFIX}missing_plain(e) }; elsif x.is_a?(Hash); x.each { |k, v| #{PREFIX}missing_plain(k); #{PREFIX}missing_plain(v) }; " \
+        "elsif x.is_a?(Range); #{PREFIX}missing_plain(x.begin); #{PREFIX}missing_plain(x.end); " \
+        "elsif !(#{plain} || #{list.(mine)}.include?(x.class.to_s)); #{PREFIX}out_of_model(\"a value that may hold an object that answers any name\"); end; x; end; " + (@guards.value?("split") ? "def #{PREFIX}missing_split(x); if #{own}; #{list.(holders)}.include?(x.class.to_s) ? #{PREFIX}missing_split(x.#{HELD}) : #{stop}; else; #{PREFIX}missing_within(x); end; x; end; " : "")
     end
 
     def quiet_conversion?(o, m)
@@ -441,7 +505,8 @@ module SourceRewrite
     def write(o)
       ms = stubs(o)
       if o.missing
-        place(o.missing, ms.map { |m| stub(o, m).b }.join("; ".b))
+        kept = "def #{HELD} = #{held(o)}" if @guards&.value?("split") && held(o)
+        place(o.missing, [*kept, *ms.map { |m| stub(o, m) }].map(&:b).join("; ".b))
       end
       return unless o.answer
 
@@ -531,9 +596,12 @@ module SourceRewrite
       a.is_a?(Prism::LocalVariableReadNode) && a.name == key && !(KERNEL + Module.private_instance_methods + @tops + hidden_names).include?(m)
     end
 
-    def symbol(m) = m.match?(/\A[a-zA-Z_]\w*[?!=]?\z/) ? m.to_s : raise(GiveUp)
+    def symbol(m) = m.match?(/\A[a-zA-Z_]\w*[?!=]?\z/) || OPERATORS.key?(m) || m == :[] ? m.to_s : raise(GiveUp)
 
     def stub(o, m)
+      # 足す def の引数の数は1通り
+      raise GiveUp if OPERATORS.key?(m) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && n.receiver && (arguments(n).size != OPERATORS[m] || arguments(n).any?(Prism::SplatNode)) }
+
       l = line(o.missing)
       parent = parent_owner(o, :missing)
       parent = nil if parent && !stubs(parent).include?(m) && raise(GiveUp)
@@ -543,6 +611,12 @@ module SourceRewrite
 
         who = o.singleton ? "#{spaces[o.name][0].is_a?(Prism::ClassNode) ? "class" : "module"} \#{#{shown("self.name")}}" : "an instance of \#{#{shown("self.class")}}"
         "raise(NoMethodError, \"undefined method '#{m}' for #{who}\")"
+      end
+      if held(o) && (OPERATORS.key?(m) || m == :[]) && m != :[]=
+        # 演算子は、名前を Symbol で渡さずに書く
+        vs = Array.new(OPERATORS[m] || index_size) { "#{PREFIX}a#{_1}" }
+        text = m == :[] ? "#{held(o)}[#{vs.join(", ")}]" : vs.empty? ? "#{m.to_s.delete("@")}#{held(o)}" : "#{held(o)} #{m} #{vs[0]}"
+        return "def #{m}#{"(#{vs.join(", ")})" if vs.any?}; #{text}; end"
       end
       settled = Settled.new(l, m)
       head, pre = head(l, m)

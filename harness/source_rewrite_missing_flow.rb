@@ -64,11 +64,28 @@ module SourceRewrite
       end
     end
 
-    # 暗黙の変換を問い合わせられるところに来うる、最初の式（なければ nil）
+    # 暗黙の変換を問い合わせられるところに来うる式
     def converted
       @memo = {}.compare_by_identity
-      @nodes.find { |n| (b = bits(n)) != 0 && !safe?(n, b) } || splitting_block
+      @nodes.select { |n| (b = bits(n)) != 0 && !safe?(n, b) }
     end
+
+
+    # 配列に変えられるかを要素に問い合わせるブロック（`|a, b|` など）で、method_missing を持つものが来うるもの
+    def splitting_blocks
+      @nodes.grep(Prism::BlockNode).select do |n|
+        ps = n.parameters
+        next false unless ps.is_a?(Prism::BlockParametersNode) ? splits?(ps.parameters) : ps.is_a?(Prism::NumberedParametersNode) && ps.maximum > 1
+
+        call = @parent[n]
+        next false if call.is_a?(Prism::CallNode) && PAIRING.include?(call.name) && !@defs[call.name]
+
+        @names[:yielded] & OWN != 0 || (call.is_a?(Prism::CallNode) && iterated(call) & OWN != 0)
+      end
+    end
+
+    # 式か引数の並びに、method_missing を持つものが来うるか
+    def own?(n) = bits(n) & OWN != 0
 
     private
 
@@ -333,19 +350,6 @@ module SourceRewrite
       return true if name.end_with?("=") && name.match?(/\A[a-z_]/)
 
       %i[print].include?(name) && b & WITHIN == 0
-    end
-
-    # 配列に変えられるかを要素に問い合わせるブロック（`|a, b|` など）に来うるもの
-    def splitting_block
-      @nodes.grep(Prism::BlockNode).find do |n|
-        ps = n.parameters
-        next false unless ps.is_a?(Prism::BlockParametersNode) ? splits?(ps.parameters) : ps.is_a?(Prism::NumberedParametersNode) && ps.maximum > 1
-
-        call = @parent[n]
-        next false if call.is_a?(Prism::CallNode) && PAIRING.include?(call.name) && !@defs[call.name]
-
-        @names[:yielded] & OWN != 0 || (call.is_a?(Prism::CallNode) && iterated(call) & OWN != 0)
-      end
     end
 
     def splits?(ps)

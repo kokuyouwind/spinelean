@@ -362,10 +362,11 @@ module SourceRewrite
     # 例外の message の決まり文句（前の段が足した文字列にもある）。中の method は、メソッドの一覧を見る呼び出しではない
     ADDED_TEXT = /(?:undefined|private|protected|local variable or) method '/n
 
-    # コメントと、上の決まり文句を空白にした文面
+    # コメントと、上の決まり文句と、DispatchPass が書いた private のメソッドの名前の並びを、空白にした文面
     def code
       @code ||= @tree.code ||= (@tree.comments || Prism.parse(@src.dup.force_encoding(@enc)).comments).each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
                      .gsub(ADDED_TEXT) { |t| " " * t.size }
+                     .gsub(/(?<=def #{PREFIX}public\(n\); )%w\[[^\]]*\]/n) { |t| " " * t.size }
                      .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }.freeze
     end
 

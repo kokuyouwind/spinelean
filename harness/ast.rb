@@ -397,7 +397,10 @@ module SpinelAst
 
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
-  def reserved_member?(prog, names = RESERVED_MEMBERS) = prog.any? { |c| c[:t] == "class" && c[:members].any? { names.include?(_1[:name]) } }
+  # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
+  def reserved_member?(prog, names = RESERVED_MEMBERS)
+    prog.any? { |c| c[:t] == "class" && (c[:members].any? { names.include?(_1[:name]) } || (c[:smethods] || []).any? { (names - %w[hash eql? inspect]).include?(_1[:name]) }) }
+  end
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
   def top_lines(source, path = "(source)")

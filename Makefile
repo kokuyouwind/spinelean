@@ -147,6 +147,7 @@ check-multi: namespace-check
 check-multi: own-name-check
 check-multi: own-new-check
 check-multi: own-operator-check
+check-multi: own-protocol-check
 check-multi: pack-check
 check-multi: plain-form-check
 check-multi: proc-check
@@ -713,6 +714,12 @@ own-name-check: $(LEAN_DEP)
 .PHONY: convert-check
 convert-check: $(LEAN_DEP)
 	$(CRUBY) harness/convert_check.rb --part 1/32
+
+# クラスが自分で決める約束ごと（クラス自身の to_hash・`freeze:` を受け取る clone・受け流す method_missing）の読み替えの、
+# CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-25-own-protocols.md）
+.PHONY: own-protocol-check
+own-protocol-check: $(LEAN_DEP)
+	$(CRUBY) harness/own_protocol_check.rb
 
 # `dup`・`clone`・`initialize_copy` の読み替えの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-object-copies.md）
 .PHONY: copy-check

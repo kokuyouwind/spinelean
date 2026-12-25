@@ -100,6 +100,7 @@ tests/programs/digit_mirror.rb DigitMirror
 tests/programs/digits_str.rb DigitsStr
 tests/programs/do_while.rb DoWhile
 tests/programs/do_while_value.rb DoWhileValue
+tests/programs/draft_version.rb DraftVersion
 tests/programs/drop_while.rb DropWhile
 tests/programs/duck_cost.rb DuckCost
 tests/programs/each_with_index_enum.rb EachWithIndexEnum
