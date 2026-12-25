@@ -428,7 +428,9 @@ FIXED = [
   "class C\n  def self.[]=(index, value); 99; end\nend\np((C[0] = 1))\nC[2] = 3\np C.[]=(0, 1)",
   # 名前が文字列でも Symbol でもない method(x) と、まだ定義していない関数の Method
   "class Name\n  def ==(other); true; end\nend\ncandidate = :size\nname = Name.new\nbegin\nm = [1].method(name)\np m.call\nrescue TypeError => e\n  p e.message\nend",
-  "class C\n  def self.g = C.method(:f).call((puts 1; 0))\n  p 3\n  C.g\n  def self.f(x); x; end\nend"
+  "class C\n  def self.g = C.method(:f).call((puts 1; 0))\n  p 3\n  C.g\n  def self.f(x); x; end\nend",
+  # Hash の sum のブロックの中で、まだ渡していない組を消す。Rational があると sum を書き換える
+  "def total(h) = h.sum { |k, v| h.delete(v); k }\np total({1 => 2, 2 => 1, 3 => 4, 4 => 3})\np total({1 => Rational(1, 2)})"
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
