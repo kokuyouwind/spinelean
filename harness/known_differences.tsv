@@ -6,7 +6,6 @@ array_slice_bang_huge_length.rb	意味論	slice! に最大の整数までの範�
 boxed_bignum_index.rb	意味論	64ビットに収まらない整数を添字にすると、RangeError にならず nil になる	大きい整数の添字の PR
 boxed_pow_integer_only.rb	意味論	Rational に、CRuby にはない pow がある	意味論の8回目のまとめ
 complex_real_mul_part_kind.rb	意味論	Integer * Complex の積が64ビットを超えるとき、虚部が Float にならない	意味論の8回目のまとめ
-const_self_ref_raises_name_error.rb	読む側	クラスの中で、代入より前に読んだトップレベルの定数の NameError の文に、クラスの名前がつかない	書き換えの6番目か7番目のまとめ
 each_char_chain_early_answer.rb	意味論	2つの値を渡す Enumerator の any?・all?・none?・one? が、パターンを1つめの値だけと比べる	意味論の8回目のまとめ
 enumerable_take_huge_count.rb	意味論	take や first に大きすぎる個数を渡しても、ArgumentError にならない	意味論の8回目のまとめ
 exception_detailed_message_text.rb	意味論	文が空の例外の detailed_message が、クラスの名前にならない	意味論の8回目のまとめ
