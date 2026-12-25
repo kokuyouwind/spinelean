@@ -1009,7 +1009,9 @@ module SpinelAst
 
   # FrozenError のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
   def exc_message_read?(root)
-    return true unless find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.name == :inspect }.empty?
+    # Object.new の書き換えが足すクラスの `inspect`（元の文面にはない）と、いつも同じ文字列を返す `inspect` は、呼ばれなくても結果が変わらない
+    added = find_nodes(root) { _1.is_a?(Prism::ClassNode) && _1.name == :Object__sr_new }.flat_map { |c| find_nodes(c) { _1.is_a?(Prism::DefNode) } }
+    return true unless find_nodes(root) { |n| n.is_a?(Prism::DefNode) && n.name == :inspect && !fixed_string?(n) && added.none? { _1.equal?(n) } }.empty?
     return true unless find_nodes(root) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.empty?
     refs = find_nodes(root) { _1.is_a?(Prism::RescueNode) }.filter_map(&:reference)
     return false if refs.empty?
@@ -1018,6 +1020,9 @@ module SpinelAst
     ok = find_nodes(root) { _1.is_a?(Prism::CallNode) && EXC_NO_MESSAGE.include?(_1.name) }.map(&:receiver)
     find_nodes(root) { _1.is_a?(Prism::LocalVariableReadNode) && names.include?(_1.name) }.any? { |r| ok.none? { _1.equal?(r) } }
   end
+
+  # 引数がなく、本体が文字列のリテラル1つだけの def か
+  def fixed_string?(d) = d.parameters.nil? && d.body.is_a?(Prism::StatementsNode) && d.body.body.size == 1 && d.body.body[0].is_a?(Prism::StringNode)
 
   # `x.freeze`・`x.frozen?`（クラスの中ではレシーバなしも）
   def freeze_call(node)
