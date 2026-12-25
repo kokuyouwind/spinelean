@@ -21,7 +21,7 @@ class PrChecks
   ROOT = File.expand_path("..", __dir__)
   GROUPS = { "check-diff" => :parallel, "check-static" => :parallel, "check-multi" => :serial }.freeze
   # check-static の全部と、これ
-  ALWAYS = %w[changed-programs fuzz-smoke harness rewrite-mix-check spinelean-smoke-ro].freeze
+  ALWAYS = %w[changed-programs fuzz-smoke harness known-differences-check rewrite-mix-check spinelean-smoke-ro].freeze
   CLI = %w[gem-check project-check spinelean-add-check].freeze
   PINS = %w[lean/lean-toolchain lean/lakefile.toml lean/lake-manifest.json .github/workflows/check.yml].freeze
   # 読む側のファイル（harness/ からの名前）と、それを試すランダム検査（検査のプログラムの中で、その書き換えがよく働いたもの）。1行に1つ、名前の順。

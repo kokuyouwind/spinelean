@@ -111,7 +111,11 @@ module SourceRewrite
         end
         up = @parent[up]
       end
-      up && kept ? [n, up] : nil
+      return nil unless up && kept
+      # 既定の引数の中は、戻る先が残っているかの変数を用意する本体より前に動く
+      raise GiveUp unless up.body && n.location.start_offset.between?(up.body.location.start_offset, up.body.location.end_offset)
+
+      [n, up]
     end
 
     def break_site(n)

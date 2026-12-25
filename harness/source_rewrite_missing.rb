@@ -362,6 +362,9 @@ module SourceRewrite
       holders = objects.select { |k| chain(k, false).filter_map { |u| @owners.find { |o| o.name == u && !o.singleton && o.missing } }.first.then { |o| o && held(o) } }
       # 組み込みのクラスやモジュールを受け継がないクラスのオブジェクトは、要素を持たない
       mine = spaces.keys.select { |k| spaces[k][0].is_a?(Prism::ClassNode) && ([k, *ups(k)].all? { |u| spaces[u] && spaces[u].all? { |c| c.is_a?(Prism::ModuleNode) || c.superclass.nil? || c.superclass.is_a?(Prism::ConstantReadNode) && spaces[c.superclass.name] } }) }
+      # 中身を調べる each などが自作なら、元の操作にない呼び出しが増える
+      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[each begin end].include?(d.name) && !mine.include?(owner_class(d)&.name) }
+
       list = ->(ks) { "[#{ks.map { _1.to_s.inspect }.join(", ")}]" }
       stop = "#{PREFIX}out_of_model(\"a conversion of an object that answers any name\")"
       own = ["#{list.(objects)}.include?(x.class.to_s)", *("[\"Class\", \"Module\"].include?(x.class.to_s) && #{list.(classes)}.include?(\"\#{x}\")" if classes.any?)].join(" || ")
@@ -627,7 +630,9 @@ module SourceRewrite
         "raise(NoMethodError, \"undefined method '#{m}' for #{who}\")"
       end
       if held(o) && (OPERATORS.key?(m) || m == :[]) && m != :[]=
-        # 演算子は、名前を Symbol で渡さずに書く
+        # 演算子は、名前を Symbol で渡さずに書く。ブロックは渡さないので、つけて呼ぶところがあれば読まない
+        raise GiveUp if o.missing.parameters.block && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block && (n.name == m || (a = arguments(n)[0]).is_a?(Prism::SymbolNode) && a.unescaped.to_sym == m) }
+
         vs = Array.new(OPERATORS[m] || index_size) { "#{PREFIX}a#{_1}" }
         text = m == :[] ? "#{held(o)}[#{vs.join(", ")}]" : vs.empty? ? "#{m.to_s.delete("@")}#{held(o)}" : "#{held(o)} #{m} #{vs[0]}"
         return "def #{m}#{"(#{vs.join(", ")})" if vs.any?}; #{text}; end"
