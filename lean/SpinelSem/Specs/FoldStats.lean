@@ -126,6 +126,11 @@ theorem median_call (ms : Methods) (hms : ms.find? "median" = some FoldStats.«m
   let S1 : St := { S with heap := st.heap ++ [.arr (ints (intSort xs))], env := Env.set S.env "s" (.ref "Array" st.heap.length) }
   have hs1 : arrGet S1.heap st.heap.length = some (ints (intSort xs)) := by simp [S1, arrGet]
   have hlen' : (ints (intSort xs)).length = xs.length := by simp [ints]
+  have hidx : arrIndexE (ints (intSort xs)) ((xs.length / 2 : Nat) : Int) =
+      .ok (arrIndex (ints (intSort xs)) ((xs.length / 2 : Nat) : Int)) := by
+    by_cases h0 : xs.length = 0
+    · rw [h0]; rfl
+    · exact arrIndexE_of_lt (by rw [hlen']; omega)
   have hbody : denote (table ms k) FoldStats.«median».body c { st with env := FoldStats.«median».params.zip [.ref "Array" b] } =
       (.ok (arrIndex (ints (intSort xs)) ((xs.length / 2 : Nat) : Int)), S1) := by
     rw [FoldStats.Code.«median_eq»]
@@ -141,8 +146,8 @@ theorem median_call (ms : Methods) (hms : ms.find? "median" = some FoldStats.«m
     have hl : S1.env.lookup "s" = .ref "Array" st.heap.length := by simp [S1, S, Env.set, Env.lookup]
     simp only [hl, dispatch_array, arr_size_run rfl hs1, bindO_ok, lit_run hc2, hlen',
       evalBinOp_div_nat _ 2 (by decide) hlen, rubym]
-    simp only [arr_index_run rfl hs1]
-    rfl
+    rw [arr_index_run rfl hs1]
+    exact congrArg (·, S1) hidx
   rw [table_call hms rfl hbody]
 
 theorem arrIndex_ints_nat (L : List Int) (j : Nat) (h : j < L.length) : arrIndex (ints L) (j : Int) = .int L[j] := by

@@ -195,10 +195,11 @@ module SourceRewrite
       "__sr_rational2" => <<~'RUBY',
         def __sr_rational2(a, b, must)
           return __sr_unconverted(nil, "Rational", must) if a.nil? || b.nil?
-          __sr_out_of_model("Rational() of these values") if must && [a, b].any? { |v| v.is_a?(Array) || v.is_a?(Hash) || v.is_a?(Symbol) }
-          x = __sr_rational(a, must)
-          y = __sr_rational(b, must)
-          x.nil? || y.nil? ? nil : x / y
+          x = __sr_unnumbered(a) ? nil : __sr_rational(a, must)
+          y = __sr_unnumbered(b) ? nil : __sr_rational(b, must)
+          return x / y unless x.nil? || y.nil?
+          raise(TypeError, "not an integer") if must
+          nil
         end
       RUBY
       "__sr_complex" => <<~'RUBY',
@@ -213,11 +214,18 @@ module SourceRewrite
           __sr_unconverted(x, "Complex", must)
         end
       RUBY
+      # must でなくても、数でない値が1つ目だけなら TypeError。1つ目が数でなく2つ目が nil のときは、どちらのせいで例外になるかが
+      # Spinel と違うので決めない
       "__sr_complex2" => <<~'RUBY',
         def __sr_complex2(a, b, must)
+          __sr_out_of_model("Complex() of these values") if must && b.nil? && !a.nil? && (a.is_a?(String) || __sr_unnumbered(a))
           return __sr_unconverted(nil, "Complex", must) if a.nil? || b.nil?
-          __sr_out_of_model("Complex() of these values") unless [a, b].all? { |v| v.is_a?(Integer) || v.is_a?(Rational) || v.is_a?(Float) }
-          Complex(a, b)
+          if [a, b].all? { |v| __sr_unnumbered(v) || v.is_a?(Integer) || v.is_a?(Rational) || v.is_a?(Float) }
+            return nil if !must && __sr_unnumbered(b)
+            raise(TypeError, "not a real") if __sr_unnumbered(a) || __sr_unnumbered(b)
+            return Complex(a, b)
+          end
+          __sr_out_of_model("Complex() of these values")
         end
       RUBY
       "__sr_invalid" => <<~'RUBY',
@@ -228,9 +236,17 @@ module SourceRewrite
       RUBY
       "__sr_unconverted" => <<~'RUBY',
         def __sr_unconverted(x, name, must)
-          __sr_out_of_model("Rational() or Complex() of this class") unless x.nil? || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(Symbol)
-          raise(TypeError, "can't convert #{x.nil? ? "nil" : x.class} into #{name}") if must
+          __sr_out_of_model("Rational() or Complex() of this class") unless __sr_unnumbered(x)
+          raise(TypeError, "can't convert #{x.nil? || x.is_a?(TrueClass) || x.is_a?(FalseClass) ? x.inspect : x.class} into #{name}") if must
           nil
+        end
+      RUBY
+      # 数でも文字列でもない値か。to_r・to_i などを持つかもしれない値（Time など）は決めない
+      "__sr_unnumbered" => <<~'RUBY',
+        def __sr_unnumbered(x)
+          return false if x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational) || x.is_a?(Complex) || x.is_a?(String)
+          __sr_out_of_model("Rational() or Complex() of this class") if x.is_a?(Numeric) || x.class.name == "Time" || __sr_convertible(x)
+          true
         end
       RUBY
       # Hash.new の `**h`。知らないキーワードと、Integer でない capacity: は例外
@@ -292,7 +308,7 @@ module SourceRewrite
       @used = {}
       @converting = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[Rational Complex].include?(n.name) && n.receiver.nil? && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
       @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) && !@edits[n] }
-      prepend_definitions { HELPERS.keys.select { @used[_1] }.map { "#{HELPERS[_1]};" }.join(" ") } unless @used.empty?
+      prepend_definitions { HELPERS.keys.select { @used[_1] }.map { "#{helper_text(_1)};" }.join(" ") } unless @used.empty?
     end
 
     # 組み込みのクラスを開くか、String などを継承しているか（関数の中で呼ぶ組み込みのメソッドが、差し替えられていることがある）
@@ -316,6 +332,16 @@ module SourceRewrite
         end
       end
       names.to_h { [_1, true] }
+    end
+
+    # Numeric の子クラスを書いていないファイルに Numeric の名前を足すと、coerce を持つクラスの書き換え（CoercePass）が諦める。
+    # to_r などを定義しているファイルでは、組み込みの値のほかは決めない
+    def helper_text(name)
+      return HELPERS[name] unless name == "__sr_unnumbered"
+
+      text = code.match?(/\bNumeric\b/) ? HELPERS[name] : HELPERS[name].sub("x.is_a?(Numeric) || ", "")
+      builtin = "!(x.nil? || x.is_a?(TrueClass) || x.is_a?(FalseClass) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash))"
+      defines_any?(CONVERSIONS) ? text.sub("__sr_convertible(x)", builtin) : text.sub(" || __sr_convertible(x)", "")
     end
 
     def call(n)

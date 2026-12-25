@@ -135,9 +135,9 @@ theorem weighted_sum_call (k pa : Nat) (xs : List Int) (c : Ctx) (st : St)
         have htt : (s1.env.set "pair" (Value.ref "Array" p)).lookup "t" = .int (wpart xs n) := by
           rw [Env.lookup_set_of_ne _ _ (by decide), he1, hst]
         simp only [lit_run h0, lit_run h1, bindO_ok, hpr, htt]
-        rw [dispatch_array, arr_index_run (st := { s1 with env := s1.env.set "pair" (.ref "Array" p) }) rfl hpg1]
+        rw [dispatch_array, arr_index_lit_run (st := { s1 with env := s1.env.set "pair" (.ref "Array" p) }) rfl hpg1]
         simp only [bindO_ok, hpr]
-        rw [dispatch_array, arr_index_run (st := { s1 with env := s1.env.set "pair" (.ref "Array" p) }) rfl hpg1]
+        rw [dispatch_array, arr_index_lit_run (st := { s1 with env := s1.env.set "pair" (.ref "Array" p) }) rfl hpg1]
         have hi0 : arrIndex [ys[n], Value.int (1 + ↑n)] 0 = .int (xs.getD n 0) := by rw [← hyn]; rfl
         have hi1 : arrIndex [ys[n], Value.int (1 + ↑n)] 1 = .int (1 + n) := rfl
         simp only [hi0, hi1, binop, binopO, evalBinOp_mul hmul, liftE, bindO_ok, evalBinOp_add hadd]

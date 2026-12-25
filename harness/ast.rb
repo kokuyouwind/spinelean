@@ -241,7 +241,7 @@ module SpinelAst
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
                     StringIO Method].freeze
   # docs/decisions/2026-12-22-freeze.md: 組み込みの本体が Ruby の式で、ブロックを呼んだ後で書き換えるメソッド。CRuby はブロックを呼ぶ前に
-  # 凍結を調べるので、freeze のあるプログラムでは受け手を `nil.%conv("%thawed", recv)` に包む
+  # 凍結を調べるので、freeze のあるプログラムでは受け手を `nil.%conv("%thawed", recv)` に包む（印は freeze_mark）
   FREEZE_GUARD = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! uniq! fill sort! transform_values!
                     transform_keys! merge! update].freeze
   # そのうち、ブロックがなければ Enumerator を返すもの（凍結を調べるのは Enumerator を回すときなので読まない）
@@ -631,6 +631,7 @@ module SpinelAst
       stmts = stmts.drop(1)
     end
     # docs/decisions/2026-12-14-set.md: Set を使うプログラムでは、比較の演算子と `+`・`-` を左辺のメソッドの呼び出し（op_call）に読む
+    @uses_io = source.b.match?(/StringIO|STDIN|\$stdin/n)
     @uses_set = source.b.match?(/\bSet\b|\bto_set\b/n)
     # docs/decisions/2026-12-16-time-utc.md: Time を使うプログラムも同じ（Time の `+`・`-`・比較は左辺のメソッド）
     @uses_time = source.b.match?(/\bTime\b/n)
@@ -918,6 +919,16 @@ module SpinelAst
   end
 
   # FREEZE_GUARD のブロックつきの呼び出しの受け手を包む（入れ子の深い式でもスタックを使わないように、手で積んで調べる）
+  # そのメソッドを持つクラス（Array・Hash・Set の全部、Array だけ、Hash だけ、Array と Set）の印。持たないクラスの受け手では、凍結を調べない
+  def freeze_mark(name)
+    case name
+    when "uniq!", "sort!", "sort_by!", "fill" then "%thawed_array"
+    when "transform_values!", "transform_keys!", "merge!", "update" then "%thawed_hash"
+    when "map!", "collect!" then "%thawed_list"
+    else "%thawed"
+    end
+  end
+
   def freeze_guard(out)
     stack = [out]
     until stack.empty?
@@ -928,7 +939,7 @@ module SpinelAst
         unless json_tags(j[:args]).all? { %w[int str sym nil true false bool var const range float].include?(_1) }
           raise Unsupported, "#{j[:name]} with a block and computed arguments in a program with freeze"
         end
-        j[:recv] = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%thawed" }, j[:recv]] }
+        j[:recv] = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: freeze_mark(j[:name]) }, j[:recv]] }
       elsif FREEZE_GUARD_ENUM.include?(j[:name]) && j[:t] == "send"
         raise Unsupported, "#{j[:name]} without a block in a program with freeze"
       end
@@ -1145,15 +1156,11 @@ module SpinelAst
     node.name == :!~ ? { t: "not", arg: pos } : pos
   end
 
-  # 正規表現のリテラル `/.../imx` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i・m・x
-  REGEXP_FLAGS = %i[once? euc_jp? ascii_8bit? windows_31j? utf_8? forced_utf8_encoding? forced_binary_encoding?].freeze
-
+  # 正規表現のリテラル `/.../imx` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i・m・x・u。式展開がなければ、
+  # 一度だけ作る `o` は付けても同じ
   def regexp_lit(node)
-    bad = REGEXP_FLAGS.find { node.send(_1) }
-    raise Unsupported, "regexp option or encoding #{bad} (#{loc(node)})" if bad
-    src = node.unescaped.b
-    raise Unsupported, "regexp with a character that is not printable ASCII (#{loc(node)})" unless src.each_byte.all? { _1.between?(32, 126) }
-    regexp_of({ t: "str", v: src.force_encoding(Encoding::UTF_8) }, { t: "int", v: regexp_flag_bits(node).to_s })
+    src = regexp_text(node, node.unescaped)
+    regexp_of({ t: "str", v: src }, { t: "int", v: regexp_flag_bits(node).to_s })
   end
 
   # docs/decisions/2026-12-07-alias-gvar.md: グローバル変数 `$g` は、隠れた定数 `$g`（Ruby の定数の名前にならない）に入れた
@@ -4547,9 +4554,9 @@ module SpinelAst
         unless v.nil? || ARRAY_NEW_FILL.any? { |k| v.is_a?(k) }
           raise Unsupported, "Array.new(n, v) with v other than a literal or a constant (#{loc(node)})"
         end
-        # 負の長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
+        # 負の長さと大きすぎる長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
         size = args[0]
-        size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && size[:v].to_i >= 0)
+        size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && (0..2**30).cover?(size[:v].to_i))
         return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: size }
       end
       # `String.new`・`String.new(s)` は、同じ中身の書き換えできる String を作る内部のメソッド `%str_new`
@@ -4625,6 +4632,11 @@ module SpinelAst
       raise Unsupported, "#{name} with #{args.size} arguments (#{loc(node)})" if name == "respond_to?" ? args.size != 1 : args.empty?
       raise Unsupported, "respond_to? in a program with private methods (#{loc(node)})" if name == "respond_to?" && !@private_names.empty?
       { t: "send", recv: recv, name: name, args: args }
+    elsif !args.empty? && !@class_methods.include?(name) && (name == "to_set" || (!@uses_io &&
+          (%w[each_with_index each_entry].include?(name) || (%w[each_line detect].include?(name) && args.size > 1))))
+      # `[1].to_set(5)` は `5.new`、`[1].each_entry(5)`・`[1].each_with_index(5)`・`"a".each_line(1, 2)`・`[1].detect(1, 2)` は回すまで
+      # 例外にならない Enumerator で、意味論の引数の数の ArgumentError とは違う
+      { t: "send", recv: { t: "nil" }, name: "%oom:#{name} with arguments", args: [] }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }

@@ -31,6 +31,7 @@ check-diff: array-more-check
 check-diff: array-rest-check
 check-diff: block-value-check
 check-diff: body-check
+check-diff: boundary-int-check
 check-diff: builtin-keyword-check
 check-diff: byte-str-check
 check-diff: complex-more-check
@@ -68,6 +69,7 @@ check-diff: math-check
 check-diff: math-more-check
 check-diff: project-check
 check-diff: range-more-check
+check-diff: rational-operands-check
 check-diff: regexp-check
 check-diff: runtime-send-check
 check-diff: set-hash-check
@@ -96,6 +98,7 @@ check-static: site
 check-static: spinel-cache-check
 check-static: spinelean-specs
 check-static: tables-check
+check-static: unicode-ctype-tables
 check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
@@ -126,6 +129,7 @@ check-multi: pack-check
 check-multi: proc-check
 check-multi: random-use-check
 check-multi: reflection-check
+check-multi: regexp-syntax-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
 check-multi: small-forms-check
@@ -176,6 +180,12 @@ tables-check: $(LEAN_DEP)
 .PHONY: unicode-tables
 unicode-tables:
 	$(CRUBY) harness/unicode_tables.rb
+
+# 正規表現の文字の種類の表（lean/SpinelSem/UnicodeCtypeData.lean）が固定した CRuby から作り直したものと同じか
+# （docs/decisions/2026-12-25-regexp-unicode.md）
+.PHONY: unicode-ctype-tables
+unicode-ctype-tables:
+	$(CRUBY) harness/unicode_ctype_tables.rb
 
 # 正規化と書記素の表（lean/SpinelSem/UnicodeNormData.lean）が固定した CRuby から作り直したものと同じか
 # （docs/decisions/2026-12-22-unicode-normalize.md）
@@ -512,6 +522,11 @@ enum-name-check: $(LEAN_DEP)
 value-ops-check: $(LEAN_DEP)
 	$(CRUBY) harness/value_ops_check.rb
 
+# 大きい Rational・無限大や NaN の Complex と、数でない相手との計算のランダムな差分テスト（docs/decisions/2026-12-24-rational-operands.md）
+.PHONY: rational-operands-check
+rational-operands-check: $(LEAN_DEP)
+	$(CRUBY) harness/rational_operands_check.rb --seed 1 --count 200
+
 # `$!`・引数のない raise・cause の読み替えのランダムな差分テスト（docs/decisions/2026-12-22-exception-cause.md）
 .PHONY: exc-cause-check
 exc-cause-check: $(LEAN_DEP)
@@ -684,6 +699,12 @@ define-method-check:
 body-check: $(LEAN_DEP)
 	$(CRUBY) harness/body_check.rb
 
+# 64ビットの境界の Integer を添字・個数・長さ・ずらす幅として渡す式の差分テスト（決まった式 harness/boundary_int_cases.txt と、固定シードの
+# ランダムな式。docs/decisions/2026-12-24-boundary-ints.md）
+.PHONY: boundary-int-check
+boundary-int-check: $(LEAN_DEP)
+	$(CRUBY) harness/boundary_int_check.rb --seed 1 --count 300
+
 # 組み込みのメソッドに渡すキーワード引数の書き換え（harness/source_rewrite_builtin_keywords.rb）の前後が同じに動くかの、ランダムな差分テスト
 .PHONY: builtin-keyword-check
 builtin-keyword-check:
@@ -728,6 +749,11 @@ sym-block-check: $(LEAN_DEP)
 .PHONY: regexp-check
 regexp-check: $(LEAN_DEP)
 	$(CRUBY) harness/regexp_check.rb --seed 1 --count 120
+
+# 正規表現の書き方と ASCII でない文字の、文字クラスの総当たりとランダムな差分テスト（docs/decisions/2026-12-25-regexp-unicode.md）
+.PHONY: regexp-syntax-check
+regexp-syntax-check: $(LEAN_DEP)
+	$(CRUBY) harness/regexp_syntax_check.rb --seed 1 --count 200
 
 # ブロックなしの step が返す ArithmeticSequence の差分テスト（固定シードの軽い版。docs/decisions/2026-12-04-arith-seq.md）
 .PHONY: arith-seq-check

@@ -72,10 +72,10 @@ theorem clean_trimmed (ms : Methods) (hf : ms.find? "clean" = some StringQueries
     simp only [String.toList_ofList]
     exact ⟨fun x hx => strip_head hx, fun x hx => strip_last hx, by simpa using hp⟩
 
-/-- **pad_num の仕様**: ASCII の `s` と Integer の幅 `w` について、`pad_num(s, w)` は `s` の前を `0` で埋めて幅 w にした文字列を返し、
+/-- **pad_num の仕様**: ASCII の `s` と、`long` に収まり 2^30 以下の Integer の幅 `w` について、`pad_num(s, w)` は `s` の前を `0` で埋めて幅 w にした文字列を返し、
 状態を変えない（どちらのモードでも）。 -/
 theorem pad_num_call (ms : Methods) (hf : ms.find? "pad_num" = some StringQueries.«pad_num») (s : String) (hs : isAscii s = true)
-    (w : Int) (n : Nat) (c : Ctx) (st : St) :
+    (w : Int) (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) (n : Nat) (c : Ctx) (st : St) :
     table ms (n + 1) "pad_num" [.str s, .int w] c st = (.ok (.str (String.ofList (charsJust 1 s.toList w ['0']))), st) := by
   refine table_call_pure { st with env := [("s", .str s), ("w", .int w)] } hf rfl ?_ rfl
   rw [StringQueries.Code.«pad_num_eq»]
@@ -83,7 +83,7 @@ theorem pad_num_call (ms : Methods) (hf : ms.find? "pad_num" = some StringQuerie
     Env.lookup, List.lookup, bindO_ok, beq_self_eq_true, show ("w" == "s") = false by decide,
     strLit_run (show isAscii "0" = true by decide)]
   rw [dispatch_str _ _ _ _ (by simp) (by simp) (by decide) (by simp) (by simp),
-    evalSend_str_rjust _ _ _ hs (by decide) (by decide)]
+    evalSend_str_rjust _ _ _ hs (by decide) (by decide) h0 h1]
   simp [show "0".toList = ['0'] by decide, liftE_ok]
 
 /-- **pad_num の結果の長さと末尾**: `pad_num(s, w)` の長さは、w が `s` の長さ以下なら `s` の長さ、そうでなければ w で、

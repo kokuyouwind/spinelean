@@ -233,7 +233,11 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
           simp only [reHashArgs, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h6
           rcases h6.1 with rfl | rfl <;> simp [isBuiltinMethod, builtinMethodNames] at hb
         have h7 : f ≠ "gsub" := by rintro rfl; simp [isBuiltinMethod, builtinMethodNames] at hb
-        simp only [dispatchO, primSendO, Value.className, h3, h4, h5, h6, h7, hb, hf, hfr, Bool.false_eq_true, or_self,
+        -- 引数の書き換えできる String を読むのも、組み込みのメソッドだけ
+        have h8 : strArgRefs f vs = false := by
+          have hs : f ≠ "split" := fun h => h1 (.inl h)
+          simp [strArgRefs, hs, hf, hfr, hb]
+        simp only [dispatchO, primSendO, Value.className, h3, h4, h5, h6, h7, h8, hb, hf, hfr, Bool.false_eq_true, or_self,
           false_and, ite_false]
         simp only [or_false]
         simp only [h1, ↓reduceIte]

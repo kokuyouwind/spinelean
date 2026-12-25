@@ -237,7 +237,7 @@ theorem pairs_each_add_until {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps 
     obtain ⟨p, xs, hpu, hpg, hix⟩ := hp t ht
     have hkp : ((sumEnv E base f a t).set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp only [ge, untilSt, hpu, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hsel, dispatch_array]
-    rw [arr_index_run rfl hpg, hix]
+    rw [arr_index_run rfl hpg, arrIndexE_of_eq hix]
   obtain ⟨v, hv, h1, h2⟩ := pairs_each_add_untilG (ge := ge) (call := call) hq hu0 hgo hstop hge hE hkv hfit hfuel
   refine ⟨v, ?_, h1, h2⟩
   rw [← hv]
@@ -276,7 +276,7 @@ theorem pairs_each_add_upto {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps :
       rw [Env.lookup_set_of_ne _ _ (by decide), sumEnv_lookup_ne (by decide), hm]
     have hkp : ((sumEnv E base f a t).set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp only [cb, untilSt, hpu, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hbsel, dispatch_array]
-    rw [arr_index_run rfl hpg, hib]
+    rw [arr_index_run rfl hpg, arrIndexE_of_eq hib]
     simp only [bindO_ok, hkm]
     rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
     simp only [liftE, bindO_ok]

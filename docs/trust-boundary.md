@@ -141,14 +141,12 @@
 
 期待した差分が消えると `STALE` として失敗するため、注釈の消し忘れも検出できる。
 
-### わかっている意味論の誤り
+### 64ビットの境界とメモリの大きさ
 
-- 添字が int64 に収まらないとき: 引数が1つの `xs[i]`（配列）・`s[i]`（文字列・Symbol）で `i < -2^63` か `2^63 ≤ i` のとき、意味論は nil を返す。CRuby と Spinel は
-  どちらも `RangeError`（`bignum too big to convert into 'long'`）にする。`[1, 2, 3][2**70]` がその例。int64 に収まる添字では関係しない。
-  直すには、どんな整数の添字でも成り立つと書いてある既存の補題に前提を足す必要がある（docs/decisions/2026-12-24-big-integer-rescue.md）
-- `ljust`・`rjust`・`center` の幅が大きすぎるとき: `"x".ljust(2**62)` のように、結果がメモリに収まらない幅では、CRuby と Spinel は NoMemoryError で終わる。
-  意味論は埋めた文字列を値と決めているので、この範囲についても定理を書けるが、実行すると意味論のプロセスが落ちて、差分テストで確かめられない。
-  直すには、どんな幅でも成り立つと書いてある既存の補題に前提を足す必要がある（docs/decisions/2026-12-24-new-before-class.md）
+- 添字・個数・長さに渡した Integer が `long` に収まらなければ、意味論も RangeError にする。境界の値は `make boundary-int-check` が
+  CRuby・Spinel と比べる（docs/decisions/2026-12-24-boundary-ints.md）
+- 結果か、先に作る入れ物が 2^30 個を超える呼び出し（`"x".ljust(2**62)`・`1 << 2**62` など）は意味論の対象外にする。NoMemoryError になるかどうかが、
+  環境のメモリの大きさで変わるため
 
 ## 信頼する基盤（TCB）
 

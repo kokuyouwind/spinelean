@@ -33,28 +33,47 @@ module SourceRewrite
         else __sr_out_of_model("Rational() of a value other than a number or a String")
         end
       RUBY
-      fill_rational1: ["x", <<~'RUBY', %i[fill_kind fill_rational_part fill_rational_text]],
-        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Rational") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
+      # 数でも文字列でもない値か。to_r・to_i などを持つかもしれない値（Time など）は決めない
+      fill_other: ["x", <<~'RUBY', []],
+        if x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational) || x.is_a?(Complex) || x.is_a?(String) then false
+        elsif x.is_a?(Numeric) || x.class.name == "Time" then __sr_out_of_model("Rational() or Complex() of this class")
+        else true
+        end
+      RUBY
+      fill_rational1: ["x", <<~'RUBY', %i[fill_kind fill_other fill_rational_part fill_rational_text]],
+        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Rational") if __sr_fill_other(x)
         __sr_fill_rational_part(x)
       RUBY
-      fill_rational2: ["x, y", <<~'RUBY', %i[fill_rational_part fill_rational_text]],
+      # 数と文字列を左から変換した後で、ほかの値があれば TypeError
+      fill_rational2: ["x, y", <<~'RUBY', %i[fill_other fill_rational_part fill_rational_text]],
         raise(TypeError, "can't convert nil into Rational") if x.nil? || y.nil?
         if x.is_a?(Integer) && y.is_a?(Integer) then Rational(x, y)
         else
-          a = __sr_fill_rational_part(x)
-          a / __sr_fill_rational_part(y)
+          a = __sr_fill_other(x) ? nil : __sr_fill_rational_part(x)
+          b = __sr_fill_other(y) ? nil : __sr_fill_rational_part(y)
+          raise(TypeError, "not an integer") if a.nil? || b.nil?
+          a / b
         end
       RUBY
-      fill_complex1: ["x", <<~'RUBY', %i[fill_kind]],
-        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Complex") if x.nil? || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(TrueClass) || x.is_a?(FalseClass)
-        if !x.is_a?(String) then Complex(x)
-        elsif x.match?(/\A[-+]?\d+(?:\.\d+)?(?:[-+]\d+(?:\.\d+)?i)?\z/) then x.to_c
+      fill_complex1: ["x", <<~'RUBY', %i[fill_kind fill_other fill_complex_text]],
+        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Complex") if __sr_fill_other(x)
+        x.is_a?(String) ? __sr_fill_complex_text(x) : Complex(x)
+      RUBY
+      fill_complex_text: ["x", <<~'RUBY', []],
+        if x.match?(/\A[-+]?\d+(?:\.\d+)?(?:[-+]\d+(?:\.\d+)?i)?\z/) then x.to_c
         elsif x.match?(/\A[a-dg-hk-zA-DF-Z]*\z/) then raise(ArgumentError, "invalid value for convert(): #{x.inspect}")
         else __sr_out_of_model("Complex() of a String that the harness does not decide")
         end
       RUBY
-      fill_complex2: ["x, y", <<~'RUBY', []]
+      # 1つ目が数でなく2つ目が nil か文字列のときは、どちらのせいで例外になるかが Spinel と違うので決めない
+      fill_complex2: ["x, y", <<~'RUBY', %i[fill_other fill_complex_text]]
+        __sr_out_of_model("Complex() of these two values") if y.nil? && !x.nil? && (x.is_a?(String) || __sr_fill_other(x)) || y.is_a?(String) && !x.nil? && __sr_fill_other(x)
         raise(TypeError, "can't convert nil into Complex") if x.nil? || y.nil?
+        x = __sr_fill_complex_text(x) if x.is_a?(String)
+        y = __sr_fill_complex_text(y) if y.is_a?(String)
+        raise(TypeError, "not a real") if __sr_fill_other(x) || __sr_fill_other(y)
+        x = x.real if x.is_a?(Complex) && x.imaginary.is_a?(Integer) && x.imaginary == 0
+        y = y.real if y.is_a?(Complex) && y.imaginary.is_a?(Integer) && y.imaginary == 0
         Complex(x, y)
       RUBY
     }.freeze
@@ -77,12 +96,14 @@ module SourceRewrite
 
     def definition(k)
       params, code, = DEFS[k]
+      # Numeric の子クラスを書いていないファイルに Numeric の名前を足すと、coerce を持つクラスの書き換え（CoercePass）が諦める
+      code = code.sub("x.is_a?(Numeric) || ", "") unless self.code.match?(/\bNumeric\b/)
       "def #{PREFIX}#{k}(#{params}); #{code.lines.map(&:strip).join("; ")}; end;"
     end
 
     def conversion(n)
       return unless n.receiver.nil? && %i[Rational Complex].include?(n.name) && n.block.nil? && !heredocs_in?(n)
-      return if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == n.name || %i[to_r to_c ===].include?(d.name)) }
+      return if defines_any?([n.name, *CONVERSIONS, :===])
 
       return if symbols?([n.name])
 

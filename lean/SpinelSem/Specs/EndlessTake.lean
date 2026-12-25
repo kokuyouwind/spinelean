@@ -52,11 +52,11 @@ theorem etMs_nodef (f : String) (hf : f ∈ ["Integer#step", "Enumerator#take", 
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨?_, ?_, ?_⟩ <;> with_unfolding_all rfl
 
-/-- **`take_k` の呼び出しの仕様**: `take_k(a, s, n)`（`s ≠ 0`、`n ≥ 1`）は新しい配列 `[a, a + s, ..., a + (n - 1) * s]` を返す。
+/-- **`take_k` の呼び出しの仕様**: `take_k(a, s, n)`（`s ≠ 0`、`1 ≤ n ≤ 2^30`）は新しい配列 `[a, a + s, ..., a + (n - 1) * s]` を返す。
 出力は変えず、呼び出す前からあるヒープのオブジェクトも変えない。値が Fixnum の範囲に収まり、`n` が繰り返しの上限を越えないこと。 -/
 theorem take_k_call (kk : Nat) (a s : Int) (n : Nat) (c : Ctx) (st : St) (hs : s ≠ 0)
     (hfa : fixnumOk a = true) (hfs : fixnumOk s = true) (hfix : ∀ i < n, fixnumOk (a + i * s) = true)
-    (hn : 0 < n) (hfuel : n ≤ c.fuel) :
+    (hn : 0 < n) (hfuel : n ≤ c.fuel) (hn30 : n ≤ 1073741824) :
     ∃ st', table etMs (kk + 6) "take_k" [.int a, .int s, .int n] c st = (.ok (.ref "Array" (st.heap.length + 2)), st') ∧
       st'.out = st.out ∧ arrGet st'.heap (st.heap.length + 2) = some ((List.range n).map (fun i => .int (a + i * s))) ∧
       HeapUpd (fun j => st.heap.length ≤ j) st.heap st'.heap := by

@@ -185,7 +185,7 @@ theorem ioBlk_body (k b : Nat) (xs : List Int) (t : Int) (c : Ctx) (s : St) (i :
       { s with env := [("i", .int i), ("found", .nil), ("xs", .ref "Array" b), ("t", .int t)], frames := F } =
       (.ok (.int xs[i]), { s with env := [("i", .int i), ("found", .nil), ("xs", .ref "Array" b), ("t", .int t)], frames := F }) := by
     rw [arr_index_run (st := { s with env := [("i", .int i), ("found", .nil), ("xs", .ref "Array" b), ("t", .int t)], frames := F })
-      rfl ha, arrIndex_ints xs hi]
+      rfl ha, arrIndexE_ints xs hi]
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
   by_cases hx : xs[i] = t
   · simp [blockM, yieldArgs, bindParams, ioEnv, Env.set, rubym, Env.lookup_cons, dispatch_array, hidx, evalBinOp_eq, hx,

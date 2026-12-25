@@ -62,9 +62,9 @@ theorem clamp_in_run (x lo hi : Int) (a : Nat) (k : Nat) (c : Ctx) (st : St)
   have hsize : ∀ st' : St, st'.heap = st.heap → dispatch (table methods (k + 1)) (.ref "Array" a) "size" [] c st' = (.ok (.int 2), st') :=
     fun st' hs => by rw [dispatch_array]; exact arr_size_run hs h
   have h0 : ∀ st' : St, st'.heap = st.heap → dispatch (table methods (k + 1)) (.ref "Array" a) "[]" [.int 0] c st' = (.ok (.int lo), st') :=
-    fun st' hs => by rw [dispatch_array]; exact arr_index_run hs h 0
+    fun st' hs => by rw [dispatch_array]; exact arr_index_lit_run hs h
   have h1 : ∀ st' : St, st'.heap = st.heap → dispatch (table methods (k + 1)) (.ref "Array" a) "[]" [.int 1] c st' = (.ok (.int hi), st') :=
-    fun st' hs => by rw [dispatch_array]; exact arr_index_run hs h 1
+    fun st' hs => by rw [dispatch_array]; exact arr_index_lit_run hs h
   simp [rubym, SplatClamp.Code.«clamp_in», hconv, hsize, h0, h1, clamp_run, Env.set]
 
 end SpinelSem.Specs.SplatClamp

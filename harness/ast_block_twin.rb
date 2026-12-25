@@ -35,10 +35,15 @@ module SpinelAst
     cond, body =
       case name
       when "max", "min"
-        count = { t: "and", lhs: is_a[a, "Integer"], rhs: { t: "binop", op: ">=", lhs: a, rhs: { t: "int", v: "0" } } }
+        # Spinel は、ブロックがあると `long` に収まらない負の数も「negative size」にする
+        long = { t: "binop", op: ">=", lhs: a, rhs: { t: "int", v: (-2**63).to_s } }
+        count = { t: "and", lhs: is_a[a, "Integer"], rhs: { t: "or", lhs: long, rhs: { t: "not", arg: send[{ t: "nil" }, "%spinel"] } } }
+        # 負の数と大きすぎる数は、要素を見る前に例外になる。空の配列の `max(n)` の例外と同じ
+        check = send[{ t: "array", elems: [] }, name, a]
+        sort = send[name == "max" ? send[sorted, "reverse"] : sorted, "first", a]
         [{ t: "and", lhs: list, rhs: count },
          # 0 個ならブロックを呼ばない
-         { t: "if", cond: { t: "binop", op: "==", lhs: a, rhs: { t: "int", v: "0" } }, then: { t: "array", elems: [] }, else: send[name == "max" ? send[sorted, "reverse"] : sorted, "first", a] }]
+         { t: "if", cond: { t: "binop", op: "==", lhs: a, rhs: { t: "int", v: "0" } }, then: { t: "array", elems: [] }, else: { t: "seq", first: check, second: sort } }]
       else
         [is_a[r, "Array"], send[r, name, a]]
       end

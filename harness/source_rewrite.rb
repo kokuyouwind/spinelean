@@ -274,6 +274,11 @@ module SourceRewrite
       end.uniq
     end
 
+    # Rational()・Complex() が中で呼ぶメソッド
+    CONVERSIONS = %i[to_r to_c to_i to_int].freeze
+
+    def defines_any?(names) = method_names.intersect?(names)
+
     # 評価しても何も起きず、いつ評価しても同じ値のもの
     # constant? のうち、self を含まないもの。self は、クラスの値になりうる
     def fixed_value?(n) = constant?(n) && descendants(n).none?(Prism::SelfNode)
