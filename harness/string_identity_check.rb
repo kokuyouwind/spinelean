@@ -93,7 +93,7 @@ Array.new(3) do
       json = lock.synchronize { read.(join.(magic, [body]), path) }
       want = run_cruby(path, timeout: 30)
       got = run_lean(json, "cruby", timeout: 60)
-      next if got.exc == "LeanOutOfModel"
+      next if got.stopped? && got.agrees?(want)
       lock.synchronize do
         compare.("CRuby と意味論(cruby)", path, want, got)
         kept[magic] << body

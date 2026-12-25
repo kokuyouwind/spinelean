@@ -3,7 +3,7 @@
 # ASCII でない文字（UTF-8）を含む文字列の差分テスト（docs/decisions/2026-12-17-utf8-strings.md）。
 #
 # tests/utf8_probes/*.txt の1行を1つのプログラムにし、CRuby・Spinel・意味論（CRuby モードと Spinel モード）で動かす。
-# 意味論が対象外（LeanOutOfModel）にしたものは数えるだけ。意味論が結果を出して CRuby と違うものがあれば失敗にする
+# 意味論が対象外（LeanOutOfModel）にしたものは、止まる前の出力だけを比べる。意味論が結果を出して CRuby と違うものがあれば失敗にする
 # （意味論が ASCII だけを前提にしたまま残っている所の見つけ方）。Spinel が CRuby と違うものは一覧に出すが、失敗にはしない。
 # CRuby の `inspect` はロケールで変わるので、C.UTF-8 で動かす。
 #
@@ -63,7 +63,7 @@ results.compact.each do |r|
   spinel_diffs << [line, c, sp] unless sp.to_h == c.to_h
   r[:lean].each do |mode, l|
     expected = mode == "cruby" ? c : sp
-    if l.exc == "LeanOutOfModel"
+    if l.stopped? && l.agrees?(expected)
       counts[:"oom_#{mode}"] += 1
       puts "対象外(#{mode})  #{line}" if verbose
     elsif l.to_h == expected.to_h

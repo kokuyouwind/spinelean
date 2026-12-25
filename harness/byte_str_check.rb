@@ -154,7 +154,7 @@ Array.new(jobs) do
         got = json && run_lean(json, m, timeout: 60)
         lock.synchronize do
           if json.nil? then counts[:"unreadable_#{m}"] += 1
-          elsif got.exc == "LeanOutOfModel" then counts[:"oom_#{m}"] += 1
+          elsif got.stopped? && (want[m][i].nil? || want[m][i].start_with?(got.stdout.b)) then counts[:"oom_#{m}"] += 1
           elsif want[m][i].nil? then counts[:"missing_#{m}"] += 1
           elsif got.stdout.b == want[m][i] then counts[:"ok_#{m}"] += 1
           else wrong << [m, src, want[m][i], got]

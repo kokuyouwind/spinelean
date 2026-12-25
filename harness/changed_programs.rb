@@ -9,6 +9,7 @@
 # 1. tests/programs と Spinel のテスト（$SPINEL の2つ上の test/）を、基準のコミット（既定は origin/main との分かれ目）の harness/ と
 #    いまの harness/ の両方で読む。書き換えの段は前の段の出力を読むので、変えたファイルの名前からは、どのプログラムに響くかを決められない
 # 2. AST が変わったものを CRuby と意味論（CRuby モード）で動かして比べる。前は食い違っていなかったのに食い違うものがあれば失敗にする。
+#    前からある違いの一覧（harness/known_differences.tsv）にあるものは、名前と理由を知らせるだけにする。
 #    一致していたものが読めなくなった・対象外で止まるようになったときは、名前を知らせるだけにする（読まない側に倒す直しは正しいことがある）
 # 3. 同じものを harness/source_rewrite_check.rb に渡し、書き換えの前後が CRuby で同じに動くかを確かめる
 #
@@ -26,6 +27,7 @@ require "json"
 require "open3"
 require "optparse"
 require_relative "pr_checks"
+require_relative "known_differences"
 ENV["LC_ALL"] = "C.UTF-8"
 Encoding.default_external = Encoding::UTF_8
 
@@ -129,8 +131,8 @@ module ChangedPrograms
     return :different if ast.is_a?(String)
 
     args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
-    # 環境変数を空にすると LC_ALL も消え、CRuby が UTF-8 の文字を \u で表示する。ENV を読まないプログラムには、いまの環境を渡す
-    input = ProgramInput.new(args: args.split, stdin:, env: File.read(path).match?(/\bENV\b/) ? {} : nil)
+    # 環境変数を空にするのは、ENV を使うものだけ（空だとロケールも決まらず、CRuby の inspect の結果が変わる）
+    input = ProgramInput.new(args: args.split, stdin:, env: File.binread(path).match?(/\bENV\b/n) ? {} : nil)
     sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
     return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
 
@@ -216,7 +218,8 @@ module ChangedPrograms
     File.write(list, rows.map { |f, b, a| "#{f}\t#{RESULTS[b]}\t#{RESULTS[a]}\n" }.join) if list
     rows.map { |_, b, a| "#{RESULTS[b]} → #{RESULTS[a]}" }.tally.sort.each { |k, n| puts "  #{k}: #{n} 本" }
     rows.each { |f, b, a| puts "  一致しなくなった（#{RESULTS[a]}）: #{f}" if b == :same && %i[out unread].include?(a) }
-    bad = rows.filter_map { |f, b, a| f if a == :different && b != :different }
+    known, bad = rows.filter_map { |f, b, a| f if a == :different && b != :different }.partition { KnownDifferences[_1] }
+    known.each { puts "  一覧にある違い（#{KnownDifferences[_1].reason}）: #{_1}" }
     puts bad.map { "  食い違う: #{_1}" }
     rewritten = system(RbConfig.ruby, File.join(__dir__, "source_rewrite_check.rb"), "-j", jobs.to_s, *changed)
     exit 1 unless bad.empty? && rewritten
