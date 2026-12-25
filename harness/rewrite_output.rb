@@ -12,6 +12,8 @@ def output(source)
     $stdout.reopen(w)
     $stderr.reopen(File::NULL)
     Process.setrlimit(Process::RLIMIT_CPU, 5)
+    # ast.rb が読む、組み込みのモジュールの値の名前（source_rewrite_module_values.rb）
+    [Comparable, Enumerable, Kernel, Module].each { |m| Object.const_set("#{m}__sr_v", m) }
     TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\ndef __sr_env = ($__sr_env ||= ENV.to_h)\n#{source}")
     $stdout.flush
     exit!(0)

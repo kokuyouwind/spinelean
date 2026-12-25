@@ -162,6 +162,37 @@ module RandomRecord
     end
   end
 
+  # ファイルの時刻・番号・持ち主と、起動したときの umask。代わりの定義（harness/library_sources/files.rb）は、もう知っている値を聞かれても
+  # 列を1つ進めるので、ここでも聞かれるたびに書く。`File.world_readable?` は、何もなければ何も聞かない
+  UMASK = File.umask
+  NUMBERS = %i[ino dev uid gid blksize blocks nlink].freeze
+  TIMES = %i[mtime atime ctime birthtime].freeze
+  BITS = %i[mode world_readable? world_writable? umask].freeze
+
+  def self.note(name, v)
+    CLOCK << (TIMES.include?(name) ? [v.to_i * 1_000_000_000 + v.nsec, 0].max : NUMBERS.include?(name) ? v : UMASK)
+  end
+
+  noting = lambda do |names|
+    Module.new do
+      names.each do |m|
+        define_method(m) do |*xs|
+          ours = RandomRecord.program?(caller_locations(1, 1), m.name)
+          super(*xs).tap { |v| RandomRecord.note(m, v) if ours && !(v.nil? && xs[0].is_a?(String) && !File.exist?(xs[0])) }
+        end
+      end
+    end
+  end
+  File::Stat.prepend(noting[NUMBERS + TIMES + BITS - [:umask]])
+  File::Stat.prepend(Module.new do
+    def <=>(other)
+      ours = other.is_a?(File::Stat) && RandomRecord.program?(caller_locations(1, 1), "")
+      super.tap { [self, other].each { |s| RandomRecord.note(:mtime, File::Stat.instance_method(:mtime).super_method.bind_call(s)) } if ours }
+    end
+  end)
+  File.prepend(noting[TIMES])
+  File.singleton_class.prepend(noting[TIMES + BITS - [:mode]])
+  FileTest.singleton_class.prepend(noting[%i[world_readable? world_writable?]])
   Time.singleton_class.prepend(Clock)
   Process.singleton_class.prepend(Counter)
   Object.prepend(Kern)

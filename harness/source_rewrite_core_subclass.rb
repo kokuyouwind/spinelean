@@ -305,6 +305,17 @@ module SourceRewrite
 
     def class_like?(n) = !(n.nil? || constant?(n) || constant_receiver?(n) || n.is_a?(Prism::RangeNode) || n.is_a?(Prism::RegularExpressionNode) || n.is_a?(Prism::LambdaNode) || n.is_a?(Prism::SplatNode) && constant?(n.expression))
 
+    # `x.class` の値を、`when k` や `grep(k)` で使っているかもしれないか。書き換えた後のクラスは中身がなく、値がそのクラスのものにならない
+    def class_tested?
+      @nodes.any? do |n|
+        next n.conditions.any? { |c| class_like?(c) } if n.is_a?(Prism::WhenNode)
+        next false unless n.is_a?(Prism::CallNode)
+        next class_like?(n.receiver) && !n.receiver.nil? if n.name == :===
+
+        (CLASS_ARGUMENTS - %i[new raise < <= > >= <=> include? extend define_method]).include?(n.name) && (a = n.arguments&.arguments&.first) && class_like?(a) && !(a.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name))
+      end
+    end
+
     def constant_receiver?(n) = n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)
 
     # `k.new(…)`。k が継承したクラスなら、その値を作る文面にする

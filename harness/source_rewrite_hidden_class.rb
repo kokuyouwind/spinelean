@@ -38,6 +38,10 @@ module SourceRewrite
     # rescue した例外に聞いてよいもの。ほかは、メッセージに出たクラスの名前を見せうる
     CAUGHT = %i[message inspect class backtrace is_a? kind_of?].freeze
 
+    # `&:class` を `{ |x| x.class }` にしてよいもの。ブロックに値を1つずつ渡す
+    ONE_BY_ONE = %i[map collect group_by each sort_by min_by max_by uniq filter_map flat_map to_h sum count tally_by partition all? any? none? select filter reject find].freeze
+    PAIRS = /with_index|with_object|each_pair|\Achunk_while\z|\Aslice_when\z|\Aeach_entry\z|\A(?:to_enum|enum_for)\z/
+
     private
 
     # hidden: 足したクラスの名前から、見せる名前。bare: そのうち、to_s が番地になるもの。
@@ -56,7 +60,10 @@ module SourceRewrite
           addressed(n, bare) if n.name == :to_s && bare.any? && n.receiver && arguments_none?(n) && !class_name?(n.receiver) && !constant_value?(n.receiver)
           next unless shown && n.name == :inspect && !n.receiver.nil? && !n.safe_navigation? && !constant_value?(n.receiver) || n.name == :message && exception?(n.receiver, caught)
 
-          n.name == :message ? shown_message(n, hidden) : @edits[n] = -> { inner(n) + hidden.sort_by { |c, _| -c.size }.map { |c, k| ".gsub(\"#{c}\", \"#{k}\")" }.join.b }
+          n.name == :message ? shown_message(n, hidden) : @edits[n] = -> { inner(n) + names_back(hidden).b }
+        when Prism::BlockArgumentNode then asked_each(n, hidden, bare, shown) if n.expression.is_a?(Prism::SymbolNode)
+        when Prism::SymbolNode
+          raise GiveUp if n.unescaped == "class" && (up = @parent[@parent[n]]).is_a?(Prism::CallNode) && %i[send __send__ public_send method public_method].include?(up.name)
         when Prism::LocalVariableReadNode, Prism::GlobalVariableReadNode
           next if !exception?(n, caught) || (up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && CAUGHT.include?(up.name)
           raise GiveUp if shown
@@ -66,12 +73,33 @@ module SourceRewrite
       end
     end
 
+    # `xs.map(&:class)`
+    def asked_each(n, hidden, bare, shown)
+      name = n.expression.unescaped.to_sym
+      return unless name == :class || (shown && name == :inspect) || (bare.any? && name == :to_s)
+
+      c = @parent[n]
+      raise GiveUp unless c.is_a?(Prism::CallNode) && c.block.equal?(n) && ONE_BY_ONE.include?(c.name) && c.arguments.nil? && c.receiver && !(c.receiver.is_a?(Prism::CallNode) && c.receiver.name.match?(PAIRS)) && !@edits[c]
+
+      v = temp
+      shown_text = case name
+                   when :class then class_text("#{v}.class", hidden)
+                   when :inspect then "#{v}.inspect#{names_back(hidden)}"
+                   else address_text(v, bare)
+                   end
+      @edits[c] = -> { "#{text(c.receiver)}#{c.call_operator}#{c.name} { |#{v}| #{shown_text} }" }
+    end
+
+    def names_back(hidden) = hidden.sort_by { |c, _| -c.size }.map { |c, k| ".gsub(\"#{c}\", \"#{k}\")" }.join
+
     def arguments_none?(n) = n.arguments.nil? && n.block.nil? && !n.safe_navigation?
 
-    def addressed(n, bare)
+    def addressed(n, bare) = @edits[n] = -> { address_text(text(n.receiver), bare).b }
+
+    def address_text(x, bare)
       t = temp
       first, *more = bare
-      @edits[n] = -> { "((#{t} = ".b + text(n.receiver) + ").is_a?(#{first})#{more.map { |c| " || #{t}.is_a?(#{c})" }.join} ? #{PREFIX}out_of_model(\"to_s with the address of an object\") : #{t}.to_s)".b }
+      "((#{t} = #{x}).is_a?(#{first})#{more.map { |c| " || #{t}.is_a?(#{c})" }.join} ? #{PREFIX}out_of_model(\"to_s with the address of an object\") : #{t}.to_s)"
     end
 
     def class_name?(n)
@@ -92,9 +120,13 @@ module SourceRewrite
     def asked_class(n, hidden)
       raise GiveUp if n.safe_navigation?
 
+      @edits[n] = -> { class_text(inner(n), hidden).b }
+    end
+
+    def class_text(x, hidden)
       t = temp
       first, *more = hidden.keys
-      @edits[n] = -> { "(#{first} == (#{t} = ".b + inner(n) + ") ? #{hidden[first]} : #{more.map { |c| "#{c} == #{t} ? #{hidden[c]} : " }.join}#{t})".b }
+      "(#{first} == (#{t} = #{x}) ? #{hidden[first]} : #{more.map { |c| "#{c} == #{t} ? #{hidden[c]} : " }.join}#{t})"
     end
   end
 end

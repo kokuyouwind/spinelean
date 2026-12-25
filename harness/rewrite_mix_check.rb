@@ -339,6 +339,13 @@ end
 
 # この検査が見つけた誤りの、いちばん小さい形。読むなら CRuby と同じになること（読めないか、対象外で止まるのはよい）
 FIXED = [
+  # BasicObject を継承するクラスの中の Kernel.proc は、受け手を消すと Kernel に届かない
+  "class D\n  def to_proc = proc { |a| a * 7 }\nend\nclass A < BasicObject\n  def to_proc = ::Kernel.proc { |a| a + 1 }\nend\np [1, 2].map(&A.new)",
+  "class A < BasicObject\n  def f = ::Kernel.lambda { |a| a + 1 }\n  def add(x) = f.call(x)\nend\np A.new.add(4)",
+  "class A < BasicObject\n  def g = 1\nend\nclass B < A\n  def f = ::Kernel.proc { 42 }\n  def go = f.call\nend\np B.new.go",
+  "class A < BasicObject\n  def g = 1\nend\nclass A\n  def f = ::Kernel.proc { 42 }\n  def go = f.call\nend\np A.new.go",
+  # 開き直した組み込みのモジュールは、もとのメソッドも持つ
+  "class A\n  include Comparable\n  attr_reader :n\n  def initialize(n) = @n = n\n  def <=>(o) = n <=> o.n\n  def mid = clamp(A.new(1), A.new(3)).n\nend\nmodule Comparable\n  def same = self\nend\np A.new(5).mid",
   # 取り消したメソッドをもう一度取り消すと NameError
   "class A\n  def foo = 1\nend\nclass B < A\n  undef foo\nend\nclass C < B\n  undef_method :foo\nend\nputs 1",
   # 取り消したメソッドの alias と private は NameError
@@ -445,6 +452,15 @@ OptionParser.new do |o|
   o.on("--mutated N", Integer) { opts[:mutated] = _1 }
 end.parse!
 
+# 空のディレクトリで動かす。ファイルを作るプログラムどうしが混ざらないようにし、権限を外したものも片づける
+def in_fresh_dir
+  Dir.mktmpdir do |d|
+    Dir.chdir(d) { yield }
+  ensure
+    FileUtils.chmod_R(0o700, d)
+  end
+end
+
 dir = File.join(ROOT, "build", "rewrite-mix-check")
 FileUtils.mkdir_p(dir)
 rng = Random.new(opts[:seed])
@@ -481,7 +497,7 @@ pipes = Array.new(workers) do |k|
       next [:skip, i, lean.exc] if %w[LeanOutOfFuel Timeout].include?(lean.exc)
 
       # 意味論には何も渡していないので、ENV を使うものは環境変数を空にして動かす
-      cruby = run_cruby(src, input: ProgramInput.new(env: sources[i].match?(/\bENV\b/) ? {} : nil), timeout: 20)
+      cruby = in_fresh_dir { run_cruby(src, input: ProgramInput.new(env: sources[i].match?(/\bENV\b/) ? {} : nil), timeout: 20) }
       next [:skip, i, "SystemStackError"] if cruby.exc == "SystemStackError"
       # 対象外で止まったものは、止まる前の出力だけを比べる
       next [:skip, i, lean.exc] if lean.exc == "LeanOutOfModel" && (cruby.stdout.b.start_with?(lean.stdout.b) || sources[i].match?(LOUD_ORDER))

@@ -18,7 +18,7 @@ dir = ENV["SPINEL_TESTS"] || File.join(File.dirname(File.dirname(SPINEL)), "test
 def state(path)
   return "テストがない" unless File.exist?(path)
 
-  prog = SpinelAst.program(File.read(path), path)
+  prog = SpinelAst.program(RequiredFiles.read(path), path)
   input = ProgramInput.beside(path)
   got = run_lean(JSON.generate(SpinelAst.with_input(prog, input), max_nesting: 0), "cruby", timeout: 60)
   got.agrees?(run_cruby(path, input:, timeout: 60)) ? "もう CRuby と違わない" : :different

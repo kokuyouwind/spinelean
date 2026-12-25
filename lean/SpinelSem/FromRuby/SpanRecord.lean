@@ -127,6 +127,12 @@ def «__sr_struct_text» : MethodDef where
   params := ["o"]
   body := (.ite (.isA (.var "o") "Struct__sr_base") (.send (.var "o") "__sr_inspect" []) (.var "o"))
 
+/-- `def __sr_struct_texts(o)` -/
+def «__sr_struct_texts» : MethodDef where
+  name := "__sr_struct_texts"
+  params := ["o"]
+  body := (.ite (.isA (.var "o") "Array") (.sendBlock (.send (.var "o") "flatten" []) "map" [] ["v"] ["v"] (.call "__sr_struct_text" [(.var "v")])) (.call "__sr_struct_text" [(.var "o")]))
+
 /-- `class Record` の `def tagged(name)` -/
 def Record.«tagged» : MethodDef where
   name := "tagged"
@@ -204,12 +210,13 @@ def program : Program := [
   .expr (.seq (.constSet "$__sr_showing" (.arr [.nil])) (.send (.const "$__sr_showing") "[]=" [(.int 0), (.arr [])])),
   .classDef «Struct__sr_base»,
   .defn «__sr_struct_text»,
+  .defn «__sr_struct_texts»,
   .classDef «Record»,
   .classDef «Span»,
   .expr (.assign "s" (.new "Span" [(.int 3), (.int 10)])),
   .expr (.pOut [(.send (.var "s") "width" [])]),
   .expr (.pOut [(.send (.send (.var "s") "stretch" [(.int 5)]) "high" []), (.send (.var "s") "width" [])]),
-  .expr (.puts [(.call "__sr_struct_text" [(.send (.var "s") "tagged" [(.str "span")])])]),
+  .expr (.puts [(.call "__sr_struct_texts" [(.send (.var "s") "tagged" [(.str "span")])])]),
   .expr (.pOut [(.var "s"), (.opCall .eq (.var "s") (.new "Span" [(.int 3), (.int 15)])), (.send (.var "s") "to_h" [])]),
   .expr (.pOut [(.send (.var "s") "sum" [])])]
 
@@ -458,6 +465,19 @@ def «__sr_struct_text» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «__sr_struct_text_eq» (call : Callee) : denote call SpanRecord.«__sr_struct_text».body = «__sr_struct_text» call := by
   simp only [SpanRecord.«__sr_struct_text», «__sr_struct_text», denote_unfold] <;> rfl
+
+/-- `def __sr_struct_texts(o)` を翻訳した Lean のコード（引数はローカル変数 `o`）。 -/
+def «__sr_struct_texts» (call : Callee) : RubyM Value := do
+  if (← isAM "Array" (← var "o")).truthy then
+    sendBlock call (← dispatch call (← var "o") "flatten" []) "map" [] (blockM ["v"] ["v"] (do
+      call "__sr_struct_text" [← var "v"]
+    ))
+  else
+    call "__sr_struct_text" [← var "o"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_struct_texts_eq» (call : Callee) : denote call SpanRecord.«__sr_struct_texts».body = «__sr_struct_texts» call := by
+  simp only [SpanRecord.«__sr_struct_texts», «__sr_struct_texts», denote_unfold] <;> rfl
 
 /-- `class Record` の `def tagged(name)` を翻訳した Lean のコード。 -/
 def Record.«tagged» (call : Callee) : RubyM Value := do

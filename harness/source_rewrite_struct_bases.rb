@@ -420,7 +420,7 @@ module SourceRewrite
           e = n.statements&.body
           shown(e[0]) if e&.size == 1 && !heredoc?(@parent[n])
         when Prism::CallNode
-          if %i[puts print].include?(n.name) && n.receiver.nil? then (n.arguments&.arguments || []).each { shown(_1) }
+          if %i[puts print].include?(n.name) && n.receiver.nil? then (n.arguments&.arguments || []).each { |e| listed(e, n.name) }
           elsif n.name == :to_s && n.receiver.nil? && n.arguments.nil? && enclosing(n, Prism::DefNode)
             text_helper
             @edits[n] = -> { "#{PREFIX}struct_text(self).to_s" }
@@ -433,12 +433,39 @@ module SourceRewrite
     # 値が Struct でないとわかる呼び出し
     PLAIN = %i[to_s inspect size length count name join to_i to_f + - * / % == != < > <= >= nil? is_a? empty? any? all? include? format message upcase downcase to_a to_h members].freeze
 
+    # puts・print の引数。`*xs` と、puts に渡した配列は、中の Struct も文字列にする
+    def listed(e, name)
+      if e.is_a?(Prism::SplatNode)
+        return if simple_items?(e.expression)
+        raise GiveUp if e.expression.nil? || heredocs_in?(e)
+
+        name == :puts ? texts_helper : text_helper
+        @edits[e] = -> { "*[#{inner(e)}].map { |v| #{PREFIX}struct_text#{"s" if name == :puts}(v) }" }
+      elsif name == :puts && !heredocs_in?(e) && (e.is_a?(Prism::ArrayNode) ? !simple_items?(e) : listing?(e))
+        texts_helper
+        was = @edits[e]
+        @edits[e] = -> { "#{PREFIX}struct_texts((#{was ? instance_exec(&was) : inner(e)}))" }
+      else shown(e)
+      end
+    end
+
+    # 中に Struct のない配列のリテラルか
+    def simple_items?(e) = e.is_a?(Prism::ArrayNode) && e.elements.all? { |x| x.is_a?(Prism::ArrayNode) ? simple_items?(x) : other?(x) }
+
+    # 配列かもしれない式か
+    def listing?(e) = !other?(e) && !(e.is_a?(Prism::CallNode) && (PLAIN - %i[to_a + - *]).include?(e.name))
+
     def shown(e)
-      return if other?(e) || e.is_a?(Prism::SplatNode) || heredocs_in?(e) || (e.is_a?(Prism::CallNode) && PLAIN.include?(e.name))
+      return if other?(e) || heredocs_in?(e) || (e.is_a?(Prism::CallNode) && PLAIN.include?(e.name))
 
       text_helper
       was = @edits[e]
       @edits[e] = -> { "#{PREFIX}struct_text((#{was ? instance_exec(&was) : inner(e)}))" }
+    end
+
+    def texts_helper
+      text_helper
+      @helpers[:texts] = "def #{PREFIX}struct_texts(o) = o.is_a?(Array) ? o.flatten.map { |v| #{PREFIX}struct_text(v) } : #{PREFIX}struct_text(o)"
     end
 
     def text_helper

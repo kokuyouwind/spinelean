@@ -27,6 +27,9 @@ module SourceRewrite
     ONCE = [Prism::StatementsNode, Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode, Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode, Prism::CallNode, Prism::ArgumentsNode,
             Prism::ArrayNode, Prism::ParenthesesNode, Prism::BeginNode, Prism::IfNode, Prism::UnlessNode, Prism::ElseNode, Prism::EnsureNode, Prism::RescueNode].freeze
 
+    # 値が定数に入ると、クラスにその名前が付く
+    CONSTANT_WRITES = /::Constant\w*(?:Write|Target)Node\z/
+
     # モジュールは親にできない（TypeError）
     CORE_CLASSES = %i[Array Class Complex Data Dir Encoding Enumerator Fiber File Float Hash IO Integer MatchData Method Module Mutex Numeric Object Proc Queue Random
                       Range Rational Regexp Set String StringIO Struct Symbol Thread Time UnboundMethod].freeze
@@ -46,6 +49,7 @@ module SourceRewrite
 
       saved = @edits.dup
       @flows = others.any? { |n| escapes?(n) }
+      @renamed = constants_named?(others)
       names
       # 名前を隠す書き換えが、同じ文を書き換えていることがある
       lift(others)
@@ -281,10 +285,76 @@ module SourceRewrite
 
     def class_value?(_) = false
 
-    def name_call(n, own)
-      raise GiveUp if n.name == :name && !constant?(n.receiver) && !own.include?(:name)
+    # クラスの値が定数に入りうるか
+    def constants_named?(others)
+      return false if @nodes.none? { |w| w.class.name.match?(CONSTANT_WRITES) && !(w.respond_to?(:value) && nameless?(w.value)) }
 
-      super
+      others.any? { |n| escapes?(n) || enclosing_write?(n) } || others.any? { |n| !@parent[n].is_a?(Prism::CallNode) }
+    end
+
+    def enclosing_write?(n)
+      n = @parent[n] until n.nil? || n.class.name.match?(CONSTANT_WRITES)
+      !n.nil?
+    end
+
+    # 定数に入れる値が、別の場所で作ったクラスにならない形か
+    def nameless?(v)
+      return true if constant?(v) || class_new?(v) || v.is_a?(Prism::LambdaNode) || v.is_a?(Prism::RangeNode)
+      return true if v.is_a?(Prism::ArrayNode) || v.is_a?(Prism::HashNode) || v.is_a?(Prism::InterpolatedStringNode)
+
+      v.is_a?(Prism::CallNode) && ((v.name == :new && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :new }) || (v.receiver && constant?(v.receiver) && v.name != :[] && v.block.nil? && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == v.name }) || (v.name == :freeze && v.receiver && nameless?(v.receiver)))
+    end
+
+    # `k.name` は、名前のないクラスなら nil
+    def name_call(n, own)
+      return super if n.name != :name || constant?(n.receiver)
+      raise GiveUp if @renamed
+
+      v = temp
+      @edits[n] = -> { "((#{v} = #{inner(n)}).is_a?(String) && #{v}.start_with?(\"#{NAME}\") ? nil : #{v})" }
+    end
+
+    # クラスの値が、式展開や puts に届きうるときは、文字列にしてから名前を直す
+    def hidden_names!
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (%i[puts print write syswrite].include?(n.name) || (n.name == :to_s && !returns_text?(n))) }
+
+      # `map(&:to_s)`・`method(:p)` など、名前で呼ぶもの
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && %w[to_s inspect name message puts print p pp join].include?(n.unescaped) && !(@parent[n].is_a?(Prism::ArgumentsNode) && names_method?(@parent[@parent[n]])) }
+
+      @nodes.each do |n|
+        next if @edits[n]
+        next shown(n) if n.is_a?(Prism::CallNode) && n.name == :to_s && n.receiver && n.arguments.nil? && !n.safe_navigation? && !plain?(n.receiver)
+        # `"%s" % x` と、それを前の書き換えが直したもの
+        raise GiveUp if n.is_a?(Prism::CallNode) && (n.name == :"#{PREFIX}value_format" || (n.name == :% && n.receiver && !n.receiver.is_a?(Prism::IntegerNode) && !(n.arguments&.arguments || []).all? { |a| plain?(a) }))
+        next if plain?(n)
+        raise GiveUp if n.is_a?(Prism::CallNode) && (%i[format sprintf printf hash].include?(n.name) || (n.receiver && %i[to_s join full_message % <<].include?(n.name) && !plain?(n.receiver) && !(n.name == :<< && (!stream?(n.receiver) || n.arguments.arguments.all? { |a| plain?(a) }))))
+        next unless texted?(n)
+        raise GiveUp if n.is_a?(Prism::SplatNode) || n.is_a?(Prism::KeywordHashNode) || heredocs_in?(n)
+
+        v = temp
+        one = ->(x) { "(#{x}.is_a?(String) ? #{x} : #{x}.to_s#{back})" }
+        # 配列の要素を1行ずつ書くのは puts だけ
+        if (h = holder(n)).is_a?(Prism::ArgumentsNode) && @parent[h].name == :puts
+          e = temp
+          @edits[n] = -> { "((#{v} = (#{inner(n)})).is_a?(Array) ? #{v}.flatten.map { |#{e}| #{one.(e)} } : #{one.(v)})" }
+        else
+          @edits[n] = -> { "((#{v} = (#{inner(n)})); #{one.(v)})" }
+        end
+      end
+    end
+
+    # `$stdout.puts x` も、文字列にする
+    def texted_call?(c) = c.is_a?(Prism::CallNode) && %i[puts print write syswrite].include?(c.name)
+
+    # `Struct.new(:name)`・`attr_reader :name` の Symbol は、定義する名前
+    def names_method?(c) = c.is_a?(Prism::CallNode) && (c.receiver.nil? ? %i[attr_reader attr_writer attr_accessor].include?(c.name) : c.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(c.receiver.name))
+
+    def stream?(n) = !n.is_a?(Prism::LocalVariableReadNode) && !n.is_a?(Prism::InstanceVariableReadNode)
+
+    # 自作の to_s が、いつも文字列を返すか
+    def returns_text?(d)
+      last = d.body.is_a?(Prism::StatementsNode) && d.body.body.last
+      (last.is_a?(Prism::StringNode) || last.is_a?(Prism::InterpolatedStringNode)) && descendants(d).none?(Prism::ReturnNode)
     end
 
     def back = ".gsub(\"#{NAME}\") { #{PREFIX}out_of_model(\"the name of an anonymous class\") }"

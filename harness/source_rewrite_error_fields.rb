@@ -271,7 +271,7 @@ module SourceRewrite
     end
 
     def bare(n)
-      return if method_names.include?(n.name) || Object.private_method_defined?(n.name) || Object.method_defined?(n.name) || !(n.arguments&.arguments || []).all? { |a| read_only?(a) }
+      return if n.name.start_with?(PREFIX) || method_names.include?(n.name) || Object.private_method_defined?(n.name) || Object.method_defined?(n.name) || !(n.arguments&.arguments || []).all? { |a| read_only?(a) }
 
       @edits[n] = -> { "(#{CALL} = [self, #{backward(n.name)}, [#{(n.arguments&.arguments || []).map { |a| inner(a) }.join(", ")}]]; #{inner(n)})" }
     end

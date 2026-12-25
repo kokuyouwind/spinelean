@@ -107,6 +107,7 @@ module SourceRewrite
       end
     end
 
-    def core?(c) = !c.nil? && (CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && CORE_NAMES.include?(c.superclass.name)))
+    # 足した定義が触る値になりうる組み込みのクラスか。ファイルの代わりのクラス（FilePass）の値は、pack の中に出てこない
+    def core?(c) = !c.nil? && !%i[IO File Dir].include?(c.name) && (CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && CORE_NAMES.include?(c.superclass.name)))
   end
 end

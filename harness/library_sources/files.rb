@@ -1,5 +1,7 @@
 # ファイルとパイプの代わりのクラスを、spinelean の Ruby で書いたもの（docs/decisions/2026-12-25-program-files.md）。
 # ファイルの中身はプログラムの中だけに持つ。はじめからあるファイルのことは何も言わず、聞かれたら対象外で止める。1行に1つの文だけを書く。
+# `__sr_meta_` の付いた名前だけの行は、権限や時刻を聞くプログラムにだけ入れる（docs/decisions/2026-12-25-file-stat.md）。
+# `__sr_link_` の付いた名前だけの行は、シンボリックリンクを作るプログラムにだけ入れる。そのときは __sr_link_key が key になり、元の key は plain_key になる。
 class FileData__sr
   def __sr_library = nil
   def initialize
@@ -7,6 +9,49 @@ class FileData__sr
     @writer = nil
     @version = 0
     @null = false
+  end
+  # 作ったときに渡した権限と、そのときの umask（はじめの値のままなら nil）
+  def __sr_meta_made(perm)
+    @perm = [perm, $__sr_umask]
+    @times = [[nil], [nil], [nil], [nil]]
+    @ino = [nil]
+    @names = 1
+  end
+  # 名前の数（`File.link` で増える）
+  def __sr_meta_named(n)
+    @names += n
+    __sr_meta_changed
+  end
+  # 書いた・権限を変えた・読んだ。時刻は、次に聞かれるまでわからない値になる
+  def __sr_meta_written
+    return if @null
+    @times = [[nil], @times[1], [nil], @times[3]]
+  end
+  def __sr_meta_changed
+    return if @null
+    @times = [@times[0], @times[1], [nil], @times[3]]
+  end
+  def __sr_meta_read
+    return if @null
+    @times = [@times[0], [nil], @times[2], @times[3]]
+  end
+  def __sr_meta_perm(perm)
+    @perm = [perm, 0]
+    __sr_meta_changed
+  end
+  def __sr_meta_many? = @names > 1
+  # 開けるか。権限を外したファイルも、管理者なら読み書きできる
+  def __sr_meta_usable(reads, writes)
+    n = @perm[1].nil? ? @perm[0] : @perm[0] & ~@perm[1]
+    __sr_out_of_model("opening a file without the permission") if (reads && (n & 256).zero?) || (writes && (n & 128).zero?)
+  end
+  def __sr_meta_set(a, m)
+    @times = [m, a, [nil], @times[3]]
+  end
+  def __sr_stat
+    __sr_out_of_model("the attributes of a file that has writes not yet flushed") if @writer
+    __sr_out_of_model("the attributes of a device") if @null
+    File__sr_Stat.new(@io.size, @perm, @times, @ino, @names)
   end
   # 書いたものを捨てる `/dev/null` か
   def null = @null
@@ -16,6 +61,7 @@ class FileData__sr
   def io = @io
   # 長さを変える。伸びた所は 0 のバイト
   def resize(n)
+    __sr_meta_written
     if n > @io.size
       @io.seek(@io.size)
       @io.write("\0" * (n - @io.size))
@@ -33,6 +79,27 @@ class FileData__sr
   def version = @version
   def changed
     @version += 1
+  end
+  # IO::Buffer.map のメモリから書いた
+  def overwritten
+    __sr_meta_written
+    changed
+  end
+end
+# シンボリックリンク。指す先は、書いたままの文字列
+class LinkData__sr
+  def __sr_library = nil
+  def initialize(target)
+    @target = "#{target}"
+    @times = [[nil], [nil], [nil], [nil]]
+    @ino = [nil]
+  end
+  def __sr_target = "#{@target}"
+  def __sr_set_times(a, m)
+    @times = [m, a, [nil], @times[3]]
+  end
+  def __sr_link_info
+    File__sr_Stat.new(@target.include?("\u{F0000}") ? -1 : @target.bytesize, [511, 0], @times, @ino, 1).__sr_as_link
   end
 end
 class IO
@@ -59,6 +126,13 @@ class IO
     @peer = h
   end
   def __sr_path = @path
+  # 中身。たまっている自分の書き込みは先に出す
+  def __sr_data
+    raise(IOError, "closed stream") if @closed
+    __sr_out_of_model("the size of a pipe") if @pipe
+    __sr_settle
+    @data
+  end
   # 読んで空いた所までの位置
   def __sr_taken = @ahead > @pos ? @ahead : @pos
   def self.pipe
@@ -99,6 +173,7 @@ class IO
     __sr_out_of_model("reading a file that has writes not yet flushed by another handle") if @data.writer
     __sr_out_of_model("reading a file that was changed after a part of it was read ahead") if @ahead > @pos && @version != @data.version
     @data.io.seek(@pos)
+    @data.__sr_meta_read unless @pipe
     @data.io
   end
   # たまっている自分の書き込みを出す
@@ -118,7 +193,7 @@ class IO
     n = @data.io.size
     @ahead = @ahead + 8192 > n ? n : @ahead + 8192 while @ahead < to || (@ahead == @pos && @ahead < n)
   end
-  def __sr_text(s) = @binary && s ? s.b : s
+  def __sr_as_text(s) = @binary && s ? s.b : s
   def __sr_writing
     raise(IOError, "closed stream") if @closed
     raise(IOError, "not opened for writing") unless @writes
@@ -128,6 +203,7 @@ class IO
   end
   def __sr_put(s)
     return s.bytesize if @data.null
+    @data.__sr_meta_written unless @pipe
     io = @data.io
     at = @appends || @pipe ? io.size : @pos
     if at < io.size
@@ -255,7 +331,7 @@ class IO
       s = __sr_whole.read
       @pos = @data.io.pos
       @ahead = 0
-      return __sr_give(__sr_text(s), buf)
+      return __sr_give(__sr_as_text(s), buf)
     end
     __sr_length(n, "negative length #{n} given")
     __sr_buffer(buf)
@@ -319,10 +395,17 @@ class IO
     __sr_out_of_model("reading a line that a pipe has not finished") if @pipe && !@peer.closed? && to == io.size && (s.nil? || !(sep == :__sr_unset && s.end_with?("\n")))
     if s
       __sr_fill(to)
-      @lineno += 1
+      @lineno += 1 if __sr_whole_line?(s, sep, limit)
     end
     @pos = to
-    __sr_text(s)
+    __sr_as_text(s)
+  end
+  # 上限で行の途中までしか読まなかったときは、行番号が進まない（CRuby 4.0.4 で確かめた）。
+  def __sr_whole_line?(s, sep, limit)
+    n = sep.is_a?(Integer) ? sep : limit
+    return true if n == :__sr_unset || n.nil? || n < 0 || s.bytesize < n
+    return false if sep.nil?
+    s.end_with?(sep.is_a?(Integer) || sep == :__sr_unset ? "\n" : sep == "" ? "\n\n" : sep)
   end
   def __sr_chomp(s, sep)
     return s if s.nil?
@@ -449,6 +532,8 @@ class IO
     __sr_out_of_model("IO#each_byte without a block") unless block_given?
     # CRuby は Errno::EBADF にし、文に番号が入る
     __sr_out_of_model("IO#each_byte of a stream not opened for reading") unless @closed || @reads
+    # CRuby は、書き込みを流す前の場所から読む
+    __sr_out_of_model("IO#each_byte after a write that is not yet flushed") if !@closed && @data.writer
     while (s = getbyte)
       yield s
     end
@@ -533,6 +618,7 @@ class IO
     raise(IOError, "not opened for reading") unless @reads
     __sr_out_of_model("reading a file that has writes not yet flushed") if @data.writer
     @data.io.seek(at)
+    @data.__sr_meta_read
     s = @data.io.read(n)
     __sr_into(buf, s) if buf
     raise(EOFError, "end of file reached") if s.nil?
@@ -545,6 +631,19 @@ class IO
     __sr_settle
     __sr_out_of_model("the size of a file that has writes not yet flushed by another handle") if @data.writer
     @data.io.size
+  end
+  # 開いているファイルそのもの。後で名前が変わっていてもよい
+  def stat = __sr_now
+  def __sr_now
+    __sr_open
+    __sr_out_of_model("the attributes of a pipe") if @pipe
+    @data.__sr_stat
+  end
+  def __sr_chmod(perm)
+    __sr_open
+    __sr_out_of_model("changing the attributes of a file that has writes not yet flushed") if @data.writer
+    @data.__sr_meta_perm(Files__sr.perm(perm))
+    0
   end
   def binmode
     __sr_open
@@ -564,6 +663,15 @@ end
 class File < IO
   def __sr_library = nil
   def path = Files__sr.shown(@path)
+  def lstat
+    __sr_open
+    File.lstat(@path)
+  end
+  def mtime = __sr_now.mtime
+  def atime = __sr_now.atime
+  def ctime = __sr_now.ctime
+  def birthtime = __sr_now.birthtime
+  def chmod(perm) = __sr_chmod(perm)
   def truncate(n)
     __sr_open
     raise(IOError, "not opened for writing") unless @writes
@@ -576,7 +684,7 @@ class File < IO
   end
   # `__sr_` の付いた名前は、キーワード引数を位置で受け取る形。付かないものは、渡せる引数の数を CRuby に合わせる
   def self.open(path, mode = "r", perm = nil)
-    f = Files__sr.open(path, mode, nil)
+    f = Files__sr.open(path, mode, nil, perm)
     return f unless block_given?
     begin
       yield f
@@ -585,7 +693,7 @@ class File < IO
     end
   end
   def self.__sr_open(path, mode, perm, encoding)
-    f = Files__sr.open(path, mode, encoding)
+    f = Files__sr.open(path, mode, encoding, perm)
     return f unless block_given?
     begin
       yield f
@@ -608,9 +716,9 @@ class File < IO
   end
   def self.binread(path, n = nil, at = nil) = File.__sr_read(path, n, at, nil, "rb")
   def self.write(path, x, at = nil) = File.__sr_write(path, x, at, nil, "w")
-  def self.__sr_write(path, x, at, encoding, mode)
+  def self.__sr_write(path, x, at, encoding, mode, perm = nil)
     __sr_out_of_model("writing to a place of this kind") unless at.nil? || (at.is_a?(Integer) && !at.negative? && mode == "w")
-    f = Files__sr.open(path, at.nil? ? mode : 65, encoding)
+    f = Files__sr.open(path, at.nil? ? mode : 65, encoding, perm)
     f.__sr_pos(at) if at
     n = f.write(x)
     f.close
@@ -620,6 +728,7 @@ class File < IO
     __sr_out_of_model("File.binwrite with a place") unless at.nil?
     File.__sr_write(path, x, nil, nil, "wb")
   end
+  def self.__sr_binwrite(path, x, at, encoding, mode, perm = nil) = File.__sr_write(path, x, at, encoding, mode, perm)
   def self.readlines(path, sep = :__sr_unset, limit = :__sr_unset) = File.__sr_readlines(path, sep, limit, false, nil)
   def self.__sr_readlines(path, sep, limit, chomp, encoding)
     f = Files__sr.open(path, "r", encoding)
@@ -653,11 +762,59 @@ class File < IO
   end
   def self.zero?(path) = File.exist?(path) && File.file?(path) && File.size(path).zero?
   def self.empty?(path) = File.zero?(path)
+  # stat・lstat・ftype は、開いている File を渡しても、名前で調べる
+  def self.stat(path) = Files__sr.stat(Files__sr.text(path), "rb_file_s_stat")
+  def self.lstat(path)
+    path = Files__sr.text(path)
+    return Files__sr.__sr_link_at(path).__sr_link_info if Files__sr.__sr_link_there?(path)
+    Files__sr.stat(path, "rb_file_s_lstat")
+  end
+  def self.mtime(path) = Files__sr.stat(path, "rb_file_s_mtime").mtime
+  def self.atime(path) = Files__sr.stat(path, "rb_file_s_atime").atime
+  def self.ctime(path) = Files__sr.stat(path, "rb_file_s_ctime").ctime
+  def self.birthtime(path) = Files__sr.stat(path, "rb_file_s_birthtime").birthtime
+  def self.ftype(path)
+    path = Files__sr.text(path)
+    return "link" if Files__sr.__sr_link_there?(path)
+    Files__sr.stat(path, "rb_file_s_ftype").ftype
+  end
+  def self.world_readable?(path) = Files__sr.asked(path)&.world_readable?
+  def self.world_writable?(path) = Files__sr.asked(path)&.world_writable?
+  def self.readable?(path) = Files__sr.yes(Files__sr.asked(path)&.readable?)
+  def self.writable?(path) = Files__sr.yes(Files__sr.asked(path)&.writable?)
+  def self.executable?(path) = Files__sr.yes(Files__sr.asked(path)&.executable?)
+  def self.readable_real?(path) = File.readable?(path)
+  def self.writable_real?(path) = File.writable?(path)
+  def self.executable_real?(path) = File.executable?(path)
+  def self.owned?(path) = Files__sr.yes(Files__sr.asked(path)&.owned?)
+  def self.grpowned?(path) = Files__sr.yes(Files__sr.asked(path)&.grpowned?)
+  def self.setuid?(path) = Files__sr.yes(Files__sr.asked(path)&.setuid?)
+  def self.setgid?(path) = Files__sr.yes(Files__sr.asked(path)&.setgid?)
+  def self.sticky?(path) = Files__sr.yes(Files__sr.asked(path)&.sticky?)
+  def self.symlink?(path)
+    return true if Files__sr.__sr_link_there?(path)
+    Files__sr.yes(Files__sr.asked(path)&.symlink?)
+  end
+  def self.symlink(target, path) = Files__sr.symlink(target, path)
+  def self.readlink(path)
+    return Files__sr.__sr_link_at(path).__sr_target if Files__sr.__sr_link_there?(path)
+    Files__sr.not_link(path)
+  end
+  def self.lutime(a, m, *paths) = Files__sr.lutime(a, m, paths)
+  def self.pipe?(path) = Files__sr.yes(Files__sr.asked(path)&.pipe?)
+  def self.socket?(path) = Files__sr.yes(Files__sr.asked(path)&.socket?)
+  def self.blockdev?(path) = Files__sr.yes(Files__sr.asked(path)&.blockdev?)
+  def self.chardev?(path) = Files__sr.yes(Files__sr.asked(path)&.chardev?)
+  def self.identical?(a, b) = Files__sr.identical?(a, b)
+  def self.umask(perm = :__sr_unset) = Files__sr.umask(perm)
+  def self.link(from, to) = Files__sr.link(from, to)
+  def self.chmod(perm, *paths) = Files__sr.chmod(perm, paths)
+  def self.utime(a, m, *paths) = Files__sr.utime(a, m, paths)
   def self.delete(*paths)
     paths.each { |x| Files__sr.remove(x) }
     paths.size
   end
-  def self.unlink(*paths) = File.delete(*paths)
+  def self.unlink(*paths) = Files__sr.remove_all(paths)
   def self.rename(from, to)
     Files__sr.rename(from, to)
     0
@@ -698,13 +855,17 @@ class File < IO
   end
   def self.expand_path(path, base = nil) = Files__sr.expand(path, base)
   def self.absolute_path(path, base = nil) = Files__sr.expand(path, base)
+  def self.path(path) = +Files__sr.text(path)
+  def self.absolute_path?(path) = Files__sr.text(path).start_with?("/")
   def self.split(path) = [File.dirname(path), File.basename(path)]
 end
 class Dir
   def __sr_library = nil
   def self.exist?(path) = Files__sr.at(path) == :dir
   def self.mkdir(path, perm = nil)
+    Files__sr.perm(perm) unless perm.nil?
     Files__sr.make_dir(path)
+    $__sr_dir_meta[Files__sr.key(path)] = Files__sr.__sr_meta_dir(perm)
     0
   end
   def self.rmdir(path)
@@ -713,21 +874,22 @@ class Dir
   end
   def self.delete(path) = Dir.rmdir(path)
   def self.unlink(path) = Dir.rmdir(path)
-  def self.children(path) = Files__sr.children(path)
-  def self.entries(path) = [".", ".."] + Files__sr.children(path)
-  def self.each_child(path)
+  def self.children(path, enc = nil) = Files__sr.children(path, enc, false)
+  def self.entries(path, enc = nil) = Files__sr.children(path, enc, true)
+  def self.each_child(path, enc = nil)
     __sr_out_of_model("Dir.each_child without a block") unless block_given?
-    Files__sr.children(path).each { |x| yield x }
+    Files__sr.children(path, enc, false).each { |x| yield x }
     nil
   end
-  def self.empty?(path) = Files__sr.children(path).empty?
+  def self.empty?(path) = !Files__sr.at(path).is_a?(FileData__sr) && Files__sr.names(Files__sr.dir_key(path, "rb_dir_s_empty_p")).empty?
   def self.mktmpdir(prefix = nil, parent = nil)
     __sr_out_of_model("Dir.mktmpdir in a given directory") unless parent.nil?
     __sr_out_of_model("Dir.mktmpdir with a prefix of this kind") unless prefix.nil? || prefix.is_a?(String)
     $__sr_dirs += 1
-    path = "/\u{F0000}tmp/d#{$__sr_dirs}"
+    path = "/\u{F0000}tmp/\u{F0000}d#{$__sr_dirs.to_s.rjust(6, "0")}"
     $__sr_files[path] = :dir
-    $__sr_new_dirs[path] = true
+    $__sr_new_dirs[path] = 1
+    $__sr_dir_meta[path] = Files__sr.__sr_meta_temp
     return path unless block_given?
     begin
       yield path
@@ -736,7 +898,234 @@ class Dir
     end
   end
 end
+# ファイルやディレクトリの、聞いたときの様子。size が nil ならディレクトリ、perm が nil なら、はじめからあったディレクトリ。
+# 時刻・番号・持ち主は、外から渡す列（時計の列と同じもの）から読む。1つの値を2度読んでも、列は毎回1つ進める（harness/random_record.rb と同じ）
+class File__sr_Stat
+  def __sr_library = nil
+  include Comparable
+  def initialize(size, perm, times, ino, names)
+    @size = size
+    @perm = perm
+    @times = times
+    @ino = ino
+    @dev = [nil]
+    @uid = [nil]
+    @gid = [nil]
+    @blksize = [nil]
+    @blocks = [nil]
+    @nlink = [names]
+    @link = false
+  end
+  def __sr_as_link
+    @link = true
+    self
+  end
+  def __sr_time(i)
+    n = Files__sr.draw(@times[i])
+    Time.at(n.div(1000000000), n % 1000000000, :nsec)
+  end
+  def mtime = __sr_time(0)
+  def atime = __sr_time(1)
+  def ctime = __sr_time(2)
+  def birthtime = __sr_time(3)
+  def ino = Files__sr.draw(@ino)
+  def dev = Files__sr.draw(@dev)
+  def uid = Files__sr.draw(@uid)
+  def gid = Files__sr.draw(@gid)
+  def blksize = Files__sr.draw(@blksize)
+  def blocks = Files__sr.draw(@blocks)
+  def nlink = Files__sr.draw(@nlink)
+  # umask を引いた後の権限
+  def __sr_bits
+    first = Files__sr.first_umask
+    __sr_out_of_model("the mode of a directory that the program did not make") if @perm.nil?
+    mask = @perm[1]
+    if mask.nil?
+      __sr_out_of_model("more readings of the clock than the input has") if first.nil?
+      mask = first
+    end
+    @perm[0] & ~mask
+  end
+  def mode = __sr_bits + (@size.nil? ? 16384 : @link ? 40960 : 32768)
+  def world_readable?
+    b = __sr_bits
+    (b & 4).zero? ? nil : b
+  end
+  def world_writable?
+    b = __sr_bits
+    (b & 2).zero? ? nil : b
+  end
+  # 持ち主として読めるか。はじめの umask は、持ち主の権限を減らさないと考える
+  def __sr_allows(bit)
+    __sr_out_of_model("the permissions of a directory that the program did not make") if @perm.nil?
+    n = @perm[1].nil? ? @perm[0] : @perm[0] & ~@perm[1]
+    return true if (n & bit) != 0
+    # 管理者は、権限がなくても読み書きできる
+    __sr_out_of_model("whether a file without this permission can be used")
+  end
+  def readable? = __sr_allows(256)
+  def writable? = __sr_allows(128)
+  def executable?
+    return __sr_allows(64) if @size.nil?
+    return false if (@perm[0] & 73).zero?
+    __sr_out_of_model("whether a file with this permission can be run")
+  end
+  def readable_real? = readable?
+  def writable_real? = writable?
+  def executable_real? = executable?
+  def __sr_special(bit)
+    __sr_out_of_model("the mode of a directory that the program did not make") if @perm.nil?
+    (@perm[0] & bit) != 0
+  end
+  def setuid? = __sr_special(2048)
+  def setgid? = __sr_special(1024)
+  def sticky? = __sr_special(512)
+  def owned?
+    __sr_out_of_model("the owner of a directory that the program did not make") if @perm.nil?
+    true
+  end
+  # 親のディレクトリに setgid が付いていなければ、作ったファイルのグループは自分のもの
+  def grpowned? = owned?
+  def size
+    __sr_out_of_model("the size of a directory") if @size.nil?
+    __sr_out_of_model("the size of a link to a path that contains a process number or the name of a temporary directory") if @size.negative?
+    @size
+  end
+  def size?
+    n = size
+    n.zero? ? nil : n
+  end
+  def zero? = @size.nil? ? false : @size.zero?
+  def file? = !@size.nil? && !@link
+  def directory? = @size.nil?
+  def ftype = @size.nil? ? "directory" : @link ? "link" : "file"
+  def symlink? = @link
+  def pipe? = false
+  def socket? = false
+  def blockdev? = false
+  def chardev? = false
+  def __sr_mtime = Files__sr.draw(@times[0])
+  def <=>(o)
+    return nil unless o.is_a?(File__sr_Stat)
+    a = __sr_mtime
+    b = o.__sr_mtime
+    a <=> b
+  end
+  def inspect = __sr_out_of_model("File::Stat#inspect")
+end
 module Files__sr
+  # 外から渡す列の先頭を取り出す。もう知っている値なら、取り出したものは使わない
+  def self.draw(cell)
+    n = __sr_clock.shift
+    cell[0] = n if cell[0].nil?
+    __sr_out_of_model("more readings of the clock than the input has") if cell[0].nil?
+    cell[0]
+  end
+  # 起動したときの umask。持ち主の権限は減らさないと考える
+  def self.first_umask
+    n = __sr_clock.shift
+    $__sr_first_umask = n & 63 if $__sr_first_umask.nil? && !n.nil?
+    $__sr_first_umask
+  end
+  def self.umask(perm)
+    was = first_umask
+    was = $__sr_umask unless $__sr_umask.nil?
+    __sr_out_of_model("more readings of the clock than the input has") if was.nil?
+    $__sr_umask = perm(perm) & 511 unless perm == :__sr_unset
+    was
+  end
+  # 前の値を使わない `File.umask(0o22)`
+  def self.set_umask(perm)
+    first_umask
+    $__sr_umask = perm(perm) & 511
+    nil
+  end
+  def self.perm(x)
+    raise(TypeError, "no implicit conversion from nil to integer") if x.nil?
+    raise(TypeError, "no implicit conversion of String into Integer") if x.is_a?(String)
+    __sr_out_of_model("permissions of this kind") unless x.is_a?(Integer) && x >= 0 && x < 1024
+    x
+  end
+  def self.__sr_meta_dir(perm) = [[perm.nil? ? 511 : perm(perm), $__sr_umask], [nil]]
+  def self.__sr_meta_temp = [[448, 0], [nil]]
+  def self.stat(x, at)
+    return x.__sr_now if x.is_a?(IO)
+    raise(Errno::ENOTDIR, "#{__sr_failed("Not a directory", at, x)}") if key(x) != "/" && key(x) != "." && state_of(parent(key(x))).is_a?(FileData__sr)
+    d = at(x)
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", at, x)}") if d.nil?
+    stat_of(d, x)
+  end
+  def self.stat_of(d, x)
+    return d.__sr_stat if d.is_a?(FileData__sr)
+    __sr_out_of_model("the attributes of a device") unless d == :dir
+    k = key(x)
+    $__sr_dir_meta[k] = [nil, [nil]] unless $__sr_dir_meta.key?(k)
+    perm, ino = $__sr_dir_meta[k]
+    File__sr_Stat.new(nil, perm, [[nil], [nil], [nil], [nil]], ino, nil)
+  end
+  # 何もなければ nil になる問い合わせ
+  def self.asked(x)
+    return x.__sr_now if x.is_a?(IO)
+    d = at(x)
+    d.nil? ? nil : stat_of(d, x)
+  end
+  def self.yes(x) = x ? true : false
+  def self.identical?(a, b)
+    c = at(a)
+    d = at(b)
+    return false if c.nil? || d.nil?
+    return c.equal?(d) if c.is_a?(FileData__sr) || d.is_a?(FileData__sr)
+    return true if key(a) == key(b)
+    __sr_out_of_model("whether two directories are the same")
+  end
+  def self.attributes(x)
+    d = at(x)
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "apply2files", x)}") if d.nil?
+    if d == :dir
+      __sr_out_of_model("changing the attributes of a directory that the program did not make") unless $__sr_new_dirs.key?(key(x))
+      return nil
+    end
+    __sr_out_of_model("the attributes of a device") unless d.is_a?(FileData__sr)
+    __sr_out_of_model("changing the attributes of a file that has writes not yet flushed") if d.writer
+    d
+  end
+  def self.link(from, to)
+    __sr_out_of_model("a second name of a link") if __sr_link_there?(from) || __sr_link_there?(to)
+    __sr_out_of_model("a second name with a slash after it") if slashed?(to)
+    d = at(from)
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_link", "(#{text(from)}, #{text(to)})")}") if d.nil? || state_of(parent(key(to))).nil?
+    __sr_out_of_model("a second name of something that is not a file") unless d.is_a?(FileData__sr)
+    raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_file_s_link", "(#{text(from)}, #{text(to)})")}") unless [nil, :unknown].include?(state_of(key(to)))
+    $__sr_files[key(to)] = d
+    d.__sr_meta_named(1)
+    0
+  end
+  def self.chmod(perm, xs)
+    n = perm(perm)
+    xs.each { |x| chmod_one(n, x) }
+    xs.size
+  end
+  def self.chmod_one(n, x)
+    d = attributes(x)
+    if d.nil?
+      $__sr_dir_meta[key(x)] = [[n, 0], $__sr_dir_meta[key(x)][1]]
+    else
+      d.__sr_meta_perm(n)
+    end
+  end
+  def self.utime(a, m, xs)
+    b = nanos(a)
+    c = nanos(m)
+    __sr_out_of_model("setting only one of the times to now") if a.nil? != m.nil?
+    xs.each { |x| (attributes(x) || __sr_out_of_model("changing the times of a directory")).__sr_meta_set(b, c) }
+    xs.size
+  end
+  def self.nanos(t)
+    return [nil] if t.nil?
+    return [t * 1000000000] if t.is_a?(Integer)
+    __sr_out_of_model("a time of this kind") unless t.is_a?(Time)
+    [t.to_i * 1000000000 + t.nsec]
+  end
   # 名前のわからない部分（プロセス番号・一時ディレクトリ）を含む文字列は、結果に出せない
   def self.shown(s)
     __sr_out_of_model("a path that contains a process number or the name of a temporary directory") if s.include?("\u{F0000}")
@@ -760,24 +1149,121 @@ module Files__sr
   def self.key(x)
     s = text(x)
     __sr_out_of_model("a path of this form") if s.empty? || s.start_with?("~") || s.start_with?("|")
+    __sr_out_of_model("a path of bytes") if !s.ascii_only? && s.encoding == Encoding::BINARY
     parts = s.split("/").reject { |y| y.empty? || y == "." }
-    __sr_out_of_model("a path with ..") if parts.include?("..")
-    return parts.empty? ? "." : "./#{parts.join("/")}" unless s.start_with?("/")
-    "/#{parts.join("/")}"
+    top = s.start_with?("/") ? "" : $__sr_cwd == "/" ? "" : $__sr_cwd
+    # はじめの場所（Dir.pwd の値）
+    if s.start_with?("/") && parts[0] == "\u{F0000}cwd"
+      top = "."
+      parts = parts.drop(1)
+    end
+    return up(top, parts) if parts.include?("..")
+    return top == "" ? "/" : top if parts.empty?
+    "#{top}/#{parts.join("/")}"
+  end
+  # リンクをたどった名前
+  def self.__sr_link_key(x) = __sr_link_follow(plain_key(x), 0)
+  def self.__sr_link_follow(k, depth)
+    __sr_meta_closed(k)
+    __sr_out_of_model("a loop of links") if depth > 20
+    i = 1
+    while (j = k.index("/", i))
+      return __sr_link_jump(k, j, depth) if $__sr_files[k[0, j]].is_a?(LinkData__sr)
+      i = j + 1
+    end
+    $__sr_files[k].is_a?(LinkData__sr) ? __sr_link_jump(k, k.size, depth) : k
+  end
+  # 名前 k のはじめの j 文字がリンクのとき、その先に置き換えて、続きをたどる
+  def self.__sr_link_jump(k, j, depth)
+    t = $__sr_files[k[0, j]].__sr_target
+    t = "#{t}#{k[j, k.size]}"
+    __sr_link_follow(t.start_with?("/") ? plain_key(t) : __sr_link_join(parent(k[0, j]), t), depth + 1)
+  end
+  # そろえた名前 k のディレクトリから見た名前 t
+  def self.__sr_link_join(k, t)
+    top = k == "/" ? "" : k
+    parts = t.split("/").reject { |y| y.empty? || y == "." }
+    return up(top, parts) if parts.include?("..")
+    parts.empty? ? k : "#{top}/#{parts.join("/")}"
+  end
+  # 最後の名前はたどらない
+  def self.__sr_link_place(x)
+    k = plain_key(x)
+    return k if k == "/" || k == "."
+    p = __sr_link_follow(parent(k), 0)
+    "#{p == "/" ? "" : p}/#{k[k.rindex("/") + 1, k.size]}"
+  end
+  def self.__sr_link_refuse(k)
+    __sr_out_of_model("a link in this use") if $__sr_files[k].is_a?(LinkData__sr)
+  end
+  def self.__sr_link_at(x) = $__sr_files[__sr_link_place(x)]
+  def self.__sr_link_there?(x)
+    return false if x.is_a?(IO) || !__sr_link_at(x).is_a?(LinkData__sr)
+    __sr_out_of_model("a link with a slash after its name") if slashed?(x)
+    true
+  end
+  def self.symlink(target, x)
+    t = text(target)
+    k = __sr_link_place(x)
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_symlink", "(#{t}, #{text(x)})")}") if state_of(parent(k)).nil?
+    raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_file_s_symlink", "(#{t}, #{text(x)})")}") if $__sr_files[k].is_a?(LinkData__sr) || ![nil, :unknown].include?(state_of(k))
+    __sr_out_of_model("a link to a name of this form") if t.empty? || slashed?(x)
+    $__sr_files[k] = LinkData__sr.new(t)
+    0
+  end
+  def self.not_link(x)
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_readlink", x)}") if at(x).nil?
+    raise(Errno::EINVAL, "#{__sr_failed("Invalid argument", "rb_readlink", x)}")
+  end
+  def self.lutime(a, m, xs)
+    __sr_out_of_model("setting only one of the times to now") if a.nil? != m.nil?
+    xs.each { |x| lutime_one(a, m, x) }
+    xs.size
+  end
+  def self.lutime_one(a, m, x)
+    return __sr_link_at(x).__sr_set_times(nanos(a), nanos(m)) if __sr_link_there?(x)
+    utime(a, m, [x])
+  end
+  # `..` を含む名前。プログラムが作ったディレクトリから上に戻るところだけ
+  def self.up(top, parts)
+    k = top
+    parts.each do |y|
+      if y == ".."
+        __sr_out_of_model("a path with ..") unless $__sr_new_dirs.key?(k) && $__sr_files[k] == :dir
+        k = parent(k)
+      else
+        k = "#{k}/#{y}"
+      end
+    end
+    k
   end
   # その名前にあるもの。何もなければ nil。プログラムが触っていない名前は、はじめの状態で決まるので答えられない
   def self.at(x)
-    d = state(key(x))
+    d = state_of(key(x))
     __sr_out_of_model("whether a file exists before the program writes it") if d == :unknown
+    unslashed(x) unless d.nil? || d == :dir
     d
   end
-  def self.state(k)
+  # ディレクトリでないものを指す名前の終わりに `/` か `/.` が付いた形。例外の種類が、することごとに違う
+  def self.unslashed(x)
+    __sr_out_of_model("a name that ends with a slash but is not a directory") if slashed?(x)
+  end
+  def self.slashed?(x) = text(x).end_with?("/") || text(x).end_with?("/.")
+  # 持ち主の権限を外したディレクトリがある間は、そのディレクトリ自身のことしか答えない（中の名前には、管理者でなければ届かないことがある）
+  def self.__sr_meta_closed(k)
+    $__sr_dir_meta.each { |d, m| __sr_out_of_model("a name beside a directory without the permission") if d != k && m[0] && $__sr_files[d] == :dir && (m[0][0] & ~(m[0][1].nil? ? 0 : m[0][1]) & 448) != 448 }
+  end
+  def self.state_of(k)
+    __sr_meta_closed(k)
+    __sr_link_refuse(k)
     return $__sr_files[k] if $__sr_files.key?(k)
-    return :dir if k == "/" || k == "."
+    return :dir if k == "/" || k == "." || k == "/\u{F0000}tmp"
     return :null if k == "/dev/null"
-    d = state(parent(k))
+    d = state_of(parent(k))
     return nil if d.nil?
     __sr_out_of_model("a file inside a file") if d.is_a?(FileData__sr)
+    # プロセス番号の入った名前は、ほかで使っていないと考える
+    return nil if k[parent(k).size, k.size].include?("\u{F0000}pid")
     # プログラムが作ったディレクトリの中身は全部わかる
     $__sr_new_dirs.key?(parent(k)) ? nil : :unknown
   end
@@ -802,9 +1288,11 @@ module Files__sr
     return flags(m) if m.is_a?(Integer)
     raise(TypeError, "no implicit conversion of #{m.class} into String") unless m.is_a?(String)
     name, enc = m.split(":", 2)
+    name = "" if name.nil?
     b = name[0, 1]
     rest = name[1, name.size] || ""
-    raise(ArgumentError, "invalid access mode #{m}") unless ["r", "w", "a"].include?(b) && ["", "+", "b", "t", "+b", "b+", "+t", "t+"].include?(rest)
+    raise(ArgumentError, "invalid access mode #{m}") unless ["r", "w", "a"].include?(b) && rest.delete("+btx").empty?
+    __sr_out_of_model("File.open with this mode") unless ["", "+", "b", "t", "+b", "b+", "+t", "t+"].include?(rest)
     both = rest.include?("+")
     [b == "r" || both, b != "r" || both, b == "w", b == "a", b != "r", rest.include?("b"), enc]
   end
@@ -819,25 +1307,34 @@ module Files__sr
     __sr_out_of_model("reading a file in this encoding") unless s == "binary" || s == "ascii-8bit"
     true
   end
-  def self.open(x, m, enc)
+  def self.open(x, m, enc, perm = nil)
     k = key(x)
+    # `"wx"`: もうある名前なら例外
+    fresh = m.is_a?(String) && m.start_with?("w") && m.split(":", 2)[0].count("x") == 1
+    m = m.sub("x", "") if fresh
     reads, writes, trunc, appends, create, bin, enc2 = mode(m)
     bin = binary?(enc || enc2) || (bin && enc.nil? && enc2.nil?)
-    d = state(k)
+    perm = perm(perm) unless perm.nil?
+    raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_sysopen", x)}") if fresh && __sr_link_there?(x)
+    d = state_of(k)
     # はじめて空にして書く名前。はじめから何があっても、書き込みは失敗しないと考える
-    first = d == :unknown && trunc && create
+    first = d == :unknown && trunc && create && !fresh
     d = first ? nil : at(x)
+    raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_sysopen", x)}") if fresh && d
+    unslashed(x) if d.nil?
     if d == :null
       d = FileData__sr.new
       d.__sr_discard
       return File.new(d, text(x), reads, writes, appends, bin, false)
     end
+    d.__sr_meta_usable(reads, writes) if d.is_a?(FileData__sr)
     raise(Errno::EISDIR, "#{__sr_failed("Is a directory", "rb_sysopen", x)}") if d == :dir && writes
     __sr_out_of_model("opening a directory") if d == :dir
     if d.nil?
-      raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_sysopen", x)}") if !create || state(parent(k)).nil?
+      raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_sysopen", x)}") if !create || state_of(parent(k)).nil?
       d = FileData__sr.new
       $__sr_files[k] = d
+      d.__sr_meta_made(perm.nil? ? 438 : perm)
     elsif trunc
       __sr_out_of_model("emptying a file that has writes not yet flushed") if d.writer
       d.resize(0)
@@ -845,9 +1342,11 @@ module Files__sr
     File.new(d, text(x), reads, writes, appends, bin, false)
   end
   def self.remove(x)
+    return $__sr_files[__sr_link_place(x)] = nil if __sr_link_there?(x)
     d = at(x)
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "apply2files", x)}") if d.nil?
     __sr_out_of_model("deleting something that is not a file with File.delete") unless d.is_a?(FileData__sr)
+    d.__sr_meta_named(-1)
     $__sr_files[key(x)] = nil
   end
   def self.remove_all(xs)
@@ -855,43 +1354,52 @@ module Files__sr
     xs.size
   end
   def self.rename(from, to)
+    __sr_out_of_model("renaming a link") if __sr_link_there?(from) || __sr_link_there?(to)
     d = at(from)
     # 移す先の途中がファイルなら、移す元がなくても ENOTDIR になる
-    state(key(to))
+    state_of(key(to))
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_rename", "(#{text(from)}, #{text(to)})")}") if d.nil?
-    __sr_out_of_model("renaming something that is not a file") if !d.is_a?(FileData__sr) || [:dir, :null].include?(state(key(to)))
+    __sr_out_of_model("renaming something that is not a file") if !d.is_a?(FileData__sr) || [:dir, :null].include?(state_of(key(to)))
+    unslashed(to) unless state_of(key(to)) == :dir
     # 移す先。その名前に何があったかは結果に出ない（書き込みは失敗しないと考える）
     __sr_out_of_model("renaming a file to a name inside it") if key(to).start_with?("#{key(from)}/")
-    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_rename", "(#{text(from)}, #{text(to)})")}") if state(key(to)).nil? && state(parent(key(to))).nil?
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_file_s_rename", "(#{text(from)}, #{text(to)})")}") if state_of(key(to)).nil? && state_of(parent(key(to))).nil?
+    __sr_out_of_model("renaming a file to another name of the same file") if d.equal?($__sr_files[key(to)]) && d.__sr_meta_many?
+    $__sr_files[key(to)].__sr_meta_named(-1) if $__sr_files[key(to)].is_a?(FileData__sr) && key(from) != key(to)
     $__sr_files[key(from)] = nil
     $__sr_files[key(to)] = d
+    d.__sr_meta_changed
   end
   def self.make_dir(x)
-    d = state(key(x))
-    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_s_mkdir", x)}") if d.nil? && state(parent(key(x))).nil?
+    __sr_out_of_model("making a directory where a link is") if __sr_link_there?(x)
+    d = state_of(key(x))
+    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_s_mkdir", x)}") if d.nil? && state_of(parent(key(x))).nil?
     # はじめて触る名前は、作るのに失敗しないと考える
     d = nil if d == :unknown
+    unslashed(x) unless d.nil? || d == :dir
     raise(Errno::EEXIST, "#{__sr_failed("File exists", "dir_s_mkdir", x)}") unless d.nil?
     $__sr_files[key(x)] = :dir
-    $__sr_new_dirs[key(x)] = true
+    $__sr_new_dirs[key(x)] = ($__sr_new_dirs[key(x)] || 0) + 1
   end
-  def self.names(k) = $__sr_files.select { |f, d| d && parent(f) == k }.keys.map { |f| f[k.size + 1, f.size] }
-  def self.children(x)
-    d = at(x)
-    raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_initialize", x)}") if d.nil?
-    __sr_out_of_model("the files of a directory that the program did not make") if d != :dir || !$__sr_new_dirs.key?(key(x))
-    xs = names(key(x))
-    __sr_out_of_model("the order of the files in a directory") if xs.size > 1
-    xs
+  def self.names(k)
+    __sr_meta_closed("")
+    $__sr_files.select { |f, d| d && parent(f) == k }.keys.map { |f| f[k.size + 1, f.size] }
+  end
+  def self.children(x, enc, all)
+    xs = mixed((all ? [".", ".."] : []) + names(dir_key(x, "dir_initialize")).each { |y| shown(y) })
+    binary?(enc) ? xs.map { |y| y.b } : xs
   end
   def self.remove_dir(x)
+    __sr_out_of_model("removing a link as a directory") if __sr_link_there?(x)
     __sr_out_of_model("removing a directory that the program did not make") unless at(x).nil? || $__sr_new_dirs.key?(key(x))
     __sr_out_of_model("removing a file with Dir.rmdir") if at(x).is_a?(FileData__sr)
     raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "dir_s_rmdir", x)}") if at(x).nil?
-    raise(Errno::ENOTEMPTY, "#{__sr_failed("Directory not empty", "dir_s_rmdir", x)}") unless names(key(x)).empty?
+    raise(Errno::ENOTEMPTY, "#{__sr_failed("Directory not empty", "dir_s_rmdir", x)}") if $__sr_files.any? { |f, d| d && parent(f) == key(x) }
     $__sr_files[key(x)] = nil
   end
   def self.remove_tree(k)
+    __sr_meta_closed("")
+    $__sr_files.each { |f, d| d.__sr_meta_named(-1) if d.is_a?(FileData__sr) && f.start_with?("#{k}/") }
     $__sr_files.keys.each { |f| $__sr_files[f] = nil if f == k || f.start_with?("#{k}/") }
   end
   # 動かした場所によらない、絶対パスの計算
@@ -900,8 +1408,8 @@ module Files__sr
     __sr_out_of_model("a path that starts with ~") if s.start_with?("~")
     __sr_out_of_model("a path that starts with //") if s.start_with?("//")
     unless s.start_with?("/")
-      __sr_out_of_model("a path relative to the working directory") if base.nil?
-      s = "#{expand(base, nil)}/#{s}"
+      __sr_out_of_model("a path relative to the working directory") if base.nil? && $__sr_cwd.start_with?(".")
+      s = "#{base.nil? ? $__sr_cwd : expand(base, nil)}/#{s}"
     end
     out = []
     s.split("/").each do |y|
@@ -931,6 +1439,11 @@ module Files__sr
     out || ""
   end
   # キーワード引数を渡す呼び出し。ほかの種類のオブジェクトには、もとの形で呼ぶ
+  # 引数のある each の受け手。IO#each の区切りは扱わない
+  def self.not_io(o)
+    __sr_out_of_model("IO#each with an argument") if o.is_a?(IO)
+    o
+  end
   def self.gets_chomp(o, sep = :__sr_unset, limit = :__sr_unset)
     return o.__sr_gets(sep, limit) if o.is_a?(IO)
     plain(sep)

@@ -79,7 +79,13 @@ class SocketFile__sr < FileData__sr
   def initialize(server)
     @writer = nil
     @server = server
+    # 権限や名前の数を変えられる。中身と属性は聞かれたら止まる
+    @perm = [511, nil]
+    @times = [[nil], [nil], [nil], [nil]]
+    @ino = [nil]
+    @names = 1
   end
+  def __sr_stat = __sr_out_of_model("the attributes of a socket file")
   def __sr_server = @server
   def io = __sr_out_of_model("the contents of a socket file")
 end
@@ -452,14 +458,14 @@ class BasicSocket < IO
   def __sr_bind_path(ad)
     Sockets__sr.fits(ad)
     k = Files__sr.key(ad)
-    d = Files__sr.state(k)
+    d = Files__sr.state_of(k)
     d = nil if d == :unknown
     unless d.nil?
       Files__sr.shown(ad) if $__sr_error_texts
       msg = "connect(2) for #{ad}"
       raise(Errno::EADDRINUSE, msg)
     end
-    if Files__sr.state(Files__sr.parent(k)).nil?
+    if Files__sr.state_of(Files__sr.parent(k)).nil?
       Files__sr.shown(ad) if $__sr_error_texts
       msg = "connect(2) for #{ad}"
       raise(Errno::ENOENT, msg)
@@ -989,6 +995,7 @@ module Sockets__sr
     raise(TypeError, "no implicit conversion of nil into String") if path.nil?
     raise(TypeError, "no implicit conversion of Integer into String") if path.is_a?(Integer)
     __sr_out_of_model("a socket path of this kind") unless path.is_a?(String)
+    __sr_out_of_model("a socket path of bytes") if !path.ascii_only? && path.encoding == Encoding::BINARY
     n = path.bytesize
     # わからない部分を含む名前は、100 バイトは増えないと考える
     __sr_out_of_model("a socket path of this length") if path.include?("\u{F0000}") && n > 60

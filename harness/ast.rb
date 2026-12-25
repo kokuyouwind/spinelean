@@ -18,6 +18,7 @@ require_relative "ast_block_pass"
 require_relative "ast_block_twin"
 require_relative "ast_growth"
 require_relative "ast_regexp"
+require_relative "required_files"
 require_relative "source_rewrite"
 
 module SpinelAst
@@ -878,12 +879,17 @@ module SpinelAst
     @re_scope = stmts.any? { re_reads?(_1) }
     # モジュールの定義は、クラスの文と、本体の定数の代入の文の並びになる
     @top_lines = []
+    @raised_values = []
+    @plain_classes = []
     out = stmts.flat_map do |n|
       r = guard { top(n) }
       r = [r] unless r.is_a?(Array)
       @top_lines.concat([n.location.start_line] * r.size)
       r
     end
+    # `raise k, msg` は `k.new(msg)` を先に呼ぶ形に読む。k が例外クラスでなければ、CRuby は new を呼ばずに TypeError にする
+    raise Unsupported, "raise with a class value in a program that uses #{@plain_classes[0]} as a value (#{@raised_values[0]})" if @raised_values.any? && @plain_classes.any?
+
     out = exec_defs_top(out) unless @exec_defs.empty?
     out = top_last_match_init(out) if @re_scope
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
@@ -2428,6 +2434,14 @@ module SpinelAst
     names
   end
 
+  # `raise k, msg` の k が例外クラスとわかるか。書き換えの関数 `__sr_raised(k)` が確かめたものと、引数をそのまま返す関数に渡した例外クラス
+  def raised_exception?(k)
+    return exc_class_name?(k.name.to_s) if k.is_a?(Prism::ConstantReadNode)
+    return false unless k.is_a?(Prism::CallNode) && k.receiver.nil?
+
+    k.name == :"__sr_raised" || (%i[__sr_cv_none __sr_cv_none_in].include?(k.name) && raised_exception?(k.arguments&.arguments&.first))
+  end
+
   # 例外クラスの名前か（組み込みの例外クラスか、それを継承してこのファイルで定義したクラス）
   def exc_class_name?(name)
     seen = []
@@ -2998,6 +3012,7 @@ module SpinelAst
     end
     # クラスの値の `raise k, msg` は `raise k.new(msg)`（docs/decisions/2026-12-23-class-hooks.md）
     if !cause && !@exc_full && (raw.size == 2 || (raw.size == 1 && class_like?(first)))
+      @raised_values << loc(node) unless raised_exception?(first)
       return { t: "raise_v", value: { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_new" }] + raw.map { expr(_1) } } }
     end
     raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 1
@@ -3149,6 +3164,7 @@ module SpinelAst
         end
       end
       return class_const_value(node) if class_value_name?(name)
+      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: MODULE_VALUES[name] }] } if MODULE_VALUES.key?(name) && !@top_const_names.include?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
       { t: "const", name: late_top_const(name, node) }
     # モジュールの定数 `M::K`
@@ -3692,6 +3708,8 @@ module SpinelAst
   # 値として書ける組み込みのクラス（モジュールは入れない。意味論のクラスの値は `Class` のオブジェクトだけ）
   CLASS_VALUES = (IS_A_CLASSES - %w[Comparable Enumerable Kernel] + %w[Regexp MatchData Time Class Encoding] +
                   EXC_CLASSES.reject { |c| c.include?("::") }).freeze
+  # 書き換えが値として書いた組み込みのモジュール（harness/source_rewrite_module_values.rb。モジュールだと見えないところだけ）
+  MODULE_VALUES = %w[Comparable Enumerable Kernel Module].to_h { |m| ["#{m}__sr_v", m] }.freeze
   # クラスの値に呼べるメソッド（クラスの関数 `def self.name` などで定義し直したプログラムではクラスの値を読まない）
   CLASS_VALUE_SENDS = %w[name to_s inspect === == != equal? class].freeze
   # 定義し直すと、クラスの値を読まない名前。キーにしたときも呼ばれるものを含む
@@ -3707,6 +3725,7 @@ module SpinelAst
     name = node.name.to_s
     raise Unsupported, "StringIO without require \"stringio\" at the top (#{loc(node)})" if name == "StringIO" && !@class_names.include?(name) && !@required.include?("stringio")
     class_value_check(node)
+    @plain_classes << name unless exc_class_name?(name)
     return late_const(name, node) if late_class?(name, node)
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }
   end
@@ -5031,7 +5050,7 @@ end
 if $PROGRAM_NAME == __FILE__
   path = ARGV.fetch(0) { abort "usage: ast.rb FILE.rb" }
   begin
-    puts JSON.generate(SpinelAst.program(File.read(path), path))
+    puts JSON.generate(SpinelAst.program(RequiredFiles.read(path), path))
   rescue SpinelAst::Unsupported => e
     warn "unsupported: #{e.message}"
     exit 2

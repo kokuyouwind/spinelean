@@ -12,6 +12,7 @@ tests/programs/account_compare.rb AccountCompare
 tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle
+tests/programs/anonymous_span.rb AnonymousSpan
 tests/programs/argument_errors.rb ArgumentErrors
 tests/programs/argv_command.rb ArgvCommand argv
 tests/programs/argv_shout.rb ArgvShout argv
@@ -308,12 +309,14 @@ tests/programs/money_operator.rb MoneyOperator output-by-spec
 tests/programs/move_counter.rb MoveCounter
 tests/programs/mutable_str_array.rb MutStrArray
 tests/programs/mutable_string.rb MutableString
+tests/programs/newest_backup.rb NewestBackup
 tests/programs/newton_sqrt.rb NewtonSqrt
 tests/programs/nil_cell.rb NilCell
 tests/programs/object_introspect.rb ObjectIntrospect
 tests/programs/observable.rb Observable heartbeats=400000
 tests/programs/open_class.rb OpenClass
 tests/programs/optional_price.rb OptionalPrice
+tests/programs/order_shipping.rb OrderShipping
 tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
@@ -327,6 +330,7 @@ tests/programs/price_table.rb PriceTable
 tests/programs/price_tags.rb PriceTags
 tests/programs/priced_goods.rb PricedGoods
 tests/programs/prime.rb Prime
+tests/programs/private_key_file.rb PrivateKeyFile
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard
 tests/programs/radix_label.rb RadixLabel
@@ -417,6 +421,7 @@ tests/programs/string_step_endless_spec.rb StringStepEndlessSpec
 tests/programs/struct_vec.rb StructVec
 tests/programs/sum_until_stop.rb SumUntilStop
 tests/programs/swap_items.rb SwapItems
+tests/programs/swapped_codec.rb SwappedCodec
 tests/programs/symbol_block.rb SymbolBlock
 tests/programs/tally.rb Tally
 tests/programs/tank_exec.rb TankExec

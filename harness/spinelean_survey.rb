@@ -21,7 +21,7 @@ files.each do |f|
   name = File.basename(f)
   out, status = Open3.capture2e(RbConfig.ruby, File.join(ROOT, "bin", "spinelean"), "check", f)
   out = out.force_encoding(Encoding::UTF_8)
-  src = File.read(f)
+  src = RequiredFiles.read(f)
   probs = SpinelAst.problems(src, f)
   reasons =
     if !probs.empty?
