@@ -4040,7 +4040,7 @@ module SpinelAst
     end
     b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(node.name.to_s))
     # `[1].to_set(5) { … }` は `5.new { … }`（意味論の引数の数の ArgumentError とは違う）
-    raise Unsupported, "to_set with arguments and a block (#{loc(node)})" if name == "to_set" && !args.empty?
+    raise Unsupported, "to_set with arguments and a block (#{loc(node)})" if name == "to_set" && !args.empty? && !user
 
     # CRuby は中で呼ぶ each にブロックを渡してしまう（`deconstruct_keys(nil) { … }` が TypeError になる）
     raise Unsupported, "deconstruct_keys with a block (#{loc(node)})" if name == "deconstruct_keys" && !user

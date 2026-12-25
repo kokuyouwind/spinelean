@@ -71,3 +71,19 @@ p 1234.floor(-2.9)
 report { 7.floor(Float::NAN) }
 report { 7.ceil(Float::INFINITY) }
 report { 2.5.floor(-Float::INFINITY) }
+
+# tr! が書き換えたかどうか（逆斜線のある集合）
+s = +"-"
+p s.tr!("\\-a", "x"), s
+s = +"-b"
+p s.tr_s!("\\-a", "x"), s
+s = +"b"
+p s.tr!("\\-a", "x"), s
+
+# 引数とブロックを受け取る自作の to_set
+class Bag
+  def to_set(x)
+    yield x
+  end
+end
+p Bag.new.to_set(1) { |x| x + 1 }

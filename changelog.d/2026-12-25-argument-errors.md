@@ -1,6 +1,6 @@
 ### Language and semantics
 
-- Built-in methods called with a wrong number or type of arguments now raise the same `ArgumentError` or `TypeError`, with the same message, as CRuby. The rules are measured from CRuby 4.0.4 and cover 18 core classes.
+- Built-in methods called with a wrong number or type of arguments now raise the same `ArgumentError` or `TypeError`, with the same message, as CRuby. The rules are measured from CRuby 4.0.4 and cover 18 core classes. Some errors that depend on the value of the receiver or of another argument, and calls such as `"a" << 1.5`, where Spinel raises `FrozenError` for the literal, are still outside the semantics.
 - `String#scan` with a block that modifies the receiver: a change of length raises `RuntimeError`, and a change that keeps the length continues with the new contents (ASCII strings of up to 14 bytes).
 - Case options (`:ascii`, `:turkic`, `:fold`, `:lithuanian`) for `upcase`, `downcase`, `capitalize`, and `swapcase`.
 - Backslash escapes in the sets of `tr`, `count`, `delete`, and `squeeze`, and in the replacement of `sub` and `gsub` with a String pattern.

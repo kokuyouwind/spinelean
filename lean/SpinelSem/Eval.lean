@@ -14246,7 +14246,7 @@ def strTrBangO (a : Nat) (s : String) (g : String) (ws : List Value) (st : St) :
     if y.isEmpty then strBangO a s "delete" [.str x] st
     else match strSendMore s g ws with
       | .ok (.str t) =>
-        let hit := match parseSel x.toList with
+        let hit := match (if x.toList.contains '\\' then parseSelB else parseSel) x.toList with
           | .ok (neg, sx) => s.toList.any (fun c => (trMap neg sx [' '] c).isSome)
           | .error _ => false
         if hit then strSetO a t st else (.ok .nil, st)
@@ -17998,9 +17998,10 @@ def strRefAddrs (vs : List Value) : List Nat :=
     | .ref "String" a => some a
     | _ => none
 
-/-- 正規表現の `scan` で、外側のメソッドが同じ String を読んでいないか（読んでいれば、書き換えは外側のメソッドにも見えなければならない）。 -/
+/-- 正規表現の `scan` で、外側のメソッドが同じ String を読んでいないか（読んでいれば、書き換えは外側のメソッドにも見えなければならない）。
+`$~` を読むスコープの `scan`（`%scan_blk`）は、終わった後の `$~` を書き換える前の中身から決めているので、入れない。 -/
 def scanKeeps (h : Heap) (a : Nat) (f : String) (vs : List Value) : Bool :=
-  (f == "scan" || f == "%scan_blk" || f == "%scan_blks") && (vs.all (fun v => v.className == "Regexp")) && !strIsLocked h a
+  f == "scan" && (vs.all (fun v => v.className == "Regexp")) && !strIsLocked h a
 
 /-- 書き換えできる String（番地 `a`、中身 `s`）の、中身を読みながらブロックを呼ぶメソッド。 -/
 def strMutBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (s : String) (f : String) (vs : List Value)
