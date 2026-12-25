@@ -168,6 +168,11 @@ lean:
 	scripts/lean-snapshot.sh unpack
 	cd lean && lake build
 
+# Lean のほとんどを作り直す変更（Eval.lean など）を、GitHub Actions の16台でビルドして受け取る。先に push して PR を作る
+.PHONY: lean-remote
+lean-remote:
+	scripts/lean-remote.sh
+
 # lake build の成果物のスナップショット（docs/decisions/2026-12-08-lean-snapshot.md、2026-12-11-lean-snapshot-split.md）。SNAPSHOT は置き場所のディレクトリ（既定は /opt/spinelean/lean-snapshot）
 # lean-snapshot-build はクラウド環境のセットアップスクリプトが main で呼ぶ。lean は成果物が空のとき自動で展開する
 .PHONY: lean-snapshot-build

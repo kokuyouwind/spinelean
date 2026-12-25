@@ -1,0 +1,87 @@
+# Builds the Lean package of a pull request on 16 runners, for a change that makes most of it rebuild (Eval.lean and
+# the like). `make lean-remote` adds the `lean-build` label, waits, and unpacks the result into the local checkout;
+# `make local-ci` then checks it as usual (docs/decisions/2026-12-25-lean-shards.md).
+#
+# The result goes to a draft release named `lean-build`: only people who can push see a draft, and release files have no
+# limit on total size or traffic. The run removes the label at its end, so the label means "building now".
+name: lean-build
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: lean-build-${{ github.event.pull_request.number }}
+
+permissions:
+  contents: read
+
+jobs:
+  shards:
+    if: >-
+      github.event.label.name == 'lean-build' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/lean-shards.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}  # not the merge commit: the author builds on the head commit
+      always: true
+
+  publish:
+    needs: shards
+    if: ${{ !cancelled() && needs.shards.outputs.split == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/install-elan
+      - uses: ./.github/actions/join-lean-shards
+
+      # A Lean error does not stop the upload: the author gets every module that did build, and sees the error by
+      # building the rest. local-ci decides whether the pull request can merge
+      - name: Finish the build
+        working-directory: lean
+        run: lake build || echo "::warning::lake build failed"
+
+      # Named after the contents of lean/, so the same sources find the same file from any commit
+      - name: Pack
+        run: |
+          file="$RUNNER_TEMP/$(git rev-parse HEAD:lean).tar.gz"
+          tar -C lean/.lake -cf - build | "$(command -v pigz || command -v gzip)" -5 > "$file"
+          ls -l "$file"
+          echo "FILE=$file" >> "$GITHUB_ENV"
+
+      - name: Upload to the draft release and drop the old files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEEP: "5"
+        run: |
+          gh release view lean-build >/dev/null 2>&1 || gh release create lean-build --draft --title lean-build \
+            --notes "Lean builds of pull requests, for \`make lean-remote\`. Do not publish this draft."
+          gh release upload lean-build "$FILE" --clobber
+          gh release view lean-build --json assets --jq ".assets | sort_by(.createdAt) | reverse | .[$KEEP:][].name" \
+            | while read -r name; do gh release delete-asset lean-build "$name" --yes; done
+
+  finish:
+    needs: [shards, publish]
+    if: ${{ always() && needs.shards.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: write
+    steps:
+      - name: Delete the shards from the cache and remove the label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          for i in $(seq 0 15) cli; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=lean-shard-$GITHUB_RUN_ID-$i" --silent || true
+          done
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/lean-build" --silent
