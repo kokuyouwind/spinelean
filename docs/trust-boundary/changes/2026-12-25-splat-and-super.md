@@ -36,3 +36,9 @@
 `o.f(a, b, *xs)` を、どの def も数を選ばないときだけそのまま読む。
 
 検査は `make splat-super-check`（`harness/splat_super_check.rb`）で、書き換えの前後と意味論をランダムなプログラムで比べる。
+
+前からあった、書き換えの前後で結果が変わる形も3つ直した。`harness/source_rewrite_check.rb` をサンプルなしで流して見つかった。
+
+- `source_rewrite_main_ivars.rb`: `def @x.b=(v)` の `@x` を、外側の self の変数として読む
+- `source_rewrite_block_arguments.rb`: `attr_reader :to_proc` などで `to_proc` を足したクラスがあるファイルでは、`&x` を書き換えない
+- `source_rewrite_keyword_calls.rb`・`source_rewrite_methods.rb`: 組み込みのメソッドから作った Proc の `parameters(lambda: …)` を書き換えない
