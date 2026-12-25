@@ -88,6 +88,7 @@ check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
 check-diff: misfit-call-check
+check-diff: number-convert-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: rational-operands-check
@@ -223,6 +224,11 @@ lean-snapshot-pack:
 .PHONY: proofs
 proofs: $(LEAN_DEP)
 	scripts/check-proofs.sh
+
+# `Rational()`・`Complex()` の代わりに置く定義の、CRuby でのランダムな差分テスト（docs/decisions/2026-12-25-numeric-conversions.md）
+.PHONY: number-convert-check
+number-convert-check:
+	$(CRUBY) harness/number_convert_check.rb --seed 1
 
 # 手で写している表の照合: harness/core_methods.rb（CRuby の組み込みのクラスのメソッド名）と固定した CRuby、
 # harness/ast.rb の「意味論と同じ並び」の表と意味論（docs/decisions/2026-12-04-receiverless-calls.md）

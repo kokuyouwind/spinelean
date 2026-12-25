@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_number_convert"
 
 # 組み込みのメソッドに渡すキーワード引数（docs/decisions/2026-12-24-builtin-keywords.md）と、
 # キーワード引数を受け取らない自作のメソッドに渡すもの（docs/decisions/2026-12-24-own-method-keywords.md）
@@ -236,76 +237,8 @@ module SourceRewrite
           h.fetch(name, nil)
         end
       RUBY
-      # Kernel#Rational・Kernel#Complex。must が false なら、変換できない値は nil。読めるかどうかが確かな文字列だけ
-      "__sr_rational" => <<~'RUBY',
-        def __sr_rational(x, must)
-          return x.to_r if x.is_a?(Integer) || x.is_a?(Rational) || x.is_a?(Float)
-          if x.is_a?(String)
-            return __sr_invalid(x, must) if x.match?(/\A\s*[-+]?(?:[^\d\s.+\-]|\d+[^\d\s._eE\/])/) || x == ""
-            __sr_out_of_model("Rational() of this String") unless x.match?(/\A\s*[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d{1,2})?(?:\/\d+)?\s*\z/)
-            return nil if !must && x.match?(/\/0+\s*\z/)
-            return x.to_r
-          end
-          __sr_unconverted(x, "Rational", must)
-        end
-      RUBY
-      "__sr_rational2" => <<~'RUBY',
-        def __sr_rational2(a, b, must)
-          return __sr_unconverted(nil, "Rational", must) if a.nil? || b.nil?
-          x = __sr_unnumbered(a) ? nil : __sr_rational(a, must)
-          y = __sr_unnumbered(b) ? nil : __sr_rational(b, must)
-          return x / y unless x.nil? || y.nil?
-          raise(TypeError, "not an integer") if must
-          nil
-        end
-      RUBY
-      "__sr_complex" => <<~'RUBY',
-        def __sr_complex(x, must)
-          return Complex(x) if x.is_a?(Integer) || x.is_a?(Rational) || x.is_a?(Float)
-          return x if x.is_a?(Complex)
-          if x.is_a?(String)
-            return __sr_invalid(x, must) if x.match?(/\A\s*[-+]?(?:[^\d\s.+\-ijIJ]|[iI][nN][fF]|0[xX])/) || x == ""
-            __sr_out_of_model("Complex() of this String") unless x.match?(/\A\s*[-+]?\d+(?:\.\d+)?(?:[-+](?:\d+(?:\.\d+)?)?i)?\s*\z/)
-            return x.to_c
-          end
-          __sr_unconverted(x, "Complex", must)
-        end
-      RUBY
-      # must でなくても、数でない値が1つ目だけなら TypeError。1つ目が数でなく2つ目が nil のときは、どちらのせいで例外になるかが
-      # Spinel と違うので決めない
-      "__sr_complex2" => <<~'RUBY',
-        def __sr_complex2(a, b, must)
-          __sr_out_of_model("Complex() of these values") if must && b.nil? && !a.nil? && (a.is_a?(String) || __sr_unnumbered(a))
-          return __sr_unconverted(nil, "Complex", must) if a.nil? || b.nil?
-          if [a, b].all? { |v| __sr_unnumbered(v) || v.is_a?(Integer) || v.is_a?(Rational) || v.is_a?(Float) }
-            return nil if !must && __sr_unnumbered(b)
-            raise(TypeError, "not a real") if __sr_unnumbered(a) || __sr_unnumbered(b)
-            return Complex(a, b)
-          end
-          __sr_out_of_model("Complex() of these values")
-        end
-      RUBY
-      "__sr_invalid" => <<~'RUBY',
-        def __sr_invalid(x, must)
-          raise(ArgumentError, "invalid value for convert(): #{x.inspect}") if must
-          nil
-        end
-      RUBY
-      "__sr_unconverted" => <<~'RUBY',
-        def __sr_unconverted(x, name, must)
-          __sr_out_of_model("Rational() or Complex() of this class") unless __sr_unnumbered(x)
-          raise(TypeError, "can't convert #{x.nil? || x.is_a?(TrueClass) || x.is_a?(FalseClass) ? x.inspect : x.class} into #{name}") if must
-          nil
-        end
-      RUBY
-      # 数でも文字列でもない値か。to_r・to_i などを持つかもしれない値（Time など）は決めない
-      "__sr_unnumbered" => <<~'RUBY',
-        def __sr_unnumbered(x)
-          return false if x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational) || x.is_a?(Complex) || x.is_a?(String)
-          __sr_out_of_model("Rational() or Complex() of this class") if x.is_a?(Numeric) || x.class.name == "Time" || __sr_convertible(x)
-          true
-        end
-      RUBY
+      # Kernel#Rational・Kernel#Complex
+      **NumberConvert::DEFS,
       # Hash.new の `**h`。知らないキーワードと、Integer でない capacity: は例外
       "__sr_capacity" => <<~'RUBY',
         def __sr_capacity(h, args)
@@ -379,22 +312,14 @@ module SourceRewrite
       end
     end
 
-    # Numeric の子クラスを書いていないファイルに Numeric の名前を足すと、coerce を持つクラスの書き換え（CoercePass）が諦める。
-    # to_r などを定義しているファイルでは、組み込みの値のほかは決めない（定義し直した class なども呼ばない）
-    def helper_text(name, text = HELPERS[name])
-      return text unless name == "__sr_unnumbered"
-
-      text = text.sub("x.is_a?(Numeric) || ", "") unless code.match?(/\bNumeric\b/)
-      builtin = "!(x.is_a?(NilClass) || x.is_a?(TrueClass) || x.is_a?(FalseClass) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash))"
-      own_conversions? ? text.sub('x.class.name == "Time" || __sr_convertible(x)', builtin) : with_time_subclasses(text.sub(" || __sr_convertible(x)", ""))
-    end
+    def helper_text(name, text = HELPERS[name]) = NumberConvert::DEFS.key?(name) ? NumberConvert.code(name, @src) : text
 
     def call(n)
       as = n.arguments&.arguments || []
       kh = as.last.is_a?(Prism::KeywordHashNode) ? as.last : nil
       pos = kh ? as[0..-2] : as
       # レシーバつきの puts などは、出力先が StringIO かもしれないので変えない
-      return convert(n, pos, kh) if n.receiver.nil? && %i[Rational Complex].include?(n.name) && (kh || @converting) && !@own[n.name]
+      return convert(n, pos, kh) if n.receiver.nil? && %i[Rational Complex].include?(n.name) && (kh || @converting) && !@own[n.name] && !own_classifiers?
       return if kh && n.name == :new && n.receiver && !heredocs_in?(n) && made_by_new(n, pos, filled(kh))
       return own_call(n, pos, kh) if kh && @plain[n.name] && !heredocs_in?(n)
       return shared(n, pos, kh) if kh && @own[n.name] && SHARED.include?(n.name)

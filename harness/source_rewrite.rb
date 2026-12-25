@@ -452,9 +452,6 @@ module SourceRewrite
       end.uniq
     end
 
-    # Rational()・Complex() が中で呼ぶメソッド
-    CONVERSIONS = %i[to_r to_c to_i to_int].freeze
-
     # 値の分類と、例外の文に出るクラスの名前に使うメソッド。定義し直してあると、書き換えた後だけそれを呼ぶ
     CLASSIFIERS = %i[class is_a? nil?].freeze
     CLASS_TEXTS = %i[name to_s].freeze
@@ -462,30 +459,13 @@ module SourceRewrite
 
     def defines_any?(names) = method_names.intersect?(names)
 
-    # Rational()・Complex() の引数を、数でも文字列でもないと決めてよいかが、このファイルの定義で変わるか。名前が決まらない定義があれば true
-    def own_conversions?
-      return @own_conversions unless @own_conversions.nil?
+    # 値の分類や、例外の文に出るクラスの名前を、このファイルの定義が変えるか。名前が決まらない定義があれば true
+    def own_classifiers?
+      return @own_classifiers unless @own_classifiers.nil?
 
-      names = [*CONVERSIONS, *CLASSIFIERS, :method_missing, :respond_to_missing?]
-      @own_conversions = defines_any?(names) || defines_on_object?([*names, *CLASS_TEXTS]) ||
+      names = [*CLASSIFIERS, :method_missing, :respond_to_missing?]
+      @own_classifiers = defines_any?(names) || defines_on_object?([*names, *CLASS_TEXTS]) ||
                          @nodes.any? { |n| class_value_body?(n) && descendants(n).any? { _1.is_a?(Prism::DefNode) && CLASS_TEXTS.include?(_1.name) } }
-    end
-
-    # `x.class.name == "Time"` を、Time を継承したクラスを書きうるファイルでは `x.is_a?(Time)` にする。ふつうのファイルに Time の名前を足すと、
-    # Time の書き換え（TimeClassPass）が要らないところまで働く。その書き換えの後では、Time は Time__sr_v になっている
-    def with_time_subclasses(text)
-      time = code.match?(/\bTime__sr_v\b/n) ? "Time__sr_v" : ("Time" if time_as_value?)
-      time ? text.gsub('x.class.name == "Time"', "x.is_a?(#{time})") : text
-    end
-
-    # Time を、`Time.at(3)` のような呼び出しの受け手のほかで使うか（`class S < Time` など）
-    def time_as_value?
-      called = @nodes.grep(Prism::CallNode).to_h { |n| [n.receiver, true] }.compare_by_identity
-      @nodes.any? do |n|
-        next n.unescaped == "Time" if n.is_a?(Prism::SymbolNode)
-
-        (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :Time && !called[n]
-      end
     end
 
     # 中の def が、クラスの値のメソッドになりうるか（`class << C`・`class Class`・`class Module` と、`C.extend(M)` の M）
@@ -1784,6 +1764,7 @@ require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
+require_relative "source_rewrite_number_convert"
 require_relative "source_rewrite_object_ids"
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_own_names"

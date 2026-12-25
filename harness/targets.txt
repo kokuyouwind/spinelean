@@ -383,6 +383,7 @@ tests/programs/search_break.rb SearchBreak
 tests/programs/seat_status.rb SeatStatus
 tests/programs/shape_registry.rb ShapeRegistry
 tests/programs/share_big.rb ShareBig
+tests/programs/share_ratio.rb ShareRatio
 tests/programs/shared_rate.rb SharedRate
 tests/programs/shared_sales.rb SharedSales
 tests/programs/shelf_slots.rb ShelfSlots
