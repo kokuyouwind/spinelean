@@ -3378,6 +3378,30 @@ theorem strValBlockO_eventually {blk : List Value → St → Outcome Value} {BLK
   unfold strValBlockO
   split <;> first | exact fun h => strGsubBlkO_eventually hb h | exact fun h => reGsubBlkO_eventually hb h | exact fun h => reGsubBlkO_eventually (mdWholeBlk_eventually _ _ hb) h | exact fun h => reScanBlkO_eventually hb h | exact fun h => strItemsO_eventually hb h | exact fun h => strMatchBlkO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
 
+theorem intToO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {up : Bool} {a : Int} {w : Value}
+    {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (intToO mode blk n up a w st)) : intToO mode blk' n' up a w st = intToO mode blk n up a w st := by
+  revert h
+  unfold intToO
+  split
+  · exact fun _ => rfl
+  · split
+    · exact fun _ => rfl
+    · exact fun h => catchBrkO_congr (blockLoop_congr hb n n' 0 st hn) (fun _ _ _ => rfl) h
+
+theorem intToO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {n : Nat} {up : Bool} {a : Int} {w : Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (intToO mode blk n up a w st)) :
+    Eventually (fun F => intToO mode (BLK F) F up a w st = intToO mode blk n up a w st) := by
+  revert h
+  unfold intToO
+  split
+  · exact fun _ => Eventually.of fun _ => rfl
+  · split
+    · exact fun _ => Eventually.of fun _ => rfl
+    · exact fun h => catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+
 theorem hashBangSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (hashBangSendO mode blk n v f vs st)) : hashBangSendO mode blk' n' v f vs st = hashBangSendO mode blk n v f vs st := by
@@ -3389,6 +3413,7 @@ theorem hashBangSendO_congr {mode : IntMode} {blk blk' : List Value → St → O
     | exact fun h => hashIterO_congr (hashAssocBlk_congr hb) hn h
     | exact fun h => hashSumIterO_congr (hashAssocBlk_congr hb) hn h
     | exact fun h => fetchValuesO_congr hb hn h
+    | exact fun h => intToO_congr hb hn h
     | exact fun h => strValBlockO_congr hb hn h
     | exact fun _ => rfl
 
@@ -3405,6 +3430,7 @@ theorem hashBangSendO_eventually {mode : IntMode} {blk : List Value → St → O
     | exact fun h => hashIterO_eventually (hashAssocBlk_eventually hb) h
     | exact fun h => hashSumIterO_eventually (hashAssocBlk_eventually hb) h
     | exact fun h => fetchValuesO_eventually hb h
+    | exact fun h => intToO_eventually hb h
     | exact fun h => strValBlockO_eventually hb h
     | exact fun _ => Eventually.of fun _ => rfl
 

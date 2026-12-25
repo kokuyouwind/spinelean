@@ -253,6 +253,11 @@ def fmtFixed (sp : FmtSpec) (f : Float.Model) : Option String :=
       else some (s == .negative, rubyFixedQ (Float.Model.abs f) m e p)
   r.map fun (neg, q) => padField sp.minus sp.zero sp.width (signStr sp neg) (fixedDigits q p)
 
+/-- `%f` で整数を出す（精度の既定は 6）。Float にしないので、どんなに大きくても桁は正確。 -/
+def fmtFixedInt (sp : FmtSpec) (n : Int) : String :=
+  let p := sp.prec.getD 6
+  padField sp.minus sp.zero sp.width (signStr sp (n < 0)) (fixedDigits (n.natAbs * 10 ^ p) p)
+
 /-- `%s` で文字列を出す。精度は文字数の最大。`0`・`+`・空白のフラグは使わない。 -/
 def fmtStr (sp : FmtSpec) (s : String) : String :=
   let s := match sp.prec with

@@ -115,8 +115,10 @@ theorem fmtOne_noOut (sp : FmtSpec) (v : Value) : NoOut (fmtOne sp v) := by
   · split at h <;> cases h; rfl
   · split at h
     · split at h
-      · split at h <;> cases h; rfl
-      · rename_i he; cases h; exact fmtFloatArg_noOut v _ he
+      · cases h
+      · split at h
+        · split at h <;> cases h; rfl
+        · rename_i he; cases h; exact fmtFloatArg_noOut _ _ he
     · split at h
       · split at h <;> cases h; rfl
       · rename_i he; cases h; exact fmtIntArg_noOut v _ he
