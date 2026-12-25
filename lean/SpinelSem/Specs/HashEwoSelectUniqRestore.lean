@@ -152,7 +152,7 @@ theorem select_break_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) 
         have hlkv : Ex.lookup "kv" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         have hlm : Ex.lookup "m" = .int t := by simp [Ex, E0, Env.set, Env.lookup]
         simp -implicitDefEqProofs only [hlkv, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
         simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
@@ -166,7 +166,7 @@ theorem select_break_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) 
         · left
           simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlkv, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
           simp -implicitDefEqProofs only [bindO_ok, hlm]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
           simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
@@ -345,7 +345,7 @@ theorem select_raise_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) 
         have hlkv : Ex.lookup "kv" = .ref "Array" q := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         have hlm : Ex.lookup "m" = .int t := by simp [Ex, E0, Env.set, Env.lookup]
         simp -implicitDefEqProofs only [hlkv, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
         simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
@@ -360,7 +360,7 @@ theorem select_raise_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) 
         · left
           simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hlkv, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
           simp -implicitDefEqProofs only [bindO_ok, hlm]
           rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_gt]
           simp -implicitDefEqProofs only [liftE, retToO, handleO, excO]
@@ -513,7 +513,7 @@ theorem uniq_break_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t
         simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
         simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
         simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
         simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
@@ -527,7 +527,7 @@ theorem uniq_break_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t
           simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, Env.lookup, List.lookup, beq_self_eq_true, dispatch_array,
             show ("kv" == "m") = false by decide, lit_run (fits_zero' c.mode)]
-          rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_zero]
+          rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_zero]
           simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]
@@ -660,7 +660,7 @@ theorem uniq_raise_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t
         simp -implicitDefEqProofs only [RubyM.bind_run, var_run, bindO_ok]
         simp -implicitDefEqProofs only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
         simp -implicitDefEqProofs only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
         simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp -implicitDefEqProofs only [evalBinOp_lt, liftE, bindO_ok]
@@ -675,7 +675,7 @@ theorem uniq_raise_add_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t
           simp -implicitDefEqProofs only [decide_eq_false hneg, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             var_run, Env.lookup, List.lookup, beq_self_eq_true, dispatch_array,
             show ("kv" == "m") = false by decide, lit_run (fits_zero' c.mode)]
-          rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_zero]
+          rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_zero]
           simp -implicitDefEqProofs only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp -implicitDefEqProofs only [evalBinOp_gt, liftE, retToO, handleO, excO]

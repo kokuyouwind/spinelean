@@ -123,7 +123,7 @@ theorem builtinEnumTarget_enumrTake :
       some (enumMethod "Enumerator" "take" [cmpA] [] ((enumTakeE (.var cmpA)).eachTo "%each_pack"), false) := by
   kernel_rfl
 
-/-- **Enumerator の `first(n)`・`take(n)` の一般の仕様**（`n ≥ 1`、`take` を足した）: 番地 `a` の Enumerator の
+/-- **Enumerator の `first(n)`・`take(n)` の一般の仕様**（`1 ≤ n ≤ 2^30`、`take` を足した）: 番地 `a` の Enumerator の
 `%each_pack` が、結果の配列（番地 `h.length`）を書き換えてよい形で値 `f 0, f 1, ...` を順に渡し、`n - 1` 番目までに `break` で
 止まるなら（`PackUntilW`）、`first(n)`・`take(n)`（`g`）は `n` 個目を受け取ったところで止めて、新しい配列 `[f 0, ..., f (n - 1)]` を
 返す。出力とローカル変数は変えず、ヒープは末尾に足して、`%each_pack` が書き換えてよい番地だけを書き換える。どちらも
@@ -135,11 +135,12 @@ theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Val
     (hn : 0 < n)
     (hpack : PackUntilW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) (n - 1) (fun i _ v => v = f i))
-    (st : St) (hst : st.heap = h) :
+    (st : St) (hst : st.heap = h) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some ((List.range n).map f) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap := by
   have hlt : ¬ ((n : Int) < 0) := by omega
+  have hbig : ¬ (1073741824 < (n : Int)) := by omega
   have hne : ¬ ((n : Int) = 0) := by omega
   subst hst
   have hf' : fieldsGet st.heap a = some fs := hf
@@ -156,7 +157,7 @@ theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Val
       catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
     have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
     simp [Value.truthy, r1]
-    simp [hlt,
+    simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, hlt, hbig,
       show n ≠ 0 by omega]
   case' inl =>
     obtain ⟨h1, h2, h3⟩ := hms
@@ -172,7 +173,7 @@ theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Val
       catchRetO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, arrLit, allocO, bindO]
     have r1 : ("Integer" ∈ reservedClassNames) = True := by simp; decide
     by_cases hma : m = aseqName <;> simp [hma, Value.truthy, r1, isAV]
-    all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, hlt,
+    all_goals simp [List.lookup, Value.className, classAncestors, objectTail, evalBinOp_lt, evalBinOp_eq, evalBinOp_gt, hlt, hbig,
       show n ≠ 0 by omega]
   all_goals
     rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
@@ -242,7 +243,7 @@ theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Val
     refine ⟨_, rfl, rfl, hso, hva, ?_⟩
     exact HeapUpd.mono (fun j (hj : j = st.heap.length) => Nat.le_of_eq hj.symm) ((HeapUpd.append _ _ _).trans hu)
 
-/-- **Enumerator の `first(n)` の一般の仕様**（`n ≥ 1`、ブロックなし）: 番地 `a` の Enumerator の `%each_pack` が、結果の配列
+/-- **Enumerator の `first(n)` の一般の仕様**（`1 ≤ n ≤ 2^30`、ブロックなし）: 番地 `a` の Enumerator の `%each_pack` が、結果の配列
 （番地 `h.length`）を書き換えてよい形で値 `f 0, f 1, ...` を順に渡し、`n - 1` 番目までに `break` で止まるなら（`PackUntilW`）、
 `first(n)` は `n` 個目を受け取ったところで止めて、新しい配列 `[f 0, ..., f (n - 1)]` を返す。出力とローカル変数は変えず、
 ヒープは末尾に足して、`%each_pack` が書き換えてよい番地だけを書き換える。終わりのない列（`PackUntilW`）にも、長さが `n` より
@@ -253,11 +254,11 @@ theorem enumr_first_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Va
     (hn : 0 < n)
     (hpack : PackUntilW (· = h.length) (fun y s => table ms (k + 4) (blockName "Enumerator#%each_pack")
       [.ref "Enumerator" a] { c with blk := some y } s) (h ++ [.arr []]) (n - 1) (fun i _ v => v = f i))
-    (st : St) (hst : st.heap = h) :
+    (st : St) (hst : st.heap = h) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) "Enumerator#first" [.ref "Enumerator" a, .int n] c st = (.ok (.ref "Array" h.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧ arrGet s'.heap h.length = some ((List.range n).map f) ∧
       HeapUpd (fun j => h.length ≤ j) h s'.heap :=
-  enumr_take_untilW (.inl rfl) hms hf hmeth hn hpack st hst
+  enumr_take_untilW (.inl rfl) hms hf hmeth hn hpack st hst hn30
 
 /-! ## 終わりのない ArithmeticSequence を作る -/
 
@@ -301,7 +302,7 @@ theorem int_step_inf_aseq {ms : Methods} {k : Nat} {a s : Int} {c : Ctx} {st : S
 
 /-! ## 終わりのない ArithmeticSequence の `first(n)` -/
 
-/-- **終わりのない ArithmeticSequence の `first(n)`・`take(n)`**（`n ≥ 1`、`take` を足した）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
+/-- **終わりのない ArithmeticSequence の `first(n)`・`take(n)`**（`1 ≤ n ≤ 2^30`、`take` を足した）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
 `%aseq_y` を覚えていれば、`first(n)`・`take(n)`（`g`）は新しい配列 `[a', a' + s, ..., a' + (n - 1) * s]` を返す。値が Fixnum の範囲に収まり
 （`n - 1` 番目まで）、`n` が燃料より小さいこと。 -/
 theorem enumr_aseq_inf_take {ms : Methods} {k a w n : Nat} {fs : List (String × Value)} {a' s : Int} {g : String} {c : Ctx}
@@ -311,7 +312,7 @@ theorem enumr_aseq_inf_take {ms : Methods} {k a w n : Nat} {fs : List (String ×
     (hmeth : Env.lookup fs enumrMeth = .sym aseqName)
     (hw : arrGet st.heap w = some [.int a', .int a', .nil, .int s, .bool false]) (hs : s ≠ 0)
     (hfa : fixnumOk a' = true) (hfs : fixnumOk s = true) (hfix : ∀ i < n, fixnumOk (a' + i * s) = true)
-    (hn : 0 < n) (hfuel : n ≤ c.fuel) :
+    (hn : 0 < n) (hfuel : n ≤ c.fuel) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) g [.ref "Enumerator" a, .int n] c st =
         (.ok (.ref "Array" st.heap.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧
@@ -326,7 +327,7 @@ theorem enumr_aseq_inf_take {ms : Methods} {k a w n : Nat} {fs : List (String ×
     (fun y st0 J Q h0 hJe hJh hJ0 hy => hpack y st0 J Q h0 hJe hJh hJ0 (fun i hi s0 v hJ hu hR => hy i hi s0 v hJ hu hR))
     st rfl
 
-/-- **終わりのない ArithmeticSequence の `first(n)`**（`n ≥ 1`）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
+/-- **終わりのない ArithmeticSequence の `first(n)`**（`1 ≤ n ≤ 2^30`）: 番地 `a` の Enumerator が内部の配列 `[a', a', nil, s, false]` の
 `%aseq_y` を覚えていれば、`first(n)` は新しい配列 `[a', a' + s, ..., a' + (n - 1) * s]` を返す。値が Fixnum の範囲に収まり
 （`n - 1` 番目まで）、`n` が燃料より小さいこと。`enumr_aseq_inf_take` の `first` の場合。 -/
 theorem enumr_aseq_inf_first {ms : Methods} {k a w n : Nat} {fs : List (String × Value)} {a' s : Int} {c : Ctx} {st : St}
@@ -335,7 +336,7 @@ theorem enumr_aseq_inf_first {ms : Methods} {k a w n : Nat} {fs : List (String �
     (hmeth : Env.lookup fs enumrMeth = .sym aseqName)
     (hw : arrGet st.heap w = some [.int a', .int a', .nil, .int s, .bool false]) (hs : s ≠ 0)
     (hfa : fixnumOk a' = true) (hfs : fixnumOk s = true) (hfix : ∀ i < n, fixnumOk (a' + i * s) = true)
-    (hn : 0 < n) (hfuel : n ≤ c.fuel) :
+    (hn : 0 < n) (hfuel : n ≤ c.fuel) (hn30 : n ≤ 1073741824 := by omega) :
     ∃ s', table ms (k + 5) "Enumerator#first" [.ref "Enumerator" a, .int n] c st =
         (.ok (.ref "Array" st.heap.length), s') ∧
       s'.env = st.env ∧ s'.out = st.out ∧

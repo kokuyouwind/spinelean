@@ -264,13 +264,14 @@ theorem arr_slice_ewo_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b p n :
     (hbW : ¬ W b) (hpW : ¬ W p)
     (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" p)
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
-    (ha : arrGet h p = some ys) (hn : 0 < n) (hfuel : sliceLen ys.length n < c.fuel) :
+    (ha : arrGet h p = some ys) (hn : 0 < n) (hfuel : sliceLen ys.length n < c.fuel)
+    (hkl : (n : Int) ≤ 9223372036854775807 := by omega) :
     ChunkStopsE W (fun y st => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } st)
       (fun st => EnumObj st.heap a (.ref "Enumerator" b) (.sym "each_with_object") g ∧ True) h (sliceLen ys.length n)
       (ewoRF (eachSliceRF ys n h.length) g h.length) :=
   ewo_enumr_chunkStopsE (Pb := fun _ => True) hms hwo
-    (arr_slice_enumr_chunkStopsE hms0 hbW hpW hf hrecv hmeth harg ha hn hfuel) (eachSliceRF_mono _ _ _)
+    (arr_slice_enumr_chunkStopsE hms0 hbW hpW hf hrecv hmeth harg ha hn hfuel hkl) (eachSliceRF_mono _ _ _)
 
 /-- **配列の `each_cons(n)` の Enumerator に重ねた `each_with_object(g)` の Enumerator の `%each_pack`**: 番地 `b` の Enumerator が番地 `p`
 の配列 `ys` の `each_cons(n)`（`0 < n < 2^62`）を覚えていれば、番地 `a` の `each_with_object(g)` の Enumerator の `%each_pack` は `i` 番目に

@@ -43,7 +43,7 @@ theorem dispatch_array_obj_sort_bang (call : Callee) (a : Nat) (hr : objCmpRoute
 
 /-- 要素がどれもユーザーのクラスのオブジェクトの配列の `min(n)`・`max(n)` は `Array#%obj_min_n`・`Array#%obj_max_n` を呼ぶ。 -/
 theorem dispatch_array_obj_minmax_n (call : Callee) (a : Nat) {f : String} (hf : f = "min" ∨ f = "max") {n : Int}
-    (hn : n ≤ 2305843009213693951) (hr : objCmpRoute [] (arrGet st.heap a) = true) :
+    (hn : n ≤ 1073741824) (hr : objCmpRoute [] (arrGet st.heap a) = true) :
     dispatch call (.ref "Array" a) f [.int n] c st =
       call (methodKey "Array" ("%obj_" ++ f ++ "_n")) [.ref "Array" a, .int n] c st := by
   rcases hf with rfl | rfl <;> simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, objRouteName, objCmpRoute_cons, hn, hr]

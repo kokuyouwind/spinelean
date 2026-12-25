@@ -77,7 +77,7 @@ theorem kv_get0 {call : Callee} {c : Ctx} {s : St} {p : Nat} {x y : Int}
     (hl : s.env.lookup "kv" = .ref "Array" p) (hp : arrGet s.heap p = some [.int x, .int y]) :
     (do dispatch call (← var "kv") "[]" [← lit 0] : RubyM Value) c s = (.ok (.int x), s) := by
   simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hl, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-  rw [arr_index_run (by rfl) hp, arrIndex_pair_zero]
+  rw [arr_index_lit_run (by rfl) hp, arrIndex_pair_zero]
 
 /-- `kv[1]`（`kv` が整数の組の配列のとき）。 -/
 theorem kv_get1 {call : Callee} {c : Ctx} {s : St} {p : Nat} {x y : Int}
@@ -85,7 +85,7 @@ theorem kv_get1 {call : Callee} {c : Ctx} {s : St} {p : Nat} {x y : Int}
     (do dispatch call (← var "kv") "[]" [← lit 1] : RubyM Value) c s = (.ok (.int y), s) := by
   have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
   simp -implicitDefEqProofs only [RubyM.bind_run, var_run, hl, bindO_ok, lit_run hone, dispatch_array]
-  rw [arr_index_run (by rfl) hp, arrIndex_pair_one]
+  rw [arr_index_lit_run (by rfl) hp, arrIndex_pair_one]
 
 /-- **外のブロックの1回分**: 外の環境 `E0`（`g` が番地 `ga` の Hash を指し、`kv` を持たない）に区切り・窓の配列（番地 `q`、
 `t` 番目は、`g` の Hash と別の番地の、整数の組 `[kf (a + t), vf (a + t)]` の配列）を `w` として束ね、
@@ -146,7 +146,7 @@ theorem win_set_kv {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out : Li
     have hone : Fits c.mode 1 := fits_of_or (.inr ⟨by decide, by decide⟩)
     have hkp : (Ex.set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp -implicitDefEqProofs only [cbN, hsetStN, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hone, dispatch_array]
-    rw [arr_index_run (by rfl) hpg, arrIndex_pair_one]
+    rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one]
     simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
     rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
     simp -implicitDefEqProofs only [liftE, bindO_ok]

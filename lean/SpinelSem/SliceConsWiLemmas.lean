@@ -52,12 +52,13 @@ theorem arr_slice_wi_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a b p n : 
     (hf : fieldsGet h b = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" p)
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
     (ha : arrGet h p = some ys) (hn : 0 < n) (hfuel : sliceLen ys.length n < c.fuel)
-    (hfit : ∀ j : Nat, j ≤ sliceLen ys.length n → Fits c.mode (off + j)) :
+    (hfit : ∀ j : Nat, j ≤ sliceLen ys.length n → Fits c.mode (off + j))
+    (hkl : (n : Int) ≤ 9223372036854775807 := by omega) :
     ChunkStopsE W (fun y st => table ms (k + 4) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a]
       { c with blk := some y } st) (fun st => WiRecv st.heap a b off ∧ True) h (sliceLen ys.length n)
       (wiR (eachSliceRF ys n h.length) off h.length) :=
   wi_chunkStopsE (Pb := fun _ => True) hms hwi
-    (arr_slice_enumr_chunkStopsE hms0 hbW hpW hf hrecv hmeth harg ha hn hfuel)
+    (arr_slice_enumr_chunkStopsE hms0 hbW hpW hf hrecv hmeth harg ha hn hfuel hkl)
     (eachSliceRF_mono _ _ _) hfit
 
 /-- **Range の `each_cons(n)` の Enumerator の `with_index(off)` の Enumerator の `%each_pack`**: 番地 `b` の Enumerator が `lo..up`

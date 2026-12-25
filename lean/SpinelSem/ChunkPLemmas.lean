@@ -125,9 +125,10 @@ theorem dispatch_sym_to_s (call : Callee) (s : String) (c : Ctx) (st : St) :
     dispatch call (.sym s) "to_s" [] c st = (.ok (.str s), st) := by
   simp [dispatch, dispatchO, primSendO, evalSend, liftE]
 
-theorem dispatch_str_index (call : Callee) (s : String) (i : Int) (c : Ctx) (st : St) :
+theorem dispatch_str_index (call : Callee) (s : String) (i : Int) (c : Ctx) (st : St)
+    (hi : inInt64 i = true := by decide) :
     dispatch call (.str s) "[]" [.int i] c st = (.ok (strIndex s i), st) := by
-  rw [dispatch_str call s "[]" [.int i]]; simp [evalSend, liftE]
+  rw [dispatch_str call s "[]" [.int i]]; simp [evalSend, liftE, hi]
 
 /-- ふつうの Symbol の名前の先頭は `_` でない。 -/
 theorem ordSym_index {s : String} (hs : OrdSym s) (mode : IntMode) :

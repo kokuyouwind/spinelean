@@ -142,15 +142,15 @@ theorem slice_full_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Val
         have hfit : Fits c.mode ((((j * K) : Nat) : Int) + (K : Int)) := fits_of_or (.inr ⟨by omega, by omega⟩)
         simp only [hbind, show E1.set "s" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, hlh', hls, bindO_ok,
           lit_run (fits_zero' c.mode), dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
         simp only [bindO_ok, hw0, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
         simp only [bindO_ok, hlk']
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfit, ← Int.natCast_add]
         simp only [liftE, bindO_ok, hls, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hg']
         simp only [bindO_ok, hw0, lit_run hone, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := s.heap, frames := st.frames }) rfl hp0g, arrIndex_pair_one]
         simp only [bindO_ok, dispatch_hash]
         have hkin : ∀ es : List (Value × Value), hashKeyIn es (.int ((j * K + K : Nat) : Int)) = true :=
           fun es => hashKeyIn_of_ok es rfl
@@ -225,15 +225,15 @@ theorem slice_full_add_call (kk ha : Nat) (f : Nat → Value) (L : Nat) (d : Val
         have hfit : Fits c.mode ((((L / K * K) : Nat) : Int) + (K : Int)) := fits_of_or (.inr ⟨by omega, by omega⟩)
         simp only [hbind, show E1.set "s" (.ref "Array" q) = Es from rfl, RubyM.bind_run, var_run, hlh', hls, bindO_ok,
           lit_run (fits_zero' c.mode), dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hg']
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hg']
         simp only [bindO_ok, hw0, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hp0g, arrIndex_pair_zero]
         simp only [bindO_ok, hlk']
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hfit, ← Int.natCast_add]
         simp only [liftE, bindO_ok, hls, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hg']
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hg']
         simp only [bindO_ok, hw0, lit_run hone, dispatch_array]
-        rw [arr_index_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hp0g, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) rfl hp0g, arrIndex_pair_one]
         simp only [bindO_ok, dispatch_hash]
         rw [hash_set (st := { env := Es, out := s.out, heap := Hs, frames := st.frames }) hg rfl]
         simp only [retToO, handleO, excO]

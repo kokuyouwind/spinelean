@@ -166,7 +166,7 @@ theorem scaled_next_call (k pa : Nat) (xs : List Int) (o : Int) (c : Ctx) (st : 
         simp only [show ({ s with env := (E1.set "x" ys[i]).set "i" (.int (o + i)), frames := st.frames } : St) = S1 from rfl]
         rw [hdn]
         simp only [bindO_ok, lit_run h1]
-        rw [dispatch_array, arr_index_run (st := s1) rfl hqg1]
+        rw [dispatch_array, arr_index_lit_run (st := s1) rfl hqg1]
         have hi1 : arrIndex [x1, Value.int (o + ↑i)] 1 = .int (o + i) := rfl
         simp only [hi1, bindO_ok, hyi]
         rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_mul hfi]

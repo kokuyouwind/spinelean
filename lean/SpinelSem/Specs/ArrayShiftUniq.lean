@@ -71,9 +71,10 @@ theorem pop_front_call (k b : Nat) (xs : List Value) (c : Ctx) (st : St) (ha : a
     rw [table_call (m := ArrayShiftUniq.«pop_front») rfl rfl hb]
     simp [St.setHeap]
 
-/-- **`take_front` の仕様**: 配列 `xs`（番地 `b`）と `n ≥ 0` について、`take_front(xs, n)` は先頭の `n` 個の新しい配列を返し、
+/-- **`take_front` の仕様**: 配列 `xs`（番地 `b`）と、`long` に収まる `n ≥ 0` について、`take_front(xs, n)` は先頭の `n` 個の新しい配列を返し、
 番地 `b` に残りの列を書く。 -/
-theorem take_front_call (k b n : Nat) (xs : List Value) (c : Ctx) (st : St) (ha : arrGet st.heap b = some xs) :
+theorem take_front_call (k b n : Nat) (xs : List Value) (c : Ctx) (st : St) (ha : arrGet st.heap b = some xs)
+    (hnl : (n : Int) ≤ 9223372036854775807) :
     table asuMs (k + 1) "take_front" [.ref "Array" b, .int n] c st =
       (.ok (.ref "Array" st.heap.length),
         { st with heap := st.heap.set b (.arr (xs.drop n)) ++ [.arr (xs.take n)] }) := by

@@ -41,9 +41,10 @@ def rfMs : Methods := [ArraySliceGrow.«repeat_first»]
 -/
 
 /-- **`repeat_first` の仕様**: 番地 `aa` の配列が要素1つ `[x]` のとき、`repeat_first(xs, k, m)`（`0 < k`、`1 ≤ m`）は配列を
-`x` が `m` 個の配列に伸ばして返す。出力は変えない。前提は、`m` が繰り返しの上限より小さいこと。 -/
+`x` が `m` 個の配列に伸ばして返す。出力は変えない。前提は、`k` が `long` に収まることと、`m` が繰り返しの上限より小さいこと。 -/
 theorem repeat_first_call (kk aa : Nat) (x : Value) (K m : Nat) (c : Ctx) (st : St)
-    (ha : arrGet st.heap aa = some [x]) (hK : 0 < K) (hm : 1 ≤ m) (hfuel : m < c.fuel) :
+    (ha : arrGet st.heap aa = some [x]) (hK : 0 < K) (hm : 1 ≤ m) (hfuel : m < c.fuel)
+    (hkl : (K : Int) ≤ 9223372036854775807) :
     ∃ st', table rfMs (kk + 1) "repeat_first" [.ref "Array" aa, .int K, .int m] c st = (.ok (.ref "Array" aa), st') ∧
       st'.out = st.out ∧ arrGet st'.heap aa = some (List.replicate m x) := by
   let call := table rfMs kk
@@ -92,7 +93,7 @@ theorem repeat_first_call (kk aa : Nat) (x : Value) (K m : Nat) (c : Ctx) (st : 
         · simp only [show ((i + 1 : Nat) : Int) < (m : Int) by omega, decide_true, Value.truthy, ↓reduceIte,
             RubyM.bind_run, var_run, Env.lookup_set_self, Env.lookup_set_of_ne _ _ (show "xs" ≠ "s" by decide), hlx,
             bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run rfl hqg]
+          rw [arr_index_lit_run rfl hqg]
           simp only [bindO_ok, arrIndex, normIndex]
           rw [arr_shovel_run rfl hag']
           refine ⟨_, _, rfl, ?_, rfl, rfl, ?_⟩

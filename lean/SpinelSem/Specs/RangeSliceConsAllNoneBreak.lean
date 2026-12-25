@@ -154,7 +154,7 @@ theorem range_slice_all_ne_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         have hlu : Ex.lookup "u" = .int u := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+        rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx, hlt]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp only [evalBinOp_gt, liftE, bindO_ok]
@@ -162,13 +162,13 @@ theorem range_slice_all_ne_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St
         · right; left
           simp only [decide_eq_true hgt, Value.truthy, ↓reduceIte, RubyM.bind_run, var_run, hls, bindO_ok,
             lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
           simp only [bindO_ok, hidx, breakM_run, retToO, handleO, excO, excFix, bindO_error]
           exact ⟨_, _, _, rfl, by simp, fun _ => HeapUpd.refl _ _, fun _ => ⟨ho, hfr', i, hil, rfl, hJ, hgt⟩⟩
         · left
           simp only [decide_eq_false hgt, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hls, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
           simp only [bindO_ok, hidx, hlu]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp only [evalBinOp_ne, liftE, retToO, handleO, excO]
@@ -278,7 +278,7 @@ theorem range_cons_none_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St
         have hlt : Ex.lookup "t" = .int t := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         have hlu : Ex.lookup "u" = .int u := by simp [Ex, E0, Env.set, Env.lookup, List.lookup]
         simp only [hls, lit_run (fits_zero' c.mode), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+        rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
         simp only [bindO_ok, hidx, hlt]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp only [evalBinOp_gt, liftE, bindO_ok]
@@ -290,7 +290,7 @@ theorem range_cons_none_eq_call (k : Nat) (lo hi n t u : Int) (c : Ctx) (st : St
         · left
           simp only [decide_eq_false hgt, Value.truthy, Bool.false_eq_true, ite_false, RubyM.bind_run, bindO_ok,
             RubyM.pure_run, var_run, hls, lit_run (fits_zero' c.mode), dispatch_array]
-          rw [arr_index_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
+          rw [arr_index_lit_run (st := ⟨Ex, s.out, s.heap, st.frames⟩) rfl hqg]
           simp only [bindO_ok, hidx, hlu]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp only [evalBinOp_eq, liftE, retToO, handleO, excO]

@@ -133,7 +133,7 @@ theorem pairs_each_add {call : Callee} {c : Ctx} {H : Heap} {q : Nat} {ps : List
       rw [Env.lookup_set_of_ne _ _ (by decide), hlt]
     have hkp : ((Eu u).set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp only [hk, hkp, bindO_ok, lit_run hsel, dispatch_array]
-    rw [arr_index_run rfl hpg, hix]
+    rw [arr_index_run rfl hpg, arrIndexE_of_eq hix]
     simp only [bindO_ok]
     rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_add hadd]
     simp only [liftE, bindO_ok, assign_run, handleO, excO]

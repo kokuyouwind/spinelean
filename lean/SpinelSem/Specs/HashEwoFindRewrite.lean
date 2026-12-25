@@ -137,7 +137,7 @@ theorem find_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t :
         simp only [RubyM.bind_run, var_run, bindO_ok]
         simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
         simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-        rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+        rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
         simp only [bindO_ok, lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 0)]
         rw [binop_run _ _ _ (by intro _ _ h; cases h)]
         simp only [evalBinOp_lt, liftE, bindO_ok]
@@ -153,7 +153,7 @@ theorem find_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t :
           simp only [bindO_ok, St.setHeap, hashInsert_rw _ hkey]
           simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
           simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-          rw [arr_index_run (st := ⟨_, s.out, s.heap.set pa _, st.frames⟩) rfl (by rw [arrGet_set_ne hpq]; exact hq),
+          rw [arr_index_lit_run (st := ⟨_, s.out, s.heap.set pa _, st.frames⟩) rfl (by rw [arrGet_set_ne hpq]; exact hq),
             arrIndex_pair_one]
           simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
@@ -184,7 +184,7 @@ theorem find_rewrite_call (k pa : Nat) (ps : List (Int × Int)) (d : Value) (t :
             var_run, RubyM.pure_run]
           simp only [Env.lookup, List.lookup, beq_self_eq_true, show ("kv" == "m") = false by decide]
           simp only [lit_run (fits_of_le (by decide) (by decide) : Fits c.mode 1), bindO_ok, dispatch_array]
-          rw [arr_index_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
+          rw [arr_index_lit_run (st := ⟨_, s.out, s.heap, st.frames⟩) rfl hq, arrIndex_pair_one]
           simp only [bindO_ok, List.lookup, show ("m" == "m") = true from rfl]
           rw [binop_run _ _ _ (by intro _ _ h; cases h)]
           simp only [evalBinOp_gt, liftE, retToO, handleO, excO]

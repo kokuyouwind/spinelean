@@ -143,14 +143,14 @@ theorem win_push_kv {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out : L
     obtain ⟨p, hpt, hpg⟩ := hget t ht
     have hkp : (Ex.set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp -implicitDefEqProofs only [cbN, pushStN, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hone, dispatch_array]
-    rw [arr_index_run (by rfl) hpg, arrIndex_pair_one]
+    rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one]
     simp -implicitDefEqProofs only [bindO_ok, lit_run (fits_zero' c.mode)]
     rw [binop_run _ _ _ (by intro _ _ h; cases h), evalBinOp_lt]
     simp -implicitDefEqProofs only [liftE, bindO_ok]
     by_cases hg : vf (a + t) < 0
     · simp -implicitDefEqProofs only [hg, decide_true, Value.truthy, ↓reduceIte, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run hone,
         dispatch_array]
-      rw [arr_index_run (by rfl) hpg, arrIndex_pair_one]
+      rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_one]
       simp [breakM_run]
     · simp [hg, Value.truthy]
   have hge : ∀ t (ht : t < ps.length), t < u0 →
@@ -159,7 +159,7 @@ theorem win_push_kv {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out : L
     obtain ⟨p, hpt, hpg⟩ := hget t ht
     have hkp : (Ex.set "kv" (.ref "Array" p)).lookup "kv" = .ref "Array" p := Env.lookup_set_self _ _ _
     simp -implicitDefEqProofs only [geN, pushStN, hpt, RubyM.bind_run, var_run, hkp, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-    rw [arr_index_run (by rfl) hpg, arrIndex_pair_zero]
+    rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_zero]
   obtain ⟨vin, hin, hvA, hvK⟩ := elems_each_push_untilN (y := "kv") (by decide) (call := call) (c := c) (H := H)
     (out := out) (frames := F) (E := Ex) (rs := rs) (g := g') (a := a) (u0 := u0) (cb := cbN) (ge := geN)
     (w := .int (vf (a + u0))) hq hra hqr hu0

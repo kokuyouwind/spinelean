@@ -176,7 +176,7 @@ theorem win_lookup_push {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out
     have hhp : (Ex.set "kv" (.ref "Array" p)).lookup "h" = .ref "Hash" ha := by
       rw [Env.lookup_set_of_ne _ _ (by decide)]; exact hlh
     simp -implicitDefEqProofs only [cbN, pushStN, hpt, RubyM.bind_run, var_run, hkp, hhp, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-    rw [arr_index_run (by rfl) hpg, arrIndex_pair_zero]
+    rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_zero]
     simp -implicitDefEqProofs only [bindO_ok]
     rw [hlook t ht _ rfl]
     simp -implicitDefEqProofs only [bindO_ok]
@@ -185,7 +185,7 @@ theorem win_lookup_push {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out
     by_cases hg : vf (a + t) < 0
     · simp -implicitDefEqProofs only [hg, decide_true, Value.truthy, ↓reduceIte, RubyM.bind_run, var_run, hkp, bindO_ok,
         lit_run (fits_zero' c.mode), dispatch_array]
-      rw [arr_index_run (by rfl) hpg, arrIndex_pair_zero]
+      rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_zero]
       simp [breakM_run]
     · simp [hg, Value.truthy]
   have hge : ∀ t (ht : t < ps.length), t < u0 →
@@ -196,7 +196,7 @@ theorem win_lookup_push {call : Callee} {c : Ctx} {E0 : Env} {F : List Env} {out
     have hhp : (Ex.set "kv" (.ref "Array" p)).lookup "h" = .ref "Hash" ha := by
       rw [Env.lookup_set_of_ne _ _ (by decide)]; exact hlh
     simp -implicitDefEqProofs only [geN, pushStN, hpt, RubyM.bind_run, var_run, hkp, hhp, bindO_ok, lit_run (fits_zero' c.mode), dispatch_array]
-    rw [arr_index_run (by rfl) hpg, arrIndex_pair_zero]
+    rw [arr_index_lit_run (by rfl) hpg, arrIndex_pair_zero]
     simp -implicitDefEqProofs only [bindO_ok]
     exact hlook t ht _ rfl
   obtain ⟨vin, hin, hvA, hvK⟩ := elems_each_push_untilN (y := "kv") (by decide) (call := call) (c := c) (H := H)

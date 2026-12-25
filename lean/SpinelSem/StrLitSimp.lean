@@ -87,4 +87,31 @@ simproc [simp, rubym] reduceReHashArgs (reHashArgs _ _) := fun e => do
   let h ← mkDecideProof hty
   return .done { expr := toExpr false, proof? := some (mkApp thm h) }
 
+/-- 引数に書き換えできる String がなければ、`strArgRefs` は偽。 -/
+theorem strArgRefs_of_any (f : String) (vs : List Value) (h : vs.any Value.isStrRef = false) : strArgRefs f vs = false := by
+  simp only [strArgRefs, h, Bool.false_and]
+
+/-- 内部の名前（`%stop_iteration` など）と、String の組み込みでない名前では、`strArgRefs` は偽。 -/
+theorem strArgRefs_of_name (f : String) (vs : List Value)
+    (h : (f = "split" || f = "<=>" || f = "%fresh" || (isBuiltinMethod "String" f && !f.toList.contains '%')) = false) :
+    strArgRefs f vs = false := by
+  simp only [strArgRefs, h, Bool.and_false]
+
+/-- `strArgRefs "[]" [.int i]` のように、引数の並びの長さと、それぞれの値の種類が決まっているものと、名前だけで決まるものを
+`false` に書き換える（`dispatch_str` の前提 `strArgRefs f vs = false` を `simp only [dispatch_str, ...]` が示せるようにする。
+docs/decisions/2026-12-24-rational-operands.md）。証明の項は `rfl`。 -/
+simproc [simp, rubym] reduceStrArgRefs (strArgRefs _ _) := fun e => do
+  let_expr strArgRefs a vs := e | return .continue
+  if let .lit (.strVal x) := a.consumeMData then
+    unless x = "split" || x = "<=>" || x = "%fresh" || (isBuiltinMethod "String" x && !x.contains '%') do
+      let .forallE _ hty _ _ ← whnfR (← inferType (mkApp2 (mkConst ``strArgRefs_of_name) a vs)) | return .continue
+      return .done { expr := toExpr false, proof? := some (mkApp3 (mkConst ``strArgRefs_of_name) a vs (← mkDecideProof hty)) }
+  let some xs := vs.consumeMData.listLit? | return .continue
+  -- 値の種類が決まっている（構成子の形の）引数だけ
+  unless ← xs.2.allM (fun x => return (← whnfR x).getAppFn.isConst && !(← whnfR x).getAppFn.isConstOf ``Value.ref) do return .continue
+  let any ← mkAppM ``List.any #[vs, mkConst ``Value.isStrRef]
+  unless ← withDefault (isDefEq any (mkConst ``false)) do return .continue
+  let h ← mkEqRefl (mkConst ``false)
+  return .done { expr := toExpr false, proof? := some (mkApp3 (mkConst ``strArgRefs_of_any) a vs h) }
+
 end SpinelSem

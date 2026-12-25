@@ -655,17 +655,18 @@ theorem arr_shift_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h 
       | [] => (.ok .nil, st) := by
   cases xs <;> simp [arraySendO, h]
 
-/-- **`shift(n)`**（`n ≥ 0`）: 先頭の `n` 個の新しい配列をヒープの末尾に作り、残りの列をその番地に書く。 -/
-theorem arr_shift_n_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs) {n : Nat} :
+/-- **`shift(n)`**（n は 0 以上で `long` に収まる）: 先頭の `n` 個の新しい配列をヒープの末尾に作り、残りの列をその番地に書く。 -/
+theorem arr_shift_n_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs) {n : Nat}
+    (hl : n ≤ 9223372036854775807 := by omega) :
     arraySendO mode a "shift" [.int n] st =
       allocO "Array" (.arr (xs.take n)) (st.setHeap a (.arr (xs.drop n))) := by
   have : ¬ ((n : Int) < 0) := by omega
-  simp [arraySendO, h, this]
+  simp [arraySendO, h, this, cntLong, (inInt64_iff n).2 (by omega)]
 
-/-- **`shift(n)`**（`n < 0`）: ArgumentError。 -/
+/-- **`shift(n)`**（n は負で `long` に収まる）: ArgumentError。 -/
 theorem arr_shift_neg_run {mode : IntMode} {st : St} {a : Nat} {xs : List Value} (h : arrGet st.heap a = some xs) {n : Int}
-    (hn : n < 0) :
+    (hn : n < 0) (hl : -9223372036854775808 ≤ n := by omega) :
     arraySendO mode a "shift" [.int n] st = (.error (.exc "ArgumentError" "negative array size"), st) := by
-  simp [arraySendO, h, hn]
+  simp [arraySendO, h, hn, cntLong, (inInt64_iff n).2 (by omega)]
 
 end SpinelSem

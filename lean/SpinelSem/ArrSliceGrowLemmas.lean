@@ -97,12 +97,13 @@ theorem eachSliceO_growL {blk : List Value → St → Outcome Value} {recv : Val
       (N * k' < zs.length ∧ zs.length < N * k' + k' ∧
         ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (N * k')).take k')] } =
           (.ok v, s') ∧ P s')))
-    (hbound : N < bound) (h0 : I 0 st) :
+    (hbound : N < bound) (h0 : I 0 st) (hkl : (k : Int) ≤ 9223372036854775807 := by omega) :
     ∃ s', eachSliceO blk bound recv a k st = (.ok recv, s') ∧ P s' := by
   have hkz : ¬ ((k : Int) ≤ 0) := by omega
+  have hkl' : ¬ ((k : Int) > 9223372036854775807) := by omega
   have hunf : eachSliceO blk bound recv a k st = catchBrkO (blockLoop (sliceBlk blk recv a k')
       (sliceNext a k') 0 bound st) (fun _ st' => (.ok recv, st')) := by
-    simp only [eachSliceO, hkz, ite_false, Int.toNat_natCast, hcap]
+    simp only [eachSliceO, hkz, hkl', ite_false, Int.toNat_natCast, hcap]
   rw [hunf]
   exact sliceLoop_growL hk' N I P hstep hend bound 0 st (by omega) (by omega) h0
 
@@ -114,7 +115,7 @@ theorem eachSliceO_grow {blk : List Value → St → Outcome Value} {recv : Valu
       ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (i * k')).take k')] } =
         (.ok v, s') ∧ I (i + 1) s')
     (hend : ∀ s, I N s → ∃ zs, arrGet s.heap a = some zs ∧ zs.length ≤ N * k')
-    (hbound : N < bound) (h0 : I 0 st) :
+    (hbound : N < bound) (h0 : I 0 st) (hkl : (k : Int) ≤ 9223372036854775807 := by omega) :
     ∃ s', eachSliceO blk bound recv a k st = (.ok recv, s') ∧ I N s' :=
   eachSliceO_growL hk hcap hk' N I (I N) hstep (fun s hI => by
     obtain ⟨zs, ha, hlen⟩ := hend s hI
@@ -169,12 +170,13 @@ theorem eachSliceO_outOfFuel {blk : List Value → St → Outcome Value} {recv :
     (hstep : ∀ i, i < bound → ∀ s, I i s → ∃ zs, arrGet s.heap a = some zs ∧ i * k' + k' ≤ zs.length ∧
       ∃ v s', blk [.ref "Array" s.heap.length] { s with heap := s.heap ++ [.arr ((zs.drop (i * k')).take k')] } =
         (.ok v, s') ∧ I (i + 1) s')
-    (h0 : I 0 st) :
+    (h0 : I 0 st) (hkl : (k : Int) ≤ 9223372036854775807 := by omega) :
     ∃ s', eachSliceO blk bound recv a k st = (.error .outOfFuel, s') := by
   have hkz : ¬ ((k : Int) ≤ 0) := by omega
+  have hkl' : ¬ ((k : Int) > 9223372036854775807) := by omega
   have hunf : eachSliceO blk bound recv a k st = catchBrkO (blockLoop (sliceBlk blk recv a k')
       (sliceNext a k') 0 bound st) (fun _ st' => (.ok recv, st')) := by
-    simp only [eachSliceO, hkz, ite_false, Int.toNat_natCast, hcap]
+    simp only [eachSliceO, hkz, hkl', ite_false, Int.toNat_natCast, hcap]
   rw [hunf]
   exact sliceLoop_outOfFuel hk' bound I hstep bound 0 st (by omega) h0
 
