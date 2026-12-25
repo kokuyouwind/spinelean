@@ -299,4 +299,22 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   p((Holder.new.later rescue $!.message), (Holder.later rescue $!.message))
   LATE = 1
   p Holder.new.later, Holder.later
+  #---
+  class Base < Hash
+    def []=(*args)
+      puts "old1"
+    end
+    def []=(key, value)
+      super(key, "base:#{value}")
+    end
+  end
+  class W < Base
+    alias_method :writer, :[]=
+    def []=(key, value)
+      writer(key.to_s, value)
+    end
+  end
+  w = W.new
+  w[:a] = 1
+  p w
 RUBY
