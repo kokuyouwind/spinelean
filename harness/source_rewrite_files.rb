@@ -127,6 +127,8 @@ module SourceRewrite
       (@keyword_calls ||= []) << [:File, [true, :"#{PREFIX}#{made}"]] unless dir
       # `Dir.glob("*", 1, flags: 0)` は、キーワードの方を使う
       over = made == :glob && as.size == 2 && given[0] && simple_value?(as[1])
+      # 位置を入れ替えるなら、計算する値が、ほかの値の変数を書き換えうる
+      raise GiveUp if given.keys != given.keys.sort && given.values.any? { |v| !simple_value?(v) } && given.values.any?(Prism::LocalVariableReadNode)
       raise GiveUp if given.size != hash.elements.size || (given.keys.min < as.size - 1 && !over)
 
       as = [as[0]] if over
@@ -147,6 +149,14 @@ module SourceRewrite
       @edits[n] = -> { "Files__sr.#{helper}([#{as.map { |a| text(a) }.join(", ")}]#{", 0" if n.name == :join})" }
     end
 
+    # a を計算する間に、ローカル変数 v が書き換わりうるか
+    def changes?(a, v)
+      return false if simple_value?(a)
+
+      frames = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode]
+      @nodes.any? { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == v.name && (descendants(a).any? { |x| x.equal?(w) } || !enclosing(w, *frames).equal?(enclosing(v, *frames))) }
+    end
+
     # 計算する順を変えてもよい値
     def simple_value?(v) = [Prism::StringNode, Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::IntegerNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode, Prism::FloatNode].any? { v.is_a?(_1) } || (v.is_a?(Prism::CallNode) && v.name == :| && v.block.nil? && [v.receiver, *v.arguments&.arguments].all? { |x| x.is_a?(Prism::ConstantPathNode) || (x.is_a?(Prism::CallNode) && simple_value?(x)) })
 
@@ -163,7 +173,7 @@ module SourceRewrite
 
         @edits[n] = -> { "Files__sr.#{helper}(#{[n.receiver, *as].map { |a| text(a) }.join(", ")})#{" #{text(n.block)}" if n.block}" }
       elsif e.key.unescaped == "exception" && as.any? && as.none?(Prism::SplatNode)
-        raise GiveUp unless simple_value?(e.value)
+        raise GiveUp if !simple_value?(e.value) || (e.value.is_a?(Prism::LocalVariableReadNode) && as.any? { |a| changes?(a, e.value) })
 
         helper = n.name == :read_nonblock ? :quiet_read : :quiet_write
         raise GiveUp if as.size > (n.name == :read_nonblock ? 2 : 1)

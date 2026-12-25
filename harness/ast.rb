@@ -2417,7 +2417,7 @@ module SpinelAst
     return exc_class_name?(k.name.to_s) if k.is_a?(Prism::ConstantReadNode)
     return false unless k.is_a?(Prism::CallNode) && k.receiver.nil?
 
-    k.name == :"__sr_raised" || (%i[__sr_cv_none __sr_cv_none_in].include?(k.name) && raised_exception?(k.arguments.arguments[0]))
+    k.name == :"__sr_raised" || (%i[__sr_cv_none __sr_cv_none_in].include?(k.name) && raised_exception?(k.arguments&.arguments&.first))
   end
 
   # 例外クラスの名前か（組み込みの例外クラスか、それを継承してこのファイルで定義したクラス）
@@ -3133,7 +3133,7 @@ module SpinelAst
         end
       end
       return class_const_value(node) if class_value_name?(name)
-      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: MODULE_VALUES[name] }] } if MODULE_VALUES.key?(name)
+      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: MODULE_VALUES[name] }] } if MODULE_VALUES.key?(name) && !@top_const_names.include?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
       { t: "const", name: late_top_const(name, node) }
     # モジュールの定数 `M::K`

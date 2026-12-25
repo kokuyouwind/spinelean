@@ -72,16 +72,21 @@ class FileData__sr
   def changed
     @version += 1
   end
+  # IO::Buffer.map のメモリから書いた
+  def overwritten
+    __sr_meta_written
+    changed
+  end
 end
 # シンボリックリンク。指す先は、書いたままの文字列
 class LinkData__sr
   def __sr_library = nil
   def initialize(target)
-    @target = target
+    @target = "#{target}"
     @times = [[nil], [nil], [nil], [nil]]
     @ino = [nil]
   end
-  def __sr_target = @target
+  def __sr_target = "#{@target}"
   def __sr_set_times(a, m)
     @times = [m, a, [nil], @times[3]]
   end
@@ -749,8 +754,10 @@ class File < IO
   end
   def self.zero?(path) = File.exist?(path) && File.file?(path) && File.size(path).zero?
   def self.empty?(path) = File.zero?(path)
-  def self.stat(path) = Files__sr.stat(path, "rb_file_s_stat")
+  # stat・lstat・ftype は、開いている File を渡しても、名前で調べる
+  def self.stat(path) = Files__sr.stat(Files__sr.text(path), "rb_file_s_stat")
   def self.lstat(path)
+    path = Files__sr.text(path)
     return Files__sr.__sr_link_at(path).__sr_link_info if Files__sr.__sr_link_there?(path)
     Files__sr.stat(path, "rb_file_s_lstat")
   end
@@ -759,6 +766,7 @@ class File < IO
   def self.ctime(path) = Files__sr.stat(path, "rb_file_s_ctime").ctime
   def self.birthtime(path) = Files__sr.stat(path, "rb_file_s_birthtime").birthtime
   def self.ftype(path)
+    path = Files__sr.text(path)
     return "link" if Files__sr.__sr_link_there?(path)
     Files__sr.stat(path, "rb_file_s_ftype").ftype
   end
@@ -847,6 +855,7 @@ class Dir
   def __sr_library = nil
   def self.exist?(path) = Files__sr.at(path) == :dir
   def self.mkdir(path, perm = nil)
+    Files__sr.perm(perm) unless perm.nil?
     Files__sr.make_dir(path)
     $__sr_dir_meta[Files__sr.key(path)] = Files__sr.__sr_meta_dir(perm)
     0
@@ -871,7 +880,7 @@ class Dir
     $__sr_dirs += 1
     path = "/\u{F0000}tmp/d#{$__sr_dirs}"
     $__sr_files[path] = :dir
-    $__sr_new_dirs[path] = true
+    $__sr_new_dirs[path] = 1
     $__sr_dir_meta[path] = Files__sr.__sr_meta_temp
     return path unless block_given?
     begin
@@ -1158,8 +1167,15 @@ module Files__sr
   # 名前 k のはじめの j 文字がリンクのとき、その先に置き換えて、続きをたどる
   def self.__sr_link_jump(k, j, depth)
     t = $__sr_files[k[0, j]].__sr_target
-    t = "#{parent(k[0, j])}/#{t}" unless t.start_with?("/")
-    __sr_link_follow(plain_key("#{t}#{k[j, k.size]}"), depth + 1)
+    t = "#{t}#{k[j, k.size]}"
+    __sr_link_follow(t.start_with?("/") ? plain_key(t) : __sr_link_join(parent(k[0, j]), t), depth + 1)
+  end
+  # そろえた名前 k のディレクトリから見た名前 t
+  def self.__sr_link_join(k, t)
+    top = k == "/" ? "" : k
+    parts = t.split("/").reject { |y| y.empty? || y == "." }
+    return up(top, parts) if parts.include?("..")
+    parts.empty? ? k : "#{top}/#{parts.join("/")}"
   end
   # 最後の名前はたどらない
   def self.__sr_link_place(x)
@@ -1284,6 +1300,8 @@ module Files__sr
     m = m.sub("x", "") if fresh
     reads, writes, trunc, appends, create, bin, enc2 = mode(m)
     bin = binary?(enc || enc2) || (bin && enc.nil? && enc2.nil?)
+    perm = perm(perm) unless perm.nil?
+    raise(Errno::EEXIST, "#{__sr_failed("File exists", "rb_sysopen", x)}") if fresh && __sr_link_there?(x)
     d = state_of(k)
     # はじめて空にして書く名前。はじめから何があっても、書き込みは失敗しないと考える
     first = d == :unknown && trunc && create && !fresh
@@ -1301,7 +1319,7 @@ module Files__sr
       raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_sysopen", x)}") if !create || state_of(parent(k)).nil?
       d = FileData__sr.new
       $__sr_files[k] = d
-      d.__sr_meta_made(perm.nil? ? 438 : perm(perm))
+      d.__sr_meta_made(perm.nil? ? 438 : perm)
     elsif trunc
       __sr_out_of_model("emptying a file that has writes not yet flushed") if d.writer
       d.resize(0)
@@ -1346,7 +1364,7 @@ module Files__sr
     unslashed(x) unless d.nil? || d == :dir
     raise(Errno::EEXIST, "#{__sr_failed("File exists", "dir_s_mkdir", x)}") unless d.nil?
     $__sr_files[key(x)] = :dir
-    $__sr_new_dirs[key(x)] = true
+    $__sr_new_dirs[key(x)] = ($__sr_new_dirs[key(x)] || 0) + 1
   end
   def self.names(k) = $__sr_files.select { |f, d| d && parent(f) == k }.keys.map { |f| f[k.size + 1, f.size] }
   def self.children(x, enc, all)

@@ -62,7 +62,7 @@ class BufferFile__sr
       io = @data.io
       io.seek(@at + at)
       io.write(x)
-      @data.changed
+      @data.overwritten
     else
       n = at + x.bytesize
       @copy = s.byteslice(0, at) + x + s.byteslice(n, s.bytesize - n)
@@ -435,7 +435,7 @@ class Buffer
   end
   def each(type = :U8, offset = :__sr_unset, count = :__sr_unset)
     __sr_out_of_model("IO::Buffer#each without a block") unless block_given?
-    s = __sr_io_reading
+    __sr_io_reading
     t = Buffer.__sr_io_type(type)
     at, n = __sr_io_times(t, offset, count)
     m = @memory
@@ -443,14 +443,15 @@ class Buffer
     n.times do
       __sr_io_same(m)
       __sr_out_of_model("an IO::Buffer that is freed or resized in its own each") if @size != k
-      yield at, __sr_io_get(s, t, at)
+      # ブロックが書いたものも見える
+      yield at, __sr_io_get(__sr_io_reading, t, at)
       at += Buffer.__sr_io_width(t)
     end
     self
   end
   def each_byte(offset = :__sr_unset, count = :__sr_unset)
     __sr_out_of_model("IO::Buffer#each_byte without a block") unless block_given?
-    s = __sr_io_reading
+    __sr_io_reading
     at, n = __sr_io_times(:U8, offset, count)
     __sr_out_of_model("IO::Buffer#each_byte past the end") if at + n > @size
     m = @memory
@@ -458,7 +459,7 @@ class Buffer
     n.times do |i|
       __sr_io_same(m)
       __sr_out_of_model("an IO::Buffer that is freed or resized in its own each") if @size != k
-      yield s.getbyte(@at + at + i)
+      yield __sr_io_reading.getbyte(@at + at + i)
     end
     self
   end

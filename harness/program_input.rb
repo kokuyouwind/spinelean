@@ -2,6 +2,7 @@
 
 require "json"
 require "shellwords"
+require_relative "required_files"
 
 # プログラムを起動したときの外の入力（docs/decisions/2026-12-23-stdin-env.md）。Lean の `ProgramInput`（lean/SpinelSem/Input.lean）と同じ形。
 #   args  引数の列
@@ -24,7 +25,10 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock) do
   # ENV を使うプログラムは、書かなくても環境変数を空にして動かす（動かす側の環境変数で結果が変わらないように）
   def self.lines(src)
     text = File.read(src, encoding: "UTF-8")
-    none = new(env: text.match?(/\bENV\b/) ? {} : nil, zone: text.match?(/\bTime\b/) && !text.match?(/\bENV\b/) ? 0 : nil)
+    # 読み込むファイルの中で使うこともある
+    whole = RequiredFiles.read(src)
+    env = whole.match?(/\bENV\b/)
+    none = new(env: env ? {} : nil, zone: whole.match?(/\bTime\b/) && !env ? 0 : nil)
     given = text.lines.first(10).filter_map do |l|
       case l
       when /\A#\s*argv:(.*)/ then none.with(args: Shellwords.split($1))

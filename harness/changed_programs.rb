@@ -26,6 +26,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require "pathname"
 require_relative "pr_checks"
 require_relative "known_differences"
 ENV["LC_ALL"] = "C.UTF-8"
@@ -133,7 +134,8 @@ module ChangedPrograms
 
     args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
     # 環境変数を空にするのは、ENV を使うものだけ（空だとロケールも決まらず、CRuby の inspect の結果が変わる）
-    input = ProgramInput.new(args: args.split, stdin:, env: File.binread(path).match?(/\bENV\b/n) ? {} : nil)
+    files = defined?(RequiredFiles) ? RequiredFiles.files(path) : [path]
+    input = ProgramInput.new(args: args.split, stdin:, env: files.any? { File.binread(_1).match?(/\bENV\b/n) } ? {} : nil)
     sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
     return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
 
@@ -152,8 +154,8 @@ module ChangedPrograms
     stores = CACHES.select { File.directory?(File.dirname(_1)) }
     known = stores.reduce({}) { |found, store| found.merge(kept(File.join(store, key))) }
     require_relative "required_files"
-    # require_relative で読み込むファイルの中身も、読み方を決める
-    names = files.map { |f| Digest::SHA256.hexdigest([File.basename(f), *RequiredFiles.files(f).map { File.binread(_1) }].join("\0")) }
+    # require_relative で読み込むファイルの場所と中身も、読み方を決める
+    names = files.map { |f| Digest::SHA256.hexdigest([File.basename(f), *RequiredFiles.files(f).flat_map { [Pathname(_1).expand_path.relative_path_from(File.expand_path(File.dirname(f))).to_s, File.binread(_1)] }].join("\0")) }
     left = files.zip(names).reject { |_, name| known.key?(name) }
     unless left.empty?
       known.merge!(left.map(&:last).zip(digests(dir, left.map(&:first), jobs)).to_h)

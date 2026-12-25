@@ -33,6 +33,7 @@ module SourceRewrite
       return if news.empty? || code.match?(REFUSED) || @nodes.any? { |n| SPACES.include?(n.class) && OPENED.include?(n.name) || n.is_a?(Prism::DefNode) && n.receiver && n.name != :new && (READERS + LENDERS + %i[to_sym intern]).include?(n.name) }
 
       news.each do |n|
+        @site = n
         members = members_of(n)
         @edits[n.arguments] = -> { members.map { |m| m.is_a?(Symbol) ? m.inspect : inner(m) }.join(", ") }
       rescue Unknown
@@ -75,10 +76,12 @@ module SourceRewrite
       end
     end
 
-    # Hash の値。使わなければ、わからないままでよい
+    # Hash の値。使わなければ、わからないままでよい。Struct.new の引数に直接書いたものは、消えると計算もしなくなる
     def entry(n)
       value(n)
     rescue Unknown
+      raise if descendants(@site.arguments).any? { |x| x.equal?(n) }
+
       n
     end
 
@@ -143,7 +146,9 @@ module SourceRewrite
     # x を読んでも、値が書き換わらないか
     def untouched?(x, deep)
       up = @parent[x]
-      return true if up.is_a?(Prism::SplatNode) || (up.is_a?(Prism::AssocSplatNode) && !deep)
+      # `chg(*xs)` は、要素の文字列を渡す
+      return !deep || (c = @parent[@parent[up]]).is_a?(Prism::CallNode) && maker?(c) if up.is_a?(Prism::SplatNode)
+      return true if (up.is_a?(Prism::AssocSplatNode) && !deep)
       if up.is_a?(Prism::ArgumentsNode) && (up = @parent[up]).is_a?(Prism::CallNode)
         return up.receiver.nil? && (%i[puts print].include?(up.name) || (up.name == :p && kept?(up, deep)))
       end

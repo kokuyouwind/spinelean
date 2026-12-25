@@ -107,7 +107,13 @@ module SourceRewrite
       end
     end
 
-    def literal?(n) = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::ArrayNode, Prism::HashNode, Prism::SymbolNode, Prism::ParenthesesNode].any? { n.is_a?(_1) }
+    def literal?(n)
+      return n.body.is_a?(Prism::StatementsNode) && n.body.body.size == 1 && literal?(n.body.body[0]) if n.is_a?(Prism::ParenthesesNode)
+      # `("a" * 3).freeze`
+      return %i[+ * %].include?(n.name) && literal?(n.receiver) if n.is_a?(Prism::CallNode)
+
+      [Prism::StringNode, Prism::InterpolatedStringNode, Prism::ArrayNode, Prism::HashNode, Prism::SymbolNode].any? { n.is_a?(_1) }
+    end
 
     # `IO::Buffer.for(s) { … }` の間に、s を書き換えうる呼び出しがないか。ブロックと、そこから呼びうる def・ブロックを見る
     def shared(c)

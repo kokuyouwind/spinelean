@@ -6,6 +6,7 @@
 #
 # 時刻・番号・持ち主は、CRuby が答えた値を記録して（harness/random_record.rb）意味論に渡すので、そのまま出力する。
 
+require_relative "file_found"
 require_relative "random_compare"
 
 seed = 1
@@ -99,4 +100,4 @@ class FileStatProgram
 end
 
 rng = Random.new(seed)
-RandomCompare.compare("file-stat-check", seed, Array.new(count) { FileStatProgram.new(rng).source }, fresh: true, read_all: true)
+RandomCompare.compare("file-stat-check", seed, Array.new(count) { FileStatProgram.new(rng).source } + FILE_FOUND, fresh: true, read_all: true)

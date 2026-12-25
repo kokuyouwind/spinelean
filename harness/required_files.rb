@@ -22,7 +22,9 @@ module RequiredFiles
   # 1つのファイル。text は中身、frozen は frozen_string_literal の指定、magic は指定のコメントの行、stop は `__END__` の始まり
   Unit = Struct.new(:path, :text, :root, :frozen, :magic, :stop, keyword_init: true)
   # 1つの文だけの `require_relative "a" if c` に入れるもの
-  Wrapped = Struct.new(:head, :unit)
+  Wrapped = Struct.new(:word, :predicate, :unit)
+  # 入れるファイルの数の上限。枝ごとに入れ直すので、枝が続くと倍々に増える
+  LIMIT = 200
 
   # どのファイルにあっても、1つにつなげると結果が変わりうるもの
   SEEN = %i[caller caller_locations backtrace backtrace_locations set_backtrace source_location absolute_path uplevel TracePoint TOPLEVEL_BINDING
@@ -79,6 +81,7 @@ module RequiredFiles
     private
 
     def unit(path, text)
+      raise GiveUp if (@count = @count.to_i + 1) > LIMIT
       raise GiveUp unless text.valid_encoding? && !text.include?("\r")
 
       result = Prism.parse(text)
@@ -145,7 +148,7 @@ module RequiredFiles
       return unless s.location.start_offset == node.location.start_offset && whole_line?(unit, node) && (file = target(unit, s)) && loaded[file].nil?
 
       lib = unit(file, File.read(file, encoding: "UTF-8"))
-      edits(unit)[node] = Wrapped.new("#{node.is_a?(Prism::IfNode) ? "if" : "unless"} #{node.predicate.slice}", lib)
+      edits(unit)[node] = Wrapped.new(node.is_a?(Prism::IfNode) ? "if" : "unless", node.predicate, lib)
       visit(lib, lib.root.statements.body, loaded.merge(file => :yes))
     end
 
@@ -302,7 +305,7 @@ module RequiredFiles
     def guard(node, unit) = guards(unit).find { |g| g.receiver.equal?(node) || g.arguments.arguments[0].equal?(node) }
 
     # 入れて消える require の引数の中か
-    def loaded_path?(unit, node) = edits(unit).keys.any? { |r| inside?(node, r) }
+    def loaded_path?(unit, node) = edits(unit).any? { |r, lib| inside?(node, r) && !(lib.is_a?(Wrapped) && inside?(node, lib.predicate)) }
 
     def inside?(node, outer) = outer.location.start_offset <= node.location.start_offset && node.location.end_offset <= outer.location.end_offset
 
@@ -310,10 +313,11 @@ module RequiredFiles
 
     # [行の文面, [ファイル, 行]] の並び
     def render(unit)
-      changes = edits(unit).map { |n, lib| [n.location.start_offset, n.location.end_offset, lib || (unit.root.statements.body.include?(n) ? "" : "nil")] }
-      changes += line_numbers(unit)
-      changes += guards(unit).map { |n| [n.location.start_offset, n.location.end_offset, unit.equal?(@main).to_s] }
+      # `if` の条件は残るので、その中の書き換えもする
+      changes = line_numbers(unit) + guards(unit).map { |n| [n.location.start_offset, n.location.end_offset, unit.equal?(@main).to_s] }
       changes += literals(unit) unless unit.equal?(@main)
+      changes = changes.reject { |s, _, _| edits(unit).any? { |n, lib| lib.is_a?(Wrapped) && s >= n.location.start_offset && s < n.location.end_offset } } + wrapped(unit, changes)
+      changes += edits(unit).reject { |_, lib| lib.is_a?(Wrapped) }.map { |n, lib| [n.location.start_offset, n.location.end_offset, lib || (unit.root.statements.body.include?(n) ? "" : "nil")] }
       name = unit.equal?(@main) ? @name : unit.path
       limit = unit.stop unless unit.equal?(@main)
       out = []
@@ -340,9 +344,9 @@ module RequiredFiles
         text << line.byteslice(from...(s - at))
         case new
         when Unit then lib = new
-        when Wrapped
-          lib = new.unit
-          text << new.head
+        when Array
+          text << new[0]
+          lib = new[1]
           tail = [["end\n", place]]
         else text << new
         end
@@ -356,6 +360,18 @@ module RequiredFiles
       [[text, place], *render(lib), *tail]
     end
 
+    # `require_relative "a" if c` の代わりの [`if c`, 中身]。c の中も changes のとおりに直す
+    def wrapped(unit, changes)
+      edits(unit).filter_map do |n, lib|
+        next unless lib.is_a?(Wrapped)
+
+        at = lib.predicate.location.start_offset
+        head = lib.predicate.slice.b
+        changes.select { |s, _, _| s >= at && s < lib.predicate.location.end_offset }.sort_by { -_1[0] }.each { |s, e, new| head[(s - at)...(e - at)] = new.b }
+        [n.location.start_offset, n.location.end_offset, ["#{lib.word} #{head.force_encoding(unit.text.encoding)}", lib.unit]]
+      end
+    end
+
     def line_numbers(unit) = nodes(unit.root).grep(Prism::SourceLineNode).map { |n| [n.location.start_offset, n.location.end_offset, n.location.start_line.to_s] }
 
     # frozen_string_literal の指定が main と違うファイルの、文字列のリテラル
@@ -367,9 +383,9 @@ module RequiredFiles
       all.each { |n| n.compact_child_nodes.each { |c| parent[c] = n } }
       all.grep(Prism::StringNode).filter_map do |n|
         up = parent[n]
-        next if (parent[up].is_a?(Prism::CallNode) && %i[require require_relative].include?(parent[up].name)) || edits(unit).keys.any? { |e| inside?(n, e) } || (up.is_a?(Prism::AssocNode) && up.key.equal?(n)) || up.is_a?(Prism::InterpolatedStringNode) && quoted?(up)
+        next if (parent[up].is_a?(Prism::CallNode) && %i[require require_relative].include?(parent[up].name)) || loaded_path?(unit, n) || (up.is_a?(Prism::AssocNode) && up.key.equal?(n)) || up.is_a?(Prism::InterpolatedStringNode) && quoted?(up)
         raise GiveUp unless quoted?(n) && [Prism::StatementsNode, Prism::ArgumentsNode, Prism::ArrayNode, Prism::AssocNode, Prism::ReturnNode, Prism::CallNode, Prism::OptionalParameterNode, Prism::OptionalKeywordParameterNode,
-                                           Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode, Prism::ConstantWriteNode, Prism::GlobalVariableWriteNode, Prism::ParenthesesNode, Prism::IfNode, Prism::WhenNode].include?(up.class)
+                                           Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode, Prism::ConstantWriteNode, Prism::GlobalVariableWriteNode, Prism::ParenthesesNode, Prism::IfNode, Prism::UnlessNode, Prism::WhenNode].include?(up.class)
 
         [n.location.start_offset, n.location.end_offset, unit.frozen ? "#{n.slice}.freeze" : "(+#{n.slice})"]
       end

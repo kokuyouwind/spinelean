@@ -30,6 +30,8 @@ module SourceRewrite
 
       names = @nodes.select { |n| value?(n) }.map(&:name).uniq
       own, built_in = names.partition { |n| !BUILT_IN.include?(n) }
+      # モジュールの継承は TypeError になる
+      raise GiveUp if @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && names.include?(c.superclass.name) }
       own.each { |n| raise GiveUp if @nodes.any? { |x| mixes?(x, n) } || !convertible?(n) }
       @names = own
       @ordered = []
@@ -166,6 +168,8 @@ module SourceRewrite
 
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == "message" || n.is_a?(Prism::DefNode) && n.name == :message }
       asked = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :message && n.receiver && !n.safe_navigation? && n.arguments.nil? }
+      # 自分で書いた文面は直さない。ほかの書き換えが足した関数の文面は、CRuby の文面と同じように直す
+      raise GiveUp if own.any? && @nodes.any? { |n| n.is_a?(Prism::StringNode) && !enclosing(n, Prism::DefNode)&.name.to_s.include?(PREFIX) && n.unescaped.b.match?(/for class|\bclass\s*\z|\bclass (?:#{own.join("|")})\b/n) }
       # 例外そのものを表示する所
       raise GiveUp if @nodes.any? { |n| shown_error?(n) }
       return if asked.empty?

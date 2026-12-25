@@ -6,6 +6,8 @@ class Dir
     @path = Files__sr.text(path)
     @binary = Files__sr.binary?(enc)
     @key = Files__sr.dir_key(path, "dir_initialize")
+    # 何度目に作ったものか
+    @made = $__sr_new_dirs[@key]
     @names = nil
     @at = 0
     @closed = false
@@ -13,6 +15,7 @@ class Dir
   # 開いたときの並び。読んでいる間に中身が変わると、何が見えるかは決まっていない。頭から読み直すとき、中身が同じなら並びも同じ
   def __sr_names
     raise(IOError, "closed directory") if @closed
+    __sr_out_of_model("a directory that was removed while it is open") unless $__sr_files[@key] == :dir && $__sr_new_dirs[@key] == @made
     now = Files__sr.names(@key).each { |x| Files__sr.shown(x) }.sort
     same = !@names.nil? && @names.reject { |x| x == "." || x == ".." }.sort == now
     unless same

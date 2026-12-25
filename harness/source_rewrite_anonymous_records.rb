@@ -31,7 +31,6 @@ module SourceRewrite
       saved = @edits.dup
       # 値の表示にも、クラスの名前が出る
       @flows = true
-      @made = []
       names
       lift(others)
       others.each do |n|
@@ -110,10 +109,18 @@ module SourceRewrite
       n
     end
 
-    def class_text(n, name)
-      @made << [name, n.receiver.name == :Struct ? "struct" : "data"]
-      "#{name} = #{inner(n)}"
+    # 表示を直す式は、どの文面よりも先に、名前を全部知っている必要がある
+    def lift(news)
+      super
+      @made = news.map { |n| [@edits[n].call, n.receiver.name == :Struct ? "struct" : "data"] }
     end
+
+    def class_text(n, name) = "#{name} = #{inner(n)}"
+
+    # `box.name` は、メンバーの name なら Struct の値のこともある
+    def plain?(n) = super && !(n.is_a?(Prism::CallNode) && n.receiver && members.include?(n.name))
+
+    def members = @members ||= @nodes.select { |x| maker?(x) }.flat_map { |x| x.arguments&.arguments || [] }.grep(Prism::SymbolNode).map { |x| x.unescaped.to_sym }
 
     # 1度だけ代入する変数 `k = Struct.new(…)` の `k.new`・`k[…]` は、クラスを直接呼ぶ（キーワード引数の書き換えが、クラスを知るため）
     def direct(n)
@@ -127,6 +134,6 @@ module SourceRewrite
     end
 
     # 値の表示は、名前のところだけを消す。残るのはクラスそのものの表示
-    def back = "#{@made.map { |name, kind| ".gsub(\"#<#{kind} #{name} \", \"#<#{kind} \")" }.join}#{super}"
+    def back = "#{@made.map { |name, kind| ".gsub(\"#<#{kind} #{name} \", \"#<#{kind} \").gsub(\"#<#{kind} #{name}>\", \"#<#{kind} >\")" }.join}#{super}"
   end
 end

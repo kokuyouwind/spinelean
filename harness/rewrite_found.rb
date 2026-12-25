@@ -641,4 +641,101 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   ys = xs
   ys[0], b = W.new, 2
   p xs.flatten
+  #---
+  Comparable__sr_v = 1
+  puts Comparable__sr_v
+  #---
+  def item
+    Struct.new(:a).new(1)
+  end
+  box = Struct.new(:name).new(item)
+  p item == box.name
+  #---
+  def show(x)
+    p x
+  end
+  k = Struct.new(:a)
+  show(k.new(1))
+  #---
+  k = Data.define
+  p k.new
+  j = Struct.new(:a)
+  p j.new(1)
+  #---
+  $k = Struct.new(:a)
+  class Factory
+    def self.new = $k
+  end
+  K = Factory.new
+  p $k.name
+  #---
+  k = Struct.new(:a)
+  xs = [1, [2]]
+  print xs
+  print "\n"
+  p k.new(1).a
+  #---
+  class Sink
+    def write(v)
+      p v
+    end
+  end
+  k = Struct.new(:a)
+  x = 1
+  Sink.new.write(x)
+  p k.new(2).a
+  #---
+  s = +"abc"
+  begin
+    IO::Buffer.for(s) { |b| (s).setbyte(0, 90); p b.get_string }
+  rescue RuntimeError => e
+    p e.class
+  end
+  #---
+  module M
+  end
+  v = M
+  begin
+    eval("1")
+  rescue
+  end
+  p v
+  class C < M
+  end
+  puts "ok"
+  #---
+  module M
+  end
+  v = M
+  class C < M
+  end
+  puts "ok"
+  #---
+  module M
+  end
+  v = M
+  begin
+    raise "for class M"
+  rescue => e
+    puts e.message
+  end
+  p v
+  #---
+  S = Struct.new(*{ a: puts(:side) }.keys)
+  p S.new(1).a
+  #---
+  ks = %w[a]
+  def chg(s)
+    s.replace("b")
+  end
+  chg(*ks)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  k = Data.define
+  p k.new
+  puts "#{k.new}"
+  #---
+  S = Struct.new(*{ a: 1 }.keys)
+  p S.new(1)
 RUBY

@@ -302,7 +302,7 @@ module SourceRewrite
       return true if constant?(v) || class_new?(v) || v.is_a?(Prism::LambdaNode) || v.is_a?(Prism::RangeNode)
       return true if v.is_a?(Prism::ArrayNode) || v.is_a?(Prism::HashNode) || v.is_a?(Prism::InterpolatedStringNode)
 
-      v.is_a?(Prism::CallNode) && (v.name == :new || (v.receiver && constant?(v.receiver) && v.name != :[]) || (v.name == :freeze && v.receiver && nameless?(v.receiver)))
+      v.is_a?(Prism::CallNode) && ((v.name == :new && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :new }) || (v.receiver && constant?(v.receiver) && v.name != :[]) || (v.name == :freeze && v.receiver && nameless?(v.receiver)))
     end
 
     # `k.name` は、名前のないクラスなら nil
@@ -316,7 +316,7 @@ module SourceRewrite
 
     # クラスの値が、式展開や puts に届きうるときは、文字列にしてから名前を直す
     def hidden_names!
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (%i[puts print].include?(n.name) || (n.name == :to_s && !returns_text?(n))) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (%i[puts print write syswrite].include?(n.name) || (n.name == :to_s && !returns_text?(n))) }
 
       # `map(&:to_s)`・`method(:p)` など、名前で呼ぶもの
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && %w[to_s inspect name message puts print p pp join].include?(n.unescaped) && !(@parent[n].is_a?(Prism::ArgumentsNode) && names_method?(@parent[@parent[n]])) }
@@ -333,7 +333,8 @@ module SourceRewrite
 
         v = temp
         one = ->(x) { "(#{x}.is_a?(String) ? #{x} : #{x}.to_s#{back})" }
-        if holder(n).is_a?(Prism::ArgumentsNode)
+        # 配列の要素を1行ずつ書くのは puts だけ
+        if (h = holder(n)).is_a?(Prism::ArgumentsNode) && @parent[h].name == :puts
           e = temp
           @edits[n] = -> { "((#{v} = (#{inner(n)})).is_a?(Array) ? #{v}.flatten.map { |#{e}| #{one.(e)} } : #{one.(v)})" }
         else
