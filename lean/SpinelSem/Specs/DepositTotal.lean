@@ -49,7 +49,7 @@ theorem deposit_call (ms : Methods) (hf : ms.find? "deposit" = some DepositTotal
     (st2 := { st with env := [("n", .int n)], heap := st.heap.set a (.arr [.int (t + n)]) }) (v := .int (t + n)) ?_
   · rw [hb]; cases st; rfl
   rw [DepositTotal.Code.«deposit_eq»]
-  have hidx : arrIndex [.int t] 0 = .int t := by simp [arrIndex, normIndex]
+  have hidx : arrIndexE [.int t] 0 = .ok (.int t) := arrIndexE_of_eq (by simp [arrIndex, normIndex])
   have hK' : constGet ({ st with env := [("n", .int n)] } : St).heap "$__sr_iv_total" = some (.ref "Array" a) := hK
   have hn : var "n" c ({ st with env := [("n", .int n)] } : St) = (.ok (.int n), { st with env := [("n", .int n)] }) := by
     simp [rubym, Env.lookup, List.lookup]
