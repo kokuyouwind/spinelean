@@ -10,6 +10,7 @@ require "shellwords"
 require "tmpdir"
 require_relative "ast"
 require_relative "program_input"
+require_relative "warm"
 
 ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
@@ -39,23 +40,36 @@ def normalize_addresses(out)
   out.b.gsub(OBJ_ADDR, '\k<head>0x0000000000000000').force_encoding(out.encoding)
 end
 
+# 時間の上限は CPU 時間で数える（ほかの検査と同時に流しても、混み具合で結果が変わらないように）。眠ったままのプログラムのために、
+# 経過時間もこの倍率で止める
+WALL_FACTOR = 4
+
+# 経過時間の上限（timeout の 124・137）か、CPU 時間の上限（SIGXCPU か SIGKILL。timeout は 128 を足した 152・137 で終わる）で止まったか
+def timed_out?(status) = [124, 137, 152].include?(status.exitstatus)
+
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
 # mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（終わりのない列を配列にしようとする Spinel のプログラムが
 # 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
 # env は足す環境変数。clean_env なら、ほかの環境変数を渡さない
 def run(cmd, stdin_data: "", timeout: nil, mem: nil, env: {}, clean_env: false)
-  cmd = ["timeout", "-k", "2", timeout.to_s, *cmd] if timeout
+  cmd = ["timeout", "-k", "2", (timeout * WALL_FACTOR).to_s, *cmd] if timeout
   opts = mem ? { rlimit_as: mem } : {}
+  opts[:rlimit_cpu] = timeout.ceil if timeout
   opts[:unsetenv_others] = true if clean_env
   out, err, st = Open3.capture3(env, *cmd, stdin_data: stdin_data, **opts)
   out = normalize_addresses(out)
-  return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout") if timeout && [124, 137].include?(st.exitstatus)
+  return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout") if timeout && timed_out?(st)
 
   Result.new(stdout: out, status: st.exitstatus, exc: exception_class(err))
 end
 
 # input は起動したときの外の入力（harness/program_input.rb）
-def run_cruby(src, input: ProgramInput.new, timeout: nil) = run_input([CRUBY, src], input, timeout:)
+def run_cruby(src, input: ProgramInput.new, timeout: nil)
+  if input == ProgramInput.new && (out, err, status = Warm.cruby(src, timeout))
+    return Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err))
+  end
+  run_input([CRUBY, src], input, timeout:)
+end
 
 def run_input(cmd, input, **opts)
   run([*cmd, *input.args], stdin_data: input.stdin, env: input.full_env, clean_env: !input.env.nil?, **opts)
@@ -153,6 +167,8 @@ def shown_exception(exc) = exc == "SystemExit" ? nil : exc&.gsub("__sr_", "::")
 
 def run_lean(json, mode, timeout: nil)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
-  run([LEAN_RUN, mode], stdin_data: json, timeout:).tap { |r| r.exc = shown_exception(r.exc) }
+  out, err, status = Warm.lean(json, mode, timeout)
+  r = status ? Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err)) : run([LEAN_RUN, mode], stdin_data: json, timeout:)
+  r.tap { r.exc = shown_exception(r.exc) }
 end
 

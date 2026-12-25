@@ -7,4 +7,6 @@ import SpinelDecode
 その初期化が走るので、実行だけを分けた。中身は同じ（SpinelDecode.lean の `runMain`）。証明の外で、テストのための道具。
 -/
 
-def main (args : List String) : IO UInt32 := SpinelRun.runMain args
+def main : List String → IO UInt32
+  | ["serve"] => SpinelRun.serve
+  | args => SpinelRun.runMain args
