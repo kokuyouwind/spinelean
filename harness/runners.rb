@@ -14,7 +14,13 @@ require_relative "time_limit"
 require_relative "warm"
 
 ROOT = File.expand_path("..", __dir__)
-CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
+# 名前だけ（`CRUBY=ruby`）なら、いまの PATH で探して場所にしておく。環境変数を空にして動かすとき（run_cruby の clean_env）は PATH も
+# 消えるので、名前のままだとシステムの別の版の ruby が動く
+CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }.then do |name|
+  next name if name.include?("/")
+
+  ENV.fetch("PATH", "").split(":").map { File.join(_1, name) }.find { File.file?(_1) && File.executable?(_1) } or abort "CRUBY=#{name} が PATH にない"
+end
 SPINEL = ENV.fetch("SPINEL") { abort "SPINEL が未設定" }
 # 外のリポジトリでは bin/spinelean が SPINELEAN_SEM に Lake の依存の spinel-sem を入れる（docs/decisions/2026-12-16-gem.md）
 LEAN_SEM = ENV.fetch("SPINELEAN_SEM") { File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem") }
