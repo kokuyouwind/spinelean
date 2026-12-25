@@ -39,6 +39,7 @@ Gem::Specification.new do |spec|
     README.ja.md
     lean/lean-toolchain
     lean/SpinelSem/Eval.lean
+    harness/empty_env.rb
   ] + ruby_files.sort + Dir.glob("harness/library_sources/*.rb", base: __dir__).sort
   spec.bindir = "bin"
   spec.executables = ["spinelean"]

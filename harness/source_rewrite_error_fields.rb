@@ -109,7 +109,11 @@ module SourceRewrite
         # 例外を受け取った rescue の中なら、そこで控えたものを使う。外なら、同じ class と message の例外を探す
         at = own_rescue(n)
         @searched ||= at.nil?
-        @edits[n] = -> { "#{PREFIX}error_#{n.name}(#{text(r)}, #{at ? @notes[at] : "#{PREFIX}error_find(#{text(r)})"})" }
+        v = temp unless at || read_only?(r)
+        @edits[n] = lambda do
+          e = v || text(r)
+          "(#{"#{v} = (#{text(r)}); " if v}#{PREFIX}error_#{n.name}(#{e}, #{at ? @notes[at] : "#{PREFIX}error_find(#{e})"}))"
+        end
       end
       # 内側から順に。外側の呼び出しは、内側の書き換えた文面を一時変数に入れる
       @nodes.reverse_each { |n| record(n) }

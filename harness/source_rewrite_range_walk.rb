@@ -229,6 +229,8 @@ module SourceRewrite
       as = arguments(n)
       raise GiveUp if n.safe_navigation? || heredocs_in?(n) || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || n.attribute_write?
       return if as.empty? && n.block.nil? && %i[first last].include?(n.name)
+      # 自作の sum には、省いた初めの値が渡ってしまう
+      raise GiveUp if n.name == :sum && method_names.include?(:sum)
       # 引数の数の例外は、each を呼ぶ前に起きる
       if n.name == :sum && as.size > 1
         raise GiveUp if n.receiver.nil? || n.block.is_a?(Prism::BlockArgumentNode)

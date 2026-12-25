@@ -365,7 +365,7 @@ module SpinelAst
         text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
                  structs: -> { classed ||= SourceRewrite.structs(source) },
-                 core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass]) } }[how].call
+                 core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
         next if how != :none && text == source || %i[plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
         next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
@@ -541,6 +541,8 @@ module SpinelAst
     return true if node.is_a?(Prism::ClassNode) && node.constant_path.slice == "FiberError" && node.superclass&.slice == "StandardError" && node.body.nil?
     # `exit` の書き換え（source_rewrite_exit.rb）が置く `class SystemExit < Exception; end`。CRuby では何もしない文
     return true if @rewritten && node.is_a?(Prism::ClassNode) && node.constant_path.slice == "SystemExit" && node.superclass&.slice == "Exception" && node.body.nil?
+    # システムコールの例外の書き換え（source_rewrite_errno.rb）が置く `class SystemCallError < StandardError; end`。CRuby では何もしない文
+    return true if @rewritten && node.is_a?(Prism::ClassNode) && node.constant_path.slice == "SystemCallError" && node.superclass&.slice == "StandardError" && node.body.nil?
     # 意味論が持たない例外クラス（source_rewrite_small_calls.rb の CoreErrorPass）
     return true if @rewritten && node.is_a?(Prism::ClassNode) && node.body.nil? && node.superclass && SourceRewrite::CoreErrorPass::CLASSES[node.constant_path.slice.to_sym].to_s == node.superclass.slice
 
@@ -711,6 +713,10 @@ module SpinelAst
     # docs/decisions/2026-12-18-catch-throw-method.md: `method(:f)` の引数を調べる def（レシーバなしのもの全部）と、
     # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
     @all_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
+    # トップレベルに書いた proc の return は、lambda が動いている間に呼ぶと、プログラムを終えずに LocalJumpError になる
+    if (ret = top_return(root)) && find_nodes(root) { lambda_node?(_1) }.any?
+      raise Unsupported, "return in a top-level proc of a file with lambdas (#{loc(ret)})"
+    end
     @uses_catch = false
     exec_init(root)
     # ファイルの中のクラスの名前と、代入している定数の名前（どちらでもない定数の参照は読まない）
@@ -837,14 +843,28 @@ module SpinelAst
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(gvar_init(root, late_consts_init(out)), @class_methods | @top_methods, identity: @by_identity)
+    FreshStrings.mark(gvar_init(root, late_consts_init(out)), @class_methods | @top_methods, sets: @by_identity, frozen: @frozen_literals)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
 
+  # `# frozen_string_literal: true` が効いているファイルか。Prism は、Hash のキー・when のリテラル・式展開の中の文字には、
+  # 書いていなくても凍結の印を付けるので、そこは見ない
+  def frozen_literals?(node)
+    case node
+    when Prism::StringNode then node.frozen?
+    when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::InterpolatedXStringNode, Prism::InterpolatedRegularExpressionNode then false
+    when Prism::AssocNode then frozen_literals?(node.value)
+    when Prism::WhenNode then !node.statements.nil? && frozen_literals?(node.statements)
+    else node.compact_child_nodes.any? { frozen_literals?(_1) }
+    end
+  end
+
   def freeze_init(root)
+    # `frozen_string_literal: true` と書いたファイルのリテラル。StringIO は凍結した String を渡すと読むだけになるので、足さない
+    @frozen_literals = root.slice.match?(/frozen\?|FrozenError|equal\?/) && !@required.include?("stringio") && frozen_literals?(root)
     # 凍結した String は CRuby が共有しうるので、`equal?` を `%same_frozen` に読む
-    @writes_freeze = root.slice.include?("freeze")
+    @writes_freeze = root.slice.include?("freeze") || @frozen_literals
     calls = find_nodes(root) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     @freeze_literals = calls.any? { _1.name == :frozen? } ||
@@ -1667,6 +1687,7 @@ module SpinelAst
     return nil unless @ctx || @in_nonmain_top
     if @class_methods.include?(name) then "a class or a module in this file"
     elsif @module_defs.keys.any? { |m| module_function_names(m).include?(name) } then "a module in this file"
+    elsif @exec_used && @in_nonmain_top && @top_methods.include?(name) && SourceRewrite::BUILTIN[name.to_sym] then "a builtin object that instance_exec makes self"
     else @self_classes.find { |k| CoreMethods::SELF_CLASSES.fetch(k).include?(name) }
     end
   end
@@ -1925,6 +1946,17 @@ module SpinelAst
   end
 
   # ノード以下で条件に合うものを集める
+  def lambda_node?(n) = n.is_a?(Prism::LambdaNode) || n.is_a?(Prism::CallNode) && n.name == :lambda && n.receiver.nil?
+
+  # メソッドにも lambda にも入っていない、ブロックの中の return。なければ nil
+  def top_return(n, block = false)
+    return if n.is_a?(Prism::DefNode) || lambda_node?(n) || n.is_a?(Prism::CallNode) && n.name == :define_method
+    return n if block && n.is_a?(Prism::ReturnNode)
+
+    n.compact_child_nodes.each { |c| (r = top_return(c, block || n.is_a?(Prism::BlockNode))) and return r }
+    nil
+  end
+
   def find_nodes(node, acc = [], &pred)
     return acc if node.nil?
     acc << node if pred.call(node)
@@ -2906,6 +2938,23 @@ module SpinelAst
     { t: "raise_v", value: expr(first) }
   end
 
+  # `C.is_a?(x)`・`C.nil?` などが、このファイルが C に定義したクラスの関数の呼び出しか。受け手がどのクラスの値か文面から決まらなければ読まない
+  def own_class_function?(node)
+    name = node.name.to_s
+    return false unless @class_fn_names.include?(name)
+
+    r = node.receiver
+    return class_function_names(r.name.to_s).include?(name) if r.is_a?(Prism::ConstantReadNode) && @class_names.include?(r.name.to_s)
+    raise Unsupported, "#{name} in a program that defines self.#{name} (#{loc(node)})" unless constant_literal?(r)
+
+    false
+  end
+
+  # クラスの値にはならないリテラルか
+  def constant_literal?(node)
+    [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::ArrayNode, Prism::HashNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].any? { _1 === node }
+  end
+
   # `x.is_a?(C)`・`x.kind_of?(C)`。C は組み込みのクラス・モジュール・例外クラスか、このファイルで定義したクラス
   def is_a_node(node)
     raw = node.arguments&.arguments || []
@@ -3534,6 +3583,7 @@ module SpinelAst
     case part
     when Prism::StringNode then { t: "str", v: string_value(part) }
     when Prism::InterpolatedStringNode then expr(part) # 隣り合うリテラルの連結 "a" "#{b}"
+    when Prism::EmbeddedVariableNode then guard { expr(part.variable) } # "#@x"・"#$x"
     when Prism::EmbeddedStatementsNode
       if part.statements.nil? then { t: "nil" }
       elsif module_self_shown?(part.statements.body) then { t: "str", v: module_self_name }
@@ -3550,6 +3600,8 @@ module SpinelAst
                   EXC_CLASSES.reject { |c| c.include?("::") }).freeze
   # クラスの値に呼べるメソッド（クラスの関数 `def self.name` などで定義し直したプログラムではクラスの値を読まない）
   CLASS_VALUE_SENDS = %w[name to_s inspect === == != equal? class].freeze
+  # 定義し直すと、クラスの値を読まない名前。キーにしたときも呼ばれるものを含む
+  CLASS_VALUE_OWN = [*CLASS_VALUE_SENDS, "eql?", "hash"].freeze
 
   # 定数 name がクラスを指すか（このファイルのクラスか、このファイルで同じ名前を定義していない組み込みのクラス）
   def class_value_name?(name)
@@ -3572,7 +3624,7 @@ module SpinelAst
   end
 
   def class_value_check(node)
-    own = (@class_nodes.keys.flat_map { |c| class_function_names(c) } & CLASS_VALUE_SENDS).first
+    own = (@class_nodes.keys.flat_map { |c| class_function_names(c) } & CLASS_VALUE_OWN).first
     raise Unsupported, "a class value in a program that defines self.#{own} (#{loc(node)})" if own
   end
 
@@ -4368,7 +4420,7 @@ module SpinelAst
     if node.receiver.nil? && node.name == :raise && !(@ctx && @ctx[:members].include?("raise"))
       return raise_node(node)
     end
-    if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s)
+    if node.receiver && %i[is_a? kind_of?].include?(node.name) && !@class_methods.include?(node.name.to_s) && !own_class_function?(node)
       return is_a_node(node)
     end
     if node.receiver && %i[encoding external_encoding].include?(node.name) && !node.arguments && (r = encoding_call(node))
@@ -4385,7 +4437,7 @@ module SpinelAst
     end
     # docs/decisions/2026-12-14-kernel-conversions.md: `x.nil?` は `x.is_a?(NilClass)`。`nil?` を定義したクラスがなければ、
     # nil? が真になるのは nil だけで、NilClass を祖先に持つのも nil だけ（is_a? は定義し直させない）
-    if node.receiver && node.name == :nil? && !node.arguments && !node.block && !@class_methods.include?("nil?")
+    if node.receiver && node.name == :nil? && !node.arguments && !node.block && !@class_methods.include?("nil?") && !own_class_function?(node)
       return { t: "is_a", recv: expr(node.receiver), class: "NilClass" }
     end
     # docs/decisions/2026-12-22-class-values.md: `x.class`・`x.instance_of?(C)`（`x.class == C`）・`x.equal?(y)`。`class`・`equal?`

@@ -426,7 +426,7 @@ module SpinelAst
 
       return conv.("%class_cmp", { t: "str", v: name }, expr(r), *call_args(node))
     end
-    if name == "include?" && args.size == 1 && class_like?(r) && module_const?(args[0])
+    if name == "include?" && args.size == 1 && class_like?(r) && module_const?(args[0]) && !own_class_function?(node)
       return conv.("%class_include", expr(r), { t: "str", v: args[0].name.to_s })
     end
     return conv.("%class_super", expr(r)) if name == "superclass" && args.empty? && !@class_methods.include?(name) && !@class_fn_names.include?(name)

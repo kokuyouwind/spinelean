@@ -42,7 +42,7 @@ module SourceRewrite
       @first = {}.compare_by_identity
       @nodes.each { |c| @edits[c] = -> { "(#{inner(c.block.body)}#{"\n" * (c.slice.b.count("\n") - c.block.body.slice.b.count("\n"))})" } if outside?(c) }
       @moved = {}.compare_by_identity
-      @dynamic.reject { _1.is_a?(Prism::DefNode) }.group_by { |c| path(c) }.each { |p, cs| classes(p, cs) }
+      @dynamic.reject { _1.is_a?(Prism::DefNode) }.group_by { |c| path(c) }.sort_by { |p, _| p.size }.each { |p, cs| classes(p, cs) unless cs.all? { inside_moved?(_1) } }
       @groups = @nodes.grep(Prism::DefNode).reject { inside_moved?(_1) }.group_by { |d| key(d) }
       @groups.each { |k, ds| methods(k, ds) if ds.any? { @dynamic.include?(_1) } }
       place
@@ -137,7 +137,7 @@ module SourceRewrite
       raise GiveUp if all.map(&:class).uniq.size > 1
 
       if still?(all[0])
-        raise GiveUp if cs.any? { |c| c.is_a?(Prism::ClassNode) && c.superclass }
+        raise GiveUp if cs.any? { |c| c.is_a?(Prism::ClassNode) && c.superclass && !(c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.slice == all[0].superclass&.slice) }
         cs.each { |c| reopen(c) }
       else
         fresh(path, cs, all)
@@ -228,6 +228,7 @@ module SourceRewrite
       when Prism::DefNode then s.receiver.nil? || s.receiver.is_a?(Prism::SelfNode)
       when Prism::CallNode
         s.receiver.nil? && s.block.nil? && %i[attr_reader attr_writer attr_accessor private public protected].include?(s.name) && arguments(s).all? { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::DefNode) }
+      when *SPACES then body(s).all? { |x| declares?(x) } && (s.is_a?(Prism::ModuleNode) || s.superclass.nil?) && reads(own_name(s), [s]).empty?
       else constant?(s)
       end
     end
@@ -312,19 +313,6 @@ module SourceRewrite
       return "#{set}#{blank(n)}" unless value_used?(n)
 
       "(#{set}; #{v}#{blank(n)})"
-    end
-
-    # n の値が使われうるか
-    def value_used?(n)
-      up = @parent[n]
-      case up
-      when nil, Prism::ProgramNode then false
-      when Prism::StatementsNode then !up.body.last.equal?(n) || @parent[up].is_a?(Prism::EnsureNode) ? false : value_used?(up)
-      when Prism::IfNode, Prism::UnlessNode then up.predicate.equal?(n) || value_used?(up)
-      when *SPACES, Prism::ElseNode, Prism::BeginNode, Prism::RescueNode, Prism::ParenthesesNode then value_used?(up)
-      when Prism::WhileNode, Prism::UntilNode then up.predicate.equal?(n)
-      else true
-      end
     end
 
     def module?(path) = @nodes.any? { |n| n.is_a?(Prism::ModuleNode) && path(n) == path }
@@ -461,6 +449,9 @@ module SourceRewrite
       raise GiveUp if descendants(d).any? { |n| n.is_a?(Prism::ConstantReadNode) && inner.include?(n.name) }
     end
 
+    # クラスやモジュールの値に extend されうるモジュールのメソッドか
+    def extends?(key) = code.match?(/\bextend\b/n) && @nodes.any? { |n| n.is_a?(Prism::ModuleNode) && path(n) == key.path }
+
     # まだどの def も動いていないときの動き。ds は m の def
     def missing(key, ds)
       m = key.name
@@ -473,6 +464,7 @@ module SourceRewrite
               raise GiveUp if calls.any? { |c| enclosing(c, *SPACES) || c.receiver }
               "main"
             elsif key.single then "#{@nodes.any? { |n| n.is_a?(Prism::ModuleNode) && path(n) == key.path } ? "module" : "class"} \#{self.name}"
+            elsif extends?(key) then "\#{%w[Class Module].include?(self.class.to_s) ? \"\#{self.class.to_s.downcase} \#{self}\" : \"an instance of \#{self.class}\"}"
             else "an instance of \#{self.class}"
             end
       call = "raise(NoMethodError, \"undefined method '#{m}' for #{who}\")"

@@ -62,7 +62,10 @@ def run_cruby(src, input: ProgramInput.new, timeout: nil)
   if input == ProgramInput.new && (out, err, status = Warm.cruby(src, timeout))
     return Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err))
   end
-  run_input([CRUBY, src], input, timeout:)
+  return run_input([CRUBY, src], input, timeout:) unless input.full_env.empty?
+
+  # 環境変数を空にすると、CRuby のロケールも UTF-8 でなくなり、inspect の結果や読んだ文字列の encoding が変わる
+  run([CRUBY, "-r", File.join(__dir__, "empty_env.rb"), src, *input.args], stdin_data: input.stdin, env: { "LC_ALL" => "C.UTF-8", **input.zone_env }, clean_env: true, timeout:)
 end
 
 def run_input(cmd, input, **opts)

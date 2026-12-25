@@ -74,6 +74,11 @@ THREAD_PRELUDE = <<~RUBY
 RUBY
 # 代わりの IO（harness/source_rewrite_streams.rb）も、本物を先に外す
 STREAM_PRELUDE = "Object.send(:remove_const, :IO)\n"
+# 代わりの File・Dir（harness/source_rewrite_files.rb。IO は上と同じ）と、システムコールの例外（harness/source_rewrite_errno.rb）も、本物を先に外す。
+# `require` が後で File を使わないように、使うライブラリは先に読み込む
+FILE_PRELUDE = "require \"stringio\"\nrequire \"set\"\n%i[File Dir].each { |c| Object.send(:remove_const, c) }\n" \
+               "module Kernel; alias __sr_old_to_s to_s; def to_s = respond_to?(:__sr_library) ? __sr_out_of_model(\"to_s\") : __sr_old_to_s; end\n"
+ERRNO_PRELUDE = "%i[Errno SystemCallError].each { |c| Object.send(:remove_const, c) }\n"
 # 代わりの同期クラス（harness/library_sources/sync.rb）の値を文字列にするところも、意味論と同じように対象外で止める
 SYNC_PRELUDE = %w[Mutex ConditionVariable Queue].map { |c| "class Thread__sr_#{c}; def to_s = __sr_out_of_model(\"to_s\"); def inspect = __sr_out_of_model(\"inspect\"); end\n" }.join
 # 意味論の対象外の印を通ったら、rescue されないように、そこで終える
@@ -94,8 +99,10 @@ def preludes(dir, src)
 
   thread = code.include?("class Thread; def __sr_library") ? ["--disable=did_you_mean,error_highlight,syntax_suggest", "-r", File.join(dir, "thread_prelude.rb")] : []
   stream = code.include?("class IO; def __sr_library") ? ["-r", File.join(dir, "stream_prelude.rb")] : []
+  file = code.include?("class FileData__sr") ? ["--disable=gems,did_you_mean,error_highlight,syntax_suggest", "-r", File.join(dir, "file_prelude.rb")] : []
+  errno = code.include?("class SystemCallError < StandardError; end") ? ["-r", File.join(dir, "errno_prelude.rb")] : []
   sync = code.include?("class Thread__sr_") ? ["-r", File.join(dir, "sync_prelude.rb")] : []
-  ["-r", INPUT_PRELUDE, *thread, *stream, *sync, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
+  ["-r", INPUT_PRELUDE, *thread, *stream, *file, *errno, *sync, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
 # record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
@@ -125,7 +132,7 @@ end
 
 # 後が、意味論の対象外の印（harness/source_rewrite_libraries.rb）を通るか、意味論が値を定めないオブジェクトの番地（プログラムが gsub で伏せたものも）を出し、そこまでは同じか
 def outside?(a, b)
-  return a[0].start_with?(b[0]) if b[2].start_with?(MARK)
+  return true if b[2].start_with?(MARK) && a[0].start_with?(b[0])
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
   return true if b[2].include?("can't iterate from Time::v")
@@ -169,6 +176,8 @@ results = Dir.mktmpdir("source-rewrite") do |dir|
   File.write(File.join(dir, "pattern_prelude.rb"), PATTERN_PRELUDE)
   File.write(File.join(dir, "thread_prelude.rb"), THREAD_PRELUDE)
   File.write(File.join(dir, "stream_prelude.rb"), STREAM_PRELUDE)
+  File.write(File.join(dir, "file_prelude.rb"), FILE_PRELUDE)
+  File.write(File.join(dir, "errno_prelude.rb"), ERRNO_PRELUDE)
   File.write(File.join(dir, "sync_prelude.rb"), SYNC_PRELUDE)
   pipes = Array.new(opts[:jobs]) do |i|
     r, w = IO.pipe

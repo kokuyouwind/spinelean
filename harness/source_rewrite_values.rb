@@ -6,15 +6,16 @@ module SourceRewrite
   #   o = Object.new; p o.class      class Object__sr_new; end; o = Object__sr_new.new; p __sr_object_class(o.class)
   #
   # `x.class` は、そのクラスなら Object に戻すので、クラスの値から名前は見えない。名前が見えるのは例外の message だけで、そこは文字列を直す。
-  # オブジェクトそのものの表示は番地が出るので、意味論の対象外で止まる。
+  # オブジェクトそのものの表示には、番地が出る inspect を足す（AddressText）。
   class ObjectPass < Pass
     include Prelude
     include ShownNames
+    include AddressText
 
     NAME = "Object#{PREFIX}new"
     CLASS_OF = "#{PREFIX}object_class"
     # 特異メソッドやメソッドの一覧を見せるもの、クラスの名前をほかの形で見せるもの（組み込みの private のメソッドの Method は、受け手のクラスの名前を見せる）
-    REFLECTION = /\bmethod\s*\(?\s*:(?:initialize|respond_to_missing)|\b(?:define_singleton_method|singleton_method|class_exec|public_methods|source_location|undef|Marshal|super_method|Ractor|ObjectSpace|full_message|detailed_message|backtrace|subclasses)(?!\w)|class\s*<<\s*(?!self\b)/n
+    REFLECTION = /\bmethod\s*\(?\s*:(?:initialize|respond_to_missing)|\b(?:define_singleton_method|singleton_method|class_exec|public_methods|source_location|undef|Marshal|super_method|Ractor|ObjectSpace|full_message|detailed_message|backtrace|subclasses)(?!\w)|class\s*<<(?!\s*self\b)/n
     # 受け手（本体に書いたものは self）がこのファイルのクラスか `x.class` なら、Object.new の値とは関係のないもの
     OF_CLASS = %i[extend class_eval ancestors superclass instance_methods instance_method methods singleton_methods singleton_class prepend undef_method remove_method].freeze
     # 書き換えた文面が呼ぶメソッド
@@ -40,8 +41,9 @@ module SourceRewrite
         end
       end
       names
+      shown = address_inspect(:Object, ivars: false)
       asked = @nodes.any? { |n| class_call?(n) || (n.is_a?(Prism::BlockArgumentNode) && class_symbol?(n.expression)) }
-      prepend_definitions { "class #{NAME}; attr_writer :#{PREFIX}w; end;#{" def #{CLASS_OF}(k); #{same_class("k", NAME)} ? Object : k; end;" if asked}" }
+      prepend_definitions { "class #{NAME}; attr_writer :#{PREFIX}w;#{shown} end;#{" def #{CLASS_OF}(k); #{same_class("k", NAME)} ? Object : k; end;" if asked}" }
     rescue GiveUp
       @edits.clear
     end

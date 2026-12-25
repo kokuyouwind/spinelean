@@ -1,6 +1,33 @@
 # frozen_string_literal: true
 
 module SourceRewrite
+  # 書き換えが足したクラスのオブジェクトを `p o` で表示するときの inspect。書かないと、足したクラスの名前が表示に出る
+  # （docs/decisions/2026-12-25-hidden-mistakes.md）。
+  #
+  #   ivars が空なら     def inspect = "#<Object:0x0000000000000000>"（番地は、意味論が出す決まった文字列。Eval.lean の objAddrShown）
+  #   そうでなければ     def inspect = 意味論の対象外
+  module AddressText
+    # インスタンス変数を、クラスの外から足しうる書き方
+    IVARS_ADDED = /\binstance_(?:variable_set|eval|exec)\b|\bdefine_method\b|\bdefine_singleton_method\b/n
+    # `p` のほかの、inspect の文字列を値にする書き方。同じ文字列かを比べると、番地の違いが見える
+    TEXT_ASKED = /\binspect\b|%[-+\d.<>\w{}]*p\b/n
+
+    private
+
+    def address_inspect(up, ivars:)
+      undefined = @nodes.any? { |n| undefine?(n) && n.slice.match?(/\binspect\b/) }
+      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "inspect" && !undefine?(@parent[@parent[n]]) && !undefine?(@parent[n]) }
+      return if up != :Object && (undefined || @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :inspect })
+      raise GiveUp if undefined && @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Kernel].include?(n.constant_path.slice) }
+
+      # Object に足した inspect（トップレベルの def も）があれば、そちらが呼ばれる
+      plain = up == :Object && !ivars && !code.match?(IVARS_ADDED) && !@src.match?(TEXT_ASKED)
+      " def inspect = #{plain ? "\"#<Object:0x0000000000000000>\"" : "#{PREFIX}out_of_model(\"inspect of an object with a class of its own\")"};"
+    end
+
+    def undefine?(n) = n.is_a?(Prism::UndefNode) || (n.is_a?(Prism::CallNode) && %i[undef_method remove_method].include?(n.name))
+  end
+
   # 書き換えが足したクラスの名前が、`x.class` と、例外のメッセージに出ないようにする
   # （docs/decisions/2026-12-24-record-class-methods.md）。使う側は、名前を見せるほかの形（`ancestors` など）を先に断る。
   #
@@ -19,7 +46,7 @@ module SourceRewrite
       caught = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
       raise GiveUp unless caught.all?(Prism::LocalVariableTargetNode)
       # 自作の inspect・message は、文字列を返すとは限らない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (shown ? %i[inspect message class] : %i[message class]).include?(n.name) && !n.slice.include?(PREFIX) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (shown ? %i[inspect message class] : %i[message class]).include?(n.name) && !n.slice.include?(PREFIX) && !added?(n) }
 
       caught = caught.map(&:name).uniq
       @nodes.each do |n|

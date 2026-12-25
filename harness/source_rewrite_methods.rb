@@ -53,6 +53,8 @@ module SourceRewrite
     def plan
       sites = @nodes.select { |n| n.is_a?(Prism::CallNode) && LOOKUPS.include?(n.name) && n.block.nil? && n.arguments&.arguments&.size == 1 && !n.safe_navigation? }
       return if sites.empty? || helpers_redefined? || code.match?(HIDDEN) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && (RESERVED.include?(d.name) || enclosing(d, Prism::BlockNode)) }
+      # alias や attr_reader が付ける名前
+      return if (method_names & RESERVED).any?
       return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Kernel Comparable Enumerable].include?(n.constant_path.slice) }
       # Method の値にキーワード引数を渡すのは、`m.call(1, k: 2)` の形だけを読む
       return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[call bind_call [] yield].include?(n.name) && (h = keywords(n)) && !(n.name == :call && n.block.nil? && keyword_names(h)) }
@@ -671,7 +673,19 @@ module SourceRewrite
       if renamed?(n.name) && r && !heredocs_in?(n)
         hand(n, n.name)
         t = temp if n.safe_navigation?
-        @edits[n] = -> { "#{"(#{t} = (#{text(r)}); #{t}.nil? ? nil : " if t}#{PREFIX}only_method(#{t || text(r)}, #{split_name(n.name.to_s, n.name.to_s)}).#{own_name(n.name)}(#{[n.arguments && text(n.arguments), n.block.is_a?(Prism::BlockArgumentNode) ? text(n.block) : nil].compact.join(", ")})#{" #{text(n.block)}" if n.block.is_a?(Prism::BlockNode)}#{")" if t}" }
+        as = n.arguments&.arguments || []
+        # 引数は、受け手がそのメソッドを持たないときも、例外の前に評価する
+        early = as.any? { |x| !read_only?(x) }
+        raise GiveUp if early && as.any? { |x| x.is_a?(Prism::SplatNode) || x.is_a?(Prism::KeywordHashNode) || x.is_a?(Prism::ForwardingArgumentsNode) }
+
+        t ||= temp if early
+        vs = as.map { temp } if early
+        @edits[n] = lambda do
+          args = [*(vs || (n.arguments && [text(n.arguments)])), *(text(n.block) if n.block.is_a?(Prism::BlockArgumentNode))].join(", ")
+          call = "#{PREFIX}only_method(#{t || text(r)}, #{split_name(n.name.to_s, n.name.to_s)}).#{own_name(n.name)}(#{args})#{" #{text(n.block)}" if n.block.is_a?(Prism::BlockNode)}"
+          call = "(#{as.zip(vs).map { |x, v| "#{v} = (#{text(x)}); " }.join}#{call})" if early
+          t ? "(#{t} = (#{text(r)}); #{"#{t}.nil? ? nil : " if n.safe_navigation?}#{call})" : call
+        end
       elsif n.name == :call && r && n.block.nil? && !n.safe_navigation? && (h = keywords(n)) && value?(r) && !heredocs_in?(n) && n.arguments.arguments.none?(Prism::SplatNode)
         t = temp
         @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND}) ? #{t}.call_with([#{n.arguments.arguments[0..-2].map { text(_1) }.join(", ")}], {#{text(h)}}) : #{defs?(:call) ? "#{t}.call(#{text(n.arguments)})" : oom("a call with keyword arguments of an object other than a Method")})" }

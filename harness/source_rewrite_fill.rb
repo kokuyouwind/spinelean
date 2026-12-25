@@ -173,6 +173,8 @@ module SourceRewrite
     passes << FillLacksPass if code.match?(/\brescue\b/n)
     passes << CopyPass if code.match?(/\b(?:dup|clone)\b/n)
     passes << ClampPass if code.match?(/\.\s*clamp\b/n)
-    passes.empty? ? source : apply(source, passes)
+    passes << LiteralValuePass if code.match?(/['"_)]\s*\.\s*frozen\?|\$~/n)
+    passes << CountPass
+    apply(source, passes)
   end
 end
