@@ -148,7 +148,8 @@ module Files__sr
   end
   # わからない部分を含むかもしれない文字列（か、その配列）が等しいか。頭が違うものどうしは答えられない
   def self.same?(a, b)
-    return true if a == b
+    r = a == b
+    return r if r
     xs = a.is_a?(Array) ? a : [a]
     ys = b.is_a?(Array) ? b : [b]
     return false if a.is_a?(Array) != b.is_a?(Array) || xs.size != ys.size
@@ -158,7 +159,7 @@ module Files__sr
   end
   def self.unknown_head(x)
     i = x.rindex("\u{F0000}")
-    i.nil? ? "" : x[0, i + 4]
+    i.nil? ? "" : x[0, i + (x[i + 1] == "d" ? 8 : 4)]
   end
   def self.aref(xs, base = nil, sort = true) = glob(xs.size == 1 ? xs[0] : xs, 0, base, sort)
   def self.int(v)

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "prism"
 
 # `require_relative` で分かれたプログラムを、1つの文面にする（docs/decisions/2026-12-25-required-files.md。信頼する基盤）。
@@ -51,8 +52,33 @@ module RequiredFiles
   # 読み込むファイルも含めた、プログラムのファイル。中身が変わったことを見分けるために使う
   def files(path)
     text = File.read(path)
-    [path, *(expand(path, text)&.last(1)&.first || [])]
+    [path, *(expand(path, text)&.at(2) || [])]
   end
+
+  # files と、そこに着くまでに通ったシンボリックリンク。リンクの行き先だけが変わったことも見分けられる
+  def paths(path)
+    found = expand(path, File.read(path))
+    [path, File.realpath(path), *links(path), *(found ? found[2] + found[3].flat_map { links(_1) } : [])].uniq
+  end
+
+  # path をたどるときに通るシンボリックリンク
+  def links(path)
+    out = []
+    at = "/"
+    rest = File.expand_path(path).split("/").reject(&:empty?)
+    while (name = rest.shift)
+      at = File.join(at, name)
+      next unless File.symlink?(at)
+
+      out << at
+      rest = File.expand_path(File.readlink(at), File.dirname(at)).split("/").reject(&:empty?) + rest
+      at = "/"
+    end
+    out
+  end
+
+  # プログラムの中身（読み込むファイルも含む）のハッシュ。読んだときと動かしたときで、同じ版だったかを見分ける
+  def stamp(path) = Digest::SHA256.hexdigest([read(path), *files(path).map { File.binread(_1) }].map(&:b).join("\0"))
 
   def expand(path, text)
     return unless text.b.match?(/\brequire(?:_relative)?\b|__FILE__ *== *\$|\$(?:0|PROGRAM_NAME) *== *__FILE__/n) && text.valid_encoding? && text.encoding == Encoding::UTF_8
@@ -68,7 +94,7 @@ module RequiredFiles
       @name = path
     end
 
-    # [文面, 行ごとの [ファイル, 行], 読み込んだファイル]。入れるものがなければ nil
+    # [文面, 行ごとの [ファイル, 行], 読み込んだファイル, 文面に書いてあった場所]。入れるものがなければ nil
     def expand
       loaded = visit(@main, @main.root.statements.body, { @main.path => :main })
       return if loaded.size == 1 && guards(@main).empty?
@@ -78,7 +104,7 @@ module RequiredFiles
       text = parts.map(&:first).join
       raise GiveUp unless Prism.parse(text).errors.empty?
 
-      [text, parts.map(&:last), loaded.keys.drop(1)]
+      [text, parts.map(&:last), loaded.keys.drop(1), @written || []]
     end
 
     private
@@ -171,7 +197,10 @@ module RequiredFiles
 
       full = File.expand_path(name, dir)
       full += ".rb" unless full.end_with?(".rb")
-      File.realpath(full) if File.file?(full) && File.readable?(full)
+      return unless File.file?(full) && File.readable?(full)
+
+      (@written ||= []) << full
+      File.realpath(full)
     end
 
     # `File.join(__dir__, "a")`・`"#{__dir__}/a"`・`File.expand_path("a", __dir__)` の表す場所
@@ -301,7 +330,7 @@ module RequiredFiles
     def guards(unit)
       @guards ||= {}.compare_by_identity
       @guards[unit] ||= nodes(unit.root).select do |n|
-        next unless n.is_a?(Prism::CallNode) && n.name == :== && n.arguments&.arguments&.size == 1
+        next unless n.is_a?(Prism::CallNode) && n.name == :== && n.block.nil? && n.arguments&.arguments&.size == 1
 
         pair = [n.receiver, n.arguments.arguments[0]]
         pair.one?(Prism::SourceFileNode) && pair.one? { |x| x.is_a?(Prism::GlobalVariableReadNode) && %i[$0 $PROGRAM_NAME].include?(x.name) }

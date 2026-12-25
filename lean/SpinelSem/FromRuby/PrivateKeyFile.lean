@@ -34,19 +34,19 @@ def FileData__sr.«__sr_meta_named» : MethodDef where
 def FileData__sr.«__sr_meta_written» : MethodDef where
   name := "__sr_meta_written"
   params := []
-  body := (.ivarSet "@times" (.arr [(.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 1)]), (.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 3)])]))
+  body := (.seq (.ite (.ivar "@null") (.ret .nil) .nil) (.ivarSet "@times" (.arr [(.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 1)]), (.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 3)])])))
 
 /-- `class FileData__sr` の `def __sr_meta_changed()` -/
 def FileData__sr.«__sr_meta_changed» : MethodDef where
   name := "__sr_meta_changed"
   params := []
-  body := (.ivarSet "@times" (.arr [(.send (.ivar "@times") "[]" [(.int 0)]), (.send (.ivar "@times") "[]" [(.int 1)]), (.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 3)])]))
+  body := (.seq (.ite (.ivar "@null") (.ret .nil) .nil) (.ivarSet "@times" (.arr [(.send (.ivar "@times") "[]" [(.int 0)]), (.send (.ivar "@times") "[]" [(.int 1)]), (.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 3)])])))
 
 /-- `class FileData__sr` の `def __sr_meta_read()` -/
 def FileData__sr.«__sr_meta_read» : MethodDef where
   name := "__sr_meta_read"
   params := []
-  body := (.ivarSet "@times" (.arr [(.send (.ivar "@times") "[]" [(.int 0)]), (.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 2)]), (.send (.ivar "@times") "[]" [(.int 3)])]))
+  body := (.seq (.ite (.ivar "@null") (.ret .nil) .nil) (.ivarSet "@times" (.arr [(.send (.ivar "@times") "[]" [(.int 0)]), (.arr [.nil]), (.send (.ivar "@times") "[]" [(.int 2)]), (.send (.ivar "@times") "[]" [(.int 3)])])))
 
 /-- `class FileData__sr` の `def __sr_meta_usable(reads, writes)` -/
 def FileData__sr.«__sr_meta_usable» : MethodDef where
@@ -376,7 +376,7 @@ def Dir.«initialize» : MethodDef where
 def Dir.«self.mktmpdir» : MethodDef where
   name := "mktmpdir"
   params := ["prefix", "parent"]
-  body := (.seq (.ite (.isA (.var "parent") "NilClass") .nil (.send .nil "%oom:Dir.mktmpdir in a given directory" [])) (.seq (.ite (.orOp (.isA (.var "prefix") "NilClass") (.isA (.var "prefix") "String")) .nil (.send .nil "%oom:Dir.mktmpdir with a prefix of this kind" [])) (.seq (.send (.const "$__sr_dirs") "[]=" [(.int 0), (.binop .add (.send (.const "$__sr_dirs") "[]" [(.int 0)]) (.int 1))]) (.seq (.assign "path" (.interp [(.str "/󰀀tmp/d"), (.send (.const "$__sr_dirs") "[]" [(.int 0)])])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "path"), (.sym "dir")]) (.seq (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]=" [(.var "path"), (.int 1)]) (.seq (.send (.send (.const "$__sr_dir_meta") "[]" [(.int 0)]) "[]=" [(.var "path"), (.call "Files__sr.__sr_meta_temp" [])]) (.seq (.ite .blockGiven .nil (.ret (.var "path"))) (.ensure (.yield [(.var "path")]) (.call "Files__sr.remove_tree" [(.var "path")]))))))))))
+  body := (.seq (.ite (.isA (.var "parent") "NilClass") .nil (.send .nil "%oom:Dir.mktmpdir in a given directory" [])) (.seq (.ite (.orOp (.isA (.var "prefix") "NilClass") (.isA (.var "prefix") "String")) .nil (.send .nil "%oom:Dir.mktmpdir with a prefix of this kind" [])) (.seq (.send (.const "$__sr_dirs") "[]=" [(.int 0), (.binop .add (.send (.const "$__sr_dirs") "[]" [(.int 0)]) (.int 1))]) (.seq (.assign "path" (.interp [(.str "/󰀀tmp/󰀀d"), (.send (.send (.send (.const "$__sr_dirs") "[]" [(.int 0)]) "to_s" []) "rjust" [(.int 6), (.str "0")])])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "path"), (.sym "dir")]) (.seq (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]=" [(.var "path"), (.int 1)]) (.seq (.send (.send (.const "$__sr_dir_meta") "[]" [(.int 0)]) "[]=" [(.var "path"), (.call "Files__sr.__sr_meta_temp" [])]) (.seq (.ite .blockGiven .nil (.ret (.var "path"))) (.ensure (.yield [(.var "path")]) (.call "Files__sr.remove_tree" [(.var "path")]))))))))))
   defaults := [.nil, .nil]
 
 /-- `class Dir` -/
@@ -622,6 +622,11 @@ theorem FileData__sr.«__sr_meta_named_eq» (call : Callee) : denote call Privat
 
 /-- `class FileData__sr` の `def __sr_meta_written()` を翻訳した Lean のコード。 -/
 def FileData__sr.«__sr_meta_written» (call : Callee) : RubyM Value := do
+  let _ ← if (← ivar "@null").truthy then (do
+      returnM .nil
+    ) else (do
+      pure .nil
+    )
   ivarSet "@times" (← arrLit [← arrLit [.nil], ← dispatch call (← ivar "@times") "[]" [← lit 1], ← arrLit [.nil], ← dispatch call (← ivar "@times") "[]" [← lit 3]])
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -630,6 +635,11 @@ theorem FileData__sr.«__sr_meta_written_eq» (call : Callee) : denote call Priv
 
 /-- `class FileData__sr` の `def __sr_meta_changed()` を翻訳した Lean のコード。 -/
 def FileData__sr.«__sr_meta_changed» (call : Callee) : RubyM Value := do
+  let _ ← if (← ivar "@null").truthy then (do
+      returnM .nil
+    ) else (do
+      pure .nil
+    )
   ivarSet "@times" (← arrLit [← dispatch call (← ivar "@times") "[]" [← lit 0], ← dispatch call (← ivar "@times") "[]" [← lit 1], ← arrLit [.nil], ← dispatch call (← ivar "@times") "[]" [← lit 3]])
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -638,6 +648,11 @@ theorem FileData__sr.«__sr_meta_changed_eq» (call : Callee) : denote call Priv
 
 /-- `class FileData__sr` の `def __sr_meta_read()` を翻訳した Lean のコード。 -/
 def FileData__sr.«__sr_meta_read» (call : Callee) : RubyM Value := do
+  let _ ← if (← ivar "@null").truthy then (do
+      returnM .nil
+    ) else (do
+      pure .nil
+    )
   ivarSet "@times" (← arrLit [← dispatch call (← ivar "@times") "[]" [← lit 0], ← arrLit [.nil], ← dispatch call (← ivar "@times") "[]" [← lit 2], ← dispatch call (← ivar "@times") "[]" [← lit 3]])
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
@@ -1382,7 +1397,7 @@ def Dir.«self.mktmpdir» (call : Callee) : RubyM Value := do
       dispatch call .nil "%oom:Dir.mktmpdir with a prefix of this kind" []
     )
   let _ ← dispatch call (← constM "$__sr_dirs") "[]=" [← lit 0, ← binop .add (← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]) (← lit 1)]
-  let _ ← assign "path" (← interp [← strLit "/󰀀tmp/d", ← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]])
+  let _ ← assign "path" (← interp [← strLit "/󰀀tmp/󰀀d", ← dispatch call (← dispatch call (← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]) "to_s" []) "rjust" [← lit 6, ← strLit "0"]])
   let _ ← dispatch call (← dispatch call (← constM "$__sr_files") "[]" [← lit 0]) "[]=" [← var "path", ← symLit "dir"]
   let _ ← dispatch call (← dispatch call (← constM "$__sr_new_dirs") "[]" [← lit 0]) "[]=" [← var "path", ← lit 1]
   let _ ← dispatch call (← dispatch call (← constM "$__sr_dir_meta") "[]" [← lit 0]) "[]=" [← var "path", ← call "Files__sr.__sr_meta_temp" []]

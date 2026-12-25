@@ -25,7 +25,7 @@ module SourceRewrite
     CLASS_METHODS = %i[new for size_of].freeze
     # クラスの値に、名前や持っているメソッドを聞くもの。代わりのクラスは、文面に名前の出てくるメソッドを全部持つ
     ASKS = %i[=== == != equal? method_defined? public_method_defined? private_method_defined? protected_method_defined? respond_to? name to_s inspect hash object_id is_a? class nil?].freeze
-    HIDDEN = /\b(?:ObjectSpace|GC\.(?:stat|count)|instance_variables|instance_variable_get|instance_variable_set|instance_variable_defined\?|Marshal|ancestors|instance_methods?|public_instance_methods?|public_methods|methods|constants|superclass|allocate|const_get|refine|instance_eval|instance_exec|class_eval|class_exec|RUBY_IO_BUFFER_DEFAULT_SIZE)\b/n
+    HIDDEN = /\b(?:ObjectSpace|GC\.(?:stat|count)|instance_variables|instance_variable_get|instance_variable_set|instance_variable_defined\?|Marshal|ancestors|instance_methods?|public_instance_methods?|public_methods|methods|constants|superclass|allocate|const_get|refine|instance_eval|instance_exec|class_eval|class_exec|RUBY_IO_BUFFER_DEFAULT_SIZE)(?!\w)/n
     # String を書き換えるもの。`IO::Buffer.for(s) { … }` のブロックの間は、s に呼ぶと RuntimeError になる
     CHANGES = %i[<< concat append_as_bytes setbyte []= replace clear prepend insert force_encoding freeze encode! unicode_normalize! scrub! squeeze! succ! next! tr! tr_s! delete! sub! gsub! upcase! downcase!
                  capitalize! swapcase! reverse! strip! lstrip! rstrip! chomp! chop! slice! bytesplice delete_prefix! delete_suffix!].freeze
@@ -100,7 +100,11 @@ module SourceRewrite
       @paths.each do |n|
         c = @parent[n]
         next unless c.is_a?(Prism::CallNode) && c.receiver.equal?(n)
-        next if ASKS.include?(c.name)
+        if ASKS.include?(c.name)
+          # 代わりのクラスでは、map は違う名前になる
+          raise GiveUp if c.name.end_with?("defined?", "respond_to?") && !c.arguments&.arguments.to_a.all? { |a| (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped != "map" }
+          next
+        end
         raise GiveUp if c.safe_navigation? || !(CLASS_METHODS.include?(c.name) || c.name == :map) || (c.name == :new && c.block)
 
         shared(c) if c.name == :for && c.block
@@ -123,7 +127,16 @@ module SourceRewrite
       inside += @nodes.grep(Prism::DefNode).flat_map { |d| descendants(d) } if inside.any? { |n| n.is_a?(Prism::CallNode) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == n.name || (n.name == :new && d.name == :initialize)) } }
       inside += @nodes.select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }.flat_map { |b| descendants(b) } if inside.any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[call ()].include?(n.name)) }
       raise GiveUp if inside.any? { |n| (n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && CHANGES.include?(n.unescaped.to_sym) && called_name?(n)) }
-      raise GiveUp if inside.any? { |n| (n.is_a?(Prism::CallNode) && CHANGES.include?(n.name) && !literal?(n.receiver)) || [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::LocalVariableOperatorWriteNode].any? { |k| n.is_a?(k) && n.respond_to?(:binary_operator) && n.binary_operator == :<< } }
+      raise GiveUp if inside.any? { |n| changes?(n) || (n.is_a?(Prism::CallNode) && n.name == :for && buffer?(n.receiver) && n.block) }
+    end
+
+    # `s[0] = x`・`$s <<= x`・`s[0], a = xs` のように、String を書き換えうるものか
+    def changes?(n)
+      case n
+      when Prism::CallNode then CHANGES.include?(n.name) && !literal?(n.receiver)
+      when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode then true
+      else n.respond_to?(:binary_operator) && n.binary_operator == :<<
+      end
     end
 
     # `map(&:upcase!)`・`inject(:<<)`・`m = :clear` のように、メソッドの名前になりうる Symbol か。`p :clear` は違う
@@ -137,7 +150,7 @@ module SourceRewrite
       own = names_written | @nodes.grep(Prism::StringNode).map { |n| n.unescaped.b.to_sym } | %i[initialize __sr_library]
       own |= %i[to_s inspect]
       called = @paths.filter_map { |n| (c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n) ? c.name : nil } & CLASS_METHODS
-      queue = defs.keys.select { |k| k[0] ? called.include?(k[1]) : own.include?(k[1]) }
+      queue = defs.keys.select { |k| k[0] ? (called | (own & CLASS_METHODS)).include?(k[1]) : own.include?(k[1]) }
       queue << [true, MAP] if @paths.any? { |n| map?(@parent[n]) }
       queue << [false, COPY] if @copies
       queue << [false, :<=>] if compared?

@@ -1079,5 +1079,93 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   ks == Mutator.new
   S = Struct.new(*ks)
   p S.members
+  #---
+  ks = %w[a]
+  ks.first.to_s.replace("b")
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  ks = %w[a]
+  def chg(s) = s.replace("b")
+  chg(*ks.reverse)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  ks = %w[a]
+  class X
+    def to_str = "x"
+    def ==(s)
+      s.replace("b")
+      true
+    end
+  end
+  ks.count(X.new)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
+  #---
+  ks = %w[a].freeze
+  2.times do
+    p Struct.new(*ks.map(&:to_sym)).members
+    ks.first.replace("b")
+  end
+  #---
+  KEYS = %w[a b].freeze
+  S = Struct.new(*KEYS.map(&:to_sym))
+  KEYS.each { |k| puts k }
+  p S.members
+  #---
+  p IO::Buffer.respond_to?(:for), IO::Buffer.respond_to?(:string)
+  #---
+  $s = +"abc"
+  begin
+    IO::Buffer.for($s) { $s <<= "d" }
+  rescue RuntimeError => e
+    puts e.class
+  end
+  p $s
+  #---
+  s = +"abc"
+  begin
+    IO::Buffer.for(s) do |outer|
+      IO::Buffer.for(s) { |inner| p inner.get_string }
+    end
+  rescue RuntimeError => e
+    puts e.class
+  end
+  #---
+  b = IO::Buffer.new(4)
+  p b.instance_variable_defined?(:@memory)
+  #---
+  require "tmpdir"
+  Dir.mktmpdir { |d| p File.basename(d).start_with?("d") }
+  #---
+  require "tmpdir"
+  Dir.mktmpdir { |d| puts d.delete_prefix(Dir.tmpdir).size > 4 }
+  #---
+  require "tmpdir"
+  Dir.mktmpdir do |d|
+    File.write("#{d}/b", "x")
+    File.write("#{d}/a", "y")
+    puts Dir.glob("#{d}/*").sort.map { |f| File.basename(f) }
+    p Dir.glob("#{d}/a") == ["#{d}/a"]
+  end
+  #---
+  Dir.mkdir("d")
+  File.write("d/a", "x")
+  p File.stat("d/a").size
+  p File.read(File::NULL)
+  #---
+  class C
+    def ==(x) = :ok
+  end
+  Dir.mkdir("d")
+  p(C.new == Dir.pwd)
+  #---
+  begin
+    p(__FILE__.==($0, &raise("boom")))
+  rescue RuntimeError => e
+    puts e.message
+  end
+  p(__FILE__ == $0)
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

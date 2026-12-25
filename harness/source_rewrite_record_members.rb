@@ -14,14 +14,16 @@ module SourceRewrite
     SCOPES = [*SPACES, Prism::SingletonClassNode, Prism::DefNode, Prism::ProgramNode].freeze
     # 組み込みの動きが変わりうるもの
     OPENED = %i[Array Hash Symbol String Enumerable Comparable Kernel Object NilClass BasicObject].freeze
-    REFUSED = /\b(?:refine|using|eval|binding|const_set|remove_const|instance_eval|class_eval|prepend|ObjectSpace|local_variable_set|define_method)\b/n
+    REFUSED = /\b(?:refine|using|eval|binding|const_set|remove_const|instance_eval|class_eval|prepend|ObjectSpace|local_variable_set|define_method|BEGIN)\b/n
     # 受け手を変えず、受け手の中身も渡さないメソッド
-    READERS = %i[size length empty? include? member? key? has_key? keys sum count join inspect to_s hash frozen? freeze == !=].freeze
+    READERS = %i[size length empty? include? member? key? has_key? keys count join inspect to_s hash frozen? freeze == !=].freeze
+    # 相手に受け手か中身を渡しうるもの。相手がリテラルのときだけ読む
+    ASKERS = %i[== != include? member? key? has_key? count].freeze
     # 中身を渡すが、中身が Symbol や数なら変えようがないもの
-    LENDERS = %i[each each_with_index each_pair each_key map collect sort reverse first last values [] fetch to_a to_h zip select reject filter_map any? all? none? dup].freeze
+    LENDERS = %i[sum each each_with_index each_pair each_key map collect sort reverse first last values [] fetch to_a to_h zip select reject filter_map any? all? none? dup].freeze
 
     # 受け手そのものを返しうるもの。返った値の行き先も見る
-    SELVES = %i[each each_with_index each_pair each_key to_a to_h freeze].freeze
+    SELVES = %i[each each_with_index each_pair each_key to_a to_h to_s freeze].freeze
 
     # 計算できない
     Unknown = Class.new(StandardError)
@@ -30,7 +32,7 @@ module SourceRewrite
 
     def plan
       news = @nodes.select { |n| maker?(n) && !plain?(n) }
-      return if news.empty? || code.match?(REFUSED) || @nodes.any? { |n| SPACES.include?(n.class) && OPENED.include?(n.name) || n.is_a?(Prism::DefNode) && n.receiver && n.name != :new && (READERS + LENDERS + %i[to_sym intern]).include?(n.name) }
+      return if news.empty? || code.match?(REFUSED) || @nodes.any? { |n| SPACES.include?(n.class) && OPENED.include?(n.name) || n.is_a?(Prism::DefNode) && n.receiver && n.name != :new && (READERS + LENDERS + %i[to_sym intern]).include?(n.name) || n.is_a?(Prism::DefNode) && %i[p puts print].include?(n.name) }
 
       news.each do |n|
         @site = n
@@ -128,8 +130,11 @@ module SourceRewrite
       raise Unknown unless writes.size == 1 && (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::LocalVariableWriteNode)) && w.location.end_offset <= n.location.start_offset && always?(w)
       raise Unknown unless local || reaches?(n, w)
 
-      deep = descendants(w.value).any? { |x| x != w.value && (x.is_a?(Prism::ArrayNode) || x.is_a?(Prism::HashNode) || x.is_a?(Prism::StringNode)) }
-      raise Unknown unless same.all? { |x| x.equal?(w) || x.location.start_offset > n.location.start_offset && frozen?(w.value) || untouched?(x, deep) }
+      # 文字列か入れ子の配列が中にあれば、`freeze` しても中身は書き換えられる
+      top = w.value
+      top = top.receiver while frozen?(top) && top.receiver
+      deep = descendants(top).any? { |x| !x.equal?(top) && (x.is_a?(Prism::ArrayNode) || x.is_a?(Prism::HashNode) || x.is_a?(Prism::StringNode)) }
+      raise Unknown unless same.all? { |x| x.equal?(w) || frozen?(w.value) && !deep || after?(x) || untouched?(x, deep) }
 
       w
     end
@@ -147,6 +152,13 @@ module SourceRewrite
     def read?(x) = x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode) || x.is_a?(Prism::LocalVariableReadNode)
 
     def frozen?(v) = v.is_a?(Prism::CallNode) && v.name == :freeze
+
+    # x が動くのは、いま書き換える Struct.new が、1度だけ動いた後か
+    def after?(x)
+      up = @site
+      up = @parent[up] while @parent[up].is_a?(Prism::ConstantWriteNode)
+      x.location.start_offset >= @site.location.end_offset && always?(up)
+    end
 
     # トップレベルから、クラスの本体の文だけをたどって着くか
     def always?(n)
@@ -167,9 +179,11 @@ module SourceRewrite
       return false unless up.is_a?(Prism::CallNode) && up.receiver.equal?(x)
 
       # `ks == x` は、x が自分で決めた to_ary や == に、名前の配列か中の文字列を渡しうる
-      return false if %i[== != include? member? key? has_key?].include?(up.name) && !up.arguments&.arguments.to_a.all? { |a| constant?(a) }
+      return false if ASKERS.include?(up.name) && !up.arguments&.arguments.to_a.all? { |a| constant?(a) }
+      return false if deep && up.block && !for_members?(up)
+      return LENDERS.include?(up.name) && lent?(up) if deep && LENDERS.include?(up.name)
 
-      ((READERS.include?(up.name) && (!deep || (up.block.nil? && !(up.name == :sum && up.arguments)))) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))) && (!SELVES.include?(up.name) || kept?(up, deep))
+      (READERS + LENDERS).include?(up.name) && (!SELVES.include?(up.name) || kept?(up, deep))
     end
 
     # 名前の値そのものを返す式 c の結果を、捨てるか、書き換えずに読むだけか
@@ -180,13 +194,12 @@ module SourceRewrite
       up.is_a?(Prism::ConstantWriteNode) || up.is_a?(Prism::LocalVariableWriteNode) ? false : untouched?(c, deep)
     end
 
-    # `Struct.new(*H[:k])`・`w.map(&:to_sym)` のように、計算できる式の一部か
-    def used_for_members?(c)
-      up = @parent[c]
-      return true if up.is_a?(Prism::SplatNode)
-      return true if %i[map collect].include?(c.name) && c.block && mapped([], c)
+    # 中の文字列か配列を返しうる呼び出し c の結果が、書き換わらないか
+    def lent?(c) = for_members?(c) || (!(%i[any? all? none? sum].include?(c.name) && c.arguments) && untouched?(c, true))
 
-      up.is_a?(Prism::CallNode) && up.receiver.equal?(c) && READERS.include?(up.name) && [c, up].all? { |x| x.block.nil? }
+    # `w.map(&:to_sym)` のように、新しい Symbol の配列を作るものか
+    def for_members?(c)
+      %i[map collect].include?(c.name) && !c.block.nil? && !mapped([], c).nil?
     rescue Unknown
       false
     end

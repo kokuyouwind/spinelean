@@ -68,6 +68,18 @@ File.write(File.join(DIR, "lib", "helper.rb"), "def thrice(x) = x * 3 # 3倍\n")
 out, st = run("verify", "--since", "HEAD")
 check(st.success? && out.include?("変更: UsesHelper"), "verify --since が、読み込むファイルの変更を見落とします", out.lines.grep(/spinelean:|==/).join)
 
+# 読み込むファイルがリンクで、行き先だけが同じ中身の別のファイルに変わったとき
+git("checkout", "-q", "--", "lib/helper.rb")
+%w[one two].each { |f| File.write(File.join(DIR, "lib", "#{f}.rb"), "def thrice(x) = x * 3\n") }
+FileUtils.rm(File.join(DIR, "lib", "helper.rb"))
+File.symlink("one.rb", File.join(DIR, "lib", "helper.rb"))
+git("add", "-A")
+git("commit", "-q", "-m", "link")
+FileUtils.rm(File.join(DIR, "lib", "helper.rb"))
+File.symlink("two.rb", File.join(DIR, "lib", "helper.rb"))
+out, st = run("verify", "--since", "HEAD")
+check(st.success? && out.include?("変更: UsesHelper"), "verify --since が、読み込むリンクの変更を見落とします", out.lines.grep(/spinelean:|==/).join)
+
 File.write(File.join(DIR, "lib", "clamp.rb"), File.read(File.join(DIR, "lib", "clamp.rb")).sub("hi\n  else", "hi + 1\n  else"))
 out, st = run("gen", "--check")
 check(!st.success? && out.include?("STALE"), "Ruby を書き換えたのに gen --check が通ります", out)
