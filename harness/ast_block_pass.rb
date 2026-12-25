@@ -118,7 +118,7 @@ module SpinelAst
       if single && (sym = symbol_calls(k, false))
         other = { t: "if", cond: { t: "and", lhs: { t: "is_a", recv: k, class: "Symbol" }, rhs: { t: "and", lhs: is_a[r, "Enumerable"], rhs: { t: "not", arg: { t: "or", lhs: { t: "or", lhs: plain, rhs: hash }, rhs: is_a[r, "Enumerator"] } } } }, then: call[1] { |x| sym[x] }, else: other }
       end
-      many = from.is_a?(Prism::CallNode) && from.block.nil? && %i[each_with_index with_index].include?(from.name) ? pair_lambda(name, k, call, rest) : rest
+      many = from.is_a?(Prism::CallNode) && from.block.nil? && %i[each_with_index with_index].include?(from.name) && !@class_methods.include?(from.name.to_s) ? pair_lambda(name, k, call, rest) : rest
       rest = { t: "if", cond: others, then: by_arity(k, call, many, one: single && { t: "not", arg: is_a[r, "Enumerator"] }), else: rest }
     end
     body = { t: "if", cond: { t: "not", arg: is_a[k, "Proc"] }, then: other,
