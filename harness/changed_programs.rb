@@ -32,8 +32,8 @@ Encoding.default_external = Encoding::UTF_8
 module ChangedPrograms
   ROOT = File.expand_path("..", __dir__)
   BUILD = File.join(ROOT, "build", "changed-programs")
-  CACHES = [File.join(ROOT, ".cache", "changed-programs"), ENV.fetch("SPINELEAN_SHARED_READINGS", "/mnt/project-files/changed-programs")].freeze
-  KEPT = 20
+  CACHES = [File.join(ROOT, ".cache", "readings"), ENV.fetch("SPINELEAN_SHARED_READINGS", "/mnt/project-files/readings")].freeze
+  KEPT = 60
   RESULTS = { same: "一致", different: "不一致", out: "対象外", unread: "読めない", skipped: "比べられない" }.freeze
 
   module_function
@@ -142,26 +142,46 @@ module ChangedPrograms
     [want.stdout.b, want.status, want.exc] == [sem.stdout.b, sem.status, sem.exc] ? :same : :different
   end
 
-  # 基準のコミットの読み方。どの PR でも同じなので、手元（.cache/）と、あれば共有の置き場所に残して使い回す。
-  # 鍵は、基準の harness/ の中身、CRuby の版、プログラムの中身
-  def base_digests(commit, files, jobs)
-    key = Digest::SHA256.hexdigest([git("rev-parse", "#{commit}:harness"), RUBY_VERSION, *files.flat_map { |f| [File.basename(f), File.binread(f)] }].join("\0"))
+  # digests と同じ答え。読む側の中身・CRuby の版・プログラムの名前と中身が同じなら結果も同じなので、前に読んだものは、手元（.cache/）と、
+  # あれば共有の置き場所から使う。どの PR の基準も main のどこかなので、ほかの PR が読んだものが使える
+  def readings(dir, files, jobs)
+    key = reader_key(dir)
     stores = CACHES.select { File.directory?(File.dirname(_1)) }
-    stores.each do |dir|
-      kept = File.join(dir, key)
-      return File.readlines(kept, chomp: true) if File.exist?(kept)
+    known = stores.reduce({}) { |found, store| found.merge(kept(File.join(store, key))) }
+    names = files.map { |f| Digest::SHA256.hexdigest("#{File.basename(f)}\0#{File.binread(f)}") }
+    left = files.zip(names).reject { |_, name| known.key?(name) }
+    unless left.empty?
+      known.merge!(left.map(&:last).zip(digests(dir, left.map(&:first), jobs)).to_h)
+      stores.each { |store| keep(store, key, known) }
     end
-    digests(base_harness(commit), files, jobs).tap do |found|
-      stores.each { |dir| keep(dir, key, found) }
-    end
+    puts "changed-programs: #{files.size} 本のうち #{left.size} 本を読んだ（残りは前に読んだもの）"
+    known.values_at(*names)
+  end
+
+  # dir の ast.rb が読み込むファイル（library_sources/ は、書き換えが文面として読む）の中身と、CRuby の版
+  def reader_key(dir)
+    files = ["ast.rb"]
+    files.each { |f| files.concat(File.read(File.join(dir, f)).scan(/^\s*require_relative "([\w\/]+)"/).flatten.map { "#{_1}.rb" } - files) }
+    files |= Dir.children(File.join(dir, "library_sources")).map { "library_sources/#{_1}" }
+    Digest::SHA256.hexdigest([RUBY_DESCRIPTION, *files.sort.flat_map { |f| [f, File.binread(File.join(dir, f))] }].join("\0"))
+  end
+
+  # 残してある読み方（プログラムの名前と中身のハッシュ → AST のハッシュ）。使ったものは、消す順の後ろに回す
+  def kept(file)
+    return {} unless File.exist?(file)
+
+    FileUtils.touch(file)
+    File.readlines(file, chomp: true).to_h(&:split)
+  rescue SystemCallError
+    {}
   end
 
   # 並行する書き込みとぶつからないように、別の名前で書いてから替える。使い回せないだけなので、失敗しても続ける
-  def keep(dir, key, lines)
+  def keep(dir, key, known)
     FileUtils.mkdir_p(dir)
     Dir.glob(File.join(dir, "*")).sort_by { File.mtime(_1) }[0...-KEPT]&.each { File.delete(_1) }
     tmp = File.join(dir, "#{key}.#{Process.pid}")
-    File.write(tmp, lines.map { "#{_1}\n" }.join)
+    File.write(tmp, known.map { |name, digest| "#{name} #{digest}\n" }.join)
     File.rename(tmp, File.join(dir, key))
   rescue SystemCallError => e
     warn "changed-programs: #{dir} に残せない（#{e.message}）"
@@ -183,8 +203,8 @@ module ChangedPrograms
     touched = git("diff", "--name-only", commit, "--", "harness").split("\n") + git("ls-files", "--others", "--exclude-standard", "harness").split("\n")
     return puts("changed-programs: 読む側は変わっていない") if touched.grep(PrChecks::READER).empty?
 
-    old = files.empty? ? base_digests(commit, files = programs, jobs) : digests(base_harness(commit), files, jobs)
-    new = digests(__dir__, files, jobs)
+    files = programs if files.empty?
+    old, new = [base_harness(commit), __dir__].map { readings(_1, files, jobs) }
     abort "changed-programs: 読んだ数が合わない" unless [old, new].all? { _1.size == files.size }
 
     changed = files.each_index.reject { old[_1] == new[_1] }.map { files[_1] }

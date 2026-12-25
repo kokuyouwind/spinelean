@@ -112,5 +112,6 @@ class FileProgram
   def pick(xs) = xs[@rng.rand(xs.size)]
 end
 
+# パイプを読む側が書く側を待ったまま止まるプログラムもできる。どれも短いので、上限を短くして、早く時間切れにする
 rng = Random.new(seed)
-RandomCompare.compare("file-check", seed, Array.new(count) { FileProgram.new(rng).source }, fresh: true)
+RandomCompare.compare("file-check", seed, Array.new(count) { FileProgram.new(rng).source }, fresh: true, limit: 3)
