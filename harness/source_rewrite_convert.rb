@@ -344,7 +344,7 @@ module SourceRewrite
         return spell(n) { "#{f}(#{text(as[0])}, nil, true)" }
       end
       return guard(n, as) unless FUNCTIONS.include?(n.name) && simple?(as) && n.block.nil? && (as.size == 1 || n.name == :Integer && as.size == 2)
-      return if convertible(as).empty?
+      return if convertible(as).empty? && !(as[1].is_a?(Prism::IntegerNode) && as[1].value == -2147483648) # 下の conversion_function が止める
 
       f = whole(n.name)
       spell(n) { "#{f}(#{as.map { text(_1) }.join(", ")})" }
@@ -371,7 +371,8 @@ module SourceRewrite
         raise GiveUp if to_i.any? { |c| c.nil? || CORE_NAMES.include?(c.name) } || code.match?(/(?:\balias|\balias_method|\bdefine_method)\b[ (]*:?to_i\b/n)
 
         own_i = to_i.map { "x.is_a?(#{_1.name})" }.uniq.join(" || ")
-        "def #{CV}_Integer(x, b = nil, quiet = false); return quiet ? Integer(x, exception: false) : b.nil? ? Integer(x) : Integer(x, b) unless #{CV}_user(x); #{int}#{str.call("quiet ? Integer(v, exception: false) : b.nil? ? Integer(v) : Integer(v, b)")}" \
+        # 基数 -2**31 の例外の文は、意味論が CRuby と違う（docs/decisions/2026-12-25-argument-conversions.md）
+        "def #{CV}_Integer(x, b = nil, quiet = false); #{out_of("Integer() with the radix -2**31")} if b == -2147483648; return quiet ? Integer(x, exception: false) : b.nil? ? Integer(x) : Integer(x, b) unless #{CV}_user(x); #{int}#{str.call("quiet ? Integer(v, exception: false) : b.nil? ? Integer(v) : Integer(v, b)")}" \
           "raise ArgumentError, \"base specified for non string value\" unless b.nil?; " \
           "#{"if #{own_i}; v = quiet ? (begin; x.to_i; rescue Exception; nil; end) : x.to_i; return v if v.is_a?(Integer); return nil if quiet; raise TypeError, \"can't convert \#{x.class} to Integer (\#{x.class}#to_i gives \#{v.class})\"; end; " unless own_i.empty?}" \
           "return nil if quiet; raise TypeError, \"can't convert \#{x.class} into Integer\"; end"

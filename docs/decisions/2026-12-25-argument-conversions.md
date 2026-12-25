@@ -60,6 +60,8 @@ xs.first(i)                (t = xs; u = i; u = __sr_cv_first_1_0(t, u); t.first(
 
 - `to_ary` を配列の比較や `flat_map` の中で呼ぶもの、`pack`・`bytesplice` の引数、Range の端の変換
 - ブロックなしの `cycle(n)` など、後から変換するもの
+- `Integer("1f", -2**31)` の例外の文は、意味論が `invalid radix 2147483648` を出す（CRuby は `invalid radix -2147483648`）。前からある意味論の誤りで、
+  意味論の側で直すまで、書き換えた呼び出しは対象外で止める。止めなければ `kernel_integer_negative_radix.rb` が違う出力になる
 
 ## ほかの書き換えと重ねて見つかった誤り
 
