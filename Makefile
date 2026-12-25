@@ -180,8 +180,8 @@ check-multi: source-rewrite-check
 check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
 check-multi: splat-check
-check-multi: stored-enum-check
 check-multi: splat-super-check
+check-multi: stored-enum-check
 check-multi: stream-check
 check-multi: string-form-check
 check-multi: string-identity-check

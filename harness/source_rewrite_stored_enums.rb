@@ -116,7 +116,7 @@ module SourceRewrite
       asked_kind
       calls.each { |n| @edits[n] = -> { "#{helper_name(n.name)}(#{[n.receiver, *arguments(n)].map { text(_1) }.join(", ")})" } }
       passed.each { |n| @edits[n] = -> { "#{helper_name(n.name, "passed")}(#{text(n.receiver)}, #{text(n.block.expression)})" } }
-      prepend_definitions { (names.map { helper_text(_1) } + passed.map(&:name).uniq.map { passed_text(_1) } + [class_text(names)]).join("; ") + ";" }
+      prepend_definitions { (names.map { helper_text(_1) } + passed.map(&:name).uniq.map { passed_text(_1) } + [holder_text(names)]).join("; ") + ";" }
     end
 
     # `x.is_a?(Enumerator)` は、代わりのクラスのオブジェクトでも真
@@ -239,7 +239,7 @@ module SourceRewrite
       @handed ||= @nodes.filter_map { |n| n.name if n.is_a?(Prism::CallNode) && n.receiver && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression }.uniq
     end
 
-    def class_text(names)
+    def holder_text(names)
       kept = METHODS.keys & asked
       # 重ねて呼ぶもの
       kept |= [:to_a]
