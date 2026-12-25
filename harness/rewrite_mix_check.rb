@@ -430,7 +430,9 @@ FIXED = [
   "class Name\n  def ==(other); true; end\nend\ncandidate = :size\nname = Name.new\nbegin\nm = [1].method(name)\np m.call\nrescue TypeError => e\n  p e.message\nend",
   "class C\n  def self.g = C.method(:f).call((puts 1; 0))\n  p 3\n  C.g\n  def self.f(x); x; end\nend",
   # Hash の sum のブロックの中で、まだ渡していない組を消す。Rational があると sum を書き換える
-  "def total(h) = h.sum { |k, v| h.delete(v); k }\np total({1 => 2, 2 => 1, 3 => 4, 4 => 3})\np total({1 => Rational(1, 2)})"
+  "def total(h) = h.sum { |k, v| h.delete(v); k }\np total({1 => 2, 2 => 1, 3 => 4, 4 => 3})\np total({1 => Rational(1, 2)})",
+  # coerce を持つクラスがあるときの sum。数でない値が出た後は誤差を直さず、Array でなければ -0.0 が 0.0 になる
+  "class Box\n  attr_reader :v\n  def initialize(v) = @v = v\n  def coerce(x) = [Box.new(x), self]\n  def +(o) = Box.new([@v, o.v])\nend\np [0.1, 0.2, 0.3, Box.new(1)].sum.v, ({ a: 0.1, b: 0.2, c: 0.3, d: Box.new(1) }.sum { |k, v| v }.v)\np (2..1).sum(-0.0), [].sum(-0.0), ({ a: -0.0 }.sum(-0.0) { |k, v| v })"
 ].map { "#{_1}\n" }.freeze
 
 return unless $PROGRAM_NAME == __FILE__
@@ -456,7 +458,7 @@ until mutated.size == opts[:mutated]
   mutated << [made, text] if made && Prism.parse(made).success?
 end
 # 並べ替えの比べ方の中で出力するもの。意味論は、CRuby と違う組を比べてから、結果が順によると見て止まる
-LOUD_ORDER = /(?:\bsort!?|\bminmax|\bmin|\bmax)\b[^\n]*(?:\{|\bdo\b)[^\n]*\b[vt]__\(|def <=>[^\n]*(?:\n[^\n]*)?\b(?:[vt]__\(|p\b|puts\b)/
+LOUD_ORDER = /(?:\bsort!?|\bminmax|\bmin|\bmax)\b[^\n]*(?:\{|\bdo\b)[^\n]*\b[vt]__\(|def <=>[^\n]*(?:\n[^\n]*){0,3}?\b(?:[vt]__\(|p\b|puts\b)/
 ORIGINALS = mutated.to_h.freeze
 sources = Array.new(opts[:count]) { RewriteMixProgram.new(rng).source } + Array.new(opts[:joined]) { JoinedProgram.new(rng).source } + mutated.map(&:first) + FIXED + REWRITE_FOUND
 # 読む側（harness/ast.rb）は Ruby で書いてあるので、スレッドではなくプロセスで分ける

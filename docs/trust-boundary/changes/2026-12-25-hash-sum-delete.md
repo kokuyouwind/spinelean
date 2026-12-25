@@ -17,3 +17,4 @@ docs/decisions/2026-12-25-hash-sum-delete.md
 ## 信頼する基盤
 
 - `harness/source_rewrite_value_ops.rb` の `sum` の関数が、Hash を配列に写さずに回す
+- `harness/source_rewrite_coerce.rb` の `sum` の関数が、数でない値が出たところで誤差の補正を捨て、Array でないものは `-0.0` から始めても 0.0 を返す
