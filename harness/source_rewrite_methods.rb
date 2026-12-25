@@ -756,7 +756,7 @@ module SourceRewrite
       elsif n.name == :class && r && n.arguments.nil? && !n.safe_navigation? && !r.is_a?(Prism::SelfNode) && !r.class.name.match?(/GlobalVariable|String|Integer|Array|Hash|Symbol|Float/) && !heredocs_in?(n)
         @edits[n] = -> { "#{PREFIX}class_of(#{text(r)})" }
       elsif n.name == :=== && n.block.nil? && !n.safe_navigation? && value?(r) && !r.nil? && !heredocs_in?(n) && (as = n.arguments&.arguments || []).size == 1 && !as[0].is_a?(Prism::SplatNode)
-        @edits[n] = -> { "#{PREFIX}eqq_of(#{text(r)}, #{text(as[0])})" }
+        @edits[n] = sets_last_match?(r) ? in_place(r, as, 1) { |m, x| "#{m} === #{x}" } : -> { "#{PREFIX}eqq_of(#{text(r)}, #{text(as[0])})" }
       elsif COMPARISONS.include?(n.name) && operands?(n)
         as = n.arguments.arguments
         return hash_comparison(n, r, as[0]) if [r, as[0]].all? { |x| hash_call?(x) }
@@ -778,7 +778,7 @@ module SourceRewrite
         t = temp
         @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND}) ? #{t}.call(#{text(n.arguments)}) : #{t}[#{text(n.arguments)}])" }
       elsif n.name == :[] && n.opening_loc && n.block.nil? && (as = n.arguments&.arguments || []).size.between?(1, 2) && !n.safe_navigation? && value?(r) && !heredocs_in?(n) && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
-        @edits[n] = -> { "#{PREFIX}at#{as.size}_of(#{[r, *as].map { text(_1) }.join(", ")})" }
+        @edits[n] = sets_last_match?(as[0]) ? in_place(r, as, as.size) { |m, *xs| "#{m}[#{xs.join(", ")}]" } : -> { "#{PREFIX}at#{as.size}_of(#{[r, *as].map { text(_1) }.join(", ")})" }
       elsif %i[[] ===].include?(n.name) && n.call_operator_loc && n.block.is_a?(Prism::BlockNode) && value?(r) && !r.nil? && !heredocs_in?(n) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
         # ブロックを受け取る `[]`・`===` は、Proc と Method のものだけ
         @edits[n] = -> { "#{text(r)}#{n.call_operator}call#{"(#{text(n.arguments)})" if n.arguments} #{text(n.block)}" }
@@ -790,6 +790,15 @@ module SourceRewrite
         @edits[n] = -> { "(#{r.name}.is_a?(StandardError) && #{r.name}.message.match?(/\\Aundefined method '.*' for (?:class|module|an instance of (?:Unbound)?Method)/) ? #{oom("NameError##{n.name}")} : #{r.name}.#{n.name})" }
       else
         hand(n, n.name)
+      end
+    end
+
+    # `__sr_at1_of`・`__sr_eqq_of` と同じことを、関数を呼ばずにその場でする（`$~` を置く相手のとき）
+    def in_place(r, as, size)
+      vs = [r, *as].map { temp }
+      lambda do
+        sets = [r, *as].zip(vs).map { |x, v| "#{v} = (#{text(x)}); " }.join
+        "(#{sets}#{vs[0]}.is_a?(#{BOUND}) ? #{vs[0]}.run#{size}(#{vs[1..].join(", ")}) : #{yield(*vs)})"
       end
     end
 

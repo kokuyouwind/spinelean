@@ -316,7 +316,7 @@ module SourceRewrite
     def file_class?(d) = code.include?("class FileData__sr") && (c = enclosing(d, Prism::ClassNode)) && %i[IO File Dir Stat].include?(c.name) && c.slice.include?("def #{PREFIX}library")
 
     def maker(c)
-      as = c.arguments&.arguments.to_a
+      as = c.arguments&.arguments.to_a.dup
       raise GiveUp if (as.empty? && !%i[now new].include?(c.name)) || c.block || c.safe_navigation? || as.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
 
       zone = as.last.is_a?(Prism::KeywordHashNode) ? zone_of(as.pop) : nil

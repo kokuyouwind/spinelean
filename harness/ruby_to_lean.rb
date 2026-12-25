@@ -9,8 +9,8 @@
 # 経路は差分テストと同じ: Prism → harness/ast.rb（JSON）→ spinel-sem の JSON の読み込み → Lean のソース。
 # 証明の対象の AST と、差分テストで CRuby / Spinel と突き合わせる AST が同じものになる。
 
-require "open3"
 require_relative "ast"
+require_relative "sem_cache"
 
 ROOT = File.expand_path("..", __dir__)
 LEAN_SEM = File.join(ROOT, "lean", ".lake", "build", "bin", "spinel-sem")
@@ -33,8 +33,8 @@ TARGETS.each do |rel, mod|
   next unless only.empty? || only.include?(rel)
 
   json = JSON.generate(SpinelAst.program(RequiredFiles.read(File.join(ROOT, rel)), rel), max_nesting: 0)
-  src, err, st = Open3.capture3(LEAN_SEM, "lean-src", mod, rel, stdin_data: json)
-  abort "ruby-to-lean: #{rel}: #{err}" unless st.success?
+  src, err, ok = SemCache.run(LEAN_SEM, "lean-src", mod, rel, json)
+  abort "ruby-to-lean: #{rel}: #{err}" unless ok
   out = File.join(ROOT, "lean", "SpinelSem", "FromRuby", "#{mod}.lean")
   if check
     current = File.exist?(out) ? File.read(out) : nil

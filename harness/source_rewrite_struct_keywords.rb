@@ -44,7 +44,7 @@ module SourceRewrite
                          end
       return unless made.is_a?(Prism::CallNode) && made.name == :new && made.receiver.is_a?(Prism::ConstantReadNode) && made.receiver.name == :Struct
 
-      as = made.arguments&.arguments || []
+      as = made.arguments&.arguments.to_a.dup
       kh = as.pop if as.last.is_a?(Prism::KeywordHashNode)
       return unless as.any? && as.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A[a-z_]\w*\z/) } && !made.block.is_a?(Prism::BlockArgumentNode)
 

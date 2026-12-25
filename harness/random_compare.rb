@@ -10,7 +10,7 @@ Encoding.default_external = Encoding::UTF_8
 module RandomCompare
   def self.inside(fresh) = fresh ? Dir.mktmpdir { |d| Dir.chdir(d) { yield } } : yield
 
-  def self.compare(name, seed, sources, fresh: false, read_all: false)
+  def self.compare(name, seed, sources, fresh: false, limit: 30, read_all: false)
     build = File.join(ROOT, "build", name.tr("-", "_"))
     FileUtils.mkdir_p(build)
     jobs = [Etc.nprocessors, 4].min
@@ -31,7 +31,7 @@ module RandomCompare
           end
           # 乱数か時計を使うなら、CRuby が取り出した値を意味論に渡す
           drawn = SpinelAst.inputs_used(prog).intersect?(%w[$%random $%clock])
-          want, input = drawn ? inside(fresh) { run_cruby_recorded(path, input:, timeout: 5) } : [inside(fresh) { run_cruby(path, input:, timeout: 5) }, input]
+          want, input = drawn ? inside(fresh) { run_cruby_recorded(path, input:, timeout: limit) } : [inside(fresh) { run_cruby(path, input:, timeout: limit) }, input]
           # ディレクトリの並ぶ順は記録できない。乱数を取り出していなければ、決まった2つの列で動かす
           input = input.with(random: nil) if drawn && input.random.empty?
           got = run_lean_input(prog, input, "cruby", timeout: 60)

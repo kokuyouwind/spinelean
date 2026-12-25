@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "iseq_cache"
 require "stringio" # CORE_NAMES の名前を Object.const_get で見る
 require_relative "core_methods"
 require_relative "fresh_strings"
@@ -57,11 +58,7 @@ module SourceRewrite
     # 自分のソースを読むプログラムは、書き換えると結果が変わる
     return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
 
-    if superclass_mismatch?(Prism.parse(utf8).value)
-      utf8 = rewrite(utf8, [MismatchPass])
-      return source if superclass_mismatch?(Prism.parse(utf8).value)
-    end
-    return source if HiddenSelf.new(utf8, Prism.parse(utf8).value, nil).any?
+    utf8 = states(utf8).start { ready(utf8) } or return source
 
     out = rewrite(utf8, passes, undefined)
     out == source.dup.force_encoding(Encoding::UTF_8) ? source : out
@@ -72,6 +69,17 @@ module SourceRewrite
     apply_passes(source, PASSES.take(PASSES.index(BareCallPass) + 1), found = [])
     lines = source.b.lines
     found.uniq.select { |line, name,| lines[line - 1]&.include?(name.b) }.sort
+  end
+
+  # 書き換えを始める文面。書き換えられない形があれば nil
+  def ready(utf8)
+    root = Prism.parse(utf8).value
+    if superclass_mismatch?(root)
+      utf8 = rewrite(utf8, [MismatchPass])
+      root = Prism.parse(utf8).value
+      return if superclass_mismatch?(root)
+    end
+    utf8 unless HiddenSelf.new(utf8, root, nil).any?
   end
 
   # Struct をふつうのクラスに書き換えてから、ほかの書き換えをする（harness/source_rewrite_struct_bases.rb）。Struct がなければ source のまま
@@ -98,23 +106,56 @@ module SourceRewrite
     node.compact_child_nodes.any? { superclass_mismatch?(_1, path, seen) }
   end
 
-  # どの段も、前の段と文面が同じなら、読んだ木（Tree）を使い回す
-  def rewrite(source, passes, undefined = nil)
-    count = Counter.new(0, {}, source, undefined)
-    src = source
-    tree = nil
-    passes.each do |pass|
-      unless tree
-        result = Prism.parse(src)
-        return source unless result.success?
+  # 段の途中の状態: 文面と、Counter の中身。tree は文面を読んだもの（最初に使うときに読む。読めなければ nil）。
+  # after は、この状態に段を1つ動かした後の状態。段の答えは状態だけで決まるので、段の並びを変えて何度か書き換えるとき（harness/ast.rb の
+  # read_first・handed_program）、同じところは動かし直さない
+  State = Struct.new(:src, :n, :lists, :after, :parsed, :tree) do
+    def tree = self[:tree] ||= (self.parsed ||= Prism.parse(src, freeze: true)).then { |r| Tree.of(r.value, r.comments) if r.success? }
 
-        tree = Tree.of(result.value, result.comments)
+    def step(pass, states)
+      after[pass] ||= begin
+        count = Counter.new(n, lists.dup, states.source, states.undefined)
+        run = pass.new(src, tree.root, count, tree)
+        out = run.run
+        states.reach(out, count.n, count.lists).tap { |s| s.parsed ||= run.parsed if run.parsed&.source&.source == out }
       end
-      out = pass.new(src, tree.root, count, tree).run
-      tree = nil unless out == src
-      src = out
     end
-    src
+  end
+
+  # 1つのファイルを書き換える間に出てきた状態。同じ文面と Counter は、同じ State にまとめる
+  class States
+    # source: 最初の文面。undefined: 段が見つけた、定義のない名前を足していく並び（集めないなら nil）
+    attr_reader :source, :undefined
+
+    def initialize(source, undefined = nil)
+      @source = source
+      @undefined = undefined
+      @found = {}
+    end
+
+    # 最初の文面についての答え（nil もありうる）を、1度だけ block で求める
+    def start = defined?(@start) ? @start : @start = yield
+
+    def reach(src, n, lists)
+      @found[[src, src.encoding, n, lists]] ||= State.new(src, n, lists.freeze, {}.compare_by_identity)
+    end
+  end
+
+  # source から始める書き換えの状態。最後の1つだけを覚えておく
+  def states(source)
+    key, found = @states
+    key, found = @states = [source, States.new(source)] unless key == source
+    found
+  end
+
+  # 定義のない名前を集めるときは、段をはじめから動かす（覚えてある答えには、集めたものがない）
+  def rewrite(source, passes, undefined = nil)
+    states = undefined ? States.new(source, undefined) : states(source)
+    passes.reduce(states.reach(source, 0, {})) do |state, pass|
+      return source unless state.tree
+
+      state.step(pass, states)
+    end.src
   end
 
   # 木のノードの並び（上から、左から）と、それぞれの親。段は読むだけで、書き換えない
@@ -168,6 +209,9 @@ module SourceRewrite
       @counter = counter
     end
 
+    # run が、書き換えた文面を確かめるときに読んだもの（なければ nil）
+    attr_reader :parsed
+
     def run
       plan
       # `defined?(e)` の値は e の書き方で決まる
@@ -176,7 +220,8 @@ module SourceRewrite
 
       out = render(0, @src.bytesize, [@root]).force_encoding(@enc)
       # 書き換えた文面が読めないとき（括弧の付き方が変わるなど）は、何も書き換えない
-      Prism.parse(out).success? && out.count("\n") == @src.count("\n") ? out : @src.dup.force_encoding(@enc)
+      @parsed = Prism.parse(out, freeze: true)
+      @parsed.success? && out.count("\n") == @src.count("\n") ? out : @src.dup.force_encoding(@enc)
     rescue GiveUp, EncodingError
       # 文面を作るときに、書き換えられない形だとわかった。EncodingError は、名前と比べる文字列が、名前にできないバイト列のとき
       @src.dup.force_encoding(@enc)
@@ -446,6 +491,13 @@ module SourceRewrite
     # 評価しても何も起きず、いつ評価しても同じ値のもの
     # constant? のうち、self を含まないもの。self は、クラスの値になりうる
     def fixed_value?(n) = constant?(n) && descendants(n).none?(Prism::SelfNode)
+
+    # `s[k]`・`k === s` が置く `$~` を、このファイルが読むかもしれないか。`$~` はメソッドの呼び出しごとにあるので、
+    # 補いの関数の中で動かすと、呼んだ側から見えない。真なら、その場に展開する
+    def sets_last_match?(k)
+      @reads_match = [code.match?(/\$[~&`'+1-9]|\$LAST_MATCH_INFO|\blast_match\b/n)] if @reads_match.nil?
+      @reads_match[0] && !(constant?(k) || k.is_a?(Prism::InterpolatedStringNode) || k.is_a?(Prism::RangeNode))
+    end
 
     def constant?(n)
       case n

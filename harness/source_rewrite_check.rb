@@ -19,9 +19,10 @@ Encoding.default_external = Encoding::UTF_8
 require_relative "required_files"
 require_relative "source_rewrite"
 require_relative "time_limit"
+require_relative "warm"
 
 ROOT_DIR = File.expand_path("..", __dir__)
-RUBY = ENV["CRUBY"] || RbConfig.ruby
+CRUBY = ENV["CRUBY"] || RbConfig.ruby
 
 opts = { jobs: Etc.nprocessors, sample: 1, how: :apply }
 OptionParser.new do |o|
@@ -32,14 +33,14 @@ end.parse!
 
 # 書き換えが写している表（トップレベルの組み込みのクラス、ライブラリの定義にないメソッド）が、CRuby と一致するか
 def table_problems
-  loaded = Open3.capture2(RUBY, "-W0", "--disable-gems", "-e", "puts Object.constants.select { |c| Object.autoload?(c).nil? && Object.const_get(c).is_a?(Module) }")[0].split.map(&:to_sym)
+  loaded = Open3.capture2(CRUBY, "-W0", "--disable-gems", "-e", "puts Object.constants.select { |c| Object.autoload?(c).nil? && Object.const_get(c).is_a?(Module) }")[0].split.map(&:to_sym)
   out = ["CORE_NAMES にない組み込みのクラス: #{(loaded - SourceRewrite::CORE_NAMES).inspect}"] unless (loaded - SourceRewrite::CORE_NAMES).empty?
   out ||= []
   pass = SourceRewrite::LibraryPass
   pass::MISSING.each do |lib, missing|
     next if missing.nil?
 
-    real = Open3.capture2(RUBY, "-W0", "-r", lib, "-e", "puts #{pass::CLASS_OF[lib]}.instance_methods(false)")[0].split.map(&:to_sym)
+    real = Open3.capture2(CRUBY, "-W0", "-r", lib, "-e", "puts #{pass::CLASS_OF[lib]}.instance_methods(false)")[0].split.map(&:to_sym)
     real.reject! { |m| m.end_with?("!") } if lib == "ostruct"
     left = real - missing - pass::UNDEFINED.fetch(lib, []) - pass.source(lib)[1].keys
     out << "#{lib} の定義にも MISSING にもないメソッド: #{left.inspect}" unless left.empty?
@@ -107,7 +108,8 @@ def preludes(dir, src)
 end
 
 # record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
-def run(dir, path, src, streams, record: nil, recording: false)
+# warm なら、起動したまま使い回す CRuby（harness/warm.rb）で動かしてよい
+def run(dir, path, src, streams, record: nil, recording: false, warm: false)
   # 例外のメッセージの中のパスが前後で変わらないように、同じ名前のファイルに置く
   sub = Dir.mktmpdir(nil, dir)
   file = File.join(sub, File.basename(path))
@@ -117,13 +119,23 @@ def run(dir, path, src, streams, record: nil, recording: false)
         else {}
         end
   input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8", **env }, "timeout", "-k", "1", "40", RUBY, streams ? "-W1" : "-W0", *(["-r", RECORD_PRELUDE] if recording), *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true, **cpu_limit(10))
+  args = [*(["-r", RECORD_PRELUDE] if recording), *preludes(dir, src)]
+  # 起動のときのオプションが要るもの・入力や環境変数のあるものは使い回さない
+  if warm && env.empty? && input.empty? && args.each_slice(2).all? { _1[0] == "-r" }
+    out, err, status = Dir.chdir(sub) { Warm.cruby(File.basename(path), 10, level: streams ? 1 : 0, before: args.each_slice(2).map(&:last)) }
+    return [out.b, status, first_error(err.b, streams)] if out
+  end
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8", **env }, "timeout", "-k", "1", "40", CRUBY, streams ? "-W1" : "-W0", *args, File.basename(path), chdir: sub, stdin_data: input, binmode: true, **cpu_limit(10))
   # 上限は CPU 時間で 10 秒（ほかの検査と同時に流しても、混み具合で結果が変わらないように）。眠ったままのプログラムは 40 秒で止める
   return nil if timed_out?(st)
 
-  # 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
+  [out, st.exitstatus || st.termsig, first_error(err, streams)]
+end
+
+# 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
+def first_error(err, streams)
   lines = streams ? err.lines.grep(/\A[^ ]*:\d+:in '.*\([\w:]+\)$|\A#{MARK}/) : err.lines
-  [out, st.exitstatus || st.termsig, lines.first.to_s.sub(/\A(?:\(eval at [^)]*\)|[^ ]*):\d+:in '[^']*': /, "")]
+  lines.first.to_s.sub(/\A(?:\(eval at [^)]*\)|[^ ]*):\d+:in '[^']*': /, "")
 end
 
 # 記録した時刻の列を、1行に1つずつ書いたファイル。前が途中で止められて記録がなければ、空の列
@@ -147,7 +159,8 @@ end
 def struct_stop?(a, b) = b[1] != 0 && b[2].match?(/\Astack level too deep|\Aundefined method 'dig' for /) && a[0].start_with?(b[0])
 
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
-def check(dir, f, skip, how)
+# 起動を使い回して同じにならなければ、1本ずつ起動して比べ直す
+def check(dir, f, skip, how, warm: true)
   src = RequiredFiles.read(f)
   return [false, false, false, nil] unless src.valid_encoding?
 
@@ -160,11 +173,13 @@ def check(dir, f, skip, how)
   streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
-  a = run(dir, f, src, streams, record:, recording: !record.nil?)
-  b = run(dir, f, new, streams, record:)
+  a = run(dir, f, src, streams, record:, recording: !record.nil?, warm:)
+  b = run(dir, f, new, streams, record:, warm:)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
   return [true, true, false, nil] if a && a == b
+  return check(dir, f, skip, how, warm: false) if warm
+
   return [true, true, true, nil] if a && b && (outside?(a, b) || (how == :structs && struct_stop?(a, b)))
   return [true, true, true, nil] if a.nil? || a != run(dir, f, src, streams)
 

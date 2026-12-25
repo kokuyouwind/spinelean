@@ -774,11 +774,15 @@ module SourceRewrite
     # 1回に1組だけまとめるので、変わらなくなるまで繰り返す
     def run
       src = @src.dup.force_encoding(@enc)
+      root = @root
+      tree = @tree
       loop do
-        out = Merge.new(src, Prism.parse(src).value, @counter).run
+        out = Merge.new(src, root, @counter, tree).run
         return src if out == src
 
         src = out
+        root = Prism.parse(src).value
+        tree = Tree.of(root)
       end
     end
 
