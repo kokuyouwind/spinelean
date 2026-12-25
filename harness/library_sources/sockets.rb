@@ -79,7 +79,13 @@ class SocketFile__sr < FileData__sr
   def initialize(server)
     @writer = nil
     @server = server
+    # 権限や名前の数を変えられる。中身と属性は聞かれたら止まる
+    @perm = [511, nil]
+    @times = [[nil], [nil], [nil], [nil]]
+    @ino = [nil]
+    @names = 1
   end
+  def __sr_stat = __sr_out_of_model("the attributes of a socket file")
   def __sr_server = @server
   def io = __sr_out_of_model("the contents of a socket file")
 end

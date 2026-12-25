@@ -113,6 +113,7 @@ module SourceRewrite
     # ほかの書き換えを決めた後に、比べる値を包む
     def ordered_definition
       return if @ordered.empty?
+      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :class }
 
       @ordered.each do |r|
         was = @edits[r]

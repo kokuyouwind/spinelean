@@ -126,11 +126,20 @@ module SourceRewrite
       writes = same.reject { |x| read?(x) }
       w = writes[0]
       raise Unknown unless writes.size == 1 && (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::LocalVariableWriteNode)) && w.location.end_offset <= n.location.start_offset && always?(w)
+      raise Unknown unless local || reaches?(n, w)
 
       deep = descendants(w.value).any? { |x| x != w.value && (x.is_a?(Prism::ArrayNode) || x.is_a?(Prism::HashNode) || x.is_a?(Prism::StringNode)) }
       raise Unknown unless same.all? { |x| x.equal?(w) || x.location.start_offset > n.location.start_offset && frozen?(w.value) || untouched?(x, deep) }
 
       w
+    end
+
+    # 定数の読み n が、w で入れた定数に着くか。`A::K` は、A の本体で入れたもの
+    def reaches?(n, w)
+      space = enclosing(w, *SPACES)
+      return space.nil? ? n.parent.nil? : n.parent&.slice == space.constant_path.slice && enclosing(space, *SPACES).nil? if n.is_a?(Prism::ConstantPathNode)
+
+      space.nil? || descendants(space).any? { |x| x.equal?(n) }
     end
 
     def read?(x) = x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode) || x.is_a?(Prism::LocalVariableReadNode)
@@ -155,7 +164,7 @@ module SourceRewrite
       return true if up.is_a?(Prism::StatementsNode) && @parent[up].is_a?(Prism::EmbeddedStatementsNode)
       return false unless up.is_a?(Prism::CallNode) && up.receiver.equal?(x)
 
-      ((READERS.include?(up.name) && (!deep || up.block.nil?)) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))) && (!SELVES.include?(up.name) || kept?(up, deep))
+      ((READERS.include?(up.name) && (!deep || (up.block.nil? && !(up.name == :sum && up.arguments)))) || (LENDERS.include?(up.name) && (!deep || used_for_members?(up)))) && (!SELVES.include?(up.name) || kept?(up, deep))
     end
 
     # 名前の値そのものを返す式 c の結果を、捨てるか、書き換えずに読むだけか

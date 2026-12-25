@@ -130,6 +130,8 @@ module SourceRewrite
       names = [k]
       # 走査している配列に足して、孫までたどる
       names.each { |up| names.concat(@nodes.select { |x| x.is_a?(Prism::ClassNode) && x.superclass&.slice == up.to_s }.map(&:name).uniq - names) }
+      # `M::C` は、トップレベルの C と名前だけでは区別できない
+      raise GiveUp if @nodes.any? { |x| x.is_a?(Prism::ClassNode) && names.include?(x.name) && !(x.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(x, Prism::ClassNode, Prism::ModuleNode).nil?) }
       raise GiveUp if @defs.key?(:class) || %i[to_s name].any? { |m| @defs[m]&.any? { |d| d.receiver || enclosing(d, Prism::SingletonClassNode) } }
 
       "[#{names.map { |n| n.to_s.inspect }.join(", ")}].include?(#{r}.class.to_s)"
