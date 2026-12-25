@@ -122,8 +122,10 @@ Array.new(4) do
       json = lean_json(src, path)
       results[i] =
         if json.is_a?(Exception) then [:unreadable]
-        elsif (l = run_lean(json, "cruby", timeout: 60)).exc == "LeanOutOfModel" then [:oom]
-        else [:ran, l, run_cruby(path, timeout: 60)]
+        else
+          l = run_lean(json, "cruby", timeout: 60)
+          want = run_cruby(path, timeout: 60)
+          l.stopped? && l.agrees?(want) ? [:oom] : [:ran, l, want]
         end
     end
   end

@@ -25,6 +25,12 @@ SPINEL_RUN_MEM = Integer(ENV.fetch("SPINEL_RUN_MEM", (4 * 1024**3).to_s))
 
 Result = Struct.new(:stdout, :status, :exc, keyword_init: true) do
   def show = "exit=#{status} exc=#{exc.inspect} stdout=#{stdout.inspect}"
+
+  # 意味論の対象外で止まったか
+  def stopped? = exc == "LeanOutOfModel"
+
+  # 意味論の結果 self が、CRuby か Spinel の結果 want と合うか。対象外で止まったものは、止まる前の出力が want の出力の始まりと同じか
+  def agrees?(want) = stopped? ? want.stdout.b.start_with?(stdout.b) : to_h == want.to_h
 end
 
 # プログラムが自分で標準エラー出力に書いた行を飛ばして、捕まえなかった例外の行を探す

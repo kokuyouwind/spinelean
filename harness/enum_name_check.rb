@@ -125,10 +125,12 @@ Array.new([Etc.nprocessors, 4].min) do
         next
       end
       lean = run_lean(json, "cruby", timeout: 20)
-      next if %w[LeanOutOfModel LeanOutOfFuel].include?(lean.exc)
+      next if lean.exc == "LeanOutOfFuel"
 
       cruby = run_cruby(src, timeout: 20)
-      cruby.stdout == lean.stdout && cruby.status == lean.status && cruby.exc == lean.exc ? same << i : bad << "#{src}\n  CRuby  #{cruby.show}\n  意味論 #{lean.show}"
+      next if lean.stopped? && lean.agrees?(cruby)
+
+      lean.agrees?(cruby) ? same << i : bad << "#{src}\n  CRuby  #{cruby.show}\n  意味論 #{lean.show}"
     end
   end
 end.each(&:join)

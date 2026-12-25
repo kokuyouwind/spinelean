@@ -15,9 +15,9 @@
 #
 # 1件ごとに次のどれかに分ける。
 #   読めない        Prism → 意味論の AST（harness/ast.rb）が受け付けない、または意味論が受け付けないクラスの定義
-#   意味論の対象外  読めるが、意味論が挙動を定めない（LeanOutOfModel）
+#   意味論の対象外  読めるが、意味論が挙動を定めない（LeanOutOfModel）。止まる前の出力は、期待する出力の始まりと同じ
 #   fuel 切れ      fuel・時間が足りない
-#   不一致          意味論で定まるが、期待する出力と違う（意味論の誤りの候補）
+#   不一致          期待する出力と違う（意味論の誤りの候補）。対象外で止まったものは、止まる前の出力がもう違うとき
 #   仕様差          期待する出力と違うが、期待する出力が CRuby と違う Spinel 固有の挙動（`# spinel: not-cruby` の印か SPEC_DIFF）
 #   一致            意味論で定まり、期待する出力と同じ
 # --update で docs/coverage/<corpus>.md に結果を書く（手で編集しない）。make check には入れない（数千件で数十分かかる）
@@ -32,6 +32,7 @@ end
 Encoding.default_external = Encoding::UTF_8
 require_relative "runners"
 require_relative "spinelean_hints"
+require_relative "known_differences"
 
 # strip_cr: 比べる前に、出力と期待する出力の行末の \r を落とす（Spinel の Makefile のテストと同じ比べ方。`sed 's/\r$//'`）
 # input: 起動したときの外の入力（harness/program_input.rb）
@@ -54,6 +55,8 @@ module Corpus
   SPEC_DIFF = {
     "class_value_method_call.rb" => "クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）",
     "masgn_boxed_ivar_slot_mismatch.rb" => "Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）",
+    "integer_chr_encoding_name.rb" => "0x100.chr(Encoding::BINARY) の例外の文が、期待する出力と CRuby 4.0.4 で違う",
+    "lazy_each_block_answers_nil.rb" => "Lazy の each の値が、期待する出力では nil、CRuby 4.0.4 では元の配列",
     "regexp_capture_ceiling.rb" => "括弧の群が32個以上の正規表現を RegexpError で断る（CRuby は上限がない）",
     "typed_hash_store_refuses_foreign_kind.rb" => "Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）",
   }.freeze
@@ -71,8 +74,7 @@ module Corpus
       name = File.basename(f)
       not_cruby = src.b[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
       # 引数か標準入力を渡して起動するテスト。引数は Spinel の mk/test.mk と同じく空白で分ける（docs/decisions/2026-12-23-argv-args.md）
-      side = ->(ext) { File.exist?("#{f}.#{ext}") ? File.read("#{f}.#{ext}") : "" }
-      input = ProgramInput.new(args: side["args"].split, stdin: side["stdin"], env: TEST_ENV)
+      input = ProgramInput.beside(f, env: TEST_ENV)
       Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true, input:)
     end
     [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
@@ -131,6 +133,8 @@ module Corpus
   end
 end
 
+STOPPED_LATE = "対象外で止まる前の出力が違う"
+
 def first_problem(c)
   (SpinelAst.problems(c.source, c.name).first || "入れ子が深すぎて読めない").to_s
 rescue SystemStackError
@@ -149,16 +153,22 @@ def classify(c, mode, fuel_timeout)
 
   out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
   return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
+  # 途中で止められたものは、出力が途中までしかないので比べない
+  return Outcome.new(name: c.name, kind: :fuel, reason: "シグナル #{st.termsig} で止められた") if st.signaled? && st.termsig != 9
   return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if st.termsig == 9 || err.start_with?("INTERNAL PANIC: out of memory")
 
   exc = exception_class(err)
+  plain = ->(s) { c.strip_cr ? s.b.gsub(/\r$/, "") : s.b }
+  got, want = plain[out], plain[c.expected]
   reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")
   case exc
-  when "LeanOutOfModel" then Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason))
+  when "LeanOutOfModel"
+    return Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason)) if want.start_with?(got)
+
+    Outcome.new(name: c.name, kind: c.spec_diff ? :spec_diff : :mismatch, reason: c.spec_diff || STOPPED_LATE)
   when "LeanOutOfFuel" then Outcome.new(name: c.name, kind: :fuel, reason: "fuel 切れ")
   else
-    same = c.strip_cr ? out.b.gsub(/\r$/, "") == c.expected.b.gsub(/\r$/, "") : out == c.expected
-    kind = same ? :match : (c.spec_diff ? :spec_diff : :mismatch)
+    kind = got == want ? :match : (c.spec_diff ? :spec_diff : :mismatch)
     Outcome.new(name: c.name, kind:, reason: kind == :spec_diff ? c.spec_diff : nil)
   end
 end
@@ -247,12 +257,18 @@ unless spec_diffs.empty?
   lines << ""
   spec_diffs.each { lines << "- #{_1.name}: #{_1.reason}" }
 end
-mismatches = outcomes.select { _1.kind == :mismatch }.map(&:name)
+known, mismatches = outcomes.select { _1.kind == :mismatch }.partition { KnownDifferences[_1.name] }
+unless known.empty?
+  lines << ""
+  lines << "## 不一致のうち、原因のわかっているもの（harness/known_differences.tsv）"
+  lines << ""
+  known.each { |o| lines << KnownDifferences[o.name].then { |r| "- #{o.name}: #{r.reason}（#{r.cause}）" } }
+end
 unless mismatches.empty?
   lines << ""
   lines << "## 不一致（意味論の誤りの候補。#{mismatches.size} 件のうち先頭 30 件）"
   lines << ""
-  mismatches.first(30).each { lines << "- #{_1}" }
+  mismatches.first(30).each { |o| lines << "- #{o.name}#{"（#{o.reason}）" if o.reason}" }
 end
 report = lines.join("\n") + "\n"
 

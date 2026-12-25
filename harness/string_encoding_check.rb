@@ -308,8 +308,8 @@ def check_compare(seed, count)
         { "cruby" => run_cruby(path, timeout: 30), "spinel" => run_spinel(path, build, timeout: 60) }.each do |m, want|
           got = run_lean(json, m, timeout: 60)
           lock.synchronize do
-            if got.exc == "LeanOutOfModel" then counts[:"oom_#{m}"] += 1
-            elsif got.to_h == want.to_h then counts[:"ok_#{m}"] += 1
+            if got.stopped? && got.agrees?(want) then counts[:"oom_#{m}"] += 1
+            elsif got.agrees?(want) then counts[:"ok_#{m}"] += 1
             else wrong << [m, src, want, got]
             end
           end

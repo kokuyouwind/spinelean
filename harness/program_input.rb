@@ -26,6 +26,13 @@ ProgramInput = Data.define(:args, :stdin, :env) do
     given.empty? ? [none] : given
   end
 
+  # Spinel のテストの入力。引数と標準入力は、同じ名前のファイル（`x.rb.args`・`x.rb.stdin`）にある
+  # 環境変数は、env で決めないなら、上の lines と同じく ENV を使うものだけ空にする
+  def self.beside(path, env: (File.binread(path).match?(/\bENV\b/n) ? {} : nil))
+    args, stdin = %w[args stdin].map { |k| File.exist?("#{path}.#{k}") ? File.read("#{path}.#{k}") : "" }
+    new(args: args.split, stdin:, env:)
+  end
+
   def none? = args.empty? && stdin.empty? && (env.nil? || env.empty?)
 
   # プログラムが受け取る環境変数。CRuby は inspect の結果と、引数と入力の文字列の encoding をロケールで決めるので、UTF-8 にする
