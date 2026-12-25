@@ -57,7 +57,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
   - 書き換えできる String: `String.new`・`String.new(s)`・`s.dup`・リテラルに書いた `+"..."` で作り、`<<`（String と 0〜127 の Integer）・`concat`・`prepend`・`replace`・`clear` で書き換える。リテラルや `"a" + b`・`"#{x}"` の結果はそのままでは書き換えられない（`+"..."` か `dup` で作り直す）。`s == "a"`・`"a" == s`・`"a" + s`・`s * 3` のように、比べる・つなぐ・繰り返すときは書き換えできる String を左右どちらに書いてもよい（`s % x` はまだ）
   - Integer・Float: 四則演算と比較、`to_s`・`to_f`・`to_i`・`floor`・`ceil`・`round`・`truncate`（Float は桁数指定も可能）、Integer の `even?`・`odd?`・`zero?`・`abs`・`chr`（印字可能な ASCII と `\n` など名前付きの制御文字）
   - Symbol: `==`・`!=`・`to_s`・`to_sym`・`inspect`・`length`・`size`（String の `to_sym` も含む）、`case/when` の `when :a`
-  - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`
+  - Range: `include?`・`member?`・`cover?`・`===`・`first`・`last`・`sum`・`count`・`min`・`max`。端は数と String のほか、`<=>` を定義したオブジェクト・Symbol・Time もよい
 - 出力: `puts`・`p`・`print`・`printf`（`p`・`puts` は自分で定義したクラスのオブジェクトも CRuby と同じ形で出す）。書式指定は `format`・`sprintf`・`"%05.2f" % x`・`"%d-%d" % [a, b]`（`%d`・`%i`・`%u`・`%x`・`%X`・`%o`・`%b`・`%f`・`%s`・`%%` と、フラグ `-`・`0`・`+`・空白、幅、精度）
 
 ## 3. ふつうの Ruby からの書き換え

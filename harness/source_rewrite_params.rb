@@ -41,7 +41,7 @@ module SourceRewrite
         g.defs.each { |d, _| @edits[d] = -> { def_text(d) } }
         g.calls.each { |c| @edits[c] = -> { call_text(c, g.defs[0][0].parameters.requireds.size) } }
       end
-      prepend_definitions { BLOCK_VALUE } if chosen.any? { |g| g.calls.any? { |c| unknown_block?(c) } }
+      prepend_definitions { BLOCK_VALUE } if chosen.any? { |g| g.calls.any? { |c| unknown_block?(c) && !made_block?(c) } }
     end
 
     # Hash にも to_proc がある。Symbol と Hash と Method から作る Proc は、ここでは作らない
@@ -94,7 +94,13 @@ module SourceRewrite
     end
 
     # 値を調べる関数を通せるか。Proc は引数の列の途中に入るので、後ろの引数より先に評価されてよいときだけ
-    def checkable?(c, followed) = !followed && !c.block.expression.is_a?(Prism::SymbolNode) && !helpers_redefined? && !code.match?(/\b(?:to_proc|method_missing|BasicObject)\b/n) && (method_names & %i[class is_a? nil?]).empty?
+    def checkable?(c, followed) = !followed && (made_block?(c) || uses_plain_values?(c))
+
+    # 前の段が、もう Proc か nil にした値か（BlockArgumentPass）
+    def made_block?(c) = c.block.is_a?(Prism::BlockArgumentNode) && (e = c.block.expression).is_a?(Prism::CallNode) && e.receiver.nil? && e.name.to_s == BlockArgumentPass::VALUE
+
+    # 自作の to_proc を持つ値などがないか。`v.to_proc` と呼ぶだけの文面はよい
+    def uses_plain_values?(c) = !c.block.expression.is_a?(Prism::SymbolNode) && !helpers_redefined? && !code.match?(/(?<!\.)\b(?:to_proc|method_missing|BasicObject)\b/n) && (method_names & %i[class is_a? nil?]).empty?
 
     # `C.f(b = proc { … }, &b)` のように、引数が、ブロックに渡す変数を書き換えるか
     def rebinds_block?(c)
@@ -126,7 +132,7 @@ module SourceRewrite
       given = case b
               when nil then c.is_a?(Prism::SuperNode) ? enclosing(c, Prism::DefNode).parameters.block.name.to_s : "nil"
               when Prism::BlockNode then "proc #{text(b)}"
-              else unknown_block?(c) ? "#{PREFIX}block_value(#{text(b.expression)})" : text(b.expression)
+              else unknown_block?(c) && !made_block?(c) ? "#{PREFIX}block_value(#{text(b.expression)})" : text(b.expression)
               end
       "#{head_text(c, c.is_a?(Prism::CallNode) ? c.receiver : nil)}(#{[*as.first(front).map { text(_1) }, given, *as.drop(front).map { text(_1) }].join(", ")})"
     end

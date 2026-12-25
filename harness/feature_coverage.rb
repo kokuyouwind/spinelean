@@ -202,16 +202,16 @@ AST_LOCK = Mutex.new
 
 def semantics(src, name, input)
   prog, problem = AST_LOCK.synchronize do
-    [SpinelAst.with_input(SpinelAst.program(src, name), input), nil]
+    [SpinelAst.program(src, name), nil]
   rescue SpinelAst::Unsupported
     [nil, SpinelAst.problems(src, name).first.to_s]
   end
   return { reason: SpineleanHints.explain(problem)[0].to_s.sub(/（出力は.*\z/, "") } if problem
 
-  r = run([LEAN_SEM, "spinel"], stdin_data: JSON.generate(prog, max_nesting: 0), timeout: 20)
+  r = run_lean_input(prog, input, "spinel", timeout: 20)
   return { reason: "時間切れ" } if r.exc == "Timeout"
 
-  { out: r.stdout, exc: r.exc, reason: r.exc == "LeanOutOfModel" ? "意味論の対象外" : r.exc }
+  { out: r.stdout, exc: r.exc, reason: { "LeanOutOfModel" => "意味論の対象外", "DependsOnInput" => "乱数か時刻の値で出力が変わる" }.fetch(r.exc, r.exc) }
 end
 
 def run_probe(pr, name)

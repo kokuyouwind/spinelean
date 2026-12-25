@@ -13,12 +13,13 @@ module SourceRewrite
 
     private
 
-    # hidden: 足したクラスの名前から、見せる名前。bare: そのうち、to_s が番地になるもの
-    def hide_classes(hidden, bare = [])
+    # hidden: 足したクラスの名前から、見せる名前。bare: そのうち、to_s が番地になるもの。
+    # shown: 足したクラスの inspect に、その名前が出るか
+    def hide_classes(hidden, bare = [], shown: true)
       caught = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
       raise GiveUp unless caught.all?(Prism::LocalVariableTargetNode)
       # 自作の inspect・message は、文字列を返すとは限らない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) && !n.slice.include?(PREFIX) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (shown ? %i[inspect message class] : %i[message class]).include?(n.name) && !n.slice.include?(PREFIX) }
 
       caught = caught.map(&:name).uniq
       @nodes.each do |n|
@@ -26,11 +27,14 @@ module SourceRewrite
         when Prism::CallNode
           asked_class(n, hidden) if n.name == :class && n.receiver && !class_name?(n.receiver) && !constant_value?(n.receiver)
           addressed(n, bare) if n.name == :to_s && bare.any? && n.receiver && arguments_none?(n) && !class_name?(n.receiver) && !constant_value?(n.receiver)
-          next unless n.name == :inspect && !n.receiver.nil? && !n.safe_navigation? && !constant_value?(n.receiver) || n.name == :message && exception?(n.receiver, caught)
+          next unless shown && n.name == :inspect && !n.receiver.nil? && !n.safe_navigation? && !constant_value?(n.receiver) || n.name == :message && exception?(n.receiver, caught)
 
           n.name == :message ? shown_message(n, hidden) : @edits[n] = -> { inner(n) + hidden.sort_by { |c, _| -c.size }.map { |c, k| ".gsub(\"#{c}\", \"#{k}\")" }.join.b }
         when Prism::LocalVariableReadNode, Prism::GlobalVariableReadNode
-          raise GiveUp if exception?(n, caught) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && CAUGHT.include?(up.name))
+          next if !exception?(n, caught) || (up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && CAUGHT.include?(up.name)
+          raise GiveUp if shown
+
+          @edits[n] = -> { "(#{hidden.keys.map { |c| "#{inner(n)}.to_s.include?(\"#{c}\")" }.join(" || ")} ? #{PREFIX}out_of_model(\"an exception with the name of a class that the rewriting added\") : #{inner(n)})" }
         end
       end
     end

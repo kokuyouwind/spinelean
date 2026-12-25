@@ -186,11 +186,11 @@ The whole program becomes `<Module>.programWith args`, a function of the argumen
 
 If you pass `ARGV` to a method, as in `puts total(ARGV)`, you can use the method's specification (which holds for any array of strings) as it is.
 
-### Runs with standard input and environment variables
+### Runs with standard input, environment variables, a UTC offset, random numbers, and the clock
 
-For a program that uses standard input (`gets`, `$stdin`, and others) or `ENV`, register the file with `--input` (`bin/spinelean add FILE.rb Module --input`). Use this option also when the program uses `ARGV` together with them.
-The whole program becomes `<Module>.programWith input`, where `input` is a `ProgramInput` with the fields `args`, `stdin`, and `env` (`lean/SpinelSem/Input.lean`).
-Examples: `Specs/StdinStripComments.lean` (standard input) and `Specs/EnvGreeting.lean` (environment variables). The shortest one is `tests/spinelean_add/SpineleanInput.hand.lean`.
+For a program that uses standard input (`gets`, `$stdin`, and others) or `ENV`, or a `Time` in the local time zone (`Time.new(2024, 1, 1)`, `Time.at(0).hour`, and others), or random numbers whose value can change the result (`rand(6)`, `xs.shuffle`, and others), or the current time (`Time.now`, `Process.clock_gettime`), register the file with `--input` (`bin/spinelean add FILE.rb Module --input`). Use this option also when the program uses `ARGV` together with them.
+The whole program becomes `<Module>.programWith input`, where `input` is a `ProgramInput` with the fields `args`, `stdin`, `env`, `zone`, `random`, and `clock` (`lean/SpinelSem/Input.lean`).
+Examples: `Specs/StdinStripComments.lean` (standard input), `Specs/EnvGreeting.lean` (environment variables), `Specs/TimeZoneDays.lean` (the UTC offset), `Specs/RandomDeal.lean` (random numbers), and `Specs/ClockMonthEnd.lean` (the clock). The shortest one is `tests/spinelean_add/SpineleanInput.hand.lean`.
 
 - `InputOk m i`: the assumption about the input. `gets` reads files when there are arguments, so a program that uses `gets` needs `i.args = []`.
 - `inputOutput m i`: the result of the whole program as a function of the input. Write the lines of standard input as `inputLines i.stdin`, and the value of an environment variable as `envGet i.env "NAME"`.
@@ -198,6 +198,18 @@ Examples: `Specs/StdinStripComments.lean` (standard input) and `Specs/EnvGreetin
 - `input_ok_examples`: a run without input, and the inputs on the `# input: {"stdin": "a\n", "env": {"A": "1"}}` lines at the top of the Ruby file, satisfy the assumption.
 
 In the generated code, `gets` is `shift` on `STDIN`, the array of lines not read yet. Prove the specification of `while (line = gets)` by induction on the remaining lines (`Specs/StdinStripComments.lean`). Prove the specification of `while (c = $stdin.getc)` by induction on the remaining characters (`Specs/StdinStripCr.lean`).
+
+`i.zone` is the UTC offset of the machine in seconds (32400 for Japan). To set it in the differential tests, write `# input: {"zone": 32400}` at the top of the Ruby file.
+The offset is assumed to stay the same during the whole run, so theorems do not cover a run in a time zone with daylight saving time.
+If you do not need local time, use `Time.utc(…)` or give the offset, as in `Time.new(…, "+09:00")`. Then you do not need this assumption.
+
+`i.random` is the list of non-negative integers from which random numbers are made. Each request takes integers from the front of the list. `rand(n)` is the remainder modulo n, `rand` is the remainder modulo 2^53 divided by 2^53, and `shuffle` of n elements is the permutation given by n - 1 integers. If the list is too short, the program is out of the model.
+A seed, as in `Random.new(42)`, does not fix the values, because CRuby and Spinel use different generators. Two generators with the same seed return the same values after the same sequence of requests.
+To cover every random number, list every combination of values in `InputOk`. For a shuffle of four cards, these are the 24 combinations of `a < 4`, `b < 3`, and `c < 2` (`Specs/RandomDeal.lean`).
+In the differential tests, the list on a line such as `# input: {"random": [2, 1, 1]}` is given only to the semantics. CRuby and Spinel use their own generators, so write a program whose output does not depend on the values.
+
+`i.clock` is a list of nanoseconds. Each reading of the clock takes the first element. For `Time.now` the element is the number of nanoseconds since 1970, and for `Process.clock_gettime` it is the reading before conversion to the unit.
+The list is not assumed to be in increasing order. If a theorem needs a clock that never goes back, state that in `InputOk`. A list on a line such as `# input: {"clock": [1798761600000000000]}` is also given only to the semantics.
 
 ## 5. When the scaffold cannot be generated
 

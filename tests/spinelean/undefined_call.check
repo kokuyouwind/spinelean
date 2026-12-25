@@ -1,7 +1,6 @@
 spinelean: tests/spinelean/undefined_call.rb は spinelean の Ruby の外です（2 か所）
-  7 行目: Kernel のメソッド `rand` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`）
-       7 | puts rand(twice(21))
-         → 乱数はまだありません（出力が決まらないので定理にできません）
+  7 行目: Kernel のメソッド `system` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`）
+       7 | puts system(twice(21))
   8 行目: `total` はこのファイルで定義されていません
        8 | puts total
          → spinelean の Ruby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）

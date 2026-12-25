@@ -9,7 +9,7 @@ class RegexpValues
   TAKERS = %i[[] []= slice slice! partition rpartition byteindex byterindex index rindex start_with? === match match? split
               sub gsub sub! gsub! scan =~ !~ grep grep_v].freeze
   # 値が Regexp にならない、組み込みのメソッド
-  FIXED_CALLS = %i[+ - * / % size length to_i to_s to_sym succ pred begin downcase upcase strip has_key? key?].freeze
+  FIXED_CALLS = %i[+ - * / % size length b to_i to_s to_sym succ pred begin downcase upcase strip has_key? key?].freeze
   LITERALS = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode,
               Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::RangeNode, Prism::ArrayNode, Prism::HashNode, Prism::KeywordHashNode, Prism::LambdaNode].freeze
 

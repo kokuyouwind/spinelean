@@ -17,7 +17,7 @@ module SourceRewrite
   # 組み込みのメソッドが中で `==` を呼ぶところ（`Array#index` など）は文面に出ないので、そういう呼び出しのあるファイルでは `==` を書き換えない。
   class OperatorPass < Pass
     # 値を文字列にするところの関数（to_s の結果が String であることを確かめる）と、そこから呼ぶ関数
-    TEXTS = { text: [], show: %i[text], join: %i[text] }.freeze
+    TEXTS = { text: [], show: %i[text], join: %i[text], join_all: %i[text] }.freeze
     SUMS = %i[sum sum_by].freeze
     # 配列の要素を引数と `==` で比べるもの。同じオブジェクトなら `==` を呼ばない
     SEARCHES = %i[include index find_index count].freeze
@@ -29,7 +29,7 @@ module SourceRewrite
     # `==` を定義したファイルで、一緒に定義していると書き換えないもの（Object#=== は `==` を呼ぶ）
     LEFT = %i[===].freeze
     # 呼ぶメソッドの名前・あるメソッドの一覧・呼び出しの並びを見せるもの
-    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|prepend|const_set|def\s+coerce|Module\.new|Class\.new)(?!\w)/n
+    REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|(?<![a-z_0-9)\]"]\.|def )prepend|prepend[ (]\s*[A-Z]|const_set|def\s+coerce|Module\.new|Class\.new)(?!\w)/n
     # 組み込みのメソッドのうち、中で演算子を呼ぶもの（算術は合計と範囲の歩幅、`<`・`>` は比べた結果の符号）
     INSIDE = { %i[+ - * / %] => %i[sum step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
     # 引数か要素を `==` で比べる組み込みのメソッド
@@ -58,7 +58,7 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == n.name } }
 
-      raise GiveUp if defs.any? { |d| d.name == :to_s && (singleton_def?(d) || d.parameters) }
+      raise GiveUp if defs.any? { |d| d.name == :to_s && singleton_def?(d) }
 
       own = defs.group_by { |d| singleton_def?(d) ? :singleton : :instance }
       @single = below((own[:singleton] || []).group_by { |d| owner_name(d) }.transform_values { |ds| ds.map(&:name) })
@@ -105,7 +105,7 @@ module SourceRewrite
     def check_to_s
       # 文字列か配列への変換が先に試される。書き出しを自分で定義していると、渡る値が変わる
       # StreamPass が書き出しを関数にした後なら、書き出す値はその関数が文字列にする
-      raise GiveUp if code.match?(/\b(?:to_ary|to_str)\b|\$[,;]|\bdef (?:self\.)?join\b/n)
+      raise GiveUp if code.match?(/\$[,;]/n) || @nodes.any? { |n| (n.is_a?(Prism::DefNode) ? n.name.to_s : (n.unescaped if n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)))&.b&.match?(/\Ato_(?:ary|str)\z/n) }
       raise GiveUp if !streams? && code.match?(/\$(?:stdout|stderr)|\bdef (?:self\.)?(?:write|print|puts)\b|\b(?:sys|p)?write(?:_nonblock)?\b/n)
       @owners[:to_s].each do |o|
         raise GiveUp if ancestors_of(o).any? { |c| CORE_ERRORS.include?(c) }
@@ -172,7 +172,7 @@ module SourceRewrite
     def check_builtins
       called = @nodes.grep(Prism::CallNode).map(&:name)
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && LEFT.include?(n.name) } && @owners.key?(:==)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send method].include?(n.name) && !n.arguments&.arguments&.first.is_a?(Prism::SymbolNode) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send method].include?(n.name) && !n.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && !last_arm?(n) }
 
       INSIDE.each do |ops, names|
         used = names.select { |m| m == :% ? range_step? : called.include?(m) }
@@ -182,6 +182,18 @@ module SourceRewrite
         used = [] if ops.include?(:<) && signs?
         raise GiveUp if used.any? && ops.any? { @owners.key?(_1) }
       end
+    end
+
+    # SendPass が名前ごとに分けた呼び出しの、最後の枝か。書き換える演算子は、どれも前の枝にあること。to_s は、なければ Object#to_s になり、
+    # 対象外で止まる
+    def last_arm?(n)
+      up = @parent[n]
+      return false unless up.is_a?(Prism::StatementsNode) && up.body.size == 2 && up.body[0].slice == SendPass::ARM
+
+      chain = up
+      chain = @parent[chain] while [Prism::ParenthesesNode, Prism::StatementsNode, Prism::ElseNode, Prism::IfNode].any? { @parent[chain].is_a?(_1) }
+      text = chain.slice.b
+      (@owners.keys - [:to_s]).all? { |op| text.include?(" == #{op.to_s.dump} ? ".b) }
     end
 
     # 数だけで進む `1.step(9, 2)` と `(1..9).step(2)`
@@ -527,8 +539,10 @@ module SourceRewrite
           helper(name, 0)
           as.each { |a| wrap(a) { |t| "#{PREFIX}#{name}(#{t})" } unless literal?(a) || (a.is_a?(Prism::CallNode) && a.name == :to_s) }
         elsif n.name == :join && n.receiver && as.size <= 1 && n.block.nil? && !n.safe_navigation? && as.none?(Prism::SplatNode) && !heredocs_in?(n)
-          helper(:join, 0)
-          @edits[n] = -> { "#{PREFIX}join(#{[text(n.receiver), as[0] ? text(as[0]) : "nil"].join(", ")})" }
+          # 自作の join には、書いた数の引数を渡す
+          own = as.empty? && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :join }
+          helper(own ? :join_all : :join, 0)
+          @edits[n] = -> { own ? "#{PREFIX}join_all(#{text(n.receiver)})" : "#{PREFIX}join(#{[text(n.receiver), as[0] ? text(as[0]) : "nil"].join(", ")})" }
         elsif n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && n.block.expression.unescaped == "to_s"
           raise GiveUp if heredocs_in?(n)
 
@@ -543,6 +557,12 @@ module SourceRewrite
 
           helper(:to_s, 0)
           @edits[n] = -> { "#{PREFIX}to_s(#{n.receiver ? text(n.receiver) : "self"})" }
+        elsif n.name == :to_s && as.any? && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_s && d.parameters }
+          plain_arguments(n)
+          raise GiveUp if n.block
+
+          helper(:to_s, as.size)
+          @edits[n] = -> { "#{helper_name(:to_s, as.size)}(#{n.receiver ? text(n.receiver) : "self"}, #{list(n)})" }
         end
       end
     end
@@ -798,7 +818,8 @@ module SourceRewrite
       when :index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.index(a)"
       when :find_index then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.find_index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.find_index(a)"
       when :count then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
-      when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| #{PREFIX}text(v) }.join(a) : r.join(a)"
+      when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| #{joined} }.join(a) : r.join(a)"
+      when :join_all then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{joined} }.join : r.join"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
       when :sum, :sum_by
         block = op == :sum_by
@@ -814,6 +835,8 @@ module SourceRewrite
       args = %w[a b c d].first(size)
       call = mine.empty? ? "" : "#{mine} ? r.#{op_name(op)}#{"(#{args.join(", ")})" unless args.empty?} : "
       list = args.map { ", #{_1}" }.join
+      return "def #{name}(r#{list}) = #{call}r.to_s(#{args.join(", ")})" if op == :to_s && size.positive?
+
       if size != usual_size(op) && !%i[[] []=].include?(op)
         return "def #{name}(r#{list}) = #{call}#{PREFIX}out_of_model(\"an operator with #{size} arguments\")"
       end
@@ -830,6 +853,15 @@ module SourceRewrite
       when :to_s then "def #{name}(r) = #{call}r.to_s"
       else "def #{name}(r#{list}) = #{call}#{size.zero? ? "#{op.to_s[0]}r" : "r #{op} a"}"
       end
+    end
+
+    # join の中の要素 v の文字列。to_s より先に to_str と to_ary を試す（ConvertPass・ToAryPass が名前を変えたもの）
+    def joined
+      first = @nodes.grep(Prism::DefNode).select { |d| %I[#{PREFIX}to_str #{PREFIX}to_ary].include?(d.name) }.map { |d| @parent[@parent[d]] }.uniq
+      return "#{PREFIX}text(v)" if first.empty?
+
+      kinds = first.map { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) ? c.name : raise(GiveUp) }.uniq
+      "#{kinds.map { "v.is_a?(#{_1})" }.join(" || ")} ? #{PREFIX}out_of_model(\"join of an object with to_str or to_ary\") : #{PREFIX}text(v)"
     end
 
     # 数の `==` は、右辺が数でなければ右辺の `==` に聞く。配列と Hash の `==` は、要素の `==` を呼ぶ

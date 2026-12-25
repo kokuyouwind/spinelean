@@ -83,6 +83,7 @@ tests/programs/chunk_select.rb ChunkSelect
 tests/programs/chunk_take_while.rb ChunkTakeWhile
 tests/programs/clamped_level.rb ClampedLevel
 tests/programs/class_chain.rb ClassChain
+tests/programs/clock_month_end.rb ClockMonthEnd input
 tests/programs/closure_counter.rb ClosureCounter
 tests/programs/collatz.rb Collatz
 tests/programs/common_divisor.rb CommonDivisor
@@ -308,6 +309,7 @@ tests/programs/output_port.rb OutputPort
 tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/parcel_fee.rb ParcelFee
+tests/programs/parcel_labels.rb ParcelLabels
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea
 tests/programs/point_memo.rb PointMemo
@@ -317,6 +319,7 @@ tests/programs/priced_goods.rb PricedGoods
 tests/programs/prime.rb Prime
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard
+tests/programs/random_deal.rb RandomDeal input
 tests/programs/range_all_none_break.rb RangeAllNoneBreak
 tests/programs/range_arr_ewo_hash_memo.rb RangeArrEwoHashMemo
 tests/programs/range_arr_ewo_hash_memo_rewrite.rb RangeArrEwoHashMemoRewrite
@@ -339,6 +342,7 @@ tests/programs/rate_limit.rb RateLimit
 tests/programs/ratio_of.rb RatioOf
 tests/programs/rect_namespace.rb RectNamespace
 tests/programs/rect_perimeter.rb RectPerimeter
+tests/programs/regexp_forms.rb RegexpForms
 tests/programs/regexp_inline_options_specs.rb RegexpInlineOptionsSpecs
 tests/programs/regexp_lookaround_specs.rb RegexpLookaroundSpecs
 tests/programs/regexp_more_specs.rb RegexpMoreSpecs
@@ -363,6 +367,8 @@ tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
 tests/programs/shape_registry.rb ShapeRegistry
 tests/programs/share_big.rb ShareBig
+tests/programs/shelf_slots.rb ShelfSlots
+tests/programs/shipping_quote.rb ShippingQuote
 tests/programs/show_table.rb ShowTable
 tests/programs/sieve.rb Sieve
 tests/programs/slice_cons_raise.rb SliceConsRaise
@@ -385,6 +391,7 @@ tests/programs/stored_lazy.rb StoredLazy
 tests/programs/str_sym_compare.rb StrSymCompare
 tests/programs/string_block_specs.rb StringBlockSpecs
 tests/programs/string_edits.rb StringEdits
+tests/programs/string_forms.rb StringForms
 tests/programs/string_mask.rb StringMask
 tests/programs/string_misc_specs.rb StringMiscSpecs
 tests/programs/string_plus_endless_spec.rb StringPlusEndlessSpec
@@ -406,6 +413,7 @@ tests/programs/thread_gather.rb ThreadGather
 tests/programs/thread_relay.rb ThreadRelay
 tests/programs/ticket_copy.rb TicketCopy
 tests/programs/time_last_day.rb TimeLastDay
+tests/programs/time_zone_days.rb TimeZoneDays input
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
 tests/programs/truthy_proc.rb TruthyProc
@@ -419,6 +427,7 @@ tests/programs/unit_methods.rb UnitMethods
 tests/programs/until_answered.rb UntilAnswered
 tests/programs/user_cmp_sort.rb UserCmpSort
 tests/programs/utf8_label.rb Utf8Label
+tests/programs/version_range.rb VersionRange
 tests/programs/vote_tally.rb VoteTally
 tests/programs/while_next.rb WhileNext
 tests/programs/while_value.rb WhileValue
@@ -428,3 +437,4 @@ tests/programs/withdraw_shortage.rb WithdrawShortage
 tests/programs/word_stats.rb WordStats
 tests/programs/word_tools.rb WordTools
 tests/programs/wrap_values.rb WrapValues
+tests/programs/zero_filled_rows.rb ZeroFilledRows

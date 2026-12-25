@@ -22,7 +22,7 @@ def IO.«initialize» : MethodDef where
 def IO.«write» : MethodDef where
   name := "write"
   params := []
-  body := (.seq (.assign "ss" (.sendBlock (.var "xs") "map" [] ["x"] ["x"] (.interp [(.var "x")]))) (.seq (.ite (.ivar "@out") (.sendBlock (.var "ss") "each" [] ["s"] ["s"] (.printOut [(.var "s")])) .nil) (.sendBlock (.var "ss") "sum" [] ["s"] ["s"] (.send (.var "s") "bytesize" []))))
+  body := (.seq (.assign "ss" (.sendBlock (.var "xs") "map" [] ["x"] ["x"] (.send (.interp [(.var "x")]) "%str_new" []))) (.seq (.ite (.ivar "@out") (.sendBlock (.var "ss") "each" [] ["s"] ["s"] (.printOut [(.var "s")])) .nil) (.sendBlock (.var "ss") "sum" [] ["s"] ["s"] (.send (.var "s") "bytesize" []))))
   rest := some "xs"
 
 /-- `class IO` の `def __sr_op_shl(x)` -/
@@ -278,7 +278,7 @@ theorem IO.«initialize_eq» (call : Callee) : denote call OutputPort.IO.«initi
 /-- `class IO` の `def write(*xs)` を翻訳した Lean のコード。 -/
 def IO.«write» (call : Callee) : RubyM Value := do
   let _ ← assign "ss" (← sendBlock call (← var "xs") "map" [] (blockM ["x"] ["x"] (do
-    interp [← var "x"]
+    dispatch call (← interp [← var "x"]) "%str_new" []
   )))
   let _ ← if (← ivar "@out").truthy then (do
       sendBlock call (← var "ss") "each" [] (blockM ["s"] ["s"] (do

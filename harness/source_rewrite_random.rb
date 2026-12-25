@@ -57,15 +57,25 @@ module SourceRewrite
 
       def flip(v) = v.nil? ? nil : !v
     end
+    # 乱数の列を渡さなくても、ふつうは答えの決まる関数
+    FIXED = %i[shuffle_size sample_size sample_in shuffle_sort].freeze
     REVERSED = { :< => :>, :<= => :>=, :> => :<, :>= => :<=, :== => :==, :!= => :!= }.freeze
+
+    # どの値が出ても同じ結果になると、文面から言い切れるか
+    def settled?
+      plan
+      !@used.nil? && (@used - FIXED).empty?
+    rescue GiveUp
+      false
+    end
 
     private
 
     def plan
       return unless @src.match?(/\b(?:rand|srand|random_number|sample|shuffle)\b/n)
 
-      raise GiveUp if shadowed?
       @used = []
+      raise GiveUp if shadowed?
       @drawn = {}.compare_by_identity
       @gone = {}.compare_by_identity
       calls = @nodes.grep(Prism::CallNode)
