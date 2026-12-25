@@ -347,7 +347,7 @@ def Dir.«self.each_child» : MethodDef where
 def Dir.«self.mktmpdir» : MethodDef where
   name := "mktmpdir"
   params := ["prefix", "parent"]
-  body := (.seq (.ite (.isA (.var "parent") "NilClass") .nil (.send .nil "%oom:Dir.mktmpdir in a given directory" [])) (.seq (.ite (.orOp (.isA (.var "prefix") "NilClass") (.isA (.var "prefix") "String")) .nil (.send .nil "%oom:Dir.mktmpdir with a prefix of this kind" [])) (.seq (.send (.const "$__sr_dirs") "[]=" [(.int 0), (.binop .add (.send (.const "$__sr_dirs") "[]" [(.int 0)]) (.int 1))]) (.seq (.assign "path" (.interp [(.str "/󰀀tmp/d"), (.send (.const "$__sr_dirs") "[]" [(.int 0)])])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "path"), (.sym "dir")]) (.seq (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]=" [(.var "path"), (.int 1)]) (.seq (.ite .blockGiven .nil (.ret (.var "path"))) (.ensure (.yield [(.var "path")]) (.call "Files__sr.remove_tree" [(.var "path")])))))))))
+  body := (.seq (.ite (.isA (.var "parent") "NilClass") .nil (.send .nil "%oom:Dir.mktmpdir in a given directory" [])) (.seq (.ite (.orOp (.isA (.var "prefix") "NilClass") (.isA (.var "prefix") "String")) .nil (.send .nil "%oom:Dir.mktmpdir with a prefix of this kind" [])) (.seq (.send (.const "$__sr_dirs") "[]=" [(.int 0), (.binop .add (.send (.const "$__sr_dirs") "[]" [(.int 0)]) (.int 1))]) (.seq (.assign "path" (.interp [(.str "/󰀀tmp/󰀀d"), (.send (.send (.send (.const "$__sr_dirs") "[]" [(.int 0)]) "to_s" []) "rjust" [(.int 6), (.str "0")])])) (.seq (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "path"), (.sym "dir")]) (.seq (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]=" [(.var "path"), (.int 1)]) (.seq (.ite .blockGiven .nil (.ret (.var "path"))) (.ensure (.yield [(.var "path")]) (.call "Files__sr.remove_tree" [(.var "path")])))))))))
   defaults := [.nil, .nil]
 
 /-- `class Dir` -/
@@ -1306,7 +1306,7 @@ def Dir.«self.mktmpdir» (call : Callee) : RubyM Value := do
       dispatch call .nil "%oom:Dir.mktmpdir with a prefix of this kind" []
     )
   let _ ← dispatch call (← constM "$__sr_dirs") "[]=" [← lit 0, ← binop .add (← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]) (← lit 1)]
-  let _ ← assign "path" (← interp [← strLit "/󰀀tmp/d", ← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]])
+  let _ ← assign "path" (← interp [← strLit "/󰀀tmp/󰀀d", ← dispatch call (← dispatch call (← dispatch call (← constM "$__sr_dirs") "[]" [← lit 0]) "to_s" []) "rjust" [← lit 6, ← strLit "0"]])
   let _ ← dispatch call (← dispatch call (← constM "$__sr_files") "[]" [← lit 0]) "[]=" [← var "path", ← symLit "dir"]
   let _ ← dispatch call (← dispatch call (← constM "$__sr_new_dirs") "[]" [← lit 0]) "[]=" [← var "path", ← lit 1]
   let _ ← if (← blockGivenM).truthy then (do

@@ -333,6 +333,7 @@ module Spinelean
   # 意味論の対象外は不一致にしない（意味論が挙動を定めないだけ）が、理由と止まった場所を出す。
   # `# argv:`・`# input:` の行（harness/program_input.rb）があれば、行ごとにその入力で動かす
   def run_all(file)
+    version = RequiredFiles.stamp(file)
     prog = read_program(file, file)
     FileUtils.mkdir_p(BUILD)
     lines = ProgramInput.lines(file)
@@ -340,6 +341,7 @@ module Spinelean
       puts "入力: #{input.none? ? 'なし' : input.label}" unless lines.all?(&:none?)
       run_with(file, prog, input)
     end.all?
+    die "#{rel(file)} か、そこで読み込むファイルが、動かしている間に変わりました。もう一度動かしてください" unless RequiredFiles.stamp(file) == version
     exit 1 unless ok
   end
 
@@ -1286,7 +1288,7 @@ module Spinelean
 
     listed = changed.include?(PROJECT_FILE) ? read_targets.reject { |p, m, o| before.lines.map(&:split).include?([p, m, *o]) }.map { _2 } : []
     # require_relative で読み込むファイルが変わっても、その対象を流す
-    read_targets.select { |path, mod, _| listed.include?(mod) || changed.include?(path) || RequiredFiles.files(File.join(PROJECT, path)).any? { changed.include?(rel(_1)) } || changed.include?(rel(gen_file(mod))) || changed.include?(rel(File.join(SPECS_DIR, "#{mod}.lean"))) }.map { _2 }
+    read_targets.select { |path, mod, _| listed.include?(mod) || changed.include?(path) || RequiredFiles.paths(File.join(PROJECT, path)).any? { changed.include?(rel(_1)) } || changed.include?(rel(gen_file(mod))) || changed.include?(rel(File.join(SPECS_DIR, "#{mod}.lean"))) }.map { _2 }
   end
 
   # verify: CI で呼ぶ1本。生成物が Ruby と一致する・Specs が生成部分とそろい sorry がない・lake build が通る・公理が許されたものだけ・

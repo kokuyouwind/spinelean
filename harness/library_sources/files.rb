@@ -24,12 +24,15 @@ class FileData__sr
   end
   # 書いた・権限を変えた・読んだ。時刻は、次に聞かれるまでわからない値になる
   def __sr_meta_written
+    return if @null
     @times = [[nil], @times[1], [nil], @times[3]]
   end
   def __sr_meta_changed
+    return if @null
     @times = [@times[0], @times[1], [nil], @times[3]]
   end
   def __sr_meta_read
+    return if @null
     @times = [@times[0], [nil], @times[2], @times[3]]
   end
   def __sr_meta_perm(perm)
@@ -883,7 +886,7 @@ class Dir
     __sr_out_of_model("Dir.mktmpdir in a given directory") unless parent.nil?
     __sr_out_of_model("Dir.mktmpdir with a prefix of this kind") unless prefix.nil? || prefix.is_a?(String)
     $__sr_dirs += 1
-    path = "/\u{F0000}tmp/d#{$__sr_dirs}"
+    path = "/\u{F0000}tmp/\u{F0000}d#{$__sr_dirs.to_s.rjust(6, "0")}"
     $__sr_files[path] = :dir
     $__sr_new_dirs[path] = 1
     $__sr_dir_meta[path] = Files__sr.__sr_meta_temp

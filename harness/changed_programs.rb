@@ -175,7 +175,9 @@ module ChangedPrograms
     files.map do |f|
       others = RequiredFiles.files(f).drop(1)
       top = File.dirname(File.realpath(f))
-      Digest::SHA256.hexdigest([File.basename(f), File.binread(f), *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
+      # 同じファイルを読み込んでいても、読み込む場所が違えば、つなげた文面が違う
+      whole = others.empty? ? [] : [RequiredFiles.read(f).b]
+      Digest::SHA256.hexdigest([File.basename(f), File.binread(f), *whole, *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
     end
   end
 
@@ -225,6 +227,8 @@ module ChangedPrograms
     return puts("changed-programs: 読む側は変わっていない") if touched.grep(PrChecks::READER).empty?
 
     files = programs if files.empty?
+    require_relative "required_files"
+    versions = files.zip(keys(files)).to_h
     old, new = [base_harness(commit), __dir__].map { readings(_1, files, jobs) }
     abort "changed-programs: 読んだ数が合わない" unless [old, new].all? { _1.size == files.size }
 
@@ -233,6 +237,7 @@ module ChangedPrograms
     return if changed.empty?
 
     before, after = [base_harness(commit), __dir__].map { results(_1, changed, jobs) }
+    abort "changed-programs: 動かしている間にプログラムが変わった" unless keys(changed) == versions.values_at(*changed)
     rows = changed.zip(before, after)
     File.write(list, rows.map { |f, b, a| "#{f}\t#{RESULTS[b]}\t#{RESULTS[a]}\n" }.join) if list
     rows.map { |_, b, a| "#{RESULTS[b]} → #{RESULTS[a]}" }.tally.sort.each { |k, n| puts "  #{k}: #{n} 本" }
