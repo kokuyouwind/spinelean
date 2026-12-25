@@ -10,6 +10,7 @@ require "shellwords"
 require "tmpdir"
 require_relative "ast"
 require_relative "program_input"
+require_relative "time_limit"
 require_relative "warm"
 
 ROOT = File.expand_path("..", __dir__)
@@ -40,13 +41,6 @@ def normalize_addresses(out)
   out.b.gsub(OBJ_ADDR, '\k<head>0x0000000000000000').force_encoding(out.encoding)
 end
 
-# 時間の上限は CPU 時間で数える（ほかの検査と同時に流しても、混み具合で結果が変わらないように）。眠ったままのプログラムのために、
-# 経過時間もこの倍率で止める
-WALL_FACTOR = 4
-
-# 経過時間の上限（timeout の 124・137）か、CPU 時間の上限（SIGXCPU か SIGKILL。timeout は 128 を足した 152・137 で終わる）で止まったか
-def timed_out?(status) = [124, 137, 152].include?(status.exitstatus)
-
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
 # mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（終わりのない列を配列にしようとする Spinel のプログラムが
 # 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
@@ -54,7 +48,7 @@ def timed_out?(status) = [124, 137, 152].include?(status.exitstatus)
 def run(cmd, stdin_data: "", timeout: nil, mem: nil, env: {}, clean_env: false)
   cmd = ["timeout", "-k", "2", (timeout * WALL_FACTOR).to_s, *cmd] if timeout
   opts = mem ? { rlimit_as: mem } : {}
-  opts[:rlimit_cpu] = timeout.ceil if timeout
+  opts.merge!(cpu_limit(timeout)) if timeout
   opts[:unsetenv_others] = true if clean_env
   out, err, st = Open3.capture3(env, *cmd, stdin_data: stdin_data, **opts)
   out = normalize_addresses(out)

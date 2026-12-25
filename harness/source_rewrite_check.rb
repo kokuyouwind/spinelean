@@ -15,6 +15,7 @@ require "open3"
 require "tmpdir"
 Encoding.default_external = Encoding::UTF_8
 require_relative "source_rewrite"
+require_relative "time_limit"
 
 ROOT_DIR = File.expand_path("..", __dir__)
 RUBY = ENV["CRUBY"] || RbConfig.ruby
@@ -98,9 +99,9 @@ def run(dir, path, src, streams)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
   input = File.exist?("#{path}.stdin") ? File.binread("#{path}.stdin") : ""
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "40", RUBY, streams ? "-W1" : "-W0", *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true, rlimit_cpu: 10)
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8" }, "timeout", "-k", "1", "40", RUBY, streams ? "-W1" : "-W0", *preludes(dir, src), File.basename(path), chdir: sub, stdin_data: input, binmode: true, **cpu_limit(10))
   # 上限は CPU 時間で 10 秒（ほかの検査と同時に流しても、混み具合で結果が変わらないように）。眠ったままのプログラムは 40 秒で止める
-  return nil if [124, 137, 152].include?(st.exitstatus)
+  return nil if timed_out?(st)
 
   # 代わりの IO は、標準エラー出力に書くものを捨てる。どちらも、捕まえなかった例外の行だけを比べる
   lines = streams ? err.lines.grep(/\A[^ ]*:\d+:in '.*\([\w:]+\)$|\A#{MARK}/) : err.lines
