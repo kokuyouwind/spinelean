@@ -98,6 +98,7 @@ check-diff: unicode-norm-check
 check-diff: unpack-check
 check-diff: value-key-check
 check-diff: value-ops-check
+check-diff: warm-check
 .PHONY: check-static
 check-static: ast-threads-check
 check-static: layout-check
@@ -525,6 +526,11 @@ enum-name-check: $(LEAN_DEP)
 .PHONY: value-ops-check
 value-ops-check: $(LEAN_DEP)
 	$(CRUBY) harness/value_ops_check.rb
+
+# 起動を使い回しても、1本ずつ起動したときと結果が同じかの検査（docs/decisions/2026-12-25-warm-same-results.md）
+.PHONY: warm-check
+warm-check: $(LEAN_DEP)
+	$(CRUBY) harness/warm_check.rb
 
 # `$!`・引数のない raise・cause の読み替えのランダムな差分テスト（docs/decisions/2026-12-22-exception-cause.md）
 .PHONY: exc-cause-check

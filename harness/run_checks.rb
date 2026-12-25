@@ -78,7 +78,9 @@ end
 if $PROGRAM_NAME == __FILE__
   # make から呼ばれたときの、並列の数などの引き継ぎを切る
   %w[MAKEFLAGS MFLAGS MAKELEVEL].each { ENV[_1] = nil }
-  took, failed, total, known = RunChecks.run(ARGV.uniq, Integer(ENV.fetch("CHECK_JOBS", (Etc.nprocessors + 1).to_s)))
+  jobs = Integer(ENV.fetch("CHECK_JOBS", (Etc.nprocessors + 1).to_s))
+  abort "run-checks: CHECK_JOBS は1以上にする（いまは #{jobs}）" unless jobs.positive?
+  took, failed, total, known = RunChecks.run(ARGV.uniq, jobs)
   slow = took.max_by(5) { _2 }.map { |name, seconds| "#{name} #{seconds.round}秒" }.join("、")
   puts "run-checks: #{took.size} 個を #{total.round} 秒で流した。長いもの: #{slow}"
   puts "run-checks: 目標の #{RunChecks::BUDGET} 秒を超えた。長い検査を短くするか分ける" if total > RunChecks::BUDGET
