@@ -235,7 +235,7 @@ module SourceRewrite
 
         next if stat_class?(c)
 
-        if c.is_a?(Prism::ConstantPathNode) then raise GiveUp unless CONSTANTS.key?(c.name.to_s) && !@parent[c].is_a?(Prism::ConstantPathNode)
+        if c.is_a?(Prism::ConstantPathNode) then raise GiveUp unless n.name != :FileTest && CONSTANTS.key?(c.name.to_s) && !@parent[c].is_a?(Prism::ConstantPathNode)
         else
           raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && !c.safe_navigation?
           raise GiveUp if n.name == :FileTest && !FILE_TESTS.include?(c.name)

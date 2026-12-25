@@ -883,4 +883,112 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   p S.members
   #---
   p defined?(__FILE__ == $0)
+  #---
+  require "socket"
+  Dir.mkdir("d")
+  s = UNIXServer.new("d/s")
+  File.chmod(0600, "d/s")
+  p 1
+  #---
+  require "socket"
+  Dir.mkdir("d")
+  s = UNIXServer.new("d/s")
+  File.delete("d/s")
+  File.chmod(0700, "d")
+  p 1
+  #---
+  require "socket"
+  Dir.mkdir("d")
+  s = UNIXServer.new("d/s")
+  File.chmod(0o600, "d/s")
+  p File.read("d/s")
+  #---
+  Dir.mkdir("d")
+  begin
+    p FileTest::SEPARATOR
+  rescue NameError => e
+    p e.class
+  end
+  #---
+  $s = +"abc"
+  class C; def self.new = $s.setbyte(0, 90); end
+  begin
+    IO::Buffer.for($s) { |b| C.new; p b.get_string }
+  rescue => e
+    p e.class
+  end
+  #---
+  IO::Buffer.for(+"abc") { |b| p :clear; p b.get_string }
+  #---
+  module M; end
+  v = M
+  class Box
+    def size = self
+    def class = (puts "asked"; 1)
+    def <(o) = 2
+  end
+  p v.name, Box.new.size < 3
+  #---
+  puts :start
+  module M
+    class C
+      def map = yield(1, 2)
+    end
+  end
+  class C
+    def map(&b) = [[3, 4]].map(&b)
+  end
+  f = proc { |x = 0| p x }
+  M::C.new.map(&f)
+  C.new.map(&f)
+  #---
+  begin
+    class A < B; end
+  rescue NameError => e
+    p e.class
+  end
+  class B < A; end if false
+  k = RuntimeError
+  begin
+    raise k, "m"
+  rescue => e
+    p e.class
+  end
+  #---
+  E = RuntimeError
+  class C < E; end
+  [C].each do |k|
+    begin
+      raise k, "m"
+    rescue => e
+      p e.class
+    end
+  end
+  #---
+  class A
+    KEYS = %i[a]
+  end
+  begin
+    S = Struct.new(*KEYS)
+  rescue NameError
+    puts "missing"
+  end
+  #---
+  class A
+    KEYS = %i[a]
+    S = Struct.new(*KEYS)
+  end
+  T = Struct.new(*A::KEYS)
+  p A::S.new(1).a, T.new(2).a
+  #---
+  class C
+    def +(s)
+      s.replace("b")
+      self
+    end
+  end
+  ks = %w[a]
+  ks.sum(C.new)
+  S = Struct.new(*ks.map(&:to_sym))
+  p S.members
 RUBY

@@ -41,6 +41,9 @@ module SourceRewrite
       raise GiveUp if @nodes.grep(Prism::ClassNode).any? { |c| nested?(c.name.to_s) }
       raise GiveUp if @nodes.any? { |n| makes_class?(n) && !(@parent[n].is_a?(Prism::ConstantWriteNode) && n.receiver.name != :Class) }
 
+      # 継承元が `E = RuntimeError` のような別名だと、例外かどうかがここではわからない
+      raise GiveUp if parents.values.intersect?(made)
+
       names.reject { |c| exception?(c, parents) } | records
     end
 
@@ -50,7 +53,13 @@ module SourceRewrite
     def nested?(name) = @nodes.grep(Prism::ClassNode).any? { |c| c.name.to_s == name && !@parent[@parent[c]].is_a?(Prism::ProgramNode) }
 
     def exception?(name, parents)
-      name = parents[name] while parents.key?(name)
+      seen = []
+      while parents.key?(name)
+        raise GiveUp if seen.include?(name)
+
+        seen << name
+        name = parents[name]
+      end
       k = Object.const_get(name) if name.match?(/\A[A-Z]\w*\z/) && Object.const_defined?(name)
       k.is_a?(Class) && k <= Exception
     end
