@@ -6,6 +6,7 @@
 # 1. harness/boundary_int_cases.txt の式を1つずつ CRuby・Spinel・意味論で動かし、行の先頭の印のとおりかを確かめる。
 #    式は `準備 ;; p に渡す式` の形でもよい。印は --update がつけ直す:
 #      =  CRuby・Spinel・意味論の3つが一致
+#      s  CRuby と Spinel が一致し、意味論の CRuby モードも同じだが、Spinel モードは対象外で止まる（Spinel モードは比べていない）
 #      c  CRuby と意味論が一致し、Spinel は違う（意味論の Spinel モードは Spinel と同じか、対象外）
 #      b  CRuby と意味論が一致し、意味論の Spinel モードも Spinel と違う（Spinel のバグの候補）
 #      o  意味論の対象外（CRuby が NoMemoryError になりうる大きさなど。CRuby では動かさない）
@@ -86,7 +87,7 @@ def mark(code, i)
   model = lean(json, "spinel")
   near = model.exc == "LeanOutOfModel" || native.exc.to_s.start_with?("SpinelCompileError") || model.to_h == native.to_h
   same = native.to_h == want.to_h && near
-  [same ? "=" : near ? "c" : "b", "#{why}\nSpinel: #{native.show}\n意味論(spinel): #{model.show}"]
+  [same ? (model.exc == "LeanOutOfModel" ? "s" : "=") : near ? "c" : "b", "#{why}\nSpinel: #{native.show}\n意味論(spinel): #{model.show}"]
 end
 
 lines = File.readlines(CASES, chomp: true)
@@ -146,5 +147,5 @@ end
 n = results.map(&:first).tally
 abort "boundary-int-check: 比べられたランダムな式がありません" unless n[:same]
 t = marks.map(&:first).tally
-puts "boundary-int-check: ok（決まった式 #{cases.size} 件: 3つとも一致 #{t["="] || 0}、CRuby と意味論が一致 #{(t["c"] || 0) + (t["b"] || 0)}、対象外 #{t["o"] || 0}。" \
+puts "boundary-int-check: ok（決まった式 #{cases.size} 件: 3つとも一致 #{t["="] || 0}、意味論の Spinel モードだけ対象外 #{t["s"] || 0}、CRuby と意味論が一致 #{(t["c"] || 0) + (t["b"] || 0)}、対象外 #{t["o"] || 0}。" \
      "ランダムな式 #{random.size} 件: 一致 #{n[:same]}、対象外 #{n[:cut] || 0}、読めない #{n[:unread] || 0}）"
