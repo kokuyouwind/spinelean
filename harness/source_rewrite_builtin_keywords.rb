@@ -369,7 +369,7 @@ module SourceRewrite
 
       text = text.sub("x.is_a?(Numeric) || ", "") unless code.match?(/\bNumeric\b/)
       builtin = "!(x.is_a?(NilClass) || x.is_a?(TrueClass) || x.is_a?(FalseClass) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash))"
-      own_conversions? ? text.sub('x.class.name == "Time" || __sr_convertible(x)', builtin) : text.sub(" || __sr_convertible(x)", "")
+      own_conversions? ? text.sub('x.class.name == "Time" || __sr_convertible(x)', builtin) : with_time_subclasses(text.sub(" || __sr_convertible(x)", ""))
     end
 
     def call(n)

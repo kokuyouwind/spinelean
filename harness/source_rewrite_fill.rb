@@ -98,6 +98,7 @@ module SourceRewrite
       params, code, = DEFS[k]
       # Numeric の子クラスを書いていないファイルに Numeric の名前を足すと、coerce を持つクラスの書き換え（CoercePass）が諦める
       code = code.sub("x.is_a?(Numeric) || ", "") unless self.code.match?(/\bNumeric\b/)
+      code = with_time_subclasses(code)
       "def #{PREFIX}#{k}(#{params}); #{code.lines.map(&:strip).join("; ")}; end;"
     end
 

@@ -394,6 +394,13 @@ module SourceRewrite
                          @nodes.any? { |n| class_value_body?(n) && descendants(n).any? { _1.is_a?(Prism::DefNode) && CLASS_TEXTS.include?(_1.name) } }
     end
 
+    # `x.class.name == "Time"` を、Time を継承したクラスを書きうるファイルでは `x.is_a?(Time)` にする。ふつうのファイルに Time の名前を足すと、
+    # Time の書き換え（TimeClassPass）が要らないところまで働く。その書き換えの後では、Time は Time__sr_v になっている
+    def with_time_subclasses(text)
+      time = code[/\bTime__sr_v\b/n] || code[/\bTime\b(?!\s*\.)/n]
+      time ? text.gsub('x.class.name == "Time"', "x.is_a?(#{time})") : text
+    end
+
     # 中の def が、クラスの値のメソッドになりうるか（`class << C`・`class Class`・`class Module` と、`C.extend(M)` の M）
     def class_value_body?(n)
       n.is_a?(Prism::SingletonClassNode) || n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ClassNode) && %i[Class Module].include?(n.name)
