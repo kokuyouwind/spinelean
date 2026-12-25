@@ -769,6 +769,8 @@ module SpinelAst
     # docs/decisions/2026-12-18-catch-throw-method.md: `method(:f)` の引数を調べる def（レシーバなしのもの全部）と、
     # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
     @all_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
+    # `def self.f` の名前。クラスの値への呼び出しが、組み込みのメソッドでなくこれを呼ぶことがある
+    @singleton_names = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver }.map { _1.name.to_s }
     # トップレベルに書いた proc の return は、lambda が動いている間に呼ぶと、プログラムを終えずに LocalJumpError になる
     if (ret = top_return(root)) && find_nodes(root) { lambda_node?(_1) }.any?
       raise Unsupported, "return in a top-level proc of a file with lambdas (#{loc(ret)})"
@@ -1044,7 +1046,7 @@ module SpinelAst
   def freeze_call(node)
     name = node.name.to_s
     raise Unsupported, "#{name} with arguments or a block (#{loc(node)})" if node.arguments || node.block
-    raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if @all_defs.any? { _1.name.to_s == name }
+    raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if @singleton_names.include?(name) || @all_defs.any? { _1.name.to_s == name }
     if node.receiver.is_a?(Prism::StringNode) && name == "freeze"
       return expr(node.receiver) unless @freeze_literals
       recv = { t: "send", recv: expr(node.receiver), name: "%str_new", args: [] }

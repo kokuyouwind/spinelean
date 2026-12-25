@@ -24,3 +24,5 @@
 
 - `harness/source_rewrite_class_values.rb`: クラスの値への呼び出しを振り分ける文の最後の枝が、対象外の印ではなく元の呼び出しになった。
   どのクラスが来るかの判断は、書き換えから意味論に移った
+- `harness/ast.rb`: `def self.frozen?` か `def self.freeze` のあるファイルの `x.frozen?`・`x.freeze` は読まない（変数に入ったクラスの値では、
+  組み込みのメソッドでなくその定義を呼ぶため）

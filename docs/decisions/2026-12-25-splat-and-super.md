@@ -34,8 +34,8 @@ Spinel のテストのうち、まだ読めないものを理由ごとに数え�
 ## 見つけた意味論の誤り
 
 `Eval.lean` の `userConvO` は、`Array(x)`・`Integer(x)` などが呼ぶ `to_ary`・`to_a`・`to_str` が nil を返すと、呼んでいる間の出力と変更を
-なかったことにして次に進む。CRuby と Spinel では残る。意味論の変更は別にまとめて行うので、ここでは、その形になりうる `to_a` を
-`silent_nil?`（`harness/source_rewrite.rb`）で読まずに止める。意味論が直ったら外す。
+なかったことにして次に進んでいた。CRuby と Spinel では残る。[2026-12-25-int-overflow.md](2026-12-25-int-overflow.md) のまとめで意味論を
+直したので、その形になりうる `to_a` を読まずに止める検査（`silent_nil?`）は外した。
 
 ## 前からあった、例外の文の違い
 
