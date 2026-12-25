@@ -1028,6 +1028,11 @@ module SpinelAst
         unless json_tags(j[:args]).all? { %w[int str sym nil true false bool var const range float].include?(_1) }
           raise Unsupported, "#{j[:name]} with a block and computed arguments in a program with freeze"
         end
+        # 引数を取らないメソッドに引数を渡すと、CRuby は凍結より先に引数の数の例外を出す（sort_by! などの本体も、同じ例外を出す）
+        next stack.concat(j.values) if FREEZE_GUARD_ENUM.include?(j[:name]) && json_tags(j[:args]).any?
+        if j[:name] == "transform_keys!" && (j[:args].size > 1 || j[:args].any? { %w[int str sym nil true false bool range float].include?(_1[:t]) })
+          next stack.concat(j.values)
+        end
         j[:recv] = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: freeze_mark(j[:name]) }, j[:recv]] }
       elsif FREEZE_GUARD_ENUM.include?(j[:name]) && j[:t] == "send"
         raise Unsupported, "#{j[:name]} without a block in a program with freeze"
@@ -1175,20 +1180,24 @@ module SpinelAst
     @safe_count += 1
     r = expr(node.receiver)
     a = call_args(node).first
-    recv, pat = [[r, "%rs#{i}"], [a, "%ra#{i}_0"]].map { |e, v| re_pure_arg?(e) ? e : { t: "var", name: v } }
-    b = block(node.block, discard: name == "scan")
+    # `scan` のブロックは受け手を書き換えられるので、`$~` は、終わった後に scan の値（受け手自身）から探し直す。
+    # パターンの変数は、ブロックが代入しうるので隠れた変数に移す
+    scan = name == "scan"
+    recv, pat = [[r, "%rs#{i}"], [a, "%ra#{i}_0"]].map.with_index do |(e, v), k|
+      re_pure_arg?(e) && !(scan && k == 1 && e[:t] == "var") ? e : { t: "var", name: v }
+    end
+    b = block(node.block, discard: scan)
     blk_name = RE_LAST_BLOCK[name]
     # 引数が2つ以上の `scan` のブロックは、組を1つずつ受け取る
-    blk_name = "%scan_blks" if name == "scan" && b[:params].size > 1
+    blk_name = "%scan_blks" if scan && b[:params].size > 1
     set = { t: "assign", name: "$~", value: { t: "var", name: "%bm" } }
-    md_args = name == "scan" ? [pat] : [pat, { t: "str", v: "" }]
+    md = { t: "assign", name: "%rm#{i}",
+           value: { t: "send", recv: scan ? { t: "var", name: "%rv#{i}" } : recv, name: "%#{name.delete("!")}_md", args: scan ? [pat] : [pat, { t: "str", v: "" }] } }
+    run = { t: "assign", name: "%rv#{i}",
+            value: { t: "send_block", recv:, name: blk_name, args: [pat], params: ["%bm"] + b[:params], locals: ["%bm"] + b[:locals],
+                     body: { t: "seq", first: set, second: b[:body] } } }
     steps = [[r, recv], [a, pat]].filter_map { |e, v| { t: "assign", name: v[:name], value: e } unless e.equal?(v) } +
-            [{ t: "assign", name: "%rm#{i}", value: { t: "send", recv:, name: "%#{name.delete("!")}_md", args: md_args } },
-             { t: "assign", name: "%rv#{i}",
-               value: { t: "send_block", recv:, name: blk_name, args: [pat], params: ["%bm"] + b[:params], locals: ["%bm"] + b[:locals],
-                        body: { t: "seq", first: set, second: b[:body] } } },
-             { t: "assign", name: "$~", value: { t: "var", name: "%rm#{i}" } },
-             { t: "var", name: "%rv#{i}" }]
+            (scan ? [run, md] : [md, run]) + [{ t: "assign", name: "$~", value: { t: "var", name: "%rm#{i}" } }, { t: "var", name: "%rv#{i}" }]
     steps.reverse.reduce { |acc, e| { t: "seq", first: e, second: acc } }
   end
 
@@ -4058,8 +4067,15 @@ module SpinelAst
       args = call_args(node)
     end
     b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(node.name.to_s))
+    # `[1].to_set(5) { … }` は `5.new { … }`（意味論の引数の数の ArgumentError とは違う）
+    raise Unsupported, "to_set with arguments and a block (#{loc(node)})" if name == "to_set" && !args.empty? && !user
+
+    # CRuby は中で呼ぶ each にブロックを渡してしまう（`deconstruct_keys(nil) { … }` が TypeError になる）
+    raise Unsupported, "deconstruct_keys with a block (#{loc(node)})" if name == "deconstruct_keys" && !user
+
     out = { t: "send_block", recv:, name:, args:, params: b[:params], locals: b[:locals], body: b[:body] }
-    node.safe_navigation? ? out : block_twin(out)
+    out = block_twin(out) unless node.safe_navigation?
+    opened_block_call(node, out)
   end
 
   # `(e)`（括弧の中が式1つ）なら e、ほかはそのまま（`(x.slice_before(2)).to_a` を `x.slice_before(2).to_a` と同じに読む）
@@ -4746,6 +4762,8 @@ module SpinelAst
         unless v.nil? || ARRAY_NEW_FILL.any? { |k| v.is_a?(k) }
           raise Unsupported, "Array.new(n, v) with v other than a literal or a constant (#{loc(node)})"
         end
+        # `Array.new([1, 2])` は、引数の配列の写し（リテラルなら、そのまま）
+        return args[0] if args.size == 1 && node.arguments.arguments[0].is_a?(Prism::ArrayNode)
         # 負の長さと大きすぎる長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
         size = args[0]
         size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && (0..2**30).cover?(size[:v].to_i))

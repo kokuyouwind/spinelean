@@ -30,7 +30,7 @@ theorem range_first_call {ms : Methods} {k : Nat} {a b : Int} {x : Bool} {n : Na
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFirst, invokeBuiltinO, invokeDefO, Methods.find?]
   simp [rangeFirstM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
-    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumPushE]
+    Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, argErrE, enumPushE]
   have hbeg : ∀ s, dispatch (table ms k) (.range a b x) "begin" [] c s = (.ok (.int a), s) :=
     fun s => by rw [dispatch_range (f := "begin")]; rfl
   generalize hB : Expr.seq (Expr.assign enumR (Expr.arr [])) _ = B

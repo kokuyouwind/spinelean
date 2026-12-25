@@ -1,3 +1,4 @@
+import SpinelSem.ArgErrorLemmas
 import SpinelSem.ArgvLemmas
 import SpinelSem.ArrConsEnumrLemmas
 import SpinelSem.ArrEachGrowLemmas
@@ -110,6 +111,10 @@ import SpinelSem.EnumrValsLemmas
 import SpinelSem.ErrinfoLemmas
 import SpinelSem.Eval
 import SpinelSem.EvalEqns
+import SpinelSem.EvalEqns1
+import SpinelSem.EvalEqns2
+import SpinelSem.EvalEqns3
+import SpinelSem.EvalEqns4
 import SpinelSem.EwiEachStopsLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.EwiPackStopsLemmas
@@ -212,6 +217,7 @@ import SpinelSem.MathOps
 import SpinelSem.MathRealOps
 import SpinelSem.MathTrigOps
 import SpinelSem.MutStrArrayLemmas
+import SpinelSem.NanSearchLemmas
 import SpinelSem.NoWhile
 import SpinelSem.NumCaseEqLemmas
 import SpinelSem.NumMixLemmas
@@ -276,6 +282,7 @@ import SpinelSem.StrToROps
 import SpinelSem.StrUtf8Lemmas
 import SpinelSem.StringEncodingLemmas
 import SpinelSem.StringLemmas
+import SpinelSem.StringLiteralLemmas
 import SpinelSem.StringPlusEndlessLemmas
 import SpinelSem.StringPlusStepLemmas
 import SpinelSem.StringRangeLemmas

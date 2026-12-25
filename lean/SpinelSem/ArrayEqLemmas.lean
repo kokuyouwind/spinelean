@@ -132,6 +132,8 @@ theorem hash_find_index_val_call {ms : Methods} {k a : Nat} {es : List (Value ×
     subst hB
     simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, enumI, denoteArgs_nil,
       blockGivenM_run, blockMarker, lit_run hf0]
+    rw [denote_nanSearch rfl rfl, nanSearchHit_hash]
+    simp [List.lookup]
     rw [sendBlock_hash]
     generalize hBK : blockM [enumX] [enumX, enumY, cmpVar] _ = BK
     let I : Nat → St → Prop := fun i s => (∃ ys, s.heap = H1 ++ ys ∧ ∀ o ∈ ys, ∃ zs, o = .arr zs) ∧ s.out = st.out ∧

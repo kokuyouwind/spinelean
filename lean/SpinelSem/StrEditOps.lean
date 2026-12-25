@@ -16,7 +16,7 @@ def charRange (c d : Char) : List Char :=
   (List.range (d.toNat - c.toNat + 1)).map (fun i => Char.ofNat (c.toNat + i))
 
 /-- 集合の指定の文字の並びを、範囲 `c-d` を広げて読む（`trnext`）。`-` は前後に文字があるときだけ範囲の印で、先頭と末尾の `-` は文字。
-`c > d` の範囲は ArgumentError のメッセージ（両端が ASCII のときだけ範囲を書く）。`\` はここでは扱わない（評価器が意味論の対象外にする）。 -/
+`c > d` の範囲は ArgumentError のメッセージ（両端が ASCII のときだけ範囲を書く）。`\` を含むものは `trExpandB` が読む。 -/
 def trExpand : List Char → Except String (List Char)
   | c :: '-' :: d :: r =>
     if c.toNat ≤ d.toNat then (trExpand r).map (charRange c d ++ ·)
@@ -38,6 +38,26 @@ def parseSels : List (List Char) → Except String (List (Bool × List Char))
     | .ok s, .ok ss => .ok (s :: ss)
     | .error e, _ => .error e
     | _, .error e => .error e
+
+/-- `trExpand` に、`\` の書き方を足したもの（`trnext`）: 後ろに文字がある `\` は読み飛ばし、次の文字をその文字として読む（`\-` は `-`、
+`\\` は `\`）。末尾の `\` は文字。範囲の終わりの文字は `\` でも読み飛ばさない（`a-\` は a から `\` まで）。 -/
+def trExpandB : List Char → Except String (List Char)
+  | '\\' :: c :: '-' :: d :: r => range c d (trExpandB r)
+  | '\\' :: c :: r => (trExpandB r).map (c :: ·)
+  | c :: '-' :: d :: r => range c d (trExpandB r)
+  | c :: r => (trExpandB r).map (c :: ·)
+  | [] => .ok []
+where
+  range (c d : Char) (rest : Except String (List Char)) : Except String (List Char) :=
+    match trExpand [c, '-', d] with
+    | .ok cs => rest.map (cs ++ ·)
+    | .error m => .error m
+
+/-- `parseSel` の `trExpandB` の版。 -/
+def parseSelB (t : List Char) : Except String (Bool × List Char) :=
+  match t with
+  | '^' :: r@(_ :: _) => (trExpandB r).map (true, ·)
+  | t => (trExpandB t).map (false, ·)
 
 /-- 文字 `c` が、集合の指定のどれにも入っているか（指定を並べると共通部分）。 -/
 def selsMem (ss : List (Bool × List Char)) (c : Char) : Bool :=

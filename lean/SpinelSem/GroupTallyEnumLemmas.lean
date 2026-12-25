@@ -415,7 +415,7 @@ theorem range_tally_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : 
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeTally, invokeBuiltinO, invokeDefO, Methods.find?]
   simp [tallyBodyE_eq, tallyIntoE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, tallyItemE_hasProcRet]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, argErrE, enumOptU, tallyItemE_hasProcRet]
   generalize hB : Expr.seq _ _ = B
   let xs := rangeVals lo up x
   have key : ∃ S, denote (table ms k) B c
@@ -485,7 +485,7 @@ theorem enum_tally_mw_call {ms : Methods} {k : Nat} {C : String} {fs : List (Str
   rw [table_succ]
   simp only [invokeO, hf]
   simp [tallyBodyE_eq, tallyIntoE, enumMethod, invokeDefO, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
-    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, tallyItemE_hasProcRet]
+    enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, argErrE, enumOptU, tallyItemE_hasProcRet]
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, cmpA, enumR, enumU, denoteArgs_nil,
     denoteArgs_cons, hashLit, hashLitO, hashLitKeysOk, hashPairs, allocO]
   rw [sendBlock_obj _ _ _ (by decide)]
