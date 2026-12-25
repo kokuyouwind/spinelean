@@ -1,0 +1,93 @@
+# frozen_string_literal: true
+
+require_relative "source_rewrite_dispatch"
+
+module SourceRewrite
+  # システムコールの例外 `Errno::ENOENT` などと、その親の SystemCallError（docs/decisions/2026-12-25-program-files.md）。
+  # 使っている名前だけを、空の例外クラスの定義にし、文と番号は使う所で補う。番号と文は Linux のもの。
+  #
+  #   raise Errno::ENOENT, "a"     raise Errno::ENOENT, __sr_errno_text("No such file or directory", "a")
+  #   e.errno                      __sr_errno(e)
+  class ErrnoPass < Pass
+    include Prelude
+
+    ERRORS = {
+      EPERM: [1, "Operation not permitted"], ENOENT: [2, "No such file or directory"], EINTR: [4, "Interrupted system call"], EIO: [5, "Input/output error"],
+      EBADF: [9, "Bad file descriptor"], ECHILD: [10, "No child processes"], EAGAIN: [11, "Resource temporarily unavailable"], ENOMEM: [12, "Cannot allocate memory"],
+      EACCES: [13, "Permission denied"], EEXIST: [17, "File exists"], ENOTDIR: [20, "Not a directory"], EISDIR: [21, "Is a directory"], EINVAL: [22, "Invalid argument"],
+      ENOSPC: [28, "No space left on device"], ESPIPE: [29, "Illegal seek"], EPIPE: [32, "Broken pipe"], EDOM: [33, "Numerical argument out of domain"],
+      ERANGE: [34, "Numerical result out of range"], ENOTEMPTY: [39, "Directory not empty"], ECONNRESET: [104, "Connection reset by peer"],
+      EDESTADDRREQ: [89, "Destination address required"], ENOPROTOOPT: [92, "Protocol not available"], EADDRINUSE: [98, "Address already in use"],
+      EADDRNOTAVAIL: [99, "Cannot assign requested address"], EISCONN: [106, "Transport endpoint is already connected"], ENOTCONN: [107, "Transport endpoint is not connected"],
+      ETIMEDOUT: [110, "Connection timed out"], ECONNREFUSED: [111, "Connection refused"]
+    }.freeze
+    # 例外の番号やクラスの一覧を見る形、クラスを作り変える形
+    HIDDEN = /\b(?:const_get|constants|const_defined\?|ancestors|superclass|subclasses|ObjectSpace|Marshal|exception(?!:)|allocate|instance_methods?|singleton_class|define_method|class_eval|module_eval)\b/n
+    # 本物の例外を起こしうるもの。ファイルとパイプは、FilePass が代わりのクラスにしたときだけ読む
+    REAL = /\b(?:File|Dir|IO|\w*Socket|TCPServer|UNIXServer|Addrinfo|Process|spawn|system|exec|fork|popen|open|trap|Etc|Pathname|FileUtils|Tempfile)\b|`/n
+    ASKS = %i[is_a? kind_of? instance_of? == !=].freeze
+
+    private
+
+    def plan
+      reads = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && %i[Errno SystemCallError].include?(n.name) }
+      return if reads.empty?
+      raise GiveUp if code.match?(HIDDEN) || @nodes.any?(Prism::DefinedNode)
+      raise GiveUp if code.match?(/\brespond_to\?/n) && code.match?(/:errno\b/n)
+      raise GiveUp if !code.include?("class FileData__sr") && code.match?(REAL)
+
+      reads.each { |n| n.name == :Errno ? number(n) : parent_class(n) }
+      used = ERRORS.keys & reads.filter_map { |n| @parent[n].name if n.name == :Errno }
+      asked = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :errno && n.receiver }
+      raise GiveUp if asked.any? { |n| n.safe_navigation? || n.arguments || n.block }
+
+      asked.each { |n| @edits[n] = -> { "#{PREFIX}errno(#{text(n.receiver)})" } }
+      prepend_definitions { definitions(used, asked.any?) }
+    end
+
+    # `Errno::X` は、rescue・比べる相手・raise・new だけに書いてあるもの
+    def number(n)
+      path = @parent[n]
+      raise GiveUp unless path.is_a?(Prism::ConstantPathNode) && path.parent.equal?(n) && ERRORS.key?(path.name)
+
+      up = @parent[path]
+      return if asked?(path)
+      return made(up, path, up.arguments&.arguments.to_a) if up.is_a?(Prism::CallNode) && up.receiver.equal?(path) && up.name == :new
+      raise GiveUp unless up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.receiver.nil?
+      return if %i[p puts].include?(c.name)
+      raise GiveUp unless c.name == :raise && up.arguments.first.equal?(path)
+
+      made(c, path, up.arguments.drop(1), "#{path.slice}, ")
+    end
+
+    # 文を補った raise か new
+    def made(call, path, rest, head = "")
+      # FilePass の代わりのクラスが、文を自分で作ったもの
+      return if rest.size == 1 && rest[0].is_a?(Prism::InterpolatedStringNode) && rest[0].slice.match?(/\A"\#\{(?:Files__sr\.)?#{PREFIX}failed\(/)
+      raise GiveUp if rest.size > 1 || rest.any? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |k| a.is_a?(k) } } || heredocs_in?(call) || call.block
+
+      words = ERRORS[path.name][1].inspect
+      name = head.empty? ? "#{path.slice}.new" : "raise"
+      @edits[call] = -> { "#{name}(#{head}#{rest.empty? ? words : "\"\#{#{PREFIX}errno_text(#{words}, #{text(rest[0])})}\""})" }
+    end
+
+    def own_errno? = @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :errno) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "errno") }
+
+    def parent_class(n) = asked?(n) || raise(GiveUp)
+
+    def asked?(n)
+      up = @parent[n]
+      return true if up.is_a?(Prism::RescueNode) || up.is_a?(Prism::WhenNode)
+      return true if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && %i[=== == !=].include?(up.name)
+
+      up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && ASKS.include?(c.name)
+    end
+
+    def definitions(used, asked)
+      "class SystemCallError < StandardError; end; " \
+        "#{"module Errno; def self.#{PREFIX}library = nil; #{used.map { |k| "class #{k} < SystemCallError; end; " }.join}end; " if used.any?}" \
+        "def #{PREFIX}errno_text(t, m); return t if m.nil?; raise(TypeError, \"no implicit conversion of \#{m.class} into String\") unless m.is_a?(String); \"\#{t} - \#{m}\"; end; " \
+        "#{"def #{PREFIX}errno(e); #{used.map { |k| "return #{ERRORS[k][0]} if e.is_a?(Errno::#{k}); " }.join}#{own_errno? ? "e.errno" : "#{PREFIX}out_of_model(\"errno of this value\")"}; end; " if asked}"
+    end
+  end
+end

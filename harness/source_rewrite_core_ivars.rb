@@ -23,7 +23,8 @@ module SourceRewrite
     private
 
     def object_ivar(m, x)
-      raise GiveUp if @subs.any?
+      # `defined?(@x)` の中は書き換えが残らない
+      raise GiveUp if @subs.any? || enclosing(x, Prism::DefinedNode)
 
       @ivar_kinds ||= {}
       kind = %i[Object Kernel].include?(m.klass) ? :object : (%i[Array Hash String].include?(m.klass) ? :table : raise(GiveUp))

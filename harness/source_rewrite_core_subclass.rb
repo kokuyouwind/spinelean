@@ -187,6 +187,11 @@ module SourceRewrite
         base_init(base, as.map { |a| a.is_a?(String) ? a : argument_text(a) }, given.is_a?(Prism::BlockNode) ? " #{text(given)}" : nil) || "#{PREFIX}out_of_model(\"super in initialize with #{as.size} arguments\")"
       end
       raise GiveUp if splat.nil? && base_init(base, as.map { "x" }, nil).nil?
+      return unless value_used?(x)
+
+      # `super` の値は self
+      set = @edits[x]
+      @edits[x] = -> { "(#{instance_exec(&set)}; #{CorePass::SELF})" }
     end
 
     # ブロックを渡す `super` の文面。渡すブロックが nil なら、ないのと同じ

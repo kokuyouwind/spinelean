@@ -9,6 +9,7 @@ module SourceRewrite
   #   K = Class.new(P) do def f = 1; end   → class K < P; def f = 1; end
   #   k = Class.new(P) { def f = 1 }       → class Class__sr_1 < P; def f = 1; end; k = Class__sr_1
   #   Class.new(P) { def f = 1 }.new.f     → 同じく
+  #   M = Module.new do def f = 1; end     → module M; def f = 1; end
   #
   # 名前のないクラスは、1度しか通らない場所か、すぐに `.new` を呼ぶところだけ（2度通れば別のクラスになる）。
   # 名前のないクラスの名前（番地つき）が表示されうるところは、意味論の対象外で止める。
@@ -54,9 +55,11 @@ module SourceRewrite
     end
 
     def class_new?(n)
-      return false unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Class && !n.safe_navigation?
+      return false unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && !n.safe_navigation?
 
       as = n.arguments&.arguments || []
+      return false unless n.receiver.name == :Class || n.receiver.name == :Module && as.empty? && named?(n)
+
       as.size <= 1 && as.all? { |a| a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) } && (n.block.nil? || n.block.is_a?(Prism::BlockNode)) && !heredocs_in?(n)
     end
 
@@ -226,6 +229,8 @@ module SourceRewrite
       # 行の番号を変えない
       lines = ->(from, to) { "\n".b * @src.byteslice(from, to - from).count("\n") }
       head, tail = body ? [lines.(n.location.start_offset, body.location.start_offset), lines.(body.location.end_offset, n.location.end_offset)] : ["", lines.(n.location.start_offset, n.location.end_offset)]
+      return "module #{name}; #{head}#{text(body) if body}; #{tail}end" if n.receiver.name == :Module
+
       "class #{name}#{" < #{text(up)}" if up}; #{head}#{body ? text(body) : up ? "" : "attr_writer :#{PREFIX}w"}; #{tail}end"
     end
 

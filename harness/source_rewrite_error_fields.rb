@@ -63,6 +63,10 @@ module SourceRewrite
 
     # 例外の message の、受け手の書き方
     def kind_text(v)
+      # 定義する前のクラスの名前は NameError になる
+      first = @nodes.find { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
+      raise GiveUp if first && @nodes.any? { |n| n.is_a?(Prism::ClassNode) && blank_kinds.include?(n.name) && n.location.start_offset > first.location.start_offset }
+
       "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v} == true ? \"true\" : #{v} == false ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
     end
   end
@@ -109,7 +113,11 @@ module SourceRewrite
         # 例外を受け取った rescue の中なら、そこで控えたものを使う。外なら、同じ class と message の例外を探す
         at = own_rescue(n)
         @searched ||= at.nil?
-        @edits[n] = -> { "#{PREFIX}error_#{n.name}(#{text(r)}, #{at ? @notes[at] : "#{PREFIX}error_find(#{text(r)})"})" }
+        v = temp unless at || read_only?(r)
+        @edits[n] = lambda do
+          e = v || text(r)
+          "(#{"#{v} = (#{text(r)}); " if v}#{PREFIX}error_#{n.name}(#{e}, #{at ? @notes[at] : "#{PREFIX}error_find(#{e})"}))"
+        end
       end
       # 内側から順に。外側の呼び出しは、内側の書き換えた文面を一時変数に入れる
       @nodes.reverse_each { |n| record(n) }

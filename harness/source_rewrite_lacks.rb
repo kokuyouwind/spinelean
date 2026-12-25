@@ -39,10 +39,15 @@ module SourceRewrite
       calls.reverse_each { |n| unknown?(n) ? missing(n) : lacking(n) }
       return if @guards.empty? && !@any
 
-      prepend_definitions { "#{"def #{LACKS}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}" }
+      prepend_definitions { "#{"def #{LACKS}(v, n); #{env_value}raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}" }
     rescue GiveUp
       @edits.clear
     end
+
+    # ENV にないメソッドの NoMethodError の文には、そのときのアドレスが出る
+    def env_value = @nodes.any? { |n| env?(n) && !((c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n)) } ? "#{PREFIX}out_of_model(\"a method that ENV does not have\") if v.equal?(ENV); " : ""
+
+    def env?(n) = n.is_a?(Prism::ConstantReadNode) && n.name == :ENV
 
     # 例外から、受け手・名前・引数を読みうるか（ErrorFieldsPass が書き換えて残ったもの）
     def detail?(n)
@@ -67,7 +72,7 @@ module SourceRewrite
     end
 
     def missing(n)
-      return if n.safe_navigation? || !(h = hoist(n))
+      return if n.safe_navigation? || env?(n.receiver) || !(h = hoist(n))
 
       if n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::ClassNode, Prism::ModuleNode).nil?
         # トップレベルの self は、メッセージでは main になる

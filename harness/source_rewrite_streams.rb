@@ -252,6 +252,7 @@ module SourceRewrite
       raise GiveUp if d.receiver
 
       c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::SingletonClassNode)
+      raise GiveUp if c.nil? && called_from?(d.name) { |x| enclosing(x, Prism::ClassNode, Prism::ModuleNode) }
       return false if c.nil?
       return true if @own.any? { |o| o.name == n.name && owner_name(owner(o)) == owner_name(owner(d)) }
 
