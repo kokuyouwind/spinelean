@@ -470,6 +470,7 @@ class BasicSocket < IO
       msg = "connect(2) for #{ad}"
       raise(Errno::ENOENT, msg)
     end
+    Files__sr.__sr_meta_inside(k, 128)
     $__sr_files[k] = SocketFile__sr.new(self)
     @path = ad
     @here = ad

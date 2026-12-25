@@ -155,18 +155,26 @@ module ChangedPrograms
     known = stores.reduce({}) { |found, store| found.merge(kept(File.join(store, key))) }
     require_relative "required_files"
     # require_relative で読み込むファイルの場所と中身も、読み方を決める
-    names = files.map do |f|
-      others = RequiredFiles.files(f).drop(1)
-      top = File.dirname(File.realpath(f))
-      Digest::SHA256.hexdigest([File.basename(f), File.binread(f), *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
-    end
+    names = keys(files)
     left = files.zip(names).reject { |_, name| known.key?(name) }
     unless left.empty?
-      known.merge!(left.map(&:last).zip(digests(dir, left.map(&:first), jobs)).to_h)
+      read = left.map(&:last).zip(digests(dir, left.map(&:first), jobs))
+      # 読んでいる間に中身が変わったものは、鍵と結果が違う版になりうる
+      abort "changed-programs: 読んでいる間にプログラムが変わった" unless keys(left.map(&:first)) == left.map(&:last)
+      known.merge!(read.to_h)
       stores.each { |store| keep(store, key, known) }
     end
     puts "changed-programs: #{files.size} 本のうち #{left.size} 本を読んだ（残りは前に読んだもの）"
     known.values_at(*names)
+  end
+
+  # 名前と、読み込むファイルも含めた中身を表す鍵
+  def keys(files)
+    files.map do |f|
+      others = RequiredFiles.files(f).drop(1)
+      top = File.dirname(File.realpath(f))
+      Digest::SHA256.hexdigest([File.basename(f), File.binread(f), *others.flat_map { [Pathname(_1).relative_path_from(top).to_s, File.binread(_1)] }].join("\0"))
+    end
   end
 
   # dir の ast.rb が読み込むファイル（library_sources/ は、書き換えが文面として読む）の中身と、CRuby の版

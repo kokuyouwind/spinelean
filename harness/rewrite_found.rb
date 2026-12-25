@@ -991,4 +991,22 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   ks.sum(C.new)
   S = Struct.new(*ks.map(&:to_sym))
   p S.members
+  #---
+  Dir.mkdir("d")
+  File.write("d/a", "A")
+  File.chmod(0, "d")
+  p File.read("d/a")
+  #---
+  Dir.mkdir("d")
+  File.chmod(0o700, "d")
+  File.write("d/a", "A")
+  p File.read("d/a"), Dir.children("d"), File.exist?("d/b")
+  File.chmod(0o755, "d")
+  p File.stat("d").directory?
+  #---
+  Dir.mkdir("d", 0)
+  p Dir.exist?("d")
+  File.chmod(0o500, "d")
+  p Dir.exist?("d")
+  p Dir.children("d")
 RUBY

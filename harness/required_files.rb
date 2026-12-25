@@ -167,7 +167,7 @@ module RequiredFiles
 
       full = File.expand_path(name, dir)
       full += ".rb" unless full.end_with?(".rb")
-      File.realpath(full) if File.file?(full)
+      File.realpath(full) if File.file?(full) && File.readable?(full)
     end
 
     # `File.join(__dir__, "a")`・`"#{__dir__}/a"`・`File.expand_path("a", __dir__)` の表す場所
