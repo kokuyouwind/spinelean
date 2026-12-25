@@ -498,7 +498,7 @@ module SourceRewrite
       if t.node.receiver.nil? && d
         return false unless up.is_a?(Prism::ArgumentsNode) || up.is_a?(Prism::StatementsNode) || up.is_a?(Prism::DefNode)
 
-        sites = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == d.name && !n.block.is_a?(Prism::BlockNode) }
+        sites = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == d.name && !n.block.is_a?(Prism::BlockNode) && !(n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode)) }
       end
       sites.all? { |n| walked?(n) }
     end
@@ -611,6 +611,15 @@ module SourceRewrite
 
         enclosing(n, Prism::DefNode)&.name == :initialize
       end
+    end
+  end
+
+  # 開き直した組み込みのクラスの中の `to_enum(:m)`。CorePass が m を関数にする前に、m を呼ぶ `each` を持つクラスにしておく
+  class CoreEnumForPass < EnumForPass
+    private
+
+    def plan
+      super if @nodes.any? { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && CORE_NAMES.include?(enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name) }
     end
   end
 end

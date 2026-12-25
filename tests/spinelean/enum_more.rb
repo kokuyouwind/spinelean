@@ -1,5 +1,5 @@
-# 残りの Enumerable のうち、意味論の対象外の形（ユーザーのクラスのブロックなしの each_slice。CRuby は Enumerator を返す）。
-# bin/spinelean check が止まった行と理由を知らせることの確認
+# 残りの Enumerable のうち、ユーザーのクラスのブロックなしの each_slice（CRuby は Enumerator を返す）。前は意味論の対象外で止まっていた
+# 書き換えが足したクラスとメソッドが、bin/spinelean check に出ることの確認
 class Sized
   include Enumerable
 

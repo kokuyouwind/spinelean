@@ -4,8 +4,8 @@
 #
 # リテラル・計算した String・メソッドの戻り値・`a || b` などの枝の値を、変数・配列・Hash・インスタンス変数にしまい、同じオブジェクトか、
 # 凍結しているか、書き換えたときの値か例外を表示する。`# frozen_string_literal: true` のあるものとないものを半分ずつ作る。
-# 1本ずつ CRuby と意味論（CRuby モード）で比べ、意味論の対象外で止まったものは数えない。比べられたものを1つのプログラムにまとめ、
-# Spinel と意味論（Spinel モード）で比べる。
+# 1本ずつ CRuby と意味論（CRuby モード）で比べ、意味論の対象外で止まったものは数えない。意味論（Spinel モード）で止まらなかったものを、
+# 1つのプログラムにまとめて Spinel と比べる。`+x` のあるファイルはリテラルの読み方が変わるので、分けてまとめる。
 #
 #   harness/string_identity_check.rb [--seed N] [--count N]
 
@@ -81,7 +81,8 @@ compare = lambda do |label, path, expected, actual|
 end
 read = ->(src, path) { File.write(path, src) && JSON.generate(SpinelAst.program(src, path)) }
 
-kept = { true => [], false => [] }
+kept = Hash.new { |h, k| h[k] = [] }
+agreed = { true => 0, false => 0 }
 jobs = Array.new(count) { |i| [i, i.even?, one.call] }
 queue = Queue.new
 jobs.each { queue << _1 }
@@ -93,21 +94,24 @@ Array.new(3) do
       json = lock.synchronize { read.(join.(magic, [body]), path) }
       want = run_cruby(path, timeout: 30)
       got = run_lean(json, "cruby", timeout: 60)
-      next if got.stopped? && got.agrees?(want)
+      spinel = run_lean(json, "spinel", timeout: 60)
       lock.synchronize do
+        kept[[magic, body.match?(/\+[a-d]\b/)]] << body unless spinel.exc == "LeanOutOfModel"
+        next if got.stopped? && got.agrees?(want)
+
         compare.("CRuby と意味論(cruby)", path, want, got)
-        kept[magic] << body
+        agreed[magic] += 1
       end
     end
   end
 end.each(&:join)
 
-kept.each do |magic, cases|
-  path = File.join(build, "#{seed}_all_#{magic}.rb")
+kept.each do |(magic, plus), cases|
+  path = File.join(build, "#{seed}_all_#{magic}_#{plus}.rb")
   json = read.(join.(magic, cases), path)
   compare.("Spinel と意味論(spinel)", path, run_spinel(path, build, timeout: 120), run_lean(json, "spinel", timeout: 120))
 end
-sizes = kept.values.map(&:size)
+sizes = agreed.values
 abort "string-identity-check: 失敗（#{bad} 件）" unless bad.zero?
 abort "string-identity-check: 比べられたプログラムが少なすぎる（#{sizes}）" if sizes[0] * 4 < count / 2 || sizes[1].zero?
-puts "string-identity-check: ok（#{count} 本のうち、意味論の対象外を除く #{sizes.sum} 本で一致。凍結の印のあるもの #{sizes[0]}、ないもの #{sizes[1]}）"
+puts "string-identity-check: ok（#{count} 本のうち、意味論の対象外を除く #{sizes.sum} 本で一致。凍結の印のあるもの #{sizes[0]}、ないもの #{sizes[1]}。Spinel とは #{kept.values.sum(&:size)} 本）"

@@ -26,7 +26,7 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock) do
   def self.lines(src)
     text = File.read(src, encoding: "UTF-8")
     # 読み込むファイルの中で使うこともある
-    whole = RequiredFiles.read(src)
+    whole = RequiredFiles.read(src).dup.force_encoding(Encoding::UTF_8)
     env = whole.match?(/\bENV\b/)
     none = new(env: env ? {} : nil, zone: whole.match?(/\bTime\b/) && !env ? 0 : nil)
     given = text.lines.first(10).filter_map do |l|

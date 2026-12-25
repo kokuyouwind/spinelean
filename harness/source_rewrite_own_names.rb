@@ -16,7 +16,7 @@ module SourceRewrite
     include MethodTable
 
     NAMES = { p: "p", puts: "puts", print: "print", raise: "raise", new: "new", class: "class", send: "send", __send__: "send2", public_send: "psend",
-              instance_variable_get: "ivar_get", instance_variable_set: "ivar_set", object_id: "object_id", __id__: "id2", equal?: "equal", to_sym: "to_sym" }.transform_values { "#{PREFIX}own_#{_1}" }.freeze
+              instance_variable_get: "ivar_get", instance_variable_set: "ivar_set", object_id: "object_id", __id__: "id2", equal?: "equal", to_sym: "to_sym", method: "method" }.transform_values { "#{PREFIX}own_#{_1}" }.freeze
     # 名前を引数に取るもの
     BY_NAME = %i[send __send__ public_send method respond_to? instance_method public_method define_method].freeze
     SENDS = %i[send __send__ public_send].freeze
@@ -147,8 +147,10 @@ module SourceRewrite
       up = @parent[@parent[d]]
       supers = descendants(d).select { |s| (s.is_a?(Prism::SuperNode) || s.is_a?(Prism::ForwardingSuperNode)) && enclosing(s, Prism::DefNode).equal?(d) }
       return if supers.empty?
-      raise GiveUp unless up.is_a?(Prism::ClassNode) && d.receiver.nil?
-      return if ups(up.name).any? { @own[d.name].include?(_1) }
+      raise GiveUp unless [Prism::ClassNode, Prism::ModuleNode].any? { up.is_a?(_1) } && d.receiver.nil?
+      return if up.is_a?(Prism::ClassNode) && ups(up.name).any? { @own[d.name].include?(_1) }
+      # モジュールの super の次は、include したクラスで決まる。どのクラスでも、モジュールより上にほかの定義がないこと
+      raise GiveUp if up.is_a?(Prism::ModuleNode) && [up.name, *below(up.name)].any? { |k| ups(k).any? { |u| (u != up.name && @own[d.name].include?(u) && !ups(u).include?(up.name)) || (spaces[u].nil? && !%i[Object Comparable Enumerable Kernel].include?(u)) } }
       raise GiveUp if ups(up.name).any? { |u| spaces[u].nil? && !%i[Object Comparable Enumerable Kernel].include?(u) } || d.name == :new
 
       supers.each do |s|
@@ -158,7 +160,7 @@ module SourceRewrite
         raise GiveUp if s.block && !s.block.is_a?(Prism::BlockArgumentNode)
 
         args ||= p.requireds.map { _1.name.to_s }
-        @edits[s] = -> { "self.#{d.name}(".b + [*args, s.block].compact.map { text(_1).b }.join(", ".b) + ")" }
+        @edits[s] = -> { "#{"self." unless PRIVATE.include?(d.name)}#{d.name}(".b + [*args, s.block].compact.map { text(_1).b }.join(", ".b) + ")" }
       end
     end
 

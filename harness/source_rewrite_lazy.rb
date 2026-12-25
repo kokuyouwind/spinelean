@@ -86,6 +86,9 @@ module SourceRewrite
     include DefinedNames
     include SymbolBlocks
 
+    # 書き換えた文面にある印（harness/ast.rb の handed_text）
+    MARK = "def #{PREFIX}lazy("
+
     # Lazy そのもののクラスや、中身を見せるもの
     SHOWN = /\bLazy\b|\b(?:respond_to\?|instance_of\?|is_a\?\s*\(?\s*Enumer|kind_of\?\s*\(?\s*Enumer|Marshal|BasicObject|method_missing)|(?:Enumerator|Enumerable)\s*===|when\s+Enumer/n
     # 代わりのクラスにない、Lazy のメソッド
@@ -100,13 +103,26 @@ module SourceRewrite
       return if calls.empty?
       return if helpers_redefined? || code.match?(SHOWN) || defined_names.intersect?(%i[lazy call])
 
-      calls.reject! { |n| forced?(n) || n.safe_navigation? || heredocs_in?(n) }
+      calls.reject! { |n| n.safe_navigation? || heredocs_in?(n) }
+      # その場で回すものは、受け手が Lazy の値（`e.each_cons(2).lazy` の e など）でなければ、そのまま読む
+      left = calls.select { |n| forced?(n) && !lazy_value?(n.receiver) }
+      calls -= left
       return if calls.empty? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :class && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !rescue_variable?(n.receiver) }
 
       calls.each { |n| @edits[n] = -> { "#{PREFIX}lazy(#{text(n.receiver)})" } }
       # 代わりのクラスのメソッドは自作のメソッドなので、`&:name` を受け取れない
       @nodes.each { |n| plain_block(n) if n.is_a?(Prism::CallNode) && n.receiver && !n.safe_navigation? && !heredocs_in?(n) && symbol_block(n) }
-      prepend_definitions { definitions }
+      prepend_definitions { definitions(left.empty? ? [] : [:lazy]) }
+    end
+
+    # 受け手の並びのいちばん元が、`lazy` を呼んだものか、それを入れた変数か
+    def lazy_value?(e)
+      while e.is_a?(Prism::CallNode) && e.receiver
+        return true if e.name == :lazy
+
+        e = e.receiver
+      end
+      e.is_a?(Prism::LocalVariableReadNode) && @nodes.any? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == e.name && descendants(w.value).any? { |c| c.is_a?(Prism::CallNode) && c.name == :lazy } }
     end
 
     # 作ったその場で回すか
@@ -132,10 +148,11 @@ module SourceRewrite
 
     def mentioned = @mentioned ||= @nodes.filter_map { |n| n.name if n.is_a?(Prism::CallNode) && n.receiver }.concat(@nodes.grep(Prism::SymbolNode).filter_map { |n| n.unescaped.to_sym if n.unescaped.valid_encoding? && !n.unescaped.empty? }).uniq
 
-    def definitions
+    # `lazy` という名前の def があると、書き換えずに残した `xs.lazy` が読めない
+    def definitions(unnamed)
       defs = LazyPass.pieces.class_defs
       kept = Pieces.closure(defs, mentioned + %i[initialize on inspect stage to_a])
-      stubs = ((MISSING & mentioned) - defs.keys).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"Lazy##{m}\"); " }
+      stubs = ((MISSING & mentioned) - defs.keys - unnamed).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"Lazy##{m}\"); " }
       "class Lazy#{PREFIX[..-2]}; #{kept.map { Pieces.line(defs[_1]) }.join}#{stubs.join}end; #{LazyPass.pieces.functions.values.map { Pieces.line(_1) }.join}".b
     end
   end

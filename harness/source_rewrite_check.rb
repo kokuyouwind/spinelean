@@ -147,6 +147,8 @@ end
 def outside?(a, b)
   return true if b[2].start_with?(MARK) && a[0].start_with?(b[0])
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
+  # Enumerator の代わりのクラス（harness/source_rewrite_stored_enums.rb）にないメソッド。意味論も、定義のないメソッドは対象外にする
+  return true if b[2].match?(/\Aundefined method '.*' for an instance of Stored__sr\b/)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
   return true if b[2].include?("can't iterate from Time::v")
 

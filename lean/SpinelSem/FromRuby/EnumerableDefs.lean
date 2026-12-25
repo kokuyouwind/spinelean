@@ -184,7 +184,7 @@ def program : Program := [
   .expr (.pOut [(.callBlock "__enum_grep" [(.var "xs"), (.range (.int 2) (.int 4) false)] ["x"] ["x"] (.binop .mul (.var "x") (.int 100)))]),
   .expr (.pOut [(.call "__enum_grep_v" [(.var "xs"), (.range (.int 2) (.int 4) false)])]),
   .expr (.pOut [(.callBlock "__enum_min_by" [(.arr [(.str "bb"), (.str "a"), (.str "ccc")])] ["s"] ["s"] (.send (.var "s") "length" []))]),
-  .expr (.rescue (.callBlock "__enum_min_by" [(.arr [(.int 1), (.str "a")])] ["x"] ["x"] (.var "x")) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
+  .expr (.rescue (.callBlock "__enum_min_by" [(.arr [(.int 1), (.send .nil "%conv" [(.str "%str_lit"), (.str "a")])])] ["x"] ["x"] (.var "x")) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.rescue (.call "__enum_minmax" [(.arr [(.int 2), (.sym "a")])]) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.rescue (.call "__enum_tally" [(.var "xs"), (.bool false)]) [{ classes := ["TypeError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.pOut [(.binop .eq (.callBlock "__enum_partition" [(.var "xs")] ["x"] ["x"] (.binop .gt (.var "x") (.int 3))) (.sendBlock (.var "xs") "partition" [] ["x"] ["x"] (.binop .gt (.var "x") (.int 3))))]),

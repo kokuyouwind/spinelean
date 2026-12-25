@@ -18,21 +18,34 @@ module SourceRewrite
     CALLABLE = %w[Proc Symbol Hash Method].freeze
     REFLECTIVE = /\b(?:parameters|instance_method|binding|method_missing|refine|prepend|def\s+(?:self\s*\.\s*)?to_proc)\b/n
 
+    # 名前を渡してメソッドを足すもの
+    MAKERS = %i[attr attr_reader attr_accessor define_method define_singleton_method alias_method new define].freeze
+
     # そのまま読めても、`&` で渡す値かその受け手で止まりそうなファイルか（harness/ast.rb の read_first）
     def self.better?(source) = source.b.match?(/&[\s(]*[@$a-z0-9"\[]|&\s*\(|\.to_proc\b/n) && new(source, Prism.parse(source).value, nil).stops?
 
     def stops?
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
       return true if @nodes.any? { |n| SendPass.symbol_proc?(n, @parent) }
-      return false if code.match?(REFLECTIVE)
+      return false if hidden?
 
       !blockless.all? { |d| fixed_yield(d) && !mixed_name?(d.name) } || (convertible? && symbolic.any? { |n| !plain_site?(n) }) || refused.any? || spelled.any?
     end
 
     private
 
+    def hidden? = code.match?(REFLECTIVE) || makes_to_proc?
+
+    # `attr_reader :to_proc` のように、def の外で自分のクラスに to_proc を足すか
+    def makes_to_proc?
+      named = ->(n) { (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "to_proc" }
+      @nodes.any? do |n|
+        n.is_a?(Prism::AliasMethodNode) ? named.(n.new_name) : n.is_a?(Prism::CallNode) && MAKERS.include?(n.name) && n.arguments && n.arguments.arguments.any?(&named)
+      end
+    end
+
     def plan
-      return if !stops? || code.match?(REFLECTIVE) || miscounted?
+      return if !stops? || hidden? || miscounted?
 
       blockless.each { |d| @edits[d] = -> { with_block(d) } }
       symbolic.each { |n| wrap(n, VALUE) }
@@ -179,7 +192,7 @@ module SourceRewrite
 
     def plan
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
-      return if code.match?(REFLECTIVE) || miscounted?
+      return if hidden? || miscounted?
 
       given.each { |n| @edits[n] = -> { without_block(n) } if n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name != :new && !CoreMethods::OBJECT.include?(n.name.to_s) && n.block.expression.is_a?(Prism::LocalVariableReadNode) && targets(n).any? && targets(n).none? { |d| uses_block?(d) } }
       blockless.each { |d| @edits[d] = -> { with_block(d) } unless d.receiver || enclosing(d, Prism::ModuleNode) || uses_block?(d) }

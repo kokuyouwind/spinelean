@@ -180,6 +180,8 @@ check-multi: source-rewrite-check
 check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
 check-multi: splat-check
+check-multi: splat-super-check
+check-multi: stored-enum-check
 check-multi: stream-check
 check-multi: string-form-check
 check-multi: string-identity-check
@@ -430,6 +432,12 @@ last-match-check: $(LEAN_DEP)
 .PHONY: method-value-check
 method-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/method_value_check.rb --seed 1 --count 60
+
+# 組み込みの値のブロックなしのメソッドが返す Enumerator の書き換え（harness/source_rewrite_stored_enums.rb）の、CRuby と意味論の
+# ランダムな差分テスト（docs/decisions/2026-12-25-stored-enumerators.md）
+.PHONY: stored-enum-check
+stored-enum-check: $(LEAN_DEP)
+	$(CRUBY) harness/stored_enum_check.rb
 
 # String のメソッドの書き換えと、計算で作った文字列を後で書き換える形のランダムな差分テスト（docs/decisions/2026-12-25-string-forms.md）
 .PHONY: string-form-check
@@ -833,6 +841,12 @@ respond-check: $(LEAN_DEP)
 .PHONY: splat-check
 splat-check:
 	$(CRUBY) harness/splat_check.rb
+
+# to_a を定義したクラスがあるときの `[*x]`、組み込みと同じ名前のメソッドの中の super、条件の中で開き直した組み込みのクラスなどの、
+# ランダムな差分テスト（docs/decisions/2026-12-25-splat-and-super.md）
+.PHONY: splat-super-check
+splat-super-check: $(LEAN_DEP)
+	$(CRUBY) harness/splat_super_check.rb
 
 # 変数に入れた Lazy・object_id・instance_variables・redo などの小さな書き方のランダムな差分テスト（docs/decisions/2026-12-25-small-forms.md）
 .PHONY: small-forms-check
