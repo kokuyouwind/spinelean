@@ -3,7 +3,7 @@
 # （RandomDrawPass が、外から渡す列で決まる並べ替えにする）。1行に1つの文だけを書く。
 class Dir
   def initialize(path, enc = nil)
-    @path = Files__sr.text(path)
+    @path = Files__sr.text(path).dup
     @binary = Files__sr.binary?(enc)
     @key = Files__sr.dir_key(path, "dir_initialize")
     # 何度目に作ったものか
@@ -32,7 +32,7 @@ class Dir
     @path
   end
   def __sr_key = @key
-  def path = Files__sr.shown(@path)
+  def path = Files__sr.shown(@path).dup
   def __sr_path = @path
   def inspect = "#<Dir:#{Files__sr.shown(__sr_path)}>"
   def close
@@ -101,7 +101,7 @@ class Dir
     end
   end
   # はじめの場所の名前はわからない
-  def self.pwd = $__sr_cwd == "." ? "/\u{F0000}cwd" : +"#{$__sr_cwd}"
+  def self.pwd = $__sr_cwd.start_with?(".") ? "/\u{F0000}cwd#{$__sr_cwd[1, $__sr_cwd.size]}" : +"#{$__sr_cwd}"
   def self.getwd = Dir.pwd
   def self.glob(pattern, flags = 0, base = nil, sort = true)
     out = Files__sr.glob(pattern, flags, base, sort)

@@ -102,10 +102,13 @@ module SourceRewrite
     def ordered(n, r)
       raise GiveUp if r.nil? || [r, *arguments(n)].any? { |x| x.is_a?(Prism::ConstantReadNode) && @names.include?(x.name) }
       return if r.is_a?(Prism::ConstantReadNode) && arguments(n).all?(Prism::ConstantReadNode)
-      return if [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::ArrayNode].any? { |k| r.is_a?(k) } || (r.is_a?(Prism::CallNode) && %i[size length count + - * / %].include?(r.name))
+      return if [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::ArrayNode].any? { |k| r.is_a?(k) } || (r.is_a?(Prism::CallNode) && %i[size length count + - * / %].include?(r.name) && !own_name?(r.name))
 
       @ordered << r
     end
+
+    # このファイルが定義しうる名前（`def size`・`attr_reader :size`）
+    def own_name?(name) = @nodes.any? { |x| (x.is_a?(Prism::DefNode) && x.name == name) || (x.is_a?(Prism::SymbolNode) && x.unescaped == name.to_s) }
 
     # ほかの書き換えを決めた後に、比べる値を包む
     def ordered_definition
@@ -129,7 +132,7 @@ module SourceRewrite
 
     # `x.class`。x がモジュールの値なら Module を返す
     def class_of(n, r)
-      return if r.nil? || (r.is_a?(Prism::SelfNode) && !module_self?(n)) || rescue_variable?(r) || (r.is_a?(Prism::GlobalVariableReadNode) && r.name == :$!)
+      return if r.nil? || (r.is_a?(Prism::SelfNode) && !module_self?(n)) || only_rescued?(r) || (r.is_a?(Prism::GlobalVariableReadNode) && r.name == :$!)
       raise GiveUp if n.arguments || n.block || n.safe_navigation? || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :class }
 
       @edits[n] = -> { "#{PREFIX}class_of(#{text(r)})" }

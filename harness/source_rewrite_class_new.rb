@@ -302,7 +302,7 @@ module SourceRewrite
       return true if constant?(v) || class_new?(v) || v.is_a?(Prism::LambdaNode) || v.is_a?(Prism::RangeNode)
       return true if v.is_a?(Prism::ArrayNode) || v.is_a?(Prism::HashNode) || v.is_a?(Prism::InterpolatedStringNode)
 
-      v.is_a?(Prism::CallNode) && ((v.name == :new && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :new }) || (v.receiver && constant?(v.receiver) && v.name != :[]) || (v.name == :freeze && v.receiver && nameless?(v.receiver)))
+      v.is_a?(Prism::CallNode) && ((v.name == :new && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :new }) || (v.receiver && constant?(v.receiver) && v.name != :[] && v.block.nil? && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == v.name }) || (v.name == :freeze && v.receiver && nameless?(v.receiver)))
     end
 
     # `k.name` は、名前のないクラスなら nil

@@ -128,7 +128,8 @@ module SourceRewrite
       return "#{r}.is_a?(#{k})" if @root.statements.body.take_while { |s| s.location.end_offset <= first }.all? { |s| quiet?(s) } && @parent[@parent[cs[0]]].is_a?(Prism::ProgramNode)
 
       names = [k]
-      names.each { |up| @nodes.each { |x| names |= [x.name] if x.is_a?(Prism::ClassNode) && x.superclass&.slice == up.to_s } }
+      # 走査している配列に足して、孫までたどる
+      names.each { |up| names.concat(@nodes.select { |x| x.is_a?(Prism::ClassNode) && x.superclass&.slice == up.to_s }.map(&:name).uniq - names) }
       raise GiveUp if @defs.key?(:class) || %i[to_s name].any? { |m| @defs[m]&.any? { |d| d.receiver || enclosing(d, Prism::SingletonClassNode) } }
 
       "[#{names.map { |n| n.to_s.inspect }.join(", ")}].include?(#{r}.class.to_s)"

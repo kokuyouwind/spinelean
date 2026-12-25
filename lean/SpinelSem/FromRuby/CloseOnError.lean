@@ -304,7 +304,7 @@ def Dir.«__sr_library» : MethodDef where
 def Dir.«initialize» : MethodDef where
   name := "initialize"
   params := ["path", "enc"]
-  body := (.seq (.ivarSet "@path" (.call "Files__sr.text" [(.var "path")])) (.seq (.ivarSet "@binary" (.call "Files__sr.binary?" [(.var "enc")])) (.seq (.ivarSet "@key" (.call "Files__sr.dir_key" [(.var "path"), (.str "dir_initialize")])) (.seq (.ivarSet "@made" (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]" [(.ivar "@key")])) (.seq (.ivarSet "@names" .nil) (.seq (.ivarSet "@at" (.int 0)) (.ivarSet "@closed" (.bool false))))))))
+  body := (.seq (.ivarSet "@path" (.send (.call "Files__sr.text" [(.var "path")]) "dup" [])) (.seq (.ivarSet "@binary" (.call "Files__sr.binary?" [(.var "enc")])) (.seq (.ivarSet "@key" (.call "Files__sr.dir_key" [(.var "path"), (.str "dir_initialize")])) (.seq (.ivarSet "@made" (.send (.send (.const "$__sr_new_dirs") "[]" [(.int 0)]) "[]" [(.ivar "@key")])) (.seq (.ivarSet "@names" .nil) (.seq (.ivarSet "@at" (.int 0)) (.ivarSet "@closed" (.bool false))))))))
   defaults := [.nil]
 
 /-- `class Dir` -/
@@ -1178,7 +1178,7 @@ theorem Dir.«__sr_library_eq» (call : Callee) : denote call CloseOnError.Dir.�
 
 /-- `class Dir` の `def initialize(path, enc = nil)` を翻訳した Lean のコード。 -/
 def Dir.«initialize» (call : Callee) : RubyM Value := do
-  let _ ← ivarSet "@path" (← call "Files__sr.text" [← var "path"])
+  let _ ← ivarSet "@path" (← dispatch call (← call "Files__sr.text" [← var "path"]) "dup" [])
   let _ ← ivarSet "@binary" (← call "Files__sr.binary?" [← var "enc"])
   let _ ← ivarSet "@key" (← call "Files__sr.dir_key" [← var "path", ← strLit "dir_initialize"])
   let _ ← ivarSet "@made" (← dispatch call (← dispatch call (← constM "$__sr_new_dirs") "[]" [← lit 0]) "[]" [← ivar "@key"])

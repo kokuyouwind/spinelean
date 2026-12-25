@@ -37,6 +37,11 @@ class FileData__sr
     __sr_meta_changed
   end
   def __sr_meta_many? = @names > 1
+  # 開けるか。権限を外したファイルも、管理者なら読み書きできる
+  def __sr_meta_usable(reads, writes)
+    n = @perm[1].nil? ? @perm[0] : @perm[0] & ~@perm[1]
+    __sr_out_of_model("opening a file without the permission") if (reads && (n & 256).zero?) || (writes && (n & 128).zero?)
+  end
   def __sr_meta_set(a, m)
     @times = [m, a, [nil], @times[3]]
   end
@@ -1313,6 +1318,7 @@ module Files__sr
       d.__sr_discard
       return File.new(d, text(x), reads, writes, appends, bin, false)
     end
+    d.__sr_meta_usable(reads, writes) if d.is_a?(FileData__sr)
     raise(Errno::EISDIR, "#{__sr_failed("Is a directory", "rb_sysopen", x)}") if d == :dir && writes
     __sr_out_of_model("opening a directory") if d == :dir
     if d.nil?
@@ -1389,7 +1395,7 @@ module Files__sr
     __sr_out_of_model("a path that starts with ~") if s.start_with?("~")
     __sr_out_of_model("a path that starts with //") if s.start_with?("//")
     unless s.start_with?("/")
-      __sr_out_of_model("a path relative to the working directory") if base.nil? && $__sr_cwd == "."
+      __sr_out_of_model("a path relative to the working directory") if base.nil? && $__sr_cwd.start_with?(".")
       s = "#{base.nil? ? $__sr_cwd : expand(base, nil)}/#{s}"
     end
     out = []
