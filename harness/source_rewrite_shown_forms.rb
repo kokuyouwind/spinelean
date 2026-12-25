@@ -130,8 +130,10 @@ module SourceRewrite
     end
 
     # 前の段が付けた `( … )` を外す。中が1つの式のときだけ
+    PLAIN = [Prism::CallNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::ConstantReadNode, Prism::ArrayNode, Prism::SelfNode, Prism::InterpolatedStringNode].freeze
+
     def bare(x)
-      return text(x) unless x.is_a?(Prism::ParenthesesNode) && x.body.is_a?(Prism::StatementsNode) && x.body.body.size == 1 && x.body.body[0].is_a?(Prism::CallNode)
+      return text(x) unless x.is_a?(Prism::ParenthesesNode) && x.body.is_a?(Prism::StatementsNode) && x.body.body.size == 1 && PLAIN.include?(x.body.body[0].class)
 
       text(x.body.body[0])
     end
