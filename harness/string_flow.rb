@@ -32,6 +32,7 @@ class StringFlow
     @elements = []
     @block_values = []
     @block_params = Set.new
+    @scopes = {}
     @readers = Set.new
     @seeds = []
     @seen = Set.new.compare_by_identity
@@ -54,6 +55,7 @@ class StringFlow
 
   private
 
+  # 中身の同じメソッドの定義は1つとみなす。変数の鍵には、定義のハッシュを何度も計算しないように番号を使う
   def index(top)
     stack = [[top, nil]]
     until stack.empty?
@@ -61,7 +63,7 @@ class StringFlow
       case n
       when Array then n.each { stack << [_1, scope] }
       when Hash
-        scope = n if n[:t] == "def"
+        scope = @scopes[n] ||= n if n[:t] == "def"
         note(n, scope)
         n.each_value { stack << [_1, scope] }
       end
@@ -72,7 +74,7 @@ class StringFlow
     case n[:t]
     when "def"
       @defs[n[:name]] << n
-      n[:defaults]&.each { |d| n[:params].each { |x| @values[[scope, x]] << [d, scope] } }
+      n[:defaults]&.each { |d| n[:params].each { |x| @values[[scope.__id__, x]] << [d, scope] } }
     when "reader" then @readers << n[:name]
     when "assign", "ivar_set", "cassign", "const_set" then @values[key(n, scope)] << [n[:value], scope]
     when "masgn"
@@ -89,7 +91,7 @@ class StringFlow
     end
     return unless n[:params] && n[:t] != "def"
 
-    n[:params].each { @block_params << [scope, _1] }
+    n[:params].each { @block_params << [scope.__id__, _1] }
     @block_values << [n[:body], scope]
   end
 
@@ -107,7 +109,7 @@ class StringFlow
 
   def called(name, args, scope) = @args[name[/[^.#]+\z/] || name] << [args, scope]
 
-  def key(n, scope) = %w[var assign].include?(n[:t]) ? [scope, n[:name]] : n[:name]
+  def key(n, scope) = %w[var assign].include?(n[:t]) ? [scope.__id__, n[:name]] : n[:name]
 
   # n の値になりうる式を @work に足す
   def follow(n, scope)

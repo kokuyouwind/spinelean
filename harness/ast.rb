@@ -7,6 +7,7 @@
 
 require "prism"
 require "json"
+require_relative "iseq_cache"
 require_relative "core_methods"
 require_relative "string_encoding"
 require_relative "fresh_strings"
@@ -651,7 +652,6 @@ module SpinelAst
   NUM_MAKERS = %i[Rational Complex to_r to_c quo i rationalize].freeze
 
   def num_node?(node)
-    return false if node.nil?
     return true if node.is_a?(Prism::RationalNode) || node.is_a?(Prism::ImaginaryNode)
     return true if node.is_a?(Prism::CallNode) && NUM_MAKERS.include?(node.name)
     # `2 ** -1`・`2.pow(-1)` は Rational（法のある `5.pow(-1, 3)` は Integer）。指数が変数なら、文面からはわからない（意味論が Rational の演算を対象外にする）
@@ -660,19 +660,18 @@ module SpinelAst
       n = n.body.body.first while n.is_a?(Prism::ParenthesesNode) && n.body.is_a?(Prism::StatementsNode)
       return true if n.is_a?(Prism::IntegerNode) && n.value.negative?
     end
-    return true if node.is_a?(Prism::ConstantReadNode) && %i[Rational Complex].include?(node.name)
-
-    node.compact_child_nodes.any? { num_node?(_1) }
+    node.is_a?(Prism::ConstantReadNode) && %i[Rational Complex].include?(node.name)
   end
 
   def read_program(source, path)
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
-    root = result.value.accept(AliasExpander.new(@problems))
+    root = result.value
+    root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @named = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @named = nil
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
     @required = []
@@ -687,7 +686,7 @@ module SpinelAst
     @uses_time = source.b.match?(/\bTime\b/n)
     # docs/decisions/2026-12-15-rational-complex.md: Rational・Complex を作るかもしれないプログラム（コメントは見ない）では、
     # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
-    @uses_num = num_node?(root)
+    @uses_num = find_nodes(root) { num_node?(_1) }.any?
     @rescues = source.b.match?(/\brescue\b/n)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
@@ -810,7 +809,7 @@ module SpinelAst
     @safe_recv = {}.compare_by_identity
     @safe_count = 0
     # `$!`・引数のない raise・cause の読み方（docs/decisions/2026-12-22-exception-cause.md）
-    @exc_full = exc_dynamic?(root, :top)
+    @exc_full = find_nodes(root) { exc_name?(_1, EXC_CAUSE_NAMES) || bare_raise?(_1) || (_1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$!) }.any? && exc_dynamic?(root, :top)
     @exc_bt = @exc_full && !find_nodes(root) { exc_name?(_1, EXC_BT_NAMES) }.empty?
     @exc_id = 0
     @pass_id = 0
@@ -1973,11 +1972,17 @@ module SpinelAst
     nil
   end
 
-  def find_nodes(node, acc = [], &pred)
-    return acc if node.nil?
-    acc << node if pred.call(node)
-    node.compact_child_nodes.each { |c| find_nodes(c, acc, &pred) }
-    acc
+  def find_nodes(node, &) = node.equal?(@pass_root) ? (@all_nodes ||= nodes_of(node)).select(&) : nodes_of(node).select(&)
+
+  # node とその下のノード（上から、左から）
+  def nodes_of(node)
+    out = []
+    stack = [node].compact
+    while (n = stack.pop)
+      out << n
+      stack.concat(n.compact_child_nodes.reverse)
+    end
+    out
   end
 
   # プログラムのどこでも Range のリテラルしか代入されない変数の名前。引数・多重代入・`r += 1` などでも値が入る名前は除く。

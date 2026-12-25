@@ -192,7 +192,7 @@ module SourceRewrite
     def blocks_passed?(k) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && class_of(n.receiver) == k && n.block }
 
     def written(x)
-      as = x.arguments&.arguments || []
+      as = x.arguments&.arguments.to_a.dup
       raise GiveUp if as.any?(Prism::ForwardingArgumentsNode)
 
       ks = as.last.is_a?(Prism::KeywordHashNode) ? as.pop.elements : []

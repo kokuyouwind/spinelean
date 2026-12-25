@@ -107,6 +107,7 @@ end
 require_relative "../harness/runners"
 require_relative "../lib/spinelean/version"
 require_relative "../harness/locate"
+require_relative "../harness/sem_cache"
 require_relative "../harness/spinelean_hints"
 
 module Spinelean
@@ -337,8 +338,8 @@ module Spinelean
 
   def lean_src(file, mod)
     json = JSON.generate(read_program(file), max_nesting: 0)
-    src, err, st = Open3.capture3(LEAN_SEM, "lean-src", mod, rel(file), stdin_data: json)
-    die "Lean のソースにできません: #{err}" unless st.success?
+    src, err, ok = SemCache.run(LEAN_SEM, "lean-src", mod, rel(file), json)
+    die "Lean のソースにできません: #{err}" unless ok
     PROJECT ? src.sub("make ruby-lean-update", "bin/spinelean gen") : src
   end
 
@@ -350,8 +351,8 @@ module Spinelean
   # 意味論で実行した結果（Lean の `RunResult` の項）。fuel 切れなら fuel を倍にして試す。対象外なら nil
   def lean_result(json, mode)
     FUELS.each do |f|
-      out, err, st = Open3.capture3(LEAN_SEM, "lean-result", mode, f.to_s, stdin_data: json)
-      return [f, out.strip] if st.success?
+      out, err, ok = SemCache.run(LEAN_SEM, "lean-result", mode, f.to_s, json)
+      return [f, out.strip] if ok
       next if err.include?("LeanOutOfFuel")
       return [nil, err.strip.sub(/\Aspinel-sem: /, "").sub(/\s*\(LeanOutOfModel\)\z/, "")] if err.include?("LeanOutOfModel")
 
@@ -365,8 +366,8 @@ module Spinelean
   # （spinel-sem lean-calls）。{ "methods" => [...], "calls" => [{ "method", "args", "value" }] }。形が違う・状態を変えるなら nil
   def lean_calls(json, mode)
     FUELS.each do |f|
-      out, err, st = Open3.capture3(LEAN_SEM, "lean-calls", mode, f.to_s, stdin_data: json)
-      return JSON.parse(out) if st.success?
+      out, err, ok = SemCache.run(LEAN_SEM, "lean-calls", mode, f.to_s, json)
+      return JSON.parse(out) if ok
       next if err.include?("LeanOutOfFuel")
 
       return nil
@@ -485,8 +486,8 @@ module Spinelean
   # 形が違えば [nil, 理由]
   def lean_steps(json, mode)
     FUELS.each do |f|
-      out, err, st = Open3.capture3(LEAN_SEM, "lean-steps", mode, f.to_s, stdin_data: json)
-      return [JSON.parse(out), nil] if st.success?
+      out, err, ok = SemCache.run(LEAN_SEM, "lean-steps", mode, f.to_s, json)
+      return [JSON.parse(out), nil] if ok
       next if err.include?("LeanOutOfFuel")
 
       return [nil, err.strip.delete_prefix("spinel-sem: ")]

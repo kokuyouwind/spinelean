@@ -7,6 +7,7 @@
 # 前に流したときに長くかかったものから始める。短いものを先に流すと、最後に長い1本だけが残り、CPU が空く。
 # 時間がわからない検査（足したばかりのもの）は最初に流す。1つでも失敗したら、残りも流したうえで終了ステータス 1 で終わる。
 
+require "digest"
 require "etc"
 require "fileutils"
 require "open3"
@@ -19,7 +20,35 @@ module RunChecks
   # 前提として別の検査を流す検査。前提のほうを別に流すと、同じ場所に2つ同時に書く
   INCLUDES = { "gem-check" => ["project-check"] }.freeze
 
+  # 結果が、検査のプログラムと、ここに書いたファイルと、CRuby だけで決まる検査。どれも前に通ったときと同じなら流さない（WARM=0 では流す）
+  FIXED = {
+    "unicode-norm-tables" => %w[harness/unicode_norm_tables.rb lean/SpinelSem/UnicodeNormData.lean tests/utf8_probes/norm_all.txt],
+    "unicode-tables" => %w[harness/unicode_tables.rb lean/SpinelSem/UnicodeData.lean tests/utf8_probes/case_all.txt]
+  }.freeze
+
   module_function
+
+  # 検査 name が通ったときの印のファイル。FIXED になければ nil
+  def passed_marks(name)
+    return unless (files = FIXED[name])
+
+    texts = files.map { File.binread(File.expand_path("../#{_1}", __dir__)) }
+    key = Digest::SHA256.hexdigest([RUBY_DESCRIPTION, *texts].map { Digest::SHA256.digest(_1) }.join)
+    TIMES.map { File.join(File.dirname(_1), "passed", "#{name}-#{key}") }
+  end
+
+  def passed?(name) = ENV["WARM"] != "0" && passed_marks(name).to_a.any? { File.exist?(_1) }
+
+  def mark_passed(name)
+    passed_marks(name).to_a.each do |file|
+      next unless file.start_with?(File.dirname(TIMES.last)) || Dir.exist?(File.dirname(file, 2))
+
+      FileUtils.mkdir_p(File.dirname(file))
+      FileUtils.touch(file)
+    rescue SystemCallError
+      nil
+    end
+  end
 
   def times
     file = TIMES.find { File.file?(_1) }
@@ -49,6 +78,8 @@ module RunChecks
   def run(names, jobs)
     known = times
     names -= INCLUDES.values_at(*names).compact.flatten
+    same, names = names.partition { passed?(_1) }
+    puts "run-checks: 前に通ったときと入力が同じなので流さない: #{same.join(" ")}" if same.any?
     queue = Queue.new
     names.sort_by { |name| -known.fetch(name, Float::INFINITY) }.each { queue << _1 }
     queue.close
@@ -63,7 +94,7 @@ module RunChecks
           out, status = Open3.capture2e("make", "--no-print-directory", "LEAN_DEP=", name)
           lock.synchronize do
             took[name] = now - began
-            failed << name unless status.success?
+            status.success? ? mark_passed(name) : failed << name
             puts out, "#{name}: #{took[name].round}秒#{"、失敗" unless status.success?}"
             $stdout.flush
           end
