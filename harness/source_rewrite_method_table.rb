@@ -83,6 +83,35 @@ module SourceRewrite
     end
   end
 
+  # メソッドの名前を変えても、例外から名前が見えないかを調べる
+  module CaughtErrors
+    private
+
+    # NoMethodError を受け取りうる rescue があるか
+    def rescues_missing?
+      return @rescues_missing unless @rescues_missing.nil?
+
+      @rescues_missing = @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).any? do |n|
+        n.is_a?(Prism::RescueModifierNode) || n.exceptions.empty? || !n.exceptions.all? { |e| other_error?(e) }
+      end
+    end
+
+    # NoMethodError を受け取らない例外クラスか
+    def other_error?(e)
+      return false unless e.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::DefNode).none? { |d| d.name == :=== }
+      return @nodes.grep(Prism::ConstantWriteNode).none? { |w| w.name == e.name } if spaces[e.name]&.all?(Prism::ClassNode) && !CORE_NAMES.include?(e.name)
+
+      CORE_ERRORS.include?(e.name) && !(NoMethodError <= Object.const_get(e.name))
+    end
+
+    # 式 e が、囲むメソッドの受け取った `&b` の、書き換えていない b か
+    def block_parameter?(e)
+      return false unless e.is_a?(Prism::LocalVariableReadNode) && (d = enclosing(e, Prism::DefNode))
+
+      d.parameters&.block&.name == e.name && @nodes.of(Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableTargetNode).none? { |w| w.name == e.name }
+    end
+  end
+
   # トップレベルに書いた、クラスの外からの定義を、クラスを開く形に直す。
   #
   #   String.prepend(Loud)                  class String; prepend Loud; end

@@ -546,8 +546,8 @@ module SourceRewrite
       descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
     end
 
-    # 例外の message の決まり文句（前の段が足した文字列にもある）。中の method は、メソッドの一覧を見る呼び出しではない
-    ADDED_TEXT = /(?:undefined|private|protected|local variable or) method '/n
+    # 例外の message の決まり文句（前の段が足した文字列にもある）と、対象外で止まるときの説明。中の method は、メソッドの一覧を見る呼び出しではない
+    ADDED_TEXT = /(?:undefined|private|protected|local variable or) method '|(?<=out_of_model\()"[^"\n]*"/n
 
     # 引数の文字列が、メソッドの名前かプログラムになる呼び出し
     NAME_TAKERS = /eval\z|exec\z|send(?:__)?\z|method\z|_method\z|method_defined\?\z|\Arespond_to\?\z|\A(?:to_enum|enum_for|inject|reduce|to_sym|intern|to_proc|binding|autoload|require|require_relative|load)\z|\A(?:const|instance_variable|class_variable)_/
@@ -1260,13 +1260,16 @@ module SourceRewrite
         when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode
           @edits[n] = -> { index_text(n) } if index_write?(n)
         when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode
-          simple = n.is_a?(Prism::CallOperatorWriteNode) && operand?(n.receiver)
+          # def で書いた代入のメソッドの値は、代入した値と違いうる。`(x.a = x.a + 1)` なら、読む側が代入した値を取り出す
+          simple = n.is_a?(Prism::CallOperatorWriteNode) && operand?(n.receiver) && !writers.include?(n.write_name)
           @edits[n] = -> { attribute_text(n) } if n.receiver && !n.safe_navigation? && !simple && !heredocs_in?(n)
         when Prism::InterpolatedSymbolNode
           @edits[n] = -> { "(#{inner(n)[1..]}.to_sym)".b } if n.opening == ':"' && !own_to_sym
         end
       end
     end
+
+    def writers = @writers ||= @nodes.grep(Prism::DefNode).map(&:name).select { |m| m.end_with?("=") }.uniq
 
     # harness/ast.rb がそのまま読む受け手・添字
     def operand?(n)
@@ -1283,7 +1286,8 @@ module SourceRewrite
 
     # 変数に入れる文と、その変数。書いた値・self はそのまま使う
     def bind(n)
-      return ["", text(n)] if constant?(n) || n.is_a?(Prism::ConstantReadNode)
+      # private のメソッドは `self.x` の形でしか呼べない
+      return ["", text(n)] if constant?(n) || n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::SelfNode)
 
       t = temp
       ["#{t} = (#{text(n)}); ", t]
@@ -1879,6 +1883,7 @@ require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_block_arguments"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_builtin_keywords"
+require_relative "source_rewrite_capital_names"
 require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_enumerable"
@@ -2196,6 +2201,7 @@ module SourceRewrite
     KeywordCallPass,     # 組み込みのメソッドに渡すキーワード引数の残り（source_rewrite_keyword_calls.rb）
     CountPass,           # 引数の数が合わない、組み込みのメソッドの呼び出し（source_rewrite_counts.rb。そのままで読めるファイルにも使う）
     BlockParameterPass,  # 上の書き換えが `&b` を渡すようにした呼び出しの、`&b` を受け取らない呼び先（source_rewrite_block_arguments.rb）
+    CapitalNamePass,     # 大文字で始まる名前の def（source_rewrite_capital_names.rb）
     ShownBackPass,       # ShownFormPass が変数に入れて、どの段も使わなかった引数（source_rewrite_shown_forms.rb）
   ].freeze
 end

@@ -31,7 +31,9 @@ module SourceRewrite
     # 呼ぶメソッドの名前・あるメソッドの一覧・呼び出しの並びを見せるもの
     REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|method_defined\?|method_added|define_method|method_missing|respond_to_missing\?|refine|TracePoint|set_trace_func|instance_method|undef_method|remove_method|undef|caller|caller_locations|backtrace|super_method|__method__|(?<![a-z_0-9)\]"]\.|def )prepend|prepend[ (]\s*[A-Z]|const_set|def\s+coerce|Module\.new|Class\.new)(?!\w)/n
     # 組み込みのメソッドのうち、中で演算子を呼ぶもの（算術は合計と範囲の歩幅、`<`・`>` は比べた結果の符号）
-    INSIDE = { %i[+ - * / %] => %i[sum step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
+    INSIDE = { %i[+] => %i[sum], %i[+ - * / %] => %i[step % inject reduce], %i[< >] => %i[sort sort_by min max min_by max_by minmax minmax_by clamp bsearch sort! sort_by! between?] }.freeze
+    # ブロックの答えで並べるもの
+    ORDERS = %i[sort sort! min max minmax].freeze
     # 引数か要素を `==` で比べる組み込みのメソッド
     EQUALITY = %i[index find_index rindex delete assoc rassoc key value? has_value? === grep grep_v chunk <=> to_ary].freeze
     EQUALITY_ARG = %i[count any? all? none? one?].freeze
@@ -56,6 +58,8 @@ module SourceRewrite
       # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
       # `__sr_public` は、public_send で呼べない名前を並べた関数（source_rewrite_dispatch.rb）
       shown = code.gsub("instance_method(#{PREFIX}own = ", "(").sub(/def #{PREFIX}public\(n\); %w\[[^\]]*\]/n, "")
+      # 引数のラベル（`undef: :replace`）と、名前を Symbol で書いた `method_defined?(:f)`（check_symbols が見る）は、呼び出しを見せない
+      shown = shown.gsub(/\b(?:undef|binding|eval|refine|caller):(?=\s)/n, "").gsub(/\bmethod_defined\?\(:\w+[?!=]?(?=[),])/n, "(")
       raise GiveUp if shown.match?(REFLECTION) || code.match?(/:coerce\b/n)
       # `!~` は `=~` の否定として読む。自分で定義した `!~` は別のメソッド
       raise GiveUp if @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && n.name == :!~) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!~") }
@@ -228,11 +232,12 @@ module SourceRewrite
 
     # 並べ替えと最大・最小は、`<=>` やブロックの答えを `> 0`・`< 0` で調べる。答えがどれも数か nil と決まるか
     def signs?
-      return false if @nodes.of(Prism::AliasMethodNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::AliasMethodNode) && n.new_name.is_a?(Prism::SymbolNode) && n.new_name.unescaped == "<=>") || (n.is_a?(Prism::SymbolNode) && n.unescaped == "<=>") }
+      return false if @nodes.of(Prism::AliasMethodNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::AliasMethodNode) && n.new_name.is_a?(Prism::SymbolNode) && n.new_name.unescaped == "<=>") || (n.is_a?(Prism::SymbolNode) && n.unescaped == "<=>" && !sent_name?(n)) }
 
       answers = @nodes.grep(Prism::DefNode).select { _1.name == :<=> }.map { |d| [d, d.body] }
       @nodes.grep(Prism::CallNode).each do |n|
-        next unless n.is_a?(Prism::CallNode) && %i[sort sort! min max minmax].include?(n.name) && n.block
+        next unless n.is_a?(Prism::CallNode) && ORDERS.include?(n.name) && n.block
+        next if handed_on?(n)
 
         return false unless n.block.is_a?(Prism::BlockNode)
 
@@ -250,10 +255,24 @@ module SourceRewrite
       when Prism::UnlessNode then sign?(n.statements) && sign?(n.else_clause)
       when Prism::OrNode, Prism::AndNode then sign?(n.left) && sign?(n.right)
       when Prism::CallNode
-        n.name == :<=> || (n.name == :-@ && sign?(n.receiver)) || (%i[nonzero? casecmp].include?(n.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name })
+        n.name == :<=> || compares?(n) || (n.name == :-@ && sign?(n.receiver)) || (%i[nonzero? casecmp].include?(n.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name })
       else false
       end
     end
+
+    # `def max(&b) = @o.max(&b)` の `&b`。ブロックは、max などをブロックつきで呼ぶところに書いてある
+    def handed_on?(n)
+      d = enclosing(n, Prism::DefNode)
+      e = n.block.expression if n.block.is_a?(Prism::BlockArgumentNode)
+      d && ORDERS.include?(d.name) && e.is_a?(Prism::LocalVariableReadNode) && d.parameters&.block&.name == e.name &&
+        descendants(d).none? { |x| x.is_a?(Prism::LocalVariableWriteNode) && x.name == e.name }
+    end
+
+    # `x.__send__(:<=>, y)`
+    def compares?(n) = (a = n.arguments&.arguments&.first).is_a?(Prism::SymbolNode) && a.unescaped == "<=>" && sent_name?(a)
+
+    # Symbol n が、`x.__send__(:f, …)` の f か
+    def sent_name?(n) = (c = passed_to(n)).is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(c.name) && c.arguments&.arguments&.first.equal?(n) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name }
 
     def range_step? = @nodes.grep(Prism::RangeNode).any? { |n| !(literal?(n.left) && literal?(n.right)) } && @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :% || n.respond_to?(:binary_operator) && n.binary_operator == :%) && !(n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::StringNode)) && !generated?(n) }
 
@@ -370,7 +389,7 @@ module SourceRewrite
           @edits[n] = -> { op_name(n.unescaped.to_sym) }
         elsif up.is_a?(Prism::CallNode) && up.name == :alias_method && up.receiver.nil?
           @edits[n] = -> { ":#{op_name(n.unescaped.to_sym)}" }
-        elsif up.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to? inject reduce to_proc].include?(up.name)
+        elsif up.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to? method_defined? public_method_defined? inject reduce to_proc].include?(up.name)
           raise GiveUp
         elsif n.is_a?(Prism::SymbolNode)
           raise GiveUp if @parent[n].is_a?(Prism::BlockArgumentNode) || !symbol_value?
