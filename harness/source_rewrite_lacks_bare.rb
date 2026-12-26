@@ -123,6 +123,8 @@ module SourceRewrite
         # 組み込みのクラスは、開き直していても、もとのメソッドを持つ
         if CORE_NAMES.include?(k) || cs.empty?
           return true unless CORE_NAMES.include?(k) && Object.const_defined?(k) && (core = Object.const_get(k)).is_a?(Class)
+          # `class X < Struct` のメンバーは、`X.new(:a)` が作るクラスのメソッドになる
+          return true if !single && %i[Struct Data].include?(k)
           return true if single ? core.respond_to?(name, true) : core.method_defined?(name) || core.private_method_defined?(name)
           return cs.any? { |x| own_name?(x, name, single) }
         end
