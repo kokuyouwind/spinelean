@@ -32,10 +32,14 @@ class BareCallCase
     parts << klass("C", pick(%w[A B])) if chance(0.7)
     # 開き直した組み込みのクラスの中の `size` は、組み込みのメソッド
     (opened = chance(0.2)) && parts << "class #{pick(%w[String Object])}\n  def wide(n) = n + size\nend"
+    # `P = Struct.new(:side)` を開き直したクラスと、クラスか String に入れたモジュールの中
+    (record = chance(0.2)) && parts << "S = #{pick(["Struct.new", "Data.define"])}(:side)\nclass S\n  def tall = #{pick(%w[side area side])}\nend"
+    (mixed = chance(0.3)) && parts << "module M\n  def deep = #{pick(%w[size area side zork] + ["area(1)", "zork(1)"])}\nend\nclass #{pick(%w[A String])}\n  include M\nend"
     parts.shuffle!(random: @rng) if chance(0.2)
     parts.sort_by! { |s| s[/\Aclass (\w)/, 1] || "0" }
     head = IVARS.map { |v| "#{v} = #{int}" }
-    [*parts, *(chance(0.7) ? head : head.take(1)), *Array.new(6) { |i| statement(i) }, *("p \"ab\".wide(#{int})" if opened), "p [#{IVARS.join(", ")}]"].join("\n") + "\n"
+    [*parts, *(chance(0.7) ? head : head.take(1)), *Array.new(6) { |i| statement(i) }, *("p \"ab\".wide(#{int})" if opened), *("p S.new(4).tall" if record && chance(0.7)),
+     *("p((#{pick(["A.new", "B.new", "\"abc\""])}.deep rescue [$!.class, $!.message]))" if mixed), "p [#{IVARS.join(", ")}]"].join("\n") + "\n"
   end
 
   def top_body(i)

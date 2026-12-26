@@ -10,6 +10,7 @@ module SourceRewrite
   #   p size("ab")                     p __sr_top_size("ab")
   class TopNamePass < Pass
     include MethodTable
+    include CaughtErrors
 
     # レシーバなしで呼ぶ Kernel の関数。組み込みのメソッドが中で呼ぶことはない
     FUNCTIONS = %i[raise fail throw puts print putc format sprintf loop warn open test srand rand readline readlines gets lambda proc load sleep system select].freeze
@@ -31,7 +32,7 @@ module SourceRewrite
     def rename(m, ds)
       calls = @nodes.grep(Prism::CallNode).select { |n| n.name == m }
       bare, sent = calls.partition { |n| n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) }
-      return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == m.to_s }
+      return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| n.unescaped.b == m.to_s.b && naming?(n) }
       return if bare.any? { |n| enclosing(n, Prism::DefinedNode) || n.is_a?(Prism::SuperNode) } || asked?(m, sent)
       return if ds.any? { |d| descendants(d).any? { |n| n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) } }
       return unless own_main?(m, bare, ds) && ready?(ds[0], bare)
@@ -39,6 +40,23 @@ module SourceRewrite
       ds.each { |d| @edits[d] = -> { spliced(d, d.name_loc, "#{PREFIX}top_#{m}") } }
       bare.each { |n| @edits[n] = -> { spliced(n, n.message_loc, "#{PREFIX}top_#{m}") } }
     end
+
+    # メソッドの名前を受け取る呼び出し
+    NAMERS = %i[send __send__ public_send method public_method singleton_method instance_method public_instance_method respond_to? to_proc inject reduce private public protected module_function
+                alias_method undef_method remove_method define_method define_singleton_method attr attr_reader attr_writer attr_accessor private_class_method public_class_method
+                private_method_defined? public_method_defined? method_defined? def_delegator def_delegators def_instance_delegator def_instance_delegators to_enum enum_for each_entry].freeze
+
+    # Symbol・文字列 n が、メソッドの名前として使われうるか。名前で呼ぶ書き方のないファイルでは、値にしかならない
+    def naming?(n)
+      up = @parent[n]
+      return true if up.is_a?(Prism::AliasMethodNode) || up.is_a?(Prism::UndefNode) || up.is_a?(Prism::BlockArgumentNode)
+
+      @by_name ||= @nodes.of(Prism::CallNode, Prism::BlockArgumentNode).any? { |c| c.is_a?(Prism::CallNode) ? NAMERS.include?(c.name) : names_method?(c.expression) } ? :yes : :no
+      @by_name == :yes
+    end
+
+    # `&x` の x が Symbol になりうるか
+    def names_method?(e) = !(e.nil? || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || block_parameter?(e))
 
     # n の文面の、名前 loc のところだけを name にする
     def spliced(n, loc, name)
@@ -49,16 +67,14 @@ module SourceRewrite
 
     # 名前を変えると、レシーバのある呼び出し sent か、組み込みのメソッドの動きが変わりうるか
     def asked?(m, sent)
-      return true if sent.any? && (EVERY.include?(m) || rescues?)
+      return true if sent.any? && (EVERY.include?(m) || rescues_missing?)
 
       case m
       when :hash then @nodes.any? { |n| space?(n) || (n.is_a?(Prism::ConstantReadNode) && %i[Object Struct Data].include?(n.name)) }
-      # 数の演算子は、右辺の private の coerce も呼ぶ
-      when :coerce then rescues? && @nodes.grep(Prism::CallNode).any? { |n| %i[+ - * / % ** <=> < > <= >= == & | ^ div modulo fdiv sum inject reduce].include?(n.name) }
+      # 数の演算子は、右辺の private の coerce も呼ぶ。ないときは TypeError になる
+      when :coerce then @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).any? && @nodes.any? { |n| %i[+ - * / % ** <=> < > <= >= == & | ^ div modulo fdiv sum inject reduce].include?(n.respond_to?(:binary_operator) ? n.binary_operator : n.is_a?(Prism::CallNode) && n.name) }
       end
     end
-
-    def rescues? = @rescues ||= @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).any? { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
 
     # レシーバのない呼び出しが、どれもトップレベルの m を呼ぶか。m を持つクラスの中からは、そのクラスの m を呼ぶ
     def own_main?(m, bare, ds)

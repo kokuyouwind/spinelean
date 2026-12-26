@@ -131,12 +131,20 @@ module SourceRewrite
       @nodes.any? do |n|
         next CORE_NAMES.include?(n.name) if n.is_a?(Prism::ModuleNode)
         next false unless n.is_a?(Prism::ClassNode)
-        next CORE_NAMES.include?(n.name) if n.superclass.nil?
+        next CORE_NAMES.include?(n.name) && !added_only?(n) if n.superclass.nil?
 
         up = n.superclass
         up.is_a?(Prism::ConstantReadNode) && ConvertTable::TABLE.key?(up.name) &&
           descendants(n).any? { |d| d.is_a?(Prism::SuperNode) || d.is_a?(Prism::ForwardingSuperNode) || (d.is_a?(Prism::DefNode) && up_method?(up.name, d.name)) || (d.is_a?(Prism::CallNode) && d.receiver.nil? && d.arguments && up_method?(up.name, d.name)) }
       end
+    end
+
+    # 組み込みのクラスを開いて、そのクラスにない名前の def だけを足し、中で引数を渡す受け手のない呼び出しと super がないか
+    def added_only?(c)
+      return false unless c.constant_path.is_a?(Prism::ConstantReadNode) && (k = Object.const_get(c.name)).is_a?(Class) && !CORE_ERRORS.include?(c.name)
+      return false unless [Array, String, Integer, Float, Symbol, Hash].include?(k) && c.body.is_a?(Prism::StatementsNode) && c.body.body.all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && !k.method_defined?(d.name) && !k.private_method_defined?(d.name) && !NAMES.include?(d.name) }
+
+      descendants(c).none? { |d| d.is_a?(Prism::SuperNode) || d.is_a?(Prism::ForwardingSuperNode) || d.is_a?(Prism::CallNode) && d.receiver.nil? && !d.arguments.nil? }
     end
 
     def up_method?(owner, name) = Object.const_get(owner).method_defined?(name) && !Object.method_defined?(name)
