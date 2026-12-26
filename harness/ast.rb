@@ -1042,13 +1042,25 @@ module SpinelAst
   # `{ C.new(…) => v }`・`h[C.new(…)] = v`・`s.add(C.new(…))` の C のうち、`hash` を定義していないもの
   def keyed_classes(root)
     made = ->(n) { n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) ? [n.receiver.name.to_s] : [] }
+    calls = %i[[]= add add? store]
+    # 自作の `add` などは Set のものとは限らないので、引数をそのまま Hash か Set に渡すもの（`def add(v) = @seen.add(v)`）だけ数える
+    hands = find_nodes(root) { |n| n.is_a?(Prism::DefNode) && calls.include?(n.name) && n.parameters&.requireds&.first.is_a?(Prism::RequiredParameterNode) }
+            .group_by(&:name)
+    keeps = lambda do |name|
+      !@member_names.include?(name.to_s) || (hands[name] || []).any? do |d|
+        v = d.parameters.requireds[0].name
+        find_nodes(d.body) { |n| n.is_a?(Prism::CallNode) && calls.include?(n.name) && n.receiver }.any? do |n|
+          a = n.arguments&.arguments&.first
+          a.is_a?(Prism::LocalVariableReadNode) && a.name == v
+        end
+      end
+    end
     names = find_nodes(root) { true }.flat_map do |n|
       case n
       when Prism::AssocNode then made[n.key]
       when Prism::CallNode
         as = n.arguments&.arguments || []
-        # 自作の `add` は Set のものとは限らないので数えない
-        %i[[]= add add? store].include?(n.name) && !@member_names.include?(n.name.to_s) && n.receiver && as.size == (%i[add add?].include?(n.name) ? 1 : 2) ? made[as[0]] : []
+        calls.include?(n.name) && n.receiver && keeps[n.name] && as.size == (%i[add add?].include?(n.name) ? 1 : 2) ? made[as[0]] : []
       else []
       end
     end

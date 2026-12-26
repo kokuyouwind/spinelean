@@ -36,3 +36,30 @@ p [t, u, t].tally, [t, t, u].uniq
 # dig は、自作の dig も呼ぶ
 s = Shelf.new([[10, { deep: 20 }], nil])
 p s.dig(0, 1, :deep), s.dig(1, 5), [0, s].dig(1, 0, 0), { s: s }.dig(:s, 0, 0)
+
+# 自作の add が、受け取ったオブジェクトをそのまま Set に入れる
+class Guests
+  def initialize
+    @seen = Set.new
+  end
+
+  def add(v)
+    @seen.add(v)
+  end
+
+  def count
+    @seen.size
+  end
+end
+
+class Guest
+  attr_reader :age
+
+  def initialize(age)
+    @age = age
+  end
+end
+
+guests = Guests.new
+3.times { |i| guests.add(Guest.new(i / 2)) }
+p guests.count

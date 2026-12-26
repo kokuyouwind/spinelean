@@ -46,6 +46,6 @@ docs/decisions/2026-12-26-object-order.md
 
 - `harness/ast.rb`・`harness/ast_block_twin.rb`: `inspect` を定義したクラスがあるファイルで、`x.inspect`・`x.to_s`・`"#{x}"` を、x が配列か Hash なら
   `nil.%conv("%inspect", x)`、ほかは元の呼び出し、の形に読む。同じ形に読まないファイルでは、要素の `inspect` が要るところで対象外のまま止まる
-- `harness/ast.rb` の `keyed_classes`: 作ったオブジェクトをそのままキーや Set の要素に書いたクラスをヒープに置く。置かないと、同じ中身の
+- `harness/ast.rb` の `keyed_classes`: 作ったオブジェクトをそのままキーや Set の要素に書いたクラス（引数をそのまま Set に渡す自作の `add` に渡したものも）をヒープに置く。置かないと、同じ中身の
   別のオブジェクトを区別できず、対象外で止まる
 - Spinel の並べ替えの手順（固定したコミットのマージソート）を `sortAnyO` に写した。`docs/trust-boundary.md` に1行足した
