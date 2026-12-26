@@ -151,10 +151,10 @@ module SourceRewrite
     end
   end
 
-  # source から始める書き換えの状態。最後の1つだけを覚えておく
+  # source から始める書き換えの状態。最後の1つだけを覚えておく。Pass#code は文字列の中身を残すかで変わるので、残す読み方の状態は分ける
   def states(source)
     key, found = @states
-    key, found = @states = [source, States.new(source)] unless key == source
+    key, found = @states = [[source, text_kept?], States.new(source)] unless key == [source, text_kept?]
     found
   end
 

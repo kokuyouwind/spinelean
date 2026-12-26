@@ -36,7 +36,7 @@ module SourceRewrite
     IMPLICIT = %i[__sr_library __sr_made __sr_shown include initialize begin end exclude_end? inspect].freeze
     # 組み込みの操作が中で each を呼ぶので、名前が文面になくても入れるもの
     WALKS = %i[each].freeze
-    WALKERS = %i[to_a map collect with_index each_with_index with_object select filter reject filter_map flat_map each_slice each_cons include? first sum].freeze
+    WALKERS = %i[to_a map collect with_index each_with_index with_object select filter reject filter_map flat_map each_slice each_cons sum].freeze
     INDEXES = %i[[] slice slice! byteslice []=].freeze
     HIDDEN = /\b(?:instance_methods?|public_methods|(?<!["'])methods|method_defined\?|respond_to_missing\?|define_method|method_missing|class_eval|instance_variables|superclass|ancestors|Marshal|ObjectSpace|prepend|refine|
                     BasicObject|Date|DateTime|full_message|to_enum|enum_for|coerce)(?!\w)/xn
