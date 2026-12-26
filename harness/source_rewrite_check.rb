@@ -109,7 +109,7 @@ end
 
 # record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
 # warm なら、起動したまま使い回す CRuby（harness/warm.rb）で動かしてよい
-def run(dir, path, src, streams, record: nil, recording: false, warm: false)
+def run_text(dir, path, src, streams, record: nil, recording: false, warm: false)
   # 例外のメッセージの中のパスが前後で変わらないように、同じ名前のファイルに置く
   sub = Dir.mktmpdir(nil, dir)
   file = File.join(sub, File.basename(path))
@@ -178,8 +178,8 @@ def check(dir, f, skip, how, warm: true)
   streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
-  a = run(dir, f, src, streams, record:, recording: !record.nil?, warm:)
-  b = run(dir, f, new, streams, record:, warm:)
+  a = run_text(dir, f, src, streams, record:, recording: !record.nil?, warm:)
+  b = run_text(dir, f, new, streams, record:, warm:)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
   # 値を入れた順の控え（harness/source_rewrite_ivar_lists.rb）が見えるのは、番地の出る既定の inspect だけで、意味論では対象外になる
@@ -190,7 +190,7 @@ def check(dir, f, skip, how, warm: true)
   return check(dir, f, skip, how, warm: false) if warm
 
   return [true, true, true, nil] if a && b && (outside?(a, b) || (how == :structs && struct_stop?(a, b)))
-  return [true, true, true, nil] if a.nil? || a != run(dir, f, src, streams)
+  return [true, true, true, nil] if a.nil? || a != run_text(dir, f, src, streams)
 
   al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
   i = (0...[al.size, bl.size].max).find { al[_1] != bl[_1] }

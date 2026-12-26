@@ -270,7 +270,7 @@ jitter = File.join(build, "jitter.rb")
 File.write(jitter, JITTER)
 
 jitters = lambda do |path, i|
-  Array.new(runs) { |k| run([CRUBY, "-r", jitter, path], timeout: 60, env: { "THREAD_CHECK_SEED" => (seed * 1000 + i * 100 + k).to_s }) }
+  Array.new(runs) { |k| run_process([CRUBY, "-r", jitter, path], timeout: 60, env: { "THREAD_CHECK_SEED" => (seed * 1000 + i * 100 + k).to_s }) }
 end
 # got は意味論の結果。対象外で止まったら、そこまでの出力を比べる
 differs = ->(got, r) { got.exc == "LeanOutOfModel" ? !r.stdout.start_with?(got.stdout) : r.to_h != got.to_h }
