@@ -26,3 +26,15 @@ begin
 rescue => e
   p e.message
 end
+
+# Float の初期値を渡した Enumerable#sum は、はじめから補正つきで足す
+class Readings
+  include Enumerable
+  def each
+    yield 1.0e16
+    yield 1.0
+    yield(-1.0e16)
+  end
+end
+p Readings.new.sum(0.0), Readings.new.sum(1), Readings.new.sum(2.5) { |x| x * 2 }
+p [1.0e16, 1.0, -1.0e16].each.sum(0.0), [1.0].each.sum(Float::INFINITY)

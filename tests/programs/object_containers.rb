@@ -63,3 +63,15 @@ end
 guests = Guests.new
 3.times { |i| guests.add(Guest.new(i / 2)) }
 p guests.count
+
+# 番地に見える文字列は、オブジェクトの既定の表示とは区別する
+puts ["0x0000000000000000"].inspect
+
+# 配列を返す自作の size
+class Sized
+  def initialize(parts) = @parts = parts
+  def size = @parts
+  def inspect = "Sized"
+end
+puts Sized.new([Sized.new(1), 2]).size.inspect
+puts "#{Sized.new([Sized.new(1)]).size}"

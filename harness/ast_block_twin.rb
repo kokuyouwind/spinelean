@@ -54,12 +54,12 @@ module SpinelAst
   # 配列・Hash の `v.inspect`・`v.to_s`・`"#{v}"`（name は nil）は、要素の `inspect` を呼ぶ `nil.%conv("%inspect", v)` に読む
   # （docs/decisions/2026-12-26-object-order.md）。`inspect` を定義したクラスのあるファイルだけ。ほかの受け手は元のまま
   SHOWN_PLAIN = %w[str interp int float true false nil sym self].freeze
-  # 値が配列や Hash にならない呼び出し（String か数か nil を返すもの）
+  # 値が配列や Hash にならない呼び出し（String か数か nil を返すもの）。同じ名前の自作のメソッドは何を返すかわからないので含めない
   SHOWN_SCALAR = (FreshStrings::FRESH_CALLS - FreshStrings::SHARED_NAMES - FreshStrings::MIXED_NAMES +
                   %w[%str_new %format join size length count bytesize to_i to_f to_sym name class ord abs round floor ceil]).freeze
   def shown_twin(recv, name)
     same = ->(r) { name ? { t: "send", recv: r, name:, args: [] } : r }
-    return same[recv] if SHOWN_PLAIN.include?(recv[:t]) || (recv[:t] == "send" && SHOWN_SCALAR.include?(recv[:name]))
+    return same[recv] if SHOWN_PLAIN.include?(recv[:t]) || (recv[:t] == "send" && SHOWN_SCALAR.include?(recv[:name]) && !(@class_methods + @member_names).include?(recv[:name]))
 
     @pass_id += 1
     v = { t: "var", name: "%bt#{@pass_id}v" }

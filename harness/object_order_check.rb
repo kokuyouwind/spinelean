@@ -5,7 +5,7 @@
 #
 # クラスは3つ: `<=>` を定義した K、Comparable も include した Q、`inspect` だけを定義した N。それぞれの `<=>` は、呼ばれた順がわかるように
 # 相手を LOG に残し、比べられない相手には nil を返す。CRuby では値・例外・呼んだ順を意味論（CRuby モード）と比べる。Spinel は `min`・`max` で
-# 比べる向きが CRuby と違うので、呼んだ順と例外の文は比べず、値と例外のクラスを意味論（Spinel モード）と比べる。
+# 例外の文が CRuby と違うので、値・例外のクラスと、呼んだ順を意味論（Spinel モード）と比べる。
 # 意味論が対象外で止まったもの（CRuby で3つ以上を並べ替える形など。順が libc で変わる）は、止まる前の出力だけを比べる。
 #
 #   harness/object_order_check.rb [--seed N] [--count N]
@@ -94,7 +94,7 @@ def example(i)
   op = pick(pick([ORDER, ORDER, SHOW, KEYED])).call
   xs = list
   o = object
-  { "cruby" => ['"#{e.class} #{e.message}"', "p LOG"], "spinel" => ["e.class", "LOG.clear"] }.transform_values do |error, log|
+  { "cruby" => ['"#{e.class} #{e.message}"', "p LOG"], "spinel" => ["e.class", "p LOG"] }.transform_values do |error, log|
     <<~RUBY
       def case#{i}
         xs = #{xs}
@@ -130,6 +130,11 @@ Array.new(SLOTS) do
         json = JSON.generate(SpinelAst.program(File.read(path), path))
         want = mode == "cruby" ? run_cruby(path, timeout: 60) : run_spinel(path, build, timeout: 120)
         got = run_lean(json, mode, timeout: 60)
+        # 参照の実行が失敗していたら、止まる前の出力が合っていても一致とは言えない
+        unless want.status == 0 && want.exc.nil?
+          bad << [mode, body, want, got]
+          next
+        end
         stops << mode if got.stopped?
         bad << [mode, body, want, got] unless got.agrees?(want)
       end
@@ -144,5 +149,7 @@ until bad.empty?
 end
 abort "object-order-check: 失敗" if failed
 stopped = Array.new(stops.size) { stops.pop }.tally
+done = %w[cruby spinel].to_h { |mode| [mode, count - stopped.fetch(mode, 0)] }
+done.each { |mode, n| abort "object-order-check: 最後まで比べられた #{mode} の例が半分に満たない（#{n}/#{count}）" if n * 2 < count }
 puts "object-order-check: ok（#{count} 個の例で CRuby と意味論(cruby)、Spinel と意味論(spinel) が一致。" \
      "対象外で止まった例は cruby #{stopped.fetch('cruby', 0)}・spinel #{stopped.fetch('spinel', 0)}）"

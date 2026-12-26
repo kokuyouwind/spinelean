@@ -1856,12 +1856,15 @@ theorem sortKeysO_tame {cmp : Invoke → Value → Value → St → Outcome Int}
     Tame Conv (fun inv => sortKeysO (cmp inv) ks xs st) :=
   Tame.bindO (sortAnyO_tame (cmpKeyO_tame hc ks) _ _) fun _ _ => Tame.const _
 
-theorem pickAnyO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (lt : Bool) :
-    ∀ (v : Value) (xs : List Value) (st : St), Tame Conv (fun inv => pickAnyO (cmp inv) lt v xs st)
+theorem pickAnyO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (back lt : Bool) :
+    ∀ (v : Value) (xs : List Value) (st : St), Tame Conv (fun inv => pickAnyO (cmp inv) back lt v xs st)
   | _, [], _ => Tame.const _
   | v, y :: r, st => by
     simp only [pickAnyO]
-    exact Tame.bindO (hc v y st) fun _ _ => pickAnyO_tame hc lt _ r _
+    refine Tame.bindO ?_ fun _ _ => pickAnyO_tame hc back lt _ r _
+    split
+    · exact hc y v st
+    · exact hc v y st
 
 theorem sortBangO_tame (mode : IntMode) (a : Nat) (xs : List Value) {Φ : Invoke → Outcome (List Value)} (h : Tame Conv Φ) :
     Tame Conv (fun inv => sortBangO mode a xs (Φ inv)) :=
@@ -1975,13 +1978,15 @@ theorem cmpSignO_tame (mode : IntMode) (x y r : Value) (st : St) : Tame Conv (fu
   · exact Tame.const _
   · exact Tame.bindO (binopD_tame _ _ _ _ _) fun _ _ => Tame.const _
 
-theorem arrCmpO_tame {cmp : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp cmp) :
-    ∀ (xs ys : List Value) (st : St), Tame Conv (fun inv => arrCmpO (cmp inv) xs ys st)
+theorem arrCmpO_tame (keep : Heap → Bool) {cmp : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp cmp) :
+    ∀ (xs ys : List Value) (st : St), Tame Conv (fun inv => arrCmpO keep (cmp inv) xs ys st)
   | x :: xs, y :: ys, st => by
     simp only [arrCmpO]
     refine Tame.bindO (hc x y st) fun r s => ?_
     split
-    · exact arrCmpO_tame hc xs ys s
+    · split
+      · exact arrCmpO_tame keep hc xs ys s
+      · exact Tame.const _
     · exact Tame.const _
   | [], [], _ | [], _ :: _, _ | _ :: _, [], _ => Tame.const _
 
@@ -2041,7 +2046,7 @@ theorem cmpSendO_tame (mode : IntMode) : ∀ n, TameCmp (fun inv => cmpSendO mod
     repeat' split
     all_goals first
       | exact Tame.const _
-      | exact Tame.bindO (arrCmpO_tame (cmpSendO_tame mode n) _ _ _) fun _ _ => Tame.const _
+      | exact arrCmpO_tame _ (cmpSendO_tame mode n) _ _ _
       | exact strRefSendO_tame _ _ _ _ _
       | exact Tame.call _ _ _
       | exact strCmpO_tame _ _ _ _
@@ -2064,7 +2069,7 @@ theorem aryOrderO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value)
         | exact sortBangO_tame _ _ _ (sortAnyO_tame hc _ _)
         | exact Tame.bindO (sortKeysO_tame hc _ _ _) fun _ _ => Tame.const _
         | exact Tame.bindO (nminRunO_tame _ hc _ _ _ _) fun _ _ => Tame.const _
-        | exact pickAnyO_tame hc _ _ _ _
+        | exact pickAnyO_tame hc _ _ _ _ _
     · exact Tame.const _
   · obtain ⟨r, s⟩ := r
     intro hr
@@ -2084,6 +2089,8 @@ theorem objOrderO_tame (mode : IntMode) (a : Nat) (op : String) (ks n : Value) (
         fun v st1 => arraySendO mode a "replace" [v] st1) (Tame.bindO (Tame.call _ _ _) fun _ _ => Tame.const _) st
     | exact Tame.bindO (nminRunO_tame _ hc _ _ _ _) fun _ _ => Tame.const _
     | exact Tame.bindO (nminByO_tame _ hc _ _ _ _ _) fun _ _ => Tame.const _
+    | exact Tame.bindO (pickAnyO_tame hc _ _ _ _ _) fun _ _ =>
+        Tame.bindO (pickAnyO_tame hc _ _ _ _ _) fun _ _ => Tame.const _
     | exact Tame.const _
 
 theorem aryObjSendO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) :
@@ -2203,7 +2210,10 @@ theorem userConvO_eventually {mode : IntMode} {inv : String → List Value → S
   · exact Eventually.of fun F => he (I F)
 
 theorem inspectConvO_tame (v : Value) (st : St) : Tame Conv (fun inv => inspectConvO inv v st) :=
-  Tame.bindO (fun _ _ hi h => showO_eventually hi _ _ _ _ h) fun _ _ => Tame.const _
+  Tame.bindO (fun _ _ hi h => showO_eventually (fun g ws s hc =>
+    Tame.bindO (K := fun _ r s1 => if r = inspectDefaultMark then
+        (.error (.outOfModel "inspect of an object whose class does not define inspect (it shows the address)"), s1) else (.ok r, s1))
+      (Tame.call g ws s) (fun _ _ => Tame.const _) _ _ hi hc) _ _ _ _ h) fun _ _ => Tame.const _
 
 theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {vs : List Value} {st : St}
     (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (convO mode inv vs st)) :

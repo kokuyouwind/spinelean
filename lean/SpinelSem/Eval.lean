@@ -6862,7 +6862,7 @@ def enumrShow? (h : Heap) (a : Nat) : Option (Value × String × List Value) :=
         | .ref _ b => fieldsGet h b
         | _ => none
       match gs.bind (fun gs => (gs.lookup "@__sr_shown").bind (fun n => (gs.lookup "@__sr_r").map (n, ·))) with
-      | some (.str n, x) => some (x, n, [])
+      | some (.str n, x) => some (x, n, ((gs.getD []).lookup "@a1").toList)
       | _ => enumrShowPlain? h r f v
     | _, _, _ => none
   | _ => none
@@ -9672,18 +9672,18 @@ def enumMinMaxE (c : String) (op : BinOp) : Expr :=
         (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))
 
 /-- `sum`（`enum_sum`）: `%r` に初期値 `%a` を入れ、要素（ブロックがあればその値）を `+` で足す。Float が絡む足し算は、CRuby が
-Kahan-Babuska の加算に切り替える（`%r` が Float か、`%r` が Integer で要素が Float のとき）。そこから先の値は配列 `%s` にため、終わりに
-`Array#sum` で足す（初期値は、そこまでの和 `%t`。式は同じ `sum_iter_Kahan_Babuska`）。 -/
+Kahan-Babuska の加算に切り替える（`%r` が Float か、`%r` が Integer で要素が Float のとき）。そこまでの和と、そこから先の値を配列 `%s` にため、
+終わりに `Array#sum` で足す（式は同じ `sum_iter_Kahan_Babuska`。Float を `Array#sum` の初期値に渡すと補正しないので、和も要素にする）。 -/
 def enumSumE : Expr :=
   .seq (.assign enumR (.var cmpA)) <| .seq (enumEachE
     (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
       (.ite (.orOp (.isA (.var enumR) "Float") (.andOp (.isA (.var enumY) "Float") (.isA (.var enumR) "Integer")))
         (.ite (.orOp (.isA (.var enumY) "Float") (.isA (.var enumY) "Integer"))
           (.ite (.var enumS) (enumPushE enumS (.var enumY))
-            (.seq (.assign enumS (.arr [.var enumY])) (.seq (.assign "%t" (.var enumR)) (.assign enumR (.float 0 0)))))
+            (.seq (.assign enumS (.arr [.var enumR, .var enumY])) (.assign enumR (.float 0 0))))
           (outOfModelE "Enumerable#sum of a Float and a value that is not an Integer or a Float"))
         (.assign enumR (.binop .add (.var enumR) (.var enumY))))))
-    (.ite (.var enumS) (.send (.var enumS) "sum" [.var "%t"]) (.var enumR))
+    (.ite (.var enumS) (.send (.var enumS) "sum" []) (.var enumR))
 
 /-- `inject`・`reduce`（`inject_i`）: 初期値がなければ最初の要素を `%r` に入れ、次からは `%r = yield(%r, %x)`。
 `inject(:+)` などの Symbol の形（ブロックなし）と、引数2つは意味論の対象外。 -/
@@ -10192,11 +10192,16 @@ def enumMinmaxE (blk : Bool) (c : String) : Expr :=
     .arr [.var enumMn, .var enumMx]]
 
 /-- `minmax` のメソッド。`own` なら Array#minmax・Range#minmax（`rb_ary_minmax`・`range_minmax`）で、
-ブロックがなければ `[self.min, self.max]`（CRuby は `max` を先に計算する。`(...2.5).minmax` の例外と、`<=>` の呼ぶ順に出る）。
+ブロックがなければ `[self.min, self.max]`（CRuby は `max` を先に計算する。`(...2.5).minmax` の例外と、`<=>` の呼ぶ順に出る。Spinel の Array#minmax は、
+要素の `<=>` を呼ぶとき（`minmax_own`）は `min` が先で、比べる向きも `min`・`max` と逆。`objOrderO`）。
 ブロックつきは、どれも Enumerable#minmax。 -/
 def enumMinmaxM (c : String) (own : Bool) : MethodDef :=
   enumMethod c "minmax" [] [] (.ite .blockGiven (enumMinmaxE true c)
-    (if own then .seq (.assign enumR (.send .self "max" [])) (.arr [.send .self "min" [], .var enumR]) else enumMinmaxE false c))
+    (if own then
+      let maxFirst := .seq (.assign enumR (.send .self "max" [])) (.arr [.send .self "min" [], .var enumR])
+      let ask (op : String) := Expr.send .self "%obj_cmp" [.sym op, .nil, .nil]
+      if c = "Array" then .ite (.andOp (.send .nil "%spinel" []) (ask "minmax_own")) (ask "minmax") maxFirst else maxFirst
+    else enumMinmaxE false c))
 
 def enumQ : String := "%q"
 def enumP : String := "%p"
@@ -12503,12 +12508,15 @@ def objMinMaxNM (f : String) (rev : Bool) : MethodDef :=
 
 /-- `Array#%obj_min`・`Array#%obj_max`: CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `いまの最小 <=> x` を呼び、
 符号が `op`（`min` なら正、`max` なら負）なら `x` に入れ替える（Enumerable#min・max の `enumMinMaxE` とは、受け手と引数が逆。
-docs/decisions/2026-12-24-eval-small-fixes.md）。 -/
+docs/decisions/2026-12-24-eval-small-fixes.md）。Spinel の `min`・`max` は `enumMinMaxE` と同じ向き（`aryObjMinMaxModeE`）。 -/
 def aryObjMinMaxE (op : BinOp) : Expr :=
   .seq (.assign enumF (.bool true)) (enumFoldE .nil
     (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
       (cmpChkE "Array" (.var enumR) (.var enumX) (cmpClassE "Array" (.var enumR))
         (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))
+
+def aryObjMinMaxModeE (min : Bool) : Expr :=
+  .ite (.send .nil "%spinel" []) (enumMinMaxE "Array" (if min then .lt else .gt)) (aryObjMinMaxE (if min then .gt else .lt))
 
 /-- `[a, b].min`・`[a, b].max` と直接書いた形（`harness/ast.rb` が `%lit_min`・`%lit_max` と読む）: CRuby は配列を作らずに比べ
 （`opt_newarray_send`）、`x <=> いまの最小` を呼ぶ。 -/
@@ -12516,10 +12524,10 @@ def aryLitMinMaxM (f : String) (op : BinOp) : MethodDef :=
   enumMethod "Array" ("%lit_" ++ f) [] [] (enumMinMaxE "Array" op)
 
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
-`min`・`max` は `aryObjMinMaxE`。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
+`min`・`max` は `aryObjMinMaxModeE`。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
 def aryObjMethods : Methods :=
-  [enumMethod "Array" "%obj_min" [] [] (aryObjMinMaxE .gt),
-   enumMethod "Array" "%obj_max" [] [] (aryObjMinMaxE .lt),
+  [enumMethod "Array" "%obj_min" [] [] (aryObjMinMaxModeE true),
+   enumMethod "Array" "%obj_max" [] [] (aryObjMinMaxModeE false),
    aryLitMinMaxM "min" .lt, aryLitMinMaxM "max" .gt,
    enumMethod "Array" "%obj_sort" [] [] (aryOrderE "sort" .nil .nil),
    enumMethod "Array" "%obj_sort_t" [] [] (.seq (.assign enumS (.arr []))
@@ -16834,11 +16842,11 @@ def showDepth : Nat := 10000
 
 /-- `nil.%conv("%inspect", v)`（docs/decisions/2026-12-26-object-order.md）: 配列・Hash の `inspect`・`to_s`・式展開。ファイルに `inspect` を
 定義したクラスがあるとき、`harness/ast.rb` が受け手のクラスを確かめてから呼ぶ。`p` と同じ表示を文字列の値にするので、アドレスを含む
-（既定の `Object#inspect` で書いた）ものは意味論の対象外。 -/
+もの（`inspect` のないクラスのオブジェクトがあって、`%inspect` が既定の表示の印を返したとき）は意味論の対象外。 -/
 def inspectConvO (inv : String → List Value → St → Outcome Value) (v : Value) (st : St) : Outcome Value :=
-  bindO (showO inv (st.heap.length + showDepth) [] v st) (fun t st1 =>
-    if charsHas objAddrShown.toList t.toList then (.error (.outOfModel "inspect of an object whose class does not define inspect (it shows the address)"), st1)
-    else (.ok (.str t), st1))
+  bindO (showO (fun f vs s => bindO (inv f vs s) fun r s1 =>
+      if r = inspectDefaultMark then (.error (.outOfModel "inspect of an object whose class does not define inspect (it shows the address)"), s1)
+      else (.ok r, s1)) (st.heap.length + showDepth) [] v st) (fun t st1 => (.ok (.str t), st1))
 
 /-- `nil.%conv(k, v, ...)`: ユーザーのクラスのオブジェクトは `userConvO`、Integer の Range と Hash の `Array(v)` は `to_a`、
 ほかは `nilConvO`。 -/
@@ -17012,8 +17020,8 @@ def byteFindO (h : Heap) (e : StrEnc) (bs : List Nat) (rev : Bool) (w : Value) (
 
 /-- バイト列の String `a`（エンコーディング `e`、バイト `bs`）への組み込みのメソッドの呼び出し。引数の書き換えできる String は
 中身にしてある（`strDeref`）。 -/
-def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (vs : List Value) (st : St) :
-    Outcome Value :=
+def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (vs : List Value) (st : St)
+    (mode : IntMode := .cruby) : Outcome Value :=
   let broken := e == .utf8 && (bytesUtf8? bs).isNone
   match f, vs with
   | "valid_encoding?", [] => (.ok (.bool !broken), st)
@@ -17054,7 +17062,7 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
   | "byteindex", [w, .int p] => (byteFindO h e bs false w p st)
   | "byterindex", [w] => (byteFindO h e bs true w bs.length st)
   | "byterindex", [w, .int p] => (byteFindO h e bs true w p st)
-  | "byteslice", [w] => byteRangeSliceO .cruby e bs w st
+  | "byteslice", [w] => byteRangeSliceO mode e bs w st
   | "scrub", [] | "scrub", [.str _] =>
     match e with
     | .binary => allocO "String" (.byteStr .binary bs) st
@@ -17214,8 +17222,8 @@ def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : S
   else if (if e = .binary then byteMapBinNames.contains f else byteMapBadOk bs f) then
     match mapBytes? e bs, vs.mapM (byteMapArg? st.heap e) with
     | some s, some ws => byteBackO e f st (strSendO mode (fun g _ st => (.error (.outOfModel s!"{g} of a byte String"), st)) s f ws st)
-    | _, _ => byteStrSendO st.heap a e bs f vs st
-  else byteStrSendO st.heap a e bs f vs st
+    | _, _ => byteStrSendO st.heap a e bs f vs st mode
+  else byteStrSendO st.heap a e bs f vs st mode
 
 /-- 配列の要素のうち書き換えのない文字列を、番地 `n` からの書き換えできる新しい String にしたものと、その中身。 -/
 def freshPieces (n : Nat) : List Value → List Value × List HeapObj
@@ -17417,9 +17425,12 @@ def cmpSignO (mode : IntMode) (inv : String → List Value → St → Outcome Va
       if b.truthy then (.ok 1, st1)
       else bindO (binopD mode inv .lt r (.int 0) st1) fun b st2 => (.ok (if b.truthy then -1 else 0), st2)
 
-/-- 配列どうしの `<=>`（`rb_ary_cmp`）: 要素を前から `cmp` で比べ、0 でない最初の値。全部 0 なら長さで比べる。 -/
-def arrCmpO (cmp : Value → Value → St → Outcome Value) : List Value → List Value → St → Outcome Value
-  | x :: xs, y :: ys, st => bindO (cmp x y st) fun r st1 => if r = .int 0 then arrCmpO cmp xs ys st1 else (.ok r, st1)
+/-- 配列どうしの `<=>`（`rb_ary_cmp`）: 要素を前から `cmp` で比べ、0 でない最初の値。全部 0 なら長さで比べる。
+`keep` は配列が比べ始めのままか。CRuby は次の要素を配列から読み直すので、1組比べるたびに確かめ、変わっていたら意味論の対象外。 -/
+def arrCmpO (keep : Heap → Bool) (cmp : Value → Value → St → Outcome Value) : List Value → List Value → St → Outcome Value
+  | x :: xs, y :: ys, st => bindO (cmp x y st) fun r st1 =>
+      if keep st1.heap then (if r = .int 0 then arrCmpO keep cmp xs ys st1 else (.ok r, st1))
+      else (.error (.outOfModel "a <=> that changes the Array being compared"), st1)
   | [], [], st => (.ok (.int 0), st)
   | [], _ :: _, st => (.ok (.int (-1)), st)
   | _ :: _, [], st => (.ok (.int 1), st)
@@ -17432,9 +17443,7 @@ def cmpSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
     | .ref "Array" a, .ref "Array" b =>
       if a = b then (.ok (.int 0), st)
       else match arrGetF st.heap a, arrGetF st.heap b with
-        | some xs, some ys => bindO (arrCmpO (cmpSendO mode inv n) xs ys st) fun r st1 =>
-            if arrGetF st1.heap a = some xs ∧ arrGetF st1.heap b = some ys then (.ok r, st1)
-            else (.error (.outOfModel "a <=> that changes the Array being compared"), st1)
+        | some xs, some ys => arrCmpO (fun h => decide (arrGetF h a = some xs ∧ arrGetF h b = some ys)) (cmpSendO mode inv n) xs ys st
         | _, _ => (.error danglingError, st)
     | .ref "Array" a, y => arraySendO mode a "<=>" [y] st
     | .ref "String" a, y => strRefSendO mode inv a "<=>" [y] st
@@ -17460,10 +17469,12 @@ def sortKeysO (cmp : Value → Value → St → Outcome Int) (ks xs : List Value
   bindO (sortAnyO (cmpKeyO cmp ks) ((List.range xs.length).map (fun (i : Nat) => Value.int i)) st) fun is st1 =>
     (.ok (is.map (fun i => match i with | .int i => xs.getD i.toNat .nil | _ => .nil)), st1)
 
-/-- `min`（`lt = true`）・`max`（`ary_min_generic`・`ary_max_generic`）: いまの値 `v` から次の要素への `<=>` を順に呼ぶ。 -/
-def pickAnyO (cmp : Value → Value → St → Outcome Int) (lt : Bool) : Value → List Value → St → Outcome Value
+/-- `min`（`lt = true`）・`max`（`ary_min_generic`・`ary_max_generic`）: いまの値 `v` から次の要素への `<=>` を順に呼ぶ。
+Spinel は逆に、次の要素から `v` への `<=>` を呼ぶ（`back = true`）。 -/
+def pickAnyO (cmp : Value → Value → St → Outcome Int) (back lt : Bool) : Value → List Value → St → Outcome Value
   | v, [], st => (.ok v, st)
-  | v, y :: r, st => bindO (cmp v y st) fun c st1 => pickAnyO cmp lt (if (if lt then 0 < c else c < 0) then y else v) r st1
+  | v, y :: r, st => bindO (if back then cmp y v st else cmp v y st) fun c st1 =>
+      pickAnyO cmp back lt (if (if lt = back then c < 0 else 0 < c) then y else v) r st1
 
 /-- `sort!` の結果 `r` で番地 `a` の配列（いままでの中身 `xs`）を置き換える。Spinel は配列そのものの上で並べるので、例外などで途中で
 抜けると並べかけの中身が残る。そのときは中身を読めない印（`HeapObj.home`）にして、後で読んだときだけ対象外にする。比べる間に配列が
@@ -17588,8 +17599,8 @@ def aryOrderO (mode : IntMode) (inv : String → List Value → St → Outcome V
       if 0 ≤ n ∧ n ≤ 1073741824 then
         bindO (nminRunO mode (cmpAnyO mode inv) (f = "max") n.toNat xs st) fun ys st1 => allocO "Array" (.arr ys) st1
       else r
-    | "min", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) true x xs st
-    | "max", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) false x xs st
+    | "min", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) (decide (mode = .spinel)) true x xs st
+    | "max", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) (decide (mode = .spinel)) false x xs st
     | _, _, _ => r
   | r => r
 
@@ -17611,6 +17622,18 @@ def objOrderO (mode : IntMode) (inv : String → List Value → St → Outcome V
     match arrGetF st.heap a, arrGetF st.heap k with
     | some xs, some ks => bindO (nminByO mode (cmpAnyO mode inv) (op == "max_by") n.toNat ks xs st) fun ys st1 => allocO "Array" (.arr ys) st1
     | _, _ => (.error danglingError, st)
+  -- Spinel の Array#minmax: 要素の `<=>` を呼ぶか（値だけから決まらないか）と、呼ぶときの手順（いまの値から次の要素へ比べ、`min` が先）
+  | "minmax_own", _, _ =>
+    let stuck (f : String) : Bool := match arraySendO mode a f [] st with
+      | (.error (.outOfModel _), _) => true
+      | _ => false
+    (.ok (.bool (objCmpRoute [] (arrGetF st.heap a) || stuck "min" || stuck "max")), st)
+  | "minmax", _, _ =>
+    match arrGetF st.heap a with
+    | some (x :: xs) =>
+      bindO (pickAnyO (cmpAnyO mode inv) false true x xs st) fun lo st1 =>
+        bindO (pickAnyO (cmpAnyO mode inv) false false x xs st1) fun hi st2 => allocO "Array" (.arr [lo, hi]) st2
+    | _ => (.error danglingError, st)
   | _, _, _ => (.error (.outOfModel "Array#%obj_cmp with an unknown operation"), st)
 
 /-- ユーザーのクラスのオブジェクトの配列への呼び出しを渡す `Array#%obj_*` の名前（`aryObjMethods`）。

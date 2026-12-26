@@ -15,10 +15,14 @@
   - CRuby は libc の `qsort_r` を呼ぶので、3つ以上の並べ替えで呼ぶ組と順は環境で変わる。CRuby モードは、2つまでなら手順どおりに呼び、
     3つ以上は、結果が手順によらないとき（どの2つを比べても値が決まり、順序の決まりを満たし、等しいものがないとき）だけ決める。
     ほかは対象外
+  - 比べる向きも処理系で違う。CRuby の `xs.min`・`xs.max` は `いまの値 <=> x`、Spinel は `x <=> いまの値`。`xs.minmax` は、CRuby が `max` を先に、
+    Spinel が `min` を先に、どちらも `いまの値 <=> x` で比べる（`aryObjMinMaxModeE`・`pickAnyO`・`objOrderO` の `minmax`）
+  - 配列どうしの `<=>` は、1組比べるたびに、両方の配列が比べ始めのままかを確かめる。変わっていたら対象外（CRuby は次の要素を読み直す）
   - 比べた値の読み方は `rb_cmpint` と同じ: nil は ArgumentError、数でなければ `> 0` と `< 0` を呼ぶ
 - **文字列とオブジェクトの `<=>`**: `"a" <=> obj` は、`to_str` があればその文字列と比べ、なければ `obj <=> "a"` の符号を逆にする（`strCmpO`）
 - **配列と Hash の inspect・to_s・式展開**: 要素の `inspect` を呼ぶ（`nil.%conv("%inspect", v)`）。`harness/ast.rb` は、ファイルに `inspect` を定義した
-  クラスがあるときだけ、受け手が配列か Hash かを確かめる形に読む。番地が見えるもの（既定の `Object#inspect`）は対象外のまま
+  クラスがあるときだけ、受け手が配列か Hash かを確かめる形に読む。番地が見えるもの（既定の `Object#inspect`）は対象外のまま。
+  既定の表示を使ったかどうかで決め、できた文字列の中身では決めない
 - **Enumerator の inspect**: 覚えた受け手・メソッドの名前・引数から作る。`with_index` と `each_with_index` のように、同じ中身で書き方が違うものは、
   印 `@%as` で分ける。CRuby と Spinel で表示が違う形（`cycle(nil)`・`each_with_object` など）は対象外
 - **join**: クラス・正規表現・例外のように、`to_s` が値だけから決まるオブジェクトをつなぐ。自作の `to_s` を持つクラスは対象外のまま
@@ -43,14 +47,16 @@
 - Enumerator の印をメソッドの呼び出しで残す: 「`Enumerator#%as` を定義していない」という前提を、`with_index` の補題すべてに足すことになる。
   ヒープを直接書く内部の変換（`%enumr_as`）にした
 
-## 対象外のまま
+## 対象外のまま・写していない違い
 
 - CRuby モードで、比べ方が呼ぶ順による3つ以上の並べ替え
+- Spinel の、ブロックつきの `minmax` と `minmax_by` が比べる組（Spinel は要素ごとに min と max の両方と比べ、CRuby は2つずつ組にする）。
+  意味論はどちらのモードでも CRuby の組で比べるので、ブロックや `<=>` に副作用があると Spinel と順が違う
 - 自作の `to_s` を持つオブジェクトの `join`、`Hash#hash`、`rehash`、proc や例外をキーにして探す形、NaN のキー
 
 ## 確かめ方
 
-- `make object-order-check`: 並べ替え・inspect・join・dig・Hash のキーを組み合わせたランダムな例を、CRuby・Spinel・意味論で比べる。CRuby では
-  呼んだ順も比べる。種 1〜3 の 340 件で違いは 0
+- `make object-order-check`: 並べ替え・inspect・join・dig・Hash のキーを組み合わせたランダムな例を、CRuby・Spinel・意味論で比べる。CRuby も
+  Spinel も、呼んだ順まで比べる。最後まで比べられた例が半分に満たなければ失敗にする。種 1〜3 の 240 件で違いは 0
 - Spinel のテスト（この変更の前と後）: 対象外から一致になったものが 126 本、燃料切れから一致になったものが 11 本。一致から減ったものは 0
 - 違いが1本見えるようになった: `nested_table_boxed_by_reference.rb` は、Spinel が型の混ざった配列への代入を TypeError にする仕様の差
