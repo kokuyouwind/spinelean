@@ -3,7 +3,7 @@
 require "prism"
 require_relative "source_rewrite_builtin_keywords"
 
-# 呼び先が文面から決まらないキーワード引数（docs/decisions/2026-12-24-keyword-box.md）。
+# 呼び先が文面から決まらないキーワード引数（docs/decisions/2026-12-24-keyword-box.md・2026-12-27-argument-forms.md）。
 module SourceRewrite
   # KeywordPass は、同じ名前の def がどれも同じキーワードを取り、呼ぶ側が全部見えているときに、キーワードをふつうの引数に並べ直す。そうでないとき
   # （名前を値にして呼ぶ、def ごとにキーワードが違う、組み込みのメソッドと同じ名前など）は、この段が読む。
@@ -33,6 +33,8 @@ module SourceRewrite
     # Ruby が、引数の数を調べてから呼ぶか、キーワードをつけて呼ぶもの
     CALLED = %i[respond_to? respond_to_missing? initialize_clone to_json].freeze
 
+    ACTING = [Prism::RescueModifierNode, Prism::BeginNode, Prism::BlockNode, Prism::BlockArgumentNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::YieldNode].freeze
+
     private
 
     def direct_method?(a) = a.is_a?(Prism::LocalVariableWriteNode) && a.name == :"#{PREFIX}own"
@@ -47,19 +49,19 @@ module SourceRewrite
 
     def plan
       defs = @nodes.grep(Prism::DefNode)
-      return if defs.none? { keywords?(_1) } || helpers_redefined? || code.match?(SEEN)
+      return if defs.none? { keywords?(_1) || acting_default?(_1) } && splatted.empty? || helpers_redefined? || code.match?(SEEN)
       # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
       return if code.match?(SHAPE) && @nodes.grep(Prism::CallNode).any? { |n| %i[method instance_method public_method].include?(n.name) && !direct_method?(n.arguments&.arguments&.first) }
 
-      @names = defs.select { keywords?(_1) }.map(&:name).uniq
+      @names = defs.select { keywords?(_1) || acting_default?(_1) }.map(&:name).uniq | splatted
       aliases
       return if @names.intersect?(CALLED) || (@names.include?(:write) && code.match?(/\$std(?:out|err)\s*=[^=]/n)) || (@names.include?(:deconstruct_keys) && @nodes.any?(Prism::InNode))
-      return if @names.any? { reader_names[_1] } || redefined?
+      return if redefined?
       @defs = defs.select { @names.include?(_1.name) }
       return unless @defs.all? { simple?(_1) } && @defs.all? { |d| d.name != :initialize || made_plainly?(d) }
 
       calls = @nodes.select { |n| boxed_call?(n) }
-      return if calls.any? { heredocs_in?(_1) || uncopied?(_1) } || hidden_keywords?(calls)
+      return if calls.any? { heredocs_in?(_1) } || hidden_keywords?(calls)
 
       @defs.each { |d| @edits[d] = -> { def_text(d) } }
       calls.each { |c| @edits[c] = -> { call_text(c) } }
@@ -67,6 +69,33 @@ module SourceRewrite
       @defs.each { |d| descendants(d).grep(Prism::ForwardingSuperNode).each { |s| @edits[s] = -> { forward_text(s, d) } if enclosing(s, Prism::DefNode).equal?(d) } }
       prepend_definitions { helpers }
     end
+
+    # 既定値の式が、意味論の既定値には書けないことをするか（rescue・ブロック・インスタンス変数への代入・raise）。本体で値を入れる形なら書ける
+    def acting_default?(d)
+      (d.parameters&.optionals || []).any? do |o|
+        [o.value, *descendants(o.value)].any? do |n|
+          ACTING.any? { n.is_a?(_1) } || (n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[raise fail].include?(n.name))
+        end
+      end
+    end
+
+    # キーワードを取らない def のうち、`f(**h)` で呼ぶ名前。h が空なら何も渡さず、空でなければ Hash を1つ渡す
+    def splatted
+      @splatted ||= begin
+        names = @nodes.grep(Prism::DefNode).map(&:name)
+        @nodes.grep(Prism::CallNode).select { |n| (kh = n.arguments&.arguments&.last).is_a?(Prism::KeywordHashNode) && kh.elements.any?(Prism::AssocSplatNode) }
+              .filter_map { |n| called_name(n) }.uniq & names
+      end
+    end
+
+    def called_name(n)
+      return n.name == :new && plain_new?(n) ? :initialize : n.name unless %i[send __send__ public_send].include?(n.name)
+
+      a = n.arguments.arguments[0]
+      a.unescaped.to_sym if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)
+    end
+
+    def plain_new?(n) = !n.receiver.is_a?(Prism::ConstantReadNode) || plain_initialize?(n.receiver.name)
 
     def keywords?(d) = d.parameters && (!d.parameters.keywords.empty? || !d.parameters.keyword_rest.nil?)
 
@@ -136,7 +165,7 @@ module SourceRewrite
       return false unless as && as.last.is_a?(Prism::KeywordHashNode)
       return @names.include?(enclosing(n, Prism::DefNode)&.name) if n.is_a?(Prism::SuperNode)
       return true if @names.include?(n.name) || @names.include?(direct_name(n))
-      return @names.include?(:initialize) if n.name == :new
+      return @names.include?(:initialize) && !record_call?(n, as) if n.name == :new
       return false unless %i[send __send__ public_send].include?(n.name)
 
       a = as[0]
@@ -146,10 +175,38 @@ module SourceRewrite
     # キーワードを、文面から呼び先のわからない呼び方で渡すもの。目印にしないと、書き換えた def に届いたときに読み違える
     def hidden_keywords?(calls)
       @nodes.of(Prism::YieldNode, Prism::SuperNode, Prism::CallNode).any? do |n|
-        next false unless n.is_a?(Prism::YieldNode) || n.is_a?(Prism::SuperNode) || (n.is_a?(Prism::CallNode) && (HIDING.include?(n.name) || (@names.include?(:each) && Enumerable.method_defined?(n.name))))
+        next false unless n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) && calls.none? { _1.equal?(n) }
 
-        n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) && calls.none? { _1.equal?(n) }
+        case n
+        when Prism::YieldNode then method_values?
+        when Prism::SuperNode then enclosing(n, Prism::DefNode).nil?
+        else hidden_call?(n)
+        end
       end
+    end
+
+    def hidden_call?(n)
+      return true if @names.include?(:each) && Enumerable.method_defined?(n.name)
+
+      case n.name
+      # Proc の本体は def でないので、Method の値か、名前から作った Proc でなければ、書き換えた def に届かない
+      when :call, :yield, :[], :===, :>>, :<<, :curry, :then, :tap, :instance_exec, :class_exec, :module_exec, :define_method, :define_singleton_method then method_values?
+      when :new, :raise, :fail, :exception then @names.intersect?(%i[initialize new exception]) && !(n.name == :new && record_call?(n, n.arguments.arguments))
+      when :clone, :each then false
+      when :send, :__send__, :public_send, :to_enum, :enum_for
+        a = n.arguments.arguments[0]
+        !(a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) || @names.include?(a.unescaped.to_sym)
+      else HIDING.include?(n.name)
+      end
+    end
+
+    # メソッドを値にするか、その名前の Symbol を値にする（Proc にして呼べば、その def が動く）
+    def method_values?
+      return @method_values unless @method_values.nil?
+
+      @method_values = code.match?(/\b(?:method|instance_method|public_method|public_instance_method|singleton_method|to_proc|method_missing|to_sym|intern|define_method)\b/n) ||
+                       @nodes.any?(Prism::InterpolatedSymbolNode) ||
+                       @nodes.grep(Prism::SymbolNode).any? { |s| @names.include?(s.unescaped.to_sym) && !@parent[s].is_a?(Prism::AssocNode) }
     end
 
     # super の行き先が、このファイルの def だと決まるか。上のクラスか、入れたモジュールに、同じ名前の def がある
@@ -204,7 +261,7 @@ module SourceRewrite
       dynamic = %i[send __send__ public_send].include?(c.name)
       raise GiveUp if dynamic && (as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::ForwardingArgumentsNode))
       raise GiveUp if c.attribute_write? || (c.message_loc.nil? && c.name != :call)
-      return call(c, c.receiver && text(c.receiver), boxed) if @names.include?(c.name) && !BUILTIN[c.name]
+      return call(c, c.receiver && text(c.receiver), boxed) if @names.include?(c.name) && !BUILTIN[c.name] && !reader_names[c.name]
 
       pre = []
       recv = if c.receiver.nil? then nil
@@ -267,17 +324,56 @@ module SourceRewrite
     # 受け手がこのファイルのクラスの値でないとき。呼び先が、キーワードを最後の引数の Hash として受け取るなら、そう書く
     def builtin_call(c, recv, front, hash, some)
       takes = BuiltinKeywordPass.own_target?(c.name) && (BUILTIN[c.name] || @nodes.grep(Prism::DefNode).any? { _1.name == c.name }) && !(c.name == :merge && code.match?(/\bSet\b|\bto_set\b/n))
-      takes ||= c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && plain_initialize?(c.receiver.name)
+      return new_call(c, recv, front, hash, some) if c.name == :new
+
       refused = "#{PREFIX}out_of_model(\"keyword arguments to #{c.name} of another class\")"
       if some
         return call(c, recv, [*front, hash]) if takes
 
         r = temp
-        missing = missing_on_core(c.name, r) unless c.receiver.nil? || c.name == :new || !quiet_block?(c.block)
+        missing = missing_on_core(c.name, r) unless c.receiver.nil? || !quiet_block?(c.block)
         return missing ? "(#{r} = #{recv}; #{[*front.map { |a| a.start_with?("*") ? "[#{a}]" : a }, hash].join("; ")}; #{missing}#{refused})" : refused
       end
       h = temp
       "((#{h} = #{hash}).empty? ? #{call(c, recv, front)} : #{takes ? call(c, recv, [*front, h]) : refused})"
+    end
+
+    # キーワードを取る initialize に届かない `k.new(…, k: v)`。キーワードを取らない initialize と、値を順に取る Struct は、Hash を最後の引数で受け取る
+    def new_call(c, recv, front, hash, some)
+      takes = hash_takers(c, recv, front)
+      refused = "#{PREFIX}out_of_model(\"keyword arguments to new of another class\")"
+      given = ->(h) { takes == "true" ? call(c, recv, [*front, h]) : takes == "false" ? refused : "(#{takes} ? #{call(c, recv, [*front, h])} : #{refused})" }
+      return given.(hash) if some
+
+      h = temp
+      "((#{h} = #{hash}).empty? ? #{call(c, recv, front)} : #{given.(h)})"
+    end
+
+    # new に渡したキーワードを、Hash として受け取るクラスか。クラスが文面から決まらなければ、動かすときに調べる式
+    def hash_takers(c, recv, front)
+      r = c.receiver
+      return (plain_initialize?(r.name) || (listed_struct?(r.name) && front.any? && front.none? { _1.start_with?("*") })).to_s if r.is_a?(Prism::ConstantReadNode)
+
+      ks = visible(classes.keys.select { |k| plain_initialize?(k) && !own_initialize?(k) }, c)
+      ks += records(:Struct).select { |k, w| w.location.start_offset < c.location.start_offset && listed_struct?(k) }.keys if front.any? && front.none? { _1.start_with?("*") }
+      ks.empty? ? "false" : "[#{ks.join(", ")}].include?(#{recv || "self"})"
+    end
+
+    # トップレベルで1度だけ `K = Struct.new(…)`・`K = Data.define(…)` としたクラスの、名前と代入。base は :Struct か :Data
+    def records(base)
+      (@records ||= {})[base] ||= begin
+        made = @root.statements.body.grep(Prism::ConstantWriteNode).select { |w| (v = w.value).is_a?(Prism::CallNode) && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == base && v.name == (base == :Struct ? :new : :define) }
+        made.select { |w| @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode).one? { |n| (n.is_a?(Prism::ConstantWriteNode) || n.is_a?(Prism::ClassNode)) && n.name == w.name } }.to_h { [_1.name, _1] }
+      end
+    end
+
+    # メンバーの名前だけを並べた Struct（キーワードだけを渡すとメンバーの値になるので、ほかの引数があるときに使う）
+    def listed_struct?(name) = (v = records(:Struct)[name]&.value) && v.block.nil? && (v.arguments&.arguments || []).then { |as| as.any? && as.all?(Prism::SymbolNode) }
+
+    # Data の `K.new(a: 1)` と、`**h` のない Struct の `K.new(…, a: 1)`。このファイルの initialize には届かない
+    def record_call?(n, as)
+      r = n.receiver
+      r.is_a?(Prism::ConstantReadNode) && !!(records(:Data)[r.name]&.then { _1.value.block.nil? } || (listed_struct?(r.name) && as.last.elements.none?(Prism::AssocSplatNode)))
     end
 
     # 値 r が、そのメソッドのない組み込みのクラスの値なら NoMethodError にする `条件 ? raise(…) : `
@@ -294,6 +390,7 @@ module SourceRewrite
     # クラス name の new が、このファイルの、キーワードを取らない initialize を呼ぶか
     def plain_initialize?(name)
       while classes[name]
+        return false if @defs&.any? { |d| d.name == :initialize && keywords?(d) && owner_class(d)&.name == name }
         return true if @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && d.receiver.nil? && owner_class(d)&.name == name }
 
         s = classes[name][0].superclass

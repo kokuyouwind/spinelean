@@ -2,7 +2,7 @@
 
 require_relative "source_rewrite_splat"
 
-# ブロック・proc・lambda の、必須でない引数（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md）。
+# ブロック・proc・lambda の、必須でない引数（docs/decisions/2026-12-24-proc-parameters.md。キーワード引数は 2026-12-24-proc-keywords.md、受け手がわからない形は 2026-12-27-argument-forms.md）。
 #
 # 意味論のブロックと Proc の引数は、名前の並びだけ。必須でない引数・`*r`・`&b`・分解する引数を持つものを、名前だけの引数と、
 # 本体の先頭の代入に直す。値がいくつ渡るかで代入が決まるので、渡す側（`yield`・`f.call`・組み込みのメソッド）を文面からたどる。
@@ -271,6 +271,8 @@ module SourceRewrite
   # - キーワードを渡すところがあり、受け取るか `**h` で渡すものがあるなら、キーワードを1つの Hash にして、値の後ろの引数で渡す
   # Proc が文面から見えないところへ行くなら、何もしない
   class ProcPass < Pass
+    include Prelude
+
     include Scopes
 
     # lits: 届く Proc、sites: 値を渡すところ、infos: arity などを聞くところ、
@@ -305,10 +307,15 @@ module SourceRewrite
     # `each_with_index.map { … }` のように、2つ組を2つの値のまま渡すもの（ほかは [値, 番号] を1つ渡す）
     SPREAD = %i[each map collect flat_map collect_concat filter_map count find_index any? all? none? one? take_while to_h uniq].freeze
     PAIRS = %i[each_with_index with_index each_with_object with_object].freeze
+    # 受け手が2つの値を渡しても、[a, b] にまとめてからブロックに渡すもの
+    PACKED = (PAIRS + %i[inject reduce each_slice each_cons]).freeze
     MAKERS = (PAIRS + %i[each map collect flat_map select filter reject times upto downto step each_char each_byte each_slice each_cons each_index each_key each_value each_pair each_entry
                          reverse_each cycle find_index group_by partition sort_by min_by max_by filter_map]).freeze
     ARRAYS = %i[to_a map collect flat_map sort sort_by chars bytes keys values split reverse zip each_slice each_cons combination permutation product lines partition].freeze
     HASHES = %i[to_h group_by tally].freeze
+
+    COUNTED = "#{PREFIX}counted"
+    COUNTED_CLASSES = %w[Array Hash Range String Numeric Struct NilClass].freeze
 
     private
 
@@ -321,6 +328,8 @@ module SourceRewrite
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
       @flows = {}
       @assigned = @nodes.grep(Prism::ConstantWriteNode).to_h { [_1.name, true] }
+      @unsure = {}
+      guards = []
       follow
       @flows.values.map { root(_1) }.uniq(&:__id__).each do |f|
         given = f.sites.any?(&:keywords)
@@ -329,12 +338,25 @@ module SourceRewrite
         saved = @edits.dup
         begin
           f.lost || f.lits.empty? ? hash_arguments(f) : rewrite(f)
+          guards.concat(f.sites.filter_map { |s| s.node.receiver if %i[core hash].include?(s.kind) && @unsure[s.node] })
         rescue GiveUp
           @edits = saved
           @renamed = nil
         end
       end
       handed.each { |c| hand_over(c) }
+      guard(guards.uniq(&:__id__))
+    end
+
+    # 受け手 rs が、ブロックに渡す値の数が文面と違いうるもの（Enumerator と、自作の each を持つ Enumerable）なら、動かすときに対象外で止める
+    def guard(rs)
+      return if rs.empty?
+
+      rs.each do |r|
+        was = @edits[r]
+        @edits[r] = -> { "#{COUNTED}(#{was ? instance_exec(&was) : inner(r)})" }
+      end
+      prepend_definitions { "def #{COUNTED}(x); return(x) if #{COUNTED_CLASSES.map { "x.is_a?(#{_1})" }.join(" || ")}; #{PREFIX}out_of_model(\"optional block parameters on an Enumerator or an Enumerable object\"); end; " }
     end
 
     # e が、1度だけ `f = proc { … }` と代入した変数なら、その Proc のブロック
@@ -355,7 +377,7 @@ module SourceRewrite
 
       l = fixed_proc(c.block.expression)
       n = core_count(c)
-      return unless n.is_a?(Integer) && !jumps?(l.node.body, Prism::BreakNode)
+      return unless n.is_a?(Integer) && !@unsure[c] && !jumps?(l.node.body, Prism::BreakNode)
       # lambda は引数の数を調べ、値が2つ組のときの扱いがメソッドで違う
       return if l.lambda && !(l.shape && l.shape.requireds.size == n && l.shape.compact_child_nodes.all?(Prism::RequiredParameterNode))
 
@@ -399,8 +421,7 @@ module SourceRewrite
 
     def follow
       @odd = odd = code.match?(/\b(?:send|__send__|public_send|method|instance_method|alias|alias_method|method_missing|super)\b/n)
-      @odd_receivers = code.match?(/\b(?:Enumerable|Enumerator|lazy|to_enum|enum_for|method_missing)\b/n) ||
-                       @nodes.grep(Prism::CallNode).any? { |n| n.block.nil? && MAKERS.include?(n.name) && n.receiver && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) }
+      @odd_receivers = odd_receivers?
       @defs.each_value do |ds|
         ds.each do |d|
           f = blk_flow(d)
@@ -422,6 +443,18 @@ module SourceRewrite
         (params ? descendants(params) : []).each { |p| flow(:local, n.__id__, p.name).open = true if PARAMETERS.any? { p.is_a?(_1) } && p.name && scope_of(p).equal?(n) }
       end
       @nodes.each { |n| visit(n) }
+    end
+
+    # 値を2つ以上渡すかもしれない Enumerator があるか。配列などから作った `xs.each`・`xs.lazy` は、値を1つずつ渡す
+    def odd_receivers?
+      return true if code.match?(/\b(?:Enumerable|Enumerator|to_enum|enum_for|method_missing)\b/n)
+
+      makers = @nodes.grep(Prism::CallNode).select { |n| n.block.nil? && MAKERS.include?(n.name) && n.receiver }
+      stored = makers.any? { |n| !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) }
+      return false unless stored || code.match?(/\blazy\b/n)
+
+      @nodes.grep(Prism::CallNode).any? { |n| (PAIRS + %i[each_entry zip]).include?(n.name) } || makers.any? { |n| HASH_TWO.include?(n.name) && kind_of(n.receiver) != :array } ||
+        @nodes.grep(Prism::BlockArgumentNode).any? { |n| n.expression.is_a?(Prism::SymbolNode) && MAKERS.include?(n.expression.unescaped.to_sym) }
     end
 
     # 組み込みのクラスにもある名前でも、トップレベルのメソッドは private なので、このファイルの受け手のない呼び出しだけが届く
@@ -631,7 +664,13 @@ module SourceRewrite
       # `h.merge(*hs) { … }` は、HelperPass が受け持つ
       return nil if n == 3 && c.arguments&.arguments&.any?(Prism::SplatNode)
       kind = kind_of(r)
-      return nil if n.nil? || (@odd_receivers && kind.nil?) || kind == :unknown
+      return nil if n.nil? || kind == :unknown
+
+      if @odd_receivers && kind.nil? && !PACKED.include?(c.name)
+        return nil if @unsure.nil? || helpers_redefined?
+
+        @unsure[c] = true
+      end
       return SPREAD.include?(c.name) ? 2 : n if kind == :pairs
       return kind == :hash ? 2 : kind.nil? ? :hash : 1 if HASH_TWO.include?(c.name)
 
@@ -681,7 +720,7 @@ module SourceRewrite
       else
         raise GiveUp if f.open || f.sites.any? { |s| s.kind == :core && (!s.node.block.is_a?(Prism::BlockArgumentNode) || s.node.name == :instance_exec) }
         # 数が合わない lambda の「given」は、`*xs` とキーワードの両方がある呼び出しでは、渡した数と違うことがある
-        raise GiveUp if f.lits.any?(&:lambda) && f.sites.any? { |s| s.args && (miscounted?(s.node) || (s.keywords && s.args.any?(Prism::SplatNode))) }
+        @vague = f.sites.any? { |s| s.args && (miscounted?(s.node) || (s.keywords && s.args.any?(Prism::SplatNode))) }
 
         f.lits.each { |l| gather(l, blocks, f, mode) }
         f.sites.each { |s| @edits[s.node] = -> { site_text(s, blocks, mode, true) } }
@@ -926,7 +965,7 @@ module SourceRewrite
       if l.lambda
         tests = [("#{t}.size < #{need}" if need.positive?), ("#{t}.size > #{most}" if most)].compact
         tests = ["#{t}.size != #{need}"] if need == most
-        pre << "#{refuse("\#{#{t}.size}", need, most, l)} if #{tests.join(" || ")}" unless tests.empty?
+        pre << "#{@vague ? "#{PREFIX}out_of_model(\"a lambda called with *x and the wrong number of arguments\")" : refuse("\#{#{t}.size}", need, most, l)} if #{tests.join(" || ")}" unless tests.empty?
       end
       if l.keyed? && !l.refuses_keywords?
         pre << "#{h} = {} if #{h}.nil?" if h

@@ -45,8 +45,7 @@ module SourceRewrite
     def call(n)
       as = n.arguments&.arguments || []
       return unless as.size == 1 && as[0].is_a?(Prism::KeywordHashNode) && n.block.nil? && n.receiver && !n.safe_navigation? && !heredocs_in?(n)
-      # `a: 1` だけなら、そのまま読める
-      return if as[0].elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }
+      return if plain?(n, as[0].elements)
 
       if n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && @shapes.key?(n.receiver.name)
         @used << n.receiver.name
@@ -63,6 +62,15 @@ module SourceRewrite
           "(#{x} = #{text(n.receiver)}; #{h} = #{hash_text(as[0].elements)}; #{arms}#{PREFIX}out_of_model(\"keyword arguments to with of another class\"))"
         end
       end
+    end
+
+    # そのまま読める `a: 1` の並びか。new にメンバーの順でなく並べた形は、値を順に読んで Hash にまとめる
+    def plain?(n, elements)
+      return false unless elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }
+
+      keys = elements.map { |e| e.key.unescaped }
+      members = n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && @shapes[n.receiver.name]
+      !members || keys == members.first(keys.size)
     end
 
     def helper(name)
