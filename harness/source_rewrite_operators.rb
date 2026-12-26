@@ -548,6 +548,18 @@ module SourceRewrite
         @nodes.grep(Prism::ConstantWriteNode).any? { |c| c.name == n.name && struct_block?(c.value) }
     end
 
+    # Array か、Array を継承したクラスか、モジュールが、join を定義しているか
+    def array_join?
+      return @array_join unless @array_join.nil?
+
+      arrays = [:Array]
+      classes = @nodes.grep(Prism::ClassNode)
+      classes.size.times { classes.each { |c| arrays |= [c.name] if c.superclass.is_a?(Prism::ConstantReadNode) && arrays.include?(c.superclass.name) } }
+      @array_join = @nodes.grep(Prism::DefNode).any? do |d|
+        d.name == :join && d.receiver.nil? && (c = enclosing(d, Prism::ClassNode, Prism::ModuleNode)) && (c.is_a?(Prism::ModuleNode) || arrays.include?(c.name))
+      end
+    end
+
     # to_s を呼ぶところ
     def text_call(n)
       case n
@@ -573,6 +585,9 @@ module SourceRewrite
 
           as.each { |a| wrap(a) { |t| "#{PREFIX}#{name}(#{n.name == :puts ? one_text(t) : t})" } unless literal?(a) || (a.is_a?(Prism::CallNode) && a.name == :to_s) }
         elsif n.name == :join && n.receiver && as.size <= 1 && n.block.nil? && !n.safe_navigation? && as.none?(Prism::SplatNode) && !heredocs_in?(n)
+          # 補いの関数は、Array なら組み込みの join を呼ぶ
+          raise GiveUp if array_join?
+
           # 自作の join には、書いた数の引数を渡す
           own = as.empty? && @nodes.grep(Prism::DefNode).any? { |d| d.name == :join }
           helper(own ? :join_all : :join, 0)
