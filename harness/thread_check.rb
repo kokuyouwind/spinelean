@@ -121,7 +121,7 @@ class ThreadProgram
       #{HEAD}
       Thread.report_on_exception = false
       data = [3, 1, 4, 1, 5]
-      name = "abc"
+      name = +"abc"
       step = 2
       total = 0
       spare = 0
