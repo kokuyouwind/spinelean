@@ -26,6 +26,7 @@ class BlockFormCase
     PR = proc { |v| [:pr, v] }
     LA = lambda { |v| [:la, v] }
     NO = nil
+    q = 5
 
   RUBY
 
@@ -38,11 +39,11 @@ class BlockFormCase
   def pick(xs) = xs[@rng.rand(xs.size)]
   def chance(x) = @rng.rand < x
   def times(n, &) = Array.new(n, &).join("\n")
-  def value(i) = chance(0.35) ? "note(#{i})" : i.to_s
+  def value(i) = chance(0.35) ? "note(#{i})" : chance(0.1) ? "q" : i.to_s
   def args(n) = Array.new(@rng.rand(n)) { |i| value(i) }
 
   # 渡すブロック。なければ空
-  def handed = pick([" { |v| [v, #{@rng.rand(9)}] }", " { |v| note(v) }", " { :lit }", "&PR", "&LA", "&NO", "&(note(1); PR)", "", ""])
+  def handed = pick([" { |v| [v, #{@rng.rand(9)}] }", " { |v| note(v) }", " { :lit }", "&PR", "&LA", "&NO", "&(note(1); PR)", "&(q += 1; PR)", "", ""])
 
   # `f(args)` にブロックを付けた文面
   def with_block(f, list, block = handed)
@@ -56,7 +57,7 @@ class BlockFormCase
   end
 
   def parameters(block)
-    list = pick([[], %w[a], ["a", "b = 5"], ["*r"], ["a = 1", "k: 2"]])
+    list = pick([[], %w[a], ["a", "b = 5"], ["*r"], ["a = 1", "k: 2"], ["a = block_given?"]])
     [(list + (block ? ["&#{block}"] : [])).join(", "), list.map { _1[/[a-z]/] }]
   end
 
@@ -84,7 +85,10 @@ class BlockFormCase
       end
       KS = [A, B, C]
       def pickc(i) = [C, A, B][i]
-      def forward(k, *r, &b) = k.new(*r, &b)
+      def forward(k, *r, &b)
+        #{pick(["", "", "b ||= PR", "b ||= :to_s", "b = LA if r.empty?"])}
+        k.new(*r, &b)
+      end
       #{times(4) { "try { #{call.call}.v }" }}
       try { #{with_block("forward", [pick(%w[A B C]), *args(2)])}.v }
     RUBY

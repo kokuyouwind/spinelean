@@ -153,10 +153,11 @@ module SourceRewrite
         !ps&.keyword_rest.is_a?(Prism::ForwardingParameterNode) && (ps&.block.nil? || ps.block.name)
     end
 
-    # 既定値の計算が、`new` やこのファイルのメソッドを呼ばないか（呼ぶと、変数を空にする前にほかの initialize が動きうる）
+    # 既定値の計算が、`new` やこのファイルのメソッドを呼ばないか（呼ぶと、変数を空にする前にほかの initialize が動きうる）。
+    # 渡されたブロックがあるかも、本体で受け取るまでわからない
     def calm?(v)
       descendants(v).all? do |n|
-        next !method_names.include?(n.name) && !%i[new send __send__ public_send call instance_eval instance_exec].include?(n.name) if n.is_a?(Prism::CallNode)
+        next !method_names.include?(n.name) && !%i[new send __send__ public_send call instance_eval instance_exec block_given?].include?(n.name) if n.is_a?(Prism::CallNode)
 
         [Prism::YieldNode, Prism::BlockNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::SuperNode, Prism::ForwardingSuperNode].none? { n.is_a?(_1) }
       end
@@ -174,7 +175,7 @@ module SourceRewrite
       b = d.parameters&.block
       uses = yields(d)
       supers = own(d, Prism::SuperNode, Prism::ForwardingSuperNode)
-      raise GiveUp if supers.any? { |n| n.is_a?(Prism::SuperNode) && n.arguments && !n.arguments.arguments.all? { |a| read_only?(a) } } || supers.any? { |n| n.block.is_a?(Prism::BlockNode) && jumps?(n.block.body, Prism::BreakNode, Prism::RedoNode) }
+      raise GiveUp if supers.any? { |n| n.is_a?(Prism::SuperNode) && n.arguments && !n.arguments.arguments.all? { |a| read_only?(a) } } || supers.any? { |n| !calm_block?(n.block) || n.block.is_a?(Prism::BlockNode) && jumps?(n.block.body, Prism::BreakNode, Prism::RedoNode) }
 
       kept = uses.empty? && supers.empty? ? nil : temp
       uses.each { |n| @edits[n] = -> { n.is_a?(Prism::YieldNode) ? yield_text(n, kept) : "!#{kept}.nil?" } }
@@ -212,8 +213,12 @@ module SourceRewrite
       e = b.expression
       return true if e.nil? || proc_maker?(e) || e.is_a?(Prism::LambdaNode) || e.is_a?(Prism::NilNode)
 
-      e.is_a?(Prism::LocalVariableReadNode) && (d = enclosing(b, Prism::DefNode)) && d.parameters&.block&.name == e.name
+      # 受け取ったブロックの変数。代入し直していれば、Symbol なども入りうる
+      e.is_a?(Prism::LocalVariableReadNode) && enclosing(b, Prism::DefNode) && bindings(e)&.all? { |x| x.is_a?(Prism::BlockParameterNode) && @parent[@parent[x]].is_a?(Prism::DefNode) }
     end
+
+    # ブロックの値を先に計算しても、引数の値が変わらないか
+    def calm_block?(b) = !b.is_a?(Prism::BlockArgumentNode) || b.expression.nil? || proc_maker?(b.expression) || b.expression.is_a?(Prism::LambdaNode) || read_only?(b.expression)
 
     # 渡すブロックの値。`&` だけなら nil
     def block_value(b)
@@ -234,7 +239,7 @@ module SourceRewrite
       as = n.arguments&.arguments || []
       k = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) ? "self" : [Prism::ConstantReadNode, Prism::ConstantPathNode].any? { n.receiver.is_a?(_1) } ? text(n.receiver) : temp
       set = "#{SLOT} = #{block_value(n.block)}"
-      still = as.all? { |a| read_only?(a) }
+      still = as.empty? || calm_block?(n.block) && as.all? { |a| read_only?(a) }
       list = still ? as.map { text(_1) } : [*as[0..-2].map { text(_1) }, last_text(as.last, set)]
       made = "begin; #{n.receiver.nil? ? "" : "#{k}."}#{n.name}#{"(#{list.join(", ")})" unless list.empty? && n.receiver}; ensure; #{SLOT} = nil; end"
       made = "(#{set}; #{made})" if still
