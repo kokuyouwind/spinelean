@@ -95,12 +95,14 @@ module SourceRewrite
       a = n.arguments.arguments[0]
       plain = offset(n).nil? && a.is_a?(Prism::StringNode) && a.unescaped.b.match?(PLAIN)
       known = !plain && [Prism::StringNode, Prism::InterpolatedStringNode].any? { n.receiver.is_a?(_1) } || (!plain && n.receiver.is_a?(Prism::CallNode) && (n.receiver.name == :b || pack?(n.receiver)))
+      # 自作の unpack がなければ、String でない受け手は NoMethodError になるだけで、offset: を見ない
+      kept = offset(n) && code.match?(/\bdef\s+[\w.]*\bunpack1?\b|\bmethod_missing\b|:unpack1?\b/n)
       s, format, from = known ? nil : [temp, temp, temp]
       @edits[n] = lambda do
         x, f, i = text(n.receiver), text(n.arguments.arguments[0]), offset(n) ? value_text(offset(n)) : "0"
         next "#{PREFIX}unpack_all(#{x}, #{f}, #{n.name == :unpack1}, #{i})" if known
 
-        "(#{s} = #{x}; #{format} = #{f}; #{"#{from} = #{i}; " if offset(n)}#{s}.is_a?(String)#{" && !#{s}.ascii_only?" if plain} ? #{PREFIX}unpack_all(#{s}, #{format}, #{n.name == :unpack1}, #{offset(n) ? from : "0"}) : #{s}.#{n.name}(#{format}#{", offset: #{from}" if offset(n)}))"
+        "(#{s} = #{x}; #{format} = #{f}; #{"#{from} = #{i}; " if offset(n)}#{s}.is_a?(String)#{" && !#{s}.ascii_only?" if plain} ? #{PREFIX}unpack_all(#{s}, #{format}, #{n.name == :unpack1}, #{offset(n) ? from : "0"}) : #{s}.#{n.name}(#{format}#{", offset: #{from}" if kept}))"
       end
     end
   end
