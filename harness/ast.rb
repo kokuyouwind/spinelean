@@ -780,7 +780,7 @@ module SpinelAst
     @late_consts = []
     @late_top_consts = []
     @range_vars = range_only_vars(root)
-    @array_vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
+    @array_vars = find_nodes(root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @program_root = root
     growth_init(root)
@@ -791,7 +791,7 @@ module SpinelAst
     # 入れておく隠れた変数の番号
     @def_setters = stmts.select { |c| c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) }.flat_map { |c| class_body(c).grep(Prism::DefNode) }.map { |d| d.name.to_s }
                         .select { |n| SETTER_NAME.match?(n) }.uniq
-    @uses_default_setter = find_nodes(root) { default_setter?(_1) }.any?
+    @uses_default_setter = find_nodes(root, Prism::DefNode, Prism::SymbolNode, Prism::CallNode) { default_setter?(_1) }.any?
     @asgn_tmp = 0
     # docs/decisions/2026-12-23-string-encoding.md: `x.encoding` の x の作り方（最初の `encoding` を読むときに調べる）
     @enc_root = result.encoding == Encoding::UTF_8 ? root : nil
@@ -802,11 +802,11 @@ module SpinelAst
     @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
     # docs/decisions/2026-12-18-catch-throw-method.md: `method(:f)` の引数を調べる def（レシーバなしのもの全部）と、
     # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
-    @all_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
+    @all_defs = find_nodes(root, Prism::DefNode) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
     # `def self.f` の名前。クラスの値への呼び出しが、組み込みのメソッドでなくこれを呼ぶことがある
-    @singleton_names = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver }.map { _1.name.to_s }
+    @singleton_names = find_nodes(root, Prism::DefNode) { _1.is_a?(Prism::DefNode) && _1.receiver }.map { _1.name.to_s }
     # トップレベルに書いた proc の return は、lambda が動いている間に呼ぶと、プログラムを終えずに LocalJumpError になる
-    if (ret = top_return(root)) && find_nodes(root) { lambda_node?(_1) }.any?
+    if (ret = top_return(root)) && find_nodes(root, Prism::LambdaNode, Prism::CallNode) { lambda_node?(_1) }.any?
       raise Unsupported, "return in a top-level proc of a file with lambdas (#{loc(ret)})"
     end
     @uses_catch = false
@@ -842,15 +842,15 @@ module SpinelAst
     @top_const_names = const_writes(root, modules: false).uniq
     # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）。
     # 引数を渡すときは with_input が値を差し替える
-    @uses_argv = find_nodes(root) { argv?(_1) }.any?
+    @uses_argv = find_nodes(root, Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::GlobalVariableReadNode) { argv?(_1) }.any?
     # 標準入力の行と ENV。書き換え（harness/source_rewrite_input.rb）が作った名前から読む（docs/decisions/2026-12-23-stdin-env.md）
-    @uses_stdin, @uses_env = %i[__sr_stdin __sr_env].map { |x| @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == x }.any? }
+    @uses_stdin, @uses_env = %i[__sr_stdin __sr_env].map { |x| @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == x }.any? }
     # 環境の時差（harness/source_rewrite_time.rb。docs/decisions/2026-12-25-time-zone-input.md）
-    @uses_zone = @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_zone }.any?
+    @uses_zone = @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_zone }.any?
     # 乱数を作る整数の列（harness/source_rewrite_random_draws.rb。docs/decisions/2026-12-25-random-input.md）
-    @uses_random = @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_random }.any?
+    @uses_random = @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_random }.any?
     # 時計を読むたびに取り出すナノ秒の列（harness/source_rewrite_time.rb・source_rewrite_clock.rb。docs/decisions/2026-12-25-current-time-input.md）
-    @uses_clock = @rewritten && find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_clock }.any?
+    @uses_clock = @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_clock }.any?
     { "ARGV" => @uses_argv, "STDIN" => @uses_stdin, "ENV" => @uses_env }.each { |x, used| [@const_names, @top_const_names].each { _1 << x } if used }
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
@@ -892,8 +892,8 @@ module SpinelAst
     @safe_recv = {}.compare_by_identity
     @safe_count = 0
     # `$!`・引数のない raise・cause の読み方（docs/decisions/2026-12-22-exception-cause.md）
-    @exc_full = find_nodes(root) { exc_name?(_1, EXC_CAUSE_NAMES) || bare_raise?(_1) || (_1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$!) }.any? && exc_dynamic?(root, :top)
-    @exc_bt = @exc_full && !find_nodes(root) { exc_name?(_1, EXC_BT_NAMES) }.empty?
+    @exc_full = find_nodes(root, Prism::CallNode, Prism::SymbolNode, Prism::GlobalVariableReadNode) { exc_name?(_1, EXC_CAUSE_NAMES) || bare_raise?(_1) || (_1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$!) }.any? && exc_dynamic?(root, :top)
+    @exc_bt = @exc_full && !find_nodes(root, Prism::CallNode, Prism::SymbolNode) { exc_name?(_1, EXC_BT_NAMES) }.empty?
     @exc_id = 0
     @pass_id = 0
     @exc_stack = []
@@ -974,13 +974,13 @@ module SpinelAst
 
   # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）
   def frozen_literal_changed?(root)
-    return false if find_nodes(root) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty?
+    return false if find_nodes(root, Prism::RescueNode, Prism::RescueModifierNode) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty?
 
-    lits = find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :freeze && _1.receiver.is_a?(Prism::StringNode) }
+    lits = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :freeze && _1.receiver.is_a?(Prism::StringNode) }
     return false if lits.empty?
 
-    vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && lits.any? { |l| l.equal?(n.value) } }.map(&:name)
-    changed = find_nodes(root) { |n| n.is_a?(Prism::CallNode) && FreshStrings::MUTATORS.include?(n.name.to_s) }.map(&:receiver)
+    vars = find_nodes(root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) && lits.any? { |l| l.equal?(n.value) } }.map(&:name)
+    changed = find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && FreshStrings::MUTATORS.include?(n.name.to_s) }.map(&:receiver)
     changed.any? { |r| lits.any? { |l| l.equal?(r) } || (r.is_a?(Prism::LocalVariableReadNode) && vars.include?(r.name)) }
   end
 
@@ -989,22 +989,22 @@ module SpinelAst
     @frozen_literals = root.slice.match?(/frozen\?|FrozenError|equal\?/) && !@required.include?("stringio") && frozen_literals?(root)
     # 凍結した String は CRuby が共有しうるので、`equal?` を `%same_frozen` に読む
     @writes_freeze = root.slice.include?("freeze") || @frozen_literals
-    calls = find_nodes(root) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
+    calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     @freeze_literals = calls.any? { _1.name == :frozen? } ||
-                       !find_nodes(root) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty? ||
+                       !find_nodes(root, Prism::ConstantReadNode) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty? ||
                        frozen_literal_changed?(root)
     @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
     # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
     @literals = literals_as(root, calls)
     # 要素を同一性で比べる Set があれば、値オブジェクトの同一性も見える（docs/decisions/2026-12-23-set-hash-rest.md）
-    @by_identity = !find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :compare_by_identity }.empty?
+    @by_identity = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :compare_by_identity }.empty?
     @freeze_heap ||= @by_identity
     # `==`・`eql?`・`hash` を定義したクラスのあるプログラム（docs/decisions/2026-12-24-value-object-keys.md）。値オブジェクトは、同じオブジェクトか
     # どうかを持たないので、クラスをヒープに置く
     names = @class_nodes.keys.flat_map { |c| class_member_names(@class_nodes[c]) } + @all_defs.reject(&:receiver).map { _1.name.to_s }
-    @calls_hash = !find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :hash }.empty?
+    @calls_hash = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :hash }.empty?
     @own_eq = names.include?("==")
     @own_key = names.include?("hash") || names.include?("eql?")
     @freeze_heap ||= @own_eq || @own_key
@@ -1027,7 +1027,7 @@ module SpinelAst
     if identity && (c = inits.keys.find { |k| inits[k] && made_constant?(root, k, inits[k]) })
       raise Unsupported, "K = #{c}.new whose initialize reads K, in a program that compares object identity"
     end
-    needs = identity ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c]) { |n| self_or_proc?(n) }.empty? }
+    needs = identity ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c], Prism::SelfNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::CallNode) { |n| self_or_proc?(n) }.empty? }
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
     needs |= inits.keys.select { |c| inits[c] && !contains_super?(inits[c]) && !(ancestors_of(c) & writers).empty? }
     needs - writers
@@ -1063,15 +1063,15 @@ module SpinelAst
 
   # `K = C.new` の C の initialize が K を読むか。まだ代入していない K を読んだときの NameError のメッセージを、意味論は CRuby と違う形にする
   def made_constant?(root, c, d)
-    names = find_nodes(d) { _1.is_a?(Prism::ConstantReadNode) }.map(&:name)
-    !find_nodes(root) { |n| n.is_a?(Prism::ConstantWriteNode) && names.include?(n.name) && n.value.is_a?(Prism::CallNode) && n.value.name == :new && n.value.receiver.is_a?(Prism::ConstantReadNode) && n.value.receiver.name.to_s == c }.empty?
+    names = find_nodes(d, Prism::ConstantReadNode) { _1.is_a?(Prism::ConstantReadNode) }.map(&:name)
+    !find_nodes(root, Prism::ConstantWriteNode) { |n| n.is_a?(Prism::ConstantWriteNode) && names.include?(n.name) && n.value.is_a?(Prism::CallNode) && n.value.name == :new && n.value.receiver.is_a?(Prism::ConstantReadNode) && n.value.receiver.name.to_s == c }.empty?
   end
 
   # オブジェクトが同じものかを尋ねるプログラムか。`==` は、片方が self か、`x = C.new(…)` の x だとわかるものだけ
   def object_identity?(root)
-    made = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::CallNode) && n.value.name == :new && n.value.receiver.is_a?(Prism::ConstantReadNode) && @class_nodes.key?(n.value.receiver.name.to_s) }.map(&:name)
+    made = find_nodes(root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::CallNode) && n.value.name == :new && n.value.receiver.is_a?(Prism::ConstantReadNode) && @class_nodes.key?(n.value.receiver.name.to_s) }.map(&:name)
     object = ->(n) { n.is_a?(Prism::SelfNode) || (n.is_a?(Prism::LocalVariableReadNode) && made.include?(n.name)) }
-    !find_nodes(root) do |n|
+    !find_nodes(root, Prism::CallNode) do |n|
       next false unless n.is_a?(Prism::CallNode) && n.receiver
       next true if n.name == :equal?
 
@@ -1082,15 +1082,15 @@ module SpinelAst
   # FrozenError のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
   def exc_message_read?(root)
     # Object.new の書き換えが足すクラスの `inspect`（元の文面にはない）と、いつも同じ文字列を返す `inspect` は、呼ばれなくても結果が変わらない
-    added = find_nodes(root) { _1.is_a?(Prism::ClassNode) && _1.name == :Object__sr_new }.flat_map { |c| find_nodes(c) { _1.is_a?(Prism::DefNode) } }
-    return true unless find_nodes(root) { |n| n.is_a?(Prism::DefNode) && n.name == :inspect && !fixed_string?(n) && added.none? { _1.equal?(n) } }.empty?
-    return true unless find_nodes(root) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.empty?
-    refs = find_nodes(root) { _1.is_a?(Prism::RescueNode) }.filter_map(&:reference)
+    added = find_nodes(root, Prism::ClassNode) { _1.is_a?(Prism::ClassNode) && _1.name == :Object__sr_new }.flat_map { |c| find_nodes(c, Prism::DefNode) { _1.is_a?(Prism::DefNode) } }
+    return true unless find_nodes(root, Prism::DefNode) { |n| n.is_a?(Prism::DefNode) && n.name == :inspect && !fixed_string?(n) && added.none? { _1.equal?(n) } }.empty?
+    return true unless find_nodes(root, Prism::GlobalVariableReadNode) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.empty?
+    refs = find_nodes(root, Prism::RescueNode) { _1.is_a?(Prism::RescueNode) }.filter_map(&:reference)
     return false if refs.empty?
     return true unless refs.all?(Prism::LocalVariableTargetNode)
     names = refs.map(&:name)
-    ok = find_nodes(root) { _1.is_a?(Prism::CallNode) && EXC_NO_MESSAGE.include?(_1.name) }.map(&:receiver)
-    find_nodes(root) { _1.is_a?(Prism::LocalVariableReadNode) && names.include?(_1.name) }.any? { |r| ok.none? { _1.equal?(r) } }
+    ok = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && EXC_NO_MESSAGE.include?(_1.name) }.map(&:receiver)
+    find_nodes(root, Prism::LocalVariableReadNode) { _1.is_a?(Prism::LocalVariableReadNode) && names.include?(_1.name) }.any? { |r| ok.none? { _1.equal?(r) } }
   end
 
   # 引数がなく、本体が文字列のリテラル1つだけの def か
@@ -1425,6 +1425,8 @@ module SpinelAst
   # トップレベルの同じ名前の参照は組み込みの定数（RUBY_ENGINE など）を指しうるので、参照を読むときは除いた方を使う（2026-12-05）
   def const_writes(node, modules: true)
     return [] if node.nil?
+    # プログラム全体なら、ノードの並びから探す
+    return find_nodes(node, Prism::ConstantWriteNode) { _1.is_a?(Prism::ConstantWriteNode) }.map { _1.name.to_s } if node.equal?(@pass_root) && (modules || find_nodes(node, Prism::ModuleNode) { _1.is_a?(Prism::ModuleNode) }.empty?)
     return [] if !modules && node.is_a?(Prism::ModuleNode)
     own = node.is_a?(Prism::ConstantWriteNode) ? [node.name.to_s] : []
     own + node.compact_child_nodes.flat_map { |c| const_writes(c, modules:) }
@@ -1721,7 +1723,7 @@ module SpinelAst
   end
 
   def uncalled?(name)
-    @named ||= find_nodes(@pass_root) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.to_h { |n| [n.is_a?(Prism::CallNode) ? n.name : n.unescaped.to_sym, true] }
+    @named ||= find_nodes(@pass_root, Prism::CallNode, Prism::SymbolNode) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.to_h { |n| [n.is_a?(Prism::CallNode) ? n.name : n.unescaped.to_sym, true] }
     !@named.key?(name)
   end
 
@@ -1787,7 +1789,7 @@ module SpinelAst
 
   # ノードの下の、レシーバなしの呼び出しの名前
   def fcall_names(nodes)
-    nodes.flat_map { |n| find_nodes(n) { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? } }.map { |c| c.name.to_s }.uniq
+    nodes.flat_map { |n| find_nodes(n, Prism::CallNode) { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? } }.map { |c| c.name.to_s }.uniq
   end
 
   # self が main でないところから（直接か、ほかのトップレベルのメソッドを通して）レシーバなしで呼ばれうるトップレベルのメソッド。
@@ -1798,11 +1800,11 @@ module SpinelAst
       case n
       when Prism::DefNode then []
       when Prism::ClassNode, Prism::ModuleNode then [n]
-      else find_nodes(n) { |d| d.is_a?(Prism::DefNode) }
+      else find_nodes(n, Prism::DefNode) { |d| d.is_a?(Prism::DefNode) }
       end
     end
     # `instance_exec` で self が替わりうるブロックは、トップレベルとトップレベルのメソッドにも書ける
-    inner += stmts.flat_map { |n| find_nodes(n) { _1.is_a?(Prism::BlockNode) || _1.is_a?(Prism::LambdaNode) } } if @exec_used
+    inner += stmts.flat_map { |n| find_nodes(n, Prism::BlockNode, Prism::LambdaNode) { _1.is_a?(Prism::BlockNode) || _1.is_a?(Prism::LambdaNode) } } if @exec_used
     reach = fcall_names(inner) & @top_methods
     loop do
       more = (fcall_names(stmts.grep(Prism::DefNode).select { |d| reach.include?(d.name.to_s) }) & @top_methods) - reach
@@ -2099,7 +2101,7 @@ module SpinelAst
     unless d.parameters.nil?
       raise Unsupported, "each with parameters in a class that includes Enumerable (#{loc(d)})"
     end
-    multi = find_nodes(d.body) { |n| n.is_a?(Prism::YieldNode) && (n.arguments&.arguments || []).size > 1 }
+    multi = find_nodes(d.body, Prism::YieldNode) { |n| n.is_a?(Prism::YieldNode) && (n.arguments&.arguments || []).size > 1 }
     unless multi.empty?
       raise Unsupported, "yield with two or more values in each of a class that includes Enumerable (yield one array instead) (#{loc(multi.first)})"
     end
@@ -2117,7 +2119,13 @@ module SpinelAst
     nil
   end
 
-  def find_nodes(node, &) = node.equal?(@pass_root) ? (@all_nodes ||= nodes_of(node)).select(&) : nodes_of(node).select(&)
+  # kinds を渡すときは、ブロックが真を返しうるノードのクラスを全部渡す（渡さなければ、ノードを全部見る）
+  def find_nodes(node, *kinds, &)
+    return nodes_of(node).select(&) unless node.equal?(@pass_root)
+
+    @all_nodes ||= SourceRewrite::Nodes.new(nodes_of(node))
+    (kinds.empty? ? @all_nodes : @all_nodes.of(*kinds)).select(&)
+  end
 
   # node とその下のノード（上から、左から）
   def nodes_of(node)
@@ -3853,7 +3861,7 @@ module SpinelAst
     return true if here == at && !@top_stmts[here].is_a?(Prism::ConstantWriteNode)
     # def は、書いた所を通ってから呼べるようになるので、クラスより後に書いた def の中も、クラスの定義の後に動く
     return true if at < here
-    return false if find_nodes(@top_stmts[here]) { |n| n.is_a?(Prism::DefNode) && inside.(n) }.empty?
+    return false if find_nodes(@top_stmts[here], Prism::DefNode) { |n| n.is_a?(Prism::DefNode) && inside.(n) }.empty?
 
     at < (@top_stmts.index { |s| runs_code?(s) } || @top_stmts.size)
   end
@@ -3879,7 +3887,7 @@ module SpinelAst
   # node に書いた定数 name がないときに、NameError の文に出る名前
   def scoped_const(name, node)
     pos = node.location.start_offset
-    scope = find_nodes(@program_root) do |n|
+    scope = find_nodes(@program_root, Prism::ClassNode, Prism::ModuleNode) do |n|
       (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body && n.body.location.start_offset <= pos && pos < n.body.location.end_offset
     end
     [*scope.map { |n| n.constant_path.slice }, name].join("::")
@@ -3901,7 +3909,7 @@ module SpinelAst
   # （`Holder::X`。NameError の文に出る）を読む。rescue のないファイルでは、文は見えないので区別しない
   def late_top_const(name, node)
     const = scoped_const(name, node).gsub(/(?<=\w)__sr_(?=[A-Z])/, "::")
-    return name if const == name || find_nodes(@program_root) { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }.empty?
+    return name if const == name || find_nodes(@program_root, Prism::RescueNode, Prism::RescueModifierNode) { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }.empty?
 
     pos = node.location.start_offset
     here = @top_stmts.index { |s| s.location.start_offset <= pos && pos < s.location.end_offset }
@@ -3942,9 +3950,9 @@ module SpinelAst
     when Prism::DefNode then false
     when Prism::ClassNode, Prism::ModuleNode
       (stmt.body.is_a?(Prism::StatementsNode) ? stmt.body.body : []).any? do |k|
-        k.is_a?(Prism::ConstantWriteNode) && !find_nodes(k.value) { _1.is_a?(Prism::CallNode) }.empty?
+        k.is_a?(Prism::ConstantWriteNode) && !find_nodes(k.value, Prism::CallNode) { _1.is_a?(Prism::CallNode) }.empty?
       end
-    when Prism::ConstantWriteNode then !record_call?(stmt.value) && !find_nodes(stmt.value) { _1.is_a?(Prism::CallNode) }.empty?
+    when Prism::ConstantWriteNode then !record_call?(stmt.value) && !find_nodes(stmt.value, Prism::CallNode) { _1.is_a?(Prism::CallNode) }.empty?
     when Prism::CallNode then require_lib(stmt).nil?
     else true
     end
@@ -4317,11 +4325,11 @@ module SpinelAst
   def enumerable_only?(name)
     @enumerable_only ||= begin
       # `xs.map(&:sum)` の `:sum` はメソッドを定義しない。ほかの Symbol は `alias_method`・`define_method` などの名前かもしれない
-      passed = find_nodes(@program_root) { _1.is_a?(Prism::BlockArgumentNode) }.map { _1.expression.__id__ }
-      own = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) }.map { _1.name.to_s } +
-            find_nodes(@program_root) { _1.is_a?(Prism::SymbolNode) && !_1.unescaped.nil? && !passed.include?(_1.__id__) }.map(&:unescaped)
-      eachs = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) && _1.name == :each }
-      one = eachs.flat_map { |d| find_nodes(d) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
+      passed = find_nodes(@program_root, Prism::BlockArgumentNode) { _1.is_a?(Prism::BlockArgumentNode) }.map { _1.expression.__id__ }
+      own = find_nodes(@program_root, Prism::DefNode) { _1.is_a?(Prism::DefNode) }.map { _1.name.to_s } +
+            find_nodes(@program_root, Prism::SymbolNode) { _1.is_a?(Prism::SymbolNode) && !_1.unescaped.nil? && !passed.include?(_1.__id__) }.map(&:unescaped)
+      eachs = find_nodes(@program_root, Prism::DefNode) { _1.is_a?(Prism::DefNode) && _1.name == :each }
+      one = eachs.flat_map { |d| find_nodes(d, Prism::YieldNode) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
         as = y.arguments&.arguments.to_a
         as.size == 1 && ![Prism::ArrayNode, Prism::SplatNode, Prism::KeywordHashNode].any? { |c| as[0].is_a?(c) }
       end
@@ -4512,7 +4520,7 @@ module SpinelAst
     end
     # 前に2つ以上の引数があって数が合わないと、CRuby 4.0.4 は例外の文の「given」に多すぎる数を書くことがある。
     # 合わないことがありうる def なら、数で場合分けする書き換えに任せる
-    if pre.size >= 2 && find_nodes(@program_root) { |d| d.is_a?(Prism::DefNode) && d.name == node.name && (d.parameters&.rest.nil? || d.parameters.requireds.size + d.parameters.posts.size > pre.size) }.any?
+    if pre.size >= 2 && find_nodes(@program_root, Prism::DefNode) { |d| d.is_a?(Prism::DefNode) && d.name == node.name && (d.parameters&.rest.nil? || d.parameters.requireds.size + d.parameters.posts.size > pre.size) }.any?
       raise Unsupported, "*x after two or more arguments in a call of #{name}, which does not take any number of arguments (#{loc(node)})"
     end
     { t: "send", recv:, name: "%splat", args: [{ t: "sym", v: name }] + pre + [expr(as.last.expression)] }
