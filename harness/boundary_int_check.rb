@@ -38,7 +38,7 @@ end
 CASES = File.join(__dir__, "boundary_int_cases.txt")
 BUILD = File.join(ROOT, "build", "boundary_int_check")
 FileUtils.mkdir_p(BUILD)
-# 大きな個数の入れ物を先に作るメソッドが、環境のメモリを使い切らないようにする
+# 大きな個数の入れ物を先に作るメソッドが、環境のメモリを使い切らないようにする（意味論の上限は runners.rb の LEAN_RUN_MEM）
 MEM = 5 * 1024**3
 
 def program(code)
@@ -46,7 +46,7 @@ def program(code)
   "#{setup.map { "#{_1}\n" }.join}begin\n  p(#{last})\nrescue StandardError => e\n  puts e.class, e.message\nend\n"
 end
 
-def lean(json, mode) = run_lean(json, mode, timeout: 20, mem: MEM)
+def lean(json, mode) = run_lean(json, mode, timeout: 20)
 
 # 項目を並べて動かし、ブロックの値を元の順に返す
 def in_parallel(items)
