@@ -153,7 +153,7 @@ module SourceRewrite
       return line if source.b.match?(OPEN)
 
       # 組み込みの値の `to_r` は、いつも Rational を返す
-      line = line.gsub(/__sr_rational_of\((\w+), must\)/, '\1.to_r')
+      line = line.gsub(/(?<!def )__sr_rational_of\((\w+), must\)/, '\1.to_r')
       # `to_r` を持つ組み込みの値は、数のほかには Time だけ
       line = line.gsub(/(\w+)\.respond_to\?\(:to_r\)/, '(\1.class.name == "Time")') if source.b.match?(/\bTime\b/n)
 
