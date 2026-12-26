@@ -5,7 +5,7 @@
 # 0.0・-0.0・無限大・NaN・非正規化数・最大の値を含むランダムな Float で real・imag・angle・numerator・denominator などの
 # 引数のないメソッド、eql?・===、Comparable の between?・clamp、桁数つきの round・floor・ceil・truncate（桁数は Integer か Float）を
 # 呼ぶプログラムを作り、CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
-# Spinel モードの意味論が対象外にする呼び出し（負の桁数・15 桁以上の round・0 でない値から -0.0 になる round・
+# Spinel モードの意味論が対象外にする呼び出し（負の桁数・15 桁以上の round・2^63 以上の値の 0 桁の丸め・0 でない値から -0.0 になる round・
 # 分母が 2^63 以上の numerator・denominator）は、Spinel と比べるプログラムから外す。
 #
 #   harness/float_more_check.rb [--seed N] [--count N]
@@ -72,7 +72,7 @@ spinel_out = lambda do |(f, x, as)|
   case f
   when *DIGITS
     nd = as[0].truncate
-    nd.negative? || (f == "round" && nd >= 15)
+    nd.negative? || (f == "round" && nd >= 15) || (nd.zero? && x.finite? && x.abs >= 2.0**63)
   else false
   end
 rescue FloatDomainError
