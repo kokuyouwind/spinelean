@@ -31,3 +31,5 @@ Ruby ソースから意味論の AST への変換が広がった。新しいフ�
 - `lines("")` の段落の分け方（`StringFormPass::PARAGRAPHS`）
 
 確かめているのは `harness/misfit_call_check.rb` と `harness/source_rewrite_check.rb`。
+
+`...` で受け取るメソッドは、受け取る引数の数に上限がないものとして数える（`tests/programs/misfit_forwarding.rb`）。

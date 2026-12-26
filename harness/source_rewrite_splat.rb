@@ -519,11 +519,11 @@ module SourceRewrite
       found || [0, VARIADIC.include?(n.name) ? many : FEW]
     end
 
-    # def が受け取る引数の数の、下限と上限（`*r` があれば nil）
+    # def が受け取る引数の数の、下限と上限（`*r` か `...` があれば nil）
     def takes(d)
       p = d.parameters or return [0, 0]
       min = p.requireds.size + p.posts.size
-      [min, p.rest.nil? ? min + p.optionals.size : nil]
+      [min, p.rest.nil? && !p.keyword_rest.is_a?(Prism::ForwardingParameterNode) ? min + p.optionals.size : nil]
     end
 
     def receiver_text(n) = n.is_a?(Prism::CallNode) && n.receiver ? text(n.receiver) : nil
