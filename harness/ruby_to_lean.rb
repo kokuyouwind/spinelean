@@ -9,6 +9,8 @@
 # 経路は差分テストと同じ: Prism → harness/ast.rb（JSON）→ spinel-sem の JSON の読み込み → Lean のソース。
 # 証明の対象の AST と、差分テストで CRuby / Spinel と突き合わせる AST が同じものになる。
 
+Encoding.default_external = Encoding::UTF_8
+
 require_relative "ast"
 require_relative "sem_cache"
 
