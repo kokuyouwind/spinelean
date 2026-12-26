@@ -8,10 +8,11 @@
 #
 # 1. tests/programs と Spinel のテスト（$SPINEL の2つ上の test/）を、基準のコミット（既定は origin/main との分かれ目）の harness/ と
 #    いまの harness/ の両方で読む。書き換えの段は前の段の出力を読むので、変えたファイルの名前からは、どのプログラムに響くかを決められない
+#    読めないものは、書き換えた文面で比べる。文面の誤りは、読めるようになってから値の誤りになる
 # 2. AST が変わったものを CRuby と意味論（CRuby モード）で動かして比べる。前は食い違っていなかったのに食い違うものがあれば失敗にする。
 #    前からある違いの一覧（harness/known_differences.tsv）にあるものは、名前と理由を知らせるだけにする。
 #    一致していたものが読めなくなった・対象外で止まるようになったときは、名前を知らせるだけにする（読まない側に倒す直しは正しいことがある）
-# 3. 同じものを harness/source_rewrite_check.rb に渡し、書き換えの前後が CRuby で同じに動くかを確かめる
+# 3. 2 のものと、読めないまま書き換えた文面が変わったものを harness/source_rewrite_check.rb に渡し、書き換えの前後が CRuby で同じに動くかを確かめる
 #
 # 読む側のファイルが変わっていなければ、何もしない。ファイルを渡すと、それだけを調べる。--list FILE で、変わったものの名前と前後の結果を書き出す。
 
@@ -37,6 +38,7 @@ module ChangedPrograms
   BUILD = File.join(ROOT, "build", "changed-programs")
   CACHES = [File.join(ROOT, ".cache", "readings"), ENV.fetch("SPINELEAN_SHARED_READINGS", "/mnt/project-files/readings")].freeze
   KEPT = 60
+  UNREAD = "unread"
   RESULTS = { same: "一致", different: "不一致", out: "対象外", unread: "読めない", skipped: "比べられない" }.freeze
 
   module_function
@@ -88,17 +90,27 @@ module ChangedPrograms
     found.sort_by(&:first).map(&:last)
   end
 
+  # 古い基準の読む側には RequiredFiles がない
+  def source(path) = defined?(RequiredFiles) ? RequiredFiles.read(path) : File.read(path)
+
   # 読む側のコード dir（harness/ の形のディレクトリ）で path を読む。読めなければ nil。例外で落ちたら、その説明の文字列。
   # name は起動するときのファイル名（`__FILE__` を表示するプログラムでは、CRuby に渡す名前とそろえる）
   def read(path, name = File.basename(path))
-    SpinelAst.program(defined?(RequiredFiles) ? RequiredFiles.read(path) : File.read(path), name)
+    SpinelAst.program(source(path), name)
   rescue SpinelAst::Unsupported
     nil
   rescue StandardError, SystemStackError => e
     "#{e.class}: #{e.message.lines.first}"
   end
 
-  # 別のプロセスで dir の読む側を使い、files のそれぞれの AST のハッシュを返す
+  # 読めないプログラムの、書き換えた文面を表す文字列
+  def unread(path)
+    "#{UNREAD}:#{Digest::SHA256.hexdigest(SourceRewrite.apply(source(path)).b)}"
+  rescue StandardError, SystemStackError
+    UNREAD
+  end
+
+  # 別のプロセスで dir の読む側を使い、files のそれぞれの AST（読めなければ、書き換えた文面）のハッシュを返す
   def digests(dir, files, jobs)
     out, st = Open3.capture2(RbConfig.ruby, __FILE__, "--digests", dir, jobs.to_s, stdin_data: files.join("\n"), binmode: true)
     abort "changed-programs: #{dir} で読めなかった" unless st.success?
@@ -109,7 +121,7 @@ module ChangedPrograms
     require File.join(dir, "ast")
     puts in_processes($stdin.read.split("\n"), jobs) { |f|
       ast = read(f)
-      ast ? Digest::SHA256.hexdigest(ast.is_a?(String) ? ast : JSON.generate(ast, max_nesting: 0)) : "unread"
+      ast ? Digest::SHA256.hexdigest(ast.is_a?(String) ? ast : JSON.generate(ast, max_nesting: 0)) : unread(f)
     }
   end
 
@@ -181,12 +193,12 @@ module ChangedPrograms
     end
   end
 
-  # dir の ast.rb が読み込むファイル（library_sources/ は、書き換えが文面として読む）の中身と、CRuby の版
+  # dir の ast.rb が読み込むファイル（library_sources/ は、書き換えが文面として読む）の中身と、CRuby の版。"unread texts" は、読めないものも文面を残す形の印
   def reader_key(dir)
     files = ["ast.rb"]
     files.each { |f| files.concat(File.read(File.join(dir, f)).scan(/^\s*require_relative "([\w\/]+)"/).flatten.map { "#{_1}.rb" } - files) }
     files |= Dir.children(File.join(dir, "library_sources")).map { "library_sources/#{_1}" }
-    Digest::SHA256.hexdigest([RUBY_DESCRIPTION, *files.sort.flat_map { |f| [f, File.binread(File.join(dir, f))] }].join("\0"))
+    Digest::SHA256.hexdigest([RUBY_DESCRIPTION, "unread texts", *files.sort.flat_map { |f| [f, File.binread(File.join(dir, f))] }].join("\0"))
   end
 
   # 残してある読み方（プログラムの名前と中身のハッシュ → AST のハッシュ）。使ったものは、消す順の後ろに回す
@@ -232,9 +244,9 @@ module ChangedPrograms
     old, new = [base_harness(commit), __dir__].map { readings(_1, files, jobs) }
     abort "changed-programs: 読んだ数が合わない" unless [old, new].all? { _1.size == files.size }
 
-    changed = files.each_index.reject { old[_1] == new[_1] }.map { files[_1] }
-    puts "changed-programs: #{files.size} 本のうち、読み方が変わったもの #{changed.size} 本"
-    return if changed.empty?
+    texts, changed = files.each_index.reject { old[_1] == new[_1] }.partition { |i| [old[i], new[i]].all? { _1.start_with?(UNREAD) } }.map { |is| is.map { files[_1] } }
+    puts "changed-programs: #{files.size} 本のうち、読み方が変わったもの #{changed.size} 本、読めないまま書き換えた文面が変わったもの #{texts.size} 本"
+    return if changed.empty? && texts.empty?
 
     before, after = [base_harness(commit), __dir__].map { results(_1, changed, jobs) }
     abort "changed-programs: 動かしている間にプログラムが変わった" unless keys(changed) == versions.values_at(*changed)
@@ -245,7 +257,7 @@ module ChangedPrograms
     known, bad = rows.filter_map { |f, b, a| f if a == :different && b != :different }.partition { KnownDifferences[_1] }
     known.each { puts "  一覧にある違い（#{KnownDifferences[_1].reason}）: #{_1}" }
     puts bad.map { "  食い違う: #{_1}" }
-    rewritten = system(RbConfig.ruby, File.join(__dir__, "source_rewrite_check.rb"), "-j", jobs.to_s, *changed)
+    rewritten = system(RbConfig.ruby, File.join(__dir__, "source_rewrite_check.rb"), "-j", jobs.to_s, *changed, *texts)
     exit 1 unless bad.empty? && rewritten
     puts "changed-programs: ok"
   end
