@@ -128,9 +128,14 @@ module SpinelAst
     reopened_check(name, body, node)
     @mod = name
     body.each { |n| guard { extend_check(n) } if extend_call?(n) }
+    compared = compared_split?(st)
     out = run_split(name, node, body, st)
     @splits.each do |c, sub|
       next unless class_ups(c).include?(name)
+      # 意味論は、続きの本体で上のクラスに足した Comparable の `==` や `<` を、前からある下のクラスの比較に使わない
+      if sub.shown && !compared && compared_split?(st)
+        raise Unsupported, "class #{name} reopened to compare by Comparable after its subclass #{c} (#{loc(node)})"
+      end
 
       sub.dirty = true
       out += run_split(c, @class_nodes[c], [], sub)
@@ -139,6 +144,8 @@ module SpinelAst
   ensure
     @mod = nil
   end
+
+  def compared_split?(st) = body_includes(st.items).include?("Comparable") && st.members.any? { _1[:name] == "<=>" }
 
   # レシーバなしの呼び出しは、クラスのメンバーの名前なら self のメソッドに読む。その名前を後で足すなら、足すまではトップレベルのメソッドか
   # Kernel のメソッドを呼ぶので、読まない

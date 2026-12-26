@@ -116,7 +116,7 @@ def compare_library(source, dir)
   got = run_lean(JSON.generate(ast, max_nesting: false), "cruby", timeout: 60)
   return [:stopped, nil] if got.exc == "LeanOutOfModel" && want.stdout.start_with?(got.stdout)
 
-  same = got.stdout == want.stdout && (got.status == 0) == (want.status == 0)
+  same = got.stdout == want.stdout && (got.status == 0) == (want.status == 0) && got.exc == want.exc
   same ? [:same, nil] : [:different, "#{source}\nCRuby: #{want.stdout}#{want.exc}\n意味論: #{got.stdout}#{got.exc}"]
 end
 

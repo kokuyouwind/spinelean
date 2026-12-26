@@ -183,7 +183,9 @@ def check(dir, f, skip, how, warm: true)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
   # 値を入れた順の控え（harness/source_rewrite_ivar_lists.rb）が見えるのは、番地の出る既定の inspect だけで、意味論では対象外になる
-  b[0] = b[0].gsub(/@#{SourceRewrite::PREFIX}ivar_order=\[[^\]]*\](?:, )?/, "") if b
+  if a && b && new.include?("@#{SourceRewrite::PREFIX}ivar_order")
+    [a, b].each { |x| x[0] = x[0].gsub(/@#{SourceRewrite::PREFIX}ivar_order=\[[^\]]*\](?:, )?/, "") }
+  end
   return [true, true, false, nil] if a && a == b
   return check(dir, f, skip, how, warm: false) if warm
 

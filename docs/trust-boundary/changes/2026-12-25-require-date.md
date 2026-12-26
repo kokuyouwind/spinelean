@@ -26,3 +26,5 @@
 
 確かめているのは `harness/library_check.rb`（`make check` の `library-check`）、`harness/splat_super_check.rb`（`splat-super-check`）、
 `harness/range_value_check.rb`、`harness/source_rewrite_check.rb`。
+
+名前が決まった文字列の配列を `*NAMES` に展開するのは、文字列を書き換える呼び出しがファイルにないときだけ。Date を継承するファイルは読まない。

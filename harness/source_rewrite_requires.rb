@@ -67,7 +67,9 @@ module SourceRewrite
 
     def value_unused?(n)
       up = @parent[n]
-      up = @parent[up] while (up.is_a?(Prism::StatementsNode) && !up.body.last.equal?(n)) || up.is_a?(Prism::IfNode) || up.is_a?(Prism::StatementsNode) || up.is_a?(Prism::UnlessNode)
+      while up.is_a?(Prism::StatementsNode) || up.is_a?(Prism::ElseNode) || ((up.is_a?(Prism::IfNode) || up.is_a?(Prism::UnlessNode)) && !up.predicate.equal?(n))
+        n, up = up, @parent[up]
+      end
       up.is_a?(Prism::ProgramNode)
     end
 

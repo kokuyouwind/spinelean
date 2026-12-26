@@ -60,7 +60,7 @@ class KeywordProgram
   def source
     shape = pick(["keyword_init: true", "keyword_init: true", "keyword_init: false", ""])
     head = "S = Struct.new(:a, :b#{", #{shape}" unless shape.empty?})"
-    lines = Array.new(12) { "begin; #{line}; rescue ArgumentError, TypeError, NoMethodError, FloatDomainError, FrozenError, EOFError, ZeroDivisionError => err; p err.class, err.message; end" }
+    lines = Array.new(12) { "begin; #{line}; rescue ArgumentError, TypeError, NoMethodError, FloatDomainError, RangeError, FrozenError, EOFError, ZeroDivisionError => err; p err.class, err.message; end" }
     (["require \"stringio\"", "def note(v) = (puts \"note \#{v.inspect}\"; v)", "xs = [1, 2]", "h = { k: 1 }", "e = {}", "n = nil", "o = { half: :even }", "b = { b: 4 }", "r = 2.5", head] + lines).join("\n") + "\n"
   end
 

@@ -60,6 +60,11 @@ class Date
     d += 1 until __sr_civil(y, 1, d, sg)
     __sr_civil(y, 1, d, sg)
   end
+  def self.__sr_last(y, sg)
+    d = 31
+    d -= 1 until __sr_civil(y, 12, d, sg)
+    __sr_civil(y, 12, d, sg)
+  end
   def self.__sr_monday(y, sg)
     j = __sr_first(y, sg) + 3
     j - j.modulo(7)
@@ -82,7 +87,7 @@ class Date
   end
   def self.__sr_ordinal(y, d, sg)
     return nil if d == 0
-    jd = d < 0 ? __sr_civil(y, 12, 31, sg) + d + 1 : __sr_first(y, sg) + d - 1
+    jd = d < 0 ? __sr_last(y, sg) + d + 1 : __sr_first(y, sg) + d - 1
     __sr_fields(jd, sg)[0] == y ? jd : nil
   end
   def self.commercial(y = -4712, w = 1, d = 1, sg = 2299161)

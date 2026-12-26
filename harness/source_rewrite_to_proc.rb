@@ -80,18 +80,6 @@ module SourceRewrite
       end
     end
 
-    # メソッドが受け取った `&b` をそのまま渡す（Proc か nil）。ブロックの中の同じ名前の変数は別のもの
-    def own_block?(n)
-      d = enclosing(n, Prism::DefNode)
-      up, depth = @parent[n], 0
-      until up.nil? || up.equal?(d)
-        depth += 1 if up.is_a?(Prism::BlockNode) || up.is_a?(Prism::LambdaNode)
-        up = @parent[up]
-      end
-      name = d&.parameters&.block&.name
-      n.expression.is_a?(Prism::LocalVariableReadNode) && n.expression.depth == depth && name == n.expression.name && descendants(d).none? { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == name }
-    end
-
     def splat_beside?(n)
       @parent[n].arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::SplatNode) || (a.is_a?(Prism::KeywordHashNode) && a.elements.any? { |e| e.is_a?(Prism::AssocSplatNode) }) }
     end

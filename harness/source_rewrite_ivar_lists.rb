@@ -121,8 +121,8 @@ module SourceRewrite
       writes = @nodes.select { |n| own_write?(n) }
       attrs = @nodes.select { |n| attr?(n) }
       # 代入のメソッドを def で書くと、`o.a += 1` などは読めなくなる。受け手が変数のものは、分けて書ける
-      names = attrs.flat_map { |n| n.arguments&.arguments || [] }.map(&:slice)
-      return false if @nodes.any? { |n| compound?(n) && names.include?(":#{n.read_name}") && !(n.receiver.is_a?(Prism::LocalVariableReadNode) && n.is_a?(Prism::CallOperatorWriteNode) && !n.safe_navigation? && !heredocs_in?(n)) }
+      names = attrs.flat_map { |n| n.arguments&.arguments || [] }.grep(Prism::SymbolNode).map(&:unescaped)
+      return false if @nodes.any? { |n| compound?(n) && names.include?(n.read_name.to_s) && !(n.receiver.is_a?(Prism::LocalVariableReadNode) && n.is_a?(Prism::CallOperatorWriteNode) && !n.safe_navigation? && !heredocs_in?(n)) }
 
       writes.all? { |n| write?(n) } && attrs.all? { |n| (@parent[n].is_a?(Prism::StatementsNode)) && (n.arguments&.arguments || []).all? { |a| a.is_a?(Prism::SymbolNode) } }
     end
@@ -161,7 +161,7 @@ module SourceRewrite
 
     def track
       @tracked = true
-      names = @nodes.select { |n| attr?(n) }.flat_map { |n| n.arguments.arguments.map(&:unescaped) }
+      names = @nodes.select { |n| attr?(n) }.flat_map { |n| (n.arguments&.arguments || []).map(&:unescaped) }
       @nodes.each do |n|
         if compound?(n) && names.include?(n.read_name.to_s)
           o = n.receiver.slice
@@ -184,7 +184,7 @@ module SourceRewrite
 
       at = (c.superclass || c.constant_path).location.end_offset
       set = names.map { "defined?(#{_1}) ? :#{_1} : nil" }.join(", ")
-      body = "def #{PUT}(n, x); #{ORDER} = [] if #{ORDER}.nil?; #{ORDER}.push(n) unless #{ORDER}.include?(n); x; end; " \
+      body = "def #{PUT}(n, x); #{ORDER} = [] if #{ORDER}.nil?; #{ORDER} += [n] unless #{ORDER}.include?(n); x; end; " \
              "def #{PREFIX}ivars(ordered); xs = [#{set}].compact; ordered && xs.size > 1 ? #{ORDER}.select { |n| xs.include?(n) } : xs; end;"
       @edits[c] = -> { render(c.location.start_offset, at, c.compact_child_nodes) + "; #{body}".b + render(at, c.location.end_offset, c.compact_child_nodes) }
     end

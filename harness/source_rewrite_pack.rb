@@ -58,7 +58,7 @@ module SourceRewrite
     end
 
     # pack は、`&k` で渡されたブロックを使わない
-    def unused_block?(n) = n.block.nil? || (n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::LocalVariableReadNode))
+    def unused_block?(n) = n.block.nil? || (n.block.is_a?(Prism::BlockArgumentNode) && quiet_block?(n.block))
 
     # `xs.pack(f, buffer: b)` の `buffer: b`
     def buffer(n)
@@ -100,7 +100,7 @@ module SourceRewrite
         x, f, i = text(n.receiver), text(n.arguments.arguments[0]), offset(n) ? value_text(offset(n)) : "0"
         next "#{PREFIX}unpack_all(#{x}, #{f}, #{n.name == :unpack1}, #{i})" if known
 
-        "(#{s} = #{x}; #{format} = #{f}; #{"#{from} = #{i}; " if offset(n)}#{s}.is_a?(String)#{" && !#{s}.ascii_only?" if plain} ? #{PREFIX}unpack_all(#{s}, #{format}, #{n.name == :unpack1}, #{offset(n) ? from : "0"}) : #{s}.#{n.name}(#{format}))"
+        "(#{s} = #{x}; #{format} = #{f}; #{"#{from} = #{i}; " if offset(n)}#{s}.is_a?(String)#{" && !#{s}.ascii_only?" if plain} ? #{PREFIX}unpack_all(#{s}, #{format}, #{n.name == :unpack1}, #{offset(n) ? from : "0"}) : #{s}.#{n.name}(#{format}#{", offset: #{from}" if offset(n)}))"
       end
     end
   end

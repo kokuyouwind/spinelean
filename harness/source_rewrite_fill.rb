@@ -139,7 +139,7 @@ module SourceRewrite
     passes.push(ProcSamePass, CopyPass) if code.match?(/\b(?:dup|clone)\b/n)
     passes << ClampPass if code.match?(/\.\s*clamp\b/n)
     passes << LiteralValuePass if code.match?(/['"_)]\s*\.\s*frozen\?|\$~/n)
-    passes << SplatRangePass if code.match?(/(?<![\w)\]"'*])\s*\*\s*[\w("'@]/n)
+    passes << SplatRangePass if code.match?(/(?<![\w)\]"'*])\s*\*\s*[^\s*=]/n)
     passes << CountPass
     apply(source, passes)
   end

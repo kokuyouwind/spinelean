@@ -369,7 +369,7 @@ module SourceRewrite
       ws = @nodes.select { |w| (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::LocalVariableWriteNode)) && w.name == c.name }
       v = ws[0]&.value
       v = v.receiver if v.is_a?(Prism::CallNode) && v.name == :freeze && v.arguments.nil?
-      return nil unless ws.size == 1 && v.is_a?(Prism::ArrayNode) && ws[0].location.start_offset < c.location.start_offset && v.elements.all? { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) }
+      return nil unless ws.size == 1 && v.is_a?(Prism::ArrayNode) && ws[0].location.start_offset < c.location.start_offset && v.elements.all? { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) } && still_strings?(v.elements)
       return nil if @nodes.any? { |n| n.is_a?(Prism::CallNode) && !n.receiver.nil? && n.receiver.class == c.class && n.receiver.name == c.name && !%i[each map size].include?(n.name) }
 
       v.elements.map { _1.unescaped.to_sym.inspect }

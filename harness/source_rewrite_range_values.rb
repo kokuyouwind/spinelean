@@ -274,7 +274,7 @@ module SourceRewrite
         "#{listed}#{PREFIX}out_of_model(\"a Range method without a block\") unless block_given?"
       end
       # 自作の Numeric の `<=>` は、数でない値とも比べられるかもしれない
-      text = text.gsub(/\b(a|b)\.is_a\?\(Numeric\)/) { "(#{%w[Integer Float Rational Complex].map { |c| "#{$1}.is_a?(#{c})" }.join(" || ")})" } if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\A(?:::)?Numeric\z/) }
+      text = text.gsub(/(@?\b[ab])\.is_a\?\(Numeric\)/) { "(#{%w[Integer Float Rational Complex].map { |c| "#{$1}.is_a?(#{c})" }.join(" || ")})" } if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\A(?:::)?Numeric\z/) }
       if code.match?(/\bTime\b/n)
         parts = code.include?("class #{TimePass::NAME}") ? "e.__sr_time_s, e.__sr_time_exact" : "e.to_i, e.nsec"
         text = text.sub("def __sr_key(e) = e") { "def __sr_key(e) = __sr_time?(e) ? [#{parts}] : e" }

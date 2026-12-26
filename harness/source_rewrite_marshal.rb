@@ -106,6 +106,9 @@ module SourceRewrite
       return nil if CORE_NAMES.include?(key.to_sym) || seen.include?(key)
       return record(key, records[key].value, classes[key]) if records[key]
 
+      # 復元は `allocate` を呼ぶ
+      return nil if classes[key].flat_map { descendants(_1) }.any? { |n| n.is_a?(Prism::DefNode) && n.name == :allocate }
+
       supers = classes[key].filter_map(&:superclass)
       return Shape.new(key, 2, []) if supers.empty? || supers.all? { _1.slice == "Object" }
       return record(key, supers[0], classes[key]) if supers[0].is_a?(Prism::CallNode)
@@ -127,7 +130,7 @@ module SourceRewrite
       return nil if kind.nil? || as.any? { !_1.is_a?(Prism::SymbolNode) } || (value.block && !value.block.is_a?(Prism::BlockNode))
 
       inside = [value.block, *opened].compact.flat_map { descendants(_1) }
-      return nil if inside.any? { |n| n.class.name.include?("InstanceVariable") || n.is_a?(Prism::DefNode) && %i[initialize to_h members \[\] \[\]=].include?(n.name) }
+      return nil if inside.any? { |n| n.class.name.include?("InstanceVariable") || n.is_a?(Prism::DefNode) && %i[initialize to_h members \[\] \[\]= new allocate].include?(n.name) }
 
       Shape.new(key, kind, as.map { _1.unescaped.to_sym })
     end

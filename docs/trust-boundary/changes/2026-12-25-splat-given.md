@@ -13,3 +13,5 @@ docs/decisions/2026-12-25-splat-given.md
 ## 信頼する基盤
 
 `PlainFormPass`・`SplatPass` と `harness/ast.rb` の `splat_call` が、`SourceRewrite.overfull?` で上の呼び出しを見分けて止める。
+
+上限は、同じ名前の def のうちいちばん小さいもの。受け手のクラスは見分けないので、合っている呼び出しを止めることはあるが、違う値は出さない。

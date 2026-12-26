@@ -125,7 +125,7 @@ def __sr_format_one(cs, i, st, format)
   end
 end
 def __sr_format_kind(value)
-  value.nil? ? "nil" : value == true ? "true" : value == false ? "false" : value.class.to_s
+  value.nil? ? "nil" : value.is_a?(TrueClass) ? "true" : value.is_a?(FalseClass) ? "false" : value.class.to_s
 end
 # 10進の数字を読み、[値, 次の位置] を返す。what は大きすぎるときの文の言葉
 def __sr_format_digits(cs, i, what)
@@ -174,7 +174,7 @@ def __sr_format_narrow(value)
     raise(RangeError, "float #{__sr_format_float("g", value, [false, false, false, false, false], nil, 10)} out of range of integer") unless value < 9223372036854775808.0 && value > -9223372036854775809.0
     value = value.to_i
   end
-  __sr_out_of_model("format with an object as an int") unless value.is_a?(Integer) || value == true || value == false || value.is_a?(Symbol) || value.is_a?(String) || value.is_a?(Array) || value.is_a?(Hash)
+  __sr_out_of_model("format with an object as an int") unless value.is_a?(Integer) || value.is_a?(TrueClass) || value.is_a?(FalseClass) || value.is_a?(Symbol) || value.is_a?(String) || value.is_a?(Array) || value.is_a?(Hash)
   raise(TypeError, "no implicit conversion of #{__sr_format_kind(value)} into Integer") unless value.is_a?(Integer)
   raise(RangeError, "bignum too big to convert into 'long'") if value.bit_length > 63
   raise(RangeError, "integer #{value} too #{value < 0 ? "small" : "big"} to convert to 'int'") if value > 2147483647 || value < -2147483648

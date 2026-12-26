@@ -151,9 +151,9 @@ module SourceRewrite
     def library_class(lib, node)
       name = CLASS_OF[lib]
       return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
+      return if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.delete_prefix("::") == name.to_s }
       return date(node) if lib == "date"
       return if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == name }
-      return if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass.is_a?(Prism::ConstantReadNode) && n.superclass.name == name }
       return if MISSING[lib] && !(MISSING[lib] & called).empty?
       return if without_requires.match?(REFLECTIVE) || (lib == "strscan" && code.include?("\\K"))
       return json(node) if lib == "json"
@@ -257,7 +257,8 @@ module SourceRewrite
         when Prism::AssocNode then !constant?(n.key)
         when Prism::HashNode then n.elements.empty? || n.elements.any?(Prism::AssocSplatNode)
         when Prism::ConstantReadNode then %i[Set Hash].include?(n.name)
-        when Prism::CallNode then %i[uniq uniq! tally tally_by group_by to_h to_set hash eql? union difference intersection intersect? disjoint? & | ^ invert transform_keys chunk product].include?(n.name) || n.name == :- && !(a = n.arguments&.arguments&.first).nil? && !constant?(a) && !(a.is_a?(Prism::CallNode) && a.receiver.is_a?(Prism::ConstantReadNode)) || n.name == :[]= && !constant?(n.arguments.arguments[0])
+        when Prism::CallNode then %i[uniq uniq! tally tally_by group_by to_h to_set hash eql? union difference intersection intersect? disjoint? & | ^ invert transform_keys chunk product].include?(n.name) || n.name == :- && !(a = n.arguments&.arguments&.first).nil? && !constant?(a) && !(a.is_a?(Prism::CallNode) && a.receiver.is_a?(Prism::ConstantReadNode)) || %i[[]= store].include?(n.name) && !(a = n.arguments&.arguments&.first).nil? && !constant?(a)
+        when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexTargetNode then n.arguments.nil? || !n.arguments.arguments.all? { constant?(_1) }
         when Prism::SymbolNode then %w[uniq tally group_by to_h to_set hash eql? & | - ^].include?(n.unescaped)
         else false
         end

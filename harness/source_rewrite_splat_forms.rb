@@ -106,7 +106,7 @@ module SourceRewrite
 
       v = w.value
       v = v.receiver if v.is_a?(Prism::CallNode) && v.name == :freeze && v.arguments.nil? && v.block.nil?
-      return unless v.is_a?(Prism::ArrayNode)
+      return unless v.is_a?(Prism::ArrayNode) && still_strings?(v.elements)
 
       reads = @nodes.select { |r| (r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::LocalVariableReadNode)) && r.name == e.name }
       # freeze していない配列は、`*` で読むだけのとき

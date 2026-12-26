@@ -605,7 +605,24 @@ module SourceRewrite
       return true unless b.is_a?(Prism::BlockArgumentNode)
 
       e = b.expression
-      e.nil? || e.is_a?(Prism::NilNode) || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || (e.is_a?(Prism::LocalVariableReadNode) && enclosing(b, Prism::DefNode)&.parameters&.block&.name == e.name)
+      e.nil? || e.is_a?(Prism::NilNode) || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || own_block?(b)
+    end
+
+    # メソッドが受け取った `&b` をそのまま渡す（Proc か nil）。ブロックの中の同じ名前の変数は別のもの
+    def own_block?(n)
+      d = enclosing(n, Prism::DefNode)
+      up, depth = @parent[n], 0
+      until up.nil? || up.equal?(d)
+        depth += 1 if up.is_a?(Prism::BlockNode) || up.is_a?(Prism::LambdaNode)
+        up = @parent[up]
+      end
+      name = d&.parameters&.block&.name
+      n.expression.is_a?(Prism::LocalVariableReadNode) && n.expression.depth == depth && name == n.expression.name && descendants(d).none? { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == name }
+    end
+
+    # 配列に並べた文字列 xs が、このファイルで書き換わることがないか
+    def still_strings?(xs)
+      xs.none?(Prism::StringNode) || !code.match?(/(?<!class )<<|\b(?:replace|insert|prepend|clear|concat|force_encoding|setbyte|append_as_bytes)\b|\w!(?!=)|\]\s*=(?![=~])/n)
     end
 
     # 読むだけのもの。まわりに読むだけのものしかなければ、順番を入れ替えてよい
