@@ -9,7 +9,7 @@
 
 | 形 | 結果 |
 | --- | --- |
-| `Rational(:a)`・`Rational(1..2)`・`Rational(Object.new)` | TypeError `can't convert Symbol into Rational` |
+| `Rational(:a)`・`Rational(1..2)`・`Rational(Object.new)` | TypeError `can't convert Symbol into Rational`（クラスの名前は引数のもので、`Range`・`Object` になる） |
 | `Rational(:a, 1)`・`Rational(1, [1])` | TypeError `not an integer`。`exception: false` なら nil |
 | `Rational(Float::INFINITY, :a)` | FloatDomainError。引数は左から変換し、`exception: false` でも起きる |
 | `Rational("1/2.5")`・`Rational("-3e-2/4")` | 文字列の全体が数なら読む |

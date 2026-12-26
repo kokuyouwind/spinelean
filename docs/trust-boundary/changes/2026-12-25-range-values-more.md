@@ -20,3 +20,6 @@
 - `harness/source_rewrite_range_values.rb` の端の種類の見分け方と、`__sr_range_at`・`__sr_range_inspect`・`dup`・`clone` の読み替え
 
 検査は `harness/range_value_check.rb` と、読み方が変わったプログラムの前後の比較（`harness/changed_programs.rb`）。
+
+添字の `nil..nil` も、Hash のあるファイルでは書き換えない。後から足したインスタンス変数を読むファイルの `dup`・`clone` は読まない。
+自作の Numeric を端にした Range は、自作の `<=>` で比べる（`tests/programs/review_nil_range_keys.rb`）。

@@ -169,7 +169,7 @@ module SourceRewrite
       # `Kernel.proc { … }`
       raise GiveUp if %i[proc lambda].include?(n.name) && n.receiver
       return ask(n, as) if n.receiver && INFOS.include?(n.name)
-      return composed(n, as) if n.receiver && (n.name == :>> && !as[0].is_a?(Prism::IntegerNode) || n.name == :<< && callable?(n.receiver))
+      return composed(n, as) if n.receiver && !counted?(n) && (n.name == :>> && !as[0].is_a?(Prism::IntegerNode) || n.name == :<< && callable?(n.receiver))
       return converted(n, as) if %i[curry to_proc].include?(n.name) && n.receiver
       raise GiveUp if %i[inject reduce].include?(n.name) && as.any? { |a| a.is_a?(Prism::SymbolNode) && asks_proc?(a.unescaped.to_sym) }
       raise GiveUp if MATCHERS.include?(n.name) && !as.all? { still?(_1) }
@@ -253,6 +253,12 @@ module SourceRewrite
       was = @edits[l.node]
       said = about(l)
       @edits[l.node] = -> { answering(l.node, instance_exec(&was), said) }
+    end
+
+    # FormatPass・PackPass が足した関数の中か（整数だけを `>>`・`<<` でずらす）
+    def counted?(n)
+      d = enclosing(n, Prism::DefNode)
+      !d.nil? && d.name.match?(/\A#{PREFIX}(?:format|pack|unpack)/)
     end
 
     # Proc の文面の、本体の先頭に、目印への答えを足す

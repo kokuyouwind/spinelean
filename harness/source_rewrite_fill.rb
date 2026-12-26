@@ -54,7 +54,7 @@ module SourceRewrite
 
     # `NumberConvert` の定義。`exception:` つきの呼び出しの書き換えが置く同じ名前の定義とぶつからない名前にする
     def conversions
-      NumberConvert.closure(@converted).map { |k| "#{own_name(NumberConvert.code(k, @src))};" }
+      NumberConvert.closure(@converted, @src).map { |k| "#{own_name(NumberConvert.code(k, @src))};" }
     end
 
     def own_name(code) = code.gsub(/\b__sr_(?=(?:#{NumberConvert::DEFS.keys.map { _1.delete_prefix("__sr_") }.join("|")})\b)/, "__sr_fill_")
@@ -132,11 +132,14 @@ module SourceRewrite
     passes << FillPass if code.match?(/\b(?:Rational|Complex)\s*\(|\bdeconstruct|\bin\b|=>/n)
     passes << DefaultProcPass if code.match?(/\.\s*default_proc\s*=/n)
     passes << PackPass if code.match?(/\.\s*(?:un)?pack1?\b/n)
+    passes.push(MarshalPass, OwnNewPass, IvarListPass, ReflectionPass) if code.match?(/\bMarshal\b/n)
+    passes << FormatPass if code.match?(/%/n)
     passes << ErrorNamePass if code.match?(/\brescue\b/n) && code.match?(/\.\s*name\b/n)
     passes << FillLacksPass if code.match?(/\brescue\b/n)
     passes.push(ProcSamePass, CopyPass) if code.match?(/\b(?:dup|clone)\b/n)
     passes << ClampPass if code.match?(/\.\s*clamp\b/n)
     passes << LiteralValuePass if code.match?(/['"_)]\s*\.\s*frozen\?|\$~/n)
+    passes << SplatRangePass if code.match?(/(?<![\w)\]"'*])\s*\*\s*[^\s*=]/n)
     passes << CountPass
     apply(source, passes)
   end

@@ -60,7 +60,7 @@ module SourceRewrite
 
     # この名前のローカル変数に入れる、ただ1つの代入。同じ名前の引数や多重代入があれば nil
     def only_write(name)
-      ws = @nodes.select { |n| n.respond_to?(:name) && n.name == name && n.class.name.match?(/\APrism::(?:LocalVariable\w*(?:Write|Target)|\w*Parameter)Node\z/) }
+      ws = @nodes.select { |n| n.respond_to?(:name) && n.name == name && n.class.name.match?(/\APrism::(?:LocalVariable\w*(?:Write|Target)|\w*Parameter|BlockLocalVariable)Node\z/) }
       ws[0] if ws.size == 1 && ws[0].is_a?(Prism::LocalVariableWriteNode)
     end
   end

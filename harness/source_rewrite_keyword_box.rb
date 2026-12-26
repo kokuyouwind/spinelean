@@ -273,7 +273,7 @@ module SourceRewrite
         return call(c, recv, [*front, hash]) if takes
 
         r = temp
-        missing = missing_on_core(c.name, r) unless c.receiver.nil? || c.name == :new
+        missing = missing_on_core(c.name, r) unless c.receiver.nil? || c.name == :new || !quiet_block?(c.block)
         return missing ? "(#{r} = #{recv}; #{[*front.map { |a| a.start_with?("*") ? "[#{a}]" : a }, hash].join("; ")}; #{missing}#{refused})" : refused
       end
       h = temp

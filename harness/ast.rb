@@ -757,6 +757,7 @@ module SpinelAst
     @array_vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @program_root = root
+    @capacities = nil
     @enumerable_only = nil
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
     # docs/decisions/2026-12-16-rest-setter.md: クラスの本体に def で書いた代入のメソッド `x=` の名前と、`o.x = e` の値を
@@ -4415,6 +4416,8 @@ module SpinelAst
     unless as.count { |a| a.is_a?(Prism::SplatNode) } == 1 && as.last.is_a?(Prism::SplatNode) && as.last.expression
       raise Unsupported, "*x other than one splat as the last argument (#{loc(node)})"
     end
+    @capacities ||= [@program_root].then { |nodes| SourceRewrite.capacities(nodes.each { |n| nodes.concat(n.compact_child_nodes) }) }
+    raise Unsupported, "a call with *x and too many arguments (#{loc(node)})" if SourceRewrite.overfull?(node, @capacities)
     name = node.name.to_s
     recv =
       if node.receiver.nil?
@@ -4748,6 +4751,10 @@ module SpinelAst
       end
       return throw_call(node, args) if name == "throw"
       return method_obj(node) if name == "method"
+      # 整数と Float だけの Marshal（harness/library_sources/marshal.rb）
+      if @rewritten && (kind = { "#{SourceRewrite::PREFIX}marshal_leaf" => "%marshal_dump", "#{SourceRewrite::PREFIX}marshal_unleaf" => "%marshal_load" }[name])
+        return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, args[0]] }
+      end
       # harness/source_rewrite_libraries.rb が足した「ここから先は意味論の対象外」の印。`%` を含む名前はどのクラスも持たない
       if name == "#{SourceRewrite::PREFIX}out_of_model" && args.size == 1 && args[0][:t] == "str"
         return { t: "send", recv: { t: "nil" }, name: "%oom:#{args[0][:v]}", args: [] }
@@ -4925,7 +4932,7 @@ module SpinelAst
     end
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
-    elsif name == "-@" && args.empty? && @freeze_literals && node.receiver.is_a?(Prism::StringNode)
+    elsif name == "-@" && args.empty? && @freeze_literals && recv[:t] == "str" && node.receiver.is_a?(Prism::StringNode)
       frozen_str(recv[:v])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }

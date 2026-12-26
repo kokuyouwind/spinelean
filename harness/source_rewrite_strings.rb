@@ -181,9 +181,10 @@ module SourceRewrite
       return (chomp ? x.each_line("", chomp: true).to_a : x.each_line("").to_a) if !x.is_a?(String);
       out = [];
       i = 0;
+      a = b = -1;
       while i < x.size;
-      a = x.index("\n\n", i);
-      b = x.index("\n\r\n", i);
+      a = x.index("\n\n", i) if a && a < i;
+      b = x.index("\n\r\n", i) if b && b < i;
       if a.nil? && b.nil?;
       out.push(x[i, x.size]);
       i = x.size;

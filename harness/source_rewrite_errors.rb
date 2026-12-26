@@ -45,7 +45,7 @@ module SourceRewrite
       read_classes
       return if @bodies.empty?
 
-      raise GiveUp if code.match?(REFLECTION) || helpers_redefined? || code.match?(/\bdef to_sym\b/n) || first_statement.nil?
+      raise GiveUp if code.match?(REFLECTION) || code.match?(/\.\s*message\s*\.\s*equal\?/n) || helpers_redefined? || code.match?(/\bdef to_sym\b/n) || first_statement.nil?
 
       @bodies.each_value { |c| members(c) }
       @methods.each_key { |m| raise GiveUp unless m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) && !OWN.include?(m) && !m.match?(/\Ato_(?!s\z)|\Acoerce\z/) }

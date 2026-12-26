@@ -39,13 +39,14 @@ HEAD = <<~'RUBY'
   def part(s, i) = s[i, 2]
   def text(x) = x.to_s
   def halves(s) = [s[0, 1], s.slice(1..-1)]
-  def grow(s, t = +s) = (t << "+"; t)
   def arm(f, s) = f ? s : "#{s}?"
   def early(f, s)
     return s if f
     s.upcase
   end
 RUBY
+# `+s` のあるファイルはリテラルの読み方が変わるので、使うときだけ入れる
+GROW = %(def grow(s, t = +s) = (t << "+"; t)\n)
 
 # 前に作った変数の名前 vs から、String の式を1つ作る
 VALUES = [
@@ -80,7 +81,7 @@ one = lambda do
   end
   "#{lines.join("\n")}\np #{names.join(', ')}\n"
 end
-join = ->(magic, cases) { "#{"# frozen_string_literal: true\n\n" if magic}#{HEAD}" + cases.each_with_index.map { |c, i| "def case#{i}\n#{c.gsub(/^(?=.)/, '  ')}end\ncase#{i}\n" }.join }
+join = ->(magic, cases) { "#{"# frozen_string_literal: true\n\n" if magic}#{HEAD}#{GROW if cases.any? { _1.include?("grow(") }}" + cases.each_with_index.map { |c, i| "def case#{i}\n#{c.gsub(/^(?=.)/, '  ')}end\ncase#{i}\n" }.join }
 
 build = File.join(ROOT, "build", "string_identity_check")
 FileUtils.mkdir_p(build)
@@ -107,7 +108,7 @@ Array.new(3) do
       got = run_lean(json, "cruby", timeout: 60)
       spinel = run_lean(json, "spinel", timeout: 60)
       lock.synchronize do
-        kept[[magic, body.match?(/\+[a-d]\b/)]] << body unless spinel.exc == "LeanOutOfModel"
+        kept[[magic, body.match?(/\+[a-d]\b|\bgrow\(/)]] << body unless spinel.exc == "LeanOutOfModel"
         next if got.stopped? && got.agrees?(want)
 
         compare.("CRuby と意味論(cruby)", path, want, got)
@@ -118,11 +119,11 @@ Array.new(3) do
 end.each(&:join)
 
 # まとめると、ほかのプログラムの書き方で値の流れが変わり、対象外で止まることがある。そのときは半分に分けて比べる
-together = lambda do |magic, plus, cases|
-  path = File.join(build, "#{seed}_all_#{magic}_#{plus}.rb")
+together = lambda do |magic, plus, cases, part = ""|
+  path = File.join(build, "#{seed}_all_#{magic}_#{plus}#{part}.rb")
   got = run_lean(read.(join.(magic, cases), path), "spinel", timeout: 120)
   if got.exc == "LeanOutOfModel"
-    next cases.size == 1 ? 0 : cases.each_slice((cases.size + 1) / 2).sum { together.(magic, plus, _1) }
+    next cases.size == 1 ? 0 : cases.each_slice((cases.size + 1) / 2).each_with_index.sum { |half, i| together.(magic, plus, half, "#{part}_#{i}") }
   end
 
   compare.("Spinel と意味論(spinel)", path, run_spinel(path, build, timeout: 120), got)

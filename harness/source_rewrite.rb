@@ -44,6 +44,43 @@ module SourceRewrite
 
   module_function
 
+  # 組み込みのメソッドのうち Ruby で書かれていて、引数を1つまでしか受け取らないもの
+  RUBY_BUILTINS = { first: 1, last: 1, sample: 1, unpack: 1, unpack1: 1, truncate: 1, ceildiv: 1 }
+                  .merge(%i[shuffle shuffle! abs magnitude zero? even? odd? positive? negative? to_i to_int to_f to_sym size ord integer? numerator
+                            denominator bit_length times tap then yield_self class frozen? clone].to_h { [_1, 0] }).freeze
+
+  # メソッドの名前と、受け取れる引数の数の上限（同じ名前の def のうち、いちばん少ないもの。`*r` を持つ def は数えない）
+  def capacities(nodes)
+    out = {}
+    fit = ->(name, n) { out[name] = [out[name], n].compact.min }
+    nodes.each do |n|
+      case n
+      when Prism::DefNode
+        ps = n.parameters
+        max = ps ? ps.requireds.size + ps.optionals.size + ps.posts.size : 0
+        fit[n.name == :initialize ? :new : n.name, max] unless ps&.rest
+      when Prism::CallNode
+        next unless n.receiver.nil? && %i[attr_reader attr_accessor].include?(n.name)
+
+        (n.arguments&.arguments || []).each { |a| fit[a.unescaped.to_sym, 0] if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+      end
+    end
+    RUBY_BUILTINS.merge(out)
+  end
+
+  # `*x` の前だけで、受け取れる数より2つ以上多い呼び出し。CRuby 4.0.4 は ArgumentError の「given」に、渡した数より多い数を書くことがある
+  # （`def m(a)` に `m(1, 2, 3, *[])` で given 4。`&b` を持つ def や Method#call では正しい）
+  def overfull?(call, capacities)
+    as = call.arguments&.arguments || []
+    front = as.index { _1.is_a?(Prism::SplatNode) } or return false
+    name = call.name
+    if %i[send __send__ public_send].include?(name) && (as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode))
+      name = as[0].unescaped.to_sym
+      front -= 1
+    end
+    capacities.key?(name) && front >= capacities[name] + 2
+  end
+
   # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
     key, out = @last
@@ -563,6 +600,31 @@ module SourceRewrite
       end
     end
 
+    # 呼び出しに渡すブロック b（なければ nil）を用意するだけで、何も動かず、例外にもならないか
+    def quiet_block?(b)
+      return true unless b.is_a?(Prism::BlockArgumentNode)
+
+      e = b.expression
+      e.nil? || e.is_a?(Prism::NilNode) || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || own_block?(b)
+    end
+
+    # メソッドが受け取った `&b` をそのまま渡す（Proc か nil）。ブロックの中の同じ名前の変数は別のもの
+    def own_block?(n)
+      d = enclosing(n, Prism::DefNode)
+      up, depth = @parent[n], 0
+      until up.nil? || up.equal?(d)
+        depth += 1 if up.is_a?(Prism::BlockNode) || up.is_a?(Prism::LambdaNode)
+        up = @parent[up]
+      end
+      name = d&.parameters&.block&.name
+      n.expression.is_a?(Prism::LocalVariableReadNode) && n.expression.depth == depth && name == n.expression.name && descendants(d).none? { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == name }
+    end
+
+    # 配列に並べた文字列 xs が、このファイルで書き換わることがないか
+    def still_strings?(xs)
+      xs.none?(Prism::StringNode) || !code.match?(/(?<!class )<<|\b(?:replace|insert|prepend|clear|concat|force_encoding|setbyte|append_as_bytes)\b|\w!(?!=)|\]\s*=(?![=~])/n)
+    end
+
     # 読むだけのもの。まわりに読むだけのものしかなければ、順番を入れ替えてよい
     def read_only?(n)
       constant?(n) || n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || n.is_a?(Prism::ItLocalVariableReadNode)
@@ -863,6 +925,10 @@ module SourceRewrite
       i = as.index { _1.is_a?(Prism::SplatNode) }
       !i.nil? && (i >= 2 || (i == 1 && as.size > 2))
     end
+
+    def overfull?(call) = call.is_a?(Prism::CallNode) && SourceRewrite.overfull?(call, @capacities ||= SourceRewrite.capacities(@nodes))
+
+    def overfull_text = "#{PREFIX}out_of_model(\"a call with *x and too many arguments\")"
 
     # キーワード引数もある `f(*xs, xs.pop, k: 1)` では、CRuby 4.0.4 は xs を写さずに後ろの引数を読む。後ろの引数が xs を変えると結果が変わる
     def uncopied?(call)
@@ -1782,7 +1848,9 @@ require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_files"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_fixed_code"
+require_relative "source_rewrite_format"
 require_relative "source_rewrite_forms"
+require_relative "source_rewrite_functions"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
 require_relative "source_rewrite_hidden_class"
@@ -1806,6 +1874,7 @@ require_relative "source_rewrite_lists"
 require_relative "source_rewrite_literal_forms"
 require_relative "source_rewrite_main_ivars"
 require_relative "source_rewrite_main_self"
+require_relative "source_rewrite_marshal"
 require_relative "source_rewrite_method_keywords"
 require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
@@ -1837,6 +1906,7 @@ require_relative "source_rewrite_record_members"
 require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
+require_relative "source_rewrite_requires"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_self_redefine"
@@ -1845,6 +1915,7 @@ require_relative "source_rewrite_shown_forms"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
+require_relative "source_rewrite_splat_forms"
 require_relative "source_rewrite_stored_enums"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_strings"
@@ -1873,13 +1944,16 @@ module SourceRewrite
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
+    RequirePass,         # 値を使う `require`・ない名前の `require`（source_rewrite_requires.rb）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
+    MarshalPass,         # ふつうのクラスのオブジェクトなどの `Marshal.dump`・`Marshal.load`（source_rewrite_marshal.rb）
     SameFormPass,        # `Proc.new(&b)`・`class C` の中の `def C.f`・`/…/o`・条件の `a..b` など（source_rewrite_same_forms.rb）
     TracePass,           # `set_trace_func(proc { })`（source_rewrite_fixed_code.rb）
     EvalPass,            # 文面の決まった `eval("…")`（source_rewrite_fixed_code.rb）
     BindingPass,         # 文面の決まった `eval("…", b)` の `binding`（source_rewrite_bindings.rb）
     LiteralFormPass,     # `7::C = 1`・`Object::X` など（source_rewrite_literal_forms.rb。EvalPass の後）
     LiteralValuePass,    # `"a".frozen?`・`print($~)`（source_rewrite_literal_forms.rb。そのままで読めるファイルにも使う）
+    SplatFormPass,       # `[*"a".."e"]`・`Hash[*xs]`・`singleton_class.attr_accessor(…)`（source_rewrite_splat_forms.rb）
     PlainFormPass,       # `[**h]`・`x[*i] = v`・トップレベルの `public def f` など（source_rewrite_plain_forms.rb）
     ShownFormPass,       # 後の引数が前の引数の値を変える `puts a, a.up` と、`xs.map(&:class)`（source_rewrite_shown_forms.rb）
     ConstMissingPass,    # クラス自身の `const_missing`（source_rewrite_const_missing.rb）
@@ -1963,6 +2037,7 @@ module SourceRewrite
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
     CoercePass,          # ふつうのクラスの coerce（source_rewrite_coerce.rb）
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
+    FormatPass,          # 意味論の `format` が持たない書式と値（source_rewrite_format.rb。そのままで読めるファイルにも使う）
     ConvertPass,         # ふつうのクラスの to_int・to_str・to_hash（source_rewrite_convert.rb）
     ToAryPass,           # ふつうのクラスの to_ary（source_rewrite_to_ary.rb）
     MixinInspectPass,    # モジュールの inspect（source_rewrite_mixin_inspect.rb）
@@ -2020,7 +2095,7 @@ module SourceRewrite
     ObjectPass,          # （2回目）
     HelperPass,          # `fetch`・`merge` のブロック、`Hash[xs]`、`$stdout.puts` など（source_rewrite_forms.rb）
     IdentityHashPass,    # キーを同一性で比べる Hash（source_rewrite_identity_hash.rb）
-    ValueOpPass,         # 数でない値の `sum`、例外の `name`、オブジェクトを渡す `format`（source_rewrite_value_ops.rb）
+    ValueOpPass,         # 数でない値の `sum`、例外の `name` など（source_rewrite_value_ops.rb）
     FoldPass,            # `xs.inject(op)`（source_rewrite_reflection.rb）
     ClampPass,           # String の `clamp`（source_rewrite_small_calls.rb。そのままで読めるファイルにも使う）
     SmallCallPass,       # `bytesplice`・`Range.new`・`Hash(x)`・`&:itself` など（source_rewrite_small_calls.rb）

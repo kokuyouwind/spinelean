@@ -17,7 +17,7 @@ module SourceRewrite
           if v.is_a?(Integer) then Rational(v, 1)
           elsif v.is_a?(Rational) then v
           elsif v.nil? && x.is_a?(String) then nil
-          elsif !v.nil? && v.respond_to?(:to_r) then v.to_r
+          elsif !v.nil? && v.respond_to?(:to_r) then __sr_rational_of(v, must)
           else __sr_unconverted(x, "Rational", must)
           end
         end
@@ -30,13 +30,23 @@ module SourceRewrite
           return nil if x.nil?
           y = __sr_rational_operand(b, must)
           return nil if y.nil?
-          x = x.to_r if !(x.is_a?(Integer) || x.is_a?(Rational)) && x.respond_to?(:to_r)
-          y = y.to_r if !(y.is_a?(Integer) || y.is_a?(Rational)) && y.respond_to?(:to_r)
+          x = __sr_rational_of(x, must) if !(x.is_a?(Integer) || x.is_a?(Rational)) && x.respond_to?(:to_r)
+          y = __sr_rational_of(y, must) if !(y.is_a?(Integer) || y.is_a?(Rational)) && y.respond_to?(:to_r)
+          return nil if !must && (x.nil? || y.nil?)
           if !(x.is_a?(Integer) || x.is_a?(Rational)) || !(y.is_a?(Integer) || y.is_a?(Rational))
             raise(TypeError, "not an integer") if must
             return nil
           end
           x.is_a?(Integer) && y.is_a?(Integer) ? Rational(x, y) : x / y
+        end
+      RUBY
+      # 自作の `to_r` は1度だけ呼び、Rational を返したかを確かめる
+      "__sr_rational_of" => <<~'RUBY',
+        def __sr_rational_of(x, must)
+          v = x.to_r
+          return v if v.is_a?(Rational)
+          raise(TypeError, "can't convert #{x.class} to Rational (#{x.class}#to_r gives #{v.class})") if must
+          nil
         end
       RUBY
       # はじめの変換: 数はそのまま、文字列は全体が数のときだけ、`to_r` のない値は `to_int`
@@ -50,8 +60,9 @@ module SourceRewrite
             x.real.is_a?(Float) ? x.real.to_r : x.real
           elsif x.nil? || x.is_a?(TrueClass) || x.is_a?(FalseClass) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) then x
           elsif !x.respond_to?(:to_r) && x.respond_to?(:to_int)
-            __sr_out_of_model("Rational() of an object whose to_int does not return an Integer") unless x.to_int.is_a?(Integer)
-            x.to_int
+            v = x.to_int
+            __sr_out_of_model("Rational() of an object whose to_int does not return an Integer") unless v.is_a?(Integer)
+            v
           else x
           end
         end
@@ -141,6 +152,8 @@ module SourceRewrite
       line = line.sub(/x\.is_a\?\(Numeric\) && !\(.*?\)\)/, "false") unless source.b.match?(/\bNumeric\b/n)
       return line if source.b.match?(OPEN)
 
+      # 組み込みの値の `to_r` は、いつも Rational を返す
+      line = line.gsub(/(?<!def )__sr_rational_of\((\w+), must\)/, '\1.to_r')
       # `to_r` を持つ組み込みの値は、数のほかには Time だけ
       line = line.gsub(/(\w+)\.respond_to\?\(:to_r\)/, '(\1.class.name == "Time")') if source.b.match?(/\bTime\b/n)
 
@@ -148,9 +161,9 @@ module SourceRewrite
     end
 
     # names の定義と、それが使う定義の名前
-    def self.closure(names)
+    def self.closure(names, source)
       out = names.dup
-      out.each { |n| out.concat(DEFS.fetch(n).scan(/\b__sr_\w+/).uniq.select { DEFS.key?(_1) } - out) }
+      out.each { |n| out.concat(code(n, source).scan(/\b__sr_\w+/).uniq.select { DEFS.key?(_1) } - out) }
       out
     end
   end

@@ -335,6 +335,8 @@ module SourceRewrite
         "else; #{PREFIX}out_of_model(\"an instance variable name that is not a Symbol or a String\") unless n.is_a?(Symbol) || n.is_a?(String); " \
           "#{PREFIX}out_of_model(\"an instance variable name that is not ASCII\") unless n.to_s.ascii_only?; raise(NameError, \"'\#{n}' is not allowed as an instance variable name\") unless n.to_s.match?(/\\A@[A-Za-z_][A-Za-z0-9_]*\\z/); #{value}; end; end"
       end
+      # IvarListPass が、値を入れた順を控えるファイル
+      put = descendants(c).any? { |n| n.is_a?(Prism::DefNode) && n.name == :"#{IvarListPass::PUT}" }
       bodies = {
         instance_variable_get: ["(n)", ->(v) { v }, "nil"],
         instance_variable_set: ["(n, x)", ->(v) { "#{v} = x" }, "#{PREFIX}out_of_model(\"an instance variable name that is not in this file\")"],
@@ -345,6 +347,7 @@ module SourceRewrite
       stored = ->(v) { "#{mark(v)} = true; #{v} = x" }
       defs = [*used.map { [_1, ""] }, *single.map { [_1, "self."] }].map do |m, me|
         params, value, missing = bodies[m]
+        value = ->(v) { "#{v} = #{IvarListPass::PUT}(:#{v}, x)" } if put && me.empty? && m == :instance_variable_set
         value = asked if !me.empty? && m == :instance_variable_defined?
         value = stored if !me.empty? && m == :instance_variable_set && @marked
         "def #{me}#{PREFIX}#{m}#{params}; case n.is_a?(Symbol) || n.is_a?(String) ? n.to_sym : nil; #{@names.map { |v| "when :#{v} then #{value.(v)}; " }.join}#{other.(missing)}"
