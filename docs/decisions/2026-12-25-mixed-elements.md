@@ -4,7 +4,7 @@
 
 ## 決めたこと
 
-- `max`・`min` は、CRuby の `ary_max_generic` と同じく、先頭から `いまの値 <=> 次の要素` を調べる。種類が違うか NaN なら、その場で ArgumentError に
+- `max`・`min` は、CRuby の `ary_max_generic` と同じく、先頭から `いまの値 <=> 次の要素` を調べる。比べられない組（`<=>` が nil になる組。NaN を含む。Integer と Float は比べられる）なら、その場で ArgumentError に
   する。文は `rb_cmperr` の書き方に合わせる
 - `[a, b].max` と直接書いた形は、CRuby が配列を作らずに `次の要素 <=> いまの値` の順で比べるので、例外の文が変わる。ファイルに `rescue` があれば
   `%lit_max` と読む。要素がどれも定数の式で、入れ子の配列・Hash・Range がなければ、CRuby も配列を作る（Prism の `static_literal?` と同じ）

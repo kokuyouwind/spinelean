@@ -364,7 +364,9 @@ def runText (mode : IntMode) (fuel : Nat) (input : String) : String × String ×
   | .error e => ("", s!"spinel-sem: cannot read program: {e}", 4)
   | .ok (j, prog) =>
     let r := runProgram mode fuel prog
-    -- 印を見ない読み方（証明の対象にする AST と同じ）で決まらなければ、印のある計算を正確な計算にして動かす
+    -- 印を見ない読み方（証明の対象にする AST と同じ）で決まらなければ、印のある計算を正確な計算にして動かす。
+    -- 印のある計算は、int64 に収まる間はもとの計算と同じ値になる（`intExactE`）。だから2回目の結果が変わるのは、印のある計算が
+    -- 桁あふれしたときだけで、ほかの理由で止まったプログラムは2回目も同じところで止まる
     let r := match mode, r.error with
       | .spinel, some (.outOfModel _) =>
         if hasExact j then match SpinelRun.decodeProgram (exactOpsOf j) with

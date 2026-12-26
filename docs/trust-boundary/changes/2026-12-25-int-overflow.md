@@ -25,12 +25,12 @@ docs/decisions/2026-12-25-int-overflow.md
 - Spinel モードの Rational: `div`・`%` は途中の分数が収まらなくても値になる。`to_f` は、分子と分母をそれぞれ Float にして割る
 - 対象外のまま: Complex の大きい部分、ブロックなしの `Rational#step`、型が決まらない値の桁あふれ
 
-テストは int_growth_loop.rb、int_overflow_rescue.rb、big_rational.rb、pow_too_large.rb、conversion_nil_state.rb、int_overflow_dropped_arg.rb、checked_add.rb と `make int-growth-check`。
+テストは int_growth_loop.rb、int_overflow_rescue.rb、big_rational.rb、pow_too_large.rb、conversion_nil_state.rb、int_overflow_dropped_arg.rb、checked_add.rb、rational_zero_power.rb と `make int-growth-check`。
 
 ## 信頼する基盤
 
-- `harness/ast_growth.rb` を足した。Spinel が必ず Bignum の型にする計算に印（`"exact": true`）をつける。`lean/SpinelDecode.lean` は、桁あふれで
-  対象外になったときだけ、印のついた計算を正確な計算にして動かし直す。印が誤ると、Spinel が RangeError にするところで値が出る。
+- `harness/ast_growth.rb` を足した。Spinel が必ず Bignum の型にする計算に印（`"exact": true`）をつける。`lean/SpinelDecode.lean` は、対象外に
+  なったら、印のついた計算を正確な計算にして動かし直す（結果が変わるのは、印のついた計算が桁あふれしたときだけ）。印が誤ると、Spinel が RangeError にするところで値が出る。
   証明の対象の AST には印を使わないので、定理には影響しない。`make int-growth-check` が Spinel と比べて確かめる
 - `lean/SpinelDecode.lean` が、桁あふれを受け止めうる `rescue`・`ensure` に検査を足す。検査は対象外にするだけで、値を変えない。
   Spinel が使わずに捨てる引数（`fetch` の既定値など）の計算にも、同じ検査を足す

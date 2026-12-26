@@ -3495,8 +3495,8 @@ def ratPowIntE (mode : IntMode) (n d k : Int) (small : Bool) : Except Error Valu
   if mode = .spinel ∧ small ∧ big ∧ 64 ≤ e then .error ratRangeErr
   else if big ∧ 2 ^ 20 < (intBitLength n + intBitLength d) * e then .error (.outOfModel "Rational#** whose result is too large")
   else
-    -- n は 1・-1 でも d 乗できる大きさにする（1 と -1 の累乗は偶奇だけで決まる）
-    let e := if big then e else e % 2
+    -- 1 と -1 の累乗は偶奇だけで、0 の累乗は指数が 0 かどうかだけで決まるので、大きな指数を小さくする
+    let e := if big then e else if n = 0 then min e 1 else e % 2
     if 0 ≤ k then ratResultE mode (n ^ e) (d ^ e) small
     else ratResultE mode (if n < 0 ∧ e % 2 = 1 then -(d ^ e) else d ^ e) ((n ^ e).natAbs) small
 

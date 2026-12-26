@@ -353,14 +353,19 @@ module SpinelAst
   # クラスの `def ==` は、書き換え（OperatorPass。組み込みのメソッドが中で呼ぶ `==` も写す）で読めないときだけ、メソッドの呼び出しとして
   # 読む（docs/decisions/2026-12-24-value-object-keys.md）
   def read_first(source, path, reread: true)
-    @growth_source = source
-    @growth_root = source.b.include?("while") ? Prism.parse(source).value : nil
-    @growth_locals = nil
+    growth_source(source)
     text, out = read_first_program(source, path, reread:)
     return [text, out] unless @growth_root && Growth.possible?(@growth_root) && !GrowthMarks.grows?(out)
 
     @top_lines << @top_lines.last if @top_lines&.any?
     [text, out + [GrowthMarks::WITNESS]]
+  end
+
+  # 書き換えの前の文面を覚える（`growth_init` が使うので、`read_program` の前に必ず呼ぶ）
+  def growth_source(source)
+    @growth_source = source
+    @growth_root = source.b.include?("while") ? Prism.parse(source).value : nil
+    @growth_locals = nil
   end
 
   # 書き換えの前の文面と同じ変数が見つかったときだけ、Spinel が Bignum の型にする計算に印をつける（docs/decisions/2026-12-25-int-overflow.md）
@@ -588,6 +593,7 @@ module SpinelAst
   def problems(source, path = "(source)")
     READ_LOCK.synchronize do
       @problems = []
+      growth_source(source)
       begin
         rewritten = SourceRewrite.apply(source)
         @rewritten = rewritten != source
@@ -785,7 +791,7 @@ module SpinelAst
     # 入れておく隠れた変数の番号
     @def_setters = stmts.select { |c| c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) }.flat_map { |c| class_body(c).grep(Prism::DefNode) }.map { |d| d.name.to_s }
                         .select { |n| SETTER_NAME.match?(n) }.uniq
-    @uses_default_setter = source.b.match?(/\bdef\s+(?:self\.)?default=|\battr_(?:writer|accessor)\b[^\n]*:default\b|\bStruct\.new\b[^\n]*:default\b/n)
+    @uses_default_setter = find_nodes(root) { default_setter?(_1) }.any?
     @asgn_tmp = 0
     # docs/decisions/2026-12-23-string-encoding.md: `x.encoding` の x の作り方（最初の `encoding` を読むときに調べる）
     @enc_root = result.encoding == Encoding::UTF_8 ? root : nil
@@ -1856,6 +1862,18 @@ module SpinelAst
     when nil then []
     when Prism::StatementsNode then class_statements(node, node.body.body)
     else raise Unsupported, "class body #{node.body.class} (#{loc(node)})"
+    end
+  end
+
+  # `default=` を定義する形（def・attr_accessor・Struct のメンバー・`:default=` を渡す define_method や alias_method）か
+  def default_setter?(node)
+    case node
+    when Prism::DefNode then node.name == :default=
+    when Prism::SymbolNode then node.unescaped == "default="
+    when Prism::CallNode
+      %i[attr attr_writer attr_accessor new].include?(node.name) &&
+        (node.arguments&.arguments || []).any? { (_1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode)) && _1.unescaped == "default" }
+    else false
     end
   end
 

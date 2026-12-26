@@ -123,7 +123,8 @@ Array.new([Etc.nprocessors, 4].min) do
       { "cruby" => run_cruby(src, timeout: 20), "spinel" => run_spinel(src, dir, timeout: 20) }.each do |mode, want|
         got = run_lean(json, mode, timeout: 20)
         kind =
-          if %w[LeanOutOfModel Timeout].include?(got.exc) then :cut
+          # 対象外で止まっても、止まる前の出力は合っていなければならない
+          if %w[LeanOutOfModel Timeout].include?(got.exc) && (want.exc.to_s.start_with?("SpinelCompileError") || want.stdout.b.start_with?(got.stdout.b)) then :cut
           elsif want.exc.to_s.start_with?("SpinelCompileError") then :refused
           elsif [want.stdout, want.status, want.exc] == [got.stdout, got.status, got.exc] then :same
           else :bad
