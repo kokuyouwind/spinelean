@@ -75,3 +75,4 @@ theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEn
 読む前の書き換え `__sr_round_float` の、15 桁以上でちょうど半分の値の丸めを直した。
 テストは `harness/numeric_method_check.rb`（`make check` の `numeric-method-check`）と、`tests/programs/` の `numeric_method_counts.rb`・
 `numeric_method_operands.rb`・`float_round_exact_digits.rb`・`trimmed_reading.rb`。
+`bin/spinelean check` の「Spinel モードだけ対象外」の見本（`tests/spinelean/spinel_out_of_model.rb`）は、`round(16)` が読めるようになったので、負の Float の分数乗に替えた。
