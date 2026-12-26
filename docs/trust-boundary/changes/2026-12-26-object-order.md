@@ -6,7 +6,7 @@ docs/decisions/2026-12-26-object-order.md
 
 | 定理 | 内容 |
 | --- | --- |
-| **`over_call`** | `over?(text, limit)`（中は `text <=> limit`）は、どの文字列と上限でも、文字の数が上限を超えるときだけ真で、状態を変えない。`Limit` の `<=>` を呼んで符号を逆にする（Specs/TextLimit.lean、どちらのモードでも） |
+| **`over_call`** | `over?(text, limit)`（中は `text <=> limit`）は、どの文字列と上限でも、文字の数が上限を超えるときだけ真で、状態を変えない。`Limit` の `<=>` を呼んで符号を逆にする（Specs/TextLimit.lean、CRuby モード。Spinel モードでは対象外） |
 | `sortAnyO_tame`・`pickAnyO`・`strCmpO_tame` など | 並べ替えの手順は、比べる手続きの結果が fuel を増やして落ち着けば、同じ値に落ち着く（DenoteProof.lean） |
 | `blkSignO_pure` | いつも同じ値を返すブロックの比べ方は、状態を変えない（SortBlockLemmas.lean） |
 | `dispatch_minmax_own`・`evalSend_nil_spinel` | `min`・`max` が値だけから決まる配列は、Spinel モードの `minmax` でも要素の `<=>` を呼ばない（ArrMinmaxFlatLemmas.lean） |

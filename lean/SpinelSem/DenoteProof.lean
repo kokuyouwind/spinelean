@@ -1856,15 +1856,12 @@ theorem sortKeysO_tame {cmp : Invoke → Value → Value → St → Outcome Int}
     Tame Conv (fun inv => sortKeysO (cmp inv) ks xs st) :=
   Tame.bindO (sortAnyO_tame (cmpKeyO_tame hc ks) _ _) fun _ _ => Tame.const _
 
-theorem pickAnyO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (back lt : Bool) :
-    ∀ (v : Value) (xs : List Value) (st : St), Tame Conv (fun inv => pickAnyO (cmp inv) back lt v xs st)
+theorem pickAnyO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (lt : Bool) :
+    ∀ (v : Value) (xs : List Value) (st : St), Tame Conv (fun inv => pickAnyO (cmp inv) lt v xs st)
   | _, [], _ => Tame.const _
   | v, y :: r, st => by
     simp only [pickAnyO]
-    refine Tame.bindO ?_ fun _ _ => pickAnyO_tame hc back lt _ r _
-    split
-    · exact hc y v st
-    · exact hc v y st
+    exact Tame.bindO (hc v y st) fun _ _ => pickAnyO_tame hc lt _ r _
 
 theorem sortBangO_tame (mode : IntMode) (a : Nat) (xs : List Value) {Φ : Invoke → Outcome (List Value)} (h : Tame Conv Φ) :
     Tame Conv (fun inv => sortBangO mode a xs (Φ inv)) :=
@@ -1991,7 +1988,8 @@ theorem arrCmpO_tame (keep : Heap → Bool) {cmp : Invoke → Value → Value �
   | [], [], _ | [], _ :: _, _ | _ :: _, [], _ => Tame.const _
 
 /-- `to_str` か、なければ逆向きの `<=>` を呼ぶ文字列の `<=>`。 -/
-theorem strCmpO_tame (mode : IntMode) (s : String) (vs : List Value) (st : St) : Tame Conv (fun inv => strCmpO mode inv s vs st) := by
+theorem strCmpO_tame (mode : IntMode) (s : String) (vs : List Value) (st : St) (boxed : Bool := false) :
+    Tame Conv (fun inv => strCmpO mode inv s vs st boxed) := by
   unfold strCmpO
   split
   · rename_i w
@@ -2007,7 +2005,8 @@ theorem strCmpO_tame (mode : IntMode) (s : String) (vs : List Value) (st : St) :
             | none => (.error (.outOfModel "String#<=> with an object whose to_str does not return a String"), st1))
           | some e => e
           | none =>
-            match inv (methodKey c "<=>") [w, .str s] st with
+            if boxed = true ∧ mode = IntMode.spinel then (.ok .nil, st) else
+            match strCmpRevO mode (inv (methodKey c "<=>") [w, .str s] st) with
             | (.ok (.int n), st1) => (.ok (.int (if n < 0 then 1 else if n = 0 then 0 else -1)), st1)
             | (.ok .nil, st1) => (.ok .nil, st1)
             | (.ok _, st1) => (.error (.outOfModel "String#<=> with an object whose <=> returns a value other than an Integer or nil"), st1)
@@ -2022,7 +2021,9 @@ theorem strCmpO_tame (mode : IntMode) (s : String) (vs : List Value) (st : St) :
         split
         · exact Tame.const _
         · exact Tame.const _
-        · refine Tame.post (fun r => match r with
+        · split
+          · exact Tame.const _
+          refine Tame.post (fun r => match strCmpRevO mode r with
             | (.ok (.int n), st1) => ((.ok (.int (if n < 0 then 1 else if n = 0 then 0 else -1)), st1) : Outcome Value)
             | (.ok .nil, st1) => (.ok .nil, st1)
             | (.ok _, st1) => (.error (.outOfModel "String#<=> with an object whose <=> returns a value other than an Integer or nil"), st1)
@@ -2031,7 +2032,8 @@ theorem strCmpO_tame (mode : IntMode) (s : String) (vs : List Value) (st : St) :
           rintro ⟨r, s⟩ h hr
           simp only at hr
           subst hr
-          simp only [missingMethod_ne_fuel, ite_false] at h
+          have hf : strCmpRevO mode ((.error .outOfFuel, s) : Outcome Value) = (.error .outOfFuel, s) := by cases mode <;> rfl
+          simp only [hf, missingMethod_ne_fuel, ite_false] at h
           exact h rfl
       · rintro inv r h - ⟨o, s⟩ rfl
         cases o with
@@ -2049,11 +2051,24 @@ theorem cmpSendO_tame (mode : IntMode) : ∀ n, TameCmp (fun inv => cmpSendO mod
       | exact arrCmpO_tame _ (cmpSendO_tame mode n) _ _ _
       | exact strRefSendO_tame _ _ _ _ _
       | exact Tame.call _ _ _
-      | exact strCmpO_tame _ _ _ _
+      | exact strCmpO_tame _ _ _ _ _
       | exact primSendO_tame _ _ _ _ _
 
 theorem cmpAnyO_tame (mode : IntMode) : TameCmp (fun inv => cmpAnyO mode inv) := fun x y st =>
   Tame.bindO (cmpSendO_tame mode _ x y st) fun _ _ => cmpSignO_tame _ _ _ _ _
+
+theorem cmpBackO_tame (mode : IntMode) : TameCmp (fun inv => cmpBackO mode inv) := fun x y st =>
+  Tame.bindO (cmpSendO_tame mode _ y x st) fun _ _ => Tame.bindO (cmpSignO_tame _ _ _ _ _) fun _ _ => Tame.const _
+
+theorem pickBackO_tame (mode : IntMode) (lt : Bool) (x : Value) (xs : List Value) (st : St) :
+    Tame Conv (fun inv => pickBackO mode inv lt x xs st) := by
+  unfold pickBackO
+  dsimp only
+  split
+  · exact pickAnyO_tame (cmpBackO_tame mode) _ _ _ _
+  · refine Tame.bindO (pickAnyO_tame (pureSignO_tame (cmpBackO_tame mode)) _ _ _ _) fun _ _ => ?_
+    refine Tame.bindO (pickAnyO_tame (pureSignO_tame (cmpAnyO_tame mode)) _ _ _ _) fun _ _ => ?_
+    exact Tame.const _
 
 /-- 計算し直すもとの結果 `Φ` は、fuel 切れをそのまま残す。 -/
 theorem aryOrderO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) {Φ : Invoke → Outcome Value} (h : Tame Conv Φ) (st : St) :
@@ -2069,7 +2084,8 @@ theorem aryOrderO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value)
         | exact sortBangO_tame _ _ _ (sortAnyO_tame hc _ _)
         | exact Tame.bindO (sortKeysO_tame hc _ _ _) fun _ _ => Tame.const _
         | exact Tame.bindO (nminRunO_tame _ hc _ _ _ _) fun _ _ => Tame.const _
-        | exact pickAnyO_tame hc _ _ _ _ _
+        | exact pickBackO_tame _ _ _ _ _
+        | exact pickAnyO_tame hc _ _ _ _
     · exact Tame.const _
   · obtain ⟨r, s⟩ := r
     intro hr
@@ -2089,8 +2105,9 @@ theorem objOrderO_tame (mode : IntMode) (a : Nat) (op : String) (ks n : Value) (
         fun v st1 => arraySendO mode a "replace" [v] st1) (Tame.bindO (Tame.call _ _ _) fun _ _ => Tame.const _) st
     | exact Tame.bindO (nminRunO_tame _ hc _ _ _ _) fun _ _ => Tame.const _
     | exact Tame.bindO (nminByO_tame _ hc _ _ _ _ _) fun _ _ => Tame.const _
-    | exact Tame.bindO (pickAnyO_tame hc _ _ _ _ _) fun _ _ =>
-        Tame.bindO (pickAnyO_tame hc _ _ _ _ _) fun _ _ => Tame.const _
+    | exact pickBackO_tame _ _ _ _ _
+    | exact Tame.bindO (pickAnyO_tame hc _ _ _ _) fun _ _ =>
+        Tame.bindO (pickAnyO_tame hc _ _ _ _) fun _ _ => Tame.const _
     | exact Tame.const _
 
 theorem aryObjSendO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) :
