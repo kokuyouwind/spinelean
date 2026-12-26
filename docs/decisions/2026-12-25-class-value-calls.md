@@ -59,3 +59,6 @@
   番号をつけた Enumerator を変数に入れるファイルは、この書き換えをしない
 - `$1` を読むファイルで、自作のクラスの `byterindex`・`slice!` などに正規表現を渡すと、文字列のメソッドと取り違えて NoMethodError になった。
   受け手が文字列のリテラルでなければどちらか決まらないので、この書き換えをしない（`tests/spinelean/own_byterindex.rb`）
+- 自作の `with_index` などと `to_ary` が同じファイルにあると、ブロックの引数が分かれずに nil になった。値を2つずつ渡す Enumerator か
+  決まらないので、この書き換えをしない（`tests/spinelean/own_with_index.rb`）
+- 自作のクラスの関数 `upcase` などに `:turkic` を渡すと、CRuby モードで内部の印 `:"%turkic"` が届いた（`tests/programs/own_upcase_turkic.rb`）

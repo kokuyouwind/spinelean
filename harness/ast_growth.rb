@@ -226,6 +226,9 @@ class Growth
     end
   end
 
+  # 自作のメソッドにもある名前か。`attr_accessor :size`・`Struct.new(:size)` などは、文面にシンボルがある
+  def own_name?(name) = @defs.key?(name) || @calls.fetch(name, []).any? { |n, _| n.is_a?(Prism::SymbolNode) }
+
   def int?(node)
     node = strip(node)
     case node
@@ -233,7 +236,7 @@ class Growth
     when Prism::LocalVariableReadNode then @int.key?(key(node))
     when Prism::LocalVariableWriteNode then int?(node.value)
     when Prism::CallNode
-      return false if node.safe_navigation? || INT_CALLS.include?(node.name) && @defs.key?(node.name)
+      return false if node.safe_navigation? || INT_CALLS.include?(node.name) && own_name?(node.name)
       return node.name == :-@ && int?(node.receiver) || INT_CALLS.include?(node.name) if node.receiver && node.arguments.nil? && node.block.nil?
       return true if node.name == :getbyte && node.receiver && operand(node)
       return false unless node.receiver && operand(node) && int?(node.receiver)

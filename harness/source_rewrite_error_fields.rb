@@ -67,7 +67,7 @@ module SourceRewrite
       first = @nodes.find { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
       raise GiveUp if first && @nodes.any? { |n| n.is_a?(Prism::ClassNode) && blank_kinds.include?(n.name) && n.location.start_offset > first.location.start_offset }
 
-      "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v} == true ? \"true\" : #{v} == false ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
+      "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v}.is_a?(TrueClass) ? \"true\" : #{v}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
     end
   end
 

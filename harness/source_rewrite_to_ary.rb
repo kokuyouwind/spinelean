@@ -237,6 +237,9 @@ module SourceRewrite
       return unless all.size > 1 || all.any?(Prism::MultiTargetNode) || q.rest.is_a?(Prism::ImplicitRestNode)
 
       c = @parent[n]
+      # 自作の with_index などもあれば、値を2つずつ渡す Enumerator か決まらない
+      raise GiveUp if c.is_a?(Prism::CallNode) && paired?(c.receiver) && method_names.include?(c.receiver.name)
+
       # 値をいつも2つ以上渡すか、要素が文面でわかる配列なら、そのまま分かれる
       split = all.size > 1 && !(c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || pairs?(c.receiver) && !VALUES.include?(c.name)))
       return if !split && all.none?(Prism::MultiTargetNode)

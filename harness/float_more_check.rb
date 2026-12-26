@@ -72,7 +72,7 @@ spinel_out = lambda do |(f, x, as)|
   case f
   when *DIGITS
     nd = as[0].truncate
-    nd.negative? || (f == "round" && nd >= 15) || (nd.zero? && x.finite? && x.abs >= 2.0**63)
+    nd.negative? || (f == "round" && nd >= 15) || (as[0].is_a?(Integer) && nd.zero? && x.finite? && !(x >= -(2.0**63) && x < 2.0**63))
   else false
   end
 rescue FloatDomainError

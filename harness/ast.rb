@@ -3527,6 +3527,7 @@ module SpinelAst
     return if args.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || args.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped != "turkic" }
     @enc_info ||= StringEncoding.new(@enc_root)
     return if @enc_info.of(node.receiver) == :u && @enc_info.string?(node.receiver)
+    return if own_class_function?(node)
     { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: args.map { conv_call("%case_opt", expr(_1)) } }
   end
 

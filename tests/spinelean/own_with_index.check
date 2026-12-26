@@ -1,0 +1,6 @@
+spinelean: tests/spinelean/own_with_index.rb は spinelean の Ruby の外です（1 か所）
+  3 行目: クラス W のメソッド名 `to_ary` は、Ruby が暗黙に呼ぶか組み込みと区別できない名前なので使えません
+       3 |   def to_ary = [7, 8]
+         → 別の名前（例: `my_to_ary`）にしてください
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
+exit=1
