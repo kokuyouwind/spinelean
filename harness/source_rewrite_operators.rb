@@ -43,9 +43,13 @@ module SourceRewrite
       defs = @nodes.grep(Prism::DefNode).select { |d| NAMES.key?(d.name) && !(d.name == :== && owner_class(d)&.name == :"Struct#{PREFIX}base") }
       return if defs.empty?
 
-      plan_operators(defs)
-    rescue GiveUp
-      @edits.clear
+      # 組み込みのメソッドが中で `==` を呼びうるファイルでも、ほかの演算子は書き換えられる。残した `==` は、読む側がメソッドとして読む
+      # （docs/decisions/2026-12-24-value-object-keys.md）
+      [defs, defs.reject { |d| d.name == :== }].uniq.each do |ds|
+        return ds.empty? ? nil : plan_operators(ds)
+      rescue GiveUp
+        @edits.clear
+      end
     end
 
     def plan_operators(defs)
@@ -179,7 +183,7 @@ module SourceRewrite
       INSIDE.each do |ops, names|
         used = names.select { |m| m == :% ? range_step? : called.include?(m) }
         used -= %i[inject reduce] unless @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[inject reduce].include?(n.name) && n.block.nil? && !@edits[n] }
-        used -= [:step] if @nodes.all? { |n| !n.is_a?(Prism::CallNode) || n.name != :step || number_step?(n) }
+        used -= [:step] if @nodes.all? { |n| !n.is_a?(Prism::CallNode) || n.name != :step || number_step?(n) || walks_numbers?(n) }
         used -= [:sum] if ops.include?(:+) && sums_readable?
         used = [] if ops.include?(:<) && signs?
         raise GiveUp if used.any? && ops.any? { @owners.key?(_1) }
@@ -197,6 +201,9 @@ module SourceRewrite
       text = chain.slice.b
       (@owners.keys - [:to_s]).all? { |op| text.include?(" == #{op.to_s.dump} ? ".b) }
     end
+
+    # 端が数でない Range を代わりのクラス（RangeValuePass）にした後の `r.step(2)`。組み込みの Range に残るのは、端が数のものだけ
+    def walks_numbers?(n) = generated?(n) || (code.include?("class Range#{PREFIX}v") && n.arguments&.arguments.to_a.all? { |a| number?(a) })
 
     # 数だけで進む `1.step(9, 2)` と `(1..9).step(2)`
     def number_step?(n)
@@ -244,7 +251,7 @@ module SourceRewrite
       end
     end
 
-    def range_step? = @nodes.any? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) } && code.include?("%")
+    def range_step? = @nodes.any? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) } && @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :% || n.respond_to?(:binary_operator) && n.binary_operator == :%) && !generated?(n) }
 
     # `def self.[]` を持つクラスの値を、名前で書いた受け手のほかに使うなら、関数 `__sr_aref` などがクラスの値も見分ける
     def check_class_values

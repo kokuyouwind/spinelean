@@ -13,16 +13,21 @@ class Range__sr_v
     raise(ArgumentError, "bad value for range") if !@a.nil? && !@b.nil? && __sr_compare(@a, @b).nil?
     self
   end
+  def __sr_dup = Range__sr_v.new(@a, @b, @x)
+  def __sr_clone
+    r = Range__sr_v.new(@a, @b, @x)
+    self.frozen? ? r.freeze : r
+  end
   def begin = @a
   def end = @b
   def exclude_end? = @x
-  def frozen? = true
   def __sr_compare(a, b)
     if a.is_a?(String) && !b.is_a?(String)
       return nil if b.nil? || b.is_a?(Numeric) || b.is_a?(Symbol) || b.is_a?(Array) || b.is_a?(Hash)
       c = b <=> a
       return c.nil? ? nil : -c
     end
+    return nil if a.is_a?(Numeric) && (b.nil? || b.is_a?(String) || b.is_a?(Symbol) || b.is_a?(Array) || b.is_a?(Hash))
     a <=> b
   end
   def __sr_less(a, b)
@@ -185,7 +190,8 @@ class Range__sr_v
     return false if !a.nil? && !cover?(a)
     return !b.nil? || !@x || r.exclude_end? if @b.nil?
     return true if b.nil?
-    c = __sr_less(@b, b)
+    c = __sr_compare(@b, b)
+    return false if c.nil?
     return c >= 0 if @x == r.exclude_end?
     return c > 0 if @x
     return true if c >= 0
@@ -271,5 +277,6 @@ class Range__sr_v
   def ==(v) = __sr_same?(v)
   def <=>(v) = __sr_same?(v) ? 0 : nil
   def eql?(v) = v.is_a?(Range__sr_v) && @x == v.exclude_end? && @a.eql?(v.begin) && @b.eql?(v.end)
-  def hash = [@a, @b, @x].hash
+  def __sr_key(e) = e
+  def hash = [__sr_key(@a), __sr_key(@b), @x].hash
 end

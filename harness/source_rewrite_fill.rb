@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_number_convert"
+
 # 読めるが、意味論がメソッドの中身を持たないために対象外で止まる呼び出しを、spinelean の Ruby で書いた定義で補う
 # （docs/decisions/2026-12-24-heap-objects.md）。ほかの書き換えと違い、そのままで読めるファイルにも使う（`SourceRewrite.fill`）。
 module SourceRewrite
@@ -7,75 +9,9 @@ module SourceRewrite
   class FillPass < Pass
     include Prelude
 
-    # 1つの数の書き方（`1_000`・`.5`・`1.5e3`）
-    NUMBER = '(?:\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?|\.\d+(?:_\d+)*)(?:[eE][-+]?\d+(?:_\d+)*)?'
-
     # 名前 => [引数, 本体, 一緒に置く定義]
     DEFS = {
-      # `can't convert nil into Rational` の、クラスの代わりに出る名前
-      fill_kind: ["x", 'x.nil? ? "nil" : x.is_a?(TrueClass) ? "true" : x.is_a?(FalseClass) ? "false" : x.class.name', []],
-      fill_class_name: ["x", "x.class.name", []],
-      # 文字列の全体が数でなければ ArgumentError。`1.` のように、後ろに数字のない小数点を含むものと、
-      # 分母が 0 で始まるもの（後ろに余分な文字があっても ZeroDivisionError になりうる）は決めない
-      fill_rational_text: ["s", <<~RUBY, []],
-        t = s.strip
-        if s.include?("\\0") then __sr_out_of_model("Rational() of a String that contains a null character")
-        elsif t.match?(/\\A[-+]?#{NUMBER}(?:\\/#{NUMBER})?\\z/) then t.to_r
-        elsif t.match?(/\\.(?!\\d)|\\/[.0]/) || !s.ascii_only? then __sr_out_of_model("Rational() of a String that the harness does not decide")
-        else raise(ArgumentError, "invalid value for convert(): \#{s.inspect}")
-        end
-      RUBY
-      fill_rational_part: ["x", <<~'RUBY', %i[fill_rational_text]],
-        if x.is_a?(Integer) then Rational(x, 1)
-        elsif x.is_a?(Rational) then x
-        elsif x.is_a?(Float) then x.to_r
-        elsif x.is_a?(String) then __sr_fill_rational_text(x)
-        else __sr_out_of_model("Rational() of a value other than a number or a String")
-        end
-      RUBY
-      # 数でも文字列でもない値か。to_r・to_i などを持つかもしれない値（Time など）は決めない
-      fill_other: ["x", <<~'RUBY', []],
-        if x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Rational) || x.is_a?(Complex) || x.is_a?(String) then false
-        elsif x.is_a?(Numeric) || x.class.name == "Time" then __sr_out_of_model("Rational() or Complex() of this class")
-        else true
-        end
-      RUBY
-      fill_rational1: ["x", <<~'RUBY', %i[fill_kind fill_other fill_rational_part fill_rational_text]],
-        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Rational") if __sr_fill_other(x)
-        __sr_fill_rational_part(x)
-      RUBY
-      # 数と文字列を左から変換した後で、ほかの値があれば TypeError
-      fill_rational2: ["x, y", <<~'RUBY', %i[fill_other fill_rational_part fill_rational_text]],
-        raise(TypeError, "can't convert nil into Rational") if x.nil? || y.nil?
-        if x.is_a?(Integer) && y.is_a?(Integer) then Rational(x, y)
-        else
-          a = __sr_fill_other(x) ? nil : __sr_fill_rational_part(x)
-          b = __sr_fill_other(y) ? nil : __sr_fill_rational_part(y)
-          raise(TypeError, "not an integer") if a.nil? || b.nil?
-          a / b
-        end
-      RUBY
-      fill_complex1: ["x", <<~'RUBY', %i[fill_kind fill_other fill_complex_text]],
-        raise(TypeError, "can't convert #{__sr_fill_kind(x)} into Complex") if __sr_fill_other(x)
-        x.is_a?(String) ? __sr_fill_complex_text(x) : Complex(x)
-      RUBY
-      fill_complex_text: ["x", <<~'RUBY', []],
-        if x.match?(/\A[-+]?\d+(?:\.\d+)?(?:[-+]\d+(?:\.\d+)?i)?\z/) then x.to_c
-        elsif x.match?(/\A[a-dg-hk-zA-DF-Z]*\z/) then raise(ArgumentError, "invalid value for convert(): #{x.inspect}")
-        else __sr_out_of_model("Complex() of a String that the harness does not decide")
-        end
-      RUBY
-      # 1つ目が数でなく2つ目が nil か文字列のときは、どちらのせいで例外になるかが Spinel と違うので決めない
-      fill_complex2: ["x, y", <<~'RUBY', %i[fill_other fill_complex_text]]
-        __sr_out_of_model("Complex() of these two values") if y.nil? && !x.nil? && (x.is_a?(String) || __sr_fill_other(x)) || y.is_a?(String) && !x.nil? && __sr_fill_other(x)
-        raise(TypeError, "can't convert nil into Complex") if x.nil? || y.nil?
-        x = __sr_fill_complex_text(x) if x.is_a?(String)
-        y = __sr_fill_complex_text(y) if y.is_a?(String)
-        raise(TypeError, "not a real") if __sr_fill_other(x) || __sr_fill_other(y)
-        x = x.real if x.is_a?(Complex) && x.imaginary.is_a?(Integer) && x.imaginary == 0
-        y = y.real if y.is_a?(Complex) && y.imaginary.is_a?(Integer) && y.imaginary == 0
-        Complex(x, y)
-      RUBY
+      fill_class_name: ["x", "x.class.name", []]
     }.freeze
 
     private
@@ -84,10 +20,11 @@ module SourceRewrite
       return if helpers_redefined? || @root.statements.body.empty? || @src.include?("BasicObject")
 
       @used = []
+      @converted = []
       @nodes.grep(Prism::CallNode).each { |n| conversion(n) }
       @nodes.each { |n| record(n) } if deconstructs?
       # 最初の文の書き換えに足すので、ほかの書き換えを決めた後に置く
-      prepend_definitions { @used.flat_map { |k| [*DEFS[k][2], k] }.uniq.map { |k| definition(k) }.join } unless @used.empty?
+      prepend_definitions { (@used.map { |k| definition(k) } + conversions).join } if @used.any? || @converted.any?
     end
 
     def deconstructs?
@@ -96,15 +33,12 @@ module SourceRewrite
 
     def definition(k)
       params, code, = DEFS[k]
-      # Numeric の子クラスを書いていないファイルに Numeric の名前を足すと、coerce を持つクラスの書き換え（CoercePass）が諦める
-      code = code.sub("x.is_a?(Numeric) || ", "") unless self.code.match?(/\bNumeric\b/)
-      code = with_time_subclasses(code)
       "def #{PREFIX}#{k}(#{params}); #{code.lines.map(&:strip).join("; ")}; end;"
     end
 
     def conversion(n)
       return unless n.receiver.nil? && %i[Rational Complex].include?(n.name) && n.block.nil? && !heredocs_in?(n)
-      return if defines_any?([n.name, :===]) || own_conversions?
+      return if defines_any?([n.name, :===, :to_r, :to_c]) || own_classifiers?
 
       return if symbols?([n.name])
 
@@ -113,10 +47,17 @@ module SourceRewrite
       # 数のリテラルは、そのままで意味論の値になる
       return if as.all? { |a| a.is_a?(Prism::IntegerNode) || (n.name == :Complex && a.is_a?(Prism::FloatNode)) }
 
-      k = :"fill_#{n.name.downcase}#{as.size}"
-      @used |= [k]
-      @edits[n] = -> { "#{PREFIX}#{k}(#{as.map { text(_1) }.join(", ")})" }
+      k = "__sr_#{n.name.downcase}#{2 if as.size == 2}"
+      @converted |= [k]
+      @edits[n] = -> { "#{own_name(k)}(#{as.map { text(_1) }.join(", ")}, true)" }
     end
+
+    # `NumberConvert` の定義。`exception:` つきの呼び出しの書き換えが置く同じ名前の定義とぶつからない名前にする
+    def conversions
+      NumberConvert.closure(@converted).map { |k| "#{own_name(NumberConvert.code(k, @src))};" }
+    end
+
+    def own_name(code) = code.gsub(/\b__sr_(?=(?:#{NumberConvert::DEFS.keys.map { _1.delete_prefix("__sr_") }.join("|")})\b)/, "__sr_fill_")
 
     # `Struct.new(:a, …)`・`Data.define(:a, …)` のクラスに `deconstruct_keys` を足す
     def record(n)
@@ -184,7 +125,7 @@ module SourceRewrite
 
   module_function
 
-  # source に、読めるファイルでも要る段（FillPass と、文面にあるものだけの DefaultProcPass・PackPass・CopyPass）を当てたもの（書き換えるものがなければ source）
+  # source に、読めるファイルでも要る段（FillPass と、文面にあるものだけの DefaultProcPass・PackPass・ProcSamePass・CopyPass）を当てたもの（書き換えるものがなければ source）
   def fill(source)
     code = source.b
     passes = []
@@ -193,7 +134,7 @@ module SourceRewrite
     passes << PackPass if code.match?(/\.\s*(?:un)?pack1?\b/n)
     passes << ErrorNamePass if code.match?(/\brescue\b/n) && code.match?(/\.\s*name\b/n)
     passes << FillLacksPass if code.match?(/\brescue\b/n)
-    passes << CopyPass if code.match?(/\b(?:dup|clone)\b/n)
+    passes.push(ProcSamePass, CopyPass) if code.match?(/\b(?:dup|clone)\b/n)
     passes << ClampPass if code.match?(/\.\s*clamp\b/n)
     passes << LiteralValuePass if code.match?(/['"_)]\s*\.\s*frozen\?|\$~/n)
     passes << CountPass

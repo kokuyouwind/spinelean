@@ -136,8 +136,10 @@ module SourceRewrite
     def natural?(n)
       return false unless %i[Integer Float String].include?(n.name) && n.superclass.nil?
 
-      (n.body&.body || []).all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.parameters&.block.nil? && !d.name.end_with?("=") && !core(n.name).method_defined?(d.name) }
+      (n.body&.body || []).all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.parameters&.block.nil? && !d.name.end_with?("=") && !core(n.name).method_defined?(d.name) && !top_level?(d.name) }
     end
+
+    def top_level?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) }
 
     # 意味論がそのまま読む形のメソッドに、`*xs` を渡す呼び出しがあるか
     def spread_natural?
@@ -857,7 +859,7 @@ module SourceRewrite
         amp = text(block) if block.is_a?(Prism::BlockArgumentNode)
         list = [args, amp].compact.join(", ")
         body = " #{text(block)}" if block.is_a?(Prism::BlockNode)
-        out = branches(n.name, v, @stage[n]) do |m|
+        out = branches(n.name, v, @stage[n], evaluated: as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) }) do |m|
           next misfit(m, as.map { |a| argument_text(a) }).b if m && counted?(as) && !m.takes?(as.size) && !m.keywords?
 
           next splat_call(m, v, args, amp, body) if m&.node && splatted?(as) && !accepts?(m, as)
@@ -870,14 +872,35 @@ module SourceRewrite
     end
 
     # `r.is_a?(K1) ? … : r.is_a?(K2) ? … : …`。近いクラスから並べる
-    def branches(name, r, stage = nil, none: false)
+    def branches(name, r, stage = nil, none: false, evaluated: true)
       out = choices(name, stage)
       return out.map { |k, m| "#{test(k, r)}#{" && #{@flags[name]}" if m} ? #{yield(m)} : " }.join + yield(nil) if @flags.key?(name)
 
       text = out.map { |k, m| OBJECTS.include?(k) ? yield(m) : "#{test(k, r)} ? #{yield(m)} : " }
       text.unshift(*own_by(name, stage).map { |c| "#{r}.is_a?(#{c}) ? #{yield(nil)} : " }) if general?(name)
-      text << (native?(name) || none ? yield(nil) : "#{PREFIX}out_of_model(\"a call of #{name} on a value that may not have it\")") unless OBJECTS.include?(out.last[0])
+      text << (native?(name) || none ? yield(nil) : (evaluated && lacking(name, r) || "#{PREFIX}out_of_model(\"a call of #{name} on a value that may not have it\")")) unless OBJECTS.include?(out.last[0])
       text.join
+    end
+
+    # 開いたクラスのどれでもない値に呼んだときの NoMethodError。同じ名前を、ほかのところで定義していなければ書ける
+    def lacking(name, r)
+      @tells = LacksPass.tells?(@src) if @tells.nil?
+      return nil unless @tells && @subs.empty?
+
+      @elsewhere ||= {}
+      @elsewhere[name] = @nodes.any? { |n| made_elsewhere?(n, name) } unless @elsewhere.key?(name)
+      return nil if @elsewhere[name]
+
+      "raise(NoMethodError, \"undefined method '#{name}' for \#{#{r}.nil? ? \"nil\" : #{r} == true ? \"true\" : #{r} == false ? \"false\" : %w[Class Module].index(#{r}.class.to_s) ? \"\#{#{r}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{r}}\" : \"an instance of \#{#{r}.class}\"}\")"
+    end
+
+    # n が、開いたクラスのほかで name のメソッドを作るか、`attr_reader :f`・`Struct.new(:f)` のように作るかもしれない名前か
+    def made_elsewhere?(n, name)
+      return n.name == name && (!n.receiver.nil? || !@opens.include?(enclosing(n, Prism::ClassNode, Prism::ModuleNode))) if n.is_a?(Prism::DefNode)
+      return false unless (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.delete_suffix("=") == name.to_s.delete_suffix("=")
+
+      c = @parent[@parent[n]]
+      !(c.is_a?(Prism::CallNode) && (%i[respond_to? send __send__ public_send].include?(c.name) || c.name.start_with?(PREFIX)))
     end
 
     # クラスの名前と、その値に呼ぶ足したメソッド（組み込みのメソッドなら nil）の並び

@@ -56,3 +56,8 @@ end
 SystemExit.prepend(Module.new do
   def initialize(*args) = super(*(args.size == 1 && ("exit".eql?(args[0]) || :exit.equal?(args[0])) && caller_locations(1, 6).any? { _1.label.end_with?("__sr_quit") } ? [1, "exit"] : args))
 end)
+
+# 自作の `step` と名前が重なるときの印（harness/source_rewrite_builtin_keywords.rb）
+class Numeric
+  def __sr_kw_step(*kw, &b) = step(**kw.each_slice(2).to_h, &b)
+end

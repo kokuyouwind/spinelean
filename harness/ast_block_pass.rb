@@ -431,18 +431,21 @@ module SpinelAst
 
   # `v.f(args, &k)`・`f(args, &k)` の f が、yield でブロックを呼ぶこのファイルのメソッドのとき。値の数 n が決まっているものだけ、
   # `v.f(args) { |x| k.call(x) }` に読む。recv がなければトップレベルのメソッド
-  def yield_pass(name, recv, args, pe, node)
+  def yield_pass(name, recv, args, pe, node, fn: nil)
     return nil if node.safe_navigation?
 
     arms = if recv
              users = user_defs(name) or return nil
-             users.map { |c, d| [c, d.parameters&.block ? nil : yield_size(d), d] }
+             users.map { |c, d| [c, d.parameters&.block ? nil : yield_size(d), d] } + mixin_arms(name, args.size, users)
+           elsif fn
+             d = function_def(fn) or return nil
+             [[nil, d.parameters&.block ? nil : yield_size(d), d]]
            else
              ds = @top_stmts.grep(Prism::DefNode).select { |d| d.receiver.nil? && d.name.to_s == name }
              [[nil, ds.size == 1 ? yield_size(ds[0]) : nil, ds[0]]]
            end
     ds = arms.map { _1[2] }.compact.select { |d| d.parameters&.block }
-    return nil if arms.none? { |_, n, _| n } && !(pe[:t] != "proc" && callable_values? && ds.any? && ds.all? { |d| one_value_block?(d) })
+    return nil if arms.none? { |_, n, _| n } && !(!proc_value?(node.block.expression) && callable_values? && ds.any? && ds.all? { |d| one_value_block?(d) })
 
     @pass_id = (@pass_id || 0) + 1
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
@@ -459,6 +462,44 @@ module SpinelAst
     vars.reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
   end
 
+  # Enumerable を取り込んだこのファイルのクラスのうち、name を自分では定義しないもの。each はいつも値を1つ渡し、name はブロックに
+  # 決まった数の値を渡す
+  MIXIN_SIZES = { "find_all" => 1, "inject" => 2, "reduce" => 2, "each_with_index" => 2, "each_with_object" => 2, "zip" => 1, "each_slice" => 1, "each_cons" => 1 }.freeze
+
+  def mixin_arms(name, argc, users)
+    n = MIXIN_SIZES[name]
+    return [] if n.nil? || !@class_methods.include?(name) || argc != { "each_with_object" => 1, "each_slice" => 1, "each_cons" => 1, "zip" => 1 }.fetch(name, 0) && !(argc == 1 && %w[inject reduce].include?(name))
+    return [] unless plain_each?
+
+    @class_nodes.keys.select { |c| !users.key?(c) && body_includes(class_body(@class_nodes[c])).include?("Enumerable") }.map { |c| [c, n, nil] }
+  end
+
+  # このファイルの each が、どれも値を1つ渡すか（`yield [a, b]` は、ブロックの引数に分けられる）
+  def plain_each?
+    return @plain_each unless @plain_each.nil?
+
+    eachs = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) && _1.name == :each }
+    @plain_each = eachs.any? && eachs.none? { _1.parameters&.block } && eachs.flat_map { |d| find_nodes(d) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
+      as = y.arguments&.arguments.to_a
+      as.size == 1 && ![Prism::ArrayNode, Prism::SplatNode, Prism::KeywordHashNode].any? { |c| as[0].is_a?(c) }
+    end
+  end
+
+  # `M.f` の、このファイルの def。上のクラスのものも見る。1つに決まらなければ nil
+  def function_def(fn)
+    m, name = fn.split(".", 2)
+    seen = []
+    while m && !seen.include?(m)
+      seen << m
+      body = (@class_nodes[m] || @module_defs[m])&.body
+      ds = body.is_a?(Prism::StatementsNode) ? body.body.select { |d| d.is_a?(Prism::DefNode) && d.name.to_s == name && d.receiver.is_a?(Prism::SelfNode) } : []
+      return ds[0] if ds.size == 1
+      return nil if ds.any?
+
+      m = @class_parents[m]
+    end
+  end
+
   # `&k` で `&blk` を受け取る定義 ds に渡す式。Symbol の k は `->(x) { x.sym }`、Hash の k は `k.to_proc` にする。
   # `:sym.to_proc` は呼び方で引数の数が変わるので、どの定義も blk をいつも値1つで呼ぶときだけ。ほかは k のまま
   def blk_value(k, ds)
@@ -467,6 +508,24 @@ module SpinelAst
     out = { t: "if", cond: { t: "is_a", recv: k, class: "Hash" }, then: { t: "send", recv: k, name: "to_proc", args: [] }, else: k }
     procs = symbol_procs(k) or return out
     { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: procs, else: out }
+  end
+
+  # `&e` の e が、いつも Proc か（代入の前に読めば nil）。proc・lambda のリテラルと、ファイル全体で同じ名前にそれしか代入しない
+  # ローカル変数。引数や多重代入の名前と重なるものは、値がわからないので false
+  def proc_value?(e)
+    e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
+    return proc_literal?(e) unless e.is_a?(Prism::LocalVariableReadNode)
+
+    pass_symbols
+    writes = @pass_writes[e.name]
+    writes&.any? && writes.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && proc_literal?(w.value) }
+  end
+
+  def proc_literal?(e)
+    return true if e.is_a?(Prism::LambdaNode)
+
+    pass_symbols
+    e.is_a?(Prism::CallNode) && e.receiver.nil? && PROC_KERNEL.include?(e.name.to_s) && e.block.is_a?(Prism::BlockNode) && !@pass_own_proc
   end
 
   # Proc でない値を `&` で渡しうるか。Symbol も Hash も文面になければ、読み替えない
@@ -541,6 +600,8 @@ module SpinelAst
     blk = ->(body, more = []) { block_twin(plain["_block"].merge(params: names, locals: names + more, body:)) }
     out = rest
     out = { t: "if", cond: { t: "is_a", recv: k, class: "Hash" }, then: blk[{ t: "send", recv: k, name: "[]", args: xs }], else: out } if n == 1
+    # ブロックを使わない def には、中身のないブロックで足りる
+    out = { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: blk[{ t: "nil" }], else: out } if n.zero?
     if [1, 2].include?(n) && (body = symbol_calls(k, n == 2))
       out = { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: blk[body[*xs], %w[__bp_x __bp_y]], else: out }
     end
@@ -642,10 +703,14 @@ module SpinelAst
       names = []
       queue = [@pass_root]
       nodes = []
-      @pass_callable = @pass_made = false
+      @pass_callable = @pass_made = @pass_own_proc = false
+      @pass_writes = Hash.new { |h, k| h[k] = [] }
       while (n = queue.shift)
         nodes << n
         @pass_callable ||= [Prism::SymbolNode, Prism::InterpolatedSymbolNode, Prism::HashNode, Prism::KeywordHashNode].any? { n.is_a?(_1) } || (n.is_a?(Prism::CallNode) && %i[to_sym intern to_h].include?(n.name))
+        # ローカル変数に値を入れるノード（代入・多重代入・引数・`for` など）。どれも名前が name にある
+        @pass_writes[n.name] << n if n.class.name.match?(/::(?:LocalVariable\w*(?:Write|Target)|\w*Parameter|BlockLocalVariable)Node\z/) && n.respond_to?(:name)
+        @pass_own_proc ||= n.is_a?(Prism::DefNode) && PROC_KERNEL.include?(n.name.to_s)
         names << n.unescaped if (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && n.unescaped.match?(/\A[a-z_]\w*[?!]?\z/)
         queue.concat(n.compact_child_nodes)
       end

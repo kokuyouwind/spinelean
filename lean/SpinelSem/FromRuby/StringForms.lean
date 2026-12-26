@@ -34,13 +34,19 @@ def «__sr_separator» : MethodDef where
 def «__sr_lines» : MethodDef where
   name := "__sr_lines"
   params := ["s", "sep", "chomp"]
-  body := (.seq (.ite (.isA (.var "s") "String") .nil (.send .nil "%oom:lines(chomp:) of this class" [])) (.seq (.ite (.orOp (.isA (.var "sep") "NilClass") (.notOp (.var "chomp"))) (.ret (.send (.var "s") "%fresh" [(.str "lines"), (.var "sep")])) .nil) (.seq (.call "__sr_separator" [(.var "sep")]) (.sendBlock (.send (.var "s") "%fresh" [(.str "lines"), (.var "sep")]) "map" [] ["line"] ["line"] (.call "__sr_chomp" [(.var "line"), (.var "sep")])))))
+  body := (.seq (.ite (.isA (.var "s") "String") .nil (.send .nil "%oom:lines(chomp:) of this class" [])) (.seq (.ite (.binop .eq (.var "sep") (.str "")) (.ret (.call "__sr_blank_lines" [(.var "s"), (.ite (.var "chomp") (.bool true) (.bool false))])) .nil) (.seq (.ite (.orOp (.isA (.var "sep") "NilClass") (.notOp (.var "chomp"))) (.ret (.send (.var "s") "%fresh" [(.str "lines"), (.var "sep")])) .nil) (.seq (.call "__sr_separator" [(.var "sep")]) (.sendBlock (.send (.var "s") "%fresh" [(.str "lines"), (.var "sep")]) "map" [] ["line"] ["line"] (.call "__sr_chomp" [(.var "line"), (.var "sep")]))))))
+
+/-- `def __sr_blank_lines(x, chomp)` -/
+def «__sr_blank_lines» : MethodDef where
+  name := "__sr_blank_lines"
+  params := ["x", "chomp"]
+  body := (.seq (.assign "out" (.arr [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.var "x") "size" [])) (.seq (.assign "a" (.send (.var "x") "index" [(.str "\n\n"), (.var "i")])) (.seq (.assign "b" (.send (.var "x") "index" [(.str "\n\x0d\n"), (.var "i")])) (.ite (.andOp (.isA (.var "a") "NilClass") (.isA (.var "b") "NilClass")) (.seq (.send (.var "out") "push" [(.send (.var "x") "[]" [(.var "i"), (.send (.var "x") "size" [])])]) (.assign "i" (.send (.var "x") "size" []))) (.seq (.assign "wide" (.orOp (.isA (.var "a") "NilClass") (.andOp (.notOp (.isA (.var "b") "NilClass")) (.binop .lt (.var "b") (.var "a"))))) (.seq (.assign "j" (.ite (.var "wide") (.var "b") (.var "a"))) (.seq (.assign "k" (.binop .add (.var "j") (.ite (.var "wide") (.int 3) (.int 2)))) (.seq (.assign "n" (.int 0)) (.seq (.whileLoop (.andOp (.andOp (.var "chomp") (.binop .lt (.var "n") (.binop .sub (.var "j") (.var "i")))) (.binop .eq (.send (.var "x") "[]" [(.binop .sub (.binop .sub (.var "j") (.int 1)) (.var "n"))]) (.str "\x0d"))) (.assign "n" (.binop .add (.var "n") (.int 1)))) (.seq (.send (.var "out") "push" [(.ite (.var "chomp") (.send (.var "x") "[]" [(.var "i"), (.binop .sub (.binop .sub (.var "j") (.var "i")) (.binop .mod (.var "n") (.int 2)))]) (.send (.var "x") "[]" [(.var "i"), (.binop .sub (.var "k") (.var "i"))]))]) (.seq (.assign "i" (.var "k")) (.whileLoop (.orOp (.binop .eq (.send (.var "x") "[]" [(.var "i")]) (.str "\n")) (.binop .eq (.send (.var "x") "[]" [(.var "i"), (.int 2)]) (.str "\x0d\n"))) (.assign "i" (.binop .add (.var "i") (.ite (.binop .eq (.send (.var "x") "[]" [(.var "i")]) (.str "\n")) (.int 1) (.int 2)))))))))))))))) (.var "out"))))
 
 /-- `def __sr_dup_of(x)` -/
 def «__sr_dup_of» : MethodDef where
   name := "__sr_dup_of"
   params := ["x"]
-  body := (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Range")) (.ret (.var "x")) .nil) (.send (.var "x") "dup" []))
+  body := (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.ret (.var "x")) .nil) (.send (.var "x") "dup" []))
 
 /-- `def __sr_split_limit(x, n)` -/
 def «__sr_split_limit» : MethodDef where
@@ -58,7 +64,7 @@ def «__sr_each_byte» : MethodDef where
 def «__sr_paragraphs» : MethodDef where
   name := "__sr_paragraphs"
   params := ["x", "chomp"]
-  body := (.seq (.ite (.notOp (.isA (.var "x") "String")) (.ret (.ite (.var "chomp") (.send (.send (.call "__sr_lines" [(.var "x"), (.str ""), (.bool true)]) "each" []) "to_a" []) (.send (.send (.var "x") "each_line" [(.str "")]) "to_a" []))) .nil) (.seq (.orOp (.isA (.send (.var "x") "index" [(.str "\x0d")]) "NilClass") (.send .nil "%oom:each_line(\"\") of this value" [])) (.seq (.assign "out" (.arr [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.var "x") "size" [])) (.seq (.assign "j" (.send (.var "x") "index" [(.str "\n\n"), (.var "i")])) (.ite (.isA (.var "j") "NilClass") (.seq (.send (.var "out") "push" [(.send (.var "x") "[]" [(.range (.var "i") .nil false)])]) (.assign "i" (.send (.var "x") "size" []))) (.seq (.send (.var "out") "push" [(.send (.var "x") "[]" [(.var "i"), (.binop .add (.binop .sub (.var "j") (.var "i")) (.ite (.var "chomp") (.int 0) (.int 2)))])]) (.seq (.assign "i" (.binop .add (.var "j") (.int 2))) (.whileLoop (.binop .eq (.send (.var "x") "[]" [(.var "i")]) (.str "\n")) (.assign "i" (.binop .add (.var "i") (.int 1))))))))) (.var "out"))))))
+  body := (.seq (.ite (.notOp (.isA (.var "x") "String")) (.ret (.ite (.var "chomp") (.send (.send (.call "__sr_lines" [(.var "x"), (.str ""), (.bool true)]) "each" []) "to_a" []) (.send (.send (.var "x") "each_line" [(.str "")]) "to_a" []))) .nil) (.seq (.assign "out" (.arr [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.var "x") "size" [])) (.seq (.assign "a" (.send (.var "x") "index" [(.str "\n\n"), (.var "i")])) (.seq (.assign "b" (.send (.var "x") "index" [(.str "\n\x0d\n"), (.var "i")])) (.ite (.andOp (.isA (.var "a") "NilClass") (.isA (.var "b") "NilClass")) (.seq (.send (.var "out") "push" [(.send (.var "x") "[]" [(.var "i"), (.send (.var "x") "size" [])])]) (.assign "i" (.send (.var "x") "size" []))) (.seq (.assign "wide" (.orOp (.isA (.var "a") "NilClass") (.andOp (.notOp (.isA (.var "b") "NilClass")) (.binop .lt (.var "b") (.var "a"))))) (.seq (.assign "j" (.ite (.var "wide") (.var "b") (.var "a"))) (.seq (.assign "k" (.binop .add (.var "j") (.ite (.var "wide") (.int 3) (.int 2)))) (.seq (.assign "n" (.int 0)) (.seq (.whileLoop (.andOp (.andOp (.var "chomp") (.binop .lt (.var "n") (.binop .sub (.var "j") (.var "i")))) (.binop .eq (.send (.var "x") "[]" [(.binop .sub (.binop .sub (.var "j") (.int 1)) (.var "n"))]) (.str "\x0d"))) (.assign "n" (.binop .add (.var "n") (.int 1)))) (.seq (.send (.var "out") "push" [(.ite (.var "chomp") (.send (.var "x") "[]" [(.var "i"), (.binop .sub (.binop .sub (.var "j") (.var "i")) (.binop .mod (.var "n") (.int 2)))]) (.send (.var "x") "[]" [(.var "i"), (.binop .sub (.var "k") (.var "i"))]))]) (.seq (.assign "i" (.var "k")) (.whileLoop (.orOp (.binop .eq (.send (.var "x") "[]" [(.var "i")]) (.str "\n")) (.binop .eq (.send (.var "x") "[]" [(.var "i"), (.int 2)]) (.str "\x0d\n"))) (.assign "i" (.binop .add (.var "i") (.ite (.binop .eq (.send (.var "x") "[]" [(.var "i")]) (.str "\n")) (.int 1) (.int 2)))))))))))))))) (.var "out")))))
 
 /-- `def __sr_each_codepoint(x)` -/
 def «__sr_each_codepoint» : MethodDef where
@@ -115,6 +121,7 @@ def program : Program := [
   .defn «__sr_chomp»,
   .defn «__sr_separator»,
   .defn «__sr_lines»,
+  .defn «__sr_blank_lines»,
   .defn «__sr_dup_of»,
   .defn «__sr_split_limit»,
   .defn «__sr_each_byte»,
@@ -201,6 +208,11 @@ def «__sr_lines» (call : Callee) : RubyM Value := do
     ) else (do
       dispatch call .nil "%oom:lines(chomp:) of this class" []
     )
+  let _ ← if (← binop .eq (← var "sep") (← strLit "")).truthy then (do
+      returnM (← call "__sr_blank_lines" [← var "s", ← (if (← var "chomp").truthy then (do pure (.bool true)) else (do pure (.bool false)))])
+    ) else (do
+      pure .nil
+    )
   let _ ← if (← orM (do isAM "NilClass" (← var "sep")) (do notM (← var "chomp"))).truthy then (do
       returnM (← dispatch call (← var "s") "%fresh" [← strLit "lines", ← var "sep"])
     ) else (do
@@ -215,9 +227,39 @@ def «__sr_lines» (call : Callee) : RubyM Value := do
 theorem «__sr_lines_eq» (call : Callee) : denote call StringForms.«__sr_lines».body = «__sr_lines» call := by
   simp only [StringForms.«__sr_lines», «__sr_lines», denote_unfold] <;> rfl
 
+/-- `def __sr_blank_lines(x, chomp)` を翻訳した Lean のコード（引数はローカル変数 `x`, `chomp`）。 -/
+def «__sr_blank_lines» (call : Callee) : RubyM Value := do
+  let _ ← assign "out" (← arrLit [])
+  let _ ← assign "i" (← lit 0)
+  let _ ← whileM (do binop .lt (← var "i") (← dispatch call (← var "x") "size" [])) (do
+    let _ ← assign "a" (← dispatch call (← var "x") "index" [← strLit "\n\n", ← var "i"])
+    let _ ← assign "b" (← dispatch call (← var "x") "index" [← strLit "\n\x0d\n", ← var "i"])
+    if (← andM (do isAM "NilClass" (← var "a")) (do isAM "NilClass" (← var "b"))).truthy then
+      let _ ← dispatch call (← var "out") "push" [← dispatch call (← var "x") "[]" [← var "i", ← dispatch call (← var "x") "size" []]]
+      assign "i" (← dispatch call (← var "x") "size" [])
+    else
+      let _ ← assign "wide" (← orM (do isAM "NilClass" (← var "a")) (do andM (do notM (← isAM "NilClass" (← var "b"))) (do binop .lt (← var "b") (← var "a"))))
+      let _ ← assign "j" (← (if (← var "wide").truthy then (do var "b") else (do var "a")))
+      let _ ← assign "k" (← binop .add (← var "j") (← (if (← var "wide").truthy then (do lit 3) else (do lit 2))))
+      let _ ← assign "n" (← lit 0)
+      let _ ← whileM (do andM (do andM (do var "chomp") (do binop .lt (← var "n") (← binop .sub (← var "j") (← var "i")))) (do binop .eq (← dispatch call (← var "x") "[]" [← binop .sub (← binop .sub (← var "j") (← lit 1)) (← var "n")]) (← strLit "\x0d"))) (do
+        assign "n" (← binop .add (← var "n") (← lit 1))
+      )
+      let _ ← dispatch call (← var "out") "push" [← (if (← var "chomp").truthy then (do dispatch call (← var "x") "[]" [← var "i", ← binop .sub (← binop .sub (← var "j") (← var "i")) (← binop .mod (← var "n") (← lit 2))]) else (do dispatch call (← var "x") "[]" [← var "i", ← binop .sub (← var "k") (← var "i")]))]
+      let _ ← assign "i" (← var "k")
+      whileM (do orM (do binop .eq (← dispatch call (← var "x") "[]" [← var "i"]) (← strLit "\n")) (do binop .eq (← dispatch call (← var "x") "[]" [← var "i", ← lit 2]) (← strLit "\x0d\n"))) (do
+        assign "i" (← binop .add (← var "i") (← (if (← binop .eq (← dispatch call (← var "x") "[]" [← var "i"]) (← strLit "\n")).truthy then (do lit 1) else (do lit 2))))
+      )
+  )
+  var "out"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_blank_lines_eq» (call : Callee) : denote call StringForms.«__sr_blank_lines».body = «__sr_blank_lines» call := by
+  simp only [StringForms.«__sr_blank_lines», «__sr_blank_lines», denote_unfold] <;> rfl
+
 /-- `def __sr_dup_of(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
 def «__sr_dup_of» (call : Callee) : RubyM Value := do
-  let _ ← if (← orM (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))) (do isAM "Range" (← var "x"))).truthy then (do
+  let _ ← if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))).truthy then (do
       returnM (← var "x")
     ) else (do
       pure .nil
@@ -265,19 +307,26 @@ def «__sr_paragraphs» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← orM (do isAM "NilClass" (← dispatch call (← var "x") "index" [← strLit "\x0d"])) (do dispatch call .nil "%oom:each_line(\"\") of this value" [])
   let _ ← assign "out" (← arrLit [])
   let _ ← assign "i" (← lit 0)
   let _ ← whileM (do binop .lt (← var "i") (← dispatch call (← var "x") "size" [])) (do
-    let _ ← assign "j" (← dispatch call (← var "x") "index" [← strLit "\n\n", ← var "i"])
-    if (← isAM "NilClass" (← var "j")).truthy then
-      let _ ← dispatch call (← var "out") "push" [← dispatch call (← var "x") "[]" [← rangeM false (← var "i") .nil]]
+    let _ ← assign "a" (← dispatch call (← var "x") "index" [← strLit "\n\n", ← var "i"])
+    let _ ← assign "b" (← dispatch call (← var "x") "index" [← strLit "\n\x0d\n", ← var "i"])
+    if (← andM (do isAM "NilClass" (← var "a")) (do isAM "NilClass" (← var "b"))).truthy then
+      let _ ← dispatch call (← var "out") "push" [← dispatch call (← var "x") "[]" [← var "i", ← dispatch call (← var "x") "size" []]]
       assign "i" (← dispatch call (← var "x") "size" [])
     else
-      let _ ← dispatch call (← var "out") "push" [← dispatch call (← var "x") "[]" [← var "i", ← binop .add (← binop .sub (← var "j") (← var "i")) (← (if (← var "chomp").truthy then (do lit 0) else (do lit 2)))]]
-      let _ ← assign "i" (← binop .add (← var "j") (← lit 2))
-      whileM (do binop .eq (← dispatch call (← var "x") "[]" [← var "i"]) (← strLit "\n")) (do
-        assign "i" (← binop .add (← var "i") (← lit 1))
+      let _ ← assign "wide" (← orM (do isAM "NilClass" (← var "a")) (do andM (do notM (← isAM "NilClass" (← var "b"))) (do binop .lt (← var "b") (← var "a"))))
+      let _ ← assign "j" (← (if (← var "wide").truthy then (do var "b") else (do var "a")))
+      let _ ← assign "k" (← binop .add (← var "j") (← (if (← var "wide").truthy then (do lit 3) else (do lit 2))))
+      let _ ← assign "n" (← lit 0)
+      let _ ← whileM (do andM (do andM (do var "chomp") (do binop .lt (← var "n") (← binop .sub (← var "j") (← var "i")))) (do binop .eq (← dispatch call (← var "x") "[]" [← binop .sub (← binop .sub (← var "j") (← lit 1)) (← var "n")]) (← strLit "\x0d"))) (do
+        assign "n" (← binop .add (← var "n") (← lit 1))
+      )
+      let _ ← dispatch call (← var "out") "push" [← (if (← var "chomp").truthy then (do dispatch call (← var "x") "[]" [← var "i", ← binop .sub (← binop .sub (← var "j") (← var "i")) (← binop .mod (← var "n") (← lit 2))]) else (do dispatch call (← var "x") "[]" [← var "i", ← binop .sub (← var "k") (← var "i")]))]
+      let _ ← assign "i" (← var "k")
+      whileM (do orM (do binop .eq (← dispatch call (← var "x") "[]" [← var "i"]) (← strLit "\n")) (do binop .eq (← dispatch call (← var "x") "[]" [← var "i", ← lit 2]) (← strLit "\x0d\n"))) (do
+        assign "i" (← binop .add (← var "i") (← (if (← binop .eq (← dispatch call (← var "x") "[]" [← var "i"]) (← strLit "\n")).truthy then (do lit 1) else (do lit 2))))
       )
   )
   var "out"

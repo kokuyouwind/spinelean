@@ -47,9 +47,19 @@ module SourceRewrite
   # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
     key, out = @last
-    key, out = @last = [[source.dup, source.encoding, passes], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes]
+    key, out = @last = [[source.dup, source.encoding, passes, @text_kept], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes, @text_kept]
     out == source ? source : out.dup
   end
+
+  # 文字列の中身も、呼び出しかもしれないものとして調べる（Pass#code が空白にしない）読み方で、ブロックを動かす
+  def keeping_text
+    @text_kept = true
+    yield
+  ensure
+    @text_kept = false
+  end
+
+  def text_kept? = @text_kept ? true : false
 
   def apply_passes(source, passes, undefined = nil)
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
@@ -141,10 +151,10 @@ module SourceRewrite
     end
   end
 
-  # source から始める書き換えの状態。最後の1つだけを覚えておく
+  # source から始める書き換えの状態。最後の1つだけを覚えておく。Pass#code は文字列の中身を残すかで変わるので、残す読み方の状態は分ける
   def states(source)
     key, found = @states
-    key, found = @states = [source, States.new(source)] unless key == source
+    key, found = @states = [[source, text_kept?], States.new(source)] unless key == [source, text_kept?]
     found
   end
 
@@ -430,9 +440,49 @@ module SourceRewrite
     # 例外の message の決まり文句（前の段が足した文字列にもある）。中の method は、メソッドの一覧を見る呼び出しではない
     ADDED_TEXT = /(?:undefined|private|protected|local variable or) method '/n
 
-    # コメントと、上の決まり文句と、DispatchPass が書いた private のメソッドの名前の並びを、空白にした文面
+    # 引数の文字列が、メソッドの名前かプログラムになる呼び出し
+    NAME_TAKERS = /eval\z|exec\z|send(?:__)?\z|method\z|_method\z|method_defined\?\z|\Arespond_to\?\z|\A(?:to_enum|enum_for|inject|reduce|to_sym|intern|to_proc|binding|autoload|require|require_relative|load)\z|\A(?:const|instance_variable|class_variable)_/
+    # 1つの名前か演算子だけの文字列
+    ONE_NAME = /\A[^\s,;()]*\z/n
+
+    # 空白や区切りのある文字列リテラルの中身を、空白にした文面。中の `methods` などは、呼び出しではない
+    def without_prose(text)
+      return text if SourceRewrite.text_kept? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name.match?(NAME_TAKERS) && takes_text?(n) }
+
+      @nodes.each do |n|
+        next unless n.is_a?(Prism::StringNode) && (!(at = n.content_loc.slice.b).match?(ONE_NAME) || label?(n))
+
+        text[n.content_loc.start_offset, at.bytesize] = at.gsub(/[^\n]/n, " ")
+      end
+      text
+    end
+
+    # 文面からは決まらない名前を渡しているか。前の段が置いた関数の中のものは、その段が渡すものを調べている
+    def takes_text?(n)
+      a = n.arguments&.arguments&.first
+      return false if a.nil? ? !(%i[to_sym intern to_proc binding].include?(n.name) || n.block.is_a?(Prism::BlockArgumentNode)) : a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) && !n.name.end_with?("eval")
+
+      !generated?(n)
+    end
+
+    # 前の段が置いた関数か、代わりのクラスの中か
+    def generated?(n)
+      enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX) || enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name&.match?(/__sr/) || false
+    end
+
+    # このファイルのトップレベルのメソッドに渡す文字列（`t("methods") { … }` など）か
+    def label?(n)
+      call = @parent[n].is_a?(Prism::ArgumentsNode) ? @parent[@parent[n]] : nil
+      return false unless call.is_a?(Prism::CallNode) && call.receiver.nil?
+
+      @labelers ||= @nodes.first.is_a?(Prism::ProgramNode) ? @nodes.first.statements.body.grep(Prism::DefNode).to_set(&:name) : Set.new
+      @labelers.include?(call.name)
+    end
+
+    # コメントと、上の決まり文句と、DispatchPass が書いた private のメソッドの名前の並びと、文章の文字列の中身を、空白にした文面
     def code
       @code ||= @tree.code ||= (@tree.comments || Prism.parse(@src.dup.force_encoding(@enc)).comments).each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
+                     .then { |t| without_prose(t) }
                      .gsub(ADDED_TEXT) { |t| " " * t.size }
                      .gsub(/(?<=def #{PREFIX}public\(n\); )%w\[[^\]]*\]/n) { |t| " " * t.size }
                      .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }.freeze
@@ -452,9 +502,6 @@ module SourceRewrite
       end.uniq
     end
 
-    # Rational()・Complex() が中で呼ぶメソッド
-    CONVERSIONS = %i[to_r to_c to_i to_int].freeze
-
     # 値の分類と、例外の文に出るクラスの名前に使うメソッド。定義し直してあると、書き換えた後だけそれを呼ぶ
     CLASSIFIERS = %i[class is_a? nil?].freeze
     CLASS_TEXTS = %i[name to_s].freeze
@@ -462,30 +509,13 @@ module SourceRewrite
 
     def defines_any?(names) = method_names.intersect?(names)
 
-    # Rational()・Complex() の引数を、数でも文字列でもないと決めてよいかが、このファイルの定義で変わるか。名前が決まらない定義があれば true
-    def own_conversions?
-      return @own_conversions unless @own_conversions.nil?
+    # 値の分類や、例外の文に出るクラスの名前を、このファイルの定義が変えるか。名前が決まらない定義があれば true
+    def own_classifiers?
+      return @own_classifiers unless @own_classifiers.nil?
 
-      names = [*CONVERSIONS, *CLASSIFIERS, :method_missing, :respond_to_missing?]
-      @own_conversions = defines_any?(names) || defines_on_object?([*names, *CLASS_TEXTS]) ||
+      names = [*CLASSIFIERS, :method_missing, :respond_to_missing?]
+      @own_classifiers = defines_any?(names) || defines_on_object?([*names, *CLASS_TEXTS]) ||
                          @nodes.any? { |n| class_value_body?(n) && descendants(n).any? { _1.is_a?(Prism::DefNode) && CLASS_TEXTS.include?(_1.name) } }
-    end
-
-    # `x.class.name == "Time"` を、Time を継承したクラスを書きうるファイルでは `x.is_a?(Time)` にする。ふつうのファイルに Time の名前を足すと、
-    # Time の書き換え（TimeClassPass）が要らないところまで働く。その書き換えの後では、Time は Time__sr_v になっている
-    def with_time_subclasses(text)
-      time = code.match?(/\bTime__sr_v\b/n) ? "Time__sr_v" : ("Time" if time_as_value?)
-      time ? text.gsub('x.class.name == "Time"', "x.is_a?(#{time})") : text
-    end
-
-    # Time を、`Time.at(3)` のような呼び出しの受け手のほかで使うか（`class S < Time` など）
-    def time_as_value?
-      called = @nodes.grep(Prism::CallNode).to_h { |n| [n.receiver, true] }.compare_by_identity
-      @nodes.any? do |n|
-        next n.unescaped == "Time" if n.is_a?(Prism::SymbolNode)
-
-        (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :Time && !called[n]
-      end
     end
 
     # 中の def が、クラスの値のメソッドになりうるか（`class << C`・`class Class`・`class Module` と、`C.extend(M)` の M）
@@ -1784,6 +1814,7 @@ require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
 require_relative "source_rewrite_namespaces"
+require_relative "source_rewrite_number_convert"
 require_relative "source_rewrite_object_ids"
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_own_names"
@@ -1793,6 +1824,7 @@ require_relative "source_rewrite_packed_procs"
 require_relative "source_rewrite_params"
 require_relative "source_rewrite_plain_forms"
 require_relative "source_rewrite_proc_jumps"
+require_relative "source_rewrite_proc_same"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_raised_values"
 require_relative "source_rewrite_random"
@@ -1807,6 +1839,7 @@ require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_same_forms"
+require_relative "source_rewrite_self_redefine"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_shown_forms"
 require_relative "source_rewrite_slices"
@@ -1883,6 +1916,7 @@ module SourceRewrite
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
     RangeNewPass,        # `Range.new(a, b)` を `a..b` に（source_rewrite_range_new.rb）
     RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
+    SelfRedefinePass,    # 自分を `define_singleton_method` で定義し直すクラスの関数（source_rewrite_self_redefine.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
     EvalBlockPass,       # （2回目。DefineMethodPass が並べたもの）
     ProcJumpPass,        # LocalJumpError を受け取る rescue のあるファイルの、proc の `return`・`break`（source_rewrite_proc_jumps.rb）
@@ -1910,6 +1944,7 @@ module SourceRewrite
     BareCallPass,        # 下のクラスだけにあるか、どこにもないメソッドの、受け手のない呼び出し（source_rewrite_lacks_bare.rb）
     LacksPass,           # 受け手が持たないメソッドの呼び出し（source_rewrite_lacks.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
+    ProcSamePass,        # 別々に作った Proc どうしの `equal?`（source_rewrite_proc_same.rb）
     CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）

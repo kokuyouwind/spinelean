@@ -87,11 +87,14 @@ check-diff: known-differences-check
 check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
+check-diff: misfit-call-check
+check-diff: number-convert-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: rational-operands-check
 check-diff: regexp-check
 check-diff: runtime-send-check
+check-diff: self-redefine-check
 check-diff: set-hash-check
 check-diff: sort-enum-check
 check-diff: str-block-check
@@ -221,6 +224,11 @@ lean-snapshot-pack:
 .PHONY: proofs
 proofs: $(LEAN_DEP)
 	scripts/check-proofs.sh
+
+# `Rational()`・`Complex()` の代わりに置く定義の、CRuby でのランダムな差分テスト（docs/decisions/2026-12-25-numeric-conversions.md）
+.PHONY: number-convert-check
+number-convert-check:
+	$(CRUBY) harness/number_convert_check.rb --seed 1
 
 # 手で写している表の照合: harness/core_methods.rb（CRuby の組み込みのクラスのメソッド名）と固定した CRuby、
 # harness/ast.rb の「意味論と同じ並び」の表と意味論（docs/decisions/2026-12-04-receiverless-calls.md）
@@ -453,6 +461,16 @@ string-identity-check: $(LEAN_DEP)
 .PHONY: block-passing-check
 block-passing-check: $(LEAN_DEP)
 	$(CRUBY) harness/block_passing_check.rb --seed 1 --count 200
+
+# 組み込みのメソッドが受け取らない呼び出しのランダムな差分テスト（docs/decisions/2026-12-25-misfit-calls.md）
+.PHONY: misfit-call-check
+misfit-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/misfit_call_check.rb --seed 1 --count 200
+
+# 自分を定義し直すクラスの関数、Proc の写し、自作の merge がある所の Hash#merge のランダムな差分テスト（docs/decisions/2026-12-25-self-redefine.md）
+.PHONY: self-redefine-check
+self-redefine-check: $(LEAN_DEP)
+	$(CRUBY) harness/self_redefine_check.rb --seed 1 --count 120
 
 # 中身のわからない値を `&` で渡す形のランダムな差分テスト（docs/decisions/2026-12-24-block-values.md）
 .PHONY: block-value-check
@@ -1010,6 +1028,7 @@ reports-check:
 .PHONY: fuzz-smoke
 fuzz-smoke: $(LEAN_DEP)
 	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 1 --count 60
+	$(CRUBY) harness/fuzz.rb --smoke --no-shrink --seed 7 --count 60 --only 13
 
 # bin/spinelean（spinelean のコマンド）が動くことと、harness/targets.txt の全対象の Specs/<Module>.lean の生成部分
 # （全体の出力の定理）がいまの Ruby ファイルから作り直したものと一致することの確認（bin/spinelean specs）。

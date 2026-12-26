@@ -18,7 +18,7 @@ module SourceRewrite
     COUNTING = %i[any? all? none? one?].freeze
     GREPS = %i[grep grep_v].freeze
     INSIDE = %i[slice_before slice_after].freeze
-    REFLECTION = /===["']|:===|\balias\s+===|\b(?:instance_methods|public_methods|singleton_methods|methods|instance_method|method_missing|method_added|singleton_method_added|refine|BasicObject|TracePoint|__method__|private|protected|Module|prepend)\b/n
+    REFLECTION = /["']===["']|:===|\balias\s+===|\b(?:instance_methods|public_methods|singleton_methods|methods|instance_method|method_missing|method_added|singleton_method_added|refine|BasicObject|TracePoint|__method__|private|protected|Module|prepend)\b/n
 
     private
 

@@ -58,7 +58,7 @@ class RangeProgram
 
   # 終わりのない Range で止まらない呼び出し
   def statement
-    case @rng.rand(22)
+    case @rng.rand(27)
     when 0, 1 then "r = #{range}\np r.#{pick(%w[begin end exclude_end? first last min max minmax inspect])}"
     when 2 then "r = #{range}\np r.include?(#{value}), r.member?(#{value})"
     when 3 then "r = #{range}\np r.cover?(#{value}), r.cover?(#{range})"
@@ -79,6 +79,11 @@ class RangeProgram
     when 18 then "r = #{range}\nfor x in r do p x end if r.end"
     when 19 then "r = #{range}\np r.size"
     when 20 then "r = #{range}\nr.each_with_index { |v, i| p [i, v] } if r.end\np r.min_by { |v| v.inspect } if r.end"
+    when 21 then "r = #{range}\np r.frozen?, r.dup.frozen?, r.clone.frozen?, r.dup == r, r.clone.equal?(r), r.dup.clone.frozen?"
+    when 22 then "r = #{range}\nputs [r, [1, r]].inspect, [nil, [2]].inspect, r.inspect"
+    when 23 then "a = #{pick(["[1, \"b\", nil, \"d\"]", "[nil, 0, 2.5, :c]", "[:a, :c, nil]"])}\nr = a[#{@rng.rand(4)}]..a[#{@rng.rand(4)}]\np r, r.begin, r.include?(a[1]), r.cover?(a[2])\np r.to_a if r.end"
+    when 24 then "r = #{range}\np r.each.to_a, r.each.with_index.map { |v, i| [i, v] }, r.reverse_each.first(2) if r.begin && r.end"
+    when 25 then "def at(n) = n < 0 ? nil : n\nx = #{pick(["\"abcdef\"", "[1, 2, 3, 4]"])}\np x[at(#{pick(%w[-1 0 1])})#{pick(%w[.. ...])}at(#{pick(%w[-1 1 2])})], x.slice(at(-1)..)"
     else "r = #{range}\np r.max { |a, b| b <=> a }, r.minmax"
     end
   end

@@ -158,16 +158,24 @@ module SourceRewrite
 
     def plan
       calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :clamp && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && clamp?(n.arguments&.arguments || []) }
-      return if calls.empty? || !code.match?(SEEN) || helpers_redefined? || defined_names.intersect?(%i[clamp <=>])
+      return if calls.empty? || !code.match?(SEEN) || helpers_redefined? || defined_names.include?(:clamp) || text_order_redefined?
 
       calls.each { |n| @edits[n] = -> { "#{PREFIX}clamp(#{[n.receiver, *n.arguments.arguments].map { text(_1) }.join(", ")})" } }
       sizes = calls.map { _1.arguments.arguments.size }
       prepend_definitions do
         "def #{PREFIX}clamp(x, a#{", b = :#{PREFIX}none" if sizes.include?(1)}#{", b" unless sizes.include?(1)}); " \
-          "#{"return #{PREFIX}clamp_in(x, a) if b == :#{PREFIX}none; " if sizes.include?(1)}return x.clamp(a, b) unless x.is_a?(String) && (a.nil? || a.is_a?(String)) && (b.nil? || b.is_a?(String)); #{PREFIX}clamp_text(x, a, b); end; " \
+          "#{"return #{PREFIX}clamp_in(x, a) if :#{PREFIX}none == b; " if sizes.include?(1)}return x.clamp(a, b) unless x.is_a?(String) && (a.nil? || a.is_a?(String)) && (b.nil? || b.is_a?(String)); #{PREFIX}clamp_text(x, a, b); end; " \
           "def #{PREFIX}clamp_text(x, a, b); raise(ArgumentError, \"min argument must be less than or equal to max argument\") if !a.nil? && !b.nil? && a > b; return a if !a.nil? && x < a; return b if !b.nil? && x > b; x; end; " \
           "#{"def #{PREFIX}clamp_in(x, r); return x.clamp(r) unless x.is_a?(String) && r.is_a?(Range) && (r.begin.nil? || r.begin.is_a?(String)) && (r.end.nil? || r.end.is_a?(String)); raise(ArgumentError, \"cannot clamp with an exclusive range\") if r.exclude_end? && !r.end.nil?; #{PREFIX}clamp_text(x, r.begin, r.end); end; " if sizes.include?(1)}"
       end
+    end
+
+    # String どうしの `<=>` を、このファイルが変えうるか。ほかのクラスの `<=>` は、足す関数の `x.clamp(a, b)` がそのまま呼ぶ
+    def text_order_redefined?
+      return false unless defined_names.include?(:<=>)
+
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == :<=> }
+      defs.empty? || defs.any? { |d| !(c = @parent[@parent[d]]).is_a?(Prism::ClassNode) || CORE_NAMES.include?(c.name) }
     end
 
     # 数のリテラルを端に書いたものは、String の clamp ではない

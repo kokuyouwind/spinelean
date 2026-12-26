@@ -61,7 +61,7 @@ RUBY
 OPERANDS = %w[I S H A N W M].freeze
 RECEIVERS = { Array: "[3, 1, 2]", String: '+"abcb"', Integer: "5", Float: "2.5", Hash: "{ k: 0, z: 1 }", Range: "(1..4)", Symbol: ":abcb", Proc: "->(a, b) { [a, b] }",
               NilClass: "nil", TrueClass: "true", FalseClass: "false", Rational: "3r", Complex: "2i", Set: "Set[1, 2]", Regexp: "/b/" }.freeze
-BASE = { "i" => "1", "s" => '"b"', "S" => '"b"', "e" => '"b"', "p" => '"b"', "n" => '"b"', "o" => '"b"', "h" => "{ k: 2 }", "r" => '"y"', "m" => "2", "w" => '"yy"', "-" => "8", "c" => '"b"', "b" => '"c"' }.freeze
+BASE = { "i" => "1", "d" => "1", "s" => '"b"', "S" => '"b"', "e" => '"b"', "p" => '"b"', "n" => '"b"', "o" => '"b"', "h" => "{ k: 2 }", "r" => '"y"', "m" => "2", "w" => '"yy"', "-" => "8", "c" => '"b"', "b" => '"c"' }.freeze
 # 中身を変えるメソッド。凍結した文字列にも呼ぶ
 STRING_CHANGES = [:<<, :concat, :prepend, :insert, :delete_prefix!, :delete_suffix!, :chomp!, :[]=].freeze
 # 組み込みの値。式の書き方から種類がわからないように、配列から取り出す

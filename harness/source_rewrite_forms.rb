@@ -286,13 +286,13 @@ module SourceRewrite
     # このファイルのクラスも持つ名前の `x.merge(o) { … }`。受け手が Hash のときだけ書き下す
     def merge_own(n, as, kh)
       return if as.any?(Prism::SplatNode) || kh && (as.size > 1 || !named_only?(kh)) || n.block.location.length > 400 || core_defs.include?(n.name) || (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs)
-      return if heredocs_in?(n) || descendants(n.block).any? { |x| x.is_a?(Prism::CallNode) && MERGES.include?(x.name) && x.block }
+      return if heredocs_in?(n) || descendants(n.block).any? { |x| x.is_a?(Prism::CallNode) && MERGES.include?(x.name) && x.block } || !flat_block?(n.block)
 
       r, xs = temp, temp
       @used |= [n.name]
       @edits[n] = lambda do
         list = kh ? hash_text(kh.elements) : as.map { text(_1) }.join(", ")
-        "(#{r} = (#{text(n.receiver)}); #{xs} = [#{list}]; #{r}.is_a?(Hash) ? #{PREFIX}#{n.name}(#{r}, #{xs}) #{text(n.block)} : #{r}.#{n.name}(#{kept_args(as, kh, xs)}) #{text(n.block)})"
+        "(#{r} = (#{text(n.receiver)}); #{xs} = [#{list}]; #{r}.is_a?(Hash) ? #{PREFIX}#{n.name}(#{r}, #{xs}) #{text(n.block)} : #{r}.#{n.name}(#{kept_args(as, kh, xs)}) #{flat(text(n.block))})"
       end
     end
 
@@ -304,6 +304,16 @@ module SourceRewrite
       return kh.elements.map { |e| "#{e.key.unescaped}: #{xs}[0][:#{e.key.unescaped}]" }.join(", ") if kh
 
       as.each_index.map { "#{xs}[#{_1}]" }.join(", ")
+    end
+
+    # 2つ目の枝に書くブロック。行の数が変わらないように、1行にする
+    def flat(block) = block.include?("\n") ? one_line("f #{block}").byteslice(2..) : block
+
+    def flat_block?(b)
+      flat(b.slice)
+      true
+    rescue GiveUp
+      false
     end
 
     # 受け手・引数・ブロックを変数に置いて、Hash のときだけ書き下す。このファイルのクラスが同じ名前のメソッドを持っていれば、

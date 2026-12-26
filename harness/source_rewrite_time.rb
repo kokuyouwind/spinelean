@@ -297,7 +297,7 @@ module SourceRewrite
     def hide_name
       caught = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
       raise GiveUp unless caught.all?(Prism::LocalVariableTargetNode)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) && !added?(n) && !file_class?(n) }
+      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) && !added?(n) && !file_class?(n) && !(n.name != :class && plain_class?(n)) }
 
       caught = caught.map(&:name).uniq
       @nodes.each do |n|
@@ -311,6 +311,9 @@ module SourceRewrite
         end
       end
     end
+
+    # 例外のクラスではないと文面からわかるクラスの中の def か
+    def plain_class?(d) = (c = @parent[@parent[d]]).is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name)
 
     # FilePass が置いた、代わりの IO・File・Dir の中の def か
     def file_class?(d) = code.include?("class FileData__sr") && (c = enclosing(d, Prism::ClassNode)) && %i[IO File Dir Stat].include?(c.name) && c.slice.include?("def #{PREFIX}library")
