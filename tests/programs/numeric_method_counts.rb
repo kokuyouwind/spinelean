@@ -26,7 +26,5 @@ tried { 3.to_s(Rational(5, 2)) }
 tried { 3.to_s(2**70) }
 tried { 5[1.9] }
 tried { 5[0, 2.5] }
-tried { 1.5.round(2**31) }
-tried { 1.5.floor(2**64) }
 tried { +"a" << -1 }
 tried { +"a" << 2**64 }

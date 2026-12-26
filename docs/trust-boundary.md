@@ -128,10 +128,10 @@
 | --- | --- | --- |
 | `# known-diff: spinel-int64-overflow` | CRuby と Spinel の差分。Spinel は int64 を超えると `RangeError` で exit 1 になる。Lean の Spinel モードはこれを再現する | `fib_acc_92.rb`, `fact_25.rb`, `overflow_after_output.rb`, `div_overflow.rb`, `object_overflow.rb`, `op_assign_overflow.rb` |
 | `# known-diff: spinel-to_i-overflow` | `String#to_i` の結果が int64 を超えると、Spinel は `RangeError`（CRuby は多倍長）。Lean の Spinel モードはこれを再現する | `string_to_i_overflow.rb` |
-| `# known-diff: spinel-to_i-0d-prefix` | `"0d12".to_i` は CRuby で 12、Spinel で 0。Lean の Spinel モードは Spinel の計算（正確な10進の丸め）を写す | `string_to_i_0d.rb` |
+| `# known-diff: spinel-to_i-0d-prefix` | `"0d12".to_i` は CRuby で 12、Spinel で 0。Lean の Spinel モードは対象外（`lean-out-of-model: spinel` も併記） | `string_to_i_0d.rb` |
 | `# known-diff: spinel-float-to-i-bignum` | int64 に収まらない Float を `to_i`・`round` などで Integer に変換すると、CRuby は多倍長、Spinel は `RangeError`。Lean はモードごとに再現する | `float_to_i_big.rb` |
 | `# known-diff: spinel-float-mod-sign-underflow` | `Float#%` で積 `y * mod` が 0 にアンダーフローすると、CRuby は符号を合わせず（右辺が正でも負の結果）、Spinel は合わせる。Lean はモードごとに再現する | `float_mod_underflow.rb` |
-| `# known-diff: spinel-float-round-negative-digits-double` | 負の桁数の `Float#round` を Spinel は倍精度で計算するため、2^53 を超える値などで CRuby と異なる。Lean の Spinel モードは Spinel の計算（正確な10進の丸め）を写す | `float_round_neg_digits.rb`, `float_floor_ceil_neg_digits.rb`（負の桁数の `floor` / `ceil` も同じ） |
+| `# known-diff: spinel-float-round-negative-digits-double` | 負の桁数の `Float#round` を Spinel は倍精度で計算するため、2^53 を超える値などで CRuby と異なる。Lean の Spinel モードは、int64 に収まらない結果を対象外にする（`lean-out-of-model: spinel` も併記） | `float_round_neg_digits.rb`, `float_floor_ceil_neg_digits.rb`（負の桁数の `floor` / `ceil` も同じ） |
 | `# known-diff: spinel-float-round-15-digits-decimal` | 15 桁以上の `Float#round(n)` を Spinel は10進文字列へ直して丸めるため、CRuby（有理数計算）と異なる値になることがある。Lean の Spinel モードは Spinel の計算（正確な10進の丸め）を写す | `float_round_digits15.rb` |
 | `# known-diff: spinel-array-sum-float-init` | Float の初期値を渡した `Array#sum`（`[0.1, 0.2, 0.3].sum(0.0)`）について、CRuby の `rb_ary_sum` は補正なしの `+` で足し、Spinel は Kahan-Babuska 補正付きで足す（Enumerable の `sum(0.0)` は CRuby も補正する）。Lean の Spinel モードも Spinel と同じ値にする（`reports/2026-12-01-array-sum-float-init.md`） | `float_sum_init.rb` |
 | `# lean-out-of-model: spinel` | Lean の Spinel モードでは挙動を定めない | `opassign_promoted_index.rb`（`while` の中で増える変数に配列の要素を掛ける形。どの型になるかを言い切れない）, `range_sum_overflow.rb`（Range#sum のあふれ。CRuby との `known-diff` も併記） |

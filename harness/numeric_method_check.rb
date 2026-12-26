@@ -73,14 +73,16 @@ RUBY
 sources = Array.new(count) { HEAD + Array.new(6) { "tried { #{pick.(SHAPES).call} }\n" }.join }
 RandomCompare.compare("numeric-method-check", seed, sources)
 
-# 丸めの桁数の、Spinel モード
+# 丸めの桁数の、Spinel モード。結果が int64 に収まらない組（1.0e20 の負の桁数）は対象外で止まるので作らない
+EDGE_DIGITS = %w[-1 -5 -18 2147483647].freeze
 lines = Array.new(count * 4) do
   f = pick.([-> { pick.(FLOATS) }, -> { (rng.rand * 10.0**rng.rand(-8..8)).inspect }, -> { "-#{rng.rand(1..999) / 1000.0}" }]).call
-  "tried { x = [#{f}, 0][0]; x.#{pick.(%w[round floor ceil])}(#{rng.rand(12..24)}) }\n"
+  digits = rng.rand < 0.8 || f == "1.0e20" ? rng.rand(12..24) : pick.(EDGE_DIGITS)
+  "tried { x = [#{f}, 0][0]; x.#{pick.(%w[round floor ceil truncate])}(#{digits}) }\n"
 end
 source = HEAD + lines.join
 build = File.join(ROOT, "build", "numeric_method_check")
-path = File.join(build, "#{seed}_spinel.rb")
+path = File.join(build, "#{seed}_#{count}_spinel.rb")
 File.write(path, source)
 want = run_spinel(path, build)
 got = run_lean_input(SpinelAst.program(source, path), ProgramInput.new, "spinel", timeout: 60)

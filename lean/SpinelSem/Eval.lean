@@ -1438,8 +1438,12 @@ def floatToIntZero (mode : IntMode) (r : FloatRound) (f : Float.Model) : Except 
     if inInt64 n then .ok (.int n) else .error (.outOfModel "a Float beyond int64 rounded to 0 digits in Spinel mode")
   | _, _ => floatToInt mode r f
 
-/-- 桁数を受け取る Float の丸めの、C の `int` に収まらない桁数の例外。 -/
-def roundDigitsErr (nd : Int) : Error := (intArgErr? nd).getD longArgErr
+/-- 桁数を受け取る Float の丸めの、C の `int` に収まらない桁数の例外。Spinel は、桁数がリテラルなら読み違えた桁数で丸め（`1.5.floor(2147483648)` が
+0.0）、計算した値なら RangeError か 0 にする。値からは見分けられないので、Spinel モードでは対象外。 -/
+def roundDigitsErr (mode : IntMode) (nd : Int) : Error :=
+  match mode with
+  | .cruby => (intArgErr? nd).getD longArgErr
+  | .spinel => .outOfModel "Float rounding with digits outside C int (Spinel mode)"
 
 /-- 負の桁数の丸めの結果 `n`。int64 に収まらないとき、Spinel はレシーバの型が Float と決まっていれば RangeError、決まっていなければ正確な値を返す。
 値からは見分けられないので、Spinel モードでは対象外（`floatToIntZero` と同じ）。 -/
@@ -1448,7 +1452,7 @@ def roundedInt (mode : IntMode) (n : Int) : Except Error Value :=
   else .ok (.int n)
 
 /-- `Float#round(nd)`（docs/decisions/2026-11-30-float-mod-round.md）。CRuby の `flo_round` と同じ（`floatRoundDigits`）。
-- `nd` が C の `int` に収まらないとき: RangeError
+- `nd` が C の `int` に収まらないとき: `roundDigitsErr`
 - `nd = 0`: 引数なしの `round`（Spinel モードで int64 に収まらなければ対象外。`floatToIntZero`）
 - `nd < 0`: `to_i` してから Integer として丸める。Spinel（3e1072e301）も同じ値（結果が int64 に収まらないときは `roundedInt`）
 - `nd > 0`: 0 でない値から `-0.0` になる場合（`-0.001.round(2)`）は CRuby・Spinel（3e1072e301）とも `-0.0`
@@ -1456,7 +1460,7 @@ def roundedInt (mode : IntMode) (n : Int) : Except Error Value :=
   `nd ≥ 15` で CRuby が有理数で計算する場合（`usesRationalRound`）、Spinel は10進で正確に丸める別の計算（`floatRoundSpinel`）で、
   CRuby と最後の桁が違うことがある -/
 def floatRoundN (mode : IntMode) (f : Float.Model) (nd : Int) : Except Error Value :=
-  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (roundDigitsErr nd)
+  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (roundDigitsErr mode nd)
   else if isZero f then .ok (if 0 < nd then .float f else .int 0)
   else if nd = 0 then floatToIntZero mode .round f
   else if nd < 0 then
@@ -1482,7 +1486,7 @@ CRuby の `rb_float_floor` / `rb_float_ceil` と同じ（`floatFloorCeilDigits`�
   有限でない値の `floor(15)` などは、CRuby は値のまま、Spinel は FloatDomainError -/
 def floatFloorCeilN (mode : IntMode) (ceil : Bool) (f : Float.Model) (nd : Int) : Except Error Value :=
   let r : FloatRound := if ceil then .ceil else .floor
-  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (roundDigitsErr nd)
+  if ¬(-2147483648 ≤ nd ∧ nd < 2147483648) then .error (roundDigitsErr mode nd)
   else if isZero f then .ok (if 0 < nd then .float f else .int 0)
   else if nd = 0 then floatToIntZero mode r f
   else if nd < 0 then
@@ -1490,7 +1494,7 @@ def floatFloorCeilN (mode : IntMode) (ceil : Bool) (f : Float.Model) (nd : Int) 
     | none => .error (.exc "FloatDomainError" (floatDomainMsg f))
     | some n =>
       if nd < -400 then
-        if -100000 ≤ nd ∧ (if ceil then n ≤ 0 else 0 ≤ n) then .ok (.int 0)
+        if (mode = .spinel ∨ -100000 ≤ nd) ∧ (if ceil then n ≤ 0 else 0 ≤ n) then .ok (.int 0)
         else .error (.outOfModel "Float#floor/ceil with more than 400 negative digits")
       else roundedInt mode (if ceil then intCeilPow10 n (-nd).toNat else intFloorPow10 n (-nd).toNat)
   else if mode = .spinel ∧ 15 ≤ nd then

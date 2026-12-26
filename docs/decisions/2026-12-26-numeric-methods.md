@@ -9,13 +9,16 @@ Float や Rational を渡す呼び出し、答えが Rational や Complex にな
 ## 決めたこと
 
 - **個数・位置・桁数に渡す数**: CRuby の `NUM2LONG` と同じに読む（`numToLongE`）。Float と Rational は0の側に切り捨て、虚部が正確な 0 の
-  Complex は実部を使い、収まらなければ RangeError、NaN は FloatDomainError になる。Array の `first`・`take`・`rotate`・`fetch`・`fill` など、String の
+  Complex は実部を使い、収まらなければ RangeError になる（NaN も「float NaN out of range of integer」の RangeError）。整数部分が 64 ビットに
+  収まらない Rational と、実部がそういう Rational の Complex は対象外、実部が NaN の Complex は FloatDomainError。Array の `first`・`take`・`rotate`・`fetch`・`fill` など、String の
   `*`・`ljust`・`byteslice` など、Integer の `digits`・`to_s`・`[]`、Range の `first`・`last` に使う
   - `each_slice(2.5)`・`each_cons(2.5)` は、ブロックがあるときだけ読む。ブロックがなければ Enumerator が渡された 2.5 を覚え、`inspect` で見えるので、対象外のまま
 - **累乗と変換**: `Integer ** Rational`・負の Float の分数乗、`fdiv`・`coerce`・`Integer()`・`Float()`・`rationalize` の答えと例外を、
   受け手と引数の組ごとに CRuby に合わせる。Spinel モードの負の Float の分数乗は、Spinel が三角関数を別の式で計算するので対象外のまま
 - **15 桁からの `round`・`floor`・`ceil`**: CRuby モードは有理数で丸める CRuby の手順を写す。Spinel モードは、Spinel と同じく、値を10進で正確に書いて
   桁を丸め、最も近い倍精度に直す（`floatRoundSpinel`）。NaN と無限大は、CRuby では値のまま、Spinel の `floor(15)` では FloatDomainError になる
+- **`int` に収まらない桁数の `Float#round`・`floor`・`ceil`・`truncate`**: CRuby は RangeError にする。Spinel は、桁数がリテラルか計算した値かで
+  結果が変わる（`x.floor(2147483648)` は 0.0、`x.floor(2**31)` は RangeError）。値からは見分けられないので、Spinel モードでは対象外のまま
 - **`step`・`upto`・Range**: 幅や終わりが Rational の `step`・`upto`・`downto`、Rational・Complex・文字列を渡す `cover?`・`===`・`overlap?`・`min`・`max` を読む
 - **`sum`**: 途中で Integer・Rational・Float が混ざるときの、誤差の補い方の始まる位置を CRuby に合わせる
 - **並べ替えのブロック**: `sort { Rational(a - b, 2) }` のように、数を返すブロックを読む
