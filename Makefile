@@ -135,6 +135,7 @@ check-static: unicode-norm-tables
 check-static: unicode-tables
 .PHONY: check-multi
 check-multi: anonymous-record-check
+check-multi: argument-form-check
 check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: boundary-int-check
@@ -852,6 +853,11 @@ super-check:
 .PHONY: case-eq-check
 case-eq-check: $(LEAN_DEP)
 	$(CRUBY) harness/case_eq_check.rb
+
+# メソッドとブロックの引数の形の残りの書き換えの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-argument-forms.md）
+.PHONY: argument-form-check
+argument-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/argument_form_check.rb
 
 # 呼び先が文面から決まらないキーワード引数・Data の `**h`・クラスの関数の `&b` の、CRuby と意味論のランダムな差分テスト
 # （docs/decisions/2026-12-24-keyword-box.md）

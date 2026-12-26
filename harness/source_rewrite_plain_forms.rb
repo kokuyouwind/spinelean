@@ -18,6 +18,9 @@ module SourceRewrite
   #   def self.f(...) = super          def self.f(a) = A.f(a)                  （親の A の f が self を使わないとき）
   #   [A, B].each { |k| k.class_eval("…") }    A.class_eval("…"); B.class_eval("…")
   #   f(1, *[])                        f(1)
+  #   proc { x }.ruby2_keywords        proc { x }                             （`*r` のない Proc）
+  #   f(a: x, b: y, a: z)              f(b: (x; y), a: z)
+  #   f(*a, a.pop, k: 1)               f(*a, (__sr_out_of_model(…); a.pop), k: 1)
   #   $_・String === $0                nil・true                               （代入も `gets` もないとき）
   class PlainFormPass < Pass
     include MethodTable
@@ -42,6 +45,7 @@ module SourceRewrite
     end
 
     def form(n)
+      late_splat(n) if [Prism::CallNode, Prism::SuperNode, Prism::YieldNode].include?(n.class)
       case n
       when Prism::ArrayNode then elements(n)
       when Prism::CallNode then call(n)
@@ -51,6 +55,26 @@ module SourceRewrite
       when Prism::DefNode then n.receiver.is_a?(Prism::SelfNode) ? class_super(n) : unused_singleton(n)
       when Prism::IfNode then jit(n)
       when Prism::GlobalVariableReadNode then global(n)
+      when Prism::KeywordHashNode then repeated_keys(n)
+      end
+    end
+
+    # `f(a: x, b: y, a: z)` の、後ろに同じキーがある組は、値を読むだけで渡らない（渡る Hash の並びは b、a）。
+    # `**h` か、Symbol と書いていないキーがあれば、組を順に入れた Hash になる（並びは a、b）
+    def repeated_keys(n)
+      return unless repeated_symbols?(n)
+      raise GiveUp if heredocs_in?(n)
+
+      last = n.elements.each_with_index.to_h { |e, i| [e.key.unescaped, i] }
+      @edits[n] = lambda do
+        dropped = []
+        n.elements.each_with_index.filter_map do |e, i|
+          next (dropped << value_text(e) unless read_only?(e.value); nil) unless last[e.key.unescaped] == i
+
+          value = dropped.empty? ? value_text(e) : "(#{[*dropped, value_text(e)].join("; ")})"
+          dropped = []
+          "#{text(e.key)}#{" =>" if e.operator_loc} #{value}"
+        end.join(", ")
       end
     end
 
@@ -156,6 +180,7 @@ module SourceRewrite
       return remove_const(n, as) if %i[send __send__].include?(n.name) && as.size == 2
       return own_singleton(n, as) if %i[is_a? kind_of? instance_of?].include?(n.name) && as.size == 1
       return each_class(n) if n.name == :each && n.block.is_a?(Prism::BlockNode) && as.empty?
+      return unflagged(n) if n.name == :ruby2_keywords && as.empty? && n.block.nil?
       return unless n.receiver.nil? || as.any?
 
       empty_splat(n, as)
@@ -167,6 +192,39 @@ module SourceRewrite
       when :attr_reader, :attr_writer, :attr_accessor then core_attributes(n, as)
       when :define_method then top_method(n, as) if n.block.is_a?(Prism::BlockNode)
       end
+    end
+
+    MUTATORS = %i[<< []= push append pop shift unshift prepend insert concat clear replace delete delete_at delete_if keep_if fill send __send__ public_send].freeze
+
+    # `f(*a, a.pop, k: 1)`。`*a` が1つでキーワードがあると、CRuby は後ろの引数を読んでから `a` の中身を読むことがある（書き方で変わる）。
+    # 後ろの引数が配列を書き換えうるなら、動かすときに対象外で止める
+    def late_splat(n)
+      *as, kh = n.arguments&.arguments
+      return unless kh.is_a?(Prism::KeywordHashNode) && as.one?(Prism::SplatNode)
+
+      x = as.drop(as.index { _1.is_a?(Prism::SplatNode) } + 1).find { changes_arrays?(_1) } or return
+      raise GiveUp if heredocs_in?(n)
+
+      @edits[x] = -> { "(#{PREFIX}out_of_model(\"an argument that changes an Array after *x in a call with keywords\"); #{inner(x)})" }
+    end
+
+    def changes_arrays?(x)
+      [x, *descendants(x)].any? do |c|
+        c.is_a?(Prism::YieldNode) || c.class.name.match?(/(?:Index|LocalVariable|InstanceVariable)\w*(?:Write|Target)Node/) ||
+          (c.is_a?(Prism::CallNode) && (mutator?(c) || (@nodes.grep(Prism::DefNode).any? { |d| d.name == c.name && d.body && descendants(d.body).any? { |y| y.is_a?(Prism::CallNode) && mutator?(y) } })))
+      end
+    end
+
+    def mutator?(c) = MUTATORS.include?(c.name) || c.name.match?(/[a-z0-9_][!=]\z/)
+
+    # `proc { … }.ruby2_keywords` は、`*r` を持たない Proc では何もせず、その Proc を返す
+    def unflagged(n)
+      r = n.receiver
+      b = r.is_a?(Prism::LambdaNode) ? r : r.is_a?(Prism::CallNode) && r.receiver.nil? && r.arguments.nil? && %i[proc lambda].include?(r.name) && r.block.is_a?(Prism::BlockNode) ? r.block : return
+      ps = b.parameters.is_a?(Prism::BlockParametersNode) ? b.parameters.parameters : nil
+      return if n.safe_navigation? || ps&.rest || heredocs_in?(n) || (method_names & %i[ruby2_keywords proc lambda]).any?
+
+      @edits[n] = -> { text(r) }
     end
 
     # `class Integer; attr_reader :tag; end`。CorePass が読む def にする

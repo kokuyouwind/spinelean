@@ -758,7 +758,16 @@ module SourceRewrite
       (v.name == :to_h && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == :ENV__sr) || (v.name == :"#{PREFIX}env_hash" && read_only?(v.arguments.arguments[0]))
     end
 
+    # 呼び出しに書いたキーワードに、同じ Symbol のキーが2つあるか。前の組は渡らないので、組を順に入れた Hash とは並びが違う
+    def repeated_symbols?(kh)
+      kh.is_a?(Prism::KeywordHashNode) && @parent[kh].is_a?(Prism::ArgumentsNode) && kh.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) } &&
+        kh.elements.map { _1.key.unescaped }.then { |ks| ks.uniq.size < ks.size }
+    end
+
     def hash_text(elements)
+      # PlainFormPass が直せなかったもの
+      raise GiveUp if repeated_symbols?(@parent[elements[0]])
+
       parts = elements.chunk_while { |a, b| a.is_a?(Prism::AssocNode) && b.is_a?(Prism::AssocNode) }.to_a
       out = +(parts[0][0].is_a?(Prism::AssocNode) ? "{#{pairs_text(parts.shift)}}" : "{}")
       parts.each do |ps|
@@ -847,7 +856,8 @@ module SourceRewrite
       p = d.parameters
       head_end = (d.lparen_loc || p.location).start_offset
       after = (d.rparen_loc || p.location).end_offset
-      gap = "\n" * @src.byteslice(head_end, after - head_end).count("\n")
+      # 引数の中の改行のうち、本体の前に置く文が持っていくもののほかを残す
+      gap = "\n" * [@src.byteslice(head_end, after - head_end).count("\n") - pre.sum { _1.count("\n") }, 0].max
       head = @src.byteslice(d.location.start_offset, head_end - d.location.start_offset).rstrip + "(#{list.join(", ")}#{gap})".b
       tail = render(after, d.location.end_offset, [d.body].compact)
       return head + tail if pre.empty?

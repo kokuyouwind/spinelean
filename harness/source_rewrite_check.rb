@@ -83,6 +83,12 @@ FILE_PRELUDE = "require \"stringio\"\nrequire \"set\"\n%i[File Dir].each { |c| O
 ERRNO_PRELUDE = "%i[Errno SystemCallError].each { |c| Object.send(:remove_const, c) }\n"
 # 代わりの同期クラス（harness/library_sources/sync.rb）の値を文字列にするところも、意味論と同じように対象外で止める
 SYNC_PRELUDE = %w[Mutex ConditionVariable Queue].map { |c| "class Thread__sr_#{c}; def to_s = __sr_out_of_model(\"to_s\"); def inspect = __sr_out_of_model(\"inspect\"); end\n" }.join
+# CRuby 4.0.4 のほうが誤るところ。前の出力のこの行を、正しい行に直してから比べる。
+# `k(b: 1, a: 2, b: 3)` のような同じキーが2つある呼び出しの後で、引数の数の合わない `k(13, a: 14)` が例外にならずに `[13, 0]` を返す
+# （docs/decisions/2026-12-27-argument-forms.md。Spinel の test/*.rb.expected は、例外になるほう）
+CRUBY_MISTAKES = {
+  "method_repeated_keyword.rb" => ["lit 14\n[13, 0]\n", "lit 14\nArgumentError: wrong number of arguments (given 1, expected 0; required keyword: a)\n"]
+}.freeze
 # 意味論の対象外の印を通ったら、rescue されないように、そこで終える
 MARK = "source-rewrite-check: out of model"
 
@@ -186,11 +192,13 @@ def check(dir, f, skip, how, warm: true)
   if a && b && new.include?("@#{SourceRewrite::PREFIX}ivar_order")
     [a, b].each { |x| x[0] = x[0].gsub(/@#{SourceRewrite::PREFIX}ivar_order=\[[^\]]*\](?:, )?/, "") }
   end
+  wrong = CRUBY_MISTAKES[File.basename(f)]
+  a[0] = a[0].sub(*wrong) if a && wrong
   return [true, true, false, nil] if a && a == b
   return check(dir, f, skip, how, warm: false) if warm
 
   return [true, true, true, nil] if a && b && (outside?(a, b) || (how == :structs && struct_stop?(a, b)))
-  return [true, true, true, nil] if a.nil? || a != run_text(dir, f, src, streams)
+  return [true, true, true, nil] if a.nil? || (wrong.nil? && a != run_text(dir, f, src, streams))
 
   al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
   i = (0...[al.size, bl.size].max).find { al[_1] != bl[_1] }
