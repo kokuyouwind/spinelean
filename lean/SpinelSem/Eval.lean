@@ -2548,9 +2548,13 @@ def excIdOf? (r : Value) : Option Value :=
   | .obj "%excid" [(_, i)] => some i
   | _ => none
 
-/-- 番号の印を外した3つ目の値（`exception(m)` が作る写しは、別のオブジェクト）。 -/
+/-- 番号の印だけを外した3つ目の値（`exception(m)` が作る写しは別のオブジェクトで、`cause` は同じ）。 -/
 def dropExcId (r : Value) : Value :=
-  if (excIdOf? r).isSome then .nil else r
+  if (excIdOf? r).isSome then
+    match excMark? r with
+    | some (cause, raised, _) => excMark cause raised .nil
+    | none => .nil
+  else r
 
 /-- 3つ目の値の、番号を置くところに `i` を置く。`result` などを持っている例外は、そのまま。 -/
 def putExcId (r i : Value) : Value :=
@@ -16960,6 +16964,9 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
   -- `+x` を書くプログラムのリテラル。CRuby の `+x` は、x が書き換える前のリテラルなら写しを返す。ヒープの String にすると区別できない
   | "%conv", [.str "%lit_plus", .str s] => (match mode with | .cruby => (.ok (.str s), st) | .spinel => internO s st)
   | "%conv", [.str "%made", .str g, x, v] => madeO mode g x v st
+  -- `+x` を書くプログラム: CRuby の Symbol#to_s は chilled な String で、`+x` は写しを返す。ヒープの String にすると区別できない
+  | "%conv", [.str "%made_plus", .str g, x, v] =>
+    if mode = .cruby ∧ x.className = "Symbol" ∧ (g = "to_s" ∨ g = "id2name") then (.ok v, st) else madeO mode g x v st
   | "%conv", [.str "%dedup", v] => dedupO mode v st
   | "%conv", [.str "%dedup_any", v] => dedupO .cruby v st
   -- `freeze` を書かないプログラムの MatchData は、凍結していない
@@ -17543,6 +17550,20 @@ def nestFindRun (mode : IntMode) (inv : String → List Value → St → Outcome
         else bindO (nestFindRun mode inv h a x flip want (stop - 1) r st1) fun l st2 => (.ok ((y, i) :: l), st2)
       else nestFindRun mode inv h a x flip want stop r st1
 
+/-- 配列の `assoc`・`rassoc`: 中の配列の `n` 番目が `x` と等しい、最初の中の配列。`==` が後ろの配列を書き換えることがあるので、`n` 番目は
+比べる直前に読む。途中で番地 `a` の中身が変わったら対象外。 -/
+def nestAssocRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (h : Heap) (a : Nat) (x : Value) (n : Nat) :
+    List Value → St → Outcome Value
+  | [], st => (.ok .nil, st)
+  | row :: r, st =>
+    match (match row with | .ref "Array" b => (arrGetF st.heap b).bind (·[n]?) | _ => none) with
+    | none => nestAssocRun mode inv h a x n r st
+    | some e =>
+      bindO (nestSameEqO mode inv e x st) fun t st1 =>
+        if !nestKept h st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
+        else if t.truthy then (.ok row, st1)
+        else nestAssocRun mode inv h a x n r st1
+
 /-- 配列・Hash の、引数と `==` で比べて探すメソッド `f`。 -/
 def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (f : String) (r x : Value) (st : St) : Outcome Value :=
   let oom : Outcome Value := (.error (.outOfModel s!"{r.className}#{f} that compares objects"), st)
@@ -17552,9 +17573,6 @@ def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome V
     | none => (.error danglingError, st)
     | some xs =>
       let all := (xs.zipIdx).map fun p => (p.1, p.1, p.2)
-      let part (n : Nat) := all.filterMap fun p => match p.1 with
-        | .ref "Array" b => ((arrGetF st.heap b).bind (·[n]?)).map fun e => (e, p.2.1, p.2.2)
-        | _ => none
       let run flip stop ps k (want := true) := bindO (nestFindRun mode inv st.heap a x flip want stop ps st) k
       let first (l : List (Value × Nat)) (g : Value × Nat → Value) := (l.head?.map g).getD .nil
       match f with
@@ -17563,8 +17581,8 @@ def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome V
       | "rindex" => run false 1 all.reverse fun l s => (.ok (first l (fun p => .int p.2)), s)
       | "count" => run false (xs.length + 1) all fun l s => (.ok (.int l.length), s)
       | "delete" => run false (xs.length + 1) all fun l s => arrSearchRes a xs "delete" l s
-      | "assoc" => run false 1 (part 0) fun l s => (.ok (first l (·.1)), s)
-      | "rassoc" => run false 1 (part 1) fun l s => (.ok (first l (·.1)), s)
+      | "assoc" => nestAssocRun mode inv st.heap a x 0 xs st
+      | "rassoc" => nestAssocRun mode inv st.heap a x 1 xs st
       | "any?" => run true 1 all fun l s => (.ok (.bool !l.isEmpty), s)
       | "all?" => run true 1 all (want := false) fun l s => (.ok (.bool l.isEmpty), s)
       | "none?" => run true 1 all fun l s => (.ok (.bool l.isEmpty), s)

@@ -63,9 +63,11 @@ module FreshStrings
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
   # sets: 要素を同一性で比べる Set がある（書き換えるメソッドがなくても、String の同一性が見える）
   # literals: 同一性か凍結が見えうるリテラルの読み方（ast.rb の literals_as）
+  # plus: リテラルでない x への `+x` があるか。CRuby の `+x` は、x が Symbol#to_s の値なら、凍結していなくても写しを返す
   # names: 名前（`C.name`・`:a.name`）か encoding の変換があるか。Spinel でも、ASCII だけの String が US-ASCII のことがある
-  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?), names: false)
+  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?), names: false, plus: false)
     @names = names
+    @made_conv = plus ? "%made_plus" : "%made"
     @literals = literals
     @made = false
     @program = [program, nil]
@@ -252,6 +254,11 @@ module FreshStrings
     conv(@same && n[:t] == "str" ? (@literals == :asked ? "%lit_plus" : "%lit") : "%str_lit", n)
   end
 
+  # Symbol の `to_s`
+  def symbol_text(r, call)
+    @made_conv == "%made_plus" ? conv(@made_conv, { t: "str", v: "to_s" }, r, call) : literal(call)
+  end
+
   def conv(name, *args)
     @made = true
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: name }, *args] }
@@ -272,7 +279,7 @@ module FreshStrings
     return n unless n[:t] == "send" && n[:recv].is_a?(Hash) && MADE.include?(n[:name]) && !@user.include?(n[:name]) &&
                     n[:args].none? { _1.key?(:args) && _1[:t] == "splat" }
 
-    held(n[:recv]) { |r| conv("%made", { t: "str", v: n[:name] }, r, n.merge(recv: r)) }
+    held(n[:recv]) { |r| conv(@made_conv, { t: "str", v: n[:name] }, r, n.merge(recv: r)) }
   end
 
   # 受け手のクラスが文面からわからない呼び出し。値が書き換えられうるときだけ、実行時に受け手のクラスを見て包む
@@ -303,7 +310,7 @@ module FreshStrings
              else held(call) { |v| { t: "if", cond: string?(v), then: { t: "send", recv: v, name: "%str_new", args: [] }, else: v } }
              end
       made = { t: "if", cond: one_of(r, classes), then: made, else: @asks ? made(call) : call }
-      n[:name] == "to_s" ? { t: "if", cond: one_of(r, ["Symbol"]), then: literal(call), else: made } : made
+      n[:name] == "to_s" ? { t: "if", cond: one_of(r, ["Symbol"]), then: symbol_text(r, call), else: made } : made
     end
   end
 
@@ -434,7 +441,7 @@ module FreshStrings
 
       # `String(x)` は、String でない x の `to_s`
       if n[:name] == "%conv" && n[:args][0][:v] == "String" && @asks && !@added && @flow.seen?(orig)
-        return held(n[:args][1]) { |r| conv("%made", { t: "str", v: "to_s" }, r, n.merge(args: [n[:args][0], r])) }
+        return held(n[:args][1]) { |r| conv(@made_conv, { t: "str", v: "to_s" }, r, n.merge(args: [n[:args][0], r])) }
       end
 
       n = n.merge(recv: made(n[:recv])) if @asks && !@added && orig[:recv].is_a?(Hash) && orig[:recv][:t] == "send" && MADE_LISTS.include?(orig[:recv][:name]) && @flow.seen?(orig[:recv])

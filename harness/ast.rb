@@ -982,7 +982,7 @@ module SpinelAst
     program = nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out))))
     program = ExceptionIdentity.mark(program, EXC_CLASSES) { foreign?(_1) }
     FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
-                      names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i))
+                      names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root))
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -1007,11 +1007,16 @@ module SpinelAst
     return :frozen if @frozen_literals
 
     text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
-    copies = ->(n) { n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : n.is_a?(Prism::SymbolNode) && n.unescaped == "+@" }
     freezes = !@freeze_literals && calls.any? { _1.name == :freeze && text.(_1.receiver) }
     return nil if frozen_literals?(root)
 
-    freezes || !find_nodes(root, &copies).empty? ? :asked : :fresh
+    freezes || unary_plus?(root) ? :asked : :fresh
+  end
+
+  # リテラルでない x への `+x` があるか
+  def unary_plus?(root)
+    text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
+    find_nodes(root) { |n| n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : n.is_a?(Prism::SymbolNode) && n.unescaped == "+@" }.any?
   end
 
   # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）
@@ -3685,7 +3690,7 @@ module SpinelAst
   def same_object?(a, b)
     return same_variable?(a, b) unless a.is_a?(Prism::CallNode) && a.name == :string && b.is_a?(Prism::CallNode) && b.name == :string
 
-    [a, b].none? { _1.arguments || _1.block || _1.safe_navigation? } && !@class_methods.include?("string") && same_variable?(a.receiver, b.receiver)
+    [a, b].none? { _1.arguments || _1.block || _1.safe_navigation? } && !@class_methods.include?("string") && !@singleton_names.include?("string") && same_variable?(a.receiver, b.receiver)
   end
 
   # Integer なら自分を返すメソッド

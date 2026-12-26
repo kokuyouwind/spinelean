@@ -29,3 +29,16 @@ case [Key.new(7)]
 when [Key.new(8)] then puts "eight"
 when [Key.new(7)] then puts "seven"
 end
+
+# `==` が、後で比べる中の配列を書き換える
+class Filler
+  def initialize(row) = @row = row
+
+  def ==(other)
+    @row[0] = [other]
+    false
+  end
+end
+
+row = [[0], :found]
+p [[[Filler.new(row)]], row].assoc([7])

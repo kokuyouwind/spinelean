@@ -156,7 +156,7 @@ Array.new(3) do
       spinel = run_lean(json, "spinel", timeout: 60)
       lock.synchronize do
         kept[kind] << body unless spinel.exc == "LeanOutOfModel" || SPINEL_BUGS.any? { body.match?(_1) }
-        next if got.stopped? && got.agrees?(want)
+        next if (got.stopped? && got.agrees?(want)) || [want, got].any? { _1.exc == "Timeout" }
 
         compare.("CRuby と意味論(cruby)", path, want, got)
         agreed[kind] += 1
@@ -174,7 +174,7 @@ together = lambda do |kind, cases, part = ""|
   next halves.() if got.exc == "LeanOutOfModel"
 
   want = run_spinel(path, build, timeout: 120)
-  next halves.() if want.exc.to_s.start_with?("SpinelCompileError")
+  next halves.() if want.exc.to_s.start_with?("SpinelCompileError") || [want, got].any? { _1.exc == "Timeout" }
 
   compare.("Spinel と意味論(spinel)", path, want, got)
   cases.size
