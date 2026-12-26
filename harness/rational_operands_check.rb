@@ -93,7 +93,12 @@ counts = { "cruby" => ->(path) { run_cruby(path, timeout: 120) }, "spinel" => ->
 
     said, st = Open3.capture2e("timeout", "-k", "2", "120", ENV.fetch("SPINEL"), path, "-o", File.join(build, "refused.bin"))
     abort "rational-operands-check: Spinel のコンパイルが時間切れになった" if [124, 137].include?(st.exitstatus)
-    at = said[/^spinel: .*?\.rb:(\d+): /, 1] or break
+    unless (at = said[/^spinel: .*?\.rb:(\d+): /, 1])
+      # `exception: false` のある形を断るときは、Spinel が行を言わない。String を渡す Complex() をまとめて外す
+      break unless said.include?("a Complex component given a String") && kept.reject! { |_, e| e.match?(/\AComplex\(.*".*exception: false\)\z/) }
+
+      next
+    end
     index = (at.to_i - HEAD.lines.size - 1) / 2
     abort "rational-operands-check: Spinel が式でない所を断った: #{said[0, 300]}" unless index.between?(0, kept.size - 1)
     kept.delete_at(index)
