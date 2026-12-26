@@ -183,7 +183,7 @@ class StringFlow
   end
 
   # 数とわかる引数。`xs << 0`・`xs << x * 2` は、ほとんどが配列に足すもの
-  def number?(n) = n[:t] == "int" || (n[:t] == "binop" && n[:rhs][:t] == "int")
+  def number?(n) = !n.nil? && (n[:t] == "int" || (n[:t] == "binop" && n[:rhs][:t] == "int"))
 
   def called(name, args, scope) = @args[name[/[^.#]+\z/] || name] << [args, scope]
 

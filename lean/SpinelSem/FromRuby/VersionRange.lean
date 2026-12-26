@@ -77,7 +77,7 @@ def Range__sr_v.«__sr_less» : MethodDef where
 def Range__sr_v.«__sr_strings» : MethodDef where
   name := "__sr_strings"
   params := []
-  body := (.seq (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "s" (.send (.interp [(.ivar "@a")]) "%str_new" [])) (.whileLoop (.bool true) (.seq (.yield [(.var "s")]) (.assign "s" (.send (.var "s") "succ" []))))) .nil) (.sendBlock (.ivar "@a") "upto" [(.ivar "@b"), (.ivar "@x")] ["s"] ["s"] (.yield [(.var "s")])))
+  body := (.seq (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "s" (.send (.interp [(.seq (.assign "%bt1v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt1v") "Array") (.isA (.var "%bt1v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt1v")]) (.var "%bt1v")))]) "%str_new" [])) (.whileLoop (.bool true) (.seq (.yield [(.var "s")]) (.assign "s" (.send (.var "s") "succ" []))))) .nil) (.sendBlock (.ivar "@a") "upto" [(.ivar "@b"), (.ivar "@x")] ["s"] ["s"] (.yield [(.var "s")])))
 
 /-- `class Range__sr_v` の `def __sr_walks?()` -/
 def Range__sr_v.«__sr_walks?» : MethodDef where
@@ -89,13 +89,13 @@ def Range__sr_v.«__sr_walks?» : MethodDef where
 def Range__sr_v.«__sr_check» : MethodDef where
   name := "__sr_check"
   params := []
-  body := (.seq (.ite (.notOp (.send .self "__sr_walks?" [])) (.raiseC "TypeError" (.interp [(.str "can't iterate from "), (.send .nil "%conv" [(.str "%class"), (.ivar "@a")])])) .nil) (.ite (.orOp (.andOp (.andOp (.isA (.ivar "@a") "Symbol") (.notOp (.isA (.ivar "@b") "NilClass"))) (.notOp (.isA (.ivar "@b") "Symbol"))) (.andOp (.andOp (.isA (.ivar "@a") "String") (.notOp (.isA (.ivar "@b") "NilClass"))) (.notOp (.isA (.ivar "@b") "String")))) (.send .nil "%oom:each of a Range from a Symbol to a value of another class" []) .nil))
+  body := (.seq (.ite (.notOp (.send .self "__sr_walks?" [])) (.raiseC "TypeError" (.interp [(.str "can't iterate from "), (.seq (.assign "%bt2v" (.send .nil "%conv" [(.str "%class"), (.ivar "@a")])) (.ite (.orOp (.isA (.var "%bt2v") "Array") (.isA (.var "%bt2v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt2v")]) (.var "%bt2v")))])) .nil) (.ite (.orOp (.andOp (.andOp (.isA (.ivar "@a") "Symbol") (.notOp (.isA (.ivar "@b") "NilClass"))) (.notOp (.isA (.ivar "@b") "Symbol"))) (.andOp (.andOp (.isA (.ivar "@a") "String") (.notOp (.isA (.ivar "@b") "NilClass"))) (.notOp (.isA (.ivar "@b") "String")))) (.send .nil "%oom:each of a Range from a Symbol to a value of another class" []) .nil))
 
 /-- `class Range__sr_v` の `def each()` -/
 def Range__sr_v.«each» : MethodDef where
   name := "each"
   params := []
-  body := (.seq (.ite (.andOp (.andOp (.andOp (.notOp .blockGiven) (.notOp (.isA (.ivar "@b") "NilClass"))) (.orOp (.isA (.ivar "@a") "String") (.isA (.ivar "@a") "Symbol"))) (.orOp (.isA (.ivar "@b") "String") (.isA (.ivar "@b") "Symbol"))) (.ret (.send (.send .self "to_a" []) "each" [])) .nil) (.seq (.ite .blockGiven .nil (.send .nil "%oom:a Range method without a block" [])) (.seq (.send .self "__sr_check" []) (.seq (.ite (.isA (.ivar "@a") "String") (.sendBlock .self "__sr_strings" [] ["s"] ["s"] (.yield [(.var "s")])) (.ite (.isA (.ivar "@a") "Symbol") (.seq (.assign "s" (.send (.interp [(.ivar "@a")]) "%str_new" [])) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.whileLoop (.bool true) (.seq (.yield [(.send (.var "s") "to_sym" [])]) (.assign "s" (.send (.var "s") "succ" [])))) .nil) (.sendBlock (.var "s") "upto" [(.interp [(.ivar "@b")]), (.ivar "@x")] ["t"] ["t"] (.yield [(.send (.var "t") "to_sym" [])])))) (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "v" (.ivar "@a")) (.whileLoop (.bool true) (.seq (.yield [(.var "v")]) (.assign "v" (.send (.var "v") "succ" []))))) (.seq (.assign "v" (.ivar "@a")) (.seq (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")])) (.whileLoop (.ite (.ivar "@x") (.opCall .lt (.var "c") (.int 0)) (.opCall .le (.var "c") (.int 0))) (.seq (.yield [(.var "v")]) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.brk .nil) .nil) (.seq (.assign "v" (.send (.var "v") "succ" [])) (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")]))))))))))) .self))))
+  body := (.seq (.ite (.andOp (.andOp (.andOp (.notOp .blockGiven) (.notOp (.isA (.ivar "@b") "NilClass"))) (.orOp (.isA (.ivar "@a") "String") (.isA (.ivar "@a") "Symbol"))) (.orOp (.isA (.ivar "@b") "String") (.isA (.ivar "@b") "Symbol"))) (.ret (.send (.send .self "to_a" []) "each" [])) .nil) (.seq (.ite .blockGiven .nil (.send .nil "%oom:a Range method without a block" [])) (.seq (.send .self "__sr_check" []) (.seq (.ite (.isA (.ivar "@a") "String") (.sendBlock .self "__sr_strings" [] ["s"] ["s"] (.yield [(.var "s")])) (.ite (.isA (.ivar "@a") "Symbol") (.seq (.assign "s" (.send (.interp [(.seq (.assign "%bt4v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt4v") "Array") (.isA (.var "%bt4v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt4v")]) (.var "%bt4v")))]) "%str_new" [])) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.whileLoop (.bool true) (.seq (.yield [(.send (.var "s") "to_sym" [])]) (.assign "s" (.send (.var "s") "succ" [])))) .nil) (.sendBlock (.var "s") "upto" [(.interp [(.seq (.assign "%bt3v" (.ivar "@b")) (.ite (.orOp (.isA (.var "%bt3v") "Array") (.isA (.var "%bt3v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt3v")]) (.var "%bt3v")))]), (.ivar "@x")] ["t"] ["t"] (.yield [(.send (.var "t") "to_sym" [])])))) (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "v" (.ivar "@a")) (.whileLoop (.bool true) (.seq (.yield [(.var "v")]) (.assign "v" (.send (.var "v") "succ" []))))) (.seq (.assign "v" (.ivar "@a")) (.seq (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")])) (.whileLoop (.ite (.ivar "@x") (.opCall .lt (.var "c") (.int 0)) (.opCall .le (.var "c") (.int 0))) (.seq (.yield [(.var "v")]) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.brk .nil) .nil) (.seq (.assign "v" (.send (.var "v") "succ" [])) (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")]))))))))))) .self))))
 
 /-- `class Range__sr_v` の `def to_a()` -/
 def Range__sr_v.«to_a» : MethodDef where
@@ -107,13 +107,13 @@ def Range__sr_v.«to_a» : MethodDef where
 def Range__sr_v.«size» : MethodDef where
   name := "size"
   params := []
-  body := (.seq (.ite (.isA (.ivar "@a") "Integer") (.send .nil "%oom:size of a Range from an Integer to a Rational" []) .nil) (.seq (.ite (.notOp (.send .self "__sr_walks?" [])) (.raiseC "TypeError" (.interp [(.str "can't iterate from "), (.send .nil "%conv" [(.str "%class"), (.ivar "@a")])])) .nil) .nil))
+  body := (.seq (.ite (.isA (.ivar "@a") "Integer") (.send .nil "%oom:size of a Range from an Integer to a Rational" []) .nil) (.seq (.ite (.notOp (.send .self "__sr_walks?" [])) (.raiseC "TypeError" (.interp [(.str "can't iterate from "), (.seq (.assign "%bt5v" (.send .nil "%conv" [(.str "%class"), (.ivar "@a")])) (.ite (.orOp (.isA (.var "%bt5v") "Array") (.isA (.var "%bt5v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt5v")]) (.var "%bt5v")))])) .nil) .nil))
 
 /-- `class Range__sr_v` の `def first(*n)` -/
 def Range__sr_v.«first» : MethodDef where
   name := "first"
   params := []
-  body := (.seq (.ite (.andOp (.opCall .gt (.send (.var "n") "size" []) (.int 1)) (.notOp (.isA (.ivar "@a") "NilClass"))) (.raiseC "ArgumentError" (.interp [(.str "wrong number of arguments (given "), (.send (.var "n") "size" []), (.str ", expected 1)")])) .nil) (.seq (.ite (.isA (.ivar "@a") "NilClass") (.raiseC "RangeError" (.str "cannot get the first element of beginless range")) .nil) (.seq (.ite (.send (.var "n") "empty?" []) (.ret (.ivar "@a")) .nil) (.seq (.assign "m" (.send .self "__sr_count" [(.send (.var "n") "[]" [(.int 0)]), (.str "negative array size (or size too big)")])) (.seq (.assign "a" (.arr [])) (.seq (.sendBlock .self "each" [] ["v"] ["v"] (.seq (.ite (.opCall .eq (.send (.var "a") "size" []) (.var "m")) (.brk .nil) .nil) (.send (.var "a") "<<" [(.var "v")]))) (.var "a")))))))
+  body := (.seq (.ite (.andOp (.opCall .gt (.send (.var "n") "size" []) (.int 1)) (.notOp (.isA (.ivar "@a") "NilClass"))) (.raiseC "ArgumentError" (.interp [(.str "wrong number of arguments (given "), (.seq (.assign "%bt6v" (.send (.var "n") "size" [])) (.ite (.orOp (.isA (.var "%bt6v") "Array") (.isA (.var "%bt6v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt6v")]) (.var "%bt6v"))), (.str ", expected 1)")])) .nil) (.seq (.ite (.isA (.ivar "@a") "NilClass") (.raiseC "RangeError" (.str "cannot get the first element of beginless range")) .nil) (.seq (.ite (.send (.var "n") "empty?" []) (.ret (.ivar "@a")) .nil) (.seq (.assign "m" (.send .self "__sr_count" [(.send (.var "n") "[]" [(.int 0)]), (.str "negative array size (or size too big)")])) (.seq (.assign "a" (.arr [])) (.seq (.sendBlock .self "each" [] ["v"] ["v"] (.seq (.ite (.opCall .eq (.send (.var "a") "size" []) (.var "m")) (.brk .nil) .nil) (.send (.var "a") "<<" [(.var "v")]))) (.var "a")))))))
   rest := some "n"
 
 /-- `class Range__sr_v` の `def __sr_count(n, m)` -/
@@ -126,14 +126,14 @@ def Range__sr_v.«__sr_count» : MethodDef where
 def Range__sr_v.«last» : MethodDef where
   name := "last"
   params := []
-  body := (.seq (.ite (.andOp (.opCall .gt (.send (.var "n") "size" []) (.int 1)) (.notOp (.isA (.ivar "@b") "NilClass"))) (.raiseC "ArgumentError" (.interp [(.str "wrong number of arguments (given "), (.send (.var "n") "size" []), (.str ", expected 0..1)")])) .nil) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.raiseC "RangeError" (.str "cannot get the last element of endless range")) .nil) (.ite (.send (.var "n") "empty?" []) (.ivar "@b") (.send (.send .self "to_a" []) "last" [(.send (.var "n") "[]" [(.int 0)])]))))
+  body := (.seq (.ite (.andOp (.opCall .gt (.send (.var "n") "size" []) (.int 1)) (.notOp (.isA (.ivar "@b") "NilClass"))) (.raiseC "ArgumentError" (.interp [(.str "wrong number of arguments (given "), (.seq (.assign "%bt7v" (.send (.var "n") "size" [])) (.ite (.orOp (.isA (.var "%bt7v") "Array") (.isA (.var "%bt7v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt7v")]) (.var "%bt7v"))), (.str ", expected 0..1)")])) .nil) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.raiseC "RangeError" (.str "cannot get the last element of endless range")) .nil) (.ite (.send (.var "n") "empty?" []) (.ivar "@b") (.send (.send .self "to_a" []) "last" [(.send (.var "n") "[]" [(.int 0)])]))))
   rest := some "n"
 
 /-- `class Range__sr_v` の `def max(*n, &f)` -/
 def Range__sr_v.«max» : MethodDef where
   name := "max"
   params := []
-  body := (.seq (.ite (.andOp (.opCall .gt (.send (.var "n") "size" []) (.int 1)) (.notOp (.isA (.ivar "@b") "NilClass"))) (.raiseC "ArgumentError" (.interp [(.str "wrong number of arguments (given "), (.send (.var "n") "size" []), (.str ", expected 0..1)")])) .nil) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.raiseC "RangeError" (.str "cannot get the maximum of endless range")) .nil) (.seq (.ite (.orOp (.orOp (.notOp (.isA (.cvar "f") "NilClass")) (.notOp (.send (.var "n") "empty?" []))) (.andOp (.ivar "@x") (.notOp (.isA (.ivar "@b") "Numeric")))) (.seq (.ite (.isA (.ivar "@a") "NilClass") (.raiseC "RangeError" (.str "cannot get the maximum of beginless range with custom comparison method")) .nil) (.seq (.ite (.isA (.cvar "f") "NilClass") (.ret (.ite (.send (.var "n") "empty?" []) (.send (.send .self "to_a" []) "max" []) (.ite (.ivar "@x") (.send (.send .self "to_a" []) "max" [(.send (.var "n") "[]" [(.int 0)])]) (.send (.send (.send .self "to_a" []) "last" [(.send (.var "n") "[]" [(.int 0)])]) "reverse" [])))) .nil) (.ret (.ite (.send (.var "n") "empty?" []) (.seq (.assign "%bp1r" (.send .self "to_a" [])) (.ite (.ite (.isA (.var "%bp1r") "Range__sr_v") (.bool false) (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "%bp1r") "Array") (.isA (.var "%bp1r") "Hash")) (.isA (.var "%bp1r") "Range")) (.isA (.var "%bp1r") "Integer")) (.isA (.var "%bp1r") "String")) (.isA (.var "%bp1r") "Enumerator"))) (.sendBlock (.var "%bp1r") "max" [] ["a", "b"] ["a", "b"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) (.sendProc (.var "%bp1r") "max" [] (.procLit false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")]))))) (.seq (.assign "%bp2r" (.send .self "to_a" [])) (.seq (.assign "%bp2a0" (.send (.var "n") "[]" [(.int 0)])) (.ite (.ite (.isA (.var "%bp2r") "Range__sr_v") (.bool false) (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "%bp2r") "Array") (.isA (.var "%bp2r") "Hash")) (.isA (.var "%bp2r") "Range")) (.isA (.var "%bp2r") "Integer")) (.isA (.var "%bp2r") "String")) (.isA (.var "%bp2r") "Enumerator"))) (.sendBlock (.var "%bp2r") "max" [(.var "%bp2a0")] ["a", "b"] ["a", "b"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) (.sendProc (.var "%bp2r") "max" [(.var "%bp2a0")] (.procLit false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])))))))))) .nil) (.seq (.ite (.ivar "@x") (.send .nil "%oom:max of a Range that excludes a number" []) .nil) (.seq (.ite (.isA (.ivar "@a") "NilClass") (.ret (.ivar "@b")) .nil) (.ite (.opCall .gt (.send .self "__sr_less" [(.ivar "@a"), (.ivar "@b")]) (.int 0)) .nil (.ivar "@b")))))))
+  body := (.seq (.ite (.andOp (.opCall .gt (.send (.var "n") "size" []) (.int 1)) (.notOp (.isA (.ivar "@b") "NilClass"))) (.raiseC "ArgumentError" (.interp [(.str "wrong number of arguments (given "), (.seq (.assign "%bt10v" (.send (.var "n") "size" [])) (.ite (.orOp (.isA (.var "%bt10v") "Array") (.isA (.var "%bt10v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt10v")]) (.var "%bt10v"))), (.str ", expected 0..1)")])) .nil) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.raiseC "RangeError" (.str "cannot get the maximum of endless range")) .nil) (.seq (.ite (.orOp (.orOp (.notOp (.isA (.cvar "f") "NilClass")) (.notOp (.send (.var "n") "empty?" []))) (.andOp (.ivar "@x") (.notOp (.isA (.ivar "@b") "Numeric")))) (.seq (.ite (.isA (.ivar "@a") "NilClass") (.raiseC "RangeError" (.str "cannot get the maximum of beginless range with custom comparison method")) .nil) (.seq (.ite (.isA (.cvar "f") "NilClass") (.ret (.ite (.send (.var "n") "empty?" []) (.send (.send .self "to_a" []) "max" []) (.ite (.ivar "@x") (.send (.send .self "to_a" []) "max" [(.send (.var "n") "[]" [(.int 0)])]) (.send (.send (.send .self "to_a" []) "last" [(.send (.var "n") "[]" [(.int 0)])]) "reverse" [])))) .nil) (.ret (.ite (.send (.var "n") "empty?" []) (.seq (.assign "%bp8r" (.send .self "to_a" [])) (.ite (.ite (.isA (.var "%bp8r") "Range__sr_v") (.bool false) (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "%bp8r") "Array") (.isA (.var "%bp8r") "Hash")) (.isA (.var "%bp8r") "Range")) (.isA (.var "%bp8r") "Integer")) (.isA (.var "%bp8r") "String")) (.isA (.var "%bp8r") "Enumerator"))) (.sendBlock (.var "%bp8r") "max" [] ["a", "b"] ["a", "b"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) (.sendProc (.var "%bp8r") "max" [] (.procLit false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")]))))) (.seq (.assign "%bp9r" (.send .self "to_a" [])) (.seq (.assign "%bp9a0" (.send (.var "n") "[]" [(.int 0)])) (.ite (.ite (.isA (.var "%bp9r") "Range__sr_v") (.bool false) (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "%bp9r") "Array") (.isA (.var "%bp9r") "Hash")) (.isA (.var "%bp9r") "Range")) (.isA (.var "%bp9r") "Integer")) (.isA (.var "%bp9r") "String")) (.isA (.var "%bp9r") "Enumerator"))) (.sendBlock (.var "%bp9r") "max" [(.var "%bp9a0")] ["a", "b"] ["a", "b"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) (.sendProc (.var "%bp9r") "max" [(.var "%bp9a0")] (.procLit false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])))))))))) .nil) (.seq (.ite (.ivar "@x") (.send .nil "%oom:max of a Range that excludes a number" []) .nil) (.seq (.ite (.isA (.ivar "@a") "NilClass") (.ret (.ivar "@b")) .nil) (.ite (.opCall .gt (.send .self "__sr_less" [(.ivar "@a"), (.ivar "@b")]) (.int 0)) .nil (.ivar "@b")))))))
   blockParam := some "f"
   rest := some "n"
 
@@ -159,13 +159,13 @@ def Range__sr_v.«__sr_cover_range» : MethodDef where
 def Range__sr_v.«__sr_shown» : MethodDef where
   name := "__sr_shown"
   params := []
-  body := (.send (.interp [(.ivar "@a"), (.ite (.ivar "@x") (.str "...") (.str "..")), (.ivar "@b")]) "%str_new" [])
+  body := (.send (.interp [(.seq (.assign "%bt11v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt11v") "Array") (.isA (.var "%bt11v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt11v")]) (.var "%bt11v"))), (.seq (.assign "%bt12v" (.ite (.ivar "@x") (.str "...") (.str ".."))) (.ite (.orOp (.isA (.var "%bt12v") "Array") (.isA (.var "%bt12v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt12v")]) (.var "%bt12v"))), (.seq (.assign "%bt13v" (.ivar "@b")) (.ite (.orOp (.isA (.var "%bt13v") "Array") (.isA (.var "%bt13v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt13v")]) (.var "%bt13v")))]) "%str_new" [])
 
 /-- `class Range__sr_v` の `def inspect()` -/
 def Range__sr_v.«inspect» : MethodDef where
   name := "inspect"
   params := []
-  body := (.send (.interp [(.ite (.andOp (.isA (.ivar "@a") "NilClass") (.notOp (.isA (.ivar "@b") "NilClass"))) (.str "") (.send (.ivar "@a") "inspect" [])), (.ite (.ivar "@x") (.str "...") (.str "..")), (.ite (.andOp (.isA (.ivar "@b") "NilClass") (.notOp (.isA (.ivar "@a") "NilClass"))) (.str "") (.send (.ivar "@b") "inspect" []))]) "%str_new" [])
+  body := (.send (.interp [(.seq (.assign "%bt15v" (.ite (.andOp (.isA (.ivar "@a") "NilClass") (.notOp (.isA (.ivar "@b") "NilClass"))) (.str "") (.seq (.assign "%bt14v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt14v") "Array") (.isA (.var "%bt14v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt14v")]) (.send (.var "%bt14v") "inspect" []))))) (.ite (.orOp (.isA (.var "%bt15v") "Array") (.isA (.var "%bt15v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt15v")]) (.var "%bt15v"))), (.seq (.assign "%bt16v" (.ite (.ivar "@x") (.str "...") (.str ".."))) (.ite (.orOp (.isA (.var "%bt16v") "Array") (.isA (.var "%bt16v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt16v")]) (.var "%bt16v"))), (.seq (.assign "%bt18v" (.ite (.andOp (.isA (.ivar "@b") "NilClass") (.notOp (.isA (.ivar "@a") "NilClass"))) (.str "") (.seq (.assign "%bt17v" (.ivar "@b")) (.ite (.orOp (.isA (.var "%bt17v") "Array") (.isA (.var "%bt17v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt17v")]) (.send (.var "%bt17v") "inspect" []))))) (.ite (.orOp (.isA (.var "%bt18v") "Array") (.isA (.var "%bt18v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt18v")]) (.var "%bt18v")))]) "%str_new" [])
 
 /-- `class Range__sr_v` の `def __sr_same?(v)` -/
 def Range__sr_v.«__sr_same?» : MethodDef where
@@ -189,7 +189,7 @@ def «Range__sr_v» : ClassDef where
 def «__sr_time?» : MethodDef where
   name := "__sr_time?"
   params := ["e"]
-  body := (.opCall .eq (.interp [(.send .nil "%conv" [(.str "%class"), (.var "e")])]) (.str "Time"))
+  body := (.opCall .eq (.interp [(.seq (.assign "%bt19v" (.send .nil "%conv" [(.str "%class"), (.var "e")])) (.ite (.orOp (.isA (.var "%bt19v") "Array") (.isA (.var "%bt19v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt19v")]) (.var "%bt19v")))]) (.str "Time"))
 
 /-- `def __sr_range(a, b, x)` -/
 def «__sr_range» : MethodDef where
@@ -237,7 +237,7 @@ def Version.«succ» : MethodDef where
 def Version.«inspect» : MethodDef where
   name := "inspect"
   params := []
-  body := (.send (.interp [(.str "v"), (.call "__sr_range_text" [(.send .self "number" [])])]) "%str_new" [])
+  body := (.send (.interp [(.str "v"), (.seq (.assign "%bt20v" (.call "__sr_range_text" [(.send .self "number" [])])) (.ite (.orOp (.isA (.var "%bt20v") "Array") (.isA (.var "%bt20v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt20v")]) (.var "%bt20v")))]) "%str_new" [])
 
 /-- `class Version` -/
 def «Version» : ClassDef where
@@ -440,7 +440,7 @@ theorem Range__sr_v.«__sr_less_eq» (call : Callee) : denote call VersionRange.
 /-- `class Range__sr_v` の `def __sr_strings()` を翻訳した Lean のコード。 -/
 def Range__sr_v.«__sr_strings» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "NilClass" (← ivar "@b")).truthy then (do
-      let _ ← assign "s" (← dispatch call (← interp [← ivar "@a"]) "%str_new" [])
+      let _ ← assign "s" (← dispatch call (← interp [← (do let _ ← assign "%bt1v" (← ivar "@a"); (if (← orM (do isAM "Array" (← var "%bt1v")) (do isAM "Hash" (← var "%bt1v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt1v"]) else (do var "%bt1v")))]) "%str_new" [])
       whileM (do pure (.bool true)) (do
         let _ ← yieldM [← var "s"]
         assign "s" (← dispatch call (← var "s") "succ" [])
@@ -477,7 +477,7 @@ theorem Range__sr_v.«__sr_walks?_eq» (call : Callee) : denote call VersionRang
 /-- `class Range__sr_v` の `def __sr_check()` を翻訳した Lean のコード。 -/
 def Range__sr_v.«__sr_check» (call : Callee) : RubyM Value := do
   let _ ← if (← notM (← dispatch call (← selfVal) "__sr_walks?" [])).truthy then (do
-      raiseCM "TypeError" (← interp [← strLit "can't iterate from ", ← dispatch call .nil "%conv" [← strLit "%class", ← ivar "@a"]])
+      raiseCM "TypeError" (← interp [← strLit "can't iterate from ", ← (do let _ ← assign "%bt2v" (← dispatch call .nil "%conv" [← strLit "%class", ← ivar "@a"]); (if (← orM (do isAM "Array" (← var "%bt2v")) (do isAM "Hash" (← var "%bt2v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt2v"]) else (do var "%bt2v")))])
     ) else (do
       pure .nil
     )
@@ -509,7 +509,7 @@ def Range__sr_v.«each» (call : Callee) : RubyM Value := do
       ))
     ) else (do
       if (← isAM "Symbol" (← ivar "@a")).truthy then
-        let _ ← assign "s" (← dispatch call (← interp [← ivar "@a"]) "%str_new" [])
+        let _ ← assign "s" (← dispatch call (← interp [← (do let _ ← assign "%bt4v" (← ivar "@a"); (if (← orM (do isAM "Array" (← var "%bt4v")) (do isAM "Hash" (← var "%bt4v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt4v"]) else (do var "%bt4v")))]) "%str_new" [])
         let _ ← if (← isAM "NilClass" (← ivar "@b")).truthy then (do
             whileM (do pure (.bool true)) (do
               let _ ← yieldM [← dispatch call (← var "s") "to_sym" []]
@@ -518,7 +518,7 @@ def Range__sr_v.«each» (call : Callee) : RubyM Value := do
           ) else (do
             pure .nil
           )
-        sendBlock call (← var "s") "upto" [← interp [← ivar "@b"], ← ivar "@x"] (blockM ["t"] ["t"] (do
+        sendBlock call (← var "s") "upto" [← interp [← (do let _ ← assign "%bt3v" (← ivar "@b"); (if (← orM (do isAM "Array" (← var "%bt3v")) (do isAM "Hash" (← var "%bt3v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt3v"]) else (do var "%bt3v")))], ← ivar "@x"] (blockM ["t"] ["t"] (do
           yieldM [← dispatch call (← var "t") "to_sym" []]
         ))
       else
@@ -573,7 +573,7 @@ def Range__sr_v.«size» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← if (← notM (← dispatch call (← selfVal) "__sr_walks?" [])).truthy then (do
-      raiseCM "TypeError" (← interp [← strLit "can't iterate from ", ← dispatch call .nil "%conv" [← strLit "%class", ← ivar "@a"]])
+      raiseCM "TypeError" (← interp [← strLit "can't iterate from ", ← (do let _ ← assign "%bt5v" (← dispatch call .nil "%conv" [← strLit "%class", ← ivar "@a"]); (if (← orM (do isAM "Array" (← var "%bt5v")) (do isAM "Hash" (← var "%bt5v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt5v"]) else (do var "%bt5v")))])
     ) else (do
       pure .nil
     )
@@ -586,7 +586,7 @@ theorem Range__sr_v.«size_eq» (call : Callee) : denote call VersionRange.Range
 /-- `class Range__sr_v` の `def first(*n)` を翻訳した Lean のコード。 -/
 def Range__sr_v.«first» (call : Callee) : RubyM Value := do
   let _ ← if (← andM (do binopM call .gt (← dispatch call (← var "n") "size" []) (← lit 1)) (do notM (← isAM "NilClass" (← ivar "@a")))).truthy then (do
-      raiseCM "ArgumentError" (← interp [← strLit "wrong number of arguments (given ", ← dispatch call (← var "n") "size" [], ← strLit ", expected 1)"])
+      raiseCM "ArgumentError" (← interp [← strLit "wrong number of arguments (given ", ← (do let _ ← assign "%bt6v" (← dispatch call (← var "n") "size" []); (if (← orM (do isAM "Array" (← var "%bt6v")) (do isAM "Hash" (← var "%bt6v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt6v"]) else (do var "%bt6v"))), ← strLit ", expected 1)"])
     ) else (do
       pure .nil
     )
@@ -642,7 +642,7 @@ theorem Range__sr_v.«__sr_count_eq» (call : Callee) : denote call VersionRange
 /-- `class Range__sr_v` の `def last(*n)` を翻訳した Lean のコード。 -/
 def Range__sr_v.«last» (call : Callee) : RubyM Value := do
   let _ ← if (← andM (do binopM call .gt (← dispatch call (← var "n") "size" []) (← lit 1)) (do notM (← isAM "NilClass" (← ivar "@b")))).truthy then (do
-      raiseCM "ArgumentError" (← interp [← strLit "wrong number of arguments (given ", ← dispatch call (← var "n") "size" [], ← strLit ", expected 0..1)"])
+      raiseCM "ArgumentError" (← interp [← strLit "wrong number of arguments (given ", ← (do let _ ← assign "%bt7v" (← dispatch call (← var "n") "size" []); (if (← orM (do isAM "Array" (← var "%bt7v")) (do isAM "Hash" (← var "%bt7v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt7v"]) else (do var "%bt7v"))), ← strLit ", expected 0..1)"])
     ) else (do
       pure .nil
     )
@@ -663,7 +663,7 @@ theorem Range__sr_v.«last_eq» (call : Callee) : denote call VersionRange.Range
 /-- `class Range__sr_v` の `def max(*n, &f)` を翻訳した Lean のコード。 -/
 def Range__sr_v.«max» (call : Callee) : RubyM Value := do
   let _ ← if (← andM (do binopM call .gt (← dispatch call (← var "n") "size" []) (← lit 1)) (do notM (← isAM "NilClass" (← ivar "@b")))).truthy then (do
-      raiseCM "ArgumentError" (← interp [← strLit "wrong number of arguments (given ", ← dispatch call (← var "n") "size" [], ← strLit ", expected 0..1)"])
+      raiseCM "ArgumentError" (← interp [← strLit "wrong number of arguments (given ", ← (do let _ ← assign "%bt10v" (← dispatch call (← var "n") "size" []); (if (← orM (do isAM "Array" (← var "%bt10v")) (do isAM "Hash" (← var "%bt10v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt10v"]) else (do var "%bt10v"))), ← strLit ", expected 0..1)"])
     ) else (do
       pure .nil
     )
@@ -684,16 +684,16 @@ def Range__sr_v.«max» (call : Callee) : RubyM Value := do
           pure .nil
         )
       returnM (← (if (← dispatch call (← var "n") "empty?" []).truthy then (do (do
-        let _ ← assign "%bp1r" (← dispatch call (← selfVal) "to_a" [])
-        (if (← (if (← isAM "Range__sr_v" (← var "%bp1r")).truthy then (do pure (.bool false)) else (do orM (do orM (do orM (do orM (do orM (do isAM "Array" (← var "%bp1r")) (do isAM "Hash" (← var "%bp1r"))) (do isAM "Range" (← var "%bp1r"))) (do isAM "Integer" (← var "%bp1r"))) (do isAM "String" (← var "%bp1r"))) (do isAM "Enumerator" (← var "%bp1r"))))).truthy then (do sendBlock call (← var "%bp1r") "max" [] (blockM ["a", "b"] ["a", "b"] (do
+        let _ ← assign "%bp8r" (← dispatch call (← selfVal) "to_a" [])
+        (if (← (if (← isAM "Range__sr_v" (← var "%bp8r")).truthy then (do pure (.bool false)) else (do orM (do orM (do orM (do orM (do orM (do isAM "Array" (← var "%bp8r")) (do isAM "Hash" (← var "%bp8r"))) (do isAM "Range" (← var "%bp8r"))) (do isAM "Integer" (← var "%bp8r"))) (do isAM "String" (← var "%bp8r"))) (do isAM "Enumerator" (← var "%bp8r"))))).truthy then (do sendBlock call (← var "%bp8r") "max" [] (blockM ["a", "b"] ["a", "b"] (do
           dispatch call (← cvar "f") "call" [← var "a", ← var "b"]
-        ))) else (do sendProcM call (← var "%bp1r") "max" [] (← procM false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) true))
+        ))) else (do sendProcM call (← var "%bp8r") "max" [] (← procM false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) true))
       )) else (do (do
-        let _ ← assign "%bp2r" (← dispatch call (← selfVal) "to_a" [])
-        let _ ← assign "%bp2a0" (← dispatch call (← var "n") "[]" [← lit 0])
-        (if (← (if (← isAM "Range__sr_v" (← var "%bp2r")).truthy then (do pure (.bool false)) else (do orM (do orM (do orM (do orM (do orM (do isAM "Array" (← var "%bp2r")) (do isAM "Hash" (← var "%bp2r"))) (do isAM "Range" (← var "%bp2r"))) (do isAM "Integer" (← var "%bp2r"))) (do isAM "String" (← var "%bp2r"))) (do isAM "Enumerator" (← var "%bp2r"))))).truthy then (do sendBlock call (← var "%bp2r") "max" [← var "%bp2a0"] (blockM ["a", "b"] ["a", "b"] (do
+        let _ ← assign "%bp9r" (← dispatch call (← selfVal) "to_a" [])
+        let _ ← assign "%bp9a0" (← dispatch call (← var "n") "[]" [← lit 0])
+        (if (← (if (← isAM "Range__sr_v" (← var "%bp9r")).truthy then (do pure (.bool false)) else (do orM (do orM (do orM (do orM (do orM (do isAM "Array" (← var "%bp9r")) (do isAM "Hash" (← var "%bp9r"))) (do isAM "Range" (← var "%bp9r"))) (do isAM "Integer" (← var "%bp9r"))) (do isAM "String" (← var "%bp9r"))) (do isAM "Enumerator" (← var "%bp9r"))))).truthy then (do sendBlock call (← var "%bp9r") "max" [← var "%bp9a0"] (blockM ["a", "b"] ["a", "b"] (do
           dispatch call (← cvar "f") "call" [← var "a", ← var "b"]
-        ))) else (do sendProcM call (← var "%bp2r") "max" [← var "%bp2a0"] (← procM false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) true))
+        ))) else (do sendProcM call (← var "%bp9r") "max" [← var "%bp9a0"] (← procM false ["a", "b"] ["f"] (.send (.cvar "f") "call" [(.var "a"), (.var "b")])) true))
       ))))
     ) else (do
       pure .nil
@@ -806,7 +806,7 @@ theorem Range__sr_v.«__sr_cover_range_eq» (call : Callee) : denote call Versio
 
 /-- `class Range__sr_v` の `def __sr_shown()` を翻訳した Lean のコード。 -/
 def Range__sr_v.«__sr_shown» (call : Callee) : RubyM Value := do
-  dispatch call (← interp [← ivar "@a", ← (if (← ivar "@x").truthy then (do strLit "...") else (do strLit "..")), ← ivar "@b"]) "%str_new" []
+  dispatch call (← interp [← (do let _ ← assign "%bt11v" (← ivar "@a"); (if (← orM (do isAM "Array" (← var "%bt11v")) (do isAM "Hash" (← var "%bt11v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt11v"]) else (do var "%bt11v"))), ← (do let _ ← assign "%bt12v" (← (if (← ivar "@x").truthy then (do strLit "...") else (do strLit ".."))); (if (← orM (do isAM "Array" (← var "%bt12v")) (do isAM "Hash" (← var "%bt12v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt12v"]) else (do var "%bt12v"))), ← (do let _ ← assign "%bt13v" (← ivar "@b"); (if (← orM (do isAM "Array" (← var "%bt13v")) (do isAM "Hash" (← var "%bt13v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt13v"]) else (do var "%bt13v")))]) "%str_new" []
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Range__sr_v.«__sr_shown_eq» (call : Callee) : denote call VersionRange.Range__sr_v.«__sr_shown».body = Range__sr_v.«__sr_shown» call := by
@@ -814,7 +814,7 @@ theorem Range__sr_v.«__sr_shown_eq» (call : Callee) : denote call VersionRange
 
 /-- `class Range__sr_v` の `def inspect()` を翻訳した Lean のコード。 -/
 def Range__sr_v.«inspect» (call : Callee) : RubyM Value := do
-  dispatch call (← interp [← (if (← andM (do isAM "NilClass" (← ivar "@a")) (do notM (← isAM "NilClass" (← ivar "@b")))).truthy then (do strLit "") else (do dispatch call (← ivar "@a") "inspect" [])), ← (if (← ivar "@x").truthy then (do strLit "...") else (do strLit "..")), ← (if (← andM (do isAM "NilClass" (← ivar "@b")) (do notM (← isAM "NilClass" (← ivar "@a")))).truthy then (do strLit "") else (do dispatch call (← ivar "@b") "inspect" []))]) "%str_new" []
+  dispatch call (← interp [← (do let _ ← assign "%bt15v" (← (if (← andM (do isAM "NilClass" (← ivar "@a")) (do notM (← isAM "NilClass" (← ivar "@b")))).truthy then (do strLit "") else (do (do let _ ← assign "%bt14v" (← ivar "@a"); (if (← orM (do isAM "Array" (← var "%bt14v")) (do isAM "Hash" (← var "%bt14v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt14v"]) else (do dispatch call (← var "%bt14v") "inspect" [])))))); (if (← orM (do isAM "Array" (← var "%bt15v")) (do isAM "Hash" (← var "%bt15v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt15v"]) else (do var "%bt15v"))), ← (do let _ ← assign "%bt16v" (← (if (← ivar "@x").truthy then (do strLit "...") else (do strLit ".."))); (if (← orM (do isAM "Array" (← var "%bt16v")) (do isAM "Hash" (← var "%bt16v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt16v"]) else (do var "%bt16v"))), ← (do let _ ← assign "%bt18v" (← (if (← andM (do isAM "NilClass" (← ivar "@b")) (do notM (← isAM "NilClass" (← ivar "@a")))).truthy then (do strLit "") else (do (do let _ ← assign "%bt17v" (← ivar "@b"); (if (← orM (do isAM "Array" (← var "%bt17v")) (do isAM "Hash" (← var "%bt17v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt17v"]) else (do dispatch call (← var "%bt17v") "inspect" [])))))); (if (← orM (do isAM "Array" (← var "%bt18v")) (do isAM "Hash" (← var "%bt18v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt18v"]) else (do var "%bt18v")))]) "%str_new" []
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Range__sr_v.«inspect_eq» (call : Callee) : denote call VersionRange.Range__sr_v.«inspect».body = Range__sr_v.«inspect» call := by
@@ -841,7 +841,7 @@ theorem Range__sr_v.«<=>_eq» (call : Callee) : denote call VersionRange.Range_
 
 /-- `def __sr_time?(e)` を翻訳した Lean のコード（引数はローカル変数 `e`）。 -/
 def «__sr_time?» (call : Callee) : RubyM Value := do
-  binopM call .eq (← interp [← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]]) (← strLit "Time")
+  binopM call .eq (← interp [← (do let _ ← assign "%bt19v" (← dispatch call .nil "%conv" [← strLit "%class", ← var "e"]); (if (← orM (do isAM "Array" (← var "%bt19v")) (do isAM "Hash" (← var "%bt19v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt19v"]) else (do var "%bt19v")))]) (← strLit "Time")
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «__sr_time?_eq» (call : Callee) : denote call VersionRange.«__sr_time?».body = «__sr_time?» call := by
@@ -954,7 +954,7 @@ theorem Version.«succ_eq» (call : Callee) : denote call VersionRange.Version.�
 
 /-- `class Version` の `def inspect()` を翻訳した Lean のコード。 -/
 def Version.«inspect» (call : Callee) : RubyM Value := do
-  dispatch call (← interp [← strLit "v", ← call "__sr_range_text" [← dispatch call (← selfVal) "number" []]]) "%str_new" []
+  dispatch call (← interp [← strLit "v", ← (do let _ ← assign "%bt20v" (← call "__sr_range_text" [← dispatch call (← selfVal) "number" []]); (if (← orM (do isAM "Array" (← var "%bt20v")) (do isAM "Hash" (← var "%bt20v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt20v"]) else (do var "%bt20v")))]) "%str_new" []
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Version.«inspect_eq» (call : Callee) : denote call VersionRange.Version.«inspect».body = Version.«inspect» call := by

@@ -713,7 +713,7 @@ theorem min_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_min_by") = 
         rw [hp] at hb hk hfd
         simp at hb hk
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
-          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, lit_run, blockMarker]
+          hfd, hm, handleO, excO, hk, dispatch_cmp_prim _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, lit_run, blockMarker]
         by_cases hlt : cmpI (kf xs[i]) bk < 0
         · have hlt' : kf xs[i] < bk := cmpI_neg.mp hlt
           simp -implicitDefEqProofs only [hlt, ite_true]
@@ -787,7 +787,7 @@ theorem max_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_max_by") = 
         rw [hp] at hb hk hfd
         simp at hb hk
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
-          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_gt, lit_run, blockMarker]
+          hfd, hm, handleO, excO, hk, dispatch_cmp_prim _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_gt, lit_run, blockMarker]
         by_cases hlt : 0 < cmpI (kf xs[i]) bk
         · have hlt' : bk < kf xs[i] := cmpI_pos.mp hlt
           simp -implicitDefEqProofs only [hlt, ite_true]
@@ -830,7 +830,7 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
   simp [enumrWrapM, enumrWrapNames, Expr.withEnumr, methodKey, List.find?, enumByM, enumByE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, cmpChkE, cmpIntE]
   have hpr : ((cmpClassE "Array" (Expr.var enumY)).hasProcRet || (cmpReprE "Array" (Expr.var enumK)).hasProcRet ||
-      (enumByNE "min_by" (BinOp.lt == BinOp.gt)).hasProcRet || (enumrNewE "min_by" (Expr.var cmpA)).hasProcRet) = false := by
+      (enumByNE "min_by" (BinOp.lt == BinOp.gt)).hasProcRet || (enumrOptE "min_by").hasProcRet) = false := by
     decide
   simp -implicitDefEqProofs only [hpr]
   generalize hB : Expr.seq _ _ = B
@@ -873,7 +873,7 @@ theorem arr_min_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
         rw [hp] at hb hk hfd
         simp at hb hk
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
-          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, hii,
+          hfd, hm, handleO, excO, hk, dispatch_cmp_prim _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, hii,
           binop, binopO, evalBinOp_lt, lit_run, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote,
           denoteArgs_cons, denoteArgs_nil]
         by_cases hlt : cmpI (kf xs[i]) bk < 0
@@ -917,7 +917,7 @@ theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
   simp [enumrWrapM, enumrWrapNames, Expr.withEnumr, methodKey, List.find?, enumByM, enumByE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, cmpChkE, cmpIntE]
   have hpr : ((cmpClassE "Array" (Expr.var enumY)).hasProcRet || (cmpReprE "Array" (Expr.var enumK)).hasProcRet ||
-      (enumByNE "max_by" true).hasProcRet || (enumrNewE "max_by" (Expr.var cmpA)).hasProcRet) = false := by
+      (enumByNE "max_by" true).hasProcRet || (enumrOptE "max_by").hasProcRet) = false := by
     decide
   simp -implicitDefEqProofs only [hpr]
   generalize hB : Expr.seq _ _ = B
@@ -960,7 +960,7 @@ theorem arr_max_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {
         rw [hp] at hb hk hfd
         simp at hb hk
         simp [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
-          hfd, hm, handleO, excO, hk, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, hii,
+          hfd, hm, handleO, excO, hk, dispatch_cmp_prim _ (.int (kf xs[i])) (.int bk) rfl, spaceship_int, isAM_run, hni, hii,
           binop, binopO, evalBinOp_gt, lit_run, blockMarker, enumX, enumY, cmpVar, enumF, enumK, enumR, denote,
           denoteArgs_cons, denoteArgs_nil]
         by_cases hlt : 0 < cmpI (kf xs[i]) bk
@@ -2063,7 +2063,7 @@ theorem minmax_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some Enumera
         rw [hp] at hb hk hfd
         simp at hb hk
         simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_ite,
-          hfd, handleO, excO, hb, hk, dispatch_cmp _ (.int ns[i]) (.int mn) rfl, dispatch_cmp _ (.int ns[i]) (.int mx) rfl,
+          hfd, handleO, excO, hb, hk, dispatch_cmp_prim _ (.int ns[i]) (.int mn) rfl, dispatch_cmp_prim _ (.int ns[i]) (.int mx) rfl,
           spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, evalBinOp_gt, lit_run]
         simp -implicitDefEqProofs only [cmpI_neg, cmpI_pos]
         by_cases h1 : ns[i] < mn <;> by_cases h2 : mx < ns[i] <;> simp -implicitDefEqProofs only [h1, h2, ite_true, ite_false] <;>
@@ -2157,7 +2157,7 @@ theorem minmax_strs_call (ms : Methods) (hf : ms.find? "__enum_minmax" = some En
         rw [hp] at hb hk hfd
         simp at hb hk
         simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, var, env_lookup_eq, lookup_set_ite,
-          hfd, handleO, excO, hb, hk, dispatch_cmp _ (.str ns[i]) (.str mn) rfl, dispatch_cmp _ (.str ns[i]) (.str mx) rfl,
+          hfd, handleO, excO, hb, hk, dispatch_cmp_prim _ (.str ns[i]) (.str mn) rfl, dispatch_cmp_prim _ (.str ns[i]) (.str mx) rfl,
           spaceship, isAM_run, hni, binop, binopO, evalBinOp_lt, evalBinOp_gt, lit_run]
         simp -implicitDefEqProofs only [← charsCmp_swap]
         by_cases h1 : charsCmp ns[i].toList mn.toList < 0 <;> by_cases h2 : charsCmp mx.toList ns[i].toList < 0 <;> simp -implicitDefEqProofs only [h1, h2, ite_true, ite_false] <;>
@@ -2283,7 +2283,7 @@ theorem minmax_by_call (ms : Methods) (hn : ms.find? (blockName "__enum_minmax_b
         rw [hp] at hb hk hfd; rw [hq0] at hb2 hk2
         simp at hb hk hb2 hk2
         simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
-          hfd, hm, handleO, excO, hk, hk2, dispatch_cmp _ (.int (kf xs[i])) (.int bk) rfl, dispatch_cmp _ (.int (kf xs[i])) (.int ck) rfl,
+          hfd, hm, handleO, excO, hk, hk2, dispatch_cmp_prim _ (.int (kf xs[i])) (.int bk) rfl, dispatch_cmp_prim _ (.int (kf xs[i])) (.int ck) rfl,
           spaceship_int, isAM_run, hni, binop, binopO, evalBinOp_lt, evalBinOp_gt, lit_run, blockMarker]
         simp -implicitDefEqProofs only [cmpI_neg, cmpI_pos]
         by_cases h1 : kf xs[i] < bk <;> by_cases h2 : ck < kf xs[i] <;> simp -implicitDefEqProofs only [h1, h2, ite_true, ite_false] <;>
@@ -2391,7 +2391,7 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
           simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
             hh, hm, handleO, excO, enumX, enumY, cmpVar, enumL, enumQ, denote, denoteArgs_cons, denoteArgs_nil, blockMarker,
             enumW, enumK, enumJ, enumP, enumT, hl, hqq, hf,
-            dispatch_cmp _ (.int (kf xs[j])) (.int (kf xs[j + 1])) rfl, spaceship_int, isAM_run, hni,
+            dispatch_cmp_prim _ (.int (kf xs[j])) (.int (kf xs[j + 1])) rfl, spaceship_int, isAM_run, hni,
             binop, binopO, evalBinOp_lt, evalBinOp_eq, lit_run]
           simp -implicitDefEqProofs only [cmpI_zero, cmpI_neg]
           by_cases h1 : kf xs[j] = kf xs[j + 1]
@@ -2420,9 +2420,9 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
           simp (config := {maxSteps := 20000000}) [Block.run, blockM, blockO, bindParams, rubym, yieldM, yieldO, hc, hq', var, env_lookup_eq, lookup_set_ite,
             hh, hm, handleO, excO, enumX, enumY, cmpVar, enumL, enumQ, denote, denoteArgs_cons, denoteArgs_nil, blockMarker,
             enumW, enumK, enumJ, enumP, enumT, hl, hqq, hf, hp, ht,
-            dispatch_cmp _ (.int (kf xs[j])) (.int (kf xs[j + 1])) rfl, dispatch_cmp _ (.int (kf xs[j])) (.int bk) rfl,
-            dispatch_cmp _ (.int (kf xs[j + 1])) (.int bk) rfl, dispatch_cmp _ (.int (kf xs[j])) (.int ck) rfl,
-            dispatch_cmp _ (.int (kf xs[j + 1])) (.int ck) rfl, spaceship_int, isAM_run, hni,
+            dispatch_cmp_prim _ (.int (kf xs[j])) (.int (kf xs[j + 1])) rfl, dispatch_cmp_prim _ (.int (kf xs[j])) (.int bk) rfl,
+            dispatch_cmp_prim _ (.int (kf xs[j + 1])) (.int bk) rfl, dispatch_cmp_prim _ (.int (kf xs[j])) (.int ck) rfl,
+            dispatch_cmp_prim _ (.int (kf xs[j + 1])) (.int ck) rfl, spaceship_int, isAM_run, hni,
             binop, binopO, evalBinOp_lt, evalBinOp_gt, evalBinOp_eq, lit_run]
           simp -implicitDefEqProofs only [cmpI_zero, cmpI_neg, cmpI_pos]
           by_cases h1 : kf xs[j] = kf xs[j + 1] <;> by_cases h4 : kf xs[j] < kf xs[j + 1] <;>
@@ -2482,7 +2482,7 @@ theorem arr_minmax_by_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
         simp at hmn hp hmx ht hf
         simp [bindO, hh, hf, hl, hqq, hp, ht, hsh, hso, hsf, arrLit, allocO, denote, rubym, var, Env.lookup, lookup_filter_keep, List.lookup,
           denoteArgs_cons, denoteArgs_nil, enumP, enumT, enumQ, enumL, cmpVar,
-          dispatch_cmp _ (.int (kf xs[j])) (.int bk) rfl, dispatch_cmp _ (.int (kf xs[j])) (.int ck) rfl, spaceship_int,
+          dispatch_cmp_prim _ (.int (kf xs[j])) (.int bk) rfl, dispatch_cmp_prim _ (.int (kf xs[j])) (.int ck) rfl, spaceship_int,
           hni, evalBinOp_lt, evalBinOp_gt]
         simp -implicitDefEqProofs only [cmpI_neg, cmpI_pos]
         by_cases a1 : kf xs[j] < bk <;> by_cases a3 : ck < kf xs[j] <;> simp [a1, a3, byPick, hmn, hmx, List.lookup, hq0, lookup_filter_keep]

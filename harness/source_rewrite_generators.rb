@@ -119,7 +119,7 @@ module SourceRewrite
       cls = "#{CLASS}#{n}"
       # 意味論は、覚えたメソッドの名前で、ブロックに渡る値の数を決める
       name = pair ? "each_with_index" : "each"
-      @edits[gen.node] = -> { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.to_enum(:#{name})" }
+      @edits[gen.node] = -> { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.#{to_enum(name)}" }
       init = names.empty? ? "" : "def initialize(#{names.join(", ")}); #{names.map { |x| "@#{x} = #{x}" }.join("; ")}; end; "
       "class #{cls}; #{init}def #{name}; ".b + each + "; end; end; ".b
     rescue GiveUp

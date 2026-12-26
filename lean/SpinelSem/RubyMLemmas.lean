@@ -153,12 +153,22 @@ theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) 
 theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp)
     (ha : (f = "to_a") = False := by simp) (hh : (f = "to_h") = False := by simp) (hc : (f = "%conv") = False := by simp) :
     dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf ha hh hc
-/-- 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。 -/
+/-- 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。文字列とユーザーのクラスのオブジェクト w は、w の `to_str` か
+`<=>` を呼ぶ（`strCmpO`。docs/decisions/2026-12-26-object-order.md）。 -/
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false)
     (hr : strArgRefs "<=>" [w] = false := by simp [strArgRefs]) :
-    dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
-  cases v <;> simp_all [dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
+    dispatch call v "<=>" [w] c st =
+      match (generalizing := false) v, convUserObj w with
+      | .str s, some _ => strCmpO c.mode (fun g ws s => call g ws c s) s [w] st
+      | v, _ => liftE st (spaceship c.mode v w) := by
+  cases hw : convUserObj w <;> cases v <;> simp_all [strCmpO, dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
     enumFallback, frangeFallback, builtinEnumPlainNames, strArrNames, rangeNArg]
+/-- `dispatch_cmp` の、どちらもユーザーのクラスのオブジェクトでない場合。 -/
+theorem dispatch_cmp_prim (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false)
+    (hw : convUserObj w = none := by simp [convUserObj]) (hr : strArgRefs "<=>" [w] = false := by simp [strArgRefs]) :
+    dispatch call v "<=>" [w] c st = liftE st (spaceship c.mode v w) := by
+  rw [dispatch_cmp call v w hv hr, hw]
+  cases v <;> rfl
 theorem dispatch_str (call : Callee) (s : String) (f : String) (vs : List Value)
     (h1 : (f = "split") = False := by simp) (h2 : (f = "chars") = False := by simp)
     (hb : isBuiltinMethod "String" f = true := by decide) (h3 : (f = "dup") = False := by simp)

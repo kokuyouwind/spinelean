@@ -457,6 +457,17 @@ theorem builtinEnumTarget_enumrInit :
     builtinEnumTarget? "Enumerator#initialize" = some (enumrInitM, false) := by
   kernel_rfl
 
+/-- `inspect` のための印（`enumrAsE`）は、Enumerator の `@%as` を書くだけで、同じ番地を返す。 -/
+theorem convO_enumr_as (mode : IntMode) (inv : String → List Value → St → Outcome Value) {a : Nat} {t : Value} {st : St}
+    {fs : List (String × Value)} (h : fieldsGet st.heap a = some fs) :
+    convO mode inv [.str "%enumr_as", .ref "Enumerator" a, t] st =
+      (.ok (.ref "Enumerator" a), st.setHeap a (.fields (Env.ivarUpd fs "@%as" t))) := by
+  simp [convO, convKind, convUserObj, convToARecv, nilConvO, h]
+
+/-- 整数は NilClass の値でない。 -/
+theorem isAVH_int_nilClass (h : Heap) (n : Int) : isAVH h (.int n) "NilClass" = false := by
+  rw [isAVH_reserved h _ (by decide)]; rfl
+
 /-- `xs.each`（ブロックなし）は、ヒープの末尾に、配列の `each` を覚えた Enumerator を作る（位置 0）。 -/
 theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Array" b) "each" [] c st =

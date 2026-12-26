@@ -93,6 +93,7 @@ check-diff: misfit-call-check
 check-diff: missing-method-check
 check-diff: number-convert-check
 check-diff: numeric-edge-check
+check-diff: object-order-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: rational-operands-check
@@ -583,6 +584,11 @@ missing-method-check: $(LEAN_DEP)
 .PHONY: numeric-edge-check
 numeric-edge-check: $(LEAN_DEP)
 	$(CRUBY) harness/numeric_edge_check.rb --seed 1 --count 80
+
+# オブジェクトの並べ替え・inspect・join・Hash のキー・dig のランダムな差分テスト（CRuby・Spinel・意味論。docs/decisions/2026-12-26-object-order.md）
+.PHONY: object-order-check
+object-order-check: $(LEAN_DEP)
+	$(CRUBY) harness/object_order_check.rb --seed 1 --count 80
 
 # 同一性で比べる Set・Set の freeze・Hash をキーにする Hash のランダムな差分テスト（固定シードの軽い版。
 # docs/decisions/2026-12-23-set-hash-rest.md）

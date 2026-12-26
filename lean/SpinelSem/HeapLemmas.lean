@@ -36,6 +36,8 @@ theorem dispatch_array_search (call : Callee) (a : Nat) {f : String}
 /-- 整数の配列から整数を探すのに、要素の `==` は呼ばない。 -/
 theorem arrSearchRoute_ints {h : Heap} {a : Nat} {ns : List Int} (ha : arrGet h a = some (ns.map .int)) (f : String) (n : Int) :
     arrSearchRoute h a f [.int n] = none := by
+  by_cases hs : f = "<=>"
+  · simp [arrSearchRoute, hs]
   have hc : ∀ p ∈ arrSearchCands h f (ns.map .int), eqMayCall p.1 = false := by
     intro p hp
     unfold arrSearchCands at hp
@@ -45,7 +47,7 @@ theorem arrSearchRoute_ints {h : Heap} {a : Nat} {ns : List Int} (ha : arrGet h 
   have : (arrSearchCands h f (ns.map .int)).any (fun p => eqMayCall p.1) = false := by
     simp only [List.any_eq_false, Bool.not_eq_true]; exact hc
   have hn : eqMayCall (.int n) = false := rfl
-  simp only [arrSearchRoute, arrGetF, ha, hn, this, Bool.or_self, Bool.false_eq_true, ite_false]
+  simp only [arrSearchRoute, hs, arrGetF, ha, hn, this, Bool.or_self, Bool.false_eq_true, ite_false]
 
 theorem arrSearchO_ints {mode : IntMode} {inv : String → List Value → St → Outcome Value} {st : St} {a : Nat} {ns : List Int}
     (ha : arrGet st.heap a = some (ns.map .int)) (f : String) (n : Int) :
@@ -56,10 +58,19 @@ theorem dispatch_array_count (call : Callee) (a : Nat) :
     dispatch call (.ref "Array" a) "count" [] c st = arraySendO c.mode a "count" [] st :=
   dispatch_array_search call a (by simp) [] rfl
 
-/-- 配列の `min`・`max`・`sort` は、要素がどれもユーザーのクラスのオブジェクトの配列でなければ（`objCmpRoute`）組み込みのメソッド。 -/
+@[simp] theorem aryOrderO_ok (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value)
+    (v : Value) (st1 st : St) : aryOrderO mode inv a f vs (.ok v, st1) st = (.ok v, st1) := rfl
+
+@[simp] theorem aryOrderO_exc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value)
+    (cls m : String) (v : Value) (st1 st : St) :
+    aryOrderO mode inv a f vs (.error (.exc cls m v), st1) st = (.error (.exc cls m v), st1) := rfl
+
+/-- 配列の `min`・`max`・`sort` は、要素がどれもユーザーのクラスのオブジェクトの配列でなければ（`objCmpRoute`）組み込みのメソッド。
+その結果が値だけから決まらず対象外になったときだけ、要素の `<=>` を順に呼ぶ（`aryOrderO`。docs/decisions/2026-12-26-object-order.md）。 -/
 theorem dispatch_array_cmp (call : Callee) (a : Nat) {f : String} (hf : f = "min" ∨ f = "max" ∨ f = "sort") (vs : List Value)
     (hr : objCmpRoute vs (arrGet st.heap a) = false) (hv : vs = [] := by rfl) :
-    dispatch call (.ref "Array" a) f vs c st = arraySendO c.mode a f vs st := by
+    dispatch call (.ref "Array" a) f vs c st =
+      aryOrderO c.mode (fun g ws s => call g ws c s) a f vs (arraySendO c.mode a f vs st) st := by
   subst hv
   rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, objRouteName, hr]
 

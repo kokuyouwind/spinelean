@@ -38,7 +38,7 @@ theorem enumr_sum_yieldsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {c : Ctx
   rw [table_succ]
   simp [invokeO, h1, h2, h3, show ¬ "Enumerator#sum" = procCallName from by decide, builtinEnumTarget_enumrSum]
   simp [invokeBuiltinO, invokeDefO, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumrSumBody,
-    enumSumE, enumFoldE, enumEachE, Expr.eachTo, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE]
+    enumSumE, enumPushE, enumEachE, Expr.eachTo, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k + 4)) B c
       { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } =
@@ -51,12 +51,12 @@ theorem enumr_sum_yieldsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {c : Ctx
     let E0 : Env := [("%r", Value.int 0), ("%a", Value.int 0), ("self", Value.ref "Enumerator" a)]
     let J : Nat → St → Prop := fun i s => s.out = st.out ∧ ∃ E, s.frames = E :: st.frames ∧
       List.lookup "%r" E = some (.int (xs.take i).sum) ∧ List.lookup blockMarker E = none ∧
-      List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none
+      List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧ List.lookup "%s" E = none
     have hE := hpack Y { env := E0, out := st.out, heap := st.heap, frames := E0 :: st.frames } J trivial hst
       (fun i s e h => h) (fun i s t h => h)
-      ⟨rfl, E0, rfl, by simp [E0], by simp [E0, blockMarker], by simp [E0], by simp [E0], by simp [E0]⟩ ?step
+      ⟨rfl, E0, rfl, by simp [E0], by simp [E0, blockMarker], by simp [E0], by simp [E0], by simp [E0], by simp [E0]⟩ ?step
     case step =>
-      intro i hi s v ⟨hso, E, hsf, hr, hm, hx, hy, hc⟩ _ hRv
+      intro i hi s v ⟨hso, E, hsf, hr, hm, hx, hy, hc, hs0⟩ _ hRv
       subst hY
       have hv := hR i hi _ v hRv
       subst hv
@@ -70,7 +70,7 @@ theorem enumr_sum_yieldsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {c : Ctx
         rw [isAVH_reserved h _ (by decide)]; rfl
       simp [hfl, yieldArgs, bindParams, blockGivenM_run, hm1, rubym, isAM_run, orM_run, andM_run, enumX, enumY, cmpVar,
         Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hr, evalBinOp_add hf1]
-      refine ⟨_, _, ⟨rfl, rfl⟩, rfl, HeapUpd.refl _ _, hso, _, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      refine ⟨_, _, ⟨rfl, rfl⟩, rfl, HeapUpd.refl _ _, hso, _, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
         simp only [restoreVars, hx, hy, hc]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_set_self, hs1]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide),
@@ -78,11 +78,13 @@ theorem enumr_sum_yieldsW {W : Nat → Prop} {ms : Methods} {k a : Nat} {c : Ctx
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_self]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_self]
       · rw [lookup_filter_self]
-    obtain ⟨r, s', hcall, hse, hu, hso, E, hsf, hr, -⟩ := hE
+      · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide),
+          lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide), hs0]
+    obtain ⟨r, s', hcall, hse, hu, hso, E, hsf, hr, -, -, -, -, hs0⟩ := hE
     have hcb : { c with blk := some Y } = ({ mode := c.mode, fuel := c.fuel, blk := some Y } : Ctx) := rfl
     simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
     rw [callBlockO_ok (by rw [← hcb]; exact hcall) hsf]
-    simp [hr, List.take_of_length_le (by simp : xs.length ≤ xs.length)]
+    simp [hr, hs0, enumS, List.take_of_length_le (by simp : xs.length ≤ xs.length)]
     exact ⟨hso, hu⟩
   obtain ⟨S, h1, h2, h3⟩ := key
   rw [h1]

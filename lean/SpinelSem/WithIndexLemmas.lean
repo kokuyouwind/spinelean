@@ -887,9 +887,9 @@ theorem with_index_enumr {ms : Methods} {k b : Nat} {off : Int} {c : Ctx} {st : 
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_withIndexNB, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr2 : (enumrWithIndexE ((Expr.var enumU).ite (Expr.int 0) (Expr.var cmpA))).hasProcRet = false := by decide
   simp only [hpr2, withHomeO_false]
-  simp [enumrWithIndexE, denote, rubym, selfKey, cmpA, enumU, blockGivenM, blockMarker, isAM]
+  simp [enumrWithIndexE, enumrAsE, denote, rubym, selfKey, cmpA, enumU, blockGivenM, blockMarker, isAM]
   simp [enumI, Env.set, Env.lookup, List.lookup, List.filter, denoteArgs_nil, denoteArgs_cons, newObj, ctorName, methodKey]
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, symLit]
+  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, symLit, strLit, evalStr, denoteArgs_nil, denoteArgs_cons, newObj, ctorName, methodKey]
   simp only [table_succ]
   simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr3 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
@@ -898,7 +898,9 @@ theorem with_index_enumr {ms : Methods} {k b : Nat} {off : Int} {c : Ctx} {st : 
                         ((Expr.ivarSet enumrArg (Expr.var enumE3)).seq (Expr.var ctorKey))))).hasProcRet = false := by decide
   simp only [hpr3, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
-    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
+    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup, isAVH_int_nilClass]
+  rw [convO_enumr_as _ _ (fieldsGet_append_self _ _)]
+  simp [St.setHeap, Env.ivarUpd, Env.set, List.filter, catchRetO]
   refine ⟨_, fieldsGet_append_self _ _, ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
 

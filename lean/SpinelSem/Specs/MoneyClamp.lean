@@ -88,7 +88,7 @@ theorem cmp_call (a b : Nat) (fs gs : List (String × Value)) (x y : Int) (k : N
   have ho : var "other" c S = (.ok (.ref "Money" b), S) := by rw [var_run, hSe]; rfl
   simp only [MoneyClamp.Code.Money.«<=>», RubyM.bind_run, hi, ho, bindO_ok,
     dispatch_ref (cls := "Money") (f := "cents") _ _ (by simp) (by simp) (by simp),
-    reader_cents (hSh ▸ hb), hy, dispatch_cmp _ (.int x) (.int y) rfl, spaceship_int, liftE_ok]
+    reader_cents (hSh ▸ hb), hy, dispatch_cmp_prim _ (.int x) (.int y) rfl, spaceship_int, liftE_ok]
 
 /-- **`m.clamp(lo, hi)` の仕様**（Comparable#clamp）: lo の金額が hi より大きければ ArgumentError。そうでなければ、
 m の金額が lo と同じなら m、lo より小さいなら lo、hi より大きいなら hi、どれでもなければ m（状態は変えない）。 -/

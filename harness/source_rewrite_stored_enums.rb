@@ -102,7 +102,8 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.grep(Prism::CallNode).select { |n| stored?(n) }
+      # 代わりのクラスは `handed` の名前のメソッドを持てないので、それをすぐに呼ぶものは置き換えない
+      calls = @nodes.grep(Prism::CallNode).select { |n| stored?(n) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && handed.include?(up.name) && METHODS.key?(up.name)) }
       passed = @nodes.grep(Prism::CallNode).select { |n| passed?(n) }
       return if calls.empty? && passed.empty? || code.match?(REFLECT) || code.match?(MOVED) || original.match?(SHOWN) || reopened? || passes_to_each? || helpers_redefined?
       return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :yield } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)

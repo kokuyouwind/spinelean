@@ -95,7 +95,7 @@ theorem cmp_int (a : Nat) (fs : List (String × Value)) (x n : Int) (k : Nat) (c
   have e1 : Env.lookup (S.env.set "__sr_2" (.int x)) "other" = .int n := by rw [hSe]; rfl
   have e2 : Env.lookup (S.env.set "__sr_2" (.int x)) "__sr_2" = .int x := by rw [hSe]; rfl
   simp only [MoneyNumeric.Code.Money.«<=>», RubyM.bind_run, hi, bindO_ok, assign_run, var_run, isAM_run, e1, e2, hm,
-    truthy_bool, Bool.false_eq_true, ite_false, operand_int, dispatch_cmp _ (.int x) (.int n) rfl, spaceship_int, liftE_ok]
+    truthy_bool, Bool.false_eq_true, ite_false, operand_int, dispatch_cmp_prim _ (.int x) (.int n) rfl, spaceship_int, liftE_ok]
 
 /-- 受けついだ Comparable の `m < n` と `m > n`（n は Integer）は、金額 `@cents` と n を比べる（状態は変えない）。 -/
 theorem compare_int (f : String) (op : BinOp) (hop : (f = "<" ∧ op = .lt) ∨ (f = ">" ∧ op = .gt))

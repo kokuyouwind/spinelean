@@ -16,7 +16,7 @@ def Point.«initialize» : MethodDef where
 def Point.«inspect» : MethodDef where
   name := "inspect"
   params := []
-  body := (.interp [(.str "("), (.ivar "@x"), (.str ", "), (.ivar "@y"), (.str ")")])
+  body := (.interp [(.str "("), (.seq (.assign "%bt1v" (.ivar "@x")) (.ite (.orOp (.isA (.var "%bt1v") "Array") (.isA (.var "%bt1v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt1v")]) (.var "%bt1v"))), (.str ", "), (.seq (.assign "%bt2v" (.ivar "@y")) (.ite (.orOp (.isA (.var "%bt2v") "Array") (.isA (.var "%bt2v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt2v")]) (.var "%bt2v"))), (.str ")")])
 
 /-- `class Point` -/
 def «Point» : ClassDef where
@@ -75,10 +75,9 @@ def Point.«initialize» (call : Callee) : RubyM Value := do
 theorem Point.«initialize_eq» (call : Callee) : denote call InspectPoint.Point.«initialize».body = Point.«initialize» call := by
   simp only [InspectPoint.Point.«initialize», Point.«initialize», denote_unfold] <;> rfl
 
-set_option linter.unusedVariables false in
 /-- `class Point` の `def inspect()` を翻訳した Lean のコード。 -/
 def Point.«inspect» (call : Callee) : RubyM Value := do
-  interp [← strLit "(", ← ivar "@x", ← strLit ", ", ← ivar "@y", ← strLit ")"]
+  interp [← strLit "(", ← (do let _ ← assign "%bt1v" (← ivar "@x"); (if (← orM (do isAM "Array" (← var "%bt1v")) (do isAM "Hash" (← var "%bt1v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt1v"]) else (do var "%bt1v"))), ← strLit ", ", ← (do let _ ← assign "%bt2v" (← ivar "@y"); (if (← orM (do isAM "Array" (← var "%bt2v")) (do isAM "Hash" (← var "%bt2v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt2v"]) else (do var "%bt2v"))), ← strLit ")"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Point.«inspect_eq» (call : Callee) : denote call InspectPoint.Point.«inspect».body = Point.«inspect» call := by
