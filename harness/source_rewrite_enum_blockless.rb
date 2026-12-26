@@ -60,6 +60,8 @@ module SourceRewrite
 
     def blockless?(n)
       return false unless n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
+      # 書き換えが置いたモジュールの関数（`Time__sr.find` など）は、Enumerable のメソッドではない
+      return false if n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name.end_with?("__sr")
       return false if arguments(n).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
       case n.name
@@ -91,9 +93,9 @@ module SourceRewrite
       held = "@#{PREFIX}r"
       two = n.name == :each_with_index
       call = ->(r, xs) { "#{r}.#{n.name}#{"(#{xs.join(", ")})" unless xs.empty?}" }
-      [f, "class #{cls}; def initialize(#{["r", *as].join(", ")}); #{["#{held} = r", *as.map { |a| "@#{a} = #{a}" }].join("; ")}; end; " \
+      [f, "class #{cls}; def initialize(#{["r", *as].join(", ")}); #{["#{held} = r", "@#{PREFIX}shown = #{n.name.to_s.inspect}", *as.map { |a| "@#{a} = #{a}" }].join("; ")}; end; " \
           "def #{two ? "each_with_index" : "each"}; #{call.(held, as.map { "@#{_1}" })} #{two ? "{ |a, b| yield(a, b) }" : "{ |a| yield(a) }"}; end; end; " \
-          "def #{f}(#{["r", *as].join(", ")}); if #{cond} then #{cls}.new(#{["r", *as].join(", ")}).to_enum(:#{two ? "each_with_index" : "each"}) else #{call.("r", as)} end; end; ".b]
+          "def #{f}(#{["r", *as].join(", ")}); if #{cond} then #{cls}.new(#{["r", *as].join(", ")}).#{SEARCHES.include?(n.name) ? to_enum(:each) : "to_enum(:#{two ? "each_with_index" : "each"})"} else #{call.("r", as)} end; end; ".b]
     end
 
     def builtin_literal?(e)

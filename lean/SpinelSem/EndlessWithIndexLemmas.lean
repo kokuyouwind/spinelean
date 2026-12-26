@@ -295,9 +295,11 @@ theorem each_with_index_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St}
     decide
   simp only [hpr, withHomeO_false]
   simp [selfKey, rubym]
-  simp [enumrWithIndexE, denote, rubym, blockGivenM, blockMarker, isAM]
+  have hn : isAVH st.heap .nil "NilClass" = true := by rw [isAVH_reserved _ _ (by decide)]; rfl
+  simp [enumrWithIndexE, enumrAsE, denote, rubym, blockGivenM, blockMarker, isAM, enumU, cmpA]
   simp [enumI, Env.set, List.lookup, List.filter, denoteArgs_nil, denoteArgs_cons, newObj, ctorName, methodKey]
-  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, symLit]
+  simp [denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, symLit, strLit, evalStr, denoteArgs_nil,
+    denoteArgs_cons, newObj, ctorName, methodKey, hn]
   simp only [table_succ]
   simp [invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr3 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
@@ -307,6 +309,8 @@ theorem each_with_index_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St}
   simp only [hpr3, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
+  rw [convO_enumr_as _ _ (fieldsGet_append_self _ _)]
+  simp [St.setHeap, Env.ivarUpd, Env.set, List.filter, catchRetO]
   refine ⟨_, fieldsGet_append_self _ _, ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
     simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
 

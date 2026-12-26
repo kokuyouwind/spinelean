@@ -1470,6 +1470,10 @@ def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   -- Array・Hash は `<=>`・`coerce`・`to_str` を書き換えられないので、比べると nil で false（パターンマッチの `1..5 === v`。
   -- docs/decisions/2026-12-18-pattern-matching.md）
   | .ref "Array" _ | .ref "Hash" _ => .ok false
+  -- Rational は正確に比べる（docs/decisions/2026-12-26-object-order.md）
+  | .obj c fs => match ratParts? (.obj c fs) with
+    | some (n, d) => .ok (decide (lo * d ≤ n) && (if excl then decide (n < hi * d) else decide (n ≤ hi * d)))
+    | none => .error (.outOfModel "Range#cover? with an object")
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
 
 /-- `(lo..hi).cover?(c..d)`（`excl`・`y` は `...` か）: `c..d` が空でなく、`c` が範囲に入り、終わりが範囲に収まる（CRuby の
@@ -1494,6 +1498,12 @@ def srangeCover (lo hi : RangeEnd) (x : Bool) : Value → Except Error Bool
   | .range _ _ _ | .frange _ _ _ => .error (.outOfModel "String Range#cover? with a Range")
   | _ => .ok false
 
+/-- 数か nil の端 `e` と Rational `n/d` の比較。Float とは、Rational を Float にして比べる（`rb_num_coerce_cmp`・`nurat_cmp`）。 -/
+def endRatOrd (e : RangeEnd) (n d : Int) : Option Ordering :=
+  match e.toValue with
+  | .int a => some (compare (a * d) n)
+  | w => numOrd w (.float (intFdivF n d))
+
 /-- `Range#cover?`（`include?`・`member?`・`===` も同じ）: `lo <=> v` が 0 以下で、`v <=> hi` が 0 未満（端を含めば 0 以下）。
 Integer と Float は正確に比べる。数でない値・NaN・Range は `<=>` が nil なので false。オブジェクトは意味論の対象外。 -/
 def frangeCover (lo hi : RangeEnd) (excl : Bool) (v : Value) : Except Error Bool :=
@@ -1507,6 +1517,10 @@ where
   -- Array・Hash は `<=>`・`coerce`・`to_str` を書き換えられないので、比べると nil で false（パターンマッチの `1..5 === v`。
   -- docs/decisions/2026-12-18-pattern-matching.md）
   | .ref "Array" _ | .ref "Hash" _ => .ok false
+  | .obj c fs => match ratParts? (.obj c fs) with
+    | some (n, d) => .ok ((lo.isNil || ordLe (endRatOrd lo n d)) &&
+        (hi.isNil || (if excl then ordLt ((endRatOrd hi n d).map Ordering.swap) else ordLe ((endRatOrd hi n d).map Ordering.swap))))
+    | none => .error (.outOfModel "Range#cover? with an object")
   | v => if v.isObj then .error (.outOfModel "Range#cover? with an object")
     -- 端のない側は比べない（CRuby の `r_cover_p` は `NIL_P(beg) || r_less(beg, val) <= 0`。終わりも同じ）
     else .ok ((lo.isNil || ordLe (numOrd lo.toValue v)) &&
@@ -3163,6 +3177,13 @@ CRuby 4.0.4 の numeric.c・complex.c・rational.c・compar.c（Comparable#betwe
 （`digits`・`divmod`・`coerce`・`gcdlcm`）と `gcd`・`lcm` は、本体を意味論の式で書いた `intArrMethods`
 （docs/decisions/2026-12-13-int-arrays.md）。Rational・Complex を返すものはまだ足していない。 -/
 
+/-- `x <=> w` が nil になる組み込みの値の組か: 数・String・Symbol・Array と、種類の違う値（nil・true・false・Hash も）。 -/
+def cmpFails (x w : Value) : Bool :=
+  let kind : Value → Nat := fun
+    | .int _ | .float _ => 1 | .str _ => 2 | .sym _ => 3 | .ref "Array" _ => 4 | .ref "Hash" _ => 5 | .nil => 6 | .bool _ => 7
+    | _ => 0
+  0 < kind x && kind x ≤ 4 && 0 < kind w && kind x != kind w
+
 /-- Comparable の比べ方（compar.c の `cmpint`）: `x <=> w` の符号。比べられない（NaN）なら ArgumentError。
 相手が数でないものは意味論の対象外（CRuby は相手の `coerce` を呼ぶことがある）。 -/
 def numCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
@@ -3172,7 +3193,10 @@ def numCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
     | .ok (.int c) => .ok c
     | .ok _ => .error (.exc "ArgumentError" s!"comparison of {x.className} with {w.toS} failed")
     | .error e => .error e
-  | _, _ => .error (argMiss x.className "<" [w] s!"{x.className}#between? or clamp with a non-numeric argument")
+  | _, _ =>
+    -- 数と、数でない組み込みの値（`<=>` が nil）。String の受け手（`clamp` の端どうしの比較）も同じ
+    if cmpFails x w then .error (.exc "ArgumentError" s!"comparison of {x.className} with {cmpRepr w} failed")
+    else .error (argMiss x.className "<" [w] s!"{x.className}#between? or clamp with a non-numeric argument")
 
 /-- 数 `x`（Integer か Float）の `x.between?(lo, hi)`（`cmp_between`）: `x < lo` なら hi とは比べずに false。 -/
 def numBetweenE (mode : IntMode) (x lo hi : Value) : Except Error Value := do
@@ -4006,10 +4030,30 @@ def strTrE (squeeze : Bool) (cs src repl : List Char) : Except Error Value :=
       .ok (.str (String.ofList (if squeeze then charsTrSqueeze neg sx rx none cs else charsTr neg sx rx cs)))
     | .error m, _ | _, .error m => .error (.exc "ArgumentError" m)
 
-/-- 文字列で探す位置（`byteindex`・`byterindex`。ASCII なので `index`・`rindex` と同じ）。 -/
+/-- 先頭からのバイト数 `b` が文字の境目なら、その前の文字の数。 -/
+def charsAtByte : List Char → Nat → Option Nat
+  | _, 0 => some 0
+  | [], _ + 1 => none
+  | c :: cs, b => if b < c.utf8Size then none else (charsAtByte cs (b - c.utf8Size)).map (· + 1)
+
+/-- `byteindex`・`byterindex`（CRuby 4.0.4 の `rb_str_byteindex_m`・`rb_str_byterindex_m`）。位置はバイトで数え、文字の途中なら
+IndexError。UTF-8 では、文字の境目から始まるところだけに当たる。 -/
+def strByteFindE (rev : Bool) (cs t : List Char) (p : Int) : Except Error Value :=
+  let len : Nat := (cs.map Char.utf8Size).sum
+  let q : Int := if p < 0 then p + len else p
+  if q < 0 ∨ (rev = false ∧ (len : Int) < q) then .ok .nil
+  else
+    let b := min q.toNat len
+    match charsAtByte cs b with
+    | none => .error (.exc "IndexError" s!"offset {b} does not land on character boundary")
+    | some k =>
+      let r := if rev then charsRindex cs t k else charsIndex cs t k
+      .ok (optIdx (r.map (fun i => ((cs.take i).map Char.utf8Size).sum)))
+
+/-- 文字列で探す位置（`byteindex`・`byterindex`。どちらも ASCII なら `index`・`rindex` と同じ）。 -/
 def strFindE (rev : Bool) (cs : List Char) (t : String) (p : Int) : Except Error Value :=
-  if !isAscii t then .error (.outOfModel "String#byteindex with a non-ASCII string")
-  else if int64Ok p = false then .error longArgErr
+  if int64Ok p = false then .error longArgErr
+  else if !isAscii t || !cs.all (fun c => decide (c.toNat < 128)) then strByteFindE rev cs t.toList p
   else .ok (optIdx (if rev then charsRindex cs t.toList p else charsIndex cs t.toList p))
 
 /-- `strMiscSend` が扱うメソッドの名前（docs/decisions/2026-12-13-string-misc.md）。 -/
@@ -4115,7 +4159,7 @@ def strUtf8Names : List String :=
    -- docs/decisions/2026-12-17-utf8-args.md: 文字の並びで探す・比べる・置き換えるもの。`casecmp` は CRuby でも ASCII の英字だけを
    -- 大文字・小文字の区別なしに比べる
    "start_with?", "end_with?", "delete_prefix", "delete_suffix", "index", "rindex", "between?", "clamp", "casecmp",
-   "count", "delete", "squeeze", "tr", "tr_s", "sub", "gsub", "match?",
+   "count", "delete", "squeeze", "tr", "tr_s", "sub", "gsub", "match?", "byteindex", "byterindex",
    -- docs/decisions/2026-12-18-utf8-case-inspect.md: Unicode の大文字・小文字（`UnicodeCaseOps.lean`）
    "upcase", "downcase", "capitalize", "swapcase", "casecmp?"]
 
@@ -4261,7 +4305,7 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
       | none => .nil)
   | "byteindex", [.str t] => strFindE false cs t 0
   | "byteindex", [.str t, .int p] => strFindE false cs t p
-  | "byterindex", [.str t] => strFindE true cs t cs.length
+  | "byterindex", [.str t] => strFindE true cs t s.utf8ByteSize
   | "byterindex", [.str t, .int p] => strFindE true cs t p
   | "ljust", ws => strJustE 0 cs ws
   | "rjust", ws => strJustE 1 cs ws
@@ -4295,6 +4339,32 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
       match strClampEnd lo, strClampEnd hi with
       | some a, some b => strClampE cs s a b
       | _, _ => .error (.outOfModel "String#clamp with a Range whose ends are not Strings")
+  -- `clamp(lo, hi)`（`cmp_clamp`）の端に String でない値があるとき
+  | "clamp", [lo, hi] =>
+    let cmp (x w : Value) : Except Error Int := match x, w with
+      | .str a, .str b => .ok (charsCmp a.toList b.toList)
+      | _, _ => numCmpE mode x w
+    let low : Except Error Value := do
+      let c ← if lo = .nil then .ok 1 else cmp (.str s) lo
+      if c = 0 then return .str s
+      if c < 0 then return lo
+      let d ← if hi = .nil then .ok 0 else cmp (.str s) hi
+      return if 0 < d then hi else .str s
+    if lo = .nil ∨ hi = .nil then low
+    else (cmp lo hi).bind fun c =>
+      if 0 < c then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument") else low
+  -- `between?` の引数が String でないとき（`cmp_between`: 始まりより前なら終わりとは比べない）
+  | "between?", [lo, hi] =>
+    match lo, hi with
+    | .str a, .str b => .ok (.bool (decide (0 ≤ charsCmp cs a.toList ∧ charsCmp cs b.toList ≤ 0)))
+    | .str a, w =>
+      if charsCmp cs a.toList < 0 then .ok (.bool false)
+      else if cmpFails (.str s) w then .error (.exc "ArgumentError" s!"comparison of String with {cmpRepr w} failed")
+      else evalUnary (.str s) f vs
+    | w, _ =>
+      if cmpFails (.str s) w then .error (.exc "ArgumentError" s!"comparison of String with {cmpRepr w} failed")
+      else evalUnary (.str s) f vs
+  | "chomp", [.nil] => .ok (.str s)
   | f, ws =>
     match strArgChars? ws with
     | none => strIdxE s f ws mode
@@ -4308,7 +4378,6 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
       | "[]", [t] | "slice", [t] => .ok (if charsHas t cs then .str (String.ofList t) else .nil)
       | "index", [t] => .ok (optIdx (charsIndex cs t 0))
       | "rindex", [t] => .ok (optIdx (charsRindex cs t cs.length))
-      | "between?", [a, b] => .ok (.bool (decide (0 ≤ charsCmp cs a ∧ charsCmp cs b ≤ 0)))
       -- docs/decisions/2026-12-12-string-edits.md: 文字の集合を引数にとるもの（集合を並べると共通部分）
       | "count", t :: ts => withSels (t :: ts) (fun ss => .ok (.int (cs.filter (selsMem ss)).length))
       -- 空の String の `delete`・`tr`・`tr_s` は引数を読まずに `""`（誤った範囲でも ArgumentError にならない）
@@ -5170,8 +5239,6 @@ def builtinMethodNames : String → List String
       "hex", "oct", "sum", "to_f", "bytes", "codepoints", "lines", "partition", "rpartition", "scan",
       "strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "capitalize!", "swapcase!", "squeeze!", "delete_prefix!",
       "delete_suffix!", "delete!", "tr!", "tr_s!", "sub!", "gsub!", "reverse!", "succ!", "next!", "slice!",
-      -- docs/decisions/2026-12-12-string-blocks.md（ブロックつきは `strValBlockO`・`strBlockO`。ブロックなしは意味論の対象外）
-      "each_byte", "each_codepoint",
       -- docs/decisions/2026-12-13-string-misc.md（`strMiscSend`・`strOwnO`・`strNewElems`・`strBlockItems`）
       "dump", "dedup", "encode", "scrub", "valid_encoding?", "encoding", "[]=", "append_as_bytes", "encode!", "scrub!",
       "grapheme_clusters", "each_grapheme_cluster",
@@ -5197,7 +5264,7 @@ def tableOnlyNames : String → List String
   -- ブロックなしの `step` は ArithmeticSequence
   | "Float" => ["step", "==="]
   -- ブロックつきの `each_line` は `strValBlockO`・`strBlockO`（docs/decisions/2026-12-16-struct-regexp-string-rest.md）
-  | "String" => ["each_char", "upto", "each_line"]
+  | "String" => ["each_char", "upto", "each_line", "each_byte", "each_codepoint"]
   | _ => []
 
 /-- 組み込みのクラス `c` を開いて定義させない名前か。 -/
@@ -5275,14 +5342,17 @@ def missingOf (f : String) : Error :=
 - `C#m`: クラス `C` に `m` がない。Ruby では Object のメソッド（`to_s`・`inspect`・`object_id` など）が呼ばれうるので、意味論の対象外
 - それ以外（トップレベルのメソッド）: NoMethodError -/
 def missingMethod (_mode : IntMode) (f : String) : Error :=
-  if f.endsWith "#initialize" then
+  let cs := f.toList
+  if "#initialize".toList.isSuffixOf cs then
     .outOfModel s!"{f} before the class is defined"
+  else match charsAfter "#%oom:".toList cs with
   -- オブジェクト（Enumerator など）の本体の中の `outOfModelE` は、その理由をそのまま出す
-  else if (f.splitOn "#%oom:").length = 2 then .outOfModel ((f.splitOn "#%oom:").getD 1 f)
-  else if f.contains '#' then missingOf f
-  -- モジュールの関数 `M.f`（モジュールを定義する前の呼び出し。CRuby は NameError）
-  else if f.contains '.' then .outOfModel s!"module function {f} before the module is defined"
-  else .exc "NoMethodError" s!"undefined method '{f}' for main"
+  | some why => .outOfModel (String.ofList why)
+  | none =>
+    if cs.contains '#' then missingOf f
+    -- モジュールの関数 `M.f`（モジュールを定義する前の呼び出し。CRuby は NameError）
+    else if cs.contains '.' then .outOfModel s!"module function {f} before the module is defined"
+    else .exc "NoMethodError" s!"undefined method '{f}' for main"
 
 /-- Data の new の引数の数の誤りの印（`MethodDef.arityMsg` に置く。Ruby のメッセージにはならない文字列）。 -/
 def dataArityTag : String := "%data"
@@ -5310,6 +5380,8 @@ def arityError (m : MethodDef) (vs : List Value) (blk : Bool := false) : Error :
     if msg = dataArityTag then .exc "ArgumentError" (dataArityMsg (m.params.drop 1) (vs.length - 1))
     -- 2026-12-05: Ruby では引数の数に上限のないメソッド（`zip`）に、意味論が受け取れる数より多く渡したとき
     else if msg = variadicArityTag then
+      let least := m.params.length - m.defaults.length - d
+      if vs.length - d < least then .exc "ArgumentError" s!"wrong number of arguments (given {vs.length - d}, expected {least}+)" else
       .outOfModel s!"{m.name} with {vs.length - d} arguments (the semantics takes up to {m.params.length - d})"
     -- 可変長引数のあるメソッド（`MethodDef.restDef`。`params` の最後が `*r`、既定引数の最後が `[]`）
     else if msg = restArityTag then
@@ -6747,29 +6819,51 @@ def enumrShowKw (h : Heap) : Value → Bool
     | _ => false
   | _ => false
 
+/-- 印のない Enumerator（受け手 `r`・覚えたメソッド `f`・引数 `v`）の `inspect` に出すもの（`enumrShow?`）。 -/
+def enumrShowPlain? (h : Heap) (r : Value) (f : String) (v : Value) : Option (Value × String × List Value) :=
+  if f = "%each_assoc" then some (r, "each", [])
+  else if ["each", "map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map",
+      "each_with_index", "times", "each_char", "each_byte", "each_codepoint", "reverse_each", "each_index", "each_entry"].contains f then some (r, f, [])
+  else if ["each_slice", "each_cons", "each_with_object", "upto", "downto", "combination", "repeated_combination",
+      "repeated_permutation", "gsub", "gsub!", "step"].contains f then some (r, f, [v])
+  -- 引数を省けるもの。省くと決まった値を覚える
+  else if ["cycle", "permutation"].contains f then some (r, f, if v = .nil then [] else [v])
+  else if f = "with_index" then some (r, f, if v = .int 0 then [] else [v])
+  else if f = "each_line" then some (r, f, if v = .str "\n" then [] else [v])
+  -- `min_by(n)`・`max_by(n)` は Spinel が別の文字列にする
+  else if ["min_by", "max_by"].contains f then if v = .nil then some (r, f, []) else none
+  -- 2引数の `upto`（引数の組 `[終わり, 端を含まないか]` を覚える）
+  else if f = "%upto_x" then
+    match v with
+    | .ref "Array" b => (arrGet h b).map (r, "upto", ·)
+    | _ => none
+  else none
+
 /-- Enumerator（番地 `a`）の `inspect` に出す受け手・メソッドの名前・引数（`inspect_enumerator`。
 docs/decisions/2026-12-17-rationalize-eps.md）。インスタンス変数は `enumrRecv`・`enumrMeth`・`enumrArg`（`@%recv` など）。
-覚えたメソッドの名前がそのまま出るものだけ（Hash の `each` は `%each_assoc` を覚える）。引数を省けたもの（`cycle`・`min_by`・
-`permutation`・`with_index` など、省いたときに覚える値と区別できない）、Lazy・ArithmeticSequence・chunk などは none（意味論の対象外）。 -/
+覚えたメソッドの名前がそのまま出るものだけ（Hash の `each` は `%each_assoc` を覚える）。引数を省いたときと同じ値を渡したもの
+（`cycle(nil)`・`with_index(0)` など）と、呼んだ名前が覚えた名前と違うものは、書き方の印 `@%as` を持つ。Lazy・ArithmeticSequence・
+chunk などは none（意味論の対象外）。docs/decisions/2026-12-26-object-order.md -/
 def enumrShow? (h : Heap) (a : Nat) : Option (Value × String × List Value) :=
   match h[a]? with
   | some (.fields fs) =>
     match fs.lookup "@%recv", fs.lookup "@%meth", fs.lookup "@%arg" with
     | some r, some (.sym f), some v =>
-      if enumrShowKw h v then none
-      else if f = "%each_assoc" then some (r, "each", [])
-      else if ["each", "map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map",
-          "each_with_index", "times", "each_char", "reverse_each", "each_index", "each_entry"].contains f then some (r, f, [])
-      else if ["each_slice", "each_cons", "each_with_object", "upto", "downto", "combination", "repeated_combination",
-          "repeated_permutation", "gsub", "gsub!"].contains f then some (r, f, [v])
-      -- 引数を省けるものは、省くと nil を覚える（`min_by(n)`・`max_by(n)` は Spinel が別の文字列にする）
-      else if ["cycle", "permutation"].contains f && v != .nil then some (r, f, [v])
-      -- 2引数の `upto`（引数の組 `[終わり, 端を含まないか]` を覚える）
-      else if f = "%upto_x" then
-        match v with
-        | .ref "Array" b => (arrGet h b).map (r, "upto", ·)
+      if enumrShowKw h v then none else
+      match fs.lookup "@%as" with
+      | some (.sym "%:s") => some (r, "%", [v])
+      | some (.sym "each_with_index") => some (r, "each_with_index", [])
+      | some (.sym "with_index(0)") => some (r, "with_index", [v])
+      | some _ => none
+      | none =>
+      -- 書き換えが、ブロックのない `xs.sort_by` などを回すために作ったオブジェクト（harness/source_rewrite_enum_blockless.rb）
+      let gs := match r with
+        | .obj _ gs => some gs
+        | .ref _ b => fieldsGet h b
         | _ => none
-      else none
+      match gs.bind (fun gs => (gs.lookup "@__sr_shown").bind (fun n => (gs.lookup "@__sr_r").map (n, ·))) with
+      | some (.str n, x) => some (x, n, ((gs.getD []).lookup "@a1").toList)
+      | _ => enumrShowPlain? h r f v
     | _, _, _ => none
   | _ => none
 
@@ -6919,6 +7013,11 @@ def Error.isSizeTooBig : Error → Bool
   | .exc "ArgumentError" "array size too big" _ => true
   | _ => false
 
+/-- ArgumentError か（引数の数の誤りは、凍結より先に見つかる）。 -/
+def Error.isArgErr : Error → Bool
+  | .exc "ArgumentError" _ _ => true
+  | _ => false
+
 /-- 凍結したもの（番地 `a`、値 `v`）へのブロックなしの組み込みのメソッド。`run` は、どれも凍結していないことにしたヒープで動かす
 同じメソッドの定義。`muts` の名前は、引数が正しい（`run` が正常に終わる）とき FrozenError。`ifs` の名前は `run` が書き換えたときだけ
 FrozenError。ほかの名前は `run` の結果で、書き換えていたら意味論の対象外（表の漏れを黙って通さない）。 -/
@@ -6934,7 +7033,8 @@ def frozenSendO (muts ifs : List String) (v : Value) (a : Nat) (f : String) (sam
       else (.error (.outOfModel s!"{v.className}#{f} that modifies a frozen object"), st)
     | (.error e, _) =>
       -- `slice!(i, n)` の長さのあふれは凍結の検査（`rb_ary_modify_check`）の後に見つかるので、FrozenError が先
-      if f = "slice!" ∧ e.isSizeTooBig then (.error (frozenErr st.heap v), st)
+      -- `replace` も、引数の型より先に凍結を調べる（`rb_ary_replace`・`rb_hash_replace`）
+      if (f = "slice!" ∧ e.isSizeTooBig) ∨ (f = "replace" ∧ muts.contains f = true ∧ e.isArgErr = false) then (.error (frozenErr st.heap v), st)
       else if muts.contains f || ifs.contains f then
         (.error (.outOfModel s!"{v.className}#{f} on a frozen object with arguments that do not modify it"), st)
       else (.error e, st)
@@ -6997,6 +7097,24 @@ def objToS? (h : Heap) : Value → Option String
   | .obj c fs => (numObjToS? (.obj c fs)).orElse (fun _ => (timeToS? (.obj c fs)).orElse (fun _ =>
     (classValOf? (.obj c fs)).orElse (fun _ => (encodingOf? (.obj c fs)).orElse (fun _ => reObjToS? (.obj c fs)))))
   | _ => none
+
+/-- `Array#join` の要素を、つなぐ文字列にしたもの（`ary_join_1`）: 入れ子の配列は同じ区切りでつなぎ、オブジェクトは `to_s`。`to_s` が意味論で
+定まらないものと、`n` 段より深い入れ子（自分を含む配列）はそのまま。docs/decisions/2026-12-26-object-order.md -/
+def joinElem (h : Heap) (sep : String) : Nat → Value → Value
+  | 0, v => v
+  | n + 1, .ref "Array" b =>
+    match (arrGet h b).map (fun ys => arrJoin (ys.map (joinElem h sep n)) sep) with
+    | some (.ok s) => s
+    | _ => .ref "Array" b
+  -- バイト列の String があると、結果のエンコーディングが変わる（`byteJoinO`）
+  | _, .ref "String" b => strDeref h (.ref "String" b)
+  | _, v => if v.isObj then (match objToS? h v with | some s => .str s | none => v) else v
+
+/-- 要素にオブジェクトを含む `join`: `joinElem` でどの要素も文字列になれば、つないだもの。ほかは `other`（`byteJoinO`）。 -/
+def joinObjsO (xs : List Value) (sep : String) (st : St) (other : Outcome Value) : Outcome Value :=
+  match arrJoin (xs.map (joinElem st.heap sep (st.heap.length + 1))) sep with
+  | .ok v => (.ok v, st)
+  | .error _ => other
 
 /-- `ary.count(x)`: 要素 `e` ごとに `e == x` を左から評価し、真の数を数える（CRuby の `rb_ary_count` は `rb_equal(e, x)`）。
 NaN との比較は、`rb_equal` が先に同一性で比べる（同じ NaN のオブジェクトは等しい）ので意味論の対象外。 -/
@@ -8021,10 +8139,10 @@ local macro "arraySendBody%" : term => `(
     -- 書き換えできる String の要素は中身をつなぐ
     | "join", [] => match arrJoin (xs.map (strDeref st.heap)) "" with
       | .ok v => (.ok v, st)
-      | .error e => byteJoinO (xs.map (strDeref st.heap)) none e st
+      | .error e => joinObjsO xs "" st (byteJoinO (xs.map (strDeref st.heap)) none e st)
     | "join", [.str sep] => match arrJoin (xs.map (strDeref st.heap)) sep with
       | .ok v => (.ok v, st)
-      | .error e => byteJoinO (xs.map (strDeref st.heap)) (some (.str sep)) e st
+      | .error e => joinObjsO xs sep st (byteJoinO (xs.map (strDeref st.heap)) (some (.str sep)) e st)
     | "join", [.ref "String" b] =>
       byteJoinO (xs.map (strDeref st.heap)) (some (.ref "String" b)) (.outOfModel "Array#join with this separator") st
     -- Array#take_while・drop_while の最後の切り出し（`rb_ary_subseq`。Ruby からは呼べない名前）
@@ -9554,13 +9672,18 @@ def enumMinMaxE (c : String) (op : BinOp) : Expr :=
         (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))
 
 /-- `sum`（`enum_sum`）: `%r` に初期値 `%a` を入れ、要素（ブロックがあればその値）を `+` で足す。Float が絡む足し算は、CRuby が
-Kahan-Babuska の加算に切り替えるので意味論の対象外（`%r` が Float か、`%r` が Integer で要素が Float のとき）。 -/
+Kahan-Babuska の加算に切り替える（`%r` が Float か、`%r` が Integer で要素が Float のとき）。そこまでの和と、そこから先の値を配列 `%s` にため、
+終わりに `Array#sum` で足す（式は同じ `sum_iter_Kahan_Babuska`。Float を `Array#sum` の初期値に渡すと補正しないので、和も要素にする）。 -/
 def enumSumE : Expr :=
-  enumFoldE (.var cmpA)
+  .seq (.assign enumR (.var cmpA)) <| .seq (enumEachE
     (.seq (.assign enumY (.ite .blockGiven (.yield [.var enumX]) (.var enumX)))
       (.ite (.orOp (.isA (.var enumR) "Float") (.andOp (.isA (.var enumY) "Float") (.isA (.var enumR) "Integer")))
-        (outOfModelE "Enumerable#sum with a Float (Kahan-Babuska summation)")
-        (.assign enumR (.binop .add (.var enumR) (.var enumY)))))
+        (.ite (.orOp (.isA (.var enumY) "Float") (.isA (.var enumY) "Integer"))
+          (.ite (.var enumS) (enumPushE enumS (.var enumY))
+            (.seq (.assign enumS (.arr [.var enumR, .var enumY])) (.assign enumR (.float 0 0))))
+          (outOfModelE "Enumerable#sum of a Float and a value that is not an Integer or a Float"))
+        (.assign enumR (.binop .add (.var enumR) (.var enumY))))))
+    (.ite (.var enumS) (.send (.var enumS) "sum" []) (.var enumR))
 
 /-- `inject`・`reduce`（`inject_i`）: 初期値がなければ最初の要素を `%r` に入れ、次からは `%r = yield(%r, %x)`。
 `inject(:+)` などの Symbol の形（ブロックなし）と、引数2つは意味論の対象外。 -/
@@ -9578,9 +9701,10 @@ def enumFindIndexE : Expr :=
   .seq (.assign enumI (.int 0)) (.ite (.var enumU)
      (enumNeedBlockE "find_index" (enumFoldE .nil
        (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumI)) (.brk .nil)) (.assign enumI (.binop .add (.var enumI) (.int 1))))))
-     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (.seq nanSearchE (enumFoldE .nil
+     -- 値を渡すと、ブロックは使われない（警告だけ）
+     (.seq nanSearchE (enumFoldE .nil
        (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
-         (.assign enumI (.binop .add (.var enumI) (.int 1))))))))
+         (.assign enumI (.binop .add (.var enumI) (.int 1)))))))
 
 /-- `uniq` の本体（Array#uniq と共有するために名前をつけた。中身は前のまま）: ブロックの値（なければ要素）を Hash の
 キーにして、はじめて出たものだけを集める。 -/
@@ -9604,8 +9728,7 @@ def enumSumM (c : String) : MethodDef := enumMethod c "sum" [cmpA] [.int 0] enum
 def enumCountM (c : String) : MethodDef :=
   enumMethod c "count" [cmpA] [enumOptU] (.ite (.var enumU)
      (enumFoldE (.int 0) (.ite (.ite .blockGiven (.yield [.var enumX]) (.bool true)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil))
-     (.ite .blockGiven (outOfModelE "Enumerable#count with both a value and a block")
-       (.seq nanSearchE (enumFoldE (.int 0) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil)))))
+     (.seq nanSearchE (enumFoldE (.int 0) (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.assign enumR (.binop .add (.var enumR) (.int 1))) .nil))))
 /-- `rb_nmin_run` の負の n の例外（説明は `msg`）。ブロックつきの呼び出しでは、Spinel は `long` に収まらない n も同じ ArgumentError に
 することがあるので、そのときは Spinel モードでは意味論の対象外。 -/
 def nminNegE (msg : Expr) : Expr :=
@@ -9623,8 +9746,7 @@ def nminHugeE : Expr :=
 
 /-- ブロックつきの `min`・`max`（`min_ii`・`max_ii`。docs/decisions/2026-12-15-enumerator-lazy-two.md）: 最初の要素を `%r` に入れ、
 次からは `yield(%x, %r)` の符号が `op` なら入れ替える。ブロックの値が nil なら ArgumentError（`rb_cmpint` の `rb_cmperr`）。
-n つきは、要素を集めた配列（`toA` が `%r` に入れる）をブロックで比べる Array#sort で並べた先頭（`max` は末尾から）n 個
-（`rb_nmin_run` は比べる順が違うが、`sortBlockO` はブロックが副作用を持たず全前順序で、等しい組が同じ値のときだけ扱う）。 -/
+n つきは、要素を集めた配列（`toA` が `%r` に入れる）の `%nmin`（`nminBlockO`）。 -/
 def enumMinMaxBlkE (c f : String) (op : BinOp) (toA : Expr) : Expr :=
   .ite (.var enumU)
     (.seq (.assign enumF (.bool true)) (enumFoldE .nil
@@ -9636,8 +9758,7 @@ def enumMinMaxBlkE (c f : String) (op : BinOp) (toA : Expr) : Expr :=
             (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))))
     (.ite (.notOp (.isA (.var cmpA) "Integer")) (outOfModelE s!"{c}#{f} with a non-Integer count and a block")
       (.ite (.binop .lt (.var cmpA) (.int 0)) (nminNegE (.interp [.str "negative size (", .send (.var cmpA) "inspect" [], .str ")"]))
-        (.seq (.ite (.binop .gt (.var cmpA) (.int 1073741824)) nminHugeE .nil) <| .seq toA (.seq (.assign enumR (.sendBlock (.var enumR) "sort" [] [enumX, enumY] [enumX, enumY, cmpVar] (.yield [.var enumX, .var enumY])))
-          (.send (if f == "max" then .send (.var enumR) "reverse" [] else .var enumR) "take" [.var cmpA])))))
+        (.seq (.ite (.binop .gt (.var cmpA) (.int 1073741824)) nminHugeE .nil) <| .seq toA (.sendBlock (.var enumR) "%nmin" [.bool (f == "max"), .var cmpA] [enumX, enumY] [enumX, enumY, cmpVar] (.yield [.var enumX, .var enumY])))))
 
 def enumMinM (c : String) : MethodDef :=
   enumMethod c "min" [cmpA] [enumOptU] (.ite (.andOp (.var enumU) (.notOp .blockGiven)) (enumMinMaxE c .lt)
@@ -9807,14 +9928,11 @@ def enumNminArgE (f : String) (k : Expr) : Expr :=
       (.ite (.binop .eq (.var cmpA) (.int 0)) (.arr []) k))
 
 /-- `min_by(n)`・`max_by(n)`（docs/decisions/2026-12-15-enumerator-lazy.md）: 要素を前から回してキー（ブロックの値）を集め、
-キーの小さい順（`max_by` は大きい順）に並べた最初の n 個。CRuby の `rb_nmin_run` は途中で `nmin_filter` を挟み、最後に
-`ruby_qsort` で並べるので、キーが等しい要素の順は決まらない。キーがどれも違う Integer か、どれも違う String のとき
-（`sort_by` と同じ `sortByKeys`）だけ扱い、ほかは意味論の対象外。 -/
+キーの小さい順（`max_by` は大きい順）に並べた最初の n 個（`nminByO`）。 -/
 def enumByNE (f : String) (max : Bool) : Expr :=
   enumNminArgE f (.seq (.assign enumS (.arr [])) (.seq (.assign enumR (.arr []))
     (.seq (enumEachE (.seq (enumPushE enumS (.yield [.var enumX])) (enumPushE enumR (.var enumX))))
-      (.send (if max then .send (.send (.var enumR) sortByName [.var enumS]) "reverse" []
-        else .send (.var enumR) sortByName [.var enumS]) "first" [.var cmpA]))))
+      (.send (.var enumR) "%obj_cmp" [.sym (if max then "max_by" else "min_by"), .var enumS, .var cmpA]))))
 
 /-- `min_by`・`max_by`。数の引数（nil でないもの）は `enumByNE`。 -/
 def enumByM (c f : String) (op : BinOp) : MethodDef :=
@@ -10528,6 +10646,14 @@ def enumrKinds : List (String × Bool × Bool) :=
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
 
+/-- Enumerator `e` に、`inspect` のための書き方の印 `t` を残す式（`enumrShow?`）。値は `e`。 -/
+def enumrAsE (e : Expr) (t : String) : Expr := .send .nil "%conv" [.str "%enumr_as", e, .sym t]
+
+/-- 引数を省ける（省くと nil を覚える）メソッドの Enumerator。`cycle(nil)` のように nil を渡したものは、Spinel の `inspect` が CRuby と
+違うので、`inspect` を意味論の対象外にする印をつける。 -/
+def enumrOptE (f : String) : Expr :=
+  .ite (.andOp (.isA (.var cmpA) "NilClass") (.notOp (.var enumU))) (enumrAsE (enumrNewE f (.var cmpA)) "%oom") (enumrNewE f (.var cmpA))
+
 /-- Enumerator の initialize: オブジェクトをヒープに移し、レシーバ・メソッドの名前・引数を覚える。 -/
 def enumrInitM : MethodDef :=
   { name := ctorName "Enumerator", params := [ctorKey, cmpA, cmpB, enumE3],
@@ -10646,15 +10772,23 @@ def Expr.eachTo (g : String) : Expr → Expr
   | e => e
 
 /-- `with_index(offset)`・`each_with_index`（`enumerator_with_index`）: 添字 `%i` を offset から数え、`yield(値, 添字)` の値を
-元のメソッドに返す。ブロックがなければ `with_index` の Enumerator。offset は Integer だけ（nil や Float は意味論の対象外）。 -/
+元のメソッドに返す。ブロックがなければ `with_index` の Enumerator。offset は Integer か nil だけ（Float などは意味論の対象外）。 -/
 def enumrWithIndexE (off : Expr) : Expr :=
-  .ite (.notOp (.isA off "Integer")) (outOfModelE "Enumerator#with_index with a non-Integer offset")
+  .ite (.notOp (.isA off "Integer"))
+    (.ite (.notOp (.isA off "NilClass")) (outOfModelE "Enumerator#with_index with a non-Integer offset")
+      -- `with_index(nil)` は 0 から数える（`enumerator_with_index`）。ブロックなしの Enumerator は、inspect のために nil を覚える
+      (.ite .blockGiven
+        (.sendBlock .self "with_index" [.int 0] [enumX, enumY] [enumX, enumY, cmpVar] (.yield [.var enumX, .var enumY]))
+        (.new "Enumerator" [.self, .sym "with_index", .nil])))
     (.seq (.assign enumI off)
       (.ite .blockGiven
         (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
           (.seq (.assign enumY (.yield [.var enumX, .var enumI]))
             (.seq (.assign enumI (.binop .add (.var enumI) (.int 1))) (.var enumY))))
-        (.new "Enumerator" [.self, .sym "with_index", .var enumI])))
+        -- 引数のない `with_index` のほかは、`inspect` のための印を残す（`%u` は `with_index` の引数を省いた印。`each_with_index` では `%a` が nil）
+        (.ite (.var enumU) (.new "Enumerator" [.self, .sym "with_index", .var enumI])
+          (.ite (.isA (.var cmpA) "NilClass") (enumrAsE (.new "Enumerator" [.self, .sym "with_index", .var enumI]) "each_with_index")
+            (enumrAsE (.new "Enumerator" [.self, .sym "with_index", .var enumI]) "with_index(0)")))))
 
 /-! #### 外部イテレータ（docs/decisions/2026-12-03-enumerator-next.md）
 
@@ -10778,6 +10912,19 @@ def enumrSnapOkE : Expr :=
   .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%snap_ok" [.var cmpA])
     (.ite (.isA (.ivar enumrRecv) "Array") (.ite (.var cmpA) enumrArrLenE enumrArrSnapE) .nil)
 
+/-- 配列の `each_slice(n)` の Enumerator の `next` の前に調べること。CRuby の Fiber は、`next` のたびに続きの `n` 個をいまの配列から読むので、
+`k` 番目の塊は、いまの配列の `k * n` 番目からの `n` 個で、回し直しても同じになる。違うのは、端数の塊を渡した後（配列の終わりまで
+読んだので、そのあと配列が伸びても終わる）。前の `next` のときの長さが、渡した数 `@%pos * n` に足りなければ端数を渡しているので、
+終わりにする（`result` は受け手の配列）。
+位置が 0 のときは、外側の Enumerator から聞かれているかもしれないので、配列が変わっていれば意味論の対象外にする（`enumrArrSnapE`）。 -/
+def enumrSliceNextE : Expr :=
+  .ite (.orOp (.ivar enumrDone) (.ivar enumrHasPeek)) .nil
+    (.ite (.binop .eq (.orOp (.ivar enumrPos) (.int 0)) (.int 0))
+      (.seq (.ivarSet enumrSnapLen (.send (.ivar enumrRecv) "length" [])) enumrArrSnapE)
+      (.ite (.binop .lt (.ivar enumrSnapLen) (.binop .mul (.ivar enumrPos) (.ivar enumrArg)))
+        (.seq (.ivarSet enumrResult (.ivar enumrRecv)) (.seq (.ivarSet enumrDone (.bool true)) .nil))
+        (.seq (.ivarSet enumrSnapLen (.send (.ivar enumrRecv) "length" [])) .nil)))
+
 /-- 配列の `map`・`collect`・`flat_map` の Enumerator の `next` の前に、配列が渡した数 `@%pos` より短くなっていれば、終わりにして
 `[nil] * @%pos` を StopIteration の `result` にする。CRuby の Fiber の `map` は、渡した値ごとにブロックの値（`next` では nil）を
 1つ集めているが、いまの配列を回し直すと残っている要素の分しか集まらない。
@@ -10822,7 +10969,10 @@ def enumrNextOkE : Expr :=
           -- 覚えて回し直しの位置を合わせるようにした（`enumrRevSyncE`）。同じ組に置いたまま枝の中で分ける
           [.caseWhen (.ivar enumrMeth) [[CasePat.sym "reverse_each"]]
             [enumrRevSyncE,
-             outOfModelE "Enumerator#next on each_slice/each_cons of an Array, or on chunk/chunk_while/slice_when with a stored block"],
+             -- `each_cons` の塊は、前の `next` までに読んだ要素を持つので、配列が変わっていれば意味論の対象外にする
+             .caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice"], [CasePat.sym "each_cons"]]
+               [enumrSliceNextE, enumrArrSnapE,
+                outOfModelE "Enumerator#next on chunk/chunk_while/slice_when with a stored block"]],
            enumrMapEndE, enumrArrSnapE, .nil])
         -- StringIO は回し直すたびにいまの位置から読むので、覚えた番号の値とずれる（CRuby の Fiber は読みかけの位置から続ける。
         -- docs/decisions/2026-12-21-stringio-unget-enumerator.md）
@@ -11039,8 +11189,9 @@ def aseqRangeMakeE : Expr :=
 リテラルのときだけ）: `step(s)` の印を `%:s` にしたもの。 -/
 def rangeModName : String := "%range_mod"
 
-/-- `%aseq_form(t)`: ArithmeticSequence なら印 `t` を残す（String の Range の `step` などの Enumerator は何もしない）。自分を返す。 -/
-def aseqFormE : Expr := .seq (.ite aseqP (.ivarSet aseqFormIvar (.var cmpA)) .nil) .self
+/-- `%aseq_form(t)`: ArithmeticSequence なら印 `t` を残す（String の Range の `% s` には `inspect` のための印、`step` などの Enumerator は何もしない）。自分を返す。 -/
+def aseqFormE : Expr :=
+  .seq (.ite aseqP (.ivarSet aseqFormIvar (.var cmpA)) (.ite (.binop .eq (.var cmpA) (.sym "%:s")) (.ivarSet "@%as" (.var cmpA)) .nil)) .self
 
 /-! キーワード引数の step（docs/decisions/2026-12-04-endless-step.md） -/
 
@@ -11109,7 +11260,14 @@ def enumrRecvSizeE : Expr :=
     (.ite (.isA (.ivar enumrRecv) "StringIO")
       (.ite (.orOp (.binop .eq (.ivar enumrMeth) (.sym "each_byte")) (.binop .eq (.ivar enumrMeth) (.sym "each_codepoint")))
         .nil (.send (.ivar enumrRecv) "size" []))
-      (outOfModelE "Enumerator#size of an Enumerator of this receiver"))
+      -- String の `each_byte`・`each_codepoint`（`rb_str_each_byte_size`・`rb_str_each_char_size`）
+      (.ite (.isA (.ivar enumrRecv) "String")
+        (.ite (.binop .eq (.ivar enumrMeth) (.sym "each_byte")) (.send (.ivar enumrRecv) "bytesize" [])
+          (.ite (.binop .eq (.ivar enumrMeth) (.sym "each_codepoint")) (.send (.ivar enumrRecv) "length" [])
+            (outOfModelE "Enumerator#size of an Enumerator of a String")))
+        -- `Enumerator.new { … }`・`to_enum(:m)` のように、大きさの関数を渡さないもの（`harness/ast.rb` が印を付ける）
+        (.ite (.binop .eq (.ivar enumrArg) (.sym "%unsized")) .nil
+          (outOfModelE "Enumerator#size of an Enumerator of this receiver"))))
 
 /-- `range_reverse_size`（Range の `reverse_each` の Enumerator）。終わりが nil なら TypeError、始まりが Integer で終わりが数なら
 `range_size` と同じ、始まりが nil で終わりが Integer なら Infinity、始まりが Float なら TypeError（終わりのクラスの名前）、
@@ -11209,7 +11367,8 @@ def enumrValuesE (f : String) : Expr :=
 def enumrWithObjectE : Expr :=
   .ite .blockGiven
     (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX] (.yield [.var enumX, .var cmpA])) (.var cmpA))
-    (enumrNewE "each_with_object" (.var cmpA))
+    -- Spinel の `inspect` は、元の Enumerator を除いて `each_with_object` と書く
+    (enumrAsE (enumrNewE "each_with_object" (.var cmpA)) "%oom")
 
 /-- `Enumerator::Lazy#eager`（`harness/ast.rb` が Lazy の段の `eager` を `%lazy_eager` に読む）: ブロックなしは `%lazy_eager` を覚えた
 Enumerator、ブロックつき（その Enumerator の `each`）は段の値を1つずつ（2つならまとめた配列で）渡す。 -/
@@ -11280,7 +11439,7 @@ def enumrWrapNames : List String :=
 /-- Enumerable の本体 `m`（組み込みのクラス `c` のもの）を、ブロックなしなら Enumerator を返すようにする。引数は `%a` の1つまで。 -/
 def enumrWrapM (c : String) (m : MethodDef) : MethodDef :=
   match enumrWrapNames.find? (fun f => methodKey c f == m.name) with
-  | some f => { m with body := m.body.withEnumr (enumrNewE f (if m.params.length ≥ 2 then .var cmpA else .nil)) }
+  | some f => { m with body := m.body.withEnumr (if f = "min_by" ∨ f = "max_by" then enumrOptE f else enumrNewE f (if m.params.length ≥ 2 then .var cmpA else .nil)) }
   | none => m
 
 /-- `NUM2LONG` が RangeError にする大きさの Integer `%a`。 -/
@@ -11296,7 +11455,7 @@ Enumerator（`RETURN_SIZED_ENUMERATOR` は引数を調べる前）。n を省く
 1周目は `each` の要素を `%s` にためながら `yield` し、ためた数が 0 なら nil。残りは `while (n < 0 || 0 < --n)` で `%s` を
 前から `yield` する。値は nil。Integer にできない n の例外は `take(n)` と同じ（`NUM2LONG`）。Float の n は意味論の対象外。 -/
 def enumCycleE : Expr :=
-  .ite (.notOp .blockGiven) (enumrNewE "cycle" (.var cmpA))
+  .ite (.notOp .blockGiven) (enumrOptE "cycle")
     (.ite (.andOp (.notOp (.isA (.var cmpA) "NilClass")) (.notOp (.isA (.var cmpA) "Integer")))
       (argErrE "Set" "take" [.var cmpA] "Enumerable#cycle with a non-Integer count")
       (.ite (.andOp (.isA (.var cmpA) "Integer") aryArgLongOutE) cycleLongE <| .ite (.andOp (.isA (.var cmpA) "Integer") (.binop .le (.var cmpA) (.int 0))) .nil
@@ -11330,7 +11489,7 @@ def enumrMakers : String → List (String × String × Bool)
   | "Range" => [("each", "each", false)]
   | "Hash" => [("each", "%each_assoc", false)]
   | "Integer" => [("times", "times", false), ("upto", "upto", true), ("downto", "downto", true)]
-  | "String" => [("each_char", "each_char", false)]
+  | "String" => [("each_char", "each_char", false), ("each_byte", "each_byte", false), ("each_codepoint", "each_codepoint", false)]
   | _ => []
 
 /-- Enumerator を作るメソッド。 -/
@@ -11356,7 +11515,8 @@ def strStepEnumrM : MethodDef :=
 `RETURN_SIZED_ENUMERATOR`。大きさの関数はないので `size` は nil）。区切りを省いたら `$/`（`"\n"`。spinelean の Ruby は `$/` を
 書き換えない）を覚える（`each_line()` と `each_line("\n")` は同じ行に分ける）。docs/decisions/2026-12-16-struct-regexp-string-rest.md -/
 def strEachLineEnumrM : MethodDef :=
-  enumMethod "String" "each_line" [cmpA] [.str "\n"] (enumrNewE "each_line" (.var cmpA))
+  enumMethod "String" "each_line" [cmpA] [enumOptU] (.ite (.var enumU) (enumrNewE "each_line" (.str "\n"))
+    (enumrAsE (enumrNewE "each_line" (.var cmpA)) "%oom"))
 
 /-- ブロックなしの `s.gsub(pat)` が作る Enumerator のメソッドの名前（`strSendO` が呼ぶ。`gsub` は組み込みのメソッドなので、
 表には `%` を含む別の名前で置く）。 -/
@@ -11488,7 +11648,9 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-15-array-cycle-combination.md（ブロックなしは Enumerator か `to_h`）
       "cycle", "combination", "permutation", "repeated_combination", "repeated_permutation", "to_h",
       -- docs/decisions/2026-12-24-out-of-model.md
-      "each_index", "each_entry"]
+      "each_index", "each_entry",
+      -- docs/decisions/2026-12-26-object-order.md（続きの値の `dig` を呼ぶ）
+      "dig"]
   | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "drop", "one?", "grep", "grep_v", "bsearch",
@@ -11503,7 +11665,7 @@ def builtinEnumPlainNames : String → List String
       "cycle", "%slice_before", "%slice_after",
       -- docs/decisions/2026-12-21-aseq-inspect.md
       "%range_mod", "compact", "each_entry"]
-  | "Hash" => ["each_entry", "to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
+  | "Hash" => ["dig", "each_entry", "to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
       -- ブロックなしで Enumerator を返す
@@ -11794,7 +11956,7 @@ def aryPermutationE : Expr :=
     .assign enumS (.arr []), .assign enumW (.arr []), .assign enumJ (.int 0),
     .whileLoop (.binop .lt (.var enumJ) (.var enumN)) (.seq (enumPushE enumW (.bool false)) (aryIncE enumJ)),
     .assign enumI (.int 0), .assign enumK (.int 0), loop]
-  .ite (.notOp .blockGiven) (enumrNewE "permutation" (.var cmpA)) (.seq (.assign enumN (.send .self "length" []))
+  .ite (.notOp .blockGiven) (enumrOptE "permutation") (.seq (.assign enumN (.send .self "length" []))
     (.ite (.notOp (.orOp (.var enumU) (.orOp (.isA (.var cmpA) "NilClass") (.isA (.var cmpA) "Integer"))))
       (argErrE "Array" "permutation" [.var cmpA] "Array#permutation with a non-Integer size")
       <| .ite (.andOp (.isA (.var cmpA) "Integer") aryArgLongOutE) longErrE
@@ -12126,7 +12288,7 @@ def aryRestMethods : Methods :=
 `while (RARRAY_LEN(ary) > 0 && (n < 0 || 0 < n--))` のたびに、いまの長さまで前から要素を `yield` する（ブロックが伸ばした要素も
 渡す）。値は nil。long に収まらない n と、Float の n は意味論の対象外。Integer にできない n の例外は `take(n)` と同じ（`NUM2LONG`）。 -/
 def aryCycleE : Expr :=
-  .ite (.notOp .blockGiven) (enumrNewE "cycle" (.var cmpA))
+  .ite (.notOp .blockGiven) (enumrOptE "cycle")
     (.ite (.andOp (.notOp (.isA (.var cmpA) "NilClass")) (.notOp (.isA (.var cmpA) "Integer")))
       (argErrE "Set" "take" [.var cmpA] "Array#cycle with a non-Integer count")
       (.ite (.andOp (.isA (.var cmpA) "Integer") aryArgLongOutE) cycleLongE
@@ -12329,13 +12491,15 @@ def enumrMoreMethods : Methods :=
     (.ite (.ite (.var enumU) enumCondE hashEqqE)
       (.ite (.var enumR) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.assign enumR (.bool true))) .nil)).eachTo "%each_pack"))]
 
+/-- 並べ替えの手順の入り口 `self.%obj_cmp(op, ks, n)`（`objOrderO`）。 -/
+def aryOrderE (op : String) (ks n : Expr) : Expr := .send .self "%obj_cmp" [.sym op, ks, n]
+
 /-- ユーザーのクラスのオブジェクトの配列の `min(n)`・`max(n)`（`rb_nmin_run`）: n が負なら ArgumentError「negative size (n)」、
-0 なら `<=>` を呼ばずに空の配列。ほかは並べた配列 `sorted`（`max` は逆順）の先頭の n 個。CRuby の `nmin_filter` が `<=>` を呼ぶ組と順は
-`sort` と同じく意味論が写さないので、`sort` と同じ条件（`<=>` が副作用のない厳密な全順序）のときだけ値を返す。 -/
-def objMinMaxNM (f : String) (sorted : Expr) : MethodDef :=
+0 なら `<=>` を呼ばずに空の配列。ほかは `nminRunO`。 -/
+def objMinMaxNM (f : String) (rev : Bool) : MethodDef :=
   enumMethod "Array" ("%obj_" ++ f ++ "_n") [cmpA] []
     (.ite (.binop .lt (.var cmpA) (.int 0)) (negCntE (.raiseC "ArgumentError" (.interp [.str "negative size (", .var cmpA, .str ")"])))
-      (.ite (.binop .eq (.var cmpA) (.int 0)) (.arr []) (.send sorted "first" [.var cmpA])))
+      (.ite (.binop .eq (.var cmpA) (.int 0)) (.arr []) (aryOrderE "nmin" (.bool rev) (.var cmpA))))
 
 /-- `Array#%obj_min`・`Array#%obj_max`: CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `いまの最小 <=> x` を呼び、
 符号が `op`（`min` なら正、`max` なら負）なら `x` に入れ替える（Enumerable#min・max の `enumMinMaxE` とは、受け手と引数が逆。
@@ -12357,19 +12521,49 @@ def aryObjMethods : Methods :=
   [enumMethod "Array" "%obj_min" [] [] (aryObjMinMaxE .gt),
    enumMethod "Array" "%obj_max" [] [] (aryObjMinMaxE .lt),
    aryLitMinMaxM "min" .lt, aryLitMinMaxM "max" .gt,
-   enumMethod "Array" "%obj_sort" [] [] (.seq (.assign enumS (.arr []))
+   enumMethod "Array" "%obj_sort" [] [] (aryOrderE "sort" .nil .nil),
+   enumMethod "Array" "%obj_sort_t" [] [] (.seq (.assign enumS (.arr []))
      (.seq (enumEachE (enumPushE enumS (.sendBlock .self "map" [] [enumY] [enumY]
         (.send .self "%obj_cmp" [.var enumX, .var enumY]))))
        (.send .self "%sort_ranked" [.var enumS]))),
    -- docs/decisions/2026-12-14-comparable-rest.md
-   enumMethod "Array" "%obj_sort!" [] [] (.send .self "replace" [.send .self "sort" []]),
-   objMinMaxNM "min" (.send .self "sort" []),
-   objMinMaxNM "max" (.send (.send .self "sort" []) "reverse" []),
-   enumMethod "Array" "%obj_sort_by" [cmpA] [] (.seq (.assign enumS (.arr []))
+   enumMethod "Array" "%obj_sort!" [] [] (aryOrderE "sort!" .nil .nil),
+   objMinMaxNM "min" false, objMinMaxNM "max" true,
+   enumMethod "Array" "%obj_sort_by" [cmpA] [] (aryOrderE "sort_by" (.var cmpA) .nil),
+   enumMethod "Array" "%obj_sort_by_t" [cmpA] [] (.seq (.assign enumS (.arr []))
      (.seq (.sendBlock (.var cmpA) "each" [] [enumX] [enumX, enumY, cmpVar]
         (enumPushE enumS (.sendBlock (.var cmpA) "map" [] [enumY] [enumY]
           (.send (.var cmpA) "%obj_cmp" [.var enumX, .var enumY]))))
        (.send .self "%sort_ranked" [.var enumS])))]
+
+/-! ### `dig` の続き（docs/decisions/2026-12-16-struct-regexp-string-rest.md・2026-12-26-object-order.md） -/
+
+/-- Struct の `dig` が、選んだメンバーの値に続きの引数を渡すときの内部のメソッドの名前（`objIntrospect`）。 -/
+def digOn : String := "%dig"
+
+/-- `dig` の残りの引数の名前と、省いたことの印の変数（`%o1` など。既定値が真にする）。 -/
+def digArgs : List (String × String) := (List.range 7).map (fun i => (s!"%d{i + 1}", s!"%o{i + 1}"))
+
+/-- `dig` の1つ目のキー。 -/
+def digK : String := "%k"
+
+/-- クラス `c` の `dig(k, *rest)`（`rb_obj_dig`）: `first`（`%k` で引いた値）を `%v` にし、残りの引数がなければ `%v`、`%v` が nil なら
+nil、ほかは `%v.dig(残り)`。Array・Hash は組み込みの `dig`、`dig` を定義できない値は TypeError、ほかは `digOn`（クラスの `dig` を呼ぶか
+TypeError。`objIntrospect`）。残りの引数は7つまで（多すぎる引数は `variadicArityTag` で意味論の対象外）。 -/
+def digM (c : String) (first : Expr) : MethodDef :=
+  let v := Expr.var "%v"
+  let rest : List Expr := digArgs.map (fun (d, _) => .var d)
+  let next (ws : List Expr) : Expr :=
+    .ite (.orOp (.isA v "Array") (.isA v "Hash")) (.send v "dig" ws)
+      (["Symbol", "TrueClass", "FalseClass", "Range", "Proc"].foldr
+        (fun c r => .ite (.isA v c) (.raiseC "TypeError" (.str s!"{c} does not have #dig method")) r)
+        (.send v digOn ws))
+  let more : Expr := (digArgs.zip (List.range digArgs.length)).foldr
+    (fun ((_, o), i) r => if i = 0 then r else .ite (.var o) (next (rest.take i)) r) (next rest)
+  { name := methodKey c "dig", params := selfKey :: digK :: digArgs.map (·.1),
+    defaults := digArgs.map (fun (_, o) => .seq (.assign o (.bool true)) .nil),
+    body := .seq (.assign "%v" first) (.ite (.var "%o1") v (.ite (.binop .eq v .nil) .nil more)),
+    arityMsg := some variadicArityTag }
 
 /-- 組み込みのクラス `c` に使う Enumerable の本体。Hash は `each` を `%each_assoc` に置き換える。 -/
 def builtinEnumMethods (c : String) : Methods :=
@@ -12379,10 +12573,11 @@ def builtinEnumMethods (c : String) : Methods :=
   -- Enumerator を作るメソッドを先に置き、ブロックの要る本体はブロックなしなら Enumerator を返す
   -- Range は自分の `first`（`rangeFirstM`。表を前から探すので Enumerable の `first` より先に置く）
   -- Hash は自分の `to_h { }`（`hashToHBlkM`。キーと値の2つをブロックに渡すので Enumerable の `to_h` より先に置く）
-  let ms := (if c = "Range" then [rangeFirstM, rangeLastM] ++ rangeMoreMethods else if c = "Hash" then [hashToHBlkM] else []) ++
+  let ms := (if c = "Range" then [rangeFirstM, rangeLastM] ++ rangeMoreMethods
+      else if c = "Hash" then [hashToHBlkM, digM "Hash" (.send .self "[]" [.var digK])] else []) ++
     (enumrMakers c).map (enumrMakerM c) ++
     -- Array の自分の take_while・drop_while
-    (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods ++ aryRestMethods ++ aryMoreMethods else []) ++
+    (if c = "Array" then aryWhileMethods ++ aryBlockMethods ++ aryObjMethods ++ [digM "Array" (.send .self "at" [.var digK])] ++ aryRestMethods ++ aryMoreMethods else []) ++
     (enumerableMethods c ++ enumMoreMethods c false ++ own ++ enumSliceWhenMethods c).map (enumrWrapM c) ++
     -- 組の配列 `[x, pr]` のメソッド（Array だけ）
     (if c = "Array" then enumChunkFwdMethods ++ lazyMethods else [])
@@ -14165,9 +14360,6 @@ def missingCall (mode : IntMode) (ms : Methods) (f : String) (vs : List Value) (
     else e
   | [] => e
 
-/-- Struct の `dig` が、選んだメンバーの値に続きの引数を渡すときの内部のメソッドの名前（`objIntrospect`）。 -/
-def digOn : String := "%dig"
-
 /-- `send(:send, :m, ...)` のように、send の仲間を重ねた引数から、内側の名前と引数を取り出す。 -/
 def unnestSend : List Value → List Value
   | .sym g :: rest | .str g :: rest => if g = "send" ∨ g = "__send__" ∨ g = "public_send" then
@@ -14711,6 +14903,19 @@ def reAllocO (g : String) (v : Value) (args : List Value) (st : St) (mode : IntM
       | k => (.error (argTypeErr k "Array"), st)
   | _, _ => oom
 
+/-- `byteslice(範囲)`: バイト列 `bs`（エンコーディング `e`）の範囲。始まりが外なら nil。 -/
+def byteRangeSliceO (mode : IntMode) (e : StrEnc) (bs : List Nat) (w : Value) (st : St) : Outcome Value :=
+  match idxRange? w with
+  | some (.ok r) =>
+    if mode = .spinel ∧ rangeEndWraps r.2.1 r.2.2 = true then (.error rangeWrapOom, st)
+    else match strRangeSpan bs.length r with
+      | some (b, l) => match bytesSlice2 bs b l with
+        | some t => mkBytesO e t st
+        | none => (.ok .nil, st)
+      | none => (.ok .nil, st)
+  | some (.error x) => (.error x, st)
+  | none => (.error (argMiss "String" "byteslice" [w] "String#byteslice with 1 argument(s) is not in the semantics"), st)
+
 /-- 配列を作る String のメソッド: `split`・`split(sep)`（sep は String）・`chars` と `strArrNames`。 -/
 def strAllocO (s : String) (f : String) (vs : List Value) (st : St) (mode : IntMode := .cruby) : Outcome Value :=
   match f, vs with
@@ -14758,6 +14963,7 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) (mode : IntM
     | none => (.ok .nil, st)
   -- `b` は同じバイトの ASCII-8BIT の新しい String
   | "b", [] => allocO "String" (.byteStr .binary (strBytes s)) st
+  | "byteslice", [w] => byteRangeSliceO mode .utf8 (strBytes s) w st
   | f, vs =>
     match strNewElems s f vs with
     | some ts => allocO "Array" (.arr (ts.map .str)) st
@@ -16114,6 +16320,11 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     match arrGet st.heap a, arrGet st.heap b with
     | some xs, some ys => (.ok (.bool (decide (xs = ys))), st)
     | _, _ => (.error danglingError, st)
+  -- Enumerator に、`inspect` のための書き方の印を残す（`enumrAsE`）
+  | "%conv", [.str "%enumr_as", .ref "Enumerator" a, t] =>
+    match fieldsGet st.heap a with
+    | some fs => (.ok (.ref "Enumerator" a), st.setHeap a (.fields (Env.ivarUpd fs "@%as" t)))
+    | none => (.error danglingError, st)
   | "%conv", [.str "%nan_search", r, x] =>
     if nanSearchHit st.heap r x then (.error (.outOfModel "a search for NaN among NaN objects"), st) else (.ok .nil, st)
   | "%conv", [.str "%array_size", .int n] =>
@@ -16499,6 +16710,136 @@ def hashConvO (mode : IntMode) (inv : String → List Value → St → Outcome V
       | none, _, _ => (.error (.outOfModel s!"{v.className}#{op} in a method hash"), st)
   | _, _ => (.error (.outOfModel s!"{k} with {vs.length} argument(s)"), st)
 
+/-! ### `p` が書くユーザーのクラスのオブジェクト（docs/decisions/2026-12-19-user-inspect.md）
+
+`p` は値ごとに `inspect` を呼んで書く（CRuby の `rb_f_p`・`rb_inspect`）。配列・Hash・Struct の `inspect` は要素の `inspect` を呼び、
+ユーザーのクラスのオブジェクトは、クラスに `inspect` があればそれを呼び、なければ既定の `Object#inspect`
+（`#<C:0x… @a=1, @b=2>`。インスタンス変数の値も `inspect`）で書く。メソッドを呼ぶので、状態を渡しながら表示する（`showO`）。
+ユーザーのクラスのオブジェクトを含まない値は、今までどおり `pO`（`inspectTop?`）。`nil.%conv("%inspect", v)`（`inspectConvO`）も同じ表示を使う。 -/
+
+/-- 表示しているあいだに、表示している配列などをユーザーの `inspect` が書き換えた（意味論の対象外。CRuby は書き換えた後の要素を読む）。 -/
+def showMutatedOom (st : St) : Outcome (List String) :=
+  (.error (.outOfModel "p of a container changed by inspect while it is printed"), st)
+
+/-- 値を順に表示する（状態を次へ渡す）。途中で失敗したらそこで止まる。値を1つ表示するたびに `keep` を確かめ、偽なら
+（表示している配列などが書き換えられた）対象外。 -/
+def mapShowO (keep : Heap → Bool) (g : Value → St → Outcome String) : List Value → St → Outcome (List String)
+  | [], st => (.ok [], st)
+  | x :: xs, st => bindO (g x st) (fun s st1 =>
+      if keep st1.heap then bindO (mapShowO keep g xs st1) (fun ss st2 => (.ok (s :: ss), st2)) else showMutatedOom st1)
+
+/-- Hash の組を順に表示する（キーは `gk`、値は `gv`。組の文字列はキーの部分と値をつないだもの）。キーと値を表示するたびに
+`keep` を確かめる。 -/
+def mapPairsShowO (keep : Heap → Bool) (gk gv : Value → St → Outcome String) : List (Value × Value) → St → Outcome (List String)
+  | [], st => (.ok [], st)
+  | (k, v) :: es, st =>
+    bindO (gk k st) (fun sk st1 => if keep st1.heap then bindO (gv v st1) (fun sv st2 =>
+      if keep st2.heap then bindO (mapPairsShowO keep gk gv es st2) (fun ss st3 => (.ok ((sk ++ sv) :: ss), st3))
+      else showMutatedOom st2) else showMutatedOom st1)
+
+/-- ユーザーの `inspect` の値を `p` が書く文字列にする（CRuby の `rb_inspect`）。ASCII の String だけ（ASCII でない文字は、
+ロケールによって `rb_inspect` がエスケープする）。 -/
+def inspectResult? (h : Heap) : Value → Option String
+  | .str s => if isAscii s then some s else none
+  | .ref "String" a =>
+    match strGetF h a with
+    | some s => if isAscii s then some s else none
+    | none =>
+      -- バイト列の String（`"ok".b` など）も、ASCII のバイトだけなら同じ
+      match byteGet h a with
+      | some (_, bs) => if bs.all (· < 128) then some (String.ofList (bs.map Char.ofNat)) else none
+      | none => none
+  -- String でない値は `to_s`（`rb_obj_as_string`）。オブジェクトは `to_s` を呼ぶので対象外
+  | v => if v.isObj ∨ isAscii v.toS = false then none else some v.toS
+
+/-- `p` の表示が意味論で定まらない。 -/
+def showOom (st : St) : Outcome String := (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
+
+/-- `p` が書く `inspect`。`inv` はメソッドの呼び出し（ユーザーの `inspect` と、内部の `%inspect`）。`stk` は表示している途中の
+配列・Hash・オブジェクトの番地（`inspectV?` と同じ）。配列・Hash・オブジェクトの要素を表示しているあいだに、ユーザーの `inspect`
+がその配列などを書き換えたら意味論の対象外（CRuby は書き換えた後の要素を読む）。自分を含むオブジェクトも対象外。
+ユーザーのクラスのオブジェクト・配列・Hash・Struct でない値は `inspectV?`。fuel は入れ子の深さの上限で、尽きたら対象外。 -/
+def showO (inv : String → List Value → St → Outcome Value) : Nat → List Nat → Value → St → Outcome String
+  | 0, _, _, st => showOom st
+  | fuel + 1, stk, v, st =>
+    let pure? (st : St) : Outcome String :=
+      match inspectV? st.heap (st.heap.length + 1) stk v with
+      | some t => (.ok t, st)
+      | none => showOom st
+    -- ユーザーのクラスのオブジェクト（`a?` はヒープの番地。値オブジェクトなら none でインスタンス変数は `fs0`）
+    let user (c : String) (a? : Option Nat) (fs0 : List (String × Value)) : Outcome String :=
+      bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
+        if r = inspectDefaultMark then
+          match a? with
+          | none =>
+            let ivs := ivarsShown fs0
+            bindO (mapShowO (fun _ => true) (showO inv fuel stk) (ivs.map (·.2)) st1) (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
+          | some a =>
+            if a ∈ stk then showOom st1 else
+            match fieldsGetF st1.heap a with
+            | none => (.error danglingError, st1)
+            | some fs =>
+              let ivs := ivarsShown fs
+              bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv fuel (a :: stk)) (ivs.map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
+        else
+          match inspectResult? st1.heap r with
+          | some t => (.ok t, st1)
+          | none => showOom st1)
+    match v with
+    | .ref "Array" a =>
+      if a ∈ stk then (.ok "[...]", st) else
+      match arrGetF st.heap a with
+      | none => (.error danglingError, st)
+      | some xs =>
+        bindO (mapShowO (fun h => decide (arrGetF h a = some xs)) (showO inv fuel (a :: stk)) xs st)
+          (fun ts st1 => (.ok (arrBrackets ts), st1))
+    | .ref "Hash" a =>
+      if a ∈ stk then (.ok "{...}", st) else
+      match hashGetF st.heap a with
+      | none => (.error danglingError, st)
+      | some (es, _, _) =>
+        -- キーがユーザーのクラスのオブジェクトなら `inspect` の後ろに ` => `、ほかは `inspectV?` と同じ
+        let gk (k : Value) (s : St) : Outcome String :=
+          if k.userObj s.heap then bindO (showO inv fuel (a :: stk) k s) (fun t s' => (.ok (t ++ " => "), s'))
+          else
+            match (match k with
+              | .ref "Set" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Set" b)).map (· ++ " => ")
+              | .ref "Array" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Array" b)).map (· ++ " => ")
+              | .ref "Hash" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Hash" b)).map (· ++ " => ")
+              | .ref c b =>
+                if c = "String" || (structMembersH s.heap c).isSome then (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref c b)).map (· ++ " => ")
+                else hashKeyShow? k
+              | k => hashKeyShow? k) with
+            | some t => (.ok t, s)
+            | none => showOom s
+        bindO (mapPairsShowO (fun h => decide ((hashGetF h a).map (·.1) = some es)) gk (showO inv fuel (a :: stk)) es st)
+          (fun ts st1 => (.ok (hashBraces ts), st1))
+    | .ref c a =>
+      match structMembersH st.heap c with
+      | some xs =>
+        -- Struct・Data: `#<struct C a=1, b=nil>`（メンバーの値は `inspect`）
+        if a ∈ stk then showOom st else
+        match fieldsGetF st.heap a with
+        | none => (.error danglingError, st)
+        | some fs =>
+          bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st)
+            (fun ts st1 => (.ok (structHead st1.heap c ++ c ++ " " ++ ", ".intercalate ((xs.zip ts).map (fun (x, t) => x ++ "=" ++ t)) ++ ">"), st1))
+      | none => if userObjClass st.heap c then user c (some a) [] else pure? st
+    | .obj c fs => if userObjClass st.heap c then user c none fs else pure? st
+    | _ => pure? st
+
+/-- `p` の表示の入れ子の深さの上限（ヒープの大きさに足す。値オブジェクトはヒープの外で入れ子になる）。 -/
+def showDepth : Nat := 10000
+
+/-- `nil.%conv("%inspect", v)`（docs/decisions/2026-12-26-object-order.md）: 配列・Hash の `inspect`・`to_s`・式展開。ファイルに `inspect` を
+定義したクラスがあるとき、`harness/ast.rb` が受け手のクラスを確かめてから呼ぶ。`p` と同じ表示を文字列の値にするので、アドレスを含む
+もの（`inspect` のないクラスのオブジェクトがあって、`%inspect` が既定の表示の印を返したとき）は意味論の対象外。 -/
+def inspectConvO (inv : String → List Value → St → Outcome Value) (v : Value) (st : St) : Outcome Value :=
+  bindO (showO (fun f vs s => bindO (inv f vs s) fun r s1 =>
+      if r = inspectDefaultMark then (.error (.outOfModel "inspect of an object whose class does not define inspect (it shows the address)"), s1)
+      else (.ok r, s1)) (st.heap.length + showDepth) [] v st) (fun t st1 => (.ok (.str t), st1))
+
 /-- `nil.%conv(k, v, ...)`: ユーザーのクラスのオブジェクトは `userConvO`、Integer の Range と Hash の `Array(v)` は `to_a`、
 ほかは `nilConvO`。 -/
 def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (vs : List Value) (st : St) :
@@ -16514,7 +16855,9 @@ def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value
         -- クラスの値の `new` は、`C.new(...)`（`Expr.new`）と同じく initialize を呼ぶ
         match classNewUser? st.heap vs with
         | some (c, ws) => inv (ctorName c) (.obj c [] :: ws) st
-        | none => if hashConvNames.contains k then hashConvO mode inv k (v :: rest) st else nilConvO mode "%conv" vs st
+        | none =>
+          if k = "%inspect" then inspectConvO inv v st else
+          if hashConvNames.contains k then hashConvO mode inv k (v :: rest) st else nilConvO mode "%conv" vs st
   | [.str "%hash_lit"] => allocO "Hash" (.hash [] .nil 0) st
   | _ => nilConvO mode "%conv" vs st
 
@@ -16532,7 +16875,7 @@ def negO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
     negO mode (.float x) st = liftE st (evalNeg mode (.float x)) := rfl
 
 /-- 書き換えできる String への、ブロックなしで Enumerator を作る呼び出し（`strRefSendO`）。 -/
-def strRefEnumrNames : List String := ["each_line", "each_char", "upto"]
+def strRefEnumrNames : List String := ["each_line", "each_char", "upto", "each_byte", "each_codepoint"]
 
 /-! ## バイト列の String（docs/decisions/2026-12-19-byte-strings.md）
 
@@ -16567,6 +16910,9 @@ def byteBadArgsOk (f : String) (vs : List Value) : Bool :=
   | "split", [] | "squeeze", [] | "upcase", [] | "downcase", [] | "capitalize", [] | "swapcase", []
   | "strip", [] | "rstrip", [] => true
   | "casecmp?", [v] => isStr v
+  -- `:ascii` の指定だけは、壊れた所を残して変える
+  | "upcase", [.sym o] | "downcase", [.sym o] | "capitalize", [.sym o] | "swapcase", [.sym o] =>
+    o = "turkic" || o = "lithuanian" || (o = "fold" && f = "downcase")
   | "unicode_normalize", ws | "unicode_normalize!", ws | "unicode_normalized?", ws =>
     match ws with
     | [] => true
@@ -16635,10 +16981,39 @@ def unpack1O (bs : List Nat) (t : String) (st : St) : Outcome Value :=
   | none, some e => (.error (unpackErrE e), st)
   | none, none => (.ok .nil, st)
 
+/-- バイト列の String の `dump`: 正しい文字は `dumpChar`、ほかのバイト（ASCII-8BIT なら 128 以上）は `\xNN`。 -/
+def bytesDump (e : StrEnc) (bs : List Nat) : String :=
+  let ps : List (Char ⊕ Nat) := if e = .utf8 then u8Pieces bs else bs.map (fun b => if b < 128 then .inl (Char.ofNat b) else .inr b)
+  let rec go : List (Char ⊕ Nat) → String
+    | [] => "\""
+    | .inl c :: r => dumpChar c (match r with | .inl d :: _ => some d | _ => none) ++ go r
+    | .inr b :: r => byteEscape b ++ go r
+  "\"" ++ go ps
+
+/-- バイト列の String の `byteindex`・`byterindex`（文字列を探すもの）。UTF-8 では、続きのバイト（`10xxxxxx`）の位置は文字の途中とみて、
+渡した位置なら IndexError、見つけた位置なら次を探す。正しくない UTF-8 の文字列は見つからない。 -/
+def byteFindO (h : Heap) (e : StrEnc) (bs : List Nat) (rev : Bool) (w : Value) (p : Int) (st : St) : Outcome Value :=
+  match strView? h w with
+  | some (g, ts) =>
+    if (encJoin e bs g ts).isNone then (.error (.outOfModel "String#byteindex of Strings with other encodings"), st)
+    else if int64Ok p = false then (.error longArgErr, st)
+    else
+      let q : Int := if p < 0 then p + bs.length else p
+      let edge (i : Nat) : Bool := e == .binary || i == 0 || bs.length ≤ i || bs.getD i 0 / 64 != 2
+      if q < 0 ∨ (rev = false ∧ (bs.length : Int) < q) then (.ok .nil, st)
+      else
+        let b := min q.toNat bs.length
+        if !edge b then (.error (.exc "IndexError" s!"offset {b} does not land on character boundary"), st)
+        else if g == .utf8 && (bytesUtf8? ts).isNone then (.ok .nil, st)
+        else
+          let is := if rev then (List.range (b + 1)).reverse else (List.range (bs.length + 1)).drop b
+          (.ok (optIdx (is.find? (fun i => edge i && ts.isPrefixOf (bs.drop i)))), st)
+  | none => (.error (argMiss "String" "index" [w] "String#byteindex of a byte String with this argument"), st)
+
 /-- バイト列の String `a`（エンコーディング `e`、バイト `bs`）への組み込みのメソッドの呼び出し。引数の書き換えできる String は
 中身にしてある（`strDeref`）。 -/
-def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (vs : List Value) (st : St) :
-    Outcome Value :=
+def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (vs : List Value) (st : St)
+    (mode : IntMode := .cruby) : Outcome Value :=
   let broken := e == .utf8 && (bytesUtf8? bs).isNone
   match f, vs with
   | "valid_encoding?", [] => (.ok (.bool !broken), st)
@@ -16673,6 +17048,13 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
       (.ok (.ref "String" a), st.setHeap a o)
     | none => (.error (.outOfModel s!"String#force_encoding({n})"), st)
   -- `scrub`: ASCII-8BIT はいつも正しいので同じ中身の新しい String。UTF-8 は正しくない部分を置き換える（既定は U+FFFD）
+  | "dump", [] =>
+    if e = .binary then allocO "String" (.byteStr .binary (strBytes (bytesDump e bs))) st else (.ok (.str (bytesDump e bs)), st)
+  | "byteindex", [w] => (byteFindO h e bs false w 0 st)
+  | "byteindex", [w, .int p] => (byteFindO h e bs false w p st)
+  | "byterindex", [w] => (byteFindO h e bs true w bs.length st)
+  | "byterindex", [w, .int p] => (byteFindO h e bs true w p st)
+  | "byteslice", [w] => byteRangeSliceO mode e bs w st
   | "scrub", [] | "scrub", [.str _] =>
     match e with
     | .binary => allocO "String" (.byteStr .binary bs) st
@@ -16832,14 +17214,33 @@ def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : S
   else if (if e = .binary then byteMapBinNames.contains f else byteMapBadOk bs f) then
     match mapBytes? e bs, vs.mapM (byteMapArg? st.heap e) with
     | some s, some ws => byteBackO e f st (strSendO mode (fun g _ st => (.error (.outOfModel s!"{g} of a byte String"), st)) s f ws st)
-    | _, _ => byteStrSendO st.heap a e bs f vs st
-  else byteStrSendO st.heap a e bs f vs st
+    | _, _ => byteStrSendO st.heap a e bs f vs st mode
+  else byteStrSendO st.heap a e bs f vs st mode
 
 /-- 配列の要素のうち書き換えのない文字列を、番地 `n` からの書き換えできる新しい String にしたものと、その中身。 -/
 def freshPieces (n : Nat) : List Value → List Value × List HeapObj
   | [] => ([], [])
   | .str t :: vs => let (ys, os) := freshPieces (n + 1) vs; (.ref "String" n :: ys, .strBuf t :: os)
   | v :: vs => let (ys, os) := freshPieces n vs; (v :: ys, os)
+
+/-- `strip!` のように、`g` の結果に書き換え、変わらなければ nil を返すメソッド `g!` の `g`。 -/
+def byteBang? (f : String) : Option String :=
+  if ["strip!", "lstrip!", "rstrip!", "chomp!", "chop!", "upcase!", "downcase!", "capitalize!", "swapcase!", "squeeze!", "delete!",
+      "delete_prefix!", "delete_suffix!"].contains f then some (String.ofList (f.toList.take (f.length - 1))) else none
+
+/-- バイト列の String（番地 `a`）を、`byteSendMainO` の `g` の結果に書き換える。 -/
+def byteBangO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (g : String) (vs : List Value) (st : St) : Outcome Value :=
+  if isFrozenAt st.heap a = true then (.error (.outOfModel s!"String#{g}! of a frozen byte String"), st)
+  else match byteSendMainO mode a e bs g vs st with
+    | (.ok v, st1) =>
+      match strView? st1.heap v with
+      | some (_, cs) => if cs = bs then (.ok .nil, st) else (.ok (.ref "String" a), st.setHeap a (byteObj e cs))
+      | none => (.error (.outOfModel s!"String#{g}! of a byte String"), st)
+    | (.error x, _) => (.error x, st)
+where
+  byteObj (e : StrEnc) (cs : List Nat) : HeapObj := match e, bytesUtf8? cs with
+    | .utf8, some t => .strBuf t
+    | _, _ => .byteStr e cs
 
 /-- `byteSendMainO` に、`%fresh("g", ...)`（`g` の結果を書き換えできる新しい String にする）を足したもの。 -/
 def byteSendO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String)
@@ -16852,7 +17253,9 @@ def byteSendO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : Strin
       let (ys, os) := freshPieces st1.heap.length ((arrGet st1.heap b).getD [])
       (.ok (.ref "Array" b), { st1 with heap := st1.heap.set b (.arr ys) ++ os })
     | r => r
-  | f, vs => byteSendMainO mode a e bs f vs st
+  | f, vs => match byteBang? f with
+    | some g => byteBangO mode a e bs g vs st
+    | none => byteSendMainO mode a e bs f vs st
 
 /-- 凍結した String を書き換えるメソッド `f`（`strOwnNames` のうち `%mut` は書き換えない）。引数が正しければ、書き換えるものがなくても
 FrozenError（CRuby の `str_modify_keep_cr`）。`scrub!` は、正しい文字列なら凍結を調べずに自分を返す。`delete!`・`tr!`・`tr_s!` は空の文字列なら先に nil を返す。 -/
@@ -16861,7 +17264,10 @@ def strFrozenO (a : Nat) (s f : String) (run : St → Outcome Value) (st : St) :
   else match run { st with heap := heapThaw st.heap } with
     | (.ok w, _) =>
       if f = "scrub!" ∨ (s = "" ∧ (f = "delete!" ∨ f = "tr!" ∨ f = "tr_s!")) then (.ok w, st) else (.error (frozenErr st.heap (.ref "String" a)), st)
-    | _ => (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
+    -- `replace` は、引数の型より先に凍結を調べる（`rb_str_replace`）
+    | (.error e, _) =>
+      if f = "replace" ∧ e.isArgErr = false then (.error (frozenErr st.heap (.ref "String" a)), st)
+      else (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
 
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
@@ -16940,6 +17346,275 @@ def objCmpO (inv : String → List Value → St → Outcome Value) (vs : List Va
   | [x, y] => pureCmpO (inv (methodKey x.className "<=>") [x, y] st) st
   | _ => (.error (.outOfModel "Array#%obj_cmp with a wrong number of arguments"), st)
 
+/-! ### 要素の `<=>` を順に呼ぶ並べ替え（docs/decisions/2026-12-26-object-order.md）
+
+並べ替えが `<=>` やブロックを呼ぶ組と順は、CRuby では libc の `qsort_r` の手順で決まり、環境で変わる。Spinel は手順（下から幅を
+倍にしていくマージソートで、右の要素を先に取るのは値が正のときだけ）を自分の C のコードに持つので、Spinel モードはその手順どおりに
+呼ぶ。要素が2つ以下なら比べる組は1つしかないので、CRuby モードも同じ手順で計算する。 -/
+
+/-- 左の列の先頭 `x`（残りは `xs`）を、右の列と突き合わせる。`rest` は `xs` を右の残りと突き合わせる手続き。 -/
+def mergeLeftO (cmp : Value → Value → St → Outcome Int) (x : Value) (xs : List Value)
+    (rest : List Value → St → Outcome (List Value)) : List Value → St → Outcome (List Value)
+  | [], st => (.ok (x :: xs), st)
+  | y :: ys, st => bindO (cmp x y st) fun c st1 =>
+      if 0 < c then bindO (mergeLeftO cmp x xs rest ys st1) (fun r st2 => (.ok (y :: r), st2))
+      else bindO (rest (y :: ys) st1) (fun r st2 => (.ok (x :: r), st2))
+
+/-- 並んだ2つの列を1つにする（右の先頭を先に取るのは、左の先頭と比べた値が正のときだけ）。 -/
+def mergeRunO (cmp : Value → Value → St → Outcome Int) : List Value → List Value → St → Outcome (List Value)
+  | [], ys, st => (.ok ys, st)
+  | x :: xs, ys, st => mergeLeftO cmp x xs (mergeRunO cmp xs) ys st
+
+/-- 隣どうしの列を2つずつ1つにする（余った最後の列はそのまま）。 -/
+def mergePassO (cmp : Value → Value → St → Outcome Int) : List (List Value) → St → Outcome (List (List Value))
+  | a :: b :: r, st => bindO (mergeRunO cmp a b st) fun m st1 =>
+      bindO (mergePassO cmp r st1) (fun ms st2 => (.ok (m :: ms), st2))
+  | rs, st => (.ok rs, st)
+
+/-- 列が1つになるまで繰り返す。1回で列の数は半分（切り上げ）になるので、列の数だけ繰り返せば足りる。 -/
+def mergeAllO (cmp : Value → Value → St → Outcome Int) : Nat → List (List Value) → St → Outcome (List Value)
+  | 0, rs, st => (.ok rs.flatten, st)
+  | n + 1, rs, st => bindO (mergePassO cmp rs st) (fun rs' st1 => mergeAllO cmp n rs' st1)
+
+/-- 列 `xs` を、比べ方 `cmp`（符号）で Spinel の手順どおりに並べる。 -/
+def sortAnyO (cmp : Value → Value → St → Outcome Int) (xs : List Value) (st : St) : Outcome (List Value) :=
+  mergeAllO cmp xs.length (xs.map ([·])) st
+
+/-- `s <=> w`（`rb_str_cmp_m`）: ユーザーのクラスのオブジェクト w が `to_str` を持てば、その文字列と比べる。なければ `w <=> s` を呼び、
+nil ならそのまま、数なら符号を逆にする（`rb_invcmp`）。`<=>` もなければ nil。ほかの w は `spaceshipL`。
+docs/decisions/2026-12-26-object-order.md -/
+def strCmpO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String) (vs : List Value) (st : St) :
+    Outcome Value :=
+  match vs with
+  | [w] =>
+    match convUserObj w with
+    | none => primSendO mode inv (.str s) "<=>" vs st
+    | some c =>
+      match convCallO mode inv c "to_str" w st with
+      | some (.ok r, st1) =>
+        match convStr? st1.heap r with
+        | some t => liftE st1 (spaceshipL mode (.str s) [.str t])
+        | none => (.error (.outOfModel "String#<=> with an object whose to_str does not return a String"), st1)
+      | some e => e
+      | none =>
+        match inv (methodKey c "<=>") [w, .str s] st with
+        | (.ok (.int n), st1) => (.ok (.int (if n < 0 then 1 else if n = 0 then 0 else -1)), st1)
+        | (.ok .nil, st1) => (.ok .nil, st1)
+        | (.ok _, st1) => (.error (.outOfModel "String#<=> with an object whose <=> returns a value other than an Integer or nil"), st1)
+        | (.error e, st1) => if missingMethod mode (methodKey c "<=>") = e then (.ok .nil, st1) else (.error e, st1)
+  | _ => primSendO mode inv (.str s) "<=>" vs st
+
+/-- 比べる組と順が決まっているか（Spinel モードか、要素が2つ以下）。 -/
+def sortStepsKnown (mode : IntMode) (n : Nat) : Bool := decide (mode = .spinel) || decide (n ≤ 2)
+
+/-- `x` と `y` を比べた値 `r` の符号（`rb_cmpint`）: nil なら ArgumentError、数でなければ `r > 0`・`r < 0` を呼ぶ。 -/
+def cmpSignO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x y r : Value) (st : St) : Outcome Int :=
+  match r with
+  | .int n => (.ok (if n < 0 then -1 else if n = 0 then 0 else 1), st)
+  | .float c => (.ok (match cmpFloat c (intToFloat 0) with | some .lt => -1 | some .gt => 1 | _ => 0), st)
+  | .nil => (.error (.exc "ArgumentError" s!"comparison of {x.className} with {cmpRepr y} failed"), st)
+  | r => bindO (binopD mode inv .gt r (.int 0) st) fun b st1 =>
+      if b.truthy then (.ok 1, st1)
+      else bindO (binopD mode inv .lt r (.int 0) st1) fun b st2 => (.ok (if b.truthy then -1 else 0), st2)
+
+/-- 配列どうしの `<=>`（`rb_ary_cmp`）: 要素を前から `cmp` で比べ、0 でない最初の値。全部 0 なら長さで比べる。
+`keep` は配列が比べ始めのままか。CRuby は次の要素を配列から読み直すので、1組比べるたびに確かめ、変わっていたら意味論の対象外。 -/
+def arrCmpO (keep : Heap → Bool) (cmp : Value → Value → St → Outcome Value) : List Value → List Value → St → Outcome Value
+  | x :: xs, y :: ys, st => bindO (cmp x y st) fun r st1 =>
+      if keep st1.heap then (if r = .int 0 then arrCmpO keep cmp xs ys st1 else (.ok r, st1))
+      else (.error (.outOfModel "a <=> that changes the Array being compared"), st1)
+  | [], [], st => (.ok (.int 0), st)
+  | [], _ :: _, st => (.ok (.int (-1)), st)
+  | _ :: _, [], st => (.ok (.int 1), st)
+
+/-- `x <=> y` の呼び出し。配列は要素の `<=>` を順に呼ぶ（入れ子は `n` 段まで）。 -/
+def cmpSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) : Nat → Value → Value → St → Outcome Value
+  | 0, _, _, st => (.error (.outOfModel "Array#<=> of a recursive array"), st)
+  | n + 1, x, y, st =>
+    match x, y with
+    | .ref "Array" a, .ref "Array" b =>
+      if a = b then (.ok (.int 0), st)
+      else match arrGetF st.heap a, arrGetF st.heap b with
+        | some xs, some ys => arrCmpO (fun h => decide (arrGetF h a = some xs ∧ arrGetF h b = some ys)) (cmpSendO mode inv n) xs ys st
+        | _, _ => (.error danglingError, st)
+    | .ref "Array" a, y => arraySendO mode a "<=>" [y] st
+    | .ref "String" a, y => strRefSendO mode inv a "<=>" [y] st
+    | .ref "Hash" a, .ref "Hash" b =>
+      if a = b then (.ok (.int 0), st) else (.error (.outOfModel "Hash#<=> with another Hash"), st)
+    | .ref "Hash" _, _ => (.ok .nil, st)
+    | .ref c _, y | .obj c _, y => inv (methodKey c "<=>") [x, y] st
+    | .str s, y => strCmpO mode inv s [strDeref st.heap y] st
+    | x, y => primSendO mode inv x "<=>" [strDeref st.heap y] st
+
+/-- `x <=> y` を呼んだ値の符号。 -/
+def cmpAnyO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x y : Value) (st : St) : Outcome Int :=
+  bindO (cmpSendO mode inv (st.heap.length + 1) x y st) fun r st1 => cmpSignO mode inv x y r st1
+
+/-- 添字（Integer の値）どうしを、キーの列 `ks` のその番目の値で比べる。 -/
+def cmpKeyO (cmp : Value → Value → St → Outcome Int) (ks : List Value) (i j : Value) (st : St) : Outcome Int :=
+  match i, j with
+  | .int i, .int j => cmp (ks.getD i.toNat .nil) (ks.getD j.toNat .nil) st
+  | _, _ => (.error danglingError, st)
+
+/-- キーの列 `ks` の小さい順に、列 `xs` を並べる。 -/
+def sortKeysO (cmp : Value → Value → St → Outcome Int) (ks xs : List Value) (st : St) : Outcome (List Value) :=
+  bindO (sortAnyO (cmpKeyO cmp ks) ((List.range xs.length).map (fun (i : Nat) => Value.int i)) st) fun is st1 =>
+    (.ok (is.map (fun i => match i with | .int i => xs.getD i.toNat .nil | _ => .nil)), st1)
+
+/-- `min`（`lt = true`）・`max`（`ary_min_generic`・`ary_max_generic`）: いまの値 `v` から次の要素への `<=>` を順に呼ぶ。 -/
+def pickAnyO (cmp : Value → Value → St → Outcome Int) (lt : Bool) : Value → List Value → St → Outcome Value
+  | v, [], st => (.ok v, st)
+  | v, y :: r, st => bindO (cmp v y st) fun c st1 => pickAnyO cmp lt (if (if lt then 0 < c else c < 0) then y else v) r st1
+
+/-- `sort!` の結果 `r` で番地 `a` の配列（いままでの中身 `xs`）を置き換える。Spinel は配列そのものの上で並べるので、例外などで途中で
+抜けると並べかけの中身が残る。そのときは中身を読めない印（`HeapObj.home`）にして、後で読んだときだけ対象外にする。比べる間に配列が
+変わった形も対象外。 -/
+def sortBangO (mode : IntMode) (a : Nat) (xs : List Value) (r : Outcome (List Value)) : Outcome Value :=
+  match r with
+  | (.ok ys, st) =>
+    if arrGet st.heap a = some xs then (.ok (.ref "Array" a), if xs.length ≤ 1 then st else st.setHeap a (.arr ys))
+    else (.error (.outOfModel "Array#sort! with a comparison that changes the Array"), st)
+  | (.error .outOfFuel, st) => (.error .outOfFuel, st)
+  | (.error (.outOfModel m), st) => (.error (.outOfModel m), st)
+  | (.error e, st) =>
+    (.error e, if mode = .spinel ∧ 2 < xs.length then st.setHeap a .home else st)
+
+/-! ### `min(n)`・`max(n)`・`min_by(n)`・`max_by(n)` の手順（CRuby の `rb_nmin_run`）
+
+要素を長さ 4n までの入れ物に集め、いっぱいになるたびに小さい n 個だけを残し（`nmin_filter`。クイックセレクト）、最後に並べる。
+`max` は比べた符号を逆にし、最後の列を逆順にする。Spinel も同じ手順を持つ。等しい要素の順がこの手順で変わるので、`sort` の先頭 n 個
+とは違う列になりうる。 -/
+
+/-- `cmp` で比べ、出力か、前からあったものが変わったら対象外（要素を集める間に比べるので、副作用の順を写せない）。 -/
+def pureSignO (cmp : Value → Value → St → Outcome Int) (x y : Value) (st : St) : Outcome Int :=
+  match cmp x y st with
+  | (.error .outOfFuel, st2) => (.error .outOfFuel, st2)
+  | (r, st2) =>
+    if st2.out = st.out ∧ heapSame st.heap (st2.heap.take st.heap.length) = true ∧ st2.env = st.env ∧ st2.frames = st.frames then (r, st2)
+    else (.error (.outOfModel "min or max of n elements with a comparison that has a side effect"), st2)
+
+def listSwap (xs : List Value) (i j : Nat) : List Value := (xs.set i (xs.getD j .nil)).set j (xs.getD i .nil)
+
+/-- `nmin_filter` の1周: 右端 `right` の要素を軸にして、軸より小さいものを左へ、等しいものを右端へ寄せる。
+返すのは（並び、軸より小さいものの終わり、軸と等しいものの数）。`fuel` は見る要素の数。 -/
+def nminPartO (cmp : Value → Value → St → Outcome Int) (right : Nat) : Nat → List Value → Nat → Nat → Nat → St → Outcome (List Value × Nat × Nat)
+  | 0, xs, _, store, piv, st => (.ok (xs, store, piv), st)
+  | fuel + 1, xs, i, store, piv, st =>
+    if right < i + piv then (.ok (xs, store, piv), st)
+    else bindO (cmp (xs.getD i .nil) (xs.getD right .nil) st) fun c st1 =>
+      if c = 0 then nminPartO cmp right fuel (listSwap xs i (right - piv)) i store (piv + 1) st1
+      else if c < 0 then nminPartO cmp right fuel (listSwap xs i store) (i + 1) (store + 1) piv st1
+      else nminPartO cmp right fuel xs (i + 1) store piv st1
+
+/-- 右端に寄せた、軸と等しいもの（`piv` 個）を、小さいものの終わり `store` の後ろへ移す。 -/
+def nminGather (right store piv : Nat) (xs : List Value) : List Value :=
+  ((List.range piv).foldl (fun (p : List Value × Nat) k =>
+    let i := right - k
+    if p.2 ≤ i then (listSwap p.1 p.2 i, p.2 + 1) else p) (xs, store)).1
+
+/-- `nmin_filter`: 小さい `n` 個を先頭に集め、（残した `n` 個、境目の要素）を返す。1周ごとに範囲が縮むので、`fuel` は長さで足りる。 -/
+def nminFilterO (cmp : Value → Value → St → Outcome Int) (n : Nat) : Nat → Nat → Nat → List Value → St → Outcome (List Value × Value)
+  | 0, _, _, _, st => (.error (.outOfModel "min or max of n elements with an inconsistent comparison"), st)
+  | fuel + 1, left, right, xs, st =>
+    bindO (nminPartO cmp right (right + 1 - left) (listSwap xs (left + (right - left) / 2) right) left left 1 st) fun p st1 =>
+      let (ys, store, piv) := p
+      let zs := nminGather right store piv ys
+      if store ≤ n ∧ n ≤ store + piv then (.ok (zs.take n, zs.getD store .nil), st1)
+      else if n < store then nminFilterO cmp n fuel left (store - 1) zs st1
+      else nminFilterO cmp n fuel (store + piv) right zs st1
+
+/-- 要素を1つずつ入れ物 `buf` に集める。`limit` は前に絞ったときの境目（それより小さいものだけを入れる）。 -/
+def nminCollectO (cmp : Value → Value → St → Outcome Int) (n : Nat) : List Value → List Value → Option Value → St → Outcome (List Value)
+  | [], buf, _, st =>
+    if n < buf.length then bindO (nminFilterO cmp n (buf.length + 1) 0 (buf.length - 1) buf st) (fun p st1 => (.ok p.1, st1))
+    else (.ok buf, st)
+  | x :: xs, buf, limit, st =>
+    let keep (st : St) : Outcome (List Value) :=
+      let buf := buf ++ [x]
+      if buf.length = 4 * n then
+        bindO (nminFilterO cmp n (buf.length + 1) 0 (buf.length - 1) buf st) (fun p st1 => nminCollectO cmp n xs p.1 (some p.2) st1)
+      else nminCollectO cmp n xs buf limit st
+    match limit with
+    | none => keep st
+    | some l => bindO (cmp x l st) fun c st1 => if c < 0 then keep st1 else nminCollectO cmp n xs buf limit st1
+
+/-- `cmp` の符号を、`rev` なら逆にする。 -/
+def revSignO (rev : Bool) (cmp : Value → Value → St → Outcome Int) (x y : Value) (st : St) : Outcome Int :=
+  bindO (cmp x y st) fun c st1 => (.ok (if rev then -c else c), st1)
+
+/-- 並んだ列のどの2つも、`cmp` で前のものが後のものより小さく、逆に比べれば大きいか（そうなら、どの手順で並べても同じ列になる）。 -/
+def strictPairsO (cmp : Value → Value → St → Outcome Int) : List Value → St → Outcome Bool
+  | [], st => (.ok true, st)
+  | x :: xs, st => bindO (go x xs st) fun b st1 => if b then strictPairsO cmp xs st1 else (.ok false, st1)
+where
+  go (x : Value) : List Value → St → Outcome Bool
+  | [], st => (.ok true, st)
+  | y :: ys, st => bindO (cmp x y st) fun c st1 => bindO (cmp y x st1) fun d st2 =>
+      if c < 0 ∧ 0 < d then go x ys st2 else (.ok false, st2)
+
+/-- `rb_nmin_run`: 列 `xs` の小さい（`rev` なら大きい）`n` 個を、小さい（大きい）順に並べた列。最後の並べ替えは libc の手順なので、
+CRuby モードで3つ以上残るときは、等しいものがあれば対象外。 -/
+def nminRunO (mode : IntMode) (cmp : Value → Value → St → Outcome Int) (rev : Bool) (n : Nat) (xs : List Value) (st : St) : Outcome (List Value) :=
+  if n = 0 then (.ok [], st)
+  else bindO (nminCollectO (revSignO rev (pureSignO cmp)) n xs [] none st) fun buf st1 =>
+    bindO (sortAnyO (pureSignO cmp) buf st1) fun ys st2 =>
+      bindO (if sortStepsKnown mode buf.length then (.ok true, st2) else strictPairsO (pureSignO cmp) ys st2) fun ok st3 =>
+        if ok then (.ok (if rev then ys.reverse else ys), st3)
+        else (.error (.outOfModel "min or max of n elements with ties (CRuby's sort is not stable)"), st3)
+
+/-- `min_by(n)`・`max_by(n)`: キーの列 `ks` で `nminRunO` をした、列 `xs` の要素。 -/
+def nminByO (mode : IntMode) (cmp : Value → Value → St → Outcome Int) (rev : Bool) (n : Nat) (ks xs : List Value) (st : St) : Outcome (List Value) :=
+  bindO (nminRunO mode (cmpKeyO cmp ks) rev n ((List.range xs.length).map (fun (i : Nat) => Value.int i)) st) fun is st1 =>
+    (.ok (is.map (fun i => match i with | .int i => xs.getD i.toNat .nil | _ => .nil)), st1)
+
+/-- 並べ方が値だけから決まらずに対象外になった並べ替え・`min`・`max`（結果 `r`）を、組と順が決まっていれば、要素の `<=>` を順に
+呼んで計算する。ほかの結果はそのまま。 -/
+def aryOrderO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
+    (vs : List Value) (r : Outcome Value) (st : St) : Outcome Value :=
+  match r with
+  | (.error (.outOfModel _), _) =>
+    match f, vs, arrGetF st.heap a with
+    | "sort", [], some xs =>
+      if sortStepsKnown mode xs.length then bindO (sortAnyO (cmpAnyO mode inv) xs st) (fun ys st1 => allocO "Array" (.arr ys) st1)
+      else r
+    | "sort!", [], some xs =>
+      if sortStepsKnown mode xs.length && (arrGet st.heap a).isSome then sortBangO mode a xs (sortAnyO (cmpAnyO mode inv) xs st) else r
+    | "%sort_by", [.ref "Array" k], some xs =>
+      match arrGet st.heap k with
+      | some ks =>
+        if sortStepsKnown mode xs.length then
+          bindO (sortKeysO (cmpAnyO mode inv) ks xs st) (fun ys st1 => allocO "Array" (.arr ys) st1)
+        else r
+      | none => r
+    | "min", [.int n], some xs | "max", [.int n], some xs =>
+      if 0 ≤ n ∧ n ≤ 1073741824 then
+        bindO (nminRunO mode (cmpAnyO mode inv) (f = "max") n.toNat xs st) fun ys st1 => allocO "Array" (.arr ys) st1
+      else r
+    | "min", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) true x xs st
+    | "max", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) false x xs st
+    | _, _, _ => r
+  | r => r
+
+/-- `%obj_cmp(op, ks, n)`: 並べ替えの手順を選ぶ内部の入り口（ユーザーのクラスのオブジェクトの組を比べる `%obj_cmp(x, y)` とは引数の数で
+分ける）。`sort`・`sort!`・`sort_by` は、表で並べる本体（`%obj_sort_t`・`%obj_sort_by_t`）が対象外になったら `aryOrderO`。 -/
+def objOrderO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (op : String) (ks n : Value) (st : St) :
+    Outcome Value :=
+  let self := Value.ref "Array" a
+  match op, ks, n with
+  | "sort", _, _ => aryOrderO mode inv a "sort" [] (inv (methodKey "Array" "%obj_sort_t") [self] st) st
+  | "sort!", _, _ =>
+    aryOrderO mode inv a "sort!" [] (bindO (inv (methodKey "Array" "%obj_sort_t") [self] st) fun v st1 => arraySendO mode a "replace" [v] st1) st
+  | "sort_by", _, _ => aryOrderO mode inv a "%sort_by" [ks] (inv (methodKey "Array" "%obj_sort_by_t") [self, ks] st) st
+  | "nmin", .bool rev, .int n =>
+    match arrGetF st.heap a with
+    | some xs => bindO (nminRunO mode (cmpAnyO mode inv) rev n.toNat xs st) fun ys st1 => allocO "Array" (.arr ys) st1
+    | none => (.error danglingError, st)
+  | "min_by", .ref "Array" k, .int n | "max_by", .ref "Array" k, .int n =>
+    match arrGetF st.heap a, arrGetF st.heap k with
+    | some xs, some ks => bindO (nminByO mode (cmpAnyO mode inv) (op == "max_by") n.toNat ks xs st) fun ys st1 => allocO "Array" (.arr ys) st1
+    | _, _ => (.error danglingError, st)
+  | _, _, _ => (.error (.outOfModel "Array#%obj_cmp with an unknown operation"), st)
+
 /-- ユーザーのクラスのオブジェクトの配列への呼び出しを渡す `Array#%obj_*` の名前（`aryObjMethods`）。
 - 引数なしの `min`・`max`・`sort`・`sort!`（`objCmpRoute`）
 - Integer の引数1つの `min(n)`・`max(n)`（n が `nminErr?` の上限以下のもの）
@@ -16960,18 +17635,21 @@ def objRouteName (h : Heap) (f : String) (vs : List Value) (xs : Option (List Va
 Ruby の式で書いた `Array#%obj_min` などに渡す（`aryObjMethods`）。ほかは `arraySendO`。 -/
 def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
     (vs : List Value) (st : St) : Outcome Value :=
-  if f = "%obj_cmp" then objCmpO inv vs st
+  if f = "%obj_cmp" then
+    match vs with
+    | [.sym op, ks, n] => objOrderO mode inv a op ks n st
+    | vs => objCmpO inv vs st
   else match objRouteName st.heap f vs (arrGet st.heap a) with
     | some g => inv (methodKey "Array" g) (.ref "Array" a :: vs) st
-    | none => arraySendO mode a f vs st
+    | none => aryOrderO mode inv a f vs (arraySendO mode a f vs st) st
 
 /-! ### 要素の `==` を呼ぶ配列のメソッド（docs/decisions/2026-12-24-value-object-keys.md）
 
-`include?`・`count(x)`・`delete(x)`・`rindex`・`assoc`・`rassoc` は、要素 `e` ごとに `rb_equal(e, x)`（同じオブジェクトなら真、違えば `e == x`）で比べる。
+`<=>` は要素の `<=>` を順に呼ぶ（`cmpSendO`）。`include?`・`count(x)`・`delete(x)`・`rindex`・`assoc`・`rassoc` は、要素 `e` ごとに `rb_equal(e, x)`（同じオブジェクトなら真、違えば `e == x`）で比べる。
 比べるものにユーザーのクラスのオブジェクトがあれば、`e == x` をメソッドの呼び出しとして順に行う（`arrSearchO`）。なければ `arraySendO`。 -/
 
 @[simp] def isArrSearch : String → Bool
-  | "include?" | "count" | "delete" | "rindex" | "assoc" | "rassoc" => true
+  | "include?" | "count" | "delete" | "rindex" | "assoc" | "rassoc" | "<=>" => true
   | _ => false
 
 /-- `==` がメソッドの呼び出しになりうる値（組み込みのクラスでないヒープのオブジェクト）か。 -/
@@ -16992,6 +17670,7 @@ def arrSearchCands (h : Heap) (f : String) (xs : List Value) : List (Value × Va
 
 /-- 番地 `a` の配列への `f(vs)` が、要素の `==` を呼びうるか。呼びうるなら、配列の中身と探す値。 -/
 def arrSearchRoute (h : Heap) (a : Nat) (f : String) (vs : List Value) : Option (List Value × Value) :=
+  if f = "<=>" then none else
   match vs, arrGetF h a with
   | [x], some xs => if eqMayCall x || (arrSearchCands h f xs).any (fun p => eqMayCall p.1) then some (xs, x) else none
   | _, _ => none
@@ -17038,7 +17717,14 @@ def arrSearchO (mode : IntMode) (inv : String → List Value → St → Outcome 
     let ps := (arrSearchCands st.heap f xs).zipIdx
     let first := f != "count" && f != "delete"
     bindO (arrSearchRun mode inv a xs x first (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes a xs f)
-  | none => arraySendO mode a f vs st
+  | none =>
+    match f, vs with
+    -- 要素の `<=>` がメソッドの呼び出しになるときは、順に呼ぶ（`cmpSendO`）
+    | "<=>", [.ref "Array" b] =>
+      match arraySendO mode a f vs st with
+      | (.error (.outOfModel _), _) => cmpSendO mode inv (st.heap.length + 1) (.ref "Array" a) (.ref "Array" b) st
+      | r => r
+    | _, _ => arraySendO mode a f vs st
 
 /-- Proc を呼ぶメソッドの名前: `call` と、その別名の `[]`・`===`・`yield`（CRuby の proc.c の `proc_call`）。 -/
 def procCallAlias (f : String) : Bool := f == "call" || f == "[]" || f == "===" || f == "yield"
@@ -17145,6 +17831,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
       strAllocO s f vs st mode
     -- ブロックなしの `gsub(pat)` は Enumerator（`strGsubEnumrM`。`strSendO` と同じ）
     else if f = "gsub" ∧ vs.length = 1 then inv (methodKey "String" strGsubEnumrName) (v :: vs) st
+    else if f = "<=>" then strCmpO mode inv s vs st
     else primSendO mode inv v f vs st
   -- Range の Enumerable のメソッド
   -- 数の引数をとる `min(n)`・`max(n)` は Range の本体（`rangeMinM`・`rangeMaxM`。docs/decisions/2026-12-13-range-minmax-n.md）
@@ -17211,7 +17898,9 @@ theorem dispatchO_int_open (mode : IntMode) (inv : String → List Value → St 
     (h6 : reHashArgs f vs = false := by simp) (h7 : (f = "gsub") = False := by simp)
     (h8 : strArgRefs f vs = false := by simp [strArgRefs]) :
     dispatchO mode inv (.str s) f vs st = liftE st (evalSend mode (.str s) f vs) := by
-  simp only [dispatchO, primSendO, Value.className, h8, h1, h2, h3, h4, h5, h6, h7, hb, or_self, false_and, Bool.false_eq_true,
+  have h9 : (f = "<=>") = False := by
+    simp only [eq_iff_iff, iff_false]; rintro rfl; revert hb; decide
+  simp only [dispatchO, primSendO, Value.className, h8, h1, h2, h3, h4, h5, h6, h7, h9, hb, or_self, false_and, Bool.false_eq_true,
     ite_false, ite_true]
 /-- 配列を作る String のメソッド。 -/
 theorem dispatchO_str_alloc (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String)
@@ -17285,127 +17974,6 @@ def pO (vs : List Value) (st : St) : Outcome Value :=
   | some ls => pResultO vs { st with out := (ls.map (· ++ "\n")).reverse ++ st.out }
   | none => (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
 
-
-/-! ### `p` が書くユーザーのクラスのオブジェクト（docs/decisions/2026-12-19-user-inspect.md）
-
-`p` は値ごとに `inspect` を呼んで書く（CRuby の `rb_f_p`・`rb_inspect`）。配列・Hash・Struct の `inspect` は要素の `inspect` を呼び、
-ユーザーのクラスのオブジェクトは、クラスに `inspect` があればそれを呼び、なければ既定の `Object#inspect`
-（`#<C:0x… @a=1, @b=2>`。インスタンス変数の値も `inspect`）で書く。メソッドを呼ぶので、状態を渡しながら表示する（`showO`）。
-ユーザーのクラスのオブジェクトを含まない値は、今までどおり `pO`（`inspectTop?`）。 -/
-
-/-- 表示しているあいだに、表示している配列などをユーザーの `inspect` が書き換えた（意味論の対象外。CRuby は書き換えた後の要素を読む）。 -/
-def showMutatedOom (st : St) : Outcome (List String) :=
-  (.error (.outOfModel "p of a container changed by inspect while it is printed"), st)
-
-/-- 値を順に表示する（状態を次へ渡す）。途中で失敗したらそこで止まる。値を1つ表示するたびに `keep` を確かめ、偽なら
-（表示している配列などが書き換えられた）対象外。 -/
-def mapShowO (keep : Heap → Bool) (g : Value → St → Outcome String) : List Value → St → Outcome (List String)
-  | [], st => (.ok [], st)
-  | x :: xs, st => bindO (g x st) (fun s st1 =>
-      if keep st1.heap then bindO (mapShowO keep g xs st1) (fun ss st2 => (.ok (s :: ss), st2)) else showMutatedOom st1)
-
-/-- Hash の組を順に表示する（キーは `gk`、値は `gv`。組の文字列はキーの部分と値をつないだもの）。キーと値を表示するたびに
-`keep` を確かめる。 -/
-def mapPairsShowO (keep : Heap → Bool) (gk gv : Value → St → Outcome String) : List (Value × Value) → St → Outcome (List String)
-  | [], st => (.ok [], st)
-  | (k, v) :: es, st =>
-    bindO (gk k st) (fun sk st1 => if keep st1.heap then bindO (gv v st1) (fun sv st2 =>
-      if keep st2.heap then bindO (mapPairsShowO keep gk gv es st2) (fun ss st3 => (.ok ((sk ++ sv) :: ss), st3))
-      else showMutatedOom st2) else showMutatedOom st1)
-
-/-- ユーザーの `inspect` の値を `p` が書く文字列にする（CRuby の `rb_inspect`）。ASCII の String だけ（ASCII でない文字は、
-ロケールによって `rb_inspect` がエスケープする）。String でない値は `to_s` を呼ぶので意味論の対象外。 -/
-def inspectResult? (h : Heap) : Value → Option String
-  | .str s => if isAscii s then some s else none
-  | .ref "String" a =>
-    match strGetF h a with
-    | some s => if isAscii s then some s else none
-    | none =>
-      -- バイト列の String（`"ok".b` など）も、ASCII のバイトだけなら同じ
-      match byteGet h a with
-      | some (_, bs) => if bs.all (· < 128) then some (String.ofList (bs.map Char.ofNat)) else none
-      | none => none
-  | _ => none
-
-/-- `p` の表示が意味論で定まらない。 -/
-def showOom (st : St) : Outcome String := (.error (.outOfModel "p of a value whose inspect is not in the semantics"), st)
-
-/-- `p` が書く `inspect`。`inv` はメソッドの呼び出し（ユーザーの `inspect` と、内部の `%inspect`）。`stk` は表示している途中の
-配列・Hash・オブジェクトの番地（`inspectV?` と同じ）。配列・Hash・オブジェクトの要素を表示しているあいだに、ユーザーの `inspect`
-がその配列などを書き換えたら意味論の対象外（CRuby は書き換えた後の要素を読む）。自分を含むオブジェクトも対象外。
-ユーザーのクラスのオブジェクト・配列・Hash・Struct でない値は `inspectV?`。fuel は入れ子の深さの上限で、尽きたら対象外。 -/
-def showO (inv : String → List Value → St → Outcome Value) : Nat → List Nat → Value → St → Outcome String
-  | 0, _, _, st => showOom st
-  | fuel + 1, stk, v, st =>
-    let pure? (st : St) : Outcome String :=
-      match inspectV? st.heap (st.heap.length + 1) stk v with
-      | some t => (.ok t, st)
-      | none => showOom st
-    -- ユーザーのクラスのオブジェクト（`a?` はヒープの番地。値オブジェクトなら none でインスタンス変数は `fs0`）
-    let user (c : String) (a? : Option Nat) (fs0 : List (String × Value)) : Outcome String :=
-      bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
-        if r = inspectDefaultMark then
-          match a? with
-          | none =>
-            let ivs := ivarsShown fs0
-            bindO (mapShowO (fun _ => true) (showO inv fuel stk) (ivs.map (·.2)) st1) (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
-          | some a =>
-            if a ∈ stk then showOom st1 else
-            match fieldsGetF st1.heap a with
-            | none => (.error danglingError, st1)
-            | some fs =>
-              let ivs := ivarsShown fs
-              bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv fuel (a :: stk)) (ivs.map (·.2)) st1)
-                (fun ts st2 => (.ok (objInspectShown c ivs ts), st2))
-        else
-          match inspectResult? st1.heap r with
-          | some t => (.ok t, st1)
-          | none => showOom st1)
-    match v with
-    | .ref "Array" a =>
-      if a ∈ stk then (.ok "[...]", st) else
-      match arrGetF st.heap a with
-      | none => (.error danglingError, st)
-      | some xs =>
-        bindO (mapShowO (fun h => decide (arrGetF h a = some xs)) (showO inv fuel (a :: stk)) xs st)
-          (fun ts st1 => (.ok (arrBrackets ts), st1))
-    | .ref "Hash" a =>
-      if a ∈ stk then (.ok "{...}", st) else
-      match hashGetF st.heap a with
-      | none => (.error danglingError, st)
-      | some (es, _, _) =>
-        -- キーがユーザーのクラスのオブジェクトなら `inspect` の後ろに ` => `、ほかは `inspectV?` と同じ
-        let gk (k : Value) (s : St) : Outcome String :=
-          if k.userObj s.heap then bindO (showO inv fuel (a :: stk) k s) (fun t s' => (.ok (t ++ " => "), s'))
-          else
-            match (match k with
-              | .ref "Set" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Set" b)).map (· ++ " => ")
-              | .ref "Array" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Array" b)).map (· ++ " => ")
-              | .ref "Hash" b => (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref "Hash" b)).map (· ++ " => ")
-              | .ref c b =>
-                if c = "String" || (structMembersH s.heap c).isSome then (inspectV? s.heap (s.heap.length + 1) (a :: stk) (.ref c b)).map (· ++ " => ")
-                else hashKeyShow? k
-              | k => hashKeyShow? k) with
-            | some t => (.ok t, s)
-            | none => showOom s
-        bindO (mapPairsShowO (fun h => decide ((hashGetF h a).map (·.1) = some es)) gk (showO inv fuel (a :: stk)) es st)
-          (fun ts st1 => (.ok (hashBraces ts), st1))
-    | .ref c a =>
-      match structMembersH st.heap c with
-      | some xs =>
-        -- Struct・Data: `#<struct C a=1, b=nil>`（メンバーの値は `inspect`）
-        if a ∈ stk then showOom st else
-        match fieldsGetF st.heap a with
-        | none => (.error danglingError, st)
-        | some fs =>
-          bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st)
-            (fun ts st1 => (.ok (structHead st1.heap c ++ c ++ " " ++ ", ".intercalate ((xs.zip ts).map (fun (x, t) => x ++ "=" ++ t)) ++ ">"), st1))
-      | none => if userObjClass st.heap c then user c (some a) [] else pure? st
-    | .obj c fs => if userObjClass st.heap c then user c none fs else pure? st
-    | _ => pure? st
-
-/-- `p` の表示の入れ子の深さの上限（ヒープの大きさに足す。値オブジェクトはヒープの外で入れ子になる）。 -/
-def showDepth : Nat := 10000
 
 /-- `p(vs)` の行を、値ごとに表示してすぐ書く（CRuby の `rb_f_p` は値ごとに `inspect` して書く）。 -/
 def pLinesO (inv : String → List Value → St → Outcome Value) : List Value → St → Outcome Unit
@@ -18210,6 +18778,7 @@ def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : 
   -- docs/decisions/2026-12-15-string-unpack.md: ブロックつきの `unpack` は値を順に渡して nil
   | .str s, "unpack", [.str t] => strItemsO blk bound .nil "unpack" (strUnpackItems s t) st
   | .str s, "match", vs => strMatchBlkO blk bound s vs st
+  | .str _, "upto", [w] => (.error (argMiss "String" "upto" [w] "String#upto with a block and these arguments is not in the semantics"), st)
   | .str s, f, vs => strItemsO blk bound v f (strBlockItems s f vs) st
   | v, f, vs =>
     (.error (if coreLacks v.className f && (f != "each" || v.className == "NilClass") then noMethodErr v f
@@ -18267,6 +18836,39 @@ def intToO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound :
     if mode = .spinel ∧ 2 ^ 62 < a.natAbs then (.error (.outOfModel "Integer#upto near the limit of int64 to a Float"), st)
     else catchBrkO (blockLoop blk (intToNext mode up a w) 0 bound st) (fun _ st' => (.ok (.int a), st'))
 
+/-- ブロックで `x` と `y` を比べた符号（`rb_cmpint`）。副作用・例外・`break` はそのまま残す。 -/
+def blkSignO (blk : List Value → St → Outcome Value) (x y : Value) (st : St) : Outcome Int :=
+  -- 値の比べ方（`> 0`・`< 0`）に、`Integer` の範囲は関わらない。Rational などの値は対象外
+  bindO (blk [x, y] st) fun r st1 => cmpSignO .cruby (fun f _ s => (.error (.outOfModel s!"a sort block that returns a value with its own {f}"), s)) x y r st1
+
+/-- ブロックつきの `min(n)`・`max(n)`（番地 `a` に集めた要素の列。`rev` は `max`）。CRuby は `nminRunO`。Spinel は全部を並べて（`max` は
+逆順の列を並べ、並べた列を逆順にする）先頭の n 個を取るので、等しい要素の順が CRuby と違う。 -/
+def nminBlockO (mode : IntMode) (blk : List Value → St → Outcome Value) (rev : Bool) (n a : Nat) (st : St) : Outcome Value :=
+  match arrGetF st.heap a with
+  | none => (.error danglingError, st)
+  | some xs => catchBrkO (match mode with
+      | .cruby => nminRunO mode (blkSignO blk) rev n xs st
+      | .spinel => bindO (sortAnyO (blkSignO blk) (if rev then xs.reverse else xs) st) fun ys st1 =>
+          (.ok ((if rev then ys.reverse else ys).take n), st1))
+      (fun ys st1 => allocO "Array" (.arr ys) st1)
+
+/-- 渡したブロックを使わない String のメソッド（ブロックなしの呼び出しと同じ値になる）。 -/
+@[simp] def strIgnoresBlock : String → Bool
+  | "strip" | "lstrip" | "rstrip" | "count" | "delete" | "squeeze" | "partition" | "rpartition" | "index" | "rindex" | "byteindex"
+  | "byterindex" | "start_with?" | "end_with?" | "length" | "size" | "bytesize" | "upcase" | "downcase" | "capitalize" | "swapcase"
+  | "reverse" | "chomp" | "chop" | "tr" | "tr_s" | "center" | "ljust" | "rjust" | "empty?" | "include?" | "ord" | "succ" | "next"
+  | "hex" | "oct" | "[]" | "slice" | "byteslice" | "delete_prefix" | "delete_suffix" | "between?" | "casecmp" | "casecmp?" => true
+  | _ => false
+
+/-- 書き換えのない String への、ブロックを使わないメソッドの呼び出しか。 -/
+@[simp] def strDropsBlock : Value → String → Bool
+  | .str _, f => strIgnoresBlock f
+  | _, _ => false
+
+/-- メソッドを呼べない所の呼び出し（引数の変換などでユーザーのメソッドを呼ぶ形は対象外）。 -/
+def noCallO (f : String) (_ : List Value) (st : St) : Outcome Value :=
+  (.error (.outOfModel s!"{f} called by a String method that ignores its block"), st)
+
 /-- `blockSendO`・`stepMoreO` のほかの場合に当てはまらない呼び出しのうち、Hash の `select!`・`filter!`・`keep_if`・`reject!`・
 `delete_if`（`hashKeepBangO`）。ほかは `strValBlockO`。 -/
 def hashBangSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
@@ -18282,13 +18884,15 @@ def hashBangSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (
   | .ref "Hash" a, "%sum_assoc", [] => hashSumIterO (hashAssocBlk blk a) bound a (blockSumO mode (.int 0)) st
   | .ref "Hash" a, "%sum_assoc", [i] => hashSumIterO (hashAssocBlk blk a) bound a (blockSumInitO mode true i) st
   | .ref "Hash" a, "%count_assoc", [] => hashIterO (hashAssocBlk blk a) bound a countTruthy st
+  | .ref "Array" a, "%nmin", [.bool rev, .int n] => nminBlockO mode blk rev n.toNat a st
   -- docs/decisions/2026-12-22-string-block-more.md
   | .ref "Hash" a, "fetch_values", ks => fetchValuesO blk bound (hashFetchKey a) ks st
   | .ref "Array" a, "fetch_values", is => fetchValuesO blk bound (aryFetchIdx a) is st
   -- docs/decisions/2026-12-25-argument-errors.md
   | .int a, "upto", [w] => intToO mode blk bound true a w st
   | .int a, "downto", [w] => intToO mode blk bound false a w st
-  | v, f, vs => strValBlockO blk bound v f vs st
+  | v, f, vs =>
+    if strDropsBlock v f then dispatchO mode noCallO v f vs st else strValBlockO blk bound v f vs st
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
 キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
@@ -18408,52 +19012,26 @@ def sortBlockO (blk : List Value → St → Outcome Value) (xs : List Value) (st
 CRuby の結果は libc の `qsort_r` の手順で決まり、環境で変わる。Spinel は並べ替えの手順を生成する C のコードに自分で持つ
 （下から幅を倍にしていくマージソートで、右の要素を先に取るのは値が正のときだけ）ので、Spinel モードはその手順どおりに並べる。 -/
 
-/-- 左の列の先頭 `x`（残りは `xs`）を、右の列と突き合わせる。`rest` は `xs` を右の残りと突き合わせる手続き。 -/
-def mergeLeftO (cmp : Value → Value → St → Outcome Int) (x : Value) (xs : List Value)
-    (rest : List Value → St → Outcome (List Value)) : List Value → St → Outcome (List Value)
-  | [], st => (.ok (x :: xs), st)
-  | y :: ys, st => bindO (cmp x y st) fun c st1 =>
-      if 0 < c then bindO (mergeLeftO cmp x xs rest ys st1) (fun r st2 => (.ok (y :: r), st2))
-      else bindO (rest (y :: ys) st1) (fun r st2 => (.ok (x :: r), st2))
-
-/-- 並んだ2つの列を1つにする（右の先頭を先に取るのは、左の先頭と比べた値が正のときだけ）。 -/
-def mergeRunO (cmp : Value → Value → St → Outcome Int) : List Value → List Value → St → Outcome (List Value)
-  | [], ys, st => (.ok ys, st)
-  | x :: xs, ys, st => mergeLeftO cmp x xs (mergeRunO cmp xs) ys st
-
-/-- 隣どうしの列を2つずつ1つにする（余った最後の列はそのまま）。 -/
-def mergePassO (cmp : Value → Value → St → Outcome Int) : List (List Value) → St → Outcome (List (List Value))
-  | a :: b :: r, st => bindO (mergeRunO cmp a b st) fun m st1 =>
-      bindO (mergePassO cmp r st1) (fun ms st2 => (.ok (m :: ms), st2))
-  | rs, st => (.ok rs, st)
-
-/-- 列が1つになるまで繰り返す。1回で列の数は半分（切り上げ）になるので、列の数だけ繰り返せば足りる。 -/
-def mergeAllO (cmp : Value → Value → St → Outcome Int) : Nat → List (List Value) → St → Outcome (List Value)
-  | 0, rs, st => (.ok rs.flatten, st)
-  | n + 1, rs, st => bindO (mergePassO cmp rs st) (fun rs' st1 => mergeAllO cmp n rs' st1)
-
 /-- Spinel の手順で並べた列。 -/
 def spinelSortO (blk : List Value → St → Outcome Value) (xs : List Value) (st : St) : Outcome (List Value) :=
-  mergeAllO (blkCmpO blk) xs.length (xs.map ([·])) st
+  sortAnyO (blkSignO blk) xs st
 
-/-- ブロックで比べて並べた列: どの手順でも同じ列になるなら（`sortBlockO`）それ、ならなければ Spinel モードだけ Spinel の手順の列。 -/
+/-- ブロックで比べて並べた列: どの手順でも同じ列になるなら（`sortBlockO`）それ、ならなければ、組と順が決まっているとき（`sortStepsKnown`）だけ Spinel の手順の列。 -/
 def sortBlockModeO (mode : IntMode) (blk : List Value → St → Outcome Value) (xs : List Value) (st : St) : Outcome (List Value) :=
   match sortBlockO blk xs st with
-  | (.error (.outOfModel m), st') => match mode with
-    | .cruby => (.error (.outOfModel m), st')
-    | .spinel => spinelSortO blk xs st
+  | (.error (.outOfModel m), st') => if sortStepsKnown mode xs.length then spinelSortO blk xs st else (.error (.outOfModel m), st')
   | r => r
 
 /-- 番地 `a` の配列のブロックつきの `sort`（新しい配列）・`sort!`（`bang`。長さが 2 以上なら並べた列で置き換えて配列そのもの）。 -/
 def arySortBlockO (mode : IntMode) (blk : List Value → St → Outcome Value) (a : Nat) (bang : Bool) (st : St) : Outcome Value :=
   match arrGet st.heap a with
-  | some xs => bindO (sortBlockModeO mode blk xs st) (fun ys st' =>
-      if bang then (.ok (.ref "Array" a), if xs.length ≤ 1 then st' else st'.setHeap a (.arr ys))
-      else allocO "Array" (.arr ys) st')
+  | some xs =>
+    if bang then catchBrkO (sortBangO mode a xs (sortBlockModeO mode blk xs st)) (fun v st' => (.ok v, st'))
+    else catchBrkO (sortBlockModeO mode blk xs st) (fun ys st' => allocO "Array" (.arr ys) st')
   | none => match arrGetF st.heap a with
     | some xs =>
       if bang then (.error (frozenErr st.heap (.ref "Array" a)), st)
-      else bindO (sortBlockModeO mode blk xs st) (fun ys st' => allocO "Array" (.arr ys) st')
+      else catchBrkO (sortBlockModeO mode blk xs st) (fun ys st' => allocO "Array" (.arr ys) st')
     | none => (.error danglingError, st)
 
 /-- ブロックつきの組み込みメソッド。`bound` は繰り返しの上限（尽きたら fuel 切れ）。
@@ -18933,7 +19511,8 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
     -- 書き換えできる String の組み込みのブロックつきのメソッド（docs/decisions/2026-12-07-fresh-strings.md）。
     -- `each_char { }` は呼んだときの中身の複製を回して自分を返す（CRuby の `rb_str_enumerate_chars` も Spinel も同じ）。
     -- ほか（`upto` など）は意味論の対象外。String を開いて足したメソッドは呼ぶ
-    else if c = "String" ∧ isReservedOpen "String" f then strBlockO builtin bound a f vs st
+    else if c = "String" ∧ isReservedOpen "String" f then
+      if strIgnoresBlock f then dispatchO mode inv v f vs st else strBlockO builtin bound a f vs st
     -- Proc の `call`（と別名）に渡したブロックは使われない（Proc の引数に `&b` はない。docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
     else if c = "Proc" ∧ procCallAlias f = true then inv procCallName (v :: vs) st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
@@ -19089,6 +19668,8 @@ def masgnO (ts : List MTarget) (vs : List Value) (st : St) : Outcome Value :=
 /-- `raise C, msg`。メッセージが String でなければ意味論の対象外（CRuby は `to_s` を呼ぶが、Spinel との一致を確かめていない）。 -/
 def raiseCE (c : String) : Value → Except Error Value
   | .str m => .error (.exc c m)
+  -- 文が nil なら、`message` はクラスの名前
+  | .nil => .error (.exc c c)
   | _ => .error (.outOfModel "raise with a message that is not a String (or a mutable String)")
 
 /-- `raise v`: String なら RuntimeError、例外のオブジェクトならその例外、ほかの値なら TypeError。 -/
@@ -19899,31 +20480,10 @@ def structPickE (xs : List String) (hit : String → Expr) : Expr :=
     (structOutE xs.length)
     "Struct#[]"
 
-/-- `dig` の残りの引数の名前と、省いたことの印の変数（`%o1` など。既定値が真にする）。 -/
-def structDigArgs : List (String × String) := [("%d1", "%o1"), ("%d2", "%o2"), ("%d3", "%o3")]
-
-/-- Struct の `dig(k, *rest)`（CRuby 4.0.4 の `rb_struct_dig` → `rb_obj_dig`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）:
-`k` で選んだメンバー（`rb_struct_lookup`: メンバーにない名前と範囲の外の Integer は nil）を `%v` にし、残りの引数がなければ `%v`、
-`%v` が nil なら nil、ほかは `%v.dig(残り)`（Hash・Array・Struct の `dig` は同じ手順を続ける。`dig` を持たない値は TypeError）。残りの引数は3つまで
-（多すぎる・足りない引数は `variadicArityTag` で意味論の対象外）。 -/
+/-- Struct の `dig(k, *rest)`（CRuby 4.0.4 の `rb_struct_dig`。docs/decisions/2026-12-16-struct-regexp-string-rest.md）:
+`k` で選んだメンバー（`rb_struct_lookup`: メンバーにない名前と範囲の外の Integer は nil）を `%v` にし、`digM` で続ける。 -/
 def structDigM (c : String) (xs : List String) : MethodDef :=
-  let v := Expr.var structV
-  let rest : List Expr := structDigArgs.map (fun (d, _) => .var d)
-  -- Array・Hash は組み込みの `dig`、`dig` を定義できない Symbol・true・false・Range・Proc は TypeError、ほかは `digOn`
-  -- （クラスの `dig` を呼ぶか TypeError。`objIntrospect`）
-  let next (ws : List Expr) : Expr :=
-    .ite (.orOp (.isA v "Array") (.isA v "Hash")) (.send v "dig" ws)
-      (["Symbol", "TrueClass", "FalseClass", "Range", "Proc"].foldr
-        (fun c r => .ite (.isA v c) (.raiseC "TypeError" (.str s!"{c} does not have #dig method")) r)
-        (.send v digOn ws))
-  let tail : Expr :=
-    .ite (.var "%o1") v (.ite (.binop .eq v .nil) .nil
-      (.ite (.var "%o2") (next (rest.take 1))
-        (.ite (.var "%o3") (next (rest.take 2)) (next rest))))
-  { name := methodKey c "dig", params := selfKey :: structK :: structDigArgs.map (·.1),
-    defaults := structDigArgs.map (fun (_, o) => .seq (.assign o (.bool true)) .nil),
-    body := .seq (.assign structV (structPickWithE xs (fun x => .ivar ("@" ++ x)) .nil .nil .nil "Struct#dig")) tail,
-    arityMsg := some variadicArityTag }
+  digM c (structPickWithE xs (fun x => .ivar ("@" ++ x)) .nil .nil .nil "Struct#dig")
 
 /-- Struct が作る、メンバーを並べて読み書きするメソッド:
 - `size`・`length`: メンバーの数。`values`・`deconstruct`: `to_a` と同じ新しい配列

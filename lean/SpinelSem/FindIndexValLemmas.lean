@@ -38,7 +38,7 @@ theorem arr_find_index_val_call {ms : Methods} {k b : Nat} {xs : List Value} {v 
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumFindIndexM, enumFindIndexE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
     Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(selfKey, Value.ref "Array" b), (cmpA, v)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (idxVal (xs.findIdx? (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by

@@ -494,6 +494,10 @@ module SourceRewrite
       text
     end
 
+    # 書き換えが作るクラスのオブジェクトを Enumerator にする呼び出し。CRuby の Enumerator の `size` が nil なら、`size` を呼ぶファイルでは印の
+    # `{ nil }`（`size` を計算するブロック。CRuby でも `size` は nil のまま）を付ける。`harness/ast.rb` の `generator?` が読む
+    def to_enum(name) = "to_enum(:#{name})#{" { nil }" if code.match?(/\bsize\b/n)}"
+
     # 文面からは決まらない名前を渡しているか。前の段が置いた関数の中のものは、その段が渡すものを調べている
     def takes_text?(n)
       a = n.arguments&.arguments&.first

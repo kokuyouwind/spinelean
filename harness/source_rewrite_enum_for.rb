@@ -235,7 +235,7 @@ module SourceRewrite
       block = ["{ yield(nil) }", "{ |a| yield(a) }", "{ |a, b| yield(a, b) }"][count] || (1..count).map { "b#{_1}" }.join(", ").then { "{ |#{_1}| yield([#{_1}]) }" }
       name = count == 2 ? "each_with_index" : "each"
       init = ivars.empty? ? "" : "def initialize(#{ivars.join(", ")}); #{ivars.map { "@#{_1} = #{_1}" }.join("; ")}; end; "
-      make = ->(args) { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.to_enum(:#{name})" }
+      make = ->(args) { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.#{to_enum(name)}" }
       if inside then @made = make.(ivars.drop(1).unshift("r"))
       else @edits[t.node] = -> { make.([*recv, *values(t)]) }
       end

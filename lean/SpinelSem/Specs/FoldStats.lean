@@ -108,7 +108,7 @@ theorem spread_call (ms : Methods) (hms : ms.find? "spread" = some FoldStats.«s
     simp only [rubym, hne, decide_false, Bool.false_eq_true, ite_false]
     have hr : objCmpRoute [] (arrGet S.heap b) = false := objCmpRoute_ints [] ha'
     simp only [hl, dispatch_array, dispatch_array_cmp (f := "max") _ _ (by decide) _ hr,
-      dispatch_array_cmp (f := "min") _ _ (by decide) _ hr, arr_max_run ha', arr_min_run ha', intsMax, intsMin, bindO_ok, binop_int,
+      dispatch_array_cmp (f := "min") _ _ (by decide) _ hr, arr_max_run ha', arr_min_run ha', aryOrderO_ok, intsMax, intsMin, bindO_ok, binop_int,
       evalBinOp_sub (by simpa [spreadSpec] using hfit), liftE, spreadSpec]
 
 /-! ## median(xs) -/
@@ -138,7 +138,7 @@ theorem median_call (ms : Methods) (hms : ms.find? "median" = some FoldStats.«m
     simp only [FoldStats.Code.«median», hp, RubyM.bind_run, var_run, List.zip_cons_cons, List.zip_nil_left,
       Env.lookup_cons, ite_true, bindO_ok]
     rw [show ({ st with env := [("xs", Value.ref "Array" b)] } : St) = S from rfl,
-      dispatch_array_cmp (f := "sort") _ _ (by decide) _ (objCmpRoute_ints [] ha'), arr_sort_run ha']
+      dispatch_array_cmp (f := "sort") _ _ (by decide) _ (objCmpRoute_ints [] ha'), arr_sort_run ha', aryOrderO_ok]
     rw [bindO_ok]
     simp only [assign_run]
     rw [show ({ ({ S with heap := S.heap ++ [HeapObj.arr (ints (intSort xs))] } : St) with

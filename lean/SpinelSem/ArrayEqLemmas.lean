@@ -121,7 +121,7 @@ theorem hash_find_index_val_call {ms : Methods} {k a : Nat} {es : List (Value ×
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashFindIndexNB, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumFindIndexM, enumFindIndexE, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
     Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
