@@ -11,8 +11,14 @@ module SemCache
 
   module_function
 
-  # [stdout, stderr, 成功したか]
+  # [stdout, stderr, 成功したか]。意味論の出力は UTF-8。LC_ALL がないときに付く文字コードの印（US-ASCII）は、同じ文面でも
+  # 比べると違うものになるので、置いてある答えのものも直す
   def run(sem, *args, json)
+    out, err, ok = answer(sem, *args, json)
+    [out.force_encoding(Encoding::UTF_8), err.force_encoding(Encoding::UTF_8), ok]
+  end
+
+  def answer(sem, *args, json)
     ask = -> { Open3.capture3(sem, *args, stdin_data: json).then { |out, err, st| [out, err, st.success?] } }
     return ask.call if ENV["WARM"] == "0" || !File.exist?(File.expand_path("../.git", __dir__))
 
