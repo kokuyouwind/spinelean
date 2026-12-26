@@ -26,6 +26,7 @@ module SourceRewrite
       "monitor" => /Monitor|MonitorMixin/n,
       "forwardable" => /Forwardable/n,
       "delegate" => /Delegat/n,
+      "etc" => /\bEtc\b/n,
       "stringio" => /StringIO/n,
       "securerandom" => /SecureRandom|Random/n,
       "digest" => /Digest/n,
