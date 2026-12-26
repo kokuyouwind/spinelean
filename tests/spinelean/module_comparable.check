@@ -1,15 +1,9 @@
-spinelean: tests/spinelean/module_comparable.rb は spinelean の Ruby の外です（4 か所）
+spinelean: tests/spinelean/module_comparable.rb は spinelean の Ruby の外です（2 か所）
   7 行目: モジュールの関数に `new` という名前は使えません
        7 |   def self.new
          → 別の名前にしてください
-  12 行目: `include Comparable` するクラスには `def <=>(other)` が要ります
-      12 | class Plain
-         → 比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）
   33 行目: Struct のクラスに `include Comparable` する形はまだありません
       33 | Pair = Struct.new(:a, :b) do
          → ふつうのクラスにしてください
-  38 行目: `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます
-      38 |   Shapes::MISSING
-         → トップレベルに `LIMIT = 10` のように代入した定数か、モジュール・クラスの本体で代入した定数を使ってください
   spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1
