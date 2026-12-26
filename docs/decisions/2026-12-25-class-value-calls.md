@@ -57,3 +57,5 @@
 - Struct を継承したクラスのあるファイルで、文字列の `s[/…/]` のあとの `$1` が、前の値のままになった（`tests/programs/struct_last_match.rb`）
 - `to_ary` を書いたクラスのあるファイルで、`xs.each.with_index(1).each { |x, i| … }` の i が nil になった（`tests/programs/to_ary_indexed_each.rb`）。
   番号をつけた Enumerator を変数に入れるファイルは、この書き換えをしない
+- `$1` を読むファイルで、自作のクラスの `byterindex`・`slice!` などに正規表現を渡すと、文字列のメソッドと取り違えて NoMethodError になった。
+  受け手が文字列のリテラルでなければどちらか決まらないので、この書き換えをしない（`tests/spinelean/own_byterindex.rb`）
