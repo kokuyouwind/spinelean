@@ -6,6 +6,25 @@ namespace SpinelSem.FromRuby.VersionRange
 
 open SpinelSem
 
+/-- `def __sr_clamp(x, a, b = :__sr_none)` -/
+def «__sr_clamp» : MethodDef where
+  name := "__sr_clamp"
+  params := ["x", "a", "b"]
+  body := (.seq (.ite (.opCall .eq (.sym "__sr_none") (.var "b")) (.ret (.call "__sr_clamp_in" [(.var "x"), (.var "a")])) .nil) (.seq (.ite (.andOp (.andOp (.isA (.var "x") "String") (.orOp (.isA (.var "a") "NilClass") (.isA (.var "a") "String"))) (.orOp (.isA (.var "b") "NilClass") (.isA (.var "b") "String"))) .nil (.ret (.send (.var "x") "clamp" [(.var "a"), (.var "b")]))) (.call "__sr_clamp_text" [(.var "x"), (.var "a"), (.var "b")])))
+  defaults := [(.sym "__sr_none")]
+
+/-- `def __sr_clamp_text(x, a, b)` -/
+def «__sr_clamp_text» : MethodDef where
+  name := "__sr_clamp_text"
+  params := ["x", "a", "b"]
+  body := (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "a") "NilClass")) (.notOp (.isA (.var "b") "NilClass"))) (.opCall .gt (.var "a") (.var "b"))) (.raiseC "ArgumentError" (.str "min argument must be less than or equal to max argument")) .nil) (.seq (.ite (.andOp (.notOp (.isA (.var "a") "NilClass")) (.opCall .lt (.var "x") (.var "a"))) (.ret (.var "a")) .nil) (.seq (.ite (.andOp (.notOp (.isA (.var "b") "NilClass")) (.opCall .gt (.var "x") (.var "b"))) (.ret (.var "b")) .nil) (.var "x"))))
+
+/-- `def __sr_clamp_in(x, r)` -/
+def «__sr_clamp_in» : MethodDef where
+  name := "__sr_clamp_in"
+  params := ["x", "r"]
+  body := (.seq (.ite (.andOp (.andOp (.andOp (.isA (.var "x") "String") (.isA (.var "r") "Range")) (.orOp (.isA (.send (.var "r") "begin" []) "NilClass") (.isA (.send (.var "r") "begin" []) "String"))) (.orOp (.isA (.send (.var "r") "end" []) "NilClass") (.isA (.send (.var "r") "end" []) "String"))) .nil (.ret (.send (.var "x") "clamp" [(.var "r")]))) (.seq (.ite (.andOp (.send (.var "r") "exclude_end?" []) (.notOp (.isA (.send (.var "r") "end" []) "NilClass"))) (.raiseC "ArgumentError" (.str "cannot clamp with an exclusive range")) .nil) (.call "__sr_clamp_text" [(.var "x"), (.send (.var "r") "begin" []), (.send (.var "r") "end" [])])))
+
 /-- `class Range__sr_v` の `def initialize(a, b, x)` -/
 def Range__sr_v.«initialize» : MethodDef where
   name := "initialize"
@@ -46,7 +65,7 @@ def Range__sr_v.«exclude_end?» : MethodDef where
 def Range__sr_v.«__sr_compare» : MethodDef where
   name := "__sr_compare"
   params := ["a", "b"]
-  body := (.seq (.ite (.andOp (.isA (.var "a") "String") (.notOp (.isA (.var "b") "String"))) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "b") "NilClass") (.isA (.var "b") "Numeric")) (.isA (.var "b") "Symbol")) (.isA (.var "b") "Array")) (.isA (.var "b") "Hash")) (.ret .nil) .nil) (.seq (.assign "c" (.send (.var "b") "<=>" [(.var "a")])) (.ret (.ite (.isA (.var "c") "NilClass") .nil (.neg (.var "c")))))) .nil) (.send (.var "a") "<=>" [(.var "b")]))
+  body := (.seq (.ite (.andOp (.isA (.var "a") "String") (.notOp (.isA (.var "b") "String"))) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "b") "NilClass") (.isA (.var "b") "Numeric")) (.isA (.var "b") "Symbol")) (.isA (.var "b") "Array")) (.isA (.var "b") "Hash")) (.ret .nil) .nil) (.seq (.assign "c" (.send (.var "b") "<=>" [(.var "a")])) (.ret (.ite (.isA (.var "c") "NilClass") .nil (.neg (.var "c")))))) .nil) (.seq (.ite (.andOp (.isA (.var "a") "Numeric") (.orOp (.orOp (.orOp (.orOp (.isA (.var "b") "NilClass") (.isA (.var "b") "String")) (.isA (.var "b") "Symbol")) (.isA (.var "b") "Array")) (.isA (.var "b") "Hash"))) (.ret .nil) .nil) (.send (.var "a") "<=>" [(.var "b")])))
 
 /-- `class Range__sr_v` の `def __sr_less(a, b)` -/
 def Range__sr_v.«__sr_less» : MethodDef where
@@ -76,7 +95,7 @@ def Range__sr_v.«__sr_check» : MethodDef where
 def Range__sr_v.«each» : MethodDef where
   name := "each"
   params := []
-  body := (.seq (.ite .blockGiven .nil (.send .nil "%oom:a Range method without a block" [])) (.seq (.send .self "__sr_check" []) (.seq (.ite (.isA (.ivar "@a") "String") (.sendBlock .self "__sr_strings" [] ["s"] ["s"] (.yield [(.var "s")])) (.ite (.isA (.ivar "@a") "Symbol") (.seq (.assign "s" (.send (.interp [(.ivar "@a")]) "%str_new" [])) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.whileLoop (.bool true) (.seq (.yield [(.send (.var "s") "to_sym" [])]) (.assign "s" (.send (.var "s") "succ" [])))) .nil) (.sendBlock (.var "s") "upto" [(.interp [(.ivar "@b")]), (.ivar "@x")] ["t"] ["t"] (.yield [(.send (.var "t") "to_sym" [])])))) (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "v" (.ivar "@a")) (.whileLoop (.bool true) (.seq (.yield [(.var "v")]) (.assign "v" (.send (.var "v") "succ" []))))) (.seq (.assign "v" (.ivar "@a")) (.seq (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")])) (.whileLoop (.ite (.ivar "@x") (.opCall .lt (.var "c") (.int 0)) (.opCall .le (.var "c") (.int 0))) (.seq (.yield [(.var "v")]) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.brk .nil) .nil) (.seq (.assign "v" (.send (.var "v") "succ" [])) (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")]))))))))))) .self)))
+  body := (.seq (.ite (.andOp (.andOp (.andOp (.notOp .blockGiven) (.notOp (.isA (.ivar "@b") "NilClass"))) (.orOp (.isA (.ivar "@a") "String") (.isA (.ivar "@a") "Symbol"))) (.orOp (.isA (.ivar "@b") "String") (.isA (.ivar "@b") "Symbol"))) (.ret (.send (.send .self "to_a" []) "each" [])) .nil) (.seq (.ite .blockGiven .nil (.send .nil "%oom:a Range method without a block" [])) (.seq (.send .self "__sr_check" []) (.seq (.ite (.isA (.ivar "@a") "String") (.sendBlock .self "__sr_strings" [] ["s"] ["s"] (.yield [(.var "s")])) (.ite (.isA (.ivar "@a") "Symbol") (.seq (.assign "s" (.send (.interp [(.ivar "@a")]) "%str_new" [])) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.whileLoop (.bool true) (.seq (.yield [(.send (.var "s") "to_sym" [])]) (.assign "s" (.send (.var "s") "succ" [])))) .nil) (.sendBlock (.var "s") "upto" [(.interp [(.ivar "@b")]), (.ivar "@x")] ["t"] ["t"] (.yield [(.send (.var "t") "to_sym" [])])))) (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "v" (.ivar "@a")) (.whileLoop (.bool true) (.seq (.yield [(.var "v")]) (.assign "v" (.send (.var "v") "succ" []))))) (.seq (.assign "v" (.ivar "@a")) (.seq (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")])) (.whileLoop (.ite (.ivar "@x") (.opCall .lt (.var "c") (.int 0)) (.opCall .le (.var "c") (.int 0))) (.seq (.yield [(.var "v")]) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.brk .nil) .nil) (.seq (.assign "v" (.send (.var "v") "succ" [])) (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")]))))))))))) .self))))
 
 /-- `class Range__sr_v` の `def to_a()` -/
 def Range__sr_v.«to_a» : MethodDef where
@@ -134,7 +153,7 @@ def Range__sr_v.«__sr_inside» : MethodDef where
 def Range__sr_v.«__sr_cover_range» : MethodDef where
   name := "__sr_cover_range"
   params := ["r"]
-  body := (.seq (.assign "a" (.send (.var "r") "begin" [])) (.seq (.assign "b" (.send (.var "r") "end" [])) (.seq (.ite (.andOp (.notOp (.isA (.ivar "@b") "NilClass")) (.isA (.var "b") "NilClass")) (.ret (.bool false)) .nil) (.seq (.ite (.andOp (.notOp (.isA (.ivar "@a") "NilClass")) (.isA (.var "a") "NilClass")) (.ret (.bool false)) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "a") "NilClass")) (.notOp (.isA (.var "b") "NilClass"))) (.ite (.send (.var "r") "exclude_end?" []) (.opCall .ge (.send .self "__sr_less" [(.var "a"), (.var "b")]) (.int 0)) (.opCall .gt (.send .self "__sr_less" [(.var "a"), (.var "b")]) (.int 0)))) (.ret (.bool false)) .nil) (.seq (.ite (.andOp (.notOp (.isA (.var "a") "NilClass")) (.notOp (.send .self "cover?" [(.var "a")]))) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.ret (.orOp (.orOp (.notOp (.isA (.var "b") "NilClass")) (.notOp (.ivar "@x"))) (.send (.var "r") "exclude_end?" []))) .nil) (.seq (.ite (.isA (.var "b") "NilClass") (.ret (.bool true)) .nil) (.seq (.assign "c" (.send .self "__sr_less" [(.ivar "@b"), (.var "b")])) (.seq (.ite (.opCall .eq (.ivar "@x") (.send (.var "r") "exclude_end?" [])) (.ret (.opCall .ge (.var "c") (.int 0))) .nil) (.seq (.ite (.ivar "@x") (.ret (.opCall .gt (.var "c") (.int 0))) .nil) (.seq (.ite (.opCall .ge (.var "c") (.int 0)) (.ret (.bool true)) .nil) (.send .nil "%oom:cover? of a Range that excludes its end" [])))))))))))))
+  body := (.seq (.assign "a" (.send (.var "r") "begin" [])) (.seq (.assign "b" (.send (.var "r") "end" [])) (.seq (.ite (.andOp (.notOp (.isA (.ivar "@b") "NilClass")) (.isA (.var "b") "NilClass")) (.ret (.bool false)) .nil) (.seq (.ite (.andOp (.notOp (.isA (.ivar "@a") "NilClass")) (.isA (.var "a") "NilClass")) (.ret (.bool false)) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "a") "NilClass")) (.notOp (.isA (.var "b") "NilClass"))) (.ite (.send (.var "r") "exclude_end?" []) (.opCall .ge (.send .self "__sr_less" [(.var "a"), (.var "b")]) (.int 0)) (.opCall .gt (.send .self "__sr_less" [(.var "a"), (.var "b")]) (.int 0)))) (.ret (.bool false)) .nil) (.seq (.ite (.andOp (.notOp (.isA (.var "a") "NilClass")) (.notOp (.send .self "cover?" [(.var "a")]))) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.ret (.orOp (.orOp (.notOp (.isA (.var "b") "NilClass")) (.notOp (.ivar "@x"))) (.send (.var "r") "exclude_end?" []))) .nil) (.seq (.ite (.isA (.var "b") "NilClass") (.ret (.bool true)) .nil) (.seq (.assign "c" (.send .self "__sr_compare" [(.ivar "@b"), (.var "b")])) (.seq (.ite (.isA (.var "c") "NilClass") (.ret (.bool false)) .nil) (.seq (.ite (.opCall .eq (.ivar "@x") (.send (.var "r") "exclude_end?" [])) (.ret (.opCall .ge (.var "c") (.int 0))) .nil) (.seq (.ite (.ivar "@x") (.ret (.opCall .gt (.var "c") (.int 0))) .nil) (.seq (.ite (.opCall .ge (.var "c") (.int 0)) (.ret (.bool true)) .nil) (.send .nil "%oom:cover? of a Range that excludes its end" []))))))))))))))
 
 /-- `class Range__sr_v` の `def __sr_shown()` -/
 def Range__sr_v.«__sr_shown» : MethodDef where
@@ -182,7 +201,7 @@ def «__sr_range» : MethodDef where
 def «__sr_range_clamp» : MethodDef where
   name := "__sr_range_clamp"
   params := ["x", "r"]
-  body := (.seq (.ite (.orOp (.orOp (.orOp (.notOp (.isA (.var "r") "Range__sr_v")) (.isA (.var "x") "NilClass")) (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.ret (.send (.var "x") "clamp" [(.var "r")])) .nil) (.seq (.assign "a" (.send (.var "r") "begin" [])) (.seq (.assign "b" (.send (.var "r") "end" [])) (.seq (.ite (.andOp (.send (.var "r") "exclude_end?" []) (.notOp (.isA (.var "b") "NilClass"))) (.raiseC "ArgumentError" (.str "cannot clamp with an exclusive range")) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "a") "NilClass")) (.notOp (.isA (.var "b") "NilClass"))) (.opCall .gt (.call "__sr_range_clamp_by" [(.var "a"), (.var "b")]) (.int 0))) (.raiseC "ArgumentError" (.str "min argument must be less than or equal to max argument")) .nil) (.seq (.ite (.isA (.var "a") "NilClass") .nil (.seq (.assign "c" (.call "__sr_range_clamp_by" [(.var "x"), (.var "a")])) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.ret (.var "x")) .nil) (.ite (.opCall .lt (.var "c") (.int 0)) (.ret (.var "a")) .nil)))) (.ite (.andOp (.notOp (.isA (.var "b") "NilClass")) (.opCall .gt (.call "__sr_range_clamp_by" [(.var "x"), (.var "b")]) (.int 0))) (.var "b") (.var "x"))))))))
+  body := (.seq (.ite (.orOp (.orOp (.orOp (.notOp (.isA (.var "r") "Range__sr_v")) (.isA (.var "x") "NilClass")) (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.ret (.call "__sr_clamp" [(.var "x"), (.var "r")])) .nil) (.seq (.assign "a" (.send (.var "r") "begin" [])) (.seq (.assign "b" (.send (.var "r") "end" [])) (.seq (.ite (.andOp (.send (.var "r") "exclude_end?" []) (.notOp (.isA (.var "b") "NilClass"))) (.raiseC "ArgumentError" (.str "cannot clamp with an exclusive range")) .nil) (.seq (.ite (.andOp (.andOp (.notOp (.isA (.var "a") "NilClass")) (.notOp (.isA (.var "b") "NilClass"))) (.opCall .gt (.call "__sr_range_clamp_by" [(.var "a"), (.var "b")]) (.int 0))) (.raiseC "ArgumentError" (.str "min argument must be less than or equal to max argument")) .nil) (.seq (.ite (.isA (.var "a") "NilClass") .nil (.seq (.assign "c" (.call "__sr_range_clamp_by" [(.var "x"), (.var "a")])) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.ret (.var "x")) .nil) (.ite (.opCall .lt (.var "c") (.int 0)) (.ret (.var "a")) .nil)))) (.ite (.andOp (.notOp (.isA (.var "b") "NilClass")) (.opCall .gt (.call "__sr_range_clamp_by" [(.var "x"), (.var "b")]) (.int 0))) (.var "b") (.var "x"))))))))
 
 /-- `def __sr_range_clamp_by(a, b)` -/
 def «__sr_range_clamp_by» : MethodDef where
@@ -234,6 +253,9 @@ def «supported?» : MethodDef where
 
 /-- `tests/programs/version_range.rb` のプログラム全体。 -/
 def program : Program := [
+  .defn «__sr_clamp»,
+  .defn «__sr_clamp_text»,
+  .defn «__sr_clamp_in»,
   .classDef «Range__sr_v»,
   .defn «__sr_time?»,
   .defn «__sr_range»,
@@ -259,6 +281,65 @@ end SpinelSem.FromRuby.VersionRange
 namespace SpinelSem.FromRuby.VersionRange.Code
 
 open SpinelSem
+
+/-- `def __sr_clamp(x, a, b = :__sr_none)` を翻訳した Lean のコード（引数はローカル変数 `x`, `a`, `b`）。 -/
+def «__sr_clamp» (call : Callee) : RubyM Value := do
+  let _ ← if (← binopM call .eq (← symLit "__sr_none") (← var "b")).truthy then (do
+      returnM (← call "__sr_clamp_in" [← var "x", ← var "a"])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do andM (do isAM "String" (← var "x")) (do orM (do isAM "NilClass" (← var "a")) (do isAM "String" (← var "a")))) (do orM (do isAM "NilClass" (← var "b")) (do isAM "String" (← var "b")))).truthy then (do
+      pure .nil
+    ) else (do
+      returnM (← dispatch call (← var "x") "clamp" [← var "a", ← var "b"])
+    )
+  call "__sr_clamp_text" [← var "x", ← var "a", ← var "b"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_clamp_eq» (call : Callee) : denote call VersionRange.«__sr_clamp».body = «__sr_clamp» call := by
+  simp only [VersionRange.«__sr_clamp», «__sr_clamp», denote_unfold] <;> rfl
+
+/-- `def __sr_clamp_text(x, a, b)` を翻訳した Lean のコード（引数はローカル変数 `x`, `a`, `b`）。 -/
+def «__sr_clamp_text» (call : Callee) : RubyM Value := do
+  let _ ← if (← andM (do andM (do notM (← isAM "NilClass" (← var "a"))) (do notM (← isAM "NilClass" (← var "b")))) (do binopM call .gt (← var "a") (← var "b"))).truthy then (do
+      raiseCM "ArgumentError" (← strLit "min argument must be less than or equal to max argument")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do notM (← isAM "NilClass" (← var "a"))) (do binopM call .lt (← var "x") (← var "a"))).truthy then (do
+      returnM (← var "a")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do notM (← isAM "NilClass" (← var "b"))) (do binopM call .gt (← var "x") (← var "b"))).truthy then (do
+      returnM (← var "b")
+    ) else (do
+      pure .nil
+    )
+  var "x"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_clamp_text_eq» (call : Callee) : denote call VersionRange.«__sr_clamp_text».body = «__sr_clamp_text» call := by
+  simp only [VersionRange.«__sr_clamp_text», «__sr_clamp_text», denote_unfold] <;> rfl
+
+/-- `def __sr_clamp_in(x, r)` を翻訳した Lean のコード（引数はローカル変数 `x`, `r`）。 -/
+def «__sr_clamp_in» (call : Callee) : RubyM Value := do
+  let _ ← if (← andM (do andM (do andM (do isAM "String" (← var "x")) (do isAM "Range" (← var "r"))) (do orM (do isAM "NilClass" (← dispatch call (← var "r") "begin" [])) (do isAM "String" (← dispatch call (← var "r") "begin" [])))) (do orM (do isAM "NilClass" (← dispatch call (← var "r") "end" [])) (do isAM "String" (← dispatch call (← var "r") "end" [])))).truthy then (do
+      pure .nil
+    ) else (do
+      returnM (← dispatch call (← var "x") "clamp" [← var "r"])
+    )
+  let _ ← if (← andM (do dispatch call (← var "r") "exclude_end?" []) (do notM (← isAM "NilClass" (← dispatch call (← var "r") "end" [])))).truthy then (do
+      raiseCM "ArgumentError" (← strLit "cannot clamp with an exclusive range")
+    ) else (do
+      pure .nil
+    )
+  call "__sr_clamp_text" [← var "x", ← dispatch call (← var "r") "begin" [], ← dispatch call (← var "r") "end" []]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_clamp_in_eq» (call : Callee) : denote call VersionRange.«__sr_clamp_in».body = «__sr_clamp_in» call := by
+  simp only [VersionRange.«__sr_clamp_in», «__sr_clamp_in», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
 /-- `class Range__sr_v` の `def initialize(a, b, x)` を翻訳した Lean のコード。 -/
@@ -330,6 +411,11 @@ def Range__sr_v.«__sr_compare» (call : Callee) : RubyM Value := do
         )
       let _ ← assign "c" (← dispatch call (← var "b") "<=>" [← var "a"])
       returnM (← (if (← isAM "NilClass" (← var "c")).truthy then (do pure .nil) else (do neg (← var "c"))))
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do isAM "Numeric" (← var "a")) (do orM (do orM (do orM (do orM (do isAM "NilClass" (← var "b")) (do isAM "String" (← var "b"))) (do isAM "Symbol" (← var "b"))) (do isAM "Array" (← var "b"))) (do isAM "Hash" (← var "b")))).truthy then (do
+      returnM .nil
     ) else (do
       pure .nil
     )
@@ -406,6 +492,11 @@ theorem Range__sr_v.«__sr_check_eq» (call : Callee) : denote call VersionRange
 
 /-- `class Range__sr_v` の `def each()` を翻訳した Lean のコード。 -/
 def Range__sr_v.«each» (call : Callee) : RubyM Value := do
+  let _ ← if (← andM (do andM (do andM (do notM (← blockGivenM)) (do notM (← isAM "NilClass" (← ivar "@b")))) (do orM (do isAM "String" (← ivar "@a")) (do isAM "Symbol" (← ivar "@a")))) (do orM (do isAM "String" (← ivar "@b")) (do isAM "Symbol" (← ivar "@b")))).truthy then (do
+      returnM (← dispatch call (← dispatch call (← selfVal) "to_a" []) "each" [])
+    ) else (do
+      pure .nil
+    )
   let _ ← if (← blockGivenM).truthy then (do
       pure .nil
     ) else (do
@@ -686,7 +777,12 @@ def Range__sr_v.«__sr_cover_range» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← assign "c" (← dispatch call (← selfVal) "__sr_less" [← ivar "@b", ← var "b"])
+  let _ ← assign "c" (← dispatch call (← selfVal) "__sr_compare" [← ivar "@b", ← var "b"])
+  let _ ← if (← isAM "NilClass" (← var "c")).truthy then (do
+      returnM (.bool false)
+    ) else (do
+      pure .nil
+    )
   let _ ← if (← binopM call .eq (← ivar "@x") (← dispatch call (← var "r") "exclude_end?" [])).truthy then (do
       returnM (← binopM call .ge (← var "c") (← lit 0))
     ) else (do
@@ -769,7 +865,7 @@ theorem «__sr_range_eq» (call : Callee) : denote call VersionRange.«__sr_rang
 /-- `def __sr_range_clamp(x, r)` を翻訳した Lean のコード（引数はローカル変数 `x`, `r`）。 -/
 def «__sr_range_clamp» (call : Callee) : RubyM Value := do
   let _ ← if (← orM (do orM (do orM (do notM (← isAM "Range__sr_v" (← var "r"))) (do isAM "NilClass" (← var "x"))) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))).truthy then (do
-      returnM (← dispatch call (← var "x") "clamp" [← var "r"])
+      returnM (← call "__sr_clamp" [← var "x", ← var "r"])
     ) else (do
       pure .nil
     )

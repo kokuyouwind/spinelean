@@ -76,8 +76,17 @@ module SourceRewrite
         as = c.arguments.arguments
         next !as[0].is_a?(Prism::SymbolNode) if SENDS.include?(c.name)
 
-        TAKES_NAMES.include?(c.name) && as.any? { |a| ![Prism::SymbolNode, Prism::DefNode, Prism::IntegerNode, Prism::FloatNode].any? { |k| a.is_a?(k) } } && !(c.block.is_a?(Prism::BlockNode) && %i[inject reduce].include?(c.name))
+        TAKES_NAMES.include?(c.name) && as.any? { |a| !nameless?(a) } && !(c.block.is_a?(Prism::BlockNode) && %i[inject reduce].include?(c.name))
       end
+    end
+
+    # String の名前にならない引数
+    def nameless?(a)
+      return true if [Prism::SymbolNode, Prism::DefNode, Prism::IntegerNode, Prism::FloatNode].any? { |k| a.is_a?(k) }
+      return false unless a.is_a?(Prism::LocalVariableReadNode)
+
+      ways = @nodes.select { |x| x.respond_to?(:name) && x.name == a.name && x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node|ParameterNode/) }
+      ways.any? && ways.all? { |x| x.is_a?(Prism::LocalVariableWriteNode) && [Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode].any? { |k| x.value.is_a?(k) } }
     end
   end
 end

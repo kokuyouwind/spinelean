@@ -44,12 +44,14 @@ class SmallFormsProgram
       next pick(["take(#{int})", "with_index", "uniq"]) if src.include?("{") || pairs && @rng.rand < 0.5
 
       pick(["select { #{form} log << #{e}; #{e} > #{int} }", "reject { #{form} #{e} == #{int} }", "take_while { #{form} #{e} < #{int + 2} }", "drop_while { #{form} #{e} < #{int} }",
-            "take(#{int})", "drop(#{int})", "uniq", "compact", "each_slice(2)", "filter { #{form} #{e} != #{int} }"])
+            "take(#{int})", "drop(#{int})", "uniq", "compact", "each_slice(2)", "filter { #{form} #{e} != #{int} }", "zip([7, 8])", "zip(#{ints}, [nil])"])
     end
     # 形が変わる段の後は、値の中身を見ない
-    steps = steps.take(steps.index { _1.match?(/slice|with_index/) }&.succ || steps.size)
+    steps = steps.take(steps.index { _1.match?(/slice|with_index|zip/) }&.succ || steps.size)
     names = steps.each_with_index.map { |s, i| "l#{i + 1} = l#{i}.#{s}\nlog << #{i}" }
     last = "l#{steps.size}"
+    # 大きさを聞く。each_slice の後の大きさは、意味論の対象外で止まる
+    names << "p #{Array.new(steps.size + 1) { |i| "l#{i}.size" }.join(", ")}" if @rng.rand < 0.4 && steps.none? { _1.include?("slice") }
     # 終わらない元は、限って取り出す
     ends = src == "(1..)" ? ["#{last}.first(#{int})"] : ["#{last}.to_a", "#{last}.first", "#{last}.first(#{int})", "#{last}.force.size", "#{last}.count", "#{last}.map { 1 }.sum", "#{last}.include?(#{int})", "#{last}.with_index.to_a", "#{last}.each { |x| log << 7 }", "#{last}.each_with_index.each { |x| log << 8 }"]
     ends = ["l0.first(#{int})", "l0.map { |x| x * 2 }.first(2)", "l0.select(&:even?).first(#{int})"] if src == "(1..)" && steps.any? { _1.match?(/take_while|select|reject|filter/) }

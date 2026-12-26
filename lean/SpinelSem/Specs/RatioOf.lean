@@ -140,7 +140,7 @@ open SpinelSem.FromRuby.RatioOf
 
 /-- プログラムの5つの `def` を順に評価した後のメソッド表。 -/
 def ms : Methods :=
-  [«ratio_of», «__sr_fill_rational2», «__sr_fill_rational_text», «__sr_fill_rational_part», «__sr_fill_other»]
+  [«ratio_of», «__sr_fill_invalid», «__sr_fill_rational_text», «__sr_fill_rational_operand», «__sr_fill_rational2»]
 
 theorem ms_noRat : NoRat ms where
   init := ⟨by with_unfolding_all rfl, by with_unfolding_all rfl, by with_unfolding_all rfl⟩
@@ -155,12 +155,20 @@ theorem ratio_of_call (k : Nat) (c : Ctx) (st : St) (n w : Int) (hw : w ≠ 0) (
   have hN : ("NilClass" ∈ reservedClassNames) = True := by simp; decide
   have hx : isAV (.int n) "NilClass" = false ∧ isAV (.int w) "NilClass" = false ∧ isAV (.int n) "Integer" = true ∧
       isAV (.int w) "Integer" = true := ⟨by rfl, by rfl, by rfl, by rfl⟩
-  have h2 : ∀ s : St, table ms (k + 3) "__sr_fill_rational2" [.int n, .int w] c s = (.ok (ratio n w), s) := by
+  have h1 : ∀ (x : Int) (s : St), table ms (k + 2) "__sr_fill_rational_operand" [.int x, .bool true] c s = (.ok (.int x), s) := by
+    intro x s
+    have hx : isAV (.int x) "Integer" = true := by rfl
+    refine table_call_pure (m := «__sr_fill_rational_operand») { s with env := [("x", .int x), ("must", .bool true)] } rfl rfl ?_ rfl
+    rw [Code.«__sr_fill_rational_operand_eq»]
+    show Code.«__sr_fill_rational_operand» _ _ { s with env := [("x", .int x), ("must", .bool true)] } = _
+    simp [Code.«__sr_fill_rational_operand», rubym, isAM_run, isAVH, hI, hx, Env.lookup, List.lookup]
+  have h2 : ∀ s : St, table ms (k + 3) "__sr_fill_rational2" [.int n, .int w, .bool true] c s = (.ok (ratio n w), s) := by
     intro s
-    refine table_call_pure (m := «__sr_fill_rational2») { s with env := [("x", .int n), ("y", .int w)] } rfl rfl ?_ rfl
+    refine table_call_pure (m := «__sr_fill_rational2»)
+      { s with env := [("y", .int w), ("x", .int n), ("a", .int n), ("b", .int w), ("must", .bool true)] } rfl rfl ?_ rfl
     rw [Code.«__sr_fill_rational2_eq»]
-    show Code.«__sr_fill_rational2» _ _ { s with env := [("x", .int n), ("y", .int w)] } = _
-    simp [Code.«__sr_fill_rational2», rubym, isAM_run, isAVH, hI, hN, hx, Env.lookup, List.lookup, rational_new ms_noRat n w hw k c _ hf]
+    show Code.«__sr_fill_rational2» _ _ { s with env := [("a", .int n), ("b", .int w), ("must", .bool true)] } = _
+    simp [Code.«__sr_fill_rational2», rubym, isAM_run, isAVH, hI, hN, hx, h1, Env.lookup, Env.set, List.lookup, rational_new ms_noRat n w hw k c _ hf]
   refine table_call_pure (m := «ratio_of») { st with env := [("n", .int n), ("whole", .int w)] } rfl rfl ?_ rfl
   rw [Code.«ratio_of_eq»]
   show Code.«ratio_of» _ _ { st with env := [("n", .int n), ("whole", .int w)] } = _

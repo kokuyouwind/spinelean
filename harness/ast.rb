@@ -372,14 +372,35 @@ module SpinelAst
   end
 
   def read_first_program(source, path, reread:)
-    # 書き換えた文面は UTF-8 として読むので、ASCII でない文字を UTF-8 以外の約束（`# encoding: euc-jp` など）で書いたファイルは先に断る
-    if source.b.match?(/coding[:=]/n) && !source.b.ascii_only?
-      parsed = Prism.parse(source)
-      # Prism は、`ascii-8bit` と書いたファイルの encoding も UTF-8 と答える
-      binary = parsed.magic_comments.any? { |c| c.key.match?(/coding\z/i) && c.value.match?(/\A(?:ascii-8bit|binary)\z/i) }
-      raise Unsupported, "non-ASCII characters in a source whose encoding is not UTF-8" if binary || parsed.encoding != Encoding::UTF_8
-    end
+    refuse_other_encodings(source)
+    begin
+      read_ways(source, path, reread:)
+    rescue Unsupported => e
+      # 文字列の中身を空白にして調べたために動いた書き換えで、読めない形になったのかもしれない
+      text = SourceRewrite.apply(source)
+      SourceRewrite.keeping_text do
+        raise e if SourceRewrite.apply(source) == text
 
+        begin
+          read_ways(source, path, reread:)
+        rescue Unsupported
+          raise e
+        end
+      end
+    end
+  end
+
+  # 書き換えた文面は UTF-8 として読むので、ASCII でない文字を UTF-8 以外の約束（`# encoding: euc-jp` など）で書いたファイルは先に断る
+  def refuse_other_encodings(source)
+    return unless source.b.match?(/coding[:=]/n) && !source.b.ascii_only?
+
+    parsed = Prism.parse(source)
+    # Prism は、`ascii-8bit` と書いたファイルの encoding も UTF-8 と答える
+    binary = parsed.magic_comments.any? { |c| c.key.match?(/coding\z/i) && c.value.match?(/\A(?:ascii-8bit|binary)\z/i) }
+    raise Unsupported, "non-ASCII characters in a source whose encoding is not UTF-8" if binary || parsed.encoding != Encoding::UTF_8
+  end
+
+  def read_ways(source, path, reread: true)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
     rewritten = plain = classed = nil
@@ -387,17 +408,20 @@ module SpinelAst
     # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
     ways = %i[fill none all symbols plain unchecked structs]
     ways << :core_time if source.b.match?(/\bTime\b/n)
+    # 代わりの Range の Enumerator を読めなければ、ブロックなしの呼び出しを対象外で止める形で読む
+    ways.insert(3, :ranges) if source.b.include?("..")
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all symbols plain unchecked structs core_time].include?(how)
+        rewrite = %i[all ranges symbols plain unchecked structs core_time].include?(how)
         text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
+                 ranges: -> { rewritten.include?(SourceRewrite::RangeValuePass::NAME) ? SourceRewrite.apply(source, BLOCK_RANGES) : rewritten },
                  structs: -> { classed ||= SourceRewrite.structs(source) },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
-        next if how != :none && text == source || %i[symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        next if how != :none && text == source || %i[ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
         next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
         next if how == :symbols && !own_eq && rewritten.include?("def ==")
@@ -416,7 +440,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[plain unchecked structs core_time].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[ranges plain unchecked structs core_time].include?(how)
       end
       break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -427,6 +451,7 @@ module SpinelAst
 
   ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
   MARKS = [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
+  BLOCK_RANGES = SourceRewrite::PASSES.map { |k| k == SourceRewrite::RangeValuePass ? SourceRewrite::BlockRangePass : k }.freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
   # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
@@ -526,6 +551,7 @@ module SpinelAst
     sets.insert(1, STRICT_PASSES) if source.b.match?(STRICT)
     # proc の return・break だけを書き換えて読めれば、ほかは元のまま読む
     sets.unshift([SourceRewrite::ProcJumpPass]) if SourceRewrite::ProcJumpPass.better?(source)
+    sets += [BLOCK_RANGES, BLOCK_RANGES - BLOCK_PASSES] if SourceRewrite::RangeValuePass.better?(source)
     sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
     sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
     # ほかの書き換えが要らないファイルでは、Enumerator と lazy だけを書き換える（関係のない書き換えで、読めていたものが読めなくならないように）
@@ -715,7 +741,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     @dual_depth = 0
     # トップレベルの最初に並べた `require "stringio"` などは読み飛ばす（値は使われない。ライブラリを使えるのはその後）
@@ -733,6 +759,7 @@ module SpinelAst
     # 算術と比較の演算子を op_call に、`-x` を `x.-@` に読む（Integer・Float どうしでは同じ値になる）
     @uses_num = find_nodes(root) { num_node?(_1) }.any?
     @rescues = source.b.match?(/\brescue\b/n)
+    @top_defs = stmts.grep(Prism::DefNode).select { _1.receiver.nil? }.map(&:name)
     # docs/decisions/2026-12-02-data-module.md: トップレベルの `module M ... end`。名前から、本体のノード
     @module_defs = {}
     stmts.grep(Prism::ModuleNode).each do |m|
@@ -926,14 +953,28 @@ module SpinelAst
   # 同一性か凍結が見えうるリテラルの読み方（docs/decisions/2026-12-25-string-literals.md）。:frozen は凍結した String、:fresh は `%str_lit`
   # （CRuby では書き換えできる String、Spinel では凍結した String）、nil は読まない（意味論が対象外で止まる）。
   # 次のファイルは読まない: `x.+@`（CRuby の `+x` は、x が書き換える前のリテラルのときだけ複製する）、リテラルの `.freeze`
-  # （凍結を調べないファイルでは、ただのリテラルに読む）
+  # （凍結を調べないファイルでは、ただのリテラルに読む）。そのうち `"lit".frozen?` のように、じかに調べるリテラルだけは読める（:asked）
   def literals_as(root, calls)
     return :frozen if @frozen_literals
 
     text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
     copies = ->(n) { n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : n.is_a?(Prism::SymbolNode) && n.unescaped == "+@" }
     freezes = !@freeze_literals && calls.any? { _1.name == :freeze && text.(_1.receiver) }
-    frozen_literals?(root) || freezes || !find_nodes(root, &copies).empty? ? nil : :fresh
+    return nil if frozen_literals?(root)
+
+    freezes || !find_nodes(root, &copies).empty? ? :asked : :fresh
+  end
+
+  # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）
+  def frozen_literal_changed?(root)
+    return false if find_nodes(root) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty?
+
+    lits = find_nodes(root) { _1.is_a?(Prism::CallNode) && _1.name == :freeze && _1.receiver.is_a?(Prism::StringNode) }
+    return false if lits.empty?
+
+    vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && lits.any? { |l| l.equal?(n.value) } }.map(&:name)
+    changed = find_nodes(root) { |n| n.is_a?(Prism::CallNode) && FreshStrings::MUTATORS.include?(n.name.to_s) }.map(&:receiver)
+    changed.any? { |r| lits.any? { |l| l.equal?(r) } || (r.is_a?(Prism::LocalVariableReadNode) && vars.include?(r.name)) }
   end
 
   def freeze_init(root)
@@ -944,7 +985,8 @@ module SpinelAst
     calls = find_nodes(root) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     @freeze_literals = calls.any? { _1.name == :frozen? } ||
-                       !find_nodes(root) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty?
+                       !find_nodes(root) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty? ||
+                       frozen_literal_changed?(root)
     @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
     # 値オブジェクトは凍結の印を持てないので、`frozen?` か、クラスの中の `freeze` のあるプログラムではクラスをヒープに置く
     @freeze_heap = calls.any? { _1.name == :frozen? || _1.receiver.nil? || _1.receiver.is_a?(Prism::SelfNode) }
@@ -1032,7 +1074,9 @@ module SpinelAst
 
   # FrozenError のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
   def exc_message_read?(root)
-    return true unless find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.name == :inspect }.empty?
+    # Object.new の書き換えが足すクラスの `inspect`（元の文面にはない）と、いつも同じ文字列を返す `inspect` は、呼ばれなくても結果が変わらない
+    added = find_nodes(root) { _1.is_a?(Prism::ClassNode) && _1.name == :Object__sr_new }.flat_map { |c| find_nodes(c) { _1.is_a?(Prism::DefNode) } }
+    return true unless find_nodes(root) { |n| n.is_a?(Prism::DefNode) && n.name == :inspect && !fixed_string?(n) && added.none? { _1.equal?(n) } }.empty?
     return true unless find_nodes(root) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.empty?
     refs = find_nodes(root) { _1.is_a?(Prism::RescueNode) }.filter_map(&:reference)
     return false if refs.empty?
@@ -1041,6 +1085,9 @@ module SpinelAst
     ok = find_nodes(root) { _1.is_a?(Prism::CallNode) && EXC_NO_MESSAGE.include?(_1.name) }.map(&:receiver)
     find_nodes(root) { _1.is_a?(Prism::LocalVariableReadNode) && names.include?(_1.name) }.any? { |r| ok.none? { _1.equal?(r) } }
   end
+
+  # 引数がなく、本体が文字列のリテラル1つだけの def か
+  def fixed_string?(d) = d.parameters.nil? && d.body.is_a?(Prism::StatementsNode) && d.body.body.size == 1 && d.body.body[0].is_a?(Prism::StringNode)
 
   # `x.freeze`・`x.frozen?`（クラスの中ではレシーバなしも）
   def freeze_call(node)
@@ -2489,6 +2536,8 @@ module SpinelAst
         if OPEN_CLASSES[name].include?(mname)
           raise Unsupported, "redefining the builtin method #{name}##{mname} (#{loc(n)})"
         end
+        # ほかのクラスの値に呼んだときの message が `private method '…' called for` になる。意味論は `undefined method` にする
+        raise Unsupported, "method #{mname} in a reopened #{name} and at the top level (#{loc(n)})" if @rescues && @top_defs.include?(n.name)
         raise Unsupported, "&block parameter in a reopened #{name} (#{loc(n)})" if n.parameters&.block
         raise Unsupported, "instance variable in a reopened #{name} (#{loc(n)})" if ivar_inside?(n)
         @ctx = { members: class_member_names(node), init: false, builtin: name }
@@ -4110,7 +4159,7 @@ module SpinelAst
     end
     divide_block_check(node) if name == "divide" && !@class_methods.include?(name)
     dual = dual_block(node) and return dual
-    return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || @blk_methods.include?(name)
+    return proc_call(node) if node.block.is_a?(Prism::BlockArgumentNode) || (@blk_methods.include?(name) && !blockless_function?(node))
     if class_receiver?(node.receiver) && node.receiver.name == :Enumerator && name == "new"
       raise Unsupported, "Enumerator.new (#{loc(node)})"
     end
@@ -4140,6 +4189,7 @@ module SpinelAst
       else
         raise Unsupported, "block on #{name} without a receiver (#{loc(node)})"
       end
+    name = "step" if step_kw?(node)
     user = @class_methods.include?(name)
     enum = BUILTIN_ENUM_SENDS.include?(name)
     raise Unsupported, "block on #{name} (#{loc(node)})" unless user || enum || BLOCK_SENDS.include?(name)
@@ -4302,6 +4352,9 @@ module SpinelAst
     blk
   end
 
+  # 同じ名前のほかの def が `&blk` を受け取っていても、`&blk` を受け取らない `M.f` の呼び出しか
+  def blockless_function?(node) = (fn = self_function(node)) && (d = function_def(fn)) && d.parameters&.block.nil?
+
   # Proc を `&` で渡す呼び出し `f(args, &pe)`・`recv.f(args, &pe)`。ブロックを書いたなら、それを Proc にして渡す
   def proc_call(node)
     name = node.name.to_s
@@ -4331,7 +4384,8 @@ module SpinelAst
         proc_lit(node.block, false, block_lit: true)
       end
     if fn
-      { t: "call_proc", name: fn, args:, block: pe }
+      passed = yield_pass(fn, nil, args, pe, node, fn:) if node.block.is_a?(Prism::BlockArgumentNode)
+      passed || { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
       passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
@@ -4930,6 +4984,8 @@ module SpinelAst
     end
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
+    elsif name == "-@" && args.empty? && @freeze_literals && node.receiver.is_a?(Prism::StringNode)
+      frozen_str(recv[:v])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
     elsif name == "+@" && args.empty? &&
@@ -4985,7 +5041,7 @@ module SpinelAst
 
   # docs/decisions/2026-12-04-endless-step.md: レシーバつきの `step` で、最後の引数がキーワード引数か
   def step_kw?(node)
-    node.receiver && node.name == :step && node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode)
+    node.receiver && (@rewritten && node.name == SourceRewrite::BuiltinKeywordPass::STEP || node.name == :step && node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode))
   end
 
   # `step` のキーワード引数を、キーの Symbol と値を書いた順に並べた `%step_kw` の引数にする。キーは to・by だけ（CRuby の
@@ -4993,6 +5049,9 @@ module SpinelAst
   # ArgumentError にする形（`x.step(e, to: m)`・`x.step(e, s, by: t)`・ほかのキー）は spinelean の Ruby の外にする。
   # クラスに step を定義していれば、レシーバがそのクラスのオブジェクトかもしれないので読まない
   def step_kw_args(node)
+    # `x.__sr_kw_step(:to, e, :by, s)`: step を定義するクラスもあるファイルの、受け手が組み込みのクラスの値のとき
+    return node.arguments.arguments.map { expr(_1) } if node.name != :step
+
     raise Unsupported, "step with keywords in a program that defines a step method (#{loc(node)})" if @class_methods.include?("step")
     *pos, kh = node.arguments.arguments
     pairs = keyword_pairs(kh)

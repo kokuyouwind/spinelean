@@ -132,7 +132,7 @@ module SourceRewrite
 
   # リテラルと `$~` の値。そのままで読めるファイルにも使う（意味論は、文字列のリテラルの frozen? と、MatchData の表示を定めない）
   #
-  #   "a".frozen?・__FILE__.frozen?       true（`# frozen_string_literal: true` があるときだけ。なければ CRuby は false、固定した Spinel は true）
+  #   "a".frozen?・__FILE__.frozen?       true（`# frozen_string_literal: true` があるとき。なければ、__FILE__ をリテラルにする）
   #   print($~)・"#{$~}"                  print($~.to_s)・"#{$~.to_s}"
   class LiteralValuePass < Pass
     MAGIC = /\A(?:#.*\n)*#.*frozen[_-]string[_-]literal: *true/ni
@@ -158,7 +158,11 @@ module SourceRewrite
       return if heredoc?(r)
 
       case r
-      when Prism::StringNode, Prism::SourceFileNode then @edits[n] = -> { "(true)" } if @src.match?(MAGIC)
+      # 印のないファイルでは、Spinel だけが true にする。そのリテラルは ast.rb が読む
+      when Prism::StringNode, Prism::SourceFileNode
+        if @src.match?(MAGIC) then @edits[n] = -> { "(true)" }
+        elsif r.is_a?(Prism::SourceFileNode) then @edits[n] = -> { "\"\".frozen?" }
+        end
       when Prism::InterpolatedStringNode then @edits[n] = -> { "(#{inner(r)}; false)" } if computed?(r)
       end
     end

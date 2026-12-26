@@ -25,12 +25,13 @@ module SourceRewrite
                     lines:s each_line:s to_i:i match:e,>ei match?:e,>ei scan:e <<:s concat:!s []=:iw,<iiw").freeze
     INTEGER = table("[]:i <<:i >>:i to_s:i digits:i round:i floor:i ceil:i truncate:i").freeze
     FLOAT = table("round:i floor:i ceil:i truncate:i").freeze
+    RATIONAL = table("round:d floor:d ceil:d truncate:d").freeze
     HASH = table("merge:>h* merge!:!>h* update:!>h* replace:!h <:h <=:h >:h >=:h").freeze
     RANGE = table("last:i each_slice:i each_cons:i take:i drop:i cycle:i").freeze
     SYMBOL = table("[]:i,<ii slice:i,<ii start_with?:s end_with?:s match:e,>ei match?:e,>ei").freeze
     PROC = table("curry:i").freeze
     REGEXP = table("match:s,<si match?:s,<si =~:s !~:s ===:S").freeze
-    TABLE = { Array: ARRAY, String: STRING, Integer: INTEGER, Float: FLOAT, Hash: HASH, Range: RANGE, Symbol: SYMBOL, Proc: PROC, Regexp: REGEXP }.freeze
+    TABLE = { Array: ARRAY, String: STRING, Integer: INTEGER, Float: FLOAT, Rational: RATIONAL, Hash: HASH, Range: RANGE, Symbol: SYMBOL, Proc: PROC, Regexp: REGEXP }.freeze
 
     # 変換しないとわかっているもの（このファイルが `==`・`<=>`・`coerce`・`to_ary` を定義していても、ほかの段が読む）
     OBJECT = %i[== != === equal? eql? =~ !~ is_a? kind_of? instance_of? <=> tap then].freeze
@@ -506,7 +507,8 @@ module SourceRewrite
     def keywords(as) = as.grep(Prism::KeywordHashNode).flat_map(&:elements).map { |e| e.is_a?(Prism::AssocNode) ? e.value : e }
 
     # 表にないクラスのメソッドは、配列の要素も変換しうる（`io.winsize = [rows, cols]`）
-    def unknown?(name, a) = a.is_a?(Prism::ArrayNode) && !literal?(a) && core_owners(name).empty?
+    # Rational の桁の nil は、意味論では省略と同じになる
+    def unknown?(name, a) = a.is_a?(Prism::NilNode) && ConvertTable::RATIONAL.key?(name) || a.is_a?(Prism::ArrayNode) && !literal?(a) && core_owners(name).empty?
 
     def arguments_of(n, as)
       as = as.reject { |a| a.is_a?(Prism::BlockArgumentNode) }
@@ -527,7 +529,7 @@ module SourceRewrite
       @used[:copy] = true if copies
       r = temp
       # 値の決まらない引数は、評価の順を変えないように全部変数に入れる
-      ts = as.map { |a| literal?(a) || a.is_a?(Prism::KeywordHashNode) ? nil : temp }
+      ts = as.map { |a| literal?(a) && !unknown?(n.name, a) || a.is_a?(Prism::KeywordHashNode) ? nil : temp }
       slots = as.each_with_index.map { |a, i| ts[i] && !(plain?(a) && !unknown?(n.name, a)) && (kinds_at(n.name, count, i).any? { _1 != "-" } || core_owners(n.name).empty?) ? argument(n.name, count, i) : nil }
       return if slots.compact.empty?
       return guard(n, as) if ConvertTable::BLOCKS.include?(n.name) && n.block.nil?
@@ -807,6 +809,8 @@ module SourceRewrite
     def kind_text(c, argc)
       case c
       when "-" then "x"
+      # Rational の桁は変換しない。整数でない値の例外は、呼び先が half: を調べた後に起こす
+      when "d" then "x.nil? ? false : x"
       when "x" then out_of("a value with a conversion method")
       when "i" then "#{need(:to_int)}(x)"
       when "s" then "#{need(:to_str)}(x)"

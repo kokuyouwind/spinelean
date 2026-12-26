@@ -10,13 +10,16 @@ class StringFlow
   # 受け手そのものを返しうる組み込みのメソッド
   SAME = %w[itself to_s to_str +@ -@ freeze then tap dedup].freeze
   # 引数を配列・Hash にしまう組み込みのメソッド
-  STORES = %w[push unshift append insert store fill << []= fetch concat replace].freeze
+  STORES = %w[push unshift append insert store fill << []= fetch concat replace %exec].freeze
 
   # いつも新しいオブジェクトを返す組み込みのメソッド（受け手や要素そのものは返さない）
   MAKES = %w[dup clone to_ary to_h %str_new %fresh split chars map collect flat_map select filter reject filter_map sort sort_by to_a keys values zip
              flatten uniq compact drop take reverse rotate bytes codepoints lines partition rpartition scan each_slice group_by].freeze
   # 要素の1つを返す組み込みのメソッド
   PICKS = %w[[] at first last].freeze
+
+  # 配列を分けて代入した値
+  PART = { t: "%part" }.freeze
 
   # program: ast.rb の JSON。mutators: 受け手を書き換えるメソッドの名前。asks: 同一性か凍結を調べる内部の呼び出し。
   # added: 書き換えが足したクラスとメソッドか。その中の呼び出しからは始めない
@@ -52,6 +55,55 @@ class StringFlow
   # 書き換えた後のノード new を、元のノード old と同じに扱う
   def moved(old, new) = seen?(old) && @seen << new
 
+  # 文面にない名前でメソッドを呼びうる組み込みのメソッド
+  DYNAMIC = %w[send __send__ public_send method instance_method public_method to_proc instance_exec %exec].freeze
+
+  # n の値が String なら、必ずまだ書き換えていないリテラルか。変数は、代入（引数なら渡す値と既定値も）が全部そうであるものだけ
+  def literal?(n, scope, depth = 0)
+    return false if depth > 8 || !n.is_a?(Hash)
+
+    case n[:t]
+    when "str", "nil", "true", "false", "int", "float", "sym" then true
+    when "neg" then literal?(n[:arg], scope, depth + 1)
+    when "var" then literal_var?([scope, n[:name]], scope, depth + 1)
+    when "call" then n[:args].empty? && literal_body?(n[:name])
+    when "send"
+      if n[:name] == "[]" && n[:recv].is_a?(Hash) && n[:recv][:t] == "array" then n[:recv][:elems].all? { literal?(_1, scope, depth + 1) }
+      else n[:recv].is_a?(Hash) && n[:recv][:t] == "self" && n[:args].empty? && literal_body?(n[:name])
+      end
+    else false
+    end
+  end
+
+  def literal_body?(name)
+    ds = @defs[name[/[^.#]+\z/] || name]
+    !ds.empty? && ds.all? { _1[:body].is_a?(Hash) && _1[:body][:t] == "str" }
+  end
+
+  def literal_var?(key, scope, depth)
+    return false if @block_params.include?(key)
+    return true if (@open ||= {})[key]
+
+    @open[key] = true
+    given = @values.fetch(key, [])
+    if (i = scope && scope[:params].index(key[1]))
+      calls = @args.fetch(scope[:name][/[^.#]+\z/] || scope[:name], [])
+      given += [[nil, nil]] if @dynamic || calls.empty?
+      given += calls.filter_map { |args, s| [args[i], s] if i < args.size }
+    end
+    !given.empty? && given.all? { |v, s| literal?(v, s, depth) }
+  ensure
+    @open.delete(key) if depth && @open && given
+  end
+
+  def block_param?(name) = @block_params.any? { |_, x| x == name }
+
+  # 名前 name の変数に代入した式の全部。引数の名前でもあれば、中身のわからない値を含める
+  def assigned(name)
+    vs = @values.select { |k, _| (k.is_a?(Array) ? k[1] : k) == name }.values.flatten(1).map(&:first)
+    block_param?(name) || @defs.each_value.any? { |ds| ds.any? { _1[:params].include?(name) } } ? vs + [PART] : vs
+  end
+
   # 配列・Hash の要素かブロックの引数の同一性が見えうる
   def elements? = @keys.include?(:elements)
 
@@ -80,7 +132,7 @@ class StringFlow
     when "reader" then @readers << n[:name]
     when "assign", "ivar_set", "cassign", "const_set" then @values[key(n, scope)] << [n[:value], scope]
     when "masgn"
-      n[:targets].each_with_index { |t, i| (v = n[:values].size == n[:targets].size ? n[:values][i] : n[:values][0]) && @values[key(t, scope)] << [v, scope] }
+      n[:targets].each_with_index { |t, i| @values[key(t, scope)] << [n[:values].size == n[:targets].size ? n[:values][i] : PART, scope] }
     when "call", "call_block", "call_proc" then called(n[:name], n[:args], scope)
     when "new"
       called("initialize", n[:args], scope)
@@ -101,6 +153,7 @@ class StringFlow
 
   def note_send(n, scope)
     name = n[:name]
+    @dynamic ||= DYNAMIC.include?(name) && !@added
     called(name, n[:args], scope)
     n[:args].each { @elements << [_1, scope] } if STORES.include?(name)
     @values["@#{name.delete_suffix('=')}"] << [n[:args].last, scope] if name.match?(/\A\w+=\z/)
@@ -147,6 +200,7 @@ class StringFlow
     when "rescue", "rescue_ex", "ensure" then @work.push([n[:body], scope], [n[:else], scope], *n[:handlers].to_a.map { [_1, scope] })
     when "case" then n[:bodies].each { @work << [_1, scope] }
     when "call", "call_block", "call_proc" then result(n[:name])
+    when "%part" then elements
     when "yield" then once(:blocks) { @work.concat(@block_values) }
     when "send", "send_block", "send_proc" then sent(n, scope)
     end

@@ -334,6 +334,7 @@ tests/programs/prime.rb Prime
 tests/programs/private_key_file.rb PrivateKeyFile
 tests/programs/proc_keyword_quote.rb ProcKeywordQuote
 tests/programs/proc_return_guard.rb ProcReturnGuard
+tests/programs/quadruple_copy.rb QuadrupleCopy
 tests/programs/radix_label.rb RadixLabel
 tests/programs/random_deal.rb RandomDeal input
 tests/programs/range_all_none_break.rb RangeAllNoneBreak
@@ -364,6 +365,7 @@ tests/programs/regexp_lookaround_specs.rb RegexpLookaroundSpecs
 tests/programs/regexp_more_specs.rb RegexpMoreSpecs
 tests/programs/regexp_specs.rb RegexpSpecs
 tests/programs/regexp_unicode_specs.rb RegexpUnicodeSpecs
+tests/programs/register_bill.rb RegisterBill
 tests/programs/replace_inner.rb ReplaceInner
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/rev_deep_slice.rb RevDeepSlice
@@ -385,6 +387,7 @@ tests/programs/search_break.rb SearchBreak
 tests/programs/seat_status.rb SeatStatus
 tests/programs/shape_registry.rb ShapeRegistry
 tests/programs/share_big.rb ShareBig
+tests/programs/share_ratio.rb ShareRatio
 tests/programs/shared_rate.rb SharedRate
 tests/programs/shared_sales.rb SharedSales
 tests/programs/shelf_slots.rb ShelfSlots
@@ -458,6 +461,7 @@ tests/programs/while_next.rb WhileNext
 tests/programs/while_value.rb WhileValue
 tests/programs/wi_each_stops.rb WiEachStops
 tests/programs/wi_self_next.rb WiSelfNext
+tests/programs/with_unit.rb WithUnit
 tests/programs/withdraw_shortage.rb WithdrawShortage
 tests/programs/word_stats.rb WordStats
 tests/programs/word_tools.rb WordTools

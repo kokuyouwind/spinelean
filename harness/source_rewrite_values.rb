@@ -61,12 +61,13 @@ module SourceRewrite
     # 書き換えた文面が呼ぶメソッドの、組み込みのクラスやトップレベルでの定義し直し
     def called?(n) = n.is_a?(Prism::DefNode) && CALLED.include?(n.name) && ((c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)).nil? || CORE_NAMES.include?(c.name))
 
-    # Object.new の値のクラスを尋ねうる `x.class`。クラスの関数や new を呼ぶだけなら、そのままでよい
+    # Object.new の値のクラスを尋ねうる `x.class`。クラスの関数や new を呼ぶだけなら、そのままでよい。`name` などは、
+    # インスタンスのメソッドとして定義してあっても、クラスの名前を見せる
     def class_call?(n)
       return false unless n.is_a?(Prism::CallNode) && n.name == :class && n.receiver && !own_self?(n.receiver) && n.arguments.nil? && n.block.nil?
 
       up = @parent[n]
-      !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (up.name == :new || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == up.name && enclosing(d, Prism::ClassNode, Prism::ModuleNode) }))
+      !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (up.name == :new || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == up.name && enclosing(d, Prism::ClassNode, Prism::ModuleNode) && (d.receiver || enclosing(d, Prism::SingletonClassNode) || !Class.method_defined?(d.name)) }))
     end
 
     # クラスの def に直に書いた self は、Object.new の値にならない。ブロックの self は instance_exec で、トップレベルの def の self は

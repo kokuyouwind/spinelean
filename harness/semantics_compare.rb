@@ -49,6 +49,7 @@ module SemanticsCompare
 
     json = JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false)
     after, err, done = Open3.capture3("timeout", "-k", "1", "60", SEM, "cruby", stdin_data: json)
+    before, after = before.b, after.b
     out = err.include?("LeanOutOfModel")
     return [out ? :out : :same, nil] if out ? before.b.start_with?(after.b) : done.success? && before.b == after.b
 

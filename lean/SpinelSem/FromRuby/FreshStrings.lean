@@ -54,7 +54,7 @@ def program : Program := [
   .expr (.pOut [(.var "counts")]),
   .expr (.pOut [(.send (.var "counts") "key?" [(.str "k12")])]),
   .expr (.assign "u" (.send (.str "ab") "%str_new" [])),
-  .expr (.assign "w" (.send (.var "u") "to_s" [])),
+  .expr (.assign "w" (.ite (.isA (.var "u") "Symbol") (.send .nil "%conv" [(.str "%str_lit"), (.send (.var "u") "to_s" [])]) (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "u") "Integer") (.isA (.var "u") "Float")) (.isA (.var "u") "Array")) (.isA (.var "u") "Hash")) (.isA (.var "u") "Rational")) (.isA (.var "u") "Complex")) (.send (.send (.var "u") "to_s" []) "%str_new" []) (.send (.var "u") "to_s" [])))),
   .expr (.send (.var "w") "<<" [(.str "c")]),
   .expr (.pOut [(.var "u")]),
   .expr (.assign "x" (.send (.binop .add (.str "hello") (.str "")) "%str_new" [])),
