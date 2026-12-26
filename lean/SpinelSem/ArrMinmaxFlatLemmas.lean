@@ -264,17 +264,6 @@ theorem builtinEnumTarget_arrMinmax :
 
 theorem hasProcRet_arrMinmaxE : (enumMinmaxE true "Array").hasProcRet = false := by decide
 
-theorem evalSend_nil_spinel (m : IntMode) : evalSend m .nil "%spinel" [] = .ok (.bool (decide (m = .spinel))) := by
-  cases m <;> rfl
-
-/-- `min`・`max` が値だけから決まる配列は、Spinel モードの `minmax` でも要素の `<=>` を呼ばない。 -/
-theorem dispatch_minmax_own {call : Callee} {b : Nat} {c : Ctx} {st : St} {lo hi : Value} {xs : List Value}
-    (ha : arrGet st.heap b = some xs) (hr : objCmpRoute [] (arrGet st.heap b) = false)
-    (hlo : arraySendO c.mode b "min" [] st = (.ok lo, st)) (hhi : arraySendO c.mode b "max" [] st = (.ok hi, st)) :
-    dispatch call (.ref "Array" b) "%obj_cmp" [.sym "minmax_own", .nil, .nil] c st = (.ok (.bool false), st) := by
-  rw [ha] at hr
-  simp [dispatch, dispatchO, enumFallback, builtinEnumPlainNames, aryObjSendO, objOrderO, ha, hr, hlo, hhi]
-
 theorem arr_minmax_call {ms : Methods} {k b : Nat} {ns : List Int} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#minmax") (ha : arrGet st.heap b = some (ints ns)) :
     table ms (k + 2) (methodKey "Array" "minmax") [.ref "Array" b] c st =
@@ -292,12 +281,8 @@ theorem arr_minmax_call {ms : Methods} {k b : Nat} {ns : List Int} {c : Ctx} {st
   have hmax : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "max" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (intsMax ns), ⟨E, o, st.heap, fr⟩) := by
     intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_run (st := ⟨E, o, st.heap, fr⟩) ha, aryOrderO_ok]
-  have hown : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "%obj_cmp" [.sym "minmax_own", .nil, .nil] c ⟨E, o, st.heap, fr⟩ =
-      (.ok (.bool false), ⟨E, o, st.heap, fr⟩) := fun E o fr =>
-    dispatch_minmax_own (st := ⟨E, o, st.heap, fr⟩) ha hr (arr_min_run (st := ⟨E, o, st.heap, fr⟩) ha) (arr_max_run (st := ⟨E, o, st.heap, fr⟩) ha)
-  by_cases hs : c.mode = .spinel <;>
   simp [denote, rubym, blockGivenM_run, List.lookup, blockMarker, selfKey, selfVal, evalSelf, liftE,
-    denoteArgs_nil, denoteArgs_cons, hmin, hmax, hown, arrLit, allocO, bindO, enumR, Env.set, evalSend_nil_spinel, hs, Value.truthy]
+    denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO, bindO, enumR, Env.set]
 
 theorem arr_minmax_strs_call {ms : Methods} {k b : Nat} {s0 : String} {ss : List String} {c : Ctx} {st : St}
     (hms : NoDef ms "Array#minmax") (ha : arrGet st.heap b = some (strVals (s0 :: ss))) :
@@ -316,11 +301,7 @@ theorem arr_minmax_strs_call {ms : Methods} {k b : Nat} {s0 : String} {ss : List
   have hmax : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "max" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (strsMax (s0 :: ss)), ⟨E, o, st.heap, fr⟩) := by
     intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_strs_run (st := ⟨E, o, st.heap, fr⟩) ha, aryOrderO_ok]
-  have hown : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "%obj_cmp" [.sym "minmax_own", .nil, .nil] c ⟨E, o, st.heap, fr⟩ =
-      (.ok (.bool false), ⟨E, o, st.heap, fr⟩) := fun E o fr =>
-    dispatch_minmax_own (st := ⟨E, o, st.heap, fr⟩) ha hr (arr_min_strs_run (st := ⟨E, o, st.heap, fr⟩) ha) (arr_max_strs_run (st := ⟨E, o, st.heap, fr⟩) ha)
-  by_cases hs : c.mode = .spinel <;>
   simp [denote, rubym, blockGivenM_run, List.lookup, blockMarker, selfKey, selfVal, evalSelf, liftE,
-    denoteArgs_nil, denoteArgs_cons, hmin, hmax, hown, arrLit, allocO, bindO, enumR, Env.set, evalSend_nil_spinel, hs, Value.truthy]
+    denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO, bindO, enumR, Env.set]
 
 end SpinelSem

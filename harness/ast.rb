@@ -838,9 +838,9 @@ module SpinelAst
     end
     # モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
-    # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか、変数にしまう Enumerator のクラス（`Stored__sr`）を
+    # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか、変数にしまう Enumerator のクラス（`Stored__sr_v`）を
     # 足したファイルが `inspect` を呼ぶか（shown_twin。書き換えが足すほかのクラスの `inspect` は数えない）
-    shows = @class_names.include?("Stored__sr") ? /\binspect\b/n : /\bdef\s+inspect\b|:inspect\b/n
+    shows = @class_names.include?("Stored__sr_v") ? /\binspect\b/n : /\bdef\s+inspect\b|:inspect\b/n
     @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(shows)
     @const_names = const_writes(root).uniq
     @top_const_names = const_writes(root, modules: false).uniq

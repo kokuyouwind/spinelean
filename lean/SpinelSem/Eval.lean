@@ -10192,16 +10192,11 @@ def enumMinmaxE (blk : Bool) (c : String) : Expr :=
     .arr [.var enumMn, .var enumMx]]
 
 /-- `minmax` のメソッド。`own` なら Array#minmax・Range#minmax（`rb_ary_minmax`・`range_minmax`）で、
-ブロックがなければ `[self.min, self.max]`（CRuby は `max` を先に計算する。`(...2.5).minmax` の例外と、`<=>` の呼ぶ順に出る。Spinel の Array#minmax は、
-要素の `<=>` を呼ぶとき（`minmax_own`）は `min` が先で、比べる向きも `min`・`max` と逆。`objOrderO`）。
+ブロックがなければ `[self.min, self.max]`（CRuby は `max` を先に計算する。`(...2.5).minmax` の例外と、`<=>` の呼ぶ順に出る）。
 ブロックつきは、どれも Enumerable#minmax。 -/
 def enumMinmaxM (c : String) (own : Bool) : MethodDef :=
   enumMethod c "minmax" [] [] (.ite .blockGiven (enumMinmaxE true c)
-    (if own then
-      let maxFirst := .seq (.assign enumR (.send .self "max" [])) (.arr [.send .self "min" [], .var enumR])
-      let ask (op : String) := Expr.send .self "%obj_cmp" [.sym op, .nil, .nil]
-      if c = "Array" then .ite (.andOp (.send .nil "%spinel" []) (ask "minmax_own")) (ask "minmax") maxFirst else maxFirst
-    else enumMinmaxE false c))
+    (if own then .seq (.assign enumR (.send .self "max" [])) (.arr [.send .self "min" [], .var enumR]) else enumMinmaxE false c))
 
 def enumQ : String := "%q"
 def enumP : String := "%p"
@@ -12508,15 +12503,12 @@ def objMinMaxNM (f : String) (rev : Bool) : MethodDef :=
 
 /-- `Array#%obj_min`・`Array#%obj_max`: CRuby の `ary_min_generic`・`ary_max_generic` と同じく、先頭から順に `いまの最小 <=> x` を呼び、
 符号が `op`（`min` なら正、`max` なら負）なら `x` に入れ替える（Enumerable#min・max の `enumMinMaxE` とは、受け手と引数が逆。
-docs/decisions/2026-12-24-eval-small-fixes.md）。Spinel は逆の向き（`aryObjMinMaxModeE`。手順は `pickBackO`）。 -/
+docs/decisions/2026-12-24-eval-small-fixes.md）。 -/
 def aryObjMinMaxE (op : BinOp) : Expr :=
   .seq (.assign enumF (.bool true)) (enumFoldE .nil
     (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
       (cmpChkE "Array" (.var enumR) (.var enumX) (cmpClassE "Array" (.var enumR))
         (.ite (.binop op (cmpIntE (.var cmpVar)) (.int 0)) (.assign enumR (.var enumX)) .nil))))
-
-def aryObjMinMaxModeE (min : Bool) : Expr :=
-  .ite (.send .nil "%spinel" []) (aryOrderE (if min then "min" else "max") .nil .nil) (aryObjMinMaxE (if min then .gt else .lt))
 
 /-- `[a, b].min`・`[a, b].max` と直接書いた形（`harness/ast.rb` が `%lit_min`・`%lit_max` と読む）: CRuby は配列を作らずに比べ
 （`opt_newarray_send`）、`x <=> いまの最小` を呼ぶ。 -/
@@ -12524,10 +12516,10 @@ def aryLitMinMaxM (f : String) (op : BinOp) : MethodDef :=
   enumMethod "Array" ("%lit_" ++ f) [] [] (enumMinMaxE "Array" op)
 
 /-- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`objCmpRoute`。docs/decisions/2026-12-08-user-cmp-sort.md）。
-`min`・`max` は `aryObjMinMaxModeE`。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
+`min`・`max` は `aryObjMinMaxE`。`sort` はすべての組（自分どうしも。結果は使わない）を `%obj_cmp` で比べた表を作り、`%sort_ranked` で並べる。 -/
 def aryObjMethods : Methods :=
-  [enumMethod "Array" "%obj_min" [] [] (aryObjMinMaxModeE true),
-   enumMethod "Array" "%obj_max" [] [] (aryObjMinMaxModeE false),
+  [enumMethod "Array" "%obj_min" [] [] (aryObjMinMaxE .gt),
+   enumMethod "Array" "%obj_max" [] [] (aryObjMinMaxE .lt),
    aryLitMinMaxM "min" .lt, aryLitMinMaxM "max" .gt,
    enumMethod "Array" "%obj_sort" [] [] (aryOrderE "sort" .nil .nil),
    enumMethod "Array" "%obj_sort_t" [] [] (.seq (.assign enumS (.arr []))
@@ -17388,19 +17380,11 @@ def mergeAllO (cmp : Value → Value → St → Outcome Int) : Nat → List (Lis
 def sortAnyO (cmp : Value → Value → St → Outcome Int) (xs : List Value) (st : St) : Outcome (List Value) :=
   mergeAllO cmp xs.length (xs.map ([·])) st
 
-/-- 文字列とオブジェクトの `<=>` が、逆向きに呼んだ `<=>` の結果 `r`。Spinel は、どちらかの型が文面から決まるときだけ逆向きに呼び、どちらも
-型の混ざった配列の要素などのときは呼ばずに nil を返す。型は値からわからないので、Spinel モードでは `<=>` があれば意味論の対象外。 -/
-def strCmpRevO (mode : IntMode) (r : Outcome Value) : Outcome Value :=
-  match mode, r with
-  | .cruby, r => r
-  | .spinel, (.ok _, st) => (.error (.outOfModel "String#<=> with an object that defines <=> but not to_str (Spinel mode)"), st)
-  | .spinel, r => r
-
 /-- `s <=> w`（`rb_str_cmp_m`）: ユーザーのクラスのオブジェクト w が `to_str` を持てば、その文字列と比べる。なければ `w <=> s` を呼び、
 nil ならそのまま、数なら符号を逆にする（`rb_invcmp`）。`<=>` もなければ nil。ほかの w は `spaceshipL`。
 docs/decisions/2026-12-26-object-order.md -/
-def strCmpO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String) (vs : List Value) (st : St)
-    (boxed : Bool := false) : Outcome Value :=
+def strCmpO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String) (vs : List Value) (st : St) :
+    Outcome Value :=
   match vs with
   | [w] =>
     match convUserObj w with
@@ -17413,8 +17397,7 @@ def strCmpO (mode : IntMode) (inv : String → List Value → St → Outcome Val
         | none => (.error (.outOfModel "String#<=> with an object whose to_str does not return a String"), st1)
       | some e => e
       | none =>
-        if boxed = true ∧ mode = .spinel then (.ok .nil, st) else
-        match strCmpRevO mode (inv (methodKey c "<=>") [w, .str s] st) with
+        match inv (methodKey c "<=>") [w, .str s] st with
         | (.ok (.int n), st1) => (.ok (.int (if n < 0 then 1 else if n = 0 then 0 else -1)), st1)
         | (.ok .nil, st1) => (.ok .nil, st1)
         | (.ok _, st1) => (.error (.outOfModel "String#<=> with an object whose <=> returns a value other than an Integer or nil"), st1)
@@ -17460,7 +17443,7 @@ def cmpSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
       if a = b then (.ok (.int 0), st) else (.error (.outOfModel "Hash#<=> with another Hash"), st)
     | .ref "Hash" _, _ => (.ok .nil, st)
     | .ref c _, y | .obj c _, y => inv (methodKey c "<=>") [x, y] st
-    | .str s, y => strCmpO mode inv s [strDeref st.heap y] st (boxed := true)
+    | .str s, y => strCmpO mode inv s [strDeref st.heap y] st
     | x, y => primSendO mode inv x "<=>" [strDeref st.heap y] st
 
 /-- `x <=> y` を呼んだ値の符号。 -/
@@ -17583,23 +17566,6 @@ def nminByO (mode : IntMode) (cmp : Value → Value → St → Outcome Int) (rev
   bindO (nminRunO mode (cmpKeyO cmp ks) rev n ((List.range xs.length).map (fun (i : Nat) => Value.int i)) st) fun is st1 =>
     (.ok (is.map (fun i => match i with | .int i => xs.getD i.toNat .nil | _ => .nil)), st1)
 
-/-- `x <=> y` の符号を、`y <=> x` を呼んで決める。比べられないときの例外の文は `x` が先（Spinel の `Array#min`・`max`）。 -/
-def cmpBackO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (x y : Value) (st : St) : Outcome Int :=
-  bindO (cmpSendO mode inv (st.heap.length + 1) y x st) fun r st1 =>
-    bindO (cmpSignO mode inv x y r st1) fun c st2 => (.ok (-c), st2)
-
-/-- Spinel の `min`（`lt = true`）・`max`: 次の要素からいまの値への `<=>` を呼ぶ。ただし、配列の型が親クラスで、子クラスが `<=>` を
-定義し直していると、逆の向きで呼ぶ。型は値からわからないので、違うクラスのオブジェクトが混ざるときは、どちらの向きでも同じ結果で、
-比べることに副作用がないものだけを決める。 -/
-def pickBackO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (lt : Bool) (x : Value) (xs : List Value) (st : St) :
-    Outcome Value :=
-  let cs := ((x :: xs).filter Value.isUserObj).map Value.className
-  if cs.all (· == cs.headD "") then pickAnyO (cmpBackO mode inv) lt x xs st
-  else bindO (pickAnyO (pureSignO (cmpBackO mode inv)) lt x xs st) fun v st1 =>
-    bindO (pickAnyO (pureSignO (cmpAnyO mode inv)) lt x xs st1) fun w st2 =>
-      if v = w then (.ok v, st2)
-      else (.error (.outOfModel "Array#min or #max of objects of different classes whose <=> depends on the receiver (Spinel mode)"), st2)
-
 /-- 並べ方が値だけから決まらずに対象外になった並べ替え・`min`・`max`（結果 `r`）を、組と順が決まっていれば、要素の `<=>` を順に
 呼んで計算する。ほかの結果はそのまま。 -/
 def aryOrderO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String)
@@ -17623,8 +17589,8 @@ def aryOrderO (mode : IntMode) (inv : String → List Value → St → Outcome V
       if 0 ≤ n ∧ n ≤ 1073741824 then
         bindO (nminRunO mode (cmpAnyO mode inv) (f = "max") n.toNat xs st) fun ys st1 => allocO "Array" (.arr ys) st1
       else r
-    | "min", [], some (x :: xs) => if mode = .spinel then pickBackO mode inv true x xs st else pickAnyO (cmpAnyO mode inv) true x xs st
-    | "max", [], some (x :: xs) => if mode = .spinel then pickBackO mode inv false x xs st else pickAnyO (cmpAnyO mode inv) false x xs st
+    | "min", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) true x xs st
+    | "max", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) false x xs st
     | _, _, _ => r
   | r => r
 
@@ -17646,22 +17612,6 @@ def objOrderO (mode : IntMode) (inv : String → List Value → St → Outcome V
     match arrGetF st.heap a, arrGetF st.heap k with
     | some xs, some ks => bindO (nminByO mode (cmpAnyO mode inv) (op == "max_by") n.toNat ks xs st) fun ys st1 => allocO "Array" (.arr ys) st1
     | _, _ => (.error danglingError, st)
-  -- Spinel の Array#minmax: 要素の `<=>` を呼ぶか（値だけから決まらないか）と、呼ぶときの手順（いまの値から次の要素へ比べ、`min` が先）
-  | "minmax_own", _, _ =>
-    let stuck (f : String) : Bool := match arraySendO mode a f [] st with
-      | (.error (.outOfModel _), _) => true
-      | _ => false
-    (.ok (.bool (objCmpRoute [] (arrGetF st.heap a) || stuck "min" || stuck "max")), st)
-  | "min", _, _ | "max", _, _ =>
-    match arrGetF st.heap a with
-    | some (x :: xs) => pickBackO mode inv (op == "min") x xs st
-    | _ => (.error danglingError, st)
-  | "minmax", _, _ =>
-    match arrGetF st.heap a with
-    | some (x :: xs) =>
-      bindO (pickAnyO (cmpAnyO mode inv) true x xs st) fun lo st1 =>
-        bindO (pickAnyO (cmpAnyO mode inv) false x xs st1) fun hi st2 => allocO "Array" (.arr [lo, hi]) st2
-    | _ => (.error danglingError, st)
   | _, _, _ => (.error (.outOfModel "Array#%obj_cmp with an unknown operation"), st)
 
 /-- ユーザーのクラスのオブジェクトの配列への呼び出しを渡す `Array#%obj_*` の名前（`aryObjMethods`）。

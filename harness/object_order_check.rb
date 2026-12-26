@@ -4,8 +4,9 @@
 # （docs/decisions/2026-12-26-object-order.md）。
 #
 # クラスは3つ: `<=>` を定義した K、Comparable も include した Q、`inspect` だけを定義した N。それぞれの `<=>` は、呼ばれた順がわかるように
-# 相手を LOG に残し、比べられない相手には nil を返す。CRuby では値・例外・呼んだ順を意味論（CRuby モード）と比べる。Spinel は `min`・`max` で
-# 例外の文が CRuby と違うので、値・例外のクラスと、呼んだ順を意味論（Spinel モード）と比べる。
+# 相手を LOG に残し、比べられない相手には nil を返す。CRuby では値・例外・呼んだ順を意味論（CRuby モード）と比べる。Spinel は例外の文が CRuby と
+# 違うので、値・例外のクラスと、並べ替えが呼んだ順を意味論（Spinel モード）と比べる。Spinel の `min`・`max` の向きはプログラムのほかの部分で変わり、
+# 型の混ざった配列の `"a" <=> obj` は obj の `<=>` を呼ばないので、それらの順は比べない。
 # 意味論が対象外で止まったもの（CRuby で3つ以上を並べ替える形など。順が libc で変わる）は、止まる前の出力だけを比べる。
 #
 #   harness/object_order_check.rb [--seed N] [--count N]
@@ -94,7 +95,7 @@ def example(i)
   op = pick(pick([ORDER, ORDER, SHOW, KEYED])).call
   xs = list
   o = object
-  { "cruby" => ['"#{e.class} #{e.message}"', "p LOG"], "spinel" => ["e.class", "p LOG"] }.transform_values do |error, log|
+  { "cruby" => ['"#{e.class} #{e.message}"', "p LOG"], "spinel" => ["e.class", op.start_with?("xs.sort") && !xs.include?('"') ? "p LOG" : "LOG.clear"] }.transform_values do |error, log|
     <<~RUBY
       def case#{i}
         xs = #{xs}

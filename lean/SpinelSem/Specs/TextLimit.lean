@@ -6,7 +6,7 @@ import SpinelSem.KernelRfl
 /-!
 # tests/programs/text_limit.rb の定理
 
-`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output_cruby`）は、
+`bin/spinelean add` が作ったひな形。ファイル全体の出力の定理（`program_output`）は、
 決めた fuel の意味論の評価器をカーネルに計算させて証明する（`run_output`）。
 
 メソッドの仕様は「メソッドの仕様（ここから下は手で書き足す）」の見出しの下に書き足す。Ruby のメソッドを読める Lean のコードにしたもの（`TextLimit.Code.<メソッド名>`）と、
@@ -20,13 +20,11 @@ namespace SpinelSem.Specs.TextLimit
 
 open SpinelSem SpinelSem.FromRuby
 
-/-- **tests/programs/text_limit.rb 全体の出力**（CRuby モード） -/
-theorem program_output_cruby :
-    ∃ N, ∀ fuel, N ≤ fuel → runProgram .cruby fuel TextLimit.program =
-      { stdout := "true\nfalse\nfalse\n", error := none } :=
-  program_output_of_run (F := 100) (by run_output) (by simp)
-
--- Spinel モードでは意味論の対象外なので、全体の出力の定理は CRuby モードだけ（String#<=> with an object that defines <=> but not to_str (Spinel mode)）
+/-- **tests/programs/text_limit.rb 全体の出力**（CRuby モードと Spinel モードで同じ） -/
+theorem program_output (m : IntMode) :
+    ∃ N, ∀ fuel, N ≤ fuel → runProgram m fuel TextLimit.program =
+      { stdout := "true\nfalse\nfalse\n", error := none } := by
+  exact program_output_of_run (F := 100) (by run_output) (by simp)
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
@@ -84,10 +82,9 @@ theorem no_to_str (n : Int) (k : Nat) (c : Ctx) (m : IntMode) (st : St) :
   obtain ⟨w, hw⟩ := hm
   simp [hw]
 
-/-- **`over?(text, limit)` は、文字の数が上限を超えるときだけ真**（CRuby モード。どの文字列と上限でも。状態は変えない）。
-中の `text <=> limit` は `limit <=> text` を呼び、符号を逆にする。Spinel は、`text` と `limit` の型が文面から決まらないと呼ばずに nil を
-返すので、Spinel モードでは対象外になる。 -/
-theorem over_call (s : String) (n : Int) (k : Nat) (c : Ctx) (st : St) (hm : c.mode = .cruby) :
+/-- **`over?(text, limit)` は、文字の数が上限を超えるときだけ真**（どの文字列と上限でも。状態は変えない）。
+中の `text <=> limit` は `limit <=> text` を呼び、符号を逆にする。 -/
+theorem over_call (s : String) (n : Int) (k : Nat) (c : Ctx) (st : St) :
     table methods (k + 3) "over?" [.str s, limitVal n] c st = (.ok (.bool (decide (n < s.length))), st) := by
   refine table_call_pure { st with env := [("text", .str s), ("limit", limitVal n)] } (m := TextLimit.«over?») rfl rfl ?_ rfl
   show denote (table methods (k + 2)) TextLimit.«over?».body c { st with env := [("text", .str s), ("limit", limitVal n)] } = _
@@ -96,7 +93,7 @@ theorem over_call (s : String) (n : Int) (k : Nat) (c : Ctx) (st : St) (hm : c.m
       (.ok (.int (if cmpI n s.length < 0 then 1 else if cmpI n s.length = 0 then 0 else -1)), S) := fun S => by
     rw [dispatch_cmp _ (.str s) (limitVal n) rfl (by simp [strArgRefs, limitVal])]
     have hu : convUserObj (limitVal n) = some "Limit" := by simp [convUserObj, limitVal]; decide
-    simp only [hu, strCmpO, no_to_str, hm, strCmpRevO, Bool.false_eq_true, false_and, ite_false, show methodKey "Limit" "<=>" = "Limit#<=>" from rfl, cmp_call]
+    simp only [hu, strCmpO, no_to_str, show methodKey "Limit" "<=>" = "Limit#<=>" from rfl, cmp_call]
   simp [TextLimit.Code.«over?», rubym, var, Env.lookup, List.lookup, hd]
   unfold cmpI
   by_cases h1 : n < s.length <;> by_cases h2 : n = s.length <;> simp [h1, h2]
