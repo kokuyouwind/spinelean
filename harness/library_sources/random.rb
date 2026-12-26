@@ -50,7 +50,12 @@ module Random__sr
     return seed if seed == :none || seed.is_a?(Integer)
     raise(TypeError, "no implicit conversion of String into Integer") if seed.is_a?(String)
     __sr_out_of_model("a random seed that is not an Integer") unless seed.is_a?(Float) && seed.finite?
-    seed.to_i
+    begin
+      seed.to_i
+    rescue RangeError
+      # 64ビットに収まらない Float は、Spinel では、型が決まっていれば種になり、決まっていなければ RangeError になる
+      __sr_out_of_model("a random seed that is a Float outside 64 bits")
+    end
   end
   def self.start(seed)
     $__sr_random_seeds[seed] = {} unless $__sr_random_seeds.key?(seed)

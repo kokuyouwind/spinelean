@@ -36,7 +36,8 @@ require_relative "known_differences"
 
 # strip_cr: 比べる前に、出力と期待する出力の行末の \r を落とす（Spinel の Makefile のテストと同じ比べ方。`sed 's/\r$//'`）
 # input: 起動したときの外の入力（harness/program_input.rb）
-Case = Struct.new(:name, :source, :expected, :spec_diff, :strip_cr, :input, keyword_init: true)
+# path: 起動するときに渡すファイルの名前（`__FILE__` の値）。Spinel の Makefile は、test/ の1つ上のディレクトリから `test/名前.rb` を渡す
+Case = Struct.new(:name, :source, :expected, :spec_diff, :strip_cr, :input, :path, keyword_init: true)
 Outcome = Struct.new(:name, :kind, :reason, keyword_init: true)
 
 KINDS = {
@@ -56,9 +57,15 @@ module Corpus
     "class_value_method_call.rb" => "クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）",
     "masgn_boxed_ivar_slot_mismatch.rb" => "Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）",
     "integer_chr_encoding_name.rb" => "0x100.chr(Encoding::BINARY) の例外の文が、期待する出力と CRuby 4.0.4 で違う",
+    "io_buffer_set_value_inline.rb" => "書き込めない IO::Buffer に負の位置で書くときの例外が、期待する出力では AccessError、CRuby 4.0.4 では ArgumentError",
+    "io_buffer_write_answers.rb" => "IO::Buffer#set_values の引数がいくつも誤っているときに先に調べるものと、解放した IO::Buffer の and! などの答えが、期待する出力と CRuby 4.0.4 で違う",
     "lazy_each_block_answers_nil.rb" => "Lazy の each の値が、期待する出力では nil、CRuby 4.0.4 では元の配列",
+    "minmax_comparison_order.rb" => "種類の混ざった配列の min・max で、比べられない2つを書く順が、期待する出力と CRuby 4.0.4 で違う",
+    "minmax_static_literal_order.rb" => "種類の混ざった配列の min・max で、比べられない2つを書く順が、期待する出力と CRuby 4.0.4 で違う",
+    "nested_table_boxed_by_reference.rb" => "Spinel が型をつけた配列に別の種類の値を入れると TypeError（CRuby は入れる）",
     "regexp_capture_ceiling.rb" => "括弧の群が32個以上の正規表現を RegexpError で断る（CRuby は上限がない）",
     "str_method_nil_arg_no_segv.rb" => "nil への単項の `+` が nil になる（CRuby は NoMethodError）",
+    "string_clamp_operand_identity.rb" => "凍結の指定がないファイルの文字列のリテラルが、期待する出力では凍結されている（CRuby は凍結しない）",
     "typed_hash_store_refuses_foreign_kind.rb" => "Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）",
   }.freeze
 
@@ -76,7 +83,7 @@ module Corpus
       not_cruby = File.binread(f)[/^# spinel: not-cruby\b.*$/n]&.force_encoding("UTF-8")&.sub(/\A# spinel: not-cruby( -- )?/, "Spinel 固有と印のあるテスト: ")
       # 引数か標準入力を渡して起動するテスト。引数は Spinel の mk/test.mk と同じく空白で分ける（docs/decisions/2026-12-23-argv-args.md）
       input = ProgramInput.beside(f, env: TEST_ENV)
-      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true, input:)
+      Case.new(name:, source: src, expected: File.read("#{f}.expected"), spec_diff: SPEC_DIFF[name] || not_cruby, strip_cr: true, input:, path: "test/#{name}")
     end
     [cases, "Spinel のテスト（#{dir}）", "spinel", source_version(dir)]
   end
@@ -118,7 +125,7 @@ module Corpus
       seen = Hash.new(0)
       list.map do |expected, src, line|
         k = (seen[line] += 1)
-        Case.new(name: "#{file}:#{line}#{"##{k}" if k > 1}", source: print_last(src), expected:)
+        Case.new(name: "#{file}:#{line}#{"##{k}" if k > 1}", source: print_last(src), expected:, path: file)
       end
     end
     [cases, "CRuby の bootstraptest（assert_equal の #{cases.size} 件）", "cruby", source_version(dir)]
@@ -142,54 +149,59 @@ end
 
 STOPPED_LATE = "対象外で止まる前の出力が違う"
 
-def first_problem(c)
-  (SpinelAst.problems(c.source, c.name).first || "入れ子が深すぎて読めない").to_s
-rescue SystemStackError
-  "入れ子が深すぎて読めない"
-end
+# トップレベルの def にすると、読むプログラムの `classify` などを、読む側が組み込みのメソッドと取り違える
+module Classifier
+  module_function
 
-def classify(c, mode, fuel_timeout)
-  prog, reserved, problem, other = begin
-    read = SpinelAst.program(c.source, c.name)
-    input = c.input || ProgramInput.new
-    prog = SpinelAst.with_input(read, input)
-    [prog, SpineleanHints.reserved_members(c.source, prog), nil, SpinelAst.other_draws(read, input)]
-  rescue SpinelAst::Unsupported, SystemStackError
-    [nil, nil, first_problem(c)]
-  end
-  return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
-  return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
-
-  out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
-  return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
-  # 途中で止められたものは、出力が途中までしかないので比べない
-  return Outcome.new(name: c.name, kind: :fuel, reason: "シグナル #{st.termsig} で止められた") if st.signaled? && st.termsig != 9
-  return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if st.termsig == 9 || err.start_with?("INTERNAL PANIC: out of memory")
-
-  # 渡す乱数や時刻の列で出力が変わるなら、期待する出力とは比べられない（docs/decisions/2026-12-25-random-input.md）
-  if other && Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(other, max_nesting: 0))[0] != out
-    return Outcome.new(name: c.name, kind: :out_of_model, reason: "乱数か時刻の値で出力が変わる")
+  def first_problem(c)
+    (SpinelAst.problems(c.source, c.path).first || "入れ子が深すぎて読めない").to_s
+  rescue SystemStackError
+    "入れ子が深すぎて読めない"
   end
 
-  exc = exception_class(err)
-  plain = ->(s) { c.strip_cr ? s.b.gsub(/\r$/, "") : s.b }
-  got, want = plain[out], plain[c.expected]
-  reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")
-  case exc
-  when "LeanOutOfModel"
-    return Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason)) if want.start_with?(got)
+  def classify(c, mode, fuel_timeout)
+    prog, reserved, problem, other = begin
+      read = SpinelAst.program(c.source, c.path)
+      input = c.input || ProgramInput.new
+      prog = SpinelAst.with_input(read, input)
+      [prog, SpineleanHints.reserved_members(c.source, prog), nil, SpinelAst.other_draws(read, input)]
+    rescue SpinelAst::Unsupported, SystemStackError
+      [nil, nil, first_problem(c)]
+    end
+    return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
+    return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
 
-    Outcome.new(name: c.name, kind: c.spec_diff ? :spec_diff : :mismatch, reason: c.spec_diff || STOPPED_LATE)
-  when "LeanOutOfFuel" then Outcome.new(name: c.name, kind: :fuel, reason: "fuel 切れ")
-  else
-    kind = got == want ? :match : (c.spec_diff ? :spec_diff : :mismatch)
-    Outcome.new(name: c.name, kind:, reason: kind == :spec_diff ? c.spec_diff : nil)
+    out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
+    return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
+    # 途中で止められたものは、出力が途中までしかないので比べない
+    return Outcome.new(name: c.name, kind: :fuel, reason: "シグナル #{st.termsig} で止められた") if st.signaled? && st.termsig != 9
+    return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if st.termsig == 9 || err.start_with?("INTERNAL PANIC: out of memory")
+
+    # 渡す乱数や時刻の列で出力が変わるなら、期待する出力とは比べられない（docs/decisions/2026-12-25-random-input.md）
+    if other && Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(other, max_nesting: 0))[0] != out
+      return Outcome.new(name: c.name, kind: :out_of_model, reason: "乱数か時刻の値で出力が変わる")
+    end
+
+    exc = exception_class(err)
+    plain = ->(s) { c.strip_cr ? s.b.gsub(/\r$/, "") : s.b }
+    got, want = plain[out], plain[c.expected]
+    reason = err.lines.first.to_s.strip.delete_prefix("spinel-sem: ").sub(/\s*\((?:LeanOutOfModel|LeanOutOfFuel)\)\z/, "")
+    case exc
+    when "LeanOutOfModel"
+      return Outcome.new(name: c.name, kind: :out_of_model, reason: normalize(reason)) if want.start_with?(got)
+
+      Outcome.new(name: c.name, kind: c.spec_diff ? :spec_diff : :mismatch, reason: c.spec_diff || STOPPED_LATE)
+    when "LeanOutOfFuel" then Outcome.new(name: c.name, kind: :fuel, reason: "fuel 切れ")
+    else
+      kind = got == want ? :match : (c.spec_diff ? :spec_diff : :mismatch)
+      Outcome.new(name: c.name, kind:, reason: kind == :spec_diff ? c.spec_diff : nil)
+    end
   end
-end
 
-# 理由の文の中の値（名前・数）を伏せて、同じ種類の理由をまとめる
-def normalize(reason)
-  reason.gsub(/\d+/, "N").sub(/\s*\(.*\z/, "")
+  # 理由の文の中の値（名前・数）を伏せて、同じ種類の理由をまとめる
+  def normalize(reason)
+    reason.gsub(/\d+/, "N").sub(/\s*\(.*\z/, "")
+  end
 end
 
 opts = { jobs: Etc.nprocessors, limit: nil, update: false, timeout: 20 }
@@ -215,7 +227,7 @@ readers = Array.new(opts[:jobs]) do
     turn_w.close
     r.close
     while (bytes = turn_r.sysread(4) rescue nil)
-      w.write(Marshal.dump(classify(cases[bytes.unpack1("N")], mode, opts[:timeout])))
+      w.write(Marshal.dump(Classifier.classify(cases[bytes.unpack1("N")], mode, opts[:timeout])))
     end
     w.close
     exit!(0)

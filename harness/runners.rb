@@ -53,11 +53,14 @@ def normalize_addresses(out)
   out.b.gsub(OBJ_ADDR, '\k<head>0x0000000000000000').force_encoding(out.encoding)
 end
 
+# トップレベルの def は Object のメソッドになり、読む側（ast.rb・source_rewrite*.rb）が、読むプログラムの同じ名前のメソッドを組み込みのものと
+# 取り違える。`run` のようなふつうの名前はつけない
+#
 # timeout（秒）を渡すと coreutils の timeout で包む。時間切れは exc = "Timeout"
 # mem（バイト）を渡すと、仮想メモリの大きさをそこまでに制限する（終わりのない列を配列にしようとする Spinel のプログラムが
 # 環境のメモリを使い切らないように。reports/2026-12-04-arith-seq-array.md）
 # env は足す環境変数。clean_env なら、ほかの環境変数を渡さない
-def run(cmd, stdin_data: "", timeout: nil, mem: nil, env: {}, clean_env: false)
+def run_process(cmd, stdin_data: "", timeout: nil, mem: nil, env: {}, clean_env: false)
   cmd = ["timeout", "-k", "2", (timeout * WALL_FACTOR).to_s, *cmd] if timeout
   opts = mem ? { rlimit_as: mem } : {}
   opts.merge!(cpu_limit(timeout)) if timeout
@@ -77,11 +80,11 @@ def run_cruby(src, input: ProgramInput.new, timeout: nil)
   return run_input([CRUBY, src], input, timeout:) unless input.full_env.empty?
 
   # 環境変数を空にすると、CRuby のロケールも UTF-8 でなくなり、inspect の結果や読んだ文字列の encoding が変わる
-  run([CRUBY, "-r", File.join(__dir__, "empty_env.rb"), src, *input.args], stdin_data: input.stdin, env: { "LC_ALL" => "C.UTF-8", **input.zone_env }, clean_env: true, timeout:)
+  run_process([CRUBY, "-r", File.join(__dir__, "empty_env.rb"), src, *input.args], stdin_data: input.stdin, env: { "LC_ALL" => "C.UTF-8", **input.zone_env }, clean_env: true, timeout:)
 end
 
 def run_input(cmd, input, **opts)
-  run([*cmd, *input.args], stdin_data: input.stdin, env: input.full_env.merge(input.zone_env), clean_env: !input.env.nil?, **opts)
+  run_process([*cmd, *input.args], stdin_data: input.stdin, env: input.full_env.merge(input.zone_env), clean_env: !input.env.nil?, **opts)
 end
 
 # Spinel のコンパイル結果のキャッシュ。鍵は「ソースの中身 + Spinel の実行ファイルの中身とバージョン表示」の SHA256。
@@ -183,7 +186,7 @@ def shown_exception(exc) = exc == "SystemExit" ? nil : exc&.gsub("__sr_", "::")
 def run_lean(json, mode, timeout: nil)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
   out, err, status = Warm.lean(json, mode, timeout)
-  r = status ? Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err)) : run([LEAN_RUN, mode], stdin_data: json, timeout:)
+  r = status ? Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err)) : run_process([LEAN_RUN, mode], stdin_data: json, timeout:)
   r.tap { r.exc = shown_exception(r.exc) }
 end
 
@@ -202,7 +205,7 @@ end
 def run_cruby_recorded(src, input: ProgramInput.new, timeout: nil)
   record = "#{src}.draws"
   FileUtils.rm_f(record)
-  got = run([CRUBY, "-r", File.join(__dir__, "random_record.rb"), src, *input.args], stdin_data: input.stdin, timeout:,
+  got = run_process([CRUBY, "-r", File.join(__dir__, "random_record.rb"), src, *input.args], stdin_data: input.stdin, timeout:,
             env: { "LC_ALL" => "C.UTF-8", "RANDOM_RECORD" => record, **input.env.to_h, **input.zone_env })
   [got, input.with(**(File.exist?(record) ? JSON.parse(File.read(record), symbolize_names: true) : { random: [], clock: [] }))]
 end
