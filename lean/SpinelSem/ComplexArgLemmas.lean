@@ -28,6 +28,8 @@ theorem floatAtan2E_im_axis (y x : Float.Model) (hy : isZero y = false) (hx : is
 theorem hypot_atan2_mode (m m' : IntMode) (x y : Float.Model) :
     floatSendMore m x "%hypot" [.float y] = floatSendMore m' x "%hypot" [.float y] ∧
     floatSendMore m x "%atan2" [.float y] = floatSendMore m' x "%atan2" [.float y] :=
-  ⟨rfl, rfl⟩
+  have h (m : IntMode) : floatSendMore m x "%hypot" [.float y] = floatHypotE x y := rfl
+  have a (m : IntMode) : floatSendMore m x "%atan2" [.float y] = floatAtan2E x y := rfl
+  ⟨(h m).trans (h m').symm, (a m).trans (a m').symm⟩
 
 end SpinelSem

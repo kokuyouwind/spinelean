@@ -6,7 +6,7 @@ import SpinelSem.FloatModLemmas
 `Specs/FloorCeil.lean` の証明で使う書き換えと、桁数ごとの一般の性質
 （docs/decisions/2026-12-01-fuzz-proc-float-floor.md）。
 
-- `floatFloorCeilN_pos`: 1 ≦ n ≦ 22 なら、どのモード・どの Float でも `floor(n)` / `ceil(n)` は例外にならず Float を返す
+- `floatFloorCeilN_pos`: 1 ≦ n ≦ 22 なら、`floor(n)` / `ceil(n)` は例外にならず Float を返す（Spinel モードの15桁からは有限の値だけ）
 - `intFloorPow10_spec` / `intCeilPow10_spec`: 負の桁数の Integer の切り捨て / 切り上げは、`10^k` の倍数で、
   元の値との差が `10^k` 未満
 - `floatFloor_neg_cruby` / `floatCeil_neg_cruby`: CRuby モードの負の桁数は、floor / ceil で Integer にしてから上の切り捨て / 切り上げ
@@ -40,8 +40,18 @@ theorem floatFloorCeilDigits_some (ceil : Bool) (f : Float.Model) (nd : Int) (h 
       split at hr <;> (try split at hr) <;> (try split at hr) <;> cases hr
     · cases hr
 
-/-- **1 ≦ n ≦ 22 の `floor(n)` / `ceil(n)` は Float を返す**（どのモード・どの Float でも。NaN・無限大はそのまま）。 -/
-theorem floatFloorCeilN_pos (mode : IntMode) (ceil : Bool) (f : Float.Model) (nd : Int) (h1 : 1 ≤ nd) (h22 : nd ≤ 22) :
+/-- 0 でない有限の Float なら、Spinel の15桁からの丸めは値になる。 -/
+theorem floatRoundSpinel_finite (r : FloatRound) (f : Float.Model) (nd : Int) (hz : ¬ isZero f = true) (hf : (floatRat f).isSome) :
+    ∃ x, floatRoundSpinel r f nd = some x := by
+  unfold floatRat at hf
+  unfold isZero at hz
+  unfold floatRoundSpinel
+  cases hu : f.unpack <;> simp_all
+
+/-- **1 ≦ n ≦ 22 の `floor(n)` / `ceil(n)` は Float を返す**（CRuby モードではどの Float でも。NaN・無限大はそのまま。
+Spinel モードの15桁からは、NaN と無限大が FloatDomainError になることがあるので、有限の値だけ）。 -/
+theorem floatFloorCeilN_pos (mode : IntMode) (ceil : Bool) (f : Float.Model) (nd : Int) (h1 : 1 ≤ nd) (h22 : nd ≤ 22)
+    (hf : mode = .cruby ∨ nd ≤ 14 ∨ (floatRat f).isSome) :
     ∃ r, floatFloorCeilN mode ceil f nd = .ok (.float r) := by
   obtain ⟨r, hr⟩ := floatFloorCeilDigits_some ceil f nd h22
   unfold floatFloorCeilN
@@ -51,7 +61,15 @@ theorem floatFloorCeilN_pos (mode : IntMode) (ceil : Bool) (f : Float.Model) (nd
   have hc2 : nd < 2147483648 := by omega
   by_cases hz : isZero f = true
   · exact ⟨f, by simp [hz, hc1, hc2, show (0 : Int) < nd by omega]⟩
-  · exact ⟨r, by simp [hz, hr, hr1, hr2, hc1, hc2]⟩
+  · by_cases hs : mode = .spinel ∧ 15 ≤ nd
+    · have hf : (floatRat f).isSome := by
+        rcases hf with h | h | h
+        · simp [hs.1] at h
+        · omega
+        · exact h
+      obtain ⟨x, hx⟩ := floatRoundSpinel_finite (if ceil then .ceil else .floor) f nd hz hf
+      exact ⟨x, by simp [hz, hr1, hr2, hc1, hc2, hs, hx]⟩
+    · exact ⟨r, by simp [hz, hr, hr1, hr2, hc1, hc2, hs]⟩
 
 /-- **負の桁数の切り捨ての仕様**: `intFloorPow10 n k` は `10^k` の倍数で、`n` 以下、`n` との差は `10^k` 未満。 -/
 theorem intFloorPow10_spec (n : Int) (k : Nat) :
@@ -92,7 +110,7 @@ theorem floatFloor_neg_cruby (f : Float.Model) (nd n : Int) (h1 : -400 ≤ nd) (
   · rw [floatToIntWith_of_isZero _ _ hz] at hn; cases hn
     simp [hz, intFloorPow10, show ¬ (0 : Int) < nd by omega, show (-2147483648 : Int) ≤ nd by omega,
       show nd < 2147483648 by omega]
-  · simp [hz, hn, show ¬ nd = 0 by omega, h2, show ¬ nd < -400 by omega, show (-2147483648 : Int) ≤ nd by omega,
+  · simp [hz, hn, roundedInt, show ¬ nd = 0 by omega, h2, show ¬ nd < -400 by omega, show (-2147483648 : Int) ≤ nd by omega,
       show nd < 2147483648 by omega]
 
 /-- **CRuby モードの負の桁数の `ceil(n)`**: 有限の値なら、ceil で Integer にしてから `10^(-n)` の倍数に切り上げる。 -/
@@ -104,7 +122,7 @@ theorem floatCeil_neg_cruby (f : Float.Model) (nd n : Int) (h1 : -400 ≤ nd) (h
   · rw [floatToIntWith_of_isZero _ _ hz] at hn; cases hn
     simp [hz, intCeilPow10, show ¬ (0 : Int) < nd by omega, show (-2147483648 : Int) ≤ nd by omega,
       show nd < 2147483648 by omega]
-  · simp [hz, hn, show ¬ nd = 0 by omega, h2, show ¬ nd < -400 by omega, show (-2147483648 : Int) ≤ nd by omega,
+  · simp [hz, hn, roundedInt, show ¬ nd = 0 by omega, h2, show ¬ nd < -400 by omega, show (-2147483648 : Int) ≤ nd by omega,
       show nd < 2147483648 by omega]
 
 end SpinelSem

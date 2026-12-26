@@ -365,6 +365,50 @@ def floatRoundDigits (f : Float.Model) (nd : Int) : Float.Model :=
       roundHalfUp f s / s
   | _ => f
 
+/-- Spinel が 15 桁以上の丸めで使う計算（`sp_prec_decimal_op`）: 値を10進で正確に書き、`nd` 桁で切って丸め（`q`）、`q / 10^nd` に最も近い
+倍精度を返す。CRuby は同じ所を倍精度の掛け算（`floor`・`ceil`）や分子と分母の割り算（`round`）で計算するので、最後の桁が違うことがある。
+0 になったときの符号は残らない。 -/
+def floatDecimalRound (r : FloatRound) (s : UnpackedFloat.Sign) (m : Nat) (e : Int) (nd : Nat) : Float.Model :=
+  let num : Int := s.apply (m * 2 ^ e.toNat * 10 ^ nd : Nat)
+  let den : Nat := 2 ^ (-e).toNat
+  let q : Int :=
+    match r with
+    | .floor => num.fdiv den
+    | .ceil => -((-num).fdiv den)
+    | .round => ratRoundHalfUp num den
+    | .trunc => num.tdiv den
+  if q = 0 then posZero
+  else if q < 0 then -(floatLit q.natAbs (-nd))
+  else floatLit q.natAbs (-nd)
+
+/-- Spinel の、15 桁以上の `Float#round(nd)`・`floor(nd)`・`ceil(nd)`（`sp_float_prec_op`）。有限でない値は、`round` ではそのまま、`floor`・`ceil` では
+桁がはみ出さない間（17 桁まで）FloatDomainError になるので `none`。 -/
+def floatRoundSpinel (r : FloatRound) (f : Float.Model) (nd : Int) : Option Float.Model :=
+  match f.unpack with
+  | .finite s m e _ =>
+    let binexp := frexpExp m e
+    let small := roundUnderflow nd binexp &&
+      match r with
+      | .floor => Float.Model.lt posZero f
+      | .ceil => Float.Model.lt f posZero
+      | _ => true
+    some (if roundOverflow nd binexp then f else if small then posZero else floatDecimalRound r s m e nd.toNat)
+  | _ => match r with
+    | .floor | .ceil => if roundOverflow nd 0 then some f else none
+    | _ => some f
+
+/-- 10^10 以上の整数 `n` を C の `%-.10g` で書いた形（10桁に最近接偶数で丸め、後ろの 0 を落とす: `1e+30`・`9.223372037e+18`）。 -/
+def natG10 (n : Nat) : String :=
+  let k := (toString n).length
+  let u := 10 ^ (k - 10)
+  let q := n / u
+  let r := 2 * (n % u)
+  let q := if u < r || (r == u && q % 2 == 1) then q + 1 else q
+  let e := if 10 ^ 10 ≤ q then k else k - 1
+  let ds := (((toString q).toList.reverse).dropWhile (· == '0')).reverse
+  let frac := ds.drop 1
+  String.ofList (ds.take 1 ++ (if frac.isEmpty then [] else '.' :: frac)) ++ "e+" ++ toString e
+
 /-! ## `Float#floor(ndigits)` / `Float#ceil(ndigits)`
 
 CRuby の `rb_float_floor` / `rb_float_ceil`（numeric.c）。`ndigits > 0` のときは `round(ndigits)` と同じ `frexp` の判定

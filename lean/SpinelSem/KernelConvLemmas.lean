@@ -148,6 +148,12 @@ theorem dispatchO_integer_float (mode : IntMode) (inv : String → List Value �
     dispatchO mode inv .nil "%conv" [.str "Integer", .float x] st = liftE st (floatToInt mode .trunc x) := by
   simp [dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, intConvE, strDeref]
 
+@[simp] theorem floatConvObjE_int (mode : IntMode) (exc : Bool) (n : Int) :
+    floatConvObjE mode exc (.int n) = floatConvE exc (.int n) := rfl
+
+@[simp] theorem floatConvObjE_str (mode : IntMode) (exc : Bool) (s : String) :
+    floatConvObjE mode exc (.str s) = floatConvE exc (.str s) := rfl
+
 /-- `Integer(s)`: NUL を含まない s を `strictInum`（基数 0）で読めれば、その数（Spinel モードでは int64 に収まるとき）。 -/
 theorem dispatchO_integer_str (mode : IntMode) (inv : String → List Value → St → Outcome Value) (s : String) (st : St)
     (hnul : '\x00' ∉ s.toList) {n : Int} (h : strictInum isRubySpace 0 s.toList = .ok n)

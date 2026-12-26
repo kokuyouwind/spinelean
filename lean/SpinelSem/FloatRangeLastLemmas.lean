@@ -24,7 +24,7 @@ Range のブロックなしの `step` は本体に渡さないので、その形
 theorem dispatch_frange_fallback (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value)
     (hb : frangeFallback hi f = true := by first | decide | rfl) (hs : (lo.isStr && decide (f = "step")) = false := by simp) :
     dispatch call (.frange lo hi x) f vs c st = call (methodKey "Range" f) (.frange lo hi x :: vs) c st := by
-  simp only [dispatch, dispatchO, hb, hs, Bool.not_false, Bool.and_self, ite_true]
+  simp only [dispatch, dispatchO, hb, hs, Bool.not_false, Bool.and_self, Bool.true_or, ite_true]
 
 /-- **`(a..hi).to_a`**（`a` は Integer）: `each` が `a + i` を渡すのが `i < N` のときで（`hlt`）、`N` 回目は渡さない（`hge`）なら、
 `to_a` は `a, a + 1, ..., a + N - 1` の新しい配列（番地はいまのヒープの長さ）。状態はヒープの末尾が伸びるだけ。`N` が繰り返しの
@@ -86,9 +86,9 @@ theorem frange_last_call {ms : Methods} {k : Nat} {a : Int} {f : Float.Model} {x
   have hpr : rangeIntLastE.hasProcRet = false := by decide
   simp [rangeLastM, enumMethod, withHomeO, catchRetO, Expr.hasProcRet, Expr.hasProcRetList, hpr]
   have hend : ∀ s, dispatch (table ms (k + 1)) (.frange (.int a) (.float f) x) "end" [] c s = (.ok (.float f), s) :=
-    fun s => by rw [dispatch_frange (f := "end")]; rfl
+    fun s => by rw [dispatch_frange (f := "end") (vs := [])]; rfl
   have hbeg : ∀ s, dispatch (table ms (k + 1)) (.frange (.int a) (.float f) x) "begin" [] c s = (.ok (.int a), s) :=
-    fun s => by rw [dispatch_frange (f := "begin")]; rfl
+    fun s => by rw [dispatch_frange (f := "begin") (vs := [])]; rfl
   have hto : ∀ s, dispatch (table ms (k + 1)) (.frange (.int a) (.float f) x) "to_a" [] c s =
       (.ok (.ref "Array" s.heap.length), { s with heap := s.heap ++ [.arr (intsFrom a N)] }) :=
     fun s => by rw [dispatch_frange_fallback (hi := .float f) (f := "to_a") (hb := rfl)]; exact frange_to_a_call hms' hlt hge hfuel
@@ -114,9 +114,9 @@ theorem frange_last_neg_call {ms : Methods} {k : Nat} {a : Int} {f : Float.Model
   have hpr : rangeIntLastE.hasProcRet = false := by decide
   simp [rangeLastM, enumMethod, withHomeO, catchRetO, Expr.hasProcRet, Expr.hasProcRetList, hpr]
   have hend : ∀ s, dispatch (table ms (k + 1)) (.frange (.int a) (.float f) x) "end" [] c s = (.ok (.float f), s) :=
-    fun s => by rw [dispatch_frange (f := "end")]; rfl
+    fun s => by rw [dispatch_frange (f := "end") (vs := [])]; rfl
   have hbeg : ∀ s, dispatch (table ms (k + 1)) (.frange (.int a) (.float f) x) "begin" [] c s = (.ok (.int a), s) :=
-    fun s => by rw [dispatch_frange (f := "begin")]; rfl
+    fun s => by rw [dispatch_frange (f := "begin") (vs := [])]; rfl
   have hto : ∀ s, dispatch (table ms (k + 1)) (.frange (.int a) (.float f) x) "to_a" [] c s =
       (.ok (.ref "Array" s.heap.length), { s with heap := s.heap ++ [.arr (intsFrom a N)] }) :=
     fun s => by rw [dispatch_frange_fallback (hi := .float f) (f := "to_a") (hb := rfl)]; exact frange_to_a_call hms' hlt hge hfuel

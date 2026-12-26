@@ -53,6 +53,15 @@ module SpinelLocate
 
   QUIET = %i[<=> hash eql?].freeze
 
+  # ブロックが出力も変数も変えないときだけ意味論で並べる呼び出しか。ブロックに印を入れない。
+  # Array#sort・sort!（docs/decisions/2026-12-13-array-rest.md）と、ブロックつきの sort で並べる Set の min(n)・max(n)
+  # （docs/decisions/2026-12-14-set-rest.md）
+  def quiet_block?(node)
+    return false unless node.is_a?(Prism::CallNode) && node.block
+
+    %i[sort sort!].include?(node.name) || (%i[min max].include?(node.name) && !node.arguments.nil?)
+  end
+
   # 印を入れないメソッドが Proc を呼ぶか。どの Proc かは文面から決まらない
   def quiet_calls_proc?(source)
     each_node(Prism.parse(source).value) do |n|
@@ -61,16 +70,21 @@ module SpinelLocate
     false
   end
 
-  # 印を入れないメソッドの名前: `<=>`・`hash`・`eql?` と、その本体から（いくつか先まで）呼ばれうるもの
+  # 印を入れないメソッドの名前: `<=>`・`hash`・`eql?` と、その本体や、並べ替えのブロックから（いくつか先まで）呼ばれうるもの
   def quiet_names(source)
     calls = Hash.new { |h, k| h[k] = [] }
+    sorting = []
     each_node(Prism.parse(source).value) do |n|
+      if quiet_block?(n)
+        each_node(n.block) { |m| sorting << m.name if m.is_a?(Prism::CallNode) }
+        next
+      end
       next unless n.is_a?(Prism::DefNode)
 
       called = calls[n.name]
       each_node(n) { |m| called << m.name if m.is_a?(Prism::CallNode) }
     end
-    quiet = QUIET.dup
+    quiet = QUIET | (sorting & calls.keys)
     quiet.each { |name| quiet.concat((calls.fetch(name, []) & calls.keys) - quiet) }
   end
 
@@ -190,11 +204,7 @@ module SpinelLocate
     def block_mark(node) = SpinelLocate.mark(["b", node.location.start_line, @trace_owner].compact.join(" "))
 
     def expr(node)
-      # ブロックつきの Array#sort・sort! も、ブロックが出力も変数も変えないときだけ意味論で並べる（docs/decisions/2026-12-13-array-rest.md）
-      # ので、ブロックに印を入れない（呼び出しごと印なしで読む）
-      return untraced { super } if @trace && node.is_a?(Prism::CallNode) && %i[sort sort!].include?(node.name) && node.block
-      # Set のブロックつきの min(n)・max(n) も同じ（ブロックつきの sort で並べる。docs/decisions/2026-12-14-set-rest.md）
-      return untraced { super } if @trace && node.is_a?(Prism::CallNode) && %i[min max].include?(node.name) && node.block && node.arguments
+      return untraced { super } if @trace && SpinelLocate.quiet_block?(node)
       j = super
       return j unless @trace && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::YieldNode)) && user_code?(j)
       id = (@trace_id += 1)

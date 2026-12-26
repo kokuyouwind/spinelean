@@ -156,10 +156,41 @@ theorem isOut_argErr?_getD (c f : String) (vs : List Value) (d : Error) (hd : is
 theorem isOut_argMiss (c f : String) (vs : List Value) (why : String) : isOut (argMiss c f vs why) = false :=
   isOut_argErr?_getD c f vs _ rfl
 
+theorem cpxRealE_noOut (into : String) (fs : List (String × Value)) : NoOut (cpxRealE into fs) := by
+  unfold cpxRealE
+  intro e h
+  (repeat' split at h) <;> first | (cases h; rfl) | cases h
+
+theorem numToLongE_noOut (w : Value) : NoOut (numToLongE w) := by
+  unfold numToLongE
+  intro e h
+  split at h
+  case h_6 =>
+    rename_i fs
+    cases hr : cpxRealE "Integer" fs with
+    | error e' => rw [hr] at h; cases h; exact cpxRealE_noOut _ _ _ hr
+    | ok r => rw [hr] at h; simp only [Except.bind] at h; (repeat' split at h) <;> cases h <;> rfl
+  all_goals (repeat' split at h) <;> cases h <;> first | rfl | exact isOut_argMiss _ _ _ _
+
+theorem strTimesE_noOut (mode : IntMode) (a : String) (n : Int) : NoOut (strTimesE mode a n) := by
+  unfold strTimesE
+  intro e h
+  split at h
+  · cases h; split <;> rfl
+  · split at h
+    · split at h
+      · cases h
+      · cases h; exact isOut_timesHugeE _ _ _ _ _
+    · cases h
+
 theorem strBinOp_noOut (op : BinOp) (a : String) (w : Value) (mode : IntMode) : NoOut (strBinOp op a w mode) := by
   unfold strBinOp
   intro e h
-  (repeat' split at h) <;> first | (cases h; exact isOut_timesHugeE _ _ _ _ _) | (cases h; exact isOut_argMiss _ _ _ _) | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
+  split at h
+  case h_8 => exact strTimesE_noOut _ _ _ _ h
+  all_goals (repeat' split at h) <;> first | (cases hr : numToLongE w with
+      | error e' => rw [hr] at h; cases h; exact numToLongE_noOut _ _ hr
+      | ok n => rw [hr] at h; exact strTimesE_noOut _ _ _ _ h) | (cases h; exact isOut_timesHugeE _ _ _ _ _) | (cases h; exact isOut_argMiss _ _ _ _) | exact formatE_noOut _ _ e h | (cases h; rfl) | simp_all | (injection h with h; subst h; rfl)
 
 theorem isOut_coerceErr (w : Value) (cls : String) : isOut (coerceErr w cls) = false := by
   unfold coerceErr; split <;> rfl
@@ -499,6 +530,18 @@ theorem Good.strBinO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} 
     | none => exact Good.liftE h (evalBinOp_noOut _ _ _ _)
     | some r => exact Good.byteBinO h hr
 
+theorem Good.timesNumO {F : List Env} {mode : IntMode} {c : String} {a : Nat} {w : Value} {st : St} (h : st.frames = F) :
+    Good F (SpinelSem.timesNumO mode c a w st) := by
+  unfold SpinelSem.timesNumO
+  split
+  · split
+    · exact Good.strBinO h
+    · exact Good.arrTimesO h
+  · rename_i e he
+    refine Good.err h (fun d v => ?_)
+    have h' := numToLongE_noOut w e he
+    constructor <;> (intro hh; rw [hh] at h'; cases h')
+
 /-- `byteConcat` の例外は、ブロックの外へ抜ける印ではない。 -/
 theorem byteConcat_noOut : ∀ (r : List (StrEnc × List Nat)) e bs x, byteConcat e bs r = .error x →
     ∀ d v, x ≠ .brkOut d v ∧ x ≠ .retOut d v
@@ -553,6 +596,7 @@ theorem Good.binopO {F : List Env} {mode : IntMode} {op : BinOp} {v w : Value} {
     | exact Good.arrTimesStrO h
     | exact Good.liftE h (evalBinOp_noOut _ _ _ _)
     | exact Good.strBinO h
+    | exact Good.timesNumO h
     | exact Good.liftE h (fun e he => by
         cases hq : eqH mode st.heap (st.heap.length + 1) _ _ with
         | error e' => rw [hq] at he; injection he with he; rw [← he]; exact eqH_noOut _ _ _ _ _ e' hq

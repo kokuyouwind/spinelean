@@ -42,7 +42,8 @@ theorem evalSend_frange (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Va
 
 /-- Float の Range へのレシーバつきの呼び出し（Enumerable の本体に渡さないメソッド）は `frangeSend`。 -/
 theorem dispatch_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value)
-    (hf : (f = "<=>") = False := by simp) (hb : frangeFallback hi f = false := by first | decide | rfl) :
+    (hf : (f = "<=>") = False := by simp) (hb : frangeFallback hi f = false := by first | decide | rfl)
+    (hn : rangeNArg f vs = false := by simp [rangeNArg]) (hq : rangeStrArg f vs = false := by simp [rangeStrArg]) :
     dispatch call (.frange lo hi x) f vs c st = liftE st (frangeSend c.mode lo hi x f vs) := by
   -- `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
   have hs : (lo.isStr && decide (f = "step")) = false := by
@@ -52,7 +53,7 @@ theorem dispatch_frange (call : Callee) (lo hi : RangeEnd) (x : Bool) (f : Strin
       subst hfs'
       have : frangeFallback hi "step" = true := by unfold frangeFallback; simp
       simp [this] at hb
-  simp only [dispatch, dispatchO, primSendO, hf, hb, hs, Bool.false_and, Bool.false_eq_true, ite_false]
+  simp only [dispatch, dispatchO, primSendO, hf, hb, hs, hn, hq, Bool.or_self, Bool.false_and, Bool.false_eq_true, ite_false]
   rfl
 
 /-- Float の Range へのブロックつきの呼び出し（Enumerable の本体に渡さないメソッド）は組み込みのメソッド。 -/

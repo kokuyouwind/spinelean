@@ -51,7 +51,7 @@ theorem tri_call (ms : Methods) (hf : ms.find? "tri" = some EndlessRangeSpec.«t
   have hc0 : Fits c.mode 1 := fits_of_le (by decide) (by decide)
   simp only [EndlessRangeSpec.Code.«tri», RubyM.bind_run, lit_run hc0, var_run, bindO_ok]
   have hl : Env.lookup [("b", Value.float b)] "b" = .float b := by simp [Env.lookup_cons]
-  rw [hl, rangeM_if false 1 b hn, bindO_ok, dispatch_frange (f := "sum"), frangeSend_sum, frange_sum_floor _ _ _ _ _ hk, hv]
+  rw [hl, rangeM_if false 1 b hn, bindO_ok, dispatch_frange (f := "sum") (vs := []), frangeSend_sum, frange_sum_floor _ _ _ _ _ hk, hv]
   rfl
 
 /-- **`tri(b)` の仕様（CRuby モード）**: `b` の床 `kk` が 1 より小さければ 0、そうでなければ `kk(kk+1)/2`。 -/

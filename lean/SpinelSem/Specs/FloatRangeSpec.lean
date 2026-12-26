@@ -55,7 +55,7 @@ theorem in_unit_call (ms : Methods) (hf : ms.find? "in_unit?" = some FloatRangeS
   rw [FloatRangeSpec.Code.«in_unit?_eq»]
   simp only [FloatRangeSpec.Code.«in_unit?», RubyM.bind_run, floatLitM_run, bindO_ok,
     rangeM_ff false _ _ lit01, var_run]
-  rw [dispatch_frange (f := "include?")]
+  rw [show Env.lookup [("x", Value.float v)] "x" = .float v from rfl, dispatch_frange (f := "include?") (vs := [.float v])]
   rfl
 
 

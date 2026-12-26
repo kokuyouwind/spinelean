@@ -113,10 +113,10 @@ theorem endless_first_call {ms : Methods} {k : Nat} {a : Int} {x : Bool} {n : Na
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFirst, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [rangeFirstM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [rangeFirstM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE, numNotIntE,
     Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, argErrE, enumPushE]
   have hbeg : ∀ s, dispatch (table ms k) (.frange (.int a) .nil x) "begin" [] c s = (.ok (.int a), s) :=
-    fun s => by rw [dispatch_frange (f := "begin")]; rfl
+    fun s => by rw [dispatch_frange (f := "begin") (vs := [])]; rfl
   generalize hB : Expr.seq (Expr.assign enumR (Expr.arr [])) _ = B
   let a0 := st.heap.length
   have key : ∃ S, denote (table ms k) B c { env := [("%r", .int a), ("self", .frange (.int a) .nil x), ("%a", .int n)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.ref "Array" a0), S) ∧ S.out = st.out ∧ S.heap = st.heap ++ [.arr (intsFrom a n)] ∧ S.frames = st.frames := by

@@ -120,7 +120,7 @@ theorem builtinEnumTarget_enumrFirst :
 
 theorem builtinEnumTarget_enumrTake :
     builtinEnumTarget? "Enumerator#take" =
-      some (enumMethod "Enumerator" "take" [cmpA] [] ((enumTakeE (.var cmpA)).eachTo "%each_pack"), false) := by
+      some (enumMethod "Enumerator" "take" [cmpA] [] ((enumTakeE cmpA).eachTo "%each_pack"), false) := by
   kernel_rfl
 
 /-- **Enumerator の `first(n)`・`take(n)` の一般の仕様**（`1 ≤ n ≤ 2^30`、`take` を足した）: 番地 `a` の Enumerator の
@@ -150,7 +150,7 @@ theorem enumr_take_untilW {ms : Methods} {k a n : Nat} {fs : List (String × Val
     rw [table_succ]
     simp [invokeO, h1, h2, h3, show ¬ "Enumerator#take" = procCallName from by decide, builtinEnumTarget_enumrTake]
     simp only [invokeBuiltinO, invokeDefO, enumMethod]
-    have hpr : ((enumTakeE (.var cmpA)).eachTo "%each_pack").hasProcRet = false := by decide
+    have hpr : ((enumTakeE cmpA).eachTo "%each_pack").hasProcRet = false := by decide
     simp only [hpr, withHomeO_false]
     simp [binop, binopO, enumTakeE, enumFoldE, enumEachE, enumPushE, Expr.eachTo, denote, rubym,
       selfKey, List.lookup, cmpA, enumR, var, Env.lookup, isAM, isAVH,

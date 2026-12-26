@@ -70,25 +70,31 @@ section Run
 variable {c : Ctx} {st : St}
 
 /-- Float の Range の `cover?` に Range を渡すと `coverRangeR`。受け手の端が数（`nil` でない）という前提をつけた
-（端のない Range の `cover?(Range)` は意味論の対象外にした）。端が String でない前提をつけた（String の Range は `srangeSend`）。 -/
+（端のない Range の `cover?(Range)` は意味論の対象外にした）。端が String でない前提をつけた（String の Range は `srangeSend`）。
+渡す Range の端も数のとき（端がないか String なら `coverRangeAny`）。 -/
 theorem dispatch_frange_cover_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
     (hlo : lo ≠ .nil := by simp) (hn : hi ≠ .nil := by simp) (hls : lo.isStr = false := by simp)
-    (hhs : hi.isStr = false := by simp) :
+    (hhs : hi.isStr = false := by simp)
+    (hc : c' ≠ .nil := by simp) (hd : d' ≠ .nil := by simp) (hcs : c'.isStr = false := by simp)
+    (hds : d'.isStr = false := by simp) :
     dispatch call (.frange lo hi x) "cover?" [.frange c' d' y] c st = (.ok (.bool (coverRangeR lo hi x c' d' y)), st) := by
-  rw [dispatch_frange (f := "cover?")]; simp [liftE, frangeSend, hlo, hn, hls, hhs]
+  rw [dispatch_frange (f := "cover?") (vs := [.frange c' d' y])]; simp [liftE, frangeSend, hlo, hn, hls, hhs, hc, hd, hcs, hds]
 
-/-- Integer の Range の `cover?` に Float の Range を渡すと `coverRangeR`。 -/
-theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEnd) (x y : Bool) :
+/-- Integer の Range の `cover?` に Float の Range を渡すと `coverRangeR`（渡す Range の端が数のとき）。 -/
+theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEnd) (x y : Bool)
+    (hc : c' ≠ .nil := by simp) (hd : d' ≠ .nil := by simp) (hcs : c'.isStr = false := by simp)
+    (hds : d'.isStr = false := by simp) :
     dispatch call (.range a b x) "cover?" [.frange c' d' y] c st =
       (.ok (.bool (coverRangeR (.int a) (.int b) x c' d' y)), st) := by
-  rw [dispatch_range (f := "cover?")]; rfl
+  rw [dispatch_range (f := "cover?")]
+  cases c' <;> cases d' <;> simp_all [liftE, evalSend, rangeCoverArg, RangeEnd.isNil, RangeEnd.isStr]
 
 /-- Range を要素として比べる `include?`・`===` は false（`<=>` が nil）。端が String でない前提をつけた
 （終わりのない String の Range の `include?` は TypeError）。 -/
 theorem dispatch_frange_include_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
     (hls : lo.isStr = false := by simp) (hhs : hi.isStr = false := by simp) :
     dispatch call (.frange lo hi x) "include?" [.frange c' d' y] c st = (.ok (.bool false), st) := by
-  rw [dispatch_frange (f := "include?")]
+  rw [dispatch_frange (f := "include?") (vs := [.frange c' d' y])]
   simp [liftE, frangeSend, hls, hhs, frangeCover, frangeCover.frangeCoverN, Except.map]
 
 end Run
@@ -116,9 +122,9 @@ theorem frange_minmax_call {ms : Methods} {k : Nat} {lo hi : RangeEnd} {x : Bool
   simp [rubym, denote, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_nil, denoteArgs_cons,
     arrLit, allocO, blockGivenM_run, blockMarker]
   have hmin : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "min" [] c s = (.ok (frangeMin lo hi x), s) :=
-    fun call s => by rw [dispatch_frange (f := "min")]; simp [liftE, frangeSend, hlo, hls, hhs]
+    fun call s => by rw [dispatch_frange (f := "min") (vs := [])]; simp [liftE, frangeSend, hlo, hls, hhs]
   have hmx : ∀ (call : Callee) (s : St), dispatch call (.frange lo hi x) "max" [] c s = (.ok m, s) :=
-    fun call s => by rw [dispatch_frange (f := "max")]; simp [liftE, frangeSend, hmax, hls, hhs]
+    fun call s => by rw [dispatch_frange (f := "max") (vs := [])]; simp [liftE, frangeSend, hmax, hls, hhs]
   simp [hmin, hmx, bindO, Expr.hasProcRet, Expr.hasProcRetList, enumR, Env.set, Env.lookup, List.lookup]
 
 /-! ## 始まりが Integer で終わりが Float の Range の `each` -/

@@ -29,7 +29,7 @@ theorem range_first_call {ms : Methods} {k : Nat} {a b : Int} {x : Bool} {n : Na
   rw [table_succ]
   simp only [methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFirst, invokeBuiltinO, invokeDefO, Methods.find?]
-  simp [rangeFirstM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [rangeFirstM, enumMethod, withHomeO, catchRetO, enumFoldE, enumEachE, numNotIntE,
     Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, argErrE, enumPushE]
   have hbeg : ∀ s, dispatch (table ms k) (.range a b x) "begin" [] c s = (.ok (.int a), s) :=
     fun s => by rw [dispatch_range (f := "begin")]; rfl
@@ -417,11 +417,11 @@ theorem beginless_last_call {ms : Methods} {k : Nat} {b : Int} {x : Bool} {n : N
   have hpr : rangeIntLastE.hasProcRet = false := by decide
   simp [rangeLastM, enumMethod, withHomeO, catchRetO, Expr.hasProcRet, Expr.hasProcRetList, hpr]
   have hend : ∀ s, dispatch (table ms k) (.frange .nil (.int b) x) "end" [] c s = (.ok (.int b), s) :=
-    fun s => by rw [dispatch_frange (f := "end")]; rfl
+    fun s => by rw [dispatch_frange (f := "end") (vs := [])]; rfl
   have hbeg : ∀ s, dispatch (table ms k) (.frange .nil (.int b) x) "begin" [] c s = (.ok .nil, s) :=
-    fun s => by rw [dispatch_frange (f := "begin")]; rfl
+    fun s => by rw [dispatch_frange (f := "begin") (vs := [])]; rfl
   have hex : ∀ s, dispatch (table ms k) (.frange .nil (.int b) x) "exclude_end?" [] c s = (.ok (.bool x), s) :=
-    fun s => by rw [dispatch_frange (f := "exclude_end?")]; rfl
+    fun s => by rw [dispatch_frange (f := "exclude_end?") (vs := [])]; rfl
   obtain ⟨S, hS, hSh, hSo, hSf⟩ := rangeIntLast_nil_run (D := table ms k) (st := st) (sv := .frange .nil (.int b) x) (n := n)
     hex hfe hfs hcnt hfuel
   simp [rubym, denote, selfVal, evalSelf, liftE, Env.set, List.lookup, Env.lookup, selfKey, enumU, cmpA, enumL, enumS,

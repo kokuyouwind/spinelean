@@ -85,7 +85,7 @@ theorem range_each_cons_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hpr : (enumSizeArgE "each_cons" "invalid size" (.ite .blockGiven E (enumrNewE "each_cons" (.var cmpA)))).hasProcRet
       = false := by
-    simp [enumSizeArgE, Expr.hasProcRet, Expr.hasProcRetList, hE, enumrNewE, argErrE]
+    simp [enumSizeArgE, numNotIntE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList, hE, enumrNewE, argErrE]
   have hlt : ¬ (4611686018427387904 : Int) ≤ n := by omega
   have hle : ¬ n ≤ 0 := by omega
   have hfb : enumFallback "Range" "each_cons" false = true := by decide
@@ -93,7 +93,7 @@ theorem range_each_cons_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, ht, invokeBuiltinO, invokeDefO, enumMethod]
   simp only [hpr, withHomeO_false]
-  simp [hlt, hle, enumSizeArgE, argErrE, enumrNewE, denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey,
+  simp [hlt, hle, enumSizeArgE, numNotIntE, argErrE, enumrNewE, denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey,
     denoteArgs_cons, denoteArgs_nil, newObj, ctorName, methodKey, symLit, cmpA, var, isAVH, isAV, Value.className,
     classAncestors, objectTail, reservedClassNames, evalBinOp_le, Env.lookup]
   simp only [table_succ]
@@ -129,7 +129,7 @@ theorem range_each_cons_stopsGEF {W : Nat → Prop} {ms : Methods} {k n : Nat} {
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeEachConsB]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [rangeEachConsBody, denote_rangeBuf (lo := lo) (up := up) (x := x), rangeBuf_hasProcRet, enumSizeArgE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [rangeEachConsBody, denote_rangeBuf (lo := lo) (up := up) (x := x), rangeBuf_hasProcRet, enumSizeArgE, numNotIntE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, hpr2, cmpA, isAVH, isAV, Value.className, classAncestors, objectTail,
     reservedClassNames, evalBinOp_le, evalBinOp_ge, hlt, hn0,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]
@@ -342,7 +342,7 @@ theorem range_each_slice_stopsGEF {W : Nat → Prop} {ms : Methods} {k n : Nat} 
   simp only [blockName] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeEachSliceB]
   simp only [invokeBuiltinO, invokeBlockO, enumMethod]
-  simp [rangeEachSliceBody, denote_rangeBuf (lo := lo) (up := up) (x := x), rangeBuf_hasProcRet, enumSizeArgE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
+  simp [rangeEachSliceBody, denote_rangeBuf (lo := lo) (up := up) (x := x), rangeBuf_hasProcRet, enumSizeArgE, numNotIntE, argErrE, enumrNewE, denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, arrLit, allocO,
     enumPushE, Methods.find?, Expr.hasProcRet, Expr.hasProcRetList, cmpA, isAVH, isAV, Value.className, classAncestors, objectTail,
     reservedClassNames, evalBinOp_le, evalBinOp_ge, hlt, hn0,
     withHomeO, selfVal, evalSelf, liftE, denoteArgs_nil, Env.set, Env.lookup, catchRetO, enumR, outOfModelE, bindO]

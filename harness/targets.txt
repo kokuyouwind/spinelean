@@ -445,6 +445,7 @@ tests/programs/time_last_day.rb TimeLastDay
 tests/programs/time_zone_days.rb TimeZoneDays input
 tests/programs/times_stops.rb TimesStops
 tests/programs/to_enum_countdown.rb ToEnumCountdown
+tests/programs/trimmed_reading.rb TrimmedReading
 tests/programs/truthy_proc.rb TruthyProc
 tests/programs/turned_shapes.rb TurnedShapes
 tests/programs/unary_plus.rb UnaryPlus
