@@ -779,7 +779,7 @@ module SpinelAst
     @top_stmts = stmts
     @late_consts = []
     @late_top_consts = []
-    @range_vars = range_only_vars(root)
+    @range_reads = range_only_reads(root)
     @array_vars = find_nodes(root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @program_root = root
@@ -2172,14 +2172,23 @@ module SpinelAst
     out
   end
 
-  # プログラムのどこでも Range のリテラルしか代入されない変数の名前。引数・多重代入・`r += 1` などでも値が入る名前は除く。
+  # Range のリテラルしか代入されない変数を読むノード。変数は def ごとに分ける。引数・多重代入・`r += 1` などでも値が入る変数は除く。
   # 代入の前に読めば nil なので、`r % s` のレシーバの種類が Range だと決まるのは、その代入が先に走るときだけ
   # （nil なら `NilClass#%range_mod` がなく意味論の対象外になる）
-  def range_only_vars(root)
-    writes, others = find_nodes(root) { |n| n.respond_to?(:name) && n.class.name.match?(/LocalVariable|Parameter/) }
-                     .reject { |n| n.is_a?(Prism::LocalVariableReadNode) }
-                     .partition { |n| n.is_a?(Prism::LocalVariableWriteNode) && (n.value.is_a?(Prism::RangeNode) || range_literal?(n.value)) }
-    writes.map(&:name).uniq - others.map(&:name)
+  def range_only_reads(root)
+    scopes = Hash.new { |h, k| h[k] = [] }
+    stack = [[root, root]]
+    while (n, scope = stack.pop)
+      scope = n if n.is_a?(Prism::DefNode)
+      scopes[scope] << n if n.respond_to?(:name) && n.class.name.match?(/LocalVariable|Parameter/)
+      n.compact_child_nodes.each { stack << [_1, scope] }
+    end
+    scopes.values.each_with_object(Set.new.compare_by_identity) do |vars, out|
+      reads, sets = vars.partition { _1.is_a?(Prism::LocalVariableReadNode) }
+      writes, others = sets.partition { |n| n.is_a?(Prism::LocalVariableWriteNode) && (n.value.is_a?(Prism::RangeNode) || range_literal?(n.value)) }
+      names = writes.map(&:name) - others.map(&:name)
+      out.merge(reads.select { names.include?(_1.name) })
+    end
   end
 
   # `include M` の文か（レシーバなし）
@@ -5052,7 +5061,7 @@ module SpinelAst
     # Range のリテラル % 幅（`(1..10) % 3`）は内部の名前 `%range_mod` に読む（Range#% は step の別名で、inspect だけが
     # `((1..10).%(3))` と違う。二項演算はヒープを持たないので、左辺が Range だとわかっているときだけ。ほかの `r % s` は二項演算のまま）
     if name == "%" && args.size == 1 && (range_literal?(node.receiver) ||
-       (node.receiver.is_a?(Prism::LocalVariableReadNode) && @range_vars.include?(node.receiver.name)))
+       @range_reads.include?(node.receiver))
       return { t: "send", recv: recv, name: "%range_mod", args: args }
     end
     if BINOPS.include?(name) && args.size == 1
