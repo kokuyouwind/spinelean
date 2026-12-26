@@ -4687,10 +4687,9 @@ module SpinelAst
 
     return error_body(node) if error_body?(node)
 
-    # 2つ目の引数は、`size` が nil になる Enumerator の印（SourceRewrite::Pass#to_enum）
+    # ブロックは、`size` が nil になる Enumerator の印（SourceRewrite::Pass#to_enum）
     if generator?(node)
-      name, unsized = node.arguments.arguments
-      return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(name), unsized ? { t: "sym", v: "%unsized" } : { t: "nil" }] }
+      return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), node.block ? { t: "sym", v: "%unsized" } : { t: "nil" }] }
     end
 
     if lazy_stage?(node)
