@@ -1016,7 +1016,7 @@ module SpinelAst
   # リテラルでない x への `+x` があるか
   def unary_plus?(root)
     text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
-    find_nodes(root) { |n| n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : n.is_a?(Prism::SymbolNode) && n.unescaped == "+@" }.any?
+    find_nodes(root) { |n| n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "+@" }.any?
   end
 
   # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）

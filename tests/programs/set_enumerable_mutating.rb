@@ -23,3 +23,19 @@ begin
 rescue => e
   p e.message, t
 end
+
+# CRuby と Spinel で、each が渡すたびに見るか、先に全部を集めるかが違う
+class Quiet
+  include Enumerable
+  def each = yield(1)
+  def to_a = [9]
+  def any?(*) = false
+end
+p Set[0] | Quiet.new, Set[0, 1] & Quiet.new, Set[0].merge(Quiet.new), Set[1, 2] - Quiet.new, Set[1, 2] ^ Quiet.new
+t = Set[1, 2, 3]
+p t | Poking.new(4, 3) { |x| t.delete(1) }, t
+t = Set[1, 2, 3]
+p t - Poking.new(2) { |x| t << 5 }, t
+t = Set[[1]]
+p t | Poking.new([1]) { |x| t.compare_by_identity }
+p Set[5].intersect?(1..), Set[5].disjoint?(1..)

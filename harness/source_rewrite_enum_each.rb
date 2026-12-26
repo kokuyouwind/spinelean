@@ -118,7 +118,8 @@ module SourceRewrite
     RAW = GeneratorPass::RAW
     SINGLES = GeneratorPass::SINGLES
     # 値をいくつ渡したかが見えるものと、each を直接呼んで1つ目の値だけを使うもの
-    UNPACKED = /\b(?:lazy|next_values|peek_values|method|instance_method|send|__send__|public_send|zip|instance_eval|instance_exec|class_eval|define_method|alias|alias_method|undef|undef_method|remove_method|prepend|Lazy)\b/n
+    # （Spinel の Set の演算は each の1つ目の値だけを使う）
+    UNPACKED = /\b(?:lazy|next_values|peek_values|method|instance_method|send|__send__|public_send|zip|instance_eval|instance_exec|class_eval|define_method|alias|alias_method|undef|undef_method|remove_method|prepend|Lazy|Set|to_set)\b/n
 
     private
 

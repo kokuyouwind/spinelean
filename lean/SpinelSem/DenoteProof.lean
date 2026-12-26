@@ -2262,18 +2262,18 @@ theorem nestFindRun_tame (mode : IntMode) (h : Heap) (a : Nat) (x : Value) (flip
         | exact Tame.bindO (nestFindRun_tame mode h a x flip want r _ s) fun _ _ => Tame.const _
         | exact nestFindRun_tame mode h a x flip want r _ s
 
-theorem nestAssocRun_tame (mode : IntMode) (h : Heap) (a : Nat) (x : Value) (n : Nat) :
-    ∀ (rows : List Value) (st : St), Tame Conv (fun inv => nestAssocRun mode inv h a x n rows st)
+theorem nestAssocRun_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (h : Heap) (a : Nat) (x : Value) (n : Nat) :
+    ∀ (rows : List Value) (st : St), Tame Conv (fun inv => nestAssocRun (eq inv) h a x n rows st)
   | [], _ => Tame.const _
   | row :: r, st => by
     simp only [nestAssocRun]
     split
-    · exact nestAssocRun_tame mode h a x n r st
-    · refine Tame.bindO (nestSameEqO_tame mode _ x st) fun t s => ?_
+    · exact nestAssocRun_tame hc h a x n r st
+    · refine Tame.bindO (hc _ x st) fun t s => ?_
       repeat' split
       all_goals first
         | exact Tame.const _
-        | exact nestAssocRun_tame mode h a x n r s
+        | exact nestAssocRun_tame hc h a x n r s
 
 theorem nestFindO_tame (mode : IntMode) (f : String) (r x : Value) (st : St) : Tame Conv (fun inv => nestFindO mode inv f r x st) := by
   unfold nestFindO
@@ -2281,7 +2281,7 @@ theorem nestFindO_tame (mode : IntMode) (f : String) (r x : Value) (st : St) : T
   all_goals first
     | exact Tame.const _
     | exact Tame.bindO (nestFindRun_tame mode _ _ _ _ _ _ _ _) fun _ _ => Tame.const _
-    | exact nestAssocRun_tame mode _ _ _ _ _ _
+    | exact nestAssocRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _
 
 theorem nestConvO_tame (mode : IntMode) (k : String) (vs : List Value) (st : St) : Tame Conv (fun inv => nestConvO mode inv k vs st) := by
   unfold nestConvO
@@ -2399,7 +2399,10 @@ theorem arrSearchO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value
     Tame Conv (fun inv => arrSearchO mode inv a f vs st) := by
   unfold arrSearchO
   split
-  · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _) fun _ _ => Tame.const _
+  · dsimp only
+    split
+    · exact nestAssocRun_tame (eq := fun inv => rbEqualO mode inv) (rbEqualO_tame mode) _ _ _ _ _ _
+    · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _) fun _ _ => Tame.const _
   · repeat' split
     all_goals first | exact Tame.const _ | exact cmpSendO_tame _ _ _ _ _
 

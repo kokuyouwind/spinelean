@@ -42,3 +42,14 @@ end
 
 row = [[0], :found]
 p [[[Filler.new(row)]], row].assoc([7])
+
+class Setter
+  def initialize(row) = @row = row
+
+  def ==(other)
+    @row[0] = other
+    false
+  end
+end
+line = [1, :found]
+p [[Setter.new(line)], line].assoc(7)

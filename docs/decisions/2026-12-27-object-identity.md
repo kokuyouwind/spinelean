@@ -24,8 +24,11 @@ Spinel のテストのうち 179 本が、同じオブジェクトかどうか�
 - **`encoding`**: Spinel は US-ASCII を持たないので、ASCII だけの String の `encoding` も UTF-8 と答える。ASCII-8BIT の String を、意味論が
   バイト列でなく値で持ちうるプログラム（`binary_text?`）では、対象外のまま
 - **比べる途中の書き換え**: `==` が比べている配列・Hash・Struct を書き換えたら、結果が偽でも対象外で止める（CRuby の Hash は、途中でキーを足すと
-  RuntimeError）。Set に渡した `each` が受け手を書き換える形は、`&`・`merge`・`subtract`・`replace` では CRuby・Spinel と同じ順で動かし
-  （`merge`・`subtract`・`replace` は、CRuby は渡されるたびに書き換え、Spinel は先に全部を集める）、ほかの演算は対象外で止める
+  RuntimeError）。`assoc`・`rassoc` は、中の配列を比べる直前に読む
+- **Set に渡した Enumerable**: `each` が受け手を書き換えても値が合うように、CRuby と Spinel の手順をそのまま書く。`|`・`-`・`^` は先に受け手の写しを作る。
+  CRuby は `each_entry` が渡すたびに足し引きし、Spinel（set.rb の `Set.elements`）は `each` の値を全部集めてから足し引きする。Spinel の `^` は
+  `each` を2回呼ぶ。Spinel の `Set & Set` は引数の順。`each` が受け手を凍結する形と、受け手の `each` の途中で足す形は対象外で止める。
+  Spinel は `yield a, b` の1つ目だけを使うので、Set のあるファイルでは `yield a, b` を `yield([a, b])` に読み替えない（読めないまま）
 - **`+:a.to_s`**: CRuby の `Symbol#to_s` は、書き換えていないあいだの `+s` が写しを返す（凍結はしていない）。`+x` を書くプログラムでは、
   CRuby モードのこの String を同一性の決まらない値にする（`%made_plus`）。`equal?` や `<<` は対象外で止まる
 - **Method の `==`**: 受け手が同じオブジェクトかで決まる。受け手の String も同じ表と番号で比べる
@@ -52,5 +55,5 @@ ArgumentError にしていた。CRuby と Spinel は要素を足す。`to_a`・`
 
 ## 確かめ方
 
-- `make object-identity-check`: 4種類（組み込みが返す String・例外・入れ子の `==`・encoding）のランダムなプログラムを CRuby・Spinel・意味論で比べる
+- `make object-identity-check`: 5種類（組み込みが返す String・例外・入れ子の `==`・encoding・Set の演算）のランダムなプログラムを CRuby・Spinel・意味論で比べる
 - tests/programs の made_string_identity・nested_own_equality・set_enumerable_args・method_receiver_identity・same_labels
