@@ -52,7 +52,7 @@ module SourceRewrite
       flow = Flow.new(nil, lits, @nodes.of(Prism::YieldNode, Prism::CallNode).filter_map { calling(_1) }, [], true, true)
       mode = flow.sites.any?(&:keywords) ? :pass : :none
       raise GiveUp if flow.sites.any? { |s| s.keywords && (uncopied?(s.node) || !splat_hash?(s.keywords.elements)) }
-      raise GiveUp if lits.any?(&:lambda) && flow.sites.any? { |s| miscounted?(s.node) || (s.keywords && s.args.any?(Prism::SplatNode)) }
+      @vague = flow.sites.any? { |s| miscounted?(s.node) || (s.keywords && s.args.any?(Prism::SplatNode)) }
 
       @blocks = blocks = @takes_block ? :pass : :none
       @mode = mode
