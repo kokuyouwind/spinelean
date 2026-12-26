@@ -54,7 +54,7 @@ module SourceRewrite
 
     # `NumberConvert` の定義。`exception:` つきの呼び出しの書き換えが置く同じ名前の定義とぶつからない名前にする
     def conversions
-      NumberConvert.closure(@converted).map { |k| "#{own_name(NumberConvert.code(k, @src))};" }
+      NumberConvert.closure(@converted, @src).map { |k| "#{own_name(NumberConvert.code(k, @src))};" }
     end
 
     def own_name(code) = code.gsub(/\b__sr_(?=(?:#{NumberConvert::DEFS.keys.map { _1.delete_prefix("__sr_") }.join("|")})\b)/, "__sr_fill_")

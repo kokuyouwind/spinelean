@@ -535,7 +535,7 @@ module SourceRewrite
       return if @used[helper]
 
       @used[helper] = true
-      HELPERS.fetch(helper).scan(/\b__sr_\w+/).uniq.each { |h| use(h) if HELPERS.key?(h) }
+      helper_text(helper).scan(/\b__sr_\w+/).uniq.each { |h| use(h) if HELPERS.key?(h) }
     end
 
     def ruled(n, pos, els)

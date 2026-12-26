@@ -10,19 +10,13 @@ open SpinelSem
 def «__sr_fill_rational» : MethodDef where
   name := "__sr_fill_rational"
   params := ["x", "must"]
-  body := (.seq (.assign "v" (.call "__sr_fill_rational_operand" [(.var "x"), (.var "must")])) (.ite (.isA (.var "v") "Integer") (.new "Rational" [(.var "v"), (.int 1)]) (.ite (.isA (.var "v") "Rational") (.var "v") (.ite (.andOp (.isA (.var "v") "NilClass") (.isA (.var "x") "String")) .nil (.ite (.andOp (.notOp (.isA (.var "v") "NilClass")) (.bool false)) (.call "__sr_fill_rational_of" [(.var "v"), (.var "must")]) (.call "__sr_fill_unconverted" [(.var "x"), (.str "Rational"), (.var "must")]))))))
+  body := (.seq (.assign "v" (.call "__sr_fill_rational_operand" [(.var "x"), (.var "must")])) (.ite (.isA (.var "v") "Integer") (.new "Rational" [(.var "v"), (.int 1)]) (.ite (.isA (.var "v") "Rational") (.var "v") (.ite (.andOp (.isA (.var "v") "NilClass") (.isA (.var "x") "String")) .nil (.ite (.andOp (.notOp (.isA (.var "v") "NilClass")) (.bool false)) (.send (.var "v") "to_r" []) (.call "__sr_fill_unconverted" [(.var "x"), (.str "Rational"), (.var "must")]))))))
 
 /-- `def __sr_fill_rational_operand(x, must)` -/
 def «__sr_fill_rational_operand» : MethodDef where
   name := "__sr_fill_rational_operand"
   params := ["x", "must"]
   body := (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.var "x") (.ite (.isA (.var "x") "Float") (.send (.var "x") "to_r" []) (.ite (.isA (.var "x") "String") (.call "__sr_fill_rational_text" [(.var "x"), (.var "must")]) (.ite (.isA (.var "x") "Complex") (.seq (.ite (.andOp (.isA (.send (.var "x") "imaginary" []) "Integer") (.opCall .eq (.send (.var "x") "imaginary" []) (.int 0))) .nil (.send .nil "%oom:Rational() of a Complex whose imaginary part is not 0" [])) (.ite (.isA (.send (.var "x") "real" []) "Float") (.send (.send (.var "x") "real" []) "to_r" []) (.send (.var "x") "real" []))) (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.var "x") (.ite (.andOp (.notOp (.bool false)) (.bool false)) (.seq (.assign "v" (.send (.var "x") "to_int" [])) (.seq (.ite (.isA (.var "v") "Integer") .nil (.send .nil "%oom:Rational() of an object whose to_int does not return an Integer" [])) (.var "v"))) (.var "x")))))))
-
-/-- `def __sr_fill_rational_of(x, must)` -/
-def «__sr_fill_rational_of» : MethodDef where
-  name := "__sr_fill_rational_of"
-  params := ["x", "must"]
-  body := (.seq (.assign "v" (.send (.var "x") "to_r" [])) (.seq (.ite (.isA (.var "v") "Rational") (.ret (.var "v")) .nil) (.seq (.ite (.var "must") (.raiseC "TypeError" (.interp [(.str "can't convert "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " to Rational ("), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str "#to_r gives "), (.send .nil "%conv" [(.str "%class"), (.var "v")]), (.str ")")])) .nil) .nil)))
 
 /-- `def __sr_fill_unconverted(x, name, must)` -/
 def «__sr_fill_unconverted» : MethodDef where
@@ -52,7 +46,6 @@ def «ratio» : MethodDef where
 def program : Program := [
   .defn «__sr_fill_rational»,
   .defn «__sr_fill_rational_operand»,
-  .defn «__sr_fill_rational_of»,
   .defn «__sr_fill_unconverted»,
   .defn «__sr_fill_rational_text»,
   .defn «__sr_fill_invalid»,
@@ -80,7 +73,7 @@ def «__sr_fill_rational» (call : Callee) : RubyM Value := do
         pure .nil
       else
         if (← andM (do notM (← isAM "NilClass" (← var "v"))) (do pure (.bool false))).truthy then
-          call "__sr_fill_rational_of" [← var "v", ← var "must"]
+          dispatch call (← var "v") "to_r" []
         else
           call "__sr_fill_unconverted" [← var "x", ← strLit "Rational", ← var "must"]
 
@@ -127,25 +120,6 @@ def «__sr_fill_rational_operand» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «__sr_fill_rational_operand_eq» (call : Callee) : denote call ShareRatio.«__sr_fill_rational_operand».body = «__sr_fill_rational_operand» call := by
   simp only [ShareRatio.«__sr_fill_rational_operand», «__sr_fill_rational_operand», denote_unfold] <;> rfl
-
-/-- `def __sr_fill_rational_of(x, must)` を翻訳した Lean のコード（引数はローカル変数 `x`, `must`）。 -/
-def «__sr_fill_rational_of» (call : Callee) : RubyM Value := do
-  let _ ← assign "v" (← dispatch call (← var "x") "to_r" [])
-  let _ ← if (← isAM "Rational" (← var "v")).truthy then (do
-      returnM (← var "v")
-    ) else (do
-      pure .nil
-    )
-  let _ ← if (← var "must").truthy then (do
-      raiseCM "TypeError" (← interp [← strLit "can't convert ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "x"], ← strLit " to Rational (", ← dispatch call .nil "%conv" [← strLit "%class", ← var "x"], ← strLit "#to_r gives ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "v"], ← strLit ")"])
-    ) else (do
-      pure .nil
-    )
-  pure .nil
-
-/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem «__sr_fill_rational_of_eq» (call : Callee) : denote call ShareRatio.«__sr_fill_rational_of».body = «__sr_fill_rational_of» call := by
-  simp only [ShareRatio.«__sr_fill_rational_of», «__sr_fill_rational_of», denote_unfold] <;> rfl
 
 /-- `def __sr_fill_unconverted(x, name, must)` を翻訳した Lean のコード（引数はローカル変数 `x`, `name`, `must`）。 -/
 def «__sr_fill_unconverted» (call : Callee) : RubyM Value := do

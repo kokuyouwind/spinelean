@@ -10,19 +10,13 @@ open SpinelSem
 def «__sr_fill_rational2» : MethodDef where
   name := "__sr_fill_rational2"
   params := ["a", "b", "must"]
-  body := (.seq (.ite (.andOp (.var "must") (.orOp (.isA (.var "a") "NilClass") (.isA (.var "b") "NilClass"))) (.raiseC "TypeError" (.str "can't convert nil into Rational")) .nil) (.seq (.ite (.orOp (.isA (.var "a") "NilClass") (.isA (.var "b") "NilClass")) (.ret .nil) .nil) (.seq (.assign "x" (.call "__sr_fill_rational_operand" [(.var "a"), (.var "must")])) (.seq (.ite (.isA (.var "x") "NilClass") (.ret .nil) .nil) (.seq (.assign "y" (.call "__sr_fill_rational_operand" [(.var "b"), (.var "must")])) (.seq (.ite (.isA (.var "y") "NilClass") (.ret .nil) .nil) (.seq (.ite (.andOp (.notOp (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational"))) (.bool false)) (.assign "x" (.call "__sr_fill_rational_of" [(.var "x"), (.var "must")])) .nil) (.seq (.ite (.andOp (.notOp (.orOp (.isA (.var "y") "Integer") (.isA (.var "y") "Rational"))) (.bool false)) (.assign "y" (.call "__sr_fill_rational_of" [(.var "y"), (.var "must")])) .nil) (.seq (.ite (.andOp (.notOp (.var "must")) (.orOp (.isA (.var "x") "NilClass") (.isA (.var "y") "NilClass"))) (.ret .nil) .nil) (.seq (.ite (.orOp (.notOp (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational"))) (.notOp (.orOp (.isA (.var "y") "Integer") (.isA (.var "y") "Rational")))) (.seq (.ite (.var "must") (.raiseC "TypeError" (.str "not an integer")) .nil) (.ret .nil)) .nil) (.ite (.andOp (.isA (.var "x") "Integer") (.isA (.var "y") "Integer")) (.new "Rational" [(.var "x"), (.var "y")]) (.opCall .div (.var "x") (.var "y")))))))))))))
+  body := (.seq (.ite (.andOp (.var "must") (.orOp (.isA (.var "a") "NilClass") (.isA (.var "b") "NilClass"))) (.raiseC "TypeError" (.str "can't convert nil into Rational")) .nil) (.seq (.ite (.orOp (.isA (.var "a") "NilClass") (.isA (.var "b") "NilClass")) (.ret .nil) .nil) (.seq (.assign "x" (.call "__sr_fill_rational_operand" [(.var "a"), (.var "must")])) (.seq (.ite (.isA (.var "x") "NilClass") (.ret .nil) .nil) (.seq (.assign "y" (.call "__sr_fill_rational_operand" [(.var "b"), (.var "must")])) (.seq (.ite (.isA (.var "y") "NilClass") (.ret .nil) .nil) (.seq (.ite (.andOp (.notOp (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational"))) (.bool false)) (.assign "x" (.send (.var "x") "to_r" [])) .nil) (.seq (.ite (.andOp (.notOp (.orOp (.isA (.var "y") "Integer") (.isA (.var "y") "Rational"))) (.bool false)) (.assign "y" (.send (.var "y") "to_r" [])) .nil) (.seq (.ite (.andOp (.notOp (.var "must")) (.orOp (.isA (.var "x") "NilClass") (.isA (.var "y") "NilClass"))) (.ret .nil) .nil) (.seq (.ite (.orOp (.notOp (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational"))) (.notOp (.orOp (.isA (.var "y") "Integer") (.isA (.var "y") "Rational")))) (.seq (.ite (.var "must") (.raiseC "TypeError" (.str "not an integer")) .nil) (.ret .nil)) .nil) (.ite (.andOp (.isA (.var "x") "Integer") (.isA (.var "y") "Integer")) (.new "Rational" [(.var "x"), (.var "y")]) (.opCall .div (.var "x") (.var "y")))))))))))))
 
 /-- `def __sr_fill_rational_operand(x, must)` -/
 def «__sr_fill_rational_operand» : MethodDef where
   name := "__sr_fill_rational_operand"
   params := ["x", "must"]
   body := (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.var "x") (.ite (.isA (.var "x") "Float") (.send (.var "x") "to_r" []) (.ite (.isA (.var "x") "String") (.call "__sr_fill_rational_text" [(.var "x"), (.var "must")]) (.ite (.isA (.var "x") "Complex") (.seq (.ite (.andOp (.isA (.send (.var "x") "imaginary" []) "Integer") (.opCall .eq (.send (.var "x") "imaginary" []) (.int 0))) .nil (.send .nil "%oom:Rational() of a Complex whose imaginary part is not 0" [])) (.ite (.isA (.send (.var "x") "real" []) "Float") (.send (.send (.var "x") "real" []) "to_r" []) (.send (.var "x") "real" []))) (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.var "x") (.ite (.andOp (.notOp (.bool false)) (.bool false)) (.seq (.assign "v" (.send (.var "x") "to_int" [])) (.seq (.ite (.isA (.var "v") "Integer") .nil (.send .nil "%oom:Rational() of an object whose to_int does not return an Integer" [])) (.var "v"))) (.var "x")))))))
-
-/-- `def __sr_fill_rational_of(x, must)` -/
-def «__sr_fill_rational_of» : MethodDef where
-  name := "__sr_fill_rational_of"
-  params := ["x", "must"]
-  body := (.seq (.assign "v" (.send (.var "x") "to_r" [])) (.seq (.ite (.isA (.var "v") "Rational") (.ret (.var "v")) .nil) (.seq (.ite (.var "must") (.raiseC "TypeError" (.interp [(.str "can't convert "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " to Rational ("), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str "#to_r gives "), (.send .nil "%conv" [(.str "%class"), (.var "v")]), (.str ")")])) .nil) .nil)))
 
 /-- `def __sr_fill_rational_text(s, must)` -/
 def «__sr_fill_rational_text» : MethodDef where
@@ -46,7 +40,6 @@ def «ratio_of» : MethodDef where
 def program : Program := [
   .defn «__sr_fill_rational2»,
   .defn «__sr_fill_rational_operand»,
-  .defn «__sr_fill_rational_of»,
   .defn «__sr_fill_rational_text»,
   .defn «__sr_fill_invalid»,
   .defn «ratio_of»,
@@ -88,12 +81,12 @@ def «__sr_fill_rational2» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← if (← andM (do notM (← orM (do isAM "Integer" (← var "x")) (do isAM "Rational" (← var "x")))) (do pure (.bool false))).truthy then (do
-      assign "x" (← call "__sr_fill_rational_of" [← var "x", ← var "must"])
+      assign "x" (← dispatch call (← var "x") "to_r" [])
     ) else (do
       pure .nil
     )
   let _ ← if (← andM (do notM (← orM (do isAM "Integer" (← var "y")) (do isAM "Rational" (← var "y")))) (do pure (.bool false))).truthy then (do
-      assign "y" (← call "__sr_fill_rational_of" [← var "y", ← var "must"])
+      assign "y" (← dispatch call (← var "y") "to_r" [])
     ) else (do
       pure .nil
     )
@@ -160,25 +153,6 @@ def «__sr_fill_rational_operand» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «__sr_fill_rational_operand_eq» (call : Callee) : denote call RatioOf.«__sr_fill_rational_operand».body = «__sr_fill_rational_operand» call := by
   simp only [RatioOf.«__sr_fill_rational_operand», «__sr_fill_rational_operand», denote_unfold] <;> rfl
-
-/-- `def __sr_fill_rational_of(x, must)` を翻訳した Lean のコード（引数はローカル変数 `x`, `must`）。 -/
-def «__sr_fill_rational_of» (call : Callee) : RubyM Value := do
-  let _ ← assign "v" (← dispatch call (← var "x") "to_r" [])
-  let _ ← if (← isAM "Rational" (← var "v")).truthy then (do
-      returnM (← var "v")
-    ) else (do
-      pure .nil
-    )
-  let _ ← if (← var "must").truthy then (do
-      raiseCM "TypeError" (← interp [← strLit "can't convert ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "x"], ← strLit " to Rational (", ← dispatch call .nil "%conv" [← strLit "%class", ← var "x"], ← strLit "#to_r gives ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "v"], ← strLit ")"])
-    ) else (do
-      pure .nil
-    )
-  pure .nil
-
-/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem «__sr_fill_rational_of_eq» (call : Callee) : denote call RatioOf.«__sr_fill_rational_of».body = «__sr_fill_rational_of» call := by
-  simp only [RatioOf.«__sr_fill_rational_of», «__sr_fill_rational_of», denote_unfold] <;> rfl
 
 /-- `def __sr_fill_rational_text(s, must)` を翻訳した Lean のコード（引数はローカル変数 `s`, `must`）。 -/
 def «__sr_fill_rational_text» (call : Callee) : RubyM Value := do

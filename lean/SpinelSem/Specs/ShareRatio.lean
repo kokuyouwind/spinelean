@@ -42,20 +42,19 @@ theorem program_output (m : IntMode) :
 /-- メソッド表。 -/
 abbrev methods : Methods :=
   [ShareRatio.«ratio», ShareRatio.«__sr_fill_invalid», ShareRatio.«__sr_fill_rational_text»,
-    ShareRatio.«__sr_fill_unconverted», ShareRatio.«__sr_fill_rational_of», ShareRatio.«__sr_fill_rational_operand»,
-    ShareRatio.«__sr_fill_rational»]
+    ShareRatio.«__sr_fill_unconverted», ShareRatio.«__sr_fill_rational_operand», ShareRatio.«__sr_fill_rational»]
 
 /-- メソッドの定義まで動かした後の状態。それまでの出力は `out`。 -/
 def ready (m : IntMode) (out : List String) : St :=
-  (denoteTop 1 [] (ShareRatio.program.take 7) { mode := m, fuel := 1 } { env := [], out }).2
+  (denoteTop 1 [] (ShareRatio.program.take 6) { mode := m, fuel := 1 } { env := [], out }).2
 
 /-- `ready` は、トップレベルがメソッドの定義まで例外なく動いた状態で、そのときのメソッド表は `methods`。 -/
 theorem ready_ok (m : IntMode) (k : Nat) (rest : Program) (n : Nat) (out : List String) :
-    denoteTop (k + 1) [] (ShareRatio.program.take 7 ++ rest) { mode := m, fuel := n } { env := [], out } =
+    denoteTop (k + 1) [] (ShareRatio.program.take 6 ++ rest) { mode := m, fuel := n } { env := [], out } =
       denoteTop (k + 1) methods rest { mode := m, fuel := n } (ready m out) := by
-  have h : (fun k rest n out => denoteTop (k + 1) [] (ShareRatio.program.take 7 ++ rest) { mode := .cruby, fuel := n } { env := [], out }) =
+  have h : (fun k rest n out => denoteTop (k + 1) [] (ShareRatio.program.take 6 ++ rest) { mode := .cruby, fuel := n } { env := [], out }) =
       fun k rest n out => denoteTop (k + 1) methods rest { mode := .cruby, fuel := n } (ready .cruby out) := by kernel_rfl
-  have h' : (fun k rest n out => denoteTop (k + 1) [] (ShareRatio.program.take 7 ++ rest) { mode := .spinel, fuel := n } { env := [], out }) =
+  have h' : (fun k rest n out => denoteTop (k + 1) [] (ShareRatio.program.take 6 ++ rest) { mode := .spinel, fuel := n } { env := [], out }) =
       fun k rest n out => denoteTop (k + 1) methods rest { mode := .spinel, fuel := n } (ready .spinel out) := by kernel_rfl
   cases m
   · exact congrFun (congrFun (congrFun (congrFun h k) rest) n) out

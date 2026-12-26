@@ -152,6 +152,8 @@ module SourceRewrite
       line = line.sub(/x\.is_a\?\(Numeric\) && !\(.*?\)\)/, "false") unless source.b.match?(/\bNumeric\b/n)
       return line if source.b.match?(OPEN)
 
+      # 組み込みの値の `to_r` は、いつも Rational を返す
+      line = line.gsub(/__sr_rational_of\((\w+), must\)/, '\1.to_r')
       # `to_r` を持つ組み込みの値は、数のほかには Time だけ
       line = line.gsub(/(\w+)\.respond_to\?\(:to_r\)/, '(\1.class.name == "Time")') if source.b.match?(/\bTime\b/n)
 
@@ -159,9 +161,9 @@ module SourceRewrite
     end
 
     # names の定義と、それが使う定義の名前
-    def self.closure(names)
+    def self.closure(names, source)
       out = names.dup
-      out.each { |n| out.concat(DEFS.fetch(n).scan(/\b__sr_\w+/).uniq.select { DEFS.key?(_1) } - out) }
+      out.each { |n| out.concat(code(n, source).scan(/\b__sr_\w+/).uniq.select { DEFS.key?(_1) } - out) }
       out
     end
   end
