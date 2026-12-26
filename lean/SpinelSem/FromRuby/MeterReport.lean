@@ -22,7 +22,7 @@ def «__sr_format_one» : MethodDef where
 def «__sr_format_kind» : MethodDef where
   name := "__sr_format_kind"
   params := ["value"]
-  body := (.ite (.isA (.var "value") "NilClass") (.str "nil") (.ite (.opCall .eq (.var "value") (.bool true)) (.str "true") (.ite (.opCall .eq (.var "value") (.bool false)) (.str "false") (.send (.send .nil "%conv" [(.str "%class"), (.var "value")]) "to_s" []))))
+  body := (.ite (.isA (.var "value") "NilClass") (.str "nil") (.ite (.isA (.var "value") "TrueClass") (.str "true") (.ite (.isA (.var "value") "FalseClass") (.str "false") (.send (.send .nil "%conv" [(.str "%class"), (.var "value")]) "to_s" []))))
 
 /-- `def __sr_format_float(c, x, flags, width, prec)` -/
 def «__sr_format_float» : MethodDef where
@@ -112,7 +112,7 @@ def «__sr_format_hex» : MethodDef where
 def «__sr_format_narrow» : MethodDef where
   name := "__sr_format_narrow"
   params := ["value"]
-  body := (.seq (.ite (.isA (.var "value") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.isA (.var "value") "Float") (.seq (.ite (.andOp (.opCall .lt (.var "value") (.float 92233720368547758080 (-1))) (.opCall .gt (.var "value") (.neg (.float 92233720368547758090 (-1))))) .nil (.raiseC "RangeError" (.interp [(.str "float "), (.call "__sr_format_float" [(.str "g"), (.var "value"), (.arr [(.bool false), (.bool false), (.bool false), (.bool false), (.bool false)]), .nil, (.int 10)]), (.str " out of range of integer")]))) (.assign "value" (.send (.var "value") "to_i" []))) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "value") "Integer") (.opCall .eq (.var "value") (.bool true))) (.opCall .eq (.var "value") (.bool false))) (.isA (.var "value") "Symbol")) (.isA (.var "value") "String")) (.isA (.var "value") "Array")) (.isA (.var "value") "Hash")) .nil (.send .nil "%oom:format with an object as an int" [])) (.seq (.ite (.isA (.var "value") "Integer") .nil (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.call "__sr_format_kind" [(.var "value")]), (.str " into Integer")]))) (.seq (.ite (.opCall .gt (.send (.var "value") "bit_length" []) (.int 63)) (.raiseC "RangeError" (.str "bignum too big to convert into 'long'")) .nil) (.seq (.ite (.orOp (.opCall .gt (.var "value") (.int 2147483647)) (.opCall .lt (.var "value") (.int (-2147483648)))) (.raiseC "RangeError" (.interp [(.str "integer "), (.var "value"), (.str " too "), (.ite (.opCall .lt (.var "value") (.int 0)) (.str "small") (.str "big")), (.str " to convert to 'int'")])) .nil) (.var "value")))))))
+  body := (.seq (.ite (.isA (.var "value") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.isA (.var "value") "Float") (.seq (.ite (.andOp (.opCall .lt (.var "value") (.float 92233720368547758080 (-1))) (.opCall .gt (.var "value") (.neg (.float 92233720368547758090 (-1))))) .nil (.raiseC "RangeError" (.interp [(.str "float "), (.call "__sr_format_float" [(.str "g"), (.var "value"), (.arr [(.bool false), (.bool false), (.bool false), (.bool false), (.bool false)]), .nil, (.int 10)]), (.str " out of range of integer")]))) (.assign "value" (.send (.var "value") "to_i" []))) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "value") "Integer") (.isA (.var "value") "TrueClass")) (.isA (.var "value") "FalseClass")) (.isA (.var "value") "Symbol")) (.isA (.var "value") "String")) (.isA (.var "value") "Array")) (.isA (.var "value") "Hash")) .nil (.send .nil "%oom:format with an object as an int" [])) (.seq (.ite (.isA (.var "value") "Integer") .nil (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.call "__sr_format_kind" [(.var "value")]), (.str " into Integer")]))) (.seq (.ite (.opCall .gt (.send (.var "value") "bit_length" []) (.int 63)) (.raiseC "RangeError" (.str "bignum too big to convert into 'long'")) .nil) (.seq (.ite (.orOp (.opCall .gt (.var "value") (.int 2147483647)) (.opCall .lt (.var "value") (.int (-2147483648)))) (.raiseC "RangeError" (.interp [(.str "integer "), (.var "value"), (.str " too "), (.ite (.opCall .lt (.var "value") (.int 0)) (.str "small") (.str "big")), (.str " to convert to 'int'")])) .nil) (.var "value")))))))
 
 /-- `def __sr_format_strip(ds)` -/
 def «__sr_format_strip» : MethodDef where
@@ -445,10 +445,10 @@ def «__sr_format_kind» (call : Callee) : RubyM Value := do
   if (← isAM "NilClass" (← var "value")).truthy then
     strLit "nil"
   else
-    if (← binopM call .eq (← var "value") (.bool true)).truthy then
+    if (← isAM "TrueClass" (← var "value")).truthy then
       strLit "true"
     else
-      if (← binopM call .eq (← var "value") (.bool false)).truthy then
+      if (← isAM "FalseClass" (← var "value")).truthy then
         strLit "false"
       else
         dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "value"]) "to_s" []
@@ -961,7 +961,7 @@ def «__sr_format_narrow» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← if (← orM (do orM (do orM (do orM (do orM (do orM (do isAM "Integer" (← var "value")) (do binopM call .eq (← var "value") (.bool true))) (do binopM call .eq (← var "value") (.bool false))) (do isAM "Symbol" (← var "value"))) (do isAM "String" (← var "value"))) (do isAM "Array" (← var "value"))) (do isAM "Hash" (← var "value"))).truthy then (do
+  let _ ← if (← orM (do orM (do orM (do orM (do orM (do orM (do isAM "Integer" (← var "value")) (do isAM "TrueClass" (← var "value"))) (do isAM "FalseClass" (← var "value"))) (do isAM "Symbol" (← var "value"))) (do isAM "String" (← var "value"))) (do isAM "Array" (← var "value"))) (do isAM "Hash" (← var "value"))).truthy then (do
       pure .nil
     ) else (do
       dispatch call .nil "%oom:format with an object as an int" []
