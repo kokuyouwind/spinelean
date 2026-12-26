@@ -192,21 +192,30 @@ module SourceRewrite
     def rename_def(d)
       at = d.name_loc
       name = HOOKS[d.name] || OWN[d.name]
-      raise GiveUp if OWN[d.name] && d.parameters && !own_keyword?
+      raise GiveUp if OWN[d.name] && d.parameters && !own_keyword? && !denied?(d)
       raise GiveUp if descendants(d).any? { |n| n.is_a?(Prism::CallNode) && n.name == :__method__ || n.is_a?(Prism::YieldNode) }
 
       # `clone(freeze: nil)` は、ふつうの引数にする
-      @edits[d.parameters] = -> { "freeze = nil#{blank(d.parameters)}" } if OWN[d.name] && d.parameters
+      @edits[d.parameters] = -> { "freeze = nil#{blank(d.parameters)}" } if OWN[d.name] && d.parameters && !denied?(d)
       @edits[d] = -> { @src.byteslice(d.location.start_offset, at.start_offset - d.location.start_offset) + name + render(at.end_offset, d.location.end_offset, d.compact_child_nodes) }
       supers(d)
+    end
+
+    # UndefPass が `undef dup` から作った、何を渡しても NoMethodError になる def か
+    def denied?(d)
+      ps = d.parameters
+      return false unless OWN[d.name] && ps && ps.compact_child_nodes == [ps.rest] && (ps.rest.name.nil? || ps.rest.name.start_with?(PREFIX))
+
+      body_of(d).then { |b| b.size == 1 && b[0].is_a?(Prism::CallNode) && b[0].slice.b.start_with?("raise NoMethodError, \"undefined method '#{d.name}' for ") }
     end
 
     # 自作の clone が、どれも `freeze: nil` だけを受け取るか
     def own_keyword?
       return @own_keyword unless @own_keyword.nil?
 
-      ps = @owns.select { _1.name == :clone }.map(&:parameters)
-      @own_keyword = ps.any? && @owns.none? { |d| d.name == :dup && d.parameters } && ps.all? do |q|
+      owns = @owns.reject { denied?(_1) }
+      ps = owns.select { _1.name == :clone }.map(&:parameters)
+      @own_keyword = ps.any? && owns.none? { |d| d.name == :dup && d.parameters } && ps.all? do |q|
         q && q.compact_child_nodes.size == 1 && (k = q.keywords[0]).is_a?(Prism::OptionalKeywordParameterNode) && k.name == :freeze && k.value.is_a?(Prism::NilNode)
       end
     end
@@ -370,7 +379,10 @@ module SourceRewrite
         next "return x.#{BASE[m]}(#{"f" if m == :clone}) if #{of?("x", k)}; " if defs_in(family(k), m).none?
         raise GiveUp if asked && @sites.any? { |s| arguments(s)[0] && ![Prism::TrueNode, Prism::FalseNode].include?(freeze_of(arguments(s)[0]).class) }
 
-        no = "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\") if !f.nil? && #{of?("x", k)}; " if asked
+        denied = defs_in(family(k), m).map { denied?(_1) }.uniq
+        raise GiveUp if asked && denied.size > 1
+
+        no = "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\") if !f.nil? && #{of?("x", k)}; " if asked && denied != [true]
         "#{no}return x.#{OWN[m]}() if #{of?("x", k)}; "
       end
       arms += records.map { |k, (ms, struct)| "if #{of?("x", k)}; t = #{k}.new(#{ms.map { struct ? "x[:#{_1}]" : "x.#{_1}" }.join(", ")}); #{"t.freeze if f == true || (f.nil? && x.frozen?); " if m == :clone && @fresh && struct}return t; end; " }

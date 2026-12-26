@@ -26,13 +26,13 @@ def «Abroad» : ClassDef where
 def «base» : MethodDef where
   name := "base"
   params := ["zone"]
-  body := (.ite (.binop .eq (.var "zone") (.send .nil "%conv" [(.str "%class_const"), (.str "Zone")])) (.const "Zone::BASE") (.ite (.binop .eq (.var "zone") (.send .nil "%conv" [(.str "%class_const"), (.str "Island")])) (.const "Island::BASE") (.ite (.binop .eq (.var "zone") (.send .nil "%conv" [(.str "%class_const"), (.str "Abroad")])) (.const "Abroad::BASE") (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "zone") "NilClass") (.isA (.var "zone") "Integer")) (.isA (.var "zone") "Float")) (.isA (.var "zone") "String")) (.isA (.var "zone") "Symbol")) (.raiseC "TypeError" (.interp [(.send (.var "zone") "inspect" []), (.str " is not a class/module")])) (.send .nil "%oom:a constant of a value that is not a class in this file" [])))))
+  body := (.ite (.binop .eq (.send .nil "%conv" [(.str "%class_const"), (.str "Zone")]) (.var "zone")) (.const "Zone::BASE") (.ite (.binop .eq (.send .nil "%conv" [(.str "%class_const"), (.str "Island")]) (.var "zone")) (.const "Island::BASE") (.ite (.binop .eq (.send .nil "%conv" [(.str "%class_const"), (.str "Abroad")]) (.var "zone")) (.const "Abroad::BASE") (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "zone") "NilClass") (.isA (.var "zone") "Integer")) (.isA (.var "zone") "Float")) (.isA (.var "zone") "String")) (.isA (.var "zone") "Symbol")) (.raiseC "TypeError" (.interp [(.send (.var "zone") "inspect" []), (.str " is not a class/module")])) (.send .nil "%oom:a constant of a value that is not a class in this file" [])))))
 
 /-- `def per_kilo(zone)` -/
 def «per_kilo» : MethodDef where
   name := "per_kilo"
   params := ["zone"]
-  body := (.ite (.binop .eq (.var "zone") (.send .nil "%conv" [(.str "%class_const"), (.str "Zone")])) (.const "Zone::PER_KG") (.ite (.binop .eq (.var "zone") (.send .nil "%conv" [(.str "%class_const"), (.str "Island")])) (.const "Zone::PER_KG") (.ite (.binop .eq (.var "zone") (.send .nil "%conv" [(.str "%class_const"), (.str "Abroad")])) (.raiseC "NameError" (.str "uninitialized constant Abroad::PER_KG")) (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "zone") "NilClass") (.isA (.var "zone") "Integer")) (.isA (.var "zone") "Float")) (.isA (.var "zone") "String")) (.isA (.var "zone") "Symbol")) (.raiseC "TypeError" (.interp [(.send (.var "zone") "inspect" []), (.str " is not a class/module")])) (.send .nil "%oom:a constant of a value that is not a class in this file" [])))))
+  body := (.ite (.binop .eq (.send .nil "%conv" [(.str "%class_const"), (.str "Zone")]) (.var "zone")) (.const "Zone::PER_KG") (.ite (.binop .eq (.send .nil "%conv" [(.str "%class_const"), (.str "Island")]) (.var "zone")) (.const "Zone::PER_KG") (.ite (.binop .eq (.send .nil "%conv" [(.str "%class_const"), (.str "Abroad")]) (.var "zone")) (.raiseC "NameError" (.str "uninitialized constant Abroad::PER_KG")) (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "zone") "NilClass") (.isA (.var "zone") "Integer")) (.isA (.var "zone") "Float")) (.isA (.var "zone") "String")) (.isA (.var "zone") "Symbol")) (.raiseC "TypeError" (.interp [(.send (.var "zone") "inspect" []), (.str " is not a class/module")])) (.send .nil "%oom:a constant of a value that is not a class in this file" [])))))
 
 /-- `tests/programs/zone_fees.rb` のプログラム全体。 -/
 def program : Program := [
@@ -63,13 +63,13 @@ open SpinelSem
 
 /-- `def base(zone)` を翻訳した Lean のコード（引数はローカル変数 `zone`）。 -/
 def «base» (call : Callee) : RubyM Value := do
-  if (← binop .eq (← var "zone") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Zone"])).truthy then
+  if (← binop .eq (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Zone"]) (← var "zone")).truthy then
     constM "Zone::BASE"
   else
-    if (← binop .eq (← var "zone") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Island"])).truthy then
+    if (← binop .eq (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Island"]) (← var "zone")).truthy then
       constM "Island::BASE"
     else
-      if (← binop .eq (← var "zone") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Abroad"])).truthy then
+      if (← binop .eq (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Abroad"]) (← var "zone")).truthy then
         constM "Abroad::BASE"
       else
         if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "zone")) (do isAM "Integer" (← var "zone"))) (do isAM "Float" (← var "zone"))) (do isAM "String" (← var "zone"))) (do isAM "Symbol" (← var "zone"))).truthy then
@@ -83,13 +83,13 @@ theorem «base_eq» (call : Callee) : denote call ZoneFees.«base».body = «bas
 
 /-- `def per_kilo(zone)` を翻訳した Lean のコード（引数はローカル変数 `zone`）。 -/
 def «per_kilo» (call : Callee) : RubyM Value := do
-  if (← binop .eq (← var "zone") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Zone"])).truthy then
+  if (← binop .eq (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Zone"]) (← var "zone")).truthy then
     constM "Zone::PER_KG"
   else
-    if (← binop .eq (← var "zone") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Island"])).truthy then
+    if (← binop .eq (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Island"]) (← var "zone")).truthy then
       constM "Zone::PER_KG"
     else
-      if (← binop .eq (← var "zone") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Abroad"])).truthy then
+      if (← binop .eq (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Abroad"]) (← var "zone")).truthy then
         raiseCM "NameError" (← strLit "uninitialized constant Abroad::PER_KG")
       else
         if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "zone")) (do isAM "Integer" (← var "zone"))) (do isAM "Float" (← var "zone"))) (do isAM "String" (← var "zone"))) (do isAM "Symbol" (← var "zone"))).truthy then

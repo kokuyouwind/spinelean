@@ -45,7 +45,7 @@ class ClassBodyProgram
       up = maybe(" < #{names[@rng.rand(i)]}") if i.positive?
       mix = maybe("  #{pick(%w[include prepend])} #{pick(%w[Ma Mb])}\n")
       own = [consts, mix].shuffle(random: @rng).join
-      "class #{k}#{up}\n#{own}#{maybe("  def f = self.class::KA\n")}#{rare(["  def ==(o) = true\n", "  def raise(*) = 7\n", "  def self.include(*) = nil\n", "  def class = Va\n"])}#{maybe("  def self.g = self::KB\n")}end"
+      "class #{k}#{up}\n#{own}#{maybe("  def f = self.class::KA\n")}#{rare(["  def ==(o) = true\n", "  def raise(*) = 7\n", "  def self.include(*) = nil\n", "  def class = Va\n", "  include Comparable\n  def <=>(o) = 0\n", "  define_method(\"raise\") { |*xs| 7 }\n"])}#{maybe("  def self.g = self::KB\n")}end"
     end
     look = pick(["def look(k) = k::KA", "def look(k)\n  k::KB\nend", "def look(k) = [k::KA, 1]", "def look(k) = k.const_get(:KA)", "def look(k) = (defined?(k::KA) ? k::KA : :none)", "def look(k) = k::KB + 1"])
     parts = [*mods, *classes]
@@ -58,7 +58,7 @@ class ClassBodyProgram
     # 別の名前で開き直して、定数を足す
     parts.push("Vz = #{k = pick(names)}\nclass Vz\n#{consts}end", "try { look(Vz) }", "try { look(#{k}) }") if @rng.rand(4).zero?
     parts.insert(at + 1, "try { look(#{pick(early)}) }") if early.any? && @rng.rand(2).zero?
-    asks = Array.new(4) { "try { #{pick(["look(#{pick(names)})", "look(#{pick(names)})", "look(#{pick(["3", "nil", "\"s\"", ":y", "1.5"])})", "[#{some(names, 2).join(", ")}].map { |k| k::KB }", "Va.new.f", "Vb.g", "look(#{pick(%w[Ma Mb])})"])} }" }
+    asks = Array.new(4) { "try { #{pick(["look(#{pick(names)})", "look(#{pick(names)})", "look(#{pick(["3", "nil", "\"s\"", ":y", "1.5", "Va.new"])})", "[#{some(names, 2).join(", ")}].map { |k| k::KB }", "Va.new.f", "Vb.g", "look(#{pick(%w[Ma Mb])})"])} }" }
     [*parts, *asks].join("\n")
   end
 
@@ -73,7 +73,7 @@ class ClassBodyProgram
       module Ka
         class Kb
           def f = #{use.call}
-          #{rare(["def raise(*) = 7"])}
+          #{rare(["def raise(*) = 7", "define_method(\"raise\") { |*xs| 7 }"])}
           def self.g = #{use.call}
           class << self
             def h = #{pick(["Nope", "[Nope]", "Kb"])}

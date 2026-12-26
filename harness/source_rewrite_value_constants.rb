@@ -59,7 +59,7 @@ module SourceRewrite
   # 値にしたクラス・モジュールの定数 `k::X` と `k.const_get(:X)`。値がどのクラスかで、文面から決まる定数を選ぶ
   # （docs/decisions/2026-12-27-class-bodies.md）。
   #
-  #   def code(k) = k::CODE      def code(k) = (k == A ? A::CODE : k == B ? A::CODE : k == C ? raise(NameError, "uninitialized constant C::CODE") : …)
+  #   def code(k) = k::CODE      def code(k) = (A == k ? A::CODE : B == k ? A::CODE : C == k ? raise(NameError, "uninitialized constant C::CODE") : …)
   #
   # このファイルのクラスは全部、モジュールは値として使うものだけを並べる。どれでもない値なら、意味論の対象外にする。
   class ValueConstantPass < ClassVariablePass
@@ -70,6 +70,8 @@ module SourceRewrite
     WIDE = %i[Object Kernel BasicObject Module Class].freeze
     # クラスの並びを変えるもの
     MIXES = %i[include prepend].freeze
+    # 名前を文字列でも受け取って、メソッドを定義するもの
+    NAMING = %i[define_method define_singleton_method alias_method attr attr_reader attr_accessor send __send__ public_send].freeze
 
     private
 
@@ -100,11 +102,14 @@ module SourceRewrite
     # 足した `raise` が、Kernel の raise でないメソッドを呼びうるか
     def own_raise? = @src.include?("BasicObject") || defines?(:raise)
 
-    def defines?(*names) = @nodes.grep(Prism::DefNode).any? { |d| names.include?(d.name) } || code.match?(/(?::|\balias\s+)(?:#{names.map { Regexp.escape(_1.to_s) }.join("|")})(?![\w=~])/n)
+    def defines?(*names)
+      @nodes.grep(Prism::DefNode).any? { |d| names.include?(d.name) } || code.match?(/(?::|\balias\s+)(?:#{names.map { Regexp.escape(_1.to_s) }.join("|")})(?![\w=~])/n) ||
+        @nodes.grep(Prism::CallNode).any? { |c| NAMING.include?(c.name) && arguments(c).any? { |a| a.is_a?(Prism::StringNode) && names.include?(a.unescaped.to_sym) } }
+    end
 
-    # 足した式が値に聞く `==`・`is_a?`・`class` と、クラスの並びを変える include・prepend を、このファイルが定義しうるか。`inspect` はクラスの値のものだけ
+    # 足した式が呼ぶ `==`・`is_a?`・`class`・`nil?` と、クラスの並びを変える include・prepend を、このファイルが定義しうるか。`inspect` はクラスの値のものだけ
     def compares_classes?
-      defines?(:==, :is_a?, :class, *MIXES) || @nodes.grep(Prism::DefNode).any? do |d|
+      defines?(:==, :is_a?, :class, :nil?, *MIXES) || @nodes.grep(Prism::DefNode).any? do |d|
         next false unless d.name == :inspect
 
         home = enclosing(d, Prism::SingletonClassNode, *SPACES)
@@ -177,10 +182,11 @@ module SourceRewrite
       held = held(r)
       t = held || temp
       set = -> { held ? "" : "#{t} = (".b + text(r) + "); ".b }
+      # Comparable を持つ値の `==` は自作の <=> を呼ぶので、クラスのほうに聞く。
       # まだ定義していないクラスの名前を読まないように、定義の順に並べ、クラスでない値は、後で定義するクラスより先に調べる
       last = d ? "nil" : "#{PREFIX}out_of_model(\"a constant of a value that is not a class in this file\")"
       before, after = arms.partition { |p, _| opened(p) < start(n) }
-      cases = [before, after].map { |as| as.sort_by.with_index { |(p, _), i| [opened(p), i] }.map { |p, x| "#{t} == #{p.join("::")} ? #{d ? x ? '"constant".freeze' : "nil" : x ? x.join("::") : "raise(NameError, \"uninitialized constant #{p.join("::")}::#{name}\")"}" } }
+      cases = [before, after].map { |as| as.sort_by.with_index { |(p, _), i| [opened(p), i] }.map { |p, x| "#{p.join("::")} == #{t} ? #{d ? x ? '"constant".freeze' : "nil" : x ? x.join("::") : "raise(NameError, \"uninitialized constant #{p.join("::")}::#{name}\")"}" } }
       cases[0] << "#{PLAIN.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")} ? #{not_class(n, t)}" unless d
       # 定数 `Class` を書くと、モジュールの値をクラスにする段（ModuleValuePass）が止まるので、名前で比べる
       cases[0] << "![\"Class\", \"Module\"].include?(#{t}.class.name) ? #{last}" if after.any?

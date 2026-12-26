@@ -74,6 +74,7 @@ class CopyCase
         #{%i[copy dup clone].filter_map { |k| hook(k, up) if chance(0.3) }.join("\n  ")}
         #{"def twin = #{pick(%w[dup clone self.dup])}" if @twin && (up.nil? || chance(0.3))}
         #{"def dup = #{pick(["super", "self", "(puts \"own\"; super)"])}" if chance(0.08)}
+        #{"undef #{pick(["dup", "clone", "dup, clone"])}" if chance(0.06)}
         def show = [self.class, @a, @b, @c#{", defined?(@b) ? 1 : 0" if @asks}]
       end
     RUBY
