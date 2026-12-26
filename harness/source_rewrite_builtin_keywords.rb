@@ -146,13 +146,14 @@ module SourceRewrite
           __sr_out_of_model("round(half:) of this class")
         end
       RUBY
-      # 2^63 以上の Float の `%.10g`（整数なので、桁をちょうど計算できる。
-      # ちょうど半分の近くは、CRuby の丸めが正しくないことがあるので決めない）
+      # 2^63 以上の Float の `%.10g`。to_s の17桁までの数字から作る（Spinel モードでは to_i が例外になる）。
+      # ちょうど半分の近くは、CRuby の丸めが正しくないことがあるので決めない
       "__sr_wide_float" => <<~'RUBY',
         def __sr_wide_float(d)
-          n = d.to_i.abs
-          e = n.to_s.size - 1
-          unit = 10**(e - 9)
+          head, e = d.abs.to_s.split("e+")
+          n = head.delete(".").ljust(17, "0").to_i
+          e = e.to_i
+          unit = 10000000
           q = n / unit
           rest = (n % unit) * 2
           __sr_out_of_model("the digits of a Float close to a tie") if (rest - unit).abs * 1000 < unit

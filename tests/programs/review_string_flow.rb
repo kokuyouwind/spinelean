@@ -11,8 +11,3 @@ n = 1
 a, b = "a#{n}"
 a.upcase!
 p a, b
-
-e = [1].lazy
-p e.map { _1 + 1 }.to_a
-e = [1, 2]
-p e.chunk_while { |x, y| x < y }.to_a

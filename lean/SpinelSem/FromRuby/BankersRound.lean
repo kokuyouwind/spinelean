@@ -30,11 +30,17 @@ def «__sr_round_float» : MethodDef where
   params := ["x", "digits", "mode"]
   body := (.seq (.ite (.andOp (.andOp (.send (.var "x") "infinite?" []) (.opCall .eq (.var "mode") (.sym "even"))) (.opCall .eq (.var "digits") (.int 0))) (.ret (.send (.opCall .sub (.var "x") (.var "x")) "to_i" [])) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.opCall .eq (.var "mode") (.sym "up")) (.send (.var "x") "nan?" [])) (.send (.var "x") "infinite?" [])) (.opCall .eq (.var "x") (.float 0 (-1)))) (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.int 0)) (.ret (.call "__sr_round_exact" [(.send (.var "x") "to_i" []), (.var "digits"), (.var "mode")])) .nil) (.seq (.ite (.opCall .eq (.var "digits") (.int 0)) (.ret (.send (.call "__sr_round_scaled" [(.var "x"), (.float 10 (-1)), (.var "mode")]) "to_i" [])) .nil) (.seq (.assign "e" (.send (.arr [(.send .nil "%math" [(.str "frexp"), (.var "x")]), (.send .nil "%math" [(.str "%frexp_exp"), (.var "x")])]) "[]" [(.int 1)])) (.seq (.ite (.opCall .ge (.var "digits") (.opCall .sub (.int 17) (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .div (.var "e") (.int 4)) (.opCall .sub (.send (.opCall .div (.send (.var "e") "-@" []) (.int 3)) "-@" []) (.int 1))))) (.ret (.var "x")) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.send (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .add (.opCall .div (.var "e") (.int 3)) (.int 1)) (.send (.opCall .div (.send (.var "e") "-@" []) (.int 4)) "-@" [])) "-@" [])) (.ret (.float 0 (-1))) .nil) (.seq (.ite (.opCall .gt (.var "digits") (.int 14)) (.ret (.send (.call "__sr_round_exact" [(.send (.var "x") "to_r" []), (.var "digits"), (.var "mode")]) "to_f" [])) .nil) (.seq (.assign "s" (.send (.float 100 (-1)) "**" [(.var "digits")])) (.opCall .div (.call "__sr_round_scaled" [(.var "x"), (.var "s"), (.var "mode")]) (.var "s")))))))))))
 
+/-- `def __sr_wide_float(d)` -/
+def «__sr_wide_float» : MethodDef where
+  name := "__sr_wide_float"
+  params := ["d"]
+  body := (.seq (.masgn [(.var "head"), (.var "e")] [(.send (.send (.send (.var "d") "abs" []) "to_s" []) "split" [(.str "e+")])]) (.seq (.assign "n" (.send (.send (.send (.var "head") "delete" [(.str ".")]) "ljust" [(.int 17), (.str "0")]) "to_i" [])) (.seq (.assign "e" (.send (.var "e") "to_i" [])) (.seq (.assign "unit" (.int 10000000)) (.seq (.assign "q" (.opCall .div (.var "n") (.var "unit"))) (.seq (.assign "rest" (.opCall .mul (.opCall .mod (.var "n") (.var "unit")) (.int 2))) (.seq (.ite (.opCall .lt (.opCall .mul (.send (.opCall .sub (.var "rest") (.var "unit")) "abs" []) (.int 1000)) (.var "unit")) (.send .nil "%oom:the digits of a Float close to a tie" []) .nil) (.seq (.ite (.opCall .gt (.var "rest") (.var "unit")) (.assign "q" (.opCall .add (.var "q") (.int 1))) .nil) (.seq (.ite (.opCall .eq (.var "q") (.int 10000000000)) (.assign "e" (.opCall .add (.var "e") (.int 1))) .nil) (.seq (.assign "tail" (.send (.send (.send (.var "q") "to_s" []) "[]" [(.int 1), (.int 9)]) "sub" [(.send (.str "0+\\z") "%regexp" [(.int 0)]), (.str "")])) (.interp [(.ite (.opCall .lt (.var "d") (.int 0)) (.str "-") .nil), (.send (.send (.var "q") "to_s" []) "[]" [(.int 0), (.int 1)]), (.ite (.send (.var "tail") "empty?" []) .nil (.opCall .add (.str ".") (.var "tail"))), (.str "e+"), (.var "e")])))))))))))
+
 /-- `def __sr_round_to(x, digits, h)` -/
 def «__sr_round_to» : MethodDef where
   name := "__sr_round_to"
   params := ["x", "digits", "h"]
-  body := (.seq (.ite (.isA (.var "x") "NilClass") (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.andOp (.isA (.var "x") "Rational") (.notOp (.isA (.var "digits") "Integer"))) (.seq (.call "__sr_half" [(.var "h")]) (.raiseC "TypeError" (.str "not an integer"))) .nil) (.seq (.ite (.andOp (.notOp (.isA (.var "digits") "Integer")) (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Float"))) (.seq (.ite (.isA (.var "digits") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.opCall .eq (.var "digits") (.bool true)) (.opCall .eq (.var "digits") (.bool false))) (.isA (.var "digits") "String")) (.isA (.var "digits") "Symbol")) (.isA (.var "digits") "Array")) (.isA (.var "digits") "Hash")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.ite (.orOp (.opCall .eq (.var "digits") (.bool true)) (.opCall .eq (.var "digits") (.bool false))) (.var "digits") (.send .nil "%conv" [(.str "%class"), (.var "digits")])), (.str " into Integer")])) .nil) (.seq (.ite (.orOp (.isA (.var "digits") "Float") (.isA (.var "digits") "Rational")) .nil (.send .nil "%oom:round(half:) with digits that are not a number" [])) (.seq (.ite (.andOp (.isA (.var "digits") "Float") (.orOp (.send (.var "digits") "nan?" []) (.send (.var "digits") "infinite?" []))) (.raiseC "RangeError" (.interp [(.str "float "), (.ite (.send (.var "digits") "nan?" []) (.str "NaN") (.ite (.opCall .gt (.var "digits") (.int 0)) (.str "Inf") (.str "-Inf"))), (.str " out of range of integer")])) .nil) (.assign "digits" (.send (.var "digits") "to_i" [])))))) .nil) (.seq (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.ret (.call "__sr_round_exact" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.seq (.ite (.isA (.var "x") "Float") (.ret (.call "__sr_round_float" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.send .nil "%oom:round(half:) of this class" []))))))
+  body := (.seq (.ite (.isA (.var "x") "NilClass") (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.andOp (.isA (.var "x") "Rational") (.notOp (.isA (.var "digits") "Integer"))) (.seq (.call "__sr_half" [(.var "h")]) (.raiseC "TypeError" (.str "not an integer"))) .nil) (.seq (.ite (.andOp (.notOp (.isA (.var "digits") "Integer")) (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Float"))) (.seq (.ite (.isA (.var "digits") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.opCall .eq (.var "digits") (.bool true)) (.opCall .eq (.var "digits") (.bool false))) (.isA (.var "digits") "String")) (.isA (.var "digits") "Symbol")) (.isA (.var "digits") "Array")) (.isA (.var "digits") "Hash")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.ite (.orOp (.opCall .eq (.var "digits") (.bool true)) (.opCall .eq (.var "digits") (.bool false))) (.var "digits") (.send .nil "%conv" [(.str "%class"), (.var "digits")])), (.str " into Integer")])) .nil) (.seq (.ite (.orOp (.isA (.var "digits") "Float") (.isA (.var "digits") "Rational")) .nil (.send .nil "%oom:round(half:) with digits that are not a number" [])) (.seq (.ite (.andOp (.isA (.var "digits") "Float") (.orOp (.send (.var "digits") "nan?" []) (.send (.var "digits") "infinite?" []))) (.raiseC "RangeError" (.interp [(.str "float "), (.ite (.send (.var "digits") "nan?" []) (.str "NaN") (.ite (.opCall .gt (.var "digits") (.int 0)) (.str "Inf") (.str "-Inf"))), (.str " out of range of integer")])) .nil) (.seq (.ite (.andOp (.isA (.var "digits") "Float") (.orOp (.opCall .ge (.var "digits") (.float 92233720368547758080 (-1))) (.opCall .lt (.var "digits") (.neg (.float 92233720368547758080 (-1)))))) (.raiseC "RangeError" (.interp [(.str "float "), (.call "__sr_wide_float" [(.var "digits")]), (.str " out of range of integer")])) .nil) (.assign "digits" (.send (.var "digits") "to_i" []))))))) .nil) (.seq (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Float")) (.seq (.ite (.orOp (.opCall .gt (.var "digits") (.int 9223372036854775807)) (.opCall .lt (.var "digits") (.int (-9223372036854775808)))) (.raiseC "RangeError" (.str "bignum too big to convert into 'long'")) .nil) (.ite (.orOp (.opCall .gt (.var "digits") (.int 2147483647)) (.opCall .lt (.var "digits") (.int (-2147483648)))) (.raiseC "RangeError" (.interp [(.str "integer "), (.var "digits"), (.str " too "), (.ite (.opCall .gt (.var "digits") (.int 0)) (.str "big") (.str "small")), (.str " to convert to 'int'")])) .nil)) .nil) (.seq (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.ret (.call "__sr_round_exact" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.seq (.ite (.isA (.var "x") "Float") (.ret (.call "__sr_round_float" [(.var "x"), (.var "digits"), (.call "__sr_half" [(.var "h")])])) .nil) (.send .nil "%oom:round(half:) of this class" [])))))))
 
 /-- `def settle(amount)` -/
 def «settle» : MethodDef where
@@ -48,6 +54,7 @@ def program : Program := [
   .defn «__sr_round_exact»,
   .defn «__sr_round_scaled»,
   .defn «__sr_round_float»,
+  .defn «__sr_wide_float»,
   .defn «__sr_round_to»,
   .defn «settle»,
   .expr (.pOut [(.call "settle" [(.int 250)]), (.call "settle" [(.int 350)]), (.call "settle" [(.int 251)]), (.call "settle" [(.int (-250))]), (.call "settle" [(.int (-349))])])]
@@ -194,6 +201,36 @@ def «__sr_round_float» (call : Callee) : RubyM Value := do
 theorem «__sr_round_float_eq» (call : Callee) : denote call BankersRound.«__sr_round_float».body = «__sr_round_float» call := by
   simp only [BankersRound.«__sr_round_float», «__sr_round_float», denote_unfold] <;> rfl
 
+/-- `def __sr_wide_float(d)` を翻訳した Lean のコード（引数はローカル変数 `d`）。 -/
+def «__sr_wide_float» (call : Callee) : RubyM Value := do
+  let _ ← masgnM [(.var "head"), (.var "e")] [← dispatch call (← dispatch call (← dispatch call (← var "d") "abs" []) "to_s" []) "split" [← strLit "e+"]]
+  let _ ← assign "n" (← dispatch call (← dispatch call (← dispatch call (← var "head") "delete" [← strLit "."]) "ljust" [← lit 17, ← strLit "0"]) "to_i" [])
+  let _ ← assign "e" (← dispatch call (← var "e") "to_i" [])
+  let _ ← assign "unit" (← lit 10000000)
+  let _ ← assign "q" (← binopM call .div (← var "n") (← var "unit"))
+  let _ ← assign "rest" (← binopM call .mul (← binopM call .mod (← var "n") (← var "unit")) (← lit 2))
+  let _ ← if (← binopM call .lt (← binopM call .mul (← dispatch call (← binopM call .sub (← var "rest") (← var "unit")) "abs" []) (← lit 1000)) (← var "unit")).truthy then (do
+      dispatch call .nil "%oom:the digits of a Float close to a tie" []
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .gt (← var "rest") (← var "unit")).truthy then (do
+      assign "q" (← binopM call .add (← var "q") (← lit 1))
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binopM call .eq (← var "q") (← lit 10000000000)).truthy then (do
+      assign "e" (← binopM call .add (← var "e") (← lit 1))
+    ) else (do
+      pure .nil
+    )
+  let _ ← assign "tail" (← dispatch call (← dispatch call (← dispatch call (← var "q") "to_s" []) "[]" [← lit 1, ← lit 9]) "sub" [← dispatch call (← strLit "0+\\z") "%regexp" [← lit 0], ← strLit ""])
+  interp [← (if (← binopM call .lt (← var "d") (← lit 0)).truthy then (do strLit "-") else (do pure .nil)), ← dispatch call (← dispatch call (← var "q") "to_s" []) "[]" [← lit 0, ← lit 1], ← (if (← dispatch call (← var "tail") "empty?" []).truthy then (do pure .nil) else (do binopM call .add (← strLit ".") (← var "tail"))), ← strLit "e+", ← var "e"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_wide_float_eq» (call : Callee) : denote call BankersRound.«__sr_wide_float».body = «__sr_wide_float» call := by
+  simp only [BankersRound.«__sr_wide_float», «__sr_wide_float», denote_unfold] <;> rfl
+
 /-- `def __sr_round_to(x, digits, h)` を翻訳した Lean のコード（引数はローカル変数 `x`, `digits`, `h`）。 -/
 def «__sr_round_to» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "NilClass" (← var "x")).truthy then (do
@@ -228,7 +265,25 @@ def «__sr_round_to» (call : Callee) : RubyM Value := do
         ) else (do
           pure .nil
         )
+      let _ ← if (← andM (do isAM "Float" (← var "digits")) (do orM (do binopM call .ge (← var "digits") (← floatLitM 92233720368547758080 (-1))) (do binopM call .lt (← var "digits") (← neg (← floatLitM 92233720368547758080 (-1)))))).truthy then (do
+          raiseCM "RangeError" (← interp [← strLit "float ", ← call "__sr_wide_float" [← var "digits"], ← strLit " out of range of integer"])
+        ) else (do
+          pure .nil
+        )
       assign "digits" (← dispatch call (← var "digits") "to_i" [])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← orM (do isAM "Integer" (← var "x")) (do isAM "Float" (← var "x"))).truthy then (do
+      let _ ← if (← orM (do binopM call .gt (← var "digits") (← lit 9223372036854775807)) (do binopM call .lt (← var "digits") (← lit (-9223372036854775808)))).truthy then (do
+          raiseCM "RangeError" (← strLit "bignum too big to convert into 'long'")
+        ) else (do
+          pure .nil
+        )
+      if (← orM (do binopM call .gt (← var "digits") (← lit 2147483647)) (do binopM call .lt (← var "digits") (← lit (-2147483648)))).truthy then
+        raiseCM "RangeError" (← interp [← strLit "integer ", ← var "digits", ← strLit " too ", ← (if (← binopM call .gt (← var "digits") (← lit 0)).truthy then (do strLit "big") else (do strLit "small")), ← strLit " to convert to 'int'"])
+      else
+        pure .nil
     ) else (do
       pure .nil
     )
