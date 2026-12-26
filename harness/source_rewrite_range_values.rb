@@ -39,7 +39,7 @@ module SourceRewrite
     WALKERS = %i[to_a map collect with_index each_with_index with_object select filter reject filter_map flat_map each_slice each_cons sum].freeze
     INDEXES = %i[[] slice slice! byteslice []=].freeze
     HIDDEN = /\b(?:instance_methods?|public_methods|(?<!["'])methods|method_defined\?|respond_to_missing\?|define_method|method_missing|class_eval|instance_variables|superclass|ancestors|Marshal|ObjectSpace|prepend|refine|
-                    BasicObject|Date|DateTime|full_message|to_enum|enum_for|coerce)(?!\w)/xn
+                    BasicObject|full_message|to_enum|enum_for|coerce)(?!\w)/xn
 
     # そのまま読めても、意味論の Range にならない値で止まりそうなファイルか（harness/ast.rb の read_first）
     def self.better?(source) = source.b.match?(/\.\.|\bRange\b/n) && new(source, Prism.parse(source).value, nil).stops?
@@ -167,12 +167,11 @@ module SourceRewrite
 
     def range(n)
       raise GiveUp if heredocs_in?(n)
-      # 添字の `nil..nil` は、全部を指す
       index = (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && INDEXES.include?(c.name) && @parent[n].is_a?(Prism::ArgumentsNode)
-      return @edits[n] = -> { "(0..)" } if kinds(n.left) == [:nil] && kinds(n.right) == [:nil] && index
-
-      # 動くまでわからない `a..b` の添字も、両端が nil なら全部を指す。Hash のキーなら、`nil..nil` のまま
+      # 添字の `a..b` は、両端が nil なら全部を指す。Hash のキーなら、`nil..nil` のまま
       if index && @nodes.none? { |x| (x.is_a?(Prism::HashNode) || x.is_a?(Prism::ConstantReadNode) && x.name == :Hash || x.is_a?(Prism::DefNode) && INDEXES.include?(x.name)) && !generated?(x) }
+        return @edits[n] = -> { "(0..)" } if [n.left, n.right].all? { |e| e.nil? || e.is_a?(Prism::NilNode) }
+
         @indexed = true
         return @edits[n] = -> { "#{PREFIX}range_at(#{n.left ? value(n.left) : "nil"}, #{n.right ? value(n.right) : "nil"}, #{n.exclude_end?})" }
       end
@@ -206,7 +205,8 @@ module SourceRewrite
           @edits[n] = -> { "#{PREFIX}range_overlap(#{text(n.receiver)}, #{value(as[0])})" }
         elsif %i[dup clone].include?(n.name) && as.empty? && n.block.nil? && n.receiver && !settled?(unwrapped(n.receiver)) && (!generated?(n) || CopyPass::OF.value?(enclosing(n, Prism::DefNode)&.name.to_s))
           # 意味論のクラスは、`dup`・`clone` を定義できない
-          raise GiveUp if n.safe_navigation? || heredocs_in?(n)
+          # 作り直した Range に、後から足したインスタンス変数は写らない
+          raise GiveUp if n.safe_navigation? || heredocs_in?(n) || code.match?(/\binstance_variable_(?:get|defined\?)/n)
 
           @copied = true
           t = temp
@@ -273,13 +273,15 @@ module SourceRewrite
         listed = "return to_a.#{name} if !block_given? && !@b.nil? && (@a.is_a?(String) || @a.is_a?(Symbol)) && (@b.is_a?(String) || @b.is_a?(Symbol)); " if %i[each reverse_each].include?(name) && walked?(name)
         "#{listed}#{PREFIX}out_of_model(\"a Range method without a block\") unless block_given?"
       end
+      # 自作の Numeric の `<=>` は、数でない値とも比べられるかもしれない
+      text = text.gsub(/(@?\b[ab])\.is_a\?\(Numeric\)/) { "(#{%w[Integer Float Rational Complex].map { |c| "#{$1}.is_a?(#{c})" }.join(" || ")})" } if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\A(?:::)?Numeric\z/) }
       if code.match?(/\bTime\b/n)
         parts = code.include?("class #{TimePass::NAME}") ? "e.__sr_time_s, e.__sr_time_exact" : "e.to_i, e.nsec"
         text = text.sub("def __sr_key(e) = e") { "def __sr_key(e) = __sr_time?(e) ? [#{parts}] : e" }
       end
       text += "; def __sr_time?(e) = #{code.include?(TimePass::NAME) ? "e.is_a?(#{TimePass::NAME})" : '"#{e.class}" == "Time"'}" if text.include?("__sr_time?")
-      text = text.gsub(/\b__sr_succ\?/) { defining(:succ).map { |c| "@a.is_a?(#{c})" }.join(" || ").then { |t| t.empty? ? "false" : "(#{t})" } }
-      text = text.gsub(/ \|\| __sr_int\?\(e\)/) { defining(:to_int).map { |c| " || (e.is_a?(#{c}) && !e.to_int.nil?)" }.join }
+      text = text.gsub(/\b__sr_succ\?/) { defining(:succ).map { |c| kind_test("@a", c) }.join(" || ").then { |t| t.empty? ? "false" : "(#{t})" } }
+      text = text.gsub(/ \|\| __sr_int\?\(e\)/) { defining(:to_int).map { |c| " || (#{kind_test("e", c)} && !e.to_int.nil?)" }.join }
       # 凍っているかを聞くファイルでは、オブジェクトを凍らせる。`dup` は凍っていない Range を作り、`clone` は凍ったままにする
       text = text.sub(/def #{PREFIX}made\b.*?; self/) { |t| t.sub(/self\z/, "self.freeze") } if code.match?(/\b(?:frozen\?|instance_variable_set)/n)
       text += "; def #{PREFIX}range_at(a, b, x) = a.nil? && b.nil? ? (0..) : #{MAKE}(a, b, x)" if @indexed
@@ -296,11 +298,23 @@ module SourceRewrite
       defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == name }
       other = @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s && !@parent[n].is_a?(Prism::BlockArgumentNode) }
       raise GiveUp if other || defs.any? { |d| d.receiver || !@parent[@parent[d]].respond_to?(:constant_path) }
-      # クラスの定義より先に Range のメソッドが動くと、まだないクラスの名前を読む
+      # クラスの定義より先に Range のメソッドが動くと、まだないクラスの名前を読む。後から定義するクラスは、名前で見分ける
       first = (ranges + made).reject { |n| enclosing(n, Prism::DefNode) }.map { |n| n.location.start_offset }.min
-      raise GiveUp if first && defs.any? { |d| @parent[@parent[d]].location.start_offset > first }
+      late = first ? defs.map { |d| @parent[@parent[d]] }.select { |c| c.location.start_offset > first } : []
+      raise GiveUp unless late.all? { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode) } && (late.empty? || !code.match?(/\bClass\.new\b|\bsingleton_class\b|\bdef class\b/n))
 
+      @late = (@late || []) | late.map { |c| c.constant_path.slice }
       defs.map { |d| @parent[@parent[d]].constant_path.slice }.uniq
+    end
+
+    # 値 x が、クラス c（とその下のクラス）の値か
+    def kind_test(x, c)
+      return "#{x}.is_a?(#{c})" unless @late&.include?(c)
+
+      names = [c]
+      classes = @nodes.grep(Prism::ClassNode).select { |k| k.superclass }
+      names.each { |up| names.concat(classes.select { |k| k.superclass.slice == up }.map { |k| k.constant_path.slice } - names) }
+      "(#{names.map { |k| "\"\#{#{x}.class}\" == #{k.dump}" }.join(" || ")})"
     end
 
     # Range かもしれない値を文字列にするところ。書き換えないところ（`&:to_s` や join）で文字列にすると、意味論の対象外で止まる

@@ -160,6 +160,8 @@ module FreshStrings
     when "binop", "op_call"
       (%w[+ *].include?(n[:op]) && (stringish?(n[:lhs]) || stringish?(n[:rhs]))) || formatted?(n)
     when "send" then n[:name] == "%format" || joined?(n)
+    # `format` を書き換えた関数（harness/source_rewrite_format.rb）の結果も、つないで作った新しい String
+    when "call" then %w[__sr_format __sr_format_all].include?(n[:name])
     else false
     end
   end

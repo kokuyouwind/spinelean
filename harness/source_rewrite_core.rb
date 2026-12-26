@@ -859,7 +859,7 @@ module SourceRewrite
         amp = text(block) if block.is_a?(Prism::BlockArgumentNode)
         list = [args, amp].compact.join(", ")
         body = " #{text(block)}" if block.is_a?(Prism::BlockNode)
-        out = branches(n.name, v, @stage[n], evaluated: as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) }) do |m|
+        out = branches(n.name, v, @stage[n], evaluated: quiet_block?(block) && as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) }) do |m|
           next misfit(m, as.map { |a| argument_text(a) }).b if m && counted?(as) && !m.takes?(as.size) && !m.keywords?
 
           next splat_call(m, v, args, amp, body) if m&.node && splatted?(as) && !accepts?(m, as)
@@ -891,7 +891,7 @@ module SourceRewrite
       @elsewhere[name] = @nodes.any? { |n| made_elsewhere?(n, name) } unless @elsewhere.key?(name)
       return nil if @elsewhere[name]
 
-      "raise(NoMethodError, \"undefined method '#{name}' for \#{#{r}.nil? ? \"nil\" : #{r} == true ? \"true\" : #{r} == false ? \"false\" : %w[Class Module].index(#{r}.class.to_s) ? \"\#{#{r}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{r}}\" : \"an instance of \#{#{r}.class}\"}\")"
+      "raise(NoMethodError, \"undefined method '#{name}' for \#{#{r}.nil? ? \"nil\" : #{r}.is_a?(TrueClass) ? \"true\" : #{r}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{r}.class.to_s) ? \"\#{#{r}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{r}}\" : \"an instance of \#{#{r}.class}\"}\")"
     end
 
     # n が、開いたクラスのほかで name のメソッドを作るか、`attr_reader :f`・`Struct.new(:f)` のように作るかもしれない名前か

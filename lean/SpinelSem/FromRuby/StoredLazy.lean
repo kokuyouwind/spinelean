@@ -17,7 +17,7 @@ def Lazy__sr.«initialize» : MethodDef where
 def Lazy__sr.«stage» : MethodDef where
   name := "stage"
   params := ["name", "walk", "many", "src", "none"]
-  body := (.seq (.cassign "label" (.ivar "@label")) (.new "Lazy__sr" [(.var "walk"), (.procLit true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")])), (.var "src"), (.var "many"), (.var "none")]))
+  body := (.seq (.cassign "label" (.ivar "@label")) (.new "Lazy__sr" [(.var "walk"), (.procLit true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.ite (.isA (.cvar "name") "Proc") (.send (.cvar "name") "call" []) (.cvar "name")), (.str ">")])), (.var "src"), (.var "many"), (.var "none")]))
   defaults := [(.arr [(.bool false)]), .nil, (.ivar "@none")]
 
 /-- `class Lazy__sr` の `def got(f, x)` -/
@@ -164,7 +164,7 @@ theorem Lazy__sr.«initialize_eq» (call : Callee) : denote call StoredLazy.Lazy
 /-- `class Lazy__sr` の `def stage(name, walk, many = [false], src = nil, none = @none)` を翻訳した Lean のコード。 -/
 def Lazy__sr.«stage» (call : Callee) : RubyM Value := do
   let _ ← cassign "label" (← ivar "@label")
-  newObj call "Lazy__sr" [← var "walk", ← procM true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.cvar "name"), (.str ">")]), ← var "src", ← var "many", ← var "none"]
+  newObj call "Lazy__sr" [← var "walk", ← procM true [] ["label", "name"] (.interp [(.str "#<Enumerator::Lazy: "), (.send (.cvar "label") "call" []), (.str ":"), (.ite (.isA (.cvar "name") "Proc") (.send (.cvar "name") "call" []) (.cvar "name")), (.str ">")]), ← var "src", ← var "many", ← var "none"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Lazy__sr.«stage_eq» (call : Callee) : denote call StoredLazy.Lazy__sr.«stage».body = Lazy__sr.«stage» call := by

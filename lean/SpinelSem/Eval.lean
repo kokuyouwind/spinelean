@@ -14037,7 +14037,7 @@ def topReservedNames : List String :=
 /-- 標準ライブラリのクラスのうち、`harness/library_sources/` の定義を使う分だけファイルに入れるもの。ファイルのクラスと同じに見えるが、
 定義していない名前も CRuby にはある。 -/
 def partialLibraryClasses : List String :=
-  ["Addrinfo", "BasicSocket", "Buffer", "Dir", "File", "IO", "IPSocket", "JSON", "Monitor", "MonitorMixin", "OpenStruct", "Socket", "SocketError",
+  ["Addrinfo", "BasicSocket", "Buffer", "Date", "Dir", "File", "IO", "IPSocket", "JSON", "Monitor", "MonitorMixin", "OpenStruct", "Socket", "SocketError",
     "StringScanner", "TCPServer", "TCPSocket", "UDPSocket", "UNIXServer", "UNIXSocket"]
 
 /-- `Class.new`・`Object.new` を書き換えたクラスの名前（`Class__sr_1`・`Object__sr_new`・`Object__sr_1`）。中身はファイルの定義だけで決まる。 -/

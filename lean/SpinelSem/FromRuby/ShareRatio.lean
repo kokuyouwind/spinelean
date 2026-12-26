@@ -16,7 +16,7 @@ def «__sr_fill_rational» : MethodDef where
 def «__sr_fill_rational_operand» : MethodDef where
   name := "__sr_fill_rational_operand"
   params := ["x", "must"]
-  body := (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.var "x") (.ite (.isA (.var "x") "Float") (.send (.var "x") "to_r" []) (.ite (.isA (.var "x") "String") (.call "__sr_fill_rational_text" [(.var "x"), (.var "must")]) (.ite (.isA (.var "x") "Complex") (.seq (.ite (.andOp (.isA (.send (.var "x") "imaginary" []) "Integer") (.opCall .eq (.send (.var "x") "imaginary" []) (.int 0))) .nil (.send .nil "%oom:Rational() of a Complex whose imaginary part is not 0" [])) (.ite (.isA (.send (.var "x") "real" []) "Float") (.send (.send (.var "x") "real" []) "to_r" []) (.send (.var "x") "real" []))) (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.var "x") (.ite (.andOp (.notOp (.bool false)) (.bool false)) (.seq (.ite (.isA (.send (.var "x") "to_int" []) "Integer") .nil (.send .nil "%oom:Rational() of an object whose to_int does not return an Integer" [])) (.send (.var "x") "to_int" [])) (.var "x")))))))
+  body := (.ite (.orOp (.isA (.var "x") "Integer") (.isA (.var "x") "Rational")) (.var "x") (.ite (.isA (.var "x") "Float") (.send (.var "x") "to_r" []) (.ite (.isA (.var "x") "String") (.call "__sr_fill_rational_text" [(.var "x"), (.var "must")]) (.ite (.isA (.var "x") "Complex") (.seq (.ite (.andOp (.isA (.send (.var "x") "imaginary" []) "Integer") (.opCall .eq (.send (.var "x") "imaginary" []) (.int 0))) .nil (.send .nil "%oom:Rational() of a Complex whose imaginary part is not 0" [])) (.ite (.isA (.send (.var "x") "real" []) "Float") (.send (.send (.var "x") "real" []) "to_r" []) (.send (.var "x") "real" []))) (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.var "x") (.ite (.andOp (.notOp (.bool false)) (.bool false)) (.seq (.assign "v" (.send (.var "x") "to_int" [])) (.seq (.ite (.isA (.var "v") "Integer") .nil (.send .nil "%oom:Rational() of an object whose to_int does not return an Integer" [])) (.var "v"))) (.var "x")))))))
 
 /-- `def __sr_fill_unconverted(x, name, must)` -/
 def «__sr_fill_unconverted» : MethodDef where
@@ -107,12 +107,13 @@ def «__sr_fill_rational_operand» (call : Callee) : RubyM Value := do
             var "x"
           else
             if (← andM (do notM (.bool false)) (do pure (.bool false))).truthy then
-              let _ ← if (← isAM "Integer" (← dispatch call (← var "x") "to_int" [])).truthy then (do
+              let _ ← assign "v" (← dispatch call (← var "x") "to_int" [])
+              let _ ← if (← isAM "Integer" (← var "v")).truthy then (do
                   pure .nil
                 ) else (do
                   dispatch call .nil "%oom:Rational() of an object whose to_int does not return an Integer" []
                 )
-              dispatch call (← var "x") "to_int" []
+              var "v"
             else
               var "x"
 

@@ -301,6 +301,8 @@ module SourceRewrite
       return if n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantPathNode) && code.match?(/\bprivate_constant\b/n)
       return if converted_block?(n)
 
+      return @edits[n] = -> { overfull_text } if overfull?(n)
+
       as = n.arguments.arguments.flat_map { |a| spread(a) }
       if n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_accessor attr_writer].include?(n.name)
         as = as.map { |a| a.is_a?(String) ? a.sub(/\A"(.*)"\z/, ':\1') : a }.flat_map { |a| (a.is_a?(Prism::SplatNode) && (a.expression.is_a?(Prism::ConstantReadNode) || a.expression.is_a?(Prism::LocalVariableReadNode)) && constant_names(a.expression)) || [a] }
@@ -367,7 +369,7 @@ module SourceRewrite
       ws = @nodes.select { |w| (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::LocalVariableWriteNode)) && w.name == c.name }
       v = ws[0]&.value
       v = v.receiver if v.is_a?(Prism::CallNode) && v.name == :freeze && v.arguments.nil?
-      return nil unless ws.size == 1 && v.is_a?(Prism::ArrayNode) && ws[0].location.start_offset < c.location.start_offset && v.elements.all? { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) }
+      return nil unless ws.size == 1 && v.is_a?(Prism::ArrayNode) && ws[0].location.start_offset < c.location.start_offset && v.elements.all? { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) } && still_strings?(v.elements)
       return nil if @nodes.any? { |n| n.is_a?(Prism::CallNode) && !n.receiver.nil? && n.receiver.class == c.class && n.receiver.name == c.name && !%i[each map size].include?(n.name) }
 
       v.elements.map { _1.unescaped.to_sym.inspect }
@@ -433,16 +435,18 @@ module SourceRewrite
         return name == :p ? "#{list}.empty? ? p() : #{each}; #{list}.size > 1 ? #{list} + [] : #{list}[0]" : "#{list}.empty? ? #{name}() : #{each}; nil"
       end
 
+      # `&(式)` は、数の合わない引数の例外より先に動く
+      quiet = n.is_a?(Prism::YieldNode) || quiet_block?(n.block)
       fixed = front.size + back.size
       min, max, error, short = arity(n)
       short ||= error
-      given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}}, expected"
+      given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}#{" + 1" if kw}}, expected"
       out = ([min - fixed, 0].max..[max - fixed, 0].max).map do |k|
-        next "#{list}.size == #{k} ? raise(ArgumentError, \"wrong number of arguments #{given} #{short})\") : " if short && kw.nil? && k + fixed < called(n).map { takes(_1)[0] }.max && called(n).any? { keywords?(_1) }
+        next "#{list}.size == #{k} ? raise(ArgumentError, \"wrong number of arguments #{given} #{short})\") : " if short && kw.nil? && quiet && k + fixed < called(n).map { takes(_1)[0] }.max && called(n).any? { keywords?(_1) }
 
         "#{list}.size == #{k} ? #{bare_call(n, recv, [*front, *Array.new(k) { "#{list}[#{_1}]" }, *back], kw, block)} : "
       end
-      last = if error && kw.nil? && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments #{given} #{error})\")"
+      last = if error && kw.nil? && quiet && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments #{given} #{error})\")"
              else wrong_count(n, recv, given, kw) || "#{PREFIX}out_of_model(\"*x with more than #{[max - fixed, 0].max} elements\")"
              end
       out = out.join + last

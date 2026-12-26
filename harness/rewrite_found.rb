@@ -1189,5 +1189,45 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
     puts e.message
   end
   p(__FILE__ == $0)
+  #---
+  class Up; attr_reader :n; end
+  class Level < Up; end
+  puts "x"
+  class Up; include Comparable; def initialize(n) = @n = n; def <=>(o) = o.is_a?(Integer) ? n <=> o : nil; end
+  l = Level.new(2)
+  p l == 2, 2 == l, l > 1
+  #---
+  def sink(a, b) = 1
+  def wrapper(xs, &b); b = 1; sink(*xs, &b); end
+  begin; wrapper([]) {}; rescue TypeError, ArgumentError => e; p e.class, e.message; end
+  #---
+  require "date"
+  p Date.valid_ordinal?(1699, -1, 2341977), Date.ordinal(1699, -1, 2341977).to_s
+  #---
+  b = 1
+  p [65].pack("C", &b)
+  #---
+  def __sr_marshal_leaf(x) = 7
+  p __sr_marshal_leaf(1)
+  #---
+  class P; attr_accessor :a; def self.allocate; puts "alloc"; super; end; end
+  x = P.new; x.a = 3
+  p Marshal.load(Marshal.dump(x)).a
+  #---
+  if require "stringio"; puts :loaded; end
+  require "stringio"
+  p StringIO.new("x").read
+  #---
+  p(require "time")
+  p Date.new(2026, 1, 1).to_s
+  #---
+  require "time"
+  p Date.new(2026, 1, 1).to_s
+  #---
+  class C; NAMES = ["aa"].freeze; NAMES[0].replace("bb"); attr_reader(*NAMES); end
+  p C.new.bb
+  #---
+  class C; def ==(o) = (puts "eq"; true); end
+  begin; format("%c", C.new); rescue TypeError => e; puts e.message; end
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

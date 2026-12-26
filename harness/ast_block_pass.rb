@@ -183,7 +183,7 @@ module SpinelAst
 
   # このファイルの each が、どれもブロックに値を1つだけ渡すか、渡さないか
   def one_value_each?
-    @one_value_each = (user_defs("each")&.values || [nil]).all? { |d| d && (d.parameters&.block ? one_value_block?(d) : [0, 1].include?(yield_size(d))) } if @one_value_each.nil?
+    @one_value_each = (user_defs("each")&.values || [nil]).all? { |d| d && (d.parameters&.block ? one_value_block?(d) : [0, 1, :unused].include?(yield_size(d))) } if @one_value_each.nil?
     @one_value_each
   end
 
@@ -409,7 +409,7 @@ module SpinelAst
     @user_defs[name] = ok ? found.sort_by { |k, _| [-depth[k], k] }.to_h { |k, (d, _)| [k, d] } : nil
   end
 
-  # def が yield でブロックに渡す値の数。使わなければ 0、場所で変わるか `*xs` なら :any、決まらなければ nil
+  # def が yield でブロックに渡す値の数。場所で変わるか `*xs` なら :any、使わなければ :unused、決まらなければ nil
   def yield_size(d)
     return nil if d.parameters&.block || (d.body && contains_super?(d.body))
 
@@ -426,7 +426,7 @@ module SpinelAst
       end
       queue.concat(n.compact_child_nodes)
     end
-    sizes.uniq.size > 1 ? :any : sizes[0] || 0
+    sizes.uniq.size > 1 ? :any : sizes[0] || :unused
   end
 
   # `v.f(args, &k)`・`f(args, &k)` の f が、yield でブロックを呼ぶこのファイルのメソッドのとき。値の数 n が決まっているものだけ、
@@ -595,13 +595,15 @@ module SpinelAst
       return { t: "if", cond: { t: "is_a", recv: k, class: "NilClass" }, then: plain[""], else: proc }
     end
 
+    unused = n == :unused
+    n = 0 if unused
     xs = (0...n).map { |i| { t: "var", name: "#{k[:name]}x#{i}" } }
     names = xs.map { _1[:name] }
     blk = ->(body, more = []) { block_twin(plain["_block"].merge(params: names, locals: names + more, body:)) }
     out = rest
     out = { t: "if", cond: { t: "is_a", recv: k, class: "Hash" }, then: blk[{ t: "send", recv: k, name: "[]", args: xs }], else: out } if n == 1
-    # ブロックを使わない def には、中身のないブロックで足りる
-    out = { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: blk[{ t: "nil" }], else: out } if n.zero?
+    # ブロックを使わない def には、中身のないブロックで足りる（`yield` だけの def は、Symbol の Proc に受け手がなくて ArgumentError になる）
+    out = { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: blk[{ t: "nil" }], else: out } if unused
     if [1, 2].include?(n) && (body = symbol_calls(k, n == 2))
       out = { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: blk[body[*xs], %w[__bp_x __bp_y]], else: out }
     end
