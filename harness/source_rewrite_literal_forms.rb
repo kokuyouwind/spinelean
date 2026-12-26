@@ -105,7 +105,7 @@ module SourceRewrite
 
     def only_at_top?(name)
       ws = @nodes.select { |w| (w.is_a?(Prism::ConstantWriteNode) || SPACES.include?(w.class)) && w.name == name }
-      root = @nodes.any? { |w| w.is_a?(Prism::ConstantPathWriteNode) && w.target.parent.nil? && w.target.name == name }
+      root = @nodes.grep(Prism::ConstantPathWriteNode).any? { |w| w.target.parent.nil? && w.target.name == name }
       (root || ws.any?) && ws.all? { |w| @parent[@parent[w]].is_a?(Prism::ProgramNode) }
     end
 
@@ -141,7 +141,7 @@ module SourceRewrite
 
     def plan
       @made = method_names
-      @nodes.each do |n|
+      @nodes.of(Prism::CallNode, Prism::InterpolatedStringNode).each do |n|
         case n
         when Prism::CallNode then frozen(n) || printed(n)
         when Prism::InterpolatedStringNode then n.parts.grep(Prism::EmbeddedStatementsNode).each { |e| shown(e.statements&.body&.last) } unless @made.include?(:to_s)

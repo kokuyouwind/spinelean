@@ -19,7 +19,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockNode) && n.receiver }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.block.is_a?(Prism::BlockNode) && n.receiver }
       calls.each { |n| kernel(n) }
       return if helpers_redefined? || code.match?(WATCHED)
 
@@ -29,7 +29,7 @@ module SourceRewrite
     # `Kernel.proc { … }`。名前は CRuby でも組み込みの関数を指す
     def kernel(n)
       return unless %i[proc lambda].include?(n.name) && n.arguments.nil? && !n.safe_navigation? && %w[Kernel ::Kernel].include?(n.receiver.slice)
-      return if @nodes.any? { |x| defines?(x, n.name) || x.is_a?(Prism::ModuleNode) && x.name == :Kernel && enclosing(x, Prism::ClassNode, Prism::ModuleNode) }
+      return if @nodes.of(Prism::DefNode, Prism::SymbolNode, Prism::AliasMethodNode, Prism::ModuleNode).any? { |x| defines?(x, n.name) || x.is_a?(Prism::ModuleNode) && x.name == :Kernel && enclosing(x, Prism::ClassNode, Prism::ModuleNode) }
 
       # BasicObject を継承するクラスの中では、受け手のない proc は Kernel に届かない
       return if (c = enclosing(n, Prism::ClassNode)) && blank_classes.include?(c.name)
@@ -40,7 +40,7 @@ module SourceRewrite
     # BasicObject から Object を通らずに継承するクラスの名前。上のクラスが別のクラスでも、開き直した本体でもよい
     def blank_classes
       @blank_classes ||= begin
-        ups = @nodes.select { |x| x.is_a?(Prism::ClassNode) && x.superclass.respond_to?(:name) }.map { |x| [x.name, x.superclass.name] }
+        ups = @nodes.grep(Prism::ClassNode).select { |x| x.superclass.respond_to?(:name) }.map { |x| [x.name, x.superclass.name] }
         found = [:BasicObject]
         nil while (more = ups.filter_map { |k, up| k if found.include?(up) } - found).any? && found.concat(more)
         found
@@ -123,9 +123,9 @@ module SourceRewrite
 
     # トップレベルの def の呼び出し
     def def_sites(d, anywhere: false)
-      return nil unless d.receiver.nil? && (anywhere ? !BUILTIN[d.name] : @parent[@parent[d]].is_a?(Prism::ProgramNode)) && @nodes.none? { |x| !x.equal?(d) && defines?(x, d.name) }
+      return nil unless d.receiver.nil? && (anywhere ? !BUILTIN[d.name] : @parent[@parent[d]].is_a?(Prism::ProgramNode)) && @nodes.of(Prism::DefNode, Prism::SymbolNode, Prism::AliasMethodNode).none? { |x| !x.equal?(d) && defines?(x, d.name) }
 
-      sites = @nodes.select { |c| c.is_a?(Prism::CallNode) && c.name == d.name }
+      sites = @nodes.grep(Prism::CallNode).select { |c| c.name == d.name }
       sites if anywhere || sites.all? { |c| c.receiver.nil? }
     end
 

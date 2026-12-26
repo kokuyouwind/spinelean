@@ -121,8 +121,12 @@ Array.new([Etc.nprocessors, 4].min) do
       src = File.join(dir, "case#{i}.rb")
       File.write(src, Gen.new(Random.new(seed * 1_000_003 + i)).program)
       json = JSON.generate(SpinelAst.program(File.read(src), src))
-      { "cruby" => run_cruby(src, timeout: 20), "spinel" => run_spinel(src, dir, timeout: 20) }.each do |mode, want|
-        got = run_lean(json, mode, timeout: 20)
+      # 桁が倍々に増えて終わらないプログラムがある。意味論が時間切れで何も出さなかったものは比べられないので、CRuby と Spinel も動かさない
+      { "cruby" => -> { run_cruby(src, timeout: 20) }, "spinel" => -> { run_spinel(src, dir, timeout: 5) } }.each do |mode, real|
+        got = run_lean(json, mode, timeout: 3)
+        next results << [mode, :cut, src] if got.exc == "Timeout" && got.stdout.empty?
+
+        want = real.call
         kind =
           # 対象外で止まっても、止まる前の出力は合っていなければならない
           if %w[LeanOutOfModel Timeout].include?(got.exc) && (want.exc.to_s.start_with?("SpinelCompileError") || want.stdout.b.start_with?(got.stdout.b)) then :cut

@@ -30,12 +30,12 @@ module SourceRewrite
 
     def plan
       @own = NAMES.keys.to_h { |m| [m, owners(m)] }
-      bare = @nodes.any? { |n| calls?(n, :allocate) && (kind = receiver_kind(n)) != :other && !(kind.is_a?(Symbol) && !spaces[kind]) }
+      bare = @nodes.grep(Prism::CallNode).any? { |n| calls?(n, :allocate) && (kind = receiver_kind(n)) != :other && !(kind.is_a?(Symbol) && !spaces[kind]) }
       return if @own.values.all?(&:empty?) && !bare
 
-      raise GiveUp if @nodes.any? { |n| renamed_new?(n) }
+      raise GiveUp if @nodes.of(Prism::AliasMethodNode, Prism::CallNode).any? { |n| renamed_new?(n) }
       raise GiveUp if code.match?(SEEN) || named_elsewhere? || @own.values.flat_map(&:keys).any? { |k| CORE_NAMES.include?(k) }
-      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (%i[respond_to? class].include?(d.name) || HOOK_DEFS.include?(d.name)) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| (%i[respond_to? class].include?(d.name) || HOOK_DEFS.include?(d.name)) }
 
       @tails = Hash.new { |h, k| h[k] = [] }
       @own.each { |m, defs| defs.each { |c, ds| definitions(m, c, ds) } }
@@ -72,11 +72,11 @@ module SourceRewrite
     def named_elsewhere?
       return true if @own.values.any? { _1.key?(:unknown) }
 
-      named = @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) || n.is_a?(Prism::XStringNode)) && (n.unescaped == "allocate" || n.unescaped == "new" && @own[:new].any?) }
+      named = @nodes.of(Prism::SymbolNode, Prism::StringNode, Prism::XStringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) || n.is_a?(Prism::XStringNode)) && (n.unescaped == "allocate" || n.unescaped == "new" && @own[:new].any?) }
       return named if @own.values.all?(&:empty?)
 
       named ||
-        @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) } ||
+        @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send method respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) } ||
         @nodes.any?(Prism::AliasMethodNode) && @nodes.grep(Prism::AliasMethodNode).any? { |n| NAMES.key?(n.old_name.slice.to_sym) }
     end
 
@@ -143,10 +143,10 @@ module SourceRewrite
       return @bare_used = true if m == :allocate && line(c).drop(1).none? { @own[m].key?(_1) }
 
       # 足す関数の `*r` は、キーワードを Hash にしてしまう
-      raise GiveUp if @nodes.any? { |n| (calls?(n, m) || n.is_a?(Prism::SuperNode)) && arguments(n).any?(Prism::KeywordHashNode) } || @own[m].values.flatten.any? { |d| d.parameters && (d.parameters.keywords.any? || d.parameters.keyword_rest) }
+      raise GiveUp if @nodes.of(Prism::CallNode, Prism::SuperNode).any? { |n| (calls?(n, m) || n.is_a?(Prism::SuperNode)) && arguments(n).any?(Prism::KeywordHashNode) } || @own[m].values.flatten.any? { |d| d.parameters && (d.parameters.keywords.any? || d.parameters.keyword_rest) }
 
       up = line(c).drop(1).any? { @own[m].key?(_1) } ? "super" : m.to_s
-      block = ", &#{PREFIX}b" if @nodes.any? { |n| (calls?(n, m) || n.is_a?(Prism::SuperNode)) && n.block } || @own[m].values.flatten.any? { _1.parameters&.block }
+      block = ", &#{PREFIX}b" if @nodes.of(Prism::CallNode, Prism::SuperNode).any? { |n| (calls?(n, m) || n.is_a?(Prism::SuperNode)) && n.block } || @own[m].values.flatten.any? { _1.parameters&.block }
       @tails[first] << "def self.#{NAMES[m]}(*#{PREFIX}r#{block}) = #{up}(*#{PREFIX}r#{block})"
     end
 
@@ -158,7 +158,7 @@ module SourceRewrite
       return if line(c).drop(1).any? { @own[m].key?(_1) }
 
       block = d.parameters&.block
-      raise GiveUp if block.nil? && descendants(d).none?(Prism::YieldNode) && @nodes.any? { |n| calls?(n, m) && n.block } && found.any? { _1.block.nil? }
+      raise GiveUp if block.nil? && descendants(d).none?(Prism::YieldNode) && @nodes.grep(Prism::CallNode).any? { |n| calls?(n, m) && n.block } && found.any? { _1.block.nil? }
       raise GiveUp if block && block.name.nil?
       if m == :allocate
         @bare_used = true
@@ -234,7 +234,7 @@ module SourceRewrite
 
     # どのクラスにも、initialize の本体を飛ばして作る関数を持たせる
     def raw_allocates
-      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize && spaces[@parent[@parent[d]].then { |c| space?(c) ? c.name : nil }].nil? }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && spaces[@parent[@parent[d]].then { |c| space?(c) ? c.name : nil }].nil? }
 
       spaces.each do |k, cs|
         next unless cs[0].is_a?(Prism::ClassNode)

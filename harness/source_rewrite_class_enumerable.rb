@@ -24,7 +24,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :extend && arguments(n).any? { |a| a.slice.delete_prefix("::") == "Enumerable" } }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == :extend && arguments(n).any? { |a| a.slice.delete_prefix("::") == "Enumerable" } }
       return if calls.empty? || code.match?(HIDDEN)
 
       calls.each { |c| one(c) }
@@ -37,14 +37,14 @@ module SourceRewrite
       raise GiveUp unless arguments(c).size == 1 && (c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode)) && k.is_a?(Prism::ClassNode) && top?(k) && spaces[k.name] && k.constant_path.is_a?(Prism::ConstantReadNode)
 
       # C を継承したクラスも、同じように使える
-      family = @nodes.select { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice == k.name.to_s }
-      raise GiveUp unless family.all? { |d| top?(d) && spaces[d.name] } && @nodes.none? { |n| n.is_a?(Prism::ClassNode) && family.any? { |d| n.superclass&.slice == d.name.to_s } }
+      family = @nodes.grep(Prism::ClassNode).select { |n| n.superclass&.slice == k.name.to_s }
+      raise GiveUp unless family.all? { |d| top?(d) && spaces[d.name] } && @nodes.grep(Prism::ClassNode).none? { |n| family.any? { |d| n.superclass&.slice == d.name.to_s } }
 
       bodies = spaces[k.name].flat_map { body_of(_1) }
       own = functions(bodies)
       raise GiveUp unless own.count { _1.name == :each } == 1
       names = NAMES - own.map(&:name) - mixed(bodies)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && names.include?(n.name) && n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| names.include?(n.name) && n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class }
       @edits[c] = -> { "nil" + blank(c) }
       helper(k.name, own, names, bodies)
       family.map(&:name).uniq.each do |d|
@@ -61,13 +61,13 @@ module SourceRewrite
     def helper(k, own, names, bodies)
       own.select { _1.name == :each }.each { |d| raise GiveUp unless one_value?(d) }
       name = "#{k}__sr_each"
-      uses = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && n.name == k && !(space?(@parent[n]) && (@parent[n].constant_path.equal?(n) || @parent[n].superclass.equal?(n))) }
+      uses = @nodes.grep(Prism::ConstantReadNode).select { |n| n.name == k && !(space?(@parent[n]) && (@parent[n].constant_path.equal?(n) || @parent[n].superclass.equal?(n))) }
       calls = uses.filter_map do |u|
         up = @parent[u]
         raise GiveUp unless up.is_a?(Prism::CallNode) && up.receiver.equal?(u) && !up.safe_navigation?
 
         if %i[is_a? kind_of?].include?(up.name) && arguments(up)[0]&.slice == "Enumerable"
-          raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == up.name }
+          raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == up.name }
 
           @edits[up] = -> { "true" }
           nil
@@ -78,7 +78,7 @@ module SourceRewrite
       bare = own.flat_map { |d| descendants(d).select { |n| n.is_a?(Prism::CallNode) && names.include?(n.name) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) } }
       raise GiveUp if (calls + bare).any? { |n| SELVES.include?(n.name) && n.block && !unused?(n) }
       # 継承したクラスから呼ぶと、self は継承したクラス
-      raise GiveUp if bare.any? && @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice == k.to_s }
+      raise GiveUp if bare.any? && @nodes.grep(Prism::ClassNode).any? { |n| n.superclass&.slice == k.to_s }
       raise GiveUp if own.any? { |d| descendants(d).any? { |n| n.is_a?(Prism::SelfNode) && !n.equal?(d.receiver) && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) } }
       raise GiveUp if bodies.any? { |s| !s.is_a?(Prism::DefNode) && descendants(s).any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && names.include?(n.name) } }
 

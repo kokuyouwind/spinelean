@@ -49,7 +49,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.filter_map do |n|
+      calls = @nodes.grep(Prism::CallNode).filter_map do |n|
         next unless n.is_a?(Prism::CallNode) && counted?(n)
 
         groups = CountPass.miscounted(n.name, n.arguments&.arguments.to_a.size, !n.block.nil?)
@@ -65,7 +65,7 @@ module SourceRewrite
       return if calls.empty?
 
       calls.each { |n, groups| @edits[n] = -> { checked(n, groups) } }
-      return if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :"#{PREFIX}miscounted" }
+      return if @nodes.grep(Prism::DefNode).any? { |d| d.name == :"#{PREFIX}miscounted" }
 
       prepend_definitions { "def #{PREFIX}miscounted(message) = raise(ArgumentError, message); def #{PREFIX}known(x, names) = !names.index(x.class.to_s).nil?;" }
     end

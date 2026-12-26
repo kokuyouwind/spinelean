@@ -62,12 +62,12 @@ module SourceRewrite
     def sockets?
       return @sockets unless @sockets.nil?
 
-      @sockets = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :require && n.receiver.nil? && n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::StringNode) && a.unescaped == "socket" } }
+      @sockets = @nodes.grep(Prism::CallNode).any? { |n| n.name == :require && n.receiver.nil? && n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::StringNode) && a.unescaped == "socket" } }
     end
 
     def check_sockets
-      raise GiveUp if code.match?(NUMERIC) && @nodes.any? { |n| free_port?(n) }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::IntegerNode) && n.value.between?(32_768, 60_999) }
+      raise GiveUp if code.match?(NUMERIC) && @nodes.grep(Prism::CallNode).any? { |n| free_port?(n) }
+      raise GiveUp if @nodes.grep(Prism::IntegerNode).any? { |n| n.value.between?(32_768, 60_999) }
 
       @nodes.each do |n|
         case n
@@ -75,8 +75,8 @@ module SourceRewrite
           raise GiveUp if CLASSES.include?(n.constant_path.name) || CLASSES.include?(n.is_a?(Prism::ClassNode) && n.superclass.respond_to?(:name) ? n.superclass.name : nil)
         when Prism::ConstantWriteNode, Prism::ConstantTargetNode then raise GiveUp if CLASSES.include?(n.name)
         when Prism::WhenNode then raise GiveUp if n.conditions.any? { |c| INTEGERS.include?(c.slice) || c.is_a?(Prism::RangeNode) || (c.slice == "String" && code.match?(ADDRESS)) }
-        when Prism::SymbolNode then raise GiveUp if %w[class is_a? kind_of? instance_of? + - * / % ** & | ^ < > <= >= <=>].include?(n.unescaped) && @nodes.any? { |x| free_port?(x) }
-        when Prism::CallOperatorWriteNode, Prism::IndexOperatorWriteNode then raise GiveUp if @nodes.any? { |x| free_port?(x) }
+        when Prism::SymbolNode then raise GiveUp if %w[class is_a? kind_of? instance_of? + - * / % ** & | ^ < > <= >= <=>].include?(n.unescaped) && @nodes.grep(Prism::CallNode).any? { |x| free_port?(x) }
+        when Prism::CallOperatorWriteNode, Prism::IndexOperatorWriteNode then raise GiveUp if @nodes.grep(Prism::CallNode).any? { |x| free_port?(x) }
         end
       end
     end
@@ -105,7 +105,7 @@ module SourceRewrite
 
     # 代わりのクラスが値のクラスとして見えうるところ
     def shown_classes
-      ports = @nodes.any? { |n| free_port?(n) }
+      ports = @nodes.grep(Prism::CallNode).any? { |n| free_port?(n) }
       @nodes.each do |n|
         operator_write(n) if ports && [Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode].any? { |k| n.is_a?(k) }
         next unless n.is_a?(Prism::CallNode) && n.receiver && !n.safe_navigation?
@@ -117,7 +117,7 @@ module SourceRewrite
           @edits[n] = -> { "Sockets__sr.like(#{text(n.receiver)}).#{n.name}(#{a.name})" }
           (@socket_helpers ||= []) << :like
         elsif n.name == :send && (as = n.arguments&.arguments.to_a).size.between?(2, 4) && !as[0].is_a?(Prism::SymbolNode)
-          raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || n.block || heredocs_in?(n) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :send }
+          raise GiveUp if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || n.block || heredocs_in?(n) || @nodes.grep(Prism::DefNode).any? { |d| d.name == :send }
 
           @edits[n] = -> { "Sockets__sr.send_on(#{[n.receiver, *as].map { |a| text(a) }.join(", ")})" }
           (@socket_helpers ||= []) << :send_on
@@ -170,7 +170,7 @@ module SourceRewrite
       (@socket_helpers ||= []) << :wait
     end
 
-    def rescue_name?(name) = @nodes.any? { |n| n.is_a?(Prism::RescueNode) && n.reference.respond_to?(:name) && n.reference.name == name }
+    def rescue_name?(name) = @nodes.grep(Prism::RescueNode).any? { |n| n.reference.respond_to?(:name) && n.reference.name == name }
 
     def socket_head(c)
       parent, mod = SocketForms.library[c]

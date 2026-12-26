@@ -21,8 +21,8 @@ module SourceRewrite
     private
 
     def plan
-      reads = @nodes.select { |n| read?(n) }
-      return if reads.empty? || SENDS.intersect?(method_names) || own_name? || helpers_redefined? || code.match?(MADE) || @nodes.any? { |n| made?(n) } || string_named?
+      reads = @nodes.grep(Prism::CallNode).select { |n| read?(n) }
+      return if reads.empty? || SENDS.intersect?(method_names) || own_name? || helpers_redefined? || code.match?(MADE) || @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |n| made?(n) } || string_named?
 
       reads.each { |n| @edits[n] = -> { "#{FN}(#{text(n.receiver)})" } }
       prepend_definitions { "def #{FN}(e); return e.name unless e.is_a?(NameError); t = e.message; #{body}; end;" }

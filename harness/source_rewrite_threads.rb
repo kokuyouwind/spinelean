@@ -52,12 +52,12 @@ module SourceRewrite
     def plan
       return unless code.match?(/\bThread\b/n)
 
-      threads = @nodes.select { |n| thread?(n) }
-      return if threads.empty? && @nodes.none? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :Thread && !@parent[n].is_a?(Prism::ConstantPathNode) }
+      threads = @nodes.grep(Prism::CallNode).select { |n| thread?(n) }
+      return if threads.empty? && @nodes.grep(Prism::ConstantReadNode).none? { |n| n.name == :Thread && !@parent[n].is_a?(Prism::ConstantPathNode) }
       raise GiveUp if visible_code.match?(HIDDEN)
 
       # `Thread::Mutex`・`Thread::Queue`
-      @nodes.each { |n| @edits[n] = -> { n.name.to_s } if n.is_a?(Prism::ConstantPathNode) && thread_const?(n.parent) && %i[Mutex Queue].include?(n.name) }
+      @nodes.grep(Prism::ConstantPathNode).each { |n| @edits[n] = -> { n.name.to_s } if thread_const?(n.parent) && %i[Mutex Queue].include?(n.name) }
       check_uses
       @sites = {}.compare_by_identity
       threads.each { |n| @sites[n] = at_once?(n) ? :now : :apart }
@@ -75,7 +75,7 @@ module SourceRewrite
       report_flags
       waiting_loops
       variables_of_threads
-      locks if @nodes.any? { |n| mutex_new?(n) }
+      locks if @nodes.grep(Prism::CallNode).any? { |n| mutex_new?(n) }
       guards(apart) if apart.any?
       prepend_definitions { class_text(apart.any?) }
     end
@@ -148,7 +148,7 @@ module SourceRewrite
       return true if enclosing(n, Prism::DefNode, Prism::LambdaNode) || thread_of(n)
 
       # スレッドの本体が受け取ったブロックや proc を呼ぶなら、main に書いたブロックもそこで動きうる
-      @calls_out = @nodes.any? { |x| (x.is_a?(Prism::YieldNode) || (x.is_a?(Prism::CallNode) && x.name == :call)) && thread_of(x) } if @calls_out.nil?
+      @calls_out = @nodes.of(Prism::YieldNode, Prism::CallNode).any? { |x| (x.is_a?(Prism::YieldNode) || (x.is_a?(Prism::CallNode) && x.name == :call)) && thread_of(x) } if @calls_out.nil?
       @calls_out && !enclosing(n, Prism::BlockNode).nil?
     end
 
@@ -236,7 +236,7 @@ module SourceRewrite
 
     # 値を使わない `sleep 0.01`。順によらないので、待たなくてよい
     def idle_calls
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :sleep && !@defs.key?(:sleep)
         raise GiveUp unless timed?(n) && void?(n)
 
@@ -247,7 +247,7 @@ module SourceRewrite
 
     # `Thread.pass while t.alive?`。独立なスレッドは終わるまで待っても順によらない（ほかの `alive?` は、待っていなければ対象外で止める）
     def waiting_loops
-      @nodes.each do |n|
+      @nodes.grep(Prism::WhileNode).each do |n|
         next unless n.is_a?(Prism::WhileNode) && (c = n.predicate).is_a?(Prism::CallNode) && c.name == :alive? && arguments(c).empty? && c.receiver.is_a?(Prism::LocalVariableReadNode)
         next unless n.statements.nil? || n.statements.body.all? { |s| s.is_a?(Prism::CallNode) && ((thread_const?(s.receiver) && s.name == :pass) || (s.receiver.nil? && s.name == :sleep)) }
 
@@ -260,7 +260,7 @@ module SourceRewrite
     def variables_of_threads
       raise GiveUp if code.match?(/:\[\]/n)
 
-      @nodes.each do |n|
+      @nodes.of(Prism::CallNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexTargetNode).each do |n|
         case n
         when Prism::CallNode
           next unless %i[[] []=].include?(n.name) && maybe_thread?(n.receiver)
@@ -388,7 +388,7 @@ module SourceRewrite
 
     # `Thread.report_on_exception = v` は、`def self.x=` を読めないので、ふつうの名前で呼ぶ
     def report_flags
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && thread_const?(n.receiver) && %i[report_on_exception= abort_on_exception=].include?(n.name)
 
         @edits[n] = -> { "Thread.#{PREFIX}#{n.name.to_s.delete_suffix("=")}(#{text(arguments(n)[0])})" }
@@ -397,7 +397,7 @@ module SourceRewrite
 
     # スレッドの中から、待っている側が持つ Mutex を使うと、CRuby は止まるか例外になる。1本のプログラムでは、自分が持つ Mutex に見えるので、確かめる
     def locks
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && LOCKS.include?(n.name) && n.receiver
 
         r = n.receiver
@@ -501,7 +501,7 @@ module SourceRewrite
 
     # 独立な本体が呼ぶメソッドと読む定数は、最初のスレッドを作る前に定義が済んでいるか
     def check_definitions(apart)
-      late = @nodes.select do |d|
+      late = @nodes.of(Prism::DefNode, Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode).select do |d|
         case d
         when Prism::DefNode then @visited.key?(d)
         when Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode then @reads.consts[d.is_a?(Prism::ConstantWriteNode) ? d.name : d.constant_path.slice[/\w+\z/].to_sym]
@@ -522,7 +522,7 @@ module SourceRewrite
     def class_text(apart)
       stop = ->(why) { "#{PREFIX}out_of_model(\"#{why}\")" }
       used = @nodes.grep(Prism::CallNode).to_h { |n| [n.name, true] }
-      @nodes.each { |n| used[n.expression.unescaped.to_sym] = true if n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) }
+      @nodes.grep(Prism::BlockArgumentNode).each { |n| used[n.expression.unescaped.to_sym] = true if n.expression.is_a?(Prism::SymbolNode) }
       g = ->(x) { "$#{PREFIX}#{x}" }
       out = +"class Thread; def __sr_library = nil; def initialize(step, state); @state = 1; @value = nil; @error = nil; @locals = {}; @variables = {}; "
       out << "@name = nil; @priority = 0; @report = #{g["report"]}; "

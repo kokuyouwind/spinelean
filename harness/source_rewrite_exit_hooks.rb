@@ -22,16 +22,16 @@ module SourceRewrite
     private
 
     def plan
-      hooks = @nodes.select { |n| hook?(n) || n.is_a?(Prism::PostExecutionNode) }
+      hooks = @nodes.of(Prism::CallNode, Prism::PostExecutionNode).select { |n| hook?(n) || n.is_a?(Prism::PostExecutionNode) }
       return if hooks.empty? || code.match?(HIDDEN) || helpers_redefined?
       return if method_names.intersect?(%i[at_exit proc push pop]) || @nodes.any?(Prism::PreExecutionNode)
       # クラスの文は `begin` に入れられないので、その中の例外では、ためたブロックを呼べない
       return unless @root.statements.body.all? { |s| !definition?(s) || s.location.end_offset < hooks[0].location.start_offset || safe?(s) }
       return unless hooks.all? { |n| hook?(n) ? pushed?(n) : @parent[@parent[n]].is_a?(Prism::ProgramNode) && stays?(n.statements) }
       # ブロックの中で rescue を通ると、CRuby の `$!` は、終わらせた例外でなく nil に戻る
-      return if code.match?(/\$!|\bcause\b/n) && @nodes.any? { |n| (n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode)) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::PostExecutionNode) }
+      return if code.match?(/\$!|\bcause\b/n) && @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).any? { |n| (n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode)) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::PostExecutionNode) }
       # トップレベルの return は、`ensure` の中からは別の意味になる
-      return if @nodes.any? { |n| n.is_a?(Prism::ReturnNode) && enclosing(n, Prism::DefNode, Prism::LambdaNode).nil? }
+      return if @nodes.grep(Prism::ReturnNode).any? { |n| enclosing(n, Prism::DefNode, Prism::LambdaNode).nil? }
 
       @list = "$#{temp}"
       @run = "#{PREFIX}run_hooks"

@@ -29,14 +29,14 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| blockless?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| blockless?(n) }
       return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || code.match?(UNPACKED) || @src.include?("BasicObject") || reopened? || passes_to_each?
       # 作ったオブジェクトの inspect は元と違う。組み込みのクラスの each を定義し直すと、ブロックに渡る値の数が変わる
       return if code.match?(/\binspect\b/n) || defs_of(:each).any? { |d| (c = container(d)).is_a?(Prism::ClassNode) && CORE_NAMES.include?(c.name) }
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[to_enum yield].include?(n.name) } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
+      return if @nodes.grep(Prism::DefNode).any? { |n| %i[to_enum yield].include?(n.name) } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
       @pushes = {}.compare_by_identity
-      @external = @nodes.any? { |n| names?(n, EXTERNAL) }
+      @external = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, EXTERNAL) }
       return if @external && !(no_outer_mutation?([]) && fixed_ivars?)
 
       @first = calls.map { _1.location.start_offset }.min

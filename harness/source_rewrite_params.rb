@@ -24,7 +24,7 @@ module SourceRewrite
     private
 
     def plan
-      return unless @nodes.any? { |n| n.is_a?(Prism::BlockParameterNode) }
+      return unless @nodes.any?(Prism::BlockParameterNode)
       return if asks_shape? || code.match?(/\b(?:ruby2_keywords)\b|\.args\b/n)
 
       @classes = @nodes.grep(Prism::ClassNode).group_by { _1.name }
@@ -149,7 +149,7 @@ module SourceRewrite
       ds = @nodes.grep(Prism::DefNode).select { |d| d.parameters && (!d.parameters.posts.empty? || d.parameters.requireds.any?(Prism::MultiTargetNode)) }
       return if ds.empty? || helpers_redefined? || asks_shape? || code.match?(/\b(?:binding|local_variables|ruby2_keywords|to_ary)\b|\.args\b/n)
 
-      calls = @nodes.select { |n| n.respond_to?(:arguments) && (n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)) }
+      calls = @nodes.of(Prism::CallNode, Prism::SuperNode).select { |n| n.respond_to?(:arguments) && (n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)) }
       ds.each do |d|
         next unless plain?(d) && calls.none? { |c| miscounted?(c) && (!c.is_a?(Prism::CallNode) || c.name == d.name || c.name == :new) }
 

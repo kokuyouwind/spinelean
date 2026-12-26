@@ -20,7 +20,7 @@ module SourceRewrite
       return unless code.match?(/\$[+~]|\bRegexp|\bMatchData\b|\/[a-z]*o/n)
       return if code.include?("to_regexp") || reopened?
 
-      @nodes.each do |n|
+      @nodes.of(Prism::EmbeddedVariableNode, Prism::BackReferenceReadNode, Prism::GlobalVariableWriteNode, Prism::InterpolatedRegularExpressionNode, Prism::CallNode).each do |n|
         case n
         when Prism::EmbeddedVariableNode then @edits[n] = -> { "\#{#{LAST_GROUP}}" } if last_group?(n.variable)
         when Prism::BackReferenceReadNode then @edits[n] ||= -> { LAST_GROUP } if last_group?(n) && !@parent[n].is_a?(Prism::EmbeddedVariableNode)
@@ -37,7 +37,7 @@ module SourceRewrite
 
     # Regexp・MatchData を開き直すか、ここで使うメソッドを組み込みのクラスに定義し直すファイル
     def reopened?
-      @nodes.any? do |n|
+      @nodes.of(Prism::ClassNode, Prism::DefNode).any? do |n|
         (n.is_a?(Prism::ClassNode) && VALUES.include?(n.name)) ||
           (n.is_a?(Prism::DefNode) && %i[captures compact last is_a? kind_of?].include?(n.name) && ((c = owner_class(n)).nil? || CORE_NAMES.include?(c.name)))
       end

@@ -51,20 +51,20 @@ module SourceRewrite
 
     def plan
       @sites = @nodes.select { |n| site?(n) }
-      @sends = @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[send __send__].include?(n.name) && n.receiver && !n.safe_navigation? && n.block.nil? && arguments(n).size == 2 && %w[initialize_copy].include?(names_of(arguments(n).first(1))&.first.to_s) }
-      @symbols = @nodes.select { |n| n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && %w[dup clone].include?(n.expression.unescaped) }
-      @hooks = @nodes.select { |n| n.is_a?(Prism::DefNode) && HOOKS.key?(n.name) }
-      @owns = @nodes.select { |n| n.is_a?(Prism::DefNode) && COPIES.include?(n.name) && !same_as_core?(n) }
+      @sends = @nodes.grep(Prism::CallNode).select { |n| %i[send __send__].include?(n.name) && n.receiver && !n.safe_navigation? && n.block.nil? && arguments(n).size == 2 && %w[initialize_copy].include?(names_of(arguments(n).first(1))&.first.to_s) }
+      @symbols = @nodes.grep(Prism::BlockArgumentNode).select { |n| n.expression.is_a?(Prism::SymbolNode) && %w[dup clone].include?(n.expression.unescaped) }
+      @hooks = @nodes.grep(Prism::DefNode).select { |n| HOOKS.key?(n.name) }
+      @owns = @nodes.grep(Prism::DefNode).select { |n| COPIES.include?(n.name) && !same_as_core?(n) }
       return if [@sites, @sends, @symbols, @hooks, @owns].all?(&:empty?)
       return if @nodes.any? { |n| space?(n) && CORE_NAMES.include?(n.name) && !(n.name == :Object && body_of(n).any? && body_of(n).all? { same_as_core?(_1) }) }
 
       raise GiveUp if (@hooks + @owns).any? { |d| !family_def?(d) } || named?
       # 組み込みの dup は、自作の allocate を呼ばない
       # 写しを凍らせるときに、クラスが定義した freeze・frozen? を呼んでしまう。CRuby は呼ばない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (n.name == :allocate || (%i[freeze frozen?].include?(n.name) && code.match?(/\bclone\b/n))) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| (n.name == :allocate || (%i[freeze frozen?].include?(n.name) && code.match?(/\bclone\b/n))) }
       raise GiveUp if code.match?(SEEN) || code.include?("#{PREFIX}init_")
       # 名前が実行時に決まる呼び出しは、元の名前で dup・clone を呼びうる
-      raise GiveUp if (@hooks + @owns).any? && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && names_of(arguments(n).first(1)).nil? }
+      raise GiveUp if (@hooks + @owns).any? && @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send].include?(n.name) && names_of(arguments(n).first(1)).nil? }
 
       @plain = spaces.keys.select { plain?(_1) }
       @roots = @plain.select { |k| line(k).size == 1 }
@@ -72,7 +72,7 @@ module SourceRewrite
       # 写すクラスがなければ、`dup` がそのものを返す値がありうるときだけ書き換える
       return if @plain.empty? && records.empty? && (@sites.none? { maybe_nil?(_1) } || !code.match?(/\bnil\b/n) && ALIKE.each_value.none? { |re| code.match?(re) })
 
-      @nodes.each { |n| @edits[n] = -> { "nil#{blank(n)}" } if n.is_a?(Prism::ClassNode) && n.name == :Object }
+      @nodes.grep(Prism::ClassNode).each { |n| @edits[n] = -> { "nil#{blank(n)}" } if n.name == :Object }
       @fresh = code.match?(/\bfreeze\b|\bfrozen\?/n)
       (@hooks + @owns).each { rename_def(_1) }
       @sites.each { site(_1) }
@@ -123,7 +123,7 @@ module SourceRewrite
       when Prism::StringNode, Prism::InterpolatedStringNode, Prism::ArrayNode, Prism::HashNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode, Prism::RegularExpressionNode then true
       when Prism::RangeNode, Prism::LambdaNode then code.match?(ASKED)
       when Prism::ParenthesesNode then r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1 && value?(r.body.body[0])
-      when Prism::CallNode then %i[to_s to_a to_h inspect].include?(r.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == r.name } || %i[+@ -@].include?(r.name) && value?(r.receiver) ||
+      when Prism::CallNode then %i[to_s to_a to_h inspect].include?(r.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == r.name } || %i[+@ -@].include?(r.name) && value?(r.receiver) ||
         r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && !spaces[r.receiver.name] && CORE_NAMES.include?(r.receiver.name)
       when Prism::LocalVariableReadNode then (@valued ||= {})[r.name] || (bs = bindings(r)).to_a.any? && bs.all? { |b| b.is_a?(Prism::LocalVariableWriteNode) && value?(b.value) }
       when Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode
@@ -137,10 +137,10 @@ module SourceRewrite
 
     # 名前の値から dup・clone・initialize_copy を呼ぶか、聞くか
     def named?
-      return true if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && HOOK_NAMES.include?(n.unescaped) && !told?(n) }
+      return true if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && HOOK_NAMES.include?(n.unescaped) && !told?(n) }
       return false if @owns.empty?
 
-      @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[dup clone].include?(n.unescaped) && !@parent[n].is_a?(Prism::BlockArgumentNode) } ||
+      @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[dup clone].include?(n.unescaped) && !@parent[n].is_a?(Prism::BlockArgumentNode) } ||
         @nodes.any? { |n| called(n) && !site?(n) && !value?(n.receiver) }
     end
 
@@ -176,11 +176,11 @@ module SourceRewrite
 
     # トップレベルの `S = Struct.new(:a)`・`P = Data.define(:x)` で、作り方を変えていないもの。名前から、メンバーと Struct か
     def records
-      @records ||= @nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && top_write?(n) && record?(n.value) }.filter_map do |w|
+      @records ||= @nodes.grep(Prism::ConstantWriteNode).select { |n| top_write?(n) && record?(n.value) }.filter_map do |w|
         ms = names_of(arguments(w.value))
         # メンバーの読み出しが、写す関数の使うメソッドを隠す
         raise GiveUp if ms&.any? { |m| %i[dup clone class is_a? frozen? freeze].include?(m) }
-        next if ms.nil? || !w.value.block.nil? || @nodes.count { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == w.name } > 1
+        next if ms.nil? || !w.value.block.nil? || @nodes.grep(Prism::ConstantWriteNode).count { |n| n.name == w.name } > 1
         next if @nodes.any? { |n| space?(n) && (n.name == w.name || n.is_a?(Prism::ClassNode) && n.superclass.is_a?(Prism::ConstantReadNode) && n.superclass.name == w.name) }
 
         [w.name, [ms, w.value.receiver.name == :Struct]]
@@ -285,13 +285,13 @@ module SourceRewrite
 
     # ks のクラスのオブジェクトが持ちうるインスタンス変数
     def variables(ks)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :instance_variable_set && !names_of(arguments(n).first(1)) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_variable_set && !names_of(arguments(n).first(1)) }
 
       cs = ks.flat_map { |k| [k, *ups(k)] }.uniq.flat_map { spaces[_1] || [] }
       inside = cs.flat_map { descendants(_1) }
       named = inside.filter_map { |n| n.name.to_s.delete_prefix("@") if n.class.name.match?(/::InstanceVariable\w+Node\z/) && !n.is_a?(Prism::InstanceVariableReadNode) }
       attrs = inside.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_accessor attr_writer attr].include?(n.name) }.flat_map { |n| (names_of(arguments(n)) || raise(GiveUp)).map(&:to_s) }
-      set = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :instance_variable_set }.map { |n| names_of(arguments(n).first(1))[0].to_s.delete_prefix("@") }
+      set = @nodes.grep(Prism::CallNode).select { |n| n.name == :instance_variable_set }.map { |n| names_of(arguments(n).first(1))[0].to_s.delete_prefix("@") }
       (named + attrs + set).uniq.tap { |vs| raise GiveUp unless vs.all?(/\A\w+\z/) }
     end
 

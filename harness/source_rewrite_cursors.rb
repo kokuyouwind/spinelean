@@ -28,17 +28,17 @@ module SourceRewrite
     def plan
       return unless code.match?(/\bEnumerator\.new\b/n)
 
-      all = @nodes.select { |n| open_generator?(n) }
+      all = @nodes.grep(Prism::CallNode).select { |n| open_generator?(n) }
       return if all.empty? || code.gsub(/\.(?:size|feed|next_values|peek_values)\b/n, "").match?(REFLECT) || @src.include?("BasicObject") || reopened? || passes_to_each?
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[to_enum yield].include?(n.name) }
+      return if @nodes.grep(Prism::DefNode).any? { |n| %i[to_enum yield].include?(n.name) }
 
       derive
       # 1つでも残るなら、全部をこの形にする（書き換えた後の文面では、GeneratorPass の判断が変わる）
-      return if @derived.empty? && (all - simple_ones(all)).empty? && @nodes.none? { |n| raw_walk?(n) && rest_block?(n.block) }
+      return if @derived.empty? && (all - simple_ones(all)).empty? && @nodes.grep(Prism::CallNode).none? { |n| raw_walk?(n) && rest_block?(n.block) }
 
-      @stepped = @nodes.any? { |n| names?(n, STEPS.keys) }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && ((@stepped && SAME.include?(n.unescaped.to_sym)) || n.unescaped == "size") }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && STEPS.key?(n.unescaped.to_sym) }
+      @stepped = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, STEPS.keys) }
+      raise GiveUp if @nodes.grep(Prism::SymbolNode).any? { |n| ((@stepped && SAME.include?(n.unescaped.to_sym)) || n.unescaped == "size") }
+      raise GiveUp if @nodes.grep(Prism::SymbolNode).any? { |n| STEPS.key?(n.unescaped.to_sym) }
       # 関数 enum_body は、Enumerator の each を2度途中まで動かして見分ける。自作の each を呼ぶ Enumerator では、その出力などが増える
       raise GiveUp if code.match?(/\b(?:to_enum|enum_for)\b/n)
 
@@ -46,7 +46,7 @@ module SourceRewrite
       if @stepped
         steps
         results
-        @nodes.each { |n| around(n.receiver, "unstepped") if copies?(n) && !@derived.key?(n) }
+        @nodes.grep(Prism::CallNode).each { |n| around(n.receiver, "unstepped") if copies?(n) && !@derived.key?(n) }
       end
       zips
       sizes
@@ -75,7 +75,7 @@ module SourceRewrite
     # 値がすぐ next などに渡るとわかるものだけを選ぶ。残りは意味論の Enumerator のままで、next を呼んだところで対象外で止まる
     def derive
       @derived = {}.compare_by_identity
-      kinds = @nodes.any? { |n| names?(n, [:feed]) } ? DERIVED.merge(FED) : DERIVED
+      kinds = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, [:feed]) } ? DERIVED.merge(FED) : DERIVED
       return if kinds.each_key.any? { |k| defined_here?(k) }
 
       starts = @nodes.flat_map do |n|
@@ -125,7 +125,7 @@ module SourceRewrite
       out << made.("List", "def initialize(xs, e); @xs = xs; @e = e; @i = 0; @over = false; end; #{failed.("raise(e)")}#{"def #{PREFIX}stop = @over = true; " if @guarded}" \
                            "def #{PREFIX}go(v); #{stop}(\"a String changed while an Enumerator walks its bytes\") if @xs.is_a?(String) && @xs != @e; " \
                            "if @i >= (@xs.is_a?(String) ? @xs.bytesize : @xs.size); @over = true; return @e; end; i = @i; @i = i + 1; [@xs.is_a?(String) ? @xs.getbyte(i) : @xs[i]]; end; ")
-      fed = @nodes.any? { |n| names?(n, [:feed]) }
+      fed = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, [:feed]) }
       # e の続きを作る Proc。BODY の Enumerator（と、feed を呼ぶファイルの配列）でなければ nil
       out << "def #{PREFIX}enum_source(e); #{"return -> { Enumerator#{PREFIX}List.new(e, e) } if e.is_a?(Array); " if fed}b = #{PREFIX}enum_body(e); b.nil? ? nil : b.#{PREFIX}source; end; "
       odd = "#{stop}(\"the size of an Enumerator made from an Enumerator\")"
@@ -152,7 +152,7 @@ module SourceRewrite
     def simple_ones(all)
       n = @counter.n
       gens = all.select { |n| generator?(n) && descendants(n.block).none? { |x| x.is_a?(Prism::CallNode) && generator?(x) } }.filter_map { |n| generator(n) }
-      @external = @nodes.any? { |n| names?(n, EXTERNAL) }
+      @external = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, EXTERNAL) }
       @pushes = gens.flat_map { |g| g.pushes.flat_map { |n| n.is_a?(Prism::CallNode) && n.name == :<< ? chain(n) : [n] } }.to_h { [_1, true] }.compare_by_identity
       # 試すだけなので、使った番号を戻す（GeneratorPass が付ける名前を変えない）
       gens.select { |g| rewrite_one(g).tap { @edits.clear } }.map(&:node).tap { @counter.n = n }
@@ -202,8 +202,8 @@ module SourceRewrite
     def handled(pushes)
       return if @handled || !yielder_seen?
       # NoMethodError のメッセージにはクラスの名前が入る
-      raise GiveUp if code.match?(/\b(?:message|full_message|detailed_message)\b/n) && @nodes.any? { |n| n.is_a?(Prism::RescueNode) && (n.exceptions.empty? || n.exceptions.any? { |x| %w[NoMethodError NameError StandardError Exception].include?(x.slice) }) }
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) && SHOWN.include?(n.unescaped.to_sym)) || n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) }
+      raise GiveUp if code.match?(/\b(?:message|full_message|detailed_message)\b/n) && @nodes.grep(Prism::RescueNode).any? { |n| (n.exceptions.empty? || n.exceptions.any? { |x| %w[NoMethodError NameError StandardError Exception].include?(x.slice) }) }
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode).any? { |n| (n.is_a?(Prism::SymbolNode) && SHOWN.include?(n.unescaped.to_sym)) || n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) }
 
       @handled = true
       @nodes.each do |n|
@@ -231,7 +231,7 @@ module SourceRewrite
     # `y.yield(v)` の値は、`to_a` などで回したときは、CRuby のメソッドが中で決める値。意味論はほかの値を返すので、値を使う `y.yield` は、
     # ブロックの値をそのまま返すメソッド（ANSWERS）のブロックが答えたときだけ読む
     def answers
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && ANSWERS.include?(n.name) && n.block.is_a?(Prism::BlockNode) && !single_values?(n.receiver)
 
         ps = n.block.parameters
@@ -244,7 +244,7 @@ module SourceRewrite
 
     # `rescue StopIteration => ex` の中の `ex.result` と、`loop { e.next }` の値。どちらも、終わった Enumerator の本体の値
     def results
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode)
 
         if n.name == :result && n.receiver && n.arguments.nil?
@@ -285,7 +285,7 @@ module SourceRewrite
 
     # `e.next`・`e.peek`・`e.rewind`
     def steps
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && STEPS[n.name] == arguments(n).size && n.block.nil? && n.receiver
         raise GiveUp if n.safe_navigation? || arguments(n).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
 
@@ -320,14 +320,14 @@ module SourceRewrite
     # `e.size`。Enumerator.new の引数で決まる
     def sizes
       # each_slice・each_cons は、size がまとめる数より小さければ、その数に減らす
-      if @nodes.any? { |n| n.is_a?(Prism::CallNode) && open_generator?(n) && n.arguments }
-        raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && %w[each_slice each_cons].include?(n.unescaped) }
+      if @nodes.grep(Prism::CallNode).any? { |n| open_generator?(n) && n.arguments }
+        raise GiveUp if @nodes.grep(Prism::SymbolNode).any? { |n| %w[each_slice each_cons].include?(n.unescaped) }
 
-        slices = @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[each_slice each_cons].include?(n.name) && n.receiver && !single_values?(n.receiver) }
+        slices = @nodes.grep(Prism::CallNode).select { |n| %i[each_slice each_cons].include?(n.name) && n.receiver && !single_values?(n.receiver) }
         @sliced = slices.any?
         slices.each { |n| around(n.receiver, "unsized") }
       end
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :size && n.receiver && n.arguments.nil? && (@derived.key?(n.receiver) || !single_values?(n.receiver))
         raise GiveUp if n.safe_navigation?
 
@@ -370,12 +370,12 @@ module SourceRewrite
     # `y.yield(1, 2)` の2つの値は、多くのメソッドでは配列1つにまとまる。まとめないメソッド（RAW）は、ブロックの初めで元の数に戻す。
     # 意味論の Enumerator は1つずつしか渡せないので、`each` がまとめた配列を $__sr_many に覚えておき、同じ配列が来たら戻す
     def spread
-      return if !@many && @nodes.none? { |n| raw_walk?(n) && rest_block?(n.block) }
+      return if !@many && @nodes.grep(Prism::CallNode).none? { |n| raw_walk?(n) && rest_block?(n.block) }
       return if packs_same?
 
       # 戻せない形なら、2つ以上の値を渡したときに対象外で止める
-      @spread = !unpacked? && @nodes.none? { |n| n.is_a?(Prism::LambdaNode) && descendants(n).any? { |x| raw_walk?(x) } }
-      heads = @nodes.select { |n| raw_walk?(n) }.to_h { |n| [n.block, head_of(n.block)] }.compare_by_identity
+      @spread = !unpacked? && @nodes.grep(Prism::LambdaNode).none? { |n| descendants(n).any? { |x| raw_walk?(x) } }
+      heads = @nodes.grep(Prism::CallNode).select { |n| raw_walk?(n) }.to_h { |n| [n.block, head_of(n.block)] }.compare_by_identity
       return @spread = false if !@spread || heads.any? { |_, h| h.nil? }
 
       heads.each { |b, h| symbol_walk(b) if h == :symbol }
@@ -503,12 +503,12 @@ module SourceRewrite
       return out unless @stepped
 
       out << "def #{PREFIX}unstepped(e) = e.is_a?(Enumerator) && !#{PREFIX}enum_body(e).nil? ? #{stop["an Enumerator made from an Enumerator without a block"]} : e; "
-      out << "def #{PREFIX}enum_feed(e, v); b = #{PREFIX}enum_body(e); #{stop["Enumerator#feed"]} if b.nil?; b.#{PREFIX}feed(v); end; " if @nodes.any? { |n| names?(n, [:feed]) }
+      out << "def #{PREFIX}enum_feed(e, v); b = #{PREFIX}enum_body(e); #{stop["Enumerator#feed"]} if b.nil?; b.#{PREFIX}feed(v); end; " if @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, [:feed]) }
       out << "$#{PREFIX}ended = nil; def #{PREFIX}enum_ended = $#{PREFIX}ended.nil? ? #{stop["the result of an Enumerator that is not known"]} : $#{PREFIX}ended; "
       # peek の値を書き換えても、次の next の値は変わらない
       { next: false, peek: true }.each do |name, keep|
         out << "def #{PREFIX}enum_#{name}(e); b = #{PREFIX}enum_body(e); if b.nil?; $#{PREFIX}ended = nil; return e.#{name}; end; got = b.#{PREFIX}step(#{keep}); got.size > 1 ? got#{".dup" if keep} : got[0]; end; "
-        next if @nodes.none? { |n| names?(n, [:"#{name}_values"]) }
+        next if @nodes.of(Prism::CallNode, Prism::SymbolNode).none? { |n| names?(n, [:"#{name}_values"]) }
 
         out << "def #{PREFIX}enum_#{name}_values(e); b = #{PREFIX}enum_body(e); #{stop["#{name}_values of an Enumerator"]} if b.nil?; b.#{PREFIX}step(#{keep})#{".dup" if keep}; end; "
       end

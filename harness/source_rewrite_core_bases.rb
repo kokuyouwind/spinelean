@@ -29,10 +29,10 @@ module SourceRewrite
 
     def names_written = @nodes.filter_map { |n| n.is_a?(Prism::CallNode) || n.is_a?(Prism::DefNode) ? n.name : (n.unescaped.b.to_sym if n.is_a?(Prism::SymbolNode)) }
 
-    def compared? = @compared ||= @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES + %i[== !=]).include?(n.name)) || n.is_a?(Prism::HashNode) || n.is_a?(Prism::CaseNode) }
+    def compared? = @compared ||= @nodes.of(Prism::CallNode, Prism::HashNode, Prism::CaseNode).any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES + %i[== !=]).include?(n.name)) || n.is_a?(Prism::HashNode) || n.is_a?(Prism::CaseNode) }
 
     # 値を Hash のキーと同じに比べうるか
-    def keyed? = @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES - EQUAL_ONLY).include?(n.name)) || (n.is_a?(Prism::HashNode) && !n.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }) }
+    def keyed? = @nodes.of(Prism::CallNode, Prism::HashNode).any? { |n| (n.is_a?(Prism::CallNode) && (COMPARES - EQUAL_ONLY).include?(n.name)) || (n.is_a?(Prism::HashNode) && !n.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }) }
   end
 
   # `class R < Range` と `class N < Numeric`（docs/decisions/2026-12-24-core-bases.md）。
@@ -81,7 +81,7 @@ module SourceRewrite
     private
 
     def plan
-      subs = @nodes.select { |n| n.is_a?(Prism::ClassNode) && n.superclass.is_a?(Prism::ConstantReadNode) && BASES.key?(n.superclass.name) }
+      subs = @nodes.grep(Prism::ClassNode).select { |n| n.superclass.is_a?(Prism::ConstantReadNode) && BASES.key?(n.superclass.name) }
       return if subs.empty?
       raise GiveUp if code.match?(HIDDEN) || @nodes.any? { |n| opened?(n) || (n.is_a?(Prism::DefNode) && HOOKS.include?(n.name)) }
 
@@ -112,7 +112,7 @@ module SourceRewrite
       extra = IMPLICIT[k].dup
       extra << :== if k == :Range && compared?
       extra += %i[== eql? hash] if k == :Range && keyed?
-      own = k == :Range && @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+      own = k == :Range && @nodes.grep(Prism::DefNode).any? { |n| n.name == :each && n.receiver.nil? }
       library_class(BASES[k], extra, own ? OWN_EACH : {})
     end
 
@@ -128,7 +128,7 @@ module SourceRewrite
       elsif call.is_a?(Prism::CallNode) && call.receiver.equal?(n) && call.name == :=== && !heredocs_in?(call)
         either(call, call.arguments.arguments[0]) { |t| ["#{t}.is_a?(#{n.name})", "#{t}.is_a?(#{base(n.name)})"] }
       elsif call.is_a?(Prism::CallNode) && call.receiver.equal?(n) && call.name == :new && n.name == :Range then nil
-      elsif call.is_a?(Prism::CallNode) && %i[< <=].include?(call.name) && call.receiver.is_a?(Prism::ConstantReadNode) && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == n.name && c.name == call.receiver.name }
+      elsif call.is_a?(Prism::CallNode) && %i[< <=].include?(call.name) && call.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |c| c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == n.name && c.name == call.receiver.name }
         @edits[call] = -> { "true" }
       elsif call.is_a?(Prism::CallNode) && call.name == :instance_of? then nil
       else raise GiveUp
@@ -166,7 +166,7 @@ module SourceRewrite
     def literal?(a) = [Prism::RangeNode, Prism::ArrayNode, Prism::HashNode, Prism::InterpolatedStringNode, Prism::LambdaNode].any? { a.is_a?(_1) }
 
     def ranges
-      real = @nodes.any? { |n| n.is_a?(Prism::RangeNode) || (n.is_a?(Prism::ConstantReadNode) && n.name == :Range && @parent[n].is_a?(Prism::CallNode)) }
+      real = @nodes.of(Prism::RangeNode, Prism::ConstantReadNode).any? { |n| n.is_a?(Prism::RangeNode) || (n.is_a?(Prism::ConstantReadNode) && n.name == :Range && @parent[n].is_a?(Prism::CallNode)) }
       raise GiveUp if @nodes.any? { |n| pattern?(n) }
 
       @nodes.each do |n|
@@ -264,7 +264,7 @@ module SourceRewrite
     end
 
     def numbers
-      @nodes.each do |n|
+      @nodes.of(Prism::CallNode, Prism::RangeNode).each do |n|
         case n
         when Prism::CallNode
           math = n.receiver.is_a?(Prism::ConstantReadNode) && %i[Time Random].include?(n.receiver.name)
@@ -278,7 +278,7 @@ module SourceRewrite
         when Prism::RangeNode then [n.left, n.right].compact.each { checked(_1, :Numeric) }
         end
       end
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[hash eql?].include?(n.name) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| %i[hash eql?].include?(n.name) }
     end
   end
 end

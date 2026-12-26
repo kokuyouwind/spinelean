@@ -46,7 +46,7 @@ def program(code)
   "#{setup.map { "#{_1}\n" }.join}begin\n  p(#{last})\nrescue StandardError => e\n  puts e.class, e.message\nend\n"
 end
 
-def lean(json, mode) = run_process([LEAN_RUN, mode], stdin_data: json, timeout: 20, mem: MEM)
+def lean(json, mode) = run_lean(json, mode, timeout: 20, mem: MEM)
 
 # 項目を並べて動かし、ブロックの値を元の順に返す
 def in_parallel(items)
@@ -73,7 +73,7 @@ def compare(src, path)
   # 燃料切れ（大きな回数のくり返し）は、CRuby でも終わらない
   return [:cut, got.show, json] if got.exc == "LeanOutOfFuel"
 
-  want = run_process([CRUBY, "--disable-gems", path], timeout: 20, mem: MEM)
+  want = run_process([CRUBY, "--disable-gems", path], timeout: 5, mem: MEM)
   return [:cut, got.show, json] if got.stopped? && got.agrees?(want)
 
   [want.to_h == got.to_h ? :same : :bad, "CRuby: #{want.show}\n意味論: #{got.show}", json, want]

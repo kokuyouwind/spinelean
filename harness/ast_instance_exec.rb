@@ -24,7 +24,7 @@ module SpinelAst
   # @exec_used: instance_exec・instance_eval を書いているか。@exec_open: 渡す Proc が書いた場所で決まらないものがあるか
   # （あれば、どのブロックの self も替わりうる）
   def exec_init(root)
-    calls = find_nodes(root) { _1.is_a?(Prism::CallNode) && EXECS.include?(_1.name) && _1.block }
+    calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && EXECS.include?(_1.name) && _1.block }
     calls = [] if @all_defs.any? { EXECS.include?(_1.name) }
     @exec_used = !calls.empty?
     @exec_open = calls.any? { _1.block.is_a?(Prism::BlockArgumentNode) }

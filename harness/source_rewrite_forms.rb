@@ -18,7 +18,7 @@ module SourceRewrite
     def plan
       return if helpers_redefined?
 
-      own_to_ary = @src.include?("to_ary") || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[method_missing respond_to_missing? respond_to?].include?(n.name) }
+      own_to_ary = @src.include?("to_ary") || @nodes.grep(Prism::DefNode).any? { |n| %i[method_missing respond_to_missing? respond_to?].include?(n.name) }
       @nodes.grep(Prism::MultiWriteNode).each do |n|
         ts = targets(n)
         next unless ts.all? { |t| target?(t) } && !heredocs_in?(n)
@@ -350,7 +350,7 @@ module SourceRewrite
     TRANSFORMS = %i[transform_keys! transform_values!].freeze
 
     # 足している Hash を、回しながら作り直しうるか。取っておいた `walk = h.transform_keys!` の each からも動く
-    def transformed?(b) = @nodes.any? { |x| x.is_a?(Prism::CallNode) && TRANSFORMS.include?(x.name) && (x.block.nil? || descendants(b).any? { |d| d.equal?(x) }) }
+    def transformed?(b) = @nodes.grep(Prism::CallNode).any? { |x| TRANSFORMS.include?(x.name) && (x.block.nil? || descendants(b).any? { |d| d.equal?(x) }) }
 
     # ブロックが、渡るキーの同一性を見たり、足している Hash からキーを消したりしないか
     def merge_block?(n) = !(code.match?(MERGE_UNSAFE) && (key_used?(n.block) || code.match?(/\bFiber\b/n))) && !key_changed?(n) && !n.block.slice.b.match?(MERGE_CHANGES) && !transformed?(n.block)
@@ -378,7 +378,7 @@ module SourceRewrite
     def selfless?(n)
       return false unless n.receiver.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(n.receiver.name)
 
-      own = @nodes.select { |d| d.is_a?(Prism::DefNode) && singleton_def?(d) }.map(&:name)
+      own = @nodes.grep(Prism::DefNode).select { |d| singleton_def?(d) }.map(&:name)
       descendants(n.block).none? do |x|
         case x
         when Prism::SelfNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::ConstantWriteNode, Prism::AliasMethodNode, Prism::UndefNode, Prism::YieldNode then true
@@ -445,7 +445,7 @@ module SourceRewrite
 
     def constant_call(n, as, kh)
       name = n.receiver.name
-      return if @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == name }
+      return if @nodes.grep(Prism::ClassNode).any? { |c| c.name == name }
 
       if name == :Hash && n.name == :[] && n.block.nil? && as.none? { |a| a.is_a?(Prism::SplatNode) }
         if as.empty? then @edits[n] = -> { "({})" }
@@ -477,12 +477,12 @@ module SourceRewrite
     private
 
     def plan
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.receiver && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
+      defs = @nodes.grep(Prism::DefNode).select { |n| n.receiver && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
       @nodes.grep(Prism::SingletonClassNode).each { |n| singleton_class(n) }
       return if defs.empty?
 
       # `def C.f` は、クラスを開いて書く `def self.f` と同じ。ほかの形は、別のクラスやトップレベルの def にするので、その違いが見えないときだけ
-      shown = code.match?(SHOWN) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && !n.receiver.nil? && !n.receiver.is_a?(Prism::ConstantReadNode) }
+      shown = code.match?(SHOWN) || @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend && !n.receiver.nil? && !n.receiver.is_a?(Prism::ConstantReadNode) }
       groups = defs.group_by { |d| d.receiver.is_a?(Prism::SelfNode) ? :self : d.receiver.respond_to?(:name) ? d.receiver.name : nil }
       left = groups.reject do |name, ds|
         case ds[0].receiver
@@ -524,7 +524,7 @@ module SourceRewrite
 
     # トップレベルで、文 at より前から開いている、このファイルのクラス（かモジュール）name の本体。決まらなければ nil
     def opened(name, at)
-      cs = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
+      cs = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
       return if cs.empty? || CORE_NAMES.include?(name) || cs.map(&:class).uniq.size != 1 || cs[0].location.start_offset > at.location.start_offset || cs.any? { |c| !@parent[@parent[c]].is_a?(Prism::ProgramNode) }
 
       cs
@@ -568,7 +568,7 @@ module SourceRewrite
     # 足すクラスの名前は、`x.class` などの書き換えが書く。クラスを作る前に、そこが動かないか
     def home_first?(home)
       at = home.location.start_offset
-      early = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.location.start_offset < at }
+      early = @nodes.grep(Prism::CallNode).select { |n| n.location.start_offset < at }
       loose = early.reject { |n| enclosing(n, Prism::DefNode) }
       # 定義のほかに何も呼ばなければ、def の中身は動かない
       early = loose if loose.all? { |n| DEFINING.include?(n.name) || %i[undef_method remove_method].include?(n.name) || n.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[n.name] == n.receiver.name }
@@ -581,7 +581,7 @@ module SourceRewrite
     def own_new?(v)
       return false unless v.is_a?(Prism::CallNode) && v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && plain_class?(v.receiver.name, v)
 
-      @nodes.none? { |n| n.is_a?(Prism::DefNode) && %i[new allocate inherited].include?(n.name) }
+      @nodes.grep(Prism::DefNode).none? { |n| %i[new allocate inherited].include?(n.name) }
     end
 
     # 上のクラスもこのファイルのクラスか
@@ -593,10 +593,10 @@ module SourceRewrite
     # main のメソッドを、受け手なしか self. でだけ、クラスの外から呼ぶとき
     def main_defs(ds)
       ds.group_by(&:name).each do |name, same|
-        next if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == name && !same.include?(n) } || Object.method_defined?(name) || Object.private_method_defined?(name) || !name.match?(/\A[a-z_]\w*[?!]?\z/)
-        next if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == name.to_s }
+        next if @nodes.grep(Prism::DefNode).any? { |n| n.name == name && !same.include?(n) } || Object.method_defined?(name) || Object.private_method_defined?(name) || !name.match?(/\A[a-z_]\w*[?!]?\z/)
+        next if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == name.to_s }
 
-        calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == name }
+        calls = @nodes.grep(Prism::CallNode).select { |n| n.name == name }
         next unless calls.all? { |n| (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }
         # トップレベルの def の中の self は、main でないことがある
         next if same.any? { |d| descendants(d).any? { |n| n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) } }
@@ -615,12 +615,12 @@ module SourceRewrite
 
     def plan
       classes = @nodes.grep(Prism::ClassNode).group_by(&:name)
-      news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new }
+      news = @nodes.grep(Prism::CallNode).select { |n| n.name == :new }
       return unless news.any? { |n| n.block && n.receiver.is_a?(Prism::ConstantReadNode) && classes.key?(n.receiver.name) }
       # リテラルの freeze は、オブジェクトに届かない
       return if code.gsub(/[\]})]\.freeze\b/n, "").match?(HIDDEN)
       # `instance_eval` のブロックは、レシーバなしで initialize を呼べる。引数が文字列なら中身は見えない
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == :initialize || (n.name == :instance_eval && n.block.nil?)) }
+      return if @nodes.grep(Prism::CallNode).any? { |n| (n.name == :initialize || (n.name == :instance_eval && n.block.nil?)) }
 
       family = families(classes)
       family.uniq(&:__id__).each do |names|
@@ -656,8 +656,8 @@ module SourceRewrite
 
     # どの new も、`==` で受け手のクラスを見分けられるか
     def told_apart?(loose)
-      return false if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == :new || d.name == :== && (d.receiver || enclosing(d, Prism::SingletonClassNode))) }
-      return false if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send extend].include?(n.name) && !name_literal?(n.arguments&.arguments&.first) }
+      return false if @nodes.grep(Prism::DefNode).any? { |d| (d.name == :new || d.name == :== && (d.receiver || enclosing(d, Prism::SingletonClassNode))) }
+      return false if @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send extend].include?(n.name) && !name_literal?(n.arguments&.arguments&.first) }
 
       loose.all? { |n| n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) }
     end
@@ -718,7 +718,7 @@ module SourceRewrite
 
     # クラスを値として渡すところがあるか（`k.new` に届きうる）
     def constants_passed?(names)
-      @nodes.any? do |n|
+      @nodes.grep(Prism::ConstantReadNode).any? do |n|
         next false unless n.is_a?(Prism::ConstantReadNode) && names.include?(n.name)
 
         up = @parent[n]

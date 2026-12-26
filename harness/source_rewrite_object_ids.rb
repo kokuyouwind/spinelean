@@ -30,12 +30,12 @@ module SourceRewrite
     private
 
     def plan
-      ids = @nodes.select { |n| id?(n) }
-      passed = @nodes.select { |n| n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && NAMES.include?(n.expression.unescaped.to_sym) }
+      ids = @nodes.grep(Prism::CallNode).select { |n| id?(n) }
+      passed = @nodes.grep(Prism::BlockArgumentNode).select { |n| n.expression.is_a?(Prism::SymbolNode) && NAMES.include?(n.expression.unescaped.to_sym) }
       return if (ids.empty? && passed.empty?) || helpers_redefined? || code.match?(/\bBasicObject\b|\brefine\b/n)
       return if defined_names.intersect?([*NAMES, :equal?]) || ids.any? { heredocs_in?(_1) }
       # レシーバのない `object_id` は書き換えないので、印と比べられない
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && NAMES.include?(n.name) }
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && NAMES.include?(n.name) }
 
       done = {}.compare_by_identity
       ids.each { |n| done[n] = true if direct(n) }
@@ -105,7 +105,7 @@ module SourceRewrite
     end
 
     def numbers
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && OWN.key?(n.expression.unescaped.to_sym)) || n.is_a?(Prism::IndexOperatorWriteNode) || n.is_a?(Prism::CallOperatorWriteNode) }
+      raise GiveUp if @nodes.of(Prism::BlockArgumentNode, Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode).any? { |n| (n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && OWN.key?(n.expression.unescaped.to_sym)) || n.is_a?(Prism::IndexOperatorWriteNode) || n.is_a?(Prism::CallOperatorWriteNode) }
 
       @nodes.each do |n|
         if n.is_a?(Prism::CallNode) && OUTPUTS.include?(n.name)
@@ -157,7 +157,7 @@ module SourceRewrite
           @edits[n] = -> { "#{PREFIX}id_class(#{text(n.receiver)})" }
         end
       end
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && NUMBERS.include?(n.name) && !known[n] && !receiver_of_direct?(n) }
+      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| NUMBERS.include?(n.name) && !known[n] && !receiver_of_direct?(n) }
     end
 
     def receiver_of_direct?(n) = (up = @parent[@parent[n]]).is_a?(Prism::CallNode) && !@edits[up].nil?
@@ -167,9 +167,9 @@ module SourceRewrite
       return if @src.match?(/\A(?:#.*\n)*#.*frozen[_-]string[_-]literal:\s*true/n)
 
       # リテラルの文字列に `+` を付けると別のオブジェクトになるが、`+"…"` にした後では同じものになる
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :+@ && n.receiver && ![Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode].any? { |k| (n.receiver.is_a?(Prism::ParenthesesNode) ? n.receiver.body&.body&.first : n.receiver).is_a?(k) }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "+@") }
+      raise GiveUp if @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::CallNode) && n.name == :+@ && n.receiver && ![Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode].any? { |k| (n.receiver.is_a?(Prism::ParenthesesNode) ? n.receiver.body&.body&.first : n.receiver).is_a?(k) }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "+@") }
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::StringNode).each do |n|
         next unless n.is_a?(Prism::StringNode) && !heredoc?(n) && n.opening_loc && !@edits[n]
 
         up = @parent[n]

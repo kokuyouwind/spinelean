@@ -34,7 +34,7 @@ module SourceRewrite
 
       @names = (@own.keys + @single.keys).uniq
       raise GiveUp if code.match?(SEEN) || hooks? || extended?
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && @names.include?(n.name) && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| @names.include?(n.name) && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
 
       # 文字列かシンボルで、ほかの所に書いてある名前
       @loose = []
@@ -110,7 +110,7 @@ module SourceRewrite
     def check_names
       return if @loose.empty?
 
-      open = @nodes.select { |c| c.is_a?(Prism::CallNode) && BY_NAME.include?(c.name) && !@names.include?(c.name) && !names_of(arguments(c).first(1)) }
+      open = @nodes.grep(Prism::CallNode).select { |c| BY_NAME.include?(c.name) && !@names.include?(c.name) && !names_of(arguments(c).first(1)) }
       raise GiveUp if open.any? && @loose.size > 1 || open.any? { |c| !SENDS.include?(c.name) || arguments(c).empty? || arguments(c)[0].is_a?(Prism::SplatNode) }
     end
 
@@ -219,11 +219,11 @@ module SourceRewrite
       return :other if m == :new && r.is_a?(Prism::ConstantReadNode) && class_constant?(r)
       return :other if r.is_a?(Prism::ConstantReadNode) && r.name == :Kernel && spaces[:Kernel].nil?
       return :other if [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::ArrayNode, Prism::HashNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].any? { r.is_a?(_1) }
-      if r.is_a?(Prism::ConstantReadNode) && (spaces[r.name] || CORE_NAMES.include?(r.name) && @nodes.none? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == r.name })
+      if r.is_a?(Prism::ConstantReadNode) && (spaces[r.name] || CORE_NAMES.include?(r.name) && @nodes.grep(Prism::ConstantWriteNode).none? { |w| w.name == r.name })
         return :other if @single[m].empty?
         return @single[m].include?(r.name) ? :own : :unknown
       end
-      if r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && spaces[r.receiver.name] && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :new && singleton_def?(d) }
+      if r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && spaces[r.receiver.name] && @nodes.grep(Prism::DefNode).none? { |d| d.name == :new && singleton_def?(d) }
         return own?(m, r.receiver.name) ? :own : :other
       end
       return :unknown unless r.nil? || r.is_a?(Prism::SelfNode)
@@ -263,14 +263,14 @@ module SourceRewrite
     def class_constant?(r)
       return true if spaces[r.name]
 
-      writes = @nodes.select { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == r.name }
+      writes = @nodes.grep(Prism::ConstantWriteNode).select { |w| w.name == r.name }
       writes.empty? ? CORE_NAMES.include?(r.name) : writes.size == 1 && record?(writes[0].value)
     end
 
     # m を定義したモジュールを extend すると、オブジェクトやクラスの値のメソッドが後から替わる
     def extended?
-      @nodes.any? do |n|
-        n.is_a?(Prism::CallNode) && n.name == :extend &&
+      @nodes.grep(Prism::CallNode).any? do |n|
+        n.name == :extend &&
           arguments(n).any? { |a| !a.is_a?(Prism::ConstantReadNode) || !spaces[a.name] || @names.any? { |m| own?(m, a.name) } }
       end
     end
@@ -326,7 +326,7 @@ module SourceRewrite
     def asks(n, m, t, r)
       ks = @own[m]
       last = ks.map { spaces[_1][-1] }.max_by { _1.location.start_offset }
-      shown = @single[m].empty? && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :is_a? }
+      shown = @single[m].empty? && @nodes.grep(Prism::DefNode).none? { |d| d.name == :is_a? }
       if shown && (defines_only?(last) || n.location.start_offset > last.location.end_offset)
         return ks.each_with_index.map { |k, i| (i.zero? ? "(#{t} = ".b + r + ")" : t.b) + ".is_a?(#{k})" }.join(" || ".b)
       end

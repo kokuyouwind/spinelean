@@ -12,16 +12,16 @@ module SourceRewrite
     private
 
     def plan
-      makers = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :define && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Data }
+      makers = @nodes.grep(Prism::CallNode).select { |n| n.name == :define && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Data }
       return if makers.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|const_get|prepend|refine|undef|undef_method|remove_method)\b/n)
 
       @shapes = @root.statements.body.filter_map { |s| shape(s) }.to_h
       @makers = @root.statements.body.filter_map { |s| (k = shape(s)) && [k[0], s.location.start_offset] }.to_h
-      return if @shapes.size != makers.size || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[initialize new with to_h members allocate].include?(n.name) && !plain_class?(n) }
-      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) && ((n.superclass.is_a?(Prism::ConstantReadNode) && @shapes.key?(n.superclass.name)) || (@shapes.key?(n.name) && !@root.statements.body.include?(n)))) }
+      return if @shapes.size != makers.size || @nodes.grep(Prism::DefNode).any? { |n| %i[initialize new with to_h members allocate].include?(n.name) && !plain_class?(n) }
+      return if @nodes.grep(Prism::ClassNode).any? { |n| (n.is_a?(Prism::ClassNode) && ((n.superclass.is_a?(Prism::ConstantReadNode) && @shapes.key?(n.superclass.name)) || (@shapes.key?(n.name) && !@root.statements.body.include?(n)))) }
 
       @used = []
-      @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) }
+      @nodes.grep(Prism::CallNode).each { |n| call(n) }
       prepend_definitions { "#{@used.uniq.map { |k| helper(k) }.join}#{common}" } unless @used.empty?
     end
 

@@ -91,7 +91,7 @@ module SourceRewrite
       @hidden = true
     end
 
-    def reads_of(key) = @nodes.select { |n| n.is_a?(Prism::LocalVariableReadNode) && local(n) == key }
+    def reads_of(key) = @nodes.grep(Prism::LocalVariableReadNode).select { |n| local(n) == key }
 
     # n を動かす独立なスレッド（main なら nil）。すぐに待つスレッドは、作った側の続きと同じ
     def side(n)

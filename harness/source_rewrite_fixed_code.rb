@@ -10,9 +10,9 @@ module SourceRewrite
     def plan
       return if method_names.intersect?(%i[set_trace_func proc])
       # ほかに中身のある登録があれば、`set_trace_func(nil)` はそれを止める
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :set_trace_func && !(n.arguments&.arguments&.size == 1 && empty?(n.arguments.arguments[0])) }
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.name == :set_trace_func && !(n.arguments&.arguments&.size == 1 && empty?(n.arguments.arguments[0])) }
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :set_trace_func && n.receiver.nil? && n.block.nil? && n.arguments&.arguments&.size == 1 && empty?(n.arguments.arguments[0])
         next unless @parent[n].is_a?(Prism::StatementsNode) && !@parent[n].body.last.equal?(n)
 
@@ -51,8 +51,8 @@ module SourceRewrite
     private
 
     def plan
-      evals = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :eval && n.receiver.nil? && n.block.nil? && fixed(n) }
-      return if evals.empty? || error_parts_read? || code.match?(SEEN) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[eval binding].include?(n.name) }
+      evals = @nodes.grep(Prism::CallNode).select { |n| n.name == :eval && n.receiver.nil? && n.block.nil? && fixed(n) }
+      return if evals.empty? || error_parts_read? || code.match?(SEEN) || @nodes.grep(Prism::DefNode).any? { |n| %i[eval binding].include?(n.name) }
 
       evals.each { |n| inline(n, evals) }
     end
