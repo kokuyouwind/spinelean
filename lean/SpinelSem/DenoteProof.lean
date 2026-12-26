@@ -1933,9 +1933,9 @@ theorem strictPairsO_go_tame {cmp : Invoke → Value → Value → St → Outcom
   | [], _ => Tame.const _
   | y :: ys, st => by
     simp only [strictPairsO.go]
-    refine Tame.bindO (hc x y st) fun c s => ?_
+    refine Tame.bindO (hc x y st) fun c s => Tame.bindO (hc y x s) fun d s2 => ?_
     split
-    · exact strictPairsO_go_tame hc x ys s
+    · exact strictPairsO_go_tame hc x ys s2
     · exact Tame.const _
 
 theorem strictPairsO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) :

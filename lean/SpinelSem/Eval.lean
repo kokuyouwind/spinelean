@@ -17542,14 +17542,15 @@ def nminCollectO (cmp : Value → Value → St → Outcome Int) (n : Nat) : List
 def revSignO (rev : Bool) (cmp : Value → Value → St → Outcome Int) (x y : Value) (st : St) : Outcome Int :=
   bindO (cmp x y st) fun c st1 => (.ok (if rev then -c else c), st1)
 
-/-- 並んだ列のどの2つも、`cmp` で前のものが後のものより小さいか（そうなら、どの手順で並べても同じ列になる）。 -/
+/-- 並んだ列のどの2つも、`cmp` で前のものが後のものより小さく、逆に比べれば大きいか（そうなら、どの手順で並べても同じ列になる）。 -/
 def strictPairsO (cmp : Value → Value → St → Outcome Int) : List Value → St → Outcome Bool
   | [], st => (.ok true, st)
   | x :: xs, st => bindO (go x xs st) fun b st1 => if b then strictPairsO cmp xs st1 else (.ok false, st1)
 where
   go (x : Value) : List Value → St → Outcome Bool
   | [], st => (.ok true, st)
-  | y :: ys, st => bindO (cmp x y st) fun c st1 => if c < 0 then go x ys st1 else (.ok false, st1)
+  | y :: ys, st => bindO (cmp x y st) fun c st1 => bindO (cmp y x st1) fun d st2 =>
+      if c < 0 ∧ 0 < d then go x ys st2 else (.ok false, st2)
 
 /-- `rb_nmin_run`: 列 `xs` の小さい（`rev` なら大きい）`n` 個を、小さい（大きい）順に並べた列。最後の並べ替えは libc の手順なので、
 CRuby モードで3つ以上残るときは、等しいものがあれば対象外。 -/
