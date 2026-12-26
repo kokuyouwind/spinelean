@@ -9,7 +9,7 @@
 # いつも流すのは ALWAYS。ほかは、origin/main との分かれ目から変わったファイルで決める。
 #   - 検査のプログラムか、それが読む道具を変えたら、その検査（Makefile の行を足した検査も）
 #   - 書き換えのファイルを変えたら、その書き換えを試す検査（READER_CHECKS）。表にないファイルなら、表に出てくる検査を全部
-#   - 意味論を動かす Lean のファイルを変えたら、check-diff を全部
+#   - 意味論を動かす Lean のファイルを変えたら、check-diff と check-multi を全部
 #   - Lean・Spinel・CRuby の版を変えたら、全部
 # 書き換えの重なりで離れたところに響くものは、名前からは選べない。changed_programs.rb（読み方が変わったプログラム）と rewrite-mix-check が
 # 拾い、残りは main の make check が拾う
@@ -238,7 +238,7 @@ class PrChecks
 
   def checks_for(file)
     return all if PINS.include?(file)
-    return semantics.include?(file) ? @groups["check-diff"] : [] if file.end_with?(".lean")
+    return semantics.include?(file) ? @groups["check-diff"] + @groups["check-multi"] : [] if file.end_with?(".lean")
     return CLI if file.start_with?("bin/") || file == "spinelean.gemspec"
     return [] unless file.start_with?("harness/")
 
