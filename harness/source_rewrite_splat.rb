@@ -435,16 +435,18 @@ module SourceRewrite
         return name == :p ? "#{list}.empty? ? p() : #{each}; #{list}.size > 1 ? #{list} + [] : #{list}[0]" : "#{list}.empty? ? #{name}() : #{each}; nil"
       end
 
+      # `&(式)` は、数の合わない引数の例外より先に動く
+      quiet = n.is_a?(Prism::YieldNode) || quiet_block?(n.block)
       fixed = front.size + back.size
       min, max, error, short = arity(n)
       short ||= error
       given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}}, expected"
       out = ([min - fixed, 0].max..[max - fixed, 0].max).map do |k|
-        next "#{list}.size == #{k} ? raise(ArgumentError, \"wrong number of arguments #{given} #{short})\") : " if short && kw.nil? && k + fixed < called(n).map { takes(_1)[0] }.max && called(n).any? { keywords?(_1) }
+        next "#{list}.size == #{k} ? raise(ArgumentError, \"wrong number of arguments #{given} #{short})\") : " if short && kw.nil? && quiet && k + fixed < called(n).map { takes(_1)[0] }.max && called(n).any? { keywords?(_1) }
 
         "#{list}.size == #{k} ? #{bare_call(n, recv, [*front, *Array.new(k) { "#{list}[#{_1}]" }, *back], kw, block)} : "
       end
-      last = if error && kw.nil? && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments #{given} #{error})\")"
+      last = if error && kw.nil? && quiet && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments #{given} #{error})\")"
              else wrong_count(n, recv, given, kw) || "#{PREFIX}out_of_model(\"*x with more than #{[max - fixed, 0].max} elements\")"
              end
       out = out.join + last

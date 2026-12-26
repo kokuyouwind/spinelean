@@ -167,12 +167,11 @@ module SourceRewrite
 
     def range(n)
       raise GiveUp if heredocs_in?(n)
-      # 添字の `nil..nil` は、全部を指す
       index = (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && INDEXES.include?(c.name) && @parent[n].is_a?(Prism::ArgumentsNode)
-      return @edits[n] = -> { "(0..)" } if kinds(n.left) == [:nil] && kinds(n.right) == [:nil] && index
-
-      # 動くまでわからない `a..b` の添字も、両端が nil なら全部を指す。Hash のキーなら、`nil..nil` のまま
+      # 添字の `a..b` は、両端が nil なら全部を指す。Hash のキーなら、`nil..nil` のまま
       if index && @nodes.none? { |x| (x.is_a?(Prism::HashNode) || x.is_a?(Prism::ConstantReadNode) && x.name == :Hash || x.is_a?(Prism::DefNode) && INDEXES.include?(x.name)) && !generated?(x) }
+        return @edits[n] = -> { "(0..)" } if [n.left, n.right].all? { |e| e.nil? || e.is_a?(Prism::NilNode) }
+
         @indexed = true
         return @edits[n] = -> { "#{PREFIX}range_at(#{n.left ? value(n.left) : "nil"}, #{n.right ? value(n.right) : "nil"}, #{n.exclude_end?})" }
       end
@@ -206,7 +205,8 @@ module SourceRewrite
           @edits[n] = -> { "#{PREFIX}range_overlap(#{text(n.receiver)}, #{value(as[0])})" }
         elsif %i[dup clone].include?(n.name) && as.empty? && n.block.nil? && n.receiver && !settled?(unwrapped(n.receiver)) && (!generated?(n) || CopyPass::OF.value?(enclosing(n, Prism::DefNode)&.name.to_s))
           # 意味論のクラスは、`dup`・`clone` を定義できない
-          raise GiveUp if n.safe_navigation? || heredocs_in?(n)
+          # 作り直した Range に、後から足したインスタンス変数は写らない
+          raise GiveUp if n.safe_navigation? || heredocs_in?(n) || code.match?(/\binstance_variable_(?:get|defined\?)/n)
 
           @copied = true
           t = temp
@@ -273,6 +273,8 @@ module SourceRewrite
         listed = "return to_a.#{name} if !block_given? && !@b.nil? && (@a.is_a?(String) || @a.is_a?(Symbol)) && (@b.is_a?(String) || @b.is_a?(Symbol)); " if %i[each reverse_each].include?(name) && walked?(name)
         "#{listed}#{PREFIX}out_of_model(\"a Range method without a block\") unless block_given?"
       end
+      # 自作の Numeric の `<=>` は、数でない値とも比べられるかもしれない
+      text = text.gsub(/\b(a|b)\.is_a\?\(Numeric\)/) { "(#{%w[Integer Float Rational Complex].map { |c| "#{$1}.is_a?(#{c})" }.join(" || ")})" } if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\A(?:::)?Numeric\z/) }
       if code.match?(/\bTime\b/n)
         parts = code.include?("class #{TimePass::NAME}") ? "e.__sr_time_s, e.__sr_time_exact" : "e.to_i, e.nsec"
         text = text.sub("def __sr_key(e) = e") { "def __sr_key(e) = __sr_time?(e) ? [#{parts}] : e" }

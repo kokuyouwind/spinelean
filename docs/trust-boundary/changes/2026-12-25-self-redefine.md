@@ -29,3 +29,6 @@ Ruby ソースから意味論の AST への変換が広がった。新しいフ�
 - 2つの Proc を作った所が違えば、違うオブジェクトであること（`ProcSamePass#origin`）。作った所が同じなら、代入が1度しか動かないこと（`straight?`）
 
 確かめているのは `harness/self_redefine_check.rb` と `harness/source_rewrite_check.rb`。
+
+くり返しの中に書いたクラスの関数は、動くたびに元のメソッドに戻るので、書き換えない（`SelfRedefinePass#once?`）。ブロックだけの変数
+（`|; a|`）に隠れる名前は、外の代入をたどらない（`ProcSamePass#only_write`）。

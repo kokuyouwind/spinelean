@@ -65,7 +65,7 @@ class StringFlow
     case n[:t]
     when "str", "nil", "true", "false", "int", "float", "sym" then true
     when "neg" then literal?(n[:arg], scope, depth + 1)
-    when "var" then literal_var?([scope, n[:name]], scope, depth + 1)
+    when "var" then literal_var?(key(n, scope), scope, depth + 1)
     when "call" then n[:args].empty? && literal_body?(n[:name])
     when "send"
       if n[:name] == "[]" && n[:recv].is_a?(Hash) && n[:recv][:t] == "array" then n[:recv][:elems].all? { literal?(_1, scope, depth + 1) }
@@ -133,6 +133,8 @@ class StringFlow
     when "assign", "ivar_set", "cassign", "const_set" then @values[key(n, scope)] << [n[:value], scope]
     when "masgn"
       n[:targets].each_with_index { |t, i| @values[key(t, scope)] << [n[:values].size == n[:targets].size ? n[:values][i] : PART, scope] }
+      # 配列でない1つの値は、はじめの変数に入る
+      @values[key(n[:targets][0], scope)] << [n[:values][0], scope] if n[:values].size == 1 && n[:targets].size > 1
     when "call", "call_block", "call_proc" then called(n[:name], n[:args], scope)
     when "new"
       called("initialize", n[:args], scope)

@@ -4932,7 +4932,7 @@ module SpinelAst
     end
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
-    elsif name == "-@" && args.empty? && @freeze_literals && node.receiver.is_a?(Prism::StringNode)
+    elsif name == "-@" && args.empty? && @freeze_literals && recv[:t] == "str" && node.receiver.is_a?(Prism::StringNode)
       frozen_str(recv[:v])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }

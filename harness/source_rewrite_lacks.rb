@@ -83,8 +83,11 @@ module SourceRewrite
       !@known[name] && !@symbols.include?(name) && !@symbols.include?(name.delete_suffix("="))
     end
 
+    # `&(式)` の式は、メソッドがないことの例外より先に動く
+    def still_block?(n) = quiet_block?(n.block) || read_only?(n.block.expression)
+
     def missing(n)
-      return if n.safe_navigation? || env?(n.receiver) || !(h = hoist(n))
+      return if n.safe_navigation? || env?(n.receiver) || !still_block?(n) || !(h = hoist(n))
 
       if n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::ClassNode, Prism::ModuleNode).nil?
         # トップレベルの self は、メッセージでは main になる
@@ -106,7 +109,7 @@ module SourceRewrite
       ks = plain_classes.reject { |k| (t = known_methods(k)).nil? || t.include?(name) }
       known = made(n.receiver)
       ks &= known if known
-      return if ks.empty? || skipped?(n) || common?(n)
+      return if ks.empty? || skipped?(n) || common?(n) || !still_block?(n)
       return unless (h = hoist(n))
 
       fn = @guards[ks] ||= "#{LACKS}_#{@guards.size + 1}"

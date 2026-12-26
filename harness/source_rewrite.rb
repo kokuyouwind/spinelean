@@ -600,6 +600,14 @@ module SourceRewrite
       end
     end
 
+    # 呼び出しに渡すブロック b（なければ nil）を用意するだけで、何も動かず、例外にもならないか
+    def quiet_block?(b)
+      return true unless b.is_a?(Prism::BlockArgumentNode)
+
+      e = b.expression
+      e.nil? || e.is_a?(Prism::NilNode) || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || (e.is_a?(Prism::LocalVariableReadNode) && enclosing(b, Prism::DefNode)&.parameters&.block&.name == e.name)
+    end
+
     # 読むだけのもの。まわりに読むだけのものしかなければ、順番を入れ替えてよい
     def read_only?(n)
       constant?(n) || n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode) || n.is_a?(Prism::ItLocalVariableReadNode)

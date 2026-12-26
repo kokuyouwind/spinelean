@@ -133,7 +133,10 @@ module SourceRewrite
 
         e = e.receiver
       end
-      e.is_a?(Prism::LocalVariableReadNode) && @nodes.any? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == e.name && descendants(w.value).any? { |c| c.is_a?(Prism::CallNode) && c.name == :lazy } }
+      return false unless e.is_a?(Prism::LocalVariableReadNode)
+
+      ws = @nodes.select { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == e.name }
+      ws.any? && ws.all? { |w| descendants(w.value).any? { |c| c.is_a?(Prism::CallNode) && c.name == :lazy } }
     end
 
     # 作ったその場で回すか

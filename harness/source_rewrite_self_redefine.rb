@@ -75,9 +75,17 @@ module SourceRewrite
       end
     end
 
-    # クラスの本体に直接書いた `def self.f` か、1つのクラスだけが extend するモジュールの `def f`
+    # ファイルの先頭から、クラスとモジュールの本体だけをたどって着く所か
+    def once?(n)
+      n = @parent[n] while [Prism::DefNode, Prism::StatementsNode, Prism::ClassNode, Prism::ModuleNode].any? { |k| n.is_a?(k) }
+      n.is_a?(Prism::ProgramNode)
+    end
+
+    # クラスの本体に直接書いた `def self.f` か、1つのクラスだけが extend するモジュールの `def f`。
+    # くり返しの中のクラスの `def` は、動くたびに元のメソッドに戻す
     def place?(d)
       home = @parent[@parent[d]]
+      return false unless once?(d)
       return home.is_a?(Prism::ClassNode) && home.constant_path.is_a?(Prism::ConstantReadNode) if d.receiver.is_a?(Prism::SelfNode)
       return false unless d.receiver.nil? && home.is_a?(Prism::ModuleNode) && home.constant_path.is_a?(Prism::ConstantReadNode)
 

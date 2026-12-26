@@ -33,3 +33,6 @@ Ruby ソースから意味論の AST への変換が広がった。新しいフ�
 確かめているのは `harness/misfit_call_check.rb` と `harness/source_rewrite_check.rb`。
 
 `...` で受け取るメソッドは、受け取る引数の数に上限がないものとして数える（`tests/programs/misfit_forwarding.rb`）。
+
+引数の数が合わない例外と、メソッドがない例外は、`&(式)` の式を動かしてから起きる。式が何かを動かしうるときは、例外に書き換えない
+（`Pass#quiet_block?`、`tests/programs/review_argument_order.rb`）。
