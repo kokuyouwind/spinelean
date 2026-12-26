@@ -11,6 +11,7 @@ require_relative "iseq_cache"
 require_relative "core_methods"
 require_relative "string_encoding"
 require_relative "exception_identity"
+require_relative "nested_eq"
 require_relative "fresh_strings"
 require_relative "ast_pattern"
 require_relative "ast_class_body"
@@ -974,9 +975,11 @@ module SpinelAst
     end
   end
 
+  def nested_eq(program) = @own_eq ? NestedEq.mark(program) { foreign?(_1) } : program
+
   def mark_strings(root, out)
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(ExceptionIdentity.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), EXC_CLASSES) { foreign?(_1) }, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) })
+    FreshStrings.mark(ExceptionIdentity.mark(nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out)))), EXC_CLASSES) { foreign?(_1) }, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) })
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---

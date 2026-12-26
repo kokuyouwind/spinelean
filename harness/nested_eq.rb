@@ -1,0 +1,75 @@
+# frozen_string_literal: true
+
+# `==` を定義したクラスのあるプログラムの、配列・Hash・Struct の中身を比べる呼び出しの読み方（信頼する基盤。
+# docs/decisions/2026-12-27-object-identity.md）。
+#
+# 意味論の `==`（`eqH`）はメソッドを呼べないので、`[A.new] == [A.new]` や `[[A.new]].include?([A.new])` は意味論の対象外になる。
+# ユーザーの `==` を順に呼ぶ `nil.%conv("%nest_eq", a, b)`・`nil.%conv("%nest_find", "include?", xs, x)` に読む。どちらも、
+# 比べるものが入れ子でなければ前と同じ `==` を呼ぶ。
+module NestedEq
+  module_function
+
+  # 引数を `==` で比べるメソッド（引数1つでブロックなし）。値は、配列・Hash のどちらのメソッドか
+  FINDS = {
+    "include?" => %w[Array], "member?" => %w[Array], "index" => %w[Array], "find_index" => %w[Array], "rindex" => %w[Array],
+    "count" => %w[Array], "delete" => %w[Array], "assoc" => %w[Array], "rassoc" => %w[Array Hash],
+    "value?" => %w[Hash], "has_value?" => %w[Hash], "key" => %w[Hash]
+  }.freeze
+  # 引数の `===` で比べるもの。引数が配列か Hash のときだけ `==` になる
+  CASES = %w[any? all? none? one? grep].freeze
+  SCALARS = %w[int float str sym nil bool interp true false].freeze
+
+  # program: 読み終えたトップレベルの並び。foreign: 読む側が足した名前か
+  def mark(program, &foreign)
+    @count = 0
+    program.map { |top| top[:name] && foreign.call(top[:name]) ? top : walk(top) }
+  end
+
+  def walk(node)
+    case node
+    when Array then node.map { walk(_1) }
+    when Hash then rewrite(node.transform_values { walk(_1) })
+    else node
+    end
+  end
+
+  def rewrite(n)
+    case n
+    in { t: "op_call", op: "==", lhs:, rhs: }
+      scalar?(lhs) || scalar?(rhs) ? n : conv("%nest_eq", lhs, rhs)
+    in { t: "send", recv:, name:, args: [arg] } if !scalar?(recv) && !scalar?(arg)
+      send_node(n, recv, name, arg)
+    else n
+    end
+  end
+
+  def send_node(node, recv, name, arg)
+    return case_eq(node, recv, arg) if name == "==="
+
+    classes = CASES.include?(name) ? %w[Array] : FINDS[name]
+    return node unless classes
+
+    r, x = temp, temp
+    find = conv("%nest_find", { t: "str", v: name }, r, x)
+    plain = node.merge(recv: r, args: [x])
+    body = classes.reduce(plain) { |e, c| { t: "if", cond: { t: "is_a", recv: r, class: c }, then: find, else: e } }
+    # `any?(x)` などは `x === e`。`x` が配列か Hash のときだけ `==` になる
+    body = %w[Array Hash].reduce(plain) { |e, c| { t: "if", cond: { t: "is_a", recv: x, class: c }, then: body, else: e } } if CASES.include?(name)
+    set(r, recv, set(x, arg, body))
+  end
+
+  # `x === v` は、x が配列か Hash なら `==` と同じ
+  def case_eq(node, recv, arg)
+    return conv("%nest_eq", recv, arg) if container?(recv)
+
+    r, x = temp, temp
+    body = %w[Array Hash].reduce(node.merge(recv: r, args: [x])) { |e, c| { t: "if", cond: { t: "is_a", recv: r, class: c }, then: conv("%nest_eq", r, x), else: e } }
+    set(r, recv, set(x, arg, body))
+  end
+
+  def set(var, value, rest) = { t: "seq", first: { t: "assign", name: var[:name], value: }, second: rest }
+  def temp = { t: "var", name: "%nest#{@count += 1}" }
+  def scalar?(node) = SCALARS.include?(node[:t])
+  def container?(node) = %w[array hash].include?(node[:t])
+  def conv(name, *args) = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: name }, *args] }
+end

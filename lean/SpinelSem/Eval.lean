@@ -17417,6 +17417,164 @@ def hashFillO (inv : String → List Value → St → Outcome Value) (a : Nat) :
     bindO (if ownKey st.heap k then hashOwnKeyO inv a "[]=" [k, v] st else hashSendO a "[]=" [k, v] st) (fun _ st1 => hashFillO inv a r st1)
   | _, st => (.ok (.ref "Hash" a), st)
 
+/-- 見つかったものの並び `l` から、メソッド `f` の結果を作る。 -/
+def arrSearchRes (a : Nat) (xs : List Value) (f : String) (l : List (Value × Nat)) (st : St) : Outcome Value :=
+  match f with
+  | "include?" => (.ok (.bool !l.isEmpty), st)
+  | "count" => (.ok (.int l.length), st)
+  | "rindex" => (.ok ((l.head?.map (fun p => Value.int p.2)).getD .nil), st)
+  | "delete" =>
+    if l.isEmpty then (.ok .nil, st)
+    else match arrGet st.heap a with
+      | some _ => (.ok ((l.getLast?.map (·.1)).getD .nil),
+          st.setHeap a (.arr ((xs.zipIdx.filter (fun p => !(l.any (fun q => q.2 == p.2)))).map (·.1))))
+      | none => (.error (.outOfModel "Array#delete on a frozen Array"), st)
+  | _ => (.ok ((l.head?.map (·.1)).getD .nil), st)
+
+/-! ### 入れ子の中のオブジェクトの `==`（docs/decisions/2026-12-27-object-identity.md）
+
+配列・Hash・Struct の `==` は、要素ごとに `rb_equal(e, f)` で比べ、要素が `==` を定義したクラスのオブジェクトなら、そのメソッドを
+呼ぶ。`eqH` はメソッドを呼べないので、ここで状態を渡しながら順に比べる。`==` を定義するプログラムの `a == b`・`include?` などを、
+`harness/nested_eq.rb` が `nil.%conv("%nest_eq", a, b)`・`nil.%conv("%nest_find", "include?", xs, x)` に読む。 -/
+
+def nestDeepError : Error := .outOfModel "== between structs nested too deep (or containing themselves)"
+
+/-- 番地 `a`・`b` の中身が、比べている間に変わっていないか。CRuby は変わった中身を読み続けるが、意味論では対象外にする。 -/
+def nestKept (h h' : Heap) (a b : Nat) : Bool :=
+  let same (n : Nat) := match h[n]?, h'[n]? with
+    | some x, some y => x.same y
+    | _, _ => false
+  same a && same b
+
+/-- 値の組を前から順に `eq` で比べ、違うものが見つかったら false。 -/
+def nestAllO (eq : Value → Value → St → Outcome Value) (h : Heap) (a b : Nat) : List (Value × Value) → St → Outcome Value
+  | [], st => (.ok (.bool true), st)
+  | (x, y) :: r, st =>
+    bindO (eq x y st) fun t st1 =>
+      if !t.truthy then (.ok (.bool false), st1)
+      else if nestKept h st1.heap a b then nestAllO eq h a b r st1
+      else (.error (.outOfModel "== that changes an Array, a Hash or a Struct being compared"), st1)
+
+/-- Hash の組の列 `es` の、キーが `fs` にもある組の値の組を並べる。`fs` にないキーが出たら、そこで比べ終わって false なので、
+2つ目の値を `false` にして止める。 -/
+def nestHashPairs (h : Heap) (fs : List (Value × Value)) : List (Value × Value) → Except Error (List (Value × Value) × Bool)
+  | [] => .ok ([], true)
+  | (k, v) :: r =>
+    if isNaNKey k && hasNaNKey fs then .error (.outOfModel "Hash#== with NaN keys on both sides (compared by identity)")
+    else match hashLookupR h fs k with
+      | .ok (some w) => (nestHashPairs h fs r).map (fun t => ((v, w) :: t.1, t.2))
+      | .ok none => .ok ([], false)
+      | .error e => .error e
+
+/-- `nestHashPairs` の組をどれも `eq` で比べる。 -/
+def nestHashO (eq : Value → Value → St → Outcome Value) (a b : Nat) (es fs : List (Value × Value)) (st : St) : Outcome Value :=
+  match nestHashPairs st.heap fs es with
+  | .ok (ps, whole) => bindO (nestAllO eq st.heap a b ps st) fun t st1 => (.ok (.bool (t.truthy && whole)), st1)
+  | .error e => (.error e, st)
+
+/-- 配列・Hash の右辺になる変換（`to_ary`・`to_hash`）を持ちうるオブジェクトか。持つなら CRuby は左右を入れ替えて `==` を呼ぶ。 -/
+def nestConvs (h : Heap) (c : String) : Bool :=
+  ["to_ary", "to_hash", "method_missing", "respond_to?", "respond_to_missing?"].any (definesH h c)
+
+/-- `v == w`。配列・Hash・Struct どうしは中身を `rb_equal`（同じオブジェクトなら真、違えば `==`）で順に比べる。 -/
+def nestEqO (mode : IntMode) (inv : String → List Value → St → Outcome Value) : Nat → Value → Value → St → Outcome Value
+  | 0, _, _, st => (.error nestDeepError, st)
+  | n + 1, v, w, st =>
+    let eq := fun x y s => if (match x with | .ref _ _ => decide (x = y) | _ => false) then (.ok (.bool true), s) else nestEqO mode inv n x y s
+    match v, w with
+    | .float x, .float y =>
+      if x.isNaN && y.isNaN then (.error (.outOfModel "== that compares NaN objects by identity"), st) else binopD mode inv .eq v w st
+    | .ref c a, .ref d b =>
+      if cmpClassH st.heap c then binopD mode inv .eq v w st
+      else if a = b then (.ok (.bool true), st)
+      else if c = "Array" ∧ d = "Array" then
+        match arrGetF st.heap a, arrGetF st.heap b with
+        | some xs, some ys => if xs.length = ys.length then nestAllO eq st.heap a b (xs.zip ys) st else (.ok (.bool false), st)
+        | _, _ => (.error danglingError, st)
+      else if c = "Hash" ∧ d = "Hash" then
+        match hashGetF st.heap a, hashGetF st.heap b with
+        | some (es, _, _), some (fs, _, _) => if es.length = fs.length then nestHashO eq a b es fs st else (.ok (.bool false), st)
+        | _, _ => binopD mode inv .eq v w st
+      else match structMembersH st.heap c with
+        | some ms =>
+          if c ≠ d then (.ok (.bool false), st)
+          else nestAllO eq st.heap a b (ms.map fun m => (structField st.heap a m, structField st.heap b m)) st
+        | none =>
+          if (c = "Array" ∨ c = "Hash") ∧ d ≠ "Array" ∧ d ≠ "Hash" ∧ cmpClassH st.heap d then
+            if nestConvs st.heap d then (.error (.outOfModel "== with an object that may convert to an Array or a Hash"), st) else (.ok (.bool false), st)
+          else binopD mode inv .eq v w st
+    | _, _ => binopD mode inv .eq v w st
+
+/-- `rb_equal(v, w)`。 -/
+def nestSameEqO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v w : Value) (st : St) : Outcome Value :=
+  if (match v with | .ref _ _ => decide (v = w) | _ => false) then (.ok (.bool true), st) else nestEqO mode inv (st.heap.length + 1) v w st
+
+/-- 並び `ps`（比べる値, 答え, 位置）を順に見て、`x` と等しいものを集める。`flip` なら `x === e` の向き（`any?(x)` など）。`want` は集める
+答え（`all?(x)` は偽のものを探す）、`stop` は
+最初の1つで止まるか。途中で番地 `a` の中身が変わったら対象外。 -/
+def nestFindRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (h : Heap) (a : Nat) (x : Value) (flip want : Bool) (stop : Nat) :
+    List (Value × Value × Nat) → St → Outcome (List (Value × Nat))
+  | [], st => (.ok [], st)
+  | (e, y, i) :: r, st =>
+    bindO (if flip then nestSameEqO mode inv x e st else nestSameEqO mode inv e x st) fun t st1 =>
+      if !nestKept h st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
+      else if t.truthy == want then
+        if stop ≤ 1 then (.ok [(y, i)], st1)
+        else bindO (nestFindRun mode inv h a x flip want (stop - 1) r st1) fun l st2 => (.ok ((y, i) :: l), st2)
+      else nestFindRun mode inv h a x flip want stop r st1
+
+/-- 配列・Hash の、引数と `==` で比べて探すメソッド `f`。 -/
+def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (f : String) (r x : Value) (st : St) : Outcome Value :=
+  let oom : Outcome Value := (.error (.outOfModel s!"{r.className}#{f} that compares objects"), st)
+  match r with
+  | .ref "Array" a =>
+    match arrGetF st.heap a with
+    | none => (.error danglingError, st)
+    | some xs =>
+      let all := (xs.zipIdx).map fun p => (p.1, p.1, p.2)
+      let part (n : Nat) := all.filterMap fun p => match p.1 with
+        | .ref "Array" b => ((arrGetF st.heap b).bind (·[n]?)).map fun e => (e, p.2.1, p.2.2)
+        | _ => none
+      let run flip stop ps k (want := true) := bindO (nestFindRun mode inv st.heap a x flip want stop ps st) k
+      let first (l : List (Value × Nat)) (g : Value × Nat → Value) := (l.head?.map g).getD .nil
+      match f with
+      | "include?" | "member?" => run false 1 all fun l s => (.ok (.bool !l.isEmpty), s)
+      | "index" | "find_index" => run false 1 all fun l s => (.ok (first l (fun p => .int p.2)), s)
+      | "rindex" => run false 1 all.reverse fun l s => (.ok (first l (fun p => .int p.2)), s)
+      | "count" => run false (xs.length + 1) all fun l s => (.ok (.int l.length), s)
+      | "delete" => run false (xs.length + 1) all fun l s => arrSearchRes a xs "delete" l s
+      | "assoc" => run false 1 (part 0) fun l s => (.ok (first l (·.1)), s)
+      | "rassoc" => run false 1 (part 1) fun l s => (.ok (first l (·.1)), s)
+      | "any?" => run true 1 all fun l s => (.ok (.bool !l.isEmpty), s)
+      | "all?" => run true 1 all (want := false) fun l s => (.ok (.bool l.isEmpty), s)
+      | "none?" => run true 1 all fun l s => (.ok (.bool l.isEmpty), s)
+      | "one?" => run true 2 all fun l s => (.ok (.bool (l.length == 1)), s)
+      | "grep" => run true (xs.length + 1) all fun l s => allocO "Array" (.arr (l.map (·.1))) s
+      | _ => oom
+  | .ref "Hash" a =>
+    match hashGetF st.heap a with
+    | none => oom
+    | some (es, _, _) =>
+      let vals := (es.zipIdx).map fun p => (p.1.2, p.1.1, p.2)
+      let run k := bindO (nestFindRun mode inv st.heap a x (f = "rassoc") true 1 vals st) k
+      match f with
+      | "value?" | "has_value?" => run fun l s => (.ok (.bool !l.isEmpty), s)
+      | "key" => run fun l s => (.ok ((l.head?.map (·.1)).getD .nil), s)
+      | "rassoc" => run fun l s => match l.head?.bind (fun p => es[p.2]?) with
+        | some (k, v) => allocO "Array" (.arr [k, v]) s
+        | none => (.ok .nil, s)
+      | _ => oom
+  | _ => oom
+
+@[simp] def nestConvNames : List String := ["%nest_eq", "%nest_find"]
+
+/-- `nil.%conv(k, vs)` のうち、ユーザーの `==` を呼ぶもの。 -/
+def nestConvO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (k : String) (vs : List Value) (st : St) : Outcome Value :=
+  match k, vs with
+  | "%nest_eq", [v, w] => nestEqO mode inv (st.heap.length + 1) v w st
+  | "%nest_find", [.str f, r, x] => nestFindO mode inv f r x st
+  | _, _ => (.error (.outOfModel s!"{k} with {vs.length} argument(s)"), st)
+
 /-- 内部の呼び出し `nil.%conv(k, …)` のうち、`hash`・`eql?` についてのもの:
 - `%hash x`: `x.hash`
 - `%hash_lit k v k v …`: Hash リテラル
@@ -17590,7 +17748,8 @@ def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value
         | some (c, ws) => inv (ctorName c) (.obj c [] :: ws) st
         | none =>
           if k = "%inspect" then inspectConvO inv v st else
-          if hashConvNames.contains k then hashConvO mode inv k (v :: rest) st else nilConvO mode "%conv" vs st
+          if hashConvNames.contains k then hashConvO mode inv k (v :: rest) st
+          else if nestConvNames.contains k then nestConvO mode inv k (v :: rest) st else nilConvO mode "%conv" vs st
   | [.str "%hash_lit"] => allocO "Hash" (.hash [] .nil 0) st
   | _ => nilConvO mode "%conv" vs st
 
@@ -18427,20 +18586,6 @@ def arrSearchRun (mode : IntMode) (inv : String → List Value → St → Outcom
         if first then (.ok [(y, i)], st1)
         else bindO (arrSearchRun mode inv a xs x first r st1) fun l st2 => (.ok ((y, i) :: l), st2)
       else arrSearchRun mode inv a xs x first r st1
-
-/-- 見つかったものの並び `l` から、メソッド `f` の結果を作る。 -/
-def arrSearchRes (a : Nat) (xs : List Value) (f : String) (l : List (Value × Nat)) (st : St) : Outcome Value :=
-  match f with
-  | "include?" => (.ok (.bool !l.isEmpty), st)
-  | "count" => (.ok (.int l.length), st)
-  | "rindex" => (.ok ((l.head?.map (fun p => Value.int p.2)).getD .nil), st)
-  | "delete" =>
-    if l.isEmpty then (.ok .nil, st)
-    else match arrGet st.heap a with
-      | some _ => (.ok ((l.getLast?.map (·.1)).getD .nil),
-          st.setHeap a (.arr ((xs.zipIdx.filter (fun p => !(l.any (fun q => q.2 == p.2)))).map (·.1))))
-      | none => (.error (.outOfModel "Array#delete on a frozen Array"), st)
-  | _ => (.ok ((l.head?.map (·.1)).getD .nil), st)
 
 /-- 配列への `isArrSearch` のメソッド。 -/
 def arrSearchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
