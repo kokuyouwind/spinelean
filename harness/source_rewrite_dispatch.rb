@@ -41,8 +41,8 @@ module SourceRewrite
     def plan
       news = @nodes.grep(Prism::CallNode).select { |n| n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash && n.block.is_a?(Prism::BlockNode) && options_only?(n) }
       sets = @nodes.grep(Prism::CallNode).select { |n| n.name == :default_proc= && n.receiver && !n.safe_navigation? && n.arguments&.arguments&.size == 1 }
-      # 値にした Hash のクラスの new も、ブロックを渡されうる
-      return if @nodes.grep(Prism::CallNode).any? { |n| n.name == :new && n.block && n.receiver.is_a?(Prism::LocalVariableReadNode) } && code.match?(/\bdefault_proc\b/n)
+      # 値にした Hash のクラスの new も、ブロックを渡されうる（`__sr_h.default_proc = b` は library_sources/block_calls.rb の `Hash.new(&b)`）
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.name == :new && n.block && n.receiver.is_a?(Prism::LocalVariableReadNode) } && code.match?(/(?<!__sr_h\.)\bdefault_proc\b/n)
       return if (news.empty? && sets.empty?) || helpers_redefined? || code.match?(HIDDEN) || @nodes.any? { |n| hides_default?(n) }
 
       @closed = news.to_h { |n| [n, closed_text(n)] }.compact.compare_by_identity

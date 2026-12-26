@@ -187,8 +187,8 @@ module SourceRewrite
     def convert(d, ns, b)
       return if d.parameters&.keyword_rest.is_a?(Prism::ForwardingParameterNode) || ns.any? { |n| heredocs_in?(n) || (d.parameters && n.location.start_offset < d.parameters.location.end_offset) || enclosing(n, Prism::SingletonClassNode, Prism::ClassNode, Prism::DefNode) != d }
       if b
-        # 代入し直した b や、中のブロックの同じ名前の変数は、渡されたブロックではない
-        return if variables[d][b.name].any? { |n| !n.is_a?(Prism::LocalVariableReadNode) && !n.equal?(b) }
+        # 代入し直した b は、渡されたブロックではないので、はじめに別の変数に入れておく
+        return keep_block(d, ns, b) if variables[d][b.name].any? { |n| !n.is_a?(Prism::LocalVariableReadNode) && !n.equal?(b) }
         return if descendants(d).any? { |n| (n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode)) && n.locals.include?(b.name) }
       else
         name = temp
@@ -196,7 +196,20 @@ module SourceRewrite
         at, add = p ? [p.location.end_offset, ", &#{name}"] : d.rparen_loc ? [d.rparen_loc.start_offset, "&#{name}"] : [d.name_loc.end_offset, "(&#{name})"]
         @edits[d] = -> { inserted(d, at, add) }
       end
-      name ||= b.name.to_s
+      ask(ns, name || b.name.to_s)
+    end
+
+    def keep_block(d, ns, b)
+      return if heredocs_in?(d)
+
+      name = temp
+      ps = d.parameters
+      list = (ps.requireds + ps.optionals + [ps.rest] + ps.posts + ps.keywords + [ps.keyword_rest, b]).compact
+      @edits[d] = -> { rebuilt_def(d, list.sort_by { _1.location.start_offset }.map { text(_1) }, ["#{name} = #{b.name}"]) }
+      ask(ns, name)
+    end
+
+    def ask(ns, name)
       ns.each { |n| @edits[n] = n.is_a?(Prism::YieldNode) ? -> { yield_text(n, name) } : -> { "(!#{name}.nil?)" } }
     end
   end
