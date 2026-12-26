@@ -1891,6 +1891,7 @@ require_relative "source_rewrite_anonymous_records"
 require_relative "source_rewrite_bindings"
 require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_block_arguments"
+require_relative "source_rewrite_block_calls"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_body_constants"
 require_relative "source_rewrite_builtin_keywords"
@@ -1943,6 +1944,7 @@ require_relative "source_rewrite_forms"
 require_relative "source_rewrite_functions"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_global_alias"
+require_relative "source_rewrite_handed_blocks"
 require_relative "source_rewrite_hidden_class"
 require_relative "source_rewrite_hidden_self"
 require_relative "source_rewrite_hook_bodies"
@@ -2163,6 +2165,7 @@ module SourceRewrite
     UnusedBlockPass,     # ブロックを使わない組み込みのメソッドに渡したブロック（source_rewrite_unused_blocks.rb）
     MethodPass,          # Method・UnboundMethod の値（source_rewrite_methods.rb）
     YieldCallPass,       # （2回目）
+    BlockCallPass,       # `Array.new(n, &b)`・`Hash.new(&b)`・`loop(&b)`・`s.scrub { … }`（source_rewrite_block_calls.rb）
     DefaultProcPass,     # `Hash.new { |h, k| … }`（source_rewrite_dispatch.rb）
     SetBlockPass,        # `Set.new(xs) { |x| … }`（source_rewrite_dispatch.rb）
     MainIvarPass,        # main のインスタンス変数（source_rewrite_main_ivars.rb）
@@ -2212,6 +2215,9 @@ module SourceRewrite
     OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）
     KeywordPass,         # メソッドのキーワード引数
     KeywordBoxPass,      # 呼び先が文面から決まらないキーワード引数（source_rewrite_keyword_box.rb）
+    HandedBlockPass,     # ほかの段が読めない `k.new(…) { … }` と、モジュールのメソッド・クラスの関数の `&b`（source_rewrite_handed_blocks.rb）
+    ProcBlockPass,       # `|v, &b|` と `f.call(x) { … }`（source_rewrite_handed_blocks.rb）
+    PackedProcPass,      # （2回目。上の2つの段の後で、呼ぶところがそろった Proc）
     RestPass,            # （2回目）
     BodyParenPass,       # クラスの本体の文の `( … )`（source_rewrite_bodies.rb）
     BodyLocalPass,       # （2回目。ほかの書き換えが足した変数）

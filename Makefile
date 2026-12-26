@@ -138,6 +138,7 @@ check-multi: anonymous-record-check
 check-multi: argument-form-check
 check-multi: bare-call-check
 check-multi: block-argument-check
+check-multi: block-form-check
 check-multi: boundary-int-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
@@ -847,6 +848,11 @@ super-check:
 .PHONY: case-eq-check
 case-eq-check: $(LEAN_DEP)
 	$(CRUBY) harness/case_eq_check.rb
+
+# ブロックの受け渡しの残りの書き換えの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-block-forms.md）
+.PHONY: block-form-check
+block-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_form_check.rb
 
 # メソッドとブロックの引数の形の残りの書き換えの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-argument-forms.md）
 .PHONY: argument-form-check
