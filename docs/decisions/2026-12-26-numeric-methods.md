@@ -28,6 +28,8 @@ Float や Rational を渡す呼び出し、答えが Rational や Complex にな
 - 端が Integer でない Range の `max(n)` が、n の変換と負の検査より先に「can't iterate from Float」を起こしていた
 - Bignum（2^62 以上など）の `n[b, l]` と `n[b..e]` は、`b`・`l`・`b + l` が 64 ビットに収まらなければ RangeError（`long long`）。前は 0 を返していた
 - 読む前の書き換え（`round(n, half: …)` など）が、15 桁以上で、ちょうど半分の値を間違った側に丸めていた。10 万件の半分の値で CRuby と比べて、違いは 0 件
+- `bin/spinelean check` の止まった行を探す仕組み（`harness/locate.rb`）は、`sort` のブロックが呼ぶメソッドにも出力の印を入れていて、印のせいで
+  並べ替えが対象外になっていた。`<=>` が呼ぶメソッドと同じく、印を入れないようにした
 
 ## 考えた別の案
 
