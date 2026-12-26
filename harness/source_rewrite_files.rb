@@ -62,7 +62,7 @@ module SourceRewrite
     private
 
     def plan
-      @reads = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && models.include?(n.name) && !buffer?(n) }
+      @reads = @nodes.grep(Prism::ConstantReadNode).select { |n| models.include?(n.name) && !buffer?(n) }
       return if !sockets? && @reads.all? { |n| @parent[n].is_a?(Prism::ConstantPathNode) || asked?(n) }
 
       check
@@ -78,9 +78,9 @@ module SourceRewrite
       end
       @reads.each { |n| constant(n) }
       shown_classes if sockets?
-      @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) }
+      @nodes.grep(Prism::CallNode).each { |n| call(n) }
       @nodes.each { |n| @edits[n] = -> { PID } if source?(n) && !tmp?(n) }
-      @nodes.each { |n| other_each(n) if n.is_a?(Prism::CallNode) && n.name == :each && n.arguments }
+      @nodes.grep(Prism::CallNode).each { |n| other_each(n) if n.name == :each && n.arguments }
       at = @root.statements.body.first
       was = @edits[at]
       @edits[at] = -> { "#{definitions} ".b + (was ? instance_exec(&was) : inner(at)).b }
@@ -211,7 +211,7 @@ module SourceRewrite
 
     def check
       # `/tmp` と Dir.tmpdir は同じ場所のことが多いが、代わりのファイルでは別の名前になる
-      raise GiveUp if code.match?(/\b(?:mk)?tmpdir\b/n) && @nodes.any? { |n| n.is_a?(Prism::StringNode) && n.unescaped.b.start_with?("/tmp") }
+      raise GiveUp if code.match?(/\b(?:mk)?tmpdir\b/n) && @nodes.grep(Prism::StringNode).any? { |n| n.unescaped.b.start_with?("/tmp") }
       raise GiveUp if code.match?(sockets? ? SOCKET_HIDDEN : HIDDEN) || (code.match?(/\brespond_to\?/n) && code.match?(/:size\b/n)) || (code.match?(/\bStringIO\b/n) && !code.match?(/require\s*\(?\s*["']stringio["']/n))
 
       @nodes.each do |n|
@@ -275,7 +275,7 @@ module SourceRewrite
     end
 
     def taint
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :Process && !source?(@parent[n]) }
+      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == :Process && !source?(@parent[n]) }
       return if @nodes.none? { |n| source?(n) }
 
       @hot = {}.compare_by_identity
@@ -377,11 +377,11 @@ module SourceRewrite
       elsif cut?(c) || compared?(c) then nil
       elsif c.name == :call
         # どの lambda かはわからないので、全部を見る
-        @nodes.each { |x| parameters(x.parameters) if x.is_a?(Prism::LambdaNode) || (x.is_a?(Prism::BlockNode) && %i[lambda proc new].include?(@parent[x].name)) }
+        @nodes.of(Prism::LambdaNode, Prism::BlockNode).each { |x| parameters(x.parameters) if x.is_a?(Prism::LambdaNode) || (x.is_a?(Prism::BlockNode) && %i[lambda proc new].include?(@parent[x].name)) }
       elsif c.name == :open && c.receiver.nil? && args.arguments.first.equal?(n) then nil
       else
         made = c.name == :new ? :initialize : c.name
-        defs = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == made }
+        defs = @nodes.grep(Prism::DefNode).select { |d| d.name == made }
         raise GiveUp if defs.empty? || (c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode) && c.name != :new)
 
         defs.each { |d| (one = receiving(n, args, d.parameters)) ? name(:local, one.name) : parameters(d.parameters) }
@@ -551,7 +551,7 @@ module SourceRewrite
     def meta? = @meta ||= mentioned.intersect?(META) || stats? || permitted?
 
     # 権限を決めてファイルを作る形（`File.open(path, "w", 0600)`・`perm: 0600`）があるか
-    def permitted? = code.match?(/\bperm:/n) || @nodes.any? { |n| model_call?(n) && %i[open new].include?(n.name) && n.arguments&.arguments.to_a.grep_v(Prism::KeywordHashNode).size > 2 }
+    def permitted? = code.match?(/\bperm:/n) || @nodes.grep(Prism::CallNode).any? { |n| model_call?(n) && %i[open new].include?(n.name) && n.arguments&.arguments.to_a.grep_v(Prism::KeywordHashNode).size > 2 }
 
     def stats? = @stats ||= code.match?(/\bFile::Stat\b/n) || mentioned.intersect?(META - %i[chmod umask utime lutime identical? link])
 
@@ -607,7 +607,7 @@ module SourceRewrite
     # 例外の文を読みうるか。例外の値の使い方が、クラスを聞くものだけなら読まない
     def error_texts?
       names = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
-      return true if @nodes.any? { |n| n.is_a?(Prism::GlobalVariableReadNode) && n.name == :$! } || !names.all?(Prism::LocalVariableTargetNode)
+      return true if @nodes.grep(Prism::GlobalVariableReadNode).any? { |n| n.name == :$! } || !names.all?(Prism::LocalVariableTargetNode)
 
       names = names.map(&:name)
       @nodes.any? do |n|
@@ -633,11 +633,11 @@ module SourceRewrite
       c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || c.name.start_with?(PREFIX) || (c.receiver.respond_to?(:name) && (HANDLES.include?(c.receiver.name) || (sockets? && SocketForms::HANDLES.include?(c.receiver.name)) || c.receiver.name == :writer)) || (x == :FileData__sr && c.name == :io)
     end
 
-    def opens_dirs? = @opens_dirs ||= @nodes.any? { |n| model_call?(n) && n.receiver.name == :Dir && %i[new open].include?(n.name) }
+    def opens_dirs? = @opens_dirs ||= @nodes.grep(Prism::CallNode).any? { |n| model_call?(n) && n.receiver.name == :Dir && %i[new open].include?(n.name) }
 
     # 開いた Dir のオブジェクトを作るか。`Dir.foreach` は中で開く
-    def dir_objects? = opens_dirs? || @nodes.any? { |n| model_call?(n) && n.receiver.name == :Dir && n.name == :foreach }
+    def dir_objects? = opens_dirs? || @nodes.grep(Prism::CallNode).any? { |n| model_call?(n) && n.receiver.name == :Dir && n.name == :foreach }
 
-    def wanted?(k, m) = @nodes.any? { |n| (model_call?(n) && (class_owner(n) || model_of(n)) == k && (n.name == m || (n.name == :new && m == :open))) || (k == :File && m == :open && n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :open) }
+    def wanted?(k, m) = @nodes.grep(Prism::CallNode).any? { |n| (model_call?(n) && (class_owner(n) || model_of(n)) == k && (n.name == m || (n.name == :new && m == :open))) || (k == :File && m == :open && n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :open) }
   end
 end

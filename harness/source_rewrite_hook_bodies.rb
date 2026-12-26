@@ -31,11 +31,11 @@ module SourceRewrite
 
     def run
       return unchanged if !code.match?(/\bdef self\.(?:#{HOOKS.keys.join("|")})\b/n) || code.match?(HIDDEN) || code.match?(SHOWN)
-      return unchanged if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (BARE.include?(n.name) || KERNEL.include?(n.name) || %i[const_get const_defined? instance_variable_set instance_variable_get].include?(n.name)) }
+      return unchanged if @nodes.grep(Prism::DefNode).any? { |n| (BARE.include?(n.name) || KERNEL.include?(n.name) || %i[const_get const_defined? instance_variable_set instance_variable_get].include?(n.name)) }
 
       lines = @src.count("\n")
       done = 0
-      while (d = @nodes.select { |n| hook?(n) }[done])
+      while (d = @nodes.grep(Prism::DefNode).select { |n| hook?(n) }[done])
         out = begin
           @edits.clear
           replaced(d)
@@ -66,7 +66,7 @@ module SourceRewrite
       m = @parent[@parent[d]]
       raise GiveUp unless space?(m) && (d.name == :inherited) == m.is_a?(Prism::ClassNode) && still_body?(m)
       raise GiveUp if d.body.nil? || !d.body.is_a?(Prism::StatementsNode) || heredocs_in?(d)
-      raise GiveUp unless @nodes.count { |x| x.is_a?(Prism::DefNode) && x.name == d.name && x.receiver && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.then { full(_1) == full(m) } } == 1
+      raise GiveUp unless @nodes.grep(Prism::DefNode).count { |x| x.name == d.name && x.receiver && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.then { full(_1) == full(m) } } == 1
 
       ps = d.parameters
       raise GiveUp unless ps && ps.requireds.size == 1 && ps.requireds[0].is_a?(Prism::RequiredParameterNode) && ps.compact_child_nodes.size == 1
@@ -132,7 +132,7 @@ module SourceRewrite
 
     # K を継承するクラスの、最初の本体
     def subclasses(k)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Class }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Class }
 
       out = []
       names = [full(k)]
@@ -155,8 +155,8 @@ module SourceRewrite
         names << name
         out << c
       end
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :inherited }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :inherited && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.then { !_1.equal?(k) } }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :inherited }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| n.name == :inherited && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.then { !_1.equal?(k) } }
 
       # フックの def より前に継承したもの
       out.each { |c| raise GiveUp if c.location.start_offset > k.location.start_offset && c.location.start_offset < k.location.end_offset }
@@ -165,9 +165,9 @@ module SourceRewrite
 
     # 名前から、K でも K の下のクラスでもないとわかるか。`AliasP = P` のような定数は、K かもしれない
     def known_class?(name)
-      return true if @nodes.any? { |c| c.is_a?(Prism::ClassNode) && full(c) == name }
+      return true if @nodes.grep(Prism::ClassNode).any? { |c| full(c) == name }
 
-      writes = @nodes.select { |w| w.is_a?(Prism::ConstantWriteNode) && w.name.to_s == name.split("::").last }
+      writes = @nodes.grep(Prism::ConstantWriteNode).select { |w| w.name.to_s == name.split("::").last }
       return Object.const_defined?(name) if writes.empty?
 
       writes.all? { |w| w.value.is_a?(Prism::CallNode) && %i[new define].include?(w.value.name) && w.value.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(w.value.receiver.name) }
@@ -178,7 +178,7 @@ module SourceRewrite
       word = HOOKS[d.name]
       path = full(m)
       out = []
-      @nodes.each do |n|
+      @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).each do |n|
         next unless n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)
         next if (@parent[n].is_a?(Prism::ConstantPathNode) && @parent[n].parent.equal?(n)) || (space?(@parent[n]) && @parent[n].constant_path.equal?(n))
         next if n.is_a?(Prism::ConstantReadNode) && n.name != m.constant_path.slice.split("::").last.to_sym
@@ -258,7 +258,7 @@ module SourceRewrite
     # サイト s に置く本体
     def body_text(d, base, m, s)
       kept = @edits
-      @edits = {}.compare_by_identity
+      @edits = Edits.new
       target = d.name == :inherited ? s : (s.receiver.is_a?(Prism::ConstantReadNode) ? nil : @parent[@parent[s]])
       k = target ? target.constant_path.slice.split("::").last : s.receiver.name.to_s
       # 中のブロックだけの変数が、置く先のクラスの本体の変数と重なると、同じ変数になる
@@ -379,12 +379,12 @@ module SourceRewrite
 
     # self を使わない、トップレベルだけにある def か
     def top_function?(name)
-      ds = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == name }
+      ds = @nodes.grep(Prism::DefNode).select { |x| x.name == name }
       ds.size == 1 && @parent[@parent[ds[0]]].is_a?(Prism::ProgramNode) && ds[0].receiver.nil? && method_names.count(name) == 1 && descendants(ds[0]).none? do |x|
         x.is_a?(Prism::SelfNode) || x.class.name.include?("::InstanceVariable") || (x.is_a?(Prism::CallNode) && x.receiver.nil? && !KERNEL.include?(x.name))
       end
     end
 
-    def singleton_def?(m, name) = @nodes.any? { |x| x.is_a?(Prism::DefNode) && x.name == name && x.receiver.is_a?(Prism::SelfNode) && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.then { full(_1) == full(m) } }
+    def singleton_def?(m, name) = @nodes.grep(Prism::DefNode).any? { |x| x.name == name && x.receiver.is_a?(Prism::SelfNode) && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.then { full(_1) == full(m) } }
   end
 end

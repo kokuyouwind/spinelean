@@ -65,7 +65,7 @@ module SourceRewrite
 
     # クラスの使い方が全部わかるか
     def settled?(s)
-      return false if @nodes.any? { |n| (n.is_a?(Prism::ConstantPathNode) || n.is_a?(Prism::ConstantWriteNode) || n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == s.name && !n.equal?(s.top) }
+      return false if @nodes.of(Prism::ConstantPathNode, Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ConstantPathNode) || n.is_a?(Prism::ConstantWriteNode) || n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == s.name && !n.equal?(s.top) }
 
       inside = s.body ? descendants(s.body) : []
       return false if inside.any? { |x| (x.is_a?(Prism::DefNode) && (x.name == :initialize || x.receiver)) || x.is_a?(Prism::SingletonClassNode) || x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) || (x.is_a?(Prism::CallNode) && (x.name == :class || (x.name == :new && !x.receiver.is_a?(Prism::ConstantReadNode)))) }
@@ -81,7 +81,7 @@ module SourceRewrite
 
     # `x.class` の値を、`.name` と `==` のほかに使うか（`p x.class` は `K(keyword_init: true)` を出す）。rescue で受けた例外のクラスはよい
     def class_shown?
-      @nodes.any? do |n|
+      @nodes.grep(Prism::CallNode).any? do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :class
         next if only_rescued?(n.receiver)
 

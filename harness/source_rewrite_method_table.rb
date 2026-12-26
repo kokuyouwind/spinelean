@@ -39,7 +39,7 @@ module SourceRewrite
     # トップレベルに書いたクラス・モジュールの名前から、開き直したものも含めた、その文の並び
     def spaces
       @spaces ||= begin
-        all = @nodes.select { space?(_1) && _1.constant_path.is_a?(Prism::ConstantReadNode) }
+        all = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { space?(_1) && _1.constant_path.is_a?(Prism::ConstantReadNode) }
         all.select { top?(_1) }.group_by(&:name).reject { |name, _| all.any? { |n| n.name == name && !top?(n) } }
       end
     end
@@ -47,8 +47,8 @@ module SourceRewrite
     # 名前 name のクラスかモジュール（:class・:module）。このファイルのものか、組み込みのもの
     def kind_of(name)
       return spaces[name][0].is_a?(Prism::ClassNode) ? :class : :module if spaces[name]
-      return nil if @nodes.any? { |n| space?(n) && n.name == name }
-      return :class if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == name && top_write?(n) && record?(n.value) }
+      return nil if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| space?(n) && n.name == name }
+      return :class if @nodes.grep(Prism::ConstantWriteNode).any? { |n| n.name == name && top_write?(n) && record?(n.value) }
 
       CORE_NAMES.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Module) ? (Object.const_get(name).is_a?(Class) ? :class : :module) : nil
     end
@@ -76,8 +76,8 @@ module SourceRewrite
     # rescue した例外の、メッセージのほかの中身（`e.name`・`e.receiver` など）を読むか
     def error_parts_read?
       vars = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.respond_to?(:name) }
-      @nodes.any? do |n|
-        n.is_a?(Prism::CallNode) && %i[name receiver args local_variables key].include?(n.name) &&
+      @nodes.grep(Prism::CallNode).any? do |n|
+        %i[name receiver args local_variables key].include?(n.name) &&
           (n.receiver.is_a?(Prism::GlobalVariableReadNode) || (n.receiver.is_a?(Prism::LocalVariableReadNode) && vars.include?(n.receiver.name)) || n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :exception)
       end
     end
@@ -115,7 +115,7 @@ module SourceRewrite
       return unless recv.is_a?(Prism::ConstantReadNode) && (kind = kind_of(recv.name))
       # 前に定義してあるか
       return if spaces[recv.name] && spaces[recv.name][0].location.start_offset > s.location.start_offset
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == name }
+      return if @nodes.grep(Prism::DefNode).any? { |n| n.name == name }
 
       body = if MIXES.include?(name) then s.block.nil? && mix(name, as)
              elsif TABLES.include?(name) then s.block.nil? && names_of(as) && "#{name} #{as.map(&:slice).join(", ")}"
@@ -158,7 +158,7 @@ module SourceRewrite
     def own_constant?(name, const)
       return Object.const_get(name).const_defined?(const, false) && Object.const_get(name) != Object if spaces[name].nil? && CORE_NAMES.include?(name)
 
-      @nodes.any? { |n| (n.is_a?(Prism::ConstantWriteNode) || space?(n)) && n.name == const && !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }
+      @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ConstantWriteNode) || space?(n)) && n.name == const && !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }
     end
   end
 
@@ -213,15 +213,15 @@ module SourceRewrite
     # トップレベルの def を取り消した後の呼び出しは、self が main のところからだけ
     def top(r, m)
       raise GiveUp unless r.undef && !BUILTIN[m]
-      raise GiveUp unless @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == m && @parent[@parent[d]].equal?(@root) && before?(d, r.stmt) }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && (n.variable_call? || n.receiver || enclosing(n, Prism::ClassNode, Prism::ModuleNode)) } || named?(m)
+      raise GiveUp unless @nodes.grep(Prism::DefNode).any? { |d| d.name == m && @parent[@parent[d]].equal?(@root) && before?(d, r.stmt) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == m && (n.variable_call? || n.receiver || enclosing(n, Prism::ClassNode, Prism::ModuleNode)) } || named?(m)
 
       "def #{m}(*); raise NoMethodError, \"undefined method '#{m}' for main\"; end"
     end
 
     def member(r, m)
       raise GiveUp unless r.undef && ALWAYS.include?(m) && !CORE_NAMES.include?(r.space.name) || m.match?(/\A[a-z_]\w*[?!=]?\z/) && (!UNWRITTEN.include?(m) || m == :each)
-      raise GiveUp if hidden_after?(r) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && n.variable_call? && enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
+      raise GiveUp if hidden_after?(r) || @nodes.grep(Prism::CallNode).any? { |n| n.name == m && n.variable_call? && enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
 
       own = definitions(r, m)
       above = above?(r, m)
@@ -246,11 +246,11 @@ module SourceRewrite
       name = r.space.name
       raise GiveUp if WIDE.include?(name) || (r.singleton && spaces[name].nil?)
       # main や1つの値が extend したもの
-      raise GiveUp if r.space.is_a?(Prism::ModuleNode) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && arguments(n).any? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
+      raise GiveUp if r.space.is_a?(Prism::ModuleNode) && @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend && arguments(n).any? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
       # 取り消した名前の alias や `private :f` は NameError
       raise GiveUp if @nodes.any? { |n| before?(r.stmt, n) && (alias_of?(n, m) || marks?(n, m)) }
       # 上に取り消したメソッドがあるときの super は、メッセージが変わる
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)) && enclosing(n, Prism::DefNode)&.name == m }
+      raise GiveUp if @nodes.of(Prism::SuperNode, Prism::ForwardingSuperNode).any? { |n| (n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)) && enclosing(n, Prism::DefNode)&.name == m }
 
       @dead << [r, m]
       who = if r.singleton then "#{r.space.is_a?(Prism::ClassNode) ? "class" : "module"} \#{#{shown("self.name")}}"
@@ -319,11 +319,11 @@ module SourceRewrite
     end
 
     # 名前の値から m を呼ぶか、聞くか
-    def named?(m) = @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == m.to_s && !@parent[n].is_a?(Prism::UndefNode) }
+    def named?(m) = @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == m.to_s && !@parent[n].is_a?(Prism::UndefNode) }
 
     # `x.respond_to?(:f)` は、f を取り消したクラスの値なら false
     def answers
-      asks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to? }
+      asks = @nodes.grep(Prism::CallNode).select { |n| n.name == :respond_to? }
       return if asks.empty?
 
       asks.each do |n|
@@ -375,11 +375,11 @@ module SourceRewrite
     private
 
     def plan
-      @all = @nodes.filter_map { |n| prepended(n) }
+      @all = @nodes.grep(Prism::CallNode).filter_map { |n| prepended(n) }
       return if @all.empty? || code.match?(SHOWN) || code.match?(/\b(?:constants|const_get|const_defined\?)/n)
       # `singleton_class.prepend(M)` のように、読めない形の prepend が残るもの
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :prepend) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "prepend") }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :prepend && @all.none? { |p| p.stmt.equal?(n) } && arguments(n).any? { |a| a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) } }
+      raise GiveUp if @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && n.name == :prepend) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "prepend") }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :prepend && @all.none? { |p| p.stmt.equal?(n) } && arguments(n).any? { |a| a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) } }
 
       # prepend したモジュールが Enumerable などを include していると、クラスに書いたものより、そのメソッドが先に見つかる
       raise GiveUp if @all.any? { |p| !p.singleton && shadowed?(p) }
@@ -433,7 +433,7 @@ module SourceRewrite
 
     # モジュール m を、include か extend するところがあるか
     def mixed_in?(m)
-      @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[include extend].include?(n.name) && arguments(n).any? { |a| a.respond_to?(:name) && a.name == m } }
+      @nodes.grep(Prism::CallNode).any? { |n| %i[include extend].include?(n.name) && arguments(n).any? { |a| a.respond_to?(:name) && a.name == m } }
     end
 
     def own(name, ps)
@@ -441,7 +441,7 @@ module SourceRewrite
       raise GiveUp unless nodes.all?(Prism::ClassNode) && nodes.all? { _1.body.nil? || _1.body.is_a?(Prism::StatementsNode) }
       raise GiveUp unless nodes.all? { |c| body_of(c).all? { |s| declares?(s) } }
       # `C = Struct.new(…)` を開き直したもの
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == name }
+      raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| n.name == name }
 
       mods = ps.flat_map(&:mods)
       raise GiveUp if mods.uniq.size != mods.size || mods.any? { |m| mixed_elsewhere?(m, ps) || later_module?(m, ps) }
@@ -497,7 +497,7 @@ module SourceRewrite
 
     # モジュール m を、`x.is_a?(m)` などの値として使うか
     def shown_module?(m)
-      @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == m && !space?(@parent[n]) && !@parent[n].is_a?(Prism::ConstantPathNode) && @all.none? { |p| arguments(p.stmt).any? { |a| a.equal?(n) } } }
+      @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == m && !space?(@parent[n]) && !@parent[n].is_a?(Prism::ConstantPathNode) && @all.none? { |p| arguments(p.stmt).any? { |a| a.equal?(n) } } }
     end
 
     # モジュールの本体 c のメソッドを、クラス k に写す
@@ -518,7 +518,7 @@ module SourceRewrite
 
     # 写したメソッドの中では、モジュール m の定数が名前だけで見えない
     def lexical(node, line, m)
-      consts = @nodes.select { |n| (n.is_a?(Prism::ConstantWriteNode) || space?(n)) && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name == m }.map(&:name)
+      consts = @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ConstantWriteNode) || space?(n)) && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name == m }.map(&:name)
       raise GiveUp if descendants(node).any? { |n| n.is_a?(Prism::ClassVariableReadNode) || n.is_a?(Prism::ClassVariableWriteNode) || (n.is_a?(Prism::DefNode) && !n.equal?(node) && !@parent[@parent[n]].equal?(node)) }
       return line if consts.empty?
 
@@ -537,7 +537,7 @@ module SourceRewrite
     # `C::K` は、移した先の C__sr_own::K
     def own_constants(name, nodes)
       consts = nodes.flat_map { body_of(_1) }.grep(Prism::ConstantWriteNode).map(&:name)
-      @nodes.each do |n|
+      @nodes.grep(Prism::ConstantPathNode).each do |n|
         next unless n.is_a?(Prism::ConstantPathNode) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == name && consts.include?(n.name)
 
         @edits[n.parent] = -> { "#{name}#{OWN}" }
@@ -573,8 +573,8 @@ module SourceRewrite
 
     # m が、並びの中のほかのクラスにも混ぜられていて、`prepend M` が何もしないか、並びが変わりうるか
     def mixed_elsewhere?(m, ps)
-      @nodes.any? do |n|
-        n.is_a?(Prism::CallNode) && %i[include extend prepend].include?(n.name) && ps.none? { _1.stmt.equal?(n) } && arguments(n).any? { |a| a.respond_to?(:name) && a.name == m } &&
+      @nodes.grep(Prism::CallNode).any? do |n|
+        %i[include extend prepend].include?(n.name) && ps.none? { _1.stmt.equal?(n) } && arguments(n).any? { |a| a.respond_to?(:name) && a.name == m } &&
           related?(enclosing(n, Prism::ClassNode, Prism::ModuleNode), ps[0].space.name)
       end
     end
@@ -594,12 +594,12 @@ module SourceRewrite
     # 組み込みのクラス: M の def を並べる。M を値としても使うなら、祖先の並びが見えるので扱わない
     def core(name, ps)
       mods = ps.flat_map(&:mods)
-      raise GiveUp if ps.any?(&:singleton) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOK_DEFS.include?(n.name) && (!%i[included extended inherited prepended].include?(n.name) || mods.include?(@parent[@parent[n]].then { |c| space?(c) ? c.name : nil })) }
+      raise GiveUp if ps.any?(&:singleton) || @nodes.grep(Prism::DefNode).any? { |n| HOOK_DEFS.include?(n.name) && (!%i[included extended inherited prepended].include?(n.name) || mods.include?(@parent[@parent[n]].then { |c| space?(c) ? c.name : nil })) }
       defs = mods.flat_map { |m| spaces[m].flat_map { body_of(_1) } }
       raise GiveUp unless defs.all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? }
-      opened = @nodes.select { |n| space?(n) && CORE_NAMES.include?(n.name) }.flat_map { body_of(_1) }.grep(Prism::DefNode)
+      opened = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| space?(n) && CORE_NAMES.include?(n.name) }.flat_map { body_of(_1) }.grep(Prism::DefNode)
       raise GiveUp if (defs + opened).map(&:name).tally.any? { |_, k| k > 1 }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && mods.include?(n.name) && !space?(@parent[n]) && @all.none? { |p| p.space.name == name && arguments(p.stmt).include?(n) } }
+      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| mods.include?(n.name) && !space?(@parent[n]) && @all.none? { |p| p.space.name == name && arguments(p.stmt).include?(n) } }
       raise GiveUp if mods.any? { |m| spaces[m].any? { |c| c.location.start_offset > ps[0].stmt.location.start_offset } }
 
       ps.each do |p|
@@ -618,7 +618,7 @@ module SourceRewrite
       old = "#{PREFIX}own_#{d.name}"
       tree = Prism.parse(line.dup.force_encoding(@enc)).value.statements.body[0]
       # 呼び出しにブロックがあれば、書いていない super も引き継ぐ
-      passes = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == d.name && n.block }
+      passes = @nodes.grep(Prism::CallNode).any? { |n| n.name == d.name && n.block }
       own = tree.parameters&.block
       raise GiveUp if own ? own.name.nil? : passes && descendants(tree).any?(Prism::YieldNode)
       block = own ? "&#{own.name}" : ("&#{PREFIX}b" if passes)

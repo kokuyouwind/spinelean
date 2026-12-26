@@ -83,7 +83,7 @@ module SourceRewrite
 
     private
 
-    def time_reads = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :Time && !header?(n) }
+    def time_reads = @nodes.grep(Prism::ConstantReadNode).select { |n| n.name == :Time && !header?(n) }
 
     # `require "time"`（文として書いたもの）
     def library?(n)
@@ -97,9 +97,9 @@ module SourceRewrite
     def plan
       return unless @src.match?(/\bTime\b/n)
 
-      @library = @nodes.select { |n| library?(n) }
+      @library = @nodes.grep(Prism::CallNode).select { |n| library?(n) }
       times = time_reads
-      @reopened = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.slice == "Time" }
+      @reopened = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.slice == "Time" }
       return unless wanted?(times)
 
       @helpers = []
@@ -134,7 +134,7 @@ module SourceRewrite
       return @local = false if @nodes.any? { |n| n.class.name.match?(/\APrism::Constant/) && n.respond_to?(:name) && %i[ENV ENV__sr].include?(n.name) }
 
       @local = time_reads.any? { |n| maker?(n) && makes_local?(@parent[n]) } ||
-               @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && %i[getlocal localtime].include?(n.name) && !fixed_offset?(n.arguments&.arguments&.first) }
+               @nodes.grep(Prism::CallNode).any? { |n| n.receiver && %i[getlocal localtime].include?(n.name) && !fixed_offset?(n.arguments&.arguments&.first) }
     end
 
     def makes_local?(c)
@@ -201,7 +201,7 @@ module SourceRewrite
 
     # 代わりのクラスの中の計算が使うメソッドを、ファイルが組み込みのクラスで定義し直しているか（`class Integer; def +(o) = …`）
     def library_changed?
-      cores = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && INSIDE.include?(n.constant_path.slice.delete_prefix("::")) }
+      cores = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && INSIDE.include?(n.constant_path.slice.delete_prefix("::")) }
       names = cores.flat_map { |c| descendants(c) }.filter_map { |n| n.is_a?(Prism::DefNode) ? n.name : (n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped.valid_encoding?) }
       names.intersect?(TimePass.library_calls)
     end
@@ -209,7 +209,7 @@ module SourceRewrite
     def check(times)
       raise GiveUp if library_changed?
       raise GiveUp if code.match?(HIDDEN) || (code.match?(FILE_TIMES) && !code.include?("class FileData__sr")) || times.any? { |n| !maker?(n) && !asked?(n) }
-      raise GiveUp if @nodes.any? do |n|
+      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ConstantPathNode, Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantOrWriteNode, Prism::CallNode).any? do |n|
         case n
         when Prism::ClassNode then n.superclass&.slice&.match?(/\A(?:::)?Time\z/)
         when Prism::ConstantPathNode then n.slice.match?(/\A(?:(?:Object)?::)?Time\b/)
@@ -297,7 +297,7 @@ module SourceRewrite
     def hide_name
       caught = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
       raise GiveUp unless caught.all?(Prism::LocalVariableTargetNode)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inspect message class].include?(n.name) && !added?(n) && !file_class?(n) && !(n.name != :class && plain_class?(n)) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| %i[inspect message class].include?(n.name) && !added?(n) && !file_class?(n) && !(n.name != :class && plain_class?(n)) }
 
       caught = caught.map(&:name).uniq
       @nodes.each do |n|

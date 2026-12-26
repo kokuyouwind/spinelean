@@ -39,10 +39,10 @@ module SourceRewrite
     private
 
     def plan
-      news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash && n.block.is_a?(Prism::BlockNode) && options_only?(n) }
-      sets = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :default_proc= && n.receiver && !n.safe_navigation? && n.arguments&.arguments&.size == 1 }
+      news = @nodes.grep(Prism::CallNode).select { |n| n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash && n.block.is_a?(Prism::BlockNode) && options_only?(n) }
+      sets = @nodes.grep(Prism::CallNode).select { |n| n.name == :default_proc= && n.receiver && !n.safe_navigation? && n.arguments&.arguments&.size == 1 }
       # 値にした Hash のクラスの new も、ブロックを渡されうる
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.block && n.receiver.is_a?(Prism::LocalVariableReadNode) } && code.match?(/\bdefault_proc\b/n)
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.name == :new && n.block && n.receiver.is_a?(Prism::LocalVariableReadNode) } && code.match?(/\bdefault_proc\b/n)
       return if (news.empty? && sets.empty?) || helpers_redefined? || code.match?(HIDDEN) || @nodes.any? { |n| hides_default?(n) }
 
       @closed = news.to_h { |n| [n, closed_text(n)] }.compact.compare_by_identity
@@ -105,7 +105,7 @@ module SourceRewrite
       when :default_proc then call.(:default_proc, :default_proc) if as.empty?
       when :default_proc= then as[0].is_a?(Prism::ArrayNode) ? raise(GiveUp) : call.(:set_proc, :set_proc, -> { "(#{text(as[0])})" })
       # 自作の dig には、残りのキーをまとめて渡すことになる
-      when :dig then plain && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :dig } && !as.empty? ? call.(:dig, :dig, -> { "[#{as.map { text(_1) }.join(", ")}]" }) : raise(GiveUp)
+      when :dig then plain && @nodes.grep(Prism::DefNode).none? { |d| d.name == :dig } && !as.empty? ? call.(:dig, :dig, -> { "[#{as.map { text(_1) }.join(", ")}]" }) : raise(GiveUp)
       when :values_at
         raise GiveUp unless plain
 
@@ -117,7 +117,7 @@ module SourceRewrite
         end
       when :sub, :sub!, :gsub, :gsub!
         return unless as.size == 2 && !string?(as[1])
-        raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+        raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name }
 
         s, r, h = temp, temp, temp
         m = temp
@@ -152,7 +152,7 @@ module SourceRewrite
     def proc_name?(n)
       return false unless n.is_a?(Prism::LocalVariableReadNode)
 
-      @nodes.any? { |x| x.is_a?(Prism::BlockParameterNode) && x.name == n.name } &&
+      @nodes.grep(Prism::BlockParameterNode).any? { |x| x.name == n.name } &&
         @nodes.none? { |x| x.respond_to?(:name) && x.name == n.name && x.class.name.match?(/LocalVariable(?!Read)/) }
     end
 
@@ -184,7 +184,7 @@ module SourceRewrite
     def maybe_hash?(r)
       case r
       when nil, Prism::SelfNode, Prism::ArrayNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode, Prism::SymbolNode, Prism::LambdaNode then false
-      when Prism::ConstantReadNode then !CORE_NAMES.include?(r.name) && !%i[ENV ARGV].include?(r.name) && @nodes.none? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == r.name }
+      when Prism::ConstantReadNode then !CORE_NAMES.include?(r.name) && !%i[ENV ARGV].include?(r.name) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).none? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == r.name }
       else true
       end
     end
@@ -226,9 +226,9 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == :Set } || code.match?(/\bdef (?:map|nil\?|each_entry|hash|eql\?)(?!\w)/n)
+      return if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == :Set } || code.match?(/\bdef (?:map|nil\?|each_entry|hash|eql\?)(?!\w)/n)
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Set && n.block.is_a?(Prism::BlockNode) && !heredocs_in?(n)
 
         as = n.arguments&.arguments || []
@@ -336,7 +336,7 @@ module SourceRewrite
 
     # クラスの関数 f が、クラスごとに、呼び出し n より前の本体に1度だけ書いてあるか（関数やブロックの中の def は、まだ動いていないかもしれない）
     def plain_function?(f, n)
-      ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == f && singleton_def?(d) }
+      ds = @nodes.grep(Prism::DefNode).select { |d| d.name == f && singleton_def?(d) }
       ds.all? { |d| d.location.end_offset <= n.location.start_offset } && ds.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name }.tally.values.all?(1) &&
         ds.all? { |d| enclosing(d, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::IfNode, Prism::UnlessNode).nil? }
     end
@@ -344,11 +344,11 @@ module SourceRewrite
     # クラスの関数 f（継承したものを含む）を持つ、このファイルのクラスの名前。n より前に書いたクラスだけ
     # （後のクラスは、n が動くときにまだないかもしれない）。`==` は定義し直せるので、呼ぶ側は `equal?` で比べる
     def function_holders(f, n)
-      return [] if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :equal? }
+      return [] if @nodes.grep(Prism::DefNode).any? { |d| d.name == :equal? }
 
       ks = @nodes.grep(Prism::ClassNode).select { _1.constant_path.is_a?(Prism::ConstantReadNode) }
       before = ks.select { _1.location.start_offset < n.location.start_offset }.map(&:name)
-      out = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == f && singleton_def?(d) }.filter_map { |d| enclosing(d, Prism::ClassNode)&.name }
+      out = @nodes.grep(Prism::DefNode).select { |d| d.name == f && singleton_def?(d) }.filter_map { |d| enclosing(d, Prism::ClassNode)&.name }
       loop do
         more = ks.select { |k| k.superclass.is_a?(Prism::ConstantReadNode) && out.include?(k.superclass.name) }.map(&:name) - out
         return out.uniq & before if more.empty?

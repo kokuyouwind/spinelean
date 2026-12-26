@@ -20,9 +20,9 @@ module SourceRewrite
     private
 
     def plan
-      requires = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :require && n.receiver.nil? && n.block.nil? && n.arguments&.arguments&.size == 1 }
+      requires = @nodes.grep(Prism::CallNode).select { |n| n.name == :require && n.receiver.nil? && n.block.nil? && n.arguments&.arguments&.size == 1 }
       odd = requires.reject { |n| library(n) && (@root.statements.body.include?(n) || unused?(n) && ADDS.key?(library(n)) && inert?(library(n))) }
-      return if odd.empty? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[require raise].include?(n.name) } || code.match?(/\$LOAD(?:ED_FEATURES|_PATH)|\$[:"]|\bautoload\b/n)
+      return if odd.empty? || @nodes.grep(Prism::DefNode).any? { |n| %i[require raise].include?(n.name) } || code.match?(/\$LOAD(?:ED_FEATURES|_PATH)|\$[:"]|\bautoload\b/n)
 
       odd.each { |n| library(n) ? named(n, library(n)) : computed(n) }
       return if @edits.empty?
@@ -84,10 +84,10 @@ module SourceRewrite
 
     # LoadError の path。`require` のほかに LoadError を作らないファイルだけ
     def paths
-      asked = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :path && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.arguments.nil? }
+      asked = @nodes.grep(Prism::CallNode).select { |n| n.name == :path && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.arguments.nil? }
       return if asked.empty?
       # path を持たない LoadError を上げることになる
-      raise GiveUp if code.match?(/\bdef path\b|:path\b/n) || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :LoadError && !@parent[n].is_a?(Prism::RescueNode) } || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :require_relative }
+      raise GiveUp if code.match?(/\bdef path\b|:path\b/n) || @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == :LoadError && !@parent[n].is_a?(Prism::RescueNode) } || @nodes.grep(Prism::CallNode).any? { |n| n.name == :require_relative }
 
       asked.each do |n|
         r = enclosing(n, Prism::RescueNode)

@@ -31,13 +31,13 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && (n.block.is_a?(Prism::BlockNode) ? CHUNKS.include?(n.name) || n.name == :produce : SLICES.key?(n.name)) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| (n.block.is_a?(Prism::BlockNode) ? CHUNKS.include?(n.name) || n.name == :produce : SLICES.key?(n.name)) }
       return if calls.empty? || helpers_redefined?
 
       @named = method_names
       @used = []
       # chunk_while などの値は nil でない
-      @nodes.each { |n| @edits[n] = -> { "#{text(n.receiver)}.to_a" } if n.is_a?(Prism::CallNode) && n.name == :to_a && n.safe_navigation? && n.arguments.nil? && n.block.nil? && calls.include?(n.receiver) && !n.receiver.safe_navigation? && !@named.include?(n.receiver.name) }
+      @nodes.grep(Prism::CallNode).each { |n| @edits[n] = -> { "#{text(n.receiver)}.to_a" } if n.name == :to_a && n.safe_navigation? && n.arguments.nil? && n.block.nil? && calls.include?(n.receiver) && !n.receiver.safe_navigation? && !@named.include?(n.receiver.name) }
       calls.each { |n| n.name == :produce ? produce(n) : slice(n) }
       prepend_definitions { @used.uniq.map { |k| DEFS[k] }.join } unless @used.empty?
     end

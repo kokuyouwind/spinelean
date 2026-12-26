@@ -33,9 +33,9 @@ module SourceRewrite
     private
 
     def plan
-      @marks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
+      @marks = @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
       return if @marks.empty? || shown? || helpers_redefined?
-      return if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (MARKS + CLASS_MARKS + HOOK_DEFS + %i[class respond_to?]).include?(d.name) }
+      return if @nodes.grep(Prism::DefNode).any? { |d| (MARKS + CLASS_MARKS + HOOK_DEFS + %i[class respond_to?]).include?(d.name) }
 
       # 名前から、それを持つクラス・モジュールの並び。@singles はクラスの関数
       @entries, @singles = Array.new(2) { Hash.new { |h, m| h[m] = [] } }
@@ -192,15 +192,15 @@ module SourceRewrite
 
     def check_names
       raise GiveUp if (@entries.keys + @singles.keys).any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
-      raise GiveUp if @entries.key?(:new) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) && !added?(n) }
+      raise GiveUp if @entries.key?(:new) || @nodes.grep(Prism::CallNode).any? { |n| %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) && !added?(n) }
       # 定義を取り消すと、上のクラスの可視性に戻る。`respond_to?` などの別名は、名前では見つからない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::UndefNode) || n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) || (old = aliased_name(n)) && (NAMED + %i[is_a?]).include?(old) }
       # 組み込みのクラスに足した private は、リテラルからの呼び出しも断られる。モジュールから入ることもある
       owners = (@entries.values + @singles.values).flatten.map(&:owner)
       raise GiveUp if owners.any? { CORE_NAMES.include?(_1) } || spaces.each_key.any? { CORE_NAMES.include?(_1) } && owners.any? { spaces[_1][0].is_a?(Prism::ModuleNode) }
       # extend は、クラスの値にモジュールのメソッドを持たせる
-      raise GiveUp if @entries.values.flatten.any? { |e| spaces[e.owner][0].is_a?(Prism::ModuleNode) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend }
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && hidden?(n.unescaped.to_sym) && !harmless?(n) }
+      raise GiveUp if @entries.values.flatten.any? { |e| spaces[e.owner][0].is_a?(Prism::ModuleNode) } && @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend }
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && hidden?(n.unescaped.to_sym) && !harmless?(n) }
 
       @entries.each_value do |es|
         es.combination(2) do |a, b|
@@ -235,7 +235,7 @@ module SourceRewrite
     # 値の Symbol の名前のメソッドを呼びうるもの（`&b` の b が、受け取ったブロックでないもの。`inject(op)`）
     def named_calls?
       blocks = @nodes.grep(Prism::BlockParameterNode).filter_map(&:name)
-      @nodes.any? do |n|
+      @nodes.of(Prism::BlockArgumentNode, Prism::CallNode).any? do |n|
         case n
         when Prism::BlockArgumentNode then hidden_block?(n.expression, blocks)
         when Prism::CallNode then %i[inject reduce enum_for to_enum].include?(n.name) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) && !a.is_a?(Prism::IntegerNode) }
@@ -327,7 +327,7 @@ module SourceRewrite
       return "true" if d.nil?
       if c.is_a?(Prism::ProgramNode)
         # トップレベルの def は、どのクラスの中からも呼べる
-        raise GiveUp if @nodes.any? { |x| x.is_a?(Prism::CallNode) && x.name == d.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode) } || code.match?(/\b(?:method|send|__send__)\b/n)
+        raise GiveUp if @nodes.grep(Prism::CallNode).any? { |x| x.name == d.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode) } || code.match?(/\b(?:method|send|__send__)\b/n)
         return "true"
       end
       return "true" if singleton_def?(d) && enclosing(d, Prism::ClassNode, Prism::ModuleNode)

@@ -23,15 +23,15 @@ module SourceRewrite
     private
 
     def plan
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :=== }
+      defs = @nodes.grep(Prism::DefNode).select { |n| n.name == :=== }
       return if defs.empty?
       # 関数の中で呼ぶ Regexp#=== は、呼び出し元の `$~` を書かない
       raise GiveUp if code.match?(/\$[~&`'+1-9]|\blast_match\b/n)
-      raise GiveUp if helpers_redefined? || code.match?(REFLECTION) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && (COUNTING + GREPS + %i[is_a? respond_to? select reject each_entry]).include?(n.name) }
+      raise GiveUp if helpers_redefined? || code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { |n| (COUNTING + GREPS + %i[is_a? respond_to? select reject each_entry]).include?(n.name) }
 
       # 自作の `===` をクラスの関数として持つクラス・モジュール（継承したものも）
       @singles = defs.filter_map { |d| singleton_name(d) }
-      spaces = @nodes.select { |n| n.is_a?(Prism::ClassNode) && n.superclass.is_a?(Prism::ConstantReadNode) }
+      spaces = @nodes.grep(Prism::ClassNode).select { |n| n.superclass.is_a?(Prism::ConstantReadNode) }
       while (more = spaces.find { |c| @singles.include?(c.superclass.name) && !@singles.include?(c.name) })
         @singles << more.name
       end
@@ -80,7 +80,7 @@ module SourceRewrite
       return if mods.empty?
       raise GiveUp if code.match?(/\bextend\b/n)
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil? && (n.arguments&.arguments || []).any? { |a| !a.is_a?(Prism::ConstantReadNode) || mods.include?(a.name) }
 
         c = @parent[@parent[n]]
@@ -97,7 +97,7 @@ module SourceRewrite
         next unless c.constant_path.is_a?(Prism::ConstantReadNode) && !names.include?(c.name) && !CORE_NAMES.include?(c.name) && (c.superclass.nil? || c.superclass.is_a?(Prism::CallNode))
 
         # 上のクラスを書かずに開き直しただけのクラス（`prepend` の層など）は、いちばん上ではない
-        next if @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.name == c.name && k.superclass.is_a?(Prism::ConstantReadNode) }
+        next if @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.name && k.superclass.is_a?(Prism::ConstantReadNode) }
 
         names << c.name
         next if @mixed.include?(c.name)
@@ -128,9 +128,9 @@ module SourceRewrite
     end
 
     def module_name?(name)
-      return false if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == name }
+      return false if @nodes.grep(Prism::ConstantWriteNode).any? { |n| n.name == name }
 
-      CORE_NAMES.include?(name) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
+      CORE_NAMES.include?(name) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
     end
 
     # `p === v` の文面。p は、評価の順を変えずに引数に書ける文面

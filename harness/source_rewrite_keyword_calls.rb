@@ -264,7 +264,7 @@ module SourceRewrite
       @closed = closed_names
       @taking = keyword_names
       @used = {}
-      @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) && !@edits[n] && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
+      @nodes.grep(Prism::CallNode).each { |n| call(n) if !@edits[n] && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
       made = @nodes.grep(Prism::DefNode).to_h { [_1.name.to_s, true] }
       names = ALL.keys.select { @used[_1] && !made[_1] }
       raise GiveUp if names.any? && (KeywordCallPass.called(names) & core_names).any?
@@ -287,7 +287,7 @@ module SourceRewrite
     def core_names
       @nodes.grep(Prism::DefNode).select do |d|
         c = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
-        c && (c.is_a?(Prism::ModuleNode) || CORE_NAMES.include?(c.name) || (c.superclass && !(c.superclass.respond_to?(:name) && @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.name == c.superclass.name })))
+        c && (c.is_a?(Prism::ModuleNode) || CORE_NAMES.include?(c.name) || (c.superclass && !(c.superclass.respond_to?(:name) && @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.superclass.name })))
       end.map(&:name)
     end
 
@@ -332,7 +332,7 @@ module SourceRewrite
     def constant_receiver?(r)
       return true if r.is_a?(Prism::ConstantPathNode) && r.name.match?(/[a-z]/)
 
-      r.is_a?(Prism::ConstantReadNode) && (r.name.match?(/[a-z]/) || CORE_NAMES.include?(r.name) || @nodes.none? { |c| c.is_a?(Prism::ConstantWriteNode) && c.name == r.name })
+      r.is_a?(Prism::ConstantReadNode) && (r.name.match?(/[a-z]/) || CORE_NAMES.include?(r.name) || @nodes.grep(Prism::ConstantWriteNode).none? { |c| c.name == r.name })
     end
 
     # 名前だけで、キーワードを最後の引数の Hash にすると決まるか
@@ -375,7 +375,7 @@ module SourceRewrite
 
         c.name
       end
-      ks.uniq unless @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.superclass.respond_to?(:name) && ks.include?(c.superclass.name) }
+      ks.uniq unless @nodes.grep(Prism::ClassNode).any? { |c| c.superclass.respond_to?(:name) && ks.include?(c.superclass.name) }
     end
 
     # 受け手 r の文面を渡す。`&.` なら、nil のときは引数を読まない
@@ -424,7 +424,7 @@ module SourceRewrite
 
     def made(n, pos, kh)
       r = n.receiver
-      return if n.safe_navigation? || @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[initialize new].include?(d.name) && NEWS.key?(enclosing(d, Prism::ClassNode)&.name) }
+      return if n.safe_navigation? || @nodes.grep(Prism::DefNode).any? { |d| %i[initialize new].include?(d.name) && NEWS.key?(enclosing(d, Prism::ClassNode)&.name) }
       return class_value(n, pos, kh) if r.is_a?(Prism::LocalVariableReadNode) && !@own[:new] && !@own[:allocate] && !n.block.is_a?(Prism::BlockNode)
       return if n.block || !r.is_a?(Prism::ConstantReadNode) || own_constant?(r.name)
 
@@ -443,7 +443,7 @@ module SourceRewrite
     def class_value(n, pos, kh)
       return if splats?(pos) || n.location.slice.include?("\n") || (n.block && (n.block.expression.nil? || @own[:to_proc]))
 
-      plain = @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize && @taking[:initialize] }
+      plain = @nodes.grep(Prism::DefNode).none? { |d| d.name == :initialize && @taking[:initialize] }
       return unless plain
 
       NEWS.each_value { use(_1) }
@@ -554,9 +554,9 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :parameters }
+      return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :parameters }
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :parameters && n.receiver && !n.safe_navigation? && n.block.nil? && n.arguments&.arguments&.size == 1
 
         kh = n.arguments.arguments[0]
@@ -582,11 +582,11 @@ module SourceRewrite
     end
 
     def optional_blocks?
-      @nodes.any? { |x| x.is_a?(Prism::OptionalParameterNode) && !enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).is_a?(Prism::DefNode) }
+      @nodes.grep(Prism::OptionalParameterNode).any? { |x| !enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).is_a?(Prism::DefNode) }
     end
 
     # 組み込みのメソッドから作った Proc があるか。名前のない引数は、`lambda:` に何を渡しても変わらない
-    def from_methods? = code.match?(/&:/n) || @nodes.any? { |x| x.is_a?(Prism::CallNode) && %i[method to_proc instance_method].include?(x.name) }
+    def from_methods? = code.match?(/&:/n) || @nodes.grep(Prism::CallNode).any? { |x| %i[method to_proc instance_method].include?(x.name) }
 
     # `proc { |x| }`・`->(x) { }` と書いたもの
     def literal(r)
@@ -600,7 +600,7 @@ module SourceRewrite
       r = r.body.body[0] if r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
       return r if r.is_a?(Prism::LambdaNode)
 
-      r.block if r.is_a?(Prism::CallNode) && r.receiver.nil? && %i[proc lambda].include?(r.name) && r.block.is_a?(Prism::BlockNode) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == r.name }
+      r.block if r.is_a?(Prism::CallNode) && r.receiver.nil? && %i[proc lambda].include?(r.name) && r.block.is_a?(Prism::BlockNode) && @nodes.grep(Prism::DefNode).none? { |d| d.name == r.name }
     end
 
     def listed(b, must)

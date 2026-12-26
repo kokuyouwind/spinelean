@@ -266,7 +266,9 @@ class Growth
   end
 
   def inside(node, &blk)
-    return if [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].include?(node.class)
+    case node
+    when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then return
+    end
 
     blk.(node)
     node.compact_child_nodes.each { inside(_1, &blk) }

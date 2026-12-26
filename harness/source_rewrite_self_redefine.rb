@@ -27,9 +27,9 @@ module SourceRewrite
 
     def plan
       return unless @src.include?("define_singleton_method") && !code.match?(SEEN)
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && KEY_METHODS.include?(n.name) }
+      return if @nodes.grep(Prism::DefNode).any? { |n| KEY_METHODS.include?(n.name) }
 
-      found = @nodes.filter_map { |d| d.is_a?(Prism::DefNode) && (m = again(d)) && [d, m] }
+      found = @nodes.grep(Prism::DefNode).filter_map { |d| d.is_a?(Prism::DefNode) && (m = again(d)) && [d, m] }
       return if found.empty?
 
       found.each_with_index do |(d, m), i|
@@ -63,7 +63,7 @@ module SourceRewrite
 
     # 名前を付けている所の数。def と define_singleton_method の2つだけなら、ほかの所で定義していない
     def mentions(name)
-      @nodes.count do |n|
+      @nodes.of(Prism::DefNode, Prism::SymbolNode, Prism::StringNode).count do |n|
         (n.is_a?(Prism::DefNode) && n.name == name) || ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.delete_suffix("=") == name.to_s)
       end
     end
@@ -89,7 +89,7 @@ module SourceRewrite
       return home.is_a?(Prism::ClassNode) && home.constant_path.is_a?(Prism::ConstantReadNode) if d.receiver.is_a?(Prism::SelfNode)
       return false unless d.receiver.nil? && home.is_a?(Prism::ModuleNode) && home.constant_path.is_a?(Prism::ConstantReadNode)
 
-      uses = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && n.name == home.constant_path.name && !n.equal?(home.constant_path) }
+      uses = @nodes.grep(Prism::ConstantReadNode).select { |n| n.name == home.constant_path.name && !n.equal?(home.constant_path) }
       uses.size == 1 && (c = @parent[@parent[uses[0]]]).is_a?(Prism::CallNode) && c.name == :extend && c.receiver.nil? && @parent[@parent[c]].is_a?(Prism::ClassNode)
     end
   end

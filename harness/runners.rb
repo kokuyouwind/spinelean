@@ -180,10 +180,10 @@ end
 # モジュールの中から出した例外クラスの名前（harness/source_rewrite_namespaces.rb の `M__sr_E`）を、元の `M::E` に戻す
 def shown_exception(exc) = exc == "SystemExit" ? nil : exc&.gsub("__sr_", "::")
 
-def run_lean(json, mode, timeout: nil)
+def run_lean(json, mode, timeout: nil, mem: nil)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
-  out, err, status = Warm.lean(json, mode, timeout)
-  r = status ? Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err)) : run([LEAN_RUN, mode], stdin_data: json, timeout:)
+  out, err, status = Warm.lean(json, mode, timeout, mem)
+  r = status ? Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err)) : run([LEAN_RUN, mode], stdin_data: json, timeout:, mem:)
   r.tap { r.exc = shown_exception(r.exc) }
 end
 

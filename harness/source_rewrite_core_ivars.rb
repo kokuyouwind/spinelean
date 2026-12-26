@@ -80,8 +80,8 @@ module SourceRewrite
 
     # 親のない、このファイルのクラス
     def object_classes
-      own = @nodes.select { |c| c.is_a?(Prism::ClassNode) && !@opens.include?(c) }
-      raise GiveUp if @nodes.any? { |c| c.is_a?(Prism::SingletonClassNode) } || own.any? { |c| !c.constant_path.is_a?(Prism::ConstantReadNode) || CORE_NAMES.include?(c.name) || (c.superclass && own.none? { |o| o.name == (c.superclass.is_a?(Prism::ConstantReadNode) ? c.superclass.name : nil) }) }
+      own = @nodes.grep(Prism::ClassNode).select { |c| !@opens.include?(c) }
+      raise GiveUp if @nodes.any?(Prism::SingletonClassNode) || own.any? { |c| !c.constant_path.is_a?(Prism::ConstantReadNode) || CORE_NAMES.include?(c.name) || (c.superclass && own.none? { |o| o.name == (c.superclass.is_a?(Prism::ConstantReadNode) ? c.superclass.name : nil) }) }
 
       own
     end

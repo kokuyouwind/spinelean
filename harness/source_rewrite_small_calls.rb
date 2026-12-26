@@ -77,7 +77,7 @@ module SourceRewrite
 
     def range(n, as)
       return unless n.receiver.name == :Range && n.name == :new && n.block.nil? && [2, 3].include?(as.size)
-      return if @nodes.any? { |c| c.is_a?(Prism::ClassNode) && (c.name == :Range || c.superclass&.slice == "Range") }
+      return if @nodes.grep(Prism::ClassNode).any? { |c| (c.name == :Range || c.superclass&.slice == "Range") }
 
       use(n, :range) { "#{PREFIX}range(#{as.map { text(_1) }.join(", ")}#{", false" if as.size == 2})" }
     end
@@ -131,13 +131,13 @@ module SourceRewrite
     private
 
     def plan
-      loops = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :loop && n.receiver.nil? && n.arguments.nil? && n.block.nil? }
+      loops = @nodes.grep(Prism::CallNode).select { |n| n.name == :loop && n.receiver.nil? && n.arguments.nil? && n.block.nil? }
       return if loops.empty? || defined_names.include?(:loop) || @nodes.any? { |n| n.class.name.match?(/LocalVariable/) && n.respond_to?(:name) && n.name == :loop }
 
       sizes, loops = loops.partition { |n| (up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name == :size && up.arguments.nil? }
       sizes.each { |n| @edits[@parent[n]] = -> { "Float::INFINITY" } }
       # Enumerator.new の size は nil なので、変数に入れたものの size を聞きうるなら書き換えない
-      return if @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :size && sizes.none? { |l| n.receiver.equal?(l) } && !SIZED.any? { n.receiver.is_a?(_1) }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "size") }
+      return if @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::CallNode) && n.name == :size && sizes.none? { |l| n.receiver.equal?(l) } && !SIZED.any? { n.receiver.is_a?(_1) }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "size") }
 
       loops.each { |n| @edits[n] = -> { (y = temp) && "Enumerator.new { |#{y}| while true; #{y} << nil; end }" } }
     end
@@ -157,7 +157,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :clamp && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && clamp?(n.arguments&.arguments || []) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == :clamp && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && clamp?(n.arguments&.arguments || []) }
       return if calls.empty? || !code.match?(SEEN) || helpers_redefined? || defined_names.include?(:clamp) || text_order_redefined?
 
       calls.each { |n| @edits[n] = -> { "#{PREFIX}clamp(#{[n.receiver, *n.arguments.arguments].map { text(_1) }.join(", ")})" } }

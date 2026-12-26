@@ -102,7 +102,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :lazy && n.receiver && n.arguments.nil? && n.block.nil? }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == :lazy && n.receiver && n.arguments.nil? && n.block.nil? }
       return if calls.empty?
       return if helpers_redefined? || code.match?(SHOWN) || defined_names.intersect?(%i[lazy call])
 
@@ -110,15 +110,15 @@ module SourceRewrite
       # その場で回すものは、受け手が Lazy の値（`e.each_cons(2).lazy` の e など）でなければ、そのまま読む
       left = calls.select { |n| forced?(n) && !lazy_value?(n.receiver) }
       calls -= left
-      return if calls.empty? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :class && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !rescue_variable?(n.receiver) }
+      return if calls.empty? || @nodes.grep(Prism::CallNode).any? { |n| n.name == :class && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !rescue_variable?(n.receiver) }
 
       calls.each { |n| @edits[n] = -> { "#{PREFIX}lazy(#{text(n.receiver)})" } }
       # `x.chunk_while { … }.to_a` を、ast.rb は組み込みのクラスの値だけの形に読むので、名前を変える
-      grouped = @nodes.select { |n| grouped?(n) && lazy_value?(n.receiver) }
+      grouped = @nodes.grep(Prism::CallNode).select { |n| grouped?(n) && lazy_value?(n.receiver) }
       grouped.each { |n| @edits[n] = -> { "#{text(n.receiver)}.force" } }
       mentioned << :force if grouped.any?
       # 代わりのクラスのメソッドは自作のメソッドなので、`&:name` を受け取れない
-      @nodes.each { |n| plain_block(n) if n.is_a?(Prism::CallNode) && n.receiver && !n.safe_navigation? && !heredocs_in?(n) && symbol_block(n) }
+      @nodes.grep(Prism::CallNode).each { |n| plain_block(n) if n.receiver && !n.safe_navigation? && !heredocs_in?(n) && symbol_block(n) }
       prepend_definitions { definitions(left.empty? ? [] : [:lazy]) }
     end
 
@@ -135,7 +135,7 @@ module SourceRewrite
       end
       return false unless e.is_a?(Prism::LocalVariableReadNode)
 
-      ws = @nodes.select { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == e.name }
+      ws = @nodes.grep(Prism::LocalVariableWriteNode).select { |w| w.name == e.name }
       ws.any? && ws.all? { |w| descendants(w.value).any? { |c| c.is_a?(Prism::CallNode) && c.name == :lazy } }
     end
 
@@ -160,7 +160,7 @@ module SourceRewrite
 
     def inside_receiver?(c, n) = c.receiver && c.receiver.location.start_offset <= n.location.start_offset && c.receiver.location.end_offset >= n.location.end_offset
 
-    def mentioned = @mentioned ||= @nodes.filter_map { |n| n.name if n.is_a?(Prism::CallNode) && n.receiver }.concat(@nodes.grep(Prism::SymbolNode).filter_map { |n| n.unescaped.to_sym if n.unescaped.valid_encoding? && !n.unescaped.empty? }).uniq
+    def mentioned = @mentioned ||= @nodes.grep(Prism::CallNode).filter_map { |n| n.name if n.receiver }.concat(@nodes.grep(Prism::SymbolNode).filter_map { |n| n.unescaped.to_sym if n.unescaped.valid_encoding? && !n.unescaped.empty? }).uniq
 
     # `lazy` という名前の def があると、書き換えずに残した `xs.lazy` が読めない
     def definitions(unnamed)

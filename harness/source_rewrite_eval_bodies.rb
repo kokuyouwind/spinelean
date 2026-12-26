@@ -16,7 +16,7 @@ module SourceRewrite
     # クラスの本体で、self の `instance_variable_set(:@x, v)` を `@x = v` にした文面。ほかは nil
     def own_ivar(n)
       as = arguments(n)
-      return nil if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+      return nil if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name }
       return nil unless as[0].is_a?(Prism::SymbolNode) && as[0].unescaped.match?(/\A@[A-Za-z_]\w*\z/) && n.block.nil? && as.none? { |a| a.is_a?(Prism::SplatNode) }
 
       case [n.name, as.size]
@@ -27,7 +27,7 @@ module SourceRewrite
 
     # n より前に定義したクラスの種類。後で定義するクラスなら、n は NameError になる
     def defined_kind(r, n)
-      places = (spaces[r.name] || []) + @nodes.select { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == r.name }
+      places = (spaces[r.name] || []) + @nodes.grep(Prism::ConstantWriteNode).select { |w| w.name == r.name }
       raise GiveUp if places.any? && places.map { _1.location.start_offset }.min > n.location.start_offset
 
       kind_of(r.name)
@@ -36,7 +36,7 @@ module SourceRewrite
     # 1つ直すごとに読み直す。直せない形が残っても、直したところまでは使う
     def run
       return @src.dup.force_encoding(@enc) if !code.match?(/\b(?:class|module)_(?:eval|exec)\b/n) || code.match?(HIDDEN)
-      return @src.dup.force_encoding(@enc) if @nodes.any? { |n| n.is_a?(Prism::DefNode) && NAMES.include?(n.name) }
+      return @src.dup.force_encoding(@enc) if @nodes.grep(Prism::DefNode).any? { |n| NAMES.include?(n.name) }
 
       lines = @src.count("\n")
       @skipped = 0
@@ -110,7 +110,7 @@ module SourceRewrite
 
     # `remove_method "x"` の例外の name は、文面のどこかに `x` という名前があるかで、String か Symbol になる
     def run
-      return @src.dup.force_encoding(@enc) if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) && n.arguments&.arguments&.any?(Prism::StringNode) }
+      return @src.dup.force_encoding(@enc) if @nodes.grep(Prism::CallNode).any? { |n| %i[remove_method undef_method].include?(n.name) && n.arguments&.arguments&.any?(Prism::StringNode) }
 
       super
     end
@@ -491,7 +491,7 @@ module SourceRewrite
       return if names.empty?
 
       uses = @nodes.select { |x| x.class.name.include?("::LocalVariable") && x.respond_to?(:name) && names.include?(x.name) && home(x).equal?(@root) }
-      raise GiveUp if @nodes.any? { |x| x.is_a?(Prism::DefinedNode) || x.is_a?(Prism::MatchWriteNode) } || uses.any? { |x| @parent[x].is_a?(Prism::ImplicitNode) || enclosing(x, Prism::CaseMatchNode, Prism::MatchRequiredNode, Prism::MatchPredicateNode, Prism::RescueNode, Prism::ForNode) }
+      raise GiveUp if @nodes.of(Prism::DefinedNode, Prism::MatchWriteNode).any? { |x| x.is_a?(Prism::DefinedNode) || x.is_a?(Prism::MatchWriteNode) } || uses.any? { |x| @parent[x].is_a?(Prism::ImplicitNode) || enclosing(x, Prism::CaseMatchNode, Prism::MatchRequiredNode, Prism::MatchPredicateNode, Prism::RescueNode, Prism::ForNode) }
 
       # まず変数だけを替えて、読み直す
       mark = temp

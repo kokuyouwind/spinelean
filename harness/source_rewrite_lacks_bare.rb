@@ -20,9 +20,9 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[class is_a? raise method_missing].include?(n.name) }
+      return if @nodes.grep(Prism::DefNode).any? { |n| %i[class is_a? raise method_missing].include?(n.name) }
 
-      calls = @nodes.select { |n| bare?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| bare?(n) }
       return if calls.empty?
 
       calls.reverse_each do |n|
@@ -40,7 +40,7 @@ module SourceRewrite
         !Object.private_method_defined?(n.name) && !Object.method_defined?(n.name) && !top_level[n.name] && !enclosing(n, Prism::DefinedNode)
     end
 
-    def top_level = @top_level ||= @nodes.select { |n| n.is_a?(Prism::DefNode) && n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? }.to_h { [_1.name, true] }
+    def top_level = @top_level ||= @nodes.grep(Prism::DefNode).select { |n| n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? }.to_h { [_1.name, true] }
 
     def bare_call(n)
       kind, c = context(n)
@@ -86,7 +86,7 @@ module SourceRewrite
       k = c.name
       while k && !seen.include?(k)
         seen << k
-        cs = @nodes.select { |x| x.is_a?(Prism::ClassNode) && x.name == k && simple?(x) }
+        cs = @nodes.grep(Prism::ClassNode).select { |x| x.name == k && simple?(x) }
         # 組み込みのクラスは、開き直していても、もとのメソッドを持つ
         if CORE_NAMES.include?(k) || cs.empty?
           return true unless CORE_NAMES.include?(k) && Object.const_defined?(k) && (core = Object.const_get(k)).is_a?(Class)
@@ -120,7 +120,7 @@ module SourceRewrite
 
     # このファイルのモジュール m か、組み込みのモジュール m が、name を持たないか
     def module_lacks?(m, name)
-      ms = @nodes.select { |x| x.is_a?(Prism::ModuleNode) && x.name == m }
+      ms = @nodes.grep(Prism::ModuleNode).select { |x| x.name == m }
       core = Object.const_get(m) if %i[Comparable Enumerable Kernel].include?(m)
       return !core.nil? && !core.method_defined?(name) if ms.empty?
       # 開き直した組み込みのモジュールは、もとのメソッドも持つ
@@ -131,14 +131,14 @@ module SourceRewrite
 
     # c を継承するクラスが name を定義するか
     def defined_below?(c, name, single)
-      @nodes.any? { |x| x.is_a?(Prism::ClassNode) && simple?(x) && x.name != c.name && above(x.name).include?(c.name) && own_name?(x, name, single) }
+      @nodes.grep(Prism::ClassNode).any? { |x| simple?(x) && x.name != c.name && above(x.name).include?(c.name) && own_name?(x, name, single) }
     end
 
     def above(k)
       out = []
       while k && !out.include?(k)
         out << k
-        k = @nodes.find { |x| x.is_a?(Prism::ClassNode) && x.name == k && x.superclass.is_a?(Prism::ConstantReadNode) }&.superclass&.name
+        k = @nodes.grep(Prism::ClassNode).find { |x| x.name == k && x.superclass.is_a?(Prism::ConstantReadNode) }&.superclass&.name
       end
       out
     end
@@ -152,7 +152,7 @@ module SourceRewrite
 
       no_details
       read_spaces
-      missing = @nodes.select { |x| x.is_a?(Prism::ClassNode) && above(x.name).include?(c.name) }.map(&:name).uniq.reject { |k| table(k, kind == :single).then { |t| (t.open + t.hidden).include?(n.name.to_s) } }
+      missing = @nodes.grep(Prism::ClassNode).select { |x| above(x.name).include?(c.name) }.map(&:name).uniq.reject { |k| table(k, kind == :single).then { |t| (t.open + t.hidden).include?(n.name.to_s) } }
       return @edits[n] = plain if missing.empty?
 
       own = kind == :single ? "self.to_s" : "self.class.to_s"
@@ -196,7 +196,7 @@ module SourceRewrite
 
     # 足した raise の例外は、名前・受け手・引数を持たない
     def no_details
-      @details = @nodes.any? { |x| detail?(x) } || CORE_ERRORS.any? { |k| @nodes.any? { |x| space?(x) && x.name == k } } if @details.nil?
+      @details = @nodes.grep(Prism::CallNode).any? { |x| detail?(x) } || CORE_ERRORS.any? { |k| @nodes.any? { |x| space?(x) && x.name == k } } if @details.nil?
       raise GiveUp if @details
     end
   end

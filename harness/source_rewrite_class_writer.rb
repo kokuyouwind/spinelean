@@ -22,7 +22,7 @@ module SourceRewrite
     private
 
     def plan
-      @spaces = @nodes.select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) }
+      @spaces = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) }
       # モジュールに書いた `def x=` は、extend したクラスのメソッドになる
       @extended = @nodes.grep(Prism::CallNode).select { _1.name == :extend }
       defs = @nodes.grep(Prism::DefNode).select { |d| NAME.match?(d.name) && (class_level?(d) || d.receiver.nil? && extended?(space_of(d))) }
@@ -34,16 +34,16 @@ module SourceRewrite
 
     def plan_name(name, defs)
       kept = @edits.dup
-      named = @nodes.select { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.b == name.to_s.b }
-      raise GiveUp unless defs.all? { |d| one_argument?(d) && known_place?(d) && @nodes.none? { |a| attribute?(a, name) && space_of(a).equal?(space_of(d)) && extended?(space_of(a)) } }
+      named = @nodes.of(Prism::SymbolNode, Prism::StringNode).select { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.b == name.to_s.b }
+      raise GiveUp unless defs.all? { |d| one_argument?(d) && known_place?(d) && @nodes.grep(Prism::CallNode).none? { |a| attribute?(a, name) && space_of(a).equal?(space_of(d)) && extended?(space_of(a)) } }
 
       # `class << self` の attr_accessor と def の両方があると、どちらの `x=` かは、呼ぶときまで決まらない
-      raise GiveUp if @nodes.any? { |a| attribute?(a, name) && enclosing(a, Prism::SingletonClassNode) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |a| attribute?(a, name) && enclosing(a, Prism::SingletonClassNode) }
 
       @owners = classes(defs)
       # `x=` を def で書いた、オブジェクトのメソッドがあるか
-      @methods = @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == name && !defs.include?(n) }
-      @instances = @nodes.any? { |n| attribute?(n, name) || (n.is_a?(Prism::CallNode) && record?(n)) } || @methods
+      @methods = @nodes.grep(Prism::DefNode).any? { |n| n.name == name && !defs.include?(n) }
+      @instances = @nodes.grep(Prism::CallNode).any? { |n| attribute?(n, name) || (n.is_a?(Prism::CallNode) && record?(n)) } || @methods
       @helpers = {}
       named.each { |s| send_writer(@parent[@parent[s]], s, name) }
       defs.each { |d| rename(d, name) }
@@ -74,7 +74,7 @@ module SourceRewrite
       return true if class_level?(d)
 
       # include もするモジュールの `x=` は、オブジェクトのメソッドにもなる
-      @nodes.none? { |c| c.is_a?(Prism::CallNode) && c.name == :include && c.arguments&.arguments.to_a.any? { |a| a.respond_to?(:name) && a.name == s.name } } &&
+      @nodes.grep(Prism::CallNode).none? { |c| c.name == :include && c.arguments&.arguments.to_a.any? { |a| a.respond_to?(:name) && a.name == s.name } } &&
         users(s).all? { |c| (c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode)) && @parent[@parent[c]].then { |up| up.is_a?(Prism::ClassNode) || up.is_a?(Prism::ModuleNode) } }
     end
 
@@ -88,7 +88,7 @@ module SourceRewrite
         names.concat(below.map(&:name) - names)
       end
       raise GiveUp unless names.all? { |x| @spaces.any? { |s| s.name == x && s.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[s]].is_a?(Prism::ProgramNode) } }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && (names.include?(n.name) || (n.value.is_a?(Prism::ConstantReadNode) && names.include?(n.value.name))) }
+      raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| (names.include?(n.name) || (n.value.is_a?(Prism::ConstantReadNode) && names.include?(n.value.name))) }
 
       names
     end
@@ -184,7 +184,7 @@ module SourceRewrite
         return :class if @owners.include?(r.name)
 
         # 値の入った定数
-        @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == r.name } ? :unknown : raise(GiveUp)
+        @nodes.grep(Prism::ConstantWriteNode).any? { |n| n.name == r.name } ? :unknown : raise(GiveUp)
       when Prism::SelfNode then self_kind(r)
       when Prism::CallNode
         return :object if r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode)

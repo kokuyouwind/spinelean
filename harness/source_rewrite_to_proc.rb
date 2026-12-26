@@ -19,9 +19,9 @@ module SourceRewrite
 
     def plan
       # 組み込みのクラスに足した to_proc は、CorePass が扱う
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :to_proc && !((c = owner_class(n)) && CORE_NAMES.include?(c.name)) }
+      defs = @nodes.grep(Prism::DefNode).select { |n| n.name == :to_proc && !((c = owner_class(n)) && CORE_NAMES.include?(c.name)) }
       return if defs.empty?
-      raise GiveUp if code.match?(REFLECTION) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && CALLED.include?(n.name) } || first_statement.nil? || !defs.all? { |d| plain_owner?(d) }
+      raise GiveUp if code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { |n| CALLED.include?(n.name) } || first_statement.nil? || !defs.all? { |d| plain_owner?(d) }
 
       defs.each { |d| @edits[d] = -> { rename(d) } }
       @nodes.each { |n| visit(n) }
@@ -48,7 +48,7 @@ module SourceRewrite
     def still?
       return @still unless @still.nil?
 
-      @still = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_proc }.all? do |d|
+      @still = @nodes.grep(Prism::DefNode).select { |d| d.name == :to_proc }.all? do |d|
         outside = descendants(d).reject { |x| enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode) != d }
         outside.all? { |x| !x.is_a?(Prism::CallNode) || x.receiver.nil? && %i[puts p proc lambda].include?(x.name) && !method_names.include?(x.name) && (x.arguments&.arguments || []).all? { |a| [Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode].any? { a.is_a?(_1) } } } &&
           outside.none? { |x| x.class.name.match?(/Write|Target|Yield/) }
@@ -93,7 +93,7 @@ module SourceRewrite
     def helpers
       own = "!x.is_a?(Proc) && !x.is_a?(Method) && !x.is_a?(Symbol) && x.respond_to?(:#{NAME})"
       # 組み込みのクラスに足した to_proc は、後で CorePass が呼ぶ
-      core = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_proc && (c = owner_class(d)) && CORE_NAMES.include?(c.name) }
+      core = @nodes.grep(Prism::DefNode).any? { |d| d.name == :to_proc && (c = owner_class(d)) && CORE_NAMES.include?(c.name) }
       error = "raise TypeError, \"no implicit conversion of \#{x.class} into Proc\" unless x.is_a?(Proc) || x.is_a?(Method) || x.is_a?(Symbol) || x.is_a?(Hash) || x.respond_to?(:#{NAME}); " unless core
       "def #{PREFIX}block_of(x); return x if x.nil?; #{error}return x unless #{own}; f = x.#{NAME}; " \
         "f.is_a?(Proc) ? f : raise(TypeError, \"can't convert \#{x.class} to Proc (\#{x.class}#to_proc gives \#{f.class})\"); end; " \

@@ -28,7 +28,7 @@ module SourceRewrite
     end
 
     def deconstructs?
-      @nodes.any? { |n| n.is_a?(Prism::HashPatternNode) || n.is_a?(Prism::ArrayPatternNode) || n.is_a?(Prism::FindPatternNode) || (n.is_a?(Prism::CallNode) && %i[deconstruct deconstruct_keys].include?(n.name)) }
+      @nodes.of(Prism::HashPatternNode, Prism::ArrayPatternNode, Prism::FindPatternNode, Prism::CallNode).any? { |n| n.is_a?(Prism::HashPatternNode) || n.is_a?(Prism::ArrayPatternNode) || n.is_a?(Prism::FindPatternNode) || (n.is_a?(Prism::CallNode) && %i[deconstruct deconstruct_keys].include?(n.name)) }
     end
 
     def definition(k)
@@ -80,7 +80,7 @@ module SourceRewrite
 
     # classes のクラスか、それに取り込まれるかもしれないモジュール・ブロックが、names のメソッドを定義するか
     def own_method?(classes, names)
-      @nodes.any? do |d|
+      @nodes.grep(Prism::DefNode).any? do |d|
         next false unless d.is_a?(Prism::DefNode) && names.include?(d.name)
 
         (c = owner_class(d)).nil? ? !(enclosing(d, Prism::BlockNode) || enclosing(d, Prism::ModuleNode)).nil? : classes.include?(c.name)
@@ -99,7 +99,7 @@ module SourceRewrite
     end
 
     # names を Symbol で書いているか（`alias`・`alias_method`・`define_method` で定義しうる）
-    def symbols?(names) = @nodes.any? { |s| s.is_a?(Prism::SymbolNode) && names.include?(s.unescaped.to_sym) }
+    def symbols?(names) = @nodes.grep(Prism::SymbolNode).any? { |s| names.include?(s.unescaped.to_sym) }
 
     # ノード n の中の at のすぐ後ろに文面を挟む
     def after(n, at, code, params: nil)

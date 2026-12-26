@@ -21,9 +21,9 @@ module SourceRewrite
     private
 
     def plan
-      splats = @nodes.select { |n| n.is_a?(Prism::SplatNode) && n.expression }
+      splats = @nodes.grep(Prism::SplatNode).select { |n| n.expression }
       found = splats.select { |n| range?(n.expression) || walk?(n.expression) }
-      return if found.empty? || @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[to_a each].include?(d.name) && d.receiver.nil? && !own_class?(enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)) } || code.match?(/\brefine\b|\bmethod_missing\b/n)
+      return if found.empty? || @nodes.grep(Prism::DefNode).any? { |d| %i[to_a each].include?(d.name) && d.receiver.nil? && !own_class?(enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)) } || code.match?(/\brefine\b|\bmethod_missing\b/n)
 
       found.each { |n| @edits[n] = -> { "*(#{text(n.expression)}).to_a" } unless heredocs_in?(n) }
     end
@@ -47,7 +47,7 @@ module SourceRewrite
 
     def plan
       super
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode)
 
         if n.name == :[] && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash then hash_of(n)
@@ -72,7 +72,7 @@ module SourceRewrite
     def hash_of(n)
       as = n.arguments&.arguments.to_a
       return unless n.block.nil? && as.any?(Prism::SplatNode) && as.none? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::SplatNode) && a.expression.nil? } && !heredocs_in?(n)
-      return if @nodes.any? { |d| d.is_a?(Prism::ClassNode) && d.constant_path.slice == "Hash" }
+      return if @nodes.grep(Prism::ClassNode).any? { |d| d.constant_path.slice == "Hash" }
 
       @hashes = true
       @edits[n] = -> { "#{PREFIX}hash_of([#{as.map { |a| @edits[a] ? instance_exec(&@edits[a]) : inner(a) }.join(", ")}])" }
@@ -108,7 +108,7 @@ module SourceRewrite
       v = v.receiver if v.is_a?(Prism::CallNode) && v.name == :freeze && v.arguments.nil? && v.block.nil?
       return unless v.is_a?(Prism::ArrayNode) && still_strings?(v.elements)
 
-      reads = @nodes.select { |r| (r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::LocalVariableReadNode)) && r.name == e.name }
+      reads = @nodes.of(Prism::ConstantReadNode, Prism::LocalVariableReadNode).select { |r| (r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::LocalVariableReadNode)) && r.name == e.name }
       # freeze していない配列は、`*` で読むだけのとき
       v.elements if w.value.is_a?(Prism::CallNode) || reads.all? { |r| @parent[r].is_a?(Prism::SplatNode) }
     end

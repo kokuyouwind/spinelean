@@ -53,11 +53,11 @@ module SourceRewrite
 
     def ranges = @ranges ||= @nodes.grep(Prism::RangeNode).reject { |n| plain?(n) }
 
-    def made = @made ||= @nodes.select { |n| made?(n) }
+    def made = @made ||= @nodes.grep(Prism::CallNode).select { |n| made?(n) }
 
     def plan
       return unless stops?
-      raise GiveUp if code.match?(HIDDEN) || @nodes.any? { |n| blocked?(n) }
+      raise GiveUp if code.match?(HIDDEN) || @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode, Prism::ConstantPathNode, Prism::FlipFlopNode, Prism::RangeNode).any? { |n| blocked?(n) }
 
       ranges.each { |n| range(n) }
       made.each { |n| make(n) }
@@ -109,11 +109,11 @@ module SourceRewrite
       return @kinds[name] if @kinds.key?(name)
 
       @kinds[name] = [:unknown]
-      writes = @nodes.select { |w| (w.is_a?(Prism::LocalVariableWriteNode) || w.is_a?(Prism::InstanceVariableWriteNode) || w.is_a?(Prism::GlobalVariableWriteNode) || w.is_a?(Prism::ConstantWriteNode)) && w.name == name }
+      writes = @nodes.of(Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode, Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode).select { |w| (w.is_a?(Prism::LocalVariableWriteNode) || w.is_a?(Prism::InstanceVariableWriteNode) || w.is_a?(Prism::GlobalVariableWriteNode) || w.is_a?(Prism::ConstantWriteNode)) && w.name == name }
       found = writes.flat_map { |w| kinds(w.value) }.uniq
       # 値を入れないことがあるインスタンス変数は、nil のまま読まれる
       found |= [:nil] if name.start_with?("@") && writes.any? && writes.all? { |w| enclosing(w, Prism::IfNode, Prism::DefNode).is_a?(Prism::IfNode) }
-      found |= [:unknown] if writes.empty? || @nodes.any? { |w| (w.is_a?(Prism::RequiredParameterNode) || w.is_a?(Prism::OptionalParameterNode) || w.is_a?(Prism::LocalVariableTargetNode)) && w.name == name }
+      found |= [:unknown] if writes.empty? || @nodes.of(Prism::RequiredParameterNode, Prism::OptionalParameterNode, Prism::LocalVariableTargetNode).any? { |w| (w.is_a?(Prism::RequiredParameterNode) || w.is_a?(Prism::OptionalParameterNode) || w.is_a?(Prism::LocalVariableTargetNode)) && w.name == name }
       @kinds[name] = found
     end
 
@@ -121,7 +121,7 @@ module SourceRewrite
       r = n.receiver
       if r.is_a?(Prism::ConstantReadNode)
         return [:text] if r.name == :String && n.name == :new
-        return [:object] if n.name == :new && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == r.name } || r.name == :Time
+        return [:object] if n.name == :new && @nodes.grep(Prism::ClassNode).any? { |c| c.name == r.name } || r.name == :Time
       end
       return answered(n.name) if r.nil? && n.block.nil?
       return elements(r) if %i[[] first last].include?(n.name) && r.is_a?(Prism::LocalVariableReadNode)
@@ -135,7 +135,7 @@ module SourceRewrite
 
     # 配列リテラルだけを入れた変数の、要素の種類
     def elements(v)
-      writes = @nodes.select { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == v.name }
+      writes = @nodes.grep(Prism::LocalVariableWriteNode).select { |w| w.name == v.name }
       return [:unknown] unless writes.any? && writes.all? { |w| w.value.is_a?(Prism::ArrayNode) }
 
       writes.flat_map { |w| w.value.elements.flat_map { |e| kinds(e) } }.uniq
@@ -147,10 +147,10 @@ module SourceRewrite
       return @kinds[key] if @kinds.key?(key)
 
       @kinds[key] = [:unknown]
-      defs = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == name }
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == name }
       return @kinds[key] unless defs.size == 1 && defs[0].body.is_a?(Prism::StatementsNode)
 
-      early = @nodes.any? { |x| x.is_a?(Prism::ReturnNode) && enclosing(x, Prism::DefNode).equal?(defs[0]) }
+      early = @nodes.grep(Prism::ReturnNode).any? { |x| enclosing(x, Prism::DefNode).equal?(defs[0]) }
       @kinds[key] = kinds(defs[0].body) | (early ? [:unknown] : [])
     end
 
@@ -169,7 +169,7 @@ module SourceRewrite
       raise GiveUp if heredocs_in?(n)
       index = (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && INDEXES.include?(c.name) && @parent[n].is_a?(Prism::ArgumentsNode)
       # 添字の `a..b` は、両端が nil なら全部を指す。Hash のキーなら、`nil..nil` のまま
-      if index && @nodes.none? { |x| (x.is_a?(Prism::HashNode) || x.is_a?(Prism::ConstantReadNode) && x.name == :Hash || x.is_a?(Prism::DefNode) && INDEXES.include?(x.name)) && !generated?(x) }
+      if index && @nodes.of(Prism::HashNode, Prism::ConstantReadNode, Prism::DefNode).none? { |x| (x.is_a?(Prism::HashNode) || x.is_a?(Prism::ConstantReadNode) && x.name == :Hash || x.is_a?(Prism::DefNode) && INDEXES.include?(x.name)) && !generated?(x) }
         return @edits[n] = -> { "(0..)" } if [n.left, n.right].all? { |e| e.nil? || e.is_a?(Prism::NilNode) }
 
         @indexed = true
@@ -259,8 +259,8 @@ module SourceRewrite
       extra += WALKS
       extra << :step if @steps
       extra += %i[__sr_dup __sr_clone] if @copied
-      extra << :to_a if @splats || @nodes.any? { |n| n.is_a?(Prism::ForNode) }
-      extra << :=== if @nodes.any? { |n| n.is_a?(Prism::CaseNode) || (n.is_a?(Prism::CallNode) && CoreBasePass::PATTERNS.include?(n.name) && n.arguments) }
+      extra << :to_a if @splats || @nodes.any?(Prism::ForNode)
+      extra << :=== if @nodes.of(Prism::CaseNode, Prism::CallNode).any? { |n| n.is_a?(Prism::CaseNode) || (n.is_a?(Prism::CallNode) && CoreBasePass::PATTERNS.include?(n.name) && n.arguments) }
       extra += %i[== <=>] if equal_asked?
       extra += %i[== <=> eql? hash] if key_asked?
       # 代わりのクラスの中の `==` は、端どうしを比べるもの。クラスに `==` があると、ファイルのクラスが全部ヒープに置かれる
@@ -274,7 +274,7 @@ module SourceRewrite
         "#{listed}#{PREFIX}out_of_model(\"a Range method without a block\") unless block_given?"
       end
       # 自作の Numeric の `<=>` は、数でない値とも比べられるかもしれない
-      text = text.gsub(/(@?\b[ab])\.is_a\?\(Numeric\)/) { "(#{%w[Integer Float Rational Complex].map { |c| "#{$1}.is_a?(#{c})" }.join(" || ")})" } if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\A(?:::)?Numeric\z/) }
+      text = text.gsub(/(@?\b[ab])\.is_a\?\(Numeric\)/) { "(#{%w[Integer Float Rational Complex].map { |c| "#{$1}.is_a?(#{c})" }.join(" || ")})" } if @nodes.grep(Prism::ClassNode).any? { |n| n.superclass&.slice&.match?(/\A(?:::)?Numeric\z/) }
       if code.match?(/\bTime\b/n)
         parts = code.include?("class #{TimePass::NAME}") ? "e.__sr_time_s, e.__sr_time_exact" : "e.to_i, e.nsec"
         text = text.sub("def __sr_key(e) = e") { "def __sr_key(e) = __sr_time?(e) ? [#{parts}] : e" }
@@ -295,8 +295,8 @@ module SourceRewrite
 
     # メソッド name を定義するクラスの名前。文面から決まらなければ断る
     def defining(name)
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == name }
-      other = @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s && !@parent[n].is_a?(Prism::BlockArgumentNode) }
+      defs = @nodes.grep(Prism::DefNode).select { |n| n.name == name }
+      other = @nodes.grep(Prism::SymbolNode).any? { |n| n.unescaped == name.to_s && !@parent[n].is_a?(Prism::BlockArgumentNode) }
       raise GiveUp if other || defs.any? { |d| d.receiver || !@parent[@parent[d]].respond_to?(:constant_path) }
       # クラスの定義より先に Range のメソッドが動くと、まだないクラスの名前を読む。後から定義するクラスは、名前で見分ける
       first = (ranges + made).reject { |n| enclosing(n, Prism::DefNode) }.map { |n| n.location.start_offset }.min
@@ -362,7 +362,7 @@ module SourceRewrite
 
     # Range かもしれない値を Hash のキーと同じに比べうるか。Hash のキーは、入れないと別のキーになるので、広めに調べる
     def key_asked?
-      @nodes.any? do |n|
+      @nodes.of(Prism::HashNode, Prism::IndexOrWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode, Prism::CallNode).any? do |n|
         case n
         when Prism::HashNode then n.elements.any? { |e| !e.is_a?(Prism::AssocNode) || !settled?(e.key) }
         when Prism::IndexOrWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode then n.arguments&.arguments.to_a.any? { |a| !settled?(a) }
@@ -375,19 +375,19 @@ module SourceRewrite
       end
     end
 
-    def blockless?(name) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == name || name == :step && n.name == :% && !generated?(n)) && n.receiver && n.block.nil? && !settled?(unwrapped(n.receiver)) || n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s }
+    def blockless?(name) = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| n.is_a?(Prism::CallNode) && (n.name == name || name == :step && n.name == :% && !generated?(n)) && n.receiver && n.block.nil? && !settled?(unwrapped(n.receiver)) || n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s }
 
     # ブロックなしの `r.each` などを、すぐに回すところにだけ書いたファイルか（size や inspect は、配列の Enumerator と違う）
     def walked?(name)
-      @nodes.none? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s } &&
-        @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == name && n.receiver && n.block.nil? && !generated?(n) }.all? do |n|
+      @nodes.grep(Prism::SymbolNode).none? { |n| n.unescaped == name.to_s } &&
+        @nodes.grep(Prism::CallNode).select { |n| n.name == name && n.receiver && n.block.nil? && !generated?(n) }.all? do |n|
           at = n
           at = @parent[at] while @parent[at].is_a?(Prism::ParenthesesNode) || @parent[at].is_a?(Prism::StatementsNode) && @parent[@parent[at]].is_a?(Prism::ParenthesesNode) && @parent[at].body.last.equal?(at)
           # LacksPass は `x.each.to_a` を `(t = x.each; __sr_lacks_1(t, …); t.to_a)` にする
           up = @parent[at]
           next walks?(at) unless up.is_a?(Prism::LocalVariableWriteNode) && up.name.start_with?(PREFIX)
 
-          @nodes.select { |v| v.is_a?(Prism::LocalVariableReadNode) && v.name == up.name }.all? { |v| walks?(v) || (c = @parent[@parent[v]]).is_a?(Prism::CallNode) && c.name.start_with?("#{PREFIX}lacks") }
+          @nodes.grep(Prism::LocalVariableReadNode).select { |v| v.name == up.name }.all? { |v| walks?(v) || (c = @parent[@parent[v]]).is_a?(Prism::CallNode) && c.name.start_with?("#{PREFIX}lacks") }
         end
     end
 
@@ -404,7 +404,7 @@ module SourceRewrite
     end
 
     # 文面に名前があっても、Range のものとは限らないので、いつも入れなくてよいもの
-    def dropped = names_written.include?(:===) || @nodes.any? { |n| n.is_a?(Prism::CaseNode) } ? [] : [:===]
+    def dropped = names_written.include?(:===) || @nodes.any?(Prism::CaseNode) ? [] : [:===]
   end
 
   # 代わりのクラスのメソッドが返す Enumerator を読めないファイルのための、ブロックなしの呼び出しを対象外で止める RangeValuePass

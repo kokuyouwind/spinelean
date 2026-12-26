@@ -478,8 +478,8 @@ module SpinelAst
   def plain_each?
     return @plain_each unless @plain_each.nil?
 
-    eachs = find_nodes(@program_root) { _1.is_a?(Prism::DefNode) && _1.name == :each }
-    @plain_each = eachs.any? && eachs.none? { _1.parameters&.block } && eachs.flat_map { |d| find_nodes(d) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
+    eachs = find_nodes(@program_root, Prism::DefNode) { _1.is_a?(Prism::DefNode) && _1.name == :each }
+    @plain_each = eachs.any? && eachs.none? { _1.parameters&.block } && eachs.flat_map { |d| find_nodes(d, Prism::YieldNode) { _1.is_a?(Prism::YieldNode) } }.all? do |y|
       as = y.arguments&.arguments.to_a
       as.size == 1 && ![Prism::ArrayNode, Prism::SplatNode, Prism::KeywordHashNode].any? { |c| as[0].is_a?(c) }
     end

@@ -68,9 +68,9 @@ module SourceRewrite
     def set_traps
       return if @traps.nil?
       # 中身を見られない入れもの
-      raise GiveUp if code.match?(/\b(?:Struct|Data|Set|to_set|Enumerator|Enumerable|to_enum|enum_for|lazy|ObjectSpace)\b/n) || @nodes.any? { |n| enumerator?(n) }
+      raise GiveUp if code.match?(/\b(?:Struct|Data|Set|to_set|Enumerator|Enumerable|to_enum|enum_for|lazy|ObjectSpace)\b/n) || @nodes.grep(Prism::CallNode).any? { |n| enumerator?(n) }
 
-      raise GiveUp if @nodes.any? { |n| changes_midway?(n) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| changes_midway?(n) }
 
       places = @traps.slice(*PLACES.keys)
       calls = @traps.reject { |op, _| PLACES.key?(op) }.transform_keys(&:to_sym)
@@ -137,7 +137,7 @@ module SourceRewrite
     end
 
     # 定数 name が、組み込みのクラスか、このファイルのクラス・モジュールの名前か
-    def class_name?(name) = CORE_NAMES.include?(name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name } && @nodes.none? { |c| c.is_a?(Prism::ConstantWriteNode) && c.name == name }
+    def class_name?(name) = CORE_NAMES.include?(name) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name } && @nodes.grep(Prism::ConstantWriteNode).none? { |c| c.name == name }
 
     # `p x` は、x の inspect を出力して x を返す。中身の inspect は止まる
     def own_inspect(n)

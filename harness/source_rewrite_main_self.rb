@@ -44,12 +44,12 @@ module SourceRewrite
     end
 
     def main_values
-      selfs = @nodes.select { |n| n.is_a?(Prism::SelfNode) && !@parent[n].is_a?(Prism::DefNode) && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? }
+      selfs = @nodes.grep(Prism::SelfNode).select { |n| !@parent[n].is_a?(Prism::DefNode) && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? }
       selfs = selfs.reject { |n| plain_call?(@parent[n], n) || record_body?(n) }
       return if selfs.empty? || shown? || code.match?(/\bdup\b|\bclone\b|\binstance_of\?/n) || helpers_redefined?
       raise GiveUp unless selfs.all? { |n| (d = enclosing(n, Prism::DefNode)).nil? || main_only?(d) }
-      raise GiveUp if @nodes.any? { |n| other_self?(n) } && selfs.any? { |n| enclosing(n, Prism::BlockNode, Prism::LambdaNode) }
-      raise GiveUp if @nodes.any? { |n| reopens_object?(n) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| other_self?(n) } && selfs.any? { |n| enclosing(n, Prism::BlockNode, Prism::LambdaNode) }
+      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::UndefNode, Prism::DefNode).any? { |n| reopens_object?(n) }
 
       used = false
       selfs.each { |n| used = true if value?(n) }
@@ -94,7 +94,7 @@ module SourceRewrite
     end
 
     # トップレベルの def の呼び出し
-    def plain_call?(up, n) = up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !SAME.include?(up.name) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == up.name && top?(d) }
+    def plain_call?(up, n) = up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !SAME.include?(up.name) && @nodes.grep(Prism::DefNode).any? { |d| d.name == up.name && top?(d) }
 
     # トップレベルの def d の self が、いつも main か。クラスの中からは呼ばない
     def main_only?(d)
@@ -104,7 +104,7 @@ module SourceRewrite
       return @main[d.name] if @main.key?(d.name)
 
       @main[d.name] = true
-      @main[d.name] = @nodes.none? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == d.name.to_s } && @nodes.all? do |n|
+      @main[d.name] = @nodes.of(Prism::SymbolNode, Prism::StringNode).none? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == d.name.to_s } && @nodes.all? do |n|
         next true unless n.is_a?(Prism::CallNode) && n.name == d.name && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode))
         next false if enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
 

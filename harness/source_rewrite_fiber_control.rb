@@ -26,7 +26,7 @@ module SourceRewrite
     def compound?(n) = !n.is_a?(Prism::CallNode) && n.respond_to?(:receiver) && fiber_const?(n.receiver)
 
     # ThreadPass が置いた代わりのクラス
-    def threads? = @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.constant_path.slice == "Thread" && n.slice.b.start_with?("class Thread; def __sr_library".b) }
+    def threads? = @nodes.grep(Prism::ClassNode).any? { |n| n.constant_path.slice == "Thread" && n.slice.b.start_with?("class Thread; def __sr_library".b) }
 
     def control_call?(n) = n.receiver && (fiber_const?(n.receiver) ? CLASS_METHODS.include?(n.name) : CONTROLS.include?(n.name) || n.name == :raise)
 
@@ -45,7 +45,7 @@ module SourceRewrite
     # 本体に直接書いてある（か、扱えるループの中の）transfer
     def place_transfers
       @transfers = {}.compare_by_identity
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :transfer && n.receiver && inside_body?(n)
 
         loops = @loops.dup
@@ -68,16 +68,16 @@ module SourceRewrite
       fibers.each { |n| options(n) }
       @nodes.grep(Prism::CallNode).each { |n| control_edit(n) if control_call?(n) && !@transfers[n] }
       # `f&.raise`・`&:kill`・`Fiber[:k] += 1`
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && (CONTROLS.include?(n.expression.unescaped.to_sym) || n.expression.unescaped == "raise") }
+      raise GiveUp if @nodes.grep(Prism::BlockArgumentNode).any? { |n| n.expression.is_a?(Prism::SymbolNode) && (CONTROLS.include?(n.expression.unescaped.to_sym) || n.expression.unescaped == "raise") }
 
       @nodes.each { |n| storage_update(n) if compound?(n) }
     end
 
     # スレッドは、どれも自分の main の Fiber を持つ。代わりのクラスが本体を動かすところを包む
     def thread_bodies
-      steps = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :call && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name == :step && enclosing(n, Prism::DefNode) && enclosing(n, Prism::ClassNode)&.constant_path&.slice == "Thread" }
+      steps = @nodes.grep(Prism::CallNode).select { |n| n.name == :call && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name == :step && enclosing(n, Prism::DefNode) && enclosing(n, Prism::ClassNode)&.constant_path&.slice == "Thread" }
       # 後で動かす本体は、作ったときの storage を写せない
-      raise GiveUp if steps.size != 1 || code.include?("def #{PREFIX}start;".b) && @nodes.any? { |n| (n.is_a?(Prism::CallNode) && control_call?(n) || n.is_a?(Prism::IndexOrWriteNode)) && (fiber_const?(n.receiver) || n.name == :storage) }
+      raise GiveUp if steps.size != 1 || code.include?("def #{PREFIX}start;".b) && @nodes.of(Prism::CallNode, Prism::IndexOrWriteNode).any? { |n| (n.is_a?(Prism::CallNode) && control_call?(n) || n.is_a?(Prism::IndexOrWriteNode)) && (fiber_const?(n.receiver) || n.name == :storage) }
 
       @edits[steps[0]] = -> { "#{PREFIX}fiber_thread(step)".b }
     end
@@ -91,7 +91,7 @@ module SourceRewrite
         raise GiveUp if n.block
 
         # このファイルの例外クラスは、ここで作る（値になったクラスは、意味論の raise が受け取らない）
-        own = as[0].is_a?(Prism::ConstantReadNode) && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.constant_path.slice == as[0].slice }
+        own = as[0].is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |c| c.constant_path.slice == as[0].slice }
         raise GiveUp if own && (as.size > 2 || as.any?(Prism::SplatNode) || defined_names.include?(:exception))
 
         made = -> { own ? [text(as[0]) + ".new(".b + as.drop(1).map { |a| text(a) }.join + ")".b] : as.map { |a| text(a) } }
@@ -191,7 +191,7 @@ module SourceRewrite
     # 続きを、渡された例外で始める
     def thrown = control? && emit("raise(#{PREFIX}err#{@m.id}) if #{PREFIX}err#{@m.id}")
 
-    def kills? = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :kill }
+    def kills? = @nodes.grep(Prism::CallNode).any? { |n| n.name == :kill }
 
     def control_text(stop)
       f = "$#{PREFIX}fiber"
@@ -268,7 +268,7 @@ module SourceRewrite
       out << "#{f} = nil; #{frame} = nil; #{root} = nil; #{PREFIX}fiber_main; "
     end
 
-    def named?(name) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && n.name == name }
+    def named?(name) = @nodes.grep(Prism::CallNode).any? { |n| n.receiver && n.name == name }
 
     def raise_text(stop)
       "def #{PREFIX}fiber_raise(f, *as); #{stop["raise on something other than a Fiber"]} unless f.is_a?(Fiber); " \

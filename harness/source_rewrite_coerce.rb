@@ -44,7 +44,7 @@ module SourceRewrite
     private
 
     def plan
-      @defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :coerce }
+      @defs = @nodes.grep(Prism::DefNode).select { |n| n.name == :coerce }
       return if @defs.empty?
       raise GiveUp if code.match?(REFLECTION) || helpers_redefined? || first_statement.nil? || !@defs.all? { |d| plain_owner?(d) }
 
@@ -102,7 +102,7 @@ module SourceRewrite
     def plain?(n)
       case n
       when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
-      when Prism::CallNode then n.receiver && PLAIN.include?(n.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+      when Prism::CallNode then n.receiver && PLAIN.include?(n.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name }
       when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode,
            Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then true
       else false
@@ -170,7 +170,7 @@ module SourceRewrite
 
     # op を定義し直した組み込みのクラスの値は、その定義を呼び、coerce を呼ばない
     def numbers(op)
-      OPERATORS.fetch(op)[1].reject { |c| @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == op && owner_class(n)&.name.to_s == c } }
+      OPERATORS.fetch(op)[1].reject { |c| @nodes.grep(Prism::DefNode).any? { |n| n.name == op && owner_class(n)&.name.to_s == c } }
     end
 
     def helpers
@@ -189,12 +189,12 @@ module SourceRewrite
       end
       if @methods
         # 比べる相手の `==` を先に呼ぶもの（Float#div）がある
-        raise GiveUp if @methods.key?(:div) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :== }
+        raise GiveUp if @methods.key?(:div) && @nodes.grep(Prism::DefNode).any? { |d| d.name == :== }
 
         out << "def #{NUM}_real(xs) = xs[0].is_a?(Integer) || xs[0].is_a?(Float) || xs[0].is_a?(Rational) ? xs : #{PREFIX}out_of_model(\"a coerce that does not return numbers\")"
         @methods.each_key do |m|
           int, float = METHODS[m].map { _1.gsub("PAIR", "#{NUM}_pair").gsub("NUM_", "#{NUM}_").gsub(/\bd\(/, "#{NUM}_real(") }
-          raise GiveUp if %w[Integer Float].any? { |c| @nodes.any? { |d| d.is_a?(Prism::DefNode) && [m, :/, :-, :**].include?(d.name) && owner_class(d)&.name.to_s == c } }
+          raise GiveUp if %w[Integer Float].any? { |c| @nodes.grep(Prism::DefNode).any? { |d| [m, :/, :-, :**].include?(d.name) && owner_class(d)&.name.to_s == c } }
 
           out << "def #{NUM}_call_#{m}(r, a); return r.#{m}(a) unless (r.is_a?(Integer) || r.is_a?(Float) || r.is_a?(Rational) || r.is_a?(Complex)) && #{NUM}_own?(a); return #{PREFIX}out_of_model(\"#{m} of this receiver with coerce\") if r.is_a?(Rational) || r.is_a?(Complex); if r.is_a?(Integer); #{int}; else; #{float}; end; end"
         end
@@ -204,7 +204,7 @@ module SourceRewrite
 
     # op を持つ値のクラス。このファイルのクラスは、関数を呼ぶ前にどれも定義してあること
     def bit_owners(op)
-      own = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == op && n.receiver.nil? }.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::DefNode) }
+      own = @nodes.grep(Prism::DefNode).select { |n| n.name == op && n.receiver.nil? }.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::DefNode) }
       own.each { |c| raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode) && defines_only?(c) }
       raise GiveUp if code.match?(/\b(?:private|protected|Set)\b/n)
 

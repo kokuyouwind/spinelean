@@ -19,7 +19,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :const_get }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == :const_get }
       return if calls.empty? || helpers_redefined? || code.match?(/\b(?:const_missing|const_set|remove_const|autoload|private_constant|constants|class_eval|instance_eval|BasicObject)\b|\bdef (?:self\.)?const_get\b|:const_get/n)
 
       @functions = {}
@@ -83,7 +83,7 @@ module SourceRewrite
       end
     end
 
-    def plain?(c) = !(c.is_a?(Prism::ClassNode) && c.superclass) && descendants(c).none? { |x| x.is_a?(Prism::CallNode) && %i[include prepend].include?(x.name) } && !CORE_NAMES.include?(c.name) && !code.match?(/\b#{c.name}\s*\.\s*(?:include|prepend)\b/n) && @nodes.count { |x| (x.is_a?(Prism::ClassNode) || x.is_a?(Prism::ModuleNode)) && x.name == c.name } == 1
+    def plain?(c) = !(c.is_a?(Prism::ClassNode) && c.superclass) && descendants(c).none? { |x| x.is_a?(Prism::CallNode) && %i[include prepend].include?(x.name) } && !CORE_NAMES.include?(c.name) && !code.match?(/\b#{c.name}\s*\.\s*(?:include|prepend)\b/n) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).count { |x| (x.is_a?(Prism::ClassNode) || x.is_a?(Prism::ModuleNode)) && x.name == c.name } == 1
 
     def top_spaces = @top_spaces ||= @root.statements.body.select { |s| (s.is_a?(Prism::ClassNode) || s.is_a?(Prism::ModuleNode)) && s.constant_path.is_a?(Prism::ConstantReadNode) }
 
@@ -124,8 +124,8 @@ module SourceRewrite
     def plan
       own = @nodes.grep(Prism::DefNode).map { _1.name.to_s }
       # このファイルが定義したメソッドの名前がリテラルなら、そのままで読める
-      folds = @nodes.select { |n| fold?(n) && !((a = n.arguments.arguments.last).is_a?(Prism::SymbolNode) && own.include?(a.unescaped)) }
-      return if folds.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|undef|undef_method|remove_method|to_str)\b/n) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[inject reduce each_entry].include?(n.name) }
+      folds = @nodes.grep(Prism::CallNode).select { |n| fold?(n) && !((a = n.arguments.arguments.last).is_a?(Prism::SymbolNode) && own.include?(a.unescaped)) }
+      return if folds.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|undef|undef_method|remove_method|to_str)\b/n) || @nodes.grep(Prism::DefNode).any? { |n| %i[inject reduce each_entry].include?(n.name) }
 
       # リテラルで書いた、ほかのメソッドの名前
       names = folds.filter_map { |n| (a = n.arguments.arguments.last).is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A[a-z_]\w*[?!]?\z/) ? a.unescaped : nil }
@@ -186,8 +186,8 @@ module SourceRewrite
     end
 
     def ivars
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && ACCESS.key?(n.name) }
-      return if calls.empty? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && ACCESS.key?(n.name) } || code.match?(/:instance_variable|\b(?:remove_instance_variable|instance_methods|public_methods|methods|define_method|class_eval|instance_eval|instance_exec|Marshal|method_added)\b/n)
+      calls = @nodes.grep(Prism::CallNode).select { |n| ACCESS.key?(n.name) }
+      return if calls.empty? || @nodes.grep(Prism::DefNode).any? { |n| ACCESS.key?(n.name) } || code.match?(/:instance_variable|\b(?:remove_instance_variable|instance_methods|public_methods|methods|define_method|class_eval|instance_eval|instance_exec|Marshal|method_added)\b/n)
 
       of_class = calls.select { |n| class_access?(n) }
       calls = calls.select { |n| access?(n) }
@@ -209,7 +209,7 @@ module SourceRewrite
       single = of_class.map(&:name).uniq
       held = calls.any? { |n| n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
       # クラスを値にしていれば、受け手がクラスそのもののこともある
-      single |= used if held && (code.match?(/\.class\b|\b(?:inherited|included|extended)\b/n) || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && passed?(n) && @nodes.any? { |c| own_space?(c) && c.name == n.name } })
+      single |= used if held && (code.match?(/\.class\b|\b(?:inherited|included|extended)\b/n) || @nodes.grep(Prism::ConstantReadNode).any? { |n| passed?(n) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| own_space?(c) && c.name == n.name } })
       # クラスに足した関数は、`singleton_methods` の答えに見える
       return @edits.clear && nil if single.any? && code.match?(/\bsingleton_methods\b/n)
 
@@ -220,14 +220,14 @@ module SourceRewrite
       used[0] if held
     end
 
-    def reopened? = @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
+    def reopened? = @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
 
     def mark(v) = "@#{PREFIX}has_#{v.delete_prefix("@")}"
 
     # クラス自身の変数に値を入れた後に、印を置く。右辺が例外で終われば、値は入らない。`||=` などの形や、文でないところの代入があれば、印を使わない
     def mark_writes
       writes = @nodes.select { |n| n.class.name.match?(/::InstanceVariable\w*(?:Write|Target)Node\z/) && class_level?(n) }
-      attrs = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[attr_writer attr_accessor].include?(n.name) && enclosing(n, Prism::SingletonClassNode) }
+      attrs = @nodes.grep(Prism::CallNode).any? { |n| %i[attr_writer attr_accessor].include?(n.name) && enclosing(n, Prism::SingletonClassNode) }
       return if attrs || code.match?(/\binstance_(?:exec|eval)\b/n) || writes.any? { |n| !n.is_a?(Prism::InstanceVariableWriteNode) || heredocs_in?(n) }
 
       @marked = true
@@ -255,7 +255,7 @@ module SourceRewrite
         return true if x.name == c.name
 
         seen << x.name
-        x = x.superclass.is_a?(Prism::ConstantReadNode) ? @nodes.find { |y| y.is_a?(Prism::ClassNode) && y.name == x.superclass.name } : nil
+        x = x.superclass.is_a?(Prism::ConstantReadNode) ? @nodes.grep(Prism::ClassNode).find { |y| y.name == x.superclass.name } : nil
       end
       false
     end
@@ -297,7 +297,7 @@ module SourceRewrite
     # このファイルのクラスかモジュール自身のインスタンス変数を見るところ。受け手は、その定数か、クラスの関数の中の self
     def class_access?(n)
       return false unless shape?(n)
-      return @nodes.any? { |c| own_space?(c) && c.name == n.receiver.name && (c.is_a?(Prism::ModuleNode) || top_root?(c)) } if n.receiver.is_a?(Prism::ConstantReadNode)
+      return @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| own_space?(c) && c.name == n.receiver.name && (c.is_a?(Prism::ModuleNode) || top_root?(c)) } if n.receiver.is_a?(Prism::ConstantReadNode)
       return false unless n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
 
       d = enclosing(n, Prism::DefNode)
@@ -317,7 +317,7 @@ module SourceRewrite
         return false if seen.include?(c.name) || !own_space?(c) || !c.superclass.is_a?(Prism::ConstantReadNode)
 
         seen << c.name
-        c = @nodes.find { |x| x.is_a?(Prism::ClassNode) && x.name == c.superclass.name }
+        c = @nodes.grep(Prism::ClassNode).find { |x| x.name == c.superclass.name }
       end
       !c.nil?
     end

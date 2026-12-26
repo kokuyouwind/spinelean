@@ -47,7 +47,7 @@ module SourceRewrite
       @owners = owners(own)
       raise GiveUp if @owners.any? { |o| family(o).any? { |k| CORE_NAMES.include?(k) } || borrowed?(o) }
       @names = names
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method_missing respond_to_missing?].include?(n.name) || (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[method_missing respond_to_missing?].include?(n.unescaped) }
+      raise GiveUp if @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode).any? { |n| n.is_a?(Prism::CallNode) && %i[method_missing respond_to_missing?].include?(n.name) || (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[method_missing respond_to_missing?].include?(n.unescaped) }
 
       supers
       conversions
@@ -63,15 +63,15 @@ module SourceRewrite
     def borrowed?(o)
       return true if family(o).any? { |k| !real(o).include?(:each) && ups(k).include?(:Enumerable) }
 
-      @nodes.any? do |n|
-        n.is_a?(Prism::CallNode) && %i[include extend prepend].include?(n.name) && arguments(n).any? { |a| a.respond_to?(:name) && spaces[a.name] && chain(a.name, false).include?(o.name) } &&
+      @nodes.grep(Prism::CallNode).any? do |n|
+        %i[include extend prepend].include?(n.name) && arguments(n).any? { |a| a.respond_to?(:name) && spaces[a.name] && chain(a.name, false).include?(o.name) } &&
           !(n.receiver.nil? && space?(@parent[@parent[n]]) && !spaces[o.name][0].is_a?(Prism::ClassNode) && o.singleton == false && n.name == :include)
       end
     end
 
     # 上に同じ名前のメソッドがない `super` も、method_missing に行く
     def supers
-      @nodes.each do |n|
+      @nodes.of(Prism::SuperNode, Prism::ForwardingSuperNode).each do |n|
         next unless n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)
 
         d = enclosing(n, Prism::DefNode)
@@ -83,7 +83,7 @@ module SourceRewrite
       end
     end
 
-    def helpers_redefined? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[raise is_a? class].include?(d.name) }
+    def helpers_redefined? = @nodes.grep(Prism::DefNode).any? { |d| %i[raise is_a? class].include?(d.name) }
 
     def owners(own)
       found = {}
@@ -176,9 +176,9 @@ module SourceRewrite
     # method_missing を持つものへの、受け手を書いた呼び出しと、method_missing を持つクラスの中の受け手なしの呼び出しの名前
     def names
       seen = []
-      tops = @nodes.select { |d| d.is_a?(Prism::DefNode) && @parent[@parent[d]].equal?(@root) }.map(&:name)
+      tops = @nodes.grep(Prism::DefNode).select { |d| @parent[@parent[d]].equal?(@root) }.map(&:name)
       # method_missing を持つものに、値で決まる名前を送るか尋ねる形。計算した名前は数え上げられない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) && may_miss?(n.receiver) && !forwarding?(n) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) && may_miss?(n.receiver) && !forwarding?(n) }
       # self が method_missing を持つものになりうる、クラスとモジュール
       families = @owners.flat_map { |o| family(o).flat_map { chain(_1, o.singleton) } }.uniq
       @nodes.each do |n|
@@ -221,13 +221,13 @@ module SourceRewrite
       d && a.is_a?(Prism::LocalVariableReadNode) && @owners.any? { |o| o.missing.equal?(d) || o.answer.equal?(d) } && (d.parameters&.requireds&.first || d.parameters&.optionals&.first).then { |p| p.respond_to?(:name) && p.name == a.name }
     end
 
-    def explicit?(m) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == m || (n.name == :public_send && names_of(arguments(n).first(1)) == [m])) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+    def explicit?(m) = @nodes.grep(Prism::CallNode).any? { |n| (n.name == m || (n.name == :public_send && names_of(arguments(n).first(1)) == [m])) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
 
     # private・protected にしたメソッドの名前
     def hidden_names
       return [] unless code.match?(/\b(?:private|protected|private_class_method)\b/n)
 
-      @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[private protected private_class_method].include?(n.name) && n.receiver.nil? }.flat_map do |n|
+      @nodes.grep(Prism::CallNode).select { |n| %i[private protected private_class_method].include?(n.name) && n.receiver.nil? }.flat_map do |n|
         as = arguments(n)
         next as.flat_map { |a| a.is_a?(Prism::DefNode) ? [a.name] : a.respond_to?(:unescaped) ? [a.unescaped.to_sym] : descendants(a).select { _1.respond_to?(:unescaped) }.map { |x| x.unescaped.to_sym } } if as.any?
 
@@ -255,7 +255,7 @@ module SourceRewrite
       family(o).flat_map { chain(_1, o.singleton) }.uniq.any? do |k|
         spaces[k].drop(1).any? do |c|
           gives?(c, m) && spaces[k].take_while { !_1.equal?(c) }.none? { gives?(_1, m) } &&
-            @nodes.any? { |n| n.location.start_offset < c.location.start_offset && (n.is_a?(Prism::CallNode) && (n.name == m || %i[respond_to? send __send__ public_send].include?(n.name))) }
+            @nodes.grep(Prism::CallNode).any? { |n| n.location.start_offset < c.location.start_offset && (n.is_a?(Prism::CallNode) && (n.name == m || %i[respond_to? send __send__ public_send].include?(n.name))) }
         end
       end
     end
@@ -304,7 +304,7 @@ module SourceRewrite
       raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver && !method_names.include?(c.name) && !%i[send __send__ public_send call instance_exec instance_eval define_method new tap then].include?(c.name)
       raise GiveUp if arguments(c).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || f.own?(a) }
       # 要素は、引数より前に、1度だけ調べる
-      raise GiveUp if [b, *arguments(c)].any? { |a| changes?(a) || (descendants(a).any? { |x| x.is_a?(Prism::CallNode) && method_names.include?(x.name) } && @nodes.any? { |d| d.is_a?(Prism::DefNode) && changes?(d) }) }
+      raise GiveUp if [b, *arguments(c)].any? { |a| changes?(a) || (descendants(a).any? { |x| x.is_a?(Prism::CallNode) && method_names.include?(x.name) } && @nodes.grep(Prism::DefNode).any? { |d| changes?(d) }) }
 
       c.receiver
     end
@@ -363,9 +363,9 @@ module SourceRewrite
       # 組み込みのクラスやモジュールを受け継がないクラスのオブジェクトは、要素を持たない
       mine = spaces.keys.select { |k| spaces[k][0].is_a?(Prism::ClassNode) && ([k, *ups(k)].all? { |u| spaces[u] && spaces[u].all? { |c| c.is_a?(Prism::ModuleNode) || c.superclass.nil? || c.superclass.is_a?(Prism::ConstantReadNode) && spaces[c.superclass.name] } }) }
       # 中身を調べる each などが自作なら、元の操作にない呼び出しが増える
-      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[each begin end].include?(d.name) && !mine.include?(owner_class(d)&.name) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| %i[each begin end].include?(d.name) && !mine.include?(owner_class(d)&.name) }
       # クラスを名前で調べるので、自作の `def self.to_s` があると、元の操作にない呼び出しが増える
-      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[to_s name inspect].include?(d.name) && (d.receiver || singleton_def?(d)) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| %i[to_s name inspect].include?(d.name) && (d.receiver || singleton_def?(d)) }
 
       list = ->(ks) { "[#{ks.map { _1.to_s.inspect }.join(", ")}]" }
       stop = "#{PREFIX}out_of_model(\"a conversion of an object that answers any name\")"
@@ -475,7 +475,7 @@ module SourceRewrite
     # --- respond_to? ---
 
     def questions
-      asks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to? }
+      asks = @nodes.grep(Prism::CallNode).select { |n| n.name == :respond_to? }
       by_name = asks.group_by { |n| names_of(arguments(n).first(1))&.first }
       by_name.each do |m, ns|
         # 名前が値で決まるもの。respond_to_missing? の中のものは、名前を決めてから読む
@@ -620,7 +620,7 @@ module SourceRewrite
 
     def stub(o, m)
       # 足す def の引数の数は1通り
-      raise GiveUp if OPERATORS.key?(m) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && n.receiver && (arguments(n).size != OPERATORS[m] || arguments(n).any?(Prism::SplatNode)) }
+      raise GiveUp if OPERATORS.key?(m) && @nodes.grep(Prism::CallNode).any? { |n| n.name == m && n.receiver && (arguments(n).size != OPERATORS[m] || arguments(n).any?(Prism::SplatNode)) }
 
       l = line(o.missing)
       parent = parent_owner(o, :missing)
@@ -634,9 +634,9 @@ module SourceRewrite
       end
       if held(o) && (OPERATORS.key?(m) || m == :[]) && m != :[]=
         # 演算子は、名前を Symbol で渡さずに書く。ブロックは渡さないので、つけて呼ぶところがあれば読まない
-        raise GiveUp if o.missing.parameters.block && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block && (n.name == m || (a = arguments(n)[0]).is_a?(Prism::SymbolNode) && a.unescaped.to_sym == m) }
+        raise GiveUp if o.missing.parameters.block && @nodes.grep(Prism::CallNode).any? { |n| n.block && (n.name == m || (a = arguments(n)[0]).is_a?(Prism::SymbolNode) && a.unescaped.to_sym == m) }
 
-        raise GiveUp if m == :[] && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && arguments(n).any?(Prism::SplatNode) }
+        raise GiveUp if m == :[] && @nodes.grep(Prism::CallNode).any? { |n| n.name == m && arguments(n).any?(Prism::SplatNode) }
 
         vs = Array.new(OPERATORS[m] || index_size) { "#{PREFIX}a#{_1}" }
         text = m == :[] ? "#{held(o)}[#{vs.join(", ")}]" : vs.empty? ? "#{m.to_s.delete("@")}#{held(o)}" : "#{held(o)} #{m} #{vs[0]}"
@@ -699,7 +699,7 @@ module SourceRewrite
 
     # `x[…]` の引数の数
     def index_size
-      sizes = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :[] && n.receiver }.map { arguments(_1).size }.uniq
+      sizes = @nodes.grep(Prism::CallNode).select { |n| n.name == :[] && n.receiver }.map { arguments(_1).size }.uniq
       sizes.size == 1 ? sizes[0] : raise(GiveUp)
     end
 

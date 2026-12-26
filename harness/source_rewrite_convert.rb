@@ -99,10 +99,10 @@ module SourceRewrite
     private
 
     def plan
-      @defs = @nodes.select { |n| converter(n) }
+      @defs = @nodes.of(Prism::DefNode, Prism::AliasMethodNode, Prism::CallNode).select { |n| converter(n) }
       return if @defs.empty?
       # 例外を表示するときの変換は、例外の外側で起きる
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[message detailed_message full_message].include?(n.name) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| %i[message detailed_message full_message].include?(n.name) }
       raise GiveUp if code.match?(REFLECTION) || helpers_redefined? || first_statement.nil? || core_opened? || !@defs.all? { |d| plain_owner?(d) }
 
       @names = @defs.map { converter(_1) }.uniq
@@ -154,7 +154,7 @@ module SourceRewrite
       return false if first.equal?(c) || @defs.any? { |o| converter(o) == converter(d) && home(o).equal?(first) }
 
       # 最初に名前が使われてから、この本体まで
-      used = @nodes.find { |x| x.is_a?(Prism::ConstantReadNode) && x.name == c.name && !(@parent[x].is_a?(c.class) && @parent[x].constant_path.equal?(x)) } or return false
+      used = @nodes.grep(Prism::ConstantReadNode).find { |x| x.name == c.name && !(@parent[x].is_a?(c.class) && @parent[x].constant_path.equal?(x)) } or return false
       @root.statements.body.any? { |s| s.location.end_offset > used.location.start_offset && s.location.start_offset < c.location.start_offset && !still?(s) }
     end
 
@@ -166,8 +166,8 @@ module SourceRewrite
 
     # `"a" == x` は、x が to_str を持つと x == "a" を呼ぶ。x のクラスの `==` は、ほかの段が読む形と違うことをする
     def equality?(c)
-      owners = @nodes.select { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) }.map { home(_1) }
-      line = lambda { |k| k.is_a?(Prism::ClassNode) && k.superclass ? [k.name, *@nodes.select { |x| x.is_a?(Prism::ClassNode) && x.name == k.superclass.slice.to_sym && !x.equal?(k) }.first(1).flat_map(&line)] : [k&.name] }
+      owners = @nodes.grep(Prism::DefNode).select { |n| %i[== ===].include?(n.name) }.map { home(_1) }
+      line = lambda { |k| k.is_a?(Prism::ClassNode) && k.superclass ? [k.name, *@nodes.grep(Prism::ClassNode).select { |x| x.name == k.superclass.slice.to_sym && !x.equal?(k) }.first(1).flat_map(&line)] : [k&.name] }
       owners.any? { |o| !o.is_a?(Prism::ClassNode) || !c.is_a?(Prism::ClassNode) || line.call(o).include?(c.name) || line.call(c).include?(o.name) }
     end
 
@@ -204,7 +204,7 @@ module SourceRewrite
     def regexp_node?(n) = n.is_a?(Prism::RegularExpressionNode) || n.is_a?(Prism::InterpolatedRegularExpressionNode)
 
     # 正規表現かもしれない式
-    def regexp?(n) = regexp_node?(n) || !(plain?(n) || n.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(n.name) || @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == n.name }))
+    def regexp?(n) = regexp_node?(n) || !(plain?(n) || n.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(n.name) || @nodes.grep(Prism::ClassNode).any? { |c| c.name == n.name }))
 
     def wrap_none(n)
       @used[:none_in] = true
@@ -303,7 +303,7 @@ module SourceRewrite
     def plain?(n)
       case n
       when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
-      when Prism::CallNode then n.receiver && PLAIN.include?(n.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+      when Prism::CallNode then n.receiver && PLAIN.include?(n.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name }
       when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode,
            Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::RegularExpressionNode, Prism::LambdaNode, Prism::KeywordHashNode then true
       else false
@@ -324,7 +324,7 @@ module SourceRewrite
       arguments_of(n, as)
     end
 
-    def constant_receiver?(r) = (r.is_a?(Prism::ConstantReadNode) && @nodes.none? { |c| c.is_a?(Prism::ConstantWriteNode) && c.name == r.name }) || r.is_a?(Prism::ConstantPathNode)
+    def constant_receiver?(r) = (r.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ConstantWriteNode).none? { |c| c.name == r.name }) || r.is_a?(Prism::ConstantPathNode)
 
     # `h.merge(nil)` のような、組み込みの値の誤り
     def mistakes?(n, as) = ConvertTable::HASH.key?(n.name) && as.any? { |a| plain?(a) && !a.is_a?(Prism::HashNode) && !a.is_a?(Prism::KeywordHashNode) }
@@ -368,7 +368,7 @@ module SourceRewrite
       # to_int の例外は捨てて、次の変換に進む
       when :Integer
         int = @names.include?(:to_int) ? "if b.nil? && (#{own([:to_int])}); v = begin; x.#{PREFIX}to_int; rescue Exception; nil; end; return v if v.is_a?(Integer); end; " : ""
-        to_i = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_i }
+        to_i = @nodes.grep(Prism::DefNode).select { |d| d.name == :to_i }
         raise GiveUp if to_i.any? { |d| home(d).nil? || CORE_NAMES.include?(home(d).name) || enclosing(d, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::SingletonClassNode) } || code.match?(/(?:\balias|\balias_method|\bdefine_method)\b[ (]*:?to_i\b/n)
 
         own_i = owned(to_i, "x").join(" || ")
@@ -386,11 +386,11 @@ module SourceRewrite
     def constant(n, as)
       r = n.receiver
       name = r.is_a?(Prism::ConstantReadNode) ? r.name : nil
-      return if name && @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::ConstantWriteNode)) && c.name == name } || CORE_ERRORS.include?(name) || %i[== equal? === != is_a? !].include?(n.name) || as.all? { literal?(_1) }
+      return if name && @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::ConstantWriteNode)) && c.name == name } || CORE_ERRORS.include?(name) || %i[== equal? === != is_a? !].include?(n.name) || as.all? { literal?(_1) }
 
       kinds = as.any?(Prism::KeywordHashNode) ? nil : { [:Array, :new, 1] => "i", [:Array, :new, 2] => "i-", [:String, :new, 1] => "s", [:Integer, :sqrt, 1] => "i", [:Hash, :new, 1] => "-" }[[name, n.name, as.size]]
       # Array.new は、to_int より先に to_ary を尋ねる
-      return guard(n, as) if kinds.nil? || !simple?(as) || name == :Array && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_ary }
+      return guard(n, as) if kinds.nil? || !simple?(as) || name == :Array && @nodes.grep(Prism::DefNode).any? { |d| d.name == :to_ary }
 
       ts = as.map { temp }
       spell(n) { "(#{ts.zip(as).map { |t, a| "#{t} = #{text(a)}" }.join("; ")}; #{name}.#{n.name}(#{ts.zip(kinds.chars).map { |t, k| k == "-" ? t : "#{CV}_user(#{t}) ? #{need(k == "i" ? :to_int : :to_str)}(#{t}) : #{t}" }.join(", ")})#{" #{text(n.block)}" if n.block})" }
@@ -646,9 +646,9 @@ module SourceRewrite
       @user_classes ||= begin
         plain = lambda do |c|
           up = c.superclass
-          up.nil? || (up.is_a?(Prism::ConstantReadNode) && (above = @nodes.find { |k| k.is_a?(Prism::ClassNode) && k.name == up.name }) && !above.equal?(c) && plain.call(above))
+          up.nil? || (up.is_a?(Prism::ConstantReadNode) && (above = @nodes.grep(Prism::ClassNode).find { |k| k.name == up.name }) && !above.equal?(c) && plain.call(above))
         end
-        @nodes.select { |c| (c.is_a?(Prism::ClassNode) && !CORE_NAMES.include?(c.name) && plain.call(c)) || (c.is_a?(Prism::ModuleNode) && @defs.any? { |d| home(d).equal?(c) }) }.uniq(&:name)
+        @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |c| (c.is_a?(Prism::ClassNode) && !CORE_NAMES.include?(c.name) && plain.call(c)) || (c.is_a?(Prism::ModuleNode) && @defs.any? { |d| home(d).equal?(c) }) }.uniq(&:name)
       end
     end
 
@@ -668,7 +668,7 @@ module SourceRewrite
     def of_class?(d) = d.is_a?(Prism::DefNode) && !d.receiver.nil?
 
     # name のクラスと、それを継承したクラス。クラスの関数は、継承したクラスにもある
-    def heirs(name) = [name, *@nodes.select { |c| c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == name && c.name != name }.flat_map { heirs(_1.name) }].uniq
+    def heirs(name) = [name, *@nodes.grep(Prism::ClassNode).select { |c| c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == name && c.name != name }.flat_map { heirs(_1.name) }].uniq
 
     def early?
       last = user_classes.map { |c| c.location.start_offset }.max
@@ -685,7 +685,7 @@ module SourceRewrite
         next if found.key?(c.name)
 
         up = c.is_a?(Prism::ClassNode) ? c.superclass : nil
-        above = up && @nodes.find { |k| k.is_a?(Prism::ClassNode) && k.name == up.name }
+        above = up && @nodes.grep(Prism::ClassNode).find { |k| k.name == up.name }
         add.call(above) if above
         raise GiveUp unless @parent[@parent[c]].is_a?(Prism::ProgramNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !named_before?(c)
 
@@ -797,7 +797,7 @@ module SourceRewrite
     def other(name)
       return "x" if ConvertTable::NEUTRAL.include?(name)
 
-      owners = @nodes.select { |c| c.is_a?(Prism::ClassNode) && descendants(c).any? { |d| d.is_a?(Prism::DefNode) && d.name == name } }.map(&:name).uniq
+      owners = @nodes.grep(Prism::ClassNode).select { |c| descendants(c).any? { |d| d.is_a?(Prism::DefNode) && d.name == name } }.map(&:name).uniq
       files = @nodes.grep(Prism::ClassNode).map { _1.name.to_s }.uniq
       mine = [*("#{files.inspect}.include?(r.to_s)" if name == :new), "#{CV}_user(r)", *owners.map { "r.is_a?(#{_1})" },
               *%i[Integer Float String Symbol Array Hash NilClass TrueClass FalseClass].reject { core_owners(name).include?(_1) }.map { "r.is_a?(#{_1})" }].uniq.join(" || ")
@@ -816,7 +816,7 @@ module SourceRewrite
       when "s" then "#{need(:to_str)}(x)"
       when "c"
         # 相手のクラスに `<=>` があれば、それを呼ぶ
-        ordered = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :<=> }.map { |d| home(d)&.name or raise GiveUp }.uniq.map { "x.is_a?(#{_1}) ? #{out_of("a comparison with an object that has <=>")} : " }.join
+        ordered = @nodes.grep(Prism::DefNode).select { |d| d.name == :<=> }.map { |d| home(d)&.name or raise GiveUp }.uniq.map { "x.is_a?(#{_1}) ? #{out_of("a comparison with an object that has <=>")} : " }.join
         trying(:to_str) { "#{ordered}raise(ArgumentError, \"comparison of String with \#{x.class} failed\")" }
       when "b" then "r < i ? \"\" : #{kind_text("c", argc)}"
       when "S" then trying(:to_str) { "x" }

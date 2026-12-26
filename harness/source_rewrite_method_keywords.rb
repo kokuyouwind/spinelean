@@ -26,18 +26,18 @@ module SourceRewrite
     private
 
     def plan
-      made = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :method && n.block.nil? && !n.safe_navigation? }
+      made = @nodes.grep(Prism::CallNode).select { |n| n.name == :method && n.block.nil? && !n.safe_navigation? }
       return if made.empty? || code.match?(HIDDEN) || helpers_redefined?
 
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
       return if @defs.key?(:method)
 
-      given = @nodes.any? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
+      given = @nodes.of(Prism::YieldNode, Prism::CallNode).any? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
       found = made.to_h { |n| [n, target(n)] }.compare_by_identity.compact
       return unless given || found.each_value.any? { |d, _| keywords?(d) }
 
       # キーワードを `m.call(1, k: 2)` の形だけで渡すファイルは、MethodPass が読む
-      return if @nodes.none? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && (h = n.arguments&.arguments&.last).is_a?(Prism::KeywordHashNode) && !(n.is_a?(Prism::CallNode) && n.name == :call && n.block.nil? && !(n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :to_proc) && h.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }) }
+      return if @nodes.of(Prism::YieldNode, Prism::CallNode).none? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && (h = n.arguments&.arguments&.last).is_a?(Prism::KeywordHashNode) && !(n.is_a?(Prism::CallNode) && n.name == :call && n.block.nil? && !(n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :to_proc) && h.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }) }
 
       found.each { |n, (d, call)| @edits[n] = -> { lambda_text(n, d, call) } if used_plainly?(n) }
       prepend_definitions { @used.values.join(" ") } if @edits.any? && (@used = found.each_value.filter_map { |d, call| [d, maker(d)] if call == :object }.to_h.compare_by_identity).any?
@@ -98,7 +98,7 @@ module SourceRewrite
     def compared?
       return @compared unless @compared.nil?
 
-      @compared = @nodes.any? { |c| c.is_a?(Prism::CallNode) && %i[== != include? index uniq delete eql? equal?].include?(c.name) && ![c.receiver, *c.arguments&.arguments].compact.any? { |e| constant?(e) && !e.is_a?(Prism::SelfNode) } }
+      @compared = @nodes.grep(Prism::CallNode).any? { |c| %i[== != include? index uniq delete eql? equal?].include?(c.name) && ![c.receiver, *c.arguments&.arguments].compact.any? { |e| constant?(e) && !e.is_a?(Prism::SelfNode) } }
     end
 
     def called?(n)

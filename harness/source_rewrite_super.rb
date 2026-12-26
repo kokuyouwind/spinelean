@@ -37,9 +37,9 @@ module SourceRewrite
     private
 
     def plan
-      supers = @nodes.select { super?(_1) }
+      supers = @nodes.of(Prism::SuperNode, Prism::ForwardingSuperNode).select { super?(_1) }
       return if supers.empty? || code.match?(REFLECTION)
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[include extend].include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+      return if @nodes.grep(Prism::CallNode).any? { |n| %i[include extend].include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
       return unless read_classes
 
       top_level(supers)
@@ -69,7 +69,7 @@ module SourceRewrite
       supers.group_by { enclosing(_1, Prism::DefNode) }.each do |d, group|
         next unless d && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) && d.name.match?(/\A[a-z_]\w*[?!]?\z/)
         next if Object.method_defined?(d.name) || Object.private_method_defined?(d.name) || code.match?(/\b(?:method_missing|require|instance_exec|instance_eval)\b/n) || group.any? { _1.block || heredocs_in?(_1) }
-        next if @nodes.any? { |n| calls_from_object?(n, d.name) }
+        next if @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode, Prism::AliasMethodNode).any? { |n| calls_from_object?(n, d.name) }
 
         group.each { |s| @edits[s] = -> { super_text(s, d, :none, nil, :main) } }
       end
@@ -84,7 +84,7 @@ module SourceRewrite
 
         # ほかのトップレベルの def の中なら、self はそれを呼んだものの self
         d = enclosing(n, Prism::DefNode)
-        !d.nil? && !through.include?(d.name) && @nodes.any? { |x| calls_from_object?(x, d.name, [*through, d.name]) }
+        !d.nil? && !through.include?(d.name) && @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode, Prism::AliasMethodNode).any? { |x| calls_from_object?(x, d.name, [*through, d.name]) }
       when Prism::SymbolNode, Prism::StringNode then n.unescaped.b == name.to_s.b
       when Prism::AliasMethodNode then n.old_name.slice.delete_prefix(":") == name.to_s
       end
@@ -120,13 +120,13 @@ module SourceRewrite
     # トップレベルのクラス・モジュール（開いた組み込みのクラスを除く）と、その ancestors の材料。形が分からなければ nil
     def read_classes
       @types = {}
-      @nodes.each do |n|
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).each do |n|
         next unless n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
         next if CORE_NAMES.include?(n.name) && n.constant_path.is_a?(Prism::ConstantReadNode)
         return nil unless n.constant_path.is_a?(Prism::ConstantReadNode) && !@types.key?(n.name) && (n.body.nil? || n.body.is_a?(Prism::StatementsNode)) && @parent[@parent[n]].is_a?(Prism::ProgramNode)
 
         # Struct.new などで作ったクラスの開き直しでは、上のクラスがここに書かれていない
-        return nil if n.is_a?(Prism::ClassNode) && n.superclass.nil? && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name }
+        return nil if n.is_a?(Prism::ClassNode) && n.superclass.nil? && @nodes.grep(Prism::ConstantWriteNode).any? { |w| w.name == n.name }
 
         @types[n.name] = n
       end
@@ -200,7 +200,7 @@ module SourceRewrite
     end
 
     def calls(n, verb)
-      found = @nodes.select { |c| c.is_a?(Prism::CallNode) && c.name == verb && enclosing(c, Prism::ClassNode, Prism::ModuleNode).equal?(n) }
+      found = @nodes.grep(Prism::CallNode).select { |c| c.name == verb && enclosing(c, Prism::ClassNode, Prism::ModuleNode).equal?(n) }
       raise GiveUp unless found.all? { |c| @parent[@parent[c]].equal?(n) }
 
       found

@@ -36,7 +36,7 @@ module SourceRewrite
       found.each_value { |ls| ls.each { |l| layer(l) } }
       starts
       strip_modules
-      @nodes.each { |n| new_call(n) if n.is_a?(Prism::CallNode) && n.name == :new && found.key?(class_of(n.receiver)) }
+      @nodes.grep(Prism::CallNode).each { |n| new_call(n) if n.name == :new && found.key?(class_of(n.receiver)) }
       @edits.each_value { |e| instance_exec(&e) }
       prepend_definitions { definitions }
     rescue GiveUp
@@ -97,11 +97,11 @@ module SourceRewrite
       end
       return unless a.is_a?(Prism::ConstantReadNode)
 
-      cs = @nodes.select { |n| (n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ClassNode)) && n.name == a.name }
+      cs = @nodes.of(Prism::ModuleNode, Prism::ClassNode).select { |n| (n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ClassNode)) && n.name == a.name }
       return if cs.none? { |c| body_of(c).any? { |d| initializer?(d) } }
       raise GiveUp unless cs.size == 1 && top?(cs[0]) && cs[0].is_a?(Prism::ModuleNode) && cs[0].location.start_offset < a.location.start_offset
       # M を、値としても、ほかのクラスにも使わないこと
-      raise GiveUp if @nodes.count { |n| n.is_a?(Prism::ConstantReadNode) && n.name == a.name } != 2
+      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).count { |n| n.name == a.name } != 2
 
       cs[0]
     end
@@ -111,7 +111,7 @@ module SourceRewrite
     def check_file(ks)
       raise GiveUp if code.match?(UNSEEN) || code.include?(PREFIX)
 
-      @nodes.each do |n|
+      @nodes.of(Prism::ClassNode, Prism::DefNode, Prism::CallNode, Prism::SymbolNode, Prism::ConstantReadNode).each do |n|
         case n
         when Prism::ClassNode
           raise GiveUp if n.superclass && (ks & [class_of(n.superclass)]).any?
@@ -166,7 +166,7 @@ module SourceRewrite
       return true if x.name == :block_given?
       return false if x.variable_call? && KINDS.each_key.any? { |k| Object.const_get(k).method_defined?(x.name) }
 
-      Object.private_method_defined?(x.name) && !%i[binding eval method].include?(x.name) && !KINDS.each_key.any? { |k| Object.const_get(k).public_method_defined?(x.name) } || @nodes.any? { |t| t.is_a?(Prism::DefNode) && t.name == x.name && t.receiver.nil? && top?(t) }
+      Object.private_method_defined?(x.name) && !%i[binding eval method].include?(x.name) && !KINDS.each_key.any? { |k| Object.const_get(k).public_method_defined?(x.name) } || @nodes.grep(Prism::DefNode).any? { |t| t.name == x.name && t.receiver.nil? && top?(t) }
     end
 
     # super が渡す引数。[文面, 値の数（決まらなければ nil）, キーワードの並び（名前か :any）, ブロックの文面]
@@ -189,7 +189,7 @@ module SourceRewrite
     # 名前のないブロックを受け取る層。new にブロックを渡すファイルだけ
     def takes_block?(l) = l.node.parameters&.block.nil? && blocks_passed?(l.klass)
 
-    def blocks_passed?(k) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && class_of(n.receiver) == k && n.block }
+    def blocks_passed?(k) = @nodes.grep(Prism::CallNode).any? { |n| n.name == :new && class_of(n.receiver) == k && n.block }
 
     def written(x)
       as = x.arguments&.arguments.to_a.dup

@@ -94,9 +94,9 @@ module SourceRewrite
       # 例外クラスそのものは空なので、先頭で定義する（呼び分けの関数が、どこから呼ばれてもクラスを読めるように）
       @first = @nodes.select { |c| @bodies.value?(c) || ups.include?(c) }.uniq.sort_by { _1.location.start_offset }
       (ups - @bodies.values).uniq.each { |c| @edits[c] = -> { "nil".b } }
-      @first.each { |c| raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == c.name && n.location.start_offset < c.location.start_offset && enclosing(n, Prism::DefNode).nil? } }
+      @first.each { |c| raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == c.name && n.location.start_offset < c.location.start_offset && enclosing(n, Prism::DefNode).nil? } }
       @nodes.grep(Prism::ClassNode).each { |c| raise GiveUp if @bodies.key?(c.constant_path.slice.to_sym) && !@bodies.value?(c) }
-      @nodes.each { |n| raise GiveUp if (n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ConstantWriteNode)) && @bodies.key?(n.name) }
+      @nodes.of(Prism::ModuleNode, Prism::ConstantWriteNode).each { |n| raise GiveUp if (n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ConstantWriteNode)) && @bodies.key?(n.name) }
       @first.each do |c|
         raise GiveUp unless @parent[@parent[c]].is_a?(Prism::ProgramNode) && (c.body.nil? || c.body.is_a?(Prism::StatementsNode)) && !heredocs_in?(c)
 
@@ -115,11 +115,11 @@ module SourceRewrite
         enclosing(n, Prism::DefNode).name == :initialize && value_used?(n)
       end
     end
-    def builtin?(name) = CORE_NAMES.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Class) && Object.const_get(name) <= Exception && @nodes.none? { |n| n.is_a?(Prism::ClassNode) && n.name == name }
+    def builtin?(name) = CORE_NAMES.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Class) && Object.const_get(name) <= Exception && @nodes.grep(Prism::ClassNode).none? { |n| n.name == name }
 
     # 組み込みの例外クラスを開き直しているか
     def builtin_reopened?
-      @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass.nil? && CORE_NAMES.include?(n.name) && Object.const_get(n.name).then { _1.is_a?(Class) && _1 <= Exception } }
+      @nodes.grep(Prism::ClassNode).any? { |n| n.superclass.nil? && CORE_NAMES.include?(n.name) && Object.const_get(n.name).then { _1.is_a?(Class) && _1 <= Exception } }
     end
 
     # `x.class` などで得たクラスから、名前を書かずに例外を作りうるか
@@ -155,7 +155,7 @@ module SourceRewrite
 
         inits = descendants(c).select { |d| d.is_a?(Prism::DefNode) && d.name == :initialize }
         calls = inits.flat_map { |d| descendants(d).select { |n| n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) } }
-        calls += @nodes.select { |n| n.is_a?(Prism::CallNode) && %i[new exception].include?(n.name) && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == name } if inits.empty?
+        calls += @nodes.grep(Prism::CallNode).select { |n| %i[new exception].include?(n.name) && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == name } if inits.empty?
         raise GiveUp if calls.any? { |n| n.is_a?(Prism::ForwardingSuperNode) ? !one_required?(inits[0]) : !one_value?(n) }
       end
     end
@@ -201,7 +201,7 @@ module SourceRewrite
       (d.arguments&.arguments || []).each do |a|
         raise GiveUp unless a.is_a?(Prism::ConstantReadNode)
 
-        ms = @nodes.select { |m| m.is_a?(Prism::ModuleNode) && m.constant_path.slice == a.name.to_s }
+        ms = @nodes.grep(Prism::ModuleNode).select { |m| m.constant_path.slice == a.name.to_s }
         raise GiveUp unless ms.size == 1 && @nodes.all? { |k| !k.is_a?(Prism::ConstantReadNode) || k.name != a.name || k.equal?(ms[0].constant_path) || (@parent[@parent[k]].is_a?(Prism::CallNode) && @parent[@parent[k]].name == :include) }
 
         (ms[0].body.is_a?(Prism::StatementsNode) ? ms[0].body.body : []).each do |x|
@@ -258,7 +258,7 @@ module SourceRewrite
         args = n.arguments&.arguments || []
         return false unless n.block.nil? && args.all? { still?(_1) }
 
-        n.receiver.nil? ? args.empty? && @nodes.any? { |a| a.is_a?(Prism::CallNode) && a.name == :attr_reader && descendants(a).any? { |s| s.is_a?(Prism::SymbolNode) && s.unescaped == n.name.to_s } } : %i[inspect to_s name class size length join + - *].include?(n.name) && still?(n.receiver)
+        n.receiver.nil? ? args.empty? && @nodes.grep(Prism::CallNode).any? { |a| a.name == :attr_reader && descendants(a).any? { |s| s.is_a?(Prism::SymbolNode) && s.unescaped == n.name.to_s } } : %i[inspect to_s name class size length join + - *].include?(n.name) && still?(n.receiver)
       when Prism::SelfNode then true
       end
     end
@@ -552,7 +552,7 @@ module SourceRewrite
     def missing?(name)
       return false if CORE_ERRORS.any? { |c| k = Object.const_get(c); k.method_defined?(name) || k.private_method_defined?(name) } || code.match?(/(?<!class)\.name\b|\.(?:receiver|args)\b/n)
 
-      @nodes.none? { |d| (d.is_a?(Prism::DefNode) && d.name == name && owner_class(d).nil?) || (d.is_a?(Prism::CallNode) && d.name == name && d.receiver && (d.block || (d.arguments&.arguments || []).any? { !constant?(_1) })) }
+      @nodes.of(Prism::DefNode, Prism::CallNode).none? { |d| (d.is_a?(Prism::DefNode) && d.name == name && owner_class(d).nil?) || (d.is_a?(Prism::CallNode) && d.name == name && d.receiver && (d.block || (d.arguments&.arguments || []).any? { !constant?(_1) })) }
     end
 
     # 捕まえない例外の文面は、Ruby が message を呼んで決める。message を定義し直したら、トップレベルの文を囲んで、その文面で終わらせる

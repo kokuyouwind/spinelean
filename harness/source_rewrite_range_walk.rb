@@ -46,7 +46,7 @@ module SourceRewrite
     private
 
     def plan
-      changes = @nodes.select { |n| changes_each?(n) }
+      changes = @nodes.of(Prism::DefNode, Prism::UndefNode, Prism::CallNode).select { |n| changes_each?(n) }
       return if changes.empty?
       raise GiveUp if code.match?(REFUSED) || helper_named?
 
@@ -58,7 +58,7 @@ module SourceRewrite
       check_operations
       error_names
       @used = []
-      @nodes.each { |n| walk(n) if n.is_a?(Prism::CallNode) && NAMES.include?(n.name) }
+      @nodes.grep(Prism::CallNode).each { |n| walk(n) if NAMES.include?(n.name) }
       # 1度作ってみて、使う関数を調べる
       @edits.each_value { |e| instance_exec(&e) }
       prepend_definitions { definitions }
@@ -83,7 +83,7 @@ module SourceRewrite
     VALUE_HOLDERS = GeneratorPass::VALUE_HOLDERS
 
     # 足す文面が呼ぶ組み込みのメソッドを、このファイルが定義し直しているか
-    def helper_named? = @nodes.any? { |n| n.is_a?(Prism::DefNode) && HELPERS.include?(n.name) && !(n.name == :each && range_body?(n)) && CORE_NAMES.include?(owner_name(n) || :Object) }
+    def helper_named? = @nodes.grep(Prism::DefNode).any? { |n| HELPERS.include?(n.name) && !(n.name == :each && range_body?(n)) && CORE_NAMES.include?(owner_name(n) || :Object) }
 
     def arguments(n) = n.arguments&.arguments || []
 
@@ -170,13 +170,13 @@ module SourceRewrite
     # Range の両端などを読む、レシーバのない呼び出し
     def own_reader?(x) = x.is_a?(Prism::CallNode) && x.receiver.nil? && %i[begin end first last min max exclude_end? size].include?(x.name) && x.arguments.nil? && x.block.nil? && !top_method?(x.name)
 
-    def top_method?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) }
+    def top_method?(name) = @nodes.grep(Prism::DefNode).any? { |d| d.name == name && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) }
 
     # 捕まえた例外の `e.name`。each がないときの例外だけに答える（意味論は、ほかの例外の name を持たない）
     def error_names
       return if @versions.none?(&:nil?)
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :name && only_rescued?(n.receiver) && n.arguments.nil? && n.block.nil? && !n.safe_navigation?
 
         @edits[n] = -> { "#{help(:name)}(#{n.receiver.name})" }
@@ -186,7 +186,7 @@ module SourceRewrite
     # each を中で呼ぶ操作のうち、扱わないものがないこと
     def check_operations
       # Enumerator の size は、Range なら each を呼ばずに決まる
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :size && n.receiver && !n.receiver.is_a?(Prism::ParenthesesNode) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.nil? && BLOCKLESS.include?(n.name) && blockless?(n.name, arguments(n)) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :size && n.receiver && !n.receiver.is_a?(Prism::ParenthesesNode) } && @nodes.grep(Prism::CallNode).any? { |n| n.block.nil? && BLOCKLESS.include?(n.name) && blockless?(n.name, arguments(n)) }
       raise GiveUp if @nodes.any? do |n|
         case n
         when Prism::DefNode then NAMES.include?(n.name) && !(n.name == :each && range_body?(n)) && (CORE_NAMES.include?(owner_name(n)) || owner_name(n).nil? && !singleton_def?(n))
@@ -210,7 +210,7 @@ module SourceRewrite
     def handled?(op) = NAMES.include?(op.sub(/@Enumerator\z/, "").to_sym) || %w[%splat %rescue include?@Enumerator member?@Enumerator].include?(op) || (op == "new" && !code.match?(/\b(?:Set|Enumerator|Hash)\b/n))
 
     # `def f(*r)` の r
-    def rest_variable?(e) = e.is_a?(Prism::LocalVariableReadNode) && enclosing(e, Prism::DefNode)&.parameters&.rest.then { |r| r.is_a?(Prism::RestParameterNode) && r.name == e.name } && @nodes.none? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == e.name }
+    def rest_variable?(e) = e.is_a?(Prism::LocalVariableReadNode) && enclosing(e, Prism::DefNode)&.parameters&.rest.then { |r| r.is_a?(Prism::RestParameterNode) && r.name == e.name } && @nodes.grep(Prism::LocalVariableWriteNode).none? { |w| w.name == e.name }
 
     def owner_name(n) = enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name
 

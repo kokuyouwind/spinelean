@@ -31,9 +31,9 @@ module SourceRewrite
 
     def plan
       uses = @nodes.select { |n| USES.include?(n.class) || by_name?(n) }
-      return if uses.empty? || frozen_or_copied?(uses) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && (LISTING.include?(n.name) || BY_NAME.include?(n.name) && !by_name?(n)) || n.is_a?(Prism::StringNode) && n.unescaped.b.include?("@@") && !uses.include?(@parent[@parent[n]]) }
+      return if uses.empty? || frozen_or_copied?(uses) || @nodes.of(Prism::CallNode, Prism::StringNode).any? { |n| n.is_a?(Prism::CallNode) && (LISTING.include?(n.name) || BY_NAME.include?(n.name) && !by_name?(n)) || n.is_a?(Prism::StringNode) && n.unescaped.b.include?("@@") && !uses.include?(@parent[@parent[n]]) }
       # モジュールの `M.method(:f)` の NameError の文面は、M がクラス変数を持つかどうかで変わる
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method public_method singleton_method].include?(n.name) && n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.any? { |m| m.is_a?(Prism::ModuleNode) && m.name == n.receiver.name } }
+      return if @nodes.grep(Prism::CallNode).any? { |n| %i[method public_method singleton_method].include?(n.name) && n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ModuleNode).any? { |m| m.name == n.receiver.name } }
       return if error_parts_read? || code.match?(/:(?:class_variable|remove_class)/n)
 
       uses.group_by { named(_1) }.each do |_, us|
@@ -88,8 +88,8 @@ module SourceRewrite
     # クラスを凍結すると代入が FrozenError になり、写したクラスは別の変数を持つ
     def frozen_or_copied?(uses)
       names = uses.map { |n| n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantReadNode) ? n.receiver.name : owner(n)&.then { _1.constant_path.slice.split("::").last.to_sym } }.uniq
-      handed = @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && names.include?(n.name) && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) && SPACES.none? { |k| @parent[n].is_a?(k) } }
-      @nodes.any? do |n|
+      handed = @nodes.grep(Prism::ConstantReadNode).any? { |n| names.include?(n.name) && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) && SPACES.none? { |k| @parent[n].is_a?(k) } }
+      @nodes.grep(Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::CallNode) && %i[freeze dup clone].include?(n.name)
 
         r = n.receiver
@@ -169,7 +169,7 @@ module SourceRewrite
     # クラスの本体の include・prepend。ほかの書き方で混ぜるファイルは断る
     def mixed(c)
       unless @mixing_checked
-        raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[include prepend].include?(n.name) && !(n.receiver.nil? && SPACES.include?(@parent[@parent[n]].class)) && !(n.receiver && !n.receiver.is_a?(Prism::ConstantReadNode) && !n.receiver.is_a?(Prism::SelfNode) && n.name == :include) } ||
+        raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[include prepend].include?(n.name) && !(n.receiver.nil? && SPACES.include?(@parent[@parent[n]].class)) && !(n.receiver && !n.receiver.is_a?(Prism::ConstantReadNode) && !n.receiver.is_a?(Prism::SelfNode) && n.name == :include) } ||
                         code.match?(/\b(?:append_features|prepend_features)\b|:(?:include|prepend)\b|Class\.new\(/n)
         @mixing_checked = true
       end
@@ -188,7 +188,7 @@ module SourceRewrite
       end
       known = (@known ||= @nodes.select { SPACES.include?(_1.class) }.map { path(_1) }.uniq)
       scope.size.downto(0) { |i| return scope.take(i) + names if known.include?(scope.take(i) + names) }
-      raise GiveUp unless CORE_NAMES.include?(names[0]) && @nodes.none? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == names[0] }
+      raise GiveUp unless CORE_NAMES.include?(names[0]) && @nodes.grep(Prism::ConstantWriteNode).none? { |n| n.name == names[0] }
       names
     end
 

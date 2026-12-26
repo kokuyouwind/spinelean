@@ -30,12 +30,12 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| marshal?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| marshal?(n) }
       return if calls.empty? || code.match?(HIDDEN)
-      raise GiveUp if @nodes.any? { |n| named?(n) && calls.none? { |c| c.receiver.equal?(n) } } || calls.any? { |n| heredocs_in?(n) || !plain_call?(n) }
+      raise GiveUp if @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |n| named?(n) && calls.none? { |c| c.receiver.equal?(n) } } || calls.any? { |n| heredocs_in?(n) || !plain_call?(n) }
 
       used = closure(calls.map { |n| n.name == :dump ? :"#{PREFIX}marshal_dump" : :"#{PREFIX}marshal_load" })
-      raise GiveUp if library_redefined?(used) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && !n.receiver.nil? && %i[to_s name inspect].include?(n.name) }
+      raise GiveUp if library_redefined?(used) || @nodes.grep(Prism::DefNode).any? { |n| !n.receiver.nil? && %i[to_s name inspect].include?(n.name) }
 
       raise GiveUp if shapes.size > MOST
       # 組み込みの値だけなら、意味論の Marshal で足りる（ThreadPass は、足した関数のどれが切り替わるかを見分けられない）
@@ -60,7 +60,7 @@ module SourceRewrite
     def literals
       return [] if @src.match?(/\A(?:#.*\n)*#.*frozen_string_literal/n)
 
-      @nodes.select do |n|
+      @nodes.grep(Prism::StringNode).select do |n|
         next false unless n.is_a?(Prism::StringNode) && n.opening == "\""
 
         up = @parent[n]

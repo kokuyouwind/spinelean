@@ -20,16 +20,16 @@ module SourceRewrite
     private
 
     def plan
-      packs = @nodes.select { |n| pack?(n) }
-      unpacks = @nodes.select { |n| unpack?(n) }
+      packs = @nodes.grep(Prism::CallNode).select { |n| pack?(n) }
+      unpacks = @nodes.grep(Prism::CallNode).select { |n| unpack?(n) }
       roots = [(:"#{PREFIX}pack" unless packs.empty?), (:"#{PREFIX}pack_buffer" if packs.any? { buffer(_1) }), (:"#{PREFIX}unpack_all" unless unpacks.empty?)].compact
       # 足した関数は、配列や文字列をよけいに作る
       return if roots.empty? || code.match?(/\bGC\s*\.\s*(?:count|stat)\b/n)
 
       used = closure(roots)
-      return if library_redefined?(used) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[pack unpack unpack1].include?(n.name) && core?(owner_class(n)) }
+      return if library_redefined?(used) || @nodes.grep(Prism::DefNode).any? { |n| %i[pack unpack unpack1].include?(n.name) && core?(owner_class(n)) }
 
-      own = @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :pack && n.receiver.nil? }
+      own = @nodes.grep(Prism::DefNode).any? { |n| n.name == :pack && n.receiver.nil? }
       packs.each { |n| pack(n, own) }
       unpacks.each { |n| unpack(n) }
       prepend_definitions { "def #{PREFIX}pack_plain() = #{!code.match?(CONVERTING)}; #{used.map { |k| "#{library[k][0]};" }.join(" ")} " }
@@ -52,7 +52,7 @@ module SourceRewrite
       return false if [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode].any? { n.receiver.is_a?(_1) }
 
       as = n.arguments&.arguments || []
-      return @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :pack } if buffer(n)
+      return @nodes.grep(Prism::DefNode).none? { |d| d.name == :pack } if buffer(n)
 
       as.size == 1 && [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].none? { as[0].is_a?(_1) }
     end

@@ -317,7 +317,7 @@ module SourceRewrite
     private
 
     def plan
-      return unless @nodes.any? { |n| n.is_a?(Prism::KeywordHashNode) || (n.is_a?(Prism::CallNode) && (n.name == :clone || n.name == :%)) }
+      return unless @nodes.of(Prism::KeywordHashNode, Prism::CallNode).any? { |n| n.is_a?(Prism::KeywordHashNode) || (n.is_a?(Prism::CallNode) && (n.name == :clone || n.name == :%)) }
       return if @src.match?(/BasicObject|Delegat|\.args\b/n) || helpers_redefined? || core_opened?
 
       @own = own_names
@@ -326,8 +326,8 @@ module SourceRewrite
       @plain = plain_names
 
       @used = {}
-      @converting = @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[Rational Complex].include?(n.name) && n.receiver.nil? && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
-      @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) && !@edits[n] }
+      @converting = @nodes.grep(Prism::CallNode).any? { |n| %i[Rational Complex].include?(n.name) && n.receiver.nil? && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
+      @nodes.grep(Prism::CallNode).each { |n| call(n) if !@edits[n] }
       prepend_definitions { HELPERS.keys.select { @used[_1] }.map { "#{helper_text(_1)};" }.join(" ") } unless @used.empty?
     end
 
@@ -375,10 +375,10 @@ module SourceRewrite
       return if n.safe_navigation? || n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || heredocs_in?(n) || n.location.slice.include?("\n") || own_names(false)[n.name] || !kh.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.value && !e.value.is_a?(Prism::ImplicitNode) && read_only?(e.value) } || !pos.all? { read_only?(_1) }
       return if n.block.is_a?(Prism::BlockArgumentNode) && !read_only?(n.block.expression)
 
-      owners = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == n.name }.map { |d| [enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode), d.receiver] }
+      owners = @nodes.grep(Prism::DefNode).select { |d| d.name == n.name }.map { |d| [enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode), d.receiver] }
       return unless owners.all? { |c, r| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(c, Prism::ClassNode, Prism::ModuleNode).nil? && (r.nil? ? true : r.is_a?(Prism::SelfNode)) }
       # クラスの関数は、下のクラスからも呼べる
-      return if owners.any? { |c, r| r && @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.superclass.respond_to?(:name) && k.superclass.name == c.name } }
+      return if owners.any? { |c, r| r && @nodes.grep(Prism::ClassNode).any? { |k| k.superclass.respond_to?(:name) && k.superclass.name == c.name } }
 
       # まだ定義していないクラスの値は、トップレベルの文にはない。def やブロックの中からは、いつ呼ばれるかわからない
       late = owners.select { |c, _| c.location.start_offset > n.location.start_offset }
@@ -466,8 +466,8 @@ module SourceRewrite
     end
 
     def own_initialize?(name)
-      cs = @nodes.select { |c| c.is_a?(Prism::ClassNode) && c.name == name }
-      cs.size == 1 && @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize && owner_class(d).equal?(cs[0]) }
+      cs = @nodes.grep(Prism::ClassNode).select { |c| c.name == name }
+      cs.size == 1 && @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && owner_class(d).equal?(cs[0]) }
     end
 
     def hash_new(n, pos, els)
@@ -502,7 +502,7 @@ module SourceRewrite
       r = n.receiver
       return false unless r.is_a?(Prism::ConstantPathNode) || (r.is_a?(Prism::ConstantReadNode) && r.name.match?(/[a-z]/) || r.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(r.name))
 
-      BUILTIN[n.name] && !(r.is_a?(Prism::ConstantReadNode) && @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == r.name })
+      BUILTIN[n.name] && !(r.is_a?(Prism::ConstantReadNode) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == r.name })
     end
 
     # 組み込みの値のメソッドか。クラスの関数（`Time.at`・`Dir.entries`）と、このファイルの each に引数を渡す Enumerable のメソッドは違う

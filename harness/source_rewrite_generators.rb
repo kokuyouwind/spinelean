@@ -44,13 +44,13 @@ module SourceRewrite
     private
 
     def plan
-      news = @nodes.select { |n| generator?(n) }.filter_map { |n| generator(n) }
+      news = @nodes.grep(Prism::CallNode).select { |n| generator?(n) }.filter_map { |n| generator(n) }
       return if news.empty? || code.match?(REFLECT) || @src.include?("BasicObject") || reopened? || passes_to_each?
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[to_enum yield].include?(n.name) }
+      return if @nodes.grep(Prism::DefNode).any? { |n| %i[to_enum yield].include?(n.name) }
 
       # 中の Enumerator.new から書き換える（外は、次の回に）
       news = news.reject { |g| descendants(g.block).any? { |x| x.is_a?(Prism::CallNode) && generator?(x) } }
-      @external = @nodes.any? { |n| names?(n, EXTERNAL) }
+      @external = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, EXTERNAL) }
       @pushes = news.flat_map { |g| g.pushes.flat_map { |n| n.is_a?(Prism::CallNode) && n.name == :<< ? chain(n) : [n] } }.to_h { [_1, true] }.compare_by_identity
       defs = news.filter_map { |g| rewrite_one(g) }
       return if defs.empty?
@@ -79,7 +79,7 @@ module SourceRewrite
 
     # Enumerator か、すべてのオブジェクトのメソッドを、このファイルが変えている
     def reopened?
-      @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %i[Enumerator Object Kernel Enumerable].include?(n.name) } || code.match?(/\bEnumerator\.(?!new\b|produce\b|product\b)/n)
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %i[Enumerator Object Kernel Enumerable].include?(n.name) } || code.match?(/\bEnumerator\.(?!new\b|produce\b|product\b)/n)
     end
 
     # 呼び出しか、`&:to_a` などの Symbol として、names のメソッドの名前を書いたノードか
@@ -89,7 +89,7 @@ module SourceRewrite
 
     # `e.each(1)` があるファイルか。Enumerator なら、覚えた引数の後ろに 1 を足して回す
     def passes_to_each?
-      @nodes.any? do |n|
+      @nodes.grep(Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::CallNode) && n.receiver && n.arguments && !@src.byteslice(n.receiver.location.start_offset, 6).start_with?("@#{PREFIX}")
 
         n.name == :each || (%i[send __send__ public_send].include?(n.name) && arguments(n).size > 1 && names?(arguments(n)[0], [:each]))
@@ -215,8 +215,8 @@ module SourceRewrite
       return false unless x.is_a?(Prism::CallNode) && x.receiver.nil?
       return false if x.name.start_with?(PREFIX)
 
-      top = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == x.name && @parent[@parent[d]].is_a?(Prism::ProgramNode) }
-      member = @nodes.any? { |d| (d.is_a?(Prism::DefNode) && d.name == x.name && !@parent[@parent[d]].is_a?(Prism::ProgramNode)) || (d.is_a?(Prism::SymbolNode) && d.unescaped == x.name.to_s) }
+      top = @nodes.grep(Prism::DefNode).any? { |d| d.name == x.name && @parent[@parent[d]].is_a?(Prism::ProgramNode) }
+      member = @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |d| (d.is_a?(Prism::DefNode) && d.name == x.name && !@parent[@parent[d]].is_a?(Prism::ProgramNode)) || (d.is_a?(Prism::SymbolNode) && d.unescaped == x.name.to_s) }
       member || !(top || KERNEL.include?(x.name))
     end
 
@@ -290,7 +290,7 @@ module SourceRewrite
       private_value?(n.receiver.name, except: last)
     end
 
-    def defined_here?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name }
+    def defined_here?(name) = @nodes.grep(Prism::DefNode).any? { |d| d.name == name }
 
     MUTATORS = %i[<< push append []= concat clear pop shift unshift prepend insert delete delete_at delete_if keep_if store update replace fill setbyte force_encoding
                   add subtract compare_by_identity default= rehash slice_eval instance_variable_set send public_send __send__].freeze
@@ -401,7 +401,7 @@ module SourceRewrite
       until b.equal?(block)
         call = @parent[b]
         return false unless b.is_a?(Prism::BlockNode) && call.is_a?(Prism::CallNode) && call.name != :new && !PROCS.include?(call.name)
-        return false if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == call.name && d.parameters&.block }
+        return false if @nodes.grep(Prism::DefNode).any? { |d| d.name == call.name && d.parameters&.block }
 
         b = enclosing(b, *SCOPES)
       end
@@ -459,11 +459,11 @@ module SourceRewrite
 
     # Enumerator の本体の値になった Yielder の、クラスを見るところがありうるか。表示するところは、意味論の対象外で止まる
     def yielder_seen?
-      used = @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == :result || (RETURNS.include?(n.name) && n.block && !dropped?(n))) }
+      used = @nodes.grep(Prism::CallNode).any? { |n| (n.name == :result || (RETURNS.include?(n.name) && n.block && !dropped?(n))) }
       return false unless used
       return true if code.match?(/\b(?:is_a\?|kind_of\?|instance_of\?|===|when|message|full_message)(?!\w)|\bcase\b.*\bin\b/n)
 
-      @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :class && !n.receiver.nil? && !classed?(n.receiver) }
+      @nodes.grep(Prism::CallNode).any? { |n| n.name == :class && !n.receiver.nil? && !classed?(n.receiver) }
     end
 
     # 値を捨てるか、表示するだけか
@@ -514,7 +514,7 @@ module SourceRewrite
       return true if holder.equal?(block)
       return returned?(holder, block) if VALUE_HOLDERS.any? { holder.is_a?(_1) }
 
-      holder.is_a?(Prism::BlockNode) && (ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == @parent[holder].name }).any? &&
+      holder.is_a?(Prism::BlockNode) && (ds = @nodes.grep(Prism::DefNode).select { |d| d.name == @parent[holder].name }).any? &&
         ds.all? { |d| descendants(d).grep(Prism::YieldNode).all? { |x| @parent[x].is_a?(Prism::StatementsNode) } } && returned?(@parent[holder], block)
     end
 

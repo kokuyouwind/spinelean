@@ -38,19 +38,19 @@ module SourceRewrite
       @opens.each { |k, os| os.each { |o| defined(k, o.body) } }
       outside
       raise GiveUp if @defs.any? { |_, (_, m)| m == :members }
-      @nodes.each { |n| members(n) if n.is_a?(Prism::CallNode) && n.name == :members }
+      @nodes.grep(Prism::CallNode).each { |n| members(n) if n.name == :members }
       return if @defs.empty?
 
       names = @defs.values.map(&:last).uniq
       raise GiveUp if shown? || helpers_redefined? || error_parts_read?
       # 別の名前で P を継承するクラスは、P のクラスメソッドも継承する
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.value.is_a?(Prism::ConstantReadNode) && @opens.key?(n.value.name) }
+      raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| n.value.is_a?(Prism::ConstantReadNode) && @opens.key?(n.value.name) }
       raise GiveUp if names.any? { |m| ANSWERED.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!]?\z/) || HOOK_DEFS.include?(m) } || @defs.values.uniq.size != @defs.size
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ClassNode)) && !top?(n) && @opens.key?(n.name) }
+      raise GiveUp if @nodes.of(Prism::ModuleNode, Prism::ClassNode).any? { |n| (n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ClassNode)) && !top?(n) && @opens.key?(n.name) }
 
       @defs.each_key { |d| body(d) }
       named(names)
-      @nodes.each { |n| call(n, names) if n.is_a?(Prism::CallNode) && names.include?(n.name) }
+      @nodes.grep(Prism::CallNode).each { |n| call(n, names) if names.include?(n.name) }
       @defs.each_key { |d| @edits[d] = -> { blank(d) } }
       emit
     rescue GiveUp
@@ -211,7 +211,7 @@ module SourceRewrite
     def values?
       return @values unless @values.nil?
 
-      @values = @nodes.any? do |n|
+      @values = @nodes.of(Prism::CallNode, Prism::ConstantReadNode, Prism::SelfNode).any? do |n|
         case n
         when Prism::CallNode then n.name == :class && !n.receiver.nil?
         when Prism::ConstantReadNode then @opens.key?(n.name) && !plain_use?(n)
@@ -234,9 +234,9 @@ module SourceRewrite
 
       ks.each { |k| early!(n, k) }
       t = temp
-      others = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name && !@defs.key?(d) || reader?(d, n.name) } || CORE_NAMES.any? { |c| Object.const_defined?(c) && Object.const_get(c).then { |x| x.is_a?(Class) && (x.method_defined?(n.name) || x.respond_to?(n.name)) } }
+      others = @nodes.of(Prism::DefNode, Prism::CallNode).any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name && !@defs.key?(d) || reader?(d, n.name) } || CORE_NAMES.any? { |c| Object.const_defined?(c) && Object.const_get(c).then { |x| x.is_a?(Class) && (x.method_defined?(n.name) || x.respond_to?(n.name)) } }
       # ほかに答えるものがなければ、いつも NoMethodError。メッセージは受け手で決まる
-      none = (@nodes.any? { |x| x.is_a?(Prism::RescueNode) && x.reference || x.is_a?(Prism::GlobalVariableReadNode) && x.name == :$! } ? "#{PREFIX}out_of_model(\"a message with an unknown receiver\")" : "raise(NoMethodError)").b
+      none = (@nodes.of(Prism::RescueNode, Prism::GlobalVariableReadNode).any? { |x| x.is_a?(Prism::RescueNode) && x.reference || x.is_a?(Prism::GlobalVariableReadNode) && x.name == :$! } ? "#{PREFIX}out_of_model(\"a message with an unknown receiver\")" : "raise(NoMethodError)").b
       @edits[n] = lambda do
         rest = n.compact_child_nodes - [n.receiver]
         last = others ? "#{t}.".b + render(n.message_loc.start_offset, n.location.end_offset, rest) : none
