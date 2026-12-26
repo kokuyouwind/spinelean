@@ -60,7 +60,8 @@ theorem set_inner_run {mode : IntMode} {a b : Nat} {x z : Value} {mid ys : List 
     simp [aryRangeBegLen]; omega
   simp [arraySendO, h]
   rw [set_range_eq]
-  simp only [arySliceO, idxRange?, show (int64Ok 1 && int64Ok (-1)) = true from rfl, ite_true, hr, aryRplE, arrGetF, hb, splice_inner]
+  have hw : rangeNegWraps mode (some 1, some (-1), true) = false := by simp [rangeNegWraps]
+  simp only [arySliceO, idxRange?, show (int64Ok 1 && int64Ok (-1)) = true from rfl, ite_true, hr, hw, Bool.false_eq_true, ite_false, aryRplE, arrGetF, hb, splice_inner]
 
 /-- **`replace_inner(xs, ys)` は `xs` を返し、`xs` の両端の間を `ys` の要素に置き換える。** ほかの配列・オブジェクトと出力は変わらない。 -/
 theorem replace_inner_call (a b : Nat) (x z : Value) (mid ys : List Value) (k : Nat) (c : Ctx) (st : St)

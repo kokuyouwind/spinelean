@@ -16,6 +16,7 @@ require_relative "ast_class_body"
 require_relative "ast_instance_exec"
 require_relative "ast_block_pass"
 require_relative "ast_block_twin"
+require_relative "ast_growth"
 require_relative "ast_regexp"
 require_relative "required_files"
 require_relative "source_rewrite"
@@ -352,6 +353,30 @@ module SpinelAst
   # クラスの `def ==` は、書き換え（OperatorPass。組み込みのメソッドが中で呼ぶ `==` も写す）で読めないときだけ、メソッドの呼び出しとして
   # 読む（docs/decisions/2026-12-24-value-object-keys.md）
   def read_first(source, path, reread: true)
+    growth_source(source)
+    text, out = read_first_program(source, path, reread:)
+    return [text, out] unless @growth_root && Growth.possible?(@growth_root) && !GrowthMarks.grows?(out)
+
+    @top_lines << @top_lines.last if @top_lines&.any?
+    [text, out + [GrowthMarks::WITNESS]]
+  end
+
+  # 書き換えの前の文面を覚える（`growth_init` が使うので、`read_program` の前に必ず呼ぶ）
+  def growth_source(source)
+    @growth_source = source
+    @growth_root = source.b.include?("while") ? Prism.parse(source).value : nil
+    @growth_locals = nil
+  end
+
+  # 書き換えの前の文面と同じ変数が見つかったときだけ、Spinel が Bignum の型にする計算に印をつける（docs/decisions/2026-12-25-int-overflow.md）
+  def growth_init(root)
+    @marking = nil
+    growth = Growth.new(root)
+    same = growth.locals == (@growth_locals ||= Growth.new(Prism.parse(@growth_source).value).locals)
+    @exact = same ? growth.exact : {}
+  end
+
+  def read_first_program(source, path, reread:)
     refuse_other_encodings(source)
     begin
       read_ways(source, path, reread:)
@@ -568,6 +593,7 @@ module SpinelAst
   def problems(source, path = "(source)")
     READ_LOCK.synchronize do
       @problems = []
+      growth_source(source)
       begin
         rewritten = SourceRewrite.apply(source)
         @rewritten = rewritten != source
@@ -757,6 +783,7 @@ module SpinelAst
     @array_vars = find_nodes(root) { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.value.is_a?(Prism::ArrayNode) }.map { _1.name.to_s }.uniq
     # レシーバつきの呼び出し `x.m` として読むメソッド名（どれかのクラスのメンバー）
     @program_root = root
+    growth_init(root)
     @capacities = nil
     @enumerable_only = nil
     @class_methods = stmts.grep(Prism::ClassNode).flat_map { |c| class_member_names(c) }.uniq
@@ -764,6 +791,7 @@ module SpinelAst
     # 入れておく隠れた変数の番号
     @def_setters = stmts.select { |c| c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) }.flat_map { |c| class_body(c).grep(Prism::DefNode) }.map { |d| d.name.to_s }
                         .select { |n| SETTER_NAME.match?(n) }.uniq
+    @uses_default_setter = find_nodes(root) { default_setter?(_1) }.any?
     @asgn_tmp = 0
     # docs/decisions/2026-12-23-string-encoding.md: `x.encoding` の x の作り方（最初の `encoding` を読むときに調べる）
     @enc_root = result.encoding == Encoding::UTF_8 ? root : nil
@@ -775,6 +803,8 @@ module SpinelAst
     # docs/decisions/2026-12-18-catch-throw-method.md: `method(:f)` の引数を調べる def（レシーバなしのもの全部）と、
     # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
     @all_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
+    # `def self.f` の名前。クラスの値への呼び出しが、組み込みのメソッドでなくこれを呼ぶことがある
+    @singleton_names = find_nodes(root) { _1.is_a?(Prism::DefNode) && _1.receiver }.map { _1.name.to_s }
     # トップレベルに書いた proc の return は、lambda が動いている間に呼ぶと、プログラムを終えずに LocalJumpError になる
     if (ret = top_return(root)) && find_nodes(root) { lambda_node?(_1) }.any?
       raise Unsupported, "return in a top-level proc of a file with lambdas (#{loc(ret)})"
@@ -1070,7 +1100,7 @@ module SpinelAst
   def freeze_call(node)
     name = node.name.to_s
     raise Unsupported, "#{name} with arguments or a block (#{loc(node)})" if node.arguments || node.block
-    raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if @all_defs.any? { _1.name.to_s == name }
+    raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if @singleton_names.include?(name) || @all_defs.any? { _1.name.to_s == name }
     if node.receiver.is_a?(Prism::StringNode) && name == "freeze"
       return expr(node.receiver) unless @freeze_literals
       recv = { t: "send", recv: expr(node.receiver), name: "%str_new", args: [] }
@@ -1410,7 +1440,9 @@ module SpinelAst
     name = node.name.to_s
     (node.receiver.nil? && PROC_KERNEL.include?(name)) ||
       (node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new") ||
-      @blk_methods.include?(name) || chunk_enum?(node) || lazy_block_op?(node) || exec_call?(node)
+      @blk_methods.include?(name) || chunk_enum?(node) || lazy_block_op?(node) || exec_call?(node) ||
+      # このファイルのクラスも同じ名前のメソッドを持つとき。dual_block が、受け手しだいで Proc にして渡す
+      (node.receiver && @class_methods.include?(name) && (PASS_LATER.include?(name) || PASS_IGNORED.include?(name)))
   end
 
   # docs/decisions/2026-12-15-enumerator-lazy.md: Enumerator::Lazy を返す呼び出しか（`x.lazy` と、その段に段を足すもの）。
@@ -1830,6 +1862,18 @@ module SpinelAst
     when nil then []
     when Prism::StatementsNode then class_statements(node, node.body.body)
     else raise Unsupported, "class body #{node.body.class} (#{loc(node)})"
+    end
+  end
+
+  # `default=` を定義する形（def・attr_accessor・Struct のメンバー・`:default=` を渡す define_method や alias_method）か
+  def default_setter?(node)
+    case node
+    when Prism::DefNode then node.name == :default=
+    when Prism::SymbolNode then node.unescaped == "default="
+    when Prism::CallNode
+      %i[attr attr_writer attr_accessor new].include?(node.name) &&
+        (node.arguments&.arguments || []).any? { (_1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode)) && _1.unescaped == "default" }
+    else false
     end
   end
 
@@ -3167,6 +3211,15 @@ module SpinelAst
   end
 
   def expr(node)
+    # docs/decisions/2026-12-25-int-overflow.md: Spinel が Bignum の型にする計算
+    if @exact&.key?(node) && !@marking.equal?(node)
+      outer, @marking = @marking, node
+      begin
+        return GrowthMarks.mark(expr(node))
+      ensure
+        @marking = outer
+      end
+    end
     return @safe_recv[node] if @safe_recv.key?(node)
     if @ctx&.dig(:rebind) == :class && (node.class.name.start_with?("Prism::InstanceVariable") || node.is_a?(Prism::DefinedNode))
       return exec_by_self { expr(node) }
@@ -3461,6 +3514,21 @@ module SpinelAst
     # 128 未満の Integer のリテラルと String を足す `<<` は、ふつうに読んでも同じ
     return if node.name == :<< && !(args[0].is_a?(Prism::IntegerNode) ? args[0].value >= 128 : @enc_info.number?(args[0]))
     { t: "send", recv: expr(node.receiver), name: "%utf8", args: [{ t: "str", v: node.name.to_s }, *args.map { expr(_1) }] }
+  end
+
+  CASE_OPTIONS = %i[upcase downcase capitalize swapcase upcase! downcase! capitalize! swapcase!].to_set.freeze
+
+  # `s.upcase(:turkic)`: CRuby の `:turkic` は US-ASCII の String（`1.0.to_s` など）には効かない。s が UTF-8 の String だと作り方から
+  # 言い切れなければ、引数を `%case_opt` に通す（CRuby モードで、ASCII だけの中身の結果が決まらないときに対象外にする）
+  def case_option_call(node)
+    return if @enc_root.nil? || node.receiver.nil? || node.safe_navigation? || @safe_recv.key?(node.receiver)
+    args = node.arguments&.arguments || []
+    return if args.empty? || node.block || @class_methods.include?(node.name.to_s) || node.receiver.is_a?(Prism::SymbolNode)
+    return if args.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || args.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped != "turkic" }
+    @enc_info ||= StringEncoding.new(@enc_root)
+    return if @enc_info.of(node.receiver) == :u && @enc_info.string?(node.receiver)
+    return if own_class_function?(node)
+    { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: args.map { conv_call("%case_opt", expr(_1)) } }
   end
 
   # `x.is_a?(cls) ? (ブロックの値) : x.encoding`。x は1回だけ評価する
@@ -4501,14 +4569,17 @@ module SpinelAst
   # そうした式は値の決まった Bignum なので、そのリテラルとして読む（ほかの演算は int64 の値として実行し、あふれれば RangeError）。
   # `1 << 63` のように結果がちょうど 2**63 になる正の `<<` は Bignum にならない（Spinel は実行時に RangeError）
   def big_const_fold(node)
-    return nil unless %i[** <<].include?(node.name) && !node.block && !node.safe_navigation? && !@class_methods.include?(node.name.to_s)
+    return nil unless %i[** pow <<].include?(node.name) && !node.block && !node.safe_navigation? && !@class_methods.include?(node.name.to_s)
     args = node.arguments&.arguments
-    return nil unless node.receiver.is_a?(Prism::IntegerNode) && args&.size == 1 && args[0].is_a?(Prism::IntegerNode)
-    base = node.receiver.value
-    n = args[0].value
+    return nil unless node.receiver && args&.size == 1
+    # `**`・`pow` は `((2)) ** (70)` のようにかっこがあってもよい（`<<` は、かっこがあると int64 の型のまま）
+    base, n = [node.receiver, args[0]].map { node.name == :<< ? _1 : Growth.strip(_1) }
+    return nil unless [base, n].all?(Prism::IntegerNode)
+    base = base.value
+    n = n.value
     return nil unless INT64.cover?(base) && INT64.cover?(n) && n.positive?
     too_big = ->(bits) { raise Unsupported, "a Bignum constant with more than 2**20 bits (#{loc(node)})" if bits > 2**20 }
-    if node.name == :**
+    if node.name != :<<
       return nil if base.between?(-1, 1)
       too_big.(base.abs.bit_length * n)
       v = base**n
@@ -4532,12 +4603,12 @@ module SpinelAst
   end
 
   # `[a, b].min`・`[a, b].max` と直接書いた形。CRuby は配列を作らずに比べ、`<=>` の受け手と引数が、変数に入れた配列と逆になる
-  # （意味論の `aryLitMinMaxM`。docs/decisions/2026-12-24-eval-small-fixes.md）。違いが見えるのは自作の `<=>` があるときだけなので、
-  # ほかのファイルではふつうの `min`・`max` に読む。要素がどれも定数の式なら、CRuby も配列を作る
+  # （意味論の `aryLitMinMaxM`。docs/decisions/2026-12-24-eval-small-fixes.md）。違いが見えるのは、自作の `<=>` があるか、
+  # 比べられない要素の例外を受けるときだけなので、ほかのファイルではふつうの `min`・`max` に読む。要素がどれも定数の式なら、CRuby も配列を作る
   def lit_min_max?(node)
     r = unparen(node.receiver) if node.receiver
-    %i[min max].include?(node.name) && r.is_a?(Prism::ArrayNode) && @class_methods.include?("<=>") && !node.safe_navigation? &&
-      node.arguments.nil? && node.block.nil? && !r.elements.empty? && r.elements.none?(Prism::SplatNode) && !r.elements.all?(&:static_literal?)
+    %i[min max].include?(node.name) && r.is_a?(Prism::ArrayNode) && (@class_methods.include?("<=>") || @rescues) && !node.safe_navigation? &&
+      node.arguments.nil? && node.block.nil? && !r.elements.empty? && r.elements.none?(Prism::SplatNode) && !r.static_literal?
   end
 
   # 例外に中身のオブジェクトを持たせる `e.instance_variable_set(:@__sr_error, s)` と、取り出す `e.instance_variable_get(:@__sr_error)`
@@ -4637,6 +4708,9 @@ module SpinelAst
     if node.receiver && %i[append_as_bytes setbyte <<].include?(node.name) && (r = utf8_write(node))
       return r
     end
+    if CASE_OPTIONS.include?(node.name) && (r = case_option_call(node))
+      return r
+    end
     if (r = encoding_name_args(node))
       return r
     end
@@ -4686,6 +4760,10 @@ module SpinelAst
     return tilde_call(node, call_args(node)) if node.receiver && %i[=~ !~].include?(node.name)
     return conv_exception_call(node) if conv_exception_call?(node)
     return splat_call(node) if (node.arguments&.arguments || []).any? { |a| a.is_a?(Prism::SplatNode) }
+    # `h.default = "x"` は、書き換えられないリテラルを既定値にする（意味論の `%default_lit=`）
+    if node.name == :default= && node.receiver && !@uses_default_setter && (v = node.arguments.arguments[0]).is_a?(Prism::StringNode) && (v = expr(v))[:t] == "str"
+      return { t: "send", recv: expr(node.receiver), name: "%default_lit=", args: [v] }
+    end
     return setter_call(node) if node.attribute_write? && @def_setters.include?(node.name.to_s) && node.receiver && !node.block
     args = call_args(node)
     name = node.name.to_s

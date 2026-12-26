@@ -252,7 +252,7 @@ r.1 \ne \err\ \mathsf{outOfFuel} \implies
 \fn{runProgram}\ \mu\ n\ P = \fn{adjust}_{\mu,P}\big(\fn{runTop}\ \mu\ n\ []\ P\ \langle [], [], [], [] \rangle\big)
 \]
 <p>結果は stdout（出力の列を逆にしてつないだもの）と、止まったならその失敗です。\(\fn{adjust}\) は2つの読み替えをします。1つはトップレベルまで伝わった Proc の <code>break</code>・<code>return</code> を Ruby の <code>LocalJumpError</code> などにするもの、もう1つは次のものです。</p>
-<p>Spinel は <code>while</code> の中で増えていくローカル変数を静的解析で Bignum に昇格させることがあります。この意味論はどの変数が昇格するかを定めないので、Spinel モードで繰り返しを含むプログラムが整数のあふれを起こしたら意味論の対象外にします（<code>spinelPromotion</code>）。範囲に収まる計算は昇格してもしなくても同じ結果です（定理 <code>IntMode.check_spinel_eq_cruby</code>: int64 に収まる値なら Spinel モードの検査は CRuby モードと同じ）。</p>
+<p>Spinel は <code>while</code> の中で増えていくローカル変数を静的解析で Bignum に昇格させることがあります。プログラムを読む側（<code>harness/ast_growth.rb</code>）が、Spinel が必ず Bignum の型にする計算に印をつけ、Spinel モードで動かすときはその計算を正確にします。Lean の意味論は印を使いません。<code>while</code> の中に変数が増える代入があるプログラムが整数のあふれを起こしたら意味論の対象外にし（<code>spinelPromotion</code>・<code>Program.grows</code>）、そうでなく Bignum のリテラルもないプログラムでは RangeError に決まります。範囲に収まる計算は昇格してもしなくても同じ結果です（定理 <code>IntMode.check_spinel_eq_cruby</code>: int64 に収まる値なら Spinel モードの検査は CRuby モードと同じ）。</p>
 <p>int64 の外の整数リテラル（Spinel と同じく Bignum）は、Spinel モードでも値そのものです。被演算子に Bignum を含む演算は int64 の検査をしません（<code>IntMode.checkArgs</code>。Spinel も多倍長で計算する）。ただし Spinel は変数の型を静的に Bignum にするので、int64 に収まる値どうしの演算でも RangeError にしないことがあります。そこで、そうしたリテラルを含むプログラムで Spinel モードの RangeError が起きたら、これも意味論の対象外にします。</p>
 </section>
 

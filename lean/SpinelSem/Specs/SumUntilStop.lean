@@ -37,7 +37,7 @@ theorem sum_arr_brk {mode : IntMode} {blk : List Value → St → Outcome Value}
     blockSendO mode blk n (.ref "Array" b) "sum" [] st = (.ok w, st) := by
   have h := sumLoop_brk (chk := sumOk (blockSumO mode (.int 0))) (next := arrNext b) (g := g) hx ys [] 0 n hn
     (fun j hj => by rw [arrNext_eq ha, Nat.zero_add, List.getElem?_append_left hj, List.getElem?_eq_getElem hj]) (by rw [arrNext_eq ha]; simp) hb (by simp [sumOk, blockSumO, hs])
-  simp [blockSendO, sumIterO, h]
+  exact sumStopO_of_iter (by simp [sumIterO, h])
 
 /-- **`total_or_stop(xs, stop)` は、`stop` が `xs` にあれば -1、なければ `xs` の合計**を返し、状態を変えない。
 Spinel モードでは、途中の和が 64 ビットに収まることを前提にする（CRuby モードでは `Fits` はいつも成り立つ）。 -/

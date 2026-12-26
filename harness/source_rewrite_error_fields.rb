@@ -67,7 +67,7 @@ module SourceRewrite
       first = @nodes.find { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
       raise GiveUp if first && @nodes.any? { |n| n.is_a?(Prism::ClassNode) && blank_kinds.include?(n.name) && n.location.start_offset > first.location.start_offset }
 
-      "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v} == true ? \"true\" : #{v} == false ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
+      "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v}.is_a?(TrueClass) ? \"true\" : #{v}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
     end
   end
 
@@ -325,7 +325,7 @@ module SourceRewrite
                 when :key then "raise(ArgumentError, \"no key is available\") if a.empty?; a[2][0]"
                 else "#{PREFIX}out_of_model(\"args of an exception\") if a.size < 3; a[2]"
                 end
-        lacks = "#{"#{PREFIX}out_of_model(\"key of an exception\") if e.class.to_s == \"NoMatchingPatternKeyError\"; " if name == :key && code.include?("NoMatchingPattern")}#{"raise(ArgumentError, \"wrong number of arguments (given 0, expected 1)\") if e.is_a?(Hash); " if name == :key}raise(NoMethodError, \"undefined method '#{name}' for an instance of \#{e.class}\")"
+        lacks = "#{"#{PREFIX}out_of_model(\"key of an exception\") if e.class.to_s == \"NoMatchingPatternKeyError\"; " if name == :key && code.include?("NoMatchingPattern")}#{"raise(ArgumentError, \"wrong number of arguments (given 0, expected 1)\") if e.is_a?(Hash); " if name == :key}raise(NoMethodError, \"undefined method '#{name}' for \#{#{kind_text("e")}}\")"
         out << "def #{PREFIX}error_#{name}(e, c); unless #{owners.map { |k| "e.is_a?(#{k})" }.join(" || ")}; #{lacks}; end; a = #{PREFIX}error_call(e, c); #{value}; end; "
       end
       out

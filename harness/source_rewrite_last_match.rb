@@ -59,6 +59,8 @@ module SourceRewrite
       return if @scopes.empty? || helpers_redefined? || writers_redefined?
 
       @values = RegexpValues.new(@root)
+      return if own_writer_called?
+
       @asked = {}
       @scopes.each do |s, inside, reads|
         inside.each do |n|
@@ -112,6 +114,17 @@ module SourceRewrite
         c.nil? ? !n.receiver.nil? : c.is_a?(Prism::ModuleNode) || CORE_NAMES.include?(c.name) || (c.superclass.respond_to?(:name) && CORE_NAMES.include?(c.superclass.name))
       end
     end
+
+    # 自作のクラスにもある名前（`def self.byterindex` など）を、文字列と決まらないものに正規表現を渡して呼んでいるか。
+    # String のメソッドか自作のメソッドかが決まらない
+    def own_writer_called?
+      names = WRITERS - %i[match =~] & @nodes.grep(Prism::DefNode).map(&:name)
+      names.any? && @nodes.grep(Prism::CallNode).any? do |n|
+        names.include?(n.name) && n.receiver && !string_literal?(n.receiver) && (n.arguments&.arguments || []).first.then { |a| a && maybe_regexp?(a) }
+      end
+    end
+
+    def string_literal?(e) = e.is_a?(Prism::StringNode) || e.is_a?(Prism::InterpolatedStringNode)
 
     def regexp?(e) = RegexpValues.regexp?(e)
 

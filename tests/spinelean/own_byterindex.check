@@ -1,0 +1,7 @@
+spinelean: tests/spinelean/own_byterindex.rb は spinelean の Ruby の外です（2 か所）
+  6 行目: byterindex in a method that reads $~ or $1 (it also sets $~)
+       6 | p "a-b".byterindex(/(a|b)/, 2), $1
+  8 行目: byterindex in a method that reads $~ or $1 (it also sets $~)
+       8 | p(found.byterindex(/(a|b)/, 2))
+  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
+exit=1

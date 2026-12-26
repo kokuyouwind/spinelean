@@ -312,21 +312,21 @@ def ldexpF (d : Float.Model) (l : Int) : Float.Model :=
 /-- CRuby の `big_fdiv_int(x, y)`（bignum.c）: 分母 `y` を上位 64 ビットに切り詰め（`ey` だけ右にずらす。足りなければ左に）、
 分子 `x` を 128 ビット前後にそろえて（`ex`）から 0 の方向に割り、商を倍精度にして `2^(ex - ey)` 倍する。
 右にずらすのは `>>` と同じ床関数の割り算（負の分子でも）、割り算は 0 の方向（`bigdivrem`）。 -/
-def bigFdivInt (x : Int) (y : Nat) : Float.Model :=
-  let ey : Int := (bitLen y : Int) - 64
-  let y' : Int := if 0 < ey then ((y / 2 ^ ey.toNat : Nat) : Int) else ((y * 2 ^ (-ey).toNat : Nat) : Int)
+def bigFdivInt (x y : Int) : Float.Model :=
+  let ey : Int := (bitLen y.natAbs : Int) - 64
+  let y' : Int := if 0 < ey then y.fdiv (2 ^ ey.toNat) else y * 2 ^ (-ey).toNat
   let ex0 : Int := (bitLen x.natAbs : Int) - 128
   let ex : Int := if 32 < ex0 then ex0 - 32 else if 0 < ex0 then 0 else ex0
   let x' : Int := if 0 < ex then x.fdiv (2 ^ ex.toNat) else x * 2 ^ (-ex).toNat
   ldexpF (intToFloat (x'.tdiv y')) (ex - ey)
 
-/-- CRuby の `rb_int_fdiv_double(a, b)`（`b > 0`、約分済み）:
-- 分子が Fixnum: 分母が Fixnum で `2^53` 未満なら `(double)a / (double)b`（`fix_fdiv_double`）、それ以外は `big_fdiv_int`
+/-- CRuby の `rb_int_fdiv_double(a, b)`（`b ≠ 0`、約分済み）:
+- 分子が Fixnum: 分母が Fixnum で大きさが `2^53` 未満なら `(double)a / (double)b`（`fix_fdiv_double`）、それ以外は `big_fdiv_int`
 - 分子が Bignum: 分母が Fixnum なら `big2dbl(a) / (double)b`（`big2dbl(a)` が無限大なら `big_fdiv_int`）、
   分母も Bignum なら `big_fdiv_int`（`rb_big_fdiv_double`） -/
-def intFdivDouble (a : Int) (b : Nat) : Float.Model :=
+def intFdivDouble (a b : Int) : Float.Model :=
   if isFixnum a then
-    if isFixnum b && decide (b < 2 ^ 53) then intToFloat a / intToFloat b else bigFdivInt a b
+    if isFixnum b && decide (b.natAbs < 2 ^ 53) then intToFloat a / intToFloat b else bigFdivInt a b
   else if isFixnum b then
     match (intToFloat a).unpack with
     | .infinity _ => bigFdivInt a b

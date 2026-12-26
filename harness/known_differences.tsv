@@ -1,3 +1,2 @@
 # 前からある、意味論と CRuby の違い（known_differences.rb が読む。docs/decisions/2026-12-25-stopped-output.md）。
 # Spinel のテストの名前、原因（意味論か読む側）、理由、担当を、タブで区切って名前の順に書く。直ったら行を消す（make known-differences-check が知らせる）
-poly_cmp_bigint_answer.rb	意味論	並べ替えの <=> の中の出力。CRuby と違う組を比べた出力を残したまま、対象外で止まる	意味論の9回目のまとめ

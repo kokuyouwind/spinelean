@@ -214,7 +214,7 @@ theorem range_gap_sum_call (k : Nat) (lo hi : Int) (c : Ctx) (st : St)
           refine ⟨_, _, rfl, ?_, ho⟩
           simp [popFrameSt, hfr]
     obtain ⟨res, sE, hBody, heE, hoE⟩ := hB
-    erw [rescueM_caught hBody (stopIter_catches _) (by simp)]
+    erw [rescueM_caught hBody (stopIter_catches _)]
     simp only [pickM]
     refine ⟨sE, ?_, hoE⟩
     change bindO (Except.ok Value.nil, sE) _ = _

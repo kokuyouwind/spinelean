@@ -54,6 +54,17 @@ theorem sumIterO_of_blockLoop {blk : List Value → St → Outcome Value} {next 
     sumIterO blk next bound k st = k rs s := by
   simp [sumIterO, sumLoop_of_blockLoop bound [] 0 st rs s h, catchBrkO]
 
+/-- 足せない値で止まらなければ、`sumStopO` は `sumIterO` と同じ。 -/
+theorem sumStopO_of_iter {blk : List Value → St → Outcome Value} {next : Nat → St → Option Value} {bound : Nat}
+    {k : List Value → St → Outcome Value} {st s : St} {r : Except Error Value} (h : sumIterO blk next bound k st = (r, s))
+    (hr : ∀ m, r ≠ .error (.outOfModel m) := by intros; nofun) : sumStopO blk next bound k st = (r, s) := by
+  unfold sumStopO
+  rw [h]
+  split
+  · rename_i heq
+    exact absurd (congrArg Prod.fst heq) (hr _)
+  · rfl
+
 /-- `break` で抜ける `sum` の繰り返し: 前の要素 `ys` の値を足せるなら、`x` で `break w` したとき `w` で終わる。 -/
 theorem sumLoop_brk {chk : List Value → Bool} {blk : List Value → St → Outcome Value} {next : Nat → St → Option Value}
     {g : Value → Value} {st : St} {x w : Value} (hx : blk [x] st = (.error (.brk w), st)) :

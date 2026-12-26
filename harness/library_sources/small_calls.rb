@@ -1,6 +1,6 @@
 # 意味論が持たない、組み込みの小さなメソッドを spinelean の Ruby で書いたもの（docs/decisions/2026-12-25-small-forms.md）。
 # 意味論が決めない値は `__sr_out_of_model` で止める。1行に1つの文だけを書く。
-def __sr_no_method(name, x) = raise(NoMethodError, "undefined method '#{name}' for #{x.nil? ? "nil" : x.is_a?(TrueClass) ? "true" : x.is_a?(FalseClass) ? "false" : "an instance of #{x.class}"}")
+def __sr_no_method(name, x) = raise(NoMethodError, "undefined method '#{name}' for #{x.nil? ? "nil" : x.is_a?(TrueClass) ? "true" : x.is_a?(FalseClass) ? "false" : %w[Class Module].index(x.class.to_s) ? "#{x.class.to_s.downcase} #{x}" : "an instance of #{x.class}"}")
 
 # xs は引数の並び。CRuby は、範囲をはみ出した長さを切りつめ、位置が文字の途中なら IndexError にする
 def __sr_bytesplice(s, xs)

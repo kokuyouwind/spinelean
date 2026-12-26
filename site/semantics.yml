@@ -375,11 +375,11 @@ rescue:
     \frac{\begin{array}{c}\langle b, \sigma \rangle \ev_{n} (\err\ \mathsf{exc}(C, m, v), \sigma_1) \qquad \fn{rescueSelect}(C, \overline{\mathit{arm}}) = (i, x) \\ \langle h_i, \sigma_1[x := \mathsf{exc}(C, m, v)] \rangle \ev_{n} r\end{array}}{\langle \kw{begin}\ b\ \kw{rescue}\ \overline{\mathit{arm} : h}\ \kw{end}, \sigma \rangle \ev_{n+1} r}
   en: >-
     The first clause whose class is an ancestor of \(C\) handles the exception (`rescueO`); if none does, the exception
-    propagates unchanged, and a normal result of \(b\) is the result. In Spinel mode an integer overflow is not rescued,
-    because Spinel's behavior differs.
+    propagates unchanged, and a normal result of \(b\) is the result. In a program that may hold a
+    Bignum-typed value, the tool adds a check to each clause: an integer overflow rescued in Spinel mode is outside the semantics.
   ja: >-
     クラスが \(C\) の祖先にある最初の節が例外を受けます（`rescueO`）。どれも受けなければ例外はそのまま伝わり、\(b\) が正常に終われば
-    その結果です。Spinel モードでは、Spinel の挙動が違うので整数のあふれは捕まえません。
+    その結果です。Bignum の型の値がありうるプログラムでは、節の始めに検査を足し、Spinel モードで受けた整数のあふれを意味論の対象外にします。
 ensure:
   rule: |
     \frac{\langle b, \sigma \rangle \ev_{n} (x, \sigma_1) \quad \langle e, \sigma_1 \rangle \ev_{n} (\ok\ \_, \sigma_2)}{\langle \kw{begin}\ b\ \kw{ensure}\ e\ \kw{end}, \sigma \rangle \ev_{n+1} (x, \sigma_2)}

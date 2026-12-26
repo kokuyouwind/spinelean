@@ -202,7 +202,7 @@ module SourceRewrite
     def call_text(n, owners)
       k = temp
       call = one_line("#{n.name}#{"(#{text(n.arguments)})" if n.arguments} #{text(n.block)}")
-      "(#{k} = (#{text(n.receiver)}); #{owners.map { |c| "#{same(k, c)} ? #{c}.#{call} : " }.join}#{PREFIX}out_of_model(\"a class method with a block on another value\"))"
+      "(#{k} = (#{text(n.receiver)}); #{owners.map { |c| "#{same(k, c)} ? #{c}.#{call} : " }.join}(#{SendPass::ARM}; #{k}.#{call}))"
     end
   end
 end

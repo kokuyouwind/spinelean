@@ -28,7 +28,9 @@ module SourceRewrite
                        instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|public_send|__send__)(?!\w)/xn
     # ブロックに、いつも引数を2つ以上渡すもの
     PAIRS = %i[each_with_index each_with_object each_pair each_index].freeze
-    # 受け手が何でも、ブロックに値を1つずつ渡すもの
+    # ブロックなしで呼ぶと、値を2つずつ渡す Enumerator になるもの
+    PAIRED = %i[each_with_index each_with_object each_pair with_index with_object].freeze
+    # 値を2つずつ渡す Enumerator でなければ、ブロックに値を1つずつ渡すもの
     ONE = %i[each map collect flat_map each_value each_key transform_values transform_keys sum group_by each_entry reverse_each cycle filter_map].freeze
     # Hash の片方だけを渡すもの
     VALUES = %i[each_value each_key transform_values transform_keys].freeze
@@ -235,14 +237,27 @@ module SourceRewrite
       return unless all.size > 1 || all.any?(Prism::MultiTargetNode) || q.rest.is_a?(Prism::ImplicitRestNode)
 
       c = @parent[n]
+      # 自作の with_index などもあれば、値を2つずつ渡す Enumerator か決まらない
+      raise GiveUp if c.is_a?(Prism::CallNode) && paired?(c.receiver) && method_names.include?(c.receiver.name)
+
       # 値をいつも2つ以上渡すか、要素が文面でわかる配列なら、そのまま分かれる
       split = all.size > 1 && !(c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || pairs?(c.receiver) && !VALUES.include?(c.name)))
       return if !split && all.none?(Prism::MultiTargetNode)
 
       raise GiveUp unless !split || c.is_a?(Prism::CallNode) && c.receiver && ONE.include?(c.name) && !method_names.include?(c.name) && !method_names.include?(:each)
-      raise GiveUp if all.size != q.requireds.size || ps.locals.any?
+      raise GiveUp if all.size != q.requireds.size || ps.locals.any? || split && paired_values?
 
       spread(n, ps, q.requireds, split)
+    end
+
+    def paired?(n) = n.is_a?(Prism::CallNode) && n.block.nil? && PAIRED.include?(n.name)
+
+    # 値を2つずつ渡す Enumerator が、変数などに入るか。受け手になりうるので、値を1つずつ渡すと言えない
+    def paired_values?
+      return @paired_values[0] if @paired_values
+
+      @paired_values = [@nodes.any? { |n| paired?(n) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n)) }]
+      @paired_values[0]
     end
 
     def spread(n, ps, params, split)
@@ -273,7 +288,7 @@ module SourceRewrite
 
     # 要素が文面でわかるもの
     def pairs?(r)
-      (r.is_a?(Prism::HashNode)) || (r.is_a?(Prism::ArrayNode) && r.elements.all?(Prism::ArrayNode)) || (r.is_a?(Prism::CallNode) && r.block.nil? && PAIRS.include?(r.name))
+      (r.is_a?(Prism::HashNode)) || (r.is_a?(Prism::ArrayNode) && r.elements.all?(Prism::ArrayNode)) || paired?(r)
     end
 
     # --- 文面 ---

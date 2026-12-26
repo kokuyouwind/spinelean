@@ -237,15 +237,143 @@ def decodeTop (j : Json) : Except String TopStmt := do
     pure (.classDef { cd with data, isModule, includes, smethods, again })
   | t => throw s!"unknown top-level tag: {t}"
 
+/-- オブジェクトの `k` の値を `v` にする。 -/
+def setField (j : Json) (k : String) (v : Json) : Json :=
+  match j with
+  | .obj kvs => .obj ((k, v) :: kvs.filter (·.1 != k))
+  | j => j
+
+/-- RangeError でもその祖先でもない組み込みの例外クラス。これだけを捕まえる `rescue` の節は、桁あふれの RangeError を捕まえない。 -/
+def notRangeClasses : List String :=
+  ["ArgumentError", "EOFError", "Encoding::CompatibilityError", "FiberError", "FloatDomainError", "FrozenError", "IOError", "IndexError",
+   "KeyError", "LocalJumpError", "Math::DomainError", "NameError", "NoMatchingPatternError", "NoMatchingPatternKeyError", "NoMethodError",
+   "NotImplementedError", "RegexpError", "RuntimeError", "StopIteration", "ThreadError", "TypeError", "UncaughtThrowError", "ZeroDivisionError"]
+
+/-- `rescue` の節が、桁あふれの RangeError を捕まえるかもしれないか。 -/
+def catchesRange (arm : Json) : Bool :=
+  match arm.getObjVal? "classes" with
+  | .ok (.arr cs) => cs.isEmpty || cs.any fun c => match c with
+    | .str n => !notRangeClasses.contains n
+    | _ => true
+  | _ => true
+
+/-- `rescue` の節に、捕まえた例外の検査（`rangeRescueE`）を足す。変数が `=> e` のローカル変数でなければ、一時変数 `%rr` で受けてから
+代入し直す。 -/
+def checkArm (arm h : Json) : Json × Json :=
+  let v (n : String) : Json := .mkObj [("t", "var"), ("name", .str n)]
+  let seq (a b : Json) : Json := .mkObj [("t", "seq"), ("first", a), ("second", b)]
+  let chk (e : Json) : Json := .mkObj [("t", "send"), ("recv", .mkObj [("t", "nil")]), ("name", "%range_rescue"), ("args", .arr #[e])]
+  let tmp : Json := setField arm "var" (v "%rr")
+  match arm.getObjVal? "var" with
+  | .ok .null | .error _ => (tmp, seq (chk (v "%rr")) h)
+  | .ok t =>
+    if (t.getObjVal? "t" >>= (·.getStr?)).toOption = some "var" then (arm, seq (chk t) h)
+    else
+      let set : Json := .mkObj [("t", "masgn"), ("targets", .arr #[t]), ("values", .arr #[v "%rr"])]
+      (tmp, seq (chk (v "%rr")) (seq set h))
+
+/-- `ensure` の前の本体を、範囲の RangeError を検査してから起こし直す `rescue`（`Expr.rangeGuarded`）で包む。 -/
+def guardBody (body : Json) : Json :=
+  let rr : Json := .mkObj [("t", "var"), ("name", "%rr")]
+  let arm : Json := .mkObj [("classes", .arr #["RangeError"]), ("var", rr)]
+  let (arm, h) := checkArm arm (.mkObj [("t", "raise_v"), ("value", rr)])
+  .mkObj [("t", "rescue"), ("body", body), ("arms", .arr #[arm]), ("handlers", .arr #[h])]
+
+/-- プログラムのすべての `rescue` の節に `checkArm` を、`ensure` の前の本体に `guardBody` を当てる。 -/
+partial def checkRescues : Json → Json
+  | .arr a => .arr (a.map checkRescues)
+  | .obj o =>
+    let j : Json := .mkObj (o.map fun (k, x) => (k, checkRescues x))
+    match (j.getObjVal? "t" >>= (·.getStr?)).toOption, j.getObjVal? "arms", j.getObjVal? "handlers" with
+    | some "rescue", .ok (.arr as), .ok (.arr hs) | some "rescue_ex", .ok (.arr as), .ok (.arr hs) =>
+      let r := (as.zip hs).map fun (a, h) => if catchesRange a then checkArm a h else (a, h)
+      setField (setField j "arms" (.arr (r.map (·.1)))) "handlers" (.arr (r.map (·.2)))
+    | some "ensure", _, _ => match j.getObjVal? "body" with
+      | .ok b => setField j "body" (guardBody b)
+      | _ => j
+    | _, _, _ => j
+  | j => j
+
+/-- 整数の桁あふれが起きうる計算（`+`・`-`・`*`・`**`・`<<`・単項の `-`）を含むか。 -/
+partial def hasArith : Json → Bool
+  | .arr a => a.any hasArith
+  | .obj o =>
+    let j : Json := .obj o
+    let str (k : String) := (j.getObjVal? k >>= (·.getStr?)).toOption.getD ""
+    ["+", "-", "*"].contains (str "op") || str "t" == "neg" || (str "t" == "send" && ["**", "<<", "-@"].contains (str "name")) ||
+      o.any fun (_, x) => hasArith x
+  | _ => false
+
+/-- Spinel が使わずに捨てる引数の計算を `guardBody` で包む。`fetch(k, d)` の `d` は `k` が見つかったとき、`[].count(x)` の `x` はいつも、
+計算しないので桁あふれの RangeError が起きない。 -/
+partial def guardDropped : Json → Json
+  | .arr a => .arr (a.map guardDropped)
+  | .obj o =>
+    let j : Json := .mkObj (o.map fun (k, x) => (k, guardDropped x))
+    match (j.getObjVal? "name" >>= (·.getStr?)).toOption, j.getObjVal? "args" with
+    | some "fetch", .ok (.arr #[k, d]) => if hasArith d then setField j "args" (.arr #[k, guardBody d]) else j
+    | some "count", .ok (.arr #[d]) =>
+      if emptyArray ((j.getObjVal? "recv").toOption.getD .null) && hasArith d then setField j "args" (.arr #[guardBody d]) else j
+    | _, _ => j
+  | j => j
+where
+  emptyArray (r : Json) : Bool := match r.getObjVal? "t", r.getObjVal? "elems" with
+    | .ok (.str "array"), .ok (.arr es) => es.isEmpty
+    | _, _ => false
+
+/-- 読む側（`harness/ast_growth.rb`）が、Spinel では Bignum の型になると言い切れた計算（`"exact": true`）を、正確な計算（`intExactE`）にする。 -/
+partial def exactOpsOf : Json → Json
+  | .arr a => .arr (a.map exactOpsOf)
+  | .obj o =>
+    let j : Json := .mkObj (o.map fun (k, x) => (k, exactOpsOf x))
+    let send (r : Json) (f : String) (args : Array Json) : Json := .mkObj [("t", "send"), ("recv", r), ("name", .str f), ("args", .arr args)]
+    match j.getObjVal? "exact", (j.getObjVal? "t" >>= (·.getStr?)).toOption with
+    | .ok _, some "neg" => match j.getObjVal? "arg" with
+      | .ok a => send a "%xneg" #[]
+      | _ => j
+    | .ok _, some "send" => match (j.getObjVal? "name" >>= (·.getStr?)).toOption with
+      | some "**" => setField j "name" "%xpow"
+      | some "<<" => setField j "name" "%xshl"
+      | some "-@" => setField j "name" "%xneg"
+      | _ => j
+    | .ok _, some _ => match (j.getObjVal? "op" >>= (·.getStr?)).toOption, j.getObjVal? "lhs", j.getObjVal? "rhs" with
+      | some "+", .ok a, .ok b => send a "%xadd" #[b]
+      | some "-", .ok a, .ok b => send a "%xsub" #[b]
+      | some "*", .ok a, .ok b => send a "%xmul" #[b]
+      | _, _, _ => j
+    | _, _ => j
+  | j => j
+
+/-- 読んだ AST に、正確な計算の印があるか。 -/
+partial def hasExact : Json → Bool
+  | .arr a => a.any hasExact
+  | .obj o => o.any fun (k, x) => k == "exact" || hasExact x
+  | _ => false
+
+/-- Spinel が値を静的に Bignum の型にすることのあるプログラム（`Program.hasBigLit`・`Program.grows`）では、整数のオーバーフローの RangeError を
+捕まえた `rescue` と `ensure` を、Spinel モードで意味論の対象外にする。Spinel が捨てる引数（`guardDropped`）の桁あふれも対象外にする（docs/decisions/2026-12-25-int-overflow.md）。 -/
 def decodeProgram (j : Json) : Except String Program := do
-  (← j.getArr?).toList.mapM decodeTop
+  let decode (j : Json) : Except String Program := do (← j.getArr?).toList.mapM decodeTop
+  let j := guardDropped j
+  let p ← decode j
+  if p.hasBigLit || p.grows then decode (checkRescues j) else pure p
 
 /-- プログラムを動かした stdout と、stderr に出す1行（なければ空）と、終了ステータス。 -/
 def runText (mode : IntMode) (fuel : Nat) (input : String) : String × String × UInt32 :=
-  match Json.parse input >>= SpinelRun.decodeProgram with
+  match Json.parse input >>= fun j => (SpinelRun.decodeProgram j).map (j, ·) with
   | .error e => ("", s!"spinel-sem: cannot read program: {e}", 4)
-  | .ok prog =>
+  | .ok (j, prog) =>
     let r := runProgram mode fuel prog
+    -- 印を見ない読み方（証明の対象にする AST と同じ）で決まらなければ、印のある計算を正確な計算にして動かす。
+    -- 印のある計算は、int64 に収まる間はもとの計算と同じ値になる（`intExactE`）。だから2回目の結果が変わるのは、印のある計算が
+    -- 桁あふれしたときだけで、ほかの理由で止まったプログラムは2回目も同じところで止まる
+    let r := match mode, r.error with
+      | .spinel, some (.outOfModel _) =>
+        if hasExact j then match SpinelRun.decodeProgram (exactOpsOf j) with
+          | .ok p => runProgram mode fuel p
+          | .error _ => r
+        else r
+      | _, _ => r
     let (err, status) : String × UInt32 := match r.error with
       | none => ("", 0)
       | some (.exc cls msg _) => (s!"spinel-sem: {msg} ({cls})", 1)

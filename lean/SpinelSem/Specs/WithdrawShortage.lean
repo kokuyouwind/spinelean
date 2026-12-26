@@ -161,7 +161,7 @@ theorem need_spec (b a : Int) (k : Nat) (c : Ctx) (env : Env) (out : List String
     rw [WithdrawShortage.Code.«need_eq»]
     refine (rescueM_caught_var (cls := "Shortage") (msg := text (a - b)) (x := "e") (i := 0)
       (rv := excMark (state (a - b)) true .nil)
-      (s := { env := [("balance", .int b), ("amount", .int a)], out := out, heap := classes, frames := fr }) ?_ rfl (by simp)).trans ?_
+      (s := { env := [("balance", .int b), ("amount", .int a)], out := out, heap := classes, frames := fr }) ?_ rfl).trans ?_
     · change bindO (table methods (k + 5) "withdraw" [.int b, .int a] c _) _ = _
       rw [show ({ env := WithdrawShortage.«need».params.zip [.int b, .int a], out := out, heap := classes, frames := fr } : St) =
         { env := [("balance", .int b), ("amount", .int a)], out := out, heap := classes, frames := fr } from rfl,

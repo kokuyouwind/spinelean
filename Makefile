@@ -51,6 +51,7 @@ check-diff: block-value-check
 check-diff: body-check
 check-diff: builtin-keyword-check
 check-diff: byte-str-check
+check-diff: class-call-check
 check-diff: complex-more-check
 check-diff: date-jd-check
 check-diff: define-method-check
@@ -78,6 +79,7 @@ check-diff: instance-exec-check
 check-diff: int-arrays-check
 check-diff: int-base-check
 check-diff: int-bits-check
+check-diff: int-growth-check
 check-diff: int-more-check
 check-diff: int-query-check
 check-diff: int-times-check
@@ -88,7 +90,9 @@ check-diff: marshal-check
 check-diff: math-check
 check-diff: math-more-check
 check-diff: misfit-call-check
+check-diff: missing-method-check
 check-diff: number-convert-check
+check-diff: numeric-edge-check
 check-diff: project-check
 check-diff: range-more-check
 check-diff: rational-operands-check
@@ -565,6 +569,21 @@ class-statement-check: $(LEAN_DEP)
 fixed-code-check: $(LEAN_DEP)
 	$(CRUBY) harness/fixed_code_check.rb --seed 1 --count 160
 
+# クラスの値に、ブロック・[]・new・members を使う形のランダムな差分テスト（CRuby・Spinel・意味論。docs/decisions/2026-12-25-class-value-calls.md）
+.PHONY: class-call-check
+class-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/class_call_check.rb --seed 1 --count 100
+
+# ないメソッドの呼び出しと respond_to? のランダムな差分テスト（CRuby・Spinel・意味論。docs/decisions/2026-12-25-missing-methods.md）
+.PHONY: missing-method-check
+missing-method-check: $(LEAN_DEP)
+	$(CRUBY) harness/missing_method_check.rb --seed 1 --count 100
+
+# 数や nil に数でない値を渡す形のランダムな差分テスト（CRuby・Spinel・意味論。docs/decisions/2026-12-25-numeric-edges.md）
+.PHONY: numeric-edge-check
+numeric-edge-check: $(LEAN_DEP)
+	$(CRUBY) harness/numeric_edge_check.rb --seed 1 --count 80
+
 # 同一性で比べる Set・Set の freeze・Hash をキーにする Hash のランダムな差分テスト（固定シードの軽い版。
 # docs/decisions/2026-12-23-set-hash-rest.md）
 .PHONY: set-hash-check
@@ -696,6 +715,11 @@ rational-operands-check: $(LEAN_DEP)
 .PHONY: warm-check
 warm-check: $(LEAN_DEP)
 	$(CRUBY) harness/warm_check.rb
+
+# 64 ビットを超える計算（while の中で増える変数・Rational・rescue）のランダムな差分テスト（docs/decisions/2026-12-25-int-overflow.md）
+.PHONY: int-growth-check
+int-growth-check: $(LEAN_DEP)
+	$(CRUBY) harness/int_growth_check.rb --seed 1 --count 150
 
 # `$!`・引数のない raise・cause の読み替えのランダムな差分テスト（docs/decisions/2026-12-22-exception-cause.md）
 .PHONY: exc-cause-check

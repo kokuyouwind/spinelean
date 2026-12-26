@@ -25,7 +25,7 @@ theorem program_output_cruby :
       { stdout := "\"2001:0db8:0000:0000:0000:0000:0000:0000\"\n32\ntrue\nfalse\n\"fe80:0000:0000:0000:0000:0000:0000:0000\"\ntrue\ntrue\nfalse\n\"0000:0000:0000:0000:0000:ffff:c0a8:0101\"\n96\n\"invalid address: 340282366920938463463374607431768211456\"\n\"invalid length\"\n", error := none } :=
   program_output_of_run (F := 200) (by run_output) (by simp)
 
--- Spinel モードでは意味論の対象外なので、全体の出力の定理は CRuby モードだけ（integer overflow in a program with while (integer overflow in <<); Spinel may promote the local to a Bignum）
+-- Spinel モードでは意味論の対象外なので、全体の出力の定理は CRuby モードだけ（RangeError in a program with a Bignum literal (integer overflow in <<); Spinel may type the value as a Bignum）
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 

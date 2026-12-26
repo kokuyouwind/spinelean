@@ -183,7 +183,7 @@ chapters:
       x = (a = 1; b = 2; a + b)
     - |-
       x = ()
-    prism: [StatementsNode, ParenthesesNode]
+    prism: [ProgramNode, StatementsNode, ParenthesesNode]
     ast: [seq, TopStmt.expr]
   - id: method-def
     title: {en: Method definitions, ja: メソッドの定義}
@@ -268,7 +268,7 @@ chapters:
       ja: >-
         入れ子のクラス・`class A::B`・`prepend`・`undef`・`remove_method`・`method_missing`・`C.instance_methods(false)` などのメソッドの一覧・`private :m`・`protected`・`public`・クラス変数 `@@x` に当たる AST はありません。
         同じに動くと文面から言い切れるときは、読む前にこの形に書き換えて読み、言い切れなければ読みません。
-    prism: [ClassNode]
+    prism: [ClassNode, SingletonClassNode]
     ast: [TopStmt.classDef]
   - id: module-def
     title: {en: Modules, ja: モジュール}

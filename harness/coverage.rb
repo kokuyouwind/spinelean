@@ -51,13 +51,14 @@ KINDS = {
 module Corpus
   module_function
 
-  # 期待する出力が CRuby と違う Spinel 固有の挙動なのに、`# spinel: not-cruby` の印がない Spinel のテスト（2026-12-05 に分類）
+  # 期待する出力が CRuby と違う Spinel 固有の挙動なのに、`# spinel: not-cruby` の印がない Spinel のテスト（2026-12-05 に分類、2026-12-25 に追加）
   SPEC_DIFF = {
     "class_value_method_call.rb" => "クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）",
     "masgn_boxed_ivar_slot_mismatch.rb" => "Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）",
     "integer_chr_encoding_name.rb" => "0x100.chr(Encoding::BINARY) の例外の文が、期待する出力と CRuby 4.0.4 で違う",
     "lazy_each_block_answers_nil.rb" => "Lazy の each の値が、期待する出力では nil、CRuby 4.0.4 では元の配列",
     "regexp_capture_ceiling.rb" => "括弧の群が32個以上の正規表現を RegexpError で断る（CRuby は上限がない）",
+    "str_method_nil_arg_no_segv.rb" => "nil への単項の `+` が nil になる（CRuby は NoMethodError）",
     "typed_hash_store_refuses_foreign_kind.rb" => "Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）",
   }.freeze
 

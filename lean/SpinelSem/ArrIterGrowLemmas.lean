@@ -79,7 +79,7 @@ theorem arr_iter_outOfFuel {blk : List Value → St → Outcome Value} {b bound 
     | exact catchBrkO_loop_outOfFuel hplain
     | exact catchBrkO_loop_outOfFuel hsel
     | exact catchBrkO_loop_outOfFuel hrej
-    | exact catchBrkO_loop_outOfFuel (hplain.imp fun s' h => sumLoop_outOfFuel bound [] 0 st s' h)
+    | exact (catchBrkO_loop_outOfFuel (hplain.imp fun s' h => sumLoop_outOfFuel bound [] 0 st s' h)).imp fun _ h => sumStopO_of_iter h
 
 /-- **終わらない配列の `each_with_index`**: 上限 `bound` より前のどの回でも、いまの配列に `i` 番目 `x` があってブロックが
 `[x, i]` を受けて成功するなら、呼び出しは上限で尽きる（`.outOfFuel`）。 -/

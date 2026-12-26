@@ -70,8 +70,9 @@ theorem count_other (m : IntMode) (s : String) {v : Value} (hv : NotText v) :
   refine ⟨msg, ?_⟩
   have hl : coreLacks "String" "count" = false := by kernel_rfl
   have hm : strValMut (.str s) "count" = false := rfl
+  have ha : absentMatchErr? (.str s) "count" = none := rfl
   cases hv <;> simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?, evalUnary, strIdxE,
-    coreMissE, strDelArgs, argRecv, Value.className, hl, hm, h]
+    coreEdgeE, coreMissE, strDelArgs, argRecv, Value.className, hl, hm, ha, h]
 
 /-- **`letters_in(text, v)`**（`v` が String に変換できない値）は、TypeError を受けて 0 を返し、状態を変えない。 -/
 theorem letters_in_other (s : String) {v : Value} (hv : NotText v) (k : Nat) (c : Ctx) (st : St) :
@@ -84,9 +85,7 @@ theorem letters_in_other (s : String) {v : Value} (hv : NotText v) (k : Nat) (c 
   have hc := classAncestorsH_reserved st.heap "TypeError" "TypeError" (by decide) (by decide)
   simp only [rescueO, rescueSelect, RescueArm.catches, List.isEmpty_cons, Bool.false_eq_true, ite_false, List.any_cons, hc,
     Bool.true_or, ite_true]
-  split
-  · next h => exact absurd h.1 (by decide)
-  · simp [pickM, lit, evalLit_eq, liftE]
+  simp [pickM, lit, evalLit_eq, liftE]
 
 /-- **`letters_in(text, set)`**（`set` が逆斜線のない文字の集合）は、`text` の中で集合に入る文字の数を返し、状態を変えない。 -/
 theorem letters_in_text (s t : String) (ss : List (Bool × List Char)) (hb : '\\' ∉ t.toList)

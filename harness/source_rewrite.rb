@@ -840,6 +840,9 @@ module SourceRewrite
       }
     end
 
+    # Array(x) が to_a の前に見るもの
+    ASKED_FIRST = %i[to_ary method_missing respond_to_missing? respond_to?].freeze
+
     # `*x` を Array(x) に書き換えられないか。ふつうのクラスの to_a は、意味論の Array(x) が `*x` と同じに呼ぶ（nil なら [x]、配列でなければ
     # TypeError）。to_ary は Array(x) だけが見る。組み込みのクラスとその子の to_a は、後の段が関数にするので呼ばれない
     def splat_differs?
@@ -848,16 +851,22 @@ module SourceRewrite
       @nodes.any? do |n|
         case n
         when Prism::DefNode
-          next true if %i[to_ary method_missing respond_to_missing? respond_to?].include?(n.name)
+          next true if ASKED_FIRST.include?(n.name)
           next false unless n.name == :to_a && !range_stand_in?(enclosing(n, Prism::ClassNode))
 
-          !n.receiver.nil? || core_owner?(n) || silent_nil?(n)
-        when Prism::AliasMethodNode then n.new_name.slice.delete_prefix(":") == "to_a" && (core_owner?(n) || silent_named?(n.old_name.slice.delete_prefix(":")))
+          !n.receiver.nil? || core_owner?(n)
+        when Prism::AliasMethodNode
+          made = n.new_name.slice.delete_prefix(":")
+          ASKED_FIRST.include?(made.to_sym) || (made == "to_a" && core_owner?(n))
         when Prism::CallNode
           as = n.arguments&.arguments || []
-          next false unless %i[attr_reader attr_accessor alias_method define_method].include?(n.name) && as.any? { |a| a.respond_to?(:unescaped) && a.unescaped == "to_a" }
+          next false unless %i[attr_reader attr_accessor alias_method define_method].include?(n.name)
 
-          core_owner?(n) || n.name == :define_method || (n.name == :alias_method && !(as[1].respond_to?(:unescaped) && !silent_named?(as[1].unescaped)))
+          made = as.select { |a| a.respond_to?(:unescaped) }.map(&:unescaped)
+          next true if ASKED_FIRST.any? { |m| made.include?(m.to_s) }
+          next false unless made.include?("to_a")
+
+          core_owner?(n) || n.name == :define_method || (n.name == :alias_method && !as[1].respond_to?(:unescaped))
         end
       end
     end
@@ -876,27 +885,6 @@ module SourceRewrite
         end
       end
     end
-
-    # def d が、何かした後に nil を返しうるか。意味論の Array(x) は、to_a が nil を返すと、呼んでいる間の出力と変更を落とす
-    # （Eval.lean の userConvO の誤り。直ったら外す）
-    def silent_nil?(d)
-      return false if d.body.nil?
-      return true unless d.body.is_a?(Prism::StatementsNode)
-
-      inside = descendants(d.body)
-      last = d.body.body.last
-      last = last.body.body.last while last.is_a?(Prism::ParenthesesNode) && last.body.is_a?(Prism::StatementsNode)
-      filled = last.is_a?(Prism::ArrayNode) || (last.is_a?(Prism::CallNode) && last.receiver && !last.safe_navigation? && ARRAY_CALLS.include?(last.name))
-      !(filled && inside.none?(Prism::ReturnNode)) && inside.any? { |n| CHANGING.include?(n.class) || (n.is_a?(Prism::CallNode) && n.name != :block_given?) }
-    end
-
-    # 名前 name の def に、何かした後に nil を返しうるものがあるか
-    def silent_named?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name.to_s == name && silent_nil?(d) }
-
-    # 配列の、いつも配列を返すメソッド
-    ARRAY_CALLS = %i[+ - * & | dup map collect select filter reject reverse sort sort_by push unshift concat append prepend compact flatten uniq drop take].freeze
-    # 値のほかに何かを変えるノード
-    CHANGING = [Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode, *Prism.constants.grep(/Write|Target/).map { Prism.const_get(_1) }].freeze
 
     # CoreBasePass と RangeValuePass が置いた Range の代わりのクラスか。`*r` のほうを `*__sr_splat_range(r)`・`*__sr_range_list(r)` に直してある
     def range_stand_in?(c) = [:"Range#{PREFIX}base", :"Range#{PREFIX}v"].include?(c&.name)
