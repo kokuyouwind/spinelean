@@ -9,6 +9,8 @@
 #        グローバル変数の alias（source_rewrite_global_alias.rb）、クラスの外からの `def C.f`・`class << C`（source_rewrite_forms.rb）、
 # records: Struct・Data で作ったクラスの `def self.f`（source_rewrite_record_class.rb）、
 # objects: `def o.f`（source_rewrite_forms.rb）、トップレベルの self（source_rewrite_main_self.rb）、`undef ==` など（source_rewrite_method_table.rb）。
+# forms: 代入のメソッドの `o.x += 1`（source_rewrite.rb の OperandPass）、大文字の名前の def（source_rewrite_capital_names.rb）、
+#        クラス自身の new（source_rewrite_own_new.rb）、組み込みと同じ名前のトップレベルの def と、演算子（docs/decisions/2026-12-27-definition-forms.md）。
 # 書き換えの前と後を CRuby で動かし、意味論でも動かして、出力と終了のしかたが同じかを比べる。
 
 require "etc"
@@ -19,7 +21,7 @@ require_relative "rewrite_output"
 
 opts = { kind: "dynamic", seed: 1, count: 300 }
 OptionParser.new do |o|
-  o.on("--kind KIND", %w[dynamic names records objects]) { opts[:kind] = _1 }
+  o.on("--kind KIND", %w[dynamic names records objects forms]) { opts[:kind] = _1 }
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
 end.parse!
@@ -243,6 +245,66 @@ class ObjectsProgram < RandomDefinitions
   end
 end
 
-make = { "dynamic" => DynamicProgram, "names" => NamesProgram, "records" => RecordsProgram, "objects" => ObjectsProgram }.fetch(opts[:kind])
+# 代入のメソッドの `o.x += 1`、大文字の名前の def、クラス自身の new、組み込みと同じ名前のトップレベルの def、演算子と並べ替え
+class FormsProgram < RandomDefinitions
+  NAMES = %w[Make Integer Float B_c Two].freeze
+  TOPS = %w[size call succ hash coerce fail].freeze
+
+  def source
+    @name = pick(NAMES)
+    @top = pick(TOPS)
+    @low = chance(0.5)
+    @rescued = pick(["ArgumentError", "TypeError, ZeroDivisionError", "Boom", *("StandardError" if chance(0.3))])
+    out = ["class Boom < StandardError; end", first, second]
+    out << "def #{@top}(v = 1) = [:top, v]" if chance(0.7)
+    out << "WORDS = [:#{@top}, :#{@name}, \"#{@top}\", :+]" if chance(0.4)
+    out << "o = A.new(2)\nq = #{pick(["B", "A"])}.new(5)\nks = [A, B]\nxs = [o, q, 7]"
+    Array.new(@rng.rand(4..7)) { out << statement }
+    "#{out.join("\n")}\n"
+  end
+
+  private
+
+  def first
+    lines = ["def initialize(x = 0) = @x = x", "def x = @x", pick(["def x=(v)\n  @x = v\n  :ignored\nend", "def x=(v)\n  @x = v * 2\nend", "private def x=(v)\n  @x = v\nend", "attr_writer :x"])]
+    lines << "def bump(n) = self.x #{pick(%w[+= -= *=])} n"
+    lines << "def #{@name}(a = 1) = [:own, a, @x]"
+    lines << "def go = #{pick([@name, "self.#{@name}", "[1, 2].map { |i| #{@name}(i) }.first"])}#{"(\"3\")" if chance(0.8)}".sub(/#{@name}\z/, "#{@name}()")
+    lines << "def +(o) = A.new(@x + o.x)" if chance(0.4)
+    lines << "def >(o) = @x > o.x" if chance(0.4)
+    lines << "def <=>(o) = #{pick(["@x <=> o.x", "o.x.__send__(:<=>, @x)", "(o.is_a?(A) ? @x <=> o.x : nil)"])}" if chance(0.6)
+    lines << "def self.new(x = 4) = #{pick(["super(x + 1)", "[:made, x]", "(t = super(x); t.bump(1); t)"])}" if @own = chance(0.3)
+    "class A\n#{lines.join("\n")}\nend"
+  end
+
+  def second
+    @single = chance(0.4)
+    @conv = pick([@name, "Integer", "Float"])
+    body = [*("def self.#{@name}(a = 0) = [:single, a]\ndef self.conv = #{@name}(\"4\")" if @single), "def conv = #{@conv}(\"3\")", *("def low = go" if @low)]
+    "class B < A\n#{body.join("\n")}\nend"
+  end
+
+  def statement
+    r = pick(%w[o q xs[0] A.new(3) o])
+    guard(case @rng.rand(13)
+          when 0, 1 then "p((#{r}.x #{pick(%w[+= *= -=])} #{pick(["2", "(o.x = 1)", "[3, 4].sum", "\"a\"", "(raise Boom)"])}))\np o.x, q.x"
+          when 2 then "#{r}&.x += 1\np o.x"
+          when 3 then "p #{r}.bump(#{@rng.rand(5)}), o.x"
+          when 4 then "p #{r}.#{@name}(#{pick(["", "1", "\"9\""])}), #{r}.go"
+          when 5 then "p B.new(1).conv"
+          when 6 then @single ? "p B.conv, B.#{@name}(2)" : "p Float(\"3\")"
+          when 7 then "p Integer(\"12\"), Float(\"1.5\")"
+          when 8 then "p #{@top}(3), #{pick(["3.succ", "[1, 2].size", "\"ab\".size", "o.succ", "->(z) { z }.call(1)"])}"
+          when 9 then "p #{pick(["[o, q].max.x", "[o, q].sort.map(&:x)", "[3, 1, 2].sort { |a, b| b <=> a }", "[o, q].max_by { |v| v.x }.x", "[o, q].sum(A.new(0)).x", "(o > q)", "(o + q).x"])}"
+          when 10 then "p ks.map { |k| k.new(1).#{pick(%w[x class first])} }"
+          when 11 then "p B.superclass, B.superclass.new(2).x"
+          else "WORDS.each { |w| p w }"
+          end)
+  end
+
+  def guard(body) = "begin\n#{body}\nrescue #{@rescued} => e\n  p e.class, e.message\nend"
+end
+
+make = { "dynamic" => DynamicProgram, "names" => NamesProgram, "records" => RecordsProgram, "objects" => ObjectsProgram, "forms" => FormsProgram }.fetch(opts[:kind])
 rng = Random.new(opts[:seed])
 compare_rewrites("definition-check（#{opts[:kind]}）", Array.new(opts[:count]) { make.new(rng).source }, "種 #{opts[:seed]}")

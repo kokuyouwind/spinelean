@@ -44,14 +44,39 @@ module SourceRewrite
 
     def bare_call(n)
       kind, c = context(n)
-      return if kind.nil? || (c && known_above?(c, n.name, kind == :single))
+      return if kind.nil? || (c && (kind == :module ? own_name?(c, n.name, false) || Module.private_method_defined?(n.name) : known_above?(c, n.name, kind == :single)))
       # 開き直した組み込みのクラスの self は、下の組み込みのクラスの値かもしれない（`class Object; def f = chars; end`）
       return if c && CORE_NAMES.include?(c.name) && BUILTIN[n.name]
 
-      if unknown_name?(n) then nowhere(n, kind)
+      # モジュールは、同じ名前のメソッドを持つ組み込みのクラスにも入れられる
+      if unknown_name?(n) && !(kind == :module && BUILTIN[n.name]) then details? && !n.variable_call? && c ? sent(n) : nowhere(n, kind)
+      elsif kind == :module then in_module(n, c)
       elsif c && defined_below?(c, n.name, kind == :single) then below(n, kind, c)
+      elsif c then elsewhere(n, kind, c)
       end
     end
+
+    # `f(1)` と `self.f(1)` は、f がないときも同じ NoMethodError になる
+    def sent(n) = @edits[n] = -> { "self.".b + inner(n) }
+
+    # 同じ名前のメソッドが、c にも上のクラスにも下のクラスにもなく、関係のないクラスにだけある呼び出し
+    def elsewhere(n, kind, c)
+      return if late_methods? || @nodes.grep(Prism::ModuleNode).any? { |m| CORE_NAMES.include?(m.name) } || @nodes.grep(Prism::ClassNode).any? { |k| %i[Object Module Class].include?(k.name) }
+
+      n.variable_call? ? nowhere(n, kind) : sent(n)
+    end
+
+    # モジュール m のメソッドの中の呼び出し。入れた先のクラスのメソッドを呼ぶ
+    def in_module(n, m)
+      return if late_methods? || @nodes.grep(Prism::ModuleNode).any? { |x| x.name != m.name && CORE_NAMES.include?(x.name) }
+      return sent(n) unless n.variable_call? && rescued? == :yes
+
+      # `f` だけの呼び出しは、メソッドがなければ NameError になる。どこにも入れないモジュールのメソッドは動かない
+      sent(n) if @nodes.of(Prism::CallNode).none? { |x| %i[include extend prepend].include?(x.name) && arguments(x).any? { |a| a.slice == m.name.to_s } }
+    end
+
+    # クラスの本体の def と attr のほかに、メソッドを足すものがあるか
+    def late_methods? = @late_methods.nil? ? @late_methods = code.match?(LacksPass::DYNAMIC) || code.match?(LacksPass::ADDING) || @nodes.grep(Prism::DefNode).any? { |d| d.receiver && !d.receiver.is_a?(Prism::SelfNode) } || @nodes.grep(Prism::CallNode).any? { |x| %i[include extend prepend].include?(x.name) && x.receiver } : @late_methods
 
     # 呼び出しの self の種類と、書いてあるクラス。`class_eval { }` などの中は nil
     def context(n)
@@ -65,12 +90,17 @@ module SourceRewrite
       return if blocks(d, c).any?
       # トップレベルの def の self は、呼んだところの self
       return (at = place(n)) == :main || at.is_a?(Prism::DefNode) && !tainted[at.name] ? [:main, nil] : nil if c.nil?
-      return unless c.is_a?(Prism::ClassNode) && simple?(c) && (d.receiver.nil? || d.receiver.is_a?(Prism::SelfNode))
+      # `class << self` の中の def の self は、そのクラス
+      eigen = c.is_a?(Prism::SingletonClassNode) && c.expression.is_a?(Prism::SelfNode)
+      c = enclosing(c, *OUTS) if eigen
+      return unless simple?(c) && (d.receiver.nil? || d.receiver.is_a?(Prism::SelfNode) && !eigen)
+      return [:module, c] if c.is_a?(Prism::ModuleNode) && !d.receiver && !eigen && !CORE_NAMES.include?(c.name)
+      return unless c.is_a?(Prism::ClassNode)
 
-      [d.receiver ? :single : :instance, c]
+      [d.receiver || eigen ? :single : :instance, c]
     end
 
-    def simple?(c) = c.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(c, *OUTS).nil?
+    def simple?(c) = (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(c, *OUTS).nil?
 
     def blocks(n, out)
       found = []
@@ -86,6 +116,9 @@ module SourceRewrite
       k = c.name
       while k && !seen.include?(k)
         seen << k
+        # `P = Struct.new(:x)` を開き直したクラス
+        return true if @nodes.grep(Prism::ConstantWriteNode).any? { |w| w.name == k }
+
         cs = @nodes.grep(Prism::ClassNode).select { |x| x.name == k && simple?(x) }
         # 組み込みのクラスは、開き直していても、もとのメソッドを持つ
         if CORE_NAMES.include?(k) || cs.empty?
@@ -126,7 +159,7 @@ module SourceRewrite
       # 開き直した組み込みのモジュールは、もとのメソッドも持つ
       return false if core&.method_defined?(name)
 
-      ms.none? { |x| descendants(x).any? { |n| (n.is_a?(Prism::DefNode) && n.name == name) || (n.is_a?(Prism::CallNode) && n.receiver.nil? && (%i[include extend prepend define_method].include?(n.name) || (n.name.start_with?("attr") && arguments(n).any? { |a| a.respond_to?(:unescaped) && a.unescaped == name.to_s }))) } }
+      ms.none? { |x| descendants(x).any? { |n| (n.is_a?(Prism::DefNode) && n.name == name) || (n.is_a?(Prism::SymbolNode) && n.unescaped.delete_suffix("=") == name.to_s) || (n.is_a?(Prism::CallNode) && n.receiver.nil? && (%i[include extend prepend define_method].include?(n.name) || (n.name.start_with?("attr") && arguments(n).any? { |a| a.respond_to?(:unescaped) && a.unescaped == name.to_s }))) } }
     end
 
     # c を継承するクラスが name を定義するか
@@ -171,9 +204,12 @@ module SourceRewrite
 
       read_spaces
       name = n.name.to_s
-      @file_names ||= (method_names + @nodes.grep(Prism::DefNode).map(&:name)).to_h { [_1.to_s, true] }.merge(@nodes.grep(Prism::SymbolNode).to_h { [_1.unescaped.delete_suffix("="), true] })
+      @file_names ||= (method_names + @nodes.grep(Prism::DefNode).map(&:name)).to_h { [_1.to_s, true] }.merge(@nodes.grep(Prism::SymbolNode).reject { |s| compared?(s) }.to_h { [_1.unescaped.delete_suffix("="), true] })
       !@file_names[name] && !code.match?(/\brequire\b/n) && !Module.private_method_defined?(name) && !Class.method_defined?(name)
     end
+
+    # `e.name == :f` のように、比べるだけの Symbol か
+    def compared?(s) = (c = @parent[s]).is_a?(Prism::ArgumentsNode) && %i[== != equal?].include?(@parent[c].then { |x| x.name if x.is_a?(Prism::CallNode) })
 
     # どこにもないメソッドの呼び出し。引数を読んでから例外を起こす
     def nowhere(n, kind)
@@ -187,17 +223,24 @@ module SourceRewrite
     end
 
     def raising(n, kind)
-      what = { main: "main", single: "class \#{self}", instance: "an instance of \#{self.class}" }.fetch(kind)
-      words = n.variable_call? ? "undefined local variable or method" : "undefined method"
-      "raise(#{missing_error(n)}, \"#{words} '#{n.name}' for #{what}\")"
+      c = context(n)[1]
+      # モジュールの中から出したクラスの名前は、元の名前に戻す。継承したクラスがなければ、self はこのクラス
+      return "raise(#{missing_error(n)}, \"#{missing_words(n)} '#{n.name}' for class #{c.name.to_s.gsub(PREFIX, "::")}\")" if kind == :single && c.name.to_s.include?(PREFIX) && @nodes.grep(Prism::ClassNode).none? { |k| k.superclass&.slice == c.name.to_s }
+
+      what = { main: "main", single: "class \#{self}", instance: "an instance of \#{self.class}", module: "an instance of \#{self.class}" }.fetch(kind)
+      "raise(#{missing_error(n)}, \"#{missing_words(n)} '#{n.name}' for #{what}\")"
     end
+
+    def missing_words(n) = n.variable_call? ? "undefined local variable or method" : "undefined method"
 
     def missing_error(n) = n.variable_call? ? "NameError" : "NoMethodError"
 
     # 足した raise の例外は、名前・受け手・引数を持たない
-    def no_details
-      @details = @nodes.grep(Prism::CallNode).any? { |x| detail?(x) } || CORE_ERRORS.any? { |k| @nodes.any? { |x| space?(x) && x.name == k } } if @details.nil?
-      raise GiveUp if @details
+    def no_details = (raise GiveUp if details?)
+
+    def details?
+      @details = @nodes.grep(Prism::CallNode).any? { |x| detail?(x) && !(bare?(x.receiver) && unknown_name?(x.receiver)) } || RAISED.any? { |k| @nodes.any? { |x| space?(x) && x.name == k } } if @details.nil?
+      @details
     end
   end
 end

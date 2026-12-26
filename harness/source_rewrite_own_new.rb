@@ -24,7 +24,7 @@ module SourceRewrite
     NAMES = { new: "#{PREFIX}new", allocate: "#{PREFIX}allocate" }.freeze
     BARE = "$#{PREFIX}bare"
     # 付け替えた名前が見えるもの
-    SEEN = /\b(?:methods|singleton_methods|singleton_class|singleton_method|define_singleton_method|method_defined\?|instance_methods|define_method|method_missing|respond_to_missing\?|__method__|caller|caller_locations|backtrace|full_message|refine|using|TracePoint|ObjectSpace|eval|instance_eval|class_eval|class_exec|instance_exec|binding|superclass|const_missing|prepend|Marshal|BasicObject)(?!\w)/n
+    SEEN = /\b(?:methods|singleton_methods|singleton_class|singleton_method|define_singleton_method|method_defined\?|instance_methods|define_method|method_missing|respond_to_missing\?|__method__|caller|caller_locations|backtrace|full_message|refine|using|TracePoint|ObjectSpace|eval|class_eval|class_exec|binding|const_missing|prepend|Marshal|BasicObject)(?!\w)/n
 
     private
 
@@ -34,7 +34,7 @@ module SourceRewrite
       return if @own.values.all?(&:empty?) && !bare
 
       raise GiveUp if @nodes.of(Prism::AliasMethodNode, Prism::CallNode).any? { |n| renamed_new?(n) }
-      raise GiveUp if code.match?(SEEN) || named_elsewhere? || @own.values.flat_map(&:keys).any? { |k| CORE_NAMES.include?(k) }
+      raise GiveUp if code.match?(SEEN) || named_elsewhere? || other_self? || @own.values.flat_map(&:keys).any? { |k| CORE_NAMES.include?(k) }
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| (%i[respond_to? class].include?(d.name) || HOOK_DEFS.include?(d.name)) }
 
       @tails = Hash.new { |h, k| h[k] = [] }
@@ -81,6 +81,17 @@ module SourceRewrite
     end
 
     def calls?(n, m) = n.is_a?(Prism::CallNode) && n.name == m && !n.variable_call? || (n.is_a?(Prism::CallNode) && n.name == m && n.receiver.nil? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?)
+
+    # `instance_exec`・`instance_eval` のブロックの中かもしれない、受け手のない `new` があるか
+    def other_self?
+      evals = @nodes.grep(Prism::CallNode).select { |n| %i[instance_eval instance_exec].include?(n.name) }
+      return false if evals.empty? && !code.match?(/\binstance_(?:eval|exec)\b/n)
+      return true if evals.empty? || evals.any? { |n| n.name == :instance_eval && (n.block.nil? || !n.arguments.nil?) }
+
+      @nodes.grep(Prism::CallNode).any? do |n|
+        NAMES.key?(n.name) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class) && enclosing(n, Prism::BlockNode, Prism::LambdaNode)
+      end
+    end
 
     # 名前 k と、その上のクラス（近い順）。どれもこのファイルのふつうのクラスであること
     def line(k)
