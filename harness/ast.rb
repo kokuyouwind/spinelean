@@ -965,7 +965,7 @@ module SpinelAst
   end
 
   # 書き換えの前の文面にないクラスやメソッドの名前（標準ライブラリの代わりなど、読む側が足したもの）か
-  def foreign?(name) = name.to_s.include?("__sr") || !@growth_source.include?(name.to_s[/[^.#:]+\z/].to_s)
+  def foreign?(name) = name.to_s.include?("__sr") || !@growth_source.b.include?(name.to_s[/[^.#:]+\z/].to_s.b)
 
   def foreign_name?(node)
     case node
@@ -975,11 +975,14 @@ module SpinelAst
     end
   end
 
-  def nested_eq(program) = @own_eq ? NestedEq.mark(program) { foreign?(_1) } : program
+  def nested_eq(program) = @own_eq && @growth_source.b.match?(/def\s*\S*==|:==|Comparable/) ? NestedEq.mark(program) { foreign?(_1) } : program
 
   def mark_strings(root, out)
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(ExceptionIdentity.mark(nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out)))), EXC_CLASSES) { foreign?(_1) }, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) })
+    program = nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out))))
+    program = ExceptionIdentity.mark(program, EXC_CLASSES) { foreign?(_1) }
+    FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
+                      names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i))
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -1151,7 +1154,7 @@ module SpinelAst
   end
 
   # `==` で要素か印を探す組み込みのメソッド
-  SEARCHES = %w[include? member? index find_index rindex delete count].freeze
+  SEARCHES = %w[include? member? index find_index rindex count].freeze
 
   # 読んだプログラムで、値オブジェクトのクラスのオブジェクトを `==` で比べうるか（docs/decisions/2026-12-27-object-identity.md）。
   # `==` の両辺・`include?` などの引数・`catch` の印になりうる式を逆向きにたどって、`C.new` に着くかを見る
@@ -1160,7 +1163,7 @@ module SpinelAst
 
     seeds = lambda do |n|
       case n
-      in { t: "binop" | "op_call", op: "==" | "!=", lhs:, rhs: } then [lhs, rhs]
+      in { t: "binop" | "op_call", op: "==" | "!=", lhs:, rhs: } then [lhs, rhs].any? { NestedEq.scalar?(_1) } ? [] : [lhs, rhs]
       in { t: "send", name:, args: [x, *] } if SEARCHES.include?(name) then [x]
       in { t: "call_block", name: "%catch", args: [x, *] } then [x]
       else []
@@ -1215,7 +1218,7 @@ module SpinelAst
 
   # 書き換えの前の文面が `name` を定義しうるか。Method の代わりのクラス（source_rewrite_methods.rb）が定義する
   # `frozen?` は、意味論の答え（いつも偽）と同じ
-  def user_defines?(name) = !@growth_source.include?(".method(") || @growth_source.match?(/(?:def|alias|define_method|attr\w*|alias_method)\b[^\n]*#{Regexp.escape(name)}/)
+  def user_defines?(name) = !@growth_source.include?(".method(") || @growth_source.b.match?(/(?:def|alias|define_method|attr\w*|alias_method)\b[^\n]*#{Regexp.escape(name)}/)
 
   # `x.freeze`・`x.frozen?`（クラスの中ではレシーバなしも）
   def freeze_call(node)
@@ -1224,8 +1227,9 @@ module SpinelAst
     raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if (@singleton_names.include?(name) || @all_defs.any? { _1.name.to_s == name }) && user_defines?(name)
     if node.receiver.is_a?(Prism::StringNode) && name == "freeze"
       return expr(node.receiver) unless @freeze_literals
-      return conv_call("%fstr", expr(node.receiver)) if @asks_same
-      recv = { t: "send", recv: expr(node.receiver), name: "%str_new", args: [] }
+      text = expr(node.receiver)
+      return conv_call("%fstr", text) if @asks_same && text[:t] == "str"
+      recv = { t: "send", recv: text, name: "%str_new", args: [] }
     elsif node.receiver
       recv = expr(node.receiver)
     else
@@ -1233,7 +1237,7 @@ module SpinelAst
       recv = { t: "self" }
     end
     # MatchData は凍結の印を持てないので、何も凍結しないプログラムでだけ答える
-    asks = @foreign || node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || !@growth_source.match?(/match|=~|\$~/) || @growth_source.include?("freeze") ? "%frozen?" : "%frozen?md"
+    asks = @foreign || node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || !@growth_source.b.match?(/match|=~|\$~/) || @growth_source.include?("freeze") ? "%frozen?" : "%frozen?md"
     conv = name == "frozen?" ? asks : (@freeze_quiet ? "%freeze_q" : "%freeze")
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: conv }, recv] }
   end
@@ -3713,7 +3717,7 @@ module SpinelAst
     names = calls.map { _1.name.to_s }.to_set
     args = ->(c) { c.arguments&.arguments || [] }
     # バイト列の String を作るもの。`format`・`%` は、それを入れると ASCII-8BIT になる
-    bytes = names.intersect?(%w[b force_encoding pack read binread setbyte].to_set) || @growth_source.match?(/BINARY|ASCII.8BIT/i)
+    bytes = names.intersect?(%w[b force_encoding pack read binread setbyte].to_set) || @growth_source.b.match?(/BINARY|ASCII.8BIT/i)
     @binary_text = calls.any? { |c| %i[unpack unpack1].include?(c.name) && !(args.(c)[0].is_a?(Prism::StringNode) && args.(c)[0].unescaped.match?(/\A[CcSsLlQqJjNnVvEeFfDdGgwx@X\d*<>!_ ]+\z/)) } ||
                    names.intersect?(%w[readpartial read_nonblock sysread random_bytes].to_set) ||
                    (names.include?("load") && @growth_source.include?("Marshal")) ||

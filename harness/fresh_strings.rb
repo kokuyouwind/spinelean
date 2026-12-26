@@ -63,7 +63,9 @@ module FreshStrings
   # program: ast.rb の JSON（Hash と Array の木）。user_methods: このファイルで定義したメソッドの名前
   # sets: 要素を同一性で比べる Set がある（書き換えるメソッドがなくても、String の同一性が見える）
   # literals: 同一性か凍結が見えうるリテラルの読み方（ast.rb の literals_as）
-  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?))
+  # names: 名前（`C.name`・`:a.name`）か encoding の変換があるか。Spinel でも、ASCII だけの String が US-ASCII のことがある
+  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?), names: false)
+    @names = names
     @literals = literals
     @made = false
     @program = [program, nil]
@@ -262,7 +264,7 @@ module FreshStrings
     return conv("%fstr", n[key]) if n[key][:t] == "str"
 
     # 引数の String をヒープに置いておかないと、凍結しているかがわからない
-    held(wrap(n[key])) { |r| { t: "if", cond: string?(r), then: conv("%dedup", r), else: n.merge(key => r) } }
+    held(wrap(n[key])) { |r| { t: "if", cond: string?(r), then: conv(@names ? "%dedup_any" : "%dedup", r), else: n.merge(key => r) } }
   end
 
   # 組み込みのメソッドの値の String を、同一性と凍結の決まった String にする

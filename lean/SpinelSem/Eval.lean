@@ -13315,11 +13315,17 @@ def setAddE (ret dup : Expr) : Expr :=
     (setIterErrE "can't add a new item into set during iteration" (setKeyedE (.seq (.send setH "[]=" [.var cmpA, .bool true]) ret))))
 /-- 配列 `arr` を `{ |%x| body }` で回す。 -/
 def setArrEachE (arr : Expr) (body : Expr) : Expr := .sendBlock arr "each" [] [enumX] [enumX, enumY, cmpVar] body
-/-- 引数 `%a` が Array・Range・Set のどれかなら `body`、Hash なら意味論の対象外、ほかは ArgumentError（`do_with_enum`）。 -/
-def setEnumArgE (body : Expr) : Expr :=
+/-- 引数 `%a` が Array・Range・Set のどれかなら `body`、Enumerable を include したほかの値（Hash・Struct・ユーザーのクラスなど）なら `enum`、
+ほかは ArgumentError（`do_with_enum`）。Enumerable を include せずに `each` を持つオブジェクトは意味論の対象外。 -/
+def setEnumArg2E (body enum : Expr) : Expr :=
   .ite (.orOp (.isA (.var cmpA) "Array") (.orOp (.isA (.var cmpA) "Set") (.isA (.var cmpA) "Range"))) body
-    (.ite (.isA (.var cmpA) "Hash") (outOfModelE "Set operation with a Hash argument")
-      (.raiseC "ArgumentError" (.str "value must be enumerable")))
+    (.ite (.isA (.var cmpA) "Enumerable") enum
+      (.ite (.send (.var cmpA) "respond_to?" [.sym "each"]) (outOfModelE "Set operation with an object that has each but is not Enumerable")
+        (.raiseC "ArgumentError" (.str "value must be enumerable"))))
+/-- `setEnumArg2E` で、Enumerable を include した値は `to_a` の配列にしてから `body`。自分を書き換える `each` は意味論の対象外。 -/
+def setEnumArgE (body : Expr) : Expr :=
+  setEnumArg2E body (.seq (.assign enumR (.send setH "size" [])) (.seq (.assign cmpA (.send (.var cmpA) "to_a" []))
+    (.ite (.binop .eq (.send setH "size" []) (.var enumR)) body (outOfModelE "each that changes the Set given it"))))
 /-- 引数 `%a` が Set なら `body`、そうでなければ ArgumentError（`value must be a set`）。 -/
 def setSetArgE (body : Expr) : Expr :=
   .ite (.isA (.var cmpA) "Set") body (.raiseC "ArgumentError" (.str "value must be a set"))
@@ -13327,7 +13333,8 @@ def setSetArgE (body : Expr) : Expr :=
 def setArgToA : Expr := .send (.var cmpA) "to_a" []
 /-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。 -/
 def setMergeOneE (e : Expr) : Expr :=
-  .seq (.assign cmpA e) (setEnumArgE (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])))
+  let add : Expr := .send setH "[]=" [.var enumX, .bool true]
+  .seq (.assign cmpA e) (setEnumArg2E (setArrEachE setArgToA add) (.sendBlock (.var cmpA) "each_entry" [] [enumX] [enumX, enumY, cmpVar] add))
 /-- ブロックなしなら Enumerator を返すので意味論の対象外。 -/
 def setNeedBlockE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven e (outOfModelE s!"Set#{f} without a block (an Enumerator)")
@@ -13354,6 +13361,12 @@ def setIntersectE : Expr :=
   .ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
     (.sendBlock setKeysE "any?" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX]))
     (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))
+
+/-- `setIntersectE` の、Enumerable を include した引数のもの。見つかったら `each` を途中でやめる。 -/
+def setIntersectEnumE : Expr :=
+  .seq (.assign enumR (.bool false))
+    (.seq (.sendBlock (.var cmpA) "find" [] [enumX] [enumX, enumY, cmpVar] (.ite (.send .self "include?" [.var enumX]) (.assign enumR (.bool true)) (.bool false)))
+      (.var enumR))
 
 /-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。 -/
 def setDelIfE (f : String) (del : Bool) : Expr :=
@@ -13434,8 +13447,8 @@ def setMethods : Methods :=
            (.ite (.send .self "proper_superset?" [.var cmpA]) (.int 1) .nil)
            (.ite setSubsetE (.int 0) .nil)))
        .nil),
-   setM "intersect?" [cmpA] [] (setEnumArgE setIntersectE),
-   setM "disjoint?" [cmpA] [] (setEnumArgE (.notOp setIntersectE)),
+   setM "intersect?" [cmpA] [] (setEnumArg2E setIntersectE setIntersectEnumE),
+   setM "disjoint?" [cmpA] [] (setEnumArg2E (.notOp setIntersectE) (.notOp setIntersectEnumE)),
    -- 自分を書き換えるメソッド
    -- `merge(*enums)`: 引数は4つまで（`harness/ast.rb` がそれより多い `merge` を断る）。`each` の途中なら引数を見る前に RuntimeError
    setM "merge" [cmpA, cmpB, enumH, enumN] [enumOptU, enumOptV, enumOptU3, enumOptN]
@@ -13444,7 +13457,8 @@ def setMethods : Methods :=
          (.ite (.var enumV) .self (.seq (setMergeOneE (.var cmpB))
            (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
              (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self))))))))))),
-   setM "subtract" [cmpA] [] (setThawE (setEnumArgE (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self)))),
+   setM "subtract" [cmpA] [] (setThawE (setEnumArg2E (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))
+     (setKeyedE (.seq (.sendBlock (.var cmpA) "each_entry" [] [enumX] [enumX, enumY, cmpVar] (.send setH "delete" [.var enumX])) .self)))),
    -- `replace`: 引数が Set なら、比べ方も引数に合わせる
    setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArgE (setKeyedE
      (.seq (.assign enumR setArgToA) (.seq (.ite (.isA (.var cmpA) "Set")
@@ -16832,7 +16846,7 @@ def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
 
 意味論の組み込みのメソッドは、書き換えのない値 `.str` を返す。同一性か凍結が見えうる位置では、`harness/fresh_strings.rb` が呼び出し
 `x.g(...)` の値を `nil.%conv("%made", "g", x, 値)` に包み、ここで、CRuby と Spinel が返すのと同じ性質の String にする。表の行は
-`harness/identity_check.rb` が CRuby・Spinel と突き合わせる。 -/
+`harness/object_identity_check.rb` が CRuby・Spinel と突き合わせる。 -/
 
 /-- 組み込みのメソッドが返す String の性質。 -/
 inductive StrMade where
@@ -16909,7 +16923,8 @@ def madeO (mode : IntMode) (g : String) (x v : Value) (st : St) : Outcome Value 
 
 /-- `-s`・`s.dedup`。凍結していない String は、中身の同じ表の String（なければ足す）。凍結した String は、表のものならそれ自身で、ほかは
 CRuby も Spinel も中身の長さや置き場所で自分か写しかが変わるので、同一性の決まらない値にする。CRuby の表は encoding も分けるので、ASCII だけの
-計算した String（US-ASCII かもしれない）も同じ。 -/
+計算した String（US-ASCII かもしれない）も同じ。Spinel の計算した String はふつう UTF-8 で、クラスや Symbol の名前と encoding の変換のある
+プログラムだけが US-ASCII の String を持つ（`harness/fresh_strings.rb` が `%dedup_any` に読み、CRuby と同じに扱う）。 -/
 def dedupO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
   match v with
   | .ref "String" a =>
@@ -16946,6 +16961,7 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
   | "%conv", [.str "%lit_plus", .str s] => (match mode with | .cruby => (.ok (.str s), st) | .spinel => internO s st)
   | "%conv", [.str "%made", .str g, x, v] => madeO mode g x v st
   | "%conv", [.str "%dedup", v] => dedupO mode v st
+  | "%conv", [.str "%dedup_any", v] => dedupO .cruby v st
   -- `freeze` を書かないプログラムの MatchData は、凍結していない
   | "%conv", [.str "%frozen?md", v] =>
     match v with
@@ -17560,7 +17576,8 @@ def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome V
     | none => oom
     | some (es, _, _) =>
       let vals := (es.zipIdx).map fun p => (p.1.2, p.1.1, p.2)
-      let run k := bindO (nestFindRun mode inv st.heap a x (f = "rassoc") true 1 vals st) k
+      -- CRuby の `rassoc` は `x == 値`（`rassoc_i`）、Spinel は `値 == x`
+      let run k := bindO (nestFindRun mode inv st.heap a x (f = "rassoc" && mode == .cruby) true 1 vals st) k
       match f with
       | "value?" | "has_value?" => run fun l s => (.ok (.bool !l.isEmpty), s)
       | "key" => run fun l s => (.ok ((l.head?.map (·.1)).getD .nil), s)

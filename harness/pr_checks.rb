@@ -34,7 +34,8 @@ class PrChecks
     "ast_instance_exec.rb" => %w[instance-exec-check],
     "ast_pattern.rb" => %w[case-eq-check],
     "ast_regexp.rb" => %w[last-match-check regexp-check],
-    "fresh_strings.rb" => %w[freeze-check str-edit-check string-form-check string-identity-check],
+    "exception_identity.rb" => %w[error-fields-check object-identity-check],
+    "fresh_strings.rb" => %w[freeze-check object-identity-check str-edit-check string-form-check string-identity-check],
     "library_sources/core_numeric.rb" => %w[core-base-check],
     "library_sources/core_range.rb" => %w[core-base-check],
     "library_sources/core_struct.rb" => %w[struct-base-check],
@@ -57,6 +58,7 @@ class PrChecks
     "library_sources/strscan.rb" => %w[],
     "library_sources/sync.rb" => %w[sync-check],
     "library_sources/time.rb" => %w[clock-value-check time-value-check],
+    "nested_eq.rb" => %w[object-identity-check value-key-check],
     "required_files.rb" => %w[required-files-check],
     "source_rewrite_alias_copies.rb" => %w[rewrite-mix-check],
     "source_rewrite_anonymous_records.rb" => %w[anonymous-record-check],
@@ -205,10 +207,10 @@ class PrChecks
     "source_rewrite_value_ops.rb" => %w[own-operator-check value-ops-check],
     "source_rewrite_values.rb" => %w[error-fields-check respond-check small-forms-check],
     "source_rewrite_visibility.rb" => %w[visibility-check],
-    "string_encoding.rb" => %w[string-encoding-check],
-    "string_flow.rb" => %w[string-identity-check]
+    "string_encoding.rb" => %w[object-identity-check string-encoding-check],
+    "string_flow.rb" => %w[object-identity-check string-identity-check]
   }.freeze
-  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|fresh_strings|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
+  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|exception_identity|fresh_strings|nested_eq|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
   # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）
   ENTRIES = %w[harness/ast.rb harness/core_methods.rb harness/source_rewrite.rb].freeze
 
