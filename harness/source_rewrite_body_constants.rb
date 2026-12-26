@@ -18,13 +18,16 @@ module SourceRewrite
 
     def plan
       writes = @nodes.of(Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantOrWriteNode).select { |n| !statement?(n) || n.is_a?(Prism::ConstantOrWriteNode) }
-      return if writes.empty? || hooks?
+      return if writes.empty? || hooks? || frozen_class?
 
       writes.group_by { statement(_1) }.each { |s, ws| change(s, ws) if s && ws.size == ws.map(&:name).uniq.size }
     end
 
     # クラスの本体に直接書いた代入の文か、トップレベルのもの
     def statement?(n) = owner(n).nil? || n.is_a?(Prism::ConstantWriteNode) && @parent[n].is_a?(Prism::StatementsNode) && SPACES.include?(@parent[@parent[n]].class)
+
+    # クラス・モジュールを freeze しうるか。すると、代入が FrozenError になる
+    def frozen_class?(names = @nodes.of(*SPACES).map { _1.constant_path.name }) = @nodes.grep(Prism::CallNode).any? { |n| n.name == :freeze && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || (n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)) && names.include?(n.receiver.name)) }
 
     # n を必ず1度だけ動かす、いつも動くクラスの本体の文。なければ nil
     def statement(n)
@@ -37,7 +40,7 @@ module SourceRewrite
       return if heredocs_in?(s)
       return @edits[s] = -> { "#{s.name} = #{text(s.value)}" } if s.is_a?(Prism::ConstantOrWriteNode) && @nodes.none? { |n| !n.equal?(s) && n.respond_to?(:name) && n.name == s.name && n.class.name.include?("Constant") && n.location.start_offset < s.location.end_offset } && !Object.const_defined?(s.name) && above(owner(s))
       # 文が終わる前に、定数を読むかもしれないもの
-      return if ws.any?(Prism::ConstantOrWriteNode) || !calm?(s) || descendants(s).any? { |x| x.is_a?(Prism::ConstantReadNode) && ws.any? { _1.name == x.name } }
+      return if ws.any?(Prism::ConstantOrWriteNode) || !calm?(s) || descendants(s).any? { |x| (x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode)) && ws.any? { _1.name == x.name } }
       return if descendants(s).any? { |x| x.is_a?(Prism::MultiWriteNode) && [*x.lefts, x.rest, *x.rights].compact.any? { |t| descendants(t).any? { |y| y.class.name.end_with?("TargetNode") && !TARGETS.include?(y.class) } } }
 
       gs = ws.map { |w| [w, "$#{temp}"] }

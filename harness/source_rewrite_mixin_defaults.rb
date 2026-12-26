@@ -23,7 +23,7 @@ module SourceRewrite
     private
 
     def plan
-      return if shown? || error_parts_read?(added: false) || code.match?(/\b(?:class_eval|module_eval|send|__send__|public_send)\b/n) || @nodes.grep(Prism::CallNode).any? { |n| n.name == :respond_to? && enclosing(n, Prism::DefNode)&.name != :"#{PREFIX}responds_by_table" }
+      return if shown? || code.match?(/\bmethod_added\b/n) || @nodes.grep(Prism::DefNode).any? { |d| d.name == :raise } || error_parts_read?(added: false) || code.match?(/\b(?:class_eval|module_eval|send|__send__|public_send)\b/n) || @nodes.grep(Prism::CallNode).any? { |n| n.name == :respond_to? && enclosing(n, Prism::DefNode)&.name != :"#{PREFIX}responds_by_table" }
 
       @done = {}
       mixes = @nodes.grep(Prism::CallNode).select { |n| n.name == :include && n.receiver.nil? && arguments(n).any? { |a| BASES.key?(a.slice.to_sym) } }

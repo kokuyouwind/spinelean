@@ -17,7 +17,7 @@ module SourceRewrite
     private
 
     def plan
-      return if code.match?(REFUSED) || code.match?(LOADS) || error_parts_read?(added: false) || twisted?
+      return if code.match?(REFUSED) || own_raise? || code.match?(LOADS) || error_parts_read?(added: false) || twisted?
 
       reads = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| read?(n) }
       @dead = {}.compare_by_identity
@@ -29,7 +29,26 @@ module SourceRewrite
         gone.each { |c, m| @dead[c] = m }
       end
       @dead.each { |c, m| @edits[c] = -> { error(m) } unless dead?(@parent[c]) }
-      reads.each { |n| (m = lacking(n)) && @edits[n] = -> { error(m) } unless dead?(n) }
+      reads.each do |n|
+        next if dead?(n) || later?(n) || mixed_in?(n) || (m = lacking(n)).nil?
+
+        @edits[whole(n)] = -> { error(m) }
+        @counter.undefined&.push([n.location.start_line, n.name.to_s, "NameError"])
+      end
+    end
+
+    # 後ろで定義する名前の、トップレベルでの読み出し。意味論が、読んだときに NameError を起こす
+    def later?(n) = n.is_a?(Prism::ConstantReadNode) && whole(n).equal?(n) && @defined.fetch(n.name, []).any? { |d| d.is_a?(Prism::ConstantWriteNode) ? start(d) > start(n) : SPACES.include?(d.class) } && scope(n).empty?
+
+    # `include Nope`。クラスの本体の途中で止まる形は、書いたままのほうが直し方を案内できる
+    def mixed_in?(n) = (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && %i[include extend prepend].include?(c.name) && !c.receiver.equal?(n)
+
+    # `Nope.f(1) { … }.g` の全体。受け手で例外になるので、呼び出しは動かない。引数の中で代入する変数は、後で読まれうるので残す
+    def whole(n)
+      up = @parent[n]
+      return n unless up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !heredocs_in?(up) && descendants(up).none? { |x| x.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) }
+
+      whole(up)
     end
 
     def error(m) = "raise(NameError, \"uninitialized constant #{m}\")"

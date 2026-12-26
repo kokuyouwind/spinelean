@@ -32,6 +32,8 @@ class ClassBodyProgram
   def some(xs, n) = xs.shuffle(random: @rng).take(n)
   def int = @rng.rand(9)
   def maybe(s) = @rng.rand(2).zero? ? s : ""
+  # 書き換えが断るはずの書き方。たまに入れる
+  def rare(xs) = @rng.rand(16).zero? ? pick(xs) : ""
 
   # --- 値にしたクラスの定数 ---
 
@@ -43,7 +45,7 @@ class ClassBodyProgram
       up = maybe(" < #{names[@rng.rand(i)]}") if i.positive?
       mix = maybe("  #{pick(%w[include prepend])} #{pick(%w[Ma Mb])}\n")
       own = [consts, mix].shuffle(random: @rng).join
-      "class #{k}#{up}\n#{own}#{maybe("  def f = self.class::KA\n")}#{maybe("  def self.g = self::KB\n")}end"
+      "class #{k}#{up}\n#{own}#{maybe("  def f = self.class::KA\n")}#{rare(["  def ==(o) = true\n", "  def raise(*) = 7\n", "  def self.include(*) = nil\n", "  def class = Va\n"])}#{maybe("  def self.g = self::KB\n")}end"
     end
     look = pick(["def look(k) = k::KA", "def look(k)\n  k::KB\nend", "def look(k) = [k::KA, 1]", "def look(k) = k.const_get(:KA)", "def look(k) = (defined?(k::KA) ? k::KA : :none)", "def look(k) = k::KB + 1"])
     parts = [*mods, *classes]
@@ -51,6 +53,10 @@ class ClassBodyProgram
     parts.insert(2 + @rng.rand(parts.size - 1), look)
     at = parts.index(look)
     early = parts[0..at].filter_map { _1[/\Aclass (\w+)/, 1] }
+    # 値を渡した後で、開き直して定数を足す
+    parts.push("try { look(#{k = pick(names)}) }", "class #{k}\n#{consts}end", "try { look(#{k}) }") if @rng.rand(6).zero?
+    # 別の名前で開き直して、定数を足す
+    parts.push("Vz = #{k = pick(names)}\nclass Vz\n#{consts}end", "try { look(Vz) }", "try { look(#{k}) }") if @rng.rand(4).zero?
     parts.insert(at + 1, "try { look(#{pick(early)}) }") if early.any? && @rng.rand(2).zero?
     asks = Array.new(4) { "try { #{pick(["look(#{pick(names)})", "look(#{pick(names)})", "look(#{pick(["3", "nil", "\"s\"", ":y", "1.5"])})", "[#{some(names, 2).join(", ")}].map { |k| k::KB }", "Va.new.f", "Vb.g", "look(#{pick(%w[Ma Mb])})"])} }" }
     [*parts, *asks].join("\n")
@@ -61,12 +67,13 @@ class ClassBodyProgram
   # --- どこにもない定数 ---
 
   def missing
-    use = -> { pick(["Nope", "Nope.new(#{int})", "Nope::Deep", "[1, Nope]", "Nope.f { 1 }", "\"a\#{Nope}\"", "Ka::Nope", "Ka::Kb::Nope", "::Nope", "x = Nope", "#{int} + Nope", "p(1, Nope)", "Nope && 1", "Ka::Late"]) }
+    use = -> { pick(["Nope", "Nope.new(#{int})", "Nope::Deep", "[1, Nope]", "Nope.f { 1 }", "\"a\#{Nope}\"", "Ka::Nope", "Ka::Kb::Nope", "::Nope", "x = Nope", "#{int} + Nope", "p(1, Nope)", "Nope && 1", "Ka::Late", "Nope.f(1) { |c| c.g }.h", "Nope.f(z = 1)", "Later"]) }
     head = pick(["class Kd < Nope", "class Kd < Ka::Nope", "class Kd < Later"])
     <<~RUBY
       module Ka
         class Kb
           def f = #{use.call}
+          #{rare(["def raise(*) = 7"])}
           def self.g = #{use.call}
           class << self
             def h = #{pick(["Nope", "[Nope]", "Kb"])}
@@ -98,10 +105,11 @@ class ClassBodyProgram
     kind = pick(%w[class module])
     rhs = pick(["1, \"b\", :c", "[1, 2]", "[#{int}, nil, [3]]", "7", "nil", "[4, 5].map { |x| x * #{int} }", "pair(#{int})"])
     left = pick(["WA, WB", "WA, *WB", "*WA, WB", "WA, (WB, *)", "WA, WB, WC", "@iv, WB", "$gv, WB"])
-    more = pick(["p(WD = #{int})", "WD = (WE = #{int}) + 1", "WD ||= #{int}", "p [WD = #{int}, 2]", "puts((WD = [#{int}]).size)", "$gx = (WD = \"s\")"])
+    more = pick(["p(WD = #{int})", "WD = (WE = #{int}) + 1", "WD ||= #{int}", "p [WD = #{int}, 2]", "puts((WD = [#{int}]).size)", "p((WD = #{int}), Wk::WD)", "p(show(WD = #{int}))", "$gx = (WD = \"s\")"])
     names = %w[WA WB WC WD WE].select { |n| (left + more).include?(n) }
     <<~RUBY
       def pair(n) = [n, n + 1]
+      def show(x) = defined?(Wk::WD) ? [x, Wk::WD] : x
       #{kind} Wk
         #{left} = #{rhs}
         #{more}

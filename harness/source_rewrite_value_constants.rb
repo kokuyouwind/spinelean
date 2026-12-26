@@ -75,7 +75,7 @@ module SourceRewrite
 
     def plan
       uses = @nodes.of(Prism::ConstantPathNode, Prism::CallNode).select { |n| n.is_a?(Prism::CallNode) ? got?(n) : dynamic?(n) }
-      return if uses.empty? || code.match?(REFUSED) || compares_classes? || error_parts_read?(added: false) || twisted?
+      return if uses.empty? || code.match?(REFUSED) || own_raise? || compares_classes? || error_parts_read?(added: false) || twisted?
 
       uses.each do |n|
         kept = @edits.dup
@@ -85,10 +85,10 @@ module SourceRewrite
       end
     end
 
-    # どのクラスからも見える定数を足しうるか、`module M; class String::A` や `class Alias::A` のように、書いた名前のとおりでないクラスの中を開くか
+    # どのクラスからも見える定数を足しうるか、`module M; class String::A` や `class Alias`・`class Alias::A` のように、書いた名前のとおりでないクラスの中を開くか
     def twisted?
       all_spaces.any? do |p, cs|
-        p.size == 1 && WIDE.include?(p[0]) || cs.any? do |c|
+        p.size == 1 && WIDE.include?(p[0]) || aliased?(p) || cs.any? do |c|
           next false unless c.constant_path.is_a?(Prism::ConstantPathNode) && c.constant_path.parent
 
           home = [*(up = owner(c)) && path(up), c.constant_path.slice[/\A(?:::)?(\w+)/, 1].to_sym]
@@ -97,10 +97,15 @@ module SourceRewrite
       end
     end
 
-    # クラスの値の `==`・`is_a?`・`inspect` を、このファイルが定義しうるか
+    # 足した `raise` が、Kernel の raise でないメソッドを呼びうるか
+    def own_raise? = @src.include?("BasicObject") || defines?(:raise)
+
+    def defines?(*names) = @nodes.grep(Prism::DefNode).any? { |d| names.include?(d.name) } || code.match?(/(?::|\balias\s+)(?:#{names.map { Regexp.escape(_1.to_s) }.join("|")})(?![\w=~])/n)
+
+    # 足した式が値に聞く `==`・`is_a?`・`class` と、クラスの並びを変える include・prepend を、このファイルが定義しうるか。`inspect` はクラスの値のものだけ
     def compares_classes?
-      @nodes.grep(Prism::DefNode).any? do |d|
-        next false unless %i[== is_a? inspect].include?(d.name)
+      defines?(:==, :is_a?, :class, *MIXES) || @nodes.grep(Prism::DefNode).any? do |d|
+        next false unless d.name == :inspect
 
         home = enclosing(d, Prism::SingletonClassNode, *SPACES)
         d.receiver || home.nil? || !home.is_a?(Prism::ClassNode) || CORE_NAMES.include?(home.name)
@@ -129,6 +134,9 @@ module SourceRewrite
       writes = @nodes.grep(Prism::ConstantWriteNode).select { |w| w.name == name }
       writes.size == 1 && !record?(writes[0].value) && all_spaces.none? { |p, _| p.last == name }
     end
+
+    # `Goods = Shop::Item` の後の `class Goods` のように、代入した名前で開き直すか
+    def aliased?(p) = @nodes.grep(Prism::ConstantWriteNode).any? { |w| w.name == p.last && !record?(w.value) && [*(c = owner(w)) && path(c), w.name] == p }
 
     def all_spaces = @all_spaces ||= @nodes.select { |c| SPACES.include?(c.class) }.group_by { path(_1) }
 
@@ -162,35 +170,42 @@ module SourceRewrite
       name = n.is_a?(Prism::CallNode) ? arguments(n)[0].unescaped.to_sym : n.name
       raise GiveUp if written_elsewhere?(name)
 
-      arms = arms(n, name)
+      arms = arms(n, name, d)
       raise GiveUp if arms.none? { |_, x| x }
 
       r = n.is_a?(Prism::CallNode) ? n.receiver : n.parent
       held = held(r)
       t = held || temp
       set = -> { held ? "" : "#{t} = (".b + text(r) + "); ".b }
-      return @edits[d] = -> { "(#{set.call}#{arms.select(&:last).map { |p, _| "#{t} == #{p.join("::")}" }.join(" || ")} ? \"constant\".freeze : nil)" } if d
-
       # まだ定義していないクラスの名前を読まないように、定義の順に並べ、クラスでない値は、後で定義するクラスより先に調べる
+      last = d ? "nil" : "#{PREFIX}out_of_model(\"a constant of a value that is not a class in this file\")"
       before, after = arms.partition { |p, _| opened(p) < start(n) }
-      cases = [before, after].map { |as| as.sort_by.with_index { |(p, _), i| [opened(p), i] }.map { |p, x| "#{t} == #{p.join("::")} ? #{x ? x.join("::") : "raise(NameError, \"uninitialized constant #{p.join("::")}::#{name}\")"}" } }
-      cases[0] << "#{PLAIN.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")} ? raise(TypeError, \"\#{#{t}.inspect} is not a class/module\")" if n.is_a?(Prism::ConstantPathNode)
-      cases = cases.flatten
-      last = "#{PREFIX}out_of_model(\"a constant of a value that is not a class in this file\")"
-      @edits[n] = -> { "(#{set.call}#{cases.join(" : ")} : #{last})" }
+      cases = [before, after].map { |as| as.sort_by.with_index { |(p, _), i| [opened(p), i] }.map { |p, x| "#{t} == #{p.join("::")} ? #{d ? x ? '"constant".freeze' : "nil" : x ? x.join("::") : "raise(NameError, \"uninitialized constant #{p.join("::")}::#{name}\")"}" } }
+      cases[0] << "#{PLAIN.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")} ? #{not_class(n, t)}" unless d
+      # 定数 `Class` を書くと、モジュールの値をクラスにする段（ModuleValuePass）が止まるので、名前で比べる
+      cases[0] << "![\"Class\", \"Module\"].include?(#{t}.class.name) ? #{last}" if after.any?
+      @edits[d || n] = -> { "(#{set.call}#{cases.flatten.join(" : ")} : #{last})" }
+    end
+
+    # 数や文字列などの値 t で n を読んだときの例外
+    def not_class(n, t)
+      return "raise(TypeError, \"\#{#{t}.inspect} is not a class/module\")" if n.is_a?(Prism::ConstantPathNode)
+
+      "raise(NoMethodError, \"undefined method 'const_get' for \#{#{t}.nil? || #{t} == true || #{t} == false ? #{t}.inspect : \"an instance of \#{#{t}.class}\"}\")"
     end
 
     # クラス p をはじめに開く位置。組み込みのクラスなら 0
     def opened(p) = (@opened ||= {})[p] ||= all_spaces[p]&.map { |c| c.location.end_offset }&.min || @nodes.grep(Prism::ConstantWriteNode).find { |w| p.size == 1 && w.name == p[0] && record?(w.value) }&.then { |w| w.location.end_offset } || 0
 
     # 値になりうるクラスと、そこから見える name の名前（なければ nil）の組の並び
-    def arms(n, name)
+    def arms(n, name, asked)
       answers = states.answers(name, start(n), enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode).nil?)
       own = answers.filter_map do |p, ds|
         next if module?(p) && !handed?(p)
 
         # 読む前に中身が変わると、どちらになるかは動かすときに決まる。まだ値の入っていない定数だけは、読むと NameError になる
-        raise GiveUp if ds.size > 2 || ds.size == 2 && (ds[0] || named_space?(ds[1], name) || ds[1] != p && !calm_after?(p, start(n)))
+        # （`defined?` の答えは、入る前と後で違う）
+        raise GiveUp if ds.size > 2 || ds.size == 2 && (asked || ds[0] || named_space?(ds[1], name) || ds[1] != p && !calm_after?(p, start(n)))
 
         [p, ds.last && [*ds.last, name]]
       end
