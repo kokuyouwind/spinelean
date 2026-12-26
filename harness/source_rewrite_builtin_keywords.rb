@@ -135,7 +135,13 @@ module SourceRewrite
           e = Math.frexp(x)[1]
           return x if digits >= 17 - (e > 0 ? e / 4 : -(-e / 3) - 1)
           return 0.0 if digits < -(e > 0 ? e / 3 + 1 : -(-e / 4))
-          return __sr_round_exact(x.to_r, digits, mode).to_f if digits > 14
+          if digits > 14
+            t = x.abs * 2.0 ** (digits + 1)
+            return x.round(digits) unless t % 2.0 == 1.0
+            __sr_out_of_model("Float#round of a tie with this many digits") if t * 5.0 ** digits >= 9007199254740992.0
+            return x.round(digits) if mode == :even && t % 4.0 == 3.0
+            return x.truncate(digits)
+          end
           s = 10.0 ** digits
           __sr_round_scaled(x, s, mode) / s
         end

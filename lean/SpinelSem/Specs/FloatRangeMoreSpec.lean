@@ -128,7 +128,7 @@ theorem in10_call (ms : Methods) (hf : ms.find? "in10?" = some FloatRangeMoreSpe
   rw [FloatRangeMoreSpec.Code.«in10?_eq»]
   simp only [FloatRangeMoreSpec.Code.«in10?», RubyM.bind_run, lit_run hc0, lit_run h10, bindO_ok, rangeM_run, var_run]
   simp only [Env.lookup_cons, show ("b" = "a") = False by decide, ↓reduceIte]
-  rw [rangeM_if false a b hn, bindO_ok, dispatch_range_cover_frange, cover10 hn]
+  rw [rangeM_if false a b hn, bindO_ok, dispatch_range_cover_frange (c' := .int a) (d' := .float b), cover10 hn]
 
 /-- **`bounds(a, b)` の仕様**（`a` は Integer、`b` は NaN でない Float）: `(a..b).minmax` は `[min, max]` の新しい配列
 （番地はいまのヒープの長さ）。`a <= b` なら `[a, b]`、`a > b` なら `[nil, nil]`（CRuby の `range_min`・`range_max`）。 -/
@@ -149,7 +149,7 @@ theorem bounds_call (ms : Methods) (hf : ms.find? "bounds" = some FloatRangeMore
         (.ok (.ref "Array" st.heap.length), { s with heap := st.heap ++ [.arr L] }) := by
     intro s hs
     have hfb : frangeFallback (.float b) "minmax" = true := by first | decide | rfl
-    simp only [dispatch, dispatchO, hfb, RangeEnd.isStr_int, Bool.false_and, Bool.not_false, Bool.and_self, ite_true]
+    simp only [dispatch, dispatchO, hfb, RangeEnd.isStr_int, Bool.false_and, Bool.not_false, Bool.and_self, Bool.true_or, ite_true]
     rw [frange_minmax_call hms hmax, hL, hs]
   have h := table_call (k := k + 1) (c := c) (st := st) (m := FloatRangeMoreSpec.«bounds») (vs := [.int a, .float b])
     (st2 := { st with env := [("a", .int a), ("b", .float b)], heap := st.heap ++ [.arr L] })

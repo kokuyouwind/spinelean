@@ -34,7 +34,7 @@ def «__sr_round_scaled» : MethodDef where
 def «__sr_round_float» : MethodDef where
   name := "__sr_round_float"
   params := ["x", "digits", "mode"]
-  body := (.seq (.ite (.andOp (.andOp (.send (.var "x") "infinite?" []) (.opCall .eq (.var "mode") (.sym "even"))) (.opCall .eq (.var "digits") (.int 0))) (.ret (.send (.opCall .sub (.var "x") (.var "x")) "to_i" [])) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.opCall .eq (.var "mode") (.sym "up")) (.send (.var "x") "nan?" [])) (.send (.var "x") "infinite?" [])) (.opCall .eq (.var "x") (.float 0 (-1)))) (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.int 0)) (.ret (.call "__sr_round_exact" [(.send (.var "x") "to_i" []), (.var "digits"), (.var "mode")])) .nil) (.seq (.ite (.opCall .eq (.var "digits") (.int 0)) (.ret (.send (.call "__sr_round_scaled" [(.var "x"), (.float 10 (-1)), (.var "mode")]) "to_i" [])) .nil) (.seq (.assign "e" (.send (.arr [(.send .nil "%math" [(.str "frexp"), (.var "x")]), (.send .nil "%math" [(.str "%frexp_exp"), (.var "x")])]) "[]" [(.int 1)])) (.seq (.ite (.opCall .ge (.var "digits") (.opCall .sub (.int 17) (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .div (.var "e") (.int 4)) (.opCall .sub (.send (.opCall .div (.send (.var "e") "-@" []) (.int 3)) "-@" []) (.int 1))))) (.ret (.var "x")) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.send (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .add (.opCall .div (.var "e") (.int 3)) (.int 1)) (.send (.opCall .div (.send (.var "e") "-@" []) (.int 4)) "-@" [])) "-@" [])) (.ret (.float 0 (-1))) .nil) (.seq (.ite (.opCall .gt (.var "digits") (.int 14)) (.ret (.send (.call "__sr_round_exact" [(.send (.var "x") "to_r" []), (.var "digits"), (.var "mode")]) "to_f" [])) .nil) (.seq (.assign "s" (.send (.float 100 (-1)) "**" [(.var "digits")])) (.opCall .div (.call "__sr_round_scaled" [(.var "x"), (.var "s"), (.var "mode")]) (.var "s")))))))))))
+  body := (.seq (.ite (.andOp (.andOp (.send (.var "x") "infinite?" []) (.opCall .eq (.var "mode") (.sym "even"))) (.opCall .eq (.var "digits") (.int 0))) (.ret (.send (.opCall .sub (.var "x") (.var "x")) "to_i" [])) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.opCall .eq (.var "mode") (.sym "up")) (.send (.var "x") "nan?" [])) (.send (.var "x") "infinite?" [])) (.opCall .eq (.var "x") (.float 0 (-1)))) (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.int 0)) (.ret (.call "__sr_round_exact" [(.send (.var "x") "to_i" []), (.var "digits"), (.var "mode")])) .nil) (.seq (.ite (.opCall .eq (.var "digits") (.int 0)) (.ret (.send (.call "__sr_round_scaled" [(.var "x"), (.float 10 (-1)), (.var "mode")]) "to_i" [])) .nil) (.seq (.assign "e" (.send (.arr [(.send .nil "%math" [(.str "frexp"), (.var "x")]), (.send .nil "%math" [(.str "%frexp_exp"), (.var "x")])]) "[]" [(.int 1)])) (.seq (.ite (.opCall .ge (.var "digits") (.opCall .sub (.int 17) (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .div (.var "e") (.int 4)) (.opCall .sub (.send (.opCall .div (.send (.var "e") "-@" []) (.int 3)) "-@" []) (.int 1))))) (.ret (.var "x")) .nil) (.seq (.ite (.opCall .lt (.var "digits") (.send (.ite (.opCall .gt (.var "e") (.int 0)) (.opCall .add (.opCall .div (.var "e") (.int 3)) (.int 1)) (.send (.opCall .div (.send (.var "e") "-@" []) (.int 4)) "-@" [])) "-@" [])) (.ret (.float 0 (-1))) .nil) (.seq (.ite (.opCall .gt (.var "digits") (.int 14)) (.seq (.assign "t" (.opCall .mul (.send (.var "x") "abs" []) (.send (.float 20 (-1)) "**" [(.opCall .add (.var "digits") (.int 1))]))) (.seq (.ite (.opCall .eq (.opCall .mod (.var "t") (.float 20 (-1))) (.float 10 (-1))) .nil (.ret (.send (.var "x") "round" [(.var "digits")]))) (.seq (.ite (.opCall .ge (.opCall .mul (.var "t") (.send (.float 50 (-1)) "**" [(.var "digits")])) (.float 90071992547409920 (-1))) (.send .nil "%oom:Float#round of a tie with this many digits" []) .nil) (.seq (.ite (.andOp (.opCall .eq (.var "mode") (.sym "even")) (.opCall .eq (.opCall .mod (.var "t") (.float 40 (-1))) (.float 30 (-1)))) (.ret (.send (.var "x") "round" [(.var "digits")])) .nil) (.ret (.send (.var "x") "truncate" [(.var "digits")])))))) .nil) (.seq (.assign "s" (.send (.float 100 (-1)) "**" [(.var "digits")])) (.opCall .div (.call "__sr_round_scaled" [(.var "x"), (.var "s"), (.var "mode")]) (.var "s")))))))))))
 
 /-- `def __sr_wide_float(d)` -/
 def «__sr_wide_float» : MethodDef where
@@ -213,7 +213,23 @@ def «__sr_round_float» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← if (← binopM call .gt (← var "digits") (← lit 14)).truthy then (do
-      returnM (← dispatch call (← call "__sr_round_exact" [← dispatch call (← var "x") "to_r" [], ← var "digits", ← var "mode"]) "to_f" [])
+      let _ ← assign "t" (← binopM call .mul (← dispatch call (← var "x") "abs" []) (← dispatch call (← floatLitM 20 (-1)) "**" [← binopM call .add (← var "digits") (← lit 1)]))
+      let _ ← if (← binopM call .eq (← binopM call .mod (← var "t") (← floatLitM 20 (-1))) (← floatLitM 10 (-1))).truthy then (do
+          pure .nil
+        ) else (do
+          returnM (← dispatch call (← var "x") "round" [← var "digits"])
+        )
+      let _ ← if (← binopM call .ge (← binopM call .mul (← var "t") (← dispatch call (← floatLitM 50 (-1)) "**" [← var "digits"])) (← floatLitM 90071992547409920 (-1))).truthy then (do
+          dispatch call .nil "%oom:Float#round of a tie with this many digits" []
+        ) else (do
+          pure .nil
+        )
+      let _ ← if (← andM (do binopM call .eq (← var "mode") (← symLit "even")) (do binopM call .eq (← binopM call .mod (← var "t") (← floatLitM 40 (-1))) (← floatLitM 30 (-1)))).truthy then (do
+          returnM (← dispatch call (← var "x") "round" [← var "digits"])
+        ) else (do
+          pure .nil
+        )
+      returnM (← dispatch call (← var "x") "truncate" [← var "digits"])
     ) else (do
       pure .nil
     )

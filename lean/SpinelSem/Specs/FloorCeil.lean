@@ -65,14 +65,16 @@ theorem ceil_to_call (x : Float.Model) (n : Int) (k : Nat) (c : Ctx) (st : St) (
   simp [rubym, FloorCeil.Code.«ceil_to», FloorCeil.«ceil_to», Env.lookup_cons, hv, dispatch_float, liftE]
 
 /-- **`bracket(x, n)` の仕様**: 1 ≦ n ≦ 22 なら、`x.floor(n)` の値 `lo` と `x.ceil(n)` の値 `hi` で
-`"lo <= x <= hi"` を返す（どの Float `x`・モードでも。NaN・無限大はそのまま並ぶ）。 -/
-theorem bracket_call (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (h22 : n ≤ 22) (k : Nat) (c : Ctx) (st : St) (ms : Methods)
+`"lo <= x <= hi"` を返す（CRuby モードではどの Float `x` でも。NaN・無限大はそのまま並ぶ。Spinel は15桁から NaN と無限大を
+FloatDomainError にするので、Spinel モードの15桁からは有限の `x` だけ）。 -/
+theorem bracket_call (x : Float.Model) (n : Int) (h1 : 1 ≤ n) (h22 : n ≤ 22) (k : Nat) (c : Ctx)
+    (hx : c.mode = .cruby ∨ n ≤ 14 ∨ (floatRat x).isSome) (st : St) (ms : Methods)
     (hms : ms.find? "bracket" = some FloorCeil.«bracket») :
     ∃ lo hi, floatFloorCeilN c.mode false x n = .ok (.float lo) ∧ floatFloorCeilN c.mode true x n = .ok (.float hi) ∧
       table ms (k + 1) "bracket" [.float x, .int n] c st =
         (.ok (.str (floatToS lo ++ " <= " ++ floatToS x ++ " <= " ++ floatToS hi)), st) := by
-  obtain ⟨lo, hlo⟩ := floatFloorCeilN_pos c.mode false x n h1 h22
-  obtain ⟨hi, hhi⟩ := floatFloorCeilN_pos c.mode true x n h1 h22
+  obtain ⟨lo, hlo⟩ := floatFloorCeilN_pos c.mode false x n h1 h22 hx
+  obtain ⟨hi, hhi⟩ := floatFloorCeilN_pos c.mode true x n h1 h22 hx
   refine ⟨lo, hi, hlo, hhi, ?_⟩
   refine table_call_pure { st with env := [("x", .float x), ("n", .int n)] } (m := FloorCeil.«bracket») hms rfl ?_ rfl
   rw [FloorCeil.Code.«bracket_eq»]
@@ -84,7 +86,7 @@ theorem total_ceil_call (price : Float.Model) (qty : Int) (k : Nat) (c : Ctx) (s
     (hms : ms.find? "total_ceil" = some FloorCeil.«total_ceil») :
     ∃ r, floatFloorCeilN c.mode true (price * intToFloat qty) 2 = .ok (.float r) ∧
       table ms (k + 1) "total_ceil" [.float price, .int qty] c st = (.ok (.float r), st) := by
-  obtain ⟨r, hr⟩ := floatFloorCeilN_pos c.mode true (price * intToFloat qty) 2 (by decide) (by decide)
+  obtain ⟨r, hr⟩ := floatFloorCeilN_pos c.mode true (price * intToFloat qty) 2 (by decide) (by decide) (by simp)
   refine ⟨r, hr, ?_⟩
   refine table_call_pure { st with env := [("price", .float price), ("qty", .int qty)] } (m := FloorCeil.«total_ceil»)
     hms rfl ?_ rfl

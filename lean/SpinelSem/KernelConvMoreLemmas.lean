@@ -1,4 +1,5 @@
 import SpinelSem.EvalEqns
+import SpinelSem.KernelConvLemmas
 
 /-!
 # Kernel の変換関数の続き: Float の文字列、exception: false、ユーザーのオブジェクト

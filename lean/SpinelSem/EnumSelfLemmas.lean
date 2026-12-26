@@ -44,7 +44,7 @@ theorem enumr_take_stopsW {ms : Methods} {k a n N : Nat} {fs : List (String × V
     rw [table_succ]
     simp [invokeO, h1, h2, h3, show ¬ "Enumerator#take" = procCallName from by decide, builtinEnumTarget_enumrTake]
     simp only [invokeBuiltinO, invokeDefO, enumMethod]
-    have hpr : ((enumTakeE (.var cmpA)).eachTo "%each_pack").hasProcRet = false := by decide
+    have hpr : ((enumTakeE cmpA).eachTo "%each_pack").hasProcRet = false := by decide
     simp only [hpr, withHomeO_false]
     simp [binop, binopO, enumTakeE, enumFoldE, enumEachE, enumPushE, Expr.eachTo, denote, rubym,
       selfKey, List.lookup, cmpA, enumR, var, Env.lookup, isAM, isAVH,

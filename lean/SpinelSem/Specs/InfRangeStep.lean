@@ -343,7 +343,7 @@ theorem neg_cover_call (ms : Methods) (hf : ms.find? "neg_cover" = some InfRange
     show Env.lookup [("ninf", Value.float (-Float.Model.inf)), ("b", .int b), ("x", .int x)] "b" = .int b from rfl,
     show Env.lookup [("ninf", Value.float (-Float.Model.inf)), ("b", .int b), ("x", .int x)] "x" = .int x from rfl,
     rangeM_fi false (-Float.Model.inf) b (by simp [cmpIntFloat, floatModel_unpack_neginf]), bindO_ok]
-  rw [dispatch_frange (f := "cover?")]
+  rw [dispatch_frange (f := "cover?") (vs := [.int x])]
   simp [frangeSend, frangeCover_neginf, liftE, Except.map]
 
 /-- **`neg_include_excl` の呼び出しの仕様**: `(ninf...b).include?(x)` は `x < b`。 -/
@@ -364,7 +364,7 @@ theorem neg_include_excl_call (ms : Methods) (hf : ms.find? "neg_include_excl" =
     show Env.lookup [("ninf", Value.float (-Float.Model.inf)), ("b", .int b), ("x", .int x)] "b" = .int b from rfl,
     show Env.lookup [("ninf", Value.float (-Float.Model.inf)), ("b", .int b), ("x", .int x)] "x" = .int x from rfl,
     rangeM_fi true (-Float.Model.inf) b (by simp [cmpIntFloat, floatModel_unpack_neginf]), bindO_ok]
-  rw [dispatch_frange (f := "include?")]
+  rw [dispatch_frange (f := "include?") (vs := [.int x])]
   simp [frangeSend, frangeCover_neginf, liftE, Except.map]
 
 /-- **`neg_each_count` の呼び出しの仕様**: `(a..ninf).each { ... }` はブロックを一度も呼ばないので、`neg_each_count(a)` は 0 を返す。 -/

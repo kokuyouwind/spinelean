@@ -128,7 +128,7 @@ theorem blkCmpO_pure {blk : List Value → St → Outcome Value} {x y : Value} {
 /-- 組と順が決まっているときの符号（`blkSignO`）も、ブロックが純粋なら `c x y` の符号。 -/
 theorem blkSignO_pure {blk : List Value → St → Outcome Value} {x y : Value} {n : Int} {st : St}
     (h : blk [x, y] st = (.ok (.int n), st)) : blkSignO blk x y st = (.ok (cmpSgn n), st) := by
-  simp [blkSignO, h, bindO, cmpSignO, cmpSgn]
+  simp [blkSignO, blkSignVal?, h, bindO, cmpSignO, cmpSgn]
 
 section Pure
 variable {cmp : Value → Value → St → Outcome Int} {c : Value → Value → Int} {st : St}

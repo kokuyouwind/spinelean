@@ -108,7 +108,7 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
     (h3 : (f = "dup") = False := by simp) (h4 : (f = "%str_new") = False := by simp)
     (h5 : strArrNames.contains f = false := by decide) (hn : rangeNArg f vs = false := by simp [rangeNArg])
     (h6 : reHashArgs f vs = false := by simp) (h7 : (f = "gsub") = False := by simp)
-    (hr : strArgRefs f vs = false := by simp [strArgRefs]) :
+    (hr : strArgRefs f vs = false := by simp [strArgRefs]) (hq : rangeStrArg f vs = false := by simp [rangeStrArg]) :
     dispatch call v f vs c st = liftE st (evalSend c.mode v f vs) := by
   cases v with
   | int n => exact dispatchO_int _ _ _ _ _ _ hb
@@ -131,7 +131,7 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
         subst hfs'
         have : frangeFallback y "step" = true := by unfold frangeFallback; simp
         simp [this] at hb
-    simp only [dispatch, dispatchO, primSendO, hf, hb.2, hs, Bool.false_and, Bool.false_eq_true, ite_false]
+    simp only [dispatch, dispatchO, primSendO, hf, hb.2, hs, hn, hq, Bool.or_self, Bool.false_and, Bool.false_eq_true, ite_false]
   | nil =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq] at hb
     simp only [dispatch, dispatchO, primSendO, hb.1.1.1, hb.1.1.2, hb.1.2, hb.2, or_self, ite_false]
@@ -163,6 +163,7 @@ theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = fal
       | v, _ => liftE st (spaceship c.mode v w) := by
   cases hw : convUserObj w <;> cases v <;> simp_all [strCmpO, dispatch, dispatchO, primSendO, Value.isObj, isBuiltinMethod, builtinMethodNames, spaceshipL, Value.className,
     enumFallback, frangeFallback, builtinEnumPlainNames, strArrNames, rangeNArg]
+  all_goals intro h; split at h <;> cases h
 /-- `dispatch_cmp` の、どちらもユーザーのクラスのオブジェクトでない場合。 -/
 theorem dispatch_cmp_prim (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false)
     (hw : convUserObj w = none := by simp [convUserObj]) (hr : strArgRefs "<=>" [w] = false := by simp [strArgRefs]) :
@@ -285,7 +286,8 @@ theorem binop_ref_nonref (op : BinOp) (cls : String) (a : Nat) (b : Value) (hb :
     (hs : (cls = "String") = False := by simp) (hm : cls = "Array" → op ≠ .mul := by simp) :
     binop op (.ref cls a) b c st = liftE st (evalBinOp c.mode op (.ref cls a) b) := by
   have hm' : ¬ (op = .mul ∧ cls = "Array") := fun ⟨h1, h2⟩ => hm h2 h1
-  cases b <;> first | exact absurd rfl (hb _ _) | simp [binop, binopO, hs, hm']
+  cases b <;> first | exact absurd rfl (hb _ _) | (simp [binop, binopO, hs, hm']; done) |
+    (simp [binop, binopO, hs]; exact fun h1 _ h2 => absurd ⟨h1, h2⟩ hm')
 theorem binop_ref_nil (op : BinOp) (cls : String) (a : Nat) :
     binop op (.ref cls a) .nil c st = liftE st (evalBinOp c.mode op (.ref cls a) .nil) := rfl
 /-- 右辺の形ごと（左辺は何でもよい。右辺が文字列なら、左辺の書き換えできる String は中身の文字列にする） -/
