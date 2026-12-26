@@ -58,7 +58,7 @@ def Random__sr.«self.draw» : MethodDef where
 def Random__sr.«self.whole» : MethodDef where
   name := "whole"
   params := ["seed"]
-  body := (.seq (.ite (.orOp (.binop .eq (.var "seed") (.sym "none")) (.isA (.var "seed") "Integer")) (.ret (.var "seed")) .nil) (.seq (.ite (.isA (.var "seed") "String") (.raiseC "TypeError" (.str "no implicit conversion of String into Integer")) .nil) (.seq (.ite (.andOp (.isA (.var "seed") "Float") (.send (.var "seed") "finite?" [])) .nil (.send .nil "%oom:a random seed that is not an Integer" [])) (.send (.var "seed") "to_i" []))))
+  body := (.seq (.ite (.orOp (.binop .eq (.var "seed") (.sym "none")) (.isA (.var "seed") "Integer")) (.ret (.var "seed")) .nil) (.seq (.ite (.isA (.var "seed") "String") (.raiseC "TypeError" (.str "no implicit conversion of String into Integer")) .nil) (.seq (.ite (.andOp (.isA (.var "seed") "Float") (.send (.var "seed") "finite?" [])) .nil (.send .nil "%oom:a random seed that is not an Integer" [])) (.rescue (.send (.var "seed") "to_i" []) [{ classes := ["RangeError"], var := none }] [(.send .nil "%oom:a random seed that is a Float outside 64 bits" [])]))))
 
 /-- `module Random__sr` の `def self.start(seed)` -/
 def Random__sr.«self.start» : MethodDef where
@@ -88,7 +88,7 @@ def Random__sr.«self.source» : MethodDef where
 def Random__sr.«self.order» : MethodDef where
   name := "order"
   params := ["g", "way", "n", "k"]
-  body := (.seq (.assign "xs" (.sendBlock (.range (.int 0) (.send .nil "%conv" [(.str "%array_size"), (.var "n")]) true) "map" [] ["i"] ["i"] (.var "i"))) (.seq (.assign "at" (.send (.var "g") "__sr_random_take" [(.var "way"), (.ite (.binop .lt (.var "k") (.var "n")) (.var "k") (.send (.arr [(.binop .sub (.var "n") (.int 1)), (.int 0)]) "max" []))])) (.seq (.sendBlock (.var "at") "each_with_index" [] ["x", "i"] ["x", "i", "j", "v"] (.seq (.assign "j" (.binop .add (.var "i") (.binop .mod (.var "x") (.binop .sub (.var "n") (.var "i"))))) (.seq (.assign "v" (.send (.var "xs") "[]" [(.var "i")])) (.seq (.send (.var "xs") "[]=" [(.var "i"), (.send (.var "xs") "[]" [(.var "j")])]) (.send (.var "xs") "[]=" [(.var "j"), (.var "v")]))))) (.send (.var "xs") "take" [(.var "k")]))))
+  body := (.seq (.assign "xs" (.sendBlock (.range (.int 0) (.send .nil "%conv" [(.str "%array_size"), (.var "n")]) true) "map" [] ["i"] ["i"] (.var "i"))) (.seq (.assign "at" (.send (.var "g") "__sr_random_take" [(.var "way"), (.ite (.binop .lt (.var "k") (.var "n")) (.var "k") (.send (.arr [(.binop .sub (.var "n") (.int 1)), (.int 0)]) "%lit_max" []))])) (.seq (.sendBlock (.var "at") "each_with_index" [] ["x", "i"] ["x", "i", "j", "v"] (.seq (.assign "j" (.binop .add (.var "i") (.binop .mod (.var "x") (.binop .sub (.var "n") (.var "i"))))) (.seq (.assign "v" (.send (.var "xs") "[]" [(.var "i")])) (.seq (.send (.var "xs") "[]=" [(.var "i"), (.send (.var "xs") "[]" [(.var "j")])]) (.send (.var "xs") "[]=" [(.var "j"), (.var "v")]))))) (.send (.var "xs") "take" [(.var "k")]))))
 
 /-- `module Random__sr` の `def self.shuffle(list, g)` -/
 def Random__sr.«self.shuffle» : MethodDef where
@@ -239,7 +239,12 @@ def Random__sr.«self.whole» (call : Callee) : RubyM Value := do
     ) else (do
       dispatch call .nil "%oom:a random seed that is not an Integer" []
     )
-  dispatch call (← var "seed") "to_i" []
+  rescueM (do
+    dispatch call (← var "seed") "to_i" []
+  ) [{ classes := ["RangeError"], var := none }] [
+    (do
+      dispatch call .nil "%oom:a random seed that is a Float outside 64 bits" []
+    )]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Random__sr.«self.whole_eq» (call : Callee) : denote call RandomDeal.Random__sr.«self.whole».body = Random__sr.«self.whole» call := by
@@ -302,7 +307,7 @@ def Random__sr.«self.order» (call : Callee) : RubyM Value := do
   let _ ← assign "xs" (← sendBlock call (← rangeM true (← lit 0) (← dispatch call .nil "%conv" [← strLit "%array_size", ← var "n"])) "map" [] (blockM ["i"] ["i"] (do
     var "i"
   )))
-  let _ ← assign "at" (← dispatch call (← var "g") "__sr_random_take" [← var "way", ← (if (← binop .lt (← var "k") (← var "n")).truthy then (do var "k") else (do dispatch call (← arrLit [← binop .sub (← var "n") (← lit 1), ← lit 0]) "max" []))])
+  let _ ← assign "at" (← dispatch call (← var "g") "__sr_random_take" [← var "way", ← (if (← binop .lt (← var "k") (← var "n")).truthy then (do var "k") else (do dispatch call (← arrLit [← binop .sub (← var "n") (← lit 1), ← lit 0]) "%lit_max" []))])
   let _ ← sendBlock call (← var "at") "each_with_index" [] (blockM ["x", "i"] ["x", "i", "j", "v"] (do
     let _ ← assign "j" (← binop .add (← var "i") (← binop .mod (← var "x") (← binop .sub (← var "n") (← var "i"))))
     let _ ← assign "v" (← dispatch call (← var "xs") "[]" [← var "i"])

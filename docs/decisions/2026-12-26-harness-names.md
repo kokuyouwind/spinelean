@@ -39,7 +39,21 @@ Spinel のテストのうち、道具の名前と同じ語が出てくる 3,528 
 
 ## 64ビットに収まらない Float の種
 
-残りの `random_float_seed.rb` は、意味論の誤りだった。Spinel モードで `Random.new(1e300)` が RangeError になり、Spinel は例外にしない。
+残りの `random_float_seed.rb` は、意味論の誤りだった。Spinel モードで `Random.new(1e300)` が RangeError になるが、Spinel は、この書き方では例外にしない。
 
 Spinel は、種の型がコンパイルのときに Float と決まっていれば種を作り、メソッドの引数のように決まっていなければ RangeError にする。型の決まり方は
 意味論にないので、Spinel モードでは対象外で止める。CRuby モードは、いままでどおり大きい整数の種にする。
+
+## 前の数え直しから減ったテスト
+
+前の数え直し（c6897875）と、2026-12-25 の途中の結果で一致していて、いまは一致しないテストは5本。違う値になったものはない。
+
+| テスト | いま |
+| --- | --- |
+| builtins_find.rb | `a.find(&:even?)` が対象外（passing a Proc with & to Array#find） |
+| local_named_sb_shim_collision.rb | Spinel モードだけ、`sub!` のブロックが受け手を書き換えると見なして対象外 |
+| srange_step_enum_size.rb | 変数に入れた文字列の範囲の `%` が対象外 |
+| to_enum_stored_map_select.rb | 変数に入れた `to_enum(:collect)` の `each` が対象外（`Stored__sr_v#each&` がない） |
+| poly_slice_bang_recv_root.rb | 5,000 回の `slice!` が 20 秒で終わらない |
+
+はじめの4本は、書き方1つだけを取り出すと読めて一致する。どれもここでは直していない。

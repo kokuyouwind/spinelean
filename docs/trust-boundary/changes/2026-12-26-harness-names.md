@@ -4,7 +4,7 @@
 
 ## 補題と定理
 
-なし。
+なし。乱数の部品を変えたので、それを含む `FromRuby/RandomDeal.lean`・`FromRuby/NewestBackup.lean` を作り直した。`Specs/` の証明はそのまま通る。
 
 ## 主張の変更
 
