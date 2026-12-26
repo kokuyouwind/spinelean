@@ -146,6 +146,7 @@ check-multi: class-body-check
 check-multi: class-statement-check
 check-multi: clock-value-check
 check-multi: constant-block-check
+check-multi: constant-lookup-check
 check-multi: convert-check
 check-multi: copy-check
 check-multi: core-base-check
@@ -853,6 +854,11 @@ case-eq-check: $(LEAN_DEP)
 .PHONY: block-form-check
 block-form-check: $(LEAN_DEP)
 	$(CRUBY) harness/block_form_check.rb
+
+# `M.const_get(name)`・`M.const_defined?(name)` と `o.public_send(:x=, v)` の、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-constant-lookups.md）
+.PHONY: constant-lookup-check
+constant-lookup-check: $(LEAN_DEP)
+	$(CRUBY) harness/constant_lookup_check.rb
 
 # メソッドとブロックの引数の形の残りの書き換えの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-argument-forms.md）
 .PHONY: argument-form-check
