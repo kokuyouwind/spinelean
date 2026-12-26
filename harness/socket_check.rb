@@ -126,13 +126,15 @@ ENDINGS = [
 ].freeze
 AFTER = [
   "a.peeraddr.size", "a.remote_address.class", "a.getpeername.class", "a.getsockopt(:SOCKET, :KEEPALIVE).bool", "a.shutdown(:RD)", "a.shutdown(:WR)",
-  "a.send(\"x\", 0)", "a.send(\"\", 0)", "a.close"
+  "a.close"
 ].freeze
+# 先に shutdown すると送る前に決まってしまうので、送る呼び出しは別のプログラムにする
+SENDS = ["a.send(\"\", 0)", "a.send(\"x\", 0)"].freeze
 PAIRS = ["v = TCPServer.new(\"127.0.0.1\", 0)\na = TCPSocket.new(\"127.0.0.1\", v.addr[1])\nb = v.accept", "a, b = UNIXSocket.pair"].freeze
 
 def endings
-  PAIRS.product(ENDINGS).map do |pair, ending|
-    "require \"socket\"\ndef t; yield; rescue IOError, SystemCallError => x; p x.class, x.message; end\n#{pair}\n#{ending}\n#{AFTER.map { |x| "t { p #{x} }" }.join("\n")}\n"
+  PAIRS.product(ENDINGS, [AFTER, SENDS]).map do |pair, ending, calls|
+    "require \"socket\"\ndef t; yield; rescue IOError, SystemCallError => x; p x.class, x.message; end\n#{pair}\n#{ending}\n#{calls.map { |x| "t { p #{x} }" }.join("\n")}\n"
   end
 end
 
