@@ -43,3 +43,14 @@
 - `k.new(a: 1)`（呼び先が決まらないキーワード引数）
 - `freeze` したクラス、`k.exception`、`k.class_eval { }`、組み込みのクラスとの `<`
 - `k.new { }` で、ファイルの中に Struct などブロックを使わない形のクラスもあるとき
+
+## 5. いっしょに直した誤り
+
+`harness/rewrite_mix_check.rb` が見つけた、前からあった誤り。どれも読み取り（`harness/`）の側で、意味論は変えていない。
+
+- ファイルの中のクラスも `chunk`・`chunk_while`・`slice_when` を持つと、配列に呼んだときのブロックが、外の変数を nil として読んだ
+  （`tests/programs/chunk_own_name.rb`）
+- 本体のある例外クラスと、クラスを足す書き換え（ブロックなしの `map!` など）が重なると、読む途中で落ちた
+  （`tests/programs/error_body_with_map_bang.rb`）
+- 既定値のブロックを持つ Hash を使うファイルで、`h.to_proc.parameters` が `[[:req, :k]]` になった（CRuby は `[[:req]]`）。
+  `parameters` を聞くファイルでは、この書き換えをしない

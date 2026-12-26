@@ -49,6 +49,9 @@ module SourceRewrite
       news.each { |n| @edits[n] = -> { "Hash.new(#{PREFIX}default(#{proc_text(n)}))" } }
       @asked = []
       @nodes.each { |n| index(n) || reader(n) || handed(n) }
+      # Hash から作った Proc の parameters は `[[:req]]`。下の lambda では引数の名前が見える
+      raise GiveUp if @asked.intersect?(%i[block to_proc]) && code.match?(/\bparameters\b/n)
+
       prepend_definitions do
         "class #{MARK}; attr_accessor :f; end; def #{PREFIX}default(f); d = #{MARK}.new; d.f = f; d; end; " \
           "def #{PREFIX}at(h, k); v = h[k]; v.is_a?(#{MARK}) ? v.f.call(h, k) : v; end; #{@asked.uniq.map { |k| READERS[k] }.join}#{@closed.values.map { |name, body| " def #{name}(); #{body}; end;" }.join}"

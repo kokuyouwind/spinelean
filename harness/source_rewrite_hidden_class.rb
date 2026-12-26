@@ -36,7 +36,7 @@ module SourceRewrite
   #   e.message                             ((t = e.message).include?("K__sr_1") ? 意味論の対象外 : t)
   module HiddenClass
     # rescue した例外に聞いてよいもの。ほかは、メッセージに出たクラスの名前を見せうる
-    CAUGHT = %i[message inspect class backtrace is_a? kind_of?].freeze
+    CAUGHT = %i[message inspect class backtrace is_a? kind_of? instance_variable_set instance_variable_get].freeze
 
     # `&:class` を `{ |x| x.class }` にしてよいもの。ブロックに値を1つずつ渡す
     ONE_BY_ONE = %i[map collect group_by each sort_by min_by max_by uniq filter_map flat_map to_h sum count tally_by partition all? any? none? select filter reject find].freeze

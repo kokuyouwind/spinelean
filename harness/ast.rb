@@ -1433,7 +1433,9 @@ module SpinelAst
     name = node.name.to_s
     (node.receiver.nil? && PROC_KERNEL.include?(name)) ||
       (node.receiver.is_a?(Prism::ConstantReadNode) && node.receiver.name == :Proc && name == "new") ||
-      @blk_methods.include?(name) || chunk_enum?(node) || lazy_block_op?(node) || exec_call?(node)
+      @blk_methods.include?(name) || chunk_enum?(node) || lazy_block_op?(node) || exec_call?(node) ||
+      # このファイルのクラスも同じ名前のメソッドを持つとき。dual_block が、受け手しだいで Proc にして渡す
+      (node.receiver && @class_methods.include?(name) && (PASS_LATER.include?(name) || PASS_IGNORED.include?(name)))
   end
 
   # docs/decisions/2026-12-15-enumerator-lazy.md: Enumerator::Lazy を返す呼び出しか（`x.lazy` と、その段に段を足すもの）。
