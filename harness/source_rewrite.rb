@@ -1882,6 +1882,7 @@ require_relative "source_rewrite_bindings"
 require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_block_arguments"
 require_relative "source_rewrite_bodies"
+require_relative "source_rewrite_body_constants"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_capital_names"
 require_relative "source_rewrite_case_eq"
@@ -1958,6 +1959,8 @@ require_relative "source_rewrite_method_keywords"
 require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
+require_relative "source_rewrite_missing_constants"
+require_relative "source_rewrite_mixin_defaults"
 require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
@@ -2010,6 +2013,7 @@ require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_to_proc"
 require_relative "source_rewrite_top_names"
 require_relative "source_rewrite_unused_blocks"
+require_relative "source_rewrite_value_constants"
 require_relative "source_rewrite_value_ops"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
@@ -2061,6 +2065,9 @@ module SourceRewrite
     ConstantBlockPass,   # `Kernel.proc { … }`・変数に入れた親の `Class.new(k) { … }`（source_rewrite_constant_blocks.rb）
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     AnonymousRecordPass, # 名前のない `k = Struct.new(:a)`・`Data.define(:a)`（source_rewrite_anonymous_records.rb）
+    BodyConstantPass,    # クラスの本体の `A, B = f`・`p(A = 1)`・`A ||= 1`（source_rewrite_body_constants.rb）
+    MissingConstantPass, # どこにも定義のない定数の読み出し（source_rewrite_missing_constants.rb）
+    ValueConstantPass,   # 値にしたクラスの定数 `k::X`（source_rewrite_value_constants.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
     HookBodyPass,        # フックの本体（source_rewrite_hook_bodies.rb）
     HookPass,            # `def self.included(base); base.extend(K); end`（source_rewrite_modules.rb。下の YieldPass などもここ）
@@ -2096,6 +2103,7 @@ module SourceRewrite
     RespondPass,         # `respond_to?`（source_rewrite_respond.rb）
     BareCallPass,        # 下のクラスだけにあるか、どこにもないメソッドの、受け手のない呼び出し（source_rewrite_lacks_bare.rb）
     LacksPass,           # 受け手が持たないメソッドの呼び出し（source_rewrite_lacks.rb）
+    MixinDefaultPass,    # each のない Enumerable と、<=> のない Comparable（source_rewrite_mixin_defaults.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
     ProcSamePass,        # 別々に作った Proc どうしの `equal?`（source_rewrite_proc_same.rb）
     CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
