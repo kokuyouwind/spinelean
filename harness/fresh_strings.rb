@@ -79,7 +79,8 @@ module FreshStrings
     # String を書き換えないプログラムでは、同一性か凍結が見えうる式だけを包む
     @narrow = !changes && !sets
     # 2つが同じオブジェクトかを調べるプログラムでは、中身の同じ凍結した String を1つにする
-    own = program.reject { |top| top[:name] && foreign.call(top[:name]) }
+    # Method の値の `==` は、受け手の同一性を調べる（source_rewrite_methods.rb）
+    own = program.reject { |top| top[:name] && top[:name] != "__sr_one" && foreign.call(top[:name]) }
     @same = sets || asks?(own, SAME_ASKS)
     @asks = @same || asks?(own)
     @flow = StringFlow.new(program, mutators: MUTATORS, asks: ASKS, fresh: FRESH_CALLS, added: method(:added?), asking: @asks) { |r, scope| array_recv?(r, scope) }
@@ -113,7 +114,7 @@ module FreshStrings
 
   # 式の同一性か凍結を調べる。書き換えが足したクラスとメソッドの中は数えない
   def asks?(program, names = ASKS)
-    scoped_nodes(program.reject { added?(_1) }).any? { |n, _| n[:t] == "send" && n[:name] == "%conv" && names.include?(n[:args][0][:v]) }
+    scoped_nodes(program.reject { added?(_1) && _1[:name] != "__sr_one" }).any? { |n, _| n[:t] == "send" && n[:name] == "%conv" && names.include?(n[:args][0][:v]) }
   end
 
   # 書き換えが足したクラスとメソッド（代わりの Time など）

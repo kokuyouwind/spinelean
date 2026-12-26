@@ -16088,8 +16088,10 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
     else (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
   -- String と同じ名前の Symbol のメソッドは、String なら新しい String を返す（`succ`・`upcase` は Symbol なので、そのまま）
   | .sym _ =>
-    if strFreshNames.contains g ∧ isBuiltinMethod "Symbol" g then freshenO true (evalSend mode v g ws) st
-    else (.error (.outOfModel s!"Symbol#{g} in a position that stores a new String"), st)
+    if strFreshNames.contains g then freshenO true (evalSend mode v g ws) st
+    else match evalSend mode v g ws with
+      | .ok (.str _) => (.error (.outOfModel s!"Symbol#{g} in a position that stores a new String"), st)
+      | r => liftE st r
   | v => (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
 
 /-- `v.%fresh(g, ...)` の引数の形: 1つ目がメソッドの名前の String。 -/
@@ -17485,7 +17487,9 @@ def nestEqO (mode : IntMode) (inv : String → List Value → St → Outcome Val
     | .float x, .float y =>
       if x.isNaN && y.isNaN then (.error (.outOfModel "== that compares NaN objects by identity"), st) else binopD mode inv .eq v w st
     | .ref c a, .ref d b =>
-      if cmpClassH st.heap c then binopD mode inv .eq v w st
+      -- プログラムに書いた `a == a`（同じオブジェクト）は、定義した `==` を呼ぶ。中身どうしの組は `eq` が先に真にしている
+      if a = b ∧ definesH st.heap c "==" then inv (methodKey c "==") [v, w] st
+      else if cmpClassH st.heap c then binopD mode inv .eq v w st
       else if a = b then (.ok (.bool true), st)
       else if c = "Array" ∧ d = "Array" then
         match arrGetF st.heap a, arrGetF st.heap b with

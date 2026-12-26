@@ -19,10 +19,10 @@ module NestedEq
   CASES = %w[any? all? none? one? grep].freeze
   SCALARS = %w[int float str sym nil bool interp true false].freeze
 
-  # program: 読み終えたトップレベルの並び。foreign: 読む側が足した名前か
+  # program: 読み終えたトップレベルの並び。foreign: 読む側が足した名前か（クラスだけを除く。足した関数は、ユーザーの値を比べる）
   def mark(program, &foreign)
     @count = 0
-    program.map { |top| top[:name] && foreign.call(top[:name]) ? top : walk(top) }
+    program.map { |top| top[:name] && top[:t] != "def" && foreign.call(top[:name]) ? top : walk(top) }
   end
 
   def walk(node)
@@ -37,7 +37,7 @@ module NestedEq
     case n
     in { t: "op_call", op: "==", lhs:, rhs: }
       scalar?(lhs) || scalar?(rhs) ? n : conv("%nest_eq", lhs, rhs)
-    in { t: "send", recv:, name:, args: [arg] } if !scalar?(recv) && !scalar?(arg)
+    in { t: "send", recv:, name:, args: [arg] } if !scalar?(recv) && (!scalar?(arg) || FINDS[name]&.include?("Hash"))
       send_node(n, recv, name, arg)
     else n
     end

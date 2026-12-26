@@ -44,6 +44,8 @@ class StringFlow
     @seeds = []
     @seen = Set.new.compare_by_identity
     @keys = Set.new
+    # Method の値の `==` は、受け手の同一性を調べる（source_rewrite_methods.rb の `__sr_one`）
+    @method_eq = program.any? { _1[:t] == "def" && _1[:name] == "__sr_one" }
     program.each do |top|
       @added = added.call(top)
       index(top)
@@ -134,6 +136,10 @@ class StringFlow
 
   def note(n, scope)
     @seeding&.call(n)&.each { @seeds << [_1, scope] } unless @added
+    # 受け手を返す Proc（`->() { o }`）
+    if @method_eq && n[:t] == "new" && n[:class] == "Method__sr_object"
+      n[:args].each { |a| @seeds << [a[:body].merge(t: "var"), scope] if a[:t] == "proc" && %w[var cvar].include?(a.dig(:body, :t)) }
+    end
     case n[:t]
     when "def"
       @defs[n[:name]] << n

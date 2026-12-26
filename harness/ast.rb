@@ -252,7 +252,7 @@ module SpinelAst
   # そのうち、ブロックがなければ Enumerator を返すもの（凍結を調べるのは Enumerator を回すときなので読まない）
   FREEZE_GUARD_ENUM = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! transform_values!].freeze
   # 例外の変数をこのメソッドの受け手にしか使わなければ、FrozenError のメッセージを読まない
-  EXC_NO_MESSAGE = %i[class is_a? kind_of? instance_of?].freeze
+  EXC_NO_MESSAGE = %i[class is_a? kind_of? instance_of? receiver].freeze
   # Struct のメンバーの名前（Ruby の識別子。? ! = で終わる名前と、Struct や Object がすでに持つ名前は入れない）
   STRUCT_MEMBER = /\A[a-z_][A-Za-z0-9_]*\z/
   STRUCT_RESERVED = %w[initialize to_a to_s inspect to_h members values size length each select filter dig hash eql?
@@ -1213,11 +1213,15 @@ module SpinelAst
   # 引数がなく、本体が文字列のリテラル1つだけの def か
   def fixed_string?(d) = d.parameters.nil? && d.body.is_a?(Prism::StatementsNode) && d.body.body.size == 1 && d.body.body[0].is_a?(Prism::StringNode)
 
+  # 書き換えの前の文面が `name` を定義しうるか。Method の代わりのクラス（source_rewrite_methods.rb）が定義する
+  # `frozen?` は、意味論の答え（いつも偽）と同じ
+  def user_defines?(name) = !@growth_source.include?(".method(") || @growth_source.match?(/(?:def|alias|define_method|attr\w*|alias_method)\b[^\n]*#{Regexp.escape(name)}/)
+
   # `x.freeze`・`x.frozen?`（クラスの中ではレシーバなしも）
   def freeze_call(node)
     name = node.name.to_s
     raise Unsupported, "#{name} with arguments or a block (#{loc(node)})" if node.arguments || node.block
-    raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if @singleton_names.include?(name) || @all_defs.any? { _1.name.to_s == name }
+    raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if (@singleton_names.include?(name) || @all_defs.any? { _1.name.to_s == name }) && user_defines?(name)
     if node.receiver.is_a?(Prism::StringNode) && name == "freeze"
       return expr(node.receiver) unless @freeze_literals
       return conv_call("%fstr", expr(node.receiver)) if @asks_same
