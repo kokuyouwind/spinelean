@@ -112,7 +112,7 @@ def compare_library(source, dir)
   rescue SpinelAst::Unsupported
     return [:unread, nil]
   end
-  want = run([CRUBY, file], env: { "LC_ALL" => "C.UTF-8" })
+  want = run_process([CRUBY, file], env: { "LC_ALL" => "C.UTF-8" })
   got = run_lean(JSON.generate(ast, max_nesting: false), "cruby", timeout: 60)
   return [:stopped, nil] if got.exc == "LeanOutOfModel" && want.stdout.start_with?(got.stdout)
 
