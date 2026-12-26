@@ -17,12 +17,14 @@ Spinel のテストのうち、メソッドとブロックの引数の形だけ�
 
 ## 見つけて直した誤り
 
-どちらも前からある誤りで、この変更で読める形が増えて見えるようになった。
+どれも前からある誤りで、検査で見つかった。
 
 - `f(a: x, b: y, a: z)`: 同じキーが2つある呼び出しでは、CRuby は先に書いた組の値を計算して捨てる。`**o` で受けると並びは `b`、`a` になる。
   前は `a`、`b` の順で渡していた。`f(b: (x; y), a: z)` に直す。`**h` も混ざるときは、CRuby も `a`、`b` の順になる
 - `f(*a, a.pop, k: 1)`: `*a` が1つでキーワードがあると、CRuby は `a.pop` の後で `a` の中身を読む。`k: 1` を `**{k: 1}` に変えると先に読む。
   書き方で変わり、言語の決まりとは言えないので、後ろの引数が配列を書き換えうる呼び出しは、動かすときに対象外で止める
+- `class Opts < Struct` のメソッドの中の `a`: `S = Opts.new(:a)` のメンバーを呼ぶのに、どこにもない名前とみなして NameError にしていた
+  （`BareCallPass`）。同じ名前の `a` を持つ別のクラスがあるファイルで起きる。`Struct`・`Data` を継承したクラスの中の名前は、あるとみなす
 
 ## CRuby 4.0.4 の誤り
 
@@ -51,4 +53,4 @@ CRuby 4.0.4 は例外を出さずに `[13, 0]` を返すことがある。ほか
 
 - `harness/argument_form_check.rb`（`make check` の `argument-form-check`）: 上の形を混ぜたランダムな差分テスト
 - `make changed-programs`: 読み方の変わったプログラムを全部、CRuby と意味論で比べる。`f(*a, a.pop, k: 1)` の誤りはこれで見つかった
-- `tests/programs/argument_forms.rb`・`parcel_quote.rb` と、その仕様 `lean/SpinelSem/Specs/ParcelQuote.lean`
+- `tests/programs/argument_forms.rb`・`struct_subclass_members.rb`・`parcel_quote.rb` と、その仕様 `lean/SpinelSem/Specs/ParcelQuote.lean`
