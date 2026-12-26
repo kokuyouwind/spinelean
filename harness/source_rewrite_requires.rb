@@ -13,8 +13,6 @@ module SourceRewrite
   class RequirePass < LibraryPass
     # CRuby 4.0.4 が、起動のときに読み込んでいるもの
     LOADED = %w[set monitor thread rational complex enumerator fiber rbconfig].freeze
-    # 読み込むと、ほかに読み込まれるもの
-    BRINGS = { "time" => %w[date], "tmpdir" => %w[etc fileutils], "tempfile" => %w[etc tmpdir delegate fileutils] }.freeze
     # 値を true と決めてよいもの。ここにないライブラリは、ほかの何を読み込むかを調べていない
     PLAIN = (%w[json stringio strscan ostruct date time socket timeout delegate forwardable securerandom uri optparse shellwords base64 benchmark digest] + BRINGS.keys + BRINGS.values.flatten).uniq.freeze
     FLAG = "$#{PREFIX}loaded_"
@@ -40,9 +38,12 @@ module SourceRewrite
       put_definitions(made.to_s)
     end
 
-    def inert?(lib) = LOADED.include?(lib) || (ADDS.key?(lib) && (ADDS[lib].nil? || !without_requires.match?(ADDS[lib])))
+    def inert?(lib) = LOADED.include?(lib) || super
 
     def brought(lib) = [lib, *BRINGS[lib]]
+
+    # 読み込んでも、いっしょに読み込まれるものを含めて、このファイルの動きが変わらないか
+    def still?(lib) = inert?(lib) && Array(BRINGS[lib]).all? { |x| inert?(x) || supplied?(x) }
 
     def flag(lib) = "#{FLAG}#{lib}"
 
@@ -58,19 +59,11 @@ module SourceRewrite
       elsif missing?(lib)
         @no_file = true
         @edits[n] = -> { "#{PREFIX}no_file(#{lib.dump})" }
-      elsif inert?(lib) && PLAIN.include?(lib) then first_load(lib).then { |t| @edits[n] = -> { "(#{t})" } }
-      elsif lib == "stringio" && (top = @root.statements.body.find { |s| s.is_a?(Prism::CallNode) && s.name == :require && library(s) == lib }) && value_unused?(n) && !@src.byteslice(0, top.location.start_offset).include?("StringIO")
+      elsif still?(lib) && PLAIN.include?(lib) then first_load(lib).then { |t| @edits[n] = -> { "(#{t})" } }
+      elsif lib == "stringio" && (top = @root.statements.body.find { |s| s.is_a?(Prism::CallNode) && s.name == :require && library(s) == lib }) && unused?(n) && !@src.byteslice(0, top.location.start_offset).include?("StringIO")
         # 後でトップレベルで読み込む。それまでに StringIO は使われない
         @edits[n] = -> { "nil" }
       end
-    end
-
-    def value_unused?(n)
-      up = @parent[n]
-      while up.is_a?(Prism::StatementsNode) || up.is_a?(Prism::ElseNode) || ((up.is_a?(Prism::IfNode) || up.is_a?(Prism::UnlessNode)) && !up.predicate.equal?(n))
-        n, up = up, @parent[up]
-      end
-      up.is_a?(Prism::ProgramNode)
     end
 
     # はじめの1回だけ true
@@ -121,7 +114,7 @@ module SourceRewrite
       texts = @nodes.grep(Prism::StringNode).map(&:unescaped).select { |s| s.valid_encoding? && s.ascii_only? }.uniq
       out = +"def #{PREFIX}require(n); #{PREFIX}out_of_model(\"require of a value other than a String\") unless n.is_a?(String); "
       (texts | LOADED).select { |s| LOADED.include?(s) }.each { |s| out << "return false if n == #{s.dump}; " }
-      (texts & PLAIN).select { |s| inert?(s) }.each { |s| out << "return (#{first_load(s)}) if n == #{s.dump}; " }
+      (texts & PLAIN).select { |s| still?(s) }.each { |s| out << "return (#{first_load(s)}) if n == #{s.dump}; " }
       texts.select { |s| s.match?(/\w/) && missing?(s) }.each { |s| out << "#{PREFIX}no_file(n) if n == #{s.dump}; " }
       heads = texts.filter_map { |s| s[/\A[\w-]+\//] }.uniq.select { |d| $LOAD_PATH.none? { |p| File.exist?(File.join(p, d)) } && Gem::Specification.none? { |s| s.require_paths.any? { |r| File.exist?(File.join(s.gem_dir, r, d)) } } }
       heads.each { |d| out << "#{PREFIX}no_file(n) if n.start_with?(#{d.dump}) && !n.include?(\"..\"); " }

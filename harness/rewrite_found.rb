@@ -1218,6 +1218,12 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   require "stringio"
   p StringIO.new("x").read
   #---
+  p(require "time")
+  p Date.new(2026, 1, 1).to_s
+  #---
+  require "time"
+  p Date.new(2026, 1, 1).to_s
+  #---
   class C; NAMES = ["aa"].freeze; NAMES[0].replace("bb"); attr_reader(*NAMES); end
   p C.new.bb
   #---

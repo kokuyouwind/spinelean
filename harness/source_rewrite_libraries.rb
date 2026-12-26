@@ -12,6 +12,9 @@ module SourceRewrite
   #
   # 定義にないメソッド・定数を使うファイルでは `require` を残し、読めない理由として知らせる。
   class LibraryPass < Pass
+    # 読み込むと、ほかに読み込まれるもの
+    BRINGS = { "time" => %w[date], "tmpdir" => %w[etc fileutils], "tempfile" => %w[etc tmpdir delegate fileutils] }.freeze
+
     # 読み込んでも、ここに書いた名前を使わなければ何も変わらないライブラリ
     ADDS = {
       "set" => nil,
@@ -86,7 +89,7 @@ module SourceRewrite
         next unless (direct = top.include?(n)) || unused?(n)
 
         lib = library(n)
-        if ADDS.key?(lib) && (ADDS[lib].nil? || !without_requires.match?(ADDS[lib]))
+        if inert?(lib) && Array(BRINGS[lib]).all? { |x| inert?(x) || supplied?(x) }
           @edits[n] = -> { direct ? "" : "nil" }
         elsif direct && seen[lib]
           @edits[n] = -> { "" }
@@ -105,6 +108,17 @@ module SourceRewrite
       guard_messages(["OpenStruct into ", "class/object expected"]) if seen["ostruct"]
     end
 
+    # 読み込んでも、このファイルの動きが変わらないか
+    def inert?(lib) = ADDS.key?(lib) && (ADDS[lib].nil? || !without_requires.match?(ADDS[lib]))
+
+    # lib の足すものを使う前に、lib をトップレベルで読み込むか
+    def supplied?(lib)
+      return false if ADDS[lib].nil?
+
+      at = @root.statements.body.find { |n| n.is_a?(Prism::CallNode) && n.name == :require && n.receiver.nil? && library(n) == lib }
+      !at.nil? && !without_requires.byteslice(0, at.location.start_offset).match?(ADDS[lib])
+    end
+
     def library(n)
       as = n.arguments&.arguments.to_a
       as.size == 1 && as[0].is_a?(Prism::StringNode) && n.block.nil? ? as[0].unescaped : nil
@@ -112,9 +126,11 @@ module SourceRewrite
 
     # 値が使われないとわかる場所（トップレベルの if・unless・begin の中の文）にあるか
     def unused?(n)
-      n = @parent[n]
-      n = @parent[n] while [Prism::StatementsNode, Prism::IfNode, Prism::UnlessNode, Prism::ElseNode].any? { n.is_a?(_1) } && !@nodes.any? { |p| (p.is_a?(Prism::IfNode) || p.is_a?(Prism::UnlessNode)) && p.predicate.equal?(n) }
-      n.is_a?(Prism::ProgramNode)
+      up = @parent[n]
+      while up.is_a?(Prism::StatementsNode) || up.is_a?(Prism::ElseNode) || ((up.is_a?(Prism::IfNode) || up.is_a?(Prism::UnlessNode)) && !up.predicate.equal?(n))
+        n, up = up, @parent[up]
+      end
+      up.is_a?(Prism::ProgramNode)
     end
 
     # コメントと `require` を除いた文面
