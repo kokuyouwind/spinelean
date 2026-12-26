@@ -57,12 +57,12 @@ module SourceRewrite
 
         dispatch(n, names) if names.any? || nested
       end
-      lookups.each { |n| lookup(n) } unless @nodes.any? { |d| d.is_a?(Prism::DefNode) && MethodPass::RESERVED.include?(d.name) }
+      lookups.each { |n| lookup(n) } unless @nodes.grep(Prism::DefNode).any? { |d| MethodPass::RESERVED.include?(d.name) }
       return if procs.empty? || @own.include?(:to_proc)
 
       facts, procs = procs.partition { |n| symbol_fact(n) }
       facts.each { |n| @edits[@parent[n]] = -> { (t = temp) && "((#{t} = (#{text(n.receiver)})).is_a?(Symbol) ? #{symbol_fact(n)} : #{t}.to_proc.#{@parent[n].name})" } }
-      return if %i[equal? object_id frozen? parameters].any? { |f| @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == f && facts.none? { |x| @parent[x].equal?(n) }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == f.to_s) } }
+      return if %i[equal? object_id frozen? parameters].any? { |f| @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::CallNode) && n.name == f && facts.none? { |x| @parent[x].equal?(n) }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == f.to_s) } }
 
       symbol_procs(procs) unless procs.empty?
     end
@@ -104,8 +104,8 @@ module SourceRewrite
       @hidden = hidden_names
       core = CoreMethods::VALUE_CLASSES.values.flatten + CoreMethods::OBJECT
       @known = (core + @members + @attrs + @tops.keys + KERNEL).to_h { [_1, true] }
-      @literals = literal = @nodes.filter_map { |n| folded(n) }.uniq
-      made = @nodes.select { |n| pattern?(n) }.flat_map { |n| matching(n) }
+      @literals = literal = @nodes.of(Prism::SymbolNode, Prism::StringNode, Prism::ParenthesesNode, Prism::CallNode).filter_map { |n| folded(n) }.uniq
+      made = @nodes.of(Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::CallNode).select { |n| pattern?(n) }.flat_map { |n| matching(n) }
       # `method_missing(m, …)` が、受け取った名前をそのまま送るもの
       made += @nodes.grep(Prism::CallNode).select { |c| c.receiver && !c.receiver.is_a?(Prism::ConstantReadNode) }.map { _1.name.to_s }.uniq.grep(NAME) - @members if @own.include?(:method_missing)
       @names = usable((literal + made + MadeNames.of(@nodes, @known.keys)).uniq)
@@ -312,13 +312,13 @@ module SourceRewrite
       one = !shown && one_value_calls?
       # 引数の形を聞くファイルでは、Method かもしれない値の to_proc も MethodPass に任せる。`any?(k)` などの k になりうる Proc があると、
       # いくつもの値を受け取る形を PackedProcPass が読む形にできない
-      return if !one && (strict? || shown || @nodes.any? { |n| n.is_a?(Prism::CallNode) && PackedProcPass::MATCHERS.include?(n.name) && n.arguments }) && code.match?(/\b(?:\w+_)?method\b/n) && !code.include?(BlockArgumentPass::VALUE)
+      return if !one && (strict? || shown || @nodes.grep(Prism::CallNode).any? { |n| PackedProcPass::MATCHERS.include?(n.name) && n.arguments }) && code.match?(/\b(?:\w+_)?method\b/n) && !code.include?(BlockArgumentPass::VALUE)
 
       return if symbol_arms("s", "x", [], unknown: false).empty?
 
       # 値をいくつ渡されるかわからなければ、1つから3つまでを分ける。`arity` を聞くファイルでは、CRuby と同じ -2 になる形にする。
       # その形は、値を渡さない呼び出しの message が違うので、あれば読まない
-      return if shown && (empty_calls? || @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == "arity" })
+      return if shown && (empty_calls? || @nodes.grep(Prism::SymbolNode).any? { |n| n.unescaped == "arity" })
 
       x, r = shown ? ["x", ->(i) { "r[#{i}]" }] : ["r[0]", ->(i) { "r[#{i + 1}]" }]
       few = (0..2).map { |n| "(#{symbol_arms("s", x, Array.new(n, &r))}#{no_symbol})" }
@@ -339,7 +339,7 @@ module SourceRewrite
     end
 
     # Proc かもしれない値をブロックつきで呼ぶか。Method の代わりの lambda は、ブロックを受け取らない
-    def handed_blocks? = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && n.block && %i[call [] yield ===].include?(n.name) }
+    def handed_blocks? = @nodes.grep(Prism::CallNode).any? { |n| n.receiver && n.block && %i[call [] yield ===].include?(n.name) }
 
     def no_symbol = "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")"
 
@@ -380,7 +380,7 @@ module SourceRewrite
 
     # 値を渡さないかもしれない Proc の呼び出しがあるか
     def empty_calls?
-      @nodes.any? do |c|
+      @nodes.of(Prism::CallNode, Prism::YieldNode).any? do |c|
         next false unless (c.is_a?(Prism::CallNode) && c.receiver && %i[call yield === []].include?(c.name)) || c.is_a?(Prism::YieldNode)
 
         (c.arguments&.arguments || []).all?(Prism::SplatNode)

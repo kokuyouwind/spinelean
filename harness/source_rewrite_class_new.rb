@@ -95,7 +95,7 @@ module SourceRewrite
       return false if seen.include?(up.name)
 
       seen += [up.name]
-      @nodes.any? do |x|
+      @nodes.of(Prism::ClassNode, Prism::ConstantWriteNode).any? do |x|
         next false unless (x.is_a?(Prism::ClassNode) || x.is_a?(Prism::ConstantWriteNode)) && x.name == up.name
 
         x.is_a?(Prism::ClassNode) ? exception?(x.superclass, seen) : !class_new?(x.value) || exception?(x.value.arguments&.arguments&.first, seen)
@@ -104,7 +104,7 @@ module SourceRewrite
 
     # 捕まえた例外のほかの値の、クラスを調べるところがあるか
     def class_seen?
-      @nodes.any? { |x| (x.is_a?(Prism::CallNode) && (x.name == :instance_of? || (x.name == :class && !(x.receiver && rescue_variable?(x.receiver))))) || (x.is_a?(Prism::SymbolNode) && %w[class instance_of?].include?(x.unescaped)) }
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |x| (x.is_a?(Prism::CallNode) && (x.name == :instance_of? || (x.name == :class && !(x.receiver && rescue_variable?(x.receiver))))) || (x.is_a?(Prism::SymbolNode) && %w[class instance_of?].include?(x.unescaped)) }
     end
 
     # 値を `.new` の受け手にしか使わないか。通るたびに別のクラスを作っても、同じクラスでも、違いは見えない
@@ -119,7 +119,7 @@ module SourceRewrite
           @nodes.all? { |r| r.equal?(up) || !r.respond_to?(:name) || r.name != up.name || !r.class.name.include?("LocalVariable") || (r.is_a?(Prism::LocalVariableReadNode) && only_made?(r, depth + 1)) }
       when Prism::StatementsNode
         d = @parent[up]
-        return false unless d.is_a?(Prism::DefNode) && up.body.last.equal?(x) && @nodes.none? { |r| r.is_a?(Prism::SymbolNode) && r.unescaped.to_sym == d.name } && @nodes.count { |r| r.is_a?(Prism::DefNode) && r.name == d.name } == 1
+        return false unless d.is_a?(Prism::DefNode) && up.body.last.equal?(x) && @nodes.grep(Prism::SymbolNode).none? { |r| r.unescaped.to_sym == d.name } && @nodes.grep(Prism::DefNode).count { |r| r.name == d.name } == 1
 
         @nodes.all? { |r| !r.is_a?(Prism::CallNode) || r.name != d.name || only_made?(r, depth + 1) }
       else false
@@ -198,7 +198,7 @@ module SourceRewrite
     def receiver?(x) = @parent[x].is_a?(Prism::CallNode) && @parent[x].receiver.equal?(x)
 
     # name という def の中で、自分の名前を見せうるか
-    def named_in_def?(name) = @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == name && d.body && d.body.slice.b.match?(/\b(?:name|to_s|inspect|self)\b/n) }
+    def named_in_def?(name) = @nodes.grep(Prism::DefNode).any? { |d| d.name == name && d.body && d.body.slice.b.match?(/\b(?:name|to_s|inspect|self)\b/n) }
 
     # 本体を、n を含む文の前に動かしてもよいか。定義だけの本体か、n が文の最初に必ず動くとき
     def movable?(n)
@@ -302,7 +302,7 @@ module SourceRewrite
       return true if constant?(v) || class_new?(v) || v.is_a?(Prism::LambdaNode) || v.is_a?(Prism::RangeNode)
       return true if v.is_a?(Prism::ArrayNode) || v.is_a?(Prism::HashNode) || v.is_a?(Prism::InterpolatedStringNode)
 
-      v.is_a?(Prism::CallNode) && ((v.name == :new && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :new }) || (v.receiver && constant?(v.receiver) && v.name != :[] && v.block.nil? && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == v.name }) || (v.name == :freeze && v.receiver && nameless?(v.receiver)))
+      v.is_a?(Prism::CallNode) && ((v.name == :new && @nodes.grep(Prism::DefNode).none? { |d| d.name == :new }) || (v.receiver && constant?(v.receiver) && v.name != :[] && v.block.nil? && @nodes.grep(Prism::DefNode).none? { |d| d.name == v.name }) || (v.name == :freeze && v.receiver && nameless?(v.receiver)))
     end
 
     # `k.name` は、名前のないクラスなら nil
@@ -316,10 +316,10 @@ module SourceRewrite
 
     # クラスの値が、式展開や puts に届きうるときは、文字列にしてから名前を直す
     def hidden_names!
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (%i[puts print write syswrite].include?(n.name) || (n.name == :to_s && !returns_text?(n))) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| (%i[puts print write syswrite].include?(n.name) || (n.name == :to_s && !returns_text?(n))) }
 
       # `map(&:to_s)`・`method(:p)` など、名前で呼ぶもの
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && %w[to_s inspect name message puts print p pp join].include?(n.unescaped) && !(@parent[n].is_a?(Prism::ArgumentsNode) && names_method?(@parent[@parent[n]])) }
+      raise GiveUp if @nodes.grep(Prism::SymbolNode).any? { |n| %w[to_s inspect name message puts print p pp join].include?(n.unescaped) && !(@parent[n].is_a?(Prism::ArgumentsNode) && names_method?(@parent[@parent[n]])) }
 
       @nodes.each do |n|
         next if @edits[n]

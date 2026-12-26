@@ -91,7 +91,7 @@ module SourceRewrite
     def needed? = @classes.any? || wanted?(@times) || reopened_above? || @times.any? { |n| n.is_a?(Prism::ConstantPathNode) || (header?(n) || !maker?(n) && !asked?(n)) }
 
     # Time の値にも届くメソッドを足す開き直し。Time のメソッドかどうかで分ける後の段が、代わりのクラスなら読める
-    def reopened_above? = @times.any? && @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Comparable Kernel].include?(n.constant_path.slice.delete_prefix("::")) }
+    def reopened_above? = @times.any? && @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Comparable Kernel].include?(n.constant_path.slice.delete_prefix("::")) }
 
     def check_classes
       raise GiveUp if library_changed?
@@ -120,7 +120,7 @@ module SourceRewrite
     def elsewhere?(name)
       return @library.empty? if %i[to_date to_datetime to_time].include?(name)
 
-      name == :method_missing && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == name && ((c = enclosing(d, Prism::ClassNode, Prism::ModuleNode)).nil? || time_body?(c) || c.constant_path.slice == "Object") }
+      name == :method_missing && @nodes.grep(Prism::DefNode).none? { |d| d.name == name && ((c = enclosing(d, Prism::ClassNode, Prism::ModuleNode)).nil? || time_body?(c) || c.constant_path.slice == "Object") }
     end
 
     def time_body?(c) = c.is_a?(Prism::ClassNode) && time_name?(c.constant_path)
@@ -174,7 +174,7 @@ module SourceRewrite
       return if code.match?(/\b(?:extend|define_singleton_method|define_method|send|instance_eval|class_eval|attr_\w+|include|prepend)\b/n)
 
       # `require "time"`・"date" が足すもの
-      raise GiveUp if !@library.empty? && @nodes.any? { |c| c.is_a?(Prism::CallNode) && LIBRARY_MAKERS.include?(c.name) && c.receiver && time_name?(c.receiver) }
+      raise GiveUp if !@library.empty? && @nodes.grep(Prism::CallNode).any? { |c| LIBRARY_MAKERS.include?(c.name) && c.receiver && time_name?(c.receiver) }
 
       own = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.flat_map { |n| alias_names(n).first(1) }
       @nodes.grep(Prism::CallNode).each do |c|
@@ -215,7 +215,7 @@ module SourceRewrite
           new, old = alias_names(n)
           next unless SINGLETON.key?(old)
           # 同じクラスの前で定義し直していれば、その別名になる（後の段が読む）。ほかのクラスのものは、どれの別名になるかわからない
-          before = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == old && d.location.start_offset < n.location.start_offset && time_body?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) && singleton?(d) }
+          before = @nodes.grep(Prism::DefNode).select { |d| d.name == old && d.location.start_offset < n.location.start_offset && time_body?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) && singleton?(d) }
           next if before.any? { |d| enclosing(d, Prism::ClassNode).equal?(up) }
           raise GiveUp if before.any?
 
@@ -352,7 +352,7 @@ module SourceRewrite
 
     # `Time.new` を呼びうるか
     def makes?
-      @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :new && !(n.receiver.is_a?(Prism::ConstantReadNode) && !time_name?(n.receiver))) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "new") } || own_initialize.any?
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::CallNode) && n.name == :new && !(n.receiver.is_a?(Prism::ConstantReadNode) && !time_name?(n.receiver))) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "new") } || own_initialize.any?
     end
 
     # 使うメソッドと、そこから呼ぶメソッドの名前

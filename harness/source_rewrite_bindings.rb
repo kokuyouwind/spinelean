@@ -17,13 +17,13 @@ module SourceRewrite
     private
 
     def plan
-      made, *more = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :binding && n.arguments.nil? && n.block.nil? }
-      return if made.nil? || more.any? || made.receiver || code.match?(HIDDEN) || error_parts_read? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[eval binding call].include?(n.name) }
+      made, *more = @nodes.grep(Prism::CallNode).select { |n| n.name == :binding && n.arguments.nil? && n.block.nil? }
+      return if made.nil? || more.any? || made.receiver || code.match?(HIDDEN) || error_parts_read? || @nodes.grep(Prism::DefNode).any? { |n| %i[eval binding call].include?(n.name) }
 
       # 値を使わない `binding` は、何もしない
       return @edits[made] = -> { "nil" } if @parent[made].is_a?(Prism::StatementsNode) && !@parent[made].body.last.equal?(made)
 
-      evals = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :eval }
+      evals = @nodes.grep(Prism::CallNode).select { |n| n.name == :eval }
       raise GiveUp unless evals.any? && evals.all? { |n| text_of(n) } && carried?(made, evals)
 
       seen = scope(made)
@@ -70,7 +70,7 @@ module SourceRewrite
         r = g.receiver
         return source?(r.block.body&.body&.last, made, seen) if g.name == :call && r.is_a?(Prism::CallNode) && %i[proc lambda].include?(r.name) && r.receiver.nil? && r.block.is_a?(Prism::BlockNode) && r.block.body.is_a?(Prism::StatementsNode)
 
-        ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == g.name }
+        ds = @nodes.grep(Prism::DefNode).select { |d| d.name == g.name }
         ds.size == 1 && ds[0].body.is_a?(Prism::StatementsNode) && descendants(ds[0].body).none?(Prism::ReturnNode) && source?(ds[0].body.body.last, made, seen)
       else false
       end
@@ -110,7 +110,7 @@ module SourceRewrite
 
     # eval が、どれも1度だけ、書いた順に動くか
     def once_each?
-      @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :eval }.all? { |n| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode, Prism::ClassNode, Prism::ModuleNode).nil? }
+      @nodes.grep(Prism::CallNode).select { |n| n.name == :eval }.all? { |n| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode, Prism::ClassNode, Prism::ModuleNode).nil? }
     end
   end
 end

@@ -30,7 +30,7 @@ module SourceRewrite
     private
 
     def plan
-      reads = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && %i[Errno SystemCallError].include?(n.name) }
+      reads = @nodes.grep(Prism::ConstantReadNode).select { |n| %i[Errno SystemCallError].include?(n.name) }
       return if reads.empty?
       raise GiveUp if code.match?(HIDDEN) || @nodes.any?(Prism::DefinedNode)
       raise GiveUp if code.match?(/\brespond_to\?/n) && code.match?(/:errno\b/n)
@@ -38,7 +38,7 @@ module SourceRewrite
 
       reads.each { |n| n.name == :Errno ? number(n) : parent_class(n) }
       used = ERRORS.keys & reads.filter_map { |n| @parent[n].name if n.name == :Errno }
-      asked = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :errno && n.receiver }
+      asked = @nodes.grep(Prism::CallNode).select { |n| n.name == :errno && n.receiver }
       raise GiveUp if asked.any? { |n| n.safe_navigation? || n.arguments || n.block }
 
       asked.each { |n| @edits[n] = -> { "#{PREFIX}errno(#{text(n.receiver)})" } }
@@ -71,7 +71,7 @@ module SourceRewrite
       @edits[call] = -> { "#{name}(#{head}#{rest.empty? ? words : "\"\#{#{PREFIX}errno_text(#{words}, #{text(rest[0])})}\""})" }
     end
 
-    def own_errno? = @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == :errno) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "errno") }
+    def own_errno? = @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && n.name == :errno) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "errno") }
 
     def parent_class(n) = asked?(n) || raise(GiveUp)
 

@@ -38,11 +38,11 @@ module SourceRewrite
     def plan
       @dynamic = @nodes.select { |n| (n.is_a?(Prism::DefNode) || SPACES.include?(n.class)) && !still?(n) }
       return if @dynamic.empty? || code.match?(HIDDEN) || error_parts_read? || helpers_redefined?
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && HOOK_DEFS.include?(n.name)) || n.is_a?(Prism::SingletonClassNode) && !n.expression.is_a?(Prism::SelfNode) }
+      raise GiveUp if @nodes.of(Prism::DefNode, Prism::SingletonClassNode).any? { |n| (n.is_a?(Prism::DefNode) && HOOK_DEFS.include?(n.name)) || n.is_a?(Prism::SingletonClassNode) && !n.expression.is_a?(Prism::SelfNode) }
 
       @before = Hash.new { |h, k| h[k] = [] }.compare_by_identity
       @first = {}.compare_by_identity
-      @nodes.each { |c| @edits[c] = -> { "(#{inner(c.block.body)}#{"\n" * (c.slice.b.count("\n") - c.block.body.slice.b.count("\n"))})" } if outside?(c) }
+      @nodes.grep(Prism::CallNode).each { |c| @edits[c] = -> { "(#{inner(c.block.body)}#{"\n" * (c.slice.b.count("\n") - c.block.body.slice.b.count("\n"))})" } if outside?(c) }
       @moved = {}.compare_by_identity
       @dynamic.reject { _1.is_a?(Prism::DefNode) }.group_by { |c| path(c) }.sort_by { |p, _| p.size }.each { |p, cs| classes(p, cs) unless cs.all? { inside_moved?(_1) } }
       @groups = @nodes.grep(Prism::DefNode).reject { inside_moved?(_1) }.group_by { |d| key(d) }
@@ -85,7 +85,7 @@ module SourceRewrite
 
       b = c.block
       b.parameters.nil? && b.locals.empty? && c.arguments.nil? && !c.safe_navigation? && b.body.is_a?(Prism::StatementsNode) && b.body.body.all? { |s| s.is_a?(Prism::DefNode) || constant?(s) && descendants(s).none?(Prism::SelfNode) } &&
-        b.body.body.any?(Prism::DefNode) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name } && same_scope?(b, c.receiver.name)
+        b.body.body.any?(Prism::DefNode) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name } && same_scope?(b, c.receiver.name)
     end
 
     # ブロックの中の定数とクラス変数は、クラスでなく書いた場所からたどる。クラスの中に書いても同じものを指すときだけ
@@ -158,7 +158,7 @@ module SourceRewrite
     def mismatch?(c, first, path)
       return true if first.class != c.class && still?(first) && start(first) < start(c)
 
-      writes = @nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == path[0] }
+      writes = @nodes.grep(Prism::ConstantWriteNode).select { |n| n.name == path[0] }
       path.size == 1 && writes.size == 1 && @parent[@parent[writes[0]]].is_a?(Prism::ProgramNode) && start(writes[0]) < start(c) && constant?(writes[0].value)
     end
 
@@ -204,7 +204,7 @@ module SourceRewrite
     # 新しいクラス。クラスはいつも作っておき、名前が読めるかどうかをグローバル変数で覚える
     def fresh(path, cs, all)
       raise GiveUp unless path.size == 1 && cs.map(&:class).uniq.size == 1 && cs.all?(Prism::ClassNode) || path.size == 1 && cs.all?(Prism::ModuleNode)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == path[0] } || code.match?(/\bconst_|\bconstants\b|\bsubclasses\b/n)
+      raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| n.name == path[0] } || code.match?(/\bconst_|\bconstants\b|\bsubclasses\b/n)
 
       up = cs[0].is_a?(Prism::ClassNode) ? cs.map { _1.superclass&.slice } : [nil]
       raise GiveUp unless up.uniq.size == 1 && (all - cs).all? { |c| c.is_a?(Prism::ModuleNode) || c.superclass&.slice == up[0] || c.superclass.nil? && up[0].nil? }
@@ -258,12 +258,12 @@ module SourceRewrite
 
     # クラスがあるとは限らないところで名前を読む式
     def reads(name, all)
-      @nodes.select do |n|
+      @nodes.grep(Prism::ConstantReadNode).select do |n|
         next false unless n.is_a?(Prism::ConstantReadNode) && n.name == name && all.none? { |c| c.constant_path.equal?(n) }
 
         up = @parent[n]
         raise GiveUp if (up.is_a?(Prism::ClassNode) && !@dynamic.include?(up)) || up.is_a?(Prism::RescueNode) || up.is_a?(Prism::ConstantPathNode) || up.is_a?(Prism::DefinedNode) || enclosing(n, Prism::DefinedNode)
-        raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.receiver.equal?(n) }
+        raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.receiver.equal?(n) }
 
         !up.is_a?(Prism::ClassNode) && all.none? { |c| after?(n, c) }
       end
@@ -294,14 +294,14 @@ module SourceRewrite
     def methods(key, ds)
       raise GiveUp if key.single.is_a?(Prism::DefNode) || ds.any? { |d| heredocs_in?(d) }
       raise GiveUp if key.path.size == 1 && CORE_NAMES.include?(key.path[0]) && !@cores&.include?(key.path[0])
-      raise GiveUp if @nodes.any? { |n| other_definition?(n, key.name) }
+      raise GiveUp if @nodes.of(Prism::AliasMethodNode, Prism::CallNode).any? { |n| other_definition?(n, key.name) }
 
       maybe = @dynamic.include?(ds[0])
       raise GiveUp if captured?(key.name) || maybe && (ASKED.include?(key.name) || mentioned?(key.name))
       # module_function の def は、モジュールと、include したクラスの両方のメソッドになる
-      raise GiveUp if maybe && (ds.any? { |d| visibility(d) == :module_function } || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :module_function && arguments(n).any? })
+      raise GiveUp if maybe && (ds.any? { |d| visibility(d) == :module_function } || @nodes.grep(Prism::CallNode).any? { |n| n.name == :module_function && arguments(n).any? })
       # モジュールの def がまだないときは、include したクラスの、ほかの上のメソッドに進む
-      raise GiveUp if maybe && module?(key.path) && @nodes.any? { |n| defines?(n, key.name) && !ds.include?(n) }
+      raise GiveUp if maybe && module?(key.path) && @nodes.of(Prism::DefNode, Prism::CallNode).any? { |n| defines?(n, key.name) && !ds.include?(n) }
       # どの def も、同じ見え方のところにあるか
       raise GiveUp if ds.any? { |d| hidden?(d) } && !same_visibility?(ds)
 
@@ -326,7 +326,7 @@ module SourceRewrite
       "(#{set}; #{v}#{blank(n)})"
     end
 
-    def module?(path) = @nodes.any? { |n| n.is_a?(Prism::ModuleNode) && path(n) == path }
+    def module?(path) = @nodes.grep(Prism::ModuleNode).any? { |n| path(n) == path }
 
     def symbol(name) = name.to_s.match?(/\A[A-Za-z_]\w*[?!=]?\z/) ? name.to_s : name.to_s.inspect
 
@@ -343,10 +343,10 @@ module SourceRewrite
 
     # 名前 m の値を、メソッドの名前として使うか。使うところの名前が値で決まるときは、同じ名前の値がどこかにあれば使うとみなす
     def mentioned?(m)
-      asks = @nodes.select { |n| n.is_a?(Prism::CallNode) && BY_NAME.include?(n.name) }
+      asks = @nodes.grep(Prism::CallNode).select { |n| BY_NAME.include?(n.name) }
       return true if asks.any? { |n| arguments(n)[0].respond_to?(:unescaped) && arguments(n)[0].unescaped == m.to_s }
 
-      open = asks.any? { |n| arguments(n).any? && !arguments(n)[0].respond_to?(:unescaped) } || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :to_proc }
+      open = asks.any? { |n| arguments(n).any? && !arguments(n)[0].respond_to?(:unescaped) } || @nodes.grep(Prism::CallNode).any? { |n| n.name == :to_proc }
       @nodes.any? do |n|
         next open if n.is_a?(Prism::InterpolatedStringNode) || n.is_a?(Prism::InterpolatedSymbolNode)
 
@@ -355,7 +355,7 @@ module SourceRewrite
     end
 
     def captured?(m)
-      @nodes.any? { |n| n.is_a?(Prism::CallNode) && CAPTURES.include?(n.name) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) || a.unescaped == m.to_s } }
+      @nodes.grep(Prism::CallNode).any? { |n| CAPTURES.include?(n.name) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) || a.unescaped == m.to_s } }
     end
 
     # 見え方を変える文の後か、引数にある def
@@ -398,7 +398,7 @@ module SourceRewrite
 
       raise GiveUp if ds.any? { |d| descendants(d).any? { |n| n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) } || d.parameters&.keywords&.any? || d.parameters&.keyword_rest }
       names = ds.map { "#{temp}_v" }
-      block = base && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == key.name && n.block } || ds.any? { |d| d.parameters&.block || descendants(d).any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[block_given? proc lambda].include?(n.name)) } }
+      block = base && @nodes.grep(Prism::CallNode).any? { |n| n.name == key.name && n.block } || ds.any? { |d| d.parameters&.block || descendants(d).any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[block_given? proc lambda].include?(n.name)) } }
       count = ds.map { |d| only_required(d) }.uniq
       args = count.size == 1 && count[0] && !loose ? Array.new(count[0]) { temp } : ["*#{temp}"]
       args << "&#{temp}" if block
@@ -414,7 +414,7 @@ module SourceRewrite
       sizes = ds.map { |d| only_required(d) }.uniq
       return false unless sizes.size == 1 && sizes[0]
 
-      @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == m }.all? do |n|
+      @nodes.grep(Prism::CallNode).select { |n| n.name == m }.all? do |n|
         arguments(n).size == sizes[0] && arguments(n).none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } && !n.block.is_a?(Prism::BlockArgumentNode)
       end
     end
@@ -464,7 +464,7 @@ module SourceRewrite
     end
 
     # クラスやモジュールの値に extend されうるモジュールのメソッドか
-    def extends?(key) = code.match?(/\bextend\b/n) && @nodes.any? { |n| n.is_a?(Prism::ModuleNode) && path(n) == key.path }
+    def extends?(key) = code.match?(/\bextend\b/n) && @nodes.grep(Prism::ModuleNode).any? { |n| path(n) == key.path }
 
     # まだどの def も動いていないときの動き。ds は m の def
     def missing(key, ds)
@@ -474,11 +474,11 @@ module SourceRewrite
       return object_method(key, ds) if Object.method_defined?(m) || Object.private_method_defined?(m) || (key.single && Class.method_defined?(m))
       raise GiveUp if m == :initialize
 
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == m }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == m }
       who = if key.path.empty?
               raise GiveUp if calls.any? { |c| enclosing(c, *SPACES) || c.receiver }
               "main"
-            elsif key.single then "#{@nodes.any? { |n| n.is_a?(Prism::ModuleNode) && path(n) == key.path } ? "module" : "class"} \#{self.name}"
+            elsif key.single then "#{@nodes.grep(Prism::ModuleNode).any? { |n| path(n) == key.path } ? "module" : "class"} \#{self.name}"
             elsif extends?(key) then "\#{%w[Class Module].include?(self.class.to_s) ? \"\#{self.class.to_s.downcase} \#{self}\" : \"an instance of \#{self.class}\"}"
             else "an instance of \#{self.class}"
             end
@@ -508,7 +508,7 @@ module SourceRewrite
     # Object が持つ m と同じ動き
     def object_method(key, ds)
       raise GiveUp if key.single || key.path.empty? || ds.map { |d| only_required(d) }.uniq != [{ initialize_copy: 1, :== => 1, to_s: 0, inspect: 0 }[key.name]]
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ModuleNode) && path(n) == key.path }
+      raise GiveUp if @nodes.grep(Prism::ModuleNode).any? { |n| path(n) == key.path }
 
       case key.name
       when :initialize_copy then "self"

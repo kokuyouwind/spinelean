@@ -21,7 +21,7 @@ module SourceRewrite
     # このファイルが組み込みのクラスの中に置いた定数か（`class Integer::Unit` と、開いたクラスの本体の代入）。
     # 開いたクラスの中では名前だけで読める
     def core_constant?(name)
-      @core_constants ||= @nodes.filter_map do |n|
+      @core_constants ||= @nodes.of(Prism::ConstantPathNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).filter_map do |n|
         case n
         when Prism::ConstantPathNode then n.name if n.parent.respond_to?(:name) && CORE_NAMES.include?(n.parent.name) && !@parent[n].is_a?(Prism::CallNode)
         when Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode
@@ -54,7 +54,7 @@ module SourceRewrite
       return true if b.nil?
 
       c = @parent[b]
-      b.is_a?(Prism::BlockNode) && c.is_a?(Prism::CallNode) && c.receiver && YieldPass::ONE.include?(c.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name } && at_once?(b)
+      b.is_a?(Prism::BlockNode) && c.is_a?(Prism::CallNode) && c.receiver && YieldPass::ONE.include?(c.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name } && at_once?(b)
     end
 
     # last 番目の文より前に動きうる def の中から呼ぶ名前
@@ -67,7 +67,7 @@ module SourceRewrite
 
     def reach(nodes, last)
       defs = Hash.new { |h, k| h[k] = [] }
-      @nodes.each do |n|
+      @nodes.of(Prism::DefNode, Prism::AliasMethodNode, Prism::CallNode).each do |n|
         case n
         when Prism::DefNode then defs[n.name] << n if top_index(n) < last
         when Prism::AliasMethodNode then defs[n.new_name.unescaped.to_sym] << n if n.new_name.is_a?(Prism::SymbolNode)

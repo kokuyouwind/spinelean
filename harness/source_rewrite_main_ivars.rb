@@ -69,7 +69,7 @@ module SourceRewrite
     def rebound_values?
       return @rebound_values if defined?(@rebound_values)
 
-      @rebound_values = @nodes.any? do |c|
+      @rebound_values = @nodes.grep(Prism::CallNode).any? do |c|
         next false unless c.is_a?(Prism::CallNode) && (REBINDING.include?(c.name) || (%i[new define].include?(c.name) && (c.receiver.nil? || last_name(c.receiver).nil? || MADE_BY_BLOCK.include?(last_name(c.receiver)))))
 
         value = c.name.start_with?("define_") && c.arguments && c.arguments.arguments.size > 1 && !c.arguments.arguments[1].is_a?(Prism::LambdaNode)
@@ -89,7 +89,7 @@ module SourceRewrite
       names += tops.keys if code.match?(/(?<![\w.])public(?!\w)/n)
       # Ruby が中で呼ぶ名前。main の外の値にも足される
       names += tops.keys.select { |f| IMPLICIT_CALLERS.key?(f.to_s) || HOOKS.include?(f) }
-      @nodes.each do |n|
+      @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode, Prism::SuperNode, Prism::ForwardingSuperNode).each do |n|
         case n
         when Prism::CallNode
           own = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
@@ -191,9 +191,9 @@ module SourceRewrite
     private
 
     def plan
-      ivars = @nodes.select { |n| IVARS.any? { n.is_a?(_1) } }
+      ivars = @nodes.of(*IVARS)
       return if ivars.none? { |n| enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? }
-      return if @nodes.any? { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::ConstantReadNode)) && HIDDEN.include?(n.name) }
+      return if @nodes.of(Prism::CallNode, Prism::ConstantReadNode).any? { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::ConstantReadNode)) && HIDDEN.include?(n.name) }
       return if roots_opened? || (code.match?(REFLECTION) && main_seen?)
 
       mains = ivars.select { |n| main?(n) }
@@ -204,7 +204,7 @@ module SourceRewrite
 
     # Object などに足したメソッドが、main の `@x` を使うかもしれないか
     def roots_opened?
-      @nodes.any? do |n|
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::CallNode).any? do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
           ROOTS.include?(last_name(n.constant_path)) && descendants(n).any? { |x| IVARS.any? { x.is_a?(_1) } || (x.is_a?(Prism::CallNode) && x.name.start_with?("attr")) }

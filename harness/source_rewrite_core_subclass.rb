@@ -70,7 +70,7 @@ module SourceRewrite
       return false if base.nil?
 
       by_each = Enumerable.instance_methods.select { |m| !base.method_defined?(m) || base.instance_method(m).owner.equal?(Enumerable) } + %i[zip to_set to_enum enum_for each_entry lazy]
-      !code.match?(/\bSet\b|\bEnumerator\b/n) && @nodes.none? do |n|
+      !code.match?(/\bSet\b|\bEnumerator\b/n) && @nodes.of(Prism::ForNode, Prism::CallNode, Prism::SymbolNode).none? do |n|
         n.is_a?(Prism::ForNode) || (n.is_a?(Prism::CallNode) && (by_each.include?(n.name) || (n.name == :each && n.block.nil?))) || (n.is_a?(Prism::SymbolNode) && by_each.include?(n.unescaped.to_sym) && @parent[n].is_a?(Prism::BlockArgumentNode))
       end
     end
@@ -152,7 +152,7 @@ module SourceRewrite
 
       if up
         # 書かないブロックも渡る
-        raise GiveUp if given.nil? && @nodes.any? { |c| c.is_a?(Prism::CallNode) && c.name == :new && c.block }
+        raise GiveUp if given.nil? && @nodes.grep(Prism::CallNode).any? { |c| c.name == :new && c.block }
         raise GiveUp unless as.any?(String) ? as.none? { _1.start_with?("*") } && up.takes?(as.size) : accepts?(up, as)
 
         return @edits[x] = lambda do
@@ -167,7 +167,7 @@ module SourceRewrite
         raise GiveUp if given && as.size != 1 && !(base.equal?(Hash) && as.empty? && !room)
         raise GiveUp if given.is_a?(Prism::BlockNode) && base.equal?(Hash) && !as.empty?
         # 書かないブロックも渡る
-        if given.nil? && (base.equal?(Hash) || !as.empty?) && @nodes.any? { |c| c.is_a?(Prism::CallNode) && c.name == :new && c.block && (@subclass_values || (c.receiver.is_a?(Prism::ConstantReadNode) && @subs.key?(c.receiver.name))) }
+        if given.nil? && (base.equal?(Hash) || !as.empty?) && @nodes.grep(Prism::CallNode).any? { |c| c.name == :new && c.block && (@subclass_values || (c.receiver.is_a?(Prism::ConstantReadNode) && @subs.key?(c.receiver.name))) }
           raise GiveUp if descendants(m.node).any? { |y| y.is_a?(Prism::YieldNode) || (y.is_a?(Prism::CallNode) && y.name == :block_given?) }
 
           given = "&#{PREFIX}blk"
@@ -248,7 +248,7 @@ module SourceRewrite
         if x.name == :new then sub_new(x, name)
         elsif @class_functions.key?([name, x.name]) then class_function_call(x, name)
         elsif x.receiver || native_class?(name, x.name) && !Object.private_method_defined?(x.name) then raise GiveUp
-        else raise GiveUp unless Object.private_method_defined?(x.name) || @nodes.any? { |o| o.is_a?(Prism::DefNode) && o.name == x.name && enclosing(o, Prism::ClassNode, Prism::ModuleNode).nil? }
+        else raise GiveUp unless Object.private_method_defined?(x.name) || @nodes.grep(Prism::DefNode).any? { |o| o.name == x.name && enclosing(o, Prism::ClassNode, Prism::ModuleNode).nil? }
         end
       end
       raise GiveUp if inside.any? { |x| x.is_a?(Prism::SelfNode) && !(@parent[x].is_a?(Prism::CallNode) && @parent[x].receiver.equal?(x) && @edits[@parent[x]]) }
@@ -282,7 +282,7 @@ module SourceRewrite
     CLASS_ARGUMENTS = %i[new raise === is_a? kind_of? instance_of? grep grep_v any? all? none? one? slice_before slice_after < <= > >= <=> include? extend define_method send __send__ public_send].freeze
 
     def class_values
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "new" }
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "new" }
 
       functions = @class_functions.keys.map(&:last).uniq
       @nodes.each do |n|

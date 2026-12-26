@@ -12,12 +12,12 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && SENDS.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| SENDS.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
       return if calls.empty? || code.match?(PRIVATE) || @src.include?("BasicObject")
 
       @named = method_names
       # トップレベルの def は、すべてのオブジェクトの private なメソッドになる
-      @top = @nodes.select { |n| n.is_a?(Prism::DefNode) && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }.map(&:name)
+      @top = @nodes.grep(Prism::DefNode).select { |n| enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }.map(&:name)
       calls.each do |n|
         m = name_of(n)
         next unless n.block.is_a?(Prism::BlockNode) || ENUMERABLE.include?(m)
@@ -62,7 +62,7 @@ module SourceRewrite
 
     def plan
       missing_constants
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver && (n.block.is_a?(Prism::BlockNode) || block_parameter?(n.block)) && (NAMES.include?(n.name) || merges_nothing?(n)) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver && (n.block.is_a?(Prism::BlockNode) || block_parameter?(n.block)) && (NAMES.include?(n.name) || merges_nothing?(n)) }
       return if calls.empty? || code.match?(/\b(?:method_missing|binding|eval)\b/n)
 
       named = method_names
@@ -75,7 +75,7 @@ module SourceRewrite
 
     # どこにも定義のない定数 C の `C.f(…) { … }`。C を読むところで NameError になるので、続きは動かない
     def missing_constants
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockNode) && n.receiver.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(n.receiver.name) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.block.is_a?(Prism::BlockNode) && n.receiver.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(n.receiver.name) }
       return if calls.empty? || code.match?(/\b(?:const_missing|const_set|autoload|require|require_relative|load|eval)\b/n)
 
       made = @nodes.filter_map { |n| n.name if [Prism::ClassNode, Prism::ModuleNode].any? { |k| n.is_a?(k) } || n.class.name.match?(/Constant(?!Read|PathNode)\w*(?:Write|Target)Node/) && n.respond_to?(:name) }

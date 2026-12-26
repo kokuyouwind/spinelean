@@ -60,7 +60,7 @@ module SourceRewrite
 
     # キーワードだけの def に値を渡す呼び出しがあるか。CRuby 4.0.4 は引数の数を調べ忘れることがあり、引数 `&` の有無で答えが変わる
     def miscounted?
-      @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.arguments && !n.arguments.arguments[0].is_a?(Prism::KeywordHashNode) && @defs.key?(n.name) && @defs[n.name].all? { |d| keywords_only?(d) } }
+      @nodes.grep(Prism::CallNode).any? { |n| n.arguments && !n.arguments.arguments[0].is_a?(Prism::KeywordHashNode) && @defs.key?(n.name) && @defs[n.name].all? { |d| keywords_only?(d) } }
     end
 
     def keywords_only?(d) = d.parameters && d.parameters.keywords.any? && d.parameters.requireds.empty? && d.parameters.optionals.empty? && d.parameters.rest.nil?
@@ -87,7 +87,7 @@ module SourceRewrite
     def sites = @sites ||= given.select { |n| targets(n).any? }
 
     def given
-      @given ||= @nodes.select { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)) && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression && !heredocs_in?(n) }
+      @given ||= @nodes.of(Prism::CallNode, Prism::SuperNode).select { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)) && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression && !heredocs_in?(n) }
     end
 
     def targets(n)
@@ -118,12 +118,12 @@ module SourceRewrite
 
     # Proc に変えられる Symbol・Hash・Method の値がありうるか
     def convertible?
-      code.match?(/\b(?:method|to_sym|intern|to_proc|to_h)\b/n) || @nodes.any? { |n| n.is_a?(Prism::HashNode) || ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::InterpolatedSymbolNode)) && !@parent[n].is_a?(Prism::BlockArgumentNode)) }
+      code.match?(/\b(?:method|to_sym|intern|to_proc|to_h)\b/n) || @nodes.of(Prism::HashNode, Prism::SymbolNode, Prism::InterpolatedSymbolNode).any? { |n| n.is_a?(Prism::HashNode) || ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::InterpolatedSymbolNode)) && !@parent[n].is_a?(Prism::BlockArgumentNode)) }
     end
 
     # 書いたブロックを渡す名前のうち、`&blk` を受け取る def と受け取らない def があるもの
     def mixed
-      called = @nodes.select { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)) && n.block }.flat_map { |n| targets(n) }.uniq.group_by(&:name)
+      called = @nodes.of(Prism::CallNode, Prism::SuperNode).select { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode)) && n.block }.flat_map { |n| targets(n) }.uniq.group_by(&:name)
       called.values.select { |ds| ds.any? { |d| d.parameters&.block } }.flatten
     end
 
@@ -136,7 +136,7 @@ module SourceRewrite
     def several?
       return @several unless @several.nil?
 
-      @several = @nodes.any? { |n| handed_on?(n) || (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.name == :call)) && (as = n.arguments&.arguments.to_a).any? && (as.size > 1 || as[0].is_a?(Prism::SplatNode)) }
+      @several = @nodes.of(Prism::CallNode, Prism::YieldNode).any? { |n| handed_on?(n) || (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.name == :call)) && (as = n.arguments&.arguments.to_a).any? && (as.size > 1 || as[0].is_a?(Prism::SplatNode)) }
     end
 
     # 受け取った `&b` を、値を1つ渡すと決まっていない組み込みのメソッドに渡す呼び出しか
@@ -160,7 +160,7 @@ module SourceRewrite
       d = enclosing(e, Prism::DefNode)
       return false if d&.parameters&.block&.name == e.name && descendants(d).none? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == e.name }
 
-      written?(e.name, Prism::LocalVariableWriteNode) || @nodes.any? { |p| (p.is_a?(Prism::RequiredParameterNode) || p.is_a?(Prism::OptionalParameterNode)) && p.name == e.name }
+      written?(e.name, Prism::LocalVariableWriteNode) || @nodes.of(Prism::RequiredParameterNode, Prism::OptionalParameterNode).any? { |p| (p.is_a?(Prism::RequiredParameterNode) || p.is_a?(Prism::OptionalParameterNode)) && p.name == e.name }
     end
 
     # どの代入も Proc を入れるとは言えないか

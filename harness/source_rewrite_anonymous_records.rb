@@ -20,9 +20,9 @@ module SourceRewrite
     private
 
     def plan
-      news = @nodes.select { |n| maker?(n) }
+      news = @nodes.grep(Prism::CallNode).select { |n| maker?(n) }
       return if news.empty? || code.match?(REFUSED) || code.match?(ANONYMOUS) || helpers_redefined?
-      return if @nodes.any? { |n| space_node?(n) && MAKERS.key?(n.name) }
+      return if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| space_node?(n) && MAKERS.key?(n.name) }
 
       others = news.reject { |n| read_as_is?(n) }
       others = others.select { |n| record?(n) && anonymous?(n) && liftable?(n) && !names_itself?(n.block, nil) && movable?(n) && news.none? { |x| !x.equal?(n) && inside_of?(x, n) } }
@@ -76,7 +76,7 @@ module SourceRewrite
     def compared?
       return @compared unless @compared.nil?
 
-      keyed = @nodes.any? { |x| (x.is_a?(Prism::HashNode) && x.elements.any? { |e| !e.is_a?(Prism::AssocNode) || !constant?(e.key) }) || (x.is_a?(Prism::ConstantReadNode) && %i[Hash Set].include?(x.name)) || x.is_a?(Prism::HashNode) && x.elements.empty? }
+      keyed = @nodes.of(Prism::HashNode, Prism::ConstantReadNode).any? { |x| (x.is_a?(Prism::HashNode) && x.elements.any? { |e| !e.is_a?(Prism::AssocNode) || !constant?(e.key) }) || (x.is_a?(Prism::ConstantReadNode) && %i[Hash Set].include?(x.name)) || x.is_a?(Prism::HashNode) && x.elements.empty? }
       @compared = @nodes.any? do |x|
         case x
         when Prism::CallNode then compares?(x, keyed)
@@ -93,7 +93,7 @@ module SourceRewrite
     # Struct の値を配列に集めうるか
     COLLECTORS = %i[<< push append unshift prepend insert concat map collect flat_map filter_map to_a fill zip Array []= values replace each_slice each_cons then yield_self product].freeze
 
-    def collects? = @collects ||= @nodes.any? { |x| (x.is_a?(Prism::ArrayNode) && x.elements.any? { |e| !plain?(e) }) || (x.is_a?(Prism::CallNode) && COLLECTORS.include?(x.name)) || x.is_a?(Prism::RestParameterNode) || (x.is_a?(Prism::SymbolNode) && COLLECTORS.include?(x.unescaped.to_sym)) } ? :yes : :no
+    def collects? = @collects ||= @nodes.of(Prism::ArrayNode, Prism::CallNode, Prism::RestParameterNode, Prism::SymbolNode).any? { |x| (x.is_a?(Prism::ArrayNode) && x.elements.any? { |e| !plain?(e) }) || (x.is_a?(Prism::CallNode) && COLLECTORS.include?(x.name)) || x.is_a?(Prism::RestParameterNode) || (x.is_a?(Prism::SymbolNode) && COLLECTORS.include?(x.unescaped.to_sym)) } ? :yes : :no
 
     def compares?(c, keyed)
       as = c.arguments&.arguments || []
@@ -122,7 +122,7 @@ module SourceRewrite
     # `box.name` は、メンバーの name なら Struct の値のこともある
     def plain?(n) = super && !(n.is_a?(Prism::CallNode) && n.receiver && members.include?(n.name))
 
-    def members = @members ||= @nodes.select { |x| maker?(x) }.flat_map { |x| x.arguments&.arguments || [] }.grep(Prism::SymbolNode).map { |x| x.unescaped.to_sym }
+    def members = @members ||= @nodes.grep(Prism::CallNode).select { |x| maker?(x) }.flat_map { |x| x.arguments&.arguments || [] }.grep(Prism::SymbolNode).map { |x| x.unescaped.to_sym }
 
     # 1度だけ代入する変数 `k = Struct.new(…)` の `k.new`・`k[…]` は、クラスを直接呼ぶ（キーワード引数の書き換えが、クラスを知るため）
     def direct(n)

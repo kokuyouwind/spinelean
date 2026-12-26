@@ -25,25 +25,25 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.none? { |n| value?(n) }
+      return if @nodes.grep(Prism::ConstantReadNode).none? { |n| value?(n) }
       raise GiveUp if code.gsub(RespondPass::ADDED, "").match?(SHOWN)
 
-      names = @nodes.select { |n| value?(n) }.map(&:name).uniq
+      names = @nodes.grep(Prism::ConstantReadNode).select { |n| value?(n) }.map(&:name).uniq
       own, built_in = names.partition { |n| !BUILT_IN.include?(n) }
       # モジュールの継承は TypeError になる
-      raise GiveUp if @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && names.include?(c.superclass.name) }
-      own.each { |n| raise GiveUp if @nodes.any? { |x| mixes?(x, n) } || !convertible?(n) }
+      raise GiveUp if @nodes.grep(Prism::ClassNode).any? { |c| c.superclass.is_a?(Prism::ConstantReadNode) && names.include?(c.superclass.name) }
+      own.each { |n| raise GiveUp if @nodes.grep(Prism::CallNode).any? { |x| mixes?(x, n) } || !convertible?(n) }
       @names = own
       @ordered = []
       @nodes.each { |n| ask(n) }
       own.each { |n| modules(n).each { |m| @edits[m] = -> { "class#{inner(m).delete_prefix("module")}" } } }
-      @nodes.each { |n| @edits[n] = -> { "#{n.name}#{PREFIX}v" } if value?(n) && built_in.include?(n.name) }
+      @nodes.grep(Prism::ConstantReadNode).each { |n| @edits[n] = -> { "#{n.name}#{PREFIX}v" } if value?(n) && built_in.include?(n.name) }
       ordered_definition
       class_of_definition(names)
       messages(own)
     end
 
-    def modules(name) = @nodes.select { |m| m.is_a?(Prism::ModuleNode) && m.name == name }
+    def modules(name) = @nodes.grep(Prism::ModuleNode).select { |m| m.name == name }
 
     # 値として使うモジュールの名前か。受け手・include の引数・`module M` の M は除く
     def value?(n)
@@ -62,7 +62,7 @@ module SourceRewrite
     def assigned = @assigned ||= @nodes.select { |x| x.class.name.match?(/::Constant(?!Path)\w*(?:Write|Target)Node/) }.map(&:name)
 
     # `C.include?(M)`。ast.rb がそのまま読む
-    def class_include?(c) = c.name == :include? && c.receiver.is_a?(Prism::ConstantReadNode) && @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.name == c.receiver.name }
+    def class_include?(c) = c.name == :include? && c.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.receiver.name }
 
     # `C < M`。両方が定数なら、ast.rb がそのまま読む
     def class_order?(c) = %i[< <= > >= <=>].include?(c.name) && [c.receiver, *arguments(c)].all?(Prism::ConstantReadNode)
@@ -108,12 +108,12 @@ module SourceRewrite
     end
 
     # このファイルが定義しうる名前（`def size`・`attr_reader :size`）
-    def own_name?(name) = @nodes.any? { |x| (x.is_a?(Prism::DefNode) && x.name == name) || (x.is_a?(Prism::SymbolNode) && x.unescaped == name.to_s) }
+    def own_name?(name) = @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |x| (x.is_a?(Prism::DefNode) && x.name == name) || (x.is_a?(Prism::SymbolNode) && x.unescaped == name.to_s) }
 
     # ほかの書き換えを決めた後に、比べる値を包む
     def ordered_definition
       return if @ordered.empty?
-      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :class }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :class }
 
       @ordered.each do |r|
         was = @edits[r]
@@ -134,7 +134,7 @@ module SourceRewrite
     # `x.class`。x がモジュールの値なら Module を返す
     def class_of(n, r)
       return if r.nil? || (r.is_a?(Prism::SelfNode) && !module_self?(n)) || only_rescued?(r) || (r.is_a?(Prism::GlobalVariableReadNode) && r.name == :$!)
-      raise GiveUp if n.arguments || n.block || n.safe_navigation? || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :class }
+      raise GiveUp if n.arguments || n.block || n.safe_navigation? || @nodes.grep(Prism::DefNode).any? { |d| d.name == :class }
 
       @edits[n] = -> { "#{PREFIX}class_of(#{text(r)})" }
       @asked_class = true
@@ -163,8 +163,8 @@ module SourceRewrite
     # 定数がまだないときにも呼ばれるので、名前で比べる
     def class_of_definition(names)
       return unless @asked_class
-      raise GiveUp if @nodes.any? { |n| pattern?(n) }
-      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :name && d.receiver }
+      raise GiveUp if @nodes.of(Prism::WhenNode, Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::CallNode).any? { |n| pattern?(n) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :name && d.receiver }
 
       prepend_definitions { "def #{PREFIX}class_of(x); k = x.class; k == Class && #{names.map(&:to_s).inspect}.include?(x.name) ? Module#{PREFIX}v : k; end;" }
     end
@@ -173,19 +173,19 @@ module SourceRewrite
     def messages(own)
       return if @nodes.none?(Prism::RescueNode) && @nodes.none?(Prism::RescueModifierNode)
 
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == "message" || n.is_a?(Prism::DefNode) && n.name == :message }
-      asked = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :message && n.receiver && !n.safe_navigation? && n.arguments.nil? }
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::DefNode).any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == "message" || n.is_a?(Prism::DefNode) && n.name == :message }
+      asked = @nodes.grep(Prism::CallNode).select { |n| n.name == :message && n.receiver && !n.safe_navigation? && n.arguments.nil? }
       # 自分で書いた文面は直さない。ほかの書き換えが足した関数の文面は、CRuby の文面と同じように直す
-      raise GiveUp if own.any? && @nodes.any? { |n| n.is_a?(Prism::StringNode) && !enclosing(n, Prism::DefNode)&.name.to_s.include?(PREFIX) && n.unescaped.b.match?(/for class|\bclass\s*\z|\bclass (?:#{own.join("|")})\b/n) }
+      raise GiveUp if own.any? && @nodes.grep(Prism::StringNode).any? { |n| !enclosing(n, Prism::DefNode)&.name.to_s.include?(PREFIX) && n.unescaped.b.match?(/for class|\bclass\s*\z|\bclass (?:#{own.join("|")})\b/n) }
       # 例外そのものを表示する所
-      raise GiveUp if @nodes.any? { |n| shown_error?(n) }
+      raise GiveUp if @nodes.of(Prism::LocalVariableReadNode, Prism::GlobalVariableReadNode).any? { |n| shown_error?(n) }
       return if asked.empty?
 
       asked.each { |n| @edits[n] = -> { "#{PREFIX}module_text(#{inner(n)})" } }
       fix = own.map { |m| ".split(\"for class #{m}\", -1).join(\"for module #{m}\")" }.join
       stop = "t.include?(\"Class\") || t.end_with?(\"for class Comparable\") || t.end_with?(\"for class Enumerable\") || t.end_with?(\"for class Kernel\")"
       prepend_definitions { "def #{PREFIX}module_text(t); return t unless t.is_a?(String); #{PREFIX}out_of_model(\"a message about a class or a module\") if #{stop}; t#{fix}; end;" }
-      raise GiveUp if own.any? { |m| @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name != m && c.name.to_s.start_with?(m.to_s) } }
+      raise GiveUp if own.any? { |m| @nodes.grep(Prism::ClassNode).any? { |c| c.name != m && c.name.to_s.start_with?(m.to_s) } }
     end
 
     def shown_error?(n)

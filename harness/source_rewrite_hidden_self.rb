@@ -17,7 +17,7 @@ module SourceRewrite
               Enumerator, Module, NilClass].freeze
 
     def any?
-      return false if tops.empty? || (!code.match?(/\binstance_e(?:xec|val)\b/n) && @nodes.none? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && classes_of(c).any? })
+      return false if tops.empty? || (!code.match?(/\binstance_e(?:xec|val)\b/n) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).none? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && classes_of(c).any? })
 
       tops.any? do |name, d|
         classes = hidden_classes(name)
@@ -29,7 +29,7 @@ module SourceRewrite
 
     # トップレベルの関数の [名前, 本体]。`define_method(:f) { … }` も関数を作る
     def tops
-      @tops ||= top_defs.map { |d| [d.name, d] } + @nodes.filter_map do |n|
+      @tops ||= top_defs.map { |d| [d.name, d] } + @nodes.grep(Prism::CallNode).filter_map do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :define_method && n.receiver.nil? && n.block && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?
 
         name = n.arguments&.arguments&.first
@@ -70,7 +70,7 @@ module SourceRewrite
       return [] if up.nil? || seen.include?(up)
       return [Object.const_get(up)] if CORE_NAMES.include?(up.to_sym) && Object.const_get(up).is_a?(Class)
 
-      @nodes.select { |k| k.is_a?(Prism::ClassNode) && k.constant_path.slice == up }.flat_map { |k| classes_of(k, seen + [up]) }.uniq
+      @nodes.grep(Prism::ClassNode).select { |k| k.constant_path.slice == up }.flat_map { |k| classes_of(k, seen + [up]) }.uniq
     end
 
     # このファイルが開くか、継承する組み込みのクラス。モジュールは、そのどれかに include されうる

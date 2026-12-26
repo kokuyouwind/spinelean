@@ -17,8 +17,8 @@ module SourceRewrite
     private
 
     def plan
-      asks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :equal? }
-      return if asks.empty? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && CORE.include?(n.name) } || code.match?(/\b(?:eval|binding|local_variable_set|class Proc|refine|define_method|alias\w*)\b/n)
+      asks = @nodes.grep(Prism::CallNode).select { |n| n.name == :equal? }
+      return if asks.empty? || @nodes.grep(Prism::DefNode).any? { |n| CORE.include?(n.name) } || code.match?(/\b(?:eval|binding|local_variable_set|class Proc|refine|define_method|alias\w*)\b/n)
 
       asks.each do |n|
         next unless n.receiver && !n.safe_navigation? && n.block.nil? && n.arguments&.arguments&.size == 1

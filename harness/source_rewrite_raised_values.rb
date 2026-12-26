@@ -14,7 +14,7 @@ module SourceRewrite
     private
 
     def plan
-      found = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :raise && n.receiver.nil? && arguments(n).size == 2 && value?(arguments(n)[0]) }
+      found = @nodes.grep(Prism::CallNode).select { |n| n.name == :raise && n.receiver.nil? && arguments(n).size == 2 && value?(arguments(n)[0]) }
       return if found.empty?
 
       # msg の計算は、CRuby では TypeError より前。計算に効果も例外もない形だけを読む
@@ -32,14 +32,14 @@ module SourceRewrite
 
     # このファイルに名前が出てくる、例外クラスでないクラス
     def plain_classes
-      raise GiveUp if @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == :raise || (d.receiver && %i[name exception].include?(d.name))) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| (d.name == :raise || (d.receiver && %i[name exception].include?(d.name))) }
 
       # `class RuntimeError; …; end` は、もとのクラスの開き直し
       parents = @nodes.grep(Prism::ClassNode).select(&:superclass).to_h { |c| [c.name.to_s, c.superclass.slice.delete_prefix("::")] }
       records, made = @nodes.grep(Prism::ConstantWriteNode).partition { |w| makes_class?(w.value) }.map { |ws| ws.map { _1.name.to_s } }
       names = @nodes.grep(Prism::ConstantReadNode).map { _1.name.to_s.delete_suffix("#{PREFIX}v") }.uniq - made
       raise GiveUp if @nodes.grep(Prism::ClassNode).any? { |c| nested?(c.name.to_s) }
-      raise GiveUp if @nodes.any? { |n| makes_class?(n) && !(@parent[n].is_a?(Prism::ConstantWriteNode) && n.receiver.name != :Class) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| makes_class?(n) && !(@parent[n].is_a?(Prism::ConstantWriteNode) && n.receiver.name != :Class) }
 
       # 継承元が `E = RuntimeError` のような別名だと、例外かどうかがここではわからない
       raise GiveUp if parents.values.intersect?(made)

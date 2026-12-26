@@ -13,11 +13,11 @@ module SourceRewrite
     private
 
     def plan
-      return unless @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.receiver.is_a?(Prism::SelfNode) && n.parameters&.block }
+      return unless @nodes.grep(Prism::DefNode).any? { |n| n.receiver.is_a?(Prism::SelfNode) && n.parameters&.block }
       return if helpers_redefined? || code.match?(/\b(?:parameters|arity|ruby2_keywords|curry|singleton_methods|methods|respond_to\?|__method__|caller|caller_locations|backtrace|refine)(?!\w)|\.args\b/n)
 
-      @owners = @nodes.select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) }.group_by(&:name)
-      functions = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.receiver.is_a?(Prism::SelfNode) && n.name != :new }.group_by(&:name)
+      @owners = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) }.group_by(&:name)
+      functions = @nodes.grep(Prism::DefNode).select { |n| n.receiver.is_a?(Prism::SelfNode) && n.name != :new }.group_by(&:name)
       functions.each { |name, ds| rename(name, ds) if ds.any? { |d| d.parameters&.block } && ds.all? { |d| renamable?(d) } }
       prepend_definitions { BLOCK_VALUE } if @checked
     end
@@ -31,7 +31,7 @@ module SourceRewrite
         yields(d).each { |n| @edits[n] = n.is_a?(Prism::YieldNode) ? -> { yield_text(n, UNUSED) } : -> { "(!#{UNUSED}.nil?)" } } unless d.parameters&.block
         @edits[d] = -> { "#{renamed_def(d, front)}; def self.#{name}(*#{PREFIX}args); #{STOP}; end" }
       end
-      @nodes.each do |c|
+      @nodes.grep(Prism::CallNode).each do |c|
         next unless c.is_a?(Prism::CallNode) && c.name == name && (d = target(c))
         # 引数の数が合わない呼び出しなど、書き換えられないものは、動いたら対象外で止める
         next @edits[c] = -> { STOP } unless passable?(c, c.receiver.is_a?(Prism::ConstantReadNode) ? [d] : ds, front)

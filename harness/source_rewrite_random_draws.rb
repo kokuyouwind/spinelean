@@ -50,10 +50,10 @@ module SourceRewrite
       @helpers = []
       calls = @nodes.grep(Prism::CallNode)
       calls.each { |c| draw(c) }
-      @nodes.each { |n| constant(n) if n.is_a?(Prism::ConstantReadNode) && n.name == :Random }
+      @nodes.grep(Prism::ConstantReadNode).each { |n| constant(n) if n.name == :Random }
       return if @edits.empty?
 
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && n.slice.match?(/\bRandom\b/) }
+      raise GiveUp if @nodes.grep(Prism::ConstantPathNode).any? { |n| n.slice.match?(/\bRandom\b/) }
       calls.each { |c| compare(c) if %i[== != eql? hash].include?(c.name) }
 
       # ディレクトリの並ぶ順（FilePass の Files__sr.mixed）だけに使うなら、Random の値はプログラムから見えない
@@ -188,7 +188,7 @@ module SourceRewrite
     def generator?(n, seen = [])
       return n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Random && n.name == :new if n.is_a?(Prism::CallNode)
 
-      n.is_a?(Prism::LocalVariableReadNode) && !seen.include?(n.name) && @nodes.any? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.name == n.name && generator?(w.value, seen + [n.name]) }
+      n.is_a?(Prism::LocalVariableReadNode) && !seen.include?(n.name) && @nodes.grep(Prism::LocalVariableWriteNode).any? { |w| w.name == n.name && generator?(w.value, seen + [n.name]) }
     end
   end
 end

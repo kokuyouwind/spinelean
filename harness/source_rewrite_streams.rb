@@ -40,20 +40,20 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| kernel?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| kernel?(n) }
       streams = @nodes.select { |n| stream(n) }
-      @own = @nodes.select { |n| n.is_a?(Prism::DefNode) && (RENAMED + %i[display]).include?(n.name) }
+      @own = @nodes.grep(Prism::DefNode).select { |n| (RENAMED + %i[display]).include?(n.name) }
       return if calls.empty? && @own.empty? && streams.all? { |n| simple?(n) }
 
-      @writes = @nodes.select { |n| (n.is_a?(Prism::GlobalVariableWriteNode) || n.is_a?(Prism::GlobalVariableTargetNode)) && NAMES.key?(n.name) }
+      @writes = @nodes.of(Prism::GlobalVariableWriteNode, Prism::GlobalVariableTargetNode).select { |n| (n.is_a?(Prism::GlobalVariableWriteNode) || n.is_a?(Prism::GlobalVariableTargetNode)) && NAMES.key?(n.name) }
       check(streams)
       @swapped = @writes.map { NAMES[_1.name] }.uniq
       check_ports if @swapped.any?
       calls.each { |n| kernel(n) }
       streams.each { |n| place(n) }
       @own.each { |d| rename(d) }
-      @nodes.each { |n| output(n) if n.is_a?(Prism::CallNode) && RENAMED.include?(n.name) && !@edits[n] }
-      @nodes.each { |n| printf(n) if n.is_a?(Prism::CallNode) && n.name == :printf }
+      @nodes.grep(Prism::CallNode).each { |n| output(n) if RENAMED.include?(n.name) && !@edits[n] }
+      @nodes.grep(Prism::CallNode).each { |n| printf(n) if n.name == :printf }
       @writes.each { |n| write(n) }
       prepend_definitions { definitions }
     end
@@ -86,7 +86,7 @@ module SourceRewrite
       up.is_a?(Prism::StatementsNode) && (!up.body.last.equal?(n) || @parent[up].is_a?(Prism::ProgramNode))
     end
 
-    def named?(name) = @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == name }
+    def named?(name) = @nodes.grep(Prism::DefNode).any? { |n| n.name == name }
 
     # いつも書き換える呼び出し
     def kernel?(n)
@@ -127,7 +127,7 @@ module SourceRewrite
     # `method(:puts)`
     def kernel_method?(n)
       c = @parent[@parent[n]]
-      c.is_a?(Prism::CallNode) && c.receiver.nil? && c.name == :method && @own.empty? && @nodes.none? { |w| w.is_a?(Prism::GlobalVariableWriteNode) && NAMES.key?(w.name) }
+      c.is_a?(Prism::CallNode) && c.receiver.nil? && c.name == :method && @own.empty? && @nodes.grep(Prism::GlobalVariableWriteNode).none? { |w| NAMES.key?(w.name) }
     end
 
     # `IO` を、クラスを調べる相手として書いているか
@@ -141,13 +141,13 @@ module SourceRewrite
 
     # `$stdout` などを差し替えるファイルで、どのクラスが `write` などを持つか
     def check_ports
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && (n.name == :pp || (n.name == :abort && @swapped.include?("err"))) }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && PORT.include?(n.unescaped.to_sym) && attribute?(n) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && (n.name == :pp || (n.name == :abort && @swapped.include?("err"))) }
+      raise GiveUp if @nodes.grep(Prism::SymbolNode).any? { |n| PORT.include?(n.unescaped.to_sym) && attribute?(n) }
 
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && PORT.include?(n.name) }
+      defs = @nodes.grep(Prism::DefNode).select { |n| PORT.include?(n.name) }
       raise GiveUp if defs.any? && code.match?(/\b(?:private|protected)\b/n)
 
-      writers = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :write }
+      writers = @nodes.grep(Prism::DefNode).select { |n| n.name == :write }
       @narrow, wide = writers.partition { |d| one_parameter?(d) }
       # 印は `write` と同じところに置く。クラスの名前で見分けると、そのクラスを書いた行より前の出力で NameError になる
       raise GiveUp unless @narrow.all? { |d| @parent[d].is_a?(Prism::StatementsNode) }
@@ -185,7 +185,7 @@ module SourceRewrite
     def owner_name(c) = c.is_a?(Prism::ConstantWriteNode) ? c.name.to_s : c.constant_path.slice
 
     def owners(name)
-      @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == name }.map { |d| owner_name(owner(d)) }.uniq
+      @nodes.grep(Prism::DefNode).select { |n| n.name == name }.map { |d| owner_name(owner(d)) }.uniq
     end
 
     def is_any(var, names) = names.map { |c| "#{var}.is_a?(#{c})" }.join(" || ")
@@ -258,7 +258,7 @@ module SourceRewrite
 
       name = owner_name(owner(d))
       raise GiveUp if !c.is_a?(Prism::ClassNode) || c.superclass || descendants(c).any? { |x| x.is_a?(Prism::CallNode) && x.receiver.nil? && %i[include prepend].include?(x.name) }
-      raise GiveUp if @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.superclass&.slice == name }
+      raise GiveUp if @nodes.grep(Prism::ClassNode).any? { |k| k.superclass&.slice == name }
 
       false
     end
@@ -291,7 +291,7 @@ module SourceRewrite
       as = n.arguments&.arguments.to_a
       raise GiveUp if as.size > 1 || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
       # `attr_reader :display` は `def __sr_display = @display`
-      readers = @nodes.select { |x| (x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode)) && x.unescaped == "display" }.map { |x| reader(x) || raise(GiveUp) }
+      readers = @nodes.of(Prism::SymbolNode, Prism::StringNode).select { |x| (x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode)) && x.unescaped == "display" }.map { |x| reader(x) || raise(GiveUp) }
       readers.each { |r| @edits[r] = -> { "def #{PREFIX}display = @display" } }
 
       port = -> { as.empty? ? target("out") : text(as[0]) }
@@ -348,7 +348,7 @@ module SourceRewrite
 
     # `$stdout` を差し替えるファイルの、レシーバなしの `p`
     def redirect
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :p && !n.variable_call?
         raise GiveUp if named?(:p)
 
@@ -435,7 +435,7 @@ module SourceRewrite
     private
 
     def plan
-      reads = @nodes.select { |n| n.is_a?(Prism::GlobalVariableReadNode) && VALUES.key?(n.name) }
+      reads = @nodes.grep(Prism::GlobalVariableReadNode).select { |n| VALUES.key?(n.name) }
       return if reads.empty? || code.match?(/\$-[0aFln]\b|English/n) || @src.match?(/\A#!.*\s-\w*[0aFln]/n)
       return if @nodes.any? { |n| n.is_a?(Prism::AliasGlobalVariableNode) || (n.class.name.match?(/GlobalVariable\w*(?:Write|Target)/) && VALUES.key?(n.name)) }
 

@@ -29,9 +29,9 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| list?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| list?(n) }
       # 名前が実行時に決まり、`send(:instance_variable_set, …)` もあると、ReflectionPass が書き換えないので、入れた変数の名前がわからない
-      return if @nodes.any? { |n| named_set?(n) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :instance_variable_set && !named?(n.arguments&.arguments&.first) }
+      return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| named_set?(n) } && @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_variable_set && !named?(n.arguments&.arguments&.first) }
       return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.include?(:instance_variables)
 
       @classes = @nodes.grep(Prism::ClassNode).select { |c| plain_class?(c) }
@@ -43,7 +43,7 @@ module SourceRewrite
       calls.each { |n| @edits[n] = -> { own?(n) ? "self.#{PREFIX}ivars(#{ordered?(n)})" : "#{PREFIX}ivars_of(#{text(n.receiver)}, #{ordered?(n)})" } }
       track if tracked?(calls)
       @classes.each { |c| add(c) }
-      set = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :instance_variable_set && !n.receiver.nil? }
+      set = @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_variable_set && !n.receiver.nil? }
       prepend_definitions do
         "def #{PREFIX}ivars_of(o, ordered); return o.#{PREFIX}ivars(ordered) if o.respond_to?(:#{PREFIX}ivars); " \
           "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless set}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
@@ -60,7 +60,7 @@ module SourceRewrite
     def plain_class?(c)
       return false unless c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && @parent[@parent[c]].is_a?(Prism::ProgramNode)
 
-      c.superclass.nil? || c.superclass.slice == "Object" || (c.superclass.is_a?(Prism::ConstantReadNode) && @nodes.any? { |k| k.is_a?(Prism::ClassNode) && k.name == c.superclass.name && plain_class?(k) })
+      c.superclass.nil? || c.superclass.slice == "Object" || (c.superclass.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.superclass.name && plain_class?(k) })
     end
 
     # self が、足したメソッドを持つクラスのオブジェクトか
@@ -119,7 +119,7 @@ module SourceRewrite
       return false if code.match?(/\b(?:instance_eval|instance_exec|define_method|eval|binding|protected|undef)\b/n) || reopened_write?
 
       writes = @nodes.select { |n| own_write?(n) }
-      attrs = @nodes.select { |n| attr?(n) }
+      attrs = @nodes.grep(Prism::CallNode).select { |n| attr?(n) }
       # 代入のメソッドを def で書くと、`o.a += 1` などは読めなくなる。受け手が変数のものは、分けて書ける
       names = attrs.flat_map { |n| n.arguments&.arguments || [] }.grep(Prism::SymbolNode).map(&:unescaped)
       return false if @nodes.any? { |n| compound?(n) && names.include?(n.read_name.to_s) && !(n.receiver.is_a?(Prism::LocalVariableReadNode) && n.is_a?(Prism::CallOperatorWriteNode) && !n.safe_navigation? && !heredocs_in?(n)) }
@@ -130,7 +130,7 @@ module SourceRewrite
     # 組み込みのクラス（Object など）を開き直したところで値を入れるか
     def reopened_write?
       @nodes.any? { |n| WRITES.any? { |k| n.is_a?(k) } && (c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)).is_a?(Prism::ClassNode) && !@classes.include?(c) } ||
-        @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[attr_writer attr_accessor].include?(n.name) && (c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)).is_a?(Prism::ClassNode) && !@classes.include?(c) }
+        @nodes.grep(Prism::CallNode).any? { |n| %i[attr_writer attr_accessor].include?(n.name) && (c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)).is_a?(Prism::ClassNode) && !@classes.include?(c) }
     end
 
     def compound?(n) = [Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode].any? { n.is_a?(_1) }
@@ -161,7 +161,7 @@ module SourceRewrite
 
     def track
       @tracked = true
-      names = @nodes.select { |n| attr?(n) }.flat_map { |n| (n.arguments&.arguments || []).map(&:unescaped) }
+      names = @nodes.grep(Prism::CallNode).select { |n| attr?(n) }.flat_map { |n| (n.arguments&.arguments || []).map(&:unescaped) }
       @nodes.each do |n|
         if compound?(n) && names.include?(n.read_name.to_s)
           o = n.receiver.slice
@@ -195,7 +195,7 @@ module SourceRewrite
     # c の initialize が値を入れる順の、わかるところまでと、最後までわかったか
     def sequence(c)
       d = @nodes.reverse.find { |n| n.is_a?(Prism::DefNode) && n.name == :initialize && n.receiver.nil? && @parent[@parent[n]].equal?(c) }
-      return [[], false] if descendants(c).any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :include } && @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :initialize && enclosing(n, Prism::ModuleNode) }
+      return [[], false] if descendants(c).any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :include } && @nodes.grep(Prism::DefNode).any? { |n| n.name == :initialize && enclosing(n, Prism::ModuleNode) }
       return above(c) if d.nil?
 
       out = []
@@ -243,7 +243,7 @@ module SourceRewrite
       return true if n.arguments&.arguments&.any? { |a| descendants(a).any?(Prism::SelfNode) } || %i[instance_eval instance_exec instance_variable_set binding eval].include?(n.name)
       return false unless n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
 
-      n.receiver || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name } || %i[send __send__ public_send method].include?(n.name) || n.name.end_with?("=")
+      n.receiver || @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name } || %i[send __send__ public_send method].include?(n.name) || n.name.end_with?("=")
     end
 
     # 名前 v の変数に値を入れうるところの数

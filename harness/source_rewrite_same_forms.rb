@@ -16,7 +16,7 @@ module SourceRewrite
     private
 
     def plan
-      @nodes.each do |n|
+      @nodes.of(Prism::CallNode, Prism::DefNode, Prism::ConstantPathNode, Prism::InterpolatedRegularExpressionNode, Prism::FlipFlopNode).each do |n|
         case n
         when Prism::CallNode then n.name == :stress= ? stress(n) : block_value(n)
         when Prism::DefNode then own_class(n)
@@ -46,7 +46,7 @@ module SourceRewrite
 
     # `1.times { proc(&b) }` の本体の最後か。times はブロックの値を使わない
     def discarded_times?(n, d)
-      return false if @nodes.any? { |x| x.is_a?(Prism::DefNode) && x.name == :times || x.is_a?(Prism::SymbolNode) && x.unescaped == "times" }
+      return false if @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |x| x.is_a?(Prism::DefNode) && x.name == :times || x.is_a?(Prism::SymbolNode) && x.unescaped == "times" }
 
       list = @parent[n]
       b = @parent[list]

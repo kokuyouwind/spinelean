@@ -58,18 +58,18 @@ module SourceRewrite
     private
 
     def plan
-      @asks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to? }
-      return if @asks.empty? && @nodes.none? { own?(_1) }
+      @asks = @nodes.grep(Prism::CallNode).select { |n| n.name == :respond_to? }
+      return if @asks.empty? && @nodes.grep(Prism::DefNode).none? { own?(_1) }
       # 組み込みのクラスにメソッドを足すライブラリと、Enumerator の子のクラス（next がないものがある）
       return if code.match?(ADDING) || code.match?(/\b(?:chain|Chain|product|Product|lazy|Lazy)\b/n) && code.match?(MADE["Enumerator"])
       return if helpers_redefined? || @nodes.any? { |n| space?(n) && CORE_NAMES.include?(n.name) && !(n.is_a?(Prism::ClassNode) && n.superclass) } || code.match?(/\bBasicObject\b/n)
-      if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :method_missing }
+      if @nodes.grep(Prism::DefNode).any? { |n| n.name == :method_missing }
         # `method_missing` のあるクラスの値の答えは、MissingPass が決める
-        return if @nodes.any? { own?(_1) }
+        return if @nodes.grep(Prism::DefNode).any? { own?(_1) }
 
         @only_modules = true
       end
-      return if (@nodes.none? { own?(_1) } && @asks.all? { plain?(_1) } && !code.match?(needed))
+      return if (@nodes.grep(Prism::DefNode).none? { own?(_1) } && @asks.all? { plain?(_1) } && !code.match?(needed))
 
       raise GiveUp if code.match?(/\bpublic\b.*\b(?:initialize|respond_to_missing\?)/n)
 
@@ -99,10 +99,10 @@ module SourceRewrite
     def read_file
       @entries, @singles = Array.new(2) { Hash.new { |h, m| h[m] = [] } }
       @read = {}.compare_by_identity
-      @marks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
+      @marks = @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
       spaces.each { |name, cs| cs.each { |c| read_body(name, c) } }
       raise GiveUp unless @marks.all? { @read[_1] }
-      raise GiveUp if @nodes.any? { stray?(_1) }
+      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::DefNode, Prism::AliasMethodNode, Prism::CallNode).any? { stray?(_1) }
     end
 
     # メソッドを増やすもののうち、クラス・モジュールの本体（`class << self` の中も）の文でないもの。条件やメソッドの中にあって、いつ動くかが
@@ -138,8 +138,8 @@ module SourceRewrite
     # クラス k の値が（single なら k 自身が）持つメソッドの表
     def table(k, single)
       (@tables ||= {})[[k, single]] ||= begin
-        raise GiveUp if late? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :extend && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
-        raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) || n.is_a?(Prism::SingletonClassNode) && !n.expression.is_a?(Prism::SelfNode) }
+        raise GiveUp if late? || @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+        raise GiveUp if @nodes.of(Prism::DefNode, Prism::SingletonClassNode).any? { |n| n.is_a?(Prism::DefNode) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) || n.is_a?(Prism::SingletonClassNode) && !n.expression.is_a?(Prism::SelfNode) }
 
         t = layers(k, single).reverse.reduce(Table.new([], [])) do |a, (open, hidden, lost)|
           Table.new((a.open | open) - hidden - (lost || []), (a.hidden | hidden) - open - (lost || []))
@@ -263,7 +263,7 @@ module SourceRewrite
     def record_of(k)
       return nil if spaces[k]
 
-      ws = @nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == k }
+      ws = @nodes.grep(Prism::ConstantWriteNode).select { |n| n.name == k }
       raise GiveUp if ws.size > 1 || ws.size == 1 && !(record?(ws[0].value) && top_write?(ws[0]))
 
       ws[0]&.value
@@ -288,7 +288,7 @@ module SourceRewrite
     # 別の名前にする def。中身は、値を比べるだけのもの
     def owns
       @owned, @missing = {}, {}
-      @nodes.select { own?(_1) }.each do |d|
+      @nodes.grep(Prism::DefNode).select { own?(_1) }.each do |d|
         c = @parent[@parent[d]]
         c = enclosing(d, Prism::ClassNode, Prism::ModuleNode) if @marks.any? { |m| m.equal?(enclosing(d, Prism::CallNode)) }
         raise GiveUp unless d.receiver.nil? && c && space?(c) && spaces[c.name]&.size == 1 && pure?(d)
@@ -298,7 +298,7 @@ module SourceRewrite
         rename(d)
       end
       # 名前で呼ぶと、変えた名前が見える
-      raise GiveUp if (@owned.any? || @missing.any?) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to_missing? || (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[respond_to? respond_to_missing?].include?(n.unescaped) }
+      raise GiveUp if (@owned.any? || @missing.any?) && @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode).any? { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to_missing? || (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[respond_to? respond_to_missing?].include?(n.unescaped) }
       raise GiveUp if @asks.any? { |n| n.is_a?(Prism::CallNode) && n.safe_navigation? } && @owned.any?
     end
 
@@ -325,7 +325,7 @@ module SourceRewrite
     def rename(d)
       name = d.name == :respond_to? ? OWN : MISSING
       supers = descendants(d).select { |s| s.is_a?(Prism::SuperNode) || s.is_a?(Prism::ForwardingSuperNode) }
-      above = ups(enclosing(d, Prism::ClassNode, Prism::ModuleNode).name).any? { |k| @nodes.any? { |x| x.is_a?(Prism::DefNode) && x.name == d.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.name == k } }
+      above = ups(enclosing(d, Prism::ClassNode, Prism::ModuleNode).name).any? { |k| @nodes.grep(Prism::DefNode).any? { |x| x.name == d.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.name == k } }
       # 上のクラスの def に届く super は、名前を変えればそのまま届く
       supers.each { |s| @edits[s] = -> { super_text(s, d) } } unless above
       raise GiveUp if above && enclosing(d, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::ModuleNode)
@@ -442,7 +442,7 @@ module SourceRewrite
     # --- 足す関数 ---
 
     def definitions
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && MARKS.include?(n.name) && n.receiver.nil? && top?(n) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| MARKS.include?(n.name) && n.receiver.nil? && top?(n) }
 
       return "" unless @used || @named || @owned.any?
 
@@ -492,7 +492,7 @@ module SourceRewrite
           raise GiveUp if ups(k).any? { |u| spaces[u] && (hidden_names(u) - t).any? { |m| @names.nil? || @names.include?(m) } }
         end
       end
-      records = @nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && record?(n.value) && top_write?(n) }.map(&:name).uniq
+      records = @nodes.grep(Prism::ConstantWriteNode).select { |n| record?(n.value) && top_write?(n) }.map(&:name).uniq
       records.each { |k| out << arm(instance_test(k), table(k, false)) }
       out.concat(class_arms(files + records))
       MADE.each { |k, made| out << arm("o.is_a?(#{k})", core_table(k)) if code.match?(made) }
@@ -524,9 +524,9 @@ module SourceRewrite
 
     # o が、ファイルのクラス k の値か。k を定義する前に尋ねうるなら、定数を読まずにクラスの名前で見る
     def instance_test(k)
-      at = spaces[k]&.first || @nodes.find { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == k }
+      at = spaces[k]&.first || @nodes.grep(Prism::ConstantWriteNode).find { |n| n.name == k }
       return "o.is_a?(#{k})" unless asked_before?(at)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[class to_s name inspect].include?(n.name) && (n.name == :class || singleton_def?(n)) } || at.is_a?(Prism::ConstantWriteNode)
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| %i[class to_s name inspect].include?(n.name) && (n.name == :class || singleton_def?(n)) } || at.is_a?(Prism::ConstantWriteNode)
 
       within_names([k, *spaces.each_key.select { |x| ups(x).include?(k) }].map(&:to_s), "o.class.to_s")
     end
@@ -569,7 +569,7 @@ module SourceRewrite
 
     # クラスやモジュールを値にしているなら、クラスそのものの表。決まらないものは、意味論の対象外で止める
     def class_arms(ks)
-      used = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && value_use?(n) }.map(&:name).uniq
+      used = @nodes.grep(Prism::ConstantReadNode).select { |n| value_use?(n) }.map(&:name).uniq
       used |= ks if code.match?(/\.class\b(?!\.)/n)
       ks |= used.select { |k| spaces[k] || CORE_NAMES.include?(k) && Object.const_defined?(k) && Object.const_get(k).is_a?(Module) }
       (used & ks).map do |k|

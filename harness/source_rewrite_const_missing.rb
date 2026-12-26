@@ -17,7 +17,7 @@ module SourceRewrite
     private
 
     def plan
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :const_missing }
+      defs = @nodes.grep(Prism::DefNode).select { |n| n.name == :const_missing }
       return if defs.empty? || code.match?(REFUSED) || error_parts_read?
 
       @written = @nodes.filter_map { |n| n.is_a?(Prism::ConstantPathNode) || n.is_a?(Prism::ConstantReadNode) ? nil : (SPACES.include?(n.class) ? n.constant_path.slice.split("::").last.to_sym : n.name) if n.class.name.match?(/Constant|ClassNode|ModuleNode/) && n.respond_to?(:name) }
@@ -25,7 +25,7 @@ module SourceRewrite
       defs.each { |d| raise GiveUp unless hook?(d) && early?(d) }
       @hooked = defs.map { path(owner(_1)) }.uniq
       defs.each { |d| define(d) }
-      @nodes.each do |n|
+      @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::CallNode).each do |n|
         case n
         when Prism::ConstantReadNode then bare(n)
         when Prism::ConstantPathNode then scoped(n)
@@ -72,7 +72,7 @@ module SourceRewrite
     # p の上のクラスの const_missing があるか
     def hook_above(p) = ancestors(p).any? { @hooked.include?(_1) && class?(_1) }
 
-    def class?(p) = @nodes.any? { |n| n.is_a?(Prism::ClassNode) && path(n) == p }
+    def class?(p) = @nodes.grep(Prism::ClassNode).any? { |n| path(n) == p }
 
     def hooked?(p) = @hooked.include?(p) || class?(p) && hook_above(p)
 

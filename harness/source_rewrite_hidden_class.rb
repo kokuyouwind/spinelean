@@ -15,10 +15,10 @@ module SourceRewrite
     private
 
     def address_inspect(up, ivars:)
-      undefined = @nodes.any? { |n| undefine?(n) && n.slice.match?(/\binspect\b/) }
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "inspect" && !undefine?(@parent[@parent[n]]) && !undefine?(@parent[n]) }
-      return if up != :Object && (undefined || @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :inspect })
-      raise GiveUp if undefined && @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Kernel].include?(n.constant_path.slice) }
+      undefined = @nodes.of(Prism::UndefNode, Prism::CallNode).any? { |n| undefine?(n) && n.slice.match?(/\binspect\b/) }
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "inspect" && !undefine?(@parent[@parent[n]]) && !undefine?(@parent[n]) }
+      return if up != :Object && (undefined || @nodes.grep(Prism::DefNode).any? { |n| n.name == :inspect })
+      raise GiveUp if undefined && @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Object Kernel].include?(n.constant_path.slice) }
 
       # Object に足した inspect（トップレベルの def も）があれば、そちらが呼ばれる
       plain = up == :Object && !ivars && !code.match?(IVARS_ADDED) && !@src.match?(TEXT_ASKED)
@@ -50,10 +50,10 @@ module SourceRewrite
       caught = @nodes.grep(Prism::RescueNode).filter_map(&:reference)
       raise GiveUp unless caught.all?(Prism::LocalVariableTargetNode)
       # 自作の inspect・message は、文字列を返すとは限らない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (shown ? %i[inspect message class] : %i[message class]).include?(n.name) && !n.slice.include?(PREFIX) && !added?(n) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| (shown ? %i[inspect message class] : %i[message class]).include?(n.name) && !n.slice.include?(PREFIX) && !added?(n) }
 
       caught = caught.map(&:name).uniq
-      @nodes.each do |n|
+      @nodes.of(Prism::CallNode, Prism::BlockArgumentNode, Prism::SymbolNode, Prism::LocalVariableReadNode, Prism::GlobalVariableReadNode).each do |n|
         case n
         when Prism::CallNode
           asked_class(n, hidden) if n.name == :class && n.receiver && !class_name?(n.receiver) && !constant_value?(n.receiver)
@@ -103,7 +103,7 @@ module SourceRewrite
     end
 
     def class_name?(n)
-      n.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(n.name) || @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == n.name })
+      n.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(n.name) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == n.name })
     end
 
     # 足したクラスの値にはならない、リテラル

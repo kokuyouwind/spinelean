@@ -102,17 +102,17 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| stored?(n) }
-      passed = @nodes.select { |n| passed?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| stored?(n) }
+      passed = @nodes.grep(Prism::CallNode).select { |n| passed?(n) }
       return if calls.empty? && passed.empty? || code.match?(REFLECT) || code.match?(MOVED) || original.match?(SHOWN) || reopened? || passes_to_each? || helpers_redefined?
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :yield } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
+      return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :yield } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
       names = (calls + passed).map(&:name).uniq
       # 組み込みのクラスのメソッドを、このファイルが定義し直しているか
       return if (names + [:each]).any? { |m| defs_of(m).any? { |d| (c = container(d)).is_a?(Prism::ClassNode) && CORE_NAMES.include?(c.name) } }
 
       @pushes = {}.compare_by_identity
-      @stops = @nodes.any? { |n| names?(n, EXTERNAL) } && !(no_outer_mutation?([]) && fixed_ivars? && !loop_value?)
+      @stops = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, EXTERNAL) } && !(no_outer_mutation?([]) && fixed_ivars? && !loop_value?)
       hide_classes({ KLASS => "Enumerator" }, [KLASS], shown: false)
       asked_kind
       calls.each { |n| @edits[n] = -> { "#{helper_name(n.name)}(#{[n.receiver, *arguments(n)].map { text(_1) }.join(", ")})" } }
@@ -122,7 +122,7 @@ module SourceRewrite
 
     # `x.is_a?(Enumerator)` は、代わりのクラスのオブジェクトでも真
     def asked_kind
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && %i[is_a? kind_of?].include?(n.name) && n.receiver && (a = arguments(n)[0]).is_a?(Prism::ConstantReadNode) && %i[Enumerator Enumerable].include?(a.name)
         next if n.safe_navigation? || enclosing(n, Prism::DefNode)&.name.to_s.start_with?(PREFIX)
 
@@ -132,7 +132,7 @@ module SourceRewrite
     end
 
     # 書き換える前の、コメントを除いた文面
-    def original = Pass.instance_method(:code).bind_call(Pass.new(@counter.original.b, Prism.parse(@counter.original).value, @counter))
+    def original = @original ||= Pass.instance_method(:code).bind_call(Pass.new(@counter.original.b, Prism.parse(@counter.original).value, @counter))
 
     def stored?(n) = named?(n) && n.block.nil?
 
@@ -154,9 +154,9 @@ module SourceRewrite
       return sets.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && proc_value?(w.value, [*seen, e.name]) } unless sets.any? { |n| n.is_a?(Prism::BlockParameterNode) }
 
       d = enclosing(e, Prism::DefNode)
-      return false unless sets.one? && d&.parameters&.block.equal?(sets[0]) && @nodes.none? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == d.name.to_s }
+      return false unless sets.one? && d&.parameters&.block.equal?(sets[0]) && @nodes.grep(Prism::SymbolNode).none? { |n| n.unescaped == d.name.to_s }
 
-      @nodes.none? { |n| n.is_a?(Prism::CallNode) && n.name == d.name && (n.block.nil? || n.block.is_a?(Prism::BlockArgumentNode) && !proc_value?(n.block.expression, [*seen, e.name])) }
+      @nodes.grep(Prism::CallNode).none? { |n| n.name == d.name && (n.block.nil? || n.block.is_a?(Prism::BlockArgumentNode) && !proc_value?(n.block.expression, [*seen, e.name])) }
     end
 
     # `if b then a.map(&b) end`・`b ? a.map(&b) : 0` の中
@@ -174,7 +174,7 @@ module SourceRewrite
       return false unless n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && n.receiver && !n.safe_navigation? && !heredocs_in?(n) && !n.receiver.is_a?(Prism::SelfNode)
       return false if arguments(n).size != (%i[each_slice each_cons].include?(n.name) ? 1 : 0) || arguments(n).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || a.is_a?(Prism::KeywordHashNode) }
       # クラスやモジュール自身のメソッド
-      return false if n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == n.receiver.name }
+      return false if n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == n.receiver.name }
       return false if original.match?(/\bdef\s+\w+\.#{Regexp.escape(n.name)}(?!\w)/n)
       return false if WALKS.include?(n.name) && (builtin_literal?(n.receiver) || walked?(n.receiver) || (sliced?(n.name) && @parent[n].is_a?(Prism::CallNode) && @parent[n].name == :first) || (n.receiver.is_a?(Prism::CallNode) && %i[step %].include?(n.receiver.name)) || !other_enumerable? || !defs_of(n.name).empty? || other_definition?(n.name))
 
@@ -196,19 +196,20 @@ module SourceRewrite
       return true if e.is_a?(Prism::ArrayNode) || also&.call(e)
       return false unless e.is_a?(Prism::LocalVariableReadNode)
 
-      sets = @nodes.select { |n| !n.equal?(e) && !n.is_a?(Prism::LocalVariableReadNode) && !n.is_a?(Prism::CallNode) && n.respond_to?(:name) && n.name == e.name }
+      @named ||= @nodes.select { |n| !n.is_a?(Prism::LocalVariableReadNode) && !n.is_a?(Prism::CallNode) && n.respond_to?(:name) }.group_by(&:name)
+      sets = @named.fetch(e.name, [])
       sets.any? && sets.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && (w.value.is_a?(Prism::ArrayNode) || also&.call(w.value)) }
     end
 
     # Hash を作りうるファイルか
-    def hashes? = @nodes.any? { |n| n.is_a?(Prism::HashNode) } || original.match?(/\b(?:Hash|to_h|group_by|tally|JSON|Marshal|ENV)\b/n)
+    def hashes? = @nodes.grep(Prism::HashNode).any? || original.match?(/\b(?:Hash|to_h|group_by|tally|JSON|Marshal|ENV)\b/n)
 
     # 配列・Hash・整数の Range のほかに、Enumerable のオブジェクトがありうるか
     def other_enumerable? = original.match?(/\binclude\b[^\n]*\bEnumerable\b|\bStruct\b|"\s*\.\.|\.\.\.?\s*"/n)
 
     # `loop { e.next }` の値は、StopIteration の result になる。代わりのクラスの例外は result を持たない
     def loop_value?
-      code.match?(/\bresult\b/n) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :loop && n.receiver.nil? && !discarded_loop?(n) }
+      code.match?(/\bresult\b/n) || @nodes.grep(Prism::CallNode).any? { |n| n.name == :loop && n.receiver.nil? && !discarded_loop?(n) }
     end
 
     def discarded_loop?(n)
@@ -237,7 +238,7 @@ module SourceRewrite
 
     # `xs.map(&b)`・`xs.map(&:to_s)` のように `&` で渡す名前。クラスが同じ名前のメソッドを定義していると、意味論は配列などのメソッドに Proc を渡せない
     def handed
-      @handed ||= @nodes.filter_map { |n| n.name if n.is_a?(Prism::CallNode) && n.receiver && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression }.uniq
+      @handed ||= @nodes.grep(Prism::CallNode).filter_map { |n| n.name if n.receiver && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression }.uniq
     end
 
     def holder_text(names)

@@ -39,8 +39,8 @@ module SourceRewrite
     private
 
     def plan
-      uses = @nodes.select { |n| sync_constant(n) }
-      timed = @nodes.select { |n| timed?(n) }
+      uses = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| sync_constant(n) }
+      timed = @nodes.grep(Prism::CallNode).select { |n| timed?(n) }
       used = uses.map { |n| sync_constant(n) }.uniq
       # 意味論の Mutex・Queue を、長い名前で書いたもの
       uses.each { |n| @edits[n] = -> { n.name.to_s } if n.is_a?(Prism::ConstantPathNode) && MODELED.include?(n.name) }
@@ -58,7 +58,7 @@ module SourceRewrite
       shovels if replaced.include?(:Queue)
       copies
       mixin_supers if replaced.include?(:MonitorMixin)
-      @nodes.each { |n| @edits[n] = -> { "" } if n.is_a?(Prism::CallNode) && n.name == :require && n.receiver.nil? && n.arguments&.arguments.to_a.map(&:slice).then { |as| as.size == 1 && as[0].match?(/\A["']monitor["']\z/) } && @root.statements.body.include?(n) }
+      @nodes.grep(Prism::CallNode).each { |n| @edits[n] = -> { "" } if n.name == :require && n.receiver.nil? && n.arguments&.arguments.to_a.map(&:slice).then { |as| as.size == 1 && as[0].match?(/\A["']monitor["']\z/) } && @root.statements.body.include?(n) }
       @renamed = replaced.uniq & SCOPED
       # `m.new_cond` の値と、その signal・broadcast の値
       @renamed |= [:ConditionVariable] if (replaced & %i[Monitor MonitorMixin]).any? && mentioned.include?(:new_cond)
@@ -124,12 +124,12 @@ module SourceRewrite
     end
 
     # `m.sleep(0.1)`
-    def sleeps? = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :sleep && n.receiver && n.receiver.slice != "Kernel" }
+    def sleeps? = @nodes.grep(Prism::CallNode).any? { |n| n.name == :sleep && n.receiver && n.receiver.slice != "Kernel" }
 
     def check(used)
       raise GiveUp if code.match?(HIDDEN)
 
-      @nodes.each do |n|
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantPathNode, Prism::CallNode).each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
           raise GiveUp if used.include?(n.name) || (n.is_a?(Prism::ClassNode) && n.superclass && sync_constant(n.superclass))
@@ -138,7 +138,7 @@ module SourceRewrite
         when Prism::ConstantPathNode then raise GiveUp if NAMES.key?(n.name) && !sync_constant(n)
         when Prism::CallNode
           # `q.pop(**o)`
-          raise GiveUp if n.receiver && TIMED.key?(n.name) && !timed?(n) && arguments(n).last.is_a?(Prism::KeywordHashNode) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+          raise GiveUp if n.receiver && TIMED.key?(n.name) && !timed?(n) && arguments(n).last.is_a?(Prism::KeywordHashNode) && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name }
         end
       end
     end
@@ -170,7 +170,7 @@ module SourceRewrite
     def timed_call(n)
       as = arguments(n)[0..-2]
       kind = TIMED.fetch(n.name)
-      raise GiveUp if n.safe_navigation? || n.block || as.any?(Prism::SplatNode) || heredocs_in?(n) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+      raise GiveUp if n.safe_navigation? || n.block || as.any?(Prism::SplatNode) || heredocs_in?(n) || @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name }
       raise GiveUp if kind == "pop" ? as.size > 1 : !as.size.between?(1, 2)
 
       value = arguments(n).last.elements[0].value
@@ -184,7 +184,7 @@ module SourceRewrite
 
     # `q << x`。代わりのクラスは `<<` を持たない
     def shovels
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :<< && n.receiver && !@edits[n] && ![Prism::ArrayNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode, Prism::SelfNode].any? { |k| n.receiver.is_a?(k) }
         raise GiveUp if arguments(n).size != 1 || n.safe_navigation? || n.block || heredocs_in?(n) || arguments(n)[0].is_a?(Prism::SplatNode)
 
@@ -195,7 +195,7 @@ module SourceRewrite
 
     # `x.freeze`・`x.dup`
     def copies
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && COPIES.include?(n.name) && n.receiver && !constant?(n.receiver) && !n.receiver.is_a?(Prism::InterpolatedStringNode) && !n.receiver.is_a?(Prism::ArrayNode)
         raise GiveUp if n.arguments || n.safe_navigation? || n.block || heredocs_in?(n)
 

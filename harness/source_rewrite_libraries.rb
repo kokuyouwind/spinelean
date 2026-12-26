@@ -80,9 +80,9 @@ module SourceRewrite
 
     def plan
       top = @root.statements.body
-      requires = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :require && n.receiver.nil? && library(n) }
+      requires = @nodes.grep(Prism::CallNode).select { |n| n.name == :require && n.receiver.nil? && library(n) }
       return if requires.empty? && !@src.include?("Forwardable")
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :require }
+      return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :require }
 
       @hoist = []
       seen = {}
@@ -138,7 +138,7 @@ module SourceRewrite
     def without_requires
       @without_requires ||= begin
         out = code.dup
-        @nodes.each { |n| out[n.location.start_offset, n.location.length] = " " * n.location.length if n.is_a?(Prism::CallNode) && n.name == :require }
+        @nodes.grep(Prism::CallNode).each { |n| out[n.location.start_offset, n.location.length] = " " * n.location.length if n.name == :require }
         out
       end
     end
@@ -167,10 +167,10 @@ module SourceRewrite
 
     def library_class(lib, node)
       name = CLASS_OF[lib]
-      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
-      return if @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.delete_prefix("::") == name.to_s }
+      return if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == name }
+      return if @nodes.grep(Prism::ClassNode).any? { |n| n.superclass&.slice&.delete_prefix("::") == name.to_s }
       return date(node) if lib == "date"
-      return if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == name }
+      return if @nodes.grep(Prism::ConstantPathNode).any? { |n| n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == name }
       return if MISSING[lib] && !(MISSING[lib] & called).empty?
       return if without_requires.match?(REFLECTIVE) || (lib == "strscan" && code.include?("\\K"))
       return json(node) if lib == "json"
@@ -200,7 +200,7 @@ module SourceRewrite
       keep = {}
       queue = defs.keys & (names + ALWAYS + ALSO.fetch(lib, []))
       queue.delete(:==) unless compares?
-      queue << :to_s if defs.key?(:to_s) && (names.include?(:puts) || names.include?(:print) || @nodes.any? { |n| n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) })
+      queue << :to_s if defs.key?(:to_s) && (names.include?(:puts) || names.include?(:print) || @nodes.of(Prism::EmbeddedStatementsNode, Prism::EmbeddedVariableNode).any? { |n| n.is_a?(Prism::EmbeddedStatementsNode) || n.is_a?(Prism::EmbeddedVariableNode) })
       while (m = queue.shift)
         next if keep[m]
 
@@ -220,8 +220,8 @@ module SourceRewrite
 
     # 値どうしの `==` が起こりうるか。書いた値との比較は、ライブラリのオブジェクトの `==` でなくても同じ結果になる
     def compares?
-      @nodes.any? do |n|
-        n.is_a?(Prism::CallNode) && (%i[== !=].include?(n.name) ? [n.receiver, *n.arguments&.arguments].none? { |x| x.nil? || constant?(x) } : (OperatorPass::EQUALITY + %i[include? member?]).include?(n.name))
+      @nodes.grep(Prism::CallNode).any? do |n|
+        (%i[== !=].include?(n.name) ? [n.receiver, *n.arguments&.arguments].none? { |x| x.nil? || constant?(x) } : (OperatorPass::EQUALITY + %i[include? member?]).include?(n.name))
       end
     end
 
@@ -234,14 +234,14 @@ module SourceRewrite
     # OpenStruct の項目を読み書きするメソッド。`o.x` は、項目がなければ nil
     def members
       _, defs = LibraryPass.source("ostruct")
-      asked = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to? }
+      asked = @nodes.grep(Prism::CallNode).select { |n| n.name == :respond_to? }
       # OpenStruct は、もとのメソッドに `!` をつけた別名を持つ
       return nil if called.any? { |m| m.end_with?("!") && (defs.key?(m[0..-2].to_sym) || CoreMethods::OBJECT.include?(m[0..-2])) }
       return nil if asked.any? || without_requires.match?(/\b(?:uniq|tally|to_set|Set|group_by|send|__send__|public_send|method)\b/n)
 
       fixed = defs.keys | hiding(defs.keys)
       writes, reads = (called - fixed).partition { _1.end_with?("=") }
-      with_args = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver && n.arguments }.map(&:name)
+      with_args = @nodes.grep(Prism::CallNode).select { |n| n.receiver && n.arguments }.map(&:name)
       reads.select { _1.match?(/\A[a-z_]\w*[?!]?\z/) && !_1.start_with?("__sr") && _1 != :new }.map { |m|
         with_args.include?(m) ? "def #{m}(*a) = a.empty? ? @table[:#{m}] : __sr_out_of_model(\"an OpenStruct member called with arguments\")" : "def #{m} = @table[:#{m}]"
       } + writes.select { _1.match?(/\A[a-z_]\w*=\z/) }.map { |m| "def #{m}(value); __sr_store(:#{m.to_s.chomp("=")}, value); end" }
@@ -256,13 +256,13 @@ module SourceRewrite
     def date(node)
       return if without_requires.gsub(/\b(?:dup|clone|encoding|frozen\?)(?!\w)/n, "").match?(REFLECTIVE) || without_requires.match?(/DateTime/n) || !(MISSING["date"] & mentioned).empty?
 
-      paths = @nodes.select { |n| n.is_a?(Prism::ConstantPathNode) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == :Date }
+      paths = @nodes.grep(Prism::ConstantPathNode).select { |n| n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == :Date }
       return unless paths.all? { |n| n.name == :Error || DATE_CONSTANTS.key?(n.name) }
 
       paths.each { |n| @edits[n] = -> { DATE_CONSTANTS[n.name] } unless n.name == :Error }
       text = build("date", mentioned + (@nodes.any?(Prism::HashPatternNode) ? [:deconstruct_keys] : []) + (hashed? ? %i[eql? hash] : []))
       # `Date::Error` の名前がどこに出るかを追えないファイルでは、正しくない日付は意味論の対象外にする
-      named = paths.any? { |n| n.name == :Error } || @nodes.none? { |n| n.is_a?(Prism::RescueNode) && n.reference } && !code.match?(/\$!/n)
+      named = paths.any? { |n| n.name == :Error } || @nodes.grep(Prism::RescueNode).none? { |n| n.reference } && !code.match?(/\$!/n)
       text = named ? text.sub("include Comparable; ", "include Comparable; class Error < ArgumentError; end; ") : text.gsub('raise(Error, "invalid date")', "#{PREFIX}out_of_model(\"an invalid date\")")
       @edits[node] = -> { text }
     end
@@ -287,16 +287,16 @@ module SourceRewrite
     JSON_CALLS = %i[generate pretty_generate dump parse].freeze
 
     def json(node)
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :JSON }
-      uses = @nodes.count { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :JSON }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :JSON }
+      uses = @nodes.grep(Prism::ConstantReadNode).count { |n| n.name == :JSON }
       return unless uses == calls.size && calls.all? { json_call?(_1) }
 
-      defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :to_json }
+      defs = @nodes.grep(Prism::DefNode).select { |n| n.name == :to_json }
       own = defs.map { |d| json_owner(d) }
       return if own.any?(&:nil?) || (own.any? && calls.any? { _1.name == :pretty_generate })
-      return if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "to_json" }
+      return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "to_json" }
 
-      sends = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :to_json }
+      sends = @nodes.grep(Prism::CallNode).select { |n| n.name == :to_json }
       return unless sends.all? { |n| n.receiver && !n.safe_navigation? && n.block.nil? && json_arguments?(n) }
 
       sends.each { |n| @edits[n] = -> { "__sr_to_json(#{text(n.receiver)}, 1)" } }
@@ -370,14 +370,14 @@ module SourceRewrite
                    def_single_delegator: :one, def_single_delegators: :many }.freeze
 
     def forwardable(node)
-      extends = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :extend && n.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::ConstantReadNode) && %i[Forwardable SingleForwardable].include?(a.name) } }
-      uses = @nodes.count { |n| n.is_a?(Prism::ConstantReadNode) && %i[Forwardable SingleForwardable].include?(n.name) }
+      extends = @nodes.grep(Prism::CallNode).select { |n| n.name == :extend && n.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::ConstantReadNode) && %i[Forwardable SingleForwardable].include?(a.name) } }
+      uses = @nodes.grep(Prism::ConstantReadNode).count { |n| %i[Forwardable SingleForwardable].include?(n.name) }
       return unless extends.all? { |n| n.receiver.nil? && n.arguments.arguments.size == 1 && class_body?(n) } && uses == extends.size
 
       return if code.match?(/\b(?:class_eval|module_eval|instance_eval|eval)\b/n)
 
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && DELEGATORS.key?(n.name) }
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[instance_delegate single_delegate delegate].include?(n.name) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && DELEGATORS.key?(n.name) }
+      return if @nodes.grep(Prism::CallNode).any? { |n| %i[instance_delegate single_delegate delegate].include?(n.name) }
 
       texts = calls.to_h { |n| [n, class_body?(n) && delegators(n, extends)] }.compare_by_identity
       return unless texts.values.all?
@@ -414,10 +414,10 @@ module SourceRewrite
       return nil if single && name.match?(/\W\z/) && !name.match?(/\w[?!]\z/)
       return name.match?(/\A[a-z_]\w*=\z/) ? "#{head}(v); #{target}.#{method.chomp("=")} = v; end" : nil if method.match?(/\A[a-z_]\w*=\z/)
 
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == name.to_sym }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == name.to_sym }
       return nil if calls.any? { |c| c.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) } }
       return "#{head}; return #{target}.each unless block_given?; #{target}.each { |x| yield x }; end" if method == "each" && name == "each"
-      return nil if @nodes.any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name && @parent[n].is_a?(Prism::BlockArgumentNode) && !method.match?(/\A[a-z_]/) }
+      return nil if @nodes.grep(Prism::SymbolNode).any? { |n| n.unescaped == name && @parent[n].is_a?(Prism::BlockArgumentNode) && !method.match?(/\A[a-z_]/) }
 
       block = calls.any?(&:block)
       sizes = (calls.map { |c| c.arguments&.arguments.to_a.size } | (calls.empty? ? [0] : [])).sort

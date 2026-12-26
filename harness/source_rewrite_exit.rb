@@ -24,13 +24,13 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| quits?(n) }
-      made = @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :SystemExit }
+      calls = @nodes.grep(Prism::CallNode).select { |n| quits?(n) }
+      made = @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == :SystemExit }
       return if (calls.empty? && !made) || code.match?(HIDDEN) || helpers_redefined?
-      return if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && NAMES.include?(n.name)) || (n.is_a?(Prism::SymbolNode) && NAMES.include?(n.unescaped.to_sym)) }
-      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.slice == "SystemExit" }
-      return if @nodes.any? { |n| n.is_a?(Prism::PostExecutionNode) || n.is_a?(Prism::XStringNode) || n.is_a?(Prism::InterpolatedXStringNode) || (n.is_a?(Prism::CallNode) && LEFT.include?(n.name)) }
-      return if @nodes.any? { |n| n.is_a?(Prism::PreExecutionNode) || (n.is_a?(Prism::ReturnNode) && enclosing(n, Prism::DefNode, Prism::LambdaNode).nil?) }
+      return if @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && NAMES.include?(n.name)) || (n.is_a?(Prism::SymbolNode) && NAMES.include?(n.unescaped.to_sym)) }
+      return if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.slice == "SystemExit" }
+      return if @nodes.of(Prism::PostExecutionNode, Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::CallNode).any? { |n| n.is_a?(Prism::PostExecutionNode) || n.is_a?(Prism::XStringNode) || n.is_a?(Prism::InterpolatedXStringNode) || (n.is_a?(Prism::CallNode) && LEFT.include?(n.name)) }
+      return if @nodes.of(Prism::PreExecutionNode, Prism::ReturnNode).any? { |n| n.is_a?(Prism::PreExecutionNode) || (n.is_a?(Prism::ReturnNode) && enclosing(n, Prism::DefNode, Prism::LambdaNode).nil?) }
       return if calls.any? { |n| !callable?(n) } || !bodies_plain?
 
       @seen = code.gsub(/\brescue Exception; #{PREFIX}run_hooks; raise; end/n, "").match?(SEEN)
@@ -95,7 +95,7 @@ module SourceRewrite
     # 終わるときのブロックが、ほかの例外で終わりかけているところを `exit` で終わらせると、CRuby は前の例外を標準エラーに出してから、
     # `exit` の状態で終わる。意味論の終わり方は1つなので、対象外で止める
     def note_failures
-      run = @nodes.find { |n| n.is_a?(Prism::DefNode) && n.name == :"#{PREFIX}run_hooks" } or return
+      run = @nodes.grep(Prism::DefNode).find { |n| n.name == :"#{PREFIX}run_hooks" } or return
       @failed = "$#{PREFIX}failed"
       call = descendants(run).find { |n| n.is_a?(Prism::CallNode) && n.name == :call }
       @edits[call] = -> { "(#{PREFIX}note($!); #{inner(call)})" }

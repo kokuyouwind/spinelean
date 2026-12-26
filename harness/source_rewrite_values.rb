@@ -24,9 +24,9 @@ module SourceRewrite
     private
 
     def plan
-      news = @nodes.select { |n| object_new?(n) }
+      news = @nodes.grep(Prism::CallNode).select { |n| object_new?(n) }
       return if news.empty? || @root.statements.body.empty? || code.match?(REFLECTION)
-      return if @nodes.any? { |n| called?(n) || symbol_class?(n) || (n.is_a?(Prism::CallNode) && OF_CLASS.include?(n.name) && !of_class?(n)) || (n.is_a?(Prism::ClassNode) && %i[Object BasicObject].include?(n.name)) || mixed_in?(n) }
+      return if @nodes.of(Prism::DefNode, Prism::SymbolNode, Prism::CallNode, Prism::ClassNode).any? { |n| called?(n) || symbol_class?(n) || (n.is_a?(Prism::CallNode) && OF_CLASS.include?(n.name) && !of_class?(n)) || (n.is_a?(Prism::ClassNode) && %i[Object BasicObject].include?(n.name)) || mixed_in?(n) }
 
       news.each { |n| @edits[n] = -> { "#{NAME}.new" } }
       @nodes.each do |n|
@@ -42,7 +42,7 @@ module SourceRewrite
       end
       names
       shown = address_inspect(:Object, ivars: false)
-      asked = @nodes.any? { |n| class_call?(n) || (n.is_a?(Prism::BlockArgumentNode) && class_symbol?(n.expression)) }
+      asked = @nodes.of(Prism::CallNode, Prism::BlockArgumentNode).any? { |n| class_call?(n) || (n.is_a?(Prism::BlockArgumentNode) && class_symbol?(n.expression)) }
       prepend_definitions { "class #{NAME}; attr_writer :#{PREFIX}w;#{shown} end;#{" def #{CLASS_OF}(k); #{same_class("k", NAME)} ? Object : k; end;" if asked}" }
     rescue GiveUp
       @edits.clear
@@ -67,7 +67,7 @@ module SourceRewrite
       return false unless n.is_a?(Prism::CallNode) && n.name == :class && n.receiver && !own_self?(n.receiver) && n.arguments.nil? && n.block.nil?
 
       up = @parent[n]
-      !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (up.name == :new || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == up.name && enclosing(d, Prism::ClassNode, Prism::ModuleNode) && (d.receiver || enclosing(d, Prism::SingletonClassNode) || !Class.method_defined?(d.name)) }))
+      !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (up.name == :new || @nodes.grep(Prism::DefNode).any? { |d| d.name == up.name && enclosing(d, Prism::ClassNode, Prism::ModuleNode) && (d.receiver || enclosing(d, Prism::SingletonClassNode) || !Class.method_defined?(d.name)) }))
     end
 
     # クラスの def に直に書いた self は、Object.new の値にならない。ブロックの self は instance_exec で、トップレベルの def の self は
@@ -88,7 +88,7 @@ module SourceRewrite
       return enclosing(n, Prism::DefNode).nil? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? if r.nil? || r.is_a?(Prism::SelfNode)
       return true if class_call?(r)
 
-      r.is_a?(Prism::ConstantReadNode) && !%i[Object BasicObject].include?(r.name) && (CORE_NAMES.include?(r.name) || @nodes.any? { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && k.name == r.name })
+      r.is_a?(Prism::ConstantReadNode) && !%i[Object BasicObject].include?(r.name) && (CORE_NAMES.include?(r.name) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && k.name == r.name })
     end
 
     # `x.instance_of?(Object)` の Object。書き換えた後は、Object だけの値は main のほかにない
@@ -97,7 +97,7 @@ module SourceRewrite
 
       c = @parent[up]
       return false unless c.is_a?(Prism::CallNode) && c.name == :instance_of?
-      raise GiveUp if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :instance_of? } || code.match?(/\bObject#{PREFIX}\d/n)
+      raise GiveUp if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || @nodes.grep(Prism::DefNode).any? { |d| d.name == :instance_of? } || code.match?(/\bObject#{PREFIX}\d/n)
 
       true
     end
@@ -144,8 +144,8 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Regexp && !n.safe_navigation? && !heredocs_in?(n) }
-      return if calls.empty? || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) && n.name == :Regexp) || (n.is_a?(Prism::DefNode) && !n.receiver.nil? && n.receiver.slice == "Regexp") }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Regexp && !n.safe_navigation? && !heredocs_in?(n) }
+      return if calls.empty? || @nodes.of(Prism::ClassNode, Prism::DefNode).any? { |n| (n.is_a?(Prism::ClassNode) && n.name == :Regexp) || (n.is_a?(Prism::DefNode) && !n.receiver.nil? && n.receiver.slice == "Regexp") }
 
       calls.each { |n| call(n, n.arguments&.arguments || []) }
       return unless @escape || @union
@@ -166,7 +166,7 @@ module SourceRewrite
         @edits[n] = -> { "#{PREFIX}re_escape(#{text(as[0])})" }
       when :union
         # `/…/n` は、ほかの組み合わせで結果の encoding が変わる
-        return if !plain_builtins? || @nodes.any? { |x| (x.is_a?(Prism::RegularExpressionNode) || x.is_a?(Prism::InterpolatedRegularExpressionNode)) && x.ascii_8bit? }
+        return if !plain_builtins? || @nodes.of(Prism::RegularExpressionNode, Prism::InterpolatedRegularExpressionNode).any? { |x| (x.is_a?(Prism::RegularExpressionNode) || x.is_a?(Prism::InterpolatedRegularExpressionNode)) && x.ascii_8bit? }
 
         @union = true
         @edits[n] = -> { "#{PREFIX}re_union([#{as.map { |a| text(a) }.join(", ")}])" }

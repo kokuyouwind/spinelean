@@ -7,7 +7,7 @@ module SourceRewrite
     private
 
     def plan
-      news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new && range?(n.receiver) && !n.safe_navigation? }
+      news = @nodes.grep(Prism::CallNode).select { |n| n.name == :new && range?(n.receiver) && !n.safe_navigation? }
       return if news.empty? || redefined?
 
       news.each do |n|
@@ -27,7 +27,7 @@ module SourceRewrite
     def redefined?
       return true if code.match?(/\bRange\s*\.\s*(?:extend|prepend|singleton_class|define_singleton_method|\w+_e(?:val|xec))\b/n)
 
-      @nodes.any? do |n|
+      @nodes.of(Prism::DefNode, Prism::AliasMethodNode, Prism::CallNode, Prism::ConstantWriteNode, Prism::ClassNode).any? do |n|
         case n
         when Prism::DefNode then %i[new initialize].include?(n.name) && (range?(n.receiver) || inside_owner?(n))
         when Prism::AliasMethodNode then n.new_name.is_a?(Prism::SymbolNode) && %w[new initialize].include?(n.new_name.unescaped) && inside_owner?(n)

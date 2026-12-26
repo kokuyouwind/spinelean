@@ -25,20 +25,20 @@ module SourceRewrite
 
     def plan
       @blanks = {}
-      @nodes.each { |n| @blanks[n.name] = n if n.is_a?(Prism::ClassNode) && blank?(n) }
+      @nodes.grep(Prism::ClassNode).each { |n| @blanks[n.name] = n if blank?(n) }
       return if @blanks.empty?
       raise GiveUp if code.match?(HIDDEN) || @blanks.values.any? { |c| !readable?(c) }
 
-      @tops = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }.map(&:name)
-      raise GiveUp if @nodes.any? { |n| root?(n) || hidden_use?(n) }
+      @tops = @nodes.grep(Prism::DefNode).select { |n| n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }.map(&:name)
+      raise GiveUp if @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::DefinedNode, Prism::CallNode, Prism::WhenNode).any? { |n| root?(n) || hidden_use?(n) }
 
       # クラスの、BasicObject の側から順に、定義したメソッドの名前
       @names = @blanks.to_h { |k, c| [k, names(c)] }
       @missing = @blanks.keys.select { |k| chain(k).any? { |u| @names[u].include?(:method_missing) } }
       @guards = {}
       @blanks.each_value { |c| edit_class(c) }
-      @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) }
-      @nodes.each { |n| symbol(n) if n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) }
+      @nodes.grep(Prism::CallNode).each { |n| call(n) }
+      @nodes.of(Prism::SymbolNode, Prism::StringNode).each { |n| symbol(n) if n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) }
       raise GiveUp if front? && @blanks.each_value.any? { |c| named_before?(c) }
 
       # 見張りがクラスの定義より前に呼ばれうるときは、クラスも先に作る
@@ -56,7 +56,7 @@ module SourceRewrite
     # トップレベルの、1度だけ開く、def と attr_* だけのクラスか
     def readable?(c)
       c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode) && !heredocs_in?(c) &&
-        @nodes.count { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && k.name == c.name } == 1 && (c.body.nil? || c.body.is_a?(Prism::StatementsNode)) &&
+        @nodes.of(Prism::ClassNode, Prism::ModuleNode).count { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && k.name == c.name } == 1 && (c.body.nil? || c.body.is_a?(Prism::StatementsNode)) &&
         members(c).all? do |d|
           case d
           when Prism::DefNode then d.receiver.nil? && !%i[respond_to? respond_to_missing? class initialize_copy is_a? raise].include?(d.name)
@@ -125,7 +125,7 @@ module SourceRewrite
 
     # クラスを先に作るか。ErrorFieldsPass が足した関数は、控える変数を作る文より後で B を見る
     def front?
-      early? && !@guards.empty? || @nodes.any? { |n| n.is_a?(Prism::GlobalVariableWriteNode) && n.name.start_with?("$#{PREFIX}") && n.location.start_offset < @blanks.values.map { |c| c.location.start_offset }.max }
+      early? && !@guards.empty? || @nodes.grep(Prism::GlobalVariableWriteNode).any? { |n| n.name.start_with?("$#{PREFIX}") && n.location.start_offset < @blanks.values.map { |c| c.location.start_offset }.max }
     end
 
     # 最後の B の定義より前に、メソッドを呼びうる文があるか
@@ -133,7 +133,7 @@ module SourceRewrite
       return @early unless @early.nil?
 
       last = @blanks.values.map { |c| c.location.start_offset }.max
-      @early = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.location.start_offset < last && enclosing(n, Prism::DefNode).nil? && !(n.receiver.nil? && %i[attr_reader attr_writer attr_accessor private protected public require].include?(n.name)) }
+      @early = @nodes.grep(Prism::CallNode).any? { |n| n.location.start_offset < last && enclosing(n, Prism::DefNode).nil? && !(n.receiver.nil? && %i[attr_reader attr_writer attr_accessor private protected public require].include?(n.name)) }
     end
 
     # 足すメソッド
@@ -210,7 +210,7 @@ module SourceRewrite
     def named_class?(n) = (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && class_name?(n.name) && !value_name?(n.name)
 
     # クラスやモジュールのほかの値を入れた定数の名前か。同じ名前が、別の場所ではクラスのこともある
-    def value_name?(name) = @nodes.any? { |c| c.is_a?(Prism::ConstantWriteNode) && c.name == name && !maker?(c.value) }
+    def value_name?(name) = @nodes.grep(Prism::ConstantWriteNode).any? { |c| c.name == name && !maker?(c.value) }
 
     def maker?(v) = v.is_a?(Prism::CallNode) && v.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data Class Module].include?(v.receiver.name)
 
@@ -251,11 +251,11 @@ module SourceRewrite
     private
 
     def plan
-      return if @nodes.none? { |n| basic_new?(n) } || @src.match?(/^__END__$/n)
+      return if @nodes.grep(Prism::CallNode).none? { |n| basic_new?(n) } || @src.match?(/^__END__$/n)
       # 同じ名前のクラスを開き直しているか、代入している
-      raise GiveUp if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ConstantWriteNode)) && n.name == :BasicObject }
+      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ConstantWriteNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ConstantWriteNode)) && n.name == :BasicObject }
 
-      @nodes.each { |n| @edits[n] = -> { "#{NAME}.new" } if basic_new?(n) }
+      @nodes.grep(Prism::CallNode).each { |n| @edits[n] = -> { "#{NAME}.new" } if basic_new?(n) }
       names
       prepend_definitions { "class #{NAME} < BasicObject; end;" }
     rescue GiveUp

@@ -44,15 +44,15 @@ module SourceRewrite
 
     def plan
       @env = {}.compare_by_identity
-      @makers = @nodes.select { |n| maker?(n) }
-      @namers = @nodes.select { |n| namer?(n) }
-      @texts = @nodes.select { |n| text_maker?(n) }
+      @makers = @nodes.grep(Prism::CallNode).select { |n| maker?(n) }
+      @namers = @nodes.grep(Prism::CallNode).select { |n| namer?(n) }
+      @texts = @nodes.grep(Prism::CallNode).select { |n| text_maker?(n) }
       return if (@makers + @namers + @texts).empty? && !@src.include?("define_method") || code.match?(HIDDEN) || redefined?
 
       @makers.each { |m| @edits[m] = -> { maker_text(m) } }
       @namers.each { |m| @edits[m] = -> { namer_text(m) } }
       @texts.each { |m| @edits[m] = -> { eval_text(m) } }
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode)
 
         if n.name == :define_method && (t = copied(n))
@@ -64,7 +64,7 @@ module SourceRewrite
         end
       end
       variables
-      @nodes.each { |d| @edits[d] = -> { refusing(d) } if d.is_a?(Prism::DefNode) && keyworded?(d) && class_function?(d) && surely_makes?(d) }
+      @nodes.grep(Prism::DefNode).each { |d| @edits[d] = -> { refusing(d) } if keyworded?(d) && class_function?(d) && surely_makes?(d) }
     end
 
     # 呼ぶと必ず define_method などに着く関数か
@@ -125,7 +125,7 @@ module SourceRewrite
       k = @parent[@parent[n]]
       return nil unless f.is_a?(Prism::SymbolNode) && k.is_a?(Prism::ClassNode) && as[0].is_a?(Prism::SymbolNode)
 
-      ds = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == f.unescaped.to_sym && d.receiver.nil? }
+      ds = @nodes.grep(Prism::DefNode).select { |d| d.name == f.unescaped.to_sym && d.receiver.nil? }
       return nil unless ds.size == 1 && @parent[@parent[ds[0]]].equal?(k) && ds[0].location.end_offset <= n.location.start_offset
       return nil if direct(k).any? { |s| s.is_a?(Prism::CallNode) && %i[private protected].include?(s.name) } || descendants(ds[0]).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) || (x.is_a?(Prism::CallNode) && %i[__method__ __callee__].include?(x.name)) }
 
@@ -166,9 +166,9 @@ module SourceRewrite
 
     # 式展開の値を入れた文字列を読んで、ブロックにする。ブロックは EvalBlockPass が本体の文にする
     def eval_text(m)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[class_eval module_eval].include?(n.name) }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| %i[class_eval module_eval].include?(n.name) }
       # 例外の name が、文面に同じ名前があるかで変わる（EvalTextPass と同じ）
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) && n.arguments&.arguments&.any?(Prism::StringNode) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[remove_method undef_method].include?(n.name) && n.arguments&.arguments&.any?(Prism::StringNode) }
       return "#{PREFIX}out_of_model(\"a class body in a string\")" if place(m).nil?
 
       t = m.arguments.arguments[0]
@@ -295,7 +295,7 @@ module SourceRewrite
     # 名前 f のメソッドを、レシーバをつけて呼ぶか、あるかどうかを尋ねるかもしれないか
     def called_on_value?(f)
       code.match?(/\b(?:respond_to\?|public_send|public_method|\w*methods|method_defined\?|public_method_defined\?|private_method_defined\?|private|public)(?!\w)/n) ||
-        @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == f && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+        @nodes.grep(Prism::CallNode).any? { |n| n.name == f && n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
     end
 
     # 引数の並びの文面と、本体の始まる位置
@@ -470,7 +470,7 @@ module SourceRewrite
 
     def last_name(p) = p.respond_to?(:name) && (p.is_a?(Prism::ConstantReadNode) || p.is_a?(Prism::ConstantPathNode)) ? p.name : nil
 
-    def spaces = @spaces ||= @nodes.select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) }.group_by { last_name(_1.constant_path) }
+    def spaces = @spaces ||= @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) }.group_by { last_name(_1.constant_path) }
 
     # クラス・モジュール name の関数 f の定義（自分・extend したモジュール・上のクラス）で、at より前に書いたもの
     def functions(name, f, at, seen = [])
@@ -596,7 +596,7 @@ module SourceRewrite
       return if place_of(d).then { |c| (c.is_a?(Prism::SingletonClassNode) ? place_of(c) : c).equal?(k) }
 
       descendants(d).grep(Prism::ConstantReadNode).map(&:name).uniq.each do |c|
-        tops = @nodes.select { |n| (n.is_a?(Prism::ConstantWriteNode) && n.name == c) || ((n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && last_name(n.constant_path) == c) }
+        tops = @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ConstantWriteNode) && n.name == c) || ((n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && last_name(n.constant_path) == c) }
         raise GiveUp unless tops.all? { @parent[@parent[_1]].is_a?(Prism::ProgramNode) } && (tops.any? || CORE_NAMES.include?(c))
       end
     end
