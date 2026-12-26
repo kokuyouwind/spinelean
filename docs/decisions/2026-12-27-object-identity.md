@@ -23,6 +23,9 @@ Spinel のテストのうち 179 本が、同じオブジェクトかどうか�
   何も凍結しないプログラムでだけ偽と答える
 - **`encoding`**: Spinel は US-ASCII を持たないので、ASCII だけの String の `encoding` も UTF-8 と答える。ASCII-8BIT の String を、意味論が
   バイト列でなく値で持ちうるプログラム（`binary_text?`）では、対象外のまま
+- **比べる途中の書き換え**: `==` が比べている配列・Hash・Struct を書き換えたら、結果が偽でも対象外で止める（CRuby の Hash は、途中でキーを足すと
+  RuntimeError）。Set に渡した `each` が受け手を書き換える形は、`&`・`merge`・`subtract`・`replace` では CRuby・Spinel と同じ順で動かし
+  （`merge`・`subtract`・`replace` は、CRuby は渡されるたびに書き換え、Spinel は先に全部を集める）、ほかの演算は対象外で止める
 - **`+:a.to_s`**: CRuby の `Symbol#to_s` は、書き換えていないあいだの `+s` が写しを返す（凍結はしていない）。`+x` を書くプログラムでは、
   CRuby モードのこの String を同一性の決まらない値にする（`%made_plus`）。`equal?` や `<<` は対象外で止まる
 - **Method の `==`**: 受け手が同じオブジェクトかで決まる。受け手の String も同じ表と番号で比べる

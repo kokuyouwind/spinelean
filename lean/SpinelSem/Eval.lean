@@ -13328,17 +13328,27 @@ def setEnumArg2E (body enum : Expr) : Expr :=
         (.raiseC "ArgumentError" (.str "value must be enumerable"))))
 /-- `setEnumArg2E` で、Enumerable を include した値は `to_a` の配列にしてから `body`。自分を書き換える `each` は意味論の対象外。 -/
 def setEnumArgE (body : Expr) : Expr :=
-  setEnumArg2E body (.seq (.assign enumR (.send setH "size" [])) (.seq (.assign cmpA (.send (.var cmpA) "to_a" []))
-    (.ite (.binop .eq (.send setH "size" []) (.var enumR)) body (outOfModelE "each that changes the Set given it"))))
+  setEnumArg2E body (.seq (.assign enumR setKeysE) (.seq (.assign cmpA (.send (.var cmpA) "to_a" []))
+    (.ite (.send .nil "%conv" [.str "%same_items", setKeysE, .var enumR]) body (outOfModelE "each that changes the Set given it"))))
+/-- 引数 `%a` の要素の配列。 -/
+def setArgToA : Expr := .send (.var cmpA) "to_a" []
+/-- `&`: Enumerable を include した値は、`each` が渡すたびに、そのときの自分に入っているかを見る（CRuby・Spinel と同じ順）。 -/
+def setAndE : Expr :=
+  setEnumArg2E (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
+      (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
+      (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))
+    (.seq (.assign enumR (setNewE .nil)) (.seq (.sendBlock (.var cmpA) "each_entry" [] [enumX] [enumX, enumY, cmpVar]
+      (.ite (.send .self "include?" [.var enumX]) (.send (.var enumR) "add" [.var enumX]) .nil)) (.var enumR)))
 /-- 引数 `%a` が Set なら `body`、そうでなければ ArgumentError（`value must be a set`）。 -/
 def setSetArgE (body : Expr) : Expr :=
   .ite (.isA (.var cmpA) "Set") body (.raiseC "ArgumentError" (.str "value must be a set"))
-/-- 引数 `%a` の要素の配列。 -/
-def setArgToA : Expr := .send (.var cmpA) "to_a" []
+/-- Enumerable を include した引数 `%a` を `{ |%x| body }` で回す。CRuby は `each` が渡すたびに `body`、Spinel は先に全部を配列にする。 -/
+def setEnumEachE (body : Expr) : Expr :=
+  .ite (.send .nil "%spinel" []) (setArrEachE setArgToA body) (.sendBlock (.var cmpA) "each_entry" [] [enumX] [enumX, enumY, cmpVar] body)
 /-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。 -/
 def setMergeOneE (e : Expr) : Expr :=
   let add : Expr := .send setH "[]=" [.var enumX, .bool true]
-  .seq (.assign cmpA e) (setEnumArg2E (setArrEachE setArgToA add) (.sendBlock (.var cmpA) "each_entry" [] [enumX] [enumX, enumY, cmpVar] add))
+  .seq (.assign cmpA e) (setEnumArg2E (setArrEachE setArgToA add) (setEnumEachE add))
 /-- ブロックなしなら Enumerator を返すので意味論の対象外。 -/
 def setNeedBlockE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven e (outOfModelE s!"Set#{f} without a block (an Enumerator)")
@@ -13424,12 +13434,8 @@ def setMethods : Methods :=
      (setLikeE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
    setM "difference" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE (.var cmpA)))
      (setLikeE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
-   setM "&" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
-     (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
-     (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
-   setM "intersection" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
-     (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
-     (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
+   setM "&" [cmpA] [] setAndE,
+   setM "intersection" [cmpA] [] setAndE,
    setM "^" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE .self))
      -- Set でない引数は、先に Set にする（重なる要素は1回だけ）
      (.seq (setArrEachE (.send (.ite (.isA (.var cmpA) "Set") (.var cmpA) (setNewE (.var cmpA))) "to_a" []) (.ite (.send (.var enumR) "include?" [.var enumX]) (.send (.var enumR) "delete" [.var enumX])
@@ -13462,13 +13468,15 @@ def setMethods : Methods :=
            (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
              (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self))))))))))),
    setM "subtract" [cmpA] [] (setThawE (setEnumArg2E (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))
-     (setKeyedE (.seq (.sendBlock (.var cmpA) "each_entry" [] [enumX] [enumX, enumY, cmpVar] (.send setH "delete" [.var enumX])) .self)))),
+     (setKeyedE (.seq (setEnumEachE (.send setH "delete" [.var enumX])) .self)))),
    -- `replace`: 引数が Set なら、比べ方も引数に合わせる
-   setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArgE (setKeyedE
+   setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArg2E (setKeyedE
      (.seq (.assign enumR setArgToA) (.seq (.ite (.isA (.var cmpA) "Set")
          (.ivarSet "@h" (.ite (.send (.var cmpA) "compare_by_identity?" []) (.send (.hash [.nil]) "%by_identity" []) (.hash [.nil])))
          (.send setH "clear" []))
-       (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))))),
+       (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))
+     -- Enumerable を include した値は、空にしてから要素を足していく
+     (setKeyedE (.seq (.send setH "clear" []) (.seq (setEnumEachE (.send setH "[]=" [.var enumX, .bool true])) .self)))))),
    setM "map!" [] [] (setNeedBlockE "map!" (setThawE (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
      (setIterErrE "cannot replace set during iteration" (setKeyedE
        (.seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))))))),
@@ -16967,6 +16975,9 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
   -- `+x` を書くプログラム: CRuby の Symbol#to_s は chilled な String で、`+x` は写しを返す。ヒープの String にすると区別できない
   | "%conv", [.str "%made_plus", .str g, x, v] =>
     if mode = .cruby ∧ x.className = "Symbol" ∧ (g = "to_s" ∨ g = "id2name") then (.ok v, st) else madeO mode g x v st
+  -- 2つの配列の要素が、並びも含めて同じ値（オブジェクトなら同じもの）か
+  | "%conv", [.str "%same_items", .ref "Array" a, .ref "Array" b] =>
+    (.ok (.bool (match st.heap[a]?, st.heap[b]? with | some x, some y => x.same y | _, _ => false)), st)
   | "%conv", [.str "%dedup", v] => dedupO mode v st
   | "%conv", [.str "%dedup_any", v] => dedupO .cruby v st
   -- `freeze` を書かないプログラムの MatchData は、凍結していない
@@ -17476,9 +17487,9 @@ def nestAllO (eq : Value → Value → St → Outcome Value) (h : Heap) (a b : N
   | [], st => (.ok (.bool true), st)
   | (x, y) :: r, st =>
     bindO (eq x y st) fun t st1 =>
-      if !t.truthy then (.ok (.bool false), st1)
-      else if nestKept h st1.heap a b then nestAllO eq h a b r st1
-      else (.error (.outOfModel "== that changes an Array, a Hash or a Struct being compared"), st1)
+      if !nestKept h st1.heap a b then (.error (.outOfModel "== that changes an Array, a Hash or a Struct being compared"), st1)
+      else if t.truthy then nestAllO eq h a b r st1
+      else (.ok (.bool false), st1)
 
 /-- Hash の組の列 `es` の、キーが `fs` にもある組の値の組を並べる。`fs` にないキーが出たら、そこで比べ終わって false なので、
 2つ目の値を `false` にして止める。 -/
