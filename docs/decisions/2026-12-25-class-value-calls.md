@@ -55,3 +55,5 @@
 - 既定値のブロックを持つ Hash を使うファイルで、`h.to_proc.parameters` が `[[:req, :k]]` になった（CRuby は `[[:req]]`）。
   `parameters` を聞くファイルでは、この書き換えをしない
 - Struct を継承したクラスのあるファイルで、文字列の `s[/…/]` のあとの `$1` が、前の値のままになった（`tests/programs/struct_last_match.rb`）
+- `to_ary` を書いたクラスのあるファイルで、`xs.each.with_index(1).each { |x, i| … }` の i が nil になった（`tests/programs/to_ary_indexed_each.rb`）。
+  番号をつけた Enumerator を変数に入れるファイルは、この書き換えをしない
