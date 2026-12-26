@@ -25,6 +25,11 @@ Spinel のテスト 16,921 本のうち 147 本が、整数の桁あふれか大
 - **捨てられる引数**: Spinel は、見つかったときの `fetch` の既定値と、空の配列リテラルの `count` の引数を計算しないので、桁あふれが起きない
   （`h.fetch(:a, x * 2)`。`5 / 0` や自作のメソッドの呼び出しは計算する）。この引数の桁あふれは、Spinel モードで対象外にする
 - **Rational**: 決まり3を `ratResultE` に入れる。`round`・`floor` などは、途中の値ではなく結果だけを見る
+- **Rational の商と余り**: Spinel は途中の分数ではなく商と余りだけを見るので、`Rational#div`・`%` も商と余りだけを見る。`Rational#remainder` は
+  割った分数も見る。Integer を Rational で割った余りと `Integer#divmod` の商は、Spinel も多倍長で計算するので正確な値にする
+  （`tests/programs/int_mod_rational_big.rb`）
+- **Rational の to_f**: Spinel は分子と分母をそれぞれ Float にしてから割るので、2^53 を超えると最後の桁が CRuby と違うことがある。Spinel モードで写す。
+  `x == r`・`x.modulo(r)`・`Math` の引数（x は Float）は、CRuby の手順のまま
 - **組み込みの中の計算**: `unpack("Q")`・`lcm`・`round(half:)` は、途中で 64 ビットを超えても余計な RangeError にしない
 - **大きすぎる累乗**: 指数の絶対値が 2^40 以上（Spinel は `long` の外）なら、CRuby と同じ ArgumentError。`Math.ldexp` の `int` の外の指数は RangeError
 - **変換が nil を返すとき**: `Array(x)` などで `to_a`・`to_ary`・`to_str` が nil を返すと、その中の出力と書き換えが消えていた。残すようにする

@@ -22,6 +22,7 @@ docs/decisions/2026-12-25-int-overflow.md
 - 桁あふれの RangeError を `rescue`・`ensure` で受け止められる。Bignum の型になりうるプログラムでは `%range_rescue` が対象外にする
 - 分子・分母が 64 ビットの外の Rational、`Integer(rational)`、大きすぎる累乗、`Math.ldexp` の大きい指数、2^53 を超える `fdiv`
 - 直した誤り: `Array(x)` で `to_a` が nil を返すと、その中の出力と書き換えが消えた。並べ替えの比べる処理が止まるとき、CRuby と違う出力が残った
+- Spinel モードの Rational: `div`・`%` は途中の分数が収まらなくても値になる。`to_f` は、分子と分母をそれぞれ Float にして割る
 - 対象外のまま: Complex の大きい部分、ブロックなしの `Rational#step`、型が決まらない値の桁あふれ
 
 テストは int_growth_loop.rb、int_overflow_rescue.rb、big_rational.rb、pow_too_large.rb、conversion_nil_state.rb、int_overflow_dropped_arg.rb、checked_add.rb と `make int-growth-check`。

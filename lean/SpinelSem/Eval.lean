@@ -980,6 +980,11 @@ def intFdivF (n m : Int) : Float.Model :=
 /-- Rational の `to_f`（`n.fdiv(d)`）。 -/
 def ratToFloatE (n d : Int) : Except Error Float.Model := .ok (intFdivF n d)
 
+/-- モードごとの Rational の `to_f`。Spinel は、分子と分母が int64 に収まれば、それぞれを Float にしてから割る（`sp_rational_to_f`）ので、
+2^53 を超える分子・分母では最後の桁が CRuby と違うことがある。 -/
+def ratToFloatM (mode : IntMode) (n d : Int) : Float.Model :=
+  if mode = .spinel ∧ (int64Ok n && int64Ok d) then intToFloat n / intToFloat d else intFdivF n d
+
 /-- 引数を `coerce` で揃える数の値オブジェクト（Rational・Complex）か。 -/
 def isNumObj : Value → Bool
   | .obj c _ => c = "Rational" ∨ c = "Complex"
@@ -2953,7 +2958,7 @@ def spaceship (mode : IntMode) (v w : Value) : Except Error Value :=
   -- docs/decisions/2026-12-25-numeric-edges.md: Rational は Float にして比べる。クラスのオブジェクトには `infinite?`・`coerce` を尋ねるので対象外
   | .float x, w@(.obj _ _) =>
     match ratParts? w with
-    | some (rn, rd) => do numCmp mode (.float x) (.float (← ratToFloatE rn rd))
+    | some (rn, rd) => numCmp mode (.float x) (.float (ratToFloatM mode rn rd))
     | none => .error (.outOfModel "Float#<=> with a non-numeric argument")
   | .float _, _ => .error (.outOfModel "Float#<=> with a non-numeric argument")
   | .str a, .str b => .ok (.int (charsCmp a.toList b.toList))
@@ -3331,7 +3336,8 @@ def intDivmodQE (mode : IntMode) (n : Int) (w : Value) : Except Error Value :=
     | some d => floatToInt mode .trunc d
   | w =>
     match ratParts? w with
-    | some (rn, rd) => intDivRatE mode n rn rd
+    -- `div` と違い、Spinel も商が int64 に収まらなければ Bignum を返す（`sp_poly_divmod_m`）
+    | some (rn, rd) => intDivRatE .cruby n rn rd
     | none => if isNumObj w then .error (.outOfModel "Integer#divmod with a Complex argument") else evalBinOp mode .div (.int n) w
 
 /-- `x.divmod(w)` の商（Float の受け手。`floatArrMethods` の `divmod` が `%divmod_q` の名前で呼ぶ。余りは `%divmod_r`）。
@@ -3424,7 +3430,7 @@ CRuby は Integer・Float の `**`・`fdiv`・`div` に Rational・Complex を�
 /-- `n.fdiv(r)`（Rational の r。`Rational(n, 1).fdiv(r)`）: r が 0 なら `n.to_f / 0.0`、ほかは `(n / r).to_f`。
 Spinel はいつも `n.to_f / r.to_f` なので、最後の桁が違うことがある。 -/
 def intFdivRatE (mode : IntMode) (n : Int) (rn rd : Int) : Except Error Value :=
-  if mode = .spinel then (ratToFloatE rn rd).map fun r => .float (intToFloat n / r)
+  if mode = .spinel then .ok (.float (intToFloat n / ratToFloatM mode rn rd))
   else if rn = 0 then .ok (.float (intToFloat n / intToFloat 0))
   else
     let p := n * rd
@@ -3436,11 +3442,11 @@ def intFdivRatE (mode : IntMode) (n : Int) (rn rd : Int) : Except Error Value :=
 分母が 1 の r と、Integer の 0・1 の累乗は Rational を返すので意味論の対象外。 -/
 def numPowRatE (mode : IntMode) (x : Value) (rn rd : Int) : Except Error Value :=
   match x with
-  | .float f => (ratToFloatE rn rd).bind (floatPowFloatE mode f)
+  | .float f => floatPowFloatE mode f (ratToFloatM mode rn rd)
   | .int n =>
     if rd = 1 ∨ n = 0 ∨ n = 1 then .error (.outOfModel "Integer ** Rational that returns a Rational")
     else if 2 ^ 53 < n.natAbs then .error (.outOfModel "Integer ** Rational of an Integer larger than 2**53")
-    else (ratToFloatE rn rd).bind (floatPowFloatE mode (intToFloat n))
+    else floatPowFloatE mode (intToFloat n) (ratToFloatM mode rn rd)
   | _ => .error (.outOfModel "** with a Rational exponent")
 
 /-- Integer・Float の `**`・`pow`・`fdiv`・`div` の、Rational・Complex の引数（それ以外は `none`）。 -/
@@ -3511,6 +3517,14 @@ def ratOpE (mode : IntMode) (op : String) (n d n2 d2 : Int) : Except Error Value
   | "-" => norm (n * d2 - n2 * d) (d * d2)
   | "*" => norm (n * n2) (d * d2)
   | "/" => norm (n * d2) (d * n2)
+  -- Integer を Rational で割った余り。Spinel も、途中の値が int64 に収まらなければ多倍長で計算する（`sp_int_rat_mod`）
+  | "%" => if n2 = 0 then .error (.exc "ZeroDivisionError" "divided by 0") else .ok (ratValue ((n * d2).fmod (n2 * d)) (d * d2))
+  | "to_f" => .ok (.float (ratToFloatM mode n d))
+  -- `Rational#div`。Spinel は、割った分数が int64 に収まらなくても、商が収まれば返す（`sp_rational_idiv`）
+  | "div" =>
+    let q := (n * d2).fdiv (d * n2)
+    if n2 = 0 then .error (.exc "ZeroDivisionError" "divided by 0")
+    else if mode = .spinel ∧ small ∧ int64Ok q = false then .error ratRangeErr else .ok (.int q)
   | "<=>" => .ok (.int (if n * d2 < n2 * d then -1 else if n * d2 = n2 * d then 0 else 1))
   | "**" => ratPowIntE mode n d n2 (int64Ok n && int64Ok d)
   | "floor" => round .floor
@@ -12933,9 +12947,10 @@ def ratNegE : Expr := .send ratN "%rat" [.str "*", ratD, .int (-1), .int 1]
 
 /-- Rational の `div`（`num_div`）: 0（`0.0` も）なら ZeroDivisionError、そうでなければ `(self / o).floor`。 -/
 def ratIntDivE : Expr :=
-  .ite (.orOp (ratLikeE ratA) (.isA ratA "Float"))
-    (.ite (.opCall .eq ratA (.int 0)) (.raiseC "ZeroDivisionError" (.str "divided by 0")) (.send (.opCall .div .self ratA) "floor" []))
-    (ratOtherE "Rational")
+  .ite (ratLikeE ratA) (ratCalcE "div")
+    (.ite (.isA ratA "Float")
+      (.ite (.opCall .eq ratA (.int 0)) (.raiseC "ZeroDivisionError" (.str "divided by 0")) (.send (.opCall .div .self ratA) "floor" []))
+      (ratOtherE "Rational"))
 
 /-- Rational の `fdiv`（`nurat_fdiv`）: 0（`-0.0` も）なら `to_f / 0.0`、Integer・Rational なら `(self / o).to_f`、Float なら `to_f / o`。
 Spinel はいつも `to_f / o.to_f` なので、最後の桁が違うことがある。 -/
@@ -12945,10 +12960,11 @@ def ratFdivE : Expr :=
       (.ite (.send (.int 1) "%spinel" []) (.opCall .div ratToFE (.send ratA "to_f" [])) (.send (.opCall .div .self ratA) "to_f" [])))
     (.ite (.isA ratA "Float") (.opCall .div ratToFE (.ite (.binop .eq ratA (.float 0 0)) (.float 0 0) ratA)) (ratOtherE "Rational"))
 
-/-- 左辺が Integer・Float で右辺が Rational（self）の二項演算 `op`。Float なら `to_f`、Integer なら `Rational(左辺, 1)` にして計算する。 -/
+/-- 左辺が Integer・Float で右辺が Rational（self）の二項演算 `op`。Float なら `to_f`、Integer なら `Rational(左辺, 1)` にして計算する（`%` は `%rat` で直接） -/
 def ratRopM (op : BinOp) : MethodDef :=
   ratM ("%rop" ++ op.name) [cmpA] []
-    (.ite (.isA ratA "Float") (.opCall op ratA ratToFE) (.opCall op (ratNewE ratA (.int 1)) .self))
+    (.ite (.isA ratA "Float") (.opCall op ratA ratToFE) 
+      (if op = .mod then .send ratA "%rat" [.str "%", .int 1, ratN, ratD] else .opCall op (ratNewE ratA (.int 1)) .self))
 
 /-- Rational のメソッド（CRuby 4.0.4 の rational.c と Numeric・Comparable）。 -/
 def ratMethods : Methods :=
@@ -12960,13 +12976,15 @@ def ratMethods : Methods :=
    ratM "modulo" [cmpA] [] (.opCall .sub .self (.opCall .mul ratA (.send .self "div" [ratA]))),
    ratM "div" [cmpA] [] ratIntDivE,
    ratM "divmod" [cmpA] [] (.arr [.send .self "div" [ratA], .opCall .mod .self ratA]),
+   -- Rational・Integer なら、0 の方向に切り捨てた商で引く（Spinel の `sp_rational_rem` と同じ手順）
    ratM "remainder" [cmpA] []
+     (.ite (ratLikeE ratA) (.opCall .sub .self (.opCall .mul ratA (.send (ratCalcE "/") "truncate" [])))
      (.seq (.assign "%z" (.opCall .mod .self ratA))
        (.ite (.andOp (.notOp (.opCall .eq (.var "%z") (.int 0)))
                (.orOp (.andOp (.opCall .lt .self (.int 0)) (.opCall .gt ratA (.int 0)))
                  (.andOp (.opCall .gt .self (.int 0)) (.opCall .lt ratA (.int 0)))))
          -- 無限大で割った余りは自分（`num_remainder`）
-         (.ite (.andOp (.isA ratA "Float") (.send ratA "infinite?" [])) .self (.opCall .sub (.var "%z") ratA)) (.var "%z"))),
+         (.ite (.andOp (.isA ratA "Float") (.send ratA "infinite?" [])) .self (.opCall .sub (.var "%z") ratA)) (.var "%z")))),
    ratM "fdiv" [cmpA] [] ratFdivE,
    ratM "-@" [] [] ratNegE, ratM "+@" [] [] .self,
    ratM "==" [cmpA] [] ratEqE, ratM "===" [cmpA] [] ratEqE, ratM "<=>" [cmpA] [] ratCmpE,
@@ -12988,7 +13006,7 @@ def ratMethods : Methods :=
    ratM "floor" [cmpA] [enumOptU] (ratRoundNE "floor"), ratM "ceil" [cmpA] [enumOptU] (ratRoundNE "ceil"),
    ratM "round" [cmpA] [enumOptU] (ratRoundNE "round"), ratM "truncate" [cmpA] [enumOptU] (ratRoundNE "truncate"),
    ratM "to_i" [] [] (ratRoundE "to_i"), ratM "to_int" [] [] (ratRoundE "to_i"),
-   ratM "to_f" [] [] (.send ratN "fdiv" [ratD]),
+   ratM "to_f" [] [] (.send ratN "%rat" [.str "to_f", ratD, .int 0, .int 1]),
    ratM "to_r" [] [] .self, ratM "rationalize" [cmpA] [enumOptU]
      (.ite (.var enumU) .self (.send .nil "%rat_rationalize" [ratN, ratD, ratA])), ratM "to_c" [] [] (cpxNewE .self (.int 0)),
    ratM "i" [] [] (cpxNewE (.int 0) .self),
