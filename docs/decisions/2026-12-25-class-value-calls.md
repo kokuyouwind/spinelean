@@ -62,3 +62,4 @@
 - 自作の `with_index` などと `to_ary` が同じファイルにあると、ブロックの引数が分かれずに nil になった。値を2つずつ渡す Enumerator か
   決まらないので、この書き換えをしない（`tests/spinelean/own_with_index.rb`）
 - 自作のクラスの関数 `upcase` などに `:turkic` を渡すと、CRuby モードで内部の印 `:"%turkic"` が届いた（`tests/programs/own_upcase_turkic.rb`）
+- 例外の文を作るために受け手の種類を調べるとき、受け手の自作の `==` を呼んで、余分な出力が出た。`is_a?` で調べる形にした
