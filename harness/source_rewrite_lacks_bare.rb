@@ -120,6 +120,8 @@ module SourceRewrite
         return true if @nodes.grep(Prism::ConstantWriteNode).any? { |w| w.name == k }
 
         cs = @nodes.grep(Prism::ClassNode).select { |x| x.name == k && simple?(x) }
+        # `class Opts < Struct` のメソッドは、`S = Opts.new(:a)` のメンバーも呼ぶ
+        return true if %i[Struct Data].include?(k)
         # 組み込みのクラスは、開き直していても、もとのメソッドを持つ
         if CORE_NAMES.include?(k) || cs.empty?
           return true unless CORE_NAMES.include?(k) && Object.const_defined?(k) && (core = Object.const_get(k)).is_a?(Class)
