@@ -2532,6 +2532,33 @@ def excResult (r : Value) : Value :=
   | some (_, _, q) => q
   | none => r
 
+/-! ### 例外のオブジェクトの番号（docs/decisions/2026-12-27-object-identity.md）
+
+`equal?` を書くプログラムでは、`harness/ast.rb` が、作ったところと捕まえたところで、例外の3つ目の値（印 `excMark` があればその中）に番号を置く。
+番号は、`raise` しても捕まえても変わらない。番号のある例外どうしだけ、同じオブジェクトかを答える。前に作った例外を番号なしで `raise` したときは、
+捕まえたところで別々の番号がつかないように、番号の決まらない印（`@id` が nil）を置く。 -/
+
+/-- 番号の印。`n` が none なら、番号が決まらない。 -/
+def excIdVal (n : Option Nat) : Value :=
+  .obj "%excid" [("@id", match n with | some n => .int n | none => .nil)]
+
+/-- 3つ目の値が持つ番号の印の中身。印がなければ none。 -/
+def excIdOf? (r : Value) : Option Value :=
+  match excResult r with
+  | .obj "%excid" [(_, i)] => some i
+  | _ => none
+
+/-- 番号の印を外した3つ目の値（`exception(m)` が作る写しは、別のオブジェクト）。 -/
+def dropExcId (r : Value) : Value :=
+  if (excIdOf? r).isSome then .nil else r
+
+/-- 3つ目の値の、番号を置くところに `i` を置く。`result` などを持っている例外は、そのまま。 -/
+def putExcId (r i : Value) : Value :=
+  match excMark? r with
+  | some (cause, raised, .nil) => excMark cause raised i
+  | some _ => r
+  | none => if r = .nil then i else r
+
 /-- `cause:` に渡した値。例外か nil でなければ TypeError。 -/
 def excCauseOk : Value → Bool
   | .exc _ _ _ | .nil => true
@@ -2677,7 +2704,7 @@ def excSend1 (c : String) (r : Value) (f : String) (w : Value) : Except Error Va
     | .exc _ _ _ => .error (.outOfModel "Exception#exception with an exception object (self only for the same object)")
     | _ =>
       match excMsg? c w with
-      | some m' => .ok (.exc c m' r)
+      | some m' => .ok (.exc c m' (dropExcId r))
       | none => .error (.outOfModel "Exception#exception with a message other than nil, a String, an Integer or a Symbol")
   else match argErr? "Exception" f [w] with
     | some e => .error e
@@ -7261,11 +7288,18 @@ def frozenInspect? (h : Heap) (v : Value) : Option String :=
       | _ => none
     | _ => none
 
-/-- 凍結した `v` を書き換えようとしたときの例外。 -/
+/-- 凍結の印が、プログラムがメッセージを値として読まないことを覚えているか。 -/
+def quietFrozen (h : Heap) : Value → Bool
+  | .ref _ a => match h[a]? with
+    | some (.frozen _ quiet) => !quiet
+    | _ => false
+  | _ => false
+
+/-- 凍結した `v` を書き換えようとしたときの例外。表示が決まらない値でも、プログラムがメッセージを読まなければ、決まった文にする。 -/
 def frozenErr (h : Heap) (v : Value) : Error :=
   match frozenInspect? h v with
   | some t => .exc "FrozenError" s!"can't modify frozen {v.className}: {t}"
-  | none => .outOfModel "FrozenError for an object that is not shown in the semantics"
+  | none => if quietFrozen h v then .exc "FrozenError" s!"can't modify frozen {v.className}: #<{v.className}>" else .outOfModel "FrozenError for an object that is not shown in the semantics"
 
 /-- 凍結した配列を書き換えるメソッド。どの引数でも、書き換えるものがなくても FrozenError（CRuby の `rb_ary_modify_check`）。 -/
 def arrMutNames : List String := ["<<", "[]=", "append", "clear", "compact!", "concat", "fill", "flatten!", "insert", "pop",
@@ -9201,14 +9235,58 @@ where
       !(builtinClassNames.contains c || reservedClassNames.contains c || c.startsWith "%" || c = "Regexp" || c = "MatchData" ||
         c = "Encoding" || c = "Thread::Mutex" || c = "Thread::Queue")
 
-/-- 中身の等しい、別々の値として持っている凍結した String か（`equal?`）。CRuby は凍結した String を重複なしの表で共有しうるので
-（`"a".freeze` どうしや、その `-s`）、同じオブジェクトかは意味論の値から決まらない。片方が凍結していなければ別のオブジェクト。 -/
+/-! ### 凍結した String の表（docs/decisions/2026-12-27-object-identity.md）
+
+CRuby と Spinel は、中身の同じ凍結した String（`"a".freeze`・`-s`・`# frozen_string_literal: true` のリテラル。Spinel はどのリテラルも）を
+重複なしの表で1つにする。意味論は、表の行をヒープの `HeapObj.const` に置く（名前は `%` で始まり、Ruby の定数とはぶつからない）。 -/
+
+/-- 中身 `s` の行の名前。 -/
+def fstrKey (s : String) : String := "%fstr " ++ s
+
+/-- 同じオブジェクトかが決まらない凍結した String の印の名前。 -/
+def unsureKey : String := "%unsure"
+
+/-- 名前 `k` の行。 -/
+def identRow (k : String) : Heap → Option Value
+  | [] => none
+  | .const y v :: h => if y = k then some v else identRow k h
+  | _ :: h => identRow k h
+
+/-- 番地 `a` の String に、`unsureO` の印があるか。 -/
+def unsureAt (h : Heap) (a : Nat) : Bool :=
+  h.any fun
+    | .const y (.ref _ b) => b == a && y == unsureKey
+    | _ => false
+
+/-- 凍結した String `s` を新しく置き、名前 `k` の行を足す。 -/
+def frozenRowO (k s : String) (st : St) : Outcome Value :=
+  let v := Value.ref "String" st.heap.length
+  (.ok v, { st with heap := st.heap ++ [.frozen (.strBuf s) true, .const k v] })
+
+/-- 名前 `k` の行の String。なければ、中身 `s` の凍結した String を作って足す。 -/
+def cachedO (k s : String) (st : St) : Outcome Value :=
+  match identRow k st.heap with
+  | some v => (.ok v, st)
+  | none => frozenRowO k s st
+
+/-- 中身 `s` の、表に1つだけの凍結した String。 -/
+def internO (s : String) (st : St) : Outcome Value := cachedO (fstrKey s) s st
+
+/-- 凍結しているが、ほかの String と同じオブジェクトかが決まらない String。 -/
+def unsureO (s : String) (st : St) : Outcome Value := frozenRowO unsureKey s st
+
+/-- 中身の等しい、別々の値として持っている凍結した String で、同じオブジェクトかが決まらないか（`equal?`）。書き換えのない値 `.str` と、
+`unsureO` の印のある String は、ほかの String と同じオブジェクトかもしれない。ほかの凍結した String は、番地が違えば別のオブジェクト
+（CRuby と Spinel が共有するものは、`internO` が1つの番地にまとめる）。片方が凍結していなければ別のオブジェクト。 -/
 def frozenStrTie (h : Heap) (v w : Value) : Bool :=
   let fz : Value → Bool := fun
     | .ref "String" a => isFrozenAt h a
     | .str _ => true
     | _ => false
-  v != w && fz v && fz w && strView? h v == strView? h w
+  let unsure : Value → Bool := fun
+    | .ref _ a => unsureAt h a
+    | _ => true
+  v != w && fz v && fz w && strView? h v == strView? h w && (unsure v || unsure w)
 
 /-! ### 要素を同一性で比べる Set の表（docs/decisions/2026-12-23-set-hash-rest.md）
 
@@ -16008,6 +16086,10 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
     -- docs/decisions/2026-12-24-byte-literals.md
     else if g = "chr" then freshChrO mode v ws st
     else (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
+  -- String と同じ名前の Symbol のメソッドは、String なら新しい String を返す（`succ`・`upcase` は Symbol なので、そのまま）
+  | .sym _ =>
+    if strFreshNames.contains g ∧ isBuiltinMethod "Symbol" g then freshenO true (evalSend mode v g ws) st
+    else (.error (.outOfModel s!"Symbol#{g} in a position that stores a new String"), st)
   | v => (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
 
 /-- `v.%fresh(g, ...)` の引数の形: 1つ目がメソッドの名前の String。 -/
@@ -16027,6 +16109,7 @@ def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "<=>" then liftE st (spaceshipL mode v vs)
     else if f = "%fresh" then freshCallO mode v vs st
     else inv (methodKey v.className f) (v :: vs) st
+  | .sym _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else if f = "%fresh" then freshCallO mode v vs st else liftE st (evalSend mode v f vs)
   | _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else liftE st (evalSend mode v f vs)
 
 /-- String の値 `.str s` への呼び出し: ヒープに置くものを作る String のメソッド（`split`・`chars`・`dup`・`%str_new`。
@@ -16540,7 +16623,10 @@ def freezeO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
   | .exc _ _ _ => (.error (.outOfModel "freeze of an exception"), st)
   | v => (.ok v, st)
 
-/-- `v.frozen?`: 凍結の印があるか。Integer・Float・Symbol・nil・true・false・Range・Rational・Complex・Data はいつも凍結している。
+/-- 作ったときに凍結していなくて、`freezeO` が対象外にするクラス。 -/
+def neverFrozen : List String := ["Proc", "Method", "Enumerator", "Thread::Mutex", "Thread::Queue"]
+
+/-- `v.frozen?`: 凍結の印があるか。例外は `freezeO` が対象外にするので、いつも凍結していない。Integer・Float・Symbol・nil・true・false・Range・Rational・Complex・Data はいつも凍結している。
 `.str` は書き換えできる String との同一性を持たない値（リテラルは CRuby と Spinel で違う）、ほかの値オブジェクトも印を持てないので
 意味論の対象外。 -/
 def frozenQO (v : Value) (st : St) : Outcome Value :=
@@ -16553,6 +16639,8 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
     | some (.frozen _ _) => (.ok (.bool true), st)
     | some o =>
       if isDataH st.heap c then (.ok (.bool true), st)
+      -- `freezeO` はこれらを対象外で止めるので、ここに来るのは凍結していないもの
+      else if neverFrozen.contains c then (.ok (.bool false), st)
       else if (match o with
           | .arr _ => c == "Array"
           | .hash _ _ _ => c == "Hash"
@@ -16568,6 +16656,7 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
     -- クラスの値を凍結すると `freezeO` が対象外で止まるので、ここに来るのは凍結していないもの
     else if c == "Class" then (.ok (.bool false), st)
     else (.error (.outOfModel s!"frozen? of an instance of {c}"), st)
+  | .exc _ _ _ => (.ok (.bool false), st)
   | v => (.error (.outOfModel s!"frozen? of a {v.className} without identity"), st)
 
 /-- 書き換えるメソッドの受け手 `v`（`harness/ast.rb` が、組み込みの本体が Ruby の式のブロックつきのメソッド `map!` などの受け手を
@@ -16737,9 +16826,152 @@ def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
         (.error (.exc "ArgumentError" s!"wrong number of arguments (given {vs.length}, expected 0..1)"), st)
       else (.error (.outOfModel s!"new of the class value {c} with {vs.length} argument(s)"), st)
 
+/-! ### 組み込みのメソッドが返す String の同一性と凍結（docs/decisions/2026-12-27-object-identity.md）
+
+意味論の組み込みのメソッドは、書き換えのない値 `.str` を返す。同一性か凍結が見えうる位置では、`harness/fresh_strings.rb` が呼び出し
+`x.g(...)` の値を `nil.%conv("%made", "g", x, 値)` に包み、ここで、CRuby と Spinel が返すのと同じ性質の String にする。表の行は
+`harness/identity_check.rb` が CRuby・Spinel と突き合わせる。 -/
+
+/-- 組み込みのメソッドが返す String の性質。 -/
+inductive StrMade where
+  /-- 書き換えできる新しい String -/
+  | fresh
+  /-- 凍結した新しい String -/
+  | freshFrozen
+  /-- 凍結した、いつも同じ String（`kind` が違えば別のもの） -/
+  | cached (kind : String)
+  /-- 凍結した String の表のもの -/
+  | intern
+  /-- 凍結しているが、どの String と同じかが決まらない -/
+  | unsure
+  /-- 何も言えない -/
+  | unknown
+
+/-- `x.g` が返す String `s` の性質。`x` はヒープの String なら中身にしておく。 -/
+def strMade (mode : IntMode) (g : String) (x : Value) (s : String) : StrMade :=
+  let kind (k : String) : StrMade := .cached (match mode with | .cruby => "" | .spinel => k)
+  match x with
+  | .sym _ =>
+    if g = "to_s" ∨ g = "id2name" then (match mode with | .cruby => .fresh | .spinel => .freshFrozen)
+    -- Symbol の名前は、ASCII だけなら US-ASCII で、リテラルとは別のもの
+    else if g = "name" then (if isAscii s then kind "name" else .intern)
+    else if ["inspect", "[]", "slice"].contains g ∨ strFreshNames.contains g then .fresh else .unknown
+  | .bool _ => if g = "to_s" ∨ g = "inspect" then kind "value" else .unknown
+  | .nil => if g = "to_s" then kind "value" else if g = "inspect" then .fresh else .unknown
+  | .str _ => if strFreshNames.contains g ∨ ["inspect", "[]", "slice", "%", "format"].contains g then .fresh else .unknown
+  | .obj "Class" _ => if g = "name" then kind "name" else if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
+  | .obj "Encoding" _ => if g = "name" then .unsure else .unknown
+  | .obj "MatchData" _ =>
+    if g = "string" then .unsure
+    else if ["to_s", "[]", "pre_match", "post_match", "captures", "to_a", "values_at", "names", "inspect"].contains g then .fresh
+    else .unknown
+  | .int _ | .float _ => if ["to_s", "inspect", "chr"].contains g then .fresh else .unknown
+  | .range _ _ _ | .frange _ _ _ | .obj "Rational" _ | .obj "Complex" _ | .obj "Regexp" _ =>
+    if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
+  | .ref "Array" _ => if ["to_s", "inspect", "join"].contains g then .fresh else .unknown
+  | .ref "Hash" _ =>
+    -- String のキーは、しまうときに凍結した写し（表のものなら、それ自身）になる
+    if g = "keys" ∨ g = "key" ∨ g = "%key" then .unsure else if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
+  | _ => .unknown
+
+/-- 性質 `m` の String `s`。 -/
+def strMadeO (m : StrMade) (s : String) (st : St) : Outcome Value :=
+  match m with
+  | .fresh => allocO "String" (.strBuf s) st
+  | .freshFrozen => allocO "String" (.frozen (.strBuf s) true) st
+  | .cached k => cachedO ("%own " ++ k ++ " " ++ s) s st
+  | .intern => internO s st
+  | .unsure => unsureO s st
+  | .unknown => (.ok (.str s), st)
+
+/-- 配列 `xs` の String の要素を、それぞれ `strMade` の性質の String にする。 -/
+def madeElems (mode : IntMode) (g : String) (x : Value) : List Value → St → Outcome (List Value)
+  | [], st => (.ok [], st)
+  | .str s :: r, st =>
+    bindO (strMadeO (strMade mode g x s) s st) fun v st1 => bindO (madeElems mode g x r st1) fun vs st2 => (.ok (v :: vs), st2)
+  | v :: r, st => bindO (madeElems mode g x r st) fun vs st1 => (.ok (v :: vs), st1)
+
+/-- いつも新しい配列を返し、要素の String の性質が `strMade` で決まるメソッド。 -/
+def madeArrNames : List String := ["keys", "captures", "to_a", "values_at", "names"]
+
+/-- `nil.%conv("%made", g, x, v)`: 組み込みのメソッド `x.g(...)` の値 `v` を、その性質の String（`madeArrNames` なら要素も）にする。 -/
+def madeO (mode : IntMode) (g : String) (x v : Value) (st : St) : Outcome Value :=
+  let x := strDeref st.heap x
+  match v with
+  | .str s => strMadeO (strMade mode g x s) s st
+  | .ref "Array" a =>
+    match (if madeArrNames.contains g then arrGetF st.heap a else none), isFrozenAt st.heap a with
+    | some xs, false => bindO (madeElems mode g x xs st) fun ys st1 => (.ok v, st1.setHeap a (.arr ys))
+    | _, _ => (.ok v, st)
+  | v => (.ok v, st)
+
+/-- `-s`・`s.dedup`。凍結していない String は、中身の同じ表の String（なければ足す）。凍結した String は、表のものならそれ自身で、ほかは
+CRuby も Spinel も中身の長さや置き場所で自分か写しかが変わるので、同一性の決まらない値にする。CRuby の表は encoding も分けるので、ASCII だけの
+計算した String（US-ASCII かもしれない）も同じ。 -/
+def dedupO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref "String" a =>
+    match strGetF st.heap a with
+    | none => (.error (.outOfModel "-@ of a byte String"), st)
+    | some s =>
+      match identRow (fstrKey s) st.heap with
+      | some w =>
+        if w = v then (.ok v, st) else if isFrozenAt st.heap a = false ∧ (mode = .spinel ∨ isAscii s = false) then (.ok w, st) else unsureO s st
+      | none => if isFrozenAt st.heap a = false ∧ (mode = .spinel ∨ isAscii s = false) then internO s st else unsureO s st
+  | .str s => unsureO s st
+  | v => (.error (.outOfModel s!"dedup of an instance of {v.className}"), st)
+
+/-- `sameObj?` が決めない組の `equal?`。番号のある例外どうしは番号で決まる。Spinel は、int64 の Integer と Float を番地を持たない値として比べる
+（NaN は除く: 配列などにしまうと、しまったものごとの箱になる）。 -/
+def sameRestO (mode : IntMode) (v w : Value) (st : St) : Outcome Value :=
+  match v, w with
+  | .exc _ _ r, .exc _ _ q =>
+    match excIdOf? r, excIdOf? q with
+    | some (.int i), some (.int j) => (.ok (.bool (i == j)), st)
+    | _, _ => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+  | v, w =>
+    if mode = .spinel ∧ v = w ∧ (match v with | .int n => int64Ok n | .float x => !x.isNaN | _ => false) = true then (.ok (.bool true), st)
+    else (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+
+/-- `nilClassConvO` の続き。同一性と凍結（docs/decisions/2026-12-27-object-identity.md）。 -/
+def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  -- `"s".freeze` と、`# frozen_string_literal: true` のリテラル
+  | "%conv", [.str "%fstr", .str s] => internO s st
+  -- `equal?` を書くプログラムのリテラル: CRuby では書き換えできる新しい String、Spinel では表の String
+  | "%conv", [.str "%lit", .str s] => (match mode with | .cruby => allocO "String" (.strBuf s) st | .spinel => internO s st)
+  -- `+x` を書くプログラムのリテラル。CRuby の `+x` は、x が書き換える前のリテラルなら写しを返す。ヒープの String にすると区別できない
+  | "%conv", [.str "%lit_plus", .str s] => (match mode with | .cruby => (.ok (.str s), st) | .spinel => internO s st)
+  | "%conv", [.str "%made", .str g, x, v] => madeO mode g x v st
+  | "%conv", [.str "%dedup", v] => dedupO mode v st
+  -- `freeze` を書かないプログラムの MatchData は、凍結していない
+  | "%conv", [.str "%frozen?md", v] =>
+    match v with
+    | .obj "MatchData" _ => (.ok (.bool false), st)
+    | v => frozenQO v st
+  -- 新しく作った例外の番号と、前に作った例外を `raise` する前の印
+  | "%conv", [.str "%exc_id", v] =>
+    match v with
+    | .exc c m r =>
+      if (classAncestorsH st.heap c).any ["StopIteration", "UncaughtThrowError"].contains then (.ok v, st)
+      else (.ok (.exc c m (putExcId r (excIdVal st.heap.length))), { st with heap := st.heap ++ [.const "%excid" .nil] })
+    | v => (.ok v, st)
+  | "%conv", [.str "%exc_old", v] =>
+    match v with
+    | .exc c m r => (.ok (.exc c m (putExcId r (excIdVal none))), st)
+    | v => (.ok v, st)
+  -- ASCII-8BIT の String を、いつもバイト列で持つプログラムの `encoding`（`harness/ast.rb` の `binary_text?`）。Spinel は US-ASCII を
+  -- 持たないので、作り方がわからなくても UTF-8
+  | "%conv", [.str "%encoding_of", v] =>
+    match mode, strDeref st.heap v with
+    | .cruby, .str s => if isAscii s then (.error (.outOfModel "String#encoding of an ASCII-only string (UTF-8 or US-ASCII)"), st)
+      else (.ok (encodingVal "UTF-8"), st)
+    | mode, _ => liftE st (strEncodingE mode st.heap "UTF-8" v)
+  | f, vs => liftE st (coreMissE .nil f vs)
+
 /-- `nilConvO` の続き。クラスの値の比較・`superclass`・`include?`・`new`。1つの `match` の枝が多いと、`simp` が使う等式を作るのに
 時間がかかりすぎるので分ける。 -/
-def nilClassConvO (f : String) (vs : List Value) (st : St) : Outcome Value :=
+def nilClassConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   -- docs/decisions/2026-12-23-class-hooks.md: クラスの値の比較（右辺がモジュールの名前なら `%class_cmp_mod`）・`superclass`・`new`
   | "%conv", [.str "%class_cmp", .str op, k, w] =>
@@ -16764,7 +16996,7 @@ def nilClassConvO (f : String) (vs : List Value) (st : St) : Outcome Value :=
     match classValOf? k with
     | some c => classNewO c args st
     | none => (.error (.outOfModel "new of a value that is not a class"), st)
-  | f, vs => liftE st (coreMissE .nil f vs)
+  | f, vs => nilIdentO mode f vs st
 
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
@@ -16804,12 +17036,12 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   | "%conv", [.str "%same", v, w] =>
     match sameObj? v w with
     | some b => (.ok (.bool b), st)
-    | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+    | none => sameRestO mode v w st
   -- `freeze` を書くプログラムの `equal?`（docs/decisions/2026-12-22-freeze.md）
   | "%conv", [.str "%same_frozen", v, w] =>
     match (if frozenStrTie st.heap v w then none else sameObj? v w) with
     | some b => (.ok (.bool b), st)
-    | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+    | none => sameRestO mode v w st
   -- 2つの配列の要素が、同じ番地か同じ値か（`==` を呼ばず、`1` と `1.0`、`0.0` と `-0.0` も分ける。`enumrArrSnapE` が使う）
   | "%conv", [.str "%same_elems", .ref "Array" a, .ref "Array" b] =>
     match arrGet st.heap a, arrGet st.heap b with
@@ -16878,7 +17110,7 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
       | none, none => (.error (.outOfModel s!"Array() of an instance of {v.className}"), st)
   -- 正規表現と照合する値（String でも Symbol でも nil でもないもの）を String に直す
   | "%conv", [.str "%re_subject", v] => liftE st ((strArgE v).map .str)
-  | f, vs => nilClassConvO f vs st
+  | f, vs => nilClassConvO mode f vs st
 
 /-- `Array(v)` で `to_a` を呼ぶ値（Range と Hash。`dispatchO` はどちらの `to_a` も本体の表のメソッドで呼ぶ）。 -/
 def convToARecv : List Value → Option Value

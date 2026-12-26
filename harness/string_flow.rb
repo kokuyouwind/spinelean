@@ -24,11 +24,13 @@ class StringFlow
   # program: ast.rb の JSON。mutators: 受け手を書き換えるメソッドの名前。asks: 同一性か凍結を調べる内部の呼び出し。
   # added: 書き換えが足したクラスとメソッドか。その中の呼び出しからは始めない
   # fresh: いつも新しい String を返すメソッドの名前。ブロックは、書き換えるメソッドの受け手とそれを囲む定義から、配列とわかるかを返す
-  def initialize(program, mutators:, asks:, fresh:, added:, &array)
+  def initialize(program, mutators:, asks:, fresh:, added:, asking: false, seeds: nil, &array)
     @array = array
     @mutators = mutators
     @asks = asks
     @fresh = fresh
+    @asking = asking
+    @seeding = seeds
     @defs = Hash.new { |h, k| h[k] = [] }
     @args = Hash.new { |h, k| h[k] = [] }
     @values = Hash.new { |h, k| h[k] = [] }
@@ -51,6 +53,12 @@ class StringFlow
   end
 
   def seen?(n) = @seen.include?(n)
+
+  # たどった式に、ファイルのクラスのオブジェクトを作るものがあるか
+  def made_objects? = @seen.any? { _1[:t] == "new" }
+
+  # 変数 name の値の同一性か凍結が見えうるか
+  def asked?(name, scope) = @keys.include?([scope.__id__, name])
 
   # 書き換えた後のノード new を、元のノード old と同じに扱う
   def moved(old, new) = seen?(old) && @seen << new
@@ -125,6 +133,7 @@ class StringFlow
   end
 
   def note(n, scope)
+    @seeding&.call(n)&.each { @seeds << [_1, scope] } unless @added
     case n[:t]
     when "def"
       @defs[n[:name]] << n
@@ -140,7 +149,7 @@ class StringFlow
       called("initialize", n[:args], scope)
       n[:args].each { @elements << [_1, scope] }
     when "yield" then n[:args].each { @elements << [_1, scope] }
-    when "array" then n[:elems].each { @elements << [_1, scope] } unless n[:elems].all? { _1[:t] == "str" }
+    when "array" then n[:elems].each { @elements << [_1, scope] } unless n[:elems].all? { _1[:t] == "str" } && !(@asking && n[:elems].size <= 64)
     when "hash" then n[:elems].each_with_index { |e, i| @elements << [e, scope] if i.even? }
     when "next" then @block_values << [n[:value], scope]
     when "send", "send_block", "send_proc" then note_send(n, scope)
@@ -201,6 +210,7 @@ class StringFlow
     when "seq" then @work << [n[:second], scope]
     when "rescue", "rescue_ex", "ensure" then @work.push([n[:body], scope], [n[:else], scope], *n[:handlers].to_a.map { [_1, scope] })
     when "case" then n[:bodies].each { @work << [_1, scope] }
+    when "neg" then @work << [n[:arg], scope]
     when "call", "call_block", "call_proc" then result(n[:name])
     when "%part" then elements
     when "yield" then once(:blocks) { @work.concat(@block_values) }
@@ -248,7 +258,10 @@ class StringFlow
     elsif SAME.include?(name) || name.start_with?("each") || @mutators.include?(name) then @work << [n[:recv], scope]
     # `[a, b][i]`
     elsif PICKS.include?(name) && n[:recv][:t] == "array" then n[:recv][:elems].each { @work << [_1, scope] }
-    elsif !@fresh.include?(name) && !MAKES.include?(name) then elements
+    elsif !@fresh.include?(name) && !MAKES.include?(name)
+      elements
+      # `h.keys.first` の `h.keys`
+      @work << [n[:recv], scope] if n[:recv].is_a?(Hash) && n[:recv][:t] == "send"
     end
   end
 end

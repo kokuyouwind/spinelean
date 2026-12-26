@@ -10,6 +10,7 @@ require "json"
 require_relative "iseq_cache"
 require_relative "core_methods"
 require_relative "string_encoding"
+require_relative "exception_identity"
 require_relative "fresh_strings"
 require_relative "ast_pattern"
 require_relative "ast_class_body"
@@ -793,6 +794,7 @@ module SpinelAst
                         .select { |n| SETTER_NAME.match?(n) }.uniq
     @uses_default_setter = find_nodes(root, Prism::DefNode, Prism::SymbolNode, Prism::CallNode) { default_setter?(_1) }.any?
     @asgn_tmp = 0
+    @binary_text = nil
     # docs/decisions/2026-12-23-string-encoding.md: `x.encoding` の x の作り方（最初の `encoding` を読むときに調べる）
     @enc_root = result.encoding == Encoding::UTF_8 ? root : nil
     @enc_info = nil
@@ -931,6 +933,7 @@ module SpinelAst
     @raised_values = []
     @plain_classes = []
     out = stmts.flat_map do |n|
+      @foreign = foreign_name?(n)
       r = guard { top(n) }
       r = [r] unless r.is_a?(Array)
       @top_lines.concat([n.location.start_line] * r.size)
@@ -943,8 +946,37 @@ module SpinelAst
     out = top_last_match_init(out) if @re_scope
     out = out.map { |j| j[:t] == "expr" && json_convs(j).include?("%hash") ? hash_mix(j) : j } if @calls_hash
     freeze_guard(out) if @freezes
+    return identity_program(source, path) if @force_identity.nil? && compares_objects?(out)
+
+    mark_strings(root, out)
+  end
+
+  # クラスを全部ヒープに置いて読み直す。それでは読めないプログラムは、もとのとおりに読む
+  def identity_program(source, path)
+    [true, false].each do |force|
+      @force_identity = force
+      return read_program(source, path)
+    rescue Unsupported
+      raise unless force
+    end
+  ensure
+    @force_identity = nil
+  end
+
+  # 書き換えの前の文面にないクラスやメソッドの名前（標準ライブラリの代わりなど、読む側が足したもの）か
+  def foreign?(name) = name.to_s.include?("__sr") || !@growth_source.include?(name.to_s[/[^.#:]+\z/].to_s)
+
+  def foreign_name?(node)
+    case node
+    when Prism::ClassNode, Prism::ModuleNode then foreign?(node.constant_path.slice)
+    when Prism::DefNode then foreign?(node.name)
+    else false
+    end
+  end
+
+  def mark_strings(root, out)
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    FreshStrings.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), @class_methods | @top_methods, sets: @by_identity, literals: @literals)
+    FreshStrings.mark(ExceptionIdentity.mark(gvar_init(root, late_top_consts_init(late_consts_init(out))), EXC_CLASSES) { foreign?(_1) }, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) })
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -995,7 +1027,9 @@ module SpinelAst
     @writes_freeze = root.slice.include?("freeze") || @frozen_literals
     calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
-    @freeze_literals = calls.any? { _1.name == :frozen? } ||
+    # 2つの String が同じオブジェクトかを調べる（`equal?`）ときも置く（docs/decisions/2026-12-27-object-identity.md）
+    @asks_same = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :equal? }.empty? && !@required.include?("stringio")
+    @freeze_literals = @asks_same || calls.any? { _1.name == :frozen? } ||
                        !find_nodes(root, Prism::ConstantReadNode) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty? ||
                        frozen_literal_changed?(root)
     @freezes = calls.any? { _1.name == :freeze && (@freeze_literals || !_1.receiver.is_a?(Prism::StringNode)) }
@@ -1027,7 +1061,7 @@ module SpinelAst
     @member_names = @class_nodes.values.flat_map { class_member_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) }
     inits = @class_nodes.transform_values { |k| class_body(k).grep(Prism::DefNode).reverse.find { |d| d.name == :initialize && d.receiver.nil? } }
     writers = @class_nodes.keys.select { |c| writes_ivars?(c) }
-    identity = object_identity?(root)
+    identity = @heap_identity = @force_identity || object_identity?(root)
     if identity && (c = inits.keys.find { |k| inits[k] && made_constant?(root, k, inits[k]) })
       raise Unsupported, "K = #{c}.new whose initialize reads K, in a program that compares object identity"
     end
@@ -1113,18 +1147,64 @@ module SpinelAst
     end.empty?
   end
 
+  # `==` で要素か印を探す組み込みのメソッド
+  SEARCHES = %w[include? member? index find_index rindex delete count].freeze
+
+  # 読んだプログラムで、値オブジェクトのクラスのオブジェクトを `==` で比べうるか（docs/decisions/2026-12-27-object-identity.md）。
+  # `==` の両辺・`include?` などの引数・`catch` の印になりうる式を逆向きにたどって、`C.new` に着くかを見る
+  def compares_objects?(program)
+    return false if @class_nodes.empty? || @heap_identity
+
+    seeds = lambda do |n|
+      case n
+      in { t: "binop" | "op_call", op: "==" | "!=", lhs:, rhs: } then [lhs, rhs]
+      in { t: "send", name:, args: [x, *] } if SEARCHES.include?(name) then [x]
+      in { t: "call_block", name: "%catch", args: [x, *] } then [x]
+      else []
+      end
+    end
+    StringFlow.new(program, mutators: [], asks: [], fresh: [], added: ->(top) { FreshStrings.added?(top) }, seeds:) { false }.made_objects?
+  end
+
   # FrozenError のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
   def exc_message_read?(root)
     # Object.new の書き換えが足すクラスの `inspect`（元の文面にはない）と、いつも同じ文字列を返す `inspect` は、呼ばれなくても結果が変わらない
     added = find_nodes(root, Prism::ClassNode) { _1.is_a?(Prism::ClassNode) && _1.name == :Object__sr_new }.flat_map { |c| find_nodes(c, Prism::DefNode) { _1.is_a?(Prism::DefNode) } }
     return true unless find_nodes(root, Prism::DefNode) { |n| n.is_a?(Prism::DefNode) && n.name == :inspect && !fixed_string?(n) && added.none? { _1.equal?(n) } }.empty?
-    return true unless find_nodes(root, Prism::GlobalVariableReadNode) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.empty?
-    refs = find_nodes(root, Prism::RescueNode) { _1.is_a?(Prism::RescueNode) }.filter_map(&:reference)
-    return false if refs.empty?
-    return true unless refs.all?(Prism::LocalVariableTargetNode)
-    names = refs.map(&:name)
     ok = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && EXC_NO_MESSAGE.include?(_1.name) }.map(&:receiver)
-    find_nodes(root, Prism::LocalVariableReadNode) { _1.is_a?(Prism::LocalVariableReadNode) && names.include?(_1.name) }.any? { |r| ok.none? { _1.equal?(r) } }
+    # アドレスを決まった文字に替えてから読む `e.message.sub(/0x\h+/, "X")`
+    ok += find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && address_masked?(_1) }.map { _1.receiver.receiver }
+    ok = ok.compact.to_set(&:__id__)
+    return true if find_nodes(root, Prism::GlobalVariableReadNode) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.any? { !ok.include?(_1.__id__) }
+
+    clauses = find_nodes(root, Prism::RescueNode) { _1.is_a?(Prism::RescueNode) && _1.reference }
+    return false if clauses.empty?
+    return true unless clauses.all? { _1.reference.is_a?(Prism::LocalVariableTargetNode) }
+
+    reads = ->(node) { nodes_of(node).select { |r| r.is_a?(Prism::LocalVariableReadNode) && !ok.include?(r.__id__) } }
+    inside = Set.new
+    caught = clauses.any? do |c|
+      own = reads[c.statements].select { _1.name == c.reference.name }
+      inside.merge(own.map(&:__id__))
+      catches_frozen?(c) && own.any?
+    end
+    # 節の外で読む同じ名前の変数は、捕まえた例外かもしれない
+    names = clauses.select { catches_frozen?(_1) }.map { _1.reference.name }
+    caught || reads[root].any? { names.include?(_1.name) && !inside.include?(_1.__id__) }
+  end
+
+  # FrozenError を捕まえうる節か。組み込みの、FrozenError の祖先でない例外クラスだけを書いた節は捕まえない
+  def catches_frozen?(clause)
+    clause.exceptions.empty? || clause.exceptions.any? do |c|
+      !c.is_a?(Prism::ConstantReadNode) || !EXC_CLASSES.include?(c.name.to_s) || %i[FrozenError RuntimeError StandardError Exception].include?(c.name)
+    end
+  end
+
+  # `x.message.sub(/0x\h+/, "X")`・`gsub`
+  def address_masked?(call)
+    m, (re, to) = call.receiver, call.arguments&.arguments
+    %i[sub gsub].include?(call.name) && m.is_a?(Prism::CallNode) && m.name == :message && m.arguments.nil? && re.is_a?(Prism::RegularExpressionNode) &&
+      ["0x\\h+", "0x[0-9a-f]+", "0x[0-9a-f]*", "0x[0-9a-fA-F]+"].include?(re.unescaped) && to.is_a?(Prism::StringNode)
   end
 
   # 引数がなく、本体が文字列のリテラル1つだけの def か
@@ -1137,6 +1217,7 @@ module SpinelAst
     raise Unsupported, "#{name} in a program that defines it (#{loc(node)})" if @singleton_names.include?(name) || @all_defs.any? { _1.name.to_s == name }
     if node.receiver.is_a?(Prism::StringNode) && name == "freeze"
       return expr(node.receiver) unless @freeze_literals
+      return conv_call("%fstr", expr(node.receiver)) if @asks_same
       recv = { t: "send", recv: expr(node.receiver), name: "%str_new", args: [] }
     elsif node.receiver
       recv = expr(node.receiver)
@@ -1144,7 +1225,9 @@ module SpinelAst
       raise Unsupported, "#{name} without a receiver outside a class (#{loc(node)})" unless @ctx && @ctx[:members] && !@ctx[:sfuncs]
       recv = { t: "self" }
     end
-    conv = name == "frozen?" ? "%frozen?" : (@freeze_quiet ? "%freeze_q" : "%freeze")
+    # MatchData は凍結の印を持てないので、何も凍結しないプログラムでだけ答える
+    asks = @foreign || node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || !@growth_source.match?(/match|=~|\$~/) || @growth_source.include?("freeze") ? "%frozen?" : "%frozen?md"
+    conv = name == "frozen?" ? asks : (@freeze_quiet ? "%freeze_q" : "%freeze")
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: conv }, recv] }
   end
 
@@ -3536,6 +3619,8 @@ module SpinelAst
     return if @enc_root.nil? || node.safe_navigation? || @safe_recv.key?(node.receiver)
     @enc_info ||= StringEncoding.new(@enc_root)
     kind = @enc_info.of(node.receiver) or return
+    # `["ab"].pack("m")` などは、CRuby では US-ASCII、Spinel では ASCII-8BIT
+    return if kind == :a && binary_text?
     if node.name == :external_encoding
       return unless kind == :u && @required.include?("stringio")
       return encoding_guard(node, "StringIO") { |_| conv_call("%string_encoding", { t: "str", v: "UTF-8" }, { t: "str", v: "" }) }
@@ -3580,6 +3665,64 @@ module SpinelAst
     return if @enc_info.of(node.receiver) == :u && @enc_info.string?(node.receiver)
     return if own_class_function?(node)
     { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: args.map { conv_call("%case_opt", expr(_1)) } }
+  end
+
+  # 値がいつも同じオブジェクトになる2つの式か。同じ変数を2回読む式と、その `string`（MatchData と StringIO。どちらも自分の String を返す）
+  def same_object?(a, b)
+    return same_variable?(a, b) unless a.is_a?(Prism::CallNode) && a.name == :string && b.is_a?(Prism::CallNode) && b.name == :string
+
+    [a, b].none? { _1.arguments || _1.block || _1.safe_navigation? } && !@class_methods.include?("string") && same_variable?(a.receiver, b.receiver)
+  end
+
+  # Integer なら自分を返すメソッド
+  INTEGER_SELF = %i[numerator ord to_i to_int itself floor ceil round truncate +@].freeze
+
+  # `x.numerator.equal?(x)` か `x.equal?(x.numerator)` の x
+  def integer_self(a, b)
+    [[a, b], [b, a]].each do |call, x|
+      return x if call.is_a?(Prism::CallNode) && INTEGER_SELF.include?(call.name) && call.arguments.nil? && call.block.nil? && call.receiver &&
+                  !call.safe_navigation? && same_variable?(call.receiver, x) &&
+                  !(@class_methods.include?(call.name.to_s) && %w[Integer Numeric Comparable Object Kernel].any? { |c| @class_nodes.key?(c) || @module_defs.key?(c) })
+    end
+    nil
+  end
+
+  # 同じ変数（か self）を2回読む式か。間に何も動かないので、同じオブジェクト
+  def same_variable?(a, b)
+    case a
+    when Prism::SelfNode then b.is_a?(Prism::SelfNode)
+    when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::ConstantReadNode then a.class == b.class && a.name == b.name
+    else false
+    end
+  end
+
+  # ASCII-8BIT の String を、意味論がバイト列でなく書き換えのない値 `.str` にしうる呼び出しがあるか。ASCII だけの中身でも encoding が
+  # ASCII-8BIT なので、Spinel モードの `encoding` が UTF-8 と答えてはいけない（docs/decisions/2026-12-27-object-identity.md）
+  def binary_text?
+    return @binary_text unless @binary_text.nil?
+
+    # 書き換えは `pack` などの名前を変えるので、書き換えの前の文面を見る
+    calls = nodes_of(Prism.parse(@growth_source).value).grep(Prism::CallNode)
+    names = calls.map { _1.name.to_s }.to_set
+    args = ->(c) { c.arguments&.arguments || [] }
+    # バイト列の String を作るもの。`format`・`%` は、それを入れると ASCII-8BIT になる
+    bytes = names.intersect?(%w[b force_encoding pack read binread setbyte].to_set) || @growth_source.match?(/BINARY|ASCII.8BIT/i)
+    @binary_text = calls.any? { |c| %i[unpack unpack1].include?(c.name) && !(args.(c)[0].is_a?(Prism::StringNode) && args.(c)[0].unescaped.match?(/\A[CcSsLlQqJjNnVvEeFfDdGgwx@X\d*<>!_ ]+\z/)) } ||
+                   names.intersect?(%w[readpartial read_nonblock sysread random_bytes].to_set) ||
+                   (names.include?("load") && @growth_source.include?("Marshal")) ||
+                   calls.any? do |c|
+                     (c.name == :pack && !(args.(c)[0].is_a?(Prism::StringNode) && args.(c)[0].unescaped.match?(/\A[^mMu]+\z/))) ||
+                       (c.name == :read && !args.(c).empty?) ||
+                       (c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :String && args.(c).none? { !_1.is_a?(Prism::KeywordHashNode) }) ||
+                       (bytes && (%i[format sprintf].include?(c.name) || (c.name == :% && !text_free_mod?(c, args.(c)[0]))))
+                   end
+  end
+
+  # 引数の String を値に入れない `a % b`（数の剰余と、`%s` などのない書式）
+  def text_free_mod?(call, arg)
+    return !call.receiver.unescaped.match?(/%[^a-zA-Z%]*[scp<{]/) if call.receiver.is_a?(Prism::StringNode)
+
+    [call.receiver, arg].any? { |n| n.is_a?(Prism::IntegerNode) || n.is_a?(Prism::FloatNode) }
   end
 
   # `x.is_a?(cls) ? (ブロックの値) : x.encoding`。x は1回だけ評価する
@@ -4761,6 +4904,9 @@ module SpinelAst
     if node.receiver && %i[encoding external_encoding].include?(node.name) && !node.arguments && (r = encoding_call(node))
       return r
     end
+    if node.receiver && node.name == :encoding && !node.arguments && !node.safe_navigation? && !@safe_recv.key?(node.receiver) && !@foreign && !binary_text?
+      return encoding_guard(node, "String") { |x| conv_call("%encoding_of", x) }
+    end
     if node.receiver && %i[append_as_bytes setbyte <<].include?(node.name) && (r = utf8_write(node))
       return r
     end
@@ -4797,6 +4943,13 @@ module SpinelAst
     if node.receiver && node.name == :equal?
       raise Unsupported, "equal? with other than one argument (#{loc(node)})" unless (node.arguments&.arguments || []).size == 1
       recv = expr(node.receiver)
+      other = node.arguments.arguments[0]
+      return { t: "seq", first: recv, second: { t: "true" } } if same_object?(node.receiver, other)
+      if (x = integer_self(node.receiver, other))
+        # 大きい Integer も、`x.numerator` などは x 自身
+        return { t: "if", cond: { t: "is_a", recv: expr(x), class: "Integer" }, then: { t: "seq", first: recv, second: { t: "true" } },
+                 else: conv_call(@writes_freeze ? "%same_frozen" : "%same", recv, expr(other)) }
+      end
       return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: @writes_freeze ? "%same_frozen" : "%same" }, recv] + call_args(node) }
     end
     # docs/decisions/2026-12-03-block-splat.md: `x.chunk_while { |a, b| ... }.to_a`・`x.slice_when { ... }.to_a` は、
@@ -5067,7 +5220,7 @@ module SpinelAst
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
     elsif name == "-@" && args.empty? && @freeze_literals && recv[:t] == "str" && node.receiver.is_a?(Prism::StringNode)
-      frozen_str(recv[:v])
+      @asks_same ? conv_call("%fstr", recv) : frozen_str(recv[:v])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
     elsif name == "+@" && args.empty? &&
