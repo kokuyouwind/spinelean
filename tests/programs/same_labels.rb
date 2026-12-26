@@ -7,7 +7,7 @@ class Label
   end
 
   def ==(other)
-    id == other.id
+    other.is_a?(Label) && id == other.id
   end
 end
 
@@ -19,3 +19,4 @@ p same_labels?(Label.new(3), Label.new(3))
 p same_labels?(Label.new(3), Label.new(4))
 one = Label.new(5)
 p same_labels?(one, one)
+p [[Label.new(1), 10], [Label.new(2), 20]].assoc(Label.new(2))[1]

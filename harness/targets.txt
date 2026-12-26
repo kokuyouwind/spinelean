@@ -381,6 +381,7 @@ tests/programs/ring_bell.rb RingBell
 tests/programs/run_ranges.rb RunRanges
 tests/programs/safe_nav.rb SafeNav
 tests/programs/sale_price.rb SalePrice
+tests/programs/same_labels.rb SameLabels
 tests/programs/scan_changes_receiver.rb ScanChangesReceiver
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs

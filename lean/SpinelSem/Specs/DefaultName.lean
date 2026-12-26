@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.DefaultName
+import SpinelSem.ObjectIdentityLemmas
 
 /-!
 # tests/programs/default_name.rb の定理
@@ -26,16 +27,20 @@ theorem program_output (m : IntMode) :
 
 /-! ## メソッドの仕様（ここから下は手で書き足す） -/
 
-/-- **名前がないとき（`guest_name?(nil)`）**: いつも true。凍結した `"guest"` を1つ作るほかに、状態を変えない。 -/
-theorem guest_name_nil (ms : Methods) (hf : ms.find? "guest_name?" = some DefaultName.«guest_name?») (k : Nat) (c : Ctx) (st : St) :
-    table ms (k + 2) "guest_name?" [.nil] c st =
-      (.ok (.bool true), { st with heap := st.heap ++ [.frozen (.strBuf "guest") true] }) := by
+/-- **名前がないとき（`guest_name?(nil)`）**: いつも true。変えるのは、中身の同じ凍結した String の表に `"guest"` を（まだなければ）足すこと
+だけ。`hw` は、表がおかしくなっていないこと。 -/
+theorem guest_name_nil (ms : Methods) (hf : ms.find? "guest_name?" = some DefaultName.«guest_name?») (k : Nat) (c : Ctx) (st : St)
+    (hw : FstrOk st.heap) :
+    table ms (k + 2) "guest_name?" [.nil] c st = (.ok (.bool true), (internO "guest" st).2) := by
+  obtain ⟨a, new, hi, ha, _, _⟩ := internO_ok "guest" hw
   have h := table_call (k := k + 1) (c := c) (st := st) (m := DefaultName.«guest_name?») (vs := [.nil])
-    (st2 := { st with env := [("shown", .ref "String" st.heap.length), ("name", .nil)], heap := st.heap ++ [.frozen (.strBuf "guest") true] })
+    (st2 := { st with env := [("shown", .ref "String" a), ("name", .nil)], heap := st.heap ++ new })
     (v := .bool true) hf rfl (by
       rw [DefaultName.Code.«guest_name?_eq»]
-      simp [DefaultName.Code.«guest_name?», DefaultName.«guest_name?», rubym, orM, bindO, strLit, evalStr, liftE, strAllocO, dispatch, dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, freezeO, frozenQO, allocO, St.setHeap, Value.truthy, Env.set])
-  rw [h]
+      simp [DefaultName.Code.«guest_name?», DefaultName.«guest_name?», rubym, orM, strLit, evalStr, dispatch, conv_fstr, Value.truthy, Env.set]
+      rw [hi { st with env := [("name", .nil)] } rfl]
+      exact conv_frozen_fstr c.mode (st := { st with env := [("shown", .ref "String" a), ("name", .nil)], heap := st.heap ++ new }) ha)
+  rw [h, hi st rfl]
 
 /-- **凍結していない String を渡したとき**: いつも false。状態は変えない。
 `hd` は、`String` という名前の Data のクラスがないこと。 -/
