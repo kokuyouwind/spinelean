@@ -15,7 +15,7 @@ module SourceRewrite
     private
 
     def plan
-      return unless @nodes.any? { |n| n.is_a?(Prism::RestParameterNode) || (n.is_a?(Prism::ParametersNode) && !n.posts.empty?) }
+      return unless @nodes.of(Prism::RestParameterNode, Prism::ParametersNode).any? { |n| n.is_a?(Prism::RestParameterNode) || (n.is_a?(Prism::ParametersNode) && !n.posts.empty?) }
       return if splat_differs? || helpers_redefined? || code.match?(/\bruby2_keywords\b/n)
       # NoMethodError の args は、書いたままの引数
       return if code.match?(/\.args\b/n) && code.match?(/\b(?:NoMethodError|NameError)\b/n)
@@ -44,10 +44,10 @@ module SourceRewrite
 
     # 名前を値で渡す `send(m)` は、その名前がこのファイルの Symbol か String に書いてあるときだけ、ここの def に届く
     def dynamic?
-      super && (code.match?(/\b(?:to_sym|intern|\w*methods|method_missing|respond_to_missing\?|instance_method|define_method|eval)(?!\w)|:"/n) || @nodes.any?(Prism::InterpolatedStringNode) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[refine prepend new].include?(n.name) && n.block })
+      super && (code.match?(/\b(?:to_sym|intern|\w*methods|method_missing|respond_to_missing\?|instance_method|define_method|eval)(?!\w)|:"/n) || @nodes.any?(Prism::InterpolatedStringNode) || @nodes.grep(Prism::CallNode).any? { |n| %i[refine prepend new].include?(n.name) && n.block })
     end
 
-    def reached_by_name?(name) = @nodes.any? { |n| n.is_a?(Prism::StringNode) && !n.unescaped.empty? && name.to_s.start_with?(n.unescaped) }
+    def reached_by_name?(name) = @nodes.grep(Prism::StringNode).any? { |n| !n.unescaped.empty? && name.to_s.start_with?(n.unescaped) }
 
     def target?(g) = g.defs.any? { |d, _| d.parameters && (d.parameters.rest.is_a?(Prism::RestParameterNode) || !d.parameters.posts.empty?) }
 
@@ -262,7 +262,7 @@ module SourceRewrite
     private
 
     def plan
-      return unless @nodes.any? { |n| n.is_a?(Prism::SplatNode) }
+      return unless @nodes.any?(Prism::SplatNode)
       return if helpers_redefined? || code.match?(/\bruby2_keywords\b/n)
 
       # `*x` は x.to_a を呼ぶ。このファイルが定義していれば、配列だと分かるものだけを書き換える
@@ -288,7 +288,7 @@ module SourceRewrite
       return @defs.fetch(n.name, []) unless n.name == :new
 
       r = n.receiver
-      own = @nodes.select { |c| c.is_a?(Prism::ClassNode) && r.is_a?(Prism::ConstantReadNode) && c.name == r.name }
+      own = @nodes.grep(Prism::ClassNode).select { |c| r.is_a?(Prism::ConstantReadNode) && c.name == r.name }
       own.empty? ? [] : @defs.fetch(:initialize, [])
     end
 
@@ -341,7 +341,7 @@ module SourceRewrite
       x = !n.is_a?(Prism::YieldNode) && n.block.is_a?(Prism::BlockArgumentNode) ? n.block.expression : nil
       return false if x.nil? || x.is_a?(Prism::SymbolNode) || (x.is_a?(Prism::LocalVariableReadNode) && x.name == enclosing(n, Prism::DefNode)&.parameters&.block&.name)
 
-      @nodes.any? do |d|
+      @nodes.grep(Prism::DefNode).any? do |d|
         next false unless d.is_a?(Prism::DefNode) && d.name == :to_proc
 
         descendants(d).any? do |m|
@@ -368,11 +368,11 @@ module SourceRewrite
 
     # `attr_reader *NAMES` の NAMES が、1度だけ代入した Symbol・String の並びなら、その中身
     def constant_names(c)
-      ws = @nodes.select { |w| (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::LocalVariableWriteNode)) && w.name == c.name }
+      ws = @nodes.of(Prism::ConstantWriteNode, Prism::LocalVariableWriteNode).select { |w| (w.is_a?(Prism::ConstantWriteNode) || w.is_a?(Prism::LocalVariableWriteNode)) && w.name == c.name }
       v = ws[0]&.value
       v = v.receiver if v.is_a?(Prism::CallNode) && v.name == :freeze && v.arguments.nil?
       return nil unless ws.size == 1 && v.is_a?(Prism::ArrayNode) && ws[0].location.start_offset < c.location.start_offset && v.elements.all? { |x| x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) } && still_strings?(v.elements)
-      return nil if @nodes.any? { |n| n.is_a?(Prism::CallNode) && !n.receiver.nil? && n.receiver.class == c.class && n.receiver.name == c.name && !%i[each map size].include?(n.name) }
+      return nil if @nodes.grep(Prism::CallNode).any? { |n| !n.receiver.nil? && n.receiver.class == c.class && n.receiver.name == c.name && !%i[each map size].include?(n.name) }
 
       v.elements.map { _1.unescaped.to_sym.inspect }
     end
@@ -593,9 +593,9 @@ module SourceRewrite
 
     def plan
       # 組み込みの値の `x === v` は、このファイルが定義した `==` を呼ぶことがある
-      own = own_to_a? || helpers_redefined? || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[== ===].include?(n.name) } || code.match?(/\binclude Comparable\b/n)
-      asked = @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :== } || code.match?(/\binclude\b[^\n;]*\bComparable\b/n)
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :=== } && code.match?(/\bprivate\b/n)
+      own = own_to_a? || helpers_redefined? || @nodes.grep(Prism::DefNode).any? { |n| %i[== ===].include?(n.name) } || code.match?(/\binclude Comparable\b/n)
+      asked = @nodes.grep(Prism::DefNode).any? { |n| n.name == :== } || code.match?(/\binclude\b[^\n;]*\bComparable\b/n)
+      return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :=== } && code.match?(/\bprivate\b/n)
 
       @nodes.grep(Prism::CaseNode).each do |c|
         cs = c.conditions.flat_map(&:conditions)
@@ -638,9 +638,9 @@ module SourceRewrite
     def kind?(e)
       return false unless e.is_a?(Prism::ConstantReadNode)
 
-      @own_case_eq = @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[=== is_a?].include?(n.name) } || code.match?(/:===|\bBasicObject\b/n) if @own_case_eq.nil?
-      !@own_case_eq && @nodes.none? { |n| n.is_a?(Prism::ConstantWriteNode) && n.name == e.name } &&
-        (KINDS.include?(e.name) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == e.name })
+      @own_case_eq = @nodes.grep(Prism::DefNode).any? { |n| %i[=== is_a?].include?(n.name) } || code.match?(/:===|\bBasicObject\b/n) if @own_case_eq.nil?
+      !@own_case_eq && @nodes.grep(Prism::ConstantWriteNode).none? { |n| n.name == e.name } &&
+        (KINDS.include?(e.name) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.name == e.name })
     end
 
     def when_text(c, w, i, t)
@@ -684,7 +684,7 @@ module SourceRewrite
       # ファイルの each が、値をいくつ渡すか分からない
       return if helpers_redefined? || code.match?(/\b(?:Enumerable|Enumerator|Comparable|binding|arity|parameters|lambda\?)(?!\w)/n)
       # `xs.each_with_index.map(&b)` の b には、値が2つ渡る
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.nil? && %i[each_with_index with_index each_with_object with_object].include?(n.name) }
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.block.nil? && %i[each_with_index with_index each_with_object with_object].include?(n.name) }
 
       # Hash の map などは、引数が2つの lambda にだけ、キーと値を分けて渡す。lambda かどうかを見て呼び分けるのは harness/ast_block_pass.rb
       ones = code.match?(/->|\blambda\b|\bmethod\b/n) ? [] : ONE

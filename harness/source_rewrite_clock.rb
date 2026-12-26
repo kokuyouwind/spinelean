@@ -17,7 +17,7 @@ module SourceRewrite
 
     def plan
       return unless @src.include?("clock_gettime")
-      return if @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.slice.match?(/\bProcess\z/) }
+      return if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.slice.match?(/\bProcess\z/) }
 
       calls = @nodes.grep(Prism::CallNode).select { _1.name == :clock_gettime }
       units = calls.map { unit_of(_1) }

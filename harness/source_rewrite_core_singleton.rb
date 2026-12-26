@@ -25,7 +25,7 @@ module SourceRewrite
     def plan
       @methods = @root.statements.body.select { |n| core_open?(n) }.flat_map { |n| methods_of(n) }
       return if @methods.empty?
-      raise GiveUp if code.match?(CorePass::REFLECTION) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOKS.include?(n.name) }
+      raise GiveUp if code.match?(CorePass::REFLECTION) || @nodes.grep(Prism::DefNode).any? { |n| HOOKS.include?(n.name) }
 
       @table = @methods.to_h { |m| [[m.klass, m.name], m] }
       # 定義し直すと、呼ぶ時によってメソッドが変わる
@@ -34,7 +34,7 @@ module SourceRewrite
       check_order
       check_names
       @methods.each { |m| body(m) }
-      @nodes.each { |n| call(n) if n.is_a?(Prism::CallNode) && !@early.key?(n) }
+      @nodes.grep(Prism::CallNode).each { |n| call(n) if !@early.key?(n) }
     rescue GiveUp
       @edits.clear
     end
@@ -112,7 +112,7 @@ module SourceRewrite
       return false if seen.include?(name)
       return names.none? { |f| @methods.any? { |m| m.name == f && core(name).singleton_class <= core(m.klass).singleton_class } } if CORE_NAMES.include?(name) && Object.const_defined?(name)
 
-      found = @nodes.select { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name }
+      found = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == name }
       return false if found.empty?
 
       found.all? do |c|
@@ -162,7 +162,7 @@ module SourceRewrite
         raise GiveUp if heredocs_in?(x)
         @edits[x] = -> { "#{m.klass}.#{inner(x)}" }
       elsif !Object.private_method_defined?(x.name)
-        raise GiveUp unless @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == x.name && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }
+        raise GiveUp unless @nodes.grep(Prism::DefNode).any? { |d| d.name == x.name && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }
       end
     end
 

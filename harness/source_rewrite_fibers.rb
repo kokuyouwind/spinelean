@@ -53,15 +53,15 @@ module SourceRewrite
     private
 
     def plan
-      passed, fibers = @nodes.select { |n| fiber?(n) }.partition { |n| !n.block.is_a?(Prism::BlockNode) }
+      passed, fibers = @nodes.grep(Prism::CallNode).select { |n| fiber?(n) }.partition { |n| !n.block.is_a?(Prism::BlockNode) }
       return if fibers.empty? && passed.empty?
       # ThreadPass が代わりのクラスにした後なら、Thread の本体はもう1本のプログラムの一部
       shown = code.include?("class Thread; def __sr_library") ? code.gsub(/\bThread\b/n, "") : code
-      raise GiveUp if shown.match?(HIDDEN) || @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
+      raise GiveUp if shown.match?(HIDDEN) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
 
       @bodies = fibers.to_h { |n| [n.block, n] }.compare_by_identity
       @loops = {}.compare_by_identity
-      yields = @nodes.select { |n| fiber_yield?(n) }
+      yields = @nodes.grep(Prism::CallNode).select { |n| fiber_yield?(n) }
       yields.each { |y| place_or_refuse(y) }
       place_transfers
       check_uses(fibers)
@@ -137,7 +137,7 @@ module SourceRewrite
     # Fiber の値と定数の使い方
     def check_uses(fibers)
       fibers.each { |n| raise GiveUp if !n.block.is_a?(Prism::BlockNode) || heredocs_in?(n) }
-      @nodes.each do |n|
+      @nodes.of(Prism::ConstantPathNode, Prism::ConstantWriteNode, Prism::ConstantReadNode, Prism::CallNode).each do |n|
         case n
         when Prism::ConstantPathNode, Prism::ConstantWriteNode then raise GiveUp if n.name == :Fiber
         when Prism::ConstantReadNode then raise GiveUp if n.name == :Fiber && !named_use?(n)
@@ -624,7 +624,7 @@ module SourceRewrite
     end
 
     # 止まっているあいだに別の値を入れられない定数か
-    def class_name?(n) = n.is_a?(Prism::ConstantReadNode) && @nodes.none? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name }
+    def class_name?(n) = n.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ConstantWriteNode).none? { |w| w.name == n.name }
 
     # 受け手か引数に Fiber.yield のある呼び出し。左から順に値を変数に入れてから呼ぶ
     def call(n, dest)

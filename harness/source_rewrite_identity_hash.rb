@@ -54,10 +54,10 @@ module SourceRewrite
     private
 
     def plan
-      made = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :compare_by_identity && n.receiver }
+      made = @nodes.grep(Prism::CallNode).select { |n| n.name == :compare_by_identity && n.receiver }
       return if made.empty? || made.any? { |n| n.arguments || n.block || n.safe_navigation? || !source(n.receiver) }
 
-      rest = @nodes.select { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :Hash } - made.map { _1.receiver.is_a?(Prism::CallNode) ? _1.receiver.receiver : nil }
+      rest = @nodes.grep(Prism::ConstantReadNode).select { |n| n.name == :Hash } - made.map { _1.receiver.is_a?(Prism::CallNode) ? _1.receiver.receiver : nil }
       return if rest.any? || @nodes.any? { |n| looks_inside?(n) || compares?(n) } || @root.statements.body.empty?
 
       made.each do |n|
@@ -93,7 +93,7 @@ module SourceRewrite
     end
 
     def members
-      names = @nodes.filter_map { |n| n.name if n.is_a?(Prism::CallNode) }
+      names = @nodes.grep(Prism::CallNode).filter_map { |n| n.name }
       names += %i[[] []=] if @nodes.any? { |n| [Prism::IndexOrWriteNode, Prism::IndexOperatorWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode].any? { n.is_a?(_1) } }
       names += @nodes.grep(Prism::SymbolNode).filter_map { _1.unescaped.to_sym if _1.unescaped.match?(/\A[a-z_]\w*[?!]?\z/) }
       names.uniq!

@@ -41,14 +41,14 @@ module SourceRewrite
     private
 
     def plan
-      @defs = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.name == :to_ary }
+      @defs = @nodes.grep(Prism::DefNode).select { |n| n.name == :to_ary }
       return if @defs.empty?
 
       # 前の段が足した `respond_to?(:__sr_…)` は、この段が名前を変えるメソッドを調べない
       raise GiveUp if code.gsub(/\brespond_to\?\(:#{PREFIX}/n, "").match?(REFLECTION) || helpers_redefined? || first_statement.nil? || core_opened?
       raise GiveUp unless @defs.all? { |d| plain_owner?(d) }
       # join の要素は、to_ary より先に to_str を見る
-      raise GiveUp if code.match?(/\bto_str\b/n) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[join *].include?(n.name) }
+      raise GiveUp if code.match?(/\bto_str\b/n) && @nodes.grep(Prism::CallNode).any? { |n| %i[join *].include?(n.name) }
 
       @used = {}
       @nodes.each { |n| visit(n) }
@@ -59,13 +59,13 @@ module SourceRewrite
 
     # `Array` などを開いたか。継承したクラスの値は `is_a?(Array)` で見分けるので読める
     def core_opened?
-      @nodes.any? { |n| ((n.is_a?(Prism::ClassNode) && n.superclass.nil?) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| ((n.is_a?(Prism::ClassNode) && n.superclass.nil?) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
     end
 
     # to_ary を書いたクラス。途中で凍結する to_ary は、変換の前後で調べる順が変わる。`==` も書いたクラスは、配列との比較（`[1] == w` は `w == [1]`）が変わるので読まない
     def plain_owner?(d)
       c = owner_class(d)
-      d.receiver.nil? && c && unconditional?(d) && !c.slice.match?(/\b(?:private|protected)\b/) && !d.slice.match?(/\bfreeze\b/) && @nodes.none? { |n| n.is_a?(Prism::DefNode) && %i[== eql? hash <=> puts].include?(n.name) }
+      d.receiver.nil? && c && unconditional?(d) && !c.slice.match?(/\b(?:private|protected)\b/) && !d.slice.match?(/\bfreeze\b/) && @nodes.grep(Prism::DefNode).none? { |n| %i[== eql? hash <=> puts].include?(n.name) }
     end
 
     def visit(n)
@@ -256,7 +256,7 @@ module SourceRewrite
     def paired_values?
       return @paired_values[0] if @paired_values
 
-      @paired_values = [@nodes.any? { |n| paired?(n) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n)) }]
+      @paired_values = [@nodes.grep(Prism::CallNode).any? { |n| paired?(n) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n)) }]
       @paired_values[0]
     end
 

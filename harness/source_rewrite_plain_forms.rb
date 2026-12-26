@@ -98,7 +98,7 @@ module SourceRewrite
     def array_like?(x)
       return false unless x.is_a?(Prism::CallNode) && x.name == :new && x.receiver.is_a?(Prism::ConstantReadNode) && x.block.nil?
 
-      defs = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == :to_a }
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == :to_a }
       defs.size == 1 && defs[0].parameters.nil? && defs[0].receiver.nil? && (o = owner_class(defs[0])).is_a?(Prism::ClassNode) && o.name == x.receiver.name &&
         defs[0].body.is_a?(Prism::StatementsNode) && defs[0].body.body.last.is_a?(Prism::ArrayNode) && !code.match?(/\b(?:private|protected|undef)\b/n)
     end
@@ -279,9 +279,9 @@ module SourceRewrite
       return if ss.empty?
 
       c = @parent[@parent[d]]
-      up = @nodes.select { |x| x.is_a?(Prism::ClassNode) && x.constant_path.is_a?(Prism::ConstantReadNode) && c.is_a?(Prism::ClassNode) && x.name.to_s == c.superclass&.slice }
+      up = @nodes.grep(Prism::ClassNode).select { |x| x.constant_path.is_a?(Prism::ConstantReadNode) && c.is_a?(Prism::ClassNode) && x.name.to_s == c.superclass&.slice }
       f = up[0]&.body&.body&.find { |x| x.is_a?(Prism::DefNode) && x.name == d.name && x.receiver.is_a?(Prism::SelfNode) }
-      raise GiveUp unless ss.size == 1 && up.size == 1 && f && @nodes.count { |x| x.is_a?(Prism::DefNode) && x.name == d.name } == 2 && !BUILTIN[d.name]
+      raise GiveUp unless ss.size == 1 && up.size == 1 && f && @nodes.grep(Prism::DefNode).count { |x| x.name == d.name } == 2 && !BUILTIN[d.name]
       raise GiveUp if code.match?(/\b(?:prepend|extend|singleton_class|define_singleton_method|undef|undef_method|remove_method|alias|alias_method|caller|send|__send__|public_send|method|eval|binding|private_class_method)\b|<<\s*self/n)
 
       ps = f.parameters
@@ -294,7 +294,7 @@ module SourceRewrite
 
       # 数の合わない呼び出しの例外は、文面の数がずれる
       rest = ps.requireds.size - front.size
-      calls = @nodes.select { |x| x.is_a?(Prism::CallNode) && x.name == d.name }
+      calls = @nodes.grep(Prism::CallNode).select { |x| x.name == d.name }
       raise GiveUp unless rest >= 0 && calls.all? { |x| x.receiver.is_a?(Prism::ConstantReadNode) && x.block.nil? && !x.safe_navigation? && plain_count(x) == (x.receiver.name == c.name ? rest : ps.requireds.size) }
 
       names = Array.new(rest) { temp }
@@ -313,7 +313,7 @@ module SourceRewrite
     def untagged(n)
       ps = n.block.parameters
       k = ps.parameters&.requireds&.first if ps.is_a?(Prism::BlockParametersNode)
-      raise GiveUp unless @nodes.none? { |d| d.is_a?(Prism::DefNode) && %i[catch throw].include?(d.name) }
+      raise GiveUp unless @nodes.grep(Prism::DefNode).none? { |d| %i[catch throw].include?(d.name) }
       raise GiveUp unless ps.nil? || k.is_a?(Prism::RequiredParameterNode) && ps.parameters.compact_child_nodes.size == 1
 
       once = enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode).nil?
@@ -354,8 +354,8 @@ module SourceRewrite
       outer = inside.select { |x| x.is_a?(Prism::LocalVariableReadNode) || x.class.name.match?(/LocalVariable\w*(?:Write|Target)/) }.map(&:name).uniq - own
       f = as[0].unescaped
       # 外側の変数も、受け手のある呼び出しもなければ、DefineMethodPass がふつうの def にする
-      return if outer.empty? && @nodes.none? { |x| x.is_a?(Prism::CallNode) && x.receiver && x.name.to_s == f }
-      raise GiveUp if @nodes.any? { |x| (x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode)) && !x.equal?(as[0]) && x.unescaped.b == f.b }
+      return if outer.empty? && @nodes.grep(Prism::CallNode).none? { |x| x.receiver && x.name.to_s == f }
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |x| (x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode)) && !x.equal?(as[0]) && x.unescaped.b == f.b }
 
       outer.each { |v| shared(v) }
       list = ps&.parameters
@@ -406,7 +406,7 @@ module SourceRewrite
       writes = @nodes.select { |n| n.class.name.match?(/InstanceVariable\w*(?:Write|Target)/) }
       named = writes.map(&:name)
       written = writes.reject { own_object?(_1) }.map(&:name)
-      @nodes.each do |n|
+      @nodes.grep(Prism::InstanceVariableReadNode).each do |n|
         next unless n.is_a?(Prism::InstanceVariableReadNode)
         next unless (c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)) && enclosing(n, Prism::DefNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.name)
         # Object や Module などのメソッドは、このファイルのクラスのオブジェクトや、クラスの値にも届く
@@ -420,7 +420,7 @@ module SourceRewrite
     # 組み込みのクラスを継承しない、このファイルのクラスの中か。その `@x` は、組み込みの値のものではない
     def own_object?(n)
       c = enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
-      c.is_a?(Prism::ClassNode) && c.superclass.nil? && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && @nodes.none? { |x| x.is_a?(Prism::ClassNode) && x.superclass && x.name == c.name }
+      c.is_a?(Prism::ClassNode) && c.superclass.nil? && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && @nodes.grep(Prism::ClassNode).none? { |x| x.superclass && x.name == c.name }
     end
   end
 end

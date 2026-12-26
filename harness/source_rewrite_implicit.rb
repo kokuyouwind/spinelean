@@ -8,10 +8,10 @@ module SourceRewrite
     private
 
     def plan
-      return unless @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :== && n.receiver.nil? && (c = owner_class(n)) && (CORE_NAMES.include?(c.name) || (c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.superclass.name))) }
-      return if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && %i[!= !].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!=") }
+      return unless @nodes.grep(Prism::DefNode).any? { |n| n.name == :== && n.receiver.nil? && (c = owner_class(n)) && (CORE_NAMES.include?(c.name) || (c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.superclass.name))) }
+      return if @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && %i[!= !].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!=") }
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :!= && n.receiver && n.arguments&.arguments&.size == 1 && !n.safe_navigation? && n.block.nil? && !heredocs_in?(n)
 
         # 引数が `*x` の形は、演算子では書けない
@@ -90,14 +90,14 @@ module SourceRewrite
     def apart?(name, op)
       return false unless [*%w[- % & | < <= > >= new], *(%w[[] ==] if name == :<=>)].include?(op) && @nodes.none? { |n| n.class.name.match?(/OperatorWriteNode/) || (n.is_a?(Prism::SymbolNode) && n.unescaped == op) }
 
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name.to_s == op }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name.to_s == op }
       # 書式にする文字列がない
-      return true if op == "%" && @nodes.none? { |n| n.is_a?(Prism::StringNode) && n.unescaped.b.include?("%") }
+      return true if op == "%" && @nodes.grep(Prism::StringNode).none? { |n| n.unescaped.b.include?("%") }
       # 添字の Range は、両端を比べる
       return calls.all? { |n| (n.arguments&.arguments || []).all? { |a| a.is_a?(Prism::IntegerNode) || a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) } } if op == "[]"
       # `<=>` を呼ぶのは Range.new だけ
       return calls.all? { |n| n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name != :Range } if op == "new" && name == :<=>
-      return calls.all? { |n| n.receiver.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(n.receiver.name) && @nodes.any? { |c| c.is_a?(Prism::ClassNode) && c.name == n.receiver.name } } if op == "new"
+      return calls.all? { |n| n.receiver.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(n.receiver.name) && @nodes.grep(Prism::ClassNode).any? { |c| c.name == n.receiver.name } } if op == "new"
 
       calls.all? { |n| number?(n.receiver) && (!op.match?(/[<>=]/) || number?(n.arguments&.arguments&.first)) }
     end
@@ -107,7 +107,7 @@ module SourceRewrite
       when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && number?(n.body.body.last)
       when Prism::IntegerNode, Prism::FloatNode then true
       when Prism::SelfNode then %i[Integer Float].include?(enclosing(n, Prism::ClassNode)&.name)
-      when Prism::CallNode then (%i[+ - * / % abs -@].include?(n.name) && number?(n.receiver)) || (%i[size length].include?(n.name) && n.receiver && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == n.name })
+      when Prism::CallNode then (%i[+ - * / % abs -@].include?(n.name) && number?(n.receiver)) || (%i[size length].include?(n.name) && n.receiver && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name })
       end
     end
 
@@ -138,7 +138,7 @@ module SourceRewrite
     # 文面の `a == b` は、呼び分ける関数が、足した定義か __sr_core_equal を呼ぶ。`!=` は NotEqualPass が `!(a == b)` にした
     def equal_calls
       raise GiveUp if @stage.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :== } || code.match?(/\b(?:Struct|Data|Set|to_str)\b|\bdef !/n)
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :!= }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :!= }
     end
 
     # 文面の `a <=> b` は、呼び分ける関数が、足した定義か __sr_core_compare を呼ぶ
@@ -281,7 +281,7 @@ module SourceRewrite
 
     def rare_value?(name)
       (@rare_values ||= {}).fetch(name) do
-        @rare_values[name] = code.match?(RARE.fetch(name)) || (name == "Enumerator" && @nodes.any? { |n| enumerator?(n) })
+        @rare_values[name] = code.match?(RARE.fetch(name)) || (name == "Enumerator" && @nodes.grep(Prism::CallNode).any? { |n| enumerator?(n) })
       end
     end
 
@@ -293,7 +293,7 @@ module SourceRewrite
     # このファイルが使う、メソッドの名前と構文の印
     def operations
       @operations ||= begin
-        any_name = @nodes.any? { |n| n.is_a?(Prism::CallNode) && CoreFacts::NAMED.include?(n.name) && n.arguments && !name_literal?(n.arguments.arguments[0]) }
+        any_name = @nodes.grep(Prism::CallNode).any? { |n| CoreFacts::NAMED.include?(n.name) && n.arguments && !name_literal?(n.arguments.arguments[0]) }
         out = EVERYWHERE.dup
         @nodes.each do |n|
           out.concat((any_name ? mentioned_names(n) : called_names(n)).map(&:to_s))

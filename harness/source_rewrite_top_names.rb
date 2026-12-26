@@ -22,16 +22,16 @@ module SourceRewrite
     private
 
     def plan
-      tops = @nodes.select { |n| n.is_a?(Prism::DefNode) && n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode).nil? && (FUNCTIONS + NAMES).include?(n.name) }
+      tops = @nodes.grep(Prism::DefNode).select { |n| n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode).nil? && (FUNCTIONS + NAMES).include?(n.name) }
       return if tops.empty? || code.match?(HIDDEN)
 
       tops.group_by(&:name).each { |m, ds| rename(m, ds) }
     end
 
     def rename(m, ds)
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == m }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == m }
       bare, sent = calls.partition { |n| n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) }
-      return if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == m.to_s }
+      return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == m.to_s }
       return if bare.any? { |n| enclosing(n, Prism::DefinedNode) || n.is_a?(Prism::SuperNode) } || asked?(m, sent)
       return if ds.any? { |d| descendants(d).any? { |n| n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) } }
       return unless own_main?(m, bare, ds) && ready?(ds[0], bare)
@@ -54,15 +54,15 @@ module SourceRewrite
       case m
       when :hash then @nodes.any? { |n| space?(n) || (n.is_a?(Prism::ConstantReadNode) && %i[Object Struct Data].include?(n.name)) }
       # 数の演算子は、右辺の private の coerce も呼ぶ
-      when :coerce then rescues? && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[+ - * / % ** <=> < > <= >= == & | ^ div modulo fdiv sum inject reduce].include?(n.name) }
+      when :coerce then rescues? && @nodes.grep(Prism::CallNode).any? { |n| %i[+ - * / % ** <=> < > <= >= == & | ^ div modulo fdiv sum inject reduce].include?(n.name) }
       end
     end
 
-    def rescues? = @rescues ||= @nodes.any? { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
+    def rescues? = @rescues ||= @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).any? { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
 
     # レシーバのない呼び出しが、どれもトップレベルの m を呼ぶか。m を持つクラスの中からは、そのクラスの m を呼ぶ
     def own_main?(m, bare, ds)
-      return bare.all? { |n| enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode).nil? } if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == m && !ds.include?(n) }
+      return bare.all? { |n| enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode).nil? } if @nodes.grep(Prism::DefNode).any? { |n| n.name == m && !ds.include?(n) }
 
       inside = bare.any? { |n| enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode) }
       # 組み込みのクラスを継承したり開いたりした中では、組み込みの m が先に見つかる
@@ -95,7 +95,7 @@ module SourceRewrite
 
         descendants(s).each do |n|
           next unless n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && !enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::DefinedNode, Prism::BlockNode, Prism::LambdaNode)
-          next if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name && d.location.start_offset < s.location.end_offset } || BUILTIN[n.name]
+          next if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name && d.location.start_offset < s.location.end_offset } || BUILTIN[n.name]
 
           @edits[n] = -> { "raise(NameError, \"undefined local variable or method '#{n.name}' for main\")" }
         end
@@ -121,7 +121,7 @@ module SourceRewrite
       bodies.each { |s| @edits[s] = -> { "attr_reader #{arguments(s).map(&:slice).join(", ")}" } if s.is_a?(Prism::CallNode) && s.name == :attr && s.receiver.nil? && arguments(s).any? && arguments(s).all?(Prism::SymbolNode) }
       sites = bodies.filter_map { |s| (names = alias_names(s)) && [s, *names] }
       singles = bodies.select { |s| s.is_a?(Prism::SingletonClassNode) && s.expression.is_a?(Prism::SelfNode) }
-      return if sites.empty? && singles.empty? || code.match?(HIDDEN) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && HOOK_DEFS.include?(n.name) }
+      return if sites.empty? && singles.empty? || code.match?(HIDDEN) || @nodes.grep(Prism::DefNode).any? { |n| HOOK_DEFS.include?(n.name) }
 
       sites.each do |s, new, old|
         c = enclosing(s, Prism::ClassNode, Prism::ModuleNode)
@@ -132,7 +132,7 @@ module SourceRewrite
 
         src = found(c, old, s)
         # alias したメソッドの見え方は、文の置き場所でなく old で決まる
-        next if src && !(public_here?(s) && public_here?(src) && @nodes.none? { |n| hides?(n, old) })
+        next if src && !(public_here?(s) && public_here?(src) && @nodes.grep(Prism::CallNode).none? { |n| hides?(n, old) })
 
         t = src && copied(src, new, old, c)
         @edits[s] = -> { instance_exec(&t) + blank(s) } if t
@@ -172,7 +172,7 @@ module SourceRewrite
 
     # s の時点で、c の値の old の定義（def か attr_* の文）。決まらなければ nil
     def found(c, old, s)
-      return nil if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == old || n.is_a?(Prism::CallNode) && n.name == :include) && !steady?(n) }
+      return nil if @nodes.of(Prism::DefNode, Prism::CallNode).any? { |n| (n.is_a?(Prism::DefNode) && n.name == old || n.is_a?(Prism::CallNode) && n.name == :include) && !steady?(n) }
 
       name = c.name
       seen = []

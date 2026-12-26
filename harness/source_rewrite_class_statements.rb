@@ -71,7 +71,7 @@ module SourceRewrite
       stmts = flatten(c)
       defs_first = stmts.drop_while { _1.is_a?(Prism::DefNode) }.none?(Prism::DefNode)
       # 中のクラスの名前は、読むところがないとき（まだ作っていない間に読めば NameError になる）
-      return false if inner.any? && (!defs_first || inner.any? { |x| x.locals.any? || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == own_name(x) && !n.equal?(x.constant_path) } })
+      return false if inner.any? && (!defs_first || inner.any? { |x| x.locals.any? || @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == own_name(x) && !n.equal?(x.constant_path) } })
 
       stmts.all? { |s| s.is_a?(Prism::DefNode) || same_outside?(s, c, all.map { own_name(_1) }) }
     end
@@ -113,7 +113,7 @@ module SourceRewrite
       raise GiveUp unless up.nil? || up.is_a?(Prism::ConstantReadNode)
 
       # いつも動く前の定義が同じ上のクラスを書いていれば、もう1度書かなくてよい
-      before = @nodes.find { |n| n.is_a?(Prism::ClassNode) && still?(n) && start(n) < start(c) && path(n) == path(c) && n.superclass&.slice == up&.slice } if up
+      before = @nodes.grep(Prism::ClassNode).find { |n| still?(n) && start(n) < start(c) && path(n) == path(c) && n.superclass&.slice == up&.slice } if up
       "#{word(c)} #{c.constant_path.slice}#{" < #{up.slice}" if up && !before}"
     end
 
@@ -151,7 +151,7 @@ module SourceRewrite
     def same_function?(n)
       return false if PLACED.include?(n.name)
 
-      defs = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == n.name }
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == n.name }
       if defs.any?
         return defs.all? { |d| @parent[@parent[d]].is_a?(Prism::ProgramNode) && d.receiver.nil? && descendants(d).none? { |x| OWN.first(3).include?(x.class) || x.class.name.include?("InstanceVariable") || x.is_a?(Prism::CallNode) && x.receiver.nil? } }
       end
@@ -172,7 +172,7 @@ module SourceRewrite
     end
 
     def known_function?(n, c)
-      return true if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name && (d.receiver.is_a?(Prism::SelfNode) || enclosing(d, *SPACES).nil?) }
+      return true if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name && (d.receiver.is_a?(Prism::SelfNode) || enclosing(d, *SPACES).nil?) }
 
       %i[new name].include?(n.name) || Kernel.private_method_defined?(n.name, false) && Class.instance_method(n.name).owner == Kernel
     end
@@ -213,8 +213,8 @@ module SourceRewrite
 
       # 上のクラスの名前が違い、どちらも class で書いたもの
       up = first.superclass
-      other = @nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.constant_path.slice == c.superclass.slice }
-      "superclass mismatch for class #{name.slice}" if other && (up.nil? || up.is_a?(Prism::ConstantReadNode) && up.name != c.superclass.name && @nodes.none? { |n| n.is_a?(Prism::ConstantWriteNode) && [up.name, c.superclass.name].include?(n.name) })
+      other = @nodes.grep(Prism::ClassNode).any? { |n| n.constant_path.slice == c.superclass.slice }
+      "superclass mismatch for class #{name.slice}" if other && (up.nil? || up.is_a?(Prism::ConstantReadNode) && up.name != c.superclass.name && @nodes.grep(Prism::ConstantWriteNode).none? { |n| [up.name, c.superclass.name].include?(n.name) })
     end
   end
 end

@@ -5,25 +5,71 @@
 require "etc"
 
 # 別のプロセスで動かした stdout と、最後まで動いたか
-def output(source)
-  r, w = IO.pipe
-  pid = fork do
-    r.close
-    $stdout.reopen(w)
-    $stderr.reopen(File::NULL)
-    Process.setrlimit(Process::RLIMIT_CPU, 5)
-    # ast.rb が読む、組み込みのモジュールの値の名前（source_rewrite_module_values.rb）
-    [Comparable, Enumerable, Kernel, Module].each { |m| Object.const_set("#{m}__sr_v", m) }
-    TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\ndef __sr_marshal_leaf(x) = Marshal.dump(x)\ndef __sr_marshal_unleaf(x) = Marshal.load(x)\ndef __sr_env = ($__sr_env ||= ENV.to_h)\nclass Numeric; def __sr_kw_step(*kw, &b) = step(**kw.each_slice(2).to_h, &b); end\n#{source}")
-    $stdout.flush
-    exit!(0)
-  rescue Exception # rubocop:disable Lint/RescueException
-    exit!(1)
+def output(source) = ProgramServer.use { _1.output(source) }
+
+# プログラムを動かすための、何も読み込んでいない小さい Ruby。検査のプロセスは大きく、プログラムごとに fork するとメモリの写しに
+# 時間がかかるので、小さいプロセスを1つ起動しておいて、そこから fork する（docs/decisions/2026-12-26-faster-large-programs.md）
+class ProgramServer
+  @lock = Mutex.new
+  @idle = []
+
+  # 空いているものを1つ借りる（スレッドで並べる検査では、スレッドの数だけ起動する）。fork した子は、親のものを使わない
+  def self.use
+    server = @lock.synchronize do
+      @idle.clear unless @pid == $$
+      @pid = $$
+      @idle.pop
+    end || new
+    yield(server).tap { @lock.synchronize { @idle << server } }
   end
-  w.close
-  out = r.read.b
-  Process.wait(pid)
-  [out, $?.exitstatus]
+
+  # 小さい Ruby の側。長さの行と文面を受け取り、終了ステータスと長さの行と stdout を返す。親が終わると入力が閉じるので終わる
+  def self.serve(input, answers)
+    while (size = input.gets)
+      out, status = run(input.read(size.to_i).force_encoding(Encoding::UTF_8)) { [input, answers].each(&:close) }
+      answers.write("#{status.inspect} #{out.bytesize}\n", out)
+      answers.flush
+    end
+  end
+
+  def self.run(source)
+    r, w = IO.pipe
+    pid = fork do
+      yield
+      r.close
+      $stdout.reopen(w)
+      $stderr.reopen(File::NULL)
+      Process.setrlimit(Process::RLIMIT_CPU, 5)
+      # ast.rb が読む、組み込みのモジュールの値の名前（source_rewrite_module_values.rb）
+      [Comparable, Enumerable, Kernel, Module].each { |m| Object.const_set("#{m}__sr_v", m) }
+      TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\ndef __sr_marshal_leaf(x) = Marshal.dump(x)\ndef __sr_marshal_unleaf(x) = Marshal.load(x)\ndef __sr_env = ($__sr_env ||= ENV.to_h)\nclass Numeric; def __sr_kw_step(*kw, &b) = step(**kw.each_slice(2).to_h, &b); end\n#{source}")
+      $stdout.flush
+      exit!(0)
+    rescue Exception # rubocop:disable Lint/RescueException
+      exit!(1)
+    end
+    w.close
+    out = r.read.b
+    Process.wait(pid)
+    [out, $?.exitstatus]
+  end
+
+  def initialize
+    from_us, @to = IO.pipe
+    @from, to_us = IO.pipe
+    [@to, @from].each(&:binmode)
+    main = "require #{__FILE__.dump}; Encoding.default_external = #{Encoding.default_external.name.dump}; ProgramServer.serve(IO.for_fd(3, \"rb\"), IO.for_fd(4, \"wb\"))"
+    # 子の子にして、検査が Process.waitall で自分の子を待つときに、これを待たないようにする
+    Process.wait(fork { spawn(RbConfig.ruby, "-e", main, 3 => from_us, 4 => to_us, in: File::NULL, out: File::NULL) && exit!(0) })
+    [from_us, to_us].each(&:close)
+  end
+
+  def output(source)
+    @to.write("#{source.bytesize}\n", source)
+    @to.flush
+    status, size = @from.gets.split
+    [@from.read(size.to_i).b, status == "nil" ? nil : status.to_i]
+  end
 end
 
 # items の1つずつに block を動かした結果の並び。読む側（harness/ast.rb）は Ruby で書いてあるので、スレッドではなくプロセスで分ける

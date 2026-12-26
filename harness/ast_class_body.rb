@@ -39,11 +39,11 @@ module SpinelAst
   end
 
   def called_names(node)
-    find_nodes(node) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.map { |x| x.is_a?(Prism::CallNode) ? x.name : x.unescaped.to_sym }.uniq
+    find_nodes(node, Prism::CallNode, Prism::SymbolNode) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.map { |x| x.is_a?(Prism::CallNode) ? x.name : x.unescaped.to_sym }.uniq
   end
 
   def hooks_init(root)
-    @called_defs = find_nodes(root) { _1.is_a?(Prism::DefNode) }.group_by(&:name)
+    @called_defs = find_nodes(root, Prism::DefNode) { _1.is_a?(Prism::DefNode) }.group_by(&:name)
     @class_bodies = {}.compare_by_identity
     @splits = {}
     @node_lex = {}.compare_by_identity
@@ -54,7 +54,7 @@ module SpinelAst
     @extended_only = nil
     # 定数でないレシーバ（レシーバなし・self を含む）で呼ぶ名前と、クラスの定数をレシーバに呼ぶ名前。継承したクラスの関数のうち、
     # 下のクラスの関数として呼ばれうるものだけを写すために使う
-    calls = find_nodes(root) { _1.is_a?(Prism::CallNode) }
+    calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) }
     @bare_call_names = calls.select { _1.receiver.nil? }.map { _1.name.to_s }.uniq
     consts, others = calls.partition { _1.receiver.is_a?(Prism::ConstantReadNode) }
     @open_call_names = others.map { |n| n.name.to_s }.uniq
@@ -212,7 +212,7 @@ module SpinelAst
   # 分けた文の並びは別々の関数になるので、ローカル変数と return がまたがらないこと
   def hook_runs_check(d, b, runs)
     names = runs.map { |r| r.flat_map { |s| find_nodes(s) { |n| n.class.name.match?(/::LocalVariable/) } }.map(&:name).uniq - [b] }
-    bad = names.flatten.tally.any? { |_, k| k > 1 } || runs.flatten.any? { |s| find_nodes(s) { _1.is_a?(Prism::ReturnNode) }.any? } ||
+    bad = names.flatten.tally.any? { |_, k| k > 1 } || runs.flatten.any? { |s| find_nodes(s, Prism::ReturnNode) { _1.is_a?(Prism::ReturnNode) }.any? } ||
           find_nodes(d.body) { |n| n.class.name.match?(/::LocalVariable\w*(Write|Target)Node\z/) && n.name == b }.any?
     raise Unsupported, "self.#{d.name} that mixes base.extend or base.class_eval with a local variable or return (#{loc(d)})" if bad
   end

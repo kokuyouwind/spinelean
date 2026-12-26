@@ -33,7 +33,7 @@ module SourceRewrite
     private
 
     def plan
-      uses = @nodes.select { |n| (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :ENV }
+      uses = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :ENV }
       return if uses.empty?
       raise GiveUp if code.match?(HIDDEN) || @nodes.any? { |n| other_env?(n) || processes?(n) }
 
@@ -73,7 +73,7 @@ module SourceRewrite
 
     # 値として渡した ENV が、代わりのクラスだとわかりうるか
     def escapes?
-      @nodes.any? do |n|
+      @nodes.of(Prism::SymbolNode, Prism::CallNode).any? do |n|
         case n
         when Prism::SymbolNode then SEEN.include?(n.unescaped.b.to_sym) && code.match?(/send\b/n)
         when Prism::CallNode then seen?(n)
@@ -85,7 +85,7 @@ module SourceRewrite
 
     # ENV にないメソッドの NoMethodError の文にはアドレスが出るので、ENV かもしれない値に呼ぶ名前は、呼べば対象外で止まるように定義する
     def absent
-      names = @nodes.filter_map { |n| n.name if n.is_a?(Prism::CallNode) && !told?(n.receiver) && !answers?(n.name) }.uniq
+      names = @nodes.grep(Prism::CallNode).filter_map { |n| n.name if !told?(n.receiver) && !answers?(n.name) }.uniq
       names.to_h { |m| [m, "def #{m}(#{m.end_with?("=") && m.match?(/\w=\z/) ? "v" : "*"}) = #{PREFIX}out_of_model(\"a method that ENV does not have\")"] }
     end
 
@@ -95,7 +95,7 @@ module SourceRewrite
 
     # ENV かもしれない値の `x.class` は Object
     def classes
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :class && n.arguments.nil? && !n.safe_navigation? && !told?(n.receiver)
 
         @asked = true
@@ -116,7 +116,7 @@ module SourceRewrite
 
     # to_str も to_hash も定義していないファイルでは、String や Hash でないものは変換できない
     def unknown
-      return {} if code.match?(/\bto_(?:str|hash)\b(?!\s*==)/n) && @nodes.any? { |n| (n.is_a?(Prism::DefNode) && %i[to_str to_hash].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && %w[to_str to_hash].include?(n.unescaped)) }
+      return {} if code.match?(/\bto_(?:str|hash)\b(?!\s*==)/n) && @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && %i[to_str to_hash].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && %w[to_str to_hash].include?(n.unescaped)) }
 
       { "#{PREFIX}env_other": "def #{PREFIX}env_other(v) = nil", "#{PREFIX}env_unknown": "def #{PREFIX}env_unknown(x, name) = raise(TypeError, \"no implicit conversion of \#{x.class} into \#{name}\")" }
     end
@@ -137,9 +137,9 @@ module SourceRewrite
       case r
       when nil, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::ArrayNode, Prism::HashNode, Prism::SelfNode then true
       when Prism::ConstantReadNode then @nodes.none? { |n| n.class.name.match?(/\APrism::Constant\w*(?:Write|Target)Node/) }
-      when Prism::LocalVariableReadNode then @nodes.any? { |n| n.is_a?(Prism::RescueNode) && n.reference.respond_to?(:name) && n.reference.name == r.name } && @nodes.none? { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.name == r.name }
+      when Prism::LocalVariableReadNode then @nodes.grep(Prism::RescueNode).any? { |n| n.reference.respond_to?(:name) && n.reference.name == r.name } && @nodes.grep(Prism::LocalVariableWriteNode).none? { |n| n.name == r.name }
       when Prism::ParenthesesNode then r.body.is_a?(Prism::StatementsNode) && told?(r.body.body.last)
-      when Prism::CallNode then (r.receiver.is_a?(Prism::ConstantReadNode) && r.receiver.name == :ENV) || (r.name.match?(/\A[-+]@\z/) && told?(r.receiver)) || ((r.name.end_with?("?") || %i[== ! inspect to_s keys values].include?(r.name)) && @nodes.none? { |n| n.is_a?(Prism::DefNode) && n.name == r.name })
+      when Prism::CallNode then (r.receiver.is_a?(Prism::ConstantReadNode) && r.receiver.name == :ENV) || (r.name.match?(/\A[-+]@\z/) && told?(r.receiver)) || ((r.name.end_with?("?") || %i[== ! inspect to_s keys values].include?(r.name)) && @nodes.grep(Prism::DefNode).none? { |n| n.name == r.name })
       else false
       end
     end

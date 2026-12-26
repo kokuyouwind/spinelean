@@ -41,7 +41,7 @@ module SourceRewrite
     private
 
     def plan
-      @paths = @nodes.select { |n| buffer?(n) }
+      @paths = @nodes.grep(Prism::ConstantPathNode).select { |n| buffer?(n) }
       return if @paths.empty?
       # 本物の socket は、代わりの IO の中では動かない
       raise GiveUp if code.match?(/\brequire[ (]+["']socket["']/n)
@@ -49,14 +49,14 @@ module SourceRewrite
       check
       @paths.each { |n| constant(@parent[n]) if @parent[n].is_a?(Prism::ConstantPathNode) }
       @paths.each { |n| rename_map(@parent[n]) if map?(@parent[n]) }
-      @nodes.each { |n| duplicate(n) if n.is_a?(Prism::CallNode) && %i[dup clone].include?(n.name) }
+      @nodes.grep(Prism::CallNode).each { |n| duplicate(n) if %i[dup clone].include?(n.name) }
       prepend_definitions { definitions }
     end
 
     def buffer?(n) = n.is_a?(Prism::ConstantPathNode) && n.name == :Buffer && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == :IO
 
     # Comparable のメソッドか、`<=>` を呼びうるもの
-    def compared? = super || @nodes.any? { |n| n.is_a?(Prism::CallNode) && ORDERS.include?(n.name) }
+    def compared? = super || @nodes.grep(Prism::CallNode).any? { |n| ORDERS.include?(n.name) }
     ORDERS = %i[< <= > >= clamp between? sort sort! min max minmax].freeze
 
     # `x.dup`。x が IO::Buffer なら、中身を写した新しいもの
@@ -87,7 +87,7 @@ module SourceRewrite
     def check
       raise GiveUp if code.match?(HIDDEN)
 
-      @nodes.each do |n|
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::CallNode, Prism::SymbolNode).each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
           raise GiveUp if n.constant_path.slice.match?(/\A(?:::)?(?:IO|Object|Kernel|BasicObject|String|Integer|Float|Array|Comparable|Symbol)\b/)
@@ -124,8 +124,8 @@ module SourceRewrite
       raise GiveUp unless c.block.is_a?(Prism::BlockNode)
 
       inside = descendants(c.block)
-      inside += @nodes.grep(Prism::DefNode).flat_map { |d| descendants(d) } if inside.any? { |n| n.is_a?(Prism::CallNode) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && (d.name == n.name || (n.name == :new && d.name == :initialize)) } }
-      inside += @nodes.select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }.flat_map { |b| descendants(b) } if inside.any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[call ()].include?(n.name)) }
+      inside += @nodes.grep(Prism::DefNode).flat_map { |d| descendants(d) } if inside.any? { |n| n.is_a?(Prism::CallNode) && @nodes.grep(Prism::DefNode).any? { |d| (d.name == n.name || (n.name == :new && d.name == :initialize)) } }
+      inside += @nodes.of(Prism::BlockNode, Prism::LambdaNode).select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }.flat_map { |b| descendants(b) } if inside.any? { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[call ()].include?(n.name)) }
       raise GiveUp if inside.any? { |n| (n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name)) || (n.is_a?(Prism::SymbolNode) && CHANGES.include?(n.unescaped.to_sym) && called_name?(n)) }
       raise GiveUp if inside.any? { |n| changes?(n) || (n.is_a?(Prism::CallNode) && n.name == :for && buffer?(n.receiver) && n.block) }
     end

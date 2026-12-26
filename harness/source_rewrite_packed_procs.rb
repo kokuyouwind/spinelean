@@ -33,7 +33,7 @@ module SourceRewrite
     private
 
     def plan
-      @literals = @nodes.select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }
+      @literals = @nodes.of(Prism::BlockNode, Prism::LambdaNode).select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }
       return if @literals.none? { complex?(_1) } || helpers_redefined? || own_to_a? || code.match?(HIDDEN)
 
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
@@ -41,7 +41,7 @@ module SourceRewrite
       raise GiveUp if @defs.key?(:to_proc) || (@defs.key?(:each) && code.match?(/\bEnumerable\b/n))
 
       @nodes.grep(Prism::AliasMethodNode).each { |a| raise GiveUp unless aliased(a) }
-      @odd_receivers = code.match?(/\b(?:Enumerable|Enumerator|lazy)\b/n) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.nil? && MAKERS.include?(n.name) && n.receiver && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) }
+      @odd_receivers = code.match?(/\b(?:Enumerable|Enumerator|lazy)\b/n) || @nodes.grep(Prism::CallNode).any? { |n| n.block.nil? && MAKERS.include?(n.name) && n.receiver && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) }
       lits = @literals.filter_map { literal(_1) }
       return if lits.none? { needy?(_1) }
 
@@ -49,7 +49,7 @@ module SourceRewrite
       @lits = lits
       @takes_block = lits.any? { _1.shape&.block }
       check(lits)
-      flow = Flow.new(nil, lits, @nodes.filter_map { calling(_1) }, [], true, true)
+      flow = Flow.new(nil, lits, @nodes.of(Prism::YieldNode, Prism::CallNode).filter_map { calling(_1) }, [], true, true)
       mode = flow.sites.any?(&:keywords) ? :pass : :none
       raise GiveUp if flow.sites.any? { |s| s.keywords && (uncopied?(s.node) || !splat_hash?(s.keywords.elements)) }
       raise GiveUp if lits.any?(&:lambda) && flow.sites.any? { |s| miscounted?(s.node) || (s.keywords && s.args.any?(Prism::SplatNode)) }
@@ -58,12 +58,12 @@ module SourceRewrite
       @mode = mode
       lits.each { |l| gather(l, blocks, flow, mode) }
       flow.sites.each { |s| @edits[s.node] = -> { packed_text(s, blocks, mode) } }
-      @nodes.each { |n| block_argument(n, blocks, mode, lits) if n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode) }
+      @nodes.of(Prism::CallNode, Prism::SuperNode).each { |n| block_argument(n, blocks, mode, lits) if n.is_a?(Prism::CallNode) || n.is_a?(Prism::SuperNode) }
       (@held || []).each do |r|
         was = @edits[r]
         @edits[r] = -> { "#{HELD}(#{was ? instance_exec(&was) : inner(r)})" }
       end
-      @used[BLOCK] = true if @nodes.any? { |n| n.is_a?(Prism::BlockArgumentNode) && n.expression && !n.expression.is_a?(Prism::SymbolNode) && !method_value?(n.expression) && !seen_block?(n.expression) }
+      @used[BLOCK] = true if @nodes.grep(Prism::BlockArgumentNode).any? { |n| n.expression && !n.expression.is_a?(Prism::SymbolNode) && !method_value?(n.expression) && !seen_block?(n.expression) }
       prepend_definitions { helpers } unless @used.empty?
     end
 
@@ -96,7 +96,7 @@ module SourceRewrite
       if c.name == :new
         r = c.receiver
         raise GiveUp unless r.is_a?(Prism::ConstantReadNode)
-        return CORE_NAMES.include?(r.name) && @nodes.none? { |k| k.is_a?(Prism::ClassNode) && k.name == r.name }
+        return CORE_NAMES.include?(r.name) && @nodes.grep(Prism::ClassNode).none? { |k| k.name == r.name }
       end
       return true if !@defs.key?(c.name) && BUILTIN[c.name]
       # `require` したライブラリのメソッドなど、ブロックの呼び方がこのファイルに書いていないもの
@@ -109,7 +109,7 @@ module SourceRewrite
     end
 
     def readers
-      @readers ||= @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_accessor].include?(n.name) }.flat_map { |n| n.arguments&.arguments.to_a.grep(Prism::SymbolNode).map { |s| s.unescaped.to_sym } }
+      @readers ||= @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && %i[attr_reader attr_accessor].include?(n.name) }.flat_map { |n| n.arguments&.arguments.to_a.grep(Prism::SymbolNode).map { |s| s.unescaped.to_sym } }
     end
 
     # 組み込みのメソッドにも自作のメソッドにもなりうる呼び出しで、自作のメソッドを定義しているクラスの名前。どちらかに決まるか、名前がわからなければ nil
@@ -123,15 +123,15 @@ module SourceRewrite
 
     # r がクラス k の値かを調べる式。k を作る前にも動きうるなら、定数がまだないので、クラスの名前で調べる
     def owned_by(r, k)
-      cs = @nodes.select { |x| x.is_a?(Prism::ClassNode) && x.name == k }
+      cs = @nodes.grep(Prism::ClassNode).select { |x| x.name == k }
       first = cs.map { |x| x.location.start_offset }.min
       return "#{r}.is_a?(#{k})" if @root.statements.body.take_while { |s| s.location.end_offset <= first }.all? { |s| quiet?(s) } && @parent[@parent[cs[0]]].is_a?(Prism::ProgramNode)
 
       names = [k]
       # 走査している配列に足して、孫までたどる
-      names.each { |up| names.concat(@nodes.select { |x| x.is_a?(Prism::ClassNode) && x.superclass&.slice == up.to_s }.map(&:name).uniq - names) }
+      names.each { |up| names.concat(@nodes.grep(Prism::ClassNode).select { |x| x.superclass&.slice == up.to_s }.map(&:name).uniq - names) }
       # `M::C` は、トップレベルの C と名前だけでは区別できない
-      raise GiveUp if @nodes.any? { |x| x.is_a?(Prism::ClassNode) && names.include?(x.name) && !(x.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(x, Prism::ClassNode, Prism::ModuleNode).nil?) }
+      raise GiveUp if @nodes.grep(Prism::ClassNode).any? { |x| names.include?(x.name) && !(x.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(x, Prism::ClassNode, Prism::ModuleNode).nil?) }
       raise GiveUp if @defs.key?(:class) || %i[to_s name].any? { |m| @defs[m]&.any? { |d| d.receiver || enclosing(d, Prism::SingletonClassNode) } }
 
       "[#{names.map { |n| n.to_s.inspect }.join(", ")}].include?(#{r}.class.to_s)"
@@ -159,7 +159,7 @@ module SourceRewrite
 
     # `===` を呼ばれても、Proc ではないもの
     def still?(e)
-      return e.is_a?(Prism::SplatNode) ? false : @nodes.none? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == e.name } if e.is_a?(Prism::ConstantReadNode)
+      return e.is_a?(Prism::SplatNode) ? false : @nodes.grep(Prism::ConstantWriteNode).none? { |w| w.name == e.name } if e.is_a?(Prism::ConstantReadNode)
 
       constant?(e) || e.is_a?(Prism::RangeNode) || e.is_a?(Prism::RegularExpressionNode) || e.is_a?(Prism::InterpolatedStringNode) || e.is_a?(Prism::ConstantPathNode)
     end
@@ -359,7 +359,7 @@ module SourceRewrite
     def maybe_proc?(r)
       r = unwrap(r)
       return false if r.is_a?(Prism::SelfNode) || constant?(r) || r.is_a?(Prism::RangeNode) || r.is_a?(Prism::RegularExpressionNode) || r.is_a?(Prism::InterpolatedStringNode)
-      return @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == r.name } && !container?(r) if r.is_a?(Prism::ConstantReadNode)
+      return @nodes.grep(Prism::ConstantWriteNode).any? { |w| w.name == r.name } && !container?(r) if r.is_a?(Prism::ConstantReadNode)
 
       !container?(r)
     end

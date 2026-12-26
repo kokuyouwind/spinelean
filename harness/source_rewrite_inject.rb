@@ -21,7 +21,7 @@ module SourceRewrite
 
       # 名前でない値は to_str で直す。直す先のあるファイルと、下の文面が呼ぶメソッドを定義し直すファイルでは、文面に書いた名前だけ読む
       literal_only = @src.match?(/\bto_str\b|\bclass\s+Array\b/n) || defined.intersect?(%i[is_a? public_send])
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
 
         as = n.arguments&.arguments || []

@@ -149,11 +149,11 @@ module SourceRewrite
     def plan
       return if code.match?(/(?<!@)\b(?:parameters|binding|local_variables)\b/n) || code.match?(/\b(?:def|alias|alias_method) +:?(?:self\.)?block_given\?|:block_given\?/n)
 
-      owned = @nodes.select { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.name == :block_given? && n.receiver.nil?) }.group_by { enclosing(_1, Prism::DefNode) }
+      owned = @nodes.of(Prism::YieldNode, Prism::CallNode).select { |n| n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && n.name == :block_given? && n.receiver.nil?) }.group_by { enclosing(_1, Prism::DefNode) }
       owned = owned.reject { |d, _| d.nil? }.to_a
       blk = @nodes.grep(Prism::DefNode).select { |d| d.parameters&.block }.to_h { [_1.name, true] }
       # yield するだけのメソッドは、意味論では Proc の変数を `&f` で受け取れない
-      passed = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression }.group_by(&:name)
+      passed = @nodes.grep(Prism::CallNode).select { |n| n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression }.group_by(&:name)
       passed.select! { |name, cs| !BUILTIN[name] && cs.none? { |c| c.block.expression.is_a?(Prism::SymbolNode) } }
       @forced = owned.map(&:first).select { |d| !blk[d.name] && passed.key?(d.name) }.to_h { [_1.name, true] }
       blk.merge!(@forced)
@@ -210,7 +210,7 @@ module SourceRewrite
     def plan
       return if code.match?(/\b(?:binding|local_variables)\b/n)
 
-      @nodes.each do |n|
+      @nodes.of(Prism::BlockNode, Prism::LambdaNode, Prism::CallNode, Prism::SuperNode).each do |n|
         case n
         when Prism::BlockNode, Prism::LambdaNode then block_locals(n)
         when Prism::CallNode, Prism::SuperNode then literal_block(n)
@@ -241,7 +241,7 @@ module SourceRewrite
 
       if lam
         ps = b.parameters
-        return unless c.is_a?(Prism::CallNode) && BlockPass::ONE.include?(c.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name } && !returns?(b.body)
+        return unless c.is_a?(Prism::CallNode) && BlockPass::ONE.include?(c.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name } && !returns?(b.body)
         return unless ps.is_a?(Prism::BlockParametersNode) && ps.locals.empty? && ps.parameters && ps.parameters.requireds.size == 1 && ps.parameters.compact_child_nodes.size == 1
         # each_with_index などの続きは、値を2つ渡す
         return if (r = unwrap(c.receiver)).is_a?(Prism::CallNode) && r.block.nil? && r.name.match?(/with_/)
@@ -313,9 +313,9 @@ module SourceRewrite
     private
 
     def plan
-      @literals = @nodes.select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }
-      handed = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && fixed_proc(n.block.expression) }
-      keyed = @nodes.any? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
+      @literals = @nodes.of(Prism::BlockNode, Prism::LambdaNode).select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }
+      handed = @nodes.grep(Prism::CallNode).select { |n| n.block.is_a?(Prism::BlockArgumentNode) && fixed_proc(n.block.expression) }
+      keyed = @nodes.of(Prism::YieldNode, Prism::CallNode).any? { |n| (n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && CALLS.include?(n.name))) && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }
       return if (@literals.none? { |n| complex?(n) } && handed.empty? && !keyed) || helpers_redefined? || own_to_a? || code.match?(/\b(?:binding|local_variables|to_ary|instance_variable_get|refine)\b/n)
 
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
@@ -400,7 +400,7 @@ module SourceRewrite
     def follow
       @odd = odd = code.match?(/\b(?:send|__send__|public_send|method|instance_method|alias|alias_method|method_missing|super)\b/n)
       @odd_receivers = code.match?(/\b(?:Enumerable|Enumerator|lazy|to_enum|enum_for|method_missing)\b/n) ||
-                       @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.block.nil? && MAKERS.include?(n.name) && n.receiver && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) }
+                       @nodes.grep(Prism::CallNode).any? { |n| n.block.nil? && MAKERS.include?(n.name) && n.receiver && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n)) }
       @defs.each_value do |ds|
         ds.each do |d|
           f = blk_flow(d)
@@ -592,7 +592,7 @@ module SourceRewrite
 
       r = c.receiver
       return nil unless r.is_a?(Prism::ConstantReadNode)
-      return [] if @nodes.none? { |k| k.is_a?(Prism::ClassNode) && k.name == r.name }
+      return [] if @nodes.grep(Prism::ClassNode).none? { |k| k.name == r.name }
 
       own = @defs.fetch(:initialize, []).select { |d| owner_class(d)&.name == r.name }
       own.empty? ? nil : own
@@ -692,7 +692,7 @@ module SourceRewrite
     # :pass は Hash にして値の後ろの引数で渡す
     def keywords_mode(f)
       given = f.sites.select(&:keywords)
-      raise GiveUp if f.lits.any?(&:keyed?) && @nodes.any? { |d| d.is_a?(Prism::DefNode) && HASH_HELPERS.include?(d.name) && CORE_NAMES.include?(owner_class(d)&.name) }
+      raise GiveUp if f.lits.any?(&:keyed?) && @nodes.grep(Prism::DefNode).any? { |d| HASH_HELPERS.include?(d.name) && CORE_NAMES.include?(owner_class(d)&.name) }
       return :none if given.empty?
       raise GiveUp if f.open || given.any? { |s| uncopied?(s.node) || !splat_hash?(s.keywords.elements) }
       return :value if f.lits.none?(&:keyed?) && given.all?(&:surely_keyed?)

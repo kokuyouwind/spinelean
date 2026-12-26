@@ -36,7 +36,7 @@ module SourceRewrite
       return unless @src.include?("Struct")
 
       @families = @nodes.grep(Prism::ClassNode).select { |c| family?(c) }
-      news = @nodes.select { |n| struct_new?(n) }
+      news = @nodes.grep(Prism::CallNode).select { |n| struct_new?(n) }
       return if news.empty? && @families.empty?
       # pp は長い値を折り返し、自分で定義した inspect を使わない
       raise GiveUp if code.match?(/\b(?:display|pp|pretty_inspect)\b|\?=[\s("']/n) || code.match?(HIDDEN) || @nodes.any? { |n| opened?(n) || (n.is_a?(Prism::DefNode) && (HOOKS + %i[respond_to?]).include?(n.name)) || unseen?(n) }
@@ -66,18 +66,18 @@ module SourceRewrite
         # メンバーのメソッドの引数の並び
         return true if n.name == :method && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) && !member_names.include?(a.unescaped.chomp("=")) }
         # 名前のないクラスの name は nil
-        return true if n.name == :name && n.receiver && !member_names.include?("name") && !n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.any? { |s| struct_new?(s) && !@parent[s].is_a?(Prism::ConstantWriteNode) && !@parent[s].is_a?(Prism::ClassNode) }
+        return true if n.name == :name && n.receiver && !member_names.include?("name") && !n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::CallNode).any? { |s| struct_new?(s) && !@parent[s].is_a?(Prism::ConstantWriteNode) && !@parent[s].is_a?(Prism::ClassNode) }
 
         # メンバーでない同じキーを2度書いたときの、例外の文面の並び
         n.arguments&.arguments&.last.then { |h| h.is_a?(Prism::KeywordHashNode) && h.elements.filter_map { |e| e.key.unescaped if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && !member_names.include?(e.key.unescaped) }.then { _1.uniq.size != _1.size } }
       # `def self.new(…) = super` は、クラスを作るときも、そのクラスのオブジェクトを作るときも呼ばれる
       when Prism::DefNode then n.name == :new && enclosing(n, Prism::ClassNode).then { |c| c && @families.any? { _1.equal?(c) } } && descendants(n).any? { |d| d.is_a?(Prism::SuperNode) || d.is_a?(Prism::ForwardingSuperNode) }
       # `P = Data.define(…)` の開き直し
-      when Prism::ClassNode then n.superclass.nil? && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == n.name && w.value.is_a?(Prism::CallNode) && w.value.name == :define }
+      when Prism::ClassNode then n.superclass.nil? && @nodes.grep(Prism::ConstantWriteNode).any? { |w| w.name == n.name && w.value.is_a?(Prism::CallNode) && w.value.name == :define }
       end
     end
 
-    def member_names = @member_names ||= @nodes.select { |n| struct_new?(n) }.flat_map { |n| n.arguments&.arguments.to_a.grep(Prism::SymbolNode).map(&:unescaped) }
+    def member_names = @member_names ||= @nodes.grep(Prism::CallNode).select { |n| struct_new?(n) }.flat_map { |n| n.arguments&.arguments.to_a.grep(Prism::SymbolNode).map(&:unescaped) }
 
     def struct?(c) = (c.is_a?(Prism::ConstantReadNode) && c.name == :Struct) || (c.is_a?(Prism::ConstantPathNode) && c.parent.nil? && c.name == :Struct)
 
@@ -97,7 +97,7 @@ module SourceRewrite
       # 自分の superclass に書いた名前は、自分の外側から探す
       loop do
         full = [*here, path].join("::")
-        found = @nodes.find { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ConstantWriteNode)) && full_name(n) == full }
+        found = @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).find { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::ConstantWriteNode)) && full_name(n) == full }
         return found.is_a?(Prism::ClassNode) ? found : nil if found
         return nil if here.empty?
 
@@ -206,7 +206,7 @@ module SourceRewrite
 
       return false if code.include?("@#{m}")
 
-      @nodes.none? do |n|
+      @nodes.of(Prism::DefNode, Prism::CallNode).none? do |n|
         (n.is_a?(Prism::DefNode) && [m, "#{m}="].include?(n.name.to_s)) ||
           (n.is_a?(Prism::CallNode) && %i[attr attr_reader attr_writer attr_accessor].include?(n.name) && descendants(n).any? { |x| x.respond_to?(:unescaped) && x.unescaped == m })
       end
@@ -227,7 +227,7 @@ module SourceRewrite
       raise GiveUp unless body.nil? || body.is_a?(Prism::StatementsNode)
 
       # 名前のないクラスは、後で定数に入れると名前がつく
-      raise GiveUp if !c.is_a?(Prism::ClassNode) && !c.is_a?(Prism::ConstantWriteNode) && @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && [Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::IndexOperatorWriteNode, Prism::CallNode].any? { |k| w.value.is_a?(k) } && !struct_new?(w.value) && !literal_call?(w.value) }
+      raise GiveUp if !c.is_a?(Prism::ClassNode) && !c.is_a?(Prism::ConstantWriteNode) && @nodes.grep(Prism::ConstantWriteNode).any? { |w| [Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::IndexOperatorWriteNode, Prism::CallNode].any? { |k| w.value.is_a?(k) } && !struct_new?(w.value) && !literal_call?(w.value) }
 
       own = (body&.body || []).filter_map { |d| d.name if d.is_a?(Prism::DefNode) && d.receiver.nil? }
       # 本体の def は、メンバーのメソッドを置き換えるので、super では呼べない
@@ -284,15 +284,15 @@ module SourceRewrite
     end
 
     # クラスの関数 new か [] を自分で定義しているか
-    def own_maker? = @nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[[] new].include?(d.name) && (d.receiver || enclosing(d, Prism::SingletonClassNode)) }
+    def own_maker? = @nodes.grep(Prism::DefNode).any? { |d| %i[[] new].include?(d.name) && (d.receiver || enclosing(d, Prism::SingletonClassNode)) }
 
     def struct_class?(r, news, seen = [])
       name = r.slice.split("::").last.to_sym
       return false if seen.include?(name)
 
       # 同じ名前の、Struct のクラスでない定数がほかの場所にあると、どちらを指すか決めない
-      others = @nodes.any? { |d| (d.is_a?(Prism::ConstantWriteNode) && d.name == name && news.none? { _1.equal?(d.value) }) || (d.is_a?(Prism::ModuleNode) && d.name == name) }
-      found = @nodes.any? do |d|
+      others = @nodes.of(Prism::ConstantWriteNode, Prism::ModuleNode).any? { |d| (d.is_a?(Prism::ConstantWriteNode) && d.name == name && news.none? { _1.equal?(d.value) }) || (d.is_a?(Prism::ModuleNode) && d.name == name) }
+      found = @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode).any? do |d|
         case d
         when Prism::ConstantWriteNode then d.name == name && news.any? { _1.equal?(d.value) }
         when Prism::ClassNode
@@ -306,7 +306,7 @@ module SourceRewrite
     end
 
     # Struct のクラスかモジュールが name を定義しているか
-    def defined_here?(name) = @nodes.any? { |n| (n.is_a?(Prism::DefNode) && n.name == name && struct_body?(n)) || (n.is_a?(Prism::AliasMethodNode) && [n.new_name, n.old_name].any? { |x| x.respond_to?(:unescaped) && x.unescaped == name.to_s }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s) }
+    def defined_here?(name) = @nodes.of(Prism::DefNode, Prism::AliasMethodNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && n.name == name && struct_body?(n)) || (n.is_a?(Prism::AliasMethodNode) && [n.new_name, n.old_name].any? { |x| x.respond_to?(:unescaped) && x.unescaped == name.to_s }) || (n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s) }
 
     def struct_body?(d)
       c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode)
@@ -325,7 +325,7 @@ module SourceRewrite
 
     # `s[i]`・`s[i] = v` を、s が Struct ならメンバーを読み書きする関数に。クラスに `[]` を定義すると、読めない形が増えるため
     def brackets
-      @nodes.each do |n|
+      @nodes.of(Prism::CallNode, Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode).each do |n|
         case n
         when Prism::CallNode
           next if !%i[[] []=].include?(n.name) || @edits.key?(n) || (other?(n.receiver) && !n.receiver.is_a?(Prism::ConstantReadNode))
@@ -348,7 +348,7 @@ module SourceRewrite
 
     # 値として使われる Struct のクラスの名前。`k[1, 2]` の k になりうる
     def class_values
-      @class_values_seen ||= @nodes.select { |n| (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && value_use?(n) && struct_class?(n, @news) }.map { |n| n.slice }.uniq
+      @class_values_seen ||= @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && value_use?(n) && struct_class?(n, @news) }.map { |n| n.slice }.uniq
     end
 
     def value_use?(n)
@@ -363,7 +363,7 @@ module SourceRewrite
       list = text(n.arguments)
       k = temp
       # 後に書いたクラスは、まだない
-      known = class_values.reject { |c| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).nil? && @nodes.none? { |d| (d.is_a?(Prism::ClassNode) || d.is_a?(Prism::ConstantWriteNode)) && full_name(d).end_with?(c.delete_prefix("::")) && d.location.start_offset < n.location.start_offset } }
+      known = class_values.reject { |c| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).nil? && @nodes.of(Prism::ClassNode, Prism::ConstantWriteNode).none? { |d| (d.is_a?(Prism::ClassNode) || d.is_a?(Prism::ConstantWriteNode)) && full_name(d).end_with?(c.delete_prefix("::")) && d.location.start_offset < n.location.start_offset } }
       return as.size == 1 ? read_one(text(n.receiver), as[0], list) : "#{text(n.receiver)}[#{list}]" if known.empty?
 
       "((#{k} = (#{text(n.receiver)})).class == Class ? (#{known.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{k}.new(#{list}) : #{PREFIX}out_of_model(\"[] of a class value\")) : " \
@@ -422,7 +422,7 @@ module SourceRewrite
 
     # 式展開・puts・print・`.to_s` に渡した Struct を、文字列にする
     def texts
-      @nodes.each do |n|
+      @nodes.of(Prism::EmbeddedStatementsNode, Prism::CallNode).each do |n|
         case n
         when Prism::EmbeddedStatementsNode
           e = n.statements&.body
@@ -484,11 +484,11 @@ module SourceRewrite
 
     # `keyword_init: true` のクラスの inspect は、名前に続けて "(keyword_init: true)" と書く
     def shown_names
-      keyed = @nodes.select { |n| (n.is_a?(Prism::ConstantWriteNode) && @keyed_news.any? { _1.equal?(n.value) }) || (n.is_a?(Prism::ClassNode) && n.superclass) }.map { |n| n.is_a?(Prism::ClassNode) ? n.constant_path.slice.split("::").last.to_sym : n.name }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && keyed.include?(n.name) && @parent[n].is_a?(Prism::ArgumentsNode) && !%i[is_a? kind_of? instance_of? == != equal? === include?].include?(@parent[@parent[n]].name) }
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :inspect && n.receiver.is_a?(Prism::ConstantReadNode) }
+      keyed = @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode).select { |n| (n.is_a?(Prism::ConstantWriteNode) && @keyed_news.any? { _1.equal?(n.value) }) || (n.is_a?(Prism::ClassNode) && n.superclass) }.map { |n| n.is_a?(Prism::ClassNode) ? n.constant_path.slice.split("::").last.to_sym : n.name }
+      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| keyed.include?(n.name) && @parent[n].is_a?(Prism::ArgumentsNode) && !%i[is_a? kind_of? instance_of? == != equal? === include?].include?(@parent[@parent[n]].name) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :inspect && n.receiver.is_a?(Prism::ConstantReadNode) }
 
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :class && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n) && !%i[inspect].include?(@parent[n].name))
         next if @parent[n].is_a?(Prism::ArgumentsNode) && %i[== equal? != is_a?].include?(@parent[@parent[n]].name)
         next if @parent[@parent[n]].is_a?(Prism::EmbeddedStatementsNode)
@@ -503,15 +503,15 @@ module SourceRewrite
       seen = names_written
       extra = IMPLICIT.dup
       # Object の <=> は、中で == を呼ぶ
-      extra << :== if compared? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[sort sort! min max minmax <=>].include?(n.name) }
+      extra << :== if compared? || @nodes.grep(Prism::CallNode).any? { |n| %i[sort sort! min max minmax <=>].include?(n.name) }
       extra += %i[== eql? hash] if keyed?
-      extra += %i[deconstruct deconstruct_keys] if @nodes.any? { |n| n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) }
+      extra += %i[deconstruct deconstruct_keys] if @nodes.of(Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode).any? { |n| n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) }
       # 名前を実行時に決める呼び出し
-      extra += LibraryPass.source("core_struct")[1].keys if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name) && !(n.arguments&.arguments&.first.is_a?(Prism::SymbolNode)) }
-      @keyed ||= @nodes.any? { |n| n.is_a?(Prism::KeywordHashNode) && @parent[@parent[n]].then { |c| (c.is_a?(Prism::CallNode) && %i[new []].include?(c.name) && !struct?(c.receiver) && !struct_new?(c)) || c.is_a?(Prism::SuperNode) } }
+      extra += LibraryPass.source("core_struct")[1].keys if @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send].include?(n.name) && !(n.arguments&.arguments&.first.is_a?(Prism::SymbolNode)) }
+      @keyed ||= @nodes.grep(Prism::KeywordHashNode).any? { |n| @parent[@parent[n]].then { |c| (c.is_a?(Prism::CallNode) && %i[new []].include?(c.name) && !struct?(c.receiver) && !struct_new?(c)) || c.is_a?(Prism::SuperNode) } }
       own = @keyed ? KEYWORDS : {}
       # Enumerable の to_a は each を使う。Struct の to_a は使わない
-      if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+      if @nodes.grep(Prism::DefNode).any? { |n| n.name == :each && n.receiver.nil? }
         own = own.merge(OWN_EACH)
         extra << :to_a
       end

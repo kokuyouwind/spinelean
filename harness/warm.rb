@@ -50,12 +50,13 @@ module Warm
   SPECIAL = /\A#!|backtrace|full_message|(?:methods|constants|variables)\b|__END__|\$std|\$[<>0]|STD(?:IN|OUT|ERR)|\bcaller|ObjectSpace|\bGC\b|\bfork\b|Process|PROGRAM_NAME|\bbinding\b|TOPLEVEL|__dir__|require_relative|\bIO\b/n
 
   class Server
-    def initialize(kind)
+    # mem は :lean のメモリの上限（バイト。なければ nil）
+    def initialize(kind, mem = nil)
       from_us, @to = IO.pipe
       @from, to_us = IO.pipe
       [@to, @from].each(&:binmode)
       @pid = if kind == :cruby then spawn({ "LC_ALL" => "C.UTF-8" }, CRUBY, "-e", CRUBY_SERVER, 3 => from_us, 4 => to_us, in: File::NULL)
-             else spawn(LEAN_RUN, "serve", in: from_us, out: to_us, err: File::NULL)
+             else spawn(LEAN_RUN, "serve", in: from_us, out: to_us, err: File::NULL, **(mem ? { rlimit_as: mem } : {}))
              end
       from_us.close
       to_us.close
@@ -105,10 +106,10 @@ module Warm
 
   # level が 0 なら -W0、before は -r で渡すファイル
   def cruby(path, timeout, level: 1, before: []) = File.binread(path).match?(SPECIAL) ? nil : use(:cruby) { _1.cruby(path, timeout, level, before) }
-  def lean(json, mode, timeout) = use(:lean) { _1.lean(json, mode, timeout) }
+  def lean(json, mode, timeout, mem = nil) = use(:lean, *mem) { _1.lean(json, mode, timeout) }
 
   # 空いているものを1つ借りる。答えがあれば返して次に使い、なければ止めて捨てる
-  def use(kind)
+  def use(*kind)
     return if ENV["WARM"] == "0"
 
     server = take(kind)
@@ -126,6 +127,6 @@ module Warm
       @idle.clear unless @pid == $$
       @pid = $$
       @idle[kind].pop
-    end || Server.new(kind)
+    end || Server.new(*kind)
   end
 end

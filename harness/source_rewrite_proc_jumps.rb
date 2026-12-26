@@ -27,7 +27,7 @@ module SourceRewrite
     def self.better?(source) = source.b.match?(/\brescue\b/n) && source.b.match?(/\b(?:break|return)\b/n) && new(source, Prism.parse(source).value, nil).jumps?
 
     def jumps?
-      catches? && !code.match?(ASKED) && sites.any? && @nodes.none? { |n| (n.is_a?(Prism::DefNode) && n.name == :raise) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "raise") }
+      catches? && !code.match?(ASKED) && sites.any? && @nodes.of(Prism::DefNode, Prism::SymbolNode).none? { |n| (n.is_a?(Prism::DefNode) && n.name == :raise) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "raise") }
     rescue GiveUp
       false
     end
@@ -78,7 +78,7 @@ module SourceRewrite
 
     # LocalJumpError を受け取りうる rescue があるか
     def catches?
-      @nodes.any? do |n|
+      @nodes.of(Prism::RescueModifierNode, Prism::RescueNode).any? do |n|
         n.is_a?(Prism::RescueModifierNode) ||
           (n.is_a?(Prism::RescueNode) && (n.exceptions.empty? || n.exceptions.any? { |e| !e.is_a?(Prism::ConstantReadNode) || CAUGHT.include?(e.name.to_s) }))
       end
@@ -86,7 +86,7 @@ module SourceRewrite
 
     # 値になりうるブロックの中の `return`・`break` と、その戻る先（なければ nil）
     def sites
-      @sites ||= @nodes.filter_map do |n|
+      @sites ||= @nodes.of(Prism::ReturnNode, Prism::BreakNode).filter_map do |n|
         case n
         when Prism::ReturnNode then return_site(n)
         when Prism::BreakNode then break_site(n)

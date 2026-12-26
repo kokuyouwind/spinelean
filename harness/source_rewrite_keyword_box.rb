@@ -49,7 +49,7 @@ module SourceRewrite
       defs = @nodes.grep(Prism::DefNode)
       return if defs.none? { keywords?(_1) } || helpers_redefined? || code.match?(SEEN)
       # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
-      return if code.match?(SHAPE) && @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method instance_method public_method].include?(n.name) && !direct_method?(n.arguments&.arguments&.first) }
+      return if code.match?(SHAPE) && @nodes.grep(Prism::CallNode).any? { |n| %i[method instance_method public_method].include?(n.name) && !direct_method?(n.arguments&.arguments&.first) }
 
       @names = defs.select { keywords?(_1) }.map(&:name).uniq
       aliases
@@ -73,7 +73,7 @@ module SourceRewrite
     # `alias g f` の g も、同じ def を呼ぶ
     def aliases
       pairs = @nodes.grep(Prism::AliasMethodNode).filter_map { |a| [a.new_name.unescaped.to_sym, a.old_name.unescaped.to_sym] if a.new_name.is_a?(Prism::SymbolNode) && a.old_name.is_a?(Prism::SymbolNode) }
-      pairs += @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :alias_method }.filter_map do |n|
+      pairs += @nodes.grep(Prism::CallNode).select { |n| n.name == :alias_method }.filter_map do |n|
         as = n.arguments&.arguments || []
         as.map { _1.unescaped.to_sym } if as.size == 2 && as.all? { _1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode) }
       end
@@ -100,7 +100,7 @@ module SourceRewrite
 
     # 同じ名前を define_method で定義するか、メソッドの値で定義するか
     def redefined?
-      @nodes.any? do |n|
+      @nodes.grep(Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::CallNode) && %i[define_method define_singleton_method].include?(n.name)
 
         as = n.arguments&.arguments || []
@@ -110,7 +110,7 @@ module SourceRewrite
 
     # attr_reader・Struct のメンバーなど、`def` のほかの作り方で定義した名前（空の目印を渡すと、数が合わなくなる）
     def reader_names
-      @reader_names ||= @nodes.select { |n| n.is_a?(Prism::CallNode) && (%i[attr attr_reader attr_accessor].include?(n.name) || (n.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(n.receiver.name))) }
+      @reader_names ||= @nodes.grep(Prism::CallNode).select { |n| (%i[attr attr_reader attr_accessor].include?(n.name) || (n.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(n.receiver.name))) }
                               .flat_map { _1.arguments&.arguments || [] }.select { _1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode) }.to_h { [_1.unescaped.to_sym, true] }
     end
 
@@ -145,7 +145,7 @@ module SourceRewrite
 
     # キーワードを、文面から呼び先のわからない呼び方で渡すもの。目印にしないと、書き換えた def に届いたときに読み違える
     def hidden_keywords?(calls)
-      @nodes.any? do |n|
+      @nodes.of(Prism::YieldNode, Prism::SuperNode, Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::YieldNode) || n.is_a?(Prism::SuperNode) || (n.is_a?(Prism::CallNode) && (HIDING.include?(n.name) || (@names.include?(:each) && Enumerable.method_defined?(n.name))))
 
         n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) && calls.none? { _1.equal?(n) }
@@ -178,7 +178,7 @@ module SourceRewrite
 
     # クラス name の本体の `include M`
     def included(name)
-      @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name == name }
+      @nodes.grep(Prism::CallNode).select { |n| n.name == :include && n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name == name }
             .flat_map { _1.arguments&.arguments || [] }.grep(Prism::ConstantReadNode).map(&:name)
     end
 
@@ -266,7 +266,7 @@ module SourceRewrite
 
     # 受け手がこのファイルのクラスの値でないとき。呼び先が、キーワードを最後の引数の Hash として受け取るなら、そう書く
     def builtin_call(c, recv, front, hash, some)
-      takes = BuiltinKeywordPass.own_target?(c.name) && (BUILTIN[c.name] || @nodes.any? { _1.is_a?(Prism::DefNode) && _1.name == c.name }) && !(c.name == :merge && code.match?(/\bSet\b|\bto_set\b/n))
+      takes = BuiltinKeywordPass.own_target?(c.name) && (BUILTIN[c.name] || @nodes.grep(Prism::DefNode).any? { _1.name == c.name }) && !(c.name == :merge && code.match?(/\bSet\b|\bto_set\b/n))
       takes ||= c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && plain_initialize?(c.receiver.name)
       refused = "#{PREFIX}out_of_model(\"keyword arguments to #{c.name} of another class\")"
       if some
@@ -294,7 +294,7 @@ module SourceRewrite
     # クラス name の new が、このファイルの、キーワードを取らない initialize を呼ぶか
     def plain_initialize?(name)
       while classes[name]
-        return true if @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize && d.receiver.nil? && owner_class(d)&.name == name }
+        return true if @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && d.receiver.nil? && owner_class(d)&.name == name }
 
         s = classes[name][0].superclass
         name = s.respond_to?(:name) ? s.name : nil
@@ -367,8 +367,8 @@ module SourceRewrite
 
     # 呼び出し call が動くときに、もう定義されているクラス・モジュール
     def visible(names, call)
-      at = names.to_h { |k| [k, @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k }.map { _1.location.start_offset }.min] }
-      raise GiveUp if names.any? { |k| @nodes.any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k && !@parent[@parent[n]].is_a?(Prism::ProgramNode) } }
+      at = names.to_h { |k| [k, @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k }.map { _1.location.start_offset }.min] }
+      raise GiveUp if names.any? { |k| @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k && !@parent[@parent[n]].is_a?(Prism::ProgramNode) } }
 
       d = enclosing(call, Prism::DefNode)
       return names.select { at[_1] < call.location.start_offset } if d.nil?

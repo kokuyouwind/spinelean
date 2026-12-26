@@ -86,7 +86,7 @@ module SourceRewrite
       calls.each { |c| seed_use(c) if c.name == :srand }
       generators
       # 値を決められない使い方が残っていれば、ファイルは読めない。一部だけ直すと、残りの乱数の列がずれる
-      raise GiveUp if calls.any? { |c| left?(c) } || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :Random && !inside_edit?(n) }
+      raise GiveUp if calls.any? { |c| left?(c) } || @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == :Random && !inside_edit?(n) }
       prepend_definitions { definitions } if @used.any?
     end
 
@@ -95,7 +95,7 @@ module SourceRewrite
       # Array を継承したクラスや、1つの配列だけに足したメソッドは、並べ替えた配列にはない
       return true if code.match?(/<\s*(?:::)?Array\b|\bClass\.new\(\s*(?:::)?Array\b|\b(?:extend|prepend|define_singleton_method|singleton_class)\b|\bdef\s+(?!self\b)\w+\.|\bclass\s*<<(?!\s*self\b)/n)
 
-      @nodes.any? do |n|
+      @nodes.of(Prism::DefNode, Prism::SymbolNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).any? do |n|
         case n
         when Prism::DefNode then NAMES.include?(n.name)
         when Prism::SymbolNode then NAMES.include?(n.unescaped.to_sym)
@@ -170,7 +170,7 @@ module SourceRewrite
       !n.nil?
     end
 
-    def reads_of(name) = @nodes.select { |n| n.is_a?(Prism::LocalVariableReadNode) && n.name == name }
+    def reads_of(name) = @nodes.grep(Prism::LocalVariableReadNode).select { |n| n.name == name }
 
     # 一度だけ書いたローカル変数（同じ名前の仮引数やブロックの引数もない）
     def once
@@ -332,7 +332,7 @@ module SourceRewrite
       return nil unless c.receiver.is_a?(Prism::LocalVariableReadNode) && up.is_a?(Prism::ArgumentsNode) && up.arguments.size == 1
 
       call = @parent[up]
-      call if @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == :== } && call.is_a?(Prism::CallNode) && call.name == :include? && call.receiver.is_a?(Prism::LocalVariableReadNode) && call.receiver.name == c.receiver.name && call.block.nil?
+      call if @nodes.grep(Prism::DefNode).none? { |d| d.name == :== } && call.is_a?(Prism::CallNode) && call.name == :include? && call.receiver.is_a?(Prism::LocalVariableReadNode) && call.receiver.name == c.receiver.name && call.block.nil?
     end
 
     def definitions

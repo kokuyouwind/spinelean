@@ -6,7 +6,7 @@ module SourceRewrite
     private
 
     def plan
-      @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body.is_a?(Prism::BeginNode) }.each do |n|
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.body.is_a?(Prism::BeginNode) }.each do |n|
         first = n.body.compact_child_nodes[0].location.start_offset
         @edits[n] = lambda do
           head = @src.byteslice(n.location.start_offset, first - n.location.start_offset)
@@ -46,7 +46,7 @@ module SourceRewrite
     private
 
     def plan
-      bodies = @nodes.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && !n.locals.empty? && once?(n) }
+      bodies = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && !n.locals.empty? && once?(n) }
       return if bodies.empty? || code.match?(HIDDEN)
 
       bodies.each do |n|
@@ -90,15 +90,15 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :private_constant }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == :private_constant }
       return if calls.empty? || code.match?(LOOKUP)
       return unless calls.all? { |c| c.receiver.nil? && c.block.nil? && body_statement?(c) && (c.arguments&.arguments || []).any? && c.arguments.arguments.all?(Prism::SymbolNode) }
 
       names = calls.flat_map { |c| c.arguments.arguments.map { _1.unescaped.to_sym } }
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :private_constant }
+      return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :private_constant }
       # ない定数を渡すと NameError。前に書いた定数だけ
       return unless calls.all? { |c| c.arguments.arguments.all? { |a| written_before?(c, a.unescaped.to_sym) } }
-      return if @nodes.any? { |n| n.is_a?(Prism::ConstantPathNode) && names.include?(n.name) }
+      return if @nodes.grep(Prism::ConstantPathNode).any? { |n| names.include?(n.name) }
 
       calls.each { |c| @edits[c] = -> { "\n" * c.slice.b.count("\n") } }
     end
@@ -147,8 +147,8 @@ module SourceRewrite
     private
 
     def plan
-      mods = @nodes.select { |n| n.is_a?(Prism::ModuleNode) && @parent[@parent[n]].is_a?(Prism::ProgramNode) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.body.is_a?(Prism::StatementsNode) && !CORE_NAMES.include?(n.name) }
-      return if mods.empty? || code.match?(HIDDEN) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && n.receiver.nil? && enclosing(n, Prism::ClassNode)&.then { |c| %i[Module Object Kernel BasicObject].include?(c.name) } }
+      mods = @nodes.grep(Prism::ModuleNode).select { |n| @parent[@parent[n]].is_a?(Prism::ProgramNode) && n.constant_path.is_a?(Prism::ConstantReadNode) && n.body.is_a?(Prism::StatementsNode) && !CORE_NAMES.include?(n.name) }
+      return if mods.empty? || code.match?(HIDDEN) || @nodes.grep(Prism::DefNode).any? { |n| n.receiver.nil? && enclosing(n, Prism::ClassNode)&.then { |c| %i[Module Object Kernel BasicObject].include?(c.name) } }
 
       seen = []
       mods.each do |m|

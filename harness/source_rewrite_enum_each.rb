@@ -126,7 +126,7 @@ module SourceRewrite
       @eachs = enumerable_eachs
       @many = @eachs.select { |_, d| yields(d).any? { |y| arguments(y).size > 1 } }
       return if @many.empty? || code.match?(UNPACKED)
-      return if @nodes.any? { |n| (n.is_a?(Prism::DefNode) && RAW.include?(n.name) && !@eachs.value?(n) && n.name != :each) || (n.is_a?(Prism::ClassNode) && CORE_NAMES.include?(n.name)) }
+      return if @nodes.of(Prism::DefNode, Prism::ClassNode).any? { |n| (n.is_a?(Prism::DefNode) && RAW.include?(n.name) && !@eachs.value?(n) && n.name != :each) || (n.is_a?(Prism::ClassNode) && CORE_NAMES.include?(n.name)) }
       return if @nodes.grep(Prism::DefNode).any? { |d| d.name == :each && d.parameters&.block }
 
       multi = @many.values.flat_map { |d| yields(d) }.select { |y| arguments(y).size > 1 }
@@ -190,7 +190,7 @@ module SourceRewrite
         return v.receiver.name if v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { _1.name == v.receiver.name && _1.superclass.nil? }
         return enumerator_kind(kind(v.receiver, at, seen)) if v.name == :each && v.block.nil? && v.arguments.nil? && !v.safe_navigation? && v.receiver
         return :single if v.block.nil? && single_enumerator?(v)
-        return nil if v.safe_navigation? || @nodes.any? { |d| d.is_a?(Prism::DefNode) && d.name == v.name }
+        return nil if v.safe_navigation? || @nodes.grep(Prism::DefNode).any? { |d| d.name == v.name }
 
         SINGLES.include?(v.name) && !v.receiver.nil? && (v.block || !%i[map flat_map select filter reject sort_by].include?(v.name)) ? :single : nil
       when Prism::LocalVariableReadNode

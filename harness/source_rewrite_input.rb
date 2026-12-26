@@ -65,7 +65,7 @@ module SourceRewrite
     # --- 標準入力 ---
 
     def stdin
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && input_call?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| input_call?(n) }
       return if calls.empty? || calls.any? { |c| !readable?(c) }
       return if input_objects.any? { |n| !calls.include?(@parent[n]) }
       return if @nodes.any? { |n| last_line?(n) }
@@ -181,7 +181,7 @@ module SourceRewrite
     # 読んだ行を書き換えるか、同じオブジェクトかを調べるファイルでは、行ごとに新しい String を作る。
     # 配列のリテラルしか代入しない変数への `<<` は数えない（FreshStrings.mutates? と同じ理由）
     def strings_mutated?
-      @nodes.any? do |n|
+      @nodes.grep(Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::CallNode) && n.receiver
         next true if %i[equal? object_id __id__].include?(n.name)
 
@@ -192,8 +192,8 @@ module SourceRewrite
     def array_variable?(r)
       return false unless r.is_a?(Prism::LocalVariableReadNode)
 
-      @nodes.none? { |n| n.is_a?(Prism::RequiredParameterNode) && n.name == r.name } &&
-        @nodes.select { |n| n.is_a?(Prism::LocalVariableWriteNode) && n.name == r.name }.then { |ws| ws.any? && ws.all? { _1.value.is_a?(Prism::ArrayNode) } }
+      @nodes.grep(Prism::RequiredParameterNode).none? { |n| n.name == r.name } &&
+        @nodes.grep(Prism::LocalVariableWriteNode).select { |n| n.name == r.name }.then { |ws| ws.any? && ws.all? { _1.value.is_a?(Prism::ArrayNode) } }
     end
 
     # ast.rb の input_frozen? が「凍結を調べる」と見るもの
@@ -209,9 +209,9 @@ module SourceRewrite
       when Prism::ElseNode then unused_value?(up, seen)
       when Prism::DefNode
         return true if seen.include?(up.name)
-        return false if @nodes.any? { |s| s.is_a?(Prism::SymbolNode) && s.unescaped == up.name.to_s }
+        return false if @nodes.grep(Prism::SymbolNode).any? { |s| s.unescaped == up.name.to_s }
 
-        @nodes.select { |c| c.is_a?(Prism::CallNode) && c.name == up.name }.all? { unused_value?(_1, seen + [up.name]) }
+        @nodes.grep(Prism::CallNode).select { |c| c.name == up.name }.all? { unused_value?(_1, seen + [up.name]) }
       else false
       end
     end

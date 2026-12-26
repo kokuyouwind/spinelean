@@ -22,8 +22,10 @@ class RegexpValues
     stack = [[root, nil, nil]]
     while (n, up, above = stack.pop)
       @flows ||= stored?(n, up, above)
-      @constants << n.name if [Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode, Prism::ConstantTargetNode].any? { n.is_a?(_1) }
-      @methods << n.name if n.is_a?(Prism::DefNode)
+      case n
+      when Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode, Prism::ConstantTargetNode then @constants << n.name
+      when Prism::DefNode then @methods << n.name
+      end
       n.compact_child_nodes.each { |c| stack << [c, n, up] }
     end
   end

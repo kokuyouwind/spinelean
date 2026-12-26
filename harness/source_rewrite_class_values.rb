@@ -35,11 +35,11 @@ module SourceRewrite
       @classes = own.group_by(&:name)
       return if built.any? { |c| descendants(c).any? { |d| d.is_a?(Prism::DefNode) && d.name == :initialize } }
 
-      news = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :new }
+      news = @nodes.grep(Prism::CallNode).select { |n| n.name == :new }
       dynamic = news.reject { |n| fixed?(n.receiver) }
       return unless dynamic.any? { |n| n.block.is_a?(Prism::BlockNode) }
       return if @src.include?("BasicObject") || dynamic.any? { |n| (n.receiver.nil? && !class_self?(n)) || n.safe_navigation? || heredocs_in?(n) || (n.block && !n.block.is_a?(Prism::BlockNode)) || nested?(n) }
-      return if @nodes.any? { |n| n.is_a?(Prism::CallNode) && (n.name == :initialize || (n.name == :instance_eval && n.block.nil?)) } || method_names.include?(:new)
+      return if @nodes.grep(Prism::CallNode).any? { |n| (n.name == :initialize || (n.name == :instance_eval && n.block.nil?)) } || method_names.include?(:new)
       return unless (@family = initialized) && (@inits.empty? || !code.match?(REFUSED)) && news.all? { |n| n.block.nil? || passable?(n.block) }
 
       @inits.each { |d| @edits[d] = -> { @src.byteslice(d.location.start_offset, d.name_loc.start_offset - d.location.start_offset) + "#{PREFIX}init".b + render(d.name_loc.end_offset, d.location.end_offset, d.compact_child_nodes) } }
@@ -54,7 +54,7 @@ module SourceRewrite
     def initialized
       cs = @classes.values.flatten
       @inits = cs.flat_map { |c| (c.body.is_a?(Prism::StatementsNode) ? c.body.body : []).select { |d| d.is_a?(Prism::DefNode) && d.name == :initialize } }
-      return unless @inits.size == @nodes.count { |d| d.is_a?(Prism::DefNode) && d.name == :initialize }
+      return unless @inits.size == @nodes.grep(Prism::DefNode).count { |d| d.name == :initialize }
 
       owners = @classes.select { |_, k| k.any? { |c| has_init?(c, @classes, @inits) } }.keys
       return unless owners.all? { |c| @classes[c].size == 1 && plain_parent?(@classes[c][0], @classes.keys) }
@@ -66,7 +66,7 @@ module SourceRewrite
     def fixed?(r) = r.is_a?(Prism::ConstantPathNode) || (r.is_a?(Prism::ConstantReadNode) && !renamed?(r.name))
 
     # `K = Array` のように、クラスを別の名前にした定数か
-    def renamed?(name) = @nodes.any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == name && w.value.is_a?(Prism::ConstantReadNode) }
+    def renamed?(name) = @nodes.grep(Prism::ConstantWriteNode).any? { |w| w.name == name && w.value.is_a?(Prism::ConstantReadNode) }
 
     # クラスの関数の中の、レシーバのない `new`
     def class_self?(n)
@@ -161,7 +161,7 @@ module SourceRewrite
     # ブロックの文面を1行にする（ブロックだけでは読めないので、呼び出しにしてから）
     def block_line(b) = one_line("f #{text(b)}".b).delete_prefix("f ")
 
-    def seen?(c) = @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == c }
+    def seen?(c) = @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == c }
   end
 
   # 値にしたクラスの関数にブロックを渡す `k.f(…) { … }`。k がどのクラスかで、`C.f(…) { … }` に分ける
@@ -171,12 +171,12 @@ module SourceRewrite
     private
 
     def plan
-      defs = @nodes.select { |d| d.is_a?(Prism::DefNode) && singleton_def?(d) && owner_class(d) }.group_by(&:name)
+      defs = @nodes.grep(Prism::DefNode).select { |d| singleton_def?(d) && owner_class(d) }.group_by(&:name)
       return if defs.empty? || code.match?(/\b(?:define_singleton_method|singleton_class|extend|Class\.new|method_missing|BasicObject)\b/n)
 
       @classes = @nodes.grep(Prism::ClassNode).group_by(&:name)
-      others = @nodes.select { |d| d.is_a?(Prism::DefNode) && !(singleton_def?(d) && owner_class(d)) }.map(&:name)
-      @nodes.each do |n|
+      others = @nodes.grep(Prism::DefNode).select { |d| !(singleton_def?(d) && owner_class(d)) }.map(&:name)
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockNode) && defs.key?(n.name) && !others.include?(n.name) && n.name != :new
         next if n.receiver.nil? || n.safe_navigation? || n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || heredocs_in?(n)
 

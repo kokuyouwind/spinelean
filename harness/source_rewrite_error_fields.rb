@@ -53,19 +53,19 @@ module SourceRewrite
 
     # クラスが自分で定義した name・to_s・inspect があるか。message の中のクラスの書き方が、これで変わる
     def renamed_kind?
-      @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[name to_s inspect].include?(n.name) && (n.receiver || enclosing(n, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::SingletonClassNode)) }
+      @nodes.grep(Prism::DefNode).any? { |n| %i[name to_s inspect].include?(n.name) && (n.receiver || enclosing(n, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::SingletonClassNode)) }
     end
 
     # `class B < BasicObject` の名前。下のクラスから順に。この値には、class も nil? もない
     def blank_kinds
-      @blank_kinds ||= @nodes.select { |n| n.is_a?(Prism::ClassNode) }.each_with_object([]) { |c, ks| ks.unshift(c.name) if c.superclass.respond_to?(:name) && (c.superclass.name == :BasicObject || ks.include?(c.superclass.name)) }
+      @blank_kinds ||= @nodes.grep(Prism::ClassNode).select { |n| n.is_a?(Prism::ClassNode) }.each_with_object([]) { |c, ks| ks.unshift(c.name) if c.superclass.respond_to?(:name) && (c.superclass.name == :BasicObject || ks.include?(c.superclass.name)) }
     end
 
     # 例外の message の、受け手の書き方
     def kind_text(v)
       # 定義する前のクラスの名前は NameError になる
-      first = @nodes.find { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
-      raise GiveUp if first && @nodes.any? { |n| n.is_a?(Prism::ClassNode) && blank_kinds.include?(n.name) && n.location.start_offset > first.location.start_offset }
+      first = @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).find { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
+      raise GiveUp if first && @nodes.grep(Prism::ClassNode).any? { |n| blank_kinds.include?(n.name) && n.location.start_offset > first.location.start_offset }
 
       "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v}.is_a?(TrueClass) ? \"true\" : #{v}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
     end
@@ -100,12 +100,12 @@ module SourceRewrite
     private
 
     def plan
-      reads = @nodes.select { |n| field?(n) }
+      reads = @nodes.grep(Prism::CallNode).select { |n| field?(n) }
       return if reads.empty?
-      raise GiveUp if renamed_kind? || @nodes.any? { |n| own_field?(n) || n.is_a?(Prism::SuperNode) && enclosing(n, Prism::DefNode)&.name == :method_missing }
+      raise GiveUp if renamed_kind? || @nodes.of(Prism::DefNode, Prism::CallNode, Prism::SuperNode).any? { |n| own_field?(n) || n.is_a?(Prism::SuperNode) && enclosing(n, Prism::DefNode)&.name == :method_missing }
 
       # `inspect` が値を変えると、message を作り直せない。BasicObject は、上のクラスに書いたものだけを扱う（BlankSlatePass と同じ）
-      raise GiveUp if helpers_redefined? || @nodes.any? { |n| basic_value?(n) } || @nodes.any? { |n| built?(n) || n.is_a?(Prism::DefNode) && n.name == :inspect && descendants(n).any? { |x| x.class.name.match?(/Variable\w*WriteNode\z/) } }
+      raise GiveUp if helpers_redefined? || @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |n| basic_value?(n) } || @nodes.of(Prism::CallNode, Prism::DefNode).any? { |n| built?(n) || n.is_a?(Prism::DefNode) && n.name == :inspect && descendants(n).any? { |x| x.class.name.match?(/Variable\w*WriteNode\z/) } }
 
       @fields = reads.map(&:name).uniq
       reads.each do |n|
@@ -169,7 +169,7 @@ module SourceRewrite
 
     # 例外のほかにも、その名前のメソッドを持つ値がありうるか（Method の receiver も）
     def elsewhere?(name)
-      method_names.include?(name) || @nodes.any? { |x| x.is_a?(Prism::CallNode) && %i[method instance_method public_method singleton_method binding].include?(x.name) }
+      method_names.include?(name) || @nodes.grep(Prism::CallNode).any? { |x| %i[method instance_method public_method singleton_method binding].include?(x.name) }
     end
 
     def last_error?(n) = n.is_a?(Prism::GlobalVariableReadNode) && n.name == :$!

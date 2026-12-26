@@ -37,13 +37,13 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && !made?(n) && !n.receiver&.slice&.start_with?(CLASS) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| NAMES.include?(n.name) && !made?(n) && !n.receiver&.slice&.start_with?(CLASS) }
       return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || @src.include?("BasicObject") || reopened? || passes_to_each?
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && (NAMES + [:yield]).include?(n.name) }
+      return if @nodes.grep(Prism::DefNode).any? { |n| (NAMES + [:yield]).include?(n.name) }
       # Enumerator の rewind は、受け手に rewind があれば呼ぶ
       return if code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
-      @external = @nodes.any? { |n| names?(n, EXTERNAL) }
+      @external = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, EXTERNAL) }
       @asks_size = code.match?(/(?:\.\s*|&:|:)size\b/n)
       @pushes = {}.compare_by_identity
       @yielding = {}
@@ -128,7 +128,7 @@ module SourceRewrite
       raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) && !inherited?(c.name)
       raise GiveUp unless d.receiver.nil? || d.receiver.is_a?(Prism::SelfNode)
 
-      defs = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == t.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode).equal?(c) && class_function?(x) }
+      defs = @nodes.grep(Prism::DefNode).select { |x| x.name == t.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode).equal?(c) && class_function?(x) }
       raise GiveUp unless defs.size == 1
 
       wrapper(t, defs, nil, c.name.to_s)
@@ -140,7 +140,7 @@ module SourceRewrite
     def container(d) = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ProgramNode)
 
     # オブジェクトのメソッド name の定義
-    def defs_of(name) = @nodes.select { |d| d.is_a?(Prism::DefNode) && d.name == name && d.receiver.nil? && !container(d).is_a?(Prism::SingletonClassNode) }
+    def defs_of(name) = @nodes.grep(Prism::DefNode).select { |d| d.name == name && d.receiver.nil? && !container(d).is_a?(Prism::SingletonClassNode) }
 
     # クラス・モジュール c と、このファイルに書いた親とモジュール
     def ancestors(c, seen = [])
@@ -151,7 +151,7 @@ module SourceRewrite
 
       names = included(c)
       names << c.superclass.name if c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode)
-      @nodes.select { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && names.include?(k.name) }.each { |k| seen = ancestors(k, seen) }
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |k| (k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && names.include?(k.name) }.each { |k| seen = ancestors(k, seen) }
       seen
     end
 
@@ -281,7 +281,7 @@ module SourceRewrite
 
     # 受け取ったブロックを `name(&b)` と渡す、このファイルのメソッド
     def senders(name)
-      @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == name && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::LocalVariableReadNode) }
+      @nodes.grep(Prism::CallNode).select { |n| n.name == name && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::LocalVariableReadNode) }
             .filter_map { |n| (d = enclosing(n, Prism::DefNode)) && block_name(d) == n.block.expression.name && defs_of(d.name).any? { _1.equal?(d) } ? d.name : nil }
     end
 
@@ -291,7 +291,7 @@ module SourceRewrite
       raise GiveUp if rebinds?(d)
       raise GiveUp if d.parameters.location.slice.include?("\n") || @edits[d.parameters]
       # Proc の変数を渡す呼び出しは、yield するだけのメソッドでは受け取れない
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == d.name && n.block.is_a?(Prism::BlockArgumentNode) && !sent?(n.block, names) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == d.name && n.block.is_a?(Prism::BlockArgumentNode) && !sent?(n.block, names) }
 
       edits = reads(d).map { |r| yield_edit(r, d, names) }
       ps = d.parameters
@@ -408,7 +408,7 @@ module SourceRewrite
       return false if at.is_a?(Prism::ProgramNode)
 
       stmts = @parent[d].is_a?(Prism::StatementsNode) ? @parent[d].body : []
-      marks = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[private protected public private_class_method module_function].include?(n.name) }
+      marks = @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && %i[private protected public private_class_method module_function].include?(n.name) }
       return true if marks.any? { |n| arguments(n).any? { |a| a.equal?(d) || ((a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped == d.name.to_s) } && n.name != :public }
 
       last = stmts.take_while { !_1.equal?(d) }.reverse.find { |s| s.is_a?(Prism::CallNode) && s.receiver.nil? && %i[private protected public].include?(s.name) && s.arguments.nil? }
@@ -498,7 +498,7 @@ module SourceRewrite
       if t.node.receiver.nil? && d
         return false unless up.is_a?(Prism::ArgumentsNode) || up.is_a?(Prism::StatementsNode) || up.is_a?(Prism::DefNode)
 
-        sites = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == d.name && !n.block.is_a?(Prism::BlockNode) && !(n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode)) }
+        sites = @nodes.grep(Prism::CallNode).select { |n| n.name == d.name && !n.block.is_a?(Prism::BlockNode) && !(n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode)) }
       end
       sites.all? { |n| walked?(n) }
     end
@@ -547,7 +547,7 @@ module SourceRewrite
       return @paired unless @paired.nil?
 
       wide = @nodes.grep(Prism::DefNode).select { |d| descendants(d).any? { |n| n.is_a?(Prism::YieldNode) ? arguments(n).size != 1 : n.is_a?(Prism::CallNode) && %i[call ===].include?(n.name) && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name == block_name(d) && arguments(n).size != 1 } }.map(&:name)
-      @paired = wide.include?(:each) || @nodes.any? do |n|
+      @paired = wide.include?(:each) || @nodes.grep(Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::CallNode) && n.block.nil?
         next false unless PAIRS.include?(n.name) || wide.include?(n.name) || (NAMES.include?(n.name) && n.receiver && !wide.empty?)
 
@@ -602,7 +602,7 @@ module SourceRewrite
       end
     end
 
-    def reader?(name) = @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :attr_reader && arguments(n).any? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == name.to_s } }
+    def reader?(name) = @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && n.name == :attr_reader && arguments(n).any? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == name.to_s } }
 
     # インスタンス変数を、initialize でしか書き換えないか
     def fixed_ivars?
@@ -619,7 +619,7 @@ module SourceRewrite
     private
 
     def plan
-      super if @nodes.any? { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && CORE_NAMES.include?(enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name) }
+      super if @nodes.grep(Prism::CallNode).any? { |n| NAMES.include?(n.name) && CORE_NAMES.include?(enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name) }
     end
   end
 end

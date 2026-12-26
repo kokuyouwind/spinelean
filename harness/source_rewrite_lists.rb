@@ -35,10 +35,10 @@ module SourceRewrite
 
     def plan
       return unless code.match?(WORDS)
-      return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && ((LISTS + ASKS + %i[method_added singleton_method_added inherited included extended prepended]).include?(n.name)) }
+      return if @nodes.grep(Prism::DefNode).any? { |n| ((LISTS + ASKS + %i[method_added singleton_method_added inherited included extended prepended]).include?(n.name)) }
 
       # `method(:attr_reader)` のように名前で渡すものと、`include` などを定義し直すもの
-      return if @nodes.any? { |n| (n.is_a?(Prism::SymbolNode) && CHANGING.include?(n.unescaped.to_sym)) || (n.is_a?(Prism::DefNode) && CHANGING.include?(n.name)) }
+      return if @nodes.of(Prism::SymbolNode, Prism::DefNode).any? { |n| (n.is_a?(Prism::SymbolNode) && CHANGING.include?(n.unescaped.to_sym)) || (n.is_a?(Prism::DefNode) && CHANGING.include?(n.name)) }
 
       @spaces = {}
       @tops = []
@@ -109,7 +109,7 @@ module SourceRewrite
     # 組み込みのメソッドが、その場で回すブロックか
     def at_once?(b)
       c = @parent[b]
-      c.is_a?(Prism::CallNode) && c.receiver && AT_ONCE.include?(c.name) && @nodes.none? { |d| d.is_a?(Prism::DefNode) && d.name == c.name }
+      c.is_a?(Prism::CallNode) && c.receiver && AT_ONCE.include?(c.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name }
     end
 
     def later_def?(x) = !enclosing(x, Prism::DefNode).nil?
@@ -205,7 +205,7 @@ module SourceRewrite
         full = [*path.first(i), name].join("::")
         return @spaces[full] if @spaces[full]
       end
-      return nil if @nodes.any? { |x| (x.is_a?(Prism::ConstantWriteNode) || x.is_a?(Prism::ClassNode) || x.is_a?(Prism::ModuleNode)) && x.name.to_s == name.split("::").last }
+      return nil if @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode).any? { |x| (x.is_a?(Prism::ConstantWriteNode) || x.is_a?(Prism::ClassNode) || x.is_a?(Prism::ModuleNode)) && x.name.to_s == name.split("::").last }
 
       head = name[/\A\w+/]
       core?(head) && Object.const_defined?(name) && Object.const_get(name).is_a?(Module) ? Object.const_get(name) : nil
@@ -483,7 +483,7 @@ module SourceRewrite
         writes = @nodes.select { |w| w.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) && w.name == r.name }
         return nil unless writes.size == 1 && writes[0].is_a?(Prism::LocalVariableWriteNode) && @nodes.none? { |p| p.class.name.include?("Parameter") && p.respond_to?(:name) && p.name == r.name }
         # その値だけのメソッド
-        return nil if @nodes.any? { |x| x.is_a?(Prism::DefNode) && x.receiver && !x.receiver.is_a?(Prism::SelfNode) || (x.is_a?(Prism::CallNode) && %i[extend define_singleton_method singleton_class instance_eval].include?(x.name) && x.receiver) }
+        return nil if @nodes.of(Prism::DefNode, Prism::CallNode).any? { |x| x.is_a?(Prism::DefNode) && x.receiver && !x.receiver.is_a?(Prism::SelfNode) || (x.is_a?(Prism::CallNode) && %i[extend define_singleton_method singleton_class instance_eval].include?(x.name) && x.receiver) }
 
         r = writes[0].value
       end
@@ -512,7 +512,7 @@ module SourceRewrite
       false
     end
 
-    def plain_new?(n, path) = arguments(n).empty? && (k = resolve(n.receiver, path)).is_a?(Class) && !@nodes.any? { |d| d.is_a?(Prism::DefNode) && %i[initialize new].include?(d.name) } && !k.name
+    def plain_new?(n, path) = arguments(n).empty? && (k = resolve(n.receiver, path)).is_a?(Class) && !@nodes.grep(Prism::DefNode).any? { |d| %i[initialize new].include?(d.name) } && !k.name
 
     def dynamic(n, names)
       a, t = arguments(n)[0], temp

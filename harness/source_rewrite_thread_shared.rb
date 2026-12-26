@@ -27,13 +27,13 @@ module SourceRewrite
     def shared_kind(key)
       ws = @writes[key]
       return unless ws.size == 1 && [Prism::LocalVariableWriteNode, Prism::ConstantWriteNode].any? { |k| ws[0].is_a?(k) } && !(key[0] == :local && parameter?(key)) && !side(ws[0]) && container?(ws[0].value) && void?(ws[0])
-      return if %i[[] []= << +].any? { |m| @defs.key?(m) } || @nodes.any? { |n| n.is_a?(Prism::RetryNode) || n.is_a?(Prism::RedoNode) }
+      return if %i[[] []= << +].any? { |m| @defs.key?(m) } || @nodes.of(Prism::RetryNode, Prism::RedoNode).any? { |n| n.is_a?(Prism::RetryNode) || n.is_a?(Prism::RedoNode) }
 
       home = key[0] == :local ? scope_node(key) : @root
       # くり返しの中で入れ直すと、前の回のスレッドが次の回の入れ物に書き込む
       return unless enclosing(ws[0], *ThreadEffects::SCOPES, Prism::WhileNode, Prism::UntilNode, Prism::ForNode).equal?(home)
 
-      direct, inner = @nodes.select { |n| (n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::ConstantReadNode)) && key_of(n) == key }.partition { |r| enclosing(r, *ThreadEffects::SCOPES).equal?(home) }
+      direct, inner = @nodes.of(Prism::LocalVariableReadNode, Prism::ConstantReadNode).select { |n| (n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::ConstantReadNode)) && key_of(n) == key }.partition { |r| enclosing(r, *ThreadEffects::SCOPES).equal?(home) }
       forms = inner.map { |r| shared_form(r, key) or return }.uniq
       forms = [forms.find { |k, _| k == :slot }] if forms.any? && forms.all? { |k, _| %i[slot read].include?(k) }
       return unless forms.size == 1 && forms[0] && forms[0][0] != :read
@@ -127,7 +127,7 @@ module SourceRewrite
     end
 
     def shared_edits
-      @nodes.each do |n|
+      @nodes.of(Prism::LocalVariableReadNode, Prism::ConstantReadNode).each do |n|
         next unless (n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::ConstantReadNode)) && (s = (@shared || {})[key = key_of(n)])
         next if enclosing(n, *ThreadEffects::SCOPES).equal?(key[0] == :local ? scope_node(key) : @root)
 

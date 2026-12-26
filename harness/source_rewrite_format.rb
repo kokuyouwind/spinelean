@@ -33,12 +33,12 @@ module SourceRewrite
       return if @root.statements.body.empty? || code.match?(CONVERSIONS)
 
       named = @nodes.grep(Prism::DefNode).map(&:name)
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && !named.include?(n.name) && formats?(n) && !added?(n) && wanted?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| !named.include?(n.name) && formats?(n) && !added?(n) && wanted?(n) }
       return if calls.empty?
 
       used = closure(calls.any? { |n| n.name != :% && n.arguments.arguments[0].is_a?(Prism::SplatNode) } ? [:"#{PREFIX}format_all"] : [:"#{PREFIX}format"])
       # 足りないキーの KeyError を自分で上げると、`e.key`・`e.receiver` を持たない
-      return if library_redefined?(used) || @nodes.any? { |c| c.is_a?(Prism::CallNode) && %i[key receiver].include?(c.name) && rescue_variable?(c.receiver) }
+      return if library_redefined?(used) || @nodes.grep(Prism::CallNode).any? { |c| %i[key receiver].include?(c.name) && rescue_variable?(c.receiver) }
 
       calls.each { |n| @edits[n] = n.name == :% ? -> { operator(n) } : -> { call(n) } }
       prepend_library(used)

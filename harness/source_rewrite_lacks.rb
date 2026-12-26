@@ -35,7 +35,7 @@ module SourceRewrite
       return false if code.match?(DYNAMIC) || code.match?(ADDING) || helpers_redefined? || renamed_kind?
 
       # 足した関数が起こす例外は、受け手・名前・引数を持たない。例外のクラスを開き直していれば、起こし方も変わる
-      @nodes.none? { |n| n.is_a?(Prism::DefNode) && %i[class nil?].include?(n.name) || n.is_a?(Prism::DefNode) && SHOWN.include?(n.name) && RAISED.include?(enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name) || detail?(n) }
+      @nodes.of(Prism::DefNode, Prism::CallNode).none? { |n| n.is_a?(Prism::DefNode) && %i[class nil?].include?(n.name) || n.is_a?(Prism::DefNode) && SHOWN.include?(n.name) && RAISED.include?(enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name) || detail?(n) }
     end
 
     private
@@ -45,7 +45,7 @@ module SourceRewrite
 
       @asks = []
       @names = nil
-      calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver && !@parent[n].is_a?(Prism::MatchWriteNode) && !heredocs_in?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver && !@parent[n].is_a?(Prism::MatchWriteNode) && !heredocs_in?(n) }
       @guards = {}
       # 内側から順に
       calls.reverse_each { |n| unknown?(n) ? missing(n) : lacking(n) }
@@ -57,7 +57,7 @@ module SourceRewrite
     end
 
     # ENV にないメソッドの NoMethodError の文には、そのときのアドレスが出る
-    def env_value = @nodes.any? { |n| env?(n) && !((c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n)) } ? "#{PREFIX}out_of_model(\"a method that ENV does not have\") if v.equal?(ENV); " : ""
+    def env_value = @nodes.grep(Prism::ConstantReadNode).any? { |n| env?(n) && !((c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n)) } ? "#{PREFIX}out_of_model(\"a method that ENV does not have\") if v.equal?(ENV); " : ""
 
     def env?(n) = n.is_a?(Prism::ConstantReadNode) && n.name == :ENV
 
@@ -73,10 +73,12 @@ module SourceRewrite
     # （`include?` と書くと、クラスの上のモジュールを見る呼び出しと取り違える段がある）
     def within_list(ks) = "[#{ks.map { |k| k.to_s.inspect }.join(", ")}].index(v.class.to_s)"
 
+    def requires? = @requires.nil? ? @requires = code.match?(/\brequire\b/n) : @requires
+
     # 固定した CRuby の組み込みのクラスにも、このファイルにもない名前か
     def unknown?(n)
       name = n.name.to_s
-      return false if !name.match?(/\A[a-z_]\w*[?!=]?\z/) || name.start_with?(PREFIX) || code.match?(/\brequire\b/n)
+      return false if !name.match?(/\A[a-z_]\w*[?!=]?\z/) || name.start_with?(PREFIX) || requires?
 
       @known ||= (RespondNames::OBJECT + RespondNames::CLASS + RespondNames::MODULE + RespondNames::VALUES.values + RespondNames::SELVES.values + RespondNames::MIXED.values + RespondNames::INNER).flatten.to_h { [_1, true] }.merge(method_names.to_h { [_1.to_s, true] }, @nodes.grep(Prism::DefNode).to_h { [_1.name.to_s, true] })
       @symbols ||= @nodes.grep(Prism::SymbolNode).map(&:unescaped)
@@ -167,7 +169,7 @@ module SourceRewrite
         found = []
         all = tops.grep(Prism::DefNode)
         @caught_defs = found
-        calls = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && all.any? { |d| d.name == n.name } }
+        calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && all.any? { |d| d.name == n.name } }
         loop do
           more = calls.reject { |n| skipped?(n) }.flat_map { |n| all.select { |d| d.name == n.name } }.uniq - found
           break if more.empty?
@@ -202,8 +204,8 @@ module SourceRewrite
         ks = spaces.keys.select { |k| spaces[k][0].is_a?(Prism::ClassNode) && !CORE_NAMES.include?(k) && (ups(k) & CORE_ERRORS).empty? }
         raise GiveUp if spaces.keys.any? { |k| CORE_NAMES.include?(k) && %i[Object Kernel Enumerable Comparable Struct Data].include?(k) }
 
-        ks.concat(@nodes.select { |n| n.is_a?(Prism::ConstantWriteNode) && record?(n.value) && top_write?(n) }.map(&:name).uniq)
-        ks << :Object if @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Object }
+        ks.concat(@nodes.grep(Prism::ConstantWriteNode).select { |n| record?(n.value) && top_write?(n) }.map(&:name).uniq)
+        ks << :Object if @nodes.grep(Prism::CallNode).any? { |n| n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Object }
         ks
       end
     end

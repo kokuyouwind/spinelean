@@ -282,7 +282,7 @@ module SourceRewrite
       visit(block, false)
       IMPLICIT.each { |m| visit_named(m, false) }
       # Hash の既定値と Enumerator のブロックは、読むだけの呼び出しからも動く
-      @nodes.each do |n|
+      @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode)
 
         visit(n.block, false) if %i[Hash Enumerator].include?(n.receiver.name) && !within?(n, block)
@@ -304,7 +304,7 @@ module SourceRewrite
 
     # どこかで作られた proc とブロックの全部（`x.call`・`yield` が何を動かすか決まらないとき）
     def visit_closures
-      raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CallNode) && %i[method instance_method public_method to_proc curry].include?(n.name) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[method instance_method public_method to_proc curry].include?(n.name) }
 
       @nodes.each do |n|
         b = n.is_a?(Prism::LambdaNode) ? n : (n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockNode) && (@defs.key?(n.name) || %i[proc lambda new].include?(n.name)) ? n.block : nil)
@@ -313,7 +313,7 @@ module SourceRewrite
         visit(b, false)
       end
       # `&:push` で渡したもの
-      @nodes.each { |n| called(n.expression.unescaped.to_sym) if n.is_a?(Prism::BlockArgumentNode) && n.expression.is_a?(Prism::SymbolNode) && @defs.key?(@parent[n].name) }
+      @nodes.grep(Prism::BlockArgumentNode).each { |n| called(n.expression.unescaped.to_sym) if n.expression.is_a?(Prism::SymbolNode) && @defs.key?(@parent[n].name) }
     end
 
     def visit(root, own)

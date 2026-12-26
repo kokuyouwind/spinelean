@@ -31,7 +31,7 @@ module SourceRewrite
     private
 
     def plan
-      news = @nodes.select { |n| maker?(n) && !plain?(n) }
+      news = @nodes.grep(Prism::CallNode).select { |n| maker?(n) && !plain?(n) }
       return if news.empty? || code.match?(REFUSED) || @nodes.any? { |n| SPACES.include?(n.class) && OPENED.include?(n.name) || n.is_a?(Prism::DefNode) && n.receiver && n.name != :new && (READERS + LENDERS + %i[to_sym intern]).include?(n.name) || n.is_a?(Prism::DefNode) && %i[p puts print].include?(n.name) }
 
       news.each do |n|

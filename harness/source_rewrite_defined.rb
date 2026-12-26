@@ -38,7 +38,7 @@ module SourceRewrite
     def plan
       asks = @nodes.grep(Prism::DefinedNode).reject { |d| d.value.is_a?(Prism::InstanceVariableReadNode) && enclosing(d, Prism::DefNode) }
       constants = method_names.include?(:const_defined?) ? [] : @nodes.select { |n| constant_question?(n) }
-      return if asks.empty? && constants.empty? || code.match?(OPEN) || open_definitions? || @nodes.any?(Prism::PreExecutionNode) || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[require require_relative].include?(n.name) && n.arguments }
+      return if asks.empty? && constants.empty? || code.match?(OPEN) || open_definitions? || @nodes.any?(Prism::PreExecutionNode) || @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && %i[require require_relative].include?(n.name) && n.arguments }
 
       @values = {}.compare_by_identity
       @found = {}.compare_by_identity
@@ -68,7 +68,7 @@ module SourceRewrite
 
     # 名前を実行時に決めてメソッドを定義するところがあるか
     def open_definitions?
-      @nodes.any? do |n|
+      @nodes.grep(Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::CallNode)
 
         as = n.arguments&.arguments || []
@@ -300,7 +300,7 @@ module SourceRewrite
     def foreign?
       return @foreign unless @foreign.nil?
 
-      @foreign = @nodes.any? do |n|
+      @foreign = @nodes.of(Prism::CallNode, Prism::ClassNode).any? do |n|
         case n
         when Prism::CallNode then %i[include extend prepend].include?(n.name) && (n.arguments&.arguments || []).any? { !plain_module?(_1) }
         when Prism::ClassNode then n.superclass && !own_superclass?(n) && !n.superclass.slice.b.match?(/\A(?:Object|\w*(?:Error|Exception))\z/n)
@@ -441,7 +441,7 @@ module SourceRewrite
         return d.nil? && (c || %i[private public include define_method using].include?(name)) || (raise Unknown if d.nil? || d.receiver)
       end
 
-      defs = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == name }
+      defs = @nodes.grep(Prism::DefNode).select { |x| x.name == name }
       top = defs.any? { |x| x.receiver.nil? && @parent[@parent[x]].is_a?(Prism::ProgramNode) && before?(x, n) }
       return true if shown && top
       # `Integer(x)` など。CoreMethods の表には、大文字で始まる名前がない
@@ -485,7 +485,7 @@ module SourceRewrite
       raise Unknown if cs.empty? || CORE.include?(k.name.to_s) || cs.any? { !SPACES.include?(_1.class) || scope(_1).any? }
       raise Unknown if code.match?(/\b(?:private|protected|private_class_method)\b/n)
 
-      defs = @nodes.select { |x| x.is_a?(Prism::DefNode) && x.name == n.name }
+      defs = @nodes.grep(Prism::DefNode).select { |x| x.name == n.name }
       return str("method") if defs.any? { |x| x.receiver.is_a?(Prism::SelfNode) && cs.any? { |c| owner(x).equal?(c) && before?(c, n) } }
       return str("method") if defs.any? { |x| x.receiver.is_a?(Prism::ConstantReadNode) && x.receiver.name == k.name && sure?(x) && before?(x, n) }
       return str("method") if %i[name to_s inspect hash class == is_a? ancestors].include?(n.name) || cs[0].is_a?(Prism::ClassNode) && %i[new allocate superclass].include?(n.name)
