@@ -364,10 +364,10 @@ module SourceRewrite
       k = temp
       # 後に書いたクラスは、まだない
       known = class_values.reject { |c| enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).nil? && @nodes.none? { |d| (d.is_a?(Prism::ClassNode) || d.is_a?(Prism::ConstantWriteNode)) && full_name(d).end_with?(c.delete_prefix("::")) && d.location.start_offset < n.location.start_offset } }
-      return "#{as.size == 1 ? "#{PREFIX}struct_ref(#{text(n.receiver)}, #{list})" : "#{text(n.receiver)}[#{list}]"}" if known.empty?
+      return as.size == 1 ? read_one(text(n.receiver), as[0], list) : "#{text(n.receiver)}[#{list}]" if known.empty?
 
       "((#{k} = (#{text(n.receiver)})).class == Class ? (#{known.map { |c| "#{k} == #{c}" }.join(" || ")} ? #{k}.new(#{list}) : #{PREFIX}out_of_model(\"[] of a class value\")) : " \
-        "#{as.size == 1 ? "#{PREFIX}struct_ref(#{k}, #{list})" : "#{k}[#{list}]"})"
+        "#{as.size == 1 ? read_one(k, as[0], list) : "#{k}[#{list}]"})"
     end
 
     def read_index(n, as)
@@ -380,7 +380,15 @@ module SourceRewrite
       return if as.size != 1 || splatted?(as) || n.safe_navigation?
 
       @helpers[:ref] = REF
-      @edits[n] = -> { "#{PREFIX}struct_ref(#{text(n.receiver)}, #{text(as[0])})" }
+      @edits[n] = -> { read_one(text(n.receiver), as[0], text(as[0])) }
+    end
+
+    # `r[key]`。文字列の `[]` が置く `$~` をファイルが読むなら、文字列にはその場で呼ぶ
+    def read_one(r, key, list)
+      return "#{PREFIX}struct_ref(#{r}, #{list})" unless sets_last_match?(key)
+
+      o, i = temp, temp
+      "(#{o} = (#{r}); #{i} = (#{list}); #{o}.is_a?(String) || #{o}.is_a?(Symbol) ? #{o}[#{i}] : #{PREFIX}struct_ref(#{o}, #{i}))"
     end
 
     def write_index(n, as)

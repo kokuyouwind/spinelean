@@ -54,3 +54,4 @@
   （`tests/programs/error_body_with_map_bang.rb`）
 - 既定値のブロックを持つ Hash を使うファイルで、`h.to_proc.parameters` が `[[:req, :k]]` になった（CRuby は `[[:req]]`）。
   `parameters` を聞くファイルでは、この書き換えをしない
+- Struct を継承したクラスのあるファイルで、文字列の `s[/…/]` のあとの `$1` が、前の値のままになった（`tests/programs/struct_last_match.rb`）

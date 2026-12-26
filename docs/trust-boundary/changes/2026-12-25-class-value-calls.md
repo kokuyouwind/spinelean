@@ -26,4 +26,4 @@
   どのクラスが来るかの判断は、書き換えから意味論に移った
 - `harness/ast.rb`: `def self.frozen?` か `def self.freeze` のあるファイルの `x.frozen?`・`x.freeze` は読まない（変数に入ったクラスの値では、
   組み込みのメソッドでなくその定義を呼ぶため）
-- `harness/ast.rb`・`source_rewrite_hidden_class.rb`・`source_rewrite_dispatch.rb`: 前からあった誤り3つの直し（決定の記録の 5）
+- `harness/ast.rb`・`source_rewrite_hidden_class.rb`・`source_rewrite_dispatch.rb`・`source_rewrite_struct_bases.rb`: 前からあった誤り4つの直し（決定の記録の 5）
