@@ -1153,6 +1153,9 @@ module SpinelAst
     end.empty?
   end
 
+  # 数のリテラルを含む計算か（`1 * i * 2 + 0`）。値は、ふつうオブジェクトでない（そうでなくても、対象外で止まるだけ）
+  def arithmetic?(node) = node[:t] == "binop" && [node[:lhs], node[:rhs]].any? { %w[int float].include?(_1[:t]) || arithmetic?(_1) }
+
   # `==` で要素か印を探す組み込みのメソッド
   SEARCHES = %w[include? member? index find_index rindex count].freeze
 
@@ -1163,7 +1166,7 @@ module SpinelAst
 
     seeds = lambda do |n|
       case n
-      in { t: "binop" | "op_call", op: "==" | "!=", lhs:, rhs: } then [lhs, rhs].any? { NestedEq.scalar?(_1) } ? [] : [lhs, rhs]
+      in { t: "binop" | "op_call", op: "==" | "!=", lhs:, rhs: } then [lhs, rhs].any? { NestedEq.scalar?(_1) || arithmetic?(_1) } ? [] : [lhs, rhs]
       in { t: "send", name:, args: [x, *] } if SEARCHES.include?(name) then [x]
       in { t: "call_block", name: "%catch", args: [x, *] } then [x]
       else []
