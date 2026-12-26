@@ -7,7 +7,7 @@ Spinel のテストのうち、クラス・モジュールの本体の書き方�
 
 | 元の形 | 扱い | 段 |
 | --- | --- | --- |
-| 値にしたクラスの定数 `k::X`・`self.class::X`・`k.const_get(:X)`・`defined?(k::X)` | 値がこのファイルのどのクラスかを `==` で調べ、そのクラスから見える定数を読む。見えなければ NameError、数や文字列なら TypeError（`const_get` は NoMethodError）、ほかの値は意味論の対象外 | `ValueConstantPass`（新しい段） |
+| 値にしたクラスの定数 `k::X`・`self.class::X`・`k.const_get(:X)`・`defined?(k::X)` | 値がこのファイルのどのクラスかを `A == k` で調べ、そのクラスから見える定数を読む。見えなければ NameError、数や文字列なら TypeError（`const_get` は NoMethodError）、ほかの値は意味論の対象外 | `ValueConstantPass`（新しい段） |
 | どこにも定義のない定数 `Nope`・`A::Nope`・`class C < Nope` | `raise(NameError, "uninitialized constant …")`。`Nope.f { … }` は呼び出しごと置き換える。`bin/spinelean check` は、定義が見つからないという警告を出す。上のクラスがない `class` の文は動かないので、その名前も「ない」ものとして数え直す | `MissingConstantPass`（新しい段） |
 | 本体の `A, B = f`・`p(A = 1)`・`A = (B = 1)`・`A \|\|= 1` | グローバル変数に受けてから、`A = v` の文を並べる | `BodyConstantPass`（新しい段） |
 | each のないクラスの `include Enumerable` | CRuby と同じ NoMethodError を起こす `each` を足す | `MixinDefaultPass`（新しい段） |
@@ -27,9 +27,17 @@ Spinel のテストのうち、クラス・モジュールの本体の書き方�
 足した式が呼ぶ名前や、足した def・後ろに回した代入が見えるファイルでは、書き換えない（レビューで値の誤りとして見つかった）。
 
 - `raise` を自分で定義する、または `BasicObject` を使う（足した `raise` が別のメソッドになる）
-- `==`・`is_a?`・`class`・`include`・`prepend` を自分で定義する（値がどのクラスかと、クラスの並びを決められない）
+- `==`・`is_a?`・`class`・`nil?`・`include`・`prepend` を自分で定義する（値がどのクラスかと、クラスの並びを決められない）
 - `method_added` がある（足した `each`・`<=>` が見える）、クラスを `freeze` する（本体の代入が例外になる）
 - `defined?(k::X)` を読んだ後で、k に X が入りうる（同じ式の答えが途中で変わる）
+
+定義は、`def` のほかに `define_method("raise")` のように文字列で名前を渡すものも数える。クラスは `k == A` でなく `A == k` で比べる。
+`k` が Comparable を include したオブジェクトなら、`k == A` は自作の `<=>` を呼び、どのクラスとも等しくなりうる（マージ後の見直しで見つけた）。
+
+## `undef dup` のあるファイルの、ほかのクラスの `dup`
+
+`UndefPass` は `undef dup` を、NoMethodError を起こす `def dup(*)` にする。`CopyPass` は、これを自作の `dup` と数えて、ファイル全体の書き換えを
+取りやめていた。この def を見分けて、ほかのクラスの `dup`・`clone` は書き換える（`tests/programs/spinel_bug_undef_copies.rb`）。
 
 ## 読まないままの形
 
