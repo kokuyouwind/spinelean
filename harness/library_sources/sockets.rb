@@ -54,12 +54,19 @@ class SocketFlow__sr
   def initialize
     @data = FileData__sr.new
     @ended = false
+    @finished = false
     @refused = false
     @broken = false
   end
   def __sr_bytes = @data
   def closed? = @ended
   def __sr_end
+    @ended = true
+  end
+  # 書く側が書き終えたか。読む側だけが閉じた（shutdown(:RD)）ときは、ended だけが立つ
+  def __sr_finished? = @finished
+  def __sr_finish
+    @finished = true
     @ended = true
   end
   # 読む側が、もう読まないか
@@ -160,9 +167,15 @@ class BasicSocket < IO
     @here = at
     @there = to
   end
+  # つながっていないか。TCP は、両側が書き終えるか、相手が読み残して閉じると、つながっていない状態に戻る
+  def __sr_apart?
+    return true if @peer.nil?
+    return false unless @family == :inet && @kind == :stream
+    @peer.__sr_broken? || (@out.__sr_finished? && @peer.__sr_finished?)
+  end
   def __sr_connected
     __sr_open
-    if @peer.nil?
+    if __sr_apart?
       msg = "getpeername(2)"
       raise(Errno::ENOTCONN, msg)
     end
@@ -179,12 +192,17 @@ class BasicSocket < IO
   def __sr_writing
     raise(IOError, "closed stream") if @closed
     raise(IOError, "not opened for writing") unless @writes
+    __sr_intact
     raise(Errno::EPIPE) if @out.nil? || @shut
     __sr_out_of_model("writing datagrams as a stream") if @kind == :dgram
     if @out.__sr_refused?
       __sr_out_of_model("writing to a closed TCP connection") if @family == :inet || $__sr_error_texts
       raise(Errno::EPIPE)
     end
+  end
+  # 相手が読み残して閉じた後の書き込みは、最初の1回だけ ECONNRESET になる
+  def __sr_intact
+    __sr_out_of_model("writing to a socket whose other end was closed with unread data") if @family == :inet && @peer && @peer.__sr_broken?
   end
   def __sr_put(x)
     __sr_out_of_model("writing to a socket without sync") unless @sync
@@ -223,7 +241,7 @@ class BasicSocket < IO
       if @pos < @data.io.size
         @out.__sr_break
       end
-      @out.__sr_end
+      @out.__sr_finish
       @peer.__sr_refuse
     end
     nil
@@ -239,7 +257,7 @@ class BasicSocket < IO
     return close unless @reads
     __sr_out_of_model("close_write of a socket that is not connected") if @out.nil?
     @writes = false
-    @out.__sr_end
+    @out.__sr_finish
     nil
   end
   def close_read
@@ -255,13 +273,13 @@ class BasicSocket < IO
   def shutdown(how = 2)
     n = Sockets__sr.how(how)
     __sr_open
-    if @peer.nil?
+    if __sr_apart?
       msg = "shutdown(2)"
       raise(Errno::ENOTCONN, msg)
     end
     if n != 0
       @shut = true
-      @out.__sr_end
+      @out.__sr_finish
     end
     if n != 1
       @peer.__sr_refuse if @family == :unix
@@ -351,11 +369,12 @@ class BasicSocket < IO
     __sr_open
     return __sr_datagram(x, to) if @kind == :dgram
     __sr_out_of_model("sending to an address over a stream") unless to.empty?
-    if @out.nil? || @shut
+    __sr_intact
+    if @out.nil? || @shut || !@writes
       msg = "send(2)"
       raise(Errno::EPIPE, msg)
     end
-    return 0 if x.empty?
+    return 0 if x.empty? && !(@family == :unix && @out.__sr_refused?)
     __sr_out_of_model("sending to a closed connection") if @out.__sr_refused?
     __sr_writing
     __sr_put(x)

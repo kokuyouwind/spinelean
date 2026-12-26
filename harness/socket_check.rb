@@ -118,6 +118,26 @@ class SocketProgram
   end
 end
 
+# 閉じ方を組み合わせた後の、つながりを聞く呼び出し。TCP は、両側が書き終えると、つながっていない状態に戻る
+ENDINGS = [
+  "a.shutdown(:WR)", "a.shutdown(2)", "a.shutdown(:RD)", "b.shutdown(:WR)", "b.close",
+  "b.shutdown(:WR); a.shutdown(:WR)", "a.shutdown(:WR); b.close", "b.close; a.shutdown(:WR)", "a.close_write; b.close_write",
+  "a.shutdown(:RD); b.shutdown(2)", "b.write(\"hi\"); b.shutdown(:WR); a.shutdown(:WR)", "a.write(\"hi\"); b.close"
+].freeze
+AFTER = [
+  "a.peeraddr.size", "a.remote_address.class", "a.getpeername.class", "a.getsockopt(:SOCKET, :KEEPALIVE).bool", "a.shutdown(:RD)", "a.shutdown(:WR)",
+  "a.close"
+].freeze
+# 先に shutdown すると送る前に決まってしまうので、送る呼び出しは別のプログラムにする
+SENDS = ["a.send(\"\", 0)", "a.send(\"x\", 0)"].freeze
+PAIRS = ["v = TCPServer.new(\"127.0.0.1\", 0)\na = TCPSocket.new(\"127.0.0.1\", v.addr[1])\nb = v.accept", "a, b = UNIXSocket.pair"].freeze
+
+def endings
+  PAIRS.product(ENDINGS, [AFTER, SENDS]).map do |pair, ending, calls|
+    "require \"socket\"\ndef t; yield; rescue IOError, SystemCallError => x; p x.class, x.message; end\n#{pair}\n#{ending}\n#{calls.map { |x| "t { p #{x} }" }.join("\n")}\n"
+  end
+end
+
 if $PROGRAM_NAME == __FILE__
   opts = { seed: 7, count: 200 }
   OptionParser.new do |o|
@@ -125,7 +145,7 @@ if $PROGRAM_NAME == __FILE__
     o.on("--count N", Integer) { opts[:count] = _1 }
   end.parse!
   rng = Random.new(opts[:seed])
-  sources = Array.new(opts[:count]) { SocketProgram.new(rng).source }
+  sources = Array.new(opts[:count]) { SocketProgram.new(rng).source } + endings
   bad = sources.find { !Prism.parse(_1).success? }
   abort "socket-check: 作ったプログラムに文法の誤りがあります\n#{bad}" if bad
   RandomCompare.compare("socket-check", opts[:seed], sources, fresh: true)
