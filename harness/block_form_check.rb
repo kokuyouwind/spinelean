@@ -25,6 +25,7 @@ class BlockFormCase
 
     PR = proc { |v| [:pr, v] }
     LA = lambda { |v| [:la, v] }
+    TB = proc { |v, &b| [:tb, v, b.nil?] }
     NO = nil
     q = 5
 
@@ -52,12 +53,12 @@ class BlockFormCase
 
   # 受け取ったブロックを使う式
   def use(name)
-    pick(["(block_given? ? yield(1) : :none)", "(yield 2)", "block_given?", "[3, 4].map { |z| block_given? ? yield(z) : z }",
+    pick(["(block_given? ? yield(1) : :none)", "(yield 2)", "block_given?", "block_given?.to_s", "[3, 4].map { |z| block_given? ? yield(z) : z }",
           *(name ? ["(#{name} ? #{name}.call(5) : :nil)", "#{name}.nil?", "[6].map { |z| #{name} ? #{name}.call(z) : z }", "inner(&#{name})"] : ["inner", "inner { |z| [:in, z] }", "proc { block_given? ? yield(7) : 0 }.call"])])
   end
 
   def parameters(block)
-    list = pick([[], %w[a], ["a", "b = 5"], ["*r"], ["a = 1", "k: 2"], ["a = block_given?"]])
+    list = pick([[], %w[a], ["a", "b = 5"], ["*r"], ["a = 1", "k: 2"], ["a = block_given?"], ["a = TB[1]"]])
     [(list + (block ? ["&#{block}"] : [])).join(", "), list.map { _1[/[a-z]/] }]
   end
 

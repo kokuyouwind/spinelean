@@ -153,13 +153,13 @@ module SourceRewrite
         !ps&.keyword_rest.is_a?(Prism::ForwardingParameterNode) && (ps&.block.nil? || ps.block.name)
     end
 
-    # 既定値の計算が、`new` やこのファイルのメソッドを呼ばないか（呼ぶと、変数を空にする前にほかの initialize が動きうる）。
+    # 既定値の計算が、`new`・Proc・このファイルのメソッドを呼ばないか（呼ぶと、変数を空にする前にほかの受け手が動きうる）。
     # 渡されたブロックがあるかも、本体で受け取るまでわからない
     def calm?(v)
       descendants(v).all? do |n|
-        next !method_names.include?(n.name) && !%i[new send __send__ public_send call instance_eval instance_exec block_given?].include?(n.name) if n.is_a?(Prism::CallNode)
+        next !method_names.include?(n.name) && !%i[new send __send__ public_send call instance_eval instance_exec block_given? [] === then tap].include?(n.name) if n.is_a?(Prism::CallNode)
 
-        [Prism::YieldNode, Prism::BlockNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::SuperNode, Prism::ForwardingSuperNode].none? { n.is_a?(_1) }
+        [Prism::YieldNode, Prism::BlockNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::EmbeddedStatementsNode].none? { n.is_a?(_1) }
       end
     end
 
@@ -178,7 +178,7 @@ module SourceRewrite
       raise GiveUp if supers.any? { |n| n.is_a?(Prism::SuperNode) && n.arguments && !n.arguments.arguments.all? { |a| read_only?(a) } } || supers.any? { |n| !calm_block?(n.block) || n.block.is_a?(Prism::BlockNode) && jumps?(n.block.body, Prism::BreakNode, Prism::RedoNode) }
 
       kept = uses.empty? && supers.empty? ? nil : temp
-      uses.each { |n| @edits[n] = -> { n.is_a?(Prism::YieldNode) ? yield_text(n, kept) : "!#{kept}.nil?" } }
+      uses.each { |n| @edits[n] = -> { n.is_a?(Prism::YieldNode) ? yield_text(n, kept) : "(!#{kept}.nil?)" } }
       supers.each { |n| @edits[n] = -> { super_text(n, kept) } }
       pre = [kept && "#{kept} = #{SLOT}", b && "#{b.name} = #{kept || SLOT}", "#{SLOT} = nil"].compact
       @edits[b] = -> { "" } if b
