@@ -252,6 +252,8 @@ module SourceRewrite
     NEW_LIMITS = { Hash: [0, 1], String: [0, 1], StringIO: [0, 1], Object: [0, 0], Set: [0, 1], Array: [0, 2], Regexp: [1, 2] }.freeze
     # 組み込みのクラスの new が受け取る引数の数（多すぎるときの message の書き方）
     NEW_COUNTS = { Hash: "0..1", String: "0..1", Array: "0..2", Object: "0", Set: "0..1", Regexp: "1..2" }.freeze
+    # new がキーワード引数を受け取るクラス。多すぎる引数の数に、キーワードを入れない（ほかのクラスでは、1つの Hash として数える）
+    NEW_KEYWORDS = %i[Hash String Regexp].freeze
     # 1つずつ呼んでも同じに出力するもの
     OUTPUT = %i[p puts print].freeze
     # 場合分けの文面の長さの上限。ブロックは枝の数だけ写すので、入れ子になると長くなる
@@ -440,7 +442,7 @@ module SourceRewrite
       fixed = front.size + back.size
       min, max, error, short = arity(n)
       short ||= error
-      given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}#{" + 1" if kw}}, expected"
+      given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}#{" + 1" if kw && !takes_new_keywords?(n)}}, expected"
       out = ([min - fixed, 0].max..[max - fixed, 0].max).map do |k|
         next "#{list}.size == #{k} ? raise(ArgumentError, \"wrong number of arguments #{given} #{short})\") : " if short && kw.nil? && quiet && k + fixed < called(n).map { takes(_1)[0] }.max && called(n).any? { keywords?(_1) }
 
@@ -481,6 +483,8 @@ module SourceRewrite
       end
       "#{tests.join}#{PREFIX}out_of_model(\"*x with too many elements\")"
     end
+
+    def takes_new_keywords?(n) = n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && NEW_KEYWORDS.include?(n.receiver.name)
 
     def asks_keyword?(d) = !d.parameters.nil? && (d.parameters.keywords.any?(Prism::RequiredKeywordParameterNode) || d.parameters.keyword_rest.is_a?(Prism::NoKeywordsParameterNode))
 
