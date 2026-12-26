@@ -49,6 +49,7 @@ end
 
 class KeywordProgram
   FLOATS = %w[0.5 1.5 2.5 -0.5 -2.5 2.675 1.005 -0.045 0.25 -1.25 1e15 123456.785 5e-7 0.0 -0.0 1e22 4503599627370497.5 -0.04 1e-20 Float::NAN Float::INFINITY].freeze
+  WIDE = %w[2147483647 2147483648 -2147483649 9223372036854775807 9223372036854775808 -9223372036854775809 2147483648.0 9223372036854775808.0 1e19 -1e100].freeze
   HALVES = [":even", ":even", ":down", ":down", ":up", "nil", "\"even\"", "\"DOWN\"", ":odd", "3", "note(:even)"].freeze
   TEXTS = ["\"a\\nb\\r\\n\"", "\"a\\r\"", "\"\"", "\"x,y,,z,\"", "\"\\n\\nq\"", "\"é\\nz\\r\\r\\n\"", "note(\"k\\nl\")"].freeze
   SEPS = ["", "", "\",\", ", "\"\\n\", ", "\"y,\", ", "\"\\r\\n\", ", "nil, "].freeze
@@ -78,7 +79,11 @@ class KeywordProgram
 
   def line
     case @rng.rand(15)
-    when 0..4 then "p((#{number}).round(#{"#{@rng.rand(-3..17)}, " if @rng.rand < 0.7}half: #{pick(HALVES)}))"
+    when 0..4
+      x = number
+      # Rational の大きな桁は、CRuby が 10 の累乗を計算しようとする
+      digits = !x.start_with?("Rational") && @rng.rand < 0.1 ? pick(WIDE) : @rng.rand(-3..17)
+      "p((#{x}).round(#{"#{digits}, " if @rng.rand < 0.7}half: #{pick(HALVES)}))"
     when 5 then "p #{pick(TEXTS)}.lines(#{pick(SEPS)}chomp: #{pick(FLAGS)})"
     when 6 then "p(#{pick(TEXTS)}.each_line(#{pick(SEPS)}chomp: #{pick(FLAGS)}) { |l| p l })"
     when 7 then "io = StringIO.new(#{pick(TEXTS)}); p io.gets(chomp: #{pick(FLAGS)}), io.#{pick(%w[readline readlines gets])}(#{pick(["", "\",\", "])}chomp: #{pick(FLAGS)})"

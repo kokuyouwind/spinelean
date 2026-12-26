@@ -27,3 +27,5 @@
 
 自作の `to_r`・`to_int` は1度だけ呼び、`to_r` が Rational を返さなければ TypeError にする（`tests/programs/review_rational_operands.rb`・
 `review_rational_to_int.rb`）。
+
+桁が C の int・long に入らない `round(half:)` は RangeError にする（`tests/programs/review_round_digits.rb`）。

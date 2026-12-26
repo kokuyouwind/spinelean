@@ -25,10 +25,11 @@ class Lazy__sr
     many = [false]
     Lazy__sr.new(->(k) { src.is_a?(Enumerator) ? __sr_lazy_steps(src, many, k) : __sr_lazy_each(src, k) }, -> { "#<Enumerator::Lazy: #{src.inspect}>" }, src, many).sized(-> { src.is_a?(Range) && src.begin.is_a?(String) ? nil : src.size })
   end
+  # name は段の名前か、表示するときに名前を作る Proc（zip に渡した配列は、後から変わるかもしれない）。
   # many は、元の Enumerator が一度に2つ以上の値を渡したかの印。値を変えない段は同じ印を使う。src は、ブロックつきの each が返すもの
   def stage(name, walk, many = [false], src = nil, none = @none)
     label = @label
-    Lazy__sr.new(walk, -> { "#<Enumerator::Lazy: #{label.call}:#{name}>" }, src, many, none)
+    Lazy__sr.new(walk, -> { "#<Enumerator::Lazy: #{label.call}:#{name.is_a?(Proc) ? name.call : name}>" }, src, many, none)
   end
   # 一度に2つ以上の値を渡されたとき、引数が1つのブロックが最初の値だけを受け取るか配列を受け取るかは、メソッドごとに違う
   def got(f, x)
@@ -142,7 +143,7 @@ class Lazy__sr
   def zip(*ys, &f)
     __sr_out_of_model("Lazy#zip with a block or a value other than an Array") unless f.nil? && ys.all? { |y| y.is_a?(Array) }
     w = @walk
-    stage("zip(#{ys.map { |y| y.inspect }.join(", ")})", ->(k) { i = -1; w.call(->(x) { i += 1; k.call([x] + ys.map { |y| y[i] }) }) }).sized(-> { size })
+    stage(-> { "zip(#{ys.map { |y| y.inspect }.join(", ")})" }, ->(k) { i = -1; w.call(->(x) { i += 1; k.call([x] + ys.map { |y| y[i] }) }) }).sized(-> { size })
   end
   def to_a
     out = []

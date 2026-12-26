@@ -440,7 +440,7 @@ module SourceRewrite
       fixed = front.size + back.size
       min, max, error, short = arity(n)
       short ||= error
-      given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}}, expected"
+      given = "(given \#{#{list}.size#{" + #{fixed}" if fixed.positive?}#{" + 1" if kw}}, expected"
       out = ([min - fixed, 0].max..[max - fixed, 0].max).map do |k|
         next "#{list}.size == #{k} ? raise(ArgumentError, \"wrong number of arguments #{given} #{short})\") : " if short && kw.nil? && quiet && k + fixed < called(n).map { takes(_1)[0] }.max && called(n).any? { keywords?(_1) }
 

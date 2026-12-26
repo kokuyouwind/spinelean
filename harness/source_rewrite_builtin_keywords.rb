@@ -146,6 +146,22 @@ module SourceRewrite
           __sr_out_of_model("round(half:) of this class")
         end
       RUBY
+      # 2^63 以上の Float の `%.10g`（整数なので、桁をちょうど計算できる。
+      # ちょうど半分の近くは、CRuby の丸めが正しくないことがあるので決めない）
+      "__sr_wide_float" => <<~'RUBY',
+        def __sr_wide_float(d)
+          n = d.to_i.abs
+          e = n.to_s.size - 1
+          unit = 10**(e - 9)
+          q = n / unit
+          rest = (n % unit) * 2
+          __sr_out_of_model("the digits of a Float close to a tie") if (rest - unit).abs * 1000 < unit
+          q += 1 if rest > unit
+          e += 1 if q == 10000000000
+          tail = q.to_s[1, 9].sub(/0+\z/, "")
+          "#{"-" if d < 0}#{q.to_s[0, 1]}#{"." + tail unless tail.empty?}e+#{e}"
+        end
+      RUBY
       "__sr_round_to" => <<~'RUBY',
         def __sr_round_to(x, digits, h)
           return x.round(digits) if x.nil?
@@ -158,7 +174,12 @@ module SourceRewrite
             raise(TypeError, "no implicit conversion of #{digits == true || digits == false ? digits : digits.class} into Integer") if digits == true || digits == false || digits.is_a?(String) || digits.is_a?(Symbol) || digits.is_a?(Array) || digits.is_a?(Hash)
             __sr_out_of_model("round(half:) with digits that are not a number") unless digits.is_a?(Float) || digits.is_a?(Rational)
             raise(RangeError, "float #{digits.nan? ? "NaN" : digits > 0 ? "Inf" : "-Inf"} out of range of integer") if digits.is_a?(Float) && (digits.nan? || digits.infinite?)
+            raise(RangeError, "float #{__sr_wide_float(digits)} out of range of integer") if digits.is_a?(Float) && (digits >= 9223372036854775808.0 || digits < -9223372036854775808.0)
             digits = digits.to_i
+          end
+          if x.is_a?(Integer) || x.is_a?(Float)
+            raise(RangeError, "bignum too big to convert into 'long'") if digits > 9223372036854775807 || digits < -9223372036854775808
+            raise(RangeError, "integer #{digits} too #{digits > 0 ? "big" : "small"} to convert to 'int'") if digits > 2147483647 || digits < -2147483648
           end
           return __sr_round_exact(x, digits, __sr_half(h)) if x.is_a?(Integer) || x.is_a?(Rational)
           return __sr_round_float(x, digits, __sr_half(h)) if x.is_a?(Float)
