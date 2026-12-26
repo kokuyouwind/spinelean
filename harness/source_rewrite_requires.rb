@@ -90,7 +90,9 @@ module SourceRewrite
     # LoadError の path。`require` のほかに LoadError を作らないファイルだけ
     def paths
       asked = @nodes.select { |n| n.is_a?(Prism::CallNode) && n.name == :path && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.arguments.nil? }
-      return if asked.empty? || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :LoadError && !@parent[n].is_a?(Prism::RescueNode) } || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :require_relative }
+      return if asked.empty?
+      # path を持たない LoadError を上げることになる
+      raise GiveUp if code.match?(/\bdef path\b|:path\b/n) || @nodes.any? { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :LoadError && !@parent[n].is_a?(Prism::RescueNode) } || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :require_relative }
 
       asked.each do |n|
         r = enclosing(n, Prism::RescueNode)

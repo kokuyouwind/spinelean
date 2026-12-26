@@ -30,6 +30,8 @@ module SourceRewrite
 
     def plan
       calls = @nodes.select { |n| list?(n) }
+      # 名前が実行時に決まり、`send(:instance_variable_set, …)` もあると、ReflectionPass が書き換えないので、入れた変数の名前がわからない
+      return if @nodes.any? { |n| named_set?(n) } && @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :instance_variable_set && !named?(n.arguments&.arguments&.first) }
       return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.include?(:instance_variables)
 
       @classes = @nodes.grep(Prism::ClassNode).select { |c| plain_class?(c) }
@@ -47,6 +49,11 @@ module SourceRewrite
           "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless set}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
       end
     end
+
+    def named?(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)
+
+    # `:instance_variable_set` を値として書いたもの
+    def named_set?(n) = named?(n) && n.unescaped == "instance_variable_set"
 
     def list?(n) = n.is_a?(Prism::CallNode) && n.name == :instance_variables && n.arguments.nil? && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
 
