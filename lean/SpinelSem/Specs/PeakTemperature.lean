@@ -69,7 +69,10 @@ theorem peak_run {a b v : Value}
   rw [PeakTemperature.Code.«peak_eq»]
   have ha := new_arr st [a, b]
   have h1 := h c.mode { after st a b with env := [("readings", .ref "Array" st.heap.length), ("first", a), ("second", b)] } _ ha
-  rw [← dispatch_array_cmp (table methods k) _ (.inr (.inl rfl)) [] (hr _ _ ha)] at h1
+  have h2 := dispatch_array_cmp (table methods k) (c := c) (st := { after st a b with env := [("readings", .ref "Array" st.heap.length), ("first", a), ("second", b)] })
+    _ (.inr (.inl rfl)) [] (hr (after st a b).heap _ ha)
+  replace h1 := h1.imp (fun h1 => h2.trans (by rw [h1, aryOrderO_ok]))
+    fun ⟨hv, msg, h1⟩ => And.intro hv (Exists.intro msg (h2.trans (by rw [h1, aryOrderO_exc])))
   simp only [after] at h1
   simp [rubym, PeakTemperature.Code.«peak», PeakTemperature.«peak», rescueM, arrLit, allocO, Env.lookup, Env.set, List.lookup,
     after]

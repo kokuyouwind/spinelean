@@ -1380,8 +1380,9 @@ theorem strRefSendO_eventually {mode : IntMode} {inv : String → List Value →
 
 /-! ### メソッドを呼ぶ計算が見る呼び出し
 
-`Tame c Φ`: `Φ inv` が fuel 切れでなければ、その値は、fuel 切れでない有限個の呼び出し `inv g ws s` の結果だけで決まる。評価器を「fuel を増やす」
-「等しい呼び出し先に替える」のどちらの向きも、これから出る（`Tame.congr`・`Tame.eventually`）。組み立ては `Tame.const`・`Tame.call`・`Tame.comp`。 -/
+`Tame c Φ`: `Φ inv` が fuel 切れでなければ、fuel を増やすと呼び出しの結果がどれも `inv` に落ち着く列 `I` について、`Φ (I F)` も `Φ inv` に
+落ち着く。「fuel を増やす」向き（`Tame.eventually`）は定義そのもので、「等しい呼び出し先に替える」向き（`Tame.congr`）は動かない列 `I` の場合。
+`inv` を使わずにブロック `blk` だけを呼ぶ計算は、`inv ""` をブロックと見る（`Tame.blkCongr`・`Tame.blkEventually`）。組み立ては `Tame.const`・`Tame.call`・`Tame.comp`。 -/
 
 abbrev Invoke := String → List Value → St → Outcome Value
 
@@ -1389,46 +1390,41 @@ abbrev Invoke := String → List Value → St → Outcome Value
 def ConvE (r : Except Error α) : Prop := r ≠ .error .outOfFuel
 
 def Tame (c : β → Prop) (Φ : Invoke → β) : Prop :=
-  ∀ inv, c (Φ inv) → ∃ Q : List (String × List Value × St),
-    (∀ q ∈ Q, Conv (inv q.1 q.2.1 q.2.2)) ∧ ∀ inv', (∀ q ∈ Q, inv' q.1 q.2.1 q.2.2 = inv q.1 q.2.1 q.2.2) → Φ inv' = Φ inv
+  ∀ (inv : Invoke) (I : Nat → Invoke), (∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s)) →
+    c (Φ inv) → Eventually (fun F => Φ (I F) = Φ inv)
 
-theorem Tame.const {c : β → Prop} (b : β) : Tame c (fun _ => b) := fun _ _ => ⟨[], by simp, fun _ _ => rfl⟩
+theorem Tame.const {c : β → Prop} (b : β) : Tame c (fun _ => b) := fun _ _ _ _ => Eventually.of fun _ => rfl
 
 theorem Tame.call (g : String) (ws : List Value) (s : St) : Tame Conv (fun inv => inv g ws s) :=
-  fun _ h => ⟨[(g, ws, s)], by simpa using h, fun _ h' => h' (g, ws, s) (by simp)⟩
+  fun _ _ hi h => hi g ws s h
 
 theorem Tame.comp {cA : α → Prop} {cB : β → Prop} {Φ : Invoke → α} {K : Invoke → α → β} (hΦ : Tame cA Φ)
-    (hK : ∀ a, Tame cB (fun inv => K inv a)) (hf : ∀ inv a, cB (K inv a) → cA a) : Tame cB (fun inv => K inv (Φ inv)) := by
-  intro inv h
-  obtain ⟨Q1, h1, e1⟩ := hΦ inv (hf _ _ h)
-  obtain ⟨Q2, h2, e2⟩ := hK (Φ inv) inv h
-  refine ⟨Q1 ++ Q2, fun q hq => (List.mem_append.1 hq).elim (h1 q) (h2 q), fun inv' h' => ?_⟩
-  have e := e1 inv' fun q hq => h' q (List.mem_append_left _ hq)
-  simp only [e]
-  exact e2 inv' fun q hq => h' q (List.mem_append_right _ hq)
+    (hK : ∀ a, Tame cB (fun inv => K inv a)) (hf : ∀ inv a, cB (K inv a) → cA a) : Tame cB (fun inv => K inv (Φ inv)) :=
+  fun inv I hi h => ((hΦ inv I hi (hf _ _ h)).and (hK (Φ inv) inv I hi h)).mono fun F ⟨h1, h2⟩ => by simpa only [h1] using h2
 
 /-- 呼び出しを含む計算 `Φ` の結果に、呼び出しのない `k` を続ける。 -/
 theorem Tame.post {cA : α → Prop} {cB : β → Prop} {Φ : Invoke → α} (k : α → β) (hΦ : Tame cA Φ) (hf : ∀ a, cB (k a) → cA a) :
     Tame cB (fun inv => k (Φ inv)) :=
   Tame.comp (K := fun _ => k) hΦ (fun a => Tame.const (k a)) fun _ => hf
 
-theorem Tame.congr {c : β → Prop} {Φ : Invoke → β} (ht : Tame c Φ) {inv inv' : Invoke}
-    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : c (Φ inv)) : Φ inv' = Φ inv := by
-  obtain ⟨Q, h1, e⟩ := ht inv h
-  exact e inv' fun q hq => hi _ _ _ (h1 q hq)
-
 theorem Tame.eventually {c : β → Prop} {Φ : Invoke → β} (ht : Tame c Φ) {inv : Invoke} {I : Nat → Invoke}
     (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s)) (h : c (Φ inv)) :
-    Eventually (fun F => Φ (I F) = Φ inv) := by
-  obtain ⟨Q, h1, e⟩ := ht inv h
-  have : Eventually (fun F => ∀ q ∈ Q, I F q.1 q.2.1 q.2.2 = inv q.1 q.2.1 q.2.2) := by
-    clear e
-    induction Q with
-    | nil => exact Eventually.of fun _ => by simp
-    | cons q Q ih =>
-      exact ((hi _ _ _ (h1 q (by simp))).and (ih fun p hp => h1 p (by simp [hp]))).mono fun F ⟨a, b⟩ p hp =>
-        (List.mem_cons.1 hp).elim (fun h => h ▸ a) (b p)
-  exact this.mono fun F hF => e _ hF
+    Eventually (fun F => Φ (I F) = Φ inv) := ht inv I hi h
+
+theorem Tame.congr {c : β → Prop} {Φ : Invoke → β} (ht : Tame c Φ) {inv inv' : Invoke}
+    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : c (Φ inv)) : Φ inv' = Φ inv := by
+  obtain ⟨N, hN⟩ := ht inv (fun _ => inv') (fun g ws s hc => Eventually.of fun _ => hi g ws s hc) h
+  exact hN N (Nat.le_refl N)
+
+theorem Tame.blkCongr {c : β → Prop} {Φ : (List Value → St → Outcome Value) → β} (ht : Tame c (fun inv => Φ (inv "")))
+    {blk blk' : List Value → St → Outcome Value} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : c (Φ blk)) : Φ blk' = Φ blk :=
+  ht.congr (inv := fun _ => blk) (inv' := fun _ => blk') (fun _ => hb) h
+
+theorem Tame.blkEventually {c : β → Prop} {Φ : (List Value → St → Outcome Value) → β} (ht : Tame c (fun inv => Φ (inv "")))
+    {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) (h : c (Φ blk)) :
+    Eventually (fun F => Φ (BLK F) = Φ blk) :=
+  ht.eventually (inv := fun _ => blk) (I := fun F _ => BLK F) (fun _ => hb) h
 
 theorem pureCallO_tame (f : String) (vs : List Value) (st : St) : Tame ConvE (fun inv => pureCallO inv f vs st) := by
   refine Tame.post (fun r => pureCallO (fun _ _ _ => r) f vs st) (Tame.call f vs st) fun a h => ?_
@@ -1785,49 +1781,320 @@ theorem pureCmpO_conv {r : Outcome Value} {st : St} (h : Conv (pureCmpO r st)) :
   subst hr
   exact h rfl
 
-theorem objCmpO_congr {inv inv' : String → List Value → St → Outcome Value} {vs : List Value} {st : St}
-    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (objCmpO inv vs st)) :
-    objCmpO inv' vs st = objCmpO inv vs st := by
-  rcases vs with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩ <;> simp only [objCmpO] at h ⊢
-  rw [hi _ _ _ (pureCmpO_conv h)]
+theorem objCmpO_tame (vs : List Value) (st : St) : Tame Conv (fun inv => objCmpO inv vs st) := by
+  rcases vs with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩ <;> simp only [objCmpO]
+  all_goals first
+    | exact Tame.post (fun r => pureCmpO r st) (Tame.call _ _ _) fun _ => pureCmpO_conv
+    | exact Tame.const _
 
-theorem objCmpO_eventually {inv : String → List Value → St → Outcome Value}
-    {I : Nat → String → List Value → St → Outcome Value} {vs : List Value} {st : St}
-    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
-    (h : Conv (objCmpO inv vs st)) : Eventually (fun F => objCmpO (I F) vs st = objCmpO inv vs st) := by
-  rcases vs with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩
-  · exact Eventually.of fun _ => rfl
-  · exact Eventually.of fun _ => rfl
-  · simp only [objCmpO] at h ⊢
-    exact (hi _ _ _ (pureCmpO_conv h)).mono fun F hF => by rw [hF]
-  · exact Eventually.of fun _ => rfl
+/-! ### 要素の `<=>` を順に呼ぶ並べ替え・`min`・`max`（`aryOrderO`。docs/decisions/2026-12-26-object-order.md）
 
-theorem aryObjSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {a : Nat} {f : String}
-    {vs : List Value} {st : St}
-    (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (aryObjSendO mode inv a f vs st)) :
-    aryObjSendO mode inv' a f vs st = aryObjSendO mode inv a f vs st := by
-  unfold aryObjSendO at h ⊢
-  by_cases hc : f = "%obj_cmp"
-  · simp only [hc, ite_true] at h ⊢
-    exact objCmpO_congr hi h
-  · simp only [hc, ite_false] at h ⊢
-    cases hr : objRouteName st.heap f vs (arrGet st.heap a) with
-    | some g => simp only [hr] at h ⊢; exact hi _ _ _ h
-    | none => rfl
+手順はどれも、比べる手続き `cmp` が `Tame` なら `Tame`。 -/
 
-theorem aryObjSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
-    {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
-    (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
-    (h : Conv (aryObjSendO mode inv a f vs st)) :
-    Eventually (fun F => aryObjSendO mode (I F) a f vs st = aryObjSendO mode inv a f vs st) := by
-  unfold aryObjSendO at h ⊢
-  by_cases hc : f = "%obj_cmp"
-  · simp only [hc, ite_true] at h ⊢
-    exact objCmpO_eventually hi h
-  · simp only [hc, ite_false] at h ⊢
-    cases hr : objRouteName st.heap f vs (arrGet st.heap a) with
-    | some g => simp only [hr] at h ⊢; exact hi _ _ _ h
-    | none => exact Eventually.of fun _ => rfl
+/-- 2つの値を比べる手続きが `Tame` であること。 -/
+def TameCmp (cmp : Invoke → Value → Value → St → Outcome α) : Prop := ∀ x y st, Tame Conv (fun inv => cmp inv x y st)
+
+theorem primSendO_tame (mode : IntMode) (v : Value) (f : String) (vs : List Value) (st : St) :
+    Tame Conv (fun inv => primSendO mode inv v f vs st) := fun _ _ hi h => primSendO_eventually hi h
+
+theorem strRefSendO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) :
+    Tame Conv (fun inv => strRefSendO mode inv a f vs st) := fun _ _ hi h => strRefSendO_eventually hi h
+
+theorem missingOf_ne_fuel (f : String) : missingOf f ≠ .outOfFuel := by
+  have h : ∀ (b : Bool) (m1 m2 : String), (if b then Error.exc "NoMethodError" m1 else .outOfModel m2) ≠ .outOfFuel := by
+    intro b m1 m2; cases b <;> simp
+  exact h _ _ _
+
+theorem missingMethod_ne_fuel (mode : IntMode) (f : String) : missingMethod mode f ≠ .outOfFuel := by
+  unfold missingMethod
+  dsimp only
+  repeat' split
+  all_goals first | exact missingOf_ne_fuel f | nofun
+
+theorem mergeLeftO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (x : Value) (xs : List Value)
+    {rest : Invoke → List Value → St → Outcome (List Value)} (hr : ∀ ys s, Tame Conv (fun inv => rest inv ys s)) :
+    ∀ (ys : List Value) (st : St), Tame Conv (fun inv => mergeLeftO (cmp inv) x xs (rest inv) ys st)
+  | [], _ => Tame.const _
+  | y :: ys, st => by
+    simp only [mergeLeftO]
+    refine Tame.bindO (hc x y st) fun c s => ?_
+    split
+    · exact Tame.bindO (mergeLeftO_tame hc x xs hr ys s) fun _ _ => Tame.const _
+    · exact Tame.bindO (hr _ _) fun _ _ => Tame.const _
+
+theorem mergeRunO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) :
+    ∀ (xs ys : List Value) (st : St), Tame Conv (fun inv => mergeRunO (cmp inv) xs ys st)
+  | [], _, _ => Tame.const _
+  | x :: xs, ys, st => mergeLeftO_tame hc x xs (rest := fun inv => mergeRunO (cmp inv) xs) (mergeRunO_tame hc xs) ys st
+
+theorem mergePassO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) :
+    ∀ (rs : List (List Value)) (st : St), Tame Conv (fun inv => mergePassO (cmp inv) rs st)
+  | [], _ => by simp only [mergePassO]; exact Tame.const _
+  | [_], _ => by simp only [mergePassO]; exact Tame.const _
+  | a :: b :: r, st => by
+    simp only [mergePassO]
+    exact Tame.bindO (mergeRunO_tame hc a b st) fun _ s => Tame.bindO (mergePassO_tame hc r s) fun _ _ => Tame.const _
+
+theorem mergeAllO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) :
+    ∀ (n : Nat) (rs : List (List Value)) (st : St), Tame Conv (fun inv => mergeAllO (cmp inv) n rs st)
+  | 0, _, _ => Tame.const _
+  | n + 1, rs, st => by
+    simp only [mergeAllO]
+    exact Tame.bindO (mergePassO_tame hc rs st) fun rs' s => mergeAllO_tame hc n rs' s
+
+theorem sortAnyO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (xs : List Value) (st : St) :
+    Tame Conv (fun inv => sortAnyO (cmp inv) xs st) := mergeAllO_tame hc _ _ _
+
+theorem cmpKeyO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (ks : List Value) :
+    TameCmp (fun inv => cmpKeyO (cmp inv) ks) := fun x y st => by
+  simp only [cmpKeyO]
+  split
+  · exact hc _ _ _
+  · exact Tame.const _
+
+theorem sortKeysO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (ks xs : List Value) (st : St) :
+    Tame Conv (fun inv => sortKeysO (cmp inv) ks xs st) :=
+  Tame.bindO (sortAnyO_tame (cmpKeyO_tame hc ks) _ _) fun _ _ => Tame.const _
+
+theorem pickAnyO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (lt : Bool) :
+    ∀ (v : Value) (xs : List Value) (st : St), Tame Conv (fun inv => pickAnyO (cmp inv) lt v xs st)
+  | _, [], _ => Tame.const _
+  | v, y :: r, st => by
+    simp only [pickAnyO]
+    exact Tame.bindO (hc v y st) fun _ _ => pickAnyO_tame hc lt _ r _
+
+theorem sortBangO_tame (mode : IntMode) (a : Nat) (xs : List Value) {Φ : Invoke → Outcome (List Value)} (h : Tame Conv Φ) :
+    Tame Conv (fun inv => sortBangO mode a xs (Φ inv)) :=
+  Tame.post (sortBangO mode a xs) h fun r h => by
+    obtain ⟨r, s⟩ := r
+    intro hr
+    simp only at hr
+    subst hr
+    exact h rfl
+
+theorem pureSignO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) :
+    TameCmp (fun inv => pureSignO (cmp inv)) := fun x y st =>
+  Tame.post (fun r => pureSignO (fun _ _ _ => r) x y st) (hc x y st) fun r h => by
+    obtain ⟨r, s⟩ := r
+    intro hr
+    simp only at hr
+    subst hr
+    exact h rfl
+
+theorem revSignO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (rev : Bool) :
+    TameCmp (fun inv => revSignO rev (cmp inv)) := fun x y st => Tame.bindO (hc x y st) fun _ _ => Tame.const _
+
+theorem nminPartO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (right : Nat) :
+    ∀ (n : Nat) (xs : List Value) (i store piv : Nat) (st : St), Tame Conv (fun inv => nminPartO (cmp inv) right n xs i store piv st)
+  | 0, _, _, _, _, _ => Tame.const _
+  | n + 1, xs, i, store, piv, st => by
+    simp only [nminPartO]
+    split
+    · exact Tame.const _
+    · refine Tame.bindO (hc _ _ _) fun c s => ?_
+      repeat' split
+      all_goals exact nminPartO_tame hc right n _ _ _ _ _
+
+theorem nminFilterO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (m : Nat) :
+    ∀ (n left right : Nat) (xs : List Value) (st : St), Tame Conv (fun inv => nminFilterO (cmp inv) m n left right xs st)
+  | 0, _, _, _, _ => Tame.const _
+  | n + 1, left, right, xs, st => by
+    simp only [nminFilterO]
+    refine Tame.bindO (nminPartO_tame hc _ _ _ _ _ _ _) fun p s => ?_
+    repeat' split
+    all_goals first | exact Tame.const _ | exact nminFilterO_tame hc m n _ _ _ _
+
+theorem nminCollectO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (n : Nat) :
+    ∀ (xs buf : List Value) (limit : Option Value) (st : St), Tame Conv (fun inv => nminCollectO (cmp inv) n xs buf limit st)
+  | [], buf, _, st => by
+    simp only [nminCollectO]
+    split
+    · exact Tame.bindO (nminFilterO_tame hc _ _ _ _ _ _) fun _ _ => Tame.const _
+    · exact Tame.const _
+  | x :: xs, buf, limit, st => by
+    have keep : ∀ s, Tame Conv (fun inv => if (buf ++ [x]).length = 4 * n then
+        bindO (nminFilterO (cmp inv) n ((buf ++ [x]).length + 1) 0 ((buf ++ [x]).length - 1) (buf ++ [x]) s)
+          (fun p st1 => nminCollectO (cmp inv) n xs p.1 (some p.2) st1)
+        else nminCollectO (cmp inv) n xs (buf ++ [x]) limit s) := fun s => by
+      split
+      · exact Tame.bindO (nminFilterO_tame hc _ _ _ _ _ _) fun _ _ => nminCollectO_tame hc n xs _ _ _
+      · exact nminCollectO_tame hc n xs _ _ _
+    unfold nminCollectO
+    cases limit with
+    | none => exact keep st
+    | some l =>
+      refine Tame.bindO (hc x l st) fun c s => ?_
+      split
+      · exact keep s
+      · exact nminCollectO_tame hc n xs _ _ _
+
+theorem strictPairsO_go_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (x : Value) :
+    ∀ (ys : List Value) (st : St), Tame Conv (fun inv => strictPairsO.go (cmp inv) x ys st)
+  | [], _ => Tame.const _
+  | y :: ys, st => by
+    simp only [strictPairsO.go]
+    refine Tame.bindO (hc x y st) fun c s => ?_
+    split
+    · exact strictPairsO_go_tame hc x ys s
+    · exact Tame.const _
+
+theorem strictPairsO_tame {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) :
+    ∀ (xs : List Value) (st : St), Tame Conv (fun inv => strictPairsO (cmp inv) xs st)
+  | [], _ => Tame.const _
+  | x :: xs, st => by
+    simp only [strictPairsO]
+    refine Tame.bindO (strictPairsO_go_tame hc x xs st) fun b s => ?_
+    split
+    · exact strictPairsO_tame hc xs s
+    · exact Tame.const _
+
+theorem nminRunO_tame (mode : IntMode) {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (rev : Bool) (n : Nat)
+    (xs : List Value) (st : St) : Tame Conv (fun inv => nminRunO mode (cmp inv) rev n xs st) := by
+  unfold nminRunO
+  split
+  · exact Tame.const _
+  · refine Tame.bindO (nminCollectO_tame (revSignO_tame (pureSignO_tame hc) rev) n xs [] none st) fun buf s => ?_
+    refine Tame.bindO (sortAnyO_tame (pureSignO_tame hc) buf s) fun ys s2 => ?_
+    refine Tame.bindO ?_ fun _ _ => Tame.const _
+    split
+    · exact Tame.const _
+    · exact strictPairsO_tame (pureSignO_tame hc) ys s2
+
+theorem nminByO_tame (mode : IntMode) {cmp : Invoke → Value → Value → St → Outcome Int} (hc : TameCmp cmp) (rev : Bool) (n : Nat)
+    (ks xs : List Value) (st : St) : Tame Conv (fun inv => nminByO mode (cmp inv) rev n ks xs st) :=
+  Tame.bindO (nminRunO_tame mode (cmpKeyO_tame hc ks) rev n _ st) fun _ _ => Tame.const _
+
+theorem cmpSignO_tame (mode : IntMode) (x y r : Value) (st : St) : Tame Conv (fun inv => cmpSignO mode inv x y r st) := by
+  unfold cmpSignO
+  split
+  all_goals first
+    | exact Tame.const _
+    | skip
+  refine Tame.bindO (binopD_tame _ _ _ _ _) fun b s => ?_
+  split
+  · exact Tame.const _
+  · exact Tame.bindO (binopD_tame _ _ _ _ _) fun _ _ => Tame.const _
+
+theorem arrCmpO_tame {cmp : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp cmp) :
+    ∀ (xs ys : List Value) (st : St), Tame Conv (fun inv => arrCmpO (cmp inv) xs ys st)
+  | x :: xs, y :: ys, st => by
+    simp only [arrCmpO]
+    refine Tame.bindO (hc x y st) fun r s => ?_
+    split
+    · exact arrCmpO_tame hc xs ys s
+    · exact Tame.const _
+  | [], [], _ | [], _ :: _, _ | _ :: _, [], _ => Tame.const _
+
+/-- `to_str` か、なければ逆向きの `<=>` を呼ぶ文字列の `<=>`。 -/
+theorem strCmpO_tame (mode : IntMode) (s : String) (vs : List Value) (st : St) : Tame Conv (fun inv => strCmpO mode inv s vs st) := by
+  unfold strCmpO
+  split
+  · rename_i w
+    split
+    · exact primSendO_tame _ _ _ _ _
+    · rename_i c _
+      refine Tame.comp (cA := fun r => r ≠ (none : Option (Outcome Value)) → ∀ o, r = some o → Conv o)
+        (Φ := fun inv => convCallO mode inv c "to_str" w st)
+        (K := fun inv r => match r with
+          | some (.ok r, st1) =>
+            (match convStr? st1.heap r with
+            | some t => liftE st1 (spaceshipL mode (.str s) [.str t])
+            | none => (.error (.outOfModel "String#<=> with an object whose to_str does not return a String"), st1))
+          | some e => e
+          | none =>
+            match inv (methodKey c "<=>") [w, .str s] st with
+            | (.ok (.int n), st1) => (.ok (.int (if n < 0 then 1 else if n = 0 then 0 else -1)), st1)
+            | (.ok .nil, st1) => (.ok .nil, st1)
+            | (.ok _, st1) => (.error (.outOfModel "String#<=> with an object whose <=> returns a value other than an Integer or nil"), st1)
+            | (.error e, st1) => if missingMethod mode (methodKey c "<=>") = e then (.ok .nil, st1) else (.error e, st1))
+        ?_ ?_ ?_
+      · refine Tame.post (fun r => convCallO mode (fun _ _ _ => r) c "to_str" w st) (Tame.call (methodKey c "to_str") [w] st) ?_
+        rintro ⟨r, s⟩ h hr
+        simp only at hr
+        subst hr
+        exact h (by simp [convCallO]) _ rfl rfl
+      · intro r
+        split
+        · exact Tame.const _
+        · exact Tame.const _
+        · refine Tame.post (fun r => match r with
+            | (.ok (.int n), st1) => ((.ok (.int (if n < 0 then 1 else if n = 0 then 0 else -1)), st1) : Outcome Value)
+            | (.ok .nil, st1) => (.ok .nil, st1)
+            | (.ok _, st1) => (.error (.outOfModel "String#<=> with an object whose <=> returns a value other than an Integer or nil"), st1)
+            | (.error e, st1) => if missingMethod mode (methodKey c "<=>") = e then (.ok .nil, st1) else (.error e, st1))
+            (Tame.call (methodKey c "<=>") [w, .str s] st) ?_
+          rintro ⟨r, s⟩ h hr
+          simp only at hr
+          subst hr
+          simp only [missingMethod_ne_fuel, ite_false] at h
+          exact h rfl
+      · rintro inv r h - ⟨o, s⟩ rfl
+        cases o with
+        | ok v => simp [Conv]
+        | error e => exact h
+  · exact primSendO_tame _ _ _ _ _
+
+theorem cmpSendO_tame (mode : IntMode) : ∀ n, TameCmp (fun inv => cmpSendO mode inv n)
+  | 0, _, _, _ => Tame.const _
+  | n + 1, x, y, st => by
+    simp only [cmpSendO]
+    repeat' split
+    all_goals first
+      | exact Tame.const _
+      | exact Tame.bindO (arrCmpO_tame (cmpSendO_tame mode n) _ _ _) fun _ _ => Tame.const _
+      | exact strRefSendO_tame _ _ _ _ _
+      | exact Tame.call _ _ _
+      | exact strCmpO_tame _ _ _ _
+      | exact primSendO_tame _ _ _ _ _
+
+theorem cmpAnyO_tame (mode : IntMode) : TameCmp (fun inv => cmpAnyO mode inv) := fun x y st =>
+  Tame.bindO (cmpSendO_tame mode _ x y st) fun _ _ => cmpSignO_tame _ _ _ _ _
+
+/-- 計算し直すもとの結果 `Φ` は、fuel 切れをそのまま残す。 -/
+theorem aryOrderO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) {Φ : Invoke → Outcome Value} (h : Tame Conv Φ) (st : St) :
+    Tame Conv (fun inv => aryOrderO mode inv a f vs (Φ inv) st) := by
+  have hc := cmpAnyO_tame mode
+  refine Tame.comp (K := fun inv r => aryOrderO mode inv a f vs r st) h (fun r => ?_) fun inv r h => ?_
+  · unfold aryOrderO
+    split
+    · repeat' split
+      all_goals first
+        | exact Tame.const _
+        | exact Tame.bindO (sortAnyO_tame hc _ _) fun _ _ => Tame.const _
+        | exact sortBangO_tame _ _ _ (sortAnyO_tame hc _ _)
+        | exact Tame.bindO (sortKeysO_tame hc _ _ _) fun _ _ => Tame.const _
+        | exact Tame.bindO (nminRunO_tame _ hc _ _ _ _) fun _ _ => Tame.const _
+        | exact pickAnyO_tame hc _ _ _ _
+    · exact Tame.const _
+  · obtain ⟨r, s⟩ := r
+    intro hr
+    simp only at hr
+    subst hr
+    exact h rfl
+
+theorem objOrderO_tame (mode : IntMode) (a : Nat) (op : String) (ks n : Value) (st : St) :
+    Tame Conv (fun inv => objOrderO mode inv a op ks n st) := by
+  have hc := cmpAnyO_tame mode
+  unfold objOrderO
+  dsimp only
+  repeat' split
+  all_goals first
+    | exact aryOrderO_tame _ _ _ _ (Tame.call _ _ _) _
+    | exact aryOrderO_tame mode a "sort!" [] (Φ := fun inv => bindO (inv (methodKey "Array" "%obj_sort_t") [.ref "Array" a] st)
+        fun v st1 => arraySendO mode a "replace" [v] st1) (Tame.bindO (Tame.call _ _ _) fun _ _ => Tame.const _) st
+    | exact Tame.bindO (nminRunO_tame _ hc _ _ _ _) fun _ _ => Tame.const _
+    | exact Tame.bindO (nminByO_tame _ hc _ _ _ _ _) fun _ _ => Tame.const _
+    | exact Tame.const _
+
+theorem aryObjSendO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) :
+    Tame Conv (fun inv => aryObjSendO mode inv a f vs st) := by
+  unfold aryObjSendO
+  repeat' split
+  all_goals first
+    | exact objOrderO_tame _ _ _ _ _ _
+    | exact objCmpO_tame _ _
+    | exact Tame.call _ _ _
+    | exact aryOrderO_tame _ _ _ _ (Tame.const _) _
 
 /-! ### Kernel の変換関数がユーザーのオブジェクトのメソッドを呼ぶところ（`convChain`。docs/decisions/2026-12-14-kernel-conversions-more.md） -/
 
@@ -1935,6 +2202,9 @@ theorem userConvO_eventually {mode : IntMode} {inv : String → List Value → S
     exact (convChain_eventually hi steps last st hk h).mono fun F hF => by rw [he, he, hF]
   · exact Eventually.of fun F => he (I F)
 
+theorem inspectConvO_tame (v : Value) (st : St) : Tame Conv (fun inv => inspectConvO inv v st) :=
+  Tame.bindO (fun _ _ hi h => showO_eventually hi _ _ _ _ h) fun _ _ => Tame.const _
+
 theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {vs : List Value} {st : St}
     (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (convO mode inv vs st)) :
     convO mode inv' vs st = convO mode inv vs st := by
@@ -1957,11 +2227,15 @@ theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St �
           exact hi _ _ _ h
         · rename_i hn
           simp only [hn] at h
-          split
-          · rename_i hk
-            simp only [hk, ite_true] at h
-            exact (hashConvO_tame mode _ _ _).congr hi h
-          · rfl
+          by_cases hk : k = "%inspect"
+          · simp only [hk, ite_true] at h ⊢
+            exact (inspectConvO_tame _ _).congr hi h
+          · simp only [hk, ite_false] at h ⊢
+            split
+            · rename_i hk'
+              simp only [hk', ite_true] at h
+              exact (hashConvO_tame mode _ _ _).congr hi h
+            · rfl
   · rfl
   · rfl
 
@@ -1989,11 +2263,15 @@ theorem convO_eventually {mode : IntMode} {inv : String → List Value → St �
           exact hi _ _ _ h
         · rename_i hn
           simp only [hn] at h
-          split
-          · rename_i hk
-            simp only [hk, ite_true] at h
-            exact (hashConvO_tame mode _ _ _).eventually hi h
-          · exact Eventually.of fun _ => rfl
+          by_cases hk : k = "%inspect"
+          · simp only [hk, ite_true] at h ⊢
+            exact (inspectConvO_tame _ _).eventually hi h
+          · simp only [hk, ite_false] at h ⊢
+            split
+            · rename_i hk'
+              simp only [hk', ite_true] at h
+              exact (hashConvO_tame mode _ _ _).eventually hi h
+            · exact Eventually.of fun _ => rfl
   · exact Eventually.of fun _ => rfl
   · exact Eventually.of fun _ => rfl
 
@@ -2019,7 +2297,8 @@ theorem arrSearchO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value
   unfold arrSearchO
   split
   · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _) fun _ _ => Tame.const _
-  · exact Tame.const _
+  · repeat' split
+    all_goals first | exact Tame.const _ | exact cmpSendO_tame _ _ _ _ _
 
 /-- レシーバつきの呼び出しは、呼び出し先が（fuel 切れでなければ）等しいなら等しい。 -/
 theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {v : Value}
@@ -2050,7 +2329,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
         by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp"
         · simp only [hm, ite_true] at h ⊢
-          exact aryObjSendO_congr hi h
+          exact (aryObjSendO_tame mode a f vs st).congr hi h
         · simp only [hm, ite_false] at h ⊢
           split
           · rename_i hs
@@ -2112,7 +2391,13 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
         exact hi _ _ _ h
       · rename_i hg
         simp only [hg, ite_false] at h
-        exact primSendO_congr hi h
+        split
+        · rename_i hs
+          simp only [hs, ite_true] at h
+          exact (strCmpO_tame mode s vs st).congr hi h
+        · rename_i hs
+          simp only [hs, ite_false] at h
+          exact primSendO_congr hi h
   | range x y z =>
     simp only at h ⊢
     by_cases hf : (enumFallback "Range" f false || rangeNArg f vs) = true
@@ -2173,7 +2458,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
         by_cases hm : f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp"
         · simp only [hm, ite_true] at h ⊢
-          exact aryObjSendO_eventually hi h
+          exact (aryObjSendO_tame mode a f vs st).eventually hi h
         · simp only [hm, ite_false] at h ⊢
           split
           · rename_i hs
@@ -2235,7 +2520,13 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
         exact hi _ _ _ h
       · rename_i hg
         simp only [hg, ite_false] at h
-        exact primSendO_eventually hi h
+        split
+        · rename_i hs
+          simp only [hs, ite_true] at h
+          exact (strCmpO_tame mode s vs st).eventually hi h
+        · rename_i hs
+          simp only [hs, ite_false] at h
+          exact primSendO_eventually hi h
   | range x y z =>
     simp only at h ⊢
     by_cases hf : (enumFallback "Range" f false || rangeNArg f vs) = true
@@ -3420,6 +3711,22 @@ theorem intToO_eventually {mode : IntMode} {blk : List Value → St → Outcome 
     · exact fun _ => Eventually.of fun _ => rfl
     · exact fun h => catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
 
+/-- 組と順が決まっているとき（`spinelSortO`・`nminBlockO`）の、ブロックで比べた符号。 -/
+theorem blkSignO_tame : TameCmp (fun inv => blkSignO (inv "")) := fun x y st =>
+  Tame.bindO (Tame.call "" [x, y] st) fun _ _ => Tame.const _
+
+theorem Tame.catchBrkO {Φ : Invoke → Outcome α} (k : α → St → Outcome Value) (h : Tame Conv Φ) :
+    Tame Conv (fun inv => catchBrkO (Φ inv) k) := Tame.post (SpinelSem.catchBrkO · k) h fun _ => conv_of_catchBrkO
+
+theorem nminBlockO_tame (mode : IntMode) (rev : Bool) (n a : Nat) (st : St) : Tame Conv (fun inv => nminBlockO mode (inv "") rev n a st) := by
+  unfold nminBlockO
+  split
+  · exact Tame.const _
+  · refine Tame.catchBrkO _ ?_
+    split
+    · exact nminRunO_tame _ blkSignO_tame _ _ _ _
+    · exact Tame.bindO (sortAnyO_tame blkSignO_tame _ _) fun _ _ => Tame.const _
+
 theorem hashBangSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (hashBangSendO mode blk n v f vs st)) : hashBangSendO mode blk' n' v f vs st = hashBangSendO mode blk n v f vs st := by
@@ -3432,7 +3739,10 @@ theorem hashBangSendO_congr {mode : IntMode} {blk blk' : List Value → St → O
     | exact fun h => hashSumIterO_congr (hashAssocBlk_congr hb) hn h
     | exact fun h => fetchValuesO_congr hb hn h
     | exact fun h => intToO_congr hb hn h
-    | exact fun h => strValBlockO_congr hb hn h
+    | exact fun h => (nminBlockO_tame _ _ _ _ _).blkCongr (Φ := fun blk => nminBlockO _ blk _ _ _ _) hb h
+    | (split
+       · exact fun _ => rfl
+       · exact fun h => strValBlockO_congr hb hn h)
     | exact fun _ => rfl
 
 theorem hashBangSendO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
@@ -3449,7 +3759,10 @@ theorem hashBangSendO_eventually {mode : IntMode} {blk : List Value → St → O
     | exact fun h => hashSumIterO_eventually (hashAssocBlk_eventually hb) h
     | exact fun h => fetchValuesO_eventually hb h
     | exact fun h => intToO_eventually hb h
-    | exact fun h => strValBlockO_eventually hb h
+    | exact fun h => (nminBlockO_tame _ _ _ _ _).blkEventually (Φ := fun blk => nminBlockO _ blk _ _ _ _) hb h
+    | (split
+       · exact fun _ => Eventually.of fun _ => rfl
+       · exact fun h => strValBlockO_eventually hb h)
     | exact fun _ => Eventually.of fun _ => rfl
 
 theorem stepMoreO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
@@ -3691,257 +4004,55 @@ theorem strBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : 
 
 /-! ## ブロックつきの Array#sort・sort!（docs/decisions/2026-12-13-array-rest.md） -/
 
-theorem blkCmpO_congr {blk blk' : List Value → St → Outcome Value} {x y : Value} {st : St}
-    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (blkCmpO blk x y st)) :
-    blkCmpO blk' x y st = blkCmpO blk x y st := by
-  rcases hr : blk [x, y] st with ⟨r, s⟩
-  by_cases hc : r = .error .outOfFuel
-  · subst hc; simp [blkCmpO, hr, Conv] at h
-  · unfold blkCmpO; rw [hb [x, y] st (by simp [Conv, hr, hc])]
+theorem blkCmpO_tame : TameCmp (fun inv => blkCmpO (inv "")) := fun x y st =>
+  Tame.post (fun r => blkCmpO (fun _ _ => r) x y st) (Tame.call "" [x, y] st) fun r h => by
+    obtain ⟨r, s⟩ := r
+    intro hr
+    simp only at hr
+    subst hr
+    exact h rfl
 
-theorem blkCmpO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
-    {x y : Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
-    (h : Conv (blkCmpO blk x y st)) : Eventually (fun F => blkCmpO (BLK F) x y st = blkCmpO blk x y st) := by
-  rcases hr : blk [x, y] st with ⟨r, s⟩
-  by_cases hc : r = .error .outOfFuel
-  · subst hc; simp [blkCmpO, hr, Conv] at h
-  · exact (hb [x, y] st (by simp [Conv, hr, hc])).mono fun F hF => by unfold blkCmpO; rw [hF]
-
-theorem blkCmpRowO_congr {blk blk' : List Value → St → Outcome Value} {i : Nat} {x : Value}
-    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
-    ∀ (j : Nat) (ys : List Value) (st : St), Conv (blkCmpRowO blk i x j ys st) →
-      blkCmpRowO blk' i x j ys st = blkCmpRowO blk i x j ys st
-  | _, [], _, _ => rfl
-  | j, y :: ys, st, h => by
-    unfold blkCmpRowO at h ⊢
+theorem blkCmpRowO_tame (i : Nat) (x : Value) :
+    ∀ (j : Nat) (ys : List Value) (st : St), Tame Conv (fun inv => blkCmpRowO (inv "") i x j ys st)
+  | _, [], _ => Tame.const _
+  | j, y :: ys, st => by
+    simp only [blkCmpRowO]
     split
-    · exact bindO_congr (fun hc => blkCmpRowO_congr hb (j + 1) ys st hc) (fun _ _ _ _ => rfl) (by simpa [*] using h)
-    · exact bindO_congr (fun hc => blkCmpO_congr hb hc)
-        (fun _ s _ hc => bindO_congr (fun hc' => blkCmpRowO_congr hb (j + 1) ys s hc') (fun _ _ _ _ => rfl) hc)
-        (by simpa [*] using h)
+    · exact Tame.bindO (blkCmpRowO_tame i x (j + 1) ys st) fun _ _ => Tame.const _
+    · exact Tame.bindO (blkCmpO_tame x y st) fun _ s => Tame.bindO (blkCmpRowO_tame i x (j + 1) ys s) fun _ _ => Tame.const _
 
-theorem blkCmpRowO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
-    {i : Nat} {x : Value} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
-    ∀ (j : Nat) (ys : List Value) (st : St), Conv (blkCmpRowO blk i x j ys st) →
-      Eventually (fun F => blkCmpRowO (BLK F) i x j ys st = blkCmpRowO blk i x j ys st)
-  | _, [], _, _ => Eventually.of fun _ => rfl
-  | j, y :: ys, st, h => by
-    unfold blkCmpRowO at h ⊢
-    split
-    · exact bindO_eventually (K := fun _ r st' => (.ok (0 :: r), st'))
-        (fun hc => blkCmpRowO_eventually hb (j + 1) ys st hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) (by simpa [*] using h)
-    · exact bindO_eventually (fun hc => blkCmpO_eventually hb hc)
-        (fun _ s _ hc => bindO_eventually (K := fun _ r st2 => (.ok (_ :: r), st2))
-          (fun hc' => blkCmpRowO_eventually hb (j + 1) ys s hc') (fun _ _ _ _ => Eventually.of fun _ => rfl) hc)
-        (by simpa [*] using h)
+theorem blkCmpTableO_tame (all : List Value) :
+    ∀ (i : Nat) (xs : List Value) (st : St), Tame Conv (fun inv => blkCmpTableO (inv "") all i xs st)
+  | _, [], _ => Tame.const _
+  | i, x :: xs, st => by
+    simp only [blkCmpTableO]
+    exact Tame.bindO (blkCmpRowO_tame i x 0 all st) fun _ s => Tame.bindO (blkCmpTableO_tame all (i + 1) xs s) fun _ _ => Tame.const _
 
-theorem blkCmpTableO_congr {blk blk' : List Value → St → Outcome Value} {all : List Value}
-    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
-    ∀ (i : Nat) (xs : List Value) (st : St), Conv (blkCmpTableO blk all i xs st) →
-      blkCmpTableO blk' all i xs st = blkCmpTableO blk all i xs st
-  | _, [], _, _ => rfl
-  | i, x :: xs, st, h => by
-    unfold blkCmpTableO at h ⊢
-    exact bindO_congr (fun hc => blkCmpRowO_congr hb 0 all st hc)
-      (fun _ s _ hc => bindO_congr (fun hc' => blkCmpTableO_congr hb (i + 1) xs s hc') (fun _ _ _ _ => rfl) hc) h
+theorem sortBlockO_tame (xs : List Value) (st : St) : Tame Conv (fun inv => sortBlockO (inv "") xs st) :=
+  Tame.bindO (blkCmpTableO_tame xs 0 xs st) fun _ _ => Tame.const _
 
-theorem blkCmpTableO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
-    {all : List Value} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
-    ∀ (i : Nat) (xs : List Value) (st : St), Conv (blkCmpTableO blk all i xs st) →
-      Eventually (fun F => blkCmpTableO (BLK F) all i xs st = blkCmpTableO blk all i xs st)
-  | _, [], _, _ => Eventually.of fun _ => rfl
-  | i, x :: xs, st, h => by
-    unfold blkCmpTableO at h ⊢
-    exact bindO_eventually (fun hc => blkCmpRowO_eventually hb 0 all st hc)
-      (fun r s _ hc => bindO_eventually (K := fun _ t st2 => (.ok (r :: t), st2))
-        (fun hc' => blkCmpTableO_eventually hb (i + 1) xs s hc') (fun _ _ _ _ => Eventually.of fun _ => rfl) hc) h
+theorem sortBlockModeO_tame (mode : IntMode) (xs : List Value) (st : St) : Tame Conv (fun inv => sortBlockModeO mode (inv "") xs st) := by
+  refine Tame.comp (K := fun inv r => match r with
+      | (.error (.outOfModel m), st') => if sortStepsKnown mode xs.length then spinelSortO (inv "") xs st else (.error (.outOfModel m), st')
+      | r => r) (sortBlockO_tame xs st) (fun r => ?_) fun inv r h => ?_
+  · split
+    · split
+      · exact sortAnyO_tame blkSignO_tame xs st
+      · exact Tame.const _
+    · exact Tame.const _
+  · obtain ⟨r, s⟩ := r
+    intro hr
+    simp only at hr
+    subst hr
+    exact h rfl
 
-theorem sortBlockO_congr {blk blk' : List Value → St → Outcome Value} {xs : List Value} {st : St}
-    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (sortBlockO blk xs st)) :
-    sortBlockO blk' xs st = sortBlockO blk xs st := by
-  unfold sortBlockO at h ⊢
-  exact bindO_congr (fun hc => blkCmpTableO_congr hb 0 _ st hc) (fun _ _ _ _ => rfl) h
-
-theorem sortBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
-    {xs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
-    (h : Conv (sortBlockO blk xs st)) :
-    Eventually (fun F => sortBlockO (BLK F) xs st = sortBlockO blk xs st) := by
-  unfold sortBlockO at h ⊢
-  exact bindO_eventually (fun hc => blkCmpTableO_eventually hb 0 _ st hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
-
-/-! Spinel の並べ替えの手順（`spinelSortO`）。比べる手続き `cmp` が一致すれば、手順の結果も一致する。 -/
-
-theorem mergeLeftO_congr {cmp cmp' : Value → Value → St → Outcome Int} {x : Value} {xs : List Value}
-    {rest rest' : List Value → St → Outcome (List Value)}
-    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) (hr : ∀ ys s, Conv (rest ys s) → rest' ys s = rest ys s) :
-    ∀ (ys : List Value) (st : St), Conv (mergeLeftO cmp x xs rest ys st) →
-      mergeLeftO cmp' x xs rest' ys st = mergeLeftO cmp x xs rest ys st
-  | [], _, _ => rfl
-  | y :: ys, st, h => by
-    unfold mergeLeftO at h ⊢
-    refine bindO_congr (fun h' => hc x y st h') (fun c s _ h' => ?_) h
-    split at h' <;> rename_i hlt
-    · simp only [ite_eq_left hlt]; exact bindO_congr (fun h2 => mergeLeftO_congr hc hr ys s h2) (fun _ _ _ _ => rfl) h'
-    · simp only [ite_eq_right hlt]; exact bindO_congr (fun h2 => hr _ _ h2) (fun _ _ _ _ => rfl) h'
-
-theorem mergeLeftO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
-    {x : Value} {xs : List Value}
-    {rest : List Value → St → Outcome (List Value)} {REST : Nat → List Value → St → Outcome (List Value)}
-    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s))
-    (hr : ∀ ys s, Conv (rest ys s) → Eventually (fun F => REST F ys s = rest ys s)) :
-    ∀ (ys : List Value) (st : St), Conv (mergeLeftO cmp x xs rest ys st) →
-      Eventually (fun F => mergeLeftO (CMP F) x xs (REST F) ys st = mergeLeftO cmp x xs rest ys st)
-  | [], _, _ => Eventually.of fun _ => rfl
-  | y :: ys, st, h => by
-    unfold mergeLeftO at h ⊢
-    refine bindO_eventually (fun h' => hc x y st h') (fun c s _ h' => ?_) h
-    split at h' <;> rename_i hlt
-    · simp only [ite_eq_left hlt]
-      exact bindO_eventually (K := fun _ r st2 => (.ok (y :: r), st2)) (fun h2 => mergeLeftO_eventually hc hr ys s h2)
-        (fun _ _ _ _ => Eventually.of fun _ => rfl) h'
-    · simp only [ite_eq_right hlt]
-      exact bindO_eventually (K := fun _ r st2 => (.ok (x :: r), st2)) (fun h2 => hr _ _ h2)
-        (fun _ _ _ _ => Eventually.of fun _ => rfl) h'
-
-theorem mergeRunO_congr {cmp cmp' : Value → Value → St → Outcome Int}
-    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) :
-    ∀ (xs ys : List Value) (st : St), Conv (mergeRunO cmp xs ys st) → mergeRunO cmp' xs ys st = mergeRunO cmp xs ys st
-  | [], _, _, _ => rfl
-  | _ :: xs, ys, st, h => mergeLeftO_congr hc (fun ys s h' => mergeRunO_congr hc xs ys s h') ys st h
-
-theorem mergeRunO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
-    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s)) :
-    ∀ (xs ys : List Value) (st : St), Conv (mergeRunO cmp xs ys st) →
-      Eventually (fun F => mergeRunO (CMP F) xs ys st = mergeRunO cmp xs ys st)
-  | [], _, _, _ => Eventually.of fun _ => rfl
-  | _ :: xs, ys, st, h =>
-    mergeLeftO_eventually (REST := fun F => mergeRunO (CMP F) xs) hc (fun ys s h' => mergeRunO_eventually hc xs ys s h') ys st h
-
-theorem mergePassO_congr {cmp cmp' : Value → Value → St → Outcome Int}
-    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) :
-    ∀ (rs : List (List Value)) (st : St), Conv (mergePassO cmp rs st) → mergePassO cmp' rs st = mergePassO cmp rs st
-  | [], _, _ => by simp [mergePassO]
-  | [_], _, _ => by simp [mergePassO]
-  | a :: b :: r, st, h => by
-    unfold mergePassO at h ⊢
-    exact bindO_congr (fun h' => mergeRunO_congr hc a b st h')
-      (fun _ s _ h' => bindO_congr (fun h2 => mergePassO_congr hc r s h2) (fun _ _ _ _ => rfl) h') h
-
-theorem mergePassO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
-    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s)) :
-    ∀ (rs : List (List Value)) (st : St), Conv (mergePassO cmp rs st) →
-      Eventually (fun F => mergePassO (CMP F) rs st = mergePassO cmp rs st)
-  | [], _, _ => Eventually.of fun _ => by simp [mergePassO]
-  | [_], _, _ => Eventually.of fun _ => by simp [mergePassO]
-  | a :: b :: r, st, h => by
-    unfold mergePassO at h ⊢
-    exact bindO_eventually (fun h' => mergeRunO_eventually hc a b st h')
-      (fun m s _ h' => bindO_eventually (K := fun _ ms st2 => (.ok (m :: ms), st2))
-        (fun h2 => mergePassO_eventually hc r s h2) (fun _ _ _ _ => Eventually.of fun _ => rfl) h') h
-
-theorem mergeAllO_congr {cmp cmp' : Value → Value → St → Outcome Int}
-    (hc : ∀ x y s, Conv (cmp x y s) → cmp' x y s = cmp x y s) :
-    ∀ (n : Nat) (rs : List (List Value)) (st : St), Conv (mergeAllO cmp n rs st) →
-      mergeAllO cmp' n rs st = mergeAllO cmp n rs st
-  | 0, _, _, _ => rfl
-  | n + 1, rs, st, h => by
-    unfold mergeAllO at h ⊢
-    exact bindO_congr (fun h' => mergePassO_congr hc rs st h') (fun rs' s _ h' => mergeAllO_congr hc n rs' s h') h
-
-theorem mergeAllO_eventually {cmp : Value → Value → St → Outcome Int} {CMP : Nat → Value → Value → St → Outcome Int}
-    (hc : ∀ x y s, Conv (cmp x y s) → Eventually (fun F => CMP F x y s = cmp x y s)) :
-    ∀ (n : Nat) (rs : List (List Value)) (st : St), Conv (mergeAllO cmp n rs st) →
-      Eventually (fun F => mergeAllO (CMP F) n rs st = mergeAllO cmp n rs st)
-  | 0, _, _, _ => Eventually.of fun _ => rfl
-  | n + 1, rs, st, h => by
-    unfold mergeAllO at h ⊢
-    exact bindO_eventually (K := fun F rs' st1 => mergeAllO (CMP F) n rs' st1) (fun h' => mergePassO_eventually hc rs st h')
-      (fun rs' s _ h' => mergeAllO_eventually hc n rs' s h') h
-
-theorem sortBlockModeO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {xs : List Value} {st : St}
-    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (sortBlockModeO mode blk xs st)) :
-    sortBlockModeO mode blk' xs st = sortBlockModeO mode blk xs st := by
-  have hs : Conv (sortBlockO blk xs st) := by
-    intro hf; apply h
-    unfold sortBlockModeO
-    split
-    · rename_i heq; rw [heq] at hf; cases hf
-    · exact hf
-  unfold sortBlockModeO at h ⊢
-  rw [sortBlockO_congr hb hs]
-  split
-  · rename_i heq
-    simp only [heq] at h
-    cases mode
-    · rfl
-    · exact mergeAllO_congr (fun _ _ _ hc => blkCmpO_congr hb hc) _ _ _ h
-  · rfl
-
-theorem sortBlockModeO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
-    {BLK : Nat → List Value → St → Outcome Value} {xs : List Value} {st : St}
-    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) (h : Conv (sortBlockModeO mode blk xs st)) :
-    Eventually (fun F => sortBlockModeO mode (BLK F) xs st = sortBlockModeO mode blk xs st) := by
-  have hs : Conv (sortBlockO blk xs st) := by
-    intro hf; apply h
-    unfold sortBlockModeO
-    split
-    · rename_i heq; rw [heq] at hf; cases hf
-    · exact hf
-  have h1 := sortBlockO_eventually hb hs
-  have h2 : mode = .spinel → (∃ m st', sortBlockO blk xs st = (.error (.outOfModel m), st')) →
-      Eventually (fun F => spinelSortO (BLK F) xs st = spinelSortO blk xs st) := by
-    rintro rfl ⟨m, st', heq⟩
-    simp only [sortBlockModeO, heq] at h
-    exact mergeAllO_eventually (CMP := fun F => blkCmpO (BLK F)) (fun _ _ _ hc => blkCmpO_eventually hb hc) _ _ _ h
-  by_cases ho : mode = .spinel ∧ ∃ m st', sortBlockO blk xs st = (.error (.outOfModel m), st')
-  · refine (h1.and (h2 ho.1 ho.2)).mono fun F hF => ?_
-    unfold sortBlockModeO; rw [hF.1, hF.2]
-  · refine h1.mono fun F hF => ?_
-    unfold sortBlockModeO; rw [hF]
-    split
-    · rename_i m st' heq
-      cases mode
-      · rfl
-      · exact absurd ⟨rfl, m, st', heq⟩ ho
-    · rfl
-
-theorem arySortBlockO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {a : Nat} {bang : Bool} {st : St}
-    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (h : Conv (arySortBlockO mode blk a bang st)) :
-    arySortBlockO mode blk' a bang st = arySortBlockO mode blk a bang st := by
-  unfold arySortBlockO at h ⊢
-  split
-  · rename_i hxs
-    rw [hxs] at h
-    exact bindO_congr (fun hc => sortBlockModeO_congr hb hc) (fun _ _ _ _ => rfl) h
-  · rename_i hxs
-    simp only [hxs] at h
-    cases hz : arrGetF st.heap a with
-    | none => rfl
-    | some xs =>
-      simp only [hz] at h ⊢
-      cases bang with
-      | true => rfl
-      | false => exact bindO_congr (fun hc => sortBlockModeO_congr hb hc) (fun _ _ _ _ => rfl) h
-
-theorem arySortBlockO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
-    {BLK : Nat → List Value → St → Outcome Value}
-    {a : Nat} {bang : Bool} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
-    (h : Conv (arySortBlockO mode blk a bang st)) :
-    Eventually (fun F => arySortBlockO mode (BLK F) a bang st = arySortBlockO mode blk a bang st) := by
-  unfold arySortBlockO at h ⊢
-  split
-  · rename_i hxs
-    rw [hxs] at h
-    exact bindO_eventually (fun hc => sortBlockModeO_eventually hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
-  · rename_i hxs
-    simp only [hxs] at h
-    cases hz : arrGetF st.heap a with
-    | none => exact Eventually.of fun _ => rfl
-    | some xs =>
-      simp only [hz] at h ⊢
-      cases bang with
-      | true => exact Eventually.of fun _ => rfl
-      | false => exact bindO_eventually (fun hc => sortBlockModeO_eventually hb hc) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+theorem arySortBlockO_tame (mode : IntMode) (a : Nat) (bang : Bool) (st : St) : Tame Conv (fun inv => arySortBlockO mode (inv "") a bang st) := by
+  unfold arySortBlockO
+  repeat' split
+  all_goals first
+    | exact Tame.catchBrkO _ (sortBangO_tame _ _ _ (sortBlockModeO_tame _ _ _))
+    | exact Tame.catchBrkO _ (sortBlockModeO_tame _ _ _)
+    | exact Tame.const _
 
 /-- 配列・Range のブロックつきの `sum` の congr。 -/
 theorem sumStopO_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value} {n n' : Nat}
@@ -4046,7 +4157,7 @@ theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outc
     | exact stepO_congr hb hn h
     | exact fstepO_congr hb hn h
     | exact stepMoreO_congr hb hn h
-    | exact arySortBlockO_congr hb h
+    | exact (arySortBlockO_tame _ _ _ _).blkCongr (Φ := fun blk => arySortBlockO _ blk _ _ _) hb h
     | rfl
 
 theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value}
@@ -4074,7 +4185,7 @@ theorem blockSendO_eventually {mode : IntMode} {blk : List Value → St → Outc
     | exact stepO_eventually hb h
     | exact fstepO_eventually hb h
     | exact stepMoreO_eventually hb h
-    | exact arySortBlockO_eventually hb h
+    | exact (arySortBlockO_tame _ _ _ _).blkEventually (Φ := fun blk => arySortBlockO _ blk _ _ _) hb h
     | exact Eventually.of fun _ => rfl
 
 /-! ## yield の補題 -/
@@ -4204,7 +4315,13 @@ theorem blockDispatchO_congr {mode : IntMode} {inv inv' : String → List Value 
     · simp only [ha, ite_false] at h ⊢
       by_cases hs : c = "String" ∧ isReservedOpen "String" f = true
       · simp only [hs, and_self, ite_true] at h ⊢
-        exact strBlockO_congr hb hn h
+        split
+        · rename_i hg
+          simp only [hg, ite_true] at h
+          exact dispatchO_congr hi h
+        · rename_i hg
+          simp only [hg, ite_false] at h
+          exact strBlockO_congr hb hn h
       simp only [hs, ite_false] at h ⊢
       by_cases hp : c = "Proc" ∧ procCallAlias f = true
       · simp only [hp, and_self, ite_true] at h ⊢
@@ -4256,7 +4373,13 @@ theorem blockDispatchO_eventually {mode : IntMode} {inv : String → List Value 
     · simp only [ha, ite_false] at h ⊢
       by_cases hs : c = "String" ∧ isReservedOpen "String" f = true
       · simp only [hs, and_self, ite_true] at h ⊢
-        exact strBlockO_eventually hb h
+        split
+        · rename_i hg
+          simp only [hg, ite_true] at h
+          exact dispatchO_eventually hi h
+        · rename_i hg
+          simp only [hg, ite_false] at h
+          exact strBlockO_eventually hb h
       simp only [hs, ite_false] at h ⊢
       by_cases hp : c = "Proc" ∧ procCallAlias f = true
       · simp only [hp, and_self, ite_true] at h ⊢

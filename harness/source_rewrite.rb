@@ -495,6 +495,9 @@ module SourceRewrite
     end
 
     # 文面からは決まらない名前を渡しているか。前の段が置いた関数の中のものは、その段が渡すものを調べている
+    # 書き換えが作るクラスのオブジェクトを Enumerator にする呼び出し。CRuby の Enumerator の `size` が nil なら、`size` を呼ぶファイルでは印を付ける
+    def to_enum(name) = "to_enum(:#{name}#{", :#{PREFIX}unsized" if code.match?(/\bsize\b/n)})"
+
     def takes_text?(n)
       a = n.arguments&.arguments&.first
       return false if a.nil? ? !(%i[to_sym intern to_proc binding].include?(n.name) || n.block.is_a?(Prism::BlockArgumentNode)) : a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) && !n.name.end_with?("eval")

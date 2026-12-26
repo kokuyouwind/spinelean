@@ -125,6 +125,11 @@ theorem blkCmpO_pure {blk : List Value → St → Outcome Value} {x y : Value} {
     (h : blk [x, y] st = (.ok (.int n), st)) : blkCmpO blk x y st = (.ok (cmpSgn n), st) := by
   simp [blkCmpO, h, heapSame_refl, cmpSgn]
 
+/-- 組と順が決まっているときの符号（`blkSignO`）も、ブロックが純粋なら `c x y` の符号。 -/
+theorem blkSignO_pure {blk : List Value → St → Outcome Value} {x y : Value} {n : Int} {st : St}
+    (h : blk [x, y] st = (.ok (.int n), st)) : blkSignO blk x y st = (.ok (cmpSgn n), st) := by
+  simp [blkSignO, h, bindO, cmpSignO, cmpSgn]
+
 section Pure
 variable {cmp : Value → Value → St → Outcome Int} {c : Value → Value → Int} {st : St}
 
@@ -183,8 +188,8 @@ theorem spinelSortO_eq_mergeSort {blk : List Value → St → Outcome Value} {c 
     spinelSortO blk xs st = (.ok (xs.mergeSort (cmpLe c)), st) := by
   have hf : (xs.map ([·])).flatten = xs := by induction xs <;> simp_all
   have hm : xs.map ([·]) = (xs.map ([·])).map (List.mergeSort · (cmpLe c)) := by simp
-  unfold spinelSortO
-  rw [mergeAllO_pure (c := c) _ _ (by rw [hf]; exact fun x hx y hy => blkCmpO_pure (hb x hx y hy)), hm,
+  unfold spinelSortO sortAnyO
+  rw [mergeAllO_pure (c := c) _ _ (by rw [hf]; exact fun x hx y hy => blkSignO_pure (hb x hx y hy)), hm,
     mergeAll_mergeSort (by simpa [cmpLe] using trans) (by simpa [cmpLe] using total) _ _ (by simp), hf]
 
 theorem mergeAll_perm {α : Type} (le : α → α → Bool) : ∀ (n : Nat) (rs : List (List α)), (mergeAll le n rs).Perm rs.flatten
@@ -196,7 +201,7 @@ theorem spinelSortO_perm {blk : List Value → St → Outcome Value} {c : Value 
     (hb : ∀ x ∈ xs, ∀ y ∈ xs, blk [x, y] st = (.ok (.int (c x y)), st)) :
     ∃ ys, spinelSortO blk xs st = (.ok ys, st) ∧ ys.Perm xs := by
   have hf : (xs.map ([·])).flatten = xs := by induction xs <;> simp_all
-  refine ⟨_, mergeAllO_pure (c := c) _ _ (by rw [hf]; exact fun x hx y hy => blkCmpO_pure (hb x hx y hy)), ?_⟩
+  refine ⟨_, mergeAllO_pure (c := c) _ _ (by rw [hf]; exact fun x hx y hy => blkSignO_pure (hb x hx y hy)), ?_⟩
   exact (mergeAll_perm _ _ _).trans (by rw [hf])
 
 /-! ## 表で並べた列（`sortBlockO`）も同じ列 -/
@@ -246,7 +251,7 @@ theorem sortBlockModeO_spinel {blk : List Value → St → Outcome Value} {c : V
     intro i j hi hj; rw [← hT]; exact cmpAt_table hi hj
   have hlen : t.length = xs.length := by simp [← hT]
   by_cases hok : cmpPreorderOk t xs = true ∧ cmpChainLe t (idxSort t xs.length) = true
-  case neg => simp [hok, hs]
+  case neg => simp [hok, hs, sortStepsKnown]
   simp only [hok, and_self, ↓reduceIte, Prod.mk.injEq, Except.ok.injEq, and_true]
   obtain ⟨hpre, hch⟩ := hok
   have hrefl : ∀ a, c a a ≤ 0 := fun a => (total a a).elim id id

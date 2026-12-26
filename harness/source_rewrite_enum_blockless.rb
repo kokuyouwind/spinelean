@@ -31,8 +31,8 @@ module SourceRewrite
     def plan
       calls = @nodes.select { |n| blockless?(n) }
       return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || code.match?(UNPACKED) || @src.include?("BasicObject") || reopened? || passes_to_each?
-      # 作ったオブジェクトの inspect は元と違う。組み込みのクラスの each を定義し直すと、ブロックに渡る値の数が変わる
-      return if code.match?(/\binspect\b/n) || defs_of(:each).any? { |d| (c = container(d)).is_a?(Prism::ClassNode) && CORE_NAMES.include?(c.name) }
+      # 組み込みのクラスの each を定義し直すと、ブロックに渡る値の数が変わる
+      return if defs_of(:each).any? { |d| (c = container(d)).is_a?(Prism::ClassNode) && CORE_NAMES.include?(c.name) }
       return if @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[to_enum yield].include?(n.name) } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
       @pushes = {}.compare_by_identity
@@ -60,6 +60,8 @@ module SourceRewrite
 
     def blockless?(n)
       return false unless n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && n.receiver && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
+      # 書き換えが置いたモジュールの関数（`Time__sr.find` など）は、Enumerable のメソッドではない
+      return false if n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name.end_with?("__sr")
       return false if arguments(n).any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
       case n.name
@@ -91,9 +93,9 @@ module SourceRewrite
       held = "@#{PREFIX}r"
       two = n.name == :each_with_index
       call = ->(r, xs) { "#{r}.#{n.name}#{"(#{xs.join(", ")})" unless xs.empty?}" }
-      [f, "class #{cls}; def initialize(#{["r", *as].join(", ")}); #{["#{held} = r", *as.map { |a| "@#{a} = #{a}" }].join("; ")}; end; " \
+      [f, "class #{cls}; def initialize(#{["r", *as].join(", ")}); #{["#{held} = r", "@#{PREFIX}shown = #{n.name.to_s.inspect}", *as.map { |a| "@#{a} = #{a}" }].join("; ")}; end; " \
           "def #{two ? "each_with_index" : "each"}; #{call.(held, as.map { "@#{_1}" })} #{two ? "{ |a, b| yield(a, b) }" : "{ |a| yield(a) }"}; end; end; " \
-          "def #{f}(#{["r", *as].join(", ")}); if #{cond} then #{cls}.new(#{["r", *as].join(", ")}).to_enum(:#{two ? "each_with_index" : "each"}) else #{call.("r", as)} end; end; ".b]
+          "def #{f}(#{["r", *as].join(", ")}); if #{cond} then #{cls}.new(#{["r", *as].join(", ")}).#{SEARCHES.include?(n.name) ? to_enum(:each) : "to_enum(:#{two ? "each_with_index" : "each"})"} else #{call.("r", as)} end; end; ".b]
     end
 
     def builtin_literal?(e)

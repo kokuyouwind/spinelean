@@ -277,10 +277,10 @@ theorem arr_minmax_call {ms : Methods} {k b : Nat} {ns : List Int} {c : Ctx} {st
   have hr : objCmpRoute [] (arrGet st.heap b) = false := objCmpRoute_ints [] (by simpa [ints] using ha)
   have hmin : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "min" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (intsMin ns), ⟨E, o, st.heap, fr⟩) := by
-    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inl rfl) [] hr, arr_min_run (st := ⟨E, o, st.heap, fr⟩) ha]
+    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inl rfl) [] hr, arr_min_run (st := ⟨E, o, st.heap, fr⟩) ha, aryOrderO_ok]
   have hmax : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "max" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (intsMax ns), ⟨E, o, st.heap, fr⟩) := by
-    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_run (st := ⟨E, o, st.heap, fr⟩) ha]
+    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_run (st := ⟨E, o, st.heap, fr⟩) ha, aryOrderO_ok]
   simp [denote, rubym, blockGivenM_run, List.lookup, blockMarker, selfKey, selfVal, evalSelf, liftE,
     denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO, bindO, enumR, Env.set]
 
@@ -297,10 +297,10 @@ theorem arr_minmax_strs_call {ms : Methods} {k b : Nat} {s0 : String} {ss : List
   have hr : objCmpRoute [] (arrGet st.heap b) = false := by simp [ha, objCmpRoute, strVals, Value.isUserObj]
   have hmin : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "min" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (strsMin (s0 :: ss)), ⟨E, o, st.heap, fr⟩) := by
-    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inl rfl) [] hr, arr_min_strs_run (st := ⟨E, o, st.heap, fr⟩) ha]
+    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inl rfl) [] hr, arr_min_strs_run (st := ⟨E, o, st.heap, fr⟩) ha, aryOrderO_ok]
   have hmax : ∀ E o fr, dispatch (table ms (k + 1)) (.ref "Array" b) "max" [] c ⟨E, o, st.heap, fr⟩ =
       (.ok (strsMax (s0 :: ss)), ⟨E, o, st.heap, fr⟩) := by
-    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_strs_run (st := ⟨E, o, st.heap, fr⟩) ha]
+    intro E o fr; rw [dispatch_array_cmp (st := ⟨E, o, st.heap, fr⟩) _ _ (Or.inr (Or.inl rfl)) [] hr, arr_max_strs_run (st := ⟨E, o, st.heap, fr⟩) ha, aryOrderO_ok]
   simp [denote, rubym, blockGivenM_run, List.lookup, blockMarker, selfKey, selfVal, evalSelf, liftE,
     denoteArgs_nil, denoteArgs_cons, hmin, hmax, arrLit, allocO, bindO, enumR, Env.set]
 

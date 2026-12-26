@@ -59,7 +59,7 @@ module SourceRewrite
       return "#{recv}.#{n.name} #{text(n.block)}" unless SLICES.key?(n.name) && own?(n)
 
       k = SLICES[n.name]
-      "#{CLASS}#{k}.new(#{PREFIX}slices(#{recv}), #{judge(n)}).to_enum(:each)"
+      "#{CLASS}#{k}.new(#{PREFIX}slices(#{recv}), #{judge(n)}).#{to_enum(:each)}"
     end
 
     # 区切るかを答える Proc。パターンを渡す `slice_before(pat)` は `pat === x` で決める

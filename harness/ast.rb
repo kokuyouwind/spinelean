@@ -838,6 +838,10 @@ module SpinelAst
     end
     # モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
+    # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか、変数にしまう Enumerator のクラス（`Stored__sr`）を
+    # 足したファイルが `inspect` を呼ぶか（shown_twin。書き換えが足すほかのクラスの `inspect` は数えない）
+    shows = @class_names.include?("Stored__sr") ? /\binspect\b/n : /\bdef\s+inspect\b|:inspect\b/n
+    @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(shows)
     @const_names = const_writes(root).uniq
     @top_const_names = const_writes(root, modules: false).uniq
     # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）。
@@ -1028,9 +1032,27 @@ module SpinelAst
       raise Unsupported, "K = #{c}.new whose initialize reads K, in a program that compares object identity"
     end
     needs = identity ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c]) { |n| self_or_proc?(n) }.empty? }
+    # 作ったオブジェクトをそのまま Hash のキーか Set の要素にするクラス（同じ中身でも、別のオブジェクトなら別のキー）
+    needs |= keyed_classes(root) & inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) }
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
     needs |= inits.keys.select { |c| inits[c] && !contains_super?(inits[c]) && !(ancestors_of(c) & writers).empty? }
     needs - writers
+  end
+
+  # `{ C.new(…) => v }`・`h[C.new(…)] = v`・`s.add(C.new(…))` の C のうち、`hash` を定義していないもの
+  def keyed_classes(root)
+    made = ->(n) { n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) ? [n.receiver.name.to_s] : [] }
+    names = find_nodes(root) { true }.flat_map do |n|
+      case n
+      when Prism::AssocNode then made[n.key]
+      when Prism::CallNode
+        as = n.arguments&.arguments || []
+        # 自作の `add` は Set のものとは限らないので数えない
+        %i[[]= add add? store].include?(n.name) && !@member_names.include?(n.name.to_s) && n.receiver && as.size == (%i[add add?].include?(n.name) ? 1 : 2) ? made[as[0]] : []
+      else []
+      end
+    end
+    names.uniq.select { |c| @class_nodes.key?(c) && !class_member_names(@class_nodes[c]).include?("hash") }
   end
 
   # クラス c の、このファイルで定義した祖先
@@ -3793,7 +3815,9 @@ module SpinelAst
     when Prism::EmbeddedStatementsNode
       if part.statements.nil? then { t: "nil" }
       elsif module_self_shown?(part.statements.body) then { t: "str", v: module_self_name }
-      elsif part.statements.body.size == 1 then guard { expr(part.statements.body[0]) }
+      elsif part.statements.body.size == 1
+        v = guard { expr(part.statements.body[0]) }
+        @own_inspect && !part.statements.body[0].is_a?(Prism::SelfNode) ? shown_twin(v, nil) : v
       else body(part.statements)
       end
     else raise Unsupported, "interpolation part #{part.class} (#{loc(part)})"
@@ -4651,7 +4675,11 @@ module SpinelAst
 
     return error_body(node) if error_body?(node)
 
-    return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), { t: "nil" }] } if generator?(node)
+    # 2つ目の引数は、`size` が nil になる Enumerator の印（SourceRewrite::Pass#to_enum）
+    if generator?(node)
+      name, unsized = node.arguments.arguments
+      return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(name), unsized ? { t: "sym", v: "%unsized" } : { t: "nil" }] }
+    end
 
     if lazy_stage?(node)
       raise Unsupported, "an Enumerator::Lazy that is not forced where it is built (#{loc(node)})" unless @lazy_forced.key?(node)
@@ -5037,6 +5065,8 @@ module SpinelAst
       # `[1].to_set(5)` は `5.new`、`[1].each_entry(5)`・`[1].each_with_index(5)`・`"a".each_line(1, 2)`・`[1].detect(1, 2)` は回すまで
       # 例外にならない Enumerator で、意味論の引数の数の ArgumentError とは違う
       { t: "send", recv: { t: "nil" }, name: "%oom:#{name} with arguments", args: [] }
+    elsif args.empty? && %w[inspect to_s].include?(name) && @own_inspect && !node.receiver.is_a?(Prism::SelfNode) && !node.safe_navigation?
+      shown_twin(recv, name)
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }

@@ -40,7 +40,7 @@ theorem enum_sum_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
     table ms (k + 2) (methodKey C "sum") [.obj C fs] c st = (.ok (.int xs.sum), st) := by
   rw [table_succ]
   simp only [invokeO, invokeDefO, hf]
-  simp [enumSumM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumSumE, enumFoldE, enumEachE,
+  simp [enumSumM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumSumE, enumPushE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (.int xs.sum), S) ∧ S.out = st.out ∧ S.heap = st.heap := by
@@ -51,11 +51,11 @@ theorem enum_sum_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
     let E0 : Env := [("%r", Value.int 0), ("%a", Value.int 0), ("self", Value.obj C fs)]
     let J : Nat → St → Prop := fun i s => s.heap = st.heap ∧ s.out = st.out ∧ ∃ E, s.frames = E :: st.frames ∧
       List.lookup "%r" E = some (.int (xs.take i).sum) ∧ List.lookup blockMarker E = none ∧
-      List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none
+      List.lookup "%x" E = none ∧ List.lookup "%y" E = none ∧ List.lookup "%c" E = none ∧ List.lookup "%s" E = none
     have hE := he Y { env := E0, out := st.out, heap := st.heap, frames := E0 :: st.frames } J
-      (fun i s e h => h) ⟨rfl, rfl, E0, rfl, by simp [E0], by simp [E0, blockMarker], by simp [E0], by simp [E0], by simp [E0]⟩ ?step
+      (fun i s e h => h) ⟨rfl, rfl, E0, rfl, by simp [E0], by simp [E0, blockMarker], by simp [E0], by simp [E0], by simp [E0], by simp [E0]⟩ ?step
     case step =>
-      intro i hi s ⟨hsh, hso, E, hsf, hr, hm, hx, hy, hc⟩ _
+      intro i hi s ⟨hsh, hso, E, hsf, hr, hm, hx, hy, hc, hs0⟩ _
       subst hY
       rw [yieldBlkO_cons hsf]
       have hi' : i < xs.length := by simpa using hi
@@ -68,7 +68,7 @@ theorem enum_sum_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
         rw [isAVH_reserved h _ (by decide)]; rfl
       simp [hfl, blockM, yieldArgs, bindParams, blockGivenM_run, hm1, rubym, isAM_run, orM_run, andM_run, enumX, enumY, cmpVar,
         Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hr, evalBinOp_add hf1]
-      refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, hsh, hso, _, rfl, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      refine ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl, hsh, hso, _, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
         simp only [restoreVars, hx, hy, hc]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_set_self, hs1]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide),
@@ -76,10 +76,12 @@ theorem enum_sum_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
       · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_self]
       · rw [lookup_filter_ne _ (by decide), lookup_filter_self]
       · rw [lookup_filter_self]
-    obtain ⟨r, s', hcall, hse, hsh, -, hso, E, hsf, hr, -⟩ := hE
+      · rw [lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide), lookup_filter_ne _ (by decide),
+          lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide), hs0]
+    obtain ⟨r, s', hcall, hse, hsh, -, hso, E, hsf, hr, -, -, -, -, hs0⟩ := hE
     have hcb : { c with blk := some Y } = ({ mode := c.mode, fuel := c.fuel, blk := some Y } : Ctx) := rfl
     rw [callBlockO_ok (by rw [← hcb]; exact hcall) hsf]
-    simp [hr, List.take_of_length_le (by simp : xs.length ≤ xs.length)]
+    simp [hr, hs0, enumS, List.take_of_length_le (by simp : xs.length ≤ xs.length)]
     exact ⟨hso, hsh⟩
   obtain ⟨S, h1, h2, h3⟩ := key
   rw [h1]; cases st; simp_all
@@ -215,7 +217,7 @@ theorem enum_max_call {ms : Methods} {k : Nat} {C : String} {fs : List (String �
         simp [optIntV] at hr
         simp [blockM, yieldArgs_one, bindParams, rubym, enumX, enumY, cmpVar,  
           Env.lookup_set_self, Env.lookup_set_of_ne, Env.lookup_of_lookup hfl, Env.lookup_of_lookup hr, 
-          dispatch_cmp _ (.int xs[i]) (.int m) rfl, spaceship_int, isAM_run, hni, evalBinOp_gt, denoteArgs_cons,
+          dispatch_cmp_prim _ (.int xs[i]) (.int m) rfl, spaceship_int, isAM_run, hni, evalBinOp_gt, denoteArgs_cons,
           denoteArgs_nil, denote]
         have hF : List.lookup "%f" ((E.set "%x" (Value.int xs[i])).set "%c" (Value.int (cmpI xs[i] m))) = some (.bool false) := by
           rw [lookup_set_ne _ _ (by decide), lookup_set_ne _ _ (by decide), hfl]; rfl

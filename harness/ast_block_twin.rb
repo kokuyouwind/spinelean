@@ -3,7 +3,7 @@
 # ast.rb の続き。意味論にない、ブロックつきの組み込みのメソッドを、意味論にある呼び出しの組み合わせに読む（信頼する基盤）。
 # docs/decisions/2026-12-24-block-twins.md
 #
-#   v.max(n) { … }             v.sort { … }.reverse.first(n)       （min(n) は reverse なし）
+#   v.max(n) { … }             v.to_a.%nmin(true, n) { … }         （min(n) は false。`nminBlockO`）
 #   v.index(x) { … }           v.index(x)                          （ブロックは使われない）
 #   v.sort_by.with_index { |x, i| … }   番号を数える変数を使って v.sort_by { |x| … }
 #
@@ -32,7 +32,6 @@ module SpinelAst
     ends = { t: "and", lhs: is_a[send[r, "begin"], "Integer"], rhs: { t: "not", arg: is_a[send[r, "end"], "NilClass"] } }
     list = { t: "or", lhs: is_a[r, "Array"], rhs: { t: "and", lhs: is_a[r, "Range"], rhs: ends } }
     same = j.merge(recv: r, args: [a])
-    sorted = same.merge(name: "sort", args: [])
     cond, body =
       case name
       when "max", "min"
@@ -41,7 +40,7 @@ module SpinelAst
         count = { t: "and", lhs: is_a[a, "Integer"], rhs: { t: "or", lhs: long, rhs: { t: "not", arg: send[{ t: "nil" }, "%spinel"] } } }
         # 負の数と大きすぎる数は、要素を見る前に例外になる。空の配列の `max(n)` の例外と同じ
         check = send[{ t: "array", elems: [] }, name, a]
-        sort = send[name == "max" ? send[sorted, "reverse"] : sorted, "first", a]
+        sort = same.merge(recv: send[r, "to_a"], name: "%nmin", args: [{ t: (name == "max").to_s }, a])
         [{ t: "and", lhs: list, rhs: count },
          # 0 個ならブロックを呼ばない
          { t: "if", cond: { t: "binop", op: "==", lhs: a, rhs: { t: "int", v: "0" } }, then: { t: "array", elems: [] }, else: { t: "seq", first: check, second: sort } }]
@@ -50,6 +49,23 @@ module SpinelAst
       end
     out = { t: "if", cond:, then: body, else: same }
     set["r", j[:recv], set["a", args[0], out]]
+  end
+
+  # 配列・Hash の `v.inspect`・`v.to_s`・`"#{v}"`（name は nil）は、要素の `inspect` を呼ぶ `nil.%conv("%inspect", v)` に読む
+  # （docs/decisions/2026-12-26-object-order.md）。`inspect` を定義したクラスのあるファイルだけ。ほかの受け手は元のまま
+  SHOWN_PLAIN = %w[str interp int float true false nil sym self].freeze
+  # 値が配列や Hash にならない呼び出し（String か数か nil を返すもの）
+  SHOWN_SCALAR = (FreshStrings::FRESH_CALLS - FreshStrings::SHARED_NAMES - FreshStrings::MIXED_NAMES +
+                  %w[%str_new %format join size length count bytesize to_i to_f to_sym name class ord abs round floor ceil]).freeze
+  def shown_twin(recv, name)
+    same = ->(r) { name ? { t: "send", recv: r, name:, args: [] } : r }
+    return same[recv] if SHOWN_PLAIN.include?(recv[:t]) || (recv[:t] == "send" && SHOWN_SCALAR.include?(recv[:name]))
+
+    @pass_id += 1
+    v = { t: "var", name: "%bt#{@pass_id}v" }
+    is_a = ->(c) { { t: "is_a", recv: v, class: c } }
+    { t: "seq", first: { t: "assign", name: v[:name], value: recv },
+      second: { t: "if", cond: { t: "or", lhs: is_a["Array"], rhs: is_a["Hash"] }, then: conv_call("%inspect", v), else: same[v] } }
   end
 
   # `v.sort_by.with_index(off) { |x, i| … }`・`each_with_index`。読める形でなければ nil

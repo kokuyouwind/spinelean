@@ -74,16 +74,18 @@ theorem cell_new (k : Nat) (v : Value) (c : Ctx) (st : St) :
 /-- **`Point#inspect` の仕様**: `(x, y)` を返し、状態を変えない。 -/
 theorem point_inspect (k : Nat) (x y : Int) (c : Ctx) (st : St) :
     table ipMs (k + 1) (methodKey "Point" "inspect") [pointVal x y] c st = (.ok (.str (pointShow x y)), st) := by
-  refine table_call_pure { st with env := [(selfKey, pointVal x y)] } (m := ClassMember.toMethod "Point"
-    (.defn InspectPoint.Point.«inspect»)) rfl rfl ?_ rfl rfl
-  have hc : curFields [(selfKey, pointVal x y)] = some [("@y", .int y), ("@x", .int x)] := curFields_self _ _ rfl
+  refine table_call_pure { st with env := [("%bt2v", .int y), ("%bt1v", .int x), (selfKey, pointVal x y)] }
+    (m := ClassMember.toMethod "Point" (.defn InspectPoint.Point.«inspect»)) rfl rfl ?_ rfl rfl
   show denote (table ipMs k) InspectPoint.Point.«inspect».body c { st with env := [(selfKey, pointVal x y)] } = _
   rw [InspectPoint.Code.Point.«inspect_eq»]
-  have hx := ivar_run_of (st := { st with env := [(selfKey, pointVal x y)] }) (c := c) "@x" hc
-  have hy := ivar_run_of (st := { st with env := [(selfKey, pointVal x y)] }) (c := c) "@y" hc
-  simp [Env.lookup, List.lookup] at hx hy
-  simp [InspectPoint.Code.Point.«inspect», RubyM.bind_run, strLit_run, hx, hy, interp_run, interpStr, Value.toS,
-    pointShow, isAscii, String.append_assoc]
+  have hx := ivar_run_of (st := { st with env := [(selfKey, pointVal x y)] }) (c := c) "@x" (fs := [("@y", .int y), ("@x", .int x)]) rfl
+  have hy := ivar_run_of (st := { st with env := [("%bt1v", .int x), (selfKey, pointVal x y)] }) (c := c) "@y"
+    (fs := [("@y", .int y), ("@x", .int x)]) rfl
+  simp [Env.lookup, List.lookup, selfKey] at hx hy
+  simp [InspectPoint.Code.Point.«inspect», RubyM.bind_run, strLit_run, hx, hy, assign_run, var_run, orM_run, isAM_run, interp_run, interpStr,
+    Value.toS, pointShow, isAscii, String.append_assoc, Env.set, Env.lookup, List.lookup, selfKey, show isAVH st.heap (.int x) "Array" = false from by unfold isAVH; rfl,
+    show isAVH st.heap (.int x) "Hash" = false from by unfold isAVH; rfl, show isAVH st.heap (.int y) "Array" = false from by unfold isAVH; rfl,
+    show isAVH st.heap (.int y) "Hash" = false from by unfold isAVH; rfl, Value.truthy]
 
 theorem point_class {h : Heap} (hs : NoStruct h) :
     hashObjKeyOk h "Point" = true ∧ userObjClass h "Point" = true := by

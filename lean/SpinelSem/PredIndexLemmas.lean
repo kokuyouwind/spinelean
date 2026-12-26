@@ -43,13 +43,7 @@ def enumAllM (c : String) : MethodDef :=
   enumPredM c "all?" (.bool true) (.ite enumCondE .nil (.seq (.assign enumR (.bool false)) (.brk .nil)))
 def enumNoneM (c : String) : MethodDef :=
   enumPredM c "none?" (.bool true) (.ite enumCondE (.seq (.assign enumR (.bool false)) (.brk .nil)) .nil)
-def enumFindIndexM (c : String) : MethodDef :=
-  enumMethod c "find_index" [cmpA] [enumOptU] (.seq (.assign enumI (.int 0)) (.ite (.var enumU)
-     (enumNeedBlockE "find_index" (enumFoldE .nil
-       (.ite (.yield [.var enumX]) (.seq (.assign enumR (.var enumI)) (.brk .nil)) (.assign enumI (.binop .add (.var enumI) (.int 1))))))
-     (.ite .blockGiven (outOfModelE "Enumerable#find_index with both a value and a block") (.seq nanSearchE (enumFoldE .nil
-       (.ite (.opCall .eq (.var enumX) (.var cmpA)) (.seq (.assign enumR (.var enumI)) (.brk .nil))
-         (.assign enumI (.binop .add (.var enumI) (.int 1)))))))))
+def enumFindIndexM (c : String) : MethodDef := enumMethod c "find_index" [cmpA] [enumOptU] enumFindIndexE
 
 /-! ## include Enumerable したクラス（`each` の高階の仕様 `EachStops`） -/
 
@@ -405,7 +399,7 @@ theorem arr_find_index_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ct
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumFindIndexM, enumFindIndexE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b)], out := st.out, heap := st.heap, frames := st.frames } = (.ok (idxVal (xs.findIdx? (fun x => (q x).truthy))), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
@@ -661,7 +655,7 @@ theorem range_find_index_call {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} 
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_rangeFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
+  simp [enumFindIndexM, enumFindIndexE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
     defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
   generalize hB : Expr.seq _ _ = B
   generalize hxs : rangeVals lo up x = xs at hq hfits ⊢
@@ -957,7 +951,7 @@ theorem hash_find_index_call {ms : Methods} {k a : Nat} {es : List (Value × Val
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_hashFindIndex, invokeBuiltinO, invokeBlockO, Methods.find?]
-  simp [enumFindIndexM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
+  simp [enumFindIndexM, enumFindIndexE, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE,
     enumEachE, defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE, Expr.assocEach]
   generalize hB : Expr.seq _ _ = B
   let p : Value × Value → Bool := fun kv => (q kv.1 kv.2).truthy
