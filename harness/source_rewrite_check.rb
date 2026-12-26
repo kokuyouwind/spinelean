@@ -74,8 +74,8 @@ THREAD_PRELUDE = <<~RUBY
     def to_s = __sr_out_of_model("Thread#to_s")
   end
 RUBY
-# 代わりの IO（harness/source_rewrite_streams.rb）も、本物を先に外す
-STREAM_PRELUDE = "Object.send(:remove_const, :IO)\n"
+# 代わりの IO（harness/source_rewrite_streams.rb）も、本物を先に外す。`Integer($stdout)` の番号は、`to_i` がなくても意味論が決める（stdPortInt）
+STREAM_PRELUDE = "Object.send(:remove_const, :IO)\nclass IO; def to_i = @out ? 1 : 2; end\n"
 # 代わりの File・Dir（harness/source_rewrite_files.rb。IO は上と同じ）と、システムコールの例外（harness/source_rewrite_errno.rb）も、本物を先に外す。
 # `require` が後で File を使わないように、使うライブラリは先に読み込む
 FILE_PRELUDE = "require \"stringio\"\nrequire \"set\"\n%i[File Dir].each { |c| Object.send(:remove_const, c) }\n" \
