@@ -77,7 +77,8 @@ class Gen
     body = Array.new(1 + @rng.rand(3)) { step }.join("\n")
     body = "#{pick(%w[2 1])}.times do\n#{body}\nend" if @rng.rand(8).zero?
     n = pick([3, 10, 25, 70])
-    code = "#{init}\ni = 0\nwhile i < #{n}\n  i += 1\n#{body}\nend\n#{Array.new(3) { "p(#{use})" }.join("\n")}"
+    head, tail = pick([["while i < #{n}", "end"], ["while i < #{n}", "end"], ["begin", "end while i < #{n}"], ["until i >= #{n}", "end"], ["begin", "end until i >= #{n}"]])
+    code = "#{init}\ni = 0\n#{head}\n  i += 1\n#{body}\n#{tail}\n#{Array.new(3) { "p(#{use})" }.join("\n")}"
     @rng.rand(2).zero? ? guarded(code) : "def loop_it\n#{code}\nend\n#{guarded("loop_it")}"
   end
 

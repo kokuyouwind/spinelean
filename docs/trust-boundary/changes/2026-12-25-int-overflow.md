@@ -25,7 +25,7 @@ docs/decisions/2026-12-25-int-overflow.md
 - Spinel モードの Rational: `div`・`%` は途中の分数が収まらなくても値になる。`to_f` は、分子と分母をそれぞれ Float にして割る
 - 対象外のまま: Complex の大きい部分、ブロックなしの `Rational#step`、型が決まらない値の桁あふれ
 
-テストは int_growth_loop.rb、int_overflow_rescue.rb、big_rational.rb、pow_too_large.rb、conversion_nil_state.rb、int_overflow_dropped_arg.rb、checked_add.rb、rational_zero_power.rb と `make int-growth-check`。
+テストは int_growth_loop.rb、int_overflow_rescue.rb、big_rational.rb、pow_too_large.rb、do_while_growth.rb、conversion_nil_state.rb、int_overflow_dropped_arg.rb、checked_add.rb、rational_zero_power.rb と `make int-growth-check`。
 
 ## 信頼する基盤
 

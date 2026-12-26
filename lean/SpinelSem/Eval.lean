@@ -20243,7 +20243,8 @@ def Expr.grows (w : Bool) : Expr → Bool
   | .ite c t e => c.grows w || t.grows w || e.grows w
   | .call _ args | .puts args | .interp args | .new _ args | .arr args | .yield args | .hash args | .pOut args | .printOut args => Expr.growsList w args
   | .send r _ args => r.grows w || Expr.growsList w args
-  | .whileLoop c body | .doWhile c body => c.grows w || body.grows true
+  | .whileLoop c body => c.grows w || body.grows true
+  | .doWhile body c => body.grows true || c.grows w
   | .sendBlock r _ args _ _ body => r.grows w || Expr.growsList w args || body.grows w
   | .callBlock _ args _ _ body => Expr.growsList w args || body.grows w
   | .blockGiven => false
