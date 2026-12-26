@@ -108,6 +108,9 @@ module SourceRewrite
       return if calls.empty? && passed.empty? || code.match?(REFLECT) || code.match?(MOVED) || original.match?(SHOWN) || reopened? || passes_to_each? || helpers_redefined?
       return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :yield } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
+      # `e.each(&:odd?)` があると、代わりのクラスは `each` を持てない。ほかのメソッドも呼ばないなら、置き換えても読めるものは増えない
+      return if handed.include?(:each) && @nodes.grep(Prism::CallNode).none? { |n| n.receiver && METHODS.key?(n.name) && !handed.include?(n.name) && !calls.include?(n) && !passed.include?(n) }
+
       names = (calls + passed).map(&:name).uniq
       # 組み込みのクラスのメソッドを、このファイルが定義し直しているか
       return if (names + [:each]).any? { |m| defs_of(m).any? { |d| (c = container(d)).is_a?(Prism::ClassNode) && CORE_NAMES.include?(c.name) } }
@@ -151,7 +154,7 @@ module SourceRewrite
       return false if seen.include?(e.name)
       return true if tested?(e)
 
-      sets = @nodes.select { |n| !n.is_a?(Prism::LocalVariableReadNode) && !n.is_a?(Prism::CallNode) && n.respond_to?(:name) && n.name == e.name }
+      sets = sets_of(e)
       return sets.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && proc_value?(w.value, [*seen, e.name]) } unless sets.any? { |n| n.is_a?(Prism::BlockParameterNode) }
 
       d = enclosing(e, Prism::DefNode)
@@ -197,9 +200,15 @@ module SourceRewrite
       return true if e.is_a?(Prism::ArrayNode) || also&.call(e)
       return false unless e.is_a?(Prism::LocalVariableReadNode)
 
-      @named ||= @nodes.select { |n| !n.is_a?(Prism::LocalVariableReadNode) && !n.is_a?(Prism::CallNode) && n.respond_to?(:name) }.group_by(&:name)
-      sets = @named.fetch(e.name, [])
+      sets = sets_of(e)
       sets.any? && sets.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && (w.value.is_a?(Prism::ArrayNode) || also&.call(w.value)) }
+    end
+
+    # ローカル変数 e に値を入れるかもしれないノード。変数は def ごとに別のもの
+    def sets_of(e)
+      @named ||= @nodes.select { |n| !n.is_a?(Prism::LocalVariableReadNode) && !n.is_a?(Prism::CallNode) && n.respond_to?(:name) }.group_by(&:name)
+      d = enclosing(e, Prism::DefNode)
+      @named.fetch(e.name, []).select { |n| enclosing(n, Prism::DefNode).equal?(d) }
     end
 
     # Hash を作りうるファイルか
