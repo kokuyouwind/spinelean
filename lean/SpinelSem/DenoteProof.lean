@@ -2204,6 +2204,78 @@ theorem userConvO_eventually {mode : IntMode} {inv : String → List Value → S
     exact (convChain_eventually hi steps last st hk h).mono fun F hF => by rw [he, he, hF]
   · exact Eventually.of fun F => he (I F)
 
+/-! ### 入れ子の中のオブジェクトの `==`（docs/decisions/2026-12-27-object-identity.md） -/
+
+theorem nestAllO_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (h : Heap) (a b : Nat) :
+    ∀ (ps : List (Value × Value)) (st : St), Tame Conv (fun inv => nestAllO (eq inv) h a b ps st)
+  | [], _ => Tame.const _
+  | (x, y) :: r, st => by
+    simp only [nestAllO]
+    refine Tame.bindO (hc x y st) fun t s => ?_
+    repeat' split
+    all_goals first | exact nestAllO_tame hc h a b r s | exact Tame.const _
+
+theorem nestHashO_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (a b : Nat) (es fs : List (Value × Value))
+    (st : St) : Tame Conv (fun inv => nestHashO (eq inv) a b es fs st) := by
+  unfold nestHashO
+  split
+  · exact Tame.bindO (nestAllO_tame hc _ _ _ _ _) fun _ _ => Tame.const _
+  · exact Tame.const _
+
+theorem nestEqO_tame (mode : IntMode) : ∀ n, TameCmp (fun inv => nestEqO mode inv n)
+  | 0, _, _, _ => Tame.const _
+  | n + 1, v, w, st => by
+    have hc : TameCmp (fun inv x y s =>
+        if (match x with | .ref _ _ => decide (x = y) | _ => false) = true then (Except.ok (.bool true), s) else nestEqO mode inv n x y s) := by
+      intro x y s
+      dsimp only
+      repeat' split
+      all_goals first | exact Tame.const _ | exact nestEqO_tame mode n _ _ s
+    simp only [nestEqO]
+    repeat' split
+    all_goals first
+      | exact Tame.const _
+      | exact binopD_tame _ _ _ _ _
+      | exact Tame.call _ _ _
+      | exact nestAllO_tame hc _ _ _ _ _
+      | exact nestHashO_tame hc _ _ _ _ _
+
+theorem nestSameEqO_tame (mode : IntMode) : TameCmp (fun inv => nestSameEqO mode inv) := by
+  intro v w st
+  unfold nestSameEqO
+  dsimp only
+  repeat' split
+  all_goals first | exact Tame.const _ | exact nestEqO_tame mode _ _ _ st
+
+theorem nestFindRun_tame (mode : IntMode) (h : Heap) (a : Nat) (x : Value) (flip want : Bool) :
+    ∀ (ps : List (Value × Value × Nat)) (stop : Nat) (st : St), Tame Conv (fun inv => nestFindRun mode inv h a x flip want stop ps st)
+  | [], _, _ => Tame.const _
+  | (e, y, i) :: r, stop, st => by
+    simp only [nestFindRun]
+    refine Tame.bindO ?_ fun t s => ?_
+    · split
+      · exact nestSameEqO_tame mode x e st
+      · exact nestSameEqO_tame mode e x st
+    · repeat' split
+      all_goals first
+        | exact Tame.const _
+        | exact Tame.bindO (nestFindRun_tame mode h a x flip want r _ s) fun _ _ => Tame.const _
+        | exact nestFindRun_tame mode h a x flip want r _ s
+
+theorem nestFindO_tame (mode : IntMode) (f : String) (r x : Value) (st : St) : Tame Conv (fun inv => nestFindO mode inv f r x st) := by
+  unfold nestFindO
+  repeat' split
+  all_goals first
+    | exact Tame.const _
+    | exact Tame.bindO (nestFindRun_tame mode _ _ _ _ _ _ _ _) fun _ _ => Tame.const _
+
+theorem nestConvO_tame (mode : IntMode) (k : String) (vs : List Value) (st : St) : Tame Conv (fun inv => nestConvO mode inv k vs st) := by
+  unfold nestConvO
+  split
+  · exact nestEqO_tame mode _ _ _ _
+  · exact nestFindO_tame mode _ _ _ _
+  · exact Tame.const _
+
 theorem inspectConvO_tame (v : Value) (st : St) : Tame Conv (fun inv => inspectConvO inv v st) :=
   Tame.bindO (fun _ _ hi h => showO_eventually (fun g ws s hc =>
     Tame.bindO (K := fun _ r s1 => if r = inspectDefaultMark then
@@ -2240,7 +2312,13 @@ theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St �
             · rename_i hk'
               simp only [hk', ite_true] at h
               exact (hashConvO_tame mode _ _ _).congr hi h
-            · rfl
+            · rename_i hk'
+              simp only [hk', ite_false, Bool.false_eq_true] at h
+              split
+              · rename_i hk2
+                simp only [hk2, ite_true] at h
+                exact (nestConvO_tame mode _ _ _).congr hi h
+              · rfl
   · rfl
   · rfl
 
@@ -2276,7 +2354,13 @@ theorem convO_eventually {mode : IntMode} {inv : String → List Value → St �
             · rename_i hk'
               simp only [hk', ite_true] at h
               exact (hashConvO_tame mode _ _ _).eventually hi h
-            · exact Eventually.of fun _ => rfl
+            · rename_i hk'
+              simp only [hk', ite_false, Bool.false_eq_true] at h
+              split
+              · rename_i hk2
+                simp only [hk2, ite_true] at h
+                exact (nestConvO_tame mode _ _ _).eventually hi h
+              · exact Eventually.of fun _ => rfl
   · exact Eventually.of fun _ => rfl
   · exact Eventually.of fun _ => rfl
 

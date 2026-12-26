@@ -98,6 +98,8 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
   | .frange _ hi _ => f != "<=>" && !frangeFallback hi f
   -- nil の `to_a`・`to_h`・`%conv`（`nilConvO`）は配列などを作る
   | .nil => f != "<=>" && f != "to_a" && f != "to_h" && f != "%conv"
+  -- Symbol の `%fresh`（内部の名前）は String をヒープに作る
+  | .sym _ => f != "<=>" && f != "%fresh"
   -- `<=>` は組み込みの `spaceship`
   | _ => f != "<=>"
 
@@ -135,6 +137,9 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | nil =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq] at hb
     simp only [dispatch, dispatchO, primSendO, hb.1.1.1, hb.1.1.2, hb.1.2, hb.2, or_self, ite_false]
+  | sym s =>
+    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq] at hb
+    simp only [dispatch, dispatchO, primSendO, hb.1, hb.2, ite_false]
   | _ =>
     have hf : (f = "<=>") = False := by simpa [Value.builtinSend] using hb
     simp only [dispatch, dispatchO, primSendO, hf, ite_false]
