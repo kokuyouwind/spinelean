@@ -28,6 +28,8 @@ LEAN_SEM = ENV.fetch("SPINELEAN_SEM") { File.join(ROOT, "lean", ".lake", "build"
 LEAN_RUN = File.join(File.dirname(LEAN_SEM), "spinel-sem-run").then { File.executable?(_1) ? _1 : LEAN_SEM }
 # Spinel がコンパイルしたプログラムを動かすときの仮想メモリの上限（バイト。既定は 4 GiB）
 SPINEL_RUN_MEM = Integer(ENV.fetch("SPINEL_RUN_MEM", (4 * 1024**3).to_s))
+# 意味論を動かすときの仮想メモリの上限（バイト。既定は 5 GiB）。終わらない再帰でメモリを使い切ると、同時に動くほかの検査が OS に止められる
+LEAN_RUN_MEM = Integer(ENV.fetch("LEAN_RUN_MEM", (5 * 1024**3).to_s))
 
 Result = Struct.new(:stdout, :status, :exc, keyword_init: true) do
   def show = "exit=#{status} exc=#{exc.inspect} stdout=#{stdout.inspect}"
@@ -42,7 +44,8 @@ end
 # プログラムが自分で標準エラー出力に書いた行を飛ばして、捕まえなかった例外の行を探す
 def exception_class(stderr)
   stderr.each_line { |line| line[/\(([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1].then { |c| return c if c } }
-  nil
+  # 意味論が run_lean のメモリの上限に届いたとき
+  "LeanOutOfMemory" if stderr.include?("INTERNAL PANIC: out of memory")
 end
 
 # オブジェクトのアドレス（`Object#inspect`・`Object#to_s` の `#<C:0x00007f…>`）は実行ごとに変わるので、16桁を意味論が出す
@@ -183,7 +186,7 @@ end
 # モジュールの中から出した例外クラスの名前（harness/source_rewrite_namespaces.rb の `M__sr_E`）を、元の `M::E` に戻す
 def shown_exception(exc) = exc == "SystemExit" ? nil : exc&.gsub("__sr_", "::")
 
-def run_lean(json, mode, timeout: nil, mem: nil)
+def run_lean(json, mode, timeout: nil, mem: LEAN_RUN_MEM)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
   out, err, status = Warm.lean(json, mode, timeout, mem)
   r = status ? Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err)) : run_process([LEAN_RUN, mode], stdin_data: json, timeout:, mem:)

@@ -216,4 +216,25 @@ def check(kind, seed, count)
   puts "core-class-check（#{kind}）: #{count} 本を作り、書き換えて動かせた #{changed} 本（途中で対象外になった #{cut} 本を含む）は全部同じ#{"（#{forms.map { |k, n| "#{k} #{n}" }.join("、")}）" if forms.any?}"
 end
 
+# 種を変えた検査で見つかった形
+FOUND = [<<~RUBY].freeze
+  class K1
+    def to_s = "obj"
+  end
+  class K6 < Array
+    def join(x) = [7, x]
+  end
+  p K6.new([6, 7]).join(1)
+  class Array
+    def join(x) = [9, super]
+  end
+  p K6.new([6, 7]).join(1)
+  puts "\#{K1.new}"
+RUBY
+
 opts[:kinds].each { check(_1, opts[:seed], opts[:count]) }
+FOUND.each do |source|
+  rewritten = SourceRewrite.apply(source)
+  abort "core-class-check: 前に見つかった形で違う出力になりました\n#{source}--- 書き換えた後\n#{rewritten}" unless result(source) == result(rewritten)
+end
+
