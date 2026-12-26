@@ -160,7 +160,7 @@ module SourceRewrite
           q += 1 if rest > unit
           e += 1 if q == 10000000000
           tail = q.to_s[1, 9].sub(/0+\z/, "")
-          "#{"-" if d < 0}#{q.to_s[0, 1]}#{"." + tail unless tail.empty?}e+#{e}"
+          "#{d < 0 ? "-" : ""}#{q.to_s[0, 1]}#{tail.empty? ? "" : "."}#{tail}e+#{e}"
         end
       RUBY
       "__sr_round_to" => <<~'RUBY',
