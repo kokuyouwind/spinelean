@@ -192,6 +192,8 @@ swept_results = in_parallel(sweep.each_slice(25).to_a) do |part, k|
       nil
     end
     real = model.empty? ? {} : native_outputs(model.map { |i, code, _| [i, code] }, mode, "sweep#{k}#{mode}")
+    # まとめたプログラムでは、ほかの式が同じ変数に入れる値で Spinel の型の決まり方が変わるので、違う式は1つだけで動かし直す
+    model.each { |i, code, out| real.merge!(native_outputs([[i, code]], mode, "sweep#{k}#{mode}alone")) if real.key?(i) && real[i] != out }
     [mode, real.size, model.filter_map { |i, code, out| [code, real[i], out] if real.key?(i) && real[i] != out }]
   end
 end.flatten(1)

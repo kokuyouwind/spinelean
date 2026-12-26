@@ -1,6 +1,6 @@
 spinelean: tests/spinelean/enum_more.rb は spinelean で読めます
   メソッド: __sr_stored_each_slice(r, n)
-  クラス: Stored__sr, Sized
+  クラス: Stored__sr_v, Sized
   意味論（CRuby モード）: 定まる（正常に終わる。出力 3 行）
   意味論（Spinel モード）: 定まる（正常に終わる。出力 3 行）
 exit=0

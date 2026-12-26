@@ -44,7 +44,7 @@ abbrev defs : Program := NumberLines.program.dropLast.dropLast
 
 /-- メソッド表。 -/
 abbrev methods : Methods :=
-  [NumberLines.«before_numbering», NumberLines.«second_line»] ++ NumberLines.«Stored__sr».methodsIn [] ++ [NumberLines.«__sr_stored_map_bang»]
+  [NumberLines.«before_numbering», NumberLines.«second_line»] ++ NumberLines.«Stored__sr_v».methodsIn [] ++ [NumberLines.«__sr_stored_map_bang»]
 
 /-- メソッドの定義まで動かした後の状態。それまでの出力は `out`。 -/
 def ready (m : IntMode) (out : List String) : St :=

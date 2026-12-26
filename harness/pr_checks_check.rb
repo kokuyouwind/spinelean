@@ -19,7 +19,7 @@ always = names
 expect("いつも流すものが実在する", missing(always, GROUPS["check-static"] + PrChecks::ALWAYS).empty?)
 expect("文書だけなら、いつも流すものだけ", names("README.md", "docs/roadmap.md").sort == always.sort)
 expect("版を変えたら全部", missing(names("lean/lean-toolchain"), GROUPS.values.flatten).empty?)
-expect("意味論を変えたら check-diff を全部", missing(names("lean/SpinelSem/Eval.lean"), GROUPS["check-diff"]).empty?)
+expect("意味論を変えたら check-diff と check-multi を全部", missing(names("lean/SpinelSem/Eval.lean"), GROUPS["check-diff"] + GROUPS["check-multi"]).empty?)
 expect("仕様の証明では、差分テストを足さない", names("lean/SpinelSem/Specs/Fib.lean").sort == always.sort)
 expect("実行の手続きを変えたら、使う検査を全部", missing(names("harness/runners.rb"), %w[float-check int-base-check fiber-check]).empty?)
 expect("検査のプログラムを変えたら、その検査", (names("harness/fiber_check.rb") - always) == %w[fiber-check])

@@ -10,7 +10,7 @@ module SourceRewrite
   # 受け手とメソッドの名前を覚えて、ブロックを渡されたら元のメソッドを呼ぶ、ふつうのクラスのオブジェクトにする。
   #
   #   e = h.map          →   e = __sr_stored_1(h)
-  #   e.with_index { … }     def __sr_stored_1(r) = r.is_a?(Hash) ? Stored__sr.new(r, :map) : r.map
+  #   e.with_index { … }     def __sr_stored_1(r) = r.is_a?(Hash) ? Stored__sr_v.new(r, :map) : r.map
   #
   # `a.sort_by(&b)` の b が nil のときも、ブロックなしと同じ。b が変数なら、動かすときに分ける。
   #
@@ -18,7 +18,8 @@ module SourceRewrite
   class StoredEnumPass < BlocklessPass
     include HiddenClass
 
-    KLASS = "Stored#{PREFIX[..-2]}"
+    # `__sr_` のある名前なので、意味論は、定義のないメソッドを NoMethodError ではなく対象外にする（Eval.lean の isMadeName）
+    KLASS = "Stored#{PREFIX}v"
     # 書き換えた文面にある印（harness/ast.rb の handed_text）
     MARK = "def #{PREFIX}stored_"
 
@@ -56,9 +57,9 @@ module SourceRewrite
     # 代わりのクラスのメソッド。ブロックの値は、元のメソッドに返す（`map` なら集める）。集めるだけの `to_a` などは nil を返す
     METHODS = {
       with_index: "def with_index(from = :__sr_unset); given = from; from = 0 if from == :__sr_unset; __sr_out_of_model(\"with_index from a value other than an Integer\") unless from.nil? || from.is_a?(Integer); " \
-                  "return(Stored__sr.new(self, 'with_index', given)) unless block_given?; " \
+                  "return(Stored__sr_v.new(self, 'with_index', given)) unless block_given?; " \
                   "i = from.nil? ? -1 : from - 1; __sr_walk { |x| i += 1; yield(x, i) }; end",
-      each_with_index: "def each_with_index; return(Stored__sr.new(self, 'each_with_index', nil)) unless block_given?; i = -1; __sr_walk { |x| i += 1; yield(x, i) }; end",
+      each_with_index: "def each_with_index; return(Stored__sr_v.new(self, 'each_with_index', nil)) unless block_given?; i = -1; __sr_walk { |x| i += 1; yield(x, i) }; end",
       with_object: "def with_object(memo); __sr_out_of_model(\"with_object without a block\") unless block_given?; __sr_walk { |x| yield(x, memo) }; memo; end",
       each_with_object: "def each_with_object(memo); __sr_out_of_model(\"each_with_object without a block\") unless block_given?; __sr_walk { |x| yield(x, memo) }; memo; end",
       to_a: "def to_a; return(@from.to_a.dup) if %w[#{KEYED.join(" ")}].include?(@name); out = []; __sr_walk { |x| out.push(x); nil }; out; end",
@@ -70,12 +71,12 @@ module SourceRewrite
       sum: "def sum(from = 0); __sr_out_of_model(\"sum with a block\") if block_given?; return(to_a.sum(from)) unless @own || #{CHANGED}; " \
            "__sr_walk { |x| __sr_out_of_model(\"sum of values other than Integers\") unless x.is_a?(Integer); from += x; nil }; from; end",
       include?: "def include?(x) = #{CHANGED} || @own ? __sr_out_of_model(\"include? of this Enumerator\") : to_a.include?(x)",
-      size: "def size; return(nil) if %w[#{UNSIZED.join(" ")}].include?(@name); return(@from.size) if @from.is_a?(Array) || @from.is_a?(Hash) || @from.is_a?(Stored__sr); " \
+      size: "def size; return(nil) if %w[#{UNSIZED.join(" ")}].include?(@name); return(@from.size) if @from.is_a?(Array) || @from.is_a?(Hash) || @from.is_a?(Stored__sr_v); " \
             "__sr_out_of_model(\"the size of this Enumerator\") unless @from.is_a?(Range) && @from.begin.is_a?(Integer) && @from.end.is_a?(Integer) && !%w[#{WALKS.join(" ")}].include?(@name); @from.size; end",
       next: "def next; x = peek; @at += 1; __sr_out_of_model(\"next of a method that changes its receiver\") if @at > 1 && #{CHANGED}; x; end",
       peek: "def peek; __sr_out_of_model(\"peek of a method that changes its receiver\") if @at > 0 && #{CHANGED}; @items = __sr_items if @items.nil?; raise(StopIteration, \"iteration reached an end\") if @at >= @items.size; @items[@at]; end",
       rewind: "def rewind; @items = nil; @at = 0; self; end",
-      __sr_items: "def __sr_items; __sr_out_of_model(\"next of this Enumerator\") if @own || (@from.is_a?(Stored__sr) && @changing); return(to_a) unless #{CHANGED}; " \
+      __sr_items: "def __sr_items; __sr_out_of_model(\"next of this Enumerator\") if @own || (@from.is_a?(Stored__sr_v) && @changing); return(to_a) unless #{CHANGED}; " \
                   "@name == 'transform_values!' ? @from.values : @name == 'transform_keys!' ? @from.keys : @from.to_a.dup; end"
     }.merge(%i[map collect flat_map select filter reject find detect any? all? none? each_slice each_cons group_by partition min_by max_by sort_by].to_h do |m|
       slices = %i[each_slice each_cons].include?(m)
