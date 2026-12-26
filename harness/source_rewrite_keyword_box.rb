@@ -33,7 +33,7 @@ module SourceRewrite
     # Ruby が、引数の数を調べてから呼ぶか、キーワードをつけて呼ぶもの
     CALLED = %i[respond_to? respond_to_missing? initialize_clone to_json].freeze
 
-    ACTING = [Prism::RescueModifierNode, Prism::BeginNode, Prism::BlockNode, Prism::BlockArgumentNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::YieldNode].freeze
+    ACTING = [Prism::RescueModifierNode, Prism::BeginNode, Prism::BlockNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::YieldNode].freeze
 
     private
 
@@ -70,7 +70,7 @@ module SourceRewrite
       prepend_definitions { helpers }
     end
 
-    # 既定値の式が、意味論の既定値には書けないことをするか（rescue・ブロック・インスタンス変数への代入・raise）。本体で値を入れる形なら書ける
+    # 既定値の式が、意味論の既定値には書けないことをするか（rescue・ブロック・lambda・インスタンス変数への代入・raise）。本体で値を入れる形なら書ける
     def acting_default?(d)
       (d.parameters&.optionals || []).any? do |o|
         [o.value, *descendants(o.value)].any? do |n|

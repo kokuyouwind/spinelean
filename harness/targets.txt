@@ -190,6 +190,7 @@ tests/programs/freeze_add_tag.rb FreezeAddTag
 tests/programs/fresh_results.rb FreshResults
 tests/programs/fresh_strings.rb FreshStrings
 tests/programs/gcd.rb Gcd
+tests/programs/gift_tag.rb GiftTag
 tests/programs/global_var.rb GlobalVar
 tests/programs/grades.rb Grades
 tests/programs/group_mutating.rb GroupMutating
