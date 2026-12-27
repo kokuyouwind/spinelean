@@ -216,7 +216,7 @@ theorem call3 (m : IntMode) : Call3 m := by
 
 `i.ruby` は、`RUBY_ENGINE`・`RUBY_VERSION`・`RUBY_PLATFORM`・`RUBY_DESCRIPTION`・`RUBY_ENGINE_VERSION`・`RUBY_PATCHLEVEL`・`RUBY_RELEASE_DATE`・`RUBY_COPYRIGHT`・`RUBY_REVISION` の順に並ぶ文字列の列。
 使う定数の値が列になければ対象外で止まるので、`InputOk` に列の長さの前提を書く。何も渡さないときの `program` は `["ruby", "4.0.4"]` を渡したもの。
-差分テストは、CRuby モードと Spinel モードにそれぞれの本物の値を渡す。`# input: {"ruby": ["jruby", "3.4.0"]}` の列は、意味論にだけ渡る。
+差分テストは、CRuby モードと Spinel モードにそれぞれの本物の値を渡す。`# input: {"ruby": ["jruby", "3.4.0"]}` の列は、証明の例にだけ使う（CRuby と Spinel では動かせないので、差分テストは比べない）。
 
 ## 5. ひな形が作れないとき
 

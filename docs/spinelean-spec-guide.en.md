@@ -212,7 +212,7 @@ In the differential tests, the list on a line such as `# input: {"random": [2, 1
 The list is not assumed to be in increasing order. If a theorem needs a clock that never goes back, state that in `InputOk`. A list on a line such as `# input: {"clock": [1798761600000000000]}` is also given only to the semantics.
 
 `i.ruby` is a list of strings in this order: `RUBY_ENGINE`, `RUBY_VERSION`, `RUBY_PLATFORM`, `RUBY_DESCRIPTION`, `RUBY_ENGINE_VERSION`, `RUBY_PATCHLEVEL`, `RUBY_RELEASE_DATE`, `RUBY_COPYRIGHT`, `RUBY_REVISION`. If the list does not reach a constant that the program uses, the program is out of the model, so state the needed length in `InputOk`. `program`, the run without input, gets `["ruby", "4.0.4"]`.
-The differential tests give the real values of CRuby and Spinel to the two modes. A list on a line such as `# input: {"ruby": ["jruby", "3.4.0"]}` is given only to the semantics.
+The differential tests give the real values of CRuby and Spinel to the two modes. A list on a line such as `# input: {"ruby": ["jruby", "3.4.0"]}` is used only for the examples in the proofs. The differential tests skip it, because CRuby and Spinel cannot run as another Ruby.
 
 ## 5. When the scaffold cannot be generated
 
