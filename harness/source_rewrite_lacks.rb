@@ -54,7 +54,7 @@ module SourceRewrite
       calls.reverse_each { |n| unknown?(n) ? missing(n) : (lacking(n) if caught) }
       return if @guards.empty? && !@any
 
-      prepend_definitions { "#{"def #{LACKS}(v, n); #{env_value}raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}" }
+      prepend_definitions { "#{"def #{LACKS}(v, n); #{env_value}raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}#{block_check_text}" }
     rescue GiveUp
       @edits.clear
     end
@@ -120,13 +120,32 @@ module SourceRewrite
     def missing(n)
       return if n.safe_navigation? || env?(n.receiver) || !still_block?(n) || !(h = hoist(n))
 
+      checked_block?(n)
       if n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::ClassNode, Prism::ModuleNode).nil?
         # トップレベルの self は、メッセージでは main になる
-        @edits[n] = -> { instance_exec(&h).then { |front, *| "(#{front}raise(NoMethodError, \"undefined method '#{n.name}' for main\"))" } }
+        @edits[n] = -> { instance_exec(&h).then { |front, *| "(#{front}#{block_check(n)}raise(NoMethodError, \"undefined method '#{n.name}' for main\"))" } }
         return
       end
       @any = true
-      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{LACKS}(#{r}, \"#{n.name.to_s.reverse}\"))" } }
+      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{block_check(n)}#{LACKS}(#{r}, \"#{n.name.to_s.reverse}\"))" } }
+    end
+
+    # `&x` の x が Proc にできない値なら、Ruby はメソッドを探す前に TypeError を起こす
+    def block_check(n) = checked_block?(n) ? "#{LACKS}_block(#{text(n.block.expression)}); " : ""
+
+    def checked_block?(n)
+      e = n.block.is_a?(Prism::BlockArgumentNode) ? n.block.expression : nil
+      return false if e.nil? || [Prism::NilNode, Prism::SymbolNode, Prism::LambdaNode].any? { e.is_a?(_1) }
+
+      @block_check = true
+    end
+
+    # 自分の to_proc を持つ値は、ここでは読まない
+    def block_check_text
+      return "" unless @block_check
+
+      other = @nodes.grep(Prism::DefNode).any? { _1.name == :to_proc } ? "#{PREFIX}out_of_model(\"& on a value of a file with its own to_proc\")" : "raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\")"
+      "def #{LACKS}_block(v); #{other} unless #{%w[NilClass Proc Symbol Hash Method].map { "v.is_a?(#{_1})" }.join(" || ")}; end; "
     end
 
     def lacking(n)
@@ -144,8 +163,10 @@ module SourceRewrite
       return if ks.empty? || skipped?(n) || common?(n) || !still_block?(n)
       return unless (h = hoist(n))
 
+      checked_block?(n)
+
       fn = @guards[ks] ||= "#{LACKS}_#{@guards.size + 1}"
-      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{fn}(#{r}, \"#{name.reverse}\"); #{inner(n)})" } }
+      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{block_check(n)}#{fn}(#{r}, \"#{name.reverse}\"); #{inner(n)})" } }
     end
 
     def common?(_) = false

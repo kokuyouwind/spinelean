@@ -1,0 +1,372 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # 文面にある lambda の引数の形と、変数に1度だけ入れた値
+  module Literals
+    private
+
+    # 括弧を外した式
+    def bare(e)
+      e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
+      e
+    end
+
+    # 引数の形: [必須の数, 必須でない数, *r, 分解する引数があるか]。ほかの形は nil
+    def shape(ps)
+      ps = ps.parameters if ps.is_a?(Prism::BlockParametersNode)
+      return [0, 0, false, false] if ps.nil?
+      return [1, 0, false, false] unless ps.is_a?(Prism::ParametersNode)
+
+      requireds = ps.requireds + ps.posts
+      [requireds.size, ps.optionals.size, !ps.rest.nil?, !requireds.all?(Prism::RequiredParameterNode)]
+    end
+
+    def lambda_literal(e)
+      e = bare(e)
+      return e if e.is_a?(Prism::LambdaNode)
+
+      e.block if e.is_a?(Prism::CallNode) && e.name == :lambda && e.receiver.nil? && e.block.is_a?(Prism::BlockNode)
+    end
+
+    # 変数に1度だけ入れた値なら、その式
+    def resolve(r)
+      r = bare(r)
+      return r unless r.is_a?(Prism::LocalVariableReadNode)
+
+      writes = bindings(r)
+      writes&.size == 1 && writes[0].is_a?(Prism::LocalVariableWriteNode) ? bare(writes[0].value) : r
+    end
+  end
+
+  # 組み込みのメソッドがブロックに値を渡すときの、渡し方の違い（docs/decisions/2026-12-28-block-delivery.md）。
+  #
+  #   [5, 6].each_with_index.select(&->(x, y = 9) { … })   [5, 6].each_with_index.select { |x, y = 9| … }
+  #   xs.each_slice(2) { |x = 0| a << x }                  xs.each_slice(2) { |t; x| x = r.replace(t); a << x }
+  #
+  # CRuby は、値を2つ以上渡す each を配列にまとめて受け取る `select` などで、lambda もただの proc のように呼ぶ（`rb_yield_force_blockarg`）。
+  # `each_slice` と `each_cons` は、ブロックの arity が 0 のとき、渡す配列を使い回す。どちらも意味論は区別しないので、文面からわかるものは
+  # 同じに動くブロックに書き換え、わからないものは動かしたところで止める。ほかの段が形を変える前に、いつもはじめに使う。
+  class BlockDeliveryPass < Pass
+    include Literals
+
+    # 渡された値をまとめて、lambda もただの proc のように呼ぶメソッド
+    FORCED = %i[select filter reject find detect find_all group_by partition min_by max_by minmax_by sort_by drop_while each_entry cycle grep grep_v zip].freeze
+    # ブロックなしで呼ぶと、値を2つ渡す Enumerator になるメソッド
+    TWO_VALUES = %i[each_with_index each_with_object with_index with_object].freeze
+    # 渡された値をそのまま、lambda にも渡すメソッド
+    RAW = %i[each map collect flat_map collect_concat filter_map find_index any? all? none? one? count take_while uniq to_h].freeze
+    SHARED = %i[each_slice each_cons].freeze
+    WHOLE = %i[to_h zip].freeze
+    # 渡された配列を書き換えるメソッド
+    MUTATORS = %i[<< []= push append pop shift unshift prepend insert clear concat replace delete delete_at delete_if keep_if fill].freeze
+    HASH_STEPS = /\.\s*(?:select|filter|reject)\s*\.\s*m(?:in|ax)_by\b/n
+    # この段が見る書き方があるか
+    SEEN = /\beach_(?:slice|cons|with_index|with_object|pair)\b|\bwith_(?:index|object)\b|\bto_h\b|\bzip\b|\bfind\b|\bdetect\b|\bmap\b|\bcollect\b|\bEnumerable\b|#{HASH_STEPS}/n
+    LOOSE = /(?:->\s*\(?|\|)[^|{]*[=*(,]|->\s*(?:\(\s*\)\s*)?\{|\blambda\b|\|\s*\w+\s*=|#{HASH_STEPS}/n
+
+    def self.seen?(source) = source.b.match?(SEEN) && source.b.match?(LOOSE)
+
+    private
+
+    def plan
+      @nodes.grep(Prism::CallNode).each { |n| n.receiver && n.block && !n.safe_navigation? && !forwarded?(n) && deliver(n) }
+    end
+
+    def forwarded?(n) = n.arguments&.arguments.to_a.any?(Prism::ForwardingArgumentsNode)
+
+    def deliver(n)
+      return struct_pairs(n) if struct_pairs?(n)
+      return shared(n) if shared?(n)
+
+      r = resolve(n.receiver)
+      return stop(n) if steps_of_hash?(r) && (n.arguments && %i[min_by max_by].include?(n.name) || literal_lambda(n) && !FORCED.include?(n.name))
+      return struct_to_h(n) if n.name == :to_h && @src.include?("Struct") && !(shape_node(n) && shape(shape_node(n).parameters) == [1, 0, false, false]) && struct_to_h?(n)
+
+      lambda = literal_lambda(n)
+      lambda ? given(n, lambda) : passed(n)
+    end
+
+    # --- 渡すブロックの形 ---
+
+    # 引数をちょうど1つ受け取る形（渡し方によらず、同じ値を受け取る）か
+    def plain?(node) = node && shape(node.parameters)&.first(3) == [1, 0, false]
+
+    # 引数を2つ受け取れるか
+    def takes_two?(l) = (f = shape(l.parameters)) && f[0] <= 2 && (f[2] || f[0] + f[1] >= 2)
+
+    def literal_lambda(n) = (lambda_literal(n.block.expression) if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression)
+
+    # 文面にある、渡すブロックか lambda
+    def shape_node(n) = n.block.is_a?(Prism::BlockNode) ? n.block : literal_lambda(n)
+
+    # ファイルにある lambda の、呼び方によって動きが変わりうるものの形
+    def loose_lambdas
+      @loose_lambdas ||= @nodes.of(Prism::LambdaNode, Prism::CallNode).filter_map { |x| lambda_literal(x) }.reject { harmless?(_1) }.map { shape(_1.parameters) }
+    end
+
+    # 引数をちょうど1つ受け取り、`return` と `break` を使わない lambda（proc のように呼ばれても同じに動く）か
+    def harmless?(l) = plain?(l) && !leaves?(l)
+
+    def leaves?(l) = descendants(l).any? { |x| x.is_a?(Prism::ReturnNode) || x.is_a?(Prism::BreakNode) }
+
+    # 引数が必須でないもの1つだけの、ブロックか lambda がファイルにあるか
+    def shared_shapes? = @shared_shapes ||= @nodes.of(Prism::LambdaNode, Prism::BlockNode).any? { |b| lone_optional?(b) || b.is_a?(Prism::LambdaNode) && optionals_only?(b) } ? :yes : :no
+
+    def optionals_only?(b) = (f = shape(b.parameters)) && f[0].zero? && f[1].positive? && !f[2]
+
+    def lone_optional?(b) = shape(b.parameters) == [0, 1, false, false]
+
+    # --- 受け手 ---
+
+    def blockless?(r, names) = r.is_a?(Prism::CallNode) && names.include?(r.name) && r.receiver && r.block.nil?
+
+    # 値を2つ以上渡す each を持つ、このファイルの Enumerable のクラス
+    def wide_classes
+      @wide_classes ||= @nodes.grep(Prism::DefNode).select { |d| d.name == :each && d.receiver.nil? && wide_yield?(d) }
+        .filter_map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode) }
+        .select { |c| c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) }.map { _1.constant_path.name }.uniq
+    end
+
+    def wide_yield?(d)
+      blk = d.parameters&.block&.name
+      descendants(d).any? do |x|
+        given = x.is_a?(Prism::YieldNode) || x.is_a?(Prism::CallNode) && %i[call yield].include?(x.name) && x.receiver.is_a?(Prism::LocalVariableReadNode) && x.receiver.name == blk
+        given && ((as = x.arguments&.arguments.to_a).size > 1 || as.any?(Prism::SplatNode))
+      end
+    end
+
+    # 値を2つ以上渡す受け手か
+    def wide?(r)
+      return true if blockless?(r, TWO_VALUES)
+
+      steps_of_hash?(r) || own_wide?(r)
+    end
+
+    def own_wide?(r)
+      r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && wide_classes.include?(r.receiver.name)
+    end
+
+    def steps_of_hash?(r) = blockless?(r, %i[select filter reject]) && resolve(r.receiver).is_a?(Prism::HashNode)
+
+    def hash?(r) = r.is_a?(Prism::HashNode) || blockless?(r, %i[each each_pair]) && resolve(r.receiver).is_a?(Prism::HashNode)
+
+    # 値を2つ以上渡す受け手が、ファイルのどこかにあるか
+    def wide_somewhere? = @wide_somewhere ||= wide_classes.any? || @nodes.grep(Prism::CallNode).any? { |x| blockless?(x, TWO_VALUES) || steps_of_hash?(x) } ? :yes : :no
+
+    # --- lambda を渡す呼び出し ---
+
+    def given(n, lambda)
+      r = resolve(n.receiver)
+      return stop(n) if own_wide?(r) && RAW.include?(n.name) && !takes_two?(lambda)
+      return if harmless?(lambda)
+
+      form = shape(lambda.parameters)
+      if n.name == :to_h
+        return as_block(n, lambda) if r.is_a?(Prism::ArrayNode)
+
+        stop_if(n, "%s.is_a?(Array)") unless hash?(r) || r.is_a?(Prism::RangeNode) || wide?(r) || form == [2, 0, false, false]
+      elsif FORCED.include?(n.name) && wide?(r) || %i[find detect zip].include?(n.name) && hash?(r) || n.name == :zip && whole_zip?(r, form)
+        as_block(n, lambda)
+      elsif %i[map collect].include?(n.name) && form[0] > 2 && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
+        stop_if(n, "%s.is_a?(Hash)")
+      elsif FORCED.include?(n.name) && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
+        unsure(n, r, form)
+      end
+    end
+
+    # 配列の zip は組を1つ、必須の引数が2つ以上の lambda には2つに分けて渡す。ほかの受け手の zip は、いつも proc のように呼ぶ
+    def whole_zip?(r, form) = r.is_a?(Prism::RangeNode) || blockless?(r, SHARED + TWO_VALUES) || r.is_a?(Prism::ArrayNode) && form[0] == 2 && form[3]
+
+    # 受け手が文面からわからない呼び出し
+    def unsure(n, r, form)
+      tests = []
+      tests.push("%s.is_a?(Enumerator)", *wide_classes.map { "%s.is_a?(#{_1})" }) if wide_somewhere? == :yes
+      tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && form != [2, 0, false, false]
+      tests << "!%s.is_a?(Array)" if n.name == :zip
+      tests << "%s.is_a?(Array)" if n.name == :zip && form[0] > 1 && form[3]
+      stop_if(n, tests.uniq.join(" || ")) if tests.any? && !called_class?(r)
+    end
+
+    # `K.find(…)` のように、クラスの関数を呼ぶところ
+    def called_class?(r) = r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode) || r.is_a?(Prism::SelfNode)
+
+    # lambda を、同じ引数のブロックにする。`break` は LocalJumpError、メソッドの外の `return` は例外になるので止める
+    def as_block(n, lambda)
+      body = descendants(lambda)
+      return stop(n) if body.any?(Prism::BreakNode) || body.any?(Prism::ReturnNode) && enclosing(n, Prism::DefNode).nil? || body.any?(Prism::RetryNode) || heredocs_in?(n)
+
+      @edits[n] = -> { "#{call_text(n)} { #{parameter_text(lambda)}#{lambda.body && inner(lambda.body)} }" }
+    end
+
+    # ブロックを除いた呼び出し
+    def call_text(n)
+      args = n.arguments&.arguments.to_a.map { text(_1) }.join(", ")
+      "#{text(n.receiver)}.#{n.name}#{"(#{args})" unless args.empty?}"
+    end
+
+    def parameter_text(b)
+      return "" if b.parameters.nil? || !b.parameters.is_a?(Prism::BlockParametersNode)
+
+      inside = b.parameters.slice.b.sub(/\A[(|]/n, "").sub(/[)|]\z/n, "")
+      "|#{inside}| "
+    end
+
+    # --- 変数の Proc を渡す呼び出し ---
+
+    def passed(n)
+      return unless n.block.is_a?(Prism::BlockArgumentNode) && (e = n.block.expression) && bare(e).is_a?(Prism::LocalVariableReadNode)
+      return if loose_lambdas.empty?
+
+      r = resolve(n.receiver)
+      return if called_class?(r)
+
+      loose = "#{bare(e).name}.is_a?(Proc) && #{bare(e).name}.lambda?#{" && #{bare(e).name}.arity != 1" if loose_lambdas.none? { |f| f.first(3) == [1, 0, false] }}"
+      forms = loose_lambdas
+      if FORCED.include?(n.name)
+        return stop_when(n, loose) if wide?(r) || %i[find detect].include?(n.name) && hash?(r)
+
+        tests = []
+        tests.push("%s.is_a?(Enumerator)", *wide_classes.map { "%s.is_a?(#{_1})" }) if wide_somewhere? == :yes
+        tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && forms.any? { _1 != [2, 0, false, false] }
+        tests << "!%s.is_a?(Array)" if n.name == :zip
+        tests << "%s.is_a?(Array)" if n.name == :zip && forms.any? { |f| f[0] > 1 && f[3] }
+        return if tests.empty? || r.is_a?(Prism::ArrayNode) && n.name != :zip
+
+        stop_if(n, "(#{tests.uniq.join(" || ")})", loose)
+      elsif n.name == :to_h && forms.any? { _1 != [2, 0, false, false] }
+        stop_if(n, "(%s.is_a?(Array)#{" || %s.is_a?(Struct)" if @src.include?("Struct")})", loose)
+      elsif %i[map collect].include?(n.name) && forms.any? { _1[0] > 2 } && !r.is_a?(Prism::ArrayNode)
+        stop_if(n, "%s.is_a?(Hash)", loose)
+      end
+    end
+
+    # --- 渡す配列を使い回す each_slice・each_cons ---
+
+    def shared?(n)
+      return shared_shapes? == :yes if SHARED.include?(n.name)
+
+      %i[map collect each].include?(n.name) && n.arguments.nil? && blockless?(resolve(n.receiver), SHARED) && shared_shapes? == :yes
+    end
+
+    def shared(n)
+      direct = SHARED.include?(n.name)
+      source = direct ? n : resolve(n.receiver)
+      each = direct || n.name == :each
+      b = shape_node(n)
+      if b.nil?
+        return unless n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression
+
+        e = bare(n.block.expression)
+        return if e.is_a?(Prism::SymbolNode)
+        return stop(n) unless e.is_a?(Prism::LocalVariableReadNode)
+
+        return stop_when(n, "#{e.name}.is_a?(Proc) && (#{e.name}.arity == 0#{" || #{e.name}.arity == -1 && #{e.name}.lambda?" unless each})")
+      end
+      # `each_slice` は、必須でない引数だけの lambda には使い回さない
+      return if each && !n.block.is_a?(Prism::BlockNode)
+      return if !lone_optional?(b) && !(n.block.is_a?(Prism::BlockArgumentNode) && optionals_only?(b))
+      return stop(n) unless lone_optional?(b) && replayable?(b, source) && source.equal?(direct ? n : bare(n.receiver))
+
+      replay(n, b, source)
+    end
+
+    # 使い回す配列を、ブロックの先頭で入れ直して写せるか: 途中で抜けず、渡された配列を書き換えず、個数が数で書いてある
+    def replayable?(b, source)
+      name = shape_parameters(b).optionals[0].name
+      as = source.arguments&.arguments.to_a
+      return false unless as.size == 1 && as[0].is_a?(Prism::IntegerNode) && as[0].value.positive? && !heredocs_in?(b)
+
+      inside = descendants(b)
+      return false if inside.any? { |x| JUMPS.include?(x.class) }
+
+      inside.none? do |x|
+        x.is_a?(Prism::CallNode) && (x.name.end_with?("!") || MUTATORS.include?(x.name)) && bare_read?(x.receiver, name) ||
+          BINDERS.include?(x.class) && x.name == name && !x.is_a?(Prism::OptionalParameterNode)
+      end
+    end
+
+    JUMPS = [Prism::BreakNode, Prism::NextNode, Prism::ReturnNode, Prism::RedoNode, Prism::RetryNode].freeze
+
+    def bare_read?(r, name) = r && (r = bare(r)).is_a?(Prism::LocalVariableReadNode) && r.name == name
+
+    def shape_parameters(b) = b.parameters.is_a?(Prism::BlockParametersNode) ? b.parameters.parameters : b.parameters
+
+    def replay(n, b, source)
+      ring, got, out = temp, temp, temp
+      name = shape_parameters(b).optionals[0].name
+      size = source.arguments.arguments[0].slice
+      @edits[n] = lambda do
+        clear = " #{ring}.clear if #{ring}.size == #{size};" if source.name == :each_slice
+        "(#{ring} = []; #{out} = #{call_text(n)} { |#{got}; #{name}| #{name} = #{ring}.replace(#{got}); #{b.body && inner(b.body)} };#{clear} #{out})"
+      end
+    end
+
+    # --- Struct ---
+
+    # ブロックなしの each_pair を持つ値に、続けてブロックを渡す呼び出しか。Struct の each_pair は、値を配列にまとめて1つ渡す
+    def struct_pairs?(n)
+      return false unless @src.include?("Struct") && blockless?(r = resolve(n.receiver), %i[each_pair])
+
+      !resolve(r.receiver).is_a?(Prism::HashNode) && !(n.name == :each && n.block.is_a?(Prism::BlockNode))
+    end
+
+    def struct_pairs(n)
+      r = resolve(n.receiver)
+      return if n.block.is_a?(Prism::BlockNode) && plain?(n.block) && %i[map collect select filter reject find detect any? all? none? sum].include?(n.name)
+
+      direct = r.equal?(bare(n.receiver))
+      direct ? stop_if(n, "%s.is_a?(Struct)", at: r.receiver) : stop(n)
+    end
+
+    def struct_to_h?(n)
+      r = resolve(n.receiver)
+      !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::HashNode) && !r.is_a?(Prism::RangeNode) && !called_class?(r) && !blockless?(r, r.is_a?(Prism::CallNode) && r.name == :each_pair ? [] : [r.is_a?(Prism::CallNode) ? r.name : nil]) || struct_new?(r)
+    end
+
+    # `S.new(…)` の S が、このファイルの Struct か
+    def struct_new?(r)
+      r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && struct_names.include?(r.receiver.name)
+    end
+
+    def struct_names
+      @struct_names ||= @nodes.grep(Prism::ConstantWriteNode).select { |w| struct_made?(w.value) }.map(&:name) + @nodes.grep(Prism::ClassNode).select { |c| c.superclass && struct_made?(c.superclass) }.map { _1.constant_path.slice.to_sym }
+    end
+
+    def struct_made?(v) = v.is_a?(Prism::CallNode) && v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == :Struct
+
+    # Struct の to_h は、Hash の to_h と同じに、名前と値の2つを渡す
+    def struct_to_h(n)
+      return passed(n) if shape_node(n).nil?
+      return stop_if(n, "%s.is_a?(Struct)") unless struct_new?(resolve(n.receiver))
+
+      r = n.receiver
+      @edits[r] = -> { "#{inner(r)}.to_h" } unless @nodes.grep(Prism::DefNode).any? { %i[to_h each_pair].include?(_1.name) }
+    end
+
+    # --- 止める ---
+
+    WHY = "a block or a lambda that a built-in method calls in its own way"
+
+    def stop(n) = @edits[n] = -> { "#{PREFIX}out_of_model(\"#{WHY}\")" }
+
+    # 渡す Proc が test を満たすなら止める
+    def stop_when(n, test) = @edits[n] = -> { "(#{test} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})" }
+
+    # 受け手 at が test を満たすなら止める。受け手は1度だけ計算する
+    def stop_if(n, test, given = nil, at: n.receiver)
+      r = bare(at)
+      if r.is_a?(Prism::LocalVariableReadNode) || r.is_a?(Prism::ConstantReadNode)
+        who = r.name.to_s
+      else
+        who = temp
+        @edits[at] = -> { who } unless @edits.key?(at)
+        set = -> { "#{who} = #{inner(at)}; " }
+      end
+      checks = [test.gsub("%s", who), given].compact.map { "(#{_1})" }.join(" && ")
+      @edits[n] = lambda do
+        first = set&.call
+        "(#{first}#{checks} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})"
+      end
+    end
+  end
+end

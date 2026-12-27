@@ -390,6 +390,9 @@ module SourceRewrite
       raise GiveUp if heredocs_in?(c) || c.safe_navigation?
 
       if c.name == :instance_exec
+        # 自作の instance_exec に届くと、まとめた配列がそのまま渡る
+        raise GiveUp if @defs.key?(:instance_exec)
+
         *as, kh = c.arguments&.arguments || []
         as, kh = [*as, kh].compact, nil unless kh.is_a?(Prism::KeywordHashNode)
         raise GiveUp if as.any?(Prism::ForwardingArgumentsNode) || (kh && (mode != :pass || !splat_hash?(kh.elements)))

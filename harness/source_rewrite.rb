@@ -109,6 +109,7 @@ module SourceRewrite
 
     utf8 = states(utf8).start { ready(utf8) } or return source
 
+    passes = FIRST.select { _1.seen?(source) } + (passes - FIRST)
     out = rewrite(utf8, passes, undefined)
     out == source.dup.force_encoding(Encoding::UTF_8) ? source : out
   end
@@ -137,7 +138,7 @@ module SourceRewrite
     return source unless source.b.include?("Struct")
     return source if apply(source, [StructBasePass]) == source
 
-    rewrite(utf8, [StructBasePass, *PASSES])
+    rewrite(utf8, [*FIRST.select { _1.seen?(source) }, StructBasePass, *(PASSES - FIRST)])
   end
 
   # 開き直すクラスに、前と違う上のクラスを書いているか、クラスとモジュールに同じ名前を使っているか。Ruby はそこで TypeError になるので、
@@ -2000,6 +2001,7 @@ require_relative "source_rewrite_bindings"
 require_relative "source_rewrite_blank_slate"
 require_relative "source_rewrite_block_arguments"
 require_relative "source_rewrite_block_calls"
+require_relative "source_rewrite_block_delivery"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_body_constants"
 require_relative "source_rewrite_builtin_keywords"
@@ -2109,6 +2111,7 @@ require_relative "source_rewrite_params"
 require_relative "source_rewrite_plain_forms"
 require_relative "source_rewrite_proc_jumps"
 require_relative "source_rewrite_proc_same"
+require_relative "source_rewrite_proc_values"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_raised_values"
 require_relative "source_rewrite_random"
@@ -2156,6 +2159,8 @@ require_relative "source_rewrite_visibility"
 module SourceRewrite
   # 上から順に使う。順には意味がある（前の段が作った形を、後の段が読む）。1行に1つ書く（scripts/layout_check.rb が確かめる）
   PASSES = [
+    BlockDeliveryPass,   # 組み込みのメソッドが lambda とブロックに値を渡すときの、渡し方の違い（source_rewrite_block_delivery.rb。どの読み方でもはじめに使う）
+    ProcValuePass,       # Proc の値に、引数の形で決まることを尋ねる書き方（source_rewrite_proc_values.rb。上と同じ）
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
@@ -2370,6 +2375,8 @@ module SourceRewrite
     CapitalNamePass,     # 大文字で始まる名前の def（source_rewrite_capital_names.rb）
     ShownBackPass,       # ShownFormPass が変数に入れて、どの段も使わなかった引数（source_rewrite_shown_forms.rb）
   ].freeze
+  # どの読み方でも、はじめに使う段
+  FIRST = [BlockDeliveryPass, ProcValuePass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__
