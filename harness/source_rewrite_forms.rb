@@ -156,15 +156,15 @@ module SourceRewrite
       # `Range#%` は step の別の名前。ほかのクラスの % は、ブロックを使わない
       mod: ["r, n", "r.is_a?(Range) ? r.step(n) { |x| yield(x) } : r % n", %i[% step]],
       reinitialize: ["a, n", "a.is_a?(Array) && n.is_a?(Integer) ? a.replace(Array.new(n) { |i| yield(i) }) : __sr_out_of_model(\"initialize with a block of another value\")", %i[replace initialize]],
-      # ブロックの間は受け手の `each` の途中と同じ（新しいキーを足せない）。戻ったら、キーが残っているときだけ値を入れる。
+      # ブロックの間は受け手の `each_key` の途中と同じ（新しいキーを足せない）。戻ったら、キーが残っているときだけ値を入れる。
       # `merge_text` が、ファイルに合わせて2か所を足す
-      merge_all: ["h, os", <<~RUBY, %i[each key? [] []= merge]],
+      merge_all: ["h, os", <<~RUBY, %i[each each_key key? [] []= merge]],
         os.each { |o|
         (o.is_a?(Hash) ? o : {}.merge(o)).each { |k, v|
         if h.key?(k)
         a = h[k]
         r = nil
-        h.each { r = yield(k, a, v); break }
+        h.each_key { r = yield(k, a, v); break }
         h[k] = r if h.key?(k)
         else h[k] = v
         end } }

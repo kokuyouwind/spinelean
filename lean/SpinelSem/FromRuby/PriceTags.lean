@@ -10,7 +10,7 @@ open SpinelSem
 def «__sr_merge_all» : MethodDef where
   name := "__sr_merge_all"
   params := ["h", "os"]
-  body := (.seq (.sendBlock (.var "os") "each" [] ["o"] ["o"] (.sendBlock (.ite (.isA (.var "o") "Hash") (.var "o") (.send (.hash [.nil]) "merge" [(.var "o")])) "each" [] ["k", "v"] ["k", "v", "a", "r"] (.ite (.send (.var "h") "key?" [(.var "k")]) (.seq (.assign "a" (.send (.var "h") "[]" [(.var "k")])) (.seq (.assign "r" .nil) (.seq (.sendBlock (.var "h") "each" [] [] [] (.seq (.assign "r" (.yield [(.var "k"), (.var "a"), (.var "v")])) (.brk .nil))) (.ite (.send (.var "h") "key?" [(.var "k")]) (.send (.var "h") "[]=" [(.var "k"), (.var "r")]) .nil)))) (.send (.var "h") "[]=" [(.var "k"), (.var "v")])))) (.var "h"))
+  body := (.seq (.sendBlock (.var "os") "each" [] ["o"] ["o"] (.sendBlock (.ite (.isA (.var "o") "Hash") (.var "o") (.send (.hash [.nil]) "merge" [(.var "o")])) "each" [] ["k", "v"] ["k", "v", "a", "r"] (.ite (.send (.var "h") "key?" [(.var "k")]) (.seq (.assign "a" (.send (.var "h") "[]" [(.var "k")])) (.seq (.assign "r" .nil) (.seq (.sendBlock (.var "h") "each_key" [] [] [] (.seq (.assign "r" (.yield [(.var "k"), (.var "a"), (.var "v")])) (.brk .nil))) (.ite (.send (.var "h") "key?" [(.var "k")]) (.send (.var "h") "[]=" [(.var "k"), (.var "r")]) .nil)))) (.send (.var "h") "[]=" [(.var "k"), (.var "v")])))) (.var "h"))
 
 /-- `def __sr_merge(h, os)` -/
 def «__sr_merge» : MethodDef where
@@ -85,7 +85,7 @@ def «__sr_merge_all» (call : Callee) : RubyM Value := do
       if (← dispatch call (← var "h") "key?" [← var "k"]).truthy then
         let _ ← assign "a" (← dispatch call (← var "h") "[]" [← var "k"])
         let _ ← assign "r" .nil
-        let _ ← sendBlock call (← var "h") "each" [] (blockM [] [] (do
+        let _ ← sendBlock call (← var "h") "each_key" [] (blockM [] [] (do
           let _ ← assign "r" (← yieldM [← var "k", ← var "a", ← var "v"])
           breakM .nil
         ))
