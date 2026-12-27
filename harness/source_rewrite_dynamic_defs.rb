@@ -26,7 +26,7 @@ module SourceRewrite
     BY_NAME = %i[send public_send __send__ respond_to? method_defined? public_method_defined? private_method_defined? protected_method_defined? inject reduce to_enum enum_for each_entry].freeze
     PUBLISHED = %i[private public protected module_function private_class_method public_class_method].freeze
     # メソッドの一覧・置き場所・書いた行や、変数の一覧を見せるもの
-    HIDDEN = /\b(?:global_variables|__LINE__|ruby2_keywords|local_variables|remove_method|undef_method|undef|instance_methods|public_instance_methods|private_instance_methods|protected_instance_methods|undefined_instance_methods|methods|public_methods|private_methods|protected_methods|singleton_methods|super_method|owner|source_location|__method__|caller|caller_locations|backtrace|refine|using|TracePoint|set_trace_func|ObjectSpace|const_missing|remove_const|const_set|eval|binding|BasicObject|Ractor|Marshal|full_message|detailed_message|method_missing|respond_to_missing\?)(?!\w)/n
+    HIDDEN = /\b(?:global_variables|__LINE__|ruby2_keywords|local_variables|remove_method|undef_method|undef|instance_methods|public_instance_methods|private_instance_methods|protected_instance_methods|undefined_instance_methods|methods|public_methods|private_methods|protected_methods|singleton_methods|super_method|owner|source_location|__method__|caller|caller_locations|backtrace|refine|using|TracePoint|set_trace_func|ObjectSpace|const_missing|remove_const|const_set|eval|binding|BasicObject|Ractor|Marshal|full_message|detailed_message|method_missing)(?!\w)/n
     # メソッドの値を作るもの。後で定義が変わっても、作ったときの本体を動かす
     CAPTURES = %i[method public_method singleton_method instance_method public_instance_method].freeze
 
@@ -294,10 +294,10 @@ module SourceRewrite
     def methods(key, ds)
       raise GiveUp if key.single.is_a?(Prism::DefNode) || ds.any? { |d| heredocs_in?(d) }
       raise GiveUp if key.path.size == 1 && CORE_NAMES.include?(key.path[0]) && !@cores&.include?(key.path[0])
-      raise GiveUp if @nodes.of(Prism::AliasMethodNode, Prism::CallNode).any? { |n| other_definition?(n, key.name) }
+      raise GiveUp if @nodes.of(Prism::AliasMethodNode, Prism::CallNode).any? { |n| other_definition?(n, key.name) && !elsewhere?(n, key) }
 
       maybe = @dynamic.include?(ds[0])
-      raise GiveUp if captured?(key.name) || maybe && (ASKED.include?(key.name) || mentioned?(key.name))
+      raise GiveUp if captured?(key.name) || maybe && !answered?(key) && (ASKED.include?(key.name) || mentioned?(key.name))
       # module_function の def は、モジュールと、include したクラスの両方のメソッドになる
       raise GiveUp if maybe && (ds.any? { |d| visibility(d) == :module_function } || @nodes.grep(Prism::CallNode).any? { |n| n.name == :module_function && arguments(n).any? })
       # モジュールの def がまだないときは、include したクラスの、ほかの上のメソッドに進む
@@ -341,6 +341,19 @@ module SourceRewrite
       end
     end
 
+    # respond_to_missing? は、どのオブジェクトにもあって false を返すので、まだ動いていない def を「ある」ことにしても、答えも呼び方も変わらない
+    def answered?(key) = key.name == :respond_to_missing? && !key.single && !key.path.empty?
+
+    # other_definition? が見つけた n は、ほかのクラスの本体の文で、この名前を作るだけか。上のクラスやモジュールのものは、defines? が見る
+    def elsewhere?(n, key)
+      c = enclosing(n, *SCOPES)
+      return false unless SPACES.include?(c.class) && @parent[@parent[n]].equal?(c) && path(c) != key.path
+      return true if n.is_a?(Prism::CallNode) && n.name != :alias_method
+
+      old = n.is_a?(Prism::AliasMethodNode) ? n.old_name : arguments(n)[1]
+      old.respond_to?(:unescaped) && old.unescaped != key.name.to_s && (n.is_a?(Prism::AliasMethodNode) || arguments(n)[0].respond_to?(:unescaped))
+    end
+
     # 名前 m の値を、メソッドの名前として使うか。使うところの名前が値で決まるときは、同じ名前の値がどこかにあれば使うとみなす
     def mentioned?(m)
       asks = @nodes.grep(Prism::CallNode).select { |n| BY_NAME.include?(n.name) }
@@ -354,12 +367,17 @@ module SourceRewrite
       end
     end
 
+    # `method(:m).call` は、値を作ったすぐ後に動く
     def captured?(m)
-      @nodes.grep(Prism::CallNode).any? { |n| CAPTURES.include?(n.name) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) || a.unescaped == m.to_s } }
+      @nodes.grep(Prism::CallNode).any? { |n| CAPTURES.include?(n.name) && !called_at_once?(n) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) || a.unescaped == m.to_s } }
     end
 
-    # 見え方を変える文の後か、引数にある def
-    def hidden?(d) = @parent[d].is_a?(Prism::ArgumentsNode) || visibility(d)
+    def called_at_once?(n) = n.name == :method && (up = @parent[n]).is_a?(Prism::CallNode) && up.name == :call && up.receiver.equal?(n) && up.arguments.nil? && up.block.nil?
+
+    # 見え方を変える文の後か、`private def f` のように、見え方を変える呼び出しの引数にある def
+    def hidden?(d) = published?(d) || visibility(d)
+
+    def published?(d) = @parent[d].is_a?(Prism::ArgumentsNode) && (c = @parent[@parent[d]]).is_a?(Prism::CallNode) && PUBLISHED.include?(c.name)
 
     def visibility(d)
       c = enclosing(d, *SCOPES)
@@ -368,7 +386,7 @@ module SourceRewrite
       descendants(c).select { |s| s.is_a?(Prism::CallNode) && %i[private protected public module_function].include?(s.name) && s.receiver.nil? && s.arguments.nil? && start(s) < start(d) && enclosing(s, *SCOPES).equal?(c) }.last&.name
     end
 
-    def same_visibility?(ds) = ds.none? { @parent[_1].is_a?(Prism::ArgumentsNode) } && ds.map { visibility(_1) }.uniq.size == 1 && ds.map { enclosing(_1, *SCOPES) }.uniq(&:__id__).size == 1
+    def same_visibility?(ds) = ds.none? { published?(_1) } && ds.map { visibility(_1) }.uniq.size == 1 && ds.map { enclosing(_1, *SCOPES) }.uniq(&:__id__).size == 1
 
     # 定義 text を、文 at の前に置くための形
     def opened(key, d, at, text)
@@ -389,7 +407,7 @@ module SourceRewrite
       gone = maybe ? missing(key, ds) : nil
       params = ds.map { |d| d.parameters&.slice.to_s }.uniq
       # 定義がないときは、ここにある引数の並びと関係なく、NoMethodError が起きるか、上のメソッドが引数を受け取る
-      loose = gone&.match?(/\A(?:raise|super|alias)/) && !fitting?(key.name, ds)
+      loose = gone&.match?(/\A(?:raise|super|alias)/) && !fitting?(key.name, ds) || gone == "init"
       base = gone == "alias" ? "#{temp}_#{SourceRewrite.plain_name(key.name)}" : nil
       if params.size == 1 && !clash?(ds) && !loose && base.nil?
         chosen = branches(ds.map { |d| bare_body(d) }, flag, gone)
@@ -404,6 +422,8 @@ module SourceRewrite
       args << "&#{temp}" if block
       versions = ds.zip(names).map { |d, n| "def #{own}#{n}#{"(#{flat(d.parameters.slice)})" if d.parameters}; #{bare_body(d)}; end" }
       gone = "#{base || "super"}(#{args.join(", ")})" if base || gone == "super"
+      # BasicObject#initialize は、引数を受け取らない
+      gone = "(#{args[0].delete("*")}.empty? ? nil : raise(ArgumentError, \"wrong number of arguments (given \#{#{args[0].delete("*")}.size}, expected 0)\"))" if gone == "init"
       gone = gone.sub(/\Araise_by\((.*), (raise.*)\)\z/) { "(#{args[0].delete("*")}.empty? ? #{$1} : #{$2})" } if gone
       pass = args.empty? ? "" : "(#{args.join(", ")})"
       "#{"alias #{base} #{key.name}; " if base}#{versions.join("; ")}; def #{own}#{key.name}#{pass}; #{branches(names.map { |n| "#{n}#{pass.empty? ? "()" : pass}" }, flag, gone)}; end"
@@ -471,6 +491,8 @@ module SourceRewrite
       m = key.name
       return core_method(key, ds) if core?(key)
       return "super" if above_in_program?(key, ds)
+      return "false" if answered?(key) && ds.all? { |d| fits_two?(d) }
+      return "init" if m == :initialize && !key.single && !key.path.empty? && @nodes.grep(Prism::ModuleNode).none? { |n| path(n) == key.path }
       return object_method(key, ds) if Object.method_defined?(m) || Object.private_method_defined?(m) || (key.single && Class.method_defined?(m))
       raise GiveUp if m == :initialize || (key.single && busy_class_name?)
 
@@ -491,6 +513,9 @@ module SourceRewrite
       raise GiveUp if calls.any? { |c| !c.variable_call? && (arguments(c).empty? || arguments(c).any?(Prism::SplatNode)) }
       "raise_by(#{name}, #{call})"
     end
+
+    # 引数2つで呼べるか
+    def fits_two?(d) = (ps = d.parameters) && ps.posts.empty? && ps.keywords.empty? && ps.requireds.size <= 2 && (ps.rest || ps.requireds.size + ps.optionals.size >= 2)
 
     # 条件の中で開き直した、組み込みのクラスか
     def core?(key) = key.path.size == 1 && @cores&.include?(key.path[0])
@@ -568,7 +593,10 @@ module SourceRewrite
     def defines?(s, m)
       case s
       when Prism::DefNode then s.name == m
+      when Prism::AliasMethodNode then s.new_name.respond_to?(:unescaped) && s.new_name.unescaped == m.to_s
       when Prism::CallNode
+        return arguments(s)[0].respond_to?(:unescaped) && arguments(s)[0].unescaped == m.to_s if s.name == :alias_method
+
         made = { attr_reader: [""], attr_accessor: ["", "="], attr_writer: ["="] }[s.name] || []
         arguments(s).any? { |a| a.respond_to?(:unescaped) && made.any? { a.unescaped + _1 == m.to_s } }
       end
