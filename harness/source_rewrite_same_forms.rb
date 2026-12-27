@@ -9,6 +9,9 @@ module SourceRewrite
   #   GC.stress = true            nil                                  値を使わない文
   #   /a#{x}/o                    ($__sr_1 ||= /a#{x}/)
   #   if a..b                     if (…)                               動いている間かどうかを変数で覚える
+  #   def self.f = superclass     def self.f = self.superclass
+  #   class C < Object            class C
+  #   raise String.new("x")       raise "#{String.new("x")}"           作ったばかりの文字列は、ほかから見えない
   class SameFormPass < Pass
     SYNC = %i[Mutex Queue SizedQueue ConditionVariable].freeze
     CONSTANT_DEFINITIONS = [Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantTargetNode].freeze
@@ -16,15 +19,51 @@ module SourceRewrite
     private
 
     def plan
-      @nodes.of(Prism::CallNode, Prism::DefNode, Prism::ConstantPathNode, Prism::InterpolatedRegularExpressionNode, Prism::FlipFlopNode).each do |n|
+      @nodes.of(Prism::ClassNode, Prism::CallNode, Prism::DefNode, Prism::ConstantPathNode, Prism::InterpolatedRegularExpressionNode, Prism::FlipFlopNode).each do |n|
         case n
-        when Prism::CallNode then n.name == :stress= ? stress(n) : block_value(n)
+        when Prism::ClassNode then plain_class(n)
+        when Prism::CallNode
+          case n.name
+          when :stress= then stress(n)
+          when :superclass then own_superclass(n)
+          when :raise then fresh_message(n)
+          else block_value(n)
+          end
         when Prism::DefNode then own_class(n)
         when Prism::ConstantPathNode then sync(n)
         when Prism::InterpolatedRegularExpressionNode then once(n) if n.once?
         when Prism::FlipFlopNode then flip_flop(n)
         end
       end
+    end
+
+    # 開き直さないクラスの `< Object`
+    def plain_class(c)
+      return unless c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == :Object && !defines?(:Object) && !CORE_NAMES.include?(c.name)
+      return if @nodes.grep(Prism::ClassNode).count { |x| x.name == c.name } > 1
+
+      from = c.constant_path.location.end_offset
+      to = c.superclass.location.end_offset
+      @edits[c] = -> { render(c.location.start_offset, from, [c.constant_path]) + "\n" * @src.byteslice(from...to).count("\n") + render(to, c.location.end_offset, [c.body].compact) }
+    end
+
+    def fresh_message(n)
+      as = n.arguments&.arguments || []
+      return unless n.receiver.nil? && (1..2).cover?(as.size) && (x = as.last).is_a?(Prism::CallNode) && x.name == :new && x.receiver.is_a?(Prism::ConstantReadNode) && x.receiver.name == :String && !defines?(:String) && x.block.nil? && !method_names.include?(:raise)
+      return if heredocs_in?(n) || (x.arguments&.arguments || []).any? { |a| !a.is_a?(Prism::StringNode) && !a.is_a?(Prism::InterpolatedStringNode) }
+
+      @edits[x] = -> { "\"\#{".b + inner(x) + "}\"".b }
+    end
+
+    # クラスの本体か、クラスの関数の中の、受け手のない `superclass`
+    def own_superclass(n)
+      return if n.receiver || n.arguments || n.block || method_names.include?(:superclass) || code.match?(/\binstance_(?:eval|exec)\b/n)
+
+      d = enclosing(n, Prism::DefNode)
+      c = enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
+      return unless c.is_a?(Prism::ClassNode) && (d.nil? || d.location.start_offset < c.location.start_offset || d.receiver.is_a?(Prism::SelfNode))
+
+      @edits[n] = -> { "self.superclass" }
     end
 
     def block_value(n)

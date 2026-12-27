@@ -152,6 +152,7 @@ check-multi: copy-check
 check-multi: core-base-check
 check-multi: core-call-check
 check-multi: core-class-check
+check-multi: core-inheritance-check
 check-multi: core-reopen-check
 check-multi: definition-check
 check-multi: directory-check
@@ -786,6 +787,13 @@ struct-base-check:
 .PHONY: core-class-check
 core-class-check:
 	$(CRUBY) harness/core_class_check.rb
+
+# 本体のある例外クラス・rescue に書いた式・Array・Hash・String を継承したクラスの書き換え（harness/source_rewrite_error_makers.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-27-core-inheritance.md）
+.PHONY: core-inheritance-check
+core-inheritance-check: $(LEAN_DEP)
+	$(CRUBY) harness/core_inheritance_check.rb --kind makers --count 200
+	$(CRUBY) harness/core_inheritance_check.rb --kind rescues --count 200
+	$(CRUBY) harness/core_inheritance_check.rb --kind classes --count 200
 
 # `Range#each` の定義し直しなど、組み込みのクラスを開き直す形の書き換え（harness/source_rewrite_range_walk.rb・source_rewrite_core*.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-range-walk.md）
 .PHONY: core-reopen-check

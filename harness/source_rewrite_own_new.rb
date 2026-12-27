@@ -252,9 +252,12 @@ module SourceRewrite
 
     BARE_NAME = "#{PREFIX}make".freeze
 
+    # このファイルのクラスの本体に直接書いていない initialize があるか
+    def stray_init? = @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && spaces[@parent[@parent[d]].then { |c| space?(c) ? c.name : nil }].nil? }
+
     # どのクラスにも、initialize の本体を飛ばして作る関数を持たせる
     def raw_allocates
-      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && spaces[@parent[@parent[d]].then { |c| space?(c) ? c.name : nil }].nil? }
+      raise GiveUp if stray_init?
 
       spaces.each do |k, cs|
         next unless cs[0].is_a?(Prism::ClassNode) && !CORE_NAMES.include?(k)
