@@ -24,6 +24,9 @@ module SourceRewrite
     # あるかどうかが起動のしかたなどで変わる定数。DATA は `__END__` があるとき、ほかは RubyGems と一緒に入る
     LOADED = %i[DATA RbConfig Monitor MonitorMixin RUBYGEMS_ACTIVATION_MONITOR].freeze
 
+    # 意味論が値にできる組み込みのクラス
+    VALUES = %w[Integer Float String Symbol Array Hash Range NilClass TrueClass FalseClass].freeze
+
     # 意味論にない、Object の定数か
     def self.unseen?(name) = OTHERS.include?(name) || LOADED.include?(name.to_sym) || name.start_with?("RUBY") || name == "CROSS_COMPILING"
 
@@ -133,7 +136,7 @@ module SourceRewrite
     # 受け手のパス。[] は Object
     def receiver(n)
       r = n.receiver
-      return main_class?(r) ? [] : nil if r.is_a?(Prism::CallNode)
+      return main_class?(r) ? [] : class_of_self(r) if r.is_a?(Prism::CallNode)
       return own_space(n) if r.nil? || r.is_a?(Prism::SelfNode)
 
       at = scope_path(n) or return
@@ -149,6 +152,16 @@ module SourceRewrite
       # クラス・モジュールの本体で動く呼び出し
       return (at if @spaces.key?(at) && !at.empty? && !enclosing(n, Prism::BlockNode, Prism::LambdaNode, Prism::SingletonClassNode)) if d.nil?
       return unless d.receiver.is_a?(Prism::SelfNode) && enclosing(d, Prism::ClassNode, Prism::ModuleNode) && @spaces.key?(at) && !enclosing(d, Prism::SingletonClassNode)
+
+      at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !code.match?(/\bClass\.new\(/n)
+    end
+
+    # 継承されないクラスのメソッドの中の `self.class`
+    def class_of_self(r)
+      return unless r.name == :class && r.receiver.is_a?(Prism::SelfNode) && r.arguments.nil? && r.block.nil? && !method_names.include?(:class)
+
+      d = enclosing(r, Prism::DefNode)
+      return unless d && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ClassNode) && !code.match?(/\b(?:instance_exec|define_method|class_exec)\b/n) && (at = scope_path(r)) && @spaces.key?(at)
 
       at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !code.match?(/\bClass\.new\(/n)
     end
@@ -300,6 +313,11 @@ module SourceRewrite
       get = kind == :const_get
       inner = inner_spaces(own, inherit, from)
       open = ready(own, kind, from).map { |k, at| [k.to_s, at] }
+      # 文面に名前がある、値にできる組み込みのクラス
+      if get && (inherit || path.empty?)
+        named = @nodes.of(Prism::StringNode, Prism::SymbolNode).map { |n| n.unescaped.b }
+        open += (VALUES & named).reject { |k| own.key?(k.to_sym) || unsettled[k.to_sym] }.map { |k| [k, [k]] }
+      end
       whens = [*open, *inner.flat_map { |to, _, t| ready(t, kind, from).map { |k, at| ["#{to}::#{k}", at] } }].map { |k, at| "when #{k.to_sym.inspect} then #{get ? at.join("::") : "true"}; " }.join
       unsure = unsettled.keys.map(&:to_s) | LOADED.map(&:to_s)
       missing = lambda { |to, t|

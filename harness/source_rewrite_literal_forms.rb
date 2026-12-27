@@ -134,6 +134,7 @@ module SourceRewrite
   #
   #   "a".frozen?・__FILE__.frozen?       true（`# frozen_string_literal: true` があるとき。なければ、__FILE__ をリテラルにする）
   #   print($~)・"#{$~}"                  print($~.to_s)・"#{$~.to_s}"
+  #   f = proc { … }; f.source_location   [__FILE__, 3]（ブロックを開いた行）
   class LiteralValuePass < Pass
     MAGIC = /\A(?:#.*\n)*#.*frozen[_-]string[_-]literal: *true/ni
 
@@ -143,9 +144,37 @@ module SourceRewrite
       @made = method_names
       @nodes.of(Prism::CallNode, Prism::InterpolatedStringNode).each do |n|
         case n
-        when Prism::CallNode then frozen(n) || printed(n)
+        when Prism::CallNode then frozen(n) || printed(n) || place(n)
         when Prism::InterpolatedStringNode then n.parts.grep(Prism::EmbeddedStatementsNode).each { |e| shown(e.statements&.body&.last) } unless @made.include?(:to_s)
         end
+      end
+    end
+
+    # 文面に見える Proc の source_location。前の段が行を動かしていないことを、元のソースの同じ行にブロックがあるかで確かめる
+    def place(n)
+      return unless n.name == :source_location && n.arguments.nil? && n.block.nil? && !n.safe_navigation? && !@made.include?(:source_location) && @counter.original
+
+      r = n.receiver
+      if r.is_a?(Prism::LocalVariableReadNode)
+        ws = @nodes.select { |w| (w.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) || w.class.name.include?("Parameter")) && w.respond_to?(:name) && w.name == r.name }
+        # 1度だけ、呼び出しより前にトップレベルで入れた変数
+        return unless ws.size == 1 && ws[0].is_a?(Prism::LocalVariableWriteNode) && @parent[@parent[ws[0]]].is_a?(Prism::ProgramNode) && ws[0].location.end_offset <= n.location.start_offset
+
+        r = ws[0].value
+      end
+      at = proc_opening(r)&.start_line
+      return if at.nil? || descendants(Prism.parse(@counter.original).value).count { |x| proc_opening(x)&.start_line == at } != 1
+
+      @edits[n] = -> { r.equal?(n.receiver) ? "(#{text(r)}; [__FILE__, #{at}])" : "[__FILE__, #{at}]" }
+    end
+
+    # Proc を作る式の、`{` か `do`
+    def proc_opening(r)
+      case r
+      when Prism::LambdaNode then r.opening_loc
+      when Prism::CallNode
+        kernel = r.receiver.nil? && %i[proc lambda].include?(r.name) && !@made.include?(r.name)
+        r.block.opening_loc if r.block.is_a?(Prism::BlockNode) && r.arguments.nil? && (kernel || (r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && r.receiver.name == :Proc))
       end
     end
 

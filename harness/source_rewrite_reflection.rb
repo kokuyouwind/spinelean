@@ -65,6 +65,8 @@ module SourceRewrite
 
     ACCESS = { instance_variable_get: 1, instance_variable_set: 2, instance_variable_defined?: 1 }.freeze
     IVAR = /\A@[A-Za-z_][A-Za-z0-9_]*\z/
+    # 変数の名前にできる文字列。ASCII でない文字は、どれも使える
+    NAME = '\A@[^\x00-@\[-^`{-\x7f][^\x00-\/:-@\[-^`{-\x7f]*\z'
 
     private
 
@@ -72,25 +74,57 @@ module SourceRewrite
       return if helpers_redefined? || code.match?(/\bBasicObject\b/n)
 
       asked = ivars
-      prepend_definitions { holder_text(asked) } if asked
+      prepend_definitions { name_text + (asked.any? && @spaces.any? ? holder_text(asked[0]) : "") + asked.map { |m| held_text(m) }.join } if asked
     end
 
     # --- インスタンス変数 ---
 
+    # 受け手がクラスそのものか、このファイルのクラスのオブジェクトか
     def holder_text(name)
-      "def #{PREFIX}holder(o); #{"return o if o.class == Class && [#{@classes.map { _1.to_s.inspect }.join(", ")}].include?(o.to_s); " if @classes.any?}#{PREFIX}out_of_model(\"#{name} of a value that is not an object of a class in this file\") unless o.respond_to?(:#{PREFIX}#{name}); o; end; "
+      own = "o.respond_to?(:#{PREFIX}#{name})"
+      own = "(o.class == Class && [#{@classes.map { _1.to_s.inspect }.join(", ")}].include?(o.to_s)) || #{own}" if @classes.any?
+      "def #{PREFIX}holder(o) = #{own}; "
+    end
+
+    # 変数の名前にできない値なら、CRuby と同じ例外を起こす。組み込みの値には、だれも変数を入れていない（入れるところで対象外になる）
+    def name_text
+      "def #{PREFIX}ivar_name(n); raise(TypeError, \"\#{n.inspect} is not a symbol nor a string\") if n.nil? || n == true || n == false || n.is_a?(Integer) || n.is_a?(Float) || n.is_a?(Array) || n.is_a?(Hash); " \
+        "#{PREFIX}out_of_model(\"an instance variable name that is not a Symbol or a String\") unless n.is_a?(Symbol) || n.is_a?(String); " \
+        "raise(NameError, \"'\#{n}' is not allowed as an instance variable name\") unless n.to_s.match?(/#{NAME}/); end; "
+    end
+
+    # 変数を入れると FrozenError になる値と、入れられる値
+    FROZEN = %w[Integer Float Symbol Range NilClass TrueClass FalseClass Rational Complex].freeze
+    LOOSE = %w[String Array Hash].freeze
+
+    # 受け手のクラスが文面からわからない呼び出しを受ける関数
+    def held_text(m)
+      stop = "#{PREFIX}out_of_model(\"#{m} of a value that is not an object of a class in this file\")"
+      kinds = ->(ks) { ks.map { |k| "o.is_a?(#{k})" }.join(" || ") }
+      set = m == :instance_variable_set
+      rest = if extended_core? then "#{stop}; "
+             elsif set
+               shown = FROZEN.reverse.reduce("\"\"") { |out, k| "o.is_a?(#{k}) ? \"#{k}\" : #{out}" }
+               "#{PREFIX}ivar_name(n); k = #{shown}; k == \"\" ? #{stop} : raise(FrozenError, \"can't modify frozen \#{k}: \#{o.inspect}\"); "
+             else "#{stop} unless #{kinds.(FROZEN + LOOSE)}; #{PREFIX}ivar_name(n); #{m == :instance_variable_get ? "nil" : "false"}; "
+             end
+      own = "return o.#{PREFIX}#{m}(n#{", x" if set}) if #{PREFIX}holder(o); " if @spaces.any?
+      "def #{PREFIX}held_#{m}(o, n#{", x" if set}); #{own}#{rest}end; "
     end
 
     def ivars
       calls = @nodes.grep(Prism::CallNode).select { |n| ACCESS.key?(n.name) }
-      return if calls.empty? || @nodes.grep(Prism::DefNode).any? { |n| ACCESS.key?(n.name) } || code.match?(/:instance_variable|\b(?:remove_instance_variable|instance_methods|public_methods|methods|define_method|class_eval|instance_eval|instance_exec|Marshal|method_added)\b/n)
+      return if calls.empty? || @nodes.grep(Prism::DefNode).any? { |n| ACCESS.key?(n.name) } || code.match?(/:instance_variable|\b(?:remove_instance_variable|instance_methods|public_methods|methods|define_method|class_eval|Marshal|method_added)\b/n)
+
+      # 足す関数が起こす NameError は、名前を持たない
+      return if calls.any? && @nodes.grep(Prism::CallNode).any? { |n| %i[name receiver].include?(n.name) && n.arguments.nil? && (n.receiver.is_a?(Prism::GlobalVariableReadNode) || n.receiver.is_a?(Prism::LocalVariableReadNode) && @nodes.grep(Prism::RescueNode).any? { |r| r.reference.respond_to?(:name) && r.reference.name == n.receiver.name }) }
 
       of_class = calls.select { |n| class_access?(n) }
       calls = calls.select { |n| access?(n) }
       names = @nodes.grep(Prism::ClassNode).map(&:name)
       # 本体のある例外クラスのインスタンス変数は、中身のクラス（ErrorPass）が持つ
       roots = @nodes.grep(Prism::ClassNode).select { |c| root?(c) && !names.include?(:"#{c.name}#{PREFIX}error") }.uniq(&:name)
-      return if calls.empty? && of_class.empty? || roots.empty? && calls.any?
+      return if calls.empty? && of_class.empty?
 
       @names = @nodes.filter_map { |n|
         case n
@@ -105,17 +139,19 @@ module SourceRewrite
       of_class.each { |n| @edits[n] = -> { access(n, of_class: true) } }
       used = calls.map(&:name).uniq
       single = of_class.map(&:name).uniq
-      held = calls.any? { |n| n.receiver && !n.receiver.is_a?(Prism::SelfNode) }
+      @held = calls.reject { |n| own_self?(n) }.map(&:name).uniq
+      held = @held.any?
       # クラスを値にしていれば、受け手がクラスそのもののこともある
       single |= used if held && (code.match?(/\.class\b|\b(?:inherited|included|extended)\b/n) || @nodes.grep(Prism::ConstantReadNode).any? { |n| passed?(n) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| own_space?(c) && c.name == n.name } })
-      # クラスに足した関数は、`singleton_methods` の答えに見える
-      return @edits.clear && nil if single.any? && code.match?(/\bsingleton_methods\b/n)
+      # クラスに足した関数は、`singleton_methods` の答えと、`M.method(:f)` の例外の文面に見える
+      return @edits.clear && nil if single.any? && code.match?(/\bsingleton_methods\b|\.method\b/n)
 
-      spaces = single.empty? ? roots : (roots + @nodes.grep(Prism::ModuleNode).select { |m| own_space?(m) }).uniq(&:name)
+      @spaces = spaces = single.empty? ? roots : (roots + @nodes.grep(Prism::ModuleNode).select { |m| own_space?(m) }).uniq(&:name)
       mark_writes if single.include?(:instance_variable_defined?)
       spaces.each { |c| add(c, c.is_a?(Prism::ClassNode) ? used : [], single) }
       @classes = single.empty? ? [] : spaces.grep(Prism::ClassNode).flat_map { |c| [c.name, *@nodes.grep(Prism::ClassNode).select { |x| own_space?(x) && top_root?(x) && above?(x, c) }.map(&:name)] }.uniq
-      used[0] if held
+      # 受け手のないもののクラスは、足したメソッドが答える
+      @held.uniq
     end
 
     def reopened? = @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
@@ -170,12 +206,22 @@ module SourceRewrite
       return false unless shape?(n)
       return !n.receiver.is_a?(Prism::ConstantReadNode) && !n.receiver.is_a?(Prism::ConstantPathNode) if n.receiver && !n.receiver.is_a?(Prism::SelfNode)
 
+      # ブロックは、別のオブジェクトを self にして動くかもしれない
+      return true if !own_self?(n)
+
       d = enclosing(n, Prism::DefNode)
       return false if d.nil? || !d.receiver.nil?
 
       c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode)
       # モジュールのメソッドは、クラスやモジュール自身に extend したときにも動く
       c.is_a?(Prism::ClassNode) ? !CORE_NAMES.include?(c.name) : c.is_a?(Prism::ModuleNode) && !reopened? && !code.match?(/\b(?:extend|extended|included|inherited|singleton_class)\b|class\s*<</n)
+    end
+
+    # 受け手が、足したメソッドを持つクラスのオブジェクトだと、文面からわかるか
+    def own_self?(n)
+      return false unless n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+
+      !code.match?(/\binstance_(?:eval|exec)\b/n) || enclosing(n, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode).then { |x| x.nil? || x.is_a?(Prism::DefNode) }
     end
 
     def shape?(n)
@@ -187,9 +233,9 @@ module SourceRewrite
     def access(n, of_class: false)
       args = n.arguments.arguments.each_with_index.map { |a, i| i.zero? && a.is_a?(Prism::SymbolNode) ? a.unescaped.inspect : text(a) }.join(", ")
       return "#{n.receiver ? text(n.receiver) : "self"}.#{PREFIX}#{n.name}(#{args})" if of_class
-      return "self.#{PREFIX}#{n.name}(#{args})" if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+      return "self.#{PREFIX}#{n.name}(#{args})" if own_self?(n)
 
-      "#{PREFIX}holder(#{text(n.receiver)}).#{PREFIX}#{n.name}(#{args})"
+      "#{PREFIX}held_#{n.name}(#{n.receiver ? text(n.receiver) : "self"}, #{args})"
     end
 
     # このファイルのクラスかモジュール自身のインスタンス変数を見るところ。受け手は、その定数か、クラスの関数の中の self

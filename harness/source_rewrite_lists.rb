@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_list_values"
+
 module SourceRewrite
   # メソッドの一覧と、クラスがメソッドを持つかの問い（`C.instance_methods(false)`・`C.method_defined?(:f)`・`x.methods` など）を、
   # 答えの値に書き換える（docs/decisions/2026-12-24-method-table.md）。
@@ -10,11 +13,12 @@ module SourceRewrite
   #
   # 答えは、ファイルの定義と同じ名前のメソッドを、名前のないクラス（写し）に上から順に定義していって、本物の CRuby に尋ねる。
   # ファイルのコードは動かさない。写しで追えない定義（def の中の define_method、条件つきの def など）が1つでもあれば、何も書き換えない。
+  # 値にしたクラスに尋ねる形は source_rewrite_list_values.rb。
   class ListPass < Pass
-    LISTS = %i[instance_methods public_instance_methods private_instance_methods protected_instance_methods singleton_methods methods].freeze
-    ASKS = %i[method_defined? public_method_defined? private_method_defined? protected_method_defined?].freeze
+    include Prelude
+    include ListValues
+
     WORDS = /\b(?:#{(LISTS + ASKS.map { _1.to_s.chomp("?") }).join("|")})\b/n
-    VISIBILITY = %i[public private protected].freeze
     # メソッドの表を変える呼び出し
     CHANGING = %i[attr attr_reader attr_writer attr_accessor define_method define_singleton_method alias_method remove_method undef_method include extend prepend public private protected
                   module_function private_class_method public_class_method class_eval instance_eval class_exec module_eval module_exec instance_exec eval const_set remove_const refine using
@@ -23,32 +27,38 @@ module SourceRewrite
     MAKERS = { Class: :new, Module: :new, Struct: :new, Data: :define }.freeze
     # 写しに尋ねるときに使う名前。クラスが自分で定義していたら追えない
     ASKED_WITH = %i[send public_send is_a? instance_of? hash eql? ancestors include? instance_method define_method define_singleton_method alias_method remove_method undef_method].freeze
+    # 名前の値から、メソッドを呼ぶか作るもの
+    BY_NAME = %i[send __send__ public_send method public_method instance_method to_proc inject reduce to_enum enum_for alias_method define_method].freeze
     # 順番によらない使い方
-    UNORDERED = %i[sort include? member? size length count empty? any? none?].freeze
+    UNORDERED = %i[sort include? member? size length count empty? any? none? class].freeze
 
     AT_ONCE = %i[each map select reject times upto downto each_with_index each_with_object filter_map flat_map find any? all? none? to_h sum sort_by group_by partition tap then inject reduce step].freeze
 
-    # 尋ねるところ。later は、後で動くかもしれないところ（def・ブロックの中）
-    Query = Struct.new(:node, :later, :value)
+    # 尋ねるところ。later は、後で動くかもしれないところ（def・ブロックの中）で、from・to は、動きうる最初と最後のトップレベルの文の番号
+    Query = Struct.new(:node, :later, :value, :from, :to)
 
     private
 
     def plan
-      return unless code.match?(WORDS)
+      @class_asks = class_asks
+      return unless code.match?(WORDS) || @class_asks.any?
       return if @nodes.grep(Prism::DefNode).any? { |n| ((LISTS + ASKS + %i[method_added singleton_method_added inherited included extended prepended]).include?(n.name)) }
 
       # `method(:attr_reader)` のように名前で渡すものと、`include` などを定義し直すもの
-      return if @nodes.of(Prism::SymbolNode, Prism::DefNode).any? { |n| (n.is_a?(Prism::SymbolNode) && CHANGING.include?(n.unescaped.to_sym)) || (n.is_a?(Prism::DefNode) && CHANGING.include?(n.name)) }
+      by_name = code.match?(/&(?!&)/n) || method_names.intersect?(BY_NAME) || @nodes.grep(Prism::CallNode).any? { |n| BY_NAME.include?(n.name) }
+      return if @nodes.of(Prism::SymbolNode, Prism::DefNode).any? { |n| (n.is_a?(Prism::SymbolNode) && by_name && CHANGING.include?(n.unescaped.to_sym)) || (n.is_a?(Prism::DefNode) && CHANGING.include?(n.name)) }
 
       @spaces = {}
       @tops = []
       @core = Hash.new { |h, k| h[k] = {} }
       @queries = []
       @seen = {}.compare_by_identity
-      @root.statements.body.each { |s| statement(s, Object, []) }
-        raise GiveUp if @nodes.any? { |n| changes?(n) && !@seen[n] }
+      @root.statements.body.each.with_index(1) { |s, i| statement(s, Object, []) if @at = i }
+      # `defined?(private :f)` の中は動かない
+      raise GiveUp if @nodes.any? { |n| changes?(n) && !@seen[n] && enclosing(n, Prism::DefinedNode).nil? }
 
       @queries.each { |q| answer(q) }
+      prepend_definitions { @list_helpers.join.b } if @list_helpers
     rescue GiveUp
       @edits.clear
     end
@@ -59,7 +69,7 @@ module SourceRewrite
       when Prism::CallNode
         return true if CHANGING.include?(n.name) || maker?(n)
 
-        %i[send __send__ public_send].include?(n.name) && (as = arguments(n)).any? && !(as[0].is_a?(Prism::SymbolNode) && !CHANGING.include?(as[0].unescaped.to_sym))
+        %i[send __send__ public_send].include?(n.name) && (as = arguments(n)).any? && !(as[0].is_a?(Prism::SymbolNode) && !CHANGING.include?(as[0].unescaped.to_sym)) && !sent_to_object?(n)
       else false
       end
     end
@@ -96,11 +106,11 @@ module SourceRewrite
     # 中の、まだ見ていない問いを集める
     def ask_inside(n, space, path, later: false)
       visit = lambda do |x, late|
-        x.compact_child_nodes.each { |c| visit.(c, late || x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::DefNode) || (x.is_a?(Prism::BlockNode) && !at_once?(x))) }
-        next unless x.is_a?(Prism::CallNode) && (LISTS + ASKS).include?(x.name)
+        x.compact_child_nodes.each { |c| visit.(c, late || x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::DefNode) || x.is_a?(Prism::PostExecutionNode) || (x.is_a?(Prism::BlockNode) && !at_once?(x))) }
+        next unless x.is_a?(Prism::CallNode) && ((LISTS + ASKS).include?(x.name) || @class_asks.include?(x))
 
         v = value(x, late && later_def?(x) ? nil : space, path)
-        @queries << Query.new(x, late, v) if v
+        @queries << Query.new(x, late, v, *(late ? runs(x) : [0, 0])) if v
       end
       visit.(n, later)
       changed_later
@@ -109,7 +119,7 @@ module SourceRewrite
     # 組み込みのメソッドが、その場で回すブロックか
     def at_once?(b)
       c = @parent[b]
-      c.is_a?(Prism::CallNode) && c.receiver && AT_ONCE.include?(c.name) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name }
+      c.is_a?(Prism::CallNode) && c.receiver && AT_ONCE.include?(c.name) && !code.match?(/\blazy\b|\bLazy\b/n) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name }
     end
 
     def later_def?(x) = !enclosing(x, Prism::DefNode).nil?
@@ -122,7 +132,17 @@ module SourceRewrite
 
     # 後で動くかもしれないところの問いは、これから先のどの時点でも同じ答えであること
     def changed_later
-      @queries.each { |q| q.value = :unknown if q.later && q.value != :unknown && q.value != value(q.node, nil, q.value.path) }
+      return if @quiet
+
+      @queries.each do |q|
+        next if !q.later || q.value == :unknown
+
+        # はじめて動く前と、最後に動いた後の変わり方は、答えに関わらない
+        next if @at > q.to
+
+        now = value(q.node, nil, q.value.path)
+        q.value = @at < q.from ? now || :unknown : merged(q.value, now)
+      end
     end
 
     def body(n, space, path)
@@ -134,9 +154,6 @@ module SourceRewrite
       stmts.body.each { |s| statement(s, space, path) }
       @default = outer
     end
-
-    # 組み込みのクラスを開いたもの。写しを作れないので、足した名前だけを覚える
-    Core = Struct.new(:real)
 
     def open_space(c, path)
       full = c.constant_path.is_a?(Prism::ConstantReadNode) ? [*path, c.name].join("::") : c.constant_path.slice
@@ -151,7 +168,9 @@ module SourceRewrite
         @spaces[full] = k
       end
       ask_inside(c.superclass, Object, path) if c.is_a?(Prism::ClassNode) && c.superclass
+      outer, @quiet = @quiet, @quiet || quiet?(c)
       body(c, k, [*path, c.name])
+      @quiet = outer
       changed_later
     end
 
@@ -170,6 +189,8 @@ module SourceRewrite
 
     # `C = Struct.new(:a)`・`C = Class.new(P) do … end`
     def make(s, path)
+      return @seen[s.value] = true if only_made?(s)
+
       k = built(s.value, path)
       @spaces[[*path, s.name].join("::")] = k
       body(s.value.block, k, path) if s.value.block.is_a?(Prism::BlockNode)
@@ -383,16 +404,14 @@ module SourceRewrite
 
     # --- 答え ---
 
-    # 問いの答え。result は true・false か、名前の並び。builtin は、組み込みのメソッドも入った並びか
-    Answer = Struct.new(:result, :builtin, :path)
-
     # 尋ねる呼び出し n の答え。space は、受け手を書かないときの self（わからなければ nil）
     def value(n, space, path)
       return nil if n.block
+      return responds(n, space, path) if n.name == :respond_to?
 
       as = arguments(n)
       if ASKS.include?(n.name)
-        k = receiver(n, space, path) or return nil
+        k = receiver(n, space, path) or return by_class(n, path)
         inherit = as.size < 2 || (as[1].is_a?(Prism::TrueNode) ? true : as[1].is_a?(Prism::FalseNode) ? false : (return nil))
         return nil unless as.size.between?(1, 2)
         return Answer.new(asked(k, n.name, literal(as[0]), inherit), false, path) if literal(as[0])
@@ -436,8 +455,12 @@ module SourceRewrite
 
     # harness が読み込んだライブラリのメソッドではないか
     def builtin_or_own?(k, m)
-      at = k.instance_method(m).source_location
-      at.nil? || at[0] == __FILE__ || at[0].start_with?("<internal:")
+      f = k.instance_method(m)
+      at = f.source_location
+      # json などの拡張ライブラリのメソッドには、場所がない
+      return f.owner.name.nil? || core?(f.owner.name[/\A\w+/]) if at.nil?
+
+      at[0] == __FILE__ || at[0].start_with?("<internal:")
     end
 
     def every(k, name, inherit)
@@ -463,7 +486,7 @@ module SourceRewrite
 
         return listed_names(c, :instance_methods, false, path)
       end
-      k = receiver(n, space, path) or return nil
+      k = receiver(n, space, path) or return by_class(n, path)
       listed_names(k, n.name, own, path)
     end
 
@@ -495,6 +518,8 @@ module SourceRewrite
     def answer(q)
       v = q.value
       return if v == :unknown || inside_edit?(q.node)
+      return by_class_edit(q.node, v.result[1]) if v.result.is_a?(Array) && v.result[0] == :by_class
+
       # 受け手を評価しないので、`C.new` は、作るときに何も起きないものだけ
       return if q.node.receiver.is_a?(Prism::CallNode) && !plain_new?(q.node.receiver, v.path)
       return @edits[q.node] = -> { v.result.to_s } if [true, false].include?(v.result)
@@ -552,7 +577,7 @@ module SourceRewrite
       end
       # `X.instance_methods - …` の右は、左と一緒に消える
       return if up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && %i[- &].include?(c.name) && @queries.any? { |q| descendants(c.receiver).any? { _1.equal?(q.node) } }
-      return if mixed || (names.size > 1 && !sorted && !unordered_use?(n))
+      return if mixed || (names.size > 1 && !sorted && !unordered_value?(n))
 
       @edits[n] = -> { "[#{names.map(&:inspect).join(", ")}]" }
     end
