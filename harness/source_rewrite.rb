@@ -1922,6 +1922,7 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_calls"
 require_relative "source_rewrite_core_constants"
+require_relative "source_rewrite_core_evals"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
 require_relative "source_rewrite_core_mixins"
@@ -2055,6 +2056,7 @@ module SourceRewrite
     CoreConstantPass,    # 開いた組み込みのクラスの本体の定数（source_rewrite_core_constants.rb）
     ErrorInitPass,       # 組み込みの例外クラスの initialize を置き換える def（source_rewrite_error_inits.rb）
     LiteralSendPass,     # 組み込みのクラスに足したメソッドの `x.public_send(:f)`（source_rewrite_literal_sends.rb）
+    CoreEvalPass,        # 組み込みのクラスを継承したクラスの `x.instance_eval { … }`（source_rewrite_core_evals.rb）
     CoreMixinPass,       # 開いた組み込みのクラスに include した、ほかでも使うモジュール（source_rewrite_core_mixins.rb）
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
     ClassNamePass,       # `A = Foo; class A` と `K.send(:f)`（source_rewrite_class_names.rb）

@@ -1,6 +1,19 @@
 # frozen_string_literal: true
 
 module SourceRewrite
+  # `Array`・`Hash`・`String` を継承したクラスを探す
+  module CoreChildren
+    private
+
+    def core_children? = @nodes.grep(Prism::ClassNode).any? { |c| core_child?(c) }
+
+    def core_child?(c)
+      return false unless c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode)
+
+      %i[Array Hash String].include?(c.superclass.name) || @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.superclass.name && !k.equal?(c) && k.location.start_offset < c.location.start_offset && core_child?(k) }
+    end
+  end
+
   # 組み込みのクラスに足したメソッドを、名前を書いて送る呼び出しを、ふつうの呼び出しにする（docs/decisions/2026-12-27-core-reopen-forms.md）。
   #
   #   class Object; def twice = yield(self); end
@@ -8,6 +21,8 @@ module SourceRewrite
   #
   # `send` は private のメソッドも呼ぶので、足した名前を private にしたり、トップレベルで定義したりしているファイルは元のまま残す。
   class LiteralSendPass < Pass
+    include CoreChildren
+
     SENDS = %i[send __send__ public_send].freeze
 
     private
@@ -33,14 +48,6 @@ module SourceRewrite
           (d.name == :attr_writer ? [] : names.map(&:to_sym)) + (d.name == :attr_reader ? [] : names.map { :"#{_1}=" })
         end
       end.uniq
-    end
-
-    def core_children? = @nodes.grep(Prism::ClassNode).any? { |c| core_child?(c) }
-
-    def core_child?(c)
-      return false unless c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode)
-
-      %i[Array Hash String].include?(c.superclass.name) || @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.superclass.name && !k.equal?(c) && k.location.start_offset < c.location.start_offset && core_child?(k) }
     end
 
     def direct(n, added)

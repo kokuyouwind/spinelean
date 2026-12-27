@@ -249,7 +249,16 @@ module SourceRewrite
       # 呼び分ける関数の中の `=~` は、呼び出し元の `$~` を書かない
       raise GiveUp if name == :=~ && (code.match?(/\$[~&`'+\d]|\blast_match\b|!~|\bString\s*===/n) || @nodes.any?(Prism::MatchWriteNode))
       # ほかの書き換えやライブラリの定義（harness/library_sources/）が足した呼び出しは、置き換える前のメソッドを呼ぶ
-      raise GiveUp if k.method_defined?(name) && code.match?(LIBRARY)
+      raise GiveUp if k.method_defined?(name) && code.match?(LIBRARY) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name))
+    end
+
+    # ほかの段が足した関数かクラスの中に、name の呼び出しがあるか
+    def library_calls?(name)
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).any? do |n|
+        next false unless n.is_a?(Prism::SymbolNode) ? n.unescaped == name.to_s : n.name == name
+
+        [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].any? { |k| (d = enclosing(n, k)) && d.name.to_s.include?(PREFIX) }
+      end
     end
 
     LIBRARY = /__sr_(?:library|stdin|env|out_of_model)/n
