@@ -18,7 +18,7 @@ module SourceRewrite
 
     BUILT_IN = %i[Comparable Enumerable Kernel].freeze
     # モジュールとクラスで答えが変わるものや、クラスの中身を見せるもの
-    SHOWN = /\b(?:superclass|allocate|subclasses|attached_object|ancestors|instance_methods|public_instance_methods|private_instance_methods|instance_method|public_instance_method|method_defined\?|included_modules|refine|using|remove_const|const_set|ObjectSpace|Marshal|singleton_class|TracePoint|binding|eval|instance_eval|class_eval|module_eval|class_exec|module_exec|define_method|full_message|detailed_message|set_temporary_name|const_source_location|inherited|class_variable_\w+|instance_of\?|undefined_instance_methods|dup|clone|autoload|owner|receiver)(?!\w)/n
+    SHOWN = /\b(?:superclass|allocate|subclasses|attached_object|ancestors|instance_methods|public_instance_methods|private_instance_methods|instance_method|public_instance_method|method_defined\?|included_modules|refine|using|remove_const|const_set|ObjectSpace|Marshal|singleton_class|TracePoint|binding|eval|instance_eval|class_eval|module_eval|class_exec|module_exec|define_method|full_message|detailed_message|set_temporary_name|const_source_location|inherited|class_variable_\w+|undefined_instance_methods|dup|clone|autoload|owner|receiver)(?!\w)/n
     MIXINS = %i[include extend prepend using refine].freeze
     # クラスだけにあるメソッドや、値の種類を聞くもの
     ASKS = %i[class new allocate superclass is_a? kind_of? respond_to? public_send send __send__ method].freeze
@@ -64,7 +64,7 @@ module SourceRewrite
     def module_name?(n) = BUILT_IN.include?(n.name) ? modules(n.name).empty? && !assigned.include?(n.name) : modules(n.name).any? && defined_before?(n)
 
     # ClassTreePass の関数が返すモジュールは、それを含むクラスより前に書いてある
-    def defined_before?(n) = modules(n.name).all? { |m| @parent[@parent[m]].is_a?(Prism::ProgramNode) } && !assigned.include?(n.name) && (enclosing(n, Prism::DefNode)&.name.to_s.match?(/\A#{PREFIX}(?:ancestors|subclasses|included_modules|superclass)\z/) || modules(n.name).first.location.end_offset <= n.location.start_offset)
+    def defined_before?(n) = modules(n.name).all? { |m| @parent[@parent[m]].is_a?(Prism::ProgramNode) } && !assigned.include?(n.name) && (enclosing(n, Prism::DefNode)&.name.to_s.match?(/\A#{PREFIX}(?:ancestors|subclasses|included_modules|superclass|class_name|class_to_s|class_inspect)\z/) || modules(n.name).first.location.end_offset <= n.location.start_offset)
 
     # クラスの値に extend しうるなら、M === そのクラス が真になる（意味論のクラスの値は、extend したものを覚えていない）
     def extends_class?(name)
@@ -133,6 +133,9 @@ module SourceRewrite
 
     # モジュールとクラスの違いを聞くところ
     def ask(n)
+      return class_of(n, n.receiver) if n.is_a?(Prism::CallNode) && n.name == :class && kind_helper?(n)
+      return if kind_helper?(n) && !(n.is_a?(Prism::ConstantReadNode) && n.name == :Module)
+
       if n.is_a?(Prism::ConstantReadNode) && n.name == :Module
         raise GiveUp unless compared?(n)
 
@@ -150,6 +153,9 @@ module SourceRewrite
       when :<, :<=, :>, :>=, :<=> then ordered(n, r)
       end
     end
+
+    # KindPass が足した関数の中か
+    def kind_helper?(n) = KindPass.added?(enclosing(n, Prism::DefNode)&.name)
 
     # 継承の関係の比較 `x < y`。モジュールは Object の子ではないので、クラスの値を比べるときは対象外で止める
     def ordered(n, r)
@@ -189,7 +195,7 @@ module SourceRewrite
       return if r.nil? || (r.is_a?(Prism::SelfNode) && !module_self?(n)) || only_rescued?(r) || (r.is_a?(Prism::GlobalVariableReadNode) && r.name == :$!)
       raise GiveUp if n.arguments || n.block || n.safe_navigation? || @nodes.grep(Prism::DefNode).any? { |d| d.name == :class }
 
-      @edits[n] = -> { "#{PREFIX}class_of(#{text(r)})" }
+      @edits[n] = -> { "#{PREFIX}module_or_class(#{text(r)})" }
       @asked_class = true
       @kept_class ||= !consumed?(n)
     end
@@ -206,6 +212,7 @@ module SourceRewrite
       when Prism::WhenNode then n.conditions.any? { |c| loose?(c) }
       when Prism::PinnedVariableNode, Prism::PinnedExpressionNode then true
       when Prism::CallNode
+        return false if kind_helper?(n)
         return n.receiver && loose?(n.receiver) if n.name == :===
 
         %i[grep grep_v any? all? none? one? slice_before slice_after is_a? kind_of?].include?(n.name) && arguments(n).any? { |a| loose?(a) }
@@ -226,7 +233,7 @@ module SourceRewrite
       raise GiveUp if @kept_class && @nodes.of(Prism::WhenNode, Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::CallNode).any? { |n| pattern?(n) }
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :name && d.receiver }
 
-      prepend_definitions { "def #{PREFIX}class_of(x); k = x.class; k == Class && #{names.map(&:to_s).inspect}.include?(x.name) ? Module#{PREFIX}v : k; end;" }
+      prepend_definitions { "def #{PREFIX}module_or_class(x); k = x.class; k == Class && #{names.map(&:to_s).inspect}.include?(x.name) ? Module#{PREFIX}v : k; end;" }
     end
 
     # 例外の文面の `for class M` を `for module M` に戻す。どのクラスかわからない `Class` があれば、対象外で止める

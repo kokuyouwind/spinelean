@@ -231,7 +231,7 @@ module SourceRewrite
 
     def readable?(s)
       case s
-      when Prism::DefNode, Prism::AliasMethodNode, Prism::ConstantWriteNode, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode, Prism::InstanceVariableWriteNode, Prism::ClassVariableWriteNode then true
+      when Prism::DefNode, Prism::AliasMethodNode, Prism::ConstantWriteNode, Prism::SingletonClassNode, Prism::ClassNode, Prism::ModuleNode, Prism::InstanceVariableWriteNode, Prism::ClassVariableWriteNode, Prism::GlobalVariableWriteNode then true
       when Prism::CallNode then BODY.include?(s.name) || !s.receiver.nil? || %i[puts p print].include?(s.name) || s.name.start_with?(PREFIX)
       end
     end
@@ -399,11 +399,26 @@ module SourceRewrite
       c.name
     end
 
+    # クラス k の本体の途中で動く呼び出しの後に、メソッドを足しうる文があるか。途中で尋ねると、まだないものがある
+    def called_mid_body?(k)
+      spaces[k].any? do |c|
+        i = body_of(c).index { |s| !s.is_a?(Prism::DefNode) && [s, *descendants(s)].any? { |x| x.is_a?(Prism::CallNode) && !BODY.include?(x.name) } }
+        i && body_of(c).drop(i + 1).any? { |s| !(s.is_a?(Prism::DefNode) && s.receiver.nil?) && !(s.is_a?(Prism::CallNode) && !BODY.include?(s.name)) }
+      end
+    end
+
     # クラス k 自身の表。k を後で開き直したり、k の値の前に尋ねたりするものは nil
     def self_table(k, n)
       # モジュールの定義し直しは、extend でクラス自身の答えになりうる
       return nil if (@owned.keys + @missing.keys).any? { |m| spaces[m][0].is_a?(Prism::ModuleNode) }
-      return nil if late_names.any? && (names_of(arguments(n).first(1))&.first&.to_s.then { _1.nil? || late_names.include?(_1) })
+      # BEGIN は、書いた場所より前に動く
+      return nil if enclosing(n, Prism::PreExecutionNode)
+
+      later = late_names
+      # その場で動く文より前に書いた def は、もうある
+      later -= tops.select { |d| d.is_a?(Prism::DefNode) && d.location.end_offset <= n.location.start_offset }.map { _1.name.to_s } if enclosing(n, Prism::DefNode).nil?
+      return nil if later.any? && (names_of(arguments(n).first(1))&.first&.to_s.then { _1.nil? || later.include?(_1) })
+      return nil if spaces[k] && !enclosing(n, Prism::DefNode).nil? && called_mid_body?(k)
       return nil if spaces[k] && enclosing(n, Prism::DefNode).nil? && spaces[k][0].location.end_offset > n.location.start_offset && !enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.equal?(spaces[k][0])
 
       table(k, true)
@@ -488,12 +503,14 @@ module SourceRewrite
         if (t = known_table(k, special?(k)))
           out << arm(instance_test(k), t)
         elsif hidden_in_line?(k)
-          t = hidden_names(k)
-          test = within(t, "n")
+          hidden = hidden_names(k)
+          test = within(hidden, "n")
           out << (test == "false" ? "" : "return all ? true : false if #{instance_test(k)} && #{test}; ")
           # 上のクラスで隠したものを、下のクラスが public にしている
-          raise GiveUp if ups(k).any? { |u| spaces[u] && (hidden_names(u) - t).any? { |m| @names.nil? || @names.include?(m) } }
+          raise GiveUp if ups(k).any? { |u| spaces[u] && (hidden_names(u) - hidden).any? { |m| @names.nil? || @names.include?(m) } }
         end
+        # 表のないクラスの値を、この後に並ぶ上のクラスの表で答えてしまう
+        raise GiveUp if t.nil? && ups(k).any? { |u| files.include?(u) && known_table(u, special?(u)) }
       end
       records = @nodes.grep(Prism::ConstantWriteNode).select { |n| record?(n.value) && top_write?(n) }.map(&:name).uniq
       records.each { |k| out << arm(instance_test(k), table(k, false)) }

@@ -6,9 +6,9 @@ namespace SpinelSem.FromRuby.SwappedCodec
 
 open SpinelSem
 
-/-- `def __sr_class_of(x)` -/
-def «__sr_class_of» : MethodDef where
-  name := "__sr_class_of"
+/-- `def __sr_module_or_class(x)` -/
+def «__sr_module_or_class» : MethodDef where
+  name := "__sr_module_or_class"
   params := ["x"]
   body := (.seq (.assign "k" (.send .nil "%conv" [(.str "%class"), (.var "x")])) (.ite (.andOp (.binop .eq (.var "k") (.send .nil "%conv" [(.str "%class_const"), (.str "Class")])) (.send (.arr [(.str "ShiftCodec"), (.str "MirrorCodec"), (.str "Comparable")]) "include?" [(.send (.var "x") "name" [])])) (.send .nil "%conv" [(.str "%class_const"), (.str "Module")]) (.var "k")))
 
@@ -56,11 +56,11 @@ def «round_trip» : MethodDef where
 
 /-- `tests/programs/swapped_codec.rb` のプログラム全体。`args` は、起動のときに渡した引数の列（`ARGV`）。 -/
 def programWith (args : List String) : Program := [
-  .defn «__sr_class_of»,
+  .defn «__sr_module_or_class»,
   .classDef «ShiftCodec»,
   .classDef «MirrorCodec»,
   .defn «round_trip»,
-  .expr (.seq (.constSet "ARGV" (.arr (args.map .str))) (.sendBlock (.arr [(.send .nil "%conv" [(.str "%class_const"), (.str "ShiftCodec")]), (.send .nil "%conv" [(.str "%class_const"), (.str "MirrorCodec")])]) "each" [] ["codec"] ["codec"] (.puts [(.interp [(.var "codec"), (.str " "), (.call "__sr_class_of" [(.var "codec")]), (.str " "), (.send (.var "codec") "encode" [(.int 5), (.int 3)]), (.str " "), (.call "round_trip" [(.var "codec"), (.int 5), (.int 3)])])]))),
+  .expr (.seq (.constSet "ARGV" (.arr (args.map .str))) (.sendBlock (.arr [(.send .nil "%conv" [(.str "%class_const"), (.str "ShiftCodec")]), (.send .nil "%conv" [(.str "%class_const"), (.str "MirrorCodec")])]) "each" [] ["codec"] ["codec"] (.puts [(.interp [(.var "codec"), (.str " "), (.call "__sr_module_or_class" [(.var "codec")]), (.str " "), (.send (.var "codec") "encode" [(.int 5), (.int 3)]), (.str " "), (.call "round_trip" [(.var "codec"), (.int 5), (.int 3)])])]))),
   .expr (.assign "chosen" (.ite (.send (.const "ARGV") "empty?" []) (.send .nil "%conv" [(.str "%class_const"), (.str "MirrorCodec")]) (.send .nil "%conv" [(.str "%class_const"), (.str "ShiftCodec")]))),
   .expr (.puts [(.binop .eq (.var "chosen") (.send .nil "%conv" [(.str "%class_const"), (.str "MirrorCodec")]))]),
   .expr (.puts [(.send (.send (.arr [(.int 1), (.str "a"), (.sym "b"), .nil]) "grep" [(.send .nil "%conv" [(.str "%class_const"), (.str "Comparable")])]) "size" [])])]
@@ -76,8 +76,8 @@ namespace SpinelSem.FromRuby.SwappedCodec.Code
 
 open SpinelSem
 
-/-- `def __sr_class_of(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
-def «__sr_class_of» (call : Callee) : RubyM Value := do
+/-- `def __sr_module_or_class(x)` を翻訳した Lean のコード（引数はローカル変数 `x`）。 -/
+def «__sr_module_or_class» (call : Callee) : RubyM Value := do
   let _ ← assign "k" (← dispatch call .nil "%conv" [← strLit "%class", ← var "x"])
   if (← andM (do binop .eq (← var "k") (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Class"])) (do dispatch call (← arrLit [← strLit "ShiftCodec", ← strLit "MirrorCodec", ← strLit "Comparable"]) "include?" [← dispatch call (← var "x") "name" []])).truthy then
     dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Module"]
@@ -85,8 +85,8 @@ def «__sr_class_of» (call : Callee) : RubyM Value := do
     var "k"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
-theorem «__sr_class_of_eq» (call : Callee) : denote call SwappedCodec.«__sr_class_of».body = «__sr_class_of» call := by
-  simp only [SwappedCodec.«__sr_class_of», «__sr_class_of», denote_unfold] <;> rfl
+theorem «__sr_module_or_class_eq» (call : Callee) : denote call SwappedCodec.«__sr_module_or_class».body = «__sr_module_or_class» call := by
+  simp only [SwappedCodec.«__sr_module_or_class», «__sr_module_or_class», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
 /-- `class ShiftCodec` の `def self.encode(n, key)` を翻訳した Lean のコード。 -/

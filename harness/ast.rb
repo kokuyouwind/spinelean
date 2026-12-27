@@ -245,6 +245,8 @@ module SpinelAst
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
                     StringIO Method].freeze
+  # 意味論の is_a? が受け取らず、クラスの値の === だけが答える組み込みのクラス（docs/decisions/2026-12-27-reflection-calls.md）
+  VALUE_KINDS = %w[Regexp MatchData Encoding Class].freeze
   # docs/decisions/2026-12-22-freeze.md: 組み込みの本体が Ruby の式で、ブロックを呼んだ後で書き換えるメソッド。CRuby はブロックを呼ぶ前に
   # 凍結を調べるので、freeze のあるプログラムでは受け手を `nil.%conv("%thawed", recv)` に包む（印は freeze_mark）
   FREEZE_GUARD = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! uniq! fill sort! transform_values!
@@ -3322,6 +3324,11 @@ module SpinelAst
       raise Unsupported, "#{node.name} without a single class argument (#{loc(node)})"
     end
     name = c.name.to_s
+    if VALUE_KINDS.include?(name) && class_value_name?(name)
+      # `x.is_a?(Regexp)` は `Regexp === x`。定数を読んでも何も起きないので、x と順を入れ替えてよい
+      class_value_check(c)
+      return { t: "send", recv: { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name }] }, name: "===", args: [expr(node.receiver)] }
+    end
     unless IS_A_CLASSES.include?(name) || EXC_CLASSES.include?(name) || @class_names.include?(name) || @module_defs.key?(name)
       raise Unsupported, "#{node.name}(#{name}) (#{loc(c)})"
     end

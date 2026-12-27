@@ -617,6 +617,19 @@ module SourceRewrite
       end.uniq.freeze
     end
 
+    # names のどれかを、`undef is_a?`・`undef_method :is_a?` などで取り消しうるか。名前がわからなければ、どれでもありうる
+    def undone?(names)
+      undoes = %i[undef_method remove_method]
+      @nodes.of(Prism::UndefNode, Prism::CallNode).any? do |n|
+        as = n.is_a?(Prism::UndefNode) ? n.names : n.arguments&.arguments || []
+        # `send(:undef_method, :is_a?)`
+        as = as.drop(1) if (sent = %i[send __send__ public_send].include?(n.is_a?(Prism::CallNode) && n.name) && as[0].is_a?(Prism::SymbolNode) && undoes.include?(as[0].unescaped.b.to_sym))
+        next false unless n.is_a?(Prism::UndefNode) || sent || undoes.include?(n.name)
+
+        as.any? { |a| !(a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) || names.include?(a.unescaped.b.to_sym) }
+      end
+    end
+
     # 値の分類と、例外の文に出るクラスの名前に使うメソッド。定義し直してあると、書き換えた後だけそれを呼ぶ
     CLASSIFIERS = %i[class is_a? nil?].freeze
     CLASS_TEXTS = %i[name to_s].freeze
@@ -848,7 +861,72 @@ module SourceRewrite
       c.is_a?(Prism::ClassNode) ? c : nil
     end
 
+    # クラス自身の `name` が、文字列を作るほかに何かをしうるか。NoMethodError の文面に入る名前は、CRuby では message を読むときに尋ねる
+    def busy_class_name?
+      @nodes.of(Prism::DefNode).any? { |d| d.name == :name && (singleton_def?(d) || code.match?(/\bextend\b/n)) && descendants(d).any? { |x| x.is_a?(Prism::CallNode) || x.is_a?(Prism::YieldNode) || x.class.name.match?(/Write|Super/) } }
+    end
+
     def singleton_def?(d) = d.receiver.is_a?(Prism::SelfNode) || enclosing(d, Prism::ClassNode, Prism::SingletonClassNode).is_a?(Prism::SingletonClassNode)
+
+    # このファイルが、値を持つ組み込みのクラスを開き直すか継承しているか。組み込みの値も、インスタンス変数を持ちうる
+    def extended_core?
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? do |c|
+        (CORE_NAMES - %i[Object]).include?(c.name) || (c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && (CORE_NAMES - CORE_ERRORS - %i[Object]).include?(c.superclass.name))
+      end
+    end
+
+    IVAR_WRITE = /::InstanceVariable\w*(?:Write|Target)Node\z/
+
+    # 組み込みの値に、インスタンス変数を入れうるか。`s.instance_eval { @x = 1 }`・`def s.put = @x = 1`・`s.extend(M)` の M の代入
+    def ivars_on_values?
+      return @ivars_on_values unless @ivars_on_values.nil?
+
+      extends = @nodes.of(Prism::CallNode).any? { |n| n.name == :extend && n.receiver && ![Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode].include?(n.receiver.class) }
+      evals = code.match?(/\binstance_(?:eval|exec)\b|\bdefine_singleton_method\b/n)
+      @ivars_on_values = @nodes.any? do |n|
+        next false unless n.class.name.match?(IVAR_WRITE) || n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr attr_writer attr_accessor].include?(n.name)
+
+        d = enclosing(n, Prism::DefNode)
+        s = enclosing(n, Prism::SingletonClassNode)
+        evals && enclosing(n, Prism::BlockNode, Prism::LambdaNode) || extends && enclosing(n, Prism::ClassNode, Prism::ModuleNode).is_a?(Prism::ModuleNode) ||
+          !d.nil? && !d.receiver.nil? && !class_receiver?(d.receiver) || !s.nil? && !class_receiver?(s.expression)
+      end
+    end
+
+    def class_receiver?(r) = r.is_a?(Prism::SelfNode) || r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)
+
+    # 同じ名前の定数に、2つ以上の値を入れうるか
+    def renewed_constants?
+      made = @nodes.select { |n| n.class.name.match?(/::Constant(?:Path)?\w*(?:Write|Target)Node\z/) }
+      return true if code.match?(/\b(?:remove_const|const_set)\b/n) || made.any? { |n| !n.is_a?(Prism::ConstantWriteNode) }
+
+      names = made.map(&:name)
+      names.uniq.size != names.size || names.intersect?(@nodes.of(Prism::ClassNode, Prism::ModuleNode).map(&:name))
+    end
+
+    # `Class.new(C)` で、名前のない下のクラスを作りうるか（括弧がなくても、`Class.send(:new, C)` でも）
+    def subclass_made?
+      @nodes.of(Prism::CallNode).any? { |n| (n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)) && n.receiver.name == :Class && (n.name == :new ? !n.arguments.nil? : %i[send __send__ public_send method].include?(n.name)) }
+    end
+
+    # 足す関数の中で、値 x がファイルのクラス（かモジュール）name かを調べる式。name を定義する前に関数が動きうるなら、定数を読まずに名前で比べる
+    def class_value_test(x, name, a_module, renamed: false)
+      first = @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).find { |c| c.name.to_s == name.to_s }
+      return a_module ? "#{x}.class == Module && #{x} == #{name}" : "#{name} == #{x}" if first.nil? || !code_before?(first)
+      raise GiveUp unless @parent[@parent[first]].is_a?(Prism::ProgramNode)
+      # 自分の to_s を持つクラスは、名前と違う文面になる。renamed は、その定義を改名した後のとき
+      raise GiveUp if !renamed && @nodes.grep(Prism::DefNode).any? { |d| d.name == :to_s && singleton_def?(d) }
+
+      "#{x}.class == #{a_module ? "Module" : "Class"} && #{x}.to_s == #{name.to_s.inspect}"
+    end
+
+    # トップレベルの文 s より前に、動くコードがあるか
+    def code_before?(s)
+      top = s
+      top = @parent[top] until @parent[@parent[top]].is_a?(Prism::ProgramNode)
+      @root.statements.body.take_while { |t| !t.equal?(top) }.any? { |t| ![Prism::DefNode, Prism::AliasMethodNode].any? { |k| t.is_a?(k) } && [t, *descendants(t)].any? { |x| x.is_a?(Prism::CallNode) || x.is_a?(Prism::EmbeddedStatementsNode) } } ||
+        (top.equal?(s) ? false : descendants(top).any? { |x| x.is_a?(Prism::CallNode) && x.location.start_offset < s.location.start_offset })
+    end
 
     # ファイルの中で継承されているクラスか（されていれば、self のクラスは決まらない）
     def inherited?(name) = @nodes.grep(Prism::ClassNode).any? { |k| k.superclass.respond_to?(:name) && k.superclass.name == name }
@@ -1928,6 +2006,7 @@ require_relative "source_rewrite_class_enumerable"
 require_relative "source_rewrite_class_names"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_statements"
+require_relative "source_rewrite_class_texts"
 require_relative "source_rewrite_class_tree"
 require_relative "source_rewrite_class_values"
 require_relative "source_rewrite_class_variables"
@@ -1992,6 +2071,7 @@ require_relative "source_rewrite_io_buffer"
 require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
 require_relative "source_rewrite_keyword_calls"
+require_relative "source_rewrite_kinds"
 require_relative "source_rewrite_lacks"
 require_relative "source_rewrite_lacks_bare"
 require_relative "source_rewrite_last_match"
@@ -2150,6 +2230,8 @@ module SourceRewrite
     EarlyNamePass,       # まだ動いていない def の名前（source_rewrite_top_names.rb）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
+    ClassTextPass,       # クラス自身の `def self.name`・`def self.to_s`・`def self.inspect`（source_rewrite_class_texts.rb）
+    KindPass,            # `x.is_a?(k)`・`x.instance_of?(k)` と `x.is_a?(Class)` など（source_rewrite_kinds.rb）
     ClassEnumerablePass, # `extend Enumerable` したクラス（source_rewrite_class_enumerable.rb）
     ModuleBodyPass,      # モジュールの本体で動く文と、attr_writer・attr_accessor（source_rewrite_bodies.rb）
     RecordClassPass,     # Struct・Data で作ったクラスの `def self.f`（source_rewrite_record_class.rb）

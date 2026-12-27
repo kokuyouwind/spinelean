@@ -188,6 +188,7 @@ check-multi: proc-check
 check-multi: random-use-check
 check-multi: random-value-check
 check-multi: range-value-check
+check-multi: reflection-call-check
 check-multi: reflection-check
 check-multi: regexp-syntax-check
 check-multi: required-files-check
@@ -952,6 +953,16 @@ bare-call-check: $(LEAN_DEP)
 .PHONY: error-fields-check
 error-fields-check: $(LEAN_DEP)
 	$(CRUBY) harness/error_fields_check.rb
+
+# クラスや名前を実行時に決める呼び出しの書き換え（harness/source_rewrite_kinds.rb・source_rewrite_class_texts.rb・source_rewrite_list_values.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-27-reflection-calls.md）
+.PHONY: reflection-call-check
+reflection-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/reflection_call_check.rb --kind kinds --count 100
+	$(CRUBY) harness/reflection_call_check.rb --kind ivars --count 100
+	$(CRUBY) harness/reflection_call_check.rb --kind defineds --count 100
+	$(CRUBY) harness/reflection_call_check.rb --kind texts --count 100
+	$(CRUBY) harness/reflection_call_check.rb --kind lists --count 100
+	$(CRUBY) harness/reflection_call_check.rb --kind ids --count 100
 
 .PHONY: reflection-check
 reflection-check: $(LEAN_DEP)

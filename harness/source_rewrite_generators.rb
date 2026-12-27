@@ -460,11 +460,21 @@ module SourceRewrite
     # Enumerator の本体の値になった Yielder の、クラスを見るところがありうるか。表示するところは、意味論の対象外で止まる
     def yielder_seen?
       used = @nodes.grep(Prism::CallNode).any? { |n| (n.name == :result || (RETURNS.include?(n.name) && n.block && !dropped?(n))) }
-      return false unless used
+      return false unless used || @nodes.of(Prism::YieldNode).any? { |n| passed_on?(n) }
       return true if code.match?(/\b(?:is_a\?|kind_of\?|instance_of\?|===|when|message|full_message)(?!\w)|\bcase\b.*\bin\b/n)
 
       @nodes.grep(Prism::CallNode).any? { |n| n.name == :class && !n.receiver.nil? && !classed?(n.receiver) }
     end
+
+    # `yield` の値を、引数にするか、変数に入れるか
+    def passed_on?(n)
+      while (n = @parent[n]) && !LATER.include?(n.class)
+        return true if n.is_a?(Prism::ArgumentsNode) || n.class.name.match?(/Write/)
+      end
+      false
+    end
+
+    LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].freeze
 
     # 値を捨てるか、表示するだけか
     def dropped?(n)

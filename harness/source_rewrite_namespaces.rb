@@ -55,12 +55,26 @@ module SourceRewrite
   # 使う側は、名前の変わったクラスの値か（class_value?）と、名前を戻す文面（back）を定める
   module ShownNames
     SHOWN = %i[message inspect to_s name].freeze
+    TEXT_CALLS = %i[to_s name join].freeze
     # クラスを引数にとり、名前を見せない組み込みのメソッド
     CLASS_ARGS = %i[is_a? kind_of? instance_of? include extend raise fail == != equal? === < <= > >=].freeze
 
     private
 
     def space_node?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+
+    # クラス自身の name・to_s・inspect が、文字列でない値を返しうるか。名前を戻す文面（back）は文字列でしか動かない
+    def odd_class_texts?
+      @nodes.of(Prism::DefNode).any? do |d|
+        next unless %i[name to_s inspect].include?(d.name) && singleton_def?(d) && !enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name.to_s.include?(PREFIX.delete_suffix("_"))
+
+        !d.body.is_a?(Prism::StatementsNode) || !string?(d.body.body.last) || descendants(d).any?(Prism::ReturnNode)
+      end
+    end
+
+    def string?(x)
+      x.is_a?(Prism::StringNode) || x.is_a?(Prism::InterpolatedStringNode) || (x.is_a?(Prism::CallNode) && %i[+ * upcase downcase capitalize].include?(x.name) && string?(x.receiver))
+    end
 
     def names
       own = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym }
@@ -87,7 +101,7 @@ module SourceRewrite
     def show_call(n, own)
       if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
         class_value(n)
-      elsif %i[p pp].include?(n.name) && n.receiver.nil? && !own.include?(n.name)
+      elsif %i[p pp].include?(n.name) && n.receiver.nil? && !method_names.include?(n.name)
         show_p(n)
       elsif SHOWN.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil?
         name_call(n, own)
@@ -212,7 +226,10 @@ module SourceRewrite
       @nodes.grep(Prism::DefNode).none? { |d| d.name == @parent[par].name }
     end
 
-    def texted_call?(c) = c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print].include?(c.name)
+    def texted_call?(c) = c.is_a?(Prism::CallNode) && (c.receiver.nil? || standard_stream?(c.receiver)) && %i[puts print].include?(c.name)
+
+    # `$stdout.puts k` の受け手
+    def standard_stream?(r) = r.is_a?(Prism::GlobalVariableReadNode) ? %i[$stdout $stderr $>].include?(r.name) : r.is_a?(Prism::ConstantReadNode) && %i[STDOUT STDERR].include?(r.name)
 
     # `x.class` を直した `(Time__sr_v == (t = x.class) ? Time : t)`（HiddenClass#asked_class）の、`t = x.class` から見た全体。値の行き先は全体と同じ
     def asked_whole(w)
@@ -254,14 +271,40 @@ module SourceRewrite
     # クラスが変数や引数に入って行き先がわからないとき、何が入っているかわからない値を文字列にするところがあれば、名前が見えることがある
     def hidden_names!
       @nodes.each do |n|
-        next if @edits[n] || plain?(n) || guarded_text?(n)
+        next if @edits[n] || guarded_text?(n)
+        next text_back(n) if n.is_a?(Prism::CallNode) && TEXT_CALLS.include?(n.name) && n.receiver && !plain?(n.receiver) && (n.name == :join || n.arguments.nil?) && n.block.nil?
+        next each_text_back(n) if n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && [*TEXT_CALLS, :inspect].include?(n.block.expression.unescaped.b.to_sym)
+        next if plain?(n)
         # `x.to_s(8)`。クラスの to_s は引数を取らない
         next if n.is_a?(Prism::CallNode) && n.name == :to_s && n.arguments
 
         text = n.is_a?(Prism::CallNode) && n.receiver && %i[name to_s to_sym join full_message format % << + to_str].include?(n.name) && !plain?(n.receiver) && !@edits[n]
+        # `io.puts k` の io は、標準出力かもしれない
+        text ||= n.is_a?(Prism::CallNode) && n.receiver && %i[puts print write].include?(n.name) && !n.arguments&.arguments.to_a.all? { |a| plain?(a) }
         raise GiveUp if text || (n.is_a?(Prism::CallNode) && %i[format sprintf printf hash].include?(n.name))
         raise GiveUp if texted?(n) && !@edits[n]
       end
+    end
+
+    # 値のわからないものの to_s・name・join。文字列に出した先の名前が入っているときだけ戻し、ほかは同じ値のまま返す
+    def text_back(n)
+      raise GiveUp if n.safe_navigation?
+
+      @edits[n] = -> { unhidden(inner(n)) }
+    end
+
+    def unhidden(text)
+      t = temp
+      "((#{t} = ".b + text + ").is_a?(String) && #{t}.include?(\"#{PREFIX}\") ? #{t}#{back} : #{t})".b
+    end
+
+    # `xs.map(&:to_s)`
+    def each_text_back(n)
+      raise GiveUp unless ShownFormPass::ONE_BY_ONE.include?(n.name) && n.receiver && n.arguments.nil? && !heredocs_in?(n) && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name }
+
+      v = temp
+      name = n.block.expression.unescaped
+      @edits[n] = -> { "#{text(n.receiver)}#{n.call_operator}#{n.name} { |#{v}| ".b + unhidden("#{v}.#{name}") + " }".b }
     end
 
     # FilePass・ErrnoPass・IoBufferPass が足した定義の中か。値を文字列にする所（`Files__sr.string`）が、名前の変わったクラスを自分で断る
@@ -381,7 +424,11 @@ module SourceRewrite
       raise GiveUp if @table.any? { |_, e| e.hoisted && e.kind != :value && !e.node.is_a?(Prism::ModuleNode) } && @nodes.grep(Prism::CallNode).any? { |n| (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && SHOWN.include?(n.name) && n.arguments.nil? && !own_name?(n) }
       containers.each { |n| @edits[n] = -> { container_text(n) } if split?(n) }
       @records = @table.any? { |_, e| e.hoisted && e.kind == :record }
-      names if @table.any? { |_, e| e.hoisted && e.kind != :value }
+      if @table.any? { |_, e| e.hoisted && e.kind != :value }
+        raise GiveUp if odd_class_texts?
+
+        names
+      end
     rescue GiveUp
       @edits.clear
     end

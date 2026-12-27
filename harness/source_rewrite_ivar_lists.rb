@@ -24,7 +24,7 @@ module SourceRewrite
     BRANCHES = [Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode, Prism::BeginNode, Prism::RescueModifierNode, Prism::AndNode, Prism::OrNode].freeze
     WRITES = [Prism::InstanceVariableWriteNode, Prism::InstanceVariableTargetNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableOperatorWriteNode].freeze
     # 組み込みの値。このファイルで変数を足していなければ、変数を持たない
-    PLAIN = %w[Integer Float String Symbol Array Hash Range TrueClass FalseClass].freeze
+    PLAIN = %w[Integer Float String Symbol Array Hash Range TrueClass FalseClass Rational Complex].freeze
 
     private
 
@@ -32,10 +32,13 @@ module SourceRewrite
       calls = @nodes.grep(Prism::CallNode).select { |n| list?(n) }
       # 名前が実行時に決まり、`send(:instance_variable_set, …)` もあると、ReflectionPass が書き換えないので、入れた変数の名前がわからない
       return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| named_set?(n) } && @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_variable_set && !named?(n.arguments&.arguments&.first) }
-      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.include?(:instance_variables)
+      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.intersect?(%i[instance_variables frozen? respond_to?])
+
+      # 名前のわからない変数
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && %i[attr_writer attr_accessor].include?(n.name) && (n.arguments&.arguments || []).any? { |a| !named?(a) && !(a.is_a?(Prism::SplatNode) && a.expression.is_a?(Prism::ArrayNode) && a.expression.elements.all? { named?(_1) }) } }
 
       @classes = @nodes.grep(Prism::ClassNode).select { |c| plain_class?(c) }
-      return if @classes.empty? || @classes.map(&:name).uniq.size != @classes.size
+      return if @classes.map(&:name).uniq.size != @classes.size
 
       calls.select! { |n| own?(n) || (n.receiver && !n.receiver.is_a?(Prism::SelfNode) && ![Prism::ConstantReadNode, Prism::ConstantPathNode].any? { |k| n.receiver.is_a?(k) }) }
       return if calls.empty?
@@ -43,10 +46,9 @@ module SourceRewrite
       calls.each { |n| @edits[n] = -> { own?(n) ? "self.#{PREFIX}ivars(#{ordered?(n)})" : "#{PREFIX}ivars_of(#{text(n.receiver)}, #{ordered?(n)})" } }
       track if tracked?(calls)
       @classes.each { |c| add(c) }
-      set = @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_variable_set && !n.receiver.nil? }
       prepend_definitions do
-        "def #{PREFIX}ivars_of(o, ordered); return o.#{PREFIX}ivars(ordered) if o.respond_to?(:#{PREFIX}ivars); " \
-          "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless set}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
+        "def #{PREFIX}ivars_of(o, ordered); #{"return o.#{PREFIX}ivars(ordered) if o.respond_to?(:#{PREFIX}ivars); " if @classes.any?}" \
+          "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless extended_core? || ivars_on_values?}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
       end
     end
 
@@ -91,9 +93,17 @@ module SourceRewrite
       }.reject { _1.start_with?("@#{PREFIX}") }.uniq
     end
 
+    # `attr_accessor :a`・`attr_accessor(*%i[a b])` の名前。変数の名前を計算して値を入れるファイルでは、`attr_reader :a` の @a にも入りうる
     def accessor?(n)
-      up = @parent[@parent[n]]
-      up.is_a?(Prism::CallNode) && %i[attr_writer attr_accessor].include?(up.name)
+      up = @parent[n]
+      up = @parent[up] while [Prism::ArgumentsNode, Prism::SplatNode, Prism::ArrayNode].any? { up.is_a?(_1) }
+      up.is_a?(Prism::CallNode) && (%i[attr_writer attr_accessor].include?(up.name) || %i[attr attr_reader].include?(up.name) && computed_set?)
+    end
+
+    def computed_set?
+      return @computed_set unless @computed_set.nil?
+
+      @computed_set = @nodes.grep(Prism::CallNode).any? { |c| c.name == :instance_variable_set && !named?(c.arguments&.arguments&.first) }
     end
 
     def add(c)
@@ -184,7 +194,8 @@ module SourceRewrite
 
       at = (c.superclass || c.constant_path).location.end_offset
       set = names.map { "defined?(#{_1}) ? :#{_1} : nil" }.join(", ")
-      body = "def #{PUT}(n, x); #{ORDER} = [] if #{ORDER}.nil?; #{ORDER} += [n] unless #{ORDER}.include?(n); x; end; " \
+      # 凍結したオブジェクトの例外の文面には、足した変数の名前も並んでしまう
+      body = "def #{PUT}(n, x); #{PREFIX}out_of_model(\"a write to a frozen object whose instance variables are listed\") if frozen?; #{ORDER} = [] if #{ORDER}.nil?; #{ORDER} += [n] unless #{ORDER}.include?(n); x; end; " \
              "def #{PREFIX}ivars(ordered); xs = [#{set}].compact; ordered && xs.size > 1 ? #{ORDER}.select { |n| xs.include?(n) } : xs; end;"
       @edits[c] = -> { render(c.location.start_offset, at, c.compact_child_nodes) + "; #{body}".b + render(at, c.location.end_offset, c.compact_child_nodes) }
     end

@@ -80,6 +80,48 @@ class NamespaceProgram
   end
 end
 
+# 入れ子のクラスの値を `p` で表示する。`p` は引数を全部計算してから表示するので、後の引数が前の引数の値を書き換える形も作る
+class PrintProgram
+  ARGUMENTS = ["a", "h", "x", "[a, x]", "k", "a.push(x)", "a.pop", "(x += 1)", "h.delete(1)", "(h[x] = k)", "a.size", "[a.shift, a]", "x", "\"\#{a}\"", "(a = [k])"].freeze
+  # 既定のブロックを持つ Hash は、読むだけで中身が変わる
+  DEFAULTS = ["g", "g[x]", "g[2]", "g.size", "[g, x]", "g.dig(x)", "g.values_at(3)", "[4].map(&g)", "g.default(5)"].freeze
+  MAKERS = ["Hash.new { |t, i| t[i] = k }", "Hash::new { |t, i| t[i] = k }", "Table.new { |t, i| t[i] = k }", "Hash\n  .new { |t, i| t[i] = k }", "{}.tap { |t| t.default_proc = proc { |u, i| u[i] = k } }"].freeze
+  # 名前からは、a や s を書き換えるとわからない呼び出し
+  HIDDEN = ["a", "s", "s.to_s", "a * 2", "f[]", "[1].each(&f)", "b.grow(a)", "b.more(a)", "[2].inject(a, :<<)", "(case 1 when f then 1 end)", "s << \"b\"", "x", "k"].freeze
+  # クラスの名前の入った文字列
+  TEXTS = ["a.to_s", "[k].to_s", "h.to_s", "k.to_s", "k.name", "a.join(\"-\")", "[k, Integer].map(&:to_s)", "[k].map(&:name)", "h.inspect", "x.to_s", "s", ":p", "[k, :p]"].freeze
+
+  def initialize(rng) = @rng = rng
+
+  def source
+    prints = Array.new(1 + @rng.rand(3)) do
+      list = [ARGUMENTS, DEFAULTS, HIDDEN, TEXTS][@rng.rand(4)]
+      "#{["p ", "p ", "$stdout.puts "][@rng.rand(3)]}#{Array.new(2 + @rng.rand(3)) { list[@rng.rand(list.size)] }.join(", ")}"
+    end
+    <<~RUBY
+      module M
+        class C
+          def z = 1
+        end
+      end
+      class Table < Hash; end
+      class Box
+        def grow(a) = a.push(3).size
+        alias more grow
+      end
+      k = M::C
+      a = [1, k]
+      h = { 1 => k }
+      x = 1
+      s = +"a"
+      b = Box.new
+      f = proc { |*| a << 7; false }
+      g = #{MAKERS[@rng.rand(MAKERS.size)]}
+      #{prints.join("\n")}
+    RUBY
+  end
+end
+
 # 別のプロセスで動かした stdout。定義の途中で止まれば nil
 def finished_output(source)
   out, status = output(source)
@@ -89,7 +131,7 @@ end
 rng = Random.new(opts[:seed])
 changed = 0
 opts[:count].times do |i|
-  source = NamespaceProgram.new(rng).source
+  source = (i % 5 == 4 ? PrintProgram : NamespaceProgram).new(rng).source
   rewritten = SourceRewrite.apply(source)
   next if rewritten == source || (before = finished_output(source)).nil?
 

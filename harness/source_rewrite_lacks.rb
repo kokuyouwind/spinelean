@@ -42,14 +42,16 @@ module SourceRewrite
     private
 
     def plan
-      return if !code.match?(/\brescue\b|NoMethodError|NameError/n) || reverse_redefined? || !tells?
+      return if reverse_redefined? || !tells?
 
       @asks = []
       @names = nil
       calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver && !@parent[n].is_a?(Prism::MatchWriteNode) && !heredocs_in?(n) }
       @guards = {}
       # 内側から順に
-      calls.reverse_each { |n| unknown?(n) ? missing(n) : lacking(n) }
+      # 例外を受け取らないファイルでは、どこにもない名前だけを書き換える
+      caught = code.match?(/\brescue\b|NoMethodError|NameError/n)
+      calls.reverse_each { |n| unknown?(n) ? missing(n) : (lacking(n) if caught) }
       return if @guards.empty? && !@any
 
       prepend_definitions { "#{"def #{LACKS}(v, n); #{env_value}raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}" }
@@ -79,11 +81,24 @@ module SourceRewrite
     # 固定した CRuby の組み込みのクラスにも、このファイルにもない名前か
     def unknown?(n)
       name = n.name.to_s
-      return false if !name.match?(/\A[a-z_]\w*[?!=]?\z/) || name.start_with?(PREFIX) || requires?
+      return false if !name.match?(/\A[a-z_]\w*[?!=]?\z/) || name.start_with?(PREFIX) || requires? || computed_names?
 
       @known ||= SourceRewrite.core_names.merge(method_names.to_h { [_1.to_s, true] }, @nodes.grep(Prism::DefNode).to_h { [_1.name.to_s, true] })
-      @symbols ||= @nodes.grep(Prism::SymbolNode).map(&:unescaped)
+      @symbols ||= @nodes.of(Prism::SymbolNode, Prism::StringNode).map(&:unescaped)
       !@known[name] && !@symbols.include?(name) && !@symbols.include?(name.delete_suffix("="))
+    end
+
+    # `attr_reader name`・`Struct.new(:a, name)` のように、計算した名前のメソッドを作るか
+    def computed_names?
+      return @computed_names unless @computed_names.nil?
+
+      # `alias :"f#{n}" f`・`alias_method "f#{n}", :f`
+      @computed_names = @nodes.grep(Prism::AliasMethodNode).any? { |n| !n.new_name.is_a?(Prism::SymbolNode) } || @nodes.grep(Prism::CallNode).any? do |n|
+        next true if n.name == :alias_method && !arguments(n)[0].then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+        next false unless n.receiver.nil? && %i[attr attr_reader attr_writer attr_accessor].include?(n.name) || n.receiver.is_a?(Prism::ConstantReadNode) && { Struct: :new, Data: :define }[n.receiver.name] == n.name
+
+        arguments(n).any? { |a| ![Prism::SymbolNode, Prism::StringNode, Prism::KeywordHashNode, Prism::TrueNode, Prism::FalseNode].any? { |k| a.is_a?(k) } }
+      end
     end
 
     # `&(式)` の式は、メソッドがないことの例外より先に動く
