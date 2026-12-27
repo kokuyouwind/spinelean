@@ -34,7 +34,8 @@ module DeliveryProgram
            "zip([7, 8])", "tally_by", "each_with_object(:q)", "to_set", "reverse_each", "cycle(1)", "grep(Object)", "min_by(1)", "max_by(1)", "delete_if", "each_pair", "with_index",
            "find_all", "collect", "detect"].freeze
   SHAPES = { "" => "0", "x" => "x", "x, y" => "[x, y]", "x, y, z" => "[x, y, z]", "x, y = 9" => "[x, y]", "x = 9" => "x", "x = 8, y = 9" => "[x, y]", "*r" => "r",
-             "x, *r" => "[x, r]", "x, y, *r" => "[x, y, r]", "(x, y)" => "[x, y]", "(x, y), z" => "[x, y, z]" }.freeze
+             "x, *r" => "[x, r]", "x, y, *r" => "[x, y, r]", "(x, y)" => "[x, y]", "(x, y), z" => "[x, y, z]",
+             "_1" => "_1", "_1, _2" => "[_1, _2]" }.freeze
   FORMS = %i[lambda word variable argument block proc handed].freeze
 
   module_function
@@ -45,17 +46,20 @@ module DeliveryProgram
 
   def source(recv, pre, call, params, form)
     seen = "L << #{SHAPES.fetch(params)}; true"
-    given = { lambda: "&->(#{params}) { #{seen} }", word: "&lambda { |#{params}| #{seen} }", variable: "&k", proc: "&k", argument: "&b", handed: "&b" }[form]
+    numbered = params.start_with?("_")
+    arrow = numbered ? "-> { #{seen} }" : "->(#{params}) { #{seen} }"
+    block = numbered ? "{ #{seen} }" : "{ |#{params}| #{seen} }"
+    given = { lambda: "&#{arrow}", word: "&lambda #{block}", variable: "&k", proc: "&k", argument: "&b", handed: "&b" }[form]
     name, args = call.match(/\A([^(]+)(?:\((.*)\))?\z/).captures
     on = %i[argument handed].include?(form) ? "r" : recv.start_with?("{") ? "(#{recv})" : recv
-    text = given ? "#{on}.#{name}(#{[args, given].compact.join(", ")})" : "#{on}.#{call} { |#{params}| #{seen} }"
+    text = given ? "#{on}.#{name}(#{[args, given].compact.join(", ")})" : "#{on}.#{call} #{block}"
     head = +"L = []\n#{pre}"
     case form
-    when :variable then head << "k = ->(#{params}) { #{seen} }\n"
-    when :proc then head << "k = proc { |#{params}| #{seen} }\n"
+    when :variable then head << "k = #{arrow}\n"
+    when :proc then head << "k = proc #{block}\n"
     when :argument, :handed
       head << "def f(r, &b) = #{text}\n"
-      text = form == :argument ? "f(#{recv}, &->(#{params}) { #{seen} })" : "f(#{recv}) { |#{params}| #{seen} }"
+      text = form == :argument ? "f(#{recv}, &#{arrow})" : "f(#{recv}) #{block}"
     end
     "#{head}begin\n  v = #{text}\n  p v unless v.is_a?(#{pre.include?("class E") ? "E" : pre.empty? ? "Set" : "S"})\nrescue ArgumentError, NoMethodError, TypeError => e\n  p e.class, e.message\nend\np L\n"
   end

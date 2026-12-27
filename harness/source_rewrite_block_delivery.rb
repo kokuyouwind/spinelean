@@ -15,6 +15,7 @@ module SourceRewrite
     def shape(ps)
       ps = ps.parameters if ps.is_a?(Prism::BlockParametersNode)
       return [0, 0, false, false] if ps.nil?
+      return [ps.maximum, 0, false, false] if ps.is_a?(Prism::NumberedParametersNode)
       return [1, 0, false, false] unless ps.is_a?(Prism::ParametersNode)
 
       requireds = ps.requireds + ps.posts
@@ -106,6 +107,9 @@ module SourceRewrite
 
     # 引数をちょうど1つ受け取り、`return` と `break` を使わない lambda（proc のように呼ばれても同じに動く）か
     def harmless?(l) = plain?(l) && !leaves?(l)
+
+    # 引数を2つ受け取る lambda は、どれも、値を2つ渡されても配列1つを渡されても同じに動くか
+    def pairs_only? = @nodes.of(Prism::LambdaNode, Prism::CallNode).filter_map { |x| lambda_literal(x) }.none? { |l| (f = shape(l.parameters)).nil? || f[0] == 2 && (f[3] || leaves?(l)) }
 
     def leaves?(l) = descendants(l).any? { |x| x.is_a?(Prism::ReturnNode) || x.is_a?(Prism::BreakNode) }
 
@@ -205,7 +209,7 @@ module SourceRewrite
     end
 
     def parameter_text(b)
-      return "" if b.parameters.nil? || !b.parameters.is_a?(Prism::BlockParametersNode)
+      return "" unless b.parameters.is_a?(Prism::BlockParametersNode)
 
       inside = b.parameters.slice.b.sub(/\A[(|]/n, "").sub(/[)|]\z/n, "")
       "|#{inside}| "
@@ -224,7 +228,7 @@ module SourceRewrite
       loose = "#{bare(e).name}.is_a?(Proc) && #{bare(e).name}.lambda?#{" && #{bare(e).name}.arity != 1" if loose_lambdas.none? { |f| f.first(3) == [1, 0, false] }}"
       forms = loose_lambdas
       if FORCED.include?(n.name)
-        return stop_when(n, loose) if wide?(r) || %i[find detect].include?(n.name) && hash?(r)
+        return stop_when(n, "#{loose}#{" && #{bare(e).name}.arity != 2" if !own_wide?(r) && pairs_only?}") if wide?(r) || %i[find detect].include?(n.name) && hash?(r)
 
         tests = []
         tests.push("%s.is_a?(Enumerator)", *wide_classes.map { "%s.is_a?(#{_1})" }) if wide_somewhere? == :yes
