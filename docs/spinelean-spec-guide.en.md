@@ -186,11 +186,11 @@ The whole program becomes `<Module>.programWith args`, a function of the argumen
 
 If you pass `ARGV` to a method, as in `puts total(ARGV)`, you can use the method's specification (which holds for any array of strings) as it is.
 
-### Runs with standard input, environment variables, a UTC offset, random numbers, and the clock
+### Runs with standard input, environment variables, a UTC offset, random numbers, the clock, and the name of the Ruby
 
-For a program that uses standard input (`gets`, `$stdin`, and others) or `ENV`, or a `Time` in the local time zone (`Time.new(2024, 1, 1)`, `Time.at(0).hour`, and others), or random numbers whose value can change the result (`rand(6)`, `xs.shuffle`, and others), or the current time (`Time.now`, `Process.clock_gettime`), register the file with `--input` (`bin/spinelean add FILE.rb Module --input`). Use this option also when the program uses `ARGV` together with them.
-The whole program becomes `<Module>.programWith input`, where `input` is a `ProgramInput` with the fields `args`, `stdin`, `env`, `zone`, `random`, and `clock` (`lean/SpinelSem/Input.lean`).
-Examples: `Specs/StdinStripComments.lean` (standard input), `Specs/EnvGreeting.lean` (environment variables), `Specs/TimeZoneDays.lean` (the UTC offset), `Specs/RandomDeal.lean` (random numbers), and `Specs/ClockMonthEnd.lean` (the clock). The shortest one is `tests/spinelean_add/SpineleanInput.hand.lean`.
+For a program that uses standard input (`gets`, `$stdin`, and others) or `ENV`, or a `Time` in the local time zone (`Time.new(2024, 1, 1)`, `Time.at(0).hour`, and others), or random numbers whose value can change the result (`rand(6)`, `xs.shuffle`, and others), or the current time (`Time.now`, `Process.clock_gettime`), or constants that describe the running Ruby (`RUBY_ENGINE`, `RUBY_VERSION`, and others), register the file with `--input` (`bin/spinelean add FILE.rb Module --input`). Use this option also when the program uses `ARGV` together with them.
+The whole program becomes `<Module>.programWith input`, where `input` is a `ProgramInput` with the fields `args`, `stdin`, `env`, `zone`, `random`, `clock`, and `ruby` (`lean/SpinelSem/Input.lean`).
+Examples: `Specs/StdinStripComments.lean` (standard input), `Specs/EnvGreeting.lean` (environment variables), `Specs/TimeZoneDays.lean` (the UTC offset), `Specs/RandomDeal.lean` (random numbers), `Specs/ClockMonthEnd.lean` (the clock), and `Specs/WorkerKind.lean` (the name of the Ruby). The shortest one is `tests/spinelean_add/SpineleanInput.hand.lean`.
 
 - `InputOk m i`: the assumption about the input. `gets` reads files when there are arguments, so a program that uses `gets` needs `i.args = []`.
 - `inputOutput m i`: the result of the whole program as a function of the input. Write the lines of standard input as `inputLines i.stdin`, and the value of an environment variable as `envGet i.env "NAME"`.
@@ -210,6 +210,9 @@ In the differential tests, the list on a line such as `# input: {"random": [2, 1
 
 `i.clock` is a list of nanoseconds. Each reading of the clock takes the first element. For `Time.now` the element is the number of nanoseconds since 1970, and for `Process.clock_gettime` it is the reading before conversion to the unit.
 The list is not assumed to be in increasing order. If a theorem needs a clock that never goes back, state that in `InputOk`. A list on a line such as `# input: {"clock": [1798761600000000000]}` is also given only to the semantics.
+
+`i.ruby` is a list of strings in this order: `RUBY_ENGINE`, `RUBY_VERSION`, `RUBY_PLATFORM`, `RUBY_DESCRIPTION`, `RUBY_ENGINE_VERSION`, `RUBY_PATCHLEVEL`, `RUBY_RELEASE_DATE`, `RUBY_COPYRIGHT`, `RUBY_REVISION`. If the list does not reach a constant that the program uses, the program is out of the model, so state the needed length in `InputOk`. `program`, the run without input, gets `["ruby", "4.0.4"]`.
+The differential tests give the real values of CRuby and Spinel to the two modes. A list on a line such as `# input: {"ruby": ["jruby", "3.4.0"]}` is used only for the examples in the proofs. The differential tests skip it, because CRuby and Spinel cannot run as another Ruby.
 
 ## 5. When the scaffold cannot be generated
 

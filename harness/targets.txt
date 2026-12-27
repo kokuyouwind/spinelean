@@ -473,6 +473,7 @@ tests/programs/with_unit.rb WithUnit
 tests/programs/withdraw_shortage.rb WithdrawShortage
 tests/programs/word_stats.rb WordStats
 tests/programs/word_tools.rb WordTools
+tests/programs/worker_kind.rb WorkerKind input
 tests/programs/wrap_values.rb WrapValues
 tests/programs/zero_filled_rows.rb ZeroFilledRows
 tests/programs/zone_fees.rb ZoneFees

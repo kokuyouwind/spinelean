@@ -56,6 +56,7 @@ module Corpus
   SPEC_DIFF = {
     "class_value_method_call.rb" => "クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）",
     "masgn_boxed_ivar_slot_mismatch.rb" => "Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）",
+    "compiler_state_string_slots.rb" => "Spinel だけにある宣言 compiler_state_int・compiler_state_str を使う（CRuby は NoMethodError）",
     "integer_chr_encoding_name.rb" => "0x100.chr(Encoding::BINARY) の例外の文が、期待する出力と CRuby 4.0.4 で違う",
     "io_buffer_set_value_inline.rb" => "書き込めない IO::Buffer に負の位置で書くときの例外が、期待する出力では AccessError、CRuby 4.0.4 では ArgumentError",
     "io_buffer_write_answers.rb" => "IO::Buffer#set_values の引数がいくつも誤っているときに先に調べるものと、解放した IO::Buffer の and! などの答えが、期待する出力と CRuby 4.0.4 で違う",
@@ -64,6 +65,7 @@ module Corpus
     "minmax_static_literal_order.rb" => "種類の混ざった配列の min・max で、比べられない2つを書く順が、期待する出力と CRuby 4.0.4 で違う",
     "nested_table_boxed_by_reference.rb" => "Spinel が型をつけた配列に別の種類の値を入れると TypeError（CRuby は入れる）",
     "regexp_capture_ceiling.rb" => "括弧の群が32個以上の正規表現を RegexpError で断る（CRuby は上限がない）",
+    "ruby_engine_shadowed_constant.rb" => "モジュールの中に RUBY_ENGINE があると、トップレベルの RUBY_ENGINE もその値になる（CRuby は処理系の名前）",
     "str_method_nil_arg_no_segv.rb" => "nil への単項の `+` が nil になる（CRuby は NoMethodError）",
     "string_clamp_operand_identity.rb" => "凍結の指定がないファイルの文字列のリテラルが、期待する出力では凍結されている（CRuby は凍結しない）",
     "typed_hash_store_refuses_foreign_kind.rb" => "Spinel が型をつけた Hash に別の種類のキー・値を入れると TypeError（CRuby は入れる）",
@@ -171,14 +173,14 @@ module Classifier
     return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
     return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
 
-    out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
+    out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: ProgramInput.ruby_json(JSON.generate(prog, max_nesting: 0), mode))
     return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
     # 途中で止められたものは、出力が途中までしかないので比べない
     return Outcome.new(name: c.name, kind: :fuel, reason: "シグナル #{st.termsig} で止められた") if st.signaled? && st.termsig != 9
     return Outcome.new(name: c.name, kind: :fuel, reason: "メモリが足りない") if st.termsig == 9 || err.start_with?("INTERNAL PANIC: out of memory")
 
     # 渡す乱数や時刻の列で出力が変わるなら、期待する出力とは比べられない（docs/decisions/2026-12-25-random-input.md）
-    if other && Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(other, max_nesting: 0))[0] != out
+    if other && Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: ProgramInput.ruby_json(JSON.generate(other, max_nesting: 0), mode))[0] != out
       return Outcome.new(name: c.name, kind: :out_of_model, reason: "乱数か時刻の値で出力が変わる")
     end
 

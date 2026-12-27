@@ -5,6 +5,7 @@ require "json"
 require "open3"
 require "optparse"
 require_relative "ast"
+require_relative "program_input"
 require_relative "rewrite_output"
 
 # ランダムに作ったプログラムを CRuby と意味論で動かして、出力を比べる手続き（case_eq_check.rb・pack_check.rb・reflection_check.rb が使う）。
@@ -47,7 +48,7 @@ module SemanticsCompare
     before, status = output(source)
     return [:stopped, nil] unless status == 0
 
-    json = JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false)
+    json = ProgramInput.ruby_json(JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false), "cruby")
     after, err, done = Open3.capture3("timeout", "-k", "1", "60", SEM, "cruby", stdin_data: json)
     before, after = before.b, after.b
     out = err.include?("LeanOutOfModel")

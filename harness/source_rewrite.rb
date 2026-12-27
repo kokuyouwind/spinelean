@@ -1899,8 +1899,10 @@ require_relative "source_rewrite_capital_names"
 require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_enumerable"
+require_relative "source_rewrite_class_names"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_statements"
+require_relative "source_rewrite_class_tree"
 require_relative "source_rewrite_class_values"
 require_relative "source_rewrite_class_variables"
 require_relative "source_rewrite_class_writer"
@@ -1913,6 +1915,7 @@ require_relative "source_rewrite_convert"
 require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
+require_relative "source_rewrite_core_calls"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
 require_relative "source_rewrite_core_singleton"
@@ -2003,6 +2006,7 @@ require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
 require_relative "source_rewrite_requires"
 require_relative "source_rewrite_respond"
+require_relative "source_rewrite_ruby_constants"
 require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_self_redefine"
 require_relative "source_rewrite_send"
@@ -2038,7 +2042,9 @@ module SourceRewrite
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
+    ClassNamePass,       # `A = Foo; class A` と `K.send(:f)`（source_rewrite_class_names.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
+    ClassTreePass,       # `C.ancestors`・`C.subclasses`・`C.include?(m)`（source_rewrite_class_tree.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     RequirePass,         # 値を使う `require`・ない名前の `require`（source_rewrite_requires.rb）
     LibraryPass,         # `require` するライブラリ（source_rewrite_libraries.rb）
@@ -2052,6 +2058,9 @@ module SourceRewrite
     SplatFormPass,       # `[*"a".."e"]`・`Hash[*xs]`・`singleton_class.attr_accessor(…)`（source_rewrite_splat_forms.rb）
     PlainFormPass,       # `[**h]`・`x[*i] = v`・トップレベルの `public def f` など（source_rewrite_plain_forms.rb）
     ShownFormPass,       # 後の引数が前の引数の値を変える `puts a, a.up` と、`xs.map(&:class)`（source_rewrite_shown_forms.rb）
+    RubyConstantPass,    # `RUBY_ENGINE`・`RUBY_VERSION` など（source_rewrite_ruby_constants.rb）
+    KernelCallPass,      # `Kernel.puts x`（source_rewrite_core_calls.rb）
+    CoreCallPass,        # `Array[*xs]`・`Complex.polar`・`Regexp.linear_time?` など（source_rewrite_core_calls.rb）
     ConstMissingPass,    # クラス自身の `const_missing`（source_rewrite_const_missing.rb）
     ClassVariablePass,   # いくつものクラスや、値が入る前から使うクラス変数（source_rewrite_class_variables.rb。クラスの書き方が元の形で見えるところに置く）
     ExitHookPass,        # `at_exit { … }` と `END { … }`（source_rewrite_exit_hooks.rb）
@@ -2110,6 +2119,7 @@ module SourceRewrite
     ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
     BlankSlatePass,      # `class B < BasicObject`（source_rewrite_blank_slate.rb）
     OwnNamePass,         # クラスが定義する `p`・`raise`・`send`・`class` など（source_rewrite_own_names.rb）
+    KernelCallPass,      # （2回目。自作の `raise` などの名前が変わった後）
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）

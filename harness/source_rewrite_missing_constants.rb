@@ -19,7 +19,8 @@ module SourceRewrite
     def plan
       return if code.match?(REFUSED) || own_raise? || code.match?(LOADS) || error_parts_read?(added: false) || twisted?
 
-      reads = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| read?(n) }
+      # `M__sr_v` は、前の段が書いた、モジュール M の値（source_rewrite_module_values.rb）
+      reads = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| read?(n) && !n.name.end_with?("#{PREFIX}v") }
       @dead = {}.compare_by_identity
       loop do
         @defined = definitions

@@ -9,6 +9,7 @@
 # `K`・`A::K`・`::K` を読む。中から `class ::A` でトップレベルのクラスも開く。書き換えの前と後を CRuby で動かして、読めた値が同じかを比べる。メソッドは定義の途中でも呼ぶ。
 
 require "optparse"
+require_relative "rewrite_output"
 require_relative "source_rewrite"
 
 opts = { seed: 5, count: 1500 }
@@ -80,22 +81,9 @@ class NamespaceProgram
 end
 
 # 別のプロセスで動かした stdout。定義の途中で止まれば nil
-def output(source)
-  r, w = IO.pipe
-  pid = fork do
-    r.close
-    $stdout.reopen(w)
-    $stderr.reopen(File::NULL)
-    TOPLEVEL_BINDING.eval(source)
-    $stdout.flush
-    exit!(0)
-  rescue Exception # rubocop:disable Lint/RescueException
-    exit!(1)
-  end
-  w.close
-  out = r.read
-  Process.wait(pid)
-  $?.success? ? out : nil
+def finished_output(source)
+  out, status = output(source)
+  out if status == 0
 end
 
 rng = Random.new(opts[:seed])
@@ -103,10 +91,10 @@ changed = 0
 opts[:count].times do |i|
   source = NamespaceProgram.new(rng).source
   rewritten = SourceRewrite.apply(source)
-  next if rewritten == source || (before = output(source)).nil?
+  next if rewritten == source || (before = finished_output(source)).nil?
 
   changed += 1
-  after = output(rewritten)
+  after = finished_output(rewritten)
   next if before == after
 
   puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後", after || "（例外で止まった）"
