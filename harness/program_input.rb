@@ -85,11 +85,13 @@ ProgramInput::CLOCK = Array.new(500) { |i| 1_800_000_000_123_456_789 + i * 1_000
 ProgramInput::OTHER_CLOCK = Array.new(500) { |i| 1_812_345_678_987_654_321 + i * 2_345_679 }.freeze
 
 # 意味論のモードごとの、RUBY_ENGINE・RUBY_VERSION・RUBY_PLATFORM・RUBY_DESCRIPTION・RUBY_ENGINE_VERSION・RUBY_PATCHLEVEL・RUBY_RELEASE_DATE・RUBY_COPYRIGHT・RUBY_REVISION。
-# cruby はこのスクリプトを動かす CRuby、spinel は固定したコミットの Spinel の値
+# cruby はこのスクリプトを動かす CRuby、spinel は固定したコミットの Spinel の値、
+# program は、何も渡さないときの定理の `program` に `spinel-sem lean-src` が渡す値（動かす機械で変わる残りは渡さない）
 ProgramInput::RUBY = {
   "cruby" => [RUBY_ENGINE, RUBY_VERSION, RUBY_PLATFORM, RUBY_DESCRIPTION, RUBY_ENGINE_VERSION, RUBY_PATCHLEVEL.to_s, RUBY_RELEASE_DATE, RUBY_COPYRIGHT, RUBY_REVISION],
   "spinel" => ["spinel", "4.0.10", RUBY_PLATFORM, "spinel 4.0.10 (2026.11.29+11034 revision 3e1072e301) [#{RUBY_PLATFORM}]", "4.0.10", "0", "2026-11-19",
-               "ruby - Copyright (C) 1993-2026 Yukihiro Matsumoto", "a704b7cd95a42cc0cf5f307137bf3aac0285b915"]
+               "ruby - Copyright (C) 1993-2026 Yukihiro Matsumoto", "a704b7cd95a42cc0cf5f307137bf3aac0285b915"],
+  "program" => %w[ruby 4.0.4]
 }.freeze
 
 # 意味論に渡す JSON の、まだ空の `$%ruby`（SpinelAst.with_input が、値を決めていないときに残す）に、モードの値を入れる

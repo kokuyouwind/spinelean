@@ -796,7 +796,9 @@ module Spinelean
   # 手で書く定理の主張。2つ目の入力の並びは、何も渡さないときと、差分テストで使う `# argv:`・`# input:` の行。
   # 満たす入力のない前提で、意味のない定理になるのを防ぐ
   def any_claims(file, mod, any)
-    list = [ProgramInput.new, *ProgramInput.lines(file)].map { lean_input(any, _1) }.uniq
+    # 処理系の名前を決めていなければ、`program` と同じもの
+    ruby = ProgramInput::RUBY["program"] if SpinelAst.inputs_used(read_program(file)).include?("$%ruby")
+    list = [ProgramInput.new, *ProgramInput.lines(file)].map { lean_input(any, _1.with(ruby: _1.ruby || ruby)) }.uniq
     type = any.type.include?(" ") ? "(#{any.type})" : any.type
     ["theorem #{any.theorem} : #{any.form} #{mod}.programWith #{any.ok} #{any.out}",
      "theorem #{any.examples} (m : IntMode) : ∀ #{any.arg} ∈ ([#{list.join(', ')}] : List #{type}), #{any.ok} m #{any.arg}"]
@@ -829,7 +831,7 @@ module Spinelean
 
   def spec_source(file, mod, by_spec: false, any: nil, quiet: false, heartbeats: nil)
     prog = read_program(file)
-    json = JSON.generate(prog, max_nesting: 0)
+    json = ProgramInput.ruby_json(JSON.generate(prog, max_nesting: 0), "program")
     fc, rc = lean_result(json, "cruby")
     die "CRuby モードで意味論の対象外なので、全体の出力の定理を作れません: #{rc}#{sem_locate(file, prog, 'cruby').where}" unless fc
     fs, rs = lean_result(json, "spinel")
@@ -998,7 +1000,7 @@ module Spinelean
   # --argv は ARGV だけを使うプログラム、--input は標準入力か ENV を使うプログラムのもの
   def check_any_input!(path, used, any)
     die "#{path} は ARGV を使わないので、--argv は要りません（どの引数で起動しても同じに動きます）" if used.empty? && any.mark == "argv"
-    die "#{path} は標準入力も ENV も使わないので、--input は要りません" if used.empty?
+    die "#{path} は外の入力（標準入力・ENV・RUBY_ENGINE など）を使わないので、--input は要りません" if used.empty?
     wanted = used == ["ARGV"] ? "argv" : "input"
     die "#{path} が使う外の入力は #{used.join('・')} なので、--#{any.mark} でなく --#{wanted} を使ってください" unless any.mark == wanted
   end

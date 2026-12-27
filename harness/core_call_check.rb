@@ -27,7 +27,7 @@ class CoreCallCase
 
   def initialize(rng) = @rng = rng
 
-  def source = HEAD + pick([method(:calls), method(:calls), method(:tree), method(:tree), method(:modules), method(:names), method(:hosts)]).call
+  def source = HEAD + pick([method(:calls), method(:calls), method(:tree), method(:tree), method(:tree), method(:modules), method(:names), method(:hosts)]).call
 
   private
 

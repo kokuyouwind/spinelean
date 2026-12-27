@@ -63,7 +63,8 @@ module SourceRewrite
     # トップレベルで先に定義したモジュールか、組み込みのモジュールの名前
     def module_name?(n) = BUILT_IN.include?(n.name) ? modules(n.name).empty? && !assigned.include?(n.name) : modules(n.name).any? && defined_before?(n)
 
-    def defined_before?(n) = modules(n.name).all? { |m| @parent[@parent[m]].is_a?(Prism::ProgramNode) } && !assigned.include?(n.name) && modules(n.name).first.location.end_offset <= n.location.start_offset
+    # ClassTreePass の関数が返すモジュールは、それを含むクラスより前に書いてある
+    def defined_before?(n) = modules(n.name).all? { |m| @parent[@parent[m]].is_a?(Prism::ProgramNode) } && !assigned.include?(n.name) && (enclosing(n, Prism::DefNode)&.name.to_s.match?(/\A#{PREFIX}(?:ancestors|subclasses|included_modules|superclass)\z/) || modules(n.name).first.location.end_offset <= n.location.start_offset)
 
     # クラスの値に extend しうるなら、M === そのクラス が真になる（意味論のクラスの値は、extend したものを覚えていない）
     def extends_class?(name)

@@ -639,8 +639,8 @@ theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».bod
 def programWith ({x} : ProgramInput) : Program := [
   {body}]
 
-/-- `{srcPath}` を、引数も標準入力も環境変数もなしで{if zoned then "、時差のない環境で" else ""}{if drawn then "、乱数の列を渡さずに" else ""}{if timed then "、時計の列を渡さずに" else ""}{if engined then "、処理系の名前を渡さずに" else ""}起動したときのプログラム全体。 -/
-def program : Program := programWith \{}"
+/-- `{srcPath}` を、引数も標準入力も環境変数もなしで{if zoned then "、時差のない環境で" else ""}{if drawn then "、乱数の列を渡さずに" else ""}{if timed then "、時計の列を渡さずに" else ""}{if engined then "、CRuby 4.0.4 の名前と版だけを渡して" else ""}起動したときのプログラム全体。 -/
+def program : Program := programWith {if engined then "{ ruby := [\"ruby\", \"4.0.4\"] }" else "{}"}"
     else if inputStmt.isSome then
     s!"/-- `{srcPath}` のプログラム全体。`{x}` は、起動のときに渡した引数の列（`ARGV`）。 -/
 def programWith ({x} : List String) : Program := [

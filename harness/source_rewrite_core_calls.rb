@@ -146,7 +146,7 @@ module SourceRewrite
     end
   end
 
-  # `Kernel.puts x` を `puts x` にする。同じ名前のメソッドを自作のクラスが定義していれば、main の関数 `__sr_kernel_puts_1(x)` を通す。
+  # `Kernel.puts x` を `puts x` にする。同じ名前のメソッドを自作のクラスが定義していれば、main で作った lambda の `$__sr_kernel_puts_1.call(x)` を通す。
   # main からも自作のものが見えれば、しない。OwnNamePass と TopNamePass が自作のものの名前を変えた後にも、もう一度使う
   class KernelCallPass < Pass
     include Prelude
@@ -164,19 +164,20 @@ module SourceRewrite
 
       @used = {}
       calls.each { |n| method_names.include?(n.name) ? by_main(n) : bare(n) }
-      prepend_definitions { @used.map { |(m, size), name| (ps = Array.new(size) { "a#{_1}" }.join(", ")) && "def #{name}(#{ps}); #{m}(#{ps}); end;" }.join(" ") } unless @used.empty?
+      prepend_definitions { @used.map { |(m, size), name| (ps = Array.new(size) { "a#{_1}" }.join(", ")) && "#{name} = lambda {#{" |#{ps}|" if size > 0} #{m}(#{ps}) };" }.join(" ") } unless @used.empty?
     end
 
     def bare(n)
       @edits[n] = -> { "#{n.name}#{"()" if n.arguments.nil? && n.opening_loc.nil?}#{render(n.message_loc.end_offset, n.location.end_offset, n.compact_child_nodes - [n.receiver])}" }
     end
 
+    # 自作のクラスの中では、同じ名前の自作のメソッドを呼んでしまうので、self が main の lambda を通す
     def by_main(n)
       as = n.arguments&.arguments || []
       return if n.block || %i[block_given? gets readline readlines].include?(n.name) || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) } || !only_in_classes?(n.name)
 
-      name = @used[[n.name, as.size]] ||= "#{PREFIX}kernel_#{n.name}_#{as.size}"
-      @edits[n] = -> { "#{name}(#{as.map { text(_1) }.join(", ")})" }
+      name = @used[[n.name, as.size]] ||= "$#{PREFIX}kernel_#{n.name}_#{as.size}"
+      @edits[n] = -> { "#{name}.call(#{as.map { text(_1) }.join(", ")})" }
     end
 
     # name を定義するのが、main のクラス（Object）とその祖先にならない、自作のクラス・モジュールの def だけか
