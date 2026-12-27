@@ -80,9 +80,17 @@ module SourceRewrite
       end
     end
 
+    # k と、文面からわかる上のクラスの関数
+    def class_functions(k, seen = [])
+      return [] if seen.include?(k)
+
+      ups = @nodes.grep(Prism::ClassNode).filter_map { |c| c.superclass.name if c.name == k && c.superclass.is_a?(Prism::ConstantReadNode) }
+      own_functions(k) + ups.flat_map { |u| class_functions(u, [*seen, k]) }
+    end
+
     # クラス・モジュール k の本体の `def self.f` と `define_singleton_method(:f)`
-    def class_functions(k)
-      (@class_functions ||= {})[k] ||= @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |c| c.name == k && c.body.is_a?(Prism::StatementsNode) }.flat_map do |c|
+    def own_functions(k)
+      (@own_functions ||= {})[k] ||= @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |c| c.name == k && c.body.is_a?(Prism::StatementsNode) }.flat_map do |c|
         c.body.body.filter_map do |s|
           case s
           when Prism::DefNode then s.name if s.receiver.is_a?(Prism::SelfNode)
