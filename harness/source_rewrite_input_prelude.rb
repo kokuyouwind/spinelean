@@ -21,6 +21,7 @@ module Kernel
   # source_rewrite_check.rb が、書き換える前のプログラムが読んだ時刻を渡したときは、それを使う
   def __sr_clock = ($__sr_clock ||= $__sr_recorded_clock || Array.new(500) { |i| 1_800_000_000_123_456_789 + i * 1_000_003 })
   def __sr_random = ($__sr_random ||= Random.new(1).then { |r| Array.new(2000) { r.rand(2**60) } })
+  def __sr_ruby = [RUBY_ENGINE, RUBY_VERSION, RUBY_PLATFORM, RUBY_DESCRIPTION, RUBY_ENGINE_VERSION, RUBY_PATCHLEVEL.to_s, RUBY_RELEASE_DATE, RUBY_COPYRIGHT, RUBY_REVISION]
 
   # 起動したファイルの名前（harness/source_rewrite_methods.rb の Method#inspect など）
   def __sr_file = $0

@@ -188,6 +188,7 @@ def shown_exception(exc) = exc == "SystemExit" ? nil : exc&.gsub("__sr_", "::")
 
 def run_lean(json, mode, timeout: nil, mem: LEAN_RUN_MEM)
   abort "#{LEAN_SEM} がありません（cd lean && lake build）" unless File.executable?(LEAN_SEM)
+  json = ProgramInput.ruby_json(json, mode)
   out, err, status = Warm.lean(json, mode, timeout, mem)
   r = status ? Result.new(stdout: normalize_addresses(out), status:, exc: exception_class(err)) : run_process([LEAN_RUN, mode], stdin_data: json, timeout:, mem:)
   r.tap { r.exc = shown_exception(r.exc) }

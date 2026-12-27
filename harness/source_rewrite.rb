@@ -2004,6 +2004,7 @@ require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
 require_relative "source_rewrite_requires"
 require_relative "source_rewrite_respond"
+require_relative "source_rewrite_ruby_constants"
 require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_self_redefine"
 require_relative "source_rewrite_send"
@@ -2053,6 +2054,7 @@ module SourceRewrite
     SplatFormPass,       # `[*"a".."e"]`・`Hash[*xs]`・`singleton_class.attr_accessor(…)`（source_rewrite_splat_forms.rb）
     PlainFormPass,       # `[**h]`・`x[*i] = v`・トップレベルの `public def f` など（source_rewrite_plain_forms.rb）
     ShownFormPass,       # 後の引数が前の引数の値を変える `puts a, a.up` と、`xs.map(&:class)`（source_rewrite_shown_forms.rb）
+    RubyConstantPass,    # `RUBY_ENGINE`・`RUBY_VERSION` など（source_rewrite_ruby_constants.rb）
     KernelCallPass,      # `Kernel.puts x`（source_rewrite_core_calls.rb）
     CoreCallPass,        # `Array[*xs]`・`Complex.polar`・`Regexp.linear_time?` など（source_rewrite_core_calls.rb）
     ConstMissingPass,    # クラス自身の `const_missing`（source_rewrite_const_missing.rb）

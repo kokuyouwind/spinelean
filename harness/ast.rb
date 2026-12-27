@@ -476,7 +476,7 @@ module SpinelAst
   # （空の配列か Hash。gvar_init が最初の文に置く）を、input（ProgramInput）のものにした AST。入力を使わないプログラムはそのまま返す。
   # この定数への代入は読まないので、AST にあるのは gvar_init のものだけ。
   #   ARGV: 引数の配列、STDIN: 標準入力の行の配列（改行を含む）、ENV: 環境変数の Hash、$%zone: 環境の時差の秒数、$%random: 乱数を作る整数の配列、
-  #   $%clock: 時計を読むたびに取り出すナノ秒の配列
+  #   $%clock: 時計を読むたびに取り出すナノ秒の配列、$%ruby: RUBY_ENGINE などの配列（決めていなければ空のままにし、動かすときに ProgramInput.ruby_json が入れる）
   # 引数と環境変数の値は凍結しているので、凍結を調べるプログラムでは、文字列リテラルの `.freeze`（freeze_call）と同じ式で作る
   # （docs/decisions/2026-12-23-argv-frozen.md）
   def with_input(prog, input)
@@ -491,7 +491,8 @@ module SpinelAst
       "ENV" => { t: "hash", elems: [{ t: "nil" }] + input.full_env.flat_map { |k, v| [str[k], fixed[v]] } },
       "$%zone" => { t: "int", v: input.zone.to_i.to_s },
       "$%random" => { t: "array", elems: (input.random || ProgramInput::DRAWS).map { |x| { t: "int", v: x.to_s } } },
-      "$%clock" => { t: "array", elems: (input.clock || ProgramInput::CLOCK).map { |x| { t: "int", v: x.to_s } } }
+      "$%clock" => { t: "array", elems: (input.clock || ProgramInput::CLOCK).map { |x| { t: "int", v: x.to_s } } },
+      "$%ruby" => { t: "array", elems: input.ruby.to_a.map(&str) }
     }
     prog.dup.tap { _1[i] = prog[i].merge(e: set_input(prog[i][:e], values)) }
   end
@@ -516,7 +517,7 @@ module SpinelAst
     end
     names
   end
-  INPUT_CONSTS = %w[ARGV STDIN ENV $%zone $%random $%clock].freeze
+  INPUT_CONSTS = %w[ARGV STDIN ENV $%zone $%random $%clock $%ruby].freeze
 
   def utf8(s)
     v = s.encode(Encoding::UTF_8)
@@ -858,6 +859,8 @@ module SpinelAst
     @uses_zone = @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_zone }.any?
     # 乱数を作る整数の列（harness/source_rewrite_random_draws.rb。docs/decisions/2026-12-25-random-input.md）
     @uses_random = @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_random }.any?
+    # RUBY_ENGINE などの値（harness/source_rewrite_ruby_constants.rb）
+    @uses_ruby = @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_ruby }.any?
     # 時計を読むたびに取り出すナノ秒の列（harness/source_rewrite_time.rb・source_rewrite_clock.rb。docs/decisions/2026-12-25-current-time-input.md）
     @uses_clock = @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :__sr_clock }.any?
     { "ARGV" => @uses_argv, "STDIN" => @uses_stdin, "ENV" => @uses_env }.each { |x, used| [@const_names, @top_const_names].each { _1 << x } if used }
@@ -1530,6 +1533,7 @@ module SpinelAst
     init << { t: "const_set", name: "$%zone", value: { t: "int", v: "0" } } if @uses_zone
     init << { t: "const_set", name: "$%random", value: { t: "array", elems: [] } } if @uses_random
     init << { t: "const_set", name: "$%clock", value: { t: "array", elems: [] } } if @uses_clock
+    init << { t: "const_set", name: "$%ruby", value: { t: "array", elems: [] } } if @uses_ruby
     # docs/decisions/2026-12-18-catch-throw-method.md: いま動いている catch のタグの配列
     init << { t: "const_set", name: "$%catch", value: { t: "array", elems: [] } } if @uses_catch
     return out if init.empty?
@@ -3448,7 +3452,7 @@ module SpinelAst
     when Prism::ConstantWriteNode
       name = node.name.to_s
       raise Unsupported, "#{record_label(node.value)} outside a top-level constant assignment (#{loc(node)})" if record_call?(node.value)
-      if @class_names.include?(name) || CoreMethods::CONSTANTS.include?(name)
+      if @class_names.include?(name) || (CoreMethods::CONSTANTS.include?(name) && !(@uses_ruby && SourceRewrite::RubyConstantPass::NAMES.include?(node.name)))
         raise Unsupported, "constant #{name} that names a class or a builtin constant (#{loc(node)})"
       end
       { t: "const_set", name:, value: expr(node.value) }
@@ -4868,7 +4872,7 @@ module SpinelAst
   def call(node)
     return { t: "true" } if started_file?(node)
     return { t: "str", v: program_file(node) } if @rewritten && node.receiver.nil? && node.name == :__sr_file
-    return { t: "const", name: { __sr_env: "ENV", __sr_stdin: "STDIN", __sr_zone: "$%zone", __sr_random: "$%random", __sr_clock: "$%clock" }[node.name] } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env __sr_zone __sr_random __sr_clock].include?(node.name)
+    return { t: "const", name: { __sr_env: "ENV", __sr_stdin: "STDIN", __sr_zone: "$%zone", __sr_random: "$%random", __sr_clock: "$%clock", __sr_ruby: "$%ruby" }[node.name] } if @rewritten && node.receiver.nil? && %i[__sr_stdin __sr_env __sr_zone __sr_random __sr_clock __sr_ruby].include?(node.name)
 
     return error_body(node) if error_body?(node)
 

@@ -217,7 +217,7 @@ module Spinelean
   end
 
   def sem_run(prog, mode, timeout: 60)
-    out, err, st = Open3.capture3("timeout", "-k", "2", timeout.to_s, LEAN_SEM, mode, stdin_data: JSON.generate(prog, max_nesting: 0))
+    out, err, st = Open3.capture3("timeout", "-k", "2", timeout.to_s, LEAN_SEM, mode, stdin_data: ProgramInput.ruby_json(JSON.generate(prog, max_nesting: 0), mode))
     out = normalize_addresses(out) # CRuby・Spinel の出力（run）と同じ規則で比べる
     return Sem.new(mode:, status: st.exitstatus, exc: "Timeout", stdout: out, reason: "") if [124, 137].include?(st.exitstatus)
 
@@ -789,6 +789,7 @@ module Spinelean
     parts << "zone := #{input.zone}" unless input.zone.to_i == 0
     parts << "random := #{input.random}" unless input.random.to_a.empty?
     parts << "clock := #{input.clock}" unless input.clock.to_a.empty?
+    parts << "ruby := #{lean_strings(input.ruby)}" unless input.ruby.to_a.empty?
     parts.empty? ? "{}" : "{ #{parts.join(', ')} }"
   end
 

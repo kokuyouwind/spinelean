@@ -53,6 +53,9 @@ module SpineleanHints
     if reason.include?("more readings of the clock than the input has")
       return "いまの時刻は、外から渡すナノ秒の列から読みます。ファイルの先頭に `# input: {\"clock\": [1798761600000000000]}` のように書き、`bin/spinelean add FILE.rb Module --input` で登録します（docs/spinelean-spec-guide.md）"
     end
+    if reason.include?("without the name of the Ruby")
+      return "RUBY_ENGINE などは処理系で違うので、外から渡す文字列の列から読みます。ファイルの先頭に `# input: {\"ruby\": [\"spinel\", \"4.0.10\"]}` のように書き、`bin/spinelean add FILE.rb Module --input` で登録します（docs/spinelean-spec-guide.md）"
+    end
     if reason.include?("more random numbers than the input has")
       return "乱数の値は、外から渡す整数の列から作ります。ファイルの先頭に `# input: {\"random\": [3, 1, 4]}` のように書き、`bin/spinelean add FILE.rb Module --input` で登録します（docs/spinelean-spec-guide.md）"
     end
