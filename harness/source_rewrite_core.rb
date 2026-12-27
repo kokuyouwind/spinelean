@@ -1165,7 +1165,9 @@ module SourceRewrite
     def put_helpers
       texts = Hash.new { |h, k| h[k] = [] }.compare_by_identity
       first = @subs.empty? ? @flags.values.flatten.uniq.map { "#{_1} = false" } : sub_helpers
-      texts[@opens.min_by { _1.location.start_offset }].concat(view_helpers + object_ivar_helpers + (@subs.empty? ? ivar_helpers + copy_helpers : []))
+      # 写しを作る呼び出し（`x.dup`）は、クラスを開く前にもありうる
+      first += ivar_helpers + copy_helpers if @subs.empty? && @copy_calls
+      texts[@opens.min_by { _1.location.start_offset }].concat(view_helpers + object_ivar_helpers + (@subs.empty? && !@copy_calls ? ivar_helpers : []))
       spelled = spelled_helpers
       @helpers.each do |fn, (name, size, stage, outside)|
         args = %w[a b c d e f g h].first(size)

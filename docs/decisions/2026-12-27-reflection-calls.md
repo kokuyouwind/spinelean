@@ -48,6 +48,9 @@ main に前からある誤り（この PR で直した）:
 - 同じファイルの `puts [M::C].to_s`・`k.name`・`xs.join`・`xs.map(&:to_s)`・`$stdout.puts M::C` に、書き換えた後の名前（`M__sr_C`）が出ていた
 - `class D < Object.const_get(:C)` で継がれるクラス C の中の `const_get(:K)` を、いつも C の定数で答えていた
 - 取り消した `C.f` を呼んだときの NoMethodError で、出力をする自分の `C.name` を、message を読む前に呼んでいた（その形は書き換えない）
+- `:p` という Symbol のあるファイルの `p x` に、書き換えた後の名前が出ていた。`Enumerator.new` のブロックに渡る値の `y.class` も同じ
+- 上のクラスから継いだ公開のメソッドを、開き直した本体の `private` より前に呼ぶと、NoMethodError にしていた（その形は書き換えない）
+- インスタンス変数を足した組み込みのクラスを開くより前の `x.dup` が、NoMethodError になっていた
 
 足している途中の段の誤り（main には入っていない）は、クラスを定義する前に動く関数が NameError になる、複数行の `#{ }` に括弧が混ざる、
 上のクラスや `attr_writer` が入れたクラスの変数を `defined?(@x)` が見落とす、組み込みの操作が

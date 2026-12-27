@@ -14,3 +14,5 @@
 - In files with nested classes, `p a, b` showed `a` as it was before `b` changed it, for example `p h, h["x"]` with a default block or `p xs, f.()`.
 - In files with nested classes, `k.to_s`, `k.name`, `xs.join`, and `$stdout.puts k` could print the internal name of a class (`M__sr_C`).
 - `const_get(:K)` in a method of `C` ignored subclasses written as `class D < Object.const_get(:C)`.
+- A public method inherited from a superclass raised `NoMethodError` when it was called before a reopened class body made its own version private.
+- `x.dup` raised `NoMethodError` when it ran before the program opened a built-in class to add instance variables.

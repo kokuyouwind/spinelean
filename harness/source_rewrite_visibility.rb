@@ -46,7 +46,7 @@ module SourceRewrite
       @entries.select! { |_, es| es.any? { _1.vis != :public } }
       @singles.select! { |_, es| es.any? { _1.vis != :public } }
       check_names
-      raise GiveUp if defined_later?
+      raise GiveUp if defined_later? || hidden_later?
       # `defined?` の中は書き換えられず、可視性で答えが変わる
       raise GiveUp if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |n| n.is_a?(Prism::CallNode) && (@entries.key?(n.name) || @singles.key?(n.name)) } }
       @nodes.each { |n| site(n) }
@@ -58,6 +58,23 @@ module SourceRewrite
     rescue GiveUp
       @edits.clear
     end
+
+    # 開き直した本体が private などを付ける前に、そのクラスのメソッドを呼びうるか。上のクラスの公開のメソッドが、そこまでは呼べる
+    def hidden_later?
+      spaces.any? do |_, (first, *again)|
+        again.any? do |c|
+          inside = descendants(c)
+          hidden = inside.select { |n| @marks.include?(n) && !%i[public public_class_method].include?(n.name) }
+          names = hidden.flat_map { |n| names_of(arguments(n)) } | inside.grep(Prism::DefNode).map(&:name)
+          # ほかに定義がなければ、それまでも呼べない
+          next if hidden.empty? || @nodes.of(Prism::DefNode).none? { |d| names.include?(d.name) && !inside.include?(d) && (@entries.key?(d.name) || @singles.key?(d.name)) }
+
+          @nodes.of(Prism::ProgramNode).first.statements.body.any? { |s| s.location.start_offset.between?(first.location.end_offset, c.location.start_offset - 1) && !still_statement?(s) }
+        end
+      end
+    end
+
+    def still_statement?(s) = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].include?(s.class) || quiet?(s)
 
     # `def f = A.class_eval { def g = 1 }` のように、メソッドやブロックの中で定義し直すと、その後は可視性が変わる
     def defined_later?

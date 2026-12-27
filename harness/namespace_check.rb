@@ -89,7 +89,7 @@ class PrintProgram
   # 名前からは、a や s を書き換えるとわからない呼び出し
   HIDDEN = ["a", "s", "s.to_s", "a * 2", "f[]", "[1].each(&f)", "b.grow(a)", "b.more(a)", "[2].inject(a, :<<)", "(case 1 when f then 1 end)", "s << \"b\"", "x", "k"].freeze
   # クラスの名前の入った文字列
-  TEXTS = ["a.to_s", "[k].to_s", "h.to_s", "k.to_s", "k.name", "a.join(\"-\")", "[k, Integer].map(&:to_s)", "[k].map(&:name)", "h.inspect", "x.to_s", "s"].freeze
+  TEXTS = ["a.to_s", "[k].to_s", "h.to_s", "k.to_s", "k.name", "a.join(\"-\")", "[k, Integer].map(&:to_s)", "[k].map(&:name)", "h.inspect", "x.to_s", "s", ":p", "[k, :p]"].freeze
 
   def initialize(rng) = @rng = rng
 

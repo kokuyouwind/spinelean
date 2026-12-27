@@ -66,7 +66,7 @@ module SourceRewrite
     # クラス自身の name・to_s・inspect が、文字列でない値を返しうるか。名前を戻す文面（back）は文字列でしか動かない
     def odd_class_texts?
       @nodes.of(Prism::DefNode).any? do |d|
-        next unless %i[name to_s inspect].include?(d.name) && singleton_def?(d) && !added?(d)
+        next unless %i[name to_s inspect].include?(d.name) && singleton_def?(d) && !enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name.to_s.include?(PREFIX.delete_suffix("_"))
 
         !d.body.is_a?(Prism::StatementsNode) || !string?(d.body.body.last) || descendants(d).any?(Prism::ReturnNode)
       end
@@ -101,7 +101,7 @@ module SourceRewrite
     def show_call(n, own)
       if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
         class_value(n)
-      elsif %i[p pp].include?(n.name) && n.receiver.nil? && !own.include?(n.name)
+      elsif %i[p pp].include?(n.name) && n.receiver.nil? && !method_names.include?(n.name)
         show_p(n)
       elsif SHOWN.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil?
         name_call(n, own)
