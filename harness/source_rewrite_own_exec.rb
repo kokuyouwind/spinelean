@@ -38,7 +38,7 @@ module SourceRewrite
       return unless ds.zip(classes).all? { |d, c| builtin_supers?(d, c) }
 
       calls = @nodes.grep(Prism::CallNode).select { |n| n.name == name }
-      return if calls.any? { |n| n.receiver.nil? || n.safe_navigation? || heredocs_in?(n) || (name == :instance_eval && n.arguments) }
+      return if calls.any? { |n| n.receiver.nil? || n.safe_navigation? || heredocs_in?(n) || (name == :instance_eval && n.arguments) || n.arguments&.arguments.to_a.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) } }
 
       ds.each { |d| rewrite_supers(d, name) }
       mine = "#{PREFIX}own_#{name}"

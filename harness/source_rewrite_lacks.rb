@@ -94,11 +94,24 @@ module SourceRewrite
 
       # `alias :"f#{n}" f`・`alias_method "f#{n}", :f`
       @computed_names = @nodes.grep(Prism::AliasMethodNode).any? { |n| !n.new_name.is_a?(Prism::SymbolNode) } || @nodes.grep(Prism::CallNode).any? do |n|
+        # `C.send(:attr_reader, "fo" + "o")`
+        next true if CoreSendPass::SENDS.include?(n.name) && defines_computed?(arguments(n))
         next true if n.name == :alias_method && !arguments(n)[0].then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
         next false unless n.receiver.nil? && %i[attr attr_reader attr_writer attr_accessor].include?(n.name) || n.receiver.is_a?(Prism::ConstantReadNode) && { Struct: :new, Data: :define }[n.receiver.name] == n.name
 
         arguments(n).any? { |a| ![Prism::SymbolNode, Prism::StringNode, Prism::KeywordHashNode, Prism::TrueNode, Prism::FalseNode].any? { |k| a.is_a?(k) } }
       end
+    end
+
+    # 送る引数が、計算した名前のメソッドを作りうるか
+    def defines_computed?(as)
+      literal = ->(a) { a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+      return false if as.empty?
+      # 送る名前も計算するなら、`:attr_reader` などをどこかに書いているか
+      names = literal.(as[0]) ? [as[0]] : @nodes.of(Prism::SymbolNode, Prism::StringNode)
+      return false if names.none? { |a| CoreSendPass::DEFINES.any? { |d| d.to_s == a.unescaped } }
+
+      as.drop(1).any? { !literal.(_1) }
     end
 
     # `&(式)` の式は、メソッドがないことの例外より先に動く
@@ -117,6 +130,7 @@ module SourceRewrite
     end
 
     def lacking(n)
+      return if computed_names?
       return unless guarded?(n) && n.receiver && !constant?(n.receiver) && !n.receiver.is_a?(Prism::ConstantReadNode) && !rescue_variable?(n.receiver)
       # 前の段が足した文面
       return if enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX) || arguments(n).any? { |a| a.is_a?(Prism::StringNode) && a.unescaped.b.include?(PREFIX) }

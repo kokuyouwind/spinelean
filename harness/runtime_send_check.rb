@@ -236,12 +236,15 @@ class HandedProgram
   def symbol_proc
     m = pick(%w[map select each_slice then held size])
     block = pick([" { |x| [x] }", "", " { |x, y| y }"])
-    <<~RUBY + guarded("f.call(#{pick(XS)})#{block}", "f.call(H.new)#{block}", "H.new.public_send([:#{pick(%w[size secret initialize])}, 0][0])")
+    <<~RUBY + guarded("f.call(#{pick(XS)})#{block}", "f.call(H.new)#{block}", "H.new.public_send([:#{pick(%w[size secret initialize])}, 0][0])", "ask(&NAMED)", "H.new.send(:#{pick(%w[nil? size frozen?])})")
       class H
         def held = block_given? ? yield(1) : :none
         def size = 7
         #{pick(["", "", "private\n  def secret = 8", "private def secret = 8"])}
+        #{pick(["", "", "", "define_method(\"se\" + \"nd\") { |*a| a.size }", "attr :send"])}
       end
+      NAMED = :#{pick(%w[size secret])}
+      def ask = yield(H.new)
       f = [:#{m}, 0][0].to_proc
       #{pick(["", "", "g = lambda { |x| x }\n#{pick([1, 9])}.times { f = f >> g }"])}
     RUBY
@@ -252,11 +255,11 @@ class HandedProgram
     name = pick(%w[instance_exec instance_eval])
     args = name == "instance_exec" ? pick(["1", "1, 2", ""]) : ""
     body = pick(["[:own, super]", "super", "[:own, super(*a, &b)]", "b ? b.call(9) : :none", "[:own, @v]", "[__method__, @v]"])
-    <<~RUBY + guarded(*%w[A B C].map { |k| "run(#{k}.new#{", #{args}" unless args.empty?}) { |x, y| [x.is_a?(Integer) ? x : 0, y, @v] }" })
+    <<~RUBY + guarded(*%w[A B C].map { |k| "run(#{k}.new#{", #{args}" unless args.empty?}) { |x, y| [x.is_a?(Integer) ? x : 0, y, @v] }" }, "C.new.#{name} { 4 }", *("A.new.instance_exec(k: 7) { |x = 0, k: 5| [x, k, @v] }" if name == "instance_exec" && @rng.rand < 0.3))
       #{pick(["", "", "p(1.#{name} { 2 })", "def early = 1.#{name} { 2 }\np early"])}
       class A
         def initialize = @v = 3
-        #{pick(["def #{name}(*a, &b) = #{body}", ""])}
+        #{pick(["def #{name}(*a, &b) = #{body}", "def #{name}(*a, &b) = #{body}", *("def #{name}(x = 0, k: 5, **o) = [x, k]" if name == "instance_exec"), ""])}
       end
       class B < A
         #{pick(["def #{name}(*a, &b) = [:below, super]", ""])}
@@ -390,5 +393,8 @@ if (i, _, why = results.find { _1[1] == :bad })
   abort "runtime-send-check: #{i} 本目で違う出力になりました（--seed #{seed}）"
 end
 n = results.map { _1[1] }.tally
-abort "runtime-send-check: 最後まで比べられたものがありません" unless n[:same]
+by_kind = results.group_by { |i, *| kinds[i % kinds.size] }.transform_values { |rs| rs.map { _1[1] }.tally }
+by_kind.each { |k, t| puts "  #{k}: 一致 #{t[:same] || 0} 本、途中で対象外 #{t[:cut] || 0} 本、読めない #{t[:unread] || 0} 本" }
+none = by_kind.reject { |_, t| t[:same] }.keys
+abort "runtime-send-check: 最後まで比べられたものがありません（#{none.join("、")}）" if none.any? && count >= 50
 puts "runtime-send-check: ok（#{count} 本のうち、最後まで一致 #{n[:same]} 本、途中で対象外 #{n[:cut] || 0} 本（そこまでは一致）、読めない #{n[:unread] || 0} 本）"

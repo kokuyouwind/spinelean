@@ -42,7 +42,7 @@ module SourceRewrite
     def plan
       calls = @nodes.grep(Prism::CallNode).select { |n| SENDS.include?(n.name) && n.receiver && n.arguments && name_literal?(n.arguments.arguments[0]) }
       # ソケットの send は、データを送るメソッド
-      return if calls.empty? || (method_names & SENDS).any? || code.match?(SendPass::GIVE_UP)
+      return if calls.empty? || (method_names & SENDS).any? || code.match?(SendPass::GIVE_UP) || sends_redefined?
 
       @defs = @nodes.grep(Prism::DefNode).group_by { _1.name.to_s }
       @symbols = @nodes.grep(Prism::CallNode).select { |c| c.receiver.nil? || c.receiver.is_a?(Prism::ConstantReadNode) }
@@ -54,6 +54,19 @@ module SourceRewrite
       @symbols += hides.select { name_literal?(_1) }.map(&:unescaped)
       @symbols += @nodes.grep(Prism::AliasMethodNode).filter_map { |a| a.new_name.unescaped if a.new_name.is_a?(Prism::SymbolNode) }
       calls.each { |n| direct(n) unless heredocs_in?(n) }
+    end
+
+    # `attr :send`・`define_method("s" + "end")` のように、send の仲間を定義しうるか。名前を値として書くもの（送る名前のほか）は、どれも定義とみなす
+    def sends_redefined?
+      sent = @nodes.grep(Prism::CallNode).select { |n| SENDS.include?(n.name) }.flat_map { _1.arguments&.arguments.to_a }
+      return true if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| SENDS.any? { |s| s.to_s == n.unescaped } && sent.none? { |a| a.equal?(n) } }
+
+      @nodes.grep(Prism::CallNode).any? do |n|
+        next false unless DEFINES.include?(n.name) || n.name == :define_singleton_method
+
+        as = n.arguments&.arguments.to_a
+        !(n.name.start_with?("attr") ? as : as.first(1)).all? { name_literal?(_1) }
+      end
     end
 
     def direct(n)

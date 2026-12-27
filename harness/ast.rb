@@ -4270,7 +4270,7 @@ module SpinelAst
 
   # 実行時の名前で呼ぶ `:m.to_proc` と `public_send` は、private のメソッドを呼べない。どれが private かは持たないので、意味論は対象外で止める
   def private_mark
-    !public_only? && @growth_source.b.match?(/\b(?:to_proc|public_send)\b|&\s*[:a-z_@(\[]/n) ? [{ t: "reader", name: "%private" }] : []
+    !public_only? && @growth_source.b.match?(/\b(?:to_proc|public_send)\b|&\s*[:A-Za-z_@$(\["'%\x80-\xff]/n) ? [{ t: "reader", name: "%private" }] : []
   end
 
   # 書き換えが置いた `->(*__sr_many) { … }`: 引数がいくつでも、1つの配列で受け取る Proc（意味論の procRest?。docs/decisions/2026-12-27-runtime-calls.md）
