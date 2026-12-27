@@ -18,6 +18,8 @@ require_relative "fresh_strings"
 module SourceRewrite
   # 書き換えて足す名前の頭。元の文面にあれば何も書き換えない
   PREFIX = "__sr_"
+  # 引数がいくつでも、1つの配列で受け取る lambda の引数の名前。harness/ast.rb がそのまま読む（docs/decisions/2026-12-27-runtime-calls.md）
+  MANY = "#{PREFIX}many".freeze
   # 渡されなかったキーワード引数の印
   UNSET = ":#{PREFIX}unset".freeze
 
@@ -2028,6 +2030,7 @@ require_relative "source_rewrite_core_evals"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
 require_relative "source_rewrite_core_mixins"
+require_relative "source_rewrite_core_sends"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
 require_relative "source_rewrite_counts"
@@ -2097,6 +2100,7 @@ require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_number_convert"
 require_relative "source_rewrite_object_ids"
 require_relative "source_rewrite_operators"
+require_relative "source_rewrite_own_exec"
 require_relative "source_rewrite_own_names"
 require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
@@ -2159,6 +2163,7 @@ module SourceRewrite
     CoreConstantPass,    # 開いた組み込みのクラスの本体の定数（source_rewrite_core_constants.rb）
     ErrorInitPass,       # 組み込みの例外クラスの initialize を置き換える def（source_rewrite_error_inits.rb）
     LiteralSendPass,     # 組み込みのクラスに足したメソッドの `x.public_send(:f)`（source_rewrite_literal_sends.rb）
+    CoreSendPass,        # 組み込みのメソッドの名前を書いた `xs.send(:first)`（source_rewrite_core_sends.rb）
     CoreEvalPass,        # 組み込みのクラスを継承したクラスの `x.instance_eval { … }`（source_rewrite_core_evals.rb）
     CoreMixinPass,       # 開いた組み込みのクラスに include した、ほかでも使うモジュール（source_rewrite_core_mixins.rb）
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
@@ -2241,6 +2246,7 @@ module SourceRewrite
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
     ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
     BlankSlatePass,      # `class B < BasicObject`（source_rewrite_blank_slate.rb）
+    OwnExecPass,         # クラスが自分で定義する `instance_exec`・`instance_eval`（source_rewrite_own_exec.rb）
     OwnNamePass,         # クラスが定義する `p`・`raise`・`send`・`class` など（source_rewrite_own_names.rb）
     KernelCallPass,      # （2回目。自作の `raise` などの名前が変わった後）
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）

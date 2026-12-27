@@ -65,8 +65,10 @@ module SourceRewrite
       block: "def #{PREFIX}hash_block(h) = h.is_a?(Hash) ? lambda { |k| #{PREFIX}at(h, k) } : h; ",
       to_proc: "def #{PREFIX}hash_proc(h); h.is_a?(Hash) ? lambda { |k| #{PREFIX}at(h, k) } : h.to_proc; end; ",
       default_proc: "def #{PREFIX}default_proc(h); v = h.default; v.is_a?(#{MARK}) ? v.f : h.default_proc; end; ",
-      # 引数を2つ受け取れない lambda（TypeError）や、Proc でないものは、もとの `default_proc=` に任せる
+      # 引数を2つ受け取れない lambda（TypeError）や、Proc でないものは、もとの `default_proc=` に任せる。Method の代わりの
+      # lambda（MANY）は、値を2つ受け取れるかがわからない
       set_proc: "def #{PREFIX}set_proc(h, f); " \
+                "#{PREFIX}out_of_model(\"Hash#default_proc= with a lambda that takes any number of arguments\") if f.is_a?(Proc) && f.lambda? && f.arity == -1; " \
                 "f.is_a?(Proc) && (!f.lambda? || f.arity == 2 || (f.arity < 0 && f.arity > -4)) ? h.default = #{PREFIX}default(f) : h.default_proc = f; f; end; ",
       values_at: "def #{PREFIX}values_at(h, ks); ks.map { |k| #{PREFIX}at(h, k) }; end; ",
       dig: "def #{PREFIX}dig(h, ks); first = true; ks.each { |k| return nil if h.nil? && !first; " \

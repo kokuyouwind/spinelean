@@ -406,6 +406,7 @@ module SourceRewrite
     # 意味論（harness/ast.rb）がそのままでは読まない引数か
     def needy?(l)
       p = l.shape or return false
+      return false if p.compact_child_nodes == [p.rest] && p.rest.is_a?(Prism::RestParameterNode) && p.rest.name == MANY.to_sym
       return true unless p.compact_child_nodes.all? { |x| x.is_a?(Prism::RequiredParameterNode) || x.is_a?(Prism::MultiTargetNode) }
 
       p.requireds.grep(Prism::MultiTargetNode).any? { |m| l.value || m.rest || !m.rights.empty? || m.lefts.any?(Prism::MultiTargetNode) }

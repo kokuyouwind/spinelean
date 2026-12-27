@@ -330,7 +330,7 @@ theorem dispatch_int_cmp (call : Callee) (n m : Int) (c : Ctx) (st : St) :
       · have h3 : m < n := by omega
         simp [numCmp, evalBinOp, intBinOp, intCmp, h1, h2, h3, bind, Except.bind, pure, Except.pure, Value.truthy]
   have hb : isBuiltinMethod (Value.int n).className "<=>" = false := by simp only [Value.className]; decide
-  simp [dispatch, dispatchO, primSendO, hb, spaceshipL, spaceship, h, liftE]
+  simp [dispatch, dispatchO, primSendO, runtimeName, hb, spaceshipL, spaceship, h, liftE]
 
 instance instEnumBuiltinArraySortBlock : EnumBuiltin "Array" "sort" true := ⟨by decide, by decide⟩
 

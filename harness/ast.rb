@@ -415,22 +415,24 @@ module SpinelAst
     rewritten = plain = classed = nil
     first = nil
     # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
-    ways = %i[fill none all symbols plain unchecked structs]
+    ways = %i[fill none all named symbols plain unchecked structs]
     ways << :core_time if source.b.match?(/\bTime\b/n)
     # 代わりの Range の Enumerator を読めなければ、ブロックなしの呼び出しを対象外で止める形で読む
-    ways.insert(3, :ranges) if source.b.include?("..")
+    ways.insert(4, :ranges) if source.b.include?("..")
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all ranges symbols plain unchecked structs core_time].include?(how)
+        rewrite = %i[all named ranges symbols plain unchecked structs core_time].include?(how)
         text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
+                 # 文面にない名前を送る式（docs/decisions/2026-12-27-runtime-calls.md）を足すと、後の書き換えが諦めることがある
+                 named: -> { rewritten.include?("__send__") ? SourceRewrite.apply(source, NAMED_SENDS) : rewritten },
                  ranges: -> { rewritten.include?(SourceRewrite::RangeValuePass::NAME) ? SourceRewrite.apply(source, BLOCK_RANGES) : rewritten },
                  structs: -> { classed ||= SourceRewrite.structs(source) },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
-        next if how != :none && text == source || %i[ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        next if how != :none && text == source || %i[named ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
         next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
         next if how == :symbols && !own_eq && rewritten.include?("def ==")
@@ -444,12 +446,12 @@ module SpinelAst
         reserved = !rewrite && reserved_member?(out)
         # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）。
         # 端が数でない Range も同じ（docs/decisions/2026-12-25-range-values.md）
-        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source))
+        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source) || SourceRewrite::OwnExecPass.better?(source))
         return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if reread && !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[ranges plain unchecked structs core_time].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[named ranges plain unchecked structs core_time].include?(how)
       end
       break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -459,8 +461,11 @@ module SpinelAst
   end
 
   ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
-  MARKS = [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
+  MARKS = [SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
+  # 引数の配列をそのまま送る枝（SplatPass）は、元の呼び出しと同じなので、印に数えない
+  SEND_ARM = /#{SourceRewrite::SendPass::ARM}(?!; [\w.@$]+\.__send__\(:__send__, \*)/n
   BLOCK_RANGES = SourceRewrite::PASSES.map { |k| k == SourceRewrite::RangeValuePass ? SourceRewrite::BlockRangePass : k }.freeze
+  NAMED_SENDS = SourceRewrite::PASSES.map { |k| k == SourceRewrite::SendPass ? SourceRewrite::NamedSendPass : k }.freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
   # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
@@ -573,7 +578,7 @@ module SpinelAst
 
   # 書き換えないと意味論が止まる形があったか
   def marked?(rewritten, source)
-    MARKS.any? { rewritten.include?(_1) } || SourceRewrite::StringFormPass.changes?(source)
+    MARKS.any? { rewritten.include?(_1) } || rewritten.b.match?(SEND_ARM) || SourceRewrite::StringFormPass.changes?(source) || SourceRewrite::CoreSendPass.changes?(source)
   end
 
   def handed_text(rewritten, source, path, send_only)
@@ -1090,6 +1095,8 @@ module SpinelAst
       raise Unsupported, "K = #{c}.new whose initialize reads K, in a program that compares object identity"
     end
     needs = identity ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c], Prism::SelfNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::CallNode) { |n| self_or_proc?(n) }.empty? }
+    # `send` に渡す名前が `instance_variable_set` になりうるファイル（docs/decisions/2026-12-27-runtime-calls.md）
+    needs = inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if !identity && @growth_source.b.match?(/(?<![.\w])instance_variable_set|variable(?=[_"'].*set)|\binstance(?=_?["'#])/n) && @growth_source.b.match?(/\b(?:send|__send__|public_send)\b/n)
     # 作ったオブジェクトをそのまま Hash のキーか Set の要素にするクラス（同じ中身でも、別のオブジェクトなら別のキー）
     needs |= keyed_classes(root) & inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) }
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
@@ -2159,6 +2166,7 @@ module SpinelAst
     end
     return out if split
 
+    members.concat(private_mark)
     members << { t: "writer", name: "%frozen" } if @freeze_heap || @heap_classes.include?(name)
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
@@ -2908,6 +2916,9 @@ module SpinelAst
     vars = ps[0].map { { t: "var", name: _1 } }
     call =
       if @ctx && @ctx[:members].include?(f)
+        # instance_exec に渡すと、lambda の本体の self が替わり、もとのオブジェクトのメソッドを呼ばなくなる
+        raise Unsupported, "method(:#{f}) in a class where instance_exec may take it (#{loc(node)})" if @exec_open
+
         { t: "send", recv: { t: "self" }, name: f, args: vars }
       elsif @top_methods.include?(f) && !(@ctx && @ctx[:sfuncs]&.include?(f))
         top_call_check(f, node)
@@ -4268,6 +4279,17 @@ module SpinelAst
     end
   end
 
+  # 実行時の名前で呼ぶ `:m.to_proc` と `public_send` は、private のメソッドを呼べない。どれが private かは持たないので、意味論は対象外で止める
+  def private_mark
+    !public_only? && @growth_source.b.match?(/\b(?:to_proc|public_send)\b|&\s*[:A-Za-z_@$(\["'%\x80-\xff]/n) ? [{ t: "reader", name: "%private" }] : []
+  end
+
+  # 書き換えが置いた `->(*__sr_many) { … }`: 引数がいくつでも、1つの配列で受け取る Proc（意味論の procRest?。docs/decisions/2026-12-27-runtime-calls.md）
+  def many_param(node)
+    ps = node.parameters.is_a?(Prism::BlockParametersNode) ? node.parameters.parameters : nil
+    ["*#{ps.rest.name}"] if @rewritten && ps && ps.rest.is_a?(Prism::RestParameterNode) && ps.rest.name&.start_with?(SourceRewrite::MANY) && ps.compact_child_nodes.size == 1
+  end
+
   # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。
   # 本体の中の yield と block_given? は読まない（block_given? は CRuby と Spinel で値が違う）
   # proc（lambda でないもの。`&blk` に渡すブロックを含む）の return は、proc を作ったメソッドから戻るので、
@@ -4285,7 +4307,7 @@ module SpinelAst
         with_flags(in_proc: true) { with_ret(ret_ok) { with_jump(:block) { body(node.body) } } }
       end
     end
-    { t: "proc", lambda: lam, params: block_params(node), captures: (@captures[node] || []).uniq, body: b }
+    { t: "proc", lambda: lam, params: many_param(node) || block_params(node), captures: (@captures[node] || []).uniq, body: b }
   ensure
     @in_pred = saved_pred
     @ctx = saved_ctx
@@ -4664,6 +4686,8 @@ module SpinelAst
       passed || { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
+      # public_send は、名前で断られるメソッドのないファイルでは、send と同じ。`initialize` は、書かなくても private
+      name = "__send__" if name == "public_send" && !@class_methods.include?(name) && public_only? && !@growth_source.b.match?(/[:"']initialize\b/n)
       passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)
@@ -5294,7 +5318,7 @@ module SpinelAst
       # ほかの呼び出し（`f(t).utc`・`a[0].utc`）は、変数や配列に入っている Time を返しうる
       { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
-      @proc_passed ||= name != "respond_to?" && !node.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && :send
+      @proc_passed ||= name != "respond_to?" && !(node.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && @class_methods.include?(node.arguments.arguments[0].unescaped)) && :send
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
       # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
       raise Unsupported, "#{name} with a block (#{loc(node)})" if node.block

@@ -277,7 +277,7 @@ theorem ck_proc_ok {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int) (hn : 0
       (.ok (evenKey n), { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) }) := by
     rw [yieldArgs_one]
     simp [ckBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, evenKey, binop, binopO,
-      evalBinOp, intBinOp, liftE, dispatch, dispatchO, primSendO, evalSend_even, denoteArgs_nil]
+      evalBinOp, intBinOp, liftE, dispatch, dispatchO, primSendO, runtimeName, evalSend_even, denoteArgs_nil]
     have hbm : isBuiltinMethod (Value.int n).className "even?" = true := by
       simp [Value.className, isBuiltinMethod, builtinMethodNames]
     simp [hbm]

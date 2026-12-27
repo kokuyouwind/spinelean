@@ -526,7 +526,7 @@ module SpinelAst
       defined = st.members.map { _1[:name] } + incs.flat_map { |m| @module_defs.key?(m) ? module_method_names(m) : [] }
       incs -= ["Enumerable"] unless defined.include?("each")
       incs -= ["Comparable"] unless defined.include?("<=>")
-      h = { t: "class", name:, members: st.members.dup }
+      h = { t: "class", name:, members: st.members + private_mark }
       h[:parent] = parent if parent
       h[:includes] = incs unless incs.empty?
       fns = fn_jsons(name, st.items)

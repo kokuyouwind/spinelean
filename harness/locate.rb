@@ -62,6 +62,11 @@ module SpinelLocate
     %i[sort sort!].include?(node.name) || (%i[min max].include?(node.name) && !node.arguments.nil?)
   end
 
+  # クラスの名前の見せ方を変える、文字列を返すだけの `def self.name` か
+  def shown_name?(node)
+    node.name == :name && node.receiver && node.body.is_a?(Prism::StatementsNode) && node.body.body.map(&:class) == [Prism::StringNode]
+  end
+
   # 印を入れないメソッドが Proc を呼ぶか。どの Proc かは文面から決まらない
   def quiet_calls_proc?(source)
     each_node(Prism.parse(source).value) do |n|
@@ -165,7 +170,8 @@ module SpinelLocate
       # （docs/decisions/2026-12-08-user-cmp-sort.md）ので、印の puts と呼び出しを包む配列で止まり方が変わってしまう
       # `hash`・`eql?` も同じ（Hash のキーを探すときは、出力もヒープも変えないものだけを呼ぶ。docs/decisions/2026-12-24-value-object-keys.md）。
       # それらが呼ぶメソッドにも入れない（quiet_names）
-      return untraced { super } if @trace_quiet.include?(node.name)
+      # `def self.name = "K"` も同じ（NoMethodError の文は、本体が文字列だけの `name` だけを読む。docs/decisions/2026-12-27-runtime-calls.md）
+      return untraced { super } if @trace_quiet.include?(node.name) || SpinelLocate.shown_name?(node)
       saved = @trace_owner
       @trace_owner = if @trace_class
                        node.receiver ? "#{@trace_class}.#{node.name}" : "#{@trace_class}##{node.name}"

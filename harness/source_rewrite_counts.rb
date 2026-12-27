@@ -55,6 +55,9 @@ module SourceRewrite
       nil
     end
 
+    # `&` で渡すと TypeError になる値のクラス
+    NOT_PROCS = '["Integer", "Float", "String", "Array", "Range", "TrueClass", "FalseClass"]'
+
     private
 
     def plan
@@ -112,6 +115,8 @@ module SourceRewrite
       # `$~` などを変数に入れると、書き換わる値の読み方が変わる。step は数にも Range にもあり、証明の対象のファイルの読み方を変えないように残す
       return false if n.name == :step || n.receiver.is_a?(Prism::GlobalVariableReadNode) || (n.name == :to_s && n.receiver.is_a?(Prism::IntegerNode))
       return false unless n.block.nil? || (n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression && (n.block.expression.is_a?(Prism::SymbolNode) || read_only?(n.block.expression)))
+      # 自作の `to_proc` があれば、`&b` は TypeError にならないかもしれない
+      return false if n.block && @nodes.grep(Prism::DefNode).any? { _1.name == :to_proc }
 
       as = n.arguments&.arguments.to_a
       as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) } && !heredocs_in?(n) && !enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX)
@@ -127,6 +132,11 @@ module SourceRewrite
       last = es.rindex { !fixed?(_1) && !read_only?(_1) } || -1
       recv, *args = es.each_with_index.map { |e, i| i > last || fixed?(e) ? text(e) : temp.tap { |t| pre << "#{t} = #{text(e)}; " } }
       args << text(n.block) if n.block
+      # CRuby は、`&b` の b を Proc にするのが引数の数を調べるより先（Proc にできない値なら TypeError）
+      if n.block && !n.block.expression.is_a?(Prism::SymbolNode) && enclosing(n, Prism::DefNode)&.parameters&.block&.name != n.block.expression.then { _1.is_a?(Prism::LocalVariableReadNode) ? _1.name : nil }
+        b = text(n.block.expression)
+        pre << "raise(TypeError, \"no implicit conversion of \#{#{b}.class} into Proc\") if #{PREFIX}known(#{b}, #{NOT_PROCS}); "
+      end
       tests = groups.map { |message, ks| "#{PREFIX}miscounted(#{message.inspect}) if #{PREFIX}known(#{recv}, [#{ks.map { "\"#{_1}\"" }.join(", ")}]); " }
       # 空でない整数の Range だけは、`last` が引数を数える
       tests << "#{PREFIX}miscounted(\"wrong number of arguments (given #{es.size - 1}, expected 1)\") if #{recv}.is_a?(Range) && #{recv}.begin.is_a?(Integer) && #{recv}.end.is_a?(Integer) && #{recv}.begin < #{recv}.end; " if n.name == :last

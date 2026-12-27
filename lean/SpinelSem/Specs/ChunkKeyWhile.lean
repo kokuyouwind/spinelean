@@ -99,7 +99,7 @@ theorem par_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int)
       (.ok (parKey n), { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) }) := by
     rw [yieldArgs_one]
     by_cases h0 : n % 2 = 0 <;>
-      simp [parBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, dispatch, dispatchO, primSendO, evalSend_even,
+      simp [parBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, dispatch, dispatchO, primSendO, runtimeName, evalSend_even,
         liftE, denoteArgs_nil, h0, parKey, symLit] <;>
       (intro h; exact absurd h (by simp [Value.className, isBuiltinMethod, builtinMethodNames]))
   rw [table_proc_call h1 h2 h3 hh hb]
