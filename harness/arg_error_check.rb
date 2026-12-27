@@ -88,4 +88,9 @@ module CoreMethods
 end
 
 rng = Random.new(seed)
-RandomCompare.compare("arg-error-check", seed, Array.new(count) { ArgErrorProgram.new(rng).source })
+# ランダムな式で前に見つかった形（同じクラスでも値や自作のメソッドで、引数の数え方が変わる）
+FOUND = [
+  "p((1...1).last(:a, -1))", "p((3..1).last(1, 2))", "p((\"b\"..\"a\").last(1, 2))", "p(-12.digits(1, 2))", "p((-3).chr(1, 2))", "p(12.digits(1, 2))",
+  "p({}.each_entry(\"ab\", [1]))", "class S\n  def each_entry(*xs) = 1\nend\np(S.new.each_entry(5))\np({}.each_entry(\"ab\"))"
+].map { |s| s.sub(/^p(.*)\z/) { "begin\n  p#{$1}\nrescue StandardError => e\n  puts e.class, e.message\nend\n" } }.freeze
+RandomCompare.compare("arg-error-check", seed, FOUND + Array.new(count) { ArgErrorProgram.new(rng).source })

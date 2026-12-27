@@ -16,6 +16,9 @@ module SourceRewrite
     # 数が合わないかを、CRuby で実際に呼んで確かめる値
     PROBES = { Array: [], Hash: {}, String: "", Symbol: :a, Integer: 0, Float: 0.5, Rational: 1r, Range: (1..2), NilClass: nil, TrueClass: true, FalseClass: false, Proc: proc {},
                MatchData: "a".match(/a/), Complex: 1i, StandardError: StandardError.new, Enumerator: [].each, Set: Set[] }.freeze
+    # 同じクラスでも値で数え方が変わるメソッドがあるので、例外の文がどれも同じになるときだけ、そのクラスを数える
+    # （空の整数の Range の `last` は引数を見ずに [] を返し、端が String だと文が変わる）
+    ALSO = { Array: [[1, nil]], Hash: [{ a: 1 }], String: ["ab"], Integer: [-1, 2**70], Float: [-0.0, Float::INFINITY], Rational: [-2r], Range: [(1...1), (1.0..2.5), ("a".."b")] }.freeze
     # 呼ぶと、書き換えている間に出力や警告を出すもの
     PRINTING = %i[display ruby2_keywords].freeze
     # ast.rb が、引数の数が合うものだけを読むメソッド
@@ -37,13 +40,19 @@ module SourceRewrite
       return {} if PRINTING.include?(name)
 
       (@probed ||= {})[[name, size, !block.nil?]] ||= PROBES.select { |_, v| v.public_methods.include?(name) }.keys.group_by do |k|
-        PROBES[k].dup.public_send(name, *Array.new(size) { {} }, &block)
-        nil
-      rescue ArgumentError => e
-        e.message[/\Awrong number of arguments \(given #{size}, expected \d+(?:\.\.\d+|\+)?\)\z/]
-      rescue StandardError, NotImplementedError
-        nil
+        messages = [PROBES[k], *ALSO[k]].map { |v| miscount(v, name, size, block) }.uniq
+        messages[0] if messages.size == 1
       end.except(nil)
+    end
+
+    # v の name を、引数を size 個渡して呼んだときの、引数の数の例外の文（ほかの結果なら nil）
+    def self.miscount(v, name, size, block)
+      v.dup.public_send(name, *Array.new(size) { {} }, &block)
+      nil
+    rescue ArgumentError => e
+      e.message[/\Awrong number of arguments \(given #{size}, expected \d+(?:\.\.\d+|\+)?\)\z/]
+    rescue StandardError, NotImplementedError
+      nil
     end
 
     private

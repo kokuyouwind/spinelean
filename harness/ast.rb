@@ -5276,11 +5276,17 @@ module SpinelAst
       raise Unsupported, "#{name} with #{args.size} arguments (#{loc(node)})" if name == "respond_to?" ? args.size != 1 : args.empty?
       raise Unsupported, "respond_to? in a program with private methods (#{loc(node)})" if name == "respond_to?" && !@private_names.empty?
       { t: "send", recv: recv, name: name, args: args }
-    elsif !args.empty? && !@class_methods.include?(name) && (name == "to_set" || (!@uses_io &&
+    elsif !args.empty? && (!@class_methods.include?(name) || BUILTIN_LITERALS.any? { |c| c === literal_receiver(node.receiver) }) && (name == "to_set" || (!@uses_io &&
           (%w[each_with_index each_entry].include?(name) || (%w[each_line detect].include?(name) && args.size > 1))))
       # `[1].to_set(5)` は `5.new`、`[1].each_entry(5)`・`[1].each_with_index(5)`・`"a".each_line(1, 2)`・`[1].detect(1, 2)` は回すまで
       # 例外にならない Enumerator で、意味論の引数の数の ArgumentError とは違う
       { t: "send", recv: { t: "nil" }, name: "%oom:#{name} with arguments", args: [] }
+    elsif args.size > 1 && %w[last chr digits].include?(name) && counted_by_value?(name, literal_receiver(node.receiver))
+      # 引数の数より先に受け手の値を見る（空の整数の Range の `last` は [] を返し、負の数の `digits` は DomainError になる）
+      { t: "send", recv: { t: "nil" }, name: "%oom:#{name} with #{args.size} arguments", args: [] }
+    elsif !args.empty? && @class_methods.include?(name) && !@uses_io && %w[each_with_index each_entry].include?(name) && !own_receiver?(node.receiver)
+      # 自作の同じ名前のメソッドがあると、受け手が組み込みの値か自作のクラスのオブジェクトかで、引数の扱いが変わる
+      raise Unsupported, "#{name} with arguments beside a method with the same name (#{loc(node)})"
     elsif args.empty? && %w[inspect to_s].include?(name) && @own_inspect && !node.receiver.is_a?(Prism::SelfNode) && !node.safe_navigation?
       shown_twin(recv, name)
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
@@ -5289,6 +5295,31 @@ module SpinelAst
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end
+  end
+
+  BUILTIN_LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::StringNode, Prism::InterpolatedStringNode].freeze
+
+  # かっこを外した受け手
+  def literal_receiver(node)
+    node = node.body.body[0] while node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+    node
+  end
+
+  # name に引数を渡しすぎたときの結果が、受け手 node の値で変わりうるか
+  def counted_by_value?(name, node)
+    case node
+    when Prism::ArrayNode, Prism::StringNode then false
+    when Prism::RangeNode then true
+    when Prism::IntegerNode then !node.value.between?(0, name == "chr" ? 255 : Float::INFINITY)
+    else !@class_methods.include?(name)
+    end
+  end
+
+  # 受け手が、このファイルのクラスのオブジェクト（`C.new(…)` か、そのクラスの中の self）か
+  def own_receiver?(node)
+    node = literal_receiver(node)
+    node.nil? || node.is_a?(Prism::SelfNode) ||
+      (node.is_a?(Prism::CallNode) && node.name == :new && node.receiver.is_a?(Prism::ConstantReadNode) && @class_names.include?(node.receiver.name.to_s))
   end
 
   # `require "lib"`（引数が文字列のリテラル1つで、lib が REQUIRE_LIBS のもの）なら lib

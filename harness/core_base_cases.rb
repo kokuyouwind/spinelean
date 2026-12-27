@@ -519,4 +519,11 @@ CORE_BASE_CASES = [
     x = [1]
     p x.include?((x << A.new; 5))
   RUBY
+  <<~'RUBY',
+    class B < BasicObject
+      def method_missing(m, *a) = [m, a]
+    end
+    p B.new.hi
+    p B.new.e(B.new)
+  RUBY
 ].freeze
