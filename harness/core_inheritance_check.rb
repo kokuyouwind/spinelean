@@ -119,11 +119,11 @@ class ShownProgram < InheritanceProgram
   MEMBERS = ["  def self.new(m = \"n\") = super\n", "  def self.new(m = \"n\") = super(m)\n", "  def self.exception(m = \"x\") = super\n", "  class << self\n    def build(m) = new(m)\n  end\n",
              "  class << self\n    def build(m) = [name, message_of(m)]\n    def message_of(m) = m\n  end\n", "  class << self\n    def message = \"class message\"\n    def to_s = \"shown\"\n  end\n",
              "  private_class_method :new\n  def self.build(m) = new(m)\n", "  private_class_method :exception\n", "  def to_s = \"s:\#{@l}\"\n", "  def to_s = \"s:\#{super}\"\n", "  def to_s = \"a\\nb\"\n", "  def to_s(n = 0) = \"t\#{n}\"\n", "  def to_s = l.to_s\n",
-             "  def message = \"m:\#{super}\"\n", "  def freeze = super\n", "  def frozen? = true\n", "  def set(v) = (@l = v; self)\n", "  include Touch\n"].freeze
-  MADE = ["K.new(\"a\")", "K.new(\"a\\nb\")", "K.new", "K.new(s)", "K.new(M.new)", "K.exception(\"b\")", "K.build(\"c\")", "[K][0].exception(\"d\")", "[K][0].new(\"e\")", "K.new(\"f\") { |x| x + \"!\" }", "K.new(\"g\").freeze", "J.new(\"h\")"].freeze
-  USES = ["puts e", "puts e.message", "p e", "p e.inspect", "puts [e]", "$stdout.puts e", "STDOUT.puts e, 1", "$stdout.print e, \"\\n\"", "puts \"\#{e}\"", "puts e.to_s(3)", "puts e.to_s", "s << \"c\"", "e.l << 2", "e.instance_variable_set(:@l, 5)", "e.set(9)", "e.touch",
+             "  def message = \"m:\#{super}\"\n", "  def freeze = super\n", "  def self.name = \"KK\"\n", "  def self.wrap\n    yield\n  rescue ArgumentError\n    raise new(\"w\")\n  end\n", "  def go = raise(self)\n", "  def add(x) = @l << x\n", "  def frozen? = true\n", "  def set(v) = (@l = v; self)\n", "  include Touch\n"].freeze
+  MADE = ["K.new(\"a\")", "K.new(\"a\\nb\")", "K.new", "K.new(s)", "K.new(M.new)", "K.new([s][0])", "K.new(box.first)", "made(s)", "K.exception(\"b\")", "K.build(\"c\")", "[K][0].exception(\"d\")", "[K][0].new(\"e\")", "K.new(\"f\") { |x| x + \"!\" }", "K.new(\"g\").freeze", "J.new(\"h\")"].freeze
+  USES = ["puts e", "puts e.message", "p e", "p e.inspect", "puts [e]", "$stdout.puts e", "STDOUT.puts e, 1", "$stdout.print e, \"\\n\"", "puts \"\#{e}\"", "puts e.to_s(3)", "puts e.to_s", "s << \"c\"", "grow(s)", "s.send(:<<, \"d\")", "box.each { |x| x << \"z\" }", "s[0] += \"y\"", "e.add(3)", "self.p e", "e.l << 2", "e.instance_variable_set(:@l, 5)", "e.set(9)", "e.touch",
           "e.freeze", "p e.freeze.class", "p [e].map(&:frozen?)", "p [e].map(&:dup).map(&:message)", "p [e].map(&:message)", "p [e].map(&:exception).map(&:class)", "p e.frozen?", "p e.dup.message", "p e.exception.equal?(e)", "p e.message, e.message", "p e.message == e.to_s", "p K.name, K.to_s", "p K.message"].freeze
-  RAISES = ["raise K", "raise K, \"r\"", "raise e", "raise e, \"again\"", "raise J, \"j\"", "raise [K][0], \"v\"", "raise K.build(\"w\")", "raise K, M.new"].freeze
+  RAISES = ["raise K", "raise K, \"r\"", "raise e", "raise e, \"again\"", "raise J, \"j\"", "raise [K][0], \"v\"", "raise K.build(\"w\")", "raise K, M.new", "K.wrap { raise ArgumentError, \"in\" }", "e.go"].freeze
 
   def source
     out = ["module Touch\n  def touch = (@l = [:touched]; self)\nend", "class M\n  def to_s = #{pick([*["\"n\""] * 9, "\"n\#{$n += 1}\""])}\nend",
@@ -131,6 +131,10 @@ class ShownProgram < InheritanceProgram
     out << "class J < Object\nend" if chance(0.05)
     out << "$n = 0" << "s = +\"ab\"" << "e = nil" << tried("e = #{pick(MADE)}; 0")
     @rng.rand(2..4).times { out << (chance(0.7) ? tried("(#{pick(USES)}); 0") : raised) }
+    text = out.join("\n")
+    # 使うものだけを足す。書き換えるメソッドが1つでもあると、読まない
+    out.insert(out.index("s = +\"ab\"") + 1, "box = [s]") if text.include?("box")
+    { "grow(" => "def grow(x) = x << \"g\"", "made(" => "def made(m) = K.new(m)" }.each { |use, d| out.insert(0, d) if text.include?(use) }
     "#{out.join("\n")}\n"
   end
 
@@ -161,7 +165,7 @@ class EvalsProgram < InheritanceProgram
 
   def form
     a, b = some(NAMES, 2)
-    pick([*["x.instance_eval { #{a} }", "x.instance_eval { [#{a}, #{b}] }", "x.instance_exec(i) { |n| [n, #{a}] }"] * 3, "x.instance_exec { |n = #{a}| n }", "x.instance_exec(7) { |m, n: #{a}| [m, n] }", "x.instance_exec { |n = self| n.class }",
+    pick([*["x.instance_eval { #{a} }", "x.instance_eval { [#{a}, #{b}] }", "x.instance_exec(i) { |n| [n, #{a}] }"] * 3, "x.instance_exec(i += 0) { #{a} }", "x.instance_exec((p :given)) { #{a} }", "kept << x.instance_eval { [1, 2].lazy.map { |n| [n, #{a}] } }.method(:first); 0", "x.instance_exec { |n = #{a}| n }", "x.instance_exec(7) { |m, n: #{a}| [m, n] }", "x.instance_exec { |n = self| n.class }",
           "kept << x.instance_eval { -> { #{a} } }; 0", "kept << x.instance_eval { proc { #{a} } }; 0", "kept << x.instance_eval { v = 1; -> { [v, #{a}] } }; 0", "x.instance_eval { [1, 2].map { |n| [n, #{a}] } }", "x.instance_eval { v = #{a}; [v, #{b}] }"])
   end
 end

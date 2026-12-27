@@ -44,12 +44,12 @@ module SourceRewrite
 
       inside = b.body ? descendants(b.body) : []
       # 後で呼ぶ手続きは、次に来たときの受け手を見てしまう
-      raise GiveUp if inside.any? { |x| x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::BlockNode) && !BLOCK_TAKERS.include?(@parent[x].name) || x.is_a?(Prism::BlockArgumentNode) && !x.expression.is_a?(Prism::SymbolNode) }
+      raise GiveUp if inside.any? { |x| x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::BlockNode) && (!BLOCK_TAKERS.include?(@parent[x].name) || method_names.include?(@parent[x].name) || code.match?(/\blazy\b/n)) || x.is_a?(Prism::BlockArgumentNode) && !x.expression.is_a?(Prism::SymbolNode) }
 
       sure = child_value?(n.receiver)
       inside.each { |x| own(x, t, sure) }
       # ブロックの中だけの変数は、外に出さない
-      return @edits[n] = -> { "(#{t} = (#{text(n.receiver)}); #{b.body ? render(b.opening_loc.end_offset, b.closing_loc.start_offset, [b.body]) : "nil"})".b } if b.parameters.nil? && inside.none? { |x| x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node\z/) }
+      return @edits[n] = -> { "(#{t} = (#{text(n.receiver)}); #{b.body ? render(b.opening_loc.end_offset, b.closing_loc.start_offset, [b.body]) : "nil"})".b } if b.parameters.nil? && as.empty? && inside.none? { |x| x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node\z/) }
 
       given = n.name == :instance_eval ? t : as.map { text(_1) }.join(", ")
       @edits[n] = -> { "(#{t} = (#{text(n.receiver)}); proc #{text(b)}.call(#{given}))".b }
@@ -94,7 +94,10 @@ module SourceRewrite
         raise GiveUp if x.variable_call? && !everywhere?(x.name)
 
         # 受け手がこれらのクラスの値でなければ、どちらの例外になるか決められない
-        known = "(#{EVERY.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")} ? #{t} : #{PREFIX}out_of_model(\"a name on a receiver that may not have it\"))" if x.variable_call? && !sure
+        having = EVERY.select { |k| k.method_defined?(x.name) }
+        raise GiveUp if having.empty? && x.variable_call? && !sure
+
+        known = "(#{having.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")} ? #{t} : #{PREFIX}out_of_model(\"a name on a receiver that may not have it\"))" if x.variable_call? && !sure
         @edits[x] = -> { "#{known || t}.#{inner(x)}".b }
       else raise GiveUp if x.class.name.include?("InstanceVariable") || x.class.name.include?("ClassVariable")
       end

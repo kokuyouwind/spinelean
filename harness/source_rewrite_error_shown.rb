@@ -129,6 +129,7 @@ module SourceRewrite
 
     # `$stdout.puts e` など、出力の相手を書いた呼び出し
     def written_to?(n)
+      raise GiveUp if n.receiver.is_a?(Prism::SelfNode) && (WRITERS.include?(n.name) || n.name == :p)
       return false if n.receiver.nil? || %w[$stderr STDERR].include?(n.receiver.slice) && !code.match?(/\$stderr\s*=/n)
 
       WRITERS.include?(n.name) || n.name == :<< && (n.receiver.is_a?(Prism::GlobalVariableReadNode) || n.receiver.is_a?(Prism::ConstantReadNode) || code.match?(/\b(?:StringIO|IO|File|Tempfile)\b|\$stdout\s*[^.\s]/n))

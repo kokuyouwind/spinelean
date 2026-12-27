@@ -3,6 +3,7 @@
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_error_makers"
 require_relative "source_rewrite_error_shown"
+require_relative "source_rewrite_error_texts"
 
 module SourceRewrite
   # 本体のある例外クラス（docs/decisions/2026-12-24-implicit-conversions.md）。意味論の例外の値は、クラスとメッセージだけを持つ。
@@ -22,6 +23,7 @@ module SourceRewrite
     include Prelude
     include ErrorMakers
     include ErrorShown
+    include ErrorTexts
 
     SUFFIX = "#{PREFIX}error"
     ROOT = "Exception#{SUFFIX}"
@@ -60,45 +62,6 @@ module SourceRewrite
       end
     end
 
-    # 中身を書き換える呼び出し
-    CHANGES = %i[<< []= push append concat replace insert prepend unshift pop shift clear delete delete_at delete_if keep_if fill store update setbyte force_encoding].freeze
-
-    # 例外を作るときに渡した変数か、例外の attr_reader で読んだ値を、後で書き換えるか。文面は作ったときに計算している
-    def argument_changed?
-      passed = @nodes.grep(Prism::CallNode).select { |n| %i[raise fail new exception].include?(n.name) && (n.name != :new || n.receiver.is_a?(Prism::ConstantReadNode) && @bodies.key?(n.receiver.name)) }
-      names = passed.flat_map { |n| descendants(n.arguments).grep(Prism::LocalVariableReadNode).map(&:name) if n.arguments }.compact.to_set
-      readers = @bodies.each_value.flat_map { |c| descendants(c) }.flat_map { |d| d.is_a?(Prism::DefNode) ? [d.name] : d.is_a?(Prism::CallNode) && d.name.start_with?("attr_") ? descendants(d).grep(Prism::SymbolNode).map { _1.unescaped.to_sym } : [] }.to_set
-      # 別の変数に入れたものも同じ値
-      shared = lambda do |x|
-        x = x.body.body.last while x.is_a?(Prism::ParenthesesNode) && x.body.is_a?(Prism::StatementsNode)
-        x.is_a?(Prism::LocalVariableReadNode) ? names.include?(x.name) : x.is_a?(Prism::CallNode) && x.receiver && readers.include?(x.name)
-      end
-      writes = @nodes.grep(Prism::LocalVariableWriteNode)
-      loop do
-        more = writes.select { |w| shared.(w.value) && !names.include?(w.name) || names.include?(w.name) && w.value.is_a?(Prism::LocalVariableReadNode) && !names.include?(w.value.name) }
-        break if more.empty?
-
-        more.each { |w| names.add(w.name); names.add(w.value.name) if w.value.is_a?(Prism::LocalVariableReadNode) }
-      end
-      kept = @bodies.each_value.flat_map { |c| descendants(c) }.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_s }
-      @nodes.grep(Prism::CallNode).any? do |n|
-        next false unless CHANGES.include?(n.name) || n.name.end_with?("!") && n.name != :!
-
-        shared.(n.receiver) && (!n.receiver.is_a?(Prism::LocalVariableReadNode) || after?(n, passed)) || kept && n.receiver.is_a?(Prism::InstanceVariableReadNode) && @bodies.value?(enclosing(n, Prism::ClassNode, Prism::ModuleNode))
-      end
-    end
-
-    # n が、sites のどれかより後で動きうるか。同じ繰り返しやブロックの中なら、前に書いてあっても後で動く
-    def after?(n, sites)
-      return true if sites.empty? || sites.any? { |s| s.location.start_offset < n.location.start_offset }
-
-      out = n
-      while (out = enclosing(out, Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode, Prism::LambdaNode))
-        return true if sites.any? { |s| out.location.start_offset <= s.location.start_offset && s.location.end_offset <= out.location.end_offset }
-      end
-      false
-    end
-
     # 引数を取る to_s か、凍結した例外の @x に代入しうる形。FrozenError の文面に、中身のオブジェクトの名前が出る
     def frozen_write?
       inner = @bodies.each_value.flat_map { |c| descendants(c) }
@@ -108,21 +71,13 @@ module SourceRewrite
       code.match?(/\binstance_variable_set\b/n) || inner.any? { |x| x.class.name.match?(/InstanceVariable\w*(?:Write|Target)Node\z/) && enclosing(x, Prism::DefNode)&.name != :initialize }
     end
 
-    # 例外でないクラスの to_s が、読むたびに何かを変えるか
-    def changing_to_s?
-      @nodes.grep(Prism::DefNode).any? do |d|
-        d.name == :to_s && !@bodies.value?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) &&
-          descendants(d).any? { |x| x.class.name.match?(/(?:Instance|Global|Class)Variable\w*WriteNode\z/) || x.is_a?(Prism::CallNode) && (x.receiver && CHANGES.include?(x.name) || %i[puts p print].include?(x.name)) }
-      end
-    end
-
     def plan
       read_classes
       return if @bodies.empty?
 
       raise GiveUp if code.match?(REFLECTION) || code.match?(/\.\s*message\s*\.\s*equal\?/n) || helpers_redefined? || code.match?(/\bdef to_sym\b/n) || first_statement.nil?
       # ふつうのクラスの `def self.fail` が受け取るクラスは、例外にしない
-      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :fail && !@bodies.value?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) } || message_kept? || argument_changed? || changing_to_s? || frozen_write?
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :fail && !@bodies.value?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) } || message_kept? || text_changes? || frozen_write?
 
       @makers = { new: [], exception: [] }
       @maker_supers = []
@@ -427,6 +382,8 @@ module SourceRewrite
       when Prism::CallNode
         args = n.arguments&.arguments || []
         return false unless n.block.nil? && args.all? { still?(_1) }
+        # 自分で定義した名前は、相手によって違うものを返す
+        return false if n.receiver && n.name != :to_s && (method_names.include?(n.name) || n.name == :name && code.match?(/\battr_\w+|\bStruct\b/n) && !n.receiver.is_a?(Prism::CallNode))
 
         n.receiver.nil? ? args.empty? && read_attribute?(n.name) : %i[inspect to_s name class size length join + - *].include?(n.name) && still?(n.receiver)
       when Prism::SelfNode then true
@@ -623,6 +580,8 @@ module SourceRewrite
       if own && kind
         raise GiveUp if n.name == :cause && kind != :object
         return own_cause(n) if n.name == :cause
+
+        raised_value(n) if n.receiver.nil? && %i[raise fail].include?(n.name)
 
         if kind == :class
           return make(n, enclosing(n, Prism::ClassNode).name, "#{"self." if n.receiver}") if n.name == :new
