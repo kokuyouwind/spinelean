@@ -177,8 +177,8 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 
 | テスト群 | 通過（意味論と一致） | 不一致 | 合計 | レポート |
 | --- | ---: | ---: | ---: | --- |
-| Spinel テスト（`2026.11.29`） | 9,266 (54.8%) | 0 | 16,921 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) |
-| CRuby `bootstraptest` `assert_equal`（`v4.0.4`） | 1,401 (83.1%) | 0 | 1,686 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) |
+| Spinel テスト（`2026.11.29`） | 9,556 (56.5%) | 0 | 16,921 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) |
+| CRuby `bootstraptest` `assert_equal`（`v4.0.4`） | 1,402 (83.2%) | 0 | 1,686 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) |
 
 （2026-12-27 時点）
 
