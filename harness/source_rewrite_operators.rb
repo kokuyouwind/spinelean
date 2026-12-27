@@ -586,6 +586,9 @@ module SourceRewrite
           return print_each(n, as, name) if as.size > 1 && loud_to_s?
 
           as.each { |a| wrap(a) { |t| "#{PREFIX}#{name}(#{n.name == :puts ? one_text(t) : t})" } unless literal?(a) || (a.is_a?(Prism::CallNode) && a.name == :to_s) }
+        elsif n.name == :String && n.receiver.nil? && as.size == 1 && !as[0].is_a?(Prism::SplatNode) && !literal?(as[0])
+          helper(:text, 0)
+          wrap(as[0]) { |t| "#{PREFIX}text(#{t})" }
         elsif n.name == :join && n.receiver && as.size <= 1 && n.block.nil? && !n.safe_navigation? && as.none?(Prism::SplatNode) && !heredocs_in?(n)
           # 補いの関数は、Array なら組み込みの join を呼ぶ
           raise GiveUp if array_join?
@@ -880,8 +883,8 @@ module SourceRewrite
       when :index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.index(a)"
       when :find_index then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.find_index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.find_index(a)"
       when :count then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
-      when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| #{joined} }.join(a) : r.join(a)"
-      when :join_all then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{joined} }.join : r.join"
+      when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }.join(a) : r.join(a)"
+      when :join_all then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v) : #{joined} }.join : r.join"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
       when :sum, :sum_by
         block = op == :sum_by
@@ -917,7 +920,7 @@ module SourceRewrite
       end
     end
 
-    # join の中の要素 v の文字列。to_s より先に to_str と to_ary を試す（ConvertPass・ToAryPass が名前を変えたもの）
+    # join の中の、配列でない要素 v の文字列。to_s より先に to_str と to_ary を試す（ConvertPass・ToAryPass が名前を変えたもの）
     def joined
       first = @nodes.grep(Prism::DefNode).select { |d| %I[#{PREFIX}to_str #{PREFIX}to_ary].include?(d.name) }.map { |d| @parent[@parent[d]] }.uniq
       return "#{PREFIX}text(v)" if first.empty?
