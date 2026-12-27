@@ -122,6 +122,8 @@ def compare_rewrite(source)
   want, status, error = output(source)
   text = SourceRewrite.apply(source)
   after, ended, raised = text == source ? [want, status, error] : output(text)
+  # 入れ子のクラスは、書き換えで名前が変わる
+  raised = raised.gsub("__sr_", "::")
   return [:different, "#{source}--- 書き換えた後\n#{text}\nCRuby: #{want.dup.force_encoding("UTF-8")} (#{status} #{error})\n書き換えた後: #{after.dup.force_encoding("UTF-8")} (#{ended} #{raised})"] unless (after == want && ended == status && raised == error) || (ended == 3 && want.start_with?(after))
 
   begin

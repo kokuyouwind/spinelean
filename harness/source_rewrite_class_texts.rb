@@ -34,7 +34,9 @@ module SourceRewrite
       return if @defs.empty?
       raise GiveUp if helpers_redefined? || code.match?(HIDDEN)
 
+      raise GiveUp if undone?(TEXTS) || renewed_constants? || hidden_texts?
       @owned = @defs.values.flat_map(&:keys).uniq
+      raise GiveUp if shown? && own_collections?
       check_order
       check_names
       raise GiveUp if shown? && code.match?(SHOWING)
@@ -47,6 +49,34 @@ module SourceRewrite
     end
 
     def shown? = @owned.include?(:to_s) || @owned.include?(:inspect)
+
+    # `private_class_method :name` と、`class << self` の中の `private`。改名した関数は公開される
+    def hidden_texts?
+      @nodes.of(Prism::CallNode).any? do |n|
+        as = n.arguments&.arguments || []
+        as = as.drop(1) if %i[send __send__ public_send].include?(n.name) && as[0].is_a?(Prism::SymbolNode) && (sent = as[0].unescaped.b.to_sym)
+        case sent || n.name
+        when :private_class_method then as.any? { |a| !literal_name?(a) || TEXTS.include?(a.unescaped.b.to_sym) }
+        when :private, :protected then !enclosing(n, Prism::SingletonClassNode).nil?
+        end
+      end
+    end
+
+    # 自分の to_s・inspect を持つ Array・Hash があるか。足す関数は、Array と Hash の中身を自分で書き出す
+    def own_collections?
+      core = %i[Array Hash]
+      made = @nodes.of(Prism::ClassNode).select { |c| core.include?(c.name) || c.superclass.respond_to?(:name) && core.include?(c.superclass.name) }
+      grown = made.map(&:name)
+      loop do
+        more = @nodes.of(Prism::ClassNode).select { |c| !made.include?(c) && (grown.include?(c.name) || c.superclass.respond_to?(:name) && grown.include?(c.superclass.name)) }
+        break if more.empty?
+
+        made += more
+        grown |= more.map(&:name)
+      end
+      made.any? && @nodes.of(Prism::DefNode).any? { |d| %i[to_s inspect].include?(d.name) && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode).then { |k| made.include?(k) || k.is_a?(Prism::ModuleNode) } } ||
+        @nodes.of(Prism::CallNode).any? { |n| n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Class && n.block && n.arguments&.arguments&.first.then { |a| a.respond_to?(:name) && [*core, *grown].include?(a.name) } }
+    end
 
     # クラス・モジュールの本体の `def self.name`
     def own_def(d)

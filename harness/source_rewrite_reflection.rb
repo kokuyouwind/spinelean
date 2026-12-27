@@ -102,7 +102,7 @@ module SourceRewrite
       stop = "#{PREFIX}out_of_model(\"#{m} of a value that is not an object of a class in this file\")"
       kinds = ->(ks) { ks.map { |k| "o.is_a?(#{k})" }.join(" || ") }
       set = m == :instance_variable_set
-      rest = if extended_core? then "#{stop}; "
+      rest = if extended_core? || (!set && ivars_on_values?) then "#{stop}; "
              elsif set
                shown = FROZEN.reverse.reduce("\"\"") { |out, k| "o.is_a?(#{k}) ? \"#{k}\" : #{out}" }
                "#{PREFIX}ivar_name(n); k = #{shown}; k == \"\" ? #{stop} : raise(FrozenError, \"can't modify frozen \#{k}: \#{o.inspect}\"); "
@@ -114,7 +114,8 @@ module SourceRewrite
 
     def ivars
       calls = @nodes.grep(Prism::CallNode).select { |n| ACCESS.key?(n.name) }
-      return if calls.empty? || @nodes.grep(Prism::DefNode).any? { |n| ACCESS.key?(n.name) } || code.match?(/:instance_variable|\b(?:remove_instance_variable|instance_methods|public_methods|methods|define_method|class_eval|Marshal|method_added)\b/n)
+      # 足す関数は、受け手に respond_to? を尋ねる
+      return if calls.empty? || @nodes.grep(Prism::DefNode).any? { |n| ACCESS.key?(n.name) || n.name == :respond_to? } || code.match?(/:instance_variable|\b(?:remove_instance_variable|instance_methods|public_methods|methods|define_method|class_eval|Marshal|method_added)\b/n)
 
       # 足す関数が起こす NameError は、名前を持たない
       return if calls.any? && @nodes.grep(Prism::CallNode).any? { |n| %i[name receiver].include?(n.name) && n.arguments.nil? && (n.receiver.is_a?(Prism::GlobalVariableReadNode) || n.receiver.is_a?(Prism::LocalVariableReadNode) && @nodes.grep(Prism::RescueNode).any? { |r| r.reference.respond_to?(:name) && r.reference.name == n.receiver.name }) }

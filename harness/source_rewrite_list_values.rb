@@ -63,6 +63,7 @@ module SourceRewrite
       return if reverse_redefined?
       return unless ASKS.include?(n.name) ? as.size.between?(1, 2) : %i[instance_methods public_instance_methods private_instance_methods protected_instance_methods].include?(n.name) && as.size == 1 && as[0].is_a?(Prism::FalseNode)
 
+      # クラスの名前に別のクラスを入れ直すと、値がどちらのクラスかは、名前ではわからない
       return if renewed_constants?
 
       answers = asked_spaces.to_h do |name, k|
@@ -76,12 +77,6 @@ module SourceRewrite
       own = @spaces.reject { |name, k| k.is_a?(Core) || (!k.is_a?(Class) && !module_value?(name)) }
       @core_values ||= (@nodes.grep(Prism::ConstantReadNode).map { |c| c.name.to_s } + @nodes.grep(Prism::StringNode).map { |c| c.unescaped }).uniq.select { |c| CORE_VALUES.include?(c) && !own_name?(c) }
       own.merge(@core_values.to_h { |c| [c, Object.const_get(c)] })
-    end
-
-    # クラスの名前に、別のクラスを入れ直しうるか。値がどちらのクラスかは、名前ではわからない
-    def renewed_constants?
-      made = @nodes.of(Prism::ConstantWriteNode).map(&:name)
-      code.match?(/\bremove_const\b/n) || made.uniq.size != made.size || made.intersect?(@nodes.of(Prism::ClassNode, Prism::ModuleNode).map(&:name))
     end
 
     def own_name?(name) = @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).any? { |c| c.name.to_s == name }
@@ -267,7 +262,7 @@ module SourceRewrite
       d = @parent[@parent[n]]
       return false unless d.is_a?(Prism::DefNode) && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) && @parent[n].body.last.equal?(n) && method_names.count(d.name) <= 1
 
-      @nodes.of(Prism::CallNode, Prism::SymbolNode).all? { |c| c.is_a?(Prism::SymbolNode) ? c.unescaped != d.name.to_s : c.name != d.name || unordered_use?(c) || sorted_later?(c) }
+      @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode).all? { |c| !c.is_a?(Prism::CallNode) ? c.unescaped != d.name.to_s : c.name != d.name || unordered_use?(c) || sorted_later?(c) }
     end
 
     # `ms = …` の ms を、順を見せない使い方だけに使うか

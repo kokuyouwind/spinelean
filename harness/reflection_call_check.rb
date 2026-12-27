@@ -34,13 +34,13 @@ class KindsProgram < ReflectionProgram
   VALUES = ["A.new", "B.new", "C.new", "S.new(1)", "1", "2.5", "2**70", "nil", "true", "\"s\"", ":y", "[1]", "{ a: 1 }", "(1..2)", "A", "M", "String", "/x/", "->(x) { x }", "Comparable", "ArgumentError.new(\"m\")", "Class", "Module", "3r", "\"ab\".match(/a/)"].freeze
   KINDS = ["A", "B", "C", "M", "N", "S", "Integer", "Float", "Numeric", "String", "Symbol", "Array", "Hash", "Range", "NilClass", "TrueClass", "Object", "Comparable", "Enumerable", "Kernel", "Class", "Module", "Regexp", "MatchData", "Proc", "StandardError", "Exception", "Struct", "BasicObject", "Rational"].freeze
   ODD = ["1", "nil", "\"A\"", ":A", "A.new", "[A]"].freeze
-  EXTRA = ["class A; def to_s = \"a\"; end", "class C; def ==(o) = true; end", "class B; def is_a?(k) = :own; end", "class C; def class = A; end", "module N; def kind_of?(k) = 7; end", "class A; undef is_a?; end", "class B; undef_method :instance_of?; end"].freeze
+  EXTRA = ["class A; def to_s = \"a\"; end", "class C; def ==(o) = true; end", "class B; def is_a?(k) = :own; end", "class C; def class = A; end", "module N; def kind_of?(k) = 7; end", "class A; undef is_a?; end", "class B; undef_method :instance_of?; end", "class C; send(:undef_method, :is_a?); end"].freeze
 
   def lines
     ks = few(chance(0.7) ? KINDS - %w[Class Module Kernel Comparable Enumerable] : KINDS, @rng.rand(3..7)) + (chance(0.3) ? [pick(ODD)] : [])
     ["module M; end", "module N; end", "class A; #{pick(["", "include M", "include Comparable", "def ask(k) = is_a?(k)", "def ask(k) = instance_of?(k)"])}; end", "class B < A; #{pick(["", "include N"])}; end", "class C; include N; end", "S = Struct.new(:v)", (pick(EXTRA) if chance(0.15)),
      "def ask(x, k) = #{pick(["x.is_a?(k)", "x.kind_of?(k)", "x.instance_of?(k)", "k === x", "x.is_a?(k) || x.instance_of?(k)", "!x.is_a?(k)"])}",
-     "vs = [#{few(chance(0.7) ? VALUES - %w[Class Module M Comparable] : VALUES, 6).join(", ")}]", "ks = [#{ks.join(", ")}]",
+     "vs = [#{few(chance(0.7) ? VALUES - %w[Class Module M Comparable] : VALUES, 6).join(", ")}]", (["#{pick(["class Mk < Module; end", "Mk = Class.new(Module)"])}", "vs[0] = Mk.new", "ks_made = vs[0]", tried("ask(1, ks_made)")] if chance(0.08)), "ks = [#{ks.join(", ")}]",
      "vs.each { |v| ks.each { |k| #{tried(pick(["ask(v, k)", "v.is_a?(k)", "v.instance_of?(k)", "[k].any? { |q| v.kind_of?(q) }", "v.is_a?(ks[0]) ? 1 : 2"]))} } }",
      many(1..3) { tried(pick(["vs[0].is_a?(#{pick(%w[Class Module Regexp MatchData Comparable A M])})", "vs[1].instance_of?(#{pick(%w[Class Module A M Comparable])})", "vs.select { |v| v.is_a?(ks[0]) }.size", "B.new.ask(ks[1])", "vs[3].class.is_a?(ks[2])"])) }]
   end
@@ -51,9 +51,11 @@ class IvarsProgram < ReflectionProgram
   OBJECTS = ["A.new", "B.new(2)", "1", "nil", "\"s\"", "[1]", ":y", "2.5", "(1..2)", "A", "Object.new"].freeze
 
   def lines
-    ["class A", "  #{pick(["", "attr_accessor :a"])}", "  def initialize(a = 1) = (@a = a#{"; @b = nil" if chance(0.4)})", "  def put(n, v) = instance_variable_set(n, v)", "  def take(n) = instance_variable_get(n)", "  def has(n) = #{pick(["instance_variable_defined?(n)", "self.instance_variable_defined?(n)"])}", "  def all = instance_variables", ("  def frozen? = (puts \"asked\"; false)" if chance(0.1)), "end",
+    ["class A", "  #{pick(["", "attr_accessor :a"])}", "  def initialize(a = 1) = (@a = a#{"; @b = nil" if chance(0.4)})", "  def put(n, v) = instance_variable_set(n, v)", "  def take(n) = instance_variable_get(n)", "  def has(n) = #{pick(["instance_variable_defined?(n)", "self.instance_variable_defined?(n)"])}", "  def all = instance_variables", ("  def frozen? = (puts \"asked\"; false)" if chance(0.1)), ("  def respond_to?(*) = (puts \"asked\"; true)" if chance(0.04)), "end",
      "class B < A; def late = (@late = 1); end",
      "xs = [#{few(OBJECTS, 4).join(", ")}]", "ns = [#{few(NAMES, 4).join(", ")}]",
+     # 組み込みの値に変数を入れる
+     (pick(["xs.each { |x| begin; x.instance_eval { @a = 5 }; rescue FrozenError; puts :frozen; end }", "t = +\"t\"; def t.put = @b = 6; t.put; xs[0] = t", "module Put; def put_b = @b = 6; end; t = [1]; t.extend(Put); t.put_b; xs[0] = t"]) if chance(0.06)),
      "xs.each { |x| ns.each { |n| #{tried(pick(["x.instance_variable_get(n)", "x.instance_variable_defined?(n)", "[n].map { |m| x.instance_variable_get(m) }"]))} } }",
      "o = #{pick(%w[A.new B.new])}",
      many(3..6) { tried(pick(["o.put(ns[0], 5)", "o.put(:@c, [1])", "o.take(ns[1])", "o.has(ns[2])", "o.has(:@c)", "o.all.sort", "o.instance_variables.size", "o.instance_variable_set(ns[3], 6)", "o.instance_variable_set(\"@d\", o.take(:@a))", "xs[1].instance_variables", "xs[0].instance_variable_set(:@a, 9)", "o.freeze.put(:@a, 1)", "o.instance_variables.include?(:@c)", "[o.take(:@a), o.has(:@late)]"])) }]
@@ -78,6 +80,10 @@ end
 class TextsProgram < ReflectionProgram
   TEXTS = ["\"t\"", "\"<\#{name}>\"", "\"[\#{self.to_s}]\"", "5", "nil", ":sym", "+\"mut\"", "\"é\"", "@label.to_s", "(puts :called; \"c\")", "inspect.size.to_s", "\"\"", "__method__.to_s"].freeze
 
+  # 定義した後で、見え方・取り消し・定数の値・表示のしかたを変えるもの
+  CHANGED = ["A.private_class_method :name, :to_s", "class A; class << self; private; def inspect = \"hidden\"; end; end", "class A; class << self; undef to_s; end; end", "A.singleton_class.send(:undef_method, :name)", "C = String", "A = Integer",
+             "class Own < Array; def inspect = \"own\"; def to_s = \"text\"; end; p Own.new, [Own.new]; puts \"\#{Own.new}\"", "module Say; def inspect = \"say\"; end; class Own < Hash; include Say; end; p Own.new"].freeze
+
   # 例外の文面を見るファイルは、クラスの name・inspect を呼びうるので読まない
   def tried(call) = chance(0.03) ? super : "begin; p((#{call})); rescue StandardError => e; puts e.class; end"
 
@@ -85,6 +91,7 @@ class TextsProgram < ReflectionProgram
     ks = %w[A B C M]
     ["class A#{own}\nend", "class B#{" < A" if chance(0.6)}#{own if chance(0.5)}\nend", "class C; end", "class Tag; def name = +\"tag\"; end", "module M#{own if chance(0.5)}\nend", "class Err < StandardError#{own if chance(0.05)}\nend",
      ("class A; def self.label = [name, to_s, inspect, self]; end" if chance(0.4)),
+     (pick(CHANGED) if chance(0.1)),
      "ks = [#{few(ks + ["Integer", "String", "nil", "1", "\"s\"", ":y", "[A]", "{ B => 1 }", "Err", "Comparable"], 5).join(", ")}]",
      many(3..7) { tried(use) }, "ks.each { |k| #{pick(["puts k", "p k", "puts \"\#{k}\"", "print k, \"|\"", "p k.to_s", "puts k.inspect", "p [k, k]", "p({ k => k })", "puts [k, [k]]", "p k.name", "p [k].join(\"-\")", "p k.to_s.size", "puts k, k"])} }"]
   end
@@ -111,6 +118,7 @@ class ListsProgram < ReflectionProgram
     ["module M; def g = 1; def m2 = 2; end", "class A\n#{body}end", "class B#{" < A" if chance(0.6)}\n#{"  include M\n" if chance(0.4)}#{body}end",
      "def ask(k, n) = #{pick(["k.method_defined?(n)", "k.private_method_defined?(n)", "k.instance_methods(false).include?(n)", "k.public_method_defined?(n, false)", "k&.method_defined?(n)"])}", "def names(k) = k.#{pick(%w[instance_methods public_instance_methods])}(false)",
      many(0..2) { tried(use) }, ("class Shown; def initialize = p(A.method_defined?(:late)); def to_s = B.method_defined?(:late).to_s; end; puts Shown.new" if chance(0.1)), ("class #{pick(%w[A B])}; def late = 1; end" if late), "ks = [#{few(["A", "B", "nil", "1", "\"s\"", "String"] + (chance(0.3) ? ["M"] : []), 3).join(", ")}]", many(3..6) { tried(use) },
+     (tried("#{pick(["method(\"names\")", "method(:names)"])}.call(#{pick(%w[A B])})#{pick([".first", ".sort"])}") if chance(0.08)),
      "ks.each { |k| #{tried(on("k"))} }", "ks = [A, B]" * (chance(0.5) ? 1 : 0), "ks.each { |k| #{tried(on("k"))} }"]
   end
 
@@ -136,7 +144,7 @@ class IdsProgram < ReflectionProgram
   def lines
     ["class A; def initialize(v = nil) = @v = v; attr_accessor :v; def me = self; def same?(o) = object_id == o.object_id; end" .sub(chance(0.8) ? / def same\?.*?;(?= end)/ : /\z/, ""),
      "o = A.new", "x = #{pick(MADE.first(12))}", "y = #{pick(MADE.first(14))}", "z = #{pick(MADE)}", "id = #{pick(%w[x y z])}.object_id", "def other(k) = (if k; id = true.object_id; 0; end; id == nil.object_id)", "def same(a, b) = a.object_id == b.object_id",
-     "o.v = x" * (chance(0.6) ? 1 : 0), many(4..8) { tried(use) }]
+     "o.v = x" * (chance(0.6) ? 1 : 0), ("begin; x.#{pick(["define_singleton_method(:object_id) { 1 }", "define_singleton_method(:equal?) { |_| true }"])}; rescue TypeError; end" if chance(0.08)), many(4..8) { tried(use) }]
   end
 
   private

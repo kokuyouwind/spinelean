@@ -153,7 +153,7 @@ module SourceRewrite
       return (at if @spaces.key?(at) && !at.empty? && !enclosing(n, Prism::BlockNode, Prism::LambdaNode, Prism::SingletonClassNode)) if d.nil?
       return unless d.receiver.is_a?(Prism::SelfNode) && enclosing(d, Prism::ClassNode, Prism::ModuleNode) && @spaces.key?(at) && !enclosing(d, Prism::SingletonClassNode)
 
-      at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !code.match?(/\bClass\.new\(/n)
+      at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !subclass_made?
     end
 
     # 継承されないクラスのメソッドの中の `self.class`
@@ -163,7 +163,7 @@ module SourceRewrite
       d = enclosing(r, Prism::DefNode)
       return unless d && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ClassNode) && !code.match?(/\b(?:instance_exec|define_method|class_exec)\b/n) && (at = scope_path(r)) && @spaces.key?(at)
 
-      at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !code.match?(/\bClass\.new\(/n)
+      at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !subclass_made?
     end
 
     # トップレベルの `self.class`

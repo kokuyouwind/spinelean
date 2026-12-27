@@ -50,6 +50,10 @@ main に前からある誤り（この PR で直した）:
 
 レビューで見つけた誤り: `__method__` を使う `self.name` の改名、`undef is_a?`、自分の `frozen?`・`method_missing` を持つクラス、`[C].join(1)` の例外の順、
 `map` の中の `return`・`break`、文字列の名前で送る `extend`、`BEGIN` の中の問い、def の中と外の同じ名前の変数。どれもランダム検査に形を足した（`BEGIN` と `extend` は意味論が読まないので除く）。
+2回目のレビューで見つけた誤り: 改名した `self.name` への `private_class_method`・`undef`、クラスの名前に別の値を入れ直す定数、自分の `inspect` を持つ Array・Hash の下のクラス、
+`class M < Module` のオブジェクト、自分の `respond_to?`、`define_singleton_method(:object_id)`、`BEGIN` の中の `source_location`、文字列の名前で取り出したメソッド、
+`alias :"f#{n}" f`、組み込みの値に入れたインスタンス変数（`s.instance_eval { @x = 1 }`）、括弧のない `Class.new C`。どれも、そのファイルではその書き換えをしないか、対象外で止める。
+`alias`・`BEGIN`・`Class.new C` のほかは、ランダム検査に形を足した。
 ランダム検査の土台（`rewrite_output.rb`）は、捕まえなかった例外のクラスも比べるようにした。
 
 ## 効果

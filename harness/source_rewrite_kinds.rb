@@ -77,9 +77,16 @@ module SourceRewrite
       end
     end
 
+    # `class M < Module`・`Class.new(Module)`。そのオブジェクトも、クラスを尋ねる値になる
+    def made_modules?
+      @nodes.of(Prism::ClassNode).any? { |c| module_class?(c.superclass) } || @nodes.of(Prism::CallNode).any? { |n| n.name == :new && module_class?(n.receiver) && n.receiver.name == :Class && module_class?(n.arguments&.arguments&.first) }
+    end
+
+    def module_class?(n) = (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && %i[Module Class].include?(n.name)
+
     # クラスの側の to_s・name・include? と、どこかの ==・=== などの定義。ふつうのオブジェクトの to_s などは、足す関数が呼ばない
     def redefined?
-      return true if blank? || undone?(OWN) || defines_any?(OWN - %i[to_s name include? ==]) || defines_on_object?(OWN)
+      return true if blank? || made_modules? || undone?(OWN) || defines_any?(OWN - %i[to_s name include? ==]) || defines_on_object?(OWN)
 
       @nodes.of(Prism::SingletonClassNode, Prism::ModuleNode, Prism::ClassNode).any? { |c| class_value_body?(c) && descendants(c).any? { |d| d.is_a?(Prism::DefNode) && OWN.include?(d.name) } } ||
         @nodes.of(Prism::ClassNode).any? { |c| %i[String Array].include?(c.name) && descendants(c).any? { |d| d.is_a?(Prism::DefNode) && OWN.include?(d.name) } }

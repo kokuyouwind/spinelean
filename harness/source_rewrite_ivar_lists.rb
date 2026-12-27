@@ -32,7 +32,7 @@ module SourceRewrite
       calls = @nodes.grep(Prism::CallNode).select { |n| list?(n) }
       # 名前が実行時に決まり、`send(:instance_variable_set, …)` もあると、ReflectionPass が書き換えないので、入れた変数の名前がわからない
       return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| named_set?(n) } && @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_variable_set && !named?(n.arguments&.arguments&.first) }
-      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.intersect?(%i[instance_variables frozen?])
+      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.intersect?(%i[instance_variables frozen? respond_to?])
 
       # 名前のわからない変数
       return if @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && %i[attr_writer attr_accessor].include?(n.name) && (n.arguments&.arguments || []).any? { |a| !named?(a) && !(a.is_a?(Prism::SplatNode) && a.expression.is_a?(Prism::ArrayNode) && a.expression.elements.all? { named?(_1) }) } }
@@ -48,7 +48,7 @@ module SourceRewrite
       @classes.each { |c| add(c) }
       prepend_definitions do
         "def #{PREFIX}ivars_of(o, ordered); #{"return o.#{PREFIX}ivars(ordered) if o.respond_to?(:#{PREFIX}ivars); " if @classes.any?}" \
-          "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless extended_core?}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
+          "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless extended_core? || ivars_on_values?}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
       end
     end
 

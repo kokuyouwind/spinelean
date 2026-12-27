@@ -156,6 +156,9 @@ module SourceRewrite
 
       r = n.receiver
       if r.is_a?(Prism::LocalVariableReadNode)
+        # BEGIN は、書いた場所より前に動く
+        return if enclosing(n, Prism::PreExecutionNode)
+
         ws = @nodes.select { |w| (w.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) || w.class.name.include?("Parameter") || w.is_a?(Prism::BlockLocalVariableNode)) && w.respond_to?(:name) && w.name == r.name }
         # 1度だけ、呼び出しより前にトップレベルで入れた変数
         return unless ws.size == 1 && ws[0].is_a?(Prism::LocalVariableWriteNode) && @parent[@parent[ws[0]]].is_a?(Prism::ProgramNode) && ws[0].location.end_offset <= n.location.start_offset

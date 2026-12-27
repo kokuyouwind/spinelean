@@ -91,7 +91,9 @@ module SourceRewrite
     def computed_names?
       return @computed_names unless @computed_names.nil?
 
-      @computed_names = @nodes.grep(Prism::CallNode).any? do |n|
+      # `alias :"f#{n}" f`・`alias_method "f#{n}", :f`
+      @computed_names = @nodes.grep(Prism::AliasMethodNode).any? { |n| !n.new_name.is_a?(Prism::SymbolNode) } || @nodes.grep(Prism::CallNode).any? do |n|
+        next true if n.name == :alias_method && !arguments(n)[0].then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
         next false unless n.receiver.nil? && %i[attr attr_reader attr_writer attr_accessor].include?(n.name) || n.receiver.is_a?(Prism::ConstantReadNode) && { Struct: :new, Data: :define }[n.receiver.name] == n.name
 
         arguments(n).any? { |a| ![Prism::SymbolNode, Prism::StringNode, Prism::KeywordHashNode, Prism::TrueNode, Prism::FalseNode].any? { |k| a.is_a?(k) } }
