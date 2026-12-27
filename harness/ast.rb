@@ -4261,9 +4261,9 @@ module SpinelAst
     end
   end
 
-  # 実行時の名前で呼ぶ `:m.to_proc` は、private のメソッドを呼べない。どれが private かは持たないので、意味論は対象外で止める
+  # 実行時の名前で呼ぶ `:m.to_proc` と `public_send` は、private のメソッドを呼べない。どれが private かは持たないので、意味論は対象外で止める
   def private_mark
-    !public_only? && @growth_source.b.match?(/\bto_proc\b|&\s*[:a-z_@(\[]/n) ? [{ t: "reader", name: "%private" }] : []
+    !public_only? && @growth_source.b.match?(/\b(?:to_proc|public_send)\b|&\s*[:a-z_@(\[]/n) ? [{ t: "reader", name: "%private" }] : []
   end
 
   # 書き換えが置いた `->(*__sr_many) { … }`: 引数がいくつでも、1つの配列で受け取る Proc（意味論の procRest?。docs/decisions/2026-12-27-runtime-calls.md）
@@ -4668,8 +4668,8 @@ module SpinelAst
       passed || { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
-      # public_send は、名前で断られるメソッドのないファイルでは、send と同じ
-      name = "__send__" if name == "public_send" && !@class_methods.include?(name) && public_only?
+      # public_send は、名前で断られるメソッドのないファイルでは、send と同じ。`initialize` は、書かなくても private
+      name = "__send__" if name == "public_send" && !@class_methods.include?(name) && public_only? && !@growth_source.b.match?(/[:"']initialize\b/n)
       passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)

@@ -32,7 +32,9 @@ module SourceRewrite
       # 名前を値として使うもの（送る名前が文面からわからないものも）と、private なもの、受け手を書かない呼び出し、super
       return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| n.unescaped == name.to_s }
       return if @nodes.grep(Prism::CallNode).any? { |n| REFLECTS.include?(n.name) && !name_literal?(n.arguments&.arguments&.first) }
-      return if code.match?(/\b(?:private|protected)\b/n)
+      # メソッドの名前を読むもの（`__method__`・`instance_methods` など）と、クラスができる途中に自分のコードを動かすフックも
+      return if code.match?(/\b(?:private|protected|__method__|__callee__|binding|caller(?:_locations)?|(?:\w+_)?methods|inherited|included|extended|prepended|method_added|const_missing)\b/n)
+      return unless defined_first?(classes)
       return unless ds.zip(classes).all? { |d, c| builtin_supers?(d, c) }
 
       calls = @nodes.grep(Prism::CallNode).select { |n| n.name == name }
@@ -51,6 +53,17 @@ module SourceRewrite
       end
       which = classes.map(&:name).uniq.map { |c| "o.is_a?(#{c})" }.join(" || ")
       prepend_definitions { "def #{PREFIX}#{name}_of(o, *a, &b); #{which} ? o.#{mine}(*a, &b) : o.#{name}(#{"*a, " if name == :instance_exec}&b); end;" }
+    end
+
+    # クラスの文の中で受け手なしに呼んでも、メソッドの本体を動かさないもの
+    QUIET = %i[attr_reader attr_writer attr_accessor attr include extend prepend require require_relative].freeze
+
+    # 定義がそろう前に、呼び出しを動かさないか（分けるときに見るクラスが、まだないかもしれない）
+    def defined_first?(classes)
+      last = classes.map { _1.location.end_offset }.max
+      @nodes.of(Prism::CallNode, Prism::SuperNode, Prism::ForwardingSuperNode).none? do |n|
+        n.location.start_offset < last && !(n.is_a?(Prism::CallNode) && n.receiver.nil? && QUIET.include?(n.name)) && enclosing(n, Prism::DefNode).nil?
+      end
     end
 
     # 上のクラスのない（開き直す前の `class C < P` も見る）クラスの `super` は、組み込みのメソッドを呼ぶ。名前を変えた後なら `self.instance_exec` と書ける

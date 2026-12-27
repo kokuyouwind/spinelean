@@ -236,10 +236,11 @@ class HandedProgram
   def symbol_proc
     m = pick(%w[map select each_slice then held size])
     block = pick([" { |x| [x] }", "", " { |x, y| y }"])
-    <<~RUBY + guarded("f.call(#{pick(XS)})#{block}", "f.call(H.new)#{block}")
+    <<~RUBY + guarded("f.call(#{pick(XS)})#{block}", "f.call(H.new)#{block}", "H.new.public_send([:#{pick(%w[size secret initialize])}, 0][0])")
       class H
         def held = block_given? ? yield(1) : :none
         def size = 7
+        #{pick(["", "", "private\n  def secret = 8", "private def secret = 8"])}
       end
       f = [:#{m}, 0][0].to_proc
       #{pick(["", "", "g = lambda { |x| x }\n#{pick([1, 9])}.times { f = f >> g }"])}
@@ -250,8 +251,9 @@ class HandedProgram
   def own_exec
     name = pick(%w[instance_exec instance_eval])
     args = name == "instance_exec" ? pick(["1", "1, 2", ""]) : ""
-    body = pick(["[:own, super]", "super", "[:own, super(*a, &b)]", "b ? b.call(9) : :none", "[:own, @v]"])
+    body = pick(["[:own, super]", "super", "[:own, super(*a, &b)]", "b ? b.call(9) : :none", "[:own, @v]", "[__method__, @v]"])
     <<~RUBY + guarded(*%w[A B C].map { |k| "run(#{k}.new#{", #{args}" unless args.empty?}) { |x, y| [x.is_a?(Integer) ? x : 0, y, @v] }" })
+      #{pick(["", "", "p(1.#{name} { 2 })", "def early = 1.#{name} { 2 }\np early"])}
       class A
         def initialize = @v = 3
         #{pick(["def #{name}(*a, &b) = #{body}", ""])}

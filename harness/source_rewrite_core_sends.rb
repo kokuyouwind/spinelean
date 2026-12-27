@@ -25,6 +25,9 @@ module SourceRewrite
     # `private :size` のように、名前を渡して見え方を変えるもの
     HIDES = %i[private protected private_class_method module_function].freeze
 
+    # 名前を書いてメソッドを定義し、その名前を返すもの（`private attr_reader :x`）
+    DEFINES = %i[attr_reader attr_writer attr_accessor attr define_method alias_method].freeze
+
     # 組み込みのクラスとモジュールが、public か private に持つ名前（モジュールの private は、include したファイルでだけ見える）
     def self.core(kind, type)
       (@core ||= {})[[kind, type]] ||= CORE_NAMES.select { Object.const_defined?(_1) }.to_h { [_1, Object.const_get(_1)] }.select { |_, c| c.instance_of?(type) }
@@ -46,7 +49,7 @@ module SourceRewrite
                        .select { |c| %i[attr_reader attr_writer attr_accessor define_method alias_method new define attr].include?(c.name) }
                        .flat_map { |c| (c.arguments&.arguments || []).select { name_literal?(_1) }.flat_map { [_1.unescaped, "#{_1.unescaped}="] } }
       hides = @nodes.grep(Prism::CallNode).select { |c| HIDES.include?(c.name) && c.receiver.nil? && c.arguments }.flat_map { _1.arguments.arguments }
-      return unless hides.all? { |a| a.is_a?(Prism::DefNode) || a.is_a?(Prism::CallNode) || name_literal?(a) }
+      return unless hides.all? { |a| a.is_a?(Prism::DefNode) || name_literal?(a) || a.is_a?(Prism::CallNode) && DEFINES.include?(a.name) && a.receiver.nil? && a.arguments&.arguments.to_a.all? { name_literal?(_1) } }
 
       @symbols += hides.select { name_literal?(_1) }.map(&:unescaped)
       @symbols += @nodes.grep(Prism::AliasMethodNode).filter_map { |a| a.new_name.unescaped if a.new_name.is_a?(Prism::SymbolNode) }
