@@ -3422,7 +3422,7 @@ module SpinelAst
         end
       end
       return class_const_value(node) if class_value_name?(name)
-      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: MODULE_VALUES[name] }] } if MODULE_VALUES.key?(name) && !@top_const_names.include?(name)
+      return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: name.delete_suffix("__sr_v") }] } if module_value?(name)
       raise Unsupported, "constant #{name} that is not assigned in this file (#{loc(node)})" unless @top_const_names.include?(name)
       { t: "const", name: late_top_const(name, node) }
     # モジュールの定数 `M::K`
@@ -4031,6 +4031,12 @@ module SpinelAst
                   EXC_CLASSES.reject { |c| c.include?("::") }).freeze
   # 書き換えが値として書いた組み込みのモジュール（harness/source_rewrite_module_values.rb。モジュールだと見えないところだけ）
   MODULE_VALUES = %w[Comparable Enumerable Kernel Module].to_h { |m| ["#{m}__sr_v", m] }.freeze
+  # `M__sr_v` が、組み込みのモジュールか、このファイルのトップレベルのモジュール M の値か
+  def module_value?(name)
+    return false if !name.end_with?("__sr_v") || @top_const_names.include?(name)
+
+    MODULE_VALUES.key?(name) || (@rewritten && @module_defs.key?(name.delete_suffix("__sr_v")))
+  end
   # クラスの値に呼べるメソッド（クラスの関数 `def self.name` などで定義し直したプログラムではクラスの値を読まない）
   CLASS_VALUE_SENDS = %w[name to_s inspect === == != equal? class].freeze
   # 定義し直すと、クラスの値を読まない名前。キーにしたときも呼ばれるものを含む

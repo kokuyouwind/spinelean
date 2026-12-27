@@ -9,7 +9,8 @@ module SourceRewrite
   #   store = Json; store.load(s)                     store = Json; store.load(s)
   #   xs.grep(Comparable)                             xs.grep(Comparable__sr_v)
   #
-  # include・extend・prepend に使わないモジュールだけ。Comparable・Enumerable・Kernel は、ast.rb が、その名前のクラスの値に読む。
+  # クラスにするのは、include・extend・prepend に使わないモジュールだけ。使うモジュール M の値は、ast.rb が M という名前のクラスの値に読む
+  # `M__sr_v` にする（docs/decisions/2026-12-27-core-calls.md）。Comparable・Enumerable・Kernel は、ast.rb が、その名前のクラスの値に読む。
   # モジュールとクラスの違い（`x.class`・`superclass`・`new` など）が見えうるファイルは、書き換えない。
   class ModuleValuePass < Pass
     include Prelude
@@ -25,6 +26,7 @@ module SourceRewrite
     private
 
     def plan
+      facts
       return if @nodes.grep(Prism::ConstantReadNode).none? { |n| value?(n) }
       raise GiveUp if code.gsub(RespondPass::ADDED, "").match?(SHOWN)
 
@@ -32,15 +34,51 @@ module SourceRewrite
       own, built_in = names.partition { |n| !BUILT_IN.include?(n) }
       # モジュールの継承は TypeError になる
       raise GiveUp if @nodes.grep(Prism::ClassNode).any? { |c| c.superclass.is_a?(Prism::ConstantReadNode) && names.include?(c.superclass.name) }
-      own.each { |n| raise GiveUp if @nodes.grep(Prism::CallNode).any? { |x| mixes?(x, n) } || !convertible?(n) }
-      @names = own
+      mixed, @names = own.partition { |n| @nodes.grep(Prism::CallNode).any? { |x| mixes?(x, n) } }
+      raise GiveUp unless @names.all? { |n| convertible?(n) } && mixed.all? { |n| shown_only?(n) }
       @ordered = []
       @nodes.each { |n| ask(n) }
-      own.each { |n| modules(n).each { |m| @edits[m] = -> { "class#{inner(m).delete_prefix("module")}" } } }
-      @nodes.grep(Prism::ConstantReadNode).each { |n| @edits[n] = -> { "#{n.name}#{PREFIX}v" } if value?(n) && built_in.include?(n.name) }
+      @names.each { |n| modules(n).each { |m| @edits[m] = -> { "class#{inner(m).delete_prefix("module")}" } } }
+      @nodes.grep(Prism::ConstantReadNode).each { |n| @edits[n] = -> { "#{n.name}#{PREFIX}v" } if value?(n) && (built_in + mixed).include?(n.name) }
       ordered_definition
       class_of_definition(names)
       messages(own)
+    end
+
+    # 値を作らずに答えの決まる形。受け手のない `is_a?(M)` は、ast.rb が受け手のある形だけを読む
+    def facts
+      @nodes.grep(Prism::CallNode).each do |n|
+        if %i[is_a? kind_of?].include?(n.name) && n.receiver.nil? && n.block.nil? && arguments(n).size == 1 && arguments(n)[0].is_a?(Prism::ConstantReadNode) && !method_names.intersect?(%i[is_a? kind_of?])
+          @edits[n] = -> { "self.#{inner(n)}" }
+        elsif n.name == :class && n.arguments.nil? && n.block.nil? && n.receiver.is_a?(Prism::ConstantReadNode) && module_name?(n.receiver) && functions(n.receiver.name).none?(:class) && !method_names.include?(:class)
+          @edits[n] = -> { "Module#{PREFIX}v" }
+        end
+      end
+    end
+
+    # トップレベルで先に定義したモジュールか、組み込みのモジュールの名前
+    def module_name?(n) = BUILT_IN.include?(n.name) ? modules(n.name).empty? && !assigned.include?(n.name) : modules(n.name).any? && defined_before?(n)
+
+    def defined_before?(n) = modules(n.name).all? { |m| @parent[@parent[m]].is_a?(Prism::ProgramNode) } && !assigned.include?(n.name) && modules(n.name).first.location.end_offset <= n.location.start_offset
+
+    # include などにも使うモジュールで、値を比べるか表示するかにだけ使うもの。モジュールの関数を、値を受け手にして呼びうるなら違う
+    def shown_only?(name)
+      return false if CORE_NAMES.include?(name) || @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == name && value?(n) && !defined_before?(n) }
+
+      fs = functions(name)
+      fs.none? { |f| %i[name to_s inspect === == != equal? class hash eql?].include?(f) } &&
+        @nodes.grep(Prism::CallNode).none? { |c| c.receiver && fs.include?(c.name) && ![Prism::ConstantReadNode, Prism::SelfNode].any? { |k| c.receiver.is_a?(k) } } &&
+        @nodes.of(Prism::SymbolNode, Prism::StringNode).none? { |x| fs.include?(x.unescaped.b.to_sym) }
+    end
+
+    # モジュール name の関数になりうる名前。`module_function`・`extend self` があれば、中の def 全部
+    def functions(name)
+      (@functions ||= {})[name] ||= begin
+        ds = modules(name).flat_map { |m| descendants(m).select { |x| x.is_a?(Prism::DefNode) } }
+        own = modules(name).any? { |m| descendants(m).any? { |x| x.is_a?(Prism::CallNode) && (x.name == :module_function || x.name == :extend) || x.is_a?(Prism::SingletonClassNode) } }
+        outer = @nodes.grep(Prism::DefNode).select { |d| d.receiver.is_a?(Prism::ConstantReadNode) && d.receiver.name == name }
+        ((own ? ds : ds.select(&:receiver)) + outer).map(&:name)
+      end
     end
 
     def modules(name) = @nodes.grep(Prism::ModuleNode).select { |m| m.name == name }
@@ -52,7 +90,7 @@ module SourceRewrite
       up = @parent[n]
       return false if [Prism::ModuleNode, Prism::ClassNode, Prism::ConstantPathNode, Prism::SingletonClassNode, Prism::DefNode, Prism::RescueNode, Prism::WhenNode].any? { |k| up.is_a?(k) }
       return false if up.is_a?(Prism::CallNode) && class_order?(up)
-      return !(up.receiver.equal?(n) && !(BUILT_IN.include?(n.name) && %i[== name to_s inspect class].include?(up.name))) if up.is_a?(Prism::CallNode)
+      return !(up.receiver.equal?(n) && !(BUILT_IN.include?(n.name) && %i[== === name to_s inspect class].include?(up.name))) if up.is_a?(Prism::CallNode)
 
       c = @parent[up]
       !(up.is_a?(Prism::ArgumentsNode) && c.is_a?(Prism::CallNode) && (MIXINS.include?(c.name) || (%i[is_a? kind_of?].include?(c.name) && up.arguments.size == 1) || class_include?(c) || class_order?(c)))
