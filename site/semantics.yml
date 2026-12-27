@@ -147,10 +147,14 @@ send:
     If \(v\) is an object of a user class, `dispatchO` calls `C#g` with \(v\) as the first argument through \(\kappa_n\). Otherwise
     it is the built-in method \(g\) of \(v\)'s class, defined in Lean (`evalSend` and the functions it dispatches to, per
     class). An unknown method raises `NoMethodError`; names starting with `%` are internal methods that `harness/ast.rb` uses.
+    When \(g\) is `send`, `__send__`, or `public_send` and \(v\) is a built-in value, `runtimePlan?` replaces the call with
+    the method that the first argument names, or raises the exception for a name that is not a Symbol or a String.
   ja: >-
     \(v\) がユーザーのクラスのオブジェクトなら、`dispatchO` は `C#g` を \(v\) を1つ目の引数にして \(\kappa_n\) で呼びます。ほかは \(v\) の
     クラスの組み込みのメソッド \(g\) で、定義は Lean にあります（`evalSend` と、そこからクラスごとに分かれる関数）。ないメソッドは
     `NoMethodError` です。`%` で始まる名前は `harness/ast.rb` が使う内部のメソッドです。
+    \(g\) が `send`・`__send__`・`public_send` で \(v\) が組み込みの値なら、`runtimePlan?` が、1つ目の引数の名前のメソッドの呼び出しに
+    置きかえるか、Symbol でも String でもない名前の例外にします。
 self:
   rule: |
     \frac{}{\langle \kw{self}, \sigma \rangle \ev_{k+1} (\fn{evalSelf}(\sigma.\rho), \sigma)}
@@ -292,8 +296,14 @@ callProc:
 sendProc:
   rule: |
     \frac{\langle e, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \langle \bar e, \sigma_1 \rangle \ev^{*}_{n} (\ok\ \bar v, \sigma_2) \quad \langle p, \sigma_2 \rangle \ev_{n} (\ok\ w, \sigma_3)}{\langle e.g(\bar e, \&p), \sigma \rangle \ev_{n+1} \fn{homeO}(w, \sigma_3, \fn{procDispatchO}(\kappa_n, v, g, \bar v, w, \sigma_3))}
-  en: The same with a receiver; built-in methods that take a block accept the Proc as their block.
-  ja: レシーバつきの同じ形です。ブロックをとる組み込みのメソッドは、Proc をブロックとして受け取ります。
+  en: >-
+    The same with a receiver; built-in methods that take a block accept the Proc as their block. A lambda is accepted only where
+    the number of values the method yields is fixed (`yieldCount?`). A method that calls its block with `yield` runs as if the
+    call had the block `{ |x| p.call(x) }`, provided that every `yield` in it passes that many values.
+  ja: >-
+    レシーバつきの同じ形です。ブロックをとる組み込みのメソッドは、Proc をブロックとして受け取ります。lambda を受け取れるのは、メソッドが
+    ブロックに渡す値の数がいつも同じときだけです（`yieldCount?`）。`yield` でブロックを呼ぶメソッドは、どの `yield` もその数の値を渡すなら、
+    ブロック `{ |x| p.call(x) }` を書いた呼び出しと同じに動きます。
 andOp:
   rule: |
     \frac{\langle a, \sigma \rangle \ev_{n} (\ok\ v, \sigma_1) \quad \fn{truthy}(v) \quad \langle b, \sigma_1 \rangle \ev_{n} r}{\langle a \mathbin{\&\&} b, \sigma \rangle \ev_{n+1} r}
