@@ -508,8 +508,10 @@ module SourceRewrite
         end
       elsif name == :Integer && n.name == :sqrt && as.size == 1 && kh.nil? && n.block.nil? && !as[0].is_a?(Prism::SplatNode)
         use(n, :isqrt) { "#{PREFIX}isqrt(#{text(as[0])})" }
-      elsif name == :Array && n.name == :new && n.block.nil? && kh.nil? && as.size == 2 && as.none? { |a| a.is_a?(Prism::SplatNode) } && !read_only?(as[1]) && !as[1].is_a?(Prism::ConstantReadNode)
+      elsif name == :Array && n.name == :new && n.block.nil? && kh.nil? && as.size == 2 && as.none? { |a| a.is_a?(Prism::SplatNode) } && (!read_only?(as[1]) && !as[1].is_a?(Prism::ConstantReadNode) || as[1].is_a?(Prism::ArrayNode) || as[1].is_a?(Prism::HashNode))
         @edits[n] = -> { (t, v = temp, temp) && "(#{t} = (#{text(as[0])}); #{v} = (#{text(as[1])}); Array.new(#{t}, #{v}))" }
+      elsif name == :Math && %i[lgamma frexp].include?(n.name) && n.block.nil? && kh.nil? && as.size == 1 && !as[0].is_a?(Prism::SplatNode) && !read_only?(as[0])
+        @edits[n] = -> { (t = temp) && "(#{t} = (#{text(as[0])}); Math.#{n.name}(#{t}))" }
       end
     end
   end

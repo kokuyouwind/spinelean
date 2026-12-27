@@ -17,6 +17,7 @@ require "open3"
 require "tmpdir"
 Encoding.default_external = Encoding::UTF_8
 require_relative "required_files"
+require_relative "rewrite_output"
 require_relative "source_rewrite"
 require_relative "time_limit"
 require_relative "warm"
@@ -153,6 +154,8 @@ end
 def outside?(a, b)
   return true if b[2].start_with?(MARK) && a[0].start_with?(b[0])
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
+  # 値にするためにクラスにしたモジュールを、値にしたクラスの `include?` に渡した。意味論のクラスの値に `include?` はない
+  return true if b[2].start_with?("wrong argument type Class (expected Module)")
   # Enumerator の代わりのクラス（harness/source_rewrite_stored_enums.rb）にないメソッド。意味論も、定義のないメソッドは対象外にする
   return true if b[2].match?(/\Aundefined method '.*' for an instance of Stored(?:__sr_|::)v\b/)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
@@ -181,7 +184,9 @@ def check(dir, f, skip, how, warm: true)
   return [false, false, false, nil] if new == src
 
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
-  streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
+  # `Warning[…]` のはじめの値は、警告を消す `-W0` で変わる
+  streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
+  new = module_values(new)
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
   a = run_text(dir, f, src, streams, record:, recording: !record.nil?, warm:)

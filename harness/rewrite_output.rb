@@ -5,7 +5,14 @@
 require "etc"
 
 # 別のプロセスで動かした stdout と、最後まで動いたか
-def output(source) = ProgramServer.use { _1.output(source) }
+def output(source) = ProgramServer.use { _1.output(module_values(source)) }
+
+# モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は、CRuby では M そのもの
+def module_values(text)
+  code = text.b
+  names = code.scan(/\bmodule\s+([A-Z]\w*)/n).flatten.uniq
+  names.empty? ? text : code.gsub(/\b(#{Regexp.union(names)})__sr_v\b/n) { $1 }.force_encoding(text.encoding)
+end
 
 # プログラムを動かすための、何も読み込んでいない小さい Ruby。検査のプロセスは大きく、プログラムごとに fork するとメモリの写しに
 # 時間がかかるので、小さいプロセスを1つ起動しておいて、そこから fork する（docs/decisions/2026-12-26-faster-large-programs.md）

@@ -438,6 +438,9 @@ module SourceRewrite
       one = name.is_a?(Symbol) ? name : name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode) ? name.unescaped.to_sym : nil
       targets = one ? [one] : @names
       tests = targets.flat_map { |m| @defs.select { _1.name == m }.map { |d| owner_test(c, d, recv || "self") } }.compact.uniq
+      # `M.f(k: 1)` の M の関数
+      return "true" if one && tests.include?(:own)
+
       # いちばん外側の def は、組み込みのクラスの同じ名前のメソッドに隠れる
       if tests.delete("true")
         return one ? "true" : "[#{@names.map(&:inspect).join(", ")}].include?(#{bound || text(name)}.to_sym)" if recv.nil? || recv == "self" || targets.none? { BUILTIN[_1] }
@@ -459,7 +462,15 @@ module SourceRewrite
       below = [c.name]
       classes.each { |k, ns| below << k if ns.any? { |x| x.superclass.respond_to?(:name) && below.include?(x.superclass.name) } }
       below = visible(below, call)
+      return below.include?(call.receiver.name) ? :own : nil if call.receiver.is_a?(Prism::ConstantReadNode) && classes_and_modules.include?(call.receiver.name) && recv == call.receiver.name.to_s
+
       below.empty? ? nil : "[#{below.join(", ")}].include?(#{recv})"
+    end
+
+    # トップレベルで定義し、ほかの値を代入しない名前
+    def classes_and_modules
+      @classes_and_modules ||= @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| @parent[@parent[n]].is_a?(Prism::ProgramNode) }.map(&:name) -
+                               @nodes.of(Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantOrWriteNode).map(&:name)
     end
 
     # 呼び出し call が動くときに、もう定義されているクラス・モジュール

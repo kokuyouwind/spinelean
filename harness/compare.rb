@@ -108,7 +108,8 @@ workers = Array.new([Integer(ENV.fetch("JOBS", Etc.nprocessors.to_s)), 1].max) d
       i = queue.pop(true) rescue break
       src, prog, unsupported = jobs[i]
       # 入力だけが違う実行は、同じ実行ファイルを使うので並べない
-      results[i] = unsupported ? [{ out: unsupported, unsupported: true }] : ProgramInput.lines(src).map { check_one(src, prog, _1) }
+      # 処理系の名前を決めた入力は、CRuby と Spinel では動かせないので比べない（証明の例だけが使う）
+      results[i] = unsupported ? [{ out: unsupported, unsupported: true }] : ProgramInput.lines(src).reject(&:ruby).map { check_one(src, prog, _1) }
     end
   end
 end
