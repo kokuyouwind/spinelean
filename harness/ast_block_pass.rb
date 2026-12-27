@@ -78,7 +78,7 @@ module SpinelAst
     return pass_by_class(name, recv, args, pe) if PASS_BY_CLASS[name]&.first&.cover?(args.size) || PASS_UNUSED.values.any? { _1.include?(name) } || PASS_SELF.include?(name)
     return nil unless (PASS_ONE + PASS_TWO + PASS_PAIR).include?(name) && (BLOCK_SENDS.include?(name) || BUILTIN_ENUM_SENDS.include?(name))
     return nil unless args.empty? || BUILTIN_ENUM_SENDS.include?(name) || BLOCK_SENDS_WITH_ARGS.include?(name)
-    return nil if OPEN_CLASSES.keys.any? { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
+    return nil if OPEN_CLASSES.keys.any? { |c| opened_names(c).include?(name) }
 
     @pass_id += 1
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
@@ -204,7 +204,7 @@ module SpinelAst
   # 見ないので、受け手がそのクラスの値なら、クラスのメソッドを直接呼ぶ（`owned_call` と同じ形）。`out` は読み終わったもとの呼び出し
   def opened_block_call(node, out)
     name = node.name.to_s
-    opened = OPEN_CLASSES.keys.select { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
+    opened = OPEN_CLASSES.keys.select { |c| opened_names(c).include?(name) }
     return out if opened.empty? || out[:t] != "send_block"
 
     @pass_id = (@pass_id || 0) + 1
@@ -269,7 +269,7 @@ module SpinelAst
     own = PASS_SELF.include?(name) && @class_methods.include?(name) ? user_defs(name) : {}
     return nil if own.nil?
 
-    return nil if OPEN_CLASSES.keys.any? { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
+    return nil if OPEN_CLASSES.keys.any? { |c| opened_names(c).include?(name) }
 
     @pass_id = (@pass_id || 0) + 1
     var = ->(x) { { t: "var", name: "%bp#{@pass_id}#{x}" } }
@@ -658,7 +658,7 @@ module SpinelAst
     users = user_defs(name) or return nil
     built_in = (BUILTIN_ENUM_SENDS.include?(name) || BLOCK_SENDS.include?(name)) &&
                (node.arguments.nil? || BUILTIN_ENUM_SENDS.include?(name) || BLOCK_SENDS_WITH_ARGS.include?(name)) &&
-               OPEN_CLASSES.keys.none? { |c| @class_nodes[c] && class_member_names(@class_nodes[c]).include?(name) }
+               OPEN_CLASSES.keys.none? { |c| opened_names(c).include?(name) }
     built_in = false if special
     return nil unless special || built_in || users.values.any? { |d| d.parameters&.block.nil? }
 
