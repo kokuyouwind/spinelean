@@ -80,6 +80,7 @@ module SourceRewrite
       check_order
       own_copies
       check_names
+      raise GiveUp if @methods.any? { overridden_alias?(_1) }
       @methods += @inits.values
       @helpers = {}
       @choices = {}
@@ -320,11 +321,18 @@ module SourceRewrite
       if (m = before.reverse.find { _1.name == old } || inherited(n, old))
         return Method.new(n.name, new, m.node, m.original, n, m.ivar)
       end
-      # 別名は、開いたクラスのメソッドそのもの。下のクラスの値では、その値のクラスのメソッドとは違うものになる
-      raise GiveUp if core(n.name).method_defined?(old) && value_classes.any? { |c| c < core(n.name) && c.method_defined?(old) && c.instance_method(old).owner != core(n.name).instance_method(old).owner }
       raise GiveUp unless core(n.name).method_defined?(old) && @opens.none? { |o| !o.equal?(n) && core(n.name) <= core(o.name) && (o.body&.body || []).any? { |x| x.is_a?(Prism::DefNode) && x.name == old } }
 
       Method.new(n.name, new, nil, old, n)
+    end
+
+    # 組み込みのメソッドの別名で、元のメソッドを下のクラスが上書きしているか。別名は開いたクラスのメソッドそのものなので、
+    # 下のクラスの値では、その値のクラスのメソッドとは違うものになる
+    def overridden_alias?(m)
+      return false if m.node || m.original.nil? || m.name == m.original
+
+      k = core(m.klass)
+      value_classes.any? { |c| c < k && c.method_defined?(m.original) && c.instance_method(m.original).owner != k.instance_method(m.original).owner }
     end
 
     # 継承したクラス n の、このファイルの親が前に足した name
