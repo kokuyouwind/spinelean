@@ -30,11 +30,12 @@ module SourceRewrite
       return unless ds.zip(classes).all? { |d, c| d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && enclosing(c, Prism::ClassNode, Prism::ModuleNode, Prism::DefNode, Prism::BlockNode, Prism::SingletonClassNode).nil? }
       # 名前を値として使うものと、受け手を書かない呼び出し、super
       return if @nodes.of(Prism::SymbolNode, Prism::AliasMethodNode).any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s }
-      return unless ds.zip(classes).all? { |d, c| builtin_supers(d, c, name) }
+      return unless ds.zip(classes).all? { |d, c| builtin_supers?(d, c) }
 
       calls = @nodes.grep(Prism::CallNode).select { |n| n.name == name }
       return if calls.any? { |n| n.receiver.nil? || n.safe_navigation? || heredocs_in?(n) || (name == :instance_eval && n.arguments) }
 
+      ds.each { |d| rewrite_supers(d, name) }
       mine = "#{PREFIX}own_#{name}"
       ds.each { |d| @edits[d] = -> { inner(d).sub(/(def\s+)#{name}\b/n) { "#{$1}#{mine}" } } }
       calls.each do |n|
@@ -50,24 +51,27 @@ module SourceRewrite
     end
 
     # 上のクラスのないクラスの `super` は、組み込みのメソッドを呼ぶ。名前を変えた後なら `self.instance_exec` と書ける
-    def builtin_supers(d, c, name)
-      supers = descendants(d).select { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+    def builtin_supers?(d, c)
+      supers = supers_of(d)
       return true if supers.empty?
       return false if c.superclass || code.match?(/\b(?:include|prepend|extend)\b/n) || supers.any? { |x| enclosing(x, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) != d || heredocs_in?(x) }
 
-      passed = passed_parameters(d.parameters)
-      return false if passed.nil? && supers.any?(Prism::ForwardingSuperNode)
+      (passed_parameters(d.parameters) || supers.none?(Prism::ForwardingSuperNode)) && supers.none? { |x| x.block.nil? && d.parameters&.block.nil? }
+    end
 
+    def supers_of(d) = descendants(d).select { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+
+    def rewrite_supers(d, name)
+      passed = passed_parameters(d.parameters)
       block = d.parameters&.block&.name
-      supers.each do |x|
+      supers_of(d).each do |x|
         own = x.block
         @edits[x] = lambda do
           args = x.is_a?(Prism::SuperNode) ? x.arguments&.arguments.to_a.map { text(_1) } : passed.dup
-          args << (own.is_a?(Prism::BlockArgumentNode) ? text(own) : "&#{block}") unless own.is_a?(Prism::BlockNode) || (own.nil? && block.nil?)
+          args << (own.is_a?(Prism::BlockArgumentNode) ? text(own) : "&#{block}") unless own.is_a?(Prism::BlockNode)
           "self.#{name}(#{args.join(", ")})#{" #{text(own)}" if own.is_a?(Prism::BlockNode)}"
         end
       end
-      supers.none? { |x| x.block.nil? && block.nil? }
     end
 
     # 引数のない `super` が渡す引数。書けなければ nil

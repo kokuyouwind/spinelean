@@ -7,13 +7,14 @@
 #
 # 受け手（組み込みの値、クラスとその子、トップレベルの関数）、名前の作り方（リテラルの表・式展開・`+`）、引数とブロックの渡し方を
 # 組み合わせたプログラムを作り、CRuby と意味論（CRuby モード）の出力を比べる。--spinel で、Spinel と意味論（Spinel モード）も比べる。
-# 2本に1本は、中身のわからない Proc を、名前も実行時に決まる呼び出しに渡す形（ForwardProgram。docs/decisions/2026-12-27-runtime-calls.md）。
+# 5本に2本は、中身のわからない Proc を、名前も実行時に決まる呼び出しに渡す形（ForwardProgram）、5本に1本は、渡したブロックが
+# その先でさらに渡る形（HandedProgram。どちらも docs/decisions/2026-12-27-runtime-calls.md）。
 
 require "etc"
 require_relative "runners"
 
 seed = 1
-count = 240
+count = 300
 spinel = false
 args = ARGV.dup
 until args.empty?
@@ -216,8 +217,137 @@ class ForwardProgram
   end
 end
 
+# ブロックを渡した先で、ブロックがさらに別の呼び出しへ渡る形。小さなプログラムに分け、1 つの形ごとに読めるかが決まるようにする。
+class HandedProgram
+  PROCS = ["proc { |x| [x] }", "proc { |x, y| [x, y] }", "proc { |*r| r }", "lambda { |x| x }", "lambda { |x, y| [x, y] }", ":to_s", ":message", ":size", ":nope", "nil"].freeze
+  XS = ["[3, 1, 2]", "[[1, 2], [3, 4]]", "[]", "[nil, \"a\"]"].freeze
+
+  def initialize(rng) = @rng = rng
+
+  def source = send(pick(%i[symbol_proc own_exec exec_super each_values struct_zip own_names shown_name set_blocks]))
+
+  private
+
+  def pick(xs) = xs[@rng.rand(xs.size)]
+
+  def guarded(*calls) = calls.map { |c| "begin\n  p(#{c})\nrescue StandardError => e\n  puts e.class\nend\n" }.join
+
+  # `:m.to_proc` の Proc に、ブロックも渡して呼ぶ
+  def symbol_proc
+    m = pick(%w[map select each_slice then held size])
+    block = pick([" { |x| [x] }", "", " { |x, y| y }"])
+    <<~RUBY + guarded("f.call(#{pick(XS)})#{block}", "f.call(H.new)#{block}")
+      class H
+        def held = block_given? ? yield(1) : :none
+        def size = 7
+      end
+      f = [:#{m}, 0][0].to_proc
+    RUBY
+  end
+
+  # 自作の instance_exec と、その super
+  def own_exec
+    name = pick(%w[instance_exec instance_eval])
+    args = name == "instance_exec" ? pick(["1", "1, 2", ""]) : ""
+    body = pick(["[:own, super]", "super", "[:own, super(*a, &b)]", "b ? b.call(9) : :none", "[:own, @v]"])
+    <<~RUBY + guarded(*%w[A B C].map { |k| "run(#{k}.new#{", #{args}" unless args.empty?}) { |x, y| [x.is_a?(Integer) ? x : 0, y, @v] }" })
+      class A
+        def initialize = @v = 3
+        #{pick(["def #{name}(*a, &b) = #{body}", ""])}
+      end
+      class B < A
+        #{pick(["def #{name}(*a, &b) = [:below, super]", ""])}
+      end
+      class C
+        def initialize = @v = 5
+      end
+      def run(o, *a, &b) = o.#{name}(#{"*a, " if name == "instance_exec"}&b)
+    RUBY
+  end
+
+  # 自作の instance_exec が、渡されたブロックを書いたとおりに super へ渡す形
+  def exec_super
+    own = ["def instance_exec(x, &b) = super(x, &b)", "def instance_exec(x, &b) = super(#{pick(%w[9 x+1 [x,2]])}, &b)", "def instance_exec(x) = [:own, x]"]
+    blocks = [" { |x| [x, @v] }", " { @v }", " { |x, y| [x, y, @v] }"]
+    <<~RUBY + guarded("A.new.fw#{pick(blocks)}", "B.new.fw#{pick(blocks)}", "B.new.instance_exec(1)#{pick(blocks)}")
+      class A
+        def initialize = @v = 3
+        #{pick(["", *own])}
+        def fw(&b) = self.instance_exec(1, &b)
+      end
+      class B < A
+        #{pick(["", own[0].sub("super(x, &b)", "[:below, super(x, &b)]")])}
+      end
+    RUBY
+  end
+
+  # 値を渡さないことや、組を渡すことがある each を持つ Enumerable のクラス
+  def each_values
+    yields = pick(["yield", "yield 1\n    yield", "yield [1, 2]", "yield 1"])
+    calls = Array.new(3) { "g(E.new, #{pick(PROCS)}) { |o, k| o.#{pick(%w[map select each_with_index.map flat_map sort_by min_by group_by partition count find reject sum filter_map each_entry to_a.map])}(&k) }" }
+    <<~RUBY + guarded(*calls)
+      class E
+        include Enumerable
+        def each
+          #{yields}
+          self
+        end
+      end
+      def g(o, k)
+        r = yield(o, k)
+        r.is_a?(E) || r.is_a?(Enumerator) ? :skip : r
+      end
+    RUBY
+  end
+
+  def struct_zip
+    <<~RUBY + guarded("z(S.new(1, 2), #{pick(PROCS)})", "z(#{pick(XS)}, #{pick(PROCS)})", "a(#{pick(XS)}, #{pick(PROCS)})")
+      S = Struct.new(:a, :b)
+      def z(o, k) = o.zip([7, 8], &k)
+      def a(o, k) = o.#{pick(%w[slice_after slice_before slice_when chunk_while])}(&k).to_a
+    RUBY
+  end
+
+  # 組み込みのメソッドと同じ名前の自作のメソッドを、Symbol で渡す
+  def own_names
+    m = pick(%w[size first to_s message succ])
+    <<~RUBY + guarded("[N.new, #{pick(["3", "\"ab\"", "[1]"])}].map(&:#{m})", "one(N.new, &:#{m})", "one(#{pick(["3", "\"ab\"", "[1]"])}, &:#{m})", "h(*[N.new], &#{pick(["proc { |x, y = 5| [x.#{m}, y] }", ":#{m}"])})")
+      class N
+        def #{m} = :own
+      end
+      def one(x) = yield(x)
+      def h(*xs, &b) = xs.map(&b)
+    RUBY
+  end
+
+  def shown_name
+    <<~RUBY
+      class K
+        def self.name = #{pick(["\"Shown\"", "\"a b\""])}
+      end
+      class L < K; end
+      class M
+      #{"  def self.to_s = \"No\"" if @rng.rand < 0.3}
+      end
+      def ask(o, m) = o.public_send(m)
+      [K.new, L.new, M.new].each do |o|
+        ask(o, #{pick([":zip", "\"up\" + \"case\"", ":inject"])})
+      rescue NoMethodError => e
+        puts e.message
+      end
+    RUBY
+  end
+
+  def set_blocks
+    m = pick(%w[to_set select reject map partition group_by each delete_if any? map!])
+    guarded("(k = #{pick(PROCS)}; Set.new(#{pick(XS)}).#{m}(&k).to_a)", "#{pick(XS)}.to_set { |x| #{pick(["[x]", "x.to_s", "1"])} }.to_a",
+            "(s = Set.new([1, 2, 3]); s.map! { |x| #{pick(["x * 2", "x % 2", "[x]"])} }; s.to_a)")
+  end
+end
+
 rng = Random.new(seed)
-sources = Array.new(count) { |i| (i.even? ? RuntimeSendProgram : ForwardProgram).new(rng).source }
+kinds = [RuntimeSendProgram, ForwardProgram, RuntimeSendProgram, ForwardProgram, HandedProgram]
+sources = Array.new(count) { |i| kinds[i % kinds.size].new(rng).source }
 build = File.join(ROOT, "build", "runtime_send_check")
 FileUtils.mkdir_p(build)
 jobs = [Etc.nprocessors, 4].min

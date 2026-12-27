@@ -48,11 +48,12 @@ theorem dispatch_proc_alias (call : Callee) (p : Nat) (f : String) (vs : List Va
   rcases hf with rfl | rfl | rfl <;> simp [dispatch, dispatchO, procSendO, procCallAlias]
 
 /-- Proc の `call`・`[]`・`===`・`yield` にブロックを渡しても、ブロックは使われず、ブロックなしの呼び出しと同じ
-（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）。 -/
+（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）。`hn` は、ブロックを呼び先に渡す `:m.to_proc` などの Proc でないこと。 -/
 theorem blockDispatchO_proc_call {mode : IntMode} {inv : String → List Value → St → Outcome Value} {b : Blk}
-    {bound : Nat} (p : Nat) (f : String) (vs : List Value) (st : St) (hf : procCallAlias f = true) :
+    {bound : Nat} (p : Nat) (f : String) (vs : List Value) (st : St) (hf : procCallAlias f = true)
+    (hn : procHandsBlock st.heap 8 (.ref "Proc" p) = false) :
     blockDispatchO mode inv b bound (.ref "Proc" p) f vs st = inv procCallName (.ref "Proc" p :: vs) st := by
-  simp [blockDispatchO, hf]
+  simp [blockDispatchO, hf, hn]
 
 /-- `h.to_proc` は、引数 `%k` の lambda で本体が `%h[%k]` の Proc を新しい番地に置く
 （docs/decisions/2026-12-14-proc-block-hash-to-proc.md）。 -/

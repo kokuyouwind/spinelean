@@ -3,6 +3,7 @@
 require_relative "core_methods"
 require_relative "source_rewrite_error_fields"
 require_relative "source_rewrite_respond"
+require_relative "source_rewrite_send_names"
 
 module SourceRewrite
   # 受け手が持たないメソッドの呼び出し（docs/decisions/2026-12-25-error-fields.md）。意味論は、ふつうのクラスのオブジェクトにないメソッドを
@@ -80,7 +81,7 @@ module SourceRewrite
       name = n.name.to_s
       return false if !name.match?(/\A[a-z_]\w*[?!=]?\z/) || name.start_with?(PREFIX) || requires?
 
-      @known ||= (RespondNames::OBJECT + RespondNames::CLASS + RespondNames::MODULE + RespondNames::VALUES.values + RespondNames::SELVES.values + RespondNames::MIXED.values + RespondNames::INNER).flatten.to_h { [_1, true] }.merge(method_names.to_h { [_1.to_s, true] }, @nodes.grep(Prism::DefNode).to_h { [_1.name.to_s, true] })
+      @known ||= SourceRewrite.core_names.merge(method_names.to_h { [_1.to_s, true] }, @nodes.grep(Prism::DefNode).to_h { [_1.name.to_s, true] })
       @symbols ||= @nodes.grep(Prism::SymbolNode).map(&:unescaped)
       !@known[name] && !@symbols.include?(name) && !@symbols.include?(name.delete_suffix("="))
     end

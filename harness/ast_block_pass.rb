@@ -183,7 +183,7 @@ module SpinelAst
 
   # このファイルの each が、どれもブロックに値を1つだけ渡すか、渡さないか
   def one_value_each?
-    @one_value_each = (user_defs("each")&.values || [nil]).all? { |d| d && (d.parameters&.block ? one_value_block?(d) : [0, 1, :unused].include?(yield_size(d))) } if @one_value_each.nil?
+    @one_value_each = (user_defs("each")&.values || [nil]).all? { |d| d && (d.parameters&.block ? one_value_block?(d) : [1, :unused].include?(yield_size(d))) } if @one_value_each.nil?
     @one_value_each
   end
 
@@ -574,7 +574,8 @@ module SpinelAst
         ok = false
       end
       if n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode)
-        @one_value_pass = n.receiver && PASS_ONE.include?(n.name.to_s) && !@class_methods.include?(n.name.to_s)
+        # `each_with_index` などの Enumerator は、値を2つ渡す
+        @one_value_pass = n.receiver && !(n.receiver.is_a?(Prism::CallNode) && %i[each_with_index with_index each_with_object with_object].include?(n.receiver.name)) && PASS_ONE.include?(n.name.to_s) && !@class_methods.include?(n.name.to_s)
       end
       n.compact_child_nodes.each { |c| visit[c, n] }
     end

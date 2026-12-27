@@ -459,7 +459,9 @@ module SpinelAst
   end
 
   ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
-  MARKS = [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
+  MARKS = [SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
+  # 引数の配列をそのまま送る枝（SplatPass）は、元の呼び出しと同じなので、印に数えない
+  SEND_ARM = /#{SourceRewrite::SendPass::ARM}(?!; [\w.@$]+\.__send__\(:__send__, \*)/n
   BLOCK_RANGES = SourceRewrite::PASSES.map { |k| k == SourceRewrite::RangeValuePass ? SourceRewrite::BlockRangePass : k }.freeze
   NAMED_SENDS = SourceRewrite::PASSES.map { |k| k == SourceRewrite::SendPass ? SourceRewrite::NamedSendPass : k }.freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
@@ -574,7 +576,7 @@ module SpinelAst
 
   # 書き換えないと意味論が止まる形があったか
   def marked?(rewritten, source)
-    MARKS.any? { rewritten.include?(_1) } || SourceRewrite::StringFormPass.changes?(source) || SourceRewrite::CoreSendPass.changes?(source)
+    MARKS.any? { rewritten.include?(_1) } || rewritten.b.match?(SEND_ARM) || SourceRewrite::StringFormPass.changes?(source) || SourceRewrite::CoreSendPass.changes?(source)
   end
 
   def handed_text(rewritten, source, path, send_only)
@@ -2902,6 +2904,9 @@ module SpinelAst
     vars = ps[0].map { { t: "var", name: _1 } }
     call =
       if @ctx && @ctx[:members].include?(f)
+        # instance_exec に渡すと、lambda の本体の self が替わり、もとのオブジェクトのメソッドを呼ばなくなる
+        raise Unsupported, "method(:#{f}) in a class where instance_exec may take it (#{loc(node)})" if @exec_open
+
         { t: "send", recv: { t: "self" }, name: f, args: vars }
       elsif @top_methods.include?(f) && !(@ctx && @ctx[:sfuncs]&.include?(f))
         top_call_check(f, node)

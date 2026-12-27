@@ -901,7 +901,8 @@ module SourceRewrite
     def many_lambda
       return oom("Method#to_proc with optional arguments") if %w[arity parameters curry].any? { used?(_1) }
 
-      "->(*#{MANY}) { @f.call(#{MANY}#{", nil" if blocks?}) }"
+      # instance_exec に渡すと self が替わるので、`@f` は外で読む
+      "(f = @f; ->(*#{MANY}) { f.call(#{MANY}#{", nil" if blocks?}) })"
     end
 
     # 必須でない引数のあるメソッドの `m.to_proc` を値として使うところがあるか。値は、Proc と同じに答える BOUND の下のクラス（VALUE）で表すので、

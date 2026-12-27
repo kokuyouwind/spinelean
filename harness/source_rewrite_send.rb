@@ -313,7 +313,8 @@ module SourceRewrite
       passed.each { |n| @edits[n] = n.receiver.is_a?(Prism::SymbolNode) ? -> { text(n.receiver) } : -> { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{t}.nil? ? raise(NoMethodError, \"undefined method 'to_proc' for nil\") : #{t})" } }
       # `method(:f).to_proc` は MethodPass が読む
       values = values.reject { |n| n.receiver.is_a?(Prism::CallNode) && %i[method instance_method public_method singleton_method].include?(n.receiver.name) }
-      return if values.empty?
+      # この段が作る lambda は、値1つから3つで呼ぶ形しか表せない。ブロックつきで呼ばれるか、instance_exec に渡るかもしれないなら、`to_proc` のまま残す
+      return if values.empty? || handed_blocks? || @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_exec && n.block.is_a?(Prism::BlockArgumentNode) }
 
       shown = code.match?(/\b(?:arity|curry)\b/n)
       one = !shown && one_value_calls?
@@ -363,7 +364,7 @@ module SourceRewrite
       @names.reject { |f| (ProcPass::MAKERS + (args.any? ? PackedProcPass::MATCHERS : [])).include?(f.to_sym) && !@members.include?(f) }.filter_map { |f| (e = arm(f, x, args, [], "", plain, false, false, true)) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }.join + (unknown ? unknown_arms(s, x, args) : "")
     end
 
-    # ファイルに書いてあって、どのクラスにもない名前。CRuby は NoMethodError にする
+    # ファイルに書いてあって、組み込みのクラスにもこのファイルにもない名前。CRuby は NoMethodError にする
     def unknown_arms(s, x, args)
       # 組み込みのクラスの継承を読む段（CorePass）は、文面に `.class` があると諦める
       return "" if @own.include?(:method_missing) || code.match?(/\bclass\s+\w+\s*<\s*(?:Array|Hash|String)\b/n) || code.match?(/\.(?:receiver|args|name)\b/n) || args.any? { |a| a.start_with?("*") }
@@ -375,7 +376,7 @@ module SourceRewrite
       end.join
     end
 
-    def unknown_names = @literals.reject { |f| @known[f] || @known[f.delete_suffix("=")] || f.match?(REFLECTIVE) || PRIVATE.include?(f) }.grep(NAME)
+    def unknown_names = @literals.reject { |f| SourceRewrite.core_names[f] || @known[f] || @known[f.delete_suffix("=")] || f.match?(REFLECTIVE) || PRIVATE.include?(f) }.grep(NAME)
 
     # 文面から Symbol とわかる値か。ほかの値では、足した枝の `.class` を見て PackedProcPass が諦める
     def made_symbol?(e) = e.is_a?(Prism::SymbolNode) || (e.is_a?(Prism::CallNode) && %i[to_sym intern].include?(e.name))

@@ -9661,7 +9661,7 @@ def Expr.yieldsN (n : Nat) : Expr → Bool
   | .call _ args | .puts args | .interp args | .new _ args | .arr args  | .hash args | .pOut args | .printOut args
   | .masgn _ args => Expr.yieldsNList n args
   | .yield args => args.length == n && Expr.yieldsNList n args
-  | .send r _ args => r.yieldsN n && Expr.yieldsNList n args
+  | .send r f args => (f != "call" || args.length == n) && r.yieldsN n && Expr.yieldsNList n args
   | .sendBlock r _ args _ _ body => r.yieldsN n && Expr.yieldsNList n args && body.yieldsN n
   | .callBlock _ args _ _ body => Expr.yieldsNList n args && body.yieldsN n
   | .procLit _ _ _ body => body.yieldsN n
@@ -9836,6 +9836,16 @@ def procCallO (mode : IntMode) (run : MethodDef → St → Outcome Value) (a : N
         ((symProcVar, Env.lookup env symProcVar) :: ws.zipIdx.map fun p => (s!"%a{p.2}", p.1)) st
     else procApplyO mode run a lam [r] body env [.ref "Array" st.heap.length] { st with heap := st.heap ++ [.arr ws] }
 
+/-- 受け取ったブロックを、中で呼ぶメソッドに渡す Proc か: `Symbol#to_proc` と `*r` だけの Proc（組み込みのメソッドの `Method#to_proc`）と、
+それを含む `f >> g`・`curry`。 -/
+def procHandsBlock (h : Heap) : Nat → Value → Bool
+  | n + 1, .ref _ a => match h[a]? with
+    | some (.proc _ ps _ _) => (procRest? ps).isSome
+    | some (.procComp _ p q) => procHandsBlock h n p || procHandsBlock h n q
+    | some (.procCurry _ _ p _) => procHandsBlock h n p
+    | _ => false
+  | _, _ => false
+
 /-- Proc を呼ぶ。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
 `frames` を元に戻す（とらえた変数の書き換えはセルに残る）。
 - proc: 引数の数が合わなければ足りない分は nil、多い分は捨てる。配列1つで引数が2つ以上なら分解する（`yieldArgs`）
@@ -9965,19 +9975,38 @@ def notProcErr (v : Value) : Error :=
   | .bool b => bad (if b then "TrueClass" else "FalseClass")
   | _ => .outOfModel "passing a non-Proc value with &"
 
+/-- 組み込みの Enumerable の本体のうち、ブロックか引数の Proc に渡す値が1つでないもの。 -/
+def enumManyNames : List String :=
+  ["find", "detect", "each_with_index", "each_with_object", "inject", "reduce", "sort", "min", "max", "minmax"]
+
+/-- メソッド表の名前 `C#f` を、クラスの名前とメソッドの名前に分ける。 -/
+def splitKey (g : String) : String × String :=
+  let c := g.toList.takeWhile (· != '#')
+  (String.ofList c, String.ofList (g.toList.drop (c.length + 1)))
+
+/-- Enumerable を include したクラスのメソッド `g` か: `each` が値を1つずつ渡すとは限らないとき、組み込みの本体は、値を配列1つ（値がなければ nil）に
+まとめてから渡すので、lambda が数えるはずの数と違う。`each` から呼ぶ先もあるので、そのクラスに書いたメソッドを全部見る。 -/
+def enumPacks (ms : Methods) (g : String) : Bool :=
+  let c := (splitKey g).1
+  (ms.find? (methodKey c "%enumerable")).isSome &&
+    ms.any (fun m => let k := splitKey m.name; k.1 == c && !m.body.yieldsN 1 && !enumManyNames.contains k.2 && !k.2.startsWith "%")
+
 /-- `&blk` を受け取らず `yield` でブロックを呼ぶメソッド `m`（名前は `g`）に、`&pv` を渡す。lambda は、`yield` が渡す値の数で例外に
 なるかが決まるので、本体の `yield` がどれも同じ数の値を渡すときだけ。 -/
-def invokeYieldProcO (run : MethodDef → St → Outcome Value) (g : String) (m : MethodDef) (pv : Value) (ws : List Value) (st : St) :
+def invokeYieldProcO (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (m : MethodDef) (pv : Value) (ws : List Value) (st : St) :
     Outcome Value :=
   if pv = .nil then invokeDefO run m ws st
   else match plainProcArity? st.heap pv with
     | some n => invokeDefO run (fwdCallM g ws.length n) (ws ++ [pv]) st
     | none =>
-      if isProcVal pv then
+      if !isProcVal pv then (.error (notProcErr pv), st)
+      -- Enumerable の zip は、組の配列1つを、引数を並べたのと同じに渡す
+      else if (splitKey g).2 == "zip" then (.error (.outOfModel "passing a lambda with & to zip"), st)
+      else if enumPacks ms g then (.error (.outOfModel "passing a lambda with & to an Enumerable method of a class whose each yields other than one value"), st)
+      else
         match (List.range 5).find? (fun n => m.body.yieldsN n) with
         | some n => invokeDefO run (fwdCallM g ws.length n) (ws ++ [pv]) st
         | none => (.error (.outOfModel "passing a lambda with & to a method that yields different numbers of values"), st)
-      else (.error (notProcErr pv), st)
 
 /-- Proc を `&blk` の引数に渡してメソッド `g` を呼ぶ。`vs` の先頭が渡すもの。`g` が `&blk` を受け取らないメソッド
 （`yield` で呼ぶメソッド）なら `invokeYieldProcO`。 -/
@@ -9995,7 +10024,7 @@ def invokeProcArgRefO (mode : IntMode) (ms : Methods) (run : MethodDef → St �
               { st with heap := st.heap ++ [.arr (ws.drop m.params.length)] }
           else invokeProcArgN run (m.restDef r) b pv ws st
         else (.error (notProcErr pv), st)
-      | none => invokeYieldProcO run g m pv ws st
+      | none => invokeYieldProcO ms run g m pv ws st
     | none =>
       match m.blockParam with
       | some b =>
@@ -10012,7 +10041,7 @@ def invokeProcArgRefO (mode : IntMode) (ms : Methods) (run : MethodDef → St �
             | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
           else (.error (arityError m ws (pv != .nil)), st)
         else (.error (notProcErr pv), st)
-      | none => invokeYieldProcO run g m pv ws st
+      | none => invokeYieldProcO ms run g m pv ws st
   | none, _ => (.error (missingMethod mode g), st)
   | some _, [] => (.error danglingError, st)
 
@@ -13655,7 +13684,10 @@ def setMapBangE (f : String) : Expr :=
   setNeedBlockE f (setThawE (.seq (.assign enumR (.arr [])) (.ite (.send .nil "%spinel" [])
     (.seq (setSpinelWalkE (enumPushE enumR (.yield [.var enumX])))
       (setIterErrE "cannot replace set during iteration" (setThawE (setKeyedE put))))
-    (.seq (setEachE (enumPushE enumR (.yield [.var enumX]))) (setIterErrE "cannot replace set during iteration" (setKeyedE force))))))
+    -- 値は出た順に別の Set にも足す。先に出した配列を後で書き換えて、もう1度返すブロックは、そこで意味論の対象外になる（CRuby は書き換える前の
+    -- 中身で足す）
+    (.seq (.seq (.assign enumS (setNewE .nil)) (setEachE (.seq (.assign enumY (.yield [.var enumX]))
+      (.seq (.send (.var enumS) "add" [.var enumY]) (enumPushE enumR (.var enumY)))))) (setIterErrE "cannot replace set during iteration" (setKeyedE force))))))
 
 /-- `select!`・`reject!`: 前の数を `%i` に覚え、`keep_if`・`delete_if` の後で数が変わらなければ nil。 -/
 def setBangE (f : String) (del : Bool) : Expr :=
@@ -13676,7 +13708,11 @@ def setMethods : Methods :=
    setM "empty?" [] [] (.send setH "empty?" []),
    setM "include?" [cmpA] [] (.send setH "key?" [.var cmpA]), setM "member?" [cmpA] [] (.send setH "key?" [.var cmpA]),
    setM "===" [cmpA] [] (.send setH "key?" [.var cmpA]),
-   setM "to_a" [] [] setKeysE, setM "to_set" [] [] .self,
+   setM "to_a" [] [] setKeysE,
+   -- ブロックつきは Array などと同じ（`toSetMethods`）
+   setM "to_set" [] [] (.ite .blockGiven
+     (.seq (.assign enumR (setNewE .nil))
+       (.seq (enumEachE (.send (.var enumR) "add" [.yield [.var enumX]])) (.var enumR))) .self),
    setM "compare_by_identity?" [] [] setIdE,
    setM "compare_by_identity" [] [] (.ite setIdE .self (setThawE (setIterErrE "compare_by_identity during iteration" (setKeyedE
      (.seq (.ivarSet "@h" (.send setH "%by_identity" [])) .self))))),
@@ -15051,24 +15087,35 @@ def respondToE (ms : Methods) (h : Heap) (v : Value) (args : List Value) : Excep
   | [.sym g] | [.str g] => ans g
   | _ => oom "..."
 
+/-- 例外の文に出るクラス `c` の名前。CRuby はクラスの `name` を呼ぶので、自分か上のクラスに `def self.name` があれば、それが返す文字列。
+本体が文字列のリテラルだけでないものは none。 -/
+def shownClass? (ms : Methods) (h : Heap) (c : String) : Option String :=
+  match ((classAncestorsH h c).filterMap fun a => ms.find? (a ++ ".name")).head? with
+  | none => some c
+  | some m => match m.body with
+    | .str s => some s
+    | _ => none
+
 /-- NoMethodError の文の受け手（`an instance of C`・`nil`・`class C`）。決まらなければ none（`Enumerator` は、Lazy などと区別できるものだけ）。 -/
-def missingRecv? (h : Heap) (v : Value) : Option String :=
+def missingRecv? (ms : Methods) (h : Heap) (v : Value) : Option String :=
   match classValOf? v with
-  | some k => if isMadeName k then none else some s!"class {k}"
+  | some k => if isMadeName k then none else (shownClass? ms h k).map ("class " ++ ·)
   | none =>
     match v with
     | .ref "Enumerator" a => if (aseqShow? h a).isNone && (enumrShow? h a).isSome then some "an instance of Enumerator" else none
     | v =>
       -- 特異メソッドを持つオブジェクト（`Object__sr_1`）の文は `#<Object:0x...>` で、番地が入る
       if v.className = "Object__sr_new" then some "an instance of Object"
-      else if isMadeName v.className then none else some v.noMethodRecv
+      else if isMadeName v.className then none
+      else if v.userObj h then (shownClass? ms h v.className).map ("an instance of " ++ ·)
+      else some v.noMethodRecv
 
 /-- `v.m(...)`（`fcall` なら、private のメソッドも呼べる `v.__send__(:m, ...)`）の `m` がどこにもないか、トップレベルの `def`
 （Object の private のメソッド）のときの NoMethodError。言い切れなければ none。Ruby が値に暗黙に問い合わせる名前
 （`topReservedNames` の `to_str` など）は、呼ばれたのが組み込みの変換の途中かもしれない（そこでは別の例外になる）ので none。 -/
 def absentErr? (ms : Methods) (h : Heap) (fcall : Bool) (v : Value) (m : String) : Option Error :=
   if topReservedNames.contains m then none
-  else match respondsTo ms h v m, missingRecv? h v with
+  else match respondsTo ms h v m, missingRecv? ms h v with
     | some false, some r =>
       if mayBeObjectMethod ms m || ((classValOf? v).isSome && coreClassPrivate.contains m) then none
       else if (ms.find? m).isSome then
@@ -15503,6 +15550,8 @@ def fwdPlan? (ms : Methods) (st : St) (f : String) (vs : List Value) : Option Cl
           let unused := blockUnused c g || (ws.length = 1 && ["Array", "Range"].contains c &&
             ["find_index", "index", "rindex", "count", "any?", "all?", "none?", "one?"].contains g)
           if unused && (ms.find? (methodKey c g)).isNone && (isProcVal pv || pv.isSym) then direct
+          -- ブロックつきの `slice_after` は、引数のない呼び出しとの区別を読む側がつける
+          else if g = "slice_after" && ws.isEmpty then oom "a Proc"
           else match absentErr? ms st.heap false v g with
             | some e => if isProcVal pv || pv.isSym then some (.done (.error e, st)) else oom "a non-Proc value"
             | none =>
@@ -21132,8 +21181,10 @@ def blockDispatchO (mode : IntMode) (inv : String → List Value → St → Outc
     -- ほか（`upto` など）は意味論の対象外。String を開いて足したメソッドは呼ぶ
     else if c = "String" ∧ isReservedOpen "String" f then
       if strIgnoresBlock f then dispatchO mode inv v f vs st else strBlockO builtin bound a f vs st
-    -- Proc の `call`（と別名）に渡したブロックは使われない（Proc の引数に `&b` はない。docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
-    else if c = "Proc" ∧ procCallAlias f = true then inv procCallName (v :: vs) st
+    -- Proc の `call`（と別名）に渡したブロックは使われない（Proc の引数に `&b` はない。docs/decisions/2026-12-14-proc-block-hash-to-proc.md）。
+    -- `:m.to_proc` のように、受け取ったブロックを中で渡す Proc だけは、意味論の対象外にする
+    else if c = "Proc" ∧ procCallAlias f = true then
+      if procHandsBlock st.heap 8 v then (.error (.outOfModel "a block passed to a Proc that hands it on"), st) else inv procCallName (v :: vs) st
     else if f = "initialize" then (.error initPrivate, st) else callBlockO (inv (blockName (methodKey c f)) (v :: vs)) st
   | .range _ _ _ =>
     if enumFallback "Range" f true then callBlockO (inv (blockName (methodKey "Range" f)) (v :: vs)) st
