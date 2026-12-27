@@ -15572,18 +15572,20 @@ def sendPlan? (ms : Methods) (st : St) (pub : Bool) (v : Value) (args : List Val
           some (.method (enumMethod v.className m xs [] body) (v :: ws))
   | w :: _ => (sendNameErr? w).map fun e => .done (.error e, st)
 
-/-- `v.send(m, ..., &pv)` を `v.m(..., &pv)` にする。 -/
-def sendProcPlan? (ms : Methods) (h : Heap) (f : String) (vs : List Value) : Option ClassCall :=
+/-- `v.send(m, ..., &pv)` を `v.m(..., &pv)` にする。Proc にできない `pv` は、名前を見る前に TypeError。 -/
+def sendProcPlan? (ms : Methods) (st : St) (f : String) (vs : List Value) : Option ClassCall :=
   match vs with
   | pv :: v :: args =>
     if ["send", "__send__"].any (fun s => f = methodKey v.className (s ++ "&proc")) then
-      match sendNameArgs h (unnestSend args) with
+      match notProcErr pv with
+      | .exc a b d => some (.done (.error (.exc a b d), st))
+      | _ => match sendNameArgs st.heap (unnestSend args) with
       | .sym m :: ws =>
-        if !isMethodName m && !v.userObj h then
+        if !isMethodName m && !v.userObj st.heap then
           -- 演算子は、渡したブロックを使わない
           some (.method (enumMethod v.className "send" (fwdArgs args.length) [] (.send .self "__send__" ((fwdArgs args.length).map .var))) (v :: args))
         else if m.toList.contains '%' || m = "initialize" || !isMethodName m || sendSkip m ws ||
-            (coreObjectPrivate.contains m && !(((corePublicOf h v.className).getD []).contains m || (ms.find? (methodKey v.className m)).isSome)) then none
+            (coreObjectPrivate.contains m && !(((corePublicOf st.heap v.className).getD []).contains m || (ms.find? (methodKey v.className m)).isSome)) then none
         else some (.method (enumMethod v.className "send&proc" (fwdArgs ws.length ++ [fwdProc]) []
           (.sendProc .self m ((fwdArgs ws.length).map .var) (.var fwdProc))) (v :: (ws ++ [pv])))
       | _ => none
@@ -15592,7 +15594,7 @@ def sendProcPlan? (ms : Methods) (h : Heap) (f : String) (vs : List Value) : Opt
 
 /-- 組み込みの値への、実行時に決まる呼び出しの行き先（なければ none）。 -/
 def runtimePlan? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option ClassCall :=
-  match sendProcPlan? ms st.heap f vs with
+  match sendProcPlan? ms st f vs with
   | some c => some c
   | none => match fwdPlan? ms st f vs with
     | some c => some c

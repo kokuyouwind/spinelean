@@ -29,7 +29,8 @@ module SourceRewrite
 
     def plan
       calls = @nodes.grep(Prism::CallNode).select { |n| SENDS.include?(n.name) && n.receiver && n.arguments && name_literal?(n.arguments.arguments[0]) }
-      return if calls.empty? || (method_names & SENDS).any?
+      # ソケットの send は、データを送るメソッド
+      return if calls.empty? || (method_names & SENDS).any? || code.match?(SendPass::GIVE_UP)
 
       @defs = @nodes.grep(Prism::DefNode).group_by { _1.name.to_s }
       @symbols = @nodes.grep(Prism::CallNode).select { |c| c.receiver.nil? || c.receiver.is_a?(Prism::ConstantReadNode) }

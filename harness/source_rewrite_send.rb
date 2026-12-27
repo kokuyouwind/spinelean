@@ -18,6 +18,7 @@ module SourceRewrite
 
     SENDS = %i[send __send__ public_send].freeze
     ARM = ":#{PREFIX}arm"
+    NO_SYMBOL = "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")".freeze
     NAME = /\A[a-z_]\w*[?!]?\z/
     SETTER = /\A[a-z_]\w*=\z/
     OPERATORS = %w[+ - * / % ** == != < <= > >= <=> << >> & | ^ === =~].freeze
@@ -352,7 +353,7 @@ module SourceRewrite
 
     # 文面にない名前は、動かすときの名前のまま送る。断られるかもしれないメソッド（private）のあるファイルでは送らない
     def no_symbol(s, x, args)
-      return "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")" if code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing)\b/n) || @own.include?(:__send__) || handed_blocks?
+      return NO_SYMBOL if code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing)\b/n) || @own.include?(:__send__) || handed_blocks?
 
       "(#{ARM}; #{x}.__send__(#{[s, *args].join(", ")}))"
     end
@@ -417,5 +418,12 @@ module SourceRewrite
     private
 
     def strict? = true
+  end
+
+  # 文面にない名前の `Symbol#to_proc` を、送らずに対象外で止める SendPass（harness/ast.rb の read_ways の named）
+  class NamedSendPass < SendPass
+    private
+
+    def no_symbol(*) = NO_SYMBOL
   end
 end

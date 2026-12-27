@@ -7,6 +7,7 @@
 #
 # 受け手（組み込みの値、クラスとその子、トップレベルの関数）、名前の作り方（リテラルの表・式展開・`+`）、引数とブロックの渡し方を
 # 組み合わせたプログラムを作り、CRuby と意味論（CRuby モード）の出力を比べる。--spinel で、Spinel と意味論（Spinel モード）も比べる。
+# 2本に1本は、中身のわからない Proc を、名前も実行時に決まる呼び出しに渡す形（ForwardProgram。docs/decisions/2026-12-27-runtime-calls.md）。
 
 require "etc"
 require_relative "runners"
@@ -124,8 +125,99 @@ class RuntimeSendProgram
   def pick(xs) = xs[@rng.rand(xs.size)]
 end
 
+# 受け手・名前・引数・渡す Proc・渡し方がどれも実行時に決まる呼び出しと、`Symbol#to_proc` の Proc、`@x` を名前で読み書きする形。
+class ForwardProgram
+  HEAD = <<~RUBY
+    class Box
+      attr_reader :a
+      def initialize(a) = @a = a
+      def each
+        yield @a
+        yield 2
+        self
+      end
+      def two(x = 0) = yield(x, [x, @a])
+      def held(x = 0, &b) = b ? b.call(x) : :none
+      def none(x) = x
+      private
+      def hid(x = 0) = x + 1
+    end
+    def pass_on(o, m, *a, &b) = o.__send__(m, *a, &b)
+    def pub_on(o, m, *a, &b) = o.public_send(m, *a, &b)
+    def kept(o, m, a, b) = o.send(m, *a, &b)
+  RUBY
+  RECEIVERS = ["[3, 1, 2]", "[[1, 2], [3, 4]]", "[]", "{ a: 1, b: 2 }", "(1..4)", "4", "2.5", "\"ab c\"", ":abc", "nil", "true", "Box.new(5)", "Box.new([6, 7])"].freeze
+  NAMES = %w[map select reject each each_with_index each_slice each_cons inject find find_index any? all? count sum min_by sort_by group_by
+             partition flat_map each_with_object zip take_while drop_while filter_map to_h fetch dig delete key? transform_values each_pair
+             times upto downto step + - * < == <=> size length first last upcase center sub gsub index to_s to_sym nil? is_a? frozen? hash_of
+             two held none hid a push pop unshift insert delete_if map! then itself tally uniq sort minmax reverse rotate combination].freeze
+  ARGS = ["[]", "[]", "[1]", "[2, 3]", "[\"b\"]", "[:a]", "[nil]", "[[1, 2]]", "[0, 1, 2]"].freeze
+  PROCS = ["nil", "proc { |x| [x] }", "proc { |x, y| [y, x] }", "lambda { |x| x }", "lambda { |x, y| [x, y] }", ":to_s", ":succ", ":first", ":nope",
+           "proc { |x| x.to_s > \"2\" }", "3"].freeze
+  CALLERS = %w[pass_on pub_on kept].freeze
+  SYMBOLS = %w[to_s succ + upcase first nope hid held size fetch].freeze
+
+  def initialize(rng) = @rng = rng
+
+  # Enumerable を足した版と、private のない版も混ぜる（読める形が変わる）
+  def head
+    h = @rng.rand < 0.2 ? HEAD.sub("  attr_reader", "  include Enumerable\n  attr_reader") : HEAD
+    @rng.rand < 0.3 ? h : h.sub("  private\n", "")
+  end
+
+  # Symbol#to_proc を値にする形は、`*a` を受け取る関数と一緒だと読めないので、分ける
+  def source
+    symbols = @rng.rand < 0.15
+    "#{symbols ? head.lines.reject { _1.start_with?("def ") }.join : head}#{Array.new(5) { |i| guarded(i, symbols ? symbol : @rng.rand < 0.8 ? forward : ivar) }.join}"
+  end
+
+  private
+
+  def pick(xs) = xs[@rng.rand(xs.size)]
+
+  def guarded(i, body)
+    <<~RUBY
+      begin
+        o#{i} = #{pick(RECEIVERS)}
+        r#{i} = #{body.gsub("@o", "o#{i}")}
+        p(r#{i}.is_a?(Enumerator) || r#{i}.is_a?(Box) ? :skip : r#{i})
+        p(o#{i}.is_a?(Box) ? o#{i}.a : o#{i})
+      rescue StandardError => e
+        p e.class
+      end
+    RUBY
+  end
+
+  def forward
+    m = pick(NAMES)
+    name = @rng.rand < 0.5 ? ":\"#{m}\"" : "#{m[0, 1].dump} + #{m[1..].dump}"
+    args = pick(ARGS)
+    by = pick(CALLERS)
+    by == "kept" ? "kept(@o, #{name}, #{args}, #{pick(PROCS)})" : "#{by}(@o, #{name}, *#{args}, &#{pick(PROCS)})"
+  end
+
+  def symbol
+    f = ":#{pick(SYMBOLS)}.to_proc"
+    case @rng.rand(4)
+    when 0 then "[#{f}].map { |g| g.call(#{["@o", *pick(["", "1", "2, 3"]).split(", ")].join(", ")}) }"
+    when 1 then "[#{f}].map { |g| [g.arity, g.lambda?, g.parameters, g == #{f}] }"
+    when 2 then "[#{f}].map { |g| [1, 2].map(&g) }"
+    else "[#{f}].map { |g| g.call }"
+    end
+  end
+
+  def ivar
+    n = pick(["\"@\" + \"a\"", "\"@\" + \"b\"", ":@a", "\"a\" + \"\""])
+    case @rng.rand(3)
+    when 0 then "pass_on(@o, \"instance_variable_\" + \"get\", #{n})"
+    when 1 then "[pass_on(@o, \"instance_variable_\" + \"set\", #{n}, #{pick(%w[1 nil :z])}), pass_on(@o, \"instance_\" + \"variables\")]"
+    else "pub_on(@o, \"instance_variable_\" + \"defined?\", #{n})"
+    end
+  end
+end
+
 rng = Random.new(seed)
-sources = Array.new(count) { RuntimeSendProgram.new(rng).source }
+sources = Array.new(count) { |i| (i.even? ? RuntimeSendProgram : ForwardProgram).new(rng).source }
 build = File.join(ROOT, "build", "runtime_send_check")
 FileUtils.mkdir_p(build)
 jobs = [Etc.nprocessors, 4].min

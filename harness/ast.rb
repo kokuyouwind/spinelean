@@ -413,22 +413,24 @@ module SpinelAst
     rewritten = plain = classed = nil
     first = nil
     # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
-    ways = %i[fill none all symbols plain unchecked structs]
+    ways = %i[fill none all named symbols plain unchecked structs]
     ways << :core_time if source.b.match?(/\bTime\b/n)
     # 代わりの Range の Enumerator を読めなければ、ブロックなしの呼び出しを対象外で止める形で読む
-    ways.insert(3, :ranges) if source.b.include?("..")
+    ways.insert(4, :ranges) if source.b.include?("..")
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all ranges symbols plain unchecked structs core_time].include?(how)
+        rewrite = %i[all named ranges symbols plain unchecked structs core_time].include?(how)
         text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
+                 # 文面にない名前を送る式（docs/decisions/2026-12-27-runtime-calls.md）を足すと、後の書き換えが諦めることがある
+                 named: -> { rewritten.include?("__send__") ? SourceRewrite.apply(source, NAMED_SENDS) : rewritten },
                  ranges: -> { rewritten.include?(SourceRewrite::RangeValuePass::NAME) ? SourceRewrite.apply(source, BLOCK_RANGES) : rewritten },
                  structs: -> { classed ||= SourceRewrite.structs(source) },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
-        next if how != :none && text == source || %i[ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        next if how != :none && text == source || %i[named ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
         next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
         next if how == :symbols && !own_eq && rewritten.include?("def ==")
@@ -447,7 +449,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[ranges plain unchecked structs core_time].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[named ranges plain unchecked structs core_time].include?(how)
       end
       break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -459,6 +461,7 @@ module SpinelAst
   ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
   MARKS = [SourceRewrite::SendPass::ARM, SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
   BLOCK_RANGES = SourceRewrite::PASSES.map { |k| k == SourceRewrite::RangeValuePass ? SourceRewrite::BlockRangePass : k }.freeze
+  NAMED_SENDS = SourceRewrite::PASSES.map { |k| k == SourceRewrite::SendPass ? SourceRewrite::NamedSendPass : k }.freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
   # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける

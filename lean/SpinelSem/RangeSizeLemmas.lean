@@ -42,8 +42,7 @@ theorem enumrRecvSizeE_range {ms : Methods} {k a : Nat} {fs : List (String × Va
     denote (table ms (k + 1)) enumrRecvSizeE c (enumrSizeSt a st) = (.ok (.int (rangeSize lo up x)), enumrSizeSt a st) := by
   simp [enumrRecvSizeE, denote, rubym, ivar, ivarO, curRef, enumrSizeSt, selfKey, ctorKey, List.lookup, hf, hrecv, isAVH,
     isAV, Value.className, classAncestors, objectTail, reservedClassNames, denoteArgs_nil]
-  rw [evalSend_range_size, rangeCountE_ok hfit]
-  rfl
+  exact dispatch_range_size _ lo up x c _ hfit
 
 /-- **Range の `each`・`map`・`select` などの Enumerator の `size`**: 受け手の Range の要素の数。 -/
 theorem enumr_size_range {ms : Methods} {k a : Nat} {fs : List (String × Value)} {f : String} {lo up : Int} {x : Bool}
