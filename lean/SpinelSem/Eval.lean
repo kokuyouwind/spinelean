@@ -13496,14 +13496,12 @@ def setMethods : Methods :=
    setM "disjoint?" [cmpA] [] (.notOp setIntersectAnyE),
    -- 自分を書き換えるメソッド
    -- `merge(*enums)`: 引数は4つまで（`harness/ast.rb` がそれより多い `merge` を断る）。`each` の途中なら引数を見る前に RuntimeError
-   -- Spinel は、引数がないと ArgumentError
    setM "merge" [cmpA, cmpB, enumH, enumN] [enumOptU, enumOptV, enumOptU3, enumOptN]
-     (.ite (.andOp (.var enumU) (.send .nil "%spinel" [])) (.raiseC "ArgumentError" (.str "wrong number of arguments (given 0, expected 1)"))
      (setThawE (setIterErrE "cannot add to set during iteration" (setKeyedE
        (.ite (.var enumU) .self (.seq (setMergeOneE (.var cmpA))
          (.ite (.var enumV) .self (.seq (setMergeOneE (.var cmpB))
            (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
-             (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self)))))))))))),
+             (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self))))))))))),
    setM "subtract" [cmpA] [] (setThawE (setEnumArg2E (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))
      (setKeyedE (.seq (setEnumEachE (setLiveE (.send setH "delete" [.var enumX]))) .self)))),
    -- `replace`: 引数が Set なら、比べ方も引数に合わせる
