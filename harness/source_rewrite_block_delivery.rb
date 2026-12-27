@@ -76,6 +76,7 @@ module SourceRewrite
     def forwarded?(n) = n.arguments&.arguments.to_a.any?(Prism::ForwardingArgumentsNode)
 
     def deliver(n)
+      return if defined_names.include?(n.name) && own_object?(resolve(n.receiver))
       return struct_pairs(n) if struct_pairs?(n)
       return shared(n) if shared?(n)
 
@@ -150,6 +151,11 @@ module SourceRewrite
       r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && wide_classes.include?(r.receiver.name)
     end
 
+    # `K.new(…)` の K が、このファイルのクラスか
+    def own_object?(r)
+      r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { _1.constant_path.slice == r.receiver.name.to_s && _1.superclass.nil? }
+    end
+
     def steps_of_hash?(r) = blockless?(r, %i[select filter reject]) && resolve(r.receiver).is_a?(Prism::HashNode)
 
     def hash?(r) = r.is_a?(Prism::HashNode) || blockless?(r, %i[each each_pair]) && resolve(r.receiver).is_a?(Prism::HashNode)
@@ -197,7 +203,8 @@ module SourceRewrite
     # lambda を、同じ引数のブロックにする。`break` は LocalJumpError、メソッドの外の `return` は例外になるので止める
     def as_block(n, lambda)
       body = descendants(lambda)
-      return stop(n) if body.any?(Prism::BreakNode) || body.any?(Prism::ReturnNode) && enclosing(n, Prism::DefNode).nil? || body.any?(Prism::RetryNode) || heredocs_in?(n)
+      # 同じ名前のメソッドがファイルにあれば、組み込みのものとは限らない
+      return stop(n) if defined_names.include?(n.name) || body.any?(Prism::BreakNode) || body.any?(Prism::ReturnNode) && enclosing(n, Prism::DefNode).nil? || body.any?(Prism::RetryNode) || heredocs_in?(n)
 
       @edits[n] = -> { "#{call_text(n)} { #{parameter_text(lambda)}#{lambda.body && inner(lambda.body)} }" }
     end
@@ -289,7 +296,7 @@ module SourceRewrite
       # `each_slice` は、必須でない引数だけの lambda には使い回さない
       return if each && !n.block.is_a?(Prism::BlockNode)
       return if !lone_optional?(b) && !(n.block.is_a?(Prism::BlockArgumentNode) && optionals_only?(b))
-      return stop(n) unless lone_optional?(b) && replayable?(b, source) && source.equal?(direct ? n : bare(n.receiver))
+      return stop(n) unless lone_optional?(b) && !defined_names.include?(source.name) && replayable?(b, source) && source.equal?(direct ? n : bare(n.receiver))
 
       replay(n, b, source)
     end

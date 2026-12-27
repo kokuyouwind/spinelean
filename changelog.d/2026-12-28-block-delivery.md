@@ -9,3 +9,4 @@
 - Calling a missing method with `&x` raises `TypeError` first when `x` cannot become a Proc.
 - `sum` with a block stops at the first value it cannot add, also for hashes and for a Float initial value.
 - `+s` returns `s` itself in files that start with `# frozen_string_literal: false`.
+- A class that includes `Enumerable` and defines its own `select(&b)` or `map(&b)` receives the Proc passed with `&` instead of `nil`.

@@ -32,3 +32,4 @@ docs/decisions/2026-12-28-block-delivery.md
   引数の形14種類・渡し方7種類の組み合わせで確かめた。`make check` では `block-delivery-check` が一部を流す
 - `harness/source_rewrite_proc_values.rb`・`harness/source_rewrite_unfrozen_literals.rb`
 - 3つの段は、書き換えを使わない読み方（ast.rb の `none`）でも使う
+- `harness/ast_block_pass.rb`: 同じ名前のメソッドを自分で定義したクラスには、渡した Proc をそのまま渡す読み方に分ける

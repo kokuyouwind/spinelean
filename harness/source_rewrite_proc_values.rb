@@ -82,7 +82,7 @@ module SourceRewrite
     def core_hash?(r) = r.is_a?(Prism::ConstantReadNode) && r.name == :Hash
 
     def default_proc(n)
-      return unless n.block.is_a?(Prism::BlockArgumentNode) && (e = n.block.expression) && n.arguments.nil?
+      return unless n.block.is_a?(Prism::BlockArgumentNode) && (e = n.block.expression) && n.arguments.nil? && @nodes.grep(Prism::DefNode).none? { _1.name == :new }
 
       if (l = lambda_literal(e))
         return unless (f = shape(l.parameters)) && l.parameters.then { |q| !q.is_a?(Prism::BlockParametersNode) || q.parameters.nil? || q.parameters.keywords.empty? }
