@@ -16,7 +16,7 @@ module SourceRewrite
 
     BASE = "Struct#{PREFIX}base"
     # メソッドや変数の一覧、上のクラスを見るもの、フック、写すもの
-    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables?|instance_variable_\w+|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|keyword_init\?|source_location|initialize_copy|subclasses|public_method|JSON|respond_to_missing\?)(?!\w)/n
+    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|keyword_init\?|source_location|initialize_copy|subclasses|public_method|JSON|respond_to_missing\?)(?!\w)/n
     # ファイルに名前がなくても、意味論や、足した定義が呼ぶもの
     IMPLICIT = %i[include initialize each inspect __sr_names __sr_labels __sr_slot __sr_all __sr_get __sr_put __sr_fill].freeze
     # 自分では定義できないメンバーの名前
@@ -69,8 +69,12 @@ module SourceRewrite
       # 名前が実行時に決まる respond_to? には、足した定義が見える
       when Prism::CallNode
         return true if n.name == :respond_to? && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+        return true if %i[send __send__ public_send].include?(n.name) && n.arguments&.arguments&.first.then { |a| a.respond_to?(:unescaped) && a.unescaped.start_with?("instance_variable_") }
         return true if %i[send __send__ public_send].include?(n.name) && n.arguments&.arguments&.first.then { |a| a.respond_to?(:unescaped) && a.unescaped == "[]" }
         return true if n.name == :alias_method && n.arguments&.arguments&.any? { |a| a.respond_to?(:unescaped) && %w[new []].include?(a.unescaped) }
+        # メンバーは、名前の違うインスタンス変数に入っている。計算した名前では、それが見えうる
+        return true if n.name.start_with?("instance_variable_") && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+        return true if n.name == :remove_instance_variable
         # メンバーのメソッドの引数の並び
         return true if n.name == :method && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) && !member_names.include?(a.unescaped.chomp("=")) }
         # 名前のないクラスの name は nil
