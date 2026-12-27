@@ -116,6 +116,8 @@ module SourceRewrite
 
           need_around(x, :str)
         end
+      elsif written_to?(n)
+        [*(n.receiver if n.name == :display), *as].each { |x| trapped(x, :trap) }
       elsif n.receiver.nil? && n.name == :p
         return if as.all? { |x| plain_text?(x) }
         raise GiveUp if n.block || heredocs_in?(n) || as.any? { |x| x.is_a?(Prism::SplatNode) || x.is_a?(Prism::KeywordHashNode) || x.is_a?(Prism::ForwardingArgumentsNode) }
@@ -124,6 +126,15 @@ module SourceRewrite
         @late << [n, -> { (as.size == 1 ? "#{name}(#{text(as[0])})" : "[#{as.map { text(_1) }.join(", ")}].each { |v| #{name}(v) }").b }]
       end
     end
+
+    # `$stdout.puts e` など、出力の相手を書いた呼び出し
+    def written_to?(n)
+      return false if n.receiver.nil? || %w[$stderr STDERR].include?(n.receiver.slice) && !code.match?(/\$stderr\s*=/n)
+
+      WRITERS.include?(n.name) || n.name == :<< && (n.receiver.is_a?(Prism::GlobalVariableReadNode) || n.receiver.is_a?(Prism::ConstantReadNode) || code.match?(/\b(?:StringIO|IO|File|Tempfile)\b|\$stdout\s*[^.\s]/n))
+    end
+
+    WRITERS = %i[puts print write printf display].freeze
 
     # to_s・inspect・message を中で呼ぶ、上で書き出さない操作
     def shown_operations
@@ -238,7 +249,7 @@ module SourceRewrite
         out << "def #{s}_to_text(v) = #{loose_type("v")} ? #{own["v"]} : #{s}_trap(v).to_s" if keys.include?(:to_text)
         if keys.include?(:inspect) || keys.include?(:p)
           out << "def #{s}_inspect(v); return \"[\#{v.map { |x| #{s}_inspect(x) }.join(\", \")}]\" if v.is_a?(Array) && #{s}_in?(v); return #{s}_trap(v).inspect unless #{loose_type("v")}; " \
-                 "t = #{s}_own_str(v); t.empty? ? v.class.name : t.include?(\"\\n\") ? \"#<\#{v.class.name}: \#{t.inspect}>\" : \"#<\#{v.class.name}: \#{t}>\"; end"
+                 "t = #{s}_own_str(v); t.empty? ? v.class.name : t.include?(\"\\n\") ? \"#<\#{v.class.name}:\#{t.inspect}>\" : \"#<\#{v.class.name}: \#{t}>\"; end"
           out << "def #{s}_p(v); #{loose_type("v")} || v.is_a?(Array) && #{s}_in?(v) ? puts(#{s}_inspect(v)) : p(#{s}_trap(v)); v; end" if keys.include?(:p)
         end
         out.concat(trap_texts(:trap, "#{s}_in?", loose_type("v")))

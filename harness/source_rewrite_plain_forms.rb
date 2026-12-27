@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_literal_sends"
 require_relative "source_rewrite_method_table"
 
 module SourceRewrite
@@ -25,6 +26,7 @@ module SourceRewrite
   class PlainFormPass < Pass
     include MethodTable
     include Prelude
+    include CoreChildren
 
     READS = /\b(?:gets|readlines?|getlogin|each_line|foreach|ARGF|binding|eval|instance_eval|class_eval)\b|=~|\$_\s*[^\w.\s)]/n
     # 書いた場所で答えが違うもの。`define_method` のブロックでは、外側のメソッドのものになる
@@ -123,7 +125,7 @@ module SourceRewrite
       return false unless x.is_a?(Prism::CallNode) && x.name == :new && x.receiver.is_a?(Prism::ConstantReadNode) && x.block.nil?
 
       defs = @nodes.grep(Prism::DefNode).select { |d| d.name == :to_a }
-      defs.size == 1 && defs[0].parameters.nil? && defs[0].receiver.nil? && (o = owner_class(defs[0])).is_a?(Prism::ClassNode) && o.name == x.receiver.name &&
+      defs.size == 1 && defs[0].parameters.nil? && defs[0].receiver.nil? && (o = owner_class(defs[0])).is_a?(Prism::ClassNode) && o.name == x.receiver.name && !core_child?(o, %i[Array]) &&
         defs[0].body.is_a?(Prism::StatementsNode) && defs[0].body.body.last.is_a?(Prism::ArrayNode) && !code.match?(/\b(?:private|protected|undef)\b/n)
     end
 

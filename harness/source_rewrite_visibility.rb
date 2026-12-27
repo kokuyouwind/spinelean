@@ -294,7 +294,8 @@ module SourceRewrite
       return nil if ks.empty?
 
       vis = ks.map { single_vis(m, _1) }.uniq
-      raise GiveUp if vis.size > 1
+      # 文面のクラスの名前は、書き換えた to_s を呼ばない
+      raise GiveUp if vis.size > 1 || @nodes.grep(Prism::DefNode).any? { |d| %i[to_s inspect name].include?(d.name) && (d.receiver || @parent[@parent[d]].is_a?(Prism::SingletonClassNode)) }
       [ks.map { "#{_1} == #{t}" }.join(" || "), "#{vis[0]} method '#{m}' called for class \#{#{shown(t)}}", ks]
     end
 

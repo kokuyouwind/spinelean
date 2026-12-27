@@ -12,6 +12,7 @@ module SourceRewrite
   # 書き出せない操作（引数が2つ以上のブロック・sort など）があれば、ファイルを書き換えない。
   class ToAryPass < Pass
     include Prelude
+    include CoreChildren
 
     NAME = "#{PREFIX}to_ary"
     ARY = "#{PREFIX}ary"
@@ -47,6 +48,8 @@ module SourceRewrite
       # 前の段が足した `respond_to?(:__sr_…)` は、この段が名前を変えるメソッドを調べない
       raise GiveUp if code.gsub(/\brespond_to\?\(:#{PREFIX}/n, "").match?(REFLECTION) || helpers_redefined? || first_statement.nil? || core_opened?
       raise GiveUp unless @defs.all? { |d| plain_owner?(d) }
+      # `puts` と `join` は、String を継承したクラスの値の to_ary を呼ばない
+      raise GiveUp if @defs.any? { |d| core_child?(owner_class(d), %i[String]) }
       # join の要素は、to_ary より先に to_str を見る
       raise GiveUp if code.match?(/\bto_str\b/n) && @nodes.grep(Prism::CallNode).any? { |n| %i[join *].include?(n.name) }
 

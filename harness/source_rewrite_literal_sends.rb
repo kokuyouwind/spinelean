@@ -7,10 +7,10 @@ module SourceRewrite
 
     def core_children? = @nodes.grep(Prism::ClassNode).any? { |c| core_child?(c) }
 
-    def core_child?(c)
+    def core_child?(c, bases = %i[Array Hash String])
       return false unless c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode)
 
-      %i[Array Hash String].include?(c.superclass.name) || @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.superclass.name && !k.equal?(c) && k.location.start_offset < c.location.start_offset && core_child?(k) }
+      bases.include?(c.superclass.name) || @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.superclass.name && !k.equal?(c) && k.location.start_offset < c.location.start_offset && core_child?(k, bases) }
     end
   end
 
@@ -32,7 +32,7 @@ module SourceRewrite
       return if calls.empty?
 
       added = opened_names
-      return if added.empty? || code.match?(/\b(?:private|protected|module_function|method_missing|undef|undef_method|remove_method)\b/n) || (method_names & SENDS).any?
+      return if added.empty? || code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing|undef|undef_method|remove_method)\b/n) || (method_names & SENDS).any?
 
       calls.each { |n| direct(n, added) }
     end

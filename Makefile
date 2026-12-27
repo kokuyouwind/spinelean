@@ -794,6 +794,8 @@ core-inheritance-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_inheritance_check.rb --kind makers --count 200
 	$(CRUBY) harness/core_inheritance_check.rb --kind rescues --count 200
 	$(CRUBY) harness/core_inheritance_check.rb --kind classes --count 200
+	$(CRUBY) harness/core_inheritance_check.rb --kind shown --count 200
+	$(CRUBY) harness/core_inheritance_check.rb --kind evals --count 200
 
 # `Range#each` の定義し直しなど、組み込みのクラスを開き直す形の書き換え（harness/source_rewrite_range_walk.rb・source_rewrite_core*.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-range-walk.md）
 .PHONY: core-reopen-check
