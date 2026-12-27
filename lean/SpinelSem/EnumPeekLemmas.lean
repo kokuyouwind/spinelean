@@ -434,7 +434,7 @@ theorem enum_next_done {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st 
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   simp [enumrNextE, enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
     selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, strLit,
-    evalStr, stopIterRE, enumResultOf, enumrResult, denoteArgs_cons, primSendO_stop_iteration]
+    evalStr, stopIterRE, enumResultOf, enumrResult, denoteArgs_cons, primSendO, runtimeName_stop_iteration]
 
 /-- **終わった Enumerator の `peek`**: 終わった印があれば、`peek` も StopIteration のまま（状態を変えない）。 -/
 theorem enum_peek_done {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : St} (hms : EnumrFree ms)
@@ -451,7 +451,7 @@ theorem enum_peek_done {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st 
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   simp [enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
     selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, strLit,
-    evalStr, stopIterRE, enumResultOf, enumrResult, denoteArgs_cons, primSendO_stop_iteration]
+    evalStr, stopIterRE, enumResultOf, enumrResult, denoteArgs_cons, primSendO, runtimeName_stop_iteration]
 
 theorem builtinEnumTarget_rewind :
     builtinEnumTarget? "Enumerator#rewind" = some (enumMethod "Enumerator" "rewind" [] [] enumrRewindE, false) := by

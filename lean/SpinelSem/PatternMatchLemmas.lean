@@ -45,7 +45,7 @@ theorem isAVH_int_matchData (H : Heap) (n : Int) : isAVH H (.int n) "MatchData" 
 
 theorem dispatch_sym_eqq (call : Callee) (s : String) (v : Value) (c : Ctx) (st : St) :
     dispatch call (.sym s) "===" [v] c st = (.ok (.bool (v == .sym s)), st) := by
-  simp [dispatch, dispatchO, primSendO, evalSend, liftE, evalSendMore, reSymNames, symQueryNames, symSendMore]
+  simp [dispatch, dispatchO, primSendO, runtimeName, evalSend, liftE, evalSendMore, reSymNames, symQueryNames, symSendMore]
 
 theorem table_call_pure_of {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}
     {st : St} {v : Value} (hf : ms.find? f = some m) (hl : m.params.length = vs.length)

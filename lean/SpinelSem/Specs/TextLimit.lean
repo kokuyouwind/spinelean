@@ -48,7 +48,7 @@ theorem cmp_call (n : Int) (s : String) (k : Nat) (c : Ctx) (st : St) :
   have hs : ∀ S : St, dispatch (table methods (k + 1)) (limitVal n) "size" [] c S = (.ok (.int n), S) := fun S => by
     rw [limitVal, dispatch_obj _ _ _ (by simp) _]; exact size_call n k c S
   have ht : ∀ S : St, dispatch (table methods (k + 1)) (.str s) "size" [] c S = (.ok (.int s.length), S) := fun S => by
-    simp [dispatch, dispatchO, primSendO, Value.className, isBuiltinMethod, builtinMethodNames, evalSend, liftE, strArrNames,
+    simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, isBuiltinMethod, builtinMethodNames, evalSend, liftE, strArrNames,
       show evalSendMore c.mode (.str s) "size" [] = .ok (.int s.length) from rfl]
   simp [TextLimit.Code.Limit.«<=>», rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, hs, ht,
     dispatch_cmp_prim _ (.int n) (.int _) rfl, spaceship_int]

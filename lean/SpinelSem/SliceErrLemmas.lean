@@ -74,11 +74,12 @@ theorem table_proc_call_exc {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc false ps body env))
     (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.error (.exc cl msg rv), st2))
-    (hp : body.hasProcRet = false := by no_proc_ret) :
+    (hp : body.hasProcRet = false := by no_proc_ret)
+    (hr : procRest? ps = none := by no_proc_rest) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st =
       (.error (.exc cl msg rv), { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, procApplyO, hh, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, procCallO, hr, procApplyO, hh, hb, hp]
 
 /-! ## 中心の繰り返しと受け渡しの段 -/
 

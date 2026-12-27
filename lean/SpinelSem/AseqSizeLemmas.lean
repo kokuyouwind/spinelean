@@ -192,17 +192,17 @@ namespace SpinelSem
 
 theorem dispatch_range_begin (call : Callee) (a b : Int) (x : Bool) (c : Ctx) (st : St) :
     dispatch call (.range a b x) "begin" [] c st = (.ok (.int a), st) := by
-  simp [dispatch, dispatchO, show enumFallback "Range" "begin" false = false from by decide, primSendO]
+  simp [dispatch, dispatchO, show enumFallback "Range" "begin" false = false from by decide, primSendO, runtimeName]
   rfl
 
 theorem dispatch_range_end (call : Callee) (a b : Int) (x : Bool) (c : Ctx) (st : St) :
     dispatch call (.range a b x) "end" [] c st = (.ok (.int b), st) := by
-  simp [dispatch, dispatchO, show enumFallback "Range" "end" false = false from by decide, primSendO]
+  simp [dispatch, dispatchO, show enumFallback "Range" "end" false = false from by decide, primSendO, runtimeName]
   rfl
 
 theorem dispatch_range_exclude_end (call : Callee) (a b : Int) (x : Bool) (c : Ctx) (st : St) :
     dispatch call (.range a b x) "exclude_end?" [] c st = (.ok (.bool x), st) := by
-  simp [dispatch, dispatchO, show enumFallback "Range" "exclude_end?" false = false from by decide, primSendO]
+  simp [dispatch, dispatchO, show enumFallback "Range" "exclude_end?" false = false from by decide, primSendO, runtimeName]
   rfl
 
 theorem builtinEnumTarget_rangeStep :

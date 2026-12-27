@@ -249,7 +249,7 @@ theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String 
     have hmut : ∀ inv st1, primSendO c.mode inv (.str s) "%mut" [] st1 = (.ok (.bool false), st1) := by
       intro inv st1
       have hb : isBuiltinMethod "String" "%mut" = true := by decide
-      simp [primSendO, Value.className, hb, evalSend, evalSendMore, strQueryNames, strMiscNames, strMiscSend, liftE]
+      simp [primSendO, runtimeName, Value.className, hb, evalSend, evalSendMore, strQueryNames, strMiscNames, strMiscSend, liftE]
     simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5, enumrStrNextOkE, hmut, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf,
       hrecv, List.lookup, denoteArgs_nil, dispatch, dispatchO, strMiscSend]
 
@@ -266,7 +266,7 @@ theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms 
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hb : isBuiltinMethod "Integer" "times" = false := by decide
-  simp [dispatch, dispatchO, primSendO, Value.className, hb]
+  simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, hb]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_intTimes, invokeBuiltinO, invokeDefO, enumrMakerM,
     enumMethod, enumrNewE]
@@ -299,7 +299,7 @@ theorem upto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (hms
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hb : isBuiltinMethod "Integer" "upto" = false := by decide
-  simp [dispatch, dispatchO, primSendO, Value.className, hb]
+  simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, hb]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_intUpto, invokeBuiltinO, invokeDefO, enumrMakerM,
     enumMethod, enumrNewE]
@@ -332,7 +332,7 @@ theorem downto_enumr {ms : Methods} {k : Nat} {n m : Int} {c : Ctx} {st : St} (h
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hb : isBuiltinMethod "Integer" "downto" = false := by decide
-  simp [dispatch, dispatchO, primSendO, Value.className, hb]
+  simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, hb]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_intDownto, invokeBuiltinO, invokeDefO, enumrMakerM,
     enumMethod, enumrNewE]
@@ -364,7 +364,7 @@ theorem each_char_enumr {ms : Methods} {k : Nat} {str : String} {c : Ctx} {st : 
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hb : isBuiltinMethod "String" "each_char" = false := by decide
-  simp [dispatch, dispatchO, primSendO, Value.className, hb]
+  simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, hb]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_strEachChar, invokeBuiltinO, invokeDefO, enumrMakerM,
     enumMethod, enumrNewE]

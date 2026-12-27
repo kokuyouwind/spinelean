@@ -93,11 +93,13 @@ theorem evalSend_catch_nil (mode : IntMode) (d m : String) (x : Value) :
 /-- `e.cause` は印の `cause`。 -/
 theorem dispatch_excMark_cause (call : Callee) (d m : String) (g r : Value) (b : Bool) :
     dispatch call (.exc d m (excMark g b r)) "cause" [] c st = (.ok g, st) := by
-  simp only [dispatch, dispatchO, primSendO, evalSend_excMark_cause, liftE, reduceIte, String.reduceEq]
+  simp only [dispatch, dispatchO, primSendO, evalSend_excMark_cause, liftE, show runtimeName "cause" = false by decide, Bool.false_eq_true,
+    reduceIte, String.reduceEq]
 /-- `e.message`。 -/
 theorem dispatch_exc_message (call : Callee) (d m : String) (r : Value) :
     dispatch call (.exc d m r) "message" [] c st = (.ok (.str m), st) := by
   have : evalSend c.mode (.exc d m r) "message" [] = .ok (.str m) := by simp [evalSend]
-  simp only [dispatch, dispatchO, primSendO, this, liftE, reduceIte, String.reduceEq]
+  simp only [dispatch, dispatchO, primSendO, this, liftE, show runtimeName "message" = false by decide, Bool.false_eq_true, reduceIte,
+    String.reduceEq]
 
 end SpinelSem

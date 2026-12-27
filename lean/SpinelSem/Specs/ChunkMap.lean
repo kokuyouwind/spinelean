@@ -81,7 +81,7 @@ theorem even_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} {n : Int}
       { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) } =
       (.ok (.bool (n % 2 == 0)), { s with env := bindParams P0 ["x"] (yieldArgs ["x"] [.int n] s.heap) }) := by
     rw [yieldArgs_one]
-    simp [denote, rubym, bindParams, var_run, Env.lookup_set_self, dispatch, dispatchO, primSendO, evalSend_even, liftE,
+    simp [denote, rubym, bindParams, var_run, Env.lookup_set_self, dispatch, dispatchO, primSendO, runtimeName, evalSend_even, liftE,
       denoteArgs_nil]
     intro h; exact absurd h (by simp [Value.className, isBuiltinMethod, builtinMethodNames])
   rw [table_proc_call h1 h2 h3 hh hb]

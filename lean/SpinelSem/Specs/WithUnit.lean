@@ -47,7 +47,7 @@ theorem isAM_string (k : String) (hk : k ∈ ["Symbol", "Integer", "Float", "Arr
 
 theorem to_s_int (call : Callee) (n : Int) (c : Ctx) (st : St) :
     dispatch call (.int n) "to_s" [] c st = (.ok (.str (toString n)), st) := by
-  simp [dispatch, dispatchO, primSendO, evalSend, liftE, isBuiltinMethod, builtinMethodNames, Value.className]
+  simp [dispatch, dispatchO, primSendO, runtimeName, evalSend, liftE, isBuiltinMethod, builtinMethodNames, Value.className]
 
 theorem str_new (call : Callee) (s : String) (c : Ctx) (st : St) :
     dispatch call (.str s) "%str_new" [] c st = (.ok (.ref "String" st.heap.length), { st with heap := st.heap ++ [.strBuf s] }) := by

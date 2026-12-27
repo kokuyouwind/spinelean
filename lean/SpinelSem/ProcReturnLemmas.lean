@@ -63,7 +63,8 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc false ps body env))
     (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.error (.ret v), st2))
-    (hp : body.hasProcRet = false := by no_proc_ret) :
+    (hp : body.hasProcRet = false := by no_proc_ret)
+    (hr : procRest? ps = none := by no_proc_rest) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st =
       (.error (procRetErr env p v), { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
@@ -71,7 +72,7 @@ theorem table_proc_call_ret {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     unfold procRetErr at h; split at h <;> cases h
   have hnb : ∀ w, procRetErr env p v ≠ .brk w := fun w h => by
     unfold procRetErr at h; split at h <;> cases h
-  simp only [invokeO, hf, hbt, hpt, ite_true, invokeProcO, procApplyO, hh, hp]
+  simp only [invokeO, hf, hbt, hpt, ite_true, invokeProcO, procCallO, hr, procApplyO, hh, hp]
   simp only [Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false, and_false, withHomeO_false, hb, retToO_ret]
   have hu : (procRetErr env p v).unwinds = true := by unfold procRetErr; split <;> rfl
   generalize procRetErr env p v = E at hne hnb hu

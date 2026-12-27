@@ -9932,7 +9932,7 @@ def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : 
 /-- 渡された Proc を入れる変数と、`i` 番目の引数とブロックの引数の変数（`%` を含むので Ruby の変数と重ならない）。 -/
 def fwdProc : String := "%fp"
 def fwdArgs (n : Nat) : List String := (List.range n).map fun i => s!"%fa{i}"
-def fwdBlk (n : Nat) : List String := (List.range n).map fun i => s!"%fx{i}"
+def fwdBlkVars (n : Nat) : List String := (List.range n).map fun i => s!"%fx{i}"
 
 /-- lambda でない Proc `pv` の引数の数。 -/
 def plainProcArity? (h : Heap) (pv : Value) : Option Nat :=
@@ -9945,7 +9945,7 @@ def plainProcArity? (h : Heap) (pv : Value) : Option Nat :=
 /-- `g(引数) { |xs| p.call(xs) }` を本体にしたメソッド。メソッド表のメソッド `g` を呼ぶもの（`yield` でブロックを呼ぶ `g` に `&p` を渡したとき）。 -/
 def fwdCallM (g : String) (k n : Nat) : MethodDef :=
   { name := procArgName g, params := fwdArgs k ++ [fwdProc], defaults := []
-    body := .callBlock g ((fwdArgs k).map .var) (fwdBlk n) (fwdBlk n) (.send (.var fwdProc) "call" ((fwdBlk n).map .var)) }
+    body := .callBlock g ((fwdArgs k).map .var) (fwdBlkVars n) (fwdBlkVars n) (.send (.var fwdProc) "call" ((fwdBlkVars n).map .var)) }
 
 /-- Symbol か。 -/
 def Value.isSym : Value → Bool
@@ -15432,7 +15432,7 @@ Proc を直接渡したときと同じになる（配列1つを分けるかは�
 /-- `self.g(引数) { |xs| p.call(xs) }`（ブロックの引数は `n` 個）を本体にしたメソッド。引数は self、`k` 個の引数、Proc の順。 -/
 def fwdSendM (c g : String) (k n : Nat) (sym : Bool := false) : MethodDef :=
   enumMethod c (g ++ "&proc") (fwdArgs k ++ [fwdProc]) []
-    (.sendBlock .self g ((fwdArgs k).map .var) (fwdBlk n) (fwdBlk n) (match sym, fwdBlk n with
+    (.sendBlock .self g ((fwdArgs k).map .var) (fwdBlkVars n) (fwdBlkVars n) (match sym, fwdBlkVars n with
       -- `&:m` は、1つ目の値の public のメソッド m を、残りの値を引数にして呼ぶ
       | true, x :: xs => .send (.var x) "public_send" (.var fwdProc :: xs.map .var)
       | _, xs => .send (.var fwdProc) "call" (xs.map .var)))

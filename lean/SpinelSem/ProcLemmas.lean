@@ -71,10 +71,11 @@ theorem table_proc_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {b
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc false ps body env))
     (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.ok v, st2))
-    (hp : body.hasProcRet = false := by no_proc_ret) :
+    (hp : body.hasProcRet = false := by no_proc_ret)
+    (hr : procRest? ps = none := by no_proc_rest) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, procApplyO, hh, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, procCallO, hr, procApplyO, hh, hb, hp]
 
 /-- lambda の呼び出し（引数の数が合うとき）。 -/
 theorem table_lambda_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {body : Expr} {env : Env}
@@ -83,10 +84,11 @@ theorem table_lambda_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} 
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc true ps body env)) (hl : ps.length = ws.length)
     (hb : denote (table ms k) body c { st with env := bindParams env ps ws } = (.ok v, st2))
-    (hp : body.hasProcRet = false := by no_proc_ret) :
+    (hp : body.hasProcRet = false := by no_proc_ret)
+    (hr : procRest? ps = none := by no_proc_rest) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, procApplyO, hh, hb, hl, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, procCallO, hr, procApplyO, hh, hb, hl, hp]
 
 /-- **`&blk` を受け取るメソッドの呼び出し**: Proc（か nil）`pv` を `&blk` の引数に入れて本体を実行する。 -/
 theorem table_procArg_call {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
@@ -98,6 +100,6 @@ theorem table_procArg_call {ms : Methods} {k : Nat} {g b : String} {m : MethodDe
     (hp : m.body.hasProcRet = false := by no_proc_ret) (hrest : m.rest = none := by no_rest) :
     table ms (k + 1) (procArgName g) (pv :: ws) c st = (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcArgO, hg, hbp, hok, hl, hb, hp, hrest]
+  simp [invokeO, hf, hbt, hpt, invokeProcArgO_of_ok hok, invokeProcArgRefO, hg, hbp, hok, hl, hb, hp, hrest]
 
 end SpinelSem
