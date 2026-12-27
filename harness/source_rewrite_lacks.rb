@@ -54,7 +54,7 @@ module SourceRewrite
       calls.reverse_each { |n| unknown?(n) ? missing(n) : (lacking(n) if caught) }
       return if @guards.empty? && !@any
 
-      prepend_definitions { "#{"def #{LACKS}(v, n); #{env_value}raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n); raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}#{block_check_text}" }
+      prepend_definitions { "#{"def #{LACKS}(v, n); #{env_value}raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n#{", b = nil" if own_to_proc?}); #{"#{LACKS}_block(b) if #{within_list(ks)}; " if own_to_proc? && @block_check}raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}#{block_check_text}" }
     rescue GiveUp
       @edits.clear
     end
@@ -140,11 +140,13 @@ module SourceRewrite
       @block_check = true
     end
 
+    def own_to_proc? = @nodes.grep(Prism::DefNode).any? { _1.name == :to_proc }
+
     # 自分の to_proc を持つ値は、ここでは読まない
     def block_check_text
       return "" unless @block_check
 
-      other = @nodes.grep(Prism::DefNode).any? { _1.name == :to_proc } ? "#{PREFIX}out_of_model(\"& on a value of a file with its own to_proc\")" : "raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\")"
+      other = own_to_proc? ? "#{PREFIX}out_of_model(\"& on a value of a file with its own to_proc\")" : "raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\")"
       "def #{LACKS}_block(v); #{other} unless #{%w[NilClass Proc Symbol Hash Method].map { "v.is_a?(#{_1})" }.join(" || ")}; end; "
     end
 
@@ -166,7 +168,14 @@ module SourceRewrite
       checked_block?(n)
 
       fn = @guards[ks] ||= "#{LACKS}_#{@guards.size + 1}"
-      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{block_check(n)}#{fn}(#{r}, \"#{name.reverse}\"); #{inner(n)})" } }
+      @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{guard_text(fn, r, name, n)}; #{inner(n)})" } }
+    end
+
+    # 自分の to_proc を持つ値は、メソッドがあれば、本物の呼び出しが変換する
+    def guard_text(fn, r, name, n)
+      return "#{block_check(n)}#{fn}(#{r}, \"#{name.reverse}\")" unless own_to_proc? && checked_block?(n)
+
+      "#{fn}(#{r}, \"#{name.reverse}\", #{text(n.block.expression)})"
     end
 
     def common?(_) = false

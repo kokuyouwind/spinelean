@@ -245,7 +245,7 @@ module SourceRewrite
         when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then may_miss?(n.receiver) && seen.push(n.read_name, n.write_name)
         when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then may_miss?(n.receiver) && seen.push(:[], :[]=)
           seen << n.binary_operator if n.respond_to?(:binary_operator)
-        when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::ClassVariableOperatorWriteNode, Prism::ConstantOperatorWriteNode then seen << n.binary_operator
+        when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::ClassVariableOperatorWriteNode, Prism::ConstantOperatorWriteNode then missing_flow.own_target?(n) && seen << n.binary_operator
         when Prism::CallTargetNode then may_miss?(n.receiver) && seen << n.name
         when Prism::BlockArgumentNode
           call = @parent[n]

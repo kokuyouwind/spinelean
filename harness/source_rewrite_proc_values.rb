@@ -110,7 +110,10 @@ module SourceRewrite
       true
     end
 
-    def method_value?(e) = e.is_a?(Prism::CallNode) && e.name == :method && e.arguments&.arguments&.size == 1
+    # `x=` は、Struct のメンバーなら、Method の parameters だけに引数の名前がつく
+    def method_value?(e)
+      e.is_a?(Prism::CallNode) && e.name == :method && e.arguments&.arguments&.size == 1 && (a = e.arguments.arguments[0]).is_a?(Prism::SymbolNode) && !a.unescaped.match?(/\w=\z/)
+    end
 
     def stop_text = "#{PREFIX}out_of_model(\"#{WHY}\")"
   end

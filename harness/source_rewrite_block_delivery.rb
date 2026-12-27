@@ -81,7 +81,7 @@ module SourceRewrite
 
       r = resolve(n.receiver)
       return stop(n) if steps_of_hash?(r) && (n.arguments && %i[min_by max_by].include?(n.name) || literal_lambda(n) && !FORCED.include?(n.name))
-      return struct_to_h(n) if n.name == :to_h && @src.include?("Struct") && !(shape_node(n) && shape(shape_node(n).parameters) == [1, 0, false, false]) && struct_to_h?(n)
+      return struct_to_h(n) if n.name == :to_h && @src.include?("Struct") && !exact?(shape_node(n)) && struct_to_h?(n)
 
       lambda = literal_lambda(n)
       lambda ? given(n, lambda) : passed(n)
@@ -358,10 +358,25 @@ module SourceRewrite
 
     def struct_made?(v) = v.is_a?(Prism::CallNode) && v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == :Struct
 
-    # Struct の to_h は、Hash の to_h と同じに、名前と値の2つを渡す
+    # 必須の引数が1つか2つだけの形（意味論の Struct の to_h も、同じ値を渡す）か
+    def exact?(b) = b && [[1, 0, false, false], ([2, 0, false, false] if b.is_a?(Prism::BlockNode))].include?(shape(b.parameters))
+
+    # ブロックが、Struct のメンバーを書き換えうるか
+    def writes?(b)
+      descendants(b).any? do |x|
+        x.is_a?(Prism::CallNode) && (x.name.end_with?("=") && !%i[== != <= >= ===].include?(x.name) || %i[send __send__ public_send].include?(x.name) || defined_names.include?(x.name)) ||
+          x.is_a?(Prism::CallOperatorWriteNode) || x.is_a?(Prism::CallOrWriteNode) || x.is_a?(Prism::CallAndWriteNode) ||
+          x.is_a?(Prism::IndexOperatorWriteNode) || x.is_a?(Prism::IndexOrWriteNode) || x.is_a?(Prism::IndexAndWriteNode) || x.is_a?(Prism::YieldNode)
+      end
+    end
+
+    def defined_names = @defined_names ||= @nodes.grep(Prism::DefNode).map(&:name)
+
+    # Struct の to_h は、Hash の to_h と同じに、名前と値の2つを渡す。先に写しを作るので、途中でメンバーが変わる形は止める
     def struct_to_h(n)
       return passed(n) if shape_node(n).nil?
       return stop_if(n, "%s.is_a?(Struct)") unless struct_new?(resolve(n.receiver))
+      return stop(n) if writes?(shape_node(n))
 
       r = n.receiver
       @edits[r] = -> { "#{inner(r)}.to_h" } unless @nodes.grep(Prism::DefNode).any? { %i[to_h each_pair].include?(_1.name) }
