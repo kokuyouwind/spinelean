@@ -9,6 +9,7 @@
 # equal: 組み込みのクラスの `==` の定義し直し（source_rewrite_implicit.rb・source_rewrite_core.rb）。
 # coerce・compare・to_proc・inspect（docs/decisions/2026-12-24-implicit-conversions-2.md）: 数の演算子が呼ぶ coerce（source_rewrite_coerce.rb）、
 # 組み込みのクラスとモジュールの `<=>`、`&x` が呼ぶ to_proc（source_rewrite_to_proc.rb）、モジュールの inspect（source_rewrite_mixin_inspect.rb）。
+# answer: `==` を定義し、`respond_to?` などで to_ary・to_str・to_hash に答えるクラス（docs/decisions/2026-12-27-answered-equality.md）。
 # 書き換えの前と後を CRuby で動かし、意味論でも動かして、出力と終了のしかたが同じかを比べる。
 
 require "etc"
@@ -19,7 +20,7 @@ require_relative "rewrite_output"
 
 opts = { kind: "errors", seed: 1, count: 300 }
 OptionParser.new do |o|
-  o.on("--kind KIND", %w[errors to_ary equal coerce compare to_proc inspect]) { opts[:kind] = _1 }
+  o.on("--kind KIND", %w[errors to_ary equal answer coerce compare to_proc inspect]) { opts[:kind] = _1 }
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
 end.parse!
@@ -167,6 +168,28 @@ class EqualProgram < RandomProgram
   end
 end
 
+# `==` を定義して、`respond_to?` か `respond_to_missing?` で変換の名前に答えるクラス。組み込みの値の `==` が、答えによって自作の `==` を呼ぶ
+class AnswerProgram < RandomProgram
+  NAMES = %w[:to_ary :to_str :to_hash :size].freeze
+  ANSWERS = ["false", "false", "nil", "true", "n == NAME", "n == NAME || super", "n == NAME ? true : super", "[NAME, NAME].include?(n)", "n.to_s.start_with?(\"si\")", "super"].freeze
+  VALUES = ["[1]", "[]", "\"a\"", "{ 1 => 2 }", "1", "nil", ":a", "K0.new", "K1.new", "[K0.new]", "[[1]]", "{ 1 => K1.new }", "xs"].freeze
+
+  def source
+    classes = %w[K0 K1].each_with_index.map do |c, i|
+      name = pick(%w[respond_to? respond_to_missing? respond_to_missing?])
+      body = []
+      body << "def #{name}(n, all = false) = #{pick(ANSWERS).gsub("NAME") { pick(NAMES) }}" if chance(0.7)
+      body << "def ==(o)\nputs \"#{c}#==\"\n#{pick(["true", "false", "o.is_a?(Array)", "nil"])}\nend" if chance(0.8)
+      "class #{c}#{" < K0" if i == 1 && chance(0.4)}\n#{body.join("\n")}\nend"
+    end
+    uses = Array.new(@rng.rand(3..7)) do
+      a, b = pick(VALUES), pick(VALUES)
+      pick(["p(#{a} == #{b})", "p(#{a} == #{b})", "p(#{a} != #{b})", "p([#{a}].include?(#{b}))", "p([#{a}, 3].index(#{b}))", "p(#{pick(%w[K0 K1])}.new.respond_to?(#{pick(NAMES)}))"])
+    end
+    "#{classes.join("\n")}\nxs = [1]\n#{uses.join("\n")}\n"
+  end
+end
+
 class CoerceProgram < RandomProgram
   OPS = %w[+ - * / % ** & | ^ < <= > >= <=>].freeze
   PAIRS = ["[K0.new(o), self]", "[o, @v]", "[@v, o]", "[self, o]", "nil", "[o]", "7", "(log(:c); [o, 3])", "[o, K9.new(2)]", "[1.5, o]", "[o, nil]"].freeze
@@ -290,7 +313,7 @@ class InspectProgram < RandomProgram
   end
 end
 
-make = { "errors" => ErrorProgram, "to_ary" => ToAryProgram, "equal" => EqualProgram,
+make = { "errors" => ErrorProgram, "to_ary" => ToAryProgram, "equal" => EqualProgram, "answer" => AnswerProgram,
          "coerce" => CoerceProgram, "compare" => CompareProgram, "to_proc" => ToProcProgram, "inspect" => InspectProgram }.fetch(opts[:kind])
 rng = Random.new(opts[:seed])
 sources = Array.new(opts[:count]) { make.new(rng).source }

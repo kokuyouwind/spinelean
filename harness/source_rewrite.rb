@@ -1908,6 +1908,7 @@ require_relative "source_rewrite_clock"
 require_relative "source_rewrite_coerce"
 require_relative "source_rewrite_const_missing"
 require_relative "source_rewrite_constant_blocks"
+require_relative "source_rewrite_constant_lookups"
 require_relative "source_rewrite_convert"
 require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
@@ -2062,7 +2063,7 @@ module SourceRewrite
     ErrorNamePass,       # NameError・NoMethodError の `name`（source_rewrite_error_names.rb）
     ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
-    ConstGetPass,        # `Object.const_get(name)`（source_rewrite_reflection.rb）
+    ConstLookupPass,     # `M.const_get(name)`・`M.const_defined?(name)`（source_rewrite_constant_lookups.rb）
     IoBufferPass,        # IO::Buffer（source_rewrite_io_buffer.rb。FilePass の前）
     FilePass,            # ファイル・パイプ・パスの計算（source_rewrite_files.rb）
     ErrnoPass,           # システムコールの例外 `Errno::ENOENT` などと SystemCallError（source_rewrite_errno.rb。FilePass の後）
