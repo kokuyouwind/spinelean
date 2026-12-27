@@ -3112,11 +3112,7 @@ theorem hashKeepBangO_congr {blk blk' : List Value → St → Outcome Value} {n 
   · rfl
   · rename_i heq
     simp only [heq] at h
-    split
-    · rfl
-    · rename_i hne
-      simp only [hne, ↓reduceIte] at h
-      exact hashIterO_congr (hashKeepBlk_congr hb) hn h
+    exact hashIterO_congr (hashKeepBlk_congr hb) hn h
 
 theorem hashKeepBangO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {a : Nat} {keep bang : Bool} {st : St}
@@ -3128,11 +3124,7 @@ theorem hashKeepBangO_eventually {blk : List Value → St → Outcome Value} {BL
   · exact Eventually.of fun _ => rfl
   · rename_i heq
     simp only [heq] at h
-    split
-    · exact Eventually.of fun _ => rfl
-    · rename_i hne
-      simp only [hne, ↓reduceIte] at h
-      exact hashIterO_eventually (hashKeepBlk_eventually hb) h
+    exact hashIterO_eventually (hashKeepBlk_eventually hb) h
 
 /-! ## inject -/
 
