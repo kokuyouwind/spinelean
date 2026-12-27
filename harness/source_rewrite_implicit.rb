@@ -319,17 +319,19 @@ module SourceRewrite
         kinds += " || r.class.to_s == \"Regexp\"" if code.include?("/")
         kinds += " || %w[Class Module].include?(r.class.to_s)" if class_values?
         own = own_classes(:inspect).map { |c| "r.is_a?(#{c})" }
-        # 組み込みの inspect。配列・Hash・Range・Struct は、中身の inspect を呼ぶ
-        out[:inspect] = "def #{show}(r) = (t = #{fn}(r); t.is_a?(String) ? t : #{PREFIX}out_of_model(\"inspect that does not return a String\")); " \
+        # 組み込みの inspect。配列・Hash・Range・Struct は、中身の inspect を呼ぶ。自分を含む配列と Hash は、CRuby と同じく `[...]`・`{...}`
+        nest = "#{show}_nest"
+        out[:inspect] = "$#{nest} = []; def #{nest}(r, s); return s if $#{nest}.any? { |v| v.equal?(r) }; begin; $#{nest}.push(r); yield; ensure; $#{nest}.pop; end; end; " \
+                        "def #{show}(r) = (t = #{fn}(r); t.is_a?(String) ? t : #{PREFIX}out_of_model(\"inspect that does not return a String\")); " \
                         "def #{show}_key(k); return \"\#{#{show}(k)} => \" unless k.is_a?(Symbol); s = k.to_s; return #{PREFIX}out_of_model(\"inspect of a Hash with this key\") unless s.ascii_only?; s.match?(/\\A[A-Za-z_][A-Za-z_0-9]*[?!]?\\z/) ? s + \": \" : s.inspect + \": \"; end; " \
-                        "def #{show}_in(r) = r.is_a?(Array) ? \"[\" + r.map { |v| #{show}(v) }.join(\", \") + \"]\" : r.is_a?(Hash) ? (r.empty? ? \"{}\" : \"{\" + r.map { |k, v| #{show}_key(k) + #{show}(v) }.join(\", \") + \"}\") : " \
+                        "def #{show}_in(r) = r.is_a?(Array) ? #{nest}(r, \"[...]\") { \"[\" + r.map { |v| #{show}(v) }.join(\", \") + \"]\" } : r.is_a?(Hash) ? (r.empty? ? \"{}\" : #{nest}(r, \"{...}\") { \"{\" + r.map { |k, v| #{show}_key(k) + #{show}(v) }.join(\", \") + \"}\" }) : " \
                         "r.is_a?(Range) ? (r.begin.nil? ? \"\" : #{show}(r.begin)) + (r.exclude_end? ? \"...\" : \"..\") + (r.end.nil? ? \"\" : #{show}(r.end)) : " \
                         "#{"r.is_a?(Struct) ? \"#<struct \" + (r.class.name.nil? ? \"\" : r.class.name + \" \") + r.to_h.map { |k, v| k.to_s + \"=\" + #{show}(v) }.join(\", \") + \">\" : " if code.match?(/\bStruct\b/n)}" \
                         "#{[kinds, *own].join(" || ")} ? r.inspect : #{PREFIX}out_of_model(\"inspect of this value\"); " \
                         "def #{PREFIX}core_to_s(r) = r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Struct) ? #{show}_in(r) : r.to_s; " \
                         "def #{PREFIX}core_p(v); print(#{show}(v), \"\\n\"); v; end"
         unless @groups.key?(:to_s)
-          out[:inspect] += "; def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{PREFIX}core_to_s(r); def #{PREFIX}core_show(r) = r.is_a?(Array) ? r.map { |v| #{PREFIX}core_show(v) } : #{PREFIX}core_text(r)"
+          out[:inspect] += "; def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{PREFIX}core_to_s(r); def #{PREFIX}core_show(r) = r.is_a?(Array) ? #{nest}(r, \"[...]\") { r.map { |v| #{PREFIX}core_show(v) } } : #{PREFIX}core_text(r)"
         end
       end
       if @groups.key?(:to_s)

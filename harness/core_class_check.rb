@@ -217,7 +217,7 @@ def check(kind, seed, count)
 end
 
 # 種を変えた検査で見つかった形
-FOUND = [<<~RUBY].freeze
+FOUND = [<<~RUBY, <<~'NIL'].freeze
   class K1
     def to_s = "obj"
   end
@@ -231,6 +231,20 @@ FOUND = [<<~RUBY].freeze
   p K6.new([6, 7]).join(1)
   puts "\#{K1.new}"
 RUBY
+  $log = []
+  class Object
+    def nil?
+      $log = [$log, 1]
+      false
+    end
+  end
+  begin
+    p([1, 2].map(&(3)))
+  rescue TypeError
+    puts "error"
+  end
+  p $log
+NIL
 
 opts[:kinds].each { check(_1, opts[:seed], opts[:count]) }
 FOUND.each do |source|
