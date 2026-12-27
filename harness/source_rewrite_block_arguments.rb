@@ -54,7 +54,7 @@ module SourceRewrite
       # 自作の `nil?` は、ブロックを渡すときには呼ばれない
       blank = @nodes.grep(Prism::DefNode).any? { |d| d.name == :nil? } || code.match?(/:nil\?|:?["']nil\?["']/n) ? "v.is_a?(NilClass)" : "v.nil?"
       texts = [
-        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") unless #{blank} || #{CALLABLE.map { |c| "v.is_a?(#{c})" }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
+        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") unless v.is_a?(NilClass) || #{CALLABLE.map { |c| "v.is_a?(#{c})" }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
         ("def #{VALUE}(v) = #{blank} || v.is_a?(Proc) ? v : v.is_a?(Symbol) || v.is_a?(Hash) || v.is_a?(Method) ? v.to_proc : #{CHECK}(v);" if symbolic.any?)
       ].compact
       prepend_definitions { texts.join(" ") } if texts.any?

@@ -1916,8 +1916,10 @@ require_relative "source_rewrite_copies"
 require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_calls"
+require_relative "source_rewrite_core_constants"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
+require_relative "source_rewrite_core_mixins"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
 require_relative "source_rewrite_counts"
@@ -1933,6 +1935,7 @@ require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_env"
 require_relative "source_rewrite_errno"
 require_relative "source_rewrite_error_fields"
+require_relative "source_rewrite_error_inits"
 require_relative "source_rewrite_error_names"
 require_relative "source_rewrite_errors"
 require_relative "source_rewrite_eval_bodies"
@@ -1968,6 +1971,7 @@ require_relative "source_rewrite_lazy"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_lists"
 require_relative "source_rewrite_literal_forms"
+require_relative "source_rewrite_literal_sends"
 require_relative "source_rewrite_main_ivars"
 require_relative "source_rewrite_main_self"
 require_relative "source_rewrite_marshal"
@@ -2041,6 +2045,11 @@ module SourceRewrite
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
+    CoreMakerPass,       # 組み込みのクラスの関数を置き換える `class Array; def self.new(*a) = …; end`（source_rewrite_core_singleton.rb）
+    CoreConstantPass,    # 開いた組み込みのクラスの本体の定数（source_rewrite_core_constants.rb）
+    ErrorInitPass,       # 組み込みの例外クラスの initialize を置き換える def（source_rewrite_error_inits.rb）
+    LiteralSendPass,     # 組み込みのクラスに足したメソッドの `x.public_send(:f)`（source_rewrite_literal_sends.rb）
+    CoreMixinPass,       # 開いた組み込みのクラスに include した、ほかでも使うモジュール（source_rewrite_core_mixins.rb）
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
     ClassNamePass,       # `A = Foo; class A` と `K.send(:f)`（source_rewrite_class_names.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
@@ -2169,6 +2178,7 @@ module SourceRewrite
     DynamicNewPass,      # 値にしたクラスの `k.new(…) { … }`（source_rewrite_class_values.rb）
     ClassValueCallPass,  # 値にしたクラスの関数の `k.f(…) { … }`（source_rewrite_class_values.rb）
     CoreEnumForPass,     # 開き直した組み込みのクラスの中の `to_enum`（source_rewrite_enum_for.rb）
+    EmptyReopenPass,     # 中身を外に出して空になった、組み込みのクラスの文（source_rewrite_core_constants.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）
     MainSelfPass,        # トップレベルの `self` の値（source_rewrite_main_self.rb）
     DispatchPass,        # `o.public_send(:f)`・`o.method(:f)`（source_rewrite_dispatch.rb）

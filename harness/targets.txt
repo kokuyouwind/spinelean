@@ -464,6 +464,7 @@ tests/programs/until_answered.rb UntilAnswered
 tests/programs/user_cmp_sort.rb UserCmpSort
 tests/programs/utf8_label.rb Utf8Label
 tests/programs/version_range.rb VersionRange
+tests/programs/volume_ceiling.rb VolumeCeiling
 tests/programs/vote_tally.rb VoteTally
 tests/programs/while_next.rb WhileNext
 tests/programs/while_value.rb WhileValue

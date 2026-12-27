@@ -16,28 +16,58 @@ module SourceRewrite
     # 値がいつも凍結しているクラス
     FROZEN = %w[Integer Float Symbol NilClass TrueClass FalseClass Range Rational Complex].freeze
     # インスタンス変数や値の写しを、文面に出ない形で見るもの
-    UNSEEN = /\b(?:instance_variable\w*|Marshal|dup|clone|freeze|extend|singleton_class|define_method|instance_eval|instance_exec|class_eval)\b/n
-    # Hash のメソッドのうち、インスタンス変数を写した新しい Hash を返すもの（`**h` を受けた `**o` も写しを持つ）
-    COPYING = /\bmerge\b|\bcompact\b|\*\*(?![\d ])/n
+    UNSEEN = /\b(?:instance_variable\w*|Marshal|clone|freeze|extend|singleton_class|define_method|instance_eval|instance_exec|class_eval)\b/n
+    # インスタンス変数を写した新しい値を返すもの（COPIERS は、dup のほかは Hash だけ。`**h` を受けた `**o` も写しを持つ）
+    COPYING = /\*\*(?![\d ])/n
+    COPIERS = %i[merge compact dup].freeze
+    KEPT = { merge: "#{PREFIX}ivars_kept", compact: "#{PREFIX}ivars_kept", dup: "#{PREFIX}ivars_dup" }.freeze
 
     private
+
+    # 値を写す組み込みの呼び出しに、インスタンス変数も写させる
+    def copy_calls
+      return if @copy_calls
+
+      @copy_calls = true
+      raise GiveUp if @nodes.grep(Prism::SymbolNode).any? { |s| COPIERS.include?(s.unescaped.b.to_sym) } || @nodes.grep(Prism::DefNode).any? { |d| COPIERS.include?(d.name) && !@opens.include?(owner_class(d)) }
+
+      @nodes.grep(Prism::CallNode).each do |n|
+        next unless COPIERS.include?(n.name) && !@groups.key?(n.name)
+        raise GiveUp if n.receiver.nil? || n.safe_navigation? || heredocs_in?(n) || @edits[n]
+
+        t = temp
+        after = n.call_operator_loc.start_offset
+        @edits[n] = -> { "(#{t} = #{text(n.receiver)}; #{KEPT[n.name]}(#{t}, #{t}".b + render(after, n.location.end_offset, [n.arguments, n.block].compact) + "))".b }
+      end
+    end
+
+    # 写しを返す組み込みのメソッドを、足したメソッドと呼び分ける枝の文面
+    def kept_copy(r, name, copy) = @copy_calls && COPIERS.include?(name) ? "#{KEPT[name]}(#{r}, #{copy})" : copy
+
+    def copy_helpers
+      return [] unless @copy_calls
+
+      kept = ->(ks) { "(#{ks.map { |k| "r.is_a?(#{k})" }.join(" || ")}) && !c.equal?(r) ? #{PREFIX}ivars_to(r, c) : c" }
+      ["def #{KEPT[:merge]}(r, c) = #{kept[%w[Hash]]}", "def #{KEPT[:dup]}(r, c) = #{kept[%w[Array Hash String]]}"]
+    end
 
     def object_ivar(m, x)
       # `defined?(@x)` の中は書き換えが残らない
       raise GiveUp if @subs.any? || enclosing(x, Prism::DefinedNode)
 
       @ivar_kinds ||= {}
-      kind = %i[Object Kernel].include?(m.klass) ? :object : (%i[Array Hash String].include?(m.klass) ? :table : raise(GiveUp))
+      kind = %i[Object Kernel].include?(m.klass) ? :object : (%i[Array Hash String Random].include?(m.klass) ? :table : raise(GiveUp))
       @ivar_kinds[kind] = true
       raise GiveUp if @ivar_kinds.size > 1
       raise GiveUp if m.klass == :Hash && code.match?(COPYING)
+      copy_calls if kind == :table
 
       name = x.name.to_s.delete_prefix("@")
       kind == :object ? object_slot(name) : (@uses_ivars = true)
       raise GiveUp if kind == :table ? code.match?(UNSEEN) : code.match?(/\b(?:extend|define_method|instance_eval|instance_exec|class_eval)\b/n)
 
       read = kind == :object ? "#{SLOT}#{name}(#{CorePass::SELF})" : "#{CoreSubclass::IVARS}(#{CorePass::SELF})[:#{name}]"
-      write = ->(v) { kind == :object ? "#{SLOT}#{name}_set(#{CorePass::SELF}, #{v})" : "(#{read} = #{v})" }
+      write = ->(v) { kind == :object ? "#{SLOT}#{name}_set(#{CorePass::SELF}, #{v})" : m.klass == :String ? "(#{CorePass::SELF}.frozen? ? #{PREFIX}out_of_model(\"an instance variable of a frozen String\") : (#{read} = #{v}))" : "(#{read} = #{v})" }
       case x
       when Prism::InstanceVariableReadNode then @edits[x] = -> { read }
       when Prism::InstanceVariableWriteNode then @edits[x] = -> { write[argument_text(x.value)].b }

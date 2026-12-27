@@ -580,10 +580,15 @@ module SourceRewrite
         c = d && owner_class(d)
         next unless d&.name == :initialize && d.receiver.nil? && c && n.arguments.nil? && n.block.nil?
         next unless @nodes.grep(Prism::ClassNode).none? { |k| k.name == c.name && k.superclass }
+        # 開いた組み込みのクラスでは、上の組み込みのクラスの initialize も、このファイルが置き換えているかもしれない
+        next if CORE_NAMES.include?(c.name) && @nodes.grep(Prism::ClassNode).any? { |k| k.name != c.name && above?(k.name, c.name) }
 
         @edits[n] = -> { "nil" }
       end
     end
+
+    # 組み込みのクラス name の上に、組み込みのクラス up があるか
+    def above?(up, name) = Object.const_defined?(name) && Object.const_get(name).then { |k| k.is_a?(Class) && k.ancestors.any? { |a| a.name == up.to_s } }
   end
 
   # クラス・モジュール自身のインスタンス変数を、グローバル変数にする。本体の最初の代入は、書いた値のときだけ、定義の前に出す
