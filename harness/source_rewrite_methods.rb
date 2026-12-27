@@ -918,7 +918,7 @@ module SourceRewrite
       same = operators? ? oom("Method#== in a file that defines an operator") : "x.equal?(y)"
       out = " def #{PREFIX}equal_of(x, y); #{test["x == y"]}; end; " \
         "def #{PREFIX}one(x, y); return x.class == y.class && x == y if x.nil? || x == true || x == false || x.is_a?(Symbol) || (x.is_a?(Integer) && x.abs < 4611686018427387904); " \
-        "return x.class == y.class && x == y && #{oom("Method#== of receivers whose identity is not modeled")} if #{[Integer, Float, Rational, Complex, String, Range].map { "x.is_a?(#{_1})" }.join(" || ")}; " \
+        "return x.equal?(y) if #{[Integer, Float, Rational, Complex, String, Range].map { "x.is_a?(#{_1})" }.join(" || ")}; " \
         "x.is_a?(Proc) ? #{oom("Method#== of a method of a Proc")} : #{same}; end;"
       out += " def #{PREFIX}eql_of(x, y); #{test["x.eql?(y)"]}; end;" if !operators? || defs?(:eql?) || code.include?("eql?")
       return out unless @nodes.grep(Prism::CallNode).any? { |n| hash_call?(n) }

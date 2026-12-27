@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.WithUnit
+import SpinelSem.ObjectIdentityLemmas
 
 /-!
 # tests/programs/with_unit.rb の定理
@@ -62,8 +63,13 @@ theorem to_s_ref (call : Callee) (a : Nat) (s : String) (c : Ctx) (st : St) (ha 
   simp [dispatch, dispatchO, strRefSendO,
         strGet, strGetF, ha]
 
+/-- 値がもう書き換えできる String なら、性質を決める変換は何もしない -/
+theorem made_ref (call : Callee) (g : String) (x : Value) (a : Nat) (c : Ctx) (st : St) :
+    dispatch call .nil "%conv" [.str "%made", .str g, x, .ref "String" a] c st = (.ok (.ref "String" a), st) := by
+  simp [dispatch, conv_made, madeO]
+
 /-- `x.to_s` の読み方。x が String のときだけ、x 自身になる -/
-def textM (call : Callee) : RubyM Value := do (if (← isAM "Symbol" (← var "x")).truthy then (do dispatch call .nil "%conv" [← strLit "%str_lit", ← dispatch call (← var "x") "to_s" []]) else (do (if (← orM (do orM (do orM (do orM (do orM (do isAM "Integer" (← var "x")) (do isAM "Float" (← var "x"))) (do isAM "Array" (← var "x"))) (do isAM "Hash" (← var "x"))) (do isAM "Rational" (← var "x"))) (do isAM "Complex" (← var "x"))).truthy then (do dispatch call (← dispatch call (← var "x") "to_s" []) "%str_new" []) else (do dispatch call (← var "x") "to_s" []))))
+def textM (call : Callee) : RubyM Value := do (if (← isAM "Symbol" (← var "x")).truthy then (do dispatch call .nil "%conv" [← strLit "%str_lit", ← dispatch call (← var "x") "to_s" []]) else (do (if (← orM (do orM (do orM (do orM (do orM (do isAM "Integer" (← var "x")) (do isAM "Float" (← var "x"))) (do isAM "Array" (← var "x"))) (do isAM "Hash" (← var "x"))) (do isAM "Rational" (← var "x"))) (do isAM "Complex" (← var "x"))).truthy then (do dispatch call (← dispatch call (← var "x") "to_s" []) "%str_new" []) else (do dispatch call .nil "%conv" [← strLit "%made", ← strLit "to_s", ← var "x", ← dispatch call (← var "x") "to_s" []]))))
 
 theorem with_unit_code (call : Callee) : WithUnit.Code.«with_unit» call = (do
     let _ ← assign "text" (← textM call)
@@ -79,7 +85,7 @@ theorem textM_string (call : Callee) (a : Nat) (s : String) (c : Ctx) (st : St) 
   have hi := fun k hk (st : St) => isAM_string k hk a c st
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hi
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := hi
-  simp [textM, rubym, orM, bindO, Value.truthy, h1, h2, h3, h4, h5, h6, h7, to_s_ref call a s c st ha, hx]
+  simp [textM, rubym, orM, bindO, Value.truthy, h1, h2, h3, h4, h5, h6, h7, to_s_ref call a s c st ha, hx, strLit, evalStr, liftE, made_ref]
 
 /-- **数を渡すと、`"12px"` のような新しい String を返す**。前からあったオブジェクトは変えない。どちらのモードでも同じ。 -/
 theorem with_unit_int (ms : Methods) (hf : ms.find? "with_unit" = some WithUnit.«with_unit») (k : Nat) (c : Ctx) (st : St) (n : Int) :

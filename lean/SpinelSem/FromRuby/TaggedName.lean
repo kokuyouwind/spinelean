@@ -10,7 +10,7 @@ open SpinelSem
 def «tagged» : MethodDef where
   name := "tagged"
   params := ["name"]
-  body := (.seq (.assign "out" (.orOp (.var "name") (.send .nil "%conv" [(.str "%str_lit"), (.str "guest")]))) (.seq (.ite (.send .nil "%conv" [(.str "%frozen?"), (.var "out")]) (.assign "out" (.send (.var "out") "%str_new" [])) .nil) (.seq (.send (.var "out") "<<" [(.str "!")]) (.var "out"))))
+  body := (.seq (.assign "out" (.orOp (.var "name") (.send .nil "%conv" [(.str "%lit"), (.str "guest")]))) (.seq (.ite (.send .nil "%conv" [(.str "%frozen?"), (.var "out")]) (.assign "out" (.send (.var "out") "%str_new" [])) .nil) (.seq (.send (.var "out") "<<" [(.str "!")]) (.var "out"))))
 
 /-- `tests/programs/tagged_name.rb` のプログラム全体。 -/
 def program : Program := [
@@ -31,7 +31,7 @@ open SpinelSem
 
 /-- `def tagged(name)` を翻訳した Lean のコード（引数はローカル変数 `name`）。 -/
 def «tagged» (call : Callee) : RubyM Value := do
-  let _ ← assign "out" (← orM (do var "name") (do dispatch call .nil "%conv" [← strLit "%str_lit", ← strLit "guest"]))
+  let _ ← assign "out" (← orM (do var "name") (do dispatch call .nil "%conv" [← strLit "%lit", ← strLit "guest"]))
   let _ ← if (← dispatch call .nil "%conv" [← strLit "%frozen?", ← var "out"]).truthy then (do
       assign "out" (← dispatch call (← var "out") "%str_new" [])
     ) else (do

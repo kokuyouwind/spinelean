@@ -67,7 +67,7 @@ def Ticker.«tick» : MethodDef where
 /-- `class Ticker` -/
 def «Ticker» : ClassDef where
   name := "Ticker"
-  members := [.defn Ticker.«tick»]
+  members := [.defn Ticker.«tick», .writer "%frozen"]
   includes := ["Observable"]
 
 /-- `class Watcher` の `def initialize(name, out)` -/

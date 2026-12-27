@@ -174,6 +174,7 @@ check-multi: method-table-check
 check-multi: method-value-check
 check-multi: module-value-check
 check-multi: namespace-check
+check-multi: object-identity-check
 check-multi: own-name-check
 check-multi: own-new-check
 check-multi: own-operator-check
@@ -468,6 +469,11 @@ string-form-check: $(LEAN_DEP)
 .PHONY: string-identity-check
 string-identity-check: $(LEAN_DEP)
 	$(CRUBY) harness/string_identity_check.rb --seed 1 --count 160
+
+# ものの同一性・frozen?・encoding・入れ子の == のランダムな差分テスト（docs/decisions/2026-12-27-object-identity.md）
+.PHONY: object-identity-check
+object-identity-check: $(LEAN_DEP)
+	$(CRUBY) harness/object_identity_check.rb --seed 1 --count 40
 
 # proc の return・break と rescue、`&` で渡す値、実行時に決まる名前の to_proc のランダムな差分テスト（docs/decisions/2026-12-25-block-passing.md）
 .PHONY: block-passing-check

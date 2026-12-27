@@ -1,6 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.TaggedName
-import SpinelSem.StringLiteralLemmas
+import SpinelSem.ObjectIdentityLemmas
 
 /-!
 # tests/programs/tagged_name.rb の定理
@@ -34,9 +34,9 @@ theorem isDataH_strBuf (h : Heap) (s : String) : isDataH (h ++ [.strBuf s]) "Str
 
 /-- **名前がないとき（`tagged(nil)`）は、どちらのモードでも `"guest!"`**。リテラル `"guest"` は CRuby では書き換えでき、Spinel では
 凍結しているが、返すのはどちらも新しい String で、前からあったオブジェクトは変えない。`hd` は、`String` という名前の Data のクラスが
-ないこと。 -/
+ないこと。`hw` は、中身の同じ凍結した String の表がおかしくなっていないこと。 -/
 theorem tagged_nil (ms : Methods) (hf : ms.find? "tagged" = some TaggedName.«tagged») (k : Nat) (c : Ctx) (st : St)
-    (hd : isDataH st.heap "String" = false) :
+    (hd : isDataH st.heap "String" = false) (hw : FstrOk st.heap) :
     ∃ a new, table ms (k + 2) "tagged" [.nil] c st = (.ok (.ref "String" a), { st with heap := st.heap ++ new }) ∧
       (st.heap ++ new)[a]? = some (.strBuf "guest!") ∧ st.heap.length ≤ a := by
   cases hm : c.mode with
@@ -46,22 +46,25 @@ theorem tagged_nil (ms : Methods) (hf : ms.find? "tagged" = some TaggedName.«ta
       (st2 := { st with env := [("out", .ref "String" st.heap.length), ("name", .nil)], heap := st.heap ++ [.strBuf "guest!"] })
       (v := .ref "String" st.heap.length) hf rfl (by
         rw [TaggedName.Code.«tagged_eq»]
-        simp [TaggedName.Code.«tagged», TaggedName.«tagged», rubym, orM, bindO, strLit, evalStr, liftE, dispatch, hm, str_lit_cruby,
+        simp [TaggedName.Code.«tagged», TaggedName.«tagged», rubym, orM, bindO, strLit, evalStr, liftE, dispatch, hm, conv_lit_cruby,
           Value.truthy, Env.set, Env.lookup_cons]
         simp [Env.lookup_cons, dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, frozenQO, isDataH_strBuf, hd, strRefSendO,
           strGet, strOwnNames, strOwnO, strPiece, strDeref, strSetO, St.setHeap, Value.isStrRef])
     rw [h]
   | spinel =>
-    refine ⟨st.heap.length + 1, [.frozen (.strBuf "guest") true, .strBuf "guest!"], ?_, by simp, Nat.le_succ _⟩
+    obtain ⟨b, new, hi, hb, _, _⟩ := internO_ok "guest" hw
+    refine ⟨(st.heap ++ new).length, new ++ [.strBuf "guest!"], ?_, by simp, by simp⟩
     have h := table_call (k := k + 1) (c := c) (st := st) (m := TaggedName.«tagged») (vs := [.nil])
-      (st2 := { st with env := [("out", .ref "String" (st.heap.length + 1)), ("name", .nil)],
-                        heap := st.heap ++ [.frozen (.strBuf "guest") true, .strBuf "guest!"] })
-      (v := .ref "String" (st.heap.length + 1)) hf rfl (by
+      (st2 := { st with env := [("out", .ref "String" (st.heap ++ new).length), ("name", .nil)], heap := st.heap ++ (new ++ [.strBuf "guest!"]) })
+      (v := .ref "String" (st.heap ++ new).length) hf rfl (by
         rw [TaggedName.Code.«tagged_eq»]
-        simp [TaggedName.Code.«tagged», TaggedName.«tagged», rubym, orM, bindO, strLit, evalStr, liftE, dispatch, hm, str_lit_spinel,
-          Value.truthy, Env.set, Env.lookup_cons]
-        simp [Env.lookup_cons, dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, frozenQO, strRefSendO,
-          strSendO, strAllocO, allocO, strGet, strGetF, strOwnNames, strOwnO, strPiece, strDeref, strSetO, St.setHeap, Value.isStrRef])
+        simp [TaggedName.Code.«tagged», TaggedName.«tagged», rubym, orM, strLit, evalStr, dispatch, hm, conv_lit_spinel, Value.truthy, Env.set]
+        rw [hi { st with env := [("name", .nil)] } rfl]
+        simp only [bindO]
+        rw [conv_frozen_fstr .spinel (st := { st with env := _, heap := st.heap ++ new }) hb]
+        have hb' : (st.heap ++ new)[b]? = some (.frozen (.strBuf "guest") true) := hb
+        simp [Env.lookup_cons, dispatchO, strRefSendO, hb', strSendO, strAllocO, allocO, strGet,
+          strGetF, strOwnNames, strOwnO, strPiece, strDeref, strSetO, St.setHeap, Value.isStrRef])
     rw [h]
 
 end SpinelSem.Specs.TaggedName

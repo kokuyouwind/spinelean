@@ -543,7 +543,7 @@ module SourceRewrite
       busy = apart ? "#{stop["the state of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " : ""
       out << "def alive?; #{busy}@state < 2; end; " if used[:alive?] || used[:"#{PREFIX}alive"]
       out << "def #{PREFIX}finish; #{"#{PREFIX}start; " if late}#{"if @state == 2; #{stop["waiting in a Thread that runs side by side"]} if #{g["apart"]}; @state = 3; #{g["live"]} -= 1; end; " if apart}alive?; end; " if @waits
-      out << "def status; #{busy}return (self.equal?(#{g["thread"]}) ? \"run\" : #{stop["Thread#status of a waiting Thread"]}) if @state < 2; @error ? nil : false; end; " if used[:status]
+      out << "def status; #{busy}return (self.equal?(#{g["thread"]}) ? +\"run\" : #{stop["Thread#status of a waiting Thread"]}) if @state < 2; @error ? nil : false; end; " if used[:status]
       out << "def stop?; #{busy}return (self.equal?(#{g["thread"]}) ? false : #{stop["Thread#stop? of a waiting Thread"]}) if @state < 2; true; end; " if used[:stop?]
       out << "def name = @name; " if used[:name]
       out << "def name=(v); @name = v; end; " if used[:name=]
