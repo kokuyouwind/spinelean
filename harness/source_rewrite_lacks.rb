@@ -41,7 +41,7 @@ module SourceRewrite
     private
 
     def plan
-      return if !code.match?(/\brescue\b|NoMethodError|NameError/n) || !tells?
+      return if !code.match?(/\brescue\b|NoMethodError|NameError/n) || reverse_redefined? || !tells?
 
       @asks = []
       @names = nil
