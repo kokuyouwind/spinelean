@@ -559,4 +559,42 @@ CORE_BASE_CASES = [
     s = "same"
     puts [s, [s]], s
   RUBY
+  # to_ary を定義したファイルで、1回に2つの値を渡す Enumerator
+  <<~'RUBY',
+    class Pair
+      def to_ary = [1, 2]
+    end
+    pairs = Enumerator.new do |y|
+      y.yield(1, 2)
+      y.yield(3, 4)
+    end
+    p pairs.map { |a, b| a + b }
+  RUBY
+  <<~'RUBY',
+    class Pair
+      def initialize(a) = @a = a
+      def to_ary = [@a, 2]
+    end
+    e = [5, 6].to_enum(:each_with_index)
+    p e.map { |a, b| [b, a] }
+  RUBY
+  # 自作の `===` を定義したファイルで、値を2つ渡す Enumerator の any? など
+  <<~'RUBY',
+    class Even
+      def self.===(x) = x.is_a?(Integer) && x.even?
+    end
+    w = [7, 8, 9].each_with_index
+    p w.one?([9, 2])
+    p w.any?([9, 2]), w.none?([9, 2]), w.all?(Array)
+    p({ a: 1 }.each.any?([:a, 1]), { a: 1 }.any?([:a, 1]))
+  RUBY
+  <<~'RUBY',
+    class Two
+      def ===(x) = x.is_a?(Array) && x.size == 2
+    end
+    p [5].each_with_index.all?(Two.new)
+    e = Enumerator.new { |y| y.yield(1, 2) }
+    p e.any?(Two.new)
+    p [[1, 2]].any?(Two.new)
+  RUBY
 ].freeze
