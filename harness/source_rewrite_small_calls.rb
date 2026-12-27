@@ -190,7 +190,7 @@ module SourceRewrite
 
     # 名前 => すぐ上のクラス
     CLASSES = { ScriptError: :Exception, NotImplementedError: :ScriptError, LoadError: :ScriptError, SecurityError: :Exception,
-                RegexpError: :StandardError }.freeze
+                RegexpError: :StandardError, NoMemoryError: :Exception }.freeze
 
     private
 
