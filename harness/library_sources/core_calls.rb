@@ -96,6 +96,14 @@ def __sr_complex_polar(a, b)
   Complex(x * Math.cos(y), x * Math.sin(y))
 end
 
+# Random.urandom に渡す数。大きな数はメモリの量で結果が変わるので、対象外にする
+def __sr_random_size(n)
+  return n unless n.is_a?(Integer) || n.is_a?(Float)
+  raise(RangeError, "bignum too big to convert into 'unsigned long'") if n.is_a?(Integer) && (n >= 18446744073709551616 || n <= -18446744073709551616)
+  __sr_out_of_model("Random.urandom of this size") if n > 2147483647 || n < -2147483648
+  n
+end
+
 # 名前のある括弧があれば、名前のない括弧は値を取らない。
 # 後ろの参照・部分式の呼び出し・`(?~`・先読みの中の括弧などがあれば線形にならない。読み取れない書き方は対象外にする
 def __sr_linear(x)
@@ -115,9 +123,10 @@ def __sr_linear_text(cs)
   named = text.gsub("(?<=", "").gsub("(?<!", "").include?("(?<")
   __sr_out_of_model("Regexp.linear_time? of this pattern") if named && (text.include?("\\(?") || text.include?("["))
   closes = []
-  depth = 0
+  around = ""
   square = 0
   last = ""
+  grouped = false
   i = 0
   while i < cs.size
     c = cs[i]
@@ -144,28 +153,41 @@ def __sr_linear_text(cs)
       if d == "?"
         e = cs[i + 2]
         f = cs[i + 3]
-        kind = e == ":" ? ":" : e == "=" || e == "!" || e == ">" ? "=" : e == "<" && (f == "=" || f == "!") ? "=" : e == "<" ? "(" : "?"
+        kind = e == "<" && (f == "=" || f == "!") ? "<" : e == "<" ? "(" : e == ":" || e == "=" || e == "!" || e == ">" ? e : "?"
+        kind = "=" if kind == "!"
         return false if e == "~"
         __sr_out_of_model("Regexp.linear_time? of this pattern") if kind == "?"
-        i += e == "<" && kind == "=" ? 3 : 2
+        i += kind == "<" ? 3 : 2
       end
-      return false if depth > 0 && kind != ":"
-      depth += 1 if kind == "="
+      if around != "" && kind != ":"
+        # 先読みの中の先読みと後読みは、線形のまま。後読みの中と、`(?>…)` の中の後読みと、3重の入れ子は、対象外にする
+        __sr_out_of_model("Regexp.linear_time? of this pattern") if around.size > 1 || around == "<" || around == ">" && kind == "<"
+        return false if around == ">" || kind == "(" || kind == ">"
+      end
+      around += kind if kind != ":" && kind != "("
       closes.push(kind)
       last = ""
     elsif c == ")"
-      depth -= 1 if closes.pop == "="
-      last = "a"
+      kind = closes.pop
+      around = around[0, around.size - 1] if kind != ":" && kind != "("
+      last = "g"
     elsif c == "*" || c == "+" || c == "?" || c == "{"
       __sr_out_of_model("Regexp.linear_time? of this pattern") if last == "q" && !(c == "?" || c == "+") || last == "r"
+      # `x++` は `(?>x+)` と同じ
+      __sr_out_of_model("Regexp.linear_time? of this pattern") if last == "q" && c == "+" && (around != "" || grouped)
+      grouped = last == "g" if last != "q"
       last = last == "q" ? "r" : "q"
       if c == "{"
         j = i + 1
         j += 1 while j < cs.size && "0123456789,".include?(cs[j])
         __sr_out_of_model("Regexp.linear_time? of this pattern") unless cs[j] == "}" && j > i + 1
+        # 括弧の中の `x{2}` は、並べて書いたのと同じになり、外の繰り返しと重なると線形でなくなる
+        __sr_out_of_model("Regexp.linear_time? of this pattern") unless closes.empty?
         last = "r"
         i = j
       end
+      # `(?=b*a)` の `b*` は、後ろの文字によって `(?>b*)` と同じになり、先読みの中では線形でなくなる
+      __sr_out_of_model("Regexp.linear_time? of this pattern") if around != "" && c != "?" && !(cs[i + 1] == ")" && closes.last != ":")
     else
       last = "a"
     end

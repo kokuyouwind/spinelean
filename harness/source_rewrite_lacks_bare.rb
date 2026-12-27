@@ -46,7 +46,7 @@ module SourceRewrite
       kind, c = context(n)
       return if kind.nil? || (c && (kind == :module ? own_name?(c, n.name, false) || Module.private_method_defined?(n.name) : known_above?(c, n.name, kind == :single)))
       # 開き直した組み込みのクラスの self は、下の組み込みのクラスの値かもしれない（`class Object; def f = chars; end`）
-      return if c && CORE_NAMES.include?(c.name) && BUILTIN[n.name]
+      return if c && CORE_NAMES.include?(c.name) && BUILTIN[n.name] && core_below?(c.name, n.name)
 
       # モジュールは、同じ名前のメソッドを持つ組み込みのクラスにも入れられる
       if unknown_name?(n) && !(kind == :module && BUILTIN[n.name]) then details? && !n.variable_call? && c ? sent(n) : nowhere(n, kind)
@@ -54,6 +54,12 @@ module SourceRewrite
       elsif c && defined_below?(c, n.name, kind == :single) then below(n, kind, c)
       elsif c then elsewhere(n, kind, c)
       end
+    end
+
+    # 組み込みのクラス k の値が name を持ちうるか
+    def core_below?(k, name)
+      cores = CORE_NAMES.filter_map { |c| Object.const_get(c) if Object.const_defined?(c) }.grep(Class)
+      !cores.include?(core = Object.const_get(k)) || cores.any? { |c| c <= core && (c.method_defined?(name) || c.private_method_defined?(name)) }
     end
 
     # `f(1)` と `self.f(1)` は、f がないときも同じ NoMethodError になる
@@ -229,7 +235,8 @@ module SourceRewrite
       # モジュールの中から出したクラスの名前は、元の名前に戻す。継承したクラスがなければ、self はこのクラス
       return "raise(#{missing_error(n)}, \"#{missing_words(n)} '#{n.name}' for class #{c.name.to_s.gsub(PREFIX, "::")}\")" if kind == :single && c.name.to_s.include?(PREFIX) && @nodes.grep(Prism::ClassNode).none? { |k| k.superclass&.slice == c.name.to_s }
 
-      what = { main: "main", single: "class \#{self}", instance: "an instance of \#{self.class}", module: "an instance of \#{self.class}" }.fetch(kind)
+      # 組み込みのクラスとモジュールのメソッドの self は、nil・クラス・main かもしれない
+      what = { main: "main", single: "class \#{self}" }[kind] || (kind == :module || CORE_NAMES.include?(c.name) ? described("self") : "an instance of \#{self.class}")
       "raise(#{missing_error(n)}, \"#{missing_words(n)} '#{n.name}' for #{what}\")"
     end
 

@@ -42,11 +42,23 @@ module SourceRewrite
     end
 
     def asked?(n)
-      return false if method_names.include?(n.name) || n.block || n.receiver.nil? || n.safe_navigation?
+      return false if method_names.include?(n.name) || made_by_name?(n.name) || n.block || n.receiver.nil? || n.safe_navigation?
       return n.arguments.nil? if ASKS.include?(n.name) || n.name == :superclass && class_name?(n.receiver)
 
       # Enumerable を extend したクラスの include? は、要素を探す
       n.name == :include? && class_name?(n.receiver) && !code.match?(/\bextend\b/n) && n.arguments&.arguments&.size == 1 && !n.arguments.arguments[0].is_a?(Prism::SplatNode) && !n.arguments.arguments[0].is_a?(Prism::KeywordHashNode)
+    end
+
+    # `define_singleton_method(:superclass) { … }` のように、名前を値で書いて定義しうるか
+    def made_by_name?(name)
+      @name_makers = code.match?(/\b(?:define_method|define_singleton_method|alias_method|alias|attr_\w+)\b/n) if @name_makers.nil?
+      @name_makers && @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { _1.unescaped == name.to_s }
+    end
+
+    # 配列やモジュールの値が組み込みのクラスから受け継ぐ name を、このファイルが定義し直すか
+    def core_redefined?(*names)
+      @core_opened = @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| %w[Array Enumerable Module Class Object Kernel].include?(c.constant_path.slice.delete_prefix("::")) } if @core_opened.nil?
+      names.any? { |n| (method_names.include?(n) || made_by_name?(n)) && (@core_opened || @nodes.grep(Prism::DefNode).any? { |d| d.name == n && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }) }
     end
 
     def class_name?(r) = r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)
@@ -201,8 +213,10 @@ module SourceRewrite
 
     # n が動くときの木。後で変わるかもしれなければ nil。x の並びだけを見る
     def tree_at(n)
+      return if enclosing(n, Prism::PreExecutionNode)
+
       now = @steps.reverse.find { |pos, _| pos <= n.location.start_offset }&.last || {}
-      deferred = enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+      deferred = enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::PostExecutionNode)
       deferred && now != (@steps.last&.last || {}) ? nil : now
     end
 
@@ -278,7 +292,7 @@ module SourceRewrite
     # 並びを、使う所に合わせて短くして書く
     def fold(n, list, _tree)
       up = @parent[n]
-      if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.block.nil? && !up.safe_navigation?
+      if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.block.nil? && !up.safe_navigation? && !core_redefined?(up.name)
         as = up.arguments&.arguments || []
         if %i[first take].include?(up.name) && as.size == 1 && as[0].is_a?(Prism::IntegerNode) && as[0].value >= 0
           return write(up, list.first(as[0].value))
@@ -308,6 +322,8 @@ module SourceRewrite
 
     # その場で表示するか、要素を名前にするだけか
     def plain?(n)
+      return false if core_redefined?(:name, :to_s, :inspect)
+
       up = @parent[n]
       if up.is_a?(Prism::CallNode) && up.receiver.equal?(n)
         return PLAIN.include?(up.name) || up.name == :map && up.block.is_a?(Prism::BlockArgumentNode) && up.block.expression.is_a?(Prism::SymbolNode) && %w[name to_s inspect].include?(up.block.expression.unescaped)

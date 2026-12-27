@@ -67,6 +67,9 @@ module SourceRewrite
       first = @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).find { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }
       raise GiveUp if first && @nodes.grep(Prism::ClassNode).any? { |n| blank_kinds.include?(n.name) && n.location.start_offset > first.location.start_offset }
 
+      # トップレベルの self（main）は、`Object` でなく `main` と書く
+      return "\"#{described(v)}\"" if blank_kinds.empty? && (method_names.include?(:nil?) || @nodes.grep(Prism::SelfNode).any? { |n| enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? })
+
       "(#{blank_kinds.map { |k| "#{v}.is_a?(#{k}) ? \"an instance of #{k}\" : " }.join}#{v}.nil? ? \"nil\" : #{v}.is_a?(TrueClass) ? \"true\" : #{v}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{v}.class.to_s) ? \"\#{#{v}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{v}}\" : \"an instance of \#{#{v}.class}\")"
     end
   end

@@ -603,6 +603,10 @@ module SourceRewrite
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
 
+    # NoMethodError・NameError の文面での、値 r の呼び方（文字列の中に書く）。最後の `#{""}` は、main かもしれない値の目印で、
+    # MainSelfPass が main のときの "main" を足す
+    def described(r) = "\#{#{r}.is_a?(NilClass) ? \"nil\" : #{r}.is_a?(TrueClass) ? \"true\" : #{r}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{r}.class.to_s) ? \"\#{#{r}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{r}}\" : \"an instance of \#{#{r}.class}\#{\"\"}\"}"
+
     # def・attr_*・define_method・alias・Struct.new などで、このファイルがメソッドにした（かもしれない）名前
     def method_names
       @method_names ||= @nodes.flat_map do |n|

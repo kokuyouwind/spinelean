@@ -29,8 +29,8 @@ module SemanticsCompare
     opts
   end
 
-  # 乱数を渡すとプログラムを返す block で count 本作って比べる。違えば止まる
-  def run(name, opts)
+  # 乱数を渡すとプログラムを返す block で count 本作って比べる。違えば止まる。最後まで比べられたものが least 本に1本より少なくても止まる
+  def run(name, opts, least: 4)
     abort "#{name}: #{SEM} がありません（make build）" unless File.executable?(SEM)
     rng = Random.new(opts[:seed])
     found = in_processes(Array.new(opts[:count]) { yield(rng) }, opts[:jobs]) { |source| compare(source) }
@@ -40,7 +40,7 @@ module SemanticsCompare
     end
     counts = found.map(&:first).tally
     counts.default = 0
-    abort "#{name}: 比べられたものが少なすぎます（#{counts}）" if counts[:same] * 4 < opts[:count]
+    abort "#{name}: 比べられたものが少なすぎます（#{counts}）" if counts[:same] * least < opts[:count]
     puts "#{name}: #{opts[:count]} 本を作り、CRuby と意味論で全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本、CRuby が例外で終わって比べない #{counts[:stopped]} 本"
   end
 

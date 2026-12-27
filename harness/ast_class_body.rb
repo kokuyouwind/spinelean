@@ -420,6 +420,12 @@ module SpinelAst
       (%i[Comparable Enumerable Kernel].include?(n.name) && !@const_names.include?(n.name.to_s) && !@class_names.include?(n.name.to_s)))
   end
 
+  # 引数に書いたモジュール n の名前。モジュールの定義より前に動くなら NameError
+  def module_name_arg(n)
+    name = { t: "str", v: n.name.to_s }
+    late_class?(n.name.to_s, n) ? { t: "seq", first: late_const(n.name.to_s, n), second: name } : name
+  end
+
   # クラスの値の `<` など・`include?(M)`・`superclass`・`new`。どれでもなければ nil
   def class_value_call(node)
     r = node.receiver or return nil
@@ -429,13 +435,13 @@ module SpinelAst
     args = node.arguments&.arguments || []
     conv = ->(k, *xs) { { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: k }, *xs] } }
     if CLASS_COMPARES.include?(name) && args.size == 1 && (class_like?(r) || class_like?(args[0]))
-      return conv.("%class_cmp_mod", { t: "str", v: name }, expr(r), { t: "str", v: args[0].name.to_s }) if module_const?(args[0])
+      return conv.("%class_cmp_mod", { t: "str", v: name }, expr(r), module_name_arg(args[0])) if module_const?(args[0])
       return nil if module_const?(r)
 
       return conv.("%class_cmp", { t: "str", v: name }, expr(r), *call_args(node))
     end
     if name == "include?" && args.size == 1 && class_like?(r) && module_const?(args[0]) && !own_class_function?(node)
-      return conv.("%class_include", expr(r), { t: "str", v: args[0].name.to_s })
+      return conv.("%class_include", expr(r), module_name_arg(args[0]))
     end
     return conv.("%class_super", expr(r)) if name == "superclass" && args.empty? && !@class_methods.include?(name) && !@class_fn_names.include?(name)
 
