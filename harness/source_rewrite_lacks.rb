@@ -52,7 +52,7 @@ module SourceRewrite
       # 例外を受け取らないファイルでは、どこにもない名前だけを書き換える
       caught = code.match?(/\brescue\b|NoMethodError|NameError/n)
       calls.reverse_each { |n| unknown?(n) ? missing(n) : (lacking(n) if caught) }
-      return if @guards.empty? && !@any
+      return if @guards.empty? && !@any && !@block_check
 
       prepend_definitions { "#{"def #{LACKS}(v, n); #{env_value}raise(NoMethodError, \"undefined method '\#{n.reverse}' for \#{#{kind_text("v")}}\"); end; " if @any}#{@guards.map { |ks, fn| "def #{fn}(v, n#{", b = nil" if own_to_proc?}); #{"#{LACKS}_block(b) if #{within_list(ks)}; " if own_to_proc? && @block_check}raise(NoMethodError, \"undefined method '\#{n.reverse}' for an instance of \#{v.class}\") if #{within_list(ks)}; end; " }.join}#{block_check_text}" }
     rescue GiveUp

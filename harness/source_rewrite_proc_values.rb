@@ -15,7 +15,7 @@ module SourceRewrite
     include Literals
 
     ASKS = %i[lambda? arity parameters].freeze
-    SEEN = /\blambda\?|\barity\b|\bparameters\b|\bHash\s*\.\s*new\s*\(\s*&|:\w+[?!]?\s*\.\s*to_proc\b/n
+    SEEN = /\blambda\?|\barity\b|\bparameters\b|\bHash\s*\.\s*new\s*\(\s*&|\.\s*to_proc\b|:to_proc\b/n
     WHY = "a call of a Proc made from a Symbol with keywords"
 
     def self.seen?(source) = source.b.match?(SEEN)
@@ -28,7 +28,7 @@ module SourceRewrite
 
         if n.name == :new && core_hash?(n.receiver) then default_proc(n)
         elsif %i[call yield [] === ()].include?(n.name) then symbol_call(n)
-        elsif ASKS.include?(n.name) && n.block.nil? then n.name == :parameters && method_parameters(n) || missing_block(n)
+        elsif ASKS.include?(n.name) && n.block.nil? && n.arguments.nil? then n.name == :parameters && method_parameters(n) || missing_block(n)
         end
       end
     end
@@ -37,19 +37,38 @@ module SourceRewrite
 
     def symbol_call(n)
       as = n.arguments&.arguments.to_a
-      return unless as.last.is_a?(Prism::KeywordHashNode) && @src.match?(/:\w+[?!]?\s*\.\s*to_proc\b/n)
+      return unless as.last.is_a?(Prism::KeywordHashNode) && symbol_procs?
 
       made = resolve(n.receiver)
       if symbol_proc?(made)
         return @edits[n] = -> { stop_text } unless direct?(n, as, made.receiver.unescaped)
 
         @edits[n] = -> { "(#{text(as[0])}).#{made.receiver.unescaped}(#{as.drop(1).map { text(_1) }.join(", ")})#{" #{text(n.block)}" if n.block}" }
-      elsif (r = bare(n.receiver)).is_a?(Prism::LocalVariableReadNode)
+      elsif !(r = bare(n.receiver)).is_a?(Prism::LocalVariableReadNode)
+        return if lambda_literal(r) || proc_literal?(r) || r.is_a?(Prism::SelfNode) || class_constant?(r)
+
+        k = temp
+        @edits[n.receiver] = -> { k }
+        @edits[n] = -> { "(#{k} = (#{inner(n.receiver)}); #{k}.is_a?(Proc) && #{k}.lambda? && #{k}.arity == -2 ? #{stop_text} : #{inner(n)})" }
+      else
         @edits[n] = -> { "(#{r.name}.is_a?(Proc) && #{r.name}.lambda? && #{r.name}.arity == -2 ? #{stop_text} : #{inner(n)})" }
       end
     end
 
+    # Symbol から Proc を作りうるファイルか
+    def symbol_procs?
+      @symbol_procs ||= @nodes.grep(Prism::SymbolNode).any? { _1.unescaped == "to_proc" } || @nodes.grep(Prism::CallNode).any? { |c| c.name == :to_proc && !(c.receiver.is_a?(Prism::CallNode) && c.receiver.name == :method) } ? :yes : :no
+      @symbol_procs == :yes
+    end
+
     def symbol_proc?(e) = e.is_a?(Prism::CallNode) && e.name == :to_proc && e.receiver.is_a?(Prism::SymbolNode) && e.arguments.nil?
+
+    # クラスか、Struct などの作るクラスを指す定数か（`Point[x: 1]`）
+    def class_constant?(r)
+      return r.is_a?(Prism::ConstantPathNode) unless r.is_a?(Prism::ConstantReadNode)
+
+      @nodes.grep(Prism::ConstantWriteNode).none? { |w| w.name == r.name && !(w.value.is_a?(Prism::CallNode) && %i[new define].include?(w.value.name)) }
+    end
 
     # Proc は、public なメソッドだけを呼ぶ
     def direct?(n, as, name)

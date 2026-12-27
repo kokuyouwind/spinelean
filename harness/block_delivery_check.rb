@@ -3,20 +3,21 @@
 # 組み込みのメソッドが、ブロックと lambda に値を渡すときの渡し方（docs/decisions/2026-12-28-block-delivery.md）のランダムな差分テスト。
 #
 # 受け手（配列・Hash・Range・値を1つか2つ渡す Enumerable・Enumerator・Struct）、メソッド、引数の形、渡し方（じかに書いた lambda、変数、
-# メソッドの `&b`、ただのブロック）を組み合わせて、CRuby と意味論の出力を比べる。Spinel は CRuby と違う形があるので比べない。
+# メソッドの `&b`、定数、メソッドの返す値、ただのブロック）を組み合わせて、CRuby と意味論の出力を比べる。Spinel は CRuby と違う形があるので比べない。
 #
-#   $CRUBY harness/block_delivery_check.rb [--seed N] [--count N] [--all]
+#   $CRUBY harness/block_delivery_check.rb [--seed N] [--count N] [--all] [--form NAME]
 
 require "etc"
 require "optparse"
 require_relative "runners"
 require_relative "rewrite_output"
 
-opts = { seed: 1, count: 600, all: false }
+opts = { seed: 1, count: 600, all: false, form: nil }
 OptionParser.new do |o|
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
-  o.on("--all", "組み合わせを全部流す（約6万通り、数分）") { opts[:all] = true }
+  o.on("--all", "組み合わせを全部流す（約8万通り、数分）") { opts[:all] = true }
+  o.on("--form NAME", "渡し方を1つに絞る") { opts[:form] = _1.to_sym }
 end.parse!
 
 module DeliveryProgram
@@ -36,7 +37,107 @@ module DeliveryProgram
   SHAPES = { "" => "0", "x" => "x", "x, y" => "[x, y]", "x, y, z" => "[x, y, z]", "x, y = 9" => "[x, y]", "x = 9" => "x", "x = 8, y = 9" => "[x, y]", "*r" => "r",
              "x, *r" => "[x, r]", "x, y, *r" => "[x, y, r]", "(x, y)" => "[x, y]", "(x, y), z" => "[x, y, z]",
              "_1" => "_1", "_1, _2" => "[_1, _2]" }.freeze
-  FORMS = %i[lambda word variable argument block proc handed].freeze
+  FORMS = %i[lambda word variable argument block proc handed constant made].freeze
+
+  # 同じに動くか、対象外で止まるか、読めないはずの、決まったプログラム（書き換えた文面も CRuby で比べる）
+  EDGES = [
+    <<~'RUBY',
+      def f(&b)
+        b.lambda?(puts("argument"))
+      end
+      begin
+        f
+      rescue => e
+        p e.class
+      end
+    RUBY
+    <<~'RUBY',
+      begin
+        p [1, 2].each_with_index.select(&lambda(puts(:effect)) { |x = 9| true })
+      rescue ArgumentError
+        puts :bad_args
+      end
+    RUBY
+    <<~'RUBY',
+      class Array
+        def replace(v)
+          puts :replace_called
+          self
+        end
+      end
+      [1, 2].each_slice(2) { |x = 0| puts :ok }
+    RUBY
+    <<~'RUBY',
+      class C
+        def f(k:) = k
+      end
+      q = :f.to_proc if false
+      begin
+        p q.call(C.new, k: 2)
+      rescue => e
+        p e.class
+      end
+    RUBY
+    <<~'RUBY',
+      r = [1, 2].each_with_index if false
+      begin
+        p r.select(&->(x, y = 9) { true })
+      rescue NoMethodError => e
+        p e.class
+      end
+    RUBY
+    <<~'RUBY',
+      # frozen_string_literal: false
+      class String
+        def +@
+          puts "plus"
+          self
+        end
+      end
+      s = 'a'
+      p +s
+    RUBY
+    <<~'RUBY',
+      def make = ->(x, y = 9) { p [x, y]; true }
+      p [5, 6].each_with_index.select(&make)
+      L = ->(x, y = 9) { p [x, y]; true }
+      p [5, 6].each_with_index.select(&L)
+      @l = L
+      p [5, 6].each_with_index.select(&@l)
+      h = {a: L}
+      p [5, 6].each_with_index.find(&h[:a])
+    RUBY
+    <<~'RUBY',
+      def make = ->(x = 0) { x }
+      a = []
+      [1, 2, 3].each_slice(2).map(&make).each { |v| a << v }
+      p a
+    RUBY
+    <<~'RUBY',
+      class C
+        def f(a, k: 1) = [a, k]
+      end
+      S = :f.to_proc
+      begin; p S.call(C.new, 5, k: 2); rescue => e; p e.class; end
+      @s = S
+      begin; p @s.call(C.new, 5, k: 2); rescue => e; p e.class; end
+      begin; p :f.to_proc.call(C.new, 5, k: 2); rescue => e; p e.class; end
+    RUBY
+    <<~'RUBY',
+      S = Struct.new(:a, :b)
+      L = ->(k, v = 7) { [k, v] }
+      def make = ->(k, v = 7) { [k, v] }
+      begin; p S.new(1, 2).to_h(&L); rescue => e; p e.class; end
+      begin; p S.new(1, 2).to_h(&make); rescue => e; p e.class; end
+      begin; p [1, 2].to_h(&L); rescue => e; p e.class; end
+      def f(r, b) = r.to_h(&b.itself)
+      begin; p f([1, 2], L); rescue => e; p e.class; end
+    RUBY
+    <<~'RUBY',
+      k = ->(x, y, *r) { [x, y, r] }
+      p({a: 1}.each.map(&k))
+    RUBY
+  ].freeze
 
   module_function
 
@@ -49,7 +150,7 @@ module DeliveryProgram
     numbered = params.start_with?("_")
     arrow = numbered ? "-> { #{seen} }" : "->(#{params}) { #{seen} }"
     block = numbered ? "{ #{seen} }" : "{ |#{params}| #{seen} }"
-    given = { lambda: "&#{arrow}", word: "&lambda #{block}", variable: "&k", proc: "&k", argument: "&b", handed: "&b" }[form]
+    given = { lambda: "&#{arrow}", word: "&lambda #{block}", variable: "&k", proc: "&k", argument: "&b", handed: "&b", constant: "&K", made: "&made" }[form]
     name, args = call.match(/\A([^(]+)(?:\((.*)\))?\z/).captures
     on = %i[argument handed].include?(form) ? "r" : recv.start_with?("{") ? "(#{recv})" : recv
     text = given ? "#{on}.#{name}(#{[args, given].compact.join(", ")})" : "#{on}.#{call} #{block}"
@@ -57,6 +158,8 @@ module DeliveryProgram
     case form
     when :variable then head << "k = #{arrow}\n"
     when :proc then head << "k = proc #{block}\n"
+    when :constant then head << "K = #{arrow}\n"
+    when :made then head << "def made = #{arrow}\n"
     when :argument, :handed
       head << "def f(r, &b) = #{text}\n"
       text = form == :argument ? "f(#{recv}, &#{arrow})" : "f(#{recv}) #{block}"
@@ -65,7 +168,13 @@ module DeliveryProgram
   end
 end
 
+DeliveryProgram::EDGES.each do |x|
+  _, difference = compare_rewrite(x)
+  abort "#{difference}\nblock-delivery-check: 決まったプログラムが違う" if difference
+end
+
 cells = DeliveryProgram.all
+cells = cells.select { _1.last == opts[:form] } if opts[:form]
 cells = cells.sample(opts[:count], random: Random.new(opts[:seed])) unless opts[:all]
 queue = Queue.new
 cells.each_with_index { |c, i| queue << [DeliveryProgram.source(*c), i] }
@@ -79,9 +188,9 @@ compare = lambda do |source, i|
 
   got = run_lean(json, "cruby", timeout: 30)
   stopped = got.exc == "LeanOutOfModel"
-  # 意味論の対象外で止まるものは、値を比べられない
+  # 意味論の対象外で止まるものは、止まる前の出力だけを比べる
   tally[stopped ? :stopped : :same] += 1
-  failures << [i, source, want, got.show] unless stopped || (got.status.zero? && got.stdout.b == want.b)
+  failures << [i, source, want, got.show] unless stopped ? want.b.start_with?(got.stdout.b) : (got.status.zero? && got.stdout.b == want.b)
 rescue SpinelAst::Unsupported
   tally[:unread] += 1
 end

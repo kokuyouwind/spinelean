@@ -26,16 +26,28 @@ module SourceRewrite
       e = bare(e)
       return e if e.is_a?(Prism::LambdaNode)
 
-      e.block if e.is_a?(Prism::CallNode) && e.name == :lambda && e.receiver.nil? && e.block.is_a?(Prism::BlockNode)
+      e.block if e.is_a?(Prism::CallNode) && e.name == :lambda && e.receiver.nil? && e.arguments.nil? && e.block.is_a?(Prism::BlockNode) && !own_lambda?
     end
 
-    # 変数に1度だけ入れた値なら、その式
+    # このファイルが `lambda` を定義するか
+    def own_lambda?
+      @own_lambda ||= @nodes.grep(Prism::DefNode).any? { _1.name == :lambda } || @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { _1.unescaped == "lambda" } ? :yes : :no
+      @own_lambda == :yes
+    end
+
+    # 変数に1度だけ入れた値で、読むときには必ず入っているなら、その式
     def resolve(r)
       r = bare(r)
       return r unless r.is_a?(Prism::LocalVariableReadNode)
 
       writes = bindings(r)
-      writes&.size == 1 && writes[0].is_a?(Prism::LocalVariableWriteNode) ? bare(writes[0].value) : r
+      writes&.size == 1 && writes[0].is_a?(Prism::LocalVariableWriteNode) && surely_before?(writes[0], r) ? bare(writes[0].value) : r
+    end
+
+    # 文 w が、r を含む文より前の、同じ文の並びにあるか（`q = 1 if c` の後では、q は nil かもしれない）
+    def surely_before?(w, r)
+      list = @parent[w]
+      list.is_a?(Prism::StatementsNode) && w.location.end_offset <= r.location.start_offset && r.location.end_offset <= list.location.end_offset
     end
   end
 
@@ -63,7 +75,7 @@ module SourceRewrite
     HASH_STEPS = /\.\s*(?:select|filter|reject)\s*[).,;\n]/n
     # この段が見る書き方があるか
     SEEN = /\beach_(?:slice|cons|with_index|with_object|pair)\b|\bwith_(?:index|object)\b|\bto_h\b|\bzip\b|\bfind\b|\bdetect\b|\bmap\b|\bcollect\b|\bEnumerable\b|#{HASH_STEPS}/n
-    LOOSE = /(?:->\s*\(?|\|)[^|{]*[=*(,]|->\s*(?:\(\s*\)\s*)?\{|\blambda\b|\|\s*\w+\s*=|#{HASH_STEPS}/n
+    LOOSE = /\beach_pair\s*(?:\(\s*\)\s*)?\.|\b_2\b|(?:->\s*\(?|\|)[^|{]*[=*(,]|->\s*(?:\(\s*\)\s*)?\{|\blambda\b|\|\s*\w+\s*=|#{HASH_STEPS}/n
 
     def self.seen?(source) = source.b.match?(SEEN) && source.b.match?(LOOSE)
 
@@ -222,20 +234,33 @@ module SourceRewrite
       "|#{inside}| "
     end
 
-    # --- 変数の Proc を渡す呼び出し ---
+    # --- 変数や式の Proc を渡す呼び出し ---
+
+    # 渡す Proc を指す名前。変数でない式は、止めるかを調べる前に一時変数に入れる（`hoisted`）
+    def handed_name(n)
+      return unless n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression
+
+      e = bare(n.block.expression)
+      return e.name if e.is_a?(Prism::LocalVariableReadNode)
+      # Symbol と Method は Proc でなく、`proc { … }` と nil は渡し方によらない
+      return if e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::NilNode) || lambda_literal(e)
+      return if e.is_a?(Prism::CallNode) && (e.name == :proc && e.receiver.nil? && e.block || e.name == :method || e.name == :to_proc && e.receiver.is_a?(Prism::SymbolNode))
+
+      (@handed ||= {}.compare_by_identity)[n] ||= temp
+    end
 
     def passed(n)
-      return unless n.block.is_a?(Prism::BlockArgumentNode) && (e = n.block.expression) && bare(e).is_a?(Prism::LocalVariableReadNode)
-      return if passed_to_unknown(n, resolve(n.receiver), bare(e).name)
+      return unless (k = handed_name(n))
+      return if passed_to_unknown(n, resolve(n.receiver), k)
       return if loose_lambdas.empty?
 
       r = resolve(n.receiver)
       return if called_class?(r)
 
-      loose = "#{bare(e).name}.is_a?(Proc) && #{bare(e).name}.lambda?#{" && #{bare(e).name}.arity != 1" if loose_lambdas.none? { |f| f.first(3) == [1, 0, false] }}"
+      loose = "#{k}.is_a?(Proc) && #{k}.lambda?#{" && #{k}.arity != 1" if loose_lambdas.none? { |f| f.first(3) == [1, 0, false] }}"
       forms = loose_lambdas
       if FORCED.include?(n.name)
-        return stop_when(n, "#{loose}#{" && #{bare(e).name}.arity != 2" if !own_wide?(r) && pairs_only?}") if wide?(r) || %i[find detect].include?(n.name) && hash?(r)
+        return stop_when(n, "#{loose}#{" && #{k}.arity != 2" if !own_wide?(r) && pairs_only?}") if wide?(r) || %i[find detect].include?(n.name) && hash?(r)
 
         tests = []
         tests.push("%s.is_a?(Enumerator)", *wide_classes.map { "%s.is_a?(#{_1})" }) if wide_somewhere? == :yes
@@ -247,8 +272,10 @@ module SourceRewrite
         stop_if(n, "(#{tests.uniq.join(" || ")})", loose)
       elsif n.name == :to_h && forms.any? { _1 != [2, 0, false, false] }
         stop_if(n, "(%s.is_a?(Array)#{" || %s.is_a?(Struct)" if @src.include?("Struct")})", loose)
-      elsif %i[map collect].include?(n.name) && forms.any? { _1[0] > 2 } && !r.is_a?(Prism::ArrayNode)
-        stop_if(n, "%s.is_a?(Hash)", loose)
+      elsif %i[map collect].include?(n.name) && (many = forms.select { _1[0] >= 2 && _1 != [2, 0, false, false] }).any? && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
+        # Hash と、Hash の each の Enumerator は、必須の引数が2つ以上の lambda に、組を2つに分けて渡す
+        wide_form = many.any? { _1[3] } ? "" : " && #{k}.arity != 2"
+        stop_if(n, "%s.is_a?(Hash) || %s.is_a?(Enumerator)", "#{loose}#{wide_form} && (#{k}.arity > 1 || #{k}.arity < -2)")
       end
     end
 
@@ -296,7 +323,7 @@ module SourceRewrite
       # `each_slice` は、必須でない引数だけの lambda には使い回さない
       return if each && !n.block.is_a?(Prism::BlockNode)
       return if !lone_optional?(b) && !(n.block.is_a?(Prism::BlockArgumentNode) && optionals_only?(b))
-      return stop(n) unless lone_optional?(b) && !defined_names.include?(source.name) && replayable?(b, source) && source.equal?(direct ? n : bare(n.receiver))
+      return stop(n) unless lone_optional?(b) && !array_changed? && !defined_names.include?(source.name) && replayable?(b, source) && source.equal?(direct ? n : bare(n.receiver))
 
       replay(n, b, source)
     end
@@ -316,6 +343,9 @@ module SourceRewrite
       end
     end
 
+    # 書き換えた文面が呼ぶ Array のメソッドを、ファイルが定義し直しうるか
+    def array_changed? = @src.match?(/\bclass\s+(?:::)?Array\b|\bArray\s*\.\s*(?!new\b)\w|\brefine\b/n)
+
     JUMPS = [Prism::BreakNode, Prism::NextNode, Prism::ReturnNode, Prism::RedoNode, Prism::RetryNode].freeze
 
     def bare_read?(r, name) = r && (r = bare(r)).is_a?(Prism::LocalVariableReadNode) && r.name == name
@@ -326,9 +356,10 @@ module SourceRewrite
       ring, got, out = temp, temp, temp
       name = shape_parameters(b).optionals[0].name
       size = source.arguments.arguments[0].slice
+      locals = [name, *(b.parameters.locals.map(&:name) if b.parameters.is_a?(Prism::BlockParametersNode))].join(", ")
       @edits[n] = lambda do
         clear = " #{ring}.clear if #{ring}.size == #{size};" if source.name == :each_slice
-        "(#{ring} = []; #{out} = #{call_text(n)} { |#{got}; #{name}| #{name} = #{ring}.replace(#{got}); #{b.body && inner(b.body)} };#{clear} #{out})"
+        "(#{ring} = []; #{out} = #{call_text(n)} { |#{got}; #{locals}| #{name} = #{ring}.replace(#{got}); #{b.body && inner(b.body)} };#{clear} #{out})"
       end
     end
 
@@ -396,12 +427,30 @@ module SourceRewrite
     def stop(n) = @edits[n] = -> { "#{PREFIX}out_of_model(\"#{WHY}\")" }
 
     # 渡す Proc が test を満たすなら止める
-    def stop_when(n, test) = @edits[n] = -> { "(#{test} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})" }
+    def stop_when(n, test)
+      return stop_if(n, test) if @handed&.key?(n)
+
+      @edits[n] = -> { "(#{test} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})" }
+    end
+
+    # 変数でない式の Proc を渡す呼び出しの、引数と Proc を、書いた順に一時変数に入れる文。入れられない引数があれば nil
+    def hoisted(n)
+      return -> {} unless @handed&.key?(n)
+
+      as = n.arguments&.arguments.to_a
+      return if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || heredocs_in?(n)
+
+      sets = [*as.map { [_1, temp] }, [n.block.expression, @handed[n]]]
+      sets.each { |e, k| @edits[e] = -> { k } }
+      -> { sets.map { |e, k| "#{k} = (#{inner(e)}); " }.join }
+    end
 
     # 受け手 at が test を満たすなら止める。受け手は1度だけ計算する
     def stop_if(n, test, given = nil, at: n.receiver)
+      return stop(n) unless (rest = hoisted(n))
+
       r = bare(at)
-      if r.is_a?(Prism::LocalVariableReadNode) || r.is_a?(Prism::ConstantReadNode)
+      if !@handed&.key?(n) && (r.is_a?(Prism::LocalVariableReadNode) || r.is_a?(Prism::ConstantReadNode))
         who = r.name.to_s
       else
         who = temp
@@ -410,7 +459,7 @@ module SourceRewrite
       end
       checks = [test.gsub("%s", who), given].compact.map { "(#{_1})" }.join(" && ")
       @edits[n] = lambda do
-        first = set&.call
+        first = "#{set&.call}#{rest.call}"
         "(#{first}#{checks} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})"
       end
     end

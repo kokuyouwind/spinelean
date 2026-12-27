@@ -20,7 +20,14 @@ module SourceRewrite
       text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
       return if @nodes.grep(Prism::CallNode).none? { |n| n.name == :+@ && !text.(n.receiver) } && !@src.match?(/:\+@|["']\+@["']/n)
 
+      return if own_plus?
+
       @nodes.grep(Prism::StringNode).each { |n| @edits[n] = -> { "(+#{inner(n)})" } if stored?(n) }
+    end
+
+    # String の `+@` を、ファイルが定義し直しうるか
+    def own_plus?
+      @src.match?(/\bString\b|\brefine\b/n) && (@nodes.grep(Prism::DefNode).any? { _1.name == :+@ } || @src.match?(/:\+@|["']\+@["']|\balias\s+\+@/n))
     end
 
     # 値として渡るリテラルか
