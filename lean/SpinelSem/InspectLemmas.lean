@@ -14,8 +14,9 @@ namespace SpinelSem
 private theorem inspectKey_ne (c : String) :
     methodKey c "%inspect" ≠ procCallName ∧ methodKey c "%inspect" ≠ methodKey c "respond_to?" ∧
     methodKey c "%inspect" ≠ methodKey c "__send__" ∧ methodKey c "%inspect" ≠ methodKey c "send" ∧
-    methodKey c "%inspect" ≠ methodKey c "%splat" ∧ methodKey c "%inspect" ≠ methodKey c digOn := by
-  refine ⟨fun h => ?_, ?_, ?_, ?_, ?_, ?_⟩
+    methodKey c "%inspect" ≠ methodKey c "%splat" ∧ methodKey c "%inspect" ≠ methodKey c digOn ∧
+    methodKey c "%inspect" ≠ methodKey c "public_send" := by
+  refine ⟨fun h => ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have := congrArg (fun s => s.toList.length) h; simp [methodKey, procCallName] at this
   all_goals simp [methodKey, digOn]
 
@@ -27,9 +28,9 @@ theorem table_inspect_obj {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c : Str
       table ms (k + 1) (methodKey c "inspect") [.obj c fs] cx st := by
   simp only [notTaken, Bool.and_eq_true, Option.isNone_iff_eq_none] at hn
   obtain ⟨⟨⟨hs, hb⟩, ha⟩, he⟩ := hn
-  obtain ⟨hc, h1, h2, h3, h4, h5⟩ := inspectKey_ne c
+  obtain ⟨hc, h1, h2, h3, h4, h5, h6⟩ := inspectKey_ne c
   rw [table_succ, table_succ]
-  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, hf]
+  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf]
 
 /-- **クラスに `inspect` がなければ、`%inspect` は既定の表示の印を返す**（値オブジェクト）。 -/
 theorem table_inspect_obj_default {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c : String}
@@ -39,9 +40,9 @@ theorem table_inspect_obj_default {ms : Methods} {k : Nat} {cx : Ctx} {st : St} 
     table ms (k + 1) (methodKey c "%inspect") [.obj c fs] cx st = (.ok inspectDefaultMark, st) := by
   simp only [notTaken, Bool.and_eq_true, Option.isNone_iff_eq_none] at hn
   obtain ⟨⟨⟨hs, hb⟩, ha⟩, he⟩ := hn
-  obtain ⟨hc, h1, h2, h3, h4, h5⟩ := inspectKey_ne c
+  obtain ⟨hc, h1, h2, h3, h4, h5, h6⟩ := inspectKey_ne c
   rw [table_succ]
-  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, hf]
+  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf]
 
 /-- オブジェクト・配列などでない値（`showO` が `inspectV?` に任せる値）。 -/
 def Value.plainShow : Value → Bool
