@@ -2532,6 +2532,37 @@ def excResult (r : Value) : Value :=
   | some (_, _, q) => q
   | none => r
 
+/-! ### 例外のオブジェクトの番号（docs/decisions/2026-12-27-object-identity.md）
+
+`equal?` を書くプログラムでは、`harness/ast.rb` が、作ったところと捕まえたところで、例外の3つ目の値（印 `excMark` があればその中）に番号を置く。
+番号は、`raise` しても捕まえても変わらない。番号のある例外どうしだけ、同じオブジェクトかを答える。前に作った例外を番号なしで `raise` したときは、
+捕まえたところで別々の番号がつかないように、番号の決まらない印（`@id` が nil）を置く。 -/
+
+/-- 番号の印。`n` が none なら、番号が決まらない。 -/
+def excIdVal (n : Option Nat) : Value :=
+  .obj "%excid" [("@id", match n with | some n => .int n | none => .nil)]
+
+/-- 3つ目の値が持つ番号の印の中身。印がなければ none。 -/
+def excIdOf? (r : Value) : Option Value :=
+  match excResult r with
+  | .obj "%excid" [(_, i)] => some i
+  | _ => none
+
+/-- 番号の印だけを外した3つ目の値（`exception(m)` が作る写しは別のオブジェクトで、`cause` は同じ）。 -/
+def dropExcId (r : Value) : Value :=
+  if (excIdOf? r).isSome then
+    match excMark? r with
+    | some (cause, raised, _) => excMark cause raised .nil
+    | none => .nil
+  else r
+
+/-- 3つ目の値の、番号を置くところに `i` を置く。`result` などを持っている例外は、そのまま。 -/
+def putExcId (r i : Value) : Value :=
+  match excMark? r with
+  | some (cause, raised, .nil) => excMark cause raised i
+  | some _ => r
+  | none => if r = .nil then i else r
+
 /-- `cause:` に渡した値。例外か nil でなければ TypeError。 -/
 def excCauseOk : Value → Bool
   | .exc _ _ _ | .nil => true
@@ -2677,7 +2708,7 @@ def excSend1 (c : String) (r : Value) (f : String) (w : Value) : Except Error Va
     | .exc _ _ _ => .error (.outOfModel "Exception#exception with an exception object (self only for the same object)")
     | _ =>
       match excMsg? c w with
-      | some m' => .ok (.exc c m' r)
+      | some m' => .ok (.exc c m' (dropExcId r))
       | none => .error (.outOfModel "Exception#exception with a message other than nil, a String, an Integer or a Symbol")
   else match argErr? "Exception" f [w] with
     | some e => .error e
@@ -7261,11 +7292,18 @@ def frozenInspect? (h : Heap) (v : Value) : Option String :=
       | _ => none
     | _ => none
 
-/-- 凍結した `v` を書き換えようとしたときの例外。 -/
+/-- 凍結の印が、プログラムがメッセージを値として読まないことを覚えているか。 -/
+def quietFrozen (h : Heap) : Value → Bool
+  | .ref _ a => match h[a]? with
+    | some (.frozen _ quiet) => !quiet
+    | _ => false
+  | _ => false
+
+/-- 凍結した `v` を書き換えようとしたときの例外。表示が決まらない値でも、プログラムがメッセージを読まなければ、決まった文にする。 -/
 def frozenErr (h : Heap) (v : Value) : Error :=
   match frozenInspect? h v with
   | some t => .exc "FrozenError" s!"can't modify frozen {v.className}: {t}"
-  | none => .outOfModel "FrozenError for an object that is not shown in the semantics"
+  | none => if quietFrozen h v then .exc "FrozenError" s!"can't modify frozen {v.className}: #<{v.className}>" else .outOfModel "FrozenError for an object that is not shown in the semantics"
 
 /-- 凍結した配列を書き換えるメソッド。どの引数でも、書き換えるものがなくても FrozenError（CRuby の `rb_ary_modify_check`）。 -/
 def arrMutNames : List String := ["<<", "[]=", "append", "clear", "compact!", "concat", "fill", "flatten!", "insert", "pop",
@@ -9201,14 +9239,58 @@ where
       !(builtinClassNames.contains c || reservedClassNames.contains c || c.startsWith "%" || c = "Regexp" || c = "MatchData" ||
         c = "Encoding" || c = "Thread::Mutex" || c = "Thread::Queue")
 
-/-- 中身の等しい、別々の値として持っている凍結した String か（`equal?`）。CRuby は凍結した String を重複なしの表で共有しうるので
-（`"a".freeze` どうしや、その `-s`）、同じオブジェクトかは意味論の値から決まらない。片方が凍結していなければ別のオブジェクト。 -/
+/-! ### 凍結した String の表（docs/decisions/2026-12-27-object-identity.md）
+
+CRuby と Spinel は、中身の同じ凍結した String（`"a".freeze`・`-s`・`# frozen_string_literal: true` のリテラル。Spinel はどのリテラルも）を
+重複なしの表で1つにする。意味論は、表の行をヒープの `HeapObj.const` に置く（名前は `%` で始まり、Ruby の定数とはぶつからない）。 -/
+
+/-- 中身 `s` の行の名前。 -/
+def fstrKey (s : String) : String := "%fstr " ++ s
+
+/-- 同じオブジェクトかが決まらない凍結した String の印の名前。 -/
+def unsureKey : String := "%unsure"
+
+/-- 名前 `k` の行。 -/
+def identRow (k : String) : Heap → Option Value
+  | [] => none
+  | .const y v :: h => if y = k then some v else identRow k h
+  | _ :: h => identRow k h
+
+/-- 番地 `a` の String に、`unsureO` の印があるか。 -/
+def unsureAt (h : Heap) (a : Nat) : Bool :=
+  h.any fun
+    | .const y (.ref _ b) => b == a && y == unsureKey
+    | _ => false
+
+/-- 凍結した String `s` を新しく置き、名前 `k` の行を足す。 -/
+def frozenRowO (k s : String) (st : St) : Outcome Value :=
+  let v := Value.ref "String" st.heap.length
+  (.ok v, { st with heap := st.heap ++ [.frozen (.strBuf s) true, .const k v] })
+
+/-- 名前 `k` の行の String。なければ、中身 `s` の凍結した String を作って足す。 -/
+def cachedO (k s : String) (st : St) : Outcome Value :=
+  match identRow k st.heap with
+  | some v => (.ok v, st)
+  | none => frozenRowO k s st
+
+/-- 中身 `s` の、表に1つだけの凍結した String。 -/
+def internO (s : String) (st : St) : Outcome Value := cachedO (fstrKey s) s st
+
+/-- 凍結しているが、ほかの String と同じオブジェクトかが決まらない String。 -/
+def unsureO (s : String) (st : St) : Outcome Value := frozenRowO unsureKey s st
+
+/-- 中身の等しい、別々の値として持っている凍結した String で、同じオブジェクトかが決まらないか（`equal?`）。書き換えのない値 `.str` と、
+`unsureO` の印のある String は、ほかの String と同じオブジェクトかもしれない。ほかの凍結した String は、番地が違えば別のオブジェクト
+（CRuby と Spinel が共有するものは、`internO` が1つの番地にまとめる）。片方が凍結していなければ別のオブジェクト。 -/
 def frozenStrTie (h : Heap) (v w : Value) : Bool :=
   let fz : Value → Bool := fun
     | .ref "String" a => isFrozenAt h a
     | .str _ => true
     | _ => false
-  v != w && fz v && fz w && strView? h v == strView? h w
+  let unsure : Value → Bool := fun
+    | .ref _ a => unsureAt h a
+    | _ => true
+  v != w && fz v && fz w && strView? h v == strView? h w && (unsure v || unsure w)
 
 /-! ### 要素を同一性で比べる Set の表（docs/decisions/2026-12-23-set-hash-rest.md）
 
@@ -13237,19 +13319,70 @@ def setAddE (ret dup : Expr) : Expr :=
     (setIterErrE "can't add a new item into set during iteration" (setKeyedE (.seq (.send setH "[]=" [.var cmpA, .bool true]) ret))))
 /-- 配列 `arr` を `{ |%x| body }` で回す。 -/
 def setArrEachE (arr : Expr) (body : Expr) : Expr := .sendBlock arr "each" [] [enumX] [enumX, enumY, cmpVar] body
-/-- 引数 `%a` が Array・Range・Set のどれかなら `body`、Hash なら意味論の対象外、ほかは ArgumentError（`do_with_enum`）。 -/
-def setEnumArgE (body : Expr) : Expr :=
+/-- 引数 `%a` が Array・Range・Set のどれかなら `body`、Enumerable を include したほかの値（Hash・Struct・ユーザーのクラスなど）なら `enum`、
+ほかは ArgumentError（`do_with_enum`）。Enumerable を include せずに `each` を持つオブジェクトは意味論の対象外。 -/
+def setEnumArg2E (body enum : Expr) : Expr :=
   .ite (.orOp (.isA (.var cmpA) "Array") (.orOp (.isA (.var cmpA) "Set") (.isA (.var cmpA) "Range"))) body
-    (.ite (.isA (.var cmpA) "Hash") (outOfModelE "Set operation with a Hash argument")
-      (.raiseC "ArgumentError" (.str "value must be enumerable")))
+    (.ite (.isA (.var cmpA) "Enumerable") enum
+      (.ite (.send (.var cmpA) "respond_to?" [.sym "each"]) (outOfModelE "Set operation with an object that has each but is not Enumerable")
+        (.raiseC "ArgumentError" (.str "value must be enumerable"))))
+/-- 引数の要素を集めておく変数。 -/
+def setTmp : String := "%st"
+def setTmp2 : String := "%st2"
+/-- 引数 `%a` の要素の配列。 -/
+def setArgToA : Expr := .send (.var cmpA) "to_a" []
 /-- 引数 `%a` が Set なら `body`、そうでなければ ArgumentError（`value must be a set`）。 -/
 def setSetArgE (body : Expr) : Expr :=
   .ite (.isA (.var cmpA) "Set") body (.raiseC "ArgumentError" (.str "value must be a set"))
-/-- 引数 `%a` の要素の配列。 -/
-def setArgToA : Expr := .send (.var cmpA) "to_a" []
+/-- Enumerable を include した引数 `%a` を `{ |%x| body }` で回す。CRuby は `each_entry` が渡すたびに `body`。Spinel（set.rb の
+`Set.elements`）は、先に `each` の1つ目の値（Struct なら `to_a`）を全部集め、`body` は後で回す。 -/
+def setEnumEachE (body : Expr) : Expr :=
+  .ite (.send .nil "%spinel" [])
+    (.seq (.ite (.isA (.var cmpA) "Struct") (.assign setTmp setArgToA)
+        (.seq (.assign setTmp (.arr [])) (.sendBlock (.var cmpA) "each" [] [enumX] [enumX, enumY, cmpVar] (enumPushE setTmp (.var enumX)))))
+      (setArrEachE (.var setTmp) body))
+    (.sendBlock (.var cmpA) "each_entry" [] [enumX] [enumX, enumY, cmpVar] body)
+/-- `|`・`-`: 引数が Enumerable を include した値なら、先に自分の写しを作り、要素ごとに写しの `f` を呼ぶ（CRuby も Spinel も同じ）。 -/
+def setCopyEachE (f : String) (body : Expr) : Expr :=
+  setEnumArg2E body (.seq (.assign enumR (setLikeE setKeysE)) (.seq (setEnumEachE (.send (.var enumR) f [.var enumX])) (.var enumR)))
+def setOrE : Expr := setCopyEachE "add" (setLikeE (.binop .add setKeysE setArgToA))
+def setMinusE : Expr :=
+  setCopyEachE "delete" (.seq (.assign enumR (setLikeE (.var cmpA)))
+    (setLikeE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))
+/-- `&`: 自分より大きい Set なら自分の要素を、ほかは引数の要素を順に見る。Spinel は、どちらかが同一性で比べる Set のときだけ自分の要素を見る。 -/
+def setAndE : Expr :=
+  let own : Expr := .andOp (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" []))
+    (.orOp (.notOp (.send .nil "%spinel" [])) (.orOp setIdE (.send (.var cmpA) "compare_by_identity?" [])))
+  setEnumArg2E (.ite (.andOp (.isA (.var cmpA) "Set") own)
+      (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
+      (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))
+    (.seq (.assign enumR (setNewE .nil)) (.seq (setEnumEachE
+      (.ite (.send .self "include?" [.var enumX]) (.send (.var enumR) "add" [.var enumX]) .nil)) (.var enumR)))
+/-- 配列 `arr` の要素を、変数 `%r` の Set にあれば消し、なければ足す。 -/
+def setToggleE (arr : Expr) : Expr :=
+  .seq (setArrEachE arr (.ite (.send (.var enumR) "include?" [.var enumX]) (.send (.var enumR) "delete" [.var enumX])
+    (.send (.var enumR) "add" [.var enumX]))) (.var enumR)
+/-- `^`。Set でない引数は、先に Set にする（重なる要素は1回だけ）。Spinel は、同一性で比べない Set では `(self | a) - (self & a)`
+なので、引数の `each` を2回呼ぶ。 -/
+def setXorE : Expr :=
+  let copy (e : Expr) : Expr := .seq (.assign enumR (setLikeE setKeysE)) e
+  setEnumArg2E (copy (setToggleE (.send (.ite (.isA (.var cmpA) "Set") (.var cmpA) (setNewE (.var cmpA))) "to_a" [])))
+    (.ite (.andOp (.send .nil "%spinel" []) (.notOp setIdE))
+      (.send (.send .self "|" [.var cmpA]) "-" [.send .self "&" [.var cmpA]])
+      (copy (.seq (.assign setTmp2 (setNewE .nil)) (.seq (setEnumEachE (.send (.var setTmp2) "add" [.var enumX]))
+        (setToggleE (.send (.var setTmp2) "to_a" []))))))
+/-- 引数の `each` が受け手を凍結したら、CRuby と Spinel で止まる所が違うので、意味論の対象外。`each` が受け手を Hash のキーにした後の
+書き換えも対象外（`setKeyedE`）。 -/
+def setLiveE (body : Expr) : Expr :=
+  .ite (.send .nil "%conv" [.str "%frozen?", .self]) (outOfModelE "each that freezes the Set given it") (setKeyedE body)
+/-- `merge`・`replace` で、Enumerable を include した値の要素を1つ足す。受け手の `each` の途中で足すと、CRuby は足した要素も回すので、
+意味論の対象外。 -/
+def setEnumAddE : Expr :=
+  setLiveE (.ite (.andOp setIterE (.notOp (.send setH "key?" [.var enumX]))) (outOfModelE "each that walks the Set it is merged into")
+    (.send setH "[]=" [.var enumX, .bool true]))
 /-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。 -/
 def setMergeOneE (e : Expr) : Expr :=
-  .seq (.assign cmpA e) (setEnumArgE (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])))
+  .seq (.assign cmpA e) (setEnumArg2E (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])) (setEnumEachE setEnumAddE))
 /-- ブロックなしなら Enumerator を返すので意味論の対象外。 -/
 def setNeedBlockE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven e (outOfModelE s!"Set#{f} without a block (an Enumerator)")
@@ -13277,10 +13410,40 @@ def setIntersectE : Expr :=
     (.sendBlock setKeysE "any?" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX]))
     (.sendBlock setArgToA "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))
 
-/-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。 -/
+/-- Enumerable を include した引数と共通の要素があるか。見つかったらそこでやめる。CRuby は `%a.any?(self)`、Spinel は `each` を回す。 -/
+def setIntersectEnumE : Expr :=
+  .ite (.send .nil "%spinel" [])
+    (.seq (.assign enumR (.bool false))
+      (.seq (.sendBlock (.var cmpA) "each" [] [enumX] [enumX, enumY, cmpVar]
+          (.ite (.send .self "include?" [.var enumX]) (.seq (.assign enumR (.bool true)) (.brk .nil)) .nil))
+        (.var enumR)))
+    (.send (.var cmpA) "any?" [.self])
+/-- `intersect?`。終わりのない Range もあるので、Range は配列にしない。 -/
+def setIntersectAnyE : Expr :=
+  setEnumArg2E (.ite (.isA (.var cmpA) "Range") (.sendBlock (.var cmpA) "any?" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))
+    setIntersectE) setIntersectEnumE
+
+/-- Spinel の `delete_if`・`map!` など（set.rb）が、ブロックを要素の数だけ呼ぶところ。CRuby と違って Set を書き換えるのは全部呼んだ後で、`each`
+の途中とは扱わない。ブロックが受け手を書き換えたら、Spinel は変わった中身を読み続けるが、意味論では対象外にする。 -/
+def setSpinelWalkE (body : Expr) : Expr :=
+  .seq (.assign setTmp setKeysE) (setArrEachE (.var setTmp) (.seq body
+    (.ite (.send .nil "%conv" [.str "%same_items", setKeysE, .var setTmp]) .nil (outOfModelE "block that changes the Set being filtered or mapped"))))
+/-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。CRuby はその場で消し、Spinel は最後にまとめて
+消す。ブロックが受け手を凍結したら、CRuby は意味論の対象外、Spinel は最後に FrozenError。 -/
 def setDelIfE (f : String) (del : Bool) : Expr :=
-  setNeedBlockE f (setThawE <| setKeyedE <| .seq (setEachE (.ite (.yield [.var enumX]) (if del then .send setH "delete" [.var enumX] else .nil)
-    (if del then .nil else .send setH "delete" [.var enumX]))) .self)
+  let pick (e : Expr) : Expr := .ite (.yield [.var enumX]) (if del then e else .nil) (if del then .nil else e)
+  let drop : Expr := .send setH "delete" [.var enumX]
+  setNeedBlockE f (setThawE <| setKeyedE <| .ite (.send .nil "%spinel" [])
+    (.seq (.assign setTmp2 (.arr [])) (.seq (setSpinelWalkE (pick (enumPushE setTmp2 (.var enumX))))
+      (setThawE (setKeyedE (.seq (setArrEachE (.var setTmp2) drop) .self)))))
+    (.seq (setEachE (pick (setLiveE drop))) .self))
+/-- `map!`・`collect!` の本体: ブロックの値を集めてから入れ替える。凍結の扱いは `setDelIfE` と同じ。 -/
+def setMapBangE (f : String) : Expr :=
+  let put : Expr := .seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)
+  setNeedBlockE f (setThawE (.seq (.assign enumR (.arr [])) (.ite (.send .nil "%spinel" [])
+    (.seq (setSpinelWalkE (enumPushE enumR (.yield [.var enumX])))
+      (setIterErrE "cannot replace set during iteration" (setThawE (setKeyedE put))))
+    (.seq (setEachE (enumPushE enumR (.yield [.var enumX]))) (setIterErrE "cannot replace set during iteration" (setLiveE put))))))
 
 /-- `select!`・`reject!`: 前の数を `%i` に覚え、`keep_if`・`delete_if` の後で数が変わらなければ nil。 -/
 def setBangE (f : String) (del : Bool) : Expr :=
@@ -13322,23 +13485,14 @@ def setMethods : Methods :=
    setM "eql?" [cmpA] [] (.opCall .eq .self (.var cmpA)),
    setM "!=" [cmpA] [] (.notOp (.opCall .eq .self (.var cmpA))),
    -- 集合の演算（結果は新しい Set）
-   setM "|" [cmpA] [] (setEnumArgE (setLikeE (.binop .add setKeysE setArgToA))),
-   setM "+" [cmpA] [] (setEnumArgE (setLikeE (.binop .add setKeysE setArgToA))),
-   setM "union" [cmpA] [] (setEnumArgE (setLikeE (.binop .add setKeysE setArgToA))),
-   setM "-" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE (.var cmpA)))
-     (setLikeE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
-   setM "difference" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE (.var cmpA)))
-     (setLikeE (.sendBlock setKeysE "reject" [] [enumX] [enumX, enumY, cmpVar] (.send (.var enumR) "include?" [.var enumX]))))),
-   setM "&" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
-     (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
-     (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
-   setM "intersection" [cmpA] [] (setEnumArgE (.ite (.andOp (.isA (.var cmpA) "Set") (.binop .gt (.send (.var cmpA) "size" []) (.send setH "size" [])))
-     (setNewE (.sendBlock setKeysE "select" [] [enumX] [enumX, enumY, cmpVar] (.send (.var cmpA) "include?" [.var enumX])))
-     (setNewE (.sendBlock setArgToA "select" [] [enumX] [enumX, enumY, cmpVar] (.send .self "include?" [.var enumX]))))),
-   setM "^" [cmpA] [] (setEnumArgE (.seq (.assign enumR (setLikeE .self))
-     -- Set でない引数は、先に Set にする（重なる要素は1回だけ）
-     (.seq (setArrEachE (.send (.ite (.isA (.var cmpA) "Set") (.var cmpA) (setNewE (.var cmpA))) "to_a" []) (.ite (.send (.var enumR) "include?" [.var enumX]) (.send (.var enumR) "delete" [.var enumX])
-       (.send (.var enumR) "add" [.var enumX]))) (.var enumR)))),
+   setM "|" [cmpA] [] setOrE,
+   setM "+" [cmpA] [] setOrE,
+   setM "union" [cmpA] [] setOrE,
+   setM "-" [cmpA] [] setMinusE,
+   setM "difference" [cmpA] [] setMinusE,
+   setM "&" [cmpA] [] setAndE,
+   setM "intersection" [cmpA] [] setAndE,
+   setM "^" [cmpA] [] setXorE,
    -- 部分集合の比べ方
    setM "subset?" [cmpA] [] (setSetArgE (.andOp (.binop .le (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
    setM "<=" [cmpA] [] (setSetArgE (.andOp (.binop .le (.send setH "size" []) (.send (.var cmpA) "size" [])) setSubsetE)),
@@ -13356,8 +13510,8 @@ def setMethods : Methods :=
            (.ite (.send .self "proper_superset?" [.var cmpA]) (.int 1) .nil)
            (.ite setSubsetE (.int 0) .nil)))
        .nil),
-   setM "intersect?" [cmpA] [] (setEnumArgE setIntersectE),
-   setM "disjoint?" [cmpA] [] (setEnumArgE (.notOp setIntersectE)),
+   setM "intersect?" [cmpA] [] setIntersectAnyE,
+   setM "disjoint?" [cmpA] [] (.notOp setIntersectAnyE),
    -- 自分を書き換えるメソッド
    -- `merge(*enums)`: 引数は4つまで（`harness/ast.rb` がそれより多い `merge` を断る）。`each` の途中なら引数を見る前に RuntimeError
    setM "merge" [cmpA, cmpB, enumH, enumN] [enumOptU, enumOptV, enumOptU3, enumOptN]
@@ -13366,19 +13520,18 @@ def setMethods : Methods :=
          (.ite (.var enumV) .self (.seq (setMergeOneE (.var cmpB))
            (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
              (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self))))))))))),
-   setM "subtract" [cmpA] [] (setThawE (setEnumArgE (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self)))),
+   setM "subtract" [cmpA] [] (setThawE (setEnumArg2E (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))
+     (setKeyedE (.seq (setEnumEachE (setLiveE (.send setH "delete" [.var enumX]))) .self)))),
    -- `replace`: 引数が Set なら、比べ方も引数に合わせる
-   setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArgE (setKeyedE
+   setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArg2E (setKeyedE
      (.seq (.assign enumR setArgToA) (.seq (.ite (.isA (.var cmpA) "Set")
          (.ivarSet "@h" (.ite (.send (.var cmpA) "compare_by_identity?" []) (.send (.hash [.nil]) "%by_identity" []) (.hash [.nil])))
          (.send setH "clear" []))
-       (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))))),
-   setM "map!" [] [] (setNeedBlockE "map!" (setThawE (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
-     (setIterErrE "cannot replace set during iteration" (setKeyedE
-       (.seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))))))),
-   setM "collect!" [] [] (setNeedBlockE "collect!" (setThawE (.seq (.assign enumR (.arr [])) (.seq (setEachE (enumPushE enumR (.yield [.var enumX])))
-     (setIterErrE "cannot replace set during iteration" (setKeyedE
-       (.seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)))))))),
+       (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self))))
+     -- Enumerable を include した値は、空にしてから要素を足していく
+     (setKeyedE (.seq (.send setH "clear" []) (.seq (setEnumEachE setEnumAddE) .self)))))),
+   setM "map!" [] [] (setMapBangE "map!"),
+   setM "collect!" [] [] (setMapBangE "collect!"),
    setM "delete_if" [] [] (setDelIfE "delete_if" true), setM "reject!" [] [] (setBangE "reject!" true),
    setM "keep_if" [] [] (setDelIfE "keep_if" false), setM "select!" [] [] (setBangE "select!" false),
    setM "filter!" [] [] (setBangE "filter!" false),
@@ -16008,6 +16161,12 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
     -- docs/decisions/2026-12-24-byte-literals.md
     else if g = "chr" then freshChrO mode v ws st
     else (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
+  -- String と同じ名前の Symbol のメソッドは、String なら新しい String を返す（`succ`・`upcase` は Symbol なので、そのまま）
+  | .sym _ =>
+    if strFreshNames.contains g then freshenO true (evalSend mode v g ws) st
+    else match evalSend mode v g ws with
+      | .ok (.str _) => (.error (.outOfModel s!"Symbol#{g} in a position that stores a new String"), st)
+      | r => liftE st r
   | v => (.error (.outOfModel s!"{v.className}#{g} in a position that stores a new String"), st)
 
 /-- `v.%fresh(g, ...)` の引数の形: 1つ目がメソッドの名前の String。 -/
@@ -16027,6 +16186,7 @@ def primSendO (mode : IntMode) (inv : String → List Value → St → Outcome V
     else if f = "<=>" then liftE st (spaceshipL mode v vs)
     else if f = "%fresh" then freshCallO mode v vs st
     else inv (methodKey v.className f) (v :: vs) st
+  | .sym _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else if f = "%fresh" then freshCallO mode v vs st else liftE st (evalSend mode v f vs)
   | _ => if f = "<=>" then liftE st (spaceshipL mode v vs) else liftE st (evalSend mode v f vs)
 
 /-- String の値 `.str s` への呼び出し: ヒープに置くものを作る String のメソッド（`split`・`chars`・`dup`・`%str_new`。
@@ -16540,7 +16700,10 @@ def freezeO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
   | .exc _ _ _ => (.error (.outOfModel "freeze of an exception"), st)
   | v => (.ok v, st)
 
-/-- `v.frozen?`: 凍結の印があるか。Integer・Float・Symbol・nil・true・false・Range・Rational・Complex・Data はいつも凍結している。
+/-- 作ったときに凍結していなくて、`freezeO` が対象外にするクラス。 -/
+def neverFrozen : List String := ["Proc", "Method", "Enumerator", "Thread::Mutex", "Thread::Queue"]
+
+/-- `v.frozen?`: 凍結の印があるか。例外は `freezeO` が対象外にするので、いつも凍結していない。Integer・Float・Symbol・nil・true・false・Range・Rational・Complex・Data はいつも凍結している。
 `.str` は書き換えできる String との同一性を持たない値（リテラルは CRuby と Spinel で違う）、ほかの値オブジェクトも印を持てないので
 意味論の対象外。 -/
 def frozenQO (v : Value) (st : St) : Outcome Value :=
@@ -16553,6 +16716,8 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
     | some (.frozen _ _) => (.ok (.bool true), st)
     | some o =>
       if isDataH st.heap c then (.ok (.bool true), st)
+      -- `freezeO` はこれらを対象外で止めるので、ここに来るのは凍結していないもの
+      else if neverFrozen.contains c then (.ok (.bool false), st)
       else if (match o with
           | .arr _ => c == "Array"
           | .hash _ _ _ => c == "Hash"
@@ -16568,6 +16733,7 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
     -- クラスの値を凍結すると `freezeO` が対象外で止まるので、ここに来るのは凍結していないもの
     else if c == "Class" then (.ok (.bool false), st)
     else (.error (.outOfModel s!"frozen? of an instance of {c}"), st)
+  | .exc _ _ _ => (.ok (.bool false), st)
   | v => (.error (.outOfModel s!"frozen? of a {v.className} without identity"), st)
 
 /-- 書き換えるメソッドの受け手 `v`（`harness/ast.rb` が、組み込みの本体が Ruby の式のブロックつきのメソッド `map!` などの受け手を
@@ -16737,9 +16903,160 @@ def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
         (.error (.exc "ArgumentError" s!"wrong number of arguments (given {vs.length}, expected 0..1)"), st)
       else (.error (.outOfModel s!"new of the class value {c} with {vs.length} argument(s)"), st)
 
+/-! ### 組み込みのメソッドが返す String の同一性と凍結（docs/decisions/2026-12-27-object-identity.md）
+
+意味論の組み込みのメソッドは、書き換えのない値 `.str` を返す。同一性か凍結が見えうる位置では、`harness/fresh_strings.rb` が呼び出し
+`x.g(...)` の値を `nil.%conv("%made", "g", x, 値)` に包み、ここで、CRuby と Spinel が返すのと同じ性質の String にする。表の行は
+`harness/object_identity_check.rb` が CRuby・Spinel と突き合わせる。 -/
+
+/-- 組み込みのメソッドが返す String の性質。 -/
+inductive StrMade where
+  /-- 書き換えできる新しい String -/
+  | fresh
+  /-- 凍結した新しい String -/
+  | freshFrozen
+  /-- 凍結した、いつも同じ String（`kind` が違えば別のもの） -/
+  | cached (kind : String)
+  /-- 凍結した String の表のもの -/
+  | intern
+  /-- 凍結しているが、どの String と同じかが決まらない -/
+  | unsure
+  /-- 何も言えない -/
+  | unknown
+
+/-- `x.g` が返す String `s` の性質。`x` はヒープの String なら中身にしておく。 -/
+def strMade (mode : IntMode) (g : String) (x : Value) (s : String) : StrMade :=
+  let kind (k : String) : StrMade := .cached (match mode with | .cruby => "" | .spinel => k)
+  match x with
+  | .sym _ =>
+    if g = "to_s" ∨ g = "id2name" then (match mode with | .cruby => .fresh | .spinel => .freshFrozen)
+    -- Symbol の名前は、ASCII だけなら US-ASCII で、リテラルとは別のもの
+    else if g = "name" then (if isAscii s then kind "name" else .intern)
+    else if ["inspect", "[]", "slice"].contains g ∨ strFreshNames.contains g then .fresh else .unknown
+  | .bool _ => if g = "to_s" ∨ g = "inspect" then kind "value" else .unknown
+  | .nil => if g = "to_s" then kind "value" else if g = "inspect" then .fresh else .unknown
+  | .str _ => if strFreshNames.contains g ∨ ["inspect", "[]", "slice", "%", "format"].contains g then .fresh else .unknown
+  | .obj "Class" _ => if g = "name" then kind "name" else if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
+  | .obj "Encoding" _ => if g = "name" then .unsure else .unknown
+  | .obj "MatchData" _ =>
+    if g = "string" then .unsure
+    else if ["to_s", "[]", "pre_match", "post_match", "captures", "to_a", "values_at", "names", "inspect"].contains g then .fresh
+    else .unknown
+  | .int _ | .float _ => if ["to_s", "inspect", "chr"].contains g then .fresh else .unknown
+  | .range _ _ _ | .frange _ _ _ | .obj "Rational" _ | .obj "Complex" _ | .obj "Regexp" _ =>
+    if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
+  | .ref "Array" _ => if ["to_s", "inspect", "join"].contains g then .fresh else .unknown
+  | .ref "Hash" _ =>
+    -- String のキーは、しまうときに凍結した写し（表のものなら、それ自身）になる
+    if g = "keys" ∨ g = "key" ∨ g = "%key" then .unsure else if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
+  | _ => .unknown
+
+/-- 性質 `m` の String `s`。 -/
+def strMadeO (m : StrMade) (s : String) (st : St) : Outcome Value :=
+  match m with
+  | .fresh => allocO "String" (.strBuf s) st
+  | .freshFrozen => allocO "String" (.frozen (.strBuf s) true) st
+  | .cached k => cachedO ("%own " ++ k ++ " " ++ s) s st
+  | .intern => internO s st
+  | .unsure => unsureO s st
+  | .unknown => (.ok (.str s), st)
+
+/-- 配列 `xs` の String の要素を、それぞれ `strMade` の性質の String にする。 -/
+def madeElems (mode : IntMode) (g : String) (x : Value) : List Value → St → Outcome (List Value)
+  | [], st => (.ok [], st)
+  | .str s :: r, st =>
+    bindO (strMadeO (strMade mode g x s) s st) fun v st1 => bindO (madeElems mode g x r st1) fun vs st2 => (.ok (v :: vs), st2)
+  | v :: r, st => bindO (madeElems mode g x r st) fun vs st1 => (.ok (v :: vs), st1)
+
+/-- いつも新しい配列を返し、要素の String の性質が `strMade` で決まるメソッド。 -/
+def madeArrNames : List String := ["keys", "captures", "to_a", "values_at", "names"]
+
+/-- `nil.%conv("%made", g, x, v)`: 組み込みのメソッド `x.g(...)` の値 `v` を、その性質の String（`madeArrNames` なら要素も）にする。 -/
+def madeO (mode : IntMode) (g : String) (x v : Value) (st : St) : Outcome Value :=
+  let x := strDeref st.heap x
+  match v with
+  | .str s => strMadeO (strMade mode g x s) s st
+  | .ref "Array" a =>
+    match (if madeArrNames.contains g then arrGetF st.heap a else none), isFrozenAt st.heap a with
+    | some xs, false => bindO (madeElems mode g x xs st) fun ys st1 => (.ok v, st1.setHeap a (.arr ys))
+    | _, _ => (.ok v, st)
+  | v => (.ok v, st)
+
+/-- `-s`・`s.dedup`。凍結していない String は、中身の同じ表の String（なければ足す）。凍結した String は、表のものならそれ自身で、ほかは
+CRuby も Spinel も中身の長さや置き場所で自分か写しかが変わるので、同一性の決まらない値にする。CRuby の表は encoding も分けるので、ASCII だけの
+計算した String（US-ASCII かもしれない）も同じ。Spinel の計算した String はふつう UTF-8 で、クラスや Symbol の名前と encoding の変換のある
+プログラムだけが US-ASCII の String を持つ（`harness/fresh_strings.rb` が `%dedup_any` に読み、CRuby と同じに扱う）。 -/
+def dedupO (mode : IntMode) (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref "String" a =>
+    match strGetF st.heap a with
+    | none => (.error (.outOfModel "-@ of a byte String"), st)
+    | some s =>
+      match identRow (fstrKey s) st.heap with
+      | some w =>
+        if w = v then (.ok v, st) else if isFrozenAt st.heap a = false ∧ (mode = .spinel ∨ isAscii s = false) then (.ok w, st) else unsureO s st
+      | none => if isFrozenAt st.heap a = false ∧ (mode = .spinel ∨ isAscii s = false) then internO s st else unsureO s st
+  | .str s => unsureO s st
+  | v => (.error (.outOfModel s!"dedup of an instance of {v.className}"), st)
+
+/-- `sameObj?` が決めない組の `equal?`。番号のある例外どうしは番号で決まる。Spinel は、int64 の Integer と Float を番地を持たない値として比べる
+（NaN は除く: 配列などにしまうと、しまったものごとの箱になる）。 -/
+def sameRestO (mode : IntMode) (v w : Value) (st : St) : Outcome Value :=
+  match v, w with
+  | .exc _ _ r, .exc _ _ q =>
+    match excIdOf? r, excIdOf? q with
+    | some (.int i), some (.int j) => (.ok (.bool (i == j)), st)
+    | _, _ => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+  | v, w =>
+    if mode = .spinel ∧ v = w ∧ (match v with | .int n => int64Ok n | .float x => !x.isNaN | _ => false) = true then (.ok (.bool true), st)
+    else (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+
+/-- `nilClassConvO` の続き。同一性と凍結（docs/decisions/2026-12-27-object-identity.md）。 -/
+def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  -- `"s".freeze` と、`# frozen_string_literal: true` のリテラル
+  | "%conv", [.str "%fstr", .str s] => internO s st
+  -- `equal?` を書くプログラムのリテラル: CRuby では書き換えできる新しい String、Spinel では表の String
+  | "%conv", [.str "%lit", .str s] => (match mode with | .cruby => allocO "String" (.strBuf s) st | .spinel => internO s st)
+  -- `+x` を書くプログラムのリテラル。CRuby の `+x` は、x が書き換える前のリテラルなら写しを返す。ヒープの String にすると区別できない
+  | "%conv", [.str "%lit_plus", .str s] => (match mode with | .cruby => (.ok (.str s), st) | .spinel => internO s st)
+  | "%conv", [.str "%made", .str g, x, v] => madeO mode g x v st
+  -- `+x` を書くプログラム: CRuby の Symbol#to_s は chilled な String で、`+x` は写しを返す。ヒープの String にすると区別できない
+  | "%conv", [.str "%made_plus", .str g, x, v] =>
+    if mode = .cruby ∧ x.className = "Symbol" ∧ (g = "to_s" ∨ g = "id2name") then (.ok v, st) else madeO mode g x v st
+  -- 2つの配列の要素が、並びも含めて同じ値（オブジェクトなら同じもの）か
+  | "%conv", [.str "%same_items", .ref "Array" a, .ref "Array" b] =>
+    (.ok (.bool (match st.heap[a]?, st.heap[b]? with | some x, some y => x.same y | _, _ => false)), st)
+  | "%conv", [.str "%dedup", v] => dedupO mode v st
+  | "%conv", [.str "%dedup_any", v] => dedupO .cruby v st
+  -- `freeze` を書かないプログラムの MatchData は、凍結していない
+  | "%conv", [.str "%frozen?md", v] =>
+    match v with
+    | .obj "MatchData" _ => (.ok (.bool false), st)
+    | v => frozenQO v st
+  -- 新しく作った例外の番号と、前に作った例外を `raise` する前の印
+  | "%conv", [.str "%exc_id", v] =>
+    match v with
+    | .exc c m r =>
+      if (classAncestorsH st.heap c).any ["StopIteration", "UncaughtThrowError"].contains then (.ok v, st)
+      else (.ok (.exc c m (putExcId r (excIdVal st.heap.length))), { st with heap := st.heap ++ [.const "%excid" .nil] })
+    | v => (.ok v, st)
+  | "%conv", [.str "%exc_old", v] =>
+    match v with
+    | .exc c m r => (.ok (.exc c m (putExcId r (excIdVal none))), st)
+    | v => (.ok v, st)
+  -- ASCII-8BIT の String を、いつもバイト列で持つプログラムの `encoding`（`harness/ast.rb` の `binary_text?`）。Spinel は US-ASCII を
+  -- 持たないので、作り方がわからなくても UTF-8
+  | "%conv", [.str "%encoding_of", v] =>
+    match mode, strDeref st.heap v with
+    | .cruby, .str s => if isAscii s then (.error (.outOfModel "String#encoding of an ASCII-only string (UTF-8 or US-ASCII)"), st)
+      else (.ok (encodingVal "UTF-8"), st)
+    | mode, _ => liftE st (strEncodingE mode st.heap "UTF-8" v)
+  | f, vs => liftE st (coreMissE .nil f vs)
+
 /-- `nilConvO` の続き。クラスの値の比較・`superclass`・`include?`・`new`。1つの `match` の枝が多いと、`simp` が使う等式を作るのに
 時間がかかりすぎるので分ける。 -/
-def nilClassConvO (f : String) (vs : List Value) (st : St) : Outcome Value :=
+def nilClassConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
   -- docs/decisions/2026-12-23-class-hooks.md: クラスの値の比較（右辺がモジュールの名前なら `%class_cmp_mod`）・`superclass`・`new`
   | "%conv", [.str "%class_cmp", .str op, k, w] =>
@@ -16764,7 +17081,7 @@ def nilClassConvO (f : String) (vs : List Value) (st : St) : Outcome Value :=
     match classValOf? k with
     | some c => classNewO c args st
     | none => (.error (.outOfModel "new of a value that is not a class"), st)
-  | f, vs => liftE st (coreMissE .nil f vs)
+  | f, vs => nilIdentO mode f vs st
 
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
@@ -16804,12 +17121,12 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   | "%conv", [.str "%same", v, w] =>
     match sameObj? v w with
     | some b => (.ok (.bool b), st)
-    | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+    | none => sameRestO mode v w st
   -- `freeze` を書くプログラムの `equal?`（docs/decisions/2026-12-22-freeze.md）
   | "%conv", [.str "%same_frozen", v, w] =>
     match (if frozenStrTie st.heap v w then none else sameObj? v w) with
     | some b => (.ok (.bool b), st)
-    | none => (.error (.outOfModel "equal? of values whose identity is not in the semantics"), st)
+    | none => sameRestO mode v w st
   -- 2つの配列の要素が、同じ番地か同じ値か（`==` を呼ばず、`1` と `1.0`、`0.0` と `-0.0` も分ける。`enumrArrSnapE` が使う）
   | "%conv", [.str "%same_elems", .ref "Array" a, .ref "Array" b] =>
     match arrGet st.heap a, arrGet st.heap b with
@@ -16878,7 +17195,7 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
       | none, none => (.error (.outOfModel s!"Array() of an instance of {v.className}"), st)
   -- 正規表現と照合する値（String でも Symbol でも nil でもないもの）を String に直す
   | "%conv", [.str "%re_subject", v] => liftE st ((strArgE v).map .str)
-  | f, vs => nilClassConvO f vs st
+  | f, vs => nilClassConvO mode f vs st
 
 /-- `Array(v)` で `to_a` を呼ぶ値（Range と Hash。`dispatchO` はどちらの `to_a` も本体の表のメソッドで呼ぶ）。 -/
 def convToARecv : List Value → Option Value
@@ -17185,6 +17502,189 @@ def hashFillO (inv : String → List Value → St → Outcome Value) (a : Nat) :
     bindO (if ownKey st.heap k then hashOwnKeyO inv a "[]=" [k, v] st else hashSendO a "[]=" [k, v] st) (fun _ st1 => hashFillO inv a r st1)
   | _, st => (.ok (.ref "Hash" a), st)
 
+/-- 見つかったものの並び `l` から、メソッド `f` の結果を作る。 -/
+def arrSearchRes (f : String) (l : List (Value × Nat)) (st : St) : Outcome Value :=
+  match f with
+  | "include?" => (.ok (.bool !l.isEmpty), st)
+  | "count" => (.ok (.int l.length), st)
+  | "rindex" => (.ok ((l.head?.map (fun p => Value.int p.2)).getD .nil), st)
+  | _ => (.ok ((l.head?.map (·.1)).getD .nil), st)
+
+/-! ### 入れ子の中のオブジェクトの `==`（docs/decisions/2026-12-27-object-identity.md）
+
+配列・Hash・Struct の `==` は、要素ごとに `rb_equal(e, f)` で比べ、要素が `==` を定義したクラスのオブジェクトなら、そのメソッドを
+呼ぶ。`eqH` はメソッドを呼べないので、ここで状態を渡しながら順に比べる。`==` を定義するプログラムの `a == b`・`include?` などを、
+`harness/nested_eq.rb` が `nil.%conv("%nest_eq", a, b)`・`nil.%conv("%nest_find", "include?", xs, x)` に読む。 -/
+
+def nestDeepError : Error := .outOfModel "== between structs nested too deep (or containing themselves)"
+
+/-- 番地 `a`・`b` の中身が、比べている間に変わっていないか。CRuby は変わった中身を読み続けるが、意味論では対象外にする。 -/
+def nestKept (h h' : Heap) (a b : Nat) : Bool :=
+  let same (n : Nat) := match h[n]?, h'[n]? with
+    | some x, some y => x.same y
+    | _, _ => false
+  same a && same b
+
+/-- 値の組を前から順に `eq` で比べ、違うものが見つかったら false。 -/
+def nestAllO (eq : Value → Value → St → Outcome Value) (h : Heap) (a b : Nat) : List (Value × Value) → St → Outcome Value
+  | [], st => (.ok (.bool true), st)
+  | (x, y) :: r, st =>
+    bindO (eq x y st) fun t st1 =>
+      if !nestKept h st1.heap a b then (.error (.outOfModel "== that changes an Array, a Hash or a Struct being compared"), st1)
+      else if t.truthy then nestAllO eq h a b r st1
+      else (.ok (.bool false), st1)
+
+/-- Hash の組の列 `es` の、キーが `fs` にもある組の値の組を並べる。`fs` にないキーが出たら、そこで比べ終わって false なので、
+2つ目の値を `false` にして止める。 -/
+def nestHashPairs (h : Heap) (fs : List (Value × Value)) : List (Value × Value) → Except Error (List (Value × Value) × Bool)
+  | [] => .ok ([], true)
+  | (k, v) :: r =>
+    if isNaNKey k && hasNaNKey fs then .error (.outOfModel "Hash#== with NaN keys on both sides (compared by identity)")
+    else match hashLookupR h fs k with
+      | .ok (some w) => (nestHashPairs h fs r).map (fun t => ((v, w) :: t.1, t.2))
+      | .ok none => .ok ([], false)
+      | .error e => .error e
+
+/-- `nestHashPairs` の組をどれも `eq` で比べる。 -/
+def nestHashO (eq : Value → Value → St → Outcome Value) (a b : Nat) (es fs : List (Value × Value)) (st : St) : Outcome Value :=
+  match nestHashPairs st.heap fs es with
+  | .ok (ps, whole) => bindO (nestAllO eq st.heap a b ps st) fun t st1 => (.ok (.bool (t.truthy && whole)), st1)
+  | .error e => (.error e, st)
+
+/-- 配列・Hash の右辺になる変換（`to_ary`・`to_hash`）を持ちうるオブジェクトか。持つなら CRuby は左右を入れ替えて `==` を呼ぶ。 -/
+def nestConvs (h : Heap) (c : String) : Bool :=
+  ["to_ary", "to_hash", "method_missing", "respond_to?", "respond_to_missing?"].any (definesH h c)
+
+/-- `v == w`。配列・Hash・Struct どうしは中身を `rb_equal`（同じオブジェクトなら真、違えば `==`）で順に比べる。 -/
+def nestEqO (mode : IntMode) (inv : String → List Value → St → Outcome Value) : Nat → Value → Value → St → Outcome Value
+  | 0, _, _, st => (.error nestDeepError, st)
+  | n + 1, v, w, st =>
+    let eq := fun x y s => if (match x with | .ref _ _ => decide (x = y) | _ => false) then (.ok (.bool true), s) else nestEqO mode inv n x y s
+    match v, w with
+    | .float x, .float y =>
+      if x.isNaN && y.isNaN then (.error (.outOfModel "== that compares NaN objects by identity"), st) else binopD mode inv .eq v w st
+    | .ref c a, .ref d b =>
+      -- プログラムに書いた `a == a`（同じオブジェクト）は、定義した `==` を呼ぶ。中身どうしの組は `eq` が先に真にしている
+      if a = b ∧ definesH st.heap c "==" then inv (methodKey c "==") [v, w] st
+      else if cmpClassH st.heap c then binopD mode inv .eq v w st
+      else if a = b then (.ok (.bool true), st)
+      else if c = "Array" ∧ d = "Array" then
+        match arrGetF st.heap a, arrGetF st.heap b with
+        | some xs, some ys => if xs.length = ys.length then nestAllO eq st.heap a b (xs.zip ys) st else (.ok (.bool false), st)
+        | _, _ => (.error danglingError, st)
+      else if c = "Hash" ∧ d = "Hash" then
+        match hashGetF st.heap a, hashGetF st.heap b with
+        | some (es, _, _), some (fs, _, _) => if es.length = fs.length then nestHashO eq a b es fs st else (.ok (.bool false), st)
+        | _, _ => binopD mode inv .eq v w st
+      else match structMembersH st.heap c with
+        | some ms =>
+          if c ≠ d then (.ok (.bool false), st)
+          else nestAllO eq st.heap a b (ms.map fun m => (structField st.heap a m, structField st.heap b m)) st
+        | none =>
+          if (c = "Array" ∨ c = "Hash") ∧ d ≠ "Array" ∧ d ≠ "Hash" ∧ cmpClassH st.heap d then
+            if nestConvs st.heap d then (.error (.outOfModel "== with an object that may convert to an Array or a Hash"), st) else (.ok (.bool false), st)
+          else binopD mode inv .eq v w st
+    | _, _ => binopD mode inv .eq v w st
+
+/-- `rb_equal(v, w)`。 -/
+def nestSameEqO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v w : Value) (st : St) : Outcome Value :=
+  if (match v with | .ref _ _ => decide (v = w) | _ => false) then (.ok (.bool true), st) else nestEqO mode inv (st.heap.length + 1) v w st
+
+/-- 並び `ps`（比べる値, 答え, 位置）を順に見て、`x` と等しいものを集める。`flip` なら `x === e` の向き（`any?(x)` など）。`want` は集める
+答え（`all?(x)` は偽のものを探す）、`stop` は
+最初の1つで止まるか。途中で番地 `a` の中身が変わったら対象外。 -/
+def nestFindRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (h : Heap) (a : Nat) (x : Value) (flip want : Bool) (stop : Nat) :
+    List (Value × Value × Nat) → St → Outcome (List (Value × Nat))
+  | [], st => (.ok [], st)
+  | (e, y, i) :: r, st =>
+    bindO (if flip then nestSameEqO mode inv x e st else nestSameEqO mode inv e x st) fun t st1 =>
+      if !nestKept h st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
+      else if t.truthy == want then
+        if stop ≤ 1 then (.ok [(y, i)], st1)
+        else bindO (nestFindRun mode inv h a x flip want (stop - 1) r st1) fun l st2 => (.ok ((y, i) :: l), st2)
+      else nestFindRun mode inv h a x flip want stop r st1
+
+/-- 配列の `assoc`・`rassoc`: 中の配列の `n` 番目が `x` と等しい、最初の中の配列。`==` が後ろの配列を書き換えることがあるので、`n` 番目は
+比べる直前に読む。途中で番地 `a` の中身が変わったら対象外。 -/
+def nestAssocRun (eq : Value → Value → St → Outcome Value) (h : Heap) (a : Nat) (x : Value) (n : Nat) :
+    List Value → St → Outcome Value
+  | [], st => (.ok .nil, st)
+  | row :: r, st =>
+    match (match row with | .ref "Array" b => (arrGetF st.heap b).bind (·[n]?) | _ => none) with
+    | none => nestAssocRun eq h a x n r st
+    | some e =>
+      bindO (eq e x st) fun t st1 =>
+        if !nestKept h st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
+        else if t.truthy then (.ok row, st1)
+        else nestAssocRun eq h a x n r st1
+
+/-- 番地 `a` の配列（はじめの中身 `xs`）の `delete(x)`。CRuby（`rb_ary_delete`）と Spinel は、前から順に比べながら、残す要素を1つずつ前に
+詰める。詰めている途中の並びは、`==` の中からと、`==` が例外を投げた後に見える。`ks` は残した要素、`last` は最後に消した要素。凍結した配列は、
+はじめて書き込むときに FrozenError。`==` が配列を書き換えたら対象外。 -/
+def arrDeleteRun (eq : Value → Value → St → Outcome Value) (a : Nat) (x : Value) (xs : List Value) :
+    List Value → List Value → Option Value → St → Outcome Value
+  | [], _, none, st => (.ok .nil, st)
+  | [], ks, some v, st =>
+    if (arrGet st.heap a).isSome then (.ok v, st.setHeap a (.arr ks)) else (.error (frozenErr st.heap (.ref "Array" a)), st)
+  | e :: r, ks, last, st =>
+    bindO (eq e x st) fun t st1 =>
+      if !nestKept st.heap st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
+      else if t.truthy then arrDeleteRun eq a x xs r ks (some e) st1
+      else if last.isNone then arrDeleteRun eq a x xs r (ks ++ [e]) last st1
+      else if (arrGet st1.heap a).isSome then
+        arrDeleteRun eq a x xs r (ks ++ [e]) last (st1.setHeap a (.arr (ks ++ e :: xs.drop (ks.length + 1))))
+      else (.error (frozenErr st1.heap (.ref "Array" a)), st1)
+
+/-- 配列・Hash の、引数と `==` で比べて探すメソッド `f`。 -/
+def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (f : String) (r x : Value) (st : St) : Outcome Value :=
+  let oom : Outcome Value := (.error (.outOfModel s!"{r.className}#{f} that compares objects"), st)
+  match r with
+  | .ref "Array" a =>
+    match arrGetF st.heap a with
+    | none => (.error danglingError, st)
+    | some xs =>
+      let all := (xs.zipIdx).map fun p => (p.1, p.1, p.2)
+      let run flip stop ps k (want := true) := bindO (nestFindRun mode inv st.heap a x flip want stop ps st) k
+      let first (l : List (Value × Nat)) (g : Value × Nat → Value) := (l.head?.map g).getD .nil
+      match f with
+      | "include?" | "member?" => run false 1 all fun l s => (.ok (.bool !l.isEmpty), s)
+      | "index" | "find_index" => run false 1 all fun l s => (.ok (first l (fun p => .int p.2)), s)
+      | "rindex" => run false 1 all.reverse fun l s => (.ok (first l (fun p => .int p.2)), s)
+      | "count" => run false (xs.length + 1) all fun l s => (.ok (.int l.length), s)
+      | "delete" => arrDeleteRun (nestSameEqO mode inv) a x xs xs [] none st
+      | "assoc" => nestAssocRun (nestSameEqO mode inv) st.heap a x 0 xs st
+      | "rassoc" => nestAssocRun (nestSameEqO mode inv) st.heap a x 1 xs st
+      | "any?" => run true 1 all fun l s => (.ok (.bool !l.isEmpty), s)
+      | "all?" => run true 1 all (want := false) fun l s => (.ok (.bool l.isEmpty), s)
+      | "none?" => run true 1 all fun l s => (.ok (.bool l.isEmpty), s)
+      | "one?" => run true 2 all fun l s => (.ok (.bool (l.length == 1)), s)
+      | "grep" => run true (xs.length + 1) all fun l s => allocO "Array" (.arr (l.map (·.1))) s
+      | _ => oom
+  | .ref "Hash" a =>
+    match hashGetF st.heap a with
+    | none => oom
+    | some (es, _, _) =>
+      let vals := (es.zipIdx).map fun p => (p.1.2, p.1.1, p.2)
+      -- CRuby の `rassoc` は `x == 値`（`rassoc_i`）、Spinel は `値 == x`
+      let run k := bindO (nestFindRun mode inv st.heap a x (f = "rassoc" && mode == .cruby) true 1 vals st) k
+      match f with
+      | "value?" | "has_value?" => run fun l s => (.ok (.bool !l.isEmpty), s)
+      | "key" => run fun l s => (.ok ((l.head?.map (·.1)).getD .nil), s)
+      | "rassoc" => run fun l s => match l.head?.bind (fun p => es[p.2]?) with
+        | some (k, v) => allocO "Array" (.arr [k, v]) s
+        | none => (.ok .nil, s)
+      | _ => oom
+  | _ => oom
+
+@[simp] def nestConvNames : List String := ["%nest_eq", "%nest_find"]
+
+/-- `nil.%conv(k, vs)` のうち、ユーザーの `==` を呼ぶもの。 -/
+def nestConvO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (k : String) (vs : List Value) (st : St) : Outcome Value :=
+  match k, vs with
+  | "%nest_eq", [v, w] => nestEqO mode inv (st.heap.length + 1) v w st
+  | "%nest_find", [.str f, r, x] => nestFindO mode inv f r x st
+  | _, _ => (.error (.outOfModel s!"{k} with {vs.length} argument(s)"), st)
+
 /-- 内部の呼び出し `nil.%conv(k, …)` のうち、`hash`・`eql?` についてのもの:
 - `%hash x`: `x.hash`
 - `%hash_lit k v k v …`: Hash リテラル
@@ -17358,7 +17858,8 @@ def convO (mode : IntMode) (inv : String → List Value → St → Outcome Value
         | some (c, ws) => inv (ctorName c) (.obj c [] :: ws) st
         | none =>
           if k = "%inspect" then inspectConvO inv v st else
-          if hashConvNames.contains k then hashConvO mode inv k (v :: rest) st else nilConvO mode "%conv" vs st
+          if hashConvNames.contains k then hashConvO mode inv k (v :: rest) st
+          else if nestConvNames.contains k then nestConvO mode inv k (v :: rest) st else nilConvO mode "%conv" vs st
   | [.str "%hash_lit"] => allocO "Hash" (.hash [] .nil 0) st
   | _ => nilConvO mode "%conv" vs st
 
@@ -18196,28 +18697,15 @@ def arrSearchRun (mode : IntMode) (inv : String → List Value → St → Outcom
         else bindO (arrSearchRun mode inv a xs x first r st1) fun l st2 => (.ok ((y, i) :: l), st2)
       else arrSearchRun mode inv a xs x first r st1
 
-/-- 見つかったものの並び `l` から、メソッド `f` の結果を作る。 -/
-def arrSearchRes (a : Nat) (xs : List Value) (f : String) (l : List (Value × Nat)) (st : St) : Outcome Value :=
-  match f with
-  | "include?" => (.ok (.bool !l.isEmpty), st)
-  | "count" => (.ok (.int l.length), st)
-  | "rindex" => (.ok ((l.head?.map (fun p => Value.int p.2)).getD .nil), st)
-  | "delete" =>
-    if l.isEmpty then (.ok .nil, st)
-    else match arrGet st.heap a with
-      | some _ => (.ok ((l.getLast?.map (·.1)).getD .nil),
-          st.setHeap a (.arr ((xs.zipIdx.filter (fun p => !(l.any (fun q => q.2 == p.2)))).map (·.1))))
-      | none => (.error (.outOfModel "Array#delete on a frozen Array"), st)
-  | _ => (.ok ((l.head?.map (·.1)).getD .nil), st)
-
 /-- 配列への `isArrSearch` のメソッド。 -/
 def arrSearchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   match arrSearchRoute st.heap a f vs with
   | some (xs, x) =>
+    if f = "assoc" ∨ f = "rassoc" then nestAssocRun (rbEqualO mode inv) st.heap a x (if f = "assoc" then 0 else 1) xs st else
+    if f = "delete" then arrDeleteRun (rbEqualO mode inv) a x xs xs [] none st else
     let ps := (arrSearchCands st.heap f xs).zipIdx
-    let first := f != "count" && f != "delete"
-    bindO (arrSearchRun mode inv a xs x first (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes a xs f)
+    bindO (arrSearchRun mode inv a xs x (f != "count") (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes f)
   | none =>
     match f, vs with
     -- 要素の `<=>` がメソッドの呼び出しになるときは、順に呼ぶ（`cmpSendO`）

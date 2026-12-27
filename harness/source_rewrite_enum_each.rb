@@ -120,12 +120,28 @@ module SourceRewrite
     # 値をいくつ渡したかが見えるものと、each を直接呼んで1つ目の値だけを使うもの
     UNPACKED = /\b(?:lazy|next_values|peek_values|method|instance_method|send|__send__|public_send|zip|instance_eval|instance_exec|class_eval|define_method|alias|alias_method|undef|undef_method|remove_method|prepend|Lazy)\b/n
 
+    # 文字列を、定数かメソッドの名前として使いうる呼び出し
+    NAMED = /\b(?:const_get|const_source_location|to_sym|intern|to_proc|inject|reduce|\w*eval)\b/n
+
     private
+
+    # Set を使いうるファイルか。Spinel の Set の演算は each の1つ目の値だけを使うので、`yield a, b` をまとめられない
+    def set?
+      names = %w[Set to_set]
+      @nodes.any? do |n|
+        case n
+        when Prism::ConstantReadNode, Prism::ConstantPathNode then n.name == :Set
+        when Prism::CallNode then n.name == :to_set
+        when Prism::SymbolNode then names.include?(n.unescaped)
+        when Prism::StringNode then names.include?(n.unescaped) && code.match?(NAMED)
+        end
+      end
+    end
 
     def plan
       @eachs = enumerable_eachs
       @many = @eachs.select { |_, d| yields(d).any? { |y| arguments(y).size > 1 } }
-      return if @many.empty? || code.match?(UNPACKED)
+      return if @many.empty? || code.match?(UNPACKED) || set?
       return if @nodes.of(Prism::DefNode, Prism::ClassNode).any? { |n| (n.is_a?(Prism::DefNode) && RAW.include?(n.name) && !@eachs.value?(n) && n.name != :each) || (n.is_a?(Prism::ClassNode) && CORE_NAMES.include?(n.name)) }
       return if @nodes.grep(Prism::DefNode).any? { |d| d.name == :each && d.parameters&.block }
 

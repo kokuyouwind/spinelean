@@ -164,7 +164,8 @@ class ProgramGen
     return var(:ascii) if var(:ascii) && @rng.rand(3).zero?
     base = pick("#{num}.to_s", "nil.to_s", ":ab.to_s", "true.to_s", "1.5.to_s", "#{num}.inspect")
     return base if d.zero?
-    pick(base, "#{ascii(d - 1)}.#{pick('reverse', 'upcase', 'strip', 'succ', 'dup', 'ljust(4)', 'rjust(4, "0")', 'sub("1", "a")', 'gsub(/1/, "b")', 'slice(0)', 'to_s')}", "#{ascii(d - 1)}[0]",
+    # 空の String の `[0]` は nil。nil を `<<` に渡すと、Spinel は TypeError にしない（報告候補 2026-12-26-append-nilable-string）ので、String に直す
+    pick(base, "#{ascii(d - 1)}.#{pick('reverse', 'upcase', 'strip', 'succ', 'dup', 'ljust(4)', 'rjust(4, "0")', 'sub("1", "a")', 'gsub(/1/, "b")', 'slice(0).to_s', 'to_s')}", "#{ascii(d - 1)}[0].to_s",
          "(#{ascii(d - 1)} + #{pick('"a"', ascii(d - 1))})", "\"\#{#{num}}\#{#{num}}\"")
   end
 

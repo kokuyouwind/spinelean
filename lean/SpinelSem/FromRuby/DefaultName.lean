@@ -10,7 +10,7 @@ open SpinelSem
 def «guest_name?» : MethodDef where
   name := "guest_name?"
   params := ["name"]
-  body := (.seq (.assign "shown" (.orOp (.var "name") (.send .nil "%conv" [(.str "%freeze"), (.send (.str "guest") "%str_new" [])]))) (.send .nil "%conv" [(.str "%frozen?"), (.var "shown")]))
+  body := (.seq (.assign "shown" (.orOp (.var "name") (.send .nil "%conv" [(.str "%fstr"), (.str "guest")]))) (.send .nil "%conv" [(.str "%frozen?"), (.var "shown")]))
 
 /-- `def pick(flag, s)` -/
 def «pick» : MethodDef where
@@ -30,7 +30,7 @@ def program : Program := [
   .expr (.assign "t" (.call "pick" [(.bool false), (.var "s")])),
   .expr (.send (.var "t") "<<" [(.str "?")]),
   .expr (.pOut [(.var "t"), (.var "s")]),
-  .expr (.rescue (.seq (.assign "u" (.orOp (.bool false) (.send .nil "%conv" [(.str "%freeze"), (.send (.str "lit") "%str_new" [])]))) (.send (.var "u") "<<" [(.str "x")])) [{ classes := ["FrozenError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])])]
+  .expr (.rescue (.seq (.assign "u" (.orOp (.bool false) (.send .nil "%conv" [(.str "%fstr"), (.str "lit")]))) (.send (.var "u") "<<" [(.str "x")])) [{ classes := ["FrozenError"], var := some (.var "e") }] [(.seq (.assign "e" (.send .nil "%conv" [(.str "%exc_id"), (.var "e")])) (.puts [(.send (.var "e") "message" [])]))])]
 
 end SpinelSem.FromRuby.DefaultName
 
@@ -42,7 +42,7 @@ open SpinelSem
 
 /-- `def guest_name?(name)` を翻訳した Lean のコード（引数はローカル変数 `name`）。 -/
 def «guest_name?» (call : Callee) : RubyM Value := do
-  let _ ← assign "shown" (← orM (do var "name") (do dispatch call .nil "%conv" [← strLit "%freeze", ← dispatch call (← strLit "guest") "%str_new" []]))
+  let _ ← assign "shown" (← orM (do var "name") (do dispatch call .nil "%conv" [← strLit "%fstr", ← strLit "guest"]))
   dispatch call .nil "%conv" [← strLit "%frozen?", ← var "shown"]
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/

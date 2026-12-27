@@ -26,7 +26,7 @@ theorem evalSend_exc_exception (mode : IntMode) (c m : String) (r : Value) :
   simp [evalSend, evalSendMore, excSend0]
 
 theorem evalSend_exc_exception_msg (mode : IntMode) (c m m' : String) (r : Value) :
-    evalSend mode (.exc c m r) "exception" [.str m'] = .ok (.exc c m' r) := by
+    evalSend mode (.exc c m r) "exception" [.str m'] = .ok (.exc c m' (dropExcId r)) := by
   simp [evalSend, evalSendMore, excSend1, excMsg?]
 
 theorem evalSend_exc_new_message (mode : IntMode) (c m : String) :

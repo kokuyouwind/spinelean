@@ -223,6 +223,7 @@ import SpinelSem.NoWhile
 import SpinelSem.NumCaseEqLemmas
 import SpinelSem.NumMixLemmas
 import SpinelSem.NumObjectEqLemmas
+import SpinelSem.ObjectIdentityLemmas
 import SpinelSem.ObjectIntrospectLemmas
 import SpinelSem.OutputCheck
 import SpinelSem.PLemmas
