@@ -153,6 +153,8 @@ end
 def outside?(a, b)
   return true if b[2].start_with?(MARK) && a[0].start_with?(b[0])
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
+  # 値にするためにクラスにしたモジュールを、値にしたクラスの `include?` に渡した。意味論のクラスの値に `include?` はない
+  return true if b[2].start_with?("wrong argument type Class (expected Module)")
   # Enumerator の代わりのクラス（harness/source_rewrite_stored_enums.rb）にないメソッド。意味論も、定義のないメソッドは対象外にする
   return true if b[2].match?(/\Aundefined method '.*' for an instance of Stored(?:__sr_|::)v\b/)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
@@ -169,6 +171,13 @@ end
 # Struct の段だけの違い。自分を中に持つ Struct の比較は意味論では燃料切れ、`dig` のないオブジェクトの dig は対象外で止まり、違う値は出ない
 def struct_stop?(a, b) = b[1] != 0 && b[2].match?(/\Astack level too deep|\Aundefined method 'dig' for /) && a[0].start_with?(b[0])
 
+# モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は、CRuby では M そのもの
+def module_values(text)
+  code = text.b
+  names = code.scan(/\bmodule\s+([A-Z]\w*)/n).flatten.uniq
+  names.empty? ? text : code.gsub(/\b(#{Regexp.union(names)})#{SourceRewrite::PREFIX}v\b/n) { $1 }.force_encoding(text.encoding)
+end
+
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
 # 起動を使い回して同じにならなければ、1本ずつ起動して比べ直す
 def check(dir, f, skip, how, warm: true)
@@ -181,7 +190,9 @@ def check(dir, f, skip, how, warm: true)
   return [false, false, false, nil] if new == src
 
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
-  streams = new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
+  # `Warning[…]` のはじめの値は、警告を消す `-W0` で変わる
+  streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
+  new = module_values(new)
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
   a = run_text(dir, f, src, streams, record:, recording: !record.nil?, warm:)

@@ -72,6 +72,8 @@ module SourceRewrite
         next unless (first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)) && first.unescaped.match?(/\A[a-z_]\w*[?!]?\z/)
 
         name = first.unescaped.to_sym
+        # extend したモジュールの、同じ名前の private なメソッドかもしれない
+        next if !PUBLIC.include?(name) && code.match?(/\bextend\b/n)
         next unless PUBLIC.include?(name) ? !method_names.include?(name) || class_functions(n.receiver.name).include?(name) : class_functions(n.receiver.name).include?(name)
 
         block = n.block

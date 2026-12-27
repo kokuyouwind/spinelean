@@ -45,7 +45,8 @@ module SourceRewrite
       return false if method_names.include?(n.name) || n.block || n.receiver.nil? || n.safe_navigation?
       return n.arguments.nil? if ASKS.include?(n.name) || n.name == :superclass && class_name?(n.receiver)
 
-      n.name == :include? && class_name?(n.receiver) && n.arguments&.arguments&.size == 1 && !n.arguments.arguments[0].is_a?(Prism::SplatNode) && !n.arguments.arguments[0].is_a?(Prism::KeywordHashNode)
+      # Enumerable を extend したクラスの include? は、要素を探す
+      n.name == :include? && class_name?(n.receiver) && !code.match?(/\bextend\b/n) && n.arguments&.arguments&.size == 1 && !n.arguments.arguments[0].is_a?(Prism::SplatNode) && !n.arguments.arguments[0].is_a?(Prism::KeywordHashNode)
     end
 
     def class_name?(r) = r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)

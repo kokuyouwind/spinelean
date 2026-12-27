@@ -12,6 +12,9 @@ module SourceRewrite
     # CRuby の値は US-ASCII、Spinel の値は UTF-8 なので、エンコーディングが見えるもの
     ENCODED = /encod|\bEncoding\b|\bMarshal\b|\bpack\b|\bset_trace_func\b/n
 
+    # 自分を別のプロセスで動かしうるもの。子のプロセスの処理系は、ここからはわからない
+    CHILD = /\b(?:spawn|popen|popen2e?|popen3|capture2e?|capture3|system|exec|fork)\b/n
+
     private
 
     def plan
@@ -19,7 +22,7 @@ module SourceRewrite
 
       reads = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| NAMES.include?(n.name) }
       names = NAMES & (reads.map(&:name) + named)
-      return if names.empty? || code.match?(ENCODED) || assigned?(names)
+      return if names.empty? || code.match?(ENCODED) || code.match?(CHILD) || assigned?(names)
 
       written = @nodes.of(Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantOrWriteNode).map(&:name)
       # クラスやモジュールの中に同じ名前の定数があれば、参照はそのままにする

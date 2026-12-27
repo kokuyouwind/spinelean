@@ -109,7 +109,16 @@ module SourceRewrite
       @edits[n] = -> { "#{PREFIX}#{name}(#{as.map { _1.is_a?(String) ? _1 : text(_1) }.join(", ")})" }
     end
 
+    # 既定のエンコーディングを変えうるか、Warning を値として使うか。どちらも、書いた先がこの段から見えない
+    def changed_state?(k)
+      return @nodes.of(Prism::CallNode, Prism::CallTargetNode).any? { |n| %i[default_external= default_internal=].include?(n.name) && !(n.is_a?(Prism::CallNode) && n.arguments&.arguments&.first.is_a?(Prism::NilNode) && n.name == :default_internal=) } || code.match?(/[:"']default_\w+ternal=/n) if k == :Encoding
+
+      k == :Warning && @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |c| c.name == :Warning && !(@parent[c].is_a?(Prism::CallNode) && @parent[c].receiver.equal?(c)) }
+    end
+
     def rewrite(n, k, as)
+      return if (@changed_state ||= {}).fetch(k) { @changed_state[k] = changed_state?(k) }
+
       as = as.flat_map { |a| a.is_a?(Prism::SplatNode) && a.expression.is_a?(Prism::ArrayNode) ? a.expression.elements : [a] }
       return array(n) if k == :Array && n.name == :[] && as.none? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) || a.is_a?(Prism::SplatNode) && a.expression.nil? }
       return if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
@@ -162,9 +171,25 @@ module SourceRewrite
       calls.reject! { |n| n.name == :printf } if method_names.intersect?(%i[format sprintf print])
       return if calls.empty? || code.match?(/\bBasicObject\b|\brefine\b/n) || @nodes.of(Prism::ModuleNode, Prism::ConstantWriteNode).any? { |n| n.name == :Kernel && !@parent[@parent[n]].is_a?(Prism::ProgramNode) }
 
+      return if kernel_changed? || core_owner?(calls.map(&:name))
+
       @used = {}
       calls.each { |n| method_names.include?(n.name) ? by_main(n) : bare(n) }
       prepend_definitions { @used.map { |(m, size), name| (ps = Array.new(size) { "a#{_1}" }.join(", ")) && "#{name} = lambda {#{" |#{ps}|" if size > 0} #{m}(#{ps}) };" }.join(" ") } unless @used.empty?
+    end
+
+    # Kernel 自身のメソッドを定義し直しうるか
+    def kernel_changed?
+      code.match?(/\bdef\s+(?:::)?Kernel\s*\.|<<\s*(?:::)?Kernel\b|\bKernel\s*\.\s*(?:singleton_class|define_singleton_method|extend|instance_eval|class_eval|module_eval|instance_exec|class_exec|module_exec)\b/n)
+    end
+
+    # 開き直すか継承する組み込みのクラスが、同じ名前の自分のメソッドを持つか（`Thread#raise`・`IO#puts`・`Random#rand`）
+    def core_owner?(names)
+      @nodes.grep(Prism::ClassNode).flat_map { |c| [c.constant_path, c.superclass] }.any? do |c|
+        next unless c.respond_to?(:name) && (c.name == :StringIO || CORE_NAMES.include?(c.name) && Object.const_defined?(c.name)) && (k = c.name == :StringIO ? IO : Object.const_get(c.name)).is_a?(Class)
+
+        names.any? { |m| (k.method_defined?(m) || k.private_method_defined?(m)) && k.instance_method(m).owner != Kernel }
+      end
     end
 
     def bare(n)
