@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 1402 | 83.2% |
-| 不一致 | 0 | 0.0% |
+| 一致 | 1409 | 83.6% |
+| 不一致 | 1 | 0.1% |
 | 仕様差 | 0 | 0.0% |
-| fuel 切れ | 6 | 0.4% |
-| 意味論の対象外 | 27 | 1.6% |
-| 読めない | 251 | 14.9% |
+| fuel 切れ | 7 | 0.4% |
+| 意味論の対象外 | 26 | 1.5% |
+| 読めない | 243 | 14.4% |
 | 合計 | 1686 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -27,10 +27,10 @@
 | `Object` は Ruby の組み込みの名前なので、クラス名にできません | 4 |
 | `super` は、継承したクラスのメソッドの中でだけ書けます | 4 |
 | constant method Ractor.current | 4 |
-| 組み込みメソッド `object_id` は spinelean の Ruby にありません | 4 |
 | Kernel のメソッド `binding` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 3 |
 | Prism::ClassNode | 3 |
 | Ruby が暗黙に呼ぶフックのうち `def self.const_missing` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`。`prepended` などは、動く所が文面から全部わかるとき） | 3 |
+| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 3 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
@@ -50,4 +50,8 @@
 | NilClass#%oom:Thread#kill with N argument | 1 |
 | NilClass#%oom:a Thread that ends with a locked Mutex with N argument | 1 |
 | NilClass#%oom:a value with a conversion method with N argument | 1 |
-| TypeError#backtrace of a raised exception | 1 |
+| NilClass#%oom:instance_variable_set of a value that is not an object of a class in this file with N argument | 1 |
+
+## 不一致（意味論の誤りの候補。1 件のうち先頭 30 件）
+
+- test_yjit.rb:1843
