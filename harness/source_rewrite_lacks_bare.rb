@@ -103,11 +103,10 @@ module SourceRewrite
       nil
     end
 
-    # モジュールを入れる文 x のあるクラスが、本体の def で name を定義するか
+    # モジュールを入れる文 x のあるクラスが name を持つか。わからなければ持つとみなす（持たないクラスがあれば、ast.rb が読まない）
     def supplied?(x, name)
       c = enclosing(x, *OUTS)
-      x.receiver.nil? && x.name == :include && c.is_a?(Prism::ClassNode) && simple?(c) && !CORE_NAMES.include?(c.name) &&
-        (c.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == name }
+      x.receiver.nil? && x.name == :include && c.is_a?(Prism::ClassNode) && simple?(c) && known_above?(c, name, false)
     end
 
     # クラスの本体の def と attr のほかに、メソッドを足すものがあるか
