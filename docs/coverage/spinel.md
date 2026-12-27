@@ -4,59 +4,62 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 9266 | 54.8% |
+| 一致 | 9556 | 56.5% |
 | 不一致 | 0 | 0.0% |
-| 仕様差 | 27 | 0.2% |
-| fuel 切れ | 82 | 0.5% |
-| 意味論の対象外 | 1330 | 7.9% |
-| 読めない | 6216 | 36.7% |
+| 仕様差 | 30 | 0.2% |
+| fuel 切れ | 78 | 0.5% |
+| 意味論の対象外 | 1272 | 7.5% |
+| 読めない | 5985 | 35.4% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 444 |
+| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 432 |
 | Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 401 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 176 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 166 |
-| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 121 |
-| block on a constant | 106 |
-| Prism::DefNode | 90 |
-| class body Prism::SingletonClassNode | 87 |
-| クラスに使えないメソッド名 | 85 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 175 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 169 |
+| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 106 |
+| block on a constant | 103 |
+| Prism::DefNode | 91 |
+| class body Prism::SingletonClassNode | 90 |
+| クラスに使えないメソッド名 | 87 |
 | Prism::SingletonClassNode | 78 |
 | どの順に切り替わっても結果が同じだと、文面から言えないスレッドです | 75 |
-| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 70 |
 | Prism::ClassNode | 69 |
-| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 62 |
-| 必須の引数・既定値つきの引数・rest 引数（`*args`）・`&blk` のほかの引数（keywords）は、ここでは読めません | 57 |
+| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 67 |
+| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 64 |
+| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 56 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| equal? of values whose identity is not in the semantics | 45 |
-| frozen? of a String without identity | 41 |
-| String#encoding of an ASCII-only string | 31 |
-| NilClass#%oom:a value with a conversion method with N argument | 16 |
-| == that calls Comparable#== or compares NaN objects by identity | 15 |
+| equal? of values whose identity is not in the semantics | 22 |
+| NilClass#%oom:a value with a conversion method with N argument | 17 |
 | NilClass#%oom:whether a file exists before the program writes it with N argument | 15 |
-| String#<< with N argument | 13 |
+| frozen? of a String without identity | 15 |
+| String#<< with N argument | 12 |
 | passing a Proc with & to a method without a &block parameter | 12 |
-| == between objects compares identity, which the semantics does not model | 11 |
 | a Rational or Complex part this large in Spinel mode | 11 |
-| FrozenError for an object that is not shown in the semantics | 10 |
 | class definition outside the spinelean subset | 9 |
 | integer overflow in a program with while | 9 |
 | interpolation of an object | 9 |
 | Array#send with N argument | 8 |
+| NilClass#%oom:optional block parameters on an Enumerator or an Enumerable object with N argument | 8 |
+| a Hash key other than Integer, String or Symbol | 8 |
+| the regular expression / | 8 |
+| NilClass#%oom:*x with more than N elements with N argument | 7 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）
 
 - class_value_method_call.rb: クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）
+- defer_refusals_source_marker.rb: Spinel 固有と印のあるテスト: Spinel refuses Proc#ruby2_keywords and this file defers the refusal to run time; CRuby's ruby2_keywords answers the proc and raises nothing
+- enum_slice_pattern_const_deep_parent.rb: Spinel 固有と印のあるテスト: a path of two segments under a call in the pattern of slice_after/slice_before leaves the eager to_a route unused and raises NoMethodError, where CRuby returns []
 - hash_merge_into_refuses_foreign_kind.rb: Spinel 固有と印のあるテスト: CRuby's Hash takes every key; a hash Spinel typed narrower raises instead of dropping the entry
 - instance_eval_stored_block_ambiguous.rb: Spinel 固有と印のあるテスト: each block below reaches instance_eval through a table Spinel cannot trace to its literal, so the run-time check raises NotImplementedError where CRuby runs the block
+- instance_eval_stored_block_param_ambiguous.rb: Spinel 固有と印のあるテスト: each block below reaches instance_eval through a table passed in a way Spinel cannot trace to its literal, so the run-time check raises NotImplementedError where CRuby runs the block
 - int_overflow_const_divisor.rb: Spinel 固有と印のあるテスト: the default Integer overflow policy raises RangeError.
 - int_shr_negative_literal_raises.rb: Spinel 固有と印のあるテスト: the default Integer overflow policy raises RangeError.
 - io_buffer_set_value_inline.rb: 書き込めない IO::Buffer に負の位置で書くときの例外が、期待する出力では AccessError、CRuby 4.0.4 では ArgumentError
