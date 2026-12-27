@@ -172,6 +172,8 @@ module SourceRewrite
       return composed(n, as) if n.receiver && !counted?(n) && (n.name == :>> && !as[0].is_a?(Prism::IntegerNode) || n.name == :<< && callable?(n.receiver))
       return converted(n, as) if %i[curry to_proc].include?(n.name) && n.receiver
       raise GiveUp if %i[inject reduce].include?(n.name) && as.any? { |a| a.is_a?(Prism::SymbolNode) && asks_proc?(a.unescaped.to_sym) }
+      # `find(f)` と `Enumerator.new(f)` は、f を引数なしで呼ぶ
+      raise GiveUp if %i[find detect].include?(n.name) && as.any? || n.name == :new && as.any? && n.receiver&.slice&.delete_prefix("::") == "Enumerator"
       raise GiveUp if MATCHERS.include?(n.name) && !as.all? { still?(_1) }
       raise GiveUp if %i[alias_method method public_method singleton_method instance_exec instance_eval].include?(n.name) && !as.none? && !named_method?(n, as)
 
@@ -335,7 +337,7 @@ module SourceRewrite
       !ws.empty? && ws.all? { |w| w.respond_to?(:value) && (w.value.is_a?(Prism::ArrayNode) || w.value.is_a?(Prism::StringNode)) }
     end
 
-    # 受け手が Proc なら、意味論の対象外で止める
+    # 受け手が Proc なら、意味論の対象外で止める。Symbol も、名前が to_proc なら配列で受け取らない Proc ができるので、止める
     def hold(n)
       raise GiveUp if n.safe_navigation?
 
@@ -381,6 +383,8 @@ module SourceRewrite
       own = c.is_a?(Prism::SuperNode) || (!owners && !core?(c))
       @used[BLOCK] = true if own && !e.is_a?(Prism::SymbolNode) && !seen_block?(e)
       return @edits[c.block] = -> { "&#{passed_text(e)}" } if own
+      # 自作のメソッドに届くと、Symbol から作った、配列で受け取らない Proc が渡る
+      raise GiveUp if owners && e.is_a?(Prism::SymbolNode)
       return called_symbol(c, e) if e.is_a?(Prism::SymbolNode)
       return @edits[c] = -> { passed_text(e) } if %i[proc].include?(c.name) && c.receiver.nil?
       raise GiveUp if heredocs_in?(c) || c.safe_navigation?
@@ -553,7 +557,7 @@ module SourceRewrite
 
     def helpers
       out = +""
-      out << "def #{HELD}(x); #{PREFIX}out_of_model(\"a Proc called where the rewriting does not see it\") if x.is_a?(Proc); x; end; " if @used[HELD]
+      out << "def #{HELD}(x); #{PREFIX}out_of_model(\"a Proc called where the rewriting does not see it\") if x.is_a?(Proc) || x.is_a?(Symbol); x; end; " if @used[HELD]
       out << "def #{BLOCK}(f); return(f) if f.nil? || f.is_a?(Proc); #{"return(#{PREFIX}to_proc(f)) if f.is_a?(Symbol); " if code.include?("def #{PREFIX}to_proc(v);")}" \
              "raise(TypeError, \"no implicit conversion of \#{f.class} into Proc\") unless f.is_a?(Symbol) || f.is_a?(Hash) || f.is_a?(Method); #{PREFIX}out_of_model(\"& on a value that is not a Proc\"); end; " if @used[BLOCK]
       more = "#{", nil" if @mode == :pass}#{", b" if @takes_block}"

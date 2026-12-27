@@ -49,10 +49,11 @@ theorem table_exec_call {ms : Methods} {k : Nat} {p : Nat} {ps : List String} {b
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc false ps body env))
     (hb : denote (table ms k) body c { st with env := bindParams (rebindSelf s env) ps (yieldArgs ps ws st.heap) } = (.ok v, st2))
-    (hp : body.hasProcRet = false := by no_proc_ret) :
+    (hp : body.hasProcRet = false := by no_proc_ret)
+    (hr : procRest? ps = none := by no_proc_rest) :
     table ms (k + 1) procCallName (selfMark s :: .ref "Proc" p :: ws) c st =
       (.ok v, { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, procApplyO, selfMark, hh, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, procCallO, hr, procApplyO, selfMark, hh, hb, hp]
 
 end SpinelSem

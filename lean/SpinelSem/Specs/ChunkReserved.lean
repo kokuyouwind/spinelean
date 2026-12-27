@@ -70,7 +70,7 @@ theorem neg_proc_call {k' L : Nat} {P0 : Env} {c' : Ctx} {s : St} (n : Int)
     · simp [negBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, negKey, binop, binopO,
         evalBinOp, intBinOp, liftE, symLit]
     · simp [negBody, denote, rubym, bindParams, var_run, Env.lookup_set_self, h0, negKey, binop, binopO,
-        evalBinOp, intBinOp, liftE, symLit, dispatch, dispatchO, primSendO, evalSend_even, denoteArgs_nil]
+        evalBinOp, intBinOp, liftE, symLit, dispatch, dispatchO, primSendO, runtimeName, evalSend_even, denoteArgs_nil]
       have hbm : isBuiltinMethod (Value.int n).className "even?" = true := by
         simp [Value.className, isBuiltinMethod, builtinMethodNames]
       simp [hbm]

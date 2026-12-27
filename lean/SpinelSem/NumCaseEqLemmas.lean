@@ -23,7 +23,7 @@ theorem int_eqq_run {ms : Methods} {k : Nat} {n : Int} {w v : Value} {c : Ctx} {
   have hb : isBuiltinMethod "Integer" "===" = false := by decide
   have hpr : (Expr.opCall .eq .self (.var cmpA)).hasProcRet = false := by decide
   simp only [selfKey, cmpA] at h
-  simp [dispatch, dispatchO, primSendO, Value.className, hb]
+  simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, hb]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_intEqq, invokeBuiltinO, invokeDefO, enumMethod]
   simp only [hpr, withHomeO_false]

@@ -46,7 +46,7 @@ module SourceRewrite
       kind, c = context(n)
       return if kind.nil? || (c && (kind == :module ? own_name?(c, n.name, false) || Module.private_method_defined?(n.name) : known_above?(c, n.name, kind == :single)))
       # 開き直した組み込みのクラスの self は、下の組み込みのクラスの値かもしれない（`class Object; def f = chars; end`）
-      return if c && CORE_NAMES.include?(c.name) && BUILTIN[n.name]
+      return if c && CORE_NAMES.include?(c.name) && BUILTIN[n.name] && core_below?(c.name, n.name)
 
       # モジュールは、同じ名前のメソッドを持つ組み込みのクラスにも入れられる
       if unknown_name?(n) && !(kind == :module && BUILTIN[n.name]) then details? && !n.variable_call? && c ? sent(n) : nowhere(n, kind)
@@ -54,6 +54,12 @@ module SourceRewrite
       elsif c && defined_below?(c, n.name, kind == :single) then below(n, kind, c)
       elsif c then elsewhere(n, kind, c)
       end
+    end
+
+    # 組み込みのクラス k の値が name を持ちうるか
+    def core_below?(k, name)
+      cores = CORE_NAMES.filter_map { |c| Object.const_get(c) if Object.const_defined?(c) }.grep(Class)
+      !cores.include?(core = Object.const_get(k)) || cores.any? { |c| c <= core && (c.method_defined?(name) || c.private_method_defined?(name)) }
     end
 
     # `f(1)` と `self.f(1)` は、f がないときも同じ NoMethodError になる
@@ -68,11 +74,39 @@ module SourceRewrite
 
     # モジュール m のメソッドの中の呼び出し。入れた先のクラスのメソッドを呼ぶ
     def in_module(n, m)
-      return if late_methods? || @nodes.grep(Prism::ModuleNode).any? { |x| x.name != m.name && CORE_NAMES.include?(x.name) }
-      return sent(n) unless n.variable_call? && rescued? == :yes
+      return in_includer(n, m) if n.variable_call? && rescued? == :yes
 
-      # `f` だけの呼び出しは、メソッドがなければ NameError になる。どこにも入れないモジュールのメソッドは動かない
-      sent(n) if @nodes.of(Prism::CallNode).none? { |x| %i[include extend prepend].include?(x.name) && arguments(x).any? { |a| a.slice == m.name.to_s } }
+      sent(n) unless late_methods? || @nodes.grep(Prism::ModuleNode).any? { |x| x.name != m.name && CORE_NAMES.include?(x.name) }
+    end
+
+    # `f` だけの呼び出しは、入れた先のクラスがメソッドを持たなければ NameError になる。どこにも入れないモジュールのメソッドは動かない
+    def in_includer(n, m)
+      places = @nodes.of(Prism::CallNode).select { |x| %i[include extend prepend].include?(x.name) && arguments(x).any? { |a| a.slice == m.name.to_s } }
+      return (sent(n) unless late_methods?) if places.empty?
+      return if places.all? { |x| supplied?(x, n.name) } || method_names.include?(:respond_to?) || method_names.include?(:respond_to_missing?)
+
+      # 足した raise の例外は名前や受け手を持たないので、それを読むファイルでは対象外にする
+      hidden = hidden_in(n.name)
+      lacking = hidden.nil? || details? || renamed_kind? ? "#{PREFIX}out_of_model(\"a variable or method that may not be defined\")" : raising(n, :module)
+      known = "self.respond_to?(:#{n.name})#{" || [#{hidden.map { |k| k.to_s.inspect }.join(", ")}].index(self.class.to_s)" if hidden&.any?}"
+      @edits[n] = -> { "(#{known} ? self.#{n.name} : #{lacking})".b }
+    end
+
+    # name を private か protected で持つクラスの名前。文面からわからなければ nil
+    def hidden_in(name)
+      return [] unless code.match?(/\b(?:private|protected|private_class_method)\b/n)
+      return if code.match?(/\bprivate_class_method\b|<<\s*self\b/n)
+
+      read_spaces
+      @nodes.grep(Prism::ClassNode).map(&:name).uniq.select { |k| table(k, false).hidden.include?(name.to_s) }
+    rescue GiveUp
+      nil
+    end
+
+    # モジュールを入れる文 x のあるクラスが name を持つか。わからなければ持つとみなす（持たないクラスがあれば、ast.rb が読まない）
+    def supplied?(x, name)
+      c = enclosing(x, *OUTS)
+      x.receiver.nil? && x.name == :include && c.is_a?(Prism::ClassNode) && simple?(c) && known_above?(c, name, false)
     end
 
     # クラスの本体の def と attr のほかに、メソッドを足すものがあるか
@@ -229,7 +263,8 @@ module SourceRewrite
       # モジュールの中から出したクラスの名前は、元の名前に戻す。継承したクラスがなければ、self はこのクラス
       return "raise(#{missing_error(n)}, \"#{missing_words(n)} '#{n.name}' for class #{c.name.to_s.gsub(PREFIX, "::")}\")" if kind == :single && c.name.to_s.include?(PREFIX) && @nodes.grep(Prism::ClassNode).none? { |k| k.superclass&.slice == c.name.to_s }
 
-      what = { main: "main", single: "class \#{self}", instance: "an instance of \#{self.class}", module: "an instance of \#{self.class}" }.fetch(kind)
+      # 組み込みのクラスとモジュールのメソッドの self は、nil・クラス・main かもしれない
+      what = { main: "main", single: "class \#{self}" }[kind] || (kind == :module || CORE_NAMES.include?(c.name) ? described("self") : "an instance of \#{self.class}")
       "raise(#{missing_error(n)}, \"#{missing_words(n)} '#{n.name}' for #{what}\")"
     end
 

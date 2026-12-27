@@ -36,7 +36,7 @@ theorem send_target {d : MethodDef} {rest : List Value} (hk : hashObjKeyOk st.he
     objIntrospect ms (methodKey c "__send__") (.ref c a :: .sym h :: rest) st = some (.inr (d, .ref c a :: rest)) := by
   have h1 : methodKey c "__send__" ≠ methodKey c "respond_to?" := by simp [methodKey]
   have hd : methodKey c "__send__" ≠ methodKey c digOn := by simp [methodKey, digOn]
-  simp [objIntrospect, Value.className, hk, hp, hi, hf, h1, hd]
+  simp [objIntrospect, Value.className, sendNameArgs, hk, hp, hi, hf, h1, hd]
 
 /-- `v.__send__(:m, ...)` は `v.m(...)` と同じ: クラスが `__send__` を表に持たない（`reservedMethodNames` が定義させない）とき、
 `C#__send__` の呼び出しは `C#m` の呼び出しと同じ結果になる。 -/
@@ -59,7 +59,8 @@ theorem ivar_defined_heap {x : String} {fs : List (String × Value)} (hk : hashO
   have h4 : methodKey c "%ivar_defined" ≠ methodKey c "%splat" := by simp [methodKey]
   have hd : methodKey c "%ivar_defined" ≠ methodKey c digOn := by simp [methodKey, digOn]
   have h5 : methodKey c "%ivar_defined" ≠ methodKey c "%inspect" := by simp [methodKey]
-  simp [objIntrospect, Value.className, hk, hfs, h1, h2, h3, h4, h5, hd]
+  have h6 : methodKey c "%ivar_defined" ≠ methodKey c "public_send" := by simp [methodKey]
+  simp [objIntrospect, Value.className, hk, hfs, h1, h2, h3, h4, h5, h6, hd]
 
 /-! ## オブジェクトのキー -/
 

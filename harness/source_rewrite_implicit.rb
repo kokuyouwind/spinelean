@@ -377,10 +377,10 @@ module SourceRewrite
         out[:dig] = "def #{PREFIX}core_dig(r, k, *ks); v = r.is_a?(Array) || r.is_a?(Hash) ? r[k] : (return r.dig(k, *ks)); ks.empty? || v.nil? ? v : #{helper_dig}; end"
       end
       if @groups.key?(:to_proc)
-        others = [TrueClass, FalseClass, Integer, Float, String, Array, Range].reject { covers?(:to_proc, _1) }
+        others = [TrueClass, FalseClass, Integer, Float, String, Array, Range, Exception].reject { |c| @groups[:to_proc].any? { |m| c <= core(m.klass) || core(m.klass) <= c } }
         error = "(#{others.map { "r.is_a?(#{_1})" }.join(" || ")}) ? raise(TypeError, \"no implicit conversion of \#{r.class} into Proc\") : " unless others.empty?
         out[:to_proc] = "def #{PREFIX}core_block(b) = b.is_a?(Proc) ? b : #{PREFIX}out_of_model(\"to_proc that does not return a Proc\"); " \
-                        "def #{PREFIX}core_proc(r) = r.nil? ? nil : #{error}#{PREFIX}core_block(#{helper(:to_proc, 0, nil)}(r))"
+                        "def #{PREFIX}core_proc(r) = r.nil? ? nil : #{error}#{PREFIX}core_block(#{branches(:to_proc, "r", evaluated: false) { |m| m ? invoke(m, "r", []) : native("r", :to_proc, []) }})"
       end
       out
     end
@@ -396,14 +396,16 @@ module SourceRewrite
 
     # クラス c の値の name の呼び出しが、k で定義し直したものに届くか
     def reaches_value?(k, c, name)
-      # 実測の Object は、このファイルのクラスの値も代表する
-      return GENERAL_MODULES.any? { k.equal?(_1) } || k == Object if c == Object
+      # 実測の Object は、このファイルのクラスの値と、Class や Method のような、測っていないクラスの値も代表する
+      return GENERAL_MODULES.any? { k.equal?(_1) } || MEASURED.none? { |m| k <= m || m <= k } if c == Object
       return k <= c unless c <= k
 
       # c の側に、もっと近い定義がある
       !(c.method_defined?(name) && (owner = c.instance_method(name).owner) != k && owner <= k && !@opens.any? { |o| core(o.name).equal?(owner) })
     end
 
+    # 表で値を測ったクラス
+    MEASURED = (IMPLICIT_CALLERS.values.flat_map(&:keys).flat_map(&:split).uniq - ["Object"]).map { Object.const_get(_1) }.freeze
     GENERAL_MODULES = [Object, Kernel, Comparable, Enumerable].freeze
 
     def used_operation?(op)

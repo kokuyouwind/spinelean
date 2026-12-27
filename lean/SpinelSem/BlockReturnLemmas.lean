@@ -65,11 +65,12 @@ theorem table_proc_call_brk {ms : Methods} {k : Nat} {p : Nat} {ps : List String
     (hpt : procArgTarget? ms procCallName = none)
     (hh : st.heap[p]? = some (.proc false ps body env))
     (hb : denote (table ms k) body c { st with env := bindParams env ps (yieldArgs ps ws st.heap) } = (.error (.brk v), st2))
-    (hp : body.hasProcRet = false := by no_proc_ret) :
+    (hp : body.hasProcRet = false := by no_proc_ret)
+    (hr : procRest? ps = none := by no_proc_rest) :
     table ms (k + 1) procCallName (.ref "Proc" p :: ws) c st =
       (.error (.brkProc p v), { st2 with env := st.env, frames := st.frames }) := by
   rw [table_succ]
-  simp [invokeO, hf, hbt, hpt, invokeProcO, procApplyO, hh, hb, hp]
+  simp [invokeO, hf, hbt, hpt, invokeProcO, procCallO, hr, procApplyO, hh, hb, hp]
 
 /-- `&blk` を受け取るメソッドの本体が（`return` でない失敗で）止まると、呼び出しも同じ失敗で止まる（Ruby の例外ならローカル変数を戻す）。 -/
 theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : MethodDef} {pv : Value} {ws : List Value}
@@ -83,7 +84,7 @@ theorem table_procArg_call_error {ms : Methods} {k : Nat} {g b : String} {m : Me
     table ms (k + 1) (procArgName g) (pv :: ws) c st =
       (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2) := by
   rw [table_succ]
-  cases e <;> simp_all [invokeO, invokeProcArgO, catchRetO]
+  cases e <;> simp_all [invokeO, invokeProcArgO_of_ok hok, invokeProcArgRefO, catchRetO]
 
 /-! ## Integer の桁数つきの丸め -/
 

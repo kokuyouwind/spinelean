@@ -62,7 +62,7 @@ theorem valid_call (x : Int) (k : Nat) (c : Ctx) (st : St) :
     table gMethods (k + 2) "valid?" [.int x] c st = (.ok (.bool (decide (0 ≤ x ∧ x ≤ 100))), st) := by
   refine table_call_pure { st with env := [("score", .int x)] } (m := Grades.«valid?») rfl rfl ?_ rfl
   rw [Grades.Code.«valid?_eq»]
-  simp [rubym, Grades.Code.«valid?», Grades.«valid?»]
+  simp [rubym, runtimeName, Grades.Code.«valid?», Grades.«valid?»]
 
 /-- 0 から 100 に丸める仕様。 -/
 def clampSpec (x : Int) : Int := if x < 0 then 0 else min x 100

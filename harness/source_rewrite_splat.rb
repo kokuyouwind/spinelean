@@ -449,7 +449,7 @@ module SourceRewrite
         "#{list}.size == #{k} ? #{bare_call(n, recv, [*front, *Array.new(k) { "#{list}[#{_1}]" }, *back], kw, block)} : "
       end
       last = if error && kw.nil? && quiet && !miscounted?(n) then "raise(ArgumentError, \"wrong number of arguments #{given} #{error})\")"
-             else wrong_count(n, recv, given, kw) || "#{PREFIX}out_of_model(\"*x with more than #{[max - fixed, 0].max} elements\")"
+             else wrong_count(n, recv, given, kw) || any_count(n, recv, front, list, back, kw) || "#{PREFIX}out_of_model(\"*x with more than #{[max - fixed, 0].max} elements\")"
              end
       out = out.join + last
       if %i[push append].include?(name) && n.receiver && n.block.nil? && kw.nil? && !@defs.key?(name)
@@ -457,6 +457,17 @@ module SourceRewrite
         out = "#{recv}.is_a?(Array) ? #{recv}.concat(#{all}) : #{out}"
       end
       out
+    end
+
+    # 受け手のある呼び出しは、いくつでも並べて送る（docs/decisions/2026-12-27-runtime-calls.md）。断られるかもしれない名前（private）と、例外の
+    # 文の数が違いうる呼び出しは nil
+    def any_count(n, recv, front, list, back, kw)
+      return nil if !n.is_a?(Prism::CallNode) || n.receiver.nil? || n.block || kw || n.safe_navigation? || miscounted?(n) || !n.name.match?(/\A[a-z_]\w*[?!]?\z/)
+      return nil if Object.private_method_defined?(n.name) && !@defs.key?(n.name)
+      return nil if n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || code.match?(/\b(?:private|protected|method_missing)\b/n) || @defs.fetch(n.name, []).any? { |d| owner_class(d).nil? }
+
+      all = [("[#{front.join(", ")}]" unless front.empty?), list, ("[#{back.join(", ")}]" unless back.empty?)].compact.join(" + ")
+      "(:#{PREFIX}arm; #{recv}.__send__(:#{n.name}, *(#{all})))"
     end
 
     # 組み込みのクラスの new と、受け手がこのファイルのクラスの値の呼び出しで、引数が多すぎるときの ArgumentError。決められなければ nil

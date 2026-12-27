@@ -93,15 +93,15 @@ def Value.builtinSend (v : Value) (f : String) : Bool :=
   | .float _ => isBuiltinMethod "Float" f
   | .str _ => isBuiltinMethod "String" f
   -- Range の Enumerable のメソッド（`enumFallback`）は組み込みでない
-  | .range _ _ _ => f != "<=>" && !enumFallback "Range" f false
+  | .range _ _ _ => f != "<=>" && !runtimeName f && !enumFallback "Range" f false
   -- Float の Range（`frangeFallback`）
-  | .frange _ hi _ => f != "<=>" && !frangeFallback hi f
+  | .frange _ hi _ => f != "<=>" && !runtimeName f && !frangeFallback hi f
   -- nil の `to_a`・`to_h`・`%conv`（`nilConvO`）は配列などを作る
-  | .nil => f != "<=>" && f != "to_a" && f != "to_h" && f != "%conv"
+  | .nil => f != "<=>" && f != "to_a" && f != "to_h" && f != "%conv" && !runtimeName f
   -- Symbol の `%fresh`（内部の名前）は String をヒープに作る
-  | .sym _ => f != "<=>" && f != "%fresh"
-  -- `<=>` は組み込みの `spaceship`
-  | _ => f != "<=>"
+  | .sym _ => f != "<=>" && f != "%fresh" && !runtimeName f
+  -- `<=>` は組み込みの `spaceship`。`send` などは `runtimePlan?`
+  | _ => f != "<=>" && !runtimeName f
 
 /-- レシーバが値オブジェクトでなければ、組み込みのメソッドの呼び出し（開いたクラスに足したメソッドの名前でないとき）。 -/
 theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f : String) (vs : List Value)
@@ -120,11 +120,11 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
   | ref _ _ => simp at h
   | range x y z =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
-    have hf : (f = "<=>") = False := by simp [hb.1]
-    simp only [dispatch, dispatchO, primSendO, hf, hb.2, hn, Bool.or_self, Bool.false_eq_true, ite_false]
+    have hf : (f = "<=>") = False := by simp [hb.1.1]
+    simp only [dispatch, dispatchO, primSendO, hf, hb.1.2, hb.2, hn, Bool.or_self, Bool.false_eq_true, ite_false]
   | frange x y z =>
     simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
-    have hf : (f = "<=>") = False := by simp [hb.1]
+    have hf : (f = "<=>") = False := by simp [hb.1.1]
     -- `step` は `frangeFallback` なので、始まりが String の `step`（`strStepEnumrM`）には当たらない
     have hs : (x.isStr && decide (f = "step")) = false := by
       cases hfs : decide (f = "step")
@@ -133,16 +133,16 @@ theorem dispatch_of_noObj (call : Callee) {v : Value} (h : v.isObj = false) (f :
         subst hfs'
         have : frangeFallback y "step" = true := by unfold frangeFallback; simp
         simp [this] at hb
-    simp only [dispatch, dispatchO, primSendO, hf, hb.2, hs, hn, hq, Bool.or_self, Bool.false_and, Bool.false_eq_true, ite_false]
+    simp only [dispatch, dispatchO, primSendO, hf, hb.1.2, hb.2, hs, hn, hq, Bool.or_self, Bool.false_and, Bool.false_eq_true, ite_false]
   | nil =>
-    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq] at hb
-    simp only [dispatch, dispatchO, primSendO, hb.1.1.1, hb.1.1.2, hb.1.2, hb.2, or_self, ite_false]
+    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
+    simp only [dispatch, dispatchO, primSendO, hb.1.1.1.1, hb.1.1.1.2, hb.1.1.2, hb.1.2, hb.2, or_self, Bool.false_eq_true, ite_false]
   | sym s =>
-    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq] at hb
-    simp only [dispatch, dispatchO, primSendO, hb.1, hb.2, ite_false]
+    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
+    simp only [dispatch, dispatchO, primSendO, hb.1.1, hb.1.2, hb.2, Bool.false_eq_true, ite_false]
   | _ =>
-    have hf : (f = "<=>") = False := by simpa [Value.builtinSend] using hb
-    simp only [dispatch, dispatchO, primSendO, hf, ite_false]
+    simp only [Value.builtinSend, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hb
+    simp only [dispatch, dispatchO, primSendO, hb.1, hb.2, Bool.false_eq_true, ite_false]
 
 theorem dispatch_int (call : Callee) (n : Int) (f : String) (vs : List Value)
     (hb : isBuiltinMethod "Integer" f = true := by decide) :
@@ -153,11 +153,13 @@ theorem dispatch_int_open (call : Callee) (n : Int) (f : String) (vs : List Valu
     (hfr : (f = "%fresh") = False := by simp) :
     dispatch call (.int n) f vs c st = call (methodKey "Integer" f) (.int n :: vs) c st :=
   dispatchO_int_open _ _ _ _ _ _ hb hf hfr
-theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp) :
-    dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := dispatchO_bool _ _ _ _ _ _ hf
+theorem dispatch_bool (call : Callee) (b : Bool) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp)
+    (hr : runtimeName f = false := by decide) :
+    dispatch call (.bool b) f vs c st = liftE st (evalSend c.mode (.bool b) f vs) := dispatchO_bool _ _ _ _ _ _ hf hr
 theorem dispatch_nil (call : Callee) (f : String) (vs : List Value) (hf : (f = "<=>") = False := by simp)
-    (ha : (f = "to_a") = False := by simp) (hh : (f = "to_h") = False := by simp) (hc : (f = "%conv") = False := by simp) :
-    dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf ha hh hc
+    (ha : (f = "to_a") = False := by simp) (hh : (f = "to_h") = False := by simp) (hc : (f = "%conv") = False := by simp)
+    (hr : runtimeName f = false := by decide) :
+    dispatch call .nil f vs c st = liftE st (evalSend c.mode .nil f vs) := dispatchO_nil _ _ _ _ _ hf ha hh hc hr
 /-- 組み込みの値の `<=>`（Integer・Float・String・Symbol・nil・true・false）。文字列とユーザーのクラスのオブジェクト w は、w の `to_str` か
 `<=>` を呼ぶ（`strCmpO`。docs/decisions/2026-12-26-object-order.md）。 -/
 theorem dispatch_cmp (call : Callee) (v : Value) (w : Value) (hv : v.isObj = false)
@@ -741,6 +743,15 @@ macro "no_rest" : tactic =>
   `(tactic| first
     | rfl
     | simp [ClassMember.toMethod, *])
+
+/-- Proc の引数が `*r` の形でないこと。引数の名前が書いてあれば計算で確かめる。 -/
+macro "no_proc_rest" : tactic => `(tactic| first | assumption | rfl | decide | simp [procRest?, charsAfter])
+
+/-- `&` の後ろが Proc か nil なら、`Symbol#to_proc` を通らない。 -/
+theorem invokeProcArgO_of_ok {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value} {g : String} {pv : Value}
+    {ws : List Value} {st : St} (hok : procArgOk pv = true) :
+    invokeProcArgO mode ms run g (pv :: ws) st = invokeProcArgRefO mode ms run g (pv :: ws) st := by
+  cases pv <;> first | rfl | simp [procArgOk] at hok
 
 /-- 呼び出しを本体の実行に書き換える: 本体が値 `v` を返すなら、呼び出しも `v` を返し、ローカル変数は元に戻る。 -/
 theorem table_call {ms : Methods} {k : Nat} {f : String} {m : MethodDef} {vs : List Value} {c : Ctx}

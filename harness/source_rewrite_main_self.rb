@@ -58,11 +58,20 @@ module SourceRewrite
       hide_classes({ OBJECT => "Object" })
       # `self.class` は、いつも Object
       selfs.each { |n| value?(n) }
+      @nodes.grep(Prism::InterpolatedStringNode).each { |n| name_main(n) }
       # オブジェクトは、定義のほかの文が動く前に作る（def の中のクラスの名前は、先に作ったものだけを harness/ast.rb が読む）。
       # 同じ文の前に両方を置くときは、後で足すクラスが前に来る
       stmts = @root.statements.body
       before(stmts.find { |s| !quiet?(s) } || stmts[-1], "#{VALUE} = #{OBJECT}.new; ")
       before(stmts[0], "class #{OBJECT}; def to_s = \"main\"; def inspect = \"main\"; end; ")
+    end
+
+    # Pass#described が書いた `"an instance of #{r.class}#{""}"` は、r が main なら "main"
+    def name_main(n)
+      lead, value, mark = n.parts
+      return unless n.parts.size == 3 && lead.is_a?(Prism::StringNode) && lead.unescaped == "an instance of " && mark.slice == '#{""}' && (c = value.statements&.body&.first).is_a?(Prism::CallNode) && c.name == :class
+
+      @edits[n] = -> { "(#{text(c.receiver)}.is_a?(#{OBJECT}) ? \"main\" : #{inner(n)})" }
     end
 
     # `Struct.new(…) do … end` の中の self は、作ったクラスか、その値

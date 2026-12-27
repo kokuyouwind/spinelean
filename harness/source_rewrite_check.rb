@@ -84,6 +84,16 @@ FILE_PRELUDE = "require \"stringio\"\nrequire \"set\"\n%i[File Dir].each { |c| O
 ERRNO_PRELUDE = "%i[Errno SystemCallError].each { |c| Object.send(:remove_const, c) }\n"
 # 代わりの同期クラス（harness/library_sources/sync.rb）の値を文字列にするところも、意味論と同じように対象外で止める
 SYNC_PRELUDE = %w[Mutex ConditionVariable Queue].map { |c| "class Thread__sr_#{c}; def to_s = __sr_out_of_model(\"to_s\"); def inspect = __sr_out_of_model(\"inspect\"); end\n" }.join
+# 意味論は、`Hash#find` に渡す lambda を対象外で止める（Method を lambda に直すと、CRuby では値の渡り方が変わる）
+LAMBDA_PRELUDE = <<~RUBY
+  class Hash
+    alias __sr_old_find find
+    def find(*a, &b) = b&.lambda? ? __sr_out_of_model("Hash#find") : __sr_old_find(*a, &b)
+    alias detect find
+  end
+RUBY
+# 書き換えが置く、引数がいくつでもよい lambda（harness/source_rewrite_methods.rb）。ブロックを渡して呼ぶと、意味論は対象外で止める
+MANY_LAMBDA = ["->(*#{SourceRewrite::MANY}) { f.call(#{SourceRewrite::MANY}, nil) }", "->(*#{SourceRewrite::MANY}, &b) { b ? __sr_out_of_model(\"block\") : f.call(#{SourceRewrite::MANY}, nil) }"].freeze
 # CRuby 4.0.4 のほうが誤るところ。前の出力のこの行を、正しい行に直してから比べる。
 # `k(b: 1, a: 2, b: 3)` のような同じキーが2つある呼び出しの後で、引数の数の合わない `k(13, a: 14)` が例外にならずに `[13, 0]` を返す
 # （docs/decisions/2026-12-27-argument-forms.md。Spinel の test/*.rb.expected は、例外になるほう）
@@ -111,7 +121,8 @@ def preludes(dir, src)
   file = code.include?("class FileData__sr") ? ["--disable=gems,did_you_mean,error_highlight,syntax_suggest", "-r", File.join(dir, "file_prelude.rb")] : []
   errno = code.include?("class SystemCallError < StandardError; end") ? ["-r", File.join(dir, "errno_prelude.rb")] : []
   sync = code.include?("class Thread__sr_") ? ["-r", File.join(dir, "sync_prelude.rb")] : []
-  ["-r", INPUT_PRELUDE, *thread, *stream, *file, *errno, *sync, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
+  lambdas = code.include?("def #{SourceRewrite::PREFIX}as_proc(") ? ["-r", File.join(dir, "lambda_prelude.rb")] : []
+  ["-r", INPUT_PRELUDE, *thread, *stream, *file, *errno, *sync, *lambdas, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
 # record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
@@ -186,7 +197,7 @@ def check(dir, f, skip, how, warm: true)
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
   # `Warning[…]` のはじめの値は、警告を消す `-W0` で変わる
   streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
-  new = module_values(new)
+  new = module_values(new).gsub(*MANY_LAMBDA)
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
   a = run_text(dir, f, src, streams, record:, recording: !record.nil?, warm:)
@@ -217,6 +228,7 @@ results = Dir.mktmpdir("source-rewrite") do |dir|
   File.write(File.join(dir, "file_prelude.rb"), FILE_PRELUDE)
   File.write(File.join(dir, "errno_prelude.rb"), ERRNO_PRELUDE)
   File.write(File.join(dir, "sync_prelude.rb"), SYNC_PRELUDE)
+  File.write(File.join(dir, "lambda_prelude.rb"), LAMBDA_PRELUDE)
   pipes = Array.new(opts[:jobs]) do |i|
     r, w = IO.pipe
     fork do

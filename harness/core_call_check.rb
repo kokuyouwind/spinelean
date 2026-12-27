@@ -27,7 +27,7 @@ class CoreCallCase
 
   def initialize(rng) = @rng = rng
 
-  def source = HEAD + pick([method(:calls), method(:calls), method(:tree), method(:tree), method(:tree), method(:modules), method(:names), method(:hosts)]).call
+  def source = HEAD + pick([method(:calls), method(:calls), method(:tree), method(:tree), method(:tree), method(:modules), method(:names), method(:hosts), method(:later), method(:later)]).call
 
   private
 
@@ -43,12 +43,12 @@ class CoreCallCase
   # --- 組み込みのクラスのメソッド ---
 
   def number = pick(%w[0 1 2 -3 2.5 0.0 -0.0 3r 1/3r Math::PI Math::PI/2 1i nil "1"])
-  PARTS = ['a', 'b+', '(a)', '(?:ab)*', '[a-z]', '\\d', '\\w+', '\\1', '(?<n>x)', '(?=a)', '(?!b)', '(?=(a))', '(?<=a)', '(?>a+)', 'a{2}', 'a{2,}', '|', '^', '$', '(?:a|b)', '(a|(b))', '.*', '\\A', '\\z', 'a??', '[^b]'].freeze
+  PARTS = ['a', 'b+', '(a)', '(?:ab)*', '[a-z]', '\\d', '\\w+', '\\1', '(?<n>x)', '(?=a)', '(?!b)', '(?=(a))', '(?<=a)', '(?>a+)', 'a{2}', 'a{2,}', '|', '^', '$', '(?:a|b)', '(a|(b))', '.*', '\\A', '\\z', 'a??', '[^b]', '(?=(?=a))', '(?=(?!a)b)', '(?<=(a))', '(?=b*a)', '(?>a?+)', '(?=(?<=a)b)'].freeze
 
   def pattern = "/#{Array.new(1 + @rng.rand(4)) { pick(PARTS) }.join}/"
 
   def call
-    case @rng.rand(18)
+    case @rng.rand(20)
     when 0 then "Integer.sqrt(#{pick([value, "Float::INFINITY", "Float::NAN", "10**#{@rng.rand(40)}", "#{@rng.rand(10**6)}"])})"
     when 1 then "Complex.#{pick(%w[rect rectangular])}(#{[number, *(number if chance(0.7))].join(", ")})"
     when 2 then "Complex.polar(#{[pick(%w[0 1 2 -3 0.0 1.5]), *(pick(%w[0 0.0 Math::PI Math::PI/2 1 2.5 -1]) if chance(0.8))].join(", ")})"
@@ -65,6 +65,8 @@ class CoreCallCase
     when 14 then "Kernel.#{pick(["Integer(#{value})", "Float(#{value})", "String(#{value})", "Array(#{value})", "format(\"%d-%s\", 3, #{value})", "puts(#{value})", "print(1, #{value})", "p", "p(#{value}, 2)", "raise(ArgumentError, \"x\")", "Rational(1, 2)", "catch(:a) { throw :a, 3 }", "proc { 3 }.call", "sprintf(\"%05.1f\", 2.25)"])}"
     when 15 then "Array.new(#{@rng.rand(3)}, #{pick(["[]", "{}", "[1]", "{a: 1}", "note([])"])}).tap { |a| a.first&.clear }"
     when 16 then "Math.#{pick(%w[lgamma frexp])}(#{pick(["1 + 2", "note(2.5)", "3.0 * 2"])})"
+    when 17 then "Random.urandom(#{pick(%w[2**64 -1 "a" nil 0 10**30 -2**70])})"
+    when 18 then pick(["[*$stdout].size", "Array[*$stdout]"])
     else "Warning.categories.#{pick(["size", "frozen?", "map { |c| c.to_s }", "include?(:deprecated)", "push(:x)"])}"
     end
   end
@@ -184,6 +186,20 @@ class CoreCallCase
       try { Other.equal?(#{pick(%w[Foo Integer String])}) }
       #{times(4) { "try { #{pick([*%w[Foo Sub Foo] * 5, "Integer"])}.#{pick(%w[send __send__ public_send])}(#{pick(["*[:build, 1]", ":build, 1", ":build, note(1), k: 2", "\"build\"", ":new", ":name", ":nope", ":puts, 1", "[:build, :new][0]"])})#{".then { |x| x.is_a?(Foo) ? x.x : x }" if chance(0.5)} }" }}
     RUBY
+  end
+
+  # --- 動く時・場所・まわりの定義で、答えの変わる形 ---
+
+  def later
+    ask = pick(["A.ancestors.first(3)", "B.ancestors.size", "B.ancestors.include?(N)", "A.subclasses", "A.superclass", "B.superclass", "A.include?(N)", "A.included_modules.first", "A.ancestors.map(&:name)"])
+    late = pick(["def later = #{pick(["Object.include?(N)", "(Object <= N)", "Object.ancestors.include?(N)"])}\ntry { later }",
+                 "class Array\n  def #{pick(["size = 40", "first(n = 0) = [:f, n]", "include?(x) = 5", "map = 6", "inspect = \"IN\""])}\nend", "class Module\n  def #{pick(%w[name to_s inspect])} = \"MM\"\nend",
+                 "#{pick(%w[puts p format print])} = 5", "class Yy\n  RUBY_ENGINE = \"own\"\nend\ntry { [RUBY_ENGINE, Yy::RUBY_ENGINE] }"])
+    tree = ["module M; end", "class A; include M; end", "class B < A; end", *(pick(["A", "B"]) + ".define_singleton_method(:#{pick(%w[superclass ancestors subclasses])}) { 9 }" if chance(0.2)),
+            *(pick(["Foo = A\nmodule Foo; end", "Foo = M\nmodule Foo; def self.x = 1; end\ntry { Foo.x }"]) if chance(0.1)), "module N; end", "class A; include N; end", "class Z < A; end"]
+    tree.insert(@rng.rand(1..tree.size), late)
+    calls = ["Kernel.puts -1", "Kernel.puts [1], 2", "Kernel.p *[1, 2]", "Kernel.print -3, \"\\n\"", "Kernel.puts(Kernel.format \"%d\", 3)"]
+    "#{tree.join("\n")}\n#{times(4) { pick([-> { "try { #{ask} }" }, -> { pick(calls) }]).call }}\n"
   end
 
   # --- 処理系の名前と版 ---

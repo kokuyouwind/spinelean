@@ -48,7 +48,7 @@ theorem cmp_call (n : Int) (s : String) (k : Nat) (c : Ctx) (st : St) :
   have hs : ∀ S : St, dispatch (table methods (k + 1)) (limitVal n) "size" [] c S = (.ok (.int n), S) := fun S => by
     rw [limitVal, dispatch_obj _ _ _ (by simp) _]; exact size_call n k c S
   have ht : ∀ S : St, dispatch (table methods (k + 1)) (.str s) "size" [] c S = (.ok (.int s.length), S) := fun S => by
-    simp [dispatch, dispatchO, primSendO, Value.className, isBuiltinMethod, builtinMethodNames, evalSend, liftE, strArrNames,
+    simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, isBuiltinMethod, builtinMethodNames, evalSend, liftE, strArrNames,
       show evalSendMore c.mode (.str s) "size" [] = .ok (.int s.length) from rfl]
   simp [TextLimit.Code.Limit.«<=>», rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, var, Env.lookup, hs, ht,
     dispatch_cmp_prim _ (.int n) (.int _) rfl, spaceship_int]
@@ -71,7 +71,9 @@ theorem no_to_str (n : Int) (k : Nat) (c : Ctx) (m : IntMode) (st : St) :
   have h4 : classCallPlan c.mode methods "Limit#to_str" [limitVal n] st = .done (.error (missingMethod c.mode "Limit#to_str"), st) := by
     unfold classCallPlan
     simp only [h3, show (!"Class#".toList.isPrefixOf "Limit#to_str".toList) = true from by decide, ite_true]
-    simp [limitVal, Value.className]
+    have h5 : runtimePlan? methods "Limit#to_str" [.obj "Limit" [("@size", .int n)]] st = none := by
+      simp [runtimePlan?, sendProcPlan?, fwdPlan?, Value.className, methodKey, Value.userObj]
+    simp [h5, limitVal, Value.className]
   have h : table methods (k + 1) "Limit#to_str" [limitVal n] c st = (.error (missingMethod c.mode "Limit#to_str"), st) := by
     rw [table_succ]
     have h1 : methods.find? "Limit#to_str" = none := by decide

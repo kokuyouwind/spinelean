@@ -18,6 +18,7 @@ module SourceRewrite
 
     SENDS = %i[send __send__ public_send].freeze
     ARM = ":#{PREFIX}arm"
+    NO_SYMBOL = "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")".freeze
     NAME = /\A[a-z_]\w*[?!]?\z/
     SETTER = /\A[a-z_]\w*=\z/
     OPERATORS = %w[+ - * / % ** == != < <= > >= <=> << >> & | ^ === =~].freeze
@@ -299,6 +300,12 @@ module SourceRewrite
 
     # `k.to_proc` は、k が Symbol なら、その名前を呼ぶ lambda。引数の数は決まっていないので、呼ぶ所の形ごとに読む
     def symbol_procs(sites)
+      # `:f.to_proc.call(x, a) { … }` は `x.f(a) { … }`
+      blocks, sites = sites.partition { |n| (up = @parent[n]).is_a?(Prism::CallNode) && n.equal?(up.receiver) && up.name == :call && up.block.is_a?(Prism::BlockNode) && !up.safe_navigation? && !heredocs_in?(up) && n.receiver.is_a?(Prism::SymbolNode) && n.receiver.unescaped.match?(NAME) && still_receiver?(up) }
+      blocks.each do |n|
+        up = @parent[n]
+        @edits[up] = -> { x, *as = up.arguments.arguments.map { |a| text(a) }; "(#{x}).#{n.receiver.unescaped}(#{as.join(", ")}) #{text(up.block)}" }
+      end
       calls, values = sites.partition { |n| (up = @parent[n]).is_a?(Prism::CallNode) && up.name == :call && n.equal?(up.receiver) && !up.safe_navigation? && up.arguments && !up.block.is_a?(Prism::BlockNode) && !heredocs_in?(up) }
       calls.each { |n| symbol_call(@parent[n], n) }
       passed, values = values.partition { |n| @parent[n].is_a?(Prism::BlockArgumentNode) }
@@ -306,7 +313,8 @@ module SourceRewrite
       passed.each { |n| @edits[n] = n.receiver.is_a?(Prism::SymbolNode) ? -> { text(n.receiver) } : -> { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{t}.nil? ? raise(NoMethodError, \"undefined method 'to_proc' for nil\") : #{t})" } }
       # `method(:f).to_proc` は MethodPass が読む
       values = values.reject { |n| n.receiver.is_a?(Prism::CallNode) && %i[method instance_method public_method singleton_method].include?(n.receiver.name) }
-      return if values.empty?
+      # この段が作る lambda は、値1つから3つで呼ぶ形しか表せない。ブロックつきで呼ばれるか、instance_exec に渡るかもしれないなら、`to_proc` のまま残す
+      return if values.empty? || handed_blocks? || @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_exec && n.block.is_a?(Prism::BlockArgumentNode) }
 
       shown = code.match?(/\b(?:arity|curry)\b/n)
       one = !shown && one_value_calls?
@@ -321,9 +329,9 @@ module SourceRewrite
       return if shown && (empty_calls? || @nodes.grep(Prism::SymbolNode).any? { |n| n.unescaped == "arity" })
 
       x, r = shown ? ["x", ->(i) { "r[#{i}]" }] : ["r[0]", ->(i) { "r[#{i + 1}]" }]
-      few = (0..2).map { |n| "(#{symbol_arms("s", x, Array.new(n, &r))}#{no_symbol})" }
+      few = (0..2).map { |n| "(#{symbol_arms("s", x, Array.new(n, &r))}#{no_symbol("s", x, Array.new(n, &r))})" }
       many = "#{PREFIX}out_of_model(\"Symbol#to_proc with many arguments\")"
-      body = if one then "|x| #{symbol_arms("s", "x", [])}#{no_symbol}"
+      body = if one then "|x| #{symbol_arms("s", "x", [])}#{no_symbol("s", "x", [])}"
              elsif shown then "|x, *r| r.empty? ? #{few[0]} : r.size == 1 ? #{few[1]} : r.size == 2 ? #{few[2]} : #{many}"
              else "|*r| r.size == 1 ? #{few[0]} : r.size == 2 ? #{few[1]} : r.size == 3 ? #{few[2]} : r.empty? ? raise(ArgumentError, \"no receiver given\") : #{many}"
              end
@@ -341,14 +349,22 @@ module SourceRewrite
     # Proc かもしれない値をブロックつきで呼ぶか。Method の代わりの lambda は、ブロックを受け取らない
     def handed_blocks? = @nodes.grep(Prism::CallNode).any? { |n| n.receiver && n.block && %i[call [] yield ===].include?(n.name) }
 
-    def no_symbol = "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")"
+    # 1つ目の引数が、受け手として書けるか
+    def still_receiver?(call) = call.arguments&.arguments&.first.then { |a| a && ![Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].include?(a.class) }
+
+    # 文面にない名前は、動かすときの名前のまま送る。断られるかもしれないメソッド（private）のあるファイルでは送らない
+    def no_symbol(s, x, args)
+      return NO_SYMBOL if code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing)\b/n) || @own.include?(:__send__) || handed_blocks?
+
+      "(#{ARM}; #{x}.__send__(#{[s, *args].join(", ")}))"
+    end
 
     # `x.map` のようにブロックなしで Enumerator を作る名前と、`x.any?(y)` は、候補にしない（あるだけで PackedProcPass が諦める）
     def symbol_arms(s, x, args, plain: true, unknown: true)
       @names.reject { |f| (ProcPass::MAKERS + (args.any? ? PackedProcPass::MATCHERS : [])).include?(f.to_sym) && !@members.include?(f) }.filter_map { |f| (e = arm(f, x, args, [], "", plain, false, false, true)) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }.join + (unknown ? unknown_arms(s, x, args) : "")
     end
 
-    # ファイルに書いてあって、どのクラスにもない名前。CRuby は NoMethodError にする
+    # ファイルに書いてあって、組み込みのクラスにもこのファイルにもない名前。CRuby は NoMethodError にする
     def unknown_arms(s, x, args)
       # 組み込みのクラスの継承を読む段（CorePass）は、文面に `.class` があると諦める
       return "" if @own.include?(:method_missing) || code.match?(/\bclass\s+\w+\s*<\s*(?:Array|Hash|String)\b/n) || code.match?(/\.(?:receiver|args|name)\b/n) || args.any? { |a| a.start_with?("*") }
@@ -360,7 +376,7 @@ module SourceRewrite
       end.join
     end
 
-    def unknown_names = @literals.reject { |f| @known[f] || @known[f.delete_suffix("=")] || f.match?(REFLECTIVE) || PRIVATE.include?(f) }.grep(NAME)
+    def unknown_names = @literals.reject { |f| SourceRewrite.core_names[f] || @known[f] || @known[f.delete_suffix("=")] || f.match?(REFLECTIVE) || PRIVATE.include?(f) }.grep(NAME)
 
     # 文面から Symbol とわかる値か。ほかの値では、足した枝の `.class` を見て PackedProcPass が諦める
     def made_symbol?(e) = e.is_a?(Prism::SymbolNode) || (e.is_a?(Prism::CallNode) && %i[to_sym intern].include?(e.name))
@@ -374,7 +390,7 @@ module SourceRewrite
         k, x = temp, temp
         args = as.drop(1).map { |a| text(a) }
         plain = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
-        "(#{k} = (#{text(n.receiver)}); #{x} = (#{text(as[0])}); #{k}.is_a?(Symbol) ? (#{symbol_arms("#{k}.to_s", x, args, plain:, unknown: made_symbol?(n.receiver))}#{no_symbol}) : #{@made_procs ? "#{PREFIX}to_proc(#{k})" : "#{k}.to_proc"}.call(#{[x, *args].join(", ")}))"
+        "(#{k} = (#{text(n.receiver)}); #{x} = (#{text(as[0])}); #{k}.is_a?(Symbol) ? (#{symbol_arms("#{k}.to_s", x, args, plain:, unknown: made_symbol?(n.receiver))}#{no_symbol(k, x, args)}) : #{@made_procs ? "#{PREFIX}to_proc(#{k})" : "#{k}.to_proc"}.call(#{[x, *args].join(", ")}))"
       end
     end
 
@@ -403,5 +419,12 @@ module SourceRewrite
     private
 
     def strict? = true
+  end
+
+  # 文面にない名前の `Symbol#to_proc` を、送らずに対象外で止める SendPass（harness/ast.rb の read_ways の named）
+  class NamedSendPass < SendPass
+    private
+
+    def no_symbol(*) = NO_SYMBOL
   end
 end

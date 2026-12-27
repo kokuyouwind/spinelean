@@ -106,7 +106,7 @@ theorem label_call (ms : Methods) (hf : ms.find? "label" = some StringQueries.«
     Env.lookup, List.lookup, bindO_ok, beq_self_eq_true]
   have hd : dispatch (table ms n) (.sym s) "name" [] c { st with env := [("sym", .sym s)] } =
       liftE { st with env := [("sym", .sym s)] } (evalSend c.mode (.sym s) "name" []) := by
-    simp [dispatch, dispatchO, primSendO]
+    simp [dispatch, dispatchO, primSendO, runtimeName]
   rw [hd, evalSend_sym_name]
   simp only [liftE_ok, bindO_ok]
   rw [dispatch_str _ _ _ _ (by simp) (by simp) (by decide) (by simp) (by simp), evalSend_str_capitalize _ hs]

@@ -55,8 +55,9 @@ theorem table_splat {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c h : String}
   have h2 : methodKey c "%splat" ≠ methodKey c "__send__" := by simp [methodKey]
   have h3 : methodKey c "%splat" ≠ methodKey c "send" := by simp [methodKey]
   have h4 : methodKey c "%splat" ≠ methodKey c digOn := by simp [methodKey, digOn]
+  have h5 : methodKey c "%splat" ≠ methodKey c "public_send" := by simp [methodKey]
   rw [table_succ, table_succ]
-  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, h1, h2, h3, h4, hA, hp, hi, hf]
+  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, sendNameArgs, Value.className, hk, h1, h2, h3, h4, h5, hA, hp, hi, hf]
 
 
 /-- メソッド表が名前 `f`（`C#%splat`・`C#%ivar_defined` などの内部の名前）を横取りしない: 表にもそのブロック版・`&proc` 版にも、

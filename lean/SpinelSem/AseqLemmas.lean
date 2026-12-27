@@ -278,7 +278,7 @@ theorem int_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {c : Ctx} {st : St}
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hb : isBuiltinMethod "Integer" "step" = false := by decide
-  simp [dispatch, dispatchO, primSendO, Value.className, hb]
+  simp [dispatch, dispatchO, primSendO, runtimeName, Value.className, hb]
   rw [table_succ]
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_intStep, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : aseqNumMakeE.hasProcRet = false := by decide

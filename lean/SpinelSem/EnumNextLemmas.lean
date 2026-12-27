@@ -30,7 +30,7 @@ theorem evalSend_stop_iteration (mode : IntMode) (m : String) (r : Value) :
 theorem primSendO_stop_iteration (mode : IntMode) (inv : String → List Value → St → Outcome Value) (m : String) (r : Value)
     (st : St) : primSendO mode inv (.str m) "%stop_iteration" [r] st = (.error (.exc "StopIteration" m r), st) := by
   have hb : isBuiltinMethod "String" "%stop_iteration" = true := by decide
-  simp [primSendO, Value.className, hb, evalSend_stop_iteration, liftE]
+  simp [primSendO, runtimeName, Value.className, hb, evalSend_stop_iteration, liftE]
 
 /-- 例外のオブジェクトの `%result`（値を使う位置の `loop` が使う）。 -/
 theorem evalSend_exc_result (mode : IntMode) (c m : String) (r : Value) :
@@ -39,7 +39,7 @@ theorem evalSend_exc_result (mode : IntMode) (c m : String) (r : Value) :
 
 theorem dispatchO_exc_result (mode : IntMode) (inv : String → List Value → St → Outcome Value) (c m : String) (r : Value)
     (st : St) : dispatchO mode inv (.exc c m r) "%result" [] st = (.ok r, st) := by
-  simp [dispatchO, primSendO, evalSend_exc_result, liftE]
+  simp [dispatchO, primSendO, evalSend_exc_result, liftE, runtimeName]
 
 /-- Enumerator の外部イテレータが内部で呼ぶ名前（メソッド表にあると、組み込みの本体より先に見つかる）。 -/
 def enumrNextNames : List String :=

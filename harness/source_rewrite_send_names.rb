@@ -1,6 +1,14 @@
 # frozen_string_literal: true
 
+require_relative "respond_names"
+
 module SourceRewrite
+  # 固定した CRuby の組み込みのクラスのどれかが持つ名前
+  def self.core_names
+    @core_names ||= [*RespondNames::OBJECT, *RespondNames::CLASS, *RespondNames::MODULE, *RespondNames::VALUES.values, *RespondNames::SELVES.values,
+                     *RespondNames::MIXED.values, *RespondNames::INNER].flatten.to_h { [_1, true] }.freeze
+  end
+
   # `send(m, …)` の m になりうる名前が、文面に書いたリテラルだけに決まるか（docs/decisions/2026-12-25-range-walk.md）。
   #
   #   msg = Regexp === x ? :match : :equal

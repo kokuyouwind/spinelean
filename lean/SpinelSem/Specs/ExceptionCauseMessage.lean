@@ -68,7 +68,8 @@ theorem cause_message_body (call : Callee) (s : String) (p : Nat) (g : Value) (h
   unfold Code.«cause_message»
   simp only [rubym, constM, constO, hc, hget, hset, rescueM, ensureM, ensureO, mtargetO, bindO, pickM, assign, hm, hl0,
     har, hte, hex, hok, Env.lookup_set_self, Env.lookup_set_of_ne, raiseCM_str, raiseVM_exc, evalSend_catch_nil, strLit, evalStr_utf8, liftE, dispatch_excMark_cause, dispatch_exc_message,
-    ne_eq, String.reduceEq, not_false_eq_true, and_false, false_and, ite_false, Value.truthy, Error.stops, Bool.false_eq_true, reduceIte]
+    ne_eq, String.reduceEq, not_false_eq_true, and_false, false_and, ite_false, Value.truthy, Error.stops, Bool.false_eq_true, reduceIte,
+    show runtimeName "%exc" = false from by decide]
   exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 /-- **`cause_message(s)` は s を返す**: 別の例外に包んで投げ直しても、`cause` は元の例外（メッセージが s の ArgumentError）で、

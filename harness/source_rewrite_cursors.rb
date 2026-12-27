@@ -329,7 +329,8 @@ module SourceRewrite
       end
       @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && n.name == :size && n.receiver && n.arguments.nil? && (@derived.key?(n.receiver) || !single_values?(n.receiver))
-        raise GiveUp if n.safe_navigation?
+        # 組み込みの size はブロックを使わないが、`&式` の式は動く。自作の size は使うかもしれない
+        raise GiveUp if n.safe_navigation? || n.block.is_a?(Prism::BlockArgumentNode) || (n.block && !@derived.key?(n.receiver) && method_names.include?(:size))
 
         @sized = true
         @edits[n] = -> { "#{PREFIX}enum_size(".b + text(n.receiver) + ")".b }
