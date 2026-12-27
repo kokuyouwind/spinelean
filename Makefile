@@ -795,6 +795,7 @@ core-inheritance-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_inheritance_check.rb --kind rescues --count 200
 	$(CRUBY) harness/core_inheritance_check.rb --kind classes --count 200
 	$(CRUBY) harness/core_inheritance_check.rb --kind shown --count 200
+	$(CRUBY) harness/core_inheritance_check.rb --kind texts --count 200
 	$(CRUBY) harness/core_inheritance_check.rb --kind evals --count 200
 
 # `Range#each` の定義し直しなど、組み込みのクラスを開き直す形の書き換え（harness/source_rewrite_range_walk.rb・source_rewrite_core*.rb）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-range-walk.md）
@@ -805,6 +806,7 @@ core-reopen-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_reopen_check.rb --kind members --count 200
 	$(CRUBY) harness/core_reopen_check.rb --kind errors --count 200
 	$(CRUBY) harness/core_reopen_check.rb --kind shown --count 200
+	$(CRUBY) harness/core_inheritance_check.rb --kind texts --count 200
 	$(CRUBY) harness/core_reopen_check.rb --kind additions --count 200
 
 # 条件や式の中の定義し直し・途中の別名・組み込みと同じ名前のトップレベルの def の書き換え（harness/source_rewrite_dynamic_defs.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-24-dynamic-definitions.md）

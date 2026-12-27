@@ -14,8 +14,8 @@ module SourceRewrite
   module ErrorShown
     # 組み込みの操作が中で呼びうるので、呼び出しを書き出すか止める、ふつうの名前
     IMPLICIT = %i[== <=> < > <= >= to_a].freeze
-    # 表（implicit_callers.rb）は例外の行にこれを数えていない
-    JOINS = %w[join * to_s pp warn].freeze
+    # 表（implicit_callers.rb）は例外の行にこれを数えていない（sprintf は format の行にある）
+    JOINS = %w[join * to_s pp warn sprintf].freeze
     SHOWS = %i[to_s message inspect].freeze
 
     private
@@ -87,16 +87,56 @@ module SourceRewrite
       need(:trap)
       ops = shown_operations
       trap_operations(ops, :trap)
+      hidden_shows
+    end
+
+    # 表にない、値の to_s や inspect が文面に入るところ。はじめの3つは、失敗したときの例外の文面
+    def hidden_shows
+      @nodes.each do |n|
+        case n
+        when Prism::MatchRequiredNode then trapped(n.value, :trap)
+        when Prism::CaseMatchNode then trapped(n.predicate, :trap) unless n.else_clause
+        when Prism::CallNode
+          n.arguments&.arguments&.each { |x| trapped(x, :trap) } if n.name == :throw || SUBSTITUTES.include?(n.name)
+          substituted(n) if n.block && SUBSTITUTES.include?(n.name)
+        end
+      end
+      # 凍結した配列などに書き込むと、FrozenError の文面に中身が入る
+      raise GiveUp if frozen_values?
+    end
+
+    # 渡した Hash の値や、ブロックの値を文字列にするメソッド
+    SUBSTITUTES = %i[sub sub! gsub gsub!].freeze
+
+    def substituted(n)
+      return if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode)
+      raise GiveUp if n.block.is_a?(Prism::BlockArgumentNode) || !n.block.body.is_a?(Prism::StatementsNode) || descendants(n.block).any?(Prism::NextNode)
+
+      trapped(n.block.body.body.last, :trap)
     end
 
     # 文字列か数とわかる値
-    def plain_text?(n) = fixed_value?(n) || n.is_a?(Prism::InterpolatedStringNode) || n.is_a?(Prism::CallNode) && (%i[size length count class name bytesize].include?(n.name) || n.name.to_s.start_with?(PREFIX))
+    def plain_text?(n)
+      return false if n.is_a?(Prism::SelfNode)
+      return true if fixed_value?(n) || n.is_a?(Prism::InterpolatedStringNode)
+
+      n.is_a?(Prism::CallNode) && !n.receiver.nil? && TEXT_CALLS.include?(n.name) && !named?(n.name)
+    end
+
+    TEXT_CALLS = %i[size length count class name bytesize].freeze
+
+    # ファイルが、このメソッドを自分で定義しうるか
+    def named?(name)
+      (@named ||= [@nodes.of(Prism::DefNode, Prism::SymbolNode, Prism::StringNode).map { |x| x.is_a?(Prism::DefNode) ? x.name : x.unescaped.to_sym }, code.match?(/\bmethod_missing\b/n)]).then { |names, any| any || names.include?(name) }
+    end
 
     def shown_call(n)
       as = n.arguments&.arguments || []
       own = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+      # 中身のオブジェクトの inspect は、例外の文面を使わない
+      raise GiveUp if own && n.name == :inspect && inside(n)
       if %i[to_s inspect].include?(n.name) && !own
-        return if plain_text?(n.receiver) || n.receiver.is_a?(Prism::ConstantReadNode)
+        return if plain_text?(n.receiver) || n.receiver.is_a?(Prism::ConstantReadNode) && !value_constant?(n.receiver)
         raise GiveUp if as.any? && !fixed?(n.receiver) && as.none?(Prism::IntegerNode) || n.safe_navigation? || n.block || heredocs_in?(n)
         return if as.any?
 
@@ -163,7 +203,7 @@ module SourceRewrite
 
     def trapped(x, fn)
       x = x.expression || raise(GiveUp) if x.is_a?(Prism::SplatNode)
-      return if fixed_value?(x) || x.is_a?(Prism::InterpolatedStringNode) || x.is_a?(Prism::ConstantReadNode) && !unknown_class?(x) || x.is_a?(Prism::SelfNode) || x.is_a?(Prism::RangeNode)
+      return if fixed_value?(x) && !(x.is_a?(Prism::SelfNode) && inside(x)) || x.is_a?(Prism::InterpolatedStringNode) || x.is_a?(Prism::ConstantReadNode) && !value_constant?(x) || x.is_a?(Prism::RangeNode)
       raise GiveUp if x.is_a?(Prism::KeywordHashNode) || x.is_a?(Prism::ForwardingArgumentsNode) || x.is_a?(Prism::BlockArgumentNode) || heredocs_in?(x) || in_heredoc?(x)
 
       need_around(x, fn)
@@ -258,8 +298,8 @@ module SourceRewrite
     def trap_texts(fn, asks, type)
       s = ErrorMakers::SUFFIX_NAME
       struct = " || v.is_a?(Struct) && #{asks}(v.to_a, seen)" if code.match?(/\bStruct\b/n)
-      ["def #{asks}(v, seen = []); return true if #{type}; return false#{struct} unless v.is_a?(Array) || v.is_a?(Hash); return false if seen.any? { |x| x.equal?(v) }; seen += [v]; " \
-       "v.is_a?(Array) ? v.any? { |x| #{asks}(x, seen) } : v.any? { |k, x| #{asks}(k, seen) || #{asks}(x, seen) }; end",
+      ["def #{asks}(v, seen = []); return true if #{type}; return true if v.is_a?(Enumerator); return #{asks}(v.begin, seen) || #{asks}(v.end, seen) if v.is_a?(Range); return false#{struct} unless v.is_a?(Array) || v.is_a?(Hash); return false if seen.any? { |x| x.equal?(v) }; seen += [v]; " \
+       "v.is_a?(Array) ? v.any? { |x| #{asks}(x, seen) } : #{asks}(v.default, seen) || v.any? { |k, x| #{asks}(k, seen) || #{asks}(x, seen) }; end",
        "def #{s}_#{fn}(v) = #{asks}(v) ? #{PREFIX}out_of_model(\"a method of an exception called by a built-in method\") : v"]
     end
   end

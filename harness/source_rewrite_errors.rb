@@ -60,11 +60,18 @@ module SourceRewrite
       end
     end
 
+    # 文字列や、中身のわかる配列のほかの値を凍結するか
+    def frozen_values?
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).any? do |n|
+        n.is_a?(Prism::SymbolNode) ? n.unescaped == "freeze" : n.name == :freeze && !(n.receiver && (fixed_value?(n.receiver) || n.receiver.class.name.match?(/(?:String|Symbol|Range)Node\z/)))
+      end
+    end
+
     # 引数を取る to_s か、凍結した例外の @x に代入しうる形。FrozenError の文面に、中身のオブジェクトの名前が出る
     def frozen_write?
       inner = @bodies.each_value.flat_map { |c| descendants(c) }
       return true if inner.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_s && d.parameters }
-      return false unless @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| n.is_a?(Prism::SymbolNode) ? n.unescaped == "freeze" : n.name == :freeze && !n.receiver.class.name.match?(/(?:String|Array|Hash|Symbol|Parentheses|Range)Node\z/) }
+      return false unless frozen_values?
 
       code.match?(/\binstance_variable_set\b/n) || inner.any? { |x| x.class.name.match?(/InstanceVariable\w*(?:Write|Target)Node\z/) && enclosing(x, Prism::DefNode)&.name != :initialize }
     end
@@ -586,7 +593,7 @@ module SourceRewrite
 
       r = n.receiver
       return if r.nil? || r.is_a?(Prism::SelfNode) || r.is_a?(Prism::StringNode) || r.is_a?(Prism::InterpolatedStringNode) || r.is_a?(Prism::IntegerNode) || r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::HashNode)
-      return if r.is_a?(Prism::ConstantReadNode)
+      return if r.is_a?(Prism::ConstantReadNode) && !value_constant?(r)
       raise GiveUp if heredocs_in?(r)
 
       @wraps[r] = name

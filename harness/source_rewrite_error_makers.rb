@@ -123,6 +123,9 @@ module SourceRewrite
       end
     end
 
+    # クラスやモジュールの定義でなく、代入で作った定数か
+    def value_constant?(r) = !@bodies.key?(r.name) && @nodes.any? { |w| w.class.name.match?(/Constant\w*(?:Write|Target)Node\z/) && w.respond_to?(:name) && w.name == r.name }
+
     def class_value(n)
       up = @parent[n]
       raise GiveUp if up.is_a?(Prism::SingletonClassNode) || up.is_a?(Prism::DefNode) || up.is_a?(Prism::DefinedNode) || up.is_a?(Prism::BlockArgumentNode)

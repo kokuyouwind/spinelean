@@ -119,10 +119,10 @@ class ShownProgram < InheritanceProgram
   MEMBERS = ["  def self.new(m = \"n\") = super\n", "  def self.new(m = \"n\") = super(m)\n", "  def self.exception(m = \"x\") = super\n", "  class << self\n    def build(m) = new(m)\n  end\n",
              "  class << self\n    def build(m) = [name, message_of(m)]\n    def message_of(m) = m\n  end\n", "  class << self\n    def message = \"class message\"\n    def to_s = \"shown\"\n  end\n",
              "  private_class_method :new\n  def self.build(m) = new(m)\n", "  private_class_method :exception\n", "  def to_s = \"s:\#{@l}\"\n", "  def to_s = \"s:\#{super}\"\n", "  def to_s = \"a\\nb\"\n", "  def to_s(n = 0) = \"t\#{n}\"\n", "  def to_s = l.to_s\n",
-             "  def message = \"m:\#{super}\"\n", "  def freeze = super\n", "  def self.name = \"KK\"\n", "  def self.wrap\n    yield\n  rescue ArgumentError\n    raise new(\"w\")\n  end\n", "  def go = raise(self)\n", "  def add(x) = @l << x\n", "  def frozen? = true\n", "  def set(v) = (@l = v; self)\n", "  include Touch\n"].freeze
+             "  def message = \"m:\#{super}\"\n", "  def freeze = super\n", "  def self.name = \"KK\"\n", "  def self.wrap\n    yield\n  rescue ArgumentError\n    raise new(\"w\")\n  end\n", "  def go = raise(self)\n", "  def add(x) = @l << x\n", "  def frozen? = true\n", "  def set(v) = (@l = v; self)\n", "  include Touch\n", "  def shown = self.inspect\n"].freeze
   MADE = ["K.new(\"a\")", "K.new(\"a\\nb\")", "K.new", "K.new(s)", "K.new(M.new)", "K.new([s][0])", "K.new([s] + [1])", "K.new(+s)", "K.new(box.first)", "made(s)", "K.exception(\"b\")", "K.build(\"c\")", "[K][0].exception(\"d\")", "[K][0].new(\"e\")", "K.new(\"f\") { |x| x + \"!\" }", "K.new(\"g\").freeze", "J.new(\"h\")"].freeze
   USES = ["puts e", "puts e.message", "p e", "p e.inspect", "puts [e]", "$stdout.puts e", "STDOUT.puts e, 1", "$stdout.print e, \"\\n\"", "puts \"\#{e}\"", "puts e.to_s(3)", "puts e.to_s", "self.p e", "e.set(9)", "e.touch",
-          "e.freeze", "p e.freeze.class", "p [e].map(&:frozen?)", "p [e].map(&:dup).map(&:message)", "p [e].map(&:message)", "p [e].map(&:exception).map(&:class)", "p e.frozen?", "p e.dup.message", "p e.exception.equal?(e)", "p e.message, e.message", "p e.message == e.to_s", "p K.name, K.to_s", "p K.message"].freeze
+          "e.freeze", "p e.freeze.class", "p [e].map(&:frozen?)", "p [e].map(&:dup).map(&:message)", "p [e].map(&:message)", "p [e].map(&:exception).map(&:class)", "p e.frozen?", "p e.dup.message", "p e.exception.equal?(e)", "p e.message, e.message", "p e.message == e.to_s", "p K.name, K.to_s", "p K.message", "puts count(e)", "puts E.inspect", "E.touch", "puts E.message", "p [e].each", "p sprintf(\"%s\", e)", "e => Integer", "throw e", "p \"abc\".sub(\"b\") { e }", "p \"abc\".gsub(/b/, \"b\" => e)", "[e].freeze << 1", "p e.shown", "p({ e => 1 }.fetch(2) { |x| x })"].freeze
   # 渡した値を後で書き換えるもの
   CHANGES = ["s << \"c\"", "grow(s)", "s.send(:<<, \"d\")", "box.each { |x| x << \"z\" }", "s[0] += \"y\"", "s.append_as_bytes(\"b\")", "LOG << \"l\"", "e.add(3)", "e.l << 2", "e.instance_variable_set(:@l, 5)"].freeze
   RAISES = ["raise K", "raise K, \"r\"", "raise e", "raise e, \"again\"", "raise J, \"j\"", "raise [K][0], \"v\"", "raise K.build(\"w\")", "raise K, M.new", "K.wrap { raise ArgumentError, \"in\" }", "e.go"].freeze
@@ -140,8 +140,9 @@ class ShownProgram < InheritanceProgram
     text = out.join("\n")
     # 使うものだけを足す。書き換えるメソッドが1つでもあると、読まない
     out.insert(out.index("s = +\"ab\"") + 1, "box = [s]") if text.include?("box")
+    out.insert(out.index("e = nil") + 2, "E = e || K.new(\"E\")") if text.match?(/\bE\./)
     out.insert(0, "LOG = +\"log\"") if text.include?("LOG")
-    { "grow(" => "def grow(x) = x << \"g\"", "made(" => "def made(m) = K.new(m)" }.each { |use, d| out.insert(0, d) if text.include?(use) }
+    { "grow(" => "def grow(x) = x << \"g\"", "made(" => "def made(m) = K.new(m)", "count(" => "def count(x) = x" }.each { |use, d| out.insert(0, d) if text.include?(use) }
     "#{out.join("\n")}\n"
   end
 
@@ -152,6 +153,22 @@ class ShownProgram < InheritanceProgram
   def raised
     inner = chance(0.4) ? "begin\n  raise \"first\"\nrescue\n  #{pick(allowed(RAISES))}\nend" : pick(allowed(RAISES))
     "begin\n#{inner}\nrescue => x\n  p x.class, x.message#{", x.cause.class" if chance(0.4)}\nend"
+  end
+end
+
+# 自作の to_s を持つ例外を、いろいろな置き場所から、文字列にする操作へ渡す。1本に1つ
+class TextsProgram < InheritanceProgram
+  PLACES = { "K.new(\"x\")" => "", "E" => "E = K.new(\"x\")", "F" => "F, G = K.new(\"x\"), 1", "M::E" => "module M; E = K.new(\"x\"); end", "$g" => "$g = K.new(\"x\")", "count(K.new(\"x\"))" => "def count(v) = v",
+             "b.name" => "class B\n  attr_accessor :name\nend\nb = B.new\nb.name = K.new(\"x\")", "s.size" => "S = Struct.new(:size)\ns = S.new(K.new(\"x\"))", "v" => "v = K.new(\"x\").itself", "[K.new(\"x\")]" => "", "{ 1 => K.new(\"x\") }" => "" }.freeze
+  USES = ["puts V", "p V", "print V", "$stdout.puts(V)", "puts \"\#{V}\"", "puts V.to_s", "puts V.inspect", "puts V.message", "puts [V, 1].join(\"-\")", "puts [V].map(&:to_s)", "puts [V].map(&:inspect)", "puts \"%s\" % [V]", "puts \"%p\" % [V]",
+          "puts format(\"%-5s\", V)", "puts sprintf(\"%s\", V)", "printf(\"%s\\n\", V)", "puts String(V)", "puts V.full_message(highlight: false)", "V => Integer", "case V; in 5 then 1; end", "throw V", "{ a: 1 }.fetch(V)", "[V].freeze << 1", "Integer(V)", "V + 1", "1 + V", "\"a\" + V",
+          "[1, V].sort", "[1, V].max", "raise V", "(V..V).to_a", "p V == V", "a, b = [V, 2]\nputs a", "puts proc { |z| z.to_s }.call(V)", "puts [V].inspect", "puts Hash.new(V)[1]", "V.foo", "puts \"abc\".sub(\"b\", V.to_s)", "puts \"abc\".sub(\"b\") { V }", "puts \"abc\".gsub(/b/, \"b\" => V)",
+          "puts [V].flat_map { _1.to_s }", "puts V.send(:to_s)", "p V.code", "V.code = 4\np V.code"].freeze
+  TEXTS = ["def to_s = \"own\"", "def to_s = \"own\#{@code}\"", "def to_s = \"own\" + super", "def show = self.inspect\n  def to_s = \"own\""].freeze
+
+  def source
+    v = pick(PLACES.keys)
+    "class K < StandardError\n  attr_accessor :code\n  #{pick(TEXTS)}\nend\n#{PLACES[v]}\nbegin\n  #{pick(USES).gsub("V") { v }}\nrescue => z\n  puts z.class, z.message\nend\n"
   end
 end
 
@@ -179,7 +196,7 @@ class EvalsProgram < InheritanceProgram
   end
 end
 
-KINDS = { "makers" => MakersProgram, "shown" => ShownProgram, "evals" => EvalsProgram, "rescues" => RescuesProgram, "classes" => ClassesProgram }.freeze
+KINDS = { "makers" => MakersProgram, "shown" => ShownProgram, "texts" => TextsProgram, "evals" => EvalsProgram, "rescues" => RescuesProgram, "classes" => ClassesProgram }.freeze
 
 opts = { seed: 1, count: 300, kind: "makers" }
 OptionParser.new do |o|

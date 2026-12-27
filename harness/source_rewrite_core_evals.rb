@@ -57,7 +57,7 @@ module SourceRewrite
 
     # d の中で、self か、self に呼ぶ自作のメソッドを使うか
     def self_read?(d)
-      descendants(d).any? { |x| x.is_a?(Prism::SelfNode) || x.class.name.match?(/InstanceVariable|Super/) || x.is_a?(Prism::CallNode) && x.receiver.nil? && !(Object.private_method_defined?(x.name) && !method_names.include?(x.name)) }
+      descendants(d).any? { |x| x.is_a?(Prism::SelfNode) || x.class.name.match?(/InstanceVariable|Super/) || x.is_a?(Prism::CallNode) && x.receiver.nil? && !(Object.private_method_defined?(x.name) && !method_names.include?(x.name) && !SCOPED.include?(x.name)) }
     end
 
     # 継承したクラスの値だと、文面から言えるか

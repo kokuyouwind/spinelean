@@ -1,7 +1,7 @@
 # 組み込みのクラスの継承の書き換えの見直し（2026-12-27）
 
 [組み込みのクラスの継承の残りを読む](2026-12-27-core-inheritance.md)書き換えを入れた後で、差分の全体を、書いた側の前提を渡さずに見直した。
-CRuby と違う値になる形が 54 種類見つかった（前からあったものを含む）。書き換えだけを直し、`Eval.lean` と定理の主張は変えない。
+CRuby と違う値になる形が 64 種類見つかった（前からあったものを含む）。書き換えだけを直し、`Eval.lean` と定理の主張は変えない。
 
 ## 決めたこと
 
@@ -27,6 +27,10 @@ CRuby と違う値になる形が 54 種類見つかった（前からあった�
 | private にしたモジュールの関数を呼ぶ | 文面が `class M` になる | `module M` |
 | ブロックを渡して作る例外クラスの写し（`e.dup`） | ArgumentError になる | 写す |
 
+| `size`・`name`・`count` などの名前の自作のメソッドや定数が、例外を返す（`puts count(e)`・`E.inspect`・`E.code`） | 渡した値のまま表示する、NoMethodError になる | 自分の `to_s` やメソッドを呼ぶ |
+| 例外を中に持つ Enumerator・Range の表示、`sprintf`、`gsub` のブロックや Hash の値、`throw`、合わなかったパターンの文面 | 自分の `to_s` を呼ばない | 対象外で止める |
+| 自分の `to_s` を持つ例外のあるファイルの、値の `freeze` と、クラスの中の `self.inspect` | FrozenError の文面などが違う | 読まない |
+
 ## 例外の文面
 
 前は、例外を作ったときに `to_s` を1度だけ計算し、その文字列を例外の文面にしていた。CRuby は `message` を読むたびに、渡した値の `to_s` を呼ぶので、
@@ -37,7 +41,9 @@ CRuby と違う値になる形が 54 種類見つかった（前からあった�
 
 - 渡した値は、変換せずにそのまま組み込みの例外に渡す。意味論はもともと、後で変わりうる String・配列・オブジェクトを例外に渡す形を、対象外で止める。
   書き換えの側で「変わらない」と判断する必要がない
-- 自作の `to_s` は、いつも呼ぶところに書き出す。作ったときの計算で済ませる判定（`settled_text`）は消した
+- 自作の `to_s` は、いつも呼ぶところに書き出す。作ったときの計算で済ませる判定（`settled_text`）は消した。
+  書き出し忘れると、渡した値がそのまま見えて違う値になる。組み込みのメソッドを総当たりした約 5,400 本と、例外の置き場所と操作を組み合わせた約 1,700 本を
+  CRuby と意味論で比べて、忘れていたところを洗い出した。組み合わせのほうは `--kind texts` に残した
 
 違う値にならないのに対象外になったものは、Spinel のテストに3本ある（`flat_map_on_boxed_receiver.rb`・`interp_exception_conversion_lifetime.rb`・
 `class_macro_after_call_of_a_method_calling_super.rb`）。
@@ -49,6 +55,6 @@ CRuby と違う値になる形が 54 種類見つかった（前からあった�
 
 ## 検査
 
-- `harness/core_inheritance_check.rb` に `--kind shown`（例外の作り方と文面を読む場所）と `--kind evals`（`instance_eval` のブロック）を足し、`classes` と `rescues` にも上の形を足した。
-  直す前のコードでは4つとも落ちる
-- `tests/programs/` に `exception_shapes.rb`・`exception_class_constant.rb`・`exception_late_text.rb`・`exception_copy_after_block.rb`・`core_subclass_edges.rb`・`private_module_function_message.rb`
+- `harness/core_inheritance_check.rb` に `--kind shown`（例外の作り方と文面を読む場所）・`--kind texts`（例外の置き場所と、文字列にする操作の組み合わせ）・`--kind evals`（`instance_eval` のブロック）を足し、`classes` と `rescues` にも上の形を足した。
+  直す前のコードでは5つとも落ちる
+- `tests/programs/` に `exception_shapes.rb`・`exception_class_constant.rb`・`exception_late_text.rb`・`exception_copy_after_block.rb`・`exception_constant_values.rb`・`core_subclass_edges.rb`・`private_module_function_message.rb`
