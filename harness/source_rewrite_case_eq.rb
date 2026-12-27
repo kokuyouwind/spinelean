@@ -154,8 +154,10 @@ module SourceRewrite
 
         @edits[n] = -> { ask(n.receiver, text(n.receiver), text(as[0])) } unless fixed?(n.receiver)
       elsif (COUNTING + GREPS + INSIDE).include?(n.name)
-        return if as.size == 1 && fixed?(as[0])
+        # 配列の `===` は `==` なので、自作の `===` を呼ばない
+        return if as.size == 1 && (fixed?(as[0]) || as[0].is_a?(Prism::ArrayNode) && as[0].elements.all? { fixed?(_1) })
         raise GiveUp if as.size != 1 || as[0].is_a?(Prism::SplatNode) || n.block || heredocs_in?(n) || INSIDE.include?(n.name)
+        raise GiveUp if COUNTING.include?(n.name) && packs_values?
 
         xs, p, x = temp, temp, temp
         keep = as[0].is_a?(Prism::ConstantReadNode) && @singles.include?(as[0].name)
@@ -168,6 +170,15 @@ module SourceRewrite
                end
         @edits[n] = -> { "(#{xs} = #{text(n.receiver)}; #{"#{p} = #{text(as[0])}; " unless keep}#{body.sub("\0") { ask(as[0], p, x) }})" }
       end
+    end
+
+    # 値を2つ以上渡しうる受け手があるか。`any?(p)` などは、渡った値を1つの配列にまとめて比べる
+    def packs_values?
+      return @packs_values[0] if @packs_values
+
+      counted = @nodes.any? { |n| paired_enumerator?(n) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && !COUNTING.include?(up.name)) }
+      @packs_values = [counted || several_values?(/\bEnumer(?:able|ator)\b|\b(?:to_enum|enum_for)\b/n)]
+      @packs_values[0]
     end
 
     def case_node(c)

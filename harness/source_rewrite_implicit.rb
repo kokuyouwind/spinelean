@@ -270,7 +270,9 @@ module SourceRewrite
         when :join
           raise GiveUp unless n.receiver && n.block.nil? && !n.safe_navigation? && as.size <= 1 && as.none?(Prism::SplatNode)
 
-          spell(n) { "#{wrap(:show, text(n.receiver))}.join(#{as.map { argument_text(_1) }.join})" }
+          # join があるのは Array だけ。ほかの値は文字列にせずに join を呼び、NoMethodError になる
+          @joins ||= !n.receiver.is_a?(Prism::ArrayNode)
+          spell(n) { "#{wrap(n.receiver.is_a?(Prism::ArrayNode) ? :show : :row, text(n.receiver))}.join(#{as.map { argument_text(_1) }.join})" }
         end
       end
     end
@@ -341,6 +343,10 @@ module SourceRewrite
         out[:to_s] = "def #{PREFIX}core_str(t) = t.is_a?(String) ? t : #{PREFIX}out_of_model(\"to_s that does not return a String\"); " \
                      "def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{range}#{error}#{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)); " \
                      "def #{PREFIX}core_show(r) = r.is_a?(Array) ? r.map { |v| #{PREFIX}core_show(v) } : #{PREFIX}core_text(r)"
+      end
+      if @joins
+        k = @groups.key?(:to_s) ? :to_s : :inspect
+        out[k] += "; def #{PREFIX}core_row(r) = r.is_a?(Array) ? #{PREFIX}core_show(r) : r"
       end
       if @groups.key?(:==)
         # 組み込みの `==`。配列などは要素の `==` を呼ぶ。数と数でない値の比較は、右辺の `==` を呼ぶ

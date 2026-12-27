@@ -559,4 +559,116 @@ CORE_BASE_CASES = [
     s = "same"
     puts [s, [s]], s
   RUBY
+  # to_ary を定義したファイルで、1回に2つの値を渡す Enumerator
+  <<~'RUBY',
+    class Pair
+      def to_ary = [1, 2]
+    end
+    pairs = Enumerator.new do |y|
+      y.yield(1, 2)
+      y.yield(3, 4)
+    end
+    p pairs.map { |a, b| a + b }
+  RUBY
+  <<~'RUBY',
+    class Pair
+      def initialize(a) = @a = a
+      def to_ary = [@a, 2]
+    end
+    e = [5, 6].to_enum(:each_with_index)
+    p e.map { |a, b| [b, a] }
+  RUBY
+  # 自作の `===` を定義したファイルで、値を2つ渡す Enumerator の any? など
+  <<~'RUBY',
+    class Even
+      def self.===(x) = x.is_a?(Integer) && x.even?
+    end
+    w = [7, 8, 9].each_with_index
+    p w.one?([9, 2])
+    p w.any?([9, 2]), w.none?([9, 2]), w.all?(Array)
+    p({ a: 1 }.each.any?([:a, 1]), { a: 1 }.any?([:a, 1]))
+  RUBY
+  <<~'RUBY',
+    class Two
+      def ===(x) = x.is_a?(Array) && x.size == 2
+    end
+    p [5].each_with_index.all?(Two.new)
+    e = Enumerator.new { |y| y.yield(1, 2) }
+    p e.any?(Two.new)
+    p [[1, 2]].any?(Two.new)
+  RUBY
+  # include した Enumerable と上のクラスの両方にあるメソッドの super
+  <<~'RUBY',
+    class A
+      def first = "A"
+    end
+    class B < A
+      include Enumerable
+      def each
+        yield 7
+      end
+      def first = super
+    end
+    p B.new.first
+  RUBY
+  # Set の演算・method_added・private のあるファイルの、extend するモジュールの中の受け手のない呼び出し
+  <<~'RUBY',
+    class Steps
+      include Enumerable
+      def each
+      end
+    end
+    class Broken
+      include Enumerable
+      def each
+        yield 2
+      end
+    end
+    w = Steps.new
+    s = Set[1, 2]
+    p (s | w).to_a, (s + w).to_a, (s & w).to_a, (s - w).to_a, (s ^ w).to_a
+    [3, nil, "a", :a, 1.5].each do |x|
+    rescue ArgumentError => e
+    end
+    class Plugin
+      def self.inherited(sub)
+      end
+      def initialize(n)
+      end
+    end
+    class Json < Plugin
+    end
+    class Json5 < Json
+    end
+    $log = []
+    class A
+      def self.inherited(k)
+      end
+    end
+    class B < A
+      def self.inherited(k)
+      end
+    end
+    class Watch
+      def self.method_added(m)
+        @names ||= []
+      end
+      def self.singleton_method_added(m)
+      end
+      private
+    end
+    class Watch2 < Watch
+    end
+    module Ext
+      def self.extended(base)
+      end
+      def label = "label:" + name
+    end
+    class E
+      extend Ext
+    end
+    class Order
+    end
+    p E.label, Watch2.name
+  RUBY
 ].freeze
