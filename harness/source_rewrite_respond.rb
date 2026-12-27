@@ -16,6 +16,7 @@ module SourceRewrite
   # 意味論の `respond_to?` に聞く。自分で定義した `respond_to?` と `respond_to_missing?` は、別の名前にして直接呼ぶ。
   class RespondPass < VisibilityPass
     include Prelude
+    include Answers
 
     ASK = "#{PREFIX}responds"
     OWN = "#{PREFIX}own_respond_to"
@@ -297,6 +298,8 @@ module SourceRewrite
         (d.name == :respond_to? ? @owned : @missing)[c.name] = d
         rename(d)
       end
+      raise GiveUp if handed_equality?([*@owned.values, *@missing.values])
+
       # 名前で呼ぶと、変えた名前が見える
       raise GiveUp if (@owned.any? || @missing.any?) && @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode).any? { |n| n.is_a?(Prism::CallNode) && n.name == :respond_to_missing? || (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && %w[respond_to? respond_to_missing?].include?(n.unescaped) }
       raise GiveUp if @asks.any? { |n| n.is_a?(Prism::CallNode) && n.safe_navigation? } && @owned.any?

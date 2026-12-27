@@ -846,7 +846,9 @@ module SpinelAst
     shows = @class_names.include?("Stored__sr_v") ? /\binspect\b/n : /\bdef\s+inspect\b|:inspect\b/n
     @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(shows)
     @const_names = const_writes(root).uniq
-    @top_const_names = const_writes(root, modules: false).uniq
+    # クラスの中にだけある定数は、トップレベルから読むと NameError になる。モジュールか組み込みの定数と同じ名前なら、そちらを指すので読まない
+    hiding = find_nodes(root, Prism::ModuleNode) { _1.is_a?(Prism::ModuleNode) }.map { _1.constant_path.slice } + SourceRewrite::CORE_NAMES.map(&:to_s) + SourceRewrite::ConstLookupPass::OTHERS
+    @top_const_names = const_writes(root, modules: false).uniq - (hiding - root.statements.body.grep(Prism::ConstantWriteNode).map { _1.name.to_s })
     # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）。
     # 引数を渡すときは with_input が値を差し替える
     @uses_argv = find_nodes(root, Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::GlobalVariableReadNode) { argv?(_1) }.any?

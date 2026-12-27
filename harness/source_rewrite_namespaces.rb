@@ -272,8 +272,12 @@ module SourceRewrite
       end
       return true if n.is_a?(Prism::CallNode) && %I[#{PREFIX}errno_text #{PREFIX}failed].include?(n.name)
 
+      return true if looked_up?(n)
+
       d = enclosing(n, Prism::DefNode)
       return false if d.nil?
+      # ConstLookupPass の関数が文字列にするのは、Symbol か String に絞った名前だけ
+      return true if d.name.start_with?("#{PREFIX}lookup_")
 
       space = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
       return true if space && (space.name == :BufferMemory__sr || { Buffer: :IO, Stat: :File }[space.name]&.then { |up| enclosing(space, Prism::ClassNode)&.name == up })
@@ -282,6 +286,20 @@ module SourceRewrite
       # TimePass の定義が文字列にするのは、数と文字列と、組み込みのクラスの名前だけ（library_sources/time.rb の `x.class` は、どれもその前で x の種類を絞っている。`deconstruct_keys` は絞っていない）
       return true if space && %i[Time__sr Time__sr_v].include?(space.name) && d.name != :deconstruct_keys
       space ? (FilePass.library.key?(space.name) || SocketForms.library.key?(space.name)) && files_library? : d.name == :"#{PREFIX}errno_text"
+    end
+
+    # ConstLookupPass の関数に渡す名前の一部か。関数は、出した先の名前（`M__sr_C`）を渡されたら対象外で止まる
+    def looked_up?(n)
+      while (n = @parent[n])
+        case n
+        when Prism::EmbeddedStatementsNode, Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::StatementsNode, Prism::ParenthesesNode, Prism::ArgumentsNode then next
+        when Prism::CallNode
+          return true if n.name.start_with?("#{PREFIX}lookup_")
+          return false unless %i[+ to_s to_sym upcase downcase capitalize].include?(n.name)
+        else return false
+        end
+      end
+      false
     end
 
     def files_library? = defined?(@files_library) ? @files_library : @files_library = @nodes.grep(Prism::ModuleNode).any? { |m| m.name == :Files__sr }

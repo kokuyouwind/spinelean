@@ -268,6 +268,7 @@ module SourceRewrite
     # send では呼べて public_send では呼べない、どのオブジェクトも持つ private のメソッド
     PRIVATE = (Kernel.private_instance_methods(false) + BasicObject.private_instance_methods(false)).sort.freeze
     NAME = /\A[a-z_]\w*[?!]?\z/
+    SETTER = /\A[a-z_]\w*=\z/
 
     private
 
@@ -275,7 +276,7 @@ module SourceRewrite
       defs = @nodes.grep(Prism::DefNode)
       return if defs.any? { |d| %i[public_send send method respond_to? method_missing respond_to_missing?].include?(d.name) } || code.match?(/\b(?:private|protected|undef|undef_method|remove_method|instance_eval|class_eval|instance_exec|BasicObject|alias|alias_method)\b/n)
 
-      tops = defs.select { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? && d.receiver.nil? }.map(&:name)
+      @tops = tops = defs.select { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? && d.receiver.nil? }.map(&:name)
       hiding = @nodes.grep(Prism::CallNode).select { |c| c.name == :private_class_method }
       @hidden = hiding.flat_map { |c| descendants(c).filter_map { |x| x.is_a?(Prism::DefNode) ? x.name.to_s : literal_name(x) } }
       @nodes.grep(Prism::CallNode).each do |n|
@@ -300,12 +301,15 @@ module SourceRewrite
       return if as.empty? || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::ForwardingArgumentsNode)
 
       name = literal_name(as[0])
-      if name.nil?
+      if name&.match?(SETTER) && !@hidden.include?(name) && !@tops.include?(name.to_sym)
+        # 代入のメソッドは、`o.x = v` にすると、メソッドの返す値でなく v になる。可視性のない `__send__` と同じ（Socket は `send` を自分で持つ）
+        @edits[n] = -> { render(n.location.start_offset, n.message_loc.start_offset, [n.receiver]) + "__send__".b + render(n.message_loc.end_offset, n.location.end_offset, [n.arguments, n.block].compact) }
+      elsif name.nil?
         @guarded = true
         at, len = n.message_loc.start_offset, n.message_loc.length
         first, was = as[0], @edits[as[0]]
         @edits[first] = -> { "#{PREFIX}public(#{was ? instance_exec(&was) : inner(first)})" }
-        @edits[n] = -> { render(n.location.start_offset, at, [n.receiver]) + "send".b + render(at + len, n.location.end_offset, [n.arguments, n.block].compact) }
+        @edits[n] = -> { render(n.location.start_offset, at, [n.receiver]) + "__send__".b + render(at + len, n.location.end_offset, [n.arguments, n.block].compact) }
       elsif name.match?(NAME) && !@hidden.include?(name)
         @edits[n] = lambda do
           args = as.drop(1).map { |a| text(a) }
