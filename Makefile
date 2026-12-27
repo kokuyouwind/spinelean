@@ -646,6 +646,7 @@ argv-check: $(LEAN_DEP)
 # docs/decisions/2026-12-24-implicit-conversions.md。coerce・<=>・to_proc・モジュールの inspect は 2026-12-24-implicit-conversions-2.md）
 .PHONY: implicit-method-check
 implicit-method-check: $(LEAN_DEP)
+	$(CRUBY) harness/implicit_method_check.rb --kind answer --seed 1 --count 120
 	$(CRUBY) harness/implicit_method_check.rb --kind errors --seed 1 --count 120
 	$(CRUBY) harness/implicit_method_check.rb --kind to_ary --seed 1 --count 120
 	$(CRUBY) harness/implicit_method_check.rb --kind equal --seed 1 --count 120

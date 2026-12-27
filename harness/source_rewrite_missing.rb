@@ -4,6 +4,45 @@ require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_missing_flow"
 
 module SourceRewrite
+  # `respond_to?`・`respond_to_missing?` の答えを文面から読む
+  module Answers
+    include OneLine
+
+    private
+
+    def line(d)
+      (@lines ||= {}.compare_by_identity)[d] ||= begin
+        t = one_line(d) || raise(GiveUp)
+        node = Prism.parse(t.dup.force_encoding(@enc)).value.statements.body[0]
+        ps = node.parameters
+        key = ps && (ps.requireds[0] || ps.optionals[0])
+        raise GiveUp if key && !key.respond_to?(:name)
+        raise GiveUp if key.nil? && ps&.rest.nil? && !ps&.keyword_rest.is_a?(Prism::ForwardingParameterNode)
+
+        inner = descendants(node.body || node)
+        raise GiveUp if inner.any? { |n| n.is_a?(Prism::DefNode) && !n.equal?(node) || n.class.name.match?(/::LocalVariable(?!Read)/) && key && n.name == key.name || (n.is_a?(Prism::CallNode) && n.name == :binding) }
+
+        MissingPass::Line.new(t, node, key&.name)
+      end
+    end
+
+    # `[1] == x` は、x が to_ary に答えると x == [1] を呼ぶ（String は to_str、Hash は to_hash を尋ねる）。defs の名前を変えたり消したりすると
+    # 尋ねられなくなるので、比べるメソッドを定義したファイルでは、どの名前にも答えないと文面から決まるものだけを変えてよい
+    def handed_equality?(defs)
+      return false unless @nodes.any? { |n| n.is_a?(Prism::DefNode) ? COMPARING.include?(n.name) : n.is_a?(Prism::SymbolNode) && COMPARING.include?(n.unescaped.to_sym) }
+
+      defs.any? { |d| %i[to_ary to_str to_hash].any? { |m| !refuses?(d, m) } }
+    end
+
+    COMPARING = %i[== <=>].freeze
+
+    def refuses?(d, name)
+      MissingPass::Settled.new(line(d), name).falsy?
+    rescue GiveUp
+      false
+    end
+  end
+
   # `method_missing` と `respond_to_missing?` を、呼ばれうる名前ごとの `def` に書き換える（docs/decisions/2026-12-24-method-table.md）。
   #
   #   class G                                  class G
@@ -16,6 +55,7 @@ module SourceRewrite
   # `method_missing` の `super` は NoMethodError になる。`x.respond_to?(:foo)` は、`respond_to_missing?` の本体に尋ねる形にする。
   # ファイルに書いていない名前（計算した名前の `send`）には `def` がないので、意味論では対象外になる。
   class MissingPass < Pass
+    include Answers
     include MethodTable
     include OneLine
     include Prelude
@@ -289,6 +329,8 @@ module SourceRewrite
     def conversions
       open = @owners.select { |o| o.missing && CONVERSIONS.any? { |m| !quiet_conversion?(o, m) } }
       asks = @owners.any? { |o| o.answer && Settled.new(line(o.answer), :to_str).falsy? != true }
+      raise GiveUp if handed_equality?(@owners.filter_map(&:answer))
+
       # respond_to_missing? だけを持つクラスは、尋ねられても false か、名前のない変換を呼ぶだけ
       return if open.empty? && !asks
 
@@ -556,22 +598,6 @@ module SourceRewrite
     def hidden_after?(d)
       last = @parent[d].body.take_while { !_1.equal?(d) }.reverse.find { |s| s.is_a?(Prism::CallNode) && s.receiver.nil? && s.arguments.nil? && %i[private protected public module_function].include?(s.name) }
       last && last.name != :public
-    end
-
-    def line(d)
-      (@lines ||= {}.compare_by_identity)[d] ||= begin
-        t = one_line(d) || raise(GiveUp)
-        node = Prism.parse(t.dup.force_encoding(@enc)).value.statements.body[0]
-        ps = node.parameters
-        key = ps && (ps.requireds[0] || ps.optionals[0])
-        raise GiveUp if key && !key.respond_to?(:name)
-        raise GiveUp if key.nil? && ps&.rest.nil? && !ps&.keyword_rest.is_a?(Prism::ForwardingParameterNode)
-
-        inner = descendants(node.body || node)
-        raise GiveUp if inner.any? { |n| n.is_a?(Prism::DefNode) && !n.equal?(node) || n.class.name.match?(/::LocalVariable(?!Read)/) && key && n.name == key.name || (n.is_a?(Prism::CallNode) && n.name == :binding) }
-
-        Line.new(t, node, key&.name)
-      end
     end
 
     # メソッド m のときの本体。名前の引数は `:m` に、`super` は up が返す文面にする
