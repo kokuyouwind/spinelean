@@ -22,6 +22,8 @@ Hash の `each` の途中の `clear`・`shift`・`update` なども、意味論�
 
 - `h.update(o) { h[:z] = 5; 3 }` のように、ブロックが受け手に新しいキーを足すと、RuntimeError でなく値を返していた
 - `h.transform_keys! { h.freeze; … }` で、消えるはずのキーが残っていた
+- 開いた String・Integer・Float のブロックを呼ぶメソッドと、同じ名前で `&b` を受け取るクラスが両方あるファイルで、String などの受け手の呼び出しが
+  NoMethodError になっていた（`harness/ast_block_pass.rb` の `dual_block`）。main に前からあった誤りで、`make rewrite-mix-check` が見つけた
 
 ## 対象外のまま
 
@@ -36,4 +38,4 @@ Hash の `each` の途中の `clear`・`shift`・`update` なども、意味論�
 
 - `make object-identity-check` の merges: `merge` の仲間・`each`・`transform_keys!` などのブロックで、受け手と引数の Hash を書き換える
 - `make helper-check`: 書き下しの前後を CRuby で比べる。ブロックが受け手を書き換える形を足した
-- tests/programs/hash_merge_block_mutation.rb・hash_merge_block_key.rb
+- tests/programs/hash_merge_block_mutation.rb・hash_merge_block_key.rb・opened_string_block_dual.rb

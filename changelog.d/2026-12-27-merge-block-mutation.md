@@ -7,3 +7,4 @@
 
 - Adding a new key to the receiver in the block of `Hash#update` raises `RuntimeError`. Before, the semantics returned a value.
 - `Hash#transform_keys!` removes the current key even when its block freezes the receiver.
+- A block call on a reopened `String`, `Integer`, or `Float` no longer raises `NoMethodError` when another class defines a method of the same name with a `&block` parameter.
