@@ -8,7 +8,7 @@
 # - errors: 投げた例外・`$!`・`cause`・`exception` の値が同じオブジェクトか
 # - nested: `==` を定義したクラスのオブジェクトを、配列・Hash・Struct に入れて比べ、探す。`==` を呼んだ順も出力する
 # - encoding: 計算した String の `encoding`
-# - sets: Set の演算に、`each` の途中で受け手の Set を読み書きする Enumerable を渡す
+# - sets: Set の演算に、`each` の途中で受け手の Set を読み書きする Enumerable を渡す。`select!`・`map!` などは、ブロックの中で受け手を読み書きする
 # - searches: 配列を探すメソッドの途中で、`==` がその配列を読む・例外を投げる
 # 1本ずつ CRuby と意味論（CRuby モード）で比べ、意味論の対象外で止まったものは数えない（ASCII だけの String の `encoding` は、
 # CRuby では UTF-8 と US-ASCII を区別しないので、いつも対象外）。意味論（Spinel モード）で止まらなかったものは、
@@ -153,18 +153,19 @@ MEMBERS = %w[1 2 3 4 5 nil [1,2] :a 2.0].freeze
 sets = lambda do
   list = ->(n) { Array.new(rng.rand(0..n)) { pick.(MEMBERS) }.join(", ") }
   op = pick.(%w[| + union - difference & intersection ^ merge subtract replace intersect? disjoint?])
-  act = pick.(["t << 7", "t.delete(2)", "t.clear", "t.merge([4, 8])", "t.subtract([1, 3])", "raise \"stop\"", "t.compare_by_identity", "p t", "t.replace([2, 9])", "t.freeze",
+  act = pick.(["t << 7", "t.delete(2)", "t.clear", "t.merge([4, 8])", "t.subtract([1, 3])", "raise \"stop\"", "t.compare_by_identity", "p t", "t.replace([2, 9])", "t.freeze", "h[t] = :v",
                "t.select! { |z| z != 1 }", "p t.size"])
   <<~RUBY
+    h = {}
     t = Set[#{list.(4)}]
     #{"t.compare_by_identity" if rng.rand(5).zero?}
     o = Poking.new(#{list.(4)}) { |x, i| #{act} if i == #{rng.rand(3)} }
     begin
-      p t.#{op}(o)
+      p t.#{rng.rand(3).zero? ? "#{pick.(%w[select! filter! reject! delete_if keep_if map! collect!])} { |x| i = x; #{act} if x == #{rng.rand(1..3)}; #{pick.(["x != 1", "x == 2", "x.nil?", "[x]"])} }" : "#{op}(o)"}
     rescue => e
       p e.class
     end
-    p t, t.frozen?, t.compare_by_identity?
+    p t, t.frozen?, t.compare_by_identity?, h.key?(t)
   RUBY
 end
 

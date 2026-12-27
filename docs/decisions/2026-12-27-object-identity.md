@@ -26,6 +26,9 @@ Spinel のテストのうち 179 本が、同じオブジェクトかどうか�
 - **比べる途中の書き換え**: `==` が比べている配列・Hash・Struct を書き換えたら、結果が偽でも対象外で止める（CRuby の Hash は、途中でキーを足すと
   RuntimeError）。`assoc`・`rassoc` は、中の配列を比べる直前に読む。`==` が書き換えた後に例外を投げたときは止めない。比べるのはそこで終わり、
   書き換えた中身の続きを読まないので、CRuby・Spinel と同じ値になる（tests/programs/nested_equality_raises.rb）
+- **Set の `select!`・`map!` など**: CRuby はブロックを呼ぶたびに消し、Spinel は全部呼んだ後にまとめて消す（`setDelIfE`・`setMapBangE`）。途中の Set は、
+  ブロックの中からと、ブロックが例外を投げた後に見える。ブロックが受け手を凍結したら、Spinel は最後に FrozenError、CRuby はその後に消すなら対象外で止める。
+  ブロックか引数の `each` が受け手を Hash のキーにした後の書き換えも、対象外で止める（tests/programs/set_block_order.rb）
 - **`Array#delete` の途中の並び**: CRuby と Spinel は、比べながら残す要素を前に詰める。途中の並びは `==` の中からと、`==` が例外を投げた後に見えるので、
   意味論も1つずつ詰める（`arrDeleteRun`）。凍結した配列は、はじめて書き込むときに FrozenError（tests/programs/array_delete_order.rb）
 - **Set に渡した Enumerable**: `each` が受け手を書き換えても値が合うように、CRuby と Spinel の手順をそのまま書く。`|`・`-`・`^` は先に受け手の写しを作る。
