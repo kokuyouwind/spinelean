@@ -62,9 +62,23 @@ module SourceRewrite
         # どこにもない名前は、受け手を書くと例外が変わる
         raise GiveUp unless method_names.include?(x.name) || [Array, Hash, String].any? { |k| k.method_defined?(x.name) }
 
+        # 引数のない名前が受け手になければ NameError。受け手を書くと NoMethodError になる
+        raise GiveUp if x.variable_call? && !everywhere?(x.name)
+
         @edits[x] = -> { "#{t}.#{inner(x)}".b }
       else raise GiveUp if x.class.name.include?("InstanceVariable") || x.class.name.include?("ClassVariable")
       end
     end
+
+    # 継承したクラスの値なら、必ず name を持つか
+    def everywhere?(name)
+      @nodes.grep(Prism::ClassNode).all? do |c|
+        next true unless core_child?(c) && CORE.key?(c.superclass.name)
+
+        CORE[c.superclass.name].method_defined?(name) || c.body.is_a?(Prism::StatementsNode) && c.body.body.any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == name }
+      end
+    end
+
+    CORE = { Array:, Hash:, String: }.freeze
   end
 end

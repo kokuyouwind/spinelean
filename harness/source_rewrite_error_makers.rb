@@ -128,7 +128,7 @@ module SourceRewrite
       raise GiveUp if code.match?(/\b(?:Thread|Fiber|Timeout)\b/n) || @nodes.grep(Prism::SymbolNode).any? { |n| %w[new raise fail].include?(n.unescaped) || @functions.key?(n.unescaped.to_sym) }
 
       @nodes.grep(Prism::CallNode).each do |n|
-        if n.name == :new && unknown_class?(n.receiver) then value_new(n)
+        if (n.name == :new || n.name == :exception && n.arguments.nil?) && unknown_class?(n.receiver) then value_new(n)
         elsif n.receiver.nil? && %i[raise fail].include?(n.name) then value_raise(n)
         elsif @functions.key?(n.name) && unknown_class?(n.receiver)
           raise GiveUp if n.safe_navigation?
@@ -138,14 +138,14 @@ module SourceRewrite
       end
     end
 
-    # `k.new(…)`
+    # `k.new(…)` と、引数のない `k.exception`
     def value_new(n)
       raise GiveUp if @edits[n] || n.safe_navigation? || heredocs_in?(n)
 
       t = temp
       @edits[n] = lambda do
         args = given(n)
-        "(#{t} = (#{text(n.receiver)}); #{@bodies.keys.map { |k| "#{same(k, t)} ? #{made(k, :new, args)} : " }.join}#{t}.new#{args})".b
+        "(#{t} = (#{text(n.receiver)}); #{@bodies.keys.map { |k| "#{same(k, t)} ? #{made(k, n.name, args)} : " }.join}#{t}.#{n.name}#{args})".b
       end
     end
 
@@ -233,7 +233,11 @@ module SourceRewrite
       out << "def #{s}_class(k) = #{@bodies.keys.map { |k| "#{same(k, "k")} ? #{k}#{s} : " }.join}k" if keys.include?(:class)
       out << "def #{s}_checked(e) = e.is_a?(Exception) ? e : raise(TypeError, \"exception object expected\")" if @makers[:exception].any?
       keys = @needs&.keys || []
-      out << "def #{s}_exception(e, m) = #{body?("e")} ? (m.is_a?(Exception) && m.equal?(e) ? e : #{s}_body(e).#{s}_copy.#{s}_again(m)) : e.exception(m)" if keys.include?(:exception)
+      # クラスの値の `k.exception(m)` は、新しい例外を作る
+      made = (@bodies.keys.map { |k| "#{same(k, "e")} ? #{made(k, :exception, "(m)")} : " }.join if @class_values)
+      # 凍結した例外の写しは凍結していて、文面を替えると FrozenError になる
+      frozen = "#{s}_body(e).frozen? ? #{PREFIX}out_of_model(\"exception of a frozen exception with a new message\") : " if @freezes
+      out << "def #{s}_exception(e, m) = #{made}#{body?("e")} ? (m.is_a?(Exception) && m.equal?(e) ? e : #{frozen}#{s}_body(e).#{s}_copy.#{s}_again(m)) : e.exception(m)" if keys.include?(:exception)
       %i[dup clone].each { |f| out << "def #{s}_#{f}(e) = #{body?("e")} ? #{s}_body(e).#{s}_copy.#{s}_same : e.#{f}" if keys.include?(f) }
       out << "def #{s}_freeze(e); if #{body?("e")}; #{s}_body(e).freeze; else; e.freeze; end; e; end" if keys.include?(:freeze)
       out << "def #{s}_frozen(e) = #{body?("e")} ? #{s}_body(e).frozen? : e.frozen?" if keys.include?(:frozen)
