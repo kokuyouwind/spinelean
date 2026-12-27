@@ -46,6 +46,8 @@ module SourceRewrite
       return if calls.empty? && @own.empty? && streams.all? { |n| simple?(n) }
 
       @writes = @nodes.of(Prism::GlobalVariableWriteNode, Prism::GlobalVariableTargetNode).select { |n| (n.is_a?(Prism::GlobalVariableWriteNode) || n.is_a?(Prism::GlobalVariableTargetNode)) && NAMES.key?(n.name) }
+      raise GiveUp if streams.any? { |n| listed?(n) }
+
       check(streams)
       @swapped = @writes.map { NAMES[_1.name] }.uniq
       check_ports if @swapped.any?
@@ -65,6 +67,12 @@ module SourceRewrite
 
       swapped = @writes.nil? || @writes.any? { NAMES[_1.name] == NAMES[n.name] }
       swapped ? "$#{PREFIX}#{NAMES[n.name]}" : (NAMES[n.name] == "out" ? OUT : ERR)
+    end
+
+    # `[*$stdout]`・`Array($stdout)` は、読めないストリームの to_a を呼んで IOError になる
+    def listed?(n)
+      up = @parent[n]
+      up.is_a?(Prism::SplatNode) || up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.name == :Array
     end
 
     # HelperPass が、オブジェクトを作らずに書き換えられる使い方か

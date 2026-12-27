@@ -132,7 +132,7 @@ module SourceRewrite
       elsif n.name == :allocate && as.empty? && %i[Rational Complex].include?(k) then @edits[n] = -> { "raise(NoMethodError, \"undefined method 'allocate' for class #{k}\")" }
       elsif n.name == :allocate && as.empty? && UNALLOCATED.include?(k) then @edits[n] = -> { "raise(TypeError, \"allocator undefined for #{k}\")" }
       # どちらも外から渡す列から作る（source_rewrite_random_draws.rb）。種を決めた Random.bytes だけは、列が決まる
-      elsif k == :Random && n.name == :urandom && as.size == 1 && !code.match?(/\bsrand\b/n) then @edits[n] = -> { "Random.bytes(#{text(as[0])})" }
+      elsif k == :Random && n.name == :urandom && as.size == 1 && !code.match?(/\bsrand\b/n) then urandom(n, as[0])
       elsif k == :Encoding && as.empty? && n.name == :default_external then @edits[n] = -> { "Encoding::UTF_8" }
       elsif k == :Encoding && as.empty? && n.name == :default_internal then @edits[n] = -> { "nil" }
       elsif k == :Encoding && n.name == :default_internal= && as[0].is_a?(Prism::NilNode) then @edits[n] = -> { "nil" }
@@ -143,6 +143,13 @@ module SourceRewrite
     def array(n)
       as = n.arguments&.arguments || []
       @edits[n] = -> { "([#{as.map { text(_1) }.join(", ")}])" }
+    end
+
+    # 大きすぎる数の例外の文が Random.bytes と違うので、小さな数のリテラルのほかは関数で調べる
+    def urandom(n, x)
+      small = x.is_a?(Prism::IntegerNode) && x.value.abs < 2**31
+      @used |= [:random_size] unless small
+      @edits[n] = -> { "Random.bytes(#{small ? text(x) : "#{PREFIX}random_size(#{text(x)})"})" }
     end
 
     def try_convert(n, k, x)
@@ -193,9 +200,18 @@ module SourceRewrite
       end
     end
 
+    # `Kernel.puts -1` は、puts という変数があると、括弧がなければ引き算になる
     def bare(n)
+      if n.arguments && n.opening_loc.nil? && locals.include?(n.name)
+        given = n.block.is_a?(Prism::BlockArgumentNode)
+        return @edits[n] = -> { "#{n.name}(#{text(n.arguments)}#{", #{text(n.block)}" if given})#{" #{text(n.block)}" if n.block && !given}" }
+      end
+
       @edits[n] = -> { "#{n.name}#{"()" if n.arguments.nil? && n.opening_loc.nil?}#{render(n.message_loc.end_offset, n.location.end_offset, n.compact_child_nodes - [n.receiver])}" }
     end
+
+    # 変数の名前
+    def locals = @locals ||= @nodes.grep(Prism::LocalVariableReadNode).map(&:name) | @nodes.flat_map { |n| n.respond_to?(:locals) ? n.locals : [] }
 
     # 自作のクラスの中では、同じ名前の自作のメソッドを呼んでしまうので、self が main の lambda を通す
     def by_main(n)

@@ -850,7 +850,7 @@ module SpinelAst
     @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(shows)
     @const_names = const_writes(root).uniq
     # クラスの中にだけある定数は、トップレベルから読むと NameError になる。モジュールか組み込みの定数と同じ名前なら、そちらを指すので読まない
-    hiding = find_nodes(root, Prism::ModuleNode) { _1.is_a?(Prism::ModuleNode) }.map { _1.constant_path.slice } + SourceRewrite::CORE_NAMES.map(&:to_s) + SourceRewrite::ConstLookupPass::OTHERS
+    hiding = find_nodes(root, Prism::ModuleNode) { _1.is_a?(Prism::ModuleNode) }.map { _1.constant_path.slice } + SourceRewrite::CORE_NAMES.map(&:to_s) + SourceRewrite::ConstLookupPass::OTHERS + SourceRewrite::RubyConstantPass::NAMES.map(&:to_s)
     @top_const_names = const_writes(root, modules: false).uniq - (hiding - root.statements.body.grep(Prism::ConstantWriteNode).map { _1.name.to_s })
     # docs/decisions/2026-12-23-argv-empty.md: ARGV は、引数なしで起動したときの空の配列。最初の文で作る定数（gvar_init）。
     # 引数を渡すときは with_input が値を差し替える
@@ -2462,21 +2462,27 @@ module SpinelAst
   # モジュール `name` のメソッドの中で、レシーバなしで呼べる名前: モジュール自身のメソッドと、このモジュールを include した
   # クラス（とその祖先）のメンバーの名前。どのクラスのオブジェクトが self になるかはわからないので、self の名前として広く読む
   # （持たないクラスで呼べば、意味論ではメソッドが見つからず意味論の対象外になる）
-  def module_self_names(name)
-    names = module_method_names(name)
-    @class_nodes.each do |cname, cnode|
-      names |= inherited_member_names(cname) if body_includes(class_body(cnode)).include?(name)
-    end
-    @struct_defs.each do |cname, (call, body)|
+  def module_self_names(name) = module_method_names(name) | module_includer_names(name).flatten
+
+  # module_self_names のうち、include したクラスのどれかが持たないもの
+  def module_lacked_names(name)
+    sets = module_includer_names(name)
+    sets.flatten.uniq - (sets.reduce(:&) || []) - module_method_names(name)
+  end
+
+  # モジュール `name` を include したクラスごとの、メンバーの名前
+  def module_includer_names(name)
+    classes = @class_nodes.filter_map { |cname, cnode| inherited_member_names(cname) if body_includes(class_body(cnode)).include?(name) }
+    structs = @struct_defs.values.filter_map do |call, body|
       next unless body_includes(body).include?(name)
       xs = begin
         struct_member_list(call)
       rescue Unsupported
         []
       end
-      names |= xs + (data_define_call?(call) ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + class_member_names_of(body)
+      xs + (data_define_call?(call) ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + class_member_names_of(body)
     end
-    names
+    classes + structs
   end
 
   # 文の並び（Struct.new・Data.define のブロックの本体）の def と include したモジュールのメソッドの名前
@@ -2497,8 +2503,11 @@ module SpinelAst
       raise Unsupported, "module #{name} defined twice (#{loc(node)})"
     end
     raise Unsupported, "module #{name} has the name of a class (#{loc(node)})" if @class_names.include?(name)
+    # 同じ名前の定数があれば、その値を開き直すか、TypeError になる
+    raise Unsupported, "module #{name} has the name of a constant (#{loc(node)})" if @top_stmts.any? { |s| s.is_a?(Prism::ConstantWriteNode) && s.name.to_s == name }
     @defined_modules << name
     names = module_self_names(name)
+    lacked = @rescues ? module_lacked_names(name) : []
     funcs = module_function_names(name)
     members = []
     smethods = []
@@ -2552,7 +2561,7 @@ module SpinelAst
           if mname == "initialize" || GEN_NAMES.include?(mname) || %w[== !=].include?(mname)
             raise Unsupported, "defining #{mname} in a module (#{loc(n)})"
           end
-          @ctx = { members: names, init: false, parent: nil, mname:, node: n, mod: name }
+          @ctx = { members: names, init: false, parent: nil, mname:, node: n, mod: name, lacked: }
           begin
             members << def_json(n)
           ensure
@@ -2727,6 +2736,8 @@ module SpinelAst
         if OPEN_CLASSES[name].include?(mname)
           raise Unsupported, "redefining the builtin method #{name}##{mname} (#{loc(n)})"
         end
+        # `to_a` などは、`Array(x)` のような組み込みが中で呼ぶ
+        raise Unsupported, "method #{mname} that builtins call in a reopened #{name} (#{loc(n)})" if SourceRewrite::IMPLICIT_CALLERS.key?(mname)
         # ほかのクラスの値に呼んだときの message が `private method '…' called for` になる。意味論は `undefined method` にする
         raise Unsupported, "method #{mname} in a reopened #{name} and at the top level (#{loc(n)})" if @rescues && @top_defs.include?(n.name)
         raise Unsupported, "&block parameter in a reopened #{name} (#{loc(n)})" if n.parameters&.block
@@ -5047,10 +5058,12 @@ module SpinelAst
       if (r = class_self_call(name, args, node))
         return r
       end
+      # 持たないクラスの値では、CRuby は NameError、`self.m` は NoMethodError
+      raise Unsupported, "#{name} without a receiver that a class with the module may not have (#{loc(node)})" if node.variable_call? && @ctx && @ctx[:lacked]&.include?(name)
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
       # 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
-      if @ctx && @ctx[:builtin] && SENDS.include?(name) && !@top_methods.include?(name)
+      if @ctx && @ctx[:builtin] && SENDS.include?(name) && !@top_methods.include?(name) && !(node.variable_call? && !Object.const_get(@ctx[:builtin]).method_defined?(name))
         return { t: "send", recv: { t: "self" }, name: name, args: args }
       end
       # `print`・`format`・`sprintf`・`printf`（docs/decisions/2026-12-03-format-print.md）。クラスのメンバーかモジュールの
