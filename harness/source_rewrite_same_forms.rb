@@ -9,6 +9,7 @@ module SourceRewrite
   #   GC.stress = true            nil                                  値を使わない文
   #   /a#{x}/o                    ($__sr_1 ||= /a#{x}/)
   #   if a..b                     if (…)                               動いている間かどうかを変数で覚える
+  #   def self.f = superclass     def self.f = self.superclass
   class SameFormPass < Pass
     SYNC = %i[Mutex Queue SizedQueue ConditionVariable].freeze
     CONSTANT_DEFINITIONS = [Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantTargetNode].freeze
@@ -18,13 +19,24 @@ module SourceRewrite
     def plan
       @nodes.of(Prism::CallNode, Prism::DefNode, Prism::ConstantPathNode, Prism::InterpolatedRegularExpressionNode, Prism::FlipFlopNode).each do |n|
         case n
-        when Prism::CallNode then n.name == :stress= ? stress(n) : block_value(n)
+        when Prism::CallNode then n.name == :stress= ? stress(n) : n.name == :superclass ? own_superclass(n) : block_value(n)
         when Prism::DefNode then own_class(n)
         when Prism::ConstantPathNode then sync(n)
         when Prism::InterpolatedRegularExpressionNode then once(n) if n.once?
         when Prism::FlipFlopNode then flip_flop(n)
         end
       end
+    end
+
+    # クラスの本体か、クラスの関数の中の、受け手のない `superclass`
+    def own_superclass(n)
+      return if n.receiver || n.arguments || n.block || method_names.include?(:superclass) || code.match?(/\binstance_(?:eval|exec)\b/n)
+
+      d = enclosing(n, Prism::DefNode)
+      c = enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
+      return unless c.is_a?(Prism::ClassNode) && (d.nil? || d.location.start_offset < c.location.start_offset || d.receiver.is_a?(Prism::SelfNode))
+
+      @edits[n] = -> { "self.superclass" }
     end
 
     def block_value(n)

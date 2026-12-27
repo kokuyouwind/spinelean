@@ -2014,6 +2014,7 @@ require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
 require_relative "source_rewrite_requires"
+require_relative "source_rewrite_rescue_values"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_ruby_constants"
 require_relative "source_rewrite_same_forms"
@@ -2102,6 +2103,7 @@ module SourceRewrite
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     AnonymousRecordPass, # 名前のない `k = Struct.new(:a)`・`Data.define(:a)`（source_rewrite_anonymous_records.rb）
     BodyConstantPass,    # クラスの本体の `A, B = f`・`p(A = 1)`・`A ||= 1`（source_rewrite_body_constants.rb）
+    RescueValuePass,     # rescue に書いた、例外クラスの名前でない式（source_rewrite_rescue_values.rb。下の段が、ない定数を NameError にする）
     MissingConstantPass, # どこにも定義のない定数の読み出し（source_rewrite_missing_constants.rb）
     ValueConstantPass,   # 値にしたクラスの定数 `k::X`（source_rewrite_value_constants.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
