@@ -151,7 +151,7 @@ class PrChecks
     "source_rewrite_keyword_calls.rb" => %w[keyword-call-check],
     "source_rewrite_kinds.rb" => %w[reflection-call-check],
     "source_rewrite_lacks.rb" => %w[generator-check implicit-method-check misfit-call-check own-operator-check],
-    "source_rewrite_lacks_bare.rb" => %w[bare-call-check error-fields-check],
+    "source_rewrite_lacks_bare.rb" => %w[bare-call-check core-base-check error-fields-check],
     "source_rewrite_last_match.rb" => %w[last-match-check],
     "source_rewrite_lazy.rb" => %w[small-forms-check stored-enum-check],
     "source_rewrite_libraries.rb" => %w[builtin-keyword-check library-check stream-check],

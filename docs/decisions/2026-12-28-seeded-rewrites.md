@@ -1,6 +1,6 @@
-# 2026-12-28 配列でない値の join と、値を2つ渡す Enumerator
+# 2026-12-28 配列でない値の join・値を2つ渡す Enumerator・モジュールの super
 
-main の全体チェックで、種を変えた検査（種 122804・5151）が見つけた誤りの直し。どれも前からあったもので、意味論（Eval.lean）は変えない。
+main の全体チェックで、種を変えた検査（種 122804・5151・4242・777）が見つけた誤りの直し。どれも前からあったもので、意味論（Eval.lean）は変えない。
 
 ## 配列でない値の join と自作の to_s
 
@@ -25,3 +25,16 @@ CRuby は渡った値を1つの配列にまとめて比べるので、`xs.each_w
 - ほかの `p` は、値を2つ以上渡しうる受け手があるファイルなら読まない
 
 2つ目と3つ目の形は、`core-base-check` の決まったプログラムに足した。
+
+## include したモジュールと上のクラスの両方にあるメソッドの super
+
+`class B < A; include M; def f = super; end` で、`f` が `M` と `A` の両方にあると、Ruby は `M#f` を呼ぶ。`harness/ast.rb` は
+いつも `A#f` を呼ぶ形に読んでいた。`M` に同じ名前のメソッドがあれば読まないことにした。そのファイルは SuperPass が書き換えた文面で
+読み直すので、正しい値になる。Enumerable・Comparable のメソッドと重なる形は読めないままになる。
+
+`tests/programs/super_mixin_over_parent.rb` に足した。
+
+## 受け手のない呼び出しの書き換えの NoMethodError
+
+PR 605 の BareCallPass が、`private` と `method_added` などのあるファイルで、用意していない変数を読んで落ちていた。
+空の並びを用意した。`core-base-check` の決まったプログラムに足した。

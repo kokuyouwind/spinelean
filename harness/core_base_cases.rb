@@ -597,4 +597,78 @@ CORE_BASE_CASES = [
     p e.any?(Two.new)
     p [[1, 2]].any?(Two.new)
   RUBY
+  # include した Enumerable と上のクラスの両方にあるメソッドの super
+  <<~'RUBY',
+    class A
+      def first = "A"
+    end
+    class B < A
+      include Enumerable
+      def each
+        yield 7
+      end
+      def first = super
+    end
+    p B.new.first
+  RUBY
+  # Set の演算・method_added・private のあるファイルの、extend するモジュールの中の受け手のない呼び出し
+  <<~'RUBY',
+    class Steps
+      include Enumerable
+      def each
+      end
+    end
+    class Broken
+      include Enumerable
+      def each
+        yield 2
+      end
+    end
+    w = Steps.new
+    s = Set[1, 2]
+    p (s | w).to_a, (s + w).to_a, (s & w).to_a, (s - w).to_a, (s ^ w).to_a
+    [3, nil, "a", :a, 1.5].each do |x|
+    rescue ArgumentError => e
+    end
+    class Plugin
+      def self.inherited(sub)
+      end
+      def initialize(n)
+      end
+    end
+    class Json < Plugin
+    end
+    class Json5 < Json
+    end
+    $log = []
+    class A
+      def self.inherited(k)
+      end
+    end
+    class B < A
+      def self.inherited(k)
+      end
+    end
+    class Watch
+      def self.method_added(m)
+        @names ||= []
+      end
+      def self.singleton_method_added(m)
+      end
+      private
+    end
+    class Watch2 < Watch
+    end
+    module Ext
+      def self.extended(base)
+      end
+      def label = "label:" + name
+    end
+    class E
+      extend Ext
+    end
+    class Order
+    end
+    p E.label, Watch2.name
+  RUBY
 ].freeze
