@@ -4030,7 +4030,7 @@ module SpinelAst
   CLASS_VALUES = (IS_A_CLASSES - %w[Comparable Enumerable Kernel] + %w[Regexp MatchData Time Class Encoding] +
                   EXC_CLASSES.reject { |c| c.include?("::") }).freeze
   # 書き換えが値として書いた組み込みのモジュール（harness/source_rewrite_module_values.rb。モジュールだと見えないところだけ）
-  MODULE_VALUES = %w[Comparable Enumerable Kernel Module].to_h { |m| ["#{m}__sr_v", m] }.freeze
+  MODULE_VALUES = %w[Comparable Enumerable Kernel Module BasicObject].to_h { |m| ["#{m}__sr_v", m] }.freeze
   # `M__sr_v` が、組み込みのモジュールか、このファイルのトップレベルのモジュール M の値か
   def module_value?(name)
     return false if !name.end_with?("__sr_v") || @top_const_names.include?(name)
