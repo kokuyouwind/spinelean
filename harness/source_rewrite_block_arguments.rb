@@ -52,7 +52,7 @@ module SourceRewrite
       refused.each { |n| wrap(n, CHECK) }
       spelled.each { |n| @edits[n.block.expression] = -> { text(bare(n.block.expression)) } unless @edits.key?(n.block.expression) }
       texts = [
-        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") unless v.nil? || #{CALLABLE.map { |c| "v.is_a?(#{c})" }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
+        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") unless v.is_a?(NilClass) || #{CALLABLE.map { |c| "v.is_a?(#{c})" }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
         ("def #{VALUE}(v) = v.nil? || v.is_a?(Proc) ? v : v.is_a?(Symbol) || v.is_a?(Hash) || v.is_a?(Method) ? v.to_proc : #{CHECK}(v);" if symbolic.any?)
       ].compact
       prepend_definitions { texts.join(" ") } if texts.any?

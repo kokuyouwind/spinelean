@@ -1080,9 +1080,9 @@ module SourceRewrite
     # 開いたクラスのほかに、この名前のメソッドを持つ値がありうるか
     def native?(name) = BUILTIN[name] || own_classes(name).any?
 
-    # 枝 out のどれにも当てはまらない値のうちに、組み込みかこのファイルの name を持つものがあるか
+    # 枝 out のどれにも当てはまらない値のうちに、組み込みかこのファイルの name を持つものがあるか。定義がまだなら、開いたクラスの値も組み込みのものを呼ぶ
     def remains?(name, out)
-      own_classes(name).any? || value_classes.any? { |c| c.method_defined?(name) && out.none? { |k, _| c <= core(k) } }
+      own_classes(name).any? || value_classes.any? { |c| c.method_defined?(name) && (@flags.key?(name) || out.none? { |k, _| c <= core(k) }) }
     end
 
     # このファイルのクラスのうち、この名前のメソッドを自分で定義するもの。@own_from は、開き直したクラスでも、はじめに定義する文の番号
