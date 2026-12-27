@@ -44,6 +44,14 @@ Spinel のテストのうち 157 本は、組み込みのクラスのメソッ�
 - `(?<n>x)(?=(a))` は、名前のある括弧があると名前のない括弧が値を取らないので、`Regexp.linear_time?` は true になる。false と答えていた
 - `Rational.allocate`・`Complex.allocate` は TypeError でなく NoMethodError になる
 - 自作のクラスの中の `Kernel.format(…)` をトップレベルの関数に通しても、self は変わらず、自作の `format` を呼んでしまう。main で作った lambda に変えた
+- 組み込みのものが変わるファイルでは書き換えられない: `def Kernel.format`、`Thread` を開き直した中の `Kernel.raise`、`Encoding.default_internal, x = …`、
+  Warning を値にした `w[:deprecated] = true`、`warn(…, category:)`、Enumerable を extend したクラスの `include?`
+- 自分を別のプロセスで動かすファイルの `RUBY_ENGINE` は、子のプロセスの値がわからないので読まない
+
+## 効果
+
+`make changed-programs` で main と比べて、読めない→一致 81 本、対象外→一致 2 本、読めない→対象外 15 本。違う値になったもの、一致しなくなったものはない。
+この題材だけが理由で読めなかった 147 本のうち 63 本が一致した。残りは下の形で止まる。`bootstraptest` と手元のテストプログラム集も数に含む。
 
 ## まだ読めない形
 
