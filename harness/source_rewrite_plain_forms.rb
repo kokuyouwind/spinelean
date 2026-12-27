@@ -412,7 +412,7 @@ module SourceRewrite
     end
 
     def preceding_defs(as, before)
-      raise GiveUp unless as.all?(Prism::SymbolNode)
+      raise GiveUp unless as.all? { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
 
       as.map do |a|
         ds = @nodes.grep(Prism::DefNode).select { |d| d.name.to_s == a.unescaped && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }

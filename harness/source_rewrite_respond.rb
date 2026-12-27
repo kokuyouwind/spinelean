@@ -64,6 +64,9 @@ module SourceRewrite
       # 組み込みのクラスにメソッドを足すライブラリと、Enumerator の子のクラス（next がないものがある）
       return if code.match?(ADDING) || code.match?(/\b(?:chain|Chain|product|Product|lazy|Lazy)\b/n) && code.match?(MADE["Enumerator"])
       return if helpers_redefined? || @nodes.any? { |n| space?(n) && CORE_NAMES.include?(n.name) && !(n.is_a?(Prism::ClassNode) && n.superclass) } || code.match?(/\bBasicObject\b/n)
+      # トップレベルの public は、どのオブジェクトも答えるメソッドを作る
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.name == :public && n.receiver.nil? && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
+
       if @nodes.grep(Prism::DefNode).any? { |n| n.name == :method_missing }
         # `method_missing` のあるクラスの値の答えは、MissingPass が決める
         return if @nodes.grep(Prism::DefNode).any? { own?(_1) }
@@ -180,7 +183,7 @@ module SourceRewrite
 
         name = case n
                when Prism::CallNode, Prism::DefNode, Prism::ConstantReadNode then n.name
-               when Prism::SymbolNode, Prism::StringNode then n.unescaped if by_name && @asks.none? { |a| arguments(a)[0].equal?(n) }
+               when Prism::SymbolNode, Prism::StringNode then n.unescaped if by_name && (@asks || []).none? { |a| arguments(a)[0].equal?(n) }
                end
         name && name.to_s.b.match?(/\A#{LATE}\z/n)
       end

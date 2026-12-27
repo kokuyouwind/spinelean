@@ -305,6 +305,11 @@ module SourceRewrite
       # どの def も、同じ見え方のところにあるか
       raise GiveUp if ds.any? { |d| hidden?(d) } && !same_visibility?(ds)
 
+      # `private :f` は、その時までに f がなければ NameError になり、後から動く def は、見え方を付け直す
+      raise GiveUp if named_visibility?(key.name)
+      # トップレベルの def と、Object を開いた def は、同じメソッドを置き換え合う
+      raise GiveUp if key.path.empty? && !key.single && @nodes.grep(Prism::DefNode).any? { |d| d.name == key.name && !ds.include?(d) && %i[Object Kernel BasicObject].include?(enclosing(d, *SPACES)&.name) }
+
       flag = "$#{temp}"
       ds.each_with_index { |d, i| @edits[d] = -> { switch(d, "#{flag} = #{i + 1}", ":#{symbol(d.name)}") } }
       made = -> { definition(key, ds, flag, maybe) }
@@ -378,6 +383,15 @@ module SourceRewrite
     def hidden?(d) = published?(d) || visibility(d)
 
     def published?(d) = @parent[d].is_a?(Prism::ArgumentsNode) && (c = @parent[@parent[d]]).is_a?(Prism::CallNode) && PUBLISHED.include?(c.name)
+
+    # 見え方を変える呼び出しの引数に、名前 m か、文面から決まらない名前があるか
+    def named_visibility?(m)
+      @nodes.grep(Prism::CallNode).select { |n| PUBLISHED.include?(n.name) }.flat_map { |n| arguments(n) }.flat_map { |a| a.is_a?(Prism::ArrayNode) ? a.elements : [a] }.any? do |a|
+        next a.unescaped == m.to_s if a.respond_to?(:unescaped)
+
+        !a.is_a?(Prism::DefNode) && !(a.is_a?(Prism::CallNode) && a.receiver.nil? && %i[attr_reader attr_writer attr_accessor].include?(a.name))
+      end
+    end
 
     def visibility(d)
       c = enclosing(d, *SCOPES)
