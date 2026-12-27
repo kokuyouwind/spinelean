@@ -161,7 +161,7 @@ class PrChecks
     "source_rewrite_namespaces.rb" => %w[constant-lookup-check definition-check namespace-check],
     "source_rewrite_number_convert.rb" => %w[builtin-keyword-check fill-check number-convert-check],
     "source_rewrite_object_ids.rb" => %w[small-forms-check],
-    "source_rewrite_operators.rb" => %w[body-check definition-check own-name-check own-operator-check],
+    "source_rewrite_operators.rb" => %w[body-check definition-check implicit-method-check own-name-check own-operator-check],
     "source_rewrite_own_names.rb" => %w[own-name-check splat-super-check],
     "source_rewrite_own_new.rb" => %w[definition-check own-new-check],
     "source_rewrite_pack.rb" => %w[pack-check],
