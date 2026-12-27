@@ -221,6 +221,7 @@ module SourceRewrite
         # BasicObject を継承したクラスからは、Object の定数が見えない
         raise GiveUp if @src.include?("BasicObject")
         arms = arms.map { |p, x| [p, x || outside(name)] }
+        raise GiveUp if asked && arms.any? { |_, x| x == [name] } && !there?(name, start(n))
       end
       raise GiveUp if arms.flat_map(&:compact).any? { |p| shadowed?(p[0], n) }
       arms
@@ -235,6 +236,12 @@ module SourceRewrite
     def outside(name)
       made = @nodes.grep(Prism::ConstantWriteNode).select { |w| w.name == name && owner(w).nil? }
       return [name] if made.any? || all_spaces.key?([name]) || CORE_NAMES.include?(name)
+    end
+
+    # トップレベルの名前 name が、位置 from でもう入っているか
+    def there?(name, from)
+      made = @nodes.select { |w| (w.is_a?(Prism::ConstantWriteNode) || SPACES.include?(w.class)) && w.name == name && owner(w).nil? }
+      made.any? ? made.any? { |w| w.location.end_offset < from && always?(w) } : CORE_NAMES.include?(name)
     end
 
     # n を書いた場所からは、名前 name が、トップレベルのものでなく、囲むクラスのものになるか

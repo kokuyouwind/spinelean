@@ -19,10 +19,10 @@ module SourceRewrite
     # 定数の表を、文面に見えない形で変えるもの
     HIDDEN = /\b(?:const_missing|const_set|remove_const|autoload|private_constant|constants|class_eval|module_eval|class_exec|instance_eval|eval|BasicObject|prepend|refine)\b|\bdef (?:\w+\.)?const_(?:get|defined\?)|:const_(?:get|defined\?)/n
     # 意味論にない、Object の定数
-    OTHERS = %w[ARGF ARGV DATA ENV NIL TRUE FALSE STDERR STDIN STDOUT TOPLEVEL_BINDING RUBYGEMS_ACTIVATION_MONITOR].freeze
+    OTHERS = %w[ARGF ARGV ENV STDERR STDIN STDOUT TOPLEVEL_BINDING].freeze
 
-    # RubyGems と一緒に読み込まれる定数。`--disable-gems` で起動するとない
-    LOADED = %i[RbConfig Monitor MonitorMixin].freeze
+    # あるかどうかが起動のしかたなどで変わる定数。DATA は `__END__` があるとき、ほかは RubyGems と一緒に入る
+    LOADED = %i[DATA RbConfig Monitor MonitorMixin RUBYGEMS_ACTIVATION_MONITOR].freeze
 
     # 意味論にない、Object の定数か
     def self.unseen?(name) = OTHERS.include?(name) || LOADED.include?(name.to_sym) || name.start_with?("RUBY") || name == "CROSS_COMPILING"
@@ -82,7 +82,9 @@ module SourceRewrite
       raise GiveUp if (was = (@writes ||= {})[[space.path, name]]) && s.is_a?(Prism::ClassNode) && !(was.is_a?(Prism::CallNode) && was.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(was.receiver.name))
 
       @writes[[space.path, name]] = s.value if s.is_a?(Prism::ConstantWriteNode)
-      space.consts[name] ||= [[*space.path, name], s.location.start_offset]
+      # 代入は右辺を計算した後に、クラスは本体の前に入る
+      at = s.is_a?(Prism::ConstantWriteNode) ? s : (s.is_a?(Prism::ClassNode) && s.superclass) || s.constant_path
+      space.consts[name] ||= [[*space.path, name], at.location.end_offset]
       (@always ||= {}.compare_by_identity)[s] = true
     end
 
@@ -178,7 +180,10 @@ module SourceRewrite
         more = (p = resolve(*s.up)) && ancestors(p, before, [*seen, path]) or return
         out += more
       end
-      out.uniq
+      # 上のクラスなどがもう持つモジュールの include は、並びを変えない。同じ名前の定数があるときは、どれが先かを決めない
+      return if out.uniq! && out.flat_map { |x| @spaces[x].consts.keys }.tally.any? { |_, c| c > 1 }
+
+      out
     end
 
     # 自分と祖先（Object より下）に定数を持たない組み込みのクラス
@@ -192,6 +197,7 @@ module SourceRewrite
       as = n.arguments.arguments
       from = seen_from(n)
       inherit = !as[1].is_a?(Prism::FalseNode)
+      return unless made?(path, from)
       return core_lookup(n, path, inherit, from) unless path.empty? || @spaces.key?(path) || bare_core?(path[0])
 
       own = path.empty? || @spaces.key?(path) ? table(path, inherit, from) : {}
@@ -207,6 +213,9 @@ module SourceRewrite
       name = function(n.name, path, own, inherit, from)
       @edits[n] = -> { "#{name}(#{text(as[0])})" }
     end
+
+    # 呼び出しの位置 from で、受け手のクラス・モジュールがもうあるか。なければ、受け手を読んだところで NameError になる
+    def made?(path, from) = !@spaces.key?(path) || path.each_index.all? { |i| settled(@spaces[path[0, i]].consts, path[i], from) }
 
     # リテラルの名前の答え。関数に任せるときは nil
     def literal(n, path, own, inherit, name, from)

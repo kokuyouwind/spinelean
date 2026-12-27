@@ -509,7 +509,7 @@ module SourceRewrite
              end
         throw :unknown unless ok
         r.public_send(n.name, *as)
-      rescue ArgumentError, TypeError
+      rescue StandardError
         throw :unknown
       end
     end

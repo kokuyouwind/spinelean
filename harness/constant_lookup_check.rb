@@ -44,7 +44,7 @@ class ConstantLookupCase
     up = " < #{pick(ups)}" if kind == "class" && ups.any? && chance(0.4)
     paths << [kind, full.join("::")]
     lines = []
-    lines << "include #{pick(mixed)}" if mixed.any? && chance(0.4)
+    2.times { lines << "include #{pick(mixed)}" if mixed.any? && chance(0.3) }
     ((chance(0.1) ? %w[String] : []) + (NAMES - [name]).sample(@rng.rand(4), random: @rng)).each do |n|
       lines << (n != "String" && depth < 2 && chance(0.4) ? space(n, full, depth + 1, paths) : constant(n))
     end
@@ -58,7 +58,7 @@ class ConstantLookupCase
 
   def name_text
     path = Array.new(chance(0.35) ? 2 : 1) { pick(NAMES + %w[String Nope]) }.join("::")
-    path = pick(["low", "", "A b", "3X", "::#{path}", "HAS", "Comparable"]) if chance(0.15)
+    path = pick(["low", "", "A b", "3X", "::#{path}", "HAS", "Comparable", "DATA", "ARGV", "T"]) if chance(0.15)
     return path.match?(/\A\w+\z/) && chance(0.5) && !path.match?(/\A\d/) ? ":#{path}" : path.inspect if chance(0.5)
     return pick(%w[nil 5 [1] 2.5 true]) if chance(0.06)
 
@@ -82,6 +82,11 @@ class ConstantLookupCase
     parts << "#{tops[0]}2 = #{pick(paths)[1]}\nclass #{tops[0]}2\n  Z = 5\nend" if paths.any? && chance(0.05)
     return lookups if paths.empty?
 
+    # まだないクラスや、代入の途中の定数に聞く
+    parts = parts.flat_map { |x| chance(0.12) ? [x, chance(0.5) ? "try { #{lookup(paths)} }" : "T#{@rng.rand(3)} = Object.const_defined?(:T#{@rng.rand(3)}#{", false" if chance(0.5)})"] : [x] }
+    if chance(0.1)
+      parts.insert(@rng.rand(1..parts.size), "k = #{tops[0]}\ntry { k.const_defined?(:#{pick(NAMES)}) }")
+    end
     early = "def early = #{lookup(paths.select { |_, x| !x.include?("::") })}\n"
     "T = 0\n#{early if chance(0.2)}#{parts.join("\n")}\n#{times(4) { "try { #{lookup(paths)} }" }}\n#{"try { early }" if chance(0.4)}\n".then { |s| s.include?("def early") ? s : s.sub("try { early }", "") }
   end
