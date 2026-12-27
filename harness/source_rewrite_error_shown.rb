@@ -6,8 +6,7 @@ module SourceRewrite
   # 本体のある例外クラス（ErrorPass）のうち、組み込みの操作が中で呼ぶ定義（docs/decisions/2026-12-27-core-inheritance.md）。ErrorPass の一部で、
   # そのメソッドを使う。
   #
-  # 例外を作ったときに1度だけ計算すれば済む `to_s` は、例外のメッセージにしておく（ErrorPass#settled_text）。それでは済まない `to_s`（文字列でない
-  # 値を返す、出力する、後で変わる値を読む）は、呼ぶところを文面に書き出す。
+  # 自作の `to_s` は、CRuby と同じに呼ばれるたびに計算するように、呼ぶところを文面に書き出す。
   #
   #   "#{e}"・puts e      "#{__sr_error_str(e)}"
   #   p e・e.inspect      puts __sr_error_inspect(e)
@@ -21,18 +20,14 @@ module SourceRewrite
 
     private
 
-    # 自作の to_s を、作ったときの1度の計算で済ませられないか
+    # 自作の to_s を呼ぶところを、書き出せるファイルか
     def loose_text
-      settled_text
-    rescue GiveUp
       raise GiveUp if code.match?(/\b(?:Set|OpenStruct|Data)\b|\bdef (?:self\.)?(?:inspect|puts|print|p)\b/n)
 
       @loose = @bodies.keys.select { |k| overrides?(k) }
       # 中身のクラスの to_s の名前を変えるので、名前で呼ぶものは読まない
       @methods[:message] |= @methods[:to_s]
     end
-
-    def loose?(name) = @loose&.include?(name)
 
     def loose_type(v)
       ks = @loose.reject { |k| @loose.include?(@bodies[k].superclass.name) }
@@ -263,7 +258,7 @@ module SourceRewrite
     def trap_texts(fn, asks, type)
       s = ErrorMakers::SUFFIX_NAME
       struct = " || v.is_a?(Struct) && #{asks}(v.to_a, seen)" if code.match?(/\bStruct\b/n)
-      ["def #{asks}(v, seen = []); return true if #{type}; return false#{struct} unless v.is_a?(Array) || v.is_a?(Hash); return false if seen.any? { |x| x.equal?(v) }; seen << v; " \
+      ["def #{asks}(v, seen = []); return true if #{type}; return false#{struct} unless v.is_a?(Array) || v.is_a?(Hash); return false if seen.any? { |x| x.equal?(v) }; seen += [v]; " \
        "v.is_a?(Array) ? v.any? { |x| #{asks}(x, seen) } : v.any? { |k, x| #{asks}(k, seen) || #{asks}(x, seen) }; end",
        "def #{s}_#{fn}(v) = #{asks}(v) ? #{PREFIX}out_of_model(\"a method of an exception called by a built-in method\") : v"]
     end

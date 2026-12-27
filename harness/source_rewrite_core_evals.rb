@@ -55,6 +55,11 @@ module SourceRewrite
       @edits[n] = -> { "(#{t} = (#{text(n.receiver)}); proc #{text(b)}.call(#{given}))".b }
     end
 
+    # d の中で、self か、self に呼ぶ自作のメソッドを使うか
+    def self_read?(d)
+      descendants(d).any? { |x| x.is_a?(Prism::SelfNode) || x.class.name.match?(/InstanceVariable|Super/) || x.is_a?(Prism::CallNode) && x.receiver.nil? && !(Object.private_method_defined?(x.name) && !method_names.include?(x.name)) }
+    end
+
     # 継承したクラスの値だと、文面から言えるか
     def child_value?(r)
       case r
@@ -77,6 +82,9 @@ module SourceRewrite
         raise GiveUp if SCOPED.include?(x.name) && x.receiver.nil?
 
         tops = @nodes.grep(Prism::DefNode).any? { |d| d.name == x.name && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }
+        # トップレベルのメソッドの中の self も、受け手になる
+        raise GiveUp if tops && @nodes.grep(Prism::DefNode).any? { |d| d.name == x.name && d.receiver.nil? && self_read?(d) }
+
         if tops || Object.private_method_defined?(x.name)
           raise GiveUp if EVERY.any? { |k| k.method_defined?(x.name) } || @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |d| d.is_a?(Prism::DefNode) ? d.name == x.name && enclosing(d, Prism::ClassNode, Prism::ModuleNode) : d.unescaped == x.name.to_s }
 

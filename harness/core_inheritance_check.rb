@@ -115,41 +115,50 @@ end
 
 # 例外クラスの本体と使い方を、MakersProgram より広い形から選ぶ
 class ShownProgram < InheritanceProgram
-  INITS = ["", "", "  def initialize(m = \"d\") = super\n", "  def initialize(m = \"d\", l = [1]) = (super(m); @l = l)\n", "  def initialize(m = nil) = (@l = m; super)\n", "  def initialize(m = \"d\") = super(block_given? ? yield(m) : m)\n", "  def initialize(m = \"d\", &b) = super(b ? b.call(m) : m)\n"].freeze
+  INITS = ["", "", "  def initialize(m = \"d\") = super\n", "  def initialize(m = \"d\", l = [1]) = (super(m); @l = l)\n", "  def initialize(m = nil) = (@l = m; super)\n", "  def initialize(m = \"d\") = super(block_given? ? yield(m) : m)\n", "  def initialize(m = \"d\", &b) = super(b ? b.call(m) : m)\n", "  def initialize(m = LOG) = super\n", "  def initialize(m = \"d\") = (super(m); LOG << m)\n"].freeze
   MEMBERS = ["  def self.new(m = \"n\") = super\n", "  def self.new(m = \"n\") = super(m)\n", "  def self.exception(m = \"x\") = super\n", "  class << self\n    def build(m) = new(m)\n  end\n",
              "  class << self\n    def build(m) = [name, message_of(m)]\n    def message_of(m) = m\n  end\n", "  class << self\n    def message = \"class message\"\n    def to_s = \"shown\"\n  end\n",
              "  private_class_method :new\n  def self.build(m) = new(m)\n", "  private_class_method :exception\n", "  def to_s = \"s:\#{@l}\"\n", "  def to_s = \"s:\#{super}\"\n", "  def to_s = \"a\\nb\"\n", "  def to_s(n = 0) = \"t\#{n}\"\n", "  def to_s = l.to_s\n",
              "  def message = \"m:\#{super}\"\n", "  def freeze = super\n", "  def self.name = \"KK\"\n", "  def self.wrap\n    yield\n  rescue ArgumentError\n    raise new(\"w\")\n  end\n", "  def go = raise(self)\n", "  def add(x) = @l << x\n", "  def frozen? = true\n", "  def set(v) = (@l = v; self)\n", "  include Touch\n"].freeze
-  MADE = ["K.new(\"a\")", "K.new(\"a\\nb\")", "K.new", "K.new(s)", "K.new(M.new)", "K.new([s][0])", "K.new(box.first)", "made(s)", "K.exception(\"b\")", "K.build(\"c\")", "[K][0].exception(\"d\")", "[K][0].new(\"e\")", "K.new(\"f\") { |x| x + \"!\" }", "K.new(\"g\").freeze", "J.new(\"h\")"].freeze
-  USES = ["puts e", "puts e.message", "p e", "p e.inspect", "puts [e]", "$stdout.puts e", "STDOUT.puts e, 1", "$stdout.print e, \"\\n\"", "puts \"\#{e}\"", "puts e.to_s(3)", "puts e.to_s", "s << \"c\"", "grow(s)", "s.send(:<<, \"d\")", "box.each { |x| x << \"z\" }", "s[0] += \"y\"", "e.add(3)", "self.p e", "e.l << 2", "e.instance_variable_set(:@l, 5)", "e.set(9)", "e.touch",
+  MADE = ["K.new(\"a\")", "K.new(\"a\\nb\")", "K.new", "K.new(s)", "K.new(M.new)", "K.new([s][0])", "K.new([s] + [1])", "K.new(+s)", "K.new(box.first)", "made(s)", "K.exception(\"b\")", "K.build(\"c\")", "[K][0].exception(\"d\")", "[K][0].new(\"e\")", "K.new(\"f\") { |x| x + \"!\" }", "K.new(\"g\").freeze", "J.new(\"h\")"].freeze
+  USES = ["puts e", "puts e.message", "p e", "p e.inspect", "puts [e]", "$stdout.puts e", "STDOUT.puts e, 1", "$stdout.print e, \"\\n\"", "puts \"\#{e}\"", "puts e.to_s(3)", "puts e.to_s", "self.p e", "e.set(9)", "e.touch",
           "e.freeze", "p e.freeze.class", "p [e].map(&:frozen?)", "p [e].map(&:dup).map(&:message)", "p [e].map(&:message)", "p [e].map(&:exception).map(&:class)", "p e.frozen?", "p e.dup.message", "p e.exception.equal?(e)", "p e.message, e.message", "p e.message == e.to_s", "p K.name, K.to_s", "p K.message"].freeze
+  # 渡した値を後で書き換えるもの
+  CHANGES = ["s << \"c\"", "grow(s)", "s.send(:<<, \"d\")", "box.each { |x| x << \"z\" }", "s[0] += \"y\"", "s.append_as_bytes(\"b\")", "LOG << \"l\"", "e.add(3)", "e.l << 2", "e.instance_variable_set(:@l, 5)"].freeze
   RAISES = ["raise K", "raise K, \"r\"", "raise e", "raise e, \"again\"", "raise J, \"j\"", "raise [K][0], \"v\"", "raise K.build(\"w\")", "raise K, M.new", "K.wrap { raise ArgumentError, \"in\" }", "e.go"].freeze
 
+  # いつも読まないか、対象外で止まる形。半分のプログラムでは使わない
+  HARD = /&:(?:frozen|dup|exception)|equal\?|self\.p|freeze|frozen|K\.(?:name|to_s|message)|M\.new|made|box|\(s\)|\[s\]|\+s|self\.name|private_class_method|def message\b|def to_s = "shown|def to_s\(|Touch|def add/
+
   def source
+    @hard = chance(0.5)
     out = ["module Touch\n  def touch = (@l = [:touched]; self)\nend", "class M\n  def to_s = #{pick([*["\"n\""] * 9, "\"n\#{$n += 1}\""])}\nend",
-           "class K < StandardError\n#{pick(INITS)}#{MEMBERS.sample(pick([0, 1, 1, 2]), random: @rng).join}  attr_reader :l\nend", "J = #{pick(["Class.new(K)", "K", "K.new.class"])}"]
+           "class K < StandardError\n#{pick(INITS)}#{allowed(MEMBERS).sample(pick([0, 1, 1, 2]), random: @rng).join}  attr_reader :l\nend", "J = #{pick(["Class.new(K)", "K", "K.new.class"])}"]
     out << "class J < Object\nend" if chance(0.05)
-    out << "$n = 0" << "s = +\"ab\"" << "e = nil" << tried("e = #{pick(MADE)}; 0")
-    @rng.rand(2..4).times { out << (chance(0.7) ? tried("(#{pick(USES)}); 0") : raised) }
+    out << "$n = 0" << "s = +\"ab\"" << "e = nil" << tried("e = #{pick(allowed(MADE))}; 0")
+    @rng.rand(2..4).times { out << (chance(0.7) ? tried("(#{pick(@hard && chance(0.2) ? CHANGES : allowed(USES))}); 0") : raised) }
     text = out.join("\n")
     # 使うものだけを足す。書き換えるメソッドが1つでもあると、読まない
     out.insert(out.index("s = +\"ab\"") + 1, "box = [s]") if text.include?("box")
+    out.insert(0, "LOG = +\"log\"") if text.include?("LOG")
     { "grow(" => "def grow(x) = x << \"g\"", "made(" => "def made(m) = K.new(m)" }.each { |use, d| out.insert(0, d) if text.include?(use) }
     "#{out.join("\n")}\n"
   end
 
   private
 
+  def allowed(forms) = @hard ? forms : forms.grep_v(HARD)
+
   def raised
-    inner = chance(0.4) ? "begin\n  raise \"first\"\nrescue\n  #{pick(RAISES)}\nend" : pick(RAISES)
+    inner = chance(0.4) ? "begin\n  raise \"first\"\nrescue\n  #{pick(allowed(RAISES))}\nend" : pick(allowed(RAISES))
     "begin\n#{inner}\nrescue => x\n  p x.class, x.message#{", x.cause.class" if chance(0.4)}\nend"
   end
 end
 
 class EvalsProgram < InheritanceProgram
   BASES = { "Array" => ["[1, 2]", "[0] * i"], "Hash" => [""], "String" => ["\"ab\"", "\"x\" * i"] }.freeze
-  TOPS = ["def sum = 100", "def first(n = 0) = [:top, n]", "def size = :top", "def select = :top", "def helper(n = 1) = [:helper, n]", "def test = 5"].freeze
-  NAMES = ["size", "sum", "first(1)", "first", "length", "select", "own", "own(2)", "helper", "helper(3)", "test", "nope", "self.size", "self.class", "[size, own]", "to_s.size", "empty?"].freeze
+  TOPS = ["def sum = 100", "def first(n = 0) = [:top, n]", "def size = :top", "def select = :top", "def helper(n = 1) = [:helper, n]", "def who = self.class", "def test = 5"].freeze
+  NAMES = ["size", "sum", "first(1)", "first", "length", "select", "own", "own(2)", "helper", "helper(3)", "who", "test", "nope", "self.size", "self.class", "[size, own]", "to_s.size", "empty?"].freeze
   OTHERS = %w[nil 5 Plain.new :sym].freeze
 
   def source

@@ -280,7 +280,7 @@ module SourceRewrite
     def class_checks(m, k)
       vis = single_vis(m, k)
       raise GiveUp if ![nil, :public].include?(vis) && named_class?
-      vis.nil? || vis == :public ? [] : [["true", "#{vis} method '#{m}' called for class #{k}"]]
+      vis.nil? || vis == :public ? [] : [["true", "#{vis} method '#{m}' called for #{spaces[k].first.is_a?(Prism::ModuleNode) ? "module" : "class"} #{k}"]]
     end
 
     def single_vis(m, k)
@@ -307,7 +307,7 @@ module SourceRewrite
       vis = ks.map { single_vis(m, _1) }.uniq
       # 文面のクラスの名前は、書き換えた to_s を呼ばない
       # `Class.new` のクラスは、番地を表示する
-      raise GiveUp if vis.size > 1 || named_class? || ks.any? { _1.start_with?("Class#{PREFIX}") }
+      raise GiveUp if vis.size > 1 || named_class? || ks.any? { _1.start_with?("Class#{PREFIX}") || spaces[_1].first.is_a?(Prism::ModuleNode) }
       [ks.map { "#{_1} == #{t}" }.join(" || "), "#{vis[0]} method '#{m}' called for class \#{#{shown(t)}}", ks]
     end
 

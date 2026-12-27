@@ -3,7 +3,6 @@
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_error_makers"
 require_relative "source_rewrite_error_shown"
-require_relative "source_rewrite_error_texts"
 
 module SourceRewrite
   # 本体のある例外クラス（docs/decisions/2026-12-24-implicit-conversions.md）。意味論の例外の値は、クラスとメッセージだけを持つ。
@@ -23,7 +22,6 @@ module SourceRewrite
     include Prelude
     include ErrorMakers
     include ErrorShown
-    include ErrorTexts
 
     SUFFIX = "#{PREFIX}error"
     ROOT = "Exception#{SUFFIX}"
@@ -77,7 +75,7 @@ module SourceRewrite
 
       raise GiveUp if code.match?(REFLECTION) || code.match?(/\.\s*message\s*\.\s*equal\?/n) || helpers_redefined? || code.match?(/\bdef to_sym\b/n) || first_statement.nil?
       # ふつうのクラスの `def self.fail` が受け取るクラスは、例外にしない
-      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :fail && !@bodies.value?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) } || message_kept? || text_changes? || frozen_write?
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :fail && !@bodies.value?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) } || message_kept? || frozen_write?
 
       @makers = { new: [], exception: [] }
       @maker_supers = []
@@ -343,58 +341,6 @@ module SourceRewrite
 
       @reports = true
       @methods[:detailed_message] = roots.map(&:name)
-    end
-
-    # to_s は、例外を作ったときに1度だけ計算して、例外のメッセージにする。後で変わらない文字列だけ
-    def settled_text
-      # to_s から読めるインスタンス変数を持つクラス
-      seen = @bodies.keys.select { |k| overrides?(k) }
-      seen |= seen.map { |k| @bodies[k].superclass.name } & @bodies.keys while (seen.map { |k| @bodies[k].superclass.name } & @bodies.keys - seen).any?
-      raise GiveUp if code.match?(/\binstance_variable_set\b/n) || @methods.any? { |m, ks| m.end_with?("=") && (ks & seen).any? }
-      raise GiveUp if @mixers.any? { |m, ks| (ks & seen).any? && @nodes.grep(Prism::ModuleNode).any? { |x| x.name == m && descendants(x).any? { |y| y.class.name.match?(/InstanceVariable\w*(?:Write|Target)Node\z/) } } }
-
-      @bodies.values_at(*seen).each do |c|
-        descendants(c).each do |n|
-          next unless n.class.name.match?(/InstanceVariable\w*(?:Write|Target)Node\z/)
-          raise GiveUp unless enclosing(n, Prism::DefNode)&.name == :initialize
-        end
-        (c.body&.body || []).each do |d|
-          raise GiveUp if d.is_a?(Prism::DefNode) && d.name == :to_s && !(d.body.is_a?(Prism::StatementsNode) && d.body.body.size == 1 && string?(d.body.body[0]))
-          raise GiveUp if d.is_a?(Prism::CallNode) && descendants(d).any? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == "to_s" }
-        end
-      end
-    end
-
-    def string?(n)
-      case n
-      when Prism::StringNode then true
-      when Prism::InterpolatedStringNode then n.parts.all? { |x| x.is_a?(Prism::StringNode) || (x.is_a?(Prism::EmbeddedStatementsNode) && x.statements && x.statements.body.all? { still?(_1) }) }
-      when Prism::SuperNode, Prism::ForwardingSuperNode then n.is_a?(Prism::ForwardingSuperNode) || (n.arguments.nil? && n.block.nil?)
-      when Prism::CallNode then n.name == :+ && string?(n.receiver) && n.arguments&.arguments&.size == 1 && string?(n.arguments.arguments[0])
-      end
-    end
-
-    # 何度読んでも同じ値の式。インスタンス変数は、initialize のほかで代入しない
-    def still?(n)
-      case n
-      when Prism::InstanceVariableReadNode, Prism::StringNode, Prism::IntegerNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::ConstantReadNode then true
-      when Prism::InterpolatedStringNode then string?(n)
-      when Prism::CallNode
-        args = n.arguments&.arguments || []
-        return false unless n.block.nil? && args.all? { still?(_1) }
-        # 自分で定義した名前は、相手によって違うものを返す
-        return false if n.receiver && n.name != :to_s && (method_names.include?(n.name) || n.name == :name && code.match?(/\battr_\w+|\bStruct\b/n) && !n.receiver.is_a?(Prism::CallNode))
-
-        n.receiver.nil? ? args.empty? && read_attribute?(n.name) : %i[inspect to_s name class size length join + - *].include?(n.name) && still?(n.receiver)
-      when Prism::SelfNode then true
-      end
-    end
-
-    # 例外クラスの attr_reader だけで定義した名前か
-    def read_attribute?(name)
-      return false if @nodes.grep(Prism::DefNode).any? { |d| d.name == name }
-
-      @nodes.grep(Prism::CallNode).any? { |a| a.name == :attr_reader && inside(a) == :body && descendants(a).any? { |s| s.is_a?(Prism::SymbolNode) && s.unescaped == name.to_s } }
     end
 
     # --- 使うところ ---
@@ -686,9 +632,8 @@ module SourceRewrite
       up = c.superclass.name
       base = @bodies.key?(up) ? "#{up}#{SUFFIX}" : ROOT
       body = render(c.superclass.location.end_offset, c.end_keyword_loc.start_offset, [c.body].compact)
-      text = overrides?(name) && !loose?(name) ? '"#{to_s}"' : "#{SUFFIX}_text"
       shown = " def #{SUFFIX}_raise = raise(#{name}.new(\"\#{message}\"));" if @methods.key?(:message)
-      "class #{name}#{SUFFIX} < #{base}; #{maker_text(name, text)}#{" def #{SUFFIX}_klass = #{name};" if @klass} def #{SUFFIX}_name = #{name.to_s.gsub(/(?<=\w)__sr_(?=[A-Z])/, "::").dump};#{shown} #{body.to_s.sub(/\A\s*;/, "")}end".b
+      "class #{name}#{SUFFIX} < #{base}; #{maker_text(name, "#{SUFFIX}_text")}#{" def #{SUFFIX}_klass = #{name};" if @klass} def #{SUFFIX}_name = #{name.to_s.gsub(/(?<=\w)__sr_(?=[A-Z])/, "::").dump};#{shown} #{body.to_s.sub(/\A\s*;/, "")}end".b
     end
 
     # 例外を作る中身のメソッド
@@ -709,12 +654,18 @@ module SourceRewrite
       false
     end
 
+    # 例外に渡す文面。String や配列は、CRuby と同じに値そのものを渡す。意味論は、後で変わりうる String とほかの値を、対象外で止める
+    def given_text
+      t = "@#{SUFFIX}_text"
+      "#{t}.is_a?(Float) || #{t}.is_a?(TrueClass) || #{t}.is_a?(FalseClass) ? \"\#{#{t}}\".to_sym : #{t}"
+    end
+
     def root_text
       # to_s を持つクラスがあると、OperatorPass がファイル中の文字列にするところを書き換えるので、使うときだけ足す
       own_to_s = @bodies.each_value.any? { |c| descendants(c).any? { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::DefNode)) && n.name == :to_s && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) } } && !@loose
       # to_s の呼び出しを書き出すファイルの、中身のクラスの message
       own_text = "def #{OWN_TEXT} = @#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\"; " if @loose
-      out = [*@first.map { |c| "class #{c.name} < #{c.superclass.name}; end" }, "class #{ROOT}; def initialize(m = nil); @#{SUFFIX}_text = m; end; def #{SUFFIX}_text = @#{SUFFIX}_text.nil? ? nil : \"\#{@#{SUFFIX}_text}\".to_sym; def #{SUFFIX}_name = \"\"; " \
+      out = [*@first.map { |c| "class #{c.name} < #{c.superclass.name}; end" }, "class #{ROOT}; def initialize(m = nil); @#{SUFFIX}_text = m; end; def #{SUFFIX}_text = #{given_text}; def #{SUFFIX}_name = \"\"; " \
              "#{maker_methods}#{report_method}#{own_text}#{"def to_s = @#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\"; " if own_to_s}def message = #{@loose ? OWN_TEXT : own_to_s ? "to_s" : "@#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\""}; end",
              # cause を読むファイルでは、中身と cause の入れ物を持たせる
              *("class #{SLOT}; attr_reader :body; attr_accessor :cause; def initialize(s); @body = s; @cause = nil; end; end" if @causes),

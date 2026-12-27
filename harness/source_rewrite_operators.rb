@@ -138,7 +138,8 @@ module SourceRewrite
       @nodes.grep(Prism::CallNode).any? do |n|
         as = n.arguments&.arguments || []
         as = as.drop(1) if %i[raise fail].include?(n.name)
-        next false unless %i[raise fail exception].include?(n.name) || n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && error_class?(n.receiver.name)
+        # ErrorPass が置いた関数とクラスも、例外を作る
+        next false unless %i[raise fail exception].include?(n.name) || n.name.start_with?("#{PREFIX}error", "#{PREFIX}init") || n.name == :new && n.receiver&.slice&.end_with?("#{PREFIX}error") || n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && error_class?(n.receiver.name)
 
         as.any? { |x| made.(x) || x.is_a?(Prism::LocalVariableReadNode) && held.any? { |name, d| name == x.name && d.equal?(enclosing(x, Prism::DefNode)) } }
       end

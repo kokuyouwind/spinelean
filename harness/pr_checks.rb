@@ -119,7 +119,6 @@ class PrChecks
     "source_rewrite_error_makers.rb" => %w[core-inheritance-check],
     "source_rewrite_error_names.rb" => %w[error-fields-check misfit-call-check value-ops-check],
     "source_rewrite_error_shown.rb" => %w[core-inheritance-check],
-    "source_rewrite_error_texts.rb" => %w[core-inheritance-check],
     "source_rewrite_errors.rb" => %w[core-inheritance-check implicit-method-check splat-super-check],
     "source_rewrite_eval_bodies.rb" => %w[eval-body-check],
     "source_rewrite_exit.rb" => %w[exit-check],
