@@ -321,9 +321,9 @@ module SourceRewrite
       return if shown && (empty_calls? || @nodes.grep(Prism::SymbolNode).any? { |n| n.unescaped == "arity" })
 
       x, r = shown ? ["x", ->(i) { "r[#{i}]" }] : ["r[0]", ->(i) { "r[#{i + 1}]" }]
-      few = (0..2).map { |n| "(#{symbol_arms("s", x, Array.new(n, &r))}#{no_symbol})" }
+      few = (0..2).map { |n| "(#{symbol_arms("s", x, Array.new(n, &r))}#{no_symbol("s", x, Array.new(n, &r))})" }
       many = "#{PREFIX}out_of_model(\"Symbol#to_proc with many arguments\")"
-      body = if one then "|x| #{symbol_arms("s", "x", [])}#{no_symbol}"
+      body = if one then "|x| #{symbol_arms("s", "x", [])}#{no_symbol("s", "x", [])}"
              elsif shown then "|x, *r| r.empty? ? #{few[0]} : r.size == 1 ? #{few[1]} : r.size == 2 ? #{few[2]} : #{many}"
              else "|*r| r.size == 1 ? #{few[0]} : r.size == 2 ? #{few[1]} : r.size == 3 ? #{few[2]} : r.empty? ? raise(ArgumentError, \"no receiver given\") : #{many}"
              end
@@ -341,7 +341,12 @@ module SourceRewrite
     # Proc かもしれない値をブロックつきで呼ぶか。Method の代わりの lambda は、ブロックを受け取らない
     def handed_blocks? = @nodes.grep(Prism::CallNode).any? { |n| n.receiver && n.block && %i[call [] yield ===].include?(n.name) }
 
-    def no_symbol = "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")"
+    # 文面にない名前は、動かすときの名前のまま送る。断られるかもしれないメソッド（private）のあるファイルでは送らない
+    def no_symbol(s, x, args)
+      return "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")" if code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing)\b/n) || @own.include?(:__send__)
+
+      "(#{ARM}; #{x}.__send__(#{[s, *args].join(", ")}))"
+    end
 
     # `x.map` のようにブロックなしで Enumerator を作る名前と、`x.any?(y)` は、候補にしない（あるだけで PackedProcPass が諦める）
     def symbol_arms(s, x, args, plain: true, unknown: true)
@@ -374,7 +379,7 @@ module SourceRewrite
         k, x = temp, temp
         args = as.drop(1).map { |a| text(a) }
         plain = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
-        "(#{k} = (#{text(n.receiver)}); #{x} = (#{text(as[0])}); #{k}.is_a?(Symbol) ? (#{symbol_arms("#{k}.to_s", x, args, plain:, unknown: made_symbol?(n.receiver))}#{no_symbol}) : #{@made_procs ? "#{PREFIX}to_proc(#{k})" : "#{k}.to_proc"}.call(#{[x, *args].join(", ")}))"
+        "(#{k} = (#{text(n.receiver)}); #{x} = (#{text(as[0])}); #{k}.is_a?(Symbol) ? (#{symbol_arms("#{k}.to_s", x, args, plain:, unknown: made_symbol?(n.receiver))}#{no_symbol(k, x, args)}) : #{@made_procs ? "#{PREFIX}to_proc(#{k})" : "#{k}.to_proc"}.call(#{[x, *args].join(", ")}))"
       end
     end
 

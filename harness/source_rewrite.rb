@@ -18,6 +18,8 @@ require_relative "fresh_strings"
 module SourceRewrite
   # 書き換えて足す名前の頭。元の文面にあれば何も書き換えない
   PREFIX = "__sr_"
+  # 引数がいくつでも、1つの配列で受け取る lambda の引数の名前。harness/ast.rb がそのまま読む（docs/decisions/2026-12-27-runtime-calls.md）
+  MANY = "#{PREFIX}many".freeze
   # 渡されなかったキーワード引数の印
   UNSET = ":#{PREFIX}unset".freeze
 

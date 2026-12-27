@@ -4250,6 +4250,12 @@ module SpinelAst
     end
   end
 
+  # 書き換えが置いた `->(*__sr_many) { … }`: 引数がいくつでも、1つの配列で受け取る Proc（意味論の procRest?。docs/decisions/2026-12-27-runtime-calls.md）
+  def many_param(node)
+    ps = node.parameters.is_a?(Prism::BlockParametersNode) ? node.parameters.parameters : nil
+    ["*#{ps.rest.name}"] if @rewritten && ps && ps.rest.is_a?(Prism::RestParameterNode) && ps.rest.name&.start_with?(SourceRewrite::MANY) && ps.compact_child_nodes.size == 1
+  end
+
   # Proc を作るブロック（`proc { }`・`lambda { }`・`Proc.new { }`・`->() { }`、`&blk` に渡すブロック）。
   # 本体の中の yield と block_given? は読まない（block_given? は CRuby と Spinel で値が違う）
   # proc（lambda でないもの。`&blk` に渡すブロックを含む）の return は、proc を作ったメソッドから戻るので、
@@ -4267,7 +4273,7 @@ module SpinelAst
         with_flags(in_proc: true) { with_ret(ret_ok) { with_jump(:block) { body(node.body) } } }
       end
     end
-    { t: "proc", lambda: lam, params: block_params(node), captures: (@captures[node] || []).uniq, body: b }
+    { t: "proc", lambda: lam, params: many_param(node) || block_params(node), captures: (@captures[node] || []).uniq, body: b }
   ensure
     @in_pred = saved_pred
     @ctx = saved_ctx
@@ -4646,6 +4652,8 @@ module SpinelAst
       passed || { t: "call_proc", name: fn, args:, block: pe }
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
+      # public_send は、名前で断られるメソッドのないファイルでは、send と同じ
+      name = "__send__" if name == "public_send" && !@class_methods.include?(name) && !@growth_source.b.match?(/\b(?:private|protected|module_function|private_class_method)\b/n)
       passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)
