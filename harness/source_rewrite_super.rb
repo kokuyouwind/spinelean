@@ -209,6 +209,8 @@ module SourceRewrite
     # 持ち主 o の後で、name を持つものの並び（o を含む ancestors ごと）。ファイルのメソッドなら Owner、どこにもなければ :none
     def nexts(o, name)
       raise GiveUp if @nodes.any? { |n| defines_otherwise?(n, name) }
+      # 条件やメソッドの中の def は、動いたときに本体に書いた def を置き換える
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == name && owner(d).nil? && @types.value?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) }
 
       lists = @types.select { |_, n| n.is_a?(Prism::ClassNode) }.keys.flat_map { |c| [chain(c, :i), chain(c, :s)] }.select { _1.include?(o) }
       lists.map { |l| [l, following(l, o, name)] }

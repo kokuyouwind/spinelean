@@ -16,7 +16,7 @@ module SourceRewrite
 
     BASE = "Struct#{PREFIX}base"
     # メソッドや変数の一覧、上のクラスを見るもの、フック、写すもの
-    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables?|instance_variable_\w+|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|keyword_init\?|source_location|initialize_copy|subclasses|public_method|JSON|respond_to_missing\?)(?!\w)/n
+    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|keyword_init\?|source_location|initialize_copy|subclasses|public_method|JSON|respond_to_missing\?)(?!\w)/n
     # ファイルに名前がなくても、意味論や、足した定義が呼ぶもの
     IMPLICIT = %i[include initialize each inspect __sr_names __sr_labels __sr_slot __sr_all __sr_get __sr_put __sr_fill].freeze
     # 自分では定義できないメンバーの名前
@@ -27,10 +27,18 @@ module SourceRewrite
       initialize: "def initialize(*v, **k); if __sr_keyed == true && (v.size == 1 && k.empty? && v[0].is_a?(Hash)); __sr_fill_keys([], v[0]); elsif __sr_keyed == true || __sr_keyed.nil? && v.empty? && !k.empty?; __sr_fill_keys(v, k); else; " \
                   "v += [k] unless k.empty?; raise ArgumentError, \"struct size differs\" if v.size > __sr_names.size; __sr_fill(v); end; end"
     }.freeze
+    # ブロックを渡さない to_h。super で呼べる
+    PLAIN_TO_H = { to_h: "def to_h; h = {}; i = 0; while i < #{PREFIX}names.size; h[#{PREFIX}names[i]] = #{PREFIX}get(i); i += 1; end; h; end" }.freeze
     # 値の中身を後から変えるメソッド。1つもなければ、値が自分を中に持つことはない
     STORES = %i[[]= << push append unshift prepend insert concat replace store update merge! fill send __send__ public_send instance_variable_set].freeze
 
     private
+
+    # 書き換えるクラスの名前、そのクラスを作るメソッド、親の代わりのクラス（DataBasePass が置き換える）
+    def kind = :Struct
+    def maker = :new
+    def base = BASE
+    def word = kind.to_s.downcase
 
     def plan
       return unless @src.include?("Struct")
@@ -61,8 +69,12 @@ module SourceRewrite
       # 名前が実行時に決まる respond_to? には、足した定義が見える
       when Prism::CallNode
         return true if n.name == :respond_to? && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+        return true if %i[send __send__ public_send].include?(n.name) && n.arguments&.arguments&.first.then { |a| a.respond_to?(:unescaped) && a.unescaped.start_with?("instance_variable_") }
         return true if %i[send __send__ public_send].include?(n.name) && n.arguments&.arguments&.first.then { |a| a.respond_to?(:unescaped) && a.unescaped == "[]" }
         return true if n.name == :alias_method && n.arguments&.arguments&.any? { |a| a.respond_to?(:unescaped) && %w[new []].include?(a.unescaped) }
+        # メンバーは、名前の違うインスタンス変数に入っている。計算した名前では、それが見えうる
+        return true if n.name.start_with?("instance_variable_") && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+        return true if n.name == :remove_instance_variable
         # メンバーのメソッドの引数の並び
         return true if n.name == :method && !n.arguments&.arguments&.first.then { |a| a.is_a?(Prism::SymbolNode) && !member_names.include?(a.unescaped.chomp("=")) }
         # 名前のないクラスの name は nil
@@ -79,7 +91,7 @@ module SourceRewrite
 
     def member_names = @member_names ||= @nodes.grep(Prism::CallNode).select { |n| struct_new?(n) }.flat_map { |n| n.arguments&.arguments.to_a.grep(Prism::SymbolNode).map(&:unescaped) }
 
-    def struct?(c) = (c.is_a?(Prism::ConstantReadNode) && c.name == :Struct) || (c.is_a?(Prism::ConstantPathNode) && c.parent.nil? && c.name == :Struct)
+    def struct?(c) = (c.is_a?(Prism::ConstantReadNode) && c.name == kind) || (c.is_a?(Prism::ConstantPathNode) && c.parent.nil? && c.name == kind)
 
     # `class X < Struct` か、それを継承したクラスか
     def family?(c, seen = [])
@@ -120,7 +132,7 @@ module SourceRewrite
 
     # `Struct.new(…)` か、`class X < Struct` の `X.new(…)` か
     def struct_new?(n)
-      return false unless n.is_a?(Prism::CallNode) && n.name == :new && n.receiver
+      return false unless n.is_a?(Prism::CallNode) && n.name == maker && n.receiver
       return true if struct?(n.receiver)
       return false unless n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)
 
@@ -143,9 +155,9 @@ module SourceRewrite
     # Struct を開くか、同じ名前の定数を作る
     def opened?(n)
       case n
-      when Prism::ClassNode, Prism::ModuleNode then %w[Struct Enumerable Object Kernel Comparable Class].include?(n.constant_path.slice.delete_prefix("::"))
-      when Prism::ConstantWriteNode then n.name == :Struct || (struct_new?(n.value) && CORE_NAMES.include?(n.name))
-      when Prism::ConstantPathNode then n.name == :Struct && !n.parent.nil?
+      when Prism::ClassNode, Prism::ModuleNode then [kind.to_s, *%w[Enumerable Object Kernel Comparable Class]].include?(n.constant_path.slice.delete_prefix("::"))
+      when Prism::ConstantWriteNode then n.name == kind || (struct_new?(n.value) && CORE_NAMES.include?(n.name))
+      when Prism::ConstantPathNode then n.name == kind && !n.parent.nil?
       else false
       end
     end
@@ -233,7 +245,7 @@ module SourceRewrite
       # 本体の def は、メンバーのメソッドを置き換えるので、super では呼べない
       raise GiveUp if (body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && names.include?(d.name.to_s.chomp("=")) && descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
 
-      up = struct?(n.receiver) ? BASE : n.receiver.slice
+      up = struct?(n.receiver) ? base : n.receiver.slice
       defs = member_defs(names, keyed, own, c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ConstantWriteNode))
       if c.is_a?(Prism::ClassNode) && c.superclass.equal?(n)
         name = "#{c.constant_path.slice}#{PREFIX}members"
@@ -262,7 +274,7 @@ module SourceRewrite
       return unless struct?(n) && !@parent[n].is_a?(Prism::ConstantPathNode)
 
       up = @parent[n]
-      return if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name == :new
+      return if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name == maker
       # `Struct` の名前や中身を見る式
       raise GiveUp if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name != :===
 
@@ -270,7 +282,7 @@ module SourceRewrite
       known = up.is_a?(Prism::ClassNode) || up.is_a?(Prism::WhenNode) || up.is_a?(Prism::InNode) || (call.is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? === < <= include?].include?(call.name))
       raise GiveUp unless known
 
-      @edits[n] = -> { BASE }
+      @edits[n] = -> { base }
     end
 
     # `P[1, 2]` は `P.new(1, 2)`
@@ -431,7 +443,7 @@ module SourceRewrite
           if %i[puts print].include?(n.name) && n.receiver.nil? then (n.arguments&.arguments || []).each { |e| listed(e, n.name) }
           elsif n.name == :to_s && n.receiver.nil? && n.arguments.nil? && enclosing(n, Prism::DefNode)
             text_helper
-            @edits[n] = -> { "#{PREFIX}struct_text(self).to_s" }
+            @edits[n] = -> { "#{PREFIX}#{word}_text(self).to_s" }
           elsif n.name == :to_s && n.arguments.nil? && n.block.nil? && !n.safe_navigation? then shown(n.receiver)
           end
         end
@@ -448,11 +460,11 @@ module SourceRewrite
         raise GiveUp if e.expression.nil? || heredocs_in?(e)
 
         name == :puts ? texts_helper : text_helper
-        @edits[e] = -> { "*[#{inner(e)}].map { |v| #{PREFIX}struct_text#{"s" if name == :puts}(v) }" }
+        @edits[e] = -> { "*[#{inner(e)}].map { |v| #{PREFIX}#{word}_text#{"s" if name == :puts}(v) }" }
       elsif name == :puts && !heredocs_in?(e) && (e.is_a?(Prism::ArrayNode) ? !simple_items?(e) : listing?(e))
         texts_helper
         was = @edits[e]
-        @edits[e] = -> { "#{PREFIX}struct_texts((#{was ? instance_exec(&was) : inner(e)}))" }
+        @edits[e] = -> { "#{PREFIX}#{word}_texts((#{was ? instance_exec(&was) : inner(e)}))" }
       else shown(e)
       end
     end
@@ -468,16 +480,16 @@ module SourceRewrite
 
       text_helper
       was = @edits[e]
-      @edits[e] = -> { "#{PREFIX}struct_text((#{was ? instance_exec(&was) : inner(e)}))" }
+      @edits[e] = -> { "#{PREFIX}#{word}_text((#{was ? instance_exec(&was) : inner(e)}))" }
     end
 
     def texts_helper
       text_helper
-      @helpers[:texts] = "def #{PREFIX}struct_texts(o) = o.is_a?(Array) ? o.flatten.map { |v| #{PREFIX}struct_text(v) } : #{PREFIX}struct_text(o)"
+      @helpers[:texts] = "def #{PREFIX}#{word}_texts(o) = o.is_a?(Array) ? o.flatten.map { |v| #{PREFIX}#{word}_text(v) } : #{PREFIX}#{word}_text(o)"
     end
 
     def text_helper
-      @helpers[:text] = "def #{PREFIX}struct_text(o) = o.is_a?(#{BASE}) ? o.#{PREFIX}inspect : o"
+      @helpers[:text] = "def #{PREFIX}#{word}_text(o) = o.is_a?(#{base}) ? o.#{PREFIX}inspect : o"
     end
 
     def cyclic? = @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (STORES.include?(n.name) || n.name.match?(/\A\w+=\z/))) || n.class.name.match?(/Index\w*WriteNode|CallOperatorWriteNode|CallOrWriteNode|CallAndWriteNode|IndexTargetNode|CallTargetNode/) }
@@ -495,6 +507,18 @@ module SourceRewrite
 
         raise GiveUp
       end
+    end
+
+    # to_h にブロックが渡りうるか
+    def block_to_h?
+      @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::DefNode).any? do |n|
+        case n
+        when Prism::CallNode then n.name == :to_h && (n.block || n.arguments) && !(n.receiver.is_a?(Prism::ArrayNode) || n.receiver.is_a?(Prism::HashNode))
+        when Prism::SymbolNode then n.unescaped == "to_h"
+        when Prism::DefNode then n.name == :to_h && n.parameters
+        else n.is_a?(Prism::SuperNode) && n.block && enclosing(n, Prism::DefNode)&.name == :to_h
+        end
+      end || @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send].include?(n.name) && !n.arguments&.arguments&.first.is_a?(Prism::SymbolNode) }
     end
 
     # --- 親の代わりのクラス ---
@@ -515,6 +539,7 @@ module SourceRewrite
         own = own.merge(OWN_EACH)
         extra << :to_a
       end
+      own = own.merge(PLAIN_TO_H) unless block_to_h?
       own = own.merge(__sr_inspect: "def #{PREFIX}inspect = #{PREFIX}fields") unless cyclic?
       drop = []
       drop += %i[[] []=] unless defined_here?(:[]) || defined_here?(:[]=)

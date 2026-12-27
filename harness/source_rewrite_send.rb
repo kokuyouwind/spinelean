@@ -100,7 +100,9 @@ module SourceRewrite
       end
       fields = @nodes.grep(Prism::CallNode).select { |c| c.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[c.name] == c.receiver.name }
                      .flat_map { |c| (c.arguments&.arguments || []).grep(Prism::SymbolNode).flat_map { |s| [s.unescaped, "#{s.unescaped}="] } }
-      @members = members.map { _1.name.to_s }
+      # 演算子は、alias で付けた名前も、このファイルのクラスのメソッドとして扱う（`(o[i] = v)` の形にすると、メソッドの値が返らない）
+      renamed = @nodes.grep(Prism::AliasMethodNode).map(&:new_name) + @nodes.grep(Prism::CallNode).select { |c| c.name == :alias_method }.filter_map { |c| c.arguments&.arguments&.first }
+      @members = members.map { _1.name.to_s } + renamed.select { |n| n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) }.map(&:unescaped).select { |s| OPERATORS.include?(s) || s == "[]" || s == "[]=" }
       @attrs = attrs + fields
       @hidden = hidden_names
       core = CoreMethods::VALUE_CLASSES.values.flatten + CoreMethods::OBJECT
