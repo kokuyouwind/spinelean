@@ -25,6 +25,7 @@ module SourceRewrite
       calls = @nodes.grep(Prism::CallNode).select { |n| bare?(n) }
       return if calls.empty?
 
+      @asks = [] # このパスは `respond_to?` の呼び出しを書き換えない
       calls.reverse_each do |n|
         begin
           bare_call(n)
