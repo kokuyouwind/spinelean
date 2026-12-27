@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_error_makers"
+require_relative "source_rewrite_error_shown"
 
 module SourceRewrite
   # 本体のある例外クラス（docs/decisions/2026-12-24-implicit-conversions.md）。意味論の例外の値は、クラスとメッセージだけを持つ。
@@ -18,6 +20,8 @@ module SourceRewrite
   # 中身を持たせる・取り出すところ（__sr_error_with・__sr_error_body）は、harness/ast.rb が、意味論の例外が cause を置くところに読む。
   class ErrorPass < Pass
     include Prelude
+    include ErrorMakers
+    include ErrorShown
 
     SUFFIX = "#{PREFIX}error"
     ROOT = "Exception#{SUFFIX}"
@@ -30,12 +34,14 @@ module SourceRewrite
     # 上のうち、メッセージのほかの引数も受け取るもの
     MORE_ARGS = %i[NameError NoMethodError KeyError FrozenError NoMatchingPatternError].freeze
     # 例外の中身・クラス・メソッドを、ほかの道から見せるか変えるもの
-    REFLECTION = /(?:\b(?:backtrace|backtrace_locations|set_backtrace|full_message|detailed_message|instance_variables?|instance_variable_get|instance_variable_set|instance_variable_defined\?|remove_instance_variable|instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|define_method|define_singleton_method|method_missing|respond_to_missing\?|instance_methods|public_instance_methods|instance_method|method_defined\?|public_methods|singleton_methods|singleton_class|const_get|const_set|constants|subclasses|deconstruct|deconstruct_keys|Marshal|ObjectSpace|TracePoint|Ractor|refine|using|prepend|undef|undef_method|remove_method|inherited|method_added|exit_value|object_id|__id__)(?!\w)|\$@)/n
+    REFLECTION = /(?:\b(?:backtrace|backtrace_locations|set_backtrace|full_message|instance_variables?|instance_variable_defined\?|remove_instance_variable|instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|define_method|define_singleton_method|method_missing|respond_to_missing\?|instance_methods|public_instance_methods|instance_method|method_defined\?|public_methods|singleton_methods|singleton_class|const_get|const_set|constants|subclasses|deconstruct|deconstruct_keys|Marshal|ObjectSpace|TracePoint|Ractor|refine|using|prepend|undef|undef_method|remove_method|def self\.inherited|method_added|exit_value|object_id|__id__)(?!\w)|\$@)/n
     # 例外のクラスを値として渡してよい、組み込みのメソッド
     CLASS_ARGS = %i[is_a? kind_of? instance_of? == != === p puts print].freeze
     CLASS_CALLS = %i[name to_s inspect === == != < <= > >= superclass ancestors hash].freeze
     # 例外がもともと持つメソッドのうち、このファイルで定義してよいもの
-    SHOWN = %i[message to_s].freeze
+    SHOWN = %i[message to_s detailed_message].freeze
+    # 意味論が、起こした例外の detailed_message に行が足されうるとして止めるもの
+    DECORATED = %i[NameError NoMethodError ArgumentError TypeError].freeze
     OWN = (Exception.instance_methods - SHOWN).freeze
     MADE = %i[attr_reader attr_writer attr_accessor private public protected].freeze
 
@@ -47,20 +53,35 @@ module SourceRewrite
 
       raise GiveUp if code.match?(REFLECTION) || code.match?(/\.\s*message\s*\.\s*equal\?/n) || helpers_redefined? || code.match?(/\bdef to_sym\b/n) || first_statement.nil?
 
+      @makers = { new: [], exception: [] }
+      @maker_supers = []
+      @late = []
+      @mixers = {}
       @bodies.each_value { |c| members(c) }
-      @methods.each_key { |m| raise GiveUp unless m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) && !OWN.include?(m) && !m.match?(/\Ato_(?!s\z)|\Acoerce\z/) }
-      raise GiveUp if (@methods.key?(:message) && code.match?(/\bdef to_str\b/n)) || builtin_reopened? || class_values_made?
+      module_rescues
+      @methods.each_key { |m| raise GiveUp unless (m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) && !m.match?(/\Ato_(?![asi]\z)|\Acoerce\z/) || IMPLICIT.include?(m)) && !(OWN - IMPLICIT).include?(m) }
+      raise GiveUp if (@methods.key?(:message) && code.match?(/\bdef to_str\b/n)) || core_text_reopened?
+
+      @class_values = class_values_made?
       more_args
-      @methods[:cause].concat(@bodies.values.reject { @bodies.key?(_1.superclass.name) }.map(&:name)) if code.match?(/\bcause\b/n)
-      settled_text if @methods.key?(:to_s)
+      %i[instance_variable_get instance_variable_set].each { |m| @methods[m] = roots.map(&:name) if code.match?(/\b#{m}\b/n) }
+      @methods[:cause].concat(roots.map(&:name)) if code.match?(/\bcause\b/n)
+      loose_text if @methods.key?(:to_s)
+      reports if code.match?(/\bdetailed_message\b/n)
       @used = {}
       @asked = {}
       @wraps = {}.compare_by_identity
       @causes = code.match?(/\bcause\b/n)
       @raises = []
+      @bodies.each_value { |c| loose_names(c) } if @loose
       @nodes.each { |n| use(n) }
+      maker_supers
+      class_values
+      shown_places if @loose
+      odd_methods
       @raises.each { |args, x, cause| @edits[args] = -> { caused(text(x), cause) } }
       @wraps.each { |r, name| wrap(r, name) }
+      set_late
       @bodies.each { |name, c| @edits[c] = -> { class_text(name, c) } }
       uncaught if @methods.key?(:message)
       prepend_definitions { root_text }
@@ -87,6 +108,7 @@ module SourceRewrite
       end
       return if @bodies.empty?
 
+      @plain = errors.keys - @bodies.keys
       ups = @bodies.values.flat_map do |c|
         up = c.superclass.name
         [].tap { |l| (l << errors[up]; up = errors[up].superclass.name) while errors.key?(up) }
@@ -115,11 +137,29 @@ module SourceRewrite
         enclosing(n, Prism::DefNode).name == :initialize && value_used?(n)
       end
     end
-    def builtin?(name) = CORE_NAMES.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Class) && Object.const_get(name) <= Exception && @nodes.grep(Prism::ClassNode).none? { |n| n.name == name }
+    def builtin?(name) = CORE_NAMES.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Class) && Object.const_get(name) <= Exception
 
-    # 組み込みの例外クラスを開き直しているか
-    def builtin_reopened?
-      @nodes.grep(Prism::ClassNode).any? { |n| n.superclass.nil? && CORE_NAMES.include?(n.name) && Object.const_get(n.name).then { _1.is_a?(Class) && _1 <= Exception } }
+    # 開き直した組み込みの例外クラスの本体
+    def reopened_errors
+      @reopened_errors ||= @nodes.grep(Prism::ClassNode).select { |n| n.superclass.nil? && CORE_NAMES.include?(n.name) && Object.const_get(n.name).then { _1.is_a?(Class) && _1 <= Exception } }
+    end
+
+    # 組み込みの例外クラスを開き直して、もともとあるメソッドか、本体のあるクラスのメソッドが呼ぶメソッドを足しているか。
+    # 中身のオブジェクトは、足したメソッドを持たない
+    def core_text_reopened?
+      return false if reopened_errors.empty?
+
+      added = reopened_errors.flat_map { |c| (c.body.is_a?(Prism::StatementsNode) ? c.body.body : []).map { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? ? d.name : raise(GiveUp) } }
+      return true if added.intersect?(Exception.instance_methods + %i[initialize])
+
+      @bodies.each_value.any? do |c|
+        descendants(c).any? do |x|
+          case x
+          when Prism::CallNode then (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) && added.include?(x.name)
+          when Prism::SuperNode, Prism::ForwardingSuperNode then added.include?(enclosing(x, Prism::DefNode)&.name)
+          end
+        end
+      end
     end
 
     # `x.class` などで得たクラスから、名前を書かずに例外を作りうるか
@@ -167,17 +207,23 @@ module SourceRewrite
       as.size <= 1 && !as[0].is_a?(Prism::SplatNode) && !as[0].is_a?(Prism::KeywordHashNode) && !as[0].is_a?(Prism::ForwardingArgumentsNode)
     end
 
+    # 本体のある上のクラスを持たないもの
+    def roots = @bodies.values.reject { @bodies.key?(_1.superclass.name) }
+
     def members(c)
       (c.body&.body || []).each do |d|
         case d
         when Prism::DefNode then method_def(c, d)
-        when Prism::ConstantWriteNode then nil
+        when Prism::ConstantWriteNode, Prism::ClassVariableWriteNode then nil
+        when Prism::SingletonClassNode then singleton_body(c, d)
         when Prism::AliasMethodNode
           raise GiveUp unless [d.new_name, d.old_name].all?(Prism::SymbolNode) && !OWN.include?(d.old_name.unescaped.to_sym)
 
           @methods[d.new_name.unescaped.to_sym] << c.name
         when Prism::CallNode
           next mixed_in(c, d) if d.name == :include && d.receiver.nil?
+          # `raise K` は、private の `self.exception` も呼ぶ
+          next @edits[d] = -> { "nil".b } if d.name == :private_class_method && !value_used?(d) && d.arguments&.arguments&.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == "exception" } && !called_maker?(c, :exception)
           raise GiveUp unless d.receiver.nil? && MADE.include?(d.name) && d.block.nil?
 
           (d.arguments&.arguments || []).each do |a|
@@ -194,7 +240,25 @@ module SourceRewrite
       end
     end
 
-    # `include M`。M は def だけのモジュールで、include のほかで名前を使わない（`rescue M` や `e.is_a?(M)` は、例外そのもののクラスを見る）
+    # `class << self` の中の def だけを、`def self.f` にする
+    def singleton_body(c, d)
+      raise GiveUp unless d.expression.is_a?(Prism::SelfNode) && d.body.is_a?(Prism::StatementsNode) && d.body.body.all? { |x| x.is_a?(Prism::DefNode) && x.receiver.nil? }
+
+      d.body.body.each do |x|
+        next maker_def(c, x) if MAKERS.include?(x.name)
+
+        function_def(c, x)
+        at = x.name_loc.start_offset
+        @edits[x] = -> { "def self.".b + render(at, x.location.end_offset, x.compact_child_nodes) }
+      end
+      @edits[d] = -> { render(d.expression.location.end_offset, d.end_keyword_loc.start_offset, [d.body]).sub(/\A\s*;/, "") }
+    end
+
+    # `K.exception(…)` と書いた呼び出しがあるか
+    def called_maker?(c, f) = @nodes.grep(Prism::CallNode).any? { |n| n.name == f && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == c.name }
+
+    # `include M`。M は def だけのモジュールで、include のほかで名前を使わない（`e.is_a?(M)` は、例外そのもののクラスを見る）。`rescue M` は
+    # module_rescues が読む
     def mixed_in(c, d)
       raise GiveUp if code.match?(/\b(?:ancestors|included_modules)\b/n)
 
@@ -202,8 +266,9 @@ module SourceRewrite
         raise GiveUp unless a.is_a?(Prism::ConstantReadNode)
 
         ms = @nodes.grep(Prism::ModuleNode).select { |m| m.constant_path.slice == a.name.to_s }
-        raise GiveUp unless ms.size == 1 && @nodes.all? { |k| !k.is_a?(Prism::ConstantReadNode) || k.name != a.name || k.equal?(ms[0].constant_path) || (@parent[@parent[k]].is_a?(Prism::CallNode) && @parent[@parent[k]].name == :include) }
+        raise GiveUp unless ms.size == 1 && @nodes.all? { |k| !k.is_a?(Prism::ConstantReadNode) || k.name != a.name || k.equal?(ms[0].constant_path) || @parent[k].is_a?(Prism::RescueNode) || (@parent[@parent[k]].is_a?(Prism::CallNode) && @parent[@parent[k]].name == :include) }
 
+        (@mixers[a.name] ||= []) << c.name
         (ms[0].body.is_a?(Prism::StatementsNode) ? ms[0].body.body : []).each do |x|
           raise GiveUp unless x.is_a?(Prism::DefNode) && x.receiver.nil? && x.name != :to_s && descendants(x).none? { |y| y.is_a?(Prism::SelfNode) || (y.is_a?(Prism::CallNode) && y.receiver.nil? && OWN.include?(y.name) && !Object.private_method_defined?(y.name)) }
 
@@ -212,13 +277,45 @@ module SourceRewrite
       end
     end
 
+    # `rescue M` を、M を include した例外クラスの並びにする
+    def module_rescues
+      modules = @nodes.grep(Prism::ModuleNode).filter_map { |m| m.name if m.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[m]].is_a?(Prism::ProgramNode) }
+      rescued = @nodes.grep(Prism::RescueNode).flat_map(&:exceptions).select { |k| k.is_a?(Prism::ConstantReadNode) && modules.include?(k.name) }
+      return if rescued.empty?
+      raise GiveUp if code.match?(/\bextend\b/n) || @nodes.grep(Prism::DefNode).any? { |d| d.name == :=== } || reopened_errors.any?
+
+      rescued.each do |k|
+        # M を include するモジュールは、include したクラスから見えない
+        raise GiveUp if @nodes.grep(Prism::ModuleNode).any? { |m| descendants(m).any? { |x| x.is_a?(Prism::CallNode) && %i[include included].include?(x.name) || x.is_a?(Prism::DefNode) && x.name == :included } }
+
+        names = @mixers[k.name]
+        @never ||= names.nil?
+        @edits[k] = -> { (names || ["Never#{SUFFIX}"]).join(", ").b }
+      end
+    end
+
     def method_def(c, d)
       if d.receiver
-        raise GiveUp unless d.receiver.is_a?(Prism::SelfNode) && !%i[new exception allocate name to_s inspect ===].include?(d.name)
+        raise GiveUp unless d.receiver.is_a?(Prism::SelfNode)
+        return maker_def(c, d) if MAKERS.include?(d.name)
 
-        @functions[d.name] << c.name
+        function_def(c, d)
       elsif d.name != :initialize then @methods[d.name] << c.name
       end
+    end
+
+    def function_def(c, d)
+      raise GiveUp if %i[name to_s inspect === allocate].include?(d.name)
+
+      @functions[d.name] << c.name
+    end
+
+    # `e.detailed_message` を、中身のオブジェクトに聞く
+    def reports
+      raise GiveUp if DECORATED.intersect?(@bodies.keys.map { root_class(_1) })
+
+      @reports = true
+      @methods[:detailed_message] = roots.map(&:name)
     end
 
     # to_s は、例外を作ったときに1度だけ計算して、例外のメッセージにする。後で変わらない文字列だけ
@@ -287,7 +384,8 @@ module SourceRewrite
       when Prism::ClassNode, Prism::RescueNode, Prism::WhenNode then nil
       when Prism::ConstantPathNode then @edits[n] = -> { "#{n.name}#{SUFFIX}" }
       when Prism::CallNode
-        raise GiveUp unless up.receiver.equal?(n) && !up.safe_navigation?
+        return class_value(n) unless up.receiver.equal?(n)
+        raise GiveUp if up.safe_navigation?
 
         if %i[new exception].include?(up.name)
           raise GiveUp if up.name == :exception && up.arguments&.arguments&.any?(Prism::KeywordHashNode)
@@ -298,12 +396,12 @@ module SourceRewrite
         end
       when Prism::ArgumentsNode
         c = @parent[up]
-        if c.is_a?(Prism::CallNode) && %i[raise fail].include?(c.name) && c.receiver.nil? && up.arguments[0].equal?(n) then raising(c, n)
-        else raise GiveUp unless c.is_a?(Prism::CallNode) && CLASS_ARGS.include?(c.name)
+        if c.is_a?(Prism::CallNode) && %i[raise fail].include?(c.name) && c.receiver.nil? && up.arguments[0].equal?(n) && !own_raise?(c) then raising(c, n)
+        else class_value(n) unless c.is_a?(Prism::CallNode) && CLASS_ARGS.include?(c.name)
         end
       else
         # `in Bad => e` と `in Bad | Worse`
-        raise GiveUp unless up.is_a?(Prism::InNode) || up.is_a?(Prism::CapturePatternNode) || up.is_a?(Prism::AlternationPatternNode)
+        class_value(n) unless up.is_a?(Prism::InNode) || up.is_a?(Prism::CapturePatternNode) || up.is_a?(Prism::AlternationPatternNode)
       end
     end
 
@@ -313,7 +411,21 @@ module SourceRewrite
 
       after = call.message_loc.end_offset
       head = own || "#{klass}#{SUFFIX}."
+      # `new` は自作の `self.new` を、`exception` は自作の `self.exception` を呼ぶ
+      if own_maker?(klass, call.name)
+        args = -> { render(after, call.location.end_offset, [call.arguments, call.block].compact) }
+        return @edits[call] = -> { "#{head}#{SUFFIX}_#{call.name}#{args.call}".b }
+      end
+      # 下のクラスだけの `self.new`
+      raise GiveUp if own && @makers[call.name].any? { |k| under?(k, klass) }
+
       @edits[call] = -> { "#{head}new#{render(after, call.location.end_offset, [call.arguments, call.block].compact)}.#{SUFFIX}".b }
+    end
+
+    # 本体のあるクラス k が、klass の下か
+    def under?(k, klass)
+      k = @bodies[k].superclass.name while @bodies.key?(k) && k != klass
+      k == klass
     end
 
     # `raise Bad, "x"`
@@ -323,7 +435,7 @@ module SourceRewrite
       as.pop if (cause = cause_of(as))
       raise GiveUp if as.size > 2 || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::SplatNode) || a.is_a?(Prism::BlockArgumentNode) }
 
-      @edits[call.arguments] = -> { caused("#{n.name}#{SUFFIX}.new#{"(#{text(as[1])})" if as[1]}.#{SUFFIX}", cause) }
+      @edits[call.arguments] = -> { caused(own_maker?(n.name, :exception) ? raised(n.name, "(#{text(as[1]) if as[1]})") : "#{n.name}#{SUFFIX}.new#{"(#{text(as[1])})" if as[1]}.#{SUFFIX}", cause) }
     end
 
     # `raise …, cause: x` の x
@@ -359,7 +471,11 @@ module SourceRewrite
       cause = cause_of(as)
       as.pop if cause
       # `raise x, "m"` は、x の写しを作る
-      raise GiveUp if as.size > 1 && !as[0].is_a?(Prism::ConstantReadNode) && !as[0].is_a?(Prism::ConstantPathNode)
+      if as.size > 1 && !as[0].is_a?(Prism::ConstantReadNode) && !as[0].is_a?(Prism::ConstantPathNode)
+        raise GiveUp if cause
+
+        return value_raise(call)
+      end
       return if as.size != 1 || !@causes
 
       x = as[0]
@@ -383,29 +499,54 @@ module SourceRewrite
     def self_use(n)
       kind = inside(n) or return
       up = @parent[n]
-      return if up.is_a?(Prism::DefNode)
+      return if up.is_a?(Prism::DefNode) || up.is_a?(Prism::SingletonClassNode)
       raise GiveUp if kind != :object && !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (@functions.key?(up.name) || up.name == :new))
       return if kind != :object
       # 中身のオブジェクトが持つメソッド
       return if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (@methods.key?(up.name) || SHOWN.include?(up.name))
       return if up.class.name.match?(/Call(?:Operator|Or|And)WriteNode/) && @methods.key?(up.read_name)
+      # 例外のもともとのメソッドのうち、起こしたときに変わる値を読むもの
+      raise GiveUp if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name.match?(/\Abacktrace|\Aset_backtrace|\Afull_message/)
+      return if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && %i[cause freeze frozen? instance_variable_get instance_variable_set].include?(up.name)
       # to_s の中で中身のオブジェクトを作ると、また to_s が呼ばれる
-      raise GiveUp if %i[initialize to_s].include?(enclosing(n, Prism::DefNode).name)
+      if %i[initialize to_s].include?(enclosing(n, Prism::DefNode).name)
+        raise GiveUp unless up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && up.name == :class
 
+        @klass = true
+        return @edits[up] = -> { "#{SUFFIX}_klass".b }
+      end
+
+      keep
       @edits[n] = -> { SUFFIX }
+    end
+
+    # 中身のオブジェクトが、自分の例外を覚える（self を何度読んでも同じ例外になるように）
+    def keep
+      raise GiveUp if @bodies.each_value.any? { |c| descendants(c).any? { |x| x.is_a?(Prism::CallNode) && x.name == :freeze && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) } }
+
+      @keeps = true
+    end
+
+    # 例外のメソッドの中の `cause`
+    def own_cause(n)
+      raise GiveUp if n.arguments || n.block || n.safe_navigation? || enclosing(n, Prism::DefNode).nil? || %i[initialize to_s].include?(enclosing(n, Prism::DefNode).name)
+
+      keep
+      @edits[n] = -> { "#{SUFFIX}_slot(#{SUFFIX}).cause".b }
     end
 
     def call(n)
       kind = inside(n)
       own = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
       if own && kind
-        raise GiveUp if n.name == :cause
+        raise GiveUp if n.name == :cause && kind != :object
+        return own_cause(n) if n.name == :cause
 
         if kind == :class
-          return make(n, nil, "#{"self." if n.receiver}") if n.name == :new
+          return make(n, enclosing(n, Prism::ClassNode).name, "#{"self." if n.receiver}") if n.name == :new
           raise GiveUp if %i[name to_s inspect allocate exception superclass].include?(n.name)
         elsif n.receiver.nil?
-          raise GiveUp if OWN.include?(n.name) && !Object.private_method_defined?(n.name) && !%i[is_a? kind_of? nil? class].include?(n.name)
+          raise GiveUp if OWN.include?(n.name) && !Object.private_method_defined?(n.name) && !%i[is_a? kind_of? nil? class freeze frozen? instance_variable_get instance_variable_set].include?(n.name)
           @edits[n] = -> { "#{SUFFIX}.#{inner(n)}" } if %i[is_a? kind_of?].include?(n.name)
         end
         return
@@ -418,8 +559,8 @@ module SourceRewrite
         raise GiveUp unless a.is_a?(Prism::SymbolNode) && !own && n.arguments.arguments.size == 1
         return asked(n, a.unescaped.to_sym)
       end
-      raise GiveUp if %i[freeze frozen? dup clone].include?(n.name) && !own && !fixed?(n.receiver)
-      raise GiveUp if n.name == :exception && n.arguments && !n.receiver.is_a?(Prism::ConstantReadNode)
+      return copied(n) if %i[freeze frozen? dup clone].include?(n.name) && !own && !fixed?(n.receiver)
+      return copied(n) if n.name == :exception && n.arguments && !own && (!n.receiver.is_a?(Prism::ConstantReadNode) || unknown_class?(n.receiver))
       raise GiveUp if %i[send public_send __send__ method public_method extend].include?(n.name) && !own && !literal_name?(n)
 
       raised_value(n) if n.receiver.nil? && %i[raise fail].include?(n.name)
@@ -452,7 +593,7 @@ module SourceRewrite
 
     # 例外クラスのメソッドを呼びうる受け手を、例外なら中身のオブジェクトにする
     def receiver(n, name)
-      return unless @methods.key?(name)
+      return unless @methods.key?(name) && !(@loose && name == :to_s) && !IMPLICIT.include?(name)
 
       r = n.receiver
       return if r.nil? || r.is_a?(Prism::SelfNode) || r.is_a?(Prism::StringNode) || r.is_a?(Prism::InterpolatedStringNode) || r.is_a?(Prism::IntegerNode) || r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::HashNode)
@@ -468,7 +609,7 @@ module SourceRewrite
       @edits[r] = -> { "#{helper(name)}(#{was ? instance_exec(&was) : inner(r)})" }
     end
 
-    def helper(name) = "#{SUFFIX}_of_#{name.to_s.sub("?", "_p").sub("!", "_bang").sub("=", "_set")}"
+    def helper(name) = "#{SUFFIX}_of_#{name.match?(/\A\w/) ? name.to_s.sub("?", "_p").sub("!", "_bang").sub("=", "_set") : SourceRewrite.plain_name(name)}"
 
     def symbol(n)
       up = @parent[n]
@@ -502,9 +643,16 @@ module SourceRewrite
       up = c.superclass.name
       base = @bodies.key?(up) ? "#{up}#{SUFFIX}" : ROOT
       body = render(c.superclass.location.end_offset, c.end_keyword_loc.start_offset, [c.body].compact)
-      text = overrides?(name) ? '"#{to_s}"' : "#{SUFFIX}_text"
+      text = overrides?(name) && !loose?(name) ? '"#{to_s}"' : "#{SUFFIX}_text"
       shown = " def #{SUFFIX}_raise = raise(#{name}.new(\"\#{message}\"));" if @methods.key?(:message)
-      "class #{name}#{SUFFIX} < #{base}; def #{SUFFIX} = #{SUFFIX}_with(#{name}.new(#{text}), self); def #{SUFFIX}_name = #{name.to_s.gsub(/(?<=\w)__sr_(?=[A-Z])/, "::").dump};#{shown} #{body.to_s.sub(/\A\s*;/, "")}end".b
+      "class #{name}#{SUFFIX} < #{base}; #{maker_text(name, text)}#{" def #{SUFFIX}_klass = #{name};" if @klass} def #{SUFFIX}_name = #{name.to_s.gsub(/(?<=\w)__sr_(?=[A-Z])/, "::").dump};#{shown} #{body.to_s.sub(/\A\s*;/, "")}end".b
+    end
+
+    # 例外を作る中身のメソッド
+    def maker_text(name, text)
+      return "def #{SUFFIX} = #{SUFFIX}_with(#{name}.new(#{text}), self);" unless @keeps
+
+      "def #{SUFFIX}; @#{SUFFIX}_made = #{SUFFIX}_with(#{name}.new(#{text}), self) if @#{SUFFIX}_made.nil?; @#{SUFFIX}_made; end;"
     end
 
     def overrides?(name)
@@ -520,9 +668,11 @@ module SourceRewrite
 
     def root_text
       # to_s を持つクラスがあると、OperatorPass がファイル中の文字列にするところを書き換えるので、使うときだけ足す
-      own_to_s = @bodies.each_value.any? { |c| descendants(c).any? { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::DefNode)) && n.name == :to_s && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) } }
+      own_to_s = @bodies.each_value.any? { |c| descendants(c).any? { |n| (n.is_a?(Prism::CallNode) || n.is_a?(Prism::DefNode)) && n.name == :to_s && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) } } && !@loose
+      # to_s の呼び出しを書き出すファイルの、中身のクラスの message
+      own_text = "def #{OWN_TEXT} = @#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\"; " if @loose
       out = [*@first.map { |c| "class #{c.name} < #{c.superclass.name}; end" }, "class #{ROOT}; def initialize(m = nil); @#{SUFFIX}_text = m; end; def #{SUFFIX}_text = @#{SUFFIX}_text.nil? ? nil : \"\#{@#{SUFFIX}_text}\".to_sym; def #{SUFFIX}_name = \"\"; " \
-             "#{"def to_s = @#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\"; " if own_to_s}def message = #{own_to_s ? "to_s" : "@#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\""}; end",
+             "#{maker_methods}#{report_method}#{own_text}#{"def to_s = @#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\"; " if own_to_s}def message = #{@loose ? OWN_TEXT : own_to_s ? "to_s" : "@#{SUFFIX}_text.nil? ? #{SUFFIX}_name : \"\#{@#{SUFFIX}_text}\""}; end",
              # cause を読むファイルでは、中身と cause の入れ物を持たせる
              *("class #{SLOT}; attr_reader :body; attr_accessor :cause; def initialize(s); @body = s; @cause = nil; end; end" if @causes),
              "def #{SUFFIX}_with(e, s); e.instance_variable_set(:#{STATE}, #{@causes ? "#{SLOT}.new(s)" : "s"}); e; end",
@@ -545,12 +695,22 @@ module SourceRewrite
       out += @asked.keys.map do |name|
         "def #{helper(name)}_ok(r) = #{@methods[name].uniq.map { |k| "r.is_a?(#{k})" }.join(" || ")} ? true : r.is_a?(Exception) ? false : r.respond_to?(:#{name})"
       end
+      out << "class Never#{SUFFIX} < Exception; end" if @never
+      out.concat(maker_texts, shown_texts)
       out.map { "#{_1}; " }.join
+    end
+
+    # CRuby の `rb_decorated_message`（highlight なし）
+    def report_method
+      return "" unless @reports
+
+      "def detailed_message(highlight: false); return #{PREFIX}out_of_model(\"detailed_message with highlight\") if highlight; m = message; return #{PREFIX}out_of_model(\"message that does not return a String\") unless m.is_a?(String); " \
+        "i = m.index(\"\\n\"); m.empty? ? #{SUFFIX}_name : i.nil? ? \"\#{m} (\#{#{SUFFIX}_name})\" : \"\#{m[0...i]} (\#{#{SUFFIX}_name})\#{m[i..]}\"; end; "
     end
 
     # 本体のクラスのほかの例外に name を呼ぶと、いつも NoMethodError か。引数は受け手の後に評価するので、動く式が引数にないときだけ
     def missing?(name)
-      return false if CORE_ERRORS.any? { |c| k = Object.const_get(c); k.method_defined?(name) || k.private_method_defined?(name) } || code.match?(/(?<!class)\.name\b|\.(?:receiver|args)\b/n)
+      return false if CORE_ERRORS.any? { |c| k = Object.const_get(c); k.method_defined?(name) || k.private_method_defined?(name) } || reopened_errors.any? { |c| descendants(c).any? { |d| d.is_a?(Prism::DefNode) && d.name == name } } || code.match?(/(?<!class)\.name\b|\.(?:receiver|args)\b/n)
 
       @nodes.of(Prism::DefNode, Prism::CallNode).none? { |d| (d.is_a?(Prism::DefNode) && d.name == name && owner_class(d).nil?) || (d.is_a?(Prism::CallNode) && d.name == name && d.receiver && (d.block || (d.arguments&.arguments || []).any? { !constant?(_1) })) }
     end

@@ -1,0 +1,253 @@
+# frozen_string_literal: true
+
+require_relative "source_rewrite_core_traps"
+
+module SourceRewrite
+  # 本体のある例外クラス（ErrorPass）のうち、組み込みの操作が中で呼ぶ定義（docs/decisions/2026-12-27-core-inheritance.md）。ErrorPass の一部で、
+  # そのメソッドを使う。
+  #
+  # 例外を作ったときに1度だけ計算すれば済む `to_s` は、例外のメッセージにしておく（ErrorPass#settled_text）。それでは済まない `to_s`（文字列でない
+  # 値を返す、出力する、後で変わる値を読む）は、呼ぶところを文面に書き出す。
+  #
+  #   "#{e}"・puts e      "#{__sr_error_str(e)}"
+  #   p e・e.inspect      puts __sr_error_inspect(e)
+  #   [e].join            __sr_error_trap([e]).join   （中に本体のある例外があれば、意味論の対象外で止まる）
+  module ErrorShown
+    # 組み込みの操作が中で呼びうるので、呼び出しを書き出すか止める、ふつうの名前
+    IMPLICIT = %i[== <=> < > <= >= to_a].freeze
+    # 表（implicit_callers.rb）は例外の行にこれを数えていない
+    JOINS = %w[join * to_s pp warn].freeze
+    SHOWS = %i[to_s message inspect].freeze
+
+    private
+
+    # 自作の to_s を、作ったときの1度の計算で済ませられないか
+    def loose_text
+      settled_text
+    rescue GiveUp
+      raise GiveUp if code.match?(/\b(?:Set|OpenStruct|Data)\b|\bdef (?:self\.)?(?:inspect|puts|print|p)\b/n)
+
+      @loose = @bodies.keys.select { |k| overrides?(k) }
+      # 中身のクラスの to_s の名前を変えるので、名前で呼ぶものは読まない
+      @methods[:message] |= @methods[:to_s]
+    end
+
+    def loose?(name) = @loose&.include?(name)
+
+    def loose_type(v)
+      ks = @loose.reject { |k| @loose.include?(@bodies[k].superclass.name) }
+      ks.map { |k| "#{v}.is_a?(#{k})" }.join(" || ")
+    end
+
+    OWN_TEXT = "#{PREFIX}error_own_to_s".freeze
+
+    # クラスの本体の中の `to_s` の名前を変える
+    def loose_names(c)
+      descendants(c).each do |n|
+        case n
+        when Prism::DefNode
+          next unless n.name == :to_s && n.receiver.nil?
+
+          raise GiveUp if @edits[n]
+          at = n.name_loc.end_offset
+          @edits[n] = -> { "def #{OWN_TEXT}".b + render(at, n.location.end_offset, n.compact_child_nodes) }
+        when Prism::AliasMethodNode
+          [n.new_name, n.old_name].each { |x| @edits[x] = -> { OWN_TEXT.b } if x.is_a?(Prism::SymbolNode) && x.unescaped == "to_s" }
+        when Prism::CallNode
+          if n.receiver.nil? && %i[alias_method attr_reader].include?(n.name)
+            (n.arguments&.arguments || []).each { |x| @edits[x] = -> { ":#{OWN_TEXT}".b } if x.is_a?(Prism::SymbolNode) && x.unescaped == "to_s" }
+          elsif n.name == :to_s && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && inside(n) == :object
+            raise GiveUp if n.arguments || n.safe_navigation?
+
+            @edits[n] = -> { "#{OWN_TEXT}".b }
+          end
+        end
+      end
+    end
+
+    # --- 値を文字列にするところ ---
+
+    def shown_places
+      @nodes.each do |n|
+        case n
+        when Prism::EmbeddedVariableNode then raise GiveUp
+        when Prism::EmbeddedStatementsNode
+          last = n.statements&.body&.last or next
+          need_around(last, :str) unless plain_text?(last)
+        when Prism::CallNode then shown_call(n)
+        when Prism::SymbolNode
+          next unless %w[to_s inspect puts p print].include?(n.unescaped) && inside(n) != :body
+
+          up = @parent[n]
+          raise GiveUp if up.is_a?(Prism::ArgumentsNode) && ErrorMakers::CLASS_TAKERS.include?(@parent[up].then { _1.is_a?(Prism::CallNode) && _1.name })
+          next unless up.is_a?(Prism::BlockArgumentNode)
+          raise GiveUp unless %w[to_s inspect].include?(n.unescaped)
+
+          t = temp
+          name = n.unescaped == "to_s" ? :to_text : :inspect
+          f = need(name)
+          block_text(up, "{ |#{t}| #{f}(#{t}) }")
+        end
+      end
+      need(:trap)
+      ops = shown_operations
+      trap_operations(ops, :trap)
+    end
+
+    # 文字列か数とわかる値
+    def plain_text?(n) = fixed_value?(n) || n.is_a?(Prism::InterpolatedStringNode) || n.is_a?(Prism::CallNode) && (%i[size length count class name bytesize].include?(n.name) || n.name.to_s.start_with?(PREFIX))
+
+    def shown_call(n)
+      as = n.arguments&.arguments || []
+      own = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+      if %i[to_s inspect].include?(n.name) && !own
+        return if plain_text?(n.receiver) || n.receiver.is_a?(Prism::ConstantReadNode)
+        raise GiveUp if as.any? && !fixed?(n.receiver) && as.none?(Prism::IntegerNode) || n.safe_navigation? || n.block || heredocs_in?(n)
+        return if as.any?
+
+        name = need(n.name == :to_s ? :to_text : :inspect)
+        @late << [n, -> { "#{name}(#{text(n.receiver)})".b }]
+      elsif n.receiver.nil? && %i[puts print].include?(n.name)
+        raise GiveUp if n.block
+
+        as.each do |x|
+          next if plain_text?(x)
+          raise GiveUp if x.is_a?(Prism::SplatNode) || x.is_a?(Prism::KeywordHashNode) || x.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(x)
+
+          need_around(x, :str)
+        end
+      elsif n.receiver.nil? && n.name == :p
+        return if as.all? { |x| plain_text?(x) }
+        raise GiveUp if n.block || heredocs_in?(n) || as.any? { |x| x.is_a?(Prism::SplatNode) || x.is_a?(Prism::KeywordHashNode) || x.is_a?(Prism::ForwardingArgumentsNode) }
+
+        name = need(:p)
+        @late << [n, -> { (as.size == 1 ? "#{name}(#{text(as[0])})" : "[#{as.map { text(_1) }.join(", ")}].each { |v| #{name}(v) }").b }]
+      end
+    end
+
+    # to_s・inspect・message を中で呼ぶ、上で書き出さない操作
+    def shown_operations
+      (table_operations(SHOWS) + JOINS - %w[%interp to_s inspect message puts print p detailed_message respond_to? new]).uniq
+    end
+
+    # 例外の names を中で呼ぶ操作の名前（表にあるもの）
+    def table_operations(names)
+      names.flat_map { |m| (IMPLICIT_CALLERS[m.to_s] || {}).flat_map { |ks, ops| ks.split.intersect?(%w[Exception Object]) ? ops.split.reject { _1.include?("@") && !_1.start_with?("@") } : [] } }.uniq
+    end
+
+    # 操作 ops の受け手・引数・値を書く所に、止まる印をつける
+    def trap_operations(ops, fn)
+      places, calls = ops.partition { CoreTraps::PLACES.key?(_1) }
+      calls = calls.map(&:to_sym)
+      @nodes.each do |n|
+        places.each { |op| CoreTraps::PLACES[op].(n).each { |x| x.nil? ? (raise GiveUp unless op == "%hash") : trapped(x, fn) } }
+        case n
+        when Prism::CallNode
+          next unless calls.include?(n.name)
+          next if n.receiver.nil? && !Object.private_method_defined?(n.name)
+
+          [n.receiver, *n.arguments&.arguments].compact.each { |x| trapped(x, fn) }
+          raise GiveUp if n.block.is_a?(Prism::BlockNode) && CoreTraps::KEYED_BLOCKS.include?(n.name.to_s) || n.block.is_a?(Prism::BlockArgumentNode)
+        when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode
+          raise GiveUp if calls.include?(n.binary_operator) && !fixed?(n.value)
+        end
+      end
+    end
+
+    def trapped(x, fn)
+      x = x.expression || raise(GiveUp) if x.is_a?(Prism::SplatNode)
+      return if fixed_value?(x) || x.is_a?(Prism::InterpolatedStringNode) || x.is_a?(Prism::ConstantReadNode) && !unknown_class?(x) || x.is_a?(Prism::SelfNode) || x.is_a?(Prism::RangeNode)
+      raise GiveUp if x.is_a?(Prism::KeywordHashNode) || x.is_a?(Prism::ForwardingArgumentsNode) || x.is_a?(Prism::BlockArgumentNode) || heredocs_in?(x) || in_heredoc?(x)
+
+      need_around(x, fn)
+    end
+
+    # x の値を、ほかの書き換えの後に、足す関数 fn に通す
+    def need_around(x, fn)
+      name = need(fn)
+      @late << [x, nil, ->(t) { "#{name}(#{t})" }]
+    end
+
+    def set_late
+      @late.partition { |_, edit| edit }.flatten(1).each do |n, edit, block|
+        was = @edits[n]
+        if edit
+          raise GiveUp if was
+
+          @edits[n] = edit
+        else
+          @edits[n] = -> { block.call(was ? instance_exec(&was) : inner(n)).b }
+        end
+      end
+    end
+
+    # 呼び出しの `&:m` を、ブロック text に替える
+    def block_text(arg, text)
+      call = @parent[arg]
+      return @edits[arg] = -> { text.b } unless paren_args?(call)
+      raise GiveUp if call.arguments
+
+      from = call.opening_loc.start_offset
+      @edits[call] = -> { render(call.location.start_offset, from, [call.receiver].compact) + " #{text}".b }
+    end
+
+    # --- 組み込みの操作が中で呼ぶ、ほかの定義 ---
+
+    def odd_methods
+      names = @methods.keys & IMPLICIT
+      return if names.empty?
+
+      @odd = names.flat_map { |m| @methods[m] }.uniq
+      need(:odd)
+      ops = table_operations(names)
+      trap_operations(ops - names.map(&:to_s), :odd)
+      # 自作の `<=>` などは、文面の呼び出しを中身のオブジェクトへの呼び出しにする
+      @nodes.grep(Prism::CallNode).each { |n| odd_call(n) if names.include?(n.name) }
+    end
+
+    def odd_call(n)
+      return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || constant?(n.receiver) && (n.arguments&.arguments || []).all? { constant?(_1) }
+      raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n) || in_heredoc?(n) || (as = n.arguments&.arguments || []).size > 1 || as.any?(Prism::SplatNode)
+
+      t = temp
+      own = @methods[n.name].uniq.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")
+      s = ErrorMakers::SUFFIX_NAME
+      @late << [n, lambda do
+        a = text(as[0]) if as[0]
+        call = as[0] ? [" #{n.name} (#{a})", " #{n.name} #{s}_odd((#{a}))"] : [".#{n.name}"] * 2
+        "(#{t} = (#{text(n.receiver)}); #{own} ? #{s}_body(#{t})#{call[0]} : #{s}_odd(#{t})#{call[1]})".b
+      end]
+    end
+
+    # --- 足す関数 ---
+
+    def shown_texts
+      keys = (@needs || {}).keys
+      s = ErrorMakers::SUFFIX_NAME
+      out = []
+      own = ->(v) { "#{s}_body(#{v}).#{OWN_TEXT}" }
+      if @loose
+        out << "def #{s}_own_str(v); t = #{own["v"]}; t.is_a?(String) ? t : #{PREFIX}out_of_model(\"to_s that does not return a String\"); end"
+        out << "def #{s}_str(v) = #{loose_type("v")} ? #{s}_own_str(v) : #{s}_trap(v)" if keys.include?(:str)
+        out << "def #{s}_to_text(v) = #{loose_type("v")} ? #{own["v"]} : #{s}_trap(v).to_s" if keys.include?(:to_text)
+        if keys.include?(:inspect) || keys.include?(:p)
+          out << "def #{s}_inspect(v); return \"[\#{v.map { |x| #{s}_inspect(x) }.join(\", \")}]\" if v.is_a?(Array) && #{s}_in?(v); return #{s}_trap(v).inspect unless #{loose_type("v")}; " \
+                 "t = #{s}_own_str(v); t.empty? ? v.class.name : t.include?(\"\\n\") ? \"#<\#{v.class.name}: \#{t.inspect}>\" : \"#<\#{v.class.name}: \#{t}>\"; end"
+          out << "def #{s}_p(v); #{loose_type("v")} || v.is_a?(Array) && #{s}_in?(v) ? puts(#{s}_inspect(v)) : p(#{s}_trap(v)); v; end" if keys.include?(:p)
+        end
+        out.concat(trap_texts(:trap, "#{s}_in?", loose_type("v")))
+      end
+      out.concat(trap_texts(:odd, "#{s}_odd_in?", @odd.map { |k| "v.is_a?(#{k})" }.join(" || "))) if @odd
+      out
+    end
+
+    # v か、v の中に、本体のある例外があれば止まる関数
+    def trap_texts(fn, asks, type)
+      s = ErrorMakers::SUFFIX_NAME
+      struct = " || v.is_a?(Struct) && #{asks}(v.to_a, seen)" if code.match?(/\bStruct\b/n)
+      ["def #{asks}(v, seen = []); return true if #{type}; return false#{struct} unless v.is_a?(Array) || v.is_a?(Hash); return false if seen.any? { |x| x.equal?(v) }; seen << v; " \
+       "v.is_a?(Array) ? v.any? { |x| #{asks}(x, seen) } : v.any? { |k, x| #{asks}(k, seen) || #{asks}(x, seen) }; end",
+       "def #{s}_#{fn}(v) = #{asks}(v) ? #{PREFIX}out_of_model(\"a method of an exception called by a built-in method\") : v"]
+    end
+  end
+end

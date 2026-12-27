@@ -884,6 +884,11 @@ module SourceRewrite
       @heredocs && descendants(n).any? { heredoc?(_1) }
     end
 
+    def in_heredoc?(n)
+      n = @parent[n] until n.nil? || heredoc?(n)
+      !n.nil?
+    end
+
     # クラス・モジュールの本体かトップレベルに直接書いた def か（`private def f` も。if の中などの def は、ないことがある）
     def unconditional?(d)
       par = @parent[@parent[d]]
@@ -2154,6 +2159,7 @@ module SourceRewrite
     ParametersPass,      # `f.parameters(lambda: true)`（source_rewrite_keyword_calls.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
+    ErrorAllocatePass,   # 上の段が例外の写しを作るときに足した `allocate`（source_rewrite_error_makers.rb）
     CoercePass,          # ふつうのクラスの coerce（source_rewrite_coerce.rb）
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
     FormatPass,          # 意味論の `format` が持たない書式と値（source_rewrite_format.rb。そのままで読めるファイルにも使う）
