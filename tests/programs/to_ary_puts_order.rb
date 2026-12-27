@@ -27,7 +27,7 @@ puts [nil, w]
 # 自分を含む配列を返す to_ary
 class Loop
   def initialize
-    @a = [1]
+    @a = []
     @a << @a
   end
 

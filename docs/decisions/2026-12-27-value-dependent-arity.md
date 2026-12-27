@@ -56,6 +56,6 @@ main の全体チェックで、種を変えた検査（種 122716）が見つ�
 ## 検査
 
 見つけた形を `arg-error-check`・`core-class-check`・`core-base-check` の決まったプログラムに足した。
-`puts` と `to_ary` の順番は tests/programs/to_ary_puts_order.rb で比べる。
+`puts` と `to_ary` の順番は tests/programs/to_ary_puts_order.rb で比べる。自分を含む配列は、書いている値を覚えておき `[...]` にする。
 2回開く形は tests/programs/open_integer_twice.rb、自分を含む配列は `core-base-check` で比べる。
 `source_rewrite_core.rb` か `source_rewrite_implicit.rb` を変えた PR では、`core-base-check` も流す（PR #598 の誤りはここで漏れた）。

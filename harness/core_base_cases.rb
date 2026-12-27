@@ -541,4 +541,22 @@ CORE_BASE_CASES = [
     p r.size, r[0], r[1].size
     p r
   RUBY
+  # puts が書いている途中の値がもう一度出てきたら、to_ary を呼ばずに `[...]`（Spinel は止まらない）
+  <<~'RUBY',
+    class Twin
+      def initialize(n) = @n = n
+      def to_ary
+        puts "n#{@n}"
+        @n == 0 ? [0] : [Twin.new(@n - 1), "x", self]
+      end
+    end
+    puts Twin.new(2), "s"
+    puts [Twin.new(1), 7], nil
+    puts
+    a = [1]
+    a << a
+    puts a, Twin.new(0)
+    s = "same"
+    puts [s, [s]], s
+  RUBY
 ].freeze
