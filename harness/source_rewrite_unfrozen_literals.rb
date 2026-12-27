@@ -1,0 +1,45 @@
+# frozen_string_literal: true
+
+module SourceRewrite
+  # `# frozen_string_literal: false` と書いたファイルの文字列リテラル（docs/decisions/2026-12-28-block-delivery.md）。
+  #
+  #   s = "bar"; u = +s; u << "x"    s = +"bar"; u = +s; u << "x"
+  #
+  # 何も書かないファイルのリテラルは、`+s` が写しを返す。`false` と書くと、書き換えできるふつうの String なので、`+s` は s を返す。
+  # 意味論のリテラルは同一性を持たないので、書き換えできる新しい String を作る形にする。`+x` のあるファイルだけに使う。
+  class UnfrozenLiteralPass < Pass
+    COMMENT = /\A(?:#.*\n)*#.*\bfrozen[_-]string[_-]literal: *false\b/ni
+    # リテラルのまま読むところ
+    KEPT = [Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::InterpolatedRegularExpressionNode, Prism::InterpolatedXStringNode, Prism::WhenNode, Prism::InNode].freeze
+
+    def self.seen?(source) = source.b.match?(COMMENT) && source.b.match?(/\+\s*[a-z_@$(]|\+@/n)
+
+    private
+
+    def plan
+      text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
+      return if @nodes.grep(Prism::CallNode).none? { |n| n.name == :+@ && !text.(n.receiver) } && !@src.match?(/:\+@|["']\+@["']/n)
+
+      @nodes.grep(Prism::StringNode).each { |n| @edits[n] = -> { "(+#{inner(n)})" } if stored?(n) }
+    end
+
+    # 値として渡るリテラルか
+    def stored?(n)
+      return false unless n.opening_loc && !n.opening.start_with?("<<")
+
+      up = @parent[n]
+      case up
+      when *KEPT then false
+      when Prism::AssocNode then !up.key.equal?(n)
+      when Prism::ArgumentsNode then !@parent[up].is_a?(Prism::CallNode) || keeps?(@parent[up].name)
+      when Prism::CallNode then !up.receiver.equal?(n)
+      else true
+      end
+    end
+
+    # 渡した文字列を、後で同じものとして取り出せるメソッド
+    STORES = %i[new [] []= << push append unshift prepend insert store fill call yield send __send__ public_send instance_variable_set tap then itself freeze].freeze
+
+    def keeps?(name) = STORES.include?(name) || (@defined ||= @nodes.grep(Prism::DefNode).map(&:name)).include?(name)
+  end
+end

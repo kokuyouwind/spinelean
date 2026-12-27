@@ -2150,6 +2150,7 @@ require_relative "source_rewrite_time_classes"
 require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_to_proc"
 require_relative "source_rewrite_top_names"
+require_relative "source_rewrite_unfrozen_literals"
 require_relative "source_rewrite_unused_blocks"
 require_relative "source_rewrite_value_constants"
 require_relative "source_rewrite_value_ops"
@@ -2161,6 +2162,7 @@ module SourceRewrite
   PASSES = [
     BlockDeliveryPass,   # 組み込みのメソッドが lambda とブロックに値を渡すときの、渡し方の違い（source_rewrite_block_delivery.rb。どの読み方でもはじめに使う）
     ProcValuePass,       # Proc の値に、引数の形で決まることを尋ねる書き方（source_rewrite_proc_values.rb。上と同じ）
+    UnfrozenLiteralPass, # `# frozen_string_literal: false` のファイルの文字列リテラル（source_rewrite_unfrozen_literals.rb。上と同じ）
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
@@ -2376,7 +2378,7 @@ module SourceRewrite
     ShownBackPass,       # ShownFormPass が変数に入れて、どの段も使わなかった引数（source_rewrite_shown_forms.rb）
   ].freeze
   # どの読み方でも、はじめに使う段
-  FIRST = [BlockDeliveryPass, ProcValuePass].freeze
+  FIRST = [BlockDeliveryPass, ProcValuePass, UnfrozenLiteralPass].freeze
 end
 
 if $PROGRAM_NAME == __FILE__

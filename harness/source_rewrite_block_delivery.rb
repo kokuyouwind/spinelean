@@ -59,7 +59,7 @@ module SourceRewrite
     WHOLE = %i[to_h zip].freeze
     # 渡された配列を書き換えるメソッド
     MUTATORS = %i[<< []= push append pop shift unshift prepend insert clear concat replace delete delete_at delete_if keep_if fill].freeze
-    HASH_STEPS = /\.\s*(?:select|filter|reject)\s*\.\s*m(?:in|ax)_by\b/n
+    HASH_STEPS = /\.\s*(?:select|filter|reject)\s*[).,;\n]/n
     # この段が見る書き方があるか
     SEEN = /\beach_(?:slice|cons|with_index|with_object|pair)\b|\bwith_(?:index|object)\b|\bto_h\b|\bzip\b|\bfind\b|\bdetect\b|\bmap\b|\bcollect\b|\bEnumerable\b|#{HASH_STEPS}/n
     LOOSE = /(?:->\s*\(?|\|)[^|{]*[=*(,]|->\s*(?:\(\s*\)\s*)?\{|\blambda\b|\|\s*\w+\s*=|#{HASH_STEPS}/n
@@ -215,6 +215,7 @@ module SourceRewrite
 
     def passed(n)
       return unless n.block.is_a?(Prism::BlockArgumentNode) && (e = n.block.expression) && bare(e).is_a?(Prism::LocalVariableReadNode)
+      return if passed_to_unknown(n, resolve(n.receiver), bare(e).name)
       return if loose_lambdas.empty?
 
       r = resolve(n.receiver)
@@ -239,6 +240,25 @@ module SourceRewrite
         stop_if(n, "%s.is_a?(Hash)", loose)
       end
     end
+
+    # 受け手が文面からわからず、ただのブロックを渡しても渡し方が変わるもの
+    def passed_to_unknown(n, r, k)
+      return if called_class?(r) || r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::HashNode) || r.is_a?(Prism::RangeNode)
+
+      steps = %i[each map collect].include?(n.name) || n.arguments && %i[min_by max_by].include?(n.name)
+      if n.name == :to_h && @src.include?("Struct") && loose_lambdas.empty?
+        forms = @nodes.of(Prism::BlockNode, Prism::LambdaNode).map { shape(_1.parameters) } - [[2, 0, false, false]]
+        stop_if(n, "%s.is_a?(Struct)", "#{k}.is_a?(Proc)#{" && #{k}.arity != 2" if forms.none? { |f| f.nil? || f[3] }}") if forms.any?
+      elsif steps && hash_steps? == :yes
+        stop_if(n, "%s.is_a?(Enumerator)", "#{k}.is_a?(Proc)")
+      elsif %i[map collect each].include?(n.name) && n.arguments.nil? && shared_shapes? == :yes && shared_somewhere?
+        stop_if(n, "%s.is_a?(Enumerator)", "#{k}.is_a?(Proc) && (#{k}.arity == 0#{" || #{k}.arity == -1 && #{k}.lambda?" unless n.name == :each})")
+      end
+    end
+
+    def hash_steps? = @hash_steps ||= @nodes.grep(Prism::CallNode).any? { steps_of_hash?(_1) } ? :yes : :no
+
+    def shared_somewhere? = @nodes.grep(Prism::CallNode).any? { blockless?(_1, SHARED) }
 
     # --- 渡す配列を使い回す each_slice・each_cons ---
 
