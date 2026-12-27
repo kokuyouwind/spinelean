@@ -9,5 +9,5 @@
 
 ## 信頼する基盤
 
-読む前の書き換えは、名前を逆さに書いて `reverse` で戻す文面を足す。`LacksPass`・`ErrorFieldsPass`・`ConstantLookupPass`・`MarshalPass` は、
+読む前の書き換えは、名前を逆さに書いて `reverse` で戻す文面を足す。`LacksPass`・`ErrorFieldsPass`・`ConstLookupPass`・`MarshalPass` は、
 `Pass#reverse_redefined?` が真のファイルでは書き換えない。定義したクラスが決まらない `reverse` も、定義し直したものとみなす。

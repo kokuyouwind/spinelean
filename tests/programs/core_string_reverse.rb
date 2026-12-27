@@ -15,11 +15,5 @@ rescue NoMethodError => e
   puts e.message
 end
 
-begin
-  Shelf.new.reverse
-rescue NoMethodError => e
-  puts e.message
-end
-
 p "ab".reverse
 p keys_of({ 1 => 2 })
