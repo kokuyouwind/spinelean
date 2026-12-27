@@ -1013,10 +1013,14 @@ module SpinelAst
     freezes || unary_plus?(root) ? :asked : :fresh
   end
 
-  # リテラルでない x への `+x` があるか
+  # 文字列を、呼ぶメソッドの名前として使いうる呼び出し
+  NAME_TAKERS = /\b(?:\w*send\w*|\w*method\w*|to_sym|intern|to_proc|inject|reduce|sum|\w*eval)\b/n
+
+  # リテラルでない x への `+x` があるか。文字列の "+@" は、メソッドの名前として使いうるファイルでだけ数える
   def unary_plus?(root)
     text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
-    find_nodes(root) { |n| n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped == "+@" }.any?
+    named = @growth_source.b.match?(NAME_TAKERS)
+    find_nodes(root) { |n| n.is_a?(Prism::CallNode) ? n.name == :+@ && !text.(n.receiver) : (n.is_a?(Prism::SymbolNode) || named && n.is_a?(Prism::StringNode)) && n.unescaped == "+@" }.any?
   end
 
   # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）

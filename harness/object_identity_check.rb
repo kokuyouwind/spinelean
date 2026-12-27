@@ -217,5 +217,5 @@ together = lambda do |kind, cases, part = ""|
 end
 with_spinel = kept.to_h { |kind, cases| [kind, together.(kind, cases)] }
 abort "object-identity-check: 失敗（#{bad} 件）" unless bad.zero?
-abort "object-identity-check: 比べられたプログラムが少なすぎる（#{agreed}、#{with_spinel}）" if KINDS.keys.any? { |k| [agreed[k], with_spinel[k].to_i].max * 3 < count }
+abort "object-identity-check: 比べられたプログラムが少なすぎる（#{agreed}、#{with_spinel}）" if KINDS.keys.any? { |k| agreed[k] * 3 < count || with_spinel[k].to_i * 5 < count }
 puts "object-identity-check: ok（種類ごとに #{count} 本のうち、意味論の対象外を除く #{agreed.map { |k, n| "#{k} #{n}" }.join("・")} 本で一致。Spinel とは #{with_spinel.map { |k, n| "#{k} #{n}" }.join("・")} 本）"
