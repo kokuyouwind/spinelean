@@ -4,57 +4,58 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 9556 | 56.5% |
+| 一致 | 9905 | 58.5% |
 | 不一致 | 0 | 0.0% |
-| 仕様差 | 30 | 0.2% |
-| fuel 切れ | 78 | 0.5% |
-| 意味論の対象外 | 1272 | 7.5% |
-| 読めない | 5985 | 35.4% |
+| 仕様差 | 31 | 0.2% |
+| fuel 切れ | 79 | 0.5% |
+| 意味論の対象外 | 1232 | 7.3% |
+| 読めない | 5674 | 33.5% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 432 |
-| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 401 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 175 |
+| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 427 |
+| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 402 |
 | `super` は、継承したクラスのメソッドの中でだけ書けます | 169 |
-| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 106 |
-| block on a constant | 103 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 168 |
+| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 107 |
+| block on a constant | 105 |
 | Prism::DefNode | 91 |
+| クラスに使えないメソッド名 | 91 |
 | class body Prism::SingletonClassNode | 90 |
-| クラスに使えないメソッド名 | 87 |
-| Prism::SingletonClassNode | 78 |
+| Prism::SingletonClassNode | 79 |
 | どの順に切り替わっても結果が同じだと、文面から言えないスレッドです | 75 |
-| Prism::ClassNode | 69 |
-| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 67 |
-| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 64 |
-| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 56 |
+| Prism::ClassNode | 70 |
+| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 64 |
+| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 61 |
+| class body call private | 57 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| equal? of values whose identity is not in the semantics | 22 |
+| equal? of values whose identity is not in the semantics | 24 |
+| frozen? of a String without identity | 21 |
 | NilClass#%oom:a value with a conversion method with N argument | 17 |
 | NilClass#%oom:whether a file exists before the program writes it with N argument | 15 |
-| frozen? of a String without identity | 15 |
 | String#<< with N argument | 12 |
-| passing a Proc with & to a method without a &block parameter | 12 |
 | a Rational or Complex part this large in Spinel mode | 11 |
-| class definition outside the spinelean subset | 9 |
+| class definition outside the spinelean subset | 10 |
+| NilClass#%oom:instance_variable_set of a value that is not an object of a class in this file with N argument | 9 |
 | integer overflow in a program with while | 9 |
-| interpolation of an object | 9 |
-| Array#send with N argument | 8 |
 | NilClass#%oom:optional block parameters on an Enumerator or an Enumerable object with N argument | 8 |
 | a Hash key other than Integer, String or Symbol | 8 |
+| interpolation of an object | 8 |
 | the regular expression / | 8 |
-| NilClass#%oom:*x with more than N elements with N argument | 7 |
+| NilClass#%oom:keyword arguments of new of a class that is a value with N argument | 7 |
+| NoMethodError#name with N argument | 7 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）
 
 - class_value_method_call.rb: クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）
+- compiler_state_string_slots.rb: Spinel だけにある宣言 compiler_state_int・compiler_state_str を使う（CRuby は NoMethodError）
 - defer_refusals_source_marker.rb: Spinel 固有と印のあるテスト: Spinel refuses Proc#ruby2_keywords and this file defers the refusal to run time; CRuby's ruby2_keywords answers the proc and raises nothing
 - enum_slice_pattern_const_deep_parent.rb: Spinel 固有と印のあるテスト: a path of two segments under a call in the pattern of slice_after/slice_before leaves the eager to_a route unused and raises NoMethodError, where CRuby returns []
 - hash_merge_into_refuses_foreign_kind.rb: Spinel 固有と印のあるテスト: CRuby's Hash takes every key; a hash Spinel typed narrower raises instead of dropping the entry
@@ -77,9 +78,9 @@
 - range_first_n_past_word_raises.rb: Spinel 固有と印のあるテスト: an Integer result past the word raises in the default mode.
 - rbs_array_seed_box_violation.rb: Spinel 固有と印のあるテスト: the annotations are false; Spinel checks an Array
 - rbs_hash_return_box_violation.rb: Spinel 固有と印のあるテスト: the annotations are false; Spinel checks a Hash
+- ruby_engine_shadowed_constant.rb: モジュールの中に RUBY_ENGINE があると、トップレベルの RUBY_ENGINE もその値になる（CRuby は処理系の名前）
 - str_ivar_boxed_store.rb: Spinel 固有と印のあるテスト: 
 - str_method_nil_arg_no_segv.rb: nil への単項の `+` が nil になる（CRuby は NoMethodError）
-- string_clamp_operand_identity.rb: 凍結の指定がないファイルの文字列のリテラルが、期待する出力では凍結されている（CRuby は凍結しない）
 - struct_super_conversions_alias_fwd_block.rb: Spinel 固有と印のあるテスト: a block given to an alias of a `...` forwarder reaches Struct#to_h through the bare super, so the member conversion is not taken and the super raises NoMethodError as before, where CRuby answers {x: 2}; what matters is that the block is never dropped for a wrong answer
 - struct_super_conversions_method_fwd_block.rb: Spinel 固有と印のあるテスト: a block given to a Method of a `...` forwarder reaches Struct#to_h through the bare super, so the member conversion is not taken and the super raises NoMethodError as before, where CRuby answers {x: 2}; what matters is that the block is never dropped for a wrong answer
 - typed_array_store_refuses_foreign_kind.rb: Spinel 固有と印のあるテスト: 
