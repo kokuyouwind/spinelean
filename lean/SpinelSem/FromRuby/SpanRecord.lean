@@ -71,7 +71,7 @@ def Struct__sr_base.«each» : MethodDef where
 def Struct__sr_base.«to_h» : MethodDef where
   name := "to_h"
   params := []
-  body := (.seq (.assign "h" (.hash [.nil])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.send .self "__sr_names" []) "size" [])) (.seq (.ite .blockGiven (.seq (.assign "r" (.yield [(.send (.send .self "__sr_names" []) "[]" [(.var "i")]), (.send .self "__sr_get" [(.var "i")])])) (.seq (.ite (.isA (.var "r") "Array") .nil (.raiseC "TypeError" (.interp [(.str "wrong element type "), (.send .nil "%conv" [(.str "%class"), (.var "r")]), (.str " (expected array)")]))) (.seq (.ite (.notOp (.opCall .eq (.send (.var "r") "size" []) (.int 2))) (.raiseC "ArgumentError" (.interp [(.str "element has wrong array length (expected 2, was "), (.send (.var "r") "size" []), (.str ")")])) .nil) (.send (.var "h") "[]=" [(.send (.var "r") "[]" [(.int 0)]), (.send (.var "r") "[]" [(.int 1)])])))) (.send (.var "h") "[]=" [(.send (.send .self "__sr_names" []) "[]" [(.var "i")]), (.send .self "__sr_get" [(.var "i")])])) (.assign "i" (.binop .add (.var "i") (.int 1))))) (.var "h"))))
+  body := (.seq (.assign "h" (.hash [.nil])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.send .self "__sr_names" []) "size" [])) (.seq (.send (.var "h") "[]=" [(.send (.send .self "__sr_names" []) "[]" [(.var "i")]), (.send .self "__sr_get" [(.var "i")])]) (.assign "i" (.binop .add (.var "i") (.int 1))))) (.var "h"))))
 
 /-- `class Struct__sr_base` の `def ==(o)` -/
 def Struct__sr_base.«==» : MethodDef where
@@ -335,22 +335,7 @@ def Struct__sr_base.«to_h» (call : Callee) : RubyM Value := do
   let _ ← assign "h" (← hashLit [.nil])
   let _ ← assign "i" (← lit 0)
   let _ ← whileM (do binop .lt (← var "i") (← dispatch call (← dispatch call (← selfVal) "__sr_names" []) "size" [])) (do
-    let _ ← if (← blockGivenM).truthy then (do
-        let _ ← assign "r" (← yieldM [← dispatch call (← dispatch call (← selfVal) "__sr_names" []) "[]" [← var "i"], ← dispatch call (← selfVal) "__sr_get" [← var "i"]])
-        let _ ← if (← isAM "Array" (← var "r")).truthy then (do
-            pure .nil
-          ) else (do
-            raiseCM "TypeError" (← interp [← strLit "wrong element type ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "r"], ← strLit " (expected array)"])
-          )
-        let _ ← if (← notM (← binopM call .eq (← dispatch call (← var "r") "size" []) (← lit 2))).truthy then (do
-            raiseCM "ArgumentError" (← interp [← strLit "element has wrong array length (expected 2, was ", ← dispatch call (← var "r") "size" [], ← strLit ")"])
-          ) else (do
-            pure .nil
-          )
-        dispatch call (← var "h") "[]=" [← dispatch call (← var "r") "[]" [← lit 0], ← dispatch call (← var "r") "[]" [← lit 1]]
-      ) else (do
-        dispatch call (← var "h") "[]=" [← dispatch call (← dispatch call (← selfVal) "__sr_names" []) "[]" [← var "i"], ← dispatch call (← selfVal) "__sr_get" [← var "i"]]
-      )
+    let _ ← dispatch call (← var "h") "[]=" [← dispatch call (← dispatch call (← selfVal) "__sr_names" []) "[]" [← var "i"], ← dispatch call (← selfVal) "__sr_get" [← var "i"]]
     assign "i" (← binop .add (← var "i") (← lit 1))
   )
   var "h"
