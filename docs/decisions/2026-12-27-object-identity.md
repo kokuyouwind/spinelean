@@ -24,7 +24,8 @@ Spinel のテストのうち 179 本が、同じオブジェクトかどうか�
 - **`encoding`**: Spinel は US-ASCII を持たないので、ASCII だけの String の `encoding` も UTF-8 と答える。ASCII-8BIT の String を、意味論が
   バイト列でなく値で持ちうるプログラム（`binary_text?`）では、対象外のまま
 - **比べる途中の書き換え**: `==` が比べている配列・Hash・Struct を書き換えたら、結果が偽でも対象外で止める（CRuby の Hash は、途中でキーを足すと
-  RuntimeError）。`assoc`・`rassoc` は、中の配列を比べる直前に読む
+  RuntimeError）。`assoc`・`rassoc` は、中の配列を比べる直前に読む。`==` が書き換えた後に例外を投げたときは止めない。比べるのはそこで終わり、
+  書き換えた中身の続きを読まないので、CRuby・Spinel と同じ値になる（tests/programs/nested_equality_raises.rb）
 - **Set に渡した Enumerable**: `each` が受け手を書き換えても値が合うように、CRuby と Spinel の手順をそのまま書く。`|`・`-`・`^` は先に受け手の写しを作る。
   CRuby は `each_entry` が渡すたびに足し引きし、Spinel（set.rb の `Set.elements`）は `each` の値を全部集めてから足し引きする。Spinel の `^` は
   `each` を2回呼ぶ。Spinel の `Set & Set` は引数の順。`each` が受け手を凍結する形と、受け手の `each` の途中で足す形は対象外で止める。

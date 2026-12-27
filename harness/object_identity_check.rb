@@ -207,10 +207,10 @@ together = lambda do |kind, cases, part = ""|
   path = File.join(build, "#{seed}_all_#{kind}#{part}.rb")
   halves = -> { cases.size == 1 ? 0 : cases.each_slice((cases.size + 1) / 2).each_with_index.sum { |half, i| together.(kind, half, "#{part}_#{i}") } }
   got = run_lean(read.(join.(kind, cases), path), "spinel", timeout: 120)
-  next halves.() if got.exc == "LeanOutOfModel"
-
   want = run_spinel(path, build, timeout: 120)
   next halves.() if want.exc.to_s.start_with?("SpinelCompileError") || [want, got].any? { _1.exc == "Timeout" }
+  # 対象外で止まったときも、止まる前の出力は比べる
+  next halves.() if got.stopped? && got.agrees?(want)
 
   compare.("Spinel と意味論(spinel)", path, want, got)
   cases.size
