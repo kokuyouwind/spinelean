@@ -86,7 +86,8 @@ module SourceRewrite
       CHANGES.include?(name) || name.match?(/\w[!=]\z/) || (name == :[] && hash_blocks?) || (defs.key?(:method_missing) && !Object.method_defined?(name))
     end
 
-    def hash_blocks? = @hash_blocks.nil? ? @hash_blocks = code.match?(/\bHash\.new\b/n) : @hash_blocks
+    # 既定のブロックを持つ Hash があるか。`h[k]` が h を書き換えうる
+    def hash_blocks? = @hash_blocks.nil? ? @hash_blocks = code.match?(/\bHash\.new\b|\bdefault_proc\s*=/n) : @hash_blocks
 
     # 何かを変えうるメソッドの名前。呼び合うものがあるので、増えなくなるまでくり返す
     def louds

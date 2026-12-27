@@ -80,6 +80,23 @@ class NamespaceProgram
   end
 end
 
+# 入れ子のクラスの値を `p` で表示する。`p` は引数を全部計算してから表示するので、後の引数が前の引数の値を書き換える形も作る
+class PrintProgram
+  ARGUMENTS = ["a", "h", "x", "[a, x]", "k", "a.push(x)", "a.pop", "(x += 1)", "h.delete(1)", "(h[x] = k)", "a.size", "[a.shift, a]", "x", "\"\#{a}\"", "(a = [k])"].freeze
+  # 既定のブロックを持つ Hash は、読むだけで中身が変わる
+  DEFAULTS = ["g", "g[x]", "g[2]", "g.size", "[g, x]"].freeze
+
+  def initialize(rng) = @rng = rng
+
+  def source
+    prints = Array.new(1 + @rng.rand(3)) do
+      list = @rng.rand(2).zero? ? ARGUMENTS : DEFAULTS
+      "p #{Array.new(2 + @rng.rand(3)) { list[@rng.rand(list.size)] }.join(", ")}"
+    end
+    "module M\n  class C\n    def z = 1\n  end\nend\nk = M::C\na = [1, k]\nh = { 1 => k }\nx = 1\ng = {}\ng.default_proc = proc { |t, i| t[i] = k }\n#{prints.join("\n")}\n"
+  end
+end
+
 # 別のプロセスで動かした stdout。定義の途中で止まれば nil
 def finished_output(source)
   out, status = output(source)
@@ -89,7 +106,7 @@ end
 rng = Random.new(opts[:seed])
 changed = 0
 opts[:count].times do |i|
-  source = NamespaceProgram.new(rng).source
+  source = (i % 5 == 4 ? PrintProgram : NamespaceProgram).new(rng).source
   rewritten = SourceRewrite.apply(source)
   next if rewritten == source || (before = finished_output(source)).nil?
 
