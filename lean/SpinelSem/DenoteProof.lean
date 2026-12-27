@@ -2275,6 +2275,18 @@ theorem nestAssocRun_tame {eq : Invoke → Value → Value → St → Outcome Va
         | exact Tame.const _
         | exact nestAssocRun_tame hc h a x n r s
 
+theorem arrDeleteRun_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (a : Nat) (x : Value) (xs : List Value) :
+    ∀ (r ks : List Value) (last : Option Value) (st : St), Tame Conv (fun inv => arrDeleteRun (eq inv) a x xs r ks last st)
+  | [], _, none, _ => Tame.const _
+  | [], _, some _, _ => Tame.const _
+  | e :: r, ks, last, st => by
+    simp only [arrDeleteRun]
+    refine Tame.bindO (hc e x st) fun t s => ?_
+    repeat' split
+    all_goals first
+      | exact Tame.const _
+      | exact arrDeleteRun_tame hc a x xs r _ _ _
+
 theorem nestFindO_tame (mode : IntMode) (f : String) (r x : Value) (st : St) : Tame Conv (fun inv => nestFindO mode inv f r x st) := by
   unfold nestFindO
   repeat' split
@@ -2282,6 +2294,7 @@ theorem nestFindO_tame (mode : IntMode) (f : String) (r x : Value) (st : St) : T
     | exact Tame.const _
     | exact Tame.bindO (nestFindRun_tame mode _ _ _ _ _ _ _ _) fun _ _ => Tame.const _
     | exact nestAssocRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _
+    | exact arrDeleteRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _ _
 
 theorem nestConvO_tame (mode : IntMode) (k : String) (vs : List Value) (st : St) : Tame Conv (fun inv => nestConvO mode inv k vs st) := by
   unfold nestConvO
@@ -2402,7 +2415,9 @@ theorem arrSearchO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value
   · dsimp only
     split
     · exact nestAssocRun_tame (eq := fun inv => rbEqualO mode inv) (rbEqualO_tame mode) _ _ _ _ _ _
-    · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _) fun _ _ => Tame.const _
+    · split
+      · exact arrDeleteRun_tame (eq := fun inv => rbEqualO mode inv) (rbEqualO_tame mode) _ _ _ _ _ _ _
+      · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _) fun _ _ => Tame.const _
   · repeat' split
     all_goals first | exact Tame.const _ | exact cmpSendO_tame _ _ _ _ _
 

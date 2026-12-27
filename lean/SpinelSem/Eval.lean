@@ -17486,17 +17486,11 @@ def hashFillO (inv : String → List Value → St → Outcome Value) (a : Nat) :
   | _, st => (.ok (.ref "Hash" a), st)
 
 /-- 見つかったものの並び `l` から、メソッド `f` の結果を作る。 -/
-def arrSearchRes (a : Nat) (xs : List Value) (f : String) (l : List (Value × Nat)) (st : St) : Outcome Value :=
+def arrSearchRes (f : String) (l : List (Value × Nat)) (st : St) : Outcome Value :=
   match f with
   | "include?" => (.ok (.bool !l.isEmpty), st)
   | "count" => (.ok (.int l.length), st)
   | "rindex" => (.ok ((l.head?.map (fun p => Value.int p.2)).getD .nil), st)
-  | "delete" =>
-    if l.isEmpty then (.ok .nil, st)
-    else match arrGet st.heap a with
-      | some _ => (.ok ((l.getLast?.map (·.1)).getD .nil),
-          st.setHeap a (.arr ((xs.zipIdx.filter (fun p => !(l.any (fun q => q.2 == p.2)))).map (·.1))))
-      | none => (.error (.outOfModel "Array#delete on a frozen Array"), st)
   | _ => (.ok ((l.head?.map (·.1)).getD .nil), st)
 
 /-! ### 入れ子の中のオブジェクトの `==`（docs/decisions/2026-12-27-object-identity.md）
@@ -17607,6 +17601,23 @@ def nestAssocRun (eq : Value → Value → St → Outcome Value) (h : Heap) (a :
         else if t.truthy then (.ok row, st1)
         else nestAssocRun eq h a x n r st1
 
+/-- 番地 `a` の配列（はじめの中身 `xs`）の `delete(x)`。CRuby（`rb_ary_delete`）と Spinel は、前から順に比べながら、残す要素を1つずつ前に
+詰める。詰めている途中の並びは、`==` の中からと、`==` が例外を投げた後に見える。`ks` は残した要素、`last` は最後に消した要素。凍結した配列は、
+はじめて書き込むときに FrozenError。`==` が配列を書き換えたら対象外。 -/
+def arrDeleteRun (eq : Value → Value → St → Outcome Value) (a : Nat) (x : Value) (xs : List Value) :
+    List Value → List Value → Option Value → St → Outcome Value
+  | [], _, none, st => (.ok .nil, st)
+  | [], ks, some v, st =>
+    if (arrGet st.heap a).isSome then (.ok v, st.setHeap a (.arr ks)) else (.error (frozenErr st.heap (.ref "Array" a)), st)
+  | e :: r, ks, last, st =>
+    bindO (eq e x st) fun t st1 =>
+      if !nestKept st.heap st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
+      else if t.truthy then arrDeleteRun eq a x xs r ks (some e) st1
+      else if last.isNone then arrDeleteRun eq a x xs r (ks ++ [e]) last st1
+      else if (arrGet st1.heap a).isSome then
+        arrDeleteRun eq a x xs r (ks ++ [e]) last (st1.setHeap a (.arr (ks ++ e :: xs.drop (ks.length + 1))))
+      else (.error (frozenErr st1.heap (.ref "Array" a)), st1)
+
 /-- 配列・Hash の、引数と `==` で比べて探すメソッド `f`。 -/
 def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (f : String) (r x : Value) (st : St) : Outcome Value :=
   let oom : Outcome Value := (.error (.outOfModel s!"{r.className}#{f} that compares objects"), st)
@@ -17623,7 +17634,7 @@ def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome V
       | "index" | "find_index" => run false 1 all fun l s => (.ok (first l (fun p => .int p.2)), s)
       | "rindex" => run false 1 all.reverse fun l s => (.ok (first l (fun p => .int p.2)), s)
       | "count" => run false (xs.length + 1) all fun l s => (.ok (.int l.length), s)
-      | "delete" => run false (xs.length + 1) all fun l s => arrSearchRes a xs "delete" l s
+      | "delete" => arrDeleteRun (nestSameEqO mode inv) a x xs xs [] none st
       | "assoc" => nestAssocRun (nestSameEqO mode inv) st.heap a x 0 xs st
       | "rassoc" => nestAssocRun (nestSameEqO mode inv) st.heap a x 1 xs st
       | "any?" => run true 1 all fun l s => (.ok (.bool !l.isEmpty), s)
@@ -18675,9 +18686,9 @@ def arrSearchO (mode : IntMode) (inv : String → List Value → St → Outcome 
   match arrSearchRoute st.heap a f vs with
   | some (xs, x) =>
     if f = "assoc" ∨ f = "rassoc" then nestAssocRun (rbEqualO mode inv) st.heap a x (if f = "assoc" then 0 else 1) xs st else
+    if f = "delete" then arrDeleteRun (rbEqualO mode inv) a x xs xs [] none st else
     let ps := (arrSearchCands st.heap f xs).zipIdx
-    let first := f != "count" && f != "delete"
-    bindO (arrSearchRun mode inv a xs x first (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes a xs f)
+    bindO (arrSearchRun mode inv a xs x (f != "count") (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes f)
   | none =>
     match f, vs with
     -- 要素の `<=>` がメソッドの呼び出しになるときは、順に呼ぶ（`cmpSendO`）

@@ -40,7 +40,7 @@ docs/decisions/2026-12-27-object-identity.md
 - `String#encoding`: Spinel モードの ASCII だけの String。`Method#==` の受け手の同一性
 - 直した誤り: Enumerable を include したオブジェクトを Set の演算に渡すと、ArgumentError になっていた。Hash と Struct の引数も読む
 
-テストは made_string_identity.rb・names_only_in_text.rb・nested_equality_raises.rb・nested_own_equality.rb・set_enumerable_args.rb・set_enumerable_mutating.rb・symbol_text_copy.rb・method_receiver_identity.rb・same_labels.rb と `make object-identity-check`。
+テストは array_delete_order.rb・made_string_identity.rb・names_only_in_text.rb・nested_equality_raises.rb・nested_own_equality.rb・set_enumerable_args.rb・set_enumerable_mutating.rb・symbol_text_copy.rb・method_receiver_identity.rb・same_labels.rb と `make object-identity-check`。
 
 ## 信頼する基盤
 

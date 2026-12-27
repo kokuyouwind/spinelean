@@ -2,13 +2,14 @@
 
 # ものの同一性（`equal?`）・`frozen?`・`encoding`・`==` のランダムな差分テスト（docs/decisions/2026-12-27-object-identity.md）。
 #
-# 5つの種類のプログラムを作る。
+# 6つの種類のプログラムを作る。
 # - made: 組み込みのメソッドが返す String（`:a.name`・`nil.to_s`・`m[0]`・`h.keys[0]` など。意味論の表 `strMade`）が、同じ値の
 #   ほかの String と同じオブジェクトか、凍結しているか、書き換えられるか
 # - errors: 投げた例外・`$!`・`cause`・`exception` の値が同じオブジェクトか
 # - nested: `==` を定義したクラスのオブジェクトを、配列・Hash・Struct に入れて比べ、探す。`==` を呼んだ順も出力する
 # - encoding: 計算した String の `encoding`
 # - sets: Set の演算に、`each` の途中で受け手の Set を読み書きする Enumerable を渡す
+# - searches: 配列を探すメソッドの途中で、`==` がその配列を読む・例外を投げる
 # 1本ずつ CRuby と意味論（CRuby モード）で比べ、意味論の対象外で止まったものは数えない（ASCII だけの String の `encoding` は、
 # CRuby では UTF-8 と US-ASCII を区別しないので、いつも対象外）。意味論（Spinel モード）で止まらなかったものは、
 # 種類ごとに1つのプログラムにまとめて Spinel と比べる。
@@ -35,6 +36,21 @@ HEADS = {
   "made" => "def id(x) = x\nclass Foo; end\n",
   "errors" => "class Own < StandardError; end\n",
   "encoding" => "class Foo; end\n",
+  "searches" => <<~'RUBY',
+    class Peek
+      attr_reader :n
+
+      def initialize(n, &f)
+        @n = n
+        @f = f
+      end
+
+      def ==(other)
+        @f.call(@n)
+        other.is_a?(Peek) && @n == other.n
+      end
+    end
+  RUBY
   "sets" => <<~'RUBY',
     require "set"
     class Poking
@@ -152,11 +168,31 @@ sets = lambda do
   RUBY
 end
 
+searches = lambda do
+  show = pick.(["x.n", "x[0].n"])
+  wrap = ->(s) { show == "x.n" ? s : "[#{s}]" }
+  f = pick.(["delete", "delete", "delete", "include?", "index", "rindex", "count", "member?", "find_index"])
+  act = pick.(["p l.map { |x| #{show} }", "raise \"stop\" if n == #{rng.rand(1..3)}", "p n"])
+  <<~RUBY
+    l = []
+    [#{Array.new(rng.rand(1..6)) { rng.rand(1..3) }.join(", ")}].each { |k| l << #{wrap.("Peek.new(k) { |n| #{act} }")} }
+    #{"l.freeze" if rng.rand(4).zero?}
+    q = #{wrap.("Peek.new(#{rng.rand(1..4)}) { |n| p [:q, n] }")}
+    begin
+      r = l.#{f}(q)
+      p #{f == "delete" ? "r.nil?" : "r"}
+    rescue => e
+      p e.class
+    end
+    p l.map { |x| #{show} }
+  RUBY
+end
+
 # Spinel のバグに当たる形（報告候補）。CRuby とだけ比べる: 自作の例外クラスのオブジェクトを raise すると別のオブジェクトになる、
 # Rational の to_s の結果に << を使うと中身が消える
 SPINEL_BUGS = [/Own/, /Rational.*<<|<<.*Rational/m].freeze
 
-KINDS = { "made" => made, "errors" => errors, "nested" => nested, "encoding" => encoding, "sets" => sets }.freeze
+KINDS = { "made" => made, "errors" => errors, "nested" => nested, "encoding" => encoding, "searches" => searches, "sets" => sets }.freeze
 join = ->(kind, cases) { HEADS[kind] + cases.each_with_index.map { |c, i| "def case#{i}\n#{c.gsub(/^(?=.)/, '  ')}end\nputs \"case#{i}\"\ncase#{i}\n" }.join }
 
 build = File.join(ROOT, "build", "object_identity_check")
