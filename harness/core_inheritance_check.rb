@@ -31,13 +31,14 @@ class MakersProgram < InheritanceProgram
   NEWS = ["", "", "  def self.new(*a) = super(*a)\n", "  def self.new(m = \"q\") = super(\"\#{m}!\")\n", "  def self.exception(*a) = new(*a)\n", "  def self.exception(m = \"x\") = super(\"[\#{m}]\")\n", "  def self.new(m = 0)\n    p [:made, m]\n    super\n  end\n"].freeze
   SHOWN = ["", "", "  def message = \"m:\#{@n.inspect}\"\n", "  def to_s = \"s:\#{super}\"\n", "  def message = super + \"+\"\n", "  def to_s = \"t\"\n", "  def detail = [message, @n]\n"].freeze
   MADE = ["K.new(\"a\")", "K.new", "K.exception(\"b\")", "K.exception", "[K, L][0].new(\"c\")", "[L, K][1].exception(\"d\")", "pickup(1).new(\"e\")"].freeze
-  RAISED = ["raise K, \"a\"", "raise K", "raise K.new(\"b\")", "raise [K, L][1], \"c\"", "raise pickup(0)", "raise pickup(1), \"d\"", "k = L; raise k, \"e\"", "fail K, \"f\"", "x = K.new(\"g\"); raise x", "x = K.new(\"g\"); raise x, \"h\"", "raise K.new(\"i\").exception(\"j\")", "Integer(\"zz\")"].freeze
+  RAISED = ["raise K, \"a\"", "raise K", "raise K.new(\"b\")", "raise [K, L][1], \"c\"", "raise pickup(0)", "raise pickup(1), \"d\"", "k = L; raise k, \"e\"", "fail K, \"f\"", "x = K.new(\"g\"); raise x", "x = K.new(\"g\"); raise x, \"h\"", "raise K.new(\"i\").exception(\"j\")", "raise K.new(\"k\"), \"l\"", "Integer(\"zz\")"].freeze
   USES = ["e.message", "e.to_s", "\"\#{e}\"", "e.inspect", "e.class", "e.class.name", "e.dup.message", "e.exception.message", "e.exception(\"y\").message", "e.exception(\"y\").class", "e.is_a?(K)", "K === e", "e.frozen?", "e.freeze.message", "[e].map(&:message)", "e.message.size", "[e.message, e.message]", "e.class.superclass"].freeze
 
   def source
     # 写しを作る形と cause・respond_to? は、一緒には読まない
     @uses = chance(0.2) ? USES.grep_v(/dup|exception|freeze/) + ["e.cause.class", "e.respond_to?(:detail)"] : USES
-    out = [klass("K", pick(BASES)), klass("L", chance(0.5) ? "K" : pick(BASES)), "def pickup(i) = [K, L][i]"]
+    out = [klass("K", pick(BASES)), klass("L", chance(0.5) ? "K" : pick(BASES)), *("module Space\n  class M < StandardError; end\nend" if space = chance(0.3)), "def pickup(i) = [K, L][i]"]
+    @raised = space ? RAISED + ["raise(Space::M, \"n\")", "raise [Space::M][0]"] : RAISED
     @rng.rand(2..4).times { out << (chance(0.4) ? tried("e = #{pick(MADE)}; [#{some(@uses, 2).join(", ")}]") : caught) }
     out << "raise K, \"last\"" if chance(0.1)
     "#{out.join("\n")}\n"
@@ -46,7 +47,7 @@ class MakersProgram < InheritanceProgram
   private
 
   def klass(name, up) = "class #{name} < #{up}\n#{pick(INITS)}#{pick(NEWS)}#{pick(SHOWN)}  attr_reader :n\nend"
-  def caught = "begin\n  #{pick(RAISED)}\nrescue #{pick(["K", "L, K", "StandardError", "[K, L][1]", "*[L, K]"])} => e\n  p(#{some(@uses, 3).join(", ")})\nrescue => e\n  p e.class, e.message\nend"
+  def caught = "begin\n  #{pick(@raised)}\nrescue #{pick(["K", "L, K", "StandardError", "[K, L][1]", "*[L, K]"])} => e\n  p(#{some(@uses, 3).join(", ")})\nrescue => e\n  p e.class, e.message\nend"
 end
 
 class RescuesProgram < InheritanceProgram

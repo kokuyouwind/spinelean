@@ -47,11 +47,24 @@ module SourceRewrite
 
     private
 
+    # 受け取った文面の String を、書き換えるか同一性で比べるか。message は、呼ぶたびに新しい String を返す
+    def message_kept?
+      names = @nodes.grep(Prism::LocalVariableWriteNode).select { |w| w.value.is_a?(Prism::CallNode) && w.value.name == :message }.map(&:name)
+      @nodes.grep(Prism::CallNode).any? do |n|
+        r = n.receiver
+        next false unless (r.is_a?(Prism::CallNode) && r.name == :message && r.receiver) || (r.is_a?(Prism::LocalVariableReadNode) && names.include?(r.name))
+
+        n.name.end_with?("!") && n.name != :! || %i[equal? << []= concat replace insert prepend clear force_encoding object_id __id__].include?(n.name)
+      end
+    end
+
     def plan
       read_classes
       return if @bodies.empty?
 
       raise GiveUp if code.match?(REFLECTION) || code.match?(/\.\s*message\s*\.\s*equal\?/n) || helpers_redefined? || code.match?(/\bdef to_sym\b/n) || first_statement.nil?
+      # ふつうのクラスの `def self.fail` が受け取るクラスは、例外にしない
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :fail && !@bodies.value?(enclosing(d, Prism::ClassNode, Prism::ModuleNode)) } || message_kept?
 
       @makers = { new: [], exception: [] }
       @maker_supers = []
@@ -109,7 +122,7 @@ module SourceRewrite
       end
       return if @bodies.empty?
 
-      @plain = errors.keys - @bodies.keys
+      @plain = errors.keys.select { |k| !@bodies.key?(k) && @nodes.grep(Prism::ClassNode).all? { |c| c.name != k || @parent[@parent[c]].is_a?(Prism::ProgramNode) } }
       ups = @bodies.values.flat_map do |c|
         up = c.superclass.name
         [].tap { |l| (l << errors[up]; up = errors[up].superclass.name) while errors.key?(up) }
@@ -589,7 +602,7 @@ module SourceRewrite
     # `x.send(:f)` の f が、例外クラスのメソッドでないとわかるか
     def literal_name?(n)
       a = n.arguments&.arguments&.first
-      a.is_a?(Prism::SymbolNode) && !@methods.key?(a.unescaped.to_sym) && !SHOWN.include?(a.unescaped.to_sym)
+      a.is_a?(Prism::SymbolNode) && a.unescaped != "initialize" && !@methods.key?(a.unescaped.to_sym) && !SHOWN.include?(a.unescaped.to_sym)
     end
 
     # 例外クラスのメソッドを呼びうる受け手を、例外なら中身のオブジェクトにする

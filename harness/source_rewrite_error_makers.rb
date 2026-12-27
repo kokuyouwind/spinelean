@@ -156,7 +156,7 @@ module SourceRewrite
 
       x = as[0]
       return if x.is_a?(Prism::StringNode) || x.is_a?(Prism::InterpolatedStringNode) || x.is_a?(Prism::ConstantPathNode) || (x.is_a?(Prism::ConstantReadNode) && !unknown_class?(x)) || handled?(x)
-      return if x.is_a?(Prism::CallNode) && MAKERS.include?(x.name) && x.receiver.is_a?(Prism::ConstantReadNode)
+      return if as.size == 1 && x.is_a?(Prism::CallNode) && MAKERS.include?(x.name) && x.receiver.is_a?(Prism::ConstantReadNode)
       raise GiveUp if as.size > 2 || n.block || heredocs_in?(n) || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
       # ふつうの `raise x` の後で作った書き換え（cause）の代わり
