@@ -3077,9 +3077,9 @@ theorem hashSelO_eventually {blk : List Value → St → Outcome Value} {BLK : N
 
 /-! ## Hash の select!・keep_if・reject!・delete_if -/
 
-theorem hashKeepBlk_congr {blk blk' : List Value → St → Outcome Value} {a : Nat} {keep : Bool}
+theorem hashKeepBlk_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {a : Nat} {keep : Bool}
     (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) :
-    ∀ ws s, Conv (hashKeepBlk blk a keep ws s) → hashKeepBlk blk' a keep ws s = hashKeepBlk blk a keep ws s := by
+    ∀ ws s, Conv (hashKeepBlk mode blk a keep ws s) → hashKeepBlk mode blk' a keep ws s = hashKeepBlk mode blk a keep ws s := by
   intro ws s h
   unfold hashKeepBlk at h ⊢
   cases hk : hashEntry? a ws s with
@@ -3089,10 +3089,10 @@ theorem hashKeepBlk_congr {blk blk' : List Value → St → Outcome Value} {a : 
     simp only [hk] at h ⊢
     exact bindO_congr (hb _ _) (fun _ _ _ _ => rfl) h
 
-theorem hashKeepBlk_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+theorem hashKeepBlk_eventually {mode : IntMode} {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {a : Nat} {keep : Bool} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
-    ∀ ws s, Conv (hashKeepBlk blk a keep ws s) →
-      Eventually (fun F => hashKeepBlk (BLK F) a keep ws s = hashKeepBlk blk a keep ws s) := by
+    ∀ ws s, Conv (hashKeepBlk mode blk a keep ws s) →
+      Eventually (fun F => hashKeepBlk mode (BLK F) a keep ws s = hashKeepBlk mode blk a keep ws s) := by
   intro ws s h
   unfold hashKeepBlk at h ⊢
   cases hk : hashEntry? a ws s with
@@ -3103,10 +3103,10 @@ theorem hashKeepBlk_eventually {blk : List Value → St → Outcome Value} {BLK 
     obtain ⟨hc1, _⟩ := conv_bindO h
     exact (hb _ _ hc1).mono fun F hF => by rw [hF]
 
-theorem hashKeepBangO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat}
+theorem hashKeepBangO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat}
     {keep bang : Bool} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
-    (h : Conv (hashKeepBangO blk n v a keep bang st)) :
-    hashKeepBangO blk' n' v a keep bang st = hashKeepBangO blk n v a keep bang st := by
+    (h : Conv (hashKeepBangO mode blk n v a keep bang st)) :
+    hashKeepBangO mode blk' n' v a keep bang st = hashKeepBangO mode blk n v a keep bang st := by
   unfold hashKeepBangO at h ⊢
   split
   · rfl
@@ -3114,11 +3114,11 @@ theorem hashKeepBangO_congr {blk blk' : List Value → St → Outcome Value} {n 
     simp only [heq] at h
     exact hashIterO_congr (hashKeepBlk_congr hb) hn h
 
-theorem hashKeepBangO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+theorem hashKeepBangO_eventually {mode : IntMode} {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {a : Nat} {keep bang : Bool} {st : St}
     (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
-    (h : Conv (hashKeepBangO blk n v a keep bang st)) :
-    Eventually (fun F => hashKeepBangO (BLK F) F v a keep bang st = hashKeepBangO blk n v a keep bang st) := by
+    (h : Conv (hashKeepBangO mode blk n v a keep bang st)) :
+    Eventually (fun F => hashKeepBangO mode (BLK F) F v a keep bang st = hashKeepBangO mode blk n v a keep bang st) := by
   unfold hashKeepBangO at h ⊢
   split
   · exact Eventually.of fun _ => rfl

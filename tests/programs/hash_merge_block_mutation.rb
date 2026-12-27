@@ -48,3 +48,16 @@ try({ a: 1, b: 2, c: 3 }) { |h| h.each { |k, _| h.reject! { |x, _| x == k } } }
 
 # transform_keys! のブロックで凍結しても、いまのキーは消える
 try({ a: 1, b: 2 }) { |h| h.transform_keys! { |k| h.freeze; k.to_s } }
+
+# 引数が受け手自身のとき、そこまで足した後の中身を読む
+try({ a: 1 }) { |h| h.update({ a: 2 }, h) }
+try({ a: 1 }) { |h| h.each { h.update({ a: 2 }, h) } }
+
+# select! の仲間のブロックで凍結しても、何も消さなければ nil
+try({ a: 1, b: 2 }) { |h| h.select! { h.freeze; true } }
+
+# 書き換えた Array のキーは見つからないので、transform_keys! で消えずに残る
+try({ [1] => 7 }) { |h| h.transform_keys! { |k| k << 2; h.freeze; :x } }
+
+# ブロックが受け手を入れ替えると、いまのキーは eql? で探して消す
+try({ b: 5, a: 8, Tag.new(2) => 5 }) { |h| h.transform_keys! { |k| h.replace({ Tag.new(2) => 2, b: 5 }); k } }

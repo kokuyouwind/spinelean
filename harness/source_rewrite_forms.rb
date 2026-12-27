@@ -157,7 +157,7 @@ module SourceRewrite
       mod: ["r, n", "r.is_a?(Range) ? r.step(n) { |x| yield(x) } : r % n", %i[% step]],
       reinitialize: ["a, n", "a.is_a?(Array) && n.is_a?(Integer) ? a.replace(Array.new(n) { |i| yield(i) }) : __sr_out_of_model(\"initialize with a block of another value\")", %i[replace initialize]],
       # ブロックの間は受け手の `each_key` の途中と同じ（新しいキーを足せない）。戻ったら、キーが残っているときだけ値を入れる。
-      # `merge_text` が、ファイルに合わせて2か所を足す
+      # `merge_text` が、ファイルに合わせて行を足す
       merge_all: ["h, os", <<~RUBY, %i[each each_key key? [] []= merge]],
         os.each { |o|
         (o.is_a?(Hash) ? o : {}.merge(o)).each { |k, v|
@@ -210,10 +210,18 @@ module SourceRewrite
       prepend_definitions { @used.flat_map { |k| [*DEFS[k][3], k] }.uniq.map { |k| definition(k) }.join }
     end
 
-    # `merge_all` の本体。同一性を見うるファイルでは、表にあるほうのキーを渡す。`freeze` のあるファイルでは、ブロックが凍結した受け手に書かない:
+    # Array や Hash の中身を書き換えうる呼び出し
+    CONTENTS = /<<|\]\s*(?:[-+*\/|&]|\|\||&&)?=(?![=~])|\.(?:push|append|concat|insert|unshift|prepend|pop|shift|clear|replace|store|fill|delete\w*|update|keep_if|\w+!)|\b(?:send|__send__|public_send|method)\b/n
+
+    # `merge_all` の本体。中身を書き換えうるファイルでは、ブロックが Array や Hash のキーの中身を変えたら対象外で止める
+    # （CRuby と Spinel は、覚えたハッシュ値で同じ組に入れる）。同一性を見うるファイルでは、表にあるほうのキーを渡す。`freeze` のあるファイルでは、ブロックが凍結した受け手に書かない:
     # CRuby は値が変わらなければ例外にせず、Spinel はいつも FrozenError
     def merge_text(body)
       body = body.sub("a = h[k]", "k = h.keys.find { |x| x.eql?(k) } || k\na = h[k]") if code.match?(MERGE_UNSAFE)
+      if code.match?(CONTENTS)
+        body = body.sub("r = nil", "s = k.is_a?(Array) || k.is_a?(Hash) ? k.dup : nil\nr = nil")
+                   .sub("h[k] = r if", "s.nil? || k.eql?(s) || #{PREFIX}out_of_model(\"merge whose block changes an Array or Hash key\")\nh[k] = r if")
+      end
       return body unless code.match?(/\bfreeze\b/n)
 
       body.sub("h[k] = r if", "h.frozen? && (r.equal?(a) ? #{PREFIX}out_of_model(\"merge whose block freezes the Hash and returns the old value\") : h.update({}))\nh[k] = r if")
@@ -378,7 +386,7 @@ module SourceRewrite
       return true if code.match?(MERGE_UNSAFE) && code.match?(/\bcompare_by_identity\b/n)
 
       @opened ||= core_defs.select { |m| merge_named?(m) }
-      ([k, :keys, :find, :frozen?] + DEFS[k][2] + DEFS[:merge_all][2]).intersect?(@opened)
+      ([k, :keys, :find, :frozen?, :dup, :eql?] + DEFS[k][2] + DEFS[:merge_all][2]).intersect?(@opened)
     end
 
     # キーの hash・eql? を、このファイルが定義していて、呼ばれる回数が見えうるか

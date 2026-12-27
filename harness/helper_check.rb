@@ -53,7 +53,7 @@ class HelperProgram
   def initialize(rng) = @rng = rng
 
   def source
-    lines = Array.new(5 + @rng.rand(5)) { "begin; #{call}; rescue ArgumentError, TypeError, NoMethodError, IndexError, FrozenError, RangeError, Math::DomainError => err; puts err.class, err.message; end\np xs, h, d, e, i, pt.show" }
+    lines = Array.new(5 + @rng.rand(5)) { "begin; #{call}; rescue ArgumentError, TypeError, NoMethodError, IndexError, FrozenError, RuntimeError, RangeError, Math::DomainError => err; puts err.class, err.message; end\np xs, h, d, e, i, pt.show" }
     [HEAD.chomp, *lines].join("\n") + "\n"
   end
 

@@ -197,14 +197,15 @@ merges = lambda do
   key = -> { pick.([*keys, "k", "k"]) }
   act = lambda do
     pick.(["h[#{key.()}] = 7", "h[#{key.()}] = 7", "h.delete(#{key.()})", "h.delete(#{key.()})", "h.clear", "h.shift", "h.freeze", "h.compact!", "h.rehash", "h.replace(#{hash.(2)})", "h.select! { |x, _| x != #{key.()} }",
-           "h.reject! { |x, _| x == #{key.()} }", "h.update(#{hash.(3)})", "h.merge!(#{hash.(2)}) { |_, a, b| a + b }", "o[#{key.()}] = 8", "o.delete(#{key.()})", "o.clear", "raise \"stop\"", "p h", "break",
+           "h.reject! { |x, _| x == #{key.()} }", "h.update(#{hash.(3)})", "h.update(#{hash.(2)}, h)", "h.select! { |x, _| h.freeze; x == #{key.()} }", "(k << 2 if k.is_a?(Array))", "h.merge!(#{hash.(2)}) { |_, a, b| a + b }", "o[#{key.()}] = 8", "o.delete(#{key.()})", "o.clear", "raise \"stop\"", "p h", "break",
            "h.store(#{key.()}, 6)", "p h.size, h.key?(#{key.()})", "h = { a: 5 }"])
   end
   body = -> { Array.new(1 + rng.rand(2)) { "#{act.()}#{" if (n += 1) == #{rng.rand(1..2)}" if rng.rand(3).zero?}" }.join("; ") }
-  call = case rng.rand(6)
-         when 0..2 then "h.#{pick.(%w[update merge! update merge])}(o#{", #{hash.(3)}" if rng.rand(3).zero?}) { |k, a, b| #{body.()}; #{pick.(["b", "a + b", "[k, a, b]", "h.size"])} }"
+  call = case rng.rand(8)
+         when 0..2 then "h.#{pick.(%w[update merge! update merge])}(o#{", #{hash.(3)}" if rng.rand(3).zero?}#{", h" if rng.rand(5).zero?}) { |k, a, b| #{body.()}; #{pick.(["b", "a + b", "[k, a, b]", "h.size"])} }"
          when 3 then "h.each { |k, v| #{body.()} }"
          when 4 then "h.#{pick.(%w[transform_values! each_key each_value])} { |k| #{body.()}; 3 }"
+         when 5, 6 then "h.#{pick.(%w[select! filter! keep_if reject! delete_if])} { |k, v| #{body.()}; #{pick.(["true", "false", "nil", "v > 4", "k == #{keys[0]}"])} }"
          else "h.transform_keys! { |k| #{body.()}; #{pick.(["k", ":z", "[k]"])} }"
          end
   <<~RUBY
@@ -242,10 +243,13 @@ end
 
 # Spinel のバグに当たる形（報告候補）。CRuby とだけ比べる: 自作の例外クラスのオブジェクトを raise すると別のオブジェクトになる、
 # Rational の to_s の結果に << を使うと中身が消える、
-# transform_keys! のブロックで受け手の変数に代入すると TypeError になる
-SPINEL_BUGS = [/Own/, /Rational.*<<|<<.*Rational/m, /transform_keys!.*\bh = /].freeze
+# transform_keys!・replace のあるブロックで受け手の変数に代入すると TypeError になる、
+# 中身を書き換えた Array のキーを reject! などで消すと終わらない
+SPINEL_BUGS = [/Own/, /Rational.*<<|<<.*Rational/m, /\bh = \{ a: 5 \}/,
+               /k << 2.*h\.(?:select!|reject!)|h\.(?:select!|filter!|keep_if|reject!|delete_if).*k << 2/].freeze
 
 KINDS = { "made" => made, "errors" => errors, "nested" => nested, "encoding" => encoding, "merges" => merges, "searches" => searches, "sets" => sets }.select { |k, _| only.nil? || k == only }.freeze
+abort "object-identity-check: --kind #{only} という種類はない" if KINDS.empty?
 join = ->(kind, cases) { HEADS[kind] + cases.each_with_index.map { |c, i| "def case#{i}\n#{c.gsub(/^(?=.)/, '  ')}end\nputs \"case#{i}\"\ncase#{i}\n" }.join }
 
 build = File.join(ROOT, "build", "object_identity_check")
