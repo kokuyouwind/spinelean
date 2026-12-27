@@ -2116,7 +2116,7 @@ module SpinelAst
           next { t: "def", name: "each", params: [], body: { t: "send", recv: { t: "nil" }, name: "%oom:an Enumerator of a method that keeps its block", args: [] } }
         end
         @mod = @node_lex[n] || name
-        guard { class_member(n, names, parent) }
+        guard { class_member(n, names, parent, incs) }
       ensure
         @mod = name
       end
@@ -2762,7 +2762,7 @@ module SpinelAst
     { t: "class", name:, members: }
   end
 
-  def class_member(n, names, parent = nil)
+  def class_member(n, names, parent = nil, incs = [])
     case n
     when Prism::CallNode
       raise Unsupported, "class body call #{n.name} (#{loc(n)})" unless ATTRS.include?(n.name) && n.receiver.nil? && n.block.nil?
@@ -2781,7 +2781,7 @@ module SpinelAst
       # `def <=>(other)`（Comparable が呼ぶ）
       # 代入のメソッド `def x=(v)`（docs/decisions/2026-12-16-rest-setter.md）。呼び出しの `o.x = e` の値は e（attribute_write）
       mname = member_def_name(n, also: own_eq_name("<=>"), setter: true)
-      @ctx = { members: names, init: mname == "initialize", parent:, mname:, node: n }
+      @ctx = { members: names, init: mname == "initialize", parent:, incs:, mname:, node: n }
       begin
         def_json(n)
       ensure
@@ -2934,6 +2934,7 @@ module SpinelAst
     { t: "new", class: "Method", args: [{ t: "proc", lambda: true, params: ps[0], captures: [], body: call }, { t: "sym", v: f }] }
   end
 
+  # そのクラスが include したモジュールに同じ名前のメソッドがあれば、Ruby はそちらを呼ぶので読まない（SuperPass が書き換えた文面を読む）。
   # `super(args)`・`super`（引数をそのまま渡す）。すぐ上のクラスのメソッド `P#m` を、レシーバを1つ目の引数にした
   # 呼び出し（`P#m(self, args)`）として読む。initialize の中では、値を使わない文として `%ctor = P#initialize(%ctor, args)`
   # （作りかけのオブジェクトを渡して受け取り直す）。書いたブロックは渡す。`&b` を渡す形と、ブロック・Proc の中の super は読まない。
@@ -2942,6 +2943,8 @@ module SpinelAst
   def super_node(node, discard: false)
     return fn_super_node(node) if @ctx && @ctx[:fn_super]
     raise Unsupported, "super outside an instance method of a subclass (#{loc(node)})" unless @ctx && @ctx[:parent]
+    mixed = @ctx[:incs].find { |m| (CORE_MIXINS[m] || module_method_names(m)).include?(@ctx[:mname]) }
+    raise Unsupported, "super to a method of the included module #{mixed} (#{loc(node)})" if mixed
     raise Unsupported, "super with a block (#{loc(node)})" if node.is_a?(Prism::SuperNode) && node.block.is_a?(Prism::BlockArgumentNode)
     raise Unsupported, "super inside a block or a proc (#{loc(node)})" if @jump == :block || @in_proc
     if node.block.nil? && super_uses_block?(@ctx[:parent], @ctx[:mname])
@@ -2963,6 +2966,9 @@ module SpinelAst
       super_call(key, [{ t: "self" }] + args, node.block)
     end
   end
+
+  # `super` が、上のクラスより先に見つけるメソッドを持つ組み込みのモジュール
+  CORE_MIXINS = { "Comparable" => Comparable, "Enumerable" => Enumerable }.transform_values { |m| m.instance_methods.map(&:to_s).freeze }.freeze
 
   # 上のクラスのメソッド key の呼び出し。書いたブロックは、key が `&blk` を受け取る名前なら Proc にして渡す（block_call と同じ）
   def super_call(key, args, blk)

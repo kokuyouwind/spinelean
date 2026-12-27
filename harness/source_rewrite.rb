@@ -625,6 +625,22 @@ module SourceRewrite
       end.uniq.freeze
     end
 
+    # ブロックなしで呼ぶと、値を2つずつ渡す Enumerator になるもの
+    PAIRED = %i[each_with_index each_with_object each_pair with_index with_object].freeze
+
+    def paired_enumerator?(n) = n.is_a?(Prism::CallNode) && n.block.nil? && PAIRED.include?(n.name)
+
+    # sources に当たる言葉があるファイルで、1回に2つ以上の値を渡しうるか。引数が1つのブロックで受けると、2つ目からが消える
+    def several_values?(sources)
+      return false unless code.match?(sources)
+      return true if (PAIRED - method_names).intersect?(@nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym })
+
+      @nodes.any? do |n|
+        as = (n.arguments&.arguments || [] if n.is_a?(Prism::YieldNode) || (n.is_a?(Prism::CallNode) && %i[yield call].include?(n.name)))
+        as && (as.size > 1 || as.any?(Prism::SplatNode))
+      end
+    end
+
     # names のどれかを、`undef is_a?`・`undef_method :is_a?` などで取り消しうるか。名前がわからなければ、どれでもありうる
     def undone?(names)
       undoes = %i[undef_method remove_method]
