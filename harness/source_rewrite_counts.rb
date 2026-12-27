@@ -62,7 +62,7 @@ module SourceRewrite
         next unless n.is_a?(Prism::CallNode) && counted?(n)
 
         groups = CountPass.miscounted(n.name, n.arguments&.arguments.to_a.size, !n.block.nil?)
-        [n, groups] if groups.any? && (never?(n) || rescued?(n))
+        [n, groups] if groups.any? && (never?(n) || rescued?(n) || n.name == :last)
       end
       return if calls.empty? || helpers_redefined? || code.match?(/\b(?:prepend|refine|BasicObject|method_missing)\b/n)
 
@@ -128,6 +128,8 @@ module SourceRewrite
       recv, *args = es.each_with_index.map { |e, i| i > last || fixed?(e) ? text(e) : temp.tap { |t| pre << "#{t} = #{text(e)}; " } }
       args << text(n.block) if n.block
       tests = groups.map { |message, ks| "#{PREFIX}miscounted(#{message.inspect}) if #{PREFIX}known(#{recv}, [#{ks.map { "\"#{_1}\"" }.join(", ")}]); " }
+      # 空でない整数の Range だけは、`last` が引数を数える
+      tests << "#{PREFIX}miscounted(\"wrong number of arguments (given #{es.size - 1}, expected 1)\") if #{recv}.is_a?(Range) && #{recv}.begin.is_a?(Integer) && #{recv}.end.is_a?(Integer) && #{recv}.begin < #{recv}.end; " if n.name == :last
       # 引数のある `x.nil?(1)` などは文法の段階で読めない
       return "(#{pre.join}#{tests.join}#{PREFIX}out_of_model(\"#{n.name} with a wrong number of arguments\"))" if UNREAD.include?(n.name) && never?(n)
 

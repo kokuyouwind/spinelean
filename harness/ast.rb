@@ -5309,7 +5309,7 @@ module SpinelAst
   def counted_by_value?(name, node)
     case node
     when Prism::ArrayNode, Prism::StringNode then false
-    when Prism::RangeNode then true
+    when Prism::RangeNode then !(node.left.is_a?(Prism::IntegerNode) && node.right.is_a?(Prism::IntegerNode) && node.left.value < node.right.value)
     when Prism::IntegerNode then !node.value.between?(0, name == "chr" ? 255 : Float::INFINITY)
     else !@class_methods.include?(name)
     end
