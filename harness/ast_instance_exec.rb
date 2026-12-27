@@ -203,7 +203,7 @@ module SpinelAst
       ms = struct_member_list(c)
       (ms + ms.map { "#{_1}=" } + body.grep(Prism::DefNode).map { |d| d.name.to_s }).include?(name)
     end
-    @class_nodes.select { |_, n| !record_call?(n.superclass) && class_member_names(n).include?(name) }.keys + structs.keys +
+    @class_nodes.select { |c, n| !record_call?(n.superclass) && (class_member_names(n).include?(name) || opened_names(c).include?(name)) }.keys + structs.keys +
       @module_defs.keys.select { |m| module_method_names(m).include?(name) }
   end
 end

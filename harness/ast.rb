@@ -866,12 +866,14 @@ module SpinelAst
     { "ARGV" => @uses_argv, "STDIN" => @uses_stdin, "ENV" => @uses_env }.each { |x, used| [@const_names, @top_const_names].each { _1 << x } if used }
     # 継承（class C < P）。クラスの名前から、本体のノードとすぐ上のクラスの名前
     @class_nodes = {}
+    @opened = {}
     @class_parents = {}
     @own_includes = {}
     stmts.grep(Prism::ClassNode).each do |c|
       next unless c.constant_path.is_a?(Prism::ConstantReadNode)
       n = c.constant_path.name.to_s
       @class_nodes[n] ||= @stages[n]&.node || c
+      (@opened[n] ||= []) << c if OPEN_CLASSES.key?(n)
       @class_parents[n] = c.superclass.name.to_s if c.superclass.is_a?(Prism::ConstantReadNode)
       # `class A < B` と `class B < A`。Ruby では NameError か TypeError
       raise Unsupported, "a class that is its own ancestor (#{loc(c)})" if ancestors_of(n).include?(n)
@@ -1061,7 +1063,7 @@ module SpinelAst
     @freeze_heap ||= @by_identity
     # `==`・`eql?`・`hash` を定義したクラスのあるプログラム（docs/decisions/2026-12-24-value-object-keys.md）。値オブジェクトは、同じオブジェクトか
     # どうかを持たないので、クラスをヒープに置く
-    names = @class_nodes.keys.flat_map { |c| class_member_names(@class_nodes[c]) } + @all_defs.reject(&:receiver).map { _1.name.to_s }
+    names = @class_nodes.keys.flat_map { |c| class_member_names(@class_nodes[c]) + opened_names(c) } + @all_defs.reject(&:receiver).map { _1.name.to_s }
     @calls_hash = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :hash }.empty?
     @own_eq = names.include?("==")
     @own_key = names.include?("hash") || names.include?("eql?")
@@ -1078,7 +1080,7 @@ module SpinelAst
   # 値オブジェクトは initialize が終わるまで番地も self も持たず、できた後も同じオブジェクトかどうかを持たない。
   # 意味論は、インスタンス変数を書き換えるクラスを、その initialize の先頭でヒープに置く（ClassDef.mutable）ので、足りないものだけを選ぶ
   def heap_classes(root)
-    @member_names = @class_nodes.values.flat_map { class_member_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) }
+    @member_names = @class_nodes.values.flat_map { class_member_names(_1) } + @opened.keys.flat_map { opened_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) }
     inits = @class_nodes.transform_values { |k| class_body(k).grep(Prism::DefNode).reverse.find { |d| d.name == :initialize && d.receiver.nil? } }
     writers = @class_nodes.keys.select { |c| writes_ivars?(c) }
     identity = @heap_identity = @force_identity || object_identity?(root)
@@ -2476,6 +2478,9 @@ module SpinelAst
   end
 
   # 文の並び（Struct.new・Data.define のブロックの本体）の def と include したモジュールのメソッドの名前
+  # 組み込みのクラス c を開いて足したメソッドの名前。何度開いても、全部の本体を見る（@class_nodes は最初の本体だけ）
+  def opened_names(c) = (@opened[c] || []).flat_map { class_member_names(_1) }
+
   def class_member_names_of(nodes)
     nodes.grep(Prism::DefNode).map { |d| d.name.to_s } + body_includes(nodes).flat_map { |m| module_method_names(m) }
   end

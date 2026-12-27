@@ -246,7 +246,7 @@ module SpinelAst
 
   def pm_responds(v, name)
     raise Unsupported, "private #{name} (pattern matching calls respond_to?)" if @private_names.include?(name)
-    user = @class_nodes.keys.select { |c| class_member_names(@class_nodes[c]).include?(name) } +
+    user = @class_nodes.keys.select { |c| class_member_names(@class_nodes[c]).include?(name) || opened_names(c).include?(name) } +
            @module_defs.keys.select { |m| module_method_names(m).include?(name) }
     classes = (PM_BUILTIN_RESPONDERS.fetch(name) + @struct_defs.keys + user).uniq
     classes.map { |c| { t: "is_a", recv: v, class: c } }.reduce { |acc, e| { t: "or", lhs: acc, rhs: e } }

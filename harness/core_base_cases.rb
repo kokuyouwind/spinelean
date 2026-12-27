@@ -35,6 +35,19 @@ CORE_BASE_CASES = [
     p S.new("x").inspect
   RUBY
   <<~'RUBY',
+    class S < String
+      def inspect = "S!"
+    end
+    a = [S.new("q")]
+    a << a
+    h = { x: 1 }
+    h[:self] = h
+    h[:b] = [h, a]
+    b = [1]
+    p a, h, [b, b]
+    puts a.inspect, [1, [2, a]], a.to_s, h.to_s, "#{a}", a.first.to_s
+  RUBY
+  <<~'RUBY',
     class N < Numeric
       def /(other) = 5
       def -(other) = 7

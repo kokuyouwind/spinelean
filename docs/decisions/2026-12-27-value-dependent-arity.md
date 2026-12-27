@@ -41,7 +41,20 @@ main の全体チェックで、種を変えた検査（種 122716）が見つ�
 先に全部の `to_ary` を呼んでから書いていたので、`to_ary` の中でも出力すると順番が入れ替わった。`to_ary` が配列のリテラルを返すだけの
 ときのほかは、1つずつ書く補いの関数に書き換える。受け手のある `puts` と、`$stdout`・`$>` を使うファイルは読まない。
 
+## 組み込みのクラスを2回開いたとき
+
+`class Integer` を2回開き、後の本体で `yield` するメソッドを足すと、`4.thrice { }` が NoMethodError になった。評価器は数の値への
+ブロックつきの呼び出しを組み込みのメソッドとしか見ないので、`ast.rb` が、足したメソッドの名前なら直接の呼び出しに読む。その名前を
+最初の本体からだけ集めていた。全部の本体から集める。
+
+## 自分を含む配列の inspect
+
+自作の `inspect` があるファイルで `a << a; p a` とすると、`p` の代わりの補いの関数が終わらなかった（PR #598 から）。CRuby と同じく、
+いま表示している配列と Hash を覚えておき、もう一度出てきたら `[...]`・`{...}` にする。`class S < String` に `inspect` があるとき
+`[S.new("q")].to_s` が自作の `inspect` を呼ばない誤り（これも PR #598 から）も直した。
+
 ## 検査
 
 見つけた形を `arg-error-check`・`core-class-check`・`core-base-check` の決まったプログラムに足した。
 `puts` と `to_ary` の順番は tests/programs/to_ary_puts_order.rb で比べる。
+2回開く形は tests/programs/open_integer_twice.rb、自分を含む配列は `core-base-check` で比べる。
