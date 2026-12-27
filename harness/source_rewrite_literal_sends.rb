@@ -22,9 +22,9 @@ module SourceRewrite
       calls.each { |n| direct(n, added) }
     end
 
-    # 開いた組み込みのクラスの本体で定義した名前。値が決まった代入のメソッドは attr_writer のものだけ
+    # 開いた組み込みのクラスか、それを継承したクラスの本体で定義した名前。値が決まった代入のメソッドは attr_writer のものだけ
     def opened_names
-      @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.name) }.flat_map do |c|
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(c.name) || core_child?(c)) }.flat_map do |c|
         (c.body.is_a?(Prism::StatementsNode) ? c.body.body : []).flat_map do |d|
           next [d.name] if d.is_a?(Prism::DefNode) && d.receiver.nil?
           next [] unless d.is_a?(Prism::CallNode) && d.receiver.nil? && %i[attr_reader attr_writer attr_accessor].include?(d.name)
@@ -35,12 +35,20 @@ module SourceRewrite
       end.uniq
     end
 
+    def core_children? = @nodes.grep(Prism::ClassNode).any? { |c| core_child?(c) }
+
+    def core_child?(c)
+      return false unless c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode)
+
+      %i[Array Hash String].include?(c.superclass.name) || @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.superclass.name && !k.equal?(c) && k.location.start_offset < c.location.start_offset && core_child?(k) }
+    end
+
     def direct(n, added)
       name = n.arguments.arguments[0].unescaped
       as = n.arguments.arguments.drop(1)
       # `format` など、組み込みの private なメソッドの名前は、足したクラスのほかの値では、send からしか呼べない
       return if Object.private_method_defined?(name)
-      return unless added.include?(name.to_sym) && name.match?(/\A[a-z_]\w*[?!=]?\z/) && !heredocs_in?(n) && @nodes.grep(Prism::DefNode).none? { |d| d.name == name.to_sym && (d.receiver || (name.end_with?("=") || enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil?)) }
+      return unless (added.include?(name.to_sym) || core_children? && [String, Array, Hash].any? { |k| k.method_defined?(name) }) && name.match?(/\A[a-z_]\w*[?!=]?\z/) && !heredocs_in?(n) && @nodes.grep(Prism::DefNode).none? { |d| d.name == name.to_sym && (d.receiver || (name.end_with?("=") || enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil?)) }
       return if name.end_with?("=") && (as.size != 1 || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode) || n.block || n.safe_navigation?)
 
       @edits[n] = lambda do
