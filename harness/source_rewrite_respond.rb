@@ -202,6 +202,8 @@ module SourceRewrite
       near = [own.filter_map { |m, open| m if open }, own.filter_map { |m, open| m unless open } | (single ? [] : ["initialize"])]
       up = c.is_a?(Prism::ClassNode) ? c.superclass : nil
       above = if up then parent_layers(up, single)
+              # `S = Struct.new(:a)` の後の `class S`
+              elsif (r = written(k)) then record_layers(k, r, single)
               elsif single then [c.is_a?(Prism::ClassNode) ? RespondNames::CLASS : RespondNames::MODULE]
               elsif c.is_a?(Prism::ClassNode) then [RespondNames::OBJECT]
               else []
@@ -262,8 +264,11 @@ module SourceRewrite
 
     # `S = Struct.new(:a)`・`S = Data.define(:a)` の右辺
     def record_of(k)
-      return nil if spaces[k]
+      written(k) unless spaces[k]
+    end
 
+    # 定数 k に代入する、`Struct.new(:a)`・`Data.define(:a)`。代入しなければ nil
+    def written(k)
       ws = @nodes.grep(Prism::ConstantWriteNode).select { |n| n.name == k }
       raise GiveUp if ws.size > 1 || ws.size == 1 && !(record?(ws[0].value) && top_write?(ws[0]))
 

@@ -457,14 +457,30 @@ module SourceRewrite
       c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::SingletonClassNode, Prism::DefNode)
       return "true" if c.nil?
       raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode)
+      return nil if d.receiver.nil? && unrelated?(call, c)
       return visible([c.name], call).empty? ? nil : "#{recv}.is_a?(#{c.name})" if d.receiver.nil?
 
-      below = [c.name]
-      classes.each { |k, ns| below << k if ns.any? { |x| x.superclass.respond_to?(:name) && below.include?(x.superclass.name) } }
-      below = visible(below, call)
+      below = subclasses(c.name)
       return below.include?(call.receiver.name) ? :own : nil if call.receiver.is_a?(Prism::ConstantReadNode) && classes_and_modules.include?(call.receiver.name) && recv == call.receiver.name.to_s
 
+      below = visible(below, call)
       below.empty? ? nil : "[#{below.join(", ")}].include?(#{recv})"
+    end
+
+    # name のクラスと、それを継承したクラス
+    def subclasses(name)
+      classes.each_with_object([name]) { |(k, ns), below| below << k if ns.any? { |x| x.superclass.respond_to?(:name) && below.include?(x.superclass.name) } }
+    end
+
+    # self を呼ぶ call が、クラス c と親子でないクラスのメソッドの中にあるか
+    def unrelated?(call, c)
+      return false unless c.is_a?(Prism::ClassNode) && call.is_a?(Prism::CallNode) && (call.receiver.nil? || call.receiver.is_a?(Prism::SelfNode))
+
+      scope = enclosing(call, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+      return false unless scope.is_a?(Prism::DefNode) && scope.receiver.nil?
+
+      here = enclosing(scope, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+      here.is_a?(Prism::ClassNode) && [here.name, c.name].all? { classes_and_modules.include?(_1) } && !subclasses(c.name).include?(here.name) && !subclasses(here.name).include?(c.name)
     end
 
     # トップレベルで定義し、ほかの値を代入しない名前

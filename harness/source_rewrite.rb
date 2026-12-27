@@ -131,13 +131,17 @@ module SourceRewrite
     utf8 unless HiddenSelf.new(utf8, root, nil).any?
   end
 
-  # Struct をふつうのクラスに書き換えてから、ほかの書き換えをする（harness/source_rewrite_struct_bases.rb）。Struct がなければ source のまま
-  def structs(source)
-    utf8 = source.dup.force_encoding(Encoding::UTF_8)
-    return source unless source.b.include?("Struct")
-    return source if apply(source, [StructBasePass]) == source
+  # Struct や Data をふつうのクラスに書き換えてから、ほかの書き換えをする（harness/source_rewrite_struct_bases.rb・
+  # source_rewrite_data_bases.rb）。どちらもなければ source のまま
+  def structs(source) = with_bases(source, [StructBasePass])
+  def records(source) = with_bases(source, [DataBasePass])
+  def structs_and_records(source) = with_bases(source, [StructBasePass, DataBasePass])
 
-    rewrite(utf8, [StructBasePass, *PASSES])
+  def with_bases(source, passes)
+    kinds = { StructBasePass => "Struct", DataBasePass => "Data" }
+    return source unless passes.all? { |c| source.b.include?(kinds[c]) && apply(source, [c]) != source }
+
+    rewrite(source.dup.force_encoding(Encoding::UTF_8), [*passes, *PASSES])
   end
 
   # 開き直すクラスに、前と違う上のクラスを書いているか、クラスとモジュールに同じ名前を使っているか。Ruby はそこで TypeError になるので、
@@ -1796,6 +1800,8 @@ module SourceRewrite
         s.keywords? && s.kws.map(&:first) == t.kws.map(&:first) && s.kwrest.nil? == t.kwrest.nil? && s.requireds == t.requireds && s.optionals == t.optionals && s.rest == t.rest
       end
       raise GiveUp unless ok
+      # super を書いた def も書き換えるときだけ、引数の並びが同じになる
+      raise GiveUp unless @groups.each_value.any? { |o| o.ok && o.keywords? && o.defs.any? { |d, _| d.equal?(from) } }
       # super は引数の変数のいまの値を渡す。印のままの既定値は本体の最初で消えている
     end
 
@@ -2035,6 +2041,7 @@ require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
 require_relative "source_rewrite_counts"
 require_relative "source_rewrite_cursors"
+require_relative "source_rewrite_data_bases"
 require_relative "source_rewrite_data_splat"
 require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_defined"
