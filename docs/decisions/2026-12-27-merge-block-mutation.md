@@ -24,6 +24,8 @@ Hash の `each` の途中の `clear`・`shift`・`update` なども、意味論�
 - `h.transform_keys! { h.freeze; … }` で、消えるはずのキーが残っていた
 - 開いた String・Integer・Float のブロックを呼ぶメソッドと、同じ名前で `&b` を受け取るクラスが両方あるファイルで、String などの受け手の呼び出しが
   NoMethodError になっていた（`harness/ast_block_pass.rb` の `dual_block`）。main に前からあった誤りで、`make rewrite-mix-check` が見つけた
+- `def self.===` のあるファイルで、`alias` で `any?` などの名前をつけたクラスの `o.any?(C)` を、組み込みの `any?` として書き換えていた
+  （`harness/source_rewrite_case_eq.rb`）。これも同じ検査が見つけた。def で書いたときと同じく、読まない
 
 ## 対象外のまま
 
