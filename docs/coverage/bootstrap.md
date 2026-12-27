@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 1401 | 83.1% |
+| 一致 | 1402 | 83.2% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 0 | 0.0% |
 | fuel 切れ | 6 | 0.4% |
 | 意味論の対象外 | 27 | 1.6% |
-| 読めない | 252 | 14.9% |
+| 読めない | 251 | 14.9% |
 | 合計 | 1686 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -28,9 +28,9 @@
 | `super` は、継承したクラスのメソッドの中でだけ書けます | 4 |
 | constant method Ractor.current | 4 |
 | 組み込みメソッド `object_id` は spinelean の Ruby にありません | 4 |
-| & on a constant receiver | 3 |
 | Kernel のメソッド `binding` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 3 |
 | Prism::ClassNode | 3 |
+| Ruby が暗黙に呼ぶフックのうち `def self.const_missing` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`。`prepended` などは、動く所が文面から全部わかるとき） | 3 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
