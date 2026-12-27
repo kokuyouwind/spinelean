@@ -127,6 +127,30 @@ module SourceRewrite
         raise GiveUp if generated && own_code.match?(/\b(?:format|sprintf|printf|String\(|StringIO|raise|inject|reduce)|%/n)
       end
       raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :to_s && n.safe_navigation? }
+      raise GiveUp if message_object?
+    end
+
+    # to_s を定義したクラスの値を、例外の文面に渡すか。例外の message は、名前を変える前の to_s を呼ぶ
+    def message_object?
+      names = @owners[:to_s].filter_map { |o| o.name if o.respond_to?(:name) }
+      made = ->(x) { x.is_a?(Prism::CallNode) && x.name == :new && x.receiver.is_a?(Prism::ConstantReadNode) && names.include?(x.receiver.name) }
+      held = @nodes.grep(Prism::LocalVariableWriteNode).select { |w| made.(w.value) }.map { |w| [w.name, enclosing(w, Prism::DefNode)] }
+      @nodes.grep(Prism::CallNode).any? do |n|
+        as = n.arguments&.arguments || []
+        as = as.drop(1) if %i[raise fail].include?(n.name)
+        # ErrorPass が置いた関数とクラスも、例外を作る
+        next false unless %i[raise fail exception].include?(n.name) || n.name.start_with?("#{PREFIX}error", "#{PREFIX}init") || n.name == :new && n.receiver&.slice&.end_with?("#{PREFIX}error") || n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && error_class?(n.receiver.name)
+
+        as.any? { |x| made.(x) || x.is_a?(Prism::LocalVariableReadNode) && held.any? { |name, d| name == x.name && d.equal?(enclosing(x, Prism::DefNode)) } }
+      end
+    end
+
+    # 組み込みの例外クラスか、このファイルでそれを継承したクラス
+    def error_class?(name, seen = [])
+      return true if CORE_ERRORS.include?(name)
+      return false if seen.include?(name)
+
+      @nodes.grep(Prism::ClassNode).any? { |c| c.name == name && c.superclass.is_a?(Prism::ConstantReadNode) && error_class?(c.superclass.name, [*seen, name]) }
     end
 
     # StreamPass・FilePass が置いた定義（書き出す値を自分で文字列にする）を除いた文面
