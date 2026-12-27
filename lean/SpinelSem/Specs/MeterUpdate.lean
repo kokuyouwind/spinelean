@@ -123,6 +123,6 @@ theorem advance_hash (k a : Nat) (es : List (Value × Value)) (d : Value) (n : I
   simp only [MeterUpdate.Code.«advance», MeterUpdate.«advance», RubyM.bind_run, var_run, symLit_run, bindO_ok, List.zip_cons_cons, List.zip_nil_left,
     Env.lookup_cons, ite_true, String.reduceEq, ite_false, keyword_run]
   rw [dispatch_hash_update]
-  simp [hashSendO, hashSendCore, hashSendMore, strDeref, hl, ha2, hb, hashArgs, hashMergeR, hs, hashMergeAll, hn, St.setHeap]
+  simp [hashSendO, hashSendCore, hashSendMore, strDeref, hl, ha2, hb, hashArgs, dropSelfArgs, hashMergeR, hs, hashMergeAll, hn, St.setHeap]
 
 end SpinelSem.Specs.MeterUpdate
