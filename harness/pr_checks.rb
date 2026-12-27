@@ -140,7 +140,7 @@ class PrChecks
     "source_rewrite_hidden_self.rb" => %w[rewrite-mix-check],
     "source_rewrite_hook_bodies.rb" => %w[eval-body-check],
     "source_rewrite_identity_hash.rb" => %w[value-ops-check],
-    "source_rewrite_implicit.rb" => %w[core-base-check core-reopen-check implicit-method-check],
+    "source_rewrite_implicit.rb" => %w[core-base-check core-class-check core-reopen-check implicit-method-check],
     "source_rewrite_inject.rb" => %w[enum-name-check],
     "source_rewrite_input.rb" => %w[input-check],
     "source_rewrite_input_pieces.rb" => %w[input-check],
