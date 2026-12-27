@@ -190,7 +190,10 @@ module SourceRewrite
 
       case n.name
       when :catch then untagged(n) if as.empty? && n.block.is_a?(Prism::BlockNode)
-      when :public then public_def(n, as[0]) if as.size == 1 && as[0].is_a?(Prism::DefNode) && n.block.nil?
+      when :public
+        if as.size == 1 && as[0].is_a?(Prism::DefNode) && n.block.nil? then public_def(n, as[0])
+        elsif n.receiver.nil? && n.block.nil? && top_statement?(n) then public_names(n, as)
+        end
       when :attr_reader, :attr_writer, :attr_accessor then core_attributes(n, as)
       when :define_method then top_method(n, as) if n.block.is_a?(Prism::BlockNode)
       end
@@ -397,6 +400,39 @@ module SourceRewrite
       raise GiveUp unless top_statement?(n) && d.receiver.nil?
 
       @edits[n] = -> { "class Object; #{text(d)}; end" }
+    end
+
+    # トップレベルの `def f` の後の `public :f` と、`public` の後の def
+    def public_names(n, as)
+      body = @root.statements.body
+      at = body.index { _1.equal?(n) }
+      ds = as.empty? ? following_defs(n, body.drop(at + 1)) : preceding_defs(as, body.first(at))
+      ds.each { |d| @edits[d] = -> { "class Object; #{inner(d)}; end" } }
+      @edits[n] = -> { "nil" }
+    end
+
+    def preceding_defs(as, before)
+      raise GiveUp unless as.all?(Prism::SymbolNode)
+
+      as.map do |a|
+        ds = @nodes.grep(Prism::DefNode).select { |d| d.name.to_s == a.unescaped && enclosing(d, Prism::ClassNode, Prism::ModuleNode).nil? }
+        # public が付くまでは private。間で呼ぶかもしれない文があれば読まない
+        i = before.index { _1.equal?(ds[0]) }
+        raise GiveUp unless ds.size == 1 && i && ds[0].receiver.nil? && !@edits[ds[0]] && before.drop(i).all? { |s| s.is_a?(Prism::DefNode) || s.is_a?(Prism::CallNode) && s.name == :public && s.receiver.nil? }
+
+        ds[0]
+      end
+    end
+
+    def following_defs(_, after)
+      mark = ->(s) { s.is_a?(Prism::CallNode) && s.receiver.nil? && s.arguments.nil? && %i[private public].include?(s.name) }
+      after = after.take_while { |s| !mark.(s) }
+      ds = after.grep(Prism::DefNode).select { _1.receiver.nil? }
+      names = ds.map(&:name)
+      # 条件の中や、ほかのメソッドの中の def も public になる
+      raise GiveUp if ds.any? { @edits[_1] } || @nodes.grep(Prism::DefNode).any? { |d| ds.none? { _1.equal?(d) } && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? && (names.include?(d.name) || !top_statement?(d)) }
+
+      ds
     end
 
     # トップレベルの `define_method(:f) { … }`。外側の変数は、ファイルのどこでも同じ1つの変数ならグローバル変数にする
