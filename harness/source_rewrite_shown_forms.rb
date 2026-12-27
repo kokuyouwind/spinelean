@@ -15,15 +15,22 @@ module SourceRewrite
     ONE_BY_ONE = %i[map collect group_by each sort_by min_by max_by uniq filter_map flat_map to_h sum count tally_by partition all? any? none? select filter reject find then yield_self].freeze
     PAIRS = /with_index|with_object|each_pair|\Achunk_while\z|\Aslice_when\z|\Aeach_entry\z|\A(?:to_enum|enum_for|each_cons|each_slice)\z/
     NAMES = %i[puts print p pp printf format sprintf].freeze
-    # 受け手や、どこかの値を変える組み込みのメソッド。ほかに、`!` と `=` で終わるもの
-    CHANGES = %i[<< push append unshift prepend insert pop shift delete delete_at delete_if keep_if reject! concat replace clear fill store update rehash compare_by_identity
-                 next rewind gets read readline getc call yield resume extend instance_variable_set instance_eval instance_exec class_eval module_eval class_exec
-                 define_singleton_method define_method remove_method undef_method alias_method send __send__ public_send eval localtime gmtime utc force_encoding setbyte
-                 add subtract merge add? delete? synchronize seek include remove_instance_variable].freeze
-    # ローカル変数に入れ直しても、前に評価した値は変わらない
-    WRITES = /(?:InstanceVariable|ClassVariable|GlobalVariable|Constant|Index|Call|ConstantPath)\w*(?:Write|Target)|Yield|Super/
+    # 何も変えず、ブロックや Proc も呼ばない組み込みのメソッド。ほかの名前（既定のブロックが動きうる `[]` も）は、どれも値を変えうるとみなす
+    QUIET = %i[class superclass size length == != < <= > >= <=> ! + - * / % ** -@ +@ & | ^ ~ is_a? kind_of? instance_of? nil? empty? equal? frozen? respond_to?
+               to_i to_f to_s inspect hash object_id even? odd? zero? positive? negative? abs succ pred ord chr upcase downcase capitalize swapcase reverse strip chomp name message cause keys values key? new join raise block_given? __sr_out_of_model].freeze
+    # 渡したブロックを、受け手の中身に1つずつ動かすだけのもの。ブロックの中身は別に調べる
+    WALKS = %i[map collect select filter reject find_all filter_map each_with_index with_index all? any? none? find detect sum count partition].freeze
+    PLAIN_WALKS = %i[map first last min max sort to_a include?].freeze
+    # 組み込みの操作が中で呼ぶメソッド。このファイルのものが値を変えうるなら、QUIET のものも値を変えうる
+    IMPLICIT = %i[to_s inspect == != eql? equal? hash <=> coerce to_str to_ary to_proc each respond_to? respond_to_missing? method_missing const_missing === !].freeze
+    # 動かしても値を変えないノード。`yield` が動かすブロックは、呼ぶ側で調べる。ローカル変数に入れ直しても、前に評価した値は変わらない
+    STILL = /::(?:Integer|Float|Rational|Imaginary|String|Symbol|Nil|True|False|Self|Array|Hash|Assoc|Range|RegularExpression|Interpolated(?:String|Symbol|RegularExpression)|EmbeddedStatements|
+              Statements|Parentheses|Arguments|LocalVariable(?:Read|Write|Target)|InstanceVariableRead|ClassVariableRead|GlobalVariableRead|ConstantRead|ConstantPath|
+              And|Or|If|Unless|Else|Return|Defined|SourceLine|While|Until|Break|Next|Yield|Block|BlockParameters|Parameters|MultiTarget|(?:Required|Optional|Rest)(?:Keyword)?Parameter|KeywordHash|Begin|Rescue|Ensure|RescueModifier)Node\z/x
+    # 名前からは本体のわからないメソッドを作るもの
+    MAKERS = %i[alias_method define_method define_singleton_method def_delegator def_delegators].freeze
     # 新しい値か、変わらない値を返すもの
-    FRESH = %i[class name superclass size length count == != is_a? kind_of? instance_of? respond_to? nil? empty? include? to_i to_f to_s inspect hash object_id + - * / %].freeze
+    FRESH = %i[class superclass size length count == != is_a? kind_of? instance_of? respond_to? nil? empty? include? to_i to_f inspect hash object_id].freeze
     LITERALS = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::InterpolatedStringNode].freeze
 
     private
@@ -65,7 +72,7 @@ module SourceRewrite
 
     def fixed?(a)
       return true if LITERALS.include?(a.class)
-      return a.receiver && FRESH.include?(a.name) && !defs.key?(a.name) if a.is_a?(Prism::CallNode)
+      return a.receiver && FRESH.include?(a.name) && !method_names.include?(a.name) if a.is_a?(Prism::CallNode)
 
       a.is_a?(Prism::ConstantReadNode) && @nodes.none? { |x| x.respond_to?(:name) && x.name == a.name && x.class.name.match?(/Constant\w*(?:Write|Target)/) }
     end
@@ -74,20 +81,73 @@ module SourceRewrite
 
     # x が、値を変えうるか。louds は、値を変えうるこのファイルのメソッドの名前
     def change?(x, louds)
-      return true if x.class.name.match?(WRITES)
-      return x.expression.is_a?(Prism::SymbolNode) && named_change?(x.expression.unescaped.to_sym, louds) if x.is_a?(Prism::BlockArgumentNode)
-
-      x.is_a?(Prism::CallNode) && named_change?(x.name, louds)
+      case x
+      when Prism::CallNode then call_change?(x, louds)
+      # 上のクラスの同じ名前のメソッドは、このファイルのものなら別に調べる
+      when Prism::SuperNode, Prism::ForwardingSuperNode then !(d = enclosing(x, Prism::DefNode)) || (d.name != :initialize && !QUIET.include?(d.name)) || x.block
+      # `&:odd?` は、渡す先の呼び出しで調べる
+      when Prism::BlockArgumentNode then false
+      when Prism::LocalVariableOperatorWriteNode then !QUIET.include?(x.binary_operator)
+      else !x.class.name.match?(STILL) || (x.class.name.include?("Interpolated") && implicit?(louds))
+      end
     end
 
-    def named_change?(name, louds)
-      return louds.include?(name == :new ? :initialize : name) if defs.key?(name == :new ? :initialize : name)
+    # 組み込みの操作が中で呼びうるメソッドに、値を変えうるものがあるか
+    def implicit?(louds) = IMPLICIT.any? { |name| loud?(name, louds) && !(defs.key?(name) && defs[name].all? { |d| struct_base?(d) }) }
 
-      CHANGES.include?(name) || name.match?(/\w[!=]\z/) || (name == :[] && hash_blocks?) || (defs.key?(:method_missing) && !Object.method_defined?(name))
+    # StructBasePass が足した定義か。中では、メンバーの inspect などを呼ぶだけ
+    def struct_base?(d) = enclosing(d, Prism::ClassNode)&.name&.match?(/\AStruct__sr_base\z|__sr_members\z/)
+
+    def call_change?(x, louds)
+      name = x.name == :new ? :initialize : x.name
+      return true if x.name == :new && method_names.include?(:new) || implicit?(louds)
+      return loud?(name, louds) || x.block.is_a?(Prism::BlockArgumentNode) if defs.key?(name) || method_names.include?(name)
+
+      return looked_up_code? if name == :[] && x.block.nil?
+      return walk_changes?(x) if x.block ? WALKS.include?(name) : PLAIN_WALKS.include?(name)
+
+      !x.block.nil? || !QUIET.include?(x.name)
     end
 
-    # 既定のブロックを持つ Hash があるか。`h[k]` が h を書き換えうる
-    def hash_blocks? = @hash_blocks.nil? ? @hash_blocks = code.match?(/\bHash\.new\b|\bdefault_proc\s*=/n) : @hash_blocks
+    # `xs.map { … }` か、`xs.map(&:odd?)`。Enumerator は、作ったときのブロックも動かす
+    def walk_changes?(x)
+      b = x.block
+      return true if b.is_a?(Prism::BlockArgumentNode) && !(b.expression.is_a?(Prism::SymbolNode) && QUIET.include?(name = b.expression.unescaped.to_sym) && !method_names.include?(name))
+
+      @walks_on_code = walks_on_code? if @walks_on_code.nil?
+      @walks_on_code
+    end
+
+    # `y << v` のほかに値を変えるもののある Enumerator・Generator や、名前で呼ぶメソッドの Enumerator があるか
+    def walks_on_code?
+      return true if code.match?(/\b(?:to_enum|enum_for|lazy|Generator|Fiber)\b|\b(?:Enumerator|Stored)__sr|\bEnumerator\b(?!\.new \{ \|y\|)/n)
+
+      @nodes.of(Prism::CallNode).select { |n| n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Enumerator }.any? do |n|
+        descendants(n.block).any? do |x|
+          next if x.is_a?(Prism::CallNode) && ((%i[<< yield].include?(x.name) && x.receiver.is_a?(Prism::LocalVariableReadNode) && x.receiver.name == :y) || (x.name == :loop && x.receiver.nil? && !method_names.include?(:loop)))
+
+          change?(x, defs.keys)
+        end
+      end
+    end
+
+    # このファイルの name が、値を変えうるか。def でも attr_reader でもないもの（alias・define_method など）は、本体を調べない
+    def loud?(name, louds) = louds.include?(name) || (method_names.include?(name) && !named_plainly?(name))
+
+    def named_plainly?(name)
+      @makers ||= @nodes.of(Prism::CallNode, Prism::AliasMethodNode).flat_map do |n|
+        next [n.new_name] if n.is_a?(Prism::AliasMethodNode)
+
+        MAKERS.include?(n.name) ? n.arguments&.arguments.to_a : []
+      end.map { |x| x.respond_to?(:unescaped) ? x.unescaped.b.to_sym : nil }
+      !@makers.include?(name) && !@makers.include?(nil)
+    end
+
+    # `x[k]` が、Proc か、既定のブロックを持つ Hash を動かしうるか
+    def looked_up_code?
+      @looked_up_code = code.match?(/\b(?:Hash|default_proc|proc|Proc|lambda|method|to_proc|curry)\b|->|\.\s*class\s*\.\s*new\b/n) if @looked_up_code.nil?
+      @looked_up_code
+    end
 
     # 何かを変えうるメソッドの名前。呼び合うものがあるので、増えなくなるまでくり返す
     def louds
@@ -104,7 +164,7 @@ module SourceRewrite
 
     # initialize が自分の `@x` に入れるのは、新しいオブジェクトを変えるだけ
     def changed_in?(d, name, found)
-      descendants(d).any? { |x| !(name == :initialize && x.is_a?(Prism::InstanceVariableWriteNode)) && change?(x, found) }
+      descendants(d).any? { |x| !x.equal?(d) && !(name == :initialize && x.is_a?(Prism::InstanceVariableWriteNode)) && change?(x, found) }
     end
   end
 

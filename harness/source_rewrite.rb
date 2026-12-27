@@ -859,6 +859,11 @@ module SourceRewrite
       c.is_a?(Prism::ClassNode) ? c : nil
     end
 
+    # クラス自身の `name` が、文字列を作るほかに何かをしうるか。NoMethodError の文面に入る名前は、CRuby では message を読むときに尋ねる
+    def busy_class_name?
+      @nodes.of(Prism::DefNode).any? { |d| d.name == :name && (singleton_def?(d) || code.match?(/\bextend\b/n)) && descendants(d).any? { |x| x.is_a?(Prism::CallNode) || x.is_a?(Prism::YieldNode) || x.class.name.match?(/Write|Super/) } }
+    end
+
     def singleton_def?(d) = d.receiver.is_a?(Prism::SelfNode) || enclosing(d, Prism::ClassNode, Prism::SingletonClassNode).is_a?(Prism::SingletonClassNode)
 
     # このファイルが、値を持つ組み込みのクラスを開き直すか継承しているか。組み込みの値も、インスタンス変数を持ちうる

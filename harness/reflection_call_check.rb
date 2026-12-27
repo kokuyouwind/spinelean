@@ -82,7 +82,8 @@ class TextsProgram < ReflectionProgram
 
   # 定義した後で、見え方・取り消し・定数の値・表示のしかたを変えるもの
   CHANGED = ["A.private_class_method :name, :to_s", "class A; class << self; private; def inspect = \"hidden\"; end; end", "class A; class << self; undef to_s; end; end", "A.singleton_class.send(:undef_method, :name)", "C = String", "A = Integer",
-             "class Own < Array; def inspect = \"own\"; def to_s = \"text\"; end; p Own.new, [Own.new]; puts \"\#{Own.new}\"", "module Say; def inspect = \"say\"; end; class Own < Hash; include Say; end; p Own.new"].freeze
+             "class Own < Array; def inspect = \"own\"; def to_s = \"text\"; end; p Own.new, [Own.new]; puts \"\#{Own.new}\"", "module Say; def inspect = \"say\"; end; class Own < Hash; include Say; end; p Own.new",
+             "module Outer; class Inner; end; end; p A.new.class.name, Outer::Inner"].freeze
 
   # 例外の文面を見るファイルは、クラスの name・inspect を呼びうるので読まない
   def tried(call) = chance(0.03) ? super : "begin; p((#{call})); rescue StandardError => e; puts e.class; end"
@@ -132,7 +133,7 @@ class ListsProgram < ReflectionProgram
 
     own = m.start_with?("private") || chance(0.75)
     # 途中で抜けると、並びの順が見える。継いだものも入る一覧の順は、クラスの開き直しを1つにまとめると変わるので、自分のものだけで試す
-    "#{k}.#{m}(#{"false" if own})#{pick([".sort", ".size", ".sort.first(3)", ".include?(:f)", ".map(&:to_s).sort", ".empty?", ".sort.map { |x| x.to_s }", *(".map { |x| break [x] }.sort" if own)])}"
+    "#{k}.#{m}(#{"false" if own})#{pick([".sort", ".size", ".sort.first(3)", ".include?(:f)", ".map(&:to_s).sort", ".empty?", ".sort.map { |x| x.to_s }", *(".map { |x| break [x] }.size" if own)])}"
   end
 
   def use = pick([on(pick(%w[A B M])), on("[A, B][#{@rng.rand(2)}]"), "ask(A, :#{pick(NAMES - ["w="])})", "ask([B, A][0], \"#{pick(NAMES)}\")", "names(A).sort", "names(B).size", "A.respond_to?(:#{pick(%w[f new zz name])})", "B.new.respond_to?(:#{pick(%w[f h late])})", "(ms = A.instance_methods(false); 1)"])

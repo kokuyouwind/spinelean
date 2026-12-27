@@ -42,6 +42,8 @@ class ConstantLookupCase
     ups = paths.select { |k, _| k == "class" }.map { _1[1] }
     mixed = paths.select { |k, _| k == "module" }.map { _1[1] } - [full.join("::"), *at.each_index.map { |i| at[0..i].join("::") }]
     up = " < #{pick(ups)}" if kind == "class" && ups.any? && chance(0.4)
+    # 上のクラスを計算して決める形。名前からは、どのクラスを継ぐかわからない
+    up = " < Object.const_get(#{pick(ups).inspect})" if up && chance(0.1)
     paths << [kind, full.join("::")]
     lines = []
     2.times { lines << "include #{pick(mixed)}" if mixed.any? && chance(0.3) }

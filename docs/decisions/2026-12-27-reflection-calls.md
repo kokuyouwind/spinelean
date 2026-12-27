@@ -43,6 +43,11 @@ main に前からある誤り（この PR で直した）:
 - 書き込める順を控えたファイルの、凍結したオブジェクトの FrozenError の文面に、足した変数が出ていた
 - `is_a?` を定義し直したか取り消したファイルの `x.is_a?(MatchData)` を、`MatchData === x` にしていた（自分の `is_a?` を呼ばない）
 - `h.default_proc = proc { |t, k| t[k] = 1 }` の後の `p h, h["x"]` で、`"x"` が入る前の `h` を表示していた（`ShownFormPass` が `Hash.new` のブロックしか見ていなかった）
+- 名前を変えたクラスのあるファイルの `p a, b` で、`b` が `a` の値を変えると、変わる前の `a` を表示していた（`p h, h.dig(1)`、`p xs, f[]`、`alias` で作った
+  メソッドなど）。`ShownFormPass` が、値を変えるメソッドを名前で並べていたため。値を変えないと言える呼び出しだけを並べる形に改めた
+- 同じファイルの `puts [M::C].to_s`・`k.name`・`xs.join`・`xs.map(&:to_s)`・`$stdout.puts M::C` に、書き換えた後の名前（`M__sr_C`）が出ていた
+- `class D < Object.const_get(:C)` で継がれるクラス C の中の `const_get(:K)` を、いつも C の定数で答えていた
+- 取り消した `C.f` を呼んだときの NoMethodError で、出力をする自分の `C.name` を、message を読む前に呼んでいた（その形は書き換えない）
 
 足している途中の段の誤り（main には入っていない）は、クラスを定義する前に動く関数が NameError になる、複数行の `#{ }` に括弧が混ざる、
 上のクラスや `attr_writer` が入れたクラスの変数を `defined?(@x)` が見落とす、組み込みの操作が
@@ -53,12 +58,13 @@ main に前からある誤り（この PR で直した）:
 2回目のレビューで見つけた誤り: 改名した `self.name` への `private_class_method`・`undef`、クラスの名前に別の値を入れ直す定数、自分の `inspect` を持つ Array・Hash の下のクラス、
 `class M < Module` のオブジェクト、自分の `respond_to?`、`define_singleton_method(:object_id)`、`BEGIN` の中の `source_location`、文字列の名前で取り出したメソッド、
 `alias :"f#{n}" f`、組み込みの値に入れたインスタンス変数（`s.instance_eval { @x = 1 }`）、括弧のない `Class.new C`。どれも、そのファイルではその書き換えをしないか、対象外で止める。
+名前を変えたクラスのあるファイルで、`self.name` などが文字列でない値を返すクラスも読まない（名前を戻す `.gsub` が動かない）。
 `alias`・`BEGIN`・`Class.new C` のほかは、ランダム検査に形を足した。
 ランダム検査の土台（`rewrite_output.rb`）は、捕まえなかった例外のクラスも比べるようにした。
 
 ## 効果
 
-`make changed-programs` で main と比べて、足したテスト6本を除き、読めない→一致 71 本、読めない→対象外 23 本、対象外→一致 3 本。違う値になったもの、
+`make changed-programs` で main と比べて、足したテスト6本を除き、読めない→一致 72 本、読めない→対象外 23 本、対象外→一致 3 本。違う値になったもの、
 一致しなくなったものはない。この題材だけが理由で読めなかった 127 本のうち、59 本が一致し、20 本が対象外になった（48 本は読めないまま）。
 
 ## まだ読めない形

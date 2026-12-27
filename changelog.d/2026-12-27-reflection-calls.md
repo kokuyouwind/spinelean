@@ -11,4 +11,6 @@
 - `instance_variables` missed a variable that only `attr_reader` names and `instance_variable_set` fills under a computed name.
 - `defined?` answered `nil` for methods that come from `Comparable` or `Enumerable`, and did not run the block of a receiver such as `xs.map { … }`.
 - Method lists asked in `END { … }`, in `lazy.map { … }`, or in the middle of a class body were those of another moment.
-- `p h, h["x"]` showed `h` before the block given to `h.default_proc=` had added `"x"`, in files whose nested classes are renamed.
+- In files with nested classes, `p a, b` showed `a` as it was before `b` changed it, for example `p h, h["x"]` with a default block or `p xs, f.()`.
+- In files with nested classes, `k.to_s`, `k.name`, `xs.join`, and `$stdout.puts k` could print the internal name of a class (`M__sr_C`).
+- `const_get(:K)` in a method of `C` ignored subclasses written as `class D < Object.const_get(:C)`.

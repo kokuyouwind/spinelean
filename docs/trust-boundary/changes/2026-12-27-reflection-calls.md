@@ -24,5 +24,6 @@
 - クラスのメソッドの一覧を、文面から作った写しに CRuby で尋ねた答えと、その問いが動きうる間に表が変わらないという判定（`ListValues#runs`）
 - クラス自身の変数に値を入れるところが文面から全部わかるという判定（`DefinedPass#class_ivar`）
 - `id = a.object_id` の代入が、比べる前に必ず動いているという判定（`ObjectIdPass#ran?`）
+- `p a, b` の後の引数が前の引数の値を変えないという判定（`ShownFormPass#change?`。値を変えないと言えるものだけを並べ、ほかは引数を先に変数へ入れる）
 
 確かめているのは `harness/reflection_call_check.rb`・`harness/changed_programs.rb`・`harness/source_rewrite_check.rb`。

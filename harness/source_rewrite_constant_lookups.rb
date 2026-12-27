@@ -153,7 +153,7 @@ module SourceRewrite
       return (at if @spaces.key?(at) && !at.empty? && !enclosing(n, Prism::BlockNode, Prism::LambdaNode, Prism::SingletonClassNode)) if d.nil?
       return unless d.receiver.is_a?(Prism::SelfNode) && enclosing(d, Prism::ClassNode, Prism::ModuleNode) && @spaces.key?(at) && !enclosing(d, Prism::SingletonClassNode)
 
-      at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !subclass_made?
+      at unless inherited?(at.last)
     end
 
     # 継承されないクラスのメソッドの中の `self.class`
@@ -163,8 +163,33 @@ module SourceRewrite
       d = enclosing(r, Prism::DefNode)
       return unless d && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ClassNode) && !code.match?(/\b(?:instance_exec|define_method|class_exec)\b/n) && (at = scope_path(r)) && @spaces.key?(at)
 
-      at if @nodes.grep(Prism::ClassNode).none? { |c| c.superclass && path_of(c.superclass)&.last == at.last } && !subclass_made?
+      at unless inherited?(at.last)
     end
+
+    # name のクラスを継承するクラスがありうるか。上のクラスが、計算した値か、クラスを入れ直した定数なら、どのクラスかわからない
+    def inherited?(name)
+      return true if subclass_made?
+
+      @nodes.grep(Prism::ClassNode).any? do |c|
+        next if c.superclass.nil? || made_struct?(c.superclass)
+
+        up = path_of(c.superclass)
+        up.nil? || up.last == name || aliased_constants.include?(up.last)
+      end
+    end
+
+    # クラスを入れたかもしれない定数。`P = Struct.new(:x)` は新しいクラス
+    def aliased_constants
+      @aliased_constants ||= @nodes.each_with_object([]) do |n, out|
+        case n
+        when Prism::ConstantWriteNode then out << n.name unless made_struct?(n.value)
+        when Prism::ConstantTargetNode, Prism::ConstantPathTargetNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode then out << n.name
+        when Prism::ConstantPathWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode then out << n.target.name
+        end
+      end
+    end
+
+    def made_struct?(n) = n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantReadNode) && { Struct: :new, Data: :define }[n.receiver.name] == n.name
 
     # トップレベルの `self.class`
     def main_class?(r) = r.name == :class && r.receiver.is_a?(Prism::SelfNode) && enclosing(r, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil?

@@ -656,6 +656,7 @@ module SourceRewrite
         next forwarded(l, n) if parent
         raise GiveUp if (@vcalls || []).include?(m) || @tops.include?(m) || KERNEL.include?(m)
 
+        raise GiveUp if o.singleton && busy_class_name?
         who = o.singleton ? "#{spaces[o.name][0].is_a?(Prism::ClassNode) ? "class" : "module"} \#{#{shown("self.name")}}" : "an instance of \#{#{shown("self.class")}}"
         "raise(NoMethodError, \"undefined method '#{m}' for #{who}\")"
       end
