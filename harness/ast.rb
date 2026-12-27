@@ -5139,7 +5139,7 @@ module SpinelAst
       return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, args[0]] }
     end
     # 値として書いたクラスの `C === x`・`C.name`・`C == D` など（docs/decisions/2026-12-22-class-values.md）
-    if class_receiver?(node.receiver) && CLASS_VALUE_SENDS.include?(name) && class_value_name?(node.receiver.name.to_s)
+    if class_receiver?(node.receiver) && CLASS_VALUE_SENDS.include?(name) && (class_value_name?(node.receiver.name.to_s) || module_value?(node.receiver.name.to_s))
       recv = expr(node.receiver)
       raise Unsupported, "#{name} with #{args.size} arguments (#{loc(node)})" unless args.size == (%w[=== == !=].include?(name) ? 1 : 0)
       return %w[== !=].include?(name) ? binop_node(name, recv, args[0]) : { t: "send", recv:, name:, args: }

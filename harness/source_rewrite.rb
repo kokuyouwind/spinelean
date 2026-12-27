@@ -1899,6 +1899,7 @@ require_relative "source_rewrite_capital_names"
 require_relative "source_rewrite_case_eq"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_enumerable"
+require_relative "source_rewrite_class_names"
 require_relative "source_rewrite_class_new"
 require_relative "source_rewrite_class_statements"
 require_relative "source_rewrite_class_values"
@@ -2041,6 +2042,7 @@ module SourceRewrite
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
+    ClassNamePass,       # `A = Foo; class A` と `K.send(:f)`（source_rewrite_class_names.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
     ClassTreePass,       # `C.ancestors`・`C.subclasses`・`C.include?(m)`（source_rewrite_class_tree.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）

@@ -28,7 +28,7 @@ module SourceRewrite
     def plan
       facts
       return if @nodes.grep(Prism::ConstantReadNode).none? { |n| value?(n) }
-      raise GiveUp if code.gsub(RespondPass::ADDED, "").match?(SHOWN)
+      raise GiveUp if code.gsub(RespondPass::ADDED, "").match?(SHOWN) || own_name?(:===)
 
       names = @nodes.grep(Prism::ConstantReadNode).select { |n| value?(n) }.map(&:name).uniq
       own, built_in = names.partition { |n| !BUILT_IN.include?(n) }
@@ -104,7 +104,7 @@ module SourceRewrite
       up = @parent[n]
       return false if [Prism::ModuleNode, Prism::ClassNode, Prism::ConstantPathNode, Prism::SingletonClassNode, Prism::DefNode, Prism::RescueNode, Prism::WhenNode].any? { |k| up.is_a?(k) }
       return false if up.is_a?(Prism::CallNode) && class_order?(up)
-      return !(up.receiver.equal?(n) && !(BUILT_IN.include?(n.name) && %i[== === name to_s inspect class].include?(up.name))) if up.is_a?(Prism::CallNode)
+      return !(up.receiver.equal?(n) && up.name != :=== && !(BUILT_IN.include?(n.name) && %i[== name to_s inspect class].include?(up.name))) if up.is_a?(Prism::CallNode)
 
       c = @parent[up]
       !(up.is_a?(Prism::ArgumentsNode) && c.is_a?(Prism::CallNode) && (MIXINS.include?(c.name) || (%i[is_a? kind_of?].include?(c.name) && up.arguments.size == 1) || class_include?(c) || class_order?(c)))
