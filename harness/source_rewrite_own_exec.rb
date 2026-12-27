@@ -1,0 +1,82 @@
+# frozen_string_literal: true
+
+require_relative "source_rewrite_dispatch"
+
+module SourceRewrite
+  # `instance_exec`・`instance_eval` を自分で定義するクラスのあるファイル（docs/decisions/2026-12-27-runtime-calls.md）。
+  #
+  #   class C; def instance_exec(&b) = b.call; end
+  #   o.instance_exec(1) { … }        __sr_instance_exec_of(o, 1) { … }
+  #
+  # 定義の名前を変え、動かすときに受け手のクラスで分ける。
+  class OwnExecPass < Pass
+    include Prelude
+
+    NAMES = %i[instance_exec instance_eval].freeze
+
+    # そのまま読めても、動かすと止まるファイルか（harness/ast.rb の read_first）
+    def self.better?(source) = source.b.match?(/\bdef\s+instance_(?:exec|eval)\b/n)
+
+    private
+
+    def plan
+      @nodes.grep(Prism::DefNode).select { |d| NAMES.include?(d.name) }.group_by(&:name).each { |name, ds| own(name, ds) }
+    end
+
+    def own(name, ds)
+      return if helpers_redefined?
+
+      classes = ds.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode) }
+      return unless ds.zip(classes).all? { |d, c| d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && enclosing(c, Prism::ClassNode, Prism::ModuleNode, Prism::DefNode, Prism::BlockNode, Prism::SingletonClassNode).nil? }
+      # 名前を値として使うものと、受け手を書かない呼び出し、super
+      return if @nodes.of(Prism::SymbolNode, Prism::AliasMethodNode).any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s }
+      return unless ds.zip(classes).all? { |d, c| builtin_supers(d, c, name) }
+
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.name == name }
+      return if calls.any? { |n| n.receiver.nil? || n.safe_navigation? || heredocs_in?(n) || (name == :instance_eval && n.arguments) }
+
+      mine = "#{PREFIX}own_#{name}"
+      ds.each { |d| @edits[d] = -> { inner(d).sub(/(def\s+)#{name}\b/n) { "#{$1}#{mine}" } } }
+      calls.each do |n|
+        as = [n.receiver, *n.arguments&.arguments]
+        block = n.block
+        @edits[n] = lambda do
+          args = [*as, *(block if block.is_a?(Prism::BlockArgumentNode))].map { text(_1) }.join(", ")
+          "#{PREFIX}#{name}_of(#{args})#{" #{text(block)}" if block.is_a?(Prism::BlockNode)}"
+        end
+      end
+      which = classes.map(&:name).uniq.map { |c| "o.is_a?(#{c})" }.join(" || ")
+      prepend_definitions { "def #{PREFIX}#{name}_of(o, *a, &b); #{which} ? o.#{mine}(*a, &b) : o.#{name}(#{"*a, " if name == :instance_exec}&b); end;" }
+    end
+
+    # 上のクラスのないクラスの `super` は、組み込みのメソッドを呼ぶ。名前を変えた後なら `self.instance_exec` と書ける
+    def builtin_supers(d, c, name)
+      supers = descendants(d).select { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+      return true if supers.empty?
+      return false if c.superclass || code.match?(/\b(?:include|prepend|extend)\b/n) || supers.any? { |x| enclosing(x, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) != d || heredocs_in?(x) }
+
+      passed = passed_parameters(d.parameters)
+      return false if passed.nil? && supers.any?(Prism::ForwardingSuperNode)
+
+      block = d.parameters&.block&.name
+      supers.each do |x|
+        own = x.block
+        @edits[x] = lambda do
+          args = x.is_a?(Prism::SuperNode) ? x.arguments&.arguments.to_a.map { text(_1) } : passed.dup
+          args << (own.is_a?(Prism::BlockArgumentNode) ? text(own) : "&#{block}") unless own.is_a?(Prism::BlockNode) || (own.nil? && block.nil?)
+          "self.#{name}(#{args.join(", ")})#{" #{text(own)}" if own.is_a?(Prism::BlockNode)}"
+        end
+      end
+      supers.none? { |x| x.block.nil? && block.nil? }
+    end
+
+    # 引数のない `super` が渡す引数。書けなければ nil
+    def passed_parameters(ps)
+      return [] if ps.nil?
+      return nil unless ps.keywords.empty? && ps.keyword_rest.nil? && ps.posts.empty? && ps.requireds.all?(Prism::RequiredParameterNode)
+      return nil if ps.rest && ps.rest.name.nil?
+
+      [*ps.requireds, *ps.optionals].map { |q| q.name.to_s } + (ps.rest ? ["*#{ps.rest.name}"] : [])
+    end
+  end
+end

@@ -371,7 +371,7 @@ module SpinelAst
     return nil if arms.empty?
 
     lambda do |x, y = nil|
-      arms.reverse.reduce(NO_SYMBOL) do |acc, (sym, e)|
+      arms.reverse.reduce(public_only? ? { t: "send", recv: x, name: "__send__", args: [k, y].compact } : NO_SYMBOL) do |acc, (sym, e)|
         inner = [["__bp_y", y], ["__bp_x", x]].reduce(e) { |b, (n, v)| v ? { t: "seq", first: { t: "assign", name: n, value: v }, second: b } : b }
         { t: "if", cond: { t: "binop", op: "==", lhs: k, rhs: { t: "sym", v: sym } }, then: inner, else: acc }
       end
@@ -503,7 +503,8 @@ module SpinelAst
   # `&k` で `&blk` を受け取る定義 ds に渡す式。Symbol の k は `->(x) { x.sym }`、Hash の k は `k.to_proc` にする。
   # `:sym.to_proc` は呼び方で引数の数が変わるので、どの定義も blk をいつも値1つで呼ぶときだけ。ほかは k のまま
   def blk_value(k, ds)
-    return k unless ds.any? && ds.all? { |d| one_value_block?(d) } && callable_values?
+    return k unless ds.any? && callable_values?
+    return public_only? ? { t: "if", cond: { t: "is_a", recv: k, class: "Symbol" }, then: symbol_proc(k), else: k } : k unless ds.all? { |d| one_value_block?(d) }
 
     out = { t: "if", cond: { t: "is_a", recv: k, class: "Hash" }, then: { t: "send", recv: k, name: "to_proc", args: [] }, else: k }
     procs = symbol_procs(k) or return out
@@ -534,11 +535,19 @@ module SpinelAst
     @pass_callable
   end
 
+  # 意味論の `Symbol#to_proc`（名前は動かすときに決まってよい。docs/decisions/2026-12-27-runtime-calls.md）
+  def symbol_proc(k) = { t: "send", recv: k, name: "to_proc", args: [] }
+
+  # 名前で断られるメソッド（private・トップレベルの def を除く）のないファイルか
+  def public_only? = !@growth_source.b.match?(PRIVACY)
+
+  PRIVACY = /\b(?:private|protected|module_function|private_class_method)\b/n
+
   def symbol_procs(k)
     arms = symbol_arms(false)
-    return nil if arms.empty?
+    return nil if arms.empty? && !public_only?
 
-    arms.reverse.reduce(NO_SYMBOL) do |acc, (sym, e)|
+    arms.reverse.reduce(public_only? ? symbol_proc(k) : NO_SYMBOL) do |acc, (sym, e)|
       { t: "if", cond: { t: "binop", op: "==", lhs: k, rhs: { t: "sym", v: sym } }, then: { t: "proc", lambda: true, params: ["__bp_x"], captures: [], body: e }, else: acc }
     end
   end

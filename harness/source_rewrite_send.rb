@@ -299,6 +299,12 @@ module SourceRewrite
 
     # `k.to_proc` は、k が Symbol なら、その名前を呼ぶ lambda。引数の数は決まっていないので、呼ぶ所の形ごとに読む
     def symbol_procs(sites)
+      # `:f.to_proc.call(x, a) { … }` は `x.f(a) { … }`
+      blocks, sites = sites.partition { |n| (up = @parent[n]).is_a?(Prism::CallNode) && n.equal?(up.receiver) && up.name == :call && up.block.is_a?(Prism::BlockNode) && !up.safe_navigation? && !heredocs_in?(up) && n.receiver.is_a?(Prism::SymbolNode) && n.receiver.unescaped.match?(NAME) && still_receiver?(up) }
+      blocks.each do |n|
+        up = @parent[n]
+        @edits[up] = -> { x, *as = up.arguments.arguments.map { |a| text(a) }; "(#{x}).#{n.receiver.unescaped}(#{as.join(", ")}) #{text(up.block)}" }
+      end
       calls, values = sites.partition { |n| (up = @parent[n]).is_a?(Prism::CallNode) && up.name == :call && n.equal?(up.receiver) && !up.safe_navigation? && up.arguments && !up.block.is_a?(Prism::BlockNode) && !heredocs_in?(up) }
       calls.each { |n| symbol_call(@parent[n], n) }
       passed, values = values.partition { |n| @parent[n].is_a?(Prism::BlockArgumentNode) }
@@ -341,9 +347,12 @@ module SourceRewrite
     # Proc かもしれない値をブロックつきで呼ぶか。Method の代わりの lambda は、ブロックを受け取らない
     def handed_blocks? = @nodes.grep(Prism::CallNode).any? { |n| n.receiver && n.block && %i[call [] yield ===].include?(n.name) }
 
+    # 1つ目の引数が、受け手として書けるか
+    def still_receiver?(call) = call.arguments&.arguments&.first.then { |a| a && ![Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].include?(a.class) }
+
     # 文面にない名前は、動かすときの名前のまま送る。断られるかもしれないメソッド（private）のあるファイルでは送らない
     def no_symbol(s, x, args)
-      return "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")" if code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing)\b/n) || @own.include?(:__send__)
+      return "#{PREFIX}out_of_model(\"Symbol#to_proc of a name that is not in the source\")" if code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing)\b/n) || @own.include?(:__send__) || handed_blocks?
 
       "(#{ARM}; #{x}.__send__(#{[s, *args].join(", ")}))"
     end

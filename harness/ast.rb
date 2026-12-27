@@ -442,7 +442,7 @@ module SpinelAst
         reserved = !rewrite && reserved_member?(out)
         # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）。
         # 端が数でない Range も同じ（docs/decisions/2026-12-25-range-values.md）
-        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source))
+        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source) || SourceRewrite::OwnExecPass.better?(source))
         return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if reread && !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
@@ -1088,6 +1088,8 @@ module SpinelAst
       raise Unsupported, "K = #{c}.new whose initialize reads K, in a program that compares object identity"
     end
     needs = identity ? @class_nodes.keys : inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) && !find_nodes(inits[c], Prism::SelfNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::CallNode) { |n| self_or_proc?(n) }.empty? }
+    # `send` に渡す名前が `instance_variable_set` になりうるファイル（docs/decisions/2026-12-27-runtime-calls.md）
+    needs = inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if !identity && @growth_source.b.match?(/(?<![.\w])instance_variable_set|variable(?=[_"'].*set)|\binstance(?=_?["'#])/n) && @growth_source.b.match?(/\b(?:send|__send__|public_send)\b/n)
     # 作ったオブジェクトをそのまま Hash のキーか Set の要素にするクラス（同じ中身でも、別のオブジェクトなら別のキー）
     needs |= keyed_classes(root) & inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) }
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
@@ -2157,6 +2159,8 @@ module SpinelAst
     end
     return out if split
 
+    # 実行時の名前で呼ぶ `:m.to_proc` は、private のメソッドを呼べない。どれが private かは持たないので、意味論は対象外で止める
+    members << { t: "reader", name: "%private" } if !public_only? && @growth_source.b.match?(/\bto_proc\b|&\s*[a-z_@(\[]/n)
     members << { t: "writer", name: "%frozen" } if @freeze_heap || @heap_classes.include?(name)
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
@@ -4653,7 +4657,7 @@ module SpinelAst
     elsif recv
       passed = yield_pass(name, recv, args, pe, node) || block_pass(node, name, recv, args, pe) if node.block.is_a?(Prism::BlockArgumentNode)
       # public_send は、名前で断られるメソッドのないファイルでは、send と同じ
-      name = "__send__" if name == "public_send" && !@class_methods.include?(name) && !@growth_source.b.match?(/\b(?:private|protected|module_function|private_class_method)\b/n)
+      name = "__send__" if name == "public_send" && !@class_methods.include?(name) && public_only?
       passed || (node.block.is_a?(Prism::BlockArgumentNode) && !node.safe_navigation? && recv[:t] != "new" && nil_pass(name, recv, args, pe)) || { t: "send_proc", recv:, name:, args:, block: pe }
     elsif @ctx && @ctx[:members].include?(name)
       passed = yield_pass(name, { t: "self" }, args, pe, node) if node.block.is_a?(Prism::BlockArgumentNode)

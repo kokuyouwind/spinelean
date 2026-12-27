@@ -2010,6 +2010,7 @@ require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_number_convert"
 require_relative "source_rewrite_object_ids"
 require_relative "source_rewrite_operators"
+require_relative "source_rewrite_own_exec"
 require_relative "source_rewrite_own_names"
 require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
@@ -2150,6 +2151,7 @@ module SourceRewrite
     RegexpPass,          # `Regexp.escape`・`Regexp.union`・`Regexp.last_match`（source_rewrite_values.rb）
     ClassCallPass,       # クラスにないメソッドの呼び出し `C.f`（source_rewrite_method_table.rb）
     BlankSlatePass,      # `class B < BasicObject`（source_rewrite_blank_slate.rb）
+    OwnExecPass,         # クラスが自分で定義する `instance_exec`・`instance_eval`（source_rewrite_own_exec.rb）
     OwnNamePass,         # クラスが定義する `p`・`raise`・`send`・`class` など（source_rewrite_own_names.rb）
     KernelCallPass,      # （2回目。自作の `raise` などの名前が変わった後）
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
