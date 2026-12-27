@@ -35,6 +35,19 @@ CORE_BASE_CASES = [
     p S.new("x").inspect
   RUBY
   <<~'RUBY',
+    class S < String
+      def inspect = "S!"
+    end
+    a = [S.new("q")]
+    a << a
+    h = { x: 1 }
+    h[:self] = h
+    h[:b] = [h, a]
+    b = [1]
+    p a, h, [b, b]
+    puts a.inspect, [1, [2, a]], a.to_s, h.to_s, "#{a}", a.first.to_s
+  RUBY
+  <<~'RUBY',
     class N < Numeric
       def /(other) = 5
       def -(other) = 7
@@ -518,5 +531,32 @@ CORE_BASE_CASES = [
     end
     x = [1]
     p x.include?((x << A.new; 5))
+  RUBY
+  <<~'RUBY',
+    class B < BasicObject
+      def method_missing(m, *a) = [m, a]
+    end
+    p B.new.hi
+    r = B.new.e(B.new)
+    p r.size, r[0], r[1].size
+    p r
+  RUBY
+  # puts が書いている途中の値がもう一度出てきたら、to_ary を呼ばずに `[...]`（Spinel は止まらない）
+  <<~'RUBY',
+    class Twin
+      def initialize(n) = @n = n
+      def to_ary
+        puts "n#{@n}"
+        @n == 0 ? [0] : [Twin.new(@n - 1), "x", self]
+      end
+    end
+    puts Twin.new(2), "s"
+    puts [Twin.new(1), 7], nil
+    puts
+    a = [1]
+    a << a
+    puts a, Twin.new(0)
+    s = "same"
+    puts [s, [s]], s
   RUBY
 ].freeze

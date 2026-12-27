@@ -7321,6 +7321,11 @@ def Error.isSizeTooBig : Error → Bool
   | .exc "ArgumentError" "array size too big" _ => true
   | _ => false
 
+/-- `each` の途中に Hash へ新しいキーを足したときの RuntimeError か。 -/
+def Error.isIterAdd : Error → Bool
+  | .exc "RuntimeError" "can't add a new key into hash during iteration" _ => true
+  | _ => false
+
 /-- ArgumentError か（引数の数の誤りは、凍結より先に見つかる）。 -/
 def Error.isArgErr : Error → Bool
   | .exc "ArgumentError" _ _ => true
@@ -7342,7 +7347,8 @@ def frozenSendO (muts ifs : List String) (v : Value) (a : Nat) (f : String) (sam
     | (.error e, _) =>
       -- `slice!(i, n)` の長さのあふれは凍結の検査（`rb_ary_modify_check`）の後に見つかるので、FrozenError が先
       -- `replace` も、引数の型より先に凍結を調べる（`rb_ary_replace`・`rb_hash_replace`）
-      if (f = "slice!" ∧ e.isSizeTooBig) ∨ (f = "replace" ∧ muts.contains f = true ∧ e.isArgErr = false) then (.error (frozenErr st.heap v), st)
+      -- `each` の途中に新しいキーを足す誤りも、凍結の検査の後
+      if (f = "slice!" ∧ e.isSizeTooBig) ∨ (muts.contains f = true ∧ e.isIterAdd) ∨ (f = "replace" ∧ muts.contains f = true ∧ e.isArgErr = false) then (.error (frozenErr st.heap v), st)
       else if muts.contains f || ifs.contains f then
         (.error (.outOfModel s!"{v.className}#{f} on a frozen object with arguments that do not modify it"), st)
       else (.error e, st)
@@ -8700,6 +8706,11 @@ def hashArgs (h : Heap) : List Value → Option (List (List (Value × Value)))
     | none => none
   | _ :: _ => none
 
+/-- 2つ以上の引数の `update` から、受け手（番地 `a`）自身を除く。その引数を足すときの受け手はそこまで足した後の中身で、自分に足しても変わらない。 -/
+def dropSelfArgs (a : Nat) : List Value → List Value
+  | v :: w :: r => (v :: w :: r).filter (fun x => match x with | .ref _ b => b != a | _ => true)
+  | hs => hs
+
 /-- `merge`・`update`: 引数の Hash の組を順に `hashInsert` で足す（あるキーは値だけを置き換え、位置とキーは変えない）。 -/
 def hashMergeAll (es : List (Value × Value)) (fss : List (List (Value × Value))) : List (Value × Value) :=
   fss.foldl (fun acc fs => fs.foldl (fun acc p => hashInsert acc p.1 p.2) acc) es
@@ -8742,6 +8753,14 @@ def hashMergeR (h : Heap) (es : List (Value × Value)) (fss : List (List (Value 
   if (es ++ fss.flatten).any (fun p => formKey h p.1) then
     fss.foldlM (fun acc fs => fs.foldlM (fun acc p => hashInsertR h acc p.1 p.2) acc) (es, [])
   else some (hashMergeAll es fss, [])
+
+/-- `each` の途中の `update`: 組を順に、あるキーなら値を入れ替える。新しいキーに当たったら、そこまでの組と false を返す。 -/
+def hashMergeHeld (h : Heap) (es : List (Value × Value)) : List (Value × Value) → Option (List (Value × Value) × Bool)
+  | [] => some (es, true)
+  | p :: ps =>
+    match hashMergeR h es [[p]] with
+    | some (ms, _) => if ms.length = es.length then hashMergeHeld h ms ps else some (es, false)
+    | none => none
 
 /-- キーに Array か Hash（番地 `b`）を渡した Hash（番地 `a`）のメソッド（`[]`・`key?` の仲間・`fetch`・`delete`・`[]=`）。キーの形
 （`keyForm`）が決まらないか、表のキーと等しいかを決められなければ意味論の対象外。新しいキーを足すときは、キーにしたときの形を
@@ -9006,22 +9025,21 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
     | none => oom "Hash#invert with a value that is not a Hash key in the semantics"
   -- `compact`: 値が nil の組を除く（既定値は残す）
   | "compact", [] => allocO "Hash" (.hash (es.filter (fun p => p.2 != .nil)) d 0) st
+  -- `each` の途中でも、組を消すメソッドは同じに動く。中身を入れ替えるメソッドは RuntimeError（docs/decisions/2026-12-27-merge-block-mutation.md）
   | "compact!", [] =>
-    if n ≠ 0 then oom "Hash#compact! during each"
-    else if es.any (fun p => p.2 == .nil) then (.ok (.ref "Hash" a), st.setHeap a (.hash (es.filter (fun p => p.2 != .nil)) d n))
+    if es.any (fun p => p.2 == .nil) then (.ok (.ref "Hash" a), st.setHeap a (.hash (es.filter (fun p => p.2 != .nil)) d n))
     else (.ok .nil, st)
   | "clear", [] =>
-    if n ≠ 0 then oom "Hash#clear during each" else (.ok (.ref "Hash" a), st.setHeap a (.hash [] d n))
+    (.ok (.ref "Hash" a), st.setHeap a (.hash [] d n))
   -- キーは Integer・String などの値なので、ハッシュ値を計算し直しても変わらない
   -- Array のキーは、キーにしてから書き換えていなければ同じ（`arrKeyStable`）。書き換えたものは意味論の対象外
   | "rehash", [] =>
-    if n ≠ 0 then oom "Hash#rehash during each"
+    if n ≠ 0 then (.error (.exc "RuntimeError" "rehash during iteration"), st)
     else if es.all (fun p => arrKeyStable h p.1) then (.ok (.ref "Hash" a), st)
     else oom "Hash#rehash with an Array or Hash key changed after it became a key"
   -- `shift`: 最初の組を取り除いて `[k, v]`。空なら nil（既定値によらない）
   | "shift", [] =>
-    if n ≠ 0 then oom "Hash#shift during each"
-    else match es with
+    match es with
       | [] => (.ok .nil, st)
       | (k, v) :: r => allocO "Array" (.arr [k, v]) (st.setHeap a (.hash r d n))
   -- `flatten`・`flatten(1)`: キーと値を交互に並べた配列（値の配列は平らにしない）
@@ -9043,8 +9061,16 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
         | none => oom "Hash#merge with keys that are not compared in the semantics"
     | none => (.error (argMiss "Hash" "merge" hs "Hash#merge with an argument other than a Hash"), st)
   | "merge!", hs | "update", hs =>
-    if n ≠ 0 then oom s!"Hash#{f} during each"
-    else match hashArgs h hs with
+    if n ≠ 0 then
+      -- `each` の途中: あるキーの値だけを順に入れ替え、新しいキーで RuntimeError
+      match hashArgs h (dropSelfArgs a hs) with
+      | some fss => if hasNaNKey es && !fss.isEmpty then oom s!"Hash#{f} with NaN keys"
+        else match hashMergeHeld h es fss.flatten with
+          | some (ms, true) => (.ok (.ref "Hash" a), st.setHeap a (.hash ms d n))
+          | some (ms, false) => (.error hashIterAddError, st.setHeap a (.hash ms d n))
+          | none => oom s!"Hash#{f} with keys that are not compared in the semantics"
+      | none => oom s!"Hash#{f} with an argument other than a Hash during each"
+    else match hashArgs h (dropSelfArgs a hs) with
       | some fss => if hasNaNKey es && !fss.isEmpty then oom s!"Hash#{f} with NaN keys"
         else match hashMergeR h es fss with
           | some (ms, ss) =>
@@ -9063,7 +9089,7 @@ def hashSendMore (a : Nat) (es : List (Value × Value)) (d : Value) (n : Nat) (f
         | _ => (.error e, st)
   -- `replace(other)`: 組と既定値を写す
   | "replace", [.ref "Hash" b] =>
-    if n ≠ 0 then oom "Hash#replace during each"
+    if n ≠ 0 then (if a = b then (.ok (.ref "Hash" a), st) else (.error (.exc "RuntimeError" "can't replace hash during iteration"), st))
     else match hashGetF h b with
       | some (fs, d2, _) => (.ok (.ref "Hash" a), st.setHeap a (.hash fs d2 n))
       | none => (.error danglingError, st)
@@ -12919,7 +12945,8 @@ def hashTransformKeysBangM : MethodDef :=
         (.seq (.assign enumS (.send .self "to_a" [])) (.seq (.assign enumR (.hash [.nil]))
           (.seq (.sendBlock (.var enumS) "each" [] [enumX] [enumX, enumY, cmpVar]
               (.seq (.assign enumY hashNewKeyE)
-                (.seq (.ite (.send (.var enumR) "key?" [assocKeyE]) .nil (.send .self "delete" [assocKeyE]))
+                (.seq (.ite (.send (.var enumR) "key?" [assocKeyE]) .nil (.ite (.send .nil "%conv" [.str "%frozen?", .self])
+                    (.send .nil "%conv" [.str "%drop_key", .self, assocKeyE]) (.send .self "delete" [assocKeyE])))
                   (.seq (.send .self "[]=" [.var enumY, assocValE]) (.send (.var enumR) "[]=" [.var enumY, .nil])))))
             .self))))
 
@@ -13329,6 +13356,8 @@ def setEnumArg2E (body enum : Expr) : Expr :=
 /-- 引数の要素を集めておく変数。 -/
 def setTmp : String := "%st"
 def setTmp2 : String := "%st2"
+/-- 凍結した Set の中身の写しを入れておく変数（`setForceE`）。 -/
+def setCopy : String := "%stc"
 /-- 引数 `%a` の要素の配列。 -/
 def setArgToA : Expr := .send (.var cmpA) "to_a" []
 /-- 引数 `%a` が Set なら `body`、そうでなければ ArgumentError（`value must be a set`）。 -/
@@ -13371,18 +13400,35 @@ def setXorE : Expr :=
       (.send (.send .self "|" [.var cmpA]) "-" [.send .self "&" [.var cmpA]])
       (copy (.seq (.assign setTmp2 (setNewE .nil)) (.seq (setEnumEachE (.send (.var setTmp2) "add" [.var enumX]))
         (setToggleE (.send (.var setTmp2) "to_a" []))))))
-/-- 引数の `each` が受け手を凍結したら、CRuby と Spinel で止まる所が違うので、意味論の対象外。`each` が受け手を Hash のキーにした後の
-書き換えも対象外（`setKeyedE`）。 -/
-def setLiveE (body : Expr) : Expr :=
-  .ite (.send .nil "%conv" [.str "%frozen?", .self]) (outOfModelE "each that freezes the Set given it") (setKeyedE body)
+/-- 凍結した Set の中身を書き換える: `op` に `@h` の写しを渡し、入れ替えてからまた凍結する。凍結していなければ `op` に `@h` を渡す。
+CRuby は、`merge`・`replace`・`delete_if`・`map!` などの途中（引数の `each` やブロックの中）で受け手が凍結されても、凍結を調べ直さずに
+書き換える。 -/
+def setForceE (op : Expr → Expr) : Expr :=
+  -- 同一性で比べる Set の表には `dup` がないので、要素を入れ直す
+  let copy : Expr := .ite setIdE
+    (.seq (.assign setCopy (.send (.hash [.nil]) "%by_identity" [])) (setArrEachE setKeysE (.send (.var setCopy) "[]=" [.var enumX, .bool true])))
+    (.assign setCopy (.send setH "dup" []))
+  .ite (.send .nil "%conv" [.str "%frozen?", .self])
+    (.seq copy (.seq (op (.var setCopy))
+      (.seq (.ivarSet "@h" (.var setCopy)) (.send .nil "%conv" [.str "%freeze", .self]))))
+    (op setH)
+/-- 途中で凍結された受け手への書き換え: Spinel は `add` が凍結を調べ、CRuby は調べない。Hash のキーにした後の書き換えは対象外（`setKeyedE`）。 -/
+def setLiveE (op : Expr → Expr) : Expr :=
+  .ite (.send .nil "%spinel" []) (setThawE (setKeyedE (op setH))) (setKeyedE (setForceE op))
 /-- `merge`・`replace` で、Enumerable を include した値の要素を1つ足す。受け手の `each` の途中で足すと、CRuby は足した要素も回すので、
 意味論の対象外。 -/
 def setEnumAddE : Expr :=
-  setLiveE (.ite (.andOp setIterE (.notOp (.send setH "key?" [.var enumX]))) (outOfModelE "each that walks the Set it is merged into")
-    (.send setH "[]=" [.var enumX, .bool true]))
-/-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。 -/
+  .ite (.andOp setIterE (.notOp (.send setH "key?" [.var enumX]))) (outOfModelE "each that walks the Set it is merged into")
+    (setLiveE fun h => .send h "[]=" [.var enumX, .bool true])
+/-- `subtract` で、Enumerable を include した値の要素を1つ消す。凍結は、CRuby は要素ごとに調べ、Spinel は始めにしか調べない。 -/
+def setEnumDelE : Expr :=
+  let drop (h : Expr) : Expr := .send h "delete" [.var enumX]
+  .ite (.send .nil "%spinel" []) (setKeyedE (setForceE drop)) (setThawE (setKeyedE (drop setH)))
+/-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。前の引数の `each` が受け手を凍結したら、Spinel はここで FrozenError
+（引数ごとに `merge` を呼ぶのと同じ）、CRuby はそのまま足す。 -/
 def setMergeOneE (e : Expr) : Expr :=
-  .seq (.assign cmpA e) (setEnumArg2E (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])) (setEnumEachE setEnumAddE))
+  .seq (.assign cmpA e) (.seq (.ite (.send .nil "%spinel" []) (setThawE .nil) .nil)
+    (setEnumArg2E (setKeyedE (setForceE fun h => setArrEachE setArgToA (.send h "[]=" [.var enumX, .bool true]))) (setEnumEachE setEnumAddE)))
 /-- ブロックなしなら Enumerator を返すので意味論の対象外。 -/
 def setNeedBlockE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven e (outOfModelE s!"Set#{f} without a block (an Enumerator)")
@@ -13429,21 +13475,25 @@ def setSpinelWalkE (body : Expr) : Expr :=
   .seq (.assign setTmp setKeysE) (setArrEachE (.var setTmp) (.seq body
     (.ite (.send .nil "%conv" [.str "%same_items", setKeysE, .var setTmp]) .nil (outOfModelE "block that changes the Set being filtered or mapped"))))
 /-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。CRuby はその場で消し、Spinel は最後にまとめて
-消す。ブロックが受け手を凍結したら、CRuby は意味論の対象外、Spinel は最後に FrozenError。 -/
+消す。ブロックが受け手を凍結したら、CRuby はそのまま消し、Spinel は最後に FrozenError。 -/
 def setDelIfE (f : String) (del : Bool) : Expr :=
   let pick (e : Expr) : Expr := .ite (.yield [.var enumX]) (if del then e else .nil) (if del then .nil else e)
-  let drop : Expr := .send setH "delete" [.var enumX]
+  let drop (h : Expr) : Expr := .send h "delete" [.var enumX]
   setNeedBlockE f (setThawE <| setKeyedE <| .ite (.send .nil "%spinel" [])
     (.seq (.assign setTmp2 (.arr [])) (.seq (setSpinelWalkE (pick (enumPushE setTmp2 (.var enumX))))
-      (setThawE (setKeyedE (.seq (setArrEachE (.var setTmp2) drop) .self)))))
+      (setThawE (setKeyedE (.seq (setArrEachE (.var setTmp2) (drop setH)) .self)))))
     (.seq (setEachE (pick (setLiveE drop))) .self))
 /-- `map!`・`collect!` の本体: ブロックの値を集めてから入れ替える。凍結の扱いは `setDelIfE` と同じ。 -/
 def setMapBangE (f : String) : Expr :=
-  let put : Expr := .seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)
+  let fill : Expr := .seq (.ivarSet "@h" (.hash [.nil])) (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true]))
+  let put : Expr := .seq fill .self
+  -- CRuby: 凍結した受け手も入れ替える（新しい `@h` をまた凍結する）
+  let force : Expr := .seq (.assign setCopy (.send .nil "%conv" [.str "%frozen?", .self]))
+    (.seq fill (.seq (.ite (.var setCopy) (.send .nil "%conv" [.str "%freeze", .self]) .nil) .self))
   setNeedBlockE f (setThawE (.seq (.assign enumR (.arr [])) (.ite (.send .nil "%spinel" [])
     (.seq (setSpinelWalkE (enumPushE enumR (.yield [.var enumX])))
       (setIterErrE "cannot replace set during iteration" (setThawE (setKeyedE put))))
-    (.seq (setEachE (enumPushE enumR (.yield [.var enumX]))) (setIterErrE "cannot replace set during iteration" (setLiveE put))))))
+    (.seq (setEachE (enumPushE enumR (.yield [.var enumX]))) (setIterErrE "cannot replace set during iteration" (setKeyedE force))))))
 
 /-- `select!`・`reject!`: 前の数を `%i` に覚え、`keep_if`・`delete_if` の後で数が変わらなければ nil。 -/
 def setBangE (f : String) (del : Bool) : Expr :=
@@ -13521,7 +13571,7 @@ def setMethods : Methods :=
            (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
              (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self))))))))))),
    setM "subtract" [cmpA] [] (setThawE (setEnumArg2E (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))
-     (setKeyedE (.seq (setEnumEachE (setLiveE (.send setH "delete" [.var enumX]))) .self)))),
+     (setKeyedE (.seq (setEnumEachE setEnumDelE) .self)))),
    -- `replace`: 引数が Set なら、比べ方も引数に合わせる
    setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArg2E (setKeyedE
      (.seq (.assign enumR setArgToA) (.seq (.ite (.isA (.var cmpA) "Set")
@@ -16746,6 +16796,24 @@ def thawedO (v : Value) (st : St) : Outcome Value :=
     | some b => if isFrozenAt st.heap b then (.error (frozenErr st.heap v), st) else (.ok v, st)
     | none => (.ok v, st)
 
+/-- `transform_keys!` が、ブロックが凍結した Hash `v` から、いまのキー `k` を消す。CRuby も Spinel もここでは凍結を調べない（その後の `[]=` で
+FrozenError）。キーの探し方はふつうの `delete` と同じ。自作の `eql?` は呼べないので、同じオブジェクトがなければ対象外。 -/
+def dropKeyO (v k : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref _ a =>
+    match st.heap[a]? with
+    | some (.frozen (.hash es d n) q) =>
+      let r := hashSendO a "delete" [k] (st.setHeap a (.hash es d n))
+      match hashGet r.2.heap a with
+      | some (es2, d2, n2) =>
+        let own : Bool := match k with | .ref c _ => c != "Array" && c != "Hash" | _ => false
+        if own ∧ es2.length = es.length then
+          (.error (.outOfModel "transform_keys! whose block freezes the Hash and replaces a key by another object"), st)
+        else (r.1, r.2.setHeap a (.frozen (.hash es2 d2 n2) q))
+      | none => (.error danglingError, st)
+    | _ => (.error danglingError, st)
+  | _ => (.error danglingError, st)
+
 /-- 受け手のクラスにそのメソッドがあるときだけ、凍結を調べる（ないメソッドなら、凍結していても NoMethodError）。`k` は、そのメソッドを
 持つクラスの印（`harness/ast.rb` の `freeze_mark`）。 -/
 def thawedInO (k : String) (v : Value) (st : St) : Outcome Value :=
@@ -17104,6 +17172,7 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
   | "%conv", [.str "%str_lit", .str s] =>
     allocO "String" (match mode with | .cruby => .strBuf s | .spinel => .frozen (.strBuf s) true) st
   | "%conv", [.str "%thawed", v] => thawedO v st
+  | "%conv", [.str "%drop_key", v, k] => dropKeyO v k st
   | "%conv", [.str "%thawed_array", v] => thawedInO "%thawed_array" v st
   | "%conv", [.str "%thawed_hash", v] => thawedInO "%thawed_hash" v st
   | "%conv", [.str "%thawed_list", v] => thawedInO "%thawed_list" v st
@@ -19229,32 +19298,37 @@ def hashSelO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat)
 
 /-- ブロックの後: ブロックの値の真偽が `keep` と違えば、キー `k` の組をすぐに消す（CRuby の `ST_DELETE`。後の回のブロックからは
 消えて見える）。ブロックが自分で消していれば何もしない。 -/
-def hashKeepPost (a : Nat) (k : Value) (keep : Bool) (r : Value) (s : St) : Outcome Value :=
+def hashKeepPost (mode : IntMode) (a : Nat) (k : Value) (keep : Bool) (r : Value) (s : St) : Outcome Value :=
   if r.truthy = keep then (.ok .nil, s)
   else match hashGet s.heap a with
     | some (es, d, n) => (.ok .nil, s.setHeap a (.hash (es.filter (fun e => !(e.1 = k))) d n))
-    | none => (.error danglingError, s)
+    | none =>
+      -- ブロックが受け手を凍結した: CRuby は消す前に FrozenError、Spinel は始めにしか調べないので消す
+      match mode, s.heap[a]? with
+      | .cruby, some (.frozen _ _) => (.error (frozenErr s.heap (.ref "Hash" a)), s)
+      | .spinel, some (.frozen (.hash es d n) q) =>
+        (.ok .nil, s.setHeap a (.frozen (.hash (es.filter (fun e => !(e.1 = k))) d n) q))
+      | _, _ => (.error danglingError, s)
 
 /-- Hash の `select!` などの `i` 回目（CRuby 4.0.4 の `keep_if_i`・`delete_if_i`）: 組のキーと値の2つをブロックに渡し、
 `hashKeepPost` で組を残すか消すかを決める。組を消した後の位置は `hashIterO` の `hashSkipW` がキーで探し直す。 -/
-def hashKeepBlk (blk : List Value → St → Outcome Value) (a : Nat) (keep : Bool) (ws : List Value) (st : St) :
+def hashKeepBlk (mode : IntMode) (blk : List Value → St → Outcome Value) (a : Nat) (keep : Bool) (ws : List Value) (st : St) :
     Outcome Value :=
   match hashEntry? a ws st with
-  | some (k, v) => bindO (blk [k, v] st) (hashKeepPost a k keep)
+  | some (k, v) => bindO (blk [k, v] st) (hashKeepPost mode a k keep)
   | none => (.error danglingError, st)
 
 /-- Hash の `select!`・`filter!`・`keep_if`（`keep` が true）と `reject!`・`delete_if`（false）。`bang` なら（`select!`・`filter!`・
 `reject!`）、組の数が変わらなければ nil、変われば self（CRuby も組の数で決める）。ほかはいつも self。ブロックが途中で `break`・例外で
 抜けても、それまでに消した組は消えたまま。ブロックの中で `delete` した、まだ渡していない組は飛ばす（`each` と同じ）。
-ほかの `each` の途中で呼ぶもの（CRuby は組を消せる）は意味論の対象外。 -/
-def hashKeepBangO (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (keep bang : Bool)
+ほかの `each` の途中で呼んでも同じ（組を消すだけなので）。 -/
+def hashKeepBangO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (a : Nat) (keep bang : Bool)
     (st : St) : Outcome Value :=
   match hashGet st.heap a with
   | none => (.error (if isFrozenAt st.heap a then frozenErr st.heap (.ref "Hash" a) else danglingError), st)
-  | some (es, _, n) =>
-    if n ≠ 0 then (.error (.outOfModel "Hash#select! and the like during each"), st)
-    else hashIterO (hashKeepBlk blk a keep) bound a
-      (fun _ st' => (.ok (if bang ∧ (hashGet st'.heap a).map (·.1.length) = some es.length then .nil else v), st')) st
+  | some (es, _, _) =>
+    hashIterO (hashKeepBlk mode blk a keep) bound a
+      (fun _ st' => (.ok (if bang ∧ (hashGetF st'.heap a).map (·.1.length) = some es.length then .nil else v), st')) st
 
 /-- 足せない値（数でないものや、Spinel モードのあふれ）が、最後より前にあるブロックつきの `sum`。 -/
 def sumStopMsg : String := "sum with a block whose value cannot be added before the last one"
@@ -19976,11 +20050,11 @@ def noCallO (f : String) (_ : List Value) (st : St) : Outcome Value :=
 def hashBangSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (bound : Nat) (v : Value) (f : String) (vs : List Value)
     (st : St) : Outcome Value :=
   match v, f, vs with
-  | .ref "Hash" a, "select!", [] => hashKeepBangO blk bound v a true true st
-  | .ref "Hash" a, "filter!", [] => hashKeepBangO blk bound v a true true st
-  | .ref "Hash" a, "keep_if", [] => hashKeepBangO blk bound v a true false st
-  | .ref "Hash" a, "reject!", [] => hashKeepBangO blk bound v a false true st
-  | .ref "Hash" a, "delete_if", [] => hashKeepBangO blk bound v a false false st
+  | .ref "Hash" a, "select!", [] => hashKeepBangO mode blk bound v a true true st
+  | .ref "Hash" a, "filter!", [] => hashKeepBangO mode blk bound v a true true st
+  | .ref "Hash" a, "keep_if", [] => hashKeepBangO mode blk bound v a true false st
+  | .ref "Hash" a, "reject!", [] => hashKeepBangO mode blk bound v a false true st
+  | .ref "Hash" a, "delete_if", [] => hashKeepBangO mode blk bound v a false false st
   -- 引数1つのブロックの Hash の `map`・`sum`・`count`（`pairBlockName`）: 組の配列を1つ渡す（`sum` は docs/decisions/2026-12-18-hash-sum-assoc.md）
   | .ref "Hash" a, "%map_assoc", [] => hashIterO (hashAssocBlk blk a) bound a (fun rs st' => allocO "Array" (.arr rs) st') st
   | .ref "Hash" a, "%sum_assoc", [] => hashSumIterO (hashAssocBlk blk a) bound a (blockSumO mode (.int 0)) st

@@ -156,8 +156,19 @@ module SourceRewrite
       # `Range#%` は step の別の名前。ほかのクラスの % は、ブロックを使わない
       mod: ["r, n", "r.is_a?(Range) ? r.step(n) { |x| yield(x) } : r % n", %i[% step]],
       reinitialize: ["a, n", "a.is_a?(Array) && n.is_a?(Integer) ? a.replace(Array.new(n) { |i| yield(i) }) : __sr_out_of_model(\"initialize with a block of another value\")", %i[replace initialize]],
-      merge_all: ["h, os", <<~RUBY, %i[each key? [] []= merge]],
-        os.each { |o| (o.is_a?(Hash) ? o : {}.merge(o)).each { |k, v| h[k] = h.key?(k) ? yield(k, h[k], v) : v } }
+      # ブロックの間は受け手の `each_key` の途中と同じ（新しいキーを足せない）。戻ったら、キーが残っているときだけ値を入れる。
+      # `merge_text` が、ファイルに合わせて行を足す
+      merge_all: ["h, os", <<~RUBY, %i[each each_key key? [] []= merge]],
+        os.each { |o|
+        (o.is_a?(Hash) ? o : {}.merge(o)).each { |k, v|
+        if h.key?(k)
+        k = h.keys.find { |x| x.eql?(k) } || k
+        a = h[k]
+        r = nil
+        h.each_key { r = yield(k, a, v); break }
+        h[k] = r if h.key?(k)
+        else h[k] = v
+        end } }
         h
       RUBY
       update: ["h, os", "h.update({}); __sr_merge_all(h, os) { |k, a, b| yield(k, a, b) }", %i[update], %i[merge_all]],
@@ -200,13 +211,31 @@ module SourceRewrite
       prepend_definitions { @used.flat_map { |k| [*DEFS[k][3], k] }.uniq.map { |k| definition(k) }.join }
     end
 
+    # Array・Hash・Struct の中身を書き換えうる呼び出し
+    CONTENTS = /<<|\.\w+\s*(?:[-+*\/|&%]|\*\*|\|\||&&|<<|>>)?=(?![=~>])|\]\s*(?:[-+*\/|&]|\|\||&&)?=(?![=~])|\.(?:push|append|concat|insert|unshift|prepend|pop|shift|clear|replace|store|fill|delete\w*|update|keep_if|\w+!)|\b(?:send|__send__|public_send|method)\b/n
+
+    # `merge_all` の本体。中身を書き換えうるファイルでは、ブロックがキーの中身を（入れ子の中まで）変えたら対象外で止める
+    # （CRuby と Spinel は、覚えたハッシュ値で同じ組に入れる）。変わったかは、前に作った表からキーを引けるかで見る。`freeze` のあるファイルでは、ブロックが凍結した受け手に書かない:
+    # CRuby は値が変わらなければ例外にせず、Spinel はいつも FrozenError
+    def merge_text(body)
+      if code.match?(CONTENTS)
+        body = body.sub("r = nil", "s = { k => nil }\nr = nil")
+                   .sub("h[k] = r if", "s.key?(k) || #{PREFIX}out_of_model(\"merge whose block changes the contents of a key\")\nh[k] = r if")
+      end
+      return body unless code.match?(/\bfreeze\b/n)
+
+      body.sub("h[k] = r if", "h.frozen? && (r.equal?(a) ? #{PREFIX}out_of_model(\"merge whose block freezes the Hash and returns the old value\") : h.update({}))\nh[k] = r if")
+    end
+
     def definition(k)
       params, code = DEFS[k]
+      code = merge_text(code) if k == :merge_all
       "def #{PREFIX}#{k}(#{params}); #{code.lines.map(&:strip).join("; ")}; end;"
     end
 
     # k の定義を使ってよいか。受け手がこのファイルのクラスの値かもしれなければ使わない
     def usable?(k, name)
+      return !merge_named?(name) && !merge_blocked?(k) if MERGES.include?(k)
       return false if @named.include?(name)
 
       [k, *DEFS[k][3]].none? { |d| (DEFS[d][2] & core_defs).any? }
@@ -259,7 +288,7 @@ module SourceRewrite
         use(n, :reinitialize) { "#{PREFIX}reinitialize(#{text(n.receiver)}, #{text(as[1])}) #{text(n.block)}" } if block && as.size == 2 && as[0].is_a?(Prism::SymbolNode) && as[0].unescaped == "initialize" && simple_block?(n.block)
       when :merge, :merge!, :update
         use(n, n.name) { "#{PREFIX}#{n.name}(#{held(n)}, [#{kh ? hash_text(kh.elements) : as.map { |a| text(a) }.join(", ")}]) #{text(n.block)}" } if block && !as.empty? && !hashed? && merge_block?(n)
-        merge_own(n, as, kh) if block && !as.empty? && !hashed? && !n.safe_navigation? && @named.include?(n.name) && merge_block?(n)
+        merge_own(n, as, kh) if block && !as.empty? && !hashed? && !n.safe_navigation? && merge_named?(n.name) && merge_block?(n)
         merge_passed(n, as, kh) if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression && !n.safe_navigation? && !hashed?
       when :product
         use(n, :product) { (t = temp) && "(#{t} = (#{text(n.receiver)}); #{PREFIX}product(#{t}, #{t}.product(#{as.map { |a| text(a) }.join(", ")})) #{text(n.block)})" } if block
@@ -274,8 +303,8 @@ module SourceRewrite
     # `h.merge(o, &b)`: b が Proc なら、b を呼ぶブロックを書く。中身はわからないので、ブロックの条件をファイルの全体で見る
     def merge_passed(n, as, kh)
       b = n.block.expression
-      return if code.match?(MERGE_UNSAFE) || code.match?(MERGE_CHANGES) || key_changed?(n, @nodes)
-      return merge_any(n, as, kh) if kh || as.empty? || @named.include?(n.name) || !(b.is_a?(Prism::LocalVariableReadNode) && simple_operand?(n.receiver) && as.all? { simple_operand?(_1) && !_1.is_a?(Prism::SplatNode) })
+      return if code.match?(/\bFiber\b/n) || key_changed?(n, @nodes)
+      return merge_any(n, as, kh) if kh || as.empty? || merge_named?(n.name) || !(b.is_a?(Prism::LocalVariableReadNode) && simple_operand?(n.receiver) && as.all? { simple_operand?(_1) && !_1.is_a?(Prism::SplatNode) })
 
       use(n, n.name) do
         xs = as.map { text(_1) }.join(", ")
@@ -285,7 +314,7 @@ module SourceRewrite
 
     # このファイルのクラスも持つ名前の `x.merge(o) { … }`。受け手が Hash のときだけ書き下す
     def merge_own(n, as, kh)
-      return if as.any?(Prism::SplatNode) || kh && (as.size > 1 || !named_only?(kh)) || n.block.location.length > 400 || core_defs.include?(n.name) || (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs)
+      return if as.any?(Prism::SplatNode) || kh && (as.size > 1 || !named_only?(kh)) || n.block.location.length > 400 || merge_blocked?(n.name)
       return if heredocs_in?(n) || descendants(n.block).any? { |x| x.is_a?(Prism::CallNode) && MERGES.include?(x.name) && x.block } || !flat_block?(n.block)
 
       r, xs = temp, temp
@@ -321,9 +350,9 @@ module SourceRewrite
     def merge_any(n, as, kh)
       return if [n.receiver, *as, n.block.expression].any? { |x| descendants(x).any? { |d| d.is_a?(Prism::BlockNode) && !d.equal?(n.block) && heredocs_in?(d) } }
       return if kh && (as.size > 1 || kh.elements.any? { !_1.is_a?(Prism::AssocNode) || _1.value.nil? || _1.value.is_a?(Prism::ImplicitNode) })
-      return if (DEFS[n.name][2] + DEFS[:merge_all][2] - [n.name]).intersect?(core_defs) || core_defs.include?(n.name)
+      return if merge_blocked?(n.name)
 
-      own = @named.include?(n.name)
+      own = merge_named?(n.name)
       return if own && (as.any?(Prism::SplatNode) || kh && !named_only?(kh))
 
       r, xs, b = temp, temp, temp
@@ -341,30 +370,61 @@ module SourceRewrite
     def simple_operand?(n) = n.location.length < 60 && descendants(n).none? { |x| x.class.name.match?(/Block|Def|Lambda|LocalVariable.*Write/) }
 
     MERGES = %i[merge merge! update].freeze
-    MERGE_UNSAFE = /\b(?:equal\?|object_id|__id__|Fiber\b)/n
-    MERGE_CHANGES = /\b(?:delete|delete_if|clear|reject!|select!|filter!|keep_if|shift|replace|compact!|rehash)/n
 
-    # キーの hash・eql? を、このファイルが定義している（呼ばれる回数が変わる）
-    def hashed? = @named.include?(:hash) || @named.include?(:eql?)
+    # `merge` などの名前を、受け手の値のクラスが持っているかもしれないか。トップレベルの def は private なので、受け手のある呼び出しでは Hash の
+    # メソッドより先に見つからない
+    def merge_named?(name)
+      return false unless @named.include?(name)
 
-    TRANSFORMS = %i[transform_keys! transform_values!].freeze
-
-    # 足している Hash を、回しながら作り直しうるか。取っておいた `walk = h.transform_keys!` の each からも動く
-    def transformed?(b) = @nodes.grep(Prism::CallNode).any? { |x| TRANSFORMS.include?(x.name) && (x.block.nil? || descendants(b).any? { |d| d.equal?(x) }) }
-
-    # ブロックが、渡るキーの同一性を見たり、足している Hash からキーを消したりしないか
-    def merge_block?(n) = !(code.match?(MERGE_UNSAFE) && (key_used?(n.block) || code.match?(/\bFiber\b/n))) && !key_changed?(n) && !n.block.slice.b.match?(MERGE_CHANGES) && !transformed?(n.block)
-
-    # ブロックが、1つ目の引数（キー）を読むか
-    def key_used?(b)
-      return false if b.parameters.nil?
-      return true unless b.parameters.is_a?(Prism::BlockParametersNode)
-
-      first = b.parameters.parameters&.requireds&.first
-      return true unless first.is_a?(Prism::RequiredParameterNode)
-
-      descendants(b).any? { |x| x.is_a?(Prism::LocalVariableReadNode) && x.name == first.name }
+      hidden_name?(name) || @nodes.grep(Prism::DefNode).select { _1.name == name }.then { |ds| ds.empty? || ds.any? { |d| d.receiver || !@parent[@parent[d]].is_a?(Prism::ProgramNode) } }
     end
+    MERGE_UNSAFE = /\b(?:equal\?|object_id|__id__)/n
+
+    # 組み込みのクラスに書いた def が、書き下した merge の動きを変えるか（トップレベルの def は、受け手のある呼び出しに関わらない）
+    def merge_blocked?(k)
+      # 同一性で比べる Hash では、eql? のキーが表のキーとは限らない
+      return true if code.match?(MERGE_UNSAFE) && code.match?(/\bcompare_by_identity\b/n)
+
+      @opened ||= core_defs.select { |m| merge_named?(m) }
+      ([k, :keys, :find, :frozen?, :eql?] + DEFS[k][2] + DEFS[:merge_all][2]).intersect?(@opened)
+    end
+
+    # キーの hash・eql? を、このファイルが定義していて、呼ばれる回数が見えうるか
+    def hashed?
+      return @hashed if defined?(@hashed)
+
+      defs = @nodes.grep(Prism::DefNode).select { |d| %i[hash eql? ==].include?(d.name) }
+      @hashed = (@named.include?(:hash) || @named.include?(:eql?)) &&
+                !(%i[hash eql?].all? { |m| !@named.include?(m) || defs.any? { _1.name == m } } && %i[hash eql?].none? { |m| hidden_name?(m) } && defs.all? { |d| quiet?(d) })
+    end
+
+    # 名前 m が、def と呼び出しのほか（`define_method(:hash)`・`alias`・attr_reader など）にも書いてあるか
+    def hidden_name?(m) = @nodes.any? { |x| (x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode)) && x.unescaped == m.to_s }
+
+    def attr_names(m) = @nodes.grep(Prism::CallNode).select { _1.name == m }.flat_map { |c| (c.arguments&.arguments || []).grep(Prism::SymbolNode).map { _1.unescaped.to_sym } }
+
+    # 何度呼んでも、値のほかには何も見えない def か
+    QUIET = %i[hash eql? == != equal? is_a? instance_of? kind_of? class nil? ! + - * % ^ & | [] size length to_s to_i ord].freeze
+    def quiet?(d)
+      own = @nodes.grep(Prism::DefNode)
+      readers = attr_names(:attr_reader) + attr_names(:attr_accessor) - own.map(&:name)
+      known = QUIET - (@named - %i[hash eql? ==])
+      # 読む変数が後から変わると、ブロックの前と後で別のキーになる
+      written = attr_names(:attr_accessor) + attr_names(:attr_writer) + own.reject { _1.name == :initialize }.flat_map { |o| descendants(o).filter_map { |x| x.name.to_s.delete_prefix("@").to_sym if x.class.name.match?(/InstanceVariable.*(?:Write|Target)/) } }
+      d.body && descendants(d.body).all? do |x|
+        next false if (x.is_a?(Prism::CallNode) || x.is_a?(Prism::InstanceVariableReadNode)) && written.include?(x.name.to_s.delete_prefix("@").to_sym)
+
+        case x
+        when Prism::CallNode then x.block.nil? && known.include?(x.name) || (readers.include?(x.name) && x.arguments.nil?) || x.slice == "GC.start"
+        when Prism::StatementsNode, Prism::ParenthesesNode, Prism::ArgumentsNode, Prism::InstanceVariableReadNode, Prism::LocalVariableReadNode, Prism::ConstantReadNode, Prism::SelfNode,
+             Prism::IntegerNode, Prism::StringNode, Prism::SymbolNode, Prism::ArrayNode, Prism::AndNode, Prism::OrNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode then true
+        else false
+        end
+      end
+    end
+
+    # ブロックが、止まったままになったり、キーの中身を書き換えたりしないか
+    def merge_block?(n) = !code.match?(/\bFiber\b/n) && !key_changed?(n)
 
     # ブロックが、Hash のキーに使う変数の中身を書き換えるか
     def key_changed?(n, body = descendants(n.block))
