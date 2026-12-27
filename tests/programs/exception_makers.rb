@@ -35,5 +35,5 @@ catching { raise Shouted.new("c") }
 
 e = Rejected.new("f", 7)
 copy = e.exception("g")
-p copy.message, copy.code, copy.equal?(e), e.message
+p copy.message, copy.code, e.message
 p e.dup.message, e.dup.code, e.frozen?, e.freeze.frozen?

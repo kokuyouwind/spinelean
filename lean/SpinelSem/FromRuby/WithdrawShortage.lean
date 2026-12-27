@@ -23,7 +23,7 @@ def Exception__sr_error.«initialize» : MethodDef where
 def Exception__sr_error.«__sr_error_text» : MethodDef where
   name := "__sr_error_text"
   params := []
-  body := (.ite (.isA (.ivar "@__sr_error_text") "NilClass") .nil (.send (.interp [(.ivar "@__sr_error_text")]) "to_sym" []))
+  body := (.ite (.orOp (.orOp (.isA (.ivar "@__sr_error_text") "Float") (.isA (.ivar "@__sr_error_text") "TrueClass")) (.isA (.ivar "@__sr_error_text") "FalseClass")) (.send (.interp [(.ivar "@__sr_error_text")]) "to_sym" []) (.ivar "@__sr_error_text"))
 
 /-- `class Exception__sr_error` の `def __sr_error_name()` -/
 def Exception__sr_error.«__sr_error_name» : MethodDef where
@@ -128,10 +128,10 @@ theorem Exception__sr_error.«initialize_eq» (call : Callee) : denote call With
 
 /-- `class Exception__sr_error` の `def __sr_error_text()` を翻訳した Lean のコード。 -/
 def Exception__sr_error.«__sr_error_text» (call : Callee) : RubyM Value := do
-  if (← isAM "NilClass" (← ivar "@__sr_error_text")).truthy then
-    pure .nil
-  else
+  if (← orM (do orM (do isAM "Float" (← ivar "@__sr_error_text")) (do isAM "TrueClass" (← ivar "@__sr_error_text"))) (do isAM "FalseClass" (← ivar "@__sr_error_text"))).truthy then
     dispatch call (← interp [← ivar "@__sr_error_text"]) "to_sym" []
+  else
+    ivar "@__sr_error_text"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Exception__sr_error.«__sr_error_text_eq» (call : Callee) : denote call WithdrawShortage.Exception__sr_error.«__sr_error_text».body = Exception__sr_error.«__sr_error_text» call := by

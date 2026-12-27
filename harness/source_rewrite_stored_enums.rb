@@ -128,7 +128,8 @@ module SourceRewrite
     def asked_kind
       @nodes.grep(Prism::CallNode).each do |n|
         next unless n.is_a?(Prism::CallNode) && %i[is_a? kind_of?].include?(n.name) && n.receiver && (a = arguments(n)[0]).is_a?(Prism::ConstantReadNode) && %i[Enumerator Enumerable].include?(a.name)
-        next if n.safe_navigation? || enclosing(n, Prism::DefNode)&.name.to_s.start_with?(PREFIX)
+        # ErrorPass の関数は、Enumerator を渡されたかを調べる
+        next if n.safe_navigation? || (d = enclosing(n, Prism::DefNode)&.name.to_s).start_with?(PREFIX) && !d.start_with?("#{PREFIX}error_")
 
         t = temp
         @edits[n] = -> { "((#{t} = #{text(n.receiver)}).is_a?(#{KLASS}) || #{t}.is_a?(#{a.name}))" }
