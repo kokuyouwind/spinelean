@@ -13,7 +13,7 @@ module SourceRewrite
     ENCODED = /encod|\bEncoding\b|\bMarshal\b|\bpack\b|\bset_trace_func\b/n
 
     # 自分を別のプロセスで動かしうるもの。子のプロセスの処理系は、ここからはわからない
-    CHILD = /\b(?:spawn|popen|popen2e?|popen3|capture2e?|capture3|system|exec|fork)\b/n
+    CHILD = %i[spawn popen popen2 popen2e popen3 capture2 capture2e capture3 system exec fork].freeze
 
     private
 
@@ -22,7 +22,7 @@ module SourceRewrite
 
       reads = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| NAMES.include?(n.name) }
       names = NAMES & (reads.map(&:name) + named)
-      return if names.empty? || code.match?(ENCODED) || code.match?(CHILD) || assigned?(names)
+      return if names.empty? || code.match?(ENCODED) || runs_child? || assigned?(names)
 
       written = @nodes.of(Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantOrWriteNode).map(&:name)
       # クラスやモジュールの中に同じ名前の定数があれば、参照はそのままにする
@@ -50,6 +50,13 @@ module SourceRewrite
 
     # `Object.const_get(:RUBY_VERSION)` のように、文字列か Symbol に書いた名前
     def named = @nodes.of(Prism::SymbolNode, Prism::StringNode).filter_map { |n| NAMES.find { _1.to_s == n.unescaped } }
+
+    # 子のプロセスを動かす呼び出し。`send(:system, …)` のように、名前を Symbol で書いたものも数える
+    def runs_child?
+      @nodes.of(Prism::XStringNode, Prism::InterpolatedXStringNode).any? ||
+        @nodes.grep(Prism::CallNode).any? { |n| CHILD.include?(n.name) } ||
+        @nodes.grep(Prism::SymbolNode).any? { |n| CHILD.any? { _1.to_s == n.unescaped } }
+    end
 
     # トップレベルで代入し直しているか。クラスやモジュールの中の同じ名前の定数は、別のもの
     def assigned?(names)

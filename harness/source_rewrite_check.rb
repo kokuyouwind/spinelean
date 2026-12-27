@@ -17,6 +17,7 @@ require "open3"
 require "tmpdir"
 Encoding.default_external = Encoding::UTF_8
 require_relative "required_files"
+require_relative "rewrite_output"
 require_relative "source_rewrite"
 require_relative "time_limit"
 require_relative "warm"
@@ -170,13 +171,6 @@ end
 
 # Struct の段だけの違い。自分を中に持つ Struct の比較は意味論では燃料切れ、`dig` のないオブジェクトの dig は対象外で止まり、違う値は出ない
 def struct_stop?(a, b) = b[1] != 0 && b[2].match?(/\Astack level too deep|\Aundefined method 'dig' for /) && a[0].start_with?(b[0])
-
-# モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は、CRuby では M そのもの
-def module_values(text)
-  code = text.b
-  names = code.scan(/\bmodule\s+([A-Z]\w*)/n).flatten.uniq
-  names.empty? ? text : code.gsub(/\b(#{Regexp.union(names)})#{SourceRewrite::PREFIX}v\b/n) { $1 }.force_encoding(text.encoding)
-end
 
 # 1本を調べて、[書き換えたか, 動かしたか, 比べられないか, 違いの説明] を返す
 # 起動を使い回して同じにならなければ、1本ずつ起動して比べ直す
