@@ -537,6 +537,8 @@ CORE_BASE_CASES = [
       def method_missing(m, *a) = [m, a]
     end
     p B.new.hi
-    p B.new.e(B.new)
+    r = B.new.e(B.new)
+    p r.size, r[0], r[1].size
+    p r
   RUBY
 ].freeze

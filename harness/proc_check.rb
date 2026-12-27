@@ -181,12 +181,14 @@ rescue SpinelAst::Unsupported
 end
 
 # `f.call(*xs, k: 1)` で数が合わないとき、CRuby は `&b` などのない単純なラムダでだけ、キーワードを数えずに given を1つ少なく言う。
-# 書き換えで `&b` が消えるとこの数だけが変わる。意味論はこの形を対象外で止めるので、読めない文面でこの違いだけなら同じとみなす
+# 書き換えで `&b` が消えるとこの数だけが変わる。意味論はこの形を対象外で止めるので、読めない文面でこの違いだけなら同じとみなす。
+# 違ってよい行は、この形の呼び出しの数まで（呼び出しは1行に1つ）
 def same_but_given?(before, after, source, rewritten)
-  return false unless source.match?(/\*.*\w: /) && !readable?(rewritten)
+  calls = source.lines.count { _1.match?(/\bf\d+(?:\.call\(|\.\(|\[).*\*.*\w: /) }
+  return false if calls.zero? || readable?(rewritten)
 
   a, b = [before, after].map(&:lines)
-  a.size == b.size && a.zip(b).all? do |x, y|
+  a.size == b.size && a.zip(b).count { |x, y| x != y } <= calls && a.zip(b).all? do |x, y|
     given = [x, y].map { |l| l[/\Awrong number of arguments \(given (\d+),/, 1].to_i }
     x == y || (given[0] == given[1] + 1 && x.sub(/given \d+/, "") == y.sub(/given \d+/, ""))
   end

@@ -23,3 +23,17 @@ es = []
 puts es
 puts es, w
 puts [nil, w]
+
+# 自分を含む配列を返す to_ary
+class Loop
+  def initialize
+    @a = [1]
+    @a << @a
+  end
+
+  def to_ary
+    puts "t"
+    @a
+  end
+end
+puts Loop.new, 2
