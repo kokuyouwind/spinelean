@@ -13329,6 +13329,8 @@ def setEnumArg2E (body enum : Expr) : Expr :=
 /-- 引数の要素を集めておく変数。 -/
 def setTmp : String := "%st"
 def setTmp2 : String := "%st2"
+/-- 凍結した Set の中身の写しを入れておく変数（`setForceE`）。 -/
+def setCopy : String := "%stc"
 /-- 引数 `%a` の要素の配列。 -/
 def setArgToA : Expr := .send (.var cmpA) "to_a" []
 /-- 引数 `%a` が Set なら `body`、そうでなければ ArgumentError（`value must be a set`）。 -/
@@ -13371,18 +13373,35 @@ def setXorE : Expr :=
       (.send (.send .self "|" [.var cmpA]) "-" [.send .self "&" [.var cmpA]])
       (copy (.seq (.assign setTmp2 (setNewE .nil)) (.seq (setEnumEachE (.send (.var setTmp2) "add" [.var enumX]))
         (setToggleE (.send (.var setTmp2) "to_a" []))))))
-/-- 引数の `each` が受け手を凍結したら、CRuby と Spinel で止まる所が違うので、意味論の対象外。`each` が受け手を Hash のキーにした後の
-書き換えも対象外（`setKeyedE`）。 -/
-def setLiveE (body : Expr) : Expr :=
-  .ite (.send .nil "%conv" [.str "%frozen?", .self]) (outOfModelE "each that freezes the Set given it") (setKeyedE body)
+/-- 凍結した Set の中身を書き換える: `op` に `@h` の写しを渡し、入れ替えてからまた凍結する。凍結していなければ `op` に `@h` を渡す。
+CRuby は、`merge`・`replace`・`delete_if`・`map!` などの途中（引数の `each` やブロックの中）で受け手が凍結されても、凍結を調べ直さずに
+書き換える。 -/
+def setForceE (op : Expr → Expr) : Expr :=
+  -- 同一性で比べる Set の表には `dup` がないので、要素を入れ直す
+  let copy : Expr := .ite setIdE
+    (.seq (.assign setCopy (.send (.hash [.nil]) "%by_identity" [])) (setArrEachE setKeysE (.send (.var setCopy) "[]=" [.var enumX, .bool true])))
+    (.assign setCopy (.send setH "dup" []))
+  .ite (.send .nil "%conv" [.str "%frozen?", .self])
+    (.seq copy (.seq (op (.var setCopy))
+      (.seq (.ivarSet "@h" (.var setCopy)) (.send .nil "%conv" [.str "%freeze", .self]))))
+    (op setH)
+/-- 途中で凍結された受け手への書き換え: Spinel は `add` が凍結を調べ、CRuby は調べない。Hash のキーにした後の書き換えは対象外（`setKeyedE`）。 -/
+def setLiveE (op : Expr → Expr) : Expr :=
+  .ite (.send .nil "%spinel" []) (setThawE (setKeyedE (op setH))) (setKeyedE (setForceE op))
 /-- `merge`・`replace` で、Enumerable を include した値の要素を1つ足す。受け手の `each` の途中で足すと、CRuby は足した要素も回すので、
 意味論の対象外。 -/
 def setEnumAddE : Expr :=
-  setLiveE (.ite (.andOp setIterE (.notOp (.send setH "key?" [.var enumX]))) (outOfModelE "each that walks the Set it is merged into")
-    (.send setH "[]=" [.var enumX, .bool true]))
-/-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。 -/
+  .ite (.andOp setIterE (.notOp (.send setH "key?" [.var enumX]))) (outOfModelE "each that walks the Set it is merged into")
+    (setLiveE fun h => .send h "[]=" [.var enumX, .bool true])
+/-- `subtract` で、Enumerable を include した値の要素を1つ消す。凍結は、CRuby は要素ごとに調べ、Spinel は始めにしか調べない。 -/
+def setEnumDelE : Expr :=
+  let drop (h : Expr) : Expr := .send h "delete" [.var enumX]
+  .ite (.send .nil "%spinel" []) (setKeyedE (setForceE drop)) (setThawE (setKeyedE (drop setH)))
+/-- `merge` の引数1つ分: `%a` に `e` を入れて、要素を足す。前の引数の `each` が受け手を凍結したら、Spinel はここで FrozenError
+（引数ごとに `merge` を呼ぶのと同じ）、CRuby はそのまま足す。 -/
 def setMergeOneE (e : Expr) : Expr :=
-  .seq (.assign cmpA e) (setEnumArg2E (setArrEachE setArgToA (.send setH "[]=" [.var enumX, .bool true])) (setEnumEachE setEnumAddE))
+  .seq (.assign cmpA e) (.seq (.ite (.send .nil "%spinel" []) (setThawE .nil) .nil)
+    (setEnumArg2E (setKeyedE (setForceE fun h => setArrEachE setArgToA (.send h "[]=" [.var enumX, .bool true]))) (setEnumEachE setEnumAddE)))
 /-- ブロックなしなら Enumerator を返すので意味論の対象外。 -/
 def setNeedBlockE (f : String) (e : Expr) : Expr :=
   .ite .blockGiven e (outOfModelE s!"Set#{f} without a block (an Enumerator)")
@@ -13429,21 +13448,25 @@ def setSpinelWalkE (body : Expr) : Expr :=
   .seq (.assign setTmp setKeysE) (setArrEachE (.var setTmp) (.seq body
     (.ite (.send .nil "%conv" [.str "%same_items", setKeysE, .var setTmp]) .nil (outOfModelE "block that changes the Set being filtered or mapped"))))
 /-- `delete_if`・`keep_if` の本体: 要素ごとにブロックを呼び、真（偽）なら消す。self を返す。CRuby はその場で消し、Spinel は最後にまとめて
-消す。ブロックが受け手を凍結したら、CRuby は意味論の対象外、Spinel は最後に FrozenError。 -/
+消す。ブロックが受け手を凍結したら、CRuby はそのまま消し、Spinel は最後に FrozenError。 -/
 def setDelIfE (f : String) (del : Bool) : Expr :=
   let pick (e : Expr) : Expr := .ite (.yield [.var enumX]) (if del then e else .nil) (if del then .nil else e)
-  let drop : Expr := .send setH "delete" [.var enumX]
+  let drop (h : Expr) : Expr := .send h "delete" [.var enumX]
   setNeedBlockE f (setThawE <| setKeyedE <| .ite (.send .nil "%spinel" [])
     (.seq (.assign setTmp2 (.arr [])) (.seq (setSpinelWalkE (pick (enumPushE setTmp2 (.var enumX))))
-      (setThawE (setKeyedE (.seq (setArrEachE (.var setTmp2) drop) .self)))))
+      (setThawE (setKeyedE (.seq (setArrEachE (.var setTmp2) (drop setH)) .self)))))
     (.seq (setEachE (pick (setLiveE drop))) .self))
 /-- `map!`・`collect!` の本体: ブロックの値を集めてから入れ替える。凍結の扱いは `setDelIfE` と同じ。 -/
 def setMapBangE (f : String) : Expr :=
-  let put : Expr := .seq (.ivarSet "@h" (.hash [.nil])) (.seq (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true])) .self)
+  let fill : Expr := .seq (.ivarSet "@h" (.hash [.nil])) (setArrEachE (.var enumR) (.send setH "[]=" [.var enumX, .bool true]))
+  let put : Expr := .seq fill .self
+  -- CRuby: 凍結した受け手も入れ替える（新しい `@h` をまた凍結する）
+  let force : Expr := .seq (.assign setCopy (.send .nil "%conv" [.str "%frozen?", .self]))
+    (.seq fill (.seq (.ite (.var setCopy) (.send .nil "%conv" [.str "%freeze", .self]) .nil) .self))
   setNeedBlockE f (setThawE (.seq (.assign enumR (.arr [])) (.ite (.send .nil "%spinel" [])
     (.seq (setSpinelWalkE (enumPushE enumR (.yield [.var enumX])))
       (setIterErrE "cannot replace set during iteration" (setThawE (setKeyedE put))))
-    (.seq (setEachE (enumPushE enumR (.yield [.var enumX]))) (setIterErrE "cannot replace set during iteration" (setLiveE put))))))
+    (.seq (setEachE (enumPushE enumR (.yield [.var enumX]))) (setIterErrE "cannot replace set during iteration" (setKeyedE force))))))
 
 /-- `select!`・`reject!`: 前の数を `%i` に覚え、`keep_if`・`delete_if` の後で数が変わらなければ nil。 -/
 def setBangE (f : String) (del : Bool) : Expr :=
@@ -13521,7 +13544,7 @@ def setMethods : Methods :=
            (.ite (.var enumU3) .self (.seq (setMergeOneE (.var enumH))
              (.ite (.var enumOptNVar) .self (.seq (setMergeOneE (.var enumN)) .self))))))))))),
    setM "subtract" [cmpA] [] (setThawE (setEnumArg2E (setKeyedE (.seq (setArrEachE setArgToA (.send setH "delete" [.var enumX])) .self))
-     (setKeyedE (.seq (setEnumEachE (setLiveE (.send setH "delete" [.var enumX]))) .self)))),
+     (setKeyedE (.seq (setEnumEachE setEnumDelE) .self)))),
    -- `replace`: 引数が Set なら、比べ方も引数に合わせる
    setM "replace" [cmpA] [] (setThawE (setIterErrE "cannot replace set during iteration" (setEnumArg2E (setKeyedE
      (.seq (.assign enumR setArgToA) (.seq (.ite (.isA (.var cmpA) "Set")
