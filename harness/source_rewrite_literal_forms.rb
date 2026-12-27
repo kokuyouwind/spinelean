@@ -163,10 +163,13 @@ module SourceRewrite
         r = ws[0].value
       end
       at = proc_opening(r)&.start_line
-      return if at.nil? || descendants(Prism.parse(@counter.original).value).count { |x| proc_opening(x)&.start_line == at } != 1
+      return if at.nil? || original_openings[at] != 1
 
       @edits[n] = -> { r.equal?(n.receiver) ? "(#{text(r)}; [__FILE__, #{at}])" : "[__FILE__, #{at}]" }
     end
+
+    # 元のソースの行と、そこで開く Proc の数
+    def original_openings = @original_openings ||= descendants(Prism.parse(@counter.original).value).filter_map { |x| proc_opening(x)&.start_line }.tally
 
     # Proc を作る式の、`{` か `do`
     def proc_opening(r)

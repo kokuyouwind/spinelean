@@ -236,7 +236,8 @@ module SourceRewrite
       extra = as.size == 2 && !as[1].is_a?(Prism::TrueNode) && !as[1].is_a?(Prism::FalseNode)
       stop = "#{PREFIX}out_of_model(\"the methods of a class outside this file\")"
       rows = answers.map do |c, v|
-        value = if v == :unknown || (ordered && v.size > 1) then stop
+        # 空白の入った名前は、空白で区切る一覧に入れられない
+        value = if v == :unknown || (ordered && v.size > 1) || (asks && v.any? { |m| m.match?(/\s/) }) then stop
                 elsif lists then "[#{v.map(&:inspect).join(", ")}]"
                 elsif asks then "(#{"#{Listed.text(LOOSE, "m.to_s")} ? #{stop} : " if n.name.start_with?("private")}m.is_a?(Symbol) || m.is_a?(String) ? \"#{" #{v.join(" ")} ".reverse}\".reverse.split(\" \").include?(m.to_s) : #{PREFIX}out_of_model(\"the methods of a class with this name\"))"
                 else v.to_s
