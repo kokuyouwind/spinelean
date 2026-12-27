@@ -124,7 +124,7 @@ module SourceRewrite
 
     # ファイルの `with(…)` に書いたキー。名前のわからないものは nil
     def with_keys
-      @with_keys ||= @nodes.grep(Prism::CallNode).select { |n| n.name == :with }.flat_map { |n| (n.arguments&.arguments || []).flat_map { |h| h.elements.map { |e| e.key.unescaped if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) } } }.uniq
+      @with_keys ||= @nodes.grep(Prism::CallNode).select { |n| n.name == :with }.flat_map { |n| (n.arguments&.arguments || []).flat_map { |h| !h.is_a?(Prism::KeywordHashNode) ? [nil] : h.elements.map { |e| e.key.unescaped if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) } } }.uniq
     end
 
     def member_defs(names)
