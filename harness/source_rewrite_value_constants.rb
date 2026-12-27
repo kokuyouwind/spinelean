@@ -126,12 +126,12 @@ module SourceRewrite
       !n.parent.is_a?(Prism::ConstantReadNode) || alias?(n.parent.name)
     end
 
-    # `k.const_get(:X)`。前の段（ConstGetPass）が読めなかったもの
+    # `k.const_get(:X)`・`k.const_defined?(:X)`。前の段（ConstLookupPass）が読めなかったもの
     def got?(n)
-      return false unless n.name == :const_get && n.receiver && !n.safe_navigation? && n.block.nil? && @nodes.grep(Prism::DefNode).none? { |d| d.name == :const_get }
+      return false unless ConstLookupPass::LOOKUPS.include?(n.name) && n.receiver && !n.safe_navigation? && n.block.nil? && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name }
 
       as = arguments(n)
-      as.size == 1 && (as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode)) && as[0].unescaped.match?(/\A[A-Z]\w*\z/)
+      as.size == 1 && (as[0].is_a?(Prism::SymbolNode) || as[0].is_a?(Prism::StringNode)) && as[0].unescaped.b.match?(/\A[A-Z]\w*\z/n)
     end
 
     # `BLOCK = Probe::Block` のように、クラスでない書き方で1度だけ値を入れる定数か
@@ -155,7 +155,7 @@ module SourceRewrite
     def value_of?(p, n)
       up = @parent[n]
       if n.is_a?(Prism::SelfNode)
-        return false unless up.is_a?(Prism::ConstantPathNode) || up.is_a?(Prism::CallNode) && up.name == :const_get
+        return false unless up.is_a?(Prism::ConstantPathNode) || up.is_a?(Prism::CallNode) && ConstLookupPass::LOOKUPS.include?(up.name)
 
         return (c = owner(n)) && path(c) == p
       end
@@ -173,10 +173,11 @@ module SourceRewrite
       raise GiveUp if heredocs_in?(n) || d.nil? && enclosing(n, Prism::DefinedNode) || d && !(held(n.is_a?(Prism::CallNode) ? n.receiver : n.parent) || n.is_a?(Prism::ConstantPathNode) && n.parent.slice == "self.class")
 
       name = n.is_a?(Prism::CallNode) ? arguments(n)[0].unescaped.to_sym : n.name
-      raise GiveUp if written_elsewhere?(name)
+      asks = n.name == :const_defined?
+      raise GiveUp if written_elsewhere?(name) || n.is_a?(Prism::CallNode) && ConstLookupPass.unseen?(name.to_s) || asks && code.match?(/\b(?:require|require_relative|load)\b/n)
 
-      arms = arms(n, name, d)
-      raise GiveUp if arms.none? { |_, x| x }
+      arms = arms(n, name, d || asks)
+      raise GiveUp if arms.none? { |_, x| x } && !asks
 
       r = n.is_a?(Prism::CallNode) ? n.receiver : n.parent
       held = held(r)
@@ -186,7 +187,7 @@ module SourceRewrite
       # まだ定義していないクラスの名前を読まないように、定義の順に並べ、クラスでない値は、後で定義するクラスより先に調べる
       last = d ? "nil" : "#{PREFIX}out_of_model(\"a constant of a value that is not a class in this file\")"
       before, after = arms.partition { |p, _| opened(p) < start(n) }
-      cases = [before, after].map { |as| as.sort_by.with_index { |(p, _), i| [opened(p), i] }.map { |p, x| "#{p.join("::")} == #{t} ? #{d ? x ? '"constant".freeze' : "nil" : x ? x.join("::") : "raise(NameError, \"uninitialized constant #{p.join("::")}::#{name}\")"}" } }
+      cases = [before, after].map { |as| as.sort_by.with_index { |(p, _), i| [opened(p), i] }.map { |p, x| "#{p.join("::")} == #{t} ? #{asks ? !x.nil? : d ? x ? '"constant".freeze' : "nil" : x ? x.join("::") : "raise(NameError, \"uninitialized constant #{p.join("::")}::#{name}\")"}" } }
       cases[0] << "#{PLAIN.map { |k| "#{t}.is_a?(#{k})" }.join(" || ")} ? #{not_class(n, t)}" unless d
       # 定数 `Class` を書くと、モジュールの値をクラスにする段（ModuleValuePass）が止まるので、名前で比べる
       cases[0] << "![\"Class\", \"Module\"].include?(#{t}.class.name) ? #{last}" if after.any?
@@ -197,7 +198,7 @@ module SourceRewrite
     def not_class(n, t)
       return "raise(TypeError, \"\#{#{t}.inspect} is not a class/module\")" if n.is_a?(Prism::ConstantPathNode)
 
-      "raise(NoMethodError, \"undefined method 'const_get' for \#{#{t}.nil? || #{t} == true || #{t} == false ? #{t}.inspect : \"an instance of \#{#{t}.class}\"}\")"
+      "raise(NoMethodError, \"undefined method '#{n.name}' for \#{#{t}.nil? || #{t} == true || #{t} == false ? #{t}.inspect : \"an instance of \#{#{t}.class}\"}\")"
     end
 
     # クラス p をはじめに開く位置。組み込みのクラスなら 0
@@ -220,6 +221,7 @@ module SourceRewrite
         # BasicObject を継承したクラスからは、Object の定数が見えない
         raise GiveUp if @src.include?("BasicObject")
         arms = arms.map { |p, x| [p, x || outside(name)] }
+        raise GiveUp if asked && arms.any? { |_, x| x == [name] } && !there?(name, start(n))
       end
       raise GiveUp if arms.flat_map(&:compact).any? { |p| shadowed?(p[0], n) }
       arms
@@ -234,6 +236,12 @@ module SourceRewrite
     def outside(name)
       made = @nodes.grep(Prism::ConstantWriteNode).select { |w| w.name == name && owner(w).nil? }
       return [name] if made.any? || all_spaces.key?([name]) || CORE_NAMES.include?(name)
+    end
+
+    # トップレベルの名前 name が、位置 from でもう入っているか
+    def there?(name, from)
+      made = @nodes.select { |w| (w.is_a?(Prism::ConstantWriteNode) || SPACES.include?(w.class)) && w.name == name && owner(w).nil? }
+      made.any? ? made.any? { |w| w.location.end_offset < from && always?(w) } : CORE_NAMES.include?(name)
     end
 
     # n を書いた場所からは、名前 name が、トップレベルのものでなく、囲むクラスのものになるか

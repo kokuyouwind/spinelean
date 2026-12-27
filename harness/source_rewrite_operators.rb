@@ -16,6 +16,7 @@ module SourceRewrite
   #
   # 組み込みのメソッドが中で `==` を呼ぶところ（`Array#index` など）は文面に出ないので、そういう呼び出しのあるファイルでは `==` を書き換えない。
   class OperatorPass < Pass
+    include Answers
     # 値を文字列にするところの関数（to_s の結果が String であることを確かめる）と、そこから呼ぶ関数
     TEXTS = { text: [], show: %i[text], join: %i[text], join_all: %i[text] }.freeze
     SUMS = %i[sum sum_by].freeze
@@ -61,6 +62,7 @@ module SourceRewrite
       # 引数のラベル（`undef: :replace`）と、名前を Symbol で書いた `method_defined?(:f)`（check_symbols が見る）は、呼び出しを見せない
       shown = shown.gsub(/\b(?:undef|binding|eval|refine|caller):(?=\s)/n, "").gsub(/\bmethod_defined\?\(:\w+[?!=]?(?=[),])/n, "(")
       raise GiveUp if shown.match?(REFLECTION) || code.match?(/:coerce\b/n)
+      raise GiveUp if handed_equality?(@nodes.grep(Prism::DefNode).select { %i[respond_to? respond_to_missing?].include?(_1.name) })
       # `!~` は `=~` の否定として読む。自分で定義した `!~` は別のメソッド
       raise GiveUp if @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && n.name == :!~) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!~") }
 
