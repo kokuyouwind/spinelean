@@ -96,6 +96,7 @@ def __sr_complex_polar(a, b)
   Complex(x * Math.cos(y), x * Math.sin(y))
 end
 
+# 名前のある括弧があれば、名前のない括弧は値を取らない。
 # 後ろの参照・部分式の呼び出し・`(?~`・先読みの中の括弧などがあれば線形にならない。読み取れない書き方は対象外にする
 def __sr_linear(x)
   s = Regexp === x ? x.source : x
@@ -110,6 +111,9 @@ end
 
 def __sr_linear_text(cs)
   __sr_out_of_model("Regexp.linear_time? of this pattern") if cs.include?("&") && cs.join.include?("&&")
+  text = cs.join
+  named = text.gsub("(?<=", "").gsub("(?<!", "").include?("(?<")
+  __sr_out_of_model("Regexp.linear_time? of this pattern") if named && (text.include?("\\(?") || text.include?("["))
   closes = []
   depth = 0
   square = 0
@@ -136,7 +140,7 @@ def __sr_linear_text(cs)
     elsif c == "["
       square = 1
     elsif c == "("
-      kind = "("
+      kind = named ? ":" : "("
       if d == "?"
         e = cs[i + 2]
         f = cs[i + 3]

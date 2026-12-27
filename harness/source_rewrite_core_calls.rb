@@ -35,7 +35,7 @@ module SourceRewrite
     WARNINGS = "{ deprecated: false, experimental: true, performance: false, strict_unused_block: false }"
     CLASSES = (FUNCTIONS.keys.map(&:first) + CONVERTS.keys + UNALLOCATED + [:Random]).uniq.freeze
     # 足す関数が呼ぶ組み込みのメソッド
-    USES = %i[real imaginary to_i source options chars include? join push pop downcase respond_to? key? merge odd? * / <= to_s class == cos sin].freeze
+    USES = %i[real imaginary to_i source options chars gsub include? join push pop downcase respond_to? key? merge odd? * / <= to_s class == cos sin].freeze
 
     def self.pieces = @pieces ||= Pieces.new("core_calls.rb")
 
@@ -119,6 +119,7 @@ module SourceRewrite
       elsif n.name == :try_convert && as.size == 1 then try_convert(n, k, as[0])
       elsif k == :Hash && n.name == :[] && as.size == 1 && @src.include?("to_ary") && !method_names.include?(:to_hash) then use(n, :hash_pairs, as[0])
       elsif n.name == :eql? && as.size == 1 then @edits[n] = -> { "(#{n.receiver.slice} == (#{text(as[0])}))" }
+      elsif n.name == :allocate && as.empty? && %i[Rational Complex].include?(k) then @edits[n] = -> { "raise(NoMethodError, \"undefined method 'allocate' for class #{k}\")" }
       elsif n.name == :allocate && as.empty? && UNALLOCATED.include?(k) then @edits[n] = -> { "raise(TypeError, \"allocator undefined for #{k}\")" }
       # どちらも外から渡す列から作る（source_rewrite_random_draws.rb）。種を決めた Random.bytes だけは、列が決まる
       elsif k == :Random && n.name == :urandom && as.size == 1 && !code.match?(/\bsrand\b/n) then @edits[n] = -> { "Random.bytes(#{text(as[0])})" }
@@ -157,6 +158,8 @@ module SourceRewrite
 
     def plan
       calls = @nodes.grep(Prism::CallNode).select { |n| NAMES.include?(n.name) && kernel?(n.receiver) && !n.safe_navigation? && !heredocs_in?(n) }
+      # `printf` は、後の段が `print(format(…))` にする
+      calls.reject! { |n| n.name == :printf } if method_names.intersect?(%i[format sprintf print])
       return if calls.empty? || code.match?(/\bBasicObject\b|\brefine\b/n) || @nodes.of(Prism::ModuleNode, Prism::ConstantWriteNode).any? { |n| n.name == :Kernel && !@parent[@parent[n]].is_a?(Prism::ProgramNode) }
 
       @used = {}

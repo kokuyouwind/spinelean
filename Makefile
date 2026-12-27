@@ -150,6 +150,7 @@ check-multi: constant-lookup-check
 check-multi: convert-check
 check-multi: copy-check
 check-multi: core-base-check
+check-multi: core-call-check
 check-multi: core-class-check
 check-multi: core-reopen-check
 check-multi: definition-check
@@ -866,6 +867,11 @@ block-form-check: $(LEAN_DEP)
 .PHONY: constant-lookup-check
 constant-lookup-check: $(LEAN_DEP)
 	$(CRUBY) harness/constant_lookup_check.rb
+
+# 組み込みのクラスとモジュールの名前を書いて呼ぶ形・クラスの木・モジュールの値・RUBY_VERSION などの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-core-calls.md）
+.PHONY: core-call-check
+core-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/core_call_check.rb
 
 # メソッドとブロックの引数の形の残りの書き換えの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-argument-forms.md）
 .PHONY: argument-form-check
