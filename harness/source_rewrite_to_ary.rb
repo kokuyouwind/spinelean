@@ -172,12 +172,23 @@ module SourceRewrite
 
     def output(n, as)
       return if as.all? { plain?(_1) }
-      # 出力しながら to_ary を呼ぶので、to_ary も出力するなら順番が変わる
-      raise GiveUp if !simple?(as) || n.block || n.safe_navigation? || @defs.any? { |d| descendants(d).any? { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts print p putc printf].include?(c.name) } }
+      raise GiveUp if !simple?(as) || n.block || n.safe_navigation?
 
       @used[n.name] = true
-      kind = n.name == :puts ? "deep" : "try"
-      spell(n) { "#{"#{text(n.receiver)}." if n.receiver}#{n.name}(#{as.map { |a| plain?(a) ? text(a) : "#{ARY}_#{kind}(#{text(a)})" }.join(", ")})" }
+      return spell(n) { "#{"#{text(n.receiver)}." if n.receiver}#{n.name}(#{as.map { |a| plain?(a) ? text(a) : "#{ARY}_#{n.name == :puts ? "deep" : "try"}(#{text(a)})" }.join(", ")})" } if n.name != :puts || silent?
+      # `$stdout` を差し替えたファイルでは、puts の行き先を関数の中で決められない
+      raise GiveUp unless n.receiver.nil? && !code.match?(/\$(?:stdout|>)/n)
+
+      @used[:show] = true
+      spell(n) { "#{ARY}_show([#{as.map { |a| text(a) }.join(", ")}])" }
+    end
+
+    # to_ary が、出力も例外もなしに配列を返すと文面からわかるか。そうでなければ、puts は1つ書くごとに次の to_ary を呼ぶ
+    def silent?
+      @defs.all? do |d|
+        body = d.body.is_a?(Prism::StatementsNode) && d.body.body
+        body && body.last.is_a?(Prism::ArrayNode) && descendants(d).none?(Prism::CallNode)
+      end
     end
 
     def create(n, as)
@@ -306,6 +317,7 @@ module SourceRewrite
              "def #{ARY}_deep(x); a = #{ARY}_try(x); a.is_a?(Array) ? a.map { |e| #{ARY}_deep(e) } : a; end",
              "def #{ARY}_level(r, n) = n == 0 ? r : r.map { |e| a = #{ARY}_try(e); a.is_a?(Array) ? #{ARY}_level(a, n - 1) : a }",
              "def #{ARY}_one(x); a = #{ARY}_try(x); a.is_a?(Array) ? a : [a]; end"]
+      out << "$#{ARY}_shown = []; def #{ARY}_shown(x); return puts(\"[...]\") if $#{ARY}_shown.any? { |v| v.equal?(x) }; a = #{ARY}_try(x); return puts(a) unless a.is_a?(Array); begin; $#{ARY}_shown.push(x); a.each { |e| #{ARY}_shown(e) }; ensure; $#{ARY}_shown.pop; end; nil; end; def #{ARY}_show(xs); xs.each { |x| #{ARY}_shown(x) }; nil; end" if @used[:show]
       out << "def #{ARY}_call(x) = x.respond_to?(:#{NAME}) ? x.#{NAME} : x.to_ary" if @used[:to_ary]
       use(:join, 1) if @used.key?([:*, 1])
       @used.each_key { |k| out << helper(*k) if k.is_a?(Array) }

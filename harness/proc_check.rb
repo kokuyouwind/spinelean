@@ -180,6 +180,20 @@ rescue SpinelAst::Unsupported
   false
 end
 
+# `f.call(*xs, k: 1)` で数が合わないとき、CRuby は `&b` などのない単純なラムダでだけ、キーワードを数えずに given を1つ少なく言う。
+# 書き換えで `&b` が消えるとこの数だけが変わる。意味論はこの形を対象外で止めるので、読めない文面でこの違いだけなら同じとみなす。
+# 違ってよい行は、この形の呼び出しの数まで（呼び出しは1行に1つ）
+def same_but_given?(before, after, source, rewritten)
+  calls = source.lines.count { _1.match?(/\bf\d+(?:\.call\(|\.\(|\[).*\*.*\w: /) }
+  return false if calls.zero? || readable?(rewritten)
+
+  a, b = [before, after].map(&:lines)
+  a.size == b.size && a.zip(b).count { |x, y| x != y } <= calls && a.zip(b).all? do |x, y|
+    given = [x, y].map { |l| l[/\Awrong number of arguments \(given (\d+),/, 1].to_i }
+    x == y || (given[0] == given[1] + 1 && x.sub(/given \d+/, "") == y.sub(/given \d+/, ""))
+  end
+end
+
 rng = Random.new(opts[:seed])
 changed = 0
 unread = 0
@@ -198,7 +212,7 @@ opts[:count].times do |i|
   unread += 1 unless readable?(rewritten)
   after, status = output(rewritten)
   cut += 1 if status == 3
-  next if status == 3 ? before.start_with?(after) : status == 0 && before == after
+  next if status == 3 ? before.start_with?(after) : status == 0 && (before == after || same_but_given?(before, after, source, rewritten))
 
   puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後（終了ステータス #{status}）", after
   abort "proc-check: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"

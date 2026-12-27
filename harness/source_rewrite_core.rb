@@ -1379,7 +1379,7 @@ module SourceRewrite
       @plain.each_key do |name|
         kind, copy = COPIES[name]
         ks = order.select { |k| kind.nil? || @subs[k] <= kind }
-        out << "def #{PREFIX}copy_#{name}(r) = #{ks.map { |k| "#{PREFIX}is_#{k}(r) ? #{copy || tagged_copy(k, "r.#{name}")} : " }.join}r.#{name}"
+        out << "def #{PREFIX}copy_#{name}(r) = #{ks.map { |k| "#{PREFIX}is_#{k}(r) ? #{copy || tagged_copy(k, "r.#{name}")} : " }.join}#{name == :to_s && @spelled && @groups.key?(:inspect) ? "#{PREFIX}core_to_s(r)" : "r.#{name}"}"
       end
       out << "def #{PREFIX}class(r) = #{order.map { |k| "#{PREFIX}is_#{k}(r) ? #{k} : " }.join}r.class" if @asks_class
       out += ivar_helpers + like_helper + trap_helpers + class_guard

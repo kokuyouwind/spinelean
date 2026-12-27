@@ -246,7 +246,8 @@ module SourceRewrite
           seen << n.expression.unescaped.to_sym if n.expression.is_a?(Prism::SymbolNode) && [call.respond_to?(:receiver) ? call.receiver : nil, *(call.arguments&.arguments || [])].compact.any? { missing_flow.bits(_1) != 0 }
         end
       end
-      seen = seen.uniq
+      # 意味論の対象外の印は、前の段が足したもので、method_missing に届く呼び出しではない
+      seen = seen.uniq - [:"#{PREFIX}out_of_model"]
       hidden = hidden_names
       raise GiveUp if hidden.any? { |m| seen.include?(m) && explicit?(m) }
 
