@@ -79,7 +79,7 @@ module SourceRewrite
 
     # クラスの側の to_s・name・include? と、どこかの ==・=== などの定義。ふつうのオブジェクトの to_s などは、足す関数が呼ばない
     def redefined?
-      return true if blank? || defines_any?(OWN - %i[to_s name include? ==]) || defines_on_object?(OWN)
+      return true if blank? || undone?(OWN) || defines_any?(OWN - %i[to_s name include? ==]) || defines_on_object?(OWN)
 
       @nodes.of(Prism::SingletonClassNode, Prism::ModuleNode, Prism::ClassNode).any? { |c| class_value_body?(c) && descendants(c).any? { |d| d.is_a?(Prism::DefNode) && OWN.include?(d.name) } } ||
         @nodes.of(Prism::ClassNode).any? { |c| %i[String Array].include?(c.name) && descendants(c).any? { |d| d.is_a?(Prism::DefNode) && OWN.include?(d.name) } }

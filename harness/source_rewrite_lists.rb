@@ -42,6 +42,8 @@ module SourceRewrite
     def plan
       @class_asks = class_asks
       return unless code.match?(WORDS) || @class_asks.any?
+      # BEGIN は、書いた場所より前に動く
+      return if @nodes.any?(Prism::PreExecutionNode)
       return if @nodes.grep(Prism::DefNode).any? { |n| ((LISTS + ASKS + %i[method_added singleton_method_added inherited included extended prepended]).include?(n.name)) }
 
       # `method(:attr_reader)` のように名前で渡すものと、`include` などを定義し直すもの
@@ -66,13 +68,13 @@ module SourceRewrite
     def changes?(n)
       case n
       when Prism::DefNode, Prism::AliasMethodNode, Prism::UndefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then true
-      when Prism::CallNode
-        return true if CHANGING.include?(n.name) || maker?(n)
-
-        %i[send __send__ public_send].include?(n.name) && (as = arguments(n)).any? && !(as[0].is_a?(Prism::SymbolNode) && !CHANGING.include?(as[0].unescaped.to_sym)) && !sent_to_object?(n)
+      when Prism::CallNode then CHANGING.include?(n.name) || maker?(n) || (unknown_send?(n) && !sent_to_object?(n))
       else false
       end
     end
+
+    # `x.send(…)` が、表を変えるメソッドを呼びうるか
+    def unknown_send?(n) = %i[send __send__ public_send].include?(n.name) && (as = arguments(n)).any? && !(as[0].is_a?(Prism::SymbolNode) && !CHANGING.include?(as[0].unescaped.to_sym))
 
     def maker?(n) = n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantReadNode) && MAKERS[n.receiver.name] == n.name
 
@@ -506,7 +508,7 @@ module SourceRewrite
         writes = @nodes.select { |w| w.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) && w.name == r.name }
         return nil unless writes.size == 1 && writes[0].is_a?(Prism::LocalVariableWriteNode) && @nodes.none? { |p| p.class.name.include?("Parameter") && p.respond_to?(:name) && p.name == r.name }
         # その値だけのメソッド
-        return nil if @nodes.of(Prism::DefNode, Prism::CallNode).any? { |x| x.is_a?(Prism::DefNode) && x.receiver && !x.receiver.is_a?(Prism::SelfNode) || (x.is_a?(Prism::CallNode) && %i[extend define_singleton_method singleton_class instance_eval].include?(x.name) && x.receiver) }
+        return nil if @nodes.of(Prism::DefNode, Prism::CallNode).any? { |x| x.is_a?(Prism::DefNode) && x.receiver && !x.receiver.is_a?(Prism::SelfNode) || (x.is_a?(Prism::CallNode) && %i[extend define_singleton_method singleton_class instance_eval].include?(x.name) && x.receiver) || (x.is_a?(Prism::CallNode) && unknown_send?(x)) }
 
         r = writes[0].value
       end

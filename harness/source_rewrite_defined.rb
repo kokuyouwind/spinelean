@@ -602,7 +602,7 @@ module SourceRewrite
     # クラスの本体に直接書いた attr_reader などの名前
     def accessors(c)
       (c.body.is_a?(Prism::StatementsNode) ? c.body.body : []).grep(Prism::CallNode).select { |n| n.receiver.nil? && %i[attr_reader attr_writer attr_accessor].include?(n.name) }
-                                                             .flat_map { |n| n.arguments.arguments.flat_map { |a| [*(a.unescaped.to_sym unless n.name == :attr_writer), *(:"#{a.unescaped}=" unless n.name == :attr_reader)] } }
+                                                             .flat_map { |n| (n.arguments&.arguments || []).flat_map { |a| [*(a.unescaped.to_sym unless n.name == :attr_writer), *(:"#{a.unescaped}=" unless n.name == :attr_reader)] } }
     end
 
     # include や extend した、このファイルにないモジュールのどれかが、メソッド name を持つか

@@ -411,6 +411,9 @@ module SourceRewrite
     def self_table(k, n)
       # モジュールの定義し直しは、extend でクラス自身の答えになりうる
       return nil if (@owned.keys + @missing.keys).any? { |m| spaces[m][0].is_a?(Prism::ModuleNode) }
+      # BEGIN は、書いた場所より前に動く
+      return nil if enclosing(n, Prism::PreExecutionNode)
+
       later = late_names
       # その場で動く文より前に書いた def は、もうある
       later -= tops.select { |d| d.is_a?(Prism::DefNode) && d.location.end_offset <= n.location.start_offset }.map { _1.name.to_s } if enclosing(n, Prism::DefNode).nil?

@@ -34,7 +34,7 @@ class KindsProgram < ReflectionProgram
   VALUES = ["A.new", "B.new", "C.new", "S.new(1)", "1", "2.5", "2**70", "nil", "true", "\"s\"", ":y", "[1]", "{ a: 1 }", "(1..2)", "A", "M", "String", "/x/", "->(x) { x }", "Comparable", "ArgumentError.new(\"m\")", "Class", "Module", "3r", "\"ab\".match(/a/)"].freeze
   KINDS = ["A", "B", "C", "M", "N", "S", "Integer", "Float", "Numeric", "String", "Symbol", "Array", "Hash", "Range", "NilClass", "TrueClass", "Object", "Comparable", "Enumerable", "Kernel", "Class", "Module", "Regexp", "MatchData", "Proc", "StandardError", "Exception", "Struct", "BasicObject", "Rational"].freeze
   ODD = ["1", "nil", "\"A\"", ":A", "A.new", "[A]"].freeze
-  EXTRA = ["class A; def to_s = \"a\"; end", "class C; def ==(o) = true; end", "class B; def is_a?(k) = :own; end", "class C; def class = A; end", "module N; def kind_of?(k) = 7; end"].freeze
+  EXTRA = ["class A; def to_s = \"a\"; end", "class C; def ==(o) = true; end", "class B; def is_a?(k) = :own; end", "class C; def class = A; end", "module N; def kind_of?(k) = 7; end", "class A; undef is_a?; end", "class B; undef_method :instance_of?; end"].freeze
 
   def lines
     ks = few(chance(0.7) ? KINDS - %w[Class Module Kernel Comparable Enumerable] : KINDS, @rng.rand(3..7)) + (chance(0.3) ? [pick(ODD)] : [])
@@ -51,7 +51,7 @@ class IvarsProgram < ReflectionProgram
   OBJECTS = ["A.new", "B.new(2)", "1", "nil", "\"s\"", "[1]", ":y", "2.5", "(1..2)", "A", "Object.new"].freeze
 
   def lines
-    ["class A", "  #{pick(["", "attr_accessor :a"])}", "  def initialize(a = 1) = (@a = a#{"; @b = nil" if chance(0.4)})", "  def put(n, v) = instance_variable_set(n, v)", "  def take(n) = instance_variable_get(n)", "  def has(n) = #{pick(["instance_variable_defined?(n)", "self.instance_variable_defined?(n)"])}", "  def all = instance_variables", "end",
+    ["class A", "  #{pick(["", "attr_accessor :a"])}", "  def initialize(a = 1) = (@a = a#{"; @b = nil" if chance(0.4)})", "  def put(n, v) = instance_variable_set(n, v)", "  def take(n) = instance_variable_get(n)", "  def has(n) = #{pick(["instance_variable_defined?(n)", "self.instance_variable_defined?(n)"])}", "  def all = instance_variables", ("  def frozen? = (puts \"asked\"; false)" if chance(0.1)), "end",
      "class B < A; def late = (@late = 1); end",
      "xs = [#{few(OBJECTS, 4).join(", ")}]", "ns = [#{few(NAMES, 4).join(", ")}]",
      "xs.each { |x| ns.each { |n| #{tried(pick(["x.instance_variable_get(n)", "x.instance_variable_defined?(n)", "[n].map { |m| x.instance_variable_get(m) }"]))} } }",
@@ -76,14 +76,14 @@ class DefinedsProgram < ReflectionProgram
 end
 
 class TextsProgram < ReflectionProgram
-  TEXTS = ["\"t\"", "\"<\#{name}>\"", "\"[\#{self.to_s}]\"", "5", "nil", ":sym", "+\"mut\"", "\"é\"", "@label.to_s", "(puts :called; \"c\")", "inspect.size.to_s", "\"\""].freeze
+  TEXTS = ["\"t\"", "\"<\#{name}>\"", "\"[\#{self.to_s}]\"", "5", "nil", ":sym", "+\"mut\"", "\"é\"", "@label.to_s", "(puts :called; \"c\")", "inspect.size.to_s", "\"\"", "__method__.to_s"].freeze
 
   # 例外の文面を見るファイルは、クラスの name・inspect を呼びうるので読まない
   def tried(call) = chance(0.03) ? super : "begin; p((#{call})); rescue StandardError => e; puts e.class; end"
 
   def lines
     ks = %w[A B C M]
-    ["class A#{own}\nend", "class B#{" < A" if chance(0.6)}#{own if chance(0.5)}\nend", "class C; end", "module M#{own if chance(0.5)}\nend", "class Err < StandardError#{own if chance(0.05)}\nend",
+    ["class A#{own}\nend", "class B#{" < A" if chance(0.6)}#{own if chance(0.5)}\nend", "class C; end", "class Tag; def name = +\"tag\"; end", "module M#{own if chance(0.5)}\nend", "class Err < StandardError#{own if chance(0.05)}\nend",
      ("class A; def self.label = [name, to_s, inspect, self]; end" if chance(0.4)),
      "ks = [#{few(ks + ["Integer", "String", "nil", "1", "\"s\"", ":y", "[A]", "{ B => 1 }", "Err", "Comparable"], 5).join(", ")}]",
      many(3..7) { tried(use) }, "ks.each { |k| #{pick(["puts k", "p k", "puts \"\#{k}\"", "print k, \"|\"", "p k.to_s", "puts k.inspect", "p [k, k]", "p({ k => k })", "puts [k, [k]]", "p k.name", "p [k].join(\"-\")", "p k.to_s.size", "puts k, k"])} }"]
@@ -99,7 +99,7 @@ class TextsProgram < ReflectionProgram
     "\n  @label = 7\n  #{defs.join("\n  ")}"
   end
 
-  def use = pick(["A.name", "B.to_s", "C.inspect", "M.name", "\"\#{A}\#{B}\"", "[A, B, C, M]", "[[A], { a: B, \"k\" => M, C => A }]", "ks.map(&:to_s)", "ks.map(&:inspect)", "[A, B, C].map(&:name)", "A.new.class", "B.new.class.name", "[B, A].join(\", \")", "A == ks[0]", "ks.inspect", "ks.to_s", "ks[0].name", "Err.new(\"m\")", "Err.new(\"m\").class.name", "A.new.is_a?(ks[0])", "A.to_s + \"!\"", "A.name.frozen?", "C.name.size", "a = [A]; a << a; a", "[A, B].sort_by(&:name)", "[A, B].map { |k| k.name }"])
+  def use = pick(["A.name", "B.to_s", "C.inspect", "M.name", "\"\#{A}\#{B}\"", "[A, B, C, M]", "[[A], { a: B, \"k\" => M, C => A }]", "ks.map(&:to_s)", "ks.map(&:inspect)", "[A, B, C].map(&:name)", "A.new.class", "B.new.class.name", "[B, A].join(\", \")", "A == ks[0]", "ks.inspect", "ks.to_s", "ks[0].name", "Err.new(\"m\")", "Err.new(\"m\").class.name", "A.new.is_a?(ks[0])", "A.to_s + \"!\"", "A.name.frozen?", "C.name.size", "a = [A]; a << a; a", "[A, B].sort_by(&:name)", "[A, B].map { |k| k.name }", "[A].join(1)", "Tag.new.name.frozen?", "[Tag.new, A][0].name.frozen?"])
 end
 
 class ListsProgram < ReflectionProgram
@@ -110,19 +110,21 @@ class ListsProgram < ReflectionProgram
     late = chance(0.4)
     ["module M; def g = 1; def m2 = 2; end", "class A\n#{body}end", "class B#{" < A" if chance(0.6)}\n#{"  include M\n" if chance(0.4)}#{body}end",
      "def ask(k, n) = #{pick(["k.method_defined?(n)", "k.private_method_defined?(n)", "k.instance_methods(false).include?(n)", "k.public_method_defined?(n, false)", "k&.method_defined?(n)"])}", "def names(k) = k.#{pick(%w[instance_methods public_instance_methods])}(false)",
-     many(0..2) { tried(use) }, ("class #{pick(%w[A B])}; def late = 1; end" if late), "ks = [#{few(["A", "B", "nil", "1", "\"s\"", "String"] + (chance(0.3) ? ["M"] : []), 3).join(", ")}]", many(3..6) { tried(use) },
+     many(0..2) { tried(use) }, ("class Shown; def initialize = p(A.method_defined?(:late)); def to_s = B.method_defined?(:late).to_s; end; puts Shown.new" if chance(0.1)), ("class #{pick(%w[A B])}; def late = 1; end" if late), "ks = [#{few(["A", "B", "nil", "1", "\"s\"", "String"] + (chance(0.3) ? ["M"] : []), 3).join(", ")}]", many(3..6) { tried(use) },
      "ks.each { |k| #{tried(on("k"))} }", "ks = [A, B]" * (chance(0.5) ? 1 : 0), "ks.each { |k| #{tried(on("k"))} }"]
   end
 
   private
 
-  def body = "#{few(["  def f = 1\n", "  def g(x) = x\n", "  attr_accessor :w\n", "  private def h = 1\n", "  protected\n  def h = 3\n", "  def initialize = @w = 1\n", "  private\n  def f = 2\n", "  def self.f = 1\n", "  def e = 1\n  alias h e\n", "  def late? = 1\n"], @rng.rand(1..3)).join}"
+  def body = "#{few(["  def f = 1\n", "  def g(x) = x\n", "  attr_accessor :w\n", "  private def h = 1\n", "  protected\n  def h = 3\n", "  def initialize = @w = 1\n", "  private\n  def f = 2\n", "  def self.f = 1\n", "  def e = 1\n  alias h e\n", "  def late? = 1\n", *("  def method_missing(m, *) = m\n" if chance(0.1))], @rng.rand(1..3)).join}"
 
   def on(k)
     m = pick(ASKS)
     return "#{k}.#{m}(#{pick([":#{pick(NAMES)}", "\"#{pick(NAMES)}\"", "[:f, :zz][0]", "%w[g h].last"])}#{pick(["", "", ", false", ", true"])})" if m.end_with?("?")
 
-    "#{k}.#{m}(#{m.start_with?("private") ? "false" : pick(["false", "false", "false", ""])})#{pick([".sort", ".size", ".sort.first(3)", ".include?(:f)", ".map(&:to_s).sort", ".empty?", ".sort.map { |x| x.to_s }"])}"
+    own = m.start_with?("private") || chance(0.75)
+    # 途中で抜けると、並びの順が見える。継いだものも入る一覧の順は、クラスの開き直しを1つにまとめると変わるので、自分のものだけで試す
+    "#{k}.#{m}(#{"false" if own})#{pick([".sort", ".size", ".sort.first(3)", ".include?(:f)", ".map(&:to_s).sort", ".empty?", ".sort.map { |x| x.to_s }", *(".map { |x| break [x] }.sort" if own)])}"
   end
 
   def use = pick([on(pick(%w[A B M])), on("[A, B][#{@rng.rand(2)}]"), "ask(A, :#{pick(NAMES - ["w="])})", "ask([B, A][0], \"#{pick(NAMES)}\")", "names(A).sort", "names(B).size", "A.respond_to?(:#{pick(%w[f new zz name])})", "B.new.respond_to?(:#{pick(%w[f h late])})", "(ms = A.instance_methods(false); 1)"])
@@ -133,13 +135,13 @@ class IdsProgram < ReflectionProgram
 
   def lines
     ["class A; def initialize(v = nil) = @v = v; attr_accessor :v; def me = self; def same?(o) = object_id == o.object_id; end" .sub(chance(0.8) ? / def same\?.*?;(?= end)/ : /\z/, ""),
-     "o = A.new", "x = #{pick(MADE.first(12))}", "y = #{pick(MADE.first(14))}", "z = #{pick(MADE)}", "id = #{pick(%w[x y z])}.object_id", "def same(a, b) = a.object_id == b.object_id",
+     "o = A.new", "x = #{pick(MADE.first(12))}", "y = #{pick(MADE.first(14))}", "z = #{pick(MADE)}", "id = #{pick(%w[x y z])}.object_id", "def other(k) = (if k; id = true.object_id; 0; end; id == nil.object_id)", "def same(a, b) = a.object_id == b.object_id",
      "o.v = x" * (chance(0.6) ? 1 : 0), many(4..8) { tried(use) }]
   end
 
   private
 
-  def use = pick(["x.object_id == y.object_id", "y.object_id != z.object_id", "x.object_id == id", "id == z.object_id", "z&.object_id == x.object_id", "x.object_id == nil&.object_id", "z&.object_id == y&.object_id", "same(x, x)", "same(y, z)", "same(o.me, o)", "o.v.object_id == x.object_id", "[x, y].first.object_id == x.object_id", "[x, y, x].map(&:object_id).uniq.size", "x.object_id.equal?(x.object_id)", "x.object_id.eql?(y.object_id)", "x.object_id == nil.object_id", "x.dup.object_id == x.object_id", "x.object_id.is_a?(Integer)", "(x << 1; x.object_id == id)", "!(x.object_id == z.object_id)", "[z].include?(x) && z.object_id == id", "o.object_id == o.me.object_id"])
+  def use = pick(["x.object_id == y.object_id", "y.object_id != z.object_id", "x.object_id == id", "id == z.object_id", "z&.object_id == x.object_id", "x.object_id == nil&.object_id", "z&.object_id == y&.object_id", "same(x, x)", "same(y, z)", "same(o.me, o)", "o.v.object_id == x.object_id", "[x, y].first.object_id == x.object_id", "[x, y, x].map(&:object_id).uniq.size", "x.object_id.equal?(x.object_id)", "x.object_id.eql?(y.object_id)", "x.object_id == nil.object_id", "x.dup.object_id == x.object_id", "x.object_id.is_a?(Integer)", "(x << 1; x.object_id == id)", "!(x.object_id == z.object_id)", "[z].include?(x) && z.object_id == id", "o.object_id == o.me.object_id", "other(false)", "other(true)"])
 end
 
 KINDS = { "kinds" => KindsProgram, "ivars" => IvarsProgram, "defineds" => DefinedsProgram, "texts" => TextsProgram, "lists" => ListsProgram, "ids" => IdsProgram }.freeze

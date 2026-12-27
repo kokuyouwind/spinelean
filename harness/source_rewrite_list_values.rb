@@ -63,6 +63,8 @@ module SourceRewrite
       return if reverse_redefined?
       return unless ASKS.include?(n.name) ? as.size.between?(1, 2) : %i[instance_methods public_instance_methods private_instance_methods protected_instance_methods].include?(n.name) && as.size == 1 && as[0].is_a?(Prism::FalseNode)
 
+      return if renewed_constants?
+
       answers = asked_spaces.to_h do |name, k|
         [name, answer_of(n, k, path)]
       end
@@ -74,6 +76,12 @@ module SourceRewrite
       own = @spaces.reject { |name, k| k.is_a?(Core) || (!k.is_a?(Class) && !module_value?(name)) }
       @core_values ||= (@nodes.grep(Prism::ConstantReadNode).map { |c| c.name.to_s } + @nodes.grep(Prism::StringNode).map { |c| c.unescaped }).uniq.select { |c| CORE_VALUES.include?(c) && !own_name?(c) }
       own.merge(@core_values.to_h { |c| [c, Object.const_get(c)] })
+    end
+
+    # クラスの名前に、別のクラスを入れ直しうるか。値がどちらのクラスかは、名前ではわからない
+    def renewed_constants?
+      made = @nodes.of(Prism::ConstantWriteNode).map(&:name)
+      code.match?(/\bremove_const\b/n) || made.uniq.size != made.size || made.intersect?(@nodes.of(Prism::ClassNode, Prism::ModuleNode).map(&:name))
     end
 
     def own_name?(name) = @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).any? { |c| c.name.to_s == name }
@@ -138,7 +146,8 @@ module SourceRewrite
              when Prism::DefNode then top.name if top.receiver.nil?
              when Prism::LocalVariableWriteNode then top.name if at_top_block?(n, top)
              end
-      return [0, all.size] if made.nil?
+      # `initialize`・`to_s` などは、名前を書かなくても組み込みの操作が呼ぶ
+      return [0, all.size] if made.nil? || top.is_a?(Prism::DefNode) && called_unnamed?(made)
 
       at = all.each_index.reject { |i| all[i].equal?(top) || [all[i], *descendants(all[i])].none? { |x| mentions?(x, made) } }
       return [all.size + 1, all.size + 1] if at.empty?
@@ -147,6 +156,8 @@ module SourceRewrite
       last = !kept?(n, top) && at.all? { |i| [all[i], *descendants(all[i])].all? { |x| !mentions?(x, made) || called_now?(x) } }
       [at[0] + 1, last ? at[-1] + 1 : all.size]
     end
+
+    def called_unnamed?(name) = IMPLICIT_CALLERS.key?(name.to_s) || CoreMethods::OBJECT.include?(name.to_s) || %i[initialize initialize_copy initialize_dup initialize_clone method_missing respond_to_missing? inherited].include?(name)
 
     # 問い n が、top の中の、後で動きうるブロックか Enumerator の中にあるか。top を呼んだ後でも動く
     def kept?(n, top)
@@ -234,7 +245,9 @@ module SourceRewrite
       end
       # ほかの段が、名前だけを見て止まらないように、逆さに書く
       message = "\"undefined method '\#{\"#{n.name.to_s.reverse}\".reverse}' for \#{k.nil? ? \"nil\" : k == true ? \"true\" : k == false ? \"false\" : \"an instance of \#{k.class}\"}\""
-      (@list_helpers ||= []) << "def #{name}(k#{", m" if asks}#{", i" if extra}) = #{rows.join}k.class == Class || k.class == Module ? #{stop} : raise(NoMethodError, #{message}); "
+      # 自分の method_missing が答えることがある
+      missing = "true ? #{PREFIX}out_of_model(\"a method that may be missing\") : " if method_names.include?(:method_missing)
+      (@list_helpers ||= []) << "def #{name}(k#{", m" if asks}#{", i" if extra}) = #{rows.join}k.class == Class || k.class == Module ? #{stop} : #{missing}raise(NoMethodError, #{message}); "
 
       @edits[n] = lambda do
         call = ->(r) { "#{name}(#{[r, *(text(as[0]) if asks), *(text(as[1]) if extra)].join(", ")})" }
@@ -262,6 +275,11 @@ module SourceRewrite
       w.is_a?(Prism::LocalVariableWriteNode) && @parent[w].is_a?(Prism::StatementsNode) && !@parent[w].body.last.equal?(w) && @nodes.of(Prism::LocalVariableReadNode).all? { |r| r.name != w.name || unordered_use?(r) || sorted_later?(r) }
     end
 
+    # 値を作るだけの文。`return`・`break`・代入などは、並びの順が見える
+    VALUE_NODES = [Prism::BlockNode, Prism::StatementsNode, Prism::BlockParametersNode, Prism::ParametersNode, Prism::RequiredParameterNode, Prism::NumberedParametersNode, Prism::ItParametersNode, Prism::LocalVariableReadNode,
+                   Prism::ItLocalVariableReadNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::EmbeddedStatementsNode, Prism::SymbolNode, Prism::IntegerNode, Prism::ParenthesesNode].freeze
+    private_constant :VALUE_NODES
+
     # `ms.map(&:to_s).sort` か。ブロックは、値だけから決まる呼び出しを1つずつするだけ
     def sorted_later?(n)
       up = @parent[n]
@@ -270,7 +288,7 @@ module SourceRewrite
       b = up.block
       pure = case b
              when Prism::BlockArgumentNode then b.expression.is_a?(Prism::SymbolNode) && %w[to_s to_sym size length].include?(b.expression.unescaped)
-             when Prism::BlockNode then descendants(b).all? { |x| !x.is_a?(Prism::CallNode) || (x.receiver && x.block.nil? && x.arguments.nil? && %i[to_s to_sym size length].include?(x.name)) } && descendants(b).none? { |x| x.class.name.include?("Write") }
+             when Prism::BlockNode then descendants(b).all? { |x| x.is_a?(Prism::CallNode) ? x.receiver && x.block.nil? && x.arguments.nil? && %i[to_s to_sym size length].include?(x.name) : VALUE_NODES.include?(x.class) }
              else false
              end
       pure && unordered_use?(up)

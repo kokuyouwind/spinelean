@@ -615,6 +615,15 @@ module SourceRewrite
       end.uniq.freeze
     end
 
+    # names のどれかを、`undef is_a?`・`undef_method :is_a?` などで取り消しうるか。名前がわからなければ、どれでもありうる
+    def undone?(names)
+      @nodes.of(Prism::UndefNode, Prism::CallNode).any? do |n|
+        next false unless n.is_a?(Prism::UndefNode) || %i[undef_method remove_method].include?(n.name)
+
+        (n.is_a?(Prism::UndefNode) ? n.names : n.arguments&.arguments || []).any? { |a| !(a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) || names.include?(a.unescaped.b.to_sym) }
+      end
+    end
+
     # 値の分類と、例外の文に出るクラスの名前に使うメソッド。定義し直してあると、書き換えた後だけそれを呼ぶ
     CLASSIFIERS = %i[class is_a? nil?].freeze
     CLASS_TEXTS = %i[name to_s].freeze

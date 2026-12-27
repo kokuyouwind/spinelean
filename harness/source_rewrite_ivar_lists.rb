@@ -32,7 +32,7 @@ module SourceRewrite
       calls = @nodes.grep(Prism::CallNode).select { |n| list?(n) }
       # 名前が実行時に決まり、`send(:instance_variable_set, …)` もあると、ReflectionPass が書き換えないので、入れた変数の名前がわからない
       return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| named_set?(n) } && @nodes.grep(Prism::CallNode).any? { |n| n.name == :instance_variable_set && !named?(n.arguments&.arguments&.first) }
-      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.include?(:instance_variables)
+      return if calls.empty? || helpers_redefined? || code.match?(CHANGES) || defined_names.intersect?(%i[instance_variables frozen?])
 
       # 名前のわからない変数
       return if @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && %i[attr_writer attr_accessor].include?(n.name) && (n.arguments&.arguments || []).any? { |a| !named?(a) && !(a.is_a?(Prism::SplatNode) && a.expression.is_a?(Prism::ArrayNode) && a.expression.elements.all? { named?(_1) }) } }

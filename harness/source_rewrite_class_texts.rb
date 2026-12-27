@@ -146,7 +146,8 @@ module SourceRewrite
     def block_symbol?(s) = (c = @parent[@parent[s]]).is_a?(Prism::CallNode) && c.receiver && !c.safe_navigation? && YieldPass::ONE.include?(c.name) && !method_names.include?(c.name)
 
     def rename(d)
-      raise GiveUp unless d.body.is_a?(Prism::StatementsNode)
+      # 改名すると、本体の `__method__` の答えが変わる
+      raise GiveUp if !d.body.is_a?(Prism::StatementsNode) || descendants(d).any? { |x| x.is_a?(Prism::CallNode) && %i[__method__ __callee__].include?(x.name) }
 
       head = "def #{"self." if d.receiver}#{own(d.name)}"
       @edits[d] = -> { d.equal_loc ? padded(d, "#{head} = (#{text(d.body)}", ")") : padded(d, "#{head}; #{text(d.body)}", "; end") }
@@ -298,11 +299,11 @@ module SourceRewrite
         ms.any? { |m| descendants(m).any? { |x| x.is_a?(Prism::SelfNode) && !@parent[x].is_a?(Prism::DefNode) } || descendants(m).any? { |x| x.is_a?(Prism::CallNode) && x.receiver.nil? && @owned.include?(x.name) } }
     end
 
-    # 組み込みの name は凍結した文字列。frozen? を尋ねるファイルでは、意味論が答えられるように、同じ中身の凍結した文字列を作る
+    # 組み込みのクラスの name は凍結した文字列。frozen? を尋ねるファイルでは、意味論が答えられるように、同じ中身の凍結した文字列を作る
     def frozen_name
       return "k.name" if !code.match?(/\bfrozen\?/n) || code.match?(/\b(?:equal\?|object_id|__id__|compare_by_identity)/n)
 
-      "(n = k.name; n.is_a?(String) ? \"\#{n}\".freeze : n)"
+      "(n = k.name; n.is_a?(String) && (k.class == Class || k.class == Module) ? \"\#{n}\".freeze : n)"
     end
 
     def helper_text(kind)
@@ -325,7 +326,8 @@ module SourceRewrite
       when :puts_all then "def #{name}(xs); xs.each { |x| #{helper(:puts)}(x) }; nil; end"
       when :print_all then "def #{name}(xs); xs.each { |x| print(#{helper(:text)}(x)) }; nil; end"
       when :items then "def #{name}(v) = v.is_a?(Array) || v.is_a?(Range) ? v : #{PREFIX}out_of_model(\"a block made of a Symbol for a receiver that is not an Array\")"
-      when :join then "def #{name}(v, *s) = #{helper(:show)}(v).join(*s)"
+      # 区切りの文字列は、中身の to_s を呼ぶ前に確かめられる
+      when :join then "def #{name}(v, *s); [\"\"].join(*s) if v.is_a?(Array) && !v.empty?; #{helper(:show)}(v).join(*s); end"
       when :show then "$#{name} = []; def #{name}(k); return #{helper(:text)}(k) unless k.is_a?(Array); raise(ArgumentError, \"recursive array join\") if $#{name}.any? { |x| x.equal?(k) }; begin; $#{name}.push(k); k.map { |v| #{name}(v) }; ensure; $#{name}.pop; end; end"
       end
     end

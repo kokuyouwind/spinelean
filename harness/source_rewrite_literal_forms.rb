@@ -156,7 +156,7 @@ module SourceRewrite
 
       r = n.receiver
       if r.is_a?(Prism::LocalVariableReadNode)
-        ws = @nodes.select { |w| (w.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) || w.class.name.include?("Parameter")) && w.respond_to?(:name) && w.name == r.name }
+        ws = @nodes.select { |w| (w.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) || w.class.name.include?("Parameter") || w.is_a?(Prism::BlockLocalVariableNode)) && w.respond_to?(:name) && w.name == r.name }
         # 1度だけ、呼び出しより前にトップレベルで入れた変数
         return unless ws.size == 1 && ws[0].is_a?(Prism::LocalVariableWriteNode) && @parent[@parent[ws[0]]].is_a?(Prism::ProgramNode) && ws[0].location.end_offset <= n.location.start_offset
 
@@ -174,7 +174,7 @@ module SourceRewrite
       when Prism::LambdaNode then r.opening_loc
       when Prism::CallNode
         kernel = r.receiver.nil? && %i[proc lambda].include?(r.name) && !@made.include?(r.name)
-        r.block.opening_loc if r.block.is_a?(Prism::BlockNode) && r.arguments.nil? && (kernel || (r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && r.receiver.name == :Proc))
+        r.block.opening_loc if r.block.is_a?(Prism::BlockNode) && r.arguments.nil? && (kernel || (r.name == :new && !@made.include?(:new) && r.receiver.is_a?(Prism::ConstantReadNode) && r.receiver.name == :Proc))
       end
     end
 

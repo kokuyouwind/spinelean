@@ -53,14 +53,17 @@ module SourceRewrite
     def safe_id?(n) = n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil? && n.safe_navigation?
 
     # 番号か、番号だけを入れた変数か
-    def id_value?(n) = id?(n) || safe_id?(n) || (n.is_a?(Prism::LocalVariableReadNode) && @held.include?(n.name))
+    def id_value?(n) = id?(n) || safe_id?(n) || (n.is_a?(Prism::LocalVariableReadNode) && @held.include?(variable(n)))
+
+    # 変数の名前と、それを持つ def などの組。同じ名前でも、def の中と外では別の変数
+    def variable(n) = [n.name, enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)&.location&.start_offset]
 
     # `id = a.object_id` の id を、番号との比較だけに使うなら、番号の代わりに a を入れておく
     def held_ids
-      all = @nodes.select { |n| n.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) || ((n.class.name.include?("Parameter") || n.is_a?(Prism::BlockLocalVariableNode)) && n.respond_to?(:name)) }.group_by(&:name)
+      all = @nodes.select { |n| n.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) || ((n.class.name.include?("Parameter") || n.is_a?(Prism::BlockLocalVariableNode)) && n.respond_to?(:name)) }.group_by { |n| variable(n) }
       @held = all.select { |_, ws| ws.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && id?(w.value) && dropped?(w) } }.keys
       loop do
-        bad = @nodes.grep(Prism::LocalVariableReadNode).select { |r| @held.include?(r.name) && !((c = comparing(r)) && id_value?(c.receiver) && id_value?(c.arguments.arguments[0]) && all[r.name].any? { |w| ran?(w, r) }) }.map(&:name)
+        bad = @nodes.grep(Prism::LocalVariableReadNode).select { |r| @held.include?(variable(r)) && !((c = comparing(r)) && id_value?(c.receiver) && id_value?(c.arguments.arguments[0]) && all[variable(r)].any? { |w| ran?(w, r) }) }.map { |r| variable(r) }
         break if bad.empty?
 
         @held -= bad
