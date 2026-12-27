@@ -32,7 +32,7 @@ module SourceRewrite
     # 1つのメソッドの定義。klass は開いたクラス、stmt はそのトップレベルの文
     # 組み込みのメソッドの別名（`alias old_size size`）なら、node は nil で original がその名前
     # open は、足した文（開いたクラス）
-    Method = Struct.new(:klass, :name, :node, :original, :open, :ivar) do
+    Method = Struct.new(:klass, :name, :node, :original, :open, :ivar, :hidden) do
       def params = node&.parameters
       def requireds = params ? params.requireds.size + params.posts.size : 0
       def optionals = params ? params.optionals.size : 0
@@ -106,11 +106,26 @@ module SourceRewrite
       raise GiveUp if heredocs_in?(n)
       k = core(n.name)
       # クラスとモジュールの値のメソッドは、`C.m` の形の呼び出しに届く
-      raise GiveUp if n.is_a?(Prism::ClassNode) != k.is_a?(Class) || k <= Module
+      raise GiveUp if n.is_a?(Prism::ClassNode) != k.is_a?(Class) || k <= Module && !class_methods_known?(n)
       s = n.superclass if n.is_a?(Prism::ClassNode)
       raise GiveUp unless s.nil? || (s.is_a?(Prism::ConstantReadNode) && s.name == k.superclass&.name&.to_sym)
 
       true
+    end
+
+    # `class Class`・`class Module` に足したメソッドが、値にしたクラスか、名前を書いたクラスへの呼び出しにだけ届くか
+    def class_methods_known?(n)
+      names = (n.body&.body || []).map { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? ? d.name : raise(GiveUp) }
+      @on_classes = true
+      names.none? { |name| Module.method_defined?(name) || Class.method_defined?(name) || Module.private_method_defined?(name) } && !code.match?(/\bextend\b/n) && (method_names & %i[class to_s include? ==]).empty? &&
+        @nodes.of(Prism::DefNode, Prism::CallNode).none? do |x|
+          next names.include?(x.name) && !x.receiver.nil? if x.is_a?(Prism::DefNode)
+          next false unless names.include?(x.name) && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode))
+
+          d = enclosing(x, Prism::DefNode)
+          k = enclosing(x, Prism::ClassNode, Prism::ModuleNode)
+          k.nil? || d.nil? || !d.receiver.nil? || enclosing(x, Prism::SingletonClassNode)
+        end
     end
 
     # 組み込みのクラス。それを継承したこのファイルのクラスは、中身のない子クラスで代わりにする（親と、持っているメソッドを調べるため）
@@ -136,7 +151,7 @@ module SourceRewrite
     def natural?(n)
       return false unless %i[Integer Float String].include?(n.name) && n.superclass.nil?
 
-      (n.body&.body || []).all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.parameters&.block.nil? && !d.name.end_with?("=") && !core(n.name).method_defined?(d.name) && !top_level?(d.name) }
+      (n.body&.body || []).all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.parameters&.block.nil? && (n.name != :String || descendants(d).none? { _1.class.name.include?("InstanceVariable") }) && !d.name.end_with?("=") && !core(n.name).method_defined?(d.name) && !top_level?(d.name) }
     end
 
     def top_level?(name) = @nodes.grep(Prism::DefNode).any? { |d| d.name == name && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode) }
@@ -158,7 +173,8 @@ module SourceRewrite
         case d
         when Prism::DefNode
           out << method_of(n, d)
-          hide(d.name) if hidden
+          out << Method.new(n.name, :message, d, nil, n) if d.name == :to_s && core(n.name) <= Exception
+          hide(d.name, out) if hidden
         when Prism::AliasMethodNode then out << alias_of(n, d, d.new_name, d.old_name, out)
         when Prism::CallNode
           raise GiveUp unless d.receiver.nil? && d.block.nil?
@@ -172,8 +188,8 @@ module SourceRewrite
             as.each do |a|
               out << method_of(n, a) if a.is_a?(Prism::DefNode)
               name = a.is_a?(Prism::DefNode) ? a.name : (a.is_a?(Prism::SymbolNode) ? a.unescaped.to_sym : raise(GiveUp))
-              raise GiveUp unless out.any? { _1.name == name }
-              hide(name)
+              out << hidden_native(n, name) if out.none? { _1.name == name }
+              hide(name, out)
             end
             @edits[d] = -> { as[0].is_a?(Prism::DefNode) ? text(as[0]) : "" }
           when :alias_method
@@ -199,10 +215,25 @@ module SourceRewrite
       descendants(d.predicate).none? { |x| x.is_a?(Prism::SelfNode) || (x.is_a?(Prism::CallNode) && x.receiver.nil?) || x.is_a?(Prism::DefNode) || x.class.name.include?("InstanceVariable") }
     end
 
-    def hide(name)
-      @hidden = true
-      raise GiveUp if @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |c| (c.is_a?(Prism::CallNode) && c.name == name && c.receiver && !c.receiver.is_a?(Prism::SelfNode)) || (c.is_a?(Prism::SymbolNode) && c.unescaped == name.to_s && @parent[c].is_a?(Prism::BlockArgumentNode)) }
+    def hide(name, methods)
+      raise GiveUp if @subs.any? || @nodes.grep(Prism::SymbolNode).any? { |c| c.unescaped == name.to_s && @parent[c].is_a?(Prism::BlockArgumentNode) }
+
+      methods.each { |m| m.hidden = true if m.name == name }
     end
+
+    # `private :to_h` で外から呼べなくなった、組み込みのメソッド
+    def hidden_native(n, name)
+      raise GiveUp unless n.is_a?(Prism::ClassNode) && core(n.name).method_defined?(name) && !OBJECTS.include?(n.name) && name != :=~ && (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !code.match?(LIBRARY)
+
+      # 組み込みの操作は、private でもそのまま呼ぶ
+      Method.new(n.name, name, nil, name, n)
+    end
+
+    # 受け手を書いた呼び出しか（`self.f` は private のメソッドも呼べる）
+    def outside?(n) = !n.receiver.nil? && !n.receiver.is_a?(Prism::SelfNode) && @groups[n.name].any?(&:hidden)
+
+    # private のメソッドを外から呼んだときの例外。引数を求めてから起きる
+    def private_error(m, r, args) = "(#{[*Array(args).reject(&:empty?), "raise(NoMethodError, \"private method '#{m.name}' called for #{described(r)}\")"].join("; ")})"
 
     def allowed!(n, name)
       k = core(n.name)
@@ -211,21 +242,48 @@ module SourceRewrite
       raise GiveUp if @subs.key?(n.name) && %i[is_a? kind_of?].include?(name)
       raise GiveUp if @subs.any? && %i[dup clone].include?(name)
       # 継承したクラスの each を呼ぶ組み込みは、CoreSubclass が見分ける
-      inside = k <= Exception ? !written_only?(name) : (key_method?(k, name) || compares_by_equal?(k, name) ? !implicit_operations(k, name).empty? : called_inside?(k, name)) && !(name == :each && @subs.value?(k) && each_written?(k)) && !trap(n, name)
-      raise GiveUp if k.private_method_defined?(name) || inside
+      inside = k <= Exception ? !written_only?(name, n) : (key_method?(k, name) || compares_by_equal?(k, name) ? !implicit_operations(k, name).empty? : called_inside?(k, name)) && !(name == :each && @subs.value?(k) && each_written?(k)) && !trap(n, name)
+      raise GiveUp if inside || k.private_method_defined?(name) && (general_class?(k) || !k.instance_method(name).owner.equal?(Kernel) || @subs.any?)
       # 呼び分ける関数の中の `=~` は、呼び出し元の `$~` を書かない
       raise GiveUp if name == :=~ && (code.match?(/\$[~&`'+\d]|\blast_match\b|!~|\bString\s*===/n) || @nodes.any?(Prism::MatchWriteNode))
       # ほかの書き換えやライブラリの定義（harness/library_sources/）が足した呼び出しは、置き換える前のメソッドを呼ぶ
-      raise GiveUp if k.method_defined?(name) && code.match?(/__sr_(?:library|stdin|env|out_of_model)/n)
+      raise GiveUp if k.method_defined?(name) && code.match?(LIBRARY)
     end
 
+    LIBRARY = /__sr_(?:library|stdin|env|out_of_model)/n
+
+    def general_class?(k) = k <= Module || k.instance_of?(Module) || k.equal?(Object)
+
     # 例外のクラスの name が、文面に書いた呼び出しからしか呼ばれないか。捕まえなかった例外は、プログラムの終わりに Ruby が読む
-    def written_only?(name)
+    def written_only?(name, open)
       return false if ALWAYS.include?(name)
-      return !code.match?(/\b(?:full_message|detailed_message|inspect|p|warn|abort|exit)\b/n) if name == :message
+      return !code.match?(/\b(?:full_message|detailed_message|pp)\b/n) && all_caught? if name == :message
+      return all_caught? && written_text? if name == :to_s
 
       !Exception.method_defined?(name) || Object.method_defined?(name) && !%i[to_s inspect == hash eql? respond_to? class is_a? kind_of? instance_of? nil? equal?].include?(name)
     end
+
+    # 例外の to_s が、文面に書いた to_s・message・文字列にする操作からしか呼ばれないか。message は、組み込みでは to_s の値をそのまま返す
+    def written_text?
+      return @written_text unless @written_text.nil?
+
+      made = @nodes.grep(Prism::CallNode).select { |c| c.name == :raise || (c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode)) || c.name == :exception }
+      @written_text = !code.match?(/\b(?:full_message|detailed_message|pp|warn|abort|format|sprintf|printf|inspect)\b/n) && @nodes.grep(Prism::DefNode).none? { |d| d.name == :message || (d.name == :to_s && !@opens.include?(owner_class(d))) } &&
+                      @nodes.grep(Prism::CallNode).none? { |c| c.name == :p && !(c.arguments&.arguments || []).all? { |a| shown_text?(a) } } &&
+                      made.all? { |c| (c.arguments&.arguments || []).all? { |a| a.is_a?(Prism::ConstantReadNode) || shown_text?(a) } }
+      @spelled = true if @written_text
+      @written_text
+    end
+
+    # 例外でも、例外を入れたものでもないとわかる式
+    def shown_text?(a)
+      return true if text_literal?(a) || [Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].any? { |k| a.is_a?(k) }
+
+      a.is_a?(Prism::CallNode) && a.receiver && a.block.nil? && (a.name == :to_s || (a.name == :message && @nodes.grep(Prism::CallNode).none? { |c| c.name == :new && c.receiver.nil? }))
+    end
+
+    # name が、例外のクラスだけで定義した to_s か
+    def error_text?(name) = name == :to_s && @groups[name].all? { |m| core(m.klass) <= Exception }
 
     def method_of(n, d)
       raise GiveUp unless d.receiver.nil?
@@ -307,14 +365,20 @@ module SourceRewrite
 
     # 定義の前にも後にも動く呼び出しがある、組み込みのメソッドの置き換え。定義が済んだかを実行時の変数で見て、呼び分ける
     #   def lt(x) = x < 10; lt(2); class Integer; def <(x) = false; end; lt(2)
+    # 定義がいくつもあるときは、済んだもののうち、値に近いクラスの、後のものを選ぶ
     def flag(name, ms)
-      return false unless ms.size == 1 && ms[0].node && @subs.empty? && native?(name) && !general?(name) && own_classes(name).empty? && !SPELLED.key?(name) && !%i[== <=> dig initialize].include?(name)
+      return false unless ms.all?(&:node) && @subs.empty? && !general?(name) && own_classes(name).empty? && (!SPELLED.key?(name) || error_text?(name)) && !%i[== <=> dig initialize].include?(name)
+      # 定義がまだのクラスの値が、組み込みのメソッドでなく、上のクラスの定義に行く
+      return false if ms.map(&:klass).uniq.size > 1 && value_classes.any? { |c| c.method_defined?(name) && ms.any? { |m| c.instance_method(name).owner <= core(m.klass) } }
 
       @early.reject! { |n, _| n.is_a?(Prism::CallNode) && n.name == name || n.respond_to?(:unescaped) && n.unescaped == name.to_s }
       @stages.each_value { _1.delete(name) }
-      @flags[name] = "$#{PREFIX}opened_#{@opens.index(ms[0].open)}"
+      @flags[name] = ms.map { flag_of(_1) }
       true
     end
+
+    # m の定義が済んだかを覚える変数
+    def flag_of(m) = "$#{PREFIX}opened_#{@opens.index { _1.equal?(m.open) }}"
 
     # name を足したのが、組み込みのクラスを継承したクラスだけか
     def sub_only?(name) = @groups[name].all? { |m| @subs.key?(m.klass) }
@@ -425,7 +489,7 @@ module SourceRewrite
     # `x.respond_to?(:f)` か
     def asks?(c)
       c.is_a?(Prism::CallNode) && c.name == :respond_to? && c.receiver && !c.safe_navigation? && c.block.nil? && c.arguments&.arguments&.size == 1 &&
-        !@hidden && !heredocs_in?(c) && @nodes.grep(Prism::DefNode).none? { |d| d.name == :respond_to? }
+        !heredocs_in?(c) && @nodes.grep(Prism::DefNode).none? { |d| d.name == :respond_to? }
     end
 
     # 足したメソッドを持つ値なら true、ほかの値は元のまま聞く
@@ -441,7 +505,7 @@ module SourceRewrite
       @edits[n] = lambda do
         r = text(n.receiver)
         v = t || r
-        out = branches(name, v, stage, none: true) { |m| m ? "true" : (known ? "#{v}.respond_to?(:#{name})" : "false") }
+        out = branches(name, v, stage, none: true) { |m| m ? (!m.hidden).to_s : (known ? "#{v}.respond_to?(:#{name})" : "false") }
         t ? "(#{t} = #{r}; #{out})" : "(#{out})"
       end
     end
@@ -479,8 +543,8 @@ module SourceRewrite
       body = render(from, n.end_keyword_loc.start_offset, [n.body].compact)
       body = ";#{body}".b if n.body && !@src.byteslice(from, n.body.location.start_offset - from).match?(/[\n;]/)
       tail = @helper_texts[n]
-      set = @flags.filter_map { |name, g| "#{g} = true" if @groups[name][0].open.equal?(n) }.uniq
-      "#{body}#{"; #{tail}" if tail && !tail.empty?}#{"; #{set.join}" unless set.empty?}".b
+      set = @flags.keys.flat_map { |name| @groups[name].select { _1.open.equal?(n) }.map { |m| "#{flag_of(m)} = true" } }.uniq
+      "#{body}#{"; #{tail}" if tail && !tail.empty?}#{"; #{set.join("; ")}" unless set.empty?}".b
     end
 
     SELF = "#{PREFIX}self".freeze
@@ -561,11 +625,12 @@ module SourceRewrite
       owner = Kernel if k.equal?(String) && m.name == :dup
       up = k.ancestors.drop_while { !_1.equal?(k) }.drop(1).lazy.filter_map { |a| @groups[m.name].find { |o| core(o.klass).equal?(a) } }.first
       # 上のクラスの定義が置き換わると、行き先が呼び出しの時で変わる
-      raise GiveUp if up && @groups[m.name].count { |o| o.klass == up.klass } > 1
+      ups = up ? @groups[m.name].select { _1.klass == up.klass } : []
+      raise GiveUp if ups.size > 1 && !@flags.key?(m.name)
       view = viewed?(m, owner)
       @viewed ||= view
       raise GiveUp if (owner.equal?(k) && !view) || (owner.nil? && up.nil?) || (up && owner && !(core(up.klass) <= owner))
-      raise GiveUp if heredocs_in?(x) || (up && called_until?(m, top_index(up.open)))
+      raise GiveUp if heredocs_in?(x) || (up && called_until?(m, top_index(ups[0].open)))
       # ブロックを書かない super には、受け取ったブロックがそのまま渡る
       given = x.block || (m.params&.block&.name && "&#{m.params.block.name}")
       if given.nil? && blocks_given?(m.name)
@@ -585,7 +650,10 @@ module SourceRewrite
           inner_block = given.is_a?(String) ? given : (text(given) if given)
           next view_text(m.name, args - [inner_block], inner_block).b
         end
-        up ? invoke(up, SELF, args, body) : native(SELF, m.name, args, body)
+        next native(SELF, m.name, args, body) if up.nil?
+
+        text = ups.drop(1).reverse.map { |u| "#{flag_of(u)} ? #{invoke(u, SELF, args, body)} : " }.join + invoke(ups[0], SELF, args, body)
+        ups.size > 1 ? "(#{text})" : text
       end
     end
 
@@ -645,7 +713,9 @@ module SourceRewrite
       return "#{PREFIX}copy_#{name}(#{r})" if copied?(name) && args.empty? && block.nil?
       # `alias_method :get, :[]` に、`*xs` などを渡す
       return "#{r}.#{name}(#{args})#{block}" if args.is_a?(String) && OPERATORS.include?(name)
-      return "#{r}.#{name}#{"(#{Array(args).join(", ")})" unless args.empty?}#{block}" unless OPERATORS.include?(name)
+      return "#{PREFIX}core_inspect_in(#{r})" if name == :inspect && @spelled && args.empty? && block.nil?
+      return "#{PREFIX}core_to_s(#{r})" if name == :to_s && @spelled && @groups.key?(:inspect) && args.empty? && block.nil?
+      return kept_copy(r, name, "#{r}.#{name}#{"(#{Array(args).join(", ")})" unless args.empty?}#{block}") unless OPERATORS.include?(name)
 
       raise GiveUp if args.is_a?(Array) && args.size != 1 && !%i[[] []= !].include?(name)
 
@@ -785,7 +855,8 @@ module SourceRewrite
       # クラスの関数の呼び出し（`C.new`・`Time.at` など）
       own = @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == n.receiver.name } || CORE_NAMES.include?(n.receiver.name)
       # `class Object` に足したメソッドは、クラスの値にも届く
-      return -> { text(n.receiver) } if own && @groups[n.name].size == 1 && @groups[n.name][0].klass == :Object && plain_class?(n.receiver, n.name) && class_methods.none?(n.name)
+      return -> { text(n.receiver) } if own && !@on_classes && @groups[n.name].size == 1 && @groups[n.name][0].klass == :Object && plain_class?(n.receiver, n.name) && class_methods.none?(n.name)
+      return -> { text(n.receiver) } if own && @groups[n.name].any? { |m| core(m.klass) <= Module } && !general?(n.name)
       raise GiveUp if own && general?(n.name)
       own ? nil : -> { text(n.receiver) }
     end
@@ -808,18 +879,18 @@ module SourceRewrite
     # 値だけを渡す呼び出しは、呼び分ける関数にまとめる。受け手を書いた値から決められれば直接呼ぶ
     def helper_call(n, recv, as)
       stage = @stage[n]
-      k = n.receiver && !@flags.key?(n.name) && literal_class(n.receiver)
+      k = n.receiver && !@flags.key?(n.name) && !outside?(n) && literal_class(n.receiver)
       return @edits[n] = -> { "nil" } if k == NilClass && n.safe_navigation?
 
       if k
         _, m = choices(n.name, stage).find { |x, _| k <= core(x) }
         # 組み込みのメソッドを呼ぶ
-        return if m.nil? && !%i[== <=> dig].include?(n.name)
+        return if m.nil? && !%i[== <=> dig inspect to_s].include?(n.name)
         return @edits[n] = -> { "(#{recv_text(recv)}; #{misfit(m, as.map { argument_text(_1) })})".b } if m && !m.takes?(as.size)
         return @edits[n] = -> { m ? invoke(m, recv_text(recv), as.map { argument_text(_1) }) : native(recv_text(recv), n.name, as.map { argument_text(_1) }) }
       end
 
-      fn = helper(n.name, as.size, stage)
+      fn = helper(n.name, as.size, stage, outside: outside?(n))
       if n.safe_navigation?
         t = read_only?(n.receiver) ? nil : temp
         @edits[n] = lambda do
@@ -832,12 +903,12 @@ module SourceRewrite
     end
 
     # 呼び分ける関数の名前。定義の途中で呼ぶものは、そこまでの定義から選ぶ別の関数にする
-    def helper(name, size, stage)
+    def helper(name, size, stage, outside: false)
       choices(name, stage)
       ms, own = [defined_by(name, stage), own_by(name, stage)]
       part = "_v#{ms.size}_#{own.size}" if stage && (ms.size < @groups[name].size || (general?(name) && own.size < own_classes(name).size))
-      fn = "#{PREFIX}on_#{SourceRewrite.plain_name(name)}#{"_#{size}" unless size.zero?}#{part}"
-      @helpers[fn] ||= [name, size, part && stage]
+      fn = "#{PREFIX}on_#{SourceRewrite.plain_name(name)}#{"_#{size}" unless size.zero?}#{part}#{"_out" if outside}"
+      @helpers[fn] ||= [name, size, part && stage, outside]
       fn
     end
 
@@ -860,6 +931,8 @@ module SourceRewrite
         list = [args, amp].compact.join(", ")
         body = " #{text(block)}" if block.is_a?(Prism::BlockNode)
         out = branches(n.name, v, @stage[n], evaluated: quiet_block?(block) && as.all? { |a| read_only?(a.is_a?(Prism::SplatNode) ? a.expression : a) }) do |m|
+          next private_error(m, v, list.empty? ? [] : ["[#{args}]"]).b if m&.hidden && outside?(n)
+
           next misfit(m, as.map { |a| argument_text(a) }).b if m && counted?(as) && !m.takes?(as.size) && !m.keywords?
 
           next splat_call(m, v, args, amp, body) if m&.node && splatted?(as) && !accepts?(m, as)
@@ -874,11 +947,12 @@ module SourceRewrite
     # `r.is_a?(K1) ? … : r.is_a?(K2) ? … : …`。近いクラスから並べる
     def branches(name, r, stage = nil, none: false, evaluated: true)
       out = choices(name, stage)
-      return out.map { |k, m| "#{test(k, r)}#{" && #{@flags[name]}" if m} ? #{yield(m)} : " }.join + yield(nil) if @flags.key?(name)
-
-      text = out.map { |k, m| OBJECTS.include?(k) ? yield(m) : "#{test(k, r)} ? #{yield(m)} : " }
+      text = if @flags.key?(name)
+               out.flat_map { |k, m| m ? @groups[name].select { _1.klass == k }.reverse.map { |v| "#{test(k, r)} && #{flag_of(v)} ? #{yield(v)} : " } : "#{test(k, r)} ? #{yield(nil)} : " }
+             else out.map { |k, m| OBJECTS.include?(k) ? yield(m) : "#{test(k, r)} ? #{yield(m)} : " }
+             end
       text.unshift(*own_by(name, stage).map { |c| "#{r}.is_a?(#{c}) ? #{yield(nil)} : " }) if general?(name)
-      text << (native?(name) || none ? yield(nil) : (evaluated && lacking(name, r) || "#{PREFIX}out_of_model(\"a call of #{name} on a value that may not have it\")")) unless OBJECTS.include?(out.last[0])
+      text << (native?(name) && remains?(name, out) || none ? yield(nil) : (evaluated && lacking(name, r) || "#{PREFIX}out_of_model(\"a call of #{name} on a value that may not have it\")")) unless OBJECTS.include?(out.last[0])
       text.join
     end
 
@@ -891,8 +965,11 @@ module SourceRewrite
       @elsewhere[name] = @nodes.any? { |n| made_elsewhere?(n, name) } unless @elsewhere.key?(name)
       return nil if @elsewhere[name]
 
-      "raise(NoMethodError, \"undefined method '#{name}' for \#{#{r}.nil? ? \"nil\" : #{r}.is_a?(TrueClass) ? \"true\" : #{r}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{r}.class.to_s) ? \"\#{#{r}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{r}}\" : \"an instance of \#{#{r}.class}\"}\")"
+      "raise(NoMethodError, \"#{Object.private_method_defined?(name) ? "private method '#{name}' called" : "undefined method '#{name}'"} for #{described(r)}\")"
     end
+
+    # NoMethodError の文面での、値 r の呼び方
+    def described(r) = "\#{#{r}.nil? ? \"nil\" : #{r}.is_a?(TrueClass) ? \"true\" : #{r}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{r}.class.to_s) ? \"\#{#{r}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{r}}\" : \"an instance of \#{#{r}.class}\"}"
 
     # n が、開いたクラスのほかで name のメソッドを作るか、`attr_reader :f`・`Struct.new(:f)` のように作るかもしれない名前か
     def made_elsewhere?(n, name)
@@ -922,24 +999,43 @@ module SourceRewrite
     # 組み込みのどのクラスの値でも、並べた枝が選ぶメソッドが、Ruby が ancestors の順に見つけるものと同じこと
     def check_branches(name, out, ms)
       (value_classes + @subs.values).each do |c|
-        found = c.ancestors.lazy.filter_map { |k| ms.find { |m| core(m.klass).equal?(k) } || (k.method_defined?(name, false) && :native) }.first
+        found = c.ancestors.lazy.filter_map { |k| ms.find { |m| core(m.klass).equal?(k) } || (k.method_defined?(name, false) && !(k.equal?(Range) && range_passes?(name)) && :native) }.first
         chosen = out.find { |x, _| c <= core(x) }
         raise GiveUp if chosen ? !(chosen[1] || :native).equal?(found) : found.is_a?(Method)
       end
     end
 
-    def test(klass, r) = @subs.key?(klass) ? "#{PREFIX}is_#{klass}(#{r})" : "#{r}.is_a?(#{klass})"
+    def test(klass, r)
+      # 意味論の is_a? は Regexp を受けない
+      return "(#{r}.class.to_s == \"Regexp\")" if klass.to_s == "Regexp" && (method_names & %i[class ==]).empty?
+      return %w[Class Module].include?(klass.to_s) ? "%w[#{klass.to_s == "Class" ? "Class" : "Class Module"}].include?(#{r}.class.to_s)" : "#{r}.is_a?(#{klass})" if @on_classes
+
+      @subs.key?(klass) ? "#{PREFIX}is_#{klass}(#{r})" : "#{r}.is_a?(#{klass})"
+    end
 
     # m より近くに、組み込みの同じ名前のメソッドを持つクラス（どれも、開いて置き換えていないもの）
     def nearer(m, ms)
       k = core(m.klass)
       # Range#count・Range#minmax などは、値によって上のモジュールのメソッドを呼ぶ
-      raise GiveUp if k.instance_of?(Module) && k.method_defined?(m.name) && value_classes.any? { |c| c <= Range && c.instance_method(m.name).owner.equal?(c) }
+      raise GiveUp if k.instance_of?(Module) && k.method_defined?(m.name) && value_classes.any? { |c| c <= Range && c.instance_method(m.name).owner.equal?(c) } && !range_own?(m.name)
 
       found = value_classes.select { |c| c < k && c.method_defined?(m.name) && !(k <= c.instance_method(m.name).owner) && ms.none? { |x| c <= core(x.klass) && core(x.klass) < k } }
       # Comparable・Enumerable を取り込んだこのファイルのクラスでは、Object より近いモジュールのメソッドが見つかる
       found += [Comparable, Enumerable].select { |c| OBJECTS.include?(m.klass) && c.method_defined?(m.name, false) && ms.none? { |x| core(x.klass).equal?(c) } && code.match?(/\b(?:include|extend|prepend)\b[^\n]*\b#{c}\b/n) }
+      found -= [Range] if range_passes?(m.name)
       found.reject { |c| found.any? { |d| c < d } }.map(&:name)
+    end
+
+    # Range が自分の name で答え、上のモジュールの name を呼ばない書き方だけか
+    def range_own?(name)
+      return range_passes?(name) if name == :to_set
+
+      name == :minmax && @subs.empty? && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(name) } && @nodes.grep(Prism::CallNode).all? { |n| n.name != name || n.block.nil? }
+    end
+
+    # Range#to_set は、終わりのある Range では上のモジュールの to_set を呼ぶだけ
+    def range_passes?(name)
+      name == :to_set && @groups[name].any? { |m| m.klass == :Enumerable } && @groups[name].none? { |m| m.klass == :Range } && !code.match?(/\bRange\b/n) && @nodes.grep(Prism::RangeNode).all? { |r| [r.left, r.right].all? { |x| x && constant?(x) && !x.is_a?(Prism::NilNode) } }
     end
 
     VALUE_CLASSES = [Array, Hash, String, Symbol, Integer, Float, Rational, Complex, Numeric, Range, Proc, ::Method, Exception, Struct, Regexp, MatchData, Enumerator, Time,
@@ -954,7 +1050,7 @@ module SourceRewrite
     def value_classes
       # 代わりの Time（source_rewrite_time.rb）を入れた後は、組み込みの Time の値はない
       @value_classes ||= VALUE_CLASSES.reject { |c| c == Time && @src.include?("class Time__sr_v;") || MADE_BY[c] && !code.match?(MADE_BY[c]) && !code.match?(/\b(?:require|load|ObjectSpace)\b/n) }
-                                      .then { |cs| class_values? ? cs : cs - [::Module, Class] }
+                                      .then { |cs| class_values? || @on_classes ? cs : cs - [::Module, Class] }
     end
 
     # クラスやモジュールそのものを、値として使うことがありうるか（`C.new`・`is_a?(C)`・`rescue C` などのほかに使うか）
@@ -983,6 +1079,11 @@ module SourceRewrite
 
     # 開いたクラスのほかに、この名前のメソッドを持つ値がありうるか
     def native?(name) = BUILTIN[name] || own_classes(name).any?
+
+    # 枝 out のどれにも当てはまらない値のうちに、組み込みかこのファイルの name を持つものがあるか
+    def remains?(name, out)
+      own_classes(name).any? || value_classes.any? { |c| c.method_defined?(name) && out.none? { |k, _| c <= core(k) } }
+    end
 
     # このファイルのクラスのうち、この名前のメソッドを自分で定義するもの。@own_from は、開き直したクラスでも、はじめに定義する文の番号
     def own_classes(name)
@@ -1019,7 +1120,9 @@ module SourceRewrite
     # `xs.map(&:second)` は `xs.map { |x| __sr_on_second(x) }`
     def symbol_block(n)
       name = n.block.expression.unescaped.to_sym
-      raise GiveUp unless n.receiver && ONE.include?(n.name) && @groups[name].all? { |m| m.takes?(0) } && !heredocs_in?(n)
+      # 開いたクラスのメソッドの中の、受け手のない呼び出し
+      inside = n.receiver.nil? && (d = enclosing(n, Prism::DefNode)) && @methods.any? { _1.node.equal?(d) } && core(@methods.find { _1.node.equal?(d) }.klass).public_method_defined?(n.name)
+      raise GiveUp unless (n.receiver || inside) && ONE.include?(n.name) && @groups[name].all? { |m| m.takes?(0) } && !heredocs_in?(n)
 
       stage = @stage[n.block.expression]
       choices(name, stage)
@@ -1031,26 +1134,26 @@ module SourceRewrite
 
       @edits[n] = lambda do
         args = n.arguments ? "(#{render(n.arguments.location.start_offset, n.arguments.location.end_offset, [n.arguments])})" : ""
-        "#{text(n.receiver)}#{n.call_operator}#{n.name}#{args} { |#{x}| #{split ? branches(name, x, stage) { |m| m ? invoke(m, x, "") : "#{x}.#{name}" } : "#{fn}(#{x})"} }"
+        "#{inside ? "#{SELF}." : "#{text(n.receiver)}#{n.call_operator}"}#{n.name}#{args} { |#{x}| #{split ? branches(name, x, stage) { |m| m ? invoke(m, x, "") : "#{x}.#{name}" } : "#{fn}(#{x})"} }"
       end
     end
 
     # 呼び分ける関数は、その名前の最後の定義の後に置く
     def put_helpers
       texts = Hash.new { |h, k| h[k] = [] }.compare_by_identity
-      first = @subs.empty? ? @flags.values.uniq.map { "#{_1} = false" } : sub_helpers
-      texts[@opens.min_by { _1.location.start_offset }].concat(view_helpers + object_ivar_helpers + (@subs.empty? ? ivar_helpers : []))
+      first = @subs.empty? ? @flags.values.flatten.uniq.map { "#{_1} = false" } : sub_helpers
+      texts[@opens.min_by { _1.location.start_offset }].concat(view_helpers + object_ivar_helpers + (@subs.empty? ? ivar_helpers + copy_helpers : []))
       spelled = spelled_helpers
-      @helpers.each do |fn, (name, size, stage)|
+      @helpers.each do |fn, (name, size, stage, outside)|
         args = %w[a b c d e f g h].first(size)
         raise GiveUp if args.size < size
 
         list = args.map { ", #{_1}" }.join
-        body = branches(name, "r", stage) { |m| m ? invoke(m, "r", args) : native("r", name, args) }
+        body = branches(name, "r", stage) { |m| m&.hidden && outside ? private_error(m, "r", []) : m ? invoke(m, "r", args) : native("r", name, args) }
         # `x[i] = v` の値は v
         (sub_only?(name) || @flags.key?(name) ? first : texts[methods_by(name, stage).map(&:open).max_by { _1.location.start_offset }]) << (name == :[]= ? "def #{fn}(r#{list}); #{body}; #{args.last}; end" : "def #{fn}(r#{list}) = #{body}")
       end
-      spelled.each { |name, text| sub_only?(name) ? first << text : texts[@groups[name].map(&:open).max_by { _1.location.start_offset }] << text }
+      spelled.each { |name, text| sub_only?(name) || @flags.key?(name) ? first << text : texts[@groups[name].map(&:open).max_by { _1.location.start_offset }] << text }
       @helper_texts = {}.compare_by_identity.merge!(texts.transform_values { _1.join("; ") })
       prepend_definitions { "#{first.join("; ")};" } unless first.empty?
     end

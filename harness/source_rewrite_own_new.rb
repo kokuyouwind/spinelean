@@ -118,6 +118,9 @@ module SourceRewrite
       return :other if r.is_a?(Prism::ConstantPathNode)
 
       k = enclosing(n, Prism::ClassNode, Prism::ModuleNode)
+      # 開いた組み込みのクラスの allocate は、CoreMakerPass（source_rewrite_core_singleton.rb）が読む
+      return :other if k && CORE_NAMES.include?(k.name) && (r.nil? || r.is_a?(Prism::SelfNode))
+
       d = enclosing(n, Prism::DefNode)
       single = d.nil? || singleton_def?(d)
       if r.nil? || r.is_a?(Prism::SelfNode)
@@ -193,6 +196,12 @@ module SourceRewrite
       return if kind == :other
 
       k = kind.is_a?(Array) ? kind[1] : kind
+      if m == :allocate && CORE_NAMES.include?(k)
+        # 開いた組み込みのクラス。`self.class` は、このファイルのクラスの値かもしれない
+        raise GiveUp if kind.is_a?(Array)
+
+        return
+      end
       if m == :allocate && kind
         return unless spaces[k][0].is_a?(Prism::ClassNode) || own?(m, k)
 
@@ -248,7 +257,7 @@ module SourceRewrite
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && spaces[@parent[@parent[d]].then { |c| space?(c) ? c.name : nil }].nil? }
 
       spaces.each do |k, cs|
-        next unless cs[0].is_a?(Prism::ClassNode)
+        next unless cs[0].is_a?(Prism::ClassNode) && !CORE_NAMES.include?(k)
 
         inits = cs.flat_map { body_of(_1) }.select { |s| s.is_a?(Prism::DefNode) && s.name == :initialize }
         inits.each { skip(_1) }

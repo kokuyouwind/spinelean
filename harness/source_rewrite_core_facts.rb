@@ -16,7 +16,90 @@ module SourceRewrite
     # 渡した Symbol の名前のメソッドを呼ぶもの
     NAMED = %i[send __send__ public_send method public_method respond_to? inject reduce enum_for to_enum].freeze
 
+    # 例外を投げないとみなす組み込みのメソッド。同じ名前のメソッドをこのファイルが定義していれば、その中も調べる
+    TAME = %i[puts p print message cause full_message to_s inspect class name is_a? kind_of? nil? respond_to? == != ! times each each_with_index map size length empty? key receiver backtrace join
+              attr_accessor attr_reader attr_writer private freeze upcase downcase reverse lambda proc block_given?].freeze
+
     private
+
+    # 捕まえられずに終わる例外がないと、文面から言えるか。捕まえなかった例外は、プログラムの終わりに Ruby が message を読んで表示する。
+    # own_raises が真なら、`raise` で投げるものは数えない
+    def all_caught?(own_raises: false)
+      @own_raises = own_raises
+      @rescued = []
+      tops.all? { |n| contained?(n, []) }
+    end
+
+    # n を動かしても、StandardError が外に出ないか。seen は、いま中を見ている def の名前
+    def contained?(n, seen)
+      case n
+      when nil, Prism::DefNode, Prism::LambdaNode, Prism::ConstantReadNode then true
+      when Prism::SuperNode, Prism::ForwardingSuperNode then message_def?(enclosing(n, Prism::DefNode)) && n.compact_child_nodes.all? { |x| contained?(x, seen) }
+      when Prism::YieldNode, Prism::ConstantPathNode, Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode, Prism::MatchRequiredNode, Prism::CaseMatchNode then false
+      when Prism::BeginNode
+        [n.rescue_clause, n.else_clause, n.ensure_clause].all? { |x| contained?(x, seen) } && (catches?(n.rescue_clause) || rescuing(n.rescue_clause) { contained?(n.statements, seen) })
+      when Prism::RescueModifierNode then contained?(n.rescue_expression, seen)
+      when Prism::CallNode then n.compact_child_nodes.all? { |x| contained?(x, seen) || (x.equal?(n.block) && block_caught?(n)) } && (tame_call?(n, seen) || thrown_by(n)&.all? { |k| @rescued.any? { |r| k <= r } })
+      else !n.respond_to?(:binary_operator) && n.compact_child_nodes.all? { |x| contained?(x, seen) }
+      end
+    end
+
+    def catches?(r)
+      return false if r.nil?
+
+      r.exceptions.empty? || r.exceptions.any? { |x| x.is_a?(Prism::ConstantReadNode) && %i[StandardError Exception].include?(x.name) } || catches?(r.subsequent)
+    end
+
+    # rescue の並び r が捕まえる組み込みのクラスを、ブロックの間だけ @rescued に足す
+    def rescuing(r)
+      was = @rescued
+      until r.nil?
+        @rescued += r.exceptions.filter_map { |x| Object.const_get(x.name) if x.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(x.name) && Object.const_defined?(x.name) }.grep(Class)
+        r = r.subsequent
+      end
+      yield
+    ensure
+      @rescued = was
+    end
+
+    # 呼び出し n そのものが投げうる例外のクラス。わからなければ nil
+    def thrown_by(n)
+      first = n.arguments&.arguments&.first
+      return if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name }
+
+      case n.name
+      when :raise then first.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(first.name) && Object.const_get(first.name).then { |k| [k] if k.is_a?(Class) && k <= Exception } || nil
+      when :fetch then { Prism::HashNode => [KeyError], Prism::ArrayNode => [IndexError] }[n.receiver.class]
+      when :Integer, :Float then [ArgumentError, TypeError] if n.receiver.nil? && (first.is_a?(Prism::StringNode) || first.is_a?(Prism::InterpolatedStringNode))
+      end
+    end
+
+    # 呼ぶメソッドがこのファイルのもので、ブロックを、何でも捕まえる begin の中の yield からしか動かさないか
+    def block_caught?(n)
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == n.name }
+      n.block.is_a?(Prism::BlockNode) && defs.any? && defs.all? do |d|
+        d.parameters&.block.nil? && descendants(d).none? { |x| x.is_a?(Prism::CallNode) && %i[proc lambda block_given? binding].include?(x.name) } &&
+          descendants(d).select { |x| x.is_a?(Prism::YieldNode) }.all? { |y| (b = enclosing(y, Prism::BeginNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode)).is_a?(Prism::BeginNode) && catches?(b.rescue_clause) && descendants(b.statements).any? { |x| x.equal?(y) } }
+      end
+    end
+
+    def tame_call?(n, seen)
+      return true if seen.include?(n.name) || (n.name == :+ && [n.receiver, *n.arguments.arguments].all? { |x| text?(x) })
+
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == (n.name == :new ? :initialize : n.name) }
+      return false unless defs.any? || TAME.include?(n.name) || (n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode)) || (n.name == :raise && @own_raises)
+
+      # 例外を作るところの initialize と message の中は、そのクラスを書き換える段が調べる
+      defs.all? { |d| (d.name == :initialize && contained_initialize?(d)) || contained?(d.body, [*seen, n.name]) }
+    end
+
+    # 文字列になる式か。例外の message の super も、文字列とみなす
+    def text?(x) = x.is_a?(Prism::StringNode) || x.is_a?(Prism::InterpolatedStringNode) || (x.is_a?(Prism::ForwardingSuperNode) && message_def?(enclosing(x, Prism::DefNode))) || (x.is_a?(Prism::CallNode) && x.name == :to_s)
+
+    # 組み込みの例外のクラスの message か to_s の定義か
+    def message_def?(d) = !d.nil? && %i[message to_s].include?(d.name) && contained_initialize?(d)
+
+    def contained_initialize?(d) = (c = owner_class(d)) && Object.const_defined?(c.name) && Object.const_get(c.name).then { |k| k.is_a?(Class) && k <= Exception }
 
     # このファイルが組み込みのクラスの中に置いた定数か（`class Integer::Unit` と、開いたクラスの本体の代入）。
     # 開いたクラスの中では名前だけで読める
