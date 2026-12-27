@@ -685,14 +685,14 @@ module SpinelAst
       cs, own = special[r, xs, raw, passed] || [nil, passed]
       classes = cs&.map { { t: "is_a", recv: r, class: _1 } }&.reduce { |a, c| { t: "or", lhs: a, rhs: c } }
       other = classes ? { t: "if", cond: classes, then: own, else: passed } : own
-      body = users.to_a.reverse.reduce(other) { |acc, (k, d)| { t: "if", cond: { t: "is_a", recv: r, class: k }, then: d.parameters&.block.nil? ? raw : passed, else: acc } }
+      body = users.to_a.reverse.reduce(other) { |acc, (k, d)| { t: "if", cond: { t: "is_a", recv: r, class: k }, then: d.parameters&.block.nil? ? opened_block_call(node, raw) : passed, else: acc } }
       return [[r, recv], *xs.zip(args)].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
     end
     last = built_in ? BUILTIN_RECEIVERS.map { { t: "is_a", recv: r, class: _1 } }.reduce { |a, c| { t: "or", lhs: a, rhs: c } } : { t: "false" }
     cond = users.to_a.reverse.reduce(last) do |acc, (k, d)|
       { t: "if", cond: { t: "is_a", recv: r, class: k }, then: { t: d.parameters&.block.nil? ? "true" : "false" }, else: acc }
     end
-    body = { t: "if", cond:, then: raw, else: passed }
+    body = { t: "if", cond:, then: opened_block_call(node, raw), else: passed }
     [[r, recv], *xs.zip(args)].reverse.reduce(body) { |acc, (v, e)| { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc } }
   rescue Unsupported
     # ブロックのままでは読めない本体（中の self が替わるものなど）は、Proc にするだけの形で読む

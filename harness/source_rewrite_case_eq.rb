@@ -27,7 +27,7 @@ module SourceRewrite
       return if defs.empty?
       # 関数の中で呼ぶ Regexp#=== は、呼び出し元の `$~` を書かない
       raise GiveUp if code.match?(/\$[~&`'+1-9]|\blast_match\b/n)
-      raise GiveUp if helpers_redefined? || code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { |n| (COUNTING + GREPS + %i[is_a? respond_to? select reject each_entry]).include?(n.name) }
+      raise GiveUp if helpers_redefined? || code.match?(REFLECTION) || method_names.intersect?(COUNTING + GREPS + %i[is_a? respond_to? select reject each_entry])
 
       # 自作の `===` をクラスの関数として持つクラス・モジュール（継承したものも）
       @singles = defs.filter_map { |d| singleton_name(d) }
