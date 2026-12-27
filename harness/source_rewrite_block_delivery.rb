@@ -249,7 +249,7 @@ module SourceRewrite
     def passed_to_unknown(n, r, k)
       return if called_class?(r) || r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::HashNode) || r.is_a?(Prism::RangeNode)
 
-      steps = %i[each map collect].include?(n.name) || n.arguments && %i[min_by max_by].include?(n.name)
+      steps = %i[each map collect flat_map collect_concat].include?(n.name) || n.arguments && %i[min_by max_by].include?(n.name)
       if n.name == :to_h && @src.include?("Struct") && loose_lambdas.empty?
         forms = @nodes.of(Prism::BlockNode, Prism::LambdaNode).map { shape(_1.parameters) } - [[2, 0, false, false]]
         stop_if(n, "%s.is_a?(Struct)", "#{k}.is_a?(Proc)#{" && #{k}.arity != 2" if forms.none? { |f| f.nil? || f[3] }}") if forms.any?
