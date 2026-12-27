@@ -34,7 +34,7 @@ module SourceRewrite
 
     def plan
       calls = @nodes.grep(Prism::CallNode).select { |n| LOOKUPS.include?(n.name) && readable?(n) }
-      return if calls.empty? || helpers_redefined? || code.match?(HIDDEN)
+      return if calls.empty? || helpers_redefined? || reverse_redefined? || code.match?(HIDDEN)
 
       @spaces = {}
       read(@root.statements, [])

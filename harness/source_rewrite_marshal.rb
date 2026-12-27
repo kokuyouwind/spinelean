@@ -35,7 +35,7 @@ module SourceRewrite
       raise GiveUp if @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |n| named?(n) && calls.none? { |c| c.receiver.equal?(n) } } || calls.any? { |n| heredocs_in?(n) || !plain_call?(n) }
 
       used = closure(calls.map { |n| n.name == :dump ? :"#{PREFIX}marshal_dump" : :"#{PREFIX}marshal_load" })
-      raise GiveUp if library_redefined?(used) || @nodes.grep(Prism::DefNode).any? { |n| !n.receiver.nil? && %i[to_s name inspect].include?(n.name) }
+      raise GiveUp if library_redefined?(used) || reverse_redefined? || @nodes.grep(Prism::DefNode).any? { |n| !n.receiver.nil? && %i[to_s name inspect].include?(n.name) }
 
       raise GiveUp if shapes.size > MOST
       # 組み込みの値だけなら、意味論の Marshal で足りる（ThreadPass は、足した関数のどれが切り替わるかを見分けられない）

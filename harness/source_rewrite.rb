@@ -924,6 +924,25 @@ module SourceRewrite
       end
     end
 
+    # 足す文面は、後の段が呼び出しと取り違えないように名前を逆さに書き、`reverse` で戻す。その String#reverse を、このファイルが
+    # 定義し直しているか（どこに定義したかが決まらないものも含む）
+    def reverse_redefined?
+      @nodes.of(Prism::DefNode, Prism::AliasMethodNode, Prism::UndefNode, Prism::CallNode).any? do |n|
+        named = case n
+                when Prism::DefNode then n.name == :reverse
+                when Prism::AliasMethodNode then n.new_name.slice.delete_prefix(":") == "reverse"
+                when Prism::UndefNode then n.names.any? { _1.slice.delete_prefix(":") == "reverse" }
+                when Prism::CallNode
+                  a = n.arguments&.arguments&.first
+                  %i[define_method alias_method undef_method remove_method].include?(n.name) && name_literal?(a) && a.unescaped == "reverse"
+                end
+        next false if !named || (n.is_a?(Prism::DefNode) && n.receiver.nil? && @parent[@parent[n]].is_a?(Prism::ProgramNode))
+
+        c = owner_class(n)
+        c.nil? || c.name == :String
+      end
+    end
+
     # `Class.new(C) do … end` のブロックか。C は、組み込みのクラスでないか、書かない
     def class_block?(b)
       c = @parent[b]
