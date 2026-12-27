@@ -1,6 +1,17 @@
 # frozen_string_literal: true
 
 module SourceRewrite
+  # 入れものの中身を変えうる式
+  module Changing
+    # 中身を変えるメソッド
+    CHANGES = %i[<< []= push append unshift prepend insert concat replace store update merge! add fill clear send __send__ public_send instance_exec instance_eval].freeze
+
+    private
+
+    # 式 x が、入れものの中身を変えうるか。own は、中で変えうるこのファイルのメソッドの名前
+    def changes?(x, own) = (x.is_a?(Prism::CallNode) && (CHANGES.include?(x.name) || x.name.end_with?("!") || own.include?(x.name))) || x.class.name.match?(/Index\w*WriteNode|IndexTargetNode|YieldNode/)
+  end
+
   # `Array`・`Hash`・`String` を継承するクラスが定義し直したメソッドを、組み込みの操作が中で呼びうるときの、止まる印
   # （docs/decisions/2026-12-24-core-bases.md）。CorePass（source_rewrite_core.rb）の一部で、そのメソッドを使う。
   #
@@ -10,6 +21,8 @@ module SourceRewrite
   # `__sr_trap_eq(v)` は、v が Name の値か、それを中に持つ配列・Hash・Range なら意味論の対象外で止まり、ほかの値はそのまま返す。
   # 組み込みが中で呼ぶのは、受け手・引数・ブロックが返した値と、その中身のメソッドだけなので、止まらなければ、置き換えは結果に関係しない。
   module CoreTraps
+    include Changing
+
     # ブロックが返した値を、比べたりキーにしたりしないもの
     PLAIN_BLOCKS = %w[any? all? none? one? count index find_index rindex delete sort sort! min max minmax new include? member? each each_with_index each_with_object map collect each_slice
                       each_cons each_entry reverse_each select filter reject find detect partition flat_map collect_concat filter_map take_while drop_while find_all cycle dig fetch].freeze
@@ -89,9 +102,6 @@ module SourceRewrite
       end
     end
 
-    # 中身を変えるメソッド
-    CHANGES = %i[<< []= push append unshift prepend insert concat replace store update merge! add fill clear send __send__ public_send instance_exec instance_eval].freeze
-
     # 組み込みが中で呼ぶ、ふつうのクラスのメソッドが、印をつけた後で入れものの中身を変えうるか
     def changes_midway?(d)
       return false unless d.is_a?(Prism::DefNode) && @trapped.key?(d.name) && !@subs.key?(owner_class(d)&.name)
@@ -99,9 +109,6 @@ module SourceRewrite
       own = @nodes.grep(Prism::DefNode).map(&:name)
       descendants(d).any? { |x| changes?(x, own - [d.name]) }
     end
-
-    # 式 x が、入れものの中身を変えうるか。own は、中で変えうるこのファイルのメソッドの名前
-    def changes?(x, own) = (x.is_a?(Prism::CallNode) && (CHANGES.include?(x.name) || x.name.end_with?("!") || own.include?(x.name))) || x.class.name.match?(/Index\w*WriteNode|IndexTargetNode|YieldNode/)
 
     def trap_call(n, names)
       # name 自身の呼び出しは、値そのものなら足したメソッドに行く。組み込みのものは中身のメソッドを呼ぶ

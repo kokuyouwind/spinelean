@@ -178,12 +178,13 @@ module SourceRewrite
       splat = as[0] if as.size == 1 && ((as[0].is_a?(String) && as[0].match?(/\A\*\w/)) || (as[0].is_a?(Prism::SplatNode) && as[0].expression.is_a?(Prism::LocalVariableReadNode)))
       packed = temp if splat.nil? && as.any? { |a| a.is_a?(Prism::SplatNode) || (a.is_a?(String) && a.start_with?("*")) }
 
+      spread = temp if splat
       @arrays = true if base.equal?(Array)
       @edits[x] = lambda do
         next "(#{text(room)}; #{init_block(base, as, given) || base_init(base, [], nil)})" if room
         next init_block(base, as, given) if given && !base.equal?(String)
         next "(#{packed} = [#{as.map { |a| a.is_a?(String) ? a : argument_text(a) }.join(", ")}]; #{base_init_splat(base, packed)})" if packed
-        next base_init_splat(base, splat.is_a?(String) ? splat.delete_prefix("*") : splat.expression.slice) if splat
+        next "(#{spread} = [#{splat.is_a?(String) ? splat : "*#{splat.expression.slice}"}]; #{base_init_splat(base, spread)})" if splat
 
         base_init(base, as.map { |a| a.is_a?(String) ? a : argument_text(a) }, given.is_a?(Prism::BlockNode) ? " #{text(given)}" : nil) || "#{PREFIX}out_of_model(\"super in initialize with #{as.size} arguments\")"
       end

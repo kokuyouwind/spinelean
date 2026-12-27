@@ -702,7 +702,8 @@ module SourceRewrite
         inits.each { |d| @edits[d] = -> { @src.byteslice(d.location.start_offset, d.name_loc.start_offset - d.location.start_offset) + "#{PREFIX}init".b + render(d.name_loc.end_offset, d.location.end_offset, d.compact_child_nodes) } }
         mine.each { |n| @edits[n] = -> { new_text(n) } }
         made = names.select { |c| has_init?(classes[c][0], classes, inits) }
-        loose.each { |n| (@loose ||= {}.compare_by_identity)[n] = (@loose[n] || []) + made.select { |c| before?(classes[c][0], n) } }
+        # メソッドの中の new は、後ろに書いたクラスを作ってからしか動かない（settled?）
+        loose.each { |n| (@loose ||= {}.compare_by_identity)[n] = (@loose[n] || []) + made.select { |c| before?(classes[c][0], n) || enclosing(n, Prism::DefNode) } }
       end
       @loose&.each { |n, made| @edits[n] = -> { told_text(n, made) } if made.any? }
     end

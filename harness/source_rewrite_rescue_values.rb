@@ -25,7 +25,7 @@ module SourceRewrite
       @dead = {}.compare_by_identity
       @defined = definitions unless clauses.empty?
       return if clauses.empty? || clauses.none? { |r| r.exceptions.any? { value?(_1) } }
-      raise GiveUp if helpers_redefined? || @nodes.grep(Prism::DefNode).any? { |d| %i[=== raise].include?(d.name) }
+      raise GiveUp if helpers_redefined? || @nodes.grep(Prism::DefNode).any? { |d| %i[=== raise class].include?(d.name) }
 
       firsts = clauses.reject { |r| @parent[r].is_a?(Prism::RescueNode) }
       firsts.each do |r|
@@ -54,7 +54,7 @@ module SourceRewrite
       rs = []
       n = r
       (rs << n; n = n.subsequent) while n
-      raise GiveUp if rs.any? { |c| c.reference && !c.reference.is_a?(Prism::LocalVariableTargetNode) || (c.exceptions + [c.reference]).compact.any? { |x| heredocs_in?(x) } }
+      raise GiveUp if rs.any? { |c| c.reference && !c.reference.is_a?(Prism::LocalVariableTargetNode) || (c.exceptions + [c.reference]).compact.any? { |x| heredocs_in?(x) || !joinable?(x) } }
 
       t = temp
       heads = rs.map { |c| [c.keyword_loc.start_offset, [c.then_keyword_loc, c.reference&.location, c.exceptions.last&.location, c.keyword_loc].compact.map(&:end_offset).max] }
@@ -76,6 +76,18 @@ module SourceRewrite
       c.exceptions.map { |x| x.is_a?(Prism::SplatNode) ? "[#{one(x)}].any? { |k| #{PREFIX}rescued(k, #{t}) }" : "#{PREFIX}rescued(#{one(x)}, #{t})" }.join(" || ")
     end
 
-    def one(x) = text(x).delete("\n")
+    # 節の見出しの改行は、数だけを残す
+    def one(x)
+      raise GiveUp unless joinable?(x)
+
+      text(x).delete("\n")
+    end
+
+    # 改行を消しても同じ式か。文字列の中・文の区切り・コメントの終わりの改行は、消すと違う式になる
+    def joinable?(x)
+      return true unless x.slice.include?("\n")
+
+      !x.slice.include?("#") && [x, *descendants(x)].none? { |n| n.is_a?(Prism::StatementsNode) || n.class.name.match?(/String|Symbol|RegularExpression/) && n.slice.match?(/\s/) || n.is_a?(Prism::ArrayNode) && n.opening&.start_with?("%") }
+    end
   end
 end

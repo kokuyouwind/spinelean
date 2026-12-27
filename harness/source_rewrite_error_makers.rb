@@ -50,6 +50,9 @@ module SourceRewrite
     end
 
     def maker_supers
+      # ブロックを書かない super は、呼び出し元のブロックを initialize に渡す
+      raise GiveUp if @maker_supers.any? { |_, _, x| x.block.nil? } && @bodies.each_value.any? { |c| block_read?(c) }
+
       @maker_supers.each do |c, d, x|
         next if own_maker?(c.superclass.name, d.name)
 
@@ -59,6 +62,13 @@ module SourceRewrite
         raise GiveUp if d.name == :exception && (x.is_a?(Prism::SuperNode) ? x.arguments&.arguments&.any?(Prism::KeywordHashNode) : d.parameters&.keywords&.any?) && !hash_given(x)
 
         @edits[x] = -> { "(new#{x.is_a?(Prism::SuperNode) ? given(x) : "(#{passed(d)})"}.#{SUFFIX_NAME})".b }
+      end
+    end
+
+    # initialize がブロックを使うか
+    def block_read?(c)
+      descendants(c).any? do |d|
+        d.is_a?(Prism::DefNode) && d.name == :initialize && (d.parameters&.block || descendants(d).any? { |y| y.is_a?(Prism::YieldNode) || y.is_a?(Prism::CallNode) && y.receiver.nil? && y.name == :block_given? })
       end
     end
 
@@ -112,6 +122,9 @@ module SourceRewrite
       else true
       end
     end
+
+    # クラスやモジュールの定義でなく、代入で作った定数か
+    def value_constant?(r) = !@bodies.key?(r.name) && @nodes.any? { |w| w.class.name.match?(/Constant\w*(?:Write|Target)Node\z/) && w.respond_to?(:name) && w.name == r.name }
 
     def class_value(n)
       up = @parent[n]

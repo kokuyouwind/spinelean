@@ -40,7 +40,7 @@ module SourceRewrite
     # 開き直さないクラスの `< Object`
     def plain_class(c)
       return unless c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == :Object && !defines?(:Object) && !CORE_NAMES.include?(c.name)
-      return if @nodes.grep(Prism::ClassNode).count { |x| x.name == c.name } > 1
+      return if @nodes.grep(Prism::ClassNode).count { |x| x.name == c.name } > 1 || @nodes.any? { |x| x.class.name.match?(/ConstantW|Constant(?:Or|And|Operator)W|ConstantT/) && x.name == c.name } || code.match?(/\bconst_set\b/n)
 
       from = c.constant_path.location.end_offset
       to = c.superclass.location.end_offset
