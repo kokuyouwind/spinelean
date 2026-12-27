@@ -26,3 +26,15 @@ begin
 rescue Refused => e
   p e.message, e.cause
 end
+
+# 自分の fail は、例外を起こさない
+class Kept < StandardError
+  def self.fail(x) = x
+  def self.made = fail(new("kept"))
+  def code = 1
+end
+begin
+  raise "first"
+rescue
+  p Kept.made.cause, Kept.made.code
+end

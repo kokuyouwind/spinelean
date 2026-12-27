@@ -11,3 +11,8 @@ class Name < String
 end
 
 p Name.new, Name.new("ab").shout
+
+class Row < Array; end
+row = Row.new([1, 2])
+row = row
+p row.instance_eval { size }

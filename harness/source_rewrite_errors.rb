@@ -534,7 +534,7 @@ module SourceRewrite
         raise GiveUp if n.name == :cause && kind != :object
         return own_cause(n) if n.name == :cause
 
-        raised_value(n) if n.receiver.nil? && %i[raise fail].include?(n.name)
+        raised_value(n) if n.receiver.nil? && %i[raise fail].include?(n.name) && !own_raise?(n)
 
         if kind == :class
           return make(n, enclosing(n, Prism::ClassNode).name, "#{"self." if n.receiver}") if n.name == :new

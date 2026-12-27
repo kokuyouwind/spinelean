@@ -26,7 +26,7 @@ module SourceRewrite
     def plan
       calls = @nodes.grep(Prism::CallNode).select { |n| EVALS.include?(n.name) }
       return if calls.empty? || !core_children?
-      raise GiveUp if code.match?(/\b(?:private|protected|module_function|method_missing|undef|undef_method|remove_method|prepend|BasicObject)\b/n) || method_names.intersect?(EVALS)
+      raise GiveUp if code.match?(/\b(?:private|protected|module_function|method_missing|undef|undef_method|remove_method|prepend|BasicObject)\b/n) || method_names.intersect?([*EVALS, :proc, :call, :is_a?])
 
       calls.each { |n| written(n) }
     end
@@ -68,7 +68,7 @@ module SourceRewrite
         given = @nodes.select { |x| x.respond_to?(:name) && x.name == r.name && x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node\z|ParameterNode\z/) }
         # 代入の後にある、同じ並びか、その内側の文だけ
         placed = given.any? { |w| @parent[w].is_a?(Prism::StatementsNode) && w.location.start_offset < r.location.start_offset && descendants(@parent[w]).any? { _1.equal?(r) } }
-        placed && given.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && child_value?(w.value) && !w.value.is_a?(Prism::LocalVariableReadNode) }
+        placed && given.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && !w.value.is_a?(Prism::LocalVariableReadNode) && child_value?(w.value) }
       end
     end
 
