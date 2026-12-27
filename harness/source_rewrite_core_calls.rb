@@ -113,7 +113,8 @@ module SourceRewrite
     def changed_state?(k)
       return @nodes.of(Prism::CallNode, Prism::CallTargetNode).any? { |n| %i[default_external= default_internal=].include?(n.name) && !(n.is_a?(Prism::CallNode) && n.arguments&.arguments&.first.is_a?(Prism::NilNode) && n.name == :default_internal=) } || code.match?(/[:"']default_\w+ternal=/n) if k == :Encoding
 
-      k == :Warning && @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |c| c.name == :Warning && !(@parent[c].is_a?(Prism::CallNode) && @parent[c].receiver.equal?(c)) }
+      # `warn(…, category: :deprecated)` は、Warning の値で出すかを決める
+      k == :Warning && (code.match?(/\bcategory:/n) || @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |c| c.name == :Warning && !(@parent[c].is_a?(Prism::CallNode) && @parent[c].receiver.equal?(c)) })
     end
 
     def rewrite(n, k, as)

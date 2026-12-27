@@ -72,7 +72,11 @@ class CoreCallCase
   # 同じ名前のメソッドを自作のクラスが持つことがある
   def calls
     own = pick(["", "", "class Own\n  def #{pick(%w[puts format Integer sqrt to_ary to_str polar p])}(*a) = :own\n  def run = Kernel.puts(1)\nend\nOwn.new.run\n",
-                "class Row\n  def to_ary = [1, 2]\nend\ntry { Array.try_convert(Row.new) }\ntry { Hash[[Row.new]] }\n", "class Row; end\ntry { Row.eql?(Row) }\ntry { Row.eql?(3) }\n"])
+                "class Row\n  def to_ary = [1, 2]\nend\ntry { Array.try_convert(Row.new) }\ntry { Hash[[Row.new]] }\n", 
+                # 組み込みのものを変えると、書き換えてはいけなくなる形
+                "def Kernel.#{pick(%w[Integer format puts])}(*a) = :own\n", "class Seq\n  extend Enumerable\n  def self.each = yield(3)\nend\ntry { Seq.include?(3) }\ntry { Seq.first }\n",
+                "w = [Warning, 1][T]\nw[:deprecated] = true\n", "Encoding.default_internal, x = #{pick(%w[nil Encoding::UTF_8])}, 1\n",
+                "class Row; end\ntry { Row.eql?(Row) }\ntry { Row.eql?(3) }\n"])
     "T = 0\n#{own}#{times(6) { "try { #{call} }" }}\n"
   end
 
