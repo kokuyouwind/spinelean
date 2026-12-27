@@ -313,7 +313,7 @@ def «__sr_to_s» : MethodDef where
 def «__sr_join» : MethodDef where
   name := "__sr_join"
   params := ["r", "a"]
-  body := (.ite (.isA (.var "r") "Array") (.send (.sendBlock (.var "r") "map" [] ["v"] ["v"] (.call "__sr_text" [(.var "v")])) "join" [(.var "a")]) (.send (.var "r") "join" [(.var "a")]))
+  body := (.ite (.isA (.var "r") "Array") (.send (.sendBlock (.var "r") "map" [] ["v"] ["v"] (.ite (.isA (.var "v") "Array") (.call "__sr_join" [(.var "v"), (.var "a")]) (.call "__sr_text" [(.var "v")]))) "join" [(.var "a")]) (.send (.var "r") "join" [(.var "a")]))
 
 /-- `def __sr_plus(r, a)` -/
 def «__sr_plus» : MethodDef where
@@ -1111,7 +1111,10 @@ theorem «__sr_to_s_eq» (call : Callee) : denote call TimeDeadline.«__sr_to_s�
 def «__sr_join» (call : Callee) : RubyM Value := do
   if (← isAM "Array" (← var "r")).truthy then
     dispatch call (← sendBlock call (← var "r") "map" [] (blockM ["v"] ["v"] (do
-      call "__sr_text" [← var "v"]
+      if (← isAM "Array" (← var "v")).truthy then
+        call "__sr_join" [← var "v", ← var "a"]
+      else
+        call "__sr_text" [← var "v"]
     ))) "join" [← var "a"]
   else
     dispatch call (← var "r") "join" [← var "a"]

@@ -214,10 +214,10 @@ module SourceRewrite
 
     def loose?(x) = [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::IntegerNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::RangeNode, Prism::RegularExpressionNode, Prism::FloatNode].none? { |c| x.is_a?(c) }
 
-    # いちばん内側の class か module が、クラスにするモジュールか
+    # self がモジュールになりうるところか。いちばん内側の class か module が、クラスにするモジュールか、モジュールも継承するクラス
     def module_self?(n)
       n = @parent[n] until n.nil? || n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
-      n.is_a?(Prism::ModuleNode) && @names.include?(n.name)
+      n.is_a?(Prism::ModuleNode) && @names.include?(n.name) || (!n.nil? && %i[Object Kernel BasicObject Module].include?(n.name))
     end
 
     # 定数がまだないときにも呼ばれるので、名前で比べる

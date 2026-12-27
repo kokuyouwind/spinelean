@@ -4,15 +4,17 @@
 #
 # harness/core_reopen_program.rb が作るプログラムを、書き換えの前と後の CRuby と、意味論で動かして、出力を比べる。
 #
-#   $CRUBY harness/core_reopen_check.rb [--seed N] [--count N] [--kind range|members|init]
+#   $CRUBY harness/core_reopen_check.rb [--seed N] [--count N] [--kind range|members|init|errors|shown|additions]
 
 require "optparse"
 require "etc"
 require_relative "runners"
 require_relative "rewrite_output"
 require_relative "core_reopen_program"
+require_relative "core_reopen_forms_program"
 
-KINDS = { "range" => CoreReopenProgram::RangeEach, "init" => CoreReopenProgram::Initializers, "members" => CoreReopenProgram::Members }.freeze
+KINDS = { "range" => CoreReopenProgram::RangeEach, "init" => CoreReopenProgram::Initializers, "members" => CoreReopenProgram::Members,
+          "errors" => CoreReopenProgram::ErrorInits, "shown" => CoreReopenProgram::Shown, "additions" => CoreReopenProgram::Additions }.freeze
 
 opts = { seed: 1, count: 600, kind: "range" }
 OptionParser.new do |o|
