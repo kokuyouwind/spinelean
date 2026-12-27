@@ -35,6 +35,13 @@ main の全体チェックで、種を変えた検査（種 122716）が見つ�
 `&b` を消す書き換えの前後で、この数だけが変わる。意味論はこの形を対象外で止めているので、`proc-check` は、書き換えた文面が
 読めず、違いがこの数だけのとき、同じとみなす。
 
+## puts と to_ary の順番
+
+`puts w, [w], 4` で w のクラスが `to_ary` を定義しているとき、CRuby は1つ書くごとに次の値の `to_ary` を呼ぶ。ToAryPass は
+先に全部の `to_ary` を呼んでから書いていたので、`to_ary` の中でも出力すると順番が入れ替わった。`to_ary` が配列のリテラルを返すだけの
+ときのほかは、1つずつ書く補いの関数に書き換える。受け手のある `puts` と、`$stdout`・`$>` を使うファイルは読まない。
+
 ## 検査
 
 見つけた形を `arg-error-check`・`core-class-check`・`core-base-check` の決まったプログラムに足した。
+`puts` と `to_ary` の順番は tests/programs/to_ary_puts_order.rb で比べる。

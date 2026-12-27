@@ -16,4 +16,5 @@
 
 ## 信頼する基盤
 
-`harness/ast.rb` と、書き換えの CountPass・MissingPass・BlockArgumentPass を直した。読む形は減るだけで、増えるものはない。
+`harness/ast.rb` と、書き換えの CountPass・MissingPass・BlockArgumentPass・ToAryPass を直した。読む形は減るだけで、増えるものはない。
+ToAryPass は `puts` を、1つ書くごとに次の `to_ary` を呼ぶ補いの関数に書き換える。
