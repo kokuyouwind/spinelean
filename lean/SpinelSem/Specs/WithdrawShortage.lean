@@ -82,13 +82,10 @@ def shortage (d : Int) : Value := .exc "Shortage" (text d) (excMark (state d) tr
 section
 variable (d : Int) (k : Nat) (c : Ctx) (env : Env) (out : List String) (fr : List Env)
 
-/-- 持つ値の文面を、例外を作るときの引数（Symbol）にする。 -/
-theorem text_sym :
+/-- 持つ値の文面が、そのまま例外を作るときの引数になる。 -/
+theorem text_given :
     dispatch (table methods (k + 3)) (state d) "__sr_error_text" [] c { env := env, out := out, heap := classes, frames := fr } =
-      (.ok (.sym (text d)), { env := env, out := out, heap := classes, frames := fr }) := by
-  have h : interpStr [.str (text d)] = text d := by simp [rubym]
-  refine Eq.trans (b := ((.ok (.sym (interpStr [.str (text d)])), { env := env, out := out, heap := classes, frames := fr }) : Outcome Value)) rfl ?_
-  rw [h]
+      (.ok (.str (text d)), { env := env, out := out, heap := classes, frames := fr }) := rfl
 
 /-- 作った例外に、持つ値を入れる。 -/
 theorem error_with :
@@ -109,7 +106,7 @@ theorem to_error (d : Int) (k : Nat) (c : Ctx) (env : Env) (out : List String) (
   change bindO (bindO (dispatch (table methods (k + 3)) (state d) "__sr_error_text" [] c { env := [(selfKey, state d)], out := out, heap := classes, frames := fr })
     (fun t => dispatch (table methods (k + 3)) .nil "%conv" [.str "%class_new", classVal "Shortage", t] c))
     (fun e => table methods (k + 3) "__sr_error_with" [e, state d] c) = _
-  rw [text_sym]
+  rw [text_given]
   exact error_with d (k + 1) c _ out fr
 
 /-- 捕まえた例外の `e.lack` は、投げたときの不足。 -/

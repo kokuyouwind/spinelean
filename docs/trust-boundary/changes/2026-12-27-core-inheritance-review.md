@@ -4,11 +4,12 @@
 
 ## 補題と定理
 
-足していない。
+足していない。例外の文面の書き換えが変わったので、`FromRuby/` の3つ（`EarlyExit`・`SeatStatus`・`WithdrawShortage`）を作り直した。`Specs/WithdrawShortage.lean` の
+補助の補題 `text_sym`（文面を Symbol にして渡す）は、書き換えに合わせて `text_given`（文面をそのまま渡す）に置き換えた。`withdraw_shortage`・`need_spec` などの仕様は変えていない。
 
 ## 主張の変更
 
-変えていない。
+主要定理と、メソッドの仕様の主張は変えていない。
 
 ## 意味論の範囲
 

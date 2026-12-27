@@ -1,7 +1,7 @@
 # 組み込みのクラスの継承の書き換えの見直し（2026-12-27）
 
 [組み込みのクラスの継承の残りを読む](2026-12-27-core-inheritance.md)書き換えを入れた後で、差分の全体を、書いた側の前提を渡さずに見直した。
-CRuby と違う値になる形が 64 種類見つかった（前からあったものを含む）。書き換えだけを直し、`Eval.lean` と定理の主張は変えない。
+CRuby と違う値になる形が 70 種類見つかった（前からあったものを含む）。書き換えだけを直し、`Eval.lean` と定理の主張は変えない。
 
 ## 決めたこと
 
@@ -29,7 +29,11 @@ CRuby と違う値になる形が 64 種類見つかった（前からあった�
 
 | `size`・`name`・`count` などの名前の自作のメソッドや定数が、例外を返す（`puts count(e)`・`E.inspect`・`E.code`） | 渡した値のまま表示する、NoMethodError になる | 自分の `to_s` やメソッドを呼ぶ |
 | 例外を中に持つ Enumerator・Range の表示、`sprintf`、`gsub` のブロックや Hash の値、`throw`、合わなかったパターンの文面 | 自分の `to_s` を呼ばない | 対象外で止める |
-| 自分の `to_s` を持つ例外のあるファイルの、値の `freeze` と、クラスの中の `self.inspect` | FrozenError の文面などが違う | 読まない |
+| `puts a, b` で、`b` の `to_s` が例外を起こす・出力する・ほかの引数を変える | 引数の `to_s` を全部呼んでから書く | 1つずつ呼んで書く |
+| 定数に入れた例外の `raise E` を rescue の中で行う | `cause` が消えた | 付ける |
+| 例外を入れた配列に、`&:join`・`public_send(:join)` のように名前で操作を呼ぶ。`a.join((a << e; ","))` のように引数が中身を変える | 自分の `to_s` を呼ばない | 読まない |
+| ブロックつきの `Hash.new` を `gsub`・`format` に渡す、自分自身を含む配列を `p` する | 自分の `to_s` を呼ばない、終わらない | 対象外で止める |
+| 自分の `to_s` を持つ例外のあるファイルの、配列などを書き換えうるときの値の `freeze` と、クラスの中の `self.inspect` | FrozenError の文面などが違う | 読まない |
 
 ## 例外の文面
 
@@ -57,4 +61,4 @@ CRuby と違う値になる形が 64 種類見つかった（前からあった�
 
 - `harness/core_inheritance_check.rb` に `--kind shown`（例外の作り方と文面を読む場所）・`--kind texts`（例外の置き場所と、文字列にする操作の組み合わせ）・`--kind evals`（`instance_eval` のブロック）を足し、`classes` と `rescues` にも上の形を足した。
   直す前のコードでは5つとも落ちる
-- `tests/programs/` に `exception_shapes.rb`・`exception_class_constant.rb`・`exception_late_text.rb`・`exception_copy_after_block.rb`・`exception_constant_values.rb`・`core_subclass_edges.rb`・`private_module_function_message.rb`
+- `tests/programs/` に `exception_shapes.rb`・`exception_late_text.rb`・`exception_copy_after_block.rb`・`exception_constant_values.rb`・`core_subclass_edges.rb`・`private_module_function_message.rb`

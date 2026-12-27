@@ -163,12 +163,13 @@ class TextsProgram < InheritanceProgram
   USES = ["puts V", "p V", "print V", "$stdout.puts(V)", "puts \"\#{V}\"", "puts V.to_s", "puts V.inspect", "puts V.message", "puts [V, 1].join(\"-\")", "puts [V].map(&:to_s)", "puts [V].map(&:inspect)", "puts \"%s\" % [V]", "puts \"%p\" % [V]",
           "puts format(\"%-5s\", V)", "puts sprintf(\"%s\", V)", "printf(\"%s\\n\", V)", "puts String(V)", "puts V.full_message(highlight: false)", "V => Integer", "case V; in 5 then 1; end", "throw V", "{ a: 1 }.fetch(V)", "[V].freeze << 1", "Integer(V)", "V + 1", "1 + V", "\"a\" + V",
           "[1, V].sort", "[1, V].max", "raise V", "(V..V).to_a", "p V == V", "a, b = [V, 2]\nputs a", "puts proc { |z| z.to_s }.call(V)", "puts [V].inspect", "puts Hash.new(V)[1]", "V.foo", "puts \"abc\".sub(\"b\", V.to_s)", "puts \"abc\".sub(\"b\") { V }", "puts \"abc\".gsub(/b/, \"b\" => V)",
-          "puts [V].flat_map { _1.to_s }", "puts V.send(:to_s)", "p V.code", "V.code = 4\np V.code"].freeze
-  TEXTS = ["def to_s = \"own\"", "def to_s = \"own\#{@code}\"", "def to_s = \"own\" + super", "def show = self.inspect\n  def to_s = \"own\""].freeze
+          "puts [V].flat_map { _1.to_s }", "puts V.send(:to_s)", "p V.code", "V.code = 4\np V.code", "puts [[V]].map(&:join)", "puts [V].public_send(:join)", "puts \"abc\".public_send(:gsub, \"b\") { V }", "h = Hash.new { |_, k| V }\nputs \"abc\".gsub(/b/, h)",
+          "puts 1, V", "print 1, V, \"\\n\"", "x = V\nputs x, $n, x, $n", "a = [1]\nputs a.join((a << V; \",\"))", "begin; raise \"first\"; rescue; raise V; end\nrescue => z\n  p z.cause.class"].freeze
+  TEXTS = ["def to_s = \"own\"", "def to_s = \"own\#{@code}\"", "def to_s = \"own\" + super", "def show = self.inspect\n  def to_s = \"own\"", "def to_s = \"own\#{$n += 1}\"", "def to_s = raise(ArgumentError, \"no\")", ""].freeze
 
   def source
     v = pick(PLACES.keys)
-    "class K < StandardError\n  attr_accessor :code\n  #{pick(TEXTS)}\nend\n#{PLACES[v]}\nbegin\n  #{pick(USES).gsub("V") { v }}\nrescue => z\n  puts z.class, z.message\nend\n"
+    "$n = 0\nclass K < StandardError\n  attr_accessor :code\n  #{pick(TEXTS)}\nend\n#{PLACES[v]}\nbegin\n  #{pick(USES).gsub("V") { v }}\nrescue => z\n  puts z.class, z.message\nend\n"
   end
 end
 
