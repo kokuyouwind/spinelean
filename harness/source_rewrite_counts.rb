@@ -115,6 +115,8 @@ module SourceRewrite
       # `$~` などを変数に入れると、書き換わる値の読み方が変わる。step は数にも Range にもあり、証明の対象のファイルの読み方を変えないように残す
       return false if n.name == :step || n.receiver.is_a?(Prism::GlobalVariableReadNode) || (n.name == :to_s && n.receiver.is_a?(Prism::IntegerNode))
       return false unless n.block.nil? || (n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression && (n.block.expression.is_a?(Prism::SymbolNode) || read_only?(n.block.expression)))
+      # 自作の `to_proc` があれば、`&b` は TypeError にならないかもしれない
+      return false if n.block && @nodes.grep(Prism::DefNode).any? { _1.name == :to_proc }
 
       as = n.arguments&.arguments.to_a
       as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) } && !heredocs_in?(n) && !enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX)

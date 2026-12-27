@@ -242,6 +242,7 @@ class HandedProgram
         def size = 7
       end
       f = [:#{m}, 0][0].to_proc
+      #{pick(["", "", "g = lambda { |x| x }\n#{pick([1, 9])}.times { f = f >> g }"])}
     RUBY
   end
 
@@ -272,7 +273,7 @@ class HandedProgram
     <<~RUBY + guarded("A.new.fw#{pick(blocks)}", "B.new.fw#{pick(blocks)}", "B.new.instance_exec(1)#{pick(blocks)}")
       class A
         def initialize = @v = 3
-        #{pick(["", *own])}
+        #{"private\n  " if @rng.rand < 0.1}#{pick(["", *own])}
         def fw(&b) = self.instance_exec(1, &b)
       end
       class B < A
@@ -313,7 +314,7 @@ class HandedProgram
     m = pick(%w[size first to_s message succ])
     <<~RUBY + guarded("[N.new, #{pick(["3", "\"ab\"", "[1]"])}].map(&:#{m})", "one(N.new, &:#{m})", "one(#{pick(["3", "\"ab\"", "[1]"])}, &:#{m})", "h(*[N.new], &#{pick(["proc { |x, y = 5| [x.#{m}, y] }", ":#{m}"])})")
       class N
-        def #{m} = :own
+        #{"p :body\n  " if @rng.rand < 0.2}#{"private\n  " if @rng.rand < 0.3}def #{m} = :own
       end
       def one(x) = yield(x)
       def h(*xs, &b) = xs.map(&b)

@@ -26,8 +26,12 @@ Spinel のテストのうち 206 本が、読めるのに、次のどちらか�
 - **ブロックを中で渡していく Proc**（`procHandsBlock`）に、さらにブロックを渡す `f.call(x) { … }` は対象外で止める。渡らなかったブロックを捨てると違う値になるため
 - **例外の文の中のクラスの名前**: クラスか上のクラスに `def self.name` があり、文字列のリテラルを返すなら、その文字列にする（`shownClass?`）。ほかの本体なら対象外
 - **読む側**:
-  - 名前を書いた `xs.send(:first)` は、組み込みのメソッドの名前だけなら直接の呼び出しに読む（`source_rewrite_core_sends.rb`）
-  - 自分で定義した `instance_exec`・`instance_eval` は、別の名前にして、受け手のクラスで分ける（`source_rewrite_own_exec.rb`）
+  - 名前を書いた `xs.send(:first)` は、組み込みのメソッドの名前だけなら直接の呼び出しに読む（`source_rewrite_core_sends.rb`）。send は private の
+    メソッドも呼べるので、組み込みのクラスかこのファイルが private にしうる名前（`Random#state`・`private_class_method :new` など）は、そのまま残す
+  - 自分で定義した `instance_exec`・`instance_eval` は、別の名前にして、受け手のクラスで分ける（`source_rewrite_own_exec.rb`）。
+    `private` のあるファイルと、送る名前が文面からわからないファイルでは、書き換えない
+- **private のメソッド**: 意味論は、どのメソッドが private かを持たない。`private` のあるファイルのクラスに印（`%private`）を足し、`public_send` と
+  Symbol の Proc で呼ぶと対象外で止める。`public_send(:initialize)` は NoMethodError にする
 
 ## 直した誤り
 
@@ -63,4 +67,4 @@ CRuby モードの意味論が CRuby と最後まで一致する Spinel のテ�
 
 - `make runtime-send-check`（`--seed N`）: 名前・受け手・引数・ブロックが実行時に決まる呼び出し。5本に1本は、渡したブロックがその先でさらに渡る形
 - `make instance-exec-check`・`make block-value-check`
-- tests/programs の runtime_calls・symbol_proc_values・own_instance_exec_super・own_class_name_errors・meter_reading
+- tests/programs の runtime_calls・symbol_proc_values・own_instance_exec_super・own_instance_exec_by_name・own_class_name_errors・send_top_level_or_core・meter_reading

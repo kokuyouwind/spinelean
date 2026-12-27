@@ -13,6 +13,7 @@ module SourceRewrite
     include Prelude
 
     NAMES = %i[instance_exec instance_eval].freeze
+    REFLECTS = %i[send __send__ public_send method public_method instance_method respond_to? define_method alias_method].freeze
 
     # そのまま読めても、動かすと止まるファイルか（harness/ast.rb の read_first）
     def self.better?(source) = source.b.match?(/\bdef\s+instance_(?:exec|eval)\b/n)
@@ -28,8 +29,10 @@ module SourceRewrite
 
       classes = ds.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefNode, Prism::BlockNode) }
       return unless ds.zip(classes).all? { |d, c| d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) && enclosing(c, Prism::ClassNode, Prism::ModuleNode, Prism::DefNode, Prism::BlockNode, Prism::SingletonClassNode).nil? }
-      # 名前を値として使うものと、受け手を書かない呼び出し、super
-      return if @nodes.of(Prism::SymbolNode, Prism::AliasMethodNode).any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == name.to_s }
+      # 名前を値として使うもの（送る名前が文面からわからないものも）と、private なもの、受け手を書かない呼び出し、super
+      return if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| n.unescaped == name.to_s }
+      return if @nodes.grep(Prism::CallNode).any? { |n| REFLECTS.include?(n.name) && !name_literal?(n.arguments&.arguments&.first) }
+      return if code.match?(/\b(?:private|protected)\b/n)
       return unless ds.zip(classes).all? { |d, c| builtin_supers?(d, c) }
 
       calls = @nodes.grep(Prism::CallNode).select { |n| n.name == name }
@@ -50,11 +53,11 @@ module SourceRewrite
       prepend_definitions { "def #{PREFIX}#{name}_of(o, *a, &b); #{which} ? o.#{mine}(*a, &b) : o.#{name}(#{"*a, " if name == :instance_exec}&b); end;" }
     end
 
-    # 上のクラスのないクラスの `super` は、組み込みのメソッドを呼ぶ。名前を変えた後なら `self.instance_exec` と書ける
+    # 上のクラスのない（開き直す前の `class C < P` も見る）クラスの `super` は、組み込みのメソッドを呼ぶ。名前を変えた後なら `self.instance_exec` と書ける
     def builtin_supers?(d, c)
       supers = supers_of(d)
       return true if supers.empty?
-      return false if c.superclass || code.match?(/\b(?:include|prepend|extend)\b/n) || supers.any? { |x| enclosing(x, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) != d || heredocs_in?(x) }
+      return false if @nodes.grep(Prism::ClassNode).any? { |k| k.superclass && k.constant_path.slice == c.constant_path.slice } || code.match?(/\b(?:include|prepend|extend)\b/n) || supers.any? { |x| enclosing(x, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) != d || heredocs_in?(x) }
 
       (passed_parameters(d.parameters) || supers.none?(Prism::ForwardingSuperNode)) && supers.none? { |x| x.block.nil? && d.parameters&.block.nil? }
     end

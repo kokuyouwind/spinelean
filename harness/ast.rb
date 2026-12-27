@@ -2164,8 +2164,7 @@ module SpinelAst
     end
     return out if split
 
-    # 実行時の名前で呼ぶ `:m.to_proc` は、private のメソッドを呼べない。どれが private かは持たないので、意味論は対象外で止める
-    members << { t: "reader", name: "%private" } if !public_only? && @growth_source.b.match?(/\bto_proc\b|&\s*[a-z_@(\[]/n)
+    members.concat(private_mark)
     members << { t: "writer", name: "%frozen" } if @freeze_heap || @heap_classes.include?(name)
     h = { t: "class", name:, members: }
     h[:parent] = parent if parent
@@ -4260,6 +4259,11 @@ module SpinelAst
       raise Unsupported, "nested destructuring parameter (#{loc(t)})" unless t.is_a?(Prism::RequiredParameterNode)
       t.name.to_s
     end
+  end
+
+  # 実行時の名前で呼ぶ `:m.to_proc` は、private のメソッドを呼べない。どれが private かは持たないので、意味論は対象外で止める
+  def private_mark
+    !public_only? && @growth_source.b.match?(/\bto_proc\b|&\s*[:a-z_@(\[]/n) ? [{ t: "reader", name: "%private" }] : []
   end
 
   # 書き換えが置いた `->(*__sr_many) { … }`: 引数がいくつでも、1つの配列で受け取る Proc（意味論の procRest?。docs/decisions/2026-12-27-runtime-calls.md）

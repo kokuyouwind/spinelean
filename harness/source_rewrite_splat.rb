@@ -463,6 +463,7 @@ module SourceRewrite
     # 文の数が違いうる呼び出しは nil
     def any_count(n, recv, front, list, back, kw)
       return nil if !n.is_a?(Prism::CallNode) || n.receiver.nil? || n.block || kw || n.safe_navigation? || miscounted?(n) || !n.name.match?(/\A[a-z_]\w*[?!]?\z/)
+      return nil if Object.private_method_defined?(n.name) && !@defs.key?(n.name)
       return nil if n.receiver.is_a?(Prism::SelfNode) || n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode) || code.match?(/\b(?:private|protected|method_missing)\b/n) || @defs.fetch(n.name, []).any? { |d| owner_class(d).nil? }
 
       all = [("[#{front.join(", ")}]" unless front.empty?), list, ("[#{back.join(", ")}]" unless back.empty?)].compact.join(" + ")

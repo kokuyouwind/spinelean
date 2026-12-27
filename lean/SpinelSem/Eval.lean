@@ -9837,13 +9837,14 @@ def procCallO (mode : IntMode) (run : MethodDef → St → Outcome Value) (a : N
     else procApplyO mode run a lam [r] body env [.ref "Array" st.heap.length] { st with heap := st.heap ++ [.arr ws] }
 
 /-- 受け取ったブロックを、中で呼ぶメソッドに渡す Proc か: `Symbol#to_proc` と `*r` だけの Proc（組み込みのメソッドの `Method#to_proc`）と、
-それを含む `f >> g`・`curry`。 -/
+それを含む `f >> g`・`curry`。深くて調べきれなければ、渡すほうに数える。 -/
 def procHandsBlock (h : Heap) : Nat → Value → Bool
   | n + 1, .ref _ a => match h[a]? with
     | some (.proc _ ps _ _) => (procRest? ps).isSome
     | some (.procComp _ p q) => procHandsBlock h n p || procHandsBlock h n q
     | some (.procCurry _ _ p _) => procHandsBlock h n p
     | _ => false
+  | 0, .ref _ _ => true
   | _, _ => false
 
 /-- Proc を呼ぶ。`vs` の先頭が Proc。作った時点の環境に引数を束縛して本体を実行し、呼び出しの後はローカル変数と
@@ -15227,10 +15228,13 @@ def unnestSend : List Value → List Value
 /-- ユーザーのクラスのオブジェクトの、名前が `send` の仲間か `class` の `v.__send__(args)`。 -/
 def nestedSend? (ms : Methods) (st : St) (c : String) (v : Value) (args : List Value) :
     Option (Outcome Value ⊕ (MethodDef × List Value)) :=
+  -- 重ねた名前に `public_send` があれば、private のメソッドと `initialize` は呼べない
+  let pub := (args.take (args.length - (unnestSend args).length)).any fun | .sym g | .str g => g == "public_send" | _ => false
   match sendNameArgs st.heap (unnestSend args) with
   | [.sym "class"] => if userObjClass st.heap c && !isMadeName c then some (.inl (.ok (classVal c), st)) else none
   | .sym h :: rest =>
-    if h = "initialize" then (reinitCall? ms c v rest).map .inr
+    if pub && (h == "initialize" || (ms.find? (methodKey c "%private")).isSome) then none
+    else if h = "initialize" then (reinitCall? ms c v rest).map .inr
     else if h.toList.contains '%' then none
     else match ms.find? (methodKey c h) with
       | some d => some (.inr (d, v :: rest))
@@ -15360,7 +15364,9 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
             | none => oom "__send__ with a name that is not a Symbol or String"
           | some h =>
             if h.toList.contains '%' then oom s!"__send__ of {h}"
-            else if h = "initialize" then match nestedSend? ms st c v args with
+            else if h = "initialize" then match (if f = methodKey c "public_send" then
+                (missingRecv? ms st.heap v).map fun r => .inl (.error (.exc "NoMethodError" s!"private method 'initialize' called for {r}"), st)
+              else nestedSend? ms st c v args) with
               | some r => some r
               | none => oom s!"__send__ of {h}"
             else match ms.find? (methodKey c h) with
@@ -15631,8 +15637,8 @@ def sendProcPlan? (ms : Methods) (st : St) (f : String) (vs : List Value) : Opti
       | _ => match sendNameArgs st.heap (unnestSend args) with
       | .sym m :: ws =>
         if !isMethodName m && !v.userObj st.heap then
-          -- 演算子は、渡したブロックを使わない
-          some (.method (enumMethod v.className "send" (fwdArgs args.length) [] (.send .self "__send__" ((fwdArgs args.length).map .var))) (v :: args))
+          -- 演算子は、渡したブロックを使わない（`Proc#[]` と `Proc#===` は、中の Proc に渡す）
+          if v.className = "Proc" then none else some (.method (enumMethod v.className "send" (fwdArgs args.length) [] (.send .self "__send__" ((fwdArgs args.length).map .var))) (v :: args))
         else if m.toList.contains '%' || m = "initialize" || !isMethodName m || sendSkip m ws ||
             (coreObjectPrivate.contains m && !(((corePublicOf st.heap v.className).getD []).contains m || (ms.find? (methodKey v.className m)).isSome)) then none
         else some (.method (enumMethod v.className "send&proc" (fwdArgs ws.length ++ [fwdProc]) []
