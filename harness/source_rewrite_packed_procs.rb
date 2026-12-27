@@ -172,6 +172,8 @@ module SourceRewrite
       return composed(n, as) if n.receiver && !counted?(n) && (n.name == :>> && !as[0].is_a?(Prism::IntegerNode) || n.name == :<< && callable?(n.receiver))
       return converted(n, as) if %i[curry to_proc].include?(n.name) && n.receiver
       raise GiveUp if %i[inject reduce].include?(n.name) && as.any? { |a| a.is_a?(Prism::SymbolNode) && asks_proc?(a.unescaped.to_sym) }
+      # `find(f)` と `Enumerator.new(f)` は、f を引数なしで呼ぶ
+      raise GiveUp if %i[find detect].include?(n.name) && as.any? || n.name == :new && as.any? && n.receiver&.slice&.delete_prefix("::") == "Enumerator"
       raise GiveUp if MATCHERS.include?(n.name) && !as.all? { still?(_1) }
       raise GiveUp if %i[alias_method method public_method singleton_method instance_exec instance_eval].include?(n.name) && !as.none? && !named_method?(n, as)
 

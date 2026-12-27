@@ -2462,21 +2462,27 @@ module SpinelAst
   # モジュール `name` のメソッドの中で、レシーバなしで呼べる名前: モジュール自身のメソッドと、このモジュールを include した
   # クラス（とその祖先）のメンバーの名前。どのクラスのオブジェクトが self になるかはわからないので、self の名前として広く読む
   # （持たないクラスで呼べば、意味論ではメソッドが見つからず意味論の対象外になる）
-  def module_self_names(name)
-    names = module_method_names(name)
-    @class_nodes.each do |cname, cnode|
-      names |= inherited_member_names(cname) if body_includes(class_body(cnode)).include?(name)
-    end
-    @struct_defs.each do |cname, (call, body)|
+  def module_self_names(name) = module_method_names(name) | module_includer_names(name).flatten
+
+  # module_self_names のうち、include したクラスのどれかが持たないもの
+  def module_lacked_names(name)
+    sets = module_includer_names(name)
+    sets.flatten.uniq - (sets.reduce(:&) || []) - module_method_names(name)
+  end
+
+  # モジュール `name` を include したクラスごとの、メンバーの名前
+  def module_includer_names(name)
+    classes = @class_nodes.filter_map { |cname, cnode| inherited_member_names(cname) if body_includes(class_body(cnode)).include?(name) }
+    structs = @struct_defs.values.filter_map do |call, body|
       next unless body_includes(body).include?(name)
       xs = begin
         struct_member_list(call)
       rescue Unsupported
         []
       end
-      names |= xs + (data_define_call?(call) ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + class_member_names_of(body)
+      xs + (data_define_call?(call) ? [] : xs.map { |x| "#{x}=" }) + GEN_NAMES + class_member_names_of(body)
     end
-    names
+    classes + structs
   end
 
   # 文の並び（Struct.new・Data.define のブロックの本体）の def と include したモジュールのメソッドの名前
@@ -2501,6 +2507,7 @@ module SpinelAst
     raise Unsupported, "module #{name} has the name of a constant (#{loc(node)})" if @top_stmts.any? { |s| s.is_a?(Prism::ConstantWriteNode) && s.name.to_s == name }
     @defined_modules << name
     names = module_self_names(name)
+    lacked = @rescues ? module_lacked_names(name) : []
     funcs = module_function_names(name)
     members = []
     smethods = []
@@ -2554,7 +2561,7 @@ module SpinelAst
           if mname == "initialize" || GEN_NAMES.include?(mname) || %w[== !=].include?(mname)
             raise Unsupported, "defining #{mname} in a module (#{loc(n)})"
           end
-          @ctx = { members: names, init: false, parent: nil, mname:, node: n, mod: name }
+          @ctx = { members: names, init: false, parent: nil, mname:, node: n, mod: name, lacked: }
           begin
             members << def_json(n)
           ensure
@@ -5051,6 +5058,8 @@ module SpinelAst
       if (r = class_self_call(name, args, node))
         return r
       end
+      # 持たないクラスの値では、CRuby は NameError、`self.m` は NoMethodError
+      raise Unsupported, "#{name} without a receiver that a class with the module may not have (#{loc(node)})" if node.variable_call? && @ctx && @ctx[:lacked]&.include?(name)
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       return { t: "send", recv: { t: "self" }, name: name, args: args } if @ctx && @ctx[:members].include?(name)
       # 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）

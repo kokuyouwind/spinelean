@@ -74,11 +74,40 @@ module SourceRewrite
 
     # モジュール m のメソッドの中の呼び出し。入れた先のクラスのメソッドを呼ぶ
     def in_module(n, m)
-      return if late_methods? || @nodes.grep(Prism::ModuleNode).any? { |x| x.name != m.name && CORE_NAMES.include?(x.name) }
-      return sent(n) unless n.variable_call? && rescued? == :yes
+      return in_includer(n, m) if n.variable_call? && rescued? == :yes
 
-      # `f` だけの呼び出しは、メソッドがなければ NameError になる。どこにも入れないモジュールのメソッドは動かない
-      sent(n) if @nodes.of(Prism::CallNode).none? { |x| %i[include extend prepend].include?(x.name) && arguments(x).any? { |a| a.slice == m.name.to_s } }
+      sent(n) unless late_methods? || @nodes.grep(Prism::ModuleNode).any? { |x| x.name != m.name && CORE_NAMES.include?(x.name) }
+    end
+
+    # `f` だけの呼び出しは、入れた先のクラスがメソッドを持たなければ NameError になる。どこにも入れないモジュールのメソッドは動かない
+    def in_includer(n, m)
+      places = @nodes.of(Prism::CallNode).select { |x| %i[include extend prepend].include?(x.name) && arguments(x).any? { |a| a.slice == m.name.to_s } }
+      return (sent(n) unless late_methods?) if places.empty?
+      return if places.all? { |x| supplied?(x, n.name) } || method_names.include?(:respond_to?) || method_names.include?(:respond_to_missing?)
+
+      # 足した raise の例外は名前や受け手を持たないので、それを読むファイルでは対象外にする
+      hidden = hidden_in(n.name)
+      lacking = hidden.nil? || details? || renamed_kind? ? "#{PREFIX}out_of_model(\"a variable or method that may not be defined\")" : raising(n, :module)
+      known = "self.respond_to?(:#{n.name})#{" || [#{hidden.map { |k| k.to_s.inspect }.join(", ")}].index(self.class.to_s)" if hidden&.any?}"
+      @edits[n] = -> { "(#{known} ? self.#{n.name} : #{lacking})".b }
+    end
+
+    # name を private か protected で持つクラスの名前。文面からわからなければ nil
+    def hidden_in(name)
+      return [] unless code.match?(/\b(?:private|protected|private_class_method)\b/n)
+      return if code.match?(/\bprivate_class_method\b|<<\s*self\b/n)
+
+      read_spaces
+      @nodes.grep(Prism::ClassNode).map(&:name).uniq.select { |k| table(k, false).hidden.include?(name.to_s) }
+    rescue GiveUp
+      nil
+    end
+
+    # モジュールを入れる文 x のあるクラスが、本体の def で name を定義するか
+    def supplied?(x, name)
+      c = enclosing(x, *OUTS)
+      x.receiver.nil? && x.name == :include && c.is_a?(Prism::ClassNode) && simple?(c) && !CORE_NAMES.include?(c.name) &&
+        (c.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == name }
     end
 
     # クラスの本体の def と attr のほかに、メソッドを足すものがあるか

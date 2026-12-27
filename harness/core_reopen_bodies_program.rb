@@ -64,11 +64,21 @@ module CoreReopenProgram
       parts = ["#{space(c)}\n  def f = #{pick(INSIDE)}\nend"]
       parts << "#{space(d)}\n  #{pick(["def secret = :two", "private def secret = :sec", "def g = f", "def g = 1"])}\nend"
       parts << "module Extra\n  def other = #{pick(INSIDE[0, 4])}\nend\n#{pick(["class Own; extend Extra; end", "class NilClass; include Extra; end"])}" if chance(0.3)
+      parts << between if chance(0.3)
       @rng.rand(2..4).times do
         v = pick(chance(0.3) ? VALUES.values.flatten : VALUES[c])
         parts << tried(pick(OUTSIDE).gsub(/\bX\b/) { parts.any? { |t| t.include?("class Own;") } && chance(0.3) ? "Own" : v })
       end
       "#{parts.join("\n")}\n"
+    end
+
+    private
+
+    # モジュールのメソッドが、入れた先のクラスのどれかだけが持つ名前を呼ぶ
+    def between
+      far = pick(["def far(x = 1) = 8", "private def far(x = 1) = 8", "private\n  def far(x = 1) = 8", "attr_reader :far", "protected def far = 8"])
+      ["module Mid\n  def mid = #{pick(%w[far far far() far(1) self.far])}\nend", "class Has\n  include Mid\n  #{far}\nend", "class Under < Has; end", "class Lacks; include Mid; end",
+       *%w[Has Under Lacks].map { |k| tried("#{k}.new.mid") }].join("\n")
     end
   end
 end

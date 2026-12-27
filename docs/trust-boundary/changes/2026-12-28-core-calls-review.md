@@ -22,5 +22,7 @@
 - クラスの木の答えを文面に書くのは、その名前を Array・Module・Object などで定義し直していないときだけ（`ClassTreePass#core_redefined?`・`made_by_name?`）
 - 組み込みが中で呼ぶ名前（`IMPLICIT_CALLERS`）を、測っていないクラス（Class・Method など）に足したときは、Object の行のとおりに呼ばれるとみなす（`MEASURED`）
 - `Regexp.linear_time?` の規則（`__sr_linear_text`）。CRuby とランダムに比べて確かめた範囲だけに答え、ほかは対象外で止める
+- モジュールのメソッドの中の、引数も括弧もない名前。入れたクラスのどれかが持たなければ `harness/ast.rb` は読まず（`module_lacked_names`）、`BareCallPass#in_includer` が、
+  持つかを調べてから呼ぶ形に書き換える
 
 確かめているのは `harness/core_call_check.rb`・`harness/core_reopen_check.rb`・`harness/core_base_check.rb`・`harness/changed_programs.rb`。

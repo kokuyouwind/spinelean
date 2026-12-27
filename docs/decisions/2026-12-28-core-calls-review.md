@@ -35,6 +35,13 @@
 | `alias sz to_s` の `to_s` を、下のクラスが上書きしている（Object に足した別名を配列で呼ぶなど） | 下のクラスのメソッドを呼んだ | 読まない |
 | `!` を定義し直したファイルの `!(1..3)` | Range の `!` と読んだ | 読まない（CRuby ではフリップフロップ） |
 
+仕上げに、テストプログラムを混ぜる検査（`rewrite_mix_check.rb`）を種を変えて流し、前からあった誤りをもう2つ見つけて直した。
+
+| 形 | 前の誤り | 直した後 |
+| --- | --- | --- |
+| モジュールのメソッドの中の `foo` を、入れたクラスの一部だけが持つ | 持たないクラスの値で NoMethodError | NameError。持つかを `respond_to?` で調べてから呼ぶ |
+| 引数の合わせ方の違う Proc があるファイルの `find(-> { :none }) { … }` | find に渡した Proc まで受け取り方をそろえて、ArgumentError になった | 読めるなら元のまま読み、そろえない |
+
 書き換えの途中で Ruby の例外になって止まるもの（読めない理由が出ない）も2つ直した。
 
 ない名前の文面は、`Pass#described` に1つにまとめた。受け手が main かどうかは後の段（`MainSelfPass`）で決まるので、`described` は文面の終わりに目印の `#{""}` を書き、
@@ -52,4 +59,4 @@
 - `harness/core_call_check.rb` に、動く時・場所・まわりの定義で答えの変わる形を足し、`Regexp.linear_time?` の部品を増やした
 - 直す前のコードでは、3つとも 20 本目までに落ちる
 - `tests/programs/` に `core_call_places.rb`・`core_calls_with_own_array.rb`・`core_reopen_missing_names.rb`・`core_reopen_bare_builtin.rb`・`core_mixin_messages.rb`・
-  `extended_class_messages.rb`・`ruby_engine_in_class.rb` を足した
+  `extended_class_messages.rb`・`ruby_engine_in_class.rb`・`module_name_lacked.rb`・`find_fallback_with_packed_procs.rb` を足した
