@@ -34,7 +34,7 @@ module SourceRewrite
       end
       return if @edits.empty?
 
-      prepend_definitions { "def #{PREFIX}rescued(k, e); raise(TypeError, \"class or module required for rescue clause\") unless k.class == Class || k.class == Module; k === e; end;" }
+      prepend_definitions { "def #{PREFIX}rescued(k, e); raise(TypeError, \"class or module required for rescue clause\") unless %w[Class Module].include?(k.class.to_s); k === e; end;" }
     end
 
     # 例外クラスの名前でないか

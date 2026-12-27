@@ -80,8 +80,9 @@ module SourceRewrite
       shown_places if @loose
       odd_methods
       @raises.each { |args, x, cause| @edits[args] = -> { caused(text(x), cause) } }
+      replace_late
       @wraps.each { |r, name| wrap(r, name) }
-      set_late
+      wrap_late
       @bodies.each { |name, c| @edits[c] = -> { class_text(name, c) } }
       uncaught if @methods.key?(:message)
       prepend_definitions { root_text }

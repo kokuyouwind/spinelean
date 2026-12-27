@@ -168,16 +168,22 @@ module SourceRewrite
       @late << [x, nil, ->(t) { "#{name}(#{t})" }]
     end
 
-    def set_late
-      @late.partition { |_, edit| edit }.flatten(1).each do |n, edit, block|
-        was = @edits[n]
-        if edit
-          raise GiveUp if was
+    # 呼び出しごと置き換えるもの。受け手を包む前に使う
+    def replace_late
+      @late.each do |n, edit,|
+        next unless edit
+        raise GiveUp if @edits[n]
 
-          @edits[n] = edit
-        else
-          @edits[n] = -> { block.call(was ? instance_exec(&was) : inner(n)).b }
-        end
+        @edits[n] = edit
+      end
+    end
+
+    def wrap_late
+      @late.each do |n, edit, block|
+        next if edit
+
+        was = @edits[n]
+        @edits[n] = -> { block.call(was ? instance_exec(&was) : inner(n)).b }
       end
     end
 
