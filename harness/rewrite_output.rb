@@ -33,17 +33,18 @@ class ProgramServer
   # 小さい Ruby の側。長さの行と文面を受け取り、終了ステータスと長さの行と stdout を返す。親が終わると入力が閉じるので終わる
   def self.serve(input, answers)
     while (size = input.gets)
-      out, status = run(input.read(size.to_i).force_encoding(Encoding::UTF_8)) { [input, answers].each(&:close) }
-      answers.write("#{status.inspect} #{out.bytesize}\n", out)
+      out, status, error = run(input.read(size.to_i).force_encoding(Encoding::UTF_8)) { [input, answers].each(&:close) }
+      answers.write("#{status.inspect} #{out.bytesize} #{error}\n", out)
       answers.flush
     end
   end
 
   def self.run(source)
     r, w = IO.pipe
+    named, name = IO.pipe
     pid = fork do
       yield
-      r.close
+      [r, named].each(&:close)
       $stdout.reopen(w)
       $stderr.reopen(File::NULL)
       Process.setrlimit(Process::RLIMIT_CPU, 5)
@@ -52,13 +53,17 @@ class ProgramServer
       TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\ndef __sr_marshal_leaf(x) = Marshal.dump(x)\ndef __sr_marshal_unleaf(x) = Marshal.load(x)\ndef __sr_env = ($__sr_env ||= ENV.to_h)\nclass Numeric; def __sr_kw_step(*kw, &b) = step(**kw.each_slice(2).to_h, &b); end\n#{source}")
       $stdout.flush
       exit!(0)
-    rescue Exception # rubocop:disable Lint/RescueException
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      # 捕まえなかった例外のクラス。exit は例外ではないので、名前を残さない
+      name.syswrite(Module.instance_method(:name).bind_call(Kernel.instance_method(:class).bind_call(e)).to_s) unless SystemExit === e
       exit!(1)
     end
-    w.close
+    [w, name].each(&:close)
     out = r.read.b
+    error = named.read
+    [r, named].each(&:close)
     Process.wait(pid)
-    [out, $?.exitstatus]
+    [out, $?.exitstatus, error]
   end
 
   def initialize
@@ -74,8 +79,8 @@ class ProgramServer
   def output(source)
     @to.write("#{source.bytesize}\n", source)
     @to.flush
-    status, size = @from.gets.split
-    [@from.read(size.to_i).b, status == "nil" ? nil : status.to_i]
+    status, size, error = @from.gets.split
+    [@from.read(size.to_i).b, status == "nil" ? nil : status.to_i, error.to_s]
   end
 end
 
@@ -114,10 +119,12 @@ def compare_rewrites(title, sources, note)
 end
 
 def compare_rewrite(source)
-  want, status = output(source)
+  want, status, error = output(source)
   text = SourceRewrite.apply(source)
-  after, ended = text == source ? [want, status] : output(text)
-  return [:different, "#{source}--- 書き換えた後\n#{text}\nCRuby: #{want.dup.force_encoding("UTF-8")} (#{status})\n書き換えた後: #{after.dup.force_encoding("UTF-8")} (#{ended})"] unless (after == want && ended == status) || (ended == 3 && want.start_with?(after))
+  after, ended, raised = text == source ? [want, status, error] : output(text)
+  # 入れ子のクラスは、書き換えで名前が変わる
+  raised = raised.gsub("__sr_", "::")
+  return [:different, "#{source}--- 書き換えた後\n#{text}\nCRuby: #{want.dup.force_encoding("UTF-8")} (#{status} #{error})\n書き換えた後: #{after.dup.force_encoding("UTF-8")} (#{ended} #{raised})"] unless (after == want && ended == status && raised == error) || (ended == 3 && want.start_with?(after))
 
   begin
     ast = SpinelAst.program(source, "rewrite")
@@ -125,7 +132,8 @@ def compare_rewrite(source)
     return [:unread, nil]
   end
   got = run_lean(JSON.generate(ast, max_nesting: false), "cruby", timeout: 30)
-  return [:stopped, nil] if got.exc == "LeanOutOfModel" && want.start_with?(got.stdout.b)
+  # 終わらない再帰は、CRuby では SystemStackError、意味論では燃料かメモリが尽きる
+  return [:stopped, nil] if (got.exc == "LeanOutOfModel" || (%w[LeanOutOfFuel LeanOutOfMemory].include?(got.exc) && error == "SystemStackError")) && want.start_with?(got.stdout.b)
 
-  got.stdout.b == want && (got.status == 0) == (status == 0) ? [:same, nil] : [:different, "#{source}\nCRuby: #{want.inspect} (#{status})\n意味論: #{got.stdout.inspect} #{got.exc}"]
+  got.stdout.b == want && (got.status == 0) == (status == 0) && (error.empty? || got.exc == error) ? [:same, nil] : [:different, "#{source}\nCRuby: #{want.inspect} (#{status} #{error})\n意味論: #{got.stdout.inspect} #{got.exc}"]
 end

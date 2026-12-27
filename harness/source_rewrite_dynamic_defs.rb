@@ -472,7 +472,7 @@ module SourceRewrite
       return core_method(key, ds) if core?(key)
       return "super" if above_in_program?(key, ds)
       return object_method(key, ds) if Object.method_defined?(m) || Object.private_method_defined?(m) || (key.single && Class.method_defined?(m))
-      raise GiveUp if m == :initialize
+      raise GiveUp if m == :initialize || (key.single && busy_class_name?)
 
       calls = @nodes.grep(Prism::CallNode).select { |n| n.name == m }
       who = if key.path.empty?

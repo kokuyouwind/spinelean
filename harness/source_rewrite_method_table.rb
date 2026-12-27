@@ -275,7 +275,7 @@ module SourceRewrite
 
     def gone(r, m)
       name = r.space.name
-      raise GiveUp if WIDE.include?(name) || (r.singleton && spaces[name].nil?)
+      raise GiveUp if WIDE.include?(name) || (r.singleton && (spaces[name].nil? || busy_class_name?))
       # main や1つの値が extend したもの
       raise GiveUp if r.space.is_a?(Prism::ModuleNode) && @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend && arguments(n).any? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
       # 取り消した名前の alias や `private :f` は NameError

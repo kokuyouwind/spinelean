@@ -226,7 +226,8 @@ def run_probe(pr, name)
   pr.sem = { spinel: s.exc.to_s.sub(/\ASpinelCompileError: /, "コンパイルできない: ").strip }
   return unless pr.spinel_ok
 
-  pr.sem = semantics(pr.src, "#{name}.rb", input)
+  # `__FILE__` や `source_location` を、CRuby と同じ文字列にする
+  pr.sem = semantics(pr.src, path, input)
   pr.sem_ok = pr.sem[:out] == c.stdout && pr.sem[:exc].nil?
 end
 

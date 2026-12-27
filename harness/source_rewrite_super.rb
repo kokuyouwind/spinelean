@@ -397,6 +397,7 @@ module SourceRewrite
           raise GiveUp if as.any? { _1.start_with?(*(d.name == :initialize ? ["**", "&"] : ["*", "&"])) || _1.match?(/\A\w+: /) } || ROOT.fetch(d.name).call(as).nil?
         end
       end
+      raise GiveUp if @none.value?(:s) && busy_class_name?
       @rewritten.each do |d, fn|
         name = @blocks[d]
         kind = @none[d]

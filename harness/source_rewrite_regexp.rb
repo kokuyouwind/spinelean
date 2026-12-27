@@ -73,7 +73,7 @@ module SourceRewrite
           t = temp
           @edits[n] = -> { "(#{t} = (#{text(a)}); Regexp === #{t} ? #{t} : nil)" }
         end
-      elsif %i[is_a? kind_of? instance_of?].include?(n.name) && a.is_a?(Prism::ConstantReadNode) && VALUES.include?(a.name)
+      elsif %i[is_a? kind_of? instance_of?].include?(n.name) && a.is_a?(Prism::ConstantReadNode) && VALUES.include?(a.name) && !method_names.include?(n.name) && !undone?([n.name])
         @edits[n] = -> { "(#{a.name} === (#{text(n.receiver)}))" }
       end
     end
