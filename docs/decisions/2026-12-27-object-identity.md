@@ -27,14 +27,14 @@ Spinel のテストのうち 179 本が、同じオブジェクトかどうか�
   RuntimeError）。`assoc`・`rassoc` は、中の配列を比べる直前に読む。`==` が書き換えた後に例外を投げたときは止めない。比べるのはそこで終わり、
   書き換えた中身の続きを読まないので、CRuby・Spinel と同じ値になる（tests/programs/nested_equality_raises.rb）
 - **Set の `select!`・`map!` など**: CRuby はブロックを呼ぶたびに消し、Spinel は全部呼んだ後にまとめて消す（`setDelIfE`・`setMapBangE`）。途中の Set は、
-  ブロックの中からと、ブロックが例外を投げた後に見える。ブロックが受け手を凍結したら、Spinel は最後に FrozenError、CRuby はその後に消すなら対象外で止める。
+  ブロックの中からと、ブロックが例外を投げた後に見える。ブロックが受け手を凍結したら、Spinel は最後に FrozenError、CRuby はそのまま消す（docs/decisions/2026-12-27-set-frozen-midway.md）。
   ブロックか引数の `each` が受け手を Hash のキーにした後の書き換えも、対象外で止める（tests/programs/set_block_order.rb）
 - **`Array#delete` の途中の並び**: CRuby と Spinel は、比べながら残す要素を前に詰める。途中の並びは `==` の中からと、`==` が例外を投げた後に見えるので、
   意味論も1つずつ詰める（`arrDeleteRun`）。凍結した配列は、はじめて書き込むときに FrozenError（tests/programs/array_delete_order.rb）
 - **Set に渡した Enumerable**: `each` が受け手を書き換えても値が合うように、CRuby と Spinel の手順をそのまま書く。`|`・`-`・`^` は先に受け手の写しを作る。
   CRuby は `each_entry` が渡すたびに足し引きし、Spinel（set.rb の `Set.elements`）は `each` の値を全部集めてから足し引きする。Spinel の `^` は
-  `each` を2回呼ぶ。Spinel の `Set & Set` は引数の順。`each` が受け手を凍結した後に足し引きする形と、受け手の `each` の途中で足す形は
-  対象外で止める（凍結した後に何も足し引きしなければ、CRuby・Spinel とも例外にならないので、止めずに値を出す）。
+  `each` を2回呼ぶ。Spinel の `Set & Set` は引数の順。`each` が受け手を凍結した後の足し引きは、
+  docs/decisions/2026-12-27-set-frozen-midway.md のとおり。受け手の `each` の途中で足す形は対象外で止める。
   Spinel は `yield a, b` の1つ目だけを使うので、Set のあるファイルでは `yield a, b` を `yield([a, b])` に読み替えない（読めないまま）
 - **`+:a.to_s`**: CRuby の `Symbol#to_s` は、書き換えていないあいだの `+s` が写しを返す（凍結はしていない）。`+x` を書くプログラムでは、
   CRuby モードのこの String を同一性の決まらない値にする（`%made_plus`）。`equal?` や `<<` は対象外で止まる
