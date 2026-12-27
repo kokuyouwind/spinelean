@@ -120,7 +120,7 @@ class PrChecks
     "source_rewrite_fill.rb" => %w[fill-check],
     "source_rewrite_fixed_code.rb" => %w[fixed-code-check],
     "source_rewrite_format.rb" => %w[format-directives-check],
-    "source_rewrite_forms.rb" => %w[constant-block-check definition-check helper-check self-redefine-check],
+    "source_rewrite_forms.rb" => %w[constant-block-check definition-check helper-check object-identity-check self-redefine-check],
     "source_rewrite_functions.rb" => %w[format-directives-check marshal-object-check pack-check],
     "source_rewrite_generators.rb" => %w[generator-check],
     "source_rewrite_global_alias.rb" => %w[definition-check],

@@ -10,7 +10,7 @@ open SpinelSem
 def «__sr_merge_all» : MethodDef where
   name := "__sr_merge_all"
   params := ["h", "os"]
-  body := (.seq (.sendBlock (.var "os") "each" [] ["o"] ["o"] (.sendBlock (.ite (.isA (.var "o") "Hash") (.var "o") (.send (.hash [.nil]) "merge" [(.var "o")])) "each" [] ["k", "v"] ["k", "v"] (.send (.var "h") "[]=" [(.var "k"), (.ite (.send (.var "h") "key?" [(.var "k")]) (.yield [(.var "k"), (.send (.var "h") "[]" [(.var "k")]), (.var "v")]) (.var "v"))]))) (.var "h"))
+  body := (.seq (.sendBlock (.var "os") "each" [] ["o"] ["o"] (.sendBlock (.ite (.isA (.var "o") "Hash") (.var "o") (.send (.hash [.nil]) "merge" [(.var "o")])) "each" [] ["k", "v"] ["k", "v", "a", "r"] (.ite (.send (.var "h") "key?" [(.var "k")]) (.seq (.assign "a" (.send (.var "h") "[]" [(.var "k")])) (.seq (.assign "r" .nil) (.seq (.sendBlock (.var "h") "each" [] [] [] (.seq (.assign "r" (.yield [(.var "k"), (.var "a"), (.var "v")])) (.brk .nil))) (.ite (.send (.var "h") "key?" [(.var "k")]) (.send (.var "h") "[]=" [(.var "k"), (.var "r")]) .nil)))) (.send (.var "h") "[]=" [(.var "k"), (.var "v")])))) (.var "h"))
 
 /-- `def __sr_merge(h, os)` -/
 def «__sr_merge» : MethodDef where
@@ -81,8 +81,20 @@ open SpinelSem
 /-- `def __sr_merge_all(h, os)` を翻訳した Lean のコード（引数はローカル変数 `h`, `os`）。 -/
 def «__sr_merge_all» (call : Callee) : RubyM Value := do
   let _ ← sendBlock call (← var "os") "each" [] (blockM ["o"] ["o"] (do
-    sendBlock call (← (if (← isAM "Hash" (← var "o")).truthy then (do var "o") else (do dispatch call (← hashLit [.nil]) "merge" [← var "o"]))) "each" [] (blockM ["k", "v"] ["k", "v"] (do
-      dispatch call (← var "h") "[]=" [← var "k", ← (if (← dispatch call (← var "h") "key?" [← var "k"]).truthy then (do yieldM [← var "k", ← dispatch call (← var "h") "[]" [← var "k"], ← var "v"]) else (do var "v"))]
+    sendBlock call (← (if (← isAM "Hash" (← var "o")).truthy then (do var "o") else (do dispatch call (← hashLit [.nil]) "merge" [← var "o"]))) "each" [] (blockM ["k", "v"] ["k", "v", "a", "r"] (do
+      if (← dispatch call (← var "h") "key?" [← var "k"]).truthy then
+        let _ ← assign "a" (← dispatch call (← var "h") "[]" [← var "k"])
+        let _ ← assign "r" .nil
+        let _ ← sendBlock call (← var "h") "each" [] (blockM [] [] (do
+          let _ ← assign "r" (← yieldM [← var "k", ← var "a", ← var "v"])
+          breakM .nil
+        ))
+        if (← dispatch call (← var "h") "key?" [← var "k"]).truthy then
+          dispatch call (← var "h") "[]=" [← var "k", ← var "r"]
+        else
+          pure .nil
+      else
+        dispatch call (← var "h") "[]=" [← var "k", ← var "v"]
     ))
   ))
   var "h"

@@ -2,30 +2,34 @@
 
 # ものの同一性（`equal?`）・`frozen?`・`encoding`・`==` のランダムな差分テスト（docs/decisions/2026-12-27-object-identity.md）。
 #
-# 6つの種類のプログラムを作る。
+# 7つの種類のプログラムを作る。
 # - made: 組み込みのメソッドが返す String（`:a.name`・`nil.to_s`・`m[0]`・`h.keys[0]` など。意味論の表 `strMade`）が、同じ値の
 #   ほかの String と同じオブジェクトか、凍結しているか、書き換えられるか
 # - errors: 投げた例外・`$!`・`cause`・`exception` の値が同じオブジェクトか
 # - nested: `==` を定義したクラスのオブジェクトを、配列・Hash・Struct に入れて比べ、探す。`==` を呼んだ順も出力する
 # - encoding: 計算した String の `encoding`
 # - sets: Set の演算に、`each` の途中で受け手の Set を読み書きする Enumerable を渡す（`merge` は、その後ろにも引数を続ける）。`select!`・`map!` などは、ブロックの中で受け手を読み書きする
+# - merges: `merge`・`update` のブロックと、Hash の `each`・`transform_keys!` などのブロックの中で、受け手（と引数）の Hash を書き換える
+#   （docs/decisions/2026-12-27-merge-block-mutation.md）
 # - searches: 配列を探すメソッドの途中で、`==` がその配列を読む・例外を投げる
 # 1本ずつ CRuby と意味論（CRuby モード）で比べ、意味論の対象外で止まったものは数えない（ASCII だけの String の `encoding` は、
 # CRuby では UTF-8 と US-ASCII を区別しないので、いつも対象外）。意味論（Spinel モード）で止まらなかったものは、
 # 種類ごとに1つのプログラムにまとめて Spinel と比べる。
 #
-#   harness/object_identity_check.rb [--seed N] [--count N（種類ごとの数）]
+#   harness/object_identity_check.rb [--seed N] [--count N（種類ごとの数）] [--kind K（その種類だけ）]
 
 require_relative "runners"
 
 seed = 1
 count = 40
+only = nil
 args = ARGV.dup
 until args.empty?
   case args.shift
   when "--seed" then seed = Integer(args.shift)
   when "--count" then count = Integer(args.shift)
-  else abort "usage: harness/object_identity_check.rb [--seed N] [--count N]"
+  when "--kind" then only = args.shift
+  else abort "usage: harness/object_identity_check.rb [--seed N] [--count N] [--kind K]"
   end
 end
 
@@ -65,6 +69,16 @@ HEADS = {
         @f.call(nil, @xs.size)
         self
       end
+    end
+  RUBY
+  "merges" => <<~'RUBY',
+    class Tag
+      attr_reader :n
+      def initialize(n) = @n = n
+      def hash = @n.hash
+      def eql?(o) = o.is_a?(Tag) && @n == o.n
+      def ==(o) = eql?(o)
+      def inspect = "T#{@n}"
     end
   RUBY
   "nested" => <<~'RUBY'
@@ -176,6 +190,36 @@ sets = lambda do
   RUBY
 end
 
+HASH_KEYS = [":a", ":b", ":c", "1", "2", "\"s\"", "[1]", "Tag.new(1)", "Tag.new(2)", "nil"].freeze
+merges = lambda do
+  keys = HASH_KEYS.sample(4, random: rng)
+  hash = ->(n) { "{ #{Array.new(1 + rng.rand(n)) { "#{pick.(keys)} => #{rng.rand(1..9)}" }.uniq { _1.split(" => ")[0] }.join(", ")} }" }
+  key = -> { pick.([*keys, "k", "k"]) }
+  act = lambda do
+    pick.(["h[#{key.()}] = 7", "h[#{key.()}] = 7", "h.delete(#{key.()})", "h.delete(#{key.()})", "h.clear", "h.shift", "h.freeze", "h.compact!", "h.rehash", "h.replace(#{hash.(2)})", "h.select! { |x, _| x != #{key.()} }",
+           "h.reject! { |x, _| x == #{key.()} }", "h.update(#{hash.(3)})", "h.merge!(#{hash.(2)}) { |_, a, b| a + b }", "o[#{key.()}] = 8", "o.delete(#{key.()})", "o.clear", "raise \"stop\"", "p h", "break",
+           "h.store(#{key.()}, 6)", "p h.size, h.key?(#{key.()})", "h = { a: 5 }"])
+  end
+  body = -> { Array.new(1 + rng.rand(2)) { "#{act.()}#{" if (n += 1) == #{rng.rand(1..2)}" if rng.rand(3).zero?}" }.join("; ") }
+  call = case rng.rand(6)
+         when 0..2 then "h.#{pick.(%w[update merge! update merge])}(o#{", #{hash.(3)}" if rng.rand(3).zero?}) { |k, a, b| #{body.()}; #{pick.(["b", "a + b", "[k, a, b]", "h.size"])} }"
+         when 3 then "h.each { |k, v| #{body.()} }"
+         when 4 then "h.#{pick.(%w[transform_values! each_key each_value])} { |k| #{body.()}; 3 }"
+         else "h.transform_keys! { |k| #{body.()}; #{pick.(["k", ":z", "[k]"])} }"
+         end
+  <<~RUBY
+    n = 0
+    g = h = #{hash.(4)}
+    o = #{hash.(4)}
+    begin
+      p(#{call})
+    rescue => e
+      p e.class
+    end
+    p g, h, o, g.frozen?, #{keys.map { |k| "g[#{k}]" }.join(", ")}
+  RUBY
+end
+
 searches = lambda do
   show = pick.(["x.n", "x[0].n"])
   wrap = ->(s) { show == "x.n" ? s : "[#{s}]" }
@@ -197,10 +241,11 @@ searches = lambda do
 end
 
 # Spinel のバグに当たる形（報告候補）。CRuby とだけ比べる: 自作の例外クラスのオブジェクトを raise すると別のオブジェクトになる、
-# Rational の to_s の結果に << を使うと中身が消える
-SPINEL_BUGS = [/Own/, /Rational.*<<|<<.*Rational/m].freeze
+# Rational の to_s の結果に << を使うと中身が消える、
+# transform_keys! のブロックで受け手の変数に代入すると TypeError になる
+SPINEL_BUGS = [/Own/, /Rational.*<<|<<.*Rational/m, /transform_keys!.*\bh = /].freeze
 
-KINDS = { "made" => made, "errors" => errors, "nested" => nested, "encoding" => encoding, "searches" => searches, "sets" => sets }.freeze
+KINDS = { "made" => made, "errors" => errors, "nested" => nested, "encoding" => encoding, "merges" => merges, "searches" => searches, "sets" => sets }.select { |k, _| only.nil? || k == only }.freeze
 join = ->(kind, cases) { HEADS[kind] + cases.each_with_index.map { |c, i| "def case#{i}\n#{c.gsub(/^(?=.)/, '  ')}end\nputs \"case#{i}\"\ncase#{i}\n" }.join }
 
 build = File.join(ROOT, "build", "object_identity_check")

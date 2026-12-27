@@ -1,0 +1,9 @@
+### Language and semantics
+
+- The block of `Hash#merge`, `merge!`, and `update` can change the receiver and the argument hashes. These methods also accept keys whose class defines `hash` and `eql?` without side effects.
+- `clear`, `shift`, `compact!`, `select!`, `update`, `replace`, and `rehash` are covered while an `each` of the same hash is running.
+
+### Fixes
+
+- Adding a new key to the receiver in the block of `Hash#update` raises `RuntimeError`. Before, the semantics returned a value.
+- `Hash#transform_keys!` removes the current key even when its block freezes the receiver.

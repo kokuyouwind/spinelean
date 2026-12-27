@@ -46,7 +46,8 @@ class HelperProgram
   RIGHTS = ["1, 2", "xs[1], xs[0]", "[1, 2, 3]", "note([5, 6])", "ys", "nil", "7", "i, i + 1", "*xs", "*xs, 9", "pt.show", "[[1, 2], 3]", "[1, 2], [3, 4]", "h[:a], xs[i]"].freeze
   BLOCKS = ["{ |k| note(k) }", "{ 0 }", "{ |k| [k, i] }", "{ |k| next 5 if k; 6 }", "{ |k| break 8 }"].freeze
   PROCS = ["proc { |t, k| t[k] = note(k) }", "->(t, k) { [t.size, k] }", "->(t, k) { next 7 if k; 8 }", "proc { 9 }", "nil", "->(k) { k }", "5", "->(*a) { a.size }", "d.default_proc", "Proc.new { |t, k| i }"].freeze
-  MERGES = ["{ |k, a, b| [k, a, b] }", "{ |k, a, b| b }", "{ |k, a, b| note(k); a }", "{ |k, a, b| next 1 }", "{ |k, a, b| break k }"].freeze
+  MERGES = ["{ |k, a, b| [k, a, b] }", "{ |k, a, b| b }", "{ |k, a, b| note(k); a }", "{ |k, a, b| next 1 }", "{ |k, a, b| break k }",
+            "{ |k, a, b| h.delete(k); b }", "{ |k, a, b| h[:new] = 1; b }", "{ |k, a, b| h.clear; [a, b] }", "{ |k, a, b| h[k] = 0; h.shift; b }", "{ |k, a, b| h.update({ k => 5 }); a }"].freeze
   PATTERNS = ["Integer", "String", "nil", "Pt", "Float", "Comparable", "true", "xs", "i", "/s/", "1..3", ":a", "Array, Hash", "\"s\"", "note(1)", "Object"].freeze
 
   def initialize(rng) = @rng = rng
