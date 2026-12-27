@@ -571,7 +571,7 @@ module SpinelAst
 
   # 書き換えないと意味論が止まる形があったか
   def marked?(rewritten, source)
-    MARKS.any? { rewritten.include?(_1) } || SourceRewrite::StringFormPass.changes?(source)
+    MARKS.any? { rewritten.include?(_1) } || SourceRewrite::StringFormPass.changes?(source) || SourceRewrite::CoreSendPass.changes?(source)
   end
 
   def handed_text(rewritten, source, path, send_only)
@@ -5274,7 +5274,7 @@ module SpinelAst
       # ほかの呼び出し（`f(t).utc`・`a[0].utc`）は、変数や配列に入っている Time を返しうる
       { t: "send", recv: recv, name: "%getutc", args: [] }
     elsif INTROSPECT_SENDS.include?(name)
-      @proc_passed ||= name != "respond_to?" && !node.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && :send
+      @proc_passed ||= name != "respond_to?" && !(node.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && @class_methods.include?(node.arguments.arguments[0].unescaped)) && :send
       # ユーザーのクラスのオブジェクトの `respond_to?(m)`・`__send__(m, ...)`・`send(m, ...)`（意味論の objIntrospectO。
       # docs/decisions/2026-12-16-object-introspect.md）。`private` のあるプログラムでは respond_to? を読まない（private は false）
       raise Unsupported, "#{name} with a block (#{loc(node)})" if node.block

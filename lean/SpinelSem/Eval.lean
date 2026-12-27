@@ -9827,6 +9827,72 @@ def invokeProcArgN (run : MethodDef → St → Outcome Value) (m : MethodDef) (b
     | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
   else (.error (arityError m ws (pv != .nil)), st)
 
+/-- `invokeDefO` の、可変長引数のないメソッドを呼ぶ部分（可変長引数のあるメソッドを `MethodDef.restDef` にしてから呼ぶ）。 -/
+def invokeDefN (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
+  if m.params.length = vs.length then
+    match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
+    | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+    | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+  else if m.optOk vs.length then
+    match withHomeO (m.withDefaults vs.length).body.hasProcRet (m.params.zip vs) st
+        (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
+    | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+    | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+  else
+    (.error (arityError m vs), st)
+
+/-- メソッド `m` をブロックなしで呼ぶ（`invokeO` がメソッド表で見つけたときと、組み込みの Enumerable の本体）。
+本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。引数の数が合わなければ ArgumentError。
+既定引数のあるメソッドで省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）。
+可変長引数 `*r` のあるメソッド（docs/decisions/2026-12-16-rest-setter.md）は、`params` に入りきらない引数を新しい配列
+（ヒープの末尾）にまとめて `r` に入れる。入りきる数なら `r` は既定値の `[]`（`MethodDef.restDef`）。 -/
+def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
+  match m.rest with
+  | none =>
+    if m.params.length = vs.length then
+      match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+    else if m.optOk vs.length then
+      match withHomeO (m.withDefaults vs.length).body.hasProcRet (m.params.zip vs) st
+          (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
+      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
+      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
+    else
+      (.error (arityError m vs), st)
+  | some r =>
+    if m.params.length ≤ vs.length then
+      invokeDefN run (m.restDef r) (vs.take m.params.length ++ [.ref "Array" st.heap.length])
+        { st with heap := st.heap ++ [.arr (vs.drop m.params.length)] }
+    else invokeDefN run (m.restDef r) vs st
+
+/-- 渡された Proc を入れる変数と、`i` 番目の引数とブロックの引数の変数（`%` を含むので Ruby の変数と重ならない）。 -/
+def fwdProc : String := "%fp"
+def fwdArgs (n : Nat) : List String := (List.range n).map fun i => s!"%fa{i}"
+def fwdBlk (n : Nat) : List String := (List.range n).map fun i => s!"%fx{i}"
+
+/-- lambda でない Proc `pv` の引数の数。 -/
+def plainProcArity? (h : Heap) (pv : Value) : Option Nat :=
+  match pv with
+  | .ref "Proc" a => match h[a]? with
+    | some (.proc false ps _ _) => some ps.length
+    | _ => none
+  | _ => none
+
+/-- `g(引数) { |xs| p.call(xs) }` を本体にしたメソッド。メソッド表のメソッド `g` を呼ぶもの（`yield` でブロックを呼ぶ `g` に `&p` を渡したとき）。 -/
+def fwdCallM (g : String) (k n : Nat) : MethodDef :=
+  { name := procArgName g, params := fwdArgs k ++ [fwdProc], defaults := []
+    body := .callBlock g ((fwdArgs k).map .var) (fwdBlk n) (fwdBlk n) (.send (.var fwdProc) "call" ((fwdBlk n).map .var)) }
+
+/-- `&blk` を受け取らず `yield` でブロックを呼ぶメソッド `m`（名前は `g`）に、`&pv` を渡す。lambda は、`yield` が渡す値の数で例外に
+なるかが決まるので、意味論の対象外。 -/
+def invokeYieldProcO (run : MethodDef → St → Outcome Value) (g : String) (m : MethodDef) (pv : Value) (ws : List Value) (st : St) :
+    Outcome Value :=
+  if pv = .nil then invokeDefO run m ws st
+  else match plainProcArity? st.heap pv with
+    | some n => invokeDefO run (fwdCallM g ws.length n) (ws ++ [pv]) st
+    | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
+
 /-- Proc を `&blk` の引数に渡してメソッド `g` を呼ぶ。`vs` の先頭が渡すもの。`g` が `&blk` を受け取らないメソッド
 （`yield` で呼ぶメソッド）なら意味論の対象外。 -/
 def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (vs : List Value)
@@ -9843,7 +9909,7 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
               { st with heap := st.heap ++ [.arr (ws.drop m.params.length)] }
           else invokeProcArgN run (m.restDef r) b pv ws st
         else (.error (.outOfModel "passing a non-Proc value with &"), st)
-      | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
+      | none => invokeYieldProcO run g m pv ws st
     | none =>
       match m.blockParam with
       | some b =>
@@ -9860,7 +9926,7 @@ def invokeProcArgO (mode : IntMode) (ms : Methods) (run : MethodDef → St → O
             | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
           else (.error (arityError m ws (pv != .nil)), st)
         else (.error (.outOfModel "passing a non-Proc value with &"), st)
-      | none => (.error (.outOfModel "passing a Proc with & to a method without a &block parameter"), st)
+      | none => invokeYieldProcO run g m pv ws st
   | none, _ => (.error (missingMethod mode g), st)
   | some _, [] => (.error danglingError, st)
 
@@ -12108,7 +12174,7 @@ def builtinEnumBlockNames : String → List String
 /-- 組み込みのクラス `c` で、ブロックなしの呼び出しを Enumerable の本体に渡すメソッドの名前。ブロックが要るものは、
 本体が意味論の対象外にする（CRuby は Enumerator を返す）。 -/
 def builtinEnumPlainNames : String → List String
-  | "Array" => ["%lit_min", "%lit_max", "entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "index", "take_while", "drop_while",
+  | "Array" => ["send", "__send__", "public_send", "%lit_min", "%lit_max", "entries", "member?", "tally", "uniq", "take", "any?", "all?", "none?", "find_index", "index", "take_while", "drop_while",
       "collect", "find_all", "filter_map", "partition", "find", "detect", "min_by", "max_by", "sort_by", "group_by", "each_cons",
       "flat_map", "collect_concat", "zip", "minmax", "minmax_by",
       -- ブロックなしで Enumerator を返すもの
@@ -12133,7 +12199,7 @@ def builtinEnumPlainNames : String → List String
       "each_index", "each_entry",
       -- docs/decisions/2026-12-26-object-order.md（続きの値の `dig` を呼ぶ）
       "dig"]
-  | "Range" => ["first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
+  | "Range" => ["send", "__send__", "public_send", "first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "drop", "one?", "grep", "grep_v", "bsearch",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
@@ -12147,7 +12213,7 @@ def builtinEnumPlainNames : String → List String
       "cycle", "%slice_before", "%slice_after",
       -- docs/decisions/2026-12-21-aseq-inspect.md
       "%range_mod", "compact", "each_entry"]
-  | "Hash" => ["dig", "each_entry", "to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
+  | "Hash" => ["send", "__send__", "public_send", "dig", "each_entry", "to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
       -- ブロックなしで Enumerator を返す
@@ -14738,45 +14804,6 @@ def builtinEnumTarget? (f : String) : Option (MethodDef × Bool) :=
   | some m => some (m, true)
   | none => (findKey k).map (·, false)
 
-/-- `invokeDefO` の、可変長引数のないメソッドを呼ぶ部分（可変長引数のあるメソッドを `MethodDef.restDef` にしてから呼ぶ）。 -/
-def invokeDefN (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
-  if m.params.length = vs.length then
-    match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
-    | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-    | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-  else if m.optOk vs.length then
-    match withHomeO (m.withDefaults vs.length).body.hasProcRet (m.params.zip vs) st
-        (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
-    | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-    | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-  else
-    (.error (arityError m vs), st)
-
-/-- メソッド `m` をブロックなしで呼ぶ（`invokeO` がメソッド表で見つけたときと、組み込みの Enumerable の本体）。
-本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。引数の数が合わなければ ArgumentError。
-既定引数のあるメソッドで省略した引数は、本体の前で既定値の式を評価して代入する（`MethodDef.withDefaults`）。
-可変長引数 `*r` のあるメソッド（docs/decisions/2026-12-16-rest-setter.md）は、`params` に入りきらない引数を新しい配列
-（ヒープの末尾）にまとめて `r` に入れる。入りきる数なら `r` は既定値の `[]`（`MethodDef.restDef`）。 -/
-def invokeDefO (run : MethodDef → St → Outcome Value) (m : MethodDef) (vs : List Value) (st : St) : Outcome Value :=
-  match m.rest with
-  | none =>
-    if m.params.length = vs.length then
-      match withHomeO m.body.hasProcRet (m.params.zip vs) st (fun s => catchRetO (run m s)) with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-    else if m.optOk vs.length then
-      match withHomeO (m.withDefaults vs.length).body.hasProcRet (m.params.zip vs) st
-          (fun s => catchRetO (run (m.withDefaults vs.length) s)) with
-      | (.ok v, st2) => (.ok v, { st2 with env := st.env, frames := st.frames })
-      | (.error e, st2) => (.error e, excFix (fun s => { s with env := st.env, frames := st.frames }) e st2)
-    else
-      (.error (arityError m vs), st)
-  | some r =>
-    if m.params.length ≤ vs.length then
-      invokeDefN run (m.restDef r) (vs.take m.params.length ++ [.ref "Array" st.heap.length])
-        { st with heap := st.heap ++ [.arr (vs.drop m.params.length)] }
-    else invokeDefN run (m.restDef r) vs st
-
 /-- 組み込みのクラスの Enumerable の本体を呼ぶ。ブロックつきなら `invokeBlockO` と同じ。 -/
 def invokeBuiltinO (mode : IntMode) (run : MethodDef → St → Outcome Value) (m : MethodDef) (b : Bool) (vs : List Value)
     (st : St) : Outcome Value :=
@@ -15201,6 +15228,104 @@ inductive ClassCall where
   /-- メソッド `d` を呼ぶ -/
   | method (d : MethodDef) (vs : List Value)
 
+/-! ### 実行時に名前や Proc が決まる呼び出し（docs/decisions/2026-12-27-runtime-calls.md）
+
+組み込みのメソッドに `&p` で渡した Proc と、組み込みの値の `v.send(m, ...)` を、呼び出しを1つ書いたメソッドの本体にして実行する。
+渡すブロックは、Proc `p` の引数と同じ数の引数を受け取って `p.call` するもの。lambda でない Proc では、受け取る値の分け方が、
+Proc を直接渡したときと同じになる（配列1つを分けるかは、引数が2つ以上かで決まる）。 -/
+
+/-- `self.g(引数) { |xs| p.call(xs) }`（ブロックの引数は `n` 個）を本体にしたメソッド。引数は self、`k` 個の引数、Proc の順。 -/
+def fwdSendM (c g : String) (k n : Nat) : MethodDef :=
+  enumMethod c (g ++ "&proc") (fwdArgs k ++ [fwdProc]) []
+    (.sendBlock .self g ((fwdArgs k).map .var) (fwdBlk n) (fwdBlk n) (.send (.var fwdProc) "call" ((fwdBlk n).map .var)))
+
+/-- `v.f(ws, &pv)` の `v` が組み込みの値のとき。`&nil` はブロックなしの呼び出し。lambda（Method の値も）は、受け取る値の数が合わないと
+例外になり、組み込みのメソッドが渡す値の数はメソッドによるので、意味論の対象外のまま。 -/
+def fwdPlan? (h : Heap) (f : String) (vs : List Value) : Option ClassCall :=
+  match vs with
+  | pv :: v :: ws =>
+    match charsBefore "&proc".toList (f.toList.drop (v.className.length + 1)) with
+    | some g =>
+      let g := String.ofList g
+      if v.className ++ "#" ++ g ++ "&proc" != f || g.isEmpty || g.toList.contains '%' then none
+      else if pv = .nil then some (.method (enumMethod v.className g (fwdArgs ws.length) [] (.send .self g ((fwdArgs ws.length).map .var))) (v :: ws))
+      else (plainProcArity? h pv).map fun n => .method (fwdSendM v.className g ws.length n) (v :: (ws ++ [pv]))
+    | none => none
+  | _ => none
+
+/-- `harness/ast.rb` が、同じ名前の `send` のほかの形に読むメソッド。`send` で送ったときは意味論の対象外のまま。 -/
+def sendSkip : List String := []
+
+/-- 自分で定義すると、組み込みのメソッドが中で呼ぶ名前。 -/
+def implicitNames : List String :=
+  ["==", "===", "<=>", "eql?", "hash", "to_s", "inspect", "coerce", "to_str", "to_ary", "to_a", "to_hash", "to_h", "to_int", "to_i", "to_f", "to_r", "to_c",
+   "to_proc", "to_sym", "to_path", "each", "succ", "call", "respond_to?", "respond_to_missing?", "method_missing", "+", "-", "*", "/", "<", ">", "size", "begin", "end"]
+
+/-- 数・文字列・Symbol・真偽値・nil と、それだけの配列・Hash か。ユーザーのメソッドを呼ぶことがない。 -/
+def plainData (h : Heap) (v : Value) : Bool :=
+  let leaf : Value → Bool := fun
+    | .int _ | .float _ | .str _ | .sym _ | .bool _ | .nil | .ref "String" _ => true
+    | _ => false
+  match v with
+  | .ref "Array" a => ((arrGetF h a).getD [.obj "" []]).all leaf
+  | .ref "Hash" a => match h[a]? with
+    | some (.hash es d _) => leaf d && es.all fun e => leaf e.1 && leaf e.2
+    | _ => false
+  | .range _ _ _ | .frange _ _ _ => true
+  | v => leaf v
+
+/-- `v.send(args)`（`pub` なら `public_send`）の `v` が組み込みの値のとき。CRuby の `v` のクラスが public に持つ名前なら `v.m(...)` と
+同じ。名前が Symbol でも String でもなければ TypeError。 -/
+def sendPlan? (ms : Methods) (st : St) (v : Value) (args : List Value) : Option ClassCall :=
+  let args := match args with
+    | .ref "String" a :: ws => (match strGetF st.heap a with | some s => .str s :: ws | none => args)
+    | _ => args
+  let bad (t : String) : Option ClassCall := some (.done (.error (.exc "TypeError" (t ++ " is not a symbol nor a string")), st))
+  match unnestSend args with
+  | [] => some (.done (.error (.exc "ArgumentError" "no method name given"), st))
+  | .nil :: _ => bad "nil"
+  | .bool b :: _ => bad (if b then "true" else "false")
+  | .int n :: _ => bad (toString n)
+  | .sym m :: ws =>
+    if m.toList.contains '%' && m != "%" then none
+    else match ms.find? (methodKey v.className m) with
+      | some d => some (.method d (v :: ws))
+      | none =>
+        if sendSkip.contains m || !(((corePublicOf st.heap v.className).getD []).contains m || coreObjectPublic.contains m) then none
+        else if ms.any (fun d => implicitNames.any fun i => d.name.endsWith ("#" ++ i)) && !(v :: ws).all (plainData st.heap) then none
+        else
+          let xs := fwdArgs ws.length
+          let body : Expr := match BinOp.ofName? m, xs with
+            | some op, [x] => .binop op .self (.var x)
+            | _, _ => .send .self m (xs.map .var)
+          some (.method (enumMethod v.className m xs [] body) (v :: ws))
+  | _ => none
+
+/-- `v.send(m, ..., &pv)` を `v.m(..., &pv)` にする。 -/
+def sendProcPlan? (h : Heap) (f : String) (vs : List Value) : Option ClassCall :=
+  match vs with
+  | pv :: v :: args =>
+    if ["send", "__send__"].any (fun s => f = methodKey v.className (s ++ "&proc")) then
+      match unnestSend args with
+      | .sym m :: ws =>
+        if m.toList.contains '%' || m = "initialize" || !isMethodName m || sendSkip.contains m || coreObjectPrivate.contains m then none
+        else some (.method (enumMethod v.className "send&proc" (fwdArgs ws.length ++ [fwdProc]) []
+          (.sendProc .self m ((fwdArgs ws.length).map .var) (.var fwdProc))) (v :: (ws ++ [pv])))
+      | _ => none
+    else none
+  | _ => none
+
+/-- 組み込みの値への、実行時に決まる呼び出しの行き先（なければ none）。 -/
+def runtimePlan? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option ClassCall :=
+  match sendProcPlan? st.heap f vs with
+  | some c => some c
+  | none => match fwdPlan? st.heap f vs with
+    | some c => some c
+    | none => match vs with
+      | v :: args =>
+        if !v.userObj st.heap && ["send", "__send__", "public_send"].any (fun s => f = methodKey v.className s) then sendPlan? ms st v args else none
+      | [] => none
+
 /-- メソッド表にない `f` の呼び出しのうち、クラスの値へのもの: ブロックつき（`k.g(...) { }` は `Class#g&`、`k.g(..., &p)` は
 `Class#g&proc`）と、Struct・Data の `k[...]`・`k.members`、`Array`・`Hash` の `k[...]`。ほかは `missingCall`。 -/
 def classCallPlan (mode : IntMode) (ms : Methods) (f : String) (vs : List Value) (st : St) : ClassCall :=
@@ -15209,7 +15334,7 @@ def classCallPlan (mode : IntMode) (ms : Methods) (f : String) (vs : List Value)
     -- `nil?` を定義したクラスがファイルにあるときの、定義していない値の `nil?`
     match vs with
     | [v] => if f = v.className ++ "#nil?" then .done (.ok (.bool (match v with | .nil => true | _ => false)), st) else miss
-    | _ => miss
+    | _ => (runtimePlan? ms f vs st).getD miss
   else
     let g := f.toList.drop 6
     match charsBefore "&proc".toList g, charsBefore "&".toList g, vs with
@@ -20750,9 +20875,8 @@ def procDispatchO (inv : String → List Value → St → Outcome Value) (v : Va
   match v with
   | .obj c _ => if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
   | .ref c _ =>
-    if c = "Array" ∨ c = "Proc" ∨ c = "Hash" then (.error (.outOfModel s!"passing a Proc with & to {c}#{f}"), st)
-    else if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
-  | _ => (.error (.outOfModel s!"passing a Proc with & to {v.className}#{f}"), st)
+    if f = "initialize" then (.error initPrivate, st) else inv (procArgName (methodKey c f)) (pv :: v :: vs) st
+  | _ => inv (procArgName (methodKey v.className f)) (pv :: v :: vs) st
 
 /-! ## case/when（docs/decisions/2026-12-01-logic-case.md） -/
 
