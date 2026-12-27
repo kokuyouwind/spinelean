@@ -884,6 +884,11 @@ module SourceRewrite
       @heredocs && descendants(n).any? { heredoc?(_1) }
     end
 
+    def in_heredoc?(n)
+      n = @parent[n] until n.nil? || heredoc?(n)
+      !n.nil?
+    end
+
     # クラス・モジュールの本体かトップレベルに直接書いた def か（`private def f` も。if の中などの def は、ないことがある）
     def unconditional?(d)
       par = @parent[@parent[d]]
@@ -1936,6 +1941,7 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_calls"
 require_relative "source_rewrite_core_constants"
+require_relative "source_rewrite_core_evals"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
 require_relative "source_rewrite_core_mixins"
@@ -2028,6 +2034,7 @@ require_relative "source_rewrite_redo"
 require_relative "source_rewrite_reflection"
 require_relative "source_rewrite_regexp"
 require_relative "source_rewrite_requires"
+require_relative "source_rewrite_rescue_values"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_ruby_constants"
 require_relative "source_rewrite_same_forms"
@@ -2068,6 +2075,7 @@ module SourceRewrite
     CoreConstantPass,    # 開いた組み込みのクラスの本体の定数（source_rewrite_core_constants.rb）
     ErrorInitPass,       # 組み込みの例外クラスの initialize を置き換える def（source_rewrite_error_inits.rb）
     LiteralSendPass,     # 組み込みのクラスに足したメソッドの `x.public_send(:f)`（source_rewrite_literal_sends.rb）
+    CoreEvalPass,        # 組み込みのクラスを継承したクラスの `x.instance_eval { … }`（source_rewrite_core_evals.rb）
     CoreMixinPass,       # 開いた組み込みのクラスに include した、ほかでも使うモジュール（source_rewrite_core_mixins.rb）
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
     ClassNamePass,       # `A = Foo; class A` と `K.send(:f)`（source_rewrite_class_names.rb）
@@ -2116,6 +2124,7 @@ module SourceRewrite
     ClassNewPass,        # `Class.new(P) { … }`（source_rewrite_class_new.rb）
     AnonymousRecordPass, # 名前のない `k = Struct.new(:a)`・`Data.define(:a)`（source_rewrite_anonymous_records.rb）
     BodyConstantPass,    # クラスの本体の `A, B = f`・`p(A = 1)`・`A ||= 1`（source_rewrite_body_constants.rb）
+    RescueValuePass,     # rescue に書いた、例外クラスの名前でない式（source_rewrite_rescue_values.rb。下の段が、ない定数を NameError にする）
     MissingConstantPass, # どこにも定義のない定数の読み出し（source_rewrite_missing_constants.rb）
     ValueConstantPass,   # 値にしたクラスの定数 `k::X`（source_rewrite_value_constants.rb）
     EvalTextPass,        # `class_eval "def f = 1"`（source_rewrite_eval_bodies.rb）
@@ -2173,6 +2182,7 @@ module SourceRewrite
     ParametersPass,      # `f.parameters(lambda: true)`（source_rewrite_keyword_calls.rb）
     ParameterPass,       # 名前のない `&`・`*`・`...` と、`_1`・`it` などを使うブロック
     ErrorPass,           # 本体のある例外クラス（source_rewrite_errors.rb）
+    ErrorAllocatePass,   # 上の段が例外の写しを作るときに足した `allocate`（source_rewrite_error_makers.rb）
     CoercePass,          # ふつうのクラスの coerce（source_rewrite_coerce.rb）
     ToProcPass,          # ふつうのクラスの to_proc（source_rewrite_to_proc.rb）
     FormatPass,          # 意味論の `format` が持たない書式と値（source_rewrite_format.rb。そのままで読めるファイルにも使う）

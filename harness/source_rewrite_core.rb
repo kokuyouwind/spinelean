@@ -242,12 +242,23 @@ module SourceRewrite
       raise GiveUp if @subs.key?(n.name) && %i[is_a? kind_of?].include?(name)
       raise GiveUp if @subs.any? && %i[dup clone].include?(name)
       # 継承したクラスの each を呼ぶ組み込みは、CoreSubclass が見分ける
-      inside = k <= Exception ? !written_only?(name, n) : (key_method?(k, name) || compares_by_equal?(k, name) ? !implicit_operations(k, name).empty? : called_inside?(k, name)) && !(name == :each && @subs.value?(k) && each_written?(k)) && !trap(n, name)
+      # 組み込みの操作は、String の値の to_str を呼ばず、そのまま使う
+      itself = { to_str: String, to_ary: Array, to_hash: Hash }[name]
+      inside = itself && k <= itself ? false : k <= Exception ? !written_only?(name, n) : (key_method?(k, name) || compares_by_equal?(k, name) ? !implicit_operations(k, name).empty? : called_inside?(k, name)) && !(name == :each && @subs.value?(k) && each_written?(k)) && !trap(n, name)
       raise GiveUp if inside || k.private_method_defined?(name) && (general_class?(k) || !k.instance_method(name).owner.equal?(Kernel) || @subs.any?)
       # 呼び分ける関数の中の `=~` は、呼び出し元の `$~` を書かない
       raise GiveUp if name == :=~ && (code.match?(/\$[~&`'+\d]|\blast_match\b|!~|\bString\s*===/n) || @nodes.any?(Prism::MatchWriteNode))
       # ほかの書き換えやライブラリの定義（harness/library_sources/）が足した呼び出しは、置き換える前のメソッドを呼ぶ
-      raise GiveUp if k.method_defined?(name) && code.match?(LIBRARY)
+      raise GiveUp if k.method_defined?(name) && code.match?(LIBRARY) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name))
+    end
+
+    # ほかの段が足した関数かクラスの中に、name の呼び出しがあるか
+    def library_calls?(name)
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).any? do |n|
+        next false unless n.is_a?(Prism::SymbolNode) ? n.unescaped == name.to_s : n.name == name
+
+        [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].any? { |k| (d = enclosing(n, k)) && d.name.to_s.include?(PREFIX) }
+      end
     end
 
     LIBRARY = /__sr_(?:library|stdin|env|out_of_model)/n
@@ -641,7 +652,7 @@ module SourceRewrite
       end
 
       as = x.is_a?(Prism::SuperNode) ? x.arguments&.arguments || [] : passed_on(m)
-      raise GiveUp if OPERATORS.include?(m.name) && (given || as.size != ({ :[]= => 2, :! => 0 }[m.name] || 1) || as.any?(Prism::SplatNode))
+      raise GiveUp if OPERATORS.include?(m.name) && (given || m.name != :[] && as.size != ({ :[]= => 2, :! => 0 }[m.name] || 1) || m.name != :[] && as.any?(Prism::SplatNode))
       @edits[x] = lambda do
         args = as.map { |a| a.is_a?(String) ? a : argument_text(a) }
         args << (given.is_a?(String) ? given : text(given)) if given.is_a?(String) || given.is_a?(Prism::BlockArgumentNode)
@@ -672,9 +683,21 @@ module SourceRewrite
     # 引数を書かない super が渡す、引数の今の値
     def passed_on(m)
       ps = m.params or return []
-      raise GiveUp if ps.posts.any? || ps.keyword_rest || ps.requireds.any? { !_1.is_a?(Prism::RequiredParameterNode) } || (ps.rest && ps.rest.name.nil?)
+      raise GiveUp if ps.keyword_rest || (ps.rest && ps.rest.name.nil?)
 
-      [*(ps.requireds + ps.optionals).map { _1.name.to_s }, *("*#{ps.rest.name}" if ps.rest), *ps.keywords.map { "#{_1.name}: #{_1.name}" }]
+      [*(ps.requireds + ps.optionals).map { passed_name(m, _1) }, *("*#{ps.rest.name}" if ps.rest), *ps.posts.map { passed_name(m, _1) }, *ps.keywords.map { "#{_1.name}: #{_1.name}" }]
+    end
+
+    # 引数を書かない super が渡す、引数 x の名前。`(a, b)` は、分ける前の値を渡す
+    def passed_name(m, x)
+      return x.name.to_s unless x.is_a?(Prism::MultiTargetNode)
+
+      names = descendants(x).filter_map { |y| y.name if y.respond_to?(:name) }
+      raise GiveUp if descendants(m.node.body).any? { |y| y.respond_to?(:name) && names.include?(y.name) }
+
+      t = temp
+      @edits[x] = -> { t }
+      t
     end
 
     # 足したメソッドを呼ぶ文面

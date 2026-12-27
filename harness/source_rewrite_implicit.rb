@@ -297,11 +297,6 @@ module SourceRewrite
       @edits[n] = body
     end
 
-    def in_heredoc?(n)
-      n = @parent[n] until n.nil? || heredoc?(n)
-      !n.nil?
-    end
-
     def wrap(kind, value)
       "#{PREFIX}core_#{kind}(#{value})"
     end

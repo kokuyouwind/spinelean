@@ -73,7 +73,7 @@ module SourceRewrite
         elsif rescue_variable?(n)
           # 例外そのものを文字列にするところ
           raise GiveUp if texted?(n) && (own.include?(:to_s) || !built_in_text?(n))
-          message(n, n) if texted?(n)
+          message(n, n, own) if texted?(n)
         end
       end
       hidden_names! if @flows
@@ -116,7 +116,7 @@ module SourceRewrite
       when :name, :to_s
         return shown(n) if of_class
         return if n.name == :name
-        return message(n, r) if rescue_variable?(r)
+        return message(n, r, own) if rescue_variable?(r)
         raise GiveUp if @records && holding?(r)
 
         shown(n) if holding?(r) && matched?(n)
@@ -130,8 +130,9 @@ module SourceRewrite
     end
 
     # n の値の文字列を、例外の message を直したものにする。r が例外でない値も入る変数なら、動かすときに分ける
-    def message(n, r)
-      text = "#{r.name}.message"
+    def message(n, r, own)
+      # message を定義し直した例外は、to_s と message が違う
+      text = "#{r.name}.#{own.include?(:message) ? "to_s" : "message"}"
       return shown(n, text) if only_rescued?(r)
 
       @edits[n] = -> { "(#{r.name}.is_a?(Exception) ? #{text}#{back} : #{inner(n)})" }

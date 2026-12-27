@@ -87,7 +87,9 @@ module SourceRewrite
 
       of_class = calls.select { |n| class_access?(n) }
       calls = calls.select { |n| access?(n) }
-      roots = @nodes.grep(Prism::ClassNode).select { |c| root?(c) }.uniq(&:name)
+      names = @nodes.grep(Prism::ClassNode).map(&:name)
+      # 本体のある例外クラスのインスタンス変数は、中身のクラス（ErrorPass）が持つ
+      roots = @nodes.grep(Prism::ClassNode).select { |c| root?(c) && !names.include?(:"#{c.name}#{PREFIX}error") }.uniq(&:name)
       return if calls.empty? && of_class.empty? || roots.empty? && calls.any?
 
       @names = @nodes.filter_map { |n|
