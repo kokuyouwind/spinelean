@@ -12,7 +12,7 @@ Hash の `each` の途中の `clear`・`shift`・`update` なども、意味論�
   `each` の中でブロックを呼ぶ。戻ったとき、キーが消えていれば値を入れない
 - **`each` の途中の書き換えを意味論に入れる**: `clear`・`shift`・`compact!`・`select!` の仲間は、ふだんと同じに消す。`update` は、あるキーの値を順に入れ替え、
   新しいキーで RuntimeError（`hashMergeHeld`）。`rehash` と、別の Hash での `replace` は RuntimeError。凍結していれば FrozenError が先
-- **渡すキー**: `equal?`・`object_id` のあるファイルでは、表にあるほうのキーをブロックに渡す
+- **渡すキー**: いつも、表にあるほうのキーをブロックに渡す。`eql?` で同じでも、別のオブジェクトなら、比べ方に入らない中身や、書き換えた後の表が違う
 - **`hash`・`eql?`**: ファイルの定義が、何度呼んでも値のほかに何も見せない形（`quiet?`。変数・リテラル・比べる演算だけで、読む変数は `initialize` でしか
   変わらない）なら読む。書き下すと、`hash` と `eql?` を呼ぶ回数が変わるため
 - **トップレベルの def**: `def update` は private なメソッドになり、受け手のある `h.update` では Hash のメソッドが先に見つかる。同じ名前でも読む（`merge_named?`）
@@ -20,7 +20,7 @@ Hash の `each` の途中の `clear`・`shift`・`update` なども、意味論�
   キーの探し方はふつうの `delete` と同じで、書き換えた Array のキーは見つからずに残る
 - **`select!`・`reject!` などのブロックが受け手を凍結する形**: CRuby は消す前に FrozenError、Spinel は始めにしか調べないので消す（`hashKeepPost`）。
   何も消さなければ、どちらも `select!` は nil
-- **ブロックがキーの中身を変える形**: 書き下した関数が Array と Hash のキーの写しを取り、ブロックの後で中身が違えば対象外で止める。CRuby と Spinel は、
+- **ブロックがキーの中身を変える形**: 書き下した関数が、ブロックの前にそのキーだけの表を作り、ブロックの後でキーを引けなければ対象外で止める（入れ子の中や Struct の中身の変化も見つかる）。CRuby と Spinel は、
   覚えたハッシュ値で同じ組に値を入れる
 
 ## 直した誤り
@@ -40,7 +40,8 @@ Hash の `each` の途中の `clear`・`shift`・`update` なども、意味論�
   読む側で分けるには、意味論に専用の変換が要り、使うプログラムは見つかっていない
 - `hash`・`eql?` が出力する・表を書き換える・例外を投げる形、後から変わる変数を読む形（Spinel のテスト5本）。CRuby と Spinel が `hash` と `eql?` を呼ぶ
   回数と順をそのまま写すには、表の並び（衝突したときに比べる順）まで意味論に入れることになる
-- `each` の途中で、凍結した Hash を `rehash` する形（CRuby は RuntimeError、Spinel は FrozenError）
+- `each` の途中で、凍結した Hash を `rehash` する形（CRuby は RuntimeError、Spinel は FrozenError）。`each` の途中で凍結すると、回っている `each` の数が
+  戻らないので、`each` が終わった後の `rehash` も対象外で止まる。写しを取れば数は0から始まり、ほかの値は変わらない
 - ブロックの中の `Fiber.yield`、`to_hash` が受け手を凍結する形、`Hash#to_proc` を `&` で渡す形、`compare_by_identity` と `equal?` が両方あるファイル
 
 ## 確かめ方

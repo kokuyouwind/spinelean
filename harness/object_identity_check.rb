@@ -73,12 +73,15 @@ HEADS = {
   RUBY
   "merges" => <<~'RUBY',
     class Tag
-      attr_reader :n
-      def initialize(n) = @n = n
+      attr_reader :n, :serial
+      def initialize(n)
+        @n = n
+        @serial = $serial = $serial.to_i + 1
+      end
       def hash = @n.hash
       def eql?(o) = o.is_a?(Tag) && @n == o.n
       def ==(o) = eql?(o)
-      def inspect = "T#{@n}"
+      def inspect = "T#{@n}-#{@serial}"
     end
   RUBY
   "nested" => <<~'RUBY'
@@ -190,19 +193,21 @@ sets = lambda do
   RUBY
 end
 
-HASH_KEYS = [":a", ":b", ":c", "1", "2", "\"s\"", "[1]", "Tag.new(1)", "Tag.new(2)", "nil"].freeze
+HASH_KEYS = [":a", ":b", ":c", "1", "2", "\"s\"", "[1]", "[[1]]", "Tag.new(1)", "Tag.new(2)", "nil"].freeze
 merges = lambda do
   keys = HASH_KEYS.sample(4, random: rng)
-  hash = ->(n) { "{ #{Array.new(1 + rng.rand(n)) { "#{pick.(keys)} => #{rng.rand(1..9)}" }.uniq { _1.split(" => ")[0] }.join(", ")} }" }
+  # `eql?` で同じでも別のオブジェクトのキーを、2本に1本は受け手と引数の両方に入れる（ブロックに渡るのは受け手のキー）
+  keys |= [twin = pick.(["[1]", "[[1]]", "Tag.new(1)", "Tag.new(1)"])] if rng.rand(2).zero?
+  hash = ->(n) { "{ #{Array.new(1 + rng.rand(n)) { |i| "#{i.zero? && twin || pick.(keys)} => #{rng.rand(1..9)}" }.uniq { _1.split(" => ")[0] }.join(", ")} }" }
   key = -> { pick.([*keys, "k", "k"]) }
   act = lambda do
     pick.(["h[#{key.()}] = 7", "h[#{key.()}] = 7", "h.delete(#{key.()})", "h.delete(#{key.()})", "h.clear", "h.shift", "h.freeze", "h.compact!", "h.rehash", "h.replace(#{hash.(2)})", "h.select! { |x, _| x != #{key.()} }",
-           "h.reject! { |x, _| x == #{key.()} }", "h.update(#{hash.(3)})", "h.update(#{hash.(2)}, h)", "h.select! { |x, _| h.freeze; x == #{key.()} }", "(k << 2 if k.is_a?(Array))", "h.merge!(#{hash.(2)}) { |_, a, b| a + b }", "o[#{key.()}] = 8", "o.delete(#{key.()})", "o.clear", "raise \"stop\"", "p h", "break",
+           "h.reject! { |x, _| x == #{key.()} }", "h.update(#{hash.(3)})", "h.update(#{hash.(2)}, h)", "h.select! { |x, _| h.freeze; x == #{key.()} }", "(k << 2 if k.is_a?(Array))", "(k[0] << 2 if k.is_a?(Array) && k[0].is_a?(Array))", "p k", "h.merge!(#{hash.(2)}) { |_, a, b| a + b }", "o[#{key.()}] = 8", "o.delete(#{key.()})", "o.clear", "raise \"stop\"", "p h", "break",
            "h.store(#{key.()}, 6)", "p h.size, h.key?(#{key.()})", "h = { a: 5 }"])
   end
   body = -> { Array.new(1 + rng.rand(2)) { "#{act.()}#{" if (n += 1) == #{rng.rand(1..2)}" if rng.rand(3).zero?}" }.join("; ") }
   call = case rng.rand(8)
-         when 0..2 then "h.#{pick.(%w[update merge! update merge])}(o#{", #{hash.(3)}" if rng.rand(3).zero?}#{", h" if rng.rand(5).zero?}) { |k, a, b| #{body.()}; #{pick.(["b", "a + b", "[k, a, b]", "h.size"])} }"
+         when 0..2 then "h.#{pick.(%w[update merge! update merge])}(o#{", #{hash.(3)}" if rng.rand(3).zero?}#{", h" if rng.rand(5).zero?}) { |k, a, b| #{body.()}; #{pick.(["b", "a + b", "[k, a, b]", "[k, a, b]", "h.size"])} }"
          when 3 then "h.each { |k, v| #{body.()} }"
          when 4 then "h.#{pick.(%w[transform_values! each_key each_value])} { |k| #{body.()}; 3 }"
          when 5, 6 then "h.#{pick.(%w[select! filter! keep_if reject! delete_if])} { |k, v| #{body.()}; #{pick.(["true", "false", "nil", "v > 4", "k == #{keys[0]}"])} }"
@@ -246,7 +251,7 @@ end
 # transform_keys!・replace のあるブロックで受け手の変数に代入すると TypeError になる、
 # 中身を書き換えた Array のキーを reject! などで消すと終わらない
 SPINEL_BUGS = [/Own/, /Rational.*<<|<<.*Rational/m, /\bh = \{ a: 5 \}/,
-               /k << 2.*h\.(?:select!|reject!)|h\.(?:select!|filter!|keep_if|reject!|delete_if).*k << 2/].freeze
+               /k(?:\[0\])? << 2.*h\.(?:select!|reject!)|h\.(?:select!|filter!|keep_if|reject!|delete_if).*k(?:\[0\])? << 2/].freeze
 
 KINDS = { "made" => made, "errors" => errors, "nested" => nested, "encoding" => encoding, "merges" => merges, "searches" => searches, "sets" => sets }.select { |k, _| only.nil? || k == only }.freeze
 abort "object-identity-check: --kind #{only} という種類はない" if KINDS.empty?
