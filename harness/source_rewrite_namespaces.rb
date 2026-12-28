@@ -438,6 +438,7 @@ module SourceRewrite
       @homes = {}.compare_by_identity
       define(@root, [])
       raise GiveUp unless containers.all? { @homes.key?(_1) }
+      raise GiveUp if core_homes_open?
 
       link
       hoist
@@ -603,7 +604,7 @@ module SourceRewrite
         full = static_path(cp) or raise GiveUp
         path = cp.parent && scopes.any? && (outer = find_outer(full.first, scopes)) ? outer + full.drop(1) : full
         home = path[0..-2]
-        raise GiveUp unless home.empty? || @table[home]&.space?
+        raise GiveUp unless home.empty? || %i[space record].include?(@table[home]&.kind) || core_home?(home)
         # `A` が祖先の定数のことがある
         raise GiveUp if cp.parent && scopes.any? { |s| @table[s].superclass || @table[s].includes.any? }
       end
@@ -629,6 +630,19 @@ module SourceRewrite
 
         (s.arguments&.arguments || []).each { |a| e.includes << [a, [path] + scopes] }
       end
+    end
+
+    # `class String::Helper` の String のような、このファイルが開いていない組み込みのクラスか
+    def core_home?(home) = home.size == 1 && !@table.key?(home) && CORE_NAMES.include?(home[0]) && Object.const_defined?(home[0]) && Object.const_get(home[0]).is_a?(Module)
+
+    # 組み込みのクラスに足した定数が、書いた `String::Helper` のほか（String を継承したクラスの中の `Helper` など）からも見えうるか
+    def core_homes_open?
+      homes = @table.each_value.map(&:parent).uniq.select { |h| h.size == 1 && CORE_NAMES.include?(h[0]) && Object.const_defined?(h[0]) && @homes.each_key.any? { |c| c.constant_path.is_a?(Prism::ConstantPathNode) && @homes[c].parent == h } }
+      return false if homes.empty?
+
+      used = @table.keys.select { |path| path.size == 1 }.map(&:first)
+      used |= @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| (up = @parent[n]).is_a?(Prism::ClassNode) && up.superclass.equal?(n) || up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && %i[include extend prepend send new].include?(@parent[up].name) }.map(&:name)
+      used.any? { |k| CORE_NAMES.include?(k) && Object.const_defined?(k) && (m = Object.const_get(k)).is_a?(Module) && homes.any? { |h| m.ancestors.include?(Object.const_get(h[0])) } }
     end
 
     def find_outer(name, scopes) = scopes.map { _1 + [name] }.find { @table[_1] }
@@ -694,6 +708,8 @@ module SourceRewrite
       return @table[[node.name]] if node.parent.nil?
 
       up = target(node.parent, scopes, inherit:)
+      return @table[static_path(node)] if up.nil? && (home = static_path(node.parent)) && core_home?(home)
+
       up && up.kind != :value ? @table[up.path + [node.name]] || (inherit ? inherited_const(up, node.name) : nil) : nil
     end
 
@@ -845,7 +861,7 @@ module SourceRewrite
 
     # path が組み込みのクラス・モジュールで、Object の定数でない name を（祖先からでも）持つか
     # ErrnoPass の `Errno` と、IoBufferPass の `IO::Buffer` を入れる IO と、FilePass の `File::Stat` を入れる File か。組み込みのものは残っていない
-    def placed?(path) = %i[Errno IO File].include?(path.first) && @table[path.first(1)].node.slice.match?(/def (?:self\.)?#{PREFIX}library/)
+    def placed?(path) = %i[Errno IO File].include?(path.first) && @table[path.first(1)]&.node&.slice.to_s.match?(/def (?:self\.)?#{PREFIX}library/)
 
     def core_const?(path, name)
       return false unless CORE_NAMES.include?(path.first) && builtin_const?(path) && (m = path.reduce(Object) { _1.const_get(_2) }).is_a?(Module)
