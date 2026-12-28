@@ -13,6 +13,11 @@ module SourceRewrite
   #   x.v                                        ((t = x).is_a?(C) ? raise(NoMethodError, "protected method 'v' called for …") : t.v)
   #
   # 断られるかどうかは、受け手のクラスと、`protected` なら呼ぶ側の self のクラスで決まる。文面からいつも通るとわかる呼び出しは、そのまま残す。
+  #
+  # 動く途中で可視性が変わるファイル（使った後に開き直して `private :f` と書くなど）は、クラスとメソッドの組ごとに、いまの可視性を入れる
+  # グローバル変数を足し、呼び出しのところで変数を見る（docs/decisions/2026-12-28-class-body-forms.md）。
+  #
+  #   class C; private :f; end; x.f        class C; end; $__sr_vis_1 = :private; … $__sr_vis_1 && t.is_a?(C) ? $__sr_vis_1 == :private : …
   class VisibilityPass < Pass
     include MethodTable
     include CoreFacts
@@ -26,37 +31,110 @@ module SourceRewrite
     LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].freeze
     # Ruby が中で呼ぶか尋ねる名前。可視性で動きが変わりうる
     IMPLICIT = (UNWRITTEN - %i[initialize new size length name key?]).freeze
+    # `shown?` のうち、可視性を見せないもの
+    BLIND = %i[method instance_exec instance_eval].freeze
+    MISSING = %i[method_missing respond_to_missing?].freeze
 
-    # そのクラス・モジュール owner が、メソッドを可視性 vis で持つ
-    Entry = Struct.new(:owner, :vis)
+    # そのクラス・モジュール owner が、メソッドを可視性 vis で持つ。動く途中で変わるファイルでは、flag がいまの可視性を入れる
+    # グローバル変数（まだ定義していなければ nil）、kinds がなりうる可視性、vis は最後のもの
+    Entry = Struct.new(:owner, :vis, :flag, :kinds) do
+      def refusing? = flag ? kinds != [:public] : vis != :public
+    end
+
+    # 文面の順だけでは、呼び出しのときの可視性が決まらない
+    class Changing < GiveUp; end
 
     private
 
     def plan
       @marks = @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
-      return if @marks.empty? || shown? || helpers_redefined?
+      return if @marks.empty? || shown? || helpers_redefined? || missing_method?
       return if @nodes.grep(Prism::DefNode).any? { |d| (MARKS + CLASS_MARKS + HOOK_DEFS + %i[class respond_to?]).include?(d.name) }
 
+      begin
+        rewrite(false)
+      rescue Changing
+        @edits.clear
+        rewrite(true)
+      end
+    rescue GiveUp
+      @edits.clear
+    end
+
+    # flags: 可視性をグローバル変数に入れて、呼び出しのところで見る
+    def rewrite(flags)
+      @flags = flags
+      @raises = false
+      @steps = []
+      @used = {}
       # 名前から、それを持つクラス・モジュールの並び。@singles はクラスの関数
       @entries, @singles = Array.new(2) { Hash.new { |h, m| h[m] = [] } }
       @read = {}.compare_by_identity
       spaces.each { |name, cs| cs.each { |c| read_body(name, c) } }
       raise GiveUp unless @marks.all? { @read[_1] }
 
-      @entries.select! { |_, es| es.any? { _1.vis != :public } }
-      @singles.select! { |_, es| es.any? { _1.vis != :public } }
+      @entries.select! { |_, es| es.any?(&:refusing?) }
+      @singles.select! { |_, es| es.any?(&:refusing?) }
       check_names
-      raise GiveUp if defined_later? || hidden_later?
+      raise GiveUp if defined_later?
+      raise Changing if !flags && hidden_later?
+      # RespondPass の関数は、文面の最後の可視性で答えを決めている
+      raise GiveUp if flags && code.include?("#{PREFIX}responds")
       # `defined?` の中は書き換えられず、可視性で答えが変わる
       raise GiveUp if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |n| n.is_a?(Prism::CallNode) && (@entries.key?(n.name) || @singles.key?(n.name)) } }
       @nodes.each { |n| site(n) }
       # 引数のない private だけなら読めるが、`respond_to?` と一緒には読めない（RespondPass の関数は、見えないものを先に答えている）
       return if @edits.empty? && !code.include?("#{PREFIX}responds_by_table") && @marks.all? { |n| n.name == :private && arguments(n).empty? }
 
-      raise GiveUp if @raises && error_parts_read?
+      # 前の段が足した関数は、書き換えた文面と同じメッセージから名前と受け手を読む
+      raise GiveUp if @raises && error_parts_read?(added: false)
       @marks.each { |n| unmark(n) }
-    rescue GiveUp
-      @edits.clear
+      set_flags
+    end
+
+    # 可視性や self を見せるものか。`method(:f)` は可視性を見ず、`instance_exec` の中の `protected` は動くときの self で決める
+    def shown?
+      super && @nodes.any? do |n|
+        name = case n
+               when Prism::CallNode, Prism::DefNode, Prism::ConstantReadNode then n.name
+               when Prism::SymbolNode, Prism::StringNode then n.unescaped
+               end
+        name && name.to_s.b.match?(/\A#{SHOWN}\z/n) && !(BLIND.include?(name.to_sym) && n.is_a?(Prism::CallNode)) && !(MISSING.include?(name.to_sym) && n.is_a?(Prism::DefNode))
+      end
+    end
+
+    # 断られた呼び出しが、`method_missing` に行きうるか
+    def missing_method?
+      found = @nodes.grep(Prism::DefNode).select { MISSING.include?(_1.name) }
+      return false if found.empty?
+
+      owners = found.map { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name }
+      return true if owners.any? { |k| !spaces[k] || CORE_NAMES.include?(k) } || @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend }
+
+      marked = @marks.map { |n| enclosing(n, Prism::ClassNode, Prism::ModuleNode)&.name }
+      spaces.each_key.any? { |k| line = [k, *ups(k)]; (line & owners).any? && (line & marked).any? }
+    end
+
+    # 可視性の変わるところで、変数に入れる。本体で何も動かないクラスなら、本体の後でまとめて入れる
+    def set_flags
+      @steps.group_by { |_, c,| c }.each_value do |steps|
+        c = steps[0][1]
+        next add_after(c, steps.to_h { |_, _, e, vis| [e.flag, vis] }) if quiet_marks?(c)
+        # モジュールの本体の文は、もう外に出してある
+        raise GiveUp if c.is_a?(Prism::ModuleNode)
+
+        steps.group_by(&:first).each { |s, ss| add_after(s, ss.to_h { |_, _, e, vis| [e.flag, vis] }) }
+      end
+    end
+
+    def add_after(n, values)
+      raise GiveUp if heredocs_in?(n)
+
+      used = values.select { |flag, _| @used[flag] }
+      return if used.empty?
+
+      old = @edits[n]
+      @edits[n] = -> { (old ? instance_exec(&old) : inner(n)) + used.map { |flag, vis| "; #{flag} = :#{vis}" }.join.b }
     end
 
     # 開き直した本体が private などを付ける前に、そのクラスのメソッドを呼びうるか。上のクラスの公開のメソッドが、そこまでは呼べる
@@ -66,8 +144,10 @@ module SourceRewrite
           inside = descendants(c)
           hidden = inside.select { |n| @marks.include?(n) && !%i[public public_class_method].include?(n.name) }
           names = hidden.flat_map { |n| names_of(arguments(n)) } | inside.grep(Prism::DefNode).map(&:name)
-          # ほかに定義がなければ、それまでも呼べない
-          next if hidden.empty? || @nodes.of(Prism::DefNode).none? { |d| names.include?(d.name) && !inside.include?(d) && (@entries.key?(d.name) || @singles.key?(d.name)) }
+          next if hidden.empty?
+          # ほかに定義がなければ、それまでも呼べない。前に呼ぶところがあれば、断る文面が違う（undefined method）
+          next if @nodes.of(Prism::DefNode).none? { |d| names.include?(d.name) && !inside.include?(d) && (@entries.key?(d.name) || @singles.key?(d.name)) } &&
+                  @nodes.of(Prism::CallNode, Prism::SymbolNode).none? { |n| n.location.start_offset < c.location.start_offset && names.include?(n.is_a?(Prism::CallNode) ? n.name : n.unescaped.to_sym) }
 
           @nodes.of(Prism::ProgramNode).first.statements.body.any? { |s| s.location.start_offset.between?(first.location.end_offset, c.location.start_offset - 1) && !still_statement?(s) }
         end
@@ -93,6 +173,7 @@ module SourceRewrite
       default = :public
       changed = false
       body_of(c).each do |s|
+        @at = [s, c]
         case s
         when Prism::SingletonClassNode
           raise GiveUp if descendants(s).any? { |n| @marks.include?(n) } && !s.expression.is_a?(Prism::SelfNode)
@@ -112,7 +193,7 @@ module SourceRewrite
         end
       end
       # 定義してから可視性を変えるまでに、呼ばれうる
-      raise GiveUp if changed && !quiet_marks?(c)
+      raise Changing if changed && !@flags && !quiet_marks?(c)
     end
 
     def quiet_marks?(c) = body_of(c).all? { |s| quiet?(s) || (s.is_a?(Prism::CallNode) && CLASS_MARKS.include?(s.name)) || s.is_a?(Prism::SingletonClassNode) }
@@ -169,16 +250,41 @@ module SourceRewrite
     def record(table, name, m, vis, mark: false)
       return if m == :initialize && table.equal?(@entries) && vis != :public
       raise GiveUp if m == :initialize && mark
+      return record_step(table, name, m, vis, mark) if @flags
 
       own = table[m].find { _1.owner == name }
       if own.nil?
         # 上のクラスから来るメソッドの可視性だけを変える形
-        raise GiveUp if mark && !defined_here?(table, name, m) && !(m == :new && table.equal?(@singles))
+        raise Changing if mark && !defined_here?(table, name, m) && !(m == :new && table.equal?(@singles))
         return table[m] << Entry.new(name, vis)
       end
       # 開き直して変える形は、前の可視性で呼ばれたかもしれない
-      raise GiveUp if own.vis != vis && spaces[name].size > 1
+      raise Changing if own.vis != vis && spaces[name].size > 1
       own.vis = vis
+    end
+
+    def record_step(table, name, m, vis, mark)
+      own = table[m].find { _1.owner == name }
+      if own.nil?
+        raise GiveUp if mark && !defined_here?(table, name, m) && !(m == :new && table.equal?(@singles)) && !inherited_already?(table, name, m)
+
+        own = Entry.new(name, vis, "$#{PREFIX}vis_#{@counter.n += 1}", [])
+        table[m] << own
+      end
+      raise GiveUp if vis == :protected && table.equal?(@singles)
+
+      own.vis = vis
+      own.kinds |= [vis]
+      @steps << [*@at, own, vis]
+    end
+
+    # `private :f` を書いたところまでに、上のクラスか extend したモジュールが f を定義しているか（なければ NameError）
+    def inherited_already?(table, name, m)
+      above = ups(name)
+      made = @steps.any? { |s, _, e, _| above.include?(e.owner) && table[m].any? { _1.equal?(e) } && s.location.start_offset < @at[0].location.start_offset }
+      return made if made || table.equal?(@entries)
+
+      above.any? { |k| spaces[k]&.first.is_a?(Prism::ModuleNode) && spaces[k].any? { |c| c.location.start_offset < @at[0].location.start_offset && body_of(c).any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == m } } }
     end
 
     # `private def f`・`private attr_reader :f` は、印の中で定義する
@@ -243,7 +349,8 @@ module SourceRewrite
 
       up = @parent[up] if up.is_a?(Prism::ArrayNode)
       call = @parent[up] if up.is_a?(Prism::ArgumentsNode)
-      return true if call.is_a?(Prism::CallNode) && (MARKS + CLASS_MARKS + ATTRS.keys + IGNORING + %i[alias_method respond_to?]).include?(call.name)
+      return true if call.is_a?(Prism::CallNode) && (MARKS + CLASS_MARKS + ATTRS.keys + IGNORING + %i[alias_method respond_to? method]).include?(call.name)
+      return true if call.is_a?(Prism::CallNode) && call.name == :public_send && arguments(call)[0].equal?(n)
 
       # 動的な public_send・respond_to?・to_proc は、もう断ってある
       call.is_a?(Prism::CallNode) && NAMED.include?(call.name) ? false : !(@named_calls ||= named_calls?)
@@ -271,6 +378,7 @@ module SourceRewrite
     def site(n)
       if n.is_a?(Prism::CallNode)
         return (answer(n) unless added?(n)) if n.name == :respond_to?
+        return refuse_send(n) if n.name == :public_send && (m = names_of(arguments(n).first(1))) && hidden?(m[0])
         return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || !hidden?(n.name)
 
         refuse(n)
@@ -295,6 +403,12 @@ module SourceRewrite
 
     # クラスの名前から呼ぶ
     def class_checks(m, k)
+      if @flags
+        return [] if (cond = single_flag(m, k)).nil?
+        raise GiveUp if named_class?
+
+        return [[cond, "private method '#{m}' called for #{spaces[k].first.is_a?(Prism::ModuleNode) ? "module" : "class"} #{k}"]]
+      end
       vis = single_vis(m, k)
       raise GiveUp if ![nil, :public].include?(vis) && named_class?
       vis.nil? || vis == :public ? [] : [["true", "#{vis} method '#{m}' called for #{spaces[k].first.is_a?(Prism::ModuleNode) ? "module" : "class"} #{k}"]]
@@ -305,6 +419,22 @@ module SourceRewrite
 
       [k, *ups(k).select { |u| spaces[u]&.first.is_a?(Prism::ClassNode) }].each { |c| e = @singles[m].find { _1.owner == c } and return e.vis }
       nil
+    end
+
+    # クラス k の関数 m が、いま private である条件。そうならないなら nil
+    def single_flag(m, k)
+      return nil unless @singles.key?(m)
+
+      es = [k, *ups(k).select { |u| spaces[u]&.first.is_a?(Prism::ClassNode) }].uniq.filter_map { |c| @singles[m].find { _1.owner == c } }
+      return nil if es.none?(&:refusing?)
+
+      es = es[0..es.rindex(&:refusing?)]
+      es[0..-2].reverse.reduce("#{use(es[-1])} == :private") { |rest, e| "(#{use(e)} ? #{e.flag} == :private : #{rest})" }
+    end
+
+    def use(e)
+      @used[e.flag] = true
+      e.flag
     end
 
     # クラスの name・to_s を、このファイルが定義しているか
@@ -318,6 +448,8 @@ module SourceRewrite
     end
 
     def single_check(m, t)
+      return flagged_single(m, t) if @flags
+
       ks = spaces.each_key.select { |k| ![nil, :public].include?(single_vis(m, k)) }
       return nil if ks.empty?
 
@@ -328,29 +460,54 @@ module SourceRewrite
       [ks.map { "#{_1} == #{t}" }.join(" || "), "#{vis[0]} method '#{m}' called for class \#{#{shown(t)}}", ks]
     end
 
+    def flagged_single(m, t)
+      ks = spaces.each_key.filter_map { |k| (cond = single_flag(m, k)) && [k, cond] }
+      return nil if ks.empty?
+      raise GiveUp if named_class? || ks.any? { |k, _| k.start_with?("Class#{PREFIX}") || spaces[k].first.is_a?(Prism::ModuleNode) }
+
+      [ks.map { |k, cond| "#{cond} && #{k} == #{t}" }.join(" || "), "private method '#{m}' called for class \#{#{shown(t)}}", ks.map(&:first)]
+    end
+
+    # 値 t のクラスが、いま e の可視性でメソッドを持つか
+    def seen(e, t) = e.flag ? "#{use(e)} && #{t}.is_a?(#{e.owner})" : "#{t}.is_a?(#{e.owner})"
+
+    # e が見つかったときに断る条件。断らないなら nil
+    def refusal(n, e)
+      return nil unless e.refusing?
+      return e.vis == :private ? "true" : outside(n, e.owner) unless e.flag
+
+      out = outside(n, e.owner) if e.kinds.include?(:protected)
+      parts = [("#{use(e)} == :private" if e.kinds.include?(:private)), ("#{use(e)} == :protected#{" && #{out}" unless out == "true"}" if out)].compact
+      parts.empty? ? nil : "(#{parts.join(" || ")})"
+    end
+
     def instance_check(n, m, t)
       return nil unless @entries.key?(m)
 
       # 近いほうの定義から
       es = @entries[m].sort_by { |e| -@entries[m].count { |o| ups(e.owner).include?(o.owner) } }
-      bad = es.map { |e| e.vis == :public ? nil : e.vis == :private ? "true" : outside(n, e.owner) }
+      bad = es.map { |e| refusal(n, e) }
       return nil if bad.none?
 
       es, bad = es[0..bad.rindex { _1 }], bad[0..bad.rindex { _1 }]
       named = es.zip(bad).filter_map { |e, b| e if b }
-      words = named.map(&:vis)
-      vis = words.uniq.size == 1 ? words[0] : "\#{#{named[0..-2].map { |e| "#{t}.is_a?(#{e.owner}) ? \"#{e.vis}\" : " }.join}\"#{words[-1]}\"}"
+      words = named.map { |e| e.flag || "\"#{e.vis}\"" }
+      vis = words.uniq.size > 1 ? "\#{#{named[0..-2].zip(words).map { |e, w| "#{seen(e, t)} ? #{w} : " }.join}#{words[-1]}}" : @flags ? "\#{#{words[0]}}" : named[0].vis
       cond = es.zip(bad).reverse.reduce(nil) do |rest, (e, b)|
-        is = "#{t}.is_a?(#{e.owner})"
+        is = seen(e, t)
         next(b == "true" ? is : "#{is} && #{b}") if rest.nil?
 
         "(#{is} ? #{b || "false"} : #{rest})"
       end
-      [cond, "#{vis} method '#{m}' called for an instance of \#{#{shown("#{t}.class")}}", es.map(&:owner)]
+      [cond, "#{vis} method '#{m}' called for an instance of \#{#{shown("#{t}.class")}}", @flags ? [] : es.map(&:owner)]
     end
 
     # 呼ぶ側の self が、protected のメソッドを持つ owner でない条件。いつも owner なら nil
     def outside(n, owner)
+      return "true" if @everywhere
+      # ブロックの中の self は、instance_exec で替わりうる
+      return "!self.is_a?(#{owner})" if code.match?(/\binstance_(?:exec|eval)\b/n) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).then { |x| x && !x.is_a?(Prism::DefNode) }
+
       d = enclosing(n, Prism::DefNode)
       c = d ? @parent[@parent[d]] : nil
       c = enclosing(c, Prism::ClassNode, Prism::ModuleNode) if @marks.include?(c)
@@ -391,8 +548,41 @@ module SourceRewrite
 
           out = "(#{cond}) ? ".b + refused + " : ".b + out
         end
+        # 変数を先に見る条件では、受け手を入れる式まで届かないことがある
+        next "(#{t} = ".b + text(r) + "; ".b + out + ")".b if @flags
+
         "(".b + out.sub(t.b, "(#{t} = ".b + text(r) + ")".b) + ")".b
       end
+    end
+
+    # `public_send(:f, 1)` は、self からでも private と protected のメソッドを断る
+    def refuse_send(n)
+      m = names_of(arguments(n).first(1))[0]
+      rest = arguments(n).drop(1)
+      r = n.receiver
+      raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n) || n.slice.include?("\n") || rest.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
+      raise GiveUp if r.nil? && !enclosing(n, Prism::DefNode)
+
+      list = everywhere { r.nil? || r.is_a?(Prism::SelfNode) ? [instance_check(n, m, "x"), single_check(m, "x")].compact : checks(n, m, "x") }
+      return if list.empty?
+
+      ready(n, list)
+      t = temp
+      vs = rest.map { temp }
+      @raises = true
+      @edits[n] = lambda do
+        now = everywhere { r.nil? || r.is_a?(Prism::SelfNode) ? [instance_check(n, m, t), single_check(m, t)].compact : checks(n, m, t) }
+        head = ["#{t} = ".b + (r ? text(r) : "self".b), *vs.zip(rest).map { |v, a| "#{v} = ".b + text(a) }].join("; ".b)
+        "(".b + head + "; ".b + guarded(now, "#{t}.#{m}(#{vs.join(", ")})") + ")".b
+      end
+    end
+
+    # protected のメソッドを、呼ぶ側がどこでも断るものとして調べる
+    def everywhere
+      @everywhere = true
+      yield
+    ensure
+      @everywhere = false
     end
 
     # `o.v ||= e`・`o.v += e`
@@ -427,7 +617,7 @@ module SourceRewrite
       last = tops.rindex { |s| space?(s) && ks.include?(s.name) && spaces[s.name][0].equal?(s) }
       return if n.location.start_offset > tops[last].location.end_offset
 
-      raise GiveUp unless tops[0..last].all? { quiet?(_1) || space?(_1) && quiet_marks?(_1) }
+      raise(@flags ? GiveUp : Changing) unless tops[0..last].all? { quiet?(_1) || space?(_1) && quiet_marks?(_1) }
     end
 
     # RespondPass が足した関数の中か。見えないメソッドは、もう答えから除いてある
@@ -440,19 +630,23 @@ module SourceRewrite
       raise GiveUp if arguments(n).size != 1 || n.safe_navigation? || n.slice.include?("\n")
 
       r = n.receiver
-      return (@edits[n] = -> { [nil, :public].include?(single_vis(m, r.name)) ? n.slice : "false" }) if r.is_a?(Prism::ConstantReadNode) && spaces[r.name]
+      if r.is_a?(Prism::ConstantReadNode) && spaces[r.name]
+        cond = @flags ? single_flag(m, r.name) : ([nil, :public].include?(single_vis(m, r.name)) ? nil : "true")
+        return @edits[n] = -> { cond.nil? ? n.slice : cond == "true" ? "false" : "(#{cond} ? false : #{n.slice})" }
+      end
 
       es = (@entries.key?(m) ? @entries[m] : []).sort_by { |e| -@entries[m].count { |o| ups(e.owner).include?(o.owner) } }
       single = single_check(m, "x")
       raise GiveUp if single && es.any?
-      ready(n, [["", "", es.map(&:owner) + (single ? single[2] : [])]])
+      es.each { use(_1) if _1.flag }
+      ready(n, [["", "", (@flags ? [] : es.map(&:owner)) + (single ? single[2] : [])]])
       t = temp
       @edits[n] = lambda do
         head = "#{t} = #{r ? text(r).dup.force_encoding(@enc) : "self"}"
         rest = "#{t}.respond_to?(:#{m})"
         next "(#{head}; #{single_check(m, t)[0]} ? false : #{rest})" if single
 
-        "(#{head}; #{es.map { |e| "#{t}.is_a?(#{e.owner}) ? #{e.vis == :public} : " }.join}#{rest})"
+        "(#{head}; #{es.map { |e| "#{seen(e, t)} ? #{e.flag ? "#{e.flag} == :public" : e.vis == :public} : " }.join}#{rest})"
       end
     end
 
