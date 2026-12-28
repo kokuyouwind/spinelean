@@ -4,57 +4,59 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 10153 | 60.0% |
+| 一致 | 10278 | 60.7% |
 | 不一致 | 1 | 0.0% |
-| 仕様差 | 32 | 0.2% |
-| fuel 切れ | 81 | 0.5% |
-| 意味論の対象外 | 1189 | 7.0% |
-| 読めない | 5465 | 32.3% |
+| 仕様差 | 34 | 0.2% |
+| fuel 切れ | 89 | 0.5% |
+| 意味論の対象外 | 2825 | 16.7% |
+| 読めない | 3694 | 21.8% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 402 |
-| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 396 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 175 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 171 |
-| block on a constant | 105 |
-| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 103 |
-| クラスに使えないメソッド名 | 94 |
-| class body Prism::SingletonClassNode | 91 |
-| Prism::DefNode | 83 |
-| Prism::SingletonClassNode | 80 |
-| どの順に切り替わっても結果が同じだと、文面から言えないスレッドです | 75 |
-| Prism::ClassNode | 70 |
-| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 59 |
+| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 356 |
+| クラスに使えないメソッド名 | 199 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 171 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 164 |
+| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 148 |
+| class body Prism::SingletonClassNode | 92 |
+| Prism::SingletonClassNode | 78 |
+| Prism::DefNode | 74 |
+| Prism::ClassNode | 64 |
+| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 61 |
 | `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 58 |
 | class body call private | 48 |
+| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 40 |
+| module Kernel reopens a builtin constant | 38 |
+| 継承できるのは、このファイルで前に定義したクラスと例外クラスです（`BasicObject` は継承できません） | 36 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
+| NilClass#%oom:Kernel method require without a receiver with N argument | 241 |
+| NilClass#%oom:block on a constant with N argument | 83 |
+| NilClass#%oom:Thread whose result may depend on the order of switches with N argument | 70 |
+| NilClass#%oom:constant method IO.pipe with N argument | 33 |
+| NilClass#%oom:argument Prism::KeywordHashNode with N argument | 31 |
+| NilClass#%oom:undefined method ffi_func without a receiver with N argument | 29 |
+| NilClass#%oom:Kernel method require_relative without a receiver with N argument | 27 |
 | equal? of values whose identity is not in the semantics | 25 |
-| frozen? of a String without identity | 21 |
-| NilClass#%oom:a value with a conversion method with N argument | 17 |
+| frozen? of a String without identity | 23 |
+| NilClass#%oom:constant method Process.pid with N argument | 22 |
+| class definition outside the spinelean subset | 22 |
+| NilClass#%oom:a value with a conversion method with N argument | 20 |
+| NilClass#%oom:predefined global variable $stdout with N argument | 19 |
+| NilClass#%oom:block on define_method without a receiver with N argument | 17 |
 | NilClass#%oom:whether a file exists before the program writes it with N argument | 15 |
-| String#<< with N argument | 13 |
-| a Rational or Complex part this large in Spinel mode | 11 |
-| class definition outside the spinelean subset | 11 |
-| calling initialize directly | 10 |
-| NilClass#%oom:instance_variable_set of a value that is not an object of a class in this file with N argument | 9 |
-| NoMethodError#name with N argument | 9 |
-| integer overflow in a program with while | 9 |
-| NilClass#%oom:keyword arguments of new of a class that is a value with N argument | 8 |
-| NilClass#%oom:optional block parameters on an Enumerator or an Enumerable object with N argument | 8 |
-| a Hash key other than Integer, String or Symbol | 8 |
-| the regular expression / | 8 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）
 
 - class_value_method_call.rb: クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）
+- compile_time_attribute_singular.rb: Spinel だけにある宣言 attribute を使う（CRuby は NoMethodError）
+- compile_time_attributes.rb: Spinel だけにある宣言 attribute を使う（CRuby は NoMethodError）
 - compiler_state_string_slots.rb: Spinel だけにある宣言 compiler_state_int・compiler_state_str を使う（CRuby は NoMethodError）
 - defer_refusals_source_marker.rb: Spinel 固有と印のあるテスト: Spinel refuses Proc#ruby2_keywords and this file defers the refusal to run time; CRuby's ruby2_keywords answers the proc and raises nothing
 - enum_slice_pattern_const_deep_parent.rb: Spinel 固有と印のあるテスト: a path of two segments under a call in the pattern of slice_after/slice_before leaves the eager to_a route unused and raises NoMethodError, where CRuby returns []
