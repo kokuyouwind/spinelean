@@ -1458,7 +1458,7 @@ module SourceRewrite
     private
 
     def plan
-      @own_to_ary = @src.include?("to_ary") || @nodes.grep(Prism::DefNode).any? { |n| %i[method_missing respond_to_missing? respond_to?].include?(n.name) }
+      @own_to_ary = code.match?(/\bto_ary\b/n) || @nodes.grep(Prism::DefNode).any? { |n| %i[method_missing respond_to_missing? respond_to?].include?(n.name) }
       # `class << self` の中の定数と、def のたびに呼ばれるフック
       @singleton_state = @src.match?(/const_set|method_added/n) || @nodes.grep(Prism::SingletonClassNode).any? { |c| descendants(c).any? { |x| x.is_a?(Prism::ConstantWriteNode) } }
       @nodes.of(Prism::SingletonClassNode, Prism::MultiWriteNode).each do |n|
