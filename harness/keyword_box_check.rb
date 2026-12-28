@@ -27,7 +27,7 @@ class KeywordBoxCase
 
   def initialize(rng) = @rng = rng
 
-  def source = HEAD + pick([method(:keywords), method(:keywords), method(:data), method(:blocks)]).call
+  def source = HEAD + pick([method(:keywords), method(:keywords), method(:data), method(:blocks), method(:functions)]).call
 
   private
 
@@ -89,6 +89,27 @@ class KeywordBoxCase
         def again(#{pick(["*x", "x = 0, **y", "x = 0, k: 1"])}) = [:again, x]
       end
       #{calls.join("\n")}
+    RUBY
+  end
+
+  # 組み込みのクラスの関数と同じ名前の def があるときの、受け手がわかる呼び出しと、値で受け取った呼び出し
+  def functions
+    name = pick(%w[sqrt sin cbrt])
+    a, va = parameters
+    b, vb = parameters
+    <<~RUBY
+      E = {}
+      H = { k: 7 }
+      S = { z: 1, l: 2 }
+      class A
+        def self.#{name}(#{a}) = [:a, *#{va}]
+      end
+      class B
+        def #{name}(#{b}) = [:b, *#{vb}]
+      end
+      def by(x, *y, **z) = x.#{name}(*y, **z)
+      #{Array.new(4) { "try { #{pick(%w[A B.new Math])}.#{name}(#{pick([arguments.join(", "), "note(1), **E", "0, **E"])}) }" }.join("\n")}
+      #{Array.new(2) { "[A, B.new].each { |x| try { by(x, #{pick(%w[**E 1,**E note(1),k:2 1,**H])}) } }" }.join("\n")}
     RUBY
   end
 

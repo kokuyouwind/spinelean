@@ -100,13 +100,30 @@ module SourceRewrite
 
     # 組み込みのクラスの本体で、並べるときに使うメソッドを変えるかもしれない文か
     def changes_core?(x)
-      return true if x.is_a?(Prism::CallNode) && x.receiver.nil? && %i[prepend include].include?(x.name)
+      return !x.arguments&.arguments&.all? { |a| harmless_module?(a) } if x.is_a?(Prism::CallNode) && x.receiver.nil? && %i[prepend include].include?(x.name)
 
       name = if x.is_a?(Prism::AliasMethodNode) then x.new_name
              elsif x.is_a?(Prism::CallNode) && %i[define_method alias_method].include?(x.name) then x.arguments&.arguments&.first
              else return false
              end
-      !name.is_a?(Prism::SymbolNode) || (PURE + READS + MAKERS + NAMERS).include?(name.unescaped.to_sym)
+      names = listed_names(name) || [name]
+      !names.all?(Prism::SymbolNode) || names.any? { |v| (PURE + READS + MAKERS + NAMERS).include?(v.unescaped.to_sym) }
+    end
+
+    # `%i[a b].each { |n| define_method(n) { … } }` の n がとる値のノード
+    def listed_names(n)
+      return nil unless n.is_a?(Prism::LocalVariableReadNode)
+
+      b = enclosing(n, *SCOPES)
+      c = b.is_a?(Prism::BlockNode) && @parent[b]
+      ps = b.parameters&.parameters if c && b.parameters.is_a?(Prism::BlockParametersNode)
+      c.receiver.elements if ps && c.name == :each && c.receiver.is_a?(Prism::ArrayNode) && ps.compact_child_nodes.size == 1 && ps.requireds[0].is_a?(Prism::RequiredParameterNode) && ps.requireds[0].name == n.name
+    end
+
+    # このファイルに1度だけ書いた、並べるときに使うメソッドを持たないモジュールの名前か
+    def harmless_module?(a)
+      ms = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |m| (m.is_a?(Prism::ClassNode) || m.is_a?(Prism::ModuleNode)) && a.is_a?(Prism::ConstantReadNode) && m.name == a.name }
+      ms.size == 1 && ms[0].is_a?(Prism::ModuleNode) && !CORE_NAMES.include?(a.name) && (ms[0].body.nil? || ms[0].body.is_a?(Prism::StatementsNode) && ms[0].body.body.all? { |d| d.is_a?(Prism::DefNode) && (!d.receiver.nil? || !(PURE + READS + MAKERS + NAMERS).include?(d.name)) })
     end
 
     # --- define_method ---

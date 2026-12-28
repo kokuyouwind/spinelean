@@ -71,7 +71,7 @@ module SourceRewrite
       ps = d.parameters
       raise GiveUp unless ps && ps.requireds.size == 1 && ps.requireds[0].is_a?(Prism::RequiredParameterNode) && ps.compact_child_nodes.size == 1
       base = ps.requireds[0].name
-      raise GiveUp if native?(d, base)
+      raise GiveUp if native?(d, base) && !core_site?(m, d)
 
       raise GiveUp if descendants(d.body).any? { |n| n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::YieldNode) || n.is_a?(Prism::ClassVariableReadNode) || n.is_a?(Prism::ClassVariableWriteNode) || (n.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && n.name == base) }
       # 文字列の中でも include や継承をしているかもしれない
@@ -113,6 +113,14 @@ module SourceRewrite
         descendants(s).none? { |n| n.is_a?(Prism::CallNode) && NAMES.include?(n.name) && !(on_base?(n, base) && n.equal?(s)) }
       end
       plain && !(locals && evals.positive?)
+    end
+
+    # 組み込みのクラスに入れるところがあるか。組み込みのクラスの中では、harness/ast.rb も HookPass もフックを読まない
+    def core_site?(m, d)
+      d.name != :inherited && mixes(m, d).any? do |s|
+        k = s.receiver.is_a?(Prism::ConstantReadNode) ? s.receiver : @parent[@parent[s]]
+        k.respond_to?(:name) && CORE_NAMES.include?(k.name)
+      end
     end
 
     def on_base?(n, base) = n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name == base
@@ -352,6 +360,9 @@ module SourceRewrite
           raise GiveUp if to.nil?
         elsif own_ivar(n)
           @edits[n] = -> { own_ivar(n) }
+        elsif %i[instance_eval instance_exec].include?(n.name) && class_block?(n)
+          # 中に def や定数がなければ、クラスの本体の文と同じに動く
+          @edits[n] = -> { "class_eval #{text(n.block)}" }
         elsif BARE.include?(n.name)
           @edits[n] = -> { render(from, n.location.end_offset, [n.arguments, n.block].compact) }
         end
@@ -375,6 +386,12 @@ module SourceRewrite
         end
       end
       k
+    end
+
+    # 引数のない instance_exec のブロックで、def も定数の代入も、中のブロックもないもの
+    def class_block?(n)
+      b = n.block
+      n.arguments.nil? && b.is_a?(Prism::BlockNode) && b.parameters.nil? && b.body.is_a?(Prism::StatementsNode) && b.body.body.all? { |s| s.is_a?(Prism::CallNode) && s.receiver.nil? && s.block.nil? && %i[alias_method private public].include?(s.name) && arguments(s).all?(Prism::SymbolNode) }
     end
 
     # self を使わない、トップレベルだけにある def か

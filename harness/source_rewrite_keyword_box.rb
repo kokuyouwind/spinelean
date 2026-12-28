@@ -36,6 +36,9 @@ module SourceRewrite
     # Ruby が、引数の数を調べてから呼ぶか、キーワードをつけて呼ぶもの
     CALLED = %i[respond_to? respond_to_missing? initialize_clone to_json].freeze
 
+    # 組み込みのクラス・モジュールの関数の名前（`Time.now` など）。同じ名前の def があっても、受け手がそのクラスなら、目印を受け取れない
+    CORE_FUNCTIONS = (CORE_NAMES & Object.constants).flat_map { |k| (c = Object.const_get(k)).is_a?(Module) ? c.singleton_methods(false) : [] }.uniq.to_h { [_1, true] }.freeze
+
     ACTING = [Prism::RescueModifierNode, Prism::BeginNode, Prism::BlockNode, Prism::LambdaNode, Prism::BlockArgumentNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::YieldNode].freeze
 
     private
@@ -269,7 +272,7 @@ module SourceRewrite
       dynamic = %i[send __send__ public_send].include?(c.name)
       raise GiveUp if dynamic && (as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::ForwardingArgumentsNode))
       raise GiveUp if c.attribute_write? || (c.message_loc.nil? && c.name != :call)
-      return call(c, c.receiver && text(c.receiver), boxed) if @names.include?(c.name) && !BUILTIN[c.name] && !reader_names[c.name]
+      return call(c, c.receiver && text(c.receiver), boxed) if @names.include?(c.name) && !BUILTIN[c.name] && !CORE_FUNCTIONS[c.name] && !reader_names[c.name]
 
       pre = []
       recv = if c.receiver.nil? then nil
@@ -331,7 +334,8 @@ module SourceRewrite
 
     # 受け手がこのファイルのクラスの値でないとき。呼び先が、キーワードを最後の引数の Hash として受け取るなら、そう書く
     def builtin_call(c, recv, front, hash, some)
-      takes = BuiltinKeywordPass.own_target?(c.name) && (BUILTIN[c.name] || @nodes.grep(Prism::DefNode).any? { _1.name == c.name }) && !(c.name == :merge && code.match?(/\bSet\b|\bto_set\b/n))
+      takes = BuiltinKeywordPass.own_target?(c.name) && (BUILTIN[c.name] || @nodes.grep(Prism::DefNode).any? { _1.name == c.name }) && !(c.name == :merge && code.match?(/\bSet\b|\bto_set\b/n)) &&
+              !core_function?(c.receiver, c.name)
       return new_call(c, recv, front, hash, some) if c.name == :new
 
       refused = "#{PREFIX}out_of_model(\"keyword arguments to #{c.name} of another class\")"
@@ -447,6 +451,7 @@ module SourceRewrite
       tests = targets.flat_map { |m| @defs.select { _1.name == m }.map { |d| owner_test(c, d, recv || "self") } }.compact.uniq
       # `M.f(k: 1)` の M の関数
       return "true" if one && tests.include?(:own)
+      return "false" if one && core_function?(c.receiver, one)
 
       # いちばん外側の def は、組み込みのクラスの同じ名前のメソッドに隠れる
       if tests.delete("true")
@@ -457,6 +462,15 @@ module SourceRewrite
       test = tests.join(" || ")
       one ? "(#{test})" : "([#{@names.map(&:inspect).join(", ")}].include?(#{bound || text(name)}.to_sym) && (#{test}))"
     end
+
+    # r が、このファイルで開き直さない組み込みのクラス・モジュールで、その関数 name を持つか
+    def core_function?(r, name)
+      r.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(r.name) && Object.const_defined?(r.name) && Object.const_get(r.name).singleton_methods(false).include?(name) &&
+        @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).none? { _1.name == r.name } && !redefined_function?(r.name, name)
+    end
+
+    # `def Math.sqrt` のように、組み込みの関数を定義し直すか
+    def redefined_function?(owner, name) = @nodes.grep(Prism::DefNode).any? { |d| d.name == name && d.receiver.is_a?(Prism::ConstantReadNode) && d.receiver.name == owner }
 
     def owner_test(call, d, recv)
       raise GiveUp if d.receiver && !d.receiver.is_a?(Prism::SelfNode)

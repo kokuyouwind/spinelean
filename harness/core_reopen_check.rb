@@ -4,7 +4,7 @@
 #
 # harness/core_reopen_program.rb が作るプログラムを、書き換えの前と後の CRuby と、意味論で動かして、出力を比べる。
 #
-#   $CRUBY harness/core_reopen_check.rb [--seed N] [--count N] [--kind range|members|init|errors|shown|additions|bodies|names]
+#   $CRUBY harness/core_reopen_check.rb [--seed N] [--count N] [--kind range|members|init|errors|shown|additions|bodies|names|rest]
 
 require "optparse"
 require "etc"
@@ -14,12 +14,13 @@ require_relative "semantics_compare"
 require_relative "core_reopen_program"
 require_relative "core_reopen_forms_program"
 require_relative "core_reopen_bodies_program"
+require_relative "core_reopen_rest_program"
 
 KINDS = { "range" => CoreReopenProgram::RangeEach, "init" => CoreReopenProgram::Initializers, "members" => CoreReopenProgram::Members,
           "errors" => CoreReopenProgram::ErrorInits, "shown" => CoreReopenProgram::Shown, "additions" => CoreReopenProgram::Additions,
-          "bodies" => CoreReopenProgram::Bodies, "names" => CoreReopenProgram::Names }.freeze
+          "bodies" => CoreReopenProgram::Bodies, "names" => CoreReopenProgram::Names, "rest" => CoreReopenProgram::Rest }.freeze
 # 読めない形を多く含むので、書き換えた文面は比べず、読めたものを意味論とだけ比べる
-MEANINGS = %w[bodies names].freeze
+MEANINGS = %w[bodies names rest].freeze
 
 opts = { seed: 1, count: 600, kind: "range" }
 OptionParser.new do |o|
