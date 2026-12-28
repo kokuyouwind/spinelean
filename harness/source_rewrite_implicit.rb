@@ -110,6 +110,8 @@ module SourceRewrite
       when "%range" then %i[== <=>].include?(name) && @nodes.of(Prism::RangeNode, Prism::FlipFlopNode).all? { |n| n.is_a?(Prism::RangeNode) && [n.left, n.right].all? { |x| x.nil? || x.is_a?(Prism::IntegerNode) } }
       # 数に直せない相手の inspect を呼ぶのは、例外の文面だけ
       when *ARITHMETIC then name == :inspect && [NilClass, TrueClass, FalseClass].any? { |c| k.equal?(c) } && calls.all? { |n| number?(n.arguments&.arguments&.first) } && @nodes.all? { |n| !n.respond_to?(:binary_operator) || n.binary_operator.to_s != op || number?(n.value) }
+      # 文字列などの大小の比較が `<=>` や `==` を呼ぶのは、右辺
+      when "<", "<=", ">", ">=" then %i[<=> ==].include?(name) && [NilClass, TrueClass, FalseClass].any? { |c| k.equal?(c) } && calls.all? { |n| number?(n.arguments&.arguments&.first) } && @nodes.none? { |n| n.respond_to?(:binary_operator) && n.binary_operator.to_s == op }
       # このファイルのクラスの new は、自分の initialize を呼ぶだけ
       when "new" then %i[each each_pair to_a to_h inspect].include?(name) && calls.all? { |n| own_class?(n.receiver) || (name == :inspect && (struct_new?(n) || (n.receiver.is_a?(Prism::ConstantReadNode) && (%i[Array Hash String Object].include?(n.receiver.name) || (!CORE_NAMES.include?(n.receiver.name) && !code.match?(/Error|Exception/n)))))) }
       # 組み込みの inspect のうち to_s を呼ぶのは例外だけで、inspect も定義していれば、`__sr_core_inspect` が例外を対象外にする

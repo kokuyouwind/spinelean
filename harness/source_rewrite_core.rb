@@ -227,7 +227,7 @@ module SourceRewrite
 
     # `private :to_h` で外から呼べなくなった、組み込みのメソッド
     def hidden_native(n, name)
-      raise GiveUp unless n.is_a?(Prism::ClassNode) && core(n.name).method_defined?(name) && !OBJECTS.include?(n.name) && name != :=~ && (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !library?(name)
+      raise GiveUp unless n.is_a?(Prism::ClassNode) && core(n.name).method_defined?(name) && !OBJECTS.include?(n.name) && name != :=~ && (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !(library?(name) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name)))
 
       # 組み込みの操作は、private でもそのまま呼ぶ
       Method.new(n.name, name, nil, name, n)
@@ -273,8 +273,17 @@ module SourceRewrite
     def library?(name)
       return code.match?(LIBRARY) if %i[[] freeze].include?(name)
 
-      @library = code.gsub(RUBY_LINE, "").match?(LIBRARY) if @library.nil?
-      @library
+      rest = @library ||= code.gsub(RUBY_LINE, "")
+      return false unless rest.match?(LIBRARY)
+
+      rest.match?(/__sr_(?:library|stdin|env)/n) || (IMPLICIT_CALLERS[name.to_s] || {}).values.flat_map(&:split).any? { |op| used_operation?(op) && helper_operations.include?(op.sub(/(?<=.)@[A-Z]\w+\z/, "")) }
+    end
+
+    # ほかの段が足した関数とクラスの中と、足した変数を受け手にして使う、メソッドの名前と構文の印
+    def helper_operations
+      # `p x` や `"#{x}"` を書き直した `t.inspect`・`t.to_s` は、もとの式と同じく、定義し直した inspect と to_s を呼ぶ
+      @helper_operations ||= @nodes.select { |n| (n.is_a?(Prism::CallNode) && !%i[inspect to_s].include?(n.name) && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name.start_with?(PREFIX)) || [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].any? { |k| (d = enclosing(n, k)) && d.name.to_s.include?(PREFIX) } }
+                                   .flat_map { |n| called_names(n).map(&:to_s) + TOKENS.select { |_, kinds| kinds.any? { |k| n.is_a?(k) } }.keys }.uniq
     end
 
     def general_class?(k) = k <= Module || k.instance_of?(Module) || k.equal?(Object)
@@ -1267,7 +1276,7 @@ module SourceRewrite
       texts = Hash.new { |h, k| h[k] = [] }.compare_by_identity
       first = @subs.empty? ? @flags.values.flatten.uniq.map { "#{_1} = false" } : sub_helpers
       # 写しを作る呼び出し（`x.dup`）は、クラスを開く前にもありうる
-      first += ivar_helpers + copy_helpers if @subs.empty? && @copy_calls
+      first += ivar_helpers + copy_helpers + ask_helpers if @subs.empty? && @copy_calls
       texts[@opens.min_by { _1.location.start_offset }].concat(view_helpers + object_ivar_helpers + (@subs.empty? && !@copy_calls ? ivar_helpers : []))
       spelled = spelled_helpers
       @helpers.each do |fn, (name, size, stage, outside, bare)|
