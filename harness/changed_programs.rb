@@ -152,7 +152,7 @@ module ChangedPrograms
     input = ProgramInput.new(args: args.split, stdin:, env:, zone: env.nil? && texts.any? { _1.match?(/\bTime\b/n) } ? 0 : nil)
     # 乱数・時計・番地を使うものは、2つの列で動かす。片方だけ対象外で止まっても、もう片方の出力も比べる
     sems = [SpinelAst.with_input(ast, input), SpinelAst.other_draws(ast, input)].compact.map { run_lean(JSON.generate(_1, max_nesting: 0), "cruby", timeout: 60) }.uniq(&:to_h)
-    sems.reject! { %w[Timeout LeanOutOfFuel].include?(_1.exc) }
+    cut = sems.reject! { %w[Timeout LeanOutOfFuel].include?(_1.exc) }
     return :skipped if sems.empty? || sems.count { _1.exc != "LeanOutOfModel" } > 1
 
     # 時刻や乱数を使うものは CRuby でも毎回変わる
@@ -163,7 +163,9 @@ module ChangedPrograms
 
       [want.stdout.b, want.status, want.exc] == [sem.stdout.b, sem.status, sem.exc] ? :same : :different
     end
-    %i[different out same].find { kinds.include?(_1) }
+    # 片方の列が最後まで動かなければ、残りが同じでも一致とは言えない
+    found = %i[different out same].find { kinds.include?(_1) }
+    cut && found == :same ? :skipped : found
   end
 
   # digests と同じ答え。読む側の中身・CRuby の版・プログラムの名前と中身が同じなら結果も同じなので、前に読んだものは、手元（.cache/）と、

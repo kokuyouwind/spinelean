@@ -276,6 +276,9 @@ module SourceRewrite
 
           # 出力する to_s・inspect があれば、`puts a, b` は a を出してから b を文字列にする
           if (as.size > 1 || kind == :show) && (loud_to_s? || loud_text?(:inspect))
+            # 1つずつ出すと、print は `$,`・`$\` の付き方が変わり、puts は値の to_ary を呼ばない
+            raise GiveUp if code.match?(kind == :text ? /\$[,\\]|\bEnglish\b/n : /\b(?:to_ary|method_missing)\b/n)
+
             (@writes ||= {})[kind] = true
             return spell(n) { "#{PREFIX}core_#{n.name}([#{as.map { |a| argument_text(a) }.join(", ")}])" }
           end
