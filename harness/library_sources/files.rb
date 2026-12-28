@@ -338,6 +338,8 @@ class IO
     io = __sr_reading
     __sr_out_of_model("reading more than a pipe has before its writer is closed") if @pipe && !@peer.closed? && io.size - @pos < n
     return __sr_give("".b, buf) if n.zero?
+    # 先読みが足りなければ、続きもまとめて先に読む
+    __sr_fill(@pos + n > io.size ? io.size : @pos + n) if @ahead > @pos && @pos + n > @ahead
     s = io.read(n)
     @pos = io.pos
     __sr_give(s, buf)
