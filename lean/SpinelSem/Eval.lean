@@ -708,12 +708,113 @@ def charsCmp : List Char → List Char → Int
 CRuby の `rb_str_cmp`（バイトの辞書順）と同じ。 -/
 def strBefore (t s : String) : Bool := decide (charsCmp t.toList s.toList < 0)
 
+/-! ## 値の inspect（Hash の表示のために入れ、`inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
+
+/-- `String#inspect` の1文字（ASCII だけ。CRuby の `rb_str_inspect`）。`"` と `\` は `\` を前に置き、`#` は次が `$`・`@`・`{` なら
+`\#` にする。名前のある制御文字は `\n` などに、ほかの制御文字（0x00〜0x1f と 0x7f）は `\u00XX` にする
+（UTF-8 の文字列の場合。US-ASCII の文字列は `\xXX` になるが、意味論の文字列で制御文字を含みうるのは UTF-8 のリテラル由来だけ）。
+ASCII でない文字は、CRuby ではロケールで変わる。意味論は UTF-8 のロケール（`Encoding.default_external` が UTF-8）を写し、
+表示できる文字（`ucPrintable`）はそのまま、ほかは `ucEscape` にする（docs/decisions/2026-12-18-utf8-case-inspect.md）。 -/
+def inspectChar? (c : Char) (nxt : Option Char) : Option String :=
+  let n := c.toNat
+  if c = '"' then some "\\\""
+  else if c = '\\' then some "\\\\"
+  else if c = '#' then
+    if nxt = some '$' ∨ nxt = some '@' ∨ nxt = some '{' then some "\\#" else some "#"
+  else if n = 10 then some "\\n"
+  else if n = 13 then some "\\r"
+  else if n = 9 then some "\\t"
+  else if n = 12 then some "\\f"
+  else if n = 11 then some "\\v"
+  else if n = 8 then some "\\b"
+  else if n = 7 then some "\\a"
+  else if n = 27 then some "\\e"
+  else if n < 32 ∨ n = 127 then some ("\\u00" ++ String.singleton (hexDigitU (n / 16)) ++ String.singleton (hexDigitU (n % 16)))
+  else if n < 127 then some (String.singleton c)
+  -- docs/decisions/2026-12-18-utf8-case-inspect.md: ASCII でない文字は、UTF-8 のロケールで表示できる文字ならそのまま、
+  -- ほかは `\uXXXX`・`\u{XXXXX}`
+  else some (if ucPrintable c then String.singleton c else ucEscape c)
+
+/-- 文字の並びの `inspect`（引用符の内側）。 -/
+def inspectChars? : List Char → Option String
+  | [] => some ""
+  | c :: cs => do
+    let a ← inspectChar? c cs.head?
+    let b ← inspectChars? cs
+    pure (a ++ b)
+
+/-- `String#inspect`。 -/
+def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
+
+/-- `String#dump` の1文字（CRuby 4.0.4 の `rb_str_dump`。docs/decisions/2026-12-13-string-misc.md）。ASCII の文字は、名前のない
+制御文字（0x00〜0x1f と 0x7f）が `\xXX` になるほかは `inspect` と同じ。ASCII でない文字はいつも `\u` にする（`ucEscape`）。 -/
+def dumpChar (c : Char) (nxt : Option Char) : String :=
+  if 128 ≤ c.toNat then ucEscape c else
+  match inspectChar? c nxt with
+  | some t => if t.startsWith "\\u00" then "\\x" ++ (t.drop 4).toString else t
+  | none => String.singleton c
+
+/-- `String#dump`: 引用符で囲み、各文字を `dumpChar` にしたもの。 -/
+def strDump (s : String) : String :=
+  let rec go : List Char → String
+    | [] => ""
+    | c :: cs => dumpChar c cs.head? ++ go cs
+  "\"" ++ go s.toList ++ "\""
+
+/-- Range の端の `inspect`（String は `"a"`。nil の端は空）。 -/
+def RangeEnd.inspect? : RangeEnd → Option String
+  | .str s => strInspect? s
+  | e => some e.toS
+
+/-! ## Symbol（docs/decisions/2026-12-02-symbol-const-masgn.md） -/
+
+/-- 識別子の文字の並び: 英字か `_` で始まり、英数字と `_` が続く。ASCII でない文字は、CRuby と同じく英字と同じに扱う
+（表示できるかどうかは見ない。`:"\u0085"` の `inspect` もそのまま書く。docs/decisions/2026-12-18-utf8-case-inspect.md）。 -/
+def symIdent : List Char → Bool
+  | c :: r => (c.isAlpha || c == '_' || 128 ≤ c.toNat) && r.all (fun c => c.isAlphanum || c == '_' || 128 ≤ c.toNat)
+  | [] => false
+
+/-- 演算子のメソッドの名前（`:+` のように引用符なしで書ける）。 -/
+def symOperators : List String :=
+  ["+", "-", "*", "/", "%", "**", "+@", "-@", "~", "!", "&", "|", "^", "<<", ">>", "<", "<=", ">", ">=", "<=>", "==", "===", "!=",
+   "=~", "!~", "[]", "[]=", "`"]
+
+/-- `$` の後の名前: 識別子、0 で始まらない数字の並び、記号1つの特別な変数、`-` と1文字（CRuby の `is_special_global_name`）。 -/
+def symGlobal : List Char → Bool
+  | ['-', c] => symIdent [c] || c.isDigit
+  | [c] => symIdent [c] || c.isDigit || "~*$?!@/\\;,.=:<>\"&`'+".toList.contains c
+  | cs => symIdent cs || (cs.head?.any (· != '0') && cs.all Char.isDigit)
+
+/-- `inspect` が `:name` と引用符なしになる Symbol の名前（CRuby の `rb_str_symname_p`）: 識別子と、その後に `?`・`!`・`=` を1つまで、
+`@x`・`      | .ref "Array" _ => ifx`・`$x` の変数、演算子。 -/
+def symSimple (s : String) : Bool :=
+  match s.toList with
+  | '@' :: '@' :: cs | '@' :: cs => symIdent cs
+  | '$' :: cs => symGlobal cs
+  | cs =>
+    symOperators.contains s ||
+    match cs.getLast? with
+    | some '?' | some '!' | some '=' => symIdent cs.dropLast
+    | _ => symIdent cs
+
+/-- 引用符で囲む Symbol の名前の `inspect`。ASCII だけの名前は US-ASCII なので、名前のない制御文字は `dump` と同じ `\xXX`。 -/
+def symQuoted? (s : String) : Option String := if isAscii s then some (strDump s) else strInspect? s
+
+/-- `Symbol#inspect`。 -/
+def symInspect? (s : String) : Option String :=
+  if symSimple s then some (":" ++ s) else (symQuoted? s).map (":" ++ ·)
+
+/-- Hash の `inspect` で、Symbol のキーを `name: ` と引用符なしに書くか（CRuby の `symbol_key_needs_quote` の逆）。 -/
+def symKeySimple (s : String) : Bool :=
+  symSimple s && !(s.startsWith "@" || s.startsWith "$" || s.startsWith "!") &&
+    !((s.toList.getLast?).any "+-*/`%^&|]<=>~@".toList.contains)
+
 /-- `rb_cmperr` の相手の書き方（`cmpReprE` の値の版）: fixnum の範囲の Integer・Float・Symbol・nil・true・false は `inspect`、
 ほかはクラスの名前。 -/
 def cmpRepr : Value → String
   | .int n => if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then toString n else "Integer"
   | .float f => Value.toS (.float f)
-  | .sym s => ":" ++ s
+  | .sym s => (symInspect? s).getD (":" ++ s)
   | .nil => "nil"
   | .bool b => toString b
   | v => v.className
@@ -1845,107 +1946,6 @@ def frangeCountE (mode : IntMode) (lo hi : RangeEnd) (x : Bool) : Except Error V
   else match lo with
     | .int _ => frangeSizeE mode lo hi x
     | _ => .error (frangeIterErr lo "count")
-
-/-! ## 値の inspect（Hash の表示のために入れ、`inspect` メソッドにも使う。docs/decisions/2026-12-01-each-with-index.md） -/
-
-/-- `String#inspect` の1文字（ASCII だけ。CRuby の `rb_str_inspect`）。`"` と `\` は `\` を前に置き、`#` は次が `$`・`@`・`{` なら
-`\#` にする。名前のある制御文字は `\n` などに、ほかの制御文字（0x00〜0x1f と 0x7f）は `\u00XX` にする
-（UTF-8 の文字列の場合。US-ASCII の文字列は `\xXX` になるが、意味論の文字列で制御文字を含みうるのは UTF-8 のリテラル由来だけ）。
-ASCII でない文字は、CRuby ではロケールで変わる。意味論は UTF-8 のロケール（`Encoding.default_external` が UTF-8）を写し、
-表示できる文字（`ucPrintable`）はそのまま、ほかは `ucEscape` にする（docs/decisions/2026-12-18-utf8-case-inspect.md）。 -/
-def inspectChar? (c : Char) (nxt : Option Char) : Option String :=
-  let n := c.toNat
-  if c = '"' then some "\\\""
-  else if c = '\\' then some "\\\\"
-  else if c = '#' then
-    if nxt = some '$' ∨ nxt = some '@' ∨ nxt = some '{' then some "\\#" else some "#"
-  else if n = 10 then some "\\n"
-  else if n = 13 then some "\\r"
-  else if n = 9 then some "\\t"
-  else if n = 12 then some "\\f"
-  else if n = 11 then some "\\v"
-  else if n = 8 then some "\\b"
-  else if n = 7 then some "\\a"
-  else if n = 27 then some "\\e"
-  else if n < 32 ∨ n = 127 then some ("\\u00" ++ String.singleton (hexDigitU (n / 16)) ++ String.singleton (hexDigitU (n % 16)))
-  else if n < 127 then some (String.singleton c)
-  -- docs/decisions/2026-12-18-utf8-case-inspect.md: ASCII でない文字は、UTF-8 のロケールで表示できる文字ならそのまま、
-  -- ほかは `\uXXXX`・`\u{XXXXX}`
-  else some (if ucPrintable c then String.singleton c else ucEscape c)
-
-/-- 文字の並びの `inspect`（引用符の内側）。 -/
-def inspectChars? : List Char → Option String
-  | [] => some ""
-  | c :: cs => do
-    let a ← inspectChar? c cs.head?
-    let b ← inspectChars? cs
-    pure (a ++ b)
-
-/-- `String#inspect`。 -/
-def strInspect? (s : String) : Option String := (inspectChars? s.toList).map (fun t => "\"" ++ t ++ "\"")
-
-/-- `String#dump` の1文字（CRuby 4.0.4 の `rb_str_dump`。docs/decisions/2026-12-13-string-misc.md）。ASCII の文字は、名前のない
-制御文字（0x00〜0x1f と 0x7f）が `\xXX` になるほかは `inspect` と同じ。ASCII でない文字はいつも `\u` にする（`ucEscape`）。 -/
-def dumpChar (c : Char) (nxt : Option Char) : String :=
-  if 128 ≤ c.toNat then ucEscape c else
-  match inspectChar? c nxt with
-  | some t => if t.startsWith "\\u00" then "\\x" ++ (t.drop 4).toString else t
-  | none => String.singleton c
-
-/-- `String#dump`: 引用符で囲み、各文字を `dumpChar` にしたもの。 -/
-def strDump (s : String) : String :=
-  let rec go : List Char → String
-    | [] => ""
-    | c :: cs => dumpChar c cs.head? ++ go cs
-  "\"" ++ go s.toList ++ "\""
-
-/-- Range の端の `inspect`（String は `"a"`。nil の端は空）。 -/
-def RangeEnd.inspect? : RangeEnd → Option String
-  | .str s => strInspect? s
-  | e => some e.toS
-
-/-! ## Symbol（docs/decisions/2026-12-02-symbol-const-masgn.md） -/
-
-/-- 識別子の文字の並び: 英字か `_` で始まり、英数字と `_` が続く。ASCII でない文字は、CRuby と同じく英字と同じに扱う
-（表示できるかどうかは見ない。`:"\u0085"` の `inspect` もそのまま書く。docs/decisions/2026-12-18-utf8-case-inspect.md）。 -/
-def symIdent : List Char → Bool
-  | c :: r => (c.isAlpha || c == '_' || 128 ≤ c.toNat) && r.all (fun c => c.isAlphanum || c == '_' || 128 ≤ c.toNat)
-  | [] => false
-
-/-- 演算子のメソッドの名前（`:+` のように引用符なしで書ける）。 -/
-def symOperators : List String :=
-  ["+", "-", "*", "/", "%", "**", "+@", "-@", "~", "!", "&", "|", "^", "<<", ">>", "<", "<=", ">", ">=", "<=>", "==", "===", "!=",
-   "=~", "!~", "[]", "[]=", "`"]
-
-/-- `$` の後の名前: 識別子、0 で始まらない数字の並び、記号1つの特別な変数、`-` と1文字（CRuby の `is_special_global_name`）。 -/
-def symGlobal : List Char → Bool
-  | ['-', c] => symIdent [c] || c.isDigit
-  | [c] => symIdent [c] || c.isDigit || "~*$?!@/\\;,.=:<>\"&`'+".toList.contains c
-  | cs => symIdent cs || (cs.head?.any (· != '0') && cs.all Char.isDigit)
-
-/-- `inspect` が `:name` と引用符なしになる Symbol の名前（CRuby の `rb_str_symname_p`）: 識別子と、その後に `?`・`!`・`=` を1つまで、
-`@x`・`      | .ref "Array" _ => ifx`・`$x` の変数、演算子。 -/
-def symSimple (s : String) : Bool :=
-  match s.toList with
-  | '@' :: '@' :: cs | '@' :: cs => symIdent cs
-  | '$' :: cs => symGlobal cs
-  | cs =>
-    symOperators.contains s ||
-    match cs.getLast? with
-    | some '?' | some '!' | some '=' => symIdent cs.dropLast
-    | _ => symIdent cs
-
-/-- 引用符で囲む Symbol の名前の `inspect`。ASCII だけの名前は US-ASCII なので、名前のない制御文字は `dump` と同じ `\xXX`。 -/
-def symQuoted? (s : String) : Option String := if isAscii s then some (strDump s) else strInspect? s
-
-/-- `Symbol#inspect`。 -/
-def symInspect? (s : String) : Option String :=
-  if symSimple s then some (":" ++ s) else (symQuoted? s).map (":" ++ ·)
-
-/-- Hash の `inspect` で、Symbol のキーを `name: ` と引用符なしに書くか（CRuby の `symbol_key_needs_quote` の逆）。 -/
-def symKeySimple (s : String) : Bool :=
-  symSimple s && !(s.startsWith "@" || s.startsWith "$" || s.startsWith "!") &&
-    !((s.toList.getLast?).any "+-*/`%^&|]<=>~@".toList.contains)
 
 /-! ## 正規表現の値（docs/decisions/2026-12-13-regexp.md）
 
@@ -16247,6 +16247,9 @@ def encUtf8Err (to : String) (bs : List Nat) : Error :=
     else .outOfModel "String#encode of an incomplete UTF-8 sequence"
   | none => .outOfModel "String#encode"
 
+/-- 名前のない制御文字を含むか。US-ASCII の String の `inspect` は `\x00` で、UTF-8 の `\u0000` と違う。 -/
+def asciiControl (bs : List Nat) : Bool := bs.any (fun b => decide (b < 7 ∨ b = 127 ∨ (13 < b ∧ b < 32 ∧ b ≠ 27)))
+
 /-- `encode(v)`: エンコーディング `e` のバイト `bs` を変換した結果。`u` は、ASCII だけでも UTF-8 の String だと分かっているか
 （US-ASCII かもしれなければ、知らない名前の例外の文が決まらない）。 -/
 def encodeE (u : Bool) (e : StrEnc) (bs : List Nat) (v : Value) : Except Error (StrEnc × List Nat) :=
@@ -16256,9 +16259,10 @@ def encodeE (u : Bool) (e : StrEnc) (bs : List Nat) (v : Value) : Except Error (
     match encDest? n with
     | none =>
       if !encUnknown n ∨ (u = false ∧ e = .utf8 ∧ bytesAscii bs = true) then .error (.outOfModel s!"String#encode({n})")
-      else .error (.exc "Encoding::ConverterNotFoundError" s!"code converter not found ({e.name} to {n})")
+      else .error (.exc "Encoding::ConverterNotFoundError" s!"code converter not found ({e.name}{if n = "" then "" else " to "}{n})")
     | some d =>
       if (d = .utf8 ∧ e = .utf8) ∨ (d = .binary ∧ e = .binary) then .ok (e, bs)
+      else if d = .ascii ∧ asciiControl bs = true then .error (.outOfModel "a US-ASCII String with a control character")
       else if bytesAscii bs then .ok (d.enc, bs)
       else match e with
         | .utf8 => .error (encUtf8Err d.name bs)
@@ -16276,6 +16280,7 @@ def forceEncO (a : Nat) (bs : List Nat) (v : Value) (st : St) : Outcome Value :=
     match encDest? n with
     | some d =>
       if d = .ascii ∧ bytesAscii bs = false then (.error (.outOfModel "String#force_encoding(\"US-ASCII\") of non-ASCII bytes"), st)
+      else if d = .ascii ∧ asciiControl bs = true then (.error (.outOfModel "a US-ASCII String with a control character"), st)
       else byteSetO a d.enc bs st
     | none =>
       if encUnknown n then (.error (.exc "ArgumentError" s!"unknown encoding name - {n}"), st)
@@ -16322,7 +16327,11 @@ def byteJustO (h : Heap) (which : Nat) (e : StrEnc) (bs : List Nat) (w : Int) (p
       else
         let fill (k : Nat) : List Nat := ((List.range k).map (fun i => us.getD (i % us.length) [])).flatten
         let l := if which = 0 then 0 else if which = 1 then n.toNat else n.toNat / 2
-        mkBytesO r (fill l ++ bs ++ fill (n.toNat - l)) st
+        let out := fill l ++ bs ++ fill (n.toNat - l)
+        -- 詰め物の途中で切れて ASCII だけになっても、CRuby は ASCII でないものとして扱う
+        if bytesAscii ps = false ∧ bytesAscii out = true then
+          (.error (.outOfModel "String#ljust/rjust/center that uses only the ASCII part of the padding"), st)
+        else mkBytesO r out st
 
 /-- `justs` の番号。 -/
 def justWhich (f : String) : Nat := if f = "ljust" then 0 else if f = "rjust" then 1 else 2
@@ -16417,7 +16426,9 @@ def strLinesArg (s : String) : List Value → Option (List String)
   | [] => some ((charsLines s.toList).map String.ofList)
   | [.nil] => some [s]
   | [.str t] =>
-    if !t.isEmpty then some ((charsLinesSep t.toList s.toList).map String.ofList) else none
+    if !t.isEmpty then some ((charsLinesSep t.toList s.toList).map String.ofList) else if s.isEmpty then some [] else none
+  -- 空の文字列は、区切りの型を見ない
+  | [_] => if s.isEmpty then some [] else none
   | _ => none
 
 /-- 書記素の並び（ASCII では `\r\n` だけが2文字で1つ。ASCII でない文字を含めば `UnicodeNormOps.lean` の `ucGraphemes`）。 -/
@@ -16951,7 +16962,7 @@ def strAsetE (s : String) (ws : List Value) (mode : IntMode := .cruby) : Except 
       let k := if g < 0 then g + caps.length else g
       if caps.length ≤ k ∨ k < 0 ∨ (g < 0 ∧ k = 0) then .error (.exc "IndexError" s!"index {g} out of regexp")
       else match capAt caps k.toNat with
-        | none => .error (.exc "IndexError" s!"regexp group {g} not matched")
+        | none => .error (.exc "IndexError" s!"regexp group {k} not matched")
         | some (b, e) => upd b (e - b : Nat) (← strArgE v)
   let rng (a b : Option Int) (x : Bool) (t : String) (ws : List Value) : Except Error String :=
     match rangeBegLen cs.length a (strRangeEnd mode b x) x with
@@ -17086,7 +17097,10 @@ def byteEditO (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws : List Val
       match strSliceBangO a s ks (st.setHeap a (.strBuf s)) mode with
       | (.ok (.str t), st1) =>
         let (r, st2) := mkBytesO e (unmapBytes t) st
-        (r, (byteSetO a e (unmapBytes ((strGetF st1.heap a).getD s)) st2).2)
+        -- CRuby は、除いた後の中身が正しくなっても `valid_encoding?` が false のままになる
+        if mode = .cruby ∧ e = .utf8 ∧ (bytesUtf8? (unmapBytes ((strGetF st1.heap a).getD s))).isSome then
+          (.error (.outOfModel "String#slice! that makes a broken String valid"), st)
+        else (r, (byteSetO a e (unmapBytes ((strGetF st1.heap a).getD s)) st2).2)
       | (.ok v, _) => (.ok v, st)
       | (.error x, _) => (.error x, st)
     | _, _ => oom
@@ -17272,7 +17286,15 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     match strSucc s with
     | some t => strSetO a t st
     | none => (.error strSuccErr, st)
-  | "slice!", ws => strSliceBangO a s ws st mode
+  | "slice!", ws =>
+    let (r, st1) := strSliceBangO a s ws st mode
+    -- CRuby は、先頭より後ろを除いて ASCII だけになった String も ASCII でないものとして扱う（`ascii_only?` が false、Hash のキーも別になる）
+    match r, strGetF st1.heap a with
+    | .ok (.str t), some u =>
+      if mode = .cruby ∧ isAscii s = false ∧ isAscii u = true ∧ s ≠ t ++ u then
+        (.error (.outOfModel "String#slice! that leaves only ASCII characters"), st)
+      else (r, st1)
+    | _, _ => (r, st1)
   -- docs/decisions/2026-12-13-string-misc.md: `s[i] = t` などは、代入した値（読む前の引数 `raw` の最後）を返す
   | "insert", [.int i, .ref "String" b] =>
     byteMutO false a .utf8 (strBytes s) f [.int i, .ref "String" b] (.outOfModel "String#insert of this String") st mode
@@ -19574,8 +19596,8 @@ def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : S
     else match ((match f, vs with
         | "force_encoding", [v] => forceEncO a bs v st
         | _, _ => byteMutO false a e bs f vs (.outOfModel s!"String#{f} of a byte String") st mode) : Outcome Value) with
-      -- 引数が正しければ、書き換えるものがなくても FrozenError
-      | (.ok _, _) => (.error (frozenErr st.heap (.ref "String" a)), st)
+      -- 引数が正しければ、書き換えるものがなくても FrozenError。ASCII-8BIT の `scrub!` は、凍結を調べずに自分を返す
+      | (.ok v, _) => if f = "scrub!" ∧ e = .binary then (.ok v, st) else (.error (frozenErr st.heap (.ref "String" a)), st)
       | (.error x, _) =>
         if e = .binary ∨ strFrozenFirst.contains f = true then strFrozenErrO a f vs x st
         else (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
@@ -19631,7 +19653,11 @@ def byteBangO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (g : Strin
       match strView? st1.heap v with
       | some (_, cs) => if cs = bs then (.ok .nil, st) else (.ok (.ref "String" a), st.setHeap a (byteObj e cs))
       | none => (.error (.outOfModel s!"String#{g}! of a byte String"), st)
-    | (.error x, _) => (.error x, st)
+    | (.error x, _) =>
+      -- `upcase!(:ascii)` などは、例外になるまでの文字を書き換えてしまう
+      if e = .utf8 ∧ !vs.isEmpty ∧ x.isArgErr = true ∧ ["upcase", "downcase", "capitalize", "swapcase"].contains g then
+        (.error (.outOfModel s!"String#{g}! with options on a broken String"), st)
+      else (.error x, st)
 where
   byteObj (e : StrEnc) (cs : List Nat) : HeapObj := match e, bytesUtf8? cs with
     | .utf8, some t => .strBuf t

@@ -243,7 +243,9 @@ module SpinelAst
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError
                    IOError EOFError ThreadError ClosedQueueError UncaughtThrowError NoMatchingPatternError
-                   NoMatchingPatternKeyError EncodingError Encoding::CompatibilityError].freeze
+                   NoMatchingPatternKeyError EncodingError Encoding::CompatibilityError
+                   Encoding::UndefinedConversionError Encoding::InvalidByteSequenceError Encoding::ConverterNotFoundError
+                   NoMemoryError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
                     StringIO Method].freeze
