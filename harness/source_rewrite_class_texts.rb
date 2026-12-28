@@ -20,9 +20,11 @@ module SourceRewrite
                  attr attr_reader attr_accessor attr_writer inject reduce to_enum enum_for].freeze
     HIDDEN = /\b(?:instance_eval|instance_exec|class_eval|module_eval|class_exec|module_exec|eval|binding|module_function|refine|method_missing|const_missing|BasicObject|singleton_class|define_singleton_method)\b/n
     # to_s・inspect を中で呼ぶもののうち、書き出さないもの
-    SHOWING = /\b(?:format|sprintf|printf|warn|abort|display|putc|pp|Set|to_set|Struct|Data|Enumerator|lazy|to_enum|enum_for|each_entry|StringIO|STDOUT|STDERR|ENV|Rational|Complex)\b|\$(?:stdout|stderr|>|!)|\.\s*cause\b|%[pswiWI]/n
+    SHOWING = /\b(?:format|sprintf|printf|warn|abort|display|putc|pp|Set|to_set|Struct|Data|Enumerator|lazy|to_enum|enum_for|each_entry|StringIO|STDOUT|STDERR|ENV|Rational|Complex)\b|\$(?:stdout|stderr|>|!(?!\.class\b))|\.\s*cause\b|%[pswiWI]/n
     # 組み込みの操作が投げるときの文面に、クラスの name・to_s・inspect が入らない例外
     PLAIN_ERRORS = %i[ZeroDivisionError StopIteration FiberError LocalJumpError SystemStackError NotImplementedError].freeze
+    # 組み込みの操作が投げるときの文面に、クラスの name は入りうるが、inspect は入らない例外（KeyError・FrozenError には入る）
+    NAMED_ERRORS = %i[ArgumentError NameError NoMethodError].freeze
     # 渡すブロックが `to_s` などを呼ぶもの
     BLOCK_TEXTS = %i[gsub gsub! sub sub!].freeze
 
@@ -139,11 +141,20 @@ module SourceRewrite
       # `alias label name`
       raise GiveUp if @nodes.grep(Prism::AliasMethodNode).any? { |a| [a.new_name, a.old_name].any? { |s| !s.is_a?(Prism::SymbolNode) || TEXTS.include?(s.unescaped.b.to_sym) } }
       # 組み込みの操作が投げる例外の文面は、受け手のクラスの name・to_s や、値の inspect を呼ぶ
-      raise GiveUp if code.match?(/\$!|\.\s*cause\b/n)
+      raise GiveUp if code.match?(/\$!(?!\.class\b)|\.\s*cause\b/n)
       raise GiveUp if @nodes.grep(Prism::RescueNode).any? do |r|
         names = r.exceptions.map { |e| e.is_a?(Prism::ConstantReadNode) ? e.name : :Exception }
-        r.reference && (names.empty? || names.any? { |k| !own_error?(k) && !PLAIN_ERRORS.include?(k) }) && !(r.reference.is_a?(Prism::LocalVariableTargetNode) && only_class?(r))
+        r.reference && (names.empty? || names.any? { |k| !own_error?(k) && !plain_error?(k) }) && !(r.reference.is_a?(Prism::LocalVariableTargetNode) && only_class?(r))
       end
+    end
+
+    # 組み込みの操作が投げる例外 k の文面に、このファイルが定義した見せ方が入らないか。`throw` の UncaughtThrowError は ArgumentError で、
+    # Symbol でないキーワードの ArgumentError には、キーの inspect が入る
+    def plain_error?(k)
+      return true if PLAIN_ERRORS.include?(k)
+
+      NAMED_ERRORS.include?(k) && @owned == [:inspect] && !code.match?(/\bthrow\b/n) &&
+        (k != :ArgumentError || !@nodes.any?(Prism::AssocSplatNode) || @nodes.grep(Prism::AssocNode).all? { |a| a.key.is_a?(Prism::SymbolNode) })
     end
 
     # このファイルの例外クラスか。組み込みの操作は投げない
@@ -239,10 +250,12 @@ module SourceRewrite
         spell(n) { "#{helper(:join)}(#{["(#{text(n.receiver)})", *as.map { text(_1) }].join(", ")})" }
       when *BLOCK_TEXTS then raise GiveUp if n.block || (as.size > 1 && !text_literal?(as[1]))
       when :String then raise GiveUp if n.receiver.nil?
-      when :*, :% then raise GiveUp unless number?(n.receiver) || number?(as[0])
+      when :*, :% then raise GiveUp unless number?(n.receiver) || number?(as[0]) || in_stand_in?(n)
       end
     end
 
+    # StructBasePass などが入れた、親の代わりのクラスの中か。`%` は数にだけ使う
+    def in_stand_in?(n) = enclosing(n, Prism::ClassNode)&.name.to_s.end_with?("#{PREFIX}base")
     def number?(x) = x.is_a?(Prism::IntegerNode) || x.is_a?(Prism::FloatNode)
     def text_literal?(x) = x.is_a?(Prism::StringNode) || x.is_a?(Prism::InterpolatedStringNode)
 

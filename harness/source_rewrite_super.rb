@@ -417,13 +417,16 @@ module SourceRewrite
       end
     end
 
+    # 呼び先のない `super(…)` の引数。キーワードは Hash にして、書いた順に読むだけにする
+    def unsent(s) = s.arguments.arguments.map { |a| a.is_a?(Prism::KeywordHashNode) ? hash_text(a.elements) : text(a) }.join(", ")
+
     def super_text(s, d, fn, blk, kind)
       args = if s.is_a?(Prism::ForwardingSuperNode) then passed_on(d).join(", ")
              elsif s.arguments then render(s.arguments.location.start_offset, s.arguments.location.end_offset, [s.arguments])
              else ""
              end
       return root_text(s, d, args) if fn == :root
-      return "(#{"[#{args}]; " unless args.empty?}raise(NoMethodError, \"super: no superclass method '#{d.name}' for #{{ i: 'an instance of #{self.class}', s: 'class #{self.name}', main: "main" }[kind]}\"))" if fn == :none
+      return "(#{"[#{unsent(s)}]; " if s.is_a?(Prism::SuperNode) && s.arguments}raise(NoMethodError, \"super: no superclass method '#{d.name}' for #{{ i: 'an instance of #{self.class}', s: 'class #{self.name}', main: "main" }[kind]}\"))" if fn == :none
 
       used = nexts(owner(d), d.name).any? { |_, y| takes_block?(definition(y, d.name)) }
       given = s.block.nil? && blk ? "&#{blk}" : kept_block(s, d, used)

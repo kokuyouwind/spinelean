@@ -174,6 +174,7 @@ check-multi: generator-check
 check-multi: harness
 check-multi: io-buffer-check
 check-multi: keyword-box-check
+check-multi: keyword-form-check
 check-multi: last-match-check
 check-multi: library-check
 check-multi: marshal-object-check
@@ -911,6 +912,11 @@ constant-lookup-check: $(LEAN_DEP)
 .PHONY: core-call-check
 core-call-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_call_check.rb
+
+# curry・合わない数の引数・後で定義するクラス・`keyword_init: true` の Struct などに渡すキーワードのランダムな差分テスト（docs/decisions/2026-12-28-keyword-forms.md）
+.PHONY: keyword-form-check
+keyword-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/keyword_form_check.rb --seed 1 --count 300
 
 # メソッドとブロックの引数の形の残りの書き換えの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-argument-forms.md）
 .PHONY: argument-form-check

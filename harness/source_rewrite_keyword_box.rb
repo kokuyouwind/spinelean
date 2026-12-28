@@ -14,6 +14,7 @@ module SourceRewrite
     include Prelude
 
     BOX = "Keywords#{PREFIX}box"
+    LATE_HERE = "#{PREFIX}late_helpers; ".b
     # 文面が見えない呼び出しと、メソッドの引数の並びを調べるもの
     SEEN = /\b(?:ruby2_keywords|refine|eval|BasicObject|super_method|TracePoint|ObjectSpace)\b/n
     SHAPE = /\b(?:parameters|arity|curry|inspect|p)\b/n
@@ -23,7 +24,9 @@ module SourceRewrite
       out = super
       return out if out.b == @src
 
-      [SuperPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass].reduce(out) { |src, pass| pass.new(src, Prism.parse(src).value, @counter).run }
+      # まだ定義されていないクラスと比べる手続きは、本体を書き終えて、使うとわかってから足す
+      out = out.b.sub(LATE_HERE) { @late ? late_helpers : "" }
+      [SuperPass, OperandPass, RestPass, SplatPass, BlockPass, ExplicitBlockPass].reduce(out) { |src, pass| pass.new(src, Prism.parse(src).value, @counter).run }
     end
 
     # 渡したキーワードが、ほかのメソッドにそのまま渡るもの
@@ -65,6 +68,8 @@ module SourceRewrite
 
       @defs.each { |d| @edits[d] = -> { def_text(d) } }
       calls.each { |c| @edits[c] = -> { call_text(c) } }
+      # 目印にしない呼び出しに渡す、名前のない `**`
+      @nodes.grep(Prism::AssocSplatNode).each { |e| @edits[e] = -> { "**#{PREFIX}kwrest" } if e.value.nil? && @defs.include?(enclosing(e, Prism::DefNode)) }
       # `super` だけの super は、キーワードも渡す
       @defs.each { |d| descendants(d).grep(Prism::ForwardingSuperNode).each { |s| @edits[s] = -> { forward_text(s, d) } if enclosing(s, Prism::DefNode).equal?(d) } }
       prepend_definitions { helpers }
@@ -229,6 +234,9 @@ module SourceRewrite
       false
     end
 
+    # super の行き先は、このファイルの def か、なければ NoMethodError だと決まる名前か
+    def lost_super?(name) = !name.nil? && !BUILTIN[name] && !reader_names[name] && @nodes.grep(Prism::DefNode).none? { _1.name == :method_missing }
+
     def defined_in?(name, method, own)
       @defs.any? { |d| d.name == method && singleton_def?(d) == own && enclosing(d, Prism::ClassNode, Prism::ModuleNode)&.name == name && unconditional?(d) }
     end
@@ -251,7 +259,7 @@ module SourceRewrite
       end
       boxed = [*front, "#{BOX}.new(#{hash})"]
       unless c.is_a?(Prism::CallNode)
-        raise GiveUp unless super_in_file?(c)
+        raise GiveUp unless super_in_file?(c) || lost_super?(enclosing(c, Prism::DefNode)&.name)
 
         return call(c, nil, boxed)
       end
@@ -354,9 +362,9 @@ module SourceRewrite
       r = c.receiver
       return (plain_initialize?(r.name) || (listed_struct?(r.name) && front.any? && front.none? { _1.start_with?("*") })).to_s if r.is_a?(Prism::ConstantReadNode)
 
-      ks = visible(classes.keys.select { |k| plain_initialize?(k) && !own_initialize?(k) }, c)
-      ks += records(:Struct).select { |k, w| w.location.start_offset < c.location.start_offset && listed_struct?(k) }.keys if front.any? && front.none? { _1.start_with?("*") }
-      ks.empty? ? "false" : "[#{ks.join(", ")}].include?(#{recv || "self"})"
+      ks = classes.keys.select { |k| plain_initialize?(k) && !own_initialize?(k) }
+      ks += records(:Struct).keys.select { |k| listed_struct?(k) } if front.any? && front.none? { _1.start_with?("*") }
+      class_test(ks, recv || "self", c) || "false"
     end
 
     # トップレベルで1度だけ `K = Struct.new(…)`・`K = Data.define(…)` としたクラスの、名前と代入。base は :Struct か :Data
@@ -416,8 +424,7 @@ module SourceRewrite
         return "true" if made.include?(c.receiver.name)
         return "false" if classes.key?(c.receiver.name) || CORE_NAMES.include?(c.receiver.name)
       end
-      made = visible(made, c)
-      made.empty? ? "false" : "[#{made.join(", ")}].include?(#{recv || "self"})"
+      class_test(made, recv || "self", c) || "false"
     end
 
     def classes = @class_nodes ||= @nodes.grep(Prism::ClassNode).select { _1.constant_path.is_a?(Prism::ConstantReadNode) }.group_by(&:name)
@@ -458,13 +465,12 @@ module SourceRewrite
       return "true" if c.nil?
       raise GiveUp unless (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode)
       return nil if d.receiver.nil? && unrelated?(call, c)
-      return visible([c.name], call).empty? ? nil : "#{recv}.is_a?(#{c.name})" if d.receiver.nil?
+      return object_test(c, recv, call) if d.receiver.nil?
 
       below = subclasses(c.name)
       return below.include?(call.receiver.name) ? :own : nil if call.receiver.is_a?(Prism::ConstantReadNode) && classes_and_modules.include?(call.receiver.name) && recv == call.receiver.name.to_s
 
-      below = visible(below, call)
-      below.empty? ? nil : "[#{below.join(", ")}].include?(#{recv})"
+      class_test(below, recv, call)
     end
 
     # name のクラスと、それを継承したクラス
@@ -489,19 +495,57 @@ module SourceRewrite
                                @nodes.of(Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantOrWriteNode).map(&:name)
     end
 
-    # 呼び出し call が動くときに、もう定義されているクラス・モジュール
+    # 値 recv が、names のどれかのクラスそのものか。call が動くときに1つも定義されていなければ nil。まだ定義されていないかもしれない
+    # クラスは、定数を読めないので名前で比べる
+    def class_test(names, recv, call)
+      early, late = visible(names, call)
+      return if early.empty? && late.empty?
+      return "[#{early.join(", ")}].include?(#{recv})" if late.empty?
+
+      own_shape?
+      @late = true
+      "#{PREFIX}box_class(#{recv}, [#{(early + late).map { |k| "\"#{k}\"" }.join(", ")}])"
+    end
+
+    # 値 recv が、クラス（モジュール）c のオブジェクトか
+    def object_test(c, recv, call)
+      early, late = visible([c.name], call)
+      return if early.empty? && late.empty?
+      return "#{recv}.is_a?(#{c.name})" if late.empty?
+
+      own_shape?
+      # 後から足すモジュールは、どのクラスに入るかを数えない
+      raise GiveUp if c.is_a?(Prism::ModuleNode) || code.match?(/\bClass\.new\b/n)
+
+      @late = true
+      "#{PREFIX}box_object(#{recv}, [#{subclasses(c.name).map { |k| "\"#{k}\"" }.join(", ")}])"
+    end
+
+    # クラスの名前を、このファイルが変えるか
+    def own_shape?
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :class || (d.name == :to_s && singleton_def?(d)) }
+    end
+
+    # names を、call が動くときにもう定義されているものと、まだかもしれないものに分ける。決して定義されていないものは除く
     def visible(names, call)
-      at = names.to_h { |k| [k, @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k }.map { _1.location.start_offset }.min] }
-      raise GiveUp if names.any? { |k| @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.name == k && !@parent[@parent[n]].is_a?(Prism::ProgramNode) } }
+      at = names.to_h { |k| [k, defined_at(k)] }
+      early = names.select { at[_1] < call.location.start_offset }
+      late = names - early
+      here = enclosing(call, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+      return [early, []] if late.empty? || here.nil?
 
-      d = enclosing(call, Prism::DefNode)
-      return names.select { at[_1] < call.location.start_offset } if d.nil?
+      # メソッドの中の呼び出しは、最後のクラスの定義より前には動かないことがある
+      last = late.map { at[_1] }.max
+      settled = here.is_a?(Prism::DefNode) && @root.statements.body.take_while { _1.location.start_offset < last }.all? { defines_only?(_1) }
+      settled ? [names, []] : [early, late]
+    end
 
-      # メソッドの中の呼び出しは、最後のクラスの定義より前には動かないときだけ
-      late = names.select { at[_1] > call.location.start_offset }.map { at[_1] }.max
-      raise GiveUp if late && !@root.statements.body.take_while { _1.location.start_offset < late }.all? { defines_only?(_1) }
+    # トップレベルで name を定義するところ
+    def defined_at(name)
+      ns = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { _1.name == name }
+      raise GiveUp if ns.any? { !@parent[@parent[_1]].is_a?(Prism::ProgramNode) }
 
-      names
+      [*ns, *records(:Struct)[name]].map { _1.location.start_offset }.min
     end
 
     # `super` だけの super は、引数の変数のいまの値を渡す
@@ -509,7 +553,7 @@ module SourceRewrite
       p = d.parameters
       args = p ? [*(p.requireds + p.optionals).map { _1.name.to_s }, *("*#{rest_name(p)}" if rest?(p)), *p.posts.map { _1.name.to_s }] : []
       if keywords?(d)
-        raise GiveUp unless super_in_file?(s)
+        raise GiveUp unless super_in_file?(s) || lost_super?(d.name)
 
         pairs = "{#{p.keywords.map { "#{_1.name}: #{_1.name}" }.join(", ")}}"
         args << "#{BOX}.new(#{pairs}#{".merge(#{kwrest_name(p)})" if kwrest?(p)})"
@@ -575,7 +619,9 @@ module SourceRewrite
         "def #{x}keywords(a); return({}) unless !a.empty? && a[a.size - 1].is_a?(#{BOX}); a.pop.pairs; end; " \
         "def #{x}positional(a); return(nil) unless !a.empty? && a[a.size - 1].is_a?(#{BOX}); h = a.pop.pairs; a.push(h) unless h.empty?; nil; end; " \
         "def #{x}arity(n, min, max, more); return(nil) if n >= min && (max == -1 || n <= max); raise(ArgumentError, \"wrong number of arguments (given \#{n}, expected \#{max == -1 ? \"\#{min}+\" : (min == max ? min.to_s : \"\#{min}..\#{max}\")}\#{more})\"); end; " \
-        "def #{x}missing(ks, kind); return(nil) if ks.empty?; raise(ArgumentError, \"\#{kind} keyword\#{ks.size > 1 ? \"s\" : \"\"}: \#{ks.map { |k| k.inspect }.join(\", \")}\"); end; ".b
+        "def #{x}missing(ks, kind); return(nil) if ks.empty?; raise(ArgumentError, \"\#{kind} keyword\#{ks.size > 1 ? \"s\" : \"\"}: \#{ks.map { |k| k.inspect }.join(\", \")}\"); end; #{LATE_HERE}".b
     end
+
+    def late_helpers = "def #{PREFIX}box_class(k, names) = [\"Class\", \"Module\"].include?(k.class.to_s) && names.include?(k.to_s); def #{PREFIX}box_object(v, names) = names.include?(v.class.to_s); ".b
   end
 end

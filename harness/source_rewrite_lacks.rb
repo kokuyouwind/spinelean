@@ -118,7 +118,7 @@ module SourceRewrite
     def still_block?(n) = quiet_block?(n.block) || read_only?(n.block.expression)
 
     def missing(n)
-      return if n.safe_navigation? || env?(n.receiver) || !still_block?(n) || !(h = hoist(n))
+      return if n.safe_navigation? || env?(n.receiver) || !still_block?(n) || !(h = hoist(n) || read_all(n))
 
       checked_block?(n)
       if n.receiver.is_a?(Prism::SelfNode) && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::ClassNode, Prism::ModuleNode).nil?
@@ -128,6 +128,19 @@ module SourceRewrite
       end
       @any = true
       @edits[n] = -> { instance_exec(&h).then { |front, r, _| "(#{front}#{block_check(n)}#{LACKS}(#{r}, \"#{n.name.to_s.reverse}\"))" } }
+    end
+
+    # hoist が扱わない、キーワードのある呼び出し。引数はだれも受け取らないので、書いた順に読むだけにする
+    def read_all(n)
+      *as, kh = arguments(n)
+      return if n.safe_navigation? || !kh.is_a?(Prism::KeywordHashNode) || kh.elements.any? { |e| e.is_a?(Prism::AssocSplatNode) && e.value.nil? }
+      return if as.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || (a.is_a?(Prism::SplatNode) && a.expression.nil?) } || n.receiver.is_a?(Prism::SelfNode)
+
+      v = temp
+      lambda do
+        front = as.map { |a| "#{temp} = #{a.is_a?(Prism::SplatNode) ? "[*#{text(a.expression)}]" : text(a)}; " }
+        ["#{v} = #{text(n.receiver)}; #{front.join}#{temp} = #{hash_text(kh.elements)}; ", v, []]
+      end
     end
 
     # `&x` の x が Proc にできない値なら、Ruby はメソッドを探す前に TypeError を起こす

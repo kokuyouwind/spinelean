@@ -136,8 +136,9 @@ module SourceRewrite
     # CRuby はメッセージを C の文字列として作るので、名前に NUL があればその前で切れる
     def helper(s)
       "def __sr_new_#{s.name}(h); raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\") unless h.is_a?(Hash); " \
-        "__sr_out_of_model(\"a Struct member given by a key that is not a Symbol\") unless h.keys.all? { |k| k.is_a?(Symbol) }; " \
-        "extra = h.keys - [#{s.members.map { ":#{_1}" }.join(", ")}]; raise(ArgumentError, \"unknown keywords: \#{extra.join(\", \").split(\"\\0\")[0]}\") unless extra.empty?; " \
+        "__sr_out_of_model(\"a Struct member given by a key that is not a Symbol or a String\") unless h.keys.all? { |k| k.is_a?(Symbol) || k.is_a?(String) }; " \
+        "n = h.size; h = h.to_h { |k, v| [k.to_s.to_sym, v] } unless h.keys.all? { |k| k.is_a?(Symbol) }; " \
+        "extra = h.keys - [#{s.members.map { ":#{_1}" }.join(", ")}]; __sr_out_of_model(\"an unknown member given twice\") if !extra.empty? && n > h.size; raise(ArgumentError, \"unknown keywords: \#{extra.join(\", \").split(\"\\0\")[0]}\") unless extra.empty?; " \
         "#{s.name}.new(#{s.members.map { "h.fetch(:#{_1}, nil)" }.join(", ")}); end"
     end
   end
