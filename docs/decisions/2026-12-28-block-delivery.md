@@ -14,6 +14,10 @@
 - **ブロックつきの `sum`**: 足せない値が途中で出たとき、CRuby はそこで例外にする。意味論は、Float から始めるときと Hash のときに対象外だった
 
 あわせて、`# frozen_string_literal: false` のファイルの `+s`（CRuby は s をそのまま返す）も直した。
+印が効いているかは、文面ではなく Prism がリテラルに付ける `mutable?` で見る。
+
+書き換えが足す文は `lambda?`・`arity`・`is_a?`・`raise`・`to_proc`・`parameters` などを呼ぶ。ファイルがこれらを組み込みの値について
+定義し直しうるときは、書き換えずに読まないか、対象外で止める（`Literals#changed?`）。
 
 ## 決めたこと
 

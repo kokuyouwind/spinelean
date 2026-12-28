@@ -7,12 +7,12 @@ module SourceRewrite
   #
   # 何も書かないファイルのリテラルは、`+s` が写しを返す。`false` と書くと、書き換えできるふつうの String なので、`+s` は s を返す。
   # 意味論のリテラルは同一性を持たないので、書き換えできる新しい String を作る形にする。`+x` のあるファイルだけに使う。
+  # 印が効いているかは、Prism がリテラルに付ける `mutable?` で見る（ふつうのコメントの中の同じ文字や、後の `true` に惑わされない）
   class UnfrozenLiteralPass < Pass
-    COMMENT = /\A(?:#.*\n)*#.*\bfrozen[_-]string[_-]literal: *false\b/ni
     # リテラルのまま読むところ
     KEPT = [Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::InterpolatedRegularExpressionNode, Prism::InterpolatedXStringNode, Prism::WhenNode, Prism::InNode].freeze
 
-    def self.seen?(source) = source.b.match?(COMMENT) && source.b.match?(/\+\s*[a-z_@$(]|\+@/n)
+    def self.seen?(source) = source.b.match?(/^\s*#.*\bfrozen[_-]string[_-]literal\b/ni) && source.b.match?(/\+\s*[a-z_@$(]|\+@/n)
 
     private
 
@@ -22,7 +22,7 @@ module SourceRewrite
 
       return if own_plus?
 
-      @nodes.grep(Prism::StringNode).each { |n| @edits[n] = -> { "(+#{inner(n)})" } if stored?(n) }
+      @nodes.grep(Prism::StringNode).each { |n| @edits[n] = -> { "(+#{inner(n)})" } if n.mutable? && stored?(n) }
     end
 
     # String の `+@` を、ファイルが定義し直しうるか
