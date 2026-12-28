@@ -5,12 +5,38 @@ module SourceRewrite
   module Literals
     private
 
-    # 足す検査の `x.is_a?(K)`。自分の `is_a?` を持つ値や BasicObject の値に尋ねうるファイルでは、`K === x` にする。
-    # Proc の lambda? や arity を定義し直したファイルでは、尋ねずに、どれも当てはまるものとする（止める側に倒す）
+    # names のどれかを、組み込みの値（Proc・Method・クラスの値など）について、このファイルが定義し直しうるか。上のクラスを書かない自作のクラスの
+    # インスタンスメソッドだけは、組み込みの値に届かない。足す文面がこの名前を呼ぶときは、書き換えるか止めるかを、これで決める
+    def changed?(*names)
+      @changed ||= Hash.new { |h, name| h[name] = @nodes.grep(Prism::DefNode).any? { |d| d.name == name && !own_instance_method?(d) } || renames?(name.to_s) }
+      names.any? { @changed[_1] }
+    end
+
+    def own_instance_method?(d)
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::DefNode)
+      d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name)
+    end
+
+    # `define_method(:arity) { … }`・`alias arity size` など、文面にある名前での定義
+    def renames?(name)
+      @nodes.grep(Prism::AliasMethodNode).any? { |a| !a.new_name.is_a?(Prism::SymbolNode) || a.new_name.unescaped == name } ||
+        @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |x| x.unescaped == name && (as = @parent[x]).is_a?(Prism::ArgumentsNode) && (c = @parent[as]).is_a?(Prism::CallNode) && DEFINERS.include?(c.name) }
+    end
+
+    DEFINERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_accessor send __send__ public_send].freeze
+
+    # 足す検査が arity に使う整数の計算を、定義し直しうるか
+    def integers_changed? = @src.match?(/\bInteger\b/n) && changed?(:==, :!=, :<, :>=, :-, :-@)
+
+    # 足す検査を、利用者のメソッドを呼ばない形にする。自分の `is_a?` を持つ値や BasicObject の値に尋ねうるファイルでは、`x.is_a?(K)` を
+    # `K === x` にする。`===`・`lambda?`・`arity` を定義し直しうるファイルでは、尋ねずに、当てはまるものとする（止める側に倒す）
     def kind_tests(text)
-      text = text.gsub(/\w+\.lambda\?|\w+\.arity [=!<>]=? ?-?\d+/, "true") if own_proc_questions?
-      @own_is_a ||= @src.include?("BasicObject") || @nodes.grep(Prism::DefNode).any? { _1.name == :is_a? } || @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { _1.unescaped == "is_a?" } ? :yes : :no
-      @own_is_a == :yes ? text.gsub(/(\w+)\.is_a\?\((\w+)\)/) { "(#{$2} === #{$1})" } : text
+      text = text.gsub(/\w+\.lambda\?|\w+\.arity [=!<>]=? ?-?\d+/, "true") if changed?(:lambda?, :arity) || integers_changed?
+      @own_is_a ||= @src.include?("BasicObject") || @nodes.grep(Prism::DefNode).any? { _1.name == :is_a? } || renames?("is_a?") ? :yes : :no
+      return text if @own_is_a == :no
+      return text.gsub(/!?\w+\.is_a\?\(\w+\)/, "true") if changed?(:===) || @nodes.grep(Prism::DefNode).any? { _1.name == :=== && _1.receiver }
+
+      text.gsub(/(\w+)\.is_a\?\((\w+)\)/) { "(#{$2} === #{$1})" }
     end
 
     # 括弧を外した式
@@ -18,8 +44,6 @@ module SourceRewrite
       e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
       e
     end
-
-    def own_proc_questions? = @src.match?(/\bclass\s+(?:::)?(?:Proc|Object)\b|\bmodule\s+Kernel\b|\bProc\s*\.\s*(?!new\b)\w/n) && @nodes.grep(Prism::DefNode).any? { %i[lambda? arity].include?(_1.name) }
 
     # 引数の形: [必須の数, 必須でない数, *r, 分解する引数があるか]。ほかの形は nil
     def shape(ps)
@@ -333,7 +357,7 @@ module SourceRewrite
       # `each_slice` は、必須でない引数だけの lambda には使い回さない
       return if each && !n.block.is_a?(Prism::BlockNode)
       return if !lone_optional?(b) && !(n.block.is_a?(Prism::BlockArgumentNode) && optionals_only?(b))
-      return stop(n) unless lone_optional?(b) && !array_changed? && !defined_names.include?(source.name) && replayable?(b, source) && source.equal?(direct ? n : bare(n.receiver))
+      return stop(n) unless lone_optional?(b) && !array_changed? && !changed?(:==) && !defined_names.include?(source.name) && replayable?(b, source) && source.equal?(direct ? n : bare(n.receiver))
 
       replay(n, b, source)
     end

@@ -213,6 +213,85 @@ module DeliveryProgram
     <<~'RUBY',
       k = ->(x, y, *r) { [x, y, r] }
       p({a: 1}.each.map(&k))
+    RUBY,
+    <<~'RUBY',
+      class Foo; def is_a?(k) = super; end
+      def Proc.===(x) = (puts "Proc.=== called"; false)
+      pr = ->(x, y = 9) { true }
+      p [5, 6].each_with_index.select(&pr)
+    RUBY,
+    <<~'RUBY',
+      q = ->(h, k) { 7 }
+      def q.arity
+        puts :extra
+        1
+      end
+      begin
+        h = Hash.new(&q)
+        p h[:x]
+      rescue => e
+        p e.class
+      end
+    RUBY,
+    <<~'RUBY',
+      class C
+        def f(k:) = k
+      end
+      q = :f.to_proc
+      def q.call(*a, **k) = 77
+      p q.call(C.new, k: 2)
+    RUBY,
+    <<~'RUBY',
+      def f(a) = a
+      m = method(:f)
+      def m.to_proc
+        puts :extra
+        ->(x, y) { x }
+      end
+      p m.to_proc.parameters
+    RUBY,
+    <<~'RUBY',
+      class C
+        def method(s) = self
+        def to_proc = ->(x) { x }
+        def parameters = [:custom]
+      end
+      p C.new.method(:f).to_proc.parameters
+    RUBY,
+    <<~'RUBY',
+      module Kernel
+        def self.raise(*a)
+          puts :extra
+          77
+        end
+      end
+      begin
+        p Hash.new(&->(x) { x })
+      rescue => e
+        p e.class
+      end
+    RUBY,
+    <<~'RUBY',
+      module Loud
+        def lambda? = (p :loud; false)
+        def nil? = (p :nil; false)
+      end
+      q = ->(x, y = 9) { [x, y] == [5, 0] }
+      q.extend(Loud)
+      p [5, 6].each_with_index.select(&q)
+      def g(&b) = b.lambda?
+      p g(&q)
+    RUBY,
+    <<~'RUBY',
+      class Integer; def ==(x) = (p :ie; false); end
+      k = ->(a, b, c) { a }
+      begin
+        Hash.new(&k)
+      rescue TypeError => e
+        puts e.message
+      end
+      def m(k) = [[1, 2], [3, 4]].map(&k)
+      p m(->((a, b)) { a })
     RUBY
   ].freeze
 
