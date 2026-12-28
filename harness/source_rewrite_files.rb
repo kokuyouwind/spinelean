@@ -22,6 +22,10 @@ module SourceRewrite
     # 権限・時刻などを聞くか変える名前。どれも出てこないファイルには、それを覚える文を入れない
     META = %i[stat lstat mtime atime ctime birthtime chmod umask utime lutime ftype identical? link owned? grpowned? setuid? setgid? sticky? symlink? pipe? socket? blockdev? chardev?
               readable? writable? executable? readable_real? writable_real? executable_real? world_readable? world_writable?].freeze
+    # binmode を呼んだか・エンコーディングを書いて開いたかを聞くか変える名前。同じく、出てこないファイルには覚える文を入れない
+    MODES = %i[binmode? external_encoding internal_encoding set_encoding].freeze
+    # ブロックなしなら Enumerator を返すもの
+    LAZY = %i[each_codepoint each_char each_byte each_line foreach each_child].freeze
     STAT = "File__sr_Stat"
     # File と IO のどちらでも呼べるもの。`IO.read("| cmd")` のような名前は、動いたら対象外で止まる
     SHARED = %i[read write readlines foreach binread binwrite].freeze
@@ -45,14 +49,16 @@ module SourceRewrite
     SOCKET_HIDDEN = Regexp.new(HIDDEN.source.sub('\w*Socket|TCPServer|UNIXServer|Addrinfo|', ""), Regexp::NOENCODING)
     ALWAYS = %i[__sr_library initialize].freeze
 
-    # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。meta が偽なら権限・時刻などを覚える行を、links が偽ならシンボリックリンクを調べる行を除く
-    def self.library(meta: true, links: true)
-      (@library ||= {})[[meta, links]] ||= SOURCES.flat_map { |f| Prism.parse(source_text(File.read(f, encoding: "UTF-8"), meta, links)).value.statements.body }.each_with_object({}) do |n, all|
+    # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。meta が偽なら権限・時刻などを覚える行を、links が偽ならシンボリックリンクを調べる行を、modes が偽なら開き方を覚える行を、lazy が偽ならブロックなしの each のための行を除く
+    def self.library(meta: true, links: true, modes: true, lazy: true)
+      (@library ||= {})[[meta, links, modes, lazy]] ||= SOURCES.flat_map { |f| Prism.parse(source_text(File.read(f, encoding: "UTF-8"), meta, links, modes, lazy)).value.statements.body }.each_with_object({}) do |n, all|
         (all[n.constant_path.slice.to_sym] ||= {}).merge!(n.body.body.grep(Prism::DefNode).to_h { |d| [[!d.receiver.nil?, d.name], d] })
       end
     end
 
-    def self.source_text(text, meta, links)
+    def self.source_text(text, meta, links, modes, lazy)
+      text = text.gsub(/^(?! *def ).*\b__sr_lazy_.*\n/, "") unless lazy
+      text = text.gsub(/^(?! *def ).*\b__sr_mode_.*\n/, "") unless modes
       text = text.gsub(/^(?! *def ).*\b__sr_meta_.*\n/, "") unless meta
       return text.gsub(/^(?! *def ).*\b__sr_link_.*\n/, "") unless links
 
@@ -191,9 +197,9 @@ module SourceRewrite
 
     # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。ソケットのクラスと、IO・File に足すものも入れる
     def library
-      return FilePass.library(meta: meta?, links: links?) unless sockets?
+      return FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?) unless sockets?
 
-      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
+      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
     end
 
     # ソケットのクラスが、上のクラスから受け継ぐクラスメソッドを持つクラス
@@ -453,7 +459,7 @@ module SourceRewrite
       as = n.arguments&.arguments.to_a
       if n.receiver.nil?
         case n.name
-        when :require then @edits[n] = -> { "nil" } if as[0].is_a?(Prism::StringNode) && ["tmpdir", "stringio", *("socket" if sockets?)].include?(as[0].unescaped)
+        when :require then @edits[n] = -> { "nil" } if as[0].is_a?(Prism::StringNode) && ["tmpdir", "stringio", "io/wait", *("socket" if sockets?)].include?(as[0].unescaped)
         when :open
           raise GiveUp if as.empty?
 
@@ -548,6 +554,11 @@ module SourceRewrite
 
     def links? = @links ||= mentioned.include?(:symlink)
 
+    def modes? = @modes ||= mentioned.intersect?(MODES)
+
+    # `f.each_char`・`File.foreach(path)` のように、ブロックなしで呼んで、Enumerator を受け取る形があるか
+    def lazy? = @lazy ||= @nodes.grep(Prism::CallNode).any? { |n| LAZY.include?(n.name) && n.block.nil? && n.receiver && !listed?(n) }
+
     def meta? = @meta ||= mentioned.intersect?(META) || stats? || permitted?
 
     # 権限を決めてファイルを作る形（`File.open(path, "w", 0600)`・`perm: 0600`）があるか
@@ -599,9 +610,18 @@ module SourceRewrite
 
     # システムコールの例外の名前が出てこないファイルでは、起きたら対象外で止める（クラスの定義を足すと、読めなくなる書き方がある）
     def errors(text)
-      return text if code.match?(/\b(?:Errno|SystemCallError)\b/n)
+      return text if code.match?(/\b(?:Errno|SystemCallError)\b/n) || shown_errors?
 
       text.gsub(/raise\(Errno::\w+(?:, (?:"\#\{(?:Files__sr\.)?__sr_failed\(.*?\)\}"|msg))?\)/, "#{PREFIX}out_of_model(\"a system call error\")")
+    end
+
+    # 名前がなくても、受け取った例外のクラスをすぐに表示する形か
+    def shown_errors?
+      names = @nodes.grep(Prism::RescueNode).filter_map(&:reference).grep(Prism::LocalVariableTargetNode).map(&:name)
+      return false if names.empty? || code.match?(ErrnoPass::HIDDEN)
+
+      classes = @nodes.grep(Prism::CallNode).select { |n| n.name == :class && n.receiver }
+      classes.any? && classes.all? { |n| n.receiver.is_a?(Prism::LocalVariableReadNode) && names.include?(n.receiver.name) && ((up = @parent[n]).is_a?(Prism::ArgumentsNode) ? %i[p puts].include?(@parent[up].then { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? && c.name }) : up.is_a?(Prism::CallNode) && %i[name to_s].include?(up.name)) }
     end
 
     # 例外の文を読みうるか。例外の値の使い方が、クラスを聞くものだけなら読まない
