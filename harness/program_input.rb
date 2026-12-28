@@ -14,8 +14,8 @@ require_relative "required_files"
 #   clock  時計（`Time.now` と `Process.clock_gettime`）を読むたびに先頭から取り出す、ナノ秒の列（docs/decisions/2026-12-25-current-time-input.md）。
 #         nil なら、意味論では決まった列 CLOCK を渡す。CRuby と Spinel には渡せない
 #   ruby  `RUBY_ENGINE` などの文字列の配列（並びは RUBY。docs/decisions/2026-12-27-core-calls.md）。nil なら、意味論のモードに合わせて、CRuby か Spinel の値を渡す
-ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock, :ruby) do
-  def initialize(args: [], stdin: "", env: nil, zone: nil, random: nil, clock: nil, ruby: nil) = super
+ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock, :ruby, :address) do
+  def initialize(args: [], stdin: "", env: nil, zone: nil, random: nil, clock: nil, ruby: nil, address: nil) = super
 
   # テストプログラムに渡す入力の並び。先頭の 10 行の次の行ごとに1つで、行がなければ、何も渡さない1つだけ
   #   # argv: 3 -x 'a b'          引数だけ。書き方はシェルと同じ（docs/decisions/2026-12-23-argv-args.md）
@@ -83,6 +83,11 @@ ProgramInput::DRAWS, ProgramInput::OTHER_DRAWS = [1, 2].map { |seed| Random.new(
 # 渡さなかったときに意味論に渡す時刻の列。少しずつ進む時計の2つの例で、出力が違うプログラムは比べられない
 ProgramInput::CLOCK = Array.new(500) { |i| 1_800_000_000_123_456_789 + i * 1_000_003 }.freeze
 ProgramInput::OTHER_CLOCK = Array.new(500) { |i| 1_812_345_678_987_654_321 + i * 2_345_679 }.freeze
+
+# 渡さなかったときに意味論に渡す番地の決め方 `[b, k]`（ヒープの a 番目のオブジェクトの番地は `b + k * a`）。増える並びと減る並びの2つで、
+# 出力が違うプログラムは、番地で結果が変わるので比べられない
+ProgramInput::ADDRESS = [0x00007f3a10000040, 40].freeze
+ProgramInput::OTHER_ADDRESS = [0x00007fc9e8f3b1a8, -56].freeze
 
 # 意味論のモードごとの、RUBY_ENGINE・RUBY_VERSION・RUBY_PLATFORM・RUBY_DESCRIPTION・RUBY_ENGINE_VERSION・RUBY_PATCHLEVEL・RUBY_RELEASE_DATE・RUBY_COPYRIGHT・RUBY_REVISION。
 # cruby はこのスクリプトを動かす CRuby、spinel は固定したコミットの Spinel の値、

@@ -262,11 +262,15 @@ module SourceRewrite
           return if n.name == :String && n.receiver
           raise GiveUp unless n.receiver.nil? && n.block.nil? && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
 
-          raise GiveUp if as.size > 1 && loud_to_s?
           kind = n.name == :puts ? :show : :text
           return spell(n) { wrap(:text, argument_text(as[0])) } if n.name == :String
 
-          spell(n) { "#{n.name}(#{as.map { |a| text_literal?(a) ? argument_text(a) : wrap(kind, n.name == :puts ? one_text(argument_text(a)) : argument_text(a)) }.join(", ")})" }
+          # 出力する to_s・inspect があれば、`puts a, b` は a を出してから b を文字列にする
+          if (as.size > 1 || kind == :show) && (loud_to_s? || loud_text?(:inspect))
+            (@writes ||= {})[kind] = true
+            return spell(n) { "#{PREFIX}core_#{n.name}([#{as.map { |a| argument_text(a) }.join(", ")}])" }
+          end
+          spell(n) { "#{n.name}(#{as.map { |a| text_literal?(a) ? argument_text(a) : wrap(kind, argument_text(a)) }.join(", ")})" }
         when :join
           raise GiveUp unless n.receiver && n.block.nil? && !n.safe_navigation? && as.size <= 1 && as.none?(Prism::SplatNode)
 
@@ -343,6 +347,14 @@ module SourceRewrite
         out[:to_s] = "def #{PREFIX}core_str(t) = t.is_a?(String) ? t : #{PREFIX}out_of_model(\"to_s that does not return a String\"); " \
                      "def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{range}#{error}#{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)); " \
                      "def #{PREFIX}core_show(r) = r.is_a?(Array) ? r.map { |v| #{PREFIX}core_show(v) } : #{PREFIX}core_text(r)"
+      end
+      (@writes || {}).each_key do |kind|
+        k = @groups.key?(:to_s) ? :to_s : :inspect
+        out[k] += if kind == :text then "; def #{PREFIX}core_print(rs); rs.each { |r| print(#{PREFIX}core_text(r)) }; nil; end"
+                  else
+                    walk = @groups.key?(:to_s) ? "#{PREFIX}core_puts(r)" : "(s = #{PREFIX}core_inspect_nest(r, \"[...]\") { #{PREFIX}core_puts(r) }; puts(s) if s)"
+                    "; def #{PREFIX}core_puts(rs); rs.each { |r| r.is_a?(Array) ? #{walk} : puts(#{PREFIX}core_text(r)) }; nil; end"
+                  end
       end
       if @joins
         k = @groups.key?(:to_s) ? :to_s : :inspect

@@ -195,7 +195,7 @@ module SourceRewrite
       at = (c.superclass || c.constant_path).location.end_offset
       set = names.map { "defined?(#{_1}) ? :#{_1} : nil" }.join(", ")
       # 凍結したオブジェクトの例外の文面には、足した変数の名前も並んでしまう
-      body = "def #{PUT}(n, x); #{PREFIX}out_of_model(\"a write to a frozen object whose instance variables are listed\") if frozen?; #{ORDER} = [] if #{ORDER}.nil?; #{ORDER} += [n] unless #{ORDER}.include?(n); x; end; " \
+      body = "def #{PUT}(n, x); return x if frozen?; #{ORDER} = [] if #{ORDER}.nil?; #{ORDER} += [n] unless #{ORDER}.include?(n); x; end; " \
              "def #{PREFIX}ivars(ordered); xs = [#{set}].compact; ordered && xs.size > 1 ? #{ORDER}.select { |n| xs.include?(n) } : xs; end;"
       @edits[c] = -> { render(c.location.start_offset, at, c.compact_child_nodes) + "; #{body}".b + render(at, c.location.end_offset, c.compact_child_nodes) }
     end

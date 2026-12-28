@@ -1182,8 +1182,8 @@ theorem classCallO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef �
   unfold classCallO at h ⊢
   cases hp : classCallPlan mode ms f vs st with
   | done o => rfl
-  | withBlock g ws => rw [hp] at h; exact invokeBlockO_congr hr h
-  | withProc g ws => rw [hp] at h; exact invokeProcArgO_congr hr h
+  | withBlock t g ws => rw [hp] at h; exact invokeBlockO_congr hr h
+  | withProc t g ws => rw [hp] at h; exact invokeProcArgO_congr hr h
   | method d ws => rw [hp] at h; exact invokeDefO_congr hr h
 
 theorem classCallO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
@@ -1194,8 +1194,8 @@ theorem classCallO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef �
   unfold classCallO at h ⊢
   cases hp : classCallPlan mode ms f vs st with
   | done o => exact Eventually.of fun _ => rfl
-  | withBlock g ws => rw [hp] at h; exact invokeBlockO_eventually hr h
-  | withProc g ws => rw [hp] at h; exact invokeProcArgO_eventually hr h
+  | withBlock t g ws => rw [hp] at h; exact invokeBlockO_eventually hr h
+  | withProc t g ws => rw [hp] at h; exact invokeProcArgO_eventually hr h
   | method d ws => rw [hp] at h; exact invokeDefO_eventually hr h
 
 theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}

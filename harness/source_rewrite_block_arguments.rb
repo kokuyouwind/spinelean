@@ -52,13 +52,16 @@ module SourceRewrite
       refused.each { |n| wrap(n, CHECK) }
       spelled.each { |n| @edits[n.block.expression] = -> { text(bare(n.block.expression)) } unless @edits.key?(n.block.expression) }
       # 自作の `nil?` は、ブロックを渡すときには呼ばれない
-      blank = @nodes.grep(Prism::DefNode).any? { |d| d.name == :nil? } || code.match?(/:nil\?|:?["']nil\?["']/n) ? "v.is_a?(NilClass)" : "v.nil?"
+      blank = @nodes.grep(Prism::DefNode).any? { |d| d.name == :nil? } || code.match?(/:nil\?|:?["']nil\?["']/n) ? kind("NilClass") : "v.nil?"
       texts = [
-        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") unless v.is_a?(NilClass) || #{CALLABLE.map { |c| "v.is_a?(#{c})" }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
-        ("def #{VALUE}(v) = #{blank} || v.is_a?(Proc) ? v : v.is_a?(Symbol) || v.is_a?(Hash) || v.is_a?(Method) ? v.to_proc : #{CHECK}(v);" if symbolic.any?)
+        ("def #{CHECK}(v); raise(TypeError, \"no implicit conversion of \#{v.class} into Proc\") unless #{["NilClass", *CALLABLE].map { |c| kind(c) }.join(" || ")}; v; end;" if symbolic.any? || refused.any?),
+        ("def #{VALUE}(v) = #{blank} || #{kind("Proc")} ? v : #{%w[Symbol Hash Method].map { |c| kind(c) }.join(" || ")} ? v.to_proc : #{CHECK}(v);" if symbolic.any?)
       ].compact
       prepend_definitions { texts.join(" ") } if texts.any?
     end
+
+    # 値 v のクラスが c か。CRuby は、ブロックの値を調べるのに、このファイルの is_a? を呼ばない
+    def kind(c) = @defs.key?(:is_a?) || code.match?(/:is_a\?|["']is_a\?["']/n) ? "#{c} === v" : "v.is_a?(#{c})"
 
     # キーワードだけの def に値を渡す呼び出しがあるか。CRuby 4.0.4 は引数の数を調べ忘れることがあり、引数 `&` の有無で答えが変わる
     def miscounted?

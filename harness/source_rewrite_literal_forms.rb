@@ -119,12 +119,23 @@ module SourceRewrite
       @edits[n] = -> { @parent[n].is_a?(Prism::StatementsNode) && @parent[@parent[n]].is_a?(Prism::ProgramNode) ? "#{name} = #{text(n.value)}" : "(#{v} = (#{text(n.value)}); #{v})" }
     end
 
+    # `M.name` をリテラルにすると、同じものかの答えが変わりうるか。モジュールの値から読んだ `m.name` は `M.name` と同じもので、
+    # リテラルの `"M".freeze` は違うもの
+    def identity_seen?(name)
+      return false unless code.match?(/\b(?:equal\?|object_id|__id__|compare_by_identity)/n)
+
+      @nodes.of(Prism::StringNode, Prism::SymbolNode).any? { |s| s.unescaped == name.to_s } ||
+        @nodes.of(Prism::ConstantReadNode).any? { |c| c.name == name && !@parent[c].is_a?(Prism::ModuleNode) && !(@parent[c].is_a?(Prism::CallNode) && @parent[c].receiver.equal?(c)) }
+    end
+
     # トップレベルのモジュールの `M.name`・`M.class`
     def module_word(n)
       return unless %i[name class].include?(n.name) && n.receiver.is_a?(Prism::ConstantReadNode) && n.arguments.nil? && n.block.nil? && !@made.include?(n.name) && !@opened.include?(:Module)
 
       ms = @nodes.select { |m| SPACES.include?(m.class) && m.constant_path.slice == n.receiver.name.to_s || m.is_a?(Prism::ConstantWriteNode) && m.name == n.receiver.name }
       return unless ms.any? && ms.all? { |m| m.is_a?(Prism::ModuleNode) && @parent[@parent[m]].is_a?(Prism::ProgramNode) } && ms[0].location.start_offset < n.location.start_offset
+
+      return if n.name == :name && identity_seen?(n.receiver.name)
 
       @edits[n] = -> { n.name == :name ? "\"#{n.receiver.name}\".freeze" : "Module" }
     end
