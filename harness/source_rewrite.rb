@@ -105,7 +105,7 @@ module SourceRewrite
   def apply_passes(source, passes, undefined = nil)
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
-    return source if source.b.match?(MADE_NAME) || !utf8.valid_encoding?
+    return source if !utf8.valid_encoding? || made_name?(utf8)
     # 自分のソースを読むプログラムは、書き換えると結果が変わる
     return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
 
@@ -114,6 +114,16 @@ module SourceRewrite
     passes = FIRST.select { _1.seen?(source) } + (passes - FIRST)
     out = rewrite(utf8, passes, undefined)
     out == source.dup.force_encoding(Encoding::UTF_8) ? source : out
+  end
+
+  # 書き換えが入れる形の名前があるか。コメントの中は、PREFIX のつくものだけを数える
+  def made_name?(utf8)
+    return true if utf8.include?(PREFIX)
+    return false unless utf8.b.match?(MADE_NAME)
+
+    code = utf8.b
+    Prism.parse(utf8).comments.each { |c| code[c.location.start_offset, c.location.length] = " " * c.location.length }
+    code.match?(MADE_NAME)
   end
 
   # どこにも定義がなく、BareCallPass が例外に書き換える名前の [行番号, 名前, 例外のクラス] の並び（bin/spinelean check の警告）

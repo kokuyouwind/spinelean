@@ -38,6 +38,6 @@ docs/decisions/2026-12-28-string-symbol-rest.md
 - `harness/source_rewrite_struct_bases.rb`: Struct をクラスに書き換えるとき、`s[*i]`・`s&.[](i)` のように関数に置き換えない呼び出しがあれば、
   `[]`・`[]=` をクラスに残す（前は対象外で止まっていた）
 - `harness/library_sources/core_struct.rb`: `dig` に小数を渡す形を、整数に直してから範囲を調べる。int64 に収まらない番号は対象外
-- `harness/source_rewrite_namespaces.rb`: 書き換えが入れたクラス（`__sr` のつく名前。元のファイルにこの形の名前があれば書き換えない）は、読む前に必ずあるとする。ファイルと `rescue` を一緒に使うプログラムを
+- `harness/source_rewrite_namespaces.rb`: 書き換えが入れたクラス（`__sr` のつく名前。元のファイルのコメントの外にこの形の名前があれば書き換えない）は、読む前に必ずあるとする。ファイルと `rescue` を一緒に使うプログラムを
   読めるように戻した（#619 から読めなくなっていた）
 - 検査: `str-sym-check`（`harness/str_sym_check.rb`）。`tables-check` は、例外クラスが持つメソッドの名前が、意味論の表（`excPublicNames`）に全部あるかも調べる
