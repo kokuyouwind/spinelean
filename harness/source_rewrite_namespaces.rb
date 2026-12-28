@@ -51,6 +51,24 @@ module SourceRewrite
     end
   end
 
+  # 最初の文の前に定義を置く書き換えが使う手続き
+  module Prelude
+    private
+
+    # `require` の並びの後の、最初の文
+    def first_statement
+      body = @root.statements.body
+      body.find { |s| !(s.is_a?(Prism::CallNode) && s.receiver.nil? && s.name == :require) } || body.last
+    end
+
+    # block が返す文面を、最初の文の前に置く
+    def prepend_definitions(&block)
+      at = first_statement
+      was = @edits[at]
+      @edits[at] = -> { "#{block.call} ".b + (was ? instance_exec(&was) : inner(at)) }
+    end
+  end
+
   # 書き換えで名前の変わったクラスの名前が見えるところ（`x.class`・`p x`・例外の message など）を、元の名前に戻す。
   # 使う側は、名前の変わったクラスの値か（class_value?）と、名前を戻す文面（back）を定める
   module ShownNames
@@ -271,7 +289,7 @@ module SourceRewrite
     # クラスが変数や引数に入って行き先がわからないとき、何が入っているかわからない値を文字列にするところがあれば、名前が見えることがある
     def hidden_names!
       @nodes.each do |n|
-        next if @edits[n] || guarded_text?(n)
+        next if @edits[n] || guarded_text?(n) || @clean&.key?(n)
         next text_back(n) if n.is_a?(Prism::CallNode) && TEXT_CALLS.include?(n.name) && n.receiver && !plain?(n.receiver) && (n.name == :join || n.arguments.nil?) && n.block.nil?
         next each_text_back(n) if n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && [*TEXT_CALLS, :inspect].include?(n.block.expression.unescaped.b.to_sym)
         next if plain?(n)
@@ -282,9 +300,12 @@ module SourceRewrite
         # `io.puts k` の io は、標準出力かもしれない
         text ||= n.is_a?(Prism::CallNode) && n.receiver && %i[puts print write].include?(n.name) && !n.arguments&.arguments.to_a.all? { |a| plain?(a) }
         raise GiveUp if text || (n.is_a?(Prism::CallNode) && %i[format sprintf printf hash].include?(n.name))
-        raise GiveUp if texted?(n) && !@edits[n]
+        raise GiveUp if texted?(n) && !@edits[n] && !put_already?(n)
       end
     end
+
+    # `puts` ごと直してあるか
+    def put_already?(n) = (h = holder(n)).is_a?(Prism::ArgumentsNode) && @edits.key?(@parent[h])
 
     # 値のわからないものの to_s・name・join。文字列に出した先の名前が入っているときだけ戻し、ほかは同じ値のまま返す
     def text_back(n)
@@ -386,6 +407,7 @@ module SourceRewrite
   # クラスの名前が値として見えるところ（`x.class`・`p x`・例外の message など）は、`__sr_` を `::` に戻してから使う。戻せないところに
   # クラスが値として渡るなら書き換えない。捕まえなかった例外の表示に出るクラスの名前だけは、出した先の名前のまま残る。
   class NamespacePass < Pass
+    include Prelude
     include ShownNames
 
     # 定数を名前で引く・一覧にする・定義の場所を見るもの
@@ -420,17 +442,103 @@ module SourceRewrite
       link
       hoist
       references
-      # レシーバのない `name` などは、クラス自身の名前のことがある（モジュールだけを出したなら、名前の変わったクラスはない）
-      raise GiveUp if @table.any? { |_, e| e.hoisted && e.kind != :value && !e.node.is_a?(Prism::ModuleNode) } && @nodes.grep(Prism::CallNode).any? { |n| (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && SHOWN.include?(n.name) && n.arguments.nil? && !own_name?(n) }
       containers.each { |n| @edits[n] = -> { container_text(n) } if split?(n) }
       @records = @table.any? { |_, e| e.hoisted && e.kind == :record }
       if @table.any? { |_, e| e.hoisted && e.kind != :value }
         raise GiveUp if odd_class_texts?
 
+        # レシーバのない `name` などは、クラス自身の名前のことがある（モジュールだけを出したなら、名前の変わったクラスはない）
+        own = @table.any? { |_, e| e.hoisted && e.kind != :value && !e.node.is_a?(Prism::ModuleNode) } ? @nodes.grep(Prism::CallNode).select { |n| (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && SHOWN.include?(n.name) && n.arguments.nil? && !own_name?(n) } : []
+        selves = @nodes.grep(Prism::SelfNode).select { |n| hoisted_self?(n) }
+        # `self` を値として使えば、行き先がわからない
+        @flows = true if selves.any? { |n| !((c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n)) }
         names
+        own.each { |n| name_back(n) unless @edits[n] }
+        # 名前の変わったクラスの self を読んでよい印（harness/ast_class_body.rb の class_self が見る）
+        defs = [("def #{NAMES_BACK} = nil;" if own.any? || selves.any?), (puts_definition if @puts)].compact
+        prepend_definitions { defs.join(" ") } if defs.any?
       end
     rescue GiveUp
       @edits.clear
+    end
+
+    NAMES_BACK = "#{PREFIX}names_back"
+
+    # 出したクラスそのものを指す self か（クラスの本体か、クラスの関数の中）
+    def hoisted_self?(n)
+      d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode)
+      return false if d.nil? || d.is_a?(Prism::DefNode) && !singleton_def?(d)
+
+      c = d.is_a?(Prism::DefNode) ? enclosing(d, Prism::ClassNode, Prism::ModuleNode) : d
+      c.is_a?(Prism::ClassNode) && @homes[c].hoisted
+    end
+
+    def plain?(n) = !(n.is_a?(Prism::SelfNode) && hoisted_self?(n)) && super
+
+    def name_back(n)
+      raise GiveUp if n.block || n.safe_navigation?
+
+      @edits[n] = -> { unhidden(inner(n)) }
+    end
+
+    # 出力先のオブジェクトを使うファイルか。`io << k` は k を文字列にする
+    STREAMS = /\$(?:std|>)|\bSTD(?:IN|OUT|ERR)\b|IO\b|\b(?:File|Tempfile|Dir|Socket|TCP\w+|UNIX\w+|popen|pipe|open)\b/n
+    # 幅のある `%-10s` は、名前を戻すと詰める数が変わる
+    WIDE = /%(?:<\w+>)?[-+ 0#]*[\d*.][\d*.]*(?:<\w+>)?[sp]|%[-+ 0#.\d*]*\z/n
+
+    # クラスが入っているかもしれない値を文字列にするところは、文字列にしてから名前を戻す
+    def hidden_names!
+      @nodes.each do |n|
+        next if guarded_text?(n)
+
+        if n.is_a?(Prism::CallNode) && !@edits[n]
+          if %i[puts print].include?(n.name) && texted_call?(n)
+            put_back(n)
+          elsif n.name == :<< && !code.match?(STREAMS) || n.name == :+
+            @clean ||= {}.compare_by_identity
+            @clean[n] = true
+          elsif n.receiver && n.name == :% && !plain?(n.receiver) || n.receiver.nil? && %i[format sprintf].include?(n.name)
+            raise GiveUp if @nodes.of(Prism::StringNode).any? { |s| s.unescaped.b.match?(WIDE) }
+
+            @edits[n] = -> { unhidden(inner(n)) }
+          end
+        end
+        piece_back(n) if n.is_a?(Prism::EmbeddedStatementsNode)
+      end
+      super
+    end
+
+    # `puts x`。配列は要素ごとに書くので、関数にする
+    def put_back(n)
+      as = n.arguments&.arguments || []
+      return if as.all? { plain?(_1) }
+      raise GiveUp if n.block || !built_in_text?(as[0]) || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a) }
+      raise GiveUp if n.receiver && !(n.receiver.is_a?(Prism::GlobalVariableReadNode) && n.receiver.name != :$stderr)
+      # `puts x` は、x に to_ary を尋ねる
+      raise GiveUp if n.name == :puts && code.match?(/\b(?:to_ary|method_missing)\b/n)
+
+      (@puts ||= {})[n.name] ||= "#{PREFIX}#{n.name}_#{@counter.n += 1}"
+      @edits[n] = -> { "#{@puts[n.name]}([".b + as.map { text(_1) }.join(", ".b) + "])".b }
+    end
+
+    def puts_definition
+      x, s = temp, temp
+      one = "(#{s} = \"\#{#{x}}\").include?(\"#{PREFIX}\") ? #{s}#{back} : #{s}"
+      @puts.map do |name, f|
+        next "def #{f}(xs) = xs.each { |#{x}| print(#{one}) }.then { nil };" if name == :print
+
+        "def #{f}(xs); return puts if xs.empty?; xs.each { |#{x}| if #{x}.is_a?(Array); #{f}(#{x}) unless #{x}.empty?; else; puts(#{one}); end }; nil; end;"
+      end.join(" ")
+    end
+
+    # `"#{x}"`
+    def piece_back(n)
+      return if n.statements.nil? || plain?(last = n.statements.body.last) || last.is_a?(Prism::CallNode) && @edits[last]
+      return if n.statements.body.size == 1 && class_value?(last)
+      raise GiveUp if n.statements.body.size > 1 || heredocs_in?(last)
+
+      old = @edits[last]
+      @edits[last] = -> { unhidden("\"\#{".b + (old ? instance_exec(&old) : inner(last)) + "}\"".b) }
     end
 
     # インスタンスメソッドの中の `name` で、このファイルの def か attr_reader が定義するもの
@@ -617,7 +725,7 @@ module SourceRewrite
     # 本体の外で計算しても同じ値になる定数か（self・クラスのメソッド・ローカル変数・クラス変数を使わず、クラスの別名でもない）
     def movable!(e)
       v = e.node.value
-      raise GiveUp if v.is_a?(Prism::ConstantReadNode) || v.is_a?(Prism::ConstantPathNode)
+      return plain_constant!(e, v) if v.is_a?(Prism::ConstantReadNode) || v.is_a?(Prism::ConstantPathNode)
 
       descendants(v).each do |n|
         raise GiveUp if n.is_a?(Prism::SelfNode) && enclosing(n, Prism::DefNode).nil?
@@ -630,6 +738,17 @@ module SourceRewrite
         # レシーバなしの呼び出しは、モジュールの関数のことがある
         raise GiveUp if n.receiver.nil? && enclosing(n, Prism::DefNode).nil? && (n.variable_call? || @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name } || !Kernel.private_method_defined?(n.name))
       end
+    end
+
+    # `X = Float::INFINITY`・`X = Y` のように、クラスでないとわかる定数か
+    def plain_constant!(e, v)
+      path = static_path(v) or raise GiveUp
+      found = resolve(v, @scopes[v])
+      return if found && found.kind == :value && !found.equal?(e) && constant?(found.node.value) && found.node.location.end_offset < e.node.location.start_offset
+      raise GiveUp if found || @table.key?(path.first(1)) || !CORE_NAMES.include?(path[0])
+
+      value = path.reduce(Object) { |m, k| m.is_a?(Module) && m.const_defined?(k, false) && !m.autoload?(k, false) ? m.const_get(k, false) : raise(GiveUp) }
+      raise GiveUp if value.is_a?(Module)
     end
 
     CVARS = [Prism::ClassVariableReadNode, Prism::ClassVariableWriteNode, Prism::ClassVariableTargetNode, Prism::ClassVariableOperatorWriteNode,

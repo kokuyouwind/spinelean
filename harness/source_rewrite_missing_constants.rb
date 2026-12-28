@@ -10,8 +10,8 @@ module SourceRewrite
   #
   # 上のクラスがない `class C` の文は動かないので、C も定義されないものとして数え直す。
   class MissingConstantPass < ValueConstantPass
-    # 組み込みのクラスの中にある定数。このファイルのクラスが継承・include で見ることがある
-    CORE_INNER = CORE_NAMES.filter_map { |k| Object.const_get(k) if Object.const_defined?(k) }.grep(Module).reject { _1 == Object }.flat_map(&:constants).to_set.freeze
+    # 組み込みのクラスの中にある定数と、それを持つクラス。このファイルのクラスが継承・include で見ることがある
+    CORE_INNER = CORE_NAMES.select { |k| Object.const_defined?(k) && Object.const_get(k).is_a?(Module) && k != :Object }.each_with_object({}) { |k, h| Object.const_get(k).constants.each { |m| (h[m] ||= []) << k } }.freeze
     LOADS = /\b(?:require|require_relative|load|autoload)\b/n
 
     private
@@ -29,7 +29,7 @@ module SourceRewrite
 
         gone.each { |c, m| @dead[c] = m }
       end
-      @dead.each { |c, m| @edits[c] = -> { error(m) } unless dead?(@parent[c]) }
+      @dead.each { |c, m| @edits[c] = -> { outside(c, error(m)) + "\n" * c.slice.b.count("\n") } unless dead?(@parent[c]) }
       reads.each do |n|
         next if dead?(n) || later?(n) || mixed_in?(n) || (m = lacking(n)).nil?
 
@@ -39,7 +39,7 @@ module SourceRewrite
     end
 
     # 後ろで定義する名前の、トップレベルでの読み出し。意味論が、読んだときに NameError を起こす
-    def later?(n) = n.is_a?(Prism::ConstantReadNode) && whole(n).equal?(n) && @defined.fetch(n.name, []).any? { |d| d.is_a?(Prism::ConstantWriteNode) ? start(d) > start(n) : SPACES.include?(d.class) } && scope(n).empty?
+    def later?(n) = n.is_a?(Prism::ConstantReadNode) && whole(n).equal?(n) && @defined.fetch(n.name, []).reject { apart?(_1, n, nil) }.any? { |d| d.is_a?(Prism::ConstantWriteNode) ? start(d) > start(n) : SPACES.include?(d.class) } && scope(n).empty?
 
     # `include Nope`。クラスの本体の途中で止まる形は、書いたままのほうが直し方を案内できる
     def mixed_in?(n) = (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && %i[include extend prepend].include?(c.name) && !c.receiver.equal?(n)
@@ -50,6 +50,23 @@ module SourceRewrite
       return n unless up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !heredocs_in?(up) && descendants(up).none? { |x| x.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) }
 
       whole(up)
+    end
+
+    # モジュールの本体の文 c の代わりに動く式 e を、本体の外に出す（`module M; end; e; module M; end`）
+    def outside(c, e)
+      ups = []
+      n = c
+      until (body = @parent[n]).is_a?(Prism::StatementsNode) && @parent[body].is_a?(Prism::ProgramNode)
+        up = @parent[body]
+        # 本体のローカル変数は、分けると続かない
+        return e unless body.is_a?(Prism::StatementsNode) && SPACES.include?(up.class) && up.locals.empty?
+
+        ups << up
+        n = up
+      end
+      return e if ups.empty?
+
+      "#{"end; " * ups.size}#{e}; #{ups.reverse.map { |u| "#{u.is_a?(Prism::ClassNode) ? "class" : "module"} #{u.constant_path.slice}; " }.join}"
     end
 
     def error(m) = "raise(NameError, \"uninitialized constant #{m}\")"
@@ -88,20 +105,53 @@ module SourceRewrite
       p = resolve(n.parent, scope(n))
       return unless @defined[p.last]&.any? { |d| SPACES.include?(d.class) && path(d) == p } || p.size == 1 && core?(p[0])
 
-      "#{p.join("::")}::#{n.name}" if absent?(n.name, n)
+      "#{p.join("::")}::#{n.name}" if absent?(n.name, n, p)
     rescue GiveUp
       nil
     end
 
     def core?(k) = CORE_NAMES.include?(k) && !@defined.key?(k) && Object.const_defined?(k) && Object.const_get(k).is_a?(Module)
 
-    # 読むときに、名前 name の定数がどこにもないか。上から順に動くところなら、後で定義するものは数えない
-    def absent?(name, n)
-      return false if Object.const_defined?(name) || CORE_NAMES.include?(name) || CORE_INNER.include?(name)
+    # 読むときに、名前 name の定数がどこにもないか。上から順に動くところなら、後で定義するものは数えない。home は `A::B` の A
+    def absent?(name, n, home = nil)
+      return false if Object.const_defined?(name) || CORE_NAMES.include?(name) || CORE_INNER.fetch(name, []).any? { |k| code.match?(/\b#{k}\b/n) }
 
       once = enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode).nil?
-      @defined.fetch(name, []).all? { |d| once && (start(d) > start(n) || d.is_a?(Prism::ConstantWriteNode) && d.location.end_offset >= n.location.end_offset) }
+      @defined.fetch(name, []).all? { |d| once && (start(d) > start(n) || d.is_a?(Prism::ConstantWriteNode) && d.location.end_offset >= n.location.end_offset) || apart?(d, n, home) }
     end
+
+    # d の定義する定数が、n からはたどれないところにあるか。`module Views; class Base; end; end` の Base は、Views を継承・include しない
+    # `module Search` の中の `Base` からは見えない
+    def apart?(d, n, home)
+      full = SPACES.include?(d.class) ? path(d) : d.is_a?(Prism::ConstantWriteNode) ? scope(d) + [d.name] : (return false)
+      at = full[0..-2]
+      return at != home && home != [:Object] && (at.empty? || !handed?(at)) && !lent?(home) if home
+      # `::Base`
+      return !at.empty? && !handed?(at) if n.is_a?(Prism::ConstantPathNode)
+
+      from = scope(n)
+      !at.empty? && from[0, at.size] != at && !handed?(at)
+    rescue GiveUp
+      false
+    end
+
+    # モジュール・クラス at を、継承・include・別名・引数などで、ほかの名前や並びから使いうるか
+    def handed?(at)
+      @handed ||= @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode).each_with_object(Set[]) do |n, names|
+        up = @parent[n]
+        next if up.is_a?(Prism::ConstantPathNode) || SPACES.include?(up.class) && up.constant_path.equal?(n)
+        next if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !SELVES.include?(up.name)
+
+        n.is_a?(Prism::SelfNode) ? names.merge(scope(n)) : names << n.name
+      end
+      @handed.include?(at.last)
+    end
+
+    # 受け手そのものを返したり渡したりする呼び出し
+    SELVES = %i[itself tap then yield_self freeze dup clone send __send__ public_send].freeze
+
+    # home の並びに、名前のわからないものが入りうるか。トップレベルの定数は、Object に include すれば home からも見える
+    def lent?(home) = home.size == 1 && core?(home[0])
 
     # 定数を探し始めるところ。`class C < K` の K は、C の外
     def space(n)
