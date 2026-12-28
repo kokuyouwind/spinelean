@@ -318,6 +318,81 @@ module DeliveryProgram
       rescue NoMethodError, TypeError => e
         p e.class
       end
+    RUBY,
+    <<~'RUBY',
+      P = Proc
+      class P
+        def arity = (p :ar; 1)
+      end
+      k = ->(h, x) { 7 }
+      begin
+        p Hash.new(&k)[:x]
+      rescue => e
+        p e.class
+      end
+    RUBY,
+    <<~'RUBY',
+      module Z; end
+      Z::Q = Proc
+      class Z::Q
+        def lambda? = (p :la; false)
+      end
+      k = ->(h, x) { 7 }
+      p Hash.new(&k)[:x]
+      p [[1, 2]].each_with_index.map(&->((a, b)) { a })
+    RUBY,
+    <<~'RUBY',
+      class C; def is_a?(k) = super; end
+      def Proc.===(x) = false
+      l = ->(h, k) { 7 }
+      q = nil
+      begin
+        p Hash.new(&q)[:x]
+      rescue => e
+        p e.class
+      end
+      p [5].each_with_index.select(&q).class
+    RUBY,
+    <<~'RUBY',
+      a = []
+      [1, 2, 3, 4].each_cons(2) { |x = 0| y = x; y.clear; a << x }
+      p a
+    RUBY,
+    <<~'RUBY',
+      a = []
+      [1, 2, 3, 4].each_slice(2) { |x = 0| a << x; a.last << 9 }
+      p a
+      b = []
+      [1, 2, 3, 4].each_slice(2) { |x = 0| b << x; c = b; c << [7] }
+      p b
+      c = []
+      [1, 2, 3, 4].each_cons(2) { |x = 0| c << x.to_a; c[0][0] = 5 }
+      p c
+      d = []
+      [1, 2, 3, 4].each_slice(2) { |x = 0| d << x.map { |v| v + 1 }; d << x }
+      p d
+    RUBY,
+    <<~'RUBY',
+      class Two
+        include Enumerable
+        def each
+          yield 1, 2
+          yield 3, 4
+        end
+        def run(&b) = b.call(5, 6)
+        alias select run
+        alias_method :group_by, :run
+        define_method(:min_by) { |&b| b.call(7, 8) }
+      end
+      def f
+        r = Two.new.select(&->(a, b) { return a + b })
+        [:after, r]
+      end
+      def g
+        r = Two.new.group_by(&->(a, b) { return a + b })
+        [:after, r]
+      end
+      p f, g
     RUBY
   ].freeze
 

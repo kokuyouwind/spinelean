@@ -14,30 +14,41 @@ module SourceRewrite
 
     def own_instance_method?(d)
       c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::DefNode)
-      d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name)
+      d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name) && !names_a_class?(c.name)
     end
+
+    # `P = Proc` の P のように、組み込みのクラスを指しうる定数か
+    def names_a_class?(name) = @src.include?("const_set") || @nodes.grep(Prism::ConstantWriteNode).any? { _1.name == name } || @nodes.grep(Prism::ConstantPathWriteNode).any? { _1.target.name == name }
 
     # `define_method(:arity) { … }`・`alias arity size` など、文面にある名前での定義
     def renames?(name)
       @nodes.grep(Prism::AliasMethodNode).any? { |a| !a.new_name.is_a?(Prism::SymbolNode) || a.new_name.unescaped == name } ||
-        @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |x| x.unescaped == name && (as = @parent[x]).is_a?(Prism::ArgumentsNode) && (c = @parent[as]).is_a?(Prism::CallNode) && DEFINERS.include?(c.name) }
+        @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |x| x.unescaped == name && named_in_definer?(x) }
     end
 
-    DEFINERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_accessor send __send__ public_send].freeze
+    def named_in_definer?(x) = (as = @parent[x]).is_a?(Prism::ArgumentsNode) && (c = @parent[as]).is_a?(Prism::CallNode) && DEFINERS.include?(c.name)
+
+    DEFINERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_accessor def_delegator def_delegators def_instance_delegator def_instance_delegators send __send__ public_send].freeze
 
     # 足す検査が arity に使う整数の計算を、定義し直しうるか
     def integers_changed? = @src.match?(/\bInteger\b/n) && changed?(:==, :!=, :<, :>=, :-, :-@)
 
     # 足す検査を、利用者のメソッドを呼ばない形にする。自分の `is_a?` を持つ値や BasicObject の値に尋ねうるファイルでは、`x.is_a?(K)` を
-    # `K === x` にする。`===`・`lambda?`・`arity` を定義し直しうるファイルでは、尋ねずに、当てはまるものとする（止める側に倒す）
+    # `K === x` にする。`lambda?`・`arity` を定義し直しうるファイルでは、それを尋ねずに、当てはまるものとする（止める側に倒す）。
+    # どちらでも確かめられないファイルでは、何も尋ねない（Proc とわからない値に `lambda?` を尋ねると、例外になる）
     def kind_tests(text)
-      text = text.gsub(/\w+\.lambda\?|\w+\.arity [=!<>]=? ?-?\d+/, "true") if changed?(:lambda?, :arity) || integers_changed?
-      @own_is_a ||= @src.include?("BasicObject") || @nodes.grep(Prism::DefNode).any? { _1.name == :is_a? } || renames?("is_a?") ? :yes : :no
-      return text if @own_is_a == :no
-      return text.gsub(/!?\w+\.is_a\?\(\w+\)/, "true") if changed?(:===) || @nodes.grep(Prism::DefNode).any? { _1.name == :=== && _1.receiver }
+      return "true" if unaskable?
 
-      text.gsub(/(\w+)\.is_a\?\((\w+)\)/) { "(#{$2} === #{$1})" }
+      text = text.gsub(/\w+\.lambda\?|\w+\.arity [=!<>]=? ?-?\d+/, "true") if changed?(:lambda?, :arity) || integers_changed?
+      own_is_a? ? text.gsub(/(\w+)\.is_a\?\((\w+)\)/) { "(#{$2} === #{$1})" } : text
     end
+
+    def own_is_a?
+      (@own_is_a ||= @src.include?("BasicObject") || @nodes.grep(Prism::DefNode).any? { _1.name == :is_a? } || renames?("is_a?") ? :yes : :no) == :yes
+    end
+
+    # 値のクラスを、`is_a?` でも `===` でも確かめられないファイルか
+    def unaskable? = own_is_a? && changed?(:===)
 
     # 括弧を外した式
     def bare(e)
@@ -372,10 +383,27 @@ module SourceRewrite
       return false if inside.any? { |x| JUMPS.include?(x.class) }
 
       inside.none? do |x|
-        x.is_a?(Prism::CallNode) && (x.name.end_with?("!") || MUTATORS.include?(x.name)) && bare_read?(x.receiver, name) ||
+        x.is_a?(Prism::CallNode) && !leaves_array?(x, b, name) || x.is_a?(Prism::YieldNode) || x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) ||
+          x.class.name.match?(/::Index(?:Operator|Or|And)WriteNode|::IndexTargetNode|::Call(?:Operator|Or|And)WriteNode/) ||
           BINDERS.include?(x.class) && x.name == name && !x.is_a?(Prism::OptionalParameterNode)
       end
     end
+
+    # 渡された配列 name を（別の変数や、ためた配列の要素を通しても）書き換えない呼び出しか
+    def leaves_array?(x, b, name)
+      return false if defined_names.include?(x.name) || x.block.is_a?(Prism::BlockArgumentNode)
+      return READERS.include?(x.name) unless KEEPERS.include?(x.name)
+
+      r = bare(x.receiver) if x.receiver
+      case r
+      when Prism::LocalVariableReadNode then r.name != name && descendants(b).none? { |w| BINDERS.include?(w.class) && w.name == r.name }
+      when Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::ConstantReadNode
+        descendants(b).none? { |w| w.class.name.match?(/::(?:Instance|Global)Variable\w*(?:Write|Target)Node/) }
+      end
+    end
+
+    KEEPERS = %i[<< push append].freeze
+    READERS = %i[p puts print size length count sum min max first last [] at dig join inspect to_s class frozen? nil? empty? any? all? none? include? index map collect select filter reject sort reverse dup + - * / % < > <= >= == != ! zero? even? odd? positive? negative? to_a object_id equal?].freeze
 
     # 書き換えた文面が呼ぶ Array のメソッドを、ファイルが定義し直しうるか
     def array_changed? = @src.match?(/\bclass\s+(?:::)?Array\b|\bArray\s*\.\s*(?!new\b)\w|\brefine\b/n)
@@ -442,7 +470,11 @@ module SourceRewrite
       end
     end
 
-    def defined_names = @defined_names ||= @nodes.grep(Prism::DefNode).map(&:name)
+    # ファイルが定義する名前（`alias select run`・`define_method(:select) { … }` も）
+    def defined_names
+      @defined_names ||= @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::AliasMethodNode).map { |a| a.new_name.unescaped.to_sym if a.new_name.is_a?(Prism::SymbolNode) } +
+                         @nodes.of(Prism::SymbolNode, Prism::StringNode).map { |x| x.unescaped.to_sym if named_in_definer?(x) }
+    end
 
     # Struct の to_h は、Hash の to_h と同じに、名前と値の2つを渡す。先に写しを作るので、途中でメンバーが変わる形は止める
     def struct_to_h(n)

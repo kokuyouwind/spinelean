@@ -117,7 +117,7 @@ module SourceRewrite
         @edits[n] = -> { "raise(TypeError, \"default_proc takes two arguments (2 for #{arity.negative? ? -arity - 1 : arity})\")" } if arity != 2 && (arity >= 0 || arity < -3)
       elsif (r = bare(e)).is_a?(Prism::LocalVariableReadNode) && @src.match?(/->|\blambda\b|\bmethod\b/n)
         k = r.name
-        return @edits[n] = -> { stop_text } if own_raise? || changed?(:lambda?, :arity) || integers_changed?
+        return @edits[n] = -> { stop_text } if own_raise? || changed?(:lambda?, :arity) || integers_changed? || unaskable?
 
         @edits[n] = -> { "(#{kind_tests("#{k}.is_a?(Proc)")} && #{k}.lambda? && #{k}.arity != 2 && (#{k}.arity >= 0 || #{k}.arity < -3) ? raise(TypeError, \"default_proc takes two arguments (2 for \#{#{k}.arity < 0 ? -#{k}.arity - 1 : #{k}.arity})\") : #{inner(n)})" }
       end

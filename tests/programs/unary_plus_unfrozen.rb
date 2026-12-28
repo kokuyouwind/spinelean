@@ -10,3 +10,7 @@ c = "k".freeze
 d = +c
 d << "1"
 p c, d
+t = "baz".itself
+v = +t
+v << "y"
+p t
