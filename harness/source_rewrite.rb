@@ -1625,7 +1625,7 @@ module SourceRewrite
             key = new_target(n)
             key == :open ? open_new = true : @groups[key]&.calls&.push(n)
           else
-            @groups[n.name]&.calls&.push(n)
+            @groups[n.name]&.calls&.push(n) unless core_function?(n)
             open_raise(n)
           end
         when Prism::SuperNode, Prism::ForwardingSuperNode
@@ -1647,6 +1647,17 @@ module SourceRewrite
           g.ok = false
         end
       end
+    end
+
+    # `Math.log(x)` のように、組み込みのクラス・モジュールの関数だと、文面で決まる呼び出しか
+    def core_function?(n)
+      name = n.receiver.is_a?(Prism::ConstantReadNode) ? n.receiver.name : (return false)
+      return false unless @groups.key?(n.name) && Object.const_defined?(name) && CORE_NAMES.include?(name) && Object.const_get(name).respond_to?(n.name)
+
+      # 値として使うと、ほかの受け手の呼び出しも、その関数になりうる
+      @nodes.of(Prism::ConstantReadNode).none? { |x| x.name == name && !((up = @parent[x]).is_a?(Prism::CallNode) && up.receiver.equal?(x) || up.is_a?(Prism::ConstantPathNode)) } &&
+        @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).none? { |x| x.name == name } &&
+        @nodes.grep(Prism::DefNode).none? { |d| d.receiver.is_a?(Prism::ConstantReadNode) && d.receiver.name == name }
     end
 
     # 呼ぶメソッドの名前が文面で決まらない呼び出しがあるか

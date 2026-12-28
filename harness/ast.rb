@@ -4555,6 +4555,12 @@ module SpinelAst
     # `[1].to_set(5) { … }` は `5.new { … }`（意味論の引数の数の ArgumentError とは違う）
     raise Unsupported, "to_set with arguments and a block (#{loc(node)})" if name == "to_set" && !args.empty? && !user
 
+    # 意味論は、組み込みの値の `xs.slice_after { … }` を、引数もブロックもない呼び出し（ArgumentError）と区別しない。
+    # 自分の slice_after のあるファイルでは、受け手が作ったばかりのオブジェクトか self のときだけ読む
+    if name == "slice_after" && args.empty? && !(node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || node.receiver.is_a?(Prism::CallNode) && node.receiver.name == :new)
+      raise Unsupported, "block on slice_after with a method of the same name in this file (#{loc(node)})"
+    end
+
     # CRuby は中で呼ぶ each にブロックを渡してしまう（`deconstruct_keys(nil) { … }` が TypeError になる）
     raise Unsupported, "deconstruct_keys with a block (#{loc(node)})" if name == "deconstruct_keys" && !user
 
