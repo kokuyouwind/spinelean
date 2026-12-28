@@ -1059,9 +1059,7 @@ module SourceRewrite
     end
 
     # `IO::RDONLY`・`File::Constants::CREAT` の数。FilePass は、中のクラスに `File` という名前があるファイルを読まない
-    def file_flag(n) = n.name.match?(/\A[A-Z_]+\z/) && %i[IO File].include?(static_path(n)[0]) && core_value_of(static_path(n)).then { |v| v.to_s if v.is_a?(Integer) }
-
-    def core_value_of(path) = path.reduce(Object) { |m, k| m.const_get(k) }
+    def file_flag(n) = n.name.match?(/\A[A-Z_]+\z/) && %i[IO File].include?(static_path(n)[0]) && Object.const_get(static_path(n).join("::")).then { |v| v.to_s if v.is_a?(Integer) }
 
     # path が組み込みのクラス・モジュールで、Object の定数でない name を（祖先からでも）持つか
     # ErrnoPass の `Errno` と、IoBufferPass の `IO::Buffer` を入れる IO と、FilePass の `File::Stat` を入れる File か。組み込みのものは残っていない
@@ -1160,6 +1158,9 @@ module SourceRewrite
     def late_open?(n, stmts)
       out = stmts.take_while { moved?(_1) }
       return false if out.empty? || out.size == stmts.size || !@homes[n].node.equal?(n)
+
+      # 出すものの中で動く文が、前に書いたメソッドを通して n を読むことがある
+      return false if @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |x| x.name == n.name && x.location.start_offset < n.location.start_offset }
 
       out.none? { |s| descendants(s).any? { |x| outer_self?(x) || (x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode)) && @scopes[x] && @homes[n].equal?(resolve(x, @scopes[x])) } }
     end
