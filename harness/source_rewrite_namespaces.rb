@@ -160,9 +160,6 @@ module SourceRewrite
     def show_call(n, own)
       if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
         class_value(n)
-      elsif %i[ancestors method instance_method].include?(n.name)
-        # クラスを並べた配列（答えは、後の ClassTreePass が出した先の名前で書く）と、owner や receiver でクラスが取れる値
-        @flows = true
       elsif %i[p pp].include?(n.name) && n.receiver.nil? && !method_names.include?(n.name)
         show_p(n)
       elsif SHOWN.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil?
@@ -285,7 +282,7 @@ module SourceRewrite
       @nodes.grep(Prism::DefNode).none? { |d| d.name == @parent[par].name }
     end
 
-    def texted_call?(c) = c.is_a?(Prism::CallNode) && (c.receiver.nil? || standard_stream?(c.receiver)) && %i[puts print warn].include?(c.name)
+    def texted_call?(c) = c.is_a?(Prism::CallNode) && (c.receiver.nil? || standard_stream?(c.receiver)) && %i[puts print].include?(c.name)
 
     # `$stdout.puts k` の受け手
     def standard_stream?(r) = r.is_a?(Prism::GlobalVariableReadNode) ? %i[$stdout $stderr $>].include?(r.name) : r.is_a?(Prism::ConstantReadNode) && %i[STDOUT STDERR].include?(r.name)
@@ -561,6 +558,14 @@ module SourceRewrite
 
       below?(e.superclass, up, [*seen, e])
     end
+
+    def show_call(n, own)
+      # クラスを並べた配列（答えは、後の ClassTreePass が出した先の名前で書く）と、owner や receiver でクラスが取れる値
+      @flows = true if %i[ancestors method instance_method].include?(n.name)
+      super
+    end
+
+    def texted_call?(c) = super || c.is_a?(Prism::CallNode) && c.receiver.nil? && c.name == :warn
 
     def plain?(n) = !(n.is_a?(Prism::SelfNode) && hoisted_self?(n)) && super
 

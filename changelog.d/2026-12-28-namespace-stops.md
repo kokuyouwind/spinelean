@@ -10,3 +10,5 @@
 
 - `"#{self}"` in a class method shows the right name when a nested class inherits the method or gets it from `extend`.
 - A module function that runs before its module assigns a constant no longer raises `NameError` when an outer constant has the same name. spinelean now reports this form as unsupported.
+- A bare name in a class body raises `NameError`, not `NoMethodError`, when the class defines the method with `def self.` further down.
+- spinelean no longer hangs on `class E < E` when no outer class `E` exists.

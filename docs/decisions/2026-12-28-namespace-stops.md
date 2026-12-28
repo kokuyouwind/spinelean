@@ -24,7 +24,7 @@
 | `ancestors`、`method`・`instance_method`、`warn`、ブロックを渡す `instance_eval`・`instance_exec`・`class_exec` | 同じく、クラスが入りうる値として読む。文面を渡す `class_eval("…")` は読まない |
 | 中のクラスを出した後に空で残る `module M; end` | 後ろのものは消す。はじめのものも、次に開くまで誰も `M` を読まなければ消す（`ReopenPass`） |
 | 本体に直接書いた `rescue K => e` | `rescue K; $v = $!` にする（`BodyLocalPass`） |
-| `App::OpenStruct` のような、ライブラリと同じ名前の中のクラス | 外に出した後で、`LibraryPass`・`SyncPass`・`ClassTreePass` をもう一度使う |
+| `App::OpenStruct` のような、ライブラリと同じ名前の中のクラス | 外に出した後で、`LibraryPass`・`SyncPass` をもう一度使う（`NestedLibraryPass`・`NestedSyncPass`）。前の段が断った語は、書き換えの後では隠れていることがあるので、名前の重なりがあるファイルに限る |
 
 ## 見つけて直した、前からの誤り
 
@@ -32,6 +32,9 @@
 | --- | --- | --- |
 | `class Base; def self.f = "#{self}"; end` を継承した入れ子のクラスで `App::Kid.f` | `App__sr_Kid` と表示した。`extend` したモジュール、`class << self`、`class Object` の中の `self` も同じ | `App::Kid` |
 | モジュールの関数が読む `X` を、関数を呼んだ後に同じ本体で代入し、外側にも `X` がある | NameError になった（Ruby は外側の `X` を読む） | 読まない |
+| クラスの本体の `zz` を、後ろに書いた `def self.zz` より前に動かす | NoMethodError になった | NameError |
+| `class E < E`（上の `E` が別のモジュールの中にだけある） | 読む側が止まらなくなった | 読まない |
+| 同じ名前のクラスの後に定数を代入し直した `M::C` で、`defined?(M::C::K)` | `"constant"` になった | 読まない |
 
 ## 残り
 

@@ -4,7 +4,6 @@ class Format
   NAMES = []
 
   def self.inherited(kind)
-    super
     NAMES << kind.name
   end
 
