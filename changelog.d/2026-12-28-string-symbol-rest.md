@@ -15,3 +15,4 @@
 - Programs that define a top-level method named `call` and may ask an enumerator without a size for its `size` are no longer read. They used to print `nil`.
 - `Struct#values_at` with a range that ends at `2**63 - 1` matches Spinel in the Spinel mode, and long ranges report the same index as CRuby.
 - `Struct` subclasses accept `s.[]=(*args)`, `s[*args]`, and `s&.[](i)`, and `dig` with a float out of range returns `nil`.
+- `s["a"]`, `slice`, `partition`, and `rpartition` on a binary string return the found string in the encoding of the argument.

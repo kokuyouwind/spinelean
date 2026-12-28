@@ -26,6 +26,7 @@ docs/decisions/2026-12-28-string-symbol-rest.md
 - Spinel モードの、2^30 バイトを超える `*`（ArgumentError）と `ljust` など（NoMemoryError）
 - `values_at` に渡す長い Range: Spinel モードの Struct の、終わりが 2^63 - 1 のとき（IndexError か nil の並び）。両モードの Struct と MatchData の、長さの和が
   上限を超えるときの例外。和が 2^63 以上なら対象外
+- ASCII-8BIT の String の `[]`・`slice`・`slice!`・`partition`・`rpartition` で見つけた String の引数は、引数のエンコーディングで返す（前は受け手のもので、違う値だった）
 - 例外クラス `NoMemoryError`・`Encoding::UndefinedConversionError`・`Encoding::InvalidByteSequenceError`・`Encoding::ConverterNotFoundError`
 - 新しく対象外にした形: CRuby モードで、`slice!` が ASCII だけを残すとき。名前のない制御文字を含む String を US-ASCII にするとき。Spinel モードで、終わりが 2^63 - 1 の Range を
   `Array#values_at` に渡すとき。変換できない例外の `error_char`・`error_bytes` など（この例外だけが持つメソッド）

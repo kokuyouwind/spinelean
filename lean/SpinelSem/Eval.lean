@@ -17099,6 +17099,13 @@ def byteRaws? (h : Heap) : List Value → Option (List Nat)
     | some (_, bs), some r => some (bs ++ r)
     | _, _ => none
 
+/-- 見つけた String の引数そのものを返すメソッド（`s[t]`・`slice!(t)` など）の、結果のエンコーディング。CRuby は引数の複製を返すので、
+引数のもの。String でない引数なら受け手の `e`。 -/
+def byteWordEnc (h : Heap) (e : StrEnc) (ws : List Value) : StrEnc :=
+  match ws with
+  | [w] => ((strView? h w).map (·.1)).getD e
+  | _ => e
+
 /-- バイト列の String がかかわる `[]=`・`insert`・`slice!`（docs/decisions/2026-12-28-string-symbol-rest.md）。受け手（番地 `a`、中身は `e`・`bs`）と、
 入れる String を1文字ずつの写し（`mapBytes?`）にして、`.str` と同じ計算で位置を決める。CRuby の `rb_str_update` の順に、負の長さ、
 エンコーディング、位置の例外を調べる。添字は数・数の Range・合わせられる String だけ。ほかは `err`。 -/
@@ -17119,7 +17126,7 @@ def byteEditO (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws : List Val
       -- 写しを同じ番地に置いて計算する
       match strSliceBangO a s ks (st.setHeap a (.strBuf s)) mode with
       | (.ok (.str t), st1) =>
-        let (r, st2) := mkBytesO e (unmapBytes t) st
+        let (r, st2) := mkBytesO (byteWordEnc st.heap e ws) (unmapBytes t) st
         -- CRuby は、除いた後の中身が正しくなっても `valid_encoding?` が false のままになる
         if mode = .cruby ∧ e = .utf8 ∧ (bytesUtf8? (unmapBytes ((strGetF st1.heap a).getD s))).isSome then
           (.error (.outOfModel "String#slice! that makes a broken String valid"), st)
@@ -19590,6 +19597,24 @@ def byteBackO (e : StrEnc) (f : String) (st0 : St) (r : Outcome Value) : Outcome
   | (.ok .nil, st) => (.ok .nil, st)
   | _ => (.error (.outOfModel s!"String#{f} of a byte String"), st0)
 
+/-- `byteBackO` のうち、String の引数 `w`（写し）を1つ渡した `[]`・`slice`・`partition`・`rpartition` の結果。見つかった `w` は、引数の
+エンコーディング `g` に戻す（`byteWordEnc`）。 -/
+def byteBackWordO (e g : StrEnc) (f : String) (w : Value) (st0 : St) (r : Outcome Value) : Outcome Value :=
+  match f, r with
+  | "[]", (.ok (.str t), st) | "slice", (.ok (.str t), st) => byteUnmapO g t st
+  | "partition", (.ok (.ref "Array" a), st) | "rpartition", (.ok (.ref "Array" a), st) =>
+    match arrGet st.heap a, w with
+    | some [x, .str y, z], .str t =>
+      if y ≠ t then byteBackO e f st0 r else
+      match byteUnmapAll e [x, z] st with
+      | some ([x', z'], st1) =>
+        match byteUnmapO g y st1 with
+        | (.ok y', st2) => (.ok (.ref "Array" a), st2.setHeap a (.arr [x', y', z']))
+        | _ => byteBackO e f st0 r
+      | _ => byteBackO e f st0 r
+    | _, _ => byteBackO e f st0 r
+  | _, _ => byteBackO e f st0 r
+
 /-- バイト列の String の文字（壊れた所は1バイト）を、それぞれ新しい String にしたもの。 -/
 def byteCharItems (a : Nat) (st : St) : Option (List Value × St) :=
   match byteGet st.heap a with
@@ -19657,7 +19682,11 @@ def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : S
   else if e = .utf8 ∧ byteBadArg st.heap vs = true ∧ ["chomp", "partition", "sub", "gsub", "index", "delete_prefix", "delete_suffix"].contains f then oom
   else if (if e = .binary then byteMapBinNames.contains f else byteMapBadOk bs f) then
     match mapBytes? e bs, vs.mapM (byteMapArg? st.heap e) with
-    | some s, some ws => byteBackO e f st (strSendO mode (fun g _ st => (.error (.outOfModel s!"{g} of a byte String"), st)) s f ws st)
+    | some s, some ws =>
+      let r := strSendO mode (fun g _ st => (.error (.outOfModel s!"{g} of a byte String"), st)) s f ws st
+      match ws with
+      | [.str t] => byteBackWordO e (byteWordEnc st.heap e vs) f (.str t) st r
+      | _ => byteBackO e f st r
     | _, _ => byteStrSendO st.heap a e bs f vs st mode
   else byteStrSendO st.heap a e bs f vs st mode
 
