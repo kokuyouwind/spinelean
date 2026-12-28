@@ -105,6 +105,8 @@ module SourceRewrite
       p = resolve(n.parent, scope(n))
       # トップレベルの Base より先に、include・継承したものの Base が見つかることがある
       return if p.size == 1 && @defined.fetch(p[0], []).any? { |d| SPACES.include?(d.class) && path(d) != p && !apart?(d, n.parent, nil) }
+      # `class C < C::A` を C の中に書けば、親の C は外の C。まだ定義していない C::C ではない
+      return if @defined.fetch(p.last, []).select { |d| SPACES.include?(d.class) }.then { |ds| ds.any? { path(_1) != p } && ds.none? { path(_1) == p && start(_1) < start(n) && !(_1.is_a?(Prism::ClassNode) && _1.superclass && descendants(_1.superclass).include?(n)) } }
       return unless @defined[p.last]&.any? { |d| SPACES.include?(d.class) && path(d) == p } || p.size == 1 && core?(p[0])
 
       "#{p.join("::")}::#{n.name}" if absent?(n.name, n, p)

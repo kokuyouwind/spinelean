@@ -92,10 +92,13 @@ module SourceRewrite
       set_flags
     end
 
+    HOMES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+
     # 見えないことのある名前の def が、条件の中や式の途中にあるか。動いたかどうかで、どの def の可視性になるかが変わる
     def scattered?
       @nodes.grep(Prism::DefNode).any? do |d|
-        next false unless @entries.key?(d.name) || @singles.key?(d.name)
+        # `private` の後の def は、条件の中でも private になる
+        next false unless @entries.key?(d.name) || @singles.key?(d.name) || @marks.any? { |n| n.name != :public && arguments(n).empty? && enclosing(n, *HOMES).equal?(enclosing(d, *HOMES)) }
 
         s = d
         s = @parent[@parent[s]] while @parent[s].is_a?(Prism::ArgumentsNode) && @parent[@parent[s]].then { _1.is_a?(Prism::CallNode) && _1.receiver.nil? }

@@ -954,7 +954,10 @@ module SourceRewrite
       when :index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.index(a)"
       when :find_index then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.find_index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.find_index(a)"
       when :count then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
-      when :join then return "def #{name}(r, a); return r.join(a) unless r.is_a?(Array); xs = r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }; a.nil? ? xs.join : xs.join(a); end"
+      when :join
+        return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }.join(a) : r.join(a)" unless joined.include?("out_of_model")
+
+        return "def #{name}(r, a); return r.join(a) unless r.is_a?(Array); xs = r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }; a.nil? ? xs.join : xs.join(a); end"
       when :join_all then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v) : #{joined} }.join : r.join"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
       when :sum, :sum_by
