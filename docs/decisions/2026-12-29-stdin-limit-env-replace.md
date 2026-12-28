@@ -1,4 +1,4 @@
-# 2026-12-29 標準入力の gets(n) の終わり、ENV.replace の例外、引数のない lambda の given
+# 2026-12-29 main の全体チェックで見つけた、読み方の誤り6つの直し
 
 main の全体チェックで、種を変えた検査（種 122904）が見つけた誤りの直し。どれも前からあったもので、意味論（Eval.lean）は変えない。
 
@@ -22,3 +22,23 @@ TypeError が先になる。書き換えで使うクラス（`harness/library_so
 `*x` とキーワードの両方がある lambda の呼び出しは、この数が決まらないので読まないか、数が合わなければ対象外で止める決まりだった。
 呼ばれるところを全部は追えない Proc（ほかのメソッドに渡したものなど）のキーワードを Hash に書き換える道だけ、この決まりから漏れて
 「given 2」になっていた。`->` か `lambda` のあるファイルでは、その道も書き換えない。`proc-check` の決まったプログラムに足した。
+
+## include と extend の両方をしたモジュールの super
+
+モジュール M の `foo` の `super` は、M を include したクラスではオブジェクトのメソッドを、extend したクラスではクラスの関数を呼ぶ。
+書き換えは、オブジェクトのメソッドの `super` と、クラスの関数の `super` を別々に行うので、両方がある名前では、後の書き換えが、
+先に足した呼び出し先（`__sr_after_M_foo`）を消し、NoMethodError になった。その名前を持つモジュールを extend したクラスがあれば、
+2つをまとめて書き換える。
+
+## 開き直した下のクラスが、上のクラスの private なメソッドを定義し直す形
+
+`class A; private def g = 1; end; class B < A; end` の後、`class B; def g = 2; end` と開き直すより前の `B.new.g` は、CRuby では
+private の NoMethodError になる。可視性の書き換えは「B は g を公開で持つ」とだけ見て、A の `g` を呼んでいた。
+2つの本体の間に何かを動かす文があれば、いまの可視性を変数で持つ書き方（2026-12-28-class-body-forms）にする。
+
+## printf を持たないものへの printf
+
+`o.printf(…)` は `print` に書き換えて動かすので、`o` が IO でも StringIO でもないときの例外の文が「private method 'print' called」に
+なっていた。`print` ではなく `printf` を呼んで断らせる。
+
+どれも `super-check`・`visibility-check`・`stream-check` の決まったプログラムに足した。

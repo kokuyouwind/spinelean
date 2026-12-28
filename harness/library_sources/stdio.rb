@@ -79,6 +79,11 @@ module Port__sr
     xs.each { |x| o.print(x) }
     nil
   end
+  # xs は、書式に当てはめた1つの文字列。printf を持つのは IO と StringIO だけで、ほかは private な Kernel#printf の NoMethodError
+  def self.printf_on(o, xs)
+    return print_to(o, xs) if __SR_STREAM__
+    o.printf(xs[0])
+  end
   def self.puts_to(o, xs)
     return o.__sr_puts(*xs) if __SR_PUTS__
     lines(o, xs)

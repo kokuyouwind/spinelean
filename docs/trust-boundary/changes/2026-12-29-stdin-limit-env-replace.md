@@ -1,4 +1,4 @@
-# 標準入力の gets(n) の終わり、ENV.replace の例外、引数のない lambda の given（2026-12-29）
+# main の全体チェックで見つけた、読み方の誤り6つの直し（2026-12-29）
 
 docs/decisions/2026-12-29-stdin-limit-env-replace.md
 
@@ -7,3 +7,6 @@ docs/decisions/2026-12-29-stdin-limit-env-replace.md
 - `harness/source_rewrite_input_pieces.rb` の `gets(n)` は、文字の終わりまで読んで行を読み切ったとき、空の行を戻さない
 - `harness/library_sources/env.rb` の `replace` は、組ごとに名前を値より先に調べる
 - `harness/source_rewrite_procs.rb` は、呼ばれるところを全部は追えない Proc の `f.call(*xs, k: v)` を、lambda のあるファイルでは書き換えない
+- `harness/source_rewrite_super.rb` は、extend したモジュールが持つ名前では、オブジェクトのメソッドとクラスの関数の super をまとめて書き換える
+- `harness/source_rewrite_visibility.rb` は、上のクラスで見えないメソッドを開き直した本体が定義し直すとき、いまの可視性を変数で持つ
+- `harness/library_sources/stdio.rb`・`files.rb` の `printf_on` は、IO でも StringIO でもない値に `printf` を呼んで断らせる

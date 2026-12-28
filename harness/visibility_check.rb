@@ -102,10 +102,33 @@ class VisibilityProgram
   end
 end
 
+# 上のクラスで見えないメソッドを、開き直した下のクラスが後で定義し直す形（docs/decisions/2026-12-29-stdin-limit-env-replace.md）
+FOUND = [<<~'RUBY'].freeze
+  class A
+    def g = 1
+    def self.s = 1
+    private :g
+    private_class_method :s
+  end
+  class B < A
+  end
+  def t = (p yield) rescue p($!.message)
+  t { B.new.g }
+  t { B.s }
+  class B
+    def self.s = 2
+    def h = 2
+    alias g h
+  end
+  t { B.new.g }
+  t { B.s }
+  t { A.s }
+RUBY
+
 rng = Random.new(opts[:seed])
 changed = 0
 opts[:count].times do |i|
-  source = VisibilityProgram.new(rng).source
+  source = FOUND[i] || VisibilityProgram.new(rng).source
   before, status = output(source)
   next unless status == 0
 

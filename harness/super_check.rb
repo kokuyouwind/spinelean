@@ -97,10 +97,29 @@ class SuperProgram
   end
 end
 
+# include と extend の両方をしたモジュールの super と、クラスの関数の super がある形（docs/decisions/2026-12-29-stdin-limit-env-replace.md）
+FOUND = [<<~'RUBY'].freeze
+  module M0
+    def foo(a) = [1, super]
+  end
+  class C0
+    def self.foo(a, &b) = [3, a]
+    def foo(a) = [2, a]
+  end
+  class C1 < C0
+    def self.foo(a) = [5, super(a, &nil)]
+    include M0
+  end
+  class C2 < C0
+    extend M0
+  end
+  p C1.new.foo(1), C1.foo(1), C2.foo(1)
+RUBY
+
 rng = Random.new(opts[:seed])
 changed = 0
 opts[:count].times do |i|
-  source = SuperProgram.new(rng).source
+  source = FOUND[i] || SuperProgram.new(rng).source
   before, status = output(source)
   next unless status == 0
 
