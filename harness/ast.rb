@@ -442,6 +442,12 @@ module SpinelAst
   # 来る前の動きまで変える呼び出し。`exec` と `exit!` は、CRuby がまだ書き出していない出力を捨てる
   NOT_LATE = %i[exec exit! fork].freeze
 
+  # 組み込みのクラスの private なメソッドのうち、Kernel のもの以外。意味論はないものとして NoMethodError にするので、後に延ばすときは対象外で止める
+  CORE_PRIVATE = %w[_dump _load marshal_dump marshal_load state left convert recv receive import_methods singleton_method_added singleton_method_removed
+                    singleton_method_undefined included extended prepended const_added method_added remove_const method_removed method_undefined
+                    append_features prepend_features refine using extend_object module_function public protected private ruby2_keywords inherited
+                    initialize initialize_copy initialize_dup initialize_clone respond_to_missing? method_missing].freeze
+
   # 最後に読んだプログラムが、上の読み方でだけ読めたか。止まりうる呼び出しは `problems` が並べる
   def late_read? = @late_read ? true : false
 
@@ -5165,6 +5171,10 @@ module SpinelAst
     if (node.block || %i[freeze frozen? hash].include?(node.name)) && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && @private_names.include?(node.name.to_s)
       raise Unsupported, "call of the private method #{node.name} with a receiver (#{loc(node)})"
     end
+    if %i[send __send__].include?(node.name) && node.receiver && (sent = node.arguments&.arguments&.first).respond_to?(:unescaped) &&
+       (CORE_PRIVATE.include?(sent.unescaped) || sent.unescaped.start_with?("_enumerable_")) && [@class_methods, @class_fn_names].none? { _1.include?(sent.unescaped) }
+      raise Unsupported, "send of the private method #{sent.unescaped} (#{loc(node)})"
+    end
     # docs/decisions/2026-12-22-freeze.md
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
     # docs/decisions/2026-12-24-value-object-keys.md
@@ -5559,7 +5569,7 @@ module SpinelAst
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }
-    elsif late_call?
+    elsif !CORE_PRIVATE.include?(name) && !name.start_with?("_enumerable_") && late_call?
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"

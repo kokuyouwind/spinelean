@@ -25,8 +25,8 @@ class LateCallCase
               method_added|method_removed|method_undefined|const_.*|private.*|public.*|protected|module_function|attr.*|class_variable.*|freeze|dup|clone|initialize.*|respond_to.*|method|to_enum|enum_for)\z/x
   NAMES = [Integer, Float, String, Symbol, Array, Hash, Range, Struct, Set, Rational, Complex, Enumerator, Regexp, Proc, Exception, Comparable, Enumerable, Module, Class, Kernel]
           .flat_map { |k| k.instance_methods(false) }.map(&:to_s).uniq.sort.grep(/\A[a-z]\w*[?!]?\z/).grep_v(UNSAFE).freeze
-  KERNEL = (Kernel.private_instance_methods(false).map(&:to_s).sort.grep(/\A[a-z]\w*[?!]?\z/) - %w[exec exit! fork]).freeze
-  VALUES = ["5", "-1.5", "nil", "true", ":sym", '"text"', "[1, 2]", "[[1, 2], [3, 4]]", "{ k: 1 }", "(1..3)", "3r", "2i", "[1].each", "[3, 4].each_with_index", "Set[1]", "Plain.new", "Kid.new", "Pair.new(1, 2)", "Plain", "Loud",
+  KERNEL = (Kernel.private_instance_methods(false).map(&:to_s).sort.grep(/\A[a-z]\w*[?!]?\z/) - %w[exec exit! fork] + %w[_dump marshal_dump]).freeze
+  VALUES = ["5", "-1.5", "nil", "true", ":sym", '"text"', "[1, 2]", "[[1, 2], [3, 4]]", "{ k: 1 }", "(1..3)", "3r", "2i", "Time.at(0).utc", "[1].each", "[3, 4].each_with_index", "Set[1]", "Plain.new", "Kid.new", "Pair.new(1, 2)", "Plain", "Loud",
             "Integer", "Array", "Comparable", 'KeyError.new("k")', "-> { 1 }"].freeze
   CLASSES = <<~RUBY
     module Loud

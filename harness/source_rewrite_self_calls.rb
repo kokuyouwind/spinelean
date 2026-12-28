@@ -39,8 +39,11 @@ module SourceRewrite
       prepend_definitions { shown_text } if @shown
     end
 
-    # 2度書いた引数 `|_a, _a|` の値は、1つ目のもの。並べて書いた、必須の引数だけを直す（既定の値と分解する引数は、1つ目に代入される）
+    # 2度書いた引数 `|_a, _a|` の値は、1つ目のもの。並べて書いた、必須の引数だけを直す（既定の値と分解する引数は、1つ目に代入される）。
+    # 引数の名前を見られるファイルでは直さない
     def repeated
+      return if code.match?(/\bparameters\b|\blocal_variables\b|\bbinding\b/n)
+
       @nodes.each do |n|
         next unless n.respond_to?(:repeated_parameter?) && n.repeated_parameter?
 
@@ -169,7 +172,8 @@ module SourceRewrite
     # `H = Hash` の後の `H.new(…)`
     def aliased(n)
       r = n.receiver
-      return unless n.name == :new && r.is_a?(Prism::ConstantReadNode) && (k = aliases[r.name]) && r.location.start_offset > k[1]
+      return if names.include?(:new) || n.name != :new
+      return unless r.is_a?(Prism::ConstantReadNode) && (k = aliases[r.name]) && r.location.start_offset > k[1]
 
       @edits[r] = -> { k[0].to_s }
     end
@@ -183,15 +187,12 @@ module SourceRewrite
         given.grep(Prism::ConstantWriteNode).filter_map do |w|
           k = w.value.name if w.value.is_a?(Prism::ConstantReadNode)
           next unless k && (written + made).count(w.name) == 1 && !written.include?(k) && CORE_NAMES.include?(k) && Object.const_get(k).is_a?(Class)
-          next unless @root.statements.body.any? { _1.equal?(w) } && !nested?(k)
+          next unless @root.statements.body.any? { _1.equal?(w) } && !made.include?(k)
 
           [w.name, [k, w.location.end_offset]]
         end.to_h
       end
     end
-
-    # モジュールやクラスの中で、同じ名前のクラスを定義しているか
-    def nested?(k) = @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| c.name == k && !@parent[@parent[c]].is_a?(Prism::ProgramNode) }
 
     # このファイルが定義するメソッドの名前。文字列や Symbol で書いたものも、定義かもしれないものとして数える
     def names = @names ||= defined_names | symbols_defined | %i[fail raise p pp __method__ __callee__].select { strings_named?(_1) }
