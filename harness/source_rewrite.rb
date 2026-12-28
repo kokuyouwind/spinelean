@@ -2310,6 +2310,7 @@ module SourceRewrite
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
     LibraryPass,         # （2回目。`App::OpenStruct` のような、ライブラリと同じ名前の中のクラスが外に出た後）
     SyncPass,            # （2回目。上と同じ）
+    ClassTreePass,       # （2回目。`M::C.ancestors`。クラスが外に出て、名前が1つずつになった後）
     ClassTextPass,       # クラス自身の `def self.name`・`def self.to_s`・`def self.inspect`（source_rewrite_class_texts.rb）
     KindPass,            # `x.is_a?(k)`・`x.instance_of?(k)` と `x.is_a?(Class)` など（source_rewrite_kinds.rb）
     ClassEnumerablePass, # `extend Enumerable` したクラス（source_rewrite_class_enumerable.rb）

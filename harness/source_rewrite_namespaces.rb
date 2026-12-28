@@ -160,6 +160,9 @@ module SourceRewrite
     def show_call(n, own)
       if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
         class_value(n)
+      elsif %i[ancestors method instance_method].include?(n.name)
+        # クラスを並べた配列（答えは、後の ClassTreePass が出した先の名前で書く）と、owner や receiver でクラスが取れる値
+        @flows = true
       elsif %i[p pp].include?(n.name) && n.receiver.nil? && !method_names.include?(n.name)
         show_p(n)
       elsif SHOWN.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil?
@@ -282,7 +285,7 @@ module SourceRewrite
       @nodes.grep(Prism::DefNode).none? { |d| d.name == @parent[par].name }
     end
 
-    def texted_call?(c) = c.is_a?(Prism::CallNode) && (c.receiver.nil? || standard_stream?(c.receiver)) && %i[puts print].include?(c.name)
+    def texted_call?(c) = c.is_a?(Prism::CallNode) && (c.receiver.nil? || standard_stream?(c.receiver)) && %i[puts print warn].include?(c.name)
 
     # `$stdout.puts k` の受け手
     def standard_stream?(r) = r.is_a?(Prism::GlobalVariableReadNode) ? %i[$stdout $stderr $>].include?(r.name) : r.is_a?(Prism::ConstantReadNode) && %i[STDOUT STDERR].include?(r.name)
@@ -451,7 +454,9 @@ module SourceRewrite
     include NamespaceMissing
 
     # 定数を名前で引く・一覧にする・定義の場所を見るもの
-    REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|class_exec|module_exec|instance_eval|instance_exec|eval|binding|ObjectSpace|Marshal|subclasses|ancestors|included_modules|instance_method|method|Ractor|refine|set_temporary_name|backtrace|caller|full_message|detailed_message|warn|YAML|require_relative)(?!\w)/n
+    REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|eval|binding|ObjectSpace|Marshal|subclasses|included_modules|Ractor|refine|set_temporary_name|backtrace|caller|full_message|detailed_message|YAML|require_relative)(?!\w)/n
+
+    TEXT_EVALS = %w[class_eval module_eval instance_eval].freeze
 
     # 定数1つ。kind は :space（クラス・モジュール）・:record（Struct.new などの結果）・:value。node は最初の定義、body は本体のノード
     Entity = Struct.new(:path, :kind, :node, :parent, :hoisted, :superclass, :includes) do
@@ -461,16 +466,24 @@ module SourceRewrite
 
     private
 
+    # 文面を渡す `class_eval("…")` などがありうるか。ブロックの中の定数は、書いた場所からたどる
+    def text_evals?
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).any? do |n|
+        next TEXT_EVALS.include?(n.unescaped) if n.is_a?(Prism::SymbolNode)
+
+        TEXT_EVALS.include?(n.name.to_s) && (n.arguments || !n.block.is_a?(Prism::BlockNode))
+      end
+    end
+
     def plan
       containers = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| space_node?(n) }
       return unless containers.any? { |n| nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode) } || @nodes.of(Prism::ConstantPathNode, Prism::ConstantPathWriteNode).any? { |n| rooted?(n) || n.is_a?(Prism::ConstantPathWriteNode) }
       return if code.match?(REFLECTION)
       # 標準ライブラリのクラスを開き直すもの。中のクラスは、このファイルのものとは限らない
       return if @src.b.match?(/\brequire\b[ (]*["']erb["']/n) && containers.any? { |n| n.name == :ERB }
-      # `class_eval do ... end` の中の定数は、書いた場所からたどる
-      return if @nodes.grep(Prism::CallNode).any? { |n| %i[class_eval module_eval].include?(n.name) && (n.arguments || !n.block.is_a?(Prism::BlockNode)) }
-      # フックに渡るクラスの名前は、どこに出るかを追わない。出すのがモジュールだけなら、名前は変わらない
-      return if @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) } && containers.any? { |n| n.is_a?(Prism::ClassNode) && (nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode)) }
+      return if text_evals?
+      # フックに渡るクラスは、名前がどこに出るかを追えない。出すのがモジュールだけなら、名前は変わらない
+      @flows = hooked = @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) } && containers.any? { |n| n.is_a?(Prism::ClassNode) && (nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode)) }
 
       # BasicObject を継承したクラスの中では、`::X` と `X` が違う
       return if @src.include?("BasicObject") && @nodes.grep(Prism::ConstantPathNode).any? { rooted?(_1) }
@@ -501,7 +514,7 @@ module SourceRewrite
         names
         own.each { |n| name_back(n) unless @edits[n] }
         # 名前の変わったクラスの self を読んでよい印（harness/ast_class_body.rb の class_self が見る）
-        defs = [("def #{NAMES_BACK} = nil;" if own.any? || selves.any?), (puts_definition if @puts)].compact
+        defs = [("def #{NAMES_BACK} = nil;" if own.any? || selves.any? || hooked), (puts_definition if @puts)].compact
         prepend_definitions { defs.join(" ") } if defs.any?
       end
     rescue GiveUp
@@ -1164,6 +1177,8 @@ module SourceRewrite
     # 定義されたメソッドの一覧や、ない名前の呼び出しを見せるもの
     REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method_defined\?|public_method_defined\?|private_method_defined\?|respond_to\?|method_missing|respond_to_missing\?|instance_method|public_instance_method|define_method|source_location|__LINE__|caller|caller_locations|backtrace|const_defined\?|const_missing|constants|defined\?|send|public_send|__send__|refine)(?!\w)/n
     ORDER = /\b(?:ancestors|included_modules|instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method|constants|source_location|__LINE__|caller|caller_locations|backtrace|backtrace_locations|prepend|undef_method|remove_method|undef|refine)(?!\w)/n
+    # 定数を名前で調べるか、あるものを数えるか、定数を作るときに動くもの
+    BY_NAME = /\b(?:const_get|const_defined\?|constants|const_added|const_missing|const_source_location|remove_const|autoload|eval|binding|ObjectSpace)(?!\w)/n
     ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
     VISIBILITY = %i[private public protected module_function].freeze
 
@@ -1196,8 +1211,9 @@ module SourceRewrite
           name = defined_name(s) or next
           j = first[name]
           next first[name] = i if j.nil?
+          return @edits[s] = -> { "\n" * s.slice.count("\n") } if empty_again?(s, name)
           next if j == :blocked
-          return if space?(s) && merge(j, i)
+          return if space?(s) && (unused_opening?(j, i) || merge(j, i))
 
           # 移せない定義を飛び越えて、その後のものを移さない
           first[name] = :blocked
@@ -1205,6 +1221,26 @@ module SourceRewrite
       end
 
       def space?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+
+      # もうある名前を開くだけの、空の本体か。開き直しはフックも呼ばないので、どこにあっても消せる
+      def empty_again?(s, name)
+        return false unless space?(s) && s.body.nil?
+
+        up = @stmts.find { |x| defined_name(x) == name }
+        up.class == s.class && (s.is_a?(Prism::ModuleNode) || s.superclass.nil?)
+      end
+
+      # 空の `module M; end` を、次に開くまで誰も読まないか。読まなければ、はじめの定義を消して次の定義をはじめにする
+      def unused_opening?(j, i)
+        to, from = @stmts[j], @stmts[i]
+        return false unless to.is_a?(Prism::ModuleNode) && from.is_a?(Prism::ModuleNode) && to.body.nil? && !from.body.nil? && !code.match?(BY_NAME)
+
+        inner = descendants(to).to_a
+        return false if @stmts[0...i].any? { |s| descendants(s).any? { |n| (space?(n) || n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == to.name && !n.equal?(to) && inner.none? { _1.equal?(n) } } }
+
+        @edits[to] = -> { "\n" * to.slice.count("\n") }
+        true
+      end
 
       # 文が定義するクラス・モジュール・Struct の名前
       def defined_name(s)
