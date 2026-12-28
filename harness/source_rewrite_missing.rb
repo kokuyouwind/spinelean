@@ -65,7 +65,7 @@ module SourceRewrite
     # Ruby が値に暗黙に問い合わせる変換の名前
     CONVERSIONS = %i[to_ary to_a to_str to_hash to_proc to_int to_io to_path to_open to_sym to_regexp coerce exception deconstruct deconstruct_keys to_i to_f to_r to_c each call begin end].freeze
     # 足した def に名前を付けられる演算子。値は引数の数
-    OPERATORS = { :+ => 1, :- => 1, :* => 1, :/ => 1, :% => 1, :** => 1, :<< => 1, :>> => 1, :& => 1, :| => 1, :^ => 1, :< => 1, :> => 1, :<= => 1, :>= => 1, :[]= => 2, :-@ => 0, :+@ => 0, :~ => 0 }.freeze
+    OPERATORS = { :+ => 1, :- => 1, :* => 1, :/ => 1, :% => 1, :** => 1, :<< => 1, :>> => 1, :& => 1, :| => 1, :^ => 1, :< => 1, :> => 1, :<= => 1, :>= => 1, :[]= => 2, :=~ => 1, :-@ => 0, :+@ => 0, :~ => 0 }.freeze
     OBJECT = (Object.public_instance_methods - %i[pretty_print pretty_print_cycle pretty_print_inspect pretty_print_instance_variables to_json to_yaml]).freeze
     KERNEL = Object.private_instance_methods.freeze
 
@@ -229,7 +229,11 @@ module SourceRewrite
           next if m.nil?
           # send は、private なメソッドも呼ぶ
           next (@bare ||= []) << m if %i[send __send__].include?(n.name) && (tops.include?(m) || KERNEL.include?(m))
-          next (seen << m if may_miss?(n.receiver)) unless n.receiver.nil? && n.name == m
+          # `inject(:+)` は、要素に名前を送る
+          if %i[inject reduce].include?(n.name) && n.block.nil? && (last = arguments(n).last) && missing_flow.bits(n) | missing_flow.bits(n.receiver || n) != 0
+            seen.concat(names_of([last]) || written_names)
+          end
+          next (seen << m if may_miss?(n.receiver) || split_parameter?(n.receiver)) unless n.receiver.nil? && n.name == m
           # クラスの本体の self はクラス
           next unless enclosing(n, Prism::DefNode) || @owners.any?(&:singleton)
           next unless @nodes.any? { |k| space?(k) && families.include?(k.name) && k.location.start_offset <= n.location.start_offset && n.location.end_offset <= k.location.end_offset }
@@ -240,6 +244,8 @@ module SourceRewrite
           seen << m
         when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then may_miss?(n.receiver) && seen.push(n.read_name, n.write_name)
         when Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then may_miss?(n.receiver) && seen.push(:[], :[]=)
+          seen << n.binary_operator if n.respond_to?(:binary_operator)
+        when Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::ClassVariableOperatorWriteNode, Prism::ConstantOperatorWriteNode then missing_flow.own_target?(n) && seen << n.binary_operator
         when Prism::CallTargetNode then may_miss?(n.receiver) && seen << n.name
         when Prism::BlockArgumentNode
           call = @parent[n]
@@ -253,6 +259,20 @@ module SourceRewrite
 
       @tops = tops
       seen
+    end
+
+    # 文面にある Symbol と文字列のうち、メソッドの名前になるもの。計算した名前は数え上げられない
+    def written_names
+      raise GiveUp if code.match?(/\b(?:to_sym|intern)\b/n) || @nodes.of(Prism::InterpolatedSymbolNode, Prism::InterpolatedStringNode).any?
+
+      names_of(@nodes.of(Prism::SymbolNode, Prism::StringNode)).to_a.select { |m| m.match?(/\A[a-z_]\w*[?!]?\z/) || OPERATORS.key?(m) }
+    end
+
+    # 配列を分けて受け取るブロックの引数で、method_missing を持つものが中にあるもの（`[[o, 1]].map { |a, b| a - b }`）
+    def split_parameter?(r)
+      return false unless r.is_a?(Prism::LocalVariableReadNode) && missing_flow.bits(r) != 0
+
+      bindings(r)&.any? { |b| b.is_a?(Prism::RequiredParameterNode) && (@parent[b].is_a?(Prism::MultiTargetNode) || @parent[b].is_a?(Prism::ParametersNode) && @parent[@parent[b]].is_a?(Prism::BlockParametersNode) && @parent[b].compact_child_nodes.size > 1) }
     end
 
     # method_missing の中の `@o.send(name, …)` の name は、呼ばれた名前に決まる

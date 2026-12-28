@@ -138,6 +138,7 @@ check-multi: anonymous-record-check
 check-multi: argument-form-check
 check-multi: bare-call-check
 check-multi: block-argument-check
+check-multi: block-delivery-check
 check-multi: block-form-check
 check-multi: boundary-int-check
 check-multi: builtin-block-check
@@ -877,6 +878,11 @@ super-check:
 .PHONY: case-eq-check
 case-eq-check: $(LEAN_DEP)
 	$(CRUBY) harness/case_eq_check.rb
+
+# 組み込みのメソッドがブロックと lambda に値を渡すときの渡し方（harness/source_rewrite_block_delivery.rb・source_rewrite_procs.rb）のランダムな差分テスト（CRuby と意味論。固定シードの軽い版）
+.PHONY: block-delivery-check
+block-delivery-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_delivery_check.rb --count 800
 
 # ブロックの受け渡しの残りの書き換えの、ランダムな差分テスト（CRuby・意味論。docs/decisions/2026-12-27-block-forms.md）
 .PHONY: block-form-check

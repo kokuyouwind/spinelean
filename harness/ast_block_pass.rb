@@ -72,7 +72,7 @@ module SpinelAst
   end
 
   # recv・args・pe は読んだもの。もとの形 `recv.name(args, &pe)` を後に置く。読み替えられない名前なら nil
-  def block_pass(node, name, recv, args, pe)
+  def block_pass(node, name, recv, args, pe, own: true)
     return nil if node.safe_navigation?
 
     return pass_by_class(name, recv, args, pe) if PASS_BY_CLASS[name]&.first&.cover?(args.size) || PASS_UNUSED.values.any? { _1.include?(name) } || PASS_SELF.include?(name)
@@ -123,6 +123,11 @@ module SpinelAst
     end
     body = { t: "if", cond: { t: "not", arg: is_a[k, "Proc"] }, then: other,
              else: { t: "if", cond: plain, then: call[n], else: { t: "if", cond: hash, then: entry, else: rest } } }
+    # 同じ名前のメソッドを自分で定義したクラスには、k をそのまま渡す（`&b` で受け取るかもしれない）
+    if own && @class_methods.include?(name)
+      cs = user_defs(name)&.keys || @class_nodes.keys.select { |c| body_includes(class_body(@class_nodes[c])).include?("Enumerable") }
+      body = cs.reduce(body) { |acc, c| { t: "if", cond: is_a[r, c], then: { t: "send_proc", recv: r, name:, args: xs, block: k }, else: acc } }
+    end
     [source, [r, recv], *xs.zip(args), [k, pass_value(k, pe)]].compact.reverse.reduce(body) do |acc, (v, e)|
       { t: "seq", first: { t: "assign", name: v[:name], value: e }, second: acc }
     end
@@ -454,7 +459,7 @@ module SpinelAst
     vars = [*([r, recv] if recv)].each_slice(2).to_a + xs.zip(args) + [[k, pass_value(k, pe)]]
     plain = ->(extra) { recv ? { t: "send#{extra}", recv: r, name:, args: xs } : { t: "call#{extra}", name:, args: xs } }
     rest = plain["_proc"].merge(block: blk_value(k, ds))
-    others = recv ? (block_pass(node, name, r, xs, k) || pass_builtin(name, r, k, xs, rest)) : rest
+    others = recv ? (block_pass(node, name, r, xs, k, own: false) || pass_builtin(name, r, k, xs, rest)) : rest
     body = arms.reverse.reduce(others) do |acc, (c, n, _)|
       e = n ? yielded(k, n, plain, rest) : rest
       c ? { t: "if", cond: { t: "is_a", recv: r, class: c }, then: e, else: acc } : e

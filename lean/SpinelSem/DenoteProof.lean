@@ -3056,6 +3056,87 @@ theorem hashIterO_eventually {W : List Value → St → Outcome Value} {WF : Nat
     exact (catchBrkO_eventually (fun hc => blockLoop_eventually' (hashSkipW_eventually hb) hc) hc).mono
       fun F hF => by rw [hF]
 
+/-- ブロックつきの `sum` の congr。 -/
+theorem sumStopO_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value} {n n' : Nat}
+    {k : List Value → St → Outcome Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
+    (h : Conv (sumStopO blk next n k st)) : sumStopO blk' next n' k st = sumStopO blk next n k st := by
+  have iter (nx : Nat → St → Option Value) (hc : Conv (sumIterO blk nx n k st)) : sumIterO blk' nx n' k st = sumIterO blk nx n k st :=
+    catchBrkO_congr (sumLoop_congr hb n n' [] 0 st hn) (fun _ _ _ => rfl) hc
+  have h1 : Conv (sumIterO blk next n k st) := by
+    intro he
+    generalize hr : sumIterO blk next n k st = r at he
+    rcases r with ⟨e | v, s⟩
+    · cases he
+      exact h (by simp only [sumStopO, hr])
+    · cases he
+  unfold sumStopO at h ⊢
+  rw [iter next h1]
+  split
+  · rename_i m s hr
+    simp only [hr] at h
+    split
+    · rename_i hm
+      simp only [hm, if_true] at h
+      have h2 : Conv (sumLoop (sumOk k) blk next [] 0 n st) := by
+        intro he
+        generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at he h
+        rcases q with ⟨e | v, s'⟩
+        · cases he
+          exact h rfl
+        · cases he
+      rw [sumLoop_congr hb n n' [] 0 st hn h2]
+      split
+      · rename_i rs s' hq
+        simp only [hq] at h
+        exact iter _ h
+      · rfl
+    · rfl
+  · rfl
+
+/-- ブロックつきの `sum` の「十分大きい fuel」版。 -/
+theorem sumStopO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
+    {next : Nat → St → Option Value} {n : Nat} {k : List Value → St → Outcome Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
+    (h : Conv (sumStopO blk next n k st)) :
+    Eventually (fun F => sumStopO (BLK F) next F k st = sumStopO blk next n k st) := by
+  have iter (nx : Nat → St → Option Value) (hc : Conv (sumIterO blk nx n k st)) :
+      Eventually (fun F => sumIterO (BLK F) nx F k st = sumIterO blk nx n k st) :=
+    catchBrkO_eventually (fun hc => sumLoop_eventually' hb hc) hc
+  have h1 : Conv (sumIterO blk next n k st) := by
+    intro he
+    generalize hr : sumIterO blk next n k st = r at he
+    rcases r with ⟨e | v, s⟩
+    · cases he
+      exact h (by simp only [sumStopO, hr])
+    · cases he
+  have e1 := iter next h1
+  unfold sumStopO at h ⊢
+  generalize hr : sumIterO blk next n k st = r at h e1 ⊢
+  split at h
+  · rename_i m s
+    by_cases hm : m = sumStopMsg
+    · simp only [hm, if_true] at h ⊢
+      have h2 : Conv (sumLoop (sumOk k) blk next [] 0 n st) := by
+        intro he
+        generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at he h
+        rcases q with ⟨e | v, s'⟩
+        · cases he
+          exact h rfl
+        · cases he
+      have e2 := sumLoop_eventually' hb h2
+      generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at h e2 ⊢
+      split at h
+      · rename_i rs s'
+        exact ((e1.and e2).and (iter _ h)).mono fun F ⟨⟨a, b⟩, c⟩ => by simp only [a, hm, if_true, b]; exact c
+      · exact (e1.and e2).mono fun F ⟨a, b⟩ => by simp only [a, hm, if_true, b]
+    · exact e1.mono fun F a => by simp only [a, hm, if_false]
+  · rename_i hne
+    refine e1.mono fun F a => ?_
+    rw [a]
+    rcases r with ⟨e | v, s⟩
+    · cases e <;> first | rfl | exact absurd rfl (hne _ _)
+    · rfl
+
 theorem hashSumIterO_congr {W W' : List Value → St → Outcome Value} {n n' : Nat} {a : Nat}
     {k : List Value → St → Outcome Value} {st : St}
     (hb : ∀ ws s, Conv (W ws s) → W' ws s = W ws s) (hn : n ≤ n')
@@ -3065,8 +3146,8 @@ theorem hashSumIterO_congr {W W' : List Value → St → Outcome Value} {n n' : 
   · rfl
   · rename_i heq
     rw [heq] at h
-    have hc : Conv (catchBrkO (sumLoop _ (hashSkipW _ a W) (timesNext _) [] 0 n (hashIterSet (· + 1) a st)) (fun rs s => k (hashDropSkips _ a rs s) s)) := h
-    rw [catchBrkO_congr (sumLoop_congr (hashSkipW_congr hb) n n' [] 0 _ hn) (fun _ _ _ => rfl) hc]
+    have hc : Conv (sumStopO (hashSkipW _ a W) (timesNext _) n (fun rs s => k (hashDropSkips _ a rs s) s) (hashIterSet (· + 1) a st)) := h
+    rw [sumStopO_congr (hashSkipW_congr hb) hn hc]
 
 theorem hashSumIterO_eventually {W : List Value → St → Outcome Value} {WF : Nat → List Value → St → Outcome Value}
     {n : Nat} {a : Nat} {k : List Value → St → Outcome Value} {st : St}
@@ -3078,8 +3159,8 @@ theorem hashSumIterO_eventually {W : List Value → St → Outcome Value} {WF : 
   · exact Eventually.of fun _ => rfl
   · rename_i heq
     rw [heq] at h
-    have hc : Conv (catchBrkO (sumLoop _ (hashSkipW _ a W) (timesNext _) [] 0 n (hashIterSet (· + 1) a st)) (fun rs s => k (hashDropSkips _ a rs s) s)) := h
-    exact (catchBrkO_eventually (fun hc => sumLoop_eventually' (hashSkipW_eventually hb) hc) hc).mono
+    have hc : Conv (sumStopO (hashSkipW _ a W) (timesNext _) n (fun rs s => k (hashDropSkips _ a rs s) s) (hashIterSet (· + 1) a st)) := h
+    exact (sumStopO_eventually (hashSkipW_eventually hb) hc).mono
       fun F hF => by rw [hF]
 
 theorem hashEachO_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {a : Nat} {st : St}
@@ -4334,87 +4415,6 @@ theorem arySortBlockO_tame (mode : IntMode) (a : Nat) (bang : Bool) (st : St) : 
     | exact Tame.catchBrkO _ (sortBangO_tame _ _ _ (sortBlockModeO_tame _ _ _))
     | exact Tame.catchBrkO _ (sortBlockModeO_tame _ _ _)
     | exact Tame.const _
-
-/-- 配列・Range のブロックつきの `sum` の congr。 -/
-theorem sumStopO_congr {blk blk' : List Value → St → Outcome Value} {next : Nat → St → Option Value} {n n' : Nat}
-    {k : List Value → St → Outcome Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
-    (h : Conv (sumStopO blk next n k st)) : sumStopO blk' next n' k st = sumStopO blk next n k st := by
-  have iter (nx : Nat → St → Option Value) (hc : Conv (sumIterO blk nx n k st)) : sumIterO blk' nx n' k st = sumIterO blk nx n k st :=
-    catchBrkO_congr (sumLoop_congr hb n n' [] 0 st hn) (fun _ _ _ => rfl) hc
-  have h1 : Conv (sumIterO blk next n k st) := by
-    intro he
-    generalize hr : sumIterO blk next n k st = r at he
-    rcases r with ⟨e | v, s⟩
-    · cases he
-      exact h (by simp only [sumStopO, hr])
-    · cases he
-  unfold sumStopO at h ⊢
-  rw [iter next h1]
-  split
-  · rename_i m s hr
-    simp only [hr] at h
-    split
-    · rename_i hm
-      simp only [hm, if_true] at h
-      have h2 : Conv (sumLoop (sumOk k) blk next [] 0 n st) := by
-        intro he
-        generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at he h
-        rcases q with ⟨e | v, s'⟩
-        · cases he
-          exact h rfl
-        · cases he
-      rw [sumLoop_congr hb n n' [] 0 st hn h2]
-      split
-      · rename_i rs s' hq
-        simp only [hq] at h
-        exact iter _ h
-      · rfl
-    · rfl
-  · rfl
-
-/-- 配列・Range のブロックつきの `sum` の「十分大きい fuel」版。 -/
-theorem sumStopO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
-    {next : Nat → St → Option Value} {n : Nat} {k : List Value → St → Outcome Value} {st : St}
-    (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s))
-    (h : Conv (sumStopO blk next n k st)) :
-    Eventually (fun F => sumStopO (BLK F) next F k st = sumStopO blk next n k st) := by
-  have iter (nx : Nat → St → Option Value) (hc : Conv (sumIterO blk nx n k st)) :
-      Eventually (fun F => sumIterO (BLK F) nx F k st = sumIterO blk nx n k st) :=
-    catchBrkO_eventually (fun hc => sumLoop_eventually' hb hc) hc
-  have h1 : Conv (sumIterO blk next n k st) := by
-    intro he
-    generalize hr : sumIterO blk next n k st = r at he
-    rcases r with ⟨e | v, s⟩
-    · cases he
-      exact h (by simp only [sumStopO, hr])
-    · cases he
-  have e1 := iter next h1
-  unfold sumStopO at h ⊢
-  generalize hr : sumIterO blk next n k st = r at h e1 ⊢
-  split at h
-  · rename_i m s
-    by_cases hm : m = sumStopMsg
-    · simp only [hm, if_true] at h ⊢
-      have h2 : Conv (sumLoop (sumOk k) blk next [] 0 n st) := by
-        intro he
-        generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at he h
-        rcases q with ⟨e | v, s'⟩
-        · cases he
-          exact h rfl
-        · cases he
-      have e2 := sumLoop_eventually' hb h2
-      generalize hq : sumLoop (sumOk k) blk next [] 0 n st = q at h e2 ⊢
-      split at h
-      · rename_i rs s'
-        exact ((e1.and e2).and (iter _ h)).mono fun F ⟨⟨a, b⟩, c⟩ => by simp only [a, hm, if_true, b]; exact c
-      · exact (e1.and e2).mono fun F ⟨a, b⟩ => by simp only [a, hm, if_true, b]
-    · exact e1.mono fun F a => by simp only [a, hm, if_false]
-  · rename_i hne
-    refine e1.mono fun F a => ?_
-    rw [a]
-    rcases r with ⟨e | v, s⟩
-    · cases e <;> first | rfl | exact absurd rfl (hne _ _)
-    · rfl
 
 theorem blockSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
