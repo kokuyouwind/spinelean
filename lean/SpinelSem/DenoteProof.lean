@@ -1375,7 +1375,11 @@ theorem strSendO_congr {mode : IntMode} {inv inv' : String → List Value → St
       exact hi _ _ _ h
     · rename_i hg
       simp only [hg, ite_false] at h
-      exact primSendO_congr hi h
+      split
+      · rfl
+      · rename_i hx
+        simp only [hx, ite_false] at h
+        exact primSendO_congr hi h
 
 theorem strSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {s : String} {f : String} {vs : List Value} {st : St}
@@ -1393,7 +1397,11 @@ theorem strSendO_eventually {mode : IntMode} {inv : String → List Value → St
       exact hi _ _ _ h
     · rename_i hg
       simp only [hg, ite_false] at h
-      exact primSendO_eventually hi h
+      split
+      · exact Eventually.of fun _ => rfl
+      · rename_i hx
+        simp only [hx, ite_false] at h
+        exact primSendO_eventually hi h
 
 theorem strRefSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {a : Nat}
     {f : String} {vs : List Value} {st : St}
@@ -4091,7 +4099,7 @@ theorem strValBlockO_congr {blk blk' : List Value → St → Outcome Value} {n n
     (h : Conv (strValBlockO blk n v f vs st)) : strValBlockO blk' n' v f vs st = strValBlockO blk n v f vs st := by
   revert h
   unfold strValBlockO
-  split <;> first | exact fun h => strGsubBlkO_congr hb hn h | exact fun h => reGsubBlkO_congr hb hn h | exact fun h => reGsubBlkO_congr (mdWholeBlk_congr _ _ hb) hn h | exact fun h => reScanBlkO_congr hb hn h | exact fun h => strItemsO_congr hb hn h | exact fun h => strMatchBlkO_congr hb hn h | exact fun _ => rfl
+  split <;> first | exact fun h => strGsubBlkO_congr hb hn h | exact fun h => reGsubBlkO_congr hb hn h | exact fun h => reGsubBlkO_congr (mdWholeBlk_congr _ _ hb) hn h | exact fun h => reScanBlkO_congr hb hn h | exact fun h => strItemsO_congr hb hn h | exact fun h => strMatchBlkO_congr hb hn h | exact fun _ => rfl | (split <;> first | exact fun h => strUptoO_congr hb hn h | exact fun _ => rfl)
 
 theorem strValBlockO_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value}
     {n : Nat} {v : Value} {f : String} {vs : List Value} {st : St}
@@ -4100,7 +4108,7 @@ theorem strValBlockO_eventually {blk : List Value → St → Outcome Value} {BLK
     Eventually (fun F => strValBlockO (BLK F) F v f vs st = strValBlockO blk n v f vs st) := by
   revert h
   unfold strValBlockO
-  split <;> first | exact fun h => strGsubBlkO_eventually hb h | exact fun h => reGsubBlkO_eventually hb h | exact fun h => reGsubBlkO_eventually (mdWholeBlk_eventually _ _ hb) h | exact fun h => reScanBlkO_eventually hb h | exact fun h => strItemsO_eventually hb h | exact fun h => strMatchBlkO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl
+  split <;> first | exact fun h => strGsubBlkO_eventually hb h | exact fun h => reGsubBlkO_eventually hb h | exact fun h => reGsubBlkO_eventually (mdWholeBlk_eventually _ _ hb) h | exact fun h => reScanBlkO_eventually hb h | exact fun h => strItemsO_eventually hb h | exact fun h => strMatchBlkO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl | (split <;> first | exact fun h => strUptoO_eventually hb h | exact fun _ => Eventually.of fun _ => rfl)
 
 theorem intToO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {up : Bool} {a : Int} {w : Value}
     {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')

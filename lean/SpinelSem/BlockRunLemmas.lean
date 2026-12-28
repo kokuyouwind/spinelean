@@ -145,7 +145,9 @@ theorem isOut_timesHugeE (mode : IntMode) (c : String) (len cap : Nat) (n : Int)
   unfold timesHugeE
   split
   · rfl
-  · split <;> rfl
+  · split
+    · rfl
+    · split <;> rfl
 
 theorem isOut_argErr?_getD (c f : String) (vs : List Value) (d : Error) (hd : isOut d = false) :
     isOut ((argErr? c f vs).getD d) = false := by

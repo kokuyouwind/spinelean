@@ -28,8 +28,8 @@ theorem evalSend_str_end_with_utf8 (s t : String) :
   simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strArgChars?]
 
 /-- `ljust`・`rjust`・`center` の幅 w が `long` に収まり、2^30 以下なら、例外にも意味論の対象外にもならない。 -/
-theorem justErr?_none {which : Nat} {cs p : List Char} {w : Int} (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
-    justErr? which cs w p = none := by
+theorem justErr?_none {which : Nat} {cs p : List Char} {w : Int} {mode : IntMode} (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
+    justErr? which cs w p mode = none := by
   have hl : int64Ok w = true := by rw [int64Ok_eq, inInt64_iff]; omega
   unfold justErr?
   split
