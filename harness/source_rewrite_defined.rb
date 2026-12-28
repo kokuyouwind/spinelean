@@ -434,6 +434,9 @@ module SourceRewrite
       # 頭の名前がトップレベルのものだと言えるときだけ
       raise Unknown if CORE.include?(path[0].to_s) || definitions.any? { |_, p| p.size > 1 && p.last == path[0] }
 
+      # 途中の名前に別のものを代入し直していれば、書いたとおりの場所を指すとは限らない
+      raise Unknown if (1...path.size).any? { |k| definitions.any? { |d, p| p == path[0, k] && !SPACES.include?(d.class) } && definitions.any? { |d, p| p == path[0, k] && SPACES.include?(d.class) } }
+
       exact = found.select { |_, p| p == path }
       return written(exact.map(&:first), n) if exact.any?
       # 継承や include があれば、別の場所の定数が見えることがある。`A::String` は Object の定数を見ない

@@ -55,9 +55,21 @@ module SourceRewrite
 
         mark = temp
         uses.each { |x| @edits[x] = -> { renamed(x, "$#{mark}_#{x.name}") } }
+        descendants(n.body).grep(Prism::RescueNode).select { |c| uses.include?(c.reference) }.each { |c| caught(c, "$#{mark}_#{c.reference.name}") }
         descendants(n.body).grep(Prism::ImplicitNode).select { |i| uses.include?(i.value) }.each do |i|
           @edits[@parent[i]] = -> { "#{@parent[i].key.slice} $#{mark}_#{i.value.name}" }
         end
+      end
+    end
+
+    # `rescue K => $v` は、`rescue K; $v = $!`。意味論の rescue は、グローバル変数に入れない
+    def caught(c, name)
+      from = c.location.start_offset
+      cut = c.operator_loc.start_offset
+      at = c.reference.location.end_offset
+      from_body = (c.then_keyword_loc || c.reference.location).end_offset
+      @edits[c] = lambda do
+        render(from, cut, c.compact_child_nodes) + @src.byteslice(at...from_body) + "#{c.then_keyword_loc ? "" : ";"} #{name} = $!;" + render(from_body, c.location.end_offset, c.compact_child_nodes)
       end
     end
 

@@ -2160,6 +2160,8 @@ require_relative "source_rewrite_mixin_forms"
 require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
+require_relative "source_rewrite_namesakes"
+require_relative "source_rewrite_namespace_missing"
 require_relative "source_rewrite_namespaces"
 require_relative "source_rewrite_number_convert"
 require_relative "source_rewrite_object_ids"
@@ -2307,6 +2309,9 @@ module SourceRewrite
     BodyObjectPass,      # クラスの本体の `ONE = new(1)`（source_rewrite_body_objects.rb。NamespacePass の前）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
+    NestedLibraryPass,   # `App::OpenStruct` のような、ライブラリと同じ名前の中のクラスが外に出た後の LibraryPass（source_rewrite_namesakes.rb）
+    NestedSyncPass,      # 上と同じく、`App::Monitor` などが外に出た後の SyncPass（source_rewrite_namesakes.rb）
+    ClassTreePass,       # （2回目。`M::C.ancestors`。クラスが外に出て、名前が1つずつになった後）
     ClassTextPass,       # クラス自身の `def self.name`・`def self.to_s`・`def self.inspect`（source_rewrite_class_texts.rb）
     KindPass,            # `x.is_a?(k)`・`x.instance_of?(k)` と `x.is_a?(Class)` など（source_rewrite_kinds.rb）
     ClassEnumerablePass, # `extend Enumerable` したクラス（source_rewrite_class_enumerable.rb）

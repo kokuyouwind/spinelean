@@ -2446,6 +2446,19 @@ module SpinelAst
     nil
   end
 
+  # メソッドの中の name が、同じ本体の代入より先に動いて、外側の同じ名前の定数を読みうるか
+  def outer_const_first?(name, node)
+    return false unless @top_const_names.include?(name) || @class_nodes.key?(name) || @module_defs.key?(name) || Object.const_defined?(name)
+
+    nodes = class_body(@module_defs[@mod] || @class_nodes[@mod])
+    pos = node.location.start_offset
+    here = nodes.index { |n| n.location.start_offset <= pos && pos < n.location.end_offset }
+    set = nodes.index { |n| n.is_a?(Prism::ConstantWriteNode) && n.name.to_s == name }
+    return false if here.nil? || set.nil? || set <= here || !nodes[here].is_a?(Prism::DefNode)
+
+    nodes[here..set].any? { |n| !n.is_a?(Prism::DefNode) && !find_nodes(n, Prism::CallNode) { |c| c.is_a?(Prism::CallNode) && !(c.receiver.nil? && DECLARATIONS.include?(c.name)) }.empty? }
+  end
+
   # いま読んでいる本体の定数の式の中で、同じ本体の定数 name を代入する前に読むか（Ruby は外側の定数を探す）。
   # メソッドの中は、本体が動き終わってから呼ばれるものとして読む
   def const_read_early?(name, node)
@@ -3523,7 +3536,7 @@ module SpinelAst
       name = node.name.to_s
       # モジュール・クラスの本体の中では、その本体の定数を先に探す（字句のスコープ）
       if @mod && scope_const_names(@mod).include?(name)
-        raise Unsupported, "constant #{name} before its assignment in the body (#{loc(node)})" if const_read_early?(name, node)
+        raise Unsupported, "constant #{name} before its assignment in the body (#{loc(node)})" if const_read_early?(name, node) || outer_const_first?(name, node)
         return { t: "const", name: "#{@mod}::#{name}" }
       end
       # クラスの本体の中で、すぐ上のクラスたちの定数を指しうる名前は読まない（Ruby は継承した定数を探す）
@@ -4212,6 +4225,22 @@ module SpinelAst
       }.empty?
     end
   end
+
+  # かっこも引数もない呼び出し node が、同じ本体の `def self.name` より前に動きうるか
+  def late_function?(node, name)
+    return false unless node.variable_call? && @class_nodes.key?(@ctx[:mod])
+
+    body = class_body(@class_nodes[@ctx[:mod]])
+    pos = node.location.start_offset
+    here = body.index { |s| s.location.start_offset <= pos && pos < s.location.end_offset }
+    made = body.index { |s| s.is_a?(Prism::DefNode) && s.receiver.is_a?(Prism::SelfNode) && s.name.to_s == name }
+    return false if here.nil? || made.nil? || made <= here
+
+    body[here...made].any? { |s| !s.is_a?(Prism::DefNode) && !find_nodes(s, Prism::CallNode) { |c| c.is_a?(Prism::CallNode) && !(c.receiver.nil? && DECLARATIONS.include?(c.name)) }.empty? }
+  end
+
+  # 本体に書いて、このファイルのメソッドを呼ばないもの
+  DECLARATIONS = %i[attr_reader attr_writer attr_accessor private public module_function include extend].freeze
 
   # モジュールの中の呼び出しの name を、コードが動いた後で、クラスを開き直して定義するか。入れたクラスにまだないうちに動きうる
   def late_member?(name)
@@ -5221,7 +5250,7 @@ module SpinelAst
       return { t: "p", args: args } if name == "p"
       # モジュールの関数の本体（と本体の定数の式）では、モジュールの関数を先に探す
       if @ctx && @ctx[:sfuncs]&.include?(name)
-        return { t: "send", recv: conv_call("%class_const", { t: "str", v: @ctx[:mod] }), name: "%vcall", args: [{ t: "sym", v: name }] } if @class_names.include?(@ctx[:mod]) && late_vcall?(node, name)
+        return { t: "send", recv: conv_call("%class_const", { t: "str", v: @ctx[:mod] }), name: "%vcall", args: [{ t: "sym", v: name }] } if @class_names.include?(@ctx[:mod]) && (late_vcall?(node, name) || late_function?(node, name))
         return { t: "call", name: "#{@ctx[:mod]}.#{name}", args: args }
       end
       if (r = class_self_call(name, args, node))

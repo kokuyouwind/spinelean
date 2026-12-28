@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 # 入れ子のクラス・モジュールと、開き直しの書き換え（docs/decisions/2026-12-23-module-rewrite.md）
+require_relative "source_rewrite_namespace_missing"
+
 module SourceRewrite
   # 何行かの文を1行にする
   module OneLine
@@ -446,9 +448,12 @@ module SourceRewrite
   class NamespacePass < Pass
     include Prelude
     include ShownNames
+    include NamespaceMissing
 
     # 定数を名前で引く・一覧にする・定義の場所を見るもの
-    REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|class_exec|module_exec|instance_eval|instance_exec|eval|binding|ObjectSpace|Marshal|subclasses|ancestors|included_modules|instance_method|method|Ractor|refine|set_temporary_name|backtrace|caller|full_message|detailed_message|warn|YAML|require_relative)(?!\w)/n
+    REFLECTION = /\b(?:const_get|const_set|const_defined\?|constants|const_missing|const_source_location|remove_const|deprecate_constant|private_constant|public_constant|nesting|autoload|eval|binding|ObjectSpace|Marshal|subclasses|included_modules|Ractor|refine|set_temporary_name|backtrace|caller|full_message|detailed_message|YAML|require_relative)(?!\w)/n
+
+    TEXT_EVALS = %w[class_eval module_eval instance_eval].freeze
 
     # 定数1つ。kind は :space（クラス・モジュール）・:record（Struct.new などの結果）・:value。node は最初の定義、body は本体のノード
     Entity = Struct.new(:path, :kind, :node, :parent, :hoisted, :superclass, :includes) do
@@ -458,16 +463,24 @@ module SourceRewrite
 
     private
 
+    # 文面を渡す `class_eval("…")` などがありうるか。ブロックの中の定数は、書いた場所からたどる
+    def text_evals?
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).any? do |n|
+        next TEXT_EVALS.include?(n.unescaped) if n.is_a?(Prism::SymbolNode)
+
+        TEXT_EVALS.include?(n.name.to_s) && (n.arguments || !n.block.is_a?(Prism::BlockNode))
+      end
+    end
+
     def plan
       containers = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| space_node?(n) }
       return unless containers.any? { |n| nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode) } || @nodes.of(Prism::ConstantPathNode, Prism::ConstantPathWriteNode).any? { |n| rooted?(n) || n.is_a?(Prism::ConstantPathWriteNode) }
       return if code.match?(REFLECTION)
       # 標準ライブラリのクラスを開き直すもの。中のクラスは、このファイルのものとは限らない
       return if @src.b.match?(/\brequire\b[ (]*["']erb["']/n) && containers.any? { |n| n.name == :ERB }
-      # `class_eval do ... end` の中の定数は、書いた場所からたどる
-      return if @nodes.grep(Prism::CallNode).any? { |n| %i[class_eval module_eval].include?(n.name) && (n.arguments || !n.block.is_a?(Prism::BlockNode)) }
-      # フックに渡るクラスの名前は、どこに出るかを追わない。出すのがモジュールだけなら、名前は変わらない
-      return if @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) } && containers.any? { |n| n.is_a?(Prism::ClassNode) && (nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode)) }
+      return if text_evals?
+      # フックに渡るクラスは、名前がどこに出るかを追えない。出すのがモジュールだけなら、名前は変わらない
+      @flows = hooked = @nodes.grep(Prism::DefNode).any? { |d| HOOKS.include?(d.name) } && containers.any? { |n| n.is_a?(Prism::ClassNode) && (nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode)) }
 
       # BasicObject を継承したクラスの中では、`::X` と `X` が違う
       return if @src.include?("BasicObject") && @nodes.grep(Prism::ConstantPathNode).any? { rooted?(_1) }
@@ -475,13 +488,16 @@ module SourceRewrite
       @table = {}
       @scopes = {}.compare_by_identity
       @homes = {}.compare_by_identity
+      @main = Entity.new([], :space, @root, nil, false, nil, [])
       define(@root, [])
+      main_includes
       raise GiveUp unless containers.all? { @homes.key?(_1) }
       raise GiveUp if core_homes_open?
 
       link
       hoist
       references
+      defined_answers
       containers.each { |n| @edits[n] = -> { container_text(n) } if split?(n) }
       @records = @table.any? { |_, e| e.hoisted && e.kind == :record }
       if @table.any? { |_, e| e.hoisted && e.kind != :value }
@@ -495,7 +511,7 @@ module SourceRewrite
         names
         own.each { |n| name_back(n) unless @edits[n] }
         # 名前の変わったクラスの self を読んでよい印（harness/ast_class_body.rb の class_self が見る）
-        defs = [("def #{NAMES_BACK} = nil;" if own.any? || selves.any?), (puts_definition if @puts)].compact
+        defs = [("def #{NAMES_BACK} = nil;" if own.any? || selves.any? || hooked), (puts_definition if @puts)].compact
         prepend_definitions { defs.join(" ") } if defs.any?
       end
     rescue GiveUp
@@ -504,17 +520,52 @@ module SourceRewrite
 
     NAMES_BACK = "#{PREFIX}names_back"
 
-    # 出したクラスそのものを指す self か（クラスの本体か、クラスの関数の中）
+    # 出したクラスを指しうる self か（クラスの本体と、出したクラスから呼べる関数の中）
     def hoisted_self?(n)
       # `def self.f` と `class << self` の self は、書いた形でしかない
-      return false if (up = @parent[n]).is_a?(Prism::DefNode) && up.receiver.equal?(n) || up.is_a?(Prism::SingletonClassNode)
+      return false if (up = @parent[n]).is_a?(Prism::DefNode) && up.receiver.equal?(n) || up.is_a?(Prism::SingletonClassNode) || outer_self?(n)
+      return false if hoisted_classes.empty?
+      return true if enclosing(n, Prism::BlockNode, Prism::LambdaNode) && code.match?(SELF_BLOCKS)
 
-      d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode)
-      return false if d.nil? || d.is_a?(Prism::DefNode) && !singleton_def?(d)
-
-      c = d.is_a?(Prism::DefNode) ? enclosing(d, Prism::ClassNode, Prism::ModuleNode) : d
-      c.is_a?(Prism::ClassNode) && @homes[c].hoisted
+      case d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode)
+      when Prism::ClassNode then @homes[d].hoisted
+      when Prism::DefNode then hoisted_receiver?(d)
+      else false
+      end
     end
+
+    # self を替えて動くブロックを受け取るもの
+    SELF_BLOCKS = /\b(?:instance_eval|instance_exec|class_eval|class_exec|module_eval|module_exec|define_method|define_singleton_method|Class\.new)\b/n
+    # クラスそのものも、ここに足したメソッドを受け継ぐ
+    ABOVE_CLASSES = %i[Class Module Object Kernel BasicObject].freeze
+
+    def hoisted_classes = @hoisted_classes ||= @table.each_value.select { |e| e.hoisted && e.kind != :value && !e.node.is_a?(Prism::ModuleNode) }
+
+    # 出したクラスが、関数 d を自分の関数として呼べるか
+    def hoisted_receiver?(d)
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
+      return true if c.nil? || ABOVE_CLASSES.include?(c.name) || d.receiver && !d.receiver.is_a?(Prism::SelfNode)
+      return code.match?(/\bextend\b|\bsingleton_class\b|\bclass\s*<</n) && !d.receiver if c.is_a?(Prism::ModuleNode)
+
+      singleton_def?(d) && hoisted_classes.any? { |e| below?(e, @homes[c]) }
+    end
+
+    def below?(e, up, seen = [])
+      return true if e.equal?(up)
+      return false if e.nil? || seen.any? { _1.equal?(e) }
+      # `class C < f(B)` の上は、文面からは決まらない
+      return true if e.superclass.nil? && e.node.is_a?(Prism::ClassNode) && e.node.superclass.is_a?(Prism::CallNode)
+
+      below?(e.superclass, up, [*seen, e])
+    end
+
+    def show_call(n, own)
+      # クラスを並べた配列（答えは、後の ClassTreePass が出した先の名前で書く）と、owner や receiver でクラスが取れる値
+      @flows = true if %i[ancestors method instance_method].include?(n.name)
+      super
+    end
+
+    def texted_call?(c) = super || c.is_a?(Prism::CallNode) && c.receiver.nil? && c.name == :warn
 
     def plain?(n) = !(n.is_a?(Prism::SelfNode) && hoisted_self?(n)) && super
 
@@ -661,7 +712,8 @@ module SourceRewrite
       @scopes[cp] = scopes
       cp.compact_child_nodes.each { define(_1, scopes) }
       if node.is_a?(Prism::ClassNode) && node.superclass
-        raise GiveUp if descendants(node.superclass).any?(Prism::SelfNode)
+        # `class Child < self` の self は、書いた場所のクラス
+        raise GiveUp if descendants(node.superclass).any?(Prism::SelfNode) && !(outer_self?(node.superclass) && scopes.any? && @table[scopes.first].node.is_a?(Prism::ClassNode))
 
         define(node.superclass, scopes)
         e.superclass ||= [node.superclass, scopes]
@@ -671,6 +723,19 @@ module SourceRewrite
         next unless s.is_a?(Prism::CallNode) && %i[include prepend].include?(s.name) && s.receiver.nil?
 
         (s.arguments&.arguments || []).each { |a| e.includes << [a, [path] + scopes] }
+      end
+    end
+
+    # トップレベルの文に書いた `include M`
+    def main_includes
+      tops = @root.statements.body
+      @nodes.of(Prism::CallNode).each do |c|
+        next unless c.name == :include && (c.receiver.nil? && enclosing(c, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).nil? || c.receiver && c.receiver.slice.delete_prefix("::") == "Object")
+
+        # いつ入るかわからない
+        raise GiveUp unless tops.any? { _1.equal?(c) }
+
+        (c.arguments&.arguments || []).each { |a| @main.includes << [a, []] }
       end
     end
 
@@ -714,7 +779,7 @@ module SourceRewrite
 
     # 祖先をたどれるように、superclass と include を定義の行き先に替える。Ruby と同じく書いた順に決めるので、前に決まった祖先の定数も見える
     def link
-      jobs = @table.values.flat_map do |e|
+      jobs = [@main, *@table.values].flat_map do |e|
         out = e.includes.map { |a, s| [a, s, e, :include] }
         out << [*e.superclass, e, :superclass] if e.superclass
         e.superclass = nil
@@ -730,38 +795,86 @@ module SourceRewrite
           @mixins[e] << a if kind == :include
           next if t.nil?
 
+          t = aliased(t) || t
           kind == :superclass ? e.superclass = t : e.includes.unshift(t)
         end
       end
     end
 
-    def target(node, scopes, inherit: true)
-      return resolve(node, scopes, inherit:) if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+    # `class Child < self` の self か
+    def outer_self?(n) = n.is_a?(Prism::SelfNode) && (up = @parent[n]).is_a?(Prism::ClassNode) && up.superclass.equal?(n)
 
-      nil
+    def target(node, scopes, inherit: true, at: node)
+      return resolve(node, scopes, inherit:, at:) if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+      @table[scopes.first] if outer_self?(node)
     end
 
-    # 定数の参照の行き先（表にないもの、組み込みの定数などは nil）。inherit: false なら祖先の定数は探さない（祖先を決めるときに使う）
-    def resolve(node, scopes, inherit: true)
+    # 定数の参照の行き先（表にないもの、組み込みの定数などは nil）。inherit: false なら祖先の定数は探さない（祖先を決めるときに使う）。
+    # at は、参照を読むところ
+    def resolve(node, scopes, inherit: true, at: node)
       if node.is_a?(Prism::ConstantReadNode)
-        scopes.each { |s| e = @table[s + [node.name]] and return e }
-        return (inherit && scopes.first && inherited_const(@table[scopes.first], node.name)) || @table[[node.name]]
+        scopes.each { |s| e = made(s + [node.name], at) and return e }
+        return (inherit && scopes.first && inherited_const(@table[scopes.first], node.name, at)) || top_const(node.name, at, inherit)
       end
-      return @table[[node.name]] if node.parent.nil?
+      return top_const(node.name, at, inherit) if node.parent.nil?
 
-      up = target(node.parent, scopes, inherit:)
-      return @table[static_path(node)] if up.nil? && (home = static_path(node.parent)) && core_home?(home)
+      up = target(node.parent, scopes, inherit:, at:)
+      return top_const(node.name, at, inherit) if up.nil? && object?(node.parent)
+      return made(static_path(node), at) if up.nil? && (home = static_path(node.parent)) && core_home?(home)
 
-      up && up.kind != :value ? @table[up.path + [node.name]] || (inherit ? inherited_const(up, node.name) : nil) : nil
+      up = aliased(up) || up
+      up && up.kind != :value ? made(up.path + [node.name], at) || (inherit ? inherited_const(up, node.name, at) : nil) : nil
     end
 
-    def inherited_const(e, name, seen = {})
+    # トップレベルの定数。`include M` をトップレベルに書けば、M の定数もどこからでも見える
+    def top_const(name, at, inherit)
+      made([name], at) || (inherit && !@main.includes.empty? ? inherited_const(@main, name, at) : nil)
+    end
+
+    # 組み込みの Object そのものの名前か
+    def object?(n) = static_path(n) == [:Object] && @table.none? { |p, _| p.last == :Object }
+
+    # 定数 path。at を読むときにまだないとわかれば nil
+    def made(path, at)
+      e = @table[path] or return
+      e if !in_order?(at) || made_at(e) <= at.location.start_offset
+    end
+
+    # e ができる位置。代入は右辺を計算した後、クラスは superclass を読んだ後
+    def made_at(e)
+      n = e.node
+      (n.is_a?(Prism::ClassNode) && n.superclass || (space_node?(n) ? n.constant_path : n)).location.end_offset
+    end
+
+    # ファイルを上から読むときに、書いた場所で1度だけ動くか
+    def in_order?(n)
+      (@in_order ||= {}.compare_by_identity).fetch(n) { @in_order[n] = !code.match?(/\bretry\b/n) && enclosing(n, *LATER).nil? }
+    end
+
+    LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode].freeze
+
+    # `Alias = M::C` の Alias の、このファイルのクラス・モジュール。別名でなければ nil
+    def aliased(e, seen = [])
+      return if e.nil? || e.kind != :value || seen.include?(e)
+
+      v = e.node.value
+      return unless v.is_a?(Prism::ConstantReadNode) || v.is_a?(Prism::ConstantPathNode)
+
+      to = resolve(v, @scopes[v])
+      to.nil? || to.kind != :value ? to : aliased(to, [*seen, e])
+    end
+
+    # n を読むときには、別名 e の代入が動いているか
+    def alias_made?(e, n) = in_order?(n) || settled?(e.node, n)
+
+    def inherited_const(e, name, at, seen = {})
       # 同じモジュールに何本もの道で着くので、調べたものは全体で覚える
       return nil if e.nil? || seen[e.path]
 
       seen[e.path] = true
       [*e.includes, e.superclass].compact.each do |u|
-        found = @table[u.path + [name]] || inherited_const(u, name, seen)
+        found = made(u.path + [name], at) || inherited_const(u, name, at, seen)
         return found if found
       end
       nil
@@ -798,15 +911,31 @@ module SourceRewrite
       end
     end
 
-    # `X = Float::INFINITY`・`X = Y` のように、クラスでないとわかる定数か
+    # `X = Float::INFINITY`・`X = Y` のように、値がわかる定数か。クラス・モジュールの別名は、このファイルのものか、組み込みのもの
     def plain_constant!(e, v)
+      return if aliased(e)
+
       path = static_path(v) or raise GiveUp
       found = resolve(v, @scopes[v])
-      return if found && found.kind == :value && !found.equal?(e) && constant?(found.node.value) && found.node.location.end_offset < e.node.location.start_offset
+      return if found && found.kind == :value && !found.equal?(e) && (constant?(found.node.value) || core_alias(found))
       raise GiveUp if found || @table.key?(path.first(1)) || !CORE_NAMES.include?(path[0])
 
-      value = path.reduce(Object) { |m, k| m.is_a?(Module) && m.const_defined?(k, false) && !m.autoload?(k, false) ? m.const_get(k, false) : raise(GiveUp) }
-      raise GiveUp if value.is_a?(Module)
+      value = core_value(path) or raise GiveUp
+      raise GiveUp if value.is_a?(Module) && !core_alias(e)
+    end
+
+    # 組み込みの定数 path の値。なければ nil
+    def core_value(path) = path.reduce(Object) { |m, k| m.is_a?(Module) && m.const_defined?(k, false) && !m.autoload?(k, false) ? m.const_get(k, false) : (return nil) }
+
+    # `Error = ArgumentError` の Error の、組み込みのクラスの名前。このファイルに同じ名前の定数があれば nil
+    def core_alias(e, seen = [])
+      return if e.kind != :value || seen.include?(e) || !(v = e.node.value).is_a?(Prism::ConstantReadNode) && !v.is_a?(Prism::ConstantPathNode)
+
+      found = resolve(v, @scopes[v])
+      return core_alias(found, [*seen, e]) if found
+
+      path = static_path(v)
+      path.join("::") if path && CORE_NAMES.include?(path[0]) && @table.none? { |p, _| p.last == path[0] } && core_value(path).is_a?(Module)
     end
 
     CVARS = [Prism::ClassVariableReadNode, Prism::ClassVariableWriteNode, Prism::ClassVariableTargetNode, Prism::ClassVariableOperatorWriteNode,
@@ -829,6 +958,7 @@ module SourceRewrite
       when Prism::ConstantReadNode, Prism::ConstantPathNode
         return false if @parent[n].is_a?(Prism::ConstantPathNode)
         e = resolve(n, @scopes[n])
+        e = aliased(e) || e
         !e.nil? && e.hoisted && e.kind != :value
       else false
       end
@@ -855,16 +985,21 @@ module SourceRewrite
         when Prism::ConstantReadNode, Prism::ConstantPathNode then reference(n)
         end
       end
+      @nodes.of(Prism::SelfNode).each { |n| (e = target(n, @scopes[n])) && @edits[n] = -> { final(e) } if outer_self?(n) }
     end
 
     def reference(n)
       par = @parent[n]
       # 大きい方の `A::B` で書き換える。定義の名前は container_text が書く
       return if par.is_a?(Prism::ConstantPathNode) || par.is_a?(Prism::ConstantPathWriteNode) || (space_node?(par) && par.constant_path.equal?(n))
+      # `defined?(X)` は、値を読まない
+      return if enclosing(n, Prism::DefinedNode)
 
       scopes = @scopes[n]
       # 組み込みのモジュールの中では、そのモジュールの定数（`module Math` の中の PI）が、外の同じ名前の定数より先に見つかる
       raise GiveUp if n.is_a?(Prism::ConstantReadNode) && scopes.any? { core_const?(_1, n.name) && !placed?(_1) }
+
+      return if missing_reference(n, scopes)
 
       new = reference_text(n, scopes)
       @edits[n] = -> { new } unless new == n.slice
@@ -874,10 +1009,10 @@ module SourceRewrite
       e = resolve(n, scopes)
       raise GiveUp if unsettled?(n, scopes, e)
       # `::X` は `X` と書くので、中や祖先に残る同じ名前の定数があれば、そちらになる
-      raise GiveUp if rooted?(n) && scopes.any? && [@table[scopes.first + [n.name]], inherited_const(@table[scopes.first], n.name)].any? { |x| x && !x.hoisted }
+      raise GiveUp if rooted?(n) && scopes.any? && [@table[scopes.first + [n.name]], inherited_const(@table[scopes.first], n.name, n)].any? { |x| x && !x.hoisted }
       if e.nil?
         if n.is_a?(Prism::ConstantPathNode)
-          return n.slice if static_path(n).nil?
+          return n.slice if static_path(n).nil? || library_const?(n)
           # 行き先のわからない定数（const_missing・条件つきの include など、NameError になるもの）
           raise GiveUp if n.parent && target(n.parent, scopes)
           raise GiveUp if n.parent.nil? && !CORE_NAMES.include?(n.name)
@@ -886,20 +1021,45 @@ module SourceRewrite
           return n.name.to_s if n.parent.nil?
           # 組み込みのクラスにこのファイルで足した定数は、どこで足したかを追わない
           raise GiveUp unless builtin_const?(static_path(n))
+          return file_flag(n) if file_flag(n)
 
           return "#{reference_text(n.parent, scopes)}::#{n.name}"
         end
         # ARGV などは、このファイルが定義していなければ、どこに書いても組み込みのもの
-        raise GiveUp unless CORE_NAMES.include?(n.name) || %i[ARGV ENV STDIN STDOUT STDERR].include?(n.name)
+        raise GiveUp unless CORE_NAMES.include?(n.name) || %i[ARGV ENV STDIN STDOUT STDERR].include?(n.name) || library_const?(n) || n.name.to_s.include?(PREFIX)
 
         return n.name.to_s
       end
-      raise GiveUp if early?(n, e)
+      raise GiveUp if early?(n, e) || through_unmade_alias?(n, scopes)
+      to = alias_text(n, scopes, e)
+      return to if to
       # 自分の本体の定数は、書いたとおりの名前で読める
       return n.name.to_s if n.is_a?(Prism::ConstantReadNode) && !e.hoisted && (e.parent.empty? || e.parent == scopes.first)
 
       e.parent.empty? || e.hoisted ? final(e) : "#{final(@table[e.parent])}::#{e.leaf}"
     end
+
+    # `Alias::X` の Alias が、n を読むときにまだないことがあるか
+    def through_unmade_alias?(n, scopes)
+      return false unless n.is_a?(Prism::ConstantPathNode) && n.parent && (up = target(n.parent, scopes, at: n))
+
+      aliased(up) && !alias_made?(up, n) || through_unmade_alias?(n.parent, scopes)
+    end
+
+    # 別名 e の代わりに書く、クラスの名前。別名のままにするなら nil
+    def alias_text(n, scopes, e)
+      return unless e.kind == :value && alias_made?(e, n)
+
+      to = aliased(e)
+      return (core_alias(e) if e.hoisted) if to.nil?
+      # 中や祖先に残る同じ名前の定数があれば、そちらになる
+      return if to.parent.empty? && scopes.any? && (scopes.any? { |s| @table[s + [to.leaf]]&.then { |x| !x.hoisted } } || inherited_const(@table[scopes.first], to.leaf, n)&.then { |x| !x.hoisted })
+
+      to.parent.empty? || to.hoisted ? final(to) : "#{final(@table[to.parent])}::#{to.leaf}"
+    end
+
+    # `IO::RDONLY`・`File::Constants::CREAT` の数。FilePass は、中のクラスに `File` という名前があるファイルを読まない
+    def file_flag(n) = n.name.match?(/\A[A-Z_]+\z/) && %i[IO File].include?(static_path(n)[0]) && Object.const_get(static_path(n).join("::")).then { |v| v.to_s if v.is_a?(Integer) }
 
     # path が組み込みのクラス・モジュールで、Object の定数でない name を（祖先からでも）持つか
     # ErrnoPass の `Errno` と、IoBufferPass の `IO::Buffer` を入れる IO と、FilePass の `File::Stat` を入れる File か。組み込みのものは残っていない
@@ -912,7 +1072,12 @@ module SourceRewrite
     end
 
     def builtin_const?(path)
-      path.reduce(Object) { |m, k| m.is_a?(Module) && m.const_defined?(k, m.equal?(Object)) ? m.const_get(k) : (return false) }
+      # `IO::RDONLY` は、IO が include した File::Constants のもの。`IO::String` は Object の定数を見ない
+      path.reduce(Object) do |m, k|
+        return false unless m.is_a?(Module) && (m.equal?(Object) || (m.ancestors - Object.ancestors + [m]).any? { _1.const_defined?(k, false) }) && m.const_defined?(k)
+
+        m.const_get(k)
+      end
       true
     end
 
@@ -928,14 +1093,28 @@ module SourceRewrite
       return true if @linked.key?(n) && !@linked[n].equal?(e)
 
       borrowed = !resolve(n, scopes, inherit: false).equal?(e)
+      # 動くかどうかが決まらない include があれば、祖先から見える別の定数が先に見つかることがある
+      return true if stray_mixins? && !(n.is_a?(Prism::ConstantReadNode) && e && scopes.include?(e.parent)) && @table.any? { |p, x| p.last == n.name && !x.equal?(e) && !x.parent.empty? }
+
       # 祖先の定数なら、あとの include で先に見つかるものが変わる
-      mixins = borrowed ? ancestry([scopes.first, static_path(n)&.slice(0..-2)].compact.filter_map { @table[_1] }).flat_map { @mixins[_1] } : []
+      mixins = borrowed ? ancestry([@main, *[scopes.first, static_path(n)&.slice(0..-2)].compact.filter_map { @table[_1] }]).flat_map { @mixins[_1] } : []
       if enclosing(n, Prism::DefNode).nil?
         mixins.any? { |a| a.location.start_offset > n.location.start_offset }
       else
         same = e && (CORE_NAMES.include?(e.leaf) || @table.count { |path, _| path.last == e.leaf } > 1)
+        # まだないときの NameError の文面には、読んだところのクラスの名前が入る
+        same ||= e && scopes.first && !scopes.first.empty? && e.parent != scopes.first && code.match?(/\brescue\b/n)
         (same && !settled?(e.node, n)) || mixins.any? { !settled?(_1, n) }
       end
+    end
+
+    # クラスの本体とトップレベルに直接書いた `include M` のほかに、include・prepend をするところがあるか
+    def stray_mixins?
+      return @stray_mixins unless @stray_mixins.nil?
+
+      known = [*@mixins.each_value, []].flatten(1)
+      @stray_mixins = code.match?(/:(?:include|prepend)\b|\b(?:append|prepend)_features\b/n) ||
+                      @nodes.of(Prism::CallNode).any? { |c| %i[include prepend].include?(c.name) && !(c.arguments&.arguments || []).all? { |a| known.any? { _1.equal?(a) } || a.is_a?(Prism::StringNode) } }
     end
 
     def ancestry(from)
@@ -975,26 +1154,41 @@ module SourceRewrite
       (space_node?(s) && (@homes[s].hoisted || @homes[s].parent.empty?)) || (s.is_a?(Prism::ConstantWriteNode) && @table[@scopes[s].first + [s.name]].hoisted)
     end
 
+    # 本体の初めの、出すものの並びが、n 自身の名前をまだ使わないか（後に、残す文があるときだけ）
+    def late_open?(n, stmts)
+      out = stmts.take_while { moved?(_1) }
+      return false if out.empty? || out.size == stmts.size || !@homes[n].node.equal?(n)
+
+      # 出すものの中で動く文が、前に書いたメソッドを通して n を読むことがある
+      return false if @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |x| x.name == n.name && x.location.start_offset < n.location.start_offset }
+
+      out.none? { |s| descendants(s).any? { |x| outer_self?(x) || (x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode)) && @scopes[x] && @homes[n].equal?(resolve(x, @scopes[x])) } }
+    end
+
     # 出すものの前で本体を閉じ、後にまだ文があれば開き直す
     def container_text(n)
       keyword = n.is_a?(Prism::ClassNode) ? "class" : "module"
       name = final(@homes[n])
-      out = +"#{keyword} #{name}".b
+      head = "#{keyword} #{name}".b
       sup = n.superclass if n.is_a?(Prism::ClassNode)
-      out << " < " << text(sup) if sup
+      head << " < " << text(sup) if sup
       pos = (sup || n.constant_path).location.end_offset
-      open = true
-      state = nil
       stmts = n.body&.body || []
+      # 出すものから始まる本体は、出した後で開く。空の `module M; end` を前に置くと、M を2度開くことになる
+      open = !late_open?(n, stmts)
+      out = open ? head.dup : +"".b
+      opener = open ? "#{keyword} #{name}" : head
+      state = nil
       stmts.each_with_index do |s, i|
         gap = render(pos, s.location.start_offset, [])
-        gap = ";#{gap}" if i.zero? && !gap.include?("\n") && !gap.include?(";")
+        gap = ";#{gap}" if i.zero? && open && !gap.include?("\n") && !gap.include?(";")
         out << gap
         if moved?(s)
           out << "end; " if open
           open = false
         elsif !open
-          out << "#{keyword} #{name}; #{state}"
+          out << opener << "; #{state}"
+          opener = "#{keyword} #{name}"
           open = true
         end
         out << text(s)
@@ -1018,6 +1212,8 @@ module SourceRewrite
     # 定義されたメソッドの一覧や、ない名前の呼び出しを見せるもの
     REFLECTION = /\b(?:instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method_defined\?|public_method_defined\?|private_method_defined\?|respond_to\?|method_missing|respond_to_missing\?|instance_method|public_instance_method|define_method|source_location|__LINE__|caller|caller_locations|backtrace|const_defined\?|const_missing|constants|defined\?|send|public_send|__send__|refine)(?!\w)/n
     ORDER = /\b(?:ancestors|included_modules|instance_methods|public_methods|singleton_methods|private_instance_methods|methods|method|constants|source_location|__LINE__|caller|caller_locations|backtrace|backtrace_locations|prepend|undef_method|remove_method|undef|refine)(?!\w)/n
+    # 定数を名前で調べるか、あるものを数えるか、定数を作るときに動くもの
+    BY_NAME = /\b(?:const_get|const_defined\?|constants|const_added|const_missing|const_source_location|remove_const|autoload|eval|binding|ObjectSpace)(?!\w)/n
     ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
     VISIBILITY = %i[private public protected module_function].freeze
 
@@ -1050,8 +1246,9 @@ module SourceRewrite
           name = defined_name(s) or next
           j = first[name]
           next first[name] = i if j.nil?
+          return @edits[s] = -> { "\n" * s.slice.count("\n") } if empty_again?(s, name)
           next if j == :blocked
-          return if space?(s) && merge(j, i)
+          return if space?(s) && (unused_opening?(j, i) || merge(j, i))
 
           # 移せない定義を飛び越えて、その後のものを移さない
           first[name] = :blocked
@@ -1059,6 +1256,26 @@ module SourceRewrite
       end
 
       def space?(n) = n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+
+      # もうある名前を開くだけの、空の本体か。開き直しはフックも呼ばないので、どこにあっても消せる
+      def empty_again?(s, name)
+        return false unless space?(s) && s.body.nil?
+
+        up = @stmts.find { |x| defined_name(x) == name }
+        up.class == s.class && (s.is_a?(Prism::ModuleNode) || s.superclass.nil?)
+      end
+
+      # 空の `module M; end` を、次に開くまで誰も読まないか。読まなければ、はじめの定義を消して次の定義をはじめにする
+      def unused_opening?(j, i)
+        to, from = @stmts[j], @stmts[i]
+        return false unless to.is_a?(Prism::ModuleNode) && from.is_a?(Prism::ModuleNode) && to.body.nil? && !from.body.nil? && !code.match?(BY_NAME)
+
+        inner = descendants(to).to_a
+        return false if @stmts[0...i].any? { |s| descendants(s).any? { |n| (space?(n) || n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == to.name && !n.equal?(to) && inner.none? { _1.equal?(n) } } }
+
+        @edits[to] = -> { "\n" * to.slice.count("\n") }
+        true
+      end
 
       # 文が定義するクラス・モジュール・Struct の名前
       def defined_name(s)
