@@ -141,6 +141,8 @@ module SourceRewrite
       return stop(n) if steps_of_hash?(r) && (n.arguments && %i[min_by max_by].include?(n.name) || literal_lambda(n) && !FORCED.include?(n.name))
       return struct_to_h(n) if n.name == :to_h && @src.include?("Struct") && !exact?(shape_node(n)) && struct_to_h?(n)
 
+      return stop_if(n, "%s.is_a?(Enumerator)") if shared_by_unknown?(n, r)
+
       lambda = literal_lambda(n)
       lambda ? given(n, lambda) : passed(n)
     end
@@ -349,6 +351,14 @@ module SourceRewrite
       return shared_shapes? == :yes if SHARED.include?(n.name)
 
       %i[map collect each].include?(n.name) && n.arguments.nil? && blockless?(resolve(n.receiver), SHARED) && shared_shapes? == :yes
+    end
+
+    # 受け手が文面からわからず、配列を使い回す Enumerator かもしれない呼び出しに、必須の引数のないブロックを渡すか
+    def shared_by_unknown?(n, r)
+      return false unless %i[map collect each].include?(n.name) && n.arguments.nil? && (b = shape_node(n)) && shared_somewhere?
+      return false if r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::HashNode) || r.is_a?(Prism::RangeNode) || called_class?(r) || blockless?(r, TWO_VALUES)
+
+      n.block.is_a?(Prism::BlockNode) ? lone_optional?(b) : n.name != :each && optionals_only?(b)
     end
 
     def shared(n)

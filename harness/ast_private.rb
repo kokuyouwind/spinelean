@@ -29,7 +29,7 @@ module SpinelAst
     # メッセージだけで作っているとは言えなければ読まない
     text = /undefined method '(?:#{Regexp.union(names.map { _1.name.to_s })}'|#\{|\z)/n
     if @growth_source.b.match?(/undefined method '/n)
-      own = find_nodes(root, Prism::StringNode, Prism::InterpolatedStringNode, Prism::XStringNode) { |n| n.slice.b.match?(text) || (n.is_a?(Prism::StringNode) && n.unescaped.b.match?(text)) }
+      own = find_nodes(root, Prism::StringNode, Prism::InterpolatedStringNode) { |n| n.slice.b.match?(text) || (n.is_a?(Prism::StringNode) && n.unescaped.b.match?(text)) }
       made = find_nodes(root, Prism::CallNode) { |n| %i[raise fail new exception].include?(n.name) && n.arguments && !n.arguments.arguments.all? { |a| PLAIN_ARGUMENTS.any? { _1 === a } && !a.slice.b.match?(text) } }.first
       raise Unsupported, "an exception made with the message of a missing method (#{loc(made)})" if own.any? && made
     end
