@@ -8,7 +8,8 @@
 
 ## 主張の変更
 
-変えていない。
+変えていない。`rect_namespace.rb` の生成物では、空になった `module Geometry` の開きを消すようになったので、`Geometry` と
+`Geometry__sr_Rect` の並びだけが入れ替わった。`Specs/RectNamespace.lean` は書き換えずに通る。
 
 ## 意味論の範囲
 
