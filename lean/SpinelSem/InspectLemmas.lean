@@ -32,17 +32,20 @@ theorem table_inspect_obj {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c : Str
   rw [table_succ, table_succ]
   simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf]
 
-/-- **クラスに `inspect` がなければ、`%inspect` は既定の表示の印を返す**（値オブジェクト）。 -/
+/-- **クラスに `inspect` がなければ、`%inspect` は既定の表示の印を返す**（値オブジェクト）。`c` は表示する名前のあるクラスで、
+`instance_variables_to_inspect` を持たず、書き換えが入れた標準ライブラリのクラスもないとき。 -/
 theorem table_inspect_obj_default {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c : String}
     {fs : List (String × Value)} (hn : notTaken ms (methodKey c "%inspect") = true)
     (hk : hashObjKeyOk st.heap c = true) (hu : userObjClass st.heap c = true)
-    (hf : ms.find? (methodKey c "inspect") = none) :
+    (hf : ms.find? (methodKey c "inspect") = none) (hs' : (shownName? c).isSome = true)
+    (ho : ms.find? (methodKey c "instance_variables_to_inspect") = none) (hl : ms.any isLibraryMark = false) :
     table ms (k + 1) (methodKey c "%inspect") [.obj c fs] cx st = (.ok inspectDefaultMark, st) := by
   simp only [notTaken, Bool.and_eq_true, Option.isNone_iff_eq_none] at hn
   obtain ⟨⟨⟨hs, hb⟩, ha⟩, he⟩ := hn
   obtain ⟨hc, h1, h2, h3, h4, h5, h6⟩ := inspectKey_ne c
   rw [table_succ]
-  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf]
+  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf, ho,
+    show shownName? c ≠ none from fun h => by simp [h] at hs', fromLibrary, hl]
 
 /-- オブジェクト・配列などでない値（`showO` が `inspectV?` に任せる値）。 -/
 def Value.plainShow : Value → Bool
@@ -71,13 +74,12 @@ theorem pD_obj_inspect {inv : String → List Value → St → Outcome Value} {c
     {st st1 : St} {s : String} (hu : userObjClass st.heap c = true) (hi : inspectTop? st.heap (.obj c fs) = none)
     (hinv : inv (methodKey c "%inspect") [.obj c fs] st = (.ok (.str s), st1)) (hs : isAscii s = true) :
     pD inv [.obj c fs] st = (.ok (.obj c fs), { st1 with out := (s ++ "\n") :: st1.out }) := by
-  have hne : (Value.str s) ≠ inspectDefaultMark := by simp [inspectDefaultMark]
   obtain ⟨N, hN⟩ : ∃ N, st.heap.length + showDepth = N + 1 := ⟨st.heap.length + showDepth - 1, by simp [showDepth]⟩
   have hm0 : [Value.obj c fs].mapM (inspectTop? st.heap) = none := by simp [hi]
   rw [pD, hm0]
   simp only [pLinesO, hN]
   rw [showO]
-  simp only [hu, ite_true, hinv, bindO, hne, ite_false, inspectResult?, hs, pResultO]
+  simp only [hu, ite_true, hinv, bindO, inspectMark?, inspectResult?, hs, pResultO]
 
 /-- **`p obj`（クラスに `inspect` がない）**: インスタンス変数の値がオブジェクト・配列などでなければ、既定の
 `#<C:0x0000000000000000 @a=1, @b=2>`（値は `inspectV?`）を1行書き、`obj` を返す。 -/
@@ -100,7 +102,7 @@ theorem pD_obj_default {inv : String → List Value → St → Outcome Value} {c
   rw [pD, hm0]
   simp only [pLinesO, hN]
   rw [showO]
-  simp only [hu, ite_true, hinv, bindO, hm, pResultO, List.map_map]
+  simp only [hu, ite_true, hinv, bindO, inspectMark?, inspectDefaultMark, List.lookup, ivarsOnly, hm, pResultO, List.map_map]
   rfl
 
 end SpinelSem

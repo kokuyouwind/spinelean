@@ -467,7 +467,7 @@ def defaultsLean (m : MethodDef) : String :=
   if m.defaults.isEmpty then "" else s!"\n  defaults := [{", ".intercalate (m.defaults.map exprToLean)}]"
 
 /-- 最初の文の先頭に並ぶ初期化（`harness/ast.rb` の gvar_init）が置く、外の入力を持つ定数の名前
-（docs/decisions/2026-12-23-argv-theorems.md・2026-12-23-stdin-env.md・2026-12-25-time-zone-input.md・2026-12-25-random-input.md・2026-12-25-current-time-input.md）。この7つへの代入は Ruby のソースからは読まないので、
+（docs/decisions/2026-12-23-argv-theorems.md・2026-12-23-stdin-env.md・2026-12-25-time-zone-input.md・2026-12-25-random-input.md・2026-12-25-current-time-input.md・2026-12-28-object-methods.md）。この8つへの代入は Ruby のソースからは読まないので、
 AST にあるのは入力を置く文だけ。 -/
 def inputConsts : Expr → List String
   | .constSet "ARGV" (.arr []) => ["ARGV"]
@@ -477,6 +477,7 @@ def inputConsts : Expr → List String
   | .constSet "$%random" (.arr []) => ["$%random"]
   | .constSet "$%clock" (.arr []) => ["$%clock"]
   | .constSet "$%ruby" (.arr []) => ["$%ruby"]
+  | .constSet "$%address" (.arr []) => ["$%address"]
   | .seq a b => inputConsts a ++ inputConsts b
   | _ => []
 
@@ -614,6 +615,7 @@ theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».bod
   let drawn := inputStmt.any fun (_, e) => (inputConsts e).contains "$%random"
   let timed := inputStmt.any fun (_, e) => (inputConsts e).contains "$%clock"
   let engined := inputStmt.any fun (_, e) => (inputConsts e).contains "$%ruby"
+  let placed := inputStmt.any fun (_, e) => (inputConsts e).contains "$%address"
   -- 引数の名前。同じ名前のメソッドの定義を隠さない（Ruby の名前は ' を含まない）
   let x := if general then "input" else "args"
   let x := if p.any (fun | .defn m => m.name == x | _ => false) then x ++ "'" else x
@@ -631,15 +633,16 @@ theorem «{m.name}_eq» (call : Callee) : denote call {modName}.«{m.name}».bod
       | "$%random" => s!"(.arr ({x}.random.map fun (n : Nat) => .int n))"
       | "$%clock" => s!"(.arr ({x}.clock.map fun (n : Nat) => .int n))"
       | "$%ruby" => s!"(.arr ({x}.ruby.map .str))"
+      | "$%address" => s!"(.arr ({x}.address.map .int))"
       | _ => s!"(.hash (envExprs ({str}) {x}.env))"
     stmts := stmts.set! i s!".expr {inputExprToLean value e}"
   let body := ",\n  ".intercalate stmts.toList
   let programDef := if general then
-    s!"/-- `{srcPath}` のプログラム全体。`{x}` は、起動したときの外の入力（引数・標準入力・環境変数{if zoned then "・環境の時差" else ""}{if drawn then "・乱数を作る整数の列" else ""}{if timed then "・時計を読んだ値の列" else ""}{if engined then "・処理系の名前や版" else ""}）。 -/
+    s!"/-- `{srcPath}` のプログラム全体。`{x}` は、起動したときの外の入力（引数・標準入力・環境変数{if zoned then "・環境の時差" else ""}{if drawn then "・乱数を作る整数の列" else ""}{if timed then "・時計を読んだ値の列" else ""}{if engined then "・処理系の名前や版" else ""}{if placed then "・オブジェクトの番地の決め方" else ""}）。 -/
 def programWith ({x} : ProgramInput) : Program := [
   {body}]
 
-/-- `{srcPath}` を、引数も標準入力も環境変数もなしで{if zoned then "、時差のない環境で" else ""}{if drawn then "、乱数の列を渡さずに" else ""}{if timed then "、時計の列を渡さずに" else ""}{if engined then "、CRuby 4.0.4 の名前と版だけを渡して" else ""}起動したときのプログラム全体。 -/
+/-- `{srcPath}` を、引数も標準入力も環境変数もなしで{if zoned then "、時差のない環境で" else ""}{if drawn then "、乱数の列を渡さずに" else ""}{if timed then "、時計の列を渡さずに" else ""}{if engined then "、CRuby 4.0.4 の名前と版だけを渡して" else ""}{if placed then "、番地の決め方を渡さずに" else ""}起動したときのプログラム全体。 -/
 def program : Program := programWith {if engined then "{ ruby := [\"ruby\", \"4.0.4\"] }" else "{}"}"
     else if inputStmt.isSome then
     s!"/-- `{srcPath}` のプログラム全体。`{x}` は、起動のときに渡した引数の列（`ARGV`）。 -/

@@ -5,7 +5,7 @@ module SourceRewrite
   # （docs/decisions/2026-12-25-hidden-mistakes.md）。
   #
   #   ivars が空なら     def inspect = "#<Object:0x0000000000000000>"（番地は、意味論が出す決まった文字列。Eval.lean の objAddrShown）
-  #   そうでなければ     def inspect = 意味論の対象外
+  #   そうでなければ     Object.new なら書かない（意味論の既定の表示）。ほかは def inspect = 意味論の対象外
   module AddressText
     # インスタンス変数を、クラスの外から足しうる書き方
     IVARS_ADDED = /\binstance_(?:variable_set|eval|exec)\b|\bdefine_method\b|\bdefine_singleton_method\b/n
@@ -22,6 +22,9 @@ module SourceRewrite
 
       # Object に足した inspect（トップレベルの def も）があれば、そちらが呼ばれる
       plain = up == :Object && !ivars && !code.match?(IVARS_ADDED) && !@src.match?(TEXT_ASKED)
+      # `Object#inspect` のままでよい（docs/decisions/2026-12-28-object-methods.md）
+      return if up == :Object && !plain && !undefined && @nodes.grep(Prism::DefNode).none? { |n| n.name == :inspect }
+
       " def inspect = #{plain ? "\"#<Object:0x0000000000000000>\"" : "#{PREFIX}out_of_model(\"inspect of an object with a class of its own\")"};"
     end
 

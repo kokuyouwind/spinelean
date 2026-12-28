@@ -160,6 +160,15 @@ module SourceRewrite
     end
 
     # Range か例外の値がありうるか
+    # 配列が自分を含みうるか（配列を書き換える書き方があるか）
+    def cyclic? = code.match?(/<<|\b(?:push|append|unshift|prepend|insert|concat|replace|fill|map!|collect!)\b|\]\s*=[^=~]/n)
+
+    # 自分を含む配列の2回目は、CRuby と同じく `[...]`
+    def core_once
+      seen = "$#{PREFIX}core_seen"
+      "#{seen} = []; def #{PREFIX}core_once(r); return \"[...]\" if #{seen}.any? { |v| v.equal?(r) }; begin; #{seen}.push(r); yield; ensure; #{seen}.pop; end; end; "
+    end
+
     def inner_text? = operations.key?("%range") || operations.key?("%rescue") || code.match?(/\b(?:Range|Exception|\w*Error)\b/n)
 
     # `*` のうち、配列を join する形（`[1, 2] * ","`）でないとわかるもの
@@ -262,11 +271,18 @@ module SourceRewrite
           return if n.name == :String && n.receiver
           raise GiveUp unless n.receiver.nil? && n.block.nil? && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
 
-          raise GiveUp if as.size > 1 && loud_to_s?
           kind = n.name == :puts ? :show : :text
           return spell(n) { wrap(:text, argument_text(as[0])) } if n.name == :String
 
-          spell(n) { "#{n.name}(#{as.map { |a| text_literal?(a) ? argument_text(a) : wrap(kind, n.name == :puts ? one_text(argument_text(a)) : argument_text(a)) }.join(", ")})" }
+          # 出力する to_s・inspect があれば、`puts a, b` は a を出してから b を文字列にする
+          if (as.size > 1 || kind == :show) && (loud_to_s? || loud_text?(:inspect))
+            # 1つずつ出すと、print は `$,`・`$\` の付き方が変わり、puts は値の to_ary を呼ばない
+            raise GiveUp if code.match?(kind == :text ? /\$[,\\]|\bEnglish\b/n : /\b(?:to_ary|method_missing)\b/n)
+
+            (@writes ||= {})[kind] = true
+            return spell(n) { "#{PREFIX}core_#{n.name}([#{as.map { |a| argument_text(a) }.join(", ")}])" }
+          end
+          spell(n) { "#{n.name}(#{as.map { |a| text_literal?(a) ? argument_text(a) : wrap(kind, argument_text(a)) }.join(", ")})" }
         when :join
           raise GiveUp unless n.receiver && n.block.nil? && !n.safe_navigation? && as.size <= 1 && as.none?(Prism::SplatNode)
 
@@ -342,7 +358,16 @@ module SourceRewrite
         error = "#{errors unless @flags.key?(:to_s)}r.is_a?(Exception) ? #{PREFIX}out_of_model(\"to_s of an exception\") : " if inner_text?
         out[:to_s] = "def #{PREFIX}core_str(t) = t.is_a?(String) ? t : #{PREFIX}out_of_model(\"to_s that does not return a String\"); " \
                      "def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{range}#{error}#{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)); " \
-                     "def #{PREFIX}core_show(r) = r.is_a?(Array) ? r.map { |v| #{PREFIX}core_show(v) } : #{PREFIX}core_text(r)"
+                     "#{core_once if cyclic?}def #{PREFIX}core_show(r) = r.is_a?(Array) ? #{cyclic? ? "#{PREFIX}core_once(r) { r.map { |v| #{PREFIX}core_show(v) } }" : "r.map { |v| #{PREFIX}core_show(v) }"} : #{PREFIX}core_text(r)"
+      end
+      (@writes || {}).each_key do |kind|
+        k = @groups.key?(:to_s) ? :to_s : :inspect
+        out[k] += if kind == :text then "; def #{PREFIX}core_print(rs); rs.each { |r| print(#{PREFIX}core_text(r)) }; nil; end"
+                  else
+                    once = @groups.key?(:to_s) ? "#{PREFIX}core_once(r)" : "#{PREFIX}core_inspect_nest(r, \"[...]\")"
+                    walk = @groups.key?(:to_s) && !cyclic? ? "#{PREFIX}core_puts(r)" : "(s = #{once} { #{PREFIX}core_puts(r) }; puts(s) if s)"
+                    "; def #{PREFIX}core_puts(rs); rs.each { |r| r.is_a?(Array) ? #{walk} : puts(#{PREFIX}core_text(r)) }; nil; end"
+                  end
       end
       if @joins
         k = @groups.key?(:to_s) ? :to_s : :inspect

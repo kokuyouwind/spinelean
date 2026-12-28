@@ -460,26 +460,29 @@ module SourceRewrite
     LOUD = %i[puts print p pp putc printf warn display].freeze
     THROWS = %i[raise fail throw exit abort].freeze
 
-    # 自作の to_s が、（ほかのメソッドを通してでも）出力したり例外を投げたりしうるか。`puts a, b` は、a を出してから b の to_s を呼ぶ
-    def loud_to_s?
-      return @to_s_writes unless @to_s_writes.nil?
+    # 自作の to_s（か inspect）が、（ほかのメソッドを通してでも）出力したり例外を投げたりしうるか。`puts a, b` は、a を出してから b の to_s を呼ぶ
+    def loud_to_s? = loud_text?(:to_s)
+
+    def loud_text?(m)
+      @loud_texts ||= {}
+      return @loud_texts[m] if @loud_texts.key?(m)
 
       defs = @nodes.grep(Prism::DefNode).group_by(&:name)
-      # [メソッドの名前, to_s そのものか、そこからレシーバなしで直接呼ぶものか]。遠くの例外は、起きる値を調べてから投げるものがほとんどなので数えない
-      reach = [[:to_s, true]]
+      # [メソッドの名前, m そのものか、そこからレシーバなしで直接呼ぶものか]。遠くの例外は、起きる値を調べてから投げるものがほとんどなので数えない
+      reach = [[m, true]]
       reach.each do |name, own|
         (defs[name] || []).each do |d|
           descendants(d).each do |x|
-            return @to_s_writes = true if x.is_a?(Prism::GlobalVariableReadNode) && %i[$stdout $stderr $>].include?(x.name)
+            return @loud_texts[m] = true if x.is_a?(Prism::GlobalVariableReadNode) && %i[$stdout $stderr $>].include?(x.name)
             next unless x.is_a?(Prism::CallNode)
 
-            near = name == :to_s && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode))
+            near = name == m && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode))
             next reach << [x.name, near] if defs.key?(x.name) && !reach.include?([x.name, near])
-            return @to_s_writes = true if !defs.key?(x.name) && (LOUD.include?(x.name) || own && THROWS.include?(x.name))
+            return @loud_texts[m] = true if !defs.key?(x.name) && (LOUD.include?(x.name) || own && THROWS.include?(x.name))
           end
         end
       end
-      @to_s_writes = false
+      @loud_texts[m] = false
     end
 
     # 出力する to_s があるとき、`puts x` の x が配列なら対象外で止める文面

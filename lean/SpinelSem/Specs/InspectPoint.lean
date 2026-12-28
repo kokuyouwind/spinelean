@@ -118,7 +118,7 @@ theorem show_call (k : Nat) (x y : Int) (c : Ctx) (st : St) (hs : NoStruct st.he
     rw [InspectPoint.Code.«show_eq»]
     have hx : var "x" c S = (.ok (.int x), S) := by rw [var_run, hS]; rfl
     have hy : var "y" c S = (.ok (.int y), S) := by rw [var_run, hS]; rfl
-    simp only [InspectPoint.Code.«show», RubyM.bind_run, hx, hy, bindO_ok, point_new (k + 1) x y c S]
+    rw [InspectPoint.Code.«show», RubyM.bind_run_ok hx, RubyM.bind_run_ok hy, RubyM.bind_run_ok (point_new (k + 1) x y c S)]
     exact pD_obj_inspect (hSh ▸ hu) (inspectTop_obj _ _ (.inl rfl)) hinv hasc
   subst hS
   rw [table_call rfl rfl hb]
@@ -136,7 +136,7 @@ theorem show_cell_call (k : Nat) (v : Int) (c : Ctx) (st : St) (hs : NoStruct st
   have hSh : S.heap = st.heap := by rw [hS]
   have hinv : table ipMs (k + 1 + 1) (methodKey "Cell" "%inspect") [.obj "Cell" [("@next", .nil), ("@v", .int v)]] c S =
       (.ok inspectDefaultMark, S) :=
-    table_inspect_obj_default (by decide +kernel) (hSh ▸ hk) (hSh ▸ hu) rfl
+    table_inspect_obj_default (by decide +kernel) (hSh ▸ hk) (hSh ▸ hu) rfl (by decide +kernel) rfl (by decide +kernel)
   have hp := pD_obj_default (inv := fun g ws s => table ipMs (k + 1 + 1) g ws c s) (fun w => (valInspect? w).getD "")
     (hSh ▸ hu) (inspectTop_obj _ _ (.inr rfl)) hinv (by
       intro p hp
@@ -146,10 +146,13 @@ theorem show_cell_call (k : Nat) (v : Int) (c : Ctx) (st : St) (hs : NoStruct st
       (.ok (cellVal (.int v)), { S with out := (cellShow v ++ "\n") :: S.out }) := by
     rw [InspectPoint.Code.«show_cell_eq»]
     have hv : var "v" c S = (.ok (.int v), S) := by rw [var_run, hS]; rfl
-    simp only [InspectPoint.Code.«show_cell», RubyM.bind_run, hv, bindO_ok, cell_new (k + 1) (.int v) c S]
+    rw [InspectPoint.Code.«show_cell», RubyM.bind_run_ok hv, RubyM.bind_run_ok (cell_new (k + 1) (.int v) c S)]
     show pD (fun g ws s => table ipMs (k + 1 + 1) g ws c s) [.obj "Cell" [("@next", .nil), ("@v", .int v)]] S = _
     rw [hp]
-    simp [objInspectShown, ivarsShown, cellVal, cellShow, valInspect?, objAddrShown, String.append_assoc]
+    have hi : ivarsShown [("@next", .nil), ("@v", .int v)] = [("@v", .int v), ("@next", .nil)] := by
+      simp [ivarsShown, show isMadeName "@next" = false from by decide +kernel, show isMadeName "@v" = false from by decide +kernel]
+    have hn : shownName "Cell" = "Cell" := by decide +kernel
+    simp [hi, objInspectShown, objInspectAt, hn, cellVal, cellShow, valInspect?, objAddrShown, String.append_assoc, String.intercalate_cons_cons]
     rw [← String.append_assoc, ← String.append_assoc, ← String.append_assoc]; rfl
   subst hS
   rw [table_call rfl rfl hb]

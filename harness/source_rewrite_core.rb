@@ -672,8 +672,9 @@ module SourceRewrite
       end
 
       as = x.is_a?(Prism::SuperNode) ? x.arguments&.arguments || [] : passed_on(m)
+      again = !given.is_a?(Prism::BlockNode) && called_again?(m, x, as)
       raise GiveUp if OPERATORS.include?(m.name) && (given || m.name != :[] && as.size != ({ :[]= => 2, :! => 0 }[m.name] || 1) || m.name != :[] && as.any?(Prism::SplatNode))
-      @edits[x] = lambda do
+      @edits[x] = again_stopped(again, given) do
         args = as.map { |a| a.is_a?(String) ? a : argument_text(a) }
         args << (given.is_a?(String) ? given : text(given)) if given.is_a?(String) || given.is_a?(Prism::BlockArgumentNode)
         body = " #{text(given)}" if given.is_a?(Prism::BlockNode)
@@ -686,6 +687,39 @@ module SourceRewrite
         text = ups.drop(1).reverse.map { |u| "#{flag_of(u)} ? #{invoke(u, SELF, args, body)} : " }.join + invoke(ups[0], SELF, args, body)
         ups.size > 1 ? "(#{text})" : text
       end
+    end
+
+    # ブロックがないと Enumerator を返すメソッド。`index` などは、引数もないとき
+    ENUMERATING = %i[each each_index each_entry each_with_index each_with_object each_slice each_cons reverse_each map collect map! collect! flat_map collect_concat select filter
+                     find_all reject filter_map select! filter! reject! keep_if delete_if partition group_by sort_by sort_by! min_by max_by minmax_by find detect take_while drop_while
+                     cycle combination permutation repeated_combination repeated_permutation each_pair each_key each_value transform_values transform_keys transform_values!
+                     each_char each_byte each_line each_codepoint each_grapheme_cluster times upto downto step].freeze
+    ENUMERATING_ALONE = %i[index find_index rindex].freeze
+
+    # ブロックのない super の Enumerator は、回すたびに、置き換えたメソッド m をもう1度呼ぶ。m が引数をそのまま渡すだけなら、
+    # 組み込みの Enumerator と同じ
+    def called_again?(m, x, as)
+      return false unless ENUMERATING.include?(m.name) || ENUMERATING_ALONE.include?(m.name) && as.empty?
+
+      ps = m.params
+      same = x.is_a?(Prism::ForwardingSuperNode) || as.map { |a| a.is_a?(Prism::LocalVariableReadNode) && a.name } == [*ps&.requireds, *ps&.optionals].map { |q| q.respond_to?(:name) && q.name }
+      !same || descendants(m.node).any? do |y|
+        y.is_a?(Prism::CallNode) && y.name != :block_given? || y.is_a?(Prism::YieldNode) || y.class.name.match?(/Write|Target/)
+      end
+    end
+
+    # again なら、ブロックのない super を動いたときに止める
+    def again_stopped(again, given, &edit)
+      return edit unless again
+
+      stop = "#{PREFIX}out_of_model(\"an Enumerator that calls a redefined method again\")"
+      b = given.is_a?(Prism::BlockArgumentNode) ? given.expression : given
+      return -> { stop } if b.nil? || b.is_a?(Prism::NilNode)
+      return edit if b.is_a?(Prism::SymbolNode)
+
+      raise GiveUp unless b.is_a?(String) || b.is_a?(Prism::LocalVariableReadNode)
+      v = b.is_a?(String) ? b.delete_prefix("&") : b.name.to_s
+      -> { "(#{v}.nil? ? #{stop} : #{instance_exec(&edit)})" }
     end
 
     # m（別名でも）が、last 番目の文より前に呼ばれうるか。super の先を last 番目の文で足すなら、その前の呼び出しは、別のメソッドに行く
@@ -1344,6 +1378,8 @@ module SourceRewrite
         after = n.call_operator_loc.start_offset
         @edits[n] = -> { "(#{t} = #{text(n.receiver)}; #{PREFIX}like(#{t}, #{t}".b + render(after, n.location.end_offset, [n.arguments, n.block].compact) + "))".b }
       when :instance_of?
+        raise GiveUp if @nodes.of(Prism::DefNode).any? { |d| d.name == :instance_of? }
+
         a = n.arguments&.arguments
         raise GiveUp unless n.receiver && !n.safe_navigation? && a&.size == 1 && a[0].is_a?(Prism::ConstantReadNode)
         raise GiveUp if @nodes.grep(Prism::DefNode).any? { _1.name == :instance_of? }

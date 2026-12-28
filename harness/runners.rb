@@ -197,12 +197,16 @@ end
 # prog に input を渡して意味論で動かす。乱数か時計を使うのに列を渡していなければ、2つの列で動かし、違う結果になれば exc を "DependsOnInput" にする
 # （CRuby と Spinel の乱数と時刻は渡した列と関係がないので、比べられない。docs/decisions/2026-12-25-random-input.md）
 def run_lean_input(prog, input, mode, timeout: nil)
-  run_one = ->(p) { run_lean(JSON.generate(p, max_nesting: 0), mode, timeout:) }
-  first = run_one[SpinelAst.with_input(prog, input)]
-  other = SpinelAst.other_draws(prog, input)
-  return first if other.nil? || (second = run_one[other]).to_h == first.to_h
+  first, second = run_lean_draws(prog, input, mode, timeout:)
+  return first if second.nil?
 
-  Result.new(stdout: first.stdout, status: first.status, exc: [first, second].find { _1.exc == "LeanOutOfModel" }&.exc || "DependsOnInput")
+  # 対象外で止まったほうは、そこまでの出力と一緒に返す
+  [first, second].find { _1.exc == "LeanOutOfModel" } || Result.new(stdout: first.stdout, status: first.status, exc: "DependsOnInput")
+end
+
+# run_lean_input で動かす 2 つの列の結果。同じ結果か、列が1つで済むなら 1 つ
+def run_lean_draws(prog, input, mode, timeout: nil)
+  [SpinelAst.with_input(prog, input), SpinelAst.other_draws(prog, input)].compact.map { run_lean(JSON.generate(_1, max_nesting: 0), mode, timeout:) }.uniq(&:to_h)
 end
 
 # CRuby で動かし、本物の乱数と時計の値を、意味論に渡す整数の列に直して一緒に返す（harness/random_record.rb）

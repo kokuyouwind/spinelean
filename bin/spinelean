@@ -236,8 +236,8 @@ module Spinelean
   #    （止まり方は違うことがある。例: while を含まない先頭だけだと、Spinel モードのオーバーフローは対象外ではなく RangeError）
   #    name は prog を読んだときの名前（read_program）
   def sem_locate(file, prog, mode, input = ProgramInput.new, name = rel(file))
-    # 乱数と時刻の列を書いていなければ、定理の `program` と同じく空の列を渡す
-    input = input.with(random: input.random || [], clock: input.clock || [])
+    # 乱数と時刻の列と番地の決め方を書いていなければ、定理の `program` と同じく空の列を渡す
+    input = input.with(random: input.random || [], clock: input.clock || [], address: input.address || [])
     prog = SpinelAst.with_input(prog, input)
     sem = sem_run(prog, mode)
     return sem if sem.settled? || sem.exc == "Timeout"
@@ -789,6 +789,7 @@ module Spinelean
     parts << "zone := #{input.zone}" unless input.zone.to_i == 0
     parts << "random := #{input.random}" unless input.random.to_a.empty?
     parts << "clock := #{input.clock}" unless input.clock.to_a.empty?
+    parts << "address := #{input.address}" unless input.address.to_a.empty?
     parts << "ruby := #{lean_strings(input.ruby)}" unless input.ruby.to_a.empty?
     parts.empty? ? "{}" : "{ #{parts.join(', ')} }"
   end

@@ -30,7 +30,8 @@ module SpinelAst
   def pm_var(name) = { t: "var", name: }
   def pm_assign(name, value) = { t: "assign", name:, value: }
   def pm_send(recv, name, *args) = { t: "send", recv:, name:, args: }
-  def pm_inspect(e) = pm_send(e, "inspect")
+  # メッセージを読まないファイルでは、`p` と同じ、番地を決まった文字列にした表示（`pattern_quiet?`）
+  def pm_inspect(e) = @match_quiet ? conv_call("%inspect_out", e) : pm_send(e, "inspect")
   def pm_int(n) = { t: "int", v: n.to_s }
   def pm_str(s) = { t: "str", v: s }
   def pm_sym(s) = { t: "sym", v: s }

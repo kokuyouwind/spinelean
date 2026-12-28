@@ -116,6 +116,45 @@ module SourceRewrite
       @edits[n] = -> { "#{body || (old ? instance_exec(&old) : inner(n))}#{back}" }
     end
 
+    # 同じ String か、凍結しているかだけを尋ねる。クラスの name は毎回同じ凍結した String なので、名前を戻さない
+    IDENTITY = %i[equal? frozen? object_id __id__].freeze
+
+    def identity_asked?(n)
+      c = @parent[n]
+      if c.is_a?(Prism::LocalVariableWriteNode)
+        raise GiveUp if @nodes.of(Prism::LocalVariableReadNode).any? { |v| v.name == c.name && identity_use?(v) }
+
+        return false
+      end
+      identity_use?(n)
+    end
+
+    def identity_use?(n)
+      c = @parent[n]
+      c = @parent[c] if c.is_a?(Prism::ArgumentsNode) && @parent[c].is_a?(Prism::CallNode) && @parent[c].name == :equal?
+      c.is_a?(Prism::CallNode) && IDENTITY.include?(c.name) or return false
+      # 自作のメソッドを呼ぶのか、組み込みの問い合わせなのか、わからない
+      raise GiveUp if @nodes.of(Prism::DefNode).any? { |d| d.name == c.name }
+
+      true
+    end
+
+    # 文字列のときだけ、名前を戻す
+    def shown_if_text(n)
+      raise GiveUp if @nodes.of(Prism::DefNode).any? { |d| d.name == :is_a? }
+
+      old = @edits[n]
+      t = temp
+      @edits[n] = -> { "((#{t} = ".b + (old ? instance_exec(&old) : inner(n)) + ").is_a?(String) ? #{t}#{back} : #{t})".b }
+    end
+
+    # オブジェクトの name が、文字列でない値を返すと文面からわかるか
+    def odd_text?(name)
+      @nodes.of(Prism::DefNode).any? { |d| d.name == name && !singleton_def?(d) && (d.body.nil? || (d.body.is_a?(Prism::StatementsNode) && ODD_TEXTS.any? { d.body.body.last.is_a?(_1) })) }
+    end
+
+    ODD_TEXTS = [Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::ArrayNode, Prism::HashNode].freeze
+
     def show_call(n, own)
       if %i[class superclass].include?(n.name) && n.receiver && n.arguments.nil?
         class_value(n)
@@ -138,20 +177,17 @@ module SourceRewrite
 
       case n.name
       when :message
-        return shown(n) unless own.include?(:message)
-
         # 自作の message は、文字列を返すとは限らない
-        old = @edits[n]
-        t = temp
-        @edits[n] = -> { "((#{t} = ".b + (old ? instance_exec(&old) : inner(n)) + ").is_a?(String) ? #{t}#{back} : #{t})".b }
-      when :inspect then shown(n)
+        own.include?(:message) ? shown_if_text(n) : shown(n)
+      when :inspect then odd_text?(:inspect) ? shown_if_text(n) : shown(n)
       when :name, :to_s
+        return if of_class && identity_asked?(n)
         return shown(n) if of_class
         return if n.name == :name
         return message(n, r, own) if rescue_variable?(r)
         raise GiveUp if @records && holding?(r)
 
-        shown(n) if holding?(r) && matched?(n)
+        (odd_text?(:to_s) ? shown_if_text(n) : shown(n)) if holding?(r) && matched?(n)
       end
     end
 
@@ -290,6 +326,7 @@ module SourceRewrite
     def hidden_names!
       @nodes.each do |n|
         next if @edits[n] || guarded_text?(n) || @clean&.key?(n)
+        next if n.is_a?(Prism::CallNode) && %i[name to_s].include?(n.name) && n.receiver && n.arguments.nil? && identity_asked?(n)
         next text_back(n) if n.is_a?(Prism::CallNode) && TEXT_CALLS.include?(n.name) && n.receiver && !plain?(n.receiver) && (n.name == :join || n.arguments.nil?) && n.block.nil?
         next each_text_back(n) if n.is_a?(Prism::CallNode) && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && [*TEXT_CALLS, :inspect].include?(n.block.expression.unescaped.b.to_sym)
         next if plain?(n)
