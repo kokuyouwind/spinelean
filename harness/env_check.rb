@@ -60,6 +60,22 @@ class EnvProgram
   end
 end
 
+# replace は、組ごとに名前を先に調べる。[]= と update は、値の型を名前の \0 より先に調べる（docs/decisions/2026-12-29-stdin-limit-env-replace.md）
+FOUND = [<<~'RUBY'].freeze
+  ENV.clear
+  def t
+    p yield
+  rescue TypeError, ArgumentError => x
+    p x.class, x.message
+  end
+  t { ENV.replace({ "A" => "1", "x\0" => 1 }) }
+  t { ENV.replace({ "B" => 1, "x\0" => "1" }) }
+  t { ENV.replace({ "x\0" => nil }) }
+  t { ENV.update({ "x\0" => 1 }) }
+  t { ENV["x\0"] = 1 }
+  p ENV.to_h
+RUBY
+
 if $PROGRAM_NAME == __FILE__
   opts = { seed: 7, count: 200 }
   OptionParser.new do |o|
@@ -67,7 +83,7 @@ if $PROGRAM_NAME == __FILE__
     o.on("--count N", Integer) { opts[:count] = _1 }
   end.parse!
   rng = Random.new(opts[:seed])
-  sources = Array.new(opts[:count]) { EnvProgram.new(rng).source }
+  sources = FOUND + Array.new(opts[:count]) { EnvProgram.new(rng).source }
   bad = sources.find { !Prism.parse(_1).success? }
   abort "env-check: 作ったプログラムに文法の誤りがあります\n#{bad}" if bad
   compare_rewrites("env-check", sources, "seed #{opts[:seed]}")

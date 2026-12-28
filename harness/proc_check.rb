@@ -194,12 +194,20 @@ def same_but_given?(before, after, source, rewritten)
   end
 end
 
+# 引数のない lambda の given（f をほかのメソッドに渡すと、行き先を追わない読み方になる）
+FOUND = [<<~'RUBY'].freeze
+  f1 = ->() { puts "got"; (next [] if true; :end) }
+  begin; p f1.(*nil, [7, 8], z: 36); rescue ArgumentError => e; puts e.message; end
+  def kept(x) = [x].size
+  p kept(f1)
+RUBY
+
 rng = Random.new(opts[:seed])
 changed = 0
 unread = 0
 cut = 0
 opts[:count].times do |i|
-  source = ProcProgram.new(rng).source
+  source = FOUND[i] || ProcProgram.new(rng).source
   next unless Prism.parse(source).success?
 
   rewritten = SourceRewrite.apply(source)
