@@ -42,3 +42,9 @@ private の NoMethodError になる。可視性の書き換えは「B は g を�
 なっていた。`print` ではなく `printf` を呼んで断らせる。
 
 どれも `super-check`・`visibility-check`・`stream-check` の決まったプログラムに足した。
+
+## 終わらない Spinel のプログラムを待つ時間
+
+`socket-check` の種 122904 の1本で、Spinel は `recv(0)` の後の `MSG_PEEK` がデータを消費し、次の `read` が届かないデータを待ち続けた。
+ランダムな差分テストの共通の手続き（`harness/random_compare.rb`）は、CRuby と意味論にだけ時間の上限を付けていたので、検査も終わらなかった。
+Spinel の実行にも同じ上限を付ける。時間切れは、ほかの Spinel だけの違いと同じく、CRuby と意味論の一致だけを見る。
