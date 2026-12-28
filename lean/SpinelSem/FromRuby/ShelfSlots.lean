@@ -52,13 +52,13 @@ def «__sr_cv_merge_1_0» : MethodDef where
 def «__sr_cv_need_to_int» : MethodDef where
   name := "__sr_cv_need_to_int"
   params := ["x"]
-  body := (.seq (.ite (.isA (.var "x") "Integer") (.ret (.var "x")) .nil) (.seq (.ite (.isA (.var "x") "Slot") (.seq (.assign "v" (.send (.var "x") "__sr_to_int" [])) (.seq (.ite (.isA (.var "v") "Integer") (.ret (.var "v")) .nil) (.raiseC "TypeError" (.interp [(.str "can't convert "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " to Integer ("), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str "#to_int gives "), (.send .nil "%conv" [(.str "%class"), (.var "v")]), (.str ")")])))) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.call "__sr_cv_user" [(.var "x")]) (.isA (.var "x") "String")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.isA (.var "x") "Range")) (.isA (.var "x") "Proc")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " into Integer")])) .nil) (.seq (.ite (.orOp (.opCall .eq (.var "x") (.bool true)) (.opCall .eq (.var "x") (.bool false))) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.var "x"), (.str " into Integer")])) .nil) (.seq (.ite (.andOp (.isA (.var "x") "Float") (.opCall .lt (.send (.var "x") "abs" []) (.float 1 18))) (.ret (.send (.var "x") "to_i" [])) .nil) (.var "x"))))))
+  body := (.seq (.ite (.isA (.var "x") "Integer") (.ret (.var "x")) .nil) (.seq (.ite (.isA (.var "x") "Slot") (.seq (.assign "v" (.send (.var "x") "__sr_to_int" [])) (.seq (.ite (.isA (.var "v") "Integer") (.ret (.var "v")) .nil) (.raiseC "TypeError" (.interp [(.str "can't convert "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " to Integer ("), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str "#to_int gives "), (.send .nil "%conv" [(.str "%class"), (.var "v")]), (.str ")")])))) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.call "__sr_cv_user" [(.var "x")]) (.isA (.var "x") "String")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Hash")) (.isA (.var "x") "Range")) (.isA (.var "x") "Proc")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " into Integer")])) .nil) (.seq (.ite (.orOp (.opCall .eq (.bool true) (.var "x")) (.opCall .eq (.bool false) (.var "x"))) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.var "x"), (.str " into Integer")])) .nil) (.seq (.ite (.andOp (.isA (.var "x") "Float") (.opCall .lt (.send (.var "x") "abs" []) (.float 1 18))) (.ret (.send (.var "x") "to_i" [])) .nil) (.var "x"))))))
 
 /-- `def __sr_cv_need_to_hash(x)` -/
 def «__sr_cv_need_to_hash» : MethodDef where
   name := "__sr_cv_need_to_hash"
   params := ["x"]
-  body := (.seq (.ite (.isA (.var "x") "Hash") (.ret (.var "x")) .nil) (.seq (.ite (.isA (.var "x") "Sticker") (.seq (.assign "v" (.send (.var "x") "__sr_to_hash" [])) (.seq (.ite (.isA (.var "v") "Hash") (.ret (.var "v")) .nil) (.raiseC "TypeError" (.interp [(.str "can't convert "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " to Hash ("), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str "#to_hash gives "), (.send .nil "%conv" [(.str "%class"), (.var "v")]), (.str ")")])))) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.call "__sr_cv_user" [(.var "x")]) (.isA (.var "x") "Integer")) (.isA (.var "x") "Float")) (.isA (.var "x") "String")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Range")) (.isA (.var "x") "Proc")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " into Hash")])) .nil) (.seq (.ite (.orOp (.opCall .eq (.var "x") (.bool true)) (.opCall .eq (.var "x") (.bool false))) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.var "x"), (.str " into Hash")])) .nil) (.seq (.ite (.isA (.var "x") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion of nil into Hash")) .nil) (.var "x"))))))
+  body := (.seq (.ite (.isA (.var "x") "Hash") (.ret (.var "x")) .nil) (.seq (.ite (.isA (.var "x") "Sticker") (.seq (.assign "v" (.send (.var "x") "__sr_to_hash" [])) (.seq (.ite (.isA (.var "v") "Hash") (.ret (.var "v")) .nil) (.raiseC "TypeError" (.interp [(.str "can't convert "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " to Hash ("), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str "#to_hash gives "), (.send .nil "%conv" [(.str "%class"), (.var "v")]), (.str ")")])))) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.orOp (.call "__sr_cv_user" [(.var "x")]) (.isA (.var "x") "Integer")) (.isA (.var "x") "Float")) (.isA (.var "x") "String")) (.isA (.var "x") "Symbol")) (.isA (.var "x") "Array")) (.isA (.var "x") "Range")) (.isA (.var "x") "Proc")) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.send .nil "%conv" [(.str "%class"), (.var "x")]), (.str " into Hash")])) .nil) (.seq (.ite (.orOp (.opCall .eq (.bool true) (.var "x")) (.opCall .eq (.bool false) (.var "x"))) (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.var "x"), (.str " into Hash")])) .nil) (.seq (.ite (.isA (.var "x") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion of nil into Hash")) .nil) (.var "x"))))))
 
 /-- `class Slot` の `def initialize(number)` -/
 def Slot.«initialize» : MethodDef where
@@ -311,7 +311,7 @@ def «__sr_cv_need_to_int» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← if (← orM (do binopM call .eq (← var "x") (.bool true)) (do binopM call .eq (← var "x") (.bool false))).truthy then (do
+  let _ ← if (← orM (do binopM call .eq (.bool true) (← var "x")) (do binopM call .eq (.bool false) (← var "x"))).truthy then (do
       raiseCM "TypeError" (← interp [← strLit "no implicit conversion of ", ← var "x", ← strLit " into Integer"])
     ) else (do
       pure .nil
@@ -350,7 +350,7 @@ def «__sr_cv_need_to_hash» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← if (← orM (do binopM call .eq (← var "x") (.bool true)) (do binopM call .eq (← var "x") (.bool false))).truthy then (do
+  let _ ← if (← orM (do binopM call .eq (.bool true) (← var "x")) (do binopM call .eq (.bool false) (← var "x"))).truthy then (do
       raiseCM "TypeError" (← interp [← strLit "no implicit conversion of ", ← var "x", ← strLit " into Hash"])
     ) else (do
       pure .nil

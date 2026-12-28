@@ -202,7 +202,7 @@ module SourceRewrite
       out = +"class FiberError < StandardError; end; class FiberKill#{PREFIX}end < Exception; end; class Fiber; def __sr_library = nil; "
       # state は 0: まだ動かしていない、1: 動いているか、ほかの Fiber を resume している、2: 終わった、3: Fiber.yield で止まっている、4: transfer で移っていった
       out << "def initialize(step, blocking = false, storage = true); @step = step; @state = 0; @owner = false; @linked = false; @killed = false; @root = #{root}; @blocking = blocking ? true : false; " \
-             "@storage = storage == true ? (#{f}.nil? ? nil : #{f}.#{PREFIX}storage_copy) : #{PREFIX}fiber_storage(storage); end; "
+             "@storage = true == storage ? (#{f}.nil? ? nil : #{f}.#{PREFIX}storage_copy) : #{PREFIX}fiber_storage(storage); end; "
       across = "#{err["fiber called across threads"]} unless @root.equal?(#{root}); "
       out << "def #{PREFIX}storage = @storage; def #{PREFIX}storage_copy = @storage.nil? ? nil : @storage.dup; def #{PREFIX}storage_made = @storage ||= {}; def #{PREFIX}state = @state; def #{PREFIX}main; @root = self; end; def #{PREFIX}state_is(s); @state = s; end; "
       out << "def #{PREFIX}waiting? = @owner && !self.equal?(#{frame}); "
@@ -255,7 +255,7 @@ module SourceRewrite
       end
       out << "end; "
       out << "def #{PREFIX}fiber_key(k); return k if k.is_a?(Symbol); return k.to_sym if k.is_a?(String); " \
-             "#{stop["a Fiber storage key that may be converted"]} unless k.nil? || k == true || k == false || k.is_a?(Integer) || k.is_a?(Float) || k.is_a?(Array); raise(TypeError, k.inspect + \" is not a symbol nor a string\"); end; "
+             "#{stop["a Fiber storage key that may be converted"]} unless k.nil? || true == k || false == k || k.is_a?(Integer) || k.is_a?(Float) || k.is_a?(Array); raise(TypeError, k.inspect + \" is not a symbol nor a string\"); end; "
       out << "def #{PREFIX}fiber_storage(h); return nil if h.nil?; #{stop["Fiber.new with this storage"]} unless h.is_a?(Hash) && !h.frozen? && h.keys.all? { |k| k.is_a?(Symbol) }; h.dup; end; "
       out << "def #{PREFIX}fiber_target(t); #{stop["transfer on something other than a Fiber"]} unless t.is_a?(Fiber); t.#{PREFIX}enter; end; " if @transfers.any?
       out << "def #{PREFIX}fiber_yielding(out); #{err["attempt to yield on a not resumed fiber"]} unless #{frame}.equal?(#{f}); out; end; "

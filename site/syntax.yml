@@ -768,7 +768,7 @@ chapters:
       ja: "Symbol のリテラルでない Hash のパターンのキー、式展開つきの文字列・lambda の値のパターンは読みません。"
     - en: "In a scope that reads `$~` or `$1`, value patterns that can be a Regexp (regexps, constants, `^x`) are not read, because `Regexp#===` sets `$~`."
       ja: "`$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（正規表現・定数・`^x`）は読みません（`Regexp#===` が `$~` を書くため）。"
-    prism: [CaseMatchNode, MatchPredicateNode, MatchRequiredNode, ArrayPatternNode, FindPatternNode, HashPatternNode,
+    prism: [CaseMatchNode, InNode, MatchPredicateNode, MatchRequiredNode, ArrayPatternNode, FindPatternNode, HashPatternNode,
             AlternationPatternNode, CapturePatternNode, PinnedVariableNode, PinnedExpressionNode, AssocSplatNode,
             NoKeywordsParameterNode]
   - id: loops

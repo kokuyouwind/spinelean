@@ -86,7 +86,7 @@ module SourceRewrite
         "raise(ArgumentError, \"missing keyword\#{lost.size > 1 ? \"s\" : \"\"}: \#{lost.map { |n| n.inspect }.join(\", \")}\") unless lost.empty?; " \
         "raise(ArgumentError, \"unknown keyword\#{extra.size > 1 ? \"s\" : \"\"}: \#{extra.map { |n| n.inspect }.join(\", \")}\") unless extra.empty?; values; end; " \
         "def #{PREFIX}data_key(k); return(nil) if k.is_a?(Symbol) || k.is_a?(String); " \
-        "raise(TypeError, \"\#{k.inspect} is not a symbol nor a string\") if k.nil? || k == true || k == false || k.is_a?(Numeric); " \
+        "raise(TypeError, \"\#{k.inspect} is not a symbol nor a string\") if k.nil? || true == k || false == k || k.is_a?(Numeric); " \
         "#{PREFIX}out_of_model(\"a keyword of a Data that is not a Symbol or a String\"); end; "
     end
   end

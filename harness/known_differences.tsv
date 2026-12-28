@@ -1,2 +1,3 @@
 # 前からある、意味論と CRuby の違い（known_differences.rb が読む。docs/decisions/2026-12-25-stopped-output.md）。
 # Spinel のテストの名前、原因（意味論か読む側）、理由、担当を、タブで区切って名前の順に書く。直ったら行を消す（make known-differences-check が知らせる）
+require_dead_branch_shebang_entry.rb	読む側	CRuby は、1行目の `#!` に ruby の名前がないファイルを `ruby -x` のように読み、LoadError にする。spinelean は Spinel と同じに、書いてあるとおり読む（`# spinel: not-cruby` のテスト）	直さない

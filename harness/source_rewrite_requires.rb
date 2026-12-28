@@ -12,7 +12,7 @@ module SourceRewrite
   # トップレベルにある、値を使わない `require` は LibraryPass が読む。
   class RequirePass < LibraryPass
     # CRuby 4.0.4 が、起動のときに読み込んでいるもの
-    LOADED = %w[set monitor thread rational complex enumerator fiber rbconfig].freeze
+    LOADED = %w[set monitor thread rational complex enumerator fiber rbconfig set.rb thread.rb rational.so complex.so enumerator.so fiber.so].freeze
     # 値を true と決めてよいもの。ここにないライブラリは、ほかの何を読み込むかを調べていない
     PLAIN = (%w[json stringio strscan ostruct date time socket timeout delegate forwardable securerandom uri optparse shellwords base64 benchmark digest] + BRINGS.keys + BRINGS.values.flatten).uniq.freeze
     FLAG = "$#{PREFIX}loaded_"
@@ -49,7 +49,7 @@ module SourceRewrite
 
     # その名前のファイルがないか
     def missing?(lib)
-      lib.match?(/\A\w[\w.\/-]*\z/) && !lib.include?("..") && $LOAD_PATH.resolve_feature_path(lib).nil? && Gem::Specification.none? { |s| s.contains_requirable_file?(lib) }
+      lib.match?(/\A\w[\w.\/-]*\z/) && !lib.include?("..") && !$LOADED_FEATURES.include?(lib) && $LOAD_PATH.resolve_feature_path(lib).nil? && Gem::Specification.none? { |s| s.contains_requirable_file?(lib) }
     rescue LoadError
       true
     end

@@ -1,8 +1,11 @@
-spinelean: tests/spinelean/exceptions.rb は spinelean の Ruby の外です（2 か所）
-  10 行目: `MyError` は例外クラスではありません
+spinelean: tests/spinelean/exceptions.rb は spinelean で読めます
+  メソッド: parse(s, last, rest), check(s), again(x), safe(x)
+  クラス: MyError
+  警告: 10 行目: `MyError` は例外クラスではありません。ここを実行すると、意味論の対象外で止まることがあります
       10 |   raise MyError if s == ""
          → 組み込みの例外クラス（`ArgumentError`・`TypeError` など）か、それを継承したクラス（`class MyError < StandardError; end`）を書いてください
-  18 行目: `raise` の引数に `*`・`cause:` のほかのキーワード引数・ブロックは書けません
+  警告: 18 行目: `raise` の引数に `*`・`cause:` のほかのキーワード引数・ブロックは書けません。ここを実行すると、意味論の対象外で止まることがあります
       18 |     raise ZeroDivisionError, "again", highlight: false
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
-exit=1
+  意味論（CRuby モード）: 定まる（正常に終わる。出力 1 行）
+  意味論（Spinel モード）: 定まる（正常に終わる。出力 1 行）
+exit=0

@@ -245,7 +245,7 @@ def __sr_marshal_coded(rd)
   rd[3] << slot
   __sr_out_of_model("marshal load of a String with instance variables") unless __sr_marshal_count(rd) == 1 && __sr_marshal_word(rd, __sr_marshal_byte(rd)) == :E
   utf8 = __sr_marshal_read(rd)
-  __sr_out_of_model("marshal load of a String with this encoding") unless utf8 == true || s.ascii_only?
+  __sr_out_of_model("marshal load of a String with this encoding") unless true == utf8 || s.ascii_only?
   s.force_encoding("UTF-8")
 end
 # slot は、このオブジェクトを後で指すための入れ物

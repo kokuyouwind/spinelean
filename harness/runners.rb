@@ -68,7 +68,7 @@ def run_process(cmd, stdin_data: "", timeout: nil, mem: nil, env: {}, clean_env:
   opts = mem ? { rlimit_as: mem } : {}
   opts.merge!(cpu_limit(timeout)) if timeout
   opts[:unsetenv_others] = true if clean_env
-  out, err, st = Open3.capture3(env, *cmd, stdin_data: stdin_data, **opts)
+  out, err, st = Open3.capture3({ **DEFAULT_STACK, **env }, *cmd, stdin_data: stdin_data, **opts)
   out = normalize_addresses(out)
   return Result.new(stdout: out, status: st.exitstatus, exc: "Timeout") if timeout && timed_out?(st)
 

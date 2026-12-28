@@ -88,7 +88,7 @@ module SourceRewrite
 
     # 変数の名前にできない値なら、CRuby と同じ例外を起こす。組み込みの値には、だれも変数を入れていない（入れるところで対象外になる）
     def name_text
-      "def #{PREFIX}ivar_name(n); raise(TypeError, \"\#{n.inspect} is not a symbol nor a string\") if n.nil? || n == true || n == false || n.is_a?(Integer) || n.is_a?(Float) || n.is_a?(Array) || n.is_a?(Hash); " \
+      "def #{PREFIX}ivar_name(n); raise(TypeError, \"\#{n.inspect} is not a symbol nor a string\") if n.nil? || true == n || false == n || n.is_a?(Integer) || n.is_a?(Float) || n.is_a?(Array) || n.is_a?(Hash); " \
         "#{PREFIX}out_of_model(\"an instance variable name that is not a Symbol or a String\") unless n.is_a?(Symbol) || n.is_a?(String); " \
         "raise(NameError, \"'\#{n}' is not allowed as an instance variable name\") unless n.to_s.match?(/#{NAME}/); end; "
     end

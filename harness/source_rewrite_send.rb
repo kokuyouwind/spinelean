@@ -374,7 +374,7 @@ module SourceRewrite
       # 引数は、例外より先に計算する
       first = args.all?(/\A\w+\z/) ? "" : "[#{args.join(", ")}]; "
       unknown_names.first(MAX_LOOKUPS).map do |f|
-        "#{s} == #{f.dump} ? (#{ARM}; #{first}\"\#{#{x}.class}\" == \"Class\" || \"\#{#{x}.class}\" == \"Module\" ? #{PREFIX}out_of_model(\"NoMethodError of a method of a class\") : raise(NoMethodError, \"undefined method '#{f}' for \#{#{x}.nil? ? \"nil\" : #{x} == true ? \"true\" : #{x} == false ? \"false\" : \"an instance of \#{#{x}.class}\"}\")) : "
+        "#{s} == #{f.dump} ? (#{ARM}; #{first}\"\#{#{x}.class}\" == \"Class\" || \"\#{#{x}.class}\" == \"Module\" ? #{PREFIX}out_of_model(\"NoMethodError of a method of a class\") : raise(NoMethodError, \"undefined method '#{f}' for \#{#{x}.nil? ? \"nil\" : true == #{x} ? \"true\" : false == #{x} ? \"false\" : \"an instance of \#{#{x}.class}\"}\")) : "
       end.join
     end
 

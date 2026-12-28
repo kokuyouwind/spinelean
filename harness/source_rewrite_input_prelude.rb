@@ -36,7 +36,7 @@ module Kernel
   def __sr_marshal_unleaf(s) = Marshal.load(s)
 
   def __sr_out_of_model(*)
-    $stdout.flush
+    $stdout.flush unless $stdout.frozen?
     $stderr.puts "source-rewrite-check: out of model"
     exit!(3)
   end
