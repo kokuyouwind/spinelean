@@ -95,5 +95,20 @@ class StreamProgram
   def pick(xs) = xs[@rng.rand(xs.size)]
 end
 
+# printf を持たないものに呼んだときの例外（docs/decisions/2026-12-29-stdin-limit-env-replace.md）
+FOUND = [<<~'RUBY'].freeze
+  require "stringio"
+  class One
+    def write(x) = 1
+  end
+  s = StringIO.new
+  [$stdout, s, One.new].each do |o|
+    p o.printf("%s\n", "a")
+  rescue NoMethodError => e
+    p e.message
+  end
+  p s.string
+RUBY
+
 rng = Random.new(seed)
-RandomCompare.compare("stream-check", seed, Array.new(count) { StreamProgram.new(rng).source })
+RandomCompare.compare("stream-check", seed, FOUND + Array.new(count) { StreamProgram.new(rng).source })

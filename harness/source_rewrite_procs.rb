@@ -763,6 +763,8 @@ module SourceRewrite
     # 文面に見えないところでも呼ばれる Proc でも、どれもキーワードを受け取らないと分かれば、`f.call(k: v)` は `f.call({k: v})`
     def hash_arguments(f)
       raise GiveUp if f.lits.any?(&:keyed?) || f.sites.any? { |s| s.keywords && (heredocs_in?(s.node) || s.args.any?(Prism::ForwardingArgumentsNode)) } || keywords_mode(f) != :value
+      # 数が合わない lambda の「given」は、`*xs` とキーワードの両方がある呼び出しでは、渡した数と違うことがある（rewrite の @vague と同じ）
+      raise GiveUp if f.sites.any? { |s| s.keywords && s.args.any?(Prism::SplatNode) } && code.match?(/->|\blambda\b/n)
 
       f.sites.each { |s| @edits[s.keywords] = -> { hash_text(s.keywords.elements) } if s.keywords && s.kind == :call && s.node.opening_loc }
       f.sites.each { |s| @edits[s.node] = -> { "yield(#{[*s.args.map { text(_1) }, hash_text(s.keywords.elements)].join(", ")})" } if s.keywords && s.kind == :yield }

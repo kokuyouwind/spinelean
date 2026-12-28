@@ -484,10 +484,10 @@ module SourceRewrite
         raise GiveUp if n.safe_navigation? || n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || heredocs_in?(a) }
 
         list = -> { "[#{as.map { |a| text(a) }.join(", ")}]" }
-        @edits[n] = if n.name == :printf then -> { "Files__sr.print_on(#{text(n.receiver)}, [format(#{as.map { |a| text(a) }.join(", ")})])" }
+        @edits[n] = if n.name == :printf then -> { "Files__sr.printf_on(#{text(n.receiver)}, [format(#{as.map { |a| text(a) }.join(", ")})])" }
                     else -> { "Files__sr.#{n.name}_on(#{text(n.receiver)}, #{list.call})" }
                     end
-        (@helpers ||= []) << (n.name == :puts ? :puts_on : :print_on)
+        (@helpers ||= []) << :"#{n.name}_on"
       end
     end
 
