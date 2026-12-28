@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 1409 | 83.6% |
-| 不一致 | 1 | 0.1% |
+| 一致 | 1411 | 83.7% |
+| 不一致 | 0 | 0.0% |
 | 仕様差 | 0 | 0.0% |
-| fuel 切れ | 7 | 0.4% |
+| fuel 切れ | 8 | 0.5% |
 | 意味論の対象外 | 26 | 1.5% |
-| 読めない | 243 | 14.4% |
+| 読めない | 241 | 14.3% |
 | 合計 | 1686 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -51,7 +51,3 @@
 | NilClass#%oom:a Thread that ends with a locked Mutex with N argument | 1 |
 | NilClass#%oom:a value with a conversion method with N argument | 1 |
 | NilClass#%oom:instance_variable_set of a value that is not an object of a class in this file with N argument | 1 |
-
-## 不一致（意味論の誤りの候補。1 件のうち先頭 30 件）
-
-- test_yjit.rb:1843
