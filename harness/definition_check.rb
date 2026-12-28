@@ -349,7 +349,9 @@ class AliasesProgram < RandomDefinitions
   def first
     lines = ["def initialize(x = 0) = @x = x", "attr_accessor :x", "def inspect = \"\#{self.class}(\#{@x})\"", *@ops.map { |op| operator(op, :a) }]
     if on?(:new)
-      body = pick(["o = allocate\no.send(:initialize, x + 1)\no", "[:built, x]", "t = allocate\nt.__send__(:initialize, *[x])\nt.x += 1\nt", "t = allocate\nt.send(:initialize)\n$n += 1\nt"])
+      body = pick(["o = allocate\no.send(:initialize, x + 1)\no", "[:built, x]", "t = allocate\nt.__send__(:initialize, *[x])\nt.x += 1\nt", "t = allocate\nt.send(:initialize)\n$n += 1\nt",
+                   "o = allocate\no.send(:initialize, x + 1)\no\n#{pick(["rescue TypeError\n[:bad, o.class]", "ensure\np o.class"])}"])
+      lines[0] = "def initialize(x = 0) = @x = x + 0" if chance(0.5)
       lines << "class << self\ndef build(x = 3)\n#{body}\nend\n#{pick(["alias new build", "alias_method :new, :build", "", ""])}\nend"
     end
     lines << conditional if on?(:names)
@@ -391,7 +393,7 @@ class AliasesProgram < RandomDefinitions
 
       by_name = ["p #{r}.#{pick(%w[send __send__ public_send])}(names[#{@rng.rand(2)}], #{args})", "xs.each { |v| p((v.#{pick(%w[send public_send])}(names[0], #{args}) rescue $!.class)) }"] if @table
       guard(pick(["p(#{use(r, op)}, o.x)", "p(#{use(r, op)}, #{use("o", op)})", "p #{r}.__send__(:#{op}, #{args}), #{r}.public_send(\"#{op}\", #{args})", *by_name]))
-    when :new then guard(pick(["p A.new(1), B.new(2)", "p [A, B].map { |k| k.new(6) }", "p A.build(2), B.build", "p A.new.class, $n", "p A.build.x, B.build(5).class"]))
+    when :new then guard(pick(["p A.new(1), B.new(2)", "p [A, B].map { |k| k.new(6) }", "p A.build(2), B.build", "p A.new.class, $n", "p A.build.x, B.build(5).class", "p A.build(nil), B.build(:a).class"]))
     when :names then guard(pick(["p #{r}.respond_to?(:#{pick(%w[zed extra late made hidden])})", "p #{r}.#{pick(%w[extra late maker made hidden])}", "p xs.map { |v| v.#{pick(%w[extra late x])} }", "p(def later#{@rng.rand(3)} = 1)", "p B.new, A.new"]))
     else guard(pick(["p top", "p xs.map { |v| v.top }", "p nil.top, 3.top", "p A.top", "p #{r}.top", "p o.respond_to?(:top)", "p [1, \"s\", :a].map(&:top)"]))
     end

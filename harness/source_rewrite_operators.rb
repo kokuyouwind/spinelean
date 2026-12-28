@@ -836,7 +836,7 @@ module SourceRewrite
       end
     end
 
-    # Array#sum は、数が続くあいだは誤差を補いながら足し、数でない値が出たらその後を `+` で足す
+    # Range や Hash の sum は、初めの値の -0.0 を 0.0 にする。Array#sum は、数が続くあいだは誤差を補いながら足し、数でない値が出たらその後を `+` で足す
     def sum(n)
       name = n.block ? :sum_by : :sum
       helper(name, 0)
@@ -961,7 +961,7 @@ module SourceRewrite
         block = op == :sum_by
         core = "r.is_a?(Range) && r.begin.is_a?(Integer) && s.is_a?(Integer)"
         return "def #{name}(r, s); return #{PREFIX}out_of_model(\"sum of an object\") unless r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range); #{"return r.sum(s) if #{core}; " unless block}" \
-               "xs = []; n = s.is_a?(Numeric); r.each { |x| #{"x = yield(x); " if block}if n && x.is_a?(Numeric) then xs << x else (s = xs.sum(s) if n; n = false; s = #{helper_name(:+, 1)}(s, x)) end }; n ? xs.sum(s) : s; end"
+               "s += 0 if s.is_a?(Float) && !r.is_a?(Array); xs = []; n = s.is_a?(Numeric); r.each { |x| #{"x = yield(x); " if block}if n && x.is_a?(Numeric) then xs << x else (s = xs.sum(s) if n; n = false; s = #{helper_name(:+, 1)}(s, x)) end }; n ? xs.sum(s) : s; end"
       when :text
         return "def #{name}(r) = r" if owners.empty?
 

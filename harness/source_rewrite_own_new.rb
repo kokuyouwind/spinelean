@@ -54,6 +54,9 @@ module SourceRewrite
         next unless spaces[kind[1]][0].is_a?(Prism::ClassNode) && [kind[1], *subs(kind[1])].none? { |k| own?(:allocate, k) }
         next unless s.is_a?(Prism::CallNode) && %i[send __send__].include?(s.name) && !s.safe_navigation? && s.receiver.is_a?(Prism::LocalVariableReadNode) && s.receiver.name == w.name && s.receiver.depth.zero? && names_of(arguments(s).first(1)) == [:initialize]
         next if descendants(s).any? { |x| !x.equal?(s.receiver) && x.respond_to?(:name) && x.name == w.name } || heredocs_in?(s)
+        # initialize が例外を出すと o は nil のままになるので、rescue・ensure など、この並びの外で o を読まないこと
+        from, to = w.location.start_offset, body.location.end_offset
+        next if (d = enclosing(w, Prism::DefNode)).nil? || descendants(d).any? { |x| x.class.name.include?("::LocalVariable") && x.name == w.name && !(from...to).cover?(x.location.start_offset) }
 
         @edits[a] = -> { "nil" }
         @edits[s] = -> { "#{w.name} = #{"self." if a.receiver}new(#{[*arguments(s).drop(1), (s.block if s.block.is_a?(Prism::BlockArgumentNode))].compact.map { text(_1) }.join(", ")})#{" #{text(s.block)}" if s.block.is_a?(Prism::BlockNode)}".b }
