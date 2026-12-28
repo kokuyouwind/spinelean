@@ -80,7 +80,8 @@ module LocalCI
 
     capture("git", "commit", "--allow-empty", "-m", "Record a passing make check-pr",
             "-m", "Local-CI: #{before[:tree]} #{ALL_OK} in #{minutes} min (#{versions})")
-    puts "local-ci: 記録のコミット #{capture("git", "rev-parse", "--short", "HEAD")} を足した。push すると PR の local-ci が通る"
+    puts "local-ci: 記録のコミット #{capture("git", "rev-parse", "--short", "HEAD")} を足した。push すると PR の local-ci が通る。" \
+         "マージの直前に ruby harness/merge_ready.rb <PR の番号> を流す"
   end
 
   def verify
