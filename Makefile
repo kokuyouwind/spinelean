@@ -782,7 +782,8 @@ core-base-check:
 # Struct をふつうのクラスに書き換える段の前後が同じに動くか（ランダムなプログラムと tests/programs。docs/decisions/2026-12-25-struct-classes.md）
 .PHONY: struct-base-check
 struct-base-check:
-	$(CRUBY) harness/struct_base_check.rb --seed 1 --count 400
+	$(CRUBY) harness/struct_base_check.rb --kind struct --seed 1 --count 400
+	$(CRUBY) harness/struct_base_check.rb --kind data --seed 1 --count 400
 	$(CRUBY) harness/source_rewrite_check.rb --structs --sample 10
 
 # 組み込みのクラスを開く形・継承する形の書き換えで、呼ばれるメソッドが変わらないか（ランダムなプログラムを CRuby で動かす。docs/decisions/2026-12-23-core-class-rewrite.md）
@@ -821,6 +822,7 @@ definition-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_check.rb --kind records --count 120
 	$(CRUBY) harness/definition_check.rb --kind objects --count 120
 	$(CRUBY) harness/definition_check.rb --kind forms --count 150
+	$(CRUBY) harness/definition_check.rb --kind aliases --count 150
 
 # 呼び出し元がわからない Proc と、`class_eval`・フックの本体の書き換え（harness/source_rewrite_packed_procs.rb・source_rewrite_eval_bodies.rb・source_rewrite_hook_bodies.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-packed-procs.md）
 .PHONY: eval-body-check

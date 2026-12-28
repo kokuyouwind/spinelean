@@ -44,16 +44,28 @@ module SourceRewrite
     def plan
       # Struct の代わりのクラスの `==` は、書き換えずに読める（docs/decisions/2026-12-24-value-object-keys.md）
       defs = @nodes.grep(Prism::DefNode).select { |d| NAMES.key?(d.name) && !(d.name == :== && [:"Struct#{PREFIX}base", :"Range#{PREFIX}v"].include?(owner_class(d)&.name)) }
+      defs += @nodes.of(Prism::AliasMethodNode, Prism::CallNode).select { |n| alias_operator(n) }
       return if defs.empty?
 
       # 組み込みのメソッドが中で `==` を呼びうるファイルでも、ほかの演算子は書き換えられる。残した `==` は、読む側がメソッドとして読む
       # （docs/decisions/2026-12-24-value-object-keys.md）
-      [defs, defs.reject { |d| d.name == :== }].uniq.each do |ds|
+      [defs, defs.reject { |d| defined_operator(d) == :== }].uniq.each do |ds|
         return ds.empty? ? nil : plan_operators(ds)
       rescue GiveUp
         @edits.clear
       end
     end
+
+    # `alias << write`・`alias_method :<<, :write` のように、クラスの本体の文で、演算子の名前を付けるもの。付ける名前のノード
+    def alias_operator(n)
+      new = n.is_a?(Prism::AliasMethodNode) ? n.new_name : (n.name == :alias_method && n.receiver.nil? && n.arguments&.arguments.to_a.size == 2 ? n.arguments.arguments[0] : nil)
+      new if new.is_a?(Prism::SymbolNode) && NAMES.key?(new.unescaped.to_sym) && !%w[to_s ==].include?(new.unescaped) && @parent[n].is_a?(Prism::StatementsNode) && [Prism::ClassNode, Prism::ModuleNode].any? { @parent[@parent[n]].is_a?(_1) }
+    end
+
+    # 演算子を作る def か alias の、演算子の名前
+    def defined_operator(d) = d.is_a?(Prism::DefNode) ? d.name : alias_operator(d).unescaped.to_sym
+
+    def of_class?(d) = d.is_a?(Prism::DefNode) && singleton_def?(d)
 
     def plan_operators(defs)
       # MethodPass が書く `K.instance_method(__sr_own = :f)` は、`K#f` を直接呼ぶ形
@@ -70,16 +82,16 @@ module SourceRewrite
       raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
       raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| @nodes.grep(Prism::ClassNode).any? { |c| c.name == n.name } }
 
-      raise GiveUp if defs.any? { |d| d.name == :to_s && singleton_def?(d) }
+      raise GiveUp if defs.any? { |d| defined_operator(d) == :to_s && of_class?(d) }
 
-      own = defs.group_by { |d| singleton_def?(d) ? :singleton : :instance }
+      own = defs.group_by { |d| of_class?(d) ? :singleton : :instance }
       @single = below((own[:singleton] || []).group_by { |d| owner_name(d) }.transform_values { |ds| ds.map(&:name) })
       @owners = {}
-      (own[:instance] || []).each { |d| (@owners[d.name] ||= []) << owner(d) }
+      (own[:instance] || []).each { |d| (@owners[defined_operator(d)] ||= []) << owner(d) }
       @owners.each_value(&:uniq!)
       @objects = @owners.transform_values { |os| os.map { |o| owner_constant(o) } }
-      defs.each { |d| rename(d) }
-      names = defs.map(&:name).uniq
+      defs.each { |d| rename(d) if d.is_a?(Prism::DefNode) }
+      names = defs.map { defined_operator(_1) }.uniq
       # `a.==(b, 2)` は、2つの値を比べる関数にできない
       raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| names.include?(n.name) && CallPass::BINARY.include?(n.name) && n.call_operator_loc && (n.name == :== && n.arguments&.arguments&.size != 1 || n.arguments&.arguments.to_a[0].is_a?(Prism::SplatNode) || n.block) }
       @nodes.each { |n| alias_owner(n) } if @owners.key?(:to_s)
@@ -208,7 +220,7 @@ module SourceRewrite
     def check_builtins
       called = @nodes.grep(Prism::CallNode).map(&:name)
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| LEFT.include?(n.name) } && @owners.key?(:==)
-      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send method].include?(n.name) && !n.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && !last_arm?(n) }
+      @nodes.grep(Prism::CallNode).each { |n| sent(n) if %i[send __send__ public_send method].include?(n.name) && !n.arguments&.arguments&.first.is_a?(Prism::SymbolNode) && !last_arm?(n) }
 
       INSIDE.each do |ops, names|
         used = names.select { |m| m == :% ? range_step? : called.include?(m) }
@@ -223,6 +235,36 @@ module SourceRewrite
 
     # 端が数でない Range は、RangeValuePass が `+` を文面に出したクラスにした後か、このファイルにない
     def written_ranges? = code.include?("class Range#{PREFIX}v") || @nodes.of(Prism::RangeNode, Prism::ConstantReadNode).none? { |n| n.is_a?(Prism::RangeNode) && !(literal?(n.left) && literal?(n.right)) || n.is_a?(Prism::ConstantReadNode) && n.name == :Range }
+
+    # 名前が実行時に決まる `o.send(m, …)` の m を、演算子の名前なら、変えた後の名前にする関数に通す
+    # （docs/decisions/2026-12-28-definition-names.md）。組み込みのメソッドが中で演算子を呼ぶ名前（`xs.send("sum")`）は、関数が対象外で止める
+    def sent(n)
+      a = n.arguments&.arguments&.first
+      raise GiveUp if n.name == :method || a.nil? || a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(n)
+      raise GiveUp if @edits[n] || @edits[a] || !@single.empty? || %i[== != =~ !].any? { @owners.key?(_1) } || @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name }
+
+      helper(:sent, 0)
+      r = n.receiver
+      t = r.nil? || r.is_a?(Prism::SelfNode) ? "self" : temp
+      @edits[a] = -> { "#{PREFIX}sent(#{t}, #{command?(a) ? "(#{inner(a)})" : inner(a)})" }
+      return if t == "self"
+
+      # 受け手は1回だけ読む
+      @edits[n] = -> { "(#{t} = #{text(r)}; #{t}#{render(r.location.end_offset, n.location.end_offset, [n.arguments, n.block].compact)})".b }
+    end
+
+    # 演算子を持つクラスごとに、名前を変える
+    def sent_text(owners)
+      ops = @owners.keys
+      inside = INSIDE.flat_map { |k, names| k.intersect?(ops) ? names : [] }.map(&:to_s) - ops.map(&:to_s)
+      hidden = %w[send __send__ public_send method public_method respond_to? inject reduce] | inside
+      turns = ops.filter_map do |op|
+        mine = outermost_names(owners & @objects[op])
+        "return :#{op_name(op)} if s == #{op.to_s.dump} && (#{mine.map { "r.is_a?(#{_1})" }.join(" || ")})" unless mine.empty?
+      end
+      "def #{PREFIX}sent(r, n); return n unless n.is_a?(Symbol) || n.is_a?(String); s = \"\#{n}\"; #{turns.map { "#{_1}; " }.join}" \
+        "return #{PREFIX}out_of_model(\"a send of a method that calls an operator\") if #{hidden.inspect}.include?(s); n; end"
+    end
 
     # SendPass が名前ごとに分けた呼び出しの、最後の枝か。書き換える演算子は、どれも前の枝にあること。to_s は、なければ Object#to_s になり、
     # 対象外で止まる
@@ -408,13 +450,15 @@ module SourceRewrite
 
         up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
         if up.is_a?(Prism::AliasMethodNode) || (up.is_a?(Prism::CallNode) && up.name == :alias_method && up.receiver.nil?)
-          # 写す元の演算子が、同じ本体で前に定義したものであること
-          raise GiveUp unless @parent[up].body.any? { |s| s.is_a?(Prism::DefNode) && s.name.to_s == n.unescaped && s.location.start_offset < up.location.start_offset }
+          # 写す元の演算子が、同じ本体で前に定義したものであること。付ける名前のほうは、ここで定義する
+          raise GiveUp unless alias_operator(up).equal?(n) || @parent[up].body.any? { |s| s.is_a?(Prism::DefNode) && s.name.to_s == n.unescaped && s.location.start_offset < up.location.start_offset }
         end
         if up.is_a?(Prism::AliasMethodNode)
           @edits[n] = -> { op_name(n.unescaped.to_sym) }
         elsif up.is_a?(Prism::CallNode) && up.name == :alias_method && up.receiver.nil?
           @edits[n] = -> { ":#{op_name(n.unescaped.to_sym)}" }
+        elsif up.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(up.name) && up.arguments.arguments[0].equal?(n)
+          sent(up)
         elsif up.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to? method_defined? public_method_defined? inject reduce to_proc].include?(up.name)
           raise GiveUp
         elsif n.is_a?(Prism::SymbolNode)
@@ -887,6 +931,7 @@ module SourceRewrite
       return @owners[:[]=] if op == :aset_call
       return @owners[:==] if SEARCHES.include?(op)
       return @owners[:+] if SUMS.include?(op)
+      return @owners.values.flatten.uniq(&:__id__) if op == :sent
 
       TEXTS.key?(op) ? @owners[:to_s] : @owners[op]
     end
@@ -895,6 +940,8 @@ module SourceRewrite
 
     # owners は、演算子を持つクラスの名前
     def helper_text(op, size, owners)
+      return sent_text(owners) if op == :sent
+
       name = helper_name(op, size)
       op, called = :[]=, true if op == :aset_call
       kind = TEXTS.key?(op) ? :to_s : op

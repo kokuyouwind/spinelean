@@ -412,10 +412,11 @@ module SpinelAst
   def read_ways(source, path, reread: true)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
-    rewritten = plain = classed = nil
+    rewritten = plain = nil
+    classed = {}
     first = nil
     # 代わりの Time で読めなければ、組み込みの Time のまま、ほかの書き換えだけで読む
-    ways = %i[fill none all named symbols plain unchecked structs]
+    ways = %i[fill none all named symbols plain unchecked structs records structs_and_records]
     ways << :core_time if source.b.match?(/\bTime\b/n)
     # 代わりの Range の Enumerator を読めなければ、ブロックなしの呼び出しを対象外で止める形で読む
     ways.insert(4, :ranges) if source.b.include?("..")
@@ -424,13 +425,13 @@ module SpinelAst
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all named ranges symbols plain unchecked structs core_time].include?(how)
+        rewrite = %i[all named ranges symbols plain unchecked structs records structs_and_records core_time].include?(how)
         text = { fill: -> { filled }, none: -> { SourceRewrite.apply(source, []) }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
                  # 文面にない名前を送る式（docs/decisions/2026-12-27-runtime-calls.md）を足すと、後の書き換えが諦めることがある
                  named: -> { rewritten.include?("__send__") ? SourceRewrite.apply(source, NAMED_SENDS) : rewritten },
                  ranges: -> { rewritten.include?(SourceRewrite::RangeValuePass::NAME) ? SourceRewrite.apply(source, BLOCK_RANGES) : rewritten },
-                 structs: -> { classed ||= SourceRewrite.structs(source) },
+                 **%i[structs records structs_and_records].to_h { |w| [w, -> { classed[w] ||= SourceRewrite.public_send(w, source) }] },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
         next if how != :none && text == source || %i[named ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
@@ -451,9 +452,9 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[named ranges plain unchecked structs core_time].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[named ranges plain unchecked structs records structs_and_records core_time].include?(how)
       end
-      break unless [source, rewritten, classed].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
+      break unless [source, rewritten, *classed.values].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
     raise first
   ensure
@@ -2840,6 +2841,10 @@ module SpinelAst
     when Prism::CaseMatchNode then case_match_node(node, discard: true)
     when Prism::BeginNode then begin_node(node, discard: true)
     when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node, discard: true)
+    # `(…; super(…))`（キーワードの書き換えが作る形）
+    when Prism::ParenthesesNode
+      last = node.body.is_a?(Prism::StatementsNode) ? node.body.body.last : nil
+      last.is_a?(Prism::SuperNode) || last.is_a?(Prism::ForwardingSuperNode) ? stmts(node.body.body, discard: true) : expr(node)
     when Prism::CallNode then loop_call?(node) ? loop_call(node, discard: true) : expr(node)
     else expr(node)
     end

@@ -39,11 +39,26 @@ module SourceRewrite
 
       @tails = Hash.new { |h, k| h[k] = [] }
       @own.each { |m, defs| defs.each { |c, ds| definitions(m, c, ds) } }
-      @nodes.each { |n| NAMES.each_key { |m| call(n, m) if calls?(n, m) } }
+      joined = @nodes.of(Prism::StatementsNode).flat_map { |b| makes(b) }
+      @nodes.each { |n| NAMES.each_key { |m| call(n, m) if calls?(n, m) && joined.none? { _1.equal?(n) } } }
       raw_allocates if @bare_used
       @tails.each { |c, texts| open_body(c, texts) }
     rescue GiveUp
       @edits.clear
+    end
+
+    # クラスの関数の中の `o = allocate; o.send(:initialize, 1); …` は、組み込みの new と同じ。書き換えた allocate の並び
+    def makes(body)
+      body.body.each_cons(3).filter_map do |w, s, _|
+        next unless w.is_a?(Prism::LocalVariableWriteNode) && (a = w.value).is_a?(Prism::CallNode) && a.name == :allocate && a.arguments.nil? && a.block.nil? && (kind = receiver_kind(a)).is_a?(Array)
+        next unless spaces[kind[1]][0].is_a?(Prism::ClassNode) && [kind[1], *subs(kind[1])].none? { |k| own?(:allocate, k) }
+        next unless s.is_a?(Prism::CallNode) && %i[send __send__].include?(s.name) && !s.safe_navigation? && s.receiver.is_a?(Prism::LocalVariableReadNode) && s.receiver.name == w.name && s.receiver.depth.zero? && names_of(arguments(s).first(1)) == [:initialize]
+        next if descendants(s).any? { |x| !x.equal?(s.receiver) && x.respond_to?(:name) && x.name == w.name } || heredocs_in?(s)
+
+        @edits[a] = -> { "nil" }
+        @edits[s] = -> { "#{w.name} = #{"self." if a.receiver}new(#{[*arguments(s).drop(1), (s.block if s.block.is_a?(Prism::BlockArgumentNode))].compact.map { text(_1) }.join(", ")})#{" #{text(s.block)}" if s.block.is_a?(Prism::BlockNode)}".b }
+        a
+      end
     end
 
     # `alias new f`・`alias_method :new, :f`。後の段が `def self.new` にすると、足した関数の `new(…)` がそれを呼ぶ

@@ -11,6 +11,8 @@
 # objects: `def o.f`（source_rewrite_forms.rb）、トップレベルの self（source_rewrite_main_self.rb）、`undef ==` など（source_rewrite_method_table.rb）。
 # forms: 代入のメソッドの `o.x += 1`（source_rewrite.rb の OperandPass）、大文字の名前の def（source_rewrite_capital_names.rb）、
 #        クラス自身の new（source_rewrite_own_new.rb）、組み込みと同じ名前のトップレベルの def と、演算子（docs/decisions/2026-12-27-definition-forms.md）。
+# aliases: `alias << add` と、名前を計算して演算子を送る形（source_rewrite_operators.rb）、`alias new build` と `allocate`（source_rewrite_alias_copies.rb・
+#        source_rewrite_own_new.rb）、`public :f`（source_rewrite_plain_forms.rb）、条件の中の respond_to_missing? など（docs/decisions/2026-12-28-definition-names.md）。
 # 書き換えの前と後を CRuby で動かし、意味論でも動かして、出力と終了のしかたが同じかを比べる。
 
 require "etc"
@@ -21,7 +23,7 @@ require_relative "rewrite_output"
 
 opts = { kind: "dynamic", seed: 1, count: 300 }
 OptionParser.new do |o|
-  o.on("--kind KIND", %w[dynamic names records objects forms]) { opts[:kind] = _1 }
+  o.on("--kind KIND", %w[dynamic names records objects forms aliases]) { opts[:kind] = _1 }
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
 end.parse!
@@ -305,6 +307,97 @@ class FormsProgram < RandomDefinitions
   def guard(body) = "begin\n#{body}\nrescue #{@rescued} => e\n  p e.class, e.message\nend"
 end
 
-make = { "dynamic" => DynamicProgram, "names" => NamesProgram, "records" => RecordsProgram, "objects" => ObjectsProgram, "forms" => FormsProgram }.fetch(opts[:kind])
+class AliasesProgram < RandomDefinitions
+  OPS = %w[<< + - * [] []= < > <=>].freeze
+
+  # 1つのプログラムで試す形は1つか2つ。重ねるほど読めなくなる
+  def source
+    @kinds = %i[operators new names public].sample(chance(0.2) ? 2 : 1, random: @rng)
+    @ops = on?(:operators) ? OPS.sample(2, random: @rng) : []
+    @table = on?(:operators) && chance(0.6)
+    out = ["$n = 1", first, second]
+    out << top if on?(:public)
+    out << "o = A.new(2)\nq = B.new(5)\nxs = [o, q#{", 7, \"s\", [1, 2]" if on?(:operators) && chance(0.4)}]"
+    out << "names = #{pick(["%w[#{@ops.join(" ")}]", "[:#{@ops[0]}, :#{@ops[1]}]", "[\"#{@ops[0]}\", :x]"])}" if @table
+    Array.new(@rng.rand(4..7)) { out << statement }
+    "#{out.join("\n")}\n"
+  end
+
+  private
+
+  def on?(kind) = @kinds.include?(kind)
+  def parameters(op) = { "[]" => "(i)", "[]=" => "(i, v)" }.fetch(op, "(o)")
+  def names(op) = { "[]" => "i", "[]=" => "[i, v]" }.fetch(op, "o")
+
+  def top
+    body = pick(["[:top, self.class]", "[:top, $n]", "(defined?(@x) ? @x : :none)"])
+    pick(["def top(a = 1) = #{body}\npublic :top", "def top#{pick(["", "(*a)"])}\n#{body}\nend\n#{"p top\n" if chance(0.3)}public :top", "public\ndef top = #{body}", "public def top = #{body}", "def top = #{body}\npublic \"top\""])
+  end
+
+  # 演算子を、def か alias で定義する
+  def operator(op, label)
+    body = pick(["[:#{label}, @x, #{names(op)}]", "(@x += 1; [:#{label}, #{names(op)}])", *("super" if label == :b)])
+    unless chance(0.6)
+      return op == "[]=" ? "def #{op}#{parameters(op)}\n#{body}\nend" : "def #{op}#{parameters(op)} = #{body}"
+    end
+
+    m = "#{label}_#{%w[add put get cmp][OPS.index(op) % 4]}"
+    more = "\ndef #{m}#{parameters(op)} = :later" if chance(0.2)
+    "def #{m}#{parameters(op)} = #{body}\n#{pick(["alias #{op} #{m}", "alias_method :#{op}, :#{m}", "alias_method \"#{op}\", \"#{m}\""])}#{more}"
+  end
+
+  def first
+    lines = ["def initialize(x = 0) = @x = x", "attr_accessor :x", "def inspect = \"\#{self.class}(\#{@x})\"", *@ops.map { |op| operator(op, :a) }]
+    if on?(:new)
+      body = pick(["o = allocate\no.send(:initialize, x + 1)\no", "[:built, x]", "t = allocate\nt.__send__(:initialize, *[x])\nt.x += 1\nt", "t = allocate\nt.send(:initialize)\n$n += 1\nt"])
+      lines << "class << self\ndef build(x = 3)\n#{body}\nend\n#{pick(["alias new build", "alias_method :new, :build", "", ""])}\nend"
+    end
+    lines << conditional if on?(:names)
+    "class A\n#{lines.join("\n")}\nend"
+  end
+
+  def conditional
+    c = pick(["$n == 1", "$n > 1", "true"])
+    pick(["if #{c}\ndef respond_to_missing?(m, p = false) = m == :zed\nend", "if #{c}\ndef extra = :one\nelse\ndef extra = :two\nend",
+          "if #{c}\ndef initialize(x = 7) = @x = [x]\nend", "V = (def late = :late)", "def maker\ndef made = [:made, @x]\nend",
+          "private(def hidden = 1)", "def extra = 1\nalias late extra\nif #{c}\ndef extra = 2\nend"])
+  end
+
+  def second
+    lines = []
+    lines << operator(pick(@ops), :b) if @ops.any? && chance(0.5)
+    lines << "def self.new(*a) = #{pick(["super", "super(9)"])}" if on?(:new) && chance(0.3)
+    lines << "def initialize(x = 1) = super(x * 2)" if chance(0.3)
+    lines << pick(["alias late x", "def extra = [:b, @x]", "def extra = [:b, super]", "alias extra inspect"]) if on?(:names) && chance(0.5)
+    "class B < A\n#{lines.join("\n")}\nend"
+  end
+
+  def use(r, op)
+    v = pick(["1", "q", "nil", "(o.x += 1)", "\"a\""])
+    case op
+    when "[]" then "#{r}[#{v}]"
+    when "[]=" then "(#{r}[#{v}] = 4)"
+    else "(#{r} #{op} #{v})"
+    end
+  end
+
+  def statement
+    r = pick(%w[o q xs[0] xs[1] A.new(3) B.new(4)])
+    case pick(@kinds)
+    when :operators
+      op = pick(@ops)
+      args = op == "[]=" ? "0, 1" : "1"
+      return "class A\n#{operator(op, :c)}\nend\np #{use(r, op)}" if chance(0.05)
+
+      by_name = ["p #{r}.#{pick(%w[send __send__ public_send])}(names[#{@rng.rand(2)}], #{args})", "xs.each { |v| p((v.#{pick(%w[send public_send])}(names[0], #{args}) rescue $!.class)) }"] if @table
+      guard(pick(["p(#{use(r, op)}, o.x)", "p(#{use(r, op)}, #{use("o", op)})", "p #{r}.__send__(:#{op}, #{args}), #{r}.public_send(\"#{op}\", #{args})", *by_name]))
+    when :new then guard(pick(["p A.new(1), B.new(2)", "p [A, B].map { |k| k.new(6) }", "p A.build(2), B.build", "p A.new.class, $n", "p A.build.x, B.build(5).class"]))
+    when :names then guard(pick(["p #{r}.respond_to?(:#{pick(%w[zed extra late made hidden])})", "p #{r}.#{pick(%w[extra late maker made hidden])}", "p xs.map { |v| v.#{pick(%w[extra late x])} }", "p(def later#{@rng.rand(3)} = 1)", "p B.new, A.new"]))
+    else guard(pick(["p top", "p xs.map { |v| v.top }", "p nil.top, 3.top", "p A.top", "p #{r}.top", "p o.respond_to?(:top)", "p [1, \"s\", :a].map(&:top)"]))
+    end
+  end
+end
+
+make = { "aliases" => AliasesProgram, "dynamic" => DynamicProgram, "names" => NamesProgram, "records" => RecordsProgram, "objects" => ObjectsProgram, "forms" => FormsProgram }.fetch(opts[:kind])
 rng = Random.new(opts[:seed])
 compare_rewrites("definition-check（#{opts[:kind]}）", Array.new(opts[:count]) { make.new(rng).source }, "種 #{opts[:seed]}")
