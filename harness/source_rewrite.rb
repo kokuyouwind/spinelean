@@ -106,8 +106,8 @@ module SourceRewrite
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
     return source if !utf8.valid_encoding? || made_name?(utf8)
-    # 自分のソースを読むプログラムは、書き換えると結果が変わる
-    return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
+    # 自分のソースの続きを DATA で読むプログラムは、書き換えると結果が変わる。`File.read(__FILE__)` は、FilePass が元の文面を渡す
+    return source if source.b.match?(/^__END__$/n)
 
     utf8 = states(utf8).start { ready(utf8) } or return source
 

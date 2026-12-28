@@ -3,6 +3,7 @@
 # `__sr_meta_` の付いた名前だけの行は、権限や時刻を聞くプログラムにだけ入れる（docs/decisions/2026-12-25-file-stat.md）。
 # `__sr_lazy_` の付いた名前だけの行は、`f.each_char`・`File.foreach(path)` などをブロックなしで呼ぶプログラムにだけ入れる。
 # `__sr_std_` の付いた名前だけの行は、標準出力・標準エラー出力も値として使うプログラムにだけ入れる。
+# `__sr_self_` の付いた名前だけの行は、自分のソースのファイル（`__FILE__`）を扱うプログラムにだけ入れる。
 # `__sr_mode_` の付いた名前だけの行は、binmode?・external_encoding・set_encoding を使うプログラムにだけ入れる（docs/decisions/2026-12-29-file-streams.md）。
 # `__sr_link_` の付いた名前だけの行は、シンボリックリンクを作るプログラムにだけ入れる。そのときは __sr_link_key が key になり、元の key は plain_key になる。
 class FileData__sr
@@ -46,6 +47,7 @@ class FileData__sr
   def __sr_meta_many? = @names > 1
   # 開けるか。権限を外したファイルも、管理者なら読み書きできる
   def __sr_meta_usable(reads, writes)
+    return if @perm.nil?
     n = @perm[1].nil? ? @perm[0] : @perm[0] & ~@perm[1]
     __sr_out_of_model("opening a file without the permission") if (reads && (n & 256).zero?) || (writes && (n & 128).zero?)
   end
@@ -54,6 +56,7 @@ class FileData__sr
   end
   def __sr_stat
     __sr_std_refuse("the attributes")
+    __sr_self_known
     __sr_out_of_model("the attributes of a file that has writes not yet flushed") if @writer
     __sr_out_of_model("the attributes of a device or a directory by its handle") if @null || @folder
     File__sr_Stat.new(@io.size, @perm, @times, @ino, @names)
@@ -71,7 +74,14 @@ class FileData__sr
   def __sr_std_refuse(name)
     __sr_out_of_model("#{name} of the standard output") unless @std.nil?
   end
+  # プログラム自身のソース。中身を読まないプログラムでは、読んだら対象外で止める
+  def __sr_self_put(text)
+    @io = text.nil? ? nil : StringIO.new(text)
+    self
+  end
+  def __sr_self_known = @io.nil? ? __sr_out_of_model("the text of the program's own file") : self
   def io
+    __sr_self_known
     __sr_std_refuse("the contents")
     __sr_out_of_model("reading a directory as a file in this way") if @folder
     @io
@@ -1484,6 +1494,11 @@ module Files__sr
     t = text(path)
     shown(t) if $__sr_error_texts
     "#{words} @ #{at} - #{t}"
+  end
+  # はじめからある、起動したファイル。権限は、読み書きできることのほかは何も言わない
+  def self.__sr_self_file(path, text)
+    $__sr_files[key(path)] = FileData__sr.new.__sr_self_put(text)
+    nil
   end
   def self.mode(m)
     return flags(m) if m.is_a?(Integer)

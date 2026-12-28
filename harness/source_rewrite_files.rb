@@ -50,14 +50,15 @@ module SourceRewrite
     ALWAYS = %i[__sr_library initialize].freeze
 
     # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。meta が偽なら権限・時刻などを覚える行を、links が偽ならシンボリックリンクを調べる行を、modes が偽なら開き方を覚える行を、lazy が偽ならブロックなしの each のための行を、
-    # std が偽なら標準出力のオブジェクトのための行を除く
-    def self.library(meta: true, links: true, modes: true, lazy: true, std: true)
-      (@library ||= {})[[meta, links, modes, lazy, std]] ||= SOURCES.flat_map { |f| Prism.parse(source_text(File.read(f, encoding: "UTF-8"), meta, links, modes, lazy, std)).value.statements.body }.each_with_object({}) do |n, all|
+    # std が偽なら標準出力のオブジェクトのための行を、own が偽なら自分のソースのための行を除く
+    def self.library(meta: true, links: true, modes: true, lazy: true, std: true, own: true)
+      (@library ||= {})[[meta, links, modes, lazy, std, own]] ||= SOURCES.flat_map { |f| Prism.parse(source_text(File.read(f, encoding: "UTF-8"), meta, links, modes, lazy, std, own)).value.statements.body }.each_with_object({}) do |n, all|
         (all[n.constant_path.slice.to_sym] ||= {}).merge!(n.body.body.grep(Prism::DefNode).to_h { |d| [[!d.receiver.nil?, d.name], d] })
       end
     end
 
-    def self.source_text(text, meta, links, modes, lazy, std)
+    def self.source_text(text, meta, links, modes, lazy, std, own)
+      text = text.gsub(/^(?! *def ).*\b__sr_self_.*\n/, "") unless own
       text = text.gsub(/^(?! *def ).*\b__sr_std_.*\n/, "") unless std
       text = text.gsub(/^(?! *def ).*\b__sr_lazy_.*\n/, "") unless lazy
       text = text.gsub(/^(?! *def ).*\b__sr_mode_.*\n/, "") unless modes
@@ -204,9 +205,9 @@ module SourceRewrite
 
     # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。ソケットのクラスと、IO・File に足すものも入れる
     def library
-      return FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?, std: std?) unless sockets?
+      return FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?, std: std?, own: own?) unless sockets?
 
-      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?, std: std?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
+      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?, std: std?, own: own?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
     end
 
     # ソケットのクラスが、上のクラスから受け継ぐクラスメソッドを持つクラス
@@ -590,6 +591,24 @@ module SourceRewrite
 
     def modes? = @modes ||= mentioned.intersect?(MODES)
 
+    # 自分のソースのファイルを扱いうるか
+    def own? = @own_file.nil? ? @own_file = @nodes.any? { |n| n.is_a?(Prism::SourceFileNode) && !started?(@parent[n]) && !(@parent[n].is_a?(Prism::ArgumentsNode) && started?(@parent[@parent[n]])) } : @own_file
+
+    # `if __FILE__ == $0`
+    def started?(c) = c.is_a?(Prism::CallNode) && c.name == :==
+
+    # 中身を読むもの
+    CONTENTS = %i[read gets readline readlines foreach binread each_line each_char each_byte each_codepoint each getc getbyte readchar readbyte readpartial sysread pread read_nonblock size size? stat lstat zero? empty? eof? eof copy_stream
+                  map to_a first lines pos= seek ungetc ungetbyte].freeze
+
+    # 起動したファイルの文面。名前の形をした文字が残らないように、全部を番号で書く
+    def own_text
+      return "nil" unless mentioned.intersect?(CONTENTS)
+      raise GiveUp if @counter.original.nil? || (defined?(RequiredFiles) && RequiredFiles.merged?(@counter.original)) || @counter.original.bytesize > 65_536
+
+      "\"#{@counter.original.each_byte.map { |b| format("\\x%02x", b) }.join}\""
+    end
+
     # 標準出力・標準エラー出力も値として使うか。そのオブジェクトは、後の StreamPass がこの IO から作る
     def std?
       return @std unless @std.nil?
@@ -621,6 +640,7 @@ module SourceRewrite
       names = mentioned + ALWAYS + %i[each inspect]
       queue = lib.flat_map { |k, ds| ds.keys.select { |own, m| k == :Files__sr ? @helpers&.include?(m) : k == :Sockets__sr ? @socket_helpers&.include?(m) : ALWAYS.include?(m) || (own ? wanted?(k, m) : names.include?(m) && (k != :Dir || opens_dirs?)) }.map { |m| [k, m] } }
       queue.concat(@keyword_calls || [])
+      queue.push([:Files__sr, [true, :__sr_self_file]]) if own?
       queue.push([:IO, [true, :__sr_standard]], [:IO, [false, :write]], [:IO, [false, :putc]], [:IO, [false, :<<]]) if std?
       queue << [STAT.to_sym, [false, :<=>]] if stats?
       seen = {}
@@ -654,7 +674,7 @@ module SourceRewrite
         texts[i] = texts[i].sub(/end; \z/) { "#{stat}end; " }
         texts = texts.map { |x| x.gsub(STAT, "File::Stat") }
       end
-      "require \"stringio\"; #{"class SocketError < StandardError; end; " if sockets?}$#{PREFIX}files = {}; $#{PREFIX}new_dirs = {}; $#{PREFIX}dirs = 0; $#{PREFIX}cwd = \".\";#{" $#{PREFIX}dir_meta = {}; $#{PREFIX}umask = nil; $#{PREFIX}first_umask = nil;" if meta?}#{" $#{PREFIX}ports = [];" if sockets?} $#{PREFIX}error_texts = #{error_texts?}; #{errors(texts.join)}"
+      "require \"stringio\"; #{"class SocketError < StandardError; end; " if sockets?}$#{PREFIX}files = {}; $#{PREFIX}new_dirs = {}; $#{PREFIX}dirs = 0; $#{PREFIX}cwd = \".\";#{" $#{PREFIX}dir_meta = {}; $#{PREFIX}umask = nil; $#{PREFIX}first_umask = nil;" if meta?}#{" $#{PREFIX}ports = [];" if sockets?} $#{PREFIX}error_texts = #{error_texts?}; #{errors(texts.join)}#{"Files__sr.#{PREFIX}self_file(__FILE__, #{own_text}); " if own?}"
     end
 
     # システムコールの例外の名前が出てこないファイルでは、起きたら対象外で止める（クラスの定義を足すと、読めなくなる書き方がある）
