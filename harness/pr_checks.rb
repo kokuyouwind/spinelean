@@ -37,7 +37,7 @@ class PrChecks
     "ast_private.rb" => %w[missing-method-check object-method-check own-name-check],
     "ast_regexp.rb" => %w[last-match-check regexp-check],
     "exception_identity.rb" => %w[error-fields-check object-identity-check],
-    "fresh_strings.rb" => %w[freeze-check object-identity-check str-edit-check string-form-check string-identity-check],
+    "fresh_strings.rb" => %w[freeze-check object-identity-check str-edit-check str-sym-check string-form-check string-identity-check],
     "library_sources/block_calls.rb" => %w[block-form-check],
     "library_sources/core_calls.rb" => %w[core-call-check late-call-check],
     "library_sources/core_data.rb" => %w[struct-base-check],
@@ -185,7 +185,7 @@ class PrChecks
     "source_rewrite_modules.rb" => %w[body-check own-operator-check],
     "source_rewrite_namesakes.rb" => %w[namespace-check splat-check],
     "source_rewrite_namespace_missing.rb" => %w[constant-lookup-check namespace-check],
-    "source_rewrite_namespaces.rb" => %w[class-form-check constant-lookup-check definition-check namespace-check],
+    "source_rewrite_namespaces.rb" => %w[class-form-check constant-lookup-check definition-check file-check namespace-check socket-check],
     "source_rewrite_number_convert.rb" => %w[builtin-keyword-check fill-check number-convert-check],
     "source_rewrite_object_ids.rb" => %w[reflection-call-check small-forms-check],
     "source_rewrite_operators.rb" => %w[body-check definition-check implicit-method-check own-name-check own-operator-check],
@@ -249,7 +249,7 @@ class PrChecks
     "source_rewrite_values.rb" => %w[error-fields-check respond-check small-forms-check],
     "source_rewrite_visibility.rb" => %w[visibility-check],
     "string_encoding.rb" => %w[object-identity-check string-encoding-check],
-    "string_flow.rb" => %w[object-identity-check string-identity-check]
+    "string_flow.rb" => %w[object-identity-check str-sym-check string-identity-check]
   }.freeze
   READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|exception_identity|fresh_strings|nested_eq|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
   # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）

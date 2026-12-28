@@ -243,7 +243,9 @@ module SpinelAst
   EXC_CLASSES = %w[Exception StandardError RuntimeError FrozenError ArgumentError TypeError ZeroDivisionError NameError
                    NoMethodError IndexError KeyError StopIteration RangeError FloatDomainError LocalJumpError Math::DomainError
                    IOError EOFError ThreadError ClosedQueueError UncaughtThrowError NoMatchingPatternError
-                   NoMatchingPatternKeyError EncodingError Encoding::CompatibilityError].freeze
+                   NoMatchingPatternKeyError EncodingError Encoding::CompatibilityError
+                   Encoding::UndefinedConversionError Encoding::InvalidByteSequenceError Encoding::ConverterNotFoundError
+                   NoMemoryError].freeze
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
                     StringIO Method].freeze
@@ -384,6 +386,7 @@ module SpinelAst
 
   def read_first_program(source, path, reread:)
     refuse_other_encodings(source)
+    refuse_nil_size(source)
     begin
       read_ways(source, path, reread:)
     rescue Unsupported => e
@@ -409,6 +412,54 @@ module SpinelAst
     # Prism は、`ascii-8bit` と書いたファイルの encoding も UTF-8 と答える
     binary = parsed.magic_comments.any? { |c| c.key.match?(/coding\z/i) && c.value.match?(/\A(?:ascii-8bit|binary)\z/i) }
     raise Unsupported, "non-ASCII characters in a source whose encoding is not UTF-8" if binary || parsed.encoding != Encoding::UTF_8
+  end
+
+  # 大きさの決まらない Enumerator を作りうる名前（CRuby が `RETURN_SIZED_ENUMERATOR` に大きさの関数を渡さないものと、大きさを nil にできるもの）
+  NIL_SIZE_NAMES = %w[each_line lines gsub gsub! upto step chunk chunk_while slice_when slice_before slice_after find detect
+    find_index index rindex take_while drop_while bsearch bsearch_index each_entry lazy enum_for to_enum new].freeze
+  # どのオブジェクトも（nil も）引き継ぐメソッドを書けるクラスとモジュール
+  EVERY_OBJECT = %w[Object Kernel BasicObject NilClass].freeze
+  # 1つ目の引数の名前のメソッドを呼ぶか、取り出すもの
+  NAME_CALLS = %i[send __send__ public_send method public_method instance_method public_instance_method alias_method to_enum enum_for].freeze
+  private_constant :NIL_SIZE_NAMES, :EVERY_OBJECT, :NAME_CALLS
+
+  # `Enumerator#size` は、大きさが nil でもその `call` を呼ぶ（CRuby の `enumerator_size` の `rb_check_funcall`）。トップレベルに
+  # `def call` があると nil が答え、大きさはそのメソッドの値か例外になる。意味論にない形なので読まない
+  # （docs/decisions/2026-12-28-string-symbol-rest.md）
+  def refuse_nil_size(source)
+    return unless source.b.match?(/\bcall\b/n) && source.b.match?(/\bsize\b/n)
+
+    owners = [Prism.parse(source).value]
+    owners += nodes_of(owners[0]).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && EVERY_OBJECT.include?(n.constant_path.slice.delete_prefix("::")) }
+    return unless owners.any? { |o| own_defs(o).include?(:call) }
+
+    # 名前の文字列や Symbol は、名前で呼ぶメソッドがあるときだけ関係する
+    named = nodes_of(owners[0]).any? { |n| n.is_a?(Prism::BlockArgumentNode) || n.is_a?(Prism::AliasMethodNode) || n.is_a?(Prism::CallNode) && NAME_CALLS.include?(n.name) }
+    made = nodes_of(owners[0]).any? do |n|
+      case n
+      when Prism::CallNode
+        # 引数のある `index(x)` は Enumerator を作らない。`new` は `Enumerator.new`
+        # `3.upto(4)` の大きさは整数
+        next false if n.name == :upto && n.receiver.is_a?(Prism::IntegerNode)
+
+        NIL_SIZE_NAMES.include?(n.name.to_s) && !n.block.is_a?(Prism::BlockNode) && !(n.name.end_with?("index") && n.arguments) && n.name != :new ||
+          n.name == :new && n.receiver&.slice&.end_with?("Enumerator")
+      when Prism::SymbolNode, Prism::StringNode then named && NIL_SIZE_NAMES.include?(n.unescaped)
+      end
+    end
+    raise Unsupported, "Enumerator#size beside a method named call that every object has" if made
+  end
+
+  # node の本体に直接書いた（クラスとモジュールの中は見ない）メソッドの名前
+  def own_defs(node)
+    body = node.is_a?(Prism::ProgramNode) ? node.statements : node.body
+    todo = [body].compact
+    found = []
+    while (n = todo.pop)
+      found << n.name if n.is_a?(Prism::DefNode) && n.receiver.nil?
+      todo.concat(n.compact_child_nodes) unless n.is_a?(Prism::DefNode) || n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+    end
+    found
   end
 
   # 呼び出しを1つ読めないためにファイル全体を読めないときは、その呼び出しを、動いたところで対象外で止まるもの（`%oom:`）か、受け手が

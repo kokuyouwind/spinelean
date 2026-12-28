@@ -108,6 +108,7 @@ check-diff: str-block-check
 check-diff: str-edit-check
 check-diff: str-misc-check
 check-diff: str-query-check
+check-diff: str-sym-check
 check-diff: string-encoding-check
 check-diff: stringio-check
 check-diff: sync-check
@@ -708,6 +709,11 @@ hash-more-check: $(LEAN_DEP)
 hash-enum-check: $(LEAN_DEP)
 	$(CRUBY) harness/hash_enum_check.rb --seed 1 --count 300
 	$(CRUBY) harness/hash_enum_check.rb --seed 1 --count 200 --cruby-only
+
+# String と Symbol の残りのメソッドと引数の形のランダムな差分テスト（CRuby・Spinel・意味論。docs/decisions/2026-12-28-string-symbol-rest.md）
+.PHONY: str-sym-check
+str-sym-check: $(LEAN_DEP)
+	$(CRUBY) harness/str_sym_check.rb --seed 1 --count 100
 
 # String と Symbol の問い合わせと新しい String を返すメソッドのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-11-string-queries.md）
 .PHONY: str-query-check
