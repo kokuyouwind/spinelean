@@ -185,7 +185,7 @@ class PrChecks
     "source_rewrite_modules.rb" => %w[body-check own-operator-check],
     "source_rewrite_namesakes.rb" => %w[namespace-check splat-check],
     "source_rewrite_namespace_missing.rb" => %w[constant-lookup-check namespace-check],
-    "source_rewrite_namespaces.rb" => %w[class-form-check constant-lookup-check definition-check namespace-check],
+    "source_rewrite_namespaces.rb" => %w[class-form-check constant-lookup-check definition-check file-check namespace-check socket-check],
     "source_rewrite_number_convert.rb" => %w[builtin-keyword-check fill-check number-convert-check],
     "source_rewrite_object_ids.rb" => %w[reflection-call-check small-forms-check],
     "source_rewrite_operators.rb" => %w[body-check definition-check implicit-method-check own-name-check own-operator-check],

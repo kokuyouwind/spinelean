@@ -1102,8 +1102,8 @@ module SourceRewrite
         mixins.any? { |a| a.location.start_offset > n.location.start_offset }
       else
         same = e && (CORE_NAMES.include?(e.leaf) || @table.count { |path, _| path.last == e.leaf } > 1)
-        # まだないときの NameError の文面には、読んだところのクラスの名前が入る
-        same ||= e && scopes.first && !scopes.first.empty? && e.parent != scopes.first && code.match?(/\brescue\b/n)
+        # まだないときの NameError の文面には、読んだところのクラスの名前が入る（書き換えが入れたクラスは、読む前に必ずある）
+        same ||= e && scopes.first && !scopes.first.empty? && e.parent != scopes.first && !e.leaf.to_s.include?("__sr") && code.match?(/\brescue\b/n)
         (same && !settled?(e.node, n)) || mixins.any? { !settled?(_1, n) }
       end
     end
