@@ -11,3 +11,8 @@ store(slot, :size, 7)
 p slot.label, slot[*[1]]
 slot&.[]=(0, "b")
 p slot&.[](:label), slot.dig(1.5), slot.dig(9.5)
+class Scale
+  def initialize(n); @n = n; end
+  def **(k) = @n + k
+end
+p Scale.new(1) ** 2

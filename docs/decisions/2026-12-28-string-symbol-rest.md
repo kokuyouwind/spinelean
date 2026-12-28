@@ -30,7 +30,7 @@ Spinel のテストのうち 104 本が、String か Symbol のメソッドの�
 - `"a b".match(" ").regexp` が `/\ /` になる
 - 比べられないときの例外の文で、引用符の要る Symbol が `:a b` になる（正しくは `:"a b"`）
 - `s[/(b)(c)?/, -1] = "x"` で、当たらなかった組の番号が負のまま出る
-- `s.slice!` で ASCII でない文字を除いて ASCII だけが残ったとき、CRuby は `ascii_only?` が false のままで、Hash のキーとしても別になる。
+- `s.slice!` で先頭でない所の ASCII でない文字を除いて ASCII だけが残ったとき（`"abcé"` の `slice!(3)`。先頭を除く `"éabc"` の `slice!(0)` は true になる）、CRuby は `ascii_only?` が false のままで、Hash のキーとしても別になる。
   意味論はこの印を持たないので、CRuby モードでは対象外で止める
 - トップレベルに `def call` があるファイルの `each_line.size` が nil になる。CRuby の `Enumerator#size` は、大きさが nil でも `call` を持つかを
   調べ、持てば呼ぶ。大きさの決まらない Enumerator を作りうるファイルは読まない

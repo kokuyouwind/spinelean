@@ -17142,7 +17142,9 @@ def byteEditO (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws : List Val
           | _ => false
         match encJoin e bs g cs with
         | none =>
-          if neg then (.error (match ks with | [_, .int l] => .exc "IndexError" s!"negative length {l}" | _ => err), st)
+          -- 位置と長さを long に直す例外は、どの検査よりも先
+          if ks.any (fun k => match k with | .int n => !int64Ok n | _ => false) then (.error longArgErr, st)
+          else if neg then (.error (match ks with | [_, .int l] => .exc "IndexError" s!"negative length {l}" | _ => err), st)
           -- String の添字が見つからない例外は、エンコーディングより先
           else if ks.all (fun k => match k with | .int _ => true | _ => false) then
             (.error (.exc "Encoding::CompatibilityError" (encClashMsg e g)), st)

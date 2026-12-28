@@ -688,3 +688,10 @@ c "a".match(/a/).match(2**31)
 c Struct.new(:a, :b).new(1, 2).values_at(0..2**63-1)
 c Struct.new(:a, :b).new(1, 2).values_at(2**63-2..2**63-1)
 o Struct.new(:a, :b).new(1, 2).values_at(1, 0...2**63-1)
+= ("é".dup)[2**63] = "\xFF".b
+= ("é".dup)[0, 2**63] = "\xFF".b
+= ("é".dup)[2**63, -1] = "\xFF".b
+= ("\xFF".b)[-2**63-1] = "é"
+= ("é".dup).insert(2**63, "\xFF".b)
+= ("é".dup).insert(-2**63-1, "\xFF".b)
+= ("é".dup)[-2**63] = "\xFF".b

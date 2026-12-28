@@ -40,7 +40,7 @@ class Struct__sr_base
     end
     i = i.to_i if i.is_a?(Float)
     __sr_out_of_model("a member of a Struct by a value that is not a number or a name") unless i.is_a?(Integer)
-    __sr_out_of_model("a member of a Struct by a number beyond 64 bits") if i >= 2**63 || i < -2**63
+    __sr_out_of_model("a member of a Struct by a number beyond 64 bits") if i > 9223372036854775807 || i < -9223372036854775808
     n = __sr_names.size
     raise IndexError, "offset #{i} too large for struct(size:#{n})" if i >= n
     raise IndexError, "offset #{i} too small for struct(size:#{n})" if i < -n
@@ -114,7 +114,7 @@ class Struct__sr_base
   def dig(k, *ks)
     n = __sr_names.size
     k = k.to_i if k.is_a?(Float)
-    __sr_out_of_model("a member of a Struct by a number beyond 64 bits") if k.is_a?(Integer) && (k >= 2**63 || k < -2**63)
+    __sr_out_of_model("a member of a Struct by a number beyond 64 bits") if k.is_a?(Integer) && (k > 9223372036854775807 || k < -9223372036854775808)
     return nil if (k.is_a?(Symbol) || k.is_a?(String)) && __sr_slot(k.to_sym).nil?
     v = k.is_a?(Integer) && (k >= n || k < -n) ? nil : __sr_get(__sr_index(k))
     return v if ks.empty? || v.nil?

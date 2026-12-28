@@ -18,6 +18,8 @@ require_relative "fresh_strings"
 module SourceRewrite
   # 書き換えて足す名前の頭。元の文面にあれば何も書き換えない
   PREFIX = "__sr_"
+  # 書き換えが入れる名前（`Files__sr`・`__sr_x`）。元のファイルにあれば書き換えない
+  MADE_NAME = /__sr(?![a-z0-9])/n
   # 引数がいくつでも、1つの配列で受け取る lambda の引数の名前。harness/ast.rb がそのまま読む（docs/decisions/2026-12-27-runtime-calls.md）
   MANY = "#{PREFIX}many".freeze
   # 渡されなかったキーワード引数の印
@@ -103,7 +105,7 @@ module SourceRewrite
   def apply_passes(source, passes, undefined = nil)
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
-    return source if source.b.include?(PREFIX) || !utf8.valid_encoding?
+    return source if source.b.match?(MADE_NAME) || !utf8.valid_encoding?
     # 自分のソースを読むプログラムは、書き換えると結果が変わる
     return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
 
