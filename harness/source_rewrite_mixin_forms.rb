@@ -106,6 +106,8 @@ module SourceRewrite
       line = one_line(d) or raise GiveUp
 
       includes(m).each do |c, k|
+        # 開き直した組み込みのクラスでは、組み込みの initialize が先に見つかる
+        raise GiveUp if CORE_NAMES.include?(k.name)
         # 上のクラスがもう include していれば、2度目の include は何もしない
         raise GiveUp if above(k.name).any? { |up| includes(m).any? { |_, x| x.name == up } }
         raise GiveUp if @taken.include?(k.name) || d.location.start_offset > c.location.start_offset

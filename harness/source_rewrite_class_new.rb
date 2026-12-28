@@ -93,9 +93,15 @@ module SourceRewrite
     POOL = 8
 
     def pooled?(n)
-      return false unless n.block.nil? && n.receiver.name == :Class && !@parent[n].is_a?(Prism::ConstantWriteNode) && top_of(n)
+      return false unless n.block.nil? && n.receiver.name == :Class && !@parent[n].class.name.match?(/::(?:Constant|Multi)\w*Write|::ArrayNode/) && plain_superclass?(n) && top_of(n)
 
       (@pooled ||= {}.compare_by_identity)[n] = true
+    end
+
+    # クラスやモジュールの中では、include・継承したものの中の同じ名前が先に見つかることがある
+    def plain_superclass?(n)
+      up = n.arguments&.arguments&.first
+      up.nil? || enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? || @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).map { |d| d.name if d.respond_to?(:name) }.count(up.slice.to_sym) <= 1
     end
 
     def pool_text(name) = "((#{pool_count(name)} += 1) > #{POOL} ? #{PREFIX}out_of_model(\"many anonymous classes\") : [#{pool(name).join(", ")}][#{pool_count(name)} - 1])"

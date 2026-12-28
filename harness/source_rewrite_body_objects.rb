@@ -3,7 +3,7 @@
 require_relative "source_rewrite_class_variables"
 
 module SourceRewrite
-  # クラスの本体の定数のうち、値を作るときにこのファイルのクラスやメソッドを使うもの。Ruby では、本体のそこまでの定義で動くので、
+  # クラスの本体の定数のうち、値を作るときにこのファイルのクラスのオブジェクトを作るもの。Ruby では、本体のそこまでの定義で動くので、
   # 本体をそこで閉じ、トップレベルで代入してから開き直す（docs/decisions/2026-12-28-class-body-forms.md）。
   #
   #   class K; def initialize(n) = …; ONE = new(1); def f = 2; end
@@ -25,7 +25,7 @@ module SourceRewrite
       writes.each { |w| move(w) }
     end
 
-    # クラスの本体に直接書いた代入で、値の式がこのファイルのメソッドを呼ぶか
+    # クラスの本体に直接書いた代入で、値の式がこのファイルのクラスの `new` を呼ぶか。ほかの呼び出しは、harness/ast.rb がそのまま読む
     def made?(w)
       c = @parent[@parent[w]]
       return false unless c.is_a?(Prism::ClassNode) && !c.body.nil? && @parent[w].equal?(c.body)
@@ -35,7 +35,7 @@ module SourceRewrite
       inside(w.value).any? do |n|
         next false unless n.is_a?(Prism::CallNode)
 
-        n.name == :new && (n.receiver.nil? || n.receiver.is_a?(Prism::ConstantReadNode) && @spaces.key?(n.receiver.name)) || n.receiver.nil? && @names.include?(n.name)
+        n.name == :new && (n.receiver.nil? || n.receiver.is_a?(Prism::ConstantReadNode) && @spaces.key?(n.receiver.name))
       end
     end
 

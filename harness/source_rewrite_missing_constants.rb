@@ -100,7 +100,7 @@ module SourceRewrite
 
       m = lacking(n.parent)
       return m if m
-      return (absent?(n.name, n) ? n.name.to_s : nil) if n.parent.slice == "Object"
+      return (absent?(n.name, n) ? n.name.to_s : nil) if n.parent.slice == "Object" && !@defined.key?(:Object)
 
       p = resolve(n.parent, scope(n))
       # トップレベルの Base より先に、include・継承したものの Base が見つかることがある
@@ -131,10 +131,18 @@ module SourceRewrite
       # `::Base`
       return !at.empty? && !handed?(at) if n.is_a?(Prism::ConstantPathNode)
 
+      # `module M` の中の `class ::K` の本体からは、M の定数も見える
+      return false if rooted_inside?(n)
+
       from = scope(n)
       !at.empty? && from[0, at.size] != at && !handed?(at)
     rescue GiveUp
       false
+    end
+
+    def rooted_inside?(n)
+      up = enclosing(n, *SPACES)
+      up && (up.constant_path.is_a?(Prism::ConstantPathNode) || rooted_inside?(up))
     end
 
     # モジュール・クラス at を、継承・include・別名・引数などで、ほかの名前や並びから使いうるか
@@ -142,7 +150,7 @@ module SourceRewrite
       @handed ||= @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode).each_with_object(Set[]) do |n, names|
         up = @parent[n]
         next if up.is_a?(Prism::ConstantPathNode) || SPACES.include?(up.class) && up.constant_path.equal?(n)
-        next if up.is_a?(Prism::DefNode) && up.receiver.equal?(n)
+        next if up.is_a?(Prism::DefNode) && up.receiver.equal?(n) || up.is_a?(Prism::SingletonClassNode)
         next if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !SELVES.include?(up.name)
 
         n.is_a?(Prism::SelfNode) ? names.merge(scope(n)) : names << n.name

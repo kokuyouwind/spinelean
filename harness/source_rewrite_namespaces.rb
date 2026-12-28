@@ -425,6 +425,8 @@ module SourceRewrite
       containers = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| space_node?(n) }
       return unless containers.any? { |n| nested?(n) || n.constant_path.is_a?(Prism::ConstantPathNode) } || @nodes.of(Prism::ConstantPathNode, Prism::ConstantPathWriteNode).any? { |n| rooted?(n) || n.is_a?(Prism::ConstantPathWriteNode) }
       return if code.match?(REFLECTION)
+      # 標準ライブラリのクラスを開き直すもの。中のクラスは、このファイルのものとは限らない
+      return if @src.b.match?(/\brequire\b[ (]*["']erb["']/n) && containers.any? { |n| n.name == :ERB }
       # `class_eval do ... end` の中の定数は、書いた場所からたどる
       return if @nodes.grep(Prism::CallNode).any? { |n| %i[class_eval module_eval].include?(n.name) && (n.arguments || !n.block.is_a?(Prism::BlockNode)) }
       # フックに渡るクラスの名前は、どこに出るかを追わない。出すのがモジュールだけなら、名前は変わらない
@@ -467,6 +469,9 @@ module SourceRewrite
 
     # 出したクラスそのものを指す self か（クラスの本体か、クラスの関数の中）
     def hoisted_self?(n)
+      # `def self.f` と `class << self` の self は、書いた形でしかない
+      return false if (up = @parent[n]).is_a?(Prism::DefNode) && up.receiver.equal?(n) || up.is_a?(Prism::SingletonClassNode)
+
       d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode)
       return false if d.nil? || d.is_a?(Prism::DefNode) && !singleton_def?(d)
 
@@ -483,7 +488,7 @@ module SourceRewrite
     end
 
     # 出力先のオブジェクトを使うファイルか。`io << k` は k を文字列にする
-    STREAMS = /\$(?:std|>)|\bSTD(?:IN|OUT|ERR)\b|IO\b|\b(?:File|Tempfile|Dir|Socket|TCP\w+|UNIX\w+|popen|pipe|open)\b/n
+    STREAMS = /\$(?:std|>)|\bSTD(?:IN|OUT|ERR)\b|IO\b(?!::Buffer)|\b(?:File|Tempfile|Dir|Socket|TCP\w+|UNIX\w+|popen|pipe|open)\b/n
     # 幅のある `%-10s` は、名前を戻すと詰める数が変わる
     WIDE = /%(?:<\w+>)?[-+ 0#]*[\d*.][\d*.]*(?:<\w+>)?[sp]|%[-+ 0#.\d*]*\z/n
 

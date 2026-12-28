@@ -76,7 +76,7 @@ module SourceRewrite
       @entries.select! { |_, es| es.any?(&:refusing?) }
       @singles.select! { |_, es| es.any?(&:refusing?) }
       check_names
-      raise GiveUp if defined_later?
+      raise GiveUp if defined_later? || scattered? || copied?
       raise Changing if !flags && hidden_later?
       # RespondPass の関数は、文面の最後の可視性で答えを決めている
       raise GiveUp if flags && code.include?("#{PREFIX}responds")
@@ -90,6 +90,25 @@ module SourceRewrite
       raise GiveUp if @raises && error_parts_read?(added: false)
       @marks.each { |n| unmark(n) }
       set_flags
+    end
+
+    # 見えないことのある名前の def が、条件の中や式の途中にあるか。動いたかどうかで、どの def の可視性になるかが変わる
+    def scattered?
+      @nodes.grep(Prism::DefNode).any? do |d|
+        next false unless @entries.key?(d.name) || @singles.key?(d.name)
+
+        s = d
+        s = @parent[@parent[s]] while @parent[s].is_a?(Prism::ArgumentsNode) && @parent[@parent[s]].then { _1.is_a?(Prism::CallNode) && _1.receiver.nil? }
+        !(@parent[s].is_a?(Prism::StatementsNode) && [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::ProgramNode].include?(@parent[@parent[s]].class))
+      end
+    end
+
+    # `module_function` のメソッドは、include したクラスでは private。その名前を `public :f` などで変えるか
+    def copied?
+      return false unless code.match?(/\bmodule_function\b/n)
+
+      named = @marks.flat_map { |n| arguments(n).any? { |a| a.is_a?(Prism::DefNode) } ? [] : names_of(arguments(n)) || raise(GiveUp) }.map(&:to_sym)
+      @nodes.grep(Prism::ModuleNode).any? { |m| descendants(m).then { |ns| ns.any? { |n| n.is_a?(Prism::CallNode) && n.name == :module_function } && ns.any? { |n| n.is_a?(Prism::DefNode) && named.include?(n.name) } } }
     end
 
     # 可視性や self を見せるものか。`method(:f)` は可視性を見ず、`instance_exec` の中の `protected` は動くときの self で決める
