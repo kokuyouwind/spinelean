@@ -202,7 +202,8 @@ def run_lean_input(prog, input, mode, timeout: nil)
   other = SpinelAst.other_draws(prog, input)
   return first if other.nil? || (second = run_one[other]).to_h == first.to_h
 
-  Result.new(stdout: first.stdout, status: first.status, exc: [first, second].find { _1.exc == "LeanOutOfModel" }&.exc || "DependsOnInput")
+  # 対象外で止まったほうは、そこまでの出力と一緒に返す
+  [first, second].find { _1.exc == "LeanOutOfModel" } || Result.new(stdout: first.stdout, status: first.status, exc: "DependsOnInput")
 end
 
 # CRuby で動かし、本物の乱数と時計の値を、意味論に渡す整数の列に直して一緒に返す（harness/random_record.rb）

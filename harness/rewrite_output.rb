@@ -5,7 +5,7 @@
 require "etc"
 
 # 書き換えが足す、変数の順の控え（harness/source_rewrite_ivar_lists.rb）は、意味論と同じく表示に出さない
-IVAR_ORDER = "class Object; private def instance_variables_to_inspect = instance_variables - [:@__sr_ivar_order]; end\n"
+IVAR_ORDER = "class Object; private def instance_variables_to_inspect = instance_variables - [:@__sr_ivar_order]; end; "
 
 # 別のプロセスで動かした stdout と、最後まで動いたか
 def output(source) = ProgramServer.use { _1.output(module_values(source)) }

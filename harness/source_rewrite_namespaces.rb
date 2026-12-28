@@ -132,11 +132,13 @@ module SourceRewrite
     def identity_use?(n)
       c = @parent[n]
       c = @parent[c] if c.is_a?(Prism::ArgumentsNode) && @parent[c].is_a?(Prism::CallNode) && @parent[c].name == :equal?
-      c.is_a?(Prism::CallNode) && IDENTITY.include?(c.name)
+      c.is_a?(Prism::CallNode) && IDENTITY.include?(c.name) && @nodes.of(Prism::DefNode).none? { |d| d.name == c.name }
     end
 
     # 文字列のときだけ、名前を戻す
     def shown_if_text(n)
+      raise GiveUp if @nodes.of(Prism::DefNode).any? { |d| d.name == :is_a? }
+
       old = @edits[n]
       t = temp
       @edits[n] = -> { "((#{t} = ".b + (old ? instance_exec(&old) : inner(n)) + ").is_a?(String) ? #{t}#{back} : #{t})".b }

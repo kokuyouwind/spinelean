@@ -9,6 +9,9 @@
 module SpinelAst
   PRIVATE_ERRORS = %i[NoMethodError NameError StandardError Exception].freeze
 
+  # メッセージに「undefined method」を持ち込まないとわかる引数
+  PLAIN_ARGUMENTS = [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::StringNode, Prism::IntegerNode, Prism::FloatNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SymbolNode].freeze
+
   module_function
 
   # 例外の文を直す名前。メッセージを読まなければ空
@@ -22,11 +25,31 @@ module SpinelAst
     names = @top_stmts.grep(Prism::DefNode).reject(&:receiver).select { asked.include?(_1.name.to_s) }
     return [] if names.empty? || !exc_message_read?(root, PRIVATE_ERRORS, own_inspect: true, masked: false)
 
-    # `raise NoMethodError, "undefined method 'f' for …"` と書いた文は直さない。書き換えが足した、名前を式展開する形は、ないメソッドの呼び出しの例外
-    text = /undefined method '(?:#{Regexp.union(names.map { _1.name.to_s })}'#{'|#\\{' if @growth_source.b.include?("undefined method '\#{")})/n
-    made = find_nodes(root, Prism::CallNode) { |n| %i[raise new exception].include?(n.name) && n.arguments&.slice&.b&.match?(text) }.first
-    raise Unsupported, "an exception made with the message of a missing method (#{loc(made)})" if made
+    # プログラムが自分で書いた「undefined method 'f' for …」の例外は、直してはいけない。その文がファイルにあって、例外を文面のとおりの
+    # メッセージだけで作っているとは言えなければ読まない
+    text = /undefined method '(?:#{Regexp.union(names.map { _1.name.to_s })}'|#\{|\z)/n
+    if @growth_source.b.match?(/undefined method '/n)
+      own = find_nodes(root, Prism::StringNode, Prism::InterpolatedStringNode, Prism::XStringNode) { |n| n.slice.b.match?(text) || (n.is_a?(Prism::StringNode) && n.unescaped.b.match?(text)) }
+      made = find_nodes(root, Prism::CallNode) { |n| %i[raise fail new exception].include?(n.name) && n.arguments && !n.arguments.arguments.all? { |a| PLAIN_ARGUMENTS.any? { _1 === a } && !a.slice.b.match?(text) } }.first
+      raise Unsupported, "an exception made with the message of a missing method (#{loc(made)})" if own.any? && made
+    end
+    # 節のあるメソッドが、その def より先に動きうるなら、文を直してよいかわからないので読まない
+    late = names.find { |d| rescues_before?(root, @top_stmts.index(d)) }
+    raise Unsupported, "a missing method with the name of a later method (#{loc(late)})" if late
     names
+  end
+
+  # rescue の節のあるメソッドを、トップレベルの at 番目の文より前で呼びうるか。呼ぶ名前だけをたどる。
+  # 名前がどこにも出てこないメソッド（`to_s`・`each` など、Ruby が呼ぶもの）は、呼ばれうるとみなす
+  def rescues_before?(root, at)
+    early = @top_stmts.take(at).select { |s| runs_code?(s) }
+    return false if early.empty?
+
+    @called_in ||= {}.compare_by_identity
+    called = ->(n) { @called_in[n] ||= find_nodes(n, Prism::CallNode, Prism::SymbolNode) { _1.is_a?(Prism::CallNode) || _1.is_a?(Prism::SymbolNode) }.to_set { |c| c.is_a?(Prism::CallNode) ? (c.name == :new ? :initialize : c.name) : c.unescaped.to_sym } }
+    reach = @all_defs.select { |d| find_nodes(d, Prism::RescueNode) { _1.is_a?(Prism::RescueNode) }.any? }.to_set(&:name)
+    nil while @all_defs.any? { |d| called.(d).intersect?(reach) && reach.add?(d.name) }
+    reach.any? { |m| !called.(root).include?(m) } || early.any? { |s| called.(s).intersect?(reach) }
   end
 
   # 節 arm が捕まえた例外の文を直してから h を評価する

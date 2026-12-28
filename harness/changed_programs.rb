@@ -150,8 +150,8 @@ module ChangedPrograms
     texts = files.map { File.binread(_1) }
     env = {} if texts.any? { _1.match?(/\bENV\b/n) }
     input = ProgramInput.new(args: args.split, stdin:, env:, zone: env.nil? && texts.any? { _1.match?(/\bTime\b/n) } ? 0 : nil)
-    sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
-    return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
+    sem = run_lean_input(ast, input, "cruby", timeout: 60)
+    return :skipped if %w[Timeout LeanOutOfFuel DependsOnInput].include?(sem.exc)
 
     # 時刻や乱数を使うものは CRuby でも毎回変わる
     want, again = Array.new(2) { run_cruby(path, input:, timeout: 30) }

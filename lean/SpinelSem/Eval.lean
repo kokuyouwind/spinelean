@@ -15882,7 +15882,10 @@ def objectCall? (mode : IntMode) (ms : Methods) (c g : String) (v : Value) (ws :
   | "eql?", [w] =>
     if isDataH h c then
       if w.className ≠ c then ret (.bool false)
-      else some (.method (enumMethod c "eql?" [cmpA] [] ((xs?.getD []).foldr
+      else match sameObj? v w with
+      | some true => ret (.bool true)
+      -- 中身が同じでも、同じオブジェクトかわからない。自作の `eql?` があると、呼ぶかで結果が変わりうる
+      | same => if same.isNone && ms.any (fun m => "#eql?".toList.isSuffixOf m.name.toList) then none else some (.method (enumMethod c "eql?" [cmpA] [] ((xs?.getD []).foldr
         (fun x r => .andOp (.send (.ivar ("@" ++ x)) "eql?" [.send (.var cmpA) x []]) r) (.bool true))) [v, w])
     else (sameObj? v w).bind fun b => ret (.bool b)
   | "===", [w] | "<=>", [w] =>

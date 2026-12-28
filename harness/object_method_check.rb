@@ -60,7 +60,7 @@ class ObjectMethodProgram
     top = pick([nil, *TOPS])
     lines = Array.new(9) { line(names, top) }
     [("module Mod; end" if lines.any? { _1.include?("Mod") }), "class Names; def zork = 0; end", *names.map { CLASSES.fetch(_1)[0] }, ("def #{top}(*) = nil" if top),
-     "def tried\n  p yield\nrescue StandardError => e\n  puts e.message.gsub(/0x\\h+/, \"X\")\nend", *lines].compact.join("\n") + "\n"
+     "def tried\n  p yield\nrescue StandardError => e\n  puts e.class, e.message.gsub(/0x\\h+/, \"X\")\nend", *lines].compact.join("\n") + "\n"
   end
 
   def line(names, top)
