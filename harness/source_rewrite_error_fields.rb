@@ -107,6 +107,9 @@ module SourceRewrite
       return if reads.empty?
       raise GiveUp if renamed_kind? || @nodes.of(Prism::DefNode, Prism::CallNode, Prism::SuperNode).any? { |n| own_field?(n) || n.is_a?(Prism::SuperNode) && enclosing(n, Prism::DefNode)&.name == :method_missing }
 
+      # `class Object; private :frozen?; end`。足す関数の中の呼び出しと、CRuby が例外の文を作るところも、断られて method_missing に行く
+      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |k| %w[Object Kernel BasicObject].include?(k.constant_path.slice) && descendants(k).any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[private protected].include?(n.name) && n.arguments&.arguments.to_a.any? { |a| !a.is_a?(Prism::DefNode) } } }
+
       # `inspect` が値を変えると、message を作り直せない。BasicObject は、上のクラスに書いたものだけを扱う（BlankSlatePass と同じ）
       raise GiveUp if helpers_redefined? || reverse_redefined? || @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |n| basic_value?(n) } || @nodes.of(Prism::CallNode, Prism::DefNode).any? { |n| built?(n) || n.is_a?(Prism::DefNode) && n.name == :inspect && descendants(n).any? { |x| x.class.name.match?(/Variable\w*WriteNode\z/) } }
 

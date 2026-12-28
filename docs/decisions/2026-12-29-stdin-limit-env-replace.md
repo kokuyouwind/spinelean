@@ -64,3 +64,10 @@ private の NoMethodError になる。可視性の書き換えは「B は g を�
 `socket-check` の種 122904 の1本で、Spinel は `recv(0)` の後の `MSG_PEEK` がデータを消費し、次の `read` が届かないデータを待ち続けた。
 ランダムな差分テストの共通の手続き（`harness/random_compare.rb`）は、CRuby と意味論にだけ時間の上限を付けていたので、検査も終わらなかった。
 Spinel の実行にも同じ上限を付ける。時間切れは、ほかの Spinel だけの違いと同じく、CRuby と意味論の一致だけを見る。
+
+## Object の組み込みのメソッドを private にするファイル
+
+`source-rewrite-check` の全部で、Spinel の test/root_private_word_hook.rb（`class Object; private :methods, :frozen?; end`）が、書き換えた
+後だけ終わらない再帰になった。例外の `args` を求めるために足す関数も断られて `method_missing` に行くため。前から同じ文面だったが、
+比べるときのスタックの大きさが変わるまでは「比べられない」に数えていた。意味論はこのファイルをもともと読まないので、値の誤りではない。
+Object・Kernel・BasicObject の中で名前を渡して private にするファイルでは、例外の `args` などを書き換えない。
