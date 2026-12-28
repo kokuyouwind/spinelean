@@ -16,7 +16,7 @@ opts = { seed: 1, count: 600, all: false, form: nil }
 OptionParser.new do |o|
   o.on("--seed N", Integer) { opts[:seed] = _1 }
   o.on("--count N", Integer) { opts[:count] = _1 }
-  o.on("--all", "組み合わせを全部流す（約8万通り、数分）") { opts[:all] = true }
+  o.on("--all", "組み合わせを全部流す（約9万通り、数分）") { opts[:all] = true }
   o.on("--form NAME", "渡し方を1つに絞る") { opts[:form] = _1.to_sym }
 end.parse!
 
@@ -41,6 +41,83 @@ module DeliveryProgram
 
   # 同じに動くか、対象外で止まるか、読めないはずの、決まったプログラム（書き換えた文面も CRuby で比べる）
   EDGES = [
+    <<~'RUBY',
+      class A
+        def bar = 1
+      end
+      def f(a, k) = a&.foo(&k)
+      p f(nil, 42)
+      begin
+        f(A.new, nil)
+      rescue NoMethodError => e
+        p e.message
+      end
+      begin
+        f(A.new, 42)
+      rescue TypeError => e
+        p e.message
+      end
+    RUBY
+    <<~'RUBY',
+      class Symbol
+        def to_proc
+          ->(o, **k) { 77 }
+        end
+      end
+      class C
+        def f(k:) = k
+      end
+      q = :f.to_proc
+      p q.call(C.new, k: 2)
+    RUBY
+    <<~'RUBY',
+      :foo.to_proc
+      class C
+        def is_a?(x); puts "extra"; false; end
+        def call(k:) = k
+      end
+      p C.new.call(k: 2)
+      c = C.new
+      p c.call(k: 3)
+    RUBY
+    <<~'RUBY',
+      class R
+        def is_a?(x); puts "extra"; false; end
+        def select(&b) = [b.call(1, 2)]
+        def map(&b) = b.call(3, 4)
+      end
+      l = ->(x, y = 9) { [x, y] }
+      def go(r, b) = r.select(&b)
+      def gm(r, &b) = r.map(&b)
+      p go(R.new, l)
+      p gm(R.new, &->(a, b, *c) { [a, b, c] })
+      p go([[1, 2]].each_with_index.to_a, ->(x) { true })
+    RUBY
+    <<~'RUBY',
+      :foo.to_proc
+      class B < BasicObject
+        def call(k:) = k
+        def select(&b) = b.call(1)
+      end
+      p B.new.call(k: 2)
+      l = ->(x, y = 9) { [x, y] }
+      r = B.new
+      p r.select(&l)
+    RUBY
+    <<~'RUBY',
+      def raise(*a) = p(:mine)
+      def f(&b) = b.lambda?
+      begin
+        f
+      rescue NoMethodError => e
+        p e.message
+      end
+      begin
+        Hash.new(&->(x) { x })
+      rescue TypeError => e
+        p e.message
+      end
+    RUBY
     <<~'RUBY',
       def f(&b)
         b.lambda?(puts("argument"))
@@ -172,6 +249,8 @@ DeliveryProgram::EDGES.each do |x|
   _, difference = compare_rewrite(x)
   abort "#{difference}\nblock-delivery-check: 決まったプログラムが違う" if difference
 end
+
+abort "block-delivery-check: --form は #{DeliveryProgram::FORMS.join("・")} のどれか" unless opts[:form].nil? || DeliveryProgram::FORMS.include?(opts[:form])
 
 cells = DeliveryProgram.all
 cells = cells.select { _1.last == opts[:form] } if opts[:form]

@@ -37,7 +37,7 @@ module SourceRewrite
 
     def symbol_call(n)
       as = n.arguments&.arguments.to_a
-      return unless as.last.is_a?(Prism::KeywordHashNode) && symbol_procs?
+      return unless as.last.is_a?(Prism::KeywordHashNode) && symbol_procs? && !own_symbol_to_proc?
 
       made = resolve(n.receiver)
       if symbol_proc?(made)
@@ -49,11 +49,14 @@ module SourceRewrite
 
         k = temp
         @edits[n.receiver] = -> { k }
-        @edits[n] = -> { "(#{k} = (#{inner(n.receiver)}); #{k}.is_a?(Proc) && #{k}.lambda? && #{k}.arity == -2 ? #{stop_text} : #{inner(n)})" }
+        @edits[n] = -> { "(#{k} = (#{inner(n.receiver)}); #{kind_tests("#{k}.is_a?(Proc) && #{k}.lambda? && #{k}.arity == -2")} ? #{stop_text} : #{inner(n)})" }
       else
-        @edits[n] = -> { "(#{r.name}.is_a?(Proc) && #{r.name}.lambda? && #{r.name}.arity == -2 ? #{stop_text} : #{inner(n)})" }
+        @edits[n] = -> { "(#{kind_tests("#{r.name}.is_a?(Proc) && #{r.name}.lambda? && #{r.name}.arity == -2")} ? #{stop_text} : #{inner(n)})" }
       end
     end
+
+    # Symbol#to_proc を、ファイルが定義し直しうるか
+    def own_symbol_to_proc? = @src.match?(/\bclass\s+(?:::)?Symbol\b|\bSymbol\s*\.\s*\w|\brefine\b/n)
 
     # Symbol から Proc を作りうるファイルか
     def symbol_procs?
@@ -82,7 +85,7 @@ module SourceRewrite
       r = bare(n.receiver)
       return unless r.is_a?(Prism::LocalVariableReadNode) && (d = enclosing(n, Prism::DefNode)) && d.parameters&.block&.name == r.name && bindings(r).size == 1 && !always_given?(d)
 
-      @edits[n] = -> { "(#{r.name}.nil? ? raise(NoMethodError, \"undefined method '#{n.name}' for nil\") : #{inner(n)})" }
+      @edits[n] = -> { "(#{r.name}.nil? ? #{raising}(NoMethodError, \"undefined method '#{n.name}' for nil\") : #{inner(n)})" }
     end
 
     # ファイルの中の d の名前の呼び出しが、どれもブロックを渡すか、nil かを先に調べているか
@@ -107,10 +110,12 @@ module SourceRewrite
         return unless (f = shape(l.parameters)) && l.parameters.then { |q| !q.is_a?(Prism::BlockParametersNode) || q.parameters.nil? || q.parameters.keywords.empty? }
 
         arity = f[1].positive? || f[2] ? -f[0] - 1 : f[0]
-        @edits[n] = -> { "raise(TypeError, \"default_proc takes two arguments (2 for #{arity.negative? ? -arity - 1 : arity})\")" } if arity != 2 && (arity >= 0 || arity < -3)
+        @edits[n] = -> { "#{raising}(TypeError, \"default_proc takes two arguments (2 for #{arity.negative? ? -arity - 1 : arity})\")" } if arity != 2 && (arity >= 0 || arity < -3)
       elsif (r = bare(e)).is_a?(Prism::LocalVariableReadNode) && @src.match?(/->|\blambda\b|\bmethod\b/n)
         k = r.name
-        @edits[n] = -> { "(#{k}.is_a?(Proc) && #{k}.lambda? && #{k}.arity != 2 && (#{k}.arity >= 0 || #{k}.arity < -3) ? raise(TypeError, \"default_proc takes two arguments (2 for \#{#{k}.arity < 0 ? -#{k}.arity - 1 : #{k}.arity})\") : #{inner(n)})" }
+        return @edits[n] = -> { stop_text } if own_proc_questions?
+
+        @edits[n] = -> { "(#{kind_tests("#{k}.is_a?(Proc)")} && #{k}.lambda? && #{k}.arity != 2 && (#{k}.arity >= 0 || #{k}.arity < -3) ? #{raising}(TypeError, \"default_proc takes two arguments (2 for \#{#{k}.arity < 0 ? -#{k}.arity - 1 : #{k}.arity})\") : #{inner(n)})" }
       end
     end
 
@@ -133,6 +138,9 @@ module SourceRewrite
     def method_value?(e)
       e.is_a?(Prism::CallNode) && e.name == :method && e.arguments&.arguments&.size == 1 && (a = e.arguments.arguments[0]).is_a?(Prism::SymbolNode) && !a.unescaped.match?(/\w=\z/)
     end
+
+    # 足す raise。自分の `raise` を定義したファイルでは、組み込みのものを名指しで呼ぶ
+    def raising = @nodes.grep(Prism::DefNode).any? { _1.name == :raise } ? "Kernel.raise" : "raise"
 
     def stop_text = "#{PREFIX}out_of_model(\"#{WHY}\")"
   end

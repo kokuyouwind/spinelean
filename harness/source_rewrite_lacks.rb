@@ -173,7 +173,10 @@ module SourceRewrite
 
     # 自分の to_proc を持つ値は、メソッドがあれば、本物の呼び出しが変換する
     def guard_text(fn, r, name, n)
-      return "#{block_check(n)}#{fn}(#{r}, \"#{name.reverse}\")" unless own_to_proc? && checked_block?(n)
+      # `a&.f(&x)` の a が nil なら、x が Proc にできるかも見ない
+      check = block_check(n)
+      check = "(#{check.delete_suffix("; ")} unless #{r}.nil?); " if n.safe_navigation? && !check.empty?
+      return "#{check}#{fn}(#{r}, \"#{name.reverse}\")" unless own_to_proc? && checked_block?(n)
 
       "#{fn}(#{r}, \"#{name.reverse}\", #{text(n.block.expression)})"
     end

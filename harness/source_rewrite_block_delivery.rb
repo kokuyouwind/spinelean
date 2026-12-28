@@ -5,11 +5,21 @@ module SourceRewrite
   module Literals
     private
 
+    # 足す検査の `x.is_a?(K)`。自分の `is_a?` を持つ値や BasicObject の値に尋ねうるファイルでは、`K === x` にする。
+    # Proc の lambda? や arity を定義し直したファイルでは、尋ねずに、どれも当てはまるものとする（止める側に倒す）
+    def kind_tests(text)
+      text = text.gsub(/\w+\.lambda\?|\w+\.arity [=!<>]=? ?-?\d+/, "true") if own_proc_questions?
+      @own_is_a ||= @src.include?("BasicObject") || @nodes.grep(Prism::DefNode).any? { _1.name == :is_a? } || @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { _1.unescaped == "is_a?" } ? :yes : :no
+      @own_is_a == :yes ? text.gsub(/(\w+)\.is_a\?\((\w+)\)/) { "(#{$2} === #{$1})" } : text
+    end
+
     # 括弧を外した式
     def bare(e)
       e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
       e
     end
+
+    def own_proc_questions? = @src.match?(/\bclass\s+(?:::)?(?:Proc|Object)\b|\bmodule\s+Kernel\b|\bProc\s*\.\s*(?!new\b)\w/n) && @nodes.grep(Prism::DefNode).any? { %i[lambda? arity].include?(_1.name) }
 
     # 引数の形: [必須の数, 必須でない数, *r, 分解する引数があるか]。ほかの形は nil
     def shape(ps)
@@ -127,7 +137,7 @@ module SourceRewrite
     def leaves?(l) = descendants(l).any? { |x| x.is_a?(Prism::ReturnNode) || x.is_a?(Prism::BreakNode) }
 
     # 引数が必須でないもの1つだけの、ブロックか lambda がファイルにあるか
-    def shared_shapes? = @shared_shapes ||= @nodes.of(Prism::LambdaNode, Prism::BlockNode).any? { |b| lone_optional?(b) || b.is_a?(Prism::LambdaNode) && optionals_only?(b) } ? :yes : :no
+    def shared_shapes? = @shared_shapes ||= @nodes.of(Prism::LambdaNode, Prism::BlockNode).any? { |b| lone_optional?(b) || optionals_only?(b) && (b.is_a?(Prism::LambdaNode) || (c = @parent[b]).is_a?(Prism::CallNode) && c.name == :lambda) } ? :yes : :no
 
     def optionals_only?(b) = (f = shape(b.parameters)) && f[0].zero? && f[1].positive? && !f[2]
 
@@ -430,7 +440,7 @@ module SourceRewrite
     def stop_when(n, test)
       return stop_if(n, test) if @handed&.key?(n)
 
-      @edits[n] = -> { "(#{test} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})" }
+      @edits[n] = -> { "(#{kind_tests(test)} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})" }
     end
 
     # 変数でない式の Proc を渡す呼び出しの、引数と Proc を、書いた順に一時変数に入れる文。入れられない引数があれば nil
@@ -457,7 +467,7 @@ module SourceRewrite
         @edits[at] = -> { who } unless @edits.key?(at)
         set = -> { "#{who} = #{inner(at)}; " }
       end
-      checks = [test.gsub("%s", who), given].compact.map { "(#{_1})" }.join(" && ")
+      checks = [test.gsub("%s", who), given].compact.map { "(#{kind_tests(_1)})" }.join(" && ")
       @edits[n] = lambda do
         first = "#{set&.call}#{rest.call}"
         "(#{first}#{checks} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})"
