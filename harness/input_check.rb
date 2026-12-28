@@ -165,16 +165,20 @@ pieces = Array.new(PIECE_PROGRAMS) do |i|
   ["pieces#{i}", [calls.map { "p #{_1}\n" }.join, false]]
 end.to_h
 
+# 読む長さの終わりが、入力の最後の文字の途中にある形（docs/decisions/2026-12-29-stdin-limit-env-replace.md）
+LIMIT_END = [["p $stdin.gets(1)\np $stdin.gets(1)\np $stdin.eof?\np $stdin.gets(5, chomp: true)\np $stdin.read\n", false], "\"é"].freeze
+
 build = File.join(ROOT, "build", "input_check", seed.to_s)
 FileUtils.mkdir_p(build)
 bad = 0
 runs = 0
-{ "lines" => [LINES, false], "files" => [FILES, false], "edit" => [EDIT, false], "chars" => [CHARS_READ, false], "bytes" => [BYTES_READ, false], **pieces, "env" => [ENVS, true], "env_set" => [ENV_SET, true] }.each do |name, (src, uses_env)|
+{ "lines" => [LINES, false], "files" => [FILES, false], "edit" => [EDIT, false], "chars" => [CHARS_READ, false], "bytes" => [BYTES_READ, false], **pieces, "limit_end" => LIMIT_END[0], "env" => [ENVS, true], "env_set" => [ENV_SET, true] }.each do |name, (src, uses_env)|
   path = File.join(build, "#{name}.rb")
   File.write(path, src)
   prog = SpinelAst.program(src, path)
   base = uses_env ? ProgramInput.new(env: {}) : ProgramInput.new
   inputs = [base, *Array.new(count / 5 - 1) { uses_env ? ProgramInput.new(stdin: stdin.call, env: env.call) : ProgramInput.new(stdin: stdin.call) }].uniq
+  inputs << ProgramInput.new(stdin: LIMIT_END[1]) if name == "limit_end"
   inputs.each do |input|
     json = JSON.generate(SpinelAst.with_input(prog, input))
     cruby = run_cruby(path, input:, timeout: 60)

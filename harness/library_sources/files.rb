@@ -1499,6 +1499,15 @@ module Files__sr
       s.end_with?("\n") ? o.write(s) : o.write(s, "\n")
     end
   end
+  # xs は、書式に当てはめた1つの文字列
+  def self.printf_on(o, xs)
+    if o.is_a?(IO)
+      o.write(xs[0])
+      return nil
+    end
+    return o.print(xs[0]) if o.respond_to?(:printf)
+    o.printf(xs[0])
+  end
   def self.print_on(o, xs)
     if o.is_a?(IO)
       __sr_out_of_model("print without arguments") if xs.empty?

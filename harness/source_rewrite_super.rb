@@ -43,7 +43,7 @@ module SourceRewrite
       return unless read_classes
 
       top_level(supers)
-      supers.group_by { |s| (d = enclosing(s, Prism::DefNode)) && owner(d) && [d.name, owner(d).kind] }.each do |key, group|
+      supers.group_by { |s| (d = enclosing(s, Prism::DefNode)) && owner(d) && [d.name, (owner(d).kind unless extended?(d.name))] }.each do |key, group|
         next if key.nil?
 
         @renamed = {}.compare_by_identity
@@ -62,6 +62,16 @@ module SourceRewrite
           next
         end
       end
+    end
+
+    # name を持つモジュールを extend したクラスがあるか。モジュールの super がクラスの関数を呼ぶので、オブジェクトのメソッドの super と
+    # クラスの関数の super を、まとめて書き換える（別々にすると、同じ def への書き換えを後のものが消す）
+    def extended?(name)
+      (@extended ||= {}).fetch(name) do
+        @extended[name] = @types.any? { |c, n| n.is_a?(Prism::ClassNode) && chain(c, :s).any? { |o| o.is_a?(Owner) && o.kind == :i && @defs.key?([o, name]) } }
+      end
+    rescue GiveUp
+      false
     end
 
     # トップレベルの def の super は、上に同じ名前のメソッドがなければ NoMethodError。呼ぶのがトップレベルだけなら、self は main
