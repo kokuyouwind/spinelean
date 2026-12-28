@@ -8,6 +8,7 @@ module SourceRewrite
   #   case x; when m then f end → (t = (x); case; when (case_equal の形) then f end)
   #
   # `m === x` は、m がそのクラスの値なら `m == x`、m が数で x がそのクラスの値なら `x == m`（数の `===` は、知らない値には相手の `==` を呼ぶ）。
+  # 配列と Hash の `===` も、中身の `==` を呼ぶので、`==` で書く。
   class CoreEqualsPass < Pass
     # 自分の `===` を持たず、`Kernel#===` が `==` を呼ぶもののうち、`==` の定義し直しを読むもの
     OWNERS = %i[MatchData].freeze
@@ -62,15 +63,22 @@ module SourceRewrite
     # `a === b`。a を先に求めてから、b を1度だけ求めて t に入れる
     def case_equal(a, t, b)
       s = "#{HELD}#{temp}"
-      own = @written ? "#{s} === #{t}" : "(#{s}.equal?(#{t}) || #{s} == #{t} ? true : false)"
+      equal = "(#{s}.equal?(#{t}) || #{s} == #{t} ? true : false)"
+      own = @written ? "#{s} === #{t}" : equal
       number = %w[Integer Float Rational Complex].map { |k| "#{s}.is_a?(#{k})" }.join(" || ")
-      "(#{s} = (#{a}); #{"#{b}; " unless b == t}#{s}.is_a?(#{@klass}) ? #{own} : #{t}.is_a?(#{@klass}) && (#{number}) ? (#{t} == #{s} ? true : false) : #{s} === #{t})"
+      "(#{s} = (#{a}); #{"#{b}; " unless b == t}#{s}.is_a?(#{@klass}) ? #{own} : #{s}.is_a?(Array) || #{s}.is_a?(Hash) ? #{equal} : #{t}.is_a?(#{@klass}) && (#{number}) ? (#{t} == #{s} ? true : false) : #{s} === #{t})"
     end
 
-    # `==` を定義し直したクラスの値でないとわかる式
-    def fixed?(e)
-      [Prism::SymbolNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::ArrayNode,
-       Prism::HashNode, Prism::RangeNode, Prism::RegularExpressionNode, Prism::LambdaNode].any? { |k| e.is_a?(k) } || (e.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(e.name) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| c.name == e.name }))
+    def fixed?(e) = CoreEqualsPass.fixed?(e, @nodes)
+
+    FIXED = [Prism::SymbolNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::ArrayNode, Prism::HashNode, Prism::RangeNode,
+             Prism::RegularExpressionNode, Prism::LambdaNode].freeze
+
+    # e の `===` が、OWNERS の値の `==` を呼ばないとわかる式か（数の `===` は、知らない値の `==` を呼ぶ）
+    def self.fixed?(e, nodes)
+      return false if e.is_a?(Prism::ArrayNode) && !e.elements.empty?
+
+      FIXED.any? { |k| e.is_a?(k) } || (e.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(e.name) || nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| c.name == e.name }))
     end
   end
 end

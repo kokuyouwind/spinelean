@@ -106,8 +106,9 @@ module SourceRewrite
       # Kernel の `<=>` だけが `==` を呼ぶ。両端が整数の Range は、両端を比べない
       when "<=>" then name == :== && @opens.any? { |o| core(o.name).equal?(k) && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name == :<=> && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } }
       # 例外クラスの名前を並べた rescue が呼ぶのは、Module の `===`
-      when "%case" then %i[== === <=>].include?(name) && !(k <= Module) && @nodes.grep(Prism::CaseNode).all? { |n| n.predicate.nil? } && @nodes.grep(Prism::RescueNode).all? { |n| n.exceptions.all?(Prism::ConstantReadNode) }
+      when "%case" then %i[== === <=>].include?(name) && !(k <= Module) && @nodes.grep(Prism::CaseNode).all? { |n| n.predicate.nil? || (compared_apart?(k) && n.conditions.grep(Prism::WhenNode).all? { |w| w.conditions.all? { |e| CoreEqualsPass.fixed?(e, @nodes) } }) } && @nodes.grep(Prism::RescueNode).all? { |n| n.exceptions.all?(Prism::ConstantReadNode) }
       when "%range" then %i[== <=>].include?(name) && @nodes.of(Prism::RangeNode, Prism::FlipFlopNode).all? { |n| n.is_a?(Prism::RangeNode) && [n.left, n.right].all? { |x| x.nil? || x.is_a?(Prism::IntegerNode) } }
+      when "===" then name == :== && compared_apart?(k) && calls.all? { |n| case_held?(n) || (n.receiver && CoreEqualsPass.fixed?(n.receiver, @nodes)) } && @nodes.none? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == "===" }
       # 数に直せない相手の inspect を呼ぶのは、例外の文面だけ
       when *ARITHMETIC then name == :inspect && [NilClass, TrueClass, FalseClass].any? { |c| k.equal?(c) } && calls.all? { |n| number?(n.arguments&.arguments&.first) } && @nodes.all? { |n| !n.respond_to?(:binary_operator) || n.binary_operator.to_s != op || number?(n.value) }
       # 文字列などの大小の比較が `<=>` や `==` を呼ぶのは、右辺
@@ -121,6 +122,10 @@ module SourceRewrite
       else false
       end
     end
+
+    def compared_apart?(k) = CoreEqualsPass::OWNERS.any? { |c| core(c).equal?(k) }
+
+    def case_held?(n) = n.is_a?(Prism::CallNode) && n.name == :=== && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name.start_with?(CoreEqualsPass::HELD)
 
     # `Struct.new(:a)` と、それで作ったクラスの new
     def struct_new?(n) = n.is_a?(Prism::CallNode) && n.name == :new && ((n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Struct) || struct_new?(n.receiver))
@@ -464,7 +469,7 @@ module SourceRewrite
         out = EVERYWHERE.dup
         @nodes.each do |n|
           # CoreEqualsPass が書き出した、定義し直したクラスの値には届かない `===`
-          next if n.is_a?(Prism::CallNode) && n.name == :=== && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name.start_with?(CoreEqualsPass::HELD)
+          next if case_held?(n)
 
           out.concat((any_name ? mentioned_names(n) : called_names(n)).map(&:to_s))
           TOKENS.each { |t, kinds| out << t if kinds.any? { |k| n.is_a?(k) } }

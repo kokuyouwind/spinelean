@@ -323,8 +323,11 @@ module SourceRewrite
     end
 
     def quiet_report?(d, made)
+      # error_highlight が表示に足すところは、上のクラスの message を置き換えると、例外の文を落とす
+      return false if [ArgumentError, TypeError, NameError].any? { |k| k < core(owner_class(d).name) }
+
       last = d.body.is_a?(Prism::StatementsNode) && d.body.body.last
-      return false unless d.parameters.nil? && last.is_a?(Prism::InterpolatedStringNode) && last.parts.any? { |x| x.is_a?(Prism::StringNode) && !x.unescaped.strip.empty? && !x.unescaped.include?("\n") }
+      return false unless d.parameters.nil? && text_literal?(last) && (last.is_a?(Prism::StringNode) ? [last] : last.parts).any? { |x| x.is_a?(Prism::StringNode) && !x.unescaped.strip.empty? && !x.unescaped.include?("\n") }
 
       descendants(d.body).all? do |n|
         next true if REPORT_NODES.any? { |k| n.is_a?(k) }

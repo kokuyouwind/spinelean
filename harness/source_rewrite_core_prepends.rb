@@ -24,7 +24,7 @@ module SourceRewrite
       return if sites.empty?
 
       sites.each { |c, k, a| copy(c, k, a, sites) }
-      @drops.each_key { |m| @edits[m] = -> { "#{m.is_a?(Prism::ModuleNode) ? "module #{m.name}" : raise(GiveUp)}; end" } }
+      @drops.each_key { |m| @edits[m] = -> { "#{m.is_a?(Prism::ModuleNode) ? "module #{m.name}" : raise(GiveUp)}#{lines_of(m)}; end" } }
     rescue GiveUp
       @edits.clear
     end
@@ -55,16 +55,19 @@ module SourceRewrite
 
       inside = { m => true }.compare_by_identity
       sites.each { |_, _, x| (y = module_literal?(x) ? x.block : named(x)) && inside[y] = true }
-      # 同じ名前の、ほかの定義
-      others = @nodes.grep(Prism::DefNode).reject { |d| inside[@parent[@parent[d]]] || inside[@parent[d]] }.map(&:name) + aliased
+      # 同じ名前の、ほかの定義。このファイルのクラスのものは、組み込みの値の呼び出しに届かない
+      others = @nodes.grep(Prism::DefNode).reject { |d| inside[@parent[@parent[d]]] || inside[@parent[d]] || enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::SingletonClassNode).then { |o| o.is_a?(Prism::ClassNode) && o.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(o.name) } }.map(&:name) + aliased
       raise GiveUp if defs.any? { |d| others.include?(d.name) } || sites.count { |_, x, _| x == k || related?(x, k) } > 1 && defs.any?
 
       lines = defs.map { |d| def_line(d, k) }
       drop = @nodes.grep(Prism::ModuleNode).include?(m) && defs.any?
       @drops[m] = true if drop
       body = lines.empty? ? "nil" : lines.join("; ")
-      @edits[c] = -> { c.receiver ? "class #{k}; #{body}; end" : body }
+      @edits[c] = -> { c.receiver ? "class #{k}; #{body}; #{lines_of(c)}end".b : body + lines_of(c) }
     end
+
+    # n の文面にある改行。行の番号がずれないように残す
+    def lines_of(n) = "\n" * n.slice.b.count("\n")
 
     def named(a) = @nodes.grep(Prism::ModuleNode).find { |m| m.name == a.name }
 
