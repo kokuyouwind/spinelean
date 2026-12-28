@@ -77,7 +77,7 @@ module SourceRewrite
       @singles.select! { |_, es| es.any?(&:refusing?) }
       check_names
       raise GiveUp if defined_later? || scattered? || copied?
-      raise Changing if !flags && hidden_later?
+      raise Changing if !flags && (hidden_later? || shown_later?)
       # RespondPass の関数は、文面の最後の可視性で答えを決めている
       raise GiveUp if flags && code.include?("#{PREFIX}responds")
       # `defined?` の中は書き換えられず、可視性で答えが変わる
@@ -171,9 +171,30 @@ module SourceRewrite
           next if @nodes.of(Prism::DefNode).none? { |d| names.include?(d.name) && !inside.include?(d) && (@entries.key?(d.name) || @singles.key?(d.name)) } &&
                   @nodes.of(Prism::CallNode, Prism::SymbolNode).none? { |n| n.location.start_offset < c.location.start_offset && names.include?(n.is_a?(Prism::CallNode) ? n.name : n.unescaped.to_sym) }
 
-          @nodes.of(Prism::ProgramNode).first.statements.body.any? { |s| s.location.start_offset.between?(first.location.end_offset, c.location.start_offset - 1) && !still_statement?(s) }
+          moving_between?(first, c)
         end
       end
+    end
+
+    # 上のクラスでは見えないメソッドを、開き直した本体で定義し直す前に呼びうるか。そこまでは、上のクラスのものが断る
+    def shown_later?
+      spaces.any? do |name, (first, *again)|
+        next if again.empty?
+
+        above = ups(name)
+        ms = [@entries, @singles].flat_map { |t| t.select { |_, es| es.any? { |e| e.owner == name } && es.any? { |e| above.include?(e.owner) && e.vis != :public } }.keys }
+        next if ms.empty?
+
+        again.any? do |c|
+          mine = descendants(c).any? { |n| ms.include?(n.is_a?(Prism::DefNode) ? n.name : n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) ? n.unescaped.b.to_sym : nil) }
+          mine && moving_between?(first, c)
+        end
+      end
+    end
+
+    # トップレベルの a と b の間に、何かを動かす文があるか
+    def moving_between?(a, b)
+      @nodes.of(Prism::ProgramNode).first.statements.body.any? { |s| s.location.start_offset.between?(a.location.end_offset, b.location.start_offset - 1) && !still_statement?(s) }
     end
 
     def still_statement?(s) = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].include?(s.class) || quiet?(s)

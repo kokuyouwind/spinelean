@@ -167,7 +167,7 @@ module SourceRewrite
           '__sr_out_of_model("a separator that is not a String, an Integer or nil")'
     # 上限のバイト数が文字の途中なら、その文字の終わりまで読む
     LIMIT = "def __sr_get_limit(n); return \"\" if n == 0; s = __sr_take; return s if s.nil? || n < 0 || s.bytesize <= n; #{MIDDLE} unless s.valid_encoding?; " \
-            "k = n; while !__sr_slice(s, 0, k).valid_encoding?; k += 1; end; __sr_stdin.unshift(__sr_slice(s, k, s.bytesize - k)); __sr_slice(s, 0, k); end"
+            "k = n; while !__sr_slice(s, 0, k).valid_encoding?; k += 1; end; return s if k == s.bytesize; __sr_stdin.unshift(__sr_slice(s, k, s.bytesize - k)); __sr_slice(s, 0, k); end"
     # 空行の並びまで。前と後ろの空行は読み捨てる
     PARA = "def __sr_get_para; a = __sr_take; %WHOLE%while a == \"\\n\"; a = __sr_stdin.shift; end; return nil if a.nil?; " \
            "while (s = __sr_stdin.shift); a += s; next if s != \"\\n\"; while __sr_stdin[0] == \"\\n\"; __sr_stdin.shift; end; return a; end; a; end"

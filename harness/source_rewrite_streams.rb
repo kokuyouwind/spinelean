@@ -249,7 +249,7 @@ module SourceRewrite
       raise GiveUp if named?(:printf) || n.arguments.nil? || n.safe_navigation? || (n.receiver.is_a?(Prism::ConstantReadNode) && !stream(n.receiver)) || n.receiver.is_a?(Prism::SelfNode)
       raise GiveUp if n.receiver.nil? && !n.arguments.arguments.first.is_a?(Prism::StringNode)
 
-      @edits[n] = -> { "Port__sr.print_#{n.receiver ? "on(#{text(n.receiver)}" : "to($#{PREFIX}out"}, [format(#{list(n)[1..-2]})])" }
+      @edits[n] = -> { "Port__sr.#{n.receiver ? "printf_on(#{text(n.receiver)}" : "print_to($#{PREFIX}out"}, [format(#{list(n)[1..-2]})])" }
     end
 
     # レシーバなしの呼び出しの self が、同じ名前のメソッドを自分で持つか。決まらなければ書き換えない
@@ -400,7 +400,7 @@ module SourceRewrite
 
     def used_helper?(m)
       case m
-      when /\A(\w+)_on\z/ then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && (n.name == $1.to_sym || (n.name == :printf && $1 == "print")) }
+      when /\A(\w+)_on\z/ then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && n.name == $1.to_sym }
       when :check then @writes.any? { |w| w.is_a?(Prism::GlobalVariableWriteNode) && !writable?(w.value) }
       when :caution then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :warn }
       when :show then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :display }

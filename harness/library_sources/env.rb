@@ -185,6 +185,7 @@ class Env__sr
     h = __sr_hash(x)
     old = __sr_env.keys
     h.keys.each do |k|
+      __sr_name(k)
       __sr_put(k, h[k])
       old.delete(k)
     end

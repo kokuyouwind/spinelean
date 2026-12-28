@@ -40,7 +40,8 @@ module RandomCompare
           next [i, :bad, "CRuby: #{want.show}\n意味論: #{bad.show}"] if bad
           next [i, :cut, cuts[0].show] if cuts.any?
 
-          native = inside(fresh) { run_spinel(path, build, input:) }
+          # Spinel の誤りで、届かないデータを待ち続けるプログラムがある（docs/decisions/2026-12-29-stdin-limit-env-replace.md）
+          native = inside(fresh) { run_spinel(path, build, input:, timeout: 30) }
           # Spinel が読めないもの・Spinel のバグは、CRuby との一致だけを見る
           [i, native.to_h == want.to_h ? :same : :other, "CRuby: #{want.show}\nSpinel: #{native.show}"]
         end
