@@ -68,6 +68,8 @@ module SourceRewrite
 
       @defs.each { |d| @edits[d] = -> { def_text(d) } }
       calls.each { |c| @edits[c] = -> { call_text(c) } }
+      # 目印にしない呼び出しに渡す、名前のない `**`
+      @nodes.grep(Prism::AssocSplatNode).each { |e| @edits[e] = -> { "**#{PREFIX}kwrest" } if e.value.nil? && @defs.include?(enclosing(e, Prism::DefNode)) }
       # `super` だけの super は、キーワードも渡す
       @defs.each { |d| descendants(d).grep(Prism::ForwardingSuperNode).each { |s| @edits[s] = -> { forward_text(s, d) } if enclosing(s, Prism::DefNode).equal?(d) } }
       prepend_definitions { helpers }
