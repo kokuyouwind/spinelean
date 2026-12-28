@@ -2129,6 +2129,7 @@ require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
 require_relative "source_rewrite_missing_constants"
 require_relative "source_rewrite_mixin_defaults"
+require_relative "source_rewrite_mixin_forms"
 require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
@@ -2210,6 +2211,7 @@ module SourceRewrite
     CoreInitPass,        # 組み込みのクラスの initialize を置き換える `prepend M` と def（source_rewrite_core_init.rb）
     ClassNamePass,       # `A = Foo; class A` と `K.send(:f)`（source_rewrite_class_names.rb）
     ListPass,            # メソッドの一覧と、`method_defined?` など（source_rewrite_lists.rb）
+    AppendFeaturesPass,  # モジュールの `def self.append_features`（source_rewrite_mixin_forms.rb。include の並びを読む段の前に）
     ClassTreePass,       # `C.ancestors`・`C.subclasses`・`C.include?(m)`（source_rewrite_class_tree.rb）
     FillPass,            # 文字列や Float からの `Rational()`・`Complex()` と、Struct・Data の `deconstruct_keys`（source_rewrite_fill.rb。そのままで読めるファイルにも使う）
     RequirePass,         # 値を使う `require`・ない名前の `require`（source_rewrite_requires.rb）
@@ -2290,6 +2292,7 @@ module SourceRewrite
     OwnExecPass,         # クラスが自分で定義する `instance_exec`・`instance_eval`（source_rewrite_own_exec.rb）
     OwnNamePass,         # クラスが定義する `p`・`raise`・`send`・`class` など（source_rewrite_own_names.rb）
     KernelCallPass,      # （2回目。自作の `raise` などの名前が変わった後）
+    MixinInitPass,       # モジュールの `def initialize`（source_rewrite_mixin_forms.rb）
     MissingPass,         # `method_missing`・`respond_to_missing?`（source_rewrite_missing.rb）
     UndefPass,           # `undef`・`undef_method`・`remove_method`（source_rewrite_method_table.rb）
     PrependPass,         # `prepend M`（source_rewrite_method_table.rb）
