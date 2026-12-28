@@ -617,6 +617,8 @@ module SourceRewrite
       if c.name == :new && candidates(c).nil?
         @defs.fetch(:initialize, []).each { |d| [blk_flow(d), *(d.parameters&.requireds.to_a + d.parameters&.optionals.to_a).filter_map { |p| flow(:local, d.__id__, p.name) if p.respond_to?(:name) }].each { _1.open = true } }
       end
+      # `to_enum(:f)` の Enumerator は、f の yield が渡した値の数を見る
+      (c.arguments&.arguments.to_a.first(1).grep(Prism::SymbolNode).flat_map { @defs.fetch(_1.unescaped.to_sym, []) }).each { blk_flow(_1).open = true } if %i[to_enum enum_for].include?(c.name)
       (BUILTIN[c.name] ? [] : @defs.fetch(c.name, [])).each { |d| reach(c, flow(:return, d.__id__)) }
       (candidates(c) || []).each do |d|
         b = c.block

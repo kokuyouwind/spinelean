@@ -216,8 +216,13 @@ theorem sum_hash_pure {mode : IntMode} {blk : List Value → St → Outcome Valu
     blockSendO mode blk n (.ref "Hash" a) "sum" [] st = (.ok v, st) := by
   have h := blockLoop_hash_pure (hashGet_iterSet' (· + 1) ha) hb n 0 (by omega)
   simp only [List.drop_zero] at h
-  simp only [blockSendO, hashSumIterO, hashGetF, hashGet_of_eq ha, sumLoop_of_blockLoop _ _ _ _ _ _ h, catchBrkO_ok, hashDropSkips,
-    hashGet_iterSet' (· + 1) ha, List.length_map, List.length_drop, Nat.sub_zero, Option.map_some, if_true, blockSumO, hs, hashIterSet_back ha]
+  have hk : (fun rs s => blockSumO mode (.int 0) (hashDropSkips es a rs s) s) (es.map g) (hashIterSet (· + 1) a st) =
+      (.ok v, hashIterSet (· + 1) a st) := by
+    simp only [hashDropSkips, hashGetF, hashGet_iterSet' (· + 1) ha, Option.map_some, if_true, blockSumO, hs]
+  simp only [blockSendO, hashSumIterO, hashGetF, hashGet_of_eq ha]
+  have h2 := (sumStopO_of_blockLoop (k := fun rs s => blockSumO mode (.int 0) (hashDropSkips es a rs s) s) h
+    (fun m e => by have h3 := (congrArg Prod.fst hk).symm.trans e; cases h3)).trans hk
+  simp only [h2, hashIterSet_back ha]
 
 /-! ## Range -/
 

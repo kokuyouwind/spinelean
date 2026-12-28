@@ -83,20 +83,28 @@ theorem sumLoop_brk {chk : List Value → Bool} {blk : List Value → St → Out
       (by simpa [Nat.add_assoc, Nat.add_comm 1] using hn) (fun z hz => hb z (by simp [hz])) (by simpa using hc)
     simp [sumLoop, h0, hb y (by simp), ih, bindO]
 
-/-- Hash の `sum`: 繰り返しが最後まで回れば（続きの値がそのまま結果になることで確かめる。`break` なら続きによらない）、
-`hashIterO` と同じ結果になる。 -/
+/-- 最後まで回った繰り返しの値を足せたなら、`sumStopO` は続き `k` の結果になる。 -/
+theorem sumStopO_of_blockLoop {blk : List Value → St → Outcome Value} {next : Nat → St → Option Value} {bound : Nat}
+    {k : List Value → St → Outcome Value} {st s : St} {rs : List Value} (h : blockLoop blk next 0 bound st = (.ok rs, s))
+    (hr : ∀ m, (k rs s).1 ≠ .error (.outOfModel m)) : sumStopO blk next bound k st = k rs s :=
+  sumStopO_of_iter (sumIterO_of_blockLoop h) hr
+
+/-- Hash の `sum`: 繰り返しが最後まで回り（続きの値がそのまま結果になることで確かめる。`break` なら続きによらない）、集めた値を
+足せるなら、`hashIterO` と同じ結果になる。 -/
 theorem hashSumIterO_eq {W : List Value → St → Outcome Value} {bound a : Nat} {k : List Value → St → Outcome Value} {st : St}
     (h1 : (hashIterO W bound a (fun _ s => (.ok .nil, s)) st).1 = .ok .nil)
-    (h2 : (hashIterO W bound a (fun _ s => (.ok (.int 0), s)) st).1 = .ok (.int 0)) :
+    (h2 : (hashIterO W bound a (fun _ s => (.ok (.int 0), s)) st).1 = .ok (.int 0))
+    (hr : ∀ m, (hashIterO W bound a k st).1 ≠ .error (.outOfModel m)) :
     hashSumIterO W bound a k st = hashIterO W bound a k st := by
   unfold hashSumIterO hashIterO at *
   split at h1
   · rfl
   · rename_i es _ _ hg
-    simp only [hg] at h2 ⊢
+    simp only [hg] at h2 hr ⊢
     rcases hl : blockLoop (hashSkipW es a W) (timesNext es.length) 0 bound (hashIterSet (· + 1) a st) with ⟨e | rs, s⟩
     · simp only [hl] at h1 h2
       cases e <;> simp_all [catchBrkO]
-    · rw [sumLoop_of_blockLoop bound [] 0 _ rs s hl]
+    · simp only [hl, catchBrkO_ok] at hr
+      rw [sumStopO_of_blockLoop hl hr, catchBrkO_ok]
 
 end SpinelSem

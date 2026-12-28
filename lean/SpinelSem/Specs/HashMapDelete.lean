@@ -561,6 +561,8 @@ theorem pair_sum_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : Na
   obtain ⟨_, _, _, _, _, h1⟩ := hall (fun _ s => (.ok .nil, s))
   obtain ⟨_, _, _, _, _, h2⟩ := hall (fun _ s => (.ok (.int 0), s))
   have hsum := sumInts_ints (mode := c.mode) 0 ((pairsRun es es.length).2.map Prod.fst) hfit
+  have hsum' := hsum
+  simp only [ints, List.map_map, Function.comp_def] at hsum'
   have hb : denote (table psMs kk) HashMapDelete.«pair_sum».body c
       { st with env := HashMapDelete.«pair_sum».params.zip [.ref "Hash" ha] } =
       (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
@@ -572,9 +574,8 @@ theorem pair_sum_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : Na
           { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) }) := by
       rw [sendBlock_hash]
       simp only [blockSendO]
-      rw [hashSumIterO_eq (by rw [h1]) (by rw [h2]), hrun]
-      simp only [ints, List.map_map, Function.comp_def] at hsum
-      simp [blockSumO, hsum, pairsHashHeap_done hal s' hsh]
+      rw [hashSumIterO_eq (by rw [h1]) (by rw [h2]) (by rw [hrun]; simp [blockSumO, hsum']), hrun]
+      simp [blockSumO, hsum', pairsHashHeap_done hal s' hsh]
     rw [HashMapDelete.Code.«pair_sum_eq»]
     simp only [HashMapDelete.Code.«pair_sum», RubyM.bind_run, var_run]
     exact hsend
@@ -907,6 +908,8 @@ theorem pair_sum_m_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : 
   obtain ⟨_, _, _, _, _, h1⟩ := hall (fun _ s => (.ok .nil, s))
   obtain ⟨_, _, _, _, _, h2⟩ := hall (fun _ s => (.ok (.int 0), s))
   have hsum := sumInts_ints (mode := c.mode) 0 ((pairsRun es es.length).2.map Prod.fst) hfit
+  have hsum' := hsum
+  simp only [ints, List.map_map, Function.comp_def] at hsum'
   have hb : denote (table psmMs kk) HashMapDelete.«pair_sum_m».body c
       { st with env := HashMapDelete.«pair_sum_m».params.zip [.ref "Hash" ha] } =
       (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
@@ -919,9 +922,8 @@ theorem pair_sum_m_call (kk ha : Nat) (es : List (Int × Int)) (d : Value) (m : 
         (.ok (.int ((pairsRun es es.length).2.map Prod.fst).sum),
           { s' with heap := st.heap.set ha (.hash (encP (pairsRun es es.length).1) d m) ++
               (pairsRun es es.length).2.map arrP }) := by
-      rw [sendBlock_hash_sum_assoc, blockSendO_sum_assoc, hashSumIterO_eq (by rw [h1]) (by rw [h2]), hrun]
-      simp only [ints, List.map_map, Function.comp_def] at hsum
-      simp [blockSumO, hsum, pairsHeap_done hal s' hsh]
+      rw [sendBlock_hash_sum_assoc, blockSendO_sum_assoc, hashSumIterO_eq (by rw [h1]) (by rw [h2]) (by rw [hrun]; simp [blockSumO, hsum']), hrun]
+      simp [blockSumO, hsum', pairsHeap_done hal s' hsh]
     rw [HashMapDelete.Code.«pair_sum_m_eq»]
     simp only [HashMapDelete.Code.«pair_sum_m», RubyM.bind_run, var_run]
     exact hsend
