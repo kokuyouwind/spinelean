@@ -30,14 +30,15 @@ module SourceRewrite
     USES = { at: %i[at_list], now: %i[now], utc: %i[utc], gm: %i[utc], local: %i[local], mktime: %i[local],
              __sr_time_zoned_at: %i[at_list offset], __sr_time_zoned_now: %i[now offset], __sr_time_zoned_new: %i[now offset make] }.freeze
     # 中身は Time__sr_parts に入れて渡す。クラスが自分で定義する initialize は `__sr_time_init` にして、`at` などが呼ばないようにする
-    BASE = "def initialize(*xs); xs.size == 1 && xs[0].is_a?(Time__sr_parts) ? __sr_time_set(xs[0]) : __sr_time_init(*xs); " \
-           "__sr_out_of_model(\"a Time whose initialize does not call super\") if @s.nil?; end; " \
+    BASE = "def initialize(*xs); xs.size == 1 && xs[0].is_a?(Time__sr_parts) ? __sr_time_set(xs[0]) : __sr_time_init(*xs); end; " \
            "def __sr_time_set(x); @s = x.s; @n = x.n; @r = x.r; @z = x.z; @f = x.f; @w = x.w; self; end; " \
            "def __sr_time_parts = Time__sr_parts.new(@s, @n, @r, @z, @f, @w); " \
            "def self.__sr_time_into(t) = new(t.__sr_time_parts)"
     # 中身の変数。クラスが自分の `@n` を持てるように、名前を変える
     IVARS = /(?<![@\w])@([snrzfw])\b/
     FIELD = '@__sr_\1'
+    # 自分の initialize が super を呼ばなかった Time は、CRuby では使うところで TypeError になる
+    BARE = "__sr_time_init(*xs); __sr_out_of_model(\"a Time whose initialize does not call super\") if @s.nil?; end"
     MAKE = "def __sr_time_init(*xs); __sr_time_set((xs.empty? ? Time__sr.now(nil) : Time__sr.make(xs, nil)).__sr_time_parts); end"
     NO_MAKE = "def __sr_time_init(*xs) = __sr_out_of_model(\"Time.new of a class that is not known from the source\")"
     PARTS = "class Time__sr_parts; def initialize(s, n, r, z, f, w); @s = s; @n = n; @r = r; @z = z; @f = f; @w = w; end; " \
@@ -348,7 +349,7 @@ module SourceRewrite
       helpers += @zoned.map { zoned_helper(_1) }
       stubs = (TimePass.missing & mentioned).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"Time##{m}\")" }
       parsers = PARSERS.select { |m, _| @library.any? && mentioned.include?(m) }.map { |m, f| "def self.#{m}(x) = __sr_time_into(Time__sr.#{f}(x))" }
-      "#{PARTS}; class #{NAME}; include Comparable; #{[BASE.gsub(IVARS, FIELD), made ? MAKE : NO_MAKE, *SINGLETON.values_at(*@singletons), *parsers, *own, *stubs].join("; ")}; end; module Time__sr; #{helpers.join("; ")}; end;"
+      "#{PARTS}; class #{NAME}; include Comparable; #{[(own_initialize.any? ? BASE.sub("__sr_time_init(*xs); end", BARE) : BASE).gsub(IVARS, FIELD), made ? MAKE : NO_MAKE, *SINGLETON.values_at(*@singletons), *parsers, *own, *stubs].join("; ")}; end; module Time__sr; #{helpers.join("; ")}; end;"
     end
 
     # `Time.new` を呼びうるか
