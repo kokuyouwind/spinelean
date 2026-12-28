@@ -22,6 +22,7 @@ Spinel のテストで読めないもののうち、クラス・モジュール�
 | 形 | 前の誤り | 直した後 |
 | --- | --- | --- |
 | 後で `private` になるメソッドを、その前にも同じ名前で呼ぶ | NoMethodError の文が `undefined method` になった（読めずに隠れていたものを含む） | 呼んだときの可視性で決める |
+| `to_s` と `to_ary` を定義するクラスより前に、配列の `join` や `unpack("H*")` を使う | まだないクラスを読んで NameError になった | クラスの名前を読まずに、`to_ary` を持つかを尋ねる（`OperatorPass`） |
 | 例外を rescue するファイルで、クラスの本体の `include`・`attr_accessor`・`alias` より前に `new.respond_to?(:f)` と尋ねる | 後で足す名前も `true` になった | 対象外で止める（`RespondPass`） |
 
 効果（main と比べた数、足したテストを除く）: Spinel のテストは、読めない→一致 55 本、読めない→対象外 11 本。

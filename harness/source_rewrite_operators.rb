@@ -954,7 +954,7 @@ module SourceRewrite
       when :index then return "def #{name}(r, a) = r.is_a?(Array) ? r.index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.index(a)"
       when :find_index then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.find_index { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.find_index(a)"
       when :count then return "def #{name}(r, a) = r.is_a?(Array) || r.is_a?(Range) || r.is_a?(Hash) ? r.count { |v| v.equal?(a) || #{helper_name(:==, 1)}(v, a) } : r.count(a)"
-      when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }.join(a) : r.join(a)"
+      when :join then return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }.then { |xs| a.nil? ? xs.join : xs.join(a) } : r.join(a)"
       when :join_all then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v) : #{joined} }.join : r.join"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
       when :sum, :sum_by
@@ -993,11 +993,11 @@ module SourceRewrite
 
     # join の中の、配列でない要素 v の文字列。to_s より先に to_str と to_ary を試す（ConvertPass・ToAryPass が名前を変えたもの）
     def joined
-      first = @nodes.grep(Prism::DefNode).select { |d| %I[#{PREFIX}to_str #{PREFIX}to_ary].include?(d.name) }.map { |d| @parent[@parent[d]] }.uniq
-      return "#{PREFIX}text(v)" if first.empty?
+      names = @nodes.grep(Prism::DefNode).map(&:name).uniq & %I[#{PREFIX}to_str #{PREFIX}to_ary]
+      return "#{PREFIX}text(v)" if names.empty?
 
-      kinds = first.map { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.is_a?(Prism::ConstantReadNode) ? c.name : raise(GiveUp) }.uniq
-      "#{kinds.map { "v.is_a?(#{_1})" }.join(" || ")} ? #{PREFIX}out_of_model(\"join of an object with to_str or to_ary\") : #{PREFIX}text(v)"
+      # クラスの名前は書かない。クラスを定義する前に呼ぶことがある
+      "#{names.map { "v.respond_to?(:#{_1})" }.join(" || ")} ? #{PREFIX}out_of_model(\"join of an object with to_str or to_ary\") : #{PREFIX}text(v)"
     end
 
     # 数の `==` は、右辺が数でなければ右辺の `==` に聞く。配列と Hash の `==` は、要素の `==` を呼ぶ

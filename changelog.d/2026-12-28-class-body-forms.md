@@ -11,3 +11,4 @@
 
 - A call that runs before and after its method becomes private now reports the right `NoMethodError` message.
 - `respond_to?` in a class body no longer answers `true` for a method that a later `include`, `attr_accessor`, or `alias` adds.
+- `join` and `unpack` no longer raise `NameError` when they run before a class that defines both `to_s` and `to_ary`.
