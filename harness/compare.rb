@@ -55,17 +55,22 @@ def check_one(src, prog, input)
   # NotImplementedError（未実装のメソッド）で落ちること。新しい Spinel は後者になるものがある。どちらも「Spinel がそのプログラムを動かせない」
   refused = s.exc.to_s.start_with?("SpinelCompileError") || %w[NoMethodError NotImplementedError].include?(s.exc)
 
-  # 対象外で止まるはずのもの。止まる前の出力は同じ
-  stopped = ->(lean, want) { lean.stopped? ? (lean.agrees?(want) ? "OUT-OF-MODEL" : "MISMATCH") : "STALE" }
+  # 対象外で止まるはずのもの。止まる前の出力は同じ。2つの列で動かしたものは、最後まで動いたほうの結果も合うかを見る
+  stopped = lambda do |mode, want|
+    leans = run_lean_draws(prog, input, mode, timeout: LEAN_TIMEOUT)
+    next "STALE" if leans.none?(&:stopped?)
+
+    leans.all? { _1.agrees?(want) } ? "OUT-OF-MODEL" : "MISMATCH"
+  end
 
   checks = []
   checks << ["cruby=lean",
-             if out_of_model == "cruby" then stopped.(lc, c)
+             if out_of_model == "cruby" then stopped.("cruby", c)
              else lc.to_h == c.to_h ? "OK" : "MISMATCH"
              end]
   checks << ["spinel=lean",
              if refuses then refused ? "REFUSED" : "STALE"
-             elsif out_of_model == "spinel" then stopped.(ls, s)
+             elsif out_of_model == "spinel" then stopped.("spinel", s)
              elsif bug then ls.to_h == s.to_h ? "STALE" : "SPINEL-BUG"
              else ls.to_h == s.to_h ? "OK" : "MISMATCH"
              end]

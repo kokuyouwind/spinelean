@@ -4,6 +4,9 @@
 
 require "etc"
 
+# 書き換えが足す、変数の順の控え（harness/source_rewrite_ivar_lists.rb）は、意味論と同じく表示に出さない
+IVAR_ORDER = "class Object; private def instance_variables_to_inspect = instance_variables - [:@__sr_ivar_order]; end; "
+
 # 別のプロセスで動かした stdout と、最後まで動いたか
 def output(source) = ProgramServer.use { _1.output(module_values(source)) }
 
@@ -50,7 +53,7 @@ class ProgramServer
       Process.setrlimit(Process::RLIMIT_CPU, 5)
       # ast.rb が読む、組み込みのモジュールの値の名前（source_rewrite_module_values.rb）
       [Comparable, Enumerable, Kernel, Module].each { |m| Object.const_set("#{m}__sr_v", m) }
-      TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\ndef __sr_marshal_leaf(x) = Marshal.dump(x)\ndef __sr_marshal_unleaf(x) = Marshal.load(x)\ndef __sr_env = ($__sr_env ||= ENV.to_h)\nclass Numeric; def __sr_kw_step(*kw, &b) = step(**kw.each_slice(2).to_h, &b); end\n#{source}")
+      TOPLEVEL_BINDING.eval("def __sr_out_of_model(*) = ($stdout.flush; exit!(3))\ndef __sr_marshal_leaf(x) = Marshal.dump(x)\ndef __sr_marshal_unleaf(x) = Marshal.load(x)\ndef __sr_env = ($__sr_env ||= ENV.to_h)\n#{IVAR_ORDER if source.b.include?("@__sr_ivar_order")}class Numeric; def __sr_kw_step(*kw, &b) = step(**kw.each_slice(2).to_h, &b); end\n#{source}")
       $stdout.flush
       exit!(0)
     rescue Exception => e # rubocop:disable Lint/RescueException

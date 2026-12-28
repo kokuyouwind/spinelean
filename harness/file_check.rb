@@ -112,6 +112,43 @@ class FileProgram
   def pick(xs) = xs[@rng.rand(xs.size)]
 end
 
+# 種を変えた検査で見つかった形。1行読んだ後の read(n) は、先読みが足りなければ続きもまとめて先に読む
+FOUND = [<<~'READ', <<~'REWIND'].freeze
+  def t
+    yield
+  rescue SystemCallError, IOError => e
+    [e.class, e.message]
+  end
+  r, w = IO.pipe
+  w.sync = true
+  w.puts("one", "two")
+  p r.gets
+  w.puts("three", "four")
+  p r.read(6), t { r.sysread(2) }
+  w.puts("five")
+  w.close
+  p r.read(4), t { r.sysread(1) }, r.read
+  File.write("read_after_line.txt", "a\n" + "b" * 9000)
+  File.open("read_after_line.txt") do |f|
+    p f.gets, f.read(8191).size, t { f.sysread(2) }, f.pos
+  end
+  File.delete("read_after_line.txt")
+READ
+  r, w = IO.pipe
+  w.sync = true
+  w.puts("one", "two")
+  p r.gets
+  w.puts("three", "four")
+  p r.read(6)
+  w.close
+  begin
+    r.rewind
+  rescue SystemCallError => e
+    p e.class
+  end
+  p r.gets
+REWIND
+
 # パイプを読む側が書く側を待ったまま止まるプログラムもできる。どれも短いので、上限を短くして、早く時間切れにする
 rng = Random.new(seed)
-RandomCompare.compare("file-check", seed, Array.new(count) { FileProgram.new(rng).source }, fresh: true, limit: 3, read_all: true)
+RandomCompare.compare("file-check", seed, FOUND + Array.new(count) { FileProgram.new(rng).source }, fresh: true, limit: 3, read_all: true)

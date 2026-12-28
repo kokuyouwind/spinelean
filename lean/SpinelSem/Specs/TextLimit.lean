@@ -64,7 +64,8 @@ theorem no_to_str (n : Int) (k : Nat) (c : Ctx) (m : IntMode) (st : St) :
     have e1 : "to_str".endsWith "&proc" = false := String.Slice.endsWith_string_eq_false_iff.mpr (by rw [String.copy_toSlice]; decide)
     have e2 : "to_str".endsWith "&" = false := String.Slice.endsWith_string_eq_false_iff.mpr (by rw [String.copy_toSlice]; decide)
     have ht : topReservedNames.contains "to_str" = true := by decide
-    simp only [missingCall, limitVal, Value.className, hd, e1, e2, absentErr?, ht, absentMatchErr?, ite_true, Bool.false_and, Bool.false_eq_true, ite_false]
+    have hp : (coreObjectPrivate.contains "to_str" && !hookNames.contains "to_str") = false := by decide
+    simp only [missingCall, limitVal, Value.className, hd, e1, e2, absentErr?, ht, hp, absentMatchErr?, Bool.not_false, Bool.and_self, ite_true, Bool.false_and, Bool.false_eq_true, ite_false]
     split
     · simp
     · rfl
@@ -73,7 +74,19 @@ theorem no_to_str (n : Int) (k : Nat) (c : Ctx) (m : IntMode) (st : St) :
     simp only [h3, show (!"Class#".toList.isPrefixOf "Limit#to_str".toList) = true from by decide, ite_true]
     have h5 : runtimePlan? methods "Limit#to_str" [.obj "Limit" [("@size", .int n)]] st = none := by
       simp [runtimePlan?, sendProcPlan?, fwdPlan?, Value.className, methodKey, Value.userObj]
-    simp [h5, limitVal, Value.className]
+    have h6 : objectPlan? c.mode methods "Limit#to_str" [.obj "Limit" [("@size", .int n)]] st = none := by
+      have h7 : (methods.find? (enumMarker "Limit")).isSome = false := by decide
+      have h8 : charsBefore ['&'] ['t', 'o', '_', 's', 't', 'r'] = none := by decide
+      have h9 : partialLibraryClasses.contains "Limit" = false := by decide
+      simp only [objectPlan?, Value.className, h7, show "Limit".toList ++ ['#'] = ['L', 'i', 'm', 'i', 't', '#'] from rfl,
+        show ("Limit#to_str".toList.drop ['L', 'i', 'm', 'i', 't', '#'].length) = ['t', 'o', '_', 's', 't', 'r'] from rfl]
+      cases hu : ((Value.obj "Limit" [("@size", .int n)]).userObj st.heap || (structMembersH st.heap "Limit").isSome)
+      · simp
+      · have hp : ['L', 'i', 'm', 'i', 't', '#'].isPrefixOf "Limit#to_str".toList = true := by decide
+        simp only [hp, ite_true, h8]
+        simp only [objectCall?, h9, show String.ofList ['t', 'o', '_', 's', 't', 'r'] = "to_str" from rfl]
+        simp
+    simp [h5, h6, limitVal, Value.className]
   have h : table methods (k + 1) "Limit#to_str" [limitVal n] c st = (.error (missingMethod c.mode "Limit#to_str"), st) := by
     rw [table_succ]
     have h1 : methods.find? "Limit#to_str" = none := by decide

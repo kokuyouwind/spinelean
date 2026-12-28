@@ -67,10 +67,13 @@ module SourceRewrite
       raise GiveUp if (@hooks + @owns).any? && @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send].include?(n.name) && names_of(arguments(n).first(1)).nil? }
 
       @plain = spaces.keys.select { plain?(_1) }
-      @roots = @plain.select { |k| line(k).size == 1 }
+      # 写し方を決める def がなければ、ふつうのクラスと Struct の写しは意味論が作る
+      @own_copies = [@hooks, @owns, @sends].any?(&:any?) || @sites.any? { |s| s.receiver.nil? || arguments(s).any? } ||
+                    @nodes.grep(Prism::ClassNode).any? { |c| c.superclass&.slice&.include?(PREFIX) }
+      @roots = @own_copies ? @plain.select { |k| line(k).size == 1 } : []
       raise GiveUp if (@hooks + @owns).any? { |d| !@plain.include?(@parent[@parent[d]].name) }
       # 写すクラスがなければ、`dup` がそのものを返す値がありうるときだけ書き換える
-      return if @plain.empty? && records.empty? && (@sites.none? { maybe_nil?(_1) } || !code.match?(/\bnil\b/n) && ALIKE.each_value.none? { |re| code.match?(re) })
+      return if (!@own_copies || @plain.empty? && records.empty?) && (@sites.none? { maybe_nil?(_1) } || !code.match?(/\bnil\b/n) && ALIKE.each_value.none? { |re| code.match?(re) })
 
       @nodes.grep(Prism::ClassNode).each { |n| @edits[n] = -> { "nil#{blank(n)}" } if n.name == :Object }
       @fresh = code.match?(/\bfreeze\b|\bfrozen\?/n)
@@ -78,7 +81,7 @@ module SourceRewrite
       @sites.each { site(_1) }
       @symbols.each { symbol(_1) }
       @sends.each { |n| sent(n) }
-      @roots.each { |k| open_body(spaces[k][0], root_defs(k)) } unless @used.nil? && @hooks.empty? && @owns.empty? && @sends.empty?
+      @roots.each { |k| open_body(spaces[k][0], root_defs(k)) } if @own_copies
       prepend_definitions { @used.uniq.map { helper(_1) }.join(" ") } if @used
     end
 
@@ -247,12 +250,23 @@ module SourceRewrite
       end
     end
 
+    # vars のうち、値のないままになりうるものがあるか（子のクラスだけが持つものと、initialize が必ず代入するわけではないもの）
+    def partly_set?(ks, vars)
+      return true if ks.size > 1 || code.match?(/\b(?:allocate|remove_instance_variable)\b/n)
+
+      makers = @nodes.grep(Prism::DefNode).select { |d| d.name == :initialize && @parent[@parent[d]].is_a?(Prism::ClassNode) && ks.include?(@parent[@parent[d]].name) }
+      return true if makers.any? { |d| descendants(d).any?(Prism::ReturnNode) }
+
+      sure = makers.flat_map { |d| body_of(d) }.flat_map { |s| s.is_a?(Prism::InstanceVariableWriteNode) ? [s.name] : [] }
+      vars.any? { |v| !sure.include?(:"@#{v}") }
+    end
+
     # いちばん上のクラスに足す関数
     def root_defs(k)
       ks = family(k)
       vars = variables(ks)
-      # まだ値のない変数と nil を区別するのは、`defined?` などで尋ねるときだけ
-      asked = code.match?(/\binstance_variable_defined\?/n) ? vars : @nodes.grep(Prism::DefinedNode).flat_map { |d| descendants(d) }.grep(Prism::InstanceVariableReadNode).map { _1.name.to_s.delete_prefix("@") }
+      # まだ値のない変数と nil を区別するのは、`defined?` などで尋ねるときと、オブジェクトを表示するときだけ
+      asked = code.match?(/\binstance_variable_defined\?/n) || (code.match?(/\b(?:p|pp|inspect|instance_variables)\b/n) && partly_set?(ks, vars)) ? vars : @nodes.grep(Prism::DefinedNode).flat_map { |d| descendants(d) }.grep(Prism::InstanceVariableReadNode).map { _1.name.to_s.delete_prefix("@") }
       hook = HOOKS.keys.to_h { |h| [h, defs_in(ks, h).any?] }
       first = body_of(spaces[k][0])
       out = vars.map { |v| "def #{SET}#{v}(v) = @#{v} = v" }
@@ -385,7 +399,7 @@ module SourceRewrite
         no = "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\") if !f.nil? && #{of?("x", k)}; " if asked && denied != [true]
         "#{no}return x.#{OWN[m]}() if #{of?("x", k)}; "
       end
-      arms += records.map { |k, (ms, struct)| "if #{of?("x", k)}; t = #{k}.new(#{ms.map { struct ? "x[:#{_1}]" : "x.#{_1}" }.join(", ")}); #{"t.freeze if f == true || (f.nil? && x.frozen?); " if m == :clone && @fresh && struct}return t; end; " }
+      arms += (@own_copies ? records : []).map { |k, (ms, struct)| "if #{of?("x", k)}; t = #{k}.new(#{ms.map { struct ? "x[:#{_1}]" : "x.#{_1}" }.join(", ")}); #{"t.freeze if f == true || (f.nil? && x.frozen?); " if m == :clone && @fresh && struct}return t; end; " }
       refuse = "raise(ArgumentError, \"can't unfreeze \#{x.class}\") if f == false; " if asked
       "def #{OF[m]}(x#{f}); #{check}#{arms.join}if #{(NIL_LIKE + (code.match?(ASKED) ? [] : ALIKE.select { |_, re| code.match?(re) }.keys)).map { "x.is_a?(#{_1})" }.join(" || ")}; #{refuse}return x; end; #{m == :clone ? (!asked ? "x.clone" : "f.nil? ? x.clone : x.clone(freeze: f)") : "x.dup"}; end;"
     end

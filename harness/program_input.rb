@@ -14,8 +14,9 @@ require_relative "required_files"
 #   clock  時計（`Time.now` と `Process.clock_gettime`）を読むたびに先頭から取り出す、ナノ秒の列（docs/decisions/2026-12-25-current-time-input.md）。
 #         nil なら、意味論では決まった列 CLOCK を渡す。CRuby と Spinel には渡せない
 #   ruby  `RUBY_ENGINE` などの文字列の配列（並びは RUBY。docs/decisions/2026-12-27-core-calls.md）。nil なら、意味論のモードに合わせて、CRuby か Spinel の値を渡す
-ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock, :ruby) do
-  def initialize(args: [], stdin: "", env: nil, zone: nil, random: nil, clock: nil, ruby: nil) = super
+#   address `obj.to_s` などに出る番地の決め方 `[b, k]`（docs/decisions/2026-12-28-object-methods.md）。nil なら、意味論では ADDRESS を渡す。CRuby と Spinel には渡せない
+ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock, :ruby, :address) do
+  def initialize(args: [], stdin: "", env: nil, zone: nil, random: nil, clock: nil, ruby: nil, address: nil) = super
 
   # テストプログラムに渡す入力の並び。先頭の 10 行の次の行ごとに1つで、行がなければ、何も渡さない1つだけ
   #   # argv: 3 -x 'a b'          引数だけ。書き方はシェルと同じ（docs/decisions/2026-12-23-argv-args.md）
@@ -23,6 +24,7 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock, :ruby) d
   #   # input: {"random": [3, 1, 4]}   乱数を作る整数の列（意味論にだけ渡す）
   #   # input: {"clock": [1798761600000000000]}   時計を読んだときの、1970年からのナノ秒の列（意味論にだけ渡す）
   #   # input: {"ruby": ["jruby", "3.4.0"]}   RUBY_ENGINE・RUBY_VERSION など（意味論にだけ渡す）
+  #   # input: {"address": [4096, 40]}   番地の決め方（意味論にだけ渡す）
   #   # input: {"stdin": "a\nb\n", "env": {"NAME": "x"}, "args": ["-n"]}    JSON。書かなかったものは空
   # ENV を使うプログラムは、書かなくても環境変数を空にして動かす（動かす側の環境変数で結果が変わらないように）
   def self.lines(src)
@@ -53,7 +55,7 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock, :ruby) d
   # CRuby と Spinel に、何も渡さないか
   def plain? = args.empty? && stdin.empty? && zone.to_i == 0 && (env.nil? || env.empty?)
 
-  def none? = plain? && random.to_a.empty? && clock.to_a.empty? && ruby.to_a.empty?
+  def none? = plain? && random.to_a.empty? && clock.to_a.empty? && ruby.to_a.empty? && address.to_a.empty?
 
   # プログラムが受け取る環境変数。CRuby は inspect の結果と、引数と入力の文字列の encoding をロケールで決めるので、UTF-8 にする
   # （docs/decisions/2026-12-23-locale-fixed.md）。ENV を使うプログラムに何も渡さないときだけは、`program` の定理と同じく本当に空にする
@@ -71,9 +73,9 @@ ProgramInput = Data.define(:args, :stdin, :env, :zone, :random, :clock, :ruby) d
 
   # 知らせるときの表示。引数だけなら引数の列
   def label
-    return args.inspect if stdin.empty? && zone.to_i == 0 && env.to_h.empty? && random.to_a.empty? && clock.to_a.empty? && ruby.to_a.empty?
+    return args.inspect if with(args: []).none?
 
-    [("args=#{args.inspect}" unless args.empty?), ("stdin=#{stdin.inspect}" unless stdin.empty?), ("env=#{env.inspect}" unless env.to_h.empty?), ("zone=#{zone}" unless zone.to_i == 0), ("random=#{random.inspect}" unless random.to_a.empty?), ("clock=#{clock.inspect}" unless clock.to_a.empty?), ("ruby=#{ruby.inspect}" unless ruby.to_a.empty?)].compact.join(" ")
+    [("args=#{args.inspect}" unless args.empty?), ("stdin=#{stdin.inspect}" unless stdin.empty?), ("env=#{env.inspect}" unless env.to_h.empty?), ("zone=#{zone}" unless zone.to_i == 0), ("random=#{random.inspect}" unless random.to_a.empty?), ("clock=#{clock.inspect}" unless clock.to_a.empty?), ("ruby=#{ruby.inspect}" unless ruby.to_a.empty?), ("address=#{address.inspect}" unless address.to_a.empty?)].compact.join(" ")
   end
 end
 
@@ -83,6 +85,11 @@ ProgramInput::DRAWS, ProgramInput::OTHER_DRAWS = [1, 2].map { |seed| Random.new(
 # 渡さなかったときに意味論に渡す時刻の列。少しずつ進む時計の2つの例で、出力が違うプログラムは比べられない
 ProgramInput::CLOCK = Array.new(500) { |i| 1_800_000_000_123_456_789 + i * 1_000_003 }.freeze
 ProgramInput::OTHER_CLOCK = Array.new(500) { |i| 1_812_345_678_987_654_321 + i * 2_345_679 }.freeze
+
+# 渡さなかったときに意味論に渡す番地の決め方 `[b, k]`（ヒープの a 番目のオブジェクトの番地は `b + k * a`）。増える並びと減る並びの2つで、
+# 出力が違うプログラムは、番地で結果が変わるので比べられない
+ProgramInput::ADDRESS = [0x00007f3a10000040, 40].freeze
+ProgramInput::OTHER_ADDRESS = [0x00007fc9e8f3b1a8, -56].freeze
 
 # 意味論のモードごとの、RUBY_ENGINE・RUBY_VERSION・RUBY_PLATFORM・RUBY_DESCRIPTION・RUBY_ENGINE_VERSION・RUBY_PATCHLEVEL・RUBY_RELEASE_DATE・RUBY_COPYRIGHT・RUBY_REVISION。
 # cruby はこのスクリプトを動かす CRuby、spinel は固定したコミットの Spinel の値、

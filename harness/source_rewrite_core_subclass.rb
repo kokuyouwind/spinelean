@@ -164,7 +164,7 @@ module SourceRewrite
       # 組み込みの initialize はブロックを使う（Array と Hash）
       unless base.equal?(String)
         given = nil if given && base.equal?(Array) && as.empty?
-        raise GiveUp if given && as.size != 1 && !(base.equal?(Hash) && as.empty? && !room)
+        raise GiveUp if given && !as.size.between?(1, base.equal?(Array) ? 2 : 1) && !(base.equal?(Hash) && as.empty? && !room)
         raise GiveUp if given.is_a?(Prism::BlockNode) && base.equal?(Hash) && !as.empty?
         # 書かないブロックも渡る
         if given.nil? && (base.equal?(Hash) || !as.empty?) && @nodes.grep(Prism::CallNode).any? { |c| c.name == :new && c.block && (@subclass_values || (c.receiver.is_a?(Prism::ConstantReadNode) && @subs.key?(c.receiver.name))) }
@@ -174,7 +174,7 @@ module SourceRewrite
           @takes_block[m.node] = true
         end
       end
-      raise GiveUp if given && (as[0].is_a?(Prism::SplatNode) || (as[0].is_a?(String) && as[0].start_with?("*"))) && !base.equal?(String)
+      raise GiveUp if given && !base.equal?(String) && (as.size > 2 || as.any? { |a| a.is_a?(Prism::SplatNode) || (a.is_a?(String) && a.start_with?("*")) })
       splat = as[0] if as.size == 1 && ((as[0].is_a?(String) && as[0].match?(/\A\*\w/)) || (as[0].is_a?(Prism::SplatNode) && as[0].expression.is_a?(Prism::LocalVariableReadNode)))
       packed = temp if splat.nil? && as.any? { |a| a.is_a?(Prism::SplatNode) || (a.is_a?(String) && a.start_with?("*")) }
 
@@ -201,17 +201,23 @@ module SourceRewrite
       return if given.nil?
 
       me = CorePass::SELF
-      arg = as[0].is_a?(Prism::Node) ? argument_text(as[0]) : as[0]
-      if given.is_a?(Prism::BlockNode)
-        return base.equal?(Array) ? "#{me}.replace(Array.new(#{arg}) #{text(given)})" : "(#{me}.default_proc = proc #{text(given)})"
-      end
-      blk = given.is_a?(String) ? given.delete_prefix("&") : text(given.expression || raise(GiveUp))
+      args = as.map { |a| a.is_a?(Prism::Node) ? argument_text(a) : a }
       # 引数とブロックの式は、書いた順に1度だけ計算する
-      a, b = temp, temp
-      made = "#{"#{a} = (#{arg}); " unless as.empty?}#{b} = (#{blk}); "
-      arg &&= a
-      blk = b
-      base.equal?(Array) ? "(#{made}#{blk}.nil? ? #{base_init(base, [arg], nil)} : #{me}.replace(Array.new(#{arg}, &#{blk})))" : "(#{made}#{blk}.nil? ? #{base_init(base, as.empty? ? [] : [arg], nil)} : #{as.empty? ? "(#{me}.default_proc = #{blk})" : "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\")"})"
+      names = args.map { temp }
+      made = names.zip(args).map { |t, a| "#{t} = (#{a}); " }.join
+      if given.is_a?(Prism::BlockNode)
+        return "(#{me}.default_proc = proc #{text(given)})" unless base.equal?(Array)
+        return "#{me}.replace(Array.new(#{args[0]}) #{text(given)})" if args.size < 2
+
+        # 2つ目の引数は、計算するだけで使われない
+        return "(#{made}#{me}.replace(Array.new(#{names[0]}) #{text(given)}))"
+      end
+      blk = temp
+      made << "#{blk} = (#{given.is_a?(String) ? given.delete_prefix("&") : text(given.expression || raise(GiveUp))}); "
+      filled = if base.equal?(Array) then args.empty? ? "#{me}.clear" : "#{me}.replace(Array.new(#{names[0]}, &#{blk}))"
+               else args.empty? ? "(#{me}.default_proc = #{blk})" : "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\")"
+               end
+      "(#{made}#{blk}.nil? ? #{base_init(base, names, nil)} : #{filled})"
     end
 
     # 組み込みの initialize と同じに中身を変える文面。引数の数が合わなければ nil

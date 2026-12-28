@@ -150,15 +150,22 @@ module ChangedPrograms
     texts = files.map { File.binread(_1) }
     env = {} if texts.any? { _1.match?(/\bENV\b/n) }
     input = ProgramInput.new(args: args.split, stdin:, env:, zone: env.nil? && texts.any? { _1.match?(/\bTime\b/n) } ? 0 : nil)
-    sem = run_lean(JSON.generate(SpinelAst.with_input(ast, input), max_nesting: 0), "cruby", timeout: 60)
-    return :skipped if %w[Timeout LeanOutOfFuel].include?(sem.exc)
+    # 乱数・時計・番地を使うものは、2つの列で動かす。片方だけ対象外で止まっても、もう片方の出力も比べる
+    sems = [SpinelAst.with_input(ast, input), SpinelAst.other_draws(ast, input)].compact.map { run_lean(JSON.generate(_1, max_nesting: 0), "cruby", timeout: 60) }.uniq(&:to_h)
+    cut = sems.reject! { %w[Timeout LeanOutOfFuel].include?(_1.exc) }
+    return :skipped if sems.empty? || sems.count { _1.exc != "LeanOutOfModel" } > 1
 
     # 時刻や乱数を使うものは CRuby でも毎回変わる
     want, again = Array.new(2) { run_cruby(path, input:, timeout: 30) }
     return :skipped if want.exc == "Timeout" || want.to_h != again.to_h
-    return want.stdout.b.start_with?(sem.stdout.b) ? :out : :different if sem.exc == "LeanOutOfModel"
+    kinds = sems.map do |sem|
+      next want.stdout.b.start_with?(sem.stdout.b) ? :out : :different if sem.exc == "LeanOutOfModel"
 
-    [want.stdout.b, want.status, want.exc] == [sem.stdout.b, sem.status, sem.exc] ? :same : :different
+      [want.stdout.b, want.status, want.exc] == [sem.stdout.b, sem.status, sem.exc] ? :same : :different
+    end
+    # 片方の列が最後まで動かなければ、残りが同じでも一致とは言えない
+    found = %i[different out same].find { kinds.include?(_1) }
+    cut && found == :same ? :skipped : found
   end
 
   # digests と同じ答え。読む側の中身・CRuby の版・プログラムの名前と中身が同じなら結果も同じなので、前に読んだものは、手元（.cache/）と、

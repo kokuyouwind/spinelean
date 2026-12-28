@@ -1182,8 +1182,8 @@ theorem classCallO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef �
   unfold classCallO at h ⊢
   cases hp : classCallPlan mode ms f vs st with
   | done o => rfl
-  | withBlock g ws => rw [hp] at h; exact invokeBlockO_congr hr h
-  | withProc g ws => rw [hp] at h; exact invokeProcArgO_congr hr h
+  | withBlock t g ws => rw [hp] at h; exact invokeBlockO_congr hr h
+  | withProc t g ws => rw [hp] at h; exact invokeProcArgO_congr hr h
   | method d ws => rw [hp] at h; exact invokeDefO_congr hr h
 
 theorem classCallO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
@@ -1194,8 +1194,8 @@ theorem classCallO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef �
   unfold classCallO at h ⊢
   cases hp : classCallPlan mode ms f vs st with
   | done o => exact Eventually.of fun _ => rfl
-  | withBlock g ws => rw [hp] at h; exact invokeBlockO_eventually hr h
-  | withProc g ws => rw [hp] at h; exact invokeProcArgO_eventually hr h
+  | withBlock t g ws => rw [hp] at h; exact invokeBlockO_eventually hr h
+  | withProc t g ws => rw [hp] at h; exact invokeProcArgO_eventually hr h
   | method d ws => rw [hp] at h; exact invokeDefO_eventually hr h
 
 theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
@@ -1732,57 +1732,72 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
     -- ユーザーのクラスのオブジェクト
     have huser : ∀ (c : String) (a? : Option Nat) (fs0 : List (String × Value)) (stk' : List Nat),
         Conv (bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
-          if r = inspectDefaultMark then
+          match inspectMark? st1.heap r with
+          | some (addr, only) =>
             match a? with
-            | none => bindO (mapShowO (fun _ => true) (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
-                (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
+            | none =>
+              let ivs := ivarsOnly only (ivarsShown fs0)
+              bindO (mapShowO (fun _ => true) (showO inv n stk') (ivs.map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectAt addr c ivs ts), st2))
             | some a =>
-              if a ∈ stk' then showOom st1 else
+              if a ∈ stk' then (.ok ("#<" ++ shownName c ++ ":" ++ addr ++ " ...>"), st1) else
               match fieldsGetF st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
-                  (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
-          else
+                let ivs := ivarsOnly only (ivarsShown fs)
+                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv n (a :: stk')) (ivs.map (·.2)) st1)
+                  (fun ts st2 => (.ok (objInspectAt addr c ivs ts), st2))
+          | none =>
             match inspectResult? st1.heap r with
             | some t => (.ok t, st1)
             | none => showOom st1)) →
-        Eventually (fun F => bindO (I F (methodKey c "%inspect") [v] st) (fun r st1 =>
-          if r = inspectDefaultMark then
+        Eventually (fun F => bindO ((I F) (methodKey c "%inspect") [v] st) (fun r st1 =>
+          match inspectMark? st1.heap r with
+          | some (addr, only) =>
             match a? with
-            | none => bindO (mapShowO (fun _ => true) (showO (I F) n stk') ((ivarsShown fs0).map (·.2)) st1)
-                (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
+            | none =>
+              let ivs := ivarsOnly only (ivarsShown fs0)
+              bindO (mapShowO (fun _ => true) (showO (I F) n stk') (ivs.map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectAt addr c ivs ts), st2))
             | some a =>
-              if a ∈ stk' then showOom st1 else
+              if a ∈ stk' then (.ok ("#<" ++ shownName c ++ ":" ++ addr ++ " ...>"), st1) else
               match fieldsGetF st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO (I F) n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
-                  (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
-          else
+                let ivs := ivarsOnly only (ivarsShown fs)
+                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO (I F) n (a :: stk')) (ivs.map (·.2)) st1)
+                  (fun ts st2 => (.ok (objInspectAt addr c ivs ts), st2))
+          | none =>
             match inspectResult? st1.heap r with
             | some t => (.ok t, st1)
             | none => showOom st1) =
           bindO (inv (methodKey c "%inspect") [v] st) (fun r st1 =>
-          if r = inspectDefaultMark then
+          match inspectMark? st1.heap r with
+          | some (addr, only) =>
             match a? with
-            | none => bindO (mapShowO (fun _ => true) (showO inv n stk') ((ivarsShown fs0).map (·.2)) st1)
-                (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs0) ts), st2))
+            | none =>
+              let ivs := ivarsOnly only (ivarsShown fs0)
+              bindO (mapShowO (fun _ => true) (showO inv n stk') (ivs.map (·.2)) st1)
+                (fun ts st2 => (.ok (objInspectAt addr c ivs ts), st2))
             | some a =>
-              if a ∈ stk' then showOom st1 else
+              if a ∈ stk' then (.ok ("#<" ++ shownName c ++ ":" ++ addr ++ " ...>"), st1) else
               match fieldsGetF st1.heap a with
               | none => (.error danglingError, st1)
               | some fs =>
-                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv n (a :: stk')) ((ivarsShown fs).map (·.2)) st1)
-                  (fun ts st2 => (.ok (objInspectShown c (ivarsShown fs) ts), st2))
-          else
+                let ivs := ivarsOnly only (ivarsShown fs)
+                bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv n (a :: stk')) (ivs.map (·.2)) st1)
+                  (fun ts st2 => (.ok (objInspectAt addr c ivs ts), st2))
+          | none =>
             match inspectResult? st1.heap r with
             | some t => (.ok t, st1)
             | none => showOom st1)) := by
       intro c a? fs0 stk' hc
       refine bindO_eventually (hi _ _ _) (fun r s1 _ hc1 => ?_) hc
-      by_cases hr : r = inspectDefaultMark
-      · simp only [hr, ite_true] at hc1 ⊢
+      cases hr : inspectMark? s1.heap r with
+      | none => exact Eventually.of fun _ => by first | rfl | trivial
+      | some m =>
+        obtain ⟨addr, only⟩ := m
+        simp only [hr] at hc1 ⊢
         cases a? with
         | none => exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
         | some a =>
@@ -1795,7 +1810,6 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
             | some fs =>
               simp only [hf] at hc1 ⊢
               exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) hc1
-      · simp only [hr, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
     unfold showO at h ⊢
     split
     · -- 配列
@@ -2407,9 +2421,21 @@ theorem nestConvO_tame (mode : IntMode) (k : String) (vs : List Value) (st : St)
 
 theorem inspectConvO_tame (v : Value) (st : St) : Tame Conv (fun inv => inspectConvO inv v st) :=
   Tame.bindO (fun _ _ hi h => showO_eventually (fun g ws s hc =>
-    Tame.bindO (K := fun _ r s1 => if r = inspectDefaultMark then
-        (.error (.outOfModel "inspect of an object whose class does not define inspect (it shows the address)"), s1) else (.ok r, s1))
+    Tame.bindO (K := fun _ r s1 => liftE s1 (markAddrE s1.heap r ws))
       (Tame.call g ws s) (fun _ _ => Tame.const _) _ _ hi hc) _ _ _ _ h) fun _ _ => Tame.const _
+
+theorem inspectOutO_tame (n : Nat) (v : Value) (st : St) :
+    Tame Conv (fun inv => bindO (showO inv n [] v st) (fun t st1 => ((.ok (.str t), st1) : Outcome Value))) :=
+  Tame.bindO (fun _ _ hi h => showO_eventually hi _ _ _ _ h) fun _ _ => Tame.const _
+
+theorem toSConvO_tame (v : Value) (st : St) : Tame Conv (fun inv => toSConvO inv v st) := by
+  unfold toSConvO
+  split
+  · exact Tame.bindO (Tame.call _ _ _) fun _ _ => Tame.const _
+  · split
+    · exact inspectConvO_tame _ _
+    · exact inspectConvO_tame _ _
+    · exact Tame.const _
 
 theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {vs : List Value} {st : St}
     (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (convO mode inv vs st)) :
@@ -2437,6 +2463,17 @@ theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St �
           · simp only [hk, ite_true] at h ⊢
             exact (inspectConvO_tame _ _).congr hi h
           · simp only [hk, ite_false] at h ⊢
+            by_cases hk3 : k = "%inspect_out"
+            · simp only [hk3, ite_true] at h ⊢
+              exact (inspectOutO_tame _ _ _).congr hi h
+            simp only [hk3, ite_false] at h ⊢
+            by_cases hk4 : k = "%inspect_only"
+            · simp only [hk4, ite_true] at h ⊢
+            simp only [hk4, ite_false] at h ⊢
+            by_cases hk5 : k = "%to_s"
+            · simp only [hk5, ite_true] at h ⊢
+              exact (toSConvO_tame _ _).congr hi h
+            simp only [hk5, ite_false] at h ⊢
             split
             · rename_i hk'
               simp only [hk', ite_true] at h
@@ -2479,6 +2516,18 @@ theorem convO_eventually {mode : IntMode} {inv : String → List Value → St �
           · simp only [hk, ite_true] at h ⊢
             exact (inspectConvO_tame _ _).eventually hi h
           · simp only [hk, ite_false] at h ⊢
+            by_cases hk3 : k = "%inspect_out"
+            · simp only [hk3, ite_true] at h ⊢
+              exact (inspectOutO_tame _ _ _).eventually hi h
+            simp only [hk3, ite_false] at h ⊢
+            by_cases hk4 : k = "%inspect_only"
+            · simp only [hk4, ite_true] at h ⊢
+              exact Eventually.of fun _ => trivial
+            simp only [hk4, ite_false] at h ⊢
+            by_cases hk5 : k = "%to_s"
+            · simp only [hk5, ite_true] at h ⊢
+              exact (toSConvO_tame _ _).eventually hi h
+            simp only [hk5, ite_false] at h ⊢
             split
             · rename_i hk'
               simp only [hk', ite_true] at h
