@@ -176,6 +176,9 @@ module Spinelean
       out << "  クラス #{cname} を2度定義しています（クラスを開き直すのはまだありません）。1つにまとめてください"
     end
     return if out.empty?
+    # 読めない呼び出しも残っているなら、そちらも並べる
+    raise SpinelAst::Unsupported, "class names" if SpinelAst.late_read?
+
     die (["#{rel(file)} は spinelean の Ruby の外です（#{count} か所）"] + out + [GUIDE_HINT]).join("\n")
   end
 
@@ -286,7 +289,7 @@ module Spinelean
 
   def describe_sem(sem)
     case sem.exc
-    when "LeanOutOfModel" then "意味論の対象外: #{sem.reason}#{sem.where}"
+    when "LeanOutOfModel" then "意味論の対象外: #{sem.reason.to_s.sub(/\A\w+#%oom:(.*) with \d+ argument\(s\) is not in the semantics/, "\\1")}#{sem.where}"
     when "LeanOutOfFuel" then "fuel 切れ（止まらないか、とても長い）#{sem.where}"
     when "Timeout" then "60 秒で終わらない"
     when nil then "定まる（#{sem.status.zero? ? "正常に終わる" : "終了ステータス #{sem.status} で終わる"}。出力 #{sem.stdout.lines.size} 行）"

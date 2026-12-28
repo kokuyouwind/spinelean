@@ -426,6 +426,8 @@ module SpinelAst
   end
 
   def late_read(source, path)
+    # 読めなければ、ふだんの読み方の状態に戻す（problems の説明が、ここで読んだものに引きずられないように）
+    kept = instance_variables.to_h { [_1, instance_variable_get(_1)] }
     @late = true
     LATE_WAYS.each do |how|
       out = read_each_way(source, path, reread: false, only: how)
@@ -434,6 +436,7 @@ module SpinelAst
     rescue Unsupported
       next
     end
+    kept.each { |k, v| instance_variable_set(k, v) }
     nil
   ensure
     @late = false

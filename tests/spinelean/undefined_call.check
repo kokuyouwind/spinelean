@@ -1,8 +1,13 @@
-spinelean: tests/spinelean/undefined_call.rb は spinelean の Ruby の外です（2 か所）
-  7 行目: Kernel のメソッド `system` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`）
+spinelean: tests/spinelean/undefined_call.rb は spinelean で読めます
+  メソッド: twice(x)
+  警告: 7 行目: Kernel のメソッド `system` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`）。ここを実行すると、意味論の対象外で止まることがあります
        7 | puts system(twice(21))
-  8 行目: `total` はこのファイルで定義されていません
+  警告: 8 行目: `total` はこのファイルで定義されていません。ここを実行すると、意味論の対象外で止まることがあります
        8 | puts total(*[1, 2])
          → spinelean の Ruby では、呼ぶメソッドをファイルの中で `def` で定義します（ローカル変数なら、使う前に代入してください）
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
+  意味論（CRuby モード）: 意味論の対象外: Kernel method system without a receiver（7 行目の文を実行している途中）
+       7 | puts system(twice(21))
+  意味論（Spinel モード）: 意味論の対象外: Kernel method system without a receiver（7 行目の文を実行している途中）
+       7 | puts system(twice(21))
+spinelean: CRuby モードで挙動が定まらないので、bin/spinelean add で全体の出力の定理を作れません
 exit=1
