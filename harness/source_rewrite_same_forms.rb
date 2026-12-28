@@ -21,7 +21,7 @@ module SourceRewrite
     def plan
       @nodes.of(Prism::ClassNode, Prism::CallNode, Prism::DefNode, Prism::ConstantPathNode, Prism::InterpolatedRegularExpressionNode, Prism::FlipFlopNode).each do |n|
         case n
-        when Prism::ClassNode then plain_class(n)
+        when Prism::ClassNode then n.superclass.is_a?(Prism::ParenthesesNode) ? bare_superclass(n) : plain_class(n)
         when Prism::CallNode
           case n.name
           when :stress= then stress(n)
@@ -35,6 +35,15 @@ module SourceRewrite
         when Prism::FlipFlopNode then flip_flop(n)
         end
       end
+    end
+
+    # `class C < (B)` は `class C < B`
+    def bare_superclass(c)
+      up = c.superclass
+      up = up.body.body[0] while up.is_a?(Prism::ParenthesesNode) && up.body.is_a?(Prism::StatementsNode) && up.body.body.size == 1
+      return unless (up.is_a?(Prism::ConstantReadNode) || up.is_a?(Prism::ConstantPathNode)) && !c.superclass.slice.include?("\n")
+
+      @edits[c.superclass] = -> { " #{text(up)}" }
     end
 
     # 開き直さないクラスの `< Object`
