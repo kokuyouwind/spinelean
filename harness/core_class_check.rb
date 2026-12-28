@@ -217,7 +217,7 @@ def check(kind, seed, count)
 end
 
 # 種を変えた検査で見つかった形
-FOUND = [<<~RUBY, <<~'NIL', <<~'JOIN'].freeze
+FOUND = [<<~RUBY, <<~'NIL', <<~'JOIN', <<~'FILLED'].freeze
   class K1
     def to_s = "obj"
   end
@@ -261,6 +261,29 @@ NIL
   puts [1, [2, 1..3]].join("-"), joined([4..5])
   p $log.size
 JOIN
+  class Two < Array
+    def initialize(n, xs, &b)
+      super(n, xs, &b)
+    end
+  end
+  class Pass < Array
+    def initialize(xs)
+      super(2, xs)
+    end
+  end
+  class Lit < Array
+    def initialize
+      super(2, puts("x")) { |i| i * 3 }
+    end
+  end
+  class None < Array
+    def initialize(&b)
+      super(&b)
+    end
+  end
+  p Two.new(2, 7).to_a, Two.new(2, 7) { |i| i + 1 }.to_a, Pass.new(6).to_a, Pass.new(6) { |i| i }.to_a
+  p Lit.new.to_a, None.new.to_a, None.new { 1 }.to_a
+FILLED
 
 opts[:kinds].each { check(_1, opts[:seed], opts[:count]) }
 FOUND.each do |source|
