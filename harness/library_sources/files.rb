@@ -2,6 +2,7 @@
 # ファイルの中身はプログラムの中だけに持つ。はじめからあるファイルのことは何も言わず、聞かれたら対象外で止める。1行に1つの文だけを書く。
 # `__sr_meta_` の付いた名前だけの行は、権限や時刻を聞くプログラムにだけ入れる（docs/decisions/2026-12-25-file-stat.md）。
 # `__sr_lazy_` の付いた名前だけの行は、`f.each_char`・`File.foreach(path)` などをブロックなしで呼ぶプログラムにだけ入れる。
+# `__sr_std_` の付いた名前だけの行は、標準出力・標準エラー出力も値として使うプログラムにだけ入れる。
 # `__sr_mode_` の付いた名前だけの行は、binmode?・external_encoding・set_encoding を使うプログラムにだけ入れる（docs/decisions/2026-12-29-file-streams.md）。
 # `__sr_link_` の付いた名前だけの行は、シンボリックリンクを作るプログラムにだけ入れる。そのときは __sr_link_key が key になり、元の key は plain_key になる。
 class FileData__sr
@@ -52,6 +53,7 @@ class FileData__sr
     @times = [m, a, [nil], @times[3]]
   end
   def __sr_stat
+    __sr_std_refuse("the attributes")
     __sr_out_of_model("the attributes of a file that has writes not yet flushed") if @writer
     __sr_out_of_model("the attributes of a device or a directory by its handle") if @null || @folder
     File__sr_Stat.new(@io.size, @perm, @times, @ino, @names)
@@ -61,7 +63,16 @@ class FileData__sr
   def __sr_discard
     @null = true
   end
+  # 標準出力（true）・標準エラー出力（false）。ファイルなら nil
+  def __sr_std_is(out)
+    @std = out
+  end
+  def __sr_std_out = @std
+  def __sr_std_refuse(name)
+    __sr_out_of_model("#{name} of the standard output") unless @std.nil?
+  end
   def io
+    __sr_std_refuse("the contents")
     __sr_out_of_model("reading a directory as a file in this way") if @folder
     @io
   end
@@ -146,6 +157,18 @@ class IO
   end
   # 読んで空いた所までの位置
   def __sr_taken = @ahead > @pos ? @ahead : @pos
+  # 標準出力・標準エラー出力のオブジェクト
+  def self.__sr_standard(out)
+    d = FileData__sr.new
+    d.__sr_std_is(out)
+    w = IO.new(d, nil, false, true, false, false, false)
+    w.sync = true unless out
+    w
+  end
+  def __sr_std_write(xs)
+    xs.each { |x| print(x) } if @data.__sr_std_out
+    xs.sum { |x| x.bytesize }
+  end
   def self.pipe
     d = FileData__sr.new
     r = IO.new(d, nil, true, false, false, false, true)
@@ -236,6 +259,7 @@ class IO
   def write(*xs)
     xs = xs.map { |x| Files__sr.string(x) }
     return 0 if xs.size == 1 && xs[0].empty?
+    return __sr_std_write(xs) unless @data.__sr_std_out.nil?
     __sr_writing
     n = 0
     xs.each { |x| n += __sr_put(x) }
@@ -243,12 +267,14 @@ class IO
     n
   end
   def syswrite(x)
+    @data.__sr_std_refuse("syswrite")
     s = Files__sr.string(x)
     __sr_writing
     __sr_out_of_model("syswrite after a write that is not yet flushed") if @data.writer
     __sr_put(s)
   end
   def write_nonblock(x)
+    @data.__sr_std_refuse("write_nonblock")
     s = Files__sr.string(x)
     __sr_writing
     __sr_settle
@@ -259,8 +285,9 @@ class IO
     self
   end
   def putc(x)
-    __sr_out_of_model("putc of this value") unless x.is_a?(String) && x.ascii_only? && !x.empty?
-    write(x[0])
+    raise(TypeError, "no implicit conversion from nil to integer") if x.nil?
+    __sr_out_of_model("putc of this value") unless x.is_a?(Integer) || x.is_a?(Float) || (x.is_a?(String) && !x.empty?)
+    write(x.is_a?(String) ? x[0] : (x.to_i & 255).chr)
     x
   end
   # パイプの先読みは、位置を動かそうとしたり flush を呼んだりすると、なくなる
@@ -274,6 +301,7 @@ class IO
     self
   end
   def fsync
+    @data.__sr_std_refuse("fsync")
     flush
     raise(Errno::EINVAL) if @pipe
     0
@@ -292,6 +320,7 @@ class IO
     x
   end
   def close
+    @data.__sr_std_refuse("closing")
     return nil if @closed
     __sr_settle
     @closed = true
@@ -613,6 +642,7 @@ class IO
   end
   def eof = eof?
   def __sr_seekable
+    @data.__sr_std_refuse("the position")
     __sr_open
     __sr_keeps
     raise(Errno::ESPIPE) if @pipe
@@ -691,6 +721,7 @@ class IO
   end
   # 位置を動かさずに書く
   def pwrite(x, at)
+    @data.__sr_std_refuse("pwrite")
     s = Files__sr.string(x)
     __sr_offset(at, "no implicit conversion from nil to integer")
     __sr_open
@@ -717,11 +748,13 @@ class IO
   # 番号は、外から渡す列から読む
   def fileno
     __sr_open
+    return @data.__sr_std_out ? 1 : 2 unless @data.__sr_std_out.nil?
     @number = [nil] if @number.nil?
     Files__sr.draw(@number)
   end
   def to_i = fileno
   def tty?
+    @data.__sr_std_refuse("tty?")
     __sr_open
     false
   end
@@ -731,6 +764,7 @@ class IO
     nil
   end
   def close_on_exec?
+    @data.__sr_std_refuse("close_on_exec?")
     __sr_open
     @exec.nil? || @exec
   end
@@ -758,6 +792,7 @@ class IO
   end
   # Enumerable を include したクラスを継承したクラスには size を足せないので、File ではなくここに書く
   def size
+    raise(NoMethodError, "undefined method 'size' for an instance of IO") unless @data.__sr_std_out.nil?
     raise(NoMethodError, "undefined method 'size' for an instance of IO") if @pipe
     __sr_open
     __sr_settle
@@ -808,6 +843,7 @@ class IO
     self
   end
   def inspect
+    return @data.__sr_std_out ? "#<IO:<STDOUT>>" : "#<IO:<STDERR>>" unless @data.__sr_std_out.nil?
     return @closed ? "#<File:#{Files__sr.shown(@path)} (closed)>" : "#<File:#{Files__sr.shown(@path)}>" unless @pipe
     __sr_out_of_model("the file descriptor of a pipe") unless @closed
     "#<IO:(closed)>"
@@ -1678,8 +1714,9 @@ module Files__sr
       s.end_with?("\n") ? o.write(s) : o.write(s, "\n")
     end
   end
-  # xs は、書式に当てはめた1つの文字列
+  # xs は、書式に当てはめた1つの文字列。引数がなければ空
   def self.printf_on(o, xs)
+    raise(ArgumentError, "too few arguments") if xs.empty? && (o.is_a?(IO) || o.is_a?(StringIO))
     if o.is_a?(IO)
       o.write(xs[0])
       return nil

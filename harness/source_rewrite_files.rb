@@ -49,14 +49,16 @@ module SourceRewrite
     SOCKET_HIDDEN = Regexp.new(HIDDEN.source.sub('\w*Socket|TCPServer|UNIXServer|Addrinfo|', ""), Regexp::NOENCODING)
     ALWAYS = %i[__sr_library initialize].freeze
 
-    # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。meta が偽なら権限・時刻などを覚える行を、links が偽ならシンボリックリンクを調べる行を、modes が偽なら開き方を覚える行を、lazy が偽ならブロックなしの each のための行を除く
-    def self.library(meta: true, links: true, modes: true, lazy: true)
-      (@library ||= {})[[meta, links, modes, lazy]] ||= SOURCES.flat_map { |f| Prism.parse(source_text(File.read(f, encoding: "UTF-8"), meta, links, modes, lazy)).value.statements.body }.each_with_object({}) do |n, all|
+    # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。meta が偽なら権限・時刻などを覚える行を、links が偽ならシンボリックリンクを調べる行を、modes が偽なら開き方を覚える行を、lazy が偽ならブロックなしの each のための行を、
+    # std が偽なら標準出力のオブジェクトのための行を除く
+    def self.library(meta: true, links: true, modes: true, lazy: true, std: true)
+      (@library ||= {})[[meta, links, modes, lazy, std]] ||= SOURCES.flat_map { |f| Prism.parse(source_text(File.read(f, encoding: "UTF-8"), meta, links, modes, lazy, std)).value.statements.body }.each_with_object({}) do |n, all|
         (all[n.constant_path.slice.to_sym] ||= {}).merge!(n.body.body.grep(Prism::DefNode).to_h { |d| [[!d.receiver.nil?, d.name], d] })
       end
     end
 
-    def self.source_text(text, meta, links, modes, lazy)
+    def self.source_text(text, meta, links, modes, lazy, std)
+      text = text.gsub(/^(?! *def ).*\b__sr_std_.*\n/, "") unless std
       text = text.gsub(/^(?! *def ).*\b__sr_lazy_.*\n/, "") unless lazy
       text = text.gsub(/^(?! *def ).*\b__sr_mode_.*\n/, "") unless modes
       text = text.gsub(/^(?! *def ).*\b__sr_meta_.*\n/, "") unless meta
@@ -197,9 +199,9 @@ module SourceRewrite
 
     # { クラスの名前 => { [クラスのメソッドか, 名前] => def } }。ソケットのクラスと、IO・File に足すものも入れる
     def library
-      return FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?) unless sockets?
+      return FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?, std: std?) unless sockets?
 
-      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
+      @library ||= SocketForms.library.each_with_object(FilePass.library(meta: meta?, links: links?, modes: modes?, lazy: lazy?, std: std?).dup) { |(k, (_, _, ds)), all| all[k] = (all[k] || {}).merge(ds) }
     end
 
     # ソケットのクラスが、上のクラスから受け継ぐクラスメソッドを持つクラス
@@ -490,7 +492,7 @@ module SourceRewrite
         raise GiveUp if n.safe_navigation? || n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || heredocs_in?(a) }
 
         list = -> { "[#{as.map { |a| text(a) }.join(", ")}]" }
-        @edits[n] = if n.name == :printf then -> { "Files__sr.printf_on(#{text(n.receiver)}, [format(#{as.map { |a| text(a) }.join(", ")})])" }
+        @edits[n] = if n.name == :printf then -> { "Files__sr.printf_on(#{text(n.receiver)}, [#{"format(#{as.map { |a| text(a) }.join(", ")})" if as.any?}])" }
                     else -> { "Files__sr.#{n.name}_on(#{text(n.receiver)}, #{list.call})" }
                     end
         (@helpers ||= []) << :"#{n.name}_on"
@@ -556,6 +558,20 @@ module SourceRewrite
 
     def modes? = @modes ||= mentioned.intersect?(MODES)
 
+    # 標準出力・標準エラー出力も値として使うか。そのオブジェクトは、後の StreamPass がこの IO から作る
+    def std?
+      return @std unless @std.nil?
+
+      @std = @nodes.any? do |n|
+        case n
+        when Prism::GlobalVariableReadNode, Prism::ConstantReadNode
+          %i[$stdout $stderr $> STDOUT STDERR].include?(n.name) && !((c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n) && %i[puts print printf sync= flush].include?(c.name))
+        when Prism::GlobalVariableWriteNode, Prism::GlobalVariableTargetNode then %i[$stdout $stderr $>].include?(n.name)
+        when Prism::CallNode then (n.receiver.nil? && %i[warn putc].include?(n.name)) || n.name == :display
+        end
+      end
+    end
+
     # `f.each_char`・`File.foreach(path)` のように、ブロックなしで呼んで、Enumerator を受け取る形があるか
     def lazy? = @lazy ||= @nodes.grep(Prism::CallNode).any? { |n| LAZY.include?(n.name) && n.block.nil? && n.receiver && !listed?(n) }
 
@@ -573,6 +589,7 @@ module SourceRewrite
       names = mentioned + ALWAYS + %i[each inspect]
       queue = lib.flat_map { |k, ds| ds.keys.select { |own, m| k == :Files__sr ? @helpers&.include?(m) : k == :Sockets__sr ? @socket_helpers&.include?(m) : ALWAYS.include?(m) || (own ? wanted?(k, m) : names.include?(m) && (k != :Dir || opens_dirs?)) }.map { |m| [k, m] } }
       queue.concat(@keyword_calls || [])
+      queue.push([:IO, [true, :__sr_standard]], [:IO, [false, :write]], [:IO, [false, :putc]], [:IO, [false, :<<]]) if std?
       queue << [STAT.to_sym, [false, :<=>]] if stats?
       seen = {}
       while (k = queue.shift)

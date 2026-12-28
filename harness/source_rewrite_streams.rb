@@ -104,9 +104,29 @@ module SourceRewrite
       n.name == :display && n.block.nil? && !n.safe_navigation?
     end
 
+    # FilePass が代わりの IO を置いたファイルか。標準出力のオブジェクトも、その IO から作る
+    def files? = @files.nil? ? @files = @nodes.of(Prism::ClassNode).any? { |n| n.is_a?(Prism::ClassNode) && n.name == :FileData__sr } && @nodes.of(Prism::DefNode).any? { |n| n.is_a?(Prism::DefNode) && n.name == :"#{PREFIX}standard" } : @files
+
+    # 代わりの IO を置いた後の、はじめの文
+    def first_statement
+      return super unless files?
+
+      all = @root.statements.body
+      all[all.rindex { |c| placed?(c) } + 1] || raise(GiveUp)
+    end
+
+    # 前の段が置いた代わりのクラスの中か
+    def placed?(n)
+      @placed ||= @root.statements.body.select { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && (c.name.end_with?("__sr") || c.body&.body&.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :"#{PREFIX}library" }) }
+                          .flat_map { |c| [c, *descendants(c)] }.to_h { [_1, true] }.compare_by_identity
+      @placed.key?(n)
+    end
+
     def check(streams)
       raise GiveUp if code.match?(HIDDEN)
       raise GiveUp if @nodes.any? do |n|
+        next if files? && (placed?(n) || (n.is_a?(Prism::ConstantReadNode) && n.name == :IO))
+
         case n
         when Prism::ClassNode, Prism::ModuleNode then %w[IO Kernel Object File].include?(n.constant_path.slice) || (n.is_a?(Prism::ClassNode) && %w[IO File BasicObject].include?(n.superclass&.slice))
         when Prism::ConstantWriteNode, Prism::ConstantTargetNode then CONSTANTS.key?(n.name) || n.name == :IO
@@ -231,6 +251,9 @@ module SourceRewrite
     end
 
     def output(n)
+      # 代わりの IO は、差し替える前の標準出力に書く
+      return if n.receiver.nil? && files? && placed?(n)
+
       own = @own.any? { _1.name == n.name }
       if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
         if own && self_owns?(n) then @edits[n] = -> { "#{PREFIX}#{n.name}#{render(n.message_loc.end_offset, n.location.end_offset, n.compact_child_nodes - [n.receiver].compact)}" }
@@ -327,7 +350,7 @@ module SourceRewrite
     def place(n)
       c = @parent[n]
       # 差し替えないファイルの `$stdout.puts(x)` は、オブジェクトを通さずに `puts(x)` にする
-      if stream(n) == OUT && c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && %i[puts print].include?(c.name) && simple?(n) && !@own.any? { _1.name == c.name }
+      if stream(n) == OUT && c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && %i[puts print].include?(c.name) && simple?(n) && !@own.any? { _1.name == c.name } && c.arguments&.arguments.to_a.none?(Prism::SplatNode)
         @edits[c] = -> { "#{c.name}#{render(c.message_loc.end_offset, c.location.end_offset, c.compact_child_nodes - [n])}" }
       else
         @edits[n] = -> { stream(n) }
@@ -339,13 +362,22 @@ module SourceRewrite
       if n.is_a?(Prism::GlobalVariableTargetNode)
         m = @parent[n]
         v = m.is_a?(Prism::MultiWriteNode) && m.rest.nil? && m.value.is_a?(Prism::ArrayNode) && m.value.elements.none?(Prism::SplatNode) ? m.value.elements[m.lefts.index { _1.equal?(n) } || -1] : nil
-        raise GiveUp unless v && writable?(v)
+        raise GiveUp if v.nil?
 
+        unless writable?(v)
+          # 右の値が全部変数なら、先に確かめても同じ
+          raise GiveUp unless m.value.elements.all? { |x| variable?(x) || stream(x) }
+
+          @checked = true
+          @edits[v] = -> { "Port__sr.check(#{inner(v)}, \"#{n.name == :$stderr ? "$stderr" : "$stdout"}\")" }
+        end
         @edits[n] = -> { name }
       elsif writable?(n.value) then @edits[n] = -> { "#{name} = #{text(n.value)}" }
       else @edits[n] = -> { "#{name} = Port__sr.check((#{text(n.value)}), \"#{n.name == :$stderr ? "$stderr" : "$stdout"}\")" }
       end
     end
+
+    def variable?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode)
 
     # 文面から、`write` を持つとわかる値か
     def writable?(v)
@@ -357,7 +389,7 @@ module SourceRewrite
     # `$stdout` を差し替えるファイルの、レシーバなしの `p`
     def redirect
       @nodes.grep(Prism::CallNode).each do |n|
-        next unless n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :p && !n.variable_call?
+        next unless n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :p && !n.variable_call? && !(files? && placed?(n))
         raise GiveUp if named?(:p)
 
         @edits[n] = -> { "Port__sr.p_to($#{PREFIX}out, #{list(n)})" }
@@ -391,17 +423,18 @@ module SourceRewrite
       mine = closure(io[1], mentioned - [:==] + %i[__sr_library initialize inspect write] + (compares? ? [:==] : []) + kept.flat_map { |m| calls(port[1][m]) }.reject { _1 == :== })
       kept = closure(port[1], kept + mine.flat_map { |m| calls(io[1][m]) })
       stubs = (MISSING & mentioned).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"IO##{m}\")" }
-      out = [["#{io[0]}; ", mine.map { |m| LibraryPass.one_line(io[1][m].slice) } + stubs]]
+      out = files? ? [] : [["#{io[0]}; ", mine.map { |m| LibraryPass.one_line(io[1][m].slice) } + stubs]]
       out << ["#{collector[0]}; ", collector[1].values.map { |d| LibraryPass.one_line(d.slice) }] if kept.include?(:caution)
       out << ["#{port[0]}; ", kept.map { |m| LibraryPass.one_line(fill(port[1][m].slice)) }] if kept.any?
-      vars = "#{OUT} = IO.new(true); #{ERR} = IO.new(false); #{@swapped.map { |w| "$#{PREFIX}#{w} = #{w == "out" ? OUT : ERR}; " }.join}"
+      make = files? ? "#{PREFIX}standard" : "new"
+      vars = "#{OUT} = IO.#{make}(true); #{ERR} = IO.#{make}(false); #{@swapped.map { |w| "$#{PREFIX}#{w} = #{w == "out" ? OUT : ERR}; " }.join}"
       "#{out.map { |h, ds| "#{h}#{ds.join("; ")}; end; " }.join}#{vars}"
     end
 
     def used_helper?(m)
       case m
       when /\A(\w+)_on\z/ then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.receiver && n.name == $1.to_sym }
-      when :check then @writes.any? { |w| w.is_a?(Prism::GlobalVariableWriteNode) && !writable?(w.value) }
+      when :check then @checked || @writes.any? { |w| w.is_a?(Prism::GlobalVariableWriteNode) && !writable?(w.value) }
       when :caution then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :warn }
       when :show then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :display }
       when /\A(\w+)_to\z/ then @edits.keys.any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && (n.name == $1.to_sym || (n.name == :printf && $1 == "print")) }
