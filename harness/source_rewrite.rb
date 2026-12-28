@@ -776,7 +776,7 @@ module SourceRewrite
     def splat_hash?(elements)
       !repeated_keys?(elements) && elements.all? do |e|
         next false if heredocs_in?(e)
-        next !e.value.nil? && splat_value?(e.value) if e.is_a?(Prism::AssocSplatNode)
+        next !e.value.nil? if e.is_a?(Prism::AssocSplatNode)
 
         true
       end
@@ -1898,7 +1898,7 @@ module SourceRewrite
     def splat_hash_or_anonymous?(elements, c)
       !repeated_keys?(elements) && elements.all? do |e|
         next true if e.is_a?(Prism::AssocNode)
-        next splat_value?(e.value) if e.value
+        next true if e.value
 
         d = enclosing(c, Prism::DefNode)
         d && @groups.any? { |_, g| g.ok && g.keywords? && g.defs.any? { |x, _| x.equal?(d) } }

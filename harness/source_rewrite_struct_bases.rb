@@ -16,7 +16,7 @@ module SourceRewrite
 
     BASE = "Struct#{PREFIX}base"
     # メソッドや変数の一覧、上のクラスを見るもの、フック、写すもの
-    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|keyword_init\?|source_location|initialize_copy|subclasses|public_method|JSON|respond_to_missing\?)(?!\w)/n
+    HIDDEN = /\b(?:instance_methods?|public_methods|singleton_methods|methods|method_defined\?|instance_variables|superclass|ancestors|allocate|Marshal|ObjectSpace|undef|undef_method|remove_method|prepend|refine|BasicObject|instance_method|public_instance_method|source_location|initialize_copy|subclasses|public_method|JSON|respond_to_missing\?)(?!\w)/n
     # ファイルに名前がなくても、意味論や、足した定義が呼ぶもの
     IMPLICIT = %i[include initialize each inspect __sr_names __sr_labels __sr_slot __sr_all __sr_get __sr_put __sr_fill].freeze
     # 自分では定義できないメンバーの名前
@@ -51,13 +51,13 @@ module SourceRewrite
 
       @news = news
       @keyed = false
+      @keyed_shown = keyed_shown?
       news.each { |n| made(n) }
       @nodes.each { |n| constant_use(n) }
       @nodes.each { |n| bracket_new(n, news) }
       @helpers = {}
       brackets unless defined_here?(:[]) || defined_here?(:[]=)
       texts unless defined_here?(:to_s)
-      shown_names if @keyed_news
       base = source
       prepend_definitions { "#{[*("$#{PREFIX}showing = []" if cyclic?), base, *@helpers.values].join("; ")};" }
     end
@@ -180,7 +180,6 @@ module SourceRewrite
       raise GiveUp if names.uniq.size != names.size || names.any? { |m| REFUSED.include?(m) || m.start_with?(PREFIX) || !m.match?(/\A[A-Za-z_]\w*\??\z/) }
 
       @keyed = true if keyed
-      (@keyed_news ||= []) << n if keyed
       [names, keyed]
     end
 
@@ -200,6 +199,8 @@ module SourceRewrite
       # 名前のないクラス
       out << "def #{PREFIX}title = \"#<struct#{" " if names.empty?}\"" unless title
       out << "def #{PREFIX}keyed = #{keyed}" unless keyed.nil?
+      out << "def self.inspect = \"\#{self.name}(keyword_init: true)\"" if keyed && title && @keyed_shown
+      out << "def self.keyword_init? = #{keyed.inspect}" if names_written.include?(:keyword_init?)
       out << "def self.members = #{list}" if names_written.include?(:members)
       out << "attr_accessor #{plain.map { |m| ":#{m}" }.join(", ")}" unless plain.empty?
       names.each_with_index do |m, i|
@@ -494,18 +495,44 @@ module SourceRewrite
 
     def cyclic? = @nodes.any? { |n| (n.is_a?(Prism::CallNode) && (STORES.include?(n.name) || n.name.match?(/\A\w+=\z/))) || n.class.name.match?(/Index\w*WriteNode|CallOperatorWriteNode|CallOrWriteNode|CallAndWriteNode|IndexTargetNode|CallTargetNode/) }
 
-    # `keyword_init: true` のクラスの inspect は、名前に続けて "(keyword_init: true)" と書く
-    def shown_names
-      keyed = @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode).select { |n| (n.is_a?(Prism::ConstantWriteNode) && @keyed_news.any? { _1.equal?(n.value) }) || (n.is_a?(Prism::ClassNode) && n.superclass) }.map { |n| n.is_a?(Prism::ClassNode) ? n.constant_path.slice.split("::").last.to_sym : n.name }
-      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| keyed.include?(n.name) && @parent[n].is_a?(Prism::ArgumentsNode) && !%i[is_a? kind_of? instance_of? == != equal? === include?].include?(@parent[@parent[n]].name) }
-      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :inspect && n.receiver.is_a?(Prism::ConstantReadNode) }
+    # `keyword_init: true` のクラスの inspect は、名前に続けて "(keyword_init: true)" と書く。クラスの値を見せうるファイルでは、そう書く
+    # `self.inspect` を足す。見せるところは ClassTextPass（source_rewrite_class_texts.rb）が、その関数の呼び出しに書き出す
+    def keyed_shown?
+      keyed = @news.select { |n| n.arguments&.arguments&.last.then { |h| h.is_a?(Prism::KeywordHashNode) && h.elements.any? { |e| e.is_a?(Prism::AssocNode) && e.value.is_a?(Prism::TrueNode) } } }
+      return false if keyed.empty?
+      return true if names_written.include?(:const_get)
 
-      @nodes.grep(Prism::CallNode).each do |n|
-        next unless n.is_a?(Prism::CallNode) && n.name == :class && !(@parent[n].is_a?(Prism::CallNode) && @parent[n].receiver.equal?(n) && !%i[inspect].include?(@parent[n].name))
-        next if @parent[n].is_a?(Prism::ArgumentsNode) && %i[== equal? != is_a?].include?(@parent[@parent[n]].name)
-        next if @parent[@parent[n]].is_a?(Prism::EmbeddedStatementsNode)
+      names = @nodes.of(Prism::ConstantWriteNode, Prism::ClassNode).filter_map do |n|
+        next n.constant_path.slice.split("::").last.to_sym if n.is_a?(Prism::ClassNode) && n.superclass
 
-        raise GiveUp
+        n.name if n.is_a?(Prism::ConstantWriteNode) && keyed.any? { _1.equal?(n.value) }
+      end
+      @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::CallNode, Prism::SelfNode).any? { |n| class_value?(n, names) && !unshown?(n) }
+    end
+
+    # names のクラスの値になりうる式か。`x.class` と、クラスの本体・クラスの関数の中の self・受け手のない inspect も数える
+    def class_value?(n, names)
+      case n
+      when Prism::ConstantReadNode, Prism::ConstantPathNode then names.include?(n.name)
+      when Prism::CallNode then n.name == :class || (n.name == :inspect && n.receiver.nil? && class_self?(n))
+      else class_self?(n)
+      end
+    end
+
+    def class_self?(n)
+      d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode)
+      d = enclosing(d, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode) while d.is_a?(Prism::BlockNode) && @news.none? { _1.block.equal?(d) }
+      d.is_a?(Prism::DefNode) ? !d.receiver.equal?(n) && singleton_def?(d) : !d.nil?
+    end
+
+    # クラスの値 n を、中身を見せないところだけに使うか
+    def unshown?(n)
+      up = @parent[n]
+      case up
+      when Prism::CallNode then up.receiver.equal?(n) && (%i[new [] name to_s === == != equal? members keyword_init? attr_reader attr_accessor private public].include?(up.name) || @nodes.grep(Prism::DefNode).any? { _1.name == up.name })
+      when Prism::ArgumentsNode then @parent[up].is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? == != equal? === include?].include?(@parent[up].name)
+      when Prism::StatementsNode then @parent[up].is_a?(Prism::EmbeddedStatementsNode)
+      else [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::WhenNode, Prism::InNode].any? { up.is_a?(_1) }
       end
     end
 
