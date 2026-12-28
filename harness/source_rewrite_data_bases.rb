@@ -35,6 +35,8 @@ module SourceRewrite
       raise GiveUp if @families.any? || code.match?(/\b(?:display|pp|pretty_inspect)\b|\?=[\s("']/n) || code.match?(HIDDEN) || code.match?(COPIES)
       raise GiveUp if @nodes.any? { |n| opened?(n) || (n.is_a?(Prism::DefNode) && (HOOKS + %i[respond_to?]).include?(n.name)) || unseen?(n) }
 
+      raise GiveUp if text_keys?
+
       @members = {}.compare_by_identity
       @news.each { |n| made(n) }
       raise GiveUp if own_makers.any? { |d| record_body(d) } || @nodes.grep(Prism::DefNode).any? { |d| lost_super?(d) }
@@ -95,6 +97,15 @@ module SourceRewrite
 
       c = enclosing(d, Prism::ClassNode, Prism::BlockNode)
       c.is_a?(Prism::BlockNode) || c.superclass.nil?
+    end
+
+    # Data は文字列のキーを Symbol にして受け取る。書き出した initialize はそのままのキーで調べる
+    def text_keys?
+      calls = @nodes.grep(Prism::CallNode).select { |n| %i[new with []].include?(n.name) && n.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode) }.map { _1.arguments.arguments.last }
+      text = ->(e) { e.is_a?(Prism::AssocNode) && (e.key.is_a?(Prism::StringNode) || e.key.is_a?(Prism::InterpolatedStringNode)) }
+      return true if calls.any? { |h| h.elements.any?(&text) }
+
+      calls.any? { |h| h.elements.any?(Prism::AssocSplatNode) } && @nodes.grep(Prism::HashNode).any? { |h| h.is_a?(Prism::HashNode) && h.elements.any?(&text) }
     end
 
     # `new` か `[]` を定義する関数

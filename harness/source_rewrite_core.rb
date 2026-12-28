@@ -50,7 +50,7 @@ module SourceRewrite
     # 名前の値からメソッドを呼ぶもの
     BY_NAME = %i[send __send__ public_send method public_method respond_to? inject reduce enum_for to_enum alias_method instance_variable_get].freeze
     # 名前でなく記号で呼ぶメソッドのうち、扱うもの
-    OPERATORS = %i[[] []= << + - * / % ** & | ^ >> < > <= >= == <=> ! =~].freeze
+    OPERATORS = %i[[] []= << + - * / % ** & | ^ >> < > <= >= == === <=> ! =~].freeze
     # ユーザーのクラスの親か、include できるモジュールになるもの
     GENERAL = %i[Object Kernel BasicObject Comparable Enumerable].freeze
     # 値を1つずつブロックに渡す組み込みのメソッド（`&:m` を `{ |x| m(x) }` に直せる）
@@ -201,6 +201,7 @@ module SourceRewrite
           when :include
             as.each { |a| out.concat(mixed_in(n, a)) }
             @edits[d] = -> { "" }
+          when :extend then raise GiveUp unless as.all? { |a| empty_module?(n, a) }
           else raise GiveUp
           end
           @edits[d] ||= -> { "" }
@@ -226,7 +227,7 @@ module SourceRewrite
 
     # `private :to_h` で外から呼べなくなった、組み込みのメソッド
     def hidden_native(n, name)
-      raise GiveUp unless n.is_a?(Prism::ClassNode) && core(n.name).method_defined?(name) && !OBJECTS.include?(n.name) && name != :=~ && (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !code.match?(LIBRARY)
+      raise GiveUp unless n.is_a?(Prism::ClassNode) && core(n.name).method_defined?(name) && !OBJECTS.include?(n.name) && name != :=~ && (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !(library?(name) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name)))
 
       # 組み込みの操作は、private でもそのまま呼ぶ
       Method.new(n.name, name, nil, name, n)
@@ -252,7 +253,7 @@ module SourceRewrite
       # 呼び分ける関数の中の `=~` は、呼び出し元の `$~` を書かない
       raise GiveUp if name == :=~ && (code.match?(/\$[~&`'+\d]|\blast_match\b|!~|\bString\s*===/n) || @nodes.any?(Prism::MatchWriteNode))
       # ほかの書き換えやライブラリの定義（harness/library_sources/）が足した呼び出しは、置き換える前のメソッドを呼ぶ
-      raise GiveUp if k.method_defined?(name) && code.match?(LIBRARY) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name))
+      raise GiveUp if k.method_defined?(name) && library?(name) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name))
     end
 
     # ほかの段が足した関数かクラスの中に、name の呼び出しがあるか
@@ -265,19 +266,76 @@ module SourceRewrite
     end
 
     LIBRARY = /__sr_(?:library|stdin|env|out_of_model)/n
+    # RubyConstantPass が足す `RUBY_ENGINE = (__sr_ruby[0] || …).freeze`
+    RUBY_LINE = /\bRUBY_[A-Z_]+ = \(__sr_ruby\[\d+\] \|\| __sr_out_of_model\([^()]*\)\)\.freeze;/n
+
+    # ほかの書き換えやライブラリが足した、name を呼びうる文面があるか
+    def library?(name)
+      return code.match?(LIBRARY) if %i[[] freeze].include?(name)
+
+      rest = @library ||= code.gsub(RUBY_LINE, "")
+      return false unless rest.match?(LIBRARY)
+
+      rest.match?(/__sr_(?:library|stdin|env)/n) || (IMPLICIT_CALLERS[name.to_s] || {}).values.flat_map(&:split).any? { |op| used_operation?(op) && helper_operations.include?(op.sub(/(?<=.)@[A-Z]\w+\z/, "")) }
+    end
+
+    # ほかの段が足した関数とクラスの中と、足した変数を受け手にして使う、メソッドの名前と構文の印
+    def helper_operations
+      # `p x` や `"#{x}"` を書き直した `t.inspect`・`t.to_s` は、もとの式と同じく、定義し直した inspect と to_s を呼ぶ
+      @helper_operations ||= @nodes.select { |n| (n.is_a?(Prism::CallNode) && !%i[inspect to_s].include?(n.name) && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name.start_with?(PREFIX)) || [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].any? { |k| (d = enclosing(n, k)) && d.name.to_s.include?(PREFIX) } }
+                                   .flat_map { |n| called_names(n).map(&:to_s) + TOKENS.select { |_, kinds| kinds.any? { |k| n.is_a?(k) } }.keys }.uniq
+    end
 
     def general_class?(k) = k <= Module || k.instance_of?(Module) || k.equal?(Object)
 
     # 例外のクラスの name が、文面に書いた呼び出しからしか呼ばれないか。捕まえなかった例外は、プログラムの終わりに Ruby が読む
     def written_only?(name, open)
       return false if ALWAYS.include?(name)
-      return !code.match?(/\b(?:full_message|detailed_message|pp)\b/n) && all_caught? if name == :message
+      return !code.match?(/\b(?:full_message|detailed_message|pp)\b/n) && (all_caught? || quiet_reports?) if name == :message
       return all_caught? && written_text? if name == :to_s
 
       # to_ary・coerce・deconstruct などは、どの値にも組み込みが中で聞く
       return false if IMPLICIT_CALLERS.key?(name.to_s) && called_inside?(Exception, name)
 
       !Exception.method_defined?(name) || Object.method_defined?(name) && !%i[to_s inspect == hash eql? respond_to? class is_a? kind_of? instance_of? nil? equal?].include?(name)
+    end
+
+    # 捕まえなかった例外の表示で Ruby が message を呼んでも、標準エラー出力の文のほかには何も変わらないか。本体が例外の中身を読むだけの
+    # 文字列で、読むところで例外が起きないこと（message から例外が出ると、表示の形が変わる）
+    REPORTED = %i[name key receiver args cause inspect to_s class].freeze
+    # `raise KeyError` のように作った例外で読むと、ArgumentError になるもの
+    RECORDED = %i[key receiver].freeze
+    REPORT_NODES = [Prism::StatementsNode, Prism::InterpolatedStringNode, Prism::StringNode, Prism::EmbeddedStatementsNode, Prism::BeginNode, Prism::RescueNode, Prism::ConstantReadNode,
+                    Prism::LocalVariableReadNode, Prism::LocalVariableTargetNode, Prism::LocalVariableWriteNode].freeze
+
+    def quiet_reports?
+      defs = @opens.flat_map { |o| o.body&.body || [] }.grep(Prism::DefNode).select { |d| d.name == :message }
+      made = @nodes.grep(Prism::CallNode).any? { |c| %i[raise fail new exception throw].include?(c.name) && !(c.name == :raise && c.arguments&.arguments&.first.then { |a| a.is_a?(Prism::ConstantReadNode) && defs.none? { |d| related_errors?(a.name, d) } }) }
+      !code.match?(/\b(?:method_missing|define_method|define_singleton_method|singleton_class|instance_eval|instance_exec|class_eval|undef|alias|alias_method|extend|prepend|BasicObject)\b/n) &&
+        @nodes.grep(Prism::DefNode).none? { |d| REPORTED.include?(d.name) } && !code.match?(/:(?:#{REPORTED.join("|")})\b/n) && defs.all? { |d| quiet_report?(d, made) }
+    end
+
+    # 例外クラス name が、d を書いたクラスか、その上か下か、文面からわからないクラスか
+    def related_errors?(name, d)
+      return true unless Object.const_defined?(name) && (k = Object.const_get(name)).is_a?(Class) && !own_classes(:message).include?(name)
+
+      k <= core(owner_class(d).name) || core(owner_class(d).name) <= k
+    end
+
+    def quiet_report?(d, made)
+      # error_highlight が表示に足すところは、上のクラスの message を置き換えると、例外の文を落とす
+      return false if [ArgumentError, TypeError, NameError].any? { |k| k < core(owner_class(d).name) }
+
+      last = d.body.is_a?(Prism::StatementsNode) && d.body.body.last
+      return false unless d.parameters.nil? && text_literal?(last) && (last.is_a?(Prism::StringNode) ? [last] : last.parts).any? { |x| x.is_a?(Prism::StringNode) && !x.unescaped.strip.empty? && !x.unescaped.include?("\n") }
+
+      descendants(d.body).all? do |n|
+        next true if REPORT_NODES.any? { |k| n.is_a?(k) }
+        next true if n.is_a?(Prism::CallNode) && n.name == :message && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.arguments.nil? && enclosing(n, Prism::RescueNode)
+        next false unless n.is_a?(Prism::CallNode) && n.arguments.nil? && n.block.nil? && (n.receiver || core(owner_class(d).name).method_defined?(n.name)) && (n.receiver.nil? ? REPORTED - [:message] : %i[inspect to_s class]).include?(n.name)
+
+        !made || !n.receiver.nil? || !RECORDED.include?(n.name) || enclosing(n, Prism::BeginNode, Prism::DefNode).then { |b| b.is_a?(Prism::BeginNode) && b.rescue_clause && descendants(b.statements).include?(n) }
+      end
     end
 
     # 例外の to_s が、文面に書いた to_s・message・文字列にする操作からしか呼ばれないか。message は、組み込みでは to_s の値をそのまま返す
@@ -340,6 +398,12 @@ module SourceRewrite
       return unless @subs.key?(n.name)
 
       @known.select { |m| m.name == name && @subs.key?(m.klass) && core(n.name) < core(m.klass) }.reverse.max_by { core(_1.klass).ancestors.size }
+    end
+
+    # このファイルに1度だけ書き、ここでしか使わない、中身のないモジュールの名前か
+    def empty_module?(n, a)
+      ms = @nodes.grep(Prism::ModuleNode).select { |m| a.is_a?(Prism::ConstantReadNode) && m.name == a.name }
+      ms.size == 1 && ms[0].body.nil? && ms[0].location.start_offset < n.location.start_offset && @nodes.grep(Prism::ConstantReadNode).none? { |c| c.name == a.name && !c.equal?(a) && !c.equal?(ms[0].constant_path) }
     end
 
     # `class Array; include M; end` の M のメソッド。M は、ここで1度だけ include する、def だけのモジュール
@@ -450,7 +514,7 @@ module SourceRewrite
 
           up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
           next if asks?(up)
-          raise GiveUp if up.is_a?(Prism::AliasMethodNode) || code.include?("to_proc") || @nodes.grep(Prism::BlockArgumentNode).any? { |b| !b.expression.is_a?(Prism::SymbolNode) && !block_parameter?(b) } || (up.is_a?(Prism::CallNode) && BY_NAME.include?(up.name))
+          raise GiveUp if up.is_a?(Prism::AliasMethodNode) || symbol_to_proc? || @nodes.grep(Prism::BlockArgumentNode).any? { |b| !b.expression.is_a?(Prism::SymbolNode) && !block_parameter?(b) } || (up.is_a?(Prism::CallNode) && BY_NAME.include?(up.name))
         when Prism::CallNode
           # 呼ぶ名前が文面にない。RespondPass の関数は、組み込みのクラスを継いだクラスの値には、足した名前も含む表で先に答えている
           next if n.name == :respond_to? && enclosing(n, Prism::DefNode)&.name&.start_with?("#{PREFIX}responds")
@@ -475,6 +539,29 @@ module SourceRewrite
         end
       end
       raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| CORE_NAMES.include?(n.name) }
+    end
+
+    # Symbol かもしれない値の `to_proc` があるか。前の段が作った `t.is_a?(Symbol) ? … : t.to_proc` の t は Symbol でない
+    def symbol_to_proc?
+      return @symbol_to_proc unless @symbol_to_proc.nil?
+      return @symbol_to_proc = false unless code.include?("to_proc")
+
+      sites = @nodes.grep(Prism::CallNode).select { |n| n.name == :to_proc }
+      @symbol_to_proc = code.scan("to_proc").size != sites.size || !sites.all? { |n| tested_apart?(n, [:Symbol]) }
+    end
+
+    # n の受け手が、`t.is_a?(K) ? … : t.f` の t か（K は klasses のどれか）
+    def tested_apart?(n, klasses)
+      return false unless n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name.start_with?(PREFIX)
+
+      arm = n
+      arm = @parent[arm] until arm.nil? || arm.is_a?(Prism::ElseNode)
+      test = @parent[arm]&.predicate if arm && @parent[arm].is_a?(Prism::IfNode)
+      return false unless test.is_a?(Prism::CallNode) && test.name == :is_a? && (k = test.arguments&.arguments&.first).is_a?(Prism::ConstantReadNode) && klasses.include?(k.name)
+
+      r = test.receiver
+      r = r.body.body.last if r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode)
+      (r.is_a?(Prism::LocalVariableReadNode) || r.is_a?(Prism::LocalVariableWriteNode)) && r.name == n.receiver.name
     end
 
     # `x.public_send(m)` の m が、動かしてみて足した名前だったら、対象外で止める
@@ -803,12 +890,15 @@ module SourceRewrite
         raise GiveUp if args.size < 2
 
         "(#{r}[#{args[0...-1].join(", ")}] = #{args[-1]})"
-      when :== then @groups.key?(:==) ? "#{PREFIX}core_equal(#{r}, #{args[0]})" : "(#{r} == #{args[0]})"
+      when :== then redefined?(:==) ? "#{PREFIX}core_equal(#{r}, #{args[0]})" : "(#{r} == #{args[0]})"
       when :! then "(!#{r})"
-      when :<=> then @groups.key?(:<=>) ? "#{PREFIX}core_compare(#{r}, #{args[0]})" : "(#{r} <=> #{args[0]})"
+      when :<=> then redefined?(:<=>) ? "#{PREFIX}core_compare(#{r}, #{args[0]})" : "(#{r} <=> #{args[0]})"
       else "(#{r} #{name} #{args[0]})"
       end
     end
+
+    # name を定義し直したか（private にしただけなら、組み込みの操作は前と同じ）
+    def redefined?(name) = @groups.fetch(name, []).any? { |m| m.node || m.original != name }
 
     # --- 呼び出しの文面 ---
 
@@ -1223,7 +1313,7 @@ module SourceRewrite
       texts = Hash.new { |h, k| h[k] = [] }.compare_by_identity
       first = @subs.empty? ? @flags.values.flatten.uniq.map { "#{_1} = false" } : sub_helpers
       # 写しを作る呼び出し（`x.dup`）は、クラスを開く前にもありうる
-      first += ivar_helpers + copy_helpers if @subs.empty? && @copy_calls
+      first += ivar_helpers + copy_helpers + ask_helpers if @subs.empty? && @copy_calls
       texts[@opens.min_by { _1.location.start_offset }].concat(view_helpers + object_ivar_helpers + (@subs.empty? && !@copy_calls ? ivar_helpers : []))
       spelled = spelled_helpers
       @helpers.each do |fn, (name, size, stage, outside, bare)|
@@ -1475,5 +1565,5 @@ module SourceRewrite
   end
 
   # `second?`・`flip!` を、名前の途中に置ける形にする
-  def self.plain_name(name) = (OperatorPass::NAMES[name] unless name == :to_s) || ("cmp" if name == :<=>) || name.to_s.sub("?", "_p").sub("!", "_bang").sub("=", "_set")
+  def self.plain_name(name) = (OperatorPass::NAMES[name] unless name == :to_s) || { :<=> => "cmp", :=== => "case_eq" }[name] || name.to_s.sub("?", "_p").sub("!", "_bang").sub("=", "_set")
 end

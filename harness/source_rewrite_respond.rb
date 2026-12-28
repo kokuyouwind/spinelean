@@ -266,10 +266,22 @@ module SourceRewrite
       raise GiveUp
     end
 
+    # 上のクラスがもう入れているモジュールは、下のクラスで入れても何も起きない
     def mixed(c, verb)
+      kept = mixed_above(c, verb)
       body_of(c).select { |s| s.is_a?(Prism::CallNode) && s.name == verb && (s.receiver.nil? || s.receiver.is_a?(Prism::SelfNode)) }.reverse.flat_map do |s|
-        arguments(s).flat_map { |a| a.is_a?(Prism::ConstantReadNode) ? layers(a.name, false) : raise(GiveUp) }
+        arguments(s).flat_map { |a| a.is_a?(Prism::ConstantReadNode) ? (kept.include?(a.name) ? [] : layers(a.name, false)) : raise(GiveUp) }
       end
+    end
+
+    def mixed_above(c, verb)
+      names = []
+      seen = [c]
+      while c.is_a?(Prism::ClassNode) && c.superclass.is_a?(Prism::ConstantReadNode) && (c = spaces[c.superclass.name]&.first) && !seen.include?(c)
+        seen << c
+        names += body_of(c).select { |s| s.is_a?(Prism::CallNode) && s.name == verb && (s.receiver.nil? || s.receiver.is_a?(Prism::SelfNode)) }.flat_map { arguments(_1) }.grep(Prism::ConstantReadNode).map(&:name)
+      end
+      names.flat_map { |m| [m, *(ups(m) if spaces[m])] }.uniq
     end
 
     def core_layers(k, single)

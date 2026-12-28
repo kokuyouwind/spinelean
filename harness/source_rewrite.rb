@@ -708,6 +708,19 @@ module SourceRewrite
       @reads_match[0] && !(constant?(k) || k.is_a?(Prism::InterpolatedStringNode) || k.is_a?(Prism::RangeNode))
     end
 
+    # 正規表現かもしれない k を渡す呼び出し n が置く `$~` を、同じメソッドの中で読むか。補いの関数の中で動かすと、読む側から見えない
+    def last_match_beside?(n, k)
+      return false unless sets_last_match?(k) && (@match_values ||= RegexpValues.new(@root)).maybe?(k)
+
+      home = enclosing(n, Prism::DefNode)
+      @nodes.any? { |x| last_match_read?(x) && enclosing(x, Prism::DefNode).equal?(home) }
+    end
+
+    def last_match_read?(x)
+      x.is_a?(Prism::NumberedReferenceReadNode) || x.is_a?(Prism::BackReferenceReadNode) || (x.is_a?(Prism::GlobalVariableReadNode) && %i[$~ $LAST_MATCH_INFO].include?(x.name)) ||
+        (x.is_a?(Prism::CallNode) && x.name == :last_match)
+    end
+
     def constant?(n)
       case n
       when Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::StringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode
@@ -2072,10 +2085,12 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_calls"
 require_relative "source_rewrite_core_constants"
+require_relative "source_rewrite_core_equals"
 require_relative "source_rewrite_core_evals"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
 require_relative "source_rewrite_core_mixins"
+require_relative "source_rewrite_core_prepends"
 require_relative "source_rewrite_core_sends"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
@@ -2104,6 +2119,7 @@ require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_files"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_fixed_code"
+require_relative "source_rewrite_for"
 require_relative "source_rewrite_format"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_functions"
@@ -2211,6 +2227,7 @@ module SourceRewrite
     UnfrozenLiteralPass, # `# frozen_string_literal: false` のファイルの文字列リテラル（source_rewrite_unfrozen_literals.rb。上と同じ）
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
+    ForPass,             # `def each(&k)` のあるファイルの `for`（source_rewrite_for.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
     CoreMakerPass,       # 組み込みのクラスの関数を置き換える `class Array; def self.new(*a) = …; end`（source_rewrite_core_singleton.rb）
     CoreConstantPass,    # 開いた組み込みのクラスの本体の定数（source_rewrite_core_constants.rb）
@@ -2277,6 +2294,7 @@ module SourceRewrite
     BodyRescuePass,      # クラス・モジュールの本体に付いた rescue・ensure（source_rewrite_bodies.rb）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
     RangeNewPass,        # `Range.new(a, b)` を `a..b` に（source_rewrite_range_new.rb）
+    CorePrependPass,     # 組み込みのクラスへの `prepend M`（source_rewrite_core_prepends.rb）
     RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
     SelfRedefinePass,    # 自分を `define_singleton_method` で定義し直すクラスの関数（source_rewrite_self_redefine.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
@@ -2354,6 +2372,7 @@ module SourceRewrite
     NotEqualPass,        # 組み込みのクラスの `==` を定義し直したファイルの `!=`（source_rewrite_implicit.rb）
     DynamicNewPass,      # 値にしたクラスの `k.new(…) { … }`（source_rewrite_class_values.rb）
     ClassValueCallPass,  # 値にしたクラスの関数の `k.f(…) { … }`（source_rewrite_class_values.rb）
+    CoreEqualsPass,      # `==` を定義し直した MatchData に届く `!=`・`===`・`case`（source_rewrite_core_equals.rb）
     CoreEnumForPass,     # 開き直した組み込みのクラスの中の `to_enum`（source_rewrite_enum_for.rb）
     EmptyReopenPass,     # 中身を外に出して空になった、組み込みのクラスの文（source_rewrite_core_constants.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）

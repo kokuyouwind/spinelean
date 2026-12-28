@@ -16,13 +16,51 @@ module SourceRewrite
     # 値がいつも凍結しているクラス
     FROZEN = %w[Integer Float Symbol NilClass TrueClass FalseClass Range Rational Complex].freeze
     # インスタンス変数や値の写しを、文面に出ない形で見るもの
-    UNSEEN = /\b(?:instance_variable\w*|Marshal|clone|freeze|extend|singleton_class|define_method|instance_eval|instance_exec|class_eval)\b/n
+    UNSEEN = /\b(?:remove_instance_variable|GC|Marshal|clone|freeze|extend|singleton_class|define_method|instance_eval|instance_exec|class_eval)\b/n
     # インスタンス変数を写した新しい値を返すもの（COPIERS は、dup のほかは Hash だけ。`**h` を受けた `**o` も写しを持つ）
     COPYING = /\*\*(?![\d ])/n
     COPIERS = %i[merge compact dup].freeze
     KEPT = { merge: "#{PREFIX}ivars_kept", compact: "#{PREFIX}ivars_kept", dup: "#{PREFIX}ivars_dup" }.freeze
 
+    # 名前を書いた問い合わせは、表を読む関数に書き換える（ask_table）
+    ASKS = { instance_variable_get: 1, instance_variable_set: 2, instance_variable_defined?: 1, instance_variables: 0 }.freeze
+    TABLED = %w[Array Hash String Random].freeze
+
     private
+
+    # 表に持つ値かもしれないものへの `x.instance_variable_get(:@a)` など
+    def ask_table
+      return if @asked_table
+
+      @asked_table = {}
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |s| ASKS.key?(s.unescaped.b.to_sym) } || @nodes.grep(Prism::DefNode).any? { |d| ASKS.key?(d.name) }
+
+      @nodes.grep(Prism::CallNode).each do |n|
+        next unless (size = ASKS[n.name])
+
+        as = n.arguments&.arguments || []
+        raise GiveUp if n.receiver.nil? || n.safe_navigation? || n.block || as.size != size || @edits[n] || heredocs_in?(n) || as.any?(Prism::SplatNode)
+        raise GiveUp unless size.zero? || (as[0].is_a?(Prism::SymbolNode) && as[0].unescaped.match?(/\A@[a-z_]\w*\z/))
+
+        fn = "#{PREFIX}#{n.name.to_s.sub("instance_variable", "ask").sub("?", "")}#{"_#{as[0].unescaped.delete_prefix("@")}" unless size.zero?}"
+        @asked_table[fn] = [n.name, as[0]&.unescaped]
+        @edits[n] = -> { "#{fn}(#{[n.receiver, *as.drop(1)].map { |x| argument_text(x) }.join(", ")})".b }
+      end
+    end
+
+    def ask_helpers
+      kinds = (code.match?(/\bRandom\b/n) ? TABLED : TABLED - %w[Random]).map { |k| "r.is_a?(#{k})" }.join(" || ")
+      (@asked_table || {}).map do |fn, (name, at)|
+        slot = "#{CoreSubclass::IVARS}(r)"
+        key = ":#{at&.delete_prefix("@")}"
+        case name
+        when :instance_variable_get then "def #{fn}(r) = #{kinds} ? #{slot}[#{key}] : r.#{name}(:#{at})"
+        when :instance_variable_defined? then "def #{fn}(r) = #{kinds} ? #{slot}.key?(#{key}) : r.#{name}(:#{at})"
+        when :instance_variable_set then "def #{fn}(r, v) = #{kinds} ? (r.frozen? ? #{PREFIX}out_of_model(\"an instance variable of a frozen value\") : (#{slot}[#{key}] = v)) : r.#{name}(:#{at}, v)"
+        else "def #{fn}(r) = #{kinds} ? #{slot}.keys.map { |k| (\"@\" + k.to_s).to_sym } : r.#{name}"
+        end
+      end
+    end
 
     # 値を写す組み込みの呼び出しに、インスタンス変数も写させる
     def copy_calls
@@ -52,15 +90,24 @@ module SourceRewrite
     end
 
     def object_ivar(m, x)
-      # `defined?(@x)` の中は書き換えが残らない
-      raise GiveUp if @subs.any? || enclosing(x, Prism::DefinedNode)
+      raise GiveUp if @subs.any?
+
+      # `defined?(@x)` の中は書き換えが残らないので、`defined?` ごと書き換える
+      asked = enclosing(x, Prism::DefinedNode)
+      raise GiveUp if asked && !(asked.value.equal?(x) && x.is_a?(Prism::InstanceVariableReadNode) && TABLED.include?(m.klass.to_s))
+
+      # いつも凍結している値は、インスタンス変数を持てない
+      return x.is_a?(Prism::InstanceVariableReadNode) && !asked ? @edits[x] = -> { "nil" } : raise(GiveUp) if FROZEN.include?(m.klass.to_s)
 
       @ivar_kinds ||= {}
       kind = %i[Object Kernel].include?(m.klass) ? :object : (%i[Array Hash String Random].include?(m.klass) ? :table : raise(GiveUp))
       @ivar_kinds[kind] = true
       raise GiveUp if @ivar_kinds.size > 1
       raise GiveUp if m.klass == :Hash && code.match?(COPYING)
-      copy_calls if kind == :table
+      if kind == :table
+        copy_calls
+        ask_table
+      end
 
       name = x.name.to_s.delete_prefix("@")
       kind == :object ? object_slot(name) : (@uses_ivars = true)
@@ -68,6 +115,8 @@ module SourceRewrite
 
       read = kind == :object ? "#{SLOT}#{name}(#{CorePass::SELF})" : "#{CoreSubclass::IVARS}(#{CorePass::SELF})[:#{name}]"
       write = ->(v) { kind == :object ? "#{SLOT}#{name}_set(#{CorePass::SELF}, #{v})" : m.klass == :String ? "(#{CorePass::SELF}.frozen? ? #{PREFIX}out_of_model(\"an instance variable of a frozen String\") : (#{read} = #{v}))" : "(#{read} = #{v})" }
+      return @edits[asked] = -> { "(#{CoreSubclass::IVARS}(#{CorePass::SELF}).key?(:#{name}) ? \"instance-variable\" : nil)" } if asked
+
       case x
       when Prism::InstanceVariableReadNode then @edits[x] = -> { read }
       when Prism::InstanceVariableWriteNode then @edits[x] = -> { write[argument_text(x.value)].b }

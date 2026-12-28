@@ -461,7 +461,7 @@ module SourceRewrite
       return false unless els.all?(Prism::AssocSplatNode)
 
       if r.is_a?(Prism::ConstantReadNode)
-        return false unless @plain[:initialize] && own_initialize?(r.name)
+        return false unless @plain[:initialize] && own_initialize?(r.name) && !reopened_later?(r.name, n)
 
         hash_argument(n, pos, n.arguments.arguments.last, els)
       elsif r.is_a?(Prism::LocalVariableReadNode) && n.block.nil? && !n.location.slice.include?("\n")
@@ -474,6 +474,12 @@ module SourceRewrite
     def own_initialize?(name)
       cs = @nodes.grep(Prism::ClassNode).select { |c| c.name == name }
       cs.size == 1 && @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && owner_class(d).equal?(cs[0]) }
+    end
+
+    # `K = Data.define(…)` の後、`class K` に initialize を足す前の呼び出しか。まだ Data の initialize が動く
+    def reopened_later?(name, n)
+      c = @nodes.grep(Prism::ClassNode).find { _1.name == name }
+      c.location.start_offset > n.location.start_offset && @nodes.of(Prism::ConstantWriteNode).any? { |w| w.is_a?(Prism::ConstantWriteNode) && w.name == name }
     end
 
     def hash_new(n, pos, els)
