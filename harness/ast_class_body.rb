@@ -145,6 +145,19 @@ module SpinelAst
     @mod = nil
   end
 
+  # いままでに定義した、クラス name とその上のクラスのメソッドの名前
+  def names_above(name)
+    names = []
+    while name && (node = @class_nodes[name])
+      st = @splits[name]
+      body = st ? st.items : class_body(node)
+      names += st ? st.members.map { _1[:name] } : body.grep(Prism::DefNode).reject(&:receiver).map { _1.name.to_s }
+      names += body_includes(body).flat_map { |m| @module_defs.key?(m) ? module_method_names(m) : [] }
+      name = @class_parents[name]
+    end
+    names
+  end
+
   def compared_split?(st) = body_includes(st.items).include?("Comparable") && st.members.any? { _1[:name] == "<=>" }
 
   # レシーバなしの呼び出しは、クラスのメンバーの名前なら self のメソッドに読む。その名前を後で足すなら、足すまではトップレベルのメソッドか
@@ -523,10 +536,11 @@ module SpinelAst
       next unless st.dirty
 
       incs = own_includes(name, parent, guard_list { read_includes(st.items) })
-      # each・<=> の定義の前の `include Enumerable`・`include Comparable` は、まだ入れない（その間に使えば意味論の対象外になる）
-      defined = st.members.map { _1[:name] } + incs.flat_map { |m| @module_defs.key?(m) ? module_method_names(m) : [] }
-      incs -= ["Enumerable"] unless defined.include?("each")
-      incs -= ["Comparable"] unless defined.include?("<=>")
+      # この本体で後から定義する each・<=> の前の `include Enumerable`・`include Comparable` は、まだ入れない。ほかの所で後から定義するなら、
+      # 入れたままにする（意味論の対象外で止まる。その間に使うと、ないのは each でなく map などになってしまう）
+      defined = st.members.map { _1[:name] } + incs.flat_map { |m| @module_defs.key?(m) ? module_method_names(m) : [] } + names_above(parent)
+      incs -= ["Enumerable"] if !defined.include?("each") && nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :each && n.receiver.nil? }
+      incs -= ["Comparable"] if !defined.include?("<=>") && nodes.any? { |n| n.is_a?(Prism::DefNode) && n.name == :<=> && n.receiver.nil? }
       h = { t: "class", name:, members: st.members + private_mark }
       h[:parent] = parent if parent
       h[:includes] = incs unless incs.empty?

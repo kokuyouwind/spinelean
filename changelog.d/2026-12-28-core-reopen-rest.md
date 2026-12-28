@@ -11,3 +11,6 @@
 
 - `Time.now(**h)` and `Math.sqrt(x, **h)` raised `ArgumentError` when the file defines a method with the same name that takes keywords.
 - The argument count in the `ArgumentError` message of a class function with `&block` called as `f(0, **h)` with an empty `h`.
+- `for` over an object whose class (or another class in the file) defines `each(&block)`: the block was `nil`.
+- `Comparable` and `Enumerable` methods of a class that is reopened later, when `<=>` or `each` comes from its superclass.
+- `$1` after `s[regexp]` in a file whose own class defines `[]`: such programs are no longer read.

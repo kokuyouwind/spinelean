@@ -39,3 +39,13 @@
   （`harness/source_rewrite_class_blocks.rb`）
 
 確かめているのは `harness/keyword_box_check.rb`（組み込みの関数と同じ名前の def の種類を足した）。
+
+書き換えを混ぜる検査で見つかった、main に前からある違う値も3種類直した。
+
+- `def each(&k)` を持つクラスのあるファイルの `for`: 意味論の `for` は yield で呼ぶブロックを渡すので、`&k` が nil になっていた。`for` をブロックつきの
+  `each` に書き換え（`harness/source_rewrite_for.rb`）、書き換えないものは読まない。信頼する判定は、`for` の中で代入する変数を先に外で
+  `x = x` と置けば、`for` がブロックと違って変数の範囲を作らないことと同じになること
+- `<=>`・`each` が上のクラスにあり、`include Comparable`・`include Enumerable` をしたクラスを後で開き直す形: include が抜け、`<` などがないことに
+  なっていた（`harness/ast_class_body.rb`）。上のクラスの定義も見る。include より後に、ほかの所で定義するものは、意味論の対象外で止まる
+- `def []` を持つクラスのあるファイルで、`$1` などを読むメソッドの中の `s[re]`: 補いの関数の中で `$~` を書いていた。読まない
+  （`harness/source_rewrite_operators.rb`）

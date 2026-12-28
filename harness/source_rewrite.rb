@@ -2103,6 +2103,7 @@ require_relative "source_rewrite_fibers"
 require_relative "source_rewrite_files"
 require_relative "source_rewrite_fill"
 require_relative "source_rewrite_fixed_code"
+require_relative "source_rewrite_for"
 require_relative "source_rewrite_format"
 require_relative "source_rewrite_forms"
 require_relative "source_rewrite_functions"
@@ -2210,6 +2211,7 @@ module SourceRewrite
     UnfrozenLiteralPass, # `# frozen_string_literal: false` のファイルの文字列リテラル（source_rewrite_unfrozen_literals.rb。上と同じ）
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
+    ForPass,             # `def each(&k)` のあるファイルの `for`（source_rewrite_for.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
     CoreMakerPass,       # 組み込みのクラスの関数を置き換える `class Array; def self.new(*a) = …; end`（source_rewrite_core_singleton.rb）
     CoreConstantPass,    # 開いた組み込みのクラスの本体の定数（source_rewrite_core_constants.rb）

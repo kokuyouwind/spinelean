@@ -3647,6 +3647,10 @@ module SpinelAst
   # 一度も回らなかったときに x を読むと nil になるのは、意味論の「代入されていない変数は nil」と同じ。
   # `for a, b in c` は引数2つのブロック `|%for0, %for1|` の値を a・b に代入する（ブロックと同じく配列を分解する）
   def for_node(node)
+    # `def each(&k)` は Proc を待つ（書き換えの ForPass が、ブロックを書いた呼び出しに直す）
+    if @blk_methods.include?("each") && !(node.collection.is_a?(Prism::RangeNode) || node.collection.is_a?(Prism::ArrayNode) || (node.collection.is_a?(Prism::ParenthesesNode) && node.collection.body&.body&.last.is_a?(Prism::RangeNode)))
+      raise Unsupported, "for over a value whose each may take &blk (#{loc(node)})"
+    end
     recv = expr(node.collection)
     targets =
       case node.index
