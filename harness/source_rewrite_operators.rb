@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_relative "regexp_values"
-
 module SourceRewrite
   # クラスに定義した演算子（`def +(o)`・`def [](i)`・`def ==(o)` など）と to_s を、ふつうの名前のメソッドと、それを呼ぶ関数に書き換える
   # （docs/decisions/2026-12-23-library-rewrite.md）。
@@ -812,20 +810,8 @@ module SourceRewrite
 
     def apply(op, args) = @owners.key?(op) ? "#{helper_name(op, args.size - 1)}(#{args.join(", ")})" : yield
 
-    # `s[re]`・`s[re] = v` は `$~` を書く。関数の中で動かすと、同じメソッドの中で `$~` を読む側から見えない
-    def hides_last_match?(n)
-      return false unless %i[[] []=].include?(n.name) && n.arguments && sets_last_match?(n.arguments.arguments[0])
-
-      home = enclosing(n, Prism::DefNode)
-      @match_values ||= RegexpValues.new(@root)
-      @match_values.maybe?(n.arguments.arguments[0]) &&
-        @nodes.any? { |x| last_match_read?(x) && enclosing(x, Prism::DefNode).equal?(home) }
-    end
-
-    def last_match_read?(x)
-      x.is_a?(Prism::NumberedReferenceReadNode) || x.is_a?(Prism::BackReferenceReadNode) || (x.is_a?(Prism::GlobalVariableReadNode) && %i[$~ $LAST_MATCH_INFO].include?(x.name)) ||
-        (x.is_a?(Prism::CallNode) && x.name == :last_match)
-    end
+    # `s[re]`・`s[re] = v` は `$~` を書く
+    def hides_last_match?(n) = %i[[] []=].include?(n.name) && !n.arguments.nil? && last_match_beside?(n, n.arguments.arguments[0])
 
     def equality(n, bang)
       raise GiveUp if n.safe_navigation?

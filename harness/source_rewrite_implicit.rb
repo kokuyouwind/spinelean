@@ -276,6 +276,8 @@ module SourceRewrite
       return if n.block || text_literal?(n.receiver) || (n.name == :index && as.size != 1)
       raise GiveUp if as.size != 1 || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode) || n.safe_navigation? || code.match?(/\b(?:Enumerable|Enumerator|lazy|to_enum|enum_for)\b/n)
 
+      raise GiveUp if n.name == :index && last_match_beside?(n, as[0])
+
       kind = n.name == :index ? :index : :include
       (@finds ||= {})[kind] = true
       spell(n) { "#{PREFIX}core_#{kind}(#{argument_text(n.receiver)}, #{argument_text(as[0])})" }

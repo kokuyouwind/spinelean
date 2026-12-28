@@ -40,7 +40,7 @@
 
 確かめているのは `harness/keyword_box_check.rb`（組み込みの関数と同じ名前の def の種類を足した）。
 
-書き換えを混ぜる検査で見つかった、main に前からある違う値も3種類直した。
+書き換えを混ぜる検査で見つかった、main に前からある違う値も4種類直した。
 
 - `def each(&k)` を持つクラスのあるファイルの `for`: 意味論の `for` は yield で呼ぶブロックを渡すので、`&k` が nil になっていた。`for` をブロックつきの
   `each` に書き換え（`harness/source_rewrite_for.rb`）、書き換えないものは読まない。信頼する判定は、`for` の中で代入する変数を先に外で
@@ -49,3 +49,5 @@
   なっていた（`harness/ast_class_body.rb`）。上のクラスの定義も見る。include より後に、ほかの所で定義するものは、意味論の対象外で止まる
 - `def []` を持つクラスのあるファイルで、`$1` などを読むメソッドの中の `s[re]`: 補いの関数の中で `$~` を書いていた。読まない
   （`harness/source_rewrite_operators.rb`）
+- 上のクラスがもう入れている private のメソッドのモジュールを、下のクラスでまた include する形の `respond_to?`: 2度目の include は何も起きないのに、
+  モジュールの可視性で答えていた（`harness/source_rewrite_respond.rb`）

@@ -708,6 +708,19 @@ module SourceRewrite
       @reads_match[0] && !(constant?(k) || k.is_a?(Prism::InterpolatedStringNode) || k.is_a?(Prism::RangeNode))
     end
 
+    # 正規表現かもしれない k を渡す呼び出し n が置く `$~` を、同じメソッドの中で読むか。補いの関数の中で動かすと、読む側から見えない
+    def last_match_beside?(n, k)
+      return false unless sets_last_match?(k) && (@match_values ||= RegexpValues.new(@root)).maybe?(k)
+
+      home = enclosing(n, Prism::DefNode)
+      @nodes.any? { |x| last_match_read?(x) && enclosing(x, Prism::DefNode).equal?(home) }
+    end
+
+    def last_match_read?(x)
+      x.is_a?(Prism::NumberedReferenceReadNode) || x.is_a?(Prism::BackReferenceReadNode) || (x.is_a?(Prism::GlobalVariableReadNode) && %i[$~ $LAST_MATCH_INFO].include?(x.name)) ||
+        (x.is_a?(Prism::CallNode) && x.name == :last_match)
+    end
+
     def constant?(n)
       case n
       when Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::StringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode

@@ -14,3 +14,4 @@
 - `for` over an object whose class (or another class in the file) defines `each(&block)`: the block was `nil`.
 - `Comparable` and `Enumerable` methods of a class that is reopened later, when `<=>` or `each` comes from its superclass.
 - `$1` after `s[regexp]` in a file whose own class defines `[]`: such programs are no longer read.
+- `respond_to?` on an object whose class includes a module that its superclass already includes.
