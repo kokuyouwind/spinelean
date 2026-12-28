@@ -41,7 +41,7 @@ private の NoMethodError になる。可視性の書き換えは「B は g を�
 `o.printf(…)` は `print` に書き換えて動かすので、`o` が IO でも StringIO でもないときの例外の文が「private method 'print' called」に
 なっていた。`print` ではなく `printf` を呼んで断らせる。
 
-どれも `super-check`・`visibility-check`・`stream-check` の決まったプログラムに足した。次の2つは `rewrite-mix-check` の見つけた形の一覧に足した。
+どれも `super-check`・`visibility-check`・`stream-check` の決まったプログラムに足した。次の3つは `rewrite-mix-check` の見つけた形の一覧に足した。
 
 ## 別のクラスが持つ名前の、かっこも引数もない呼び出し
 
@@ -53,6 +53,11 @@ private の NoMethodError になる。可視性の書き換えは「B は g を�
 
 `m.name.equal?(f(A::B.name))` は、直接渡す形（2026-12-28-object-methods）と違い、内側の `name` だけ名前を戻すので新しい String に
 なり、false になった。`equal?` や `frozen?` の受け手か引数の中にほかの呼び出しを挟んだ `name` があれば、読まない。
+
+## Hash の to_h などに渡す `{ |k, *r| … }`
+
+受け手が分からないとき、`*r` のあるブロックは1つの引数で受ける形に書き換える。Hash の `to_h`・`select`・`reject` などはキーと値の2つを
+渡すので、`r` がいつも空になった。これらのメソッドで受け手が Hash なら、対象外で止める。
 
 ## 終わらない Spinel のプログラムを待つ時間
 

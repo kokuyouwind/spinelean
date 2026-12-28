@@ -409,6 +409,9 @@ module SourceRewrite
 
     def symbol_block?(b) = b.is_a?(Prism::BlockArgumentNode) && b.expression.is_a?(Prism::SymbolNode) && b.expression.unescaped.match?(/\A[a-z_]\w*[?!]?\z/) && @parent[b].receiver && !@parent[b].safe_navigation?
 
+    # 受け手が1つずつ渡すかを確かめる関数。Hash の select・to_h などは、キーと値の2つを渡す
+    def by_ones(call) = ProcPass::HASH_TWO.include?(call.name) ? "single_values" : "one_by_one"
+
     # `o.map(&:f)`。2つ以上の値を渡されると、CRuby は2つ目からを f の引数にする
     def symbol_walk(b)
       call = @parent[b]
@@ -417,7 +420,7 @@ module SourceRewrite
       @singled = true
       receiver = @edits[call.receiver]
       @edits[call] = -> do
-        "#{PREFIX}one_by_one(".b + (receiver ? instance_exec(&receiver) : inner(call.receiver)) + ").#{call.name}#{"(#{list_text(call)})" if call.arguments} { |#{one}| #{one} = #{PREFIX}given_all(#{one}); " \
+        "#{PREFIX}#{by_ones(call)}(".b + (receiver ? instance_exec(&receiver) : inner(call.receiver)) + ").#{call.name}#{"(#{list_text(call)})" if call.arguments} { |#{one}| #{one} = #{PREFIX}given_all(#{one}); " \
           "#{one}.size == 1 ? #{one}[0].#{f} : (#{one}.size == 2 ? #{one}[0].#{f}(#{one}[1]) : #{PREFIX}out_of_model(\"a Symbol block that takes this number of values\")) }".b
       end
     end
@@ -430,7 +433,7 @@ module SourceRewrite
       ps = b.parameters.parameters
       one = temp
       @singled = true
-      around(call.receiver, "one_by_one")
+      around(call.receiver, by_ones(call))
       @edits[b.parameters] = -> { "|#{one}| #{one} = #{PREFIX}given_all(#{one}); #{"#{one} = #{one}[0] if #{one}.size == 1 && #{one}[0].is_a?(Array); " if ps.requireds.any?}" \
                                 "#{ps.requireds.each_with_index.map { |x, i| "#{x.name} = #{one}[#{i}]; " }.join}#{ps.rest.name} = #{one}.drop(#{ps.requireds.size});".b }
     end
@@ -497,6 +500,9 @@ module SourceRewrite
       end
       if @singled
         out << "def #{PREFIX}one_by_one(o); return o if o.is_a?(Array) || o.is_a?(Hash) || o.is_a?(Range) || (o.is_a?(Enumerator) && !#{PREFIX}enum_body(o).nil?); #{stop["a block with *r whose number of values is not known"]}; end; "
+        if @nodes.grep(Prism::CallNode).any? { |n| n.block && by_ones(n) == "single_values" }
+          out << "def #{PREFIX}single_values(o); #{stop["a Hash method that gives two values to a block with *r"]} if o.is_a?(Hash); #{PREFIX}one_by_one(o); end; "
+        end
       end
       out << "def #{PREFIX}enum_size(e); return e.size unless e.is_a?(Enumerator); b = #{PREFIX}enum_body(e); b.nil? ? e.size : b.#{PREFIX}size; end; " if @sized
       out << "def #{PREFIX}unsized(e); return e unless e.is_a?(Enumerator); b = #{PREFIX}enum_body(e); #{stop["each_slice of an Enumerator with a size"]} unless b.nil? || b.#{PREFIX}size.nil?; e; end; " if @sliced

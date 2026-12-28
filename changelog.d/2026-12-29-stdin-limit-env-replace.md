@@ -8,3 +8,4 @@
 - `printf` on an object that is neither an `IO` nor a `StringIO` reports `private method 'printf' called`, not `print`.
 - A bare name that only an unrelated class has defined so far raises `NameError`, not `NoMethodError`.
 - Programs that pass the `name` of a nested class through another call into `equal?` are no longer read. They gave `false` instead of `true`.
+- `to_h`, `select`, and similar methods of a `Hash` with a block such as `{ |k, *r| … }` could lose the value when the receiver was not known from the source. They now stop as out of the model.

@@ -12,3 +12,4 @@ docs/decisions/2026-12-29-stdin-limit-env-replace.md
 - `harness/library_sources/stdio.rb`・`files.rb` の `printf_on` は、IO でも StringIO でもない値に `printf` を呼んで断らせる
 - `harness/ast.rb` は、かっこも引数もない呼び出しの名前がもうあるかを、別のトップレベルのクラスの def では判断しない
 - `harness/source_rewrite_namespaces.rb` は、`equal?` などの受け手か引数の中に、ほかの呼び出しを挟んだクラスの `name` があるファイルを読まない
+- `harness/source_rewrite_cursors.rb` は、`*r` のあるブロックや `&:f` を渡す `to_h`・`select` などの受け手が Hash なら、対象外で止める

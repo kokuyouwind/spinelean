@@ -1252,5 +1252,12 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   m = Outer::Inner
   p m.name.equal?(t(Outer::Inner.name))
   p m.name.equal?(t(m.name))
+  #---
+  Point = Struct.new(:x, :y)
+  p Point.new(3, 4).to_h { |k, *r| [k, r] }
+  def f(s) = s
+  puts f(+"abc")
+  def g(lo, hi, m) = (lo..hi).each_with_index.filter_map { |x, i| raise IndexError if i >= m; x + i if x % 2 == 0 }
+  p g(1, 4, 9)
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
