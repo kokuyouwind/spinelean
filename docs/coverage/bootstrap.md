@@ -8,46 +8,46 @@
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 0 | 0.0% |
 | fuel 切れ | 8 | 0.5% |
-| 意味論の対象外 | 26 | 1.5% |
-| 読めない | 241 | 14.3% |
+| 意味論の対象外 | 185 | 11.0% |
+| 読めない | 82 | 4.9% |
 | 合計 | 1686 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| block on a constant | 45 |
-| どの順に切り替わっても結果が同じだと、文面から言えないスレッドです | 20 |
-| Kernel のメソッド `eval` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 8 |
-| constant method File.write | 7 |
-| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 6 |
-| Prism::DefNode | 5 |
-| Kernel のメソッド `itself` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 4 |
-| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 4 |
+| block on a constant | 7 |
 | `Object` は Ruby の組み込みの名前なので、クラス名にできません | 4 |
 | `super` は、継承したクラスのメソッドの中でだけ書けます | 4 |
-| constant method Ractor.current | 4 |
-| Kernel のメソッド `binding` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 3 |
-| Prism::ClassNode | 3 |
 | Ruby が暗黙に呼ぶフックのうち `def self.const_missing` はまだ読めません（読めるのは、クラスの `inherited`・`method_added`・`singleton_method_added` と、モジュールの `included`・`extended`。`prepended` などは、動く所が文面から全部わかるとき） | 3 |
 | `Array` は Ruby の組み込みの名前なので、クラス名にできません | 3 |
+| class body call define_method | 3 |
+| 継承できるのは、このファイルで前に定義したクラスと例外クラスです（`String` は継承できません） | 3 |
+| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 2 |
+| Prism::ClassNode | 2 |
+| Prism::DefNode | 2 |
+| `*` を使う多重代入（`a, *rest = xs`）のうち、この形はまだありません | 2 |
+| `Module` は Ruby の組み込みの名前なので、クラス名にできません | 2 |
+| `NilClass` は Ruby の組み込みの名前なので、クラス名にできません | 2 |
+| `TrueClass` は Ruby の組み込みの名前なので、クラス名にできません | 2 |
+| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 2 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
+| NilClass#%oom:block on a constant with N argument | 43 |
+| NilClass#%oom:Thread whose result may depend on the order of switches with N argument | 20 |
+| NilClass#%oom:constant method File.write with N argument | 7 |
+| NilClass#%oom:Kernel method eval without a receiver with N argument | 5 |
+| NilClass#%oom:constant method Hash.rubyN_keywords_hash with N argument | 4 |
+| NilClass#%oom:constant path Ractor::Port | 4 |
+| NilClass#%oom:Kernel method binding without a receiver with N argument | 3 |
+| NilClass#%oom:Prism::DefNode with N argument | 3 |
 | NilClass#%oom:an instance variable name that is not in this file with N argument | 3 |
-| NilClass#%oom:pack of non-ASCII bytes into an ASCII-only buffer with N argument | 2 |
-| NilClass#%oom:the files of a directory that the program did not make with N argument | 2 |
-| Array | 1 |
-| FrozenError#backtrace of a raised exception | 1 |
-| IndexError#backtrace of a raised exception | 1 |
-| NilClass#%oom:*x with more than N elements with N argument | 1 |
-| NilClass#%oom:IO#reopen with N argument | 1 |
-| NilClass#%oom:Method of a method of Class with N argument | 1 |
-| NilClass#%oom:Thread#group with N argument | 1 |
-| NilClass#%oom:Thread#join with a time limit with N argument | 1 |
-| NilClass#%oom:Thread#kill with N argument | 1 |
-| NilClass#%oom:a Thread that ends with a locked Mutex with N argument | 1 |
-| NilClass#%oom:a value with a conversion method with N argument | 1 |
-| NilClass#%oom:instance_variable_set of a value that is not an object of a class in this file with N argument | 1 |
+| NilClass#%oom:argument Prism::KeywordHashNode with N argument | 3 |
+| NilClass#%oom:constant method Ractor.current with N argument | 3 |
+| NilClass#%oom:rescue class SyntaxError | 3 |
+| NilClass#%oom:& on a constant receiver with N argument | 2 |
+| NilClass#%oom:Kernel method require without a receiver with N argument | 2 |
+| NilClass#%oom:Object.new on a built-in class with N argument | 2 |
