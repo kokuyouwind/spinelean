@@ -16333,6 +16333,7 @@ def byteSucc (bs : List Nat) : List Nat :=
 /-- 詰め物か受け手がバイト列の String の `ljust`・`rjust`・`center`（`which` は 0・1・2）。先にエンコーディングを合わせ、幅が
 足りていれば受け手の複製を返す。 -/
 def byteJustO (h : Heap) (which : Nat) (e : StrEnc) (bs : List Nat) (w : Int) (p : Value) (st : St) : Outcome Value :=
+  if int64Ok w = false then (.error longArgErr, st) else
   match strView? h p with
   | none => (.error (argMiss "String" "ljust" [.int w, p] "String#ljust with this argument"), st)
   | some (g, ps) =>
@@ -17130,7 +17131,7 @@ def byteEditO (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws : List Val
   else
     -- `insert(-1, t)` は末尾に、ほかの負の位置は1つ後ろに入れる
     let ks : List Value := match f, ws with
-      | "insert", [.int i, _] => [.int (if i = -1 then bs.length + 1 else if i < 0 then i + 1 else i), .int 0]
+      | "insert", [.int i, _] => [.int (if i = -1 then bs.length + 1 else if i < 0 ∧ int64Ok i then i + 1 else i), .int 0]
       | "insert", _ => []
       | _, ws => ws.dropLast
     match ws.getLast?, ks with

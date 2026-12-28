@@ -359,6 +359,12 @@ module SourceRewrite
     REF = "def #{PREFIX}struct_ref(o, i) = o.is_a?(#{BASE}) ? o.#{PREFIX}ref(i) : o.class == Class ? #{PREFIX}out_of_model(\"[] of a class value\") : o[i]".freeze
     PUT = "def #{PREFIX}struct_set(o, i, v); if o.is_a?(#{BASE}); o.#{PREFIX}set(i, v); else; o[i] = v; end; v; end".freeze
 
+    # `s[*i]`・`s&.[](i)` は書き換えないので、クラスに `[]`・`[]=` を残す
+    def keep_brackets
+      @brackets_kept = true
+      nil
+    end
+
     # 値として使われる Struct のクラスの名前。`k[1, 2]` の k になりうる
     def class_values
       @class_values_seen ||= @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && value_use?(n) && struct_class?(n, @news) }.map { |n| n.slice }.uniq
@@ -390,7 +396,8 @@ module SourceRewrite
         @helpers[:ref] = REF if as.size == 1
         return @edits[n] = -> { class_index(n, as) }
       end
-      return if as.size != 1 || splatted?(as) || n.safe_navigation?
+      return keep_brackets if splatted?(as) || n.safe_navigation?
+      return if as.size != 1
 
       @helpers[:ref] = REF
       @edits[n] = -> { read_one(text(n.receiver), as[0], text(as[0])) }
@@ -405,7 +412,8 @@ module SourceRewrite
     end
 
     def write_index(n, as)
-      return if as.size != 2 || splatted?(as) || n.safe_navigation?
+      return keep_brackets if splatted?(as) || n.safe_navigation?
+      return if as.size != 2
 
       @helpers[:put] = PUT
       @edits[n] = -> { "#{PREFIX}struct_set(#{text(n.receiver)}, #{text(as[0])}, #{text(as[1])})" }
@@ -578,7 +586,7 @@ module SourceRewrite
       own = own.merge(PLAIN_TO_H) unless block_to_h?
       own = own.merge(__sr_inspect: "def #{PREFIX}inspect = #{PREFIX}fields") unless cyclic?
       drop = []
-      drop += %i[[] []=] unless defined_here?(:[]) || defined_here?(:[]=)
+      drop += %i[[] []=] unless @brackets_kept || defined_here?(:[]) || defined_here?(:[]=)
       drop << :to_s unless defined_here?(:to_s)
       library_class("core_struct", extra + (@keyed ? %i[__sr_keyed __sr_fill_keys] : []) + @helpers.keys.filter_map { { ref: :__sr_ref, put: :__sr_set, text: :__sr_inspect }[_1] }, own, drop)
     end

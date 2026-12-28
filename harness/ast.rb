@@ -419,7 +419,9 @@ module SpinelAst
     find_index index rindex take_while drop_while bsearch bsearch_index each_entry lazy enum_for to_enum new].freeze
   # どのオブジェクトも（nil も）引き継ぐメソッドを書けるクラスとモジュール
   EVERY_OBJECT = %w[Object Kernel BasicObject NilClass].freeze
-  private_constant :NIL_SIZE_NAMES, :EVERY_OBJECT
+  # 1つ目の引数の名前のメソッドを呼ぶか、取り出すもの
+  NAME_CALLS = %i[send __send__ public_send method public_method instance_method public_instance_method alias_method to_enum enum_for].freeze
+  private_constant :NIL_SIZE_NAMES, :EVERY_OBJECT, :NAME_CALLS
 
   # `Enumerator#size` は、大きさが nil でもその `call` を呼ぶ（CRuby の `enumerator_size` の `rb_check_funcall`）。トップレベルに
   # `def call` があると nil が答え、大きさはそのメソッドの値か例外になる。意味論にない形なので読まない
@@ -431,13 +433,18 @@ module SpinelAst
     owners += nodes_of(owners[0]).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && EVERY_OBJECT.include?(n.constant_path.slice.delete_prefix("::")) }
     return unless owners.any? { |o| own_defs(o).include?(:call) }
 
+    # 名前の文字列や Symbol は、名前で呼ぶメソッドがあるときだけ関係する
+    named = nodes_of(owners[0]).any? { |n| n.is_a?(Prism::BlockArgumentNode) || n.is_a?(Prism::AliasMethodNode) || n.is_a?(Prism::CallNode) && NAME_CALLS.include?(n.name) }
     made = nodes_of(owners[0]).any? do |n|
       case n
       when Prism::CallNode
         # 引数のある `index(x)` は Enumerator を作らない。`new` は `Enumerator.new`
+        # `3.upto(4)` の大きさは整数
+        next false if n.name == :upto && n.receiver.is_a?(Prism::IntegerNode)
+
         NIL_SIZE_NAMES.include?(n.name.to_s) && !n.block.is_a?(Prism::BlockNode) && !(n.name.end_with?("index") && n.arguments) && n.name != :new ||
           n.name == :new && n.receiver&.slice&.end_with?("Enumerator")
-      when Prism::SymbolNode, Prism::StringNode then NIL_SIZE_NAMES.include?(n.unescaped)
+      when Prism::SymbolNode, Prism::StringNode then named && NIL_SIZE_NAMES.include?(n.unescaped)
       end
     end
     raise Unsupported, "Enumerator#size beside a method named call that every object has" if made
