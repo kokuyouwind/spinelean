@@ -6,3 +6,5 @@
 - `super` in a module that one class includes and another extends calls the right method when class methods of the same name also use `super`.
 - A method that is private in the superclass raises `NoMethodError` until a reopened subclass defines its own public version. Before, the superclass's method was called.
 - `printf` on an object that is neither an `IO` nor a `StringIO` reports `private method 'printf' called`, not `print`.
+- A bare name that only an unrelated class has defined so far raises `NameError`, not `NoMethodError`.
+- Programs that pass the `name` of a nested class through another call into `equal?` are no longer read. They gave `false` instead of `true`.

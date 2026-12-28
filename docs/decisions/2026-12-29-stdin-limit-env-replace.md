@@ -1,4 +1,4 @@
-# 2026-12-29 main の全体チェックで見つけた、読み方の誤り6つの直し
+# 2026-12-29 main の全体チェックで見つけた、読み方の誤りの直し
 
 main の全体チェックで、種を変えた検査（種 122904）が見つけた誤りの直し。どれも前からあったもので、意味論（Eval.lean）は変えない。
 
@@ -41,7 +41,18 @@ private の NoMethodError になる。可視性の書き換えは「B は g を�
 `o.printf(…)` は `print` に書き換えて動かすので、`o` が IO でも StringIO でもないときの例外の文が「private method 'print' called」に
 なっていた。`print` ではなく `printf` を呼んで断らせる。
 
-どれも `super-check`・`visibility-check`・`stream-check` の決まったプログラムに足した。
+どれも `super-check`・`visibility-check`・`stream-check` の決まったプログラムに足した。次の2つは `rewrite-mix-check` の見つけた形の一覧に足した。
+
+## 別のクラスが持つ名前の、かっこも引数もない呼び出し
+
+`class Foo; def corner = bump; end` の `bump` が、後で開き直して足すメソッドなら、それより前の呼び出しは NameError になる。読む側は、
+前に同じ名前の def があれば「もうある」とみなし、NoMethodError になる `self.bump` と読んでいた。上のクラスでも開き直しでもない、別の
+トップレベルのクラスの def は数えない。
+
+## 入れ子のクラスの name を、ほかの呼び出しを通して equal? に渡す形
+
+`m.name.equal?(f(A::B.name))` は、直接渡す形（2026-12-28-object-methods）と違い、内側の `name` だけ名前を戻すので新しい String に
+なり、false になった。`equal?` や `frozen?` の受け手か引数の中にほかの呼び出しを挟んだ `name` があれば、読まない。
 
 ## 終わらない Spinel のプログラムを待つ時間
 

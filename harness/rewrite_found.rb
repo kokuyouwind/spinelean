@@ -1229,5 +1229,28 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   #---
   class C; def ==(o) = (puts "eq"; true); end
   begin; format("%c", C.new); rescue TypeError => e; puts e.message; end
+  #---
+  class Counter
+    def bump = 1
+  end
+  class Foo
+    def corner = bump
+  end
+  begin
+    Foo.new.corner
+  rescue NameError => e
+    puts e.class
+  end
+  class Foo
+    def bump = 1
+  end
+  p Foo.new.corner
+  #---
+  class Outer; end
+  class Outer::Inner; end
+  def t(x) = x
+  m = Outer::Inner
+  p m.name.equal?(t(Outer::Inner.name))
+  p m.name.equal?(t(m.name))
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

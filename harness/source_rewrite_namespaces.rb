@@ -128,7 +128,20 @@ module SourceRewrite
 
         return false
       end
-      identity_use?(n)
+      return true if identity_use?(n)
+      # `m.name.equal?(f(C.name))` のように、ほかの呼び出しを通って届くかもしれない
+      raise GiveUp if inside_identity?(n)
+
+      false
+    end
+
+    # n が、同じオブジェクトかを尋ねる呼び出しの受け手か引数の中にあるか
+    def inside_identity?(n)
+      while (n = @parent[n])
+        return true if n.is_a?(Prism::CallNode) && IDENTITY.include?(n.name)
+        return false if n.is_a?(Prism::StatementsNode) && !@parent[n].is_a?(Prism::ParenthesesNode)
+      end
+      false
     end
 
     def identity_use?(n)

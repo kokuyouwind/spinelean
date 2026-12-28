@@ -4267,10 +4267,24 @@ module SpinelAst
       made = find_nodes(@pass_root, Prism::CallNode, Prism::AliasMethodNode) { |c| c.is_a?(Prism::AliasMethodNode) || c.is_a?(Prism::CallNode) && NAME_MAKERS.include?(c.name) }
         .flat_map { |c| c.is_a?(Prism::CallNode) ? c.arguments&.arguments.to_a : [c.new_name] }.to_set.compare_by_identity
       inside = ->(n) { find_nodes(@pass_root, Prism::DefNode) { |d| d.location.start_offset < n.location.start_offset && n.location.end_offset <= d.location.end_offset }.any? }
+      others = unrelated_classes(cls)
+      other = ->(n) { others.any? { |c| c.location.start_offset <= n.location.start_offset && n.location.end_offset <= c.location.end_offset } }
       @late_names[key] = find_nodes(@pass_root, *sites) { |n|
-        (n.is_a?(Prism::DefNode) ? n.name.to_s : n.unescaped) == name && n.location.start_offset < cls.location.end_offset && !inside[n] && (n.is_a?(Prism::DefNode) || made.include?(n))
+        (n.is_a?(Prism::DefNode) ? n.name.to_s : n.unescaped) == name && n.location.start_offset < cls.location.end_offset && !inside[n] && (n.is_a?(Prism::DefNode) ? !other[n] : made.include?(n))
       }.empty?
     end
+  end
+
+  # クラス cls の上のクラスでも cls の開き直しでもない、トップレベルのクラスの本体。そこに書いた def は、cls のメソッドにならない
+  def unrelated_classes(cls)
+    tops = @top_stmts.grep(Prism::ClassNode)
+    line = [cls.constant_path.slice]
+    # 足しながらたどる
+    line.each { |k| tops.each { |c| line << c.superclass.slice if c.superclass && c.constant_path.slice == k && !line.include?(c.superclass.slice) } }
+    # 上のクラスが式なら、どのクラスか分からない
+    return [] unless tops.include?(cls) && line.all? { |k| k.match?(/\A[A-Z]\w*\z/) }
+
+    tops.reject { |c| line.include?(c.constant_path.slice) || !c.constant_path.is_a?(Prism::ConstantReadNode) }
   end
 
   # かっこも引数もない呼び出し node が、同じ本体の `def self.name` より前に動きうるか
