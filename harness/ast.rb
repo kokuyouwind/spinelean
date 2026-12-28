@@ -5412,6 +5412,9 @@ module SpinelAst
       raise Unsupported, "#{name} with arguments beside a method with the same name (#{loc(node)})"
     elsif args.empty? && %w[inspect to_s].include?(name) && (@own_inspect || @uses_address) && !node.receiver.is_a?(Prism::SelfNode) && !node.safe_navigation?
       shown_twin(recv, name)
+    elsif node.receiver.is_a?(Prism::SelfNode) && Object.private_method_defined?(name) && !%w[initialize method_missing].include?(name) && !(@ctx && @ctx[:members].include?(name))
+      # `self.puts(x)` は private のメソッドも呼べる。評価器は受け手が `self` と書いたものかを知らない
+      { t: "send", recv: { t: "nil" }, name: "%oom:self.#{name}", args: [] }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }

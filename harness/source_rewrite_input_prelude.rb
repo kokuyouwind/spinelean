@@ -11,6 +11,11 @@ ZONE_ENV__sr = lambda do |env|
   env
 end
 
+# 書き換えが足す、変数の順の控え（harness/source_rewrite_ivar_lists.rb）は、意味論と同じく表示に出さない
+if File.file?($0) && File.binread($0).include?("@__sr_ivar_order")
+  class Object; private def instance_variables_to_inspect = instance_variables - [:@__sr_ivar_order]; end
+end
+
 module Kernel
   private
 

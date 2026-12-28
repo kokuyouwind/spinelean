@@ -13795,7 +13795,7 @@ def setMethods : Methods :=
          (.seq (.ite (.isA (.var cmpA) "NilClass") .nil
              (.ite (.isA (.var cmpA) "Numeric") (.raiseC "ArgumentError" (.str "value must be enumerable"))
                (.sendBlock (.var cmpA) "each" [] [enumX] [enumX]
-                 (.send setH "[]=" [.var enumX, .bool true]))))
+                 (.seq (.send setH "[]=" [.var enumX, .bool true]) .nil))))
            (.var ctorKey)))) },
    setM "size" [] [] (.send setH "size" []), setM "length" [] [] (.send setH "size" []),
    setM "empty?" [] [] (.send setH "empty?" []),
@@ -15842,12 +15842,13 @@ def enumRestM? (c g : String) : Option MethodDef :=
   | "to_set" => some (enumMethod c "to_set" [] [] toSetE)
   | _ => none
 
-/-- `Struct#values_at` の位置 `w`（`rb_struct_aref` と同じ範囲の検査）。 -/
-def structAtE (xs : List Value) (w : Value) : Except Error Value := do
+/-- `Struct#values_at` の位置 `w`（`rb_struct_aref` と同じ範囲の検査。例外の文の数は `structOutE` と同じ）。 -/
+def structAtE (mode : IntMode) (xs : List Value) (w : Value) : Except Error Value := do
   let i ← numToLongE w
   let n : Int := xs.length
-  let out (how : String) : Except Error Value := .error (.exc "IndexError" s!"offset {i} too {how} for struct(size:{n})")
-  if i < -n then out "small" else if n ≤ i then out "large" else pure (arrIndex xs i)
+  if -n ≤ i ∧ i < n then pure (arrIndex xs i) else
+  let i := if mode = .spinel then i else if 2 ^ 62 ≤ i then i - 2 ^ 63 else if i < -(2 ^ 62) then i + 2 ^ 63 else i
+  .error ((intArgErr? i).getD (.exc "IndexError" s!"offset {i} too {if i < 0 then "small" else "large"} for struct(size:{n})"))
 
 /-- 書き換え（`harness/source_rewrite_ivar_lists.rb`）が、変数に値を入れた順を控える配列を置く変数。 -/
 def ivarOrderKey : String := "@__sr_ivar_order"
@@ -15894,7 +15895,7 @@ def objectCall? (mode : IntMode) (ms : Methods) (c g : String) (v : Value) (ws :
     | some xs, .ref _ a =>
       if isDataH h c then none else
       let vals := xs.map (structField h a)
-      match valuesAtE mode false (structAtE vals) vals 0 ws with
+      match valuesAtE mode false (structAtE mode vals) vals 0 ws with
       | .ok ys => some (.done (allocO "Array" (.arr ys) st))
       | .error e => some (.done (.error e, st))
     | _, _ => none

@@ -28,13 +28,13 @@ class PrChecks
   # 空の行は、テストプログラム集だけが試すもの
   READER_CHECKS = {
     "ast_address.rb" => %w[object-method-check],
-    "ast_private.rb" => %w[missing-method-check object-method-check],
     "ast_block_pass.rb" => %w[block-passing-check block-value-check builtin-block-check instance-exec-check],
     "ast_block_twin.rb" => %w[block-value-check object-order-check],
     "ast_class_body.rb" => %w[body-check],
     "ast_growth.rb" => %w[int-growth-check],
     "ast_instance_exec.rb" => %w[instance-exec-check],
     "ast_pattern.rb" => %w[case-eq-check],
+    "ast_private.rb" => %w[missing-method-check object-method-check own-name-check],
     "ast_regexp.rb" => %w[last-match-check regexp-check],
     "exception_identity.rb" => %w[error-fields-check object-identity-check],
     "fresh_strings.rb" => %w[freeze-check object-identity-check str-edit-check string-form-check string-identity-check],

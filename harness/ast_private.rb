@@ -14,8 +14,9 @@ module SpinelAst
   # 例外の文を直す名前。メッセージを読まなければ空
   def private_call_names(root)
     asked = Set.new
+    named = @growth_source.b.match?(/\b(?:public_send|__send__|send|public_method|method|to_proc|inject|reduce)\b|&/n)
     find_nodes(root, Prism::CallNode, Prism::SymbolNode, Prism::StringNode) do |n|
-      asked << (n.is_a?(Prism::CallNode) ? n.name.to_s : n.unescaped) if !n.is_a?(Prism::CallNode) || n.receiver
+      asked << (n.is_a?(Prism::CallNode) ? n.name.to_s : n.unescaped) if n.is_a?(Prism::CallNode) ? n.receiver : named
       false
     end
     names = @top_stmts.grep(Prism::DefNode).reject(&:receiver).select { asked.include?(_1.name.to_s) }
