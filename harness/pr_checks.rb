@@ -102,6 +102,7 @@ class PrChecks
     "source_rewrite_core_init.rb" => %w[core-reopen-check],
     "source_rewrite_core_ivars.rb" => %w[core-reopen-check implicit-method-check],
     "source_rewrite_core_mixins.rb" => %w[core-reopen-check],
+    "source_rewrite_core_prepends.rb" => %w[core-reopen-check],
     "source_rewrite_core_sends.rb" => %w[runtime-send-check],
     "source_rewrite_core_singleton.rb" => %w[core-class-check core-reopen-check],
     "source_rewrite_core_subclass.rb" => %w[core-base-check core-class-check core-inheritance-check core-reopen-check implicit-method-check],

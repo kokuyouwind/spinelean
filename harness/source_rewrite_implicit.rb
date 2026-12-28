@@ -174,7 +174,7 @@ module SourceRewrite
       (SPELLED.keys + CONVERTS.keys).each do |name|
         ms = @groups[name] or next
         # 定義がそろう前に動く操作は、どの定義を呼ぶかを追わない
-        raise GiveUp unless sub_only?(name) || @flags.key?(name) || loud_before(ms.map { top_index(_1.open) }.max).empty?
+        raise GiveUp unless sub_only?(name) || @flags.key?(name) || unspelled_before?(name, ms.map { top_index(_1.open) }.max)
 
         next equal_calls if name == :==
         next compare_calls if name == :<=>
@@ -190,6 +190,18 @@ module SourceRewrite
           end
         end
       end
+    end
+
+    # トップレベルの last 番目の文より前に動きうるところに、name を中で呼ぶ操作がないか
+    def unspelled_before?(name, last)
+      loud = loud_before(last)
+      return true if loud.empty?
+
+      ops = [name, *SPELLED.fetch(name, []).map(&:to_sym), *CONVERTS[name]]
+      kinds = %w[%interp %block_arg].select { |t| SPELLED.fetch(name, []).include?(t) }.flat_map { |t| TOKENS[t] }
+      called = called_before(last)
+      ops.none? { |o| called.include?(o) } && loud.none? { |i| direct_nodes(i).any? { |n| ops.intersect?(called_names(n)) } } &&
+        @nodes.none? { |n| kinds.any? { |k| n.is_a?(k) } && top_index(n) < last }
     end
 
     # `p x` と、配列と Hash の to_s。どちらも、中身の inspect を呼ぶ

@@ -201,6 +201,7 @@ module SourceRewrite
           when :include
             as.each { |a| out.concat(mixed_in(n, a)) }
             @edits[d] = -> { "" }
+          when :extend then raise GiveUp unless as.all? { |a| empty_module?(n, a) }
           else raise GiveUp
           end
           @edits[d] ||= -> { "" }
@@ -226,7 +227,7 @@ module SourceRewrite
 
     # `private :to_h` で外から呼べなくなった、組み込みのメソッド
     def hidden_native(n, name)
-      raise GiveUp unless n.is_a?(Prism::ClassNode) && core(n.name).method_defined?(name) && !OBJECTS.include?(n.name) && name != :=~ && (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !code.match?(LIBRARY)
+      raise GiveUp unless n.is_a?(Prism::ClassNode) && core(n.name).method_defined?(name) && !OBJECTS.include?(n.name) && name != :=~ && (OPERATORS.include?(name) || name.match?(/\A[a-z_]\w*[?!]?\z/)) && !library?(name)
 
       # 組み込みの操作は、private でもそのまま呼ぶ
       Method.new(n.name, name, nil, name, n)
@@ -252,7 +253,7 @@ module SourceRewrite
       # 呼び分ける関数の中の `=~` は、呼び出し元の `$~` を書かない
       raise GiveUp if name == :=~ && (code.match?(/\$[~&`'+\d]|\blast_match\b|!~|\bString\s*===/n) || @nodes.any?(Prism::MatchWriteNode))
       # ほかの書き換えやライブラリの定義（harness/library_sources/）が足した呼び出しは、置き換える前のメソッドを呼ぶ
-      raise GiveUp if k.method_defined?(name) && code.match?(LIBRARY) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name))
+      raise GiveUp if k.method_defined?(name) && library?(name) && (IMPLICIT_CALLERS.key?(name.to_s) || library_calls?(name))
     end
 
     # ほかの段が足した関数かクラスの中に、name の呼び出しがあるか
@@ -265,6 +266,16 @@ module SourceRewrite
     end
 
     LIBRARY = /__sr_(?:library|stdin|env|out_of_model)/n
+    # RubyConstantPass が足す `RUBY_ENGINE = (__sr_ruby[0] || …).freeze`
+    RUBY_LINE = /\bRUBY_[A-Z_]+ = \(__sr_ruby\[\d+\] \|\| __sr_out_of_model\([^()]*\)\)\.freeze;/n
+
+    # ほかの書き換えやライブラリが足した、name を呼びうる文面があるか
+    def library?(name)
+      return code.match?(LIBRARY) if %i[[] freeze].include?(name)
+
+      @library = code.gsub(RUBY_LINE, "").match?(LIBRARY) if @library.nil?
+      @library
+    end
 
     def general_class?(k) = k <= Module || k.instance_of?(Module) || k.equal?(Object)
 
@@ -340,6 +351,12 @@ module SourceRewrite
       return unless @subs.key?(n.name)
 
       @known.select { |m| m.name == name && @subs.key?(m.klass) && core(n.name) < core(m.klass) }.reverse.max_by { core(_1.klass).ancestors.size }
+    end
+
+    # このファイルに1度だけ書き、ここでしか使わない、中身のないモジュールの名前か
+    def empty_module?(n, a)
+      ms = @nodes.grep(Prism::ModuleNode).select { |m| a.is_a?(Prism::ConstantReadNode) && m.name == a.name }
+      ms.size == 1 && ms[0].body.nil? && ms[0].location.start_offset < n.location.start_offset && @nodes.grep(Prism::ConstantReadNode).none? { |c| c.name == a.name && !c.equal?(a) && !c.equal?(ms[0].constant_path) }
     end
 
     # `class Array; include M; end` の M のメソッド。M は、ここで1度だけ include する、def だけのモジュール
@@ -769,12 +786,15 @@ module SourceRewrite
         raise GiveUp if args.size < 2
 
         "(#{r}[#{args[0...-1].join(", ")}] = #{args[-1]})"
-      when :== then @groups.key?(:==) ? "#{PREFIX}core_equal(#{r}, #{args[0]})" : "(#{r} == #{args[0]})"
+      when :== then redefined?(:==) ? "#{PREFIX}core_equal(#{r}, #{args[0]})" : "(#{r} == #{args[0]})"
       when :! then "(!#{r})"
-      when :<=> then @groups.key?(:<=>) ? "#{PREFIX}core_compare(#{r}, #{args[0]})" : "(#{r} <=> #{args[0]})"
+      when :<=> then redefined?(:<=>) ? "#{PREFIX}core_compare(#{r}, #{args[0]})" : "(#{r} <=> #{args[0]})"
       else "(#{r} #{name} #{args[0]})"
       end
     end
+
+    # name を定義し直したか（private にしただけなら、組み込みの操作は前と同じ）
+    def redefined?(name) = @groups.fetch(name, []).any? { |m| m.node || m.original != name }
 
     # --- 呼び出しの文面 ---
 

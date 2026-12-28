@@ -2073,6 +2073,7 @@ require_relative "source_rewrite_core_evals"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
 require_relative "source_rewrite_core_mixins"
+require_relative "source_rewrite_core_prepends"
 require_relative "source_rewrite_core_sends"
 require_relative "source_rewrite_core_singleton"
 require_relative "source_rewrite_core_subclass"
@@ -2274,6 +2275,7 @@ module SourceRewrite
     BodyRescuePass,      # クラス・モジュールの本体に付いた rescue・ensure（source_rewrite_bodies.rb）
     BodyLocalPass,       # クラス・モジュールの本体のローカル変数（source_rewrite_bodies.rb）
     RangeNewPass,        # `Range.new(a, b)` を `a..b` に（source_rewrite_range_new.rb）
+    CorePrependPass,     # 組み込みのクラスへの `prepend M`（source_rewrite_core_prepends.rb）
     RangeWalkPass,       # `Range#each` の定義し直しと undef（source_rewrite_range_walk.rb）
     SelfRedefinePass,    # 自分を `define_singleton_method` で定義し直すクラスの関数（source_rewrite_self_redefine.rb）
     DefineMethodPass,    # 名前が文面から決まる `define_method`（source_rewrite_define_method.rb）
