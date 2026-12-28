@@ -8,6 +8,7 @@
 # WARM=0 で使わない。
 
 require "tmpdir"
+require_relative "time_limit"
 
 module Warm
   # 待たせておく CRuby の中で動く。依頼は「作業フォルダ\0パス\0出力先\0エラーの出力先\0時間の上限（空なら上限なし）\0警告の段\0先に読み込むファイル…」の1行、答えは終了ステータスの1行
@@ -55,7 +56,7 @@ module Warm
       from_us, @to = IO.pipe
       @from, to_us = IO.pipe
       [@to, @from].each(&:binmode)
-      @pid = if kind == :cruby then spawn({ "LC_ALL" => "C.UTF-8" }, CRUBY, "-e", CRUBY_SERVER, 3 => from_us, 4 => to_us, in: File::NULL)
+      @pid = if kind == :cruby then spawn({ **DEFAULT_STACK, "LC_ALL" => "C.UTF-8" }, CRUBY, "-e", CRUBY_SERVER, 3 => from_us, 4 => to_us, in: File::NULL)
              else spawn(LEAN_RUN, "serve", in: from_us, out: to_us, err: File::NULL, **(mem ? { rlimit_as: mem } : {}))
              end
       from_us.close

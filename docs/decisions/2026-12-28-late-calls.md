@@ -83,6 +83,8 @@ Spinel の期待する出力とは一致するので、`harness/known_difference
 
 ## 検査
 
+- 差分テストは、比べるプログラムにスタックの大きさの環境変数を渡さない（`harness/time_limit.rb` の `DEFAULT_STACK`）。深い AST を読むために
+  広げた大きさが CRuby にも渡り、新しく読めた `stack_overflow_inside_allocation.rb` が 13 GB 使って、同時に動く検査が止められていた
 - `harness/late_call_check.rb`（`make check` の `late-call-check`）: 組み込みのメソッドの名前と受け手の値を乱数で選び、意味論が止まるまでの
   出力が CRuby と同じかを見る。書き換えた形も混ぜる。いつも真を返す `==` の誤りは、この検査が見つけた
 - 前は読めなかった Spinel のテスト 5,465 本を全部動かし、期待する出力と比べた。前から読めていた 11,527 本は、main と AST を比べた
