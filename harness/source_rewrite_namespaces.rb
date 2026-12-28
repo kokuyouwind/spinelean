@@ -498,8 +498,8 @@ module SourceRewrite
           elsif n.name == :<< && !code.match?(STREAMS) || n.name == :+
             @clean ||= {}.compare_by_identity
             @clean[n] = true
-          elsif n.receiver && n.name == :% && !plain?(n.receiver) || n.receiver.nil? && %i[format sprintf].include?(n.name)
-            raise GiveUp if @nodes.of(Prism::StringNode).any? { |s| s.unescaped.b.match?(WIDE) }
+          elsif n.receiver && n.name == :% && !n.receiver.is_a?(Prism::IntegerNode) && !n.receiver.is_a?(Prism::FloatNode) && !(n.arguments&.arguments || []).all? { plain?(_1) } || n.receiver.nil? && %i[format sprintf].include?(n.name)
+            raise GiveUp if @nodes.of(Prism::StringNode).any? { |s| s.unescaped.b.gsub("%%", "").match?(WIDE) }
 
             @edits[n] = -> { unhidden(inner(n)) }
           end

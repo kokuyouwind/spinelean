@@ -103,6 +103,8 @@ module SourceRewrite
       return (absent?(n.name, n) ? n.name.to_s : nil) if n.parent.slice == "Object"
 
       p = resolve(n.parent, scope(n))
+      # トップレベルの Base より先に、include・継承したものの Base が見つかることがある
+      return if p.size == 1 && @defined.fetch(p[0], []).any? { |d| SPACES.include?(d.class) && path(d) != p && !apart?(d, n.parent, nil) }
       return unless @defined[p.last]&.any? { |d| SPACES.include?(d.class) && path(d) == p } || p.size == 1 && core?(p[0])
 
       "#{p.join("::")}::#{n.name}" if absent?(n.name, n, p)
@@ -140,6 +142,7 @@ module SourceRewrite
       @handed ||= @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode).each_with_object(Set[]) do |n, names|
         up = @parent[n]
         next if up.is_a?(Prism::ConstantPathNode) || SPACES.include?(up.class) && up.constant_path.equal?(n)
+        next if up.is_a?(Prism::DefNode) && up.receiver.equal?(n)
         next if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !SELVES.include?(up.name)
 
         n.is_a?(Prism::SelfNode) ? names.merge(scope(n)) : names << n.name
