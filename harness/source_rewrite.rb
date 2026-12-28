@@ -2037,6 +2037,7 @@ require_relative "source_rewrite_block_calls"
 require_relative "source_rewrite_block_delivery"
 require_relative "source_rewrite_bodies"
 require_relative "source_rewrite_body_constants"
+require_relative "source_rewrite_body_objects"
 require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_capital_names"
 require_relative "source_rewrite_case_eq"
@@ -2275,6 +2276,7 @@ module SourceRewrite
     ClassStatementPass,  # 式や繰り返しの中の class の、本体で動く文（source_rewrite_class_statements.rb）
     DynamicDefPass,      # 条件・式・メソッドの中の def と class（source_rewrite_dynamic_defs.rb）
     EarlyNamePass,       # まだ動いていない def の名前（source_rewrite_top_names.rb）
+    BodyObjectPass,      # クラスの本体の `ONE = new(1)`（source_rewrite_body_objects.rb。NamespacePass の前）
     PrivateConstantPass, # `private_constant :K`（source_rewrite_bodies.rb）
     NamespacePass,       # クラス・モジュールの中のクラス・モジュールと、`class A::B`（source_rewrite_namespaces.rb）
     ClassTextPass,       # クラス自身の `def self.name`・`def self.to_s`・`def self.inspect`（source_rewrite_class_texts.rb）
