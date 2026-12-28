@@ -85,7 +85,7 @@ module SourceRewrite
       r = bare(n.receiver)
       return unless r.is_a?(Prism::LocalVariableReadNode) && (d = enclosing(n, Prism::DefNode)) && d.parameters&.block&.name == r.name && bindings(r).size == 1 && !always_given?(d)
 
-      return @edits[n] = -> { stop_text } if changed?(:nil?, :raise)
+      return @edits[n] = -> { stop_text } if changed?(:nil?) || own_raise?
 
       @edits[n] = -> { "(#{r.name}.nil? ? raise(NoMethodError, \"undefined method '#{n.name}' for nil\") : #{inner(n)})" }
     end
@@ -112,12 +112,12 @@ module SourceRewrite
         return unless (f = shape(l.parameters)) && l.parameters.then { |q| !q.is_a?(Prism::BlockParametersNode) || q.parameters.nil? || q.parameters.keywords.empty? }
 
         arity = f[1].positive? || f[2] ? -f[0] - 1 : f[0]
-        return @edits[n] = -> { stop_text } if changed?(:raise)
+        return @edits[n] = -> { stop_text } if own_raise?
 
         @edits[n] = -> { "raise(TypeError, \"default_proc takes two arguments (2 for #{arity.negative? ? -arity - 1 : arity})\")" } if arity != 2 && (arity >= 0 || arity < -3)
       elsif (r = bare(e)).is_a?(Prism::LocalVariableReadNode) && @src.match?(/->|\blambda\b|\bmethod\b/n)
         k = r.name
-        return @edits[n] = -> { stop_text } if changed?(:raise, :lambda?, :arity) || integers_changed?
+        return @edits[n] = -> { stop_text } if own_raise? || changed?(:lambda?, :arity) || integers_changed?
 
         @edits[n] = -> { "(#{kind_tests("#{k}.is_a?(Proc)")} && #{k}.lambda? && #{k}.arity != 2 && (#{k}.arity >= 0 || #{k}.arity < -3) ? raise(TypeError, \"default_proc takes two arguments (2 for \#{#{k}.arity < 0 ? -#{k}.arity - 1 : #{k}.arity})\") : #{inner(n)})" }
       end
@@ -142,6 +142,9 @@ module SourceRewrite
     def method_value?(e)
       e.is_a?(Prism::CallNode) && e.name == :method && e.arguments&.arguments&.size == 1 && (a = e.arguments.arguments[0]).is_a?(Prism::SymbolNode) && !a.unescaped.match?(/\w=\z/)
     end
+
+    # 足した `raise` が自作のものに届きうるか。受け手を書かずに呼ぶので、どのクラスの定義も見る
+    def own_raise? = changed?(:raise) || @nodes.grep(Prism::DefNode).any? { _1.name == :raise }
 
     def stop_text = "#{PREFIX}out_of_model(\"#{WHY}\")"
   end

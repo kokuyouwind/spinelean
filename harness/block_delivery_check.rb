@@ -292,6 +292,32 @@ module DeliveryProgram
       end
       def m(k) = [[1, 2], [3, 4]].map(&k)
       p m(->((a, b)) { a })
+    RUBY,
+    <<~'RUBY',
+      class C
+        def raise(*a) = p(:own)
+        def f(&b) = b.foo
+        def g = Hash.new(&->(x) { x })
+        def h(q) = Hash.new(&q)
+      end
+      [-> { C.new.f }, -> { C.new.g }, -> { C.new.h(->(x) { x }) }].each do |t|
+        p t.call
+      rescue NoMethodError, TypeError => e
+        p e.class
+      end
+    RUBY,
+    <<~'RUBY',
+      class C
+        def raise(*a) = p(:own)
+        def h(x) = x.nosuch
+        def j(k) = 5.foo(&k)
+      end
+      c = C.new
+      [-> { c.h(nil) }, -> { c.j(42) }].each do |t|
+        p t.call
+      rescue NoMethodError, TypeError => e
+        p e.class
+      end
     RUBY
   ].freeze
 
