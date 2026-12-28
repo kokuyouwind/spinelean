@@ -369,7 +369,8 @@ module SpinelAst
   # クラスの関数・本体の中の self
   def class_self(node)
     class_value_check(node)
-    raise Unsupported, "self of the nested class #{module_self_name} (#{loc(node)})" if module_self_name != @ctx[:mod]
+    # NamespacePass の印があれば、名前の見えるところはもう直してある
+    raise Unsupported, "self of the nested class #{module_self_name} (#{loc(node)})" if module_self_name != @ctx[:mod] && !@names_back
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class_const" }, { t: "str", v: @ctx[:mod] }] }
   end
 

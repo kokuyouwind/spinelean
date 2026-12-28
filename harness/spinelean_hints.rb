@@ -250,6 +250,8 @@ module SpineleanHints
       ["クラスの関数（`def self.f`）で `&blk` を受け取る形はまだありません", nil]
     when /\A(\S+) before its definition in the body\z/
       ["本体の定数の式の中では、それより前に定義した関数だけ呼べます（`#{$1}` はまだ定義されていません）", "関数の定義を定数より前に書いてください"]
+    when /\APrism::ConstantPathWriteNode\z/
+      ["クラス・モジュールの定数への代入のうち、このファイルでは読めない形です（`M::K = 値` か、本体の定数が自分のクラスのオブジェクトを作る形）", "トップレベルの定数にしてください"]
     when /\A(\S+)\.new in a constant of a class body\z/, /\Acall of (\S+) in a constant of a class body\z/
       ["クラスの本体の定数の式の中では、このファイルのクラスのオブジェクトを作ったりメソッドを呼んだりする形はまだありません（`#{$1}`）",
        "トップレベルの定数にしてください"]

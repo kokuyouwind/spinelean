@@ -4,24 +4,6 @@ require_relative "source_rewrite_namespaces"
 
 # `Hash.new { |h, k| … }`、`public_send`、`method(:f)` の書き換え（docs/decisions/2026-12-24-helper-methods.md）
 module SourceRewrite
-  # 最初の文の前に定義を置く書き換えが使う手続き
-  module Prelude
-    private
-
-    # `require` の並びの後の、最初の文
-    def first_statement
-      body = @root.statements.body
-      body.find { |s| !(s.is_a?(Prism::CallNode) && s.receiver.nil? && s.name == :require) } || body.last
-    end
-
-    # block が返す文面を、最初の文の前に置く
-    def prepend_definitions(&block)
-      at = first_statement
-      was = @edits[at]
-      @edits[at] = -> { "#{block.call} ".b + (was ? instance_exec(&was) : inner(at)) }
-    end
-  end
-
   # `Hash.new { |h, k| … }`。意味論の Hash は、既定値は持つが、既定値を作るブロックは持たない。
   # ブロックを入れた目印のオブジェクトを既定値にし、`h[k]` を、目印が返ったらブロックを呼ぶ `__sr_at(h, k)` にする
   # （docs/decisions/2026-12-24-helper-methods.md）。`h.default_proc = f` も同じ目印を既定値にし、`h.default_proc` と `h.default` は

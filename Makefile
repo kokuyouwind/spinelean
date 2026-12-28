@@ -145,6 +145,7 @@ check-multi: boundary-int-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
 check-multi: class-body-check
+check-multi: class-form-check
 check-multi: class-statement-check
 check-multi: clock-value-check
 check-multi: constant-block-check
@@ -580,6 +581,11 @@ plain-form-check: $(LEAN_DEP)
 .PHONY: class-body-check
 class-body-check: $(LEAN_DEP)
 	$(CRUBY) harness/class_body_check.rb --seed 1 --count 160
+
+# 入れ子のクラスの名前・モジュールの append_features と initialize・本体の定数の new などのランダムな差分テスト（docs/decisions/2026-12-28-class-body-forms.md）
+.PHONY: class-form-check
+class-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/class_form_check.rb --seed 1 --count 240
 
 # クラス変数、式やループの中の class・def、binding などのランダムな差分テスト（docs/decisions/2026-12-25-class-statements.md）
 .PHONY: class-statement-check

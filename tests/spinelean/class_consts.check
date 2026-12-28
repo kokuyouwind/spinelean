@@ -1,16 +1,4 @@
-spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です（13 か所）
-  4 行目: 本体の定数の式の中では、それより前に定義した関数だけ呼べます（`Base.new` はまだ定義されていません）
-       4 |   K = Base.new
-         → 関数の定義を定数より前に書いてください
-  7 行目: クラスの中で同じ名前の関数・定数を2回定義する形はまだありません
-       7 |   def self.make = 2
-         → どちらかの名前を変えてください
-  8 行目: クラスの関数に `new` という名前は使えません
-       8 |   def self.new = 3
-         → 別の名前にしてください
-  14 行目: すぐ上のクラス `Base` の定数 `LIMIT` を継承して読む形はまだありません
-      14 |   def over = LIMIT
-         → `Base::LIMIT` と書いてください
+spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です（8 か所）
   18 行目: 本体の定数の式の中では、それより前に定義した関数だけ呼べます（`Box.twice` はまだ定義されていません）
       18 |   N = Box.twice(2)
          → 関数の定義を定数より前に書いてください
@@ -34,8 +22,5 @@ spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です�
   40 行目: `private` の後に定義したメソッド `a` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
       40 |   b.a += 1
          → レシーバなしで呼ぶか、`private` の前に定義してください
-  42 行目: `Array.new` に渡せるのは引数1つとブロック `{ |i| ... }` だけです（`&f` で渡す形はまだありません）
-      42 |   Array.new(3, &:itself)
-         → `Array.new(n) { |i| ... }` で書けます
   spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
 exit=1

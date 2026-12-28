@@ -212,7 +212,7 @@ module SourceRewrite
 
     def plan
       removals = @nodes.filter_map { |n| removal(n) }
-      return if removals.empty? || code.match?(SHOWN) || error_parts_read? || helpers_redefined?
+      return if removals.empty? || code.match?(SHOWN) || error_parts_read?(added: false) || helpers_redefined?
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { HOOK_DEFS.include?(_1.name) }
 
       @dead = []
