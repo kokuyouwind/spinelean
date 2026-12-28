@@ -31,7 +31,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.grep(Prism::CallNode).select { |n| (n.block.is_a?(Prism::BlockNode) ? CHUNKS.include?(n.name) || n.name == :produce : SLICES.key?(n.name)) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.block.is_a?(Prism::BlockNode) ? CHUNKS.include?(n.name) || n.name == :produce : SLICES.key?(n.name) || n.name == :chunk && symbol_block?(n) }
       return if calls.empty? || helpers_redefined?
 
       @named = method_names
@@ -44,9 +44,11 @@ module SourceRewrite
 
     def slice(n)
       return if n.receiver.nil? || @named.include?(n.name) || heredocs_in?(n) || n.receiver.slice.match?(/\.lazy\b/)
-      return if n.block.is_a?(Prism::BlockNode) ? n.arguments : own?(n) != true
+      return if n.block.is_a?(Prism::BlockNode) ? n.arguments : own?(n) != true && !(symbol_block?(n) && fixed?(n.receiver))
 
       @used.push("xs", "pattern", SLICES[n.name]) if own?(n)
+      return @edits[n] = -> { "#{text(n.receiver)}.#{n.name} { |x| x.#{n.block.expression.unescaped} }" } if !own?(n) && symbol_block?(n) && fixed?(n.receiver)
+
       if n.safe_navigation?
         t = temp
         @edits[n] = -> { "((#{t} = (#{text(n.receiver)})).nil? ? nil : #{made(n, t)})" }
@@ -75,13 +77,13 @@ module SourceRewrite
     def own?(n)
       up = @parent[n]
       return false unless SLICES.key?(n.name)
-      return false if !n.safe_navigation? && up.is_a?(Prism::CallNode) && up.name == :to_a && up.receiver.equal?(n)
+      return false if !n.safe_navigation? && !n.block.is_a?(Prism::BlockArgumentNode) && up.is_a?(Prism::CallNode) && up.name == :to_a && up.receiver.equal?(n)
 
-      return false if code.match?(REFUSED)
+      return false if refusal? && !replayable?(n, n.receiver)
       return calm?(n.block) if n.block.is_a?(Prism::BlockNode)
 
       as = n.arguments&.arguments || []
-      if n.block then as.empty? && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && n.block.expression.unescaped.match?(/\A[a-z]\w*\??\z/)
+      if n.block then symbol_block?(n)
       else as.size == 1 && ![Prism::SplatNode, Prism::KeywordHashNode].any? { |k| as[0].is_a?(k) }
       end
     end
@@ -89,7 +91,7 @@ module SourceRewrite
     def produce(n)
       as = n.arguments&.arguments || []
       return unless n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Enumerator && as.size <= 1 && as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) }
-      return if (code.match?(REFUSED) && !replayable?(n)) || !calm?(n.block) || heredocs_in?(n)
+      return if (refusal? && !replayable?(n, *n.arguments&.arguments)) || !calm?(n.block) || heredocs_in?(n)
 
       @used << "produce"
       @edits[n] = -> { "#{CLASS}produce.new(#{as.empty? ? "nil, false" : "(#{text(as[0])}), true"}, proc #{text(n.block)}).to_enum(:each)" }
@@ -98,12 +100,33 @@ module SourceRewrite
     PURE = [Prism::BlockNode, Prism::BlockParametersNode, Prism::ParametersNode, Prism::RequiredParameterNode, Prism::StatementsNode, Prism::ArgumentsNode, Prism::ArrayNode,
             Prism::ParenthesesNode, Prism::IntegerNode, Prism::LocalVariableReadNode].freeze
 
-    # 初めから回し直しても同じ値になる produce か（数と、数の演算だけでできている）
-    def replayable?(n)
-      code[REFUSED].match?(/next/n) && !code.match?(Regexp.union(/\b(?:peek|peek_values|next_values|zip|lazy|rewind|to_enum|enum_for|BasicObject|method_missing)\b/n)) &&
-        (n.arguments.nil? || n.arguments.arguments.all? { |a| constant?(a) }) &&
-        descendants(n.block).grep(Prism::LocalVariableReadNode).all? { |x| inner_name?(x, n.block) } &&
-        descendants(n.block).all? { |x| PURE.any? { |k| x.is_a?(k) } || (x.is_a?(Prism::CallNode) && CallPass::BINARY.include?(x.name) && !@named.include?(x.name)) }
+    # `&:even?`
+    def symbol_block?(n) = n.arguments.nil? && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && n.block.expression.unescaped.match?(/\A[a-z]\w*\??\z/)
+
+    # REFUSED に当たる言葉があるか。前の段が `Enumerator.new { … }` を書き換えた `to_enum` は数えない
+    def refusal = @refusal ||= [walked[REFUSED]]
+    def refusal? = !refusal[0].nil?
+    def walked = @walked ||= code.gsub(/(?<=Enumerator#{PREFIX})\d+\.new(?:\([^()]*\))?\.to_enum\(:each\)/n, "")
+
+    # 初めから回し直しても同じ値になるか。from（はじめの値か、並べる Range）とブロックが、数と、数の演算だけでできている
+    def replayable?(n, *from)
+      !walked.match?(/\b(?:peek_values|next_values|zip|rewind|to_enum|enum_for|BasicObject|method_missing|respond_to_missing\?|TracePoint|ObjectSpace)\b/n) &&
+        from.all? { |a| fixed?(a) } && (n.block.is_a?(Prism::BlockArgumentNode) ? n.block.slice == "&:even?" || n.block.slice == "&:odd?" : n.block.is_a?(Prism::BlockNode) && pure?(n.block))
+    end
+
+    def pure?(b)
+      descendants(b).grep(Prism::LocalVariableReadNode).all? { |x| inner_name?(x, b) } &&
+        descendants(b).all? { |x| PURE.any? { |k| x.is_a?(k) } || (x.is_a?(Prism::CallNode) && CallPass::BINARY.include?(x.name) && !@named.include?(x.name)) }
+    end
+
+    # 決まった数か、その Range か、それを1度だけ入れた変数
+    def fixed?(n)
+      case n
+      when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && n.body.body.size == 1 && fixed?(n.body.body[0])
+      when Prism::RangeNode then [n.left, n.right].compact.all?(Prism::IntegerNode)
+      when Prism::LocalVariableReadNode then bindings(n)&.then { |ws| ws.size == 1 && ws[0].is_a?(Prism::LocalVariableWriteNode) && fixed?(ws[0].value) }
+      else constant?(n)
+      end
     end
 
     # ブロック b の引数か。外の変数は、回し直すまでに変わりうる

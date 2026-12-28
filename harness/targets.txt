@@ -328,6 +328,7 @@ tests/programs/p_trace.rb PTrace
 tests/programs/palindrome.rb Palindrome
 tests/programs/parcel_fee.rb ParcelFee
 tests/programs/parcel_labels.rb ParcelLabels
+tests/programs/parcel_postage.rb ParcelPostage
 tests/programs/parcel_quote.rb ParcelQuote
 tests/programs/paren_seq_value.rb ParenSeqValue
 tests/programs/pattern_area.rb PatternArea

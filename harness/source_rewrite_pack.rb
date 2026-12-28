@@ -22,7 +22,7 @@ module SourceRewrite
     def plan
       packs = @nodes.grep(Prism::CallNode).select { |n| pack?(n) }
       unpacks = @nodes.grep(Prism::CallNode).select { |n| unpack?(n) }
-      roots = [(:"#{PREFIX}pack" unless packs.empty?), (:"#{PREFIX}pack_buffer" if packs.any? { buffer(_1) }), (:"#{PREFIX}unpack_all" unless unpacks.empty?)].compact
+      roots = [(:"#{PREFIX}pack" unless packs.empty?), (:"#{PREFIX}pack_buffer" if packs.any? { buffer(_1) || options(_1) }), (:"#{PREFIX}unpack_all" unless unpacks.empty?)].compact
       # 足した関数は、配列や文字列をよけいに作る
       return if roots.empty? || code.match?(/\bGC\s*\.\s*(?:count|stat)\b/n)
 
@@ -32,8 +32,12 @@ module SourceRewrite
       own = @nodes.grep(Prism::DefNode).any? { |n| n.name == :pack && n.receiver.nil? }
       packs.each { |n| pack(n, own) }
       unpacks.each { |n| unpack(n) }
-      prepend_definitions { "def #{PREFIX}pack_plain() = #{!code.match?(CONVERTING)}; #{used.map { |k| "#{library[k][0]};" }.join(" ")} " }
+      prepend_definitions { "def #{PREFIX}pack_plain() = #{!code.match?(CONVERTING)}; #{used.map { |k| "#{library[k][0]};" }.join(" ")} #{OPTIONS if packs.any? { options(_1) }}" }
     end
+
+    # `xs.pack(f, **h)`。`buffer:` のほかの名前は ArgumentError、`buffer: nil` は渡さないのと同じ
+    OPTIONS = "def #{PREFIX}pack_options(xs, f, h); extra = h.keys - [:buffer]; raise(ArgumentError, \"unknown keyword\#{\"s\" if extra.size > 1}: \#{extra.map { |k| k.inspect }.join(\", \")}\") unless extra.empty?; " \
+              "h[:buffer].nil? ? #{PREFIX}pack(xs, f) : #{PREFIX}pack_buffer(xs, f, h[:buffer]); end; ".freeze
 
     # own: pack を定義したクラスがこのファイルにある（受け手が配列かは、動かすまで決まらない）
     def pack(n, own)
@@ -41,6 +45,8 @@ module SourceRewrite
       @edits[n] = lambda do
         x, f = text(n.receiver), text(n.arguments.arguments[0])
         next "#{PREFIX}pack_buffer(#{x}, #{f}, #{value_text(buffer(n))})" if buffer(n)
+
+        next "#{PREFIX}pack_options(#{x}, #{f}, #{hash_text(options(n).elements)})" if options(n)
 
         own ? "(#{list} = #{x}; #{format} = #{f}; #{list}.is_a?(Array) ? #{PREFIX}pack(#{list}, #{format}) : #{list}.pack(#{format}))" : "#{PREFIX}pack(#{x}, #{f})"
       end
@@ -52,7 +58,7 @@ module SourceRewrite
       return false if [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode].any? { n.receiver.is_a?(_1) }
 
       as = n.arguments&.arguments || []
-      return @nodes.grep(Prism::DefNode).none? { |d| d.name == :pack } if buffer(n)
+      return @nodes.grep(Prism::DefNode).none? { |d| d.name == :pack } if buffer(n) || options(n)
 
       as.size == 1 && [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].none? { as[0].is_a?(_1) }
     end
@@ -67,6 +73,12 @@ module SourceRewrite
 
       e = as[1].elements[0]
       e if e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.key.unescaped == "buffer"
+    end
+
+    # buffer のほかの形の、`xs.pack(f, **h)` のキーワード
+    def options(n)
+      as = n.arguments&.arguments || []
+      as[1] if as.size == 2 && as[1].is_a?(Prism::KeywordHashNode) && !as[0].is_a?(Prism::SplatNode) && buffer(n).nil? && splat_hash?(as[1].elements)
     end
 
     # 意味論が持たない書式の `s.unpack(f)`・`s.unpack1(f, offset: i)`

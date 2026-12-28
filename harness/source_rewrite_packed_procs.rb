@@ -7,6 +7,43 @@ require_relative "source_rewrite_procs"
 # 配列・Hash・インスタンス変数などに入れて、呼ぶところが1つに決まらない Proc の、必須でない引数・`*r`・`&b`
 # （docs/decisions/2026-12-25-packed-procs.md）。
 module SourceRewrite
+  # 呼び出しの受け手が、このファイルのクラスから直接作ったオブジェクトか
+  module MadeHere
+    private
+
+    # `K.new(…)` の K
+    def made_class(r)
+      r = unwrap(r)
+      r.receiver.name if r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode)
+    end
+
+    # `K.new(…).f { … }` の f が、K かその上の、このファイルのクラスに書いた def か
+    def made_here?(c)
+      return false if c.receiver.nil? || !@defs.key?(c.name)
+
+      r = unwrap(c.receiver)
+      if r.is_a?(Prism::LocalVariableReadNode)
+        ws = bindings(r) || []
+        return false unless !ws.empty? && ws.all?(Prism::LocalVariableWriteNode) && ws.map { |w| made_class(w.value) }.uniq.size == 1
+
+        r = unwrap(ws[0].value)
+      end
+      return false unless made_class(r) && r.receiver.is_a?(Prism::ConstantReadNode) && !code.match?(/\bdef self\.new\b|\b(?:const_set|remove_const|undef|undef_method|remove_method|prepend|extend|define_singleton_method)\b/n) && (@defs[c.name] || []).none? { |d| d.receiver && !d.receiver.is_a?(Prism::SelfNode) }
+
+      k = r.receiver.name
+      seen = []
+      until seen.include?(k)
+        seen << k
+        ks = @nodes.grep(Prism::ClassNode).select { |x| x.name == k }
+        return false if ks.empty? || CORE_NAMES.include?(k)
+        return true if @defs[c.name].any? { |d| d.receiver.nil? && ks.any? { |x| @parent[@parent[d]].equal?(x) } }
+
+        k = ks.filter_map(&:superclass).then { |us| us.size == 1 && us[0].is_a?(Prism::ConstantReadNode) ? us[0].name : k }
+      end
+      false
+    end
+  end
+
   # ProcPass は、Proc が通る道を文面からたどれるときに、呼ぶところごとに数を合わせる。たどれないときは、この段が、ファイルの中の
   # Proc を全部「値を1つの配列で受け取る」形にそろえ、呼ぶところも全部 `f.call([x, y])` にする。どの Proc がどこへ行っても、受け渡しが合う。
   #
@@ -14,6 +51,7 @@ module SourceRewrite
   # - 組み込みのメソッドに直接渡したブロックは、組み込みのメソッドだけが呼ぶので、そのままにする
   # - 文面に見えないところで Proc を呼ぶもの（curry・define_method など）があるファイルは、書き換えない
   class PackedProcPass < ProcPass
+    include MadeHere
     include Prelude
 
     # Proc を文面に見えないところで呼ぶか、別の Proc を作るもの
@@ -34,7 +72,7 @@ module SourceRewrite
 
     def plan
       @literals = @nodes.of(Prism::BlockNode, Prism::LambdaNode).select { |n| n.is_a?(Prism::BlockNode) || n.is_a?(Prism::LambdaNode) }
-      return if @literals.none? { complex?(_1) } || helpers_redefined? || own_to_a? || code.match?(HIDDEN)
+      return if @literals.none? { complex?(_1) } || helpers_redefined? || own_to_a? || code.match?(HIDDEN) || core_defs?(%i[proc lambda])
 
       @defs = @nodes.grep(Prism::DefNode).group_by(&:name)
       # Enumerable のメソッドは、自作の each に、組み込みのブロックを渡す
@@ -102,8 +140,8 @@ module SourceRewrite
       # `require` したライブラリのメソッドなど、ブロックの呼び方がこのファイルに書いていないもの
       raise GiveUp unless @defs.key?(c.name)
       return false unless BUILTIN[c.name]
-      return false if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode)
-      return true if @defs[c.name].all? { |d| private_top?(d) } || !kind_of(c.receiver).nil?
+      return false if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || made_here?(c)
+      return true if @defs[c.name].all? { |d| private_top?(d) } || !kind_of(c.receiver).nil? || container?(c.receiver)
 
       raise GiveUp
     end
@@ -199,9 +237,10 @@ module SourceRewrite
       if n.name == :to_proc
         raise GiveUp unless as.empty?
         return @edits[n] = -> { text(r) } if seen_block?(r) && !r.is_a?(Prism::NilNode)
-        raise GiveUp unless method_value?(r)
+        return @edits[n] = -> { method_text(r) } if method_value?(r)
 
-        return @edits[n] = -> { method_text(r) }
+        x = temp
+        return @edits[n] = -> { "((#{x} = #{text(r)}).is_a?(Proc) ? #{x} : #{PREFIX}out_of_model(\"to_proc of a value that is not a Proc\"))" }
       end
       raise GiveUp if as.size > 1 || [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { as[0].is_a?(_1) }
 

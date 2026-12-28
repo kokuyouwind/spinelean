@@ -10,7 +10,6 @@ module SourceRewrite
   #   equal?(x)               self.equal?(x)
   #   pp x                    p(__sr_shown(x))
   #   H = Hash; H.new(0)      H = Hash; Hash.new(0)
-  #   { |_a, _a| _a }         { |_a, __sr_1| _a }
   #
   # `alias` と `define_method` を読み替える段より前に置く。`__method__` は、付け替える前の名前を答える。
   class SelfCallPass < Pass
@@ -29,7 +28,6 @@ module SourceRewrite
     private
 
     def plan
-      repeated
       calls = @nodes.grep(Prism::CallNode).reject { |n| heredocs_in?(n) }
       return if calls.empty? || code.match?(/\bBasicObject\b|\brefine\b/n)
 
@@ -37,23 +35,6 @@ module SourceRewrite
         n.receiver ? aliased(n) : bare(n)
       end
       prepend_definitions { shown_text } if @shown
-    end
-
-    # 2度書いた引数 `|_a, _a|` の値は、1つ目のもの。並べて書いた、必須の引数だけを直す（既定の値と分解する引数は、1つ目に代入される）。
-    # 引数の名前を見られるファイルでは直さない
-    def repeated
-      return if code.match?(/\bparameters\b|\blocal_variables\b|\bbinding\b/n)
-
-      @nodes.each do |n|
-        next unless n.respond_to?(:repeated_parameter?) && n.repeated_parameter?
-
-        ps = @parent[n]
-        next unless ps.is_a?(Prism::ParametersNode) && n.is_a?(Prism::RequiredParameterNode)
-        next if descendants(ps).any? { |x| !x.equal?(n) && x.respond_to?(:repeated_parameter?) && x.name == n.name && !(x.is_a?(Prism::RequiredParameterNode) && @parent[x].equal?(ps)) }
-
-        name = temp
-        @edits[n] = -> { name }
-      end
     end
 
     def bare(n)

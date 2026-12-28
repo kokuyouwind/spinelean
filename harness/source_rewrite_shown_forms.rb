@@ -47,10 +47,20 @@ module SourceRewrite
     def class_block(n)
       b = n.block
       return unless b.is_a?(Prism::BlockArgumentNode) && b.expression.is_a?(Prism::SymbolNode) && b.expression.unescaped == "class" && n.receiver && n.arguments.nil?
-      return if defs.key?(n.name) || (n.receiver.is_a?(Prism::CallNode) && n.receiver.name.match?(PAIRS)) || heredocs_in?(n)
+      return if defs.key?(n.name) || (n.receiver.is_a?(Prism::CallNode) && n.receiver.name.match?(PAIRS)) || heredocs_in?(n) || many_yielded?
 
       v = temp
       @edits[n] = -> { "#{text(n.receiver)}#{n.call_operator}#{n.name} { |#{v}| #{v}.class }" }
+    end
+
+    # 値を1つずつ渡すのではない each を持つ Enumerable のクラスがあるか。CRuby の map は、1つ目に、2つ目からを引数として class を呼ぶ
+    def many_yielded?
+      code.match?(/\bEnumerable\b/n) && @nodes.any? do |y|
+        next false unless y.is_a?(Prism::YieldNode) || (y.is_a?(Prism::CallNode) && %i[call yield ()].include?(y.name))
+
+        as = y.arguments&.arguments || []
+        as.size != 1 || as.any?(Prism::SplatNode)
+      end
     end
 
     def order(n)

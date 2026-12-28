@@ -105,6 +105,8 @@ module SourceRewrite
       # 代わりのクラスは `handed` の名前のメソッドを持てないので、それをすぐに呼ぶものは置き換えない
       calls = @nodes.grep(Prism::CallNode).select { |n| stored?(n) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && handed.include?(up.name) && METHODS.key?(up.name)) }
       passed = @nodes.grep(Prism::CallNode).select { |n| passed?(n) }
+      # 代わりのクラスの each は、キーと値を1つずつ渡す。後の段は、必須でない引数のブロックを、値を1つ渡されるものと読む
+      return if calls.any? { |n| PAIRS.include?(n.name) && CHANGES.include?(n.name) } && loose_each?
       return if calls.empty? && passed.empty? || code.match?(REFLECT) || code.match?(MOVED) || original.match?(SHOWN) || reopened? || passes_to_each? || helpers_redefined?
       return if @nodes.grep(Prism::DefNode).any? { |n| n.name == :yield } || code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
@@ -122,6 +124,14 @@ module SourceRewrite
       calls.each { |n| @edits[n] = -> { "#{helper_name(n.name)}(#{[n.receiver, *arguments(n)].map { text(_1) }.join(", ")})" } }
       passed.each { |n| @edits[n] = -> { "#{helper_name(n.name, "passed")}(#{text(n.receiver)}, #{text(n.block.expression)})" } }
       prepend_definitions { (names.map { helper_text(_1) } + passed.map(&:name).uniq.map { passed_text(_1) } + [holder_text(names)]).join("; ") + ";" }
+    end
+
+    def loose_each?
+      @nodes.grep(Prism::CallNode).any? do |n|
+        next false unless n.name == :each && n.block.is_a?(Prism::BlockNode) && (ps = n.block.parameters)
+
+        !ps.is_a?(Prism::NumberedParametersNode) && !ps.is_a?(Prism::ItParametersNode) && ps.parameters && !ps.parameters.compact_child_nodes.all?(Prism::RequiredParameterNode)
+      end
     end
 
     # `x.is_a?(Enumerator)` は、代わりのクラスのオブジェクトでも真
@@ -237,7 +247,7 @@ module SourceRewrite
 
       kinds = { "Array" => ARRAY, "Hash" => HASH, "Range" => RANGE }.select { |_, ms| ms.include?(m) }.keys.map { "r.is_a?(#{_1})" }
       if WALKS.include?(m)
-        kinds = ["r.is_a?(Enumerable) && !r.is_a?(Array) && !r.is_a?(Hash) && !r.is_a?(Enumerator) && !(r.is_a?(Range) && r.begin.is_a?(Integer))#{" && n.is_a?(Integer) && n > 0" if sliced?(m)}"]
+        kinds = ["r.is_a?(Enumerable) && !r.is_a?(Array) && !r.is_a?(Hash) && !r.is_a?(Enumerator) && !(r.is_a?(Range) && r.begin.is_a?(Integer))#{" && n.is_a?(Integer) && n > 0 && n < 1_048_576" if sliced?(m)}"]
         return "def #{helper_name(m)}(r, n) = (#{kinds[0]}) ? #{KLASS}.new(r, '#{m}', n) : r.#{m}(n)" if sliced?(m)
       end
       "def #{helper_name(m)}(r) = (#{kinds.join(" || ")}) ? #{KLASS}.new(r, '#{m}', nil) : r.#{m}"

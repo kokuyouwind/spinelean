@@ -260,9 +260,21 @@ module SourceRewrite
       @nodes.grep(Prism::BlockArgumentNode).all? do |n|
         x = n.expression
         c = @parent[n]
-        next true if x.nil? || x.is_a?(Prism::SymbolNode) || (c.is_a?(Prism::CallNode) && WALKERS[c.name] && !defined_here?(c.name))
+        next true if x.nil? || x.is_a?(Prism::SymbolNode) || (c.is_a?(Prism::CallNode) && (WALKERS[c.name] && !defined_here?(c.name) || only_walks?(c.name)))
 
         x.is_a?(Prism::LocalVariableReadNode) && enclosing(n, Prism::DefNode)&.parameters&.block&.name == x.name
+      end
+    end
+
+    # このファイルのメソッド name が、受け取った `&b` を WALKERS に渡すだけか
+    def only_walks?(name)
+      ds = @nodes.grep(Prism::DefNode).select { |d| d.name == name }
+      ds.any? && !BUILTIN[name] && ds.all? do |d|
+        b = d.parameters&.block&.name
+        b.nil? ? !yields?(d) : descendants(d).none? { |n| n.is_a?(Prism::YieldNode) } && descendants(d).select { |n| n.respond_to?(:name) && n.name == b && n.class.name.include?("LocalVariable") }.all? do |u|
+          up = @parent[u]
+          u.is_a?(Prism::LocalVariableReadNode) && up.is_a?(Prism::BlockArgumentNode) && (c = @parent[up]).is_a?(Prism::CallNode) && WALKERS[c.name] && !defined_here?(c.name)
+        end
       end
     end
 

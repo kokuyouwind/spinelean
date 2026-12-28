@@ -681,7 +681,7 @@ module SourceRewrite
         when Prism::SuperNode, Prism::ForwardingSuperNode then super_call(m, x)
         when Prism::CallNode
           if x.receiver.nil? && !reaches?(m, x.name)
-            if x.name == :block_given? && blk&.name then @edits[x] = -> { "(!#{blk.name}.nil?)" }
+            if x.name == :block_given? && blk&.name then @edits[x] = -> { block_set_text(blk.name) }
             else own_call(m, x)
             end
           end

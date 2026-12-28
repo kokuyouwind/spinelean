@@ -142,6 +142,7 @@ check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: block-delivery-check
 check-multi: block-form-check
+check-multi: block-shape-check
 check-multi: boundary-int-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
@@ -1070,6 +1071,11 @@ rewrite-mix-check: $(LEAN_DEP)
 .PHONY: define-method-check
 define-method-check:
 	$(CRUBY) harness/define_method_check.rb
+
+# 引数とブロックの残りの形のランダムな差分テスト（CRuby と意味論。docs/decisions/2026-12-29-block-shapes.md）
+.PHONY: block-shape-check
+block-shape-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_shape_check.rb --count 400
 
 # モジュールの本体の文の書き換え（harness/source_rewrite_bodies.rb）で、動く順と見えるメソッドが変わらないかの、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-24-module-body.md）
 .PHONY: body-check

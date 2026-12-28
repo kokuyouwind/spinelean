@@ -347,7 +347,18 @@ module SourceRewrite
         return missing ? "(#{r} = #{recv}; #{[*front.map { |a| a.start_with?("*") ? "[#{a}]" : a }, hash].join("; ")}; #{missing}#{refused})" : refused
       end
       h = temp
-      "((#{h} = #{hash}).empty? ? #{call(c, recv, front)} : #{takes ? call(c, recv, [*front, h]) : refused})"
+      # `**h` が空でも、必須でない引数を持つ Proc は、1つの配列を分けない
+      t = temp if %i[call yield === []].include?(c.name) && recv && unsplit_procs?
+      whole = "#{t} = [#{front.join(", ")}]; #{PREFIX}out_of_model(\"an empty **h and one array given to a proc\") if #{t}.size == 1 && #{t}[0].is_a?(Array) && #{recv}.is_a?(Proc); " if t
+      plain = call(c, recv, front)
+      "((#{h} = #{hash}).empty? ? #{whole ? "(#{whole}#{plain})" : plain} : #{takes ? call(c, recv, [*front, h]) : refused})"
+    end
+
+    # 必須の引数だけでない、lambda でないブロックがあるか
+    def unsplit_procs?
+      @nodes.grep(Prism::BlockNode).any? do |b|
+        b.parameters.is_a?(Prism::BlockParametersNode) && (p = b.parameters.parameters) && !p.compact_child_nodes.all? { |x| x.is_a?(Prism::RequiredParameterNode) || x.is_a?(Prism::MultiTargetNode) || x.is_a?(Prism::ImplicitRestNode) }
+      end
     end
 
     # キーワードを取る initialize に届かない `k.new(…, k: v)`。キーワードを取らない initialize と、値を順に取る Struct は、Hash を最後の引数で受け取る
