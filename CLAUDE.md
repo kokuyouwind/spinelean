@@ -157,6 +157,9 @@ CRuby・Spinel・意味論の差分テストで支えます。
 - `make check-pr`（差分に当たる検査）が通ること。最後のコミットのあとに `make local-ci` で流す（通ると記録のコミットを足す。push すると
   PR の `local-ci` が通り、CI の `check` を待たずにマージできる）。PR の説明に結果の要約行を貼る。
   docs/decisions/2026-12-23-local-ci.md・2026-12-24-local-ci-pending.md・2026-12-25-check-pr.md
+- マージの直前に `$CRUBY harness/merge_ready.rb <PR の番号>` を流し、最後に出る命令でマージする。未対応のレビューの指摘、レビュー中、定期レビューの
+  「保留」のどれかがあれば止まる。直すか、済んだことを確かめて `--accept 'キー=理由'`（理由は英語）で通す。いくつかの PR をまとめたときは、
+  元の PR の番号でも流す。docs/decisions/2026-12-28-merge-ready.md
 - いくつかの PR を1つにまとめるときは、マージの前に `$CRUBY harness/rewrite_mix_check.rb --seed <前と違う数> --count 400 --joined 1000` も流す
 - 全部の検査（`make check`）は main で1日2回流す。落ちたら次のマージより先に直す。半日で直せなければ、その形を読まないようにするか、原因の
   PR を取り消す。見つけた形はテストプログラム集に足す。リリースのタグは、`make check` が通ったコミットにだけ付ける

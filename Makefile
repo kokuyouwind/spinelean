@@ -122,6 +122,7 @@ check-static: arg-error-tables
 check-static: ast-threads-check
 check-static: layout-check
 check-static: local-ci-check
+check-static: merge-ready-check
 check-static: pr-checks-check
 check-static: proofs
 check-static: reports-check
@@ -1148,6 +1149,11 @@ ast-threads-check:
 .PHONY: local-ci-check
 local-ci-check:
 	$(CRUBY) harness/local_ci_check.rb
+
+# マージの直前に流す harness/merge_ready.rb が、読み落としがあるときだけ止まるか（にせの gh を使う）
+.PHONY: merge-ready-check
+merge-ready-check:
+	$(CRUBY) harness/merge_ready_check.rb
 
 # PR で流す検査の選び方（harness/pr_checks.rb）の検査
 .PHONY: pr-checks-check
