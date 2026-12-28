@@ -8712,7 +8712,7 @@ local macro "arraySendBody%" : term => `(
     | "include?", [x] => liftE st ((countEqE mode st.heap x xs).map (fun n => .bool (decide (0 < n))))
     | "reverse", [] => allocO "Array" (.arr xs.reverse) st
     -- 書き換えできる String の要素は中身をつなぐ
-    | "join", [] => match arrJoin (xs.map (strDeref st.heap)) "" with
+    | "join", [] | "join", [.nil] => match arrJoin (xs.map (strDeref st.heap)) "" with
       | .ok v => (.ok v, st)
       | .error e => joinObjsO xs "" st (byteJoinO (xs.map (strDeref st.heap)) none e st)
     | "join", [.str sep] => match arrJoin (xs.map (strDeref st.heap)) sep with
