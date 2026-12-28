@@ -598,9 +598,12 @@ module SourceRewrite
         mine = defs_of(n.name)
         next false unless mine.all? { |x| repeats?(x, seen + [d]) }
 
-        (PURE.include?(n.name) && (n.receiver || n.name == :loop)) || !mine.empty? || (reader?(n.name) && n.arguments.nil?)
+        (PURE.include?(n.name) && (n.receiver || n.name == :loop || core_body?(d))) || !mine.empty? || (reader?(n.name) && n.arguments.nil?)
       end
     end
+
+    # 開いた組み込みのクラスのメソッドか。受け手のない呼び出しは、このファイルに同じ名前の def がなければ、組み込みのメソッド
+    def core_body?(d) = container(d).then { |c| c.is_a?(Prism::ClassNode) && CORE_NAMES.include?(c.name) }
 
     def reader?(name) = @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && n.name == :attr_reader && arguments(n).any? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == name.to_s } }
 

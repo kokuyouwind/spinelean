@@ -2069,6 +2069,7 @@ require_relative "source_rewrite_core"
 require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_core_calls"
 require_relative "source_rewrite_core_constants"
+require_relative "source_rewrite_core_equals"
 require_relative "source_rewrite_core_evals"
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_core_init"
@@ -2353,6 +2354,7 @@ module SourceRewrite
     NotEqualPass,        # 組み込みのクラスの `==` を定義し直したファイルの `!=`（source_rewrite_implicit.rb）
     DynamicNewPass,      # 値にしたクラスの `k.new(…) { … }`（source_rewrite_class_values.rb）
     ClassValueCallPass,  # 値にしたクラスの関数の `k.f(…) { … }`（source_rewrite_class_values.rb）
+    CoreEqualsPass,      # `==` を定義し直した MatchData に届く `!=`・`===`・`case`（source_rewrite_core_equals.rb）
     CoreEnumForPass,     # 開き直した組み込みのクラスの中の `to_enum`（source_rewrite_enum_for.rb）
     EmptyReopenPass,     # 中身を外に出して空になった、組み込みのクラスの文（source_rewrite_core_constants.rb）
     CorePass,            # 組み込みのクラスを開いて足したメソッドと、継承したクラス（source_rewrite_core.rb・source_rewrite_core_subclass.rb）

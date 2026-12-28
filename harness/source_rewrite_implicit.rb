@@ -64,6 +64,8 @@ module SourceRewrite
     # 中で呼ぶ操作のうち、呼び出しを文面に書き出せるもの（text_call・proc_call）
     SPELLED = { to_s: %w[%interp puts print join * String to_s], to_proc: %w[%block_arg], inspect: %w[p inspect to_s %interp puts print join String], :== => %w[== include? member? index], :<=> => %w[<=>] }.freeze
 
+    ARITHMETIC = %w[+ - * / % ** & | ^].freeze
+
     # `Float(x)` などが中で呼ぶ変換のメソッドと、返すはずの値のクラス
     CONVERTS = { to_f: :Float, to_r: :Rational, to_c: :Complex }.freeze
 
@@ -99,8 +101,15 @@ module SourceRewrite
       # 鍵が1つの dig は、取り出した値の dig を呼ばない
       when "dig" then name == :dig && calls.any? && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(:dig) } && calls.all? { |n| n.arguments&.arguments&.size == 1 && !n.arguments.arguments[0].is_a?(Prism::SplatNode) }
       # 鍵が Symbol・文字列・整数なら、鍵どうしを `==` で比べない
-      when "%hash" then name == :== && @nodes.grep(Prism::HashNode).all? { |n| n.elements.all? { |e| e.is_a?(Prism::AssocNode) && plain_key?(e.key) } }
-      when "[]" then name == :== && calls.all? { |n| (n.arguments&.arguments || []).all? { |a| plain_key?(a) } } && @nodes.none? { |n| n.class.name.match?(/Index\w*(?:Write|Target)Node/) }
+      when "%hash" then %i[== hash eql?].include?(name) && @nodes.grep(Prism::HashNode).all? { |n| n.elements.all? { |e| e.is_a?(Prism::AssocNode) && plain_key?(e.key) } }
+      when "[]" then %i[== hash eql?].include?(name) && calls.all? { |n| (n.arguments&.arguments || []).all? { |a| plain_key?(a) || (a.is_a?(Prism::RangeNode) && [a.left, a.right].compact.all? { |x| plain_key?(x) }) } } && @nodes.none? { |n| n.class.name.match?(/Index\w*(?:Write|Target)Node/) }
+      # Kernel の `<=>` だけが `==` を呼ぶ。両端が整数の Range は、両端を比べない
+      when "<=>" then name == :== && @opens.any? { |o| core(o.name).equal?(k) && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name == :<=> && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } }
+      # 例外クラスの名前を並べた rescue が呼ぶのは、Module の `===`
+      when "%case" then %i[== === <=>].include?(name) && !(k <= Module) && @nodes.grep(Prism::CaseNode).all? { |n| n.predicate.nil? } && @nodes.grep(Prism::RescueNode).all? { |n| n.exceptions.all?(Prism::ConstantReadNode) }
+      when "%range" then %i[== <=>].include?(name) && @nodes.of(Prism::RangeNode, Prism::FlipFlopNode).all? { |n| n.is_a?(Prism::RangeNode) && [n.left, n.right].all? { |x| x.nil? || x.is_a?(Prism::IntegerNode) } }
+      # 数に直せない相手の inspect を呼ぶのは、例外の文面だけ
+      when *ARITHMETIC then name == :inspect && [NilClass, TrueClass, FalseClass].any? { |c| k.equal?(c) } && calls.all? { |n| number?(n.arguments&.arguments&.first) } && @nodes.all? { |n| !n.respond_to?(:binary_operator) || n.binary_operator.to_s != op || number?(n.value) }
       # このファイルのクラスの new は、自分の initialize を呼ぶだけ
       when "new" then %i[each each_pair to_a to_h inspect].include?(name) && calls.all? { |n| own_class?(n.receiver) || (name == :inspect && (struct_new?(n) || (n.receiver.is_a?(Prism::ConstantReadNode) && (%i[Array Hash String Object].include?(n.receiver.name) || (!CORE_NAMES.include?(n.receiver.name) && !code.match?(/Error|Exception/n)))))) }
       # 組み込みの inspect のうち to_s を呼ぶのは例外だけで、inspect も定義していれば、`__sr_core_inspect` が例外を対象外にする
@@ -174,15 +183,16 @@ module SourceRewrite
       (SPELLED.keys + CONVERTS.keys).each do |name|
         ms = @groups[name] or next
         # 定義がそろう前に動く操作は、どの定義を呼ぶかを追わない
-        raise GiveUp unless sub_only?(name) || @flags.key?(name) || unspelled_before?(name, ms.map { top_index(_1.open) }.max)
+        raise GiveUp unless sub_only?(name) || @flags.key?(name) || unspelled_before?(name, *ms.map { top_index(_1.open) }.minmax)
 
         next equal_calls if name == :==
         next compare_calls if name == :<=>
 
+        first = ms.map { top_index(_1.open) }.min
         @nodes.each do |n|
           case name
           when :to_s then text_call(n)
-          when :to_proc then proc_call(n)
+          when :to_proc then proc_call(n) unless before?(n, first)
           when *CONVERTS.keys then convert_call(n, name)
           when :inspect
             text_call(n) unless @groups.key?(:to_s)
@@ -192,16 +202,20 @@ module SourceRewrite
       end
     end
 
-    # トップレベルの last 番目の文より前に動きうるところに、name を中で呼ぶ操作がないか
-    def unspelled_before?(name, last)
+    # トップレベルの first 番目の文より前に、書いた順に1度だけ動く式か
+    def before?(n, first) = top_index(n) < first && enclosing(n, Prism::DefNode).nil? && at_once?(n)
+
+    # トップレベルの last 番目の文より前に動きうるところに、name を中で呼ぶ操作がないか。最初の定義より前の `a == b` と `&x` は、
+    # 組み込みのまま残す
+    def unspelled_before?(name, first, last)
       loud = loud_before(last)
       return true if loud.empty?
 
       ops = [name, *SPELLED.fetch(name, []).map(&:to_sym), *CONVERTS[name]]
       kinds = %w[%interp %block_arg].select { |t| SPELLED.fetch(name, []).include?(t) }.flat_map { |t| TOKENS[t] }
       called = called_before(last)
-      ops.none? { |o| called.include?(o) } && loud.none? { |i| direct_nodes(i).any? { |n| ops.intersect?(called_names(n)) } } &&
-        @nodes.none? { |n| kinds.any? { |k| n.is_a?(k) } && top_index(n) < last }
+      ops.none? { |o| called.include?(o) } && loud.none? { |i| direct_nodes(i).any? { |n| ops.intersect?(called_names(n)) && !(name == :== && early?(n)) } } &&
+        @nodes.none? { |n| kinds.any? { |k| n.is_a?(k) } && top_index(n) < last && !(name == :to_proc && before?(n, first)) }
     end
 
     # `p x` と、配列と Hash の to_s。どちらも、中身の inspect を呼ぶ
@@ -335,8 +349,10 @@ module SourceRewrite
         own = own_classes(:inspect).map { |c| "r.is_a?(#{c})" }
         # 組み込みの inspect。配列・Hash・Range・Struct は、中身の inspect を呼ぶ。自分を含む配列と Hash は、CRuby と同じく `[...]`・`{...}`
         nest = "#{show}_nest"
+        # 文字列でない値は、その to_s を使う（rb_obj_as_string）
+        shown = @groups.key?(:to_s) ? "" : "#{%w[Array Hash Integer Float Symbol NilClass TrueClass FalseClass].map { |k| "t.is_a?(#{k})" }.join(" || ")} ? #{PREFIX}core_to_s(t) : "
         out[:inspect] = "$#{nest} = []; def #{nest}(r, s); return s if $#{nest}.any? { |v| v.equal?(r) }; begin; $#{nest}.push(r); yield; ensure; $#{nest}.pop; end; end; " \
-                        "def #{show}(r) = (t = #{fn}(r); t.is_a?(String) ? t : #{PREFIX}out_of_model(\"inspect that does not return a String\")); " \
+                        "def #{show}(r) = (t = #{fn}(r); t.is_a?(String) ? t : #{shown}#{PREFIX}out_of_model(\"inspect that does not return a String\")); " \
                         "def #{show}_key(k); return \"\#{#{show}(k)} => \" unless k.is_a?(Symbol); s = k.to_s; return #{PREFIX}out_of_model(\"inspect of a Hash with this key\") unless s.ascii_only?; s.match?(/\\A[A-Za-z_][A-Za-z_0-9]*[?!]?\\z/) ? s + \": \" : s.inspect + \": \"; end; " \
                         "def #{show}_in(r) = r.is_a?(Array) ? #{nest}(r, \"[...]\") { \"[\" + r.map { |v| #{show}(v) }.join(\", \") + \"]\" } : r.is_a?(Hash) ? (r.empty? ? \"{}\" : #{nest}(r, \"{...}\") { \"{\" + r.map { |k, v| #{show}_key(k) + #{show}(v) }.join(\", \") + \"}\" }) : " \
                         "r.is_a?(Range) ? (r.begin.nil? ? \"\" : #{show}(r.begin)) + (r.exclude_end? ? \"...\" : \"..\") + (r.end.nil? ? \"\" : #{show}(r.end)) : " \
@@ -362,8 +378,8 @@ module SourceRewrite
       end
       if @groups.key?(:==)
         # 組み込みの `==`。配列などは要素の `==` を呼ぶ。数と数でない値の比較は、右辺の `==` を呼ぶ
-        # 継承したクラスだけが `==` を定義するなら、配列どうしは要素を前から比べられる
-        rows = @groups[:==].all? { |m| @subs.key?(m.klass) }
+        # 配列と Hash の `==` が組み込みのままなら、配列どうしは要素を前から比べられる
+        rows = @groups[:==].all? { |m| @subs.key?(m.klass) || (!(Array <= core(m.klass)) && !(Hash <= core(m.klass)) && !code.match?(/\b(?:to_ary|to_hash)\b/n)) }
         fn = helper(:==, 1, nil)
         # 数の `==` は、知らない種類の右辺なら、右辺の `==` を呼ぶ
         numbers = "(r.is_a?(Integer) || r.is_a?(Float)) && !x.is_a?(Integer) && !x.is_a?(Float) ? (#{fn}(x, r) ? true : false) : "
@@ -371,6 +387,7 @@ module SourceRewrite
           numbers += "r.is_a?(Rational) && !x.is_a?(Integer) && !x.is_a?(Float) && !x.is_a?(Rational) ? (#{fn}(x, r) ? true : false) : r.is_a?(Complex) ? #{PREFIX}out_of_model(\"== of a Complex\") : "
         end
         array = "r.is_a?(Array) && x.is_a?(Array) ? #{PREFIX}core_same(r, x) : r.is_a?(Hash) && x.is_a?(Hash) ? r.equal?(x) || (r.size == x.size && (r.empty? || r.compare_by_identity? == x.compare_by_identity?) && r.all? { |k, v| x.key?(k) && (v.equal?(x[k]) || #{fn}(v, x[k])) }) : " if rows
+        array += "r.is_a?(Array) || r.is_a?(Hash) ? false : " if rows && !code.match?(/\b(?:to_ary|to_hash)\b/n)
         out[:==] = "#{"def #{PREFIX}core_same(r, x); return true if r.equal?(x); return false if r.size != x.size; i = 0; while i < r.size; return false unless r[i].equal?(x[i]) || #{fn}(r[i], x[i]); i += 1; end; true; end; " if rows}def #{PREFIX}core_equal(r, x) = #{array}r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range) || r.is_a?(Exception) ? " \
                    "#{PREFIX}out_of_model(\"== of a value that compares its parts\") : " \
                    "#{numbers}r == x"
@@ -444,6 +461,9 @@ module SourceRewrite
         any_name = @nodes.grep(Prism::CallNode).any? { |n| CoreFacts::NAMED.include?(n.name) && n.arguments && !name_literal?(n.arguments.arguments[0]) }
         out = EVERYWHERE.dup
         @nodes.each do |n|
+          # CoreEqualsPass が書き出した、定義し直したクラスの値には届かない `===`
+          next if n.is_a?(Prism::CallNode) && n.name == :=== && n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name.start_with?(CoreEqualsPass::HELD)
+
           out.concat((any_name ? mentioned_names(n) : called_names(n)).map(&:to_s))
           TOKENS.each { |t, kinds| out << t if kinds.any? { |k| n.is_a?(k) } }
           out << "%params" if (n.is_a?(Prism::BlockParametersNode) || n.is_a?(Prism::NumberedParametersNode)) && spread?(n)
