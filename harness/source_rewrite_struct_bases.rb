@@ -525,6 +525,14 @@ module SourceRewrite
       d.is_a?(Prism::DefNode) ? !d.receiver.equal?(n) && singleton_def?(d) : !d.nil?
     end
 
+    # クラスを並べた配列の代入 w の変数を、`ks[i].new(…)` だけに使うか
+    def only_made?(w)
+      w.is_a?(Prism::LocalVariableWriteNode) && @nodes.of(Prism::LocalVariableReadNode, Prism::LocalVariableTargetNode).select { _1.name == w.name }.all? do |r|
+        at = @parent[r]
+        at.is_a?(Prism::CallNode) && at.receiver.equal?(r) && at.name == :[] && (c = @parent[at]).is_a?(Prism::CallNode) && c.receiver.equal?(at) && c.name == :new
+      end
+    end
+
     # クラスの値 n を、中身を見せないところだけに使うか
     def unshown?(n)
       up = @parent[n]
@@ -532,6 +540,7 @@ module SourceRewrite
       when Prism::CallNode then up.receiver.equal?(n) && (%i[new [] name to_s === == != equal? members keyword_init? attr_reader attr_accessor private public].include?(up.name) || @nodes.grep(Prism::DefNode).any? { _1.name == up.name })
       when Prism::ArgumentsNode then @parent[up].is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? == != equal? === include?].include?(@parent[up].name)
       when Prism::StatementsNode then @parent[up].is_a?(Prism::EmbeddedStatementsNode)
+      when Prism::ArrayNode then only_made?(@parent[up])
       else [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::WhenNode, Prism::InNode].any? { up.is_a?(_1) }
       end
     end

@@ -1912,7 +1912,14 @@ module SourceRewrite
       names = "[#{sig.kws.map { _1[0].inspect }.join(", ")}]"
       required = sig.kws.select { _1[1] }.map { _1[0].inspect }
       refuse = ->(kind) { "raise(ArgumentError, \"#{kind} keyword\" + (#{bad}.size > 1 ? \"s: \" : \": \") + #{bad}.map { |k| k.inspect }.join(\", \")) unless #{bad}.empty?" }
-      out = ["#{h} = #{hash_text(p.kw[0][1])}"]
+      args = (p.front + p.rest).to_h { |a| [a, text(a)] }
+      # Hash を作る間に変わりうる変数は、先に読んでおく
+      saved = p.kw[0][1].all? { |e| e.is_a?(Prism::AssocNode) ? read_only?(e.key) && read_only?(e.value) : e.value.nil? || read_only?(e.value) || env_copy?(e.value) } ? [] : args.keys.reject { constant?(_1) }
+      out = saved.map do |a|
+        t = temp
+        "#{t} = #{args[a]}".tap { args[a] = t }
+      end
+      out << "#{h} = #{hash_text(p.kw[0][1])}"
       out << "#{bad} = [#{required.join(", ")}] - #{h}.keys" << refuse.("missing") unless required.empty?
       out << "#{bad} = #{h}.keys - #{names}" << refuse.("unknown") unless sig.kwrest
       kws = sig.kws.map do |name, req, dv|
@@ -1920,7 +1927,7 @@ module SourceRewrite
         req ? "#{h}[#{k}]" : "(#{h}.key?(#{k}) ? #{h}[#{k}] : #{constant?(dv) ? text(dv) : UNSET})"
       end
       kws << "#{h}.reject { |k, _| #{names}.include?(k) }" if sig.kwrest
-      "(#{out.join("; ")}; #{join_call(c, c.is_a?(Prism::CallNode) ? c.receiver : nil, p.front.map { text(_1) } + kws + p.rest.map { text(_1) })})"
+      "(#{out.join("; ")}; #{join_call(c, c.is_a?(Prism::CallNode) ? c.receiver : nil, p.front.map { args[_1] } + kws + p.rest.map { args[_1] })})"
     end
 
     def call_text(c, g)
