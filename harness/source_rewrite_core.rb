@@ -933,6 +933,9 @@ module SourceRewrite
         return @edits[n] = -> { m ? invoke(m, recv_text(recv), as.map { argument_text(_1) }) : native(recv_text(recv), n.name, as.map { argument_text(_1) }) }
       end
 
+      # 正規表現を渡しうる呼び出しは、呼び出し元の `$~` を書くので、その場で呼び分ける
+      return split_call(n, recv) if GeneratorPass::MATCHING.include?(n.name) && as.any? { |a| !constant?(a) } && code.match?(/\$[~&`'+\d]|\blast_match\b/n)
+
       fn = helper(n.name, as.size, stage, outside: outside?(n), bare: n.variable_call? && !OBJECTS.include?(choices(n.name, stage).last[0]))
       if n.safe_navigation?
         t = read_only?(n.receiver) ? nil : temp
@@ -1343,6 +1346,7 @@ module SourceRewrite
       when :instance_of?
         a = n.arguments&.arguments
         raise GiveUp unless n.receiver && !n.safe_navigation? && a&.size == 1 && a[0].is_a?(Prism::ConstantReadNode)
+        raise GiveUp if @nodes.grep(Prism::DefNode).any? { _1.name == :instance_of? }
         fn = class_helper
         @edits[n] = -> { "(#{fn}(#{text(n.receiver)}) == #{a[0].name})" }
       when :class
