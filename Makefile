@@ -177,6 +177,7 @@ check-multi: io-buffer-check
 check-multi: keyword-box-check
 check-multi: keyword-form-check
 check-multi: last-match-check
+check-multi: late-call-check
 check-multi: library-check
 check-multi: marshal-object-check
 check-multi: method-table-check
@@ -458,6 +459,12 @@ instance-exec-check: $(LEAN_DEP)
 .PHONY: last-match-check
 last-match-check: $(LEAN_DEP)
 	$(CRUBY) harness/last_match_check.rb --seed 1 --count 150
+
+# 読めない呼び出しを後に延ばす読み方と、`__method__`・`fail`・`pp`・省いた self・値にしたクラスの allocate などの、ランダムな差分テスト
+# （CRuby・意味論。docs/decisions/2026-12-28-late-calls.md）
+.PHONY: late-call-check
+late-call-check: $(LEAN_DEP)
+	$(CRUBY) harness/late_call_check.rb --count 400
 
 # メソッドの値（Method・UnboundMethod）のランダムな差分テスト（docs/decisions/2026-12-25-method-values.md）
 .PHONY: method-value-check

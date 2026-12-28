@@ -228,7 +228,13 @@ module SourceRewrite
         @bare_used = true unless below.all? { own?(m, _1) } && !later?(m, k)
         return rename(n, m)
       end
-      return if @own[m].empty?
+      if @own[m].empty?
+        # 値にしたクラスの `k.allocate`
+        return unless m == :allocate && kind.nil? && n.receiver && arguments(n).empty? && n.block.nil?
+
+        @bare_used = true
+        return choose(n, m)
+      end
       return rename(n, m) if kind && own?(m, k)
       return if kind && (kind.is_a?(Symbol) || subs(k).none? { own?(m, _1) })
 
@@ -251,14 +257,23 @@ module SourceRewrite
         r = n.receiver ? text(n.receiver) : "self".b
         rest = [*arguments(n), n.block].compact.map { text(_1) }.join(", ".b)
         rest = "(#{rest})".b unless rest.empty?
-        "((#{asks(m, t, r)}) ? #{t}.#{NAMES[m]}#{rest} : #{t}.#{m}#{rest})".b
+        "((#{asks(m, t, r)}) ? #{t}.#{NAMES[m]}#{rest} : #{m == :allocate && rest.empty? ? core_allocate(t) : "#{t}.#{m}#{rest}"})".b
       end
+    end
+
+    # 値にした組み込みのクラスの allocate。ほかの値は、意味論の対象外で止まる
+    def core_allocate(t)
+      made = { Array: "[]", Hash: "{}", String: "String.new", Object: "Object.new" }.reject { |k,| spaces.key?(k) }
+      "#{CoreCallPass::UNALLOCATED.first(6).map { |k| "#{t} == #{k}" }.join(" || ")} ? raise(TypeError, \"allocator undefined for \#{#{t}}\") : #{made.map { |k, v| "#{t} == #{k} ? #{v} : " }.join}#{t}.allocate"
     end
 
     # t に入れた受け手 r が、m を自分で定義するクラスか。それらのクラスが全部できてから動く呼び出しなら、クラスどうしを比べる
     # （組み込みのクラスの respond_to? は意味論の対象外）
     def asks(m, t, r)
-      ks = spaces.keys.select { |k| own?(m, k) }
+      # どのクラスも allocate を定義していなければ、raw_allocates が全部のクラスに足す
+      ks = spaces.keys.select { |k| @own[m].empty? ? spaces[k][0].is_a?(Prism::ClassNode) && !CORE_NAMES.include?(k) : own?(m, k) }
+      raise GiveUp if ks.empty?
+
       last = ks.map { spaces[_1][0] }.max_by { _1.location.start_offset }
       made = @root.statements.body.take_while { !_1.equal?(last) }.all? { quiet?(_1) }
       return "(#{t} = #{r}).respond_to?(:#{NAMES[m]})" unless made

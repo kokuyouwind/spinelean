@@ -313,12 +313,12 @@ module SourceRewrite
     def other(t, m)
       return "(%w[Class Module].index(#{t}.class.to_s) ? #{PREFIX}out_of_model(\"a call of #{m} on a class\") : raise(NoMethodError, \"private method '#{m}' called for \#{#{kind_text(t)}}\"))" unless IDS.include?(m)
 
-      "(#{t}.is_a?(Integer) && #{t}.abs < 4611686018427387904 ? 2 * #{t} + 1 : #{t}.nil? ? 8 : #{t} == true ? 20 : #{t} == false ? 0 : #{PREFIX}out_of_model(\"object_id\"))"
+      "(#{t}.is_a?(Integer) && #{t}.abs < 4611686018427387904 ? 2 * #{t} + 1 : #{t}.nil? ? 8 : true == #{t} ? 20 : false == #{t} ? 0 : #{PREFIX}out_of_model(\"object_id\"))"
     end
 
     # 例外の message の、受け手の書き方
     def kind_text(v)
-      "(#{v}.nil? ? \"nil\" : #{v} == true ? \"true\" : #{v} == false ? \"false\" : \"an instance of \#{#{v}.class}\")"
+      "(#{v}.nil? ? \"nil\" : true == #{v} ? \"true\" : false == #{v} ? \"false\" : \"an instance of \#{#{v}.class}\")"
     end
 
     # t に入れた受け手 r が、m を定義したクラスのものか。クラスの定義が全部すむまで何も動かないファイルでは、クラスで調べる

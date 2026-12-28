@@ -2,8 +2,8 @@
 # 意味論が決めない値は `__sr_out_of_model` で止める。1行に1つの文だけを書く。
 
 # 変換のメソッド（to_ary など）を持たないとわかる、組み込みの値か
-def __sr_built_plain?(x) = x.nil? || x == true || x == false || x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(String) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(Range) || x.is_a?(Rational) || x.is_a?(Complex)
-def __sr_built_name(x) = x.nil? ? "nil" : x == true ? "true" : x == false ? "false" : x.class.to_s
+def __sr_built_plain?(x) = x.nil? || true == x || false == x || x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(String) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(Range) || x.is_a?(Rational) || x.is_a?(Complex)
+def __sr_built_name(x) = x.nil? ? "nil" : true == x ? "true" : false == x ? "false" : x.class.to_s
 
 def __sr_try_array(x) = x.is_a?(Array) ? x : nil
 def __sr_try_hash(x) = x.is_a?(Hash) ? x : nil
@@ -224,4 +224,24 @@ def __sr_warning(k) = $__sr_warnings[__sr_warning_key(k)]
 def __sr_warning_set(k, v)
   $__sr_warnings[__sr_warning_key(k)] = v ? true : false
   v
+end
+
+# `pp x` が、幅に関係なく `p x` と同じ1行になるとわかる値なら x。CRuby は 80 桁に収まらない列挙を何行かに分け、改行のある String は行ごとに分ける
+def __sr_shown(x)
+  __sr_out_of_model("pp of this value") unless __sr_flat?(x)
+  __sr_out_of_model("pp of a value that may not fit in one line") if (x.is_a?(Array) || x.is_a?(Hash)) && x.inspect.size > 78
+  x
+end
+
+def __sr_all_shown(xs)
+  xs.each { |x| __sr_shown(x) }
+  xs
+end
+
+def __sr_flat?(x)
+  return true if x.nil? || true == x || false == x || x.class == Integer || x.class == Float || x.class == Symbol
+  return !x.include?("\n") if x.class == String
+  return x.all? { |y| __sr_flat?(y) } if x.class == Array
+  return x.all? { |k, v| __sr_flat?(k) && __sr_flat?(v) } if x.class == Hash
+  false
 end

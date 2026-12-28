@@ -462,7 +462,69 @@ module SpinelAst
     found
   end
 
+  # 呼び出しを1つ読めないためにファイル全体を読めないときは、その呼び出しを、動いたところで対象外で止まるもの（`%oom:`）か、受け手が
+  # 持たなければ NoMethodError になる呼び出しとして読む（docs/decisions/2026-12-28-late-calls.md）。ほかの読み方がなくなってから使うので、
+  # 読めていたファイルの読み方は変わらない
+  LATE_WAYS = %i[all plain unchecked structs records structs_and_records none].freeze
+
   def read_ways(source, path, reread: true)
+    @late_wanted = @late = @late_read = false
+    read_each_way(source, path, reread:)
+  rescue Unsupported
+    raise unless @late_wanted
+
+    late_read(source, path) || raise
+  end
+
+  def late_read(source, path)
+    # 読めなければ、ふだんの読み方の状態に戻す（problems の説明が、ここで読んだものに引きずられないように）
+    kept = instance_variables.to_h { [_1, instance_variable_get(_1)] }
+    @late = true
+    LATE_WAYS.each do |how|
+      out = read_each_way(source, path, reread: false, only: how)
+      @late_read = true
+      return out
+    rescue Unsupported
+      next
+    end
+    kept.each { |k, v| instance_variable_set(k, v) }
+    nil
+  ensure
+    @late = false
+  end
+
+  # 来る前の動きまで変える呼び出し。`exec` と `exit!` は、CRuby がまだ書き出していない出力を捨てる
+  NOT_LATE = %i[exec exit! fork].freeze
+
+  # 組み込みのクラスの private なメソッドのうち、Kernel のもの以外。意味論はないものとして NoMethodError にするので、後に延ばすときは対象外で止める
+  CORE_PRIVATE = %w[_dump _load marshal_dump marshal_load state left convert recv receive import_methods singleton_method_added singleton_method_removed
+                    singleton_method_undefined included extended prepended const_added method_added remove_const method_removed method_undefined
+                    append_features prepend_features refine using extend_object module_function public protected private ruby2_keywords inherited
+                    initialize initialize_copy initialize_dup initialize_clone respond_to_missing? method_missing].freeze
+
+  # 最後に読んだプログラムが、上の読み方でだけ読めたか。止まりうる呼び出しは `problems` が並べる
+  def late_read? = @late_read ? true : false
+
+  # 読めない呼び出しに来た。それを後に延ばして読んでよければ真
+  def late_call?
+    @late_wanted = true
+    @late
+  end
+
+  # 呼び出し node を読む block が Unsupported なら、node を、来たところで対象外で止まるものとして読む。引数を動かす前に止まってもよい
+  # （それまでの出力は同じ）。読みかけの状態は、読む前に戻す
+  def late_stop(node)
+    kept = @late && instance_variables.to_h { [_1, instance_variable_get(_1)] }
+    yield
+  rescue Unsupported => e
+    raise if NOT_LATE.include?(node.name) || !late_call?
+
+    kept.each { |k, v| instance_variable_set(k, v) }
+    { t: "send", recv: { t: "nil" }, name: "%oom:#{e.message.sub(/ \(line \d+\)\z/, "")}", args: [] }
+  end
+
+  # only: この読み方だけを使う
+  def read_each_way(source, path, reread: true, only: nil)
     # docs/decisions/2026-12-24-heap-objects.md: 意味論が中身を持たないメソッドの定義を足した文面。読めなければ、足さずに読む
     filled = SourceRewrite.fill(source)
     rewritten = plain = nil
@@ -473,6 +535,10 @@ module SpinelAst
     ways << :core_time if source.b.match?(/\bTime\b/n)
     # 代わりの Range の Enumerator を読めなければ、ブロックなしの呼び出しを対象外で止める形で読む
     ways.insert(4, :ranges) if source.b.include?("..")
+    if only
+      ways = [only]
+      rewritten = SourceRewrite.apply(source)
+    end
     [false, true].each do |own_eq|
       # docs/decisions/2026-12-25-error-fields.md: 呼ぶ前にメソッドの有無を調べる文を足すと、後の書き換えが読める形にできないことがある。
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
@@ -509,7 +575,7 @@ module SpinelAst
       end
       break unless [source, rewritten, *classed.values].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
-    raise first
+    raise first || Unsupported.new("no other way to read")
   ensure
     @rewritten = @read_own_eq = false
   end
@@ -804,12 +870,41 @@ module SpinelAst
     node.is_a?(Prism::ConstantReadNode) && %i[Rational Complex].include?(node.name)
   end
 
+  # 2度書いた引数 `|_a, _a|` を本体で読むと、1つ目の値になる。意味論は後のものを読むので、読まない（SelfCallPass が名前を分ける）
+  def repeated_parameters(node, scope = nil)
+    scope = node if node.is_a?(Prism::DefNode) || node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+    if node.respond_to?(:repeated_parameter?) && node.repeated_parameter? && scope && find_nodes(scope) { |x| x.is_a?(Prism::LocalVariableReadNode) && x.name == node.name }.any?
+      raise Unsupported, "the parameter #{node.name} written twice (#{loc(node)})"
+    end
+    node.compact_child_nodes.each { repeated_parameters(_1, scope) }
+  end
+
+  # UncaughtThrowError は、引数2つ（タグと値）から作る。意味論はほかの例外と同じに作ってしまうので、作りうる使い方は読まない
+  ASKS_CLASS = %i[is_a? kind_of? instance_of? == != equal? eql?].freeze
+
+  def throw_error_uses(root)
+    nodes = nodes_of(root)
+    asked = nodes.flat_map do |n|
+      case n
+      when Prism::RescueNode then n.exceptions
+      when Prism::WhenNode then n.conditions
+      when Prism::InNode then nodes_of(n.pattern)
+      when Prism::CallNode then ASKS_CLASS.include?(n.name) ? [n.receiver, *n.arguments&.arguments] : []
+      else []
+      end
+    end
+    made = nodes.find { |n| n.is_a?(Prism::ConstantReadNode) && n.name == :UncaughtThrowError && asked.none? { _1.equal?(n) } }
+    raise Unsupported, "UncaughtThrowError as a value (#{loc(made)})" if made
+  end
+
   def read_program(source, path)
     @file = path
     result = Prism.parse(source, filepath: path)
     raise Unsupported, "parse error: #{result.errors.map(&:message).join('; ')}" unless result.success?
 
     root = result.value
+    repeated_parameters(root) if source.b.match?(/\b_\w*\b.*\b_\w*\b/mn)
+    throw_error_uses(root) if source.b.include?("UncaughtThrowError")
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
@@ -2446,7 +2541,7 @@ module SpinelAst
     nil
   end
 
-  # メソッドの中の name が、同じ本体の代入より先に動いて、外側の同じ名前の定数を読みうるか
+  # メソッドや本体の文の中の name が、同じ本体の代入より先に動いて、外側の同じ名前の定数を読みうるか
   def outer_const_first?(name, node)
     return false unless @top_const_names.include?(name) || @class_nodes.key?(name) || @module_defs.key?(name) || Object.const_defined?(name)
 
@@ -2454,7 +2549,10 @@ module SpinelAst
     pos = node.location.start_offset
     here = nodes.index { |n| n.location.start_offset <= pos && pos < n.location.end_offset }
     set = nodes.index { |n| n.is_a?(Prism::ConstantWriteNode) && n.name.to_s == name }
-    return false if here.nil? || set.nil? || set <= here || !nodes[here].is_a?(Prism::DefNode)
+    return false if here.nil? || set.nil? || set <= here
+
+    # 本体の文の中のブロックや lambda は、代入の前にも動きうる
+    return true unless nodes[here].is_a?(Prism::DefNode) || nodes[here].is_a?(Prism::ConstantWriteNode)
 
     nodes[here..set].any? { |n| !n.is_a?(Prism::DefNode) && !find_nodes(n, Prism::CallNode) { |c| c.is_a?(Prism::CallNode) && !(c.receiver.nil? && DECLARATIONS.include?(c.name)) }.empty? }
   end
@@ -3656,7 +3754,7 @@ module SpinelAst
     when Prism::IfNode then if_node(node)
     when Prism::UnlessNode
       { t: "if", cond: expr(node.predicate), then: else_branch(node.else_clause), else: body(node.statements) }
-    when Prism::CallNode then call(node)
+    when Prism::CallNode then late_stop(node) { call(node) }
     when Prism::WhileNode
       # docs/decisions/2026-12-01-do-while-round15.md: `begin ... end while c` は本体を先に1回実行する形（do_while）
       return do_while(node, with_jump(nil) { expr(node.predicate) }) if node.begin_modifier?
@@ -5124,13 +5222,17 @@ module SpinelAst
     return by_n_to_a_call(node) if by_n_to_a?(node)
     return { t: "send", recv: expr(node.receiver), name: "%lit_#{node.name}", args: [] } if lit_min_max?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
+    if (node.block || %i[freeze frozen? hash].include?(node.name)) && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && @private_names.include?(node.name.to_s)
+      raise Unsupported, "call of the private method #{node.name} with a receiver (#{loc(node)})"
+    end
+    if %i[send __send__].include?(node.name) && node.receiver && (sent = node.arguments&.arguments&.first).respond_to?(:unescaped) &&
+       (CORE_PRIVATE.include?(sent.unescaped) || sent.unescaped.start_with?("_enumerable_")) && [@class_methods, @class_fn_names].none? { _1.include?(sent.unescaped) }
+      raise Unsupported, "send of the private method #{sent.unescaped} (#{loc(node)})"
+    end
     # docs/decisions/2026-12-22-freeze.md
     return freeze_call(node) if %i[freeze frozen?].include?(node.name)
     # docs/decisions/2026-12-24-value-object-keys.md
     return conv_call("%hash", expr(node.receiver)) if node.name == :hash && node.receiver && node.arguments.nil? && node.block.nil? && !node.safe_navigation?
-    if node.block && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && @private_names.include?(node.name.to_s)
-      raise Unsupported, "call of the private method #{node.name} with a receiver (#{loc(node)})"
-    end
     # 数でない値の sum など（harness/source_rewrite_value_ops.rb）と、キーを同一性で比べる Hash（harness/source_rewrite_identity_hash.rb）
     @proc_passed ||= :send if SourceRewrite::ValueOpPass.wanted?(node) || node.name == :compare_by_identity
     # `s.split(nil)`・`s.each_byte.sum` など（harness/source_rewrite_strings.rb）
@@ -5520,6 +5622,8 @@ module SpinelAst
       { t: "send", recv: { t: "nil" }, name: "%oom:self.#{name}", args: [] }
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
+      { t: "send", recv: recv, name: name, args: args }
+    elsif !CORE_PRIVATE.include?(name) && !name.start_with?("_enumerable_") && late_call?
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"

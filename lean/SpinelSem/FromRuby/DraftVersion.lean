@@ -10,13 +10,13 @@ open SpinelSem
 def «__sr_clone» : MethodDef where
   name := "__sr_clone"
   params := ["x", "freeze"]
-  body := (.seq (.ite (.orOp (.orOp (.isA (.var "freeze") "NilClass") (.binop .eq (.var "freeze") (.bool true))) (.binop .eq (.var "freeze") (.bool false))) .nil (.raiseC "ArgumentError" (.interp [(.str "unexpected value for freeze: "), (.send .nil "%conv" [(.str "%class"), (.var "freeze")])]))) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.binop .eq (.var "x") (.bool true))) (.binop .eq (.var "x") (.bool false))) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.seq (.ite (.binop .eq (.var "freeze") (.bool false)) (.raiseC "ArgumentError" (.interp [(.str "can't unfreeze "), (.send .nil "%conv" [(.str "%class"), (.var "x")])])) .nil) (.ret (.var "x"))) .nil) (.seq (.ite (.andOp (.isA (.var "x") "Hash") (.notOp (.andOp (.isA (.send (.var "x") "default" []) "NilClass") (.isA (.send (.var "x") "default_proc" []) "NilClass")))) (.send .nil "%oom:clone of a Hash with a default value" []) .nil) (.seq (.assign "copy" (.ite (.isA (.var "x") "Hash") (.send (.hash [.nil]) "merge" [(.var "x")]) (.send (.var "x") "dup" []))) (.seq (.ite (.orOp (.var "freeze") (.andOp (.isA (.var "freeze") "NilClass") (.send .nil "%conv" [(.str "%frozen?"), (.var "x")]))) (.send .nil "%conv" [(.str "%freeze_q"), (.var "copy")]) .nil) (.var "copy"))))))
+  body := (.seq (.ite (.orOp (.orOp (.isA (.var "freeze") "NilClass") (.binop .eq (.bool true) (.var "freeze"))) (.binop .eq (.bool false) (.var "freeze"))) .nil (.raiseC "ArgumentError" (.interp [(.str "unexpected value for freeze: "), (.send .nil "%conv" [(.str "%class"), (.var "freeze")])]))) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.binop .eq (.bool true) (.var "x"))) (.binop .eq (.bool false) (.var "x"))) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.seq (.ite (.binop .eq (.bool false) (.var "freeze")) (.raiseC "ArgumentError" (.interp [(.str "can't unfreeze "), (.send .nil "%conv" [(.str "%class"), (.var "x")])])) .nil) (.ret (.var "x"))) .nil) (.seq (.ite (.andOp (.isA (.var "x") "Hash") (.notOp (.andOp (.isA (.send (.var "x") "default" []) "NilClass") (.isA (.send (.var "x") "default_proc" []) "NilClass")))) (.send .nil "%oom:clone of a Hash with a default value" []) .nil) (.seq (.assign "copy" (.ite (.isA (.var "x") "Hash") (.send (.hash [.nil]) "merge" [(.var "x")]) (.send (.var "x") "dup" []))) (.seq (.ite (.orOp (.var "freeze") (.andOp (.isA (.var "freeze") "NilClass") (.send .nil "%conv" [(.str "%frozen?"), (.var "x")]))) (.send .nil "%conv" [(.str "%freeze_q"), (.var "copy")]) .nil) (.var "copy"))))))
 
 /-- `def __sr_clone_of(x, f)` -/
 def «__sr_clone_of» : MethodDef where
   name := "__sr_clone_of"
   params := ["x", "f"]
-  body := (.seq (.ite (.isA (.var "x") "Draft") (.ret (.send (.var "x") "__sr_own_clone" [(.var "f")])) .nil) (.seq (.ite (.orOp (.orOp (.isA (.var "f") "NilClass") (.binop .eq (.var "f") (.bool true))) (.binop .eq (.var "f") (.bool false))) .nil (.raiseC "ArgumentError" (.interp [(.str "unexpected value for freeze: "), (.send .nil "%conv" [(.str "%class"), (.var "f")])]))) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.seq (.ite (.binop .eq (.var "f") (.bool false)) (.raiseC "ArgumentError" (.interp [(.str "can't unfreeze "), (.send .nil "%conv" [(.str "%class"), (.var "x")])])) .nil) (.ret (.var "x"))) .nil) (.ite (.isA (.var "f") "NilClass") (.call "__sr_clone" [(.var "x"), .nil]) (.call "__sr_clone" [(.var "x"), (.var "f")])))))
+  body := (.seq (.ite (.isA (.var "x") "Draft") (.ret (.send (.var "x") "__sr_own_clone" [(.var "f")])) .nil) (.seq (.ite (.orOp (.orOp (.isA (.var "f") "NilClass") (.binop .eq (.bool true) (.var "f"))) (.binop .eq (.bool false) (.var "f"))) .nil (.raiseC "ArgumentError" (.interp [(.str "unexpected value for freeze: "), (.send .nil "%conv" [(.str "%class"), (.var "f")])]))) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.isA (.var "x") "NilClass") (.isA (.var "x") "TrueClass")) (.isA (.var "x") "FalseClass")) (.isA (.var "x") "Numeric")) (.isA (.var "x") "Symbol")) (.seq (.ite (.binop .eq (.bool false) (.var "f")) (.raiseC "ArgumentError" (.interp [(.str "can't unfreeze "), (.send .nil "%conv" [(.str "%class"), (.var "x")])])) .nil) (.ret (.var "x"))) .nil) (.ite (.isA (.var "f") "NilClass") (.call "__sr_clone" [(.var "x"), .nil]) (.call "__sr_clone" [(.var "x"), (.var "f")])))))
 
 /-- `class Draft` の `def __sr_iv_title(v)` -/
 def Draft.«__sr_iv_title» : MethodDef where
@@ -34,7 +34,7 @@ def Draft.«__sr_iv_note» : MethodDef where
 def Draft.«__sr_copy_clone» : MethodDef where
   name := "__sr_copy_clone"
   params := ["f"]
-  body := (.seq (.ite (.orOp (.orOp (.isA (.var "f") "NilClass") (.binop .eq (.var "f") (.bool true))) (.binop .eq (.var "f") (.bool false))) .nil (.raiseC "ArgumentError" (.interp [(.str "unexpected value for freeze: "), (.send .nil "%conv" [(.str "%class"), (.var "f")])]))) (.seq (.assign "t" (.send (.send .nil "%conv" [(.str "%class"), .self]) "__sr_allocate" [])) (.seq (.send (.var "t") "__sr_iv_title" [(.ivar "@title")]) (.seq (.send (.var "t") "__sr_iv_note" [(.ivar "@note")]) (.seq (.ite (.orOp (.binop .eq (.var "f") (.bool true)) (.andOp (.isA (.var "f") "NilClass") (.send .nil "%conv" [(.str "%frozen?"), .self]))) (.send .nil "%conv" [(.str "%freeze_q"), (.var "t")]) .nil) (.var "t"))))))
+  body := (.seq (.ite (.orOp (.orOp (.isA (.var "f") "NilClass") (.binop .eq (.bool true) (.var "f"))) (.binop .eq (.bool false) (.var "f"))) .nil (.raiseC "ArgumentError" (.interp [(.str "unexpected value for freeze: "), (.send .nil "%conv" [(.str "%class"), (.var "f")])]))) (.seq (.assign "t" (.send (.send .nil "%conv" [(.str "%class"), .self]) "__sr_allocate" [])) (.seq (.send (.var "t") "__sr_iv_title" [(.ivar "@title")]) (.seq (.send (.var "t") "__sr_iv_note" [(.ivar "@note")]) (.seq (.ite (.orOp (.binop .eq (.bool true) (.var "f")) (.andOp (.isA (.var "f") "NilClass") (.send .nil "%conv" [(.str "%frozen?"), .self]))) (.send .nil "%conv" [(.str "%freeze_q"), (.var "t")]) .nil) (.var "t"))))))
 
 /-- `class Draft` の `def initialize(title, note)` -/
 def Draft.«initialize» : MethodDef where
@@ -113,13 +113,13 @@ open SpinelSem
 
 /-- `def __sr_clone(x, freeze)` を翻訳した Lean のコード（引数はローカル変数 `x`, `freeze`）。 -/
 def «__sr_clone» (call : Callee) : RubyM Value := do
-  let _ ← if (← orM (do orM (do isAM "NilClass" (← var "freeze")) (do binop .eq (← var "freeze") (.bool true))) (do binop .eq (← var "freeze") (.bool false))).truthy then (do
+  let _ ← if (← orM (do orM (do isAM "NilClass" (← var "freeze")) (do binop .eq (.bool true) (← var "freeze"))) (do binop .eq (.bool false) (← var "freeze"))).truthy then (do
       pure .nil
     ) else (do
       raiseCM "ArgumentError" (← interp [← strLit "unexpected value for freeze: ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "freeze"]])
     )
-  let _ ← if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do binop .eq (← var "x") (.bool true))) (do binop .eq (← var "x") (.bool false))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))).truthy then (do
-      let _ ← if (← binop .eq (← var "freeze") (.bool false)).truthy then (do
+  let _ ← if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do binop .eq (.bool true) (← var "x"))) (do binop .eq (.bool false) (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))).truthy then (do
+      let _ ← if (← binop .eq (.bool false) (← var "freeze")).truthy then (do
           raiseCM "ArgumentError" (← interp [← strLit "can't unfreeze ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "x"]])
         ) else (do
           pure .nil
@@ -152,13 +152,13 @@ def «__sr_clone_of» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
-  let _ ← if (← orM (do orM (do isAM "NilClass" (← var "f")) (do binop .eq (← var "f") (.bool true))) (do binop .eq (← var "f") (.bool false))).truthy then (do
+  let _ ← if (← orM (do orM (do isAM "NilClass" (← var "f")) (do binop .eq (.bool true) (← var "f"))) (do binop .eq (.bool false) (← var "f"))).truthy then (do
       pure .nil
     ) else (do
       raiseCM "ArgumentError" (← interp [← strLit "unexpected value for freeze: ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "f"]])
     )
   let _ ← if (← orM (do orM (do orM (do orM (do isAM "NilClass" (← var "x")) (do isAM "TrueClass" (← var "x"))) (do isAM "FalseClass" (← var "x"))) (do isAM "Numeric" (← var "x"))) (do isAM "Symbol" (← var "x"))).truthy then (do
-      let _ ← if (← binop .eq (← var "f") (.bool false)).truthy then (do
+      let _ ← if (← binop .eq (.bool false) (← var "f")).truthy then (do
           raiseCM "ArgumentError" (← interp [← strLit "can't unfreeze ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "x"]])
         ) else (do
           pure .nil
@@ -196,7 +196,7 @@ theorem Draft.«__sr_iv_note_eq» (call : Callee) : denote call DraftVersion.Dra
 
 /-- `class Draft` の `def __sr_copy_clone(f)` を翻訳した Lean のコード。 -/
 def Draft.«__sr_copy_clone» (call : Callee) : RubyM Value := do
-  let _ ← if (← orM (do orM (do isAM "NilClass" (← var "f")) (do binop .eq (← var "f") (.bool true))) (do binop .eq (← var "f") (.bool false))).truthy then (do
+  let _ ← if (← orM (do orM (do isAM "NilClass" (← var "f")) (do binop .eq (.bool true) (← var "f"))) (do binop .eq (.bool false) (← var "f"))).truthy then (do
       pure .nil
     ) else (do
       raiseCM "ArgumentError" (← interp [← strLit "unexpected value for freeze: ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "f"]])
@@ -204,7 +204,7 @@ def Draft.«__sr_copy_clone» (call : Callee) : RubyM Value := do
   let _ ← assign "t" (← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← selfVal]) "__sr_allocate" [])
   let _ ← dispatch call (← var "t") "__sr_iv_title" [← ivar "@title"]
   let _ ← dispatch call (← var "t") "__sr_iv_note" [← ivar "@note"]
-  let _ ← if (← orM (do binop .eq (← var "f") (.bool true)) (do andM (do isAM "NilClass" (← var "f")) (do dispatch call .nil "%conv" [← strLit "%frozen?", ← selfVal]))).truthy then (do
+  let _ ← if (← orM (do binop .eq (.bool true) (← var "f")) (do andM (do isAM "NilClass" (← var "f")) (do dispatch call .nil "%conv" [← strLit "%frozen?", ← selfVal]))).truthy then (do
       dispatch call .nil "%conv" [← strLit "%freeze_q", ← var "t"]
     ) else (do
       pure .nil

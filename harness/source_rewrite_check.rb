@@ -143,7 +143,7 @@ def run_text(dir, path, src, streams, record: nil, recording: false, warm: false
     out, err, status = Dir.chdir(sub) { Warm.cruby(File.basename(path), 10, level: streams ? 1 : 0, before: args.each_slice(2).map(&:last)) }
     return [out.b, status, first_error(err.b, streams)] if out
   end
-  out, err, st = Open3.capture3({ "RUBYOPT" => nil, "LC_ALL" => "C.UTF-8", **env }, "timeout", "-k", "1", "40", CRUBY, streams ? "-W1" : "-W0", *args, File.basename(path), chdir: sub, stdin_data: input, binmode: true, **cpu_limit(10))
+  out, err, st = Open3.capture3({ "RUBYOPT" => nil, **DEFAULT_STACK, "LC_ALL" => "C.UTF-8", **env }, "timeout", "-k", "1", "40", CRUBY, streams ? "-W1" : "-W0", *args, File.basename(path), chdir: sub, stdin_data: input, binmode: true, **cpu_limit(10))
   # 上限は CPU 時間で 10 秒（ほかの検査と同時に流しても、混み具合で結果が変わらないように）。眠ったままのプログラムは 40 秒で止める
   return nil if timed_out?(st)
 

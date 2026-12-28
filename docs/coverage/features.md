@@ -185,7 +185,7 @@
 | gets | 🟢 済 | 2 / 2 |  |
 | ARGV | 🟢 済 | 1 / 1 |  |
 | ENV[] | 🟢 済 | 1 / 1 |  |
-| system・バッククォート | 🔴 未 | 0 / 1 | Kernel のメソッド `system` は spinelean の Ruby にありません |
+| system・バッククォート | 🔴 未 | 0 / 1 | 意味論の対象外 |
 
 </details>
 
@@ -443,7 +443,7 @@
 | `codepoints` | 🟢 済 | 2 / 2 |  |
 | `concat` | 🟢 済 | 3 / 3 |  |
 | `count` | 🟢 済 | 2 / 2 |  |
-| `crypt` | 🔴 未 | 0 / 1 | `p(x.crypt("lo"))` 組み込みメソッド `crypt` は spinelean の Ruby にありません |
+| `crypt` | 🔴 未 | 0 / 1 | `p(x.crypt("lo"))` 意味論の対象外 |
 | `dedup` | 🟢 済 | 1 / 1 |  |
 | `delete` | 🟢 済 | 2 / 2 |  |
 | `delete!` | 🟢 済 | 2 / 2 |  |
@@ -1190,7 +1190,7 @@
 | `cause` | 🟢 済 | 1 / 1 |  |
 | `detailed_message` | 🟢 済 | 1 / 1 |  |
 | `exception` | 🟢 済 | 2 / 2 |  |
-| `full_message` | 🔴 未 | 0 / 1 | `p(x.full_message)` 組み込みメソッド `full_message` は spinelean の Ruby にありません |
+| `full_message` | 🔴 未 | 0 / 1 | `p(x.full_message)` 意味論の対象外 |
 | `inspect` | 🟢 済 | 1 / 1 |  |
 | `message` | 🟢 済 | 1 / 1 |  |
 | `set_backtrace` | ⚪ Spinel で動かず | 0 / 0 | `p(x.set_backtrace("x"))` Spinel: 出力が CRuby と違う |

@@ -400,7 +400,7 @@ module SourceRewrite
 
       found = yield
       # このファイルにないモジュールやクラスから、名前の見えない定数を受け継ぐことがある
-      raise Unknown if found == false && foreign?
+      raise Unknown if false == found && foreign?
 
       found
     end
@@ -663,10 +663,10 @@ module SourceRewrite
         v.nil? ? false : (true if v.match?(ALWAYS))
       when Prism::AndNode
         l = truth(n.left)
-        l == false ? false : (truth(n.right) if l)
+        false == l ? false : (truth(n.right) if l)
       when Prism::OrNode
         l = truth(n.left)
-        l == true ? true : (truth(n.right) if l == false)
+        true == l ? true : (truth(n.right) if false == l)
       when Prism::CallNode
         return @found[n].is_a?(String) ? nil : @found[n] if @found.key?(n)
 

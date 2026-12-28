@@ -10,7 +10,7 @@ module JSON
   end
   def self.__sr_scalar(x)
     return "null" if x.nil?
-    return x.to_s if x == true || x == false || x.is_a?(Integer)
+    return x.to_s if true == x || false == x || x.is_a?(Integer)
     return __sr_string(x) if x.is_a?(String)
     return __sr_string(x.to_s) unless x.is_a?(Float)
     s = x.to_s

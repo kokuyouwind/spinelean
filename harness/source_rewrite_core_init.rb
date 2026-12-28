@@ -456,7 +456,7 @@ module SourceRewrite
     # `capacity: c` の c を Integer にできないときの例外。変換が要る値と、大きい値は、意味論の対象外で止める
     CAPACITY = "def #{PREFIX}init_capacity(h); c = h.fetch(:capacity, 0); return if c.is_a?(Integer) && c < 1048576 && c > -1048576; " \
                "raise(TypeError, \"no implicit conversion from nil to integer\") if c.nil?; " \
-               "raise(TypeError, \"no implicit conversion of \#{c == true ? \"true\" : c == false ? \"false\" : c.class} into Integer\") if c == true || c == false || [String, Symbol, Array, Hash].any? { |k| k == c.class }; " \
+               "raise(TypeError, \"no implicit conversion of \#{true == c ? \"true\" : false == c ? \"false\" : c.class} into Integer\") if true == c || false == c || [String, Symbol, Array, Hash].any? { |k| k == c.class }; " \
                "#{PREFIX}out_of_model(\"new with this capacity\"); end".freeze
 
     def definitions

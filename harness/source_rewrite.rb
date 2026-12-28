@@ -2195,6 +2195,7 @@ require_relative "source_rewrite_rescue_values"
 require_relative "source_rewrite_respond"
 require_relative "source_rewrite_ruby_constants"
 require_relative "source_rewrite_same_forms"
+require_relative "source_rewrite_self_calls"
 require_relative "source_rewrite_self_redefine"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_shown_forms"
@@ -2229,6 +2230,7 @@ module SourceRewrite
     BlockDeliveryPass,   # 組み込みのメソッドが lambda とブロックに値を渡すときの、渡し方の違い（source_rewrite_block_delivery.rb。どの読み方でもはじめに使う）
     ProcValuePass,       # Proc の値に、引数の形で決まることを尋ねる書き方（source_rewrite_proc_values.rb。上と同じ）
     UnfrozenLiteralPass, # `# frozen_string_literal: false` のファイルの文字列リテラル（source_rewrite_unfrozen_literals.rb。上と同じ）
+    SelfCallPass,        # `__method__`・`fail`・`pp x`・`equal?(x)`・`H = Hash; H.new`（source_rewrite_self_calls.rb。`alias` の写しを作る前に）
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     ForPass,             # `def each(&k)` のあるファイルの `for`（source_rewrite_for.rb）

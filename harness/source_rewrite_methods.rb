@@ -891,7 +891,7 @@ module SourceRewrite
         "def #{PREFIX}class_of(x); x.is_a?(#{BOUND}) ? Method : x.is_a?(#{UNBOUND}) ? #{module_value("UnboundMethod", "UnboundMethod")} : x.is_a?(#{MODULE}) ? #{oom("the class of a module")} : x.class; end; " \
         "#{(@modules || {}).values.map { |c, v| "#{c} = #{v}; " }.join}" \
         "#{"def #{PREFIX}only_method(x, m); return x if x.is_a?(#{BOUND}) || x.is_a?(#{UNBOUND}); k = \"\#{x.class}\"; k == \"Class\" || k == \"Module\" ? #{oom("a method of Method for a class")} : " \
-        "raise(NoMethodError, \"undefined method '\#{m}' for \#{x.nil? ? \"nil\" : x == true ? \"true\" : x == false ? \"false\" : \"an instance of \#{k}\"}\"); end; " if @nodes.grep(Prism::CallNode).any? { |n| renamed?(n.name) }}" \
+        "raise(NoMethodError, \"undefined method '\#{m}' for \#{x.nil? ? \"nil\" : true == x ? \"true\" : false == x ? \"false\" : \"an instance of \#{k}\"}\"); end; " if @nodes.grep(Prism::CallNode).any? { |n| renamed?(n.name) }}" \
         "#{"def #{PREFIX}text_of(x); x.is_a?(#{BOUND}) || x.is_a?(#{UNBOUND}) || x.is_a?(#{MODULE}) ? x.inspect : x; end; " if shows?}" \
         "#{"def #{PREFIX}eqq_of(m, x); m.is_a?(#{BOUND}) ? m.run1(x) : m === x; end; " if @nodes.grep(Prism::CallNode).any? { |n| n.name == :=== }}def #{PREFIX}holder_of(x); k = \"\#{x.class}\"; k == \"Class\" ? \"#<Class:\#{x}>\" : k == \"Module\" ? #{oom("NameError of a method of a module")} : k; end; def #{PREFIX}no_method(o); #{oom("Object#method of a method outside the semantics")}; end; def #{PREFIX}at1_of(m, i); m.is_a?(#{BOUND}) ? m.run1(i) : m[i]; end; def #{PREFIX}at2_of(m, i, j); m.is_a?(#{BOUND}) ? m.run2(i, j) : m[i, j]; end; " \
         "def #{PREFIX}as_proc(m, n); return n >= 3 ? m.to_proc : m unless m.is_a?(#{BOUND}); return m if n == 4; return ->(x) { m.run1(x) } if n == 1; return ->(x, y) { m.run2(x, y) } if n == 2; #{"return m.as_value if n == 3; " if values?}m.as_lambda; end;#{comparison if compares?}#{composition if code.match?(/>>|<</n)}"
@@ -925,7 +925,7 @@ module SourceRewrite
       test = ->(op) { "#{procs}x.is_a?(#{BOUND}) ? y.is_a?(#{BOUND}) && x.equal_to(y) : x.is_a?(#{UNBOUND}) ? y.is_a?(#{UNBOUND}) && x.same_definition(y) : #{op}" }
       same = operators? ? oom("Method#== in a file that defines an operator") : "x.equal?(y)"
       out = " def #{PREFIX}equal_of(x, y); #{test["x == y"]}; end; " \
-        "def #{PREFIX}one(x, y); return x.class == y.class && x == y if x.nil? || x == true || x == false || x.is_a?(Symbol) || (x.is_a?(Integer) && x.abs < 4611686018427387904); " \
+        "def #{PREFIX}one(x, y); return x.class == y.class && x == y if x.nil? || true == x || false == x || x.is_a?(Symbol) || (x.is_a?(Integer) && x.abs < 4611686018427387904); " \
         "return x.equal?(y) if #{[Integer, Float, Rational, Complex, String, Range].map { "x.is_a?(#{_1})" }.join(" || ")}; " \
         "x.is_a?(Proc) ? #{oom("Method#== of a method of a Proc")} : #{same}; end;"
       out += " def #{PREFIX}eql_of(x, y); #{test["x.eql?(y)"]}; end;" if !operators? || defs?(:eql?) || code.include?("eql?")

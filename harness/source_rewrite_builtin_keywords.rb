@@ -185,7 +185,7 @@ module SourceRewrite
           end
           if !digits.is_a?(Integer) && (x.is_a?(Integer) || x.is_a?(Float))
             raise(TypeError, "no implicit conversion from nil to integer") if digits.nil?
-            raise(TypeError, "no implicit conversion of #{digits == true || digits == false ? digits : digits.class} into Integer") if digits == true || digits == false || digits.is_a?(String) || digits.is_a?(Symbol) || digits.is_a?(Array) || digits.is_a?(Hash)
+            raise(TypeError, "no implicit conversion of #{true == digits || false == digits ? digits : digits.class} into Integer") if true == digits || false == digits || digits.is_a?(String) || digits.is_a?(Symbol) || digits.is_a?(Array) || digits.is_a?(Hash)
             __sr_out_of_model("round(half:) with digits that are not a number") unless digits.is_a?(Float) || digits.is_a?(Rational)
             raise(RangeError, "float #{digits.nan? ? "NaN" : digits > 0 ? "Inf" : "-Inf"} out of range of integer") if digits.is_a?(Float) && (digits.nan? || digits.infinite?)
             raise(RangeError, "float #{__sr_wide_float(digits)} out of range of integer") if digits.is_a?(Float) && (digits >= 9223372036854775808.0 || digits < -9223372036854775808.0)
@@ -288,9 +288,9 @@ module SourceRewrite
       RUBY
       "__sr_clone" => <<~'RUBY',
         def __sr_clone(x, freeze)
-          raise(ArgumentError, "unexpected value for freeze: #{freeze.class}") unless freeze.nil? || freeze == true || freeze == false
-          if x.nil? || x == true || x == false || x.is_a?(Numeric) || x.is_a?(Symbol)
-            raise(ArgumentError, "can't unfreeze #{x.class}") if freeze == false
+          raise(ArgumentError, "unexpected value for freeze: #{freeze.class}") unless freeze.nil? || true == freeze || false == freeze
+          if x.nil? || true == x || false == x || x.is_a?(Numeric) || x.is_a?(Symbol)
+            raise(ArgumentError, "can't unfreeze #{x.class}") if false == freeze
             return x
           end
           __sr_out_of_model("clone of a Hash with a default value") if x.is_a?(Hash) && !(x.default.nil? && x.default_proc.nil?)

@@ -333,6 +333,9 @@ module SourceRewrite
 
     # --- 書き換えてよいか ---
 
+    # RespondPass が名前を変えた自作の `respond_to?` は、元の名前で知らせる
+    def asked(m) = m.to_s == RespondPass::OWN ? "respond_to?" : m
+
     def hidden?(m) = @entries.key?(m) || @singles.key?(m)
 
     def check_names
@@ -429,11 +432,11 @@ module SourceRewrite
         return [] if (cond = single_flag(m, k)).nil?
         raise GiveUp if named_class?
 
-        return [[cond, "private method '#{m}' called for #{spaces[k].first.is_a?(Prism::ModuleNode) ? "module" : "class"} #{k}"]]
+        return [[cond, "private method '#{asked(m)}' called for #{spaces[k].first.is_a?(Prism::ModuleNode) ? "module" : "class"} #{k}"]]
       end
       vis = single_vis(m, k)
       raise GiveUp if ![nil, :public].include?(vis) && named_class?
-      vis.nil? || vis == :public ? [] : [["true", "#{vis} method '#{m}' called for #{spaces[k].first.is_a?(Prism::ModuleNode) ? "module" : "class"} #{k}"]]
+      vis.nil? || vis == :public ? [] : [["true", "#{vis} method '#{asked(m)}' called for #{spaces[k].first.is_a?(Prism::ModuleNode) ? "module" : "class"} #{k}"]]
     end
 
     def single_vis(m, k)
@@ -479,7 +482,7 @@ module SourceRewrite
       # 文面のクラスの名前は、書き換えた to_s を呼ばない
       # `Class.new` のクラスは、番地を表示する
       raise GiveUp if vis.size > 1 || named_class? || ks.any? { _1.start_with?("Class#{PREFIX}") || spaces[_1].first.is_a?(Prism::ModuleNode) }
-      [ks.map { "#{_1} == #{t}" }.join(" || "), "#{vis[0]} method '#{m}' called for class \#{#{shown(t)}}", ks]
+      [ks.map { "#{_1} == #{t}" }.join(" || "), "#{vis[0]} method '#{asked(m)}' called for class \#{#{shown(t)}}", ks]
     end
 
     def flagged_single(m, t)
@@ -487,7 +490,7 @@ module SourceRewrite
       return nil if ks.empty?
       raise GiveUp if named_class? || ks.any? { |k, _| k.start_with?("Class#{PREFIX}") || spaces[k].first.is_a?(Prism::ModuleNode) }
 
-      [ks.map { |k, cond| "#{cond} && #{k} == #{t}" }.join(" || "), "private method '#{m}' called for class \#{#{shown(t)}}", ks.map(&:first)]
+      [ks.map { |k, cond| "#{cond} && #{k} == #{t}" }.join(" || "), "private method '#{asked(m)}' called for class \#{#{shown(t)}}", ks.map(&:first)]
     end
 
     # 値 t のクラスが、いま e の可視性でメソッドを持つか
@@ -521,7 +524,7 @@ module SourceRewrite
 
         "(#{is} ? #{b || "false"} : #{rest})"
       end
-      [cond, "#{vis} method '#{m}' called for an instance of \#{#{shown("#{t}.class")}}", @flags ? [] : es.map(&:owner)]
+      [cond, "#{vis} method '#{asked(m)}' called for an instance of \#{#{shown("#{t}.class")}}", @flags ? [] : es.map(&:owner)]
     end
 
     # 呼ぶ側の self が、protected のメソッドを持つ owner でない条件。いつも owner なら nil

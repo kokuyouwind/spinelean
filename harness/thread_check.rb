@@ -293,9 +293,13 @@ pipes = Array.new(jobs) do |j|
 
         next [i, jitters[path, i].map(&:to_h).uniq.size > 1 ? :races : :unread]
       end
+      late = SpinelAst.late_read?
       got = run_lean(json, "cruby", timeout: 60)
-      bad = jitters[path, i].find { differs[got, _1] }
+      seen = jitters[path, i]
+      bad = seen.find { differs[got, _1] }
       next [i, :bad, "意味論: #{got.show}\nCRuby: #{bad.show}"] if bad
+      # 順によるので読めない `Thread.new` などを、来たら止まるものとして読んだ（docs/decisions/2026-12-28-late-calls.md）
+      next [i, seen.map(&:to_h).uniq.size > 1 ? :races : :unread] if late && got.exc == "LeanOutOfModel"
 
       # Spinel がコンパイルできないプログラムは、CRuby だけで比べる
       first = run_spinel(path, build, timeout: 60)
@@ -321,4 +325,4 @@ n = Hash.new(0).merge(results.map { _1[1] }.tally)
 abort "thread-check: 最後まで比べられたものがありません" if n[:same].zero?
 abort "thread-check: 読めないプログラムの出力が1度も変わりませんでした（切り替わりを差し込めていません）" if n[:races].zero?
 puts "thread-check: ok（#{count} 本を #{runs} 回ずつ。最後まで一致 #{n[:same]} 本、途中で対象外 #{n[:cut]} 本（そこまでは一致）、うち Spinel でも動かした #{results.count { _1[3] }} 本。" \
-     "読めない #{n[:unread] + n[:races]} 本のうち、回によって出力が変わった #{n[:races]} 本。順による手書きの #{fixed.size} 本は、どれも最後まで動かない）"
+     "読めないか、Thread のところで止まる #{n[:unread] + n[:races]} 本のうち、回によって出力が変わった #{n[:races]} 本。順による手書きの #{fixed.size} 本は、どれも最後まで動かない）"

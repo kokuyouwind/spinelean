@@ -17,7 +17,10 @@ module SourceRewrite
     CAUGHT = %w[Exception StandardError LocalJumpError].freeze
     LAMBDAS = %i[lambda define_method define_singleton_method].freeze
     # 投げる例外が持たないものと、文面の外から変数や引数の形を見るもの
-    ASKED = /\b(?:exit_value|reason|parameters|eval|binding)\b/n
+    ASKED = /\b(?:parameters|eval|binding)\b/n
+    # 最後に投げた LocalJumpError の [reason, exit_value]
+    LAST = "$#{PREFIX}jump"
+    FIELDS = { reason: 0, exit_value: 1 }.freeze
     # ブロックを、呼び出しが終わるまでにしか動かさない組み込みのメソッド
     WALKS = %i[each each_with_index each_with_object each_pair each_key each_value each_char each_byte each_line each_slice each_cons each_index each_entry
                reverse_each map flat_map collect select filter reject find detect find_index index any? all? none? one? count sum inject reduce
@@ -27,7 +30,7 @@ module SourceRewrite
     def self.better?(source) = source.b.match?(/\brescue\b/n) && source.b.match?(/\b(?:break|return)\b/n) && new(source, Prism.parse(source).value, nil).jumps?
 
     def jumps?
-      catches? && !code.match?(ASKED) && sites.any? && @nodes.of(Prism::DefNode, Prism::SymbolNode).none? { |n| (n.is_a?(Prism::DefNode) && n.name == :raise) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "raise") }
+      catches? && !code.match?(ASKED) && fields && sites.any? && @nodes.of(Prism::DefNode, Prism::SymbolNode).none? { |n| (n.is_a?(Prism::DefNode) && n.name == :raise) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "raise") }
     rescue GiveUp
       false
     end
@@ -40,16 +43,46 @@ module SourceRewrite
       names = {}.compare_by_identity
       sites.each do |jump, home|
         live = home && (names[home] ||= "#{LIVE}#{@counter.n += 1}")
-        message = jump.is_a?(Prism::BreakNode) ? "break from proc-closure" : "unexpected return"
+        kind, message = jump.is_a?(Prism::BreakNode) ? [":break", "break from proc-closure"] : [":return", "unexpected return"]
         @edits[jump] = lambda do
-          value = jump.arguments ? "(#{jump.arguments.arguments.size == 1 ? text(jump.arguments.arguments[0]) : "[#{render_list(jump)}]"}); " : ""
+          value = jump.arguments ? "(#{jump.arguments.arguments.size == 1 ? text(jump.arguments.arguments[0]) : "[#{render_list(jump)}]"})" : ""
+          value = fields.any? ? "#{LAST} = [#{kind}, #{value.empty? ? "nil" : value}]; " : value.empty? ? "" : "#{value}; "
           gone = "#{value}raise(LocalJumpError, \"#{message}\")"
           live ? "if #{live} then #{inner(jump)} else #{gone} end" : "(#{gone})"
         end
       end
       names.each { |home, live| keep(home, live) }
+      fields.group_by { |_, r| r }.each { |r, asked| read_fields(r, asked.map(&:first)) }
     rescue GiveUp
       @edits.clear
+    end
+
+    # `e.reason`・`e.exit_value` と、その e を受け取った、LocalJumpError だけの rescue の並び。ほかの使い方があれば nil
+    def fields
+      return @fields if defined?(@fields)
+
+      asked = @nodes.grep(Prism::CallNode).select { FIELDS.key?(_1.name) }
+      found = asked.filter_map do |n|
+        r = enclosing(n, Prism::RescueNode)
+        e = r&.reference
+        next unless n.arguments.nil? && n.block.nil? && !n.safe_navigation? && n.receiver.is_a?(Prism::LocalVariableReadNode) && e.is_a?(Prism::LocalVariableTargetNode) && e.name == n.receiver.name
+        next unless r.exceptions.map(&:slice) == %w[LocalJumpError] && r.statements && !heredocs_in?(r.statements)
+        next if descendants(r.statements).any? { |w| w.respond_to?(:name) && w.name == e.name && w.class.name.match?(/LocalVariable\w*(?:Write|Target)|Parameter/) } || enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) != enclosing(r, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+
+        [n, r]
+      end
+      # 自分のメソッドの reason かもしれないものや、文字列で書いた名前があれば、やめる
+      made = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |c| c.name == :LocalJumpError && !@parent[c].is_a?(Prism::RescueNode) }
+      @fields = found.size == asked.size && (asked.empty? || !made) && code.scan(/\b(?:exit_value|reason)\b/n).size == asked.size ? found : nil
+    end
+
+    # rescue に入ったところで値を取っておく。組み込みのメソッドが投げたもの（`yield` に渡すブロックがないなど）なら対象外
+    def read_fields(r, asked)
+      kept = temp
+      @edits[r.statements] = lambda do
+        "#{kept} = #{LAST}; #{PREFIX}out_of_model(\"a LocalJumpError that a built-in method raised\") unless [\"break from proc-closure\", \"unexpected return\"].include?(#{r.reference.name}.message); #{inner(r.statements)}"
+      end
+      asked.each { |n| @edits[n] = -> { "#{kept}[#{FIELDS[n.name]}]" } }
     end
 
     def render_list(jump) = inner(jump.arguments)
