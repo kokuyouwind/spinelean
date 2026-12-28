@@ -15,9 +15,11 @@
 # 後から付いた別の指摘や判定までは通さない。
 # 通ったら、理由を書いたマージのメッセージを build/merge-ready/ に置き、いま確かめた先頭のコミットだけをマージする命令を出す。
 #
+# いくつかの PR をまとめたときに元の PR で付けた理由は、まとめた PR のメッセージには入らない。まとめた PR の説明に書く。
 # 枠の上限・休止・ファイル数の上限で CodeRabbit が見なかったときは止めず、「未レビュー」と出す。
 
 require "cgi/escape"
+require "digest"
 require "fileutils"
 require "json"
 require "open3"
@@ -26,7 +28,8 @@ Encoding.default_external = Encoding::UTF_8
 module MergeReady
   CODERABBIT = "coderabbitai[bot]"
   LAYOUT = "<!-- actionable-findings-layout:v1 -->"
-  VERDICT = /\A(?:定期レビュー(?:判定|追記)?|訂正)\s*[（(:：]/
+  # 判定を書いたコメントの書き出し。「定期レビューの保留の理由は済ませました」のような、スレッドからの返事は除く
+  VERDICT = /\A\s*(?:定期レビュー(?!の)|訂正|保留(?!の)|マージしません|マージ不可)/
   PASS = /通過|合格|マージ(?:します|可(?!否))/
   HOLD = /保留|マージしません|マージ不可/
   # GitHub から読んだもの。pr のほかは配列
@@ -47,9 +50,9 @@ module MergeReady
   end
 
   def body_stops(facts)
-    posted = facts.comments.filter_map { _1["body"][/cr-comment:v1:(\h+)/, 1] }
+    posted = facts.comments.select { _1["user"]["login"] == CODERABBIT }.filter_map { _1["body"][/cr-comment:v1:(\h+)/, 1] }
     facts.reviews.filter_map do |r|
-      next if r["body"].to_s.empty? || r["user"]["login"] == owner(facts) || r["state"] == "APPROVED"
+      next if r["body"].to_s.empty? || r["user"]["login"] == owner(facts) || (r["state"] == "APPROVED" && !r["body"].include?(LAYOUT))
 
       found = body_findings(r["body"], posted)
       next if found.empty?
@@ -96,11 +99,13 @@ module MergeReady
   end
 
   def verdict_stop(facts)
-    last = (facts.reviews + facts.posts).select { _1["user"]["login"] == owner(facts) && _1["body"].to_s.match?(VERDICT) }.max_by { at(_1) }
-    line = last && last["body"].lines.first.strip
+    # オーナーのアカウントのレビューで本文のあるものは、書き出しが違っても判定とみなす。読めなければ止まる
+    last = (facts.reviews.reject { _1["body"].to_s.strip.empty? } + facts.posts.select { _1["body"].to_s.match?(VERDICT) })
+           .select { _1["user"]["login"] == owner(facts) }.max_by { at(_1) }
+    line = last && last["body"].strip.lines.first.strip
     return if line.nil? || (line.match?(PASS) && !line.match?(HOLD))
 
-    reasons = last["body"].lines.drop(1).map(&:strip).reject(&:empty?).map { "\n      #{_1}" }.join
+    reasons = last["body"].strip.lines.drop(1).map(&:strip).reject(&:empty?).map { "\n      #{_1}" }.join
     Stop["hold:#{last["id"]}", "定期レビューの最新の判定（#{at(last)}、いまの先頭は #{head(facts)}）が「マージする」でない\n      #{line}#{reasons}"]
   end
 
@@ -166,9 +171,11 @@ module MergeReady
       exit 1
     end
 
-    file = "build/merge-ready/#{number}.txt"
+    text = message(facts, reasons.slice(*passed.map(&:key)))
+    # 名前に中身のハッシュを入れる。後から別の理由で流しても、先に出した命令の理由は変わらない
+    file = "build/merge-ready/#{number}-#{Digest::SHA256.hexdigest(text)[0, 8]}.txt"
     FileUtils.mkdir_p(File.dirname(file))
-    File.write(file, message(facts, reasons.slice(*passed.map(&:key))))
+    File.write(file, text)
     puts "merge-ready: 止まる理由はない。続けて次を流す（先頭のコミットが変わっていたら GitHub が断る）",
          "  gh api -X PUT repos/#{repo}/pulls/#{number}/merge -f sha=#{facts.pr["head"]["sha"]} -F commit_message=@#{file}"
   end

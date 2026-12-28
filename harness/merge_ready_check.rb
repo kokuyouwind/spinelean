@@ -66,8 +66,8 @@ def merge_ready(*args, state: "open", draft: false, runs: [DONE], threads: [], c
     system("git", "init", "-q", "#{dir}/repo", exception: true)
     system("git", "-C", "#{dir}/repo", "remote", "add", "origin", "https://example.com/o/r.git", exception: true)
     out, st = Open3.capture2e({ "PATH" => "#{dir}/bin:#{ENV.fetch("PATH")}" }.merge(env), RbConfig.ruby, "harness/merge_ready.rb", "7", *args, chdir: "#{dir}/repo")
-    file = "#{dir}/repo/build/merge-ready/7.txt"
-    [st.success?, out.scan(/^  止める (\S+): /).flatten, out, (File.read(file) if File.exist?(file))]
+    file = out[%r{commit_message=@(\S+)}, 1]
+    [st.success?, out.scan(/^  止める (\S+): /).flatten, out, (File.read("#{dir}/repo/#{file}") if file)]
   end
 end
 
@@ -97,6 +97,10 @@ expect("本文だけの設計の指摘", ["review:1"], reviews: [review(1, RABBI
 expect("本文だけの、行に付かない指摘", ["review:1"], comments: [comment(11)], threads: [thread(11, true)],
                                        reviews: [review(1, RABBIT, layout(INLINE, "</li>\n", BODY_ONLY))], says: "指摘 1 件")
 expect("行へのコメントが付かなかった指摘", ["review:1"], reviews: [review(1, RABBIT, layout(INLINE, "</li>\n</ol>\n"))], says: "- 行への指摘")
+expect("ほかの人が写した目印では、本文の指摘を消さない", ["review:1"], comments: [comment(11).merge("user" => OWNER)], threads: [thread(11, true)],
+                                                       reviews: [review(1, RABBIT, layout(INLINE, "</li>\n</ol>\n"))])
+expect("承認と一緒に書かれた本文だけの指摘", ["review:1"], reviews: [review(1, RABBIT, layout(ARCHITECTURE), state: "APPROVED")])
+expect("人の承認の本文は指摘とみなさない", [], reviews: [review(1, { "login" => "someone" }, "LGTM", state: "APPROVED")])
 expect("形の変わったレビューは通さない", ["review:1"], reviews: [review(1, RABBIT, "## Findings\n\n新しい形")], says: "読み取れない")
 expect("中身を数えられないレビューも通さない", ["review:1"], reviews: [review(1, RABBIT, layout("#### Other\n"))], says: "読み取れない")
 expect("続きのレビューと、返事のレビューは数えない", [], reviews: [review(1, RABBIT, "**Review continued from previous batch...**"), review(2, RABBIT, ""), review(3, OWNER, "")])
@@ -106,6 +110,9 @@ expect("マージするの後に保留に変わった", ["hold:2"], reviews: [re
 expect("コメントの訂正で保留に変わった", ["hold:9"], reviews: [review(1, OWNER, "定期レビュー（head aaaa）: 通過、マージします。")],
                                           posts: [post(9, "訂正（head aaaa）: レビュー自体は通過ですが、マージは保留します。", "2026-01-01T00:00:05Z")])
 expect("読み取れない判定は通さない", ["hold:1"], reviews: [review(1, OWNER, "定期レビュー（head aaaa）: 変更をすべて確認しました。")])
+expect("書き出しの違う保留のレビュー", ["hold:2"], reviews: [review(1, OWNER, "定期レビュー（head aaaa）: マージします。"), review(2, OWNER, "保留")])
+expect("書き出しの違う保留のコメント", ["hold:9"], reviews: [review(1, OWNER, "定期レビュー（head aaaa）: マージします。")], posts: [post(9, "保留します。", "2026-01-01T00:00:05Z")])
+expect("判定のないレビューは通さない", ["hold:1"], reviews: [review(1, OWNER, "変更をすべて確認しました。")])
 expect("判定でないコメントは見ない", [], reviews: [review(1, OWNER, "定期レビュー（head aaaa）: マージします。")], posts: [post(9, "定期レビューの保留の理由は済ませました。", "2026-01-01T00:00:05Z")])
 expect("理由を書いて通す", [], "--accept", "hold:1=local-ci has passed since", reviews: [HOLD],
                        message: "Add x\n\nMerge-ready notes:\n- hold:1: local-ci has passed since")
