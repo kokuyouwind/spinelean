@@ -4,53 +4,53 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 9905 | 58.5% |
-| 不一致 | 0 | 0.0% |
-| 仕様差 | 31 | 0.2% |
-| fuel 切れ | 79 | 0.5% |
-| 意味論の対象外 | 1232 | 7.3% |
-| 読めない | 5674 | 33.5% |
+| 一致 | 10153 | 60.0% |
+| 不一致 | 1 | 0.0% |
+| 仕様差 | 32 | 0.2% |
+| fuel 切れ | 81 | 0.5% |
+| 意味論の対象外 | 1189 | 7.0% |
+| 読めない | 5465 | 32.3% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 427 |
 | Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 402 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 169 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 168 |
-| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 107 |
+| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 396 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 175 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 171 |
 | block on a constant | 105 |
-| Prism::DefNode | 91 |
-| クラスに使えないメソッド名 | 91 |
-| class body Prism::SingletonClassNode | 90 |
-| Prism::SingletonClassNode | 79 |
+| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 103 |
+| クラスに使えないメソッド名 | 94 |
+| class body Prism::SingletonClassNode | 91 |
+| Prism::DefNode | 83 |
+| Prism::SingletonClassNode | 80 |
 | どの順に切り替わっても結果が同じだと、文面から言えないスレッドです | 75 |
 | Prism::ClassNode | 70 |
-| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 64 |
-| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 61 |
-| class body call private | 57 |
+| このキーワード引数はまだ読めません（`random:`・`in:` など対応していないもの、受け手のメソッドが文面から決まらないもの） | 59 |
+| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 58 |
+| class body call private | 48 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| equal? of values whose identity is not in the semantics | 24 |
+| equal? of values whose identity is not in the semantics | 25 |
 | frozen? of a String without identity | 21 |
 | NilClass#%oom:a value with a conversion method with N argument | 17 |
 | NilClass#%oom:whether a file exists before the program writes it with N argument | 15 |
-| String#<< with N argument | 12 |
+| String#<< with N argument | 13 |
 | a Rational or Complex part this large in Spinel mode | 11 |
-| class definition outside the spinelean subset | 10 |
+| class definition outside the spinelean subset | 11 |
+| calling initialize directly | 10 |
 | NilClass#%oom:instance_variable_set of a value that is not an object of a class in this file with N argument | 9 |
+| NoMethodError#name with N argument | 9 |
 | integer overflow in a program with while | 9 |
+| NilClass#%oom:keyword arguments of new of a class that is a value with N argument | 8 |
 | NilClass#%oom:optional block parameters on an Enumerator or an Enumerable object with N argument | 8 |
 | a Hash key other than Integer, String or Symbol | 8 |
-| interpolation of an object | 8 |
 | the regular expression / | 8 |
-| NilClass#%oom:keyword arguments of new of a class that is a value with N argument | 7 |
-| NoMethodError#name with N argument | 7 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）
 
@@ -65,6 +65,7 @@
 - int_shr_negative_literal_raises.rb: Spinel 固有と印のあるテスト: the default Integer overflow policy raises RangeError.
 - io_buffer_set_value_inline.rb: 書き込めない IO::Buffer に負の位置で書くときの例外が、期待する出力では AccessError、CRuby 4.0.4 では ArgumentError
 - io_buffer_write_answers.rb: IO::Buffer#set_values の引数がいくつも誤っているときに先に調べるものと、解放した IO::Buffer の and! などの答えが、期待する出力と CRuby 4.0.4 で違う
+- iobuffer_bitop_overlap.rb: Spinel 固有と印のあるテスト: CRuby 4.x raises IO::Buffer::MaskError on same-buffer overlapping in-place and!/or!/xor!; Spinel evaluates overlapping and aliased MAP_SHARED in-place bitwise ops sequentially byte-by-byte.
 - lazy_each_block_answers_nil.rb: Lazy の each の値が、期待する出力では nil、CRuby 4.0.4 では元の配列
 - marshal_struct_object_record.rb: Spinel 固有と印のあるテスト: CRuby raises ArgumentError (dump format error) for an `o` record that names a Struct or Data class; Spinel wrote records that way before it wrote `S`, and still loads them
 - masgn_boxed_ivar_slot_mismatch.rb: Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）
@@ -85,3 +86,7 @@
 - struct_super_conversions_method_fwd_block.rb: Spinel 固有と印のあるテスト: a block given to a Method of a `...` forwarder reaches Struct#to_h through the bare super, so the member conversion is not taken and the super raises NoMethodError as before, where CRuby answers {x: 2}; what matters is that the block is never dropped for a wrong answer
 - typed_array_store_refuses_foreign_kind.rb: Spinel 固有と印のあるテスト: 
 - typed_str_index_or_write_boxed.rb: Spinel 固有と印のあるテスト: 
+
+## 不一致（意味論の誤りの候補。1 件のうち先頭 30 件）
+
+- range_float_endpoint_int64.rb（対象外で止まる前の出力が違う）
