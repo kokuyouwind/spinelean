@@ -40,7 +40,7 @@
 
 確かめているのは `harness/keyword_box_check.rb`（組み込みの関数と同じ名前の def の種類を足した）。
 
-書き換えを混ぜる検査で見つかった、main に前からある違う値も4種類直した。
+書き換えを混ぜる検査で見つかった、main に前からある違う値も6種類直した。
 
 - `def each(&k)` を持つクラスのあるファイルの `for`: 意味論の `for` は yield で呼ぶブロックを渡すので、`&k` が nil になっていた。`for` をブロックつきの
   `each` に書き換え（`harness/source_rewrite_for.rb`）、書き換えないものは読まない。信頼する判定は、`for` の中で代入する変数を先に外で
@@ -51,3 +51,7 @@
   （`harness/source_rewrite_operators.rb`）
 - 上のクラスがもう入れている private のメソッドのモジュールを、下のクラスでまた include する形の `respond_to?`: 2度目の include は何も起きないのに、
   モジュールの可視性で答えていた（`harness/source_rewrite_respond.rb`）
+- Time を継承し、initialize で super を呼ばないクラス: CRuby は値を使うところで TypeError になるが、nil の時刻として動いていた。作ったところで対象外にする
+  （`harness/source_rewrite_time_classes.rb`）
+- 文字列のキーを渡す Data と、後で `class K` に initialize を足す Data の、足す前の `K.new(**h)`: 足した後の initialize や、Symbol だけのキーとして
+  調べていた。読まない（`harness/source_rewrite_data_bases.rb`・`source_rewrite_builtin_keywords.rb`）

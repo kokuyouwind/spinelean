@@ -15,3 +15,4 @@
 - `Comparable` and `Enumerable` methods of a class that is reopened later, when `<=>` or `each` comes from its superclass.
 - `$1` after `s[regexp]` in a file whose own class defines `[]`: such programs are no longer read.
 - `respond_to?` on an object whose class includes a module that its superclass already includes.
+- A subclass of `Time` whose `initialize` does not call `super`, and a `Data` class given String keys or reopened with an `initialize` after its first use, no longer give a wrong value. They are now out of the semantics or unread.

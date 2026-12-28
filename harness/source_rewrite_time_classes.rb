@@ -30,7 +30,8 @@ module SourceRewrite
     USES = { at: %i[at_list], now: %i[now], utc: %i[utc], gm: %i[utc], local: %i[local], mktime: %i[local],
              __sr_time_zoned_at: %i[at_list offset], __sr_time_zoned_now: %i[now offset], __sr_time_zoned_new: %i[now offset make] }.freeze
     # 中身は Time__sr_parts に入れて渡す。クラスが自分で定義する initialize は `__sr_time_init` にして、`at` などが呼ばないようにする
-    BASE = "def initialize(*xs); xs.size == 1 && xs[0].is_a?(Time__sr_parts) ? __sr_time_set(xs[0]) : __sr_time_init(*xs); end; " \
+    BASE = "def initialize(*xs); xs.size == 1 && xs[0].is_a?(Time__sr_parts) ? __sr_time_set(xs[0]) : __sr_time_init(*xs); " \
+           "__sr_out_of_model(\"a Time whose initialize does not call super\") if @s.nil?; end; " \
            "def __sr_time_set(x); @s = x.s; @n = x.n; @r = x.r; @z = x.z; @f = x.f; @w = x.w; self; end; " \
            "def __sr_time_parts = Time__sr_parts.new(@s, @n, @r, @z, @f, @w); " \
            "def self.__sr_time_into(t) = new(t.__sr_time_parts)"
