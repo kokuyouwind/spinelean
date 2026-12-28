@@ -8237,10 +8237,8 @@ def rangeValuesE (mode : IntMode) (md : Bool) (xs : List Value) (beg l : Int) (p
     .ok (ys ++ List.replicate (l.toNat - ys.length) .nil)
   else if mode = .spinel then .error (.outOfModel "values_at with a Range longer than 2^24")
   else if beg + l ≥ 9223372036854775808 then if md ∨ beg ≥ xs.length then .ok [] else tooBig (prev + l)
-  else if md ∧ prev + l ≥ 9223372036854775808 then
-    .error (.exc "ArgumentError" s!"malloc: possible integer overflow (8*{prev + l})")
-  -- Array は、位置が負の数に回って別の IndexError になる
-  else if prev + l - 1 ≥ 9223372036854775808 then .error (.outOfModel "values_at whose index overflows 2^63")
+  -- CRuby は長さの和が `long` をあふれて負になり、結果が配列の空きの大きさで変わる
+  else if (if md then prev + l else prev + l - 1) ≥ 9223372036854775808 then .error (.outOfModel "values_at whose index overflows 2^63")
   else if prev + l > aryMaxSize then tooBig (if md then prev + l else prev + l - 1)
   else .error (.outOfModel "values_at that makes an array longer than 2^24")
 

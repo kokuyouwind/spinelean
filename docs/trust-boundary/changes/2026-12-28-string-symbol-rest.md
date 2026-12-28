@@ -25,7 +25,7 @@ docs/decisions/2026-12-28-string-symbol-rest.md
 - 凍結した String を書き換えるメソッドの、FrozenError と引数の例外の順
 - Spinel モードの、2^30 バイトを超える `*`（ArgumentError）と `ljust` など（NoMemoryError）
 - `values_at` に渡す長い Range: Spinel モードの Struct の、終わりが 2^63 - 1 のとき（IndexError か nil の並び）。両モードの Struct と MatchData の、長さの和が
-  上限を超えるときの例外
+  上限を超えるときの例外。和が 2^63 以上なら対象外
 - 例外クラス `NoMemoryError`・`Encoding::UndefinedConversionError`・`Encoding::InvalidByteSequenceError`・`Encoding::ConverterNotFoundError`
 - 新しく対象外にした形: CRuby モードで、`slice!` が ASCII だけを残すとき。名前のない制御文字を含む String を US-ASCII にするとき。Spinel モードで、終わりが 2^63 - 1 の Range を
   `Array#values_at` に渡すとき
@@ -35,4 +35,6 @@ docs/decisions/2026-12-28-string-symbol-rest.md
 - `harness/fresh_strings.rb`・`harness/string_flow.rb`: `force_encoding` を書き換えるメソッドに数える。`[]=` の受け手は、String のリテラルが届きうるときだけ、作り方をたどる
 - `harness/ast.rb` の `refuse_nil_size`: どのオブジェクトも持つ `call` を定義し、大きさの決まらない Enumerator を作りうるファイルは読まない
 - `harness/ast.rb` の `EXC_CLASSES` に、上の例外クラスを足した。`harness/source_rewrite_small_calls.rb` は NoMemoryError の定義を足さなくなった
+- `harness/source_rewrite_struct_bases.rb`: Struct をクラスに書き換えるとき、`s[*i]`・`s&.[](i)` のように関数に置き換えない呼び出しがあれば、
+  `[]`・`[]=` をクラスに残す（前は対象外で止まっていた）
 - 検査: `str-sym-check`（`harness/str_sym_check.rb`）
