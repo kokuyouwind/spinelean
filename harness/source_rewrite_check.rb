@@ -204,6 +204,11 @@ def check(dir, f, skip, how, warm: true)
   b = run_text(dir, f, new, streams, record:, warm:)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0
+  # 定義し直した `message` は関数に変わり、捕まえなかった例外の表示からは呼ばれない。差分テストと同じに、クラスだけを比べる
+  # （docs/decisions/2026-12-28-core-reopen-rest.md）
+  if a && b && a[1] != 0 && new.match?(/def #{SourceRewrite::PREFIX}(?:#{SourceRewrite::CORE_ERRORS.join("|")})_message\(/)
+    [a, b].each { |x| x[2] = x[2].lines.grep(/\([\w:]+\)$/).last.to_s[/\([\w:]+\)$/].to_s }
+  end
   # 値を入れた順の控え（harness/source_rewrite_ivar_lists.rb）が見えるのは、番地の出る既定の inspect だけで、意味論では対象外になる
   if a && b && new.include?("@#{SourceRewrite::PREFIX}ivar_order")
     [a, b].each { |x| x[0] = x[0].gsub(/@#{SourceRewrite::PREFIX}ivar_order=\[[^\]]*\](?:, )?/, "") }

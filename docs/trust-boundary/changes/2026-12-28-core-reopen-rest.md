@@ -1,0 +1,41 @@
+# 組み込みのクラスを開き直す形の残りを読む（2026-12-28）
+
+決定の記録は [docs/decisions/2026-12-28-core-reopen-rest.md](../../decisions/2026-12-28-core-reopen-rest.md)。
+
+## 補題と定理
+
+足していない。
+
+## 主張の変更
+
+変えていない。
+
+## 意味論の範囲
+
+`Eval.lean` は変更なし。読む側だけで、組み込みのクラスへの `prepend`、`==` を定義し直した MatchData に届く `!=`・`===`・`case`、組み込みの値の
+インスタンス変数を名前で読み書きする呼び出しなどを読む。
+
+## 信頼する基盤
+
+書き換えの段を2つ足した（`harness/source_rewrite_core_prepends.rb`・`harness/source_rewrite_core_equals.rb`）。信頼する判定のうち、次が増えた。
+
+- 組み込みのクラスに prepend したモジュールのメソッドを、そのクラスの本体の def に写しても、同じ名前の定義がほかになければ同じに動くこと
+- `!=` と `Kernel#===` が `==` を呼ぶこと、数の `===` が、知らない値にはその値の `==` を、左右を入れ替えて呼ぶこと
+- 捕まえない例外の `message` が、中身を読むだけの文字列なら、標準出力・終了ステータス・例外クラスを変えないこと。上のクラス（StandardError など）の
+  `message` を置き換えた形は、表示が変わるので読まない
+- 組み込みの値のインスタンス変数を、値ごとの表に入れた順で持てば、`instance_variables` などが同じ答えを返すこと
+- `p` などが、文字列でない値を返す `inspect` の答えを `to_s` で文字列にすること
+- 組み込みが中で呼ぶ操作の表（`IMPLICIT_CALLERS`）のうち、引数や受け手の書き方から、定義し直したメソッドを呼ばないとわかる形の一覧（`unrelated?`）
+
+確かめているのは `harness/core_reopen_check.rb`（`--kind rest`）と `harness/changed_programs.rb`。
+
+捕まえなかった例外の文面は、`message` を定義し直した組み込みの例外では CRuby と同じにならない（意味論は組み込みの文面を出す）。差分テストが比べるのは
+例外クラスまでなので読む。`harness/source_rewrite_check.rb` も、この形だけは文面を比べず、クラスだけを比べる。
+
+キーワード引数の書き換えの誤りを2つ直した（main に前からあった）。
+
+- `Clock.now(**k)` のような def があるファイルで、`Time.now(**h)` にも目印の引数を渡していた（`harness/source_rewrite_keyword_box.rb`）
+- クラスの関数の `&b` を先頭の引数に移すとき、`f(0, **h)` の h が空の場合の引数の数を1つ多く数えていて、例外の文面が違った
+  （`harness/source_rewrite_class_blocks.rb`）
+
+確かめているのは `harness/keyword_box_check.rb`（組み込みの関数と同じ名前の def の種類を足した）。

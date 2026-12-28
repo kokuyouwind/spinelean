@@ -68,7 +68,9 @@ module SourceRewrite
       return pos.empty? && kh.nil? if p.nil?
 
       n = pos.size + (hash_argument?(kh, p) ? 1 : 0)
-      n >= p.requireds.size && (!p.rest.nil? || (n <= p.requireds.size + p.optionals.size && pos.none?(Prism::SplatNode)))
+      # `**h` だけなら、h が空のときは何も渡さない
+      least = n > pos.size && kh.elements.all?(Prism::AssocSplatNode) ? pos.size : n
+      least >= p.requireds.size && (!p.rest.nil? || (n <= p.requireds.size + p.optionals.size && pos.none?(Prism::SplatNode)))
     end
 
     def new_name(name) = "#{PREFIX}class_#{name.to_s.sub("?", "_p").sub("!", "_x")}"
