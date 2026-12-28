@@ -246,7 +246,7 @@ class PrChecks
     "source_rewrite_values.rb" => %w[error-fields-check respond-check small-forms-check],
     "source_rewrite_visibility.rb" => %w[visibility-check],
     "string_encoding.rb" => %w[object-identity-check string-encoding-check],
-    "string_flow.rb" => %w[object-identity-check string-identity-check]
+    "string_flow.rb" => %w[object-identity-check str-sym-check string-identity-check]
   }.freeze
   READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|exception_identity|fresh_strings|nested_eq|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
   # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）

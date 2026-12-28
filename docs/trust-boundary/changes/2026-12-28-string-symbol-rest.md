@@ -4,11 +4,15 @@ docs/decisions/2026-12-28-string-symbol-rest.md
 
 ## 補題と定理
 
-PLACEHOLDER
+| 定理 | 内容 |
+| --- | --- |
+| `Specs.LabelFrames.program_output` | tests/programs/label_frames.rb の全体の出力。Symbol の `clamp`・`between?`、`split(nil, n)`、ASCII-8BIT の `[]=`・`slice!`、FrozenError を使う |
+| `Specs.LabelFrames.shelved_sym`・`shelf_sym` | どの Symbol を渡しても、`between?(:b, :y)` は名前の順で範囲の中にあるかを、`clamp(:b, :y)` は範囲に収めた Symbol を返す |
+| `Specs.LabelFrames.shelf_shelved` | `clamp(:b, :y)` の結果に `between?(:b, :y)` を聞けば、いつも true |
 
 ## 主張の変更
 
-PLACEHOLDER
+弱めた主張はない。`justErr?_none`（`ljust` などの幅の例外が出ない条件。StrQueryLemmas.lean）は、どちらのモードでも成り立つ形に一般化した。
 
 ## 意味論の範囲
 
