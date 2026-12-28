@@ -1,7 +1,7 @@
 ### Features
 
-- `encode`, `force_encoding`, and `scrub` accept `Encoding` objects and other encodings, and raise the same conversion errors as CRuby.
-- Binary strings and strings with broken UTF-8 support `[]=`, `insert`, `slice!`, `succ`, `ljust`, and case methods with options.
+- `encode` and `force_encoding` accept `Encoding` objects, and `scrub` accepts replacement strings. Encodings that spinelean supports raise the same conversion errors as CRuby.
+- Binary strings and strings with broken UTF-8 support `[]=`, `insert`, `slice!`, `ljust`, and case methods with options. Binary strings also support `succ`.
 - `split`, `index`, `match?`, `lines`, `upto`, `between?`, and `clamp` accept more argument types and positions, and raise `TypeError` or `ArgumentError` for the rest.
 - Calls that change a frozen string raise the argument error or `FrozenError` in the same order as CRuby.
 - Strings that exceed the size limit of Spinel raise `ArgumentError` or `NoMemoryError` in the Spinel mode.

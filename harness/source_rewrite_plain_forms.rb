@@ -50,6 +50,7 @@ module SourceRewrite
       late_splat(n) if [Prism::CallNode, Prism::SuperNode, Prism::YieldNode].include?(n.class)
       case n
       when Prism::ArrayNode then elements(n)
+      when Prism::NextNode, Prism::BreakNode, Prism::ReturnNode then jump_values(n.arguments)
       when Prism::CallNode then call(n)
       when Prism::MultiWriteNode then multi_store(n)
       when Prism::IndexOrWriteNode then index_or(n)
@@ -82,30 +83,39 @@ module SourceRewrite
 
     # --- 配列 ---
 
-    def elements(n)
+    # `next 1, k: 2` は `next [1, {k: 2}]`
+    def jump_values(n)
+      return unless n&.arguments&.any?(Prism::KeywordHashNode) && n.arguments.size > 1
+
+      elements(n, n.arguments)
+      whole = @edits[n]
+      @edits[n] = whole || -> { "[#{inner(n)}]" }
+    end
+
+    def elements(n, list = n.elements)
       parts = {}.compare_by_identity
       own = method_names.include?(:to_a)
-      n.elements.each do |e|
+      list.each do |e|
         case e
         when Prism::KeywordHashNode
           raise GiveUp if heredocs_in?(e)
 
           t = temp
           sure = e.elements.any? { |a| a.is_a?(Prism::AssocNode) || a.value.is_a?(Prism::HashNode) && a.value.elements.any?(Prism::AssocNode) }
-          list = -> { "((#{t} = {#{inner(e)}}).empty? ? [] : [#{t}])" }
+          pair = -> { "((#{t} = {#{inner(e)}}).empty? ? [] : [#{t}])" }
           # 足した `empty?` は、置き換えられたものを呼んでしまう
           raise GiveUp if !sure && method_names.include?(:empty?)
-          @edits[e] = -> { sure ? "{#{inner(e)}}" : "*#{list.()}" }
-          parts[e] = list if own && !sure
+          @edits[e] = -> { sure ? "{#{inner(e)}}" : "*#{pair.()}" }
+          parts[e] = pair if own && !sure
         when Prism::SplatNode then parts[e] = array_text(e.expression) if own && e.expression
         end
       end
       return if parts.values.none?
-      raise GiveUp if heredocs_in?(n) || n.opening != "[" || method_names.include?(:+)
+      raise GiveUp if heredocs_in?(n) || (n.is_a?(Prism::ArrayNode) && n.opening != "[") || method_names.include?(:+)
 
       # `*x` は、このファイルの to_a を呼びうる。配列だと言えるものを `+` でつなぐ
       @edits[n] = lambda do
-        runs = n.elements.chunk_while { |a, b| !parts[a] && !parts[b] }
+        runs = list.chunk_while { |a, b| !parts[a] && !parts[b] }
         "([]#{runs.map { |es| " + #{parts[es[0]]&.call || "[#{es.map { text(_1) }.join(", ")}]"}" }.join})"
       end
     end

@@ -45,7 +45,8 @@ module SourceRewrite
           @edits.clear
           replaced(n)
         rescue GiveUp
-          nil
+          @edits.clear
+          as_instance_exec(n)
         end
         if out && out.count("\n") == lines && (r = Prism.parse(out.dup.force_encoding(@enc))).success?
           reload(out, r.value)
@@ -63,6 +64,23 @@ module SourceRewrite
       initialize(out.dup.force_encoding(@enc), root, @counter)
       @code = @spaces = @bindings = nil
       @skipped = skipped
+    end
+
+    # 見えるもの（メソッド・定数・クラス変数）を作らないブロックなら、`K.class_eval { … }` は `K.instance_eval { … }` と同じ
+    def as_instance_exec(n)
+      r, b = n.receiver, n.block
+      return unless b.is_a?(Prism::BlockNode) && (r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)) && @nodes.any? { |x| space?(x) && x.name == r.name }
+      return if code.match?(/\bdef\s+(?:self\.)?instance_(?:eval|exec)\b/n)
+      return if descendants(b).any? do |x|
+        case x
+        when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::AliasMethodNode, Prism::UndefNode then true
+        when Prism::CallNode then EvalBlockPass::MAKING.include?(x.name) || %i[send __send__ public_send method instance_method remove_method undef_method].include?(x.name)
+        else x.class.name.match?(/::(?:Constant\w*(?:Write|Target)|ClassVariable)/)
+        end
+      end
+
+      at = n.message_loc
+      @src.byteslice(0, at.start_offset) + (%i[class_eval module_eval].include?(n.name) ? "instance_eval" : "instance_exec") + @src.byteslice(at.end_offset..)
     end
 
     # 文面の [from, to) を new に替える。改行が減った分は後ろに足す

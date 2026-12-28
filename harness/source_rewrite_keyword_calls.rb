@@ -546,11 +546,54 @@ module SourceRewrite
     end
   end
 
+  # Proc に書いた引数の並びを、`parameters` の答えの文面にする（ParametersPass・ParameterShapePass）
+  module ParameterLists
+    private
+
+    # `proc { |x| }`・`->(x) { }` と書いたもの
+    def literal(r)
+      if r.is_a?(Prism::LocalVariableReadNode)
+        # 1度だけ代入する変数
+        writes = @nodes.select { |x| x.respond_to?(:name) && x.name == r.name && x.class.name.match?(/LocalVariable\w*(?:Write|Target)|Parameter/) }
+        return unless writes.size == 1 && writes[0].is_a?(Prism::LocalVariableWriteNode) && writes[0].location.start_offset < r.location.start_offset
+
+        r = writes[0].value
+      end
+      r = r.body.body[0] if r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
+      return r if r.is_a?(Prism::LambdaNode)
+
+      r.block if r.is_a?(Prism::CallNode) && r.receiver.nil? && %i[proc lambda].include?(r.name) && r.block.is_a?(Prism::BlockNode) && @nodes.grep(Prism::DefNode).none? { |d| d.name == r.name }
+    end
+
+    def listed(b, must)
+      ps = b.parameters
+      return "[]" if ps.nil?
+      return "[#{(1..ps.maximum).map { "[#{must}, :_#{_1}]" }.join(", ")}]" if ps.is_a?(Prism::NumberedParametersNode)
+      return "[[#{must}]]" if ps.is_a?(Prism::ItParametersNode)
+
+      q = ps.is_a?(Prism::ParametersNode) ? ps : ps.parameters
+      return "[]" if q.nil?
+
+      one = ->(x) { x.is_a?(Prism::RequiredParameterNode) ? "[#{must}, #{x.name.inspect}]" : "[#{must}]" }
+      kws = q.keywords.partition { _1.is_a?(Prism::RequiredKeywordParameterNode) }
+      rest = q.rest if q.rest.is_a?(Prism::RestParameterNode)
+      tail = case (k = q.keyword_rest)
+             when nil then nil
+             when Prism::NoKeywordsParameterNode then "[:nokey]"
+             else "[:keyrest#{", #{(k.name || :**).inspect}"}]"
+             end
+      [*q.requireds.map(&one), *q.optionals.map { "[:opt, #{_1.name.inspect}]" }, *("[:rest, #{(rest.name || :*).inspect}]" if rest), *q.posts.map(&one),
+       *kws[0].map { "[:keyreq, #{_1.name.inspect}]" }, *kws[1].map { "[:key, #{_1.name.inspect}]" }, *tail, *("[:block, #{(q.block.name || :&).inspect}]" if q.block)].then { "[#{_1.join(", ")}]" }
+    end
+  end
+
   # `f.parameters(lambda: v)`（docs/decisions/2026-12-25-keyword-calls.md）。ブロックの引数を書き換える段より前に使う。
   #
   #   proc { |x| }.parameters(lambda: true)    [[:req, :x]]
   #   f.parameters(lambda: false)              f.parameters.map { … :req を :opt に … }
   class ParametersPass < Pass
+    include ParameterLists
+
     private
 
     def plan
@@ -587,41 +630,5 @@ module SourceRewrite
 
     # 組み込みのメソッドから作った Proc があるか。名前のない引数は、`lambda:` に何を渡しても変わらない
     def from_methods? = code.match?(/&:/n) || @nodes.grep(Prism::CallNode).any? { |x| %i[method to_proc instance_method].include?(x.name) }
-
-    # `proc { |x| }`・`->(x) { }` と書いたもの
-    def literal(r)
-      if r.is_a?(Prism::LocalVariableReadNode)
-        # 1度だけ代入する変数
-        writes = @nodes.select { |x| x.respond_to?(:name) && x.name == r.name && x.class.name.match?(/LocalVariable\w*(?:Write|Target)|Parameter/) }
-        return unless writes.size == 1 && writes[0].is_a?(Prism::LocalVariableWriteNode) && writes[0].location.start_offset < r.location.start_offset
-
-        r = writes[0].value
-      end
-      r = r.body.body[0] if r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
-      return r if r.is_a?(Prism::LambdaNode)
-
-      r.block if r.is_a?(Prism::CallNode) && r.receiver.nil? && %i[proc lambda].include?(r.name) && r.block.is_a?(Prism::BlockNode) && @nodes.grep(Prism::DefNode).none? { |d| d.name == r.name }
-    end
-
-    def listed(b, must)
-      ps = b.parameters
-      return "[]" if ps.nil?
-      return "[#{(1..ps.maximum).map { "[#{must}, :_#{_1}]" }.join(", ")}]" if ps.is_a?(Prism::NumberedParametersNode)
-      return "[[#{must}]]" if ps.is_a?(Prism::ItParametersNode)
-
-      q = ps.parameters
-      return "[]" if q.nil?
-
-      one = ->(x) { x.is_a?(Prism::RequiredParameterNode) ? "[#{must}, #{x.name.inspect}]" : "[#{must}]" }
-      kws = q.keywords.partition { _1.is_a?(Prism::RequiredKeywordParameterNode) }
-      rest = q.rest if q.rest.is_a?(Prism::RestParameterNode)
-      tail = case (k = q.keyword_rest)
-             when nil then nil
-             when Prism::NoKeywordsParameterNode then "[:nokey]"
-             else "[:keyrest#{", #{(k.name || :**).inspect}"}]"
-             end
-      [*q.requireds.map(&one), *q.optionals.map { "[:opt, #{_1.name.inspect}]" }, *("[:rest, #{(rest.name || :*).inspect}]" if rest), *q.posts.map(&one),
-       *kws[0].map { "[:keyreq, #{_1.name.inspect}]" }, *kws[1].map { "[:key, #{_1.name.inspect}]" }, *tail, *("[:block, #{(q.block.name || :&).inspect}]" if q.block)].then { "[#{_1.join(", ")}]" }
-    end
   end
 end

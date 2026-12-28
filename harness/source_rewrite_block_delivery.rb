@@ -191,6 +191,14 @@ module SourceRewrite
         .select { |c| c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) }.map { _1.constant_path.name }.uniq
     end
 
+    # クラスの定義より前にも動きうるところでは、まだない定数を読まない
+    def wide_tests(n)
+      wide_classes.map do |k|
+        early = @nodes.grep(Prism::ClassNode).none? { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && c.name == k && c.location.start_offset < n.location.start_offset }
+        early ? "(defined?(#{k}) && %s.is_a?(#{k}))" : "%s.is_a?(#{k})"
+      end
+    end
+
     def wide_yield?(d)
       blk = d.parameters&.block&.name
       descendants(d).any? do |x|
@@ -249,7 +257,7 @@ module SourceRewrite
     # 受け手が文面からわからない呼び出し
     def unsure(n, r, form)
       tests = []
-      tests.push("%s.is_a?(Enumerator)", *wide_classes.map { "%s.is_a?(#{_1})" }) if wide_somewhere? == :yes
+      tests.push("%s.is_a?(Enumerator)", *wide_tests(n)) if wide_somewhere? == :yes
       tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && form != [2, 0, false, false]
       tests << "!%s.is_a?(Array)" if n.name == :zip
       tests << "%s.is_a?(Array)" if n.name == :zip && form[0] > 1 && form[3]
@@ -310,7 +318,7 @@ module SourceRewrite
         return stop_when(n, "#{loose}#{" && #{k}.arity != 2" if !own_wide?(r) && pairs_only?}") if wide?(r) || %i[find detect].include?(n.name) && hash?(r)
 
         tests = []
-        tests.push("%s.is_a?(Enumerator)", *wide_classes.map { "%s.is_a?(#{_1})" }) if wide_somewhere? == :yes
+        tests.push("%s.is_a?(Enumerator)", *wide_tests(n)) if wide_somewhere? == :yes
         tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && forms.any? { _1 != [2, 0, false, false] }
         tests << "!%s.is_a?(Array)" if n.name == :zip
         tests << "%s.is_a?(Array)" if n.name == :zip && forms.any? { |f| f[0] > 1 && f[3] }

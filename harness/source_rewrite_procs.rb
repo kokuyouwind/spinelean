@@ -28,7 +28,8 @@ module SourceRewrite
       keywords = as.last.is_a?(Prism::KeywordHashNode) ? as.last.elements : []
       still = (as.grep_v(Prism::KeywordHashNode) + keywords.flat_map { |e| e.is_a?(Prism::AssocNode) ? [e.key, e.value.is_a?(Prism::ImplicitNode) ? e.value.value : e.value] : [e.value] }).all? { |a| a && read_only?(a) }
       shown = as.map { |a| a.is_a?(Prism::KeywordHashNode) && splat_hash?(a.elements) ? hash_text(a.elements) : text(a) }
-      "(#{name}.nil? ? #{"([#{shown.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
+      asked = method_names.include?(:nil?) ? "!#{name}" : "#{name}.nil?"
+      "(#{asked} ? #{"([#{shown.join(", ")}]; " unless still}raise(LocalJumpError, \"no block given (yield)\")#{")" unless still} : #{call})"
     end
 
     # `yield if block_given?`・`if b … yield … end` の中か
@@ -210,7 +211,7 @@ module SourceRewrite
     end
 
     def ask(ns, name)
-      ns.each { |n| @edits[n] = n.is_a?(Prism::YieldNode) ? -> { yield_text(n, name) } : -> { "(!#{name}.nil?)" } }
+      ns.each { |n| @edits[n] = n.is_a?(Prism::YieldNode) ? -> { yield_text(n, name) } : -> { block_set_text(name) } }
     end
   end
 
@@ -323,7 +324,8 @@ module SourceRewrite
     # 受け手が2つの値を渡しても、[a, b] にまとめてからブロックに渡すもの
     PACKED = (PAIRS + %i[inject reduce each_slice each_cons]).freeze
     MAKERS = (PAIRS + %i[each map collect flat_map select filter reject times upto downto step each_char each_byte each_slice each_cons each_index each_key each_value each_pair each_entry
-                         reverse_each cycle find_index group_by partition sort_by min_by max_by filter_map]).freeze
+                         reverse_each cycle find_index group_by partition sort_by min_by max_by filter_map
+                         select! filter! reject! keep_if delete_if]).freeze
     ARRAYS = %i[to_a map collect flat_map sort sort_by chars bytes keys values split reverse zip each_slice each_cons combination permutation product lines partition].freeze
     HASHES = %i[to_h group_by tally].freeze
 
@@ -442,8 +444,8 @@ module SourceRewrite
           values = [d.body.is_a?(Prism::StatementsNode) ? d.body.body.last : d.body, *descendants(d).grep(Prism::ReturnNode).map { |x| x.arguments&.arguments&.first }]
           flow(:return, d.__id__).open = true unless values.compact.all? { known?(_1) }
           f.open = true if odd || (BUILTIN[d.name] && d.name != :initialize && !only_called_here?(d))
-          # super はブロックをそのまま渡す
-          f.lost = true if descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+          # super と `g(...)` はブロックをそのまま渡す
+          f.lost = true if descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) || x.is_a?(Prism::ForwardingArgumentsNode) }
           (d.parameters&.compact_child_nodes || []).each do |p|
             next if p.is_a?(Prism::BlockParameterNode) || !p.respond_to?(:name) || p.name.nil?
 

@@ -423,6 +423,19 @@ module SpinelAst
   NAME_CALLS = %i[send __send__ public_send method public_method instance_method public_instance_method alias_method to_enum enum_for].freeze
   private_constant :NIL_SIZE_NAMES, :EVERY_OBJECT, :NAME_CALLS
 
+  # EVERY_OBJECT のクラスとモジュールを開くところ。`module Box; class NilClass` は別のクラス（`NilClass = …` と書いた名前は、どちらともわからない）
+  def core_openings(root)
+    all = nodes_of(root).select { |n| n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) }
+    renamed = nodes_of(root).any? { |n| n.is_a?(Prism::ConstantWriteNode) && EVERY_OBJECT.include?(n.name.to_s) }
+    outer = all.reject { |n| n.constant_path.slice.delete_prefix("::") == "Object" }
+    all.select do |n|
+      path = n.constant_path.slice
+      next false unless EVERY_OBJECT.include?(path.delete_prefix("::"))
+
+      renamed || path.start_with?("::") || outer.none? { |o| !o.equal?(n) && o.location.start_offset < n.location.start_offset && o.location.end_offset >= n.location.end_offset }
+    end
+  end
+
   # `Enumerator#size` は、大きさが nil でもその `call` を呼ぶ（CRuby の `enumerator_size` の `rb_check_funcall`）。トップレベルに
   # `def call` があると nil が答え、大きさはそのメソッドの値か例外になる。意味論にない形なので読まない
   # （docs/decisions/2026-12-28-string-symbol-rest.md）
@@ -430,7 +443,7 @@ module SpinelAst
     return unless source.b.match?(/\bcall\b/n) && source.b.match?(/\bsize\b/n)
 
     owners = [Prism.parse(source).value]
-    owners += nodes_of(owners[0]).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && EVERY_OBJECT.include?(n.constant_path.slice.delete_prefix("::")) }
+    owners += core_openings(owners[0])
     return unless owners.any? { |o| own_defs(o).include?(:call) }
 
     # 名前の文字列や Symbol は、名前で呼ぶメソッドがあるときだけ関係する
