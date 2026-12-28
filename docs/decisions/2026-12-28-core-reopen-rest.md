@@ -19,7 +19,7 @@ Spinel のテストで読めないもののうち、組み込みのクラスや�
 | `==` を定義し直したクラスと、配列・Hash の `==` | 配列と Hash の `==` が組み込みのままなら、要素を前から順に、定義し直した `==` で比べる |
 | `RUBY_ENGINE` を見て分ける定義、ほかの段が対象外で止める文を足したファイル | 足した文が、定義し直した名前を中で呼ばなければ読む |
 
-効果（main と比べた数、足したテストを除く）: EFFECT
+効果（main と比べた数、足したテストを除く）: 読めない → 一致 26 本、対象外 → 一致 1 本、読めない → 対象外 3 本。違う値と、一致からの後退は 0 本。
 
 ## 残り
 
@@ -35,7 +35,7 @@ Spinel のテストで読めないもののうち、組み込みのクラスや�
 ## 検査
 
 - `harness/core_reopen_check.rb --kind rest`（`make check` の `core-reopen-check`）: 上の形のランダムなプログラムを、CRuby と意味論で比べる。
-  種を変えて RANDOM 本を流し、違いは 0 本
+  種を変えて約7,000本を流し、違いは 0 本
 - `tests/programs/` の `core_reopen_prepends.rb`・`core_reopen_match_equals.rb`・`core_reopen_ivar_names.rb`
 - `tests/programs/keyword_box_core_functions.rb` と `harness/keyword_box_check.rb`
 - `make changed-programs` と、種を変えた `harness/rewrite_mix_check.rb`
