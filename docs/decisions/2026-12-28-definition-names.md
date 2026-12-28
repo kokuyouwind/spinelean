@@ -30,6 +30,7 @@ Spinel のテストと bootstraptest で読めないもののうち、メソッ�
 | 条件の中の `def` が置き換えるメソッドを、下のクラスが `super` で呼ぶ | 書き換えた文面では、置き換える前のメソッドを呼んだ（読めずに隠れていた） | `super` を書き換えない |
 | 自分の `slice_after` を定義したファイルの `xs.slice_after { … }`（xs は配列） | ArgumentError になった | 読まない |
 | モジュールの中のクラスと、名前のない `Struct.new` が同じファイルにあるときの、Struct の表示 | 仮の名前（`Class::1`）が出た | 名前なしで出す |
+| `+` を定義したクラスのあるファイルの、空の Range の `sum(-0.0)` | -0.0 になった | 0.0 |
 | 条件の中の `def` と同じ名前を、`private :f` が別のところで指す。トップレベルの条件の中の `def` と同じ名前を、Object を開いて定義する | 見え方や、どちらの定義が残るかを写せていなかった | 読まない |
 
 効果（main と比べた数、足したテストを除く）: Spinel のテストは、読めない→一致 52 本、読めない→対象外 8 本。違う値と、一致しなくなったものは 0 本。
@@ -44,5 +45,5 @@ Spinel のテストと bootstraptest で読めないもののうち、メソッ�
 
 - `harness/definition_check.rb --kind aliases`: alias の演算子、`alias new`、トップレベルの `public`、条件の中の定義を組み合わせたランダムなプログラム
 - `harness/struct_base_check.rb --kind data`: `Data.define` をふつうのクラスに直す書き換えのランダムなプログラム
-- `Math.log` の行と下の5行は、この検査と、テストプログラムを混ぜる検査（`rewrite_mix_check.rb`）・Spinel のテストの書き換えの検査が見つけた
+- `Math.log` の行と下の6行は、この検査と、テストプログラムを混ぜる検査（`rewrite_mix_check.rb`）・Spinel のテストの書き換えの検査が見つけた
 - Spinel のテスト全部を、main とこの変更で読み比べ、読み方の変わったものだけを CRuby の結果と比べた

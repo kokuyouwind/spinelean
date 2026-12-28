@@ -10,4 +10,4 @@ end
 size = Struct.new(:w, :h)
 p size.new(Geometry::Rect.new(2).w, 4)
 puts "#{size.new(1, 2)}"
-p Geometry::Rect.new(3).class
+p Geometry::Rect.new(3).w
