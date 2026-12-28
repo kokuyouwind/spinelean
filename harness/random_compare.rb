@@ -34,11 +34,11 @@ module RandomCompare
           want, input = drawn ? inside(fresh) { run_cruby_recorded(path, input:, timeout: limit) } : [inside(fresh) { run_cruby(path, input:, timeout: limit) }, input]
           # ディレクトリの並ぶ順は記録できない。乱数を取り出していなければ、決まった2つの列で動かす
           input = input.with(random: nil) if drawn && input.random.empty?
-          got = run_lean_input(prog, input, "cruby", timeout: 60)
-          cut = got.exc == "LeanOutOfModel"
-          bad = cut ? !want.stdout.start_with?(got.stdout) : want.to_h != got.to_h
-          next [i, :bad, "CRuby: #{want.show}\n意味論: #{got.show}"] if bad
-          next [i, :cut, got.show] if cut
+          gots = run_lean_draws(prog, input, "cruby", timeout: 60)
+          cuts, ends = gots.partition { _1.exc == "LeanOutOfModel" }
+          bad = cuts.find { !want.stdout.start_with?(_1.stdout) } || ends.find { want.to_h != _1.to_h }
+          next [i, :bad, "CRuby: #{want.show}\n意味論: #{bad.show}"] if bad
+          next [i, :cut, cuts[0].show] if cuts.any?
 
           native = inside(fresh) { run_spinel(path, build, input:) }
           # Spinel が読めないもの・Spinel のバグは、CRuby との一致だけを見る

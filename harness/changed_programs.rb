@@ -152,7 +152,8 @@ module ChangedPrograms
     input = ProgramInput.new(args: args.split, stdin:, env:, zone: env.nil? && texts.any? { _1.match?(/\bTime\b/n) } ? 0 : nil)
     # 乱数・時計・番地を使うものは、2つの列で動かす。片方だけ対象外で止まっても、もう片方の出力も比べる
     sems = [SpinelAst.with_input(ast, input), SpinelAst.other_draws(ast, input)].compact.map { run_lean(JSON.generate(_1, max_nesting: 0), "cruby", timeout: 60) }.uniq(&:to_h)
-    return :skipped if sems.any? { %w[Timeout LeanOutOfFuel].include?(_1.exc) } || sems.count { _1.exc != "LeanOutOfModel" } > 1
+    sems.reject! { %w[Timeout LeanOutOfFuel].include?(_1.exc) }
+    return :skipped if sems.empty? || sems.count { _1.exc != "LeanOutOfModel" } > 1
 
     # 時刻や乱数を使うものは CRuby でも毎回変わる
     want, again = Array.new(2) { run_cruby(path, input:, timeout: 30) }

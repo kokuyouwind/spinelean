@@ -40,3 +40,4 @@ docs/decisions/2026-12-28-object-methods.md
 - 検査: `object-method-check`（`harness/object_method_check.rb`）、`missing-method-check`
 - `harness/source_rewrite_block_delivery.rb`: 受け手が文面からわからない `map`・`each` に `{ |x = 0| … }` を渡し、ファイルにブロックなしの `each_slice`・`each_cons` があれば、受け手が Enumerator のとき対象外で止める（配列を使い回す CRuby と違う値になっていた）
 - `harness/ast.rb` の `late_member?`: モジュールの中の名前だけの呼び出しも、クラスを開き直して後から定義する名前なら `%vcall` に読む（NameError になる）
+- `harness/random_compare.rb`・`harness/changed_programs.rb`: 2 組の番地の片方が対象外や時間切れで止まっても、最後まで動いたほうの結果を CRuby と比べる

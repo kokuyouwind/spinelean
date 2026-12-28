@@ -61,7 +61,13 @@ module SourceRewrite
     end
 
     # 値 v のクラスが c か。CRuby は、ブロックの値を調べるのに、このファイルの is_a? を呼ばない
-    def kind(c) = @defs.key?(:is_a?) || code.match?(/:is_a\?|["']is_a\?["']/n) ? "#{c} === v" : "v.is_a?(#{c})"
+    def kind(c)
+      return "v.is_a?(#{c})" unless @defs.key?(:is_a?) || code.match?(/:is_a\?|["']is_a\?["']/n)
+      # `===` も定義し直していれば、クラスを調べる手段がない
+      raise GiveUp if @defs.key?(:===) || code.match?(/:===|["']===["']/n)
+
+      "#{c} === v"
+    end
 
     # キーワードだけの def に値を渡す呼び出しがあるか。CRuby 4.0.4 は引数の数を調べ忘れることがあり、引数 `&` の有無で答えが変わる
     def miscounted?

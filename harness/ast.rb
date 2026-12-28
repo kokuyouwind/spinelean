@@ -1258,6 +1258,9 @@ module SpinelAst
   def pattern_quiet?(root)
     return false if @class_names.empty? || find_nodes(root, Prism::CaseMatchNode, Prism::MatchRequiredNode) { true }.empty?
 
+    # `p` と同じ表示は、ASCII でない文字を返す自作の inspect で止まる
+    return false if @growth_source.b.match?(/[^\x00-\x7f]|\\[ux\d]/n) && @growth_source.match?(/\binspect\b/)
+
     !exc_message_read?(root, %i[NoMatchingPatternKeyError NoMatchingPatternError StandardError Exception], own_inspect: true)
   end
 
@@ -4132,6 +4135,8 @@ module SpinelAst
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%class" }, x] }
   end
 
+  NAME_MAKERS = %i[attr attr_reader attr_writer attr_accessor define_method define_singleton_method alias_method delegate def_delegators def_delegator new define send __send__ public_send].freeze
+
   # かっこも引数もない呼び出し node が、同じ名前のメソッドができる前に動きうるか。CRuby では、ないときに NoMethodError でなく NameError に
   # なるので、`v.%vcall(:m)` に読んで見分ける。node を書いたクラスの終わりまでに、メソッドの外で名前を書いていれば false
   def late_vcall?(node, name)
@@ -4143,9 +4148,12 @@ module SpinelAst
 
     @late_names.fetch([cls.location.start_offset, name]) do |key|
       sites = [Prism::DefNode, Prism::SymbolNode, Prism::StringNode]
+      # Symbol と文字列は、メソッドを作る呼び出しに渡すものだけを数える
+      made = find_nodes(@pass_root, Prism::CallNode, Prism::AliasMethodNode) { |c| c.is_a?(Prism::AliasMethodNode) || c.is_a?(Prism::CallNode) && NAME_MAKERS.include?(c.name) }
+        .flat_map { |c| c.is_a?(Prism::CallNode) ? c.arguments&.arguments.to_a : [c.new_name] }.to_set.compare_by_identity
       inside = ->(n) { find_nodes(@pass_root, Prism::DefNode) { |d| d.location.start_offset < n.location.start_offset && n.location.end_offset <= d.location.end_offset }.any? }
       @late_names[key] = find_nodes(@pass_root, *sites) { |n|
-        (n.is_a?(Prism::DefNode) ? n.name.to_s : n.unescaped) == name && n.location.start_offset < cls.location.end_offset && !inside[n]
+        (n.is_a?(Prism::DefNode) ? n.name.to_s : n.unescaped) == name && n.location.start_offset < cls.location.end_offset && !inside[n] && (n.is_a?(Prism::DefNode) || made.include?(n))
       }.empty?
     end
   end
