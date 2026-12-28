@@ -28,7 +28,7 @@ docs/decisions/2026-12-28-string-symbol-rest.md
   上限を超えるときの例外。和が 2^63 以上なら対象外
 - 例外クラス `NoMemoryError`・`Encoding::UndefinedConversionError`・`Encoding::InvalidByteSequenceError`・`Encoding::ConverterNotFoundError`
 - 新しく対象外にした形: CRuby モードで、`slice!` が ASCII だけを残すとき。名前のない制御文字を含む String を US-ASCII にするとき。Spinel モードで、終わりが 2^63 - 1 の Range を
-  `Array#values_at` に渡すとき
+  `Array#values_at` に渡すとき。変換できない例外の `error_char`・`error_bytes` など（この例外だけが持つメソッド）
 
 ## 信頼する基盤
 
@@ -40,4 +40,4 @@ docs/decisions/2026-12-28-string-symbol-rest.md
 - `harness/library_sources/core_struct.rb`: `dig` に小数を渡す形を、整数に直してから範囲を調べる。int64 に収まらない番号は対象外
 - `harness/source_rewrite_namespaces.rb`: 書き換えが入れたクラス（`__sr` のつく名前。元のファイルにこの形の名前があれば書き換えない）は、読む前に必ずあるとする。ファイルと `rescue` を一緒に使うプログラムを
   読めるように戻した（#619 から読めなくなっていた）
-- 検査: `str-sym-check`（`harness/str_sym_check.rb`）
+- 検査: `str-sym-check`（`harness/str_sym_check.rb`）。`tables-check` は、例外クラスが持つメソッドの名前が、意味論の表（`excPublicNames`）に全部あるかも調べる

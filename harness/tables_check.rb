@@ -6,7 +6,8 @@
 #    トップレベルのメソッドとして読んでよいかを決めるのに使う）が、固定した CRuby を何も読み込まずに起動して調べた結果と一致するか
 # 2. harness/ast.rb が「意味論と同じ並び」として持つ表（EXC_CLASSES・IS_A_CLASSES・OPEN_CLASSES・GEN_NAMES）が、
 #    意味論の定義（`spinel-sem tables` が出す）と一致し、TOP_RESERVED が意味論の reservedMethodNames を含むか。
-#    TOP_RESERVED と CoreMethods::OBJECT を合わせたもの（トップレベルに定義させない名前）が意味論の topReservedNames と同じか
+#    TOP_RESERVED と CoreMethods::OBJECT を合わせたもの（トップレベルに定義させない名前）が意味論の topReservedNames と同じか。
+#    例外クラスが持つメソッドの名前（固定した CRuby で調べる）が、意味論の excPublicNames に入っているか
 # 3. Ruby が組み込みの操作の中で値に暗黙に問い合わせる名前（`to_ary`・`each`・`size` など。harness/implicit_calls_probe.rb が
 #    固定した CRuby で実測する）が、トップレベルに定義できない名前に入っているか
 # 4. lean/SpinelSem/CoreMethodData.lean（意味論が NoMethodError と `respond_to?` に使う、組み込みのクラスのメソッドの名前）が、
@@ -274,6 +275,12 @@ problems << "TOP_RESERVED に、意味論の reservedMethodNames の #{missing.i
 # トップレベルに定義させない名前は、意味論（topReservedNames。runTop が断る）と ast.rb（top_def_name）で同じ並び
 same.call("TOP_RESERVED と CoreMethods::OBJECT を合わせたものと topReservedNames", SpinelAst::TOP_RESERVED | CoreMethods::OBJECT,
           lean.fetch("topReservedNames"))
+
+# 例外クラスのメソッドの名前。意味論は excPublicNames にない名前を「どの例外も持たない」として NoMethodError にするので、抜けがあると違う値になる
+own = probe_cruby("[#{SpinelAst::EXC_CLASSES.join(', ')}]" +
+                  '.each { |k| puts "#{k} #{(k.public_instance_methods - Object.public_instance_methods).join(" ")}" }')
+missing = own.values.flatten.uniq - lean.fetch("excPublicNames")
+problems << "例外クラスのメソッド #{missing.inspect} が、意味論の excPublicNames にありません" unless missing.empty?
 
 # 3. Ruby が値に暗黙に問い合わせる名前（harness/implicit_calls_probe.rb が、意味論が組み込みの値に持つメソッドの操作を
 #    総当たりして実測する）が、トップレベルに定義できない名前（TOP_RESERVED か、Object がすでに持つ名前）に入っているか

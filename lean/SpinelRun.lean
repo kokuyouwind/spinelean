@@ -1215,6 +1215,7 @@ def SpinelRun.tablesJson (cands : List String) : Json :=
     ("structGenNames", strs structGenNames),
     ("reservedMethodNames", strs reservedMethodNames),
     ("topReservedNames", strs topReservedNames),
+    ("excPublicNames", strs excPublicNames),
     ("partialLibraryClasses", strs partialLibraryClasses),
     ("openClasses", Json.mkObj (openableClasses.map fun c => (c, strs (builtinMethodNames c ++ tableOnlyNames c))))]
 

@@ -2711,7 +2711,8 @@ def isMadeName (s : String) : Bool := s.toList.contains '%' || (charsAfter "__sr
 /-- 例外クラスのどれかが持つ public のメソッドの名前（`CoreMethodData.lean` の表）。 -/
 def excPublicNames : List String :=
   ["Exception", "NameError", "NoMethodError", "KeyError", "FrozenError", "StopIteration", "LocalJumpError", "UncaughtThrowError",
-   "NoMatchingPatternKeyError", "SystemExit", "SystemCallError", "SignalException", "LoadError", "SyntaxError"].flatMap
+   "NoMatchingPatternKeyError", "SystemExit", "SystemCallError", "SignalException", "LoadError", "SyntaxError",
+   "Encoding::UndefinedConversionError", "Encoding::InvalidByteSequenceError"].flatMap
     fun c => (coreOtherPublic c).getD []
 
 /-- 意味論が扱わない、例外のオブジェクトへの呼び出し: どの例外クラスも持たない名前なら NoMethodError、`respond_to?` は、どの例外も
