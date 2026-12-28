@@ -426,7 +426,7 @@ module SpinelAst
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
         rewrite = %i[all named ranges symbols plain unchecked structs records structs_and_records core_time].include?(how)
-        text = { fill: -> { filled }, none: -> { source }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
+        text = { fill: -> { filled }, none: -> { SourceRewrite.apply(source, []) }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
                  # 文面にない名前を送る式（docs/decisions/2026-12-27-runtime-calls.md）を足すと、後の書き換えが諦めることがある
                  named: -> { rewritten.include?("__send__") ? SourceRewrite.apply(source, NAMED_SENDS) : rewritten },
@@ -4517,6 +4517,12 @@ module SpinelAst
     b = block(node.block, discard: !user && BLOCK_VALUE_UNUSED.include?(node.name.to_s))
     # `[1].to_set(5) { … }` は `5.new { … }`（意味論の引数の数の ArgumentError とは違う）
     raise Unsupported, "to_set with arguments and a block (#{loc(node)})" if name == "to_set" && !args.empty? && !user
+
+    # 意味論は、組み込みの値の `xs.slice_after { … }` を、引数もブロックもない呼び出し（ArgumentError）と区別しない。
+    # 自分の slice_after のあるファイルでは、受け手が作ったばかりのオブジェクトか self のときだけ読む
+    if name == "slice_after" && args.empty? && !(node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || node.receiver.is_a?(Prism::CallNode) && node.receiver.name == :new)
+      raise Unsupported, "block on slice_after with a method of the same name in this file (#{loc(node)})"
+    end
 
     # CRuby は中で呼ぶ each にブロックを渡してしまう（`deconstruct_keys(nil) { … }` が TypeError になる）
     raise Unsupported, "deconstruct_keys with a block (#{loc(node)})" if name == "deconstruct_keys" && !user

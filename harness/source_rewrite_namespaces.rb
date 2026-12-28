@@ -657,7 +657,13 @@ module SourceRewrite
       end
     end
 
-    def back = ".gsub(\"#{PREFIX}\", \"::\")"
+    # 名前のない Struct などの仮の名前（`Class__sr_1`）は、前の段が付けた表示の直しが探すので、変えない
+    def back
+      return ".gsub(\"#{PREFIX}\", \"::\")" unless code.include?("Class#{PREFIX}")
+      raise GiveUp if @table.any? { |path, e| e.hoisted && path[0..-2].any? { |x| x.end_with?("Class") } }
+
+      ".gsub(\"Class#{PREFIX}\", \"Class_:sr_\").gsub(\"#{PREFIX}\", \"::\").gsub(\"Class_:sr_\", \"Class#{PREFIX}\")"
+    end
 
     def final(e) = e.hoisted ? e.path.join(PREFIX) : e.path.join("::")
 

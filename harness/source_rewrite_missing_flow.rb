@@ -95,6 +95,9 @@ module SourceRewrite
     # 式か引数の並びに、method_missing を持つものが来うるか
     def own?(n) = bits(n) & OWN != 0
 
+    # `x += 1` の x に、method_missing を持つものが来うるか
+    def own_target?(n) = @names[key(n)] & OWN != 0
+
     private
 
     def settle

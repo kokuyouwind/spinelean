@@ -1233,6 +1233,18 @@ Float を補正つきで足せるようにした（下の `kbSum`）。 -/
 /-- Integer と Float 以外を `sum` で足すとき。 -/
 def sumNonInt : Error := .outOfModel "sum of a value other than Integer and Float"
 
+/-- `sum` の途中の和 `v` に足せないオブジェクト `x` のエラー。数に配列や Hash を足すと、`+` と同じ TypeError。ほかは `coerce` を
+持つかもしれないので意味論の対象外。 -/
+def sumObjErr (v x : Value) : Error :=
+  match x with
+  | .ref "Array" _ | .ref "Hash" _ =>
+    match v with
+    | .int _ => coerceErr x "Integer"
+    | .float _ => coerceErr x "Float"
+    | .obj "Rational" _ => coerceErr x "Rational"
+    | _ => sumNonInt
+  | _ => sumNonInt
+
 /-! ### Float の sum（docs/decisions/2026-12-01-each-with-index.md）
 
 CRuby の `rb_ary_sum`（Array）と `sum_iter_Kahan_Babuska`（Enumerable）は、最初の Float から先を Kahan-Babuska の補正つきで足す。
@@ -1276,7 +1288,7 @@ def kbLoop (f c : Float.Model) : List Value → Option (Float.Model × Float.Mod
 def sumRest (mode : IntMode) : Value → List Value → Except Error Value
   | v, [] => .ok v
   | v, x :: xs =>
-    if v.isObj || x.isObj then .error sumNonInt
+    if v.isObj || x.isObj then .error (sumObjErr v x)
     else match evalBinOp mode .add v x with
       | .ok w => sumRest mode w xs
       | .error e => .error e
@@ -1308,7 +1320,7 @@ def ratSumE (mode : IntMode) (n d : Int) : List Value → Except Error Value
     | none => .error sumNonInt
   | x :: xs =>
     match (match x with | .int k => some (k, 1) | x => ratParts? x) with
-    | none => .error (if x.isObj then sumNonInt else coerceErr x "Rational")
+    | none => .error (if x.isObj then sumObjErr (ratValue n d) x else coerceErr x "Rational")
     | some (a, b) =>
       let g : Int := Int.gcd (n * b + a * d) (d * b)
       let (p, q) := ((n * b + a * d) / g, d * b / g)
@@ -19809,8 +19821,7 @@ def hashKeepBangO (mode : IntMode) (blk : List Value → St → Outcome Value) (
 def sumStopMsg : String := "sum with a block whose value cannot be added before the last one"
 
 /-- ブロックつきの `sum`: ブロックの値を初期値に足す。足せない値があると、Ruby はそこで例外にして後のブロックを呼ばないが、意味論はブロックを
-全部呼んでから足す。だから、最後の値で例外になるときだけ、その例外にする。途中の値なら `sumStopMsg`（配列と Range は `sumStopO` がそこで止めて
-やり直す）。 -/
+全部呼んでから足す。だから、最後の値で例外になるときだけ、その例外にする。途中の値なら `sumStopMsg`（`sumStopO` がそこで止めてやり直す）。 -/
 def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outcome Value :=
   match sumInts mode init rs with
   | .ok v => (.ok v, st)
@@ -19821,10 +19832,14 @@ def blockSumO (mode : IntMode) (init : Value) (rs : List Value) (st : St) : Outc
   | .error e => (.error e, st)
 
 /-- 初期値つきのブロックつきの `sum`。初期値が Float のときは、配列（`rb_ary_sum`）と Range・Hash（Enumerable）で足し方が違う
-（`sumArrInit`・`sumEnumInit`）。それ以外は `blockSumO`。 -/
+（`sumArrInit`・`sumEnumInit`）。足せない値の扱いは `blockSumO` と同じ。それ以外は `blockSumO`。 -/
 def blockSumInitO (mode : IntMode) (enum : Bool) (init : Value) (rs : List Value) (st : St) : Outcome Value :=
   match init with
-  | .float _ => liftE st (if enum then sumEnumInit mode init rs else sumArrInit mode init rs)
+  | .float _ =>
+    let add := if enum then sumEnumInit mode init else sumArrInit mode init
+    match add rs, add rs.dropLast with
+    | .error (.exc _ _ _), .error _ => (.error (.outOfModel sumStopMsg), st)
+    | r, _ => liftE st r
   | _ => blockSumO mode init rs st
 
 /-- ブロックつきの `sum` の繰り返し: `blockLoop` と同じだが、ブロックが `break`・例外などで途中で抜けたとき、それまでの値 `acc`
@@ -19857,7 +19872,7 @@ def sumIterO (blk : List Value → St → Outcome Value) (next : Nat → St → 
 def sumStopAt (k : List Value → St → Outcome Value) (rs : List Value) : Nat :=
   ((List.range rs.length).find? (fun i => !sumOk k (rs.take (i + 1)))).elim 0 (· + 1)
 
-/-- 配列・Range のブロックつきの `sum`。足せない値が途中にあれば（`sumStopMsg`）、その値までで止めて、はじめからやり直す。評価は状態だけで
+/-- ブロックつきの `sum`。足せない値が途中にあれば（`sumStopMsg`）、その値までで止めて、はじめからやり直す。評価は状態だけで
 決まるので、やり直した結果は、そこで例外にする Ruby と同じ。 -/
 def sumStopO (blk : List Value → St → Outcome Value) (next : Nat → St → Option Value) (bound : Nat)
     (k : List Value → St → Outcome Value) (st : St) : Outcome Value :=
@@ -19872,15 +19887,14 @@ def sumStopO (blk : List Value → St → Outcome Value) (next : Nat → St → 
     else (.error (.outOfModel m), s)
   | r => r
 
-/-- Hash のブロックつきの `sum`: `hashIterO` と同じ回し方で、繰り返しは `sumLoop`。 -/
+/-- Hash のブロックつきの `sum`: `hashIterO` と同じ回し方で、繰り返しは `sumStopO`。 -/
 def hashSumIterO (W : List Value → St → Outcome Value) (bound : Nat) (a : Nat) (k : List Value → St → Outcome Value)
     (st : St) : Outcome Value :=
   match hashGetF st.heap a with
   | none => (.error danglingError, st)
   | some (es, _, _) =>
-    let x := catchBrkO (sumLoop (fun rs => sumOk k (rs.filter (fun v => !isSkipMark v))) (hashSkipW es a W) (timesNext es.length) [] 0 bound
-        (hashIterSet (· + 1) a st))
-      (fun rs s => k (hashDropSkips es a rs s) s)
+    let x := sumStopO (hashSkipW es a W) (timesNext es.length) bound (fun rs s => k (hashDropSkips es a rs s) s)
+      (hashIterSet (· + 1) a st)
     (x.1, hashIterSet (· - 1) a x.2)
 
 /-! ## count・inject（docs/decisions/2026-12-01-count-sort-inject.md） -/
