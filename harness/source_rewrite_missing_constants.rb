@@ -14,10 +14,21 @@ module SourceRewrite
     CORE_INNER = CORE_NAMES.select { |k| Object.const_defined?(k) && Object.const_get(k).is_a?(Module) && k != :Object }.each_with_object({}) { |k, h| Object.const_get(k).constants.each { |m| (h[m] ||= []) << k } }.freeze
     LOADS = /\b(?:require|require_relative|load|autoload)\b/n
 
+    # 足した `raise(NameError, …)` が、CRuby の起こす例外と見分けられないファイルか
+    def raises_names? = !(code.match?(REFUSED) || own_raise? || error_parts_read?(added: false))
+
+    # `Nope.f(1) { … }.g` の全体。受け手で例外になるので、呼び出しは動かない。引数の中で代入する変数は、後で読まれうるので残す
+    def whole(n)
+      up = @parent[n]
+      return n unless up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !heredocs_in?(up) && descendants(up).none? { |x| x.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) }
+
+      whole(up)
+    end
+
     private
 
     def plan
-      return if code.match?(REFUSED) || own_raise? || code.match?(LOADS) || error_parts_read?(added: false) || twisted?
+      return if !raises_names? || code.match?(LOADS) || twisted?
 
       # `M__sr_v` は、前の段が書いた、モジュール M の値（source_rewrite_module_values.rb）
       reads = @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| read?(n) && !n.name.end_with?("#{PREFIX}v") }
@@ -43,14 +54,6 @@ module SourceRewrite
 
     # `include Nope`。クラスの本体の途中で止まる形は、書いたままのほうが直し方を案内できる
     def mixed_in?(n) = (c = @parent[@parent[n]]).is_a?(Prism::CallNode) && %i[include extend prepend].include?(c.name) && !c.receiver.equal?(n)
-
-    # `Nope.f(1) { … }.g` の全体。受け手で例外になるので、呼び出しは動かない。引数の中で代入する変数は、後で読まれうるので残す
-    def whole(n)
-      up = @parent[n]
-      return n unless up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !heredocs_in?(up) && descendants(up).none? { |x| x.class.name.match?(/::LocalVariable\w*(?:Write|Target)Node\z/) }
-
-      whole(up)
-    end
 
     # モジュールの本体の文 c の代わりに動く式 e を、本体の外に出す（`module M; end; e; module M; end`）
     def outside(c, e)

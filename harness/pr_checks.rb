@@ -183,6 +183,8 @@ class PrChecks
     "source_rewrite_mixin_inspect.rb" => %w[implicit-method-check],
     "source_rewrite_module_values.rb" => %w[core-call-check module-value-check],
     "source_rewrite_modules.rb" => %w[body-check own-operator-check],
+    "source_rewrite_namesakes.rb" => %w[namespace-check splat-check],
+    "source_rewrite_namespace_missing.rb" => %w[constant-lookup-check namespace-check],
     "source_rewrite_namespaces.rb" => %w[class-form-check constant-lookup-check definition-check namespace-check],
     "source_rewrite_number_convert.rb" => %w[builtin-keyword-check fill-check number-convert-check],
     "source_rewrite_object_ids.rb" => %w[reflection-call-check small-forms-check],

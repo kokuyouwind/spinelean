@@ -122,6 +122,96 @@ class PrintProgram
   end
 end
 
+# 入れ子のクラスの名前と定数の行き先が見える書き方を重ねる: 別名、`class D < self`、`class C < C`、まだない定数・ない定数の NameError の文面、
+# `defined?`、フック、`ancestors`、`method(:f).owner`、クラスの関数の中の self、本体の途中の rescue、いくつにも分けたモジュール
+class ShownProgram
+  SPACES = %w[M N].freeze
+  CLASSES = %w[C D E].freeze
+  VALUES = %w[K L].freeze
+  HOOK = <<~RUBY
+    class Base
+      def self.inherited(k)
+        super
+        puts "in \#{k} \#{k.name.size}", k.name.sub("::", "/")
+        LOG << k
+      end
+      def self.me = "\#{self}|\#{name}"
+      def self.itself_too = self
+      def who = "\#{self.class}"
+    end
+  RUBY
+  PLAIN = <<~RUBY
+    class Base
+      def self.me = "\#{self}|\#{name}"
+      def self.itself_too = self
+      def who = "\#{self.class}"
+    end
+  RUBY
+  MIXIN = <<~RUBY
+    module Mix
+      def self.included(b) = puts("mixed \#{b}")
+      def mixed = "\#{self.class.name}"
+    end
+    module Tag
+      def tag(x) = puts("\#{x} \#{self}")
+    end
+  RUBY
+
+  def initialize(rng)
+    @rng = rng
+    @n = 0
+    @bases = {}
+    @paths = []
+  end
+
+  def source
+    parts = Array.new(2 + @rng.rand(3)) { @rng.rand < 0.8 ? space(pick(SPACES)) : "#{pick(VALUES + CLASSES)} = #{pick(["ArgumentError", (@n += 1).to_s])}" }
+    asks = Array.new(4 + @rng.rand(5)) { guarded(ask) }
+    asks.insert(@rng.rand(asks.size), space(pick(SPACES))) if @rng.rand < 0.3
+    ["LOG = []", pick([HOOK, PLAIN]), MIXIN, *parts, *asks, "puts LOG.map(&:name).join(\",\")"].join("\n") + "\n"
+  end
+
+  private
+
+  def pick(list) = list[@rng.rand(list.size)]
+
+  def guarded(code) = "begin; #{code}; rescue NameError, TypeError, ArgumentError => e; puts e.class, e.message; end"
+
+  def path = @paths.any? && @rng.rand < 0.85 ? pick(@paths) : "#{pick(SPACES)}::#{pick(CLASSES + VALUES)}"
+
+  def ask
+    c = path
+    pick(["p #{c}", "puts #{c}.me", "p #{c}.itself_too", "puts #{c}.new.who", "p #{c}.ancestors.first(2)", "puts #{c}.ancestors.first", "p #{c}.superclass", "p #{c}.new.f",
+          "p #{c}.new.method(:who).owner", "p #{c}.new.g", "p defined?(#{c})", "p defined?(#{c}::K)", "p #{c}::K", "puts #{c}::L", "raise #{c}", "p #{c}.new.is_a?(Base), Base === #{c}.new",
+          "x = #{c}; puts x.name, \"\#{x}\".size"])
+  end
+
+  def space(name) = ["module #{name}", *Array.new(1 + @rng.rand(4)) { member(name) }, "end"].join("\n")
+
+  def member(space)
+    case @rng.rand
+    when 0...0.6 then nested(space)
+    when 0.6...0.7 then "  #{pick(VALUES)} = #{@n += 1}"
+    when 0.7...0.8 then "  #{name = pick(VALUES + CLASSES)} = #{pick(CLASSES + %w[ArgumentError Base])}".tap { @paths << "#{space}::#{name}" }
+    when 0.8...0.9 then "  begin\n    p #{pick(VALUES + CLASSES)}\n  rescue NameError => err\n    puts err.message\n  end"
+    else "  def self.go = #{pick(VALUES + CLASSES)}"
+    end
+  end
+
+  def nested(space)
+    name = pick(CLASSES)
+    path = "#{space}::#{name}"
+    known = @bases.key?(path)
+    base = @bases[path] ||= pick(["Base", "Base", "Base", "", name, pick(CLASSES), "StandardError"])
+    @paths << path
+    body = Array.new(@rng.rand(4)) do
+      pick(["K = #{@n += 1}", "def f = #{pick(VALUES + CLASSES)}", "def g = [#{pick(VALUES)}, self.class]", "include Mix", "extend Tag\n    tag :t", "class In < self; def f = 5; end",
+            "begin; raise \"b\"; rescue => err; puts err.message, self; end", "p #{pick(VALUES)}", "def self.own = \"\#{self}\""])
+    end
+    ["  class #{name}#{" < #{base}" unless known || base.empty?}", *body.map { "    #{_1}" }, "  end"].join("\n")
+  end
+end
+
 # 別のプロセスで動かした stdout。定義の途中で止まれば nil
 def finished_output(source)
   out, status = output(source)
@@ -131,7 +221,7 @@ end
 rng = Random.new(opts[:seed])
 changed = 0
 opts[:count].times do |i|
-  source = (i % 5 == 4 ? PrintProgram : NamespaceProgram).new(rng).source
+  source = [NamespaceProgram, ShownProgram, NamespaceProgram, ShownProgram, PrintProgram][i % 5].new(rng).source
   rewritten = SourceRewrite.apply(source)
   next if rewritten == source || (before = finished_output(source)).nil?
 
