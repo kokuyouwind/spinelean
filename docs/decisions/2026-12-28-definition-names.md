@@ -39,6 +39,8 @@ Spinel のテストと bootstraptest で読めないもののうち、メソッ�
 
 - 組み込みのクラスの開き直しと、ファイルに足したクラスが重なる形、`instance_exec` の中の受け手のない呼び出し、`send`・`module` などの名前のメソッド
 - `Eval.lean` が要るもの: 大文字で始まる名前のメソッドを、実行時に決まる名前で呼ぶ形
+- トップレベルの `def upcase(n)` のように、組み込みのメソッドと同じ名前のメソッドがあるとき、持たない値（nil・true・Symbol・Array など）に呼んだ NoMethodError の文が
+  `undefined method` になる（CRuby は `private method 'upcase' called for nil`）。前からの誤りで、`Eval.lean` を変える PR で直す
 - 手間のわりに増えないもの: それぞれ1〜3本ずつ
 
 ## 検査

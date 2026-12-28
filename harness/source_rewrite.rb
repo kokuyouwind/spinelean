@@ -1650,7 +1650,9 @@ module SourceRewrite
       name = n.receiver.is_a?(Prism::ConstantReadNode) ? n.receiver.name : (return false)
       return false unless @groups.key?(n.name) && Object.const_defined?(name) && CORE_NAMES.include?(name) && Object.const_get(name).respond_to?(n.name)
 
-      @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).none? { |x| x.name == name } &&
+      # 値として使うと、ほかの受け手の呼び出しも、その関数になりうる
+      @nodes.of(Prism::ConstantReadNode).none? { |x| x.name == name && !((up = @parent[x]).is_a?(Prism::CallNode) && up.receiver.equal?(x) || up.is_a?(Prism::ConstantPathNode)) } &&
+        @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).none? { |x| x.name == name } &&
         @nodes.grep(Prism::DefNode).none? { |d| d.receiver.is_a?(Prism::ConstantReadNode) && d.receiver.name == name }
     end
 
