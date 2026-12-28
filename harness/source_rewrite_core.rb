@@ -1375,6 +1375,8 @@ module SourceRewrite
         after = n.call_operator_loc.start_offset
         @edits[n] = -> { "(#{t} = #{text(n.receiver)}; #{PREFIX}like(#{t}, #{t}".b + render(after, n.location.end_offset, [n.arguments, n.block].compact) + "))".b }
       when :instance_of?
+        raise GiveUp if @nodes.of(Prism::DefNode).any? { |d| d.name == :instance_of? }
+
         a = n.arguments&.arguments
         raise GiveUp unless n.receiver && !n.safe_navigation? && a&.size == 1 && a[0].is_a?(Prism::ConstantReadNode)
         fn = class_helper

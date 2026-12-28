@@ -35,3 +35,6 @@ begin
 rescue NoMethodError => e
   puts e.message
 end
+
+bin = Yard::Bin
+p bin.name.equal?(Yard::Bin.name), bin.name.frozen?

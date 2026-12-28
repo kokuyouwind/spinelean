@@ -34,6 +34,8 @@ Spinel のテストでは 91 本がこの理由で止まる。多くは CRuby �
 - `m = M; m.name.equal?(M.name)` が false になる
 - `dup` したオブジェクトの `p` に、代入していない変数が `@y=nil` と出る
 - 自作の `to_s` が nil を返す入れ子のクラスで、例外の文が違う
+- 入れ子のクラス `m = A::B` の `m.name.equal?(A::B.name)`・`m.name.frozen?` が false になる
+- 組み込みのクラスを継承したクラスのあるファイルで、自作の `instance_of?` を呼ばない（これは読まない）
 
 ## 考えた別の案
 
