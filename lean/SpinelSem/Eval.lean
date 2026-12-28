@@ -16351,6 +16351,10 @@ def byteMoreO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (vs
       | .ok r => mkBytesO e (scrubBytes r bs) st
       | .error x => (.error x, st)
   | "encode", [] => mkBytesO e bs st
+  -- ASCII だけの Symbol は、どのエンコーディングの String から作っても同じ
+  | "to_sym", [] | "intern", [] => match bytesUtf8? bs with
+    | some s => if bytesAscii bs then (.ok (.sym s), st) else oom
+    | none => if e = .utf8 then (.error (.exc "EncodingError" ("invalid symbol in encoding UTF-8 :" ++ bytesInspect e bs)), st) else oom
   | "encode", [v] => match encodeE true e bs v with
     | .ok (g, cs) => mkBytesO g cs st
     | .error x => (.error x, st)
@@ -16682,6 +16686,7 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) (mode : IntM
   match f, vs with
   | "split", [] => allocO "Array" (.arr ((strSplit s none).map .str)) st
   | "split", [.str t] => allocO "Array" (.arr ((strSplit s (some t)).map .str)) st
+  | "split", [.nil] => allocO "Array" (.arr ((strSplit s none).map .str)) st
   | "chars", [] => allocO "Array" (.arr ((strChars s).map .str)) st
   -- docs/decisions/2026-12-13-regexp.md: 正規表現の `scan`・`split` と、配列を返す MatchData のメソッド
   | "scan", [.obj "Regexp" fs] => reScanO s (.obj "Regexp" fs) st
@@ -17060,6 +17065,62 @@ def byteRaws? (h : Heap) : List Value → Option (List Nat)
     | some (_, bs), some r => some (bs ++ r)
     | _, _ => none
 
+/-- バイト列の String がかかわる `[]=`・`insert`・`slice!`（docs/decisions/2026-12-28-string-symbol-rest.md）。受け手（番地 `a`、中身は `e`・`bs`）と、
+入れる String を1文字ずつの写し（`mapBytes?`）にして、`.str` と同じ計算で位置を決める。CRuby の `rb_str_update` の順に、負の長さ、
+エンコーディング、位置の例外を調べる。添字は数・数の Range・合わせられる String だけ。ほかは `err`。 -/
+def byteEditO (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws : List Value) (err : Error) (st : St) (mode : IntMode) : Outcome Value :=
+  let oom : Outcome Value := (.error err, st)
+  let key? (r : StrEnc) (w : Value) : Option Value := match w with
+    | .int _ | .range .. => some w
+    | w => match strView? st.heap w with
+      | some (g, cs) => if g = r ∨ bytesAscii cs then (mapBytes? g cs).map .str else none
+      | none => match idxRange? w with
+        | some (.ok _) => some w
+        | _ => none
+  -- 書き換えた中身 `t` を、エンコーディング `r` に戻す
+  let put (r : StrEnc) (t : String) (v : Value) : Outcome Value := (.ok v, (byteSetO a r (unmapBytes t) st).2)
+  if f = "slice!" then
+    match mapBytes? e bs, ws.mapM (key? e) with
+    | some s, some ks =>
+      -- 写しを同じ番地に置いて計算する
+      match strSliceBangO a s ks (st.setHeap a (.strBuf s)) mode with
+      | (.ok (.str t), st1) =>
+        let (r, st2) := mkBytesO e (unmapBytes t) st
+        (r, (byteSetO a e (unmapBytes ((strGetF st1.heap a).getD s)) st2).2)
+      | (.ok v, _) => (.ok v, st)
+      | (.error x, _) => (.error x, st)
+    | _, _ => oom
+  else
+    -- `insert(-1, t)` は末尾に、ほかの負の位置は1つ後ろに入れる
+    let ks : List Value := match f, ws with
+      | "insert", [.int i, _] => [.int (if i = -1 then bs.length + 1 else if i < 0 then i + 1 else i), .int 0]
+      | "insert", _ => []
+      | _, ws => ws.dropLast
+    match ws.getLast?, ks with
+    | some v, _ :: _ =>
+      match strView? st.heap v with
+      | none => oom
+      | some (g, cs) =>
+        let neg : Bool := match ks with
+          | [_, .int l] => decide (l < 0)
+          | _ => false
+        match encJoin e bs g cs with
+        | none =>
+          if neg then (.error (match ks with | [_, .int l] => .exc "IndexError" s!"negative length {l}" | _ => err), st)
+          -- String の添字が見つからない例外は、エンコーディングより先
+          else if ks.all (fun k => match k with | .int _ => true | _ => false) then
+            (.error (.exc "Encoding::CompatibilityError" (encClashMsg e g)), st)
+          else oom
+        | some r =>
+          match mapBytes? r bs, mapBytes? r cs, ks.mapM (key? r) with
+          | some s, some t, some ks =>
+            let ks := if f = "insert" ∧ ws.head? = some (.int (-1)) then [.int s.length, .int 0] else ks
+            match strAsetE s (ks ++ [.str t]) mode with
+            | .ok u => put r u (if f = "insert" then .ref "String" a else v)
+            | .error x => (.error x, st)
+          | _, _, _ => oom
+    | _, _ => oom
+
 /-- バイト列の String がかかわる書き換え（docs/decisions/2026-12-24-byte-literals.md）。`e`・`bs` は番地 `a` の String のいまの中身。
 決まらなければ `err`。ASCII だけの UTF-8 の文字列は、もとが US-ASCII か `String.new` かもしれないので、`append_as_bytes`・`setbyte` で
 128 以上のバイトを入れるのは意味論の対象外（`u` なら、もとが UTF-8 だと分かっている）。 -/
@@ -17117,6 +17178,7 @@ def byteMutO (u : Bool) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws 
     | .utf8 => match scrubRepE st.heap w with
       | .ok r => byteSetO a .utf8 (scrubBytes r bs) st
       | .error x => (.error x, st)
+  | "[]=", ws | "insert", ws | "slice!", ws => byteEditO a e bs f ws err st mode
   | "encode!", [] => (.ok (.ref "String" a), st)
   | "encode!", [v] => match encodeE (u || e == .binary || !bytesAscii bs) e bs v with
     | .ok (g, cs) => byteSetO a g cs st
@@ -17212,6 +17274,12 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | none => (.error strSuccErr, st)
   | "slice!", ws => strSliceBangO a s ws st mode
   -- docs/decisions/2026-12-13-string-misc.md: `s[i] = t` などは、代入した値（読む前の引数 `raw` の最後）を返す
+  | "insert", [.int i, .ref "String" b] =>
+    byteMutO false a .utf8 (strBytes s) f [.int i, .ref "String" b] (.outOfModel "String#insert of this String") st mode
+  | "[]=", [w, .ref "String" b] =>
+    byteMutO false a .utf8 (strBytes s) f [w, .ref "String" b] (.outOfModel "String#[]= with this String") st mode
+  | "[]=", [w, l, .ref "String" b] =>
+    byteMutO false a .utf8 (strBytes s) f [w, l, .ref "String" b] (.outOfModel "String#[]= with this String") st mode
   | "[]=", ws => match strAsetE s ws mode with
     | .ok t => (.ok (raw.getLast?.getD .nil), st.setHeap a (.strBuf t))
     | .error e => (.error e, st)
@@ -17286,6 +17354,7 @@ def reGroupScan : List Value → Bool
 def strElems (s : String) : String → List Value → Option (List String)
   | "split", [] => some (strSplit s none)
   | "split", [.str t] => some (strSplit s (some t))
+  | "split", [.nil] => some (strSplit s none)
   | "chars", [] => some (strChars s)
   -- docs/decisions/2026-12-13-regexp.md
   | "split", [.obj "Regexp" fs] => reElems s "split" (.obj "Regexp" fs)
@@ -19473,7 +19542,8 @@ def byteCharItems (a : Nat) (st : St) : Option (List Value × St) :=
   | none => none
 
 /-- `byteMutO` が書き換えるメソッド。 -/
-def byteMutNames : List String := ["%utf8", "<<", "concat", "append_as_bytes", "setbyte", "replace", "clear", "prepend", "scrub!", "encode!"]
+def byteMutNames : List String := ["%utf8", "<<", "concat", "append_as_bytes", "setbyte", "replace", "clear", "prepend", "scrub!", "encode!", "[]=", "insert",
+  "slice!"]
 
 /-- 引数の型や値を見る前に凍結を調べる、String を書き換えるメソッド（CRuby 4.0.4 で総当たりして確かめた。ほかのメソッドは、引数の
 例外が先。docs/decisions/2026-12-28-string-symbol-rest.md）。 -/
@@ -21043,6 +21113,7 @@ def strBlockItems (s : String) (f : String) (vs : List Value) : Option (List Val
   | "each_line", vs | "lines", vs => (strLinesArg s vs).map (·.map .str)
   | "split", [] => some ((strSplit s none).map .str)
   | "split", [.str t] => some ((strSplit s (some t)).map .str)
+  | "split", [.nil] => some ((strSplit s none).map .str)
   | "scan", [.str t] => some ((charsScan t.toList s.toList).map (.str ∘ String.ofList))
   -- docs/decisions/2026-12-13-regexp-more.md: 正規表現の `split`（limit も）
   | "split", [.obj "Regexp" fs] => (reElems s "split" (.obj "Regexp" fs)).map (·.map .str)
