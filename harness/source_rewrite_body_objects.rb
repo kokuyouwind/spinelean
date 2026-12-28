@@ -25,7 +25,8 @@ module SourceRewrite
       writes.each { |w| move(w) }
     end
 
-    # クラスの本体に直接書いた代入で、値の式がこのファイルのクラスの `new` を呼ぶか。ほかの呼び出しは、harness/ast.rb がそのまま読む
+    # クラスの本体に直接書いた代入で、値の式がこのファイルのクラスの `new` を呼ぶか。ほかの呼び出しは、
+    # 同じ本体で2度定義する関数でなければ、harness/ast.rb がそのまま読む
     def made?(w)
       c = @parent[@parent[w]]
       return false unless c.is_a?(Prism::ClassNode) && !c.body.nil? && @parent[w].equal?(c.body)
@@ -35,9 +36,11 @@ module SourceRewrite
       inside(w.value).any? do |n|
         next false unless n.is_a?(Prism::CallNode)
 
-        n.name == :new && (n.receiver.nil? || n.receiver.is_a?(Prism::ConstantReadNode) && @spaces.key?(n.receiver.name))
+        n.name == :new && (n.receiver.nil? || n.receiver.is_a?(Prism::ConstantReadNode) && @spaces.key?(n.receiver.name)) || n.receiver.nil? && redefined?(n.name, c)
       end
     end
+
+    def redefined?(m, c) = c.body.body.count { |s| s.is_a?(Prism::DefNode) && s.receiver.is_a?(Prism::SelfNode) && s.name == m } > 1
 
     # メソッドの本体のほかのノード
     def inside(v) = descendants(v).reject { |n| (d = enclosing(n, Prism::DefNode)) && d.location.start_offset >= v.location.start_offset }

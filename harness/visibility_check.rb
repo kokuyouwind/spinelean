@@ -30,7 +30,9 @@ class VisibilityProgram
     @up = {}
     @mix = chance(0.4)
     out = []
-    out << ["module M", *members("M", 2), "end"].join("\n") if @mix
+    # `module_function` のメソッドは、include したクラスでは private になる
+    copied = pick(METHODS)
+    out << ["module M", *members("M", 2), *("  def #{copied}(a = 0) = [:copied, a]\n  module_function :#{copied}" if chance(0.1)), "end"].join("\n") if @mix
     NAMES.first(2 + @rng.rand(3)).each_with_index { |c, i| out << klass(c, i.positive? && chance(0.7) ? pick(@up.keys) : nil) }
     out << "def outer(x) = x.#{pick(METHODS)}(1)" if chance(0.3)
     out << klass(pick(@up.keys), nil, again: true) if chance(0.15)
@@ -67,6 +69,8 @@ class VisibilityProgram
       d = "def #{m}(a = 0) = #{pick(["[:#{c}#{@n += 1}, a]", "(puts \"#{c}##{m}\"; a)", "[self.class, a]"])}"
       k = pick(kinds)
       # 本体の途中で動く文
+      # 動くかどうかが条件で決まる def
+      next ["  z = #{pick(%w[ARGV.empty? ARGV.any?])} && (#{d})"] if chance(0.03)
       next ["  #{d}", "  puts((new.#{m} rescue $!.message).inspect)", "  #{k} :#{m}"] if chance(0.05)
 
       case @rng.rand(7)
