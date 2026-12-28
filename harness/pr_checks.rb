@@ -27,6 +27,8 @@ class PrChecks
   # 読む側のファイル（harness/ からの名前）と、それを試すランダム検査（検査のプログラムの中で、その書き換えがよく働いたもの）。1行に1つ、名前の順。
   # 空の行は、テストプログラム集だけが試すもの
   READER_CHECKS = {
+    "ast_address.rb" => %w[object-method-check],
+    "ast_private.rb" => %w[missing-method-check object-method-check],
     "ast_block_pass.rb" => %w[block-passing-check block-value-check builtin-block-check instance-exec-check],
     "ast_block_twin.rb" => %w[block-value-check object-order-check],
     "ast_class_body.rb" => %w[body-check],

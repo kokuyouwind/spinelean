@@ -94,6 +94,7 @@ check-diff: missing-method-check
 check-diff: number-convert-check
 check-diff: numeric-edge-check
 check-diff: numeric-method-check
+check-diff: object-method-check
 check-diff: object-order-check
 check-diff: project-check
 check-diff: range-more-check
@@ -600,6 +601,11 @@ class-call-check: $(LEAN_DEP)
 .PHONY: missing-method-check
 missing-method-check: $(LEAN_DEP)
 	$(CRUBY) harness/missing_method_check.rb --seed 1 --count 100
+
+# 自作のクラスと Struct のオブジェクトに、CRuby が持つメソッドを呼ぶランダムな差分テスト（CRuby・Spinel・意味論。docs/decisions/2026-12-28-object-methods.md）
+.PHONY: object-method-check
+object-method-check: $(LEAN_DEP)
+	$(CRUBY) harness/object_method_check.rb --seed 1 --count 100
 
 # 数や nil に数でない値を渡す形のランダムな差分テスト（CRuby・Spinel・意味論。docs/decisions/2026-12-25-numeric-edges.md）
 .PHONY: numeric-edge-check

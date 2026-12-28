@@ -40,8 +40,6 @@ OBJECTS = {
 VALUES = ["5", "-1.5", "nil", "true", "false", ":sym", '"text"', '+"text"', "[1, 2]", "{ k: 1 }", "(1..3)", "(1.0..2.0)", '("a".."c")', "3r", "2i", "/x/",
           "[1].each", "(1..4).each_slice(2)", "1.step(5, 2)", "-> { 1 }", "Set[1]", 'KeyError.new("k")', 'RuntimeError.new("r")', '"ab".match(/a/)'].freeze
 CORE = %w[Integer Float String Symbol Array Hash Range Proc NilClass Set Rational Complex Enumerator Regexp Time Struct StandardError Object].freeze
-UNAWARE = ["nil", "true", "false", ":sym", "[1, 2]", "{ k: 1 }", "(1..3)", "(1.0..2.0)", '("a".."c")', "-> { 1 }", 'KeyError.new("k")',
-           'RuntimeError.new("r")', 'Oops.new("m")'].freeze
 MADE = %w[zork blip x= left left= a a= extra make grown x between? call! tally_up].freeze
 # 呼ぶと、止まる・待つ・書き出すもの
 UNSAFE = /\A(?:exit!?|abort|sleep|wait|join|stop|raise|kill|pass|wakeup|run|gets|read.*|write.*|puts|print.*|putc|display|each_entry|cycle|loop|fork|exec|system|instance_.*|define_.*|public_send|send|__send__|trap|syswrite|sysread|close.*|reopen|lock|synchronize|shift|pop|deq|push|method|public_method|singleton_.*|extend|freeze|taint|remove_.*|undef_.*|alias_.*|attr.*|class_.*|module_.*|const_.*|autoload.*|include|prepend|refine|set_temporary_name|bind.*|ractor.*|box|to_enum|enum_for|new|allocate|then|tap|yield_self|private.*|protected.*|public.*|methods|hash|object_id|__id__|inspect|to_s|clone|dup|subclasses|attached_object|superclass|srand|rand.*|bytes|seed|binding|ruby2_keywords|backtrace.*|full_message|detailed_message|curry|source_location|set_backtrace|instance_variables|itself|exception|const_source_location|lazy|zip|pack|unpack.*)\z/
@@ -52,8 +50,8 @@ sources = Array.new(count) do
   classes = CLASSES.keys.sample(rng.rand(2..4), random: rng)
   classes |= ["Plain"] if classes.include?("Child")
   classes.sort_by! { CLASSES.keys.index(_1) }
-  top = pick.([nil, nil, "zork", "blip"])
-  names = Array.new(8) { rng.rand(3).zero? ? pick.(MADE) : pick.(NAMES) }
+  top = pick.([nil, nil, "zork", "blip", "sum", "upcase", "first"])
+  names = Array.new(8) { rng.rand(3).zero? ? pick.(MADE) : pick.(NAMES) } + [top].compact * 3
   receivers = classes.flat_map { OBJECTS.fetch(_1) } * 2 + Array.new(3) { pick.(VALUES) } + classes + Array.new(2) { pick.(CORE) }
   # 名前を、レシーバつきで読ませるためのクラス
   known = (names + %w[zork blip]).uniq.grep(/\A[a-z]\w*[?!=]?\z/) - SpinelAst::TOP_RESERVED - CoreMethods::OBJECT - CoreMethods::VALUE_CLASSES.values.flatten
@@ -61,8 +59,6 @@ sources = Array.new(count) do
     r = pick.(receivers)
     n = pick.(names)
     n = pick.(MADE) if n.match?(UNSAFE)
-    # トップレベルの def と同じ名前を、evalSend がそのまま扱う組み込みの値に呼ぶと、意味論の文は private method にならない（知られている違い）
-    n = "tally_up" if n == top && UNAWARE.include?(r)
     case rng.rand(5)
     when 0, 1 then "p [#{r}].map { |v| v.respond_to?(:#{n.end_with?("=") ? "\"#{n}\"" : n}) }"
     when 2 then "tried { [#{r}].each { |v| v.__send__(:#{n.end_with?("=") ? "\"#{n}\", 1" : n}) } }"

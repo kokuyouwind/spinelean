@@ -1211,13 +1211,13 @@ module SpinelAst
   end
 
   # 例外 `errors` のメッセージをプログラムが値として読みうるか（読まなければ、ユーザーのクラスのオブジェクトの表示を決めなくてよい）
-  def exc_message_read?(root, errors = %i[FrozenError RuntimeError StandardError Exception], own_inspect: false)
+  def exc_message_read?(root, errors = %i[FrozenError RuntimeError StandardError Exception], own_inspect: false, masked: true)
     # Object.new の書き換えが足すクラスの `inspect`（元の文面にはない）と、いつも同じ文字列を返す `inspect` は、呼ばれなくても結果が変わらない
     added = find_nodes(root, Prism::ClassNode) { _1.is_a?(Prism::ClassNode) && _1.name == :Object__sr_new }.flat_map { |c| find_nodes(c, Prism::DefNode) { _1.is_a?(Prism::DefNode) } }
     return true unless own_inspect || find_nodes(root, Prism::DefNode) { |n| n.is_a?(Prism::DefNode) && n.name == :inspect && !fixed_string?(n) && added.none? { _1.equal?(n) } }.empty?
     ok = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && EXC_NO_MESSAGE.include?(_1.name) }.map(&:receiver)
     # アドレスを決まった文字に替えてから読む `e.message.sub(/0x\h+/, "X")`
-    ok += find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && address_masked?(_1) }.map { _1.receiver.receiver }
+    ok += find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && address_masked?(_1) }.map { _1.receiver.receiver } if masked
     ok = ok.compact.to_set(&:__id__)
     return true if find_nodes(root, Prism::GlobalVariableReadNode) { _1.is_a?(Prism::GlobalVariableReadNode) && _1.name == :$! }.any? { !ok.include?(_1.__id__) }
 
@@ -4136,12 +4136,24 @@ module SpinelAst
 
     at = node.location.start_offset
     cls = find_nodes(@pass_root, Prism::ClassNode) { |c| c.location.start_offset <= at && at < c.location.end_offset }.last or return false
+    return false if builtin_member?(cls, name)
+
     @late_names.fetch([cls.location.start_offset, name]) do |key|
       sites = [Prism::DefNode, Prism::SymbolNode, Prism::StringNode]
       inside = ->(n) { find_nodes(@pass_root, Prism::DefNode) { |d| d.location.start_offset < n.location.start_offset && n.location.end_offset <= d.location.end_offset }.any? }
       @late_names[key] = find_nodes(@pass_root, *sites) { |n|
         (n.is_a?(Prism::DefNode) ? n.name.to_s : n.unescaped) == name && n.location.start_offset < cls.location.end_offset && !inside[n]
       }.empty?
+    end
+  end
+
+  # name が、cls かこのファイルのその祖先が `< Struct`・`include Enumerable` でもらう組み込みのメソッドか（はじめから必ずある）
+  def builtin_member?(cls, name)
+    own = cls.constant_path.slice
+    [cls, *ancestors_of(own).filter_map { @class_nodes[_1] }].any? do |c|
+      (c.superclass&.slice == "Struct" && CoreMethods::SELF_CLASSES.fetch("Struct").include?(name)) ||
+        (CoreMethods::SELF_CLASSES.fetch("Enumerable").include?(name) &&
+          class_body(c).any? { |s| s.is_a?(Prism::CallNode) && s.name == :include && s.receiver.nil? && s.arguments&.arguments&.any? { _1.slice == "Enumerable" } })
     end
   end
 

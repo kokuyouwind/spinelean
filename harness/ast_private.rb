@@ -19,7 +19,7 @@ module SpinelAst
       false
     end
     names = @top_stmts.grep(Prism::DefNode).reject(&:receiver).select { asked.include?(_1.name.to_s) }
-    return [] if names.empty? || !exc_message_read?(root, PRIVATE_ERRORS)
+    return [] if names.empty? || !exc_message_read?(root, PRIVATE_ERRORS, own_inspect: true, masked: false)
 
     # `raise NoMethodError, "undefined method 'f' for …"` と書いた文は直さない。書き換えが足した、名前を式展開する形は、ないメソッドの呼び出しの例外
     text = /undefined method '(?:#{Regexp.union(names.map { _1.name.to_s })}'#{'|#\\{' if @growth_source.b.include?("undefined method '\#{")})/n

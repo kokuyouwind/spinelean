@@ -15089,6 +15089,13 @@ def topReservedNames : List String :=
 どれも、ファイルのクラスか、メソッドの名前の表（`CoreMethodData.lean`。固定した CRuby から作り、`make check` の tables-check が照合する）の
 あるクラスのとき。CRuby にはあって意味論が知らない名前は、これまでどおり意味論の対象外。 -/
 
+/-- `m` が、書き換えが入れた標準ライブラリのクラスに付ける印（`def __sr_library = nil`）か。 -/
+def isLibraryMark (m : MethodDef) : Bool := "#__sr_library".toList.isSuffixOf m.name.toList
+
+/-- クラス `c` が、書き換えが入れた標準ライブラリのクラスか、それを継ぐか。 -/
+def fromLibrary (ms : Methods) (h : Heap) (c : String) : Bool :=
+  (classAncestorsH h c).any (fun a => (ms.find? (methodKey a "__sr_library")).isSome) && ms.any isLibraryMark
+
 /-- 書き換えが入れる標準ライブラリのクラスのうち、CRuby の `to_s`・`inspect` が Object のもので、インスタンス変数を持たないもの。 -/
 def plainLibraryClasses : List String :=
   ["Monitor", "Thread__sr_ConditionVariable", "Thread__sr_Mutex", "Thread__sr_Queue", "Thread__sr_SizedQueue"]
@@ -15531,7 +15538,7 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
             | none =>
               if (shownName? c).isNone then none
               -- 書き換えが入れた標準ライブラリのクラス: CRuby ではインスタンス変数を持たないものだけ
-              else if (classAncestorsH st.heap c).any fun a => (ms.find? (methodKey a "__sr_library")).isSome then
+              else if fromLibrary ms st.heap c then
                 if plainLibraryClasses.contains c then ret (.obj "%inspect" [("only", .bool false)]) else none
               -- インスタンス変数を選ぶ private のメソッド（Ruby 4.0）
               else if (ms.find? (methodKey c "instance_variables_to_inspect")).isSome then
