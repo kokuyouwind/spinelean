@@ -1529,6 +1529,11 @@ module Files__sr
     # `"wx"`: もうある名前なら例外
     fresh = m.is_a?(String) && m.start_with?("w") && m.split(":", 2)[0].count("x") == 1
     m = m.sub("x", "") if fresh
+    if m.is_a?(Integer)
+      # EXCL は CREAT と一緒のときだけ働く。SYNC・DSYNC は、書いたものがディスクに出る時だけを変える
+      fresh = (m & 192) == 192
+      m &= ~(128 | 1052672)
+    end
     reads, writes, trunc, appends, create, bin, enc2 = mode(m)
     bin = binary?(enc || enc2) || (bin && enc.nil? && enc2.nil?)
     perm = perm(perm) unless perm.nil?

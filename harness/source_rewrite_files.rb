@@ -39,9 +39,15 @@ module SourceRewrite
     # パスの文字列やその並びに呼んでも、パスの中身が結果に出ないもの。値は、結果もパスを含むか
     KEEPS = { to_s: true, dup: true, freeze: true, :+ => true, :<< => true, each: true, map: true, collect: true, flat_map: true, filter_map: true, select: true, reject: true, uniq: true, each_with_index: true, first: true, last: true, :[] => true, reverse: true, to_a: true,
               reverse_each: true, values: true, each_value: true, nil?: false, is_a?: false, :! => false }.freeze
-    CONSTANTS = { "NULL" => '"/dev/null"', "RDONLY" => 0, "WRONLY" => 1, "RDWR" => 2, "CREAT" => 64, "TRUNC" => 512, "APPEND" => 1024, "SEEK_SET" => 0, "SEEK_CUR" => 1, "SEEK_END" => 2,
-                  "SEPARATOR" => '"/"', "Separator" => '"/"',
-                  "FNM_NOESCAPE" => 1, "FNM_PATHNAME" => 2, "FNM_DOTMATCH" => 4, "FNM_CASEFOLD" => 8, "FNM_EXTGLOB" => 16, "FNM_SYSCASE" => 0, "FNM_SHORTNAME" => 0 }.freeze
+    # File::Constants の定数（IO にもある）。Linux の値
+    SHARED_CONSTANTS = { "NULL" => '"/dev/null"', "RDONLY" => 0, "WRONLY" => 1, "RDWR" => 2, "CREAT" => 64, "EXCL" => 128, "NOCTTY" => 256, "TRUNC" => 512, "APPEND" => 1024, "NONBLOCK" => 2048,
+                         "BINARY" => 0, "SHARE_DELETE" => 0, "SYNC" => 1_052_672, "DSYNC" => 4096, "RSYNC" => 1_052_672, "NOFOLLOW" => 131_072, "NOATIME" => 262_144, "DIRECT" => 16_384, "TMPFILE" => 4_259_840,
+                         "LOCK_SH" => 1, "LOCK_EX" => 2, "LOCK_NB" => 4, "LOCK_UN" => 8,
+                         "FNM_NOESCAPE" => 1, "FNM_PATHNAME" => 2, "FNM_DOTMATCH" => 4, "FNM_CASEFOLD" => 8, "FNM_EXTGLOB" => 16, "FNM_SYSCASE" => 0, "FNM_SHORTNAME" => 0 }.freeze
+    IO_CONSTANTS = SHARED_CONSTANTS.merge("SEEK_SET" => 0, "SEEK_CUR" => 1, "SEEK_END" => 2, "SEEK_DATA" => 3, "SEEK_HOLE" => 4, "READABLE" => 1, "PRIORITY" => 2, "WRITABLE" => 4).freeze
+    CONSTANTS = { IO: IO_CONSTANTS, File: IO_CONSTANTS.merge("SEPARATOR" => '"/"', "Separator" => '"/"', "PATH_SEPARATOR" => '":"', "ALT_SEPARATOR" => "nil").freeze, Constants: SHARED_CONSTANTS }.freeze
+    # 定数の文字列が凍結しているか、同じものかで結果が変わりうる名前
+    FROZEN = %i[frozen? equal? freeze << concat replace object_id __id__ insert prepend force_encoding].freeze
     PID = '"\u{F0000}pid"'
     TEMP = '"/\u{F0000}tmp"'
     ASKS = %i[is_a? kind_of? instance_of? == != ===].freeze
@@ -72,7 +78,8 @@ module SourceRewrite
 
     def plan
       @reads = @nodes.grep(Prism::ConstantReadNode).select { |n| models.include?(n.name) && !buffer?(n) }
-      return if !sockets? && @reads.all? { |n| @parent[n].is_a?(Prism::ConstantPathNode) || asked?(n) }
+      # 代わりのクラスの要らない、定数だけのファイル
+      return constants_only if !sockets? && @reads.all? { |n| @parent[n].is_a?(Prism::ConstantPathNode) || asked?(n) }
 
       check
       check_sockets if sockets?
@@ -172,7 +179,7 @@ module SourceRewrite
     end
 
     # 計算する順を変えてもよい値。`|` は、`File::FNM_DOTMATCH | File::FNM_PATHNAME` のような数の定数だけ
-    def simple_value?(v) = [Prism::StringNode, Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::IntegerNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode, Prism::FloatNode].any? { v.is_a?(_1) } || (v.is_a?(Prism::CallNode) && v.name == :| && v.block.nil? && [v.receiver, *v.arguments&.arguments].all? { |x| (x.is_a?(Prism::ConstantPathNode) && x.slice.match?(/\AFile::(?:Constants::)?[A-Z_]+\z/)) || (x.is_a?(Prism::CallNode) && simple_value?(x)) })
+    def simple_value?(v) = [Prism::StringNode, Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::IntegerNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode, Prism::FloatNode].any? { v.is_a?(_1) } || (v.is_a?(Prism::CallNode) && v.name == :| && v.block.nil? && [v.receiver, *v.arguments&.arguments].all? { |x| x.is_a?(Prism::IntegerNode) || (x.is_a?(Prism::ConstantPathNode) && x.slice.match?(/\AFile::(?:Constants::)?[A-Z_]+\z/)) || (x.is_a?(Prism::CallNode) && simple_value?(x)) })
 
     # `io.gets(chomp: true)`・`io.read_nonblock(n, exception: false)`
     def keyword_method(n, as)
@@ -276,7 +283,7 @@ module SourceRewrite
 
         next if stat_class?(c)
 
-        if c.is_a?(Prism::ConstantPathNode) then raise GiveUp unless n.name != :FileTest && CONSTANTS.key?(c.name.to_s) && !@parent[c].is_a?(Prism::ConstantPathNode)
+        if c.is_a?(Prism::ConstantPathNode) then raise GiveUp unless known_constant(n)
         else
           raise GiveUp unless c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && !c.safe_navigation?
           raise GiveUp if n.name == :FileTest && !FILE_TESTS.include?(c.name)
@@ -487,7 +494,50 @@ module SourceRewrite
         (@helpers ||= []) << :stat
         return @edits[up] = -> { "Files__sr.stat(#{text(up.arguments.arguments[0])}, \"rb_file_s_stat\")" }
       end
-      @edits[c] = -> { CONSTANTS[c.name.to_s].to_s } if c.is_a?(Prism::ConstantPathNode)
+      return unless c.is_a?(Prism::ConstantPathNode)
+
+      at, value = known_constant(n)
+      @edits[at] = -> { constant_text(value) }
+    end
+
+    # `File::X`・`IO::X`・`File::Constants::X` の n から、定数全体のノードと値の文面。知らない定数なら nil
+    def known_constant(n)
+      c = @parent[n]
+      home = n.name
+      if home == :File && c.name == :Constants
+        c = @parent[c]
+        home = :Constants
+      end
+      return if !c.is_a?(Prism::ConstantPathNode) || @parent[c].is_a?(Prism::ConstantPathNode)
+
+      value = CONSTANTS[home]&.fetch(c.name.to_s, nil)
+      value && [c, value.to_s]
+    end
+
+    def constant_text(value) = value.start_with?('"') && mentioned.intersect?(FROZEN) ? "(-#{value})" : value
+
+    # ほかに代わりのクラスの要る使い方がなければ、定数だけを値にする
+    def constants_only
+      return if @reads.empty? || own_names?
+
+      @reads.each do |n|
+        next unless @parent[n].is_a?(Prism::ConstantPathNode)
+
+        at, value = known_constant(n)
+        @edits[at] = -> { constant_text(value) } if at
+      end
+    end
+
+    # File・IO という名前を、このファイルのクラスやモジュールか定数が使うか
+    def own_names?
+      @nodes.any? do |n|
+        case n
+        when Prism::ClassNode, Prism::ModuleNode then models.include?(n.name)
+        when Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantPathWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantOperatorWriteNode
+          t = n.respond_to?(:target) ? n.target.slice : n.name.to_s
+          t.match?(/\b(?:File|IO|Dir|Constants)\b/)
+        end
+      end
     end
 
     def call(n)
