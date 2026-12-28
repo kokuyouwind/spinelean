@@ -1,0 +1,15 @@
+### Features
+
+- `encode`, `force_encoding`, and `scrub` accept `Encoding` objects and other encodings, and raise the same conversion errors as CRuby.
+- Binary strings and strings with broken UTF-8 support `[]=`, `insert`, `slice!`, `succ`, `ljust`, and case methods with options.
+- `split`, `index`, `match?`, `lines`, `upto`, `between?`, and `clamp` accept more argument types and positions, and raise `TypeError` or `ArgumentError` for the rest.
+- Calls that change a frozen string raise the argument error or `FrozenError` in the same order as CRuby.
+- Strings that exceed the size limit of Spinel raise `ArgumentError` or `NoMemoryError` in the Spinel mode.
+
+### Fixes
+
+- `String#match` with a string pattern reads the pattern as a regular expression, so `"abc".match("a.")` finds a match.
+- Comparison errors quote symbols that need quotes, such as `:"a b"`.
+- `s[/(a)(b)?/, -1] = "x"` reports the number of the group that did not match.
+- `slice!` stops as out of model when it leaves only the ASCII part of a non-ASCII string, because CRuby then answers `ascii_only?` with `false`.
+- Programs that define a top-level method named `call` and may ask an enumerator without a size for its `size` are no longer read. They used to print `nil`.

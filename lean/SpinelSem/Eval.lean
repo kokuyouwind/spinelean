@@ -17459,6 +17459,11 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
         match strExtraO s g ws st with
         | (.ok (.str t), st1) => allocO "String" (.strBuf t) st1
         | r => r
+      else if g = "split" ∨ g = "lines" then
+        -- 引数の例外
+        match strAllocO s g ws st mode with
+        | (.error e, _) => (.error e, st)
+        | _ => (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
       else if isBuiltinMethod "String" g then freshenO (strFreshNames.contains g) (evalSend mode v g ws) st
       else (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
   | .int _ | .float _ =>

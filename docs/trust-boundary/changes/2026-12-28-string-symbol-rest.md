@@ -1,0 +1,31 @@
+# String と Symbol の残りのメソッドと引数の形
+
+docs/decisions/2026-12-28-string-symbol-rest.md
+
+## 補題と定理
+
+PLACEHOLDER
+
+## 主張の変更
+
+PLACEHOLDER
+
+## 意味論の範囲
+
+- `encode`・`encode!`・`force_encoding`・`scrub`・`scrub!` の引数（`Encoding` のオブジェクト、US-ASCII、知らない名前）と、変換できないときの例外
+- ASCII-8BIT と壊れた UTF-8 の String の `[]=`・`insert`・`slice!`・`succ`・`ljust`・`rjust`・`center`・`upcase(:ascii)` など・`split(x, 1)`・`to_sym`
+- `split`・`lines`・`each_line`・`index`・`rindex`・`byteindex`・`byterindex`・`match`・`match?`・`start_with?`・`upto`・`between?`・`clamp`・`slice!`・`[]=` の、数でない位置・
+  正規表現・nil・型の違う引数
+- Symbol の `between?`・`clamp`・`match?` の、Symbol でない引数
+- 数の読み取り: Spinel モードの `0d` の接頭辞、`to_r` の大きい指数、`to_c`、ASCII でない文字を含む String、`to_i(base)` の RangeError
+- 凍結した String を書き換えるメソッドの、FrozenError と引数の例外の順
+- Spinel モードの、2^30 バイトを超える `*`（ArgumentError）と `ljust` など（NoMemoryError）
+- 例外クラス `NoMemoryError`・`Encoding::UndefinedConversionError`・`Encoding::InvalidByteSequenceError`・`Encoding::ConverterNotFoundError`
+- 新しく対象外にした形: CRuby モードで、`slice!` が ASCII だけを残すとき。名前のない制御文字を含む String を US-ASCII にするとき
+
+## 信頼する基盤
+
+- `harness/fresh_strings.rb`・`harness/string_flow.rb`: `force_encoding` を書き換えるメソッドに数える。`[]=` の受け手は、String のリテラルが届きうるときだけ、作り方をたどる
+- `harness/ast.rb` の `refuse_nil_size`: どのオブジェクトも持つ `call` を定義し、大きさの決まらない Enumerator を作りうるファイルは読まない
+- `harness/ast.rb` の `EXC_CLASSES` に、上の例外クラスを足した。`harness/source_rewrite_small_calls.rb` は NoMemoryError の定義を足さなくなった
+- 検査: `str-sym-check`（`harness/str_sym_check.rb`）
