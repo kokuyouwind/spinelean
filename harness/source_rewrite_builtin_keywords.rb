@@ -585,7 +585,7 @@ module SourceRewrite
     # キーワードを Hash にまとめて調べる形（`**h`、知らないキーワード）。受け手と位置の引数を2回読むか、調べる順が変わるので、読むだけのもの・書いた値だけ
     KLASS = { round: "Numeric", lines: "String", unpack: "String", unpack1: "String" }.freeze
     def options?(n, pos, els)
-      KLASS.key?(n.name) && !n.safe_navigation? && read_only?(n.receiver) && pos.all? { constant?(_1) } && splat_hash?(els)
+      KLASS.key?(n.name) && !n.safe_navigation? && read_only?(n.receiver) && pos.all? { constant?(_1) } && splat_hash?(els) && els.all? { |e| !e.is_a?(Prism::AssocSplatNode) || splat_value?(e.value) }
     end
 
     # ブロックのある each_line は、分けた行を順に渡して受け手を返す（CRuby も、回す前の中身を写しておく）

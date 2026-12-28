@@ -55,6 +55,16 @@ module SourceRewrite
       nil
     end
 
+    # `Hash.new(1, 2)`・`Math.exp` のように、クラスやモジュールの名前に呼ぶもの。継承したクラスの new も、前の段がこの形にする
+    MADE = %i[Array Hash String Set StringIO].to_h { [_1, %i[new]] }.merge(Math: Math.singleton_methods(false)).freeze
+
+    # k（MADE の名前）の name を、引数を size 個渡して呼んだときの、引数の数の例外の文
+    def self.maker_message(k, name, size)
+      return unless MADE[k]&.include?(name)
+
+      ((@makers ||= {})[[k, name, size]] ||= [miscount(Object.const_get(k), name, size, nil)])[0]
+    end
+
     # `&` で渡すと TypeError になる値のクラス
     NOT_PROCS = '["Integer", "Float", "String", "Array", "Range", "TrueClass", "FalseClass"]'
 
@@ -67,19 +77,31 @@ module SourceRewrite
         groups = CountPass.miscounted(n.name, n.arguments&.arguments.to_a.size, !n.block.nil?)
         [n, groups] if groups.any? && (never?(n) || rescued?(n) || n.name == :last)
       end
-      return if calls.empty? || helpers_redefined? || code.match?(/\b(?:prepend|refine|BasicObject|method_missing)\b/n)
+      made = @nodes.grep(Prism::CallNode).filter_map { |n| (m = maker_message(n)) && [n, m] }
+      return if (calls.empty? && made.empty?) || helpers_redefined? || code.match?(/\b(?:prepend|refine|BasicObject|method_missing)\b/n)
 
       own = own_names
       return if own[:class] || opened?
 
       closed = closed_names
       calls.reject! { |n, _| own[n.name] || closed[n.name] }
-      return if calls.empty?
+      made.reject! { |n, _| own[n.name] }
+      made = [] if own[:initialize] && @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && MADE.key?(owner_class(d)&.name) }
+      return if calls.empty? && made.empty?
 
+      made.each { |n, m| @edits[n] = -> { "(#{n.arguments&.arguments.to_a.reject { read_only?(_1) }.map { "#{temp} = #{text(_1)}; " }.join}#{PREFIX}miscounted(#{m.inspect}))" } }
       calls.each { |n, groups| @edits[n] = -> { checked(n, groups) } }
       return if @nodes.grep(Prism::DefNode).any? { |d| d.name == :"#{PREFIX}miscounted" }
 
       prepend_definitions { "def #{PREFIX}miscounted(message) = raise(ArgumentError, message); def #{PREFIX}known(x, names) = !names.index(x.class.to_s).nil?;" }
+    end
+
+    def maker_message(n)
+      r = n.receiver
+      return unless r.is_a?(Prism::ConstantReadNode) && MADE.key?(r.name) && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
+
+      as = n.arguments&.arguments.to_a
+      CountPass.maker_message(r.name, n.name, as.size) unless as.any? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |k| a.is_a?(k) } }
     end
 
     # どの組み込みのクラスにも、この数の引数では渡せないか
