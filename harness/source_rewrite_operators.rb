@@ -814,7 +814,7 @@ module SourceRewrite
 
     # `s[re]`・`s[re] = v` は `$~` を書く。関数の中で動かすと、同じメソッドの中で `$~` を読む側から見えない
     def hides_last_match?(n)
-      return false unless %i[[] []=].include?(n.name) && sets_last_match?(n.arguments.arguments[0])
+      return false unless %i[[] []=].include?(n.name) && n.arguments && sets_last_match?(n.arguments.arguments[0])
 
       home = enclosing(n, Prism::DefNode)
       @match_values ||= RegexpValues.new(@root)
