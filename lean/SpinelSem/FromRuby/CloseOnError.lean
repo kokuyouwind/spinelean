@@ -196,7 +196,7 @@ def IO.«__sr_into» : MethodDef where
 def IO.«read» : MethodDef where
   name := "read"
   params := ["n", "buf"]
-  body := (.seq (.ite (.isA (.var "n") "NilClass") (.seq (.assign "s" (.send (.send .self "__sr_whole" []) "read" [])) (.seq (.ivarSet "@pos" (.send (.send (.ivar "@data") "io" []) "pos" [])) (.seq (.ivarSet "@ahead" (.int 0)) (.ret (.send .self "__sr_give" [(.send .self "__sr_as_text" [(.var "s")]), (.var "buf")]))))) .nil) (.seq (.send .self "__sr_length" [(.var "n"), (.send (.interp [(.str "negative length "), (.var "n"), (.str " given")]) "%str_new" [])]) (.seq (.send .self "__sr_buffer" [(.var "buf")]) (.seq (.assign "io" (.send .self "__sr_reading" [])) (.seq (.ite (.andOp (.andOp (.ivar "@pipe") (.notOp (.send (.ivar "@peer") "closed?" []))) (.binop .lt (.binop .sub (.send (.var "io") "size" []) (.ivar "@pos")) (.var "n"))) (.send .nil "%oom:reading more than a pipe has before its writer is closed" []) .nil) (.seq (.ite (.send (.var "n") "zero?" []) (.ret (.send .self "__sr_give" [(.send (.str "") "b" []), (.var "buf")])) .nil) (.seq (.assign "s" (.send (.var "io") "read" [(.var "n")])) (.seq (.ivarSet "@pos" (.send (.var "io") "pos" [])) (.send .self "__sr_give" [(.var "s"), (.var "buf")])))))))))
+  body := (.seq (.ite (.isA (.var "n") "NilClass") (.seq (.assign "s" (.send (.send .self "__sr_whole" []) "read" [])) (.seq (.ivarSet "@pos" (.send (.send (.ivar "@data") "io" []) "pos" [])) (.seq (.ivarSet "@ahead" (.int 0)) (.ret (.send .self "__sr_give" [(.send .self "__sr_as_text" [(.var "s")]), (.var "buf")]))))) .nil) (.seq (.send .self "__sr_length" [(.var "n"), (.send (.interp [(.str "negative length "), (.var "n"), (.str " given")]) "%str_new" [])]) (.seq (.send .self "__sr_buffer" [(.var "buf")]) (.seq (.assign "io" (.send .self "__sr_reading" [])) (.seq (.ite (.andOp (.andOp (.ivar "@pipe") (.notOp (.send (.ivar "@peer") "closed?" []))) (.binop .lt (.binop .sub (.send (.var "io") "size" []) (.ivar "@pos")) (.var "n"))) (.send .nil "%oom:reading more than a pipe has before its writer is closed" []) .nil) (.seq (.ite (.send (.var "n") "zero?" []) (.ret (.send .self "__sr_give" [(.send (.str "") "b" []), (.var "buf")])) .nil) (.seq (.ite (.andOp (.binop .gt (.ivar "@ahead") (.ivar "@pos")) (.binop .gt (.binop .add (.ivar "@pos") (.var "n")) (.ivar "@ahead"))) (.send .self "__sr_fill" [(.ite (.binop .gt (.binop .add (.ivar "@pos") (.var "n")) (.send (.var "io") "size" [])) (.send (.var "io") "size" []) (.binop .add (.ivar "@pos") (.var "n")))]) .nil) (.seq (.assign "s" (.send (.var "io") "read" [(.var "n")])) (.seq (.ivarSet "@pos" (.send (.var "io") "pos" [])) (.send .self "__sr_give" [(.var "s"), (.var "buf")]))))))))))
   defaults := [.nil, .nil]
 
 /-- `class IO` の `def __sr_line(sep, limit)` -/
@@ -922,6 +922,11 @@ def IO.«read» (call : Callee) : RubyM Value := do
     )
   let _ ← if (← dispatch call (← var "n") "zero?" []).truthy then (do
       returnM (← dispatch call (← selfVal) "__sr_give" [← dispatch call (← strLit "") "b" [], ← var "buf"])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do binop .gt (← ivar "@ahead") (← ivar "@pos")) (do binop .gt (← binop .add (← ivar "@pos") (← var "n")) (← ivar "@ahead"))).truthy then (do
+      dispatch call (← selfVal) "__sr_fill" [← (if (← binop .gt (← binop .add (← ivar "@pos") (← var "n")) (← dispatch call (← var "io") "size" [])).truthy then (do dispatch call (← var "io") "size" []) else (do binop .add (← ivar "@pos") (← var "n")))]
     ) else (do
       pure .nil
     )
