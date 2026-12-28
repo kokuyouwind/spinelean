@@ -483,6 +483,9 @@ module SourceRewrite
       return if as.size != 1 || !@causes
 
       x = as[0]
+      # `raise(*xs)` の2つ目の値は message で、cause ではない
+      raise GiveUp if x.is_a?(Prism::SplatNode)
+
       made = x.is_a?(Prism::CallNode) && %i[new exception].include?(x.name) && x.receiver.is_a?(Prism::ConstantReadNode)
       return if x.is_a?(Prism::ConstantReadNode) && !value_constant?(x) || x.is_a?(Prism::StringNode) || x.is_a?(Prism::InterpolatedStringNode) || (made && !@bodies.key?(x.receiver.name)) || (cause && !made)
       return if handled?(x)

@@ -24,7 +24,7 @@ module SourceRewrite
     # each を定義し直したときのメソッド。Enumerable のものと違い、Struct の to_a・select・filter は each を呼ばない
     OWN_EACH = { to_a: "def to_a = #{PREFIX}all", **%i[select filter].to_h { |m| [m, "def #{m}; #{PREFIX}out_of_model(\"#{m} without a block on a Struct\") unless block_given?; r = []; #{PREFIX}all.each { |v| r << v if yield v }; r; end"] } }.freeze
     KEYWORDS = {
-      initialize: "def initialize(*v, **k); if __sr_keyed == true && (v.size == 1 && k.empty? && v[0].is_a?(Hash)); __sr_fill_keys([], v[0]); elsif __sr_keyed == true || __sr_keyed.nil? && v.empty? && !k.empty?; __sr_fill_keys(v, k); else; " \
+      initialize: "def initialize(*v, **k); if true == __sr_keyed && (v.size == 1 && k.empty? && v[0].is_a?(Hash)); __sr_fill_keys([], v[0]); elsif true == __sr_keyed || __sr_keyed.nil? && v.empty? && !k.empty?; __sr_fill_keys(v, k); else; " \
                   "v += [k] unless k.empty?; raise ArgumentError, \"struct size differs\" if v.size > __sr_names.size; __sr_fill(v); end; end"
     }.freeze
     # ブロックを渡さない to_h。super で呼べる

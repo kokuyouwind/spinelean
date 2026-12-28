@@ -311,7 +311,7 @@ module SourceRewrite
     def helpers
       out = ["def #{ARY}_try(x); return x if x.is_a?(Array) || !x.respond_to?(:#{NAME}); a = x.#{NAME}; return x if a.nil?; " \
              "raise TypeError, \"can't convert \#{x.class} to Array (\#{x.class}#to_ary gives \#{a.class})\" unless a.is_a?(Array); a; end",
-             "def #{ARY}_need(x); return x if x.is_a?(Array); raise TypeError, \"no implicit conversion of \#{x.nil? || x == true || x == false ? x.inspect : x.class} into Array\" unless x.respond_to?(:#{NAME}); a = x.#{NAME}; " \
+             "def #{ARY}_need(x); return x if x.is_a?(Array); raise TypeError, \"no implicit conversion of \#{x.nil? || true == x || false == x ? x.inspect : x.class} into Array\" unless x.respond_to?(:#{NAME}); a = x.#{NAME}; " \
              "raise TypeError, \"can't convert \#{x.class} to Array (\#{x.class}#to_ary gives \#{a.class})\" unless a.is_a?(Array); a; end",
              "def #{ARY}_deep(x); a = #{ARY}_try(x); a.is_a?(Array) ? a.map { |e| #{ARY}_deep(e) } : a; end",
              "def #{ARY}_level(r, n) = n == 0 ? r : r.map { |e| a = #{ARY}_try(e); a.is_a?(Array) ? #{ARY}_level(a, n - 1) : a }",

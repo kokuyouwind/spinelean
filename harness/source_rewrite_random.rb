@@ -209,7 +209,7 @@ module SourceRewrite
 
       a = d.compare(:>=, lo)
       b = d.compare(excl ? :< : :<=, hi)
-      return "false" if a == false || b == false
+      return "false" if false == a || false == b
 
       a && b ? "true" : nil
     end

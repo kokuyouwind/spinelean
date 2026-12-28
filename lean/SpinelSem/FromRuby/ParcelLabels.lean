@@ -16,7 +16,7 @@ def «__sr_ary_try» : MethodDef where
 def «__sr_ary_need» : MethodDef where
   name := "__sr_ary_need"
   params := ["x"]
-  body := (.seq (.ite (.isA (.var "x") "Array") (.ret (.var "x")) .nil) (.seq (.ite (.send (.var "x") "respond_to?" [(.sym "__sr_to_ary")]) .nil (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.call "__sr_text" [(.ite (.orOp (.orOp (.isA (.var "x") "NilClass") (.binop .eq (.var "x") (.bool true))) (.binop .eq (.var "x") (.bool false))) (.send (.var "x") "inspect" []) (.send .nil "%conv" [(.str "%class"), (.var "x")]))]), (.str " into Array")]))) (.seq (.assign "a" (.send (.var "x") "__sr_to_ary" [])) (.seq (.ite (.isA (.var "a") "Array") .nil (.raiseC "TypeError" (.interp [(.str "can't convert "), (.call "__sr_text" [(.send .nil "%conv" [(.str "%class"), (.var "x")])]), (.str " to Array ("), (.call "__sr_text" [(.send .nil "%conv" [(.str "%class"), (.var "x")])]), (.str "#to_ary gives "), (.call "__sr_text" [(.send .nil "%conv" [(.str "%class"), (.var "a")])]), (.str ")")]))) (.var "a")))))
+  body := (.seq (.ite (.isA (.var "x") "Array") (.ret (.var "x")) .nil) (.seq (.ite (.send (.var "x") "respond_to?" [(.sym "__sr_to_ary")]) .nil (.raiseC "TypeError" (.interp [(.str "no implicit conversion of "), (.call "__sr_text" [(.ite (.orOp (.orOp (.isA (.var "x") "NilClass") (.binop .eq (.bool true) (.var "x"))) (.binop .eq (.bool false) (.var "x"))) (.send (.var "x") "inspect" []) (.send .nil "%conv" [(.str "%class"), (.var "x")]))]), (.str " into Array")]))) (.seq (.assign "a" (.send (.var "x") "__sr_to_ary" [])) (.seq (.ite (.isA (.var "a") "Array") .nil (.raiseC "TypeError" (.interp [(.str "can't convert "), (.call "__sr_text" [(.send .nil "%conv" [(.str "%class"), (.var "x")])]), (.str " to Array ("), (.call "__sr_text" [(.send .nil "%conv" [(.str "%class"), (.var "x")])]), (.str "#to_ary gives "), (.call "__sr_text" [(.send .nil "%conv" [(.str "%class"), (.var "a")])]), (.str ")")]))) (.var "a")))))
 
 /-- `def __sr_ary_deep(x)` -/
 def «__sr_ary_deep» : MethodDef where
@@ -200,7 +200,7 @@ def «__sr_ary_need» (call : Callee) : RubyM Value := do
   let _ ← if (← dispatch call (← var "x") "respond_to?" [← symLit "__sr_to_ary"]).truthy then (do
       pure .nil
     ) else (do
-      raiseCM "TypeError" (← interp [← strLit "no implicit conversion of ", ← call "__sr_text" [← (if (← orM (do orM (do isAM "NilClass" (← var "x")) (do binop .eq (← var "x") (.bool true))) (do binop .eq (← var "x") (.bool false))).truthy then (do dispatch call (← var "x") "inspect" []) else (do dispatch call .nil "%conv" [← strLit "%class", ← var "x"]))], ← strLit " into Array"])
+      raiseCM "TypeError" (← interp [← strLit "no implicit conversion of ", ← call "__sr_text" [← (if (← orM (do orM (do isAM "NilClass" (← var "x")) (do binop .eq (.bool true) (← var "x"))) (do binop .eq (.bool false) (← var "x"))).truthy then (do dispatch call (← var "x") "inspect" []) else (do dispatch call .nil "%conv" [← strLit "%class", ← var "x"]))], ← strLit " into Array"])
     )
   let _ ← assign "a" (← dispatch call (← var "x") "__sr_to_ary" [])
   let _ ← if (← isAM "Array" (← var "a")).truthy then (do

@@ -198,7 +198,7 @@ module SourceRewrite
     def not_class(n, t)
       return "raise(TypeError, \"\#{#{t}.inspect} is not a class/module\")" if n.is_a?(Prism::ConstantPathNode)
 
-      "raise(NoMethodError, \"undefined method '#{n.name}' for \#{#{t}.nil? || #{t} == true || #{t} == false ? #{t}.inspect : \"an instance of \#{#{t}.class}\"}\")"
+      "raise(NoMethodError, \"undefined method '#{n.name}' for \#{#{t}.nil? || true == #{t} || false == #{t} ? #{t}.inspect : \"an instance of \#{#{t}.class}\"}\")"
     end
 
     # クラス p をはじめに開く位置。組み込みのクラスなら 0

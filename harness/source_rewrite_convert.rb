@@ -755,7 +755,7 @@ module SourceRewrite
       own_part = @names.include?(name) ? "if #{own([name])}; v = x.#{PREFIX}#{name}; return v if v.is_a?(#{kind}); raise TypeError, \"can't convert \#{x.class} to #{kind} (\#{x.class}##{name} gives \#{v.class})\"; end; " : ""
       "def #{CV}_need_#{name}(x); return x if x.is_a?(#{kind}); #{own_part}" \
         "raise TypeError, \"no implicit conversion of \#{x.class} into #{kind}\" if #{CV}_user(x) || #{wrong(name)}; " \
-        "raise TypeError, \"no implicit conversion of \#{x} into #{kind}\" if x == true || x == false; " \
+        "raise TypeError, \"no implicit conversion of \#{x} into #{kind}\" if true == x || false == x; " \
         "#{"raise TypeError, \"no implicit conversion of nil into Hash\" if x.nil?; " if name == :to_hash}" \
         "#{"return x.to_i if x.is_a?(Float) && x.abs < 1e18; " if name == :to_int}x; end"
     end

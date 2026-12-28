@@ -276,7 +276,7 @@ module Sync__sr
       return nil
     end
     raise(TypeError, "no implicit conversion to float from string") if t.is_a?(String)
-    raise(TypeError, "no implicit conversion to float from #{t}") if t == true || t == false
+    raise(TypeError, "no implicit conversion to float from #{t}") if true == t || false == t
     __sr_known(t)
     raise(TypeError, "can't convert #{t.class} into Float")
   end
@@ -288,7 +288,7 @@ module Sync__sr
       n = n.to_i
     elsif !n.is_a?(Integer)
       raise(TypeError, "no implicit conversion from nil to integer") if n.nil?
-      raise(TypeError, "no implicit conversion of #{n} into Integer") if n == true || n == false
+      raise(TypeError, "no implicit conversion of #{n} into Integer") if true == n || false == n
       __sr_known(n)
       raise(TypeError, "no implicit conversion of #{n.class} into Integer")
     end
@@ -310,6 +310,6 @@ module Sync__sr
   end
   # 変換のメソッドを持たないとわかる値だけを通す
   def self.__sr_known(x)
-    __sr_out_of_model("a conversion of this value") unless x.nil? || x == true || x == false || x.is_a?(String) || x.is_a?(Symbol) || x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Array) || x.is_a?(Hash)
+    __sr_out_of_model("a conversion of this value") unless x.nil? || true == x || false == x || x.is_a?(String) || x.is_a?(Symbol) || x.is_a?(Integer) || x.is_a?(Float) || x.is_a?(Array) || x.is_a?(Hash)
   end
 end

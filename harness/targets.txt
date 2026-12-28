@@ -9,6 +9,7 @@
 # input: 標準入力と ENV を含む任意の入力で起動したときの定理（program_output_input）も手で書くもの（--input が付ける。docs/decisions/2026-12-23-stdin-env.md）
 # 行はパスの順に並べる（ぶつかりにくくするため。bin/spinelean add がその位置に入れ、make check の layout-check が確かめる）
 tests/programs/account_compare.rb AccountCompare
+tests/programs/alarm_level.rb AlarmLevel
 tests/programs/alias_method.rb AliasMethod
 tests/programs/all_none_index.rb AllNoneIndex
 tests/programs/angle.rb Angle

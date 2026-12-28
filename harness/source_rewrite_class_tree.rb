@@ -362,7 +362,7 @@ module SourceRewrite
         defs << "def #{PREFIX}tree_name(k); c = k.class.to_s; c == \"Class\" || c == \"Module\" ? k.to_s : \"\"; end;" if defs.any?
         if @functions[:includes]
           defs << "def #{PREFIX}includes(ms, m); c = m.class.to_s; return ms.include?(m) if c == \"Module\"; " \
-                  "raise(TypeError, \"wrong argument type \#{m.nil? ? \"nil\" : m == true ? \"true\" : m == false ? \"false\" : c} (expected Module)\"); end;"
+                  "raise(TypeError, \"wrong argument type \#{m.nil? ? \"nil\" : true == m ? \"true\" : false == m ? \"false\" : c} (expected Module)\"); end;"
         end
         defs.join(" ")
       end

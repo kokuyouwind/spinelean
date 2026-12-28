@@ -134,7 +134,7 @@ module SourceRewrite
     # 1つなら Regexp はそのもの、String と Symbol は中身を写したもの。2つ以上なら Regexp は `to_s`（オプションが付く）、Symbol は TypeError
     UNION = <<~'RUBY'.lines.map(&:strip).join("; ").freeze
       ys = xs.size == 1 && xs[0].is_a?(Array) ? xs[0] : xs
-      ys.each { |y| (y.nil? || (ys.size > 1 && y.is_a?(Symbol)) || y == true || y == false || y.is_a?(Integer) || y.is_a?(Float)) && raise(TypeError, "no implicit conversion of #{y.is_a?(Numeric) || y.is_a?(Symbol) ? y.class : y.inspect} into String") }
+      ys.each { |y| (y.nil? || (ys.size > 1 && y.is_a?(Symbol)) || true == y || false == y || y.is_a?(Integer) || y.is_a?(Float)) && raise(TypeError, "no implicit conversion of #{y.is_a?(Numeric) || y.is_a?(Symbol) ? y.class : y.inspect} into String") }
       ys.any? { |y| !y.is_a?(String) && !y.is_a?(Symbol) && !(Regexp === y) } && __sr_out_of_model("Regexp.union of a value other than a Regexp, a String or a Symbol")
       zs = ys.map { |y| Regexp === y ? y.to_s : __sr_re_escape(y) }
       ys.size == 1 && Regexp === ys[0] ? ys[0] : Regexp.new(ys.empty? ? "(?!)" : zs.join("|"))

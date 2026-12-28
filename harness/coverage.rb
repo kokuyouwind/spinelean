@@ -56,6 +56,8 @@ module Corpus
   SPEC_DIFF = {
     "class_value_method_call.rb" => "クラスの値から取った Method の呼び出しが NoMethodError になる（CRuby は呼べる）",
     "masgn_boxed_ivar_slot_mismatch.rb" => "Spinel が型をつけたインスタンス変数に別の種類の値を入れると TypeError（CRuby は入れる）",
+    "compile_time_attribute_singular.rb" => "Spinel だけにある宣言 attribute を使う（CRuby は NoMethodError）",
+    "compile_time_attributes.rb" => "Spinel だけにある宣言 attribute を使う（CRuby は NoMethodError）",
     "compiler_state_string_slots.rb" => "Spinel だけにある宣言 compiler_state_int・compiler_state_str を使う（CRuby は NoMethodError）",
     "integer_chr_encoding_name.rb" => "0x100.chr(Encoding::BINARY) の例外の文が、期待する出力と CRuby 4.0.4 で違う",
     "io_buffer_set_value_inline.rb" => "書き込めない IO::Buffer に負の位置で書くときの例外が、期待する出力では AccessError、CRuby 4.0.4 では ArgumentError",

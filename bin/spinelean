@@ -189,6 +189,21 @@ module Spinelean
     end
   end
 
+  # 読めるが、呼び出しだけを読めないところ。動いて、そこに来たら意味論の対象外で止まる
+  def late_warnings(file)
+    return unless SpinelAst.late_read?
+
+    source = RequiredFiles.read(file)
+    lines = source.lines(chomp: true)
+    SpinelAst.problems(source, rel(file)).each do |msg|
+      what, hint = SpineleanHints.explain(msg)
+      n = SpineleanHints.line_of(msg)
+      puts "  警告: #{n ? "#{place(file, n)} 行目: " : ''}#{what}。ここを実行すると、意味論の対象外で止まることがあります"
+      puts format("    %4s | %s", place(file, n), lines[n - 1]) if n && lines[n - 1]
+      puts "         → #{hint}" if hint
+    end
+  end
+
   # 意味論の TopStmt ごとの、もとのトップレベルの文の行番号（クラスやモジュールは、いくつかの TopStmt になることがある）
   def top_lines(file) = SpinelAst.top_lines(RequiredFiles.read(file), rel(file))
 
@@ -288,6 +303,7 @@ module Spinelean
     puts "spinelean: #{rel(file)} は spinelean で読めます"
     puts "  メソッド: #{defs.empty? ? '(なし)' : defs.join(', ')}"
     puts "  クラス: #{classes.join(', ')}" unless classes.empty?
+    late_warnings(file)
     undefined_warnings(file)
     # 1つ目は入力なし（bin/spinelean add が計算する全体の出力）。`# argv:`・`# input:` の行があれば、その入力でも確かめる
     runs = [ProgramInput.new, *ProgramInput.lines(file).reject(&:none?)].uniq.map { |i| [i, %w[cruby spinel].map { sem_locate(file, prog, _1, i) }] }

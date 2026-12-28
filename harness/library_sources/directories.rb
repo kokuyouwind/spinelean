@@ -165,13 +165,13 @@ module Files__sr
   def self.int(v)
     raise(TypeError, "no implicit conversion from nil to integer") if v.nil?
     raise(TypeError, "no implicit conversion of String into Integer") if v.is_a?(String)
-    raise(TypeError, "no implicit conversion of #{v} into Integer") if v == true || v == false
+    raise(TypeError, "no implicit conversion of #{v} into Integer") if true == v || false == v
     __sr_out_of_model("flags of this kind") unless v.is_a?(Integer) || v.is_a?(Float)
     v.to_i
   end
   def self.glob(pattern, flags, base, sort)
     f = int(flags) & ~8
-    raise(ArgumentError, "expected true or false as sort: #{sort.inspect}") unless sort == true || sort == false
+    raise(ArgumentError, "expected true or false as sort: #{sort.inspect}") unless true == sort || false == sort
     __sr_out_of_model("Dir.glob with these flags") if f < 0 || f > 31
     b = base.nil? ? nil : base.is_a?(Dir) ? pattern == [] ? "" : base.__sr_base : text(base)
     b = nil if b == ""

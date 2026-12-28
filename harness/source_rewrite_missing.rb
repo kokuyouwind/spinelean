@@ -105,7 +105,7 @@ module SourceRewrite
 
       @nodes.grep(Prism::CallNode).any? do |n|
         %i[include extend prepend].include?(n.name) && arguments(n).any? { |a| a.respond_to?(:name) && spaces[a.name] && chain(a.name, false).include?(o.name) } &&
-          !(n.receiver.nil? && space?(@parent[@parent[n]]) && !spaces[o.name][0].is_a?(Prism::ClassNode) && o.singleton == false && n.name == :include)
+          !(n.receiver.nil? && space?(@parent[@parent[n]]) && !spaces[o.name][0].is_a?(Prism::ClassNode) && false == o.singleton && n.name == :include)
       end
     end
 

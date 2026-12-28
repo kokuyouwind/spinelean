@@ -240,7 +240,7 @@ module SourceRewrite
         "#{class_value_test("k", c, @spaces[c].is_a?(Module) && !@spaces[c].is_a?(Class))} ? #{value} : "
       end
       # ほかの段が、名前だけを見て止まらないように、逆さに書く
-      message = "\"undefined method '\#{\"#{n.name.to_s.reverse}\".reverse}' for \#{k.nil? ? \"nil\" : k == true ? \"true\" : k == false ? \"false\" : \"an instance of \#{k.class}\"}\""
+      message = "\"undefined method '\#{\"#{n.name.to_s.reverse}\".reverse}' for \#{k.nil? ? \"nil\" : true == k ? \"true\" : false == k ? \"false\" : \"an instance of \#{k.class}\"}\""
       # 自分の method_missing が答えることがある
       missing = "true ? #{PREFIX}out_of_model(\"a method that may be missing\") : " if method_names.include?(:method_missing)
       (@list_helpers ||= []) << "def #{name}(k#{", m" if asks}#{", i" if extra}) = #{rows.join}k.class == Class || k.class == Module ? #{stop} : #{missing}raise(NoMethodError, #{message}); "

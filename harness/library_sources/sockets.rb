@@ -416,7 +416,7 @@ class BasicSocket < IO
     k = __sr_option(level, name)
     __sr_open
     raise(TypeError, "no implicit conversion of nil into String") if value.nil?
-    n = value == true ? 1 : value == false ? 0 : value.is_a?(String) && value.bytesize == 4 ? Sockets__sr.number(value) : value
+    n = true == value ? 1 : false == value ? 0 : value.is_a?(String) && value.bytesize == 4 ? Sockets__sr.number(value) : value
     __sr_out_of_model("setsockopt with this value") unless n.is_a?(Integer)
     __sr_out_of_model("setting this socket option") unless Sockets__sr.flag?(k) && (@family == :inet || k[0] == 1)
     @options[k] = n == 0 ? 0 : 1
@@ -559,12 +559,12 @@ end
 class IPSocket < BasicSocket
   def __sr_library = nil
   def addr(look = nil)
-    __sr_out_of_model("looking up the names of hosts") if look == true || look == :hostname
+    __sr_out_of_model("looking up the names of hosts") if true == look || look == :hostname
     ad = __sr_near
     __sr_row(ad)
   end
   def peeraddr(look = nil)
-    __sr_out_of_model("looking up the names of hosts") if look == true || look == :hostname
+    __sr_out_of_model("looking up the names of hosts") if true == look || look == :hostname
     ad = __sr_remote
     __sr_row(ad)
   end
@@ -576,7 +576,7 @@ class TCPSocket < IPSocket
     __sr_setup(:inet, :stream)
     if host != :__sr_raw
       __sr_out_of_model("a local address for a connection") unless from.nil? && at.nil?
-      raise(TypeError, "no implicit conversion of true into String") if host == true
+      raise(TypeError, "no implicit conversion of true into String") if true == host
       __sr_connect([host.nil? ? "127.0.0.1" : Sockets__sr.host(host), Sockets__sr.port(port)])
     end
   end
@@ -590,7 +590,7 @@ class TCPServer < TCPSocket
   def __sr_library = nil
   def initialize(host, port = :__sr_unset)
     __sr_setup(:inet, :stream)
-    raise(TypeError, "no implicit conversion of true into String") if host == true
+    raise(TypeError, "no implicit conversion of true into String") if true == host
     host = "127.0.0.1" if port == :__sr_unset && host == 0
     __sr_out_of_model("a server for every address of the host") if port == :__sr_unset || host.nil? || host == ""
     __sr_bind([Sockets__sr.host(host), Sockets__sr.port(port)])

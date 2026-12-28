@@ -450,7 +450,7 @@ module SourceRewrite
 
     # 中の値の dig。持たない値は TypeError
     def helper_dig
-      none = "v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || v == true || v == false ? raise(TypeError, \"\#{v.class} does not have #dig method\") : #{PREFIX}core_dig(v, *ks)"
+      none = "v.is_a?(Integer) || v.is_a?(String) || v.is_a?(Symbol) || v.is_a?(Float) || true == v || false == v ? raise(TypeError, \"\#{v.class} does not have #dig method\") : #{PREFIX}core_dig(v, *ks)"
       "(#{branches(:dig, "v") { |m| m ? invoke(m, "v", "*ks") : "(#{none})" }})"
     end
 

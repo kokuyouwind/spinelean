@@ -24,7 +24,7 @@ module SourceRewrite
     HOOKS = { initialize_copy: "#{PREFIX}init_copy", initialize_dup: "#{PREFIX}init_dup", initialize_clone: "#{PREFIX}init_clone" }.freeze
     HOOK_NAMES = HOOKS.keys.map(&:to_s).freeze
     # `clone(freeze: f)` の f が真偽値でないときの例外
-    FREEZE_CHECK = "raise(ArgumentError, \"unexpected value for freeze: \#{f.class}\") unless f.nil? || f == true || f == false; ".freeze
+    FREEZE_CHECK = "raise(ArgumentError, \"unexpected value for freeze: \#{f.class}\") unless f.nil? || true == f || false == f; ".freeze
     # 自分で定義した dup・clone の新しい名前
     OWN = COPIES.to_h { [_1, "#{PREFIX}own_#{_1}"] }.freeze
     BASE = COPIES.to_h { [_1, "#{PREFIX}copy_#{_1}"] }.freeze
@@ -286,7 +286,7 @@ module SourceRewrite
                elsif hook[h] then "t.#{HOOKS[h]}(self); "
                elsif hooked then "t.#{HOOKS[:initialize_copy]}(self); "
                end
-        froze = "t.freeze if f == true || (f.nil? && frozen?); " if m == :clone && @fresh
+        froze = "t.freeze if true == f || (f.nil? && frozen?); " if m == :clone && @fresh
         out << "def #{BASE[m]}#{"(f)" if m == :clone}; #{FREEZE_CHECK if m == :clone && own_keyword?}t = self.class.allocate; #{vars.map { |v| "t.#{SET}#{v}(@#{v})#{" if defined?(@#{v})" if asked.include?(v)}; " }.join}#{call}#{froze}t; end"
         out << (m == :clone && own_keyword? ? "def #{OWN[m]}(f = nil) = #{BASE[m]}(f)" : "def #{OWN[m]} = #{BASE[m]}(#{"nil" if m == :clone})") if defs_in(ks, m).any? && defs_in([k], m).none? { |d| first.any? { _1.equal?(d) } }
       end
@@ -399,8 +399,8 @@ module SourceRewrite
         no = "raise(ArgumentError, \"wrong number of arguments (given 1, expected 0)\") if !f.nil? && #{of?("x", k)}; " if asked && denied != [true]
         "#{no}return x.#{OWN[m]}() if #{of?("x", k)}; "
       end
-      arms += (@own_copies ? records : []).map { |k, (ms, struct)| "if #{of?("x", k)}; t = #{k}.new(#{ms.map { struct ? "x[:#{_1}]" : "x.#{_1}" }.join(", ")}); #{"t.freeze if f == true || (f.nil? && x.frozen?); " if m == :clone && @fresh && struct}return t; end; " }
-      refuse = "raise(ArgumentError, \"can't unfreeze \#{x.class}\") if f == false; " if asked
+      arms += (@own_copies ? records : []).map { |k, (ms, struct)| "if #{of?("x", k)}; t = #{k}.new(#{ms.map { struct ? "x[:#{_1}]" : "x.#{_1}" }.join(", ")}); #{"t.freeze if true == f || (f.nil? && x.frozen?); " if m == :clone && @fresh && struct}return t; end; " }
+      refuse = "raise(ArgumentError, \"can't unfreeze \#{x.class}\") if false == f; " if asked
       "def #{OF[m]}(x#{f}); #{check}#{arms.join}if #{(NIL_LIKE + (code.match?(ASKED) ? [] : ALIKE.select { |_, re| code.match?(re) }.keys)).map { "x.is_a?(#{_1})" }.join(" || ")}; #{refuse}return x; end; #{m == :clone ? (!asked ? "x.clone" : "f.nil? ? x.clone : x.clone(freeze: f)") : "x.dup"}; end;"
     end
 

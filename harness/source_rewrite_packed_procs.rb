@@ -577,7 +577,7 @@ module SourceRewrite
                "least += 1 if kinds.include?(:keyreq); most += 1 if [:keyreq, :key, :keyrest].any? { |k| kinds.include?(k) }; more = kinds.include?(:rest); n = #{CURRY}_count(n) unless n.nil?; n = (about[0] < 0 ? -about[0] - 1 : about[0]) if n.nil?; " \
                "raise(ArgumentError, \"wrong number of arguments (given \#{n}, expected \#{more ? \"\#{least}+\" : least == most ? least.to_s : \"\#{least}..\#{most}\"})\") if about[1] && (n < least || (!more && n > most)); " \
                "#{CURRY}_step(f, n, [], about[1]); end; " \
-               "def #{CURRY}_count(n); raise(TypeError, \"no implicit conversion of \#{n == true || n == false ? n.inspect : n.class} into Integer\") if n == true || n == false || n.is_a?(String) || n.is_a?(Symbol) || n.is_a?(Array) || n.is_a?(Hash); " \
+               "def #{CURRY}_count(n); raise(TypeError, \"no implicit conversion of \#{true == n || false == n ? n.inspect : n.class} into Integer\") if true == n || false == n || n.is_a?(String) || n.is_a?(Symbol) || n.is_a?(Array) || n.is_a?(Hash); " \
                "#{PREFIX}out_of_model(\"curry with a count that is not a small Integer\") unless (n.is_a?(Integer) || n.is_a?(Float)) && n.abs < 1000000; n.to_i; end; " \
                "def #{CURRY}_step(f, n, got, strict); ->(t#{ps}) { next([-1, strict, [[:rest]], [[:rest]], [[:rest]]]) if t.is_a?(Symbol); " \
                "a = got + t#{"; a = a + [h] unless h.nil? || h.empty?" if @mode == :pass}; a.size >= n ? f.call(a#{more}) : #{CURRY}_step(f, n, a, strict) }; end; "
