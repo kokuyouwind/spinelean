@@ -776,7 +776,7 @@ module SourceRewrite
     def splat_hash?(elements)
       !repeated_keys?(elements) && elements.all? do |e|
         next false if heredocs_in?(e)
-        next !e.value.nil? && splat_value?(e.value) if e.is_a?(Prism::AssocSplatNode)
+        next !e.value.nil? if e.is_a?(Prism::AssocSplatNode)
 
         true
       end
@@ -1458,7 +1458,7 @@ module SourceRewrite
     private
 
     def plan
-      @own_to_ary = @src.include?("to_ary") || @nodes.grep(Prism::DefNode).any? { |n| %i[method_missing respond_to_missing? respond_to?].include?(n.name) }
+      @own_to_ary = code.match?(/\bto_ary\b/n) || @nodes.grep(Prism::DefNode).any? { |n| %i[method_missing respond_to_missing? respond_to?].include?(n.name) }
       # `class << self` の中の定数と、def のたびに呼ばれるフック
       @singleton_state = @src.match?(/const_set|method_added/n) || @nodes.grep(Prism::SingletonClassNode).any? { |c| descendants(c).any? { |x| x.is_a?(Prism::ConstantWriteNode) } }
       @nodes.of(Prism::SingletonClassNode, Prism::MultiWriteNode).each do |n|
@@ -1898,7 +1898,7 @@ module SourceRewrite
     def splat_hash_or_anonymous?(elements, c)
       !repeated_keys?(elements) && elements.all? do |e|
         next true if e.is_a?(Prism::AssocNode)
-        next splat_value?(e.value) if e.value
+        next true if e.value
 
         d = enclosing(c, Prism::DefNode)
         d && @groups.any? { |_, g| g.ok && g.keywords? && g.defs.any? { |x, _| x.equal?(d) } }
@@ -1912,7 +1912,14 @@ module SourceRewrite
       names = "[#{sig.kws.map { _1[0].inspect }.join(", ")}]"
       required = sig.kws.select { _1[1] }.map { _1[0].inspect }
       refuse = ->(kind) { "raise(ArgumentError, \"#{kind} keyword\" + (#{bad}.size > 1 ? \"s: \" : \": \") + #{bad}.map { |k| k.inspect }.join(\", \")) unless #{bad}.empty?" }
-      out = ["#{h} = #{hash_text(p.kw[0][1])}"]
+      args = (p.front + p.rest).to_h { |a| [a, text(a)] }
+      # Hash を作る間に変わりうる変数は、先に読んでおく
+      saved = p.kw[0][1].all? { |e| e.is_a?(Prism::AssocNode) ? read_only?(e.key) && read_only?(e.value) : e.value.nil? || read_only?(e.value) || env_copy?(e.value) } ? [] : args.keys.reject { constant?(_1) }
+      out = saved.map do |a|
+        t = temp
+        "#{t} = #{args[a]}".tap { args[a] = t }
+      end
+      out << "#{h} = #{hash_text(p.kw[0][1])}"
       out << "#{bad} = [#{required.join(", ")}] - #{h}.keys" << refuse.("missing") unless required.empty?
       out << "#{bad} = #{h}.keys - #{names}" << refuse.("unknown") unless sig.kwrest
       kws = sig.kws.map do |name, req, dv|
@@ -1920,7 +1927,7 @@ module SourceRewrite
         req ? "#{h}[#{k}]" : "(#{h}.key?(#{k}) ? #{h}[#{k}] : #{constant?(dv) ? text(dv) : UNSET})"
       end
       kws << "#{h}.reject { |k, _| #{names}.include?(k) }" if sig.kwrest
-      "(#{out.join("; ")}; #{join_call(c, c.is_a?(Prism::CallNode) ? c.receiver : nil, p.front.map { text(_1) } + kws + p.rest.map { text(_1) })})"
+      "(#{out.join("; ")}; #{join_call(c, c.is_a?(Prism::CallNode) ? c.receiver : nil, p.front.map { args[_1] } + kws + p.rest.map { args[_1] })})"
     end
 
     def call_text(c, g)

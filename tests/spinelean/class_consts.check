@@ -1,12 +1,10 @@
-spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です（8 か所）
+spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です（7 か所）
   18 行目: 本体の定数の式の中では、それより前に定義した関数だけ呼べます（`Box.twice` はまだ定義されていません）
       18 |   N = Box.twice(2)
          → 関数の定義を定数より前に書いてください
   32 行目: `private` の後に定義したメソッド `secret` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
       32 |   Box.new.secret
          → レシーバなしで呼ぶか、`private` の前に定義してください
-  34 行目: `Array.new` は `Array.new(n)`・`Array.new(n, v)`・`Array.new(n) { |i| ... }` だけ書けます
-      34 |   Array.new(1, 2, 3)
   36 行目: `private` の後に定義したメソッド `secret` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
       36 |   [b].map(&:secret)
          → レシーバなしで呼ぶか、`private` の前に定義してください

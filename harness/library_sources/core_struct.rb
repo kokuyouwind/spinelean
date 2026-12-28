@@ -22,7 +22,8 @@ class Struct__sr_base
       at[x] = i
     end
     bad = k.keys.select { |x| at[x].nil? }
-    raise ArgumentError, "unknown keywords: #{bad.join(", ")}" unless bad.empty?
+    # CRuby は文を C の文字列として作るので、名前に NUL があればその前で切れる
+    raise ArgumentError, "unknown keywords: #{bad.join(", ").split("\0")[0]}" unless bad.empty?
     vs = __sr_names.map { |x| nil }
     k.each_key { |x| vs[at[x]] = k[x] }
     __sr_fill(vs)
