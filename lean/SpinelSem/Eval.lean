@@ -294,6 +294,11 @@ def excParent : String → Option String
   -- エンコーディングの合わない文字列（docs/decisions/2026-12-19-byte-strings.md）
   | "EncodingError" => some "StandardError"
   | "Encoding::CompatibilityError" => some "EncodingError"
+  -- `encode` で変換できない文字列（docs/decisions/2026-12-28-string-symbol-rest.md）
+  | "Encoding::UndefinedConversionError" => some "EncodingError"
+  | "Encoding::InvalidByteSequenceError" => some "EncodingError"
+  | "Encoding::ConverterNotFoundError" => some "EncodingError"
+  | "NoMemoryError" => some "Exception"
   | _ => none
 
 /-- 組み込みの例外クラスの名前か（`raise C` と `rescue C` に書ける）。 -/
@@ -863,10 +868,11 @@ def cntLong (len : Nat) (n : Int) : Bool := int64Ok n || (decide (0 ≤ n) && de
 
 /-- `s * n`・`ary * n` の結果が 2^30 を超えるときの例外: n が `long` に収まらなければ RangeError、長さ `len` の n 倍が上限 `cap`
 （文字列はバイトで `LONG_MAX`、配列は `ARY_MAX_SIZE`）を超えれば ArgumentError。上限までのもの（CRuby は確保できればそのまま作り、
-できなければ NoMemoryError）と、Spinel モードの ArgumentError（説明が違う）は意味論の対象外。 -/
+できなければ NoMemoryError）は意味論の対象外。Spinel は、文字列なら 2^30 バイトを超えたところで ArgumentError（説明が違う）、配列は対象外。 -/
 def timesHugeE (mode : IntMode) (c : String) (len cap : Nat) (n : Int) : Error :=
   if int64Ok n = false then longArgErr
   else if mode = .cruby ∧ cap / len < n.toNat then .exc "ArgumentError" "argument too big"
+  else if mode = .spinel ∧ c = "String" ∧ 2 ^ 30 < len * n.toNat then .exc "ArgumentError" "string size too big"
   else .outOfModel s!"{c}#* with a result longer than 2^30"
 
 /-- Rational の分子と分母。 -/
@@ -1413,8 +1419,7 @@ def has0dPrefix : List Char → Bool
   | _ => false
 
 /-- `String#to_i`（10進）。先頭の空白、符号、数字の並びを読み、読めなければ 0。
-- `"0d12"` のような `0d` / `0D` の接頭辞は、CRuby は10進の印として読み飛ばす（12）が、Spinel は 0 を返す
-  （2026-11-30 に実機で確認）。CRuby モードは CRuby に合わせ、Spinel モードは意味論の対象外にする
+- `"0d12"` のような `0d` / `0D` の接頭辞は、10進の印として読み飛ばす（12）。Spinel も、今の固定版では同じ（2026-12-28 に実機で確認）
 - 結果が int64 に収まらないとき、Spinel は `RangeError: integer overflow parsing "..."`（2026-11-30 に実機で確認）。
   CRuby は多倍長の整数を返す -/
 def strToI (mode : IntMode) (s : String) : Except Error Value :=
@@ -1423,7 +1428,9 @@ def strToI (mode : IntMode) (s : String) : Except Error Value :=
   if has0dPrefix p.2 then
     match mode with
     | .cruby => .ok (.int (signed (readDigits (p.2.drop 2))))
-    | .spinel => .error (.outOfModel "String#to_i with a 0d prefix (CRuby reads it as decimal, Spinel returns 0)")
+    | .spinel =>
+      let v := signed (readDigits (p.2.drop 2))
+      if inInt64 v then .ok (.int v) else .error (.exc "RangeError" s!"integer overflow parsing {s.quote}")
   else
     match mode with
     | .cruby => .ok (.int (signed (readDigits p.2)))
@@ -2194,6 +2201,13 @@ def rePatOf? (v : Value) : Option Value :=
   | .str t => some (mkRegexp (String.ofList (reQuote t.toList)) 0)
   | v => (regexpOf? v).map (fun _ => v)
 
+/-- `match`・`match?` の引数のパターン。String は、記号も読んで正規表現にする（CRuby の `get_pat` の `rb_reg_regcomp`。`sub`・`split` などは
+`rePatOf?` の、文字そのものの正規表現）。正規表現として読めない String は `none`。 -/
+def rePatRaw? (v : Value) : Option Value :=
+  match v with
+  | .str t => (reCompile t 0).map (fun _ => mkRegexp t 0)
+  | v => rePatOf? v
+
 /-- 位置 pos から探して MatchData か nil。負の pos は末尾から数え、先頭より前なら nil。末尾より後ろの pos は、clamp なら
 末尾から探し（`Regexp#match(s, pos)`・`String#match`。CRuby の `rb_str_offset`）、そうでなければ nil（`match?`・`index`）。 -/
 def reMatchV (re : Value) (s : String) (pos : Int) (clamp : Bool := false) : Except Error Value :=
@@ -2325,6 +2339,22 @@ def mdArrElems (g : String) (md : Value) (args : List Value) : Except Error (Lis
 /-- 正規表現の対象外の理由。 -/
 def reOom (f : String) (n : Nat) : Error := .outOfModel s!"String#{f} with a regular expression and {n} argument(s) is not in the semantics"
 
+/-- 正規表現を含む引数の `start_with?`: 左から順に試す（正規表現は先頭から当たるか。CRuby の `rb_reg_start_with_p`）。 -/
+def reStarts (s : String) : List Value → Except Error Value
+  | [] => .ok (.bool false)
+  | .str t :: ws => if t.toList.isPrefixOf s.toList then .ok (.bool true) else reStarts s ws
+  | w :: ws =>
+    if (regexpOf? w).isSome then
+      match reProgOf? w with
+      | some p =>
+        if !p.okOn s.toList then .error (reOom "start_with?" 1)
+        else match reMatchAt p.node p.ng ⟨s.toList, p.icase, p.multi⟩ 0 with
+          | .ok _ _ => .ok (.bool true)
+          | .fail => reStarts s ws
+          | .stuck => .error (reOom "start_with?" 1)
+      | none => .error (reOom "start_with?" 1)
+    else .error (argMiss "String" "start_with?" [w] "String#start_with? with this argument")
+
 /-- String の値を返す、正規表現を使う String のメソッド（`match`・`match?`・`=~` の中身 `%tilde`・`sub`・`gsub`・`index`・
 `start_with?`）と、Regexp・MatchData のメソッドが使う内部のメソッド（`%re_match` など）。 -/
 def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cruby) : Except Error Value :=
@@ -2332,8 +2362,8 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
     match cIntErr? mode i with
     | some e => .error e
     | none => .ok (mdNth s caps i)
-  let reOr (v : Value) (k : Value → Except Error Value) : Except Error Value :=
-    match rePatOf? v with
+  let reRaw (v : Value) (k : Value → Except Error Value) : Except Error Value :=
+    match rePatRaw? v with
     | some re => k re
     | none => .error ((argErr? "String" (if f = "%match_md" then "match" else f) vs).getD (reOom f vs.length))
   let reLit (o : Int) : Except Error Value :=
@@ -2351,11 +2381,11 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
   -- 正規表現のリテラル（`/中身/オプション` を読んだ形 `"中身".%regexp(オプション)`）。読めない書き方は意味論の対象外
   | "%regexp", [.int o] => reLit o
   -- `s.match(re)`・`s.match(re, pos)`（`$~` を書く形 `%match_md` も同じ）、`re.match(s)` の中身 `%re_match`
-  | "match", [v] | "%match_md", [v] => reOr v (fun re => reMatchV re s 0)
-  | "match", [v, .int p] | "%match_md", [v, .int p] => reOr v (fun re => reMatchV re s p true)
+  | "match", [v] | "%match_md", [v] => reRaw v (fun re => reMatchV re s 0)
+  | "match", [v, .int p] | "%match_md", [v, .int p] => reRaw v (fun re => reMatchV re s p true)
   | "%re_match", [re, .int p] => reMatchV re s p true
-  | "match?", [v] => reOr v (fun re => (reMatchV re s 0).map (fun r => .bool r.truthy))
-  | "match?", [v, .int p] | "%re_match_p", [v, .int p] => reOr v (fun re => (reMatchV re s p).map (fun r => .bool r.truthy))
+  | "match?", [v] => reRaw v (fun re => (reMatchV re s 0).map (fun r => .bool r.truthy))
+  | "match?", [v, .int p] | "%re_match_p", [v, .int p] => reRaw v (fun re => (reMatchV re s p).map (fun r => .bool r.truthy))
   -- `s =~ x`: x が Regexp なら照合（MatchData か nil。位置は `=~` を読んだ形が取り出す）、String なら TypeError
   | "%tilde", [.str _] => .error (.exc "TypeError" "type mismatch: String given")
   | "%tilde", [v] => match regexpOf? v with
@@ -2376,6 +2406,8 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
         | .fail => .ok (.bool false)
         | .stuck => .error (reOom f 1)
     | none => .error (reOom f 1)
+  -- 2つ目からの引数は、左から順に試す（docs/decisions/2026-12-28-string-symbol-rest.md）
+  | "start_with?", ws => reStarts s ws
   | "sub", [re, .str t] | "gsub", [re, .str t] =>
     match reProgOf? re with
     | some p =>
@@ -3241,7 +3273,11 @@ def strArgE : Value → Except Error String
   | .nil => .error (.exc "TypeError" "no implicit conversion of nil into String")
   | .bool b => .error (.exc "TypeError" s!"no implicit conversion of {b} into String")
   | v =>
-    if !v.isObj || (match v with | .ref c _ => ["Array", "Hash", "Proc"].contains c | _ => false) then
+    if !v.isObj || (match v with
+        | .ref c _ => ["Array", "Hash", "Proc"].contains c
+        -- `to_str` を持たない組み込みのクラスの値
+        | .obj c _ => ["Regexp", "Class", "MatchData", "Encoding", "Rational", "Complex"].contains c
+        | _ => false) then
       .error (.exc "TypeError" s!"no implicit conversion of {v.className} into String")
     else .error (.outOfModel s!"a String argument that is an instance of {v.className}")
 
@@ -3425,7 +3461,10 @@ def numCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
       | .ok (.int c) => .ok (-c)
       | .ok _ => .error (.exc "ArgumentError" s!"comparison of {x.className} with {cmpRepr w} failed")
       | .error e => .error e
-    | none, _ => .error (argMiss x.className "<" [w] s!"{x.className}#between? or clamp with a non-numeric argument")
+    | none, _ => match x, w with
+      -- `clamp` の端どうしの比較
+      | .str a, .str b | .sym a, .sym b => .ok (charsCmp a.toList b.toList)
+      | _, _ => .error (argMiss x.className "<" [w] s!"{x.className}#between? or clamp with a non-numeric argument")
 
 /-- 数 `x`（Integer か Float）の `x.between?(lo, hi)`（`cmp_between`）: `x < lo` なら hi とは比べずに false。 -/
 def numBetweenE (mode : IntMode) (x lo hi : Value) : Except Error Value := do
@@ -4249,7 +4288,7 @@ def strQueryNames : List String :=
 /-- `symSendMore` が扱うメソッドの名前。 -/
 def symQueryNames : List String :=
   ["upcase", "downcase", "succ", "next", "capitalize", "swapcase", "empty?", "name", "id2name", "===", "casecmp",
-   "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice", "intern",
+   "casecmp?", "between?", "clamp", "start_with?", "end_with?", "[]", "slice", "intern", "match?",
    -- docs/decisions/2026-12-15-string-unpack.md
    "encoding",
    -- docs/decisions/2026-12-15-ary-set-keys.md: Symbol・nil・true・false の `eql?` は同一性（`rb_obj_equal`）。どれも即値なので値の等しさ
@@ -4266,8 +4305,8 @@ def charsBytes (cs : List Char) : Nat := (String.ofList cs).utf8ByteSize
 
 /-- `ljust`・`rjust`・`center` の、大きな幅 `w` の例外（CRuby 4.0.4 の `rb_str_justify`）: `long` に収まらなければ RangeError、結果の
 バイト数が `LONG_MAX` に届けば ArgumentError。届かなくても 2^30 文字を超えて詰めるものは、CRuby ではメモリが足りるかで
-NoMemoryError になるかどうかが変わるので意味論の対象外。 -/
-def justErr? (which : Nat) (cs : List Char) (w : Int) (p : List Char) : Option Error :=
+NoMemoryError になるかどうかが変わるので意味論の対象外（Spinel は 2^30 バイトを超えればいつも NoMemoryError）。 -/
+def justErr? (which : Nat) (cs : List Char) (w : Int) (p : List Char) (mode : IntMode := .cruby) : Option Error :=
   if -(2 ^ 30) ≤ w ∧ w ≤ 2 ^ 30 then none
   else if int64Ok w = false then some longArgErr
   else if w ≤ cs.length then none
@@ -4278,21 +4317,26 @@ def justErr? (which : Nat) (cs : List Char) (w : Int) (p : List Char) : Option E
     let rest := if charsBytes p > 1 then charsBytes (p.take (l % p.length)) + charsBytes (p.take (r % p.length)) else 0
     if 9223372036854775807 ≤ (l / p.length + r / p.length) * charsBytes p + rest + charsBytes cs then
       some (.exc "ArgumentError" "argument too big")
+    else if mode = .spinel then some (.exc "NoMemoryError" "failed to allocate memory")
     else some (.outOfModel "String#ljust/rjust/center that pads more than 2^30 characters")
 
 /-- `ljust`・`rjust`・`center` の引数（幅と、省略すれば `" "` の詰め物）。 -/
-def strJustE (which : Nat) (cs : List Char) : List Value → Except Error Value
+def strJustE (which : Nat) (cs : List Char) (vs : List Value) (mode : IntMode := .cruby) : Except Error Value :=
+  match vs with
   | [.int w] => justE w [' ']
   | [.int w, .str p] =>
     if int64Ok w = false then .error longArgErr
     else if p.isEmpty then .error (.exc "ArgumentError" "zero width padding")
     else justE w p.toList
   | [w] => numJust [w] w [' ']
+  | [.int w, p] => match (if int64Ok w then strArgE p else .error longArgErr) with
+    | .error e => .error e
+    | .ok _ => .error (.outOfModel "String#ljust with this argument")
   | [w, .str p] => if p.isEmpty ∧ numNotInt w = true then .error (.exc "ArgumentError" "zero width padding") else numJust [w, .str p] w p.toList
   | vs => .error (argMiss "String" "center" vs s!"String#ljust/rjust/center with {vs.length} argument(s) of these classes is not in the semantics")
 where
   justE (w : Int) (p : List Char) : Except Error Value :=
-    match justErr? which cs w p with
+    match justErr? which cs w p mode with
     | some e => .error e
     | none => .ok (.str (String.ofList (charsJust which cs w p)))
   numJust (vs : List Value) (w : Value) (p : List Char) : Except Error Value :=
@@ -4436,7 +4480,8 @@ def strMiscSend (s : String) (f : String) (vs : List Value) : Except Error Value
   | "dump", [] => .ok (.str (strDump s))
   | "dedup", [] => .ok (.str s)
   | "encode", [] | "encode", [.str "UTF-8"] => .ok (.str s)
-  | "scrub", [] | "scrub", [.str _] => .ok (.str s)
+  -- 正しい UTF-8 なら、CRuby は引数を見ずに複製を返す
+  | "scrub", [] | "scrub", [_] => .ok (.str s)
   | "valid_encoding?", [] => .ok (.bool true)
   | "%mut", [] => .ok (.bool false)
   | "unpack1", [.str t] => strUnpack1E s t
@@ -4567,6 +4612,28 @@ def caseOptE (f : String) (cs : List Char) (ws : List Value) (ascii : Bool := fa
   | [_] => err "invalid option"
   | _ => err "too many options"
 
+/-- `byteindex(re, p)`・`byterindex(re, p)`（`rev`）: 位置 `p` はバイト。文字の途中なら IndexError。 -/
+def strReByteE (rev : Bool) (s : String) (re : Value) (p : Int) : Except Error Value :=
+  let cs := s.toList
+  let size (xs : List Char) : Nat := (xs.map Char.utf8Size).sum
+  let n := s.utf8ByteSize
+  if int64Ok p = false then .error longArgErr
+  else
+    let q : Int := if p < 0 then p + n else p
+    if q < 0 ∨ (rev = false ∧ (n : Int) < q) then .ok .nil
+    else
+      let b := min q.toNat n
+      match (List.range (cs.length + 1)).find? (fun k => size (cs.take k) == b) with
+      | none => .error (.exc "IndexError" s!"offset {b} does not land on character boundary")
+      | some k => match reProgOf? re with
+        | none => .error (reOom "byteindex" 2)
+        | some pr =>
+          if !pr.okOn cs then .error (reOom "byteindex" 2)
+          else match (if rev then pr.execBack cs k else pr.exec cs k) with
+            | some (some caps) => .ok (.int (size (cs.take (capWhole caps).1)))
+            | some none => .ok .nil
+            | none => .error (reOom "byteindex" 2)
+
 /-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .cruby) : Except Error Value :=
   if !isAscii s && !strUtf8Names.contains f then
@@ -4606,9 +4673,14 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
   | "byteindex", [.str t, .int p] => strFindE false cs t p
   | "byterindex", [.str t] => strFindE true cs t s.utf8ByteSize
   | "byterindex", [.str t, .int p] => strFindE true cs t p
-  | "ljust", ws => strJustE 0 cs ws
-  | "rjust", ws => strJustE 1 cs ws
-  | "center", ws => strJustE 2 cs ws
+  -- 正規表現の `byteindex`・`byterindex`・`start_with?`（docs/decisions/2026-12-28-string-symbol-rest.md）
+  | "byteindex", [.obj "Regexp" fs] => strReByteE false s (.obj "Regexp" fs) 0
+  | "byteindex", [.obj "Regexp" fs, .int p] => strReByteE false s (.obj "Regexp" fs) p
+  | "byterindex", [.obj "Regexp" fs] => strReByteE true s (.obj "Regexp" fs) s.utf8ByteSize
+  | "byterindex", [.obj "Regexp" fs, .int p] => strReByteE true s (.obj "Regexp" fs) p
+  | "ljust", ws => strJustE 0 cs ws mode
+  | "rjust", ws => strJustE 1 cs ws mode
+  | "center", ws => strJustE 2 cs ws mode
   | "eql?", [.str t] | "===", [.str t] => .ok (.bool (s == t))
   | "eql?", [w] | "===", [w] =>
     match w with
@@ -4664,9 +4736,13 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
       if cmpFails (.str s) w then .error (.exc "ArgumentError" s!"comparison of String with {cmpRepr w} failed")
       else evalUnary (.str s) f vs
   | "chomp", [.nil] => .ok (.str s)
+  -- 位置のある `match?` は、String も正規表現として探す
+  | "match?", [.str t, .int p] => reStrSend s "match?" [.str t, .int p] mode
+  | "index", [.str t, w] | "rindex", [.str t, w] => (numToLongE w).map fun p =>
+      if f = "index" then optIdx (charsIndex cs t.toList p) else optIdx (charsRindex cs t.toList p)
   | f, ws =>
     match strArgChars? ws with
-    | none => strIdxE s f ws mode
+    | none => if f = "start_with?" ∧ ws.any (fun w => (regexpOf? w).isSome) then reStarts s ws else strIdxE s f ws mode
     | some ts =>
       match f, ts with
       | "start_with?", ts => .ok (.bool (ts.any (·.isPrefixOf cs)))
@@ -4703,12 +4779,19 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
         else mk (charsGsub t r cs)
       -- `match?` は String の引数を正規表現にするので、正規表現で特別な文字を含まないものだけ
       | "match?", [t] =>
-        if t.any isRegexMeta then .error (.outOfModel "String#match? with a pattern that has a regexp metacharacter")
+        if t.any isRegexMeta then reStrSend s "match?" [.str (String.ofList t)] mode
         else .ok (.bool (charsHas t cs))
       | "clamp", [a, b] =>
         if 0 < charsCmp a b then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument")
         else if charsCmp cs a < 0 then mk a else if 0 < charsCmp cs b then mk b else .ok (.str s)
       | _, _ => evalUnary (.str s) f ws
+
+/-- 値どうしの `<=>` の符号。比べられない組は Comparable の ArgumentError。 -/
+def symCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
+  match x, w with
+  | .sym a, .sym b | .str a, .str b => .ok (charsCmp a.toList b.toList)
+  | .nil, .nil => .ok 0
+  | _, _ => if cmpFails x w then .error (.exc "ArgumentError" s!"comparison of {x.className} with {cmpRepr w} failed") else numCmpE mode x w
 
 /-- Symbol の値の、`evalSend` の場合の並びにないメソッド。名前の文字列で `String` の同じメソッドを呼ぶ
 （大文字・小文字と `succ` は結果を Symbol に戻す）。引数の Symbol は名前の文字列にして比べる。 -/
@@ -4737,6 +4820,20 @@ def symSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
   | "between?", [.sym a, .sym b] => strSendMore s f [.str a, .str b]
   | "clamp", [.sym a, .sym b] => symOf (strSendMore s f [.str a, .str b])
   | "start_with?", ws | "end_with?", ws => strSendMore s f ws
+  -- docs/decisions/2026-12-28-string-symbol-rest.md: Symbol でない引数と比べる `between?`・`clamp`（`cmp_between`・`cmp_clamp`）
+  | "between?", [lo, hi] => (symCmpE mode (.sym s) lo).bind fun c =>
+      if c < 0 then .ok (.bool false) else (symCmpE mode (.sym s) hi).map fun d => .bool (decide (d ≤ 0))
+  | "clamp", [lo, hi] =>
+    let low : Except Error Value := do
+      let c ← if lo = .nil then .ok 1 else symCmpE mode (.sym s) lo
+      if c = 0 then return .sym s
+      if c < 0 then return lo
+      let d ← if hi = .nil then .ok 0 else symCmpE mode (.sym s) hi
+      return if 0 < d then hi else .sym s
+    if lo = .nil ∨ hi = .nil then low
+    else (symCmpE mode lo hi).bind fun c =>
+      if 0 < c then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument") else low
+  | "match?", [.str t, .int p] => reStrSend s f [.str t, .int p] mode
   | "[]", ws | "slice", ws => strSendMore s "slice" ws mode
   | f, ws => evalUnary (.sym s) f ws
 where
@@ -4770,16 +4867,33 @@ def strToCSpinelOk (cs : List Char) : Bool :=
   | [] => true
   | c :: _ => !(['_', '.', '/', 'e', 'E', 'I', 'j', 'J', '@'].contains c)
 
+/-- `strToCSpinelOk` を広げた条件（docs/decisions/2026-12-28-string-symbol-rest.md）: 今の固定版の Spinel は、`I j J @ /` を含まず、
+`e`・`E` の後ろに数字（か符号と数字）が続く文字列を、CRuby と同じに読む（ランダムな文字列で比べた）。 -/
+def strToCSpinelNum (cs : List Char) : Bool :=
+  let rec exps : List Char → Bool
+    | [] => true
+    | c :: r => (if c = 'e' ∨ c = 'E' then
+        match r with
+        | d :: r' => compDigit d || d = '_' || ((d = '+' ∨ d = '-') && (r'.head?.any compDigit))
+        | [] => false
+      else true) && exps r
+  !(cs.any (['I', 'j', 'J', '@', '/'].contains ·)) && exps cs
+
+/-- ASCII でない文字を含んでいても、その手前まで読んで数にする String のメソッド（`sum` はバイトの和）。 -/
+def strNumUtf8 : List String := ["hex", "oct", "to_i", "to_f", "to_r", "to_c", "sum"]
+
 /-- `hex`・`oct`・`to_i(base)`・`sum`（bignum.c の `rb_int_parse_cstr`、string.c の `rb_str_sum`）。 -/
 def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Except Error Value :=
-  if !isAscii s then .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
+  if !isAscii s ∧ strNumUtf8.contains f = false then .error (.outOfModel s!"String#{f} of a string with a non-ASCII character")
   else
   let cs := s.toList
   let fit (n : Int) : Except Error Value :=
     match mode with
     | .cruby => .ok (.int n)
-    | .spinel => if inInt64 n then .ok (.int n) else .error (.outOfModel s!"String#{f} beyond int64 in Spinel")
-  let total : Nat := (cs.map Char.toNat).sum
+    | .spinel => if inInt64 n then .ok (.int n)
+      else if f = "to_i" then .error (.exc "RangeError" s!"integer overflow parsing {s.quote}")
+      else .error (.outOfModel s!"String#{f} beyond int64 in Spinel")
+  let total : Nat := if isAscii s then (cs.map Char.toNat).sum else (strBytes s).sum
   -- `sum(bits)`: bits が 0 以下なら和、そうでなければ 2^bits で割った余り（和は 2^64 より小さいので bits が 64 以上なら和）
   let sumBits (b : Int) : Int := if b ≤ 0 ∨ (64 ≤ b ∧ total < 2 ^ 64) then total else total % 2 ^ b.toNat
   match f, vs with
@@ -4798,7 +4912,13 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
   | "to_r", [] => match strToRat cs with
     | .ok n d => ratResultE mode n d
     | .zeroDiv => .error (.exc "ZeroDivisionError" "divided by 0")
-    | .oom => .error (.outOfModel "String#to_r with an exponent that is too large")
+    -- Spinel の Rational は int64 の組なので、大きい指数は RangeError（値が 0 なら 0）
+    | .oom => if mode = .spinel then
+        let digits := (cs.dropWhile ratSpace).takeWhile (fun c => c != 'e' && c != 'E')
+        if digits.all (fun c => compDigit c || ['+', '-', '.'].contains c) && digits.any (fun c => compDigit c && c != '0') then
+          .error (.exc "RangeError" "Rational out of sp_int range")
+        else .error (.outOfModel "String#to_r with an exponent that is too large")
+      else .error (.outOfModel "String#to_r with an exponent that is too large")
   -- docs/decisions/2026-12-16-string-to-c-sub-block.md: `to_c`（`parse_comp`。`StrToCOps.lean`）。Spinel（固定版）の `to_c` は
   -- `I`・`j`・`_`・小数・分数の読み方が CRuby と違うので、Spinel モードでは数字・符号・`i`・空白だけの文字列で、部分が int64 に
   -- 入るものに限る
@@ -4814,8 +4934,11 @@ def strNumSend (mode : IntMode) (s : String) (f : String) (vs : List Value) : Ex
       | .cruby, _, _ => .ok v
       | .spinel, .int a, .int b =>
         if strToCSpinelOk cs ∧ inInt64 a ∧ inInt64 b then .ok v
+        else if strToCSpinelNum cs ∧ inInt64 a ∧ inInt64 b then .ok v
         else .error (.outOfModel "String#to_c in Spinel mode of a string whose leading digits, signs, i and spaces go on with one of _ . / e E I j J @")
-      | .spinel, _, _ => .error (.outOfModel "String#to_c in Spinel mode of a string whose leading digits, signs, i and spaces go on with one of _ . / e E I j J @")
+      | .spinel, re, im =>
+        let fits : CompNum → Bool := fun | .int a => inInt64 a | .flt _ => true | .rat _ _ => false
+        if strToCSpinelNum cs ∧ fits re = true ∧ fits im = true then .ok v else .error (.outOfModel "String#to_c in Spinel mode of a string whose leading digits, signs, i and spaces go on with one of _ . / e E I j J @")
     | .zeroDiv => .error (.exc "ZeroDivisionError" "divided by 0")
     | .oom => .error (.outOfModel "String#to_c of a polar form")
   | f, vs => evalUnary (.str s) f vs
@@ -16056,6 +16179,219 @@ def allocName : String := "%alloc"
 /-- `obj.initialize(...)`（Ruby では private なので NoMethodError だが、メッセージの形を決めずに意味論の対象外にする）。 -/
 def initPrivate : Error := .outOfModel "calling initialize directly (it is private)"
 
+/-! ### エンコーディングの変換と、バイト列の String の残り（docs/decisions/2026-12-28-string-symbol-rest.md） -/
+
+/-- 番地 `a` の String を、エンコーディング `e` のバイト `bs` に書き換えて自分を返す。 -/
+def byteSetO (a : Nat) (e : StrEnc) (bs : List Nat) (st : St) : Outcome Value :=
+  let o := match e, bytesUtf8? bs with
+    | .utf8, some t => HeapObj.strBuf t
+    | _, _ => .byteStr e bs
+  (.ok (.ref "String" a), st.setHeap a o)
+
+/-- 意味論にないエンコーディングの名前（CRuby 4.0.4 の `Encoding.name_list` を大文字にしたもの。意味論にあるものは除く）。 -/
+def otherEncNames : List String :=
+  ["646", "ANSI_X3.4-1968", "BIG5", "BIG5-HKSCS", "BIG5-HKSCS:2008", "BIG5-UAO", "CESU-8", "CP1250", "CP1251", "CP1252",
+   "CP1253", "CP1254", "CP1255", "CP1256", "CP1257", "CP1258", "CP437", "CP50220", "CP50221", "CP51932", "CP65000",
+   "CP65001", "CP720", "CP737", "CP775", "CP850", "CP852", "CP855", "CP857", "CP860", "CP861", "CP862", "CP863", "CP864",
+   "CP865", "CP866", "CP869", "CP874", "CP878", "CP932", "CP936", "CP949", "CP950", "CP951", "CSWINDOWS31J", "EBCDIC-CP-US",
+   "EMACS-MULE", "EUC-CN", "EUC-JIS-2004", "EUC-JISX0213", "EUC-JP", "EUC-JP-MS", "EUC-KR", "EUC-TW", "EUCCN", "EUCJP",
+   "EUCJP-MS", "EUCKR", "EUCTW", "EXTERNAL", "FILESYSTEM", "GB12345", "GB18030", "GB1988", "GB2312", "GBK", "IBM037",
+   "IBM437", "IBM720", "IBM737", "IBM775", "IBM850", "IBM852", "IBM855", "IBM857", "IBM860", "IBM861", "IBM862", "IBM863",
+   "IBM864", "IBM865", "IBM866", "IBM869", "INTERNAL", "ISO-2022-JP", "ISO-2022-JP-2", "ISO-2022-JP-KDDI", "ISO-8859-1",
+   "ISO-8859-10", "ISO-8859-11", "ISO-8859-13", "ISO-8859-14", "ISO-8859-15", "ISO-8859-16", "ISO-8859-2", "ISO-8859-3",
+   "ISO-8859-4", "ISO-8859-5", "ISO-8859-6", "ISO-8859-7", "ISO-8859-8", "ISO-8859-9", "ISO2022-JP", "ISO2022-JP2",
+   "ISO8859-1", "ISO8859-10", "ISO8859-11", "ISO8859-13", "ISO8859-14", "ISO8859-15", "ISO8859-16", "ISO8859-2",
+   "ISO8859-3", "ISO8859-4", "ISO8859-5", "ISO8859-6", "ISO8859-7", "ISO8859-8", "ISO8859-9", "KOI8-R", "KOI8-U", "LOCALE",
+   "MACCENTEURO", "MACCROATIAN", "MACCYRILLIC", "MACGREEK", "MACICELAND", "MACJAPAN", "MACJAPANESE", "MACROMAN",
+   "MACROMANIA", "MACTHAI", "MACTURKISH", "MACUKRAINE", "PCK", "SHIFT_JIS", "SJIS", "SJIS-DOCOMO", "SJIS-KDDI",
+   "SJIS-SOFTBANK", "STATELESS-ISO-2022-JP", "STATELESS-ISO-2022-JP-KDDI", "TIS-620", "UCS-2BE", "UCS-4BE", "UCS-4LE",
+   "UTF-16", "UTF-16BE", "UTF-16LE", "UTF-32", "UTF-32BE", "UTF-32LE", "UTF-7", "UTF-8-HFS", "UTF-8-MAC", "UTF8-DOCOMO",
+   "UTF8-KDDI", "UTF8-MAC", "UTF8-SOFTBANK", "WINDOWS-1250", "WINDOWS-1251", "WINDOWS-1252", "WINDOWS-1253", "WINDOWS-1254",
+   "WINDOWS-1255", "WINDOWS-1256", "WINDOWS-1257", "WINDOWS-1258", "WINDOWS-31J", "WINDOWS-874"]
+
+/-- `encode` の変換先。US-ASCII の String は ASCII だけなので、意味論では UTF-8 の String と同じ形にする（`encoding` は対象外）。 -/
+inductive EncDest where
+  | utf8 | binary | ascii
+  deriving DecidableEq
+
+def EncDest.name : EncDest → String
+  | .utf8 => "UTF-8" | .binary => "ASCII-8BIT" | .ascii => "US-ASCII"
+
+def EncDest.enc : EncDest → StrEnc
+  | .binary => .binary
+  | _ => .utf8
+
+def encDest? (n : String) : Option EncDest :=
+  match StrEnc.ofName? n with
+  | some .utf8 => some .utf8
+  | some .binary => some .binary
+  | none => if n.toUpper = "US-ASCII" ∨ n.toUpper = "ASCII" then some .ascii else none
+
+/-- エンコーディングを渡す引数の名前（String か Encoding のオブジェクト）。 -/
+def encArg? : Value → Option String
+  | .str n => some n
+  | v => encodingOf? v
+
+/-- どの版の CRuby にもない、と言い切れる名前か。 -/
+def encUnknown (n : String) : Bool := !otherEncNames.contains n.toUpper && !n.toList.contains '\x00'
+
+/-- UTF-8 の文字列の、ASCII でない最初の所を `to` に変換できない例外（transcode.c の `make_econv_exception`）。壊れた所が先に来て、
+続きのバイトを待つもの（`"\xC3" followed by "a"` など）は意味論の対象外。 -/
+def encUtf8Err (to : String) (bs : List Nat) : Error :=
+  match (u8Pieces bs).find? (fun | .inl c => decide (128 ≤ c.toNat) | .inr _ => true) with
+  | some (.inl c) =>
+    let h := (Nat.toDigits 16 c.toNat).map Char.toUpper
+    .exc "Encoding::UndefinedConversionError" s!"U+{String.ofList (List.replicate (4 - h.length) '0' ++ h)} from UTF-8 to {to}"
+  | some (.inr b) =>
+    if b < 0xC2 ∨ 0xF4 < b then .exc "Encoding::InvalidByteSequenceError" s!"\"{byteEscape b}\" on UTF-8"
+    else .outOfModel "String#encode of an incomplete UTF-8 sequence"
+  | none => .outOfModel "String#encode"
+
+/-- `encode(v)`: エンコーディング `e` のバイト `bs` を変換した結果。`u` は、ASCII だけでも UTF-8 の String だと分かっているか
+（US-ASCII かもしれなければ、知らない名前の例外の文が決まらない）。 -/
+def encodeE (u : Bool) (e : StrEnc) (bs : List Nat) (v : Value) : Except Error (StrEnc × List Nat) :=
+  match encArg? v with
+  | none => .error (argMiss "String" "encode" [v] "String#encode with this argument")
+  | some n =>
+    match encDest? n with
+    | none =>
+      if !encUnknown n ∨ (u = false ∧ e = .utf8 ∧ bytesAscii bs = true) then .error (.outOfModel s!"String#encode({n})")
+      else .error (.exc "Encoding::ConverterNotFoundError" s!"code converter not found ({e.name} to {n})")
+    | some d =>
+      if (d = .utf8 ∧ e = .utf8) ∨ (d = .binary ∧ e = .binary) then .ok (e, bs)
+      else if bytesAscii bs then .ok (d.enc, bs)
+      else match e with
+        | .utf8 => .error (encUtf8Err d.name bs)
+        | .binary =>
+          let b := byteEscape ((bs.find? (128 ≤ ·)).getD 0)
+          .error (.exc "Encoding::UndefinedConversionError" (if d = .utf8 then s!"\"{b}\" from ASCII-8BIT to UTF-8"
+            else s!"\"{b}\" to UTF-8 in conversion from ASCII-8BIT to UTF-8 to US-ASCII"))
+
+/-- `force_encoding(v)`: 番地 `a` の String（バイト `bs`）のエンコーディングを変えて自分を返す。US-ASCII は、ASCII だけの中身なら
+そのままの String（ほかは意味論の対象外）。 -/
+def forceEncO (a : Nat) (bs : List Nat) (v : Value) (st : St) : Outcome Value :=
+  match encArg? v with
+  | none => (.error (argMiss "String" "force_encoding" [v] "String#force_encoding with this argument"), st)
+  | some n =>
+    match encDest? n with
+    | some d =>
+      if d = .ascii ∧ bytesAscii bs = false then (.error (.outOfModel "String#force_encoding(\"US-ASCII\") of non-ASCII bytes"), st)
+      else byteSetO a d.enc bs st
+    | none =>
+      if encUnknown n then (.error (.exc "ArgumentError" s!"unknown encoding name - {n}"), st)
+      else (.error (.outOfModel s!"String#force_encoding({n})"), st)
+
+/-- `scrub(w)` の置き換えのバイト（壊れた UTF-8 の受け手。CRuby の `rb_enc_str_scrub`）。nil は既定の U+FFFD。 -/
+def scrubRepE (h : Heap) (w : Value) : Except Error (List Nat) :=
+  match strView? h w with
+  | some (g, cs) =>
+    if g = .binary ∧ bytesAscii cs = false then .error (.exc "Encoding::CompatibilityError" (encClashMsg .utf8 .binary))
+    else if (bytesUtf8? cs).isNone then
+      .error (.exc "ArgumentError" s!"replacement must be valid byte sequence '{bytesInspect g cs}'")
+    else .ok cs
+  | none => if w = .nil then .ok [0xEF, 0xBF, 0xBD] else .error (argMiss "String" "scrub" [w] "String#scrub with this argument")
+
+/-- ASCII-8BIT の `succ`（CRuby の `str_succ`）: 英数字は ASCII と同じに桁を運び、英数字がなければ右端のバイトを1つ進める
+（0xFF は 0 にして左に運び、全部あふれたら左に 1 を足す）。 -/
+def byteSucc (bs : List Nat) : List Nat :=
+  match succAlnum (bs.map Char.ofNat).reverse [] none false none with
+  | some r => r.map Char.toNat
+  | none =>
+    let rec up : List Nat → List Nat
+      | [] => [1]
+      | b :: r => if b < 255 then (b + 1) :: r else 0 :: up r
+    if bs.isEmpty then [] else (up bs.reverse).reverse
+
+/-- 詰め物か受け手がバイト列の String の `ljust`・`rjust`・`center`（`which` は 0・1・2）。先にエンコーディングを合わせ、幅が
+足りていれば受け手の複製を返す。 -/
+def byteJustO (h : Heap) (which : Nat) (e : StrEnc) (bs : List Nat) (w : Int) (p : Value) (st : St) : Outcome Value :=
+  match strView? h p with
+  | none => (.error (argMiss "String" "ljust" [.int w, p] "String#ljust with this argument"), st)
+  | some (g, ps) =>
+    match encJoin e bs g ps with
+    | none => (.error (.exc "Encoding::CompatibilityError" (encClashMsg e g)), st)
+    | some r =>
+      let units (x : StrEnc) (cs : List Nat) : List (List Nat) := match x with
+        | .binary => cs.map ([·])
+        | .utf8 => (u8Pieces cs).map fun | .inl c => strBytes (String.singleton c) | .inr b => [b]
+      let us := units g ps
+      let n := w - (units e bs).length
+      if ps.isEmpty then (.error (.exc "ArgumentError" "zero width padding"), st)
+      else if n ≤ 0 then mkBytesO e bs st
+      else if 2 ^ 20 < n then (.error (.outOfModel "String#ljust/rjust/center of a byte String to more than 2^20 characters"), st)
+      else
+        let fill (k : Nat) : List Nat := ((List.range k).map (fun i => us.getD (i % us.length) [])).flatten
+        let l := if which = 0 then 0 else if which = 1 then n.toNat else n.toNat / 2
+        mkBytesO r (fill l ++ bs ++ fill (n.toNat - l)) st
+
+/-- `justs` の番号。 -/
+def justWhich (f : String) : Nat := if f = "ljust" then 0 else if f = "rjust" then 1 else 2
+
+/-- バイト列の String のメソッドのうち、`byteStrSendO` のほかの場合に当てはまらないもの。 -/
+def byteMoreO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  let oom : Outcome Value := (.error (.outOfModel s!"String#{f} of a byte String"), st)
+  match f, vs with
+  -- 指定の誤りが先。ASCII-8BIT は、どの指定でも ASCII の英字だけを変える。壊れた UTF-8 は `:ascii` の `upcase`・`downcase` だけ
+  | "upcase", _ :: _ | "downcase", _ :: _ | "capitalize", _ :: _ | "swapcase", _ :: _ =>
+    match caseOptE f [] vs with
+    | .error x => (.error x, st)
+    | .ok _ =>
+      if e = .utf8 ∧ !(vs == [.sym "ascii"] && (f = "upcase" || f = "downcase")) then
+        (.error (.exc "ArgumentError" "input string invalid"), st)
+      else match mapBytes? e bs with
+        | some s => match caseOptE f s.toList [.sym "ascii"] with
+          | .ok (.str t) => mkBytesO e (unmapBytes t) st
+          | _ => oom
+        | none => oom
+  | "succ", [] | "next", [] => if e = .binary then mkBytesO e (byteSucc bs) st else oom
+  | "scrub", [w] =>
+    match e with
+    | .binary => mkBytesO e bs st
+    | .utf8 => match scrubRepE h w with
+      | .ok r => mkBytesO e (scrubBytes r bs) st
+      | .error x => (.error x, st)
+  | "encode", [] => mkBytesO e bs st
+  | "encode", [v] => match encodeE true e bs v with
+    | .ok (g, cs) => mkBytesO g cs st
+    | .error x => (.error x, st)
+  | "force_encoding", [v] => forceEncO a bs v st
+  | "ljust", [.int w, p] | "rjust", [.int w, p] | "center", [.int w, p] => byteJustO h (justWhich f) e bs w p st
+  | "%mut", [] => if isByteLit h a then oom else (.ok (.bool true), st)
+  -- 上限が 1 の `split` は、パターンも中身も見ない
+  | "split", [_, .int 1] =>
+    let (st1, vs) := if bs.isEmpty then (st, []) else ({ st with heap := st.heap ++ [.byteStr e bs] }, [Value.ref "String" st.heap.length])
+    allocO "Array" (.arr vs) st1
+  -- ASCII-8BIT の中身は例外にならないので、引数の数と型の例外だけが決まる
+  | f, vs => match e, argErr? "String" f vs with
+    | .binary, some x => (.error x, st)
+    | _, _ => oom
+
+/-- 書き換えのない String `.str` の呼び出しのうち、バイト列の String を返すか引数に取るもの（`strExtraO` が扱う）。 -/
+def strExtra (f : String) (vs : List Value) : Bool :=
+  match f, vs with
+  | "encode", [v] => v != .str "UTF-8"
+  | "ljust", [.int _, .ref "String" _] | "rjust", [.int _, .ref "String" _] | "center", [.int _, .ref "String" _] => true
+  | "lines", [.ref "String" _] => true
+  | _, _ => false
+
+def strExtraO (s : String) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  let oom : Outcome Value := (.error (.outOfModel s!"String#{f} with {vs.length} argument(s) of these classes is not in the semantics"), st)
+  let bs := strBytes s
+  match f, vs with
+  | "encode", [v] => match encodeE false .utf8 bs v with
+    | .ok (g, cs) => mkBytesO g cs st
+    | .error x => (.error x, st)
+  | "ljust", [.int w, p] | "rjust", [.int w, p] | "center", [.int w, p] => byteJustO st.heap (justWhich f) .utf8 bs w p st
+  -- バイト列の区切り: ASCII だけの受け手には現れない
+  | "lines", [p] => match strView? st.heap p with
+    | some (g, ps) =>
+      if bs.isEmpty then allocO "Array" (.arr []) st
+      else if (encJoin .utf8 bs g ps).isNone then (.error (.exc "Encoding::CompatibilityError" (encClashMsg .utf8 g)), st)
+      else if bytesAscii bs ∧ bytesAscii ps = false then allocO "Array" (.arr [.str s]) st
+      else oom
+    | none => oom
+  | _, _ => oom
+
 /-- 配列を作る String のメソッドのうち、`split`・`chars` のほか（docs/decisions/2026-12-12-string-edits.md）。 -/
 def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "rpartition", "scan", "grapheme_clusters",
   -- docs/decisions/2026-12-13-regexp.md: 配列を返す MatchData のメソッド
@@ -16065,7 +16401,9 @@ def strArrNames : List String := ["bytes", "codepoints", "lines", "partition", "
   -- docs/decisions/2026-12-15-string-unpack.md
   "unpack",
   -- docs/decisions/2026-12-19-byte-strings.md: 壊れた UTF-8・ASCII-8BIT の文字列（ヒープのバイト列）を作るもの
-  "byteslice", "b"]
+  "byteslice", "b",
+  -- docs/decisions/2026-12-28-string-symbol-rest.md: `encode("BINARY")`
+  "encode"]
 
 /-- 行の並び（`each_line`・`lines { }`・`lines(sep)`）。引数なしなら `\n` の後ろ、nil なら全体（空の文字列でも1行）、
 空でない String ならその後ろで分ける（`StrBlockOps.lean` の `charsLinesSep`）。空の String（段落ごとに分ける）とほかの引数は
@@ -16081,6 +16419,38 @@ def strLinesArg (s : String) : List Value → Option (List String)
 /-- 書記素の並び（ASCII では `\r\n` だけが2文字で1つ。ASCII でない文字を含めば `UnicodeNormOps.lean` の `ucGraphemes`）。 -/
 def strGraphemes (s : String) : List String :=
   (if isAscii s then asciiGraphemes s.toList else ucGraphemes s.toList).map String.ofList
+
+/-- `split(x, l)` の `x` が、パターンになれない組み込みの値のときの例外（CRuby の `get_pat_quoted`）。 -/
+def splitPatErr? : Value → Option Error
+  | .int _ => some (.exc "TypeError" "wrong argument type Integer (expected Regexp)")
+  | .float _ => some (.exc "TypeError" "wrong argument type Float (expected Regexp)")
+  | .sym _ => some (.exc "TypeError" "wrong argument type Symbol (expected Regexp)")
+  | .bool b => some (.exc "TypeError" s!"wrong argument type {if b then "true" else "false"} (expected Regexp)")
+  | .range .. | .frange .. => some (.exc "TypeError" "wrong argument type Range (expected Regexp)")
+  | _ => none
+
+/-- 空白で分ける `split(nil, l)`・`split(" ", l)`（CRuby の `rb_str_split_m` の `SPLIT_TYPE_AWK`）。`l` が正なら、`l - 1` 個を取った後の
+残りを最後の要素にする。負なら、後ろの空の要素を残す。`n` はあと何個分けてよいか（負の `l` では限りがない）。 -/
+def splitWsLim (n : Option Nat) : List Char → List (List Char)
+  | cs => go n (cs.dropWhile isRubySpace) cs.length
+where
+  go : Option Nat → List Char → Nat → List (List Char)
+    | _, cs, 0 => [cs]
+    | some 0, cs, _ => [cs]
+    | n, cs, fuel + 1 =>
+      let w := cs.takeWhile (fun c => !isRubySpace c)
+      match cs.dropWhile (fun c => !isRubySpace c) with
+      | [] => [cs]
+      | r => w :: go (n.map (· - 1)) (r.dropWhile isRubySpace) fuel
+
+/-- 上限のある `split` のうち、正規表現を使わないもの。上限が 1 なら、パターンを見ずに受け手の複製を1つ返す。 -/
+def strSplitLim (s : String) (x : Value) (l : Int) : Option (List String) :=
+  if (intArgErr? l).isSome then none
+  else if l = 1 then some (if s.isEmpty then [] else [s])
+  else if x = .nil ∨ x = .str " " then
+    if l = 0 ∨ s.isEmpty then some (strSplit s none)
+    else some ((splitWsLim (if l < 0 then none else some (l.toNat - 1)) s.toList).map String.ofList)
+  else none
 
 /-- `strNewElems` のうち、正規表現を使うもの（照合できない文字を含む文字列は none。`ReProg.okOn`）。 -/
 def strNewElemsRe (s : String) (f : String) (vs : List Value) : Option (List String) :=
@@ -16102,8 +16472,9 @@ def strNewElemsRe (s : String) (f : String) (vs : List Value) : Option (List Str
     if (intArgErr? l).isSome then none else
     (prog (.obj "Regexp" fs)).bind (fun p => (reSplitN p cs l).map strs)
   | "split", [.str t, .int l] =>
-    if t = " " ∨ (intArgErr? l).isSome then none
+    if t = " " ∨ (intArgErr? l).isSome then strSplitLim s (.str t) l
     else ((rePatOf? (.str t)).bind prog).bind (fun p => (reSplitN p cs l).map strs)
+  | "split", [x, .int l] => strSplitLim s x l
   | _, _ => none
 
 /-- 文字列を並べた配列を作る `lines`・`partition(t)`・`rpartition(t)`・`scan(t)`（t は文字列）の要素。文字の並びで探すので、
@@ -16360,12 +16731,19 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) (mode : IntM
   | "byteslice", [.int i, .float l] => byteSliceNumO .utf8 (strBytes s) (.int i) (.float l) st
   | "byteslice", [.int i, .obj "Rational" fs] => byteSliceNumO .utf8 (strBytes s) (.int i) (.obj "Rational" fs) st
   | "byteslice", [.int i, .obj "Complex" fs] => byteSliceNumO .utf8 (strBytes s) (.int i) (.obj "Complex" fs) st
+  -- docs/decisions/2026-12-28-string-symbol-rest.md
+  | "encode", [] | "encode", [.str "UTF-8"] => (.ok (.str s), st)
+  | "encode", [v] => strExtraO s "encode" [v] st
+  | "lines", [.ref "String" p] => strExtraO s "lines" [.ref "String" p] st
   | f, vs =>
     match strNewElems s f vs with
     | some ts => allocO "Array" (.arr (ts.map .str)) st
     | none => (.error (((match f, vs with
         -- `split` の上限は `NUM2INT`
-        | "split", [_, .int l] => cIntErr? mode l
+        | "split", [w, .int l] => (cIntErr? mode l).orElse fun _ => splitPatErr? w
+        | "lines", [w] => (match strArgE w with
+          | .error (.exc c m x) => some (.exc c m x)
+          | _ => none)
         | _, _ => none)).getD (argMiss "String" (strDelArgs s f) vs s!"String#{f} with {vs.length} argument(s) is not in the semantics")), st)
 
 /-! ## 書き換えできる String（docs/decisions/2026-12-07-mutable-string.md）
@@ -16527,7 +16905,18 @@ def strSliceBangO (a : Nat) (s : String) (ws : List Value) (st : St) (mode : Int
       | some (b, l) => part b l
       | none => (.ok .nil, st)
     | some (.error e) => (.error e, st)
-    | none => (.error (argMiss "String" "slice!" [w] s!"String#slice! with an argument of class {w.className} is not in the semantics"), st)
+    | none => match w with
+      | .str _ | .ref _ _ => (.error (argMiss "String" "slice!" [w] s!"String#slice! with an argument of class {w.className} is not in the semantics"), st)
+      | w => match numToLongE w with
+        | .ok i => match charsSlice2 cs i 1 with
+          | some [] => (.ok .nil, st)
+          | _ => part i 1
+        | .error (.exc c m x) => (.error (.exc c m x), st)
+        | .error _ => (.error (argMiss "String" "slice!" [w] s!"String#slice! with an argument of class {w.className} is not in the semantics"), st)
+  | [i, l] =>
+    match (do let b ← numToLongE i; let l ← numToLongE l; pure (b, l) : Except Error (Int × Int)) with
+    | .ok (b, l) => part b l
+    | .error e => (.error e, st)
   | ws => (.error (argMiss "String" "slice!" ws s!"String#slice! with {ws.length} argument(s) of these classes is not in the semantics"), st)
 
 /-- `s[i] = t`・`s[i, len] = t`・`s[r] = t`（r は Integer の Range）・`s[u] = t`（u は String）の後の中身（CRuby 4.0.4 の
@@ -16671,13 +17060,6 @@ def byteRaws? (h : Heap) : List Value → Option (List Nat)
     | some (_, bs), some r => some (bs ++ r)
     | _, _ => none
 
-/-- 番地 `a` の String を、エンコーディング `e` のバイト `bs` に書き換えて自分を返す。 -/
-def byteSetO (a : Nat) (e : StrEnc) (bs : List Nat) (st : St) : Outcome Value :=
-  let o := match e, bytesUtf8? bs with
-    | .utf8, some t => HeapObj.strBuf t
-    | _, _ => .byteStr e bs
-  (.ok (.ref "String" a), st.setHeap a o)
-
 /-- バイト列の String がかかわる書き換え（docs/decisions/2026-12-24-byte-literals.md）。`e`・`bs` は番地 `a` の String のいまの中身。
 決まらなければ `err`。ASCII だけの UTF-8 の文字列は、もとが US-ASCII か `String.new` かもしれないので、`append_as_bytes`・`setbyte` で
 128 以上のバイトを入れるのは意味論の対象外（`u` なら、もとが UTF-8 だと分かっている）。 -/
@@ -16697,7 +17079,10 @@ def byteMutO (u : Bool) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws 
   | "append_as_bytes", ws =>
     match byteRaws? st.heap ws with
     | some cs => if known cs then byteSetO a e (bs ++ cs) st else oom
-    | none => oom
+    -- 引数の型は、足す前に全部調べる
+    | none => match ws.find? (fun w => (byteRaws? st.heap [w]).isNone) with
+      | some w => if w.isObj then oom else (.error (.exc "TypeError" s!"wrong argument type {w.className} (expected String or Integer)"), st)
+      | none => oom
   | "setbyte", [.int i, .int b] =>
     let j : Int := if i < 0 then i + bs.length else i
     let c := (b % 256).toNat
@@ -16725,7 +17110,30 @@ def byteMutO (u : Bool) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws 
         | [.str r] => strBytes r
         | _ => [0xEF, 0xBF, 0xBD]
       byteSetO a .utf8 (scrubBytes rep bs) st
-  | _, _ => oom
+  -- docs/decisions/2026-12-28-string-symbol-rest.md
+  | "scrub!", [w] =>
+    match e with
+    | .binary => (.ok (.ref "String" a), st)
+    | .utf8 => match scrubRepE st.heap w with
+      | .ok r => byteSetO a .utf8 (scrubBytes r bs) st
+      | .error x => (.error x, st)
+  | "encode!", [] => (.ok (.ref "String" a), st)
+  | "encode!", [v] => match encodeE (u || e == .binary || !bytesAscii bs) e bs v with
+    | .ok (g, cs) => byteSetO a g cs st
+    | .error x => (.error x, st)
+  -- 引数を順につないでから、先頭に付ける
+  | "prepend", ws =>
+    if ws.all (fun w => (strView? st.heap w).isSome) then
+      match byteCats? u st.heap e [] ws with
+      | some (.ok (g, cs)) => match encJoin e bs g cs with
+        | some r => byteSetO a r (cs ++ bs) st
+        | none => (.error (.exc "Encoding::CompatibilityError" (encClashMsg e g)), st)
+      | some (.error x) => (.error x, st)
+      | none => oom
+    else oom
+  | f, ws => match err, argErr? "String" f ws with
+    | .outOfModel _, some x => (.error x, st)
+    | _, _ => oom
 
 /-- 書き換えできる String（番地 `a`、中身 `s`）を書き換えるメソッド（`strOwnNames`）。読む前の引数 `raw` は `[]=` の値に使う。引数 `ws` は中身を読んである
 （`concat(s, s)` は書き換える前の中身を足す。CRuby と同じ）。書き換えのない値 `.str` への呼び出しは `evalSend` が対象外にする。 -/
@@ -16811,14 +17219,16 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | .ok t => strSetO a (s ++ t) st
     | .error e => byteMutO false a .utf8 (strBytes s) f ws e st mode
   -- 意味論の文字列はいつも正しい UTF-8 なので、`encode!`（引数なしか `"UTF-8"`）・`scrub!` は書き換えずに自分を返す
-  | "encode!", [] | "encode!", [.str "UTF-8"] | "scrub!", [] | "scrub!", [.str _] => (.ok (.ref "String" a), st)
+  | "encode!", [] | "encode!", [.str "UTF-8"] | "scrub!", [] | "scrub!", [_] => (.ok (.ref "String" a), st)
   -- docs/decisions/2026-12-19-byte-strings.md: `force_encoding` は自分のエンコーディングを書き換える。ASCII-8BIT にすると
   -- バイト列の String になる
   | "force_encoding", [.str n] =>
     match StrEnc.ofName? n with
     | some .utf8 => (.ok (.ref "String" a), st)
     | some .binary => (.ok (.ref "String" a), st.setHeap a (.byteStr .binary (strBytes s)))
-    | none => (.error (.outOfModel s!"String#force_encoding({n})"), st)
+    | none => forceEncO a (strBytes s) (.str n) st
+  | "force_encoding", [v] => forceEncO a (strBytes s) v st
+  | "encode!", [v] => byteMutO false a .utf8 (strBytes s) f [v] (.outOfModel "String#encode! with this argument") st mode
   | "%mut", [] => (.ok (.bool true), st)
   -- docs/decisions/2026-12-22-unicode-normalize.md: 正規化した中身に置き換えて、いつも自分を返す（`replace(normalize(self, form))`）
   | "unicode_normalize!", ws => match normFormE s ws with
@@ -16884,27 +17294,6 @@ def strElems (s : String) : String → List Value → Option (List String)
 
 /-- 例外のメッセージの文字の番号（`0xD800`）。 -/
 def codeHex (n : Int) : String := "0x" ++ String.ofList ((Nat.toDigits 16 n.toNat).map Char.toUpper)
-
-/-- 意味論にないエンコーディングの名前（CRuby 4.0.4 の `Encoding.name_list` を大文字にしたもの。意味論にあるものは除く）。 -/
-def otherEncNames : List String :=
-  ["646", "ANSI_X3.4-1968", "BIG5", "BIG5-HKSCS", "BIG5-HKSCS:2008", "BIG5-UAO", "CESU-8", "CP1250", "CP1251", "CP1252",
-   "CP1253", "CP1254", "CP1255", "CP1256", "CP1257", "CP1258", "CP437", "CP50220", "CP50221", "CP51932", "CP65000",
-   "CP65001", "CP720", "CP737", "CP775", "CP850", "CP852", "CP855", "CP857", "CP860", "CP861", "CP862", "CP863", "CP864",
-   "CP865", "CP866", "CP869", "CP874", "CP878", "CP932", "CP936", "CP949", "CP950", "CP951", "CSWINDOWS31J", "EBCDIC-CP-US",
-   "EMACS-MULE", "EUC-CN", "EUC-JIS-2004", "EUC-JISX0213", "EUC-JP", "EUC-JP-MS", "EUC-KR", "EUC-TW", "EUCCN", "EUCJP",
-   "EUCJP-MS", "EUCKR", "EUCTW", "EXTERNAL", "FILESYSTEM", "GB12345", "GB18030", "GB1988", "GB2312", "GBK", "IBM037",
-   "IBM437", "IBM720", "IBM737", "IBM775", "IBM850", "IBM852", "IBM855", "IBM857", "IBM860", "IBM861", "IBM862", "IBM863",
-   "IBM864", "IBM865", "IBM866", "IBM869", "INTERNAL", "ISO-2022-JP", "ISO-2022-JP-2", "ISO-2022-JP-KDDI", "ISO-8859-1",
-   "ISO-8859-10", "ISO-8859-11", "ISO-8859-13", "ISO-8859-14", "ISO-8859-15", "ISO-8859-16", "ISO-8859-2", "ISO-8859-3",
-   "ISO-8859-4", "ISO-8859-5", "ISO-8859-6", "ISO-8859-7", "ISO-8859-8", "ISO-8859-9", "ISO2022-JP", "ISO2022-JP2",
-   "ISO8859-1", "ISO8859-10", "ISO8859-11", "ISO8859-13", "ISO8859-14", "ISO8859-15", "ISO8859-16", "ISO8859-2",
-   "ISO8859-3", "ISO8859-4", "ISO8859-5", "ISO8859-6", "ISO8859-7", "ISO8859-8", "ISO8859-9", "KOI8-R", "KOI8-U", "LOCALE",
-   "MACCENTEURO", "MACCROATIAN", "MACCYRILLIC", "MACGREEK", "MACICELAND", "MACJAPAN", "MACJAPANESE", "MACROMAN",
-   "MACROMANIA", "MACTHAI", "MACTURKISH", "MACUKRAINE", "PCK", "SHIFT_JIS", "SJIS", "SJIS-DOCOMO", "SJIS-KDDI",
-   "SJIS-SOFTBANK", "STATELESS-ISO-2022-JP", "STATELESS-ISO-2022-JP-KDDI", "TIS-620", "UCS-2BE", "UCS-4BE", "UCS-4LE",
-   "UTF-16", "UTF-16BE", "UTF-16LE", "UTF-32", "UTF-32BE", "UTF-32LE", "UTF-7", "UTF-8-HFS", "UTF-8-MAC", "UTF8-DOCOMO",
-   "UTF8-KDDI", "UTF8-MAC", "UTF8-SOFTBANK", "WINDOWS-1250", "WINDOWS-1251", "WINDOWS-1252", "WINDOWS-1253", "WINDOWS-1254",
-   "WINDOWS-1255", "WINDOWS-1256", "WINDOWS-1257", "WINDOWS-1258", "WINDOWS-31J", "WINDOWS-874"]
 
 /-- 文字の番号の範囲の外の RangeError。CRuby は Fixnum に入らなければ値を書かない。Spinel は int64 に収まらなければ書かない。 -/
 def chrRangeErr (mode : IntMode) (n : Int) : Error :=
@@ -16975,6 +17364,10 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
       else if g = "unicode_normalize" then
         if isAscii s then (.error (.outOfModel "storing String#unicode_normalize of an ASCII-only string (UTF-8 or US-ASCII)"), st)
         else freshenO true (evalSend mode v g ws) st
+      else if strExtra g ws then
+        match strExtraO s g ws st with
+        | (.ok (.str t), st1) => allocO "String" (.strBuf t) st1
+        | r => r
       else if isBuiltinMethod "String" g then freshenO (strFreshNames.contains g) (evalSend mode v g ws) st
       else (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
   | .int _ | .float _ =>
@@ -17025,6 +17418,7 @@ def strSendO (mode : IntMode) (inv : String → List Value → St → Outcome Va
     strAllocO s f vs st mode
   -- ブロックなしの `gsub(pat)` は Enumerator（`strGsubEnumrM`）
   else if f = "gsub" ∧ vs.length = 1 then inv (methodKey "String" strGsubEnumrName) (.str s :: vs) st
+  else if strExtra f vs then strExtraO s f vs st
   else primSendO mode inv (.str s) f vs st
 
 /-! ### nil の `to_a`・`to_h` と Kernel の変換関数（docs/decisions/2026-12-14-kernel-conversions.md）
@@ -18950,7 +19344,7 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
         | .utf8, some t => HeapObj.strBuf t
         | _, _ => .byteStr e' bs
       (.ok (.ref "String" a), st.setHeap a o)
-    | none => (.error (.outOfModel s!"String#force_encoding({n})"), st)
+    | none => forceEncO a bs (.str n) st
   -- `scrub`: ASCII-8BIT はいつも正しいので同じ中身の新しい String。UTF-8 は正しくない部分を置き換える（既定は U+FFFD）
   | "dump", [] =>
     if e = .binary then allocO "String" (.byteStr .binary (strBytes (bytesDump e bs))) st else (.ok (.str (bytesDump e bs)), st)
@@ -18968,7 +19362,7 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
         | _ => [0xEF, 0xBF, 0xBD]
       match bytesUtf8? (scrubBytes rep bs) with
       | some t => (.ok (.str t), st)
-      | none => (.error (.outOfModel "String#scrub that leaves invalid bytes"), st)
+      | none => byteMoreO h a e bs f vs st
   -- `=~` の右が String なら、受け手を読む前に TypeError（CRuby の rb_str_match）
   | "%tilde", [.str _] | "%tilde", [.ref "String" _] => (.error (.exc "TypeError" "type mismatch: String given"), st)
   | "codepoints", [] | "ord", [] =>
@@ -18992,7 +19386,7 @@ def byteStrSendO (h : Heap) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) 
     -- docs/decisions/2026-12-22-unicode-normalize.md: ASCII-8BIT の文字列は、中身と引数の値によらずエンコーディングの例外
     else if e == .binary && ["unicode_normalize", "unicode_normalize!", "unicode_normalized?"].contains f && vs.length ≤ 1 then
       (.error (.exc "Encoding::CompatibilityError" "Unicode Normalization not appropriate for ASCII-8BIT"), st)
-    else (.error (.outOfModel s!"String#{f} of a byte String"), st)
+    else byteMoreO h a e bs f vs st
 
 /-- 写し（`mapBytes?`）で `.str` のメソッドを使う、ASCII-8BIT の文字列のメソッド。 -/
 def byteMapBinNames : List String :=
@@ -19079,7 +19473,26 @@ def byteCharItems (a : Nat) (st : St) : Option (List Value × St) :=
   | none => none
 
 /-- `byteMutO` が書き換えるメソッド。 -/
-def byteMutNames : List String := ["%utf8", "<<", "concat", "append_as_bytes", "setbyte", "replace", "clear", "prepend", "scrub!"]
+def byteMutNames : List String := ["%utf8", "<<", "concat", "append_as_bytes", "setbyte", "replace", "clear", "prepend", "scrub!", "encode!"]
+
+/-- 引数の型や値を見る前に凍結を調べる、String を書き換えるメソッド（CRuby 4.0.4 で総当たりして確かめた。ほかのメソッドは、引数の
+例外が先。docs/decisions/2026-12-28-string-symbol-rest.md）。 -/
+def strFrozenFirst : List String :=
+  ["concat", "prepend", "replace", "strip!", "lstrip!", "rstrip!", "chomp!", "gsub!", "slice!", "encode!", "force_encoding",
+   "delete_prefix!", "delete_suffix!"]
+
+/-- `strFrozenFirst` のうち、引数の数の例外だけは凍結より先のもの（C の関数の引数の数で決まる）。 -/
+def strFrozenArity : List String := ["replace", "slice!", "force_encoding", "delete_prefix!", "delete_suffix!"]
+
+/-- 凍結した String（番地 `a`）に `f` を呼び、凍結していなければ例外 `e` になる引数だったとき。 -/
+def strFrozenErrO (a : Nat) (f : String) (vs : List Value) (e : Error) (st : St) : Outcome Value :=
+  if strFrozenFirst.contains f then
+    match (if strFrozenArity.contains f then argCountErr? "String" f vs.length else none) with
+    | some e' => (.error e', st)
+    | none => (.error (frozenErr st.heap (.ref "String" a)), st)
+  else match e with
+    | .exc c m x => (.error (.exc c m x), st)
+    | _ => (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
 
 /-- バイト列の String への組み込みのメソッドの呼び出し（`strRefSendO` から）: 書き換えるものは `byteMutO`、文字の操作は写しで `.str` のメソッドを
 使い、ほかは `byteStrSendO`。リテラル（凍結の印つき）を書き換えるのは意味論の対象外。 -/
@@ -19089,11 +19502,13 @@ def byteSendMainO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : S
   if isFrozenAt st.heap a = true ∧ (f = "force_encoding" ∨ byteMutNames.contains f) then
     if isByteLit st.heap a then (.error (.outOfModel s!"String#{f} on a String literal"), st)
     else match ((match f, vs with
-        | "force_encoding", [.str _] => (.ok .nil, st)
+        | "force_encoding", [v] => forceEncO a bs v st
         | _, _ => byteMutO false a e bs f vs (.outOfModel s!"String#{f} of a byte String") st mode) : Outcome Value) with
       -- 引数が正しければ、書き換えるものがなくても FrozenError
       | (.ok _, _) => (.error (frozenErr st.heap (.ref "String" a)), st)
-      | _ => (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
+      | (.error x, _) =>
+        if e = .binary ∨ strFrozenFirst.contains f = true then strFrozenErrO a f vs x st
+        else (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
   else if byteMutNames.contains f then byteMutO false a e bs f vs (.outOfModel s!"String#{f} of a byte String") st mode
   else if f = "%str_new" ∧ vs.isEmpty then allocO "String" (.byteStr e bs) st
   else if f = "<=>" then
@@ -19134,7 +19549,13 @@ def byteBang? (f : String) : Option String :=
 
 /-- バイト列の String（番地 `a`）を、`byteSendMainO` の `g` の結果に書き換える。 -/
 def byteBangO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (g : String) (vs : List Value) (st : St) : Outcome Value :=
-  if isFrozenAt st.heap a = true then (.error (.outOfModel s!"String#{g}! of a frozen byte String"), st)
+  if isFrozenAt st.heap a = true then
+    if isByteLit st.heap a then (.error (.outOfModel s!"String#{g}! on a String literal"), st)
+    else match byteSendMainO mode a e bs g vs st with
+      | (.ok _, _) => if g = "delete" ∧ bs.isEmpty then (.ok .nil, st) else (.error (frozenErr st.heap (.ref "String" a)), st)
+      | (.error x, _) =>
+        if e = .binary ∨ strFrozenFirst.contains (g ++ "!") = true then strFrozenErrO a (g ++ "!") vs x st
+        else (.error (.outOfModel s!"String#{g}! of a frozen byte String"), st)
   else match byteSendMainO mode a e bs g vs st with
     | (.ok v, st1) =>
       match strView? st1.heap v with
@@ -19163,15 +19584,12 @@ def byteSendO (mode : IntMode) (a : Nat) (e : StrEnc) (bs : List Nat) (f : Strin
 
 /-- 凍結した String を書き換えるメソッド `f`（`strOwnNames` のうち `%mut` は書き換えない）。引数が正しければ、書き換えるものがなくても
 FrozenError（CRuby の `str_modify_keep_cr`）。`scrub!` は、正しい文字列なら凍結を調べずに自分を返す。`delete!`・`tr!`・`tr_s!` は空の文字列なら先に nil を返す。 -/
-def strFrozenO (a : Nat) (s f : String) (run : St → Outcome Value) (st : St) : Outcome Value :=
+def strFrozenO (a : Nat) (s f : String) (vs : List Value) (run : St → Outcome Value) (st : St) : Outcome Value :=
   if f = "%mut" then run st
   else match run { st with heap := heapThaw st.heap } with
     | (.ok w, _) =>
       if f = "scrub!" ∨ (s = "" ∧ (f = "delete!" ∨ f = "tr!" ∨ f = "tr_s!")) then (.ok w, st) else (.error (frozenErr st.heap (.ref "String" a)), st)
-    -- `replace` は、引数の型より先に凍結を調べる（`rb_str_replace`）
-    | (.error e, _) =>
-      if f = "replace" ∧ e.isArgErr = false then (.error (frozenErr st.heap (.ref "String" a)), st)
-      else (.error (.outOfModel s!"String#{f} on a frozen String with arguments that do not modify it"), st)
+    | (.error e, _) => strFrozenErrO a f vs e st
 
 /-- 書き換えできる String（番地 `a`）への呼び出し。`+s` は自分、`strOwnNames` は `strOwnO`。String を開いて足したメソッドは
 自分（参照）を `self` にして呼ぶ。ほかの組み込みのメソッドは、自分と引数をいまの中身にして `.str` と同じに呼ぶ。 -/
@@ -19201,7 +19619,7 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
       -- 凍結した String（docs/decisions/2026-12-22-freeze.md）
       | some s =>
         if strOwnNames.contains f then
-          strFrozenO a s f (fun st => strOwnO a s f vs (vs.map (strDeref st.heap)) st mode) st
+          strFrozenO a s f vs (fun st => strOwnO a s f vs (vs.map (strDeref st.heap)) st mode) st
         else strSendO mode inv s f (vs.map (strDeref st.heap)) st
       | none =>
       match byteGet st.heap a with
@@ -20557,6 +20975,12 @@ def walkLoop (blk : List Value → St → Outcome Value) : StrWalk → Nat → S
     | .ok (some (s, w')) =>
       bindO (blk [.str s] st) (fun v st1 => bindO (walkLoop blk w' n st1) (fun vs st2 => (.ok (v :: vs), st2)))
 
+/-- ブロックつきの `String#upto` の、String でない終わり `w` の例外（`StringValue`）。 -/
+def uptoErr (w : Value) : Error :=
+  match strArgE w with
+  | .error e => e
+  | .ok _ => .outOfModel "String#upto with a block and these arguments is not in the semantics"
+
 /-- `b` から `e` までの String の Range の `each`（`e` が none なら終わりのない Range）と、`b.upto(e, x)` のブロックつきの
 呼び出し（CRuby の `range_each` の String の枝と `rb_str_upto`。どちらも `rb_str_upto_each` で回し、受け手を返す）。 -/
 def strUptoO (blk : List Value → St → Outcome Value) (bound : Nat) (recv : Value) (b : String) (e : Option String) (x : Bool)
@@ -20767,7 +21191,15 @@ def strValBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (v : 
   -- docs/decisions/2026-12-15-string-unpack.md: ブロックつきの `unpack` は値を順に渡して nil
   | .str s, "unpack", [.str t] => strItemsO blk bound .nil "unpack" (strUnpackItems s t) st
   | .str s, "match", vs => strMatchBlkO blk bound s vs st
-  | .str _, "upto", [w] => (.error (argMiss "String" "upto" [w] "String#upto with a block and these arguments is not in the semantics"), st)
+  -- 合わないエンコーディングの区切り
+  | .str s, "each_line", [.ref "String" p] | .str s, "lines", [.ref "String" p] =>
+    match strExtraO s "lines" [.ref "String" p] st with
+    | (.error e, _) => (.error e, st)
+    | _ => (.error (.outOfModel "String#each_line with a byte String and a block"), st)
+  | .str s, "upto", [w, x] => match w with
+    | .str e => strUptoO blk bound (.str s) s (some e) x.truthy st
+    | w => (.error (uptoErr w), st)
+  | .str _, "upto", [w] => (.error (uptoErr w), st)
   | .str s, f, vs => strItemsO blk bound v f (strBlockItems s f vs) st
   | v, f, vs =>
     (.error (if coreLacks v.className f && (f != "each" || ["NilClass", "Integer", "Float", "Symbol"].contains v.className) then noMethodErr v f
@@ -20863,6 +21295,11 @@ def nminBlockO (mode : IntMode) (blk : List Value → St → Outcome Value) (rev
   | "byterindex" | "start_with?" | "end_with?" | "length" | "size" | "bytesize" | "upcase" | "downcase" | "capitalize" | "swapcase"
   | "reverse" | "chomp" | "chop" | "tr" | "tr_s" | "center" | "ljust" | "rjust" | "empty?" | "include?" | "ord" | "succ" | "next"
   | "hex" | "oct" | "[]" | "slice" | "byteslice" | "delete_prefix" | "delete_suffix" | "between?" | "casecmp" | "casecmp?" => true
+  -- docs/decisions/2026-12-28-string-symbol-rest.md
+  | "sum" | "clamp" | "getbyte" | "to_i" | "to_f" | "to_r" | "to_c" | "delete!" | "squeeze!" | "tr!" | "tr_s!" | "strip!" | "lstrip!"
+  | "rstrip!" | "chomp!" | "chop!" | "upcase!" | "downcase!" | "capitalize!" | "swapcase!" | "reverse!" | "succ!" | "next!"
+  | "delete_prefix!" | "delete_suffix!" | "slice!" | "replace" | "insert" | "concat" | "prepend" | "<<" | "clear" | "setbyte"
+  | "append_as_bytes" | "force_encoding" => true
   | _ => false
 
 /-- 渡したブロックを使わない Integer・Float のメソッド。 -/
@@ -21437,6 +21874,9 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
   | "each_char", [], some s => catchBrkO (blockLoop blk (charNext s) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
   | "each_byte", [], some _ | "bytes", [], some _ =>
     catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refBytesEndO a st')
+  -- 区切りのない `each_line(nil)` は、受け手そのものを1度だけ渡す
+  | "each_line", [.nil], some _ | "lines", [.nil], some _ =>
+    catchBrkO (blockLoop blk (itemNext [.ref "String" a]) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
   | "each_codepoint", [], some s | "codepoints", [], some s =>
     if isAscii s then catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refBytesEndO a st')
     else catchBrkO (blockLoop blk (itemNext (s.toList.map (fun c => .int c.toNat))) 0 bound st)
@@ -21445,23 +21885,32 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
   | "upto", [e], some s =>
     match strDeref st.heap e with
     | .str e => strUptoO blk bound (.ref "String" a) s (some e) false st
-    | _ => (.error (.outOfModel "String#upto with an argument that is not a String"), st)
+    | w => (.error (uptoErr w), st)
   | "upto", [e, x], some s =>
     match strDeref st.heap e with
     | .str e => strUptoO blk bound (.ref "String" a) s (some e) x.truthy st
-    | _ => (.error (.outOfModel "String#upto with an argument that is not a String"), st)
+    | w => (.error (uptoErr w), st)
   | "match", vs, some s => strMatchBlkO blk bound s (vs.map (strDeref st.heap)) st
   -- docs/decisions/2026-12-16-string-to-c-sub-block.md: ブロックつきの `sub` は、呼んだときの中身の複製を書き換えて返す（CRuby 4.0.4 の
   -- `rb_str_sub` は `str_duplicate` した複製に `rb_str_sub_bang` を呼ぶので、ブロックが受け手を書き換えても複製は変わらない）
   | "sub", vs, some s => strValBlockO blk bound (.str s) "sub" (vs.map (strDeref st.heap)) st
   | "%sub_blk", vs, some s => strValBlockO blk bound (.str s) "%sub_blk" vs st
   | f, vs, some s =>
-    match strSnapItems s f vs with
+    match strSnapItems s f (vs.map (strDeref st.heap)) with
     | some ys => catchBrkO (blockLoop blk (itemNext ys) 0 bound st) (fun _ st' => (.ok (.ref "String" a), st'))
     | none => strMutBlkO blk bound a s f vs st
   | "each_byte", [], none =>
     if isByteRef st.heap (.ref "String" a) then catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refBytesEndO a st')
     else (.error danglingError, st)
+  -- docs/decisions/2026-12-28-string-symbol-rest.md: ASCII-8BIT はバイト、壊れた UTF-8 は壊れた所まで回して ArgumentError
+  | "each_codepoint", [], none | "codepoints", [], none =>
+    match byteGet st.heap a with
+    | some (.binary, _) => catchBrkO (blockLoop blk (refByteNext a) 0 bound st) (fun _ st' => refBytesEndO a st')
+    | some (.utf8, bs) =>
+      let good := (u8Pieces bs).takeWhile Sum.isLeft
+      catchBrkO (blockLoop blk (itemNext (good.filterMap fun | .inl c => some (.int c.toNat) | .inr _ => none)) 0 bound st)
+        (fun _ st' => (.error (.exc "ArgumentError" "invalid byte sequence in UTF-8"), st'))
+    | none => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
   -- docs/decisions/2026-12-24-byte-literals.md: バイト列の String の `each_char` は、呼んだときの中身の文字（壊れた所は1バイト）を回す
   | "each_char", [], none =>
     match byteCharItems a st with

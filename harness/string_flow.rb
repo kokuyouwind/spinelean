@@ -46,10 +46,13 @@ class StringFlow
     @keys = Set.new
     # Method の値の `==` は、受け手の同一性を調べる（source_rewrite_methods.rb の `__sr_one`）
     @method_eq = program.any? { _1[:t] == "def" && _1[:name] == "__sr_one" }
+    @sets = []
     program.each do |top|
       @added = added.call(top)
       index(top)
     end
+    # `x[i] = t` の x は、ほとんどが配列か Hash。リテラルの String が変数と引数だけを通って届くときだけ数える
+    @sets.each { |r, scope| @seeds << [r, scope] if literal_reaches?(r, scope) }
     @work = @seeds.reject { |n, scope| list?(n, scope) }
     follow(*@work.pop) until @work.empty?
   end
@@ -178,8 +181,35 @@ class StringFlow
     return if @added
 
     if name == "%conv" then n[:args].drop(1).each { @seeds << [_1, scope] } if @asks.include?(n[:args][0][:v])
+    elsif name == "[]=" then @sets << [n[:recv], scope]
     elsif @mutators.include?(name) && !(name == "<<" && (number?(n[:args][0]) || @array.call(n[:recv], scope))) then @seeds << [n[:recv], scope]
     end
+  end
+
+  # 書き換えていない String のリテラルが、変数・引数・枝だけを通って n の値になりうるか
+  def literal_reaches?(n, scope)
+    work = [[n, scope]]
+    seen = Set.new.compare_by_identity
+    keys = Set.new
+    until work.empty?
+      n, scope = work.pop
+      next unless n.is_a?(Hash) && seen.add?(n)
+
+      case n[:t]
+      when "str" then return true
+      when "if" then work << [n[:then], scope] << [n[:else], scope]
+      when "or", "and" then work << [n[:lhs], scope] << [n[:rhs], scope]
+      when "seq" then work << [n[:second], scope]
+      when "var", "ivar", "cvar", "const"
+        k = key(n, scope)
+        next unless keys.add?(k)
+
+        work.concat(@values.fetch(k, []))
+        i = k.is_a?(Array) && scope && scope[:params].index(k[1])
+        @args.fetch(scope[:name][/[^.#]+\z/] || scope[:name], []).each { |args, s| work << [args[i], s] } if i
+      end
+    end
+    false
   end
 
   # 配列とわかる式か。配列のリテラル、それだけを入れる定数・グローバル変数、配列の配列の要素、`each_with_object([])` のブロックの2つ目の引数
