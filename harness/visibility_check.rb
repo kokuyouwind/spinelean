@@ -30,11 +30,19 @@ class VisibilityProgram
     @up = {}
     @mix = chance(0.4)
     out = []
-    out << ["module M", *members("M", 2), "end"].join("\n") if @mix
+    # `module_function` のメソッドは、include したクラスでは private になる
+    copied = pick(METHODS)
+    out << ["module M", *members("M", 2), *("  def #{copied}(a = 0) = [:copied, a]\n  module_function :#{copied}" if chance(0.1)), "end"].join("\n") if @mix
     NAMES.first(2 + @rng.rand(3)).each_with_index { |c, i| out << klass(c, i.positive? && chance(0.7) ? pick(@up.keys) : nil) }
     out << "def outer(x) = x.#{pick(METHODS)}(1)" if chance(0.3)
     out << klass(pick(@up.keys), nil, again: true) if chance(0.15)
-    5.times { out << use }
+    out << "class Plain; def method_missing(n, *a) = [:missing, n, a]; def respond_to_missing?(n, all = false) = n == :g; end" if chance(0.1)
+    # 使った後に開き直して、可視性や定義を変える
+    later = chance(0.5)
+    5.times do
+      out << use
+      out << (chance(0.7) ? klass(pick(@up.keys), nil, again: true) : marks(pick(@up.keys))) if later && chance(0.5)
+    end
     out.join("\n") + "\n"
   end
 
@@ -48,11 +56,23 @@ class VisibilityProgram
     ["class #{c}#{" < #{up}" if up}", *("  include M" if @mix && !again && chance(0.4)), *("  attr_accessor :v" unless again), *members(c, 3), *(callers unless again), "end"].join("\n")
   end
 
+  # 上のクラスから来るものも含めて、可視性だけを変える
+  def marks(c)
+    m = pick(METHODS)
+    body = pick(["private :#{m}", "public :#{m}", "protected :#{m}", "private_class_method :#{m}", "public_class_method :#{m}", "class << self; private :#{m}; end"])
+    "class #{c}; #{body}; end"
+  end
+
   def members(c, count)
     kinds = %w[private protected public]
     METHODS.shuffle(random: @rng).first(1 + @rng.rand(count)).flat_map do |m|
       d = "def #{m}(a = 0) = #{pick(["[:#{c}#{@n += 1}, a]", "(puts \"#{c}##{m}\"; a)", "[self.class, a]"])}"
       k = pick(kinds)
+      # 本体の途中で動く文
+      # 動くかどうかが条件で決まる def
+      next ["  z = #{pick(%w[ARGV.empty? ARGV.any?])} && (#{d})"] if chance(0.03)
+      next ["  #{d}", "  puts((new.#{m} rescue $!.message).inspect)", "  #{k} :#{m}"] if chance(0.05)
+
       case @rng.rand(7)
       when 0 then ["  #{d}"]
       when 1 then ["  #{k} #{d}"]
@@ -69,7 +89,7 @@ class VisibilityProgram
   def callers
     m = pick(METHODS)
     ["  public",
-     "  def ask(x) = #{pick(["x.#{m}(2)", "self.#{m}(2)", "#{m}(2)", "[x].map { |y| y.#{m} }", "x.respond_to?(:#{m})", "x.send(:#{m}, 3)", "(x.v ||= x.#{m}(5))"])}",
+     "  def ask(x) = #{pick(["x.#{m}(2)", "self.#{m}(2)", "#{m}(2)", "[x].map { |y| y.#{m} }", "x.respond_to?(:#{m})", "x.send(:#{m}, 3)", "x.public_send(:#{m}, 3)", "public_send(:#{m})", "x.instance_exec(self) { |y| y.#{m} }", "x.instance_exec(self) { #{m}(6) }", "x.method(:#{m}).call(7)", "(x.v ||= x.#{m}(5))"])}",
      *("  def self.ask(x) = #{pick(["x.#{m}(4)", "#{m}(4)", "self.#{m}"])}" if chance(0.4))]
   end
 
@@ -77,7 +97,7 @@ class VisibilityProgram
     c, d = pick(@up.keys), pick(@up.keys)
     m = pick(METHODS)
     e = pick(["#{c}.new.#{m}", "#{c}.new.#{m}(p(#{@n += 1}))", "#{c}.new.#{m}(&(puts \"block\"; nil))", "#{c}.#{m}", "#{c}.new.ask(#{d}.new)", "#{c}.new.ask(#{d}.new)", "#{c}.new.ask(#{d}.new)", "#{c}.ask(#{d}.new)",
-              "#{c}.new.respond_to?(:#{m})", "#{c}.respond_to?(:#{m})", "outer(#{c}.new)", "[#{c}.new, #{d}, 3].map { |x| x.#{m} }", "[#{c}.new, #{d}, 3].map { |x| x.respond_to?(:#{m}) }"])
+              "#{c}.new.respond_to?(:#{m})", "#{c}.respond_to?(:#{m})", "outer(#{c}.new)", "#{c}.new.public_send(:#{m}, p(#{@n += 1}))", "#{c}.public_send(:#{m}, 8)", "#{c}.new.instance_exec(#{d}.new) { |x| x.#{m} }", "#{c}.new.method(:#{m}).call", "[#{c}.new, #{d}, 3].map { |x| x.#{m} }", "[#{c}.new, (Plain.new if defined?(Plain))].map { |x| x.#{m}(9) }", "[#{c}.new, #{d}, 3].map { |x| x.respond_to?(:#{m}) }"])
     "begin; x = #{e}; puts x.is_a?(#{c}) ? 1 : x.inspect; rescue NoMethodError => e; puts e.message; end"
   end
 end

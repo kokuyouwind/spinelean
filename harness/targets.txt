@@ -391,6 +391,7 @@ tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
 tests/programs/search_break.rb SearchBreak
 tests/programs/seat_counter.rb SeatCounter
+tests/programs/seat_ranks.rb SeatRanks
 tests/programs/seat_records.rb SeatRecords
 tests/programs/seat_status.rb SeatStatus
 tests/programs/shape_registry.rb ShapeRegistry
