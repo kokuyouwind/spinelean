@@ -139,6 +139,8 @@ module SourceRewrite
         @bodies[c.name] = c
       end
       return if @bodies.empty?
+      # `class E < E` のように、名前だけでは上のクラスが決まらないもの
+      raise GiveUp if errors.each_key.any? { |k| circular?(k, errors) }
 
       @plain = errors.keys.select { |k| !@bodies.key?(k) && @nodes.grep(Prism::ClassNode).all? { |c| c.name != k || @parent[@parent[c]].is_a?(Prism::ProgramNode) } }
       ups = @bodies.values.flat_map do |c|
@@ -159,6 +161,17 @@ module SourceRewrite
         raise GiveUp unless BASES.include?(base)
         raise GiveUp if super_value?(c)
       end
+    end
+
+    def circular?(name, errors)
+      seen = []
+      while errors.key?(name)
+        return true if seen.include?(name)
+
+        seen << name
+        name = errors[name].superclass.name
+      end
+      false
     end
 
     # initialize の中の `super(m)` の値（作っている例外そのもの）を使うか。入れ物のオブジェクトでは、値が違うものになる

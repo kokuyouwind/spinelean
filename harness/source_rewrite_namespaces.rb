@@ -523,16 +523,43 @@ module SourceRewrite
 
     NAMES_BACK = "#{PREFIX}names_back"
 
-    # 出したクラスそのものを指す self か（クラスの本体か、クラスの関数の中）
+    # 出したクラスを指しうる self か（クラスの本体と、出したクラスから呼べる関数の中）
     def hoisted_self?(n)
       # `def self.f` と `class << self` の self は、書いた形でしかない
       return false if (up = @parent[n]).is_a?(Prism::DefNode) && up.receiver.equal?(n) || up.is_a?(Prism::SingletonClassNode) || outer_self?(n)
+      return false if hoisted_classes.empty?
+      return true if enclosing(n, Prism::BlockNode, Prism::LambdaNode) && code.match?(SELF_BLOCKS)
 
-      d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode)
-      return false if d.nil? || d.is_a?(Prism::DefNode) && !singleton_def?(d)
+      case d = enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode)
+      when Prism::ClassNode then @homes[d].hoisted
+      when Prism::DefNode then hoisted_receiver?(d)
+      else false
+      end
+    end
 
-      c = d.is_a?(Prism::DefNode) ? enclosing(d, Prism::ClassNode, Prism::ModuleNode) : d
-      c.is_a?(Prism::ClassNode) && @homes[c].hoisted
+    # self を替えて動くブロックを受け取るもの
+    SELF_BLOCKS = /\b(?:instance_eval|instance_exec|class_eval|class_exec|module_eval|module_exec|define_method|define_singleton_method|Class\.new)\b/n
+    # クラスそのものも、ここに足したメソッドを受け継ぐ
+    ABOVE_CLASSES = %i[Class Module Object Kernel BasicObject].freeze
+
+    def hoisted_classes = @hoisted_classes ||= @table.each_value.select { |e| e.hoisted && e.kind != :value && !e.node.is_a?(Prism::ModuleNode) }
+
+    # 出したクラスが、関数 d を自分の関数として呼べるか
+    def hoisted_receiver?(d)
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
+      return true if c.nil? || ABOVE_CLASSES.include?(c.name) || d.receiver && !d.receiver.is_a?(Prism::SelfNode)
+      return code.match?(/\bextend\b|\bsingleton_class\b|\bclass\s*<</n) && !d.receiver if c.is_a?(Prism::ModuleNode)
+
+      singleton_def?(d) && hoisted_classes.any? { |e| below?(e, @homes[c]) }
+    end
+
+    def below?(e, up, seen = [])
+      return true if e.equal?(up)
+      return false if e.nil? || seen.any? { _1.equal?(e) }
+      # `class C < f(B)` の上は、文面からは決まらない
+      return true if e.superclass.nil? && e.node.is_a?(Prism::ClassNode) && e.node.superclass.is_a?(Prism::CallNode)
+
+      below?(e.superclass, up, [*seen, e])
     end
 
     def plain?(n) = !(n.is_a?(Prism::SelfNode) && hoisted_self?(n)) && super
@@ -1072,6 +1099,8 @@ module SourceRewrite
         mixins.any? { |a| a.location.start_offset > n.location.start_offset }
       else
         same = e && (CORE_NAMES.include?(e.leaf) || @table.count { |path, _| path.last == e.leaf } > 1)
+        # まだないときの NameError の文面には、読んだところのクラスの名前が入る
+        same ||= e && scopes.first && !scopes.first.empty? && e.parent != scopes.first && code.match?(/\brescue\b/n)
         (same && !settled?(e.node, n)) || mixins.any? { !settled?(_1, n) }
       end
     end
@@ -1127,7 +1156,7 @@ module SourceRewrite
       out = stmts.take_while { moved?(_1) }
       return false if out.empty? || out.size == stmts.size || !@homes[n].node.equal?(n)
 
-      out.none? { |s| descendants(s).any? { |x| (x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode)) && @scopes[x] && @homes[n].equal?(resolve(x, @scopes[x])) } }
+      out.none? { |s| descendants(s).any? { |x| outer_self?(x) || (x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::ConstantPathNode)) && @scopes[x] && @homes[n].equal?(resolve(x, @scopes[x])) } }
     end
 
     # 出すものの前で本体を閉じ、後にまだ文があれば開き直す
