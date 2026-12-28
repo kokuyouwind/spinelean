@@ -37,4 +37,5 @@ docs/decisions/2026-12-28-string-symbol-rest.md
 - `harness/ast.rb` の `EXC_CLASSES` に、上の例外クラスを足した。`harness/source_rewrite_small_calls.rb` は NoMemoryError の定義を足さなくなった
 - `harness/source_rewrite_struct_bases.rb`: Struct をクラスに書き換えるとき、`s[*i]`・`s&.[](i)` のように関数に置き換えない呼び出しがあれば、
   `[]`・`[]=` をクラスに残す（前は対象外で止まっていた）
+- `harness/library_sources/core_struct.rb`: `dig` に小数を渡す形を、整数に直してから範囲を調べる。int64 に収まらない番号は対象外
 - 検査: `str-sym-check`（`harness/str_sym_check.rb`）
