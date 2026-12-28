@@ -84,8 +84,25 @@ module SourceRewrite
 
       up = @parent[n]
       up = @parent[up] while ONCE.any? { |k| up.is_a?(k) }
-      up.is_a?(Prism::ProgramNode) && !code.match?(/\b(?:retry|redo)\b/n) && top_of(n)
+      return true if up.is_a?(Prism::ProgramNode) && !code.match?(/\b(?:retry|redo)\b/n) && top_of(n)
+
+      pooled?(n)
     end
+
+    # 何度も通る、ブロックのない `Class.new(P)`。通るたびに別のクラスになるように、先に POOL 個作っておき、順に使う。足りなければ対象外
+    POOL = 8
+
+    def pooled?(n)
+      return false unless n.block.nil? && n.receiver.name == :Class && !@parent[n].is_a?(Prism::ConstantWriteNode) && top_of(n)
+
+      (@pooled ||= {}.compare_by_identity)[n] = true
+    end
+
+    def pool_text(name) = "((#{pool_count(name)} += 1) > #{POOL} ? #{PREFIX}out_of_model(\"many anonymous classes\") : [#{pool(name).join(", ")}][#{pool_count(name)} - 1])"
+
+    def pool(name) = Array.new(POOL) { "#{name}_#{_1}" }
+
+    def pool_count(name) = "$#{PREFIX}made_#{name.delete_prefix(NAME)}"
 
     # 例外のクラスか。捕まえずに終わると、Ruby がクラスの名前を表示する
     def exception?(up, seen = [])
@@ -241,9 +258,9 @@ module SourceRewrite
     def lift(news)
       news.group_by { |n| top_of(n) }.each do |top, ns|
         made = ns.map { |n| [n, "#{NAME}#{@counter.n += 1}"] }
-        made.each { |n, name| @edits[n] = -> { name } }
+        made.each { |n, name| @edits[n] = -> { @pooled&.key?(n) ? pool_text(name) : name } }
         was = @edits[top]
-        texts = -> { made.map { |n, name| one_line(class_text(n, name)) } }
+        texts = -> { made.flat_map { |n, name| @pooled&.key?(n) ? ["#{pool_count(name)} = 0", *pool(name).map { one_line(class_text(n, _1)) }] : [one_line(class_text(n, name))] } }
         @edits[top] = -> { "#{instance_exec(&texts).join("; ")}; ".b + (was ? instance_exec(&was) : inner(top)) }
       end
     end
