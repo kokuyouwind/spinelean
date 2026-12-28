@@ -34,6 +34,9 @@ Spinel のテストのうち 104 本が、String か Symbol のメソッドの�
   意味論はこの印を持たないので、CRuby モードでは対象外で止める
 - トップレベルに `def call` があるファイルの `each_line.size` が nil になる。CRuby の `Enumerator#size` は、大きさが nil でも `call` を持つかを
   調べ、持てば呼ぶ。大きさの決まらない Enumerator を作りうるファイルは読まない
+- 終わりが 2^63 - 1 の Range を `Struct#values_at` に渡すと、Spinel モードでも `[]` になる。Spinel は長さの計算が CRuby と違い、始まりが小さければ
+  IndexError、2^63 - 2 なら `[nil]` になる。CRuby モードの Struct の長い Range も、例外の番号が1つずれていた。Struct は MatchData と同じく、
+  いま足した数と長さの和で上限を調べる。Spinel の Array は同じ Range で終わらないので、Spinel モードでは対象外で止める
 
 ## 考えた別の案
 

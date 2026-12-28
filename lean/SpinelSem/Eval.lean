@@ -8226,8 +8226,8 @@ def arySpliceE (xs : List Value) (i l : Int) (rpl : List Value) : Except Error (
 
 /-- `values_at` の Range の引数が指す `beg` からの `l` 個（足りない分は nil）。`prev` は前の引数までに集めた数。
 終わりが `LONG_MAX` の Range は `beg + l` が `long` をあふれて負になる（`aryRangeBegLen`）。Array の
-`append_values_at_single` は、`beg` が中なら `l` 個を足そうとして IndexError、外なら何も足さない。MatchData（`md`）の
-`match_ary_subseq` は何も足さない。あふれなければ、足した後の長さが `ARY_MAX_SIZE` を越えると IndexError。 -/
+`append_values_at_single` は、`beg` が中なら `l` 個を足そうとして IndexError、外なら何も足さない。MatchData と Struct（`md`）の
+`match_ary_subseq`・`rb_get_values_at` は何も足さない。あふれなければ、足した後の長さが `ARY_MAX_SIZE` を越えると IndexError。 -/
 def rangeValuesE (mode : IntMode) (md : Bool) (xs : List Value) (beg l : Int) (prev : Nat) : Except Error (List Value) :=
   -- 前の引数の数を足して `long` をあふれた長さは、負の数で出る
   let tooBig (i : Int) : Except Error (List Value) :=
@@ -8237,8 +8237,27 @@ def rangeValuesE (mode : IntMode) (md : Bool) (xs : List Value) (beg l : Int) (p
     .ok (ys ++ List.replicate (l.toNat - ys.length) .nil)
   else if mode = .spinel then .error (.outOfModel "values_at with a Range longer than 2^24")
   else if beg + l ≥ 9223372036854775808 then if md ∨ beg ≥ xs.length then .ok [] else tooBig (prev + l)
+  else if md ∧ prev + l ≥ 9223372036854775808 then
+    .error (.exc "ArgumentError" s!"malloc: possible integer overflow (8*{prev + l})")
+  -- Array は、位置が負の数に回って別の IndexError になる
+  else if prev + l - 1 ≥ 9223372036854775808 then .error (.outOfModel "values_at whose index overflows 2^63")
   else if prev + l > aryMaxSize then tooBig (if md then prev + l else prev + l - 1)
   else .error (.outOfModel "values_at that makes an array longer than 2^24")
+
+/-- 長さ `n` の Struct の `values_at(a..2**63-1)` の Spinel の結果: 終わりを含まない Range と同じ数の nil になり、数が多すぎれば IndexError
+（固定版の実行ファイルで確かめた。CRuby は `long` があふれて `[]`）。 -/
+def structMaxRange? (n : Nat) : List Value → Option (Except Error (List Value))
+  | [w] => match idxRange? w with
+    | some (.ok (a, some 9223372036854775807, false)) =>
+      let i := a.getD 0
+      let i := if i < 0 then i + n else i
+      let l := 9223372036854775807 - i
+      if i < 0 then none
+      else if n ≤ i ∧ l ≤ aryFillGrowMax then some (.ok (List.replicate l.toNat .nil))
+      else if 2 ^ 60 ≤ l then some (.error (.exc "IndexError" "index 9223372036854775807 too big"))
+      else none
+    | _ => none
+  | _ => none
 
 /-- `values_at` の引数を順に読んだもの: Range は範囲の要素（`rangeValuesE`。始まりが前にはみ出せば RangeError）、ほかは
 `single`（Array なら位置、MatchData なら番号か名前）。 -/
@@ -8249,6 +8268,10 @@ def valuesAtE (mode : IntMode) (md : Bool) (single : Value → Except Error Valu
     let ys ← match idxRange? w with
       | some r => do
         let (a, b, x) ← r
+        -- Spinel は、`LONG_MAX` を含む Range の長さを CRuby と違う数にする（Struct は `structMaxRange?`）
+        if mode = .spinel ∧ x = false ∧ b = some 9223372036854775807 then
+          .error (.outOfModel "values_at with a Range that includes 2^63 - 1")
+        else
         match aryRangeBegLen a b x xs.length, w with
         | some (beg, l), _ => rangeValuesE mode md xs beg l prev
         | none, .range b e x => .error (.exc "RangeError" s!"{b}{if x then "..." else ".."}{e} out of range")
@@ -16021,7 +16044,7 @@ def objectCall? (mode : IntMode) (ms : Methods) (c g : String) (v : Value) (ws :
     | some xs, .ref _ a =>
       if isDataH h c then none else
       let vals := xs.map (structField h a)
-      match valuesAtE mode false (structAtE mode vals) vals 0 ws with
+      match (if mode = .spinel then structMaxRange? vals.length ws else none).getD (valuesAtE mode true (structAtE mode vals) vals 0 ws) with
       | .ok ys => some (.done (allocO "Array" (.arr ys) st))
       | .error e => some (.done (.error e, st))
     | _, _ => none
@@ -17455,16 +17478,20 @@ def freshO (mode : IntMode) (v : Value) (g : String) (ws : List Value) (st : St)
       else if g = "unicode_normalize" then
         if isAscii s then (.error (.outOfModel "storing String#unicode_normalize of an ASCII-only string (UTF-8 or US-ASCII)"), st)
         else freshenO true (evalSend mode v g ws) st
-      else if strExtra g ws then
-        match strExtraO s g ws st with
-        | (.ok (.str t), st1) => allocO "String" (.strBuf t) st1
-        | r => r
       else if g = "split" ∨ g = "lines" then
         -- 引数の例外
         match strAllocO s g ws st mode with
         | (.error e, _) => (.error e, st)
         | _ => (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
-      else if isBuiltinMethod "String" g then freshenO (strFreshNames.contains g) (evalSend mode v g ws) st
+      else if isBuiltinMethod "String" g then
+        match evalSend mode v g ws with
+        | .ok r => freshenO (strFreshNames.contains g) (.ok r) st
+        | .error e =>
+          if strExtra g ws then
+            match strExtraO s g ws st with
+            | (.ok (.str t), st1) => allocO "String" (.strBuf t) st1
+            | r => r
+          else (.error e, st)
       else (.error (.outOfModel s!"String#{g} in a position that stores a new String"), st)
   | .int _ | .float _ =>
     if isBuiltinMethod v.className g then freshenO (numFreshNames.contains g) (evalSend mode v g ws) st

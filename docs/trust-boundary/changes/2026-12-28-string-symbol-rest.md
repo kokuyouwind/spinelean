@@ -20,8 +20,11 @@ PLACEHOLDER
 - 数の読み取り: Spinel モードの `0d` の接頭辞、`to_r` の大きい指数、`to_c`、ASCII でない文字を含む String、`to_i(base)` の RangeError
 - 凍結した String を書き換えるメソッドの、FrozenError と引数の例外の順
 - Spinel モードの、2^30 バイトを超える `*`（ArgumentError）と `ljust` など（NoMemoryError）
+- `values_at` に渡す長い Range: Spinel モードの Struct の、終わりが 2^63 - 1 のとき（IndexError か nil の並び）。両モードの Struct と MatchData の、長さの和が
+  上限を超えるときの例外
 - 例外クラス `NoMemoryError`・`Encoding::UndefinedConversionError`・`Encoding::InvalidByteSequenceError`・`Encoding::ConverterNotFoundError`
-- 新しく対象外にした形: CRuby モードで、`slice!` が ASCII だけを残すとき。名前のない制御文字を含む String を US-ASCII にするとき
+- 新しく対象外にした形: CRuby モードで、`slice!` が ASCII だけを残すとき。名前のない制御文字を含む String を US-ASCII にするとき。Spinel モードで、終わりが 2^63 - 1 の Range を
+  `Array#values_at` に渡すとき
 
 ## 信頼する基盤
 

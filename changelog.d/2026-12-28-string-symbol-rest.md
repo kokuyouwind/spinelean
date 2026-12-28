@@ -13,3 +13,4 @@
 - `s[/(a)(b)?/, -1] = "x"` reports the number of the group that did not match.
 - `slice!` stops as out of model when it leaves only the ASCII part of a non-ASCII string, because CRuby then answers `ascii_only?` with `false`.
 - Programs that define a top-level method named `call` and may ask an enumerator without a size for its `size` are no longer read. They used to print `nil`.
+- `Struct#values_at` with a range that ends at `2**63 - 1` matches Spinel in the Spinel mode, and long ranges report the same index as CRuby.
