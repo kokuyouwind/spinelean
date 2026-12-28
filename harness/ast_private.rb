@@ -33,9 +33,11 @@ module SpinelAst
       made = find_nodes(root, Prism::CallNode) { |n| %i[raise fail new exception].include?(n.name) && n.arguments && !n.arguments.arguments.all? { |a| PLAIN_ARGUMENTS.any? { _1 === a } && !a.slice.b.match?(text) } }.first
       raise Unsupported, "an exception made with the message of a missing method (#{loc(made)})" if own.any? && made
     end
-    # 節のあるメソッドが、その def より先に動きうるなら、文を直してよいかわからないので読まない
-    late = names.find { |d| rescues_before?(root, @top_stmts.index(d)) }
-    raise Unsupported, "a missing method with the name of a later method (#{loc(late)})" if late
+    # 節のあるメソッドが、その def より先に動きうるなら、文を直してよいかわからない。その名前の例外を捕まえたら対象外で止める
+    @private_late = names.select { |d| rescues_before?(root, @top_stmts.index(d)) }
+    if @private_late.any? && @all_defs.any? { |d| %i[message to_s].include?(d.name) }
+      raise Unsupported, "a missing method with the name of a later method (#{loc(@private_late[0])})"
+    end
     names
   end
 
@@ -60,10 +62,17 @@ module SpinelAst
     at = stmts&.location&.start_offset || 0
     # 節より後に書いた def は、節がメソッドの中になければ、まだない
     inside = @all_defs.any? { |d| d.location.start_offset < at && at < d.location.end_offset }
-    names = @private_calls.select { inside || _1.location.start_offset < at }.map { { t: "str", v: _1.name.to_s } }
-    return h if names.empty?
+    late, sure = @private_calls.select { inside || _1.location.start_offset < at }.partition { inside && @private_late.include?(_1) }
+    steps = late.map { |d| private_unsure(v.slice(:t, :name), d.name) }
+    if sure.any?
+      steps << exc_assign(v, { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%exc_private" }, v.slice(:t, :name), *sure.map { { t: "str", v: _1.name.to_s } }] })
+    end
+    steps.empty? ? h : exc_seq(*steps, h)
+  end
 
-    fixed = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%exc_private" }, v.slice(:t, :name), *names] }
-    exc_seq(exc_assign(v, fixed), h)
+  # 例外 e の文が「ないメソッド name」なら、対象外で止める
+  def private_unsure(e, name)
+    { t: "if", cond: { t: "send", recv: { t: "send", recv: e, name: "message", args: [] }, name: "start_with?", args: [{ t: "str", v: "undefined method '#{name}' for " }] },
+      then: { t: "send", recv: { t: "nil" }, name: "%oom:a missing method with the name of a later method", args: [] }, else: { t: "nil" } }
   end
 end

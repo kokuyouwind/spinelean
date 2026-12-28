@@ -31,7 +31,7 @@ docs/decisions/2026-12-28-object-methods.md
 ## 信頼する基盤
 
 - `harness/ast_address.rb`: 番地を値として使うプログラムかを文面から決め、`$%address` を足す。差分テストは 2 組の値で動かして比べる
-- `harness/ast_private.rb`: rescue の節のはじめで、例外の文を直す文を足す。同じ形の文を自分で書いた例外と、rescue のあるメソッドがあって、ほかの文より後で定義する名前は読まない
+- `harness/ast_private.rb`: rescue の節のはじめで、例外の文を直す文を足す。同じ形の文を自分で書いた例外があれば読まない。rescue のあるメソッドが先に動きうる、後で定義する名前の例外を捕まえたら、対象外で止める
 - `harness/ast.rb` の `late_vcall?`: 名前だけの呼び出しを分けて読む所を決める
 - 書き換え（copies・namespaces・implicit・core・block_arguments・literal_forms）の直し
 - `harness/ast.rb`: `self.puts(x)` のように、受け手を `self` と書いた Object の private のメソッドの呼び出しは、対象外で止める
