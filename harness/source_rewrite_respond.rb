@@ -160,13 +160,31 @@ module SourceRewrite
     # まだ定義していないときに尋ねうるもの
     def late_names = @late_names ||= tops.select { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && asked_before?(d) }.map { _1.name.to_s } & (@names || top_names)
 
-    # クラスの本体の途中で尋ねうる、後ろに書いた def の名前。`class B; p new.respond_to?(:f); def f = 1; end`
+    # クラスの本体の途中で尋ねうる、後ろに書いた def・include などの名前。`class B; p new.respond_to?(:f); def f = 1; end`
     def late_members
       @late_members ||= spaces.values.flatten.flat_map do |c|
         body = body_of(c)
         first = body.index { |s| descendants(s).any? { |n| @asks.include?(n) && enclosing(n, Prism::DefNode).nil? } || !quiet?(s) && !body_word?(s) && @asks.any? { enclosing(_1, Prism::DefNode) } }
-        first ? body.drop(first).select { |s| !s.is_a?(Prism::CallNode) || body_word?(s) }.flat_map { |s| descendants(s).grep(Prism::DefNode) }.map { _1.name.to_s } : []
+        first ? body.drop(first).select { |s| !s.is_a?(Prism::CallNode) || body_word?(s) }.flat_map { |s| added_names(s) } : []
       end.uniq & (@names || own_names)
+    end
+
+    # 本体の文 s が足すメソッドの名前
+    def added_names(s)
+      names = descendants(s).grep(Prism::DefNode).map { _1.name.to_s }
+      descendants(s).each do |n|
+        next names << (names_of([n.new_name]) || raise(GiveUp))[0].to_s if n.is_a?(Prism::AliasMethodNode)
+        next unless n.is_a?(Prism::CallNode) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode))
+
+        if MIXES.include?(n.name)
+          arguments(n).each { |m| names.concat(m.is_a?(Prism::ConstantReadNode) ? layers(m.name, false).flat_map(&:first) : raise(GiveUp)) }
+        elsif ATTRS.key?(n.name)
+          names.concat((names_of(arguments(n)) || raise(GiveUp)).flat_map { |m| ATTRS[n.name].map { "#{m}#{_1}" } })
+        elsif n.name == :alias_method
+          names << (names_of(arguments(n).first(1)) || raise(GiveUp))[0].to_s
+        end
+      end
+      names
     end
 
     # `attr_reader :x`・`private def f` など、定義のほかに何も動かさない文
