@@ -821,6 +821,7 @@ module SpinelAst
     # docs/decisions/2026-12-18-catch-throw-method.md: `method(:f)` の引数を調べる def（レシーバなしのもの全部）と、
     # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
     @all_defs = find_nodes(root, Prism::DefNode) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
+    @called_in = nil
     # `def self.f` の名前。クラスの値への呼び出しが、組み込みのメソッドでなくこれを呼ぶことがある
     @singleton_names = find_nodes(root, Prism::DefNode) { _1.is_a?(Prism::DefNode) && _1.receiver }.map { _1.name.to_s }
     # トップレベルに書いた proc の return は、lambda が動いている間に呼ぶと、プログラムを終えずに LocalJumpError になる
@@ -4137,7 +4138,7 @@ module SpinelAst
     return false unless node.variable_call?
 
     at = node.location.start_offset
-    cls = find_nodes(@pass_root, Prism::ClassNode) { |c| c.location.start_offset <= at && at < c.location.end_offset }.last or return false
+    cls = find_nodes(@pass_root, Prism::ClassNode) { |c| c.location.start_offset <= at && at < c.location.end_offset }.last or return late_member?(name)
     return false if builtin_member?(cls, name)
 
     @late_names.fetch([cls.location.start_offset, name]) do |key|
@@ -4146,6 +4147,16 @@ module SpinelAst
       @late_names[key] = find_nodes(@pass_root, *sites) { |n|
         (n.is_a?(Prism::DefNode) ? n.name.to_s : n.unescaped) == name && n.location.start_offset < cls.location.end_offset && !inside[n]
       }.empty?
+    end
+  end
+
+  # モジュールの中の呼び出しの name を、コードが動いた後で、クラスを開き直して定義するか。入れたクラスにまだないうちに動きうる
+  def late_member?(name)
+    return @late_names[name] if @late_names.key?(name)
+
+    runs = @top_stmts.index { |s| runs_code?(s) }
+    @late_names[name] = !runs.nil? && @top_stmts.drop(runs).any? do |s|
+      s.is_a?(Prism::ClassNode) && find_nodes(s, Prism::DefNode) { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name.to_s == name }.any?
     end
   end
 

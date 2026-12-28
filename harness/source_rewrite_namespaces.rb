@@ -132,7 +132,11 @@ module SourceRewrite
     def identity_use?(n)
       c = @parent[n]
       c = @parent[c] if c.is_a?(Prism::ArgumentsNode) && @parent[c].is_a?(Prism::CallNode) && @parent[c].name == :equal?
-      c.is_a?(Prism::CallNode) && IDENTITY.include?(c.name) && @nodes.of(Prism::DefNode).none? { |d| d.name == c.name }
+      c.is_a?(Prism::CallNode) && IDENTITY.include?(c.name) or return false
+      # 自作のメソッドを呼ぶのか、組み込みの問い合わせなのか、わからない
+      raise GiveUp if @nodes.of(Prism::DefNode).any? { |d| d.name == c.name }
+
+      true
     end
 
     # 文字列のときだけ、名前を戻す

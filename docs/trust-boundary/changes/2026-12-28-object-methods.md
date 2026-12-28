@@ -39,3 +39,4 @@ docs/decisions/2026-12-28-object-methods.md
 - 番地が違うと結果も違うプログラムは、`changed-programs` でも 2 組の番地で動かして見分ける。片方だけ対象外になったら、対象外で止まったほうの出力を使う
 - 検査: `object-method-check`（`harness/object_method_check.rb`）、`missing-method-check`
 - `harness/source_rewrite_block_delivery.rb`: 受け手が文面からわからない `map`・`each` に `{ |x = 0| … }` を渡し、ファイルにブロックなしの `each_slice`・`each_cons` があれば、受け手が Enumerator のとき対象外で止める（配列を使い回す CRuby と違う値になっていた）
+- `harness/ast.rb` の `late_member?`: モジュールの中の名前だけの呼び出しも、クラスを開き直して後から定義する名前なら `%vcall` に読む（NameError になる）
