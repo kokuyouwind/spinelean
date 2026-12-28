@@ -17142,14 +17142,12 @@ def byteEditO (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws : List Val
           | _ => false
         match encJoin e bs g cs with
         | none =>
-          -- 位置と長さを long に直す例外は、どの検査よりも先。数でない引数があれば、その例外が先になりうるので決めない
-          if ks.all (fun k => match k with | .int _ => true | _ => false) && ks.any (fun k => match k with | .int n => !int64Ok n | _ => false) then
-            (.error longArgErr, st)
+          -- 数でない添字の例外は、どれが先になるかをここでは決めない（String の添字が見つからない例外は、エンコーディングより先）
+          if ks.any (fun k => match k with | .int _ => false | _ => true) then oom
+          -- 位置と長さを long に直す例外は、長さの符号やエンコーディングの検査より先
+          else if ks.any (fun k => match k with | .int n => !int64Ok n | _ => false) then (.error longArgErr, st)
           else if neg then (.error (match ks with | [_, .int l] => .exc "IndexError" s!"negative length {l}" | _ => err), st)
-          -- String の添字が見つからない例外は、エンコーディングより先
-          else if ks.all (fun k => match k with | .int _ => true | _ => false) then
-            (.error (.exc "Encoding::CompatibilityError" (encClashMsg e g)), st)
-          else oom
+          else (.error (.exc "Encoding::CompatibilityError" (encClashMsg e g)), st)
         | some r =>
           match mapBytes? r bs, mapBytes? r cs, ks.mapM (key? r) with
           | some s, some t, some ks =>
