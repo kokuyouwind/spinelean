@@ -194,7 +194,8 @@ module SpinelAst
   STRING_BLOCK_SENDS = %w[each_byte each_codepoint each_line bytes chars codepoints lines split scan sub gsub
                           each_grapheme_cluster grapheme_clusters unpack].freeze
   # docs/decisions/2026-12-22-string-block-more.md: ブロックの値を使うもの（String の sub!・gsub!、Hash・Array の fetch_values）
-  BLOCK_VALUE_SENDS = %w[sub! gsub! fetch_values].freeze
+  # docs/decisions/2026-12-29-array-hash-rest.md: Array・Hash の fetch、Array の product
+  BLOCK_VALUE_SENDS = %w[sub! gsub! fetch_values fetch product].freeze
   # Proc の call と別名。渡したブロックは使われない（docs/decisions/2026-12-14-proc-block-hash-to-proc.md）
   PROC_CALL_SENDS = %w[call [] === yield].freeze
   BLOCK_SENDS = (%w[each map times each_pair select filter reject sum count inject reduce each_with_index
@@ -254,7 +255,7 @@ module SpinelAst
   VALUE_KINDS = %w[Regexp MatchData Encoding Class].freeze
   # docs/decisions/2026-12-22-freeze.md: 組み込みの本体が Ruby の式で、ブロックを呼んだ後で書き換えるメソッド。CRuby はブロックを呼ぶ前に
   # 凍結を調べるので、freeze のあるプログラムでは受け手を `nil.%conv("%thawed", recv)` に包む（印は freeze_mark）
-  FREEZE_GUARD = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! uniq! fill sort! transform_values!
+  FREEZE_GUARD = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! uniq! sort! transform_values!
                     transform_keys! merge! update].freeze
   # そのうち、ブロックがなければ Enumerator を返すもの（凍結を調べるのは Enumerator を回すときなので読まない）
   FREEZE_GUARD_ENUM = %w[map! collect! select! filter! keep_if reject! delete_if sort_by! transform_values!].freeze
@@ -776,7 +777,7 @@ module SpinelAst
 
   # 書き換えないと意味論が止まる形があったか
   def marked?(rewritten, source)
-    MARKS.any? { rewritten.include?(_1) } || rewritten.b.match?(SEND_ARM) || SourceRewrite::StringFormPass.changes?(source) || SourceRewrite::CoreSendPass.changes?(source)
+    MARKS.any? { rewritten.include?(_1) } || rewritten.b.match?(SEND_ARM) || SourceRewrite::StringFormPass.changes?(source) || SourceRewrite::CoreSendPass.changes?(source) || SourceRewrite::CountedBlockPass.changes?(source)
   end
 
   def handed_text(rewritten, source, path, send_only)
@@ -1527,7 +1528,7 @@ module SpinelAst
   # そのメソッドを持つクラス（Array・Hash・Set の全部、Array だけ、Hash だけ、Array と Set）の印。持たないクラスの受け手では、凍結を調べない
   def freeze_mark(name)
     case name
-    when "uniq!", "sort!", "sort_by!", "fill" then "%thawed_array"
+    when "uniq!", "sort!", "sort_by!" then "%thawed_array"
     when "transform_values!", "transform_keys!", "merge!", "update" then "%thawed_hash"
     when "map!", "collect!" then "%thawed_list"
     else "%thawed"
@@ -4900,6 +4901,8 @@ module SpinelAst
       unless node.block.is_a?(Prism::BlockNode) && as.size == 1 && !as[0].is_a?(Prism::SplatNode) && !as[0].is_a?(Prism::KeywordHashNode)
         raise Unsupported, "Array.new with a block (#{loc(node)})"
       end
+      # 配列を渡すと、ブロックを使わずに写しを作る
+      return expr(as[0]) if as[0].is_a?(Prism::ArrayNode)
       n = { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%array_size" }, expr(as[0])] }
       b = block(node.block)
       return { t: "send_block", recv: { t: "range", lo: { t: "int", v: "0" }, hi: n, excl: true }, name: "map", args: [],
@@ -4941,6 +4944,8 @@ module SpinelAst
     user = @class_methods.include?(name)
     enum = BUILTIN_ENUM_SENDS.include?(name)
     raise Unsupported, "block on #{name} (#{loc(node)})" unless user || enum || BLOCK_SENDS.include?(name)
+    # `fetch(k) { … }` は、まず `__sr_fetch`（harness/source_rewrite_forms.rb）に書き換える。その中の、整数でない位置の fetch だけをここで読む
+    raise Unsupported, "block on fetch (#{loc(node)})" if name == "fetch" && !user && !@rewritten
     if !user && !enum && node.arguments && !BLOCK_SENDS_WITH_ARGS.include?(name)
       raise Unsupported, "block on #{name} with arguments (#{loc(node)})"
     end
@@ -5424,6 +5429,8 @@ module SpinelAst
     @proc_passed ||= :send if SourceRewrite::ValueOpPass.wanted?(node) || node.name == :compare_by_identity
     # `s.split(nil)`・`s.each_byte.sum` など（harness/source_rewrite_strings.rb）
     @proc_passed ||= :send if SourceRewrite::StringFormPass.kind(node)
+    # ブロックを使わない `xs.inject(1, :+) { … }` など（harness/source_rewrite_unused_blocks.rb）
+    @proc_passed ||= :send if SourceRewrite::CountedBlockPass.unused?(node)
     return block_call(node) if node.block
     # 名前を渡す `inject(:+)`・`inject(op)` は、書き換え（harness/source_rewrite_inject.rb と CallPass）がブロックつきの形にする
     if %i[inject reduce].include?(node.name) && node.receiver && !node.block
@@ -5713,8 +5720,13 @@ module SpinelAst
         # `Array.new([1, 2])` は、引数の配列の写し（リテラルなら、そのまま）
         return args[0] if args.size == 1 && node.arguments.arguments[0].is_a?(Prism::ArrayNode)
         # 負の長さと大きすぎる長さの例外のメッセージは `[v] * n` と違うので、例外を受け止めるプログラムでは先に長さを調べる
+        # 長さがリテラルでなければ `%array_size` が調べる。値が1つだけなら、写す配列かもしれない（`%array_new`）
         size = args[0]
-        size = conv_call("%array_size", size) if @rescues && !(size[:t] == "int" && (0..2**30).cover?(size[:v].to_i))
+        unless size[:t] == "int" && (0..2**30).cover?(size[:v].to_i)
+          return conv_call("%array_new", size) if args.size == 1
+
+          size = conv_call("%array_size", size)
+        end
         return { t: "binop", op: "*", lhs: { t: "array", elems: [args[1] || { t: "nil" }] }, rhs: size }
       end
       # `String.new`・`String.new(s)` は、同じ中身の書き換えできる String を作る内部のメソッド `%str_new`

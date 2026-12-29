@@ -112,8 +112,8 @@ class FileProgram
   def pick(xs) = xs[@rng.rand(xs.size)]
 end
 
-# 種を変えた検査で見つかった形。1行読んだ後の read(n) は、先読みが足りなければ続きもまとめて先に読む
-FOUND = [<<~'READ', <<~'REWIND'].freeze
+# 種を変えた検査で見つかった形。1行読んだ後の read(n) は、先読みが足りなければ続きもまとめて先に読む。空の書き込みは、位置も中身も変えない
+FOUND = [<<~'READ', <<~'REWIND', <<~'EMPTY'].freeze
   def t
     yield
   rescue SystemCallError, IOError => e
@@ -148,6 +148,14 @@ READ
   end
   p r.gets
 REWIND
+  File.write("empty_write.txt", "abc")
+  File.open("empty_write.txt", "a+") { |f| p f.syswrite(""), f.pos, f.write("", ""), f.read }
+  File.open("empty_write.txt", "r+") do |f|
+    f.seek(6)
+    p f.syswrite(""), f.pos, File.size("empty_write.txt")
+  end
+  File.delete("empty_write.txt")
+EMPTY
 
 # パイプを読む側が書く側を待ったまま止まるプログラムもできる。どれも短いので、上限を短くして、早く時間切れにする
 rng = Random.new(seed)

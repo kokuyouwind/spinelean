@@ -202,7 +202,13 @@ def IO.«__sr_settle» : MethodDef where
 def IO.«__sr_fill» : MethodDef where
   name := "__sr_fill"
   params := ["to"]
-  body := (.seq (.ite (.binop .le (.ivar "@ahead") (.ivar "@pos")) (.ivarSet "@version" (.send (.ivar "@data") "version" [])) .nil) (.seq (.ite (.binop .lt (.ivar "@ahead") (.ivar "@pos")) (.ivarSet "@ahead" (.ivar "@pos")) .nil) (.seq (.assign "n" (.send (.send (.ivar "@data") "io" []) "size" [])) (.whileLoop (.orOp (.binop .lt (.ivar "@ahead") (.var "to")) (.andOp (.binop .eq (.ivar "@ahead") (.ivar "@pos")) (.binop .lt (.ivar "@ahead") (.var "n")))) (.ivarSet "@ahead" (.ite (.binop .gt (.binop .add (.ivar "@ahead") (.int 8192)) (.var "n")) (.var "n") (.binop .add (.ivar "@ahead") (.int 8192))))))))
+  body := (.seq (.ite (.binop .le (.ivar "@ahead") (.ivar "@pos")) (.ivarSet "@version" (.send (.ivar "@data") "version" [])) .nil) (.seq (.ite (.binop .lt (.ivar "@ahead") (.ivar "@pos")) (.ivarSet "@ahead" (.ivar "@pos")) .nil) (.seq (.send .self "__sr_await" [(.var "to"), (.orOp (.binop .lt (.ivar "@ahead") (.var "to")) (.binop .eq (.ivar "@ahead") (.ivar "@pos")))]) (.seq (.assign "n" (.send (.send (.ivar "@data") "io" []) "size" [])) (.whileLoop (.orOp (.binop .lt (.ivar "@ahead") (.var "to")) (.andOp (.binop .eq (.ivar "@ahead") (.ivar "@pos")) (.binop .lt (.ivar "@ahead") (.var "n")))) (.ivarSet "@ahead" (.ite (.binop .gt (.binop .add (.ivar "@ahead") (.int 8192)) (.var "n")) (.var "n") (.binop .add (.ivar "@ahead") (.int 8192)))))))))
+
+/-- `class IO` の `def __sr_await(to, more)` -/
+def IO.«__sr_await» : MethodDef where
+  name := "__sr_await"
+  params := ["to", "more"]
+  body := .nil
 
 /-- `class IO` の `def __sr_as_text(s)` -/
 def IO.«__sr_as_text» : MethodDef where
@@ -220,7 +226,7 @@ def IO.«__sr_writing» : MethodDef where
 def IO.«__sr_put» : MethodDef where
   name := "__sr_put"
   params := ["s"]
-  body := (.seq (.ite (.send (.ivar "@data") "null" []) (.ret (.send (.var "s") "bytesize" [])) .nil) (.seq (.assign "io" (.send (.ivar "@data") "io" [])) (.seq (.assign "at" (.ite (.orOp (.ivar "@appends") (.ivar "@pipe")) (.send (.var "io") "size" []) (.ivar "@pos"))) (.seq (.ite (.binop .lt (.var "at") (.send (.var "io") "size" [])) (.send (.ivar "@data") "changed" []) (.ite (.binop .gt (.var "at") (.send (.var "io") "size" [])) (.seq (.send (.var "io") "seek" [(.send (.var "io") "size" [])]) (.send (.var "io") "write" [(.binop .mul (.str "\x00") (.binop .sub (.var "at") (.send (.var "io") "size" [])))])) .nil)) (.seq (.send (.var "io") "seek" [(.var "at")]) (.seq (.assign "n" (.send (.var "io") "write" [(.var "s")])) (.seq (.ivarSet "@pos" (.send (.var "io") "pos" [])) (.seq (.ite (.andOp (.ivar "@pipe") (.binop .gt (.binop .sub (.send (.var "io") "size" []) (.send (.ivar "@peer") "__sr_taken" [])) (.int 32768))) (.send .nil "%oom:writing so much to a pipe that the program may stop" []) .nil) (.var "n")))))))))
+  body := (.seq (.ite (.orOp (.send (.ivar "@data") "null" []) (.send (.var "s") "empty?" [])) (.ret (.send (.var "s") "bytesize" [])) .nil) (.seq (.assign "io" (.send (.ivar "@data") "io" [])) (.seq (.assign "at" (.ite (.orOp (.ivar "@appends") (.ivar "@pipe")) (.send (.var "io") "size" []) (.ivar "@pos"))) (.seq (.ite (.binop .lt (.var "at") (.send (.var "io") "size" [])) (.send (.ivar "@data") "changed" []) (.ite (.binop .gt (.var "at") (.send (.var "io") "size" [])) (.seq (.send (.var "io") "seek" [(.send (.var "io") "size" [])]) (.send (.var "io") "write" [(.binop .mul (.str "\x00") (.binop .sub (.var "at") (.send (.var "io") "size" [])))])) .nil)) (.seq (.send (.var "io") "seek" [(.var "at")]) (.seq (.assign "n" (.send (.var "io") "write" [(.var "s")])) (.seq (.ivarSet "@pos" (.send (.var "io") "pos" [])) (.seq (.ite (.andOp (.ivar "@pipe") (.binop .gt (.binop .sub (.send (.var "io") "size" []) (.send (.ivar "@peer") "__sr_taken" [])) (.int 32768))) (.send .nil "%oom:writing so much to a pipe that the program may stop" []) .nil) (.var "n")))))))))
 
 /-- `class IO` の `def write(*xs)` -/
 def IO.«write» : MethodDef where
@@ -316,7 +322,7 @@ def IO.«inspect» : MethodDef where
 /-- `class IO` -/
 def «IO» : ClassDef where
   name := "IO"
-  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«__sr_path», .defn IO.«__sr_taken», .defn IO.«__sr_open», .defn IO.«__sr_reading», .defn IO.«__sr_settle», .defn IO.«__sr_fill», .defn IO.«__sr_as_text», .defn IO.«__sr_writing», .defn IO.«__sr_put», .defn IO.«write», .defn IO.«__sr_keeps», .defn IO.«close», .defn IO.«closed?», .defn IO.«__sr_separated», .defn IO.«__sr_line», .defn IO.«__sr_paragraph», .defn IO.«__sr_bytes_line», .defn IO.«__sr_whole_line?», .defn IO.«each», .defn IO.«__sr_seekable», .defn IO.«__sr_move», .defn IO.«__sr_pos», .defn IO.«size», .defn IO.«inspect»]
+  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«__sr_path», .defn IO.«__sr_taken», .defn IO.«__sr_open», .defn IO.«__sr_reading», .defn IO.«__sr_settle», .defn IO.«__sr_fill», .defn IO.«__sr_await», .defn IO.«__sr_as_text», .defn IO.«__sr_writing», .defn IO.«__sr_put», .defn IO.«write», .defn IO.«__sr_keeps», .defn IO.«close», .defn IO.«closed?», .defn IO.«__sr_separated», .defn IO.«__sr_line», .defn IO.«__sr_paragraph», .defn IO.«__sr_bytes_line», .defn IO.«__sr_whole_line?», .defn IO.«each», .defn IO.«__sr_seekable», .defn IO.«__sr_move», .defn IO.«__sr_pos», .defn IO.«size», .defn IO.«inspect»]
   includes := ["Enumerable"]
 
 /-- `class File` の `def __sr_library()` -/
@@ -962,6 +968,7 @@ def IO.«__sr_fill» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
+  let _ ← dispatch call (← selfVal) "__sr_await" [← var "to", ← orM (do binop .lt (← ivar "@ahead") (← var "to")) (do binop .eq (← ivar "@ahead") (← ivar "@pos"))]
   let _ ← assign "n" (← dispatch call (← dispatch call (← ivar "@data") "io" []) "size" [])
   whileM (do orM (do binop .lt (← ivar "@ahead") (← var "to")) (do andM (do binop .eq (← ivar "@ahead") (← ivar "@pos")) (do binop .lt (← ivar "@ahead") (← var "n")))) (do
     ivarSet "@ahead" (← (if (← binop .gt (← binop .add (← ivar "@ahead") (← lit 8192)) (← var "n")).truthy then (do var "n") else (do binop .add (← ivar "@ahead") (← lit 8192))))
@@ -970,6 +977,15 @@ def IO.«__sr_fill» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem IO.«__sr_fill_eq» (call : Callee) : denote call NewestBackup.IO.«__sr_fill».body = IO.«__sr_fill» call := by
   simp only [NewestBackup.IO.«__sr_fill», IO.«__sr_fill», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class IO` の `def __sr_await(to, more)` を翻訳した Lean のコード。 -/
+def IO.«__sr_await» (call : Callee) : RubyM Value := do
+  pure .nil
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem IO.«__sr_await_eq» (call : Callee) : denote call NewestBackup.IO.«__sr_await».body = IO.«__sr_await» call := by
+  simp only [NewestBackup.IO.«__sr_await», IO.«__sr_await», denote_unfold] <;> rfl
 
 /-- `class IO` の `def __sr_as_text(s)` を翻訳した Lean のコード。 -/
 def IO.«__sr_as_text» (call : Callee) : RubyM Value := do
@@ -1012,7 +1028,7 @@ theorem IO.«__sr_writing_eq» (call : Callee) : denote call NewestBackup.IO.«_
 
 /-- `class IO` の `def __sr_put(s)` を翻訳した Lean のコード。 -/
 def IO.«__sr_put» (call : Callee) : RubyM Value := do
-  let _ ← if (← dispatch call (← ivar "@data") "null" []).truthy then (do
+  let _ ← if (← orM (do dispatch call (← ivar "@data") "null" []) (do dispatch call (← var "s") "empty?" [])).truthy then (do
       returnM (← dispatch call (← var "s") "bytesize" [])
     ) else (do
       pure .nil

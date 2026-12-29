@@ -1301,5 +1301,22 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   end
   r = Random.new(3)
   p r.rand(5) == Random.new(3).rand(5)
+  #---
+  x = 5.0e-324
+  puts "%f|%.0f|%+f|%012f|%.2f" % [x, x, -x, x, 1542.448764181419]
+  #---
+  def pass(o, m, *a, &b) = o.public_send(m, *a, &b)
+  p pass([3], "e" + "ach_with_index") { |x, i| p [x, i] }
+  p pass([3], "e" + "ach_with_index", 1).class
+  #---
+  class Tint
+    def to_hash = { color: 1 }
+  end
+  class Watch
+    def update(name, value) = p([name, value])
+  end
+  def tell(o, *xs) = o.update(*xs)
+  tell(Watch.new, :a, 2)
+  p tell({ size: 3 }, { b: 4 }, Tint.new)
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

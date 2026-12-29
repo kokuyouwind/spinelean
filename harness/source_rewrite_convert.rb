@@ -633,7 +633,7 @@ module SourceRewrite
         xs = temp
         f = argument(n.name, 1, 0)
         if %i[merge! update].include?(n.name) && n.block.nil?
-          return spell(n) { "(#{r} = #{text(n.receiver)}; #{xs} = [#{as.map { text(_1) }.join(", ")}]; #{xs}.each { |x| #{r}.#{n.name}(#{f}(#{r}, x)) }; #{r})" }
+          return spell(n) { "(#{r} = #{text(n.receiver)}; #{xs} = [#{as.map { text(_1) }.join(", ")}]; if #{r}.is_a?(Hash); #{xs}.each { |x| #{r}.#{n.name}(#{f}(#{r}, x)) }; #{r}; else; #{r}.#{n.name}(*#{xs}); end)" }
         end
         @used[:copies] = true if n.name == :merge
         return spell(n) { "(#{r} = #{text(n.receiver)}; #{xs} = [#{as.map { text(_1) }.join(", ")}]; #{"#{r} = #{CV}_copies(#{r}, #{xs}); " if n.name == :merge}#{xs} = #{xs}.map { |x| #{f}(#{r}, x) }; #{write(n, r, ["*#{xs}"])})" }

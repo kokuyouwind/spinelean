@@ -59,6 +59,8 @@ module SourceRewrite
     # 変数や配列にしまう文字列リテラル。同じオブジェクトを2回書いたかを見分けられるように、書き換えできる String と書く
     def literals
       return [] if @src.match?(/\A(?:#.*\n)*#.*frozen_string_literal/n)
+      # リテラルの文字列を `+s` にすると別のオブジェクトになるが、`+"…"` にした後では同じものになる
+      return [] if @nodes.grep(Prism::CallNode).any? { |n| n.name == :+@ && !literal_plus?(n.receiver) } || @src.match?(/:\+@|["']\+@["']/n)
 
       @nodes.grep(Prism::StringNode).select do |n|
         next false unless n.is_a?(Prism::StringNode) && n.opening == "\""
@@ -71,6 +73,8 @@ module SourceRewrite
         end
       end
     end
+
+    def literal_plus?(x) = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode, Prism::FloatNode].any? { x.is_a?(_1) }
 
     def call(n)
       x = text(n.arguments.arguments[0])

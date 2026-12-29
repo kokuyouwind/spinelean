@@ -342,7 +342,11 @@ def __sr_format_dtoa(x, n, fixed)
   quick = __sr_format_quick(x, n, fixed)
   return quick if quick.is_a?(Array)
   # 値そのものの桁を全部並べる
-  __sr_out_of_model("format of a subnormal Float") if x < 2.2250738585072014e-308
+  if x < 2.2250738585072014e-308
+    # 小数点以下 300 桁までなら、10 のべきを掛けても 1/2 に届かないので 0 になる
+    return ["", 0] if fixed && n < 300
+    __sr_out_of_model("format of a subnormal Float")
+  end
   places = x >= 1.0 ? 60 : 1074
   ds = format("%.#{places}f", x).delete(".")
   zeros = 0

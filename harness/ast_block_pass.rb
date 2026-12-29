@@ -121,6 +121,10 @@ module SpinelAst
       many = from.is_a?(Prism::CallNode) && from.block.nil? && %i[each_with_index with_index].include?(from.name) && !@class_methods.include?(from.name.to_s) ? pair_lambda(name, k, call, rest) : rest
       rest = { t: "if", cond: others, then: by_arity(k, call, many, one: single && { t: "not", arg: is_a[r, "Enumerator"] }), else: rest }
     end
+    # ブロックがなければ、引数の数が合わなくても、回すまで例外にならない Enumerator になる（ast.rb の `%oom:… with arguments` と同じ）
+    if %w[each_with_index each_entry].include?(name) ? !args.empty? : name == "detect" && args.size > 1
+      other = { t: "if", cond: is_a[k, "NilClass"], then: { t: "send", recv: { t: "nil" }, name: "%oom:#{name} with arguments", args: [] }, else: other }
+    end
     body = { t: "if", cond: { t: "not", arg: is_a[k, "Proc"] }, then: other,
              else: { t: "if", cond: plain, then: call[n], else: { t: "if", cond: hash, then: entry, else: rest } } }
     # 同じ名前のメソッドを自分で定義したクラスには、k をそのまま渡す（`&b` で受け取るかもしれない）

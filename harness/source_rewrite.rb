@@ -2423,6 +2423,7 @@ module SourceRewrite
     RangeValuePass,      # 端が数でない Range（source_rewrite_range_values.rb）
     CoreBasePass,        # `class R < Range`・`class N < Numeric`（source_rewrite_core_bases.rb）
     AccessorPass,        # `class << self` の中の attr_reader・attr_accessor
+    CountedBlockPass,    # 引数の数でブロックを使わないと決まる `inject(1, :+) { … }`・`count(1) { … }`（source_rewrite_unused_blocks.rb）
     InjectPass,          # 名前を渡す `inject(:gcd)`・`inject(op)`・`inject(*as)`（source_rewrite_inject.rb）
     StreamPass,          # 標準出力・標準エラー出力の値、`warn`・`putc`・`display`（source_rewrite_streams.rb）
     SeparatorPass,       # 差し替えていない `$/`・`$,`・`$;`（source_rewrite_streams.rb）
@@ -2513,6 +2514,7 @@ module SourceRewrite
     OperandPass,         # `{**h}`・`[*xs]`・`:"a#{x}"`、変数でない受け手・添字の複合代入
     RestPass,            # ブロックを受け取る `def f(*r)` と、`*r` の後ろの必須の引数（source_rewrite_splat.rb）
     SplatPass,           # 呼び出しの引数の `*xs`（source_rewrite_splat.rb）
+    CountedBlockPass,    # （2回目。`inject(*as) { … }` を引数の数で分けた後）
     BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
     BlocklessPass,       # ブロックなしの `xs.find`・`xs.sort_by` など（source_rewrite_enum_blockless.rb）
     StoredEnumPass,      # 意味論も BlocklessPass も読まない、組み込みの値のブロックなしの `h.map` など（source_rewrite_stored_enums.rb）

@@ -44,6 +44,7 @@ check-diff: argv-check
 check-diff: arith-seq-check
 check-diff: array-block-check
 check-diff: array-comb-check
+check-diff: array-hash-rest-check
 check-diff: array-more-check
 check-diff: array-rest-check
 check-diff: block-passing-check
@@ -686,6 +687,12 @@ hash-bang-check: $(LEAN_DEP)
 array-rest-check: $(LEAN_DEP)
 	$(CRUBY) harness/array_rest_check.rb --seed 1 --count 300
 	$(CRUBY) harness/array_rest_check.rb --seed 1 --count 200 --cruby-only
+
+# Array と Hash の残りの形（合わない引数・凍結・Array.new・zip・受け手を書き換える ==）のランダムな差分テスト（CRuby・Spinel・意味論。
+# docs/decisions/2026-12-29-array-hash-rest.md）
+.PHONY: array-hash-rest-check
+array-hash-rest-check: $(LEAN_DEP)
+	$(CRUBY) harness/array_hash_rest_check.rb --seed 1 --count 120
 
 # Array の cycle・repeated_combination などのランダムな差分テスト（固定シードの軽い版。docs/decisions/2026-12-15-array-cycle-combination.md）
 .PHONY: array-comb-check

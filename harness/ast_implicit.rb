@@ -262,7 +262,7 @@ module SpinelAst
         return j if tag[:t] != "str" || QUIET.include?(kind) || args.all? { literal?(_1) }
         return im("eq", *args) if kind == "%nest_eq"
         return im("find", *args) if kind == "%nest_find"
-        return j.merge(args: [tag, im("size", args[0])]) if kind == "%array_size" && args.size == 1
+        return j.merge(args: [tag, im("size", args[0])]) if %w[%array_size %array_new].include?(kind) && args.size == 1
 
         j.merge(args: [tag, *args.map { literal?(_1) ? _1 : (KNOWN.include?(kind) ? im("hooks", _1) : none(kind, _1)) }])
       end

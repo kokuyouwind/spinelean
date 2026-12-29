@@ -2587,8 +2587,52 @@ theorem nestSameEqO_tame (mode : IntMode) : TameCmp (fun inv => nestSameEqO mode
   repeat' split
   all_goals first | exact Tame.const _ | exact nestEqO_tame mode _ _ _ st
 
-theorem nestFindRun_tame (mode : IntMode) (h : Heap) (a : Nat) (x : Value) (flip want : Bool) :
-    ∀ (ps : List (Value × Value × Nat)) (stop : Nat) (st : St), Tame Conv (fun inv => nestFindRun mode inv h a x flip want stop ps st)
+theorem arrLiveRun_tame {cmp : Invoke → Value → St → Outcome Value} (hc : ∀ e st, Tame Conv (fun inv => cmp inv e st)) (a : Nat)
+    (want rev : Bool) : ∀ (n stop i : Nat) (st : St), Tame Conv (fun inv => arrLiveRun (cmp inv) a want rev n stop i st)
+  | 0, _, _, _ => Tame.const _
+  | n + 1, stop, i, st => by
+    simp only [arrLiveRun]
+    split
+    · exact Tame.const _
+    · refine Tame.bindO (hc _ st) fun t s => ?_
+      repeat' split
+      all_goals first
+        | exact Tame.const _
+        | exact Tame.bindO (arrLiveRun_tame hc a want rev n _ _ s) fun _ _ => Tame.const _
+        | exact arrLiveRun_tame hc a want rev n _ _ s
+
+theorem arrLiveAssoc_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (a : Nat) (x : Value) (part : Nat) :
+    ∀ (n i : Nat) (st : St), Tame Conv (fun inv => arrLiveAssoc (eq inv) a x part n i st)
+  | 0, _, _ => Tame.const _
+  | n + 1, i, st => by
+    simp only [arrLiveAssoc]
+    split
+    · exact Tame.const _
+    · split
+      · exact arrLiveAssoc_tame hc a x part n _ st
+      · refine Tame.bindO (hc _ x st) fun t s => ?_
+        split
+        · exact Tame.const _
+        · exact arrLiveAssoc_tame hc a x part n _ s
+
+theorem arrLiveDelete_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (a : Nat) (x miss : Value) :
+    ∀ (n i k : Nat) (v : Value) (st : St), Tame Conv (fun inv => arrLiveDelete (eq inv) a x miss n i k v st)
+  | 0, _, _, _, _ => Tame.const _
+  | n + 1, i, k, v, st => by
+    simp only [arrLiveDelete]
+    split
+    · exact Tame.const _
+    · split
+      · exact Tame.const _
+      · refine Tame.bindO (hc _ x st) fun t s => ?_
+        split
+        · exact arrLiveDelete_tame hc a x miss n _ _ _ s
+        · exact Tame.bindO (Tame.const _) fun _ s2 => arrLiveDelete_tame hc a x miss n _ _ _ s2
+
+theorem nestFindRun_tame (mode : IntMode) (h : Heap) (a : Nat) (x : Value) (flip want : Bool)
+    {live : Invoke → Nat → Nat → St → Outcome (List (Value × Nat))} (hl : ∀ s i st, Tame Conv (fun inv => live inv s i st)) :
+    ∀ (ps : List (Value × Value × Nat)) (stop : Nat) (st : St),
+      Tame Conv (fun inv => nestFindRun mode inv h a x flip want (live inv) stop ps st)
   | [], _, _ => Tame.const _
   | (e, y, i) :: r, stop, st => by
     simp only [nestFindRun]
@@ -2596,11 +2640,16 @@ theorem nestFindRun_tame (mode : IntMode) (h : Heap) (a : Nat) (x : Value) (flip
     · split
       · exact nestSameEqO_tame mode x e st
       · exact nestSameEqO_tame mode e x st
-    · repeat' split
-      all_goals first
-        | exact Tame.const _
-        | exact Tame.bindO (nestFindRun_tame mode h a x flip want r _ s) fun _ _ => Tame.const _
-        | exact nestFindRun_tame mode h a x flip want r _ s
+    · split
+      · split
+        · exact Tame.const _
+        · refine Tame.bindO ?_ fun _ _ => Tame.const _
+          split
+          · exact nestFindRun_tame mode h a x flip want hl r _ s
+          · exact hl _ _ _
+      · split
+        · exact nestFindRun_tame mode h a x flip want hl r _ s
+        · exact hl _ _ _
 
 theorem nestAssocRun_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (h : Heap) (a : Nat) (x : Value) (n : Nat) :
     ∀ (rows : List Value) (st : St), Tame Conv (fun inv => nestAssocRun (eq inv) h a x n rows st)
@@ -2610,31 +2659,44 @@ theorem nestAssocRun_tame {eq : Invoke → Value → Value → St → Outcome Va
     split
     · exact nestAssocRun_tame hc h a x n r st
     · refine Tame.bindO (hc _ x st) fun t s => ?_
-      repeat' split
-      all_goals first
-        | exact Tame.const _
-        | exact nestAssocRun_tame hc h a x n r s
+      split
+      · exact Tame.const _
+      · split
+        · exact nestAssocRun_tame hc h a x n r s
+        · exact arrLiveAssoc_tame hc a x n _ _ s
 
-theorem arrDeleteRun_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (a : Nat) (x : Value) (xs : List Value) :
-    ∀ (r ks : List Value) (last : Option Value) (st : St), Tame Conv (fun inv => arrDeleteRun (eq inv) a x xs r ks last st)
+theorem arrDeleteRun_tame {eq : Invoke → Value → Value → St → Outcome Value} (hc : TameCmp eq) (a : Nat) (x miss : Value) (xs : List Value) :
+    ∀ (r ks : List Value) (last : Option Value) (st : St), Tame Conv (fun inv => arrDeleteRun (eq inv) a x miss xs r ks last st)
   | [], _, none, _ => Tame.const _
   | [], _, some _, _ => Tame.const _
   | e :: r, ks, last, st => by
     simp only [arrDeleteRun]
     refine Tame.bindO (hc e x st) fun t s => ?_
-    repeat' split
-    all_goals first
-      | exact Tame.const _
-      | exact arrDeleteRun_tame hc a x xs r _ _ _
+    split
+    · split
+      · exact arrLiveDelete_tame hc a x miss _ _ _ _ s
+      · exact Tame.bindO (Tame.const _) fun _ s2 => arrLiveDelete_tame hc a x miss _ _ _ _ s2
+    · repeat' split
+      all_goals first
+        | exact Tame.const _
+        | exact arrDeleteRun_tame hc a x miss xs r _ _ _
+
+/-- `nestFindO` の、配列が途中で変わった後の続き。 -/
+theorem nestLive_tame (mode : IntMode) (x : Value) (a : Nat) (flip want rev : Bool) (n s i : Nat) (st : St) :
+    Tame Conv (fun inv => arrLiveRun (fun e s => if flip then nestSameEqO mode inv x e s else nestSameEqO mode inv e x s) a want rev n s i st) :=
+  arrLiveRun_tame (cmp := fun inv e s => if flip then nestSameEqO mode inv x e s else nestSameEqO mode inv e x s)
+    (fun e st => by cases flip <;> exact nestSameEqO_tame mode _ _ st) a want rev n s i st
 
 theorem nestFindO_tame (mode : IntMode) (f : String) (r x : Value) (st : St) : Tame Conv (fun inv => nestFindO mode inv f r x st) := by
   unfold nestFindO
   repeat' split
   all_goals first
     | exact Tame.const _
-    | exact Tame.bindO (nestFindRun_tame mode _ _ _ _ _ _ _ _) fun _ _ => Tame.const _
+    | exact Tame.bindO (nestFindRun_tame mode _ _ _ _ _ (nestLive_tame mode _ _ _ _ _ _) _ _ _) fun _ _ => Tame.const _
+    | exact Tame.bindO (nestFindRun_tame mode _ _ _ _ _
+        (live := fun _ _ _ s => (.error (.outOfModel "== that changes the Hash being searched"), s)) (fun _ _ _ => Tame.const _) _ _ _) fun _ _ => Tame.const _
     | exact nestAssocRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _
-    | exact arrDeleteRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _ _
+    | exact arrDeleteRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _ _ _
 
 theorem nestConvO_tame (mode : IntMode) (k : String) (vs : List Value) (st : St) : Tame Conv (fun inv => nestConvO mode inv k vs st) := by
   unfold nestConvO
@@ -2771,17 +2833,22 @@ theorem rbEqualO_tame (mode : IntMode) (e x : Value) (st : St) : Tame Conv (fun 
   repeat' split
   all_goals first | exact binopD_tame _ _ _ _ _ | exact Tame.const _
 
-theorem arrSearchRun_tame (mode : IntMode) (a : Nat) (xs : List Value) (x : Value) (first : Bool) :
-    ∀ (ps : List ((Value × Value) × Nat)) (st : St), Tame Conv (fun inv => arrSearchRun mode inv a xs x first ps st)
+theorem arrSearchRun_tame (mode : IntMode) (a : Nat) (xs : List Value) (x : Value) (first rev : Bool) :
+    ∀ (ps : List ((Value × Value) × Nat)) (st : St), Tame Conv (fun inv => arrSearchRun mode inv a xs x first rev ps st)
   | [], _ => Tame.const _
   | ((e, y), i) :: r, st => by
+    have hm : ∀ (N : Nat) s, Tame Conv (fun inv => if arrGetF s.heap a = some xs then arrSearchRun mode inv a xs x first rev r s
+        else arrLiveRun (fun e s => rbEqualO mode inv e x s) a true rev liveFuel N i s) := fun N s => by
+      split
+      · exact arrSearchRun_tame mode a xs x first rev r s
+      · exact arrLiveRun_tame (cmp := fun inv e s => rbEqualO mode inv e x s) (fun e st => rbEqualO_tame mode e x st) _ _ _ _ _ _ _
     simp only [arrSearchRun]
     refine Tame.bindO (rbEqualO_tame mode e x st) fun b s => ?_
-    repeat' split
-    all_goals first
-      | exact Tame.bindO (arrSearchRun_tame mode a xs x first r s) fun _ _ => Tame.const _
-      | exact arrSearchRun_tame mode a xs x first r s
-      | exact Tame.const _
+    split
+    · split
+      · exact Tame.const _
+      · exact Tame.bindO (hm _ s) fun _ _ => Tame.const _
+    · exact hm _ s
 
 theorem arrSearchO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Tame Conv (fun inv => arrSearchO mode inv a f vs st) := by
@@ -2791,8 +2858,8 @@ theorem arrSearchO_tame (mode : IntMode) (a : Nat) (f : String) (vs : List Value
     split
     · exact nestAssocRun_tame (eq := fun inv => rbEqualO mode inv) (rbEqualO_tame mode) _ _ _ _ _ _
     · split
-      · exact arrDeleteRun_tame (eq := fun inv => rbEqualO mode inv) (rbEqualO_tame mode) _ _ _ _ _ _ _
-      · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _) fun _ _ => Tame.const _
+      · exact arrDeleteRun_tame (eq := fun inv => rbEqualO mode inv) (rbEqualO_tame mode) _ _ _ _ _ _ _ _
+      · exact Tame.bindO (arrSearchRun_tame _ _ _ _ _ _ _ _) fun _ _ => Tame.const _
   · repeat' split
     all_goals first | exact Tame.const _ | exact cmpSendO_tame _ _ _ _ _
 
@@ -4362,6 +4429,37 @@ theorem nminBlockO_tame (mode : IntMode) (rev : Bool) (n a : Nat) (st : St) : Ta
     · exact nminRunO_tame _ blkSignO_tame _ _ _ _
     · exact Tame.bindO (sortAnyO_tame blkSignO_tame _ _) fun _ _ => Tame.const _
 
+/-- ブロックつきの Array#product が、組を1つずつ渡すところ。 -/
+theorem rowsBlock_congr {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {rows : Value} {v : Value} {st : St}
+    (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n') :
+    let go := fun (b : List Value → St → Outcome Value) (n : Nat) => (match rows with
+      | .ref _ r => match arrGetF st.heap r with
+        | some rs => catchBrkO (blockLoop b (itemNext rs) 0 n st) (fun _ st' => (.ok v, st'))
+        | none => (.error danglingError, st)
+      | _ => (.error danglingError, st) : Outcome Value)
+    Conv (go blk n) → go blk' n' = go blk n := by
+  intro go
+  simp only [go]
+  repeat' split
+  all_goals first
+    | exact fun _ => rfl
+    | exact fun h => catchBrkO_congr (blockLoop_congr hb n n' 0 _ hn) (fun _ _ _ => rfl) h
+
+theorem rowsBlock_eventually {blk : List Value → St → Outcome Value} {BLK : Nat → List Value → St → Outcome Value} {n : Nat}
+    {rows : Value} {v : Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → Eventually (fun F => BLK F ws s = blk ws s)) :
+    let go := fun (b : List Value → St → Outcome Value) (n : Nat) => (match rows with
+      | .ref _ r => match arrGetF st.heap r with
+        | some rs => catchBrkO (blockLoop b (itemNext rs) 0 n st) (fun _ st' => (.ok v, st'))
+        | none => (.error danglingError, st)
+      | _ => (.error danglingError, st) : Outcome Value)
+    Conv (go blk n) → Eventually (fun F => go (BLK F) F = go blk n) := by
+  intro go
+  simp only [go]
+  repeat' split
+  all_goals first
+    | exact fun _ => Eventually.of fun _ => rfl
+    | exact fun h => catchBrkO_eventually (fun hc => blockLoop_eventually' hb hc) h
+
 theorem hashBangSendO_congr {mode : IntMode} {blk blk' : List Value → St → Outcome Value} {n n' : Nat} {v : Value} {f : String}
     {vs : List Value} {st : St} (hb : ∀ ws s, Conv (blk ws s) → blk' ws s = blk ws s) (hn : n ≤ n')
     (h : Conv (hashBangSendO mode blk n v f vs st)) : hashBangSendO mode blk' n' v f vs st = hashBangSendO mode blk n v f vs st := by
@@ -4373,6 +4471,8 @@ theorem hashBangSendO_congr {mode : IntMode} {blk blk' : List Value → St → O
     | exact fun h => hashIterO_congr (hashAssocBlk_congr hb) hn h
     | exact fun h => hashSumIterO_congr (hashAssocBlk_congr hb) hn h
     | exact fun h => fetchValuesO_congr hb hn h
+    | exact fun h => catchBrkO_congr (fetchBlk_congr _ _ hb _ _) (fun _ _ _ => rfl) h
+    | exact fun h => bindO_congr (fun _ => rfl) (fun _ _ _ hk => rowsBlock_congr hb hn hk) h
     | exact fun h => intToO_congr hb hn h
     | exact fun h => (nminBlockO_tame _ _ _ _ _).blkCongr (Φ := fun blk => nminBlockO _ blk _ _ _ _) hb h
     | (split
@@ -4393,6 +4493,8 @@ theorem hashBangSendO_eventually {mode : IntMode} {blk : List Value → St → O
     | exact fun h => hashIterO_eventually (hashAssocBlk_eventually hb) h
     | exact fun h => hashSumIterO_eventually (hashAssocBlk_eventually hb) h
     | exact fun h => fetchValuesO_eventually hb h
+    | exact fun h => catchBrkO_eventually (fetchBlk_eventually _ _ hb _ _) h
+    | exact fun h => bindO_eventually (fun _ => Eventually.of fun _ => rfl) (fun _ _ _ hk => rowsBlock_eventually hb hk) h
     | exact fun h => intToO_eventually hb h
     | exact fun h => (nminBlockO_tame _ _ _ _ _).blkEventually (Φ := fun blk => nminBlockO _ blk _ _ _ _) hb h
     | (split

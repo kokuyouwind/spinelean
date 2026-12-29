@@ -57,7 +57,40 @@ class SocketFlow__sr
     @finished = false
     @refused = false
     @broken = false
+    # TCP で、続けて書いた分がもう届いているか（docs/decisions/2026-12-29-format-subnormal.md）
+    @sure = 0
+    @count = 0
+    @late = false
+    @loose = false
+    @hazy = 0
   end
+  # 書いた直後に呼ぶ。小さい書き込みは、前の分の ACK が来るまで送られない（Nagle）。すぐに送られたかを返す
+  def __sr_sent
+    @count += 1
+    return false if @loose
+    @sure = @data.io.size
+    # 読む側が ACK をすぐに返すのは、はじめの 16 回と、自分がまだ答えを送っていない間だけ
+    @loose = @late || @count > 16
+    true
+  end
+  # 読む側が何かを送った。ACK も一緒に届き、待っていた分が送られる
+  def __sr_answered
+    n = @data.io.size
+    @late = true if n > 0
+    @loose = @sure < n
+    @sure = n
+  end
+  def __sr_arrive
+    @sure = @data.io.size
+  end
+  # pos から to までを、届くまで待って読む。more は、先読みに足すか。hazy までは、どこまで先に読んだかがわからない
+  def __sr_await(pos, to, more)
+    n = @data.io.size
+    to = pos + 1 if to <= pos
+    @hazy = n if pos < @hazy || (more && @sure < n && to <= @sure)
+    @sure = n if to > @sure
+  end
+  def __sr_vague?(pos, n) = pos < @hazy || (@sure < @data.io.size && pos + n > @sure)
   def __sr_bytes = @data
   def closed? = @ended
   def __sr_end
@@ -68,6 +101,7 @@ class SocketFlow__sr
   def __sr_finish
     @finished = true
     @ended = true
+    __sr_arrive
   end
   # 読む側が、もう読まないか
   def __sr_refused? = @refused
@@ -210,7 +244,22 @@ class BasicSocket < IO
     io.seek(io.size)
     n = io.write(x)
     __sr_out_of_model("writing so much to a socket that the program may stop") if io.size - @far.__sr_taken > 32768
+    if @family == :inet && n > 0
+      # TCP_NODELAY があれば、すぐに送る
+      @options[[6, 1]] == 1 ? @out.__sr_arrive : (sent = @out.__sr_sent)
+      @peer.__sr_answered if sent != false
+    end
     n
+  end
+  def __sr_await(to, more)
+    @peer.__sr_await(@pos, to, more) if @family == :inet && @peer
+  end
+  def __sr_certain(n)
+    __sr_out_of_model("reading a TCP stream while a part of it may not have arrived") if @family == :inet && @peer && @peer.__sr_vague?(@pos, n)
+  end
+  def __sr_buffered?
+    __sr_certain(0)
+    @ahead > @pos
   end
   def flush
     __sr_open
@@ -225,6 +274,7 @@ class BasicSocket < IO
     __sr_out_of_model("IO.select of a socket that is not open for reading") unless @reads
     return !@queue.empty? if @queue
     __sr_out_of_model("IO.select of a socket that is not connected") if @peer.nil?
+    __sr_certain(1) if @pos < @data.io.size
     @pos < @data.io.size || @peer.closed? || @peer.__sr_broken?
   end
   def __sr_free?
@@ -288,7 +338,7 @@ class BasicSocket < IO
     0
   end
   def __sr_unbuffered
-    raise(IOError, "recv for buffered IO") if @ahead > @pos
+    raise(IOError, "recv for buffered IO") if __sr_buffered?
   end
   # 読まずに見るだけか
   def __sr_peek?(flags)
