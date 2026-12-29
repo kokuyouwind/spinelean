@@ -3,15 +3,22 @@
 # 書き換えの前後を比べるランダムな差分テスト（これを require_relative する *_check.rb）が、プログラムを動かす手続き
 
 require "etc"
+require_relative "enum_makers_prelude"
 
 # 書き換えが足す、変数の順の控え（harness/source_rewrite_ivar_lists.rb）は、意味論と同じく表示に出さない
 IVAR_ORDER = "class Object; private def instance_variables_to_inspect = instance_variables - [:@__sr_ivar_order]; end; "
 
 # 別のプロセスで動かした stdout と、最後まで動いたか
-def output(source) = ProgramServer.use { _1.output(module_values(source)) }
+def output(source) = ProgramServer.use { _1.output(cruby_text(source)) }
 
-# モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は、CRuby では M そのもの
-def module_values(text)
+# 書き換えが作る Enumerator（SourceRewrite::Pass#to_enum）
+MADE_ENUM = /(\bEnumerator__sr_(\w+)\.new.*?\.to_enum\(:(?:each|each_with_index))(?:, true)?(\s*\))( \{ nil \})?/mn
+
+# 書き換えた文面を CRuby で動かすための文面。モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は M そのもの。
+# 作った Enumerator は、`each` が `yield` の値を使う印を外し、`size` を、終わらない `loop` なら無限大に、ほかは意味論と同じように対象外にする
+def cruby_text(text)
+  sizes = text.b.match?(/\bsize\b/n)
+  text = text.b.gsub(MADE_ENUM) { "#{$1}#{$3}#{$4 || ($2 == "Loop" ? " { 1.0 / 0 }" : " { __sr_out_of_model(\"size\") }") if sizes}" }.force_encoding(text.encoding)
   code = text.b
   names = code.scan(/\bmodule\s+([A-Z]\w*)/n).flatten.uniq
   names.empty? ? text : code.gsub(/\b(#{Regexp.union(names)})__sr_v\b/n) { $1 }.force_encoding(text.encoding)

@@ -77,7 +77,7 @@ def Range__sr_v.«__sr_less» : MethodDef where
 def Range__sr_v.«__sr_strings» : MethodDef where
   name := "__sr_strings"
   params := []
-  body := (.seq (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "s" (.send (.interp [(.seq (.assign "%bt1v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt1v") "Array") (.isA (.var "%bt1v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt1v")]) (.var "%bt1v")))]) "%str_new" [])) (.whileLoop (.bool true) (.seq (.yield [(.var "s")]) (.assign "s" (.send (.var "s") "succ" []))))) .nil) (.sendBlock (.ivar "@a") "upto" [(.ivar "@b"), (.ivar "@x")] ["s"] ["s"] (.yield [(.var "s")])))
+  body := (.seq (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "s" (.send (.interp [(.seq (.assign "%bt1v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt1v") "Array") (.isA (.var "%bt1v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt1v")]) (.var "%bt1v")))]) "%str_new" [])) (.whileLoop (.bool true) (.seq (.assign "t" (.send (.var "s") "succ" [])) (.seq (.yield [(.var "s")]) (.assign "s" (.var "t")))))) .nil) (.sendBlock (.ivar "@a") "upto" [(.ivar "@b"), (.ivar "@x")] ["s"] ["s"] (.yield [(.var "s")])))
 
 /-- `class Range__sr_v` の `def __sr_walks?()` -/
 def Range__sr_v.«__sr_walks?» : MethodDef where
@@ -442,8 +442,9 @@ def Range__sr_v.«__sr_strings» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "NilClass" (← ivar "@b")).truthy then (do
       let _ ← assign "s" (← dispatch call (← interp [← (do let _ ← assign "%bt1v" (← ivar "@a"); (if (← orM (do isAM "Array" (← var "%bt1v")) (do isAM "Hash" (← var "%bt1v"))).truthy then (do dispatch call .nil "%conv" [← strLit "%inspect", ← var "%bt1v"]) else (do var "%bt1v")))]) "%str_new" [])
       whileM (do pure (.bool true)) (do
+        let _ ← assign "t" (← dispatch call (← var "s") "succ" [])
         let _ ← yieldM [← var "s"]
-        assign "s" (← dispatch call (← var "s") "succ" [])
+        assign "s" (← var "t")
       )
     ) else (do
       pure .nil

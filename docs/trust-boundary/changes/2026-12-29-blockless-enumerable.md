@@ -64,4 +64,6 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 - `harness/source_rewrite.rb` の `sent_index`: `send`・`a.[]=(*[i, v])`・Method の値と、Array を継承したクラスのあるファイルの `a[i] = v` は、
   `freeze` のあるファイルでは、添字が負なら対象外で止める
 - `harness/source_rewrite_value_ops.rb`: String の `sum` に `to_int` を持つ値を渡したら、対象外で止める
+- `harness/library_sources/range_values.rb`: 終わりのない文字列の範囲は、次の文字列を、ブロックを呼ぶ前に作る
+- 検査の土台 `harness/enum_makers_prelude.rb`: 書き換えが置く `__sr_yielder` などの CRuby での定義（信頼する基盤ではない）
 - 検査: `enum-maker-check`（`harness/enum_maker_check.rb`）

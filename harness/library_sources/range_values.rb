@@ -38,8 +38,10 @@ class Range__sr_v
     if @b.nil?
       s = "#{@a}"
       while true
+        # CRuby は、ブロックを呼ぶ前に次の文字列を作る
+        t = s.succ
         yield s
-        s = s.succ
+        s = t
       end
     end
     @a.upto(@b, @x) { |s| yield s }
