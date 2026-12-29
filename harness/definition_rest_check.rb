@@ -52,7 +52,16 @@ class DefinitionRestCase
       end
       #{lines(times(5) { "try { #{pick(chance(0.03) ? rare : uses)} }" })}
       #{"class << Row\n  alias late #{pick(%w[[] new saved])}\nend\ntry { Row.late(1, 2) }" if chance(0.2)}
+      #{again(names) if chance(0.5)}
     RUBY
+  end
+
+  # もう1度開いて、可視性を変えるか、同じ別名を付け直す（同じ中身の別名なら、CRuby は可視性も変えない）
+  def again(names)
+    m = names[/saved|kept|made/] || "saved"
+    steps = times(2) { some(["private :#{m}", "public :#{m}", "protected :#{m}", "alias #{m} []", "alias_method :#{m}, :[]", "alias #{m} new", "private :[]", "public :[]"], 2).join("\n  ") }
+    steps << "alias new []" if chance(0.1)
+    steps.map { |x| "class << Row\n  #{x}\nend\ntry { Row.#{m}(1, 2) }\ntry { Row.send(:#{m}, 3, 4) }" }.join("\n")
   end
 
   # --- main の def self.f ---

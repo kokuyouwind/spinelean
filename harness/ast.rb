@@ -2219,10 +2219,24 @@ module SpinelAst
         next unless (firsts[n.name] || 0) > i
 
         caught = stmts.any? { |x| find_nodes(x) { |c| c.is_a?(Prism::RescueNode) || c.is_a?(Prism::RescueModifierNode) }.any? } if caught.nil? && !n.variable_call?
-        out[n] = true if n.variable_call? || caught
+        out[n] = true if n.variable_call? ? !hidden_early?(n, stmts, firsts) : caught
       end
     end
     out
+  end
+
+  # `Fiber.new { f }` の f で、起きた例外が NameError か NoMethodError かが見えないか。def より前の resume を全部、例外を変数に
+  # 受け取らない `begin … rescue NameError` で囲んでいるとき。`f` の書き方が変わると、Fiber の中の呼び出しとして読めなくなる
+  def hidden_early?(n, stmts, firsts)
+    before = stmts.first(firsts[n.name]).reject { |s| s.is_a?(Prism::ClassNode) && s.name.start_with?("Fiber") }
+    calls = before.flat_map { |s| find_nodes(s) { |c| c.is_a?(Prism::CallNode) && %i[resume transfer].include?(c.name) } }
+    guarded = before.flat_map { |s| find_nodes(s) { |c| c.is_a?(Prism::BeginNode) && quiet_rescue?(c.rescue_clause) } }.flat_map { |b| find_nodes(b.statements) { true } }
+    fibers = before.flat_map { |s| find_nodes(s) { |c| c.is_a?(Prism::CallNode) && c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :Fiber } }
+    calls.any? && calls.all? { |c| guarded.any? { _1.equal?(c) } } && fibers.any? { |f| find_nodes(f) { _1.equal?(n) }.any? }
+  end
+
+  def quiet_rescue?(r)
+    r && r.reference.nil? && r.subsequent.nil? && (r.exceptions.empty? || r.exceptions.map(&:slice) == ["NameError"]) && !find_nodes(r) { |g| g.is_a?(Prism::GlobalVariableReadNode) && g.name == :$! }.any?
   end
 
   def early_calls(n, &)

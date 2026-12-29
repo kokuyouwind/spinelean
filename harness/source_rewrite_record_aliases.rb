@@ -48,6 +48,7 @@ module SourceRewrite
 
       check
       @vis = Hash.new(:public)
+      @aliased = {}
       @marked = @nodes.grep(Prism::CallNode).any? { |n| MARKS.include?(n.name) }
       @records.each_value { |r| rewrite(r) }
       @nodes.of(Prism::CallNode, Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode).each { |n| call(n) }
@@ -85,6 +86,8 @@ module SourceRewrite
       makers = @records.each_value.map { _1.maker.receiver }
       raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| %i[Struct Data Enumerable].include?(n.name) && makers.none? { _1.equal?(n) } }
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) || n.is_a?(Prism::ConstantPathNode) && !n.parent.nil? && n.parent.is_a?(Prism::ConstantReadNode) && @records.key?(n.parent.name) }
+      # 別の名前（`Parent = Row`）から継承すると、クラスの関数の self が Row とは限らないことが、後の段から見えない
+      raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| n.value.is_a?(Prism::ConstantReadNode) && @records.key?(n.value.name) }
       # 自作のクラスと名前がぶつかるか、文より前に使うもの
       @records.each_value do |r|
         raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| n.name == r.name && n.location.start_offset < r.write.location.start_offset }
@@ -236,19 +239,27 @@ module SourceRewrite
     # `class << self` の本体。組み込みの `[]`・`new` を指す別名を、作る def にする。別名は、元のメソッドのいまの可視性を写す
     def single_body(r, c)
       own = {}
+      aliased = (@aliased[r.name] ||= [])
       body_of(c).each do |s|
         if (p = pair(s))
           new, old = p
-          raise GiveUp if new == :new && r.own_new
+          # `def new = new(…)` は自分を呼び続ける
+          raise GiveUp if new == :new
 
           if SOURCES.include?(old) && !own[old] && !own_before?(r, old, s)
             name = new == :[] ? AT : new
+            # もう同じ中身の別名なら、CRuby は何もしない（可視性も変わらない）
+            next @edits[s] = -> { "nil" } if aliased.include?(new)
+
+            aliased << new
             vis = "; #{@vis[[r.name, old]]} :#{name}" if @marked
             @edits[s] = -> { "def #{name}(#{r.defaults}) = new(#{r.members.join(", ")})#{vis}" }
           elsif SOURCES.include?(old) || SOURCES.include?(new) then raise GiveUp
           end
         elsif s.is_a?(Prism::DefNode)
           rename(r, s)
+          raise GiveUp if aliased.include?(s.name)
+
           own[s.name] = true
         else mark(r, s)
         end
