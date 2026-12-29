@@ -110,10 +110,13 @@ module SourceRewrite
         next if s.is_a?(Prism::DefNode)
 
         descendants(s).each do |n|
-          next unless n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && !enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::DefinedNode)
+          next unless n.is_a?(Prism::CallNode) && (n.variable_call? || n.receiver.nil? && n.block) && (firsts[n.name] || 0) > i && !enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::DefinedNode)
           next if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name && d.location.start_offset < s.location.end_offset } || BUILTIN[n.name]
 
           missing = "raise(NameError, \"undefined local variable or method '#{n.name}' for main\")"
+          # 引数は、メソッドを探す前に評価する
+          missing = "raise(NoMethodError, \"undefined method '#{n.name}' for main\")" unless n.variable_call?
+          next if n.block && (heredocs_in?(n) || !arguments(n).all? { |a| constant?(a) || a.is_a?(Prism::LocalVariableReadNode) } || n.block.is_a?(Prism::BlockArgumentNode) && !n.block.expression.is_a?(Prism::LocalVariableReadNode))
           next @edits[n] = -> { missing } unless enclosing(n, Prism::BlockNode, Prism::LambdaNode)
 
           # ブロックは def の後で動くこともあるので、def が動いたかを見る
@@ -121,7 +124,7 @@ module SourceRewrite
           next if rebound?(n) || heredocs_in?(d)
 
           flag = "$#{PREFIX}def_#{n.name.to_s.sub("?", "_p").sub("!", "_b")}"
-          @edits[n] = -> { "(#{flag} ? #{n.name} : #{missing})" }
+          @edits[n] = -> { "(#{flag} ? #{inner(n)} : #{missing})" }
           @edits[d] = -> { inner(d) + "; #{flag} = true".b }
         end
       end

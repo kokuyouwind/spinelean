@@ -28,5 +28,6 @@
   `source_rewrite_errno.rb`・`source_rewrite_constant_lookups.rb`・`source_rewrite_same_forms.rb`: 形を増やした
 - `ast.rb`・`ast_class_body.rb`: 空の `class << self; end` は何もしない。後に書いたトップレベルの def を `f` と呼ぶところは読まず、
   `EarlyNamePass` が NameError にする
+- 同じく、後に書いた def をブロック付きで呼ぶところは NoMethodError にする（`rescue` のあるファイルだけ。ないファイルでは例外の文を比べない）
 
 確かめているのは `harness/definition_rest_check.rb`・`harness/changed_programs.rb`・`harness/rewrite_mix_check.rb`。

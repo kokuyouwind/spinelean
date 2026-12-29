@@ -2207,13 +2207,20 @@ module SpinelAst
     nodes.flat_map { |n| find_nodes(n, Prism::CallNode) { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? } }.map { |c| c.name.to_s }.uniq
   end
 
-  # 後に書いたトップレベルの def を、変数のように書いて（`f`）呼ぶところ。CRuby は NameError、意味論は NoMethodError にする。
-  # EarlyNamePass が NameError を起こす式にする（def が動いたかを見る `$__sr_def_f ? f : raise(…)` の中は、もう分かれている）
+  # 後に書いたトップレベルの def を、変数のように書いて（`f`）呼ぶところ（CRuby は NameError、意味論は NoMethodError にする）と、
+  # ブロックを付けて（`f { … }`）呼ぶところ（意味論の例外の文は、名前が `f&` になる）。EarlyNamePass が例外を起こす式にする（def が動いたかを見る `$__sr_def_f ? f : raise(…)` の中は、もう分かれている）
   def early_names(stmts)
     out = {}.compare_by_identity
+    # 名前が `f&` になるのは文だけなので、例外を受け取らないファイルでは変わらない
+    caught = nil
     firsts = stmts.each_with_index.filter_map { |s, i| [s.name, i] if s.is_a?(Prism::DefNode) && s.receiver.nil? }.reverse.to_h
     stmts.first(firsts.values.max || 0).each_with_index do |s, i|
-      early_calls(s) { |n| out[n] = true if (firsts[n.name] || 0) > i }
+      early_calls(s) do |n|
+        next unless (firsts[n.name] || 0) > i
+
+        caught = stmts.any? { |x| find_nodes(x) { |c| c.is_a?(Prism::RescueNode) || c.is_a?(Prism::RescueModifierNode) }.any? } if caught.nil? && !n.variable_call?
+        out[n] = true if n.variable_call? || caught
+      end
     end
     out
   end
@@ -2222,7 +2229,7 @@ module SpinelAst
     return if [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefinedNode].any? { n.is_a?(_1) }
     return if n.is_a?(Prism::IfNode) && n.predicate.is_a?(Prism::GlobalVariableReadNode) && n.predicate.name.start_with?("$__sr_def_")
 
-    yield n if n.is_a?(Prism::CallNode) && n.variable_call?
+    yield n if n.is_a?(Prism::CallNode) && (n.variable_call? || n.receiver.nil? && n.block)
     n.compact_child_nodes.each { early_calls(_1, &) }
   end
 
@@ -4816,6 +4823,7 @@ module SpinelAst
   # ブロックつきの呼び出し。組み込みの each・map・times（引数なし）と、ユーザー定義のクラスのメソッド。
   # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
   def block_call(node)
+    raise Unsupported, "#{node.name} before its definition (#{loc(node)})" if @early_names.key?(node)
     return re_last_block(node) if re_last_block?(node)
     re_setter_check(node)
     raise Unsupported, "match with a block in a method that reads $~ (#{loc(node)})" if @re_scope && node.name == :match

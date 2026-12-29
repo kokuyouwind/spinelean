@@ -13,3 +13,5 @@
 
 - A call to `private_class_method`, `constants`, or another method of `Module` in a class body no longer runs a top-level method of the same name.
 - A block that calls a top-level method before its definition now raises `NameError` instead of `NoMethodError`.
+- The `NoMethodError` message of a block call to a method that is not defined yet no longer ends its name with `&`.
+- `P[…]` on a `Data` class `P` that defines its own `[]` in `class << P` is no longer read as the built-in constructor.
