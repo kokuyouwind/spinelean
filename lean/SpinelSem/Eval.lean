@@ -7252,8 +7252,7 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
           else inv (methodKey c f) [v, w] st
         | _, _ => inv (methodKey c f) [v, w] st
       else binopO mode op v w st
-    | none => if op = .add ∧ (c = "Enumerator" ∨ c = "Enumerator::Chain" ∨ c = "Enumerator::Product") then inv (methodKey c op.name) [v, w] st
-      else binopO mode op v w st
+    | none => binopO mode op v w st
   | .int _ | .float _ =>
     match op, w with
     | .eq, .ref d _ => if cmpClassH st.heap d then boolO (inv (methodKey d "==") [w, v] st) else binopO mode op v w st

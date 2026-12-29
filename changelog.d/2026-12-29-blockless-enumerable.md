@@ -1,0 +1,12 @@
+### Features
+
+- Methods called without a block, such as `select`, `sort_by`, `group_by`, and `each_entry`, return an `Enumerator` on arrays, hashes, ranges, sets, structs, enumerators, and classes that include `Enumerable`.
+- `Enumerator::Chain`, `Enumerator::Product`, `Enumerator#+`, and `Enumerator::Yielder` are supported.
+- `Enumerator#next` and `peek` work on hashes, sets, and classes that define `each`, when `each` has no side effect.
+- `to_enum` and `enum_for` are supported on built-in values and structs.
+- `Array#[]` accepts an arithmetic sequence such as `(0..).step(2)`.
+- `hash` of a `Hash`, `Set`, `Struct`, or `Data` value is computed from its contents.
+
+### Bug fixes
+
+- The value of a block passed to `with_index`, `each_with_index`, or `with_object` reaches the original method of the enumerator, and other methods return `nil` to it, as in CRuby.

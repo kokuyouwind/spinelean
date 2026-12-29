@@ -4253,8 +4253,16 @@ module SpinelAst
     return { t: "not", arg: { t: "op_call", op: "==", lhs:, rhs: } } if @own_eq && op == "!="
     lhs = format_receiver(lhs, rhs) if op == "%"
     call = (@comparable && CMP_OPS.include?(op)) || ((@uses_set || @uses_time) && SET_OPS.include?(op)) ||
-           (@uses_num && NUM_OPS.include?(op)) || (op == "+" && adds_enumerators?)
-    { t: call ? "op_call" : "binop", op:, lhs:, rhs: }
+           (@uses_num && NUM_OPS.include?(op))
+    node = ->(l, r) { { t: call ? "op_call" : "binop", op:, lhs: l, rhs: r } }
+    return node.(lhs, rhs) unless op == "+" && adds_enumerators?
+
+    # `Enumerator#+` は受け手のメソッドを呼ぶ。ほかの受け手は、ふつうの `+`
+    left, right = %w[l r].map { |x| "%plus_#{x}#{@plus_count = @plus_count.to_i + 1}" }
+    l, r = [left, right].map { |name| { t: "var", name: } }
+    { t: "seq", first: { t: "assign", name: left, value: lhs },
+      second: { t: "seq", first: { t: "assign", name: right, value: rhs },
+                second: { t: "if", cond: { t: "is_a", recv: l, class: "Enumerator" }, then: { t: "send", recv: l, name: "+", args: [r] }, else: node.(l, r) } } }
   end
 
   # 配列を渡す `fmt % ary` の左辺。`%` の二項演算が配列の中身を読むのは、左辺がヒープの String のときだけなので、右辺が
