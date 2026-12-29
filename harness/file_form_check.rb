@@ -23,7 +23,7 @@ end
 
 class FileFormProgram
   TEXTS = ['"a\n\n\nb\nc"', '"x--y--\n--z"', '"\n\np\n\nq\n\n\n"', '"héé\n\nz\n"', '"a\r\nb\r\n\r\nc"', '""', '"one\ntwo\n"', '"aXbXX\nc"', '"\xff\xfe\nq\n\n"'].freeze
-  SEPARATORS = ['""', '"--"', '"X"', '"\n"', '"\n\n"', "nil", '"\r\n"', "3", "0", '"", 4', '"X", 2', "nil, 5", ":x", '"é"'].freeze
+  SEPARATORS = ['""', '"--"', '"X"', '"\n"', '"\n\n"', "nil", '"\r\n"', "3", "0", '"", 4', '"X", 2', "nil, 5", "3, 2", ":x", '"é"'].freeze
   MODES = %w[r r r+ rb r:UTF-8 a+ w+ rb:UTF-8 r:BINARY].freeze
   HEAD = "def t\n  yield\nrescue SystemCallError, StandardError => e\n  [e.class, e.message]\nend\n"
 
@@ -74,7 +74,7 @@ class FileFormProgram
     consts = %w[File::SEPARATOR File::PATH_SEPARATOR File::ALT_SEPARATOR File::NULL IO::NULL File::Constants::NULL File::LOCK_EX IO::RDWR File::Constants::EXCL IO::PRIORITY File::NOFOLLOW IO::SEEK_DATA File::FNM_EXTGLOB]
     body = Array.new(9) do
       pick(["File.delete(n) if File.exist?(n)", "File.unlink(n) if File.file?(n)", "p File.exist?(n)", "p File.write(n, #{word})", "p t { File.read(n) }", "p t { File.open(n, File::CREAT | File::EXCL | File::WRONLY) { |f| f.write(\"new\") } }",
-            "p t { File.open(n, File::RDWR | File::CREAT | File::SYNC) { |f| f.read } }", "Dir.mkdir(d) unless Dir.exist?(d)", "p File.directory?(d)", "p #{pick(consts)}", "p #{pick(consts)}.frozen?", "p [1, 2].join(File::PATH_SEPARATOR)", "p File.write(\"\#{d}/\#{n}\", \"in\")"])
+            "p t { File.open(n, File::RDWR | File::CREAT | File::SYNC) { |f| f.read } }", "Dir.mkdir(d) unless Dir.exist?(d)", "p File.directory?(d)", "p #{pick(consts)}", "p #{pick(consts)}.frozen?", "p t { #{pick(consts)}.#{pick(["clear", "upcase!", "replace(\"x\")"])} }", "p [1, 2].join(File::PATH_SEPARATOR)", "p File.write(\"\#{d}/\#{n}\", \"in\")"])
     end
     "#{HEAD}n = \"note\"\nd = \"dir\"\nDir.mkdir(d) unless Dir.exist?(d)\nFile.delete(n) if File.exist?(n)\n#{body.join("\n")}\n"
   end

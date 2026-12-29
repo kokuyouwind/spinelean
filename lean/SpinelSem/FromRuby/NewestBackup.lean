@@ -305,7 +305,7 @@ def IO.«__sr_pos» : MethodDef where
 def IO.«size» : MethodDef where
   name := "size"
   params := []
-  body := (.seq (.ite (.ivar "@pipe") (.raiseC "NoMethodError" (.str "undefined method 'size' for an instance of IO")) .nil) (.seq (.send .self "__sr_open" []) (.seq (.send .self "__sr_settle" []) (.seq (.ite (.send (.ivar "@data") "writer" []) (.send .nil "%oom:the size of a file that has writes not yet flushed by another handle" []) .nil) (.send (.send (.ivar "@data") "io" []) "size" [])))))
+  body := (.seq (.ite (.ivar "@pipe") (.raiseC "NoMethodError" (.str "undefined method 'size' for an instance of IO")) .nil) (.seq (.send .self "__sr_open" []) (.seq (.send .self "__sr_settle" []) (.seq (.ite (.send (.ivar "@data") "writer" []) (.send .nil "%oom:the size of a file that has writes not yet flushed by another handle" []) .nil) (.seq (.ite (.ivar "@writes") (.ivarSet "@ahead" (.int 0)) .nil) (.send (.send (.ivar "@data") "io" []) "size" []))))))
 
 /-- `class IO` の `def inspect()` -/
 def IO.«inspect» : MethodDef where
@@ -1306,6 +1306,11 @@ def IO.«size» (call : Callee) : RubyM Value := do
   let _ ← dispatch call (← selfVal) "__sr_settle" []
   let _ ← if (← dispatch call (← ivar "@data") "writer" []).truthy then (do
       dispatch call .nil "%oom:the size of a file that has writes not yet flushed by another handle" []
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← ivar "@writes").truthy then (do
+      ivarSet "@ahead" (← lit 0)
     ) else (do
       pure .nil
     )

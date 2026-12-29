@@ -47,7 +47,6 @@ module SourceRewrite
     IO_CONSTANTS = SHARED_CONSTANTS.merge("SEEK_SET" => 0, "SEEK_CUR" => 1, "SEEK_END" => 2, "SEEK_DATA" => 3, "SEEK_HOLE" => 4, "READABLE" => 1, "PRIORITY" => 2, "WRITABLE" => 4).freeze
     CONSTANTS = { IO: IO_CONSTANTS, File: IO_CONSTANTS.merge("SEPARATOR" => '"/"', "Separator" => '"/"', "PATH_SEPARATOR" => '":"', "ALT_SEPARATOR" => "nil").freeze, Constants: SHARED_CONSTANTS }.freeze
     # 定数の文字列が凍結しているか、同じものかで結果が変わりうる名前
-    FROZEN = %i[frozen? equal? freeze << concat replace object_id __id__ insert prepend force_encoding].freeze
     PID = '"\u{F0000}pid"'
     TEMP = '"/\u{F0000}tmp"'
     ASKS = %i[is_a? kind_of? instance_of? == != ===].freeze
@@ -569,7 +568,7 @@ module SourceRewrite
       value && [c, value.to_s]
     end
 
-    def constant_text(value) = value.start_with?('"') && mentioned.intersect?(FROZEN) ? "(-#{value})" : value
+    def constant_text(value) = value.start_with?('"') ? "(-#{value})" : value
 
     # ほかに代わりのクラスの要る使い方がなければ、定数だけを値にする
     def constants_only

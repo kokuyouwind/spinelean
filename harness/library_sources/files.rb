@@ -308,15 +308,20 @@ class IO
   def __sr_keeps
     __sr_out_of_model("moving in a pipe after a part of it was read ahead") if @pipe && @ahead > @pos
   end
+  # 位置を尋ねることと flush と、書ける File の size は、先読みを捨てる（fsync は捨てない）
   def flush
+    __sr_flushed
+    @ahead = 0
+    self
+  end
+  def __sr_flushed
     __sr_open
     __sr_keeps
     __sr_settle
-    self
   end
   def fsync
     @data.__sr_std_refuse("fsync")
-    flush
+    __sr_flushed
     raise(Errno::EINVAL) if @pipe
     0
   end
@@ -519,7 +524,9 @@ class IO
     s
   end
   def __sr_readline(sep, limit) = __sr_chomp(readline(sep, limit), sep)
+  # 区切りが nil でなければ、閉じているかを先に見る
   def __sr_limit(sep, limit, name)
+    __sr_open unless sep.nil?
     raise(ArgumentError, "invalid limit: 0 for #{name}") if sep == 0 || limit == 0
   end
   def readlines(sep = :__sr_unset, limit = :__sr_unset) = __sr_readlines(sep, limit, false)
@@ -545,6 +552,8 @@ class IO
   def each_line(sep = :__sr_unset, limit = :__sr_unset)
     return Files__sr.__sr_lazy_lines(self, sep, limit) unless block_given?
     __sr_out_of_model("IO#each_line without a block") unless block_given?
+    Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     __sr_limit(sep, limit, "each_line")
     __sr_reading
     while (s = __sr_line(sep, limit))
@@ -553,6 +562,8 @@ class IO
     self
   end
   def __sr_each_line(sep, limit)
+    Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     __sr_limit(sep, limit, "each_line")
     __sr_reading
     while (s = __sr_line(sep, limit))
@@ -674,6 +685,7 @@ class IO
   end
   def pos
     __sr_seekable
+    @ahead = 0
     @pos
   end
   def tell = pos
@@ -821,6 +833,7 @@ class IO
     __sr_open
     __sr_settle
     __sr_out_of_model("the size of a file that has writes not yet flushed by another handle") if @data.writer
+    @ahead = 0 if @writes
     @data.io.size
   end
   # 開いているファイルそのもの。後で名前が変わっていてもよい
@@ -852,10 +865,11 @@ class IO
     @named = enc.nil? ? nil : Files__sr.binary?(enc) ? Encoding::BINARY : Encoding::UTF_8
   end
   def __sr_mode_bytes = @bytes
+  # 閉じた後は、書くために開いたものでも既定のものを答える
   def external_encoding
     return @named unless @named.nil?
     return Encoding::BINARY if @binary
-    @writes ? nil : Encoding::UTF_8
+    @writes && !@closed ? nil : Encoding::UTF_8
   end
   def internal_encoding = nil
   def set_encoding(enc, inner = nil)
