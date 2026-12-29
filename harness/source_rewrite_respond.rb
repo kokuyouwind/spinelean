@@ -576,9 +576,10 @@ module SourceRewrite
     def native_arms
       return NATIVE.group_by { |k| core_table(k).then { |t| [(t.open & @names).sort, (t.hidden & @names).sort] } }.values.map { |ks| arm(ks.map { "o.is_a?(#{_1})" }.join(" || "), core_table(ks[0])) } if @names
 
-      NATIVE.filter_map do |k|
-        extra = within(core_table(k).hidden - RespondNames::OBJECT[1] - top_names, "n")
-        "return all ? true : false if o.is_a?(#{k}) && #{extra}; " unless extra == "false"
+      NATIVE.map do |k|
+        t = core_table(k)
+        # トップレベルに同じ名前の def があっても、値のクラスが public で持つ名前
+        answer("true", t.open & top_names, "o.is_a?(#{k}) && ") + answer("all ? true : false", t.hidden - RespondNames::OBJECT[1] - top_names, "o.is_a?(#{k}) && ")
       end
     end
 

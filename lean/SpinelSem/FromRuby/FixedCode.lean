@@ -34,7 +34,7 @@ def «__sr_responds_of_object» : MethodDef where
 def «__sr_responds_by_table» : MethodDef where
   name := "__sr_responds_by_table"
   params := ["o", "n", "all"]
-  body := (.seq (.ite (.andOp (.var "all") (.isA (.var "o") "Enumerator")) (.send .nil "%oom:asking an Enumerator with true" []) .nil) (.seq (.ite (.isA (.var "o") "Proc") (.ret (.bool false)) .nil) (.seq (.ite (.binop .eq (.send (.send (.send .nil "%conv" [(.str "%class"), (.var "o")]) "to_s" []) "reverse" []) (.str "dohteM")) (.ret (.bool false)) .nil) (.seq (.ite (.binop .eq (.send (.send .nil "%conv" [(.str "%class"), (.var "o")]) "to_s" []) (.str "Regexp")) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.var "o") "Exception") (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "o") "NilClass") (.isA (.var "o") "TrueClass")) (.isA (.var "o") "FalseClass")) (.isA (.var "o") "Symbol")) (.isA (.var "o") "Hash")) (.isA (.var "o") "Range")) (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.isA (.var "o") "Integer") (.isA (.var "o") "Float")) (.isA (.var "o") "String")) (.isA (.var "o") "Array")) (.ret (.binop .eq (.send (.var "n") "reverse" []) (.str "+"))) .nil) (.send (.var "o") "respond_to?" [(.var "n")]))))))))
+  body := (.seq (.ite (.isA (.var "o") "Enumerator") (.ret (.ite (.var "all") (.send .nil "%oom:asking an Enumerator with true" []) (.send (.var "o") "respond_to?" [(.var "n")]))) .nil) (.seq (.ite (.isA (.var "o") "Proc") (.ret (.bool false)) .nil) (.seq (.ite (.binop .eq (.send (.send (.send .nil "%conv" [(.str "%class"), (.var "o")]) "to_s" []) "reverse" []) (.str "dohteM")) (.ret (.bool false)) .nil) (.seq (.ite (.binop .eq (.send (.send .nil "%conv" [(.str "%class"), (.var "o")]) "to_s" []) (.str "Regexp")) (.ret (.bool false)) .nil) (.seq (.ite (.isA (.var "o") "Exception") (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "o") "NilClass") (.isA (.var "o") "TrueClass")) (.isA (.var "o") "FalseClass")) (.isA (.var "o") "Symbol")) (.isA (.var "o") "Hash")) (.isA (.var "o") "Range")) (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.orOp (.orOp (.isA (.var "o") "Integer") (.isA (.var "o") "Float")) (.isA (.var "o") "String")) (.isA (.var "o") "Array")) (.ret (.binop .eq (.send (.var "n") "reverse" []) (.str "+"))) .nil) (.send (.var "o") "respond_to?" [(.var "n")]))))))))
 
 /-- `class Meter` の `def initialize(v)` -/
 def Meter.«initialize» : MethodDef where
@@ -168,8 +168,8 @@ theorem «__sr_responds_of_object_eq» (call : Callee) : denote call FixedCode.�
 
 /-- `def __sr_responds_by_table(o, n, all)` を翻訳した Lean のコード（引数はローカル変数 `o`, `n`, `all`）。 -/
 def «__sr_responds_by_table» (call : Callee) : RubyM Value := do
-  let _ ← if (← andM (do var "all") (do isAM "Enumerator" (← var "o"))).truthy then (do
-      dispatch call .nil "%oom:asking an Enumerator with true" []
+  let _ ← if (← isAM "Enumerator" (← var "o")).truthy then (do
+      returnM (← (if (← var "all").truthy then (do dispatch call .nil "%oom:asking an Enumerator with true" []) else (do dispatch call (← var "o") "respond_to?" [← var "n"])))
     ) else (do
       pure .nil
     )
