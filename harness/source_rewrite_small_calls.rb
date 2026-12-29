@@ -30,7 +30,7 @@ module SourceRewrite
       return if helpers_redefined? || code.match?(/\bBasicObject\b|\bmethod_missing\b/n) || @root.statements.body.empty?
 
       # @named: このファイルが定義し直していて、組み込みのものとは限らない名前
-      @named = defined_names
+      @named = Names.new(defined_names)
       @used = []
       @nodes.grep(Prism::CallNode).each { |n| call(n) unless @named.include?(n.name) || heredocs_in?(n) }
       return if @used.empty?

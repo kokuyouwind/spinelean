@@ -433,10 +433,28 @@ module SourceRewrite
 
       flatten_includes
       extend_modules
-      spaces.each_value { |m| m.is_a?(Prism::ModuleNode) ? module_body(m) : hide(m) }
+      spaces.each_value { |m| m.is_a?(Prism::ModuleNode) ? module_body(m) : (hide(m) unless reopened.include?(m.name)) }
     rescue GiveUp
       @edits.clear
     end
+
+    # 2度以上開くクラスは、どの本体にも include・extend がなければ、ここで見る関係を変えない。最初の本体で代表する
+    def spaces
+      @spaces ||= begin
+        all = @nodes.of(Prism::ClassNode, Prism::ModuleNode)
+        top = all.select { |n| @parent[@parent[n]].is_a?(Prism::ProgramNode) && n.constant_path.is_a?(Prism::ConstantReadNode) && (n.body.nil? || n.body.is_a?(Prism::StatementsNode)) }
+        raise GiveUp if all.size != top.size || top.any? { CORE_NAMES.include?(_1.name) }
+
+        again = top.group_by(&:name).values.select { _1.size > 1 }
+        raise GiveUp if again.any? { |ks| !ks.all?(Prism::ClassNode) || ks.any? { |k| statements(k).any? { |s| descendants(s).any? { |n| n.is_a?(Prism::CallNode) && MIXINS.include?(n.name) } } } }
+
+        @reopened = again.map { _1[0].name }
+        top.reverse.to_h { [_1.name, _1] }
+      end
+    end
+
+    def reopened = spaces && @reopened
+    MIXINS = %i[include extend prepend].freeze
 
     # モジュールにない名前の `method(:f)` は、この書き換えで変わらない
     def shown_code

@@ -379,6 +379,8 @@ module SpinelAst
   # 書き換えの前の文面を覚える（`growth_init` が使うので、`read_program` の前に必ず呼ぶ）
   def growth_source(source)
     @growth_source = source
+    @growth_bytes = source.b
+    @growth_words = nil
     @growth_root = source.b.include?("while") ? Prism.parse(source).value : nil
     @growth_locals = nil
   end
@@ -485,7 +487,7 @@ module SpinelAst
   # 呼び出しを1つ読めないためにファイル全体を読めないときは、その呼び出しを、動いたところで対象外で止まるもの（`%oom:`）か、受け手が
   # 持たなければ NoMethodError になる呼び出しとして読む（docs/decisions/2026-12-28-late-calls.md）。ほかの読み方がなくなってから使うので、
   # 読めていたファイルの読み方は変わらない
-  LATE_WAYS = %i[all plain unchecked structs records structs_and_records none].freeze
+  LATE_WAYS = %i[all plain unchecked structs records structs_and_records none hooks].freeze
 
   def read_ways(source, path, reread: true)
     @late_wanted = @late = @late_read = false
@@ -616,6 +618,7 @@ module SpinelAst
     ways << :core_time if source.b.match?(/\bTime\b/n)
     # 代わりの Range の Enumerator を読めなければ、ブロックなしの呼び出しを対象外で止める形で読む
     ways.insert(4, :ranges) if source.b.include?("..")
+    ways << :hooks if source.b.match?(SourceRewrite::HookBodyPass::HOOK_DEF)
     if only
       ways = [only]
       rewritten = SourceRewrite.apply(source)
@@ -625,15 +628,17 @@ module SpinelAst
       # そのときは、足さずに読む。端が数でない Range の代わりのクラス（docs/decisions/2026-12-25-range-values.md）と、`&` で渡す値の
       # 読み替え（docs/decisions/2026-12-25-block-arguments.md）も同じ
       ways.each do |how|
-        rewrite = %i[all named ranges symbols plain unchecked structs records structs_and_records core_time].include?(how)
+        rewrite = %i[all named ranges symbols plain unchecked structs records structs_and_records core_time hooks].include?(how)
         text = { fill: -> { filled }, none: -> { SourceRewrite.apply(source, []) }, all: -> { rewritten ||= SourceRewrite.apply(source) }, symbols: -> { strict_text(source) || source }, plain: -> { plain ||= SourceRewrite.apply(source, SourceRewrite::PASSES - BLOCK_PASSES) },
                  unchecked: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::LacksPass, SourceRewrite::RangeValuePass, *BLOCK_PASSES]) },
                  # 文面にない名前を送る式（docs/decisions/2026-12-27-runtime-calls.md）を足すと、後の書き換えが諦めることがある
                  named: -> { rewritten.include?("__send__") ? SourceRewrite.apply(source, NAMED_SENDS) : rewritten },
                  ranges: -> { rewritten.include?(SourceRewrite::RangeValuePass::NAME) ? SourceRewrite.apply(source, BLOCK_RANGES) : rewritten },
                  **%i[structs records structs_and_records].to_h { |w| [w, -> { classed[w] ||= SourceRewrite.public_send(w, source) }] },
+                 # ast.rb がそのまま読むフックも、動くところの文に書き下す（docs/decisions/2026-12-30-hook-and-body-stops.md）
+                 hooks: -> { SourceRewrite.apply(source, WRITTEN_HOOKS) },
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
-        next if how != :none && text == source || %i[named ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
+        next if how != :none && text == source || %i[named ranges symbols plain unchecked hooks].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
         next if %i[symbols plain unchecked].include?(how) && !own_eq && rewritten.include?("def ==")
 
@@ -652,7 +657,7 @@ module SpinelAst
 
         return [text, out]
       rescue Unsupported => e
-        first = e if first.nil? || how == :all || own_eq && !%i[named ranges plain unchecked structs records structs_and_records core_time].include?(how)
+        first = e if first.nil? || how == :all || own_eq && !%i[named ranges plain unchecked structs records structs_and_records core_time hooks].include?(how)
       end
       break unless [source, rewritten, *classed.values].compact.any? { _1.b.match?(/\bdef\s+==|:==|\balias\b/n) }
     end
@@ -666,6 +671,7 @@ module SpinelAst
   # 引数の配列をそのまま送る枝（SplatPass）は、元の呼び出しと同じなので、印に数えない
   SEND_ARM = /#{SourceRewrite::SendPass::ARM}(?!; [\w.@$]+\.__send__\(:__send__, \*)/n
   BLOCK_RANGES = SourceRewrite::PASSES.map { |k| k == SourceRewrite::RangeValuePass ? SourceRewrite::BlockRangePass : k }.freeze
+  WRITTEN_HOOKS = SourceRewrite::PASSES.map { |k| k == SourceRewrite::HookBodyPass ? SourceRewrite::HookWritePass : k }.freeze
   NAMED_SENDS = SourceRewrite::PASSES.map { |k| k == SourceRewrite::SendPass ? SourceRewrite::NamedSendPass : k }.freeze
   BLOCK_PASSES = [SourceRewrite::BlockArgumentPass, SourceRewrite::BlockParameterPass].freeze
 
@@ -1045,7 +1051,7 @@ module SpinelAst
     @enc_tmp = 0
     @private_names = private_method_names(stmts)
     # ブロックつきの呼び出し `f(...) { }` をトップレベルのメソッドとして読む名前
-    @top_methods = stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq
+    @top_methods = SourceRewrite::Names.new(stmts.grep(Prism::DefNode).map { |d| d.name.to_s }.uniq)
     # docs/decisions/2026-12-18-catch-throw-method.md: `method(:f)` の引数を調べる def（レシーバなしのもの全部）と、
     # catch・throw を読んだか（読んだら隠れた定数 `$%catch` を作る）
     @all_defs = find_nodes(root, Prism::DefNode) { _1.is_a?(Prism::DefNode) && _1.receiver.nil? }
@@ -1218,7 +1224,11 @@ module SpinelAst
   end
 
   # 書き換えの前の文面にないクラスやメソッドの名前（標準ライブラリの代わりなど、読む側が足したもの）か
-  def foreign?(name) = name.to_s.include?("__sr") || !@growth_source.b.include?(name.to_s[/[^.#:]+\z/].to_s.b)
+  def foreign?(name)
+    word = name.to_s[/[^.#:]+\z/].to_s.b
+    # 語としてあれば、文面全体から探さなくてよい
+    name.to_s.include?("__sr") || !((@growth_words ||= @growth_bytes.scan(/\w+/n).to_h { [_1, true] }).key?(word) || @growth_bytes.include?(word))
+  end
 
   def foreign_name?(node)
     case node

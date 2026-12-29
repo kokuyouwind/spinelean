@@ -105,6 +105,10 @@ module SourceRewrite
       firsts = stmts.each_with_index.filter_map { |s, i| [s.name, i] if s.is_a?(Prism::DefNode) && s.receiver.nil? && !s.name.start_with?(PREFIX) }.reverse.to_h
       defs = Hash.new { |h, k| h[k] = [] }
       waiting = stmts.first(firsts.values.max || 0)
+      # 最後の def までに def しかなければ、どの本体も、def が全部済んでから動く
+      return {} if waiting.all?(Prism::DefNode)
+
+      tops = stmts.to_h { |s| [s, true] }.compare_by_identity
       made = {}
       each_node(stmts) do |n|
         defs[n.name] << n if n.is_a?(Prism::DefNode)
@@ -119,7 +123,7 @@ module SourceRewrite
           each_node(from.is_a?(Prism::DefNode) ? [from.parameters, from.body].compact : [from], into_defs: false) do |n|
             named << (n.name == :new ? :initialize : n.name) if n.is_a?(Prism::CallNode)
             named << n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped&.valid_encoding?
-            out[n] = true if from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].none? { |d| !stmts.include?(d) } && (stmts.include?(from) || !made[n.name] && !made[:*]) && !given?(n.name, top: stmts.include?(from))
+            out[n] = true if from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].all? { |d| tops.key?(d) } && (tops.key?(from) || !made[n.name] && !made[:*]) && !given?(n.name, top: tops.key?(from))
           end
           named.each { |k| defs[k].each { |d| todo << d } unless seen[k] || !defs.key?(k); seen[k] = true }
         end
@@ -202,8 +206,9 @@ module SourceRewrite
     def receiver(n)
       d = enclosing(n, Prism::DefNode)
       c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::SingletonClassNode)
-      inside = @nodes.grep(Prism::CallNode).any? { |x| x.name == d.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode).then { |k| !k.nil? && !(k.is_a?(Prism::BlockNode) && !enclosing(k, Prism::ClassNode, Prism::ModuleNode)) } }
-      return "main" if c.nil? && !inside && !code.match?(/\b(?:instance_e(?:val|xec)|(?:class|module)_e(?:val|xec)|define_\w*method|send|Struct|Data)\b/n)
+      inside = (@callers ||= @nodes.grep(Prism::CallNode).group_by(&:name)).fetch(d.name, []).any? { |x| enclosing(x, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode).then { |k| !k.nil? && !(k.is_a?(Prism::BlockNode) && !enclosing(k, Prism::ClassNode, Prism::ModuleNode)) } }
+      @moving = code.match?(/\b(?:instance_e(?:val|xec)|(?:class|module)_e(?:val|xec)|define_\w*method|send|Struct|Data)\b/n) if @moving.nil?
+      return "main" if c.nil? && !inside && !@moving
       return "#{c.is_a?(Prism::ClassNode) ? "class" : "module"} #{c.constant_path.slice}" if d.receiver.is_a?(Prism::SelfNode) && (c.is_a?(Prism::ClassNode) && @nodes.grep(Prism::ClassNode).none?(&:superclass) || c.is_a?(Prism::ModuleNode)) && enclosing(c, Prism::ClassNode, Prism::ModuleNode).nil?
       return "an instance of \#{self.class}" if c.is_a?(Prism::ClassNode) && d.receiver.nil?
 
