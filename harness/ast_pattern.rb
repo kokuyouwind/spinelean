@@ -32,6 +32,8 @@ module SpinelAst
   def pm_send(recv, name, *args) = { t: "send", recv:, name:, args: }
   # メッセージを読まないファイルでは、`p` と同じ、番地を決まった文字列にした表示（`pattern_quiet?`）
   def pm_inspect(e) = @match_quiet ? conv_call("%inspect_out", e) : pm_send(e, "inspect")
+  # パターンの値 pe の表示。lambda の表示は番地を含むので、文を読まないとわかっているときは作らない
+  def pm_shown(node, pe) = @match_quiet && node.is_a?(Prism::LambdaNode) ? pm_str("") : pm_inspect(pe)
   def pm_int(n) = { t: "int", v: n.to_s }
   def pm_str(s) = { t: "str", v: s }
   def pm_sym(s) = { t: "sym", v: s }
@@ -193,7 +195,7 @@ module SpinelAst
       return pm_seq(pm_assign(t, pe),
                     pm_check(ctx, pm_send(pm_var(t), "===", v), pm_inspect(pm_var(t)), " === ", pm_inspect(v), " does not return true"))
     end
-    pm_check(ctx, pm_send(pe, "===", v), pm_inspect(pe), " === ", pm_inspect(v), " does not return true")
+    pm_check(ctx, pm_send(pe, "===", v), pm_shown(node, pe), " === ", pm_inspect(v), " does not return true")
   end
 
   # CaseEqPass（harness/source_rewrite_case_eq.rb）が名前を変えた、このファイルの `===` の呼び出し。自作の `===` を呼びえないパターンは nil
@@ -224,7 +226,7 @@ module SpinelAst
     case node
     when Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode, Prism::SymbolNode,
          Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::RangeNode, Prism::RegularExpressionNode,
-         Prism::ConstantReadNode, Prism::ConstantPathNode
+         Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::LambdaNode
       expr(node)
     when Prism::PinnedVariableNode then expr(node.variable)
     when Prism::PinnedExpressionNode then expr(node.expression)
@@ -272,7 +274,8 @@ module SpinelAst
   end
 
   def pm_rest_bind(splat, value)
-    return [] if splat.nil? || splat.expression.nil?
+    # `[a, b,]` の最後の `,` は、名前のない `*` と同じ
+    return [] if splat.nil? || splat.is_a?(Prism::ImplicitRestNode) || splat.expression.nil?
 
     [pm_bind(splat.expression, value)]
   end
@@ -286,7 +289,7 @@ module SpinelAst
   end
 
   def array_pat(node, v, ctx, top)
-    raise Unsupported, "array pattern rest #{node.rest.class} (#{loc(node)})" if node.rest && !node.rest.is_a?(Prism::SplatNode)
+    raise Unsupported, "array pattern rest #{node.rest.class} (#{loc(node)})" if node.rest && !node.rest.is_a?(Prism::SplatNode) && !node.rest.is_a?(Prism::ImplicitRestNode)
     d = pm_fresh("%pd")
     dv = pm_var(d)
     pre = node.requireds

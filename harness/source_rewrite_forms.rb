@@ -22,7 +22,7 @@ module SourceRewrite
       @nodes.grep(Prism::MultiWriteNode).each do |n|
         ts = targets(n)
         next unless ts.all? { |t| target?(t) } && !heredocs_in?(n)
-        next if ts.all? { |t| t.is_a?(Prism::LocalVariableTargetNode) || (t.is_a?(Prism::InstanceVariableTargetNode) && !in_body?(n)) } && n.rest.nil? && (!used?(n) || pairs?(n))
+        next if ts.all? { |t| t.is_a?(Prism::LocalVariableTargetNode) || (t.is_a?(Prism::InstanceVariableTargetNode) && !in_body?(n) && !class_function?(n)) } && n.rest.nil? && (!used?(n) || pairs?(n))
         # 値の to_ary を呼ぶのは、値を分けるところだけ
         next if own_to_ary && !(bare?(n) && ts.none?(Prism::MultiTargetNode))
 
@@ -52,6 +52,9 @@ module SourceRewrite
     # クラスの本体の文か（harness/ast.rb は、クラス自身のインスタンス変数への多重代入を読まない）
     def in_body?(n) = @parent[n].is_a?(Prism::StatementsNode) && [Prism::ClassNode, Prism::ModuleNode].any? { |k| @parent[@parent[n]].is_a?(k) }
 
+    # クラスの関数の中か（上と同じ）
+    def class_function?(n) = (d = enclosing(n, Prism::DefNode)) ? !d.receiver.nil? || enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).is_a?(Prism::SingletonClassNode) : false
+
     # 括弧なしで文を並べて書けるところにある、値を使わない文か（`… if c` のように後ろに続くものがない）
     def plain_statement?(n)
       return false if used?(n) || @src.byteslice(n.location.start_offset, n.location.length).include?("\n")
@@ -67,7 +70,7 @@ module SourceRewrite
     end
 
     # harness/ast.rb が、値を使う形のまま読むもの
-    def pairs?(n) = bare?(n) && n.value.elements.size == n.lefts.size && n.lefts.size > 1 && n.lefts.map(&:name).uniq.size == n.lefts.size
+    def pairs?(n) = bare?(n) && n.value.elements.none?(Prism::SplatNode) && n.value.elements.size == n.lefts.size && n.lefts.size > 1 && n.lefts.map(&:name).uniq.size == n.lefts.size
 
     def multi_text(n)
       setup = []

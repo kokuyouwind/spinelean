@@ -100,10 +100,65 @@ module SourceRewrite
   class EarlyNamePass < Pass
     include MethodTable
 
+    # def の中から変数のように書いて呼ぶ `f` のうち、トップレベルの `def f` より前の文から動きうるもの（`def a = f; a; def f = 1`）
+    def self.inside(stmts)
+      firsts = stmts.each_with_index.filter_map { |s, i| [s.name, i] if s.is_a?(Prism::DefNode) && s.receiver.nil? && !s.name.start_with?(PREFIX) }.reverse.to_h
+      defs = Hash.new { |h, k| h[k] = [] }
+      waiting = stmts.first(firsts.values.max || 0)
+      made = {}
+      each_node(stmts) do |n|
+        defs[n.name] << n if n.is_a?(Prism::DefNode)
+        makes(n).each { |k| made[k] = true }
+      end
+      seen = {}
+      out = {}.compare_by_identity
+      waiting.each_with_index do |s, i|
+        todo = [s]
+        while (from = todo.pop)
+          named = []
+          each_node(from.is_a?(Prism::DefNode) ? [from.parameters, from.body].compact : [from], into_defs: false) do |n|
+            named << (n.name == :new ? :initialize : n.name) if n.is_a?(Prism::CallNode)
+            named << n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped&.valid_encoding?
+            out[n] = true if from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].none? { |d| !stmts.include?(d) } && (stmts.include?(from) || !made[n.name] && !made[:*]) && !given?(n.name, top: stmts.include?(from))
+          end
+          named.each { |k| defs[k].each { |d| todo << d } unless seen[k] || !defs.key?(k); seen[k] = true }
+        end
+      end
+      out
+    end
+
+    # 名前を渡すだけで、メソッドを作らない呼び出し
+    SENDS = %i[send __send__ public_send respond_to? method p puts].freeze
+
+    # def のほかの書き方（`attr_reader :b`・`Struct.new(:b)`・`define_method(:b)`・`alias b c` など）で、n が作りうるメソッドの名前。
+    # 決まらなければ `:*`
+    def self.makes(n)
+      return [n.new_name.is_a?(Prism::SymbolNode) ? n.new_name.unescaped&.to_sym : :*] if n.is_a?(Prism::AliasMethodNode)
+      return [] unless n.is_a?(Prism::CallNode) && !SENDS.include?(n.name)
+
+      args = (n.arguments&.arguments || []).flat_map { |a| a.is_a?(Prism::ArrayNode) ? a.elements : [a] }
+      names = args.filter_map { |a| a.unescaped.to_sym if (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped&.valid_encoding? }
+      return [*names, :*] if %i[define_method alias_method attr attr_reader attr_accessor].include?(n.name) && args.size != names.size
+
+      names
+    end
+
+    # 組み込みのメソッドが動きうる名前か。main では Object のものだけ
+    def self.given?(name, top: true) = top ? Object.method_defined?(name) || Object.private_method_defined?(name) : BUILTIN[name]
+
+    def self.each_node(nodes, into_defs: true)
+      todo = nodes.reverse
+      while (n = todo.pop)
+        yield n
+        todo.concat(n.compact_child_nodes.reverse) unless n.is_a?(Prism::DefinedNode) || !into_defs && n.is_a?(Prism::DefNode)
+      end
+    end
+
     private
 
     def plan
       firsts = @root.statements.body.each_with_index.filter_map { |s, i| [s.name, i] if s.is_a?(Prism::DefNode) && s.receiver.nil? }.reverse.to_h
+      inside(firsts)
       return if firsts.empty? || error_parts_read? || helpers_redefined? || code.match?(/\b(?:method_missing|define_method|instance_eval|instance_exec|eval|backtrace)\b/n)
 
       @root.statements.body.each_with_index do |s, i|
@@ -111,7 +166,7 @@ module SourceRewrite
 
         descendants(s).each do |n|
           next unless n.is_a?(Prism::CallNode) && (n.variable_call? || n.receiver.nil? && n.block) && (firsts[n.name] || 0) > i && !enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::DefinedNode)
-          next if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name && d.location.start_offset < s.location.end_offset } || BUILTIN[n.name]
+          next if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name && d.location.start_offset < s.location.end_offset } || self.class.given?(n.name)
 
           missing = "raise(NameError, \"undefined local variable or method '#{n.name}' for main\")"
           # 引数は、メソッドを探す前に評価する
@@ -123,11 +178,42 @@ module SourceRewrite
           d = @root.statements.body[firsts[n.name]]
           next if rebound?(n) || heredocs_in?(d)
 
-          flag = "$#{PREFIX}def_#{n.name.to_s.sub("?", "_p").sub("!", "_b")}"
-          @edits[n] = -> { "(#{flag} ? #{inner(n)} : #{missing})" }
-          @edits[d] = -> { inner(d) + "; #{flag} = true".b }
+          guard(n, d, missing)
         end
       end
+    end
+
+    # def の中からの呼び出し。例外の中身を決められなければ、def より前に動いたところで止める
+    def inside(firsts)
+      calls = self.class.inside(@root.statements.body)
+      return if calls.empty?
+
+      unknown = error_parts_read? || helpers_redefined? || code.match?(/\b(?:method_missing|backtrace)\b/n)
+      calls.each_key do |n|
+        d = @root.statements.body[firsts[n.name]]
+        stop = "#{PREFIX}out_of_model(\"#{n.name} called before its definition\")"
+        next @edits[n] = -> { stop } if heredocs_in?(d)
+
+        guard(n, d, unknown ? stop : "raise(NameError, \"undefined local variable or method '#{n.name}' for #{receiver(n)}\")")
+      end
+    end
+
+    # 例外の文での self の呼び方
+    def receiver(n)
+      d = enclosing(n, Prism::DefNode)
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::SingletonClassNode)
+      inside = @nodes.grep(Prism::CallNode).any? { |x| x.name == d.name && enclosing(x, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode).then { |k| !k.nil? && !(k.is_a?(Prism::BlockNode) && !enclosing(k, Prism::ClassNode, Prism::ModuleNode)) } }
+      return "main" if c.nil? && !inside && !code.match?(/\b(?:instance_e(?:val|xec)|(?:class|module)_e(?:val|xec)|define_\w*method|send|Struct|Data)\b/n)
+      return "#{c.is_a?(Prism::ClassNode) ? "class" : "module"} #{c.constant_path.slice}" if d.receiver.is_a?(Prism::SelfNode) && (c.is_a?(Prism::ClassNode) && @nodes.grep(Prism::ClassNode).none?(&:superclass) || c.is_a?(Prism::ModuleNode)) && enclosing(c, Prism::ClassNode, Prism::ModuleNode).nil?
+      return "an instance of \#{self.class}" if c.is_a?(Prism::ClassNode) && d.receiver.nil?
+
+      described("self")
+    end
+
+    def guard(n, d, missing)
+      flag = "$#{PREFIX}def_#{n.name.to_s.sub("?", "_p").sub("!", "_b")}"
+      @edits[n] = -> { "(#{flag} ? #{inner(n)} : #{missing})" }
+      @edits[d] = -> { inner(d) + "; #{flag} = true".b }
     end
 
     # n を囲むブロックの self が main でないことがあるか
