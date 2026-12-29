@@ -73,12 +73,56 @@ module SourceRewrite
 
     # クラス k で定義し直した name を、書き出せない形で、組み込みが中で呼びうるか
     def called_inside?(k, name)
-      return true if ALWAYS.include?(name)
+      return !told_apart?(k, name) if ALWAYS.include?(name)
       # Numeric を継承したクラスの値などは、実測していない。組み込みにない名前なら、どの値でも中では呼ばれない
       return true if (IMPLICIT_CALLERS.key?(name.to_s) || BUILTIN[name] || CoreFacts::UNWRITTEN.include?(name)) && !GENERAL_MODULES.include?(k) && bases.any? { |b| b <= k }
 
       (IMPLICIT_CALLERS[name.to_s] || {}).any? do |classes, ops|
-        classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !unrelated?(k, name, op) && !spelled?(name, op) && !(%i[== <=>].include?(name) && apart?(name, op)) }
+        classes.split.any? { |c| reaches_value?(k, Object.const_get(c), name) } && ops.split.any? { |op| used_operation?(op) && !unrelated?(k, name, op) && !replaced?(k, op) && !spelled?(name, op) && !(%i[== <=>].include?(name) && apart?(name, op)) }
+      end
+    end
+
+    # 組み込みが中で呼ぶところを測っていない名前でも、このファイルでは、文面に書いた呼び出しからしか呼ばれないか
+    def told_apart?(k, name)
+      case name
+      # 値の new。クラスの new は、もっと近い Class#new
+      when :new then !(k <= Module)
+      when :instance_variables then !code.match?(/\b(?:pp|pretty_inspect|Marshal)\b/n)
+      when :respond_to? then quiet_answer?
+      # 組み込みが name を聞くのは、クラス・例外・時差を表すもの
+      when :name then [Module, Exception].none? { |c| k <= c || c <= k } && !code.match?(/\b(?:Time|Marshal)\b/n)
+      else false
+      end
+    end
+
+    # 変換のメソッドを呼ぶ前に、組み込みは respond_to? を聞く。答えのほかに何も変えず、変換のメソッドを足してもいないなら、結果は同じ
+    CONVERSIONS = %i[to_ary to_str to_hash to_proc to_a to_int to_io to_path to_open to_sym to_r to_i to_f to_c to_h coerce method_missing respond_to_missing? marshal_dump begin_with exception
+                     each call to_json to_yaml deconstruct deconstruct_keys].to_h { [_1, true] }.freeze
+    ANSWER_NODES = %w[StatementsNode SymbolNode StringNode TrueNode FalseNode NilNode IntegerNode AndNode OrNode ParenthesesNode LocalVariableReadNode SuperNode ForwardingSuperNode ArgumentsNode IfNode
+                      ElseNode ArrayNode].map { Prism.const_get(_1) }.freeze
+
+    def quiet_answer?
+      ds = @nodes.grep(Prism::DefNode)
+      ds.none? { |d| CONVERSIONS[d.name] } && @nodes.of(Prism::AliasMethodNode, Prism::SymbolNode).none? { |a| a.is_a?(Prism::AliasMethodNode) ? CONVERSIONS[a.new_name.slice.delete_prefix(":").to_sym] : a.unescaped == "respond_to?" } &&
+        ds.select { |d| d.name == :respond_to? }.all? do |d|
+          d.parameters&.optionals.to_a.all? { |o| ANSWER_NODES.any? { |k| o.value.is_a?(k) } } && d.parameters&.block.nil? &&
+            descendants(d.body).all? { |x| ANSWER_NODES.any? { |k| x.is_a?(k) } || (x.is_a?(Prism::CallNode) && %i[== !=].include?(x.name) && x.block.nil? && [x.receiver, *x.arguments&.arguments].all? { |y| y.is_a?(Prism::SymbolNode) || y.is_a?(Prism::LocalVariableReadNode) || y.is_a?(Prism::StringNode) }) }
+        end
+    end
+
+    # 組み込みの op は、k の値では、このファイルが足した同じ名前のメソッドに置き換わっているか（op を使うのは、足した後だけ）
+    def replaced?(k, op)
+      return false unless op.match?(/\A[a-z]\w*[?!]?\z/) && @subs.empty?
+
+      at = @opens.filter_map { |o| top_index(o) if core(o.name).equal?(k) && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name.to_s == op && d.receiver.nil? && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } }.min
+      return false if at.nil?
+
+      name = op.to_sym
+      @nodes.none? do |n|
+        next enumerator?(n) && !answered_here?(n) || n.is_a?(Prism::AliasMethodNode) && n.old_name.slice.delete_prefix(":") == op unless called_names(n).include?(name)
+
+        # 引数の中身にも、組み込みの op は届きうる
+        !n.is_a?(Prism::CallNode) || n.arguments || n.block.is_a?(Prism::BlockArgumentNode) || top_index(n) <= at || n.receiver.nil?
       end
     end
 
@@ -99,7 +143,7 @@ module SourceRewrite
       calls = @nodes.grep(Prism::CallNode).select { |n| n.name.to_s == op }
       case op
       # 鍵が1つの dig は、取り出した値の dig を呼ばない
-      when "dig" then name == :dig && calls.any? && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(:dig) } && calls.all? { |n| n.arguments&.arguments&.size == 1 && !n.arguments.arguments[0].is_a?(Prism::SplatNode) }
+      when "dig" then name == :dig && calls.any? && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(:dig) && !passes_on?(@parent[n], :dig) } && calls.all? { |n| n.arguments&.arguments&.size == 1 && !n.arguments.arguments[0].is_a?(Prism::SplatNode) }
       # 鍵が Symbol・文字列・整数なら、鍵どうしを `==` で比べない
       when "%hash" then %i[== hash eql?].include?(name) && @nodes.grep(Prism::HashNode).all? { |n| n.elements.all? { |e| e.is_a?(Prism::AssocNode) && plain_key?(e.key) } }
       when "[]" then %i[== hash eql?].include?(name) && calls.all? { |n| (n.arguments&.arguments || []).all? { |a| plain_key?(a) || (a.is_a?(Prism::RangeNode) && [a.left, a.right].compact.all? { |x| plain_key?(x) }) } } && @nodes.none? { |n| n.class.name.match?(/Index\w*(?:Write|Target)Node/) }
@@ -109,18 +153,58 @@ module SourceRewrite
       when "%case" then %i[== === <=>].include?(name) && !(k <= Module) && @nodes.grep(Prism::CaseNode).all? { |n| n.predicate.nil? || (compared_apart?(k) && n.conditions.grep(Prism::WhenNode).all? { |w| w.conditions.all? { |e| CoreEqualsPass.fixed?(e, @nodes) } }) } && @nodes.grep(Prism::RescueNode).all? { |n| n.exceptions.all?(Prism::ConstantReadNode) }
       when "%range" then %i[== <=>].include?(name) && @nodes.of(Prism::RangeNode, Prism::FlipFlopNode).all? { |n| n.is_a?(Prism::RangeNode) && [n.left, n.right].all? { |x| x.nil? || x.is_a?(Prism::IntegerNode) } }
       when "===" then name == :== && compared_apart?(k) && calls.all? { |n| case_held?(n) || (n.receiver && CoreEqualsPass.fixed?(n.receiver, @nodes)) } && @nodes.none? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == "===" }
-      # 数に直せない相手の inspect を呼ぶのは、例外の文面だけ
-      when *ARITHMETIC then name == :inspect && [NilClass, TrueClass, FalseClass].any? { |c| k.equal?(c) } && calls.all? { |n| number?(n.arguments&.arguments&.first) } && @nodes.all? { |n| !n.respond_to?(:binary_operator) || n.binary_operator.to_s != op || number?(n.value) }
+      # 数に直せない相手の inspect を呼ぶのは、例外の文面だけ。Enumerator の `+` は、意味論の対象外で止まる
+      when *ARITHMETIC then op == "+" && name == :each && k.equal?(Enumerator) || own_operator?(k, name, op, calls) || name == :inspect && [NilClass, TrueClass, FalseClass].any? { |c| k.equal?(c) } && calls.all? { |n| number?(n.arguments&.arguments&.first) } && @nodes.all? { |n| !n.respond_to?(:binary_operator) || n.binary_operator.to_s != op || number?(n.value) }
       # 文字列などの大小の比較が `<=>` や `==` を呼ぶのは、右辺
       when "<", "<=", ">", ">=" then %i[<=> ==].include?(name) && [NilClass, TrueClass, FalseClass].any? { |c| k.equal?(c) } && calls.all? { |n| number?(n.arguments&.arguments&.first) } && @nodes.none? { |n| n.respond_to?(:binary_operator) && n.binary_operator.to_s == op }
+      # クラスの名前を並べた rescue が呼ぶのは、Module の `===`
+      when "%rescue" then name != :=== && !(k <= Module) && @nodes.grep(Prism::RescueNode).all? { |n| n.exceptions.all?(Prism::ConstantReadNode) }
+      # Range#minmax は自分の min と max を呼ぶ。受け手がほかのクラスの値なら呼ばない
+      when "minmax" then %i[min max].include?(name) && calls.any? && calls.all? { |n| (c = held_class(n.receiver)) && !(c <= k) && n.arguments.nil? } && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(:minmax) }
+      # ブロックの引数が1つなら、渡した値を分けない
+      when *EACH_ONE then name == :to_ary && one_value_blocks?(calls) && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(op.to_sym) }
       # このファイルのクラスの new は、自分の initialize を呼ぶだけ
       when "new" then %i[each each_pair to_a to_h inspect].include?(name) && calls.all? { |n| own_class?(n.receiver) || (name == :inspect && (struct_new?(n) || (n.receiver.is_a?(Prism::ConstantReadNode) && (%i[Array Hash String Object].include?(n.receiver.name) || (!CORE_NAMES.include?(n.receiver.name) && !code.match?(/Error|Exception/n)))))) }
+      # String と Regexp の =~ が、相手の =~ を呼ぶ
+      when "=~" then name == :=~ && calls.all? { |n| (c = held_class(n.arguments&.arguments&.first)) && !(c <= k) } && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(:=~) }
       # 組み込みの inspect のうち to_s を呼ぶのは例外だけで、inspect も定義していれば、`__sr_core_inspect` が例外を対象外にする
       when "inspect", "p" then name == :to_s && @opens.all? { |o| (ds = (o.body&.body || []).grep(Prism::DefNode).map(&:name)).include?(:inspect) || !ds.include?(:to_s) } && @opens.any? { |o| core(o.name).equal?(k) }
       # 名前が正しくないときの例外の文面だけ
       when "instance_variable_get" then name == :inspect && calls.any? && calls.all? { |n| (a = n.arguments&.arguments&.first).is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A@[a-z_]\w*\z/) }
       else false
       end
+    end
+
+    # `alias __sr_under_f f; def f(*a) = __sr_under_f(*a)` の別名か。別名は、f を呼んだときの引数でしか呼ばれない
+    def passes_on?(a, name)
+      return false unless a.is_a?(Prism::AliasMethodNode) && a.new_name.slice.start_with?("#{PREFIX}under_")
+
+      under = a.new_name.slice.to_sym
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).all? { |c| c.is_a?(Prism::SymbolNode) ? c.unescaped != under.to_s || @parent[c].is_a?(Prism::AliasMethodNode) : c.name != under || enclosing(c, Prism::DefNode)&.name == name }
+    end
+
+    # 渡された値を、配列として分けないブロックだけを付けた呼び出しか
+    def one_value_blocks?(calls)
+      calls.any? && calls.all? do |n|
+        next false unless n.is_a?(Prism::CallNode) && (b = n.block).is_a?(Prism::BlockNode)
+
+        ps = b.parameters
+        ps.nil? || ps.is_a?(Prism::ItParametersNode) || (ps.is_a?(Prism::NumberedParametersNode) ? ps.maximum == 1 : ps.parameters.nil? || (!spread?(ps) && ps.parameters.rest.nil?))
+      end
+    end
+    EACH_ONE = %w[each each_entry map map! collect collect! select filter reject find detect find_all find_index any? all? none? one? count partition reverse_each times upto downto tap then].freeze
+
+    # 文面の op の受け手が、どれも op を定義し直した k の値か
+    def own_operator?(k, name, op, calls) = name.to_s == op && calls.all? { |n| (c = held_class(n.receiver)) && c <= k } && @nodes.none? { |n| (n.respond_to?(:binary_operator) && n.binary_operator.to_s == op) || (!n.is_a?(Prism::CallNode) && !n.is_a?(Prism::DefNode) && called_names(n).include?(name)) }
+
+    # 式 x の値の、文面から決まるクラス。トップレベルのローカル変数は、同じクラスの書いた値だけを入れるもの
+    def held_class(x)
+      return literal_class(x) unless x.is_a?(Prism::LocalVariableReadNode)
+      return unless [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode].none? { |k| enclosing(x, k) }
+
+      ws = @nodes.select { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == x.name && enclosing(w, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode).nil? }
+      ks = ws.map { |w| w.is_a?(Prism::LocalVariableWriteNode) ? literal_class(w.value) : nil }.uniq
+      ks[0] if ks.size == 1
     end
 
     def compared_apart?(k) = CoreEqualsPass::OWNERS.any? { |c| core(c).equal?(k) }
@@ -480,8 +564,15 @@ module SourceRewrite
 
     def rare_value?(name)
       (@rare_values ||= {}).fetch(name) do
-        @rare_values[name] = code.match?(RARE.fetch(name)) || (name == "Enumerator" && @nodes.grep(Prism::CallNode).any? { |n| enumerator?(n) })
+        @rare_values[name] = code.match?(RARE.fetch(name)) || (name == "Enumerator" && @nodes.grep(Prism::CallNode).any? { |n| enumerator?(n) && !answered_here?(n) })
       end
+    end
+
+    # 書いた値の `[1].each(*xs)` が、このファイルが前に足したメソッドを呼ぶか
+    def answered_here?(n)
+      return false unless (c = literal_class(n.receiver))
+
+      @opens.any? { |o| core(o.name).equal?(c) && top_index(o) < top_index(n) && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name && d.receiver.nil? && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } }
     end
 
     # Enumerator を返しうる呼び出しか。`(1..5) % 2` は step と同じ

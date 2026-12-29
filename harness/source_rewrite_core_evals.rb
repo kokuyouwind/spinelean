@@ -46,7 +46,7 @@ module SourceRewrite
       # 後で呼ぶ手続きは、次に来たときの受け手を見てしまう
       raise GiveUp if inside.any? { |x| x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::BlockNode) && (!BLOCK_TAKERS.include?(@parent[x].name) || method_names.include?(@parent[x].name) || code.match?(/\blazy\b/n)) || x.is_a?(Prism::BlockArgumentNode) && !x.expression.is_a?(Prism::SymbolNode) }
 
-      sure = child_value?(n.receiver)
+      sure = child_class(n.receiver)
       inside.each { |x| own(x, t, sure) }
       # ブロックの中だけの変数は、外に出さない
       return @edits[n] = -> { "(#{t} = (#{text(n.receiver)}); #{b.body ? render(b.opening_loc.end_offset, b.closing_loc.start_offset, [b.body]) : "nil"})".b } if b.parameters.nil? && as.empty? && inside.none? { |x| x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node\z/) }
@@ -60,15 +60,16 @@ module SourceRewrite
       descendants(d).any? { |x| x.is_a?(Prism::SelfNode) || x.class.name.match?(/InstanceVariable|Super/) || x.is_a?(Prism::CallNode) && x.receiver.nil? && !(Object.private_method_defined?(x.name) && !method_names.include?(x.name) && !SCOPED.include?(x.name)) }
     end
 
-    # 継承したクラスの値だと、文面から言えるか
-    def child_value?(r)
+    # 文面から決まる、継承したクラスの名前
+    def child_class(r)
       case r
-      when Prism::CallNode then r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |c| c.name == r.receiver.name && core_child?(c) } && @nodes.grep(Prism::DefNode).none? { |d| d.name == :new }
+      when Prism::CallNode then r.receiver.name if r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |c| c.name == r.receiver.name && core_child?(c) } && @nodes.grep(Prism::DefNode).none? { |d| d.name == :new }
       when Prism::LocalVariableReadNode
         given = @nodes.select { |x| x.respond_to?(:name) && x.name == r.name && x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node\z|ParameterNode\z/) }
         # 代入の後にある、同じ並びか、その内側の文だけ
         placed = given.any? { |w| @parent[w].is_a?(Prism::StatementsNode) && w.location.start_offset < r.location.start_offset && descendants(@parent[w]).any? { _1.equal?(r) } }
-        placed && given.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && !w.value.is_a?(Prism::LocalVariableReadNode) && child_value?(w.value) }
+        ks = given.map { |w| child_class(w.value) if w.is_a?(Prism::LocalVariableWriteNode) && !w.value.is_a?(Prism::LocalVariableReadNode) }.uniq
+        ks[0] if placed && ks.size == 1
       end
     end
 
@@ -99,7 +100,7 @@ module SourceRewrite
         raise GiveUp unless method_names.include?(x.name) || EVERY.any? { |k| k.method_defined?(x.name) }
 
         # 引数のない名前が受け手になければ NameError。受け手を書くと NoMethodError になる
-        raise GiveUp if x.variable_call? && !everywhere?(x.name)
+        raise GiveUp if x.variable_call? && !everywhere?(x.name, sure)
 
         # 受け手がこれらのクラスの値でなければ、どちらの例外になるか決められない
         having = EVERY.select { |k| k.method_defined?(x.name) }
@@ -111,9 +112,10 @@ module SourceRewrite
       end
     end
 
-    # 継承したクラスの値なら、必ず name を持つか
-    def everywhere?(name)
+    # 継承したクラスの値（sure があれば、そのクラスの値）なら、必ず name を持つか
+    def everywhere?(name, sure)
       @nodes.grep(Prism::ClassNode).all? do |c|
+        next true if sure && c.name != sure
         next true unless core_child?(c) && CORE.key?(c.superclass.name)
 
         CORE[c.superclass.name].method_defined?(name) || c.body.is_a?(Prism::StatementsNode) && c.body.body.any? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == name }
