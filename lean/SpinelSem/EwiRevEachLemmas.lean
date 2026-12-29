@@ -64,7 +64,7 @@ theorem ewi_pack_stopsE {W : Nat → Prop} {ms : Methods} {k a lo : Nat} {rv g :
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[9]'_ = enumrCallE true ("each_with_index", false, true) from rfl,
-    denote_enumrCallE_each_with_index _ rfl hf' hrecv (by decide)]
+    denote_enumrCallE_each_with_index _ rfl hf' hrecv (builtinRecv_of_sendBlock (by simp) hsb)]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, denoteArgs_nil, List.lookup]
   rw [hsb]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]

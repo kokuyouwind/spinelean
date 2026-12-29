@@ -81,7 +81,7 @@ theorem groups_call (k : Nat) (n w : Int) (c : Ctx) (st : St) (hn : n < 2 ^ 61) 
     ∃ st', table irMs (k + 5) "groups" [.int n, .int w] c st = (.ok (.int ((max n 0 + w - 1) / w)), st') ∧
       st'.out = st.out := by
   let E1 : Env := [("n", .int n), ("k", .int w)]
-  obtain ⟨fs1, hmk, hg1, hr1, hm1, hg⟩ := range_each_slice_enumr (ms := irMs) (k := k + 2) (lo := 1) (up := n) (x := false)
+  obtain ⟨fs1, hmk, hg1, hr1, hm1, hg, hu1⟩ := range_each_slice_enumr_sized (ms := irMs) (k := k + 2) (lo := 1) (up := n) (x := false)
     (c := c) (n := w) (st := { env := E1, out := st.out, heap := st.heap, frames := st.frames }) irMs_free
     (irMs_nodef _ (by simp)) hw (by omega)
   have hs : rangeSize 1 n false = max n 0 := by rw [rangeSize_eq]; simp
@@ -104,7 +104,7 @@ theorem groups_call (k : Nat) (n w : Int) (c : Ctx) (st : St) (hn : n < 2 ^ 61) 
     simp only [methodKey, show ("Enumerator" ++ "#" ++ "size") = "Enumerator#size" from rfl]
     rw [enumr_slice_size_range (k := k + 2) (irMs_nodef _ (by simp)) hg1 hr1 hm1 hg hw
       (by rw [hs]; exact fits_small (by omega) (by omega)) (fits_small (by omega) (by omega))
-      (by rw [hs]; exact fits_small (by omega) (by omega)) (by rw [hs]; exact fits_small (by omega) (by omega))]
+      (by rw [hs]; exact fits_small (by omega) (by omega)) (by rw [hs]; exact fits_small (by omega) (by omega)) hu1]
     refine ⟨{ env := E1, out := st.out, heap := st.heap ++ [HeapObj.fields fs1], frames := st.frames }, ?_, rfl⟩
     rw [hs, Int.fdiv_eq_ediv_of_nonneg _ (by omega), show max n 0 + w - 1 = max n 0 + (w - 1) by omega]
   obtain ⟨S2, hbody, ho⟩ := hbody

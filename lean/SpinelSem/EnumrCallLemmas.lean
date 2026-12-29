@@ -23,6 +23,14 @@ theorem enumrCallE_each_self : enumrCallE false ("each", false, false) =
     .sendBlock (.ivar enumrRecv) "each" [] [enumX] [enumX, enumY] (.yield [.var enumX]) := by
   kernel_rfl
 
+theorem enumrCallE_map : enumrCallE true ("map", false, false) =
+    .ite (.isA (.ivar enumrRecv) "Enumerator")
+      (.ite (.send (.ivar enumrRecv) "%two" [])
+        (.sendBlock (.ivar enumrRecv) "map" [] [enumX, enumY] [enumX, enumY] (.yield [.arr [.var enumX, .var enumY]]))
+        (.sendBlock (.ivar enumrRecv) "map" [] [enumX] [enumX, enumY] (.yield [.var enumX])))
+      (.sendBlock (.ivar enumrRecv) "map" [] [enumX] [enumX, enumY] (.yield [.var enumX])) := by
+  kernel_rfl
+
 theorem enumrCallE_times : enumrCallE true ("times", false, false) =
     .sendBlock (.ivar enumrRecv) "times" [] [enumX] [enumX, enumY] (.yield [.var enumX]) := by
   kernel_rfl
@@ -110,44 +118,65 @@ theorem denote_vis_off (T : Callee) (e1 e2 : Expr) {c : Ctx} {st : St} {a : Nat}
   rw [RubyM.bind_run_ok hc]
   rfl
 
-theorem denote_enumrCallE_each_with_index (T : Callee) {c : Ctx} {st : St} {a : Nat} {fs : List (String × Value)} {v : Value}
-    (hself : evalSelf st.env = .ok (.ref "Enumerator" a)) (hf : fieldsGet st.heap a = some fs)
+/-- ブロックつきの呼び出しが、プログラムのメソッド `call` によらず組み込みの処理になる受け手は、組み込みの値。 -/
+theorem builtinRecv_of_sendBlock {rv : Value} {f : String} {vs : List Value} {R : Block → Ctx → St → Outcome Value}
+    (hf : (f = "initialize") = False)
+    (hsb : ∀ (call : Callee) (blk : Block) (c' : Ctx) (s : St), sendBlock call rv f vs blk c' s = R blk c' s) :
+    builtinRecv rv = true := by
+  have key : ∀ (blk : Block) (c' : Ctx) (s : St) (g1 g2 : Callee), sendBlock g1 rv f vs blk c' s = sendBlock g2 rv f vs blk c' s :=
+    fun blk c' s g1 g2 => (hsb g1 blk c' s).trans (hsb g2 blk c' s).symm
+  have k := key ⟨[], [], pure .nil⟩ { mode := .cruby, fuel := 0, blk := none } { env := [], out := [], heap := [], frames := [] }
+    (fun _ _ _ s => (.ok .nil, s)) (fun _ _ _ s => (.ok (.bool true), s))
+  refine Decidable.byContradiction fun hb => ?_
+  cases rv <;> simp [builtinRecv] at hb
+  · rename_i cls gs
+    simp [sendBlock, blockDispatchO, callBlockO, popFrameO, hf] at k
+  · rename_i cls b
+    have h : ∀ x ∈ builtinClassNames, cls ≠ x := fun x hx he => hb (he ▸ hx)
+    have h1 := h "Array" (by decide)
+    have h2 := h "Hash" (by decide)
+    have h3 := h "String" (by decide)
+    have h4 := h "Proc" (by decide)
+    simp [sendBlock, blockDispatchO, callBlockO, popFrameO, hf, h1, h2, h3, h4] at k
+
+theorem denote_enumrCallE_each_with_index (T : Callee) {c : Ctx} {E : Env} {o : List String} {h : Heap} {fr : List Env} {a : Nat} {fs : List (String × Value)} {v : Value}
+    (hself : evalSelf E = .ok (.ref "Enumerator" a)) (hf : fieldsGet h a = some fs)
     (hrecv : Env.lookup fs enumrRecv = v) (hv : builtinRecv v = true) :
-    denote T (enumrCallE true ("each_with_index", false, true)) c st =
-      denote T (.sendBlock (.ivar enumrRecv) "each_with_index" [] [enumX, enumY] [enumX, enumY] (.yield [.arr [.var enumX, .var enumY]])) c st := by
-  have h : ∃ s, enumrCallE true ("each_with_index", false, true) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
+    denote T (enumrCallE true ("each_with_index", false, true)) c { env := E, out := o, heap := h, frames := fr } =
+      denote T (.sendBlock (.ivar enumrRecv) "each_with_index" [] [enumX, enumY] [enumX, enumY] (.yield [.arr [.var enumX, .var enumY]])) c { env := E, out := o, heap := h, frames := fr } := by
+  have hs : ∃ s, enumrCallE true ("each_with_index", false, true) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
       (.sendBlock (.ivar enumrRecv) "each_with_index" [] [enumX, enumY] [enumX, enumY] (.yield [.arr [.var enumX, .var enumY]])) := ⟨_, rfl⟩
-  obtain ⟨s, h⟩ := h
-  rw [h, denote_vis_off T s _ hself hf hrecv hv]
+  obtain ⟨s, hs⟩ := hs
+  rw [hs, denote_vis_off T s _ hself hf hrecv hv]
 
-theorem denote_enumrCallE_each_slice (T : Callee) {c : Ctx} {st : St} {a : Nat} {fs : List (String × Value)} {v : Value}
-    (hself : evalSelf st.env = .ok (.ref "Enumerator" a)) (hf : fieldsGet st.heap a = some fs)
+theorem denote_enumrCallE_each_slice (T : Callee) {c : Ctx} {E : Env} {o : List String} {h : Heap} {fr : List Env} {a : Nat} {fs : List (String × Value)} {v : Value}
+    (hself : evalSelf E = .ok (.ref "Enumerator" a)) (hf : fieldsGet h a = some fs)
     (hrecv : Env.lookup fs enumrRecv = v) (hv : builtinRecv v = true) :
-    denote T (enumrCallE true ("each_slice", true, false)) c st =
-      denote T (.sendBlock (.ivar enumrRecv) "each_slice" [.ivar enumrArg] [enumX] [enumX, enumY] (.yield [.var enumX])) c st := by
-  have h : ∃ s, enumrCallE true ("each_slice", true, false) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
+    denote T (enumrCallE true ("each_slice", true, false)) c { env := E, out := o, heap := h, frames := fr } =
+      denote T (.sendBlock (.ivar enumrRecv) "each_slice" [.ivar enumrArg] [enumX] [enumX, enumY] (.yield [.var enumX])) c { env := E, out := o, heap := h, frames := fr } := by
+  have hs : ∃ s, enumrCallE true ("each_slice", true, false) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
       (.sendBlock (.ivar enumrRecv) "each_slice" [.ivar enumrArg] [enumX] [enumX, enumY] (.yield [.var enumX])) := ⟨_, rfl⟩
-  obtain ⟨s, h⟩ := h
-  rw [h, denote_vis_off T s _ hself hf hrecv hv]
+  obtain ⟨s, hs⟩ := hs
+  rw [hs, denote_vis_off T s _ hself hf hrecv hv]
 
-theorem denote_enumrCallE_each_cons (T : Callee) {c : Ctx} {st : St} {a : Nat} {fs : List (String × Value)} {v : Value}
-    (hself : evalSelf st.env = .ok (.ref "Enumerator" a)) (hf : fieldsGet st.heap a = some fs)
+theorem denote_enumrCallE_each_cons (T : Callee) {c : Ctx} {E : Env} {o : List String} {h : Heap} {fr : List Env} {a : Nat} {fs : List (String × Value)} {v : Value}
+    (hself : evalSelf E = .ok (.ref "Enumerator" a)) (hf : fieldsGet h a = some fs)
     (hrecv : Env.lookup fs enumrRecv = v) (hv : builtinRecv v = true) :
-    denote T (enumrCallE true ("each_cons", true, false)) c st =
-      denote T (.sendBlock (.ivar enumrRecv) "each_cons" [.ivar enumrArg] [enumX] [enumX, enumY] (.yield [.var enumX])) c st := by
-  have h : ∃ s, enumrCallE true ("each_cons", true, false) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
+    denote T (enumrCallE true ("each_cons", true, false)) c { env := E, out := o, heap := h, frames := fr } =
+      denote T (.sendBlock (.ivar enumrRecv) "each_cons" [.ivar enumrArg] [enumX] [enumX, enumY] (.yield [.var enumX])) c { env := E, out := o, heap := h, frames := fr } := by
+  have hs : ∃ s, enumrCallE true ("each_cons", true, false) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
       (.sendBlock (.ivar enumrRecv) "each_cons" [.ivar enumrArg] [enumX] [enumX, enumY] (.yield [.var enumX])) := ⟨_, rfl⟩
-  obtain ⟨s, h⟩ := h
-  rw [h, denote_vis_off T s _ hself hf hrecv hv]
+  obtain ⟨s, hs⟩ := hs
+  rw [hs, denote_vis_off T s _ hself hf hrecv hv]
 
-theorem denote_enumrCallE_each_with_object (T : Callee) {c : Ctx} {st : St} {a : Nat} {fs : List (String × Value)} {v : Value}
-    (hself : evalSelf st.env = .ok (.ref "Enumerator" a)) (hf : fieldsGet st.heap a = some fs)
+theorem denote_enumrCallE_each_with_object (T : Callee) {c : Ctx} {E : Env} {o : List String} {h : Heap} {fr : List Env} {a : Nat} {fs : List (String × Value)} {v : Value}
+    (hself : evalSelf E = .ok (.ref "Enumerator" a)) (hf : fieldsGet h a = some fs)
     (hrecv : Env.lookup fs enumrRecv = v) (hv : builtinRecv v = true) :
-    denote T (enumrCallE true ("each_with_object", true, true)) c st =
-      denote T (.sendBlock (.ivar enumrRecv) "each_with_object" [.ivar enumrArg] [enumX, enumY] [enumX, enumY] (.yield [.arr [.var enumX, .var enumY]])) c st := by
-  have h : ∃ s, enumrCallE true ("each_with_object", true, true) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
+    denote T (enumrCallE true ("each_with_object", true, true)) c { env := E, out := o, heap := h, frames := fr } =
+      denote T (.sendBlock (.ivar enumrRecv) "each_with_object" [.ivar enumrArg] [enumX, enumY] [enumX, enumY] (.yield [.arr [.var enumX, .var enumY]])) c { env := E, out := o, heap := h, frames := fr } := by
+  have hs : ∃ s, enumrCallE true ("each_with_object", true, true) = .ite (.send .nil "%conv" [.str "%vis", .self]) s
       (.sendBlock (.ivar enumrRecv) "each_with_object" [.ivar enumrArg] [enumX, enumY] [enumX, enumY] (.yield [.arr [.var enumX, .var enumY]])) := ⟨_, rfl⟩
-  obtain ⟨s, h⟩ := h
-  rw [h, denote_vis_off T s _ hself hf hrecv hv]
+  obtain ⟨s, hs⟩ := hs
+  rw [hs, denote_vis_off T s _ hself hf hrecv hv]
 
 end SpinelSem

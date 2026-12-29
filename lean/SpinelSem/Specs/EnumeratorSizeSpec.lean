@@ -48,9 +48,10 @@ theorem grown_size_call (k pa : Nat) (xs : List Value) (x : Value) (c : Ctx) (st
     ∃ st', table esMs (k + 5) "grown_size" [.ref "Array" pa, x] c st = (.ok (.int (xs.length + 1)), st') ∧
       st'.out = st.out := by
   let E1 : Env := [("a", Value.ref "Array" pa), ("x", x)]
-  obtain ⟨fs1, hmap, hE1⟩ := arr_map_enumr (ms := esMs) (k := k + 2) (b := pa) (c := c)
+  obtain ⟨fs1, hmap, hE1, hu1⟩ := arr_map_enumr_sized (ms := esMs) (k := k + 2) (b := pa) (c := c)
     (st := { env := E1, out := st.out, heap := st.heap, frames := st.frames }) esMs_free (esMs_nodef _ (by simp))
   obtain ⟨g1, hg1, hr1, hm1, hg, -⟩ := hE1
+  obtain rfl : fs1 = g1 := by simpa [fieldsGet] using hg1
   have hb : ∃ S2, denote (table esMs (k + 4)) EnumeratorSizeSpec.«grown_size».body c
       { st with env := ["a", "x"].zip [Value.ref "Array" pa, x] } = (.ok (.int (xs.length + 1)), S2) ∧ S2.out = st.out := by
     rw [EnumeratorSizeSpec.Code.«grown_size_eq»]
@@ -63,12 +64,12 @@ theorem grown_size_call (k pa : Nat) (xs : List Value) (x : Value) (c : Ctx) (st
       arrGet_append_list ha, allocName, methodKey]
     have hpa : pa < st.heap.length := arrGet_lt ha
     have hpa1 : pa < (st.heap ++ [HeapObj.fields fs1]).length := by simp; omega
-    have hf' : fieldsGet ((st.heap ++ [HeapObj.fields fs1]).set pa (.arr (xs ++ [x]))) st.heap.length = some g1 := by
+    have hf' : fieldsGet ((st.heap ++ [HeapObj.fields fs1]).set pa (.arr (xs ++ [x]))) st.heap.length = some fs1 := by
       rw [fieldsGet_set_ne (by omega)]; exact hg1
     let S3 : St := { env := [("e", Value.ref "Enumerator" st.heap.length), ("a", Value.ref "Array" pa), ("x", x)],
                      out := st.out, heap := st.heap ++ [HeapObj.fields fs1], frames := st.frames }
     refine ⟨S3.setHeap pa (.arr (xs ++ [x])), ?_, rfl⟩
-    rw [enumr_size_arr (k := k + 2) (esMs_nodef _ (by simp)) hf' hr1 hm1 (by decide) (by cases c.mode <;> rfl)
+    rw [enumr_size_arr (k := k + 2) (esMs_nodef _ (by simp)) hf' hr1 hm1 (by decide) hu1 (by cases c.mode <;> rfl)
       (arrGet_set_self hpa1 _)]
     simp; rfl
   obtain ⟨S2, hb, ho⟩ := hb
@@ -86,7 +87,7 @@ theorem slices_call (k pa : Nat) (xs : List Value) (n : Int) (c : Ctx) (st : St)
     ∃ st', table esMs (k + 5) "slices" [.ref "Array" pa, .int n] c st =
       (.ok (.int ((xs.length + n - 1) / n)), st') ∧ st'.out = st.out := by
   let E1 : Env := [("a", Value.ref "Array" pa), ("n", .int n)]
-  obtain ⟨fs1, hmk, hg1, hr1, hm1, hg⟩ := arr_each_slice_enumr (ms := esMs) (k := k + 2) (b := pa) (c := c) (n := n)
+  obtain ⟨fs1, hmk, hg1, hr1, hm1, hg, hu1⟩ := arr_each_slice_enumr_sized (ms := esMs) (k := k + 2) (b := pa) (c := c) (n := n)
     (st := { env := E1, out := st.out, heap := st.heap, frames := st.frames }) esMs_free (esMs_nodef _ (by simp)) hn
     (by omega)
   have hl' : ((xs.length : Nat) : Int) < 2 ^ 61 := by exact_mod_cast hl
@@ -107,7 +108,7 @@ theorem slices_call (k pa : Nat) (xs : List Value) (n : Int) (c : Ctx) (st : St)
     rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
     simp only [methodKey, show ("Enumerator" ++ "#" ++ "size") = "Enumerator#size" from rfl]
     rw [enumr_slice_size_arr (k := k + 2) (esMs_nodef _ (by simp)) hg1 hr1 hm1 hg (arrGet_append_list ha _) hn
-      (fits_small (by omega) (by omega)) (fits_small (by omega) (by omega)) (fits_small (by omega) (by omega))]
+      (fits_small (by omega) (by omega)) (fits_small (by omega) (by omega)) (fits_small (by omega) (by omega)) hu1]
     refine ⟨{ env := E1, out := st.out, heap := st.heap ++ [HeapObj.fields fs1], frames := st.frames }, ?_, rfl⟩
     rw [Int.fdiv_eq_ediv_of_nonneg _ (by omega), show (xs.length : Int) + n - 1 = xs.length + (n - 1) by omega]
   obtain ⟨S2, hb, ho⟩ := hb
@@ -120,7 +121,7 @@ theorem windows_call (k pa : Nat) (xs : List Value) (n : Int) (c : Ctx) (st : St
     ∃ st', table esMs (k + 5) "windows" [.ref "Array" pa, .int n] c st =
       (.ok (.int (max (xs.length + 1 - n) 0)), st') ∧ st'.out = st.out := by
   let E1 : Env := [("a", Value.ref "Array" pa), ("n", .int n)]
-  obtain ⟨fs1, hmk, hg1, hr1, hm1, hg⟩ := arr_each_cons_enumr (ms := esMs) (k := k + 2) (b := pa) (c := c) (n := n)
+  obtain ⟨fs1, hmk, hg1, hr1, hm1, hg, hu1⟩ := arr_each_cons_enumr_sized (ms := esMs) (k := k + 2) (b := pa) (c := c) (n := n)
     (st := { env := E1, out := st.out, heap := st.heap, frames := st.frames }) esMs_free (esMs_nodef _ (by simp)) hn
     (by omega)
   have hl' : ((xs.length : Nat) : Int) < 2 ^ 61 := by exact_mod_cast hl
@@ -137,7 +138,7 @@ theorem windows_call (k pa : Nat) (xs : List Value) (n : Int) (c : Ctx) (st : St
     rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
     simp only [methodKey, show ("Enumerator" ++ "#" ++ "size") = "Enumerator#size" from rfl]
     rw [enumr_cons_size_arr (k := k + 2) (esMs_nodef _ (by simp)) hg1 hr1 hm1 hg (arrGet_append_list ha _)
-      (fits_small (by omega) (by omega)) (fits_small (by omega) (by omega))]
+      (fits_small (by omega) (by omega)) (fits_small (by omega) (by omega)) hu1]
     refine ⟨{ env := E1, out := st.out, heap := st.heap ++ [HeapObj.fields fs1], frames := st.frames }, ?_, rfl⟩
     rw [show (xs.length : Int) + 1 - n = xs.length + (1 - n) by omega]
   obtain ⟨S2, hb, ho⟩ := hb

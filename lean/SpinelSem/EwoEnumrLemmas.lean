@@ -75,7 +75,7 @@ theorem ewo_enumr_chunkStopsETXSG {B X : Prop} {W T : Nat → Prop} {SR TR : Hea
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 12 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[12]'_ = enumrCallE true ("each_with_object", true, true) from rfl,
-    denote_enumrCallE_each_with_object _ rfl hf hrecv (by decide)]
+    denote_enumrCallE_each_with_object _ rfl hf hrecv rfl]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]

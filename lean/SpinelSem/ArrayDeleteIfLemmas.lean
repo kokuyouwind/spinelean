@@ -77,7 +77,7 @@ theorem arr_pop_n_run {mode : IntMode} {st : St} {a : Nat} {ys : List Value} {hp
 
 theorem builtinEnumTarget_aryDeleteIf :
     builtinEnumTarget? "Array#delete_if&" =
-      some (enumMethod "Array" "delete_if" [] [] (.seq (aryKeepE "delete_if" false) .self), true) := by
+      some (enumMethod "Array" "delete_if" [] [] (enumNeedBlockE "delete_if" (.seq (aryKeepE "delete_if" false) .self)), true) := by
   kernel_rfl
 
 theorem arr_delete_if_pure {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx} {st : St} {ub : Blk} {q : Value → Value}
@@ -93,7 +93,7 @@ theorem arr_delete_if_pure {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx
   simp only [blockName, methodKey] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName]
   simp [builtinEnumTarget_aryDeleteIf, invokeBuiltinO, invokeBlockO, enumMethod, Methods.find?]
-  have hpr : (Expr.seq (aryKeepE "delete_if" false) .self).hasProcRet = false := by decide
+  have hpr : (enumNeedBlockE "delete_if" (Expr.seq (aryKeepE "delete_if" false) .self)).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
   simp [aryKeepE, enumNeedBlockE, aryIncE, arySelfAtE, aryKeepEnsureE, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey,
     blockMarker, blockGivenM_run]

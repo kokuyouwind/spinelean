@@ -266,12 +266,13 @@ theorem builtinEnumTarget_intTimes :
     builtinEnumTarget? "Integer#times" = some (enumrMakerM "Integer" ("times", "times", false), false) := by
   kernel_rfl
 
-/-- `n.times`（ブロックなし）は、ヒープの末尾に、`times` を覚えた Enumerator を作る（位置 0）。 -/
-theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
+/-- `times_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem times_enumr_sized {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
     (hr : NoDef ms "Integer#times") :
     ∃ fs, dispatch (table ms (k + 2)) (.int n) "times" [] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
-      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.int n) (.sym "times") .nil 0 none := by
+      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.int n) (.sym "times") .nil 0 none ∧
+      Env.lookup fs enumrUnsized = .nil := by
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hb : isBuiltinMethod "Integer" "times" = false := by decide
@@ -291,9 +292,18 @@ theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms 
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym "times"), ("@%recv", Value.int n)], by simp [fieldsGet],
-    ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
-    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
+  refine ⟨⟨[("@%arg", Value.nil), ("@%meth", Value.sym "times"), ("@%recv", Value.int n)], by simp [fieldsGet],
+    ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩, ?_⟩ <;>
+    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrUnsized, Value.truthy]
+
+/-- `n.times`（ブロックなし）は、ヒープの末尾に、`times` を覚えた Enumerator を作る（位置 0）。 -/
+theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
+    (hr : NoDef ms "Integer#times") :
+    ∃ fs, dispatch (table ms (k + 2)) (.int n) "times" [] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.int n) (.sym "times") .nil 0 none := by
+  obtain ⟨fs, h, hO, -⟩ := times_enumr_sized hms hr
+  exact ⟨fs, h, hO⟩
 
 theorem builtinEnumTarget_intUpto :
     builtinEnumTarget? "Integer#upto" = some (enumrMakerM "Integer" ("upto", "upto", true), false) := by

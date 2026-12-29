@@ -472,11 +472,12 @@ theorem convO_enumr_as (mode : IntMode) (inv : String → List Value → St → 
 theorem isAVH_int_nilClass (h : Heap) (n : Int) : isAVH h (.int n) "NilClass" = false := by
   rw [isAVH_reserved h _ (by decide)]; rfl
 
-/-- `xs.each`（ブロックなし）は、ヒープの末尾に、配列の `each` を覚えた Enumerator を作る（位置 0）。 -/
-theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
+/-- `arr_each_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem arr_each_enumr_sized {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Array" b) "each" [] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
-      ArrEnumAt (st.heap ++ [.fields fs]) st.heap.length b 0 := by
+      ArrEnumAt (st.heap ++ [.fields fs]) st.heap.length b 0 ∧
+      Env.lookup fs enumrUnsized = .nil := by
   obtain ⟨h1, h2, h3⟩ := hms "Array#each" (by decide)
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   simp [dispatch, dispatchO]
@@ -495,9 +496,17 @@ theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : Enu
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym "each"), ("@%recv", Value.ref "Array" b)], by simp [fieldsGet],
-    ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
-    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
+  refine ⟨⟨[("@%arg", Value.nil), ("@%meth", Value.sym "each"), ("@%recv", Value.ref "Array" b)], by simp [fieldsGet],
+    ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩, ?_⟩ <;>
+    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrPos, enumrDone, enumrHasPeek, enumrUnsized, Value.truthy]
+
+/-- `xs.each`（ブロックなし）は、ヒープの末尾に、配列の `each` を覚えた Enumerator を作る（位置 0）。 -/
+theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
+    ∃ fs, dispatch (table ms (k + 2)) (.ref "Array" b) "each" [] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      ArrEnumAt (st.heap ++ [.fields fs]) st.heap.length b 0 := by
+  obtain ⟨fs, h, hO, -⟩ := arr_each_enumr_sized hms
+  exact ⟨fs, h, hO⟩
 
 /-- `rescue StopIteration` は StopIteration を捕まえる（ヒープによらない）。 -/
 theorem stopIter_catches (heap : Heap) :

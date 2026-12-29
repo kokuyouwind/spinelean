@@ -121,7 +121,7 @@ theorem arr_ewi_packSeqR {ms : Methods} {a b : Nat} {fs : List (String × Value)
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[9]'_ = enumrCallE true ("each_with_index", false, true) from rfl,
-    denote_enumrCallE_each_with_index _ rfl hf hrecv (by decide)]
+    denote_enumrCallE_each_with_index _ rfl hf hrecv rfl]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
@@ -187,7 +187,7 @@ theorem range_ewi_packSeqR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[9]'_ = enumrCallE true ("each_with_index", false, true) from rfl,
-    denote_enumrCallE_each_with_index _ rfl hf hrecv (by decide)]
+    denote_enumrCallE_each_with_index _ rfl hf hrecv rfl]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_range]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
@@ -247,7 +247,9 @@ theorem arr_ewi_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value)
   have i3 : isAV (Value.ref "Array" b) "Array" = true := by rfl
   have pm : patsMatch c.mode (Value.sym "each_with_index") [CasePat.sym "each_slice", CasePat.sym "each_cons"] = .ok false := by
     cases c.mode <;> rfl
-  simp [r1, r2, r3, i1, i2, i3]
+  have pm2 : patsMatch c.mode (Value.sym "each_with_index") (enumrChangeNames.map CasePat.sym) = .ok false := by
+    cases c.mode <;> rfl
+  simp [r1, r2, r3, i1, i2, i3, pm2, Except.map, pickM, catchRetO, rubym]
 
 theorem arr_ewi_nextOkNil {ms : Methods} {a b : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)

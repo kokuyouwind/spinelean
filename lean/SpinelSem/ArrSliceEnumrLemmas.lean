@@ -67,7 +67,7 @@ theorem arr_slice_enumr_chunkStopsE {W : Nat → Prop} {ms : Methods} {k b p n :
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 10 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[10]'_ = enumrCallE true ("each_slice", true, false) from rfl,
-    denote_enumrCallE_each_slice _ rfl hf' hrecv (by decide)]
+    denote_enumrCallE_each_slice _ rfl hf' hrecv rfl]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg,
     denoteArgs_cons, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]

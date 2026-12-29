@@ -108,7 +108,7 @@ theorem hash_ewi_pack_stopsETXIM {B X : Prop} {W : Nat → Prop} {ms : Methods} 
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[9]'_ = enumrCallE true ("each_with_index", false, true) from rfl,
-    denote_enumrCallE_each_with_index _ rfl hf' hrecv (by decide)]
+    denote_enumrCallE_each_with_index _ rfl hf' hrecv rfl]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_hash_enum _ _ (by decide)]

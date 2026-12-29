@@ -235,7 +235,7 @@ theorem arr_cons_pack_unfold {ms : Methods} {k b p : Nat} {n : Int} {fs : List (
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 11 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[11]'_ = enumrCallE true ("each_cons", true, false) from rfl,
-    denote_enumrCallE_each_cons _ rfl hf hrecv (by decide)]
+    denote_enumrCallE_each_cons _ rfl hf hrecv rfl]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg,
     denoteArgs_cons, denoteArgs_nil, List.lookup]
   rw [sendBlock_array_enum _ _ (by decide)]

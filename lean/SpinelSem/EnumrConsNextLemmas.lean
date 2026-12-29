@@ -160,7 +160,7 @@ def consBlkE : Expr :=
 
 /-- Enumerator の `each_cons` の本体（Enumerable の `each_cons` の `each` を `%each_pack` にし、ブロックなしなら Enumerator を作る形）。 -/
 def enumrEachConsBody : Expr :=
-  enumSizeArgE "each_cons" "invalid size" (.ite .blockGiven
+  .seq (.assign "%mixed" .nil) <| enumSizeArgE "each_cons" "invalid size" (.ite .blockGiven
     (.seq (.assign enumR (.arr []))
       (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar] consBlkE) .self))
     (enumrNewE "each_cons" (.var cmpA)))
@@ -688,7 +688,7 @@ theorem enumr_each_cons_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} {
   simp only [blockM, methodKey]
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   let q0 := st.heap.length
-  let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
+  let E1 : Env := [("%r", .ref "Array" q0), ("%mixed", .nil), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
     { mode := c.mode, fuel := c.fuel, blk := some Y })
   let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
@@ -782,7 +782,7 @@ theorem enumr_cons_pack_unfold {ms : Methods} {k a b : Nat} {n : Int} {fs : List
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 11 (by decide)]
   rw [show (enumrKinds.map (enumrCallE true))[11]'_ = enumrCallE true ("each_cons", true, false) from rfl,
-    denote_enumrCallE_each_cons _ rfl hf hrecv (by decide)]
+    denote_enumrCallE_each_cons _ rfl hf hrecv rfl]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg,
     denoteArgs_cons, denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
