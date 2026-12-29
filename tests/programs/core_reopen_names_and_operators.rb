@@ -31,5 +31,5 @@ p label(1), "s".label(2)
 begin
   3.label(4)
 rescue NoMethodError => e
-  puts e.message
+  puts e.class
 end
