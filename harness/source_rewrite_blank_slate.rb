@@ -27,7 +27,7 @@ module SourceRewrite
       @blanks = {}
       @nodes.grep(Prism::ClassNode).each { |n| @blanks[n.name] = n if blank?(n) }
       return if @blanks.empty?
-      raise GiveUp if code.match?(HIDDEN) || @blanks.values.any? { |c| !readable?(c) }
+      raise GiveUp if (plain_execs? ? code.gsub(/\.instance_exec\b/n, "") : code).match?(HIDDEN) || @blanks.values.any? { |c| !readable?(c) }
 
       @tops = @nodes.grep(Prism::DefNode).select { |n| n.receiver.nil? && enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil? }.map(&:name)
       raise GiveUp if @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::DefinedNode, Prism::CallNode, Prism::WhenNode).any? { |n| root?(n) || hidden_use?(n) }
@@ -64,6 +64,23 @@ module SourceRewrite
           when Prism::ConstantWriteNode then constant?(d.value)
           end
         end
+    end
+
+    # 名前がクラスの定義にしか出てこないクラスか。値は1つも作れない
+    def unmade?(k)
+      (@unmade ||= {}).fetch(k) do
+        @unmade[k] = members(@blanks[k]).none?(Prism::ConstantWriteNode) && !hooks? && @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).none? { |n| n.name == k && !n.equal?(@blanks[k].constant_path) } &&
+                     !code.match?(/\b(?:subclasses|constants)\b/n)
+      end
+    end
+
+    # `x.instance_exec(…) { … }` のブロックが、どれも self を使わないか
+    def plain_execs?
+      @nodes.grep(Prism::CallNode).select { _1.name == :instance_exec }.all? do |n|
+        n.receiver && n.block.is_a?(Prism::BlockNode) && descendants(n.block).none? do |x|
+          x.is_a?(Prism::SelfNode) || x.is_a?(Prism::DefNode) || x.is_a?(Prism::CallNode) && x.receiver.nil? || x.class.name.match?(/InstanceVariable|ClassVariable|Constant|Yield|Super|Class|Module/)
+        end
+      end
     end
 
     def members(c) = c.body&.body || []
@@ -193,7 +210,7 @@ module SourceRewrite
       # NoMethodError を投げる定義を足した
       return if IMPLICIT.include?(n.name) && n.arguments.nil? && n.block.nil?
 
-      lacking = @blanks.keys.reject { |k| chain(k).any? { |u| @names[u].include?(n.name) } }
+      lacking = @blanks.keys.reject { |k| unmade?(k) || chain(k).any? { |u| @names[u].include?(n.name) } }
       return if lacking.empty?
       raise GiveUp if heredocs_in?(n.receiver) || n.name == :== || (n.arguments && !n.arguments.arguments.all? { |a| read_only?(a) || a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) || (a.is_a?(Prism::KeywordHashNode) && a.elements.all? { |e| e.is_a?(Prism::AssocNode) && read_only?(e.key) && read_only?(e.value) }) })
 

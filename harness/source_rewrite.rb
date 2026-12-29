@@ -2266,6 +2266,7 @@ require_relative "source_rewrite_respond"
 require_relative "source_rewrite_ruby_constants"
 require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_self_calls"
+require_relative "source_rewrite_self_receivers"
 require_relative "source_rewrite_self_redefine"
 require_relative "source_rewrite_send"
 require_relative "source_rewrite_short_forms"
@@ -2289,6 +2290,7 @@ require_relative "source_rewrite_to_ary"
 require_relative "source_rewrite_to_proc"
 require_relative "source_rewrite_top_names"
 require_relative "source_rewrite_unblocked"
+require_relative "source_rewrite_uncalled"
 require_relative "source_rewrite_unfrozen_literals"
 require_relative "source_rewrite_unused_blocks"
 require_relative "source_rewrite_value_constants"
@@ -2303,6 +2305,8 @@ module SourceRewrite
     BlockDeliveryPass,   # 組み込みのメソッドが lambda とブロックに値を渡すときの、渡し方の違い（source_rewrite_block_delivery.rb。どの読み方でもはじめに使う）
     ProcValuePass,       # Proc の値に、引数の形で決まることを尋ねる書き方（source_rewrite_proc_values.rb。上と同じ）
     UnfrozenLiteralPass, # `# frozen_string_literal: false` のファイルの文字列リテラル（source_rewrite_unfrozen_literals.rb。上と同じ）
+    UncalledPass,        # だれも呼ばない `class Object; private def raise(*a) = …; end`（source_rewrite_uncalled.rb。ほかの段が raise を足す前に）
+    SelfReceiverPass,    # クラスの中の `self.f(1)` で、f がトップレベルの def のもの（source_rewrite_self_receivers.rb）
     ParameterShapePass,  # 2度書いた引数 `|_a, _a|` と、書いた並びのわかる `parameters`（source_rewrite_parameter_shapes.rb）
     SelfCallPass,        # `__method__`・`fail`・`pp x`・`equal?(x)`・`H = Hash; H.new`（source_rewrite_self_calls.rb。`alias` の写しを作る前に）
     RaiseFormPass,       # `raise(cause: c)`・`raise(**h)`・`raise(*a, &b)` など（source_rewrite_raise_forms.rb）
