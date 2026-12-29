@@ -2185,6 +2185,7 @@ require_relative "source_rewrite_lists"
 require_relative "source_rewrite_literal_forms"
 require_relative "source_rewrite_literal_sends"
 require_relative "source_rewrite_main_ivars"
+require_relative "source_rewrite_main_methods"
 require_relative "source_rewrite_main_self"
 require_relative "source_rewrite_many_procs"
 require_relative "source_rewrite_marshal"
@@ -2224,6 +2225,7 @@ require_relative "source_rewrite_random_draws"
 require_relative "source_rewrite_range_new"
 require_relative "source_rewrite_range_values"
 require_relative "source_rewrite_range_walk"
+require_relative "source_rewrite_record_aliases"
 require_relative "source_rewrite_record_class"
 require_relative "source_rewrite_record_members"
 require_relative "source_rewrite_redo"
@@ -2274,6 +2276,7 @@ module SourceRewrite
     SelfCallPass,        # `__method__`・`fail`・`pp x`・`equal?(x)`・`H = Hash; H.new`（source_rewrite_self_calls.rb。`alias` の写しを作る前に）
     RaiseFormPass,       # `raise(cause: c)`・`raise(**h)`・`raise(*a, &b)` など（source_rewrite_raise_forms.rb）
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
+    RecordAliasPass,     # `class << Row; alias saved []; end` のある Struct・Data のクラスを、ふつうのクラスに（source_rewrite_record_aliases.rb。Struct・Data を読む段の前に）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
     ForPass,             # `def each(&k)` のあるファイルの `for`（source_rewrite_for.rb）
     SafeCallPass,        # `x&.f`（source_rewrite_small_calls.rb）
@@ -2311,6 +2314,7 @@ module SourceRewrite
     ExitHookPass,        # `at_exit { … }` と `END { … }`（source_rewrite_exit_hooks.rb）
     DefinedPass,         # `defined?(X)`・`defined?(o.f)` など（source_rewrite_defined.rb）
     SyncPass,            # `SizedQueue`・`ConditionVariable`・`Monitor` と、Queue の `timeout:` など（source_rewrite_sync.rb）
+    MainMethodPass,      # 同じ名前のトップレベルの def もある、main の `def self.f`（source_rewrite_main_methods.rb）
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
     BlankNewPass,        # `BasicObject.new`（source_rewrite_blank_slate.rb。下の段が例外の message を読む前に）
@@ -2384,6 +2388,7 @@ module SourceRewrite
     LacksPass,           # 受け手が持たないメソッドの呼び出し（source_rewrite_lacks.rb）
     MixinDefaultPass,    # each のない Enumerable と、<=> のない Comparable（source_rewrite_mixin_defaults.rb）
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
+    ClassNamePass,       # （2回目。上の段が private などを消した後の `K.send(:f)`）
     ProcSamePass,        # 別々に作った Proc どうしの `equal?`（source_rewrite_proc_same.rb）
     CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）

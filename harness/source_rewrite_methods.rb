@@ -399,9 +399,34 @@ module SourceRewrite
       sizes[0] if sizes.size == 1 && !sizes[0].negative?
     end
 
-    # f の `to_proc` の値
+    # `m.to_proc` した値に、引数の名前を聞くことがあるか
+    def names_asked?
+      return @names_asked unless @names_asked.nil?
+
+      asks = @nodes.grep(Prism::CallNode).select { |n| n.name == :parameters && !made_here?(n.receiver) }
+      flows = @nodes.grep(Prism::CallNode).select { |n| n.name == :to_proc && n.receiver && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && %i[call arity lambda?].include?(up.name)) }
+      @names_asked = used?("parameters") && flows.any? && (asks.any? || code.match?(/:parameters|&:/n))
+    end
+
+    # e が、`o.method(:f)` を返すだけの def の呼び出しか
+    def made_here?(e)
+      return false unless e.is_a?(Prism::CallNode) && e.receiver.nil?
+
+      ds = @nodes.grep(Prism::DefNode).select { _1.name == e.name }
+      ds.size == 1 && (b = ds[0].body).is_a?(Prism::StatementsNode) && ds[0].receiver.nil? && method_only?(b.body.last) && descendants(b).none?(Prism::ReturnNode)
+    end
+
+    def method_only?(e)
+      case e
+      when Prism::IfNode then [e.statements, e.subsequent].all? { |x| x = x.statements if x.is_a?(Prism::ElseNode); x.is_a?(Prism::StatementsNode) && method_only?(x.body.last) }
+      when Prism::CallNode then e.name == :method && !e.receiver.nil?
+      when Prism::IntegerNode, Prism::NilNode then true
+      end
+    end
+
+    # f の `to_proc` の値。代わりの lambda は引数の名前が違うので、`parameters` を聞くファイルでは作らない
     def fixed_builtin(f)
-      return "nil" if fixed_size(f).nil? || blocks?
+      return "nil" if fixed_size(f).nil? || blocks? || names_asked?
 
       as = Array.new(fixed_size(f)) { "x#{_1}" }
       "->(#{as.join(", ")}) { (#{SendPass::ARM}; #{operator?(f) ? send_text("o", f, as) : "o.#{f}(#{as.join(", ")})"}) }"
@@ -541,7 +566,7 @@ module SourceRewrite
       va = blocks? ? "->(a, b) { b ? #{body["&b"]} : #{body[""]} }" : "->(a) { #{body[""]} }"
       args = Array.new(min) { "x#{_1}" }.join(", ")
       # `to_proc` した値にブロックを渡して呼ぶと、渡らない
-      fixed = opt.zero? && !rest && !blocks? && !open ? "->(#{args}) { #{call.call(args, "")} }" : "nil"
+      fixed = opt.zero? && !rest && !blocks? && !open && !(min.positive? && names_asked?) ? "->(#{args}) { #{call.call(args, "")} }" : "nil"
       bind = owner.is_a?(Symbol) ? "->(x) { x.is_a?(#{owner}) ? #{@made[[owner, f]][0]}(x) : #{class?(owner) ? "raise(TypeError, \"bind argument must be an instance of #{owner}\")" : oom("bind of a method of a module to an object without it")} }" : nil
       # キーワードを受け取らないメソッドには、Hash にして最後の引数で渡る
       with = open ? keyword_sets.map { |ks| "h.keys == [#{ks.map { ":#{_1}" }.join(", ")}] ? #{arms(min, opt, rest, "", needed) { |as, b| call.(as, b, *ks) }} : " }.join + oom("these keyword arguments") : "(a = a + [h]; #{body.("")})"

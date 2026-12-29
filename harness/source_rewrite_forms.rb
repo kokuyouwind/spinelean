@@ -534,7 +534,7 @@ module SourceRewrite
     include AddressText
 
     # クラスの名前や、メソッドのありかを見せるもの
-    SHOWN = /\b(?:singleton_class|singleton_methods|define_singleton_method|singleton_method|clone|dup|instance_eval|instance_exec|class_eval|ancestors|instance_methods|methods|public_methods|source_location|method_missing|respond_to_missing\?|instance_of\?|prepend|remove_method|Marshal|super_method|Ractor|ObjectSpace)(?!\w)|class\s*<<(?!\s*(?:self\b|[A-Z]))/n
+    SHOWN = /\b(?:singleton_class|singleton_methods|define_singleton_method|singleton_method|instance_eval|instance_exec|class_eval|ancestors|instance_methods|methods|public_methods|source_location|method_missing|respond_to_missing\?|instance_of\?|remove_method|Marshal|super_method|Ractor|ObjectSpace)(?!\w)|class\s*<<(?!\s*(?:self\b|[A-Z]))/n
 
     private
 
@@ -544,7 +544,7 @@ module SourceRewrite
       return if defs.empty?
 
       # `def C.f` は、クラスを開いて書く `def self.f` と同じ。ほかの形は、別のクラスやトップレベルの def にするので、その違いが見えないときだけ
-      shown = code.match?(SHOWN) || @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend && !n.receiver.nil? && !n.receiver.is_a?(Prism::ConstantReadNode) }
+      shown = code.match?(SHOWN) || shown_copy?(defs) || @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend && !n.receiver.nil? && !n.receiver.is_a?(Prism::ConstantReadNode) }
       groups = defs.group_by { |d| d.receiver.is_a?(Prism::SelfNode) ? :self : d.receiver.respond_to?(:name) ? d.receiver.name : nil }
       left = groups.reject do |name, ds|
         case ds[0].receiver
@@ -553,6 +553,39 @@ module SourceRewrite
         end
       end
       objects(left) unless shown || code.match?(/\bsuperclass\b|\bsubclasses\b/n)
+    end
+
+    # `o.dup`・`o.clone` のほかの写し（どのオブジェクトの写しかわからない）か、値への `prepend` があるか
+    def shown_copy?(defs)
+      objects = defs.filter_map { |d| d.receiver.name if d.receiver.is_a?(Prism::LocalVariableReadNode) }
+      return true if @nodes.grep(Prism::SymbolNode).any? { |n| %w[dup clone prepend].include?(n.unescaped) }
+
+      @nodes.grep(Prism::CallNode).any? do |n|
+        case n.name
+        when :prepend then n.receiver || ![Prism::ClassNode, Prism::ModuleNode].any? { @parent[@parent[n]].is_a?(_1) }
+        when :dup, :clone then !(n.receiver.is_a?(Prism::LocalVariableReadNode) && objects.include?(n.receiver.name) && n.arguments.nil? && n.block.nil? && !n.safe_navigation? && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).nil?)
+        end
+      end
+    end
+
+    # 足したクラスの値 o の写し。`dup` は足したメソッドを写さないので、元のクラス up の新しい値。`clone` は写すので、足したクラス c の新しい値。インスタンス変数があるものは扱わない
+    def copies(name, c, up, w, ds)
+      @nodes.grep(Prism::CallNode).select { |n| %i[dup clone].include?(n.name) && n.receiver.name == name }.each do |n|
+        # clone は、そのときまでに足したメソッドを写す
+        raise GiveUp if n.name == :clone && ds.any? { |d| d.location.start_offset > n.location.start_offset }
+        raise GiveUp if [*lineage(up, w), *ds].any? { |k| descendants(k).any? { |x| x.class.name.include?("InstanceVariable") || x.is_a?(Prism::DefNode) && x.name.start_with?("initialize") || x.is_a?(Prism::CallNode) && x.name.start_with?("attr") } } || code.match?(/instance_variable_set|\bfr(?:ee|o)ze/n)
+
+        @edits[n] = -> { "#{n.name == :clone ? c : up}.new" }
+      end
+    end
+
+    # up とその上のクラスの本体。include したモジュールも見る
+    def lineage(up, at)
+      return [] if up == :Object
+
+      cs = opened(up, at)
+      mixed = cs.flat_map { |c| descendants(c).select { |n| n.is_a?(Prism::CallNode) && %i[include prepend].include?(n.name) } }.any?
+      cs + (mixed ? @nodes.grep(Prism::ModuleNode) : []) + cs.filter_map(&:superclass).flat_map { lineage(_1.name, at) }
     end
 
     # `def o.f`。書き換えられなければ、ここで足した書き換えだけを取り消す
@@ -624,6 +657,7 @@ module SourceRewrite
       home = up == :Object ? @root.statements.body[0] : opened(up, w)[0]
       @heads[home] << head
       @edits[w] = -> { "#{name} = #{c}".b + render(w.value.receiver.location.end_offset, w.value.location.end_offset, w.value.compact_child_nodes - [w.value.receiver]) }
+      copies(name, c, up, w, ds)
       ds.each { |d| @edits[d] = -> { "class #{c}; def ".b + inside(d) + "; end".b } }
     end
 
@@ -632,10 +666,16 @@ module SourceRewrite
       at = home.location.start_offset
       early = @nodes.grep(Prism::CallNode).select { |n| n.location.start_offset < at }
       loose = early.reject { |n| enclosing(n, Prism::DefNode) }
+      # 定義の外の `x.class`・`x.to_s` は、クラスを作る前に動き終わるので、書き換えない（early_class?）
+      early = early.reject { |n| early_class?(n, at) }
       # 定義のほかに何も呼ばなければ、def の中身は動かない
       early = loose if loose.all? { |n| DEFINING.include?(n.name) || %i[undef_method remove_method].include?(n.name) || n.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[n.name] == n.receiver.name }
       early.none? { |n| %i[class to_s].include?(n.name) }
     end
+
+    def hidden_at?(c, n) = @heads.none? { |home, heads| heads.any? { _1.start_with?("class #{c};", "class #{c} ") } && early_class?(n, home.location.start_offset) }
+
+    def early_class?(n, at) = %i[class to_s].include?(n.name) && n.location.start_offset < at && enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).nil?
 
     def object_new?(v) = v.is_a?(Prism::CallNode) && v.name == :new && v.receiver.is_a?(Prism::ConstantReadNode) && v.receiver.name == :Object && v.arguments.nil? && v.block.nil?
 

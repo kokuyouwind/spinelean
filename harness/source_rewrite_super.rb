@@ -270,10 +270,15 @@ module SourceRewrite
       return true if @types[o.name].is_a?(Prism::ModuleNode) || s.block || enclosing(s, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode) != d
       return true if s.is_a?(Prism::ForwardingSuperNode) && d.parameters && (d.parameters.rest || d.parameters.keyword_rest)
 
-      return true if d.name == :initialize && value_used?(s)
+      return true if d.name == :initialize && value_used?(s) || aliased?(d)
 
       ys = nexts(o, d.name).map(&:last).uniq
       ys.empty? || ys.any?(Symbol) || ys.any? { |y| @types[y.name].is_a?(Prism::ModuleNode) || takes_block?(definition(y, d.name)) }
+    end
+
+    # 同じ本体の `alias g f` は、読む側が f の本体を写して作る。写しの中の super は、g でなく f の次のメソッドを呼ぶ
+    def aliased?(d)
+      @parent[d].is_a?(Prism::StatementsNode) && @parent[d].body.any? { |n| n.location.start_offset > d.location.start_offset && (n.is_a?(Prism::AliasMethodNode) ? n.old_name.slice : n.is_a?(Prism::CallNode) && n.name == :alias_method && n.arguments&.arguments&.[](1)&.slice).to_s.delete_prefix(":") == d.name.to_s }
     end
 
     def definition(o, name) = @defs[[o, name]][0]
@@ -294,7 +299,7 @@ module SourceRewrite
       o = owner(d)
       found = nexts(o, d.name)
       ys = found.map(&:last).uniq
-      return @rewritten[d] = "super" if !direct && plain?(d, o, ys)
+      return @rewritten[d] = "super" if !direct && !aliased?(d) && plain?(d, o, ys)
 
       @rewritten[d] = target(d, o, found, ys)
       ys.grep(Owner).each { |y| rename(definition(y, d.name)) }

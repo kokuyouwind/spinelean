@@ -1133,7 +1133,9 @@ module SpinelAst
     # 呼ばれうるトップレベルのメソッドと、このファイルで self になりうる組み込みのクラス
     @nonmain_tops = nonmain_top_methods(stmts)
     @self_classes = builtin_self_classes(stmts)
+    @class_selves = stmts.grep(Prism::ClassNode).any? { |c| find_nodes(c) { |d| d.is_a?(Prism::DefNode) && d.receiver.is_a?(Prism::SelfNode) || d.is_a?(Prism::SingletonClassNode) }.any? }
     @in_nonmain_top = false
+    @early_names = early_names(stmts)
     # Proc にとらえられる変数: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
@@ -2205,6 +2207,46 @@ module SpinelAst
     nodes.flat_map { |n| find_nodes(n, Prism::CallNode) { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? } }.map { |c| c.name.to_s }.uniq
   end
 
+  # 後に書いたトップレベルの def を、変数のように書いて（`f`）呼ぶところ（CRuby は NameError、意味論は NoMethodError にする）と、
+  # ブロックを付けて（`f { … }`）呼ぶところ（意味論の例外の文は、名前が `f&` になる）。EarlyNamePass が例外を起こす式にする（def が動いたかを見る `$__sr_def_f ? f : raise(…)` の中は、もう分かれている）
+  def early_names(stmts)
+    out = {}.compare_by_identity
+    # 名前が `f&` になるのは文だけなので、例外を受け取らないファイルでは変わらない
+    caught = nil
+    firsts = stmts.each_with_index.filter_map { |s, i| [s.name, i] if s.is_a?(Prism::DefNode) && s.receiver.nil? }.reverse.to_h
+    stmts.first(firsts.values.max || 0).each_with_index do |s, i|
+      early_calls(s) do |n|
+        next unless (firsts[n.name] || 0) > i
+
+        caught = stmts.any? { |x| find_nodes(x) { |c| c.is_a?(Prism::RescueNode) || c.is_a?(Prism::RescueModifierNode) }.any? } if caught.nil? && !n.variable_call?
+        out[n] = true if n.variable_call? ? !hidden_early?(n, stmts, firsts) : caught
+      end
+    end
+    out
+  end
+
+  # `Fiber.new { f }` の f で、起きた例外が NameError か NoMethodError かが見えないか。def より前の resume を全部、例外を変数に
+  # 受け取らない `begin … rescue NameError` で囲んでいるとき。`f` の書き方が変わると、Fiber の中の呼び出しとして読めなくなる
+  def hidden_early?(n, stmts, firsts)
+    before = stmts.first(firsts[n.name]).reject { |s| s.is_a?(Prism::ClassNode) && s.name.start_with?("Fiber") }
+    calls = before.flat_map { |s| find_nodes(s) { |c| c.is_a?(Prism::CallNode) && %i[resume transfer].include?(c.name) } }
+    guarded = before.flat_map { |s| find_nodes(s) { |c| c.is_a?(Prism::BeginNode) && quiet_rescue?(c.rescue_clause) } }.flat_map { |b| find_nodes(b.statements) { true } }
+    fibers = before.flat_map { |s| find_nodes(s) { |c| c.is_a?(Prism::CallNode) && c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :Fiber } }
+    calls.any? && calls.all? { |c| guarded.any? { _1.equal?(c) } } && fibers.any? { |f| find_nodes(f) { _1.equal?(n) }.any? }
+  end
+
+  def quiet_rescue?(r)
+    r && r.reference.nil? && r.subsequent.nil? && (r.exceptions.empty? || r.exceptions.map(&:slice) == ["NameError"]) && !find_nodes(r) { |g| g.is_a?(Prism::GlobalVariableReadNode) && g.name == :$! }.any?
+  end
+
+  def early_calls(n, &)
+    return if [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefinedNode].any? { n.is_a?(_1) }
+    return if n.is_a?(Prism::IfNode) && n.predicate.is_a?(Prism::GlobalVariableReadNode) && n.predicate.name.start_with?("$__sr_def_")
+
+    yield n if n.is_a?(Prism::CallNode) && (n.variable_call? || n.receiver.nil? && n.block)
+    n.compact_child_nodes.each { early_calls(_1, &) }
+  end
+
   # self が main でないところから（直接か、ほかのトップレベルのメソッドを通して）レシーバなしで呼ばれうるトップレベルのメソッド。
   # self が main でないところは、クラス・モジュールの本体と、Struct.new・Data.define のブロックの中の def
   # （ブロックと Proc の self は書いた場所の self なので、書いた場所で数える）
@@ -2251,7 +2293,9 @@ module SpinelAst
     if @class_methods.include?(name) then "a class or a module in this file"
     elsif @module_defs.keys.any? { |m| module_function_names(m).include?(name) } then "a module in this file"
     elsif @exec_used && @in_nonmain_top && @top_methods.include?(name) && SourceRewrite::BUILTIN[name.to_sym] then "a builtin object that instance_exec makes self"
-    else @self_classes.find { |k| CoreMethods::SELF_CLASSES.fetch(k).include?(name) }
+    elsif (k = @self_classes.find { |c| CoreMethods::SELF_CLASSES.fetch(c).include?(name) }) then k
+    # クラスの関数と本体の文、そこから呼ばれうるトップレベルのメソッドの self は、クラス
+    elsif (@ctx ? @ctx[:mod] : @class_selves) && CoreMethods::SELF_CLASSES.fetch("Module").include?(name) then "Module"
     end
   end
 
@@ -3060,7 +3104,11 @@ module SpinelAst
       end
     # 値を作るだけの文
     when Prism::SymbolNode, Prism::IntegerNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then []
-    else raise Unsupported, "class body #{n.class} (#{loc(n)})"
+    else
+      # 空の `class << self; end`
+      return [] if n.is_a?(Prism::SingletonClassNode) && n.expression.is_a?(Prism::SelfNode) && n.body.nil?
+
+      raise Unsupported, "class body #{n.class} (#{loc(n)})"
     end
   end
 
@@ -4012,12 +4060,21 @@ module SpinelAst
   def case_option_call(node)
     return if @enc_root.nil? || node.receiver.nil? || node.safe_navigation? || @safe_recv.key?(node.receiver)
     args = node.arguments&.arguments || []
-    return if args.empty? || node.block || @class_methods.include?(node.name.to_s) || node.receiver.is_a?(Prism::SymbolNode)
+    return if args.empty? || node.block || node.receiver.is_a?(Prism::SymbolNode)
+    own = @class_methods.include?(node.name.to_s)
+    # String が持つことになる自作の定義と、自作のクラスの self には、引数をそのまま渡す
+    return if own && node.receiver.is_a?(Prism::SelfNode)
+    return if own && %w[String Comparable Object Kernel BasicObject].any? { |c| @class_nodes.key?(c) || @module_defs.key?(c) }
     return if args.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || args.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped != "turkic" }
     @enc_info ||= StringEncoding.new(@enc_root)
     return if @enc_info.of(node.receiver) == :u && @enc_info.string?(node.receiver)
     return if own_class_function?(node)
-    { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: args.map { conv_call("%case_opt", expr(_1)) } }
+    guarded = { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: args.map { conv_call("%case_opt", expr(_1)) } }
+    return guarded if !own || @enc_info.string?(node.receiver)
+    # 同じ名前のメソッドを持つ自作のクラスの値かもしれなければ、String のときだけ通す
+    raise Unsupported, "#{node.name}(:turkic) of a value that may be a String (#{loc(node)})" unless [Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode].any? { node.receiver.is_a?(_1) }
+
+    { t: "if", cond: { t: "is_a", recv: expr(node.receiver), class: "String" }, then: guarded, else: guarded.merge(args: args.map { expr(_1) }) }
   end
 
   # 値がいつも同じオブジェクトになる2つの式か。同じ変数を2回読む式と、その `string`（MatchData と StringIO。どちらも自分の String を返す）
@@ -4789,6 +4846,7 @@ module SpinelAst
   # ブロックつきの呼び出し。組み込みの each・map・times（引数なし）と、ユーザー定義のクラスのメソッド。
   # クラスの中でレシーバなしに書いたメンバーの呼び出しは self.m と同じ
   def block_call(node)
+    raise Unsupported, "#{node.name} before its definition (#{loc(node)})" if @early_names.key?(node)
     return re_last_block(node) if re_last_block?(node)
     re_setter_check(node)
     raise Unsupported, "match with a block in a method that reads $~ (#{loc(node)})" if @re_scope && node.name == :match
@@ -5460,6 +5518,7 @@ module SpinelAst
       if (r = class_self_call(name, args, node))
         return r
       end
+      raise Unsupported, "#{name} before its definition (#{loc(node)})" if @early_names.key?(node)
       # 持たないクラスの値では、CRuby は NameError、`self.m` は NoMethodError
       raise Unsupported, "#{name} without a receiver that a class with the module may not have (#{loc(node)})" if node.variable_call? && @ctx && @ctx[:lacked]&.include?(name)
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）

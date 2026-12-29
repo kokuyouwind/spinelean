@@ -39,7 +39,7 @@ module SourceRewrite
 
       @members = {}.compare_by_identity
       @news.each { |n| made(n) }
-      raise GiveUp if own_makers.any? { |d| record_body(d) } || @nodes.grep(Prism::DefNode).any? { |d| lost_super?(d) }
+      raise GiveUp if own_makers.any? { |d| record_body(d) || named_record(d) } || @nodes.grep(Prism::DefNode).any? { |d| lost_super?(d) }
 
       @nodes.each { |n| constant_use(n) }
       with_defs if names_written.include?(:with)
@@ -110,6 +110,12 @@ module SourceRewrite
 
     # `new` か `[]` を定義する関数
     def own_makers = @nodes.grep(Prism::DefNode).select { |d| %i[[] new].include?(d.name) && (d.receiver || enclosing(d, Prism::SingletonClassNode)) }
+
+    # `class << P` の中か `def P.new` の P が指す Data のクラス
+    def named_record(d)
+      r = d.receiver || enclosing(d, Prism::SingletonClassNode).expression
+      record(r) if const_ref?(r)
+    end
 
     # `with` は、自分のクラスの initialize を呼ぶ。クラスごとに、作るクラスの名前を書いて定義する
     def with_defs
