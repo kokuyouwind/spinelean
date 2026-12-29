@@ -35,13 +35,18 @@ module SpinelAst
   end
 
   # クラス・モジュールの本体かクラスの関数で代入する `@x` の名前
-  def class_ivar_names(node, own = false)
-    case node
-    when Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then own = true
-    when Prism::DefNode then own &&= !node.receiver.nil?
+  def class_ivar_names(root)
+    names = []
+    rest = [[root, false]]
+    while (node, own = rest.pop)
+      case node
+      when Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then own = true
+      when Prism::DefNode then own &&= !node.receiver.nil?
+      end
+      names << node.name if own && node.class.name.start_with?("Prism::InstanceVariable") && !node.is_a?(Prism::InstanceVariableReadNode)
+      node.compact_child_nodes.each { rest << [_1, own] }
     end
-    names = own && node.class.name.start_with?("Prism::InstanceVariable") && !node.is_a?(Prism::InstanceVariableReadNode) ? [node.name] : []
-    node.compact_child_nodes.reduce(names) { |a, c| a | class_ivar_names(c, own) }
+    names.uniq
   end
 
   # クラスの関数か、クラス・モジュールの本体に書いたブロックがあるか。その中の self は、環境になければ書いた場所のクラスと読む
