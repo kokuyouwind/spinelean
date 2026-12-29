@@ -14,7 +14,8 @@ module Kernel
     made
   end
   def __sr_to_enum(r, m, *as) = r.to_enum(m, *as)
-  def __sr_to_enum_core(r, m) = r.to_enum(m)
+  # Struct の each・each_pair の代わり（harness/library_sources/core_struct.rb）。`size` はメンバーの数
+  def __sr_to_enum_core(r, m) = r.to_enum(m) { r.size }
   # `size` を計算するブロックは文面に残らないので、`size` は意味論と同じように対象外で止める
   def __sr_to_enum_sized(r, m, *as) = r.to_enum(m, *as) { __sr_out_of_model("size") }
 end

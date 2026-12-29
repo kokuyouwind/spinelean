@@ -51,7 +51,8 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 - Hash・Set・Struct・Data の `hash` を中身から作る
 - 受け手や引数にユーザーのオブジェクトを持つ Enumerator の表示
 - 誤りの修正: 凍結した配列への `a[i] = v` の、負の範囲外の添字（`frozenStoreName`）
-- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`
+- 誤りの修正: `split` に渡した、文面が空白1つで `x` の印のある正規表現（`reSplitProgOf?`）。補題の前提は増えていない
+- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`・`split_space_regexp.rb`
 
 ## 信頼する基盤
 
@@ -63,6 +64,7 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 - `harness/ast_block_twin.rb`: 受け手が Enumerator かもしれない `inspect` は、配列に入れた表示から作る
 - `harness/source_rewrite.rb` の `sent_index`: `send`・`a.[]=(*[i, v])`・Method の値と、Array を継承したクラスのあるファイルの `a[i] = v` は、
   `freeze` のあるファイルでは、添字が負なら対象外で止める
+- `harness/source_rewrite_value_ivars.rb`: 組み込みの値の `@x` の表を読む `__sr_slot` を `__sr_value_slot` に変え、Struct の書き換えの名前と分けた
 - `harness/source_rewrite_value_ops.rb`: String の `sum` に `to_int` を持つ値を渡したら、対象外で止める
 - `harness/library_sources/range_values.rb`: 終わりのない文字列の範囲は、次の文字列を、ブロックを呼ぶ前に作る
 - 検査の土台 `harness/enum_makers_prelude.rb`: 書き換えが置く `__sr_yielder` などの CRuby での定義（信頼する基盤ではない）

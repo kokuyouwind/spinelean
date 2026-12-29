@@ -2023,6 +2023,11 @@ def regexpOf? : Value → Option (String × Int)
 /-- Regexp の値を照合できる形に読む（読めない書き方は none）。 -/
 def reProgOf? (v : Value) : Option ReProg := (regexpOf? v).bind (fun (src, o) => reCompile src o)
 
+/-- `split` の区切りの Regexp。CRuby の `split` は、文面が空白1つの正規表現を、`x` の印があっても空白1文字で分ける
+（`sub`・`scan`・`partition` などでは、`x` の印の空白は空の正規表現）。 -/
+def reSplitProgOf? (v : Value) : Option ReProg :=
+  (regexpOf? v).bind (fun (src, o) => reCompile src (if src = " " then 0 else o))
+
 /-- 組の位置の値。 -/
 def capsVal (caps : ReCaps) : Value :=
   .obj "%caps" (caps.map (fun c => ("", match c with
@@ -17724,7 +17729,7 @@ def strNewElemsRe (s : String) (f : String) (vs : List Value) : Option (List Str
       | none => ["", "", s]))
   | "split", [.obj "Regexp" fs, .int l] =>
     if (intArgErr? l).isSome then none else
-    (prog (.obj "Regexp" fs)).bind (fun p => (reSplitN p cs l).map strs)
+    ((reSplitProgOf? (.obj "Regexp" fs)).filter (·.okOn cs)).bind (fun p => (reSplitN p cs l).map strs)
   | "split", [.str t, .int l] =>
     if t = " " ∨ (intArgErr? l).isSome then strSplitLim s (.str t) l
     else ((rePatOf? (.str t)).bind prog).bind (fun p => (reSplitN p cs l).map strs)
@@ -17941,7 +17946,7 @@ def strAllocO (s : String) (f : String) (vs : List Value) (st : St) (mode : IntM
   -- docs/decisions/2026-12-13-regexp.md: 正規表現の `scan`・`split` と、配列を返す MatchData のメソッド
   | "scan", [.obj "Regexp" fs] => reScanO s (.obj "Regexp" fs) st
   | "split", [.obj "Regexp" fs] =>
-    match reProgOf? (.obj "Regexp" fs) with
+    match reSplitProgOf? (.obj "Regexp" fs) with
     | some p =>
       match (if p.okOn s.toList then reSplit p s.toList else none) with
       | some ts => allocO "Array" (.arr (ts.map (fun t => .str (String.ofList t)))) st
@@ -18607,7 +18612,7 @@ def allocStrsO (ts : List String) (st : St) : Outcome Value :=
 
 /-- 正規表現の `split` と、組のない正規表現の `scan` の要素の並び。 -/
 def reElems (s : String) (f : String) (re : Value) : Option (List String) :=
-  match (reProgOf? re).filter (·.okOn s.toList) with
+  match (if f = "split" then reSplitProgOf? re else reProgOf? re).filter (·.okOn s.toList) with
   | some p =>
     if f = "split" then (reSplit p s.toList).map (·.map String.ofList)
     else if f = "scan" ∧ p.ng = 0 then (reAll p s.toList).map (·.map (fun caps => String.ofList ((capStr s.toList caps 0).getD [])))

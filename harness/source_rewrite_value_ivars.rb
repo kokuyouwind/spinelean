@@ -6,7 +6,7 @@ module SourceRewrite
   # 組み込みの値と、本体のない Struct のオブジェクトのインスタンス変数（docs/decisions/2026-12-29-mark-stops.md）。
   #
   #   h.instance_variable_set(:@tag, 1); x = h.dup
-  #   →  __sr_held_instance_variable_set(h, "@tag", 1); x = (__sr_1 = h; __sr_slot_copy(__sr_1, __sr_1.dup))
+  #   →  __sr_held_instance_variable_set(h, "@tag", 1); x = (__sr_1 = h; __sr_value_slot_copy(__sr_1, __sr_1.dup))
   #
   # 意味論の String・Array・Hash・Struct はインスタンス変数を持たない。値ごとの変数を表に持ち、`equal?` で引く。表を読み書きするのは
   # ReflectionPass と IvarListPass が足す関数で、この段は表と、変数も写す `dup`・`clone`・`merge`・`compact` を用意する。
@@ -14,7 +14,7 @@ module SourceRewrite
     include Prelude
 
     TABLE = "$#{PREFIX}slots".freeze
-    SLOT = "#{PREFIX}slot".freeze
+    SLOT = "#{PREFIX}value_slot".freeze
     KINDS = %w[String Array Hash Struct].freeze
     # 変数も写した、新しい値を返す組み込みのメソッド
     COPIERS = %i[dup clone merge compact].freeze
