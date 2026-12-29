@@ -618,6 +618,16 @@ theorem arr_uniq_blk_call {ms : Methods} {k b : Nat} {xs : List Value} {c : Ctx}
 theorem builtinEnumTarget_arrDeleteBlk : builtinEnumTarget? "Array#delete&" = some (aryDeleteBlkM, true) := by
   kernel_rfl
 
+/-- `%delete_mark(n)`: `delete(n)` と同じで、`n` が要素になければ印 `absentMark` を返す。 -/
+theorem arr_delete_mark_int_run {mode : IntMode} {st : St} {a : Nat} {ns : List Int} (h : arrGet st.heap a = some (ns.map .int)) (n : Int) :
+    arraySendO mode a "%delete_mark" [.int n] st =
+      if n ∈ ns then (.ok (.int n), st.setHeap a (.arr ((ns.filter (fun x => decide (x ≠ n))).map .int))) else (.ok absentMark, st) := by
+  have hd : arraySendO mode a "%delete_mark" [.int n] st = aryDeleteMarkO mode a (ns.map .int) (.int n) st := by
+    simp only [arraySendO, h]
+    rfl
+  rw [hd]
+  by_cases hn : n ∈ ns <;> simp [aryDeleteMarkO, deleteEqE_ints, hn]
+
 /-- **Integer の配列のブロックつきの `delete(n)`**: `n` が要素にあれば、ブロックを呼ばずに `n` に等しい要素を全部取り除いた列を
 その番地に書いて `n` を返す。なければ、ブロックに `n` を渡し、（状態を変えない）ブロックの値 `w` を返す。 -/
 theorem arr_delete_blk_int_call {ms : Methods} {k b : Nat} {ns : List Int} {n : Int} {w : Value} {c : Ctx} {st : St} {ub : Blk}
@@ -629,21 +639,19 @@ theorem arr_delete_blk_int_call {ms : Methods} {k b : Nat} {ns : List Int} {n : 
   rw [table_succ]
   simp only [blockName, methodKey, Methods.find?] at h1 h2 h3 ⊢
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_arrDeleteBlk, invokeBuiltinO, invokeBlockO, Methods.find?]
-  have hinc := arr_include_ints_run (mode := c.mode)
-    (st := { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.int n)], out := st.out, heap := st.heap, frames := st.frames }) rfl ha n
-  have hdel := arr_delete_int_run (mode := c.mode)
-    (st := { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.int n)], out := st.out, heap := st.heap, frames := st.frames }) rfl ha n
+  have hdel := arr_delete_mark_int_run (mode := c.mode)
+    (st := { env := [(blockMarker, Value.bool true), (selfKey, Value.ref "Array" b), (cmpA, Value.int n)], out := st.out, heap := st.heap, frames := st.frames }) ha n
   simp [aryDeleteBlkM, enumMethod, withHomeO, catchRetO,
     Expr.hasProcRet, Expr.hasProcRetList, rubym, denote, selfVal, evalSelf, liftE, List.lookup, Env.lookup,
     selfKey, cmpA, blockMarker, denoteArgs_nil, denoteArgs_cons, dispatch, dispatchO, enumFallback, builtinEnumPlainNames, var]
-  simp [selfKey, cmpA, blockMarker] at hinc hdel
+  simp [selfKey, cmpA, blockMarker] at hdel
   have ha1 : ∀ e o f, arrGet (St.heap { env := e, out := o, heap := st.heap, frames := f }) b = some (ns.map .int) := fun _ _ _ => ha
-  rw [arrSearchO_ints (ha1 _ _ _), hinc]
+  rw [arrSearchO_ints (ha1 _ _ _), hdel]
   by_cases hn : n ∈ ns
-  · simp [hn] at hdel
-    simp [hn, bindO, Value.truthy, List.lookup, arrSearchO_ints (ha1 _ _ _), hdel]
+  · simp [hn, bindO, Value.truthy, List.lookup, Env.set, enumR, convO, convKind, convToARecv, nilConvO, sameObj?]
     cases st; simp [St.setHeap]
-  · simp [hn, bindO, Value.truthy, List.lookup, yieldM, yieldO, hc, hq, blockMarker]
+  · simp [hn, bindO, Value.truthy, List.lookup, Env.set, enumR, convO, convKind, convToARecv, nilConvO, sameObj?, absentMark, yieldM, yieldO, hc, hq,
+      blockMarker]
 
 /-! ## Array#shift -/
 

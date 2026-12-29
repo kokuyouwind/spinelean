@@ -83,7 +83,7 @@ EXTRA = [
   "{ 1 => 10 }.filter!(&:odd?)", "{ 1 => 10 }.reject!(&:odd?)", "{ 1 => 10 }.keep_if(&:odd?)", "{ 1 => 10 }.delete_if(&:odd?)",
 ].freeze
 MIN_AGREE = 300
-# Spinel はブロックなしの `map` が返す Enumerator にすぐ続けてメソッドを呼ぶと NoMethodError（`[4, 5].map.map { |x| x }`。
+# Spinel はブロックなしの `map`（Hash の `{ a: 1 }.map.all?(&:first)` は NotImplementedError）が返す Enumerator にすぐ続けてメソッドを呼ぶと NoMethodError（`[4, 5].map.map { |x| x }`。
 # 変数に入れてから呼ぶと動く。reports/2026-12-08-blockless-map-chain.md）。Spinel は `each`・`each_char`・`reverse_each` の
 # Enumerator の `uniq(&:sym)` が要素を配列に包む（`[4, 5].each.uniq(&:to_s)` が `[[4], [5]]`。ブロックなら動く。
 # reports/2026-12-08-enumerator-uniq-symbol-wraps.md）。Spinel は each_with_index の Enumerator の each_slice・map を
@@ -91,7 +91,7 @@ MIN_AGREE = 300
 # NoMethodError にする（ブロックなら動く。reports/2026-12-12-hash-inject-symbol-block.md。配列の `+` を意味論に入れて
 # 意味論が答えを出すようになった）。Spinel は `1.step(7, 3).each(&:to_s)`・`(1..6).step(2).each(&:to_s)` で、ArithmeticSequence の代わりに
 # 1・1..6 を返す（ブロックでも同じ。変数に入れてから呼ぶと正しい。reports/2026-12-24-step-each-value.md）。この5つの形は CRuby と意味論で比べる
-SPINEL_SKIP = /\.step\([^)]*\)\.each\(&|\]\.map\.(?!with_index)|\.(each|each_char|reverse_each)\.uniq\(&|\.each_with_index\.(each_slice|map)\b|\}\.inject\(&/
+SPINEL_SKIP = /\.step\([^)]*\)\.each\(&|[\]}]\.map\.(?!with_index)|\.(each|each_char|reverse_each)\.uniq\(&|\.each_with_index\.(each_slice|map)\b|\}\.inject\(&/
 
 cases = []
 RECEIVERS.each do |recv, syms|

@@ -114,4 +114,31 @@ calls.each do |n|
       MERGES.include?(n.name) && as.all? { |a| a.is_a?(Prism::HashNode) && a.elements.empty? }
     end
   end
+
+  # 引数の数でブロックを使わないと決まる Enumerable のメソッドの呼び出しから、ブロックを外す: `xs.inject(1, :+) { … }`・`xs.count(1) { … }`。
+  # CRuby は警告だけを出し、一度もブロックを呼ばない。String の count も同じ（docs/decisions/2026-12-29-array-hash-rest.md）
+  class CountedBlockPass < UnusedBlockPass
+    UNUSED = { inject: 2, reduce: 2, count: 1, entries: 0 }.freeze
+
+    def self.unused?(n)
+      as = n.arguments&.arguments || []
+      n.receiver && n.block && UNUSED[n.name] == as.size && as.none? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].include?(a.class) }
+    end
+
+    def self.changes?(source)
+      source.b.match?(/\b(?:inject|reduce|count|entries)\b/n) && SourceRewrite.apply(source, [self]) != SourceRewrite.apply(source, [])
+    end
+
+    private
+
+    def plan
+      calls = @nodes.grep(Prism::CallNode).select { |n| self.class.unused?(n) && (n.block.is_a?(Prism::BlockNode) || block_parameter?(n.block)) }
+      return if calls.empty? || code.match?(/\b(?:method_missing|binding|eval)\b/n)
+
+      named = method_names
+      calls.each do |n|
+        @edits[n] = -> { dropped(n) + "\n".b * n.block.slice.b.count("\n") } unless named.include?(n.name) || heredocs_in?(n.block) || constant?(n.receiver)
+      end
+    end
+  end
 end

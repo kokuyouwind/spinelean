@@ -853,14 +853,53 @@ def argShown? : Nat → Value → Option String
   | 3, _ => some ""
   | _, _ => none
 
-/-- 引数を調べる順の規則を、先頭から当てる。クラスのわからない引数に当たったら、先に起きる例外がわからないので none。 -/
+/-- `cs` の中の、はじめの `p` より後ろ。なければ none。`String.splitOn` と違って、カーネルでも計算できる。 -/
+def charsAfter (p : List Char) : List Char → Option (List Char)
+  | [] => none
+  | c :: cs => if p.isPrefixOf (c :: cs) then some ((c :: cs).drop p.length) else charsAfter p cs
+
+/-- 書き換えが付けた名前 `M__sr_C` の並びを `M::C` に戻す（1つ目の引数は読む文字の上限）。戻せない名前（`Time__sr_v`・`Class__sr_1` など）は none。 -/
+def nestedShown? : Nat → List Char → Option (List Char)
+  | 0, cs => some cs
+  | n + 1, cs =>
+    if "__sr_".toList.isPrefixOf cs then
+      if (cs.drop 5).head?.any Char.isUpper then (nestedShown? n (cs.drop 5)).map (':' :: ':' :: ·) else none
+    else match cs with
+      | [] => some []
+      | c :: cs => (nestedShown? n cs).map (c :: ·)
+
+/-- オブジェクトの表示に出る、ファイルのクラス `c` の名前。`Object.new` を書き換えたクラスは `Object`。決まらなければ none。 -/
+def shownName? (c : String) : Option String :=
+  let cs := c.toList
+  if "Object__sr_".toList.isPrefixOf cs ∧ (cs.drop 11 = "new".toList ∨ (cs.drop 11).all Char.isDigit) then some "Object"
+  else (nestedShown? cs.length cs).bind fun cs => if (charsAfter "__sr".toList cs).isSome then none else some (String.ofList cs)
+
+/-- `shownName?`。決まらない名前はそのまま（表示する前に `shownName?` を確かめる）。 -/
+def shownName (c : String) : String := (shownName? c).getD c
+
+/-- 引数の表にないクラス（自作のクラス・IO・Class など）の名前を、例外の文に出すとおりに。読み替えた名前なら none。 -/
+def argOther? (v : Value) : Option String :=
+  let c := v.className
+  -- Enumerator は、ArithmeticSequence・Lazy などの名前で出るものがある
+  if c.toList.contains '%' || c = "Object" || c = "Enumerator" then none else shownName? c
+
+/-- `to_int`・`to_str`・`to_ary`・`to_hash` で変換できない値を断る規則か。これらを定義したクラスのあるファイルは、変換しうる引数を読む側が
+先に変換する（`harness/ast_implicit.rb`・`ConvertPass`）ので、表にないクラスの値がここに来たら変換できない。 -/
+def argConvRule (pre : String) (classes : List String) : Bool :=
+  pre == "no implicit conversion of " && classes.contains "Time" && classes.contains "Proc" && classes.contains "Exception"
+
+/-- 引数を調べる順の規則を、先頭から当てる。クラスのわからない引数に当たったら、先に起きる例外がわからないので none
+（変換できない値を断る規則 `argConvRule` は、どのクラスにも当たる）。 -/
 def argTypeErr? (vs : List Value) : List (Nat × Nat) → Option Error
   | [] => none
   | (i, k) :: rest =>
     match vs[i]?, coreArgRules[k]? with
     | some w, some (c, pre, form, post, classes) =>
       if classes.contains (argClass w) then (argShown? form w).map fun s => .exc c (pre ++ s ++ post)
-      else if argClassNames.contains (argClass w) then argTypeErr? vs rest else none
+      else if argClassNames.contains (argClass w) then argTypeErr? vs rest
+      else if argConvRule pre classes then (argOther? w).map fun s => .exc c (pre ++ s ++ post)
+      else if classes == ["nil"] then argTypeErr? vs rest
+      else none
     | _, _ => none
 
 /-- 引数の表での受け手のクラス。 -/
@@ -889,7 +928,14 @@ def argErr? (c f : String) (vs : List Value) : Option Error :=
   | none =>
     match (coreArgSteps c).find? (·.1.contains (f, vs.length)) with
     | some (_, steps) => argTypeErr? vs steps
-    | none => none
+    -- どの引数も同じに変換するメソッドは、表にある引数1つの規則を順に当てる
+    | none =>
+      if 2 < vs.length && ((c == "Array" && ["concat", "difference", "intersection", "product", "union"].contains f) ||
+          (c == "Hash" && ["merge", "merge!", "update"].contains f)) then
+        match (coreArgSteps c).find? (·.1.contains (f, 1)) with
+        | some (_, steps) => argTypeErr? vs ((List.range vs.length).flatMap fun i => steps.map fun q => (i, q.2))
+        | none => none
+      else none
 
 /-- 意味論が扱わない呼び出しの例外: 引数の表で決まればその例外、なければ理由 `why` で意味論の対象外。 -/
 def argMiss (c f : String) (vs : List Value) (why : String) : Error := (argErr? c f vs).getD (.outOfModel why)
@@ -971,10 +1017,10 @@ def cntLong (len : Nat) (n : Int) : Bool := int64Ok n || (decide (0 ≤ n) && de
 
 /-- `s * n`・`ary * n` の結果が 2^30 を超えるときの例外: n が `long` に収まらなければ RangeError、長さ `len` の n 倍が上限 `cap`
 （文字列はバイトで `LONG_MAX`、配列は `ARY_MAX_SIZE`）を超えれば ArgumentError。上限までのもの（CRuby は確保できればそのまま作り、
-できなければ NoMemoryError）は意味論の対象外。Spinel は、文字列なら 2^30 バイトを超えたところで ArgumentError（説明が違う）、配列は対象外。 -/
+できなければ NoMemoryError）は意味論の対象外。Spinel は、配列の上限は同じ（`SP_ARY_MAX_SIZE`）、文字列は 2^30 バイトを超えたところで ArgumentError（説明が違う）。 -/
 def timesHugeE (mode : IntMode) (c : String) (len cap : Nat) (n : Int) : Error :=
   if int64Ok n = false then longArgErr
-  else if mode = .cruby ∧ cap / len < n.toNat then .exc "ArgumentError" "argument too big"
+  else if (mode = .cruby ∨ c = "Array") ∧ cap / len < n.toNat then .exc "ArgumentError" "argument too big"
   else if mode = .spinel ∧ c = "String" ∧ 2 ^ 30 < len * n.toNat then .exc "ArgumentError" "string size too big"
   else .outOfModel s!"{c}#* with a result longer than 2^30"
 
@@ -1058,7 +1104,9 @@ def numToLongE : Value → Except Error Int
   | v =>
     if !v.isObj || (match v with | .ref c _ => ["Array", "Hash", "String", "Proc"].contains c | _ => false) then
       .error (.exc "TypeError" s!"no implicit conversion of {v.className} into Integer")
-    else .error (argMiss "Array" "at" [v] s!"an index that is an instance of {v.className}")
+    -- 位置の引数は、先に `begin`・`end` があれば呼んで Range とみなす（`rb_range_values`）ので、表にないクラスの値は意味論の対象外
+    else if argClassNames.contains (argClass v) then .error (argMiss "Array" "at" [v] s!"an index that is an instance of {v.className}")
+    else .error (.outOfModel s!"an index that is an instance of {v.className}")
 
 /-- `a * n`（n 回つなぐ。負なら ArgumentError。大きい n は `timesHugeE`）。 -/
 @[simp] def strTimesE (mode : IntMode) (a : String) (n : Int) : Except Error Value :=
@@ -1298,11 +1346,15 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       | .str a => strBinOp op a w mode
       -- 書き換えできる String は `binopO` が中身を読んでから渡す。ここまで来たもの（右辺が数などの `s * 3`）は対象外
       | .ref "String" _ => .error ((argErr? "String" op.name [w]).getD (strRefPure op.name))
-      -- `Array.new(配列)` は写しを作るが、`Array.new(n)` は `[nil] * n` に読むので（`harness/ast.rb`）、ここでは区別できない
-      | .ref "Array" _ => if w.className = "Array" ∧ op = .mul then .error (.outOfModel "Array#* with an Array")
+      | .ref "Array" _ =>
+        if ["/", "%", "**", "<", "<=", ">", ">=", ">>", "^"].contains op.name then
+          .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Array")
         else .error (argMiss "Array" op.name [w] s!"Array#{op.name} is not in the semantics")
       -- Hash は `<`・`<=` など（部分集合の比較）を持つが、意味論に入れていない
-      | .ref "Hash" _ => .error (argMiss "Hash" op.name [w] s!"Hash#{op.name} is not in the semantics")
+      | .ref "Hash" _ =>
+        if ["+", "-", "*", "/", "%", "**", "<<", ">>", "&", "|", "^"].contains op.name then
+          .error (.exc "NoMethodError" s!"undefined method '{op.name}' for an instance of Hash")
+        else .error (argMiss "Hash" op.name [w] s!"Hash#{op.name} is not in the semantics")
       -- Symbol の `<`・`<=` など（Comparable。`sym_cmp` は名前の `rb_str_cmp`）: 相手が Symbol なら名前の辞書順、ほかは
       -- `<=>` が nil なので ArgumentError（docs/decisions/2026-12-08-str-sym-compare.md）。`+` などは持たない（NoMethodError）
       | .sym a =>
@@ -2701,11 +2753,6 @@ def absentMatchErr? (v : Value) (m : String) : Option Error :=
         | v => v.className} into String")
     | _ => none
   else none
-
-/-- `cs` の中の、はじめの `p` より後ろ。なければ none。`String.splitOn` と違って、カーネルでも計算できる。 -/
-def charsAfter (p : List Char) : List Char → Option (List Char)
-  | [] => none
-  | c :: cs => if p.isPrefixOf (c :: cs) then some ((c :: cs).drop p.length) else charsAfter p cs
 
 /-- 書き換え（`harness/source_rewrite.rb`）が作った名前か、意味論の内部の名前。 -/
 def isMadeName (s : String) : Bool := s.toList.contains '%' || (charsAfter "__sr_".toList s.toList).isSome
@@ -4627,7 +4674,7 @@ def strReByteE (rev : Bool) (s : String) (re : Value) (p : Int) : Except Error V
     if q < 0 ∨ (rev = false ∧ (n : Int) < q) then .ok .nil
     else
       let b := min q.toNat n
-      match (List.range (cs.length + 1)).find? (fun k => size (cs.take k) == b) with
+      match charsAtByte cs b with
       | none => .error (.exc "IndexError" s!"offset {b} does not land on character boundary")
       | some k => match reProgOf? re with
         | none => .error (reOom "byteindex" 2)
@@ -5133,6 +5180,13 @@ def descFactorial (n : Int) : Nat → Int
   | 0 => 1
   | k + 1 => descFactorial n k * (n - k)
 
+/-- `size` が数える引数。Integer でない数は `NUM2LONG` で Integer にする（できなければそのまま）。 -/
+def enumrCountArg (a : Value) : Value :=
+  if numNotInt a then match numToLongE a with
+    | .ok k => .int k
+    | .error _ => a
+  else a
+
 /-- `cycle`・`combination` などの Enumerator の `size`（`g` は覚えたメソッド、`s` は受け手の数、`a` は覚えた引数）。CRuby の
 `enum_cycle_size`・`rb_ary_combination_size`・`rb_ary_permutation_size`・`rb_ary_repeated_combination_size`・
 `rb_ary_repeated_permutation_size`。引数が Integer でも nil でもないものと、2^20 を越える引数は意味論の対象外。 -/
@@ -5159,7 +5213,7 @@ def enumrCalcSizeE (g : String) (s a : Value) : Except Error Value :=
 CRuby 4.0.4 で実測）どおり、指数の変換の例外が先。 -/
 def mathSend2 (f : String) (vs : List Value) : Except Error Value :=
   match f, vs with
-  | "%enum_size", [.sym g, s, a] => enumrCalcSizeE g s a
+  | "%enum_size", [.sym g, s, a] => enumrCalcSizeE g s (enumrCountArg a)
   | "log", [x, b] => (mathArg x).bind fun d =>
     if ordLt (cmpFloat d posZero) then .error (.exc "Math::DomainError" "Numerical argument is out of domain - log")
     else (mathArg b).bind fun e => mathLogBase d e
@@ -6275,25 +6329,6 @@ def Value.userObj (v : Value) (h : Heap) : Bool :=
   | .ref c _ | .obj c _ => userObjClass h c
   | _ => false
 
-/-- 書き換えが付けた名前 `M__sr_C` の並びを `M::C` に戻す（1つ目の引数は読む文字の上限）。戻せない名前（`Time__sr_v`・`Class__sr_1` など）は none。 -/
-def nestedShown? : Nat → List Char → Option (List Char)
-  | 0, cs => some cs
-  | n + 1, cs =>
-    if "__sr_".toList.isPrefixOf cs then
-      if (cs.drop 5).head?.any Char.isUpper then (nestedShown? n (cs.drop 5)).map (':' :: ':' :: ·) else none
-    else match cs with
-      | [] => some []
-      | c :: cs => (nestedShown? n cs).map (c :: ·)
-
-/-- オブジェクトの表示に出る、ファイルのクラス `c` の名前。`Object.new` を書き換えたクラスは `Object`。決まらなければ none。 -/
-def shownName? (c : String) : Option String :=
-  let cs := c.toList
-  if "Object__sr_".toList.isPrefixOf cs ∧ (cs.drop 11 = "new".toList ∨ (cs.drop 11).all Char.isDigit) then some "Object"
-  else (nestedShown? cs.length cs).bind fun cs => if (charsAfter "__sr".toList cs).isSome then none else some (String.ofList cs)
-
-/-- `shownName?`。決まらない名前はそのまま（表示する前に `shownName?` を確かめる）。 -/
-def shownName (c : String) : String := (shownName? c).getD c
-
 /-- `Object#to_s` の文字列（`addr` は番地の部分）。 -/
 def objToSAt (addr c : String) : String := "#<" ++ shownName c ++ ":" ++ addr ++ ">"
 
@@ -7333,7 +7368,8 @@ def enumrShowKw (h : Heap) : Value → Bool
 def enumrShowPlain? (h : Heap) (r : Value) (f : String) (v : Value) : Option (Value × String × List Value) :=
   if f = "%each_assoc" then some (r, "each", [])
   else if ["each", "map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map",
-      "each_with_index", "times", "each_char", "each_byte", "each_codepoint", "reverse_each", "each_index", "each_entry"].contains f then some (r, f, [])
+      "each_with_index", "times", "each_char", "each_byte", "each_codepoint", "reverse_each", "each_index", "each_entry",
+      "each_pair", "each_key", "each_value"].contains f then some (r, f, [])
   else if ["each_slice", "each_cons", "each_with_object", "upto", "downto", "combination", "repeated_combination",
       "repeated_permutation", "gsub", "gsub!", "step"].contains f then some (r, f, [v])
   -- 引数を省けるもの。省くと決まった値を覚える
@@ -7526,10 +7562,10 @@ def frozenErr (h : Heap) (v : Value) : Error :=
 
 /-- 凍結した配列を書き換えるメソッド。どの引数でも、書き換えるものがなくても FrozenError（CRuby の `rb_ary_modify_check`）。 -/
 def arrMutNames : List String := ["<<", "[]=", "append", "clear", "compact!", "concat", "fill", "flatten!", "insert", "pop",
-  "prepend", "push", "replace", "reverse!", "rotate!", "shift", "shuffle!", "slice!", "sort!", "uniq!", "unshift"]
+  "prepend", "push", "replace", "reverse!", "rotate!", "shift", "shuffle!", "slice!", "sort!", "uniq!", "unshift", "%fill_span"]
 
 /-- 凍結した配列を、消すものがあるときだけ FrozenError にするメソッド。 -/
-def arrMutIfNames : List String := ["delete", "delete_at"]
+def arrMutIfNames : List String := ["delete", "delete_at", "%delete_mark"]
 
 /-- 凍結した Hash を書き換えるメソッド（CRuby の `rb_hash_modify_check`）。 -/
 def hashMutNames : List String := ["[]=", "clear", "compact!", "compare_by_identity", "default=", "%default_lit=", "default_proc=", "delete", "merge!",
@@ -7550,9 +7586,35 @@ def Error.isArgErr : Error → Bool
   | .exc "ArgumentError" _ _ => true
   | _ => false
 
+/-- Ruby の例外か（`rb_protect` が捕まえるもの）。 -/
+def Error.isExc : Error → Bool
+  | .exc _ _ _ => true
+  | _ => false
+
+/-- 引数の数の誤り（`wrong number of arguments`）か。 -/
+def Error.isCountErr : Error → Bool
+  | .exc "ArgumentError" m _ => "wrong number of arguments".isPrefixOf m
+  | _ => false
+
+/-- 凍結より先に引数を調べるメソッド（CRuby 4.0.4 で総当たりして決めた）。引数の誤りがそのまま出る。 -/
+def frozenArgsFirst : List String := ["fill", "%fill_span", "rotate!", "transform_keys!", "delete", "delete_at", "%delete_mark"]
+
+/-- 引数の数より先に凍結を調べる配列のメソッド（C の関数が引数の数を自分で調べる）。`insert` は引数が1つもないときだけ数が先。 -/
+def frozenCountLate : List String := ["pop", "shift", "slice!"]
+
+/-- `fill` の、範囲が長すぎる誤りか（`rb_ary_fill` は、引数を変換し、凍結を調べてから、長さを調べる）。 -/
+def Error.isFillTooBig : Error → Bool
+  | .exc "ArgumentError" m _ => m == "argument too big"
+  | _ => false
+
+/-- 書き換えるメソッド `f` の引数の誤り `e` より、凍結の例外が先か。Hash の `delete` と `shift` は引数の数だけを先に調べる。 -/
+def frozenBeats (v : Value) (f : String) (e : Error) : Bool :=
+  if e.isCountErr then v.className == "Array" && frozenCountLate.contains f
+  else v.className == "Hash" && f == "delete" || !frozenArgsFirst.contains f || e.isFillTooBig && (f == "fill" || f == "%fill_span")
+
 /-- 凍結したもの（番地 `a`、値 `v`）へのブロックなしの組み込みのメソッド。`run` は、どれも凍結していないことにしたヒープで動かす
-同じメソッドの定義。`muts` の名前は、引数が正しい（`run` が正常に終わる）とき FrozenError。`ifs` の名前は `run` が書き換えたときだけ
-FrozenError。ほかの名前は `run` の結果で、書き換えていたら意味論の対象外（表の漏れを黙って通さない）。 -/
+同じメソッドの定義。`muts` の名前は、引数が正しい（`run` が正常に終わる）とき FrozenError で、引数の誤りとの順は `frozenBeats`。`ifs` の名前は
+`run` が書き換えたときだけ FrozenError。ほかの名前は `run` の結果で、書き換えていたら意味論の対象外（表の漏れを黙って通さない）。 -/
 def frozenSendO (muts ifs : List String) (v : Value) (a : Nat) (f : String) (same : Heap → Heap → Bool)
     (run : St → Outcome Value) (st : St) : Outcome Value :=
   if isFrozenAt st.heap a then
@@ -7564,11 +7626,8 @@ def frozenSendO (muts ifs : List String) (v : Value) (a : Nat) (f : String) (sam
       else if ifs.contains f then (.error (frozenErr st.heap v), st)
       else (.error (.outOfModel s!"{v.className}#{f} that modifies a frozen object"), st)
     | (.error e, _) =>
-      -- `slice!(i, n)` の長さのあふれは凍結の検査（`rb_ary_modify_check`）の後に見つかるので、FrozenError が先
-      -- `replace` も、引数の型より先に凍結を調べる（`rb_ary_replace`・`rb_hash_replace`）
-      -- `each` の途中に新しいキーを足す誤りも、凍結の検査の後
-      if (f = "slice!" ∧ e.isSizeTooBig) ∨ (muts.contains f = true ∧ e.isIterAdd) ∨ (f = "replace" ∧ muts.contains f = true ∧ e.isArgErr = false) then (.error (frozenErr st.heap v), st)
-      else if muts.contains f || ifs.contains f then
+      if muts.contains f && frozenBeats v f e then (.error (frozenErr st.heap v), st)
+      else if (muts.contains f || ifs.contains f) && !e.isExc then
         (.error (.outOfModel s!"{v.className}#{f} on a frozen object with arguments that do not modify it"), st)
       else (.error e, st)
   else (.error danglingError, st)
@@ -7828,7 +7887,8 @@ def transposeErr (h : Heap) (len : Option Nat) : List Value → Error
         | .nil => some "nil"
         | .bool b => some (toString b)
         | .int _ | .float _ | .str _ | .sym _ | .range _ _ _ | .frange _ _ _ => some v.className
-        | _ => none
+        | .ref "Array" _ => none
+        | v => argOther? v
       match name with
       | some c => .exc "TypeError" s!"no implicit conversion of {c} into Array"
       | none => .outOfModel "Array#transpose with an element other than an Array"
@@ -8185,12 +8245,6 @@ def digO (st : St) (v : Value) : List Value → Outcome Value
 /-- `fill` で伸ばしてよい長さの上限。これより長くなる `fill` は意味論の対象外にする（CRuby は確保できればそのまま伸ばす）。 -/
 def aryFillGrowMax : Int := 2 ^ 24
 
-/-- Range の端を `rb_range_component_beg_len` が読む形（nil は省いた端）に。Integer と nil でない端は none。 -/
-def RangeEnd.intOrNil? : RangeEnd → Option (Option Int)
-  | .int n => some (some n)
-  | .nil => some none
-  | _ => none
-
 /-- `rb_range_component_beg_len(b, e, excl, len, err = 1)`: 始まりは nil なら 0、負なら長さを足し、まだ負なら none（RangeError）。
 終わりは nil なら長さ（`excl` を見ない）、負なら長さを足し、含むなら 1 を足す。`err = 1` なので長さで切り詰めない。数は 0 以上。 -/
 def aryRangeBegLen (b e : Option Int) (excl : Bool) (len : Int) : Option (Int × Int) :=
@@ -8287,8 +8341,7 @@ def valuesAtE (mode : IntMode) (md : Bool) (single : Value → Except Error Valu
 /-- `rb_ary_fill` の位置の引数（ブロックつきなら全部、ブロックなしなら埋める値の後ろ）から、埋める範囲 `(始まり, 終わり)` を決める。
 none は数が負で、配列を変えない。引数がなければ全体、1つで Range なら `aryRangeBegLen`（始まりが前にはみ出せば RangeError）、
 ほかは始まり（nil なら 0、負なら長さを足して 0 で止める）と数（nil なら残り全部）。始まりか終わりが `ARY_MAX_SIZE` を越えれば
-ArgumentError。Integer・nil・Integer か nil を端にもつ Range でない引数と、`aryFillGrowMax` より
-長く伸ばすものは意味論の対象外。 -/
+ArgumentError。`aryFillGrowMax` より長く伸ばすものは意味論の対象外。 -/
 def aryFillSpan (mode : IntMode) (len : Int) (args : List Value) : Except Error (Option (Int × Int)) :=
   let oom (m : String) : Except Error (Option (Int × Int)) := .error (.outOfModel s!"Array#fill {m}")
   let pos (v : Value) : Except Error (Option Int) :=
@@ -8312,21 +8365,13 @@ def aryFillSpan (mode : IntMode) (len : Int) (args : List Value) : Except Error 
     finish beg (c.getD (len - beg))
   match args with
   | [] => finish 0 len
-  | [.range a b x] =>
-    if !(inInt64 a && inInt64 b) then .error longArgErr
-    else match aryRangeBegLen (some a) (some b) x len with
-      | some (beg, cnt) => finish beg (count (some b) x cnt)
-      | none => .error (.exc "RangeError" s!"{a}{if x then "..." else ".."}{b} out of range")
-  | [.frange lo hi x] =>
-    match lo.intOrNil?, hi.intOrNil? with
-    | some b, some e =>
-      if !(inInt64 (b.getD 0) && inInt64 (e.getD 0)) then .error longArgErr
-      else match aryRangeBegLen b e x len with
-        | some (beg, cnt) => finish beg (count e x cnt)
-        | none => .error (.exc "RangeError"
-            s!"{(b.map toString).getD ""}{if x then "..." else ".."}{(e.map toString).getD ""} out of range")
-    | _, _ => oom "with a Range whose ends are not Integers"
-  | [a1] => start a1 .nil
+  | [a1] => match idxRange? a1 with
+    -- MatchData は `begin` と `end` を持つので、CRuby は Range とみなそうとして別の例外を出す
+    | none => if a1.className = "MatchData" then oom "with a MatchData" else start a1 .nil
+    | some (.error e) => .error e
+    | some (.ok (b, e, x)) => match aryRangeBegLen b e x len with
+      | some (beg, cnt) => finish beg (count e x cnt)
+      | none => .error (.exc "RangeError" s!"{(inspectTop? [] a1).getD a1.className} out of range")
   | [a1, a2] => start a1 a2
   | _ => oom "with too many arguments"
 
@@ -8349,7 +8394,14 @@ def aryFetchValues (xs : List Value) : List Value → Except Error (List Value)
       let j := normIndex len i
       if 0 ≤ j ∧ j < len then (aryFetchValues xs is).map (xs.getD j.toNat .nil :: ·)
       else .error (.exc "IndexError" s!"index {i} outside of array bounds: {-(len : Int)}...{len}")
-  | w :: _ => .error (argMiss "Array" "at" [w] "Array#fetch_values with an index other than an Integer")
+  | w :: is =>
+    match numToLongE w with
+    | .error e => .error e
+    | .ok i =>
+      let len := xs.length
+      let j := normIndex len i
+      if 0 ≤ j ∧ j < len then (aryFetchValues xs is).map (xs.getD j.toNat .nil :: ·)
+      else .error (.exc "IndexError" s!"index {i} outside of array bounds: {-(len : Int)}...{len}")
 
 /-- 個数・位置の引数 `n` を Integer にした（`NUM2LONG`）配列のメソッド。Integer の引数の場合（`arraySendO`・`arraySendRest`）と同じ値。
 扱わない名前は none。 -/
@@ -8388,6 +8440,16 @@ def aryLongO (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (n : Int)
       | some ys => allocO "Array" (.arr ys) st
       | none => (.error (.outOfModel s!"Array#{f} with a count that is not an Integer"), st)
   | _, _ => none
+
+/-- `%delete_mark(x)`（ブロックつきの `Array#delete` が使う）の、何も消さなかったときの値。 -/
+def absentMark : Value := .sym "%absent"
+
+/-- `delete(x)` と同じで、何も消さなければ `absentMark` を返す。 -/
+def aryDeleteMarkO (mode : IntMode) (a : Nat) (xs : List Value) (x : Value) (st : St) : Outcome Value :=
+  match deleteEqE mode st.heap x xs with
+  | .ok (ys, some r) => (.ok r, st.setHeap a (.arr ys))
+  | .ok (_, none) => (.ok absentMark, st)
+  | .error e => (.error e, st)
 
 /-- 配列の `[]`・`slice`・`slice!`・`values_at` の Range の引数と、`[]=` の Range・位置と長さの引数（CRuby 4.0.4 の array.c の
 `rb_ary_aref1`・`rb_ary_aset`・`rb_ary_splice`・`ary_slice_bang`・`rb_ary_values_at`。docs/decisions/2026-12-24-out-of-model.md）。
@@ -8460,7 +8522,16 @@ def arySliceO (a : Nat) (xs : List Value) (f : String) (vs : List Value) (st : S
     | some _ => match numToLongE w with
       | .ok n => (aryLongO mode a xs f n rest st).getD (.error danglingError, st)
       | .error e => (.error e, st)
-    | none => liftE st (coreMissE (.ref "Array" a) f (w :: rest))
+    | none =>
+      -- `flatten(nil)`・`flatten!(nil)` は、深さを省いたのと同じ
+      if (f = "flatten" ∨ f = "flatten!") ∧ w = .nil ∧ rest = [] then
+        if f = "flatten!" ∧ !xs.any (fun x => match x with | .ref "Array" _ => true | _ => false) then (.ok .nil, st)
+        else match arrFlat st.heap (st.heap.length + 1) (-1) xs with
+          | some ys => if f = "flatten" then allocO "Array" (.arr ys) st else (.ok (.ref "Array" a), put ys)
+          | none => (.error (.outOfModel s!"Array#{f} of a recursive array"), st)
+      -- `delete` と同じで、何も消さなければ印を返す（ブロックつきの `delete`）
+      else if f = "%delete_mark" ∧ rest = [] then aryDeleteMarkO mode a xs w st
+      else liftE st (coreMissE (.ref "Array" a) f (w :: rest))
   | f, vs => liftE st (coreMissE (.ref "Array" a) f vs)
 
 /-- 配列のブロックなしのメソッドの続き（`arraySendMore` の残り）。書き換えるものは番地 `a` の中身を置き換える。 -/
@@ -10549,16 +10620,25 @@ def enumSumE : Expr :=
         (.assign enumR (.binop .add (.var enumR) (.var enumY))))))
     (.ite (.var enumS) (.send (.var enumS) "sum" []) (.var enumR))
 
-/-- `inject`・`reduce`（`inject_i`）: 初期値がなければ最初の要素を `%r` に入れ、次からは `%r = yield(%r, %x)`。
-`inject(:+)` などの Symbol の形（ブロックなし）と、引数2つは意味論の対象外。 -/
+/-- 演算子の名前 `op` を渡した `inject` の、1つ分の計算 `%r = %r.op(%x)`（`rb_funcallv_public`）。 -/
+def injectOpE (op : String) : Expr := .assign enumR (.send (.var enumR) "public_send" [.var op, .var enumX])
+
+/-- 演算子の名前になる値（Symbol か String）か。 -/
+def injectNameE (op : String) : Expr := .orOp (.isA (.var op) "Symbol") (.isA (.var op) "String")
+
+/-- `inject`・`reduce`（`enum_inject`）: 初期値がなければ最初の要素を `%r` に入れ、次からは `%r = yield(%r, %x)`。
+引数2つと、ブロックのない引数1つは、最後の引数が演算子の名前（`inject_op_i`。2つのときブロックは使わない）。 -/
 def enumInjectE : Expr :=
-  .ite (.notOp (.var enumV)) (outOfModelE "Enumerable#inject with an initial value and a Symbol")
-    (enumNeedBlockE "inject"
-      (.ite (.var enumU)
-        (.seq (.assign enumF (.bool true)) (enumFoldE .nil
-          (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX)))
-            (.assign enumR (.yield [.var enumR, .var enumX])))))
-        (enumFoldE (.var cmpA) (.assign enumR (.yield [.var enumR, .var enumX])))))
+  let first (step : Expr) : Expr := .seq (.assign enumF (.bool true)) (enumFoldE .nil
+    (.ite (.var enumF) (.seq (.assign enumF (.bool false)) (.assign enumR (.var enumX))) step))
+  let step : Expr := .assign enumR (.yield [.var enumR, .var enumX])
+  .ite (.notOp (.var enumV))
+    (.ite (injectNameE cmpB) (enumFoldE (.var cmpA) (injectOpE cmpB))
+      (argErrE "Array" "inject" [.var cmpA, .var cmpB] "inject with a value that is not a method name"))
+    (.ite .blockGiven (.ite (.var enumU) (first step) (enumFoldE (.var cmpA) step))
+      (.ite (.var enumU) (.raiseC "ArgumentError" (.str "wrong number of arguments (given 0, expected 1..2)"))
+        (.ite (injectNameE cmpA) (first (injectOpE cmpA))
+          (argErrE "Array" "inject" [.var cmpA] "inject with a value that is not a method name"))))
 
 /-- `find_index` の本体（Array#index と共有するために名前をつけた。中身は前のまま）。 -/
 def enumFindIndexE : Expr :=
@@ -10971,53 +11051,72 @@ def enumSeqs : List Expr → Expr
 /-- 3つ目の省略できる引数の既定値の式: 省略したら `%g` に true を入れる。 -/
 def enumOptU3 : Expr := .seq (.assign enumU3 (.bool true)) .nil
 
-/-- `zip` の引数 `e` を、配列か Range（Array#zip は Hash も）なら `%s` に足し、ほかは意味論の対象外にする。`snap` なら（Array#zip の `take_items`）
-はじめの長さ `%n` までの写しを足す（`rb_ary_subseq(e, 0, n)`）。 -/
-def zipArgE (snap : Bool) (e : String) : Expr :=
-  let miss := argErrE "Set" "zip" [.var e] "zip with an argument that is not an Array"
-  let isInt (x : Expr) : Expr := .isA x "Integer"
-  let head (n : Expr) : Expr := enumPushE enumS (.send (.var e) "first" [n])
-  let err :=
-    -- Range・Hash は `each` の先頭の `%n` 個（`take_items`）
-    if snap then .ite (.orOp (.isA (.var e) "Range") (.isA (.var e) "Hash"))
-        (.ite (.binop .eq (.var enumN) (.int 0)) (enumPushE enumS (.arr [])) (head (.var enumN))) miss
-    -- 始まりが Integer の Range は、受け手の要素の数だけ `next` で取り出す
-    else .ite (.andOp (.isA (.var e) "Range") (isInt (.send (.var e) "begin" [])))
-        (.ite (.isA .self "Hash") (head (.send .self "length" []))
-          (.ite (.andOp (.isA .self "Range") (.andOp (isInt (.send .self "begin" [])) (isInt (.send .self "end" []))))
-            (head (.send .self "count" [])) miss)) miss
-  -- 空の配列の Array#zip は、引数が配列でなくても例外にならない（`take_items`）
-  .ite (.notOp (.isA (.var e) "Array"))
-      (if snap then .ite (.andOp (.binop .eq (.var enumN) (.int 0)) (.notOp (.orOp (.isA (.var e) "Range") (.isA (.var e) "Hash"))))
-          (outOfModelE "zip of an empty Array with an argument that is not an Array") err
-        else err)
-    (if snap then
-      .seq (.assign enumW (.arr [])) (.seq (.assign enumJ (.int 0))
-        (.seq (.whileLoop (.andOp (.binop .lt (.var enumJ) (.send (.var e) "length" [])) (.binop .lt (.var enumJ) (.var enumN)))
-            (.seq (enumPushE enumW (.send (.var e) "[]" [.var enumJ])) (.assign enumJ (.binop .add (.var enumJ) (.int 1)))))
-          (enumPushE enumS (.var enumW))))
-    else enumPushE enumS (.var e))
+/-- 値 `e`（変数の名前）が `each` を持たなければ TypeError、持てば `body`。Enumerable を include せずに `each` を持つ自作のクラスは、
+値をいくつ渡すかわからない（ほかのクラスは読む側が1つと確かめる）ので、意味論の対象外。 -/
+def zipEachE (e : String) (body : Expr) : Expr :=
+  .ite (.isA (.var e) "Enumerable") body
+    (.ite (.send (.var e) "respond_to?" [.sym "each"]) (outOfModelE "zip with an object that has each but is not Enumerable")
+      (.raiseC "TypeError" (.interp [.str "wrong argument type ", .send (.send .nil "%conv" [.str "%class", .var e]) "to_s" [], .str " (must respond to :each)"])))
 
-/-- `zip(a, b, c)`（引数は 0〜3 個の配列）。`snap` は Array#zip（`rb_ary_zip`）か Enumerable#zip（`enum_zip` と `zip_ary`）か:
-- 引数を `%s` に集める（Array#zip は、はじめの長さまでの写し。Enumerable#zip は配列そのもの）
+/-- `to_enum(:each)`: Enumerator の値を2つ渡すものは、まとめた配列を1つ渡す `each_entry` を使う。 -/
+def zipEnumE (e : String) : Expr :=
+  .new "Enumerator" [.var e, .ite (.isA (.var e) "Enumerator") (.sym "each_entry") (.sym "each"), .nil]
+
+/-- `for j in 0...(a.length)` の繰り返し（`a`・`j` は変数の名前）。 -/
+def zipForE (j a : String) (body : Expr) : Expr :=
+  enumSeqs [.assign j (.int 0), .whileLoop (.binop .lt (.var j) (.send (.var a) "length" []))
+    (enumSeqs [body, .assign j (.binop .add (.var j) (.int 1))])]
+
+/-- `zip` の引数の並び（可変長引数）と、`next` で取り出す繰り返しかの印。 -/
+def zipArgs : String := "%a"
+def zipNext : String := "%g"
+
+/-- Array#zip（`rb_ary_zip` の `take_items`）の引数 `%v`: 配列ならはじめの長さ `%n` までの写し、ほかは `each` のはじめの `%n` 個を `%s` に足す。
+`%n` が 0 なら、引数を見ない。 -/
+def zipTakeE : Expr :=
+  .ite (.binop .eq (.var enumN) (.int 0)) (enumPushE enumS (.arr []))
+    (.ite (.isA (.var enumV) "Array") (enumPushE enumS (.send (.var enumV) "take" [.var enumN]))
+      (zipEachE enumV (enumPushE enumS
+        (.ite (.orOp (.isA (.var enumV) "Range") (.isA (.var enumV) "Hash")) (.send (.var enumV) "first" [.var enumN])
+          (.send (zipEnumE enumV) "first" [.var enumN])))))
+
+/-- Enumerable#zip（`enum_zip`）の引数の用意: どれも配列ならそのまま、1つでも配列でなければ、どれも `each` の Enumerator にして
+`next` で1つずつ取り出す（`%g`）。 -/
+def zipConvE : Expr :=
+  enumSeqs [
+    zipForE enumJ zipArgs (.ite (.isA (.send (.var zipArgs) "[]" [.var enumJ]) "Array") .nil (.assign zipNext (.bool true))),
+    .ite (.var zipNext)
+      (zipForE enumJ zipArgs (enumSeqs [.assign enumV (.send (.var zipArgs) "[]" [.var enumJ]),
+        zipEachE enumV (enumPushE enumS (.ite (.isA (.var enumV) "Hash")
+          -- 利用者のコードが間に動かなければ、Hash は変わらない
+          (.send (.ite (.andOp (.notOp .blockGiven) (.orOp (.isA .self "Range") (.isA .self "Hash"))) (.send (.var enumV) "to_a" []) (.var enumV)) "each" [])
+          (zipEnumE enumV)))]))
+      (.assign enumS (.var zipArgs))]
+
+/-- `next` で取り出した値を `%w` に足す。終わったもの（StopIteration）は、次から nil。 -/
+def zipNextE : Expr :=
+  .seq (.assign enumV (.send (.var enumS) "[]" [.var enumJ]))
+    (.ite (.isA (.var enumV) "NilClass") (enumPushE enumW .nil)
+      (enumPushE enumW (.rescue (.send (.var enumV) "next" []) [{ classes := ["StopIteration"], var := none }]
+        [.seq (.send (.var enumS) "[]=" [.var enumJ, .nil]) .nil])))
+
+/-- `zip(*args)`（引数はいくつでも）。`snap` は Array#zip（`rb_ary_zip`）か Enumerable#zip（`enum_zip` と `zip_ary`・`zip_i`）か:
+- 引数を `%s` に用意する（`zipTakeE`・`zipConvE`）
 - `each` の要素 `%x` ごとに、`[%x, a[i], b[i], ...]`（`i` は何番目の要素か。引数の配列が短ければ nil）を作る
 - ブロックがあればそれを渡し（Enumerable#zip は引数がなければ要素そのものを渡す。`enum_yield_array`）、nil を返す。
   なければ集めた配列を返す
 Array#zip の繰り返しは、ブロックがあれば毎回いまの長さを読み直す（`Array#each` と同じ）。 -/
 def enumZipE (snap : Bool) : Expr :=
+  let at_ : Expr := enumPushE enumW (.send (.send (.var enumS) "[]" [.var enumJ]) "[]" [.var enumI])
   enumSeqs [
-    .assign enumN (.send .self "length" []),
+    if snap then .assign enumN (.send .self "length" []) else .nil,
     .assign enumS (.arr []),
-    .ite (.var enumU) .nil (enumSeqs [zipArgE snap cmpA,
-      .ite (.var enumV) .nil (enumSeqs [zipArgE snap cmpB, .ite (.var enumU3) .nil (zipArgE snap enumE3)])]),
+    if snap then zipForE enumJ zipArgs (.seq (.assign enumV (.send (.var zipArgs) "[]" [.var enumJ])) zipTakeE) else zipConvE,
     .assign enumR (.ite .blockGiven .nil (.arr [])),
     .assign enumI (.int 0),
     enumEachE (enumSeqs [
       .assign enumW (.arr [.var enumX]),
-      .assign enumJ (.int 0),
-      .whileLoop (.binop .lt (.var enumJ) (.send (.var enumS) "length" []))
-        (enumSeqs [enumPushE enumW (.send (.send (.var enumS) "[]" [.var enumJ]) "[]" [.var enumI]),
-          .assign enumJ (.binop .add (.var enumJ) (.int 1))]),
+      zipForE enumJ enumS (if snap then at_ else .ite (.var zipNext) zipNextE at_),
       .ite .blockGiven
         (if snap then .yield [.var enumW]
          else .ite (.binop .eq (.send (.var enumS) "length" []) (.int 0)) (.yield [.var enumX]) (.yield [.var enumW]))
@@ -11025,14 +11124,9 @@ def enumZipE (snap : Bool) : Expr :=
       .assign enumI (.binop .add (.var enumI) (.int 1))]),
     .var enumR]
 
-/-- `zip` のメソッド。`snap` は上の `enumZipE`。Array#zip でない（Enumerable#zip の）ときは、`%n` を使わないので
-`self.length` を呼ばない。 -/
+/-- `zip` のメソッド。`snap` は上の `enumZipE`。 -/
 def enumZipM (c : String) (snap : Bool) : MethodDef :=
-  { enumMethod c "zip" [cmpA, cmpB, enumE3] [enumOptU, enumOptV, enumOptU3]
-      (if snap then enumZipE true else
-        match enumZipE false with
-        | .seq _ rest => rest
-        | e => e) with arityMsg := some variadicArityTag }
+  { enumMethod c "zip" [] [] (enumZipE snap) with rest := some zipArgs }
 
 /-- `minmax` の比べ方（`k` は比べた符号を `%c` で読む続き）: ブロックがあれば（`blk`）`yield(x, y)`、なければ `x <=> y`。
 nil なら ArgumentError。 -/
@@ -11518,7 +11612,9 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- String のブロックなしの `upto(e, x)`（組 `[e, x]` を覚える。docs/decisions/2026-12-22-sort-enumerator-rest.md）
    ("%upto_x", true, false),
    -- Array のブロックなしの `each_index` と、Array・Range・Hash のブロックなしの `each_entry`（docs/decisions/2026-12-24-out-of-model.md）
-   ("each_index", false, false), ("each_entry", false, false)]
+   ("each_index", false, false), ("each_entry", false, false),
+   -- Hash のブロックなしの `each_pair`・`each_key`・`each_value`（docs/decisions/2026-12-29-array-hash-rest.md）
+   ("each_pair", false, false), ("each_key", false, false), ("each_value", false, false)]
 
 /-- `Enumerator.new(recv, meth, arg)` の式（意味論の中だけで使う。`harness/ast.rb` は Ruby の `Enumerator.new` を読まない）。 -/
 def enumrNewE (f : String) (arg : Expr) : Expr := .new "Enumerator" [.self, .sym f, arg]
@@ -12401,7 +12497,7 @@ def enumrMethods : Methods :=
 def enumrMakers : String → List (String × String × Bool)
   | "Array" => [("each", "each", false)]
   | "Range" => [("each", "each", false)]
-  | "Hash" => [("each", "%each_assoc", false)]
+  | "Hash" => [("each", "%each_assoc", false), ("each_pair", "each_pair", false)]
   | "Integer" => [("times", "times", false), ("upto", "upto", true), ("downto", "downto", true)]
   | "String" => [("each_char", "each_char", false), ("each_byte", "each_byte", false), ("each_codepoint", "each_codepoint", false)]
   | _ => []
@@ -12564,8 +12660,10 @@ def builtinEnumPlainNames : String → List String
       -- docs/decisions/2026-12-24-out-of-model.md
       "each_index", "each_entry",
       -- docs/decisions/2026-12-26-object-order.md（続きの値の `dig` を呼ぶ）
-      "dig"]
-  | "Range" => ["send", "__send__", "public_send", "%splat", "first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
+      "dig",
+      -- docs/decisions/2026-12-29-array-hash-rest.md
+      "inject", "reduce"]
+  | "Range" => ["inject", "reduce", "send", "__send__", "public_send", "%splat", "first", "last", "to_a", "entries", "tally", "uniq", "to_h", "take", "sort", "any?", "all?", "none?", "find_index",
       -- docs/decisions/2026-12-12-range-methods.md（`rangeMoreMethods`）
       "drop", "one?", "grep", "grep_v", "bsearch",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
@@ -12579,11 +12677,11 @@ def builtinEnumPlainNames : String → List String
       "cycle", "%slice_before", "%slice_after",
       -- docs/decisions/2026-12-21-aseq-inspect.md
       "%range_mod", "compact", "each_entry"]
-  | "Hash" => ["send", "__send__", "public_send", "%splat", "dig", "each_entry", "to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
+  | "Hash" => ["inject", "reduce", "send", "__send__", "public_send", "%splat", "dig", "each_entry", "to_a", "entries", "first", "take", "any?", "all?", "none?", "find_index",
       "collect", "find_all", "filter_map", "partition", "take_while", "drop_while", "find", "detect", "min_by", "max_by", "sort_by", "group_by",
       "uniq", "each_slice", "each_cons", "flat_map", "collect_concat", "reverse_each", "each_with_index", "each_with_object", "zip", "minmax", "minmax_by",
       -- ブロックなしで Enumerator を返す
-      "each", "%chunk_e", "%chunk_while_e", "%slice_when_e",
+      "each", "each_pair", "each_key", "each_value", "map", "%chunk_e", "%chunk_while_e", "%slice_when_e",
       -- docs/decisions/2026-12-13-hash-enum-methods.md（`hashMoreMethods` と Enumerable の本体の `min`・`max`）
       "drop", "one?", "grep", "grep_v", "min", "max", "sum",
       -- docs/decisions/2026-12-14-minmax-n-hash-sort.md（ブロックなしの `sort` は `to_a.sort`）
@@ -12645,11 +12743,11 @@ def aryWhileBody (f g : String) : Expr :=
 （`enumFindIndexE`。値を渡す形は `x == obj`、ブロックの形はブロックの値で決める）。 -/
 def aryIndexM : MethodDef := enumMethod "Array" "index" [cmpA] [enumOptU] enumFindIndexE
 
-/-- ブロックつきの Array#delete（`rb_ary_delete`）: `e == x` の要素がなければブロックに `x` を渡してその値を返す。
-あればブロックを呼ばずに取り除く（ブロックなしの `delete` は `arraySendO`。比べ方は `include?` と同じ）。 -/
+/-- ブロックつきの Array#delete（`rb_ary_delete`）: ブロックなしの `delete` と同じに取り除き、消したものがなければブロックに `x` を渡して
+その値を返す（`%delete_mark`）。 -/
 def aryDeleteBlkM : MethodDef :=
-  enumMethod "Array" "delete" [cmpA] [] (.ite (.send .self "include?" [.var cmpA]) (.send .self "delete" [.var cmpA])
-    (.yield [.var cmpA]))
+  enumMethod "Array" "delete" [cmpA] [] (.seq (.assign enumR (.send .self "%delete_mark" [.var cmpA]))
+    (.ite (.send .nil "%conv" [.str "%same", .var enumR, .sym "%absent"]) (.yield [.var cmpA]) (.var enumR)))
 
 /-- Array#uniq（`rb_ary_uniq`）: 長さが1以下なら（ブロックを呼ばずに）写しを返す。ほかは Enumerable#uniq と同じ本体。 -/
 def aryUniqM : MethodDef :=
@@ -12844,9 +12942,10 @@ def aryCombinationE : Expr :=
     .assign enumS (.arr [.int (-1)]), .assign enumJ (.int 0),
     .whileLoop (.binop .lt (.var enumJ) (.var enumL)) (.seq (enumPushE enumS (.int 0)) (aryIncE enumJ)),
     .assign enumK (.int 0), loop]
-  -- `NUM2LONG` は Enumerator を返す前
+  -- `NUM2LONG` は Enumerator を返す前。Enumerator が覚えるのは、変換する前の引数（`inspect` に出る）
+  .seq (.assign enumV (.var cmpA)) <|
   numLong% cmpA (.notOp (.isA (.var cmpA) "Integer")) (argErrE "Array" "combination" [.var cmpA] "Array#combination with a non-Integer size")
-  (.ite aryArgLongOutE longErrE <| .ite (.notOp .blockGiven) (enumrNewE "combination" (.var cmpA))
+  (.ite aryArgLongOutE longErrE <| .ite (.notOp .blockGiven) (enumrNewE "combination" (.var enumV))
     (enumSeqs [.assign enumL (.var cmpA), .assign enumN (.send .self "length" []),
       .ite (.orOp (.binop .lt (.var enumL) (.int 0)) (.binop .lt (.var enumN) (.var enumL))) .nil (aryPickSmallE general),
       .self]))
@@ -13275,9 +13374,9 @@ def aryRepeatMax : Int := 16777216
 /-- Array#repeated_combination(n)（`rb_ary_repeated_combination`）: n は Enumerator を返す前に `NUM2LONG` で変換する。
 負なら渡さない、0 なら `[]`、1 ならいまの長さまで `[e]`、長さが 0 なら渡さない、そうでなければ写しから `rcombinate0`。self を返す。 -/
 def aryRepeatedCombinationE : Expr :=
-  numLong% cmpA (.notOp (.isA (.var cmpA) "Integer")) (argErrE "Array" "repeated_combination" [.var cmpA] "Array#repeated_combination with a non-Integer size")
+  .seq (.assign enumV (.var cmpA)) <| numLong% cmpA (.notOp (.isA (.var cmpA) "Integer")) (argErrE "Array" "repeated_combination" [.var cmpA] "Array#repeated_combination with a non-Integer size")
     (.ite aryArgLongOutE longErrE
-      (.ite (.notOp .blockGiven) (enumrNewE "repeated_combination" (.var cmpA))
+      (.ite (.notOp .blockGiven) (enumrNewE "repeated_combination" (.var enumV))
         (enumSeqs [.assign enumL (.var cmpA), .assign enumN (.send .self "length" []),
           aryRepeatSmallE (.ite (.binop .eq (.var enumN) (.int 0)) .nil
             (.ite (.binop .gt (.var enumL) (.int aryRepeatMax)) (outOfModelE "Array#repeated_combination with a huge size")
@@ -13335,9 +13434,9 @@ def hashPatCallE (f : String) : Expr := .sendBlock (.var selfKey) f [] [enumX] [
 def assocKeyE : Expr := .send (.var enumX) "[]" [.int 0]
 def assocValE : Expr := .send (.var enumX) "[]" [.int 1]
 
-/-- ブロックつきの `each_key`・`each_value`（`rb_hash_each_key`・`rb_hash_each_value`）: キー（値）を1つずつ渡し、自分を返す。 -/
+/-- `each_key`・`each_value`（`rb_hash_each_key`・`rb_hash_each_value`）: キー（値）を1つずつ渡し、自分を返す。ブロックがなければ Enumerator。 -/
 def hashEachPartM (f : String) (e : Expr) : MethodDef :=
-  enumMethod "Hash" f [] [] (enumNeedBlockE f (.seq (enumEachE (.yield [e])) .self))
+  enumMethod "Hash" f [] [] (.ite .blockGiven (.seq (enumEachE (.yield [e])) .self) (enumrNewE f .nil))
 
 /-- `transform_keys`・`transform_keys!` の新しいキー（CRuby 4.0.4 の `transform_keys_hash_i`・`rb_hash_transform_keys_bang`。
 docs/decisions/2026-12-15-hash-rest.md）: 引数の Hash `%a` があれば、`%a` にいまのキーがあればその値（`rb_hash_lookup2` は既定値を
@@ -13697,9 +13796,10 @@ def respondToCoreMethods : Methods :=
 def regexpMethods : Methods :=
   let rx (f : String) (ps : List String) : MethodDef := enumMethod "Regexp" f ps [] (reGateE "%rx" f ps)
   let isNil : Expr := .binop .eq (.var "%s") .nil
-  -- 始める位置は、対象の文字列より先に Integer にする（`rb_reg_match_m` の `NUM2LONG`）
+  -- 始める位置は、対象の文字列より先に `long` にする（`rb_reg_match_m` の `NUM2LONG`）
+  let huge : Expr := .orOp (.binop .lt (.var "%p") (.int int64Min)) (.binop .gt (.var "%p") (.int int64Max))
   let posFirst (f : String) (k : Expr) : Expr :=
-    .ite (.isA (.var "%p") "Integer") k (argErrE "Array" "at" [.var "%p"] s!"Regexp#{f} with a position that is not an Integer")
+    .ite (.isA (.var "%p") "Integer") (.ite huge (.raiseC "RangeError" (.str "bignum too big to convert into 'long'")) k) (argErrE "Array" "at" [.var "%p"] s!"Regexp#{f} with a position that is not an Integer")
   let matchE : Expr := .ite isNil .nil (.send reSubjE "%re_match" [.self, .var "%p"])
   [rx "source" [], rx "to_s" [], rx "inspect" [], rx "options" [], rx "casefold?" [], rx "fixed_encoding?" [], rx "encoding" [],
    rx "==" ["%x"], rx "eql?" ["%x"], rx "%regexp" ["%o"],
@@ -15782,7 +15882,7 @@ def fwdSendM (c g : String) (k n : Nat) (sym : Bool := false) : MethodDef :=
 def yieldOneNames : List String :=
   ["each", "map", "collect", "flat_map", "collect_concat", "filter_map", "select", "filter", "find_all", "reject", "find", "detect", "find_index", "index",
    "any?", "all?", "none?", "one?", "count", "sum", "group_by", "partition", "min_by", "max_by", "sort_by", "take_while", "drop_while", "each_entry",
-   "reverse_each", "map!", "collect!", "select!", "filter!", "reject!", "delete_if", "keep_if", "each_index", "each_slice", "each_cons", "rindex", "uniq", "tally_by"]
+   "reverse_each", "map!", "collect!", "select!", "filter!", "reject!", "delete_if", "keep_if", "each_index", "each_slice", "each_cons", "rindex", "uniq", "tally_by", "minmax_by"]
 def yieldTwoNames : List String :=
   ["sort", "sort!", "min", "max", "minmax", "inject", "reduce", "each_with_index", "each_with_object", "slice_when", "chunk_while"]
 
@@ -15797,6 +15897,7 @@ def yieldCount? (h : Heap) (v : Value) (g : String) (k : Nat) : Option Nat :=
   | .ref "Array" _ | .range _ _ _ | .frange _ _ _ => if one then some 1 else if two then some 2 else none
   | .str _ | .ref "String" _ => if yieldOneStrNames.contains g then some 1 else none
   | .int _ => if ["times", "upto", "downto"].contains g then some 1 else none
+  | .ref "Hash" _ => if k = 0 && ["sort", "min", "max", "minmax"].contains g then some 2 else none
   | .ref "Enumerator" a =>
     let fs := (fieldsGetF h a).getD []
     let src : Bool := match Env.lookup fs enumrRecv, Env.lookup fs enumrMeth with
@@ -15842,7 +15943,8 @@ def fwdPlan? (ms : Methods) (st : St) (f : String) (vs : List Value) : Option Cl
           let oom (what : String) : Option ClassCall := some (.done (.error (.outOfModel s!"passing {what} with & to {c}#{g}"), st))
           -- `find_index(2, &p)`・`any?(1, &p)` も、ブロックを使わない
           let unused := blockUnused c g || (ws.length = 1 && ["Array", "Range"].contains c &&
-            ["find_index", "index", "rindex", "count", "any?", "all?", "none?", "one?"].contains g)
+            ["find_index", "index", "rindex", "count", "any?", "all?", "none?", "one?"].contains g) ||
+            (ws.length = 2 && ["Array", "Hash", "Range"].contains c && ["inject", "reduce"].contains g)
           if unused && (ms.find? (methodKey c g)).isNone && (isProcVal pv || pv.isSym) then direct
           -- ブロックつきの `slice_after` は、引数のない呼び出しとの区別を読む側がつける
           else if g = "slice_after" && ws.isEmpty then oom "a Proc"
@@ -18923,13 +19025,32 @@ def plainExcClass (h : Heap) (c : String) : Bool :=
     !(["NameError", "KeyError", "FrozenError", "StopIteration", "UncaughtThrowError", "NoMatchingPatternKeyError", "SystemExit",
       "SystemCallError", "SignalException", "LoadError", "SyntaxError", "LocalJumpError"].any ups.contains)
 
-/-- `Array.new(n, v)` の引数を渡したクラスの値の `new`。長さの検査は `%array_size` と同じ。 -/
-def arrayNewO (n : Int) (v : Value) (st : St) : Outcome Value :=
-  if int64Ok n = false then (.error longArgErr, st)
-  else if n < 0 then (.error (.exc "ArgumentError" "negative array size"), st)
-  else if n > aryMaxSize then (.error (.exc "ArgumentError" "array size too big"), st)
-  else if n > 2 ^ 30 then (.error (.outOfModel "Array.new with a size larger than 2^30"), st)
-  else allocO "Array" (.arr (List.replicate n.toNat v)) st
+/-- `Array.new` の長さの引数（Integer でない数は 0 の方向に切り捨て、ほかの組み込みの値は TypeError）。 -/
+def arraySizeE (v : Value) : Except Error Int :=
+  (numToLongE v).bind fun n =>
+    if n < 0 then .error (.exc "ArgumentError" "negative array size")
+    else if n > aryMaxSize then .error (.exc "ArgumentError" "array size too big")
+    else if n > 2 ^ 30 then .error (.outOfModel "Array.new with a size larger than 2^30")
+    else .ok n
+
+/-- `Array.new(n, v)` と `Array.new(n) { … }` の長さ `n`（`harness/ast.rb` の `%array_size`）。`Array.new(配列)` の形はここに来ない。 -/
+def arraySizeArgE (v : Value) : Except Error Int :=
+  if v.className = "Array" then .error (.outOfModel "Array.new with an Array and another argument or a block") else arraySizeE v
+
+/-- `Array.new(n, v)`。 -/
+def arrayNewO (n v : Value) (st : St) : Outcome Value :=
+  match arraySizeE n with
+  | .ok n => allocO "Array" (.arr (List.replicate n.toNat v)) st
+  | .error e => (.error e, st)
+
+/-- `Array.new(v)`: 配列なら写し、ほかは `v` 個の nil。 -/
+def arrayNew1O (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref "Array" a =>
+    match arrGetF st.heap a with
+    | some xs => allocO "Array" (.arr xs) st
+    | none => (.error danglingError, st)
+  | n => arrayNewO n .nil st
 
 /-- 組み込みのクラスの値の `new`（ユーザーのクラスは `convO` が initialize を呼ぶ）。例外クラスは `C.new`・`C.new(m)`、
 Array は長さ・初めの値・写す配列、String は中身、Hash はないキーの値も受け取る。`new` を持たないクラスは NoMethodError。 -/
@@ -18947,12 +19068,8 @@ def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
     | "Hash", [d] => allocO "Hash" (.hash [] d 0) st
     | "String", [] => allocO "String" (.strBuf "") st
     -- docs/decisions/2026-12-25-class-value-calls.md
-    | "Array", [.ref "Array" a] =>
-      match arrGetF st.heap a with
-      | some xs => allocO "Array" (.arr xs) st
-      | none => (.error danglingError, st)
-    | "Array", [n] => (match numToLongE n with | .ok n => arrayNewO n .nil st | .error e => (.error e, st))
-    | "Array", [n, v] => (match numToLongE n with | .ok n => arrayNewO n v st | .error e => (.error e, st))
+    | "Array", [v] => arrayNew1O v st
+    | "Array", [n, v] => arrayNewO n v st
     | "String", [.ref "String" a] =>
       match strGetF st.heap a with
       | some s => allocO "String" (.strBuf s) st
@@ -19138,6 +19255,8 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
 時間がかかりすぎるので分ける。 -/
 def nilClassConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
+  -- docs/decisions/2026-12-29-array-hash-rest.md: `Array.new(v)`
+  | "%conv", [.str "%array_new", v] => arrayNew1O v st
   -- docs/decisions/2026-12-23-class-hooks.md: クラスの値の比較（右辺がモジュールの名前なら `%class_cmp_mod`）・`superclass`・`new`
   | "%conv", [.str "%class_cmp", .str op, k, w] =>
     match classValOf? k, classValOf? w with
@@ -19226,9 +19345,8 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     else if n > aryMaxSize then (.error (.exc "ArgumentError" "array size too big"), st)
     else if n > 2 ^ 30 then (.error (.outOfModel "Array.new with a size larger than 2^30"), st)
     else (.ok (.int n), st)
-  | "%conv", [.str "%array_size", v] =>
-    let why := "Array.new with a size that is not an Integer"
-    (.error (if v.className = "Array" then .outOfModel why else argMiss "Array" "at" [v] why), st)
+  -- 配列を1つ渡した `Array.new(a) { ... }` は、ブロックを使わずに写しを作る（読む側がリテラルだけ読む）
+  | "%conv", [.str "%array_size", v] => liftE st ((arraySizeArgE v).map .int)
   -- docs/decisions/2026-12-23-string-encoding.md: 定数 `Encoding::UTF_8` などと、作り方の分かった String の `encoding`
   | "%conv", [.str "%encoding", .str n] => (.ok (encodingVal n), st)
   | "%conv", .str "%bytes" :: vs =>
@@ -19283,6 +19401,8 @@ def convToARecv : List Value → Option Value
   | [.str "Array", .range a b x] => some (.range a b x)
   | [.str "Array", .frange a b x] => if b = .nil then none else some (.frange a b x)
   | [.str "Array", .ref "Hash" a] => some (.ref "Hash" a)
+  | [.str "Array", .ref "Enumerator" a] => some (.ref "Enumerator" a)
+  | [.str "Array", .ref "Set" a] => some (.ref "Set" a)
   | _ => none
 
 /-- 変換関数が `to_int`・`to_str` などを呼ぶ、ユーザーのクラスのオブジェクトのクラス。意味論が組み込みのクラスを表すのに使う
@@ -19303,11 +19423,6 @@ def convCallO (mode : IntMode) (inv : String → List Value → St → Outcome V
     | .outOfModel m' => if m = m' then none else some (.error (.outOfModel m), s)
     | _ => some (.error (.outOfModel m), s)
   | o => some o
-
-/-- Ruby の例外か（`rb_protect` が捕まえるもの）。 -/
-def Error.isExc : Error → Bool
-  | .exc _ _ _ => true
-  | _ => false
 
 /-- 値が String（書き換えできる String を含む）なら、いまの中身。 -/
 def convStr? (h : Heap) (v : Value) : Option String :=
@@ -19667,22 +19782,89 @@ def nestEqO (mode : IntMode) (inv : String → List Value → St → Outcome Val
 def nestSameEqO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (v w : Value) (st : St) : Outcome Value :=
   if (match v with | .ref _ _ => decide (v = w) | _ => false) then (.ok (.bool true), st) else nestEqO mode inv (st.heap.length + 1) v w st
 
+/-! `==` が、探している配列を書き換えたときの続き（CRuby の `rb_ary_includes`・`rb_ary_index`・`rb_ary_rindex`・`rb_ary_count`・
+`rb_ary_delete`・`rb_ary_assoc`。docs/decisions/2026-12-29-array-hash-rest.md）。どれも1つ比べるたびに、いまの長さと中身を読み直す。 -/
+
+/-- 比べるたびに配列が伸びて、探し終わらないかもしれない。 -/
+def liveError : Error := .outOfModel "== that keeps changing the Array being searched"
+
+/-- 続きを何要素まで比べるか。 -/
+def liveFuel : Nat := 1000000
+
+/-- 番地 `a` の配列で、位置 `i` を比べた後に比べる要素と位置。`rev` なら前に進む。 -/
+def arrLiveNext (h : Heap) (a : Nat) (rev : Bool) (i : Nat) : Option (Value × Nat) :=
+  (arrGetF h a).bind fun xs =>
+    if rev then (if i = 0 ∨ xs.length < i then none else (xs[i - 1]?).map (·, i - 1)) else (xs[i + 1]?).map (·, i + 1)
+
+/-- 位置 `i` を比べた後の続きで、`cmp` の答えが `want` の要素を `stop` 個まで集める。 -/
+def arrLiveRun (cmp : Value → St → Outcome Value) (a : Nat) (want rev : Bool) : Nat → Nat → Nat → St → Outcome (List (Value × Nat))
+  | 0, _, _, st => (.error liveError, st)
+  | n + 1, stop, i, st =>
+    match arrLiveNext st.heap a rev i with
+    | none => (.ok [], st)
+    | some (e, j) => bindO (cmp e st) fun t st1 =>
+      if t.truthy == want then
+        if stop ≤ 1 then (.ok [(e, j)], st1)
+        else bindO (arrLiveRun cmp a want rev n (stop - 1) j st1) fun l st2 => (.ok ((e, j) :: l), st2)
+      else arrLiveRun cmp a want rev n stop j st1
+
+/-- 要素の配列の `n` 番目（なければ none）。 -/
+def rowPart (h : Heap) (n : Nat) : Value → Option Value
+  | .ref "Array" b => (arrGetF h b).bind (·[n]?)
+  | _ => none
+
+/-- `assoc`・`rassoc` の続き。 -/
+def arrLiveAssoc (eq : Value → Value → St → Outcome Value) (a : Nat) (x : Value) (part : Nat) : Nat → Nat → St → Outcome Value
+  | 0, _, st => (.error liveError, st)
+  | n + 1, i, st =>
+    match arrLiveNext st.heap a false i with
+    | none => (.ok .nil, st)
+    | some (row, j) =>
+      match rowPart st.heap part row with
+      | none => arrLiveAssoc eq a x part n j st
+      | some e => bindO (eq e x st) fun t st1 => if t.truthy then (.ok row, st1) else arrLiveAssoc eq a x part n j st1
+
+/-- `delete` が、残す要素 `e` を位置 `i` に詰める（`rb_ary_store`。いまの長さより後ろなら、間を nil で埋める）。 -/
+def arrLiveStore (a i : Nat) (e : Value) (st : St) : Outcome Value :=
+  match arrGet st.heap a with
+  | some xs => (.ok e, st.setHeap a (.arr (if i < xs.length then xs.set i e else xs ++ List.replicate (i - xs.length) .nil ++ [e])))
+  | none => (.error (frozenErr st.heap (.ref "Array" a)), st)
+
+/-- `delete` の続き: 次に位置 `i` を比べる。`k` は残した要素の数、`v` は最後に消した要素（なければ引数 `x`）。長さが `k` と同じなら、消したものは
+なく、値は `miss`。 -/
+def arrLiveDelete (eq : Value → Value → St → Outcome Value) (a : Nat) (x miss : Value) : Nat → Nat → Nat → Value → St → Outcome Value
+  | 0, _, _, _, st => (.error liveError, st)
+  | n + 1, i, k, v, st =>
+    match arrGetF st.heap a with
+    | none => (.error danglingError, st)
+    | some xs =>
+      match xs[i]? with
+      | none =>
+        if xs.length = k then (.ok miss, st)
+        else if (arrGet st.heap a).isSome then (.ok v, st.setHeap a (.arr (xs.take k)))
+        else (.error (frozenErr st.heap (.ref "Array" a)), st)
+      | some e => bindO (eq e x st) fun t st1 =>
+        if t.truthy then arrLiveDelete eq a x miss n (i + 1) k e st1
+        else bindO (if i = k then (.ok e, st1) else arrLiveStore a k e st1) fun _ st2 => arrLiveDelete eq a x miss n (i + 1) (k + 1) v st2
+
 /-- 並び `ps`（比べる値, 答え, 位置）を順に見て、`x` と等しいものを集める。`flip` なら `x === e` の向き（`any?(x)` など）。`want` は集める
 答え（`all?(x)` は偽のものを探す）、`stop` は
-最初の1つで止まるか。途中で番地 `a` の中身が変わったら対象外。 -/
-def nestFindRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (h : Heap) (a : Nat) (x : Value) (flip want : Bool) (stop : Nat) :
+最初の1つで止まるか。途中で番地 `a` の中身が変わったら、残りは `live`（残りの個数, 比べた位置）。 -/
+def nestFindRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (h : Heap) (a : Nat) (x : Value) (flip want : Bool)
+    (live : Nat → Nat → St → Outcome (List (Value × Nat))) (stop : Nat) :
     List (Value × Value × Nat) → St → Outcome (List (Value × Nat))
   | [], st => (.ok [], st)
   | (e, y, i) :: r, st =>
     bindO (if flip then nestSameEqO mode inv x e st else nestSameEqO mode inv e x st) fun t st1 =>
-      if !nestKept h st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
-      else if t.truthy == want then
+      if t.truthy == want then
         if stop ≤ 1 then (.ok [(y, i)], st1)
-        else bindO (nestFindRun mode inv h a x flip want (stop - 1) r st1) fun l st2 => (.ok ((y, i) :: l), st2)
-      else nestFindRun mode inv h a x flip want stop r st1
+        else bindO (if nestKept h st1.heap a a then nestFindRun mode inv h a x flip want live (stop - 1) r st1 else live (stop - 1) i st1)
+          fun l st2 => (.ok ((y, i) :: l), st2)
+      else if nestKept h st1.heap a a then nestFindRun mode inv h a x flip want live stop r st1
+      else live stop i st1
 
 /-- 配列の `assoc`・`rassoc`: 中の配列の `n` 番目が `x` と等しい、最初の中の配列。`==` が後ろの配列を書き換えることがあるので、`n` 番目は
-比べる直前に読む。途中で番地 `a` の中身が変わったら対象外。 -/
+比べる直前に読む。途中で番地 `a` の中身が変わったら、残りは `arrLiveAssoc`。 -/
 def nestAssocRun (eq : Value → Value → St → Outcome Value) (h : Heap) (a : Nat) (x : Value) (n : Nat) :
     List Value → St → Outcome Value
   | [], st => (.ok .nil, st)
@@ -19691,25 +19873,29 @@ def nestAssocRun (eq : Value → Value → St → Outcome Value) (h : Heap) (a :
     | none => nestAssocRun eq h a x n r st
     | some e =>
       bindO (eq e x st) fun t st1 =>
-        if !nestKept h st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
-        else if t.truthy then (.ok row, st1)
-        else nestAssocRun eq h a x n r st1
+        if t.truthy then (.ok row, st1)
+        else if nestKept h st1.heap a a then nestAssocRun eq h a x n r st1
+        else arrLiveAssoc eq a x n liveFuel (((arrGetF h a).getD []).length - r.length - 1) st1
 
 /-- 番地 `a` の配列（はじめの中身 `xs`）の `delete(x)`。CRuby（`rb_ary_delete`）と Spinel は、前から順に比べながら、残す要素を1つずつ前に
 詰める。詰めている途中の並びは、`==` の中からと、`==` が例外を投げた後に見える。`ks` は残した要素、`last` は最後に消した要素。凍結した配列は、
-はじめて書き込むときに FrozenError。`==` が配列を書き換えたら対象外。 -/
-def arrDeleteRun (eq : Value → Value → St → Outcome Value) (a : Nat) (x : Value) (xs : List Value) :
+はじめて書き込むときに FrozenError。`==` が配列を書き換えたら、残りは `arrLiveDelete`。何も消さなければ値は `miss`。 -/
+def arrDeleteRun (eq : Value → Value → St → Outcome Value) (a : Nat) (x miss : Value) (xs : List Value) :
     List Value → List Value → Option Value → St → Outcome Value
-  | [], _, none, st => (.ok .nil, st)
+  | [], _, none, st => (.ok miss, st)
   | [], ks, some v, st =>
     if (arrGet st.heap a).isSome then (.ok v, st.setHeap a (.arr ks)) else (.error (frozenErr st.heap (.ref "Array" a)), st)
   | e :: r, ks, last, st =>
     bindO (eq e x st) fun t st1 =>
-      if !nestKept st.heap st1.heap a a then (.error (.outOfModel "== that changes the Array or Hash being searched"), st1)
-      else if t.truthy then arrDeleteRun eq a x xs r ks (some e) st1
-      else if last.isNone then arrDeleteRun eq a x xs r (ks ++ [e]) last st1
+      if !nestKept st.heap st1.heap a a then
+        let i := xs.length - r.length - 1
+        if t.truthy then arrLiveDelete eq a x miss liveFuel (i + 1) ks.length e st1
+        else bindO (if i = ks.length then (.ok e, st1) else arrLiveStore a ks.length e st1) fun _ st2 =>
+          arrLiveDelete eq a x miss liveFuel (i + 1) (ks.length + 1) (last.getD x) st2
+      else if t.truthy then arrDeleteRun eq a x miss xs r ks (some e) st1
+      else if last.isNone then arrDeleteRun eq a x miss xs r (ks ++ [e]) last st1
       else if (arrGet st1.heap a).isSome then
-        arrDeleteRun eq a x xs r (ks ++ [e]) last (st1.setHeap a (.arr (ks ++ e :: xs.drop (ks.length + 1))))
+        arrDeleteRun eq a x miss xs r (ks ++ [e]) last (st1.setHeap a (.arr (ks ++ e :: xs.drop (ks.length + 1))))
       else (.error (frozenErr st1.heap (.ref "Array" a)), st1)
 
 /-- 配列・Hash の、引数と `==` で比べて探すメソッド `f`。 -/
@@ -19721,21 +19907,22 @@ def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome V
     | none => (.error danglingError, st)
     | some xs =>
       let all := (xs.zipIdx).map fun p => (p.1, p.1, p.2)
-      let run flip stop ps k (want := true) := bindO (nestFindRun mode inv st.heap a x flip want stop ps st) k
+      let live flip want rev := arrLiveRun (fun e s => if flip then nestSameEqO mode inv x e s else nestSameEqO mode inv e x s) a want rev liveFuel
+      let run flip stop ps k (want := true) (rev := false) := bindO (nestFindRun mode inv st.heap a x flip want (live flip want rev) stop ps st) k
       let first (l : List (Value × Nat)) (g : Value × Nat → Value) := (l.head?.map g).getD .nil
       match f with
       | "include?" | "member?" => run false 1 all fun l s => (.ok (.bool !l.isEmpty), s)
       | "index" | "find_index" => run false 1 all fun l s => (.ok (first l (fun p => .int p.2)), s)
-      | "rindex" => run false 1 all.reverse fun l s => (.ok (first l (fun p => .int p.2)), s)
-      | "count" => run false (xs.length + 1) all fun l s => (.ok (.int l.length), s)
-      | "delete" => arrDeleteRun (nestSameEqO mode inv) a x xs xs [] none st
+      | "rindex" => run false 1 all.reverse (rev := true) fun l s => (.ok (first l (fun p => .int p.2)), s)
+      | "count" => run false (2 ^ 62) all fun l s => (.ok (.int l.length), s)
+      | "delete" => arrDeleteRun (nestSameEqO mode inv) a x .nil xs xs [] none st
       | "assoc" => nestAssocRun (nestSameEqO mode inv) st.heap a x 0 xs st
       | "rassoc" => nestAssocRun (nestSameEqO mode inv) st.heap a x 1 xs st
       | "any?" => run true 1 all fun l s => (.ok (.bool !l.isEmpty), s)
       | "all?" => run true 1 all (want := false) fun l s => (.ok (.bool l.isEmpty), s)
       | "none?" => run true 1 all fun l s => (.ok (.bool l.isEmpty), s)
       | "one?" => run true 2 all fun l s => (.ok (.bool (l.length == 1)), s)
-      | "grep" => run true (xs.length + 1) all fun l s => allocO "Array" (.arr (l.map (·.1))) s
+      | "grep" => run true (2 ^ 62) all fun l s => allocO "Array" (.arr (l.map (·.1))) s
       | _ => oom
   | .ref "Hash" a =>
     match hashGetF st.heap a with
@@ -19743,7 +19930,8 @@ def nestFindO (mode : IntMode) (inv : String → List Value → St → Outcome V
     | some (es, _, _) =>
       let vals := (es.zipIdx).map fun p => (p.1.2, p.1.1, p.2)
       -- CRuby の `rassoc` は `x == 値`（`rassoc_i`）、Spinel は `値 == x`
-      let run k := bindO (nestFindRun mode inv st.heap a x (f = "rassoc" && mode == .cruby) true 1 vals st) k
+      let live := fun _ _ s => (.error (.outOfModel "== that changes the Hash being searched"), s)
+      let run k := bindO (nestFindRun mode inv st.heap a x (f = "rassoc" && mode == .cruby) true live 1 vals st) k
       match f with
       | "value?" | "has_value?" => run fun l s => (.ok (.bool !l.isEmpty), s)
       | "key" => run fun l s => (.ok ((l.head?.map (·.1)).getD .nil), s)
@@ -20635,11 +20823,12 @@ def pickAnyO (cmp : Value → Value → St → Outcome Int) (lt : Bool) : Value 
 
 /-- `sort!` の結果 `r` で番地 `a` の配列（いままでの中身 `xs`）を置き換える。Spinel は配列そのものの上で並べるので、例外などで途中で
 抜けると並べかけの中身が残る。そのときは中身を読めない印（`HeapObj.home`）にして、後で読んだときだけ対象外にする。比べる間に配列が
-変わった形も対象外。 -/
+変わっても、CRuby は比べ始めの中身の写しを並べて置き換える（`rb_ary_sort_bang`）。Spinel では対象外。 -/
 def sortBangO (mode : IntMode) (a : Nat) (xs : List Value) (r : Outcome (List Value)) : Outcome Value :=
   match r with
   | (.ok ys, st) =>
-    if arrGet st.heap a = some xs then (.ok (.ref "Array" a), if xs.length ≤ 1 then st else st.setHeap a (.arr ys))
+    if arrGet st.heap a = some xs ∨ (mode = .cruby ∧ (arrGet st.heap a).isSome) then
+      (.ok (.ref "Array" a), if xs.length ≤ 1 then st else st.setHeap a (.arr ys))
     else (.error (.outOfModel "Array#sort! with a comparison that changes the Array"), st)
   | (.error .outOfFuel, st) => (.error .outOfFuel, st)
   | (.error (.outOfModel m), st) => (.error (.outOfModel m), st)
@@ -20759,6 +20948,10 @@ def aryOrderO (mode : IntMode) (inv : String → List Value → St → Outcome V
       else r
     | "min", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) true x xs st
     | "max", [], some (x :: xs) => pickAnyO (cmpAnyO mode inv) false x xs st
+    -- nil を渡した個数は、省いたのと同じ
+    | "min", [.nil], some (x :: xs) => pickAnyO (cmpAnyO mode inv) true x xs st
+    | "max", [.nil], some (x :: xs) => pickAnyO (cmpAnyO mode inv) false x xs st
+    | "min", [.nil], some [] | "max", [.nil], some [] => (.ok .nil, st)
     | _, _, _ => r
   | r => r
 
@@ -20816,7 +21009,7 @@ def aryObjSendO (mode : IntMode) (inv : String → List Value → St → Outcome
 比べるものにユーザーのクラスのオブジェクトがあれば、`e == x` をメソッドの呼び出しとして順に行う（`arrSearchO`）。なければ `arraySendO`。 -/
 
 @[simp] def isArrSearch : String → Bool
-  | "include?" | "count" | "delete" | "rindex" | "assoc" | "rassoc" | "<=>" => true
+  | "include?" | "count" | "delete" | "%delete_mark" | "rindex" | "assoc" | "rassoc" | "<=>" => true
   | _ => false
 
 /-- `==` がメソッドの呼び出しになりうる値（組み込みのクラスでないヒープのオブジェクト）か。 -/
@@ -20850,17 +21043,19 @@ def rbEqualO (mode : IntMode) (inv : String → List Value → St → Outcome Va
   | _, _ => if eqMayCall e && decide (e = x) then (.ok (.bool true), st) else binopD mode inv .eq e x st
 
 /-- 並び `ps` を順に `x` と比べ、等しいものの（要素, 位置）を集める。`first` なら最初の1つで止まる。`==` が配列（番地 `a`、中身 `xs`）を
-書き換えたら対象外。 -/
-def arrSearchRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (xs : List Value) (x : Value) (first : Bool) :
+書き換えたら、残りは `arrLiveRun`（`rev` は後ろから探す `rindex`）。 -/
+def arrSearchRun (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (xs : List Value) (x : Value) (first rev : Bool) :
     List ((Value × Value) × Nat) → St → Outcome (List (Value × Nat))
   | [], st => (.ok [], st)
   | ((e, y), i) :: r, st =>
     bindO (rbEqualO mode inv e x st) fun b st1 =>
-      if arrGetF st1.heap a ≠ some xs then (.error (.outOfModel "== that changes the Array being searched"), st1)
-      else if b.truthy then
+      let more (s : St) :=
+        if arrGetF s.heap a = some xs then arrSearchRun mode inv a xs x first rev r s
+        else arrLiveRun (fun e s => rbEqualO mode inv e x s) a true rev liveFuel (if first then 1 else 2 ^ 62) i s
+      if b.truthy then
         if first then (.ok [(y, i)], st1)
-        else bindO (arrSearchRun mode inv a xs x first r st1) fun l st2 => (.ok ((y, i) :: l), st2)
-      else arrSearchRun mode inv a xs x first r st1
+        else bindO (more st1) fun l st2 => (.ok ((y, i) :: l), st2)
+      else more st1
 
 /-- 配列への `isArrSearch` のメソッド。 -/
 def arrSearchO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
@@ -20868,9 +21063,9 @@ def arrSearchO (mode : IntMode) (inv : String → List Value → St → Outcome 
   match arrSearchRoute st.heap a f vs with
   | some (xs, x) =>
     if f = "assoc" ∨ f = "rassoc" then nestAssocRun (rbEqualO mode inv) st.heap a x (if f = "assoc" then 0 else 1) xs st else
-    if f = "delete" then arrDeleteRun (rbEqualO mode inv) a x xs xs [] none st else
+    if f = "delete" ∨ f = "%delete_mark" then arrDeleteRun (rbEqualO mode inv) a x (if f = "delete" then .nil else absentMark) xs xs [] none st else
     let ps := (arrSearchCands st.heap f xs).zipIdx
-    bindO (arrSearchRun mode inv a xs x (f != "count") (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes f)
+    bindO (arrSearchRun mode inv a xs x (f != "count") (f = "rindex") (if f = "rindex" then ps.reverse else ps) st) (arrSearchRes f)
   | none =>
     match f, vs with
     -- 要素の `<=>` がメソッドの呼び出しになるときは、順に呼ぶ（`cmpSendO`）
@@ -22070,7 +22265,9 @@ def aryFetchIdx (a : Nat) (i : Value) (st : St) : Except Error (Option Value) :=
     else
       let j := normIndex xs.length i
       .ok (if 0 ≤ j ∧ j < xs.length then some (xs.getD j.toNat .nil) else none)
-  | some _, w => .error (argMiss "Array" "at" [w] "Array#fetch_values with an index other than an Integer")
+  | some xs, w => (numToLongE w).map fun i =>
+      let j := normIndex xs.length i
+      if 0 ≤ j ∧ j < xs.length then some (xs.getD j.toNat .nil) else none
   | none, _ => .error danglingError
 
 /-- 引数を1つ受け取り、`get` が見つけた値か、見つからなければブロックに引数を渡した値を返す。 -/
@@ -22185,11 +22382,19 @@ def hashBangSendO (mode : IntMode) (blk : List Value → St → Outcome Value) (
   -- docs/decisions/2026-12-22-string-block-more.md
   | .ref "Hash" a, "fetch_values", ks => fetchValuesO blk bound (hashFetchKey a) ks st
   | .ref "Array" a, "fetch_values", is => fetchValuesO blk bound (aryFetchIdx a) is st
+  -- docs/decisions/2026-12-29-array-hash-rest.md
+  | .ref "Array" a, "fetch", [i] => catchBrkO (fetchBlk (aryFetchIdx a) blk [i] st) (fun r st' => (.ok r, st'))
+  | .ref "Hash" a, "fetch", [k] => catchBrkO (fetchBlk (hashFetchKey a) blk [k] st) (fun r st' => (.ok r, st'))
+  | .ref "Array" a, "product", vs => bindO (arraySendO mode a "product" vs st) fun rows st1 => match rows with
+    | .ref _ b => match arrGetF st1.heap b with
+      | some rs => catchBrkO (blockLoop blk (itemNext rs) 0 bound st1) (fun _ st' => (.ok (.ref "Array" a), st'))
+      | none => (.error danglingError, st1)
+    | _ => (.error danglingError, st1)
   -- docs/decisions/2026-12-25-argument-errors.md
   | .int a, "upto", [w] => intToO mode blk bound true a w st
   | .int a, "downto", [w] => intToO mode blk bound false a w st
   | v, f, vs =>
-    if strDropsBlock v f then dispatchO mode noCallO v f vs st else strValBlockO blk bound v f vs st
+    if strDropsBlock v f || (v.className == "Array" && f == "count" && vs.length == 1) then dispatchO mode noCallO v f vs st else strValBlockO blk bound v f vs st
 
 /-- `blockSendO` のほかの場合に当てはまらない呼び出しのうち、終わりが Float の `n.step(m)`・`n.step(m, s)`（`numStepO`）と、終わりのない `n.step { ... }`・`n.step(nil, s) { ... }` と
 キーワード引数の `n.step(by: s, to: m) { ... }`（`%step_kw`）。ほかは意味論の対象外。 -/
@@ -23486,10 +23691,6 @@ def ClassMember.moduleOk : ClassMember → Bool
 def ClassDef.implicitMark (cd : ClassDef) : Bool :=
   cd.members.any fun | .reader x => x == implicitMarkName | _ => false
 
-/-- 印のあるクラスに、そのままの名前で定義できる演算子（`%im` が呼ぶ）。 -/
-def implicitOperators : List String :=
-  ["+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "[]", "[]=", "<<", ">>", "&", "|", "^", "~", "+@", "-@", "=~"]
-
 /-- 印のあるクラスにも定義できない名前: 呼び出しが、メソッドを探さずに組み込みの答えになる。 -/
 def implicitFixed : List String := ["class", "equal?"]
 
@@ -23499,7 +23700,7 @@ def ClassMember.implicitOk (module : Bool) : ClassMember → Bool
   | .writer x => !module && ClassMember.ok (.writer x)
   | .defn m =>
     ClassMember.ok (.defn m) && !module || ClassMember.moduleOk (.defn m) ||
-      (reservedMethodNames.contains m.name && !implicitFixed.contains m.name || implicitOperators.contains m.name) && (!module || m.blockParam.isNone && m.name != "to_s") && m.params.all (fun p => p != selfKey && p != ctorKey)
+      reservedMethodNames.contains m.name && !implicitFixed.contains m.name && (!module || m.blockParam.isNone && m.name != "to_s") && m.params.all (fun p => p != selfKey && p != ctorKey)
 
 /-- Comparable を include するクラスの条件（docs/decisions/2026-12-02-module-comparable.md）:
 Struct・Data でなく、本体か include したモジュールか継承したクラスで `<=>` を定義する（`Object#<=>` は意味論に入れていない）。
