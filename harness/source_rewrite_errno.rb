@@ -33,6 +33,8 @@ module SourceRewrite
 
     def plan
       reads = @nodes.grep(Prism::ConstantReadNode).select { |n| %i[Errno SystemCallError].include?(n.name) }
+      own = own_constants
+      reads = reads.reject { |n| own_module?(n) || own_constant?(n, own) }
       return if reads.empty?
       raise GiveUp if code.match?(HIDDEN) || @nodes.any?(Prism::DefinedNode)
       raise GiveUp if code.match?(/\brespond_to\?/n) && code.match?(/:errno\b/n)
@@ -45,6 +47,33 @@ module SourceRewrite
 
       asked.each { |n| @edits[n] = -> { "#{PREFIX}errno(#{text(n.receiver)})" } }
       prepend_definitions { definitions(used, asked.any?) }
+    end
+
+    # トップレベルで開いた `module Errno` に、このファイルが足した定数の名前
+    def own_constants
+      @root.statements.body.select { |m| m.is_a?(Prism::ModuleNode) && m.constant_path.is_a?(Prism::ConstantReadNode) && m.name == :Errno }.flat_map do |m|
+        next [] if m.body.nil?
+        raise GiveUp unless m.body.is_a?(Prism::StatementsNode) && m.body.body.all? { |s| s.is_a?(Prism::ConstantWriteNode) && constant?(s.value) && !Errno.const_defined?(s.name) }
+
+        m.body.body.map(&:name)
+      end
+    end
+
+    # 足した定数だけを、別の名前のモジュールに移す
+    def own_constant?(n, own)
+      up = @parent[n]
+      return false unless up.is_a?(Prism::ModuleNode) && @parent[@parent[up]].is_a?(Prism::ProgramNode) || (up.is_a?(Prism::ConstantPathNode) && up.parent.equal?(n) && own.include?(up.name))
+
+      @edits[n] = -> { "Errno#{PREFIX}own" }
+      true
+    end
+
+    # ほかのモジュールの中に書いた、自分の `module Errno` の名前。その中からは組み込みの Errno が見えないので、`Errno` を読まないこと
+    def own_module?(n)
+      m = @parent[n]
+      return false unless m.is_a?(Prism::ModuleNode) && m.constant_path.equal?(n) && (host = enclosing(m, Prism::ClassNode, Prism::ModuleNode))
+
+      descendants(host).none? { |x| x.is_a?(Prism::ConstantReadNode) && x.name == :Errno && !x.equal?(n) } && @nodes.grep(Prism::ClassNode).none? { |c| descendants(c).any? { |x| x.is_a?(Prism::ConstantReadNode) && x.name == :Errno && !x.equal?(n) } } or raise GiveUp
     end
 
     # `Errno::X` は、rescue・比べる相手・raise・new だけに書いてあるもの

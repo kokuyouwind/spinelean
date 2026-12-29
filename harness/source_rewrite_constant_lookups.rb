@@ -153,7 +153,9 @@ module SourceRewrite
       return (at if @spaces.key?(at) && !at.empty? && !enclosing(n, Prism::BlockNode, Prism::LambdaNode, Prism::SingletonClassNode)) if d.nil?
       return unless d.receiver.is_a?(Prism::SelfNode) && enclosing(d, Prism::ClassNode, Prism::ModuleNode) && @spaces.key?(at) && !enclosing(d, Prism::SingletonClassNode)
 
-      at unless inherited?(at.last)
+      # 下のクラスから呼んでも、どの下のクラスにもない名前なら、答えは同じ
+      name = n.arguments&.arguments&.first
+      at if !inherited?(at.last) || name.is_a?(Prism::SymbolNode) && !subclass_made? && !unsettled[name.unescaped.to_sym] && @spaces.all? { |path, s| path.empty? || path == at || !s.consts.key?(name.unescaped.to_sym) }
     end
 
     # 継承されないクラスのメソッドの中の `self.class`
