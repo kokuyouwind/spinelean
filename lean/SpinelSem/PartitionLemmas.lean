@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.SliceMapLemmas
 
 /-!
@@ -720,10 +721,13 @@ theorem enum_chunkStopsE {g : String} (hg : g = "Enumerator#%each_pack" ∨ g = 
                       Expr.self).hasProcRet = false := by decide
     simp only [hpr, withHomeO_false]
   all_goals
-    simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, aseqName, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
     have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
       cases c.mode <;> rfl
-    simp only [enumrKinds, List.map, List.tail] at hcs
+    rw [show enumrKinds = ("each", false, false) :: enumrKinds.tail from rfl]
+    simp only [List.map_cons, List.cons_append, enumrCallE_each, enumrCallE_each_self]
+    generalize List.map (enumrCallE _) enumrKinds.tail ++ _ = rest
+    generalize List.map (fun k : String × Bool × Bool => [CasePat.sym k.fst]) enumrKinds.tail = pats at hcs ⊢
+    simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth, hcs]
     simp only [denoteList, pickM]
     simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, denoteArgs_nil, List.lookup]
     rw [hsend]

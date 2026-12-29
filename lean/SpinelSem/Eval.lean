@@ -11748,7 +11748,7 @@ def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
         (if two then pair else
           if enumrFwdNames.contains f then .ite (.isA (.ivar enumrRecv) "Enumerator") (.ite (.send (.ivar enumrRecv) "%two" []) pair one) one else one)
     if pack && (enumrSteerNames.contains f || f0 = "%each_vis" || f0 = "%each2_vis") then steered else
-    if pack && enumUserValNames.contains f then .ite (.ivar enumrVis) steered (if two then callTwo else callOne) else
+    if pack && enumUserValNames.contains f then .ite (.send .nil "%conv" [.str "%vis", .self]) steered (if two then callTwo else callOne) else
     let call : Expr := if two then callTwo else
       if f = "map" ∨ f = "collect" ∨ f = "flat_map" ∨ f = "filter_map" ∨ f = "collect_concat" ∨ f = "take_while" ∨ f = "find_index" ∨
         f = "%each_enum" then
@@ -19806,6 +19806,15 @@ def enumrOwnRun (h : Heap) (a : Nat) : Bool :=
   | some (.obj c _, _, _) => !builtinClassNames.contains c && !reservedClassNames.contains c && !c.startsWith "%"
   | _ => false
 
+/-- `enumrVis` の付いた Enumerator か。印が付くのは、受け手が利用者のクラスのオブジェクトのときだけ。組み込みのクラスの受け手では、
+印を読まずに false と決まる。 -/
+def enumrVisOn (h : Heap) (a : Nat) : Bool :=
+  match fieldsGet h a with
+  | none => false
+  | some fs => match Env.lookup fs enumrRecv with
+    | .ref c _ | .obj c _ => !builtinClassNames.contains c && (Env.lookup fs enumrVis).truthy
+    | _ => false
+
 /-- 要素を `eql?` で比べる Set（番地 `a`）の要素。 -/
 def setValueKeys? (h : Heap) (a : Nat) : Option (List Value) :=
   ((fieldsGet h a).bind (·.lookup "@h")).bind fun
@@ -19961,6 +19970,7 @@ def nilEnumrConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Ou
     match packRetIn? st.frames with
     | some b => (.ok (.bool b), st)
     | none => (.error (.outOfModel "this Enumerable method on an Enumerator whose block value matters"), st)
+  | "%conv", [.str "%vis", .ref _ a] => (.ok (.bool (enumrVisOn st.heap a)), st)
   | "%conv", [.str "%own_run", .ref _ a] => (.ok (.bool (enumrOwnRun st.heap a)), st)
   | "%conv", [.str "%run_begin", .ref _ a] => runBeginO a st
   | "%conv", [.str "%run_held", r] => (.ok (runHeld st.heap r), st)

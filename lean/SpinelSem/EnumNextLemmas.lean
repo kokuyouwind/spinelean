@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EnumerableLemmas
 import SpinelSem.KernelRfl
 import SpinelSem.NumMixLemmas
@@ -59,11 +60,6 @@ def ArrEnumAt (h : Heap) (a b i : Nat) : Prop :=
 
 theorem builtinEnumTarget_next :
     builtinEnumTarget? "Enumerator#next" = some (enumMethod "Enumerator" "next" [] [] enumrNextE, false) := by
-  kernel_rfl
-
-theorem enumrCallE_each :
-    enumrCallE true ("each", false, false) =
-      .sendBlock (.ivar enumrRecv) "each" [] [enumX] [enumX, enumY] (.yield [.var enumX]) := by
   kernel_rfl
 
 theorem builtinEnumTarget_pack :

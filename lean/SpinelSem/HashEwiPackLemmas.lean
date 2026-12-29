@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.HashSliceConsWiRevLemmas
 import SpinelSem.TmpWriteFreshProtocol
 
@@ -106,7 +107,9 @@ theorem hash_ewi_pack_stopsETXIM {B X : Prop} {W : Nat → Prop} {ms : Methods} 
   have hcs : caseSelect c.mode (Value.sym "each_with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 9 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
+  rw [show (enumrKinds.map (enumrCallE true))[9]'_ = enumrCallE true ("each_with_index", false, true) from rfl,
+    denote_enumrCallE_each_with_index _ rfl hf' hrecv (by decide)]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_hash_enum _ _ (by decide)]
   obtain ⟨h4, h5, h6⟩ := hms1

@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.WithIndexLemmas
 
 /-!
@@ -119,7 +120,9 @@ theorem arr_ewi_packSeqR {ms : Methods} {a b : Nat} {fs : List (String × Value)
   have hcs : caseSelect c.mode (Value.sym "each_with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 9 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
+  rw [show (enumrKinds.map (enumrCallE true))[9]'_ = enumrCallE true ("each_with_index", false, true) from rfl,
+    denote_enumrCallE_each_with_index _ rfl hf hrecv (by decide)]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
   have hblk : (fun ws s =>
@@ -183,7 +186,9 @@ theorem range_ewi_packSeqR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs
   have hcs : caseSelect c.mode (Value.sym "each_with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 9 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 9 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
+  rw [show (enumrKinds.map (enumrCallE true))[9]'_ = enumrCallE true ("each_with_index", false, true) from rfl,
+    denote_enumrCallE_each_with_index _ rfl hf hrecv (by decide)]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_range]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
   have hblk : (fun ws s =>
@@ -247,6 +252,7 @@ theorem arr_ewi_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value)
 theorem arr_ewi_nextOkNil {ms : Methods} {a b : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "each_with_index") : NextOkNil ms h a := by
+  refine ⟨PlainRoot.base hf hrecv (by simp) (fun c b hc => ⟨by simp_all, _, hmeth, by decide, by decide⟩), ?_⟩
   intro k c st hh
   subst hh
   exact arr_ewi_nextOk hms hf hrecv hmeth

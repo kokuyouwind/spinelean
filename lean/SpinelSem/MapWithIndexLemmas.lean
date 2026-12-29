@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EndlessWithIndexLemmas
 
 /-!
@@ -186,7 +187,13 @@ theorem arr_map_packMapsD {ms : Methods} {k a b N : Nat} {fs : List (String × V
                       (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
+  have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
+    cases c.mode <;> rfl
+  rw [show enumrKinds = ("each", false, false) :: enumrKinds.tail from rfl]
+  simp only [List.map_cons, List.cons_append, enumrCallE_each]
+  generalize List.map (enumrCallE _) enumrKinds.tail ++ _ = rest
+  generalize List.map (fun k : String × Bool × Bool => [CasePat.sym k.fst]) enumrKinds.tail = pats at hcs ⊢
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth, hcs]
   simp only [denoteList, pickM]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
@@ -493,7 +500,8 @@ theorem enumr_wi_each_unfold {ms : Methods} {k a b : Nat} {fs : List (String × 
   have hcs17 : caseSelect c.mode (Value.sym "with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 17 := by
     cases c.mode <;> rfl
   simp only [hcs17, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 17 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons,
+  rw [show (enumrKinds.map (enumrCallE false))[17]'_ = _ from enumrCallE_with_index_self]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]

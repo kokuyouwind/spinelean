@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.AseqSelfLemmas
 
 /-!
@@ -658,7 +659,9 @@ theorem enumr_slice_pack_unfold {ms : Methods} {k a b : Nat} {n : Int} {fs : Lis
   have hcs : caseSelect c.mode (Value.sym "each_slice") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 10 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 10 (by decide)]
-  simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg,
+  rw [show (enumrKinds.map (enumrCallE true))[10]'_ = enumrCallE true ("each_slice", true, false) from rfl,
+    denote_enumrCallE_each_slice _ rfl hf hrecv (by decide)]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg,
     denoteArgs_cons, denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   rfl
@@ -725,6 +728,7 @@ theorem chain_nextOkNil {ms : Methods} {a b d : Nat} {f : String} {fs : List (St
     (hao : NextOkNilD ms h a d)
     (hres : ∀ k c (st : St), st.heap = h → table ms (k + d + 1) "Enumerator#%restartable" [.ref "Enumerator" a] c st = (.ok (.bool true), st)) :
     NextOkNilD ms h b (d + 1) := by
+  refine ⟨PlainRoot.step hf hrecv hao.1, ?_⟩
   intro k c st hh
   subst hh
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%next_ok" (by decide)
@@ -734,10 +738,11 @@ theorem chain_nextOkNil {ms : Methods} {a b d : Nat} {f : String} {fs : List (St
   simp only [hpr, withHomeO_false]
   have r1 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
   have i1 : isAV (Value.ref "Enumerator" a) "Enumerator" = true := by rfl
+  have ho := (PlainRoot.step hf hrecv hao.1).ownRun
   simp [enumrNextOkE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, List.lookup, isAM, isAVH, r1, i1,
-    denoteArgs_nil]
+    denoteArgs_nil, denoteArgs_cons, dispatch_ownRun, selfVal, evalSelf, liftE, ho, Value.truthy]
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
-  have := hao k c { env := [("self", Value.ref "Enumerator" b)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have := hao.2 k c { env := [("self", Value.ref "Enumerator" b)], out := st.out, heap := st.heap, frames := st.frames } rfl
   have hp : patsMatch c.mode (.sym f)
       [CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"] = .ok true := by
     rcases hf3 with rfl | rfl | rfl <;> cases c.mode <;> rfl

@@ -360,6 +360,7 @@ theorem packSeqU_of_untilW {ms : Methods} {c : Ctx} {h : Heap} {a d N : Nat} {R 
 theorem aseq_nextOkNil {ms : Methods} {a w : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
     (hmeth : Env.lookup fs enumrMeth = .sym aseqName) : NextOkNil ms h a := by
+  refine ⟨PlainRoot.base hf hrecv (by simp) (fun c b hc => ⟨by simp_all, _, hmeth, by decide, by decide⟩), ?_⟩
   intro k c st hh
   subst hh
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%next_ok" (by decide)

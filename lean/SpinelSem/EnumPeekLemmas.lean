@@ -37,8 +37,109 @@ def PackSeq (ms : Methods) (c : Ctx) (h : Heap) (a : Nat) (ys : List Value) : Pr
     ∃ r s', table ms (k + 2) (blockName "Enumerator#%each_pack") [.ref "Enumerator" a] { c with blk := some y } st = (r, s') ∧
       ((∃ v', r = .ok v' ∧ s'.env = st.env ∧ s'.heap = st.heap ∧ J ys.length s') ∨ (∃ e, r = .error e ∧ Q e s'))
 
-/-- ヒープが `h` のとき、番地 `a` の Enumerator の `%next_ok`（`next` を意味論で扱えるかの検査）は nil を返し、状態を変えない。 -/
+/-- 番地 `a` の Enumerator の受け手をたどった、もとの値が、オブジェクトでも Set・Hash などでもない（`next` を `enumrRunE` で回し直さない）。
+もとが配列なら、覚えたメソッドは配列を変えるものでも `chunk` の仲間でもない（docs/decisions/2026-12-29-blockless-enumerable.md）。 -/
+def PlainRoot (h : Heap) (a : Nat) : Prop :=
+  ∀ n v k f, enumrRoot? h n a = some (v, k, f) →
+    (∀ c gs, v ≠ .obj c gs) ∧
+    ∀ c b, v = .ref c b → c = "Array" ∧ f ∉ enumrChangeNames ∧ f ∉ ["%chunk_y", "%chunk_while_y", "%slice_when_y"]
+
+theorem PlainRoot.ownRun {h : Heap} {a : Nat} (hp : PlainRoot h a) : enumrOwnRun h a = false := by
+  unfold enumrOwnRun
+  cases hr : enumrRoot? h h.length a with
+  | none => rfl
+  | some r =>
+    obtain ⟨v, k, f⟩ := r
+    obtain ⟨h1, h2⟩ := hp _ _ _ _ hr
+    cases v with
+    | obj c gs => exact absurd rfl (h1 c gs)
+    | ref c b =>
+      obtain ⟨rfl, h3, h4⟩ := h2 c b rfl
+      have hb : builtinClassNames.contains "Array" = true := by decide
+      have e3 : enumrChangeNames.contains f = false := by simpa using h3
+      have e4 : ["%chunk_y", "%chunk_while_y", "%slice_when_y"].contains f = false := by simpa using h4
+      have e5 : ["Hash", "Set", "Enumerator::Chain", "Enumerator::Product"].contains "Array" = false := by decide
+      simp only [e3, e4, e5, hb, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false]
+      cases h[b]? with
+      | none => rfl
+      | some o => cases o <;> first | rfl | (rename_i o' _; cases o' <;> rfl)
+    | _ => rfl
+
+theorem recv_lookup {fs : List (String × Value)} {v : Value} (hrecv : Env.lookup fs enumrRecv = v) :
+    (List.lookup "@%recv" fs).getD .nil = v := by
+  rw [env_lookup_eq] at hrecv; exact hrecv
+
+/-- 受け手が Enumerator でない Enumerator の `PlainRoot`。 -/
+theorem PlainRoot.base {h : Heap} {a : Nat} {v : Value} {fs : List (String × Value)}
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = v) (hv : ∀ c gs, v ≠ .obj c gs)
+    (hr : ∀ c b, v = .ref c b → c = "Array" ∧ ∃ f, Env.lookup fs enumrMeth = .sym f ∧ f ∉ enumrChangeNames ∧
+      f ∉ ["%chunk_y", "%chunk_while_y", "%slice_when_y"]) : PlainRoot h a := by
+  intro n w k f hroot
+  have hF : fieldsGetF h a = some fs := by simp only [fieldsGetF, hf]
+  have hrecv := recv_lookup hrecv
+  cases n with
+  | zero => simp [enumrRoot?] at hroot
+  | succ n =>
+    simp only [enumrRoot?, hF] at hroot
+    cases hl : List.lookup "@%recv" fs with
+    | none => simp [hl] at hroot
+    | some u =>
+      obtain rfl : u = v := by simpa [hl] using hrecv
+      rw [hl] at hroot
+      cases hm : List.lookup "@%meth" fs with
+      | none =>
+        rw [hm] at hroot
+        cases u with
+        | ref c b => obtain ⟨rfl, -⟩ := hr c b rfl; simp at hroot
+        | _ => simp at hroot
+      | some m =>
+        rw [hm] at hroot
+        have hroot' : ∃ g, m = .sym g ∧ w = u ∧ f = g := by
+          cases u with
+          | ref c b =>
+            obtain ⟨rfl, -⟩ := hr c b rfl
+            cases m <;> simp at hroot
+            exact ⟨_, rfl, hroot.1.symm, hroot.2.2.symm⟩
+          | _ =>
+            cases m <;> simp at hroot
+            exact ⟨_, rfl, hroot.1.symm, hroot.2.2.symm⟩
+        obtain ⟨g, rfl, rfl, rfl⟩ := hroot'
+        refine ⟨hv, fun c b hc => ?_⟩
+        obtain ⟨h1, g, h2, h3⟩ := hr c b hc
+        rw [env_lookup_eq] at h2
+        change (List.lookup "@%meth" fs).getD .nil = _ at h2
+        rw [hm] at h2
+        obtain rfl : f = g := by simpa using h2
+        exact ⟨h1, h3⟩
+
+/-- 受け手の Enumerator が `PlainRoot` なら、重ねた Enumerator も `PlainRoot`。 -/
+theorem PlainRoot.step {h : Heap} {a b : Nat} {fs : List (String × Value)}
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b) (hb : PlainRoot h b) :
+    PlainRoot h a := by
+  intro n w k f hroot
+  have hF : fieldsGetF h a = some fs := by simp only [fieldsGetF, hf]
+  have hrecv := recv_lookup hrecv
+  cases n with
+  | zero => simp [enumrRoot?] at hroot
+  | succ n =>
+    simp only [enumrRoot?, hF] at hroot
+    cases hl : List.lookup "@%recv" fs with
+    | none => simp [hl] at hrecv
+    | some u =>
+      obtain rfl : u = .ref "Enumerator" b := by simpa [hl] using hrecv
+      rw [hl] at hroot
+      cases hm : enumrRoot? h n b with
+      | none => simp [hm] at hroot
+      | some r =>
+        obtain ⟨v, j, g⟩ := r
+        simp [hm] at hroot
+        obtain ⟨rfl, -, rfl⟩ := hroot
+        exact hb _ _ _ _ hm
+
+/-- ヒープが `h` のとき、番地 `a` の Enumerator の `%next_ok`（`next` を意味論で扱えるかの検査）は nil を返し、状態を変えない。
+もとの値は `next` を初めから回し直すもの（Set・Hash・オブジェクト）ではない（`PlainRoot`）。 -/
 def NextOkNil (ms : Methods) (h : Heap) (a : Nat) : Prop :=
+  PlainRoot h a ∧
   ∀ k c (st : St), st.heap = h → table ms (k + 1) "Enumerator#%next_ok" [.ref "Enumerator" a] c st = (.ok .nil, st)
 
 /-- **Enumerator の状態**: 番地 `a` の Enumerator が、レシーバ `r` のメソッド `m`（引数 `g`）を覚え、次に返す位置が `i`、
@@ -184,7 +285,7 @@ theorem enum_next {ms : Methods} {k a i : Nat} {r m g : Value} {ys : List Value}
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_next, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrNextE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   obtain ⟨E, hscan, hF, hR, hS, hC⟩ := enum_scan (k := k) (st := st) hpack hi hfits
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hR hS
@@ -238,7 +339,7 @@ theorem enum_next_end {ms : Methods} {k a i : Nat} {r m g : Value} {ys : List Va
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_next, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrNextE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   obtain ⟨E, v, hscan, hF, hS, hC⟩ := enum_scan_end (k := k) (st := st) hpack hi hfits
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hS
@@ -289,7 +390,7 @@ theorem enum_peek {ms : Methods} {k a i : Nat} {r m g : Value} {ys : List Value}
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_peek, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrFetchE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   obtain ⟨E, hscan, hF, hR, hS, hC⟩ := enum_scan (k := k) (st := st) hpack hi hfits
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hR hS
@@ -333,7 +434,7 @@ theorem enum_peek_end {ms : Methods} {k a i : Nat} {r m g : Value} {ys : List Va
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_peek, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrFetchE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   obtain ⟨E, v, hscan, hF, hS, hC⟩ := enum_scan_end (k := k) (st := st) hpack hi hfits
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hS
@@ -377,7 +478,7 @@ theorem enum_peek_peeked {ms : Methods} {k a i : Nat} {r m g v : Value} {c : Ctx
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_peek, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrFetchE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   simp only [enumrHasPeek, enumrPeek] at hhp hpv
   simp [enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
@@ -395,7 +496,7 @@ theorem enum_next_peeked {ms : Methods} {k a i : Nat} {r m g v : Value} {c : Ctx
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_next, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrNextE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   simp only [enumrHasPeek, enumrPeek] at hhp hpv
   have hal := fieldsGet_lt hf
@@ -430,7 +531,7 @@ theorem enum_next_done {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st 
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_next, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrNextE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   simp [enumrNextE, enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
     selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, strLit,
@@ -447,7 +548,7 @@ theorem enum_peek_done {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st 
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_peek, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrFetchE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + 1 = k + 2 from rfl] at hok
   simp [enumrFetchE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, List.lookup, denoteArgs_nil,
     selfVal, evalSelf, liftE, dispatch, dispatchO, methodKey, allocName, hok, hdone, strLit,
@@ -513,6 +614,7 @@ theorem arr_packSeq {ms : Methods} {a b : Nat} {fs : List (String × Value)} {ys
 theorem arr_nextOkNil {ms : Methods} {a b : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "each") : NextOkNil ms h a := by
+  refine ⟨PlainRoot.base hf hrecv (by simp) (fun c b hc => ⟨by simp_all, _, hmeth, by decide, by decide⟩), ?_⟩
   intro k c st hh
   subst hh
   exact arr_enum_nextOk hms hf hrecv hmeth
@@ -650,25 +752,6 @@ theorem range_packSeq {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : Li
   subst hh
   exact range_enum_pack_stops hms y st J Q hf hrecv hmeth hfuel hJ h0 hy
 
-/-- Range の Enumerator は、`enumrRunE` では回し直さない。 -/
-theorem enumrOwnRun_range {h : Heap} {a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)}
-    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x) : enumrOwnRun h a = false := by
-  have hal := fieldsGet_lt hf
-  obtain ⟨n, hn⟩ : ∃ n, h.length = n + 1 := ⟨h.length - 1, by omega⟩
-  unfold enumrOwnRun
-  rw [hn]
-  have hF : fieldsGetF h a = some fs := by simp only [fieldsGetF, hf]
-  have hl : fs.lookup "@%recv" = some (.range lo up x) := by
-    rw [env_lookup_eq] at hrecv
-    change List.lookup "@%recv" fs = _
-    cases h' : List.lookup "@%recv" fs with
-    | none => simp [enumrRecv, h'] at hrecv
-    | some v => simpa [enumrRecv, h'] using hrecv
-  simp only [enumrRoot?, hF, hl]
-  cases fs.lookup "@%meth" with
-  | none => rfl
-  | some v => cases v <;> rfl
-
 theorem dispatch_ownRun (T : Callee) (a : Nat) (c : Ctx) (st : St) :
     dispatch T .nil "%conv" [.str "%own_run", .ref "Enumerator" a] c st = (.ok (.bool (enumrOwnRun st.heap a)), st) := by
   rfl
@@ -694,13 +777,14 @@ theorem range_enum_nextOk {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {f
   have i4 : isAV (Value.range lo up x) "StringIO" = false := by rfl
   have r5 : ("String" ∈ reservedClassNames) = True := by simp; decide
   have i5 : isAV (Value.range lo up x) "String" = false := by rfl
-  have ho := enumrOwnRun_range hf hrecv
+  have ho := (PlainRoot.base hf hrecv (by simp) (by simp)).ownRun
   simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5, denoteArgs_cons, denoteArgs_nil, denote, dispatch_ownRun, selfVal, evalSelf,
     liftE, List.lookup, ho, Value.truthy, selfKey, rubym]
 
 theorem range_nextOkNil {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x) :
     NextOkNil ms h a := by
+  refine ⟨PlainRoot.base hf hrecv (by simp) (by simp), ?_⟩
   intro k c st hh
   subst hh
   exact range_enum_nextOk hms hf hrecv

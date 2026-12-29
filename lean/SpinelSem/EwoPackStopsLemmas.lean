@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.YieldProtocol
 
@@ -105,7 +106,9 @@ theorem ewo_pack_stopsE {W : Nat → Prop} {ms : Methods} {k a lo : Nat} {rv g :
   have hcs : caseSelect c.mode (Value.sym "each_with_object") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 12 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 12 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg, denoteArgs_cons,
+  rw [show (enumrKinds.map (enumrCallE true))[12]'_ = enumrCallE true ("each_with_object", true, true) from rfl,
+    denote_enumrCallE_each_with_object _ rfl hf' hrecv (by decide)]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg, denoteArgs_cons,
     denoteArgs_nil, List.lookup]
   rw [hsb]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
