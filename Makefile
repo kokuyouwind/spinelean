@@ -489,7 +489,7 @@ late-call-check: $(LEAN_DEP)
 method-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/method_value_check.rb --seed 1 --count 60
 
-# 組み込みの値のブロックなしのメソッドが返す Enumerator の書き換え（harness/source_rewrite_stored_enums.rb）の、CRuby と意味論の
+# ブロックなしのメソッドが返す Enumerator の、CRuby と意味論の
 # ランダムな差分テスト（docs/decisions/2026-12-25-stored-enumerators.md）
 .PHONY: stored-enum-check
 stored-enum-check: $(LEAN_DEP)

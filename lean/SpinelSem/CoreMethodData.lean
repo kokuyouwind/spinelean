@@ -177,6 +177,13 @@ def coreOtherPublic : String → Option (List String)
      "next_values", "none?", "one?", "partition", "peek", "peek_values", "reduce", "reject", "reverse_each",
      "rewind", "select", "size", "slice_after", "slice_before", "slice_when", "sort", "sort_by", "step", "sum",
      "take", "take_while", "tally", "to_a", "to_h", "to_set", "uniq", "with_index", "with_object", "zip"]
+  | "Enumerator::Chain" => some ["+", "all?", "any?", "chain", "chunk", "chunk_while", "collect", "collect_concat", "compact", "count",
+     "cycle", "detect", "drop", "drop_while", "each", "each_cons", "each_entry", "each_slice", "each_with_index",
+     "each_with_object", "entries", "filter", "filter_map", "find", "find_all", "find_index", "first", "flat_map",
+     "grep", "grep_v", "group_by", "include?", "inject", "lazy", "map", "max", "max_by", "member?", "min",
+     "min_by", "minmax", "minmax_by", "none?", "one?", "partition", "reduce", "reject", "reverse_each", "rewind",
+     "select", "size", "slice_after", "slice_before", "slice_when", "sort", "sort_by", "sum", "take",
+     "take_while", "tally", "to_a", "to_h", "to_set", "uniq", "with_index", "with_object", "zip"]
   | "Enumerator::Lazy" => some ["+", "all?", "any?", "chain", "chunk", "chunk_while", "collect", "collect_concat", "compact", "count",
      "cycle", "detect", "drop", "drop_while", "each", "each_cons", "each_entry", "each_slice", "each_with_index",
      "each_with_object", "eager", "entries", "feed", "filter", "filter_map", "find", "find_all", "find_index",
@@ -185,6 +192,14 @@ def coreOtherPublic : String → Option (List String)
      "partition", "peek", "peek_values", "reduce", "reject", "reverse_each", "rewind", "select", "size",
      "slice_after", "slice_before", "slice_when", "sort", "sort_by", "sum", "take", "take_while", "tally", "to_a",
      "to_h", "to_set", "uniq", "with_index", "with_object", "zip"]
+  | "Enumerator::Product" => some ["+", "all?", "any?", "chain", "chunk", "chunk_while", "collect", "collect_concat", "compact", "count",
+     "cycle", "detect", "drop", "drop_while", "each", "each_cons", "each_entry", "each_slice", "each_with_index",
+     "each_with_object", "entries", "filter", "filter_map", "find", "find_all", "find_index", "first", "flat_map",
+     "grep", "grep_v", "group_by", "include?", "inject", "lazy", "map", "max", "max_by", "member?", "min",
+     "min_by", "minmax", "minmax_by", "none?", "one?", "partition", "reduce", "reject", "reverse_each", "rewind",
+     "select", "size", "slice_after", "slice_before", "slice_when", "sort", "sort_by", "sum", "take",
+     "take_while", "tally", "to_a", "to_h", "to_set", "uniq", "with_index", "with_object", "zip"]
+  | "Enumerator::Yielder" => some ["<<", "to_proc", "yield"]
   | "File" => some ["<<", "advise", "all?", "any?", "atime", "autoclose=", "autoclose?", "binmode", "binmode?", "birthtime",
      "chain", "chmod", "chown", "chunk", "chunk_while", "close", "close_on_exec=", "close_on_exec?", "close_read",
      "close_write", "closed?", "collect", "collect_concat", "compact", "count", "ctime", "cycle", "detect",
@@ -294,7 +309,10 @@ def coreClassFns : String → Option (List String)
      "default_internal=", "find", "list", "locale_charmap", "name_list"]
   | "Enumerator" => some ["produce", "product"]
   | "Enumerator::ArithmeticSequence" => some ["produce", "product"]
+  | "Enumerator::Chain" => some ["produce", "product"]
   | "Enumerator::Lazy" => some ["produce", "product"]
+  | "Enumerator::Product" => some ["produce", "product"]
+  | "Enumerator::Yielder" => some []
   | "File" => some ["absolute_path", "absolute_path?", "atime", "basename", "binread", "binwrite", "birthtime", "blockdev?",
      "chardev?", "chmod", "chown", "copy_stream", "ctime", "delete", "directory?", "dirname", "empty?",
      "executable?", "executable_real?", "exist?", "expand_path", "extname", "file?", "fnmatch", "fnmatch?",

@@ -58,7 +58,7 @@ class Struct__sr_base
   def size = __sr_names.size
   def length = __sr_names.size
   def each
-    __sr_out_of_model("each without a block on a Struct") unless block_given?
+    return __sr_to_enum_core(self, :each) unless block_given?
     i = 0
     while i < __sr_names.size
       yield __sr_get(i)
@@ -67,7 +67,7 @@ class Struct__sr_base
     self
   end
   def each_pair
-    __sr_out_of_model("each_pair without a block on a Struct") unless block_given?
+    return __sr_to_enum_core(self, :each_pair) unless block_given?
     i = 0
     while i < __sr_names.size
       yield [__sr_names[i], __sr_get(i)]

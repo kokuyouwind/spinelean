@@ -17,9 +17,6 @@ module SourceRewrite
   class EnumForPass < GeneratorPass
     NAMES = %i[to_enum enum_for].freeze
     ITERATORS = %i[each map collect flat_map select filter find_all reject filter_map each_with_index each_slice each_cons each_with_object reverse_each].freeze
-    # ブロックなしで呼ぶと、そのメソッドの Enumerator を返すもの（受け手のクラスごと）
-    BLOCKLESS = { Array: ITERATORS + %i[combination permutation], Hash: ITERATORS - %i[reverse_each], Range: ITERATORS, String: %i[each_char each_byte each_line],
-                  Integer: %i[times upto downto] }.freeze
     # Enumerable のメソッドで、値を1つずつ（each_with_index・each_with_object は2つずつ）渡すもの
     ENUMERABLES = (ITERATORS + %i[each_entry min_by max_by sort_by group_by partition]).freeze
     # 渡された `&b` を、値の数を変えずに呼ぶメソッドと、その数。Hash では数が違うもの（HASHY）は、Hash を使わないファイルだけ
@@ -38,7 +35,7 @@ module SourceRewrite
 
     def plan
       calls = @nodes.grep(Prism::CallNode).select { |n| NAMES.include?(n.name) && !made?(n) && !n.receiver&.slice&.start_with?(CLASS) }
-      return if calls.empty? || code.match?(REFLECT) || code.match?(MOVED) || @src.include?("BasicObject") || reopened? || passes_to_each?
+      return if calls.empty? || code.gsub(/\b(?:instance_methods|public_methods)\b/n, "").match?(REFLECT) || code.match?(MOVED) || @src.include?("BasicObject") || reopened? || passes_to_each?
       return if @nodes.grep(Prism::DefNode).any? { |n| (NAMES + [:yield]).include?(n.name) }
       # Enumerator の rewind は、受け手に rewind があれば呼ぶ
       return if code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
@@ -59,8 +56,6 @@ module SourceRewrite
     # 呼び出し n を書き換え、足す定義の文面を返す。書き換えられなければ nil
     def enumerator(n)
       t = target(n)
-      raise GiveUp if t.size && @asks_size
-
       n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) ? own(t) : explicit(t)
     rescue GiveUp
       @edits.delete(n)
@@ -171,38 +166,38 @@ module SourceRewrite
       owners = defs.map { container(_1) }
       raise GiveUp unless owners.all? { |c| c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.name) }
 
-      kinds = BLOCKLESS.select { |_, names| names.include?(t.name) }.keys
-      check = argument_check(t)
-      kinds = [] if @asks_size || !t.keys.empty? || check.nil?
+      raise GiveUp if defs.empty? && !t.keys.empty?
+      raise GiveUp if t.name == :each && hidden_each?
+
       mixed = t.name == :each ? [] : @nodes.grep(Prism::ClassNode).select { |c| enumerable?(c) && c.constant_path.is_a?(Prism::ConstantReadNode) && !later?(c, t.node) }.map(&:name).uniq - owners.map(&:name)
       mixed = [] unless ENUMERABLES.include?(t.name)
-      raise GiveUp if defs.empty? && kinds.empty? && mixed.empty?
+      # このファイルのクラスのメソッドでなければ、組み込みの値の Enumerator（意味論の `toEnumO`）
+      builtin = ->(r, as) { "#{PREFIX}to_enum#{"_sized" if t.size}(#{[r, ":#{t.name}", *as].join(", ")})" }
+      if defs.empty? && mixed.empty?
+        @edits[t.node] = -> { builtin.(text(t.node.receiver), values(t)) }
+        return
+      end
 
       f = "#{PREFIX}enum_#{@counter.n += 1}"
       made = defs.empty? ? "" : wrapper(t, defs, "r", "@#{PREFIX}r", inside: true)
       new = @made
       made += wrapper(t, defs_of(:each), "r", "@#{PREFIX}r", inside: true, count: enumerable_count(t)) unless mixed.empty?
       params = ["r", *names(t)]
-      call = "r.#{t.name}#{"(#{names(t).join(", ")})" unless t.args.empty?}"
       asks = ->(cs) { cs.map { |c| "r.is_a?(#{c})" }.join(" || ") }
-      body = "#{PREFIX}out_of_model(\"to_enum of this value\")"
-      body = "if (#{asks.(kinds)})#{check} then #{call} else #{body} end" unless kinds.empty?
+      body = t.keys.empty? ? builtin.("r", names(t)) : "#{PREFIX}out_of_model(\"to_enum of this value\")"
       body = "if #{asks.(mixed)} then #{@made} else #{body} end" unless mixed.empty?
       body = "if #{asks.(owners.map(&:name).uniq)} then #{new} else #{body} end" unless defs.empty?
       @edits[t.node] = -> { "#{f}(#{[text(t.node.receiver), *values(t)].join(", ")})" }
       "#{made}def #{f}(#{params.join(", ")}); #{body}; end; ".b
     end
 
-    # 組み込みのメソッドを、ブロックなしで先に呼んでよい引数かを調べる条件。数が合わなければ nil。
-    # to_enum は引数を調べず、間違った引数の例外は回すときに起こる
-    def argument_check(t)
-      case t.name
-      when :each_slice, :each_cons then " && a1.is_a?(Integer) && a1 > 0 && a1 < 4611686018427387904" if t.args.size == 1
-      when :upto, :downto then " && a1.is_a?(Integer)" if t.args.size == 1
-      when :combination, :permutation then " && a1.is_a?(Integer) && a1.abs < 4611686018427387904" if t.args.size == 1
-      when :each_with_object then "" if t.args.size == 1
-      when :each_line then t.args.size == 1 ? " && a1.is_a?(String)" : ("" if t.args.empty?)
-      else "" if t.args.empty?
+    # `each` を、def のほかの書き方（alias・委譲・特異メソッドなど）でも作っていそうか
+    def hidden_each?
+      @nodes.of(Prism::SymbolNode, Prism::DefNode).any? do |n|
+        next n.name == :each && n.receiver && !n.receiver.is_a?(Prism::SelfNode) if n.is_a?(Prism::DefNode)
+
+        up = n.is_a?(Prism::SymbolNode) && n.unescaped == "each" && @parent[n]
+        up && !(up.is_a?(Prism::ArgumentsNode) && (NAMES + %i[respond_to?]).include?(@parent[up].name)) && !up.is_a?(Prism::OrNode)
       end
     end
 
@@ -218,9 +213,7 @@ module SourceRewrite
     # recv は to_enum を呼ぶところでの受け手の文面、held は `each` の中での受け手の文面（どちらもなければトップレベルのメソッド）
     def wrapper(t, defs, recv, held, inside: false, count: nil)
       raise GiveUp if defs.empty? || defs.any? { |d| hidden?(d) }
-      raise GiveUp if @external && !(defs.all? { |d| repeats?(d) } && no_outer_mutation?([]) && fixed_ivars?)
-
-      raise GiveUp if defs.any? { |d| answers_seen?(d) } && !answered?(t) && collects?
+      answered = defs.any? { |d| answers_seen?(d) } && !answered?(t) && collects?
 
       count ||= defs.flat_map { |d| yields(d) }.uniq.then { |cs| cs.size > 1 ? raise(GiveUp) : cs[0] || 1 }
       raise GiveUp if count != 1 && count != 2 && !packs_same?
@@ -235,7 +228,7 @@ module SourceRewrite
       block = ["{ yield(nil) }", "{ |a| yield(a) }", "{ |a, b| yield(a, b) }"][count] || (1..count).map { "b#{_1}" }.join(", ").then { "{ |#{_1}| yield([#{_1}]) }" }
       name = count == 2 ? "each_with_index" : "each"
       init = ivars.empty? ? "" : "def initialize(#{ivars.join(", ")}); #{ivars.map { "@#{_1} = #{_1}" }.join("; ")}; end; "
-      make = ->(args) { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.#{to_enum(name)}" }
+      make = ->(args) { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.#{to_enum(name, answered:, sized: t.size)}" }
       if inside then @made = make.(ivars.drop(1).unshift("r"))
       else @edits[t.node] = -> { make.([*recv, *values(t)]) }
       end
@@ -580,41 +573,6 @@ module SourceRewrite
       @nodes.any?(Prism::HashNode) || code.match?(/\b(?:Hash|to_h|group_by|tally|each_with_object|partition|invert|Marshal|ENV)\b/n)
     end
 
-    # --- next で回し直してよいか ---
-
-    REPEATS = [Prism::DefNode, Prism::ReturnNode, Prism::YieldNode, Prism::SelfNode, Prism::ConstantReadNode, Prism::InstanceVariableReadNode, Prism::BlockParameterNode, Prism::OptionalParameterNode, Prism::RestParameterNode, Prism::SplatNode,
-               Prism::RequiredKeywordParameterNode, Prism::OptionalKeywordParameterNode, Prism::BlockArgumentNode, Prism::ImplicitNode, Prism::KeywordHashNode].freeze
-
-    # メソッド d が、何度呼んでも同じ値を渡し、ほかに何も起こさないか
-    def repeats?(d, seen = [])
-      return true if seen.any? { _1.equal?(d) }
-
-      descendants(d).all? do |n|
-        next true if REPEATS.any? { n.is_a?(_1) } || ALLOWED.any? { n.is_a?(_1) }
-        next false unless n.is_a?(Prism::CallNode)
-        next true if (n.receiver.nil? && %i[block_given? __method__ raise].include?(n.name)) || NAMES.include?(n.name)
-        next true if n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name == block_name(d) && %i[call nil? === [] yield].include?(n.name)
-
-        mine = defs_of(n.name)
-        next false unless mine.all? { |x| repeats?(x, seen + [d]) }
-
-        (PURE.include?(n.name) && (n.receiver || n.name == :loop || core_body?(d))) || !mine.empty? || (reader?(n.name) && n.arguments.nil?)
-      end
-    end
-
-    # 開いた組み込みのクラスのメソッドか。受け手のない呼び出しは、このファイルに同じ名前の def がなければ、組み込みのメソッド
-    def core_body?(d) = container(d).then { |c| c.is_a?(Prism::ClassNode) && CORE_NAMES.include?(c.name) }
-
-    def reader?(name) = @nodes.grep(Prism::CallNode).any? { |n| n.receiver.nil? && n.name == :attr_reader && arguments(n).any? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped == name.to_s } }
-
-    # インスタンス変数を、initialize でしか書き換えないか
-    def fixed_ivars?
-      @nodes.all? do |n|
-        next true unless n.class.name.match?(/InstanceVariable\w*(?:Write|Target)/)
-
-        enclosing(n, Prism::DefNode)&.name == :initialize
-      end
-    end
   end
 
   # 開き直した組み込みのクラスの中の `to_enum(:m)`。CorePass が m を関数にする前に、m を呼ぶ `each` を持つクラスにしておく

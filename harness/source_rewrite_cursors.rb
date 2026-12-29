@@ -13,8 +13,6 @@ module SourceRewrite
   # この Fiber は、後で FiberPass が読む。区切れないところで値を渡す本体は、動かしたとき対象外で止まる。
   class CursorPass < GeneratorPass
     BODY = "Enumerator#{PREFIX}Body"
-    # この本体の値になる Enumerator::Yielder
-    HANDLE = "Enumerator#{PREFIX}Handle"
     STEPS = { next: 0, peek: 0, rewind: 0, next_values: 0, peek_values: 0, feed: 1 }.freeze
     # 回さずに作る Enumerator が、もとと同じ値を1つずつ渡すもの。もとの Enumerator と見分けられない
     SAME = %i[with_object each_with_object map collect select filter filter_map reject flat_map collect_concat group_by partition min_by max_by minmax_by sort_by find detect find_index find_all
@@ -155,7 +153,7 @@ module SourceRewrite
       @external = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, EXTERNAL) }
       @pushes = gens.flat_map { |g| g.pushes.flat_map { |n| n.is_a?(Prism::CallNode) && n.name == :<< ? chain(n) : [n] } }.to_h { [_1, true] }.compare_by_identity
       # 試すだけなので、使った番号を戻す（GeneratorPass が付ける名前を変えない）
-      gens.select { |g| rewrite_one(g).tap { @edits.clear } }.map(&:node).tap { @counter.n = n }
+      gens.select { |g| (!@external || replayable?(g)) && rewrite_one(g).tap { @edits.clear } }.map(&:node).tap { @counter.n = n }
     end
 
     # --- 1つの Enumerator.new ---
@@ -170,8 +168,6 @@ module SourceRewrite
       uses = ds.select { |x| variable?(x) && x.name == y && scope_of(x).equal?(block) }.map { |r| use_of(r) }.uniq { |_, u| u.__id__ }
       pushes = uses.filter_map { |k, u| u if k == :push && !discarded?(u, block) }
       raise GiveUp if pushes.any? { |u| !returned?(u, block) }
-
-      handled(pushes) if pushes.any?
 
       @answers ||= !walked?(n) && collects? && uses.any? { |k, u| k == :yield && !returned?(u, block) }
       @many ||= uses.any? { |k, u| k == :yield && !(arguments(u).size == 1 && !arguments(u)[0].is_a?(Prism::SplatNode)) }
@@ -197,36 +193,6 @@ module SourceRewrite
       else raise GiveUp
       end
     end
-
-    # `y << v` の値（Yielder）が本体の値になるとき。`e.each { … }.class` は、動いて Yielder に当たれば対象外で止める
-    def handled(pushes)
-      return if @handled || !yielder_seen?
-      # NoMethodError のメッセージにはクラスの名前が入る
-      raise GiveUp if code.match?(/\b(?:message|full_message|detailed_message)\b/n) && @nodes.grep(Prism::RescueNode).any? { |n| (n.exceptions.empty? || n.exceptions.any? { |x| %w[NoMethodError NameError StandardError Exception].include?(x.slice) }) }
-      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode).any? { |n| (n.is_a?(Prism::SymbolNode) && SHOWN.include?(n.unescaped.to_sym)) || n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) }
-
-      @handled = true
-      @nodes.each do |n|
-        seen = if n.is_a?(Prism::CaseNode) then n.predicate
-               elsif n.is_a?(Prism::CallNode) && n.name == :=== then arguments(n)[0]
-               elsif n.is_a?(Prism::CallNode) && SHOWN.include?(n.name) && !(n.name == :class && n.receiver && classed?(n.receiver)) then n.receiver
-               end
-        next if seen.nil? || single_values?(seen)
-        raise GiveUp if seen.is_a?(Prism::SplatNode) || (n.is_a?(Prism::CallNode) && n.safe_navigation?)
-
-        (call = shown_class(n)) ? @edits[call] = -> { "#{PREFIX}show_class(".b + text(seen) + ")".b } : around(seen, "classed")
-      end
-    end
-
-    # `p x.class` か `puts x.class` の n を表示する呼び出し
-    def shown_class(n)
-      call = n.is_a?(Prism::CallNode) && n.name == :class && @parent[n].is_a?(Prism::ArgumentsNode) && @parent[@parent[n]]
-      return unless call.is_a?(Prism::CallNode) && %i[p puts].include?(call.name) && call.receiver.nil? && call.block.nil? && arguments(call).size == 1
-
-      call if discarded?(call, nil) || @parent[@parent[call]].is_a?(Prism::ProgramNode)
-    end
-
-    SHOWN = %i[class is_a? kind_of? instance_of?].freeze
 
     # `y.yield(v)` の値は、`to_a` などで回したときは、CRuby のメソッドが中で決める値。意味論はほかの値を返すので、値を使う `y.yield` は、
     # ブロックの値をそのまま返すメソッド（ANSWERS）のブロックが答えたときだけ読む
@@ -279,7 +245,7 @@ module SourceRewrite
 
       # `y << a << b`
       out = chain(u).map { |c| "Fiber.yield([".b + list_text(c) + "])".b }
-      out << "#{HANDLE}.new".b if shown
+      out << "#{PREFIX}yielder".b if shown
       out.size == 1 ? out[0] : "(".b + out.join("; ".b) + ")".b
     end
 
@@ -474,8 +440,7 @@ module SourceRewrite
       stop = ->(why) { "#{PREFIX}out_of_model(\"#{why}\")" }
       asked = @derived.any? || @stepped || @zipped || @singled || @sized || @sliced
       ask = asked ? "if $#{PREFIX}asking; yield(self); return nil; end; " : ""
-      out = +"class #{HANDLE}; def __sr_library = nil; def inspect = #{stop["an Enumerator::Yielder shown as a String"]}; end; "
-      out << "class #{BODY}; def __sr_library = nil; def initialize(c, size#{", from = nil" if @derived.any?}); @c = c; @size = size; @over = false; #{"@from = from; " if @derived.any?}end; " \
+      out = +"class #{BODY}; def __sr_library = nil; def initialize(c, size#{", from = nil" if @derived.any?}); @c = c; @size = size; @over = false; #{"@from = from; " if @derived.any?}end; " \
              "def each; #{ask}f = @c.call; got = #{fiber("go", "nil")}; #{walk}got; end; "
       out << "def #{PREFIX}size = @size.is_a?(Proc) ? @size.call : @size; " if @sized || @sliced || @derived.any?
       out << "def #{PREFIX}source = @c; " if @derived.any?
@@ -486,7 +451,6 @@ module SourceRewrite
                "v = @held; @held = nil unless keep; v; end; def finish; $#{PREFIX}ended = [@last]; raise(StopIteration, \"iteration reached an end\"); end; def #{PREFIX}feed(v); raise(TypeError, \"feed value already set\") if @fed; @fed = [v]; nil; end; def #{PREFIX}rewind; #{"@from.#{PREFIX}rewind if @from; " if @derived.any?}@over = false; @fed = nil; @held = nil; @cursor = nil; end; "
       end
       out << "end; " << give_definitions
-      out << "def #{PREFIX}classed(x) = x.is_a?(#{HANDLE}) ? #{stop["the class Enumerator::Yielder"]} : x; def #{PREFIX}show_class(x) = x.is_a?(#{HANDLE}) ? puts(\"Enumerator::Yielder\") : p(x.class); " if @handled
       out << "$#{PREFIX}answered = false; $#{PREFIX}known = false; def #{PREFIX}answer(v) = $#{PREFIX}known ? v : #{stop["the value of Enumerator::Yielder#yield in this method"]}; " if @answers
       return out unless asked
 
