@@ -19378,7 +19378,7 @@ def toEnumPlain : String → List String
       "transform_keys", "transform_keys!", "cycle"]
   | "Range" => enumWalks ++ ["cycle"]
   | "Set" => ["each", "map", "collect", "flat_map", "filter_map", "each_with_index"]
-  | "Struct" => ["each", "each_pair", "map", "collect", "flat_map", "filter_map", "each_with_index"]
+  | "Struct" => ["each", "map", "collect", "flat_map", "filter_map", "each_with_index"]
   | "String" => ["each_char", "each_byte", "each_line"]
   | "Integer" => ["times"]
   | "Enumerator" => ["map", "collect", "flat_map", "filter_map", "select", "filter", "reject", "each_with_index", "with_index", "reverse_each"]
@@ -19407,7 +19407,8 @@ def toEnumO (mark v : Value) (g : String) (args : List Value) (st : St) : Outcom
   let named := if c = "Hash" then (hashPairMeths.find? (·.2 = g)).elim g (·.1) else g
   match args with
   | [] =>
-    if (toEnumPlain c).contains g then mk named .nil
+    -- `harness/library_sources` の本体が、自分の値を1つずつ渡すメソッドのブロックなしに使う
+    if (toEnumPlain c).contains g || (mark matches .nil && userObjClass st.heap c) then mk named .nil
     else if g = "each" then
       if ["Enumerator", "Enumerator::Chain", "Enumerator::Product"].contains c then mk "%each_enum" .nil
       else if ["Integer", "Float", "String", "Symbol", "NilClass", "TrueClass", "FalseClass"].contains c || userObjClass st.heap c then mk "each" .nil

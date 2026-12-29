@@ -5634,6 +5634,10 @@ module SpinelAst
       # Enumerator::Chain などの new と、組み込みの値の `to_enum`（harness/source_rewrite_enum_classes.rb・source_rewrite_enum_for.rb）
       if @rewritten && (kind = ENUM_MAKERS[name.delete_prefix(SourceRewrite::PREFIX)]) && name.start_with?(SourceRewrite::PREFIX)
         return { t: "new", class: kind, args: } unless kind.start_with?("%")
+        # Struct の `each` などを `&b` で受け取って上書きしたクラス。Enumerator は `yield` するメソッドだけを回せる
+        if kind == "%to_enum_core" && find_nodes(@pass_root, Prism::DefNode) { |d| d.is_a?(Prism::DefNode) && d.name.to_s == args[1][:v] && d.parameters&.block }.any?
+          return { t: "send", recv: { t: "nil" }, name: "%oom:to_enum of a method with a block parameter", args: [] }
+        end
         return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, *args] }
       end
       if name == "#{SourceRewrite::PREFIX}out_of_model" && args.size == 1 && args[0][:t] == "str"
