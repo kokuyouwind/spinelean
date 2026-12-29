@@ -697,3 +697,7 @@ o Struct.new(:a, :b).new(1, 2).values_at(1, 0...2**63-1)
 = ("é".dup)[-2**63] = "\xFF".b
 o ("\xFF".b)[2**63, nil] = "é"
 o ("\xFF".b)[2**63, 1.5] = "é"
+c x = ("a".."c").each_slice(2**60) ;; x.to_a
+c x = ("a".."c").each_cons(2**60) ;; x.to_a
+= x = (1..3).each_cons(2**60) ;; x.to_a
+c x = ("a".."c").each_slice(2**63-1) ;; x.to_a

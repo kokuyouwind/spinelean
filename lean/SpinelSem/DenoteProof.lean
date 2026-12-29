@@ -1175,6 +1175,220 @@ theorem invokeBuiltinO_eventually {mode : IntMode} {run : MethodDef → St → O
   · exact invokeDefO_eventually hr h
   · exact invokeBlockO_eventually hr h
 
+/-! ### 暗黙に呼ばれるメソッドを尋ねる呼び出し（`implicitO`。docs/decisions/2026-12-29-implicit-names.md）
+
+`Fol o O` は、`O F` が、十分大きい `F` で `o` と同じになること。どの関数も、本体の実行 `run` を `bindO` でつないだ形なので、
+この関係だけで「本体の実行が同じなら結果も同じ」がたどれる。 -/
+
+/-- `o` が fuel 切れでなければ、十分大きい `F` で `O F` は `o` と同じ。 -/
+def Fol (o : Outcome α) (O : Nat → Outcome α) : Prop := Conv o → Eventually (fun F => O F = o)
+
+theorem Fol.const (o : Outcome α) : Fol o (fun _ => o) := fun _ => Eventually.of fun _ => rfl
+
+theorem Fol.bind {x : Outcome α} {X : Nat → Outcome α} {k : α → St → Outcome β} {K : Nat → α → St → Outcome β}
+    (hx : Fol x X) (hk : ∀ a s, Fol (k a s) (fun F => K F a s)) : Fol (bindO x k) (fun F => bindO (X F) (K F)) :=
+  bindO_eventually hx fun a s _ => hk a s
+
+theorem Fol.ite {c : Prop} [Decidable c] {a b : Outcome α} {A B : Nat → Outcome α} (ha : c → Fol a A) (hb : ¬ c → Fol b B) :
+    Fol (if c then a else b) (fun F => if c then A F else B F) := by
+  by_cases h : c
+  · simpa only [h, ite_true] using ha h
+  · simpa only [h, ite_false] using hb h
+
+section Implicit
+
+variable {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value} {R : Nat → MethodDef → St → Outcome Value}
+
+/-- 本体の実行 `R F` が、`run` に追いつく。 -/
+def RunFol (run : MethodDef → St → Outcome Value) (R : Nat → MethodDef → St → Outcome Value) : Prop :=
+  ∀ m s, Fol (run m s) (fun F => R F m s)
+
+theorem RunFol.invoke (hr : RunFol run R) (d : MethodDef) (vs : List Value) (st : St) :
+    Fol (invokeDefO run d vs st) (fun F => invokeDefO (R F) d vs st) := invokeDefO_eventually hr
+
+/-- `method_missing` が起こした NoMethodError を捨てる所。 -/
+theorem Fol.quiet {x : Outcome (Option Value)} {X : Nat → Outcome (Option Value)} (quiet : Bool) (h : Fol x X) :
+    Fol (match x with
+      | (.error (.exc "NoMethodError" t r), s) => if quiet then (.ok none, s) else (.error (.exc "NoMethodError" t r), s)
+      | o => o)
+      (fun F => match X F with
+      | (.error (.exc "NoMethodError" t r), s) => if quiet then (.ok none, s) else (.error (.exc "NoMethodError" t r), s)
+      | o => o) := by
+  intro hc
+  have hx : Conv x := by
+    intro he
+    rcases x with ⟨x, s⟩
+    simp only at he
+    subst he
+    exact hc rfl
+  exact (h hx).mono fun F hF => by simp only [hF]
+
+/-- 場合分けと `bindO` をたどる。 -/
+syntax "fol" "[" term,* "]" : tactic
+macro_rules
+  | `(tactic| fol [$ts,*]) => do
+    let alts ← ts.getElems.mapM fun t => `(tacticSeq| with_reducible apply $t)
+    `(tactic| repeat' (first
+      | with_reducible exact Fol.const _
+      $[| $alts]*
+      | (intro _; show Fol _ _)
+      | (dsimp only)
+      | (with_reducible apply Fol.ite <;> intro _)
+      | (with_reducible apply Fol.bind <;> try intro _ _)
+      | split))
+
+theorem implicitSendO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : List Value) (st : St) :
+    Fol (implicitSendO run g r ws st) (fun F => implicitSendO (R F) g r ws st) := hr.invoke _ _ _
+
+theorem implicitAgainO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : List Value) (st : St) :
+    Fol (implicitAgainO run g r ws st) (fun F => implicitAgainO (R F) g r ws st) := hr.invoke _ _ _
+
+theorem implicitNativeO_fol (hr : RunFol run R) (k : String) (vs : List Value) (st : St) :
+    Fol (implicitNativeO run k vs st) (fun F => implicitNativeO (R F) k vs st) := hr.invoke _ _ _
+
+theorem implicitRespondO_fol (hr : RunFol run R) (m : String) (priv : Bool) (v : Value) (st : St) :
+    Fol (implicitRespondO ms run m priv v st) (fun F => implicitRespondO ms (R F) m priv v st) := by
+  unfold implicitRespondO
+  fol [hr.invoke]
+
+theorem implicitTryO_fol (hr : RunFol run R) (m : String) (v : Value) (args : List Value) (st : St) :
+    Fol (implicitTryO ms run m v args st) (fun F => implicitTryO ms (R F) m v args st) := by
+  unfold implicitTryO
+  dsimp only
+  split
+  · exact Fol.const _
+  split
+  · refine Fol.bind (implicitRespondO_fol hr _ _ _ _) fun _ _ => ?_
+    repeat' first
+      | exact Fol.const _
+      | exact Fol.bind (hr.invoke _ _ _) fun _ _ => Fol.const _
+      | exact Fol.quiet _ (Fol.bind (hr.invoke _ _ _) fun _ _ => Fol.const _)
+      | refine Fol.bind (hr.invoke _ _ _) fun _ _ => ?_
+      | split
+  · repeat' first
+      | exact Fol.const _
+      | exact Fol.bind (hr.invoke _ _ _) fun _ _ => Fol.const _
+      | exact Fol.quiet _ (Fol.bind (hr.invoke _ _ _) fun _ _ => Fol.const _)
+      | refine Fol.bind (hr.invoke _ _ _) fun _ _ => ?_
+      | split
+
+theorem implicitConvO_fol (hr : RunFol run R) (k : Char) (soft : Bool) (v : Value) (st : St) :
+    Fol (implicitConvO ms run k soft v st) (fun F => implicitConvO ms (R F) k soft v st) := by
+  unfold implicitConvO
+  fol [implicitTryO_fol hr]
+
+theorem implicitArgsO_fol (hr : RunFol run R) (ks : List Char) (vs : List Value) (st : St) :
+    Fol (implicitArgsO ms run ks vs st) (fun F => implicitArgsO ms (R F) ks vs st) := by
+  induction ks generalizing vs st with
+  | nil => unfold implicitArgsO; exact Fol.const _
+  | cons k ks ih =>
+    cases vs <;> unfold implicitArgsO <;> fol [ih, implicitConvO_fol hr]
+
+theorem implicitCoerceO_fol (hr : RunFol run R) (g : String) (r w : Value) (st : St) :
+    Fol (implicitCoerceO ms run g r w st) (fun F => implicitCoerceO ms (R F) g r w st) := by
+  unfold implicitCoerceO
+  fol [implicitTryO_fol hr, implicitAgainO_fol hr]
+
+theorem implicitKeptO_fol {k : St → Outcome α} {K : Nat → St → Outcome α} (r : Value) (before : St)
+    (h : ∀ s, Fol (k s) (fun F => K F s)) (st : St) :
+    Fol (implicitKeptO r before k st) (fun F => implicitKeptO r before (K F) st) := by
+  unfold implicitKeptO
+  fol [h]
+
+theorem implicitToSO_fol (hr : RunFol run R) (v : Value) (st : St) :
+    Fol (implicitToSO run v st) (fun F => implicitToSO (R F) v st) := by
+  unfold implicitToSO
+  fol [hr.invoke]
+
+theorem implicitFlatO_fol (hr : RunFol run R) (n : Nat) (lv : Option Nat) (stk : List Nat) (xs : List Value) (st : St) :
+    Fol (implicitFlatO ms run n lv stk xs st) (fun F => implicitFlatO ms (R F) n lv stk xs st) := by
+  induction n generalizing lv stk xs st with
+  | zero => unfold implicitFlatO; exact Fol.const _
+  | succ n ih => cases xs <;> unfold implicitFlatO <;> fol [ih, implicitConvO_fol hr]
+
+theorem implicitJoinO_fol (hr : RunFol run R) (n up : Nat) (stk : List Nat) (xs : List Value) (st : St) :
+    Fol (implicitJoinO ms run n up stk xs st) (fun F => implicitJoinO ms (R F) n up stk xs st) := by
+  induction n generalizing up stk xs st with
+  | zero => unfold implicitJoinO; exact Fol.const _
+  | succ n ih => cases xs <;> unfold implicitJoinO <;> fol [ih, implicitConvO_fol hr, implicitToSO_fol hr]
+
+theorem implicitPutsO_fol (hr : RunFol run R) (n : Nat) (stk : List Nat) (xs : List Value) (st : St) :
+    Fol (implicitPutsO ms run n stk xs st) (fun F => implicitPutsO ms (R F) n stk xs st) := by
+  induction n generalizing stk xs st with
+  | zero => unfold implicitPutsO; exact Fol.const _
+  | succ n ih => cases xs <;> unfold implicitPutsO <;> fol [ih, hr.invoke, implicitConvO_fol hr, implicitToSO_fol hr]
+
+/-- 左からたたむ形。 -/
+theorem Fol.foldl {k : Outcome Value → β → Outcome Value} {K : Nat → Outcome Value → β → Outcome Value}
+    (h : ∀ b x X, Fol x X → Fol (k x b) (fun F => K F (X F) b)) (bs : List β) {x : Outcome Value} {X : Nat → Outcome Value}
+    (hx : Fol x X) : Fol (bs.foldl k x) (fun F => bs.foldl (K F) (X F)) := by
+  induction bs generalizing x X with
+  | nil => exact hx
+  | cons b bs ih => exact ih (h b _ _ hx)
+
+theorem implicitEqO_fol (hr : RunFol run R) (n : Nat) (v w : Value) (st : St) :
+    Fol (implicitEqO ms run n v w st) (fun F => implicitEqO ms (R F) n v w st) := by
+  induction n generalizing v w st with
+  | zero => unfold implicitEqO; exact Fol.const _
+  | succ n ih =>
+    unfold implicitEqO
+    fol [implicitNativeO_fol hr, implicitAgainO_fol hr]
+    apply Fol.foldl
+    · intro b x X hx
+      fol [hx, ih, implicitKeptO_fol, Fol.const]
+    · exact Fol.const _
+
+theorem implicitFindO_fol (hr : RunFol run R) (r x : Value) (one : Bool) (es : List (Value × Nat)) (st : St) :
+    Fol (implicitFindO ms run r x one es st) (fun F => implicitFindO ms (R F) r x one es st) := by
+  induction es generalizing st with
+  | nil => unfold implicitFindO; exact Fol.const _
+  | cons e es ih => unfold implicitFindO; fol [ih, implicitEqO_fol hr, implicitKeptO_fol]
+
+theorem implicitSearchO_fol (hr : RunFol run R) (f : String) (r x : Value) (st : St) :
+    Fol (implicitSearchO ms run f r x st) (fun F => implicitSearchO ms (R F) f r x st) := by
+  unfold implicitSearchO
+  fol [implicitNativeO_fol hr, implicitFindO_fol hr]
+
+theorem implicitFoldO_fol (hr : RunFol run R) (op : String) (acc : Value) (xs : List Value) (st : St) :
+    Fol (implicitFoldO run op acc xs st) (fun F => implicitFoldO (R F) op acc xs st) := by
+  induction xs generalizing acc st with
+  | nil => unfold implicitFoldO; exact Fol.const _
+  | cons x xs ih => unfold implicitFoldO; fol [ih, implicitAgainO_fol hr]
+
+theorem implicitAffixO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : List Value) (st : St) :
+    Fol (implicitAffixO ms run g r ws st) (fun F => implicitAffixO ms (R F) g r ws st) := by
+  induction ws generalizing st with
+  | nil => unfold implicitAffixO; exact Fol.const _
+  | cons w ws ih => unfold implicitAffixO; fol [ih, implicitConvO_fol hr, implicitSendO_fol hr, implicitKeptO_fol]
+
+theorem implicitCoreO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : List Value) (st : St) :
+    Fol (implicitCoreO ms run g r ws st) (fun F => implicitCoreO ms (R F) g r ws st) := by
+  unfold implicitCoreO
+  fol [implicitSendO_fol hr, implicitAgainO_fol hr, implicitArgsO_fol hr, implicitConvO_fol hr, implicitRespondO_fol hr,
+    implicitCoerceO_fol hr, implicitSearchO_fol hr, implicitFoldO_fol hr, implicitAffixO_fol hr, implicitFlatO_fol hr,
+    implicitJoinO_fol hr, implicitKeptO_fol]
+
+theorem implicitOwnO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : List Value) (st : St) :
+    Fol (implicitOwnO ms run g r ws st) (fun F => implicitOwnO ms (R F) g r ws st) := by
+  unfold implicitOwnO
+  fol [hr.invoke, implicitSendO_fol hr]
+
+theorem implicitO_fol (hr : RunFol run R) (vs : List Value) (st : St) :
+    Fol (implicitO mode ms run vs st) (fun F => implicitO mode ms (R F) vs st) := by
+  unfold implicitO
+  fol [hr.invoke, implicitSendO_fol hr, implicitAgainO_fol hr, implicitConvO_fol hr, implicitTryO_fol hr, implicitEqO_fol hr,
+    implicitSearchO_fol hr, implicitOwnO_fol hr, implicitCoreO_fol hr, implicitPutsO_fol hr, implicitToSO_fol hr]
+  refine Fol.foldl (fun b x X hx => ?_) _ (Fol.const _)
+  fol [hx, hr.invoke, implicitToSO_fol hr]
+
+theorem implicitO_congr {run' : MethodDef → St → Outcome Value} {vs : List Value} {st : St}
+    (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (implicitO mode ms run vs st)) :
+    implicitO mode ms run' vs st = implicitO mode ms run vs st := by
+  obtain ⟨N, hN⟩ := implicitO_fol (R := fun _ => run') (fun m s hc => Eventually.of fun _ => hr m s hc) vs st h
+  exact hN N (Nat.le_refl N)
+
+end Implicit
+
 theorem classCallO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
     {vs : List Value} {st : St}
     (hr : ∀ m s, Conv (run m s) → run' m s = run m s) (h : Conv (classCallO mode ms run f vs st)) :
@@ -1185,6 +1399,7 @@ theorem classCallO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef �
   | withBlock t g ws => rw [hp] at h; exact invokeBlockO_congr hr h
   | withProc t g ws => rw [hp] at h; exact invokeProcArgO_congr hr h
   | method d ws => rw [hp] at h; exact invokeDefO_congr hr h
+  | implicit ws => rw [hp] at h; exact implicitO_congr hr h
 
 theorem classCallO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → St → Outcome Value}
     {R : Nat → MethodDef → St → Outcome Value} {f : String} {vs : List Value} {st : St}
@@ -1197,6 +1412,7 @@ theorem classCallO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef �
   | withBlock t g ws => rw [hp] at h; exact invokeBlockO_eventually hr h
   | withProc t g ws => rw [hp] at h; exact invokeProcArgO_eventually hr h
   | method d ws => rw [hp] at h; exact invokeDefO_eventually hr h
+  | implicit ws => rw [hp] at h; exact implicitO_fol (fun m s => hr m s) ws st h
 
 theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → St → Outcome Value} {f : String}
     {vs : List Value} {st : St}

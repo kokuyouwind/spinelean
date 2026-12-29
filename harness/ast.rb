@@ -21,6 +21,7 @@ require_relative "ast_address"
 require_relative "ast_private"
 require_relative "ast_block_twin"
 require_relative "ast_growth"
+require_relative "ast_implicit"
 require_relative "ast_regexp"
 require_relative "required_files"
 require_relative "source_rewrite"
@@ -482,11 +483,72 @@ module SpinelAst
 
   def read_ways(source, path, reread: true)
     @late_wanted = @late = @late_read = false
-    read_each_way(source, path, reread:)
-  rescue Unsupported
-    raise unless @late_wanted
+    if reread && source.b.match?(IMPLICIT_HOOK)
+      # `method_missing` などは、どの組み込みの呼び出しからも呼ばれうる。文面の書き換えで読むのは、組み込みに渡すところがないときだけにし、
+      # あれば意味論で動かす読み方を先に試す
+      found = begin
+        read_each_way(source, path, reread:)
+      rescue Unsupported
+        nil
+      end
+      return found if found && !found[0].include?(SourceRewrite::MissingPass::GUARD) && !reserved_member?(found[1], RESERVED_MEMBERS - %w[hash eql? inspect])
 
-    late_read(source, path) || raise
+      hooked = implicit_read(source, path, [false])
+      return hooked if hooked
+
+      @late_wanted = @late = @late_read = false
+    end
+
+    found = read_each_way(source, path, reread:)
+    return found unless reread && reserved_member?(found[1], RESERVED_MEMBERS - %w[hash eql? inspect])
+
+    implicit_read(source, path) || found
+  rescue Unsupported
+    raise unless @late_wanted || source.b.match?(IMPLICIT_DEF)
+
+    (late_read(source, path) if @late_wanted).then { |r| r unless r && reserved_member?(r[1], RESERVED_MEMBERS - %w[hash eql? inspect]) } || implicit_read(source, path) || raise
+  end
+
+  # `method_missing` が受け取りうる呼び出しの名前: 代入のメソッドの値は代入した値で、`&b` を受け取る `method_missing` に書いたブロックは Proc にする
+  def implicit_names(root)
+    missing = @all_defs.select { _1.name == :method_missing }
+    return if missing.empty?
+
+    calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.receiver }
+    raise Unsupported, "[]= called by name beside method_missing" if calls.any? { _1.name == :[]= && _1.call_operator }
+    @def_setters |= calls.select(&:attribute_write?).map { _1.name.to_s }.grep(SETTER_NAME)
+    return unless @implicit == :procs && missing.any? { _1.parameters&.block }
+
+    @blk_methods |= calls.select { |n| n.block.is_a?(Prism::BlockNode) && !IMPLICIT_FIXED.include?(n.name) && !literal_receiver?(n.receiver) }.map { _1.name.to_s }
+  end
+  IMPLICIT_FIXED = %i[new tap then instance_eval instance_exec].freeze
+  def literal_receiver?(n) = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::IntegerNode, Prism::StringNode, Prism::ConstantReadNode, Prism::ParenthesesNode].any? { _1 === n }
+
+  # 暗黙に呼ばれる名前のメソッドを、書き換えずに意味論で動かす読み方（ast_implicit.rb）。はじめは呼び出しを後に延ばさずに読む
+  IMPLICIT_DEF = /\bdef\s+(?:#{Regexp.union(Implicit::HOOKS + Implicit::CONVERSIONS)})(?!\w)|\balias\b|\balias_method\b/n
+  IMPLICIT_HOOK = /\bdef\s+(?:#{Regexp.union(Implicit::HOOKS)})(?!\w)/n
+  def implicit_read(source, path, lates = [false, true])
+    # 読めなければ、ふだんの読み方の状態に戻す
+    kept = instance_variables.to_h { [_1, instance_variable_get(_1)] }
+    texts = [SourceRewrite.apply(source, Implicit::PASSES), SourceRewrite.apply(source, Implicit::NARROW)].uniq
+    lates.product(texts, %i[procs blocks], [false, true]).each do |late, text, how, own_eq|
+      @implicit = how
+      @late = late
+      @read_own_eq = own_eq
+      @rewritten = text != source
+      out = read_program(text, path)
+      next unless reserved_member?(out, RESERVED_MEMBERS - %w[hash eql? inspect])
+
+      out = Implicit.mark(out)
+      @late_read = late
+      return [text, out]
+    rescue Unsupported
+      next
+    end
+    kept.each { |k, v| instance_variable_set(k, v) }
+    nil
+  ensure
+    @late = @rewritten = @read_own_eq = @implicit = false
   end
 
   def late_read(source, path)
@@ -603,7 +665,7 @@ module SpinelAst
 
   # クラスの関数の `hash`・`eql?`・`inspect` は、意味論がふつうの名前として受け付ける
   def reserved_member?(prog, names = RESERVED_MEMBERS)
-    prog.any? { |c| c[:t] == "class" && (c[:members].any? { names.include?(_1[:name]) } || (c[:smethods] || []).any? { (names - %w[hash eql? inspect]).include?(_1[:name]) }) }
+    prog.any? { |c| c[:t] == "class" && (c[:members].none? { _1[:name] == Implicit::MARK } && c[:members].any? { names.include?(_1[:name]) } || (c[:smethods] || []).any? { (names - %w[hash eql? inspect]).include?(_1[:name]) }) }
   end
 
   # `program` が読んだ文の並びの1つずつが、元のトップレベルの文の何行目からのものか
@@ -1066,6 +1128,7 @@ module SpinelAst
     # `&blk` を受け取るメソッドの名前。この名前にブロックを書いた呼び出しは、ブロックを Proc にして渡す
     @blk_methods = (stmts.grep(Prism::DefNode) + stmts.grep(Prism::ClassNode).flat_map { |c| class_body(c).grep(Prism::DefNode) })
       .select { |d| d.parameters&.block }.map { |d| d.name.to_s }.uniq
+    implicit_names(root) if @implicit
     # レシーバなしの呼び出しの行き先（docs/decisions/2026-12-04-receiverless-calls.md）: self が main でないところから
     # 呼ばれうるトップレベルのメソッドと、このファイルで self になりうる組み込みのクラス
     @nonmain_tops = nonmain_top_methods(stmts)
@@ -1699,7 +1762,17 @@ module SpinelAst
 
     md = { t: "assign", name: "$~", value: { t: "send", recv: expr(node.receiver), name: "%tilde", args: args } }
     pos = { t: "if", cond: md, then: { t: "send", recv: { t: "var", name: "$~" }, name: "begin", args: [{ t: "int", v: "0" }] }, else: { t: "nil" } }
+    pos = missing_tilde(md) if @implicit && @all_defs.any? { _1.name == :method_missing }
     node.name == :!~ ? { t: "not", arg: pos } : pos
+  end
+
+  # 受け手が `method_missing` を持てば、`=~` の値はそれが返した値になる。そのとき `$~` は変わらないので、`$~` を見るファイルでは読まない
+  def missing_tilde(md)
+    raise Unsupported, "$~ beside method_missing" if @growth_source.b.match?(/\$[~&`'+1-9]|last_match/n)
+
+    v = { t: "var", name: "%tilde" }
+    pos = { t: "send", recv: v, name: "begin", args: [{ t: "int", v: "0" }] }
+    { t: "seq", first: { t: "assign", name: "%tilde", value: md[:value] }, second: { t: "if", cond: { t: "is_a", recv: v, class: "MatchData" }, then: pos, else: v } }
   end
 
   # 正規表現のリテラル `/.../imx` は、中身の文字列の内部のメソッド `%regexp(オプション)`。オプションは i・m・x・u。式展開がなければ、
@@ -3804,7 +3877,9 @@ module SpinelAst
       { t: "self" }
     when Prism::InstanceVariableReadNode
       raise Unsupported, "instance variable outside an instance method (#{loc(node)})" unless @ctx
-      { t: "ivar", name: node.name.to_s }
+      read = { t: "ivar", name: node.name.to_s }
+      # クラスの `@x` は定数に読んでいるので、self がクラスに替わったブロックからは読めない
+      @ctx[:rebind] && @self_ivars.include?(node.name) ? exec_if(%w[Class], exec_oom("#{node.name} of a class in a block given to instance_eval"), read) : read
     when Prism::DefinedNode
       # `defined?(@x)` だけ。いまのオブジェクトに @x を代入していれば "instance-variable"、なければ nil。
       # 意味論の内部のメソッド `self.%ivar_defined("@x")`（objIntrospectO。docs/decisions/2026-12-16-object-introspect.md）
@@ -5650,7 +5725,7 @@ module SpinelAst
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }
-    elsif !CORE_PRIVATE.include?(name) && !name.start_with?("_enumerable_") && late_call?
+    elsif !CORE_PRIVATE.include?(name) && !name.start_with?("_enumerable_") && (@implicit || late_call?)
       { t: "send", recv: recv, name: name, args: args }
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
