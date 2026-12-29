@@ -87,12 +87,14 @@ module SourceRewrite
 
   # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
-    # いくつかのファイルを合わせた文面かで、`File.read(__FILE__)` の読み方が変わる
-    merged = defined?(RequiredFiles) && RequiredFiles.merged?(source)
+    now = [source, source.encoding, passes, @text_kept, merged?(source)]
     key, out = @last
-    key, out = @last = [[source.dup, source.encoding, passes, @text_kept, merged], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes, @text_kept, merged]
+    key, out = @last = [[source.dup, *now.drop(1)], apply_passes(source, passes).dup] unless key == now
     out == source ? source : out.dup
   end
+
+  # いくつかのファイルを合わせた文面か。`File.read(__FILE__)` の読み方が変わるので、覚えておく答えの鍵に入れる
+  def merged?(source) = defined?(RequiredFiles) ? RequiredFiles.merged?(source) : false
 
   # 文字列の中身も、呼び出しかもしれないものとして調べる（Pass#code が空白にしない）読み方で、ブロックを動かす
   def keeping_text
@@ -211,8 +213,9 @@ module SourceRewrite
 
   # source から始める書き換えの状態。最後の1つだけを覚えておく。Pass#code は文字列の中身を残すかで変わるので、残す読み方の状態は分ける
   def states(source)
+    now = [source, text_kept?, merged?(source)]
     key, found = @states
-    key, found = @states = [[source, text_kept?], States.new(source)] unless key == [source, text_kept?]
+    key, found = @states = [now, States.new(source)] unless key == now
     found
   end
 
