@@ -18,3 +18,4 @@
 
 - `source_rewrite_top_names.rb`: 上のクラスが前に混ぜたモジュールは、下のクラスの include で入らないこと
 - `ast.rb` の `check_include_order`: 下のクラスより後に上のクラスが同じモジュールを混ぜる形を、すべて断ること
+- `ast_implicit.rb`: `count`・`delete`・`squeeze` に2つ以上の集合を渡す形で、2つ目が変換を持つ値なら止めること

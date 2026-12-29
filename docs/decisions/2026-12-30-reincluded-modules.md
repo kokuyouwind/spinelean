@@ -14,3 +14,8 @@
 - `ast.rb`（`check_include_order`）: 後から混ぜる形を断る。意味論は include の並びをクラスごとに1つだけ持ち、混ぜた順を持たない
 
 確かめているのは `harness/hook_body_check.rb`（`mixins`）と `tests/programs/reincluded_module_alias.rb`。
+
+あわせて、マージ前の重ね合わせの検査（`rewrite_mix_check.rb` の種 638001・638002）で見つかった、前からの違う値も直す。`to_str` を意味論が尋ねる
+読み方では、`"banana".count(a, b)` が a と b を両方変換してから範囲（`c-a`）を調べていた。CRuby は1つ変換するごとに調べる。変換の途中で
+調べる形は意味論にないので、2つ目の集合が変換を持つ値になったら止める（`ast_implicit.rb` の `SETS`）。
+確かめているのは `tests/programs/converted_bad_range_implicit.rb`。
