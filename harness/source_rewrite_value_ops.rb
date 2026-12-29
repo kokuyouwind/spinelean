@@ -130,6 +130,10 @@ module SourceRewrite
         body = body.sub(/^if given;.*$/, "#{PREFIX}out_of_model(\"sum of a value that is not a collection\")").sub(/^elsif !block && !xs.*$/, "").sub(/^elsif es\.all\?.*$/, "")
                    .sub("(xs.is_a?(Range) && (block || !v.is_a?(Integer)))", "xs.is_a?(Range)")
       end
+      # String の sum は、引数を to_int で変換する。変換の書き換え（ConvertTable）は、この関数の中の呼び出しを見ない
+      if k == :sum && code.match?(/to_int\b/n)
+        body = body.sub(": xs.sum(v);", ": xs.is_a?(String) && !v.is_a?(Integer) && !v.is_a?(Float) && (v.respond_to?(:to_int) || v.respond_to?(:#{PREFIX}to_int)) ? #{PREFIX}out_of_model(\"String#sum of a value with to_int\") : xs.sum(v);")
+      end
       "#{MARK}#{k}(#{params}); #{body.lines.map(&:strip).join("; ").gsub(/([{|]);/, '\1')}; end;"
     end
 

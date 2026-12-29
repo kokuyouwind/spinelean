@@ -553,8 +553,8 @@ module SourceRewrite
       records = @nodes.grep(Prism::ConstantWriteNode).select { |n| record?(n.value) && top_write?(n) }.map(&:name).uniq
       records.each { |k| out << arm(instance_test(k), table(k, false)) }
       out.concat(class_arms(files + records))
-      # 下のクラス（Enumerator::Chain など）には `next` のないものがある。意味論が値を見て答える
-      out << "if o.is_a?(Enumerator); return true if o.respond_to?(n); #{PREFIX}out_of_model(\"asking an Enumerator with true\") if all; return false; end; " if code.match?(MADE["Enumerator"])
+      # 下のクラス（Enumerator::Chain など）には `next` のないものがある。最後の `o.respond_to?(n)` で、意味論が値を見て答える
+      out << "#{PREFIX}out_of_model(\"asking an Enumerator with true\") if all && o.is_a?(Enumerator); " if code.match?(MADE["Enumerator"])
       MADE.except("Enumerator").each { |k, made| out << arm("o.is_a?(#{k})", core_table(k)) if code.match?(made) }
       out << arm(within_names(["Method"], "o.class.to_s"), core_table("Method")) if code.match?(METHODS)
       BY_NAME.each { |k, made| out << arm("o.class.to_s == \"#{k}\"", core_table(k)) if code.match?(made) }

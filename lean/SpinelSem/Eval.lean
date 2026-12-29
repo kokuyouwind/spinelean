@@ -7604,7 +7604,7 @@ def Error.isCountErr : Error → Bool
   | _ => false
 
 /-- 凍結より先に引数を調べるメソッド（CRuby 4.0.4 で総当たりして決めた）。引数の誤りがそのまま出る。 -/
-def frozenArgsFirst : List String := ["fill", "%fill_span", "rotate!", "transform_keys!", "delete", "delete_at", "%delete_mark"]
+def frozenArgsFirst : List String := ["fill", "%fill_span", "rotate!", "transform_keys!", "delete", "delete_at", "%delete_mark", "%store"]
 
 /-- 引数の数より先に凍結を調べる配列のメソッド（C の関数が引数の数を自分で調べる）。`insert` は引数が1つもないときだけ数が先。 -/
 def frozenCountLate : List String := ["pop", "shift", "slice!"]
@@ -8877,9 +8877,16 @@ local macro "arraySendBody%" : term => `(
     -- `first(n)`・`last(n)` は `arraySendMore`（ここの場合分けを増やすと、配列のメソッドを開く証明が重くなる）
     | f, vs => arraySendMore mode a xs f vs st)
 
+/-- 凍結した配列への `a[i] = v` の、`frozenSendO` での名前。CRuby は、`i` が小さい整数なら `rb_ary_store` を直接呼び（`vm_opt_aset`）、範囲の外の
+負の添字の IndexError が凍結より先になる。Spinel はいつも凍結が先。 -/
+def frozenStoreName (mode : IntMode) (f : String) (vs : List Value) : String :=
+  match mode, f, vs with
+  | .cruby, "[]=", [.int i, _] => if i < 0 && -(2 ^ 62) ≤ i then "%store" else f
+  | _, _, _ => f
+
 /-- 凍結した配列へのブロックなしのメソッド（`frozenSendO`）。 -/
 def arrFrozenO (mode : IntMode) (a : Nat) (f : String) (vs : List Value) (st : St) : Outcome Value :=
-  frozenSendO arrMutNames arrMutIfNames (.ref "Array" a) a f (fun h h' => arrGet h a = arrGet h' a)
+  frozenSendO ("%store" :: arrMutNames) arrMutIfNames (.ref "Array" a) a (frozenStoreName mode f vs) (fun h h' => arrGet h a = arrGet h' a)
     (fun st => match arrGet st.heap a with
       | none => (.error danglingError, st)
       | some xs => arraySendBody%) st
@@ -17291,7 +17298,7 @@ def implicitO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcom
           oom s!"{r.className}#{g} with a block that may call an implicit conversion" else (.ok .nil, st)
       | none => if ws.any (asksAny ms h) && (ms.find? (methodKey r.className "method_missing")).isNone then oom s!"{r.className}#{g} with a block that may call an implicit conversion" else (.ok .nil, st)
     else if ws.any (asksAny ms h) && !(implicitKeeps r.className g || ["each_with_object", "with_object", "inject", "reduce", "fetch"].contains g) then oom s!"{r.className}#{g} with a block that may call an implicit conversion"
-    else if (implicitInert.contains g && g ≠ "to_h") || ["sort", "sort!", "min", "max", "minmax", "minmax_by", "sort_by!", "sum", "rindex", "index", "times", "upto", "downto", "step", "loop"].contains g then (.ok .nil, st)
+    else if (implicitInert.contains g && g ≠ "to_h") || ["sort", "sort!", "min", "max", "minmax", "minmax_by", "sort_by!", "sum", "rindex", "index", "times", "upto", "downto", "step"].contains g then (.ok .nil, st)
     else if ["inject", "reduce", "flat_map", "collect_concat"].contains g then (.ok .nil, st)
     else if asksWithin ms h (r :: ws) then oom s!"{r.className}#{g} with a block that may call an implicit conversion" else (.ok .nil, st)
   | _ => (.error (missingMethod mode implicitCallName), st)
@@ -19852,12 +19859,13 @@ def heapReach? (h : Heap) (skip : Nat) : Nat → List Nat → List Nat → Optio
         | none => none
         | some xs => heapReach? h skip n (a :: seen) (xs.flatten ++ todo)
 
-/-- Enumerator `a` の受け手と、定数・グローバル変数から届くものの写し。 -/
+/-- Enumerator `a` の受け手と、定数・グローバル変数から届くものの写し。いま動いている Fiber（`harness/source_rewrite_fibers.rb`）は、`next` の
+あいだにも進むので除く。 -/
 def liveImage? (h : Heap) (a : Nat) : Option Value :=
   match enumrRoot? h h.length a with
   | none => none
   | some (v, _, _) =>
-    let consts := (List.range h.length).filter fun i => match h[i]? with | some (.const _ _) => true | _ => false
+    let consts := (List.range h.length).filter fun i => match h[i]? with | some (HeapObj.const x _) => x != "$__sr_fiber" | _ => false
     match valueRefs? 100 v with
     | none => none
     | some rs => (heapReach? h a (1000 * (h.length + 1)) [] (rs ++ consts)).map fun xs =>
@@ -20790,7 +20798,12 @@ def showO (inv : String → List Value → St → Outcome Value) : Nat → List 
         | some fs =>
           bindO (mapShowO (fun h => decide (fieldsGetF h a = some fs)) (showO inv fuel (a :: stk)) (xs.map (structField st.heap a)) st)
             (fun ts st1 => (.ok (structHead st1.heap c ++ c ++ " " ++ ", ".intercalate ((xs.zip ts).map (fun (x, t) => x ++ "=" ++ t)) ++ ">"), st1))
-      | none => if userObjClass st.heap c then user c (some a) [] else pure? st
+      | none => if userObjClass st.heap c then user c (some a) [] else
+        match (if c = "Enumerator" && !(a ∈ stk) && (aseqShow? st.heap a).isNone then enumrShow? st.heap a else none) with
+        | some (r, f, args) =>
+          bindO (mapShowO (fun _ => true) (showO inv fuel (a :: stk)) (r :: args) st) (fun ts st1 =>
+            (.ok ("#<Enumerator: " ++ ts.headD "" ++ ":" ++ f ++ (if args.isEmpty then "" else "(" ++ ", ".intercalate (ts.drop 1) ++ ")") ++ ">"), st1))
+        | none => pure? st
     | .obj c fs => if userObjClass st.heap c then user c none fs else pure? st
     | _ => pure? st
 
@@ -24489,6 +24502,7 @@ def Expr.dropsYield : Expr → Bool
   | .ret e | .next e => e.dropsYield
   | .sendBlock r f args _ _ body => iterNames.contains f && !r.hasYield && !Expr.hasYieldList args && body.dropsYield
   | .sendProc r f args pe => iterNames.contains f && !r.hasYield && !Expr.hasYieldList args && !pe.hasYield
+  | .callBlock f args _ _ body => ["%loop", "%loop_v"].contains f && !Expr.hasYieldList args && body.dropsYield
   | e => !e.hasYield
 
 /-- 名前が `C#each` のように、値を順に渡すメソッドの名前か（`String.endsWith` は `decide` で計算できないので、文字のリストで比べる）。 -/

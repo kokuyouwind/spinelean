@@ -2091,7 +2091,14 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
         simp only [hsm] at h ⊢
         by_cases hu : userObjClass st.heap c
         · simp only [hu, ite_true] at h ⊢; exact huser c (some a) [] stk h
-        · simp only [hu, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
+        · simp only [hu, Bool.false_eq_true, ite_false] at h ⊢
+          cases ho : (if c = "Enumerator" && !(a ∈ stk) && (aseqShow? st.heap a).isNone then enumrShow? st.heap a else none) with
+          | some rfa =>
+            obtain ⟨r, f, args⟩ := rfa
+            simp only [ho] at h ⊢
+            exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+          | none =>
+            simp only [ho]; exact Eventually.of fun _ => by first | rfl | trivial
     · -- 値オブジェクト
       rename_i c fs
       by_cases hu : userObjClass st.heap c

@@ -22,7 +22,7 @@ variable {st : St} {c : Ctx} {call : String → List Value → RubyM Value}
 /-- 配列・Hash・書き換えできる String・Set・Enumerator でない値の `inspect` は、ヒープによらない `valInspect?`。 -/
 theorem inspectTop_of_scalar (h : Heap) {v : Value} (ha : ∀ a, v ≠ .ref "Array" a) (hh : ∀ a, v ≠ .ref "Hash" a)
     (hs : ∀ c a, v = .ref c a → structMembersH h c = none) (hS : ∀ a, v ≠ .ref "String" a) (hSet : ∀ a, v ≠ .ref "Set" a)
-    (hE : ∀ a, v ≠ .ref "Enumerator" a) :
+    (hE : ∀ a, v ≠ .ref "Enumerator" a) (hC : ∀ a, v ≠ .ref "Enumerator::Chain" a) (hP : ∀ a, v ≠ .ref "Enumerator::Product" a) :
     inspectTop? h v = valInspect? v := by
   unfold inspectTop?
   cases v with

@@ -38,7 +38,7 @@ module SourceRewrite
       return if ns.empty? || defined_here?(:loop) || code.match?(/\b(?:next_values|peek_values)\b/n)
 
       ns.each { |n| @edits[n] = -> { "#{CLASS}Loop.new.#{to_enum("each", sized: true)}" } }
-      prepend_definitions { "class #{CLASS}Loop; def each; loop { yield(nil) }; end; end; " }
+      prepend_definitions { "class #{CLASS}Loop; include Enumerable; def each; loop { yield(nil) }; end; def size = 1.0 / 0; end; " }
     end
 
     def kind(n)

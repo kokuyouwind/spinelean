@@ -61,6 +61,11 @@ theorem builtinEnumTarget_next :
     builtinEnumTarget? "Enumerator#next" = some (enumMethod "Enumerator" "next" [] [] enumrNextE, false) := by
   kernel_rfl
 
+theorem enumrCallE_each :
+    enumrCallE true ("each", false, false) =
+      .sendBlock (.ivar enumrRecv) "each" [] [enumX] [enumX, enumY] (.yield [.var enumX]) := by
+  kernel_rfl
+
 theorem builtinEnumTarget_pack :
     builtinEnumTarget? "Enumerator#%each_pack&" = some (enumMethod "Enumerator" "%each_pack" [] [] (enumrEachE true), true) := by
   kernel_rfl
@@ -88,10 +93,13 @@ theorem arr_enum_pack_stops_v {ms : Methods} {k a b : Nat} {fs : List (String ×
                       (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
   have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
     cases c.mode <;> rfl
-  simp only [enumrKinds, List.map, List.tail] at hcs
+  rw [show enumrKinds = ("each", false, false) :: enumrKinds.tail from rfl]
+  simp only [List.map_cons, List.cons_append, enumrCallE_each]
+  generalize List.map (enumrCallE true) enumrKinds.tail ++ _ = rest
+  generalize List.map (fun k : String × Bool × Bool => [CasePat.sym k.fst]) enumrKinds.tail = pats at hcs ⊢
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth, hcs]
   simp only [denoteList, pickM]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
@@ -169,10 +177,10 @@ theorem arr_enum_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value
   have i1 : isAV (Value.ref "Array" b) "Enumerator" = false := by rfl
   have i2 : isAV (Value.ref "Array" b) "Hash" = false := by rfl
   have i3 : isAV (Value.ref "Array" b) "Array" = true := by rfl
-  have pm : patsMatch c.mode (Value.sym "each") [CasePat.sym "each_slice", CasePat.sym "each_cons"] = .ok false := by
+  have pm : patsMatch c.mode (Value.sym "each") (enumrChangeNames.map CasePat.sym) = .ok false := by
     cases c.mode <;> rfl
-  simp [r1, r2, r3, i1, i2, i3]
-  done
+  simp [r1, r2, r3, i1, i2, i3, pm, catchRetO]
+  rfl
 
 theorem lookup_set_ite (env : Env) (x y : String) (v : Value) :
     List.lookup y (env.set x v) = if y = x then some v else List.lookup y env := by

@@ -646,6 +646,15 @@ module SourceRewrite
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
 
+    # `a.send(:[]=, i, v)`・`a.[]=(*[i, v])` の添字 i を、`a[i] = v` に直すときの文面。凍結した配列への範囲の外の負の添字は、
+    # `a[i] = v` では IndexError、`send` や、継承したクラスの値では FrozenError になる
+    def sent_index(i)
+      return i if i.match?(/\A(?:\d+|(["'])[^"'#\\]*\1|:\w+)\z/n) || !code.match?(/\bfreeze\b|\bmake_shareable\b/n)
+
+      t = temp
+      "(#{t} = (".b + i + "); #{t}.is_a?(Integer) && #{t} < 0 ? #{PREFIX}out_of_model(\"Array#[]= of a negative index that may be on a frozen Array\") : #{t})".b
+    end
+
     # NoMethodError・NameError の文面での、値 r の呼び方（文字列の中に書く）。最後の `#{""}` は、main かもしれない値の目印で、
     # MainSelfPass が main のときの "main" を足す
     def described(r) = "\#{#{r}.is_a?(NilClass) ? \"nil\" : #{r}.is_a?(TrueClass) ? \"true\" : #{r}.is_a?(FalseClass) ? \"false\" : %w[Class Module].index(#{r}.class.to_s) ? \"\#{#{r}.class.to_s == \"Class\" ? \"class\" : \"module\"} \#{#{r}}\" : \"an instance of \#{#{r}.class}\#{\"\"}\"}"
