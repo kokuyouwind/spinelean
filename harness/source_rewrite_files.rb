@@ -97,6 +97,7 @@ module SourceRewrite
       @reopened.each_key { |c| @edits[c.body.body.first].then { |was| f = c.body.body.first; @edits[f] = -> { "def #{PREFIX}library = nil; #{was ? instance_exec(&was) : inner(f)}" } } }
       shown_classes if sockets?
       @nodes.grep(Prism::CallNode).each { |n| call(n) }
+      @nodes.each { |n| tidy(n) if n.is_a?(Prism::IfNode) || n.is_a?(Prism::UnlessNode) }
       @nodes.each { |n| @edits[n] = -> { PID } if source?(n) && !tmp?(n) }
       @nodes.grep(Prism::CallNode).each { |n| other_each(n) if n.name == :each && n.arguments }
       at = @root.statements.body.first
@@ -109,6 +110,35 @@ module SourceRewrite
 
     # IoBufferPass が置いた `class IO; class Buffer; …; end; end` か
     def buffer_home?(n) = n.is_a?(Prism::ClassNode) && n.name == :IO && n.slice.start_with?("class IO; def #{PREFIX}library")
+
+    # `File.delete(x) if File.exist?(x)` と `Dir.mkdir(x) unless Dir.exist?(x)`。はじめに x があってもなくても、後では同じになる
+    def tidy(n)
+      body = n.statements&.body
+      asked = n.predicate
+      return unless body&.size == 1 && (n.is_a?(Prism::IfNode) ? n.subsequent : n.else_clause).nil? && one_name(asked) && one_name(body[0]) && one_name(asked) == one_name(body[0]) && unread?(n)
+
+      helper = case [n, body[0].receiver.name, body[0].name, asked.name]
+               in [Prism::IfNode, :File, :delete | :unlink, :exist? | :file?] then :cleared
+               in [Prism::UnlessNode, :Dir, :mkdir, :exist? | :directory?] then :made
+               else return
+               end
+      (@helpers ||= []) << :"#{PREFIX}#{helper}?"
+      @edits[asked] = -> { "Files__sr.#{PREFIX}#{helper}?(#{text(asked.arguments)})" }
+    end
+
+    # `File.f(x)`・`Dir.f(x)` の x の文面。変わらないとわかる式だけ
+    def one_name(c)
+      return unless c.is_a?(Prism::CallNode) && c.receiver.is_a?(Prism::ConstantReadNode) && %i[File Dir].include?(c.receiver.name) && c.block.nil? && !c.safe_navigation?
+
+      x, *more = c.arguments&.arguments
+      x.slice if more.empty? && [Prism::LocalVariableReadNode, Prism::ConstantReadNode, Prism::InstanceVariableReadNode, Prism::GlobalVariableReadNode, Prism::StringNode].include?(x.class) && !heredocs_in?(x)
+    end
+
+    # 値を使わない文か
+    def unread?(n)
+      list = @parent[n]
+      list.is_a?(Prism::StatementsNode) && (!list.body.last.equal?(n) || [Prism::ProgramNode, Prism::EnsureNode].include?(@parent[list].class))
+    end
 
     # `x.each(:U8)`。x がファイルなら対象外で止める（IO#each の引数は区切り）
     def other_each(n)

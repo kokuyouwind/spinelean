@@ -1455,6 +1455,24 @@ module Files__sr
     unslashed(x) unless d.nil? || d == :dir
     d
   end
+  # `File.delete(x) if File.exist?(x)` の問い合わせ。はじめにあったかがわからない x は、ここで消して、なかったことにする
+  # （あれば、消せるファイルだったと考える）
+  def self.__sr_cleared?(x)
+    k = key(x)
+    if state_of(k) == :unknown
+      unslashed(x)
+      $__sr_files[k] = nil
+    end
+    !at(x).nil?
+  end
+  # `Dir.mkdir(x) unless Dir.exist?(x)` の問い合わせ。はじめにあったかがわからない x は、中身のわからないディレクトリにする
+  def self.__sr_made?(x)
+    k = key(x)
+    $__sr_files[k] = :dir if state_of(k) == :unknown
+    d = at(x)
+    __sr_out_of_model("a directory of a name that is not a directory") unless d.nil? || d == :dir
+    d == :dir
+  end
   # ディレクトリでないものを指す名前の終わりに `/` か `/.` が付いた形。例外の種類が、することごとに違う
   def self.unslashed(x)
     __sr_out_of_model("a name that ends with a slash but is not a directory") if slashed?(x)
