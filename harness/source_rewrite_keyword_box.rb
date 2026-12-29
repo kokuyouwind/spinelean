@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "source_rewrite_builtin_keywords"
+require_relative "source_rewrite_record_keywords"
 
 # 呼び先が文面から決まらないキーワード引数（docs/decisions/2026-12-24-keyword-box.md・2026-12-27-argument-forms.md）。
 module SourceRewrite
@@ -344,14 +345,34 @@ module SourceRewrite
 
         r = temp
         missing = missing_on_core(c.name, r) unless c.receiver.nil? || !quiet_block?(c.block)
-        return missing ? "(#{r} = #{recv}; #{[*front.map { |a| a.start_with?("*") ? "[#{a}]" : a }, hash].join("; ")}; #{missing}#{refused})" : refused
+        core = core_arm(c, recv, front, t = temp)
+        return "(#{r} = #{recv}; #{[*front.map { |a| a.start_with?("*") ? "[#{a}]" : a }, "#{t} = #{hash}"].join("; ")}; #{missing}#{core || refused})" if missing
+
+        return core ? "(#{t} = #{hash}; #{core})" : refused
       end
       h = temp
+      refused = core_arm(c, recv, front, h) || refused
       # `**h` が空でも、必須でない引数を持つ Proc は、1つの配列を分けない
       t = temp if %i[call yield === []].include?(c.name) && recv && unsplit_procs?
       whole = "#{t} = [#{front.join(", ")}]; #{PREFIX}out_of_model(\"an empty **h and one array given to a proc\") if #{t}.size == 1 && #{t}[0].is_a?(Array) && #{recv}.is_a?(Proc); " if t
       plain = call(c, recv, front)
       "((#{h} = #{hash}).empty? ? #{whole ? "(#{whole}#{plain})" : plain} : #{takes ? call(c, recv, [*front, h]) : refused})"
+    end
+
+    # キーワードを取る組み込みのメソッドで、キーワードを並べた Hash h を見て呼べるもの。`xs.pack(f, buffer: b)` と、数の `step(by: s, to: e)`
+    def core_arm(c, recv, front, h)
+      return if recv.nil? || front.any? { _1.start_with?("*") }
+
+      other = "#{PREFIX}out_of_model(\"keyword arguments to #{c.name} of another class\")"
+      case c.name
+      when :step
+        return if front.any? || c.block.is_a?(Prism::BlockArgumentNode)
+
+        go = ->(*ks) { call(c, recv, ks.flat_map { |k| [":#{k}", "#{h}[:#{k}]"] }).sub(".step(", ".#{BuiltinKeywordPass::STEP}(") }
+        x = temp
+        "(#{recv}.is_a?(Numeric) ? ((#{x} = #{h}.keys - [:to, :by]).any? ? raise(ArgumentError, \"unknown keyword\#{\"s\" if #{x}.size > 1}: \#{#{x}.map { |k| k.inspect }.join(\", \")}\") : " \
+          "#{h}.size == 2 ? #{go.(:to, :by)} : #{h}.key?(:to) ? #{go.(:to)} : #{go.(:by)}) : #{other})"
+      end
     end
 
     # 必須の引数だけでない、lambda でないブロックがあるか
@@ -365,9 +386,16 @@ module SourceRewrite
     def new_call(c, recv, front, hash, some)
       takes = hash_takers(c, recv, front)
       refused = "#{PREFIX}out_of_model(\"keyword arguments to new of another class\")"
-      given = ->(h) { takes == "true" ? call(c, recv, [*front, h]) : takes == "false" ? refused : "(#{takes} ? #{call(c, recv, [*front, h])} : #{refused})" }
-      return given.(hash) if some
+      arms = lambda do |h|
+        c.receiver.is_a?(Prism::ConstantReadNode) || c.block || recv.nil? || front.any? { _1.start_with?("*") } ? "" : RecordKeywords.arms(@root, @nodes, recv, front, h)
+      end
+      given = ->(h) { takes == "true" ? call(c, recv, [*front, h]) : takes == "false" ? "(#{arms.(h)}#{refused})" : "(#{takes} ? #{call(c, recv, [*front, h])} : #{arms.(h)}#{refused})" }
+      if some
+        return given.(hash) if arms.("h").empty?
 
+        t = temp
+        return "(#{t} = #{hash}; #{given.(t)})"
+      end
       h = temp
       "((#{h} = #{hash}).empty? ? #{call(c, recv, front)} : #{given.(h)})"
     end

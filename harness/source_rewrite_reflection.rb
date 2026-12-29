@@ -89,9 +89,12 @@ module SourceRewrite
     # 変数の名前にできない値なら、CRuby と同じ例外を起こす。組み込みの値には、だれも変数を入れていない（入れるところで対象外になる）
     def name_text
       "def #{PREFIX}ivar_name(n); raise(TypeError, \"\#{n.inspect} is not a symbol nor a string\") if n.nil? || true == n || false == n || n.is_a?(Integer) || n.is_a?(Float) || n.is_a?(Array) || n.is_a?(Hash); " \
-        "#{PREFIX}out_of_model(\"an instance variable name that is not a Symbol or a String\") unless n.is_a?(Symbol) || n.is_a?(String); " \
+        "#{not_a_name} unless n.is_a?(Symbol) || n.is_a?(String); " \
         "raise(NameError, \"'\#{n}' is not allowed as an instance variable name\") unless n.to_s.match?(/#{NAME}/); end; "
     end
+
+    # to_str は ConvertPass がもう呼んでいる。ConvertPass がやめたファイルには、名前が残る
+    def not_a_name = code.match?(/\bdef (?:\w+\.)?to_str\b|:to_str\b|\balias to_str\b|\bmethod_missing\b/n) ? "#{PREFIX}out_of_model(\"an instance variable name that is not a Symbol or a String\")" : "raise(TypeError, \"\#{n.inspect} is not a symbol nor a string\")"
 
     # 変数を入れると FrozenError になる値と、入れられる値
     FROZEN = %w[Integer Float Symbol Range NilClass TrueClass FalseClass Rational Complex].freeze
@@ -102,14 +105,25 @@ module SourceRewrite
       stop = "#{PREFIX}out_of_model(\"#{m} of a value that is not an object of a class in this file\")"
       kinds = ->(ks) { ks.map { |k| "o.is_a?(#{k})" }.join(" || ") }
       set = m == :instance_variable_set
-      rest = if extended_core? || (!set && ivars_on_values?) then "#{stop}; "
+      table = ValueIvarPass.table?(code)
+      rest = if extended_core? || (!set && ivars_on_values?) || (table && !bodies_known?) then "#{stop}; "
              elsif set
                shown = FROZEN.reverse.reduce("\"\"") { |out, k| "o.is_a?(#{k}) ? \"#{k}\" : #{out}" }
-               "#{PREFIX}ivar_name(n); k = #{shown}; k == \"\" ? #{stop} : raise(FrozenError, \"can't modify frozen \#{k}: \#{o.inspect}\"); "
-             else "#{stop} unless #{kinds.(FROZEN + LOOSE)}; #{PREFIX}ivar_name(n); #{m == :instance_variable_get ? "nil" : "false"}; "
+               data = "o.is_a?(Data) ? raise(FrozenError, \"can't modify frozen \#{o.class.name}: \#{o.inspect}\") : " if bodies_known?
+               put = table ? "#{ValueIvarPass.kind("o")} ? (o.frozen? ? raise(FrozenError, \"can't modify frozen \#{o.class.name}: \#{o.inspect}\") : #{ValueIvarPass::SLOT}_put(o, n, x)) : #{stop}" : stop
+               "#{PREFIX}ivar_name(n); k = #{shown}; k == \"\" ? (#{data}#{put}) : raise(FrozenError, \"can't modify frozen \#{k}: \#{o.inspect}\"); "
+             elsif table
+               "#{stop} unless #{ValueIvarPass.kind("o")} || #{kinds.(FROZEN + %w[Data])}; #{PREFIX}ivar_name(n); row = #{ValueIvarPass::SLOT}(o); #{m == :instance_variable_get ? "row.nil? ? nil : row[n.to_sym]" : "!row.nil? && row.key?(n.to_sym)"}; "
+             else "#{stop} unless #{kinds.(FROZEN + (bodies_known? ? LOOSE + %w[Struct Data] : LOOSE))}; #{PREFIX}ivar_name(n); #{m == :instance_variable_get ? "nil" : "false"}; "
              end
       own = "return o.#{PREFIX}#{m}(n#{", x" if set}) if #{PREFIX}holder(o); " if @spaces.any?
       "def #{PREFIX}held_#{m}(o, n#{", x" if set}); #{own}#{rest}end; "
+    end
+
+    # Struct・Data で作ったクラスの中で、足した関数を通らずにインスタンス変数を読み書きするところがないか
+    def bodies_known?
+      !@nodes.grep(Prism::ClassNode).any? { |c| !top_root?(c) && descendants(c).any? { |n| n.class.name.include?("InstanceVariable") } } &&
+        !@nodes.grep(Prism::CallNode).any? { |n| %i[new define].include?(n.name) && n.block && n.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(n.receiver.name) && descendants(n.block).any? { |x| x.class.name.include?("InstanceVariable") } }
     end
 
     def ivars
@@ -134,7 +148,7 @@ module SourceRewrite
           s = n.unescaped
           s.valid_encoding? && s.match?(IVAR) && !s.start_with?("@#{PREFIX}") ? s : (accessor?(n) ? "@#{s}" : nil)
         end
-      }.uniq
+      }.uniq.concat(computed_names).uniq
       # いちばん外側で値を入れた変数は main のもの
       calls.each { |n| @edits[n] = -> { access(n) } }
       of_class.each { |n| @edits[n] = -> { access(n, of_class: true) } }
@@ -218,6 +232,17 @@ module SourceRewrite
       c.is_a?(Prism::ClassNode) ? !CORE_NAMES.include?(c.name) : c.is_a?(Prism::ModuleNode) && !reopened? && !code.match?(/\b(?:extend|extended|included|inherited|singleton_class)\b|class\s*<</n)
     end
 
+    # `"@#{key}"` のような名前になりうる、このファイルに書いてある名前と1桁の数。ほかの名前になれば、対象外で止まる
+    def computed_names
+      heads = @nodes.of(Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode).filter_map { |n| n.parts[0].unescaped if (n.is_a?(Prism::InterpolatedStringNode) || n.is_a?(Prism::InterpolatedSymbolNode)) && n.parts.size == 2 && n.parts[0].is_a?(Prism::StringNode) && n.parts[0].unescaped.match?(/\A@\w*\z/) }.uniq
+      return [] if heads.empty? || @nodes.grep(Prism::CallNode).none? { |n| n.name == :instance_variable_set }
+
+      tails = @nodes.of(Prism::SymbolNode, Prism::StringNode).map(&:unescaped).select { |s| s.valid_encoding? && s.match?(/\A[a-z]\w*\z/) && s.size < 30 }.uniq
+      return [] if tails.size > 60
+
+      heads.flat_map { |h| [*tails, *(h == "@" ? [] : "0".."9")].map { |t| "#{h}#{t}" } }.reject { |s| s.start_with?("@#{PREFIX}") }
+    end
+
     # 受け手が、足したメソッドを持つクラスのオブジェクトだと、文面からわかるか
     def own_self?(n)
       return false unless n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
@@ -277,7 +302,7 @@ module SourceRewrite
       at = ((c.superclass if c.is_a?(Prism::ClassNode)) || c.constant_path).location.end_offset
       # このファイルにない名前の変数は、値を入れられていない
       other = lambda do |value|
-        "else; #{PREFIX}out_of_model(\"an instance variable name that is not a Symbol or a String\") unless n.is_a?(Symbol) || n.is_a?(String); " \
+        "else; #{not_a_name} unless n.is_a?(Symbol) || n.is_a?(String); " \
           "#{PREFIX}out_of_model(\"an instance variable name that is not ASCII\") unless n.to_s.ascii_only?; raise(NameError, \"'\#{n}' is not allowed as an instance variable name\") unless n.to_s.match?(/\\A@[A-Za-z_][A-Za-z0-9_]*\\z/); #{value}; end; end"
       end
       # IvarListPass が、値を入れた順を控えるファイル

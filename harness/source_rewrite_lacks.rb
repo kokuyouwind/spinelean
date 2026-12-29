@@ -46,7 +46,7 @@ module SourceRewrite
 
       @asks = []
       @names = nil
-      calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver && !@parent[n].is_a?(Prism::MatchWriteNode) && !heredocs_in?(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| n.receiver && !@parent[n].is_a?(Prism::MatchWriteNode) && !heredocs_in?(n) && !sure_proc_call?(n) }
       @guards = {}
       # 内側から順に
       # 例外を受け取らないファイルでは、どこにもない名前だけを書き換える
@@ -58,6 +58,20 @@ module SourceRewrite
     rescue GiveUp
       @edits.clear
     end
+
+    # lambda・proc だけを入れた変数の `f.call(…)`。引数を一時変数に移すと、ProcPass が Proc の中身を追えなくなる
+    def sure_proc_call?(n)
+      return false unless n.name == :call && n.receiver.is_a?(Prism::LocalVariableReadNode) && !method_names.include?(:call)
+
+      v = n.receiver.name
+      sets = @nodes.select { |x| (x.class.name.include?("::LocalVariable") || x.class.name.include?("Parameter")) && !x.is_a?(Prism::LocalVariableReadNode) && x.respond_to?(:name) && x.name == v }
+      sets.any? && sets.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && w.location.end_offset <= n.location.start_offset && whole_proc?(w.value) && !conditional?(w) }
+    end
+
+    # 途中の行で飛ばされずに、必ず代入するか
+    def conditional?(w) = !@parent[w].is_a?(Prism::StatementsNode) || ![Prism::ProgramNode, Prism::DefNode].any? { |k| @parent[@parent[w]].is_a?(k) }
+
+    def whole_proc?(v) = v.is_a?(Prism::LambdaNode) || v.is_a?(Prism::CallNode) && v.receiver.nil? && %i[lambda proc].include?(v.name) && v.block.is_a?(Prism::BlockNode) && !method_names.include?(v.name)
 
     # ENV にないメソッドの NoMethodError の文には、そのときのアドレスが出る
     def env_value = @nodes.grep(Prism::ConstantReadNode).any? { |n| env?(n) && !((c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n)) } ? "#{PREFIX}out_of_model(\"a method that ENV does not have\") if v.equal?(ENV); " : ""
