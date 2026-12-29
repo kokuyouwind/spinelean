@@ -11508,7 +11508,7 @@ def lazyEE : Expr :=
        .ite (.isA (.send .self "[]" [.int 1]) "NilClass")
          (.seq (.assign enumS (.send .self "[]" [.int 0]))
            (.ite (.isA (.var enumS) "Enumerator")
-             (.ite (.send (.var enumS) "%gsub_bang" []) (outOfModelE "lazy on the Enumerator of String#gsub!")
+             (.ite (.send (.var enumS) "%val_used" []) (outOfModelE "lazy on an Enumerator that uses the value of the block")
                (lazyMkE (.send (.var enumS) "%two" [])))
              (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.orOp (.isA (.var enumS) "Set") (.orOp (.isA (.var enumS) "Struct") (.isA (.var enumS) "StringIO")))))) mk
                (outOfModelE "lazy on a receiver other than an Array, a Range, a Hash, a Set, a Struct, a StringIO or an Enumerator"))))
@@ -12586,6 +12586,11 @@ def enumrChainNewE (es : Expr) : Expr := .new "Enumerator::Chain" [es]
 def enumrChainM (c : String) : MethodDef :=
   { enumMethod c "chain" [] [] (enumrChainNewE (.binop .add (.arr [.self]) (.var enumR))) with rest := some enumR }
 
+/-- 覚えたメソッド（元をたどった受け手のものも）が、ブロックの値を使うか。Lazy の段はブロックの値を写していない。 -/
+def enumrValUsedE : Expr :=
+  .caseWhen (.ivar enumrMeth) [("gsub!" :: "%each_vis" :: "%each2_vis" :: enumrSteerNames).map CasePat.sym]
+    [.bool true, .ite (.isA (.ivar enumrRecv) "Enumerator") (.send (.ivar enumrRecv) "%val_used" []) (.bool false)]
+
 /-- 名前を渡さない `to_enum`・`enum_for`。名前のわかる形は、読む側が `%conv "%to_enum"` に読む。 -/
 def toEnumM (c f : String) (body : Expr) : MethodDef :=
   { enumMethod c f [] [] (.ite (.send (.var enumR) "empty?" []) body (outOfModelE "to_enum of this value")) with rest := some enumR }
@@ -12621,7 +12626,7 @@ def enumrOwnMethods : Methods :=
    enumMethod "Enumerator" "feed" [cmpA] [] enumrFeedE,
    enumMethod "Enumerator" "%feed_ok" [] [] enumrFeedOkE,
    -- 覚えたメソッドが `gsub!` か（`lazyEE` が、段の値を文字列に書き戻さないように断る）
-   enumMethod "Enumerator" "%gsub_bang" [] [] (.binop .eq (.ivar enumrMeth) (.sym "gsub!")),
+   enumMethod "Enumerator" "%val_used" [] [] enumrValUsedE,
    -- docs/decisions/2026-12-29-blockless-enumerable.md
    enumMethod "Enumerator" "%chainable" [] [] (.ite (.send .self "%two" [])
      (outOfModelE "an Enumerator that yields two values in Enumerator::Chain or Enumerator::Product")
@@ -15427,7 +15432,8 @@ def enumsMethods (c : String) (own : Methods) : Methods :=
   [{ name := ctorName c, params := [ctorKey, cmpA], body := enumsInitE }] ++ own ++
   [m "%two" [] [] (.bool false), m "%chainable" [] [] .nil, m "%restartable" [] [] (.bool false), m "%sio_src" [] [] (.bool false), m "%sym_ok" [] [] .self,
    m "%snap_ok" [cmpA] [] .nil, m "%feed_ok" [] [] (outOfModelE s!"Enumerator#feed over {c}"),
-   m "%gsub_bang" [] [] (.bool false),
+   m "%val_used" [] [] (enumSeqs [.assign enumR (.bool false),
+     enumsEachE (.ite (.isA (.var enumS) "Enumerator") (.assign enumR (.orOp (.var enumR) (.send (.var enumS) "%val_used" []))) .nil), .var enumR]),
    m "%next_ok" [] [] .nil,
    -- Enumerator が自分で定義するメソッドは、中で Enumerator の表し方を求めるので、ブロックがあれば TypeError
    m "with_index" [cmpA] [enumOptU] (.ite .blockGiven badE (if chain then .ite (.var enumU) (.send src "with_index" []) (.send src "with_index" [.var cmpA])
