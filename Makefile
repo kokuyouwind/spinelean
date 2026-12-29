@@ -161,6 +161,7 @@ check-multi: core-class-check
 check-multi: core-inheritance-check
 check-multi: core-reopen-check
 check-multi: definition-check
+check-multi: definition-rest-check
 check-multi: directory-check
 check-multi: enum-block-value-check
 check-multi: error-fields-check
@@ -872,6 +873,11 @@ definition-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_check.rb --kind objects --count 120
 	$(CRUBY) harness/definition_check.rb --kind forms --count 150
 	$(CRUBY) harness/definition_check.rb --kind aliases --count 150
+
+# クラスの本体とメソッドの定義の残りの形（Struct・Data のクラスの別名・main や1つのオブジェクトのメソッド・可視性など。harness/source_rewrite_record_aliases.rb・source_rewrite_main_methods.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-29-definition-rest.md）
+.PHONY: definition-rest-check
+definition-rest-check: $(LEAN_DEP)
+	$(CRUBY) harness/definition_rest_check.rb --count 400
 
 # 呼び出し元がわからない Proc と、`class_eval`・フックの本体の書き換え（harness/source_rewrite_packed_procs.rb・source_rewrite_eval_bodies.rb・source_rewrite_hook_bodies.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-packed-procs.md）
 .PHONY: eval-body-check

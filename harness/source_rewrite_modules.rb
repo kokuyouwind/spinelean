@@ -398,7 +398,7 @@ module SourceRewrite
 
     def plan
       # RespondPass が足した関数は、見えないメソッドを先に答えるので、この書き換えで答えが変わらない
-      return if @nodes.none?(Prism::ModuleNode) || code.gsub(RespondPass::ADDED, "").match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { HOOKS.include?(_1.name) }
+      return if @nodes.none?(Prism::ModuleNode) || shown_code.match?(REFLECTION) || @nodes.grep(Prism::DefNode).any? { HOOKS.include?(_1.name) }
 
       @mixed = @nodes.grep(Prism::CallNode).select { |n| %i[include extend].include?(n.name) }
       # include・extend は、クラス・モジュールの本体に直接書いた、このファイルのモジュールのものだけ
@@ -409,6 +409,12 @@ module SourceRewrite
       spaces.each_value { |m| m.is_a?(Prism::ModuleNode) ? module_body(m) : hide(m) }
     rescue GiveUp
       @edits.clear
+    end
+
+    # モジュールにない名前の `method(:f)` は、この書き換えで変わらない
+    def shown_code
+      names = @nodes.grep(Prism::ModuleNode).flat_map { |m| descendants(m).grep(Prism::DefNode).map { _1.name.to_s } }
+      code.gsub(RespondPass::ADDED, "").gsub(/(?<![.\w])method\(:(\w+[?!]?)\)/n) { names.include?($1) ? $& : "" }
     end
 
     def mixin?(c)

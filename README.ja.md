@@ -177,10 +177,10 @@ bin/spinelean lean tests/programs/sieve.rb Sieve
 
 | テスト群 | 通過（意味論と一致） | 不一致 | 合計 | レポート |
 | --- | ---: | ---: | ---: | --- |
-| Spinel テスト（`2026.11.29`） | 10,278 (60.7%) | 1 | 16,921 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) |
-| CRuby `bootstraptest` `assert_equal`（`v4.0.4`） | 1,411 (83.7%) | 0 | 1,686 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) |
+| Spinel テスト（`2026.11.29`） | 10,562 (62.4%) | 0 | 16,921 | [`docs/coverage/spinel.md`](docs/coverage/spinel.md) |
+| CRuby `bootstraptest` `assert_equal`（`v4.0.4`） | 1,414 (83.9%) | 0 | 1,686 | [`docs/coverage/bootstrap.md`](docs/coverage/bootstrap.md) |
 
-（2026-12-29 時点、main の `3771c0ff`）
+（2026-12-29 時点、main の `395306f0`）
 
 ## コマンド一覧（`bin/spinelean`）
 

@@ -124,7 +124,7 @@ module SourceRewrite
     include MethodTable
 
     MIXES = %i[include prepend extend].freeze
-    TABLES = %i[undef_method remove_method].freeze
+    TABLES = %i[undef_method remove_method private_class_method public_class_method].freeze
     EVALS = %i[class_eval module_eval class_exec module_exec].freeze
 
     private

@@ -29,7 +29,7 @@ module SourceRewrite
           when :raise then fresh_message(n)
           else block_value(n)
           end
-        when Prism::DefNode then own_class(n)
+        when Prism::DefNode then n.receiver.is_a?(Prism::ParenthesesNode) ? bare_receiver(n) : own_class(n)
         when Prism::ConstantPathNode then sync(n)
         when Prism::InterpolatedRegularExpressionNode then once(n) if n.once?
         when Prism::FlipFlopNode then flip_flop(n)
@@ -44,6 +44,15 @@ module SourceRewrite
       return unless (up.is_a?(Prism::ConstantReadNode) || up.is_a?(Prism::ConstantPathNode)) && !c.superclass.slice.include?("\n")
 
       @edits[c.superclass] = -> { " #{text(up)}" }
+    end
+
+    # `def (x).f` は `def x.f`
+    def bare_receiver(d)
+      r = d.receiver
+      r = r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1 ? r.body.body[0] : r.body while r.is_a?(Prism::ParenthesesNode)
+      return unless [Prism::SelfNode, Prism::ConstantReadNode, Prism::LocalVariableReadNode].any? { r.is_a?(_1) } && !d.receiver.slice.include?("\n")
+
+      @edits[d.receiver] = -> { r.slice.b }
     end
 
     # 開き直さないクラスの `< Object`

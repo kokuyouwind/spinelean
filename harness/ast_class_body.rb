@@ -510,7 +510,9 @@ module SpinelAst
     if n.is_a?(HookCall)
       return { t: "call", name: "#{n.mod}.#{n.fn}", args: [with_body(name, name, { sfuncs: funcs, mod: name }) { class_self(@class_nodes[name]) }] }
     end
-    if n.is_a?(Prism::CallNode) && n.receiver.nil? && !funcs.include?(n.name.to_s) && !%i[puts p print printf].include?(n.name) && !@top_methods.include?(n.name.to_s)
+    # 本体の self はクラスなので、Module のメソッドは、同じ名前のトップレベルの def より先に見つかる
+    if n.is_a?(Prism::CallNode) && n.receiver.nil? && !funcs.include?(n.name.to_s) && !%i[puts p print printf].include?(n.name) &&
+       (!@top_methods.include?(n.name.to_s) || CoreMethods::SELF_CLASSES.fetch("Module").include?(n.name.to_s))
       raise Unsupported, "class body call #{n.name} (#{loc(n)})"
     end
     with_body(name, @node_lex[n] || name, { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: funcs, mod: name }) do
