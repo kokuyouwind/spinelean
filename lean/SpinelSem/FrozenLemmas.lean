@@ -80,8 +80,8 @@ theorem frozenSendO_mut (hm : muts.contains f = true) : ∃ e, frozenSendO muts 
   · dsimp only
     split
     · exact ⟨_, rfl⟩
-    · simp only [hm, Bool.true_or, ite_true]
-      split <;> exact ⟨_, rfl⟩
+    · repeat' split
+      all_goals exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
 
 /-- `muts` の名前のメソッドは、凍結していないときに正常に終わる引数なら FrozenError。 -/
