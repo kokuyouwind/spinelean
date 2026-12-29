@@ -639,6 +639,7 @@ module SpinelAst
 
         @read_own_eq = own_eq
         @rewritten = how != :none
+        @filled = how == :fill
         @proc_passed = false
         out = read_program(text, path)
         # クラスに使えない名前のメソッド（to_s・to_ary など）は、書き換え（OperatorPass など）で読めるかもしれない。読めなければこのまま返し、
@@ -657,7 +658,7 @@ module SpinelAst
     end
     raise first || Unsupported.new("no other way to read")
   ensure
-    @rewritten = @read_own_eq = false
+    @rewritten = @read_own_eq = @filled = false
   end
 
   ENUM_PASSES = [SourceRewrite::LazyPass].freeze
@@ -2247,8 +2248,8 @@ module SpinelAst
         out[n] = true if n.variable_call? ? !hidden_early?(n, stmts, firsts) : caught
       end
     end
-    # 書き換えた後の文面では、EarlyNamePass が def が動いたかを見る条件を付けている
-    SourceRewrite::EarlyNamePass.inside(stmts).each_key { |n| out[n] = true } unless @rewritten
+    # 書き換えた後の文面では、EarlyNamePass が def が動いたかを見る条件を付けている（メソッドの定義を足しただけの文面には、まだない）
+    SourceRewrite::EarlyNamePass.inside(stmts).each_key { |n| out[n] = true } unless @rewritten && !@filled
     out
   end
 

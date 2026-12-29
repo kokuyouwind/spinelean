@@ -29,11 +29,12 @@ module SourceRewrite
       # クラスの本体の中の定義（インスタンスメソッドと、クラスの関数）
       @own = Hash.new { |h, k| h[k] = [] }
       @single = Hash.new { |h, k| h[k] = [] }
+      @core = []
       @nodes.each { |n| defined(n) }
       return if @own.empty? && @single.empty?
 
       @names = (@own.keys + @single.keys).uniq
-      raise GiveUp if code.match?(SEEN) || hooks? || extended?
+      raise GiveUp if @core.intersect?(@names) || code.match?(SEEN) || hooks? || extended?
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| @names.include?(n.name) && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
 
       # 文字列かシンボルで、ほかの所に書いてある名前
@@ -76,7 +77,9 @@ module SourceRewrite
     def note(table, name, up)
       return if %i[puts print].include?(name) && code.match?(/\$std|\$>|\bSTD(?:OUT|ERR)\b|\bStringIO\b|\bIO\b/n)
 
-      raise GiveUp unless space?(up) && spaces[up.name]&.any? { _1.equal?(up) } && !CORE_NAMES.include?(up.name)
+      # 開いた組み込みのクラスのものは、CorePass が読む
+      return @core |= [name] if up.respond_to?(:name) && CORE_NAMES.include?(up.name)
+      raise GiveUp unless space?(up) && spaces[up.name]&.any? { _1.equal?(up) }
 
       table[name] |= [up.name]
     end
