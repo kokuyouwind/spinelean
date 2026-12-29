@@ -335,6 +335,17 @@ module SourceRewrite
     def keywords? = defs.any? { _1[1].keywords? }
   end
 
+  # 名前の並び。呼び出しごとに include? を尋ねても、名前の数だけかからない
+  class Names < Array
+    def initialize(names)
+      super
+      @index = to_h { [_1, true] }
+      freeze
+    end
+
+    def include?(name) = @index.key?(name)
+  end
+
   # 1回の書き換え。`plan` が、書き換えるノードとその後の文面を作る手続きを @edits に入れる
   class Pass
     def initialize(source, root, counter, tree = Tree.of(root))
@@ -650,14 +661,14 @@ module SourceRewrite
 
     # def・attr_*・define_method・alias・Struct.new などで、このファイルがメソッドにした（かもしれない）名前
     def method_names
-      @method_names ||= @nodes.flat_map do |n|
+      @method_names ||= Names.new(@nodes.flat_map do |n|
         case n
         when Prism::DefNode then [n.name]
         when Prism::CallNode then n.receiver.nil? && %i[attr_reader attr_accessor define_method alias_method def_delegator def_delegators].include?(n.name) || %i[new define].include?(n.name) ? (n.arguments&.arguments || []).select { |a| a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) && n.receiver.nil? && a.unescaped.valid_encoding? }.map { _1.unescaped.to_sym } : []
         when Prism::AliasMethodNode then n.new_name.is_a?(Prism::SymbolNode) ? [n.new_name.unescaped.to_sym] : []
         else []
         end
-      end.uniq.freeze
+      end.uniq)
     end
 
     # ブロックなしで呼ぶと、値を2つずつ渡す Enumerator になるもの
@@ -1296,7 +1307,7 @@ module SourceRewrite
     private
 
     def plan
-      defined = @nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym }
+      defined = Names.new(@nodes.grep(Prism::DefNode).map(&:name) + @nodes.grep(Prism::SymbolNode).map { _1.unescaped.to_sym })
       # Object のメソッドを持たない受け手がありうる
       return if @src.include?("BasicObject")
 

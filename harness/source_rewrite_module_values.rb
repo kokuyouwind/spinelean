@@ -28,7 +28,10 @@ module SourceRewrite
     def plan
       facts
       return if @nodes.grep(Prism::ConstantReadNode).none? { |n| value?(n) }
-      raise GiveUp if code.gsub(RespondPass::ADDED, "").match?(SHOWN) || own_name?(:===)
+      # `x.superclass` は、ask が、モジュールの値を受け手にしたら止まる形にする
+      shown = code.gsub(RespondPass::ADDED, "")
+      shown = shown.gsub(/\.superclass\b/n, "") unless own_name?(:superclass)
+      raise GiveUp if shown.match?(SHOWN) || own_name?(:===)
 
       names = @nodes.grep(Prism::ConstantReadNode).select { |n| value?(n) }.map(&:name).uniq
       own, built_in = names.partition { |n| !BUILT_IN.include?(n) }
@@ -38,10 +41,12 @@ module SourceRewrite
       mixed, @names = own.partition { |n| @nodes.grep(Prism::CallNode).any? { |x| mixes?(x, n) } }
       raise GiveUp unless @names.all? { |n| convertible?(n) } && mixed.all? { |n| shown_only?(n) }
       @ordered = []
+      @values = names
       @nodes.each { |n| ask(n) }
       @names.each { |n| modules(n).each { |m| @edits[m] = -> { "class#{inner(m).delete_prefix("module")}" } } }
       @nodes.grep(Prism::ConstantReadNode).each { |n| @edits[n] = -> { "#{n.name}#{PREFIX}v" } if value?(n) && (built_in + mixed).include?(n.name) }
       ordered_definition
+      class_only_definition
       class_of_definition(names)
       messages(own)
     end
@@ -141,18 +146,46 @@ module SourceRewrite
 
         @edits[n] = -> { "Module#{PREFIX}v" }
       end
-      raise GiveUp if n.is_a?(Prism::ConstantReadNode) && n.name == :Class || n.is_a?(Prism::SymbolNode) && ASKS.include?(n.unescaped.to_sym) && !%w[method send].include?(n.unescaped)
+      raise GiveUp if n.is_a?(Prism::ConstantReadNode) && n.name == :Class && !compared?(n)
+      raise GiveUp if n.is_a?(Prism::SymbolNode) && ASKS.include?(n.unescaped.to_sym) && !%w[method send].include?(n.unescaped) && called_name?(n)
       return unless n.is_a?(Prism::CallNode)
 
       r = n.receiver
       case n.name
       when :class then class_of(n, r)
       when :include? then raise GiveUp if class_include?(n) && arguments(n).any? { |a| a.is_a?(Prism::ConstantReadNode) && @names.include?(a.name) }
-      when :new, :allocate then raise GiveUp if (r.is_a?(Prism::ConstantReadNode) && @names.include?(r.name)) || !(r.nil? || r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode))
+      when :new, :allocate then raise GiveUp if (made = made_constant(r)) && @names.include?(made.name) || !(r.nil? || made || r.is_a?(Prism::ConstantPathNode))
+      when :superclass then class_only(n, r)
       when :respond_to?, :send, :public_send, :__send__ then raise GiveUp if arguments(n)[0].then { |a| (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && ASKS.include?(a.unescaped.to_sym) }
       when :<, :<=, :>, :>=, :<=> then ordered(n, r)
       end
     end
+
+    # `K` か、K がまだなければ例外になる `($f ? K : raise(NameError, …))`（DynamicDefPass）の K
+    def made_constant(r)
+      return r if r.is_a?(Prism::ConstantReadNode)
+
+      c = r.body.body[0] if r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
+      return unless c.is_a?(Prism::IfNode) && c.predicate.is_a?(Prism::GlobalVariableReadNode) && c.statements&.body&.size == 1 && c.subsequent.is_a?(Prism::ElseNode)
+
+      yes, no = c.statements.body[0], c.subsequent.statements&.body.to_a
+      yes if yes.is_a?(Prism::ConstantReadNode) && no.size == 1 && no[0].is_a?(Prism::CallNode) && no[0].receiver.nil? && no[0].name == :raise && !method_names.include?(:raise)
+    end
+
+    # Symbol が、呼び出すメソッドの名前になりうるか。名前の値を使う呼び出しがなければ、ただの値
+    def called_name?(n)
+      up = @parent[n]
+      return true if up.is_a?(Prism::BlockArgumentNode) || up.is_a?(Prism::AliasMethodNode) || up.is_a?(Prism::ArgumentsNode) && BY_NAME.include?(@parent[up].name)
+
+      @by_name ||= @nodes.of(Prism::CallNode, Prism::BlockArgumentNode).any? do |c|
+        next !c.expression.nil? && !c.expression.is_a?(Prism::SymbolNode) if c.is_a?(Prism::BlockArgumentNode)
+
+        BY_NAME.include?(c.name) && !enclosing(c, Prism::DefNode)&.name.to_s.start_with?("#{PREFIX}responds")
+      end ? :yes : :no
+      @by_name == :yes
+    end
+
+    BY_NAME = %i[send __send__ public_send method public_method respond_to? instance_method singleton_method to_proc inject reduce define_method define_singleton_method alias_method to_enum enum_for].freeze
 
     # KindPass が足した関数の中か
     def kind_helper?(n) = KindPass.added?(enclosing(n, Prism::DefNode)&.name)
@@ -179,6 +212,39 @@ module SourceRewrite
         @edits[r] = -> { "#{PREFIX}ordered(#{was ? instance_exec(&was) : inner(r)})" }
       end
       prepend_definitions { "def #{PREFIX}ordered(x); #{PREFIX}out_of_model(\"an order of classes and modules\") if x.class == Class; x; end;" }
+    end
+
+    # クラスだけが持つメソッドの受け手。クラスにしたモジュールの値なら、対象外で止める（CRuby では NoMethodError）
+    def class_only(n, r)
+      raise GiveUp if r.nil? || n.arguments || n.block || n.safe_navigation?
+      return if r.is_a?(Prism::ConstantReadNode) && !@values.include?(r.name) && !BUILT_IN.include?(r.name)
+
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| %i[class name].include?(d.name) }
+      (@class_only ||= []) << r
+    end
+
+    def class_only_definition
+      return if @class_only.nil?
+
+      @class_only.each do |r|
+        was = @edits[r]
+        @edits[r] = -> { "#{PREFIX}class_only(#{was ? instance_exec(&was) : inner(r)})" }
+      end
+      prepend_definitions { "def #{PREFIX}class_only(x); #{PREFIX}out_of_model(\"a method of a class called on a module\") if x.class == Class && #{(@values | @names).map(&:to_s).inspect}.include?(x.name); x; end;" }
+    end
+
+    # 値が Module になりうる `===` の左の値は、Module なら対象外で止める
+    def guarded_patterns
+      patterns = @nodes.of(Prism::WhenNode, Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::CallNode).select { |n| pattern?(n) }
+      return if patterns.empty?
+      raise GiveUp unless patterns.all? { |n| n.is_a?(Prism::CallNode) && n.name != :=== && arguments(n).size == 1 && !arguments(n)[0].is_a?(Prism::SplatNode) && !heredocs_in?(n) }
+
+      patterns.each do |n|
+        a = arguments(n)[0]
+        was = @edits[a]
+        @edits[a] = -> { "#{PREFIX}not_module(#{was ? instance_exec(&was) : inner(a)})" }
+      end
+      prepend_definitions { "def #{PREFIX}not_module(x); #{PREFIX}out_of_model(\"Module as a pattern\") if x == Module#{PREFIX}v; x; end;" }
     end
 
     # `Module` を、比べるか表示するかだけに使うところか
@@ -230,7 +296,7 @@ module SourceRewrite
     # 定数がまだないときにも呼ばれるので、名前で比べる
     def class_of_definition(names)
       return unless @asked_class
-      raise GiveUp if @kept_class && @nodes.of(Prism::WhenNode, Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::CallNode).any? { |n| pattern?(n) }
+      guarded_patterns if @kept_class
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :name && d.receiver }
 
       prepend_definitions { "def #{PREFIX}module_or_class(x); k = x.class; k == Class && #{names.map(&:to_s).inspect}.include?(x.name) ? Module#{PREFIX}v : k; end;" }
@@ -258,8 +324,17 @@ module SourceRewrite
     def shown_error?(n)
       return false unless rescue_variable?(n) || (n.is_a?(Prism::GlobalVariableReadNode) && n.name == :$!)
 
+      # 前の段が置いた `$__sr_1_e = $!`。その変数を読むところで決まる
+      if (w = @parent[n]).is_a?(Prism::GlobalVariableWriteNode) && w.name.start_with?("$#{PREFIX}") && @parent[w].is_a?(Prism::StatementsNode)
+        return @nodes.grep(Prism::GlobalVariableReadNode).any? { |x| x.name == w.name && !asked_part?(x) }
+      end
+      !asked_part?(n)
+    end
+
+    # 例外 n を、表示せずに中身を聞くだけか
+    def asked_part?(n)
       up = @parent[n]
-      !(up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !%i[inspect to_s].include?(up.name))
+      up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !%i[inspect to_s].include?(up.name)
     end
   end
 end
