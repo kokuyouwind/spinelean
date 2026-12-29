@@ -20,8 +20,8 @@ bin/spinelean add   my.rb MyProg --by-spec         # 計算が重いとき。主
 ```
 $ bin/spinelean check tests/spinelean/many_problems.rb
 spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です（6 か所）
-  4 行目: `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません
-       4 | LIMIT = File::SEPARATOR
+  4 行目: `A::B` の形の定数（`RbConfig::SIZEOF` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません
+       4 | LIMIT = RbConfig::SIZEOF
          → トップレベルに `LIMIT = 10` のように代入した定数を使ってください
   ...
   27 行目: ブロックつきの `each_with_object` は spinelean の Ruby にありません
@@ -68,7 +68,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 | 通常の Ruby | spinelean の Ruby での書き方 |
 |---|---|
 | `s << t`（String） | `s = s + t` |
-| `File::SEPARATOR` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
+| `RbConfig::SIZEOF` などの `A::B`（`Float::INFINITY`・`Math::PI` などは書ける） | トップレベルに代入した定数（`LIMIT = 10`） |
 | `puts` や代入をする `def hash`・`def eql?` | 値を返すだけの `hash`・`eql?`。Ruby が呼ぶ回数と順は決まっていないため、出力や中身を変えるものは扱えない。`def to_s` は、呼ばれる場所が文面からわかれば書ける |
 
 ## 4. まだ書けないもの
@@ -79,7 +79,7 @@ spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です�
 
 次のものはまだ書けない（2026-12-19 に `bin/spinelean check` で確かめた）。`check` が「spinelean の Ruby の外」と知らせるものと、読めるが実行すると「意味論の対象外」で止まるものがある。
 
-- 定数と代入: `File::SEPARATOR` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入
+- 定数と代入: `RbConfig::SIZEOF` などの `A::B`（Float の定数と `Math::PI`・`Math::E`、モジュールの本体で代入した `M::K` は書ける）、定数の再代入
 - 引数: 組み込みのメソッドのキーワード引数の一部（`shuffle(random: r)` など。`round(half: :even)`・`lines(chomp: true)`・`format("%<n>d", n: 3)`・`Rational(s, exception: false)` は書ける）、キーワード引数を受け取るメソッドを `parameters`・`arity`・`method(:f)` で調べるファイルの、呼び出し先が文面から決まらないキーワード引数（調べないファイルなら書ける）、引数の数に上限のないメソッドへの8個を超える要素の splat（`f(*xs)`。読めるが、8個を超えると意味論の対象外で止まる）
 - クラス: 自分で定義したクラスの再オープンのうち、間の文が前の定義のメソッドを使うもの（定義だけが並ぶファイルなら書ける）、メンバーの順と違う `P.new(y: 2, x: 1)`（Data）、`inspect`・`hash`・`===` などを自分のクラスで定義すること（`+`・`!`・`=~` などの演算子と `to_s` は、`step` のように組み込みのメソッドが中で呼びうる書き方がなければ定義できる。`sum`・`inject(:+)`・`sort` は一緒に使える）
 - 組み込みメソッド: `C.new` をクラスの値から呼ぶこと（`x.class.new`）、`object_id` を数や文字列として使うこと（2つを比べるのと、Hash のキーにするのは書ける）、`initialize` の外でインスタンス変数を代入しないクラスのオブジェクト（値オブジェクト）を Hash のキーにすること、キーに同じ値がある `sort_by`、Integer と String がまざった配列の `min` など

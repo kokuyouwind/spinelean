@@ -172,6 +172,8 @@ def outside?(a, b)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
   return true if b[2].include?("can't iterate from Time::v")
 
+  # 代わりの IO にない io/nonblock のメソッド。意味論は、`require "io/nonblock"` か、このメソッドの呼び出しを対象外にする
+  return true if b[1] != 0 && b[2].match?(/\Aundefined method 'nonblock[=?]?' for an instance of IO\b/) && a[0].start_with?(b[0])
   # 自分を含む配列の `puts`。書き換えが足す flatten は、意味論では対象外で止まる
   return true if b[1] != 0 && b[2].start_with?("tried to flatten recursive array") && a[0].start_with?(b[0])
 
@@ -197,7 +199,8 @@ def check(dir, f, skip, how, warm: true)
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
   # `Warning[…]` のはじめの値は、警告を消す `-W0` で変わる
   streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
-  new = module_values(new).gsub(*MANY_LAMBDA)
+  # プロセス番号（harness/source_rewrite_process.rb）は、後を動かすプロセス自身の番号にする（前の番号に kill を送らないように）
+  new = module_values(new).gsub(*MANY_LAMBDA).sub("#{SourceRewrite::PREFIX}process_id(#{SourceRewrite::PREFIX}clock.shift)", "(#{SourceRewrite::PREFIX}clock.shift; $$)")
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
   a = run_text(dir, f, src, streams, record:, recording: !record.nil?, warm:)
