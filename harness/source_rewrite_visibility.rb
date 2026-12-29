@@ -31,6 +31,9 @@ module SourceRewrite
     LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].freeze
     # Ruby が中で呼ぶか尋ねる名前。可視性で動きが変わりうる
     IMPLICIT = (UNWRITTEN - %i[initialize new size length name key?]).freeze
+    # そのうち、Ruby が中で呼ぶときに可視性を見ない（`rb_check_funcall`）変換のメソッド。`[] == x` と `"" == x` と `{} == x` だけは、
+    # 見えるかを尋ねてから `x == …` を呼ぶ
+    CONVERSIONS = %i[to_str to_ary to_hash to_int to_a to_sym to_proc to_path].freeze
     # `shown?` のうち、可視性を見せないもの
     BLIND = %i[method instance_exec instance_eval].freeze
     MISSING = %i[method_missing respond_to_missing?].freeze
@@ -359,7 +362,9 @@ module SourceRewrite
     def hidden?(m) = @entries.key?(m) || @singles.key?(m)
 
     def check_names
-      raise GiveUp if (@entries.keys + @singles.keys).any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
+      names = @entries.keys + @singles.keys
+      names -= CONVERSIONS if @nodes.grep(Prism::DefNode).none? { %i[== <=>].include?(_1.name) } && !code.match?(/\balias|\bdefine_method\b|\bdelegate|\bdef_delegator/n)
+      raise GiveUp if names.any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
       raise GiveUp if @entries.key?(:new) || @nodes.grep(Prism::CallNode).any? { |n| %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) && !added?(n) }
       # 定義を取り消すと、上のクラスの可視性に戻る。`respond_to?` などの別名は、名前では見つからない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::UndefNode) || n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) || (old = aliased_name(n)) && (NAMED + %i[is_a?]).include?(old) }

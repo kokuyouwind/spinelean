@@ -97,7 +97,10 @@ module SourceRewrite
 
     def arguments_none?(n) = n.arguments.nil? && n.block.nil? && !n.safe_navigation?
 
-    def addressed(n, bare) = @edits[n] = -> { address_text(text(n.receiver), bare).b }
+    def addressed(n, bare)
+      bare = bare.select { |c| hidden_at?(c, n) }
+      @edits[n] = -> { address_text(text(n.receiver), bare).b } if bare.any?
+    end
 
     def address_text(x, bare)
       t = temp
@@ -121,10 +124,15 @@ module SourceRewrite
     end
 
     def asked_class(n, hidden)
+      hidden = hidden.select { |c, _| hidden_at?(c, n) }
+      return if hidden.empty?
       raise GiveUp if n.safe_navigation?
 
       @edits[n] = -> { class_text(inner(n), hidden).b }
     end
+
+    # n が動くときに、足したクラス c の値がありうるか
+    def hidden_at?(_c, _n) = true
 
     def class_text(x, hidden)
       t = temp

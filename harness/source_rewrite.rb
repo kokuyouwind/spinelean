@@ -2182,6 +2182,7 @@ require_relative "source_rewrite_lists"
 require_relative "source_rewrite_literal_forms"
 require_relative "source_rewrite_literal_sends"
 require_relative "source_rewrite_main_ivars"
+require_relative "source_rewrite_main_methods"
 require_relative "source_rewrite_main_self"
 require_relative "source_rewrite_many_procs"
 require_relative "source_rewrite_marshal"
@@ -2310,6 +2311,7 @@ module SourceRewrite
     ExitHookPass,        # `at_exit { … }` と `END { … }`（source_rewrite_exit_hooks.rb）
     DefinedPass,         # `defined?(X)`・`defined?(o.f)` など（source_rewrite_defined.rb）
     SyncPass,            # `SizedQueue`・`ConditionVariable`・`Monitor` と、Queue の `timeout:` など（source_rewrite_sync.rb）
+    MainMethodPass,      # 同じ名前のトップレベルの def もある、main の `def self.f`（source_rewrite_main_methods.rb）
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
     BlankNewPass,        # `BasicObject.new`（source_rewrite_blank_slate.rb。下の段が例外の message を読む前に）
