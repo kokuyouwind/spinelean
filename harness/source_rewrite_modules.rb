@@ -235,7 +235,7 @@ module SourceRewrite
         # ブロックがあるかを聞くだけなら、`yield` はそのまま残る
         passed = uses.select { |u| @parent[u].is_a?(Prism::BlockArgumentNode) }
         given = blocks_given?(d, b)
-        next unless unused?(d, uses) || (target?(d) && (given || uses.all? { |u| asked?(u) || passed.include?(u) }) && !(@counted && passed.any? { |u| !own_call?(@parent[@parent[u]]) && !hands_one?(@parent[@parent[u]]) }))
+        next unless unused?(d, uses) || (target?(d) && (given || uses.all? { |u| asked?(u) || passed.include?(u) || tested?(u, d) }) && !(@counted && passed.any? { |u| !own_call?(@parent[@parent[u]]) && !hands_one?(@parent[@parent[u]]) }))
 
         uses.each { |u| rewrite(u, given) }
         ps = d.parameters
@@ -304,6 +304,33 @@ module SourceRewrite
     def asked?(u)
       par = @parent[u]
       par.is_a?(Prism::CallNode) ? par.name == :nil? : !par.is_a?(Prism::BlockArgumentNode)
+    end
+
+    # YieldCallPass が `yield x` から作った `b.nil? ? raise(…) : b.call(x)` や、`!b.nil?` の枝の `b.call(x)` か。ブロックがなければ動かないので、
+    # `yield x` に戻せる。Proc になるブロックの中の `yield` は、意味論に形がない
+    def tested?(u, d)
+      c = @parent[u]
+      return false unless c.is_a?(Prism::CallNode) && c.name == :call && c.receiver.equal?(u)
+
+      n = c
+      until n.equal?(d)
+        up = @parent[n]
+        return false if up.is_a?(Prism::LambdaNode) || (up.is_a?(Prism::CallNode) && up.block.equal?(n) && (up.receiver.nil? || BUILTIN[up.name].nil?))
+        if up.is_a?(Prism::IfNode) && !up.predicate.equal?(n) && (some = given_when?(up.predicate, u.name)) != nil
+          return true if some == up.statements.equal?(n)
+        end
+        n = up
+      end
+      false
+    end
+
+    # 条件が真のときに、変数 name にブロックがあるか（`!name.nil?`）、ないか（`name.nil?`）。どちらでもなければ nil
+    def given_when?(e, name)
+      e = e.body.body[0] while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
+      return unless e.is_a?(Prism::CallNode) && e.arguments.nil?
+      return given_when?(e.receiver, name).then { |v| v.nil? ? nil : !v } if e.name == :!
+
+      false if e.name == :nil? && e.receiver.is_a?(Prism::LocalVariableReadNode) && e.receiver.name == name
     end
 
     # ブロックなしの呼び出しがないか、ブロックがなければ先に戻る。asked は調べている途中の def の名前

@@ -187,6 +187,7 @@ module SourceRewrite
             raise(TypeError, "no implicit conversion of #{e.nil? ? "nil" : e.class} into String") if e.nil? || e.is_a?(Integer) || e.is_a?(Symbol)
             __sr_out_of_model("String.new with this encoding") unless e.class == Encoding
           end
+          String.new.force_encoding(e) if h.key?(:encoding)
           __sr_kw_size(h[:capacity]) if h.key?(:capacity)
           s = a.empty? ? String.new : String.new(a[0])
           h.key?(:encoding) ? s.force_encoding(e) : s
@@ -450,7 +451,7 @@ module SourceRewrite
       bound(n, pos, kh.elements) do |args, h, recv, block|
         none = "#{h}.empty? ? #{named_call(n, :new, args, recv, block)} : "
         given = "[#{args.join(", ")}], #{h}"
-        "#{none}(#{recv} == String ? __sr_kw_string_new(#{given}) : #{"#{recv} == Hash ? __sr_kw_hash_new(#{given}) : " if n.block.nil?}__sr_out_of_model(\"keyword arguments of new of a class that is a value\"))"
+        "#{none}(#{recv} == String ? __sr_kw_string_new(#{given}) : #{"#{recv} == Hash ? __sr_kw_hash_new(#{given}) : #{RecordKeywords.arms(@root, @nodes, recv, args, h)}" if n.block.nil?}__sr_out_of_model(\"keyword arguments of new of a class that is a value\"))"
       end
     end
 

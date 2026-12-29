@@ -2291,6 +2291,7 @@ require_relative "source_rewrite_unblocked"
 require_relative "source_rewrite_unfrozen_literals"
 require_relative "source_rewrite_unused_blocks"
 require_relative "source_rewrite_value_constants"
+require_relative "source_rewrite_value_ivars"
 require_relative "source_rewrite_value_ops"
 require_relative "source_rewrite_values"
 require_relative "source_rewrite_visibility"
@@ -2503,6 +2504,7 @@ module SourceRewrite
     SelfStatePass,       # クラス・モジュール自身のインスタンス変数
     ModuleValuePass,     # 値として使うモジュール `x = M`・`xs.grep(Comparable)`（source_rewrite_module_values.rb）
     RaisedValuePass,     # 例外クラスでないクラスの値もあるファイルの `raise k, msg`（source_rewrite_raised_values.rb）
+    ValueIvarPass,       # 組み込みの値と Struct のインスタンス変数（source_rewrite_value_ivars.rb）
     IvarListPass,        # `o.instance_variables`（source_rewrite_ivar_lists.rb）
     ReflectionPass,      # `instance_variable_get`（source_rewrite_reflection.rb）
     StructKeywordPass,   # `Struct.new(…, keyword_init: true)` と、Struct の `K.new(a: 1)`（source_rewrite_struct_keywords.rb）

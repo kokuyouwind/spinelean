@@ -186,6 +186,7 @@ check-multi: keyword-form-check
 check-multi: last-match-check
 check-multi: late-call-check
 check-multi: library-check
+check-multi: mark-stop-check
 check-multi: marshal-object-check
 check-multi: method-table-check
 check-multi: method-value-check
@@ -892,6 +893,11 @@ definition-check: $(LEAN_DEP)
 .PHONY: definition-rest-check
 definition-rest-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_rest_check.rb --count 400
+
+# 書き換えが置く「対象外」の印を減らした形（組み込みの値のインスタンス変数・クラスを値にした Struct と Data の new・変換のある pack など。harness/source_rewrite_value_ivars.rb・source_rewrite_record_keywords.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-29-mark-stops.md）
+.PHONY: mark-stop-check
+mark-stop-check: $(LEAN_DEP)
+	$(CRUBY) harness/mark_stop_check.rb --count 400
 
 # 小さな書き方（値の変わる定数・initialize の途中の return・`$_`・`$VERBOSE`・オブジェクトの extend・後に書いた def の呼び出しなど。harness/source_rewrite_short_forms.rb・source_rewrite_interpreter_globals.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-29-short-forms.md）
 .PHONY: short-form-check

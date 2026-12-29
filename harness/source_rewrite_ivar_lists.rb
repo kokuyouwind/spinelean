@@ -48,8 +48,14 @@ module SourceRewrite
       @classes.each { |c| add(c) }
       prepend_definitions do
         "def #{PREFIX}ivars_of(o, ordered); #{"return o.#{PREFIX}ivars(ordered) if o.respond_to?(:#{PREFIX}ivars); " if @classes.any?}" \
-          "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless extended_core? || ivars_on_values?}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
+          "#{"return [] if o.nil? || #{(ValueIvarPass.table?(code) ? PLAIN - ValueIvarPass::KINDS.map(&:to_s) : PLAIN).map { "o.is_a?(#{_1})" }.join(" || ")}; " unless extended_core? || ivars_on_values?}" \
+          "#{"if #{ValueIvarPass.kind("o")}; row = #{ValueIvarPass::SLOT}(o); return row.nil? ? [] : row.keys; end; " if ValueIvarPass.table?(code) && struct_bodies.empty?}#{"return [] if o.is_a?(Struct) || o.is_a?(Data); " if struct_bodies.empty? && !ivars_on_values?}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
       end
+    end
+
+    # インスタンス変数を使う、Struct・Data で作ったクラスの本体（ふつうのクラスは ivars が答える）
+    def struct_bodies
+      @struct_bodies ||= @nodes.of(Prism::ClassNode, Prism::BlockNode).select { |c| !@classes.include?(c) && descendants(c).any? { |n| n.class.name.include?("InstanceVariable") } && (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::BlockNode) && (up = @parent[c]).is_a?(Prism::CallNode) && up.receiver.is_a?(Prism::ConstantReadNode) && %i[Struct Data].include?(up.receiver.name)) }
     end
 
     def named?(a) = a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)

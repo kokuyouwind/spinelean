@@ -204,7 +204,8 @@ module SourceRewrite
         pass = n.block.is_a?(Prism::BlockArgumentNode) ? [text(n.block)] : []
         blk = n.block.is_a?(Prism::BlockNode) ? " #{text(n.block)}" : ""
         plain = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } && n.block.nil?
-        arms = names.filter_map { |f| (e = arm(f, r, args, pass, blk, plain, main, fixed == "self", n.name == :public_send) || (all && as.size == 1 && n.block.nil? && !main && splat_operator(f, r, all))) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }
+        keyed = as.size == 2 && as[1].is_a?(Prism::KeywordHashNode) && n.block.nil? ? as[1].elements : nil
+        arms = names.filter_map { |f| (e = keyed && f.match?(SETTER) ? keyed_setter(f, r, keyed, n.name == :public_send) : arm(f, r, args, pass, blk, plain, main, fixed == "self", n.name == :public_send) || (all && as.size == 1 && n.block.nil? && !main && splat_operator(f, r, all))) && "#{s} == #{f.dump} ? (#{ARM}; #{e}) : " }
         head = "#{"#{r} = (#{text(recv)}); " unless fixed}#{first}; #{s} = #{m}.is_a?(Symbol) ? #{m}.to_s : #{m}.is_a?(String) ? #{m} : nil"
         # 名前がどれも枝になったなら、残るのは nil と false だけ
         known = closed_names(as[0])
@@ -263,6 +264,15 @@ module SourceRewrite
       when "select" then @members.include?(f) ? nil : "(#{%w[Array Hash Range].map { |c| "#{r}.is_a?(#{c})" }.join(" || ")} ? #{r}.#{f}#{call} : #{PREFIX}out_of_model(\"a send of select to a value that is not an Array, Hash or Range\"))"
       when NAME then f == "itself" && args.empty? && !@members.include?(f) ? r : "#{r}.#{f}#{call}"
       end
+    end
+
+    # 代入のメソッドはキーワードを取れないので、`o.send(:x=, **h)` の h は、Hash 1つの引数になる
+    def keyed_setter(f, r, elements, public)
+      return if @hidden.include?(f) && public || !@members.include?(f) && !@attrs.include?(f)
+
+      h = temp
+      given = arm(f, r, [h], [], "", true, false, false, public) or return
+      "(#{h} = #{hash_text(elements)}; #{h}.empty? ? raise(ArgumentError, \"wrong number of arguments (given 0, expected 1)\") : #{given})"
     end
 
     # ファイルのクラスが定義していると、演算子の式が、そのメソッドを呼ぶのと同じにならないもの
