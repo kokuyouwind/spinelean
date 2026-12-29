@@ -15,3 +15,4 @@
 - A block that calls a top-level method before its definition now raises `NameError` instead of `NoMethodError`.
 - The `NoMethodError` message of a block call to a method that is not defined yet no longer ends its name with `&`.
 - `P[…]` on a `Data` class `P` that defines its own `[]` in `class << P` is no longer read as the built-in constructor.
+- `parameters` of a `Proc` made from a `Method` value no longer shows invented argument names.
