@@ -1133,6 +1133,7 @@ module SpinelAst
     # 呼ばれうるトップレベルのメソッドと、このファイルで self になりうる組み込みのクラス
     @nonmain_tops = nonmain_top_methods(stmts)
     @self_classes = builtin_self_classes(stmts)
+    @class_selves = stmts.grep(Prism::ClassNode).any? { |c| find_nodes(c) { |d| d.is_a?(Prism::DefNode) && d.receiver.is_a?(Prism::SelfNode) || d.is_a?(Prism::SingletonClassNode) }.any? }
     @in_nonmain_top = false
     # Proc にとらえられる変数: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
     @cells = {}.compare_by_identity
@@ -2251,7 +2252,9 @@ module SpinelAst
     if @class_methods.include?(name) then "a class or a module in this file"
     elsif @module_defs.keys.any? { |m| module_function_names(m).include?(name) } then "a module in this file"
     elsif @exec_used && @in_nonmain_top && @top_methods.include?(name) && SourceRewrite::BUILTIN[name.to_sym] then "a builtin object that instance_exec makes self"
-    else @self_classes.find { |k| CoreMethods::SELF_CLASSES.fetch(k).include?(name) }
+    elsif (k = @self_classes.find { |c| CoreMethods::SELF_CLASSES.fetch(c).include?(name) }) then k
+    # クラスの関数と本体の文、そこから呼ばれうるトップレベルのメソッドの self は、クラス
+    elsif (@ctx ? @ctx[:mod] : @class_selves) && CoreMethods::SELF_CLASSES.fetch("Module").include?(name) then "Module"
     end
   end
 

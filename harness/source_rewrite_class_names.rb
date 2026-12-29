@@ -17,7 +17,27 @@ module SourceRewrite
 
     def plan
       @nodes.grep(Prism::ClassNode).each { |c| header(c) }
-      sends unless code.match?(/\bprivate_class_method\b|\bclass\s*<<|\bsingleton_class\b/n) || method_names.intersect?(SENDS + %i[method_missing])
+      return if method_names.intersect?(SENDS + %i[method_missing])
+
+      declarations
+      sends unless code.match?(/\bprivate_class_method\b|\bsingleton_class\b/n) || hidden_singles?
+    end
+
+    # `class << self` の中で可視性を変えているか。`send` は可視性を見ないので、VisibilityPass が印を消した後にだけ、ふつうの呼び出しにできる
+    def hidden_singles?
+      @nodes.grep(Prism::SingletonClassNode).any? { |c| descendants(c).any? { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[private protected].include?(n.name) } }
+    end
+
+    # クラスの本体の文 `send(:private_class_method, :f)`
+    def declarations
+      @nodes.grep(Prism::CallNode).each do |n|
+        next unless SENDS.include?(n.name) && n.receiver.nil? && n.block.nil? && @parent[n].is_a?(Prism::StatementsNode) && (c = @parent[@parent[n]]).is_a?(Prism::ClassNode)
+
+        first, *rest = n.arguments&.arguments
+        next unless first.is_a?(Prism::SymbolNode) && %w[private_class_method public_class_method].include?(first.unescaped) && rest.all?(Prism::SymbolNode) && !method_names.include?(first.unescaped.to_sym)
+
+        @edits[n] = -> { "#{first.unescaped} #{rest.map(&:slice).join(", ")}" } unless c.superclass.is_a?(Prism::ConstantPathNode)
+      end
     end
 
     def header(c)
@@ -66,7 +86,7 @@ module SourceRewrite
 
     def sends
       @nodes.grep(Prism::CallNode).each do |n|
-        next unless SENDS.include?(n.name) && n.receiver.is_a?(Prism::ConstantReadNode) && !n.safe_navigation? && !heredocs_in?(n)
+        next unless SENDS.include?(n.name) && (k = asked(n)) && !n.safe_navigation? && !heredocs_in?(n)
 
         first, *rest = n.arguments&.arguments
         next unless (first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)) && first.unescaped.match?(/\A[a-z_]\w*[?!]?\z/)
@@ -74,12 +94,26 @@ module SourceRewrite
         name = first.unescaped.to_sym
         # extend したモジュールの、同じ名前の private なメソッドかもしれない
         next if !PUBLIC.include?(name) && code.match?(/\bextend\b/n)
-        next unless PUBLIC.include?(name) ? !method_names.include?(name) || class_functions(n.receiver.name).include?(name) : class_functions(n.receiver.name).include?(name)
+        next unless PUBLIC.include?(name) ? !method_names.include?(name) || class_functions(k).include?(name) : class_functions(k).include?(name)
+        # `f` だけだと、変数と読まれることがある
+        next if n.receiver.nil? && rest.empty? && n.block.nil? && name.match?(/\w\z/) && @nodes.of(*BINDERS).any? { _1.name == name }
 
         block = n.block
         rest << block if block.is_a?(Prism::BlockArgumentNode)
-        @edits[n] = -> { "#{n.receiver.name}.#{name}(#{rest.map { text(_1) }.join(", ")})#{" #{text(block)}" if block.is_a?(Prism::BlockNode)}" }
+        @edits[n] = -> { "#{"#{n.receiver.slice}." if n.receiver}#{name}(#{rest.map { text(_1) }.join(", ")})#{" #{text(block)}" if block.is_a?(Prism::BlockNode)}" }
       end
+    end
+
+    # 呼び出し n の受け手のクラス。受け手を書かないか `self` なら、クラスの関数の中だけ（self は、そのクラスか継承したクラス）
+    def asked(n)
+      return n.receiver.name if n.receiver.is_a?(Prism::ConstantReadNode)
+      return unless n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
+
+      d = enclosing(n, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
+      return unless d.is_a?(Prism::DefNode) && (d.receiver.is_a?(Prism::SelfNode) || d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::SingletonClassNode).then { |c| c.is_a?(Prism::SingletonClassNode) && c.expression.is_a?(Prism::SelfNode) })
+
+      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode)
+      c.name if c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && @parent[@parent[c]].is_a?(Prism::ProgramNode)
     end
 
     # k と、文面からわかる上のクラスの関数
@@ -96,9 +130,10 @@ module SourceRewrite
         c.body.body.filter_map do |s|
           case s
           when Prism::DefNode then s.name if s.receiver.is_a?(Prism::SelfNode)
+          when Prism::SingletonClassNode then next s.expression.is_a?(Prism::SelfNode) && s.body.is_a?(Prism::StatementsNode) ? s.body.body.filter_map { |d| d.name if d.is_a?(Prism::DefNode) && d.receiver.nil? } : nil
           when Prism::CallNode then s.arguments&.arguments&.first.then { |a| a.unescaped.to_sym if a.is_a?(Prism::SymbolNode) } if s.name == :define_singleton_method && s.receiver.nil?
           end
-        end
+        end.flatten
       end
     end
   end
