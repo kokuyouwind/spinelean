@@ -123,7 +123,10 @@ module SourceRewrite
           each_node(from.is_a?(Prism::DefNode) ? [from.parameters, from.body].compact : [from], into_defs: false) do |n|
             named << (n.name == :new ? :initialize : n.name) if n.is_a?(Prism::CallNode)
             named << n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped&.valid_encoding?
-            out[n] = true if from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].all? { |d| tops.key?(d) } && (tops.key?(from) || !made[n.name] && !made[:*]) && !given?(n.name, top: tops.key?(from))
+            next unless from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].all? { |d| tops.key?(d) } && (tops.key?(from) || !made[n.name]) && !given?(n.name, top: tops.key?(from))
+
+            # 名前のわからないメソッドを作るファイルでは、self が自分の n.name を持つかもしれない
+            out[n] = tops.key?(from) || !made.key?(nil) ? true : :unsure
           end
           named.each { |k| defs[k].each { |d| todo << d } unless seen[k] || !defs.key?(k); seen[k] = true }
         end
@@ -131,21 +134,31 @@ module SourceRewrite
       out
     end
 
-    # 名前を渡すだけで、メソッドを作らない呼び出し
-    SENDS = %i[send __send__ public_send respond_to? method p puts].freeze
+    # def のほかに、引数の名前のメソッドを作る呼び出し
+    DEFINERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_accessor
+                  def_delegator def_delegators def_instance_delegator def_instance_delegators].freeze
+    EVALS = %i[eval class_eval module_eval instance_eval].freeze
 
-    # def のほかの書き方（`attr_reader :b`・`Struct.new(:b)`・`define_method(:b)`・`alias b c` など）で、n が作りうるメソッドの名前。
-    # 決まらなければ `:*`
+    # def のほかの書き方（`attr_reader :b`・`Struct.new(:b)`・`define_method(:b)`・`alias b c` など）で、n が作るメソッドの名前。
+    # 決まらなければ nil（`:*` などの記号は、文字列 "*" にもある）
     def self.makes(n)
-      return [n.new_name.is_a?(Prism::SymbolNode) ? n.new_name.unescaped&.to_sym : :*] if n.is_a?(Prism::AliasMethodNode)
-      return [] unless n.is_a?(Prism::CallNode) && !SENDS.include?(n.name)
+      return [n.new_name.is_a?(Prism::SymbolNode) ? n.new_name.unescaped&.to_sym : nil] if n.is_a?(Prism::AliasMethodNode)
+      return [] unless n.is_a?(Prism::CallNode)
 
       args = (n.arguments&.arguments || []).flat_map { |a| a.is_a?(Prism::ArrayNode) ? a.elements : [a] }
-      names = args.filter_map { |a| a.unescaped.to_sym if (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped&.valid_encoding? }
-      return [*names, :*] if %i[define_method alias_method attr attr_reader attr_accessor].include?(n.name) && args.size != names.size
+      name = n.name
+      if %i[send __send__ public_send].include?(name) && !args.empty?
+        return [nil] unless (name = literal_name(args.shift))
+      end
+      return [nil] if EVALS.include?(name) && !args.empty?
 
-      names
+      args = args.first(1) if %i[alias_method define_method define_singleton_method].include?(name)
+      made = DEFINERS.include?(name) || name == :new && constant_named?(n.receiver, :Struct) || name == :define && constant_named?(n.receiver, :Data)
+      made ? args.reject { |a| a.is_a?(Prism::KeywordHashNode) }.map { |a| literal_name(a) } : []
     end
+
+    def self.literal_name(a) = ((a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped&.valid_encoding? ? a.unescaped.to_sym : nil)
+    def self.constant_named?(r, name) = (r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)) && r.name == name
 
     # 組み込みのメソッドが動きうる名前か。main では Object のものだけ
     def self.given?(name, top: true) = top ? Object.method_defined?(name) || Object.private_method_defined?(name) : BUILTIN[name]
@@ -193,12 +206,12 @@ module SourceRewrite
       return if calls.empty?
 
       unknown = error_parts_read? || helpers_redefined? || code.match?(/\b(?:method_missing|backtrace)\b/n)
-      calls.each_key do |n|
+      calls.each do |n, sure|
         d = @root.statements.body[firsts[n.name]]
         stop = "#{PREFIX}out_of_model(\"#{n.name} called before its definition\")"
         next @edits[n] = -> { stop } if heredocs_in?(d)
 
-        guard(n, d, unknown ? stop : "raise(NameError, \"undefined local variable or method '#{n.name}' for #{receiver(n)}\")")
+        guard(n, d, unknown || sure == :unsure ? stop : "raise(NameError, \"undefined local variable or method '#{n.name}' for #{receiver(n)}\")")
       end
     end
 

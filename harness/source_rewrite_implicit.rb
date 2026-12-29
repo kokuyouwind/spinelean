@@ -32,12 +32,14 @@ module SourceRewrite
 
     # その値が関わるときだけ呼ぶ操作（表の `op@Time`）について、その値がこのファイルにありうるか
     RARE = {
-      "Rational" => /\b(?:Rational|to_r|rationalize|quo|Time)\b|\d+r\b|\*\*|\bpow\b/n,
-      "Complex" => /\b(?:Complex|to_c|polar|rect|rectangular|i)\b|\di\b|\*\*|\bpow\b/n,
+      "Rational" => /\b(?:Rational|to_r|rationalize|quo|Time)\b|\d+ri?\b|\bpow\b/n,
+      "Complex" => /\b(?:Complex|to_c|polar|rect|rectangular|pow)\b|\d(?:i|ri)\b/n,
       "Time" => /\b(?:Time|File|Process)\b/n,
       "Set" => /\b(?:Set|SortedSet|to_set)\b/n,
-      "Enumerator" => /\b(?:Enumerator|to_enum|enum_for|lazy|each_entry|loop|step|chunk|chunk_while|slice_when|slice_before|slice_after)\b/n
+      "Enumerator" => /\b(?:Enumerator|to_enum|enum_for|lazy|each_entry|loop|chunk|chunk_while|slice_when|slice_before|slice_after)\b/n
     }.freeze
+    # 呼べば、その値になりうる名前（`**h` や、ブロックの引数の `i` は数えない）
+    RARE_CALLS = { "Rational" => %i[**], "Complex" => %i[** i] }.freeze
     # ブロックなしで呼ぶと Enumerator を返すもの
     ENUMERATORS = %i[each each_with_index each_index each_slice each_cons each_with_object each_char each_byte each_line each_key each_value each_pair each_codepoint
                      each_grapheme_cluster reverse_each times upto downto step cycle map map! collect collect! flat_map collect_concat select select! filter filter!
@@ -74,6 +76,7 @@ module SourceRewrite
     # クラス k で定義し直した name を、書き出せない形で、組み込みが中で呼びうるか
     def called_inside?(k, name)
       return !told_apart?(k, name) if ALWAYS.include?(name)
+      return true if name == :to_s && odd_message?
       # Numeric を継承したクラスの値などは、実測していない。組み込みにない名前なら、どの値でも中では呼ばれない
       return true if (IMPLICIT_CALLERS.key?(name.to_s) || BUILTIN[name] || CoreFacts::UNWRITTEN.include?(name)) && !GENERAL_MODULES.include?(k) && bases.any? { |b| b <= k }
 
@@ -113,6 +116,8 @@ module SourceRewrite
     # 組み込みの op は、k の値では、このファイルが足した同じ名前のメソッドに置き換わっているか（op を使うのは、足した後だけ）
     def replaced?(k, op)
       return false unless op.match?(/\A[a-z]\w*[?!]?\z/) && @subs.empty?
+      # Range・Rational・例外などの to_s は、中身の to_s を呼ぶ
+      return false if op == "to_s" && inner_calls?
 
       at = @opens.filter_map { |o| top_index(o) if core(o.name).equal?(k) && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name.to_s == op && d.receiver.nil? && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } }.min
       return false if at.nil?
@@ -132,7 +137,8 @@ module SourceRewrite
       return false unless SPELLED.fetch(name, []).include?(op)
       return @nodes.none? { |n| called_names(n).include?(:*) && !product?(n) } if op == "*"
       # 文面の `x.to_s` の先で、組み込みの to_s が中身の to_s を呼ぶのは、Range の両端と、文字列でない値で作った例外
-      return !inner_text? if op == "to_s" && name == :to_s
+      # （`Range#to_s` も定義し直していて元のものを呼ばなければ、残るのは例外だけ）
+      return !inner_calls? if op == "to_s" && name == :to_s
 
       @spelled = true
     end
@@ -168,7 +174,9 @@ module SourceRewrite
       # String と Regexp の =~ が、相手の =~ を呼ぶ
       when "=~" then name == :=~ && calls.all? { |n| (c = held_class(n.arguments&.arguments&.first)) && !(c <= k) } && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(:=~) }
       # 組み込みの inspect のうち to_s を呼ぶのは例外だけで、inspect も定義していれば、`__sr_core_inspect` が例外を対象外にする
-      when "inspect", "p" then name == :to_s && @opens.all? { |o| (ds = (o.body&.body || []).grep(Prism::DefNode).map(&:name)).include?(:inspect) || !ds.include?(:to_s) } && @opens.any? { |o| core(o.name).equal?(k) }
+      when "inspect", "p" then name == :to_s && @opens.any? { |o| (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name == :inspect } }
+      # each に届く前に、引数の数で例外になる
+      when "sum" then %i[each +].include?(name) && calls.any? && calls.all? { |n| (as = n.arguments&.arguments || []).size > 1 && as.none? { |a| spreads?(a) } } && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && called_names(n).include?(:sum) }
       # 名前が正しくないときの例外の文面だけ
       when "instance_variable_get" then name == :inspect && calls.any? && calls.all? { |n| (a = n.arguments&.arguments&.first).is_a?(Prism::SymbolNode) && a.unescaped.match?(/\A@[a-z_]\w*\z/) }
       else false
@@ -279,7 +287,41 @@ module SourceRewrite
       "#{seen} = []; def #{PREFIX}core_once(r); return \"[...]\" if #{seen}.any? { |v| v.equal?(r) }; begin; #{seen}.push(r); yield; ensure; #{seen}.pop; end; end; "
     end
 
-    def inner_text? = operations.key?("%range") || operations.key?("%rescue") || code.match?(/\b(?:Range|Exception|\w*Error)\b/n)
+    def inner_error? = operations.key?("%rescue") || code.match?(/\b(?:Exception|\w*Error)\b/n)
+
+    def range_text_replaced?
+      ds = @opens.select { |o| o.name == :Range }.flat_map { |o| o.body&.body.to_a }
+      ds.any? { |d| d.is_a?(Prism::DefNode) && d.name == :to_s && d.receiver.nil? && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } && ds.all?(Prism::DefNode)
+    end
+
+    # 引数の数が文面から決まらない引数
+    def spreads?(a) = [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |k| a.is_a?(k) }
+
+    def inner_text? = operations.key?("%range") || operations.key?("%rescue") || code.match?(/\b(?:Range|Exception|\w*Error)\b/n) || parts_text?
+
+    # 組み込みの to_s が、中身の to_s を呼びうるか。Range の to_s を定義し直していれば、Range は呼ばない
+    def inner_calls? = inner_text? && (inner_error? || parts_text? || !range_text_replaced?)
+
+    # Rational と Complex の to_s は、中の数の to_s を呼ぶ
+    def parts_text?
+      %w[Rational Complex].any? { rare_value?(_1) } && @nodes.of(Prism::DefNode, Prism::AliasMethodNode).any? do |d|
+        %i[Integer Float].include?(owner_class(d)&.name) && (d.is_a?(Prism::DefNode) ? d.name.to_s : d.new_name.slice.delete_prefix(":")) == "to_s"
+      end
+    end
+
+    # 例外に、文字列とわからない値を渡すか（`RuntimeError.new(3)`）。例外の inspect と message は、その値の to_s を呼ぶ
+    def odd_message?
+      @nodes.grep(Prism::CallNode).any? do |n|
+        as = n.arguments&.arguments || []
+        value = n.receiver.nil? && n.name == :raise ? as[1] : (as[0] if %i[new exception].include?(n.name) && error_name?(n.receiver))
+        value && [Prism::StringNode, Prism::InterpolatedStringNode, Prism::KeywordHashNode, Prism::NilNode, Prism::SymbolNode].none? { |t| value.is_a?(t) }
+      end
+    end
+
+    def error_name?(r) = (r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)) && r.slice.match?(/(?:Error|Exception|Interrupt)\z/)
+
+    # Rational と Complex の中の数の name を、定義し直したか
+    def of_parts?(name) = (@groups[name] || []).any? { |m| %i[Integer Float].include?(m.klass) }
 
     # `*` のうち、配列を join する形（`[1, 2] * ","`）でないとわかるもの
     def product?(n)
@@ -462,7 +504,8 @@ module SourceRewrite
       if @groups.key?(:inspect) && @spelled
         fn = helper(:inspect, 0, nil)
         show = "#{PREFIX}core_inspect"
-        kinds = [Integer, Float, String, Symbol, NilClass, TrueClass, FalseClass, Rational, Complex].map { |k| "r.is_a?(#{k})" }.join(" || ")
+        # Rational と Complex の inspect は、中の数の inspect を呼ぶ
+        kinds = [Integer, Float, String, Symbol, NilClass, TrueClass, FalseClass, *([Rational, Complex] unless of_parts?(:inspect))].map { |k| "r.is_a?(#{k})" }.join(" || ")
         kinds += " || r.class.to_s == \"Regexp\"" if code.include?("/")
         kinds += " || %w[Class Module].include?(r.class.to_s)" if class_values?
         own = own_classes(:inspect).map { |c| "r.is_a?(#{c})" }
@@ -488,7 +531,7 @@ module SourceRewrite
         errors = @groups[:to_s].map(&:klass).uniq.select { |k| core(k) <= Exception }.map { |k| "r.is_a?(#{k}) ? #{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)) : " }.join
         error = "#{errors unless @flags.key?(:to_s)}r.is_a?(Exception) ? #{PREFIX}out_of_model(\"to_s of an exception\") : " if inner_text?
         out[:to_s] = "def #{PREFIX}core_str(t) = t.is_a?(String) ? t : #{PREFIX}out_of_model(\"to_s that does not return a String\"); " \
-                     "def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{range}#{error}#{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)); " \
+                     "def #{PREFIX}core_text(r) = r.is_a?(String) ? r : #{range}#{error}#{"r.is_a?(Rational) || r.is_a?(Complex) ? #{PREFIX}out_of_model(\"to_s of a Rational or a Complex\") : " if of_parts?(:to_s)}#{PREFIX}core_str(#{helper(:to_s, 0, nil)}(r)); " \
                      "#{core_once if cyclic?}def #{PREFIX}core_show(r) = r.is_a?(Array) ? #{cyclic? ? "#{PREFIX}core_once(r) { r.map { |v| #{PREFIX}core_show(v) } }" : "r.map { |v| #{PREFIX}core_show(v) }"} : #{PREFIX}core_text(r)"
       end
       (@writes || {}).each_key do |kind|
@@ -574,13 +617,23 @@ module SourceRewrite
 
     def rare_value?(name)
       (@rare_values ||= {}).fetch(name) do
-        @rare_values[name] = code.match?(RARE.fetch(name)) || (name == "Enumerator" && @nodes.grep(Prism::CallNode).any? { |n| enumerator?(n) && !answered_here?(n) })
+        @rare_values[name] = code.match?(RARE.fetch(name)) || rare_call?(name) ||
+                             (name == "Enumerator" && @nodes.any? { |n| enumerator?(n) && !answered_here?(n) || stepped?(n) })
       end
     end
 
+    # Rational・Complex を返すメソッドを呼びうるか。名前を計算する呼び出しがなければ、文字列（`"i#{x}"` の i）は名前にならない
+    def rare_call?(name)
+      calls = RARE_CALLS.fetch(name, [])
+      calls.any? { |c| operations.key?(c.to_s) } || @nodes.any? { |n| (!n.is_a?(Prism::StringNode) || code.match?(/\b(?:to_sym|intern)\b/n)) && mentioned_names(n).intersect?(calls) }
+    end
+
+    # 組み込みでは Integer だけが持つ名前。ほかの値では、このファイルのメソッドか NoMethodError になる
+    INTEGER_ONLY = { times: Integer, downto: Integer }.freeze
+
     # 書いた値の `[1].each(*xs)` が、このファイルが前に足したメソッドを呼ぶか
     def answered_here?(n)
-      return false unless (c = literal_class(n.receiver))
+      return false unless (c = literal_class(n.receiver) || INTEGER_ONLY[n.name])
 
       @opens.any? { |o| core(o.name).equal?(c) && top_index(o) < top_index(n) && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name == n.name && d.receiver.nil? && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } }
     end
@@ -588,6 +641,13 @@ module SourceRewrite
     # Enumerator を返しうる呼び出しか。`(1..5) % 2` は step と同じ
     def enumerator?(n)
       n.is_a?(Prism::CallNode) && n.block.nil? && n.receiver && (ENUMERATORS.include?(n.name) || (n.name == :% && !text_literal?(n.receiver) && code.match?(/\.\.|\bRange\b/n)))
+    end
+
+    # ブロックを書いていない `step`。`&b` の b は nil かもしれない
+    def stepped?(n)
+      return false unless called_names(n).include?(:step)
+
+      !n.is_a?(Prism::CallNode) || !n.block.is_a?(Prism::BlockNode) && !(n.block.nil? && n.receiver && answered_here?(n))
     end
 
     # このファイルが使う、メソッドの名前と構文の印

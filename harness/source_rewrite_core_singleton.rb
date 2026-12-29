@@ -114,13 +114,19 @@ module SourceRewrite
           next choose(n) if n.receiver.is_a?(Prism::ConstantReadNode) && stored?(n.receiver.name)
           raise GiveUp if n.receiver.is_a?(Prism::ConstantPathNode)
           raise GiveUp if n.receiver.is_a?(Prism::ConstantReadNode) && target(n).nil? && !separate?(n.receiver.name)
-        when Prism::SymbolNode, Prism::StringNode then raise GiveUp if names.include?(n.unescaped.b.to_sym) && class_values?
+        when Prism::SymbolNode, Prism::StringNode then raise GiveUp if names.include?(n.unescaped.b.to_sym) && !member?(n) && class_values?
         when Prism::DefinedNode then raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::CallNode) && names.include?(x.name) }
         else raise GiveUp if called_names(n).any? { names.include?(_1) } && (class_values? || n.respond_to?(:receiver) && n.receiver.is_a?(Prism::ConstantReadNode))
         end
         # 名前が文面にない呼び出し
         raise GiveUp if n.is_a?(Prism::CallNode) && NAMED.include?(n.name) && n.arguments && !%i[inject reduce].include?(n.name) && !n.arguments.arguments[0].respond_to?(:unescaped) && class_values?
       end
+    end
+
+    # `Struct.new(:f)` のメンバーの名前か
+    def member?(n)
+      c = @parent[@parent[n]]
+      c.is_a?(Prism::CallNode) && c.receiver.is_a?(Prism::ConstantReadNode) && { new: :Struct, define: :Data }[c.name] == c.receiver.name
     end
 
     # メソッドを足したクラスを、値として使うことがありうるか（`K.f`・`is_a?(K)`・`rescue K` などのほかに使うか）

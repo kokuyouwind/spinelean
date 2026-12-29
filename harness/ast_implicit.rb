@@ -109,6 +109,8 @@ module SpinelAst
         nodes(@prog) do |j|
           ok = false if j[:t] == "yield" && j[:args].size != 1
           ok = false if j[:t] == "send" && %w[call () yield === [] curry arity parameters lambda? %splat].include?(j[:name]) && j[:args].size != 1 && j[:name] != "[]"
+          # instance_exec が渡す値の数。先頭は、self にするもの
+          ok = false if j[:t] == "send" && (j[:name] == "%exec" && j[:args].size != 2 || j[:name] == "%exec_main" && j[:args].size != 1 || j[:name] == "%exec_splat")
         end
         ok
       end

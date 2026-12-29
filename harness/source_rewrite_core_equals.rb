@@ -12,20 +12,24 @@ module SourceRewrite
   class CoreEqualsPass < Pass
     # 自分の `===` を持たず、`Kernel#===` が `==` を呼ぶもののうち、`==` の定義し直しを読むもの
     OWNERS = %i[MatchData].freeze
+    # 自分の `===` を持ち、`==` を呼ばないもの。`===` だけを定義し直していれば読む
+    MATCHERS = %i[Range].freeze
     # 書き出した `===` の受け手の変数。この `===` は、定義し直した `==` を中では呼ばない
     HELD = "#{PREFIX}case_"
     # 呼ぶ名前が文面から決まらなくなるもの
-    UNSEEN = /\b(?:method_missing|define_method|alias|alias_method|undef|undef_method|remove_method|prepend|refine|public_send|send|__send__|instance_eval|instance_exec|class_eval|instance_method|method)\b|\bdef\s+to_str\b|:!=|:===|&\.\s*(?:!=|===)|\.\s*!=/n
+    # （CorePrependPass が置く、置き換える前のメソッドの別名は、決まった名前だけを呼ぶ）
+    UNSEEN = /(?!alias #{PREFIX}under_\w+ \S+;)\b(?:method_missing|define_method|alias|alias_method|undef|undef_method|remove_method|prepend|refine|public_send|send|__send__|instance_eval|instance_exec|class_eval|instance_method|method)\b|\bdef\s+to_str\b|:!=|:===|&\.\s*(?:!=|===)|\.\s*!=/n
 
     private
 
     def plan
-      opens = @root.statements.body.grep(Prism::ClassNode).select { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && OWNERS.include?(c.name) }
+      opens = @root.statements.body.grep(Prism::ClassNode).select { |c| c.constant_path.is_a?(Prism::ConstantReadNode) && (OWNERS + MATCHERS).include?(c.name) }
       defs = opens.flat_map { |c| c.body.is_a?(Prism::StatementsNode) ? c.body.body : [] }.grep(Prism::DefNode).select { |d| d.receiver.nil? }
       names = defs.map(&:name) & %i[== ===]
       return if names.empty? || code.match?(UNSEEN) || @nodes.grep(Prism::DefNode).any? { |d| d.name == :!= || d.name == :! || (d.name == :=== && !defs.include?(d)) }
       return if opens.map(&:name).uniq.size > 1 || defs.map(&:name).tally.any? { |n, count| names.include?(n) && count > 1 }
-      return if @nodes.grep(Prism::ClassNode).any? { |c| c.superclass.is_a?(Prism::ConstantReadNode) && OWNERS.include?(c.superclass.name) }
+      return if opens.any? { |c| MATCHERS.include?(c.name) } && names != [:===]
+      return if @nodes.grep(Prism::ClassNode).any? { |c| c.superclass.is_a?(Prism::ConstantReadNode) && (OWNERS + MATCHERS).include?(c.superclass.name) }
 
       @klass = opens[0].name
       # `===` を定義し直していれば、書いた `===` はそのまま CorePass が呼び分ける
@@ -69,7 +73,7 @@ module SourceRewrite
       "(#{s} = (#{a}); #{"#{b}; " unless b == t}#{s}.is_a?(#{@klass}) ? #{own} : #{s}.is_a?(Array) || #{s}.is_a?(Hash) ? #{equal} : #{t}.is_a?(#{@klass}) && (#{number}) ? (#{t} == #{s} ? true : false) : #{s} === #{t})"
     end
 
-    def fixed?(e) = CoreEqualsPass.fixed?(e, @nodes)
+    def fixed?(e) = CoreEqualsPass.fixed?(e, @nodes) && !(@klass == :Range && e.is_a?(Prism::RangeNode))
 
     FIXED = [Prism::SymbolNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::ArrayNode, Prism::HashNode, Prism::RangeNode,
              Prism::RegularExpressionNode, Prism::LambdaNode].freeze

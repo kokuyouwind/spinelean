@@ -88,7 +88,7 @@ module SourceRewrite
       # 入れ子の左辺 `a, (b, c) = v` は、中の値に `to_ary` を尋ねる
       raise GiveUp if @nodes.any?(Prism::MultiTargetNode)
 
-      raise GiveUp if spaces.keys.any? { |k| [true, false].any? { |x| member_names(k, x).any? { |m| %i[respond_to? send __send__ public_send extend].include?(m) } } } || %i[Object Kernel BasicObject Module Class].any? { spaces[_1] }
+      raise GiveUp if spaces.keys.any? { |k| [true, false].any? { |x| member_names(k, x).any? { |m| %i[respond_to? send __send__ public_send extend].include?(m) } } } || %i[Object Kernel BasicObject Module Class].any? { |k| spaces[k] && !(k == :Object && added_first?) }
 
       @owners = owners(own)
       raise GiveUp if @owners.any? { |o| family(o).any? { |k| CORE_NAMES.include?(k) } || borrowed?(o) }
@@ -104,6 +104,15 @@ module SourceRewrite
     rescue GiveUp
       @edits.clear
     end
+
+    # `class Object; def f = …; end` だけの開き直しで、何かが動くより前にあるか。足した f は、どの値も持つので method_missing には来ない
+    def added_first?
+      ns = spaces[:Object]
+      ns.all? { |n| n.is_a?(Prism::ClassNode) && n.body.is_a?(Prism::StatementsNode) && n.body.body.all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && !OBJECT.include?(d.name) && !KERNEL.include?(d.name) && !BasicObject.method_defined?(d.name) } } &&
+        @nodes.of(Prism::ClassNode, Prism::ModuleNode).none? { |n| n.constant_path.is_a?(Prism::ConstantPathNode) && n.name == :Object } && defines_only?(ns.max_by { _1.location.start_offset })
+    end
+
+    def object_added = @object_added ||= (spaces[:Object] || []).flat_map { |n| (n.body&.body || []).grep(Prism::DefNode).map(&:name) }
 
     # モジュールの method_missing を、クラスの本体の include・extend のほかで取り込むか、Enumerable が method_missing の each を呼ぶか
     def borrowed?(o)
@@ -123,7 +132,7 @@ module SourceRewrite
         d = enclosing(n, Prism::DefNode)
         next if d.nil? || %i[method_missing respond_to_missing? initialize].include?(d.name) || (at = inside(d)).nil?
 
-        @owners.select { _1.missing && (OBJECT + KERNEL).none?(d.name) }.flat_map { |o| family(o).map { chain(_1, o.singleton) } }.each do |ks|
+        @owners.select { _1.missing && (OBJECT + KERNEL + object_added).none?(d.name) }.flat_map { |o| family(o).map { chain(_1, o.singleton) } }.each do |ks|
           raise GiveUp if ks.include?(at) && ks.drop_while { _1 != at }.drop(1).none? { |k| [true, false].any? { |x| member_names(k, x).include?(d.name) } }
         end
       end
@@ -204,7 +213,7 @@ module SourceRewrite
           names.uniq - %i[method_missing respond_to_missing?]
         end
         (@loose ||= {})[o] = tops.reduce(:|) - tops.reduce(:&)
-        tops.reduce(:|) | OBJECT | (o.singleton ? (spaces[o.name][0].is_a?(Prism::ClassNode) ? Class : Module).public_instance_methods : [])
+        tops.reduce(:|) | OBJECT | object_added | (o.singleton ? (spaces[o.name][0].is_a?(Prism::ClassNode) ? Class : Module).public_instance_methods : [])
       end
     end
 
