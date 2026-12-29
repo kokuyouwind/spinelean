@@ -450,7 +450,7 @@ module SourceRewrite
       bound(n, pos, kh.elements) do |args, h, recv, block|
         none = "#{h}.empty? ? #{named_call(n, :new, args, recv, block)} : "
         given = "[#{args.join(", ")}], #{h}"
-        "#{none}(#{recv} == String ? __sr_kw_string_new(#{given}) : #{"#{recv} == Hash ? __sr_kw_hash_new(#{given}) : " if n.block.nil?}__sr_out_of_model(\"keyword arguments of new of a class that is a value\"))"
+        "#{none}(#{recv} == String ? __sr_kw_string_new(#{given}) : #{"#{recv} == Hash ? __sr_kw_hash_new(#{given}) : #{RecordKeywords.arms(@root, @nodes, recv, args, h)}" if n.block.nil?}__sr_out_of_model(\"keyword arguments of new of a class that is a value\"))"
       end
     end
 

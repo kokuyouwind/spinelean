@@ -29,16 +29,41 @@ module SourceRewrite
       @at = ds.to_h { |d| [enclosing(d, Prism::ClassNode, Prism::ModuleNode).name, d] }
       ds.each do |d|
         yields(d).each { |n| @edits[n] = n.is_a?(Prism::YieldNode) ? -> { yield_text(n, UNUSED) } : -> { "(!#{UNUSED}.nil?)" } } unless d.parameters&.block
-        @edits[d] = -> { "#{renamed_def(d, front)}; def self.#{name}(*#{PREFIX}args); #{STOP}; end" }
+        @edits[d] = -> { "#{renamed_def(d, front)}; def self.#{name}(*#{PREFIX}args); #{plain_call(d, front)}; end" }
       end
       @nodes.grep(Prism::CallNode).each do |c|
         next unless c.is_a?(Prism::CallNode) && c.name == name && (d = target(c))
         # 引数の数が合わない呼び出しなど、書き換えられないものは、動いたら対象外で止める
-        next @edits[c] = -> { STOP } unless passable?(c, c.receiver.is_a?(Prism::ConstantReadNode) ? [d] : ds, front)
+        next plain_target?(c, ds) || @edits[c] = -> { STOP } unless passable?(c, c.receiver.is_a?(Prism::ConstantReadNode) ? [d] : ds, front)
 
         @checked ||= unknown_block?(c) && !made_block?(c)
         @edits[c] = -> { "#{text(c.receiver) + c.call_operator_loc.slice.b if c.receiver}#{new_name(name)}#{call_text(c, front).delete_prefix(head_text(c, c.receiver))}" }
       end
+    end
+
+    # 引数がいくつでもよい def に、元の名前の関数から渡す引数の数の上限
+    MOST = 4
+
+    # 元の名前の関数の本体。ブロックなしで呼ばれたら、引数の数を確かめてから、Proc の代わりに nil を渡して呼ぶ
+    def plain_call(d, front)
+      p = d.parameters
+      return STOP unless plain_parameters?(d)
+
+      least = required(d)
+      most = p&.rest ? least + MOST : least + (p ? p.optionals.size : 0)
+      xs = "#{PREFIX}args"
+      wrong = p&.rest ? STOP : "raise(ArgumentError, \"wrong number of arguments (given \#{#{xs}.size}, expected #{least == most ? least : "#{least}..#{most}"})\")"
+      wrong = "#{xs}.size < #{least} ? raise(ArgumentError, \"wrong number of arguments (given \#{#{xs}.size}, expected #{least}+)\") : #{STOP}" if p&.rest && least.positive?
+      calls = (least..most).map { |n| "#{xs}.size == #{n} ? #{new_name(d.name)}(#{Array.new(n) { "#{xs}[#{_1}]" }.insert(front, "nil").join(", ")}) : " }
+      "block_given? ? #{STOP} : #{calls.join}#{wrong}"
+    end
+
+    def plain_parameters?(d) = (p = d.parameters).nil? || (p.keywords.empty? && p.keyword_rest.nil?)
+
+    # 書き換えずに、元の名前の関数に渡してよい呼び出しか
+    def plain_target?(c, ds)
+      pos, kh = call_args(c)
+      c.block.nil? && kh.nil? && pos.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) } && ds.all? { |d| plain_parameters?(d) }
     end
 
     # `&b` のない def が、受け取った Proc を入れる変数

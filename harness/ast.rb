@@ -630,8 +630,7 @@ module SpinelAst
                  core_time: -> { SourceRewrite.apply(source, SourceRewrite::PASSES - [SourceRewrite::TimePass, SourceRewrite::TimeClassPass]) } }[how].call
         next if how != :none && text == source || %i[named ranges symbols plain unchecked].include?(how) && text == rewritten || how == :unchecked && text == plain
         # 代わりのクラスの `def ==` は、own_eq のときに読む
-        next if how == :unchecked && !own_eq && rewritten.include?(SourceRewrite::RangeValuePass::NAME) && rewritten.include?("def ==")
-        next if how == :symbols && !own_eq && rewritten.include?("def ==")
+        next if %i[symbols plain unchecked].include?(how) && !own_eq && rewritten.include?("def ==")
 
         @read_own_eq = own_eq
         @rewritten = how != :none
@@ -4661,6 +4660,8 @@ module SpinelAst
       end
     when Prism::ConstantWriteNode then !record_call?(stmt.value) && !find_nodes(stmt.value, Prism::CallNode) { _1.is_a?(Prism::CallNode) }.empty?
     when Prism::CallNode then require_lib(stmt).nil?
+    # 書き換えが足した `$__sr_slots = []`
+    when Prism::GlobalVariableWriteNode then !(stmt.name.start_with?("$__sr_") && stmt.value.is_a?(Prism::ArrayNode) && stmt.value.elements.empty?)
     else true
     end
   end

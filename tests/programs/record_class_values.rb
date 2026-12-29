@@ -1,13 +1,28 @@
-# Struct と Data のクラスの値の [] と members（docs/decisions/2026-12-25-class-value-calls.md）
-Pair = Struct.new(:left, :right)
-Spot = Data.define(:x, :y)
+# クラスを値にして呼ぶ Struct と Data の new のキーワード
+Pair = Struct.new(:a, :b)
+Spot = Data.define(:a, :b)
 
-[Pair, Spot].each do |k|
-  r = k[1, 2]
-  p r, k.members
+class Plain
+  attr_reader :a, :b
+
+  def initialize(a: 0, b: 1)
+    @a = a
+    @b = b
+  end
 end
-begin
-  [Pair].each { |k| k[1, 2, 3] }
+
+def make(k, **o)
+  r = k.new(**o)
+  puts "#{k}: #{r.a.inspect} #{r.b.inspect}"
 rescue ArgumentError => e
-  puts e.message
+  puts "#{k}: #{e.message}"
+end
+
+[Pair, Spot, Plain].each do |k|
+  make(k, a: 1, b: 2)
+  make(k, b: 2, a: 1)
+  make(k, a: 1)
+  make(k, a: 1, z: 2)
+  make(k, a: 1, b: 2, y: 3, z: 4)
+  make(k)
 end

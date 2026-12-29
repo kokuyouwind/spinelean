@@ -20,6 +20,8 @@ def __sr_pack_buffer(list, format, buffer)
     # 意味論は ASCII だけの文字列の encoding を答えないので（UTF-8 か US-ASCII か決まらない）、バイト列かどうかは "\0" の表示で見分ける
     binary = kind == 2 && (buffer.ascii_only? ? (buffer + "\0").inspect.end_with?("x00\"") : buffer.encoding == Encoding::BINARY)
     __sr_out_of_model("pack of non-ASCII bytes into an ASCII-only buffer") if kind == 2 && !binary && buffer.ascii_only? && !out.ascii_only?
+    # M・m だけの pack は、buffer の全体を US-ASCII にする。UTF-8 と見え方が違うものは決めない
+    __sr_out_of_model("pack that turns the buffer into US-ASCII") if kind == 0 && out.bytes.any? { |b| b > 126 || (b < 32 && (b < 7 || 13 < b) && b != 27) }
     buffer.replace(out.force_encoding(binary ? "BINARY" : "UTF-8"))
   end
   buffer

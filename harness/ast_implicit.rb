@@ -264,7 +264,28 @@ module SpinelAst
         return im("find", *args) if kind == "%nest_find"
         return j.merge(args: [tag, im("size", args[0])]) if %w[%array_size %array_new].include?(kind) && args.size == 1
 
-        j.merge(args: [tag, *args.map { literal?(_1) ? _1 : (KNOWN.include?(kind) ? im("hooks", _1) : none(kind, _1)) }])
+        # `Integer(x)` は、to_int の中から外のメソッドを終わらせる `return`・`break` を捨てて、to_i へ進む
+        known = KNOWN.include?(kind) && !(kind.start_with?("Integer") && leaping?)
+        j.merge(args: [tag, *args.map { literal?(_1) ? _1 : (known ? im("hooks", _1) : none(kind, _1)) }])
+      end
+
+      # lambda でない Proc の中に、外へ飛ぶ `return`・`break` があるか
+      def leaping?
+        return @leaping unless @leaping.nil?
+
+        rest = [[@prog, false]]
+        until rest.empty?
+          j, inside = rest.pop
+          case j
+          when Array then j.each { |x| rest << [x, inside] }
+          when Hash
+            return @leaping = true if inside && %w[return break].include?(j[:t])
+
+            inside = j[:t] == "proc" ? !j[:lambda] : inside && j[:t] != "def"
+            j.each_value { |x| rest << [x, inside] if x.is_a?(Array) || x.is_a?(Hash) }
+          end
+        end
+        @leaping = false
       end
 
       # ブロックつきの呼び出しの前に、受け手と引数を確かめる

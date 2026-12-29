@@ -21,12 +21,13 @@ module SourceRewrite
                    values_at:>i* delete_at:i fetch:i,i- []:i,>ii slice:i,>ii []=:!i-,!>ii- insert:!i-* fill:-,-i,>-ii pop:!i shift:!i rotate!:i slice!:!i,!>ii dig:i *:m").freeze
     STRING = table("+:s *:i []:i,<ii slice:i,<ii start_with?:s end_with?:s include?:s index:s,<ni rindex:s,<oi byteindex:s <=>:S <:c <=:c >:c >=:c between?:>cb partition:e rpartition:e
                     split:e,<pi ljust:i,>is rjust:i,>is center:i,>is prepend:!s insert:>is replace:!s casecmp:S casecmp?:S count:>s* delete:>s* squeeze:>s* tr:>ss tr_s:>ss delete_prefix:s
-                    delete_suffix:s delete_prefix!:!s delete_suffix!:!s byteslice:i,>ii getbyte:i sub:e,<er gsub:e,<er sum:i unpack:s unpack1:s chomp:s chomp!:!s
+                    delete_suffix:s delete_prefix!:!s delete_suffix!:!s byteslice:i,>ii getbyte:i sub:e,<er gsub:e,<er sub!:e,<er gsub!:!e,!<er
+                    strip:>s* lstrip:>s* rstrip:>s* strip!:!>s* lstrip!:!>s* rstrip!:!>s* sum:i unpack:s unpack1:s chomp:s chomp!:!s
                     lines:s each_line:s to_i:i match:e,>ei match?:e,>ei scan:e <<:s concat:!s []=:iw,<iiw").freeze
-    INTEGER = table("[]:i <<:i >>:i to_s:i digits:i round:i floor:i ceil:i truncate:i").freeze
+    INTEGER = table("chr:E []:i <<:i >>:i to_s:i digits:i round:i floor:i ceil:i truncate:i").freeze
     FLOAT = table("round:i floor:i ceil:i truncate:i").freeze
     RATIONAL = table("round:d floor:d ceil:d truncate:d").freeze
-    HASH = table("merge:>h* merge!:!>h* update:!>h* replace:!h <:h <=:h >:h >=:h").freeze
+    HASH = table("merge:>h* merge!:!>h* update:!>h* replace:!h transform_keys:h transform_keys!:h <:h <=:h >:h >=:h").freeze
     RANGE = table("last:i each_slice:i each_cons:i take:i drop:i cycle:i").freeze
     SYMBOL = table("[]:i,<ii slice:i,<ii start_with?:s end_with?:s match:e,>ei match?:e,>ei").freeze
     PROC = table("curry:i").freeze
@@ -323,6 +324,7 @@ module SourceRewrite
       return explicit(n, as) if NAMES.include?(n.name)
       return if converter(n)
       return ask(n, as) if n.name == :respond_to?
+      return ivar_name(n, as) if IVAR_NAMES.include?(n.name) && as[0] && !as[0].is_a?(Prism::SplatNode)
       return elements(n, as) if ELEMENTS.include?(n.name) || n.name == :join || (n.name == :* && !plain?(n.receiver))
       return guard(n, as) if NAMING.include?(n.name)
       wrap_none(n.receiver) if ConvertTable::PATTERNS.include?(n.name) && n.receiver && as.size == 1 && @names.include?(:to_str) && regexp?(as[0]) && !literal?(n.receiver)
@@ -330,6 +332,16 @@ module SourceRewrite
       return constant(n, as) if constant_receiver?(n.receiver)
 
       arguments_of(n, as)
+    end
+
+    # `o.instance_variable_get(x)` の x。String でも Symbol でもなければ、to_str を呼ぶ
+    IVAR_NAMES = %i[instance_variable_get instance_variable_set instance_variable_defined?].freeze
+    def ivar_name(n, as)
+      guard(n, as.drop(1))
+      return if literal?(as[0]) || !@names.include?(:to_str)
+
+      @used[:ivar_name] = true
+      wrap(as[0]) { |t| "#{CV}_ivar_name(#{t})" }
     end
 
     def constant_receiver?(r) = (r.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ConstantWriteNode).none? { |c| c.name == r.name }) || r.is_a?(Prism::ConstantPathNode)
@@ -396,6 +408,8 @@ module SourceRewrite
       name = r.is_a?(Prism::ConstantReadNode) ? r.name : nil
       return if name && @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) || c.is_a?(Prism::ConstantWriteNode)) && c.name == name } || CORE_ERRORS.include?(name) || %i[== equal? === != is_a? !].include?(n.name) || as.all? { literal?(_1) }
 
+      return if keyword_new(n, as, name)
+
       kinds = as.any?(Prism::KeywordHashNode) ? nil : { [:Array, :new, 1] => "i", [:Array, :new, 2] => "i-", [:String, :new, 1] => "s", [:Integer, :sqrt, 1] => "i", [:Hash, :new, 1] => "-" }[[name, n.name, as.size]]
       # Array.new は、to_int より先に to_ary を尋ねる
       return guard(n, as) if kinds.nil? || !simple?(as) || name == :Array && @nodes.grep(Prism::DefNode).any? { |d| d.name == :to_ary }
@@ -403,6 +417,33 @@ module SourceRewrite
       ts = as.map { temp }
       spell(n) { "(#{ts.zip(as).map { |t, a| "#{t} = #{text(a)}" }.join("; ")}; #{name}.#{n.name}(#{ts.zip(kinds.chars).map { |t, k| k == "-" ? t : "#{CV}_user(#{t}) ? #{need(k == "i" ? :to_int : :to_str)}(#{t}) : #{t}" }.join(", ")})#{" #{text(n.block)}" if n.block})" }
       kinds.each_char { |k| k == "-" || need(k == "i" ? :to_int : :to_str) }
+    end
+
+    # `String.new(s, encoding: e, capacity: c)`・`Hash.new(capacity: c)`。書いた順に値を求めてから、s、e、c の順に変換する
+    NEW_KEYWORDS = { String: { encoding: :encoding, capacity: :to_int }, Hash: { capacity: :to_int } }.freeze
+    def keyword_new(n, as, name)
+      turns = NEW_KEYWORDS[name]
+      return false unless turns && n.name == :new && n.block.nil? && as.size.between?(1, 2) && as.last.is_a?(Prism::KeywordHashNode) && simple?(as[0..-2])
+
+      ks = as.last.elements
+      return false unless ks.all? { |k| k.is_a?(Prism::AssocNode) && k.key.is_a?(Prism::SymbolNode) && turns.key?(k.key.unescaped.to_sym) && !k.value.is_a?(Prism::ImplicitNode) } && ks.map { |k| k.key.unescaped }.uniq.size == ks.size
+
+      first = temp if as.size == 2
+      ts = ks.to_h { |k| [k.key.unescaped.to_sym, temp] }
+      change = ->(t, how) { how == :encoding ? "#{t} = #{encoding}(#{t})" : "#{t} = #{CV}_user(#{t}) ? #{need(how)}(#{t}) : #{t}" }
+      after = [(change[first, :to_str] if first && name == :String), *turns.filter_map { |k, how| change[ts[k], how] if ts[k] }].compact
+      spell(n) do
+        before = [("#{first} = #{text(as[0])}" if first), *ks.map { |k| "#{ts[k.key.unescaped.to_sym]} = #{text(k.value)}" }].compact
+        "(#{[*before, *after].join("; ")}; #{name}.new(#{[first, *ts.map { |k, t| "#{k}: #{t}" }].compact.join(", ")}))"
+      end
+      true
+    end
+
+    # エンコーディングの名前にする関数。知らない名前の例外は、変換する前の値を見せる
+    def encoding
+      @used[:encoding] = true
+      need(:to_str)
+      "#{CV}_encoding"
     end
 
     def simple?(as) = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
@@ -444,6 +485,8 @@ module SourceRewrite
         raise GiveUp if as.any? { |a| !plain?(a) && as.size != 1 } || n.block.is_a?(Prism::BlockArgumentNode)
       when :sum then n.receiver && spell_receiver(n)
       when :pack
+        return packed(n, as) if packed?(n, as)
+
         n.receiver && spell_receiver(n)
         guard(n, as)
       else
@@ -457,6 +500,19 @@ module SourceRewrite
     end
 
     # 書式が文字列のリテラルなら、`%d` などに渡す値だけを Integer() と同じように変換する
+    # `xs.pack(f)`。f に書いた順に、使う要素を変換しておく。書式は2度読むので、読んでも何も起きないものだけ
+    def packed?(n, as)
+      n.receiver && !n.safe_navigation? && as.size.between?(1, 2) && (literal?(as[0]) || as[0].is_a?(Prism::LocalVariableReadNode)) && (as.size == 1 || as[1].is_a?(Prism::KeywordHashNode)) && !literal?(n.receiver)
+    end
+
+    def packed(n, as)
+      guard(n, as)
+      need(:to_int)
+      need(:to_str)
+      @used[:pack] = true
+      wrap(n.receiver) { |t| "#{CV}_pack(#{t}, #{text(as[0])}, #{as.size > 1})" }
+    end
+
     def formatted(n, as)
       fmt = n.name == :% ? n.receiver : as[0]
       return false unless fmt.is_a?(Prism::StringNode) && !n.safe_navigation? && !fmt.unescaped.b.gsub(/%[-+ 0#]*\d*(?:\.\d+)?[diuxXobBspfeEgGc%]/n, "").include?("%")
@@ -776,6 +832,18 @@ module SourceRewrite
         int = need(:to_int)
         "def #{CV}_ends(r, x); n = r.size; a = x.begin; a = #{int}(a) unless a.nil?; b = x.end; b = #{int}(b) unless b.nil?; " \
           "#{out_of("a conversion that changes the size")} unless r.size == n; x.exclude_end? ? (a...b) : (a..b); end"
+      in :encoding
+        "def #{CV}_encoding(x); raise(TypeError, \"no implicit conversion of nil into String\") if x.nil?; v = #{CV}_user(x) ? #{need(:to_str)}(x) : x; begin; String.new(\"\", encoding: v); rescue ArgumentError; raise(ArgumentError, \"unknown encoding name - \#{x}\"); end; v; end"
+      in :ivar_name
+        "def #{CV}_ivar_name(x); return x unless #{own([:to_str])}; v = x.#{PREFIX}to_str; return v if v.is_a?(String); return x if v.nil?; " \
+          "raise TypeError, \"can't convert \#{x.class} to String (\#{x.class}#to_str gives \#{v.class})\"; end"
+      in :pack
+        # buffer: があって変換が例外で終わると、途中までが buffer に残る
+        "def #{CV}_pack_item(x, s, b); return x if s ? x.is_a?(String) : x.is_a?(Integer) || x.is_a?(Float); #{out_of("pack of this value beside a conversion")} unless #{CV}_user(x); " \
+          "begin; s ? #{CV}_need_to_str(x) : #{CV}_need_to_int(x); rescue Exception; #{out_of("a conversion that fails with buffer:")} if b; raise; end; end; " \
+          "def #{CV}_pack(xs, f, b); return #{CV}_none_in(xs) unless xs.is_a?(Array) && f.is_a?(String) && !f.include?(\"#\"); return xs if xs.none? { |x| #{CV}_user(x) }; i = 0; ys = []; " \
+          "f.scan(/([A-Za-z@])[_!<>]*([*]|[0-9]+)?/) { |d, c| next if \"xX@\".include?(d); if d == \"M\"; ys << (#{CV}_user(xs[i]) ? \"\#{xs[i]}\" : xs[i]) if i < xs.size; i += 1; next; end; s = \"aAZBbHhmu\".include?(d); #{out_of("pack with this directive beside a conversion")} unless s || \"cCsSlLqQjJnNvVUwiI\".include?(d); " \
+          "(s || c.nil? ? 1 : c == \"*\" ? xs.size : c.to_i).times { if i < xs.size; ys << #{CV}_pack_item(xs[i], s, b); i += 1; end } }; ys + xs.drop(i); end"
       in :wide then "def #{CV}_wide(r, x) = (r.is_a?(Array) || r.is_a?(String) || r.is_a?(Symbol)) && x.is_a?(Integer) && (x < -9_223_372_036_854_775_808 || 9_223_372_036_854_775_807 < x) ? #{out_of("an index out of range beside a conversion")} : nil"
       in :copy then "def #{CV}_copy(r) = r.is_a?(Hash) ? r.merge({}) : r"
       in :copies then "def #{CV}_copies(r, xs) = r.is_a?(Hash) ? r.merge({}) : r"
@@ -860,6 +928,8 @@ module SourceRewrite
       when "x" then out_of("a value with a conversion method")
       when "i" then "#{need(:to_int)}(x)"
       when "s" then "#{need(:to_str)}(x)"
+      # `n.chr(e)` は、n が範囲の外なら e を見ない
+      when "E" then "r < 0 || 4_294_967_295 < r ? x : #{encoding}(x)"
       when "c"
         # 相手のクラスに `<=>` があれば、それを呼ぶ
         ordered = @nodes.grep(Prism::DefNode).select { |d| d.name == :<=> }.map { |d| home(d)&.name or raise GiveUp }.uniq.map { "x.is_a?(#{_1}) ? #{out_of("a comparison with an object that has <=>")} : " }.join

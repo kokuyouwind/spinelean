@@ -1543,8 +1543,12 @@ module SourceRewrite
       order = sub_order
       base = ->(k) { BASES.find { |b| @subs[k] <= Object.const_get(b) } }
       if @checks_errors
-        named = BASE_CLASSES.select { |b| @subs.any? { |_, k| k <= b } }.map { |b| "e.message.include?(\"#{b}\")" }.join(" || ")
-        error = ["def #{PREFIX}error(e) = e.is_a?(Exception) && (#{named}) ? #{PREFIX}out_of_model(\"a message with the class of a subclass of a built-in class\") : e"]
+        # まだ1つも作っていないクラスの値は、文面に出ない。`into String` の String は、変換する先のクラスで、値のクラスではない
+        named = BASE_CLASSES.filter_map { |b|
+          subs = @subs.select { |_, k| k <= b }.keys
+          "(#{subs.map { |k| "!$#{PREFIX}all_#{k}.empty?" }.join(" || ")}) && m.include?(\"#{b}\")" if subs.any?
+        }.join(" || ")
+        error = ["def #{PREFIX}error(e); return e unless e.is_a?(Exception); m = e.message; m = m.is_a?(String) ? m.sub(/ into (?:Array|String|Hash)\\z/, \"\") : \"\"; (#{named}) ? #{PREFIX}out_of_model(\"a message with the class of a subclass of a built-in class\") : e; end"]
       end
       out = (error || []) + order.map { |k| "def #{PREFIX}is_#{k}(r) = r.is_a?(#{base.(k)}) && $#{PREFIX}all_#{k}.any? { |v| v.equal?(r) }" }
       out += order.map { |k| "def #{PREFIX}tag_#{k}(r); #{order.select { |u| @subs[k] <= @subs[u] }.map { |u| "$#{PREFIX}all_#{u} << r" }.join("; ")}; r; end" }

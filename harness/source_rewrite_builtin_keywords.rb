@@ -464,9 +464,6 @@ module SourceRewrite
         return false unless @plain[:initialize] && own_initialize?(r.name) && !reopened_later?(r.name, n)
 
         hash_argument(n, pos, n.arguments.arguments.last, els)
-      elsif r.is_a?(Prism::LocalVariableReadNode) && n.block.nil? && !n.location.slice.include?("\n")
-        # クラスが値として渡ってくるとき。キーワードがなければ、位置の引数だけの呼び出しと同じ
-        bound(n, pos, els) { |args, h, recv| "#{h}.empty? ? #{call_text(n, args, recv)} : __sr_out_of_model(\"keyword arguments of new of a class that is a value\")" }
       end
       @edits.key?(n)
     end

@@ -324,7 +324,12 @@ module SourceRewrite
     # 表 own の名前のうち、呼び出しの位置 from で答えられるもの
     def ready(own, kind, from)
       # `const_get` の関数は値を返すので、値にならないモジュールは答えない
-      own.filter_map { |k, (at, pos)| [k, at] if pos < from && !unsettled[k] && !(kind == :const_get && @spaces[at]&.module?) }
+      own.filter_map { |k, (at, pos)| [k, at] if pos < from && !unsettled[k] && !(kind == :const_get && @spaces[at]&.module? && !plain_module?(at)) }
+    end
+
+    # ModuleValuePass がクラスの値にできるモジュールか
+    def plain_module?(at)
+      at.size == 1 && !code.match?(/\b(?:module_function|include|extend|prepend|ancestors|superclass)\b/n) && !code.match?(ModuleValuePass::SHOWN) && @nodes.grep(Prism::ModuleNode).select { |m| m.name == at[0] }.then { |ms| ms.size == 1 && @parent[@parent[ms[0]]].is_a?(Prism::ProgramNode) && descendants(ms[0]).drop(1).none? { |x| x.is_a?(Prism::ModuleNode) || x.is_a?(Prism::ClassNode) } }
     end
 
     # own から `::` でたどれるクラス・モジュールの、たどる名前とパスと表
