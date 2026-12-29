@@ -12,18 +12,29 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 | `Specs/RelayOrder.program_output` | tests/programs/relay_order.rb の全体の出力（bin/spinelean が作る） |
 | `Specs/RelayOrder.running_order_joins` | 2つと1つの任意の文字列の配列を `chain` でつないで `to_a` すると、並べた順の新しい配列になり、もとの配列は変わらない |
 | `arr_set_frozen_low`・`arr_set_frozen_in`（FrozenLemmas.lean） | 上の `place_low`・`place_in` のもとになる、組み込みの `[]=` の補題 |
-| `enumrCallE_each`（EnumNextLemmas.lean） | 配列の `each` の Enumerator を回す式 |
+| `EnumrCallLemmas.lean` の `enumrCallE_*`・`denote_enumrCallE_*` | 覚えたメソッドを回す式を、名前ごとに1度だけ計算したもの。受け手が組み込みの値なら、`each_with_index` などは前と同じ式になる |
+| `PlainRoot`・`PlainRoot.base`・`PlainRoot.step`（EnumPeekLemmas.lean） | 受け手をたどった元の値が、オブジェクトでも Set・Hash などでもないこと。`next` を前と同じ回し方で扱ってよい条件 |
+| `*_enumr_sized`（8個） | Enumerator を作る補題の結論に「`to_enum` の大きさの印がない」を足した形。前の補題はその系として残した |
 
 `DenoteProof.lean` に、中身から作る `hash`（`hashFormPair_tame`）の補題を足し、Enumerator の表示（`showO_eventually`）の場合を足した。
 `Tame.mapM` は、Value 以外のリストにも使えるように一般化した。
 
 ## 主張の変更
 
-凍結した主張は変えていない。凍結していない補題を1つ変えた。
+凍結した主張は変えていない。凍結していない補題 12 個に前提を足した（弱める変更）。`scripts/StatementDump.lean` で main と全定数を照合した一覧。
+どれも、新しく読めるようになった値では、元の主張が正しくなくなるため。
 
-| 補題 | 変更 | 理由 |
+| 補題 | 足した前提 | 理由 |
 | --- | --- | --- |
-| `inspectTop_of_scalar`（PLemmas） | 前提 `∀ a, v ≠ .ref "Enumerator::Chain" a` と `∀ a, v ≠ .ref "Enumerator::Product" a` を足した（使っている証明はない） | 2つの `inspect` は、つないだものの配列をヒープから読むので、ヒープによらない `valInspect?` ではない |
+| `inspectTop_of_scalar`（PLemmas） | `v` が `Enumerator::Chain`・`Enumerator::Product` の番地でない（使っている証明はない） | 2つの `inspect` は、つないだものの配列をヒープから読むので、ヒープによらない `valInspect?` ではない |
+| `plain_nextOkNil`（EnumPrimLemmas） | 受け手 `v` が、番地の値でもオブジェクトでもない（使う側では自動で埋まる） | 受け手が Set や利用者のオブジェクトなら、`next` は初めから回し直して調べる |
+| `enumr_size_plain`・`enumr_size_arr`・`enumr_slice_size_arr`・`enumr_cons_size_arr`・`enumr_times_size`・`enumr_nil_size`（EnumrSizeLemmas）、`enumr_size_range`・`enumr_slice_size_range`（RangeSizeLemmas）、`enumr_slice_size_enumr`・`enumr_cons_size_enumr`（EnumrChainLemmas） | Enumerator に `to_enum` の大きさの印がない（`Env.lookup fs enumrUnsized = .nil`） | `[1, 2].to_enum(:each).size` は nil で、受け手の数ではない |
+
+これらを使う仕様（`Specs/EnumeratorSizeSpec`・`EnumeratorChainSpec`・`IntRangeSizeSpec`）の主張は変わっていない。
+
+補題の中で使う述語 `NextOkNil`・`NextOkNilD` は、`PlainRoot` を足して強めた。`enumrValsKinds`（特別に扱う名前の一覧）には、値の渡し方を分けるように
+なった名前を足した。ほかに主張が変わったのは、定義の新しい形をそのまま書いた補題（`builtinEnumTarget_*`・`caseSelect_enumrVals_*`）、結論を強めた
+`arr_size_arg_enumr`・`enumr_size_arg_enumr`、一般化した `Tame.mapM` だけ。
 
 `Specs/NumberLines` の2つの仕様の主張は、文面は同じ。対象の Ruby の読み方が変わったので、メソッド表 `methods` から代わりのクラスを除いた。
 
