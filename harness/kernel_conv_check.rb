@@ -158,8 +158,8 @@ end
 prog3 = fprog.(fcases.select(&spinel_safe))
 prog4 = fprog.(fcases.reject(&spinel_safe) + ["0x1.", "0x1.8p1", "1" * 70 + " ", "1_" + "0" * 70, "-0x1_0", " -0x1.8p1"])
 
-# ユーザーのクラスに定義できる変換のメソッドは to_i・to_f・to_a（to_int・to_str・to_ary・to_s は spinelean の Ruby で
-# クラスに定義できない。Eval.lean の reservedMethodNames）
+# ユーザーのクラスに定義できる変換のメソッドは to_i・to_f・to_a（to_int・to_str・to_ary を定義したクラスは
+# harness/implicit_name_check.rb と implicit_table_check.rb が確かめる）
 prog5 = <<~RUBY
   class A; end
   class D; def to_i; "s"; end; end

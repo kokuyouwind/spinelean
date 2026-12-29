@@ -21,7 +21,7 @@ module SourceRewrite
                    values_at:>i* delete_at:i fetch:i,i- []:i,>ii slice:i,>ii []=:!i-,!>ii- insert:!i-* fill:-,-i,>-ii pop:!i shift:!i rotate!:i slice!:!i,!>ii dig:i *:m").freeze
     STRING = table("+:s *:i []:i,<ii slice:i,<ii start_with?:s end_with?:s include?:s index:s,<ni rindex:s,<oi byteindex:s <=>:S <:c <=:c >:c >=:c between?:>cb partition:e rpartition:e
                     split:e,<pi ljust:i,>is rjust:i,>is center:i,>is prepend:!s insert:>is replace:!s casecmp:S casecmp?:S count:>s* delete:>s* squeeze:>s* tr:>ss tr_s:>ss delete_prefix:s
-                    delete_suffix:s delete_prefix!:!s delete_suffix!:!s byteslice:i,>ii getbyte:i sub:e,er gsub:e,er sum:i unpack:s unpack1:s chomp:s chomp!:!s
+                    delete_suffix:s delete_prefix!:!s delete_suffix!:!s byteslice:i,>ii getbyte:i sub:e,<er gsub:e,<er sum:i unpack:s unpack1:s chomp:s chomp!:!s
                     lines:s each_line:s to_i:i match:e,>ei match?:e,>ei scan:e <<:s concat:!s []=:iw,<iiw").freeze
     INTEGER = table("[]:i <<:i >>:i to_s:i digits:i round:i floor:i ceil:i truncate:i").freeze
     FLOAT = table("round:i floor:i ceil:i truncate:i").freeze
@@ -469,6 +469,8 @@ module SourceRewrite
 
       # `"%d" % x` の x は、配列かもしれない
       loose = n.name == :% && xs.equal?(as)
+      # 配列かを先に `to_ary` で尋ねる
+      raise GiveUp if loose && !xs.all? { plain?(_1) } && @nodes.grep(Prism::DefNode).any? { %i[to_ary method_missing respond_to? respond_to_missing?].include?(_1.name) }
       xs.zip(turns) do |x, t|
         next if plain?(x) || !%w[d i u x X o b B].include?(t)
 
@@ -544,18 +546,27 @@ module SourceRewrite
 
       raise GiveUp unless keywords(as).all? { |v| literal?(v) || v.is_a?(Prism::LocalVariableReadNode) || v.is_a?(Prism::ConstantReadNode) }
 
+      raise GiveUp if misfit?(n.name, as, slots)
+
       own = ts.each_index.filter_map { |i| ts[i] unless plain?(as[i]) }
       pair = pair_guard(n.name, count, own) if own.size > 1
       # 右から変換するクラス
       right = core_owners(n.name).select { |k| ConvertTable.form(k, n.name, count).include?("<") } if slots.compact.size > 1
       last = temp if n.name == :[]= && slots.last
+      wides = as.each_index.select { |i| ts[i] && slots.each_index.any? { _1 != i && slots[_1] } && kinds_at(n.name, count, i).include?("i") }
+      @used[:wide] = true if wides.any?
       spell(n) do
         head = as.each_with_index.filter_map { |a, i| "#{ts[i]} = #{text(a)}" if ts[i] }
         head << "#{pair}(#{r}, #{own.join(", ")})" if pair
         to = copies ? "#{CV}_copy(#{r})" : r
         head << "#{last} = #{ts.last}" if last
         args = as.each_with_index.map { |a, i| ts[i] || text(a) }
-        turns = as.each_index.filter_map { |i| "#{ts[i]} = #{slots[i]}(#{r}, #{ts[i]}#{", #{args[beside(n.name, count, i)]}" if beside(n.name, count, i)})" if slots[i] }
+        turns = as.each_index.filter_map do |i|
+          turn = "#{ts[i]} = #{slots[i]}(#{r}, #{ts[i]}#{", #{args[beside(n.name, count, i)]}" if beside(n.name, count, i)})" if slots[i]
+          # 範囲を越えた整数は、次の引数を変換する前に RangeError になる
+          wide = "#{CV}_wide(#{r}, #{ts[i]})" if wides.include?(i)
+          [turn, wide].compact.join("; ").then { _1 unless _1.empty? }
+        end
         back = turns.size > 1 && right&.any?
         # Hash の写しは、変換より先に作る
         head << "#{r} = #{to}" if copies
@@ -565,6 +576,22 @@ module SourceRewrite
         n.safe_navigation? ? "((#{r} = #{text(n.receiver)}).nil? ? nil : (#{[*head, body].join("; ")}))" : "(#{["#{r} = #{text(n.receiver)}", *head, body].join("; ")})"
       end
     end
+
+    # 変換する引数より先に調べる引数（右から変換するメソッドでは、後の引数）が、整数か文字列にならない値か
+    def misfit?(name, as, slots)
+      return true if as.grep(Prism::IntegerNode).any? { !_1.value.bit_length.between?(0, 63) }
+
+      core_owners(name).any? do |k|
+        kinds = ConvertTable.kinds(k, name, as.size) or next
+        turns = as.each_index.to_a
+        turns.reverse! if ConvertTable.form(k, name, as.size).include?("<")
+        turns.first(turns.rindex { slots[_1] }).any? { |i| FITS[kinds[i]]&.then { |fits| plain?(as[i]) && fits.none? { |c| c === bare(as[i]) } } }
+      end
+    end
+    FITS = { "i" => [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::CallNode],
+             "s" => [Prism::StringNode, Prism::InterpolatedStringNode, Prism::CallNode], "r" => [Prism::StringNode, Prism::InterpolatedStringNode, Prism::CallNode, Prism::HashNode] }.freeze
+
+    def bare(n) = n.is_a?(Prism::ParenthesesNode) && n.body.is_a?(Prism::StatementsNode) ? bare(n.body.body.last) : n
 
     # `a.dig(i, j)` は、a[i] を読んでから j を変換する
     def digs(n, as)
@@ -679,7 +706,7 @@ module SourceRewrite
     def heirs(name) = [name, *@nodes.grep(Prism::ClassNode).select { |c| c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == name && c.name != name }.flat_map { heirs(_1.name) }].uniq
 
     def early?
-      last = user_classes.map { |c| c.location.start_offset }.max
+      last = user_classes.map { |c| c.location.start_offset }.max || raise(GiveUp)
       first = first_statement
       @root.statements.body.take_while { _1.location.start_offset <= last }.all? { |s| quiet?(s) || s.equal?(first) && s.is_a?(Prism::ClassNode) } && user_classes.all? { |c| @parent[@parent[c]].is_a?(Prism::ProgramNode) }
     end
@@ -709,8 +736,14 @@ module SourceRewrite
       out << "def #{CV}_none_in(x); #{CV}_none(x); if x.is_a?(Array); x.each { |e| #{CV}_none_in(e) }; elsif x.is_a?(Hash); x.each { |k, e| #{CV}_none(k); #{CV}_none_in(e) }; end; x; end"
       if @used[:join]
         need(:to_str)
-        out << "def #{CV}_items(r) = r.map { |e| e.is_a?(Array) ? #{CV}_items(e) : (#{own([:to_str], "e")}) ? #{CV}_need_to_str(e) : #{CV}_user(e) ? \"\#{e}\" : e }"
-        out << "def #{CV}_join(r, s = nil); return r.join(s) unless r.is_a?(Array); s = #{CV}_need_to_str(s); #{CV}_items(r).join(s); end"
+        # `to_str` が nil を返した要素は、変換できないものと同じに `to_s` でつなぐ
+        found = @names.include?(:to_str) ? "x.#{PREFIX}to_str" : "nil"
+        out << "def #{CV}_item(x); v = #{found}; return v if v.is_a?(String); return #{method_names.any? { %i[to_ary __sr_to_ary].include?(_1) } ? out_of("an array element with to_str and to_ary") : '"#{x}"'} if v.nil?; " \
+               "raise TypeError, \"can't convert \#{x.class} to String (\#{x.class}#to_str gives \#{v.class})\"; end"
+        # 長さを数えるときに、String でない最初の要素に1度尋ね、つなぐときにもう一度尋ねる（`rb_ary_join`）
+        first = "f = r.find { |e| !e.is_a?(String) }; #{CV}_item(f) if #{own([:to_str], "f")}; " if @names.include?(:to_str)
+        out << "def #{CV}_items(r) = r.map { |e| e.is_a?(Array) ? #{CV}_items(e) : (#{own([:to_str], "e")}) ? #{CV}_item(e) : #{CV}_user(e) ? \"\#{e}\" : e }"
+        out << "def #{CV}_join(r, s = nil); return r.join(s) unless r.is_a?(Array); return r.join if r.empty?; s = #{CV}_need_to_str(s); #{first}#{CV}_items(r).join(s); end"
         out << "def #{CV}_times(r, x); if r.is_a?(Array); return #{CV}_join(r, x) if x.is_a?(String) || (#{own([:to_str])}); return r * #{need(:to_int)}(x); end; " \
                "return r * #{CV}_need_to_int(x) if r.is_a?(String); #{CV}_none(x) unless r.is_a?(Integer) || r.is_a?(Float) || r.is_a?(Rational) || r.is_a?(Complex); r * x; end"
       end
@@ -743,6 +776,7 @@ module SourceRewrite
         int = need(:to_int)
         "def #{CV}_ends(r, x); n = r.size; a = x.begin; a = #{int}(a) unless a.nil?; b = x.end; b = #{int}(b) unless b.nil?; " \
           "#{out_of("a conversion that changes the size")} unless r.size == n; x.exclude_end? ? (a...b) : (a..b); end"
+      in :wide then "def #{CV}_wide(r, x) = (r.is_a?(Array) || r.is_a?(String) || r.is_a?(Symbol)) && x.is_a?(Integer) && (x < -9_223_372_036_854_775_808 || 9_223_372_036_854_775_807 < x) ? #{out_of("an index out of range beside a conversion")} : nil"
       in :copy then "def #{CV}_copy(r) = r.is_a?(Hash) ? r.merge({}) : r"
       in :copies then "def #{CV}_copies(r, xs) = r.is_a?(Hash) ? r.merge({}) : r"
       else nil
@@ -786,10 +820,14 @@ module SourceRewrite
         body = kind_text(c, argc)
         body = "(was = \"\#{r}\"; v = (#{body}); r == was ? v : #{out_of("a conversion that changes the String")})" if k == :String && c != "-" && ConvertTable::BEFORE.include?(name)
         # 組み込みの値で、このクラスの引数の種類によらないもの
-        body = "#{CV}_user(x) ? (#{body}) : x" if %w[x S m p w n o c b].include?(c) || (%w[i s h].include?(c) && (ConvertTable::LOOSE.include?(name) || k == :Regexp))
+        # 引数が2つ以上なら、整数にならない組み込みの値も、次の引数を変換する前に例外にする
+        user = c == "i" && ConvertTable::LOOSE.include?(name) && name != :values_at && argc > (%i[[]= fill].include?(name) ? 2 : 1) ? "#{CV}_user(x) || #{wrong(:to_int)}" : "#{CV}_user(x)"
+        body = "#{user} ? (#{body}) : x" if %w[x S m p w n o c b].include?(c) || (%w[i s h].include?(c) && (ConvertTable::LOOSE.include?(name) || k == :Regexp))
         # 端がこのファイルのクラスの Range は、端を左から変換して、組み込みの Range にする。長さは変換より前に読まれる
         body = "x.is_a?(#{RangeValuePass::NAME}) ? #{ends} : (#{body})" if own_range? && c == "i" && ConvertTable::LOOSE.include?(name) && (name == :values_at || argc == (%i[[]= fill].include?(name) ? 2 : 1))
-        body = "x.nil? ? raise(TypeError, \"no implicit conversion #{c == "i" ? "from nil to integer" : "of nil into String"}\") : (#{body})" if form.match?(/[<>]/) && %w[i s].include?(c) && !%i[match match? fill].include?(name)
+        body = "x.nil? ? raise(TypeError, \"no implicit conversion #{c == "i" ? "from nil to integer" : "of nil into String"}\") : (#{body})" if form.match?(/[<>]/) && %w[i s r].include?(c) && !%i[match match? fill].include?(name)
+        # 空の String は、引数に何も尋ねずに答えを返す
+        body = "r.empty? && #{CV}_user(x) ? #{out_of("a conversion that an empty String skips")} : (#{body})" if k == :String && c == "s" && %i[lines chomp! delete delete!].include?(name)
         # 変換の中で受け手が凍結したとき、`update` はブロックを呼んだ後に例外にし、`replace` は例外にしない
         body = "(v = (#{body}); r.frozen? ? #{out_of("a conversion that freezes the Hash")} : v)" if %i[update merge! replace].include?(name) && c == "h"
         # `a[-9] = v` の範囲の誤りは、凍結より先

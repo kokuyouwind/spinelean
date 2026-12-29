@@ -523,6 +523,10 @@ module SourceRewrite
         when Prism::CallNode
           next if library?(n) || (n.name == :key && n.arguments.nil?) || (n.name == :<=> && (own_compare || computed_number?(n.receiver))) || search?(n) || (n.name == :=== && fixed_pattern?(n.receiver))
 
+          # `Numeric#div` は、割る数を `0 == x` で調べる（Rational の `%`・`modulo`・`divmod`・`fdiv` も）
+          raise GiveUp if n.arguments && !literal?(n.arguments.arguments[0]) && (n.name == :div || %i[% modulo divmod fdiv].include?(n.name) && code.match?(/\dr\b|\b(?:Rational|to_r|rationalize|quo)\b/n))
+          raise GiveUp if ORDERS.include?(n.name) && n.block.nil? && !own_compare
+          raise GiveUp if n.name == :clamp && !own_compare && n.arguments&.arguments.to_a.any? { !literal?(_1) }
           raise GiveUp if EQUALITY.include?(n.name) || (EQUALITY_ARG.include?(n.name) && n.arguments)
         when Prism::WhenNode
           # 数のパターンは CasePass が `==` に直している。残っていれば、`obj == 2` を呼ぶのに文面に出ない

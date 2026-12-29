@@ -925,6 +925,8 @@ def numObjOpErr (what : String) : Error := .outOfModel s!"{what} with a Rational
   match w with
   | .obj "Integer" _ => .outOfModel "arithmetic on the value of a method hash"
   | .obj "Rational" _ | .obj "Complex" _ => numObjOpErr "arithmetic"
+  -- `Enumerator::Lazy` などの名前は、値からは決まらない
+  | .ref "Enumerator" _ => .outOfModel "arithmetic on an Enumerator"
   | _ => .exc "TypeError" s!"{cmpRepr w} can't be coerced into {cls}"
 
 /-! ## C の `long`・`int` に変換する引数（docs/decisions/2026-12-24-boundary-ints.md）
@@ -3553,7 +3555,8 @@ def intPowModE (n : Int) (e m : Value) : Except Error Value :=
       let k := m.natAbs
       let r : Int := natPowModAux (e.toNat + 1) (n % (k : Int)).toNat e.toNat k (1 % k)
       .ok (.int (if m < 0 ∧ r ≠ 0 then r + m else r))
-  | .int _, _ =>
+  | .int e, _ =>
+    if e < 0 then .error (.exc "RangeError" "Integer#pow() 1st argument cannot be negative when 2nd argument specified") else
     .error (.exc "TypeError" "Integer#pow() 2nd argument not allowed unless all arguments are integers")
   | _, _ => .error (.exc "TypeError" "Integer#pow() 2nd argument not allowed unless a 1st argument is integer")
 
@@ -7288,7 +7291,7 @@ Spinel はメモリ不足で終わる）。 -/
 def arrSet (xs : List Value) (i : Int) (v : Value) : Except Error (List Value) :=
   let j := normIndex xs.length i
   if j < 0 then
-    if inInt64 i then .error (.exc "IndexError" s!"index {i} too small for array; minimum: -{xs.length}")
+    if inInt64 i then .error (.exc "IndexError" s!"index {i} too small for array; minimum: {-(xs.length : Int)}")
     else .error (.exc "RangeError" "bignum too big to convert into 'long'")
   else if j < xs.length then .ok (xs.set j.toNat v)
   else if j - xs.length ≤ arrSetGrowMax then .ok (xs ++ List.replicate (j.toNat - xs.length) .nil ++ [v])
@@ -8219,7 +8222,7 @@ def arySpliceE (xs : List Value) (i l : Int) (rpl : List Value) : Except Error (
   let len : Int := xs.length
   let b := if i < 0 then i + len else i
   if l < 0 then .error (.exc "IndexError" s!"negative length ({l})")
-  else if b < 0 then .error (.exc "IndexError" s!"index {i} too small for array; minimum: -{len}")
+  else if b < 0 then .error (.exc "IndexError" s!"index {i} too small for array; minimum: {-(len : Int)}")
   else if b ≥ len then
     if b ≤ aryFillGrowMax then .ok (xs ++ List.replicate (b - len).toNat .nil ++ rpl)
     else .error (.outOfModel "Array#[]= that makes an array longer than 2^24")
@@ -10820,7 +10823,7 @@ def enumConcatE (r y : String) : Expr :=
 
 /-- `size` が Fixnum になる組み込みの受け手（Array・Hash・終わりが Integer の Range）か。 -/
 def enumSizedE : Expr :=
-  .orOp (.isA .self "Array") (.orOp (.isA .self "Hash") (.andOp (.isA .self "Range") (.isA (.send .self "end" []) "Integer")))
+  .orOp (.isA .self "Array") (.orOp (.isA .self "Hash") (.orOp (.isA .self "Range") (.isA .self "Set")))
 
 /-- `size` のない受け手の `each_slice(n)`・`each_cons(n)`（`k` は本体）: CRuby は長さ n の配列の場所を先に取るので、2^60 以上なら
 ArgumentError、2^30 を超えれば NoMemoryError になるかが環境で変わる。Spinel は場所を取らない。 -/
@@ -15493,6 +15496,13 @@ def unnestSend : List Value → List Value
       (match rest with | [] => [.sym g] | _ => unnestSend rest) else .sym g :: rest
   | vs => vs
 
+/-- どこにもないメソッド `v.m(ws)`: クラス `c` に `method_missing` があればそれを、なければ例外 `e`。 -/
+def missOr (ms : Methods) (c : String) (v : Value) (m : String) (ws : List Value) (e : Error) (st : St) :
+    Outcome Value ⊕ (MethodDef × List Value) :=
+  match ms.find? (methodKey c "method_missing") with
+  | some d => .inr (d, v :: .sym m :: ws)
+  | none => .inl (.error e, st)
+
 /-- ユーザーのクラスのオブジェクトの、名前が `send` の仲間か `class` の `v.__send__(args)`。 -/
 def nestedSend? (ms : Methods) (st : St) (c : String) (v : Value) (args : List Value) :
     Option (Outcome Value ⊕ (MethodDef × List Value)) :=
@@ -15507,7 +15517,7 @@ def nestedSend? (ms : Methods) (st : St) (c : String) (v : Value) (args : List V
     else match ms.find? (methodKey c h) with
       | some d => some (.inr (d, v :: rest))
       | none => match absentErr? ms st.heap true v h with
-        | some e => some (.inl (.error e, st))
+        | some e => some (missOr ms c v h rest e st)
         | none => match (ivarSend? st v (.sym h :: rest)) with
           | some o => some (.inl o)
           | none => if userObjClass st.heap c && !isMadeName c then (objSendForm? h rest.length).map fun e =>
@@ -15522,7 +15532,7 @@ def coreSend? (ms : Methods) (st : St) (v : Value) (args : List Value) : Option 
     if m.toList.contains '%' || m = "initialize" then none
     else match (if (structMembersH st.heap v.className).isSome then ms.find? (methodKey v.className m) else none) with
       | some d => some (.inr (d, v :: rest))
-      | none => (absentErr? ms st.heap true v m).map fun e => .inl (.error e, st)
+      | none => (absentErr? ms st.heap true v m).map fun e => missOr ms v.className v m rest e st
   | _ => none
 
 /-- 自分で定義した `==` を呼ぶ、Object の `===`・`<=>`。 -/
@@ -15551,8 +15561,8 @@ def objEqual? (ms : Methods) (st : St) (c f : String) (v : Value) (args : List V
 
 /-- ユーザーのクラスのオブジェクトに呼んだ、Object が持つメソッドのうち意味論が決めるもの（docs/decisions/2026-12-16-object-introspect.md）。
 メソッド表に `C#f` が見つからなかったとき（`invokeO`）に、受け手 `v`（1つ目の引数）が Struct・Data でないユーザーのクラス `C` の
-オブジェクトなら見る。`respond_to?`・`__send__`・`send` はクラスに定義できない名前（`reservedMethodNames`）なので、ユーザーの
-メソッドと食い違わない。
+オブジェクトなら見る。`respond_to?`・`__send__`・`send` を定義できるのは印（`implicitMarkName`）のあるクラスだけで、そのときは
+表の `C#send` などが先に見つかる。
 - `respond_to?(m)`（m は Symbol か String）: メソッド表に `C#m` があれば true（継承・include したメソッドも `C#m` の名前で表にある。
   `private` を書いたプログラムでは `harness/ast.rb` が読まない）。initialize は private なので false。ない名前は、Object が持つ名前
   （`topReservedNames`）・識別子でない名前・Comparable か Enumerable を include したクラスなら意味論の対象外、ほかは false
@@ -15640,7 +15650,7 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
             else match ms.find? (methodKey c h) with
               | some d => some (.inr (d, v :: rest))
               | none => match absentErr? ms st.heap true v h with
-                | some e => some (.inl (.error e, st))
+                | some e => some (missOr ms c v h rest e st)
                 | none => match nestedSend? ms st c v args with
                   | some r => some r
                   | none => oom s!"__send__ of {h}, which the class does not define"
@@ -15667,7 +15677,7 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
               else match ms.find? (methodKey c h) with
                 | some d => some (.inr (d, v :: rest.dropLast ++ xs))
                 | none => match absentErr? ms st.heap true v h with
-                | some e => some (.inl (.error e, st))
+                | some e => some (missOr ms c v h (rest.dropLast ++ xs) e st)
                 | none => match nestedSend? ms st c v (m :: rest.dropLast ++ xs) with
                   | some r => some r
                   | none => oom s!"__send__ of {h}, which the class does not define"
@@ -15751,6 +15761,8 @@ inductive ClassCall where
   | withProc (tbl : Methods) (g : String) (vs : List Value)
   /-- メソッド `d` を呼ぶ -/
   | method (d : MethodDef) (vs : List Value)
+  /-- 暗黙に呼ばれるメソッドを尋ねながら、呼び出しをする（`implicitO`） -/
+  | implicit (vs : List Value)
 
 /-! ### 実行時に名前や Proc が決まる呼び出し（docs/decisions/2026-12-27-runtime-calls.md）
 
@@ -15822,7 +15834,7 @@ def fwdPlan? (ms : Methods) (st : St) (f : String) (vs : List Value) : Option Cl
         some (.method (enumMethod c g xs [] (match BinOp.ofName? g, xs with
           | some op, [x] => .binop op .self (.var x)
           | _, _ => .send .self g (xs.map .var))) (v :: ws))
-      if c ++ "#" ++ g ++ "&proc" != f || g.isEmpty || (g.toList.contains '%' && g != "%") || ["send", "__send__", "public_send"].contains g then none
+      if (ms.find? (methodKey c "method_missing")).isSome || c ++ "#" ++ g ++ "&proc" != f || g.isEmpty || (g.toList.contains '%' && g != "%") || ["send", "__send__", "public_send"].contains g then none
       else if pv = .nil then direct
       else match notProcErr pv with
         | .exc a b d => some (.done (.error (.exc a b d), st))
@@ -15893,7 +15905,9 @@ def sendPlan? (ms : Methods) (st : St) (pub : Bool) (v : Value) (args : List Val
       | some d => some (.method d (v :: ws))
       | none =>
         if sendSkip m ws || !(((corePublicOf st.heap v.className).getD []).contains m || coreObjectPublic.contains m) then
-          (absentErr? ms st.heap (!pub) v m).map fun e => .done (.error e, st)
+          (absentErr? ms st.heap (!pub) v m).map fun e => match missOr ms v.className v m ws e st with
+            | .inl o => .done o
+            | .inr (d, us) => .method d us
         else if !(v.className = "Proc" && procCallAlias m) && !(v.className = "Array" && slotNames.contains m) && ms.any (fun d => implicitNames.any fun i => d.name.endsWith ("#" ++ i)) && !(v :: ws).all (plainData st.heap) then none
         else
           let xs := fwdArgs ws.length
@@ -16003,7 +16017,7 @@ def ownFields (fs : List (String × Value)) : Bool := fs.all fun p => p.1.starts
 
 /-- 受け手もかっこもない名前だけの呼び出し `m` の NameError（`self` は `v`）。言い切れなければ none。 -/
 def absentName? (ms : Methods) (v : Value) (m : String) (st : St) : Option ClassCall :=
-  if (absentErr? ms st.heap true v m).isSome then
+  if (ms.find? (methodKey v.className "method_missing")).isNone && (absentErr? ms st.heap true v m).isSome then
     (missingRecv? ms st.heap v).map fun r => .done (.error (.exc "NameError" s!"undefined local variable or method '{m}' for {r}"), st)
   else none
 
@@ -16110,15 +16124,691 @@ def objectPlan? (mode : IntMode) (ms : Methods) (f : String) (vs : List Value) (
       | r :: _ => (name r).bind fun g => (charsBefore "&proc".toList g).bind fun g => (rest r g).map fun m => .withProc [m] m.name vs
       | [] => none
 
+/-- 変換のメソッドが別の型の値を返したときの TypeError（`conversion_mismatch`）。 -/
+def convMismatch (c tname meth : String) (r : Value) : Error :=
+  .exc "TypeError" s!"can't convert {c} to {tname} ({c}#{meth} gives {r.className})"
+
+/-! ### Ruby が暗黙に呼ぶメソッドを定義したクラス（docs/decisions/2026-12-29-implicit-names.md）
+
+`to_str`・`to_ary`・`coerce`・`method_missing` などを定義したクラスのあるプログラムでは、`harness/ast_implicit.rb` が、組み込みが
+これらを尋ねうる呼び出しを `%im(:kind, ...)` に読む。`implicitO` は、CRuby が尋ねる順に尋ねて呼び、変換した値で元の呼び出しを行う。
+尋ねるかどうかを決めていない呼び出しは意味論の対象外にする。 -/
+
+/-- `%im` の名前と、暗黙に呼ばれるメソッドの定義を許すクラスの印（`ClassDef.ok` が見る）。 -/
+def implicitCallName : String := "%im"
+def implicitMarkName : String := "%implicit"
+
+/-- 暗黙に呼ばれる変換のメソッド。 -/
+def implicitConvs : List String :=
+  ["to_str", "to_ary", "to_int", "to_hash", "to_proc", "to_path", "to_io", "to_sym", "to_regexp", "coerce"]
+/-- どの名前を尋ねても呼ばれるメソッド。 -/
+def implicitHooks : List String := ["method_missing", "respond_to?", "respond_to_missing?"]
+
+/-- 値 `v`（自作のクラス・Struct・Data のオブジェクト）が、`ns` のどれかを定義しているか。 -/
+def ownsAny (ms : Methods) (h : Heap) (ns : List String) (v : Value) : Bool :=
+  (v.userObj h || (structMembersH h v.className).isSome) && ns.any fun m => (ms.find? (methodKey v.className m)).isSome
+
+/-- `v` に暗黙に何かを尋ねると、自作のメソッドが動きうるか。 -/
+def asksAny (ms : Methods) (h : Heap) (v : Value) : Bool := ownsAny ms h (implicitHooks ++ implicitConvs) v
+
+/-- `v` に `m` を尋ねると、自作のメソッドが動きうるか。 -/
+def asksOne (ms : Methods) (h : Heap) (m : String) (v : Value) : Bool := ownsAny ms h (m :: implicitHooks) v
+
+/-- 値の並び `vs` と、その中の配列・Hash・Struct の要素（入れ子の先も）のどれかが `p` を満たすか。数えきれなければ真。 -/
+def anyWithin (h : Heap) (p : Value → Bool) : Nat → List Nat → List Value → Bool
+  | _, _, [] => false
+  | 0, _, _ :: _ => true
+  | n + 1, seen, v :: vs =>
+    p v || match v with
+      | .ref c a =>
+        if seen.contains a then anyWithin h p n seen vs else
+        match h[a]? with
+        | some (.arr xs) | some (.frozen (.arr xs) _) => anyWithin h p n (a :: seen) (xs ++ vs)
+        | some (.hash es d _) | some (.frozen (.hash es d _) _) => anyWithin h p n (a :: seen) (d :: es.flatMap (fun e => [e.1, e.2]) ++ vs)
+        | some (.fields fs) | some (.frozen (.fields fs) _) =>
+          if userObjClass h c then anyWithin h p n seen vs else anyWithin h p n (a :: seen) (fs.map (·.2) ++ vs)
+        | _ => anyWithin h p n seen vs
+      | .obj c fs => if userObjClass h c then anyWithin h p n seen vs else anyWithin h p n seen (fs.map (·.2) ++ vs)
+      | _ => anyWithin h p n seen vs
+
+/-- `vs` の入れ子の先までに、暗黙に尋ねると自作のメソッドが動きうる値があるか。 -/
+def asksWithin (ms : Methods) (h : Heap) (vs : List Value) : Bool := anyWithin h (asksAny ms h) 100000 [] vs
+
+/-- `vs` を引数の変数 `%a0`・`%a1`… に入れて `e` を動かすメソッド。 -/
+def implicitM (n : Nat) (e : Expr) : MethodDef := { name := "%im", params := (List.range n).map procArgVar, body := e }
+
+/-- `%a0.g(%a1, ...)`。大小と等しさ・四則の演算子は、演算子の呼び出しの形にする。 -/
+def implicitSendE (g : String) (n : Nat) : Expr :=
+  let r := Expr.var (procArgVar 0)
+  match BinOp.ofName? g, n with
+  | some op, 1 => .opCall op r (.var (procArgVar 1))
+  | _, _ => .send r g ((List.range n).map fun i => .var (procArgVar (i + 1)))
+
+/-- `%im` の中から、元の呼び出し `r.g(ws)` をする。 -/
+def implicitSendO (run : MethodDef → St → Outcome Value) (g : String) (r : Value) (ws : List Value) (st : St) : Outcome Value :=
+  invokeDefO run (implicitM (ws.length + 1) (implicitSendE g ws.length)) (r :: ws) st
+
+/-- `r.g(ws)` を、もう一度 `%im` の呼び出しとして行う（変換した値も、暗黙に尋ねられるかもしれないとき）。 -/
+def implicitAgainO (run : MethodDef → St → Outcome Value) (g : String) (r : Value) (ws : List Value) (st : St) : Outcome Value :=
+  invokeDefO run (implicitM (ws.length + 1)
+    (.call implicitCallName (.sym "send" :: .sym g :: (List.range (ws.length + 1)).map fun i => .var (procArgVar i)))) (r :: ws) st
+
+/-- `rb_obj_respond_to(v, m, priv)`: 自作の `respond_to?` があればそれ、なければメソッドがあるか、`respond_to_missing?` の答え。
+`native` は、自作のメソッドがなくても答えが真になるか。 -/
+def implicitRespondO (ms : Methods) (run : MethodDef → St → Outcome Value) (m : String) (priv : Bool) (v : Value) (st : St) : Outcome Bool :=
+  let c := v.className
+  let truthy (o : Outcome Value) : Outcome Bool := bindO o fun r s => (.ok r.truthy, s)
+  match ms.find? (methodKey c "respond_to?") with
+  | some d =>
+    if d.rest.isSome || (priv && 3 ≤ d.params.length) then truthy (invokeDefO run d [v, .sym m, .bool priv] st)
+    else truthy (invokeDefO run d [v, .sym m] st)
+  | none =>
+    if (ms.find? (methodKey c m)).isSome then (.ok true, st)
+    else match ms.find? (methodKey c "respond_to_missing?") with
+      | some d => truthy (invokeDefO run d [v, .sym m, .bool priv] st)
+      | none => (.ok false, st)
+
+/-- `rb_check_funcall(v, m, args)`: `v` が `m` に応えるなら呼んだ値、応えなければ `none`。`method_missing` が起こした NoMethodError は、
+`respond_to_missing?` も `respond_to?` も定義していないときだけ捨てる。 -/
+def implicitTryO (ms : Methods) (run : MethodDef → St → Outcome Value) (m : String) (v : Value) (args : List Value) (st : St) :
+    Outcome (Option Value) :=
+  let c := v.className
+  let some (o : Outcome Value) : Outcome (Option Value) := bindO o fun r s => (.ok (.some r), s)
+  let go (st : St) : Outcome (Option Value) :=
+    match ms.find? (methodKey c m) with
+    | .some d => some (invokeDefO run d (v :: args) st)
+    | none =>
+      let miss (st : St) (quiet : Bool) : Outcome (Option Value) :=
+        match ms.find? (methodKey c "method_missing") with
+        | .some d => match some (invokeDefO run d (v :: .sym m :: args) st) with
+          | (.error (.exc "NoMethodError" t r), s) => if quiet then (.ok none, s) else (.error (.exc "NoMethodError" t r), s)
+          | o => o
+        | none => (.ok none, st)
+      match ms.find? (methodKey c "respond_to_missing?") with
+      | .some d => bindO (invokeDefO run d [v, .sym m, .bool true] st) fun r s => if r.truthy then miss s false else (.ok none, s)
+      | none => miss st (ms.find? (methodKey c "respond_to?")).isNone
+  if !asksOne ms st.heap m v then (.ok none, st)
+  else if (ms.find? (methodKey c "respond_to?")).isSome then
+    bindO (implicitRespondO ms run m true v st) fun b s => if b then go s else (.ok none, s)
+  else go st
+
+/-- 変換した値の種類が違うときの TypeError。 -/
+def implicitMismatch (tname meth : String) (v r : Value) : Error := convMismatch (shownName v.className) tname meth r
+
+/-- 変換のメソッドと、変換した値の型の名前と、その型の値か。 -/
+def implicitKind : Char → Option (String × String × (Value → Bool))
+  | 'i' => some ("to_int", "Integer", fun | .int _ => true | _ => false)
+  | 's' => some ("to_str", "String", fun | .str _ => true | v => v.isStrRef)
+  | 'h' => some ("to_hash", "Hash", fun | .ref "Hash" _ => true | _ => false)
+  | 'a' => some ("to_ary", "Array", fun | .ref "Array" _ => true | _ => false)
+  -- 正規表現か、`rb_check_string_type` で String になるもの
+  | 'p' => some ("to_str", "String", fun | .str _ => true | v => v.isStrRef || v.className = "Regexp")
+  | _ => none
+
+/-- 値 `v` を、字 `k` の決まりで変換する。`v` が変換のメソッドに応えなければそのまま（元の呼び出しが TypeError などにする）。
+`soft` は、`rb_check_convert_type` のように nil を「変換できない」とみなすか。 -/
+def implicitConvO (ms : Methods) (run : MethodDef → St → Outcome Value) (k : Char) (soft : Bool) (v : Value) (st : St) : Outcome Value :=
+  match implicitKind k with
+  | none => (.ok v, st)
+  | some (meth, tname, isKind) =>
+    bindO (implicitTryO ms run meth v [] st) fun
+      | none, s => (.ok v, s)
+      | some r, s =>
+        if isKind r then (.ok r, s)
+        else if soft && r = .nil then (.ok v, s)
+        else (.error (implicitMismatch tname meth v r), s)
+
+/-- 引数を変換する組み込みのメソッド: 引数の数ごとに、引数の変換を並べた字。`i`・`s`・`h`・`a` は `implicitKind`、`-` は変換しない、
+後ろの `*` は最後の字のくり返し。先頭の `>` は左から、`<` は右から順に変換する。 -/
+def implicitTable : List (String × List (String × List String)) :=
+  [("Array", [("first", ["i"]), ("last", ["i"]), ("take", ["i"]), ("drop", ["i"]), ("at", ["i"]), ("min", ["i"]), ("max", ["i"]),
+      ("rotate", ["i"]), ("values_at", [">i*"]), ("delete_at", ["i"]), ("fetch", ["i", "i-"]), ("[]", ["i", ">ii"]), ("slice", ["i", ">ii"]),
+      ("[]=", ["i-"]), ("insert", ["i-*"]), ("pop", ["i"]), ("shift", ["i"]), ("rotate!", ["i"]),
+      ("slice!", ["i", ">ii"]), ("dig", ["i"]), ("+", ["a"]), ("-", ["a"]), ("&", ["a"]), ("|", ["a"]), ("replace", ["a"]),
+      ("concat", ["a"]), ("union", ["a"]), ("difference", ["a"]), ("intersection", ["a"]), ("intersect?", ["a"]), ("product", ["a"]),
+      ("join", ["s"])]),
+   ("String", [("+", ["s"]), ("*", ["i"]), ("[]", ["i", "<ii"]), ("slice", ["i", "<ii"]), ("start_with?", ["s"]), ("end_with?", ["s"]),
+      ("include?", ["s"]), ("ljust", ["i", ">is"]), ("rjust", ["i", ">is"]), ("center", ["i", ">is"]), ("prepend", ["s"]), ("insert", [">is"]),
+      ("replace", ["s"]), ("count", ["s", ">ss"]), ("delete", ["s", ">ss"]), ("squeeze", ["s", ">ss"]), ("tr", [">ss"]), ("tr_s", [">ss"]),
+      ("delete_prefix", ["s"]), ("delete_suffix", ["s"]), ("byteslice", ["i", ">ii"]), ("getbyte", ["i"]), ("sum", ["i"]),
+      ("unpack", ["s"]), ("unpack1", ["s"]), ("chomp", ["s"]), ("lines", ["s"]), ("chomp!", ["s"]), ("delete_prefix!", ["s"]), ("delete_suffix!", ["s"]), ("delete!", ["s", ">ss"]), ("squeeze!", ["s", ">ss"]),
+      ("tr!", [">ss"]), ("tr_s!", [">ss"]), ("to_i", ["i"]), ("<<", ["s"]), ("concat", ["s"]),
+      ("index", ["s"]), ("rindex", ["s"]), ("split", ["p"]), ("partition", ["p"]), ("rpartition", ["p"])]),
+   ("Integer", [("[]", ["i"]), ("<<", ["i"]), (">>", ["i"]), ("to_s", ["i"]), ("digits", ["i"]), ("round", ["i"]), ("floor", ["i"]),
+      ("ceil", ["i"]), ("truncate", ["i"])]),
+   ("Float", [("round", ["i"]), ("floor", ["i"]), ("ceil", ["i"]), ("truncate", ["i"])]),
+   ("Hash", [("merge", [">h*"]), ("merge!", ["h"]), ("update", ["h"]), ("replace", ["h"]), ("<", ["h"]), ("<=", ["h"]), (">", ["h"]), (">=", ["h"])]),
+   ("Range", [("last", ["i"]), ("take", ["i"]), ("drop", ["i"])]),
+   ("Symbol", [("[]", ["i", "<ii"]), ("slice", ["i", "<ii"]), ("start_with?", ["s"]), ("end_with?", ["s"])])]
+
+/-- `C#g` に引数を `n` 個渡すときの、引数の並びごとの字と、右から変換するか。 -/
+def implicitForm? (c g : String) (n : Nat) : Option (List Char × Bool) :=
+  let forms := ((implicitTable.lookup c).bind (·.lookup g)).getD []
+  forms.findSome? fun f =>
+    let cs := f.toList.filter fun k => k ≠ '<' ∧ k ≠ '>'
+    let back := f.startsWith "<"
+    if cs.getLast? = some '*' then
+      let ks := cs.dropLast
+      if ks.length ≤ n + 1 then some (ks.dropLast ++ List.replicate (n + 1 - ks.length) (ks.getLast?.getD '-'), back) else none
+    else if cs.length = n then some (cs, back) else none
+
+/-- 字 `k` の引数として、組み込みのメソッドがそのまま受け取れる値か（そうでなければ、その引数を見たところで TypeError になる）。 -/
+def implicitTaken (k : Char) (v : Value) : Bool :=
+  match implicitKind k, v with
+  | none, _ => true
+  -- 範囲を越えた整数は、その引数を見たところで RangeError になる
+  | some ("to_int", _), .int n => inInt64 n
+  | some (_, _, isKind), v => isKind v
+
+/-- 並んだ値を、左から順に字の決まりで変換する。変換できない値があれば、後の値には何も尋ねない。 -/
+def implicitArgsO (ms : Methods) (run : MethodDef → St → Outcome Value) : List Char → List Value → St → Outcome (List Value)
+  | k :: ks, v :: vs, st => bindO (implicitConvO ms run k (k = 'p') v st) fun w s =>
+    if implicitTaken k w then bindO (implicitArgsO ms run ks vs s) fun ws s => (.ok (w :: ws), s)
+    else match implicitKind k with
+      | some (_, tname, _) => if w.userObj s.heap && k = 'p' then (.error (.exc "TypeError" s!"wrong argument type {shownName w.className} (expected Regexp)"), s)
+        else if w.userObj s.heap then (.error (.exc "TypeError" s!"no implicit conversion of {shownName w.className} into {tname}"), s) else (.ok (w :: vs), s)
+      | none => (.ok (w :: vs), s)
+  | _, vs, st => (.ok vs, st)
+
+/-- 引数をそのまま受け取ってしまうか、同一性でだけ見るメソッド。 -/
+def implicitKeeps (c g : String) : Bool :=
+  ["equal?", "is_a?", "kind_of?", "instance_of?", "tap", "then", "respond_to?"].contains g ||
+  match c with
+  | "Array" => ["<<", "push", "append", "unshift", "prepend"].contains g
+  | "Hash" => ["[]", "[]=", "store", "fetch", "key?", "has_key?", "include?", "member?", "delete", "default="].contains g
+  | "Set" => ["<<", "add", "add?", "include?", "member?", "delete"].contains g
+  | "Proc" => ["call", "()", "yield", "===", "[]"].contains g
+  | "Thread::Queue" => ["push", "<<", "enq"].contains g
+  | _ => false
+
+/-- 要素に何も尋ねないメソッド（引数に暗黙の変換を持つ値がないとき）。 -/
+def implicitInert : List String :=
+  ["[]", "slice", "at", "dig", "fetch", "first", "last", "size", "length", "empty?", "each", "map", "collect", "select", "filter", "reject", "each_with_index",
+   "each_with_object", "each_index", "reverse_each", "each_entry", "map!", "collect!", "select!", "filter!", "reject!", "delete_if", "keep_if", "find", "detect",
+   "find_index", "any?", "all?", "none?", "one?", "count", "partition", "group_by", "filter_map", "reverse", "reverse!", "rotate", "push", "<<", "append", "unshift",
+   "prepend", "insert", "[]=", "pop", "shift", "clear", "delete_at", "take", "drop", "take_while", "drop_while", "compact", "compact!", "to_a", "entries", "dup",
+   "clone", "freeze", "frozen?", "nil?", "class", "is_a?", "kind_of?", "instance_of?", "equal?", "object_id", "values_at", "slice!", "itself", "tap", "then",
+   "each_slice", "each_cons", "each_pair", "each_key", "each_value", "keys", "values", "key?", "has_key?", "store", "delete", "transform_values", "transform_values!",
+   "transform_keys", "inspect", "respond_to?", "call", "yield", "===", "()", "lambda?", "concat", "+", "&", "|", "-", "replace", "uniq", "hash", "min_by", "max_by", "sort_by",
+   "cycle", "add", "add?", "enq", "deq", "with_index", "each_char", "next", "merge", "merge!", "update", "to_h", "arity", "%frozen?", "%inspect", "members", "to_s", "default", "default="]
+
+/-- 要素の組を作るか、要素を並べ直すために、配列にできるかを要素に尋ねるので、上から除くもの（Hash の `to_h` などは尋ねない）。 -/
+def implicitElems (c g : String) : Bool := c = "Hash" || c = "Struct" || g ≠ "to_h"
+
+/-- 等しさを `==` で調べるメソッド。左辺になる値に String・Array・Hash があると、右辺に `to_str` などを尋ねる。 -/
+def implicitEqual : List String :=
+  ["include?", "member?", "index", "find_index", "rindex", "delete", "count", "value?", "has_value?", "key", "assoc", "rassoc"]
+
+/-- `rb_num_coerce_bin` などで計算し直す演算子。 -/
+def implicitCoerced : List String := ["+", "-", "*", "/", "%", "**", "<", "<=", ">", ">=", "<=>", "&", "|", "^", "fdiv", "divmod"]
+
+/-- 数 `r` と、数でない値 `w` の演算 `r g w`（`rb_num_coerce_bin`・`rb_num_coerce_relop`・`rb_num_coerce_cmp`・`rb_num_coerce_bit`）。 -/
+def implicitCoerceO (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (r w : Value) (st : St) : Outcome Value :=
+  let rel := ["<", "<=", ">", ">="].contains g
+  let soft := rel || g = "<=>"
+  let fail : Error := if rel then .exc "ArgumentError" s!"comparison of {r.className} with {shownName w.className} failed"
+    else .exc "TypeError" s!"{shownName w.className} can't be coerced into {r.className}"
+  let none (s : St) : Outcome Value := if g = "<=>" then (.ok .nil, s) else (.error fail, s)
+  bindO (implicitTryO ms run "coerce" w [r] st) fun
+    | .none, s => none s
+    | .some p, s =>
+      if soft && p = .nil then none s else
+      match p with
+      | .ref "Array" a =>
+        match arrGetF s.heap a with
+        | .some [x, y] =>
+          -- `num_funcall_bit_1` は、演算子を持たない値なら例外を捨てて TypeError にする
+          if ["&", "|", "^"].contains g && !(x matches .int _) then (.error (.outOfModel s!"{g} of a value that coerce gives"), s) else
+          -- `Float#fdiv` は `Float#quo` と同じで、`/` を呼ぶ
+          bindO (implicitAgainO run (if g = "fdiv" && r.className = "Float" then "/" else g) x [y] s) fun v s =>
+            if v = .nil && (rel || ["&", "|", "^"].contains g) then (if rel then none s else (.error (.outOfModel s!"{g} that gives nil after coerce"), s)) else (.ok v, s)
+        | _ => (.error (.exc "TypeError" "coerce must return [x, y]"), s)
+      | _ => (.error (.exc "TypeError" "coerce must return [x, y]"), s)
+
+/-- 番地にある受け手 `r` が、引数を変換するあいだに変わっていなければ `k` に進む。 -/
+def implicitKeptO {α : Type} (r : Value) (before : St) (k : St → Outcome α) (st : St) : Outcome α :=
+  match r with
+  | .ref _ a => if arrGetF st.heap a = arrGetF before.heap a ∧ hashGetF st.heap a = hashGetF before.heap a ∧ strGetF st.heap a = strGetF before.heap a ∧
+      isFrozenAt st.heap a = isFrozenAt before.heap a then k st else (.error (.outOfModel "a receiver changed by an implicit conversion of an argument"), st)
+  | _ => k st
+
+/-- 凍結したオブジェクトか（書き換えできるかがわからない String も）。 -/
+def implicitFrozen (h : Heap) : Value → Bool
+  | .ref _ a => isFrozenAt h a
+  | _ => true
+
+/-- 受け手を書き換えるメソッド。凍結した受け手では、変換の前に FrozenError になるものと後になるものがある。 -/
+def implicitMutates (g : String) : Bool :=
+  g.endsWith "!" || ["[]=", "store", "<<", "concat", "push", "append", "unshift", "prepend", "insert", "replace", "update", "delete_at", "pop", "shift", "fill", "clear"].contains g
+
+/-- 配列 `xs` の要素を `rb_check_array_type` で配列にしながら、`lv` 段まで並べた値（`Array#flatten`）。 -/
+def implicitFlatO (ms : Methods) (run : MethodDef → St → Outcome Value) : Nat → Option Nat → List Nat → List Value → St → Outcome (List Value)
+  | 0, _, _, _, st => (.error (.outOfModel "flatten of a deeply nested array"), st)
+  | _ + 1, _, _, [], st => (.ok [], st)
+  | n + 1, lv, stk, x :: xs, st =>
+    let rest (ys : List Value) (s : St) : Outcome (List Value) := bindO (implicitFlatO ms run n lv stk xs s) fun zs s => (.ok (ys ++ zs), s)
+    if lv = some 0 then (.ok (x :: xs), st) else
+    bindO (implicitConvO ms run 'a' true x st) fun y s =>
+      match y with
+      | .ref "Array" a =>
+        if stk.contains a then (.error (.outOfModel "flatten of an array that contains itself"), s) else
+        match arrGetF s.heap a with
+        | some ys => bindO (implicitFlatO ms run n (lv.map (· - 1)) (a :: stk) ys s) rest
+        | none => (.error danglingError, s)
+      | _ => rest [x] s
+
+/-- `v.to_s`（式展開と同じ `rb_obj_as_string`）。 -/
+def implicitToSO (run : MethodDef → St → Outcome Value) (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .str _ | .ref "String" _ => (.ok v, st)
+  | _ => invokeDefO run (implicitM 1 (.interp [.send .nil "%conv" [.str "%to_s", .var (procArgVar 0)]])) [v] st
+
+/-- `Array#join` の要素を、つなぐ文字列の並びにする: String、`to_str`、`to_ary`、`to_s` の順に尋ねる。入れ子の配列の要素も同じ区切りでつなぐ。 -/
+def implicitJoinO (ms : Methods) (run : MethodDef → St → Outcome Value) : Nat → Nat → List Nat → List Value → St → Outcome (List Value)
+  | 0, _, _, _, st => (.error (.outOfModel "join of a deeply nested array"), st)
+  | _ + 1, _, _, [], st => (.ok [], st)
+  | n + 1, up, stk, x :: xs, st =>
+    let rest (ys : List Value) (s : St) : Outcome (List Value) := bindO (implicitJoinO ms run n up stk xs s) fun zs s => (.ok (ys ++ zs), s)
+    let arr (a : Nat) (s : St) : Outcome (List Value) :=
+      let own := match x with
+        | .ref _ o => o
+        | _ => a
+      if a = up || stk.contains own then (.error (.exc "ArgumentError" "recursive array join"), s) else
+      match arrGetF s.heap a with
+      -- 入れ子の空の配列は、空の文字列1つ
+      | some [] => rest [.str ""] s
+      | some ys => bindO (implicitJoinO ms run n a (own :: stk) ys s) rest
+      | none => (.error danglingError, s)
+    match x with
+    | .ref "Array" a => arr a st
+    | _ =>
+      if !(x.userObj st.heap || asksAny ms st.heap x) then rest [x] st else
+      bindO (implicitConvO ms run 's' true x st) fun y s =>
+        if y.isStrRef || y matches .str _ then rest [y] s else
+        bindO (implicitConvO ms run 'a' true x s) fun y s =>
+          match y with
+          | .ref "Array" a => arr a s
+          | _ => bindO (implicitToSO run x s) fun y s => rest [y] s
+
+/-- `puts` に渡した値を1つずつ書く: 配列なら要素を、`to_ary` に応えればその要素を、ほかは `to_s` を書く。 -/
+def implicitPutsO (ms : Methods) (run : MethodDef → St → Outcome Value) : Nat → List Nat → List Value → St → Outcome Value
+  | 0, _, _, st => (.error (.outOfModel "puts of a deeply nested array"), st)
+  | _ + 1, _, [], st => (.ok .nil, st)
+  | n + 1, stk, x :: xs, st =>
+    let rest (s : St) : Outcome Value := implicitPutsO ms run n stk xs s
+    let write1 (v : Value) (s : St) : Outcome Value := invokeDefO run (implicitM 1 (.puts [.var (procArgVar 0)])) [v] s
+    let arr (a : Nat) (s : St) : Outcome Value :=
+      if stk.contains a then bindO (write1 (.str "[...]") s) fun _ s => rest s else
+      match arrGetF s.heap a with
+      | some ys => bindO (implicitPutsO ms run n (a :: stk) ys s) fun _ s1 =>
+        -- 書いている配列を自作のメソッドが書き換えたら、CRuby は書き換えた後の要素を書く
+        if arrGetF s1.heap a = some ys then rest s1 else (.error (.outOfModel "puts of an array changed while its elements are written"), s1)
+      | none => (.error danglingError, s)
+    match x with
+    | .ref "Array" a => arr a st
+    | _ =>
+      if !(x.userObj st.heap || asksAny ms st.heap x) then bindO (write1 x st) fun _ s => rest s else
+      bindO (implicitConvO ms run 'a' true x st) fun y s =>
+        match y with
+        | .ref "Array" a => arr a s
+        | _ =>
+          if (ms.find? (methodKey x.className "to_s")).isSome then
+            bindO (implicitToSO run x s) fun t s => bindO (write1 t s) fun _ s => rest s
+          else bindO (write1 x s) fun _ s => rest s
+
+/-- 組み込みの `==` が、右辺に何も尋ねない左辺: 数・Symbol・nil・真偽値と、自作のクラスのオブジェクト（自分の `==` を呼ぶ）。 -/
+def implicitPlain (h : Heap) : Value → Bool
+  | .int _ | .float _ | .sym _ | .nil | .bool _ => true
+  | v => v.userObj h
+
+/-- `v == w` が、暗黙の変換を尋ねずに決まるか。 -/
+def implicitEqPlain (ms : Methods) (h : Heap) (v w : Value) : Bool :=
+  implicitPlain h v || !asksWithin ms h [w] || match v, w with
+    | .ref "Array" a, .ref "Array" b => a = b || (arrGetF h a).any fun xs => xs.all (implicitPlain h)
+    | _, _ => false
+
+/-- 内部の `nil.%conv(k, vs...)` をする。 -/
+def implicitNativeO (run : MethodDef → St → Outcome Value) (k : String) (vs : List Value) (st : St) : Outcome Value :=
+  invokeDefO run (implicitM vs.length (.send .nil "%conv" (.str k :: (List.range vs.length).map fun i => .var (procArgVar i)))) vs st
+
+/-- `v == w`（`harness/nested_eq.rb` の `%nest_eq`）。 -/
+def implicitEqO (ms : Methods) (run : MethodDef → St → Outcome Value) : Nat → Value → Value → St → Outcome Value
+  | 0, _, _, st => (.error (.outOfModel "== of deeply nested arrays"), st)
+  | n + 1, v, w, st =>
+    if implicitEqPlain ms st.heap v w then implicitNativeO run "%nest_eq" [v, w] st
+    else if asksAny ms st.heap w then implicitAgainO run "==" v [w] st
+    else
+      let oom (s : St) : Outcome Value := (.error (.outOfModel "== of values that hold an object with an implicit conversion"), s)
+      -- 配列どうし（`rb_ary_equal`）: 長さが同じなら、前から順に、違う要素が出るまで比べる
+      match v, w with
+      | .ref "Array" a, .ref "Array" b => match arrGetF st.heap a, arrGetF st.heap b with
+        | some xs, some ys =>
+          if xs.length ≠ ys.length then (.ok (.bool false), st) else
+          (xs.zip ys).foldl (fun o (x, y) => bindO o fun t s =>
+            if !t.truthy then (.ok (.bool false), s) else
+            match sameObj? x y with
+            | none => oom s
+            | some true => (.ok (.bool true), s)
+            | some false => bindO (implicitEqO ms run n x y s) fun t s =>
+              implicitKeptO v st (fun s => implicitKeptO w st (fun s => (.ok (.bool t.truthy), s)) s) s) (.ok (.bool true), st)
+        | _, _ => oom st
+      | _, _ => oom st
+
+/-- 配列 `r` の要素（`(値, 位置)`）を順に `x` と比べ、等しいものの位置を集める。`one` なら最初の1つで止まる。 -/
+def implicitFindO (ms : Methods) (run : MethodDef → St → Outcome Value) (r x : Value) (one : Bool) : List (Value × Nat) → St → Outcome (List Nat)
+  | [], st => (.ok [], st)
+  | (e, i) :: es, st =>
+    match sameObj? e x with
+    | none => (.error (.outOfModel "the identity of an element being searched"), st)
+    | some same => bindO (if same then (.ok (.bool true), st) else implicitEqO ms run 1000 e x st) fun t s =>
+      implicitKeptO r st (fun s =>
+        if t.truthy then (if one then (.ok [i], s) else bindO (implicitFindO ms run r x one es s) fun l s => (.ok (i :: l), s))
+        else implicitFindO ms run r x one es s) s
+
+/-- 配列・Hash `r` の、引数と `==` で比べて探すメソッド `f`（`harness/nested_eq.rb` の `%nest_find`）。 -/
+def implicitSearchO (ms : Methods) (run : MethodDef → St → Outcome Value) (f : String) (r x : Value) (st : St) : Outcome Value :=
+  let h := st.heap
+  let xs : Option (List Value) := match r with
+    | .ref "Array" a => arrGetF h a
+    | .ref "Hash" a => (hashGetF h a).map fun (es, _, _) => es.map (·.2)
+    | _ => none
+  match xs with
+  | none => (.error danglingError, st)
+  | some xs =>
+    let flip := ["any?", "all?", "none?", "one?", "grep", "rassoc"].contains f
+    let pairs := ["assoc", "rassoc"].contains f
+    if !pairs && xs.all fun e => if flip then implicitEqPlain ms h x e else implicitEqPlain ms h e x then implicitNativeO run "%nest_find" [.str f, r, x] st
+    else if pairs && !asksWithin ms h [r, x] then implicitNativeO run "%nest_find" [.str f, r, x] st
+    else match r, f with
+      | .ref "Array" _, "include?" | .ref "Array" _, "member?" => bindO (implicitFindO ms run r x true xs.zipIdx st) fun l s => (.ok (.bool !l.isEmpty), s)
+      | .ref "Array" _, "index" | .ref "Array" _, "find_index" => bindO (implicitFindO ms run r x true xs.zipIdx st) fun l s => (.ok ((l.head?.map fun i => Value.int i).getD Value.nil), s)
+      | .ref "Array" _, "rindex" => bindO (implicitFindO ms run r x true xs.zipIdx.reverse st) fun l s => (.ok ((l.head?.map fun i => Value.int i).getD Value.nil), s)
+      | .ref "Array" _, "count" => bindO (implicitFindO ms run r x false xs.zipIdx st) fun l s => (.ok (.int l.length), s)
+      | _, _ => (.error (.outOfModel s!"{r.className}#{f} that may call an implicit conversion of a value"), st)
+
+/-- `Array#inject`・`reduce` に演算子の名前を渡した形: `acc` に要素を順に `acc.op(x)` する。 -/
+def implicitFoldO (run : MethodDef → St → Outcome Value) (op : String) (acc : Value) : List Value → St → Outcome Value
+  | [], st => (.ok acc, st)
+  | x :: xs, st => bindO (implicitAgainO run op acc [x] st) fun v s => implicitFoldO run op v xs s
+
+/-- `String#start_with?`・`end_with?` に2つ以上渡した形: 左から1つずつ変換して調べ、合ったところで止まる。 -/
+def implicitAffixO (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (r : Value) : List Value → St → Outcome Value
+  | [], st => (.ok (.bool false), st)
+  | w :: ws, st => bindO (implicitConvO ms run 's' false w st) fun w s => implicitKeptO r st (fun s =>
+      bindO (implicitSendO run g r [w] s) fun t s => if t.truthy then (.ok t, s) else implicitAffixO ms run g r ws s) s
+
+/-- 引数を変換する前に答えが決まる受け手か。 -/
+def implicitIdle (h : Heap) (g : String) (r : Value) : Bool :=
+  let empty : Bool := match r with
+    | .ref "Array" a => arrGetF h a = some []
+    | .ref "String" a => strGetF h a = some ""
+    | .str s => s = ""
+    | _ => false
+  match g, r with
+  | "digits", .int n => n < 0
+  | "last", .range _ _ _ => true
+  | _, _ => ["join", "lines", "chomp!", "delete", "delete!"].contains g && empty
+
+/-- 組み込みの値 `r` の `r.g(ws)`。 -/
+def implicitCoreO (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (r : Value) (ws : List Value) (st : St) : Outcome Value :=
+  let h := st.heap
+  let c := r.className
+  let oom : Outcome Value := (.error (.outOfModel s!"{c}#{g} that may call an implicit conversion of a value"), st)
+  -- 使うところでだけ動かす
+  let send (_ : Unit) : Outcome Value := implicitSendO run g r ws st
+  let number := c = "Integer" || c = "Float" || c = "Rational" || c = "Complex"
+  -- 引数を決まった種類に変換するメソッド（`implicitTable`）
+  let table (_ : Unit) : Outcome Value :=
+    -- 位置の引数には、先に `begin` を尋ねる（`rb_range_beg_len`）
+    if ["[]", "slice", "slice!", "[]=", "values_at", "byteslice"].contains g && ws.any (ownsAny ms h ("begin" :: implicitHooks)) then oom
+    -- 引数を見ずに答えを返す受け手
+    else if implicitIdle h g r then oom
+    else match implicitForm? c g ws.length with
+      | none => oom
+      | some (ks, back) =>
+        if ["Array", "String", "Hash"].contains c && implicitFrozen h r && implicitMutates g then oom else
+        let k (us : List Value) (s : St) : Outcome Value :=
+          implicitKeptO r st (fun s => if g = "join" && us.all (implicitTaken 's') then implicitAgainO run g r us s else implicitSendO run g r us s) s
+        -- 変換が2つ以上あって順を決めていないものはない（表の `>`・`<`）。2つ目の文字列の引数は変換の後に読まれる
+        if back then bindO (implicitArgsO ms run ks.reverse ws.reverse st) fun us s => k us.reverse s
+        else bindO (implicitArgsO ms run ks ws st) k
+  if ws.any (asksAny ms h) then
+    -- 名前になる引数には `to_str` を尋ねる
+    if ["inject", "reduce"].contains g && (ws.getLast?.any (asksAny ms h)) then oom
+    else if implicitKeeps c g then send ()
+    -- ないメソッドは、引数を見ずに NoMethodError になる
+    else if respondsTo ms h r g = some false then send ()
+    else if c = "String" && ["start_with?", "end_with?"].contains g && 1 < ws.length then implicitAffixO ms run g r ws st
+    else if g = "==" || g = "===" || g = "!=" then
+      -- `rb_str_equal`・`rb_ary_equal`・`hash_equal`: 相手が `to_str` などに応えれば、左右を入れ替えて比べる
+      let swap (m : String) : Outcome Value :=
+        match ws with
+        | [w] => bindO (implicitRespondO ms run m false w st) fun b s =>
+          if b then bindO (implicitAgainO run "==" w [r] s) fun x s => (.ok (.bool (if g = "!=" then !x.truthy else x.truthy)), s)
+          else (.ok (.bool (g = "!=")), s)
+        | _ => oom
+      if g = "===" && (c = "Class" || c = "Regexp" || c = "Range" || c = "Proc") then (if c = "Class" then send () else oom)
+      else if c = "String" then swap "to_str" else if c = "Array" then swap "to_ary" else if c = "Hash" then swap "to_hash"
+      else if ["Integer", "Float", "Symbol", "NilClass", "TrueClass", "FalseClass"].contains c then send () else oom
+    else if implicitEqual.contains g && c ≠ "String" then
+      match r, ws with
+      | .ref "Array" _, [w] => if ["assoc", "rassoc", "delete"].contains g then oom else implicitSearchO ms run g r w st
+      | _, _ => oom
+    else if number && implicitCoerced.contains g then
+      match ws with
+      | [w] => if c = "Integer" || c = "Float" then implicitCoerceO ms run g r w st else oom
+      | _ => oom
+    else table ()
+  -- 何にも応えないオブジェクトは、変換できずに TypeError になる
+  else if ws.any (fun w => w.userObj h) && !implicitKeeps c g && (implicitForm? c g ws.length).isSome then table ()
+  else if ["inject", "reduce"].contains g && c = "Array" && asksWithin ms h [r] then
+    match r, sendNameArgs h (ws.reverse.take 1), ws with
+    | .ref _ a, [.sym op], [_] | .ref _ a, [.str op], [_] => match arrGetF h a with
+      | some (x :: xs) => bindO (implicitFoldO run op x xs st) fun v s => implicitKeptO r st (fun s => (.ok v, s)) s
+      | _ => oom
+    | .ref _ a, [.sym op], [i, _] | .ref _ a, [.str op], [i, _] => match arrGetF h a with
+      | some xs => bindO (implicitFoldO run op i xs st) fun v s => implicitKeptO r st (fun s => (.ok v, s)) s
+      | _ => oom
+    | _, _, _ => oom
+  else if g = "flatten" && c = "Array" then
+    if !asksWithin ms h [r] then send () else
+    match r, ws with
+    | .ref _ a, [] | .ref _ a, [.nil] => bindO (implicitFlatO ms run 100000 none [a] ((arrGetF h a).getD []) st) fun ys s => implicitKeptO r st (allocO "Array" (.arr ys)) s
+    | .ref _ a, [.int n] =>
+      bindO (implicitFlatO ms run 100000 (if n < 0 then none else some n.toNat) [a] ((arrGetF h a).getD []) st) fun ys s => implicitKeptO r st (allocO "Array" (.arr ys)) s
+    | _, _ => oom
+  else if g = "join" && c = "Array" then
+    if !anyWithin h (fun v => v.userObj h || asksAny ms h v) 100000 [] [r] then send () else
+    -- 区切りの文字列は、要素より先に調べる
+    if !ws.all (fun w => w = .nil || w.isStrRef || w matches .str _) then send () else
+    match r, ws with
+    | .ref _ a, _ =>
+      let xs := (arrGetF h a).getD []
+      -- 長さを数えるときに、String でない最初の要素に1度 `to_str` を尋ね、つなぐときにもう一度尋ねる（`rb_ary_join`）
+      let first : Outcome Value := match xs.find? fun x => !(x.isStrRef || x matches .str _) with
+        | some x => if asksOne ms h "to_str" x then implicitConvO ms run 's' true x st else (.ok .nil, st)
+        | none => (.ok .nil, st)
+      bindO first fun _ s => implicitKeptO r st (fun s => bindO (implicitJoinO ms run 100000 a [] xs s) fun ys s =>
+        implicitKeptO r st (fun s => bindO (allocO "Array" (.arr ys) s) fun q s => implicitSendO run g q ws s) s) s
+    | _, _ => oom
+  -- 中の値を文字列にするもの
+  else if ["%", "%format"].contains g && !number then
+    if anyWithin h (fun v => asksAny ms h v || ownsAny ms h ["to_s"] v) 100000 [] ws then oom else send ()
+  else if implicitInert.contains g && implicitElems c g then
+    -- 引数の配列の要素も、しまうか、そのまま並べるだけ
+    send ()
+  else if asksWithin ms h (r :: ws) then oom
+  else send ()
+
+/-- 自作のクラスのオブジェクト `r` の `r.g(ws)`。 -/
+def implicitOwnO (ms : Methods) (run : MethodDef → St → Outcome Value) (g : String) (r : Value) (ws : List Value) (st : St) : Outcome Value :=
+  let h := st.heap
+  let c := r.className
+  let oom : Outcome Value := (.error (.outOfModel s!"{c}#{g} that may call an implicit conversion of a value"), st)
+  -- 使うところでだけ動かす
+  let send (_ : Unit) : Outcome Value := implicitSendO run g r ws st
+  -- `r =~ w` の読み方
+  if g = "%tilde" then
+    match ms.find? (methodKey c "method_missing"), respondsTo ms h r "=~" with
+    | some d, some false => invokeDefO run d (r :: .sym "=~" :: ws) st
+    | none, _ => send ()
+    | _, _ => oom
+  else
+  match ms.find? (methodKey c g) with
+  | some d =>
+    -- include したモジュールが足すメソッドは、要素や引数に尋ねうる
+    if (["to_h", "flat_map", "collect_concat", "sum", "zip", "inject", "reduce"].contains g || ws.any (asksAny ms h)) && (includedH h c).contains "Enumerable" then oom
+    else if ws.any (asksAny ms h) && (includedH h c).contains "Comparable" && g = "clamp" then oom
+    else invokeDefO run d (r :: ws) st
+  | none =>
+    let native : Bool := g = "respond_to?" && (ms.find? (methodKey c "respond_to_missing?")).isSome
+    if native then
+      match ws with
+      | n :: more =>
+        match sendNameArgs h [n], more with
+        | [.sym m], [] | [.str m], [] | [.sym m], [.bool _] | [.str m], [.bool _] =>
+          match respondsTo ms h r m with
+          | some true => (.ok (.bool true), st)
+          | some false =>
+            if (ms.find? m).isSome && more = [.bool true] then (.ok (.bool true), st) else
+            match ms.find? (methodKey c "respond_to_missing?") with
+            | some d => bindO (invokeDefO run d [r, .sym m, more.headD (.bool false)] st) fun x s => (.ok (.bool x.truthy), s)
+            | none => oom
+          | none => oom
+        | _, _ => oom
+      | [] => oom
+    else match ms.find? (methodKey c "method_missing"), respondsTo ms h r g with
+      | some d, some false => if g.toList.contains '%' then oom else invokeDefO run d (r :: .sym g :: ws) st
+      | some _, none => oom
+      | _, _ =>
+        if ws.any (asksAny ms h) && !["==", "!=", "equal?", "is_a?", "kind_of?", "instance_of?", "tap", "then", "===", "eql?", "!"].contains g && (respondsTo ms h r g) ≠ some false then oom
+        else send ()
+
+/-- `%im(:kind, ...)`。 -/
+def implicitO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome Value) (vs : List Value) (st : St) : Outcome Value :=
+  let h := st.heap
+  let own (v : Value) : Bool := v.userObj h || (structMembersH h v.className).isSome
+  let oom (t : String) : Outcome Value := (.error (.outOfModel t), st)
+  -- `flat_map` の名前: ブロックの値を変換するかが決まらない
+  let flatName (v : Value) : Bool := (sendNameArgs h [v]).any fun | .sym m | .str m => m = "flat_map" || m = "collect_concat" | _ => false
+  match vs with
+  | .sym "send" :: .sym g :: r :: ws => if ["to_enum", "enum_for", "method", "public_method", "instance_method"].contains g && ws.any flatName then oom s!"{g} of flat_map" else if own r then implicitOwnO ms run g r ws st else implicitCoreO ms run g r ws st
+  -- 名前を実行時に決める呼び出し（`o.f(a, *xs)` も）。名前と引数に直して、もう一度行う
+  | .sym "named" :: .sym g :: r :: ws =>
+    if own r && (ms.find? (methodKey r.className g)).isSome then implicitOwnO ms run g r ws st else
+    let spread : Option (List Value) :=
+      if g ≠ "%splat" then some ws else ws.getLast?.bind fun w => (splatVals? h w).map fun xs => ws.dropLast ++ xs
+    match spread.map (sendNameArgs h) with
+    | some (.sym m :: us) | some (.str m :: us) =>
+      if flatName (.sym m) || us.any flatName then oom s!"{g} of flat_map" else
+      if m.toList.contains '%' || m = "initialize" || (g = "public_send" && (ms.find? (methodKey r.className "%private")).isSome) then
+        if asksWithin ms h (r :: ws) then oom s!"{g} of {m}" else implicitSendO run g r ws st
+      else if own r && ((ms.find? (methodKey r.className m)).isSome || ((ms.find? (methodKey r.className "method_missing")).isSome && respondsTo ms h r m = some false && (ms.find? m).isNone &&
+          !coreObjectPrivate.contains m)) then implicitAgainO run m r us st
+      else if asksWithin ms h (r :: us) then (if respondsTo ms h r m = some true then implicitAgainO run m r us st else oom s!"{g} of {m} that may call an implicit conversion")
+      else implicitSendO run g r ws st
+    | _ => if asksWithin ms h ws then oom s!"{g} with a name or arguments that may be converted" else implicitSendO run g r ws st
+  | .sym "puts" :: ws =>
+    if anyWithin h (fun v => asksAny ms h v || ownsAny ms h ["to_s"] v) 100000 [] ws then implicitPutsO ms run 100000 [] ws st
+    else invokeDefO run (implicitM ws.length (.puts ((List.range ws.length).map fun i => .var (procArgVar i)))) ws st
+  -- 右辺が1つの多重代入と、引数を分けるブロック
+  | [.sym "ary", v] => implicitConvO ms run 'a' true v st
+  | .sym "print" :: ws =>
+    if anyWithin h (fun v => asksAny ms h v || ownsAny ms h ["to_s"] v) 100000 [] ws then
+      ws.foldl (fun o w => bindO o fun _ s =>
+        if ownsAny ms h ["to_s"] w then bindO (implicitToSO run w s) fun t s => invokeDefO run (implicitM 1 (.printOut [.var (procArgVar 0)])) [t] s
+        else invokeDefO run (implicitM 1 (.printOut [.var (procArgVar 0)])) [w] s) (.ok .nil, st)
+    else invokeDefO run (implicitM ws.length (.printOut ((List.range ws.length).map fun i => .var (procArgVar i)))) ws st
+  -- 引数が2つ以上のブロックに、値が1つだけ渡されたか、2つ目に nil を渡されたかがわからない
+  | .sym "lone" :: v :: ws =>
+    if ws.all (· = .nil) && asksOne ms h "to_ary" v then oom "a block with several parameters that may get one value with to_ary" else (.ok .nil, st)
+  -- `==` と、`==` で探すメソッド（`harness/nested_eq.rb`）
+  | [.sym "eq", v, w] => implicitEqO ms run 1000 v w st
+  | [.sym "find", .str f, r, x] => implicitSearchO ms run f r x st
+  -- `Array.new(v)`・`Array.new(v, …)` の大きさ
+  | [.sym "size", v] => if asksOne ms h "to_ary" v then oom "Array.new of a value that may convert to an Array" else implicitConvO ms run 'i' false v st
+  -- 意味論が自分で変換する関数。method_missing などには尋ねない
+  | [.sym "hooks", v] => if ownsAny ms h implicitHooks v then oom "a conversion function that may call method_missing" else (.ok v, st)
+  -- `method_missing` の中の `super`
+  | [.sym "absent", r, .sym m] =>
+    match absentErr? ms h false r m with
+    | some e => (.error e, st)
+    | none => match respondsTo ms h r m, missingRecv? ms h r with
+      | some false, some t => if coreObjectPrivate.contains m || (ms.find? m).isSome then oom "super in method_missing" else (.error (.exc "NoMethodError" s!"undefined method '{m}' for {t}"), st)
+      | _, _ => oom "super in method_missing"
+  -- `&v`
+  | [.sym "proc", v] =>
+    if !asksOne ms h "to_proc" v then (.ok v, st) else
+    -- `vm_to_proc` は、`to_proc` があれば `respond_to?` を尋ねずに呼ぶ
+    let found := match ms.find? (methodKey v.className "to_proc") with
+      | some d => bindO (invokeDefO run d [v] st) fun r s => (.ok (some r), s)
+      | none => implicitTryO ms run "to_proc" v [] st
+    bindO found fun
+      | some (.ref "Proc" a), s => (.ok (.ref "Proc" a), s)
+      | none, s => (.error (.exc "TypeError" s!"no implicit conversion of {shownName v.className} into Proc"), s)
+      | some r, s =>
+        -- `method_missing` の nil は、変換できなかったのと同じ
+        if r = .nil && (ms.find? (methodKey v.className "to_proc")).isNone then (.error (.exc "TypeError" s!"no implicit conversion of {shownName v.className} into Proc"), s)
+        else (.error (implicitMismatch "Proc" "to_proc" v r), s)
+  -- 尋ねるかを決めていないところに渡る値
+  | .sym "none" :: .str why :: ws => if anyWithin h (asksAny ms h) 100000 [] ws then oom s!"{why} of a value with an implicit conversion" else (.ok (ws.getLast?.getD .nil), st)
+  -- 値そのものにだけ尋ねるところ（ブロックが返した組など）
+  | [.sym "one", .str why, v] => if asksAny ms h v then oom s!"{why} of a value with an implicit conversion" else (.ok v, st)
+  -- ブロックか `&p` をつけた呼び出しの前に、尋ねるものがないことを確かめる
+  | .sym k :: .sym g :: r :: ws =>
+    if k ≠ "block" ∧ k ≠ "block1" then (.error (missingMethod mode implicitCallName), st) else
+    let named := ["send", "__send__", "public_send"].contains g && !(own r && (ms.find? (methodKey r.className g)).isSome)
+    let (g, ws) := match named, sendNameArgs h ws with
+      | true, .sym m :: us | true, .str m :: us => (m, us)
+      | _, _ => (g, ws)
+    if ["send", "__send__", "public_send", "%splat"].contains g && !(own r && (ms.find? (methodKey r.className g)).isSome) then
+      if asksWithin ms h (r :: ws) then oom s!"{g} with a block that may call an implicit conversion" else (.ok .nil, st)
+    -- 読む側は、`flat_map` と書いたところだけブロックの値を変換する
+    else if (own r || named) && ["flat_map", "collect_concat"].contains g || ws.any (fun w => flatName w) then oom s!"{r.className}#{g} that may convert the value of a block"
+    -- ブロックが値を1つだけ受け取ると決めて読んだ
+    else if k = "block1" && r.className = "Enumerator" then oom s!"Enumerator#{g} with a block with several parameters beside to_ary"
+    else if own r then
+      match ms.find? (methodKey r.className g) with
+      | some _ => if (["to_h", "flat_map", "collect_concat", "sum", "zip", "inject", "reduce"].contains g || ws.any (asksAny ms h)) && (includedH h r.className).contains "Enumerable" then
+          oom s!"{r.className}#{g} with a block that may call an implicit conversion" else (.ok .nil, st)
+      | none => if ws.any (asksAny ms h) && (ms.find? (methodKey r.className "method_missing")).isNone then oom s!"{r.className}#{g} with a block that may call an implicit conversion" else (.ok .nil, st)
+    else if ws.any (asksAny ms h) && !(implicitKeeps r.className g || ["each_with_object", "with_object", "inject", "reduce", "fetch"].contains g) then oom s!"{r.className}#{g} with a block that may call an implicit conversion"
+    else if (implicitInert.contains g && g ≠ "to_h") || ["sort", "sort!", "min", "max", "minmax", "minmax_by", "sort_by!", "sum", "rindex", "index", "times", "upto", "downto", "step", "loop"].contains g then (.ok .nil, st)
+    else if ["inject", "reduce", "flat_map", "collect_concat"].contains g then (.ok .nil, st)
+    else if asksWithin ms h (r :: ws) then oom s!"{r.className}#{g} with a block that may call an implicit conversion" else (.ok .nil, st)
+  | _ => (.error (missingMethod mode implicitCallName), st)
+
+/-- `method_missing` を定義したクラスのオブジェクトの、ないメソッドの呼び出し（ブロックつきと `&p` も）。暗黙に呼ばれる名前と
+ブロックなしのほかの形は `implicitO` が扱う。 -/
+def missingPlan? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option ClassCall :=
+  let mm (v : Value) : Option MethodDef := if v.userObj st.heap then ms.find? (methodKey v.className "method_missing") else none
+  let name (v : Value) : List Char := if (v.className.toList ++ ['#']).isPrefixOf f.toList then f.toList.drop (v.className.length + 1) else []
+  let absent (v : Value) (m : List Char) : Bool := !m.contains '%' && respondsTo ms st.heap v (String.ofList m) = some false
+  let block : Option ClassCall := match vs with
+    | v :: ws => (mm v).bind fun d => match charsBefore ['&'] (name v) with
+      | some m => if absent v m then some (if d.blockParam.isSome then .done (.error (.outOfModel "a block passed to method_missing(…, &b)"), st) else .withBlock ms d.name (v :: .sym (String.ofList m) :: ws)) else none
+      | none =>
+        let m := String.ofList (name v)
+        -- 受け手のない名前だけの呼び出し
+        match m, ws with
+        | "%vcall", [.sym g] => if (ms.find? (methodKey v.className g)).isNone && (ms.find? g).isNone && absent v g.toList then some (.method d [v, .sym g]) else none
+        | _, _ => if m.isEmpty || topReservedNames.contains m || !absent v m.toList then none else some (.method d (v :: .sym m :: ws))
+    | [] => none
+  match vs with
+  | pv :: v :: ws => ((mm v).bind fun d => (charsBefore "&proc".toList (name v)).bind fun m =>
+      if absent v m then some (.withProc ms d.name (pv :: v :: .sym (String.ofList m) :: ws)) else none).or block
+  | _ => block
+
 /-- メソッド表にない `f` の呼び出しのうち、クラスの値へのもの: ブロックつき（`k.g(...) { }` は `Class#g&`、`k.g(..., &p)` は
 `Class#g&proc`）と、Struct・Data の `k[...]`・`k.members`、`Array`・`Hash` の `k[...]`。ほかは `missingCall`。 -/
 def classCallPlan (mode : IntMode) (ms : Methods) (f : String) (vs : List Value) (st : St) : ClassCall :=
   let miss : ClassCall := .done (.error (missingCall mode ms f vs st.heap), st)
+  let ownMiss (miss : ClassCall) : ClassCall := if f = implicitCallName then .implicit vs else (missingPlan? ms f vs st).getD miss
   if !"Class#".toList.isPrefixOf f.toList then
     -- `nil?` を定義したクラスがファイルにあるときの、定義していない値の `nil?`
     match vs with
-    | [v] => if f = v.className ++ "#nil?" then .done (.ok (.bool (match v with | .nil => true | _ => false)), st) else ((runtimePlan? ms f vs st).or (objectPlan? mode ms f vs st)).getD miss
-    | _ => ((runtimePlan? ms f vs st).or (objectPlan? mode ms f vs st)).getD miss
+    | [v] => if f = v.className ++ "#nil?" then .done (.ok (.bool (match v with | .nil => true | _ => false)), st) else ((runtimePlan? ms f vs st).or (objectPlan? mode ms f vs st)).getD (ownMiss miss)
+    | _ => ((runtimePlan? ms f vs st).or (objectPlan? mode ms f vs st)).getD (ownMiss miss)
   else
     let g := f.toList.drop 6
     match charsBefore "&proc".toList g, charsBefore "&".toList g, vs with
@@ -16167,6 +16857,7 @@ def classCallO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outco
   | .withBlock tbl g ws => invokeBlockO mode tbl run g ws st
   | .withProc tbl g ws => invokeProcArgO mode tbl run g ws st
   | .method d ws => invokeDefO run d ws st
+  | .implicit ws => implicitO mode ms run ws st
 
 /-- メソッド表 `ms` の中のメソッドを呼ぶ。本体は `run m` で実行し、呼び出しの後はローカル変数（と`frames`）を元に戻す。
 引数の数が合わなければ ArgumentError、見つからなければ `missingMethod`。
@@ -18612,10 +19303,6 @@ def convCallO (mode : IntMode) (inv : String → List Value → St → Outcome V
     | .outOfModel m' => if m = m' then none else some (.error (.outOfModel m), s)
     | _ => some (.error (.outOfModel m), s)
   | o => some o
-
-/-- 変換のメソッドが別の型の値を返したときの TypeError（`conversion_mismatch`）。 -/
-def convMismatch (c tname meth : String) (r : Value) : Error :=
-  .exc "TypeError" s!"can't convert {c} to {tname} ({c}#{meth} gives {r.className})"
 
 /-- Ruby の例外か（`rb_protect` が捕まえるもの）。 -/
 def Error.isExc : Error → Bool
@@ -22795,6 +23482,25 @@ def ClassMember.moduleOk : ClassMember → Bool
       !(structGenNames.contains m.name) && m.name != "==" && m.name != "!="
   | _ => false
 
+/-- 暗黙に呼ばれるメソッドの定義を許すクラスの印（`harness/ast_implicit.rb` が足す）があるか。 -/
+def ClassDef.implicitMark (cd : ClassDef) : Bool :=
+  cd.members.any fun | .reader x => x == implicitMarkName | _ => false
+
+/-- 印のあるクラスに、そのままの名前で定義できる演算子（`%im` が呼ぶ）。 -/
+def implicitOperators : List String :=
+  ["+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "[]", "[]=", "<<", ">>", "&", "|", "^", "~", "+@", "-@", "=~"]
+
+/-- 印のあるクラスにも定義できない名前: 呼び出しが、メソッドを探さずに組み込みの答えになる。 -/
+def implicitFixed : List String := ["class", "equal?"]
+
+/-- 印のあるクラスとモジュールに書けるメンバー: `ClassMember.ok`・`ClassMember.moduleOk` が、名前のせいで断るだけのもの。 -/
+def ClassMember.implicitOk (module : Bool) : ClassMember → Bool
+  | .reader x => x == implicitMarkName || !module && (ClassMember.ok (.reader x) || reservedMethodNames.contains x && !implicitFixed.contains x)
+  | .writer x => !module && ClassMember.ok (.writer x)
+  | .defn m =>
+    ClassMember.ok (.defn m) && !module || ClassMember.moduleOk (.defn m) ||
+      (reservedMethodNames.contains m.name && !implicitFixed.contains m.name || implicitOperators.contains m.name) && (!module || m.blockParam.isNone && m.name != "to_s") && m.params.all (fun p => p != selfKey && p != ctorKey)
+
 /-- Comparable を include するクラスの条件（docs/decisions/2026-12-02-module-comparable.md）:
 Struct・Data でなく、本体か include したモジュールか継承したクラスで `<=>` を定義する（`Object#<=>` は意味論に入れていない）。
 継承するなら、上のクラスは `==` を持たない（docs/decisions/2026-12-24-mixin-inheritance.md）。 -/
@@ -22957,10 +23663,13 @@ def ClassDef.structOk (cd : ClassDef) (xs : List String) : Bool :=
   !xs.isEmpty && xs.eraseDups.length == xs.length &&
     xs.all (fun x => isIdentChars x.toList && isMethodName x && !(reservedMethodNames.contains x) && x != "initialize") &&
     cd.parent.isNone &&
-    cd.members.all (fun m => match m with
+    (cd.members.all (fun m => match m with
       | .defn d => ClassMember.ok (.defn d) && d.name != "initialize" && !d.body.hasIvarSet &&
           !(xs.contains d.name) && !(xs.any (fun x => x ++ "=" == d.name)) && !(structGenNames.contains d.name)
-      | _ => false)
+      | _ => false) || cd.implicitMark && cd.members.all (fun m => match m with
+      | .defn d => ClassMember.implicitOk false (.defn d) && d.name != "initialize" && !d.body.hasIvarSet &&
+          !(xs.contains d.name) && !(xs.any (fun x => x ++ "=" == d.name)) && !(structGenNames.contains d.name)
+      | m => ClassMember.implicitOk true m))
 
 /-- 意味論が扱えるクラスの定義か: 大文字で始まる識別子の名前、組み込みのクラスでない、まだ定義されていない
 （再オープンでない）、メンバーの名前が spinelean の Ruby のメソッド名。 -/
@@ -22980,13 +23689,14 @@ def ClassDef.ok (ms : Methods) (cd : ClassDef) : Bool :=
     (ms.find? (modMarker cd.name)).isNone &&
     (if cd.isModule then
       -- モジュールは `def` だけ（継承・include・Struct・Data にしない）
-      cd.parent.isNone && cd.includes.isEmpty && cd.struct.isNone && !cd.data && cd.members.all ClassMember.moduleOk &&
+      cd.parent.isNone && cd.includes.isEmpty && cd.struct.isNone && !cd.data && (cd.members.all ClassMember.moduleOk || cd.implicitMark && cd.members.all (ClassMember.implicitOk true)) &&
         -- モジュールの関数
         cd.smethods.all MethodDef.moduleFnOk
     else
     -- クラスの関数 `def self.f`（docs/decisions/2026-12-13-class-consts-functions.md）。モジュールの関数と同じ形
     cd.smethods.all MethodDef.moduleFnOk &&
-    cd.members.all ClassMember.ok && cd.includesOk ms && (!cd.data || cd.struct.isSome) &&
+    (cd.members.all ClassMember.ok || cd.implicitMark && cd.members.all (ClassMember.implicitOk false) && !(cd.parent.any (excBased ms))) &&
+    cd.includesOk ms && (!cd.data || cd.struct.isSome) &&
     -- Struct のクラス
     (match cd.struct with | some xs => cd.structOk xs | none => true) &&
     -- 継承するクラスは、前に定義したクラスか、例外クラス（例外クラスを継承したクラスの本体は空）

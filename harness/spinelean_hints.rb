@@ -379,7 +379,8 @@ module SpineleanHints
   # 読めたプログラム（harness/ast.rb の JSON）のクラスで、意味論が受け付けない名前のメンバーを [クラス名, メンバー名, 行] で返す
   def reserved_members(source, prog)
     lines = source.lines
-    prog.select { _1[:t] == "class" }.flat_map do |c|
+    # 印（ast_implicit.rb の MARK）のあるクラスには、意味論がこれらの名前を許す
+    prog.select { |c| c[:t] == "class" && c[:members].none? { _1[:name] == SpinelAst::Implicit::MARK } }.flat_map do |c|
       c[:members].filter_map do |m|
         name = m[:name]
         next unless reserved_method_names.include?(name)

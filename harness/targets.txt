@@ -195,6 +195,7 @@ tests/programs/gcd.rb Gcd
 tests/programs/gift_tag.rb GiftTag
 tests/programs/global_var.rb GlobalVar
 tests/programs/grades.rb Grades
+tests/programs/greeting_name.rb GreetingName
 tests/programs/group_mutating.rb GroupMutating
 tests/programs/group_raise.rb GroupRaise
 tests/programs/group_tally_enum.rb GroupTallyEnum

@@ -55,6 +55,8 @@ module SourceRewrite
   # `method_missing` の `super` は NoMethodError になる。`x.respond_to?(:foo)` は、`respond_to_missing?` の本体に尋ねる形にする。
   # ファイルに書いていない名前（計算した名前の `send`）には `def` がないので、意味論では対象外になる。
   class MissingPass < Pass
+    # 組み込みに渡す値を調べる関数の名前の始まり。書き換えた文面にあれば、`method_missing` を持つ値が組み込みに渡る
+    GUARD = "#{PREFIX}missing_"
     include Answers
     include MethodTable
     include OneLine
@@ -81,6 +83,10 @@ module SourceRewrite
       own = defs.select { %i[method_missing respond_to_missing?].include?(_1.name) }
       return if own.empty? || code.match?(LISTS) || error_parts_read?
       raise GiveUp if defs.any? { %i[method_added singleton_method_added].include?(_1.name) } || helpers_redefined?
+      # 変換のメソッドも定義していれば、この後の段が変換を関数に書き出し、`method_missing` に尋ねるところが文面から消える
+      raise GiveUp if defs.any? { %i[to_int to_str to_hash to_ary to_proc coerce].include?(_1.name) }
+      # 入れ子の左辺 `a, (b, c) = v` は、中の値に `to_ary` を尋ねる
+      raise GiveUp if @nodes.any?(Prism::MultiTargetNode)
 
       raise GiveUp if spaces.keys.any? { |k| [true, false].any? { |x| member_names(k, x).any? { |m| %i[respond_to? send __send__ public_send extend].include?(m) } } } || %i[Object Kernel BasicObject Module Class].any? { spaces[_1] }
 
@@ -742,6 +748,11 @@ module SourceRewrite
       pre = +""
       pre << "#{rest} = [#{[*(ps.requireds.empty? && ps.optionals.empty? ? [":#{symbol(m)}"] : []), *vs.drop(others.size)].join(", ")}]; " if rest
       pre << "#{ps.block.name} = nil; " if ps.block&.name
+      if ps.keywords.any? || ps.keyword_rest
+        raise GiveUp if ps.keywords.any? || @nodes.any? { |n| n.is_a?(Prism::CallNode) && n.name == m && arguments(n).any?(Prism::KeywordHashNode) }
+
+        pre << "#{ps.keyword_rest.name} = {}; " if ps.keyword_rest.is_a?(Prism::KeywordRestParameterNode) && ps.keyword_rest.name
+      end
       [size.zero? ? "" : "(#{vs.join(", ")})", pre]
     end
 

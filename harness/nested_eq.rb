@@ -22,6 +22,8 @@ module NestedEq
   # program: 読み終えたトップレベルの並び。foreign: 読む側が足した名前か（クラスだけを除く。足した関数は、ユーザーの値を比べる）
   def mark(program, &foreign)
     @count = 0
+    @plain_eq = without_order(program)
+    @rational = program.to_s.match?(/"(?:Rational|to_r|rationalize|quo)"/)
     program.map { |top| top[:name] && top[:t] != "def" && foreign.call(top[:name]) ? top : walk(top) }
   end
 
@@ -37,6 +39,11 @@ module NestedEq
     case n
     in { t: "op_call", op: "==", lhs:, rhs: }
       scalar?(lhs) || scalar?(rhs) ? n : conv("%nest_eq", lhs, rhs)
+    in { t: "binop" | "op_call", op: "%", lhs:, rhs: } if @rational then zero_eq(n, lhs, rhs, %w[Rational]) { |l, r| n.merge(lhs: l, rhs: r) }
+    in { t: "send", recv:, name: "%" | "modulo" | "divmod" | "fdiv", args: [arg] } if @rational then zero_eq(n, recv, arg, %w[Rational]) { |r, x| n.merge(recv: r, args: [x]) }
+    in { t: "send", recv:, name: "div", args: [arg] } then zero_eq(n, recv, arg, %w[Rational Float]) { |r, x| n.merge(recv: r, args: [x]) }
+    in { t: "send", recv:, name: "clamp", args: [lo, hi] } if @rational && @plain_eq.any? then clamp_ends(n, recv, lo, hi)
+    in { t: "send", recv:, name: "sort" | "sort!" | "min" | "max" | "minmax", args: [*] } if @plain_eq.any? then ordered(n, recv)
     in { t: "send", recv:, name:, args: [arg] } if !scalar?(recv) && (!scalar?(arg) || FINDS[name]&.include?("Hash"))
       send_node(n, recv, name, arg)
     else n
@@ -56,6 +63,44 @@ module NestedEq
     # `any?(x)` などは `x === e`。`x` が配列か Hash のときだけ `==` になる
     body = %w[Array Hash].reduce(plain) { |e, c| { t: "if", cond: { t: "is_a", recv: x, class: c }, then: body, else: e } } if CASES.include?(name)
     set(r, recv, set(x, arg, body))
+  end
+
+  # `Numeric#div` は、割る数を `0 == x` で調べてから割る（Rational の `%`・`modulo`・`divmod`・`fdiv` も）。x がファイルのクラスのオブジェクトなら、その `==` を呼ぶ
+  def zero_eq(node, recv, arg, classes)
+    return node if scalar?(arg)
+
+    r, x = temp, temp
+    plain = yield(r, x)
+    numeric = %w[Integer Float Rational Complex].map { { t: "is_a", recv: x, class: _1 } }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
+    stop = { t: "if", cond: numeric, then: plain, else: { t: "send", recv: { t: "nil" }, name: "%oom:division by an object with its own ==", args: [] } }
+    set(r, recv, set(x, arg, classes.reduce(plain) { |e, c| { t: "if", cond: { t: "is_a", recv: r, class: c }, then: stop, else: e } }))
+  end
+
+  # `==` を持ち `<=>` を持たないクラス。値を並べると、`Object#<=>` が `==` を呼ぶ
+  def without_order(program)
+    program.select { |c| c[:t] == "class" }.filter_map do |c|
+      names = c[:members].map { _1[:name] }
+      c[:name] if names.include?("==") && !names.include?("<=>")
+    end
+  end
+
+  def ordered(node, recv)
+    r, e = temp, temp
+    cond = @plain_eq.map { { t: "is_a", recv: e, class: _1 } }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
+    found = { t: "send_block", recv: r, name: "any?", args: [], params: [e[:name]], locals: [e[:name]], body: cond }
+    stop = { t: "send", recv: { t: "nil" }, name: "%oom:an order of objects with their own ==", args: [] }
+    body = { t: "if", cond: { t: "is_a", recv: r, class: "Array" }, then: { t: "if", cond: found, then: stop, else: node.merge(recv: r) }, else: node.merge(recv: r) }
+    set(r, recv, body)
+  end
+
+  # Rational の `clamp(lo, hi)` は、先に `lo <=> hi` をする
+  def clamp_ends(node, recv, low, high)
+    r, lo, hi = temp, temp, temp
+    plain = node.merge(recv: r, args: [lo, hi])
+    own = @plain_eq.map { { t: "is_a", recv: lo, class: _1 } }.reduce { |a, b| { t: "or", lhs: a, rhs: b } }
+    stop = { t: "send", recv: { t: "nil" }, name: "%oom:an order of objects with their own ==", args: [] }
+    body = { t: "if", cond: { t: "is_a", recv: r, class: "Rational" }, then: { t: "if", cond: own, then: stop, else: plain }, else: plain }
+    set(r, recv, set(lo, low, set(hi, high, body)))
   end
 
   # `x === v` は、x が配列か Hash なら `==` と同じ
