@@ -110,15 +110,17 @@ module SourceRewrite
 
     # メソッドの名前を、Symbol や文字列、alias で使うか
     def named?(name)
-      @nodes.of(Prism::SymbolNode, Prism::StringNode, Prism::AliasMethodNode).any? do |s|
-        next s.old_name.unescaped == name.to_s || s.new_name.unescaped == name.to_s if s.is_a?(Prism::AliasMethodNode) && s.old_name.is_a?(Prism::SymbolNode) && s.new_name.is_a?(Prism::SymbolNode)
-        next true if s.is_a?(Prism::AliasMethodNode)
-        next false unless s.unescaped.b == name.to_s.b
-
-        up = @parent[s]
-        call = up.is_a?(Prism::ArgumentsNode) ? @parent[up] : nil
-        !(call.is_a?(Prism::CallNode) && NAMED.include?(call.name)) && !up.is_a?(Prism::AssocNode)
+      @naming ||= begin
+        as, names = @nodes.of(Prism::SymbolNode, Prism::StringNode, Prism::AliasMethodNode).partition { _1.is_a?(Prism::AliasMethodNode) }
+        olds = as.flat_map { [_1.old_name, _1.new_name] }
+        names = names.reject do |s|
+          up = @parent[s]
+          call = up.is_a?(Prism::ArgumentsNode) ? @parent[up] : nil
+          (call.is_a?(Prism::CallNode) && NAMED.include?(call.name)) || up.is_a?(Prism::AssocNode)
+        end
+        { any: !olds.all?(Prism::SymbolNode), names: Names.new((names + olds.grep(Prism::SymbolNode)).map { _1.unescaped.b }) }
       end
+      @naming[:any] || @naming[:names].include?(name.to_s.b)
     end
 
     # d の本体に直接書いた kinds

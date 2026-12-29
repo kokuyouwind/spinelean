@@ -177,6 +177,7 @@ check-multi: format-directives-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: hook-body-check
 check-multi: implicit-name-check
 check-multi: implicit-table-check
 check-multi: io-buffer-check
@@ -883,6 +884,11 @@ definition-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_check.rb --kind objects --count 120
 	$(CRUBY) harness/definition_check.rb --kind forms --count 150
 	$(CRUBY) harness/definition_check.rb --kind aliases --count 150
+
+# フックの本体・条件の中の定義・モジュールの値・入れ子の名前を使う演算子（harness/source_rewrite_hook_bodies.rb・source_rewrite_dynamic_defs.rb・source_rewrite_module_values.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-30-hook-and-body-stops.md）
+.PHONY: hook-body-check
+hook-body-check: $(LEAN_DEP)
+	$(CRUBY) harness/hook_body_check.rb --count 400
 
 # クラスの本体とメソッドの定義の残りの形（Struct・Data のクラスの別名・main や1つのオブジェクトのメソッド・可視性など。harness/source_rewrite_record_aliases.rb・source_rewrite_main_methods.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-29-definition-rest.md）
 .PHONY: definition-rest-check

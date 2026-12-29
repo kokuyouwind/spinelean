@@ -588,8 +588,8 @@ module SourceRewrite
       @edits[n] = -> { unhidden(inner(n)) }
     end
 
-    # 出力先のオブジェクトを使うファイルか。`io << k` は k を文字列にする
-    STREAMS = /\$(?:std|>)|\bSTD(?:IN|OUT|ERR)\b|IO\b(?!::Buffer)|\b(?:File|Tempfile|Dir|Socket|TCP\w+|UNIX\w+|popen|pipe|open)\b/n
+    # 出力先のオブジェクトを使うファイルか。`io << k` は k を文字列にする。IoBufferPass が IO::Buffer のために足した `class IO` は、数えない
+    STREAMS = /\$(?:std|>)|\bSTD(?:IN|OUT|ERR)\b|(?<!class )IO\b(?!::Buffer)|class IO\b(?!; def __sr_library = nil; class Buffer)|\b(?:File|Tempfile|Dir|Socket|TCP\w+|UNIX\w+|popen|pipe|open)\b/n
     # 幅のある `%-10s` は、名前を戻すと詰める数が変わる
     WIDE = /%(?:<\w+>)?[-+ 0#]*[\d*.][\d*.]*(?:<\w+>)?[sp]|%[-+ 0#.\d*]*\z/n
 
@@ -601,7 +601,8 @@ module SourceRewrite
         if n.is_a?(Prism::CallNode) && !@edits[n]
           if %i[puts print].include?(n.name) && texted_call?(n)
             put_back(n)
-          elsif n.name == :<< && !code.match?(STREAMS) || n.name == :+
+          # 名前から作る Symbol は、名前を戻した後の文字列から作る。`x % 3` は、クラスを渡していない
+          elsif n.name == :<< && !code.match?(STREAMS) || %i[+ to_sym].include?(n.name) || n.name == :% && (n.arguments&.arguments || []).all? { plain?(_1) }
             @clean ||= {}.compare_by_identity
             @clean[n] = true
           elsif n.receiver && n.name == :% && !n.receiver.is_a?(Prism::IntegerNode) && !n.receiver.is_a?(Prism::FloatNode) && !(n.arguments&.arguments || []).all? { plain?(_1) } || n.receiver.nil? && %i[format sprintf].include?(n.name)
@@ -645,7 +646,9 @@ module SourceRewrite
       raise GiveUp if n.statements.body.size > 1 || heredocs_in?(last)
 
       old = @edits[last]
-      @edits[last] = -> { unhidden("\"\#{".b + (old ? instance_exec(&old) : inner(last)) + "}\"".b) }
+      v = temp
+      # String は、もう1度式展開に入れると、バイト列の文字列が UTF-8 になる
+      @edits[last] = -> { unhidden("((#{v} = ".b + (old ? instance_exec(&old) : inner(last)) + ").is_a?(String) ? #{v} : \"\#{#{v}}\")".b) }
     end
 
     # インスタンスメソッドの中の `name` で、このファイルの def か attr_reader が定義するもの
@@ -717,7 +720,7 @@ module SourceRewrite
       # Object の中の定数はトップレベルの定数
       raise GiveUp if [%i[Object], %i[Kernel], %i[BasicObject]].include?(home)
       # `class Thread; class Mutex` は、組み込みの Thread::Mutex を開く。ほかの書き換えが置いた定義（placed?）ならよい
-      raise GiveUp if core_const?(home, path.last) && !placed?(home)
+      raise GiveUp if core_const?(home, path.last) && !placed?(home) && !own_part_only?(node, path)
       e = add(home, path.last, :space, node)
       # 開き直しで違う superclass を書くと TypeError になる
       raise GiveUp if node.is_a?(Prism::ClassNode) && node.superclass && !e.node.equal?(node)
@@ -736,6 +739,52 @@ module SourceRewrite
         next unless s.is_a?(Prism::CallNode) && %i[include prepend].include?(s.name) && s.receiver.nil?
 
         (s.arguments&.arguments || []).each { |a| e.includes << [a, [path] + scopes] }
+      end
+    end
+
+    # 組み込みのクラス・モジュール `A::B` を開くもので、足した関数と定数のほかを、このファイルがどこでも使わないか。使わなければ、別の
+    # クラスにしても同じに動く
+    def own_part_only?(node, path)
+      home, leaf = path[-2], path[-1]
+      return false unless path.size == 2 && core_value(path).instance_of?(node.is_a?(Prism::ClassNode) ? Class : Module) && !(node.is_a?(Prism::ClassNode) && node.superclass)
+
+      body = node.body&.body || []
+      return false unless body.all? { |s| s.is_a?(Prism::ConstantWriteNode) ? constant?(s.value) : own_function?(s, body) }
+
+      functions = body.grep(Prism::DefNode).map(&:name)
+      written = body.grep(Prism::ConstantWriteNode).map(&:name)
+      @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).all? do |n|
+        up = @parent[n]
+        next true if space_node?(up) && up.constant_path.equal?(n)
+
+        under = up.is_a?(Prism::ConstantPathNode) && up.parent.equal?(n)
+        case n.name
+        when home then under
+        when leaf then under ? written.include?(up.name) : n.is_a?(Prism::ConstantPathNode) && (named_other?(n, home) || seen_as_name?(n, up, functions))
+        else !written.include?(n.name) || n.is_a?(Prism::ConstantPathNode) && static_path(n)&.at(-2) == leaf
+        end
+      end
+    end
+
+    # `T::B` のような、A の中でない B
+    def named_other?(n, home) = n.parent && (up = static_path(n.parent)) && up.last != home
+
+    # 名前を表示するか、同じものかを比べるか、足した関数を呼ぶだけの所か
+    def seen_as_name?(n, up, functions)
+      c = up.is_a?(Prism::ArgumentsNode) ? @parent[up] : up
+      return false unless c.is_a?(Prism::CallNode)
+
+      up.equal?(c) ? c.receiver.equal?(n) && [:==, *functions].include?(c.name) : c.name == :== || %i[p puts].include?(c.name) && c.receiver.nil?
+    end
+
+    # self・定数・super を使わず、ほかに呼ぶのも足した関数だけの `def self.f`
+    def own_function?(d, body)
+      return false unless d.is_a?(Prism::DefNode) && d.receiver.is_a?(Prism::SelfNode) && !HOOKS.include?(d.name)
+
+      names = body.grep(Prism::DefNode).map(&:name)
+      descendants(d).none? do |x|
+        x.is_a?(Prism::SelfNode) && !x.equal?(d.receiver) || x.is_a?(Prism::ConstantReadNode) || x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) ||
+          x.is_a?(Prism::CallNode) && x.receiver.nil? && !names.include?(x.name) && !%i[p puts].include?(x.name)
       end
     end
 
@@ -1114,11 +1163,20 @@ module SourceRewrite
       if enclosing(n, Prism::DefNode).nil?
         mixins.any? { |a| a.location.start_offset > n.location.start_offset }
       else
-        same = e && (CORE_NAMES.include?(e.leaf) || @table.count { |path, _| path.last == e.leaf } > 1)
+        same = e && (CORE_NAMES.include?(e.leaf) || (own_member?(n, scopes, e) ? static_path(n)[0..-2] : [e.leaf]).any? { |k| @table.count { |path, _| path.last == k } > 1 })
         # まだないときの NameError の文面には、読んだところのクラスの名前が入る（書き換えが入れたクラスは、読む前に必ずある）
         same ||= e && scopes.first && !scopes.first.empty? && e.parent != scopes.first && !e.leaf.match?(MADE_NAME) && code.match?(/\brescue\b/n)
         (same && !settled?(e.node, n)) || mixins.any? { !settled?(_1, n) }
       end
+    end
+
+    # `V::RE` が、V の本体に書いた定数で、V の祖先に同じ名前がないか。ほかのクラスの RE が先に見つかることはない
+    def own_member?(n, scopes, e)
+      return false unless n.is_a?(Prism::ConstantPathNode) && n.parent && static_path(n)
+
+      up = target(n.parent, scopes)
+      up = aliased(up) || up
+      !up.nil? && up.path == e.parent && inherited_const(up, e.leaf, n).nil?
     end
 
     # クラスの本体とトップレベルに直接書いた `include M` のほかに、include・prepend をするところがあるか

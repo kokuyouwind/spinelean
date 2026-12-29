@@ -32,7 +32,7 @@ module SourceRewrite
     def plan
       return if @root.statements.body.empty? || code.match?(CONVERSIONS)
 
-      named = @nodes.grep(Prism::DefNode).map(&:name)
+      named = @nodes.grep(Prism::DefNode).to_set(&:name)
       calls = @nodes.grep(Prism::CallNode).select { |n| !named.include?(n.name) && formats?(n) && !added?(n) && wanted?(n) }
       return if calls.empty?
 

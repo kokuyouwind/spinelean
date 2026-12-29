@@ -29,8 +29,10 @@ module SourceRewrite
     # フックがあるかや、だれがモジュールを含むかを見せるもの
     SHOWN = /\b(?:const_set|remove_const|singleton_methods|singleton_method|remove_method|undef_method|autoload|const_missing)\b|:(?:included|extended|prepended|inherited|append_features|extend_object|prepend_features)\b/n
 
+    HOOK_DEF = /\bdef self\.(?:#{HOOKS.keys.join("|")})\b/n
+
     def run
-      return unchanged if !code.match?(/\bdef self\.(?:#{HOOKS.keys.join("|")})\b/n) || code.match?(HIDDEN) || code.match?(SHOWN)
+      return unchanged if !code.match?(HOOK_DEF) || code.match?(HIDDEN) || code.match?(SHOWN)
       return unchanged if @nodes.grep(Prism::DefNode).any? { |n| (BARE.include?(n.name) || KERNEL.include?(n.name) || %i[const_get const_defined? instance_variable_set instance_variable_get].include?(n.name)) }
 
       lines = @src.count("\n")
@@ -403,5 +405,13 @@ module SourceRewrite
     end
 
     def singleton_def?(m, name) = @nodes.grep(Prism::DefNode).any? { |x| x.name == name && x.receiver.is_a?(Prism::SelfNode) && enclosing(x, Prism::ClassNode, Prism::ModuleNode)&.then { full(_1) == full(m) } }
+  end
+
+  # harness/ast.rb がそのまま読めるフックも書き下す。ほかの書き換えがフックのあるファイルを断って読めないときに、harness/ast.rb の
+  # read_each_way が使う（PASSES には並べない）
+  class HookWritePass < HookBodyPass
+    private
+
+    def native?(*) = false
   end
 end
