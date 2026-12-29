@@ -78,7 +78,7 @@ module SourceRewrite
       return if %i[puts print].include?(name) && code.match?(/\$std|\$>|\bSTD(?:OUT|ERR)\b|\bStringIO\b|\bIO\b/n)
 
       # 開いた組み込みのクラスのものは、CorePass が読む
-      return @core |= [name] if CORE_NAMES.include?(up.name)
+      return @core |= [name] if up.respond_to?(:name) && CORE_NAMES.include?(up.name)
       raise GiveUp unless space?(up) && spaces[up.name]&.any? { _1.equal?(up) }
 
       table[name] |= [up.name]

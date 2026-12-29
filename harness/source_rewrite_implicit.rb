@@ -197,6 +197,16 @@ module SourceRewrite
     # 文面の op の受け手が、どれも op を定義し直した k の値か
     def own_operator?(k, name, op, calls) = name.to_s == op && calls.all? { |n| (c = held_class(n.receiver)) && c <= k } && @nodes.none? { |n| (n.respond_to?(:binary_operator) && n.binary_operator.to_s == op) || (!n.is_a?(Prism::CallNode) && !n.is_a?(Prism::DefNode) && called_names(n).include?(name)) }
 
+    # 書いた値のクラスが分かる受け手
+    LITERAL = { Prism::ArrayNode => Array, Prism::HashNode => Hash, Prism::StringNode => String, Prism::InterpolatedStringNode => String, Prism::SymbolNode => Symbol,
+                Prism::IntegerNode => Integer, Prism::FloatNode => Float, Prism::NilNode => NilClass, Prism::TrueNode => TrueClass, Prism::FalseNode => FalseClass,
+                Prism::RangeNode => Range, Prism::RegularExpressionNode => Regexp }.freeze
+
+    def literal_class(r)
+      r = r.body.body[0] while r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
+      LITERAL[r.class]
+    end
+
     # 式 x の値の、文面から決まるクラス。トップレベルのローカル変数は、同じクラスの書いた値だけを入れるもの
     def held_class(x)
       return literal_class(x) unless x.is_a?(Prism::LocalVariableReadNode)

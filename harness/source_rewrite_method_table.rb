@@ -622,13 +622,16 @@ module SourceRewrite
       up.is_a?(Prism::ConstantReadNode) && !seen.include?(up.name) ? [up.name, *chain(up.name, seen + [name])] : []
     end
 
+    # 組み込みのクラス a と b の、片方がもう片方を継承するか取り込んでいるか
+    def akin?(a, b) = !Object.const_defined?(a) || !Object.const_defined?(b) || !(Object.const_get(a) <=> Object.const_get(b)).nil?
+
     # 組み込みのクラス: M の def を並べる。M を値としても使うなら、祖先の並びが見えるので扱わない
     def core(name, ps)
       mods = ps.flat_map(&:mods)
       raise GiveUp if ps.any?(&:singleton) || @nodes.grep(Prism::DefNode).any? { |n| HOOK_DEFS.include?(n.name) && (!%i[included extended inherited prepended].include?(n.name) || mods.include?(@parent[@parent[n]].then { |c| space?(c) ? c.name : nil })) }
       defs = mods.flat_map { |m| spaces[m].flat_map { body_of(_1) } }
       raise GiveUp unless defs.all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? }
-      opened = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| space?(n) && CORE_NAMES.include?(n.name) }.flat_map { body_of(_1) }.grep(Prism::DefNode)
+      opened = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| space?(n) && CORE_NAMES.include?(n.name) && akin?(n.name, name) }.flat_map { body_of(_1) }.grep(Prism::DefNode)
       raise GiveUp if (defs + opened).map(&:name).tally.any? { |_, k| k > 1 }
       raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |n| mods.include?(n.name) && !space?(@parent[n]) && @all.none? { |p| p.space.name == name && arguments(p.stmt).include?(n) } }
       raise GiveUp if mods.any? { |m| spaces[m].any? { |c| c.location.start_offset > ps[0].stmt.location.start_offset } }

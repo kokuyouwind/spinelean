@@ -57,6 +57,8 @@ module SourceRewrite
     GENERAL = %i[Object Kernel BasicObject Comparable Enumerable].freeze
     # 値を1つずつブロックに渡す組み込みのメソッド（`&:m` を `{ |x| m(x) }` に直せる）
     ONE = YieldPass::ONE - %i[each_index]
+    # 引数がなければ、値を1つずつ渡すもの
+    KEYED = %i[transform_keys transform_keys! transform_values transform_values!].freeze
 
     private
 
@@ -478,7 +480,7 @@ module SourceRewrite
       found = @nodes.grep(Prism::ModuleNode).select { |m| m.constant_path.is_a?(Prism::ConstantReadNode) && m.name == a.name }
       m = found[0]
       raise GiveUp unless found.size == 1 && !CORE_NAMES.include?(a.name) && @parent[@parent[m]].is_a?(Prism::ProgramNode) && m.location.start_offset < n.location.start_offset
-      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |c| c.name == a.name && !c.equal?(a) && !c.equal?(m.constant_path) && !others.include?(c) } || heredocs_in?(m) || others.any? && !same_everywhere?(m)
+      raise GiveUp if @nodes.grep(Prism::ConstantReadNode).any? { |c| c.name == a.name && !c.equal?(a) && !c.equal?(m.constant_path) && !others.include?(c) } || heredocs_in?(m) || others.any? && !(same_everywhere?(m) && others.all? { |x| apart_from?(n, x) })
 
       defs = m.body.is_a?(Prism::StatementsNode) ? m.body.body : []
       raise GiveUp unless defs.all?(Prism::DefNode)
@@ -498,9 +500,12 @@ module SourceRewrite
             .select { |x| x.is_a?(Prism::ConstantReadNode) && x.name == a.name && !x.equal?(a) }
     end
 
+    # 上のクラスがもう include しているモジュールは、下のクラスに入らない。n と、x を include するクラスは、親子でないこと
+    def apart_from?(n, x) = (core(n.name) <=> core(enclosing(x, Prism::ClassNode, Prism::ModuleNode).name)).nil?
+
     # M の本体が、どのクラスの値でも同じ文面で書けるか。super の行き先は、Object か Kernel に足したものだけ
     def same_everywhere?(m)
-      ds = m.body.body
+      ds = m.body&.body.to_a
       ds.all? do |d|
         owners = @opens.select { |o| (o.body&.body || []).any? { |x| x.is_a?(Prism::DefNode) && x.name == d.name } }
         (!descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } || owners.all? { |o| OBJECTS.include?(o.name) }) &&
@@ -1134,16 +1139,6 @@ module SourceRewrite
     # a のメソッドの self が、b を開いて足したメソッドを持ちうるか
     def related?(a, b) = core(a) <= core(b) || core(b) <= core(a) || core(b).instance_of?(Module)
 
-    # 書いた値のクラスが分かる受け手
-    LITERAL = { Prism::ArrayNode => Array, Prism::HashNode => Hash, Prism::StringNode => String, Prism::InterpolatedStringNode => String, Prism::SymbolNode => Symbol,
-                Prism::IntegerNode => Integer, Prism::FloatNode => Float, Prism::NilNode => NilClass, Prism::TrueNode => TrueClass, Prism::FalseNode => FalseClass,
-                Prism::RangeNode => Range, Prism::RegularExpressionNode => Regexp }.freeze
-
-    def literal_class(r)
-      r = r.body.body[0] while r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
-      LITERAL[r.class]
-    end
-
     def recv_text(recv) = recv.is_a?(Proc) ? recv.call : recv
 
     # 値だけを渡す呼び出しは、呼び分ける関数にまとめる。受け手を書いた値から決められれば直接呼ぶ
@@ -1321,8 +1316,8 @@ module SourceRewrite
                 Time => /\b(?:Time|File|Process)\b/n, UncaughtThrowError => /\bthrow\b|\bUncaughtThrowError\b/n,
                 MatchData => /match|=~|\$~|\b(?:MatchData|scan|sub!?|gsub!?|index|rindex|partition|rpartition|slice!?|case|grep)\b/n }.freeze
 
-    # 上の並びにない組み込みのクラスのうち、値を作る書き方
-    UNLISTED = { UnboundMethod => /\binstance_method\b|\bunbind\b/n, Encoding => /[eE]ncoding\b/n, Enumerator::Chain => /\bchain\b|\.each[^\n]*/n, Binding => /\bbinding\b/n, Fiber => /\bFiber\b/n,
+    # 上の並びにない組み込みのクラスのうち、値を作る書き方。Enumerator の `+` は、意味論の対象外で止まる
+    UNLISTED = { UnboundMethod => /\binstance_method\b|\bunbind\b/n, Encoding => /[eE]ncoding\b/n, Enumerator::Chain => /\bchain\b/n, Binding => /\bbinding\b/n, Fiber => /\bFiber\b/n,
                  Thread::Queue => /Queue\b/n, Thread::Mutex => /\b(?:Mutex|Monitor)\b/n, Process::Status => /\$\?/n, IO::Buffer => /\bBuffer\b/n, Refinement => /\brefine\b/n }.freeze
 
     # Object に書いた name を、上の並びにないクラスの値が、自分の name で隠しうるか
@@ -1406,7 +1401,7 @@ module SourceRewrite
       name = n.block.expression.unescaped.to_sym
       # 開いたクラスのメソッドの中の、受け手のない呼び出し
       inside = n.receiver.nil? && (d = enclosing(n, Prism::DefNode)) && @methods.any? { _1.node.equal?(d) } && core(@methods.find { _1.node.equal?(d) }.klass).public_method_defined?(n.name)
-      raise GiveUp unless (n.receiver || inside) && ONE.include?(n.name) && @groups[name].all? { |m| m.takes?(0) } && !heredocs_in?(n)
+      raise GiveUp unless (n.receiver || inside) && (ONE.include?(n.name) || KEYED.include?(n.name) && n.arguments.nil?) && @groups[name].all? { |m| m.takes?(0) } && !heredocs_in?(n)
 
       stage = @stage[n.block.expression]
       choices(name, stage)
