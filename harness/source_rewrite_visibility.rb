@@ -87,8 +87,8 @@ module SourceRewrite
       # `defined?` の中は書き換えられず、可視性で答えが変わる
       raise GiveUp if @nodes.grep(Prism::DefinedNode).any? { |d| descendants(d).any? { |n| n.is_a?(Prism::CallNode) && (@entries.key?(n.name) || @singles.key?(n.name)) } }
       @nodes.each { |n| site(n) }
-      # 引数のない private だけなら読めるが、`respond_to?` と一緒には読めない（RespondPass の関数は、見えないものを先に答えている）
-      return if @edits.empty? && !code.include?("#{PREFIX}responds_by_table") && @marks.all? { |n| n.name == :private && arguments(n).empty? }
+      # クラスの引数のない private だけなら読めるが、`respond_to?` と一緒には読めない（RespondPass の関数は、見えないものを先に答えている）
+      return if @edits.empty? && !code.include?("#{PREFIX}responds_by_table") && @marks.all? { |n| n.name == :private && arguments(n).empty? && enclosing(n, *HOMES).is_a?(Prism::ClassNode) }
 
       # 前の段が足した関数は、書き換えた文面と同じメッセージから名前と受け手を読む
       raise GiveUp if @raises && error_parts_read?(added: false)
