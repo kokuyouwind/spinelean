@@ -39,6 +39,10 @@ module SourceRewrite
     # 回す前に、Range の size を読むもの
     SIZED = %i[each_slice each_cons].freeze
     UNDEFS = %i[undef_method remove_method].freeze
+    STEPS = %i[next peek].freeze
+    STEPPED = "$#{PREFIX}walk_stepped"
+    # each の中身を何度動かしても、値を渡すほかに何も起きない文
+    QUIET = [Prism::StatementsNode, Prism::YieldNode, Prism::ArgumentsNode, Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode, Prism::ReturnNode].freeze
     # 名前や self を通して each に届きうるもの
     REFUSED = /\b(?:lazy|method_missing|respond_to_missing\?|define_method|instance_method|instance_methods|method_defined\?|public_method_defined\?|class_eval|module_eval|class_exec|instance_eval|instance_exec|
                        refine|using|prepend|alias_method|BasicObject|ObjectSpace|TracePoint|binding|eval|super_method|const_get)(?!\w)/xn
@@ -62,6 +66,7 @@ module SourceRewrite
       error_names
       @used = []
       @nodes.grep(Prism::CallNode).each { |n| walk(n) if NAMES.include?(n.name) }
+      steps
       # 1度作ってみて、使う関数を調べる
       @edits.each_value { |e| instance_exec(&e) }
       prepend_definitions { definitions }
@@ -104,9 +109,27 @@ module SourceRewrite
     # n を含む `class Range`。トップレベルの文だけ
     def opened(n)
       c = enclosing(n, Prism::ClassNode)
-      raise GiveUp unless @parent[@parent[c]].is_a?(Prism::ProgramNode) && c.superclass.nil? && c.body.is_a?(Prism::StatementsNode) && !heredocs_in?(c)
+      raise GiveUp unless c.superclass.nil? && c.body.is_a?(Prism::StatementsNode) && !heredocs_in?(c) && (top_level?(c) || dropped_value?(c))
 
       c
+    end
+
+    def top_level?(c) = @parent[@parent[c]].is_a?(Prism::ProgramNode)
+
+    # トップレベルの式の中（`f(begin; class Range; undef each; end; 9; end)` など）に書いた、値を使わない文か
+    def dropped_value?(c)
+      return false if enclosing(c, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode)
+
+      n = c
+      while (up = @parent[n]).is_a?(Prism::StatementsNode)
+        return true unless up.body.last.equal?(n)
+
+        n = @parent[up]
+        n = @parent[n] if n.is_a?(Prism::ElseNode)
+        return true if n.is_a?(Prism::ProgramNode)
+        return false unless [Prism::IfNode, Prism::UnlessNode, Prism::BeginNode, Prism::ParenthesesNode].any? { n.is_a?(_1) }
+      end
+      false
     end
 
     # `class Range` から each を外して、番号を変える文にする。条件の中に書いたものは、クラスの外でも同じに動く条件だけ
@@ -118,7 +141,7 @@ module SourceRewrite
         mine.each { |n| @edits[n] = -> { "(#{sets[n]}#{"\n" * n.slice.b.count("\n")})" } }
         @edits[c] = -> { "(nil;".b + render(c.constant_path.location.end_offset, c.end_keyword_loc.start_offset, [c.body]) + ")".b }
       else
-        raise GiveUp unless mine.all? { |n| body.any? { _1.equal?(n) } } && body.all? { |s| s.is_a?(Prism::DefNode) || s.is_a?(Prism::AliasMethodNode) || mine.include?(s) }
+        raise GiveUp unless top_level?(c) && mine.all? { |n| body.any? { _1.equal?(n) } } && body.all? { |s| s.is_a?(Prism::DefNode) || s.is_a?(Prism::AliasMethodNode) || mine.include?(s) }
         mine.each { |n| @edits[n] = -> { "\n" * n.slice.b.count("\n") } }
         @edits[c] = -> { "#{inner(c).force_encoding("UTF-8")}; #{sets.values.last}".b }
       end
@@ -148,6 +171,7 @@ module SourceRewrite
       @versions << n
       set = "#{STATE} = #{@versions.size}"
       # もうない each は、なくせない
+      set = "(#{PREFIX}out_of_model(\"Range#each that changes between two calls of next\") if #{STEPPED}; #{set})" if stepped_calls.any?
       gone&.any? ? "(raise(NameError, \"undefined method 'each' for class 'Range'\") if #{gone.map { |i| "#{STATE}.equal?(#{i})" }.join(" || ")}; #{set})" : set
     end
 
@@ -210,7 +234,22 @@ module SourceRewrite
       IMPLICIT_CALLERS["each"].each { |ks, ops| raise GiveUp if ks.split.include?("Range") && ops.split.any? { |op| !handled?(op) && used_operation?(op) } }
     end
 
-    def handled?(op) = NAMES.include?(op.sub(/@Enumerator\z/, "").to_sym) || %w[%splat %rescue include?@Enumerator member?@Enumerator].include?(op) || (op == "new" && !code.match?(/\b(?:Set|Enumerator|Hash)\b/n))
+    # `e.next`・`e.peek`。意味論の Enumerator は初めから回し直すので、each の中身が値を渡すだけで、`next` の後に each が変わらないときだけ読める
+    def stepped_calls = @stepped_calls ||= @nodes.grep(Prism::CallNode).select { |n| STEPS.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil? }
+
+    def steps
+      return if stepped_calls.empty? || @edits.empty?
+      raise GiveUp unless @versions.compact.all? { |d| d.body.nil? || descendants(d.body).all? { |x| QUIET.any? { |k| x.is_a?(k) } } }
+
+      stepped_calls.each do |n|
+        raise GiveUp if n.safe_navigation?
+
+        was = @edits[n]
+        @edits[n] = -> { "(#{STEPPED} = true; ".b + (was ? instance_exec(&was) : inner(n)) + ")".b }
+      end
+    end
+
+    def handled?(op) = STEPS.any? { |s| op == "#{s}@Enumerator" } || NAMES.include?(op.sub(/@Enumerator\z/, "").to_sym) || %w[%splat %rescue include?@Enumerator member?@Enumerator].include?(op) || (op == "new" && !code.match?(/\b(?:Set|Enumerator|Hash)\b/n))
 
     # `def f(*r)` の r
     def rest_variable?(e) = e.is_a?(Prism::LocalVariableReadNode) && enclosing(e, Prism::DefNode)&.parameters&.rest.then { |r| r.is_a?(Prism::RestParameterNode) && r.name == e.name } && @nodes.grep(Prism::LocalVariableWriteNode).none? { |w| w.name == e.name }

@@ -222,7 +222,7 @@ module SourceRewrite
 
       raise GiveUp if defs.any? { |d| answers_seen?(d) } && !answered?(t) && collects?
 
-      count ||= defs.flat_map { |d| yields(d) }.uniq.then { |cs| cs.size > 1 ? raise(GiveUp) : cs[0] || 1 }
+      count ||= count_of(defs) or return unwalked(t, recv, inside)
       raise GiveUp if count != 1 && count != 2 && !packs_same?
 
       # yield に直せない `&b` のメソッドには、受け取ったブロックをそのまま渡す（ブロックが Proc になり、その中からは yield できない）
@@ -240,6 +240,26 @@ module SourceRewrite
       else @edits[t.node] = -> { make.([*recv, *values(t)]) }
       end
       "class #{cls}; #{init}def #{name}#{"(&b)" if forward}; #{"#{held}." if held}#{t.name}(#{[*list, *("&b" if forward)].join(", ")})#{" #{block}" unless forward}; end; end; ".b
+    end
+
+    # defs がブロックに渡す値の数。文面から決まらなければ nil
+    def count_of(defs)
+      counts = defs.flat_map { |d| yields(d) }.uniq
+      counts.size > 1 ? nil : counts[0] || 1
+    rescue GiveUp
+      nil
+    end
+
+    # 渡す値の数がわからない Enumerator。クラスを聞くだけなら回さないので、回したときに止める
+    def unwalked(t, recv, inside)
+      cls = "#{CLASS}#{@counter.n += 1}"
+      made = "#{cls}.new.#{to_enum("each")}"
+      if inside then @made = made
+      else
+        # 引数を計算する順は変えない
+        @edits[t.node] = -> { (args = [*recv, *values(t)]).empty? ? made : "([#{args.join(", ")}]; #{made})" }
+      end
+      "class #{cls}; def each = #{PREFIX}out_of_model(\"an Enumerator of a method that passes its block on\"); end; ".b
     end
 
     # `&b` を受け取るメソッド name を、`yield` で渡すメソッドに直す。直せたか、もともと `&b` がなければ true
@@ -590,7 +610,7 @@ module SourceRewrite
       return true if seen.any? { _1.equal?(d) }
 
       descendants(d).all? do |n|
-        next true if REPEATS.any? { n.is_a?(_1) } || ALLOWED.any? { n.is_a?(_1) }
+        next true if REPEATS.any? { n.is_a?(_1) } || ALLOWED.any? { n.is_a?(_1) } || returned_copy?(n)
         next false unless n.is_a?(Prism::CallNode)
         next true if (n.receiver.nil? && %i[block_given? __method__ raise].include?(n.name)) || NAMES.include?(n.name)
         next true if n.receiver.is_a?(Prism::LocalVariableReadNode) && n.receiver.name == block_name(d) && %i[call nil? === [] yield].include?(n.name)
@@ -600,6 +620,13 @@ module SourceRewrite
 
         (PURE.include?(n.name) && (n.receiver || n.name == :loop || core_body?(d))) || !mine.empty? || (reader?(n.name) && n.arguments.nil?)
       end
+    end
+
+    # `return self.dup`。写しは呼び出した側に返るだけで、回す値には入らない
+    def returned_copy?(n)
+      up = @parent[@parent[n]]
+      n.is_a?(Prism::CallNode) && %i[dup clone].include?(n.name) && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)) && n.arguments.nil? && n.block.nil? && up.is_a?(Prism::ReturnNode) &&
+        @nodes.of(Prism::DefNode, Prism::SymbolNode).none? { |d| %i[dup clone initialize_copy initialize_dup initialize_clone].include?(d.is_a?(Prism::DefNode) ? d.name : d.unescaped.to_sym) }
     end
 
     # 開いた組み込みのクラスのメソッドか。受け手のない呼び出しは、このファイルに同じ名前の def がなければ、組み込みのメソッド

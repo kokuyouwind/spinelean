@@ -7,6 +7,8 @@ module SourceRewrite
   # - :sum   同じ Mutex の中の `h[k] += e`。足す値は負でない Integer で、k はもうある場所
   # - :bag   同じ Mutex の中の `out << e`。待ち終わった後は、並びの出ない使い方（`out.sort`・`out.size` など）だけ
   #
+  # - `c[i][j] = v` と書き込むだけで、だれも読まない入れ物は、中身が順によってもよい
+  #
   # 入れ物は、1度だけ `[]`・`Array.new(n, 0)` などを入れたローカル変数か定数。変数のある所に直接書いた使い方（main で動く）は、待っていない
   # スレッドがある間に通ったら対象外で止める。それ以外の所（スレッドの本体、ブロック、def）には、上の3つのうち1つの形だけを書ける。
   module ThreadShared
@@ -94,12 +96,43 @@ module SourceRewrite
 
     # 独立な本体の n が、共有の入れ物の決まった使い方なら真
     def shared_effect?(n)
+      return true if unread?(n)
       return !shared(key_of(n)).nil? if n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::ConstantReadNode)
       return false unless n.respond_to?(:receiver) && n.receiver && (s = shared(key_of(n.receiver)))
 
       @reads.heap = true
       @mutating[@site_call] = true
       s.kind == :slot || s.kind == :sum || %i[<< push].include?(n.name)
+    end
+
+    # n が、だれも読まない入れ物 c への `c[i][j] = v` の、c か `c[i]` か全体か
+    def unread?(n)
+      c = n
+      c = c.receiver if c.is_a?(Prism::CallNode) && c.name == :[]=
+      c = c.receiver if c.is_a?(Prism::CallNode) && c.name == :[]
+      c.is_a?(Prism::LocalVariableReadNode) && unread_table?(local(c))
+    end
+
+    def unread_table?(key)
+      (@unread ||= {}).fetch(key) do
+        ws = @writes[key]
+        @unread[key] = ws.size == 1 && ws[0].is_a?(Prism::LocalVariableWriteNode) && void?(ws[0]) && !parameter?(key) && table?(ws[0].value) && %i[[] []=].none? { |m| @defs.key?(m) } &&
+                       reads_of(key).all? { |r| row_write?(r) }
+      end
+    end
+
+    # `Array.new(n) { Array.new(m, 0) }`
+    def table?(v)
+      made = ->(x) { x.is_a?(Prism::ArrayNode) || (x.is_a?(Prism::CallNode) && x.name == :new && x.receiver.is_a?(Prism::ConstantReadNode) && x.receiver.name == :Array) }
+      made[v] && v.is_a?(Prism::CallNode) && v.block.is_a?(Prism::BlockNode) && (b = v.block.body).is_a?(Prism::StatementsNode) && b.body.size == 1 && made[b.body[0]] && (b.body[0].is_a?(Prism::ArrayNode) || b.body[0].block.nil?)
+    end
+
+    # `c[i][j] = v` の c か（値は使わない）
+    def row_write?(r)
+      row = @parent[r]
+      set = @parent[row]
+      row.is_a?(Prism::CallNode) && row.name == :[] && r.equal?(row.receiver) && arguments(row).size == 1 && row.block.nil? && !row.safe_navigation? &&
+        set.is_a?(Prism::CallNode) && set.name == :[]= && row.equal?(set.receiver) && arguments(set).size == 2 && !set.safe_navigation? && void?(set)
     end
 
     # 変数のある所に直接書いた使い方か

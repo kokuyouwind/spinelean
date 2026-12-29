@@ -43,7 +43,7 @@ module SourceRewrite
       return unless read_classes
 
       top_level(supers)
-      supers.group_by { |s| (d = enclosing(s, Prism::DefNode)) && owner(d) && [d.name, (owner(d).kind unless extended?(d.name))] }.each do |key, group|
+      supers.group_by { |s| (d = enclosing(s, Prism::DefNode)) && owner(d) && [shared_name(d.name), (owner(d).kind unless extended?(d.name))] }.each do |key, group|
         next if key.nil?
 
         @renamed = {}.compare_by_identity
@@ -145,7 +145,37 @@ module SourceRewrite
 
       @defs = {}
       @nodes.grep(Prism::DefNode).each { |d| (@defs[[owner(d), d.name]] ||= []) << d if owner(d) }
+      copies
       true
+    end
+
+    # 本体に直接書いた `alias g f` の g は、同じ本体で前に書いた f の定義。f の中身が、呼ばれた名前によらないものだけ
+    def copies
+      @copied = {}.compare_by_identity
+      @nodes.of(Prism::AliasMethodNode, Prism::CallNode).each do |n|
+        to, from = n.is_a?(Prism::AliasMethodNode) ? [n.new_name, n.old_name] : n.name == :alias_method && n.receiver.nil? ? n.arguments&.arguments : nil
+        next unless to.is_a?(Prism::SymbolNode) && from.is_a?(Prism::SymbolNode) && (list = @parent[n]).is_a?(Prism::StatementsNode)
+
+        d = list.body.find { |x| x.is_a?(Prism::DefNode) && x.name == from.unescaped.to_sym && x.receiver.nil? }
+        o = d && owner(d)
+        next unless o && @types[o.name].equal?(@parent[list]) && d.location.start_offset < n.location.start_offset && @defs[[o, d.name]].size == 1 && !@defs.key?([o, to.unescaped.to_sym])
+        next if descendants(d).any? { |x| super?(x) || (x.is_a?(Prism::CallNode) && x.name == :__method__) }
+
+        @defs[[o, to.unescaped.to_sym]] = [d]
+        @copied[n] = true
+        (@shared ||= []) << [to.unescaped.to_sym, d.name]
+      end
+    end
+
+    # alias でつながる名前の super は、同じ def を書き換えるので、まとめて扱う
+    def shared_name(name)
+      names = [name]
+      loop do
+        more = (@shared || []).select { |pair| pair.intersect?(names) }.flatten.uniq - names
+        return names.min if more.empty?
+
+        names += more
+      end
     end
 
     # d の持ち主。クラス・モジュールの本体に直接書いたものだけ（`class << self` の中も）
@@ -253,6 +283,7 @@ module SourceRewrite
 
     # name を def のほかで定義する文か
     def defines_otherwise?(n, name)
+      return false if @copied.key?(n)
       return n.new_name.slice.delete_prefix(":") == name.to_s if n.is_a?(Prism::AliasMethodNode)
       return false unless n.is_a?(Prism::CallNode) && %i[attr_reader attr_writer attr_accessor alias_method define_method define_singleton_method].include?(n.name)
 
@@ -273,8 +304,11 @@ module SourceRewrite
       return true if d.name == :initialize && value_used?(s) || aliased?(d)
 
       ys = nexts(o, d.name).map(&:last).uniq
-      ys.empty? || ys.any?(Symbol) || ys.any? { |y| @types[y.name].is_a?(Prism::ModuleNode) || takes_block?(definition(y, d.name)) }
+      ys.empty? || ys.any?(Symbol) || ys.any? { |y| @types[y.name].is_a?(Prism::ModuleNode) || takes_block?(definition(y, d.name)) || copy?(y, d.name) }
     end
+
+    # 持ち主 o の name が、alias で付けた名前か
+    def copy?(o, name) = definition(o, name).name != name
 
     # 同じ本体の `alias g f` は、読む側が f の本体を写して作る。写しの中の super は、g でなく f の次のメソッドを呼ぶ
     def aliased?(d)
@@ -302,12 +336,16 @@ module SourceRewrite
       return @rewritten[d] = "super" if !direct && !aliased?(d) && plain?(d, o, ys)
 
       @rewritten[d] = target(d, o, found, ys)
-      ys.grep(Owner).each { |y| rename(definition(y, d.name)) }
+      ys.grep(Owner).each do |y|
+        rename(definition(y, d.name))
+        # もとの名前の中身を、alias の名前のところからも呼べるようにする
+        @extra[definition(y, d.name)] |= [inner_name(y, d.name)] if copy?(y, d.name)
+      end
     end
 
     # 引数とブロックを直すだけで `harness/ast.rb` が読む super か。次のメソッドは親のクラスのもので、ブロックを使わない
     def plain?(d, o, ys)
-      ys.size == 1 && ys[0].is_a?(Owner) && ys[0].kind == o.kind && [o, ys[0]].all? { @types[_1.name].is_a?(Prism::ClassNode) } && !takes_block?(definition(ys[0], d.name)) &&
+      ys.size == 1 && ys[0].is_a?(Owner) && ys[0].kind == o.kind && !copy?(ys[0], d.name) && [o, ys[0]].all? { @types[_1.name].is_a?(Prism::ClassNode) } && !takes_block?(definition(ys[0], d.name)) &&
         descendants(d).select { super?(_1) }.all? { |s| enclosing(s, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).equal?(d) && !kept_block(s, d, false) && !(d.name == :initialize && value_used?(s)) }
     end
 

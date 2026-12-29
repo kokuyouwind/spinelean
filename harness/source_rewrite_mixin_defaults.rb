@@ -17,8 +17,6 @@ module SourceRewrite
     BASES = { Enumerable: :each, Comparable: :<=> }.freeze
     # 引数が each を持つかを聞いてから、別の例外を起こすもの
     ASKS = %i[zip].freeze
-    # 意味論の Set の演算は、引数の each を呼ばない
-    SETS = /\bSet\b|\bto_set\b/n
 
     private
 
@@ -65,7 +63,7 @@ module SourceRewrite
     end
 
     def each_text(n)
-      raise GiveUp if code.match?(SETS) || @nodes.grep(Prism::CallNode).any? { |x| ASKS.include?(x.name) && arguments(x).any? { |a| !plain?(a) } }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |x| ASKS.include?(x.name) && arguments(x).any? { |a| !plain?(a) } }
 
       # ErrorFieldsPass が使う、例外の受け手・名前・引数の控え
       note = ErrorFieldsPass::CALL

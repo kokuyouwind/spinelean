@@ -66,7 +66,7 @@ module SourceRewrite
     end
 
     def check_sockets
-      raise GiveUp if code.match?(NUMERIC) && @nodes.grep(Prism::CallNode).any? { |n| free_port?(n) }
+      raise GiveUp if code.match?(NUMERIC) && !packs_literals? && @nodes.grep(Prism::CallNode).any? { |n| free_port?(n) }
       raise GiveUp if @nodes.grep(Prism::IntegerNode).any? { |n| n.value.between?(32_768, 60_999) }
 
       @nodes.each do |n|
@@ -79,6 +79,12 @@ module SourceRewrite
         when Prism::CallOperatorWriteNode, Prism::IndexOperatorWriteNode then raise GiveUp if @nodes.grep(Prism::CallNode).any? { |x| free_port?(x) }
         end
       end
+    end
+
+    # NUMERIC に当たるのが `[1, 2].pack("nn")` だけか
+    def packs_literals?
+      packs = @nodes.grep(Prism::CallNode).select { |n| n.name == :pack }
+      code.scan(NUMERIC).then { |ws| ws.uniq == ["pack"] && ws.size == packs.size } && packs.all? { |n| n.receiver.is_a?(Prism::ArrayNode) && n.receiver.elements.all? { |x| [Prism::IntegerNode, Prism::StringNode, Prism::FloatNode].any? { |k| x.is_a?(k) } } }
     end
 
     # 0 番のポートに結び付けて、空いているポートをもらうか、つなぐ側になるか
