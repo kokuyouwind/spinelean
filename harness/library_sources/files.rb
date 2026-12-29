@@ -1804,7 +1804,7 @@ module Files__sr
       return nil
     end
     return o.print(xs[0]) if o.respond_to?(:printf)
-    o.printf("%s", xs[0])
+    o.printf(xs[0])
   end
   def self.print_on(o, xs)
     if o.is_a?(IO)

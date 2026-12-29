@@ -216,6 +216,7 @@ def check(dir, f, skip, how, warm: true)
   # `Warning[…]` と `$VERBOSE` のはじめの値は、警告を消す `-W0` で変わる
   streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("$#{SourceRewrite::PREFIX}verbose") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
   drawn = SourceRewrite::ProcessPass.drawn(new)
+  drawn = "#{drawn} nohandles" unless new.include?("class FileData__sr")
   # プロセス番号（harness/source_rewrite_process.rb）は、後を動かすプロセス自身の番号にする（前の番号に kill を送らないように）
   new = module_values(new).gsub(*MANY_LAMBDA).sub("#{SourceRewrite::PREFIX}process_id(#{SourceRewrite::PREFIX}clock.shift)", "(#{SourceRewrite::PREFIX}clock.shift; $$)")
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
