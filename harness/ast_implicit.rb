@@ -35,6 +35,9 @@ module SpinelAst
     ALONE = %w[to_s inspect class length first last pop shift clear dup clone freeze nil? reverse keys values message empty? hash object_id
                each map times to_i to_f abs even? odd? zero? chars bytes upcase downcase strip name lines].freeze
 
+    # 文字の集まりを並べるメソッド。CRuby は1つ変換するごとに範囲（`c-a`）を調べるが、意味論は全部変換してから調べる
+    SETS = %w[count delete delete! squeeze squeeze!].freeze
+
     module_function
 
     # この読み方が要る名前を、ファイルのクラスが定義しているか
@@ -240,6 +243,8 @@ module SpinelAst
       def send(j)
         name = j[:name]
         args = j[:args]
+        args = [args[0], none("#{name} with some sets", args[1])] if SETS.include?(name) && args.size == 2 && !literal?(args[1]) && !fine_set?(args[0])
+        return im("named", sym(name), j[:recv], args[0], none("#{args[0][:v]} with some sets", args[1])) if name == "%splat" && args.size == 2 && SETS.include?(args[0][:v])
         return conv(j) if name == "%conv"
         return im("absent", j[:recv], args[0]) if name == SourceRewrite::NativeSuperPass::ABSENT
         return im("named", sym(name), j[:recv], *args) if %w[send __send__ public_send %splat].include?(name)
@@ -255,6 +260,9 @@ module SpinelAst
 
         im("send", sym(name), j[:recv], *args)
       end
+
+      # 範囲の誤りがないとわかる文字の集まり
+      def fine_set?(j) = j[:t] == "str" && j[:v].is_a?(String) && !j[:v].include?("-")
 
       def conv(j)
         tag, *args = j[:args]

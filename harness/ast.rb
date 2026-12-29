@@ -1084,6 +1084,7 @@ module SpinelAst
       @class_methods |= body.grep(Prism::DefNode).map { |d| d.name.to_s }
       @class_methods |= body_includes(body).flat_map { |m| module_method_names(m) }
     end
+    check_include_order(stmts)
     # モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
     # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか、変数にしまう Enumerator のクラス（`Stored__sr_v`）を
@@ -2652,6 +2653,33 @@ module SpinelAst
   # `include M` の文か（レシーバなし）
   def include_call?(n)
     n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil?
+  end
+
+  # 下のクラスが混ぜたモジュールを、上のクラスが後から混ぜると、CRuby では両方に入る。意味論は上のクラスにあれば下のものを数えないので、読まない
+  def check_include_order(stmts)
+    spaces = stmts.select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) }
+    rows = spaces.flat_map do |n|
+      calls = n.body.is_a?(Prism::StatementsNode) ? n.body.body.select { include_call?(_1) } : []
+      calls.flat_map { |c| (c.arguments&.arguments || []).grep(Prism::ConstantReadNode).map { |m| [n.name, m.name, c] } }
+    end
+    return if rows.size < 2
+
+    parents = spaces.grep(Prism::ClassNode).filter_map { |c| [c.name, c.superclass.name] if c.superclass.is_a?(Prism::ConstantReadNode) }.to_h
+    mixed = Hash.new do |h, m|
+      reached = [m]
+      reached.each { |x| rows.each { |r| reached << r[1] if r[0] == x && !reached.include?(r[1]) } }
+      h[m] = reached
+    end
+    rows.each do |name, mod, call|
+      line = []
+      while (name = parents[name]) && !line.include?(name)
+        line << name
+      end
+      before, after = rows.select { line.include?(_1[0]) }.partition { _1[2].location.start_offset < call.location.start_offset }
+      late = mixed[mod] - before.flat_map { mixed[_1[1]] }
+      again = after.find { |r| mixed[r[1]].intersect?(late) }
+      raise Unsupported, "include #{again[1]} into #{again[0]} after its subclass (#{loc(again[2])})" if again
+    end
   end
 
   # 文の並びの中の `include M` のモジュールの名前（読めない形は飛ばす。読むときに知らせる）
