@@ -38,11 +38,11 @@ module SourceRewrite
       end
     end
 
-    # 引数の数の決まった、Process の時計の読み取りか
+    # 引数の数の決まった、Process の時計の読み取りか。`**h` だけの引数は、h が空なら渡らない
     def clock?(c)
       args = c.arguments&.arguments.to_a
       ["Process", "::Process"].include?(c.receiver&.slice) && c.block.nil? && !c.safe_navigation? && args.size.between?(1, 2) && !args[0].is_a?(Prism::KeywordHashNode) &&
-        args.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+        args.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) || (a.is_a?(Prism::KeywordHashNode) && a.elements.none?(Prism::AssocNode)) }
     end
 
     def reader(c) = c.name == :clock_gettime ? :"#{PREFIX}clock_read" : :"#{PREFIX}clock_step"

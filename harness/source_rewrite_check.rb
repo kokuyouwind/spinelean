@@ -137,12 +137,12 @@ end
 
 # record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
 # warm なら、起動したまま使い回す CRuby（harness/warm.rb）で動かしてよい
-def run_text(dir, path, src, streams, record: nil, recording: false, warm: false)
+def run_text(dir, path, src, streams, record: nil, recording: false, drawn: "", warm: false)
   # 例外のメッセージの中のパスが前後で変わらないように、同じ名前のファイルに置く
   sub = Dir.mktmpdir(nil, dir)
   file = File.join(sub, File.basename(path))
   File.write(file, src)
-  env = if recording then { "RANDOM_RECORD" => record }
+  env = if recording then { "RANDOM_RECORD" => record, "RANDOM_RECORD_PROCESS" => drawn }
         elsif record then { "SR_CLOCK" => clock_file(record) }
         else {}
         end
@@ -215,11 +215,12 @@ def check(dir, f, skip, how, warm: true)
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
   # `Warning[…]` のはじめの値は、警告を消す `-W0` で変わる
   streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
+  drawn = SourceRewrite::ProcessPass.drawn(new)
   # プロセス番号（harness/source_rewrite_process.rb）は、後を動かすプロセス自身の番号にする（前の番号に kill を送らないように）
   new = module_values(new).gsub(*MANY_LAMBDA).sub("#{SourceRewrite::PREFIX}process_id(#{SourceRewrite::PREFIX}clock.shift)", "(#{SourceRewrite::PREFIX}clock.shift; $$)")
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
-  a = run_text(dir, f, src, streams, record:, recording: !record.nil?, warm:)
+  a = run_text(dir, f, src, streams, record:, recording: !record.nil?, drawn:, warm:)
   b = run_text(dir, f, new, streams, record:, warm:)
   # 捕まえなかった例外の表示に出るクラスの名前は、モジュールの外に出した後の名前になる（docs/decisions/2026-12-23-module-rewrite.md）
   b[2] = b[2].gsub(/(?<=\w)#{SourceRewrite::PREFIX}/, "::") if b && b[1] != 0

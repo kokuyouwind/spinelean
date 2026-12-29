@@ -564,7 +564,7 @@ def Files__sr.«self.join» : MethodDef where
 def Files__sr.«self.separator» : MethodDef where
   name := "separator"
   params := ["sep", "limit"]
-  body := (.seq (.ite (.andOp (.andOp (.isA (.var "sep") "Symbol") (.opCall .ne (.var "sep") (.sym "__sr_unset"))) (.opCall .eq (.var "limit") (.sym "__sr_unset"))) (.raiseC "TypeError" (.str "no implicit conversion of Symbol into Integer")) .nil) (.ite (.andOp (.orOp (.orOp (.orOp (.opCall .eq (.var "sep") (.sym "__sr_unset")) (.isA (.var "sep") "NilClass")) (.isA (.var "sep") "String")) (.isA (.var "sep") "Integer")) (.orOp (.orOp (.opCall .eq (.var "limit") (.sym "__sr_unset")) (.isA (.var "limit") "NilClass")) (.isA (.var "limit") "Integer"))) .nil (.send .nil "%oom:a line separator or a limit of this kind" [])))
+  body := (.seq (.ite (.andOp (.andOp (.isA (.var "sep") "Symbol") (.opCall .ne (.var "sep") (.sym "__sr_unset"))) (.opCall .eq (.var "limit") (.sym "__sr_unset"))) (.raiseC "TypeError" (.str "no implicit conversion of Symbol into Integer")) .nil) (.seq (.ite (.andOp (.isA (.var "sep") "Integer") (.opCall .ne (.var "limit") (.sym "__sr_unset"))) (.raiseC "TypeError" (.str "no implicit conversion of Integer into String")) .nil) (.ite (.andOp (.orOp (.orOp (.orOp (.opCall .eq (.var "sep") (.sym "__sr_unset")) (.isA (.var "sep") "NilClass")) (.isA (.var "sep") "String")) (.isA (.var "sep") "Integer")) (.orOp (.orOp (.opCall .eq (.var "limit") (.sym "__sr_unset")) (.isA (.var "limit") "NilClass")) (.isA (.var "limit") "Integer"))) .nil (.send .nil "%oom:a line separator or a limit of this kind" []))))
 
 /-- `module Files__sr` の `def self.dir_key(x, at)` -/
 def Files__sr.«self.dir_key» : MethodDef where
@@ -2116,6 +2116,11 @@ theorem Files__sr.«self.join_eq» (call : Callee) : denote call PrivateKeyFile.
 def Files__sr.«self.separator» (call : Callee) : RubyM Value := do
   let _ ← if (← andM (do andM (do isAM "Symbol" (← var "sep")) (do binopM call .ne (← var "sep") (← symLit "__sr_unset"))) (do binopM call .eq (← var "limit") (← symLit "__sr_unset"))).truthy then (do
       raiseCM "TypeError" (← strLit "no implicit conversion of Symbol into Integer")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do isAM "Integer" (← var "sep")) (do binopM call .ne (← var "limit") (← symLit "__sr_unset"))).truthy then (do
+      raiseCM "TypeError" (← strLit "no implicit conversion of Integer into String")
     ) else (do
       pure .nil
     )

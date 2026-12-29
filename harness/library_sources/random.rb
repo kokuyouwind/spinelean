@@ -27,7 +27,7 @@ class Random__sr_v
   end
   def __sr_random_state = [@seed, @at]
   def bytes(n)
-    raise(TypeError, "no implicit conversion of nil into Integer") if n.nil?
+    raise(TypeError, "no implicit conversion of nil into Integer") if n.is_a?(NilClass)
     __sr_out_of_model("Random#bytes with a size that is not an Integer") unless n.is_a?(Integer)
     raise(ArgumentError, "negative string size (or size too big)") if n < 0
     s = "".b

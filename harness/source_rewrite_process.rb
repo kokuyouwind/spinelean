@@ -19,8 +19,14 @@ module SourceRewrite
       RLIMIT_CPU: 0, RLIMIT_FSIZE: 1, RLIMIT_DATA: 2, RLIMIT_STACK: 3, RLIMIT_CORE: 4, RLIMIT_RSS: 5, RLIMIT_NPROC: 6, RLIMIT_NOFILE: 7, RLIMIT_MEMLOCK: 8, RLIMIT_AS: 9,
       RLIMIT_SIGPENDING: 11, RLIMIT_MSGQUEUE: 12, RLIMIT_NICE: 13, RLIMIT_RTPRIO: 14, RLIMIT_RTTIME: 15
     }.freeze
-    # プロセス番号が名前の一部になりうるもの（harness/random_record.rb の PLACES と同じ）
+    # プロセス番号が名前の一部になりうるもの
     PLACES = /\b(?:File|Dir|IO|FileUtils|Tempfile|Tmpdir|Pathname|open|UNIXServer|UNIXSocket)\b/n
+
+    # 書き換えた文面 text が、時計の列からプロセス番号を取り出すか。記録する側（harness/random_record.rb）に、環境変数で渡す
+    def self.drawn(text)
+      t = text.b
+      { "pid" => "#{PREFIX}process_id(#{PREFIX}clock.shift)", "ppid" => "#{PREFIX}parent_id()" }.filter_map { |k, v| k if t.include?(v) }.join(" ")
+    end
 
     private
 

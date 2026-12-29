@@ -118,9 +118,9 @@ module SourceRewrite
       asked = n.predicate
       return unless body&.size == 1 && (n.is_a?(Prism::IfNode) ? n.subsequent : n.else_clause).nil? && one_name(asked) && one_name(body[0]) && one_name(asked) == one_name(body[0]) && unread?(n)
 
-      helper = case [n, body[0].receiver.name, body[0].name, asked.name]
-               in [Prism::IfNode, :File, :delete | :unlink, :exist? | :file?] then :cleared
-               in [Prism::UnlessNode, :Dir, :mkdir, :exist? | :directory?] then :made
+      helper = case [n, body[0].receiver.name, body[0].name, asked.receiver.name, asked.name]
+               in [Prism::IfNode, :File, :delete | :unlink, :File, :exist? | :file?] then :cleared
+               in [Prism::UnlessNode, :Dir, :mkdir, :Dir | :File, :exist? | :directory?] then :made
                else return
                end
       (@helpers ||= []) << :"#{PREFIX}#{helper}?"

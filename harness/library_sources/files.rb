@@ -1479,7 +1479,9 @@ module Files__sr
       unslashed(x)
       $__sr_files[k] = nil
     end
-    !at(x).nil?
+    d = at(x)
+    __sr_out_of_model("deleting a directory as a file") if d == :dir
+    !d.nil?
   end
   # `Dir.mkdir(x) unless Dir.exist?(x)` の問い合わせ。はじめにあったかがわからない x は、中身のわからないディレクトリにする
   def self.__sr_made?(x)
@@ -1714,6 +1716,7 @@ module Files__sr
   def self.__sr_same(x) = x
   def self.separator(sep, limit)
     raise(TypeError, "no implicit conversion of Symbol into Integer") if sep.is_a?(Symbol) && sep != :__sr_unset && limit == :__sr_unset
+    raise(TypeError, "no implicit conversion of Integer into String") if sep.is_a?(Integer) && limit != :__sr_unset
     __sr_out_of_model("a line separator or a limit of this kind") unless (sep == :__sr_unset || sep.nil? || sep.is_a?(String) || sep.is_a?(Integer)) && (limit == :__sr_unset || limit.nil? || limit.is_a?(Integer))
   end
   def self.gets_chomp(o, sep = :__sr_unset, limit = :__sr_unset)

@@ -213,7 +213,9 @@ end
 def run_cruby_recorded(src, input: ProgramInput.new, timeout: nil)
   record = "#{src}.draws"
   FileUtils.rm_f(record)
+  text = RequiredFiles.read(src)
+  drawn = text.b.match?(/\$\$|\bp?pid\b/n) ? SourceRewrite::ProcessPass.drawn(SourceRewrite.apply(text)) : ""
   got = run_process([CRUBY, "-r", File.join(__dir__, "random_record.rb"), src, *input.args], stdin_data: input.stdin, timeout:,
-            env: { "LC_ALL" => "C.UTF-8", "RANDOM_RECORD" => record, **input.env.to_h, **input.zone_env })
+            env: { "LC_ALL" => "C.UTF-8", "RANDOM_RECORD" => record, "RANDOM_RECORD_PROCESS" => drawn, **input.env.to_h, **input.zone_env })
   [got, input.with(**(File.exist?(record) ? JSON.parse(File.read(record), symbolize_names: true) : { random: [], clock: [] }))]
 end

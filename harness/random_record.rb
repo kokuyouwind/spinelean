@@ -170,14 +170,14 @@ module RandomRecord
 
     def ppid
       ours = RandomRecord.program?(caller_locations(1, 1), "ppid")
-      super.tap { |n| CLOCK << n if ours && !SOURCE.match?(PLACES) }
+      super.tap { |n| CLOCK << n if ours && DRAWN.include?("ppid") }
     end
   end
 
-  # プロセス番号は、代わりの定義がはじめに1度だけ取り出す（harness/source_rewrite_process.rb）。ファイルを使うプログラムでは取り出さない
-  PLACES = /\b(?:File|Dir|IO|FileUtils|Tempfile|Tmpdir|Pathname|open|UNIXServer|UNIXSocket)\b/n
-  SOURCE = LINES.map { |l| l.sub(/^\s*#.*/n, "") }.join.freeze
-  CLOCK << Process.pid if SOURCE.match?(/\$\$|\bProcess\.pid\b/n) && !SOURCE.match?(PLACES)
+  # プロセス番号は、代わりの定義がはじめに1度だけ取り出す。取り出すプログラムかは、書き換えた文面から呼び出し側が決めて渡す
+  # （harness/source_rewrite_process.rb の ProcessPass.drawn）
+  DRAWN = ENV.delete("RANDOM_RECORD_PROCESS").to_s.split.freeze
+  CLOCK << Process.pid if DRAWN.include?("pid")
 
   # ファイルの時刻・番号・持ち主と、起動したときの umask。代わりの定義（harness/library_sources/files.rb）は、もう知っている値を聞かれても
   # 列を1つ進めるので、ここでも聞かれるたびに書く。`File.world_readable?` は、何もなければ何も聞かない

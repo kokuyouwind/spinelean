@@ -112,7 +112,9 @@ module SourceRewrite
       return super unless files?
 
       all = @root.statements.body
-      all[all.rindex { |c| placed?(c) } + 1] || raise(GiveUp)
+      # 開き直しにも FilePass が印を付けるので、FilePass が置いた中で最後の、名前に `__sr` の付くクラスの後にする
+      last = all.rindex { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name.end_with?("__sr") && placed?(c) }
+      all[last + 1] || raise(GiveUp)
     end
 
     # 前の段が置いた代わりのクラスの中か

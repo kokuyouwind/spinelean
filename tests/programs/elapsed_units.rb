@@ -14,3 +14,4 @@ rescue ArgumentError => e
 end
 p Signal.signame(15), Signal.signame(2.9), Signal.signame(100)
 p Signal.list["KILL"], Process::WNOHANG
+puts %q{$$ is only text here}

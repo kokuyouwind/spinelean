@@ -8,7 +8,8 @@ def __sr_clock_next
 end
 
 def __sr_clock_as(n, unit)
-  return n / 1000000000.0 if unit.nil? || unit == :float_second
+  __sr_out_of_model("the unit of a clock that is an object of the program") unless unit.is_a?(NilClass) || unit.is_a?(FalseClass) || unit.is_a?(TrueClass) || unit.is_a?(Symbol) || unit.is_a?(String) || unit.is_a?(Integer) || unit.is_a?(Array) || unit.is_a?(Hash)
+  return n / 1000000000.0 if unit.is_a?(NilClass) || unit == :float_second
   return n / 1000000.0 if unit == :float_millisecond
   return n / 1000.0 if unit == :float_microsecond
   return n.div(1000000000) if unit == :second
@@ -16,13 +17,12 @@ def __sr_clock_as(n, unit)
   return n.div(1000) if unit == :microsecond
   return n if unit == :nanosecond
   __sr_out_of_model("the unit :hertz of a clock") if unit == :hertz
-  __sr_out_of_model("the unit of a clock that is an object of the program") unless unit == false || unit == true || unit.is_a?(Symbol) || unit.is_a?(String) || unit.is_a?(Integer) || unit.is_a?(Array) || unit.is_a?(Hash)
   raise(ArgumentError, "unexpected unit: #{unit}")
 end
 
 def __sr_int_arg(x)
   return x if x.is_a?(Integer) && x >= -2147483648 && x <= 2147483647
-  raise(TypeError, "no implicit conversion from nil to integer") if x.nil?
+  raise(TypeError, "no implicit conversion from nil to integer") if x.is_a?(NilClass)
   raise(TypeError, "no implicit conversion of true into Integer") if true == x
   raise(TypeError, "no implicit conversion of false into Integer") if false == x
   raise(TypeError, "no implicit conversion of #{x.class} into Integer") if x.is_a?(String) || x.is_a?(Symbol) || x.is_a?(Array) || x.is_a?(Hash)

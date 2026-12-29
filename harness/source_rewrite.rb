@@ -87,8 +87,10 @@ module SourceRewrite
 
   # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
+    # いくつかのファイルを合わせた文面かで、`File.read(__FILE__)` の読み方が変わる
+    merged = defined?(RequiredFiles) && RequiredFiles.merged?(source)
     key, out = @last
-    key, out = @last = [[source.dup, source.encoding, passes, @text_kept], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes, @text_kept]
+    key, out = @last = [[source.dup, source.encoding, passes, @text_kept, merged], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes, @text_kept, merged]
     out == source ? source : out.dup
   end
 
