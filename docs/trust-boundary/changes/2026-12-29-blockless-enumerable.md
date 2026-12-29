@@ -67,3 +67,4 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 - `harness/library_sources/range_values.rb`: 終わりのない文字列の範囲は、次の文字列を、ブロックを呼ぶ前に作る
 - 検査の土台 `harness/enum_makers_prelude.rb`: 書き換えが置く `__sr_yielder` などの CRuby での定義（信頼する基盤ではない）
 - 検査: `enum-maker-check`（`harness/enum_maker_check.rb`）
+- `harness/rewrite_mix_check.rb`: 組み込みのクラスを開き直したために CRuby の `require` が壊れて LoadError になる組み合わせは、比べない
