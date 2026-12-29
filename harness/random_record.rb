@@ -219,7 +219,8 @@ module RandomRecord
       end
     end
   end
-  IO.prepend(handles)
+  # 代わりの IO を置かないプログラムは、番号を列から取らない（harness/source_rewrite_check.rb が渡す）
+  IO.prepend(handles) unless DRAWN.include?("nohandles")
   Dir.prepend(Module.new { define_method(:fileno) { ours = RandomRecord.program?(caller_locations(1, 1), "fileno"); super().tap { |v| CLOCK << v if ours } } })
   File.singleton_class.prepend(noting[TIMES + BITS - [:mode]])
   FileTest.singleton_class.prepend(noting[%i[world_readable? world_writable?]])
