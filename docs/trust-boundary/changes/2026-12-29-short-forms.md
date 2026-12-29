@@ -29,6 +29,6 @@
 - `ast.rb` の `tilde_call`: `$~` を読むところの `x =~ y` は、x が nil なら `$~` を変えずに nil
 - `ast.rb` の `exc_message_read?`: 捕まえた例外の変数と同じ名前の、ブロックの引数は別の変数
 - `ast_implicit.rb`・`source_rewrite_defined.rb`・`ast.rb` の `super_uses_block?`・
-  `source_rewrite_core_bases.rb`・`source_rewrite_random.rb`: 決定の記録の「直した、前からの違う値」の終わりの5つ
+  `source_rewrite_core_bases.rb`・`source_rewrite_random_draws.rb`: 決定の記録の「直した、前からの違う値」の終わりの5つ
 
 確かめているのは `harness/short_form_check.rb`・`harness/changed_programs.rb`・`harness/rewrite_mix_check.rb`。
