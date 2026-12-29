@@ -82,6 +82,15 @@ STREAM_PRELUDE = "Object.send(:remove_const, :IO)\nclass IO; def to_i = @out ? 1
 FILE_PRELUDE = "require \"stringio\"\nrequire \"set\"\n%i[File Dir].each { |c| Object.send(:remove_const, c) }\n" \
                "module Kernel; alias __sr_old_to_s to_s; def to_s = respond_to?(:__sr_library) ? __sr_out_of_model(\"to_s\") : __sr_old_to_s; end\n"
 ERRNO_PRELUDE = "%i[Errno SystemCallError].each { |c| Object.send(:remove_const, c) }\n"
+# 本物の IO・File のメソッドの名前。名前を変数で渡した `respond_to?` には、意味論（harness/respond_names.rb）と同じに、本物の名前で答える
+REAL_METHODS = { "IO" => IO, "File" => File }.transform_values { |c| c.instance_methods.map(&:to_s) + %w[nonblock nonblock= nonblock?] }.freeze
+RESPOND_PRELUDE = <<~RUBY
+  REAL__sr = { "IO" => IO, "File" => File }.transform_values(&:instance_methods)
+  module Kernel
+    alias __sr_old_respond_to? respond_to?
+    def respond_to?(m, all = false) = __sr_old_respond_to?(m, all) || (__sr_old_respond_to?(:__sr_library) && REAL__sr[self.class.name].to_a.include?(m.to_sym))
+  end
+RUBY
 # 代わりの同期クラス（harness/library_sources/sync.rb）の値を文字列にするところも、意味論と同じように対象外で止める
 SYNC_PRELUDE = %w[Mutex ConditionVariable Queue].map { |c| "class Thread__sr_#{c}; def to_s = __sr_out_of_model(\"to_s\"); def inspect = __sr_out_of_model(\"inspect\"); end\n" }.join
 # 意味論は、`Hash#find` に渡す lambda を対象外で止める（Method を lambda に直すと、CRuby では値の渡り方が変わる）
@@ -121,8 +130,9 @@ def preludes(dir, src)
   file = code.include?("class FileData__sr") ? ["--disable=gems,did_you_mean,error_highlight,syntax_suggest", "-r", File.join(dir, "file_prelude.rb")] : []
   errno = code.include?("class SystemCallError < StandardError; end") ? ["-r", File.join(dir, "errno_prelude.rb")] : []
   sync = code.include?("class Thread__sr_") ? ["-r", File.join(dir, "sync_prelude.rb")] : []
+  tms = code.include?("class Tms < Struct.new(") ? ["-r", File.join(dir, "tms_prelude.rb")] : []
   lambdas = code.include?("def #{SourceRewrite::PREFIX}as_proc(") ? ["-r", File.join(dir, "lambda_prelude.rb")] : []
-  ["-r", INPUT_PRELUDE, *thread, *stream, *file, *errno, *sync, *lambdas, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
+  ["-r", INPUT_PRELUDE, *thread, *stream, *file, *errno, *sync, *tms, *lambdas, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
 # record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
@@ -172,15 +182,21 @@ def outside?(a, b)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
   return true if b[2].include?("can't iterate from Time::v")
 
-  # 代わりの IO にない io/nonblock のメソッド。意味論は、`require "io/nonblock"` か、このメソッドの呼び出しを対象外にする
-  return true if b[1] != 0 && b[2].match?(/\Aundefined method 'nonblock[=?]?' for an instance of IO\b/) && a[0].start_with?(b[0])
+  # 代わりの IO・File に置いていない、本物にはあるメソッド（io/nonblock のものも）。意味論は、組み込みの名前のないメソッドを対象外にする
+  return true if b[1] != 0 && a[0].start_with?(b[0]) && b[2] =~ /\Aundefined method '(.*?)' for an instance of (IO|File)\b/ && REAL_METHODS[$2].include?($1)
+  # ファイルを使うプログラムに残った `require "ostruct"` など。意味論は `require` を対象外にする
+  return true if b[1] != 0 && a[0].start_with?(b[0]) && b[2].start_with?("cannot load such file -- ")
+
   # 自分を含む配列の `puts`。書き換えが足す flatten は、意味論では対象外で止まる
   return true if b[1] != 0 && b[2].start_with?("tried to flatten recursive array") && a[0].start_with?(b[0])
 
   la, lb = a[0].lines, b[0].lines
   i = lb.each_index.find { |k| lb[k] != la[k] }
-  !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x/)
+  !i.nil? && lb[i].match?(/#<[A-Z][\w:]*:0x|can't iterate from Time::v/)
 end
+
+# 書き換えの後に残った標準入出力に、開き直した IO のメソッドを送ったか。残ったものを読むところで、意味論は対象外で止まる
+def left_stream?(new, a, b) = b[1] != 0 && a[0].start_with?(b[0]) && b[2].match?(/\Aundefined method '.*?' for an instance of IO\b/) && new.b.match?(/\$std(?:in|out|err)\b|\bSTD(?:IN|OUT|ERR)\b/n)
 
 # Struct の段だけの違い。自分を中に持つ Struct の比較は意味論では燃料切れ、`dig` のないオブジェクトの dig は対象外で止まり、違う値は出ない
 def struct_stop?(a, b) = b[1] != 0 && b[2].match?(/\Astack level too deep|\Aundefined method 'dig' for /) && a[0].start_with?(b[0])
@@ -221,7 +237,7 @@ def check(dir, f, skip, how, warm: true)
   return [true, true, false, nil] if a && a == b
   return check(dir, f, skip, how, warm: false) if warm
 
-  return [true, true, true, nil] if a && b && (outside?(a, b) || (how == :structs && struct_stop?(a, b)))
+  return [true, true, true, nil] if a && b && (outside?(a, b) || left_stream?(new, a, b) || (how == :structs && struct_stop?(a, b)))
   return [true, true, true, nil] if a.nil? || (wrong.nil? && a != run_text(dir, f, src, streams))
 
   al, bl = [a, b].map { |x| x.nil? ? ["（時間切れ）"] : x[0].lines + ["exit #{x[1]}", x[2]] }
@@ -233,8 +249,9 @@ results = Dir.mktmpdir("source-rewrite") do |dir|
   File.write(File.join(dir, "pattern_prelude.rb"), PATTERN_PRELUDE)
   File.write(File.join(dir, "thread_prelude.rb"), THREAD_PRELUDE)
   File.write(File.join(dir, "stream_prelude.rb"), STREAM_PRELUDE)
-  File.write(File.join(dir, "file_prelude.rb"), FILE_PRELUDE)
+  File.write(File.join(dir, "file_prelude.rb"), RESPOND_PRELUDE + FILE_PRELUDE)
   File.write(File.join(dir, "errno_prelude.rb"), ERRNO_PRELUDE)
+  File.write(File.join(dir, "tms_prelude.rb"), "Process.send(:remove_const, :Tms)\n")
   File.write(File.join(dir, "sync_prelude.rb"), SYNC_PRELUDE)
   File.write(File.join(dir, "lambda_prelude.rb"), LAMBDA_PRELUDE)
   pipes = Array.new(opts[:jobs]) do |i|

@@ -36,7 +36,7 @@ module SourceRewrite
       return if reads.empty?
       raise GiveUp if code.match?(HIDDEN) || @nodes.any?(Prism::DefinedNode)
       raise GiveUp if code.match?(/\brespond_to\?/n) && code.match?(/:errno\b/n)
-      raise GiveUp if !code.include?("class FileData__sr") && code.gsub(PLACED, "").match?(REAL)
+      raise GiveUp if !code.include?("class FileData__sr") && (code.gsub(PLACED, "").match?(REAL) || code.match?(/\.reopen\b/n))
 
       reads.each { |n| n.name == :Errno ? number(n) : parent_class(n) }
       used = ERRORS.keys & reads.filter_map { |n| @parent[n].name if n.name == :Errno }

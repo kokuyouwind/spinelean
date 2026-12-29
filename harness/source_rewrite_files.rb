@@ -587,7 +587,7 @@ module SourceRewrite
     def own_names?
       @nodes.any? do |n|
         case n
-        when Prism::ClassNode, Prism::ModuleNode then models.include?(n.name)
+        when Prism::ClassNode, Prism::ModuleNode then n.constant_path.slice.match?(/\b(?:File|IO|Dir|Constants)\b/)
         when Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantPathWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantOperatorWriteNode
           t = n.respond_to?(:target) ? n.target.slice : n.name.to_s
           t.match?(/\b(?:File|IO|Dir|Constants)\b/)
