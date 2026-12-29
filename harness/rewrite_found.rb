@@ -1259,5 +1259,8 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   puts f(+"abc")
   def g(lo, hi, m) = (lo..hi).each_with_index.filter_map { |x, i| raise IndexError if i >= m; x + i if x % 2 == 0 }
   p g(1, 4, 9)
+  #---
+  x = 5.0e-324
+  puts "%f|%.0f|%+f|%012f|%.2f" % [x, x, -x, x, 1542.448764181419]
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
