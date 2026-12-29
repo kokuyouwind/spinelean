@@ -7,9 +7,9 @@
 | 一致 | 1414 | 83.9% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 0 | 0.0% |
-| fuel 切れ | 7 | 0.4% |
-| 意味論の対象外 | 186 | 11.0% |
-| 読めない | 79 | 4.7% |
+| fuel 切れ | 8 | 0.5% |
+| 意味論の対象外 | 184 | 10.9% |
+| 読めない | 80 | 4.7% |
 | 合計 | 1686 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -45,8 +45,8 @@
 | NilClass#%oom:Kernel method binding without a receiver with N argument | 3 |
 | NilClass#%oom:Prism::DefNode with N argument | 3 |
 | NilClass#%oom:an instance variable name that is not in this file with N argument | 3 |
-| NilClass#%oom:argument Prism::KeywordHashNode with N argument | 3 |
 | NilClass#%oom:constant method Ractor.current with N argument | 3 |
+| NilClass#%oom:pack of non-ASCII bytes into an ASCII-only buffer with N argument | 3 |
 | NilClass#%oom:rescue class SyntaxError | 3 |
 | NilClass#%oom:& on a constant receiver with N argument | 2 |
 | NilClass#%oom:Kernel method require without a receiver with N argument | 2 |
