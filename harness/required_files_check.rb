@@ -147,6 +147,19 @@ module RequiredFilesCheck
 
     [:read, nil]
   end
+
+  # つなげた文面と同じ内容のふつうのファイルを先に書き換えても、つなげた文面の `File.read(__FILE__)` にその内容を渡さないか（渡すと実物と違う）。違いの説明か nil
+  def reused(dir)
+    path = File.join(dir, "reused.rb")
+    File.write(path, "puts 1 if __FILE__ == $0\nputs File.read(__FILE__)\n")
+    plain = "puts 1 if true\nputs File.read(__FILE__)\n"
+    return "#{path}: ふつうのファイルの `File.read(__FILE__)` を書き換えない" if SourceRewrite.apply(plain) == plain
+
+    text = RequiredFiles.read(path)
+    return "#{path}: つなげた文面が思ったものと違う\n#{text}" if text != plain
+
+    "#{path}: 先に書き換えた、同じ内容のファイルの答えを使い回した" if SourceRewrite.apply(text) != text
+  end
 end
 
 opts = { seed: 1, count: 300 }
@@ -155,7 +168,9 @@ OptionParser.new do |o|
   o.on("--count N", Integer) { opts[:count] = _1 }
 end.parse!
 
+reused = nil
 results = Dir.mktmpdir("required-files") do |dir|
+  reused = RequiredFilesCheck.reused(dir) if ARGV.empty?
   jobs = Queue.new
   if ARGV.empty?
     opts[:count].times { |i| jobs << [RequiredFilesCheck.write(Random.new(opts[:seed] * 100_000 + i), File.join(dir, i.to_s)), File.join(dir, i.to_s)] }
@@ -169,7 +184,7 @@ results = Dir.mktmpdir("required-files") do |dir|
   Array.new(done.size) { done.pop }
 end
 
-bad = results.filter_map(&:last)
+bad = [*reused, *results.filter_map(&:last)]
 puts bad.first(5)
 n = results.map(&:first).tally
 puts "required-files-check: #{results.size} 本のうち、つなげて動かした #{results.size - n[:kept].to_i - n[:left].to_i} 本（意味論でも一致 #{n[:read].to_i} 本、途中で対象外 #{n[:stopped].to_i} 本、読めない #{n[:same].to_i} 本）、" \

@@ -719,7 +719,7 @@ module SourceRewrite
     # 起動したファイルの文面。名前の形をした文字が残らないように、全部を番号で書く
     def own_text
       return "nil" unless mentioned.intersect?(CONTENTS)
-      raise GiveUp if @counter.original.nil? || (defined?(RequiredFiles) && RequiredFiles.merged?(@counter.original)) || @counter.original.bytesize > 65_536
+      raise GiveUp if @counter.original.nil? || SourceRewrite.merged?(@counter.original) || @counter.original.bytesize > 65_536
 
       "\"#{@counter.original.each_byte.map { |b| format("\\x%02x", b) }.join}\""
     end
