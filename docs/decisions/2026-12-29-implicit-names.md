@@ -46,13 +46,14 @@ Spinel のテスト約17,000本を動かして、main の 79a10c44（PR #622 ま
 - 一致していたのに一致しなくなったテスト: 0件。`cmethod_chain_reachability.rb` は、ほかの処理と一緒に動かすと制限の20秒を超えることが
   ある。79a10c44 でも約18秒かかるテストで、単独で動かすと一致する
 
-見直しの間に、main にも前からあった違う値を5種類直した。同じ値を出すか、対象外で止まる。
+見直しの間に、main にも前からあった違う値を6種類直した。同じ値を出すか、対象外で止まる。
 
 - `method_missing` を持つオブジェクトの `freeze`・`dup`・`clone`
 - `to_ary` を持つオブジェクトを渡した `"%d" % x`
 - 自作の `respond_to?` を持つオブジェクトの `inspect`（CRuby 4.0 は `instance_variables_to_inspect` があるかを尋ねる）
 - キーワード引数を取る `method_missing` に行く `x[1]`・`x + 1` など
 - `==` を持ち `<=>` を持たないオブジェクトを渡した `Rational#clamp`（CRuby は `lo <=> hi` の中で `==` を呼ぶ）
+- Range を継承したクラスの `initialize` の中の `super(first, last)` の値（CRuby は nil）
 
 ## 残り
 
