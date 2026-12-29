@@ -40,12 +40,14 @@ module Port__sr
   def self.line(o, s) = s.empty? ? o.write("\n") : s.end_with?("\n") ? o.write(s) : two(o, s, "\n")
   def self.lines(o, xs)
     o.write("\n") if xs.empty?
-    xs.each { |x| item(o, x, 0) }
+    xs.each { |x| item(o, x, []) }
   end
-  def self.item(o, x, depth)
-    __sr_out_of_model("puts of a deeply nested Array") if depth > 100
+  # outer は、いま要素を出している途中の配列。その中にまた出てきたら [...]
+  def self.item(o, x, outer)
+    __sr_out_of_model("puts of a deeply nested Array") if outer.size > 100
     if x.is_a?(Array)
-      x.each { |y| item(o, y, depth + 1) }
+      return line(o, "[...]") if outer.any? { |y| y.equal?(x) }
+      x.each { |y| item(o, y, outer + [x]) }
     else
       line(o, "#{x}")
     end
@@ -82,7 +84,7 @@ module Port__sr
   # xs は、書式に当てはめた1つの文字列。printf を持つのは IO と StringIO だけで、ほかは private な Kernel#printf の NoMethodError
   def self.printf_on(o, xs)
     return print_to(o, xs) if __SR_STREAM__
-    o.printf(xs[0])
+    o.printf("%s", xs[0])
   end
   def self.puts_to(o, xs)
     return o.__sr_puts(*xs) if __SR_PUTS__

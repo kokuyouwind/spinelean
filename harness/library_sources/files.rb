@@ -243,9 +243,14 @@ class IO
   def __sr_fill(to)
     @version = @data.version if @ahead <= @pos
     @ahead = @pos if @ahead < @pos
+    __sr_await(to, @ahead < to || @ahead == @pos)
     n = @data.io.size
     @ahead = @ahead + 8192 > n ? n : @ahead + 8192 while @ahead < to || (@ahead == @pos && @ahead < n)
   end
+  # 位置 to までを、届くまで待って読む。ソケットだけが、届いているかを数える（sockets.rb）
+  def __sr_await(to, more) = nil
+  # 先に読んだ分が残っているか
+  def __sr_buffered? = @ahead > @pos
   def __sr_as_text(s) = @binary && s ? s.b : s
   def __sr_writing
     raise(IOError, "closed stream") if @closed
@@ -255,7 +260,8 @@ class IO
     @ahead = 0
   end
   def __sr_put(s)
-    return s.bytesize if @data.null
+    # 空の書き込みは、位置も中身も変えない
+    return s.bytesize if @data.null || s.empty?
     @data.__sr_meta_written unless @pipe
     io = @data.io
     at = @appends || @pipe ? io.size : @pos
@@ -364,10 +370,12 @@ class IO
     __sr_out_of_model("reading with a length of this kind") unless n.is_a?(Integer) && n.abs < 4611686018427387904
     raise(ArgumentError, "#{negative}") if n.negative?
   end
+  def __sr_certain(n) = nil
   # n バイトまで読む。先読みがあれば、それだけを返す
   def __sr_part(n)
     @data.io.seek(@pos)
-    n = @ahead - @pos if @ahead > @pos && n > @ahead - @pos
+    n = @ahead - @pos if __sr_buffered? && n > @ahead - @pos
+    __sr_certain(n)
     s = @data.io.read(n)
     @pos = @data.io.pos
     s
@@ -403,6 +411,7 @@ class IO
     io = __sr_reading
     __sr_out_of_model("reading more than a pipe has before its writer is closed") if @pipe && !@peer.closed? && io.size - @pos < n
     return __sr_give("".b, buf) if n.zero?
+    __sr_await(@pos + n, false)
     # 先読みが足りなければ、続きもまとめて先に読む
     __sr_fill(@pos + n > io.size ? io.size : @pos + n) if @ahead > @pos && @pos + n > @ahead
     s = io.read(n)
@@ -436,7 +445,7 @@ class IO
     __sr_out_of_model("sysread of 0 bytes into a String") if n.zero? && buf
     return "".b if n.zero?
     __sr_reading
-    raise(IOError, "sysread for buffered IO") if @ahead > @pos
+    raise(IOError, "sysread for buffered IO") if __sr_buffered?
     __sr_out_of_model("reading an empty pipe before its writer is closed") if __sr_nothing?
     __sr_some(n, buf)
   end
@@ -1795,7 +1804,7 @@ module Files__sr
       return nil
     end
     return o.print(xs[0]) if o.respond_to?(:printf)
-    o.printf(xs[0])
+    o.printf("%s", xs[0])
   end
   def self.print_on(o, xs)
     if o.is_a?(IO)
