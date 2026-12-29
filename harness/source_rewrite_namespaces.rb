@@ -646,9 +646,13 @@ module SourceRewrite
       raise GiveUp if n.statements.body.size > 1 || heredocs_in?(last)
 
       old = @edits[last]
-      v = temp
+      value = -> { old ? instance_exec(&old) : inner(last) }
+      # クラスの関数の self は、文字列ではない
+      return @edits[last] = -> { unhidden("\"\#{".b + instance_exec(&value) + "}\"".b) } if last.is_a?(Prism::SelfNode) && enclosing(last, Prism::DefNode)&.receiver.is_a?(Prism::SelfNode)
+
       # String は、もう1度式展開に入れると、バイト列の文字列が UTF-8 になる
-      @edits[last] = -> { unhidden("((#{v} = ".b + (old ? instance_exec(&old) : inner(last)) + ").is_a?(String) ? #{v} : \"\#{#{v}}\")".b) }
+      v = temp
+      @edits[last] = -> { unhidden("((#{v} = ".b + instance_exec(&value) + ").is_a?(String) ? #{v} : \"\#{#{v}}\")".b) }
     end
 
     # インスタンスメソッドの中の `name` で、このファイルの def か attr_reader が定義するもの
