@@ -55,6 +55,15 @@ theorem replace_run {mode : IntMode} {a b : Nat} {xs ys : List Value} {st : St} 
     simp [arrGetF, arrGet, this]
   rw [e, hb']
 
+/-- `Array.new(n, v)` の長さ（`nil.%conv("%array_size", n)`）は、2^30 以下ならそのまま。 -/
+theorem array_size_run (call : Callee) {n : Nat} (hn : n ≤ 2 ^ 30) (c : Ctx) (st : St) :
+    dispatch call .nil "%conv" [.str "%array_size", .int n] c st = (.ok (.int n), st) := by
+  have h64 : inInt64 (n : Int) = true := (inInt64_iff _).2 (by omega)
+  have h1 : ¬ ((n : Int) < 0) := by omega
+  have h2 : ¬ ((n : Int) > aryMaxSize) := by simp only [aryMaxSize]; omega
+  have h3 : ¬ (1073741824 < (n : Int)) := by omega
+  simp [dispatch, dispatchO, convO, convKind, convToARecv, nilConvO, h64, h1, h2, h3]
+
 /-- **`Array.new(n)` が呼ぶ `ZeroFilled#initialize` は、作りかけの配列を `0` が `n` 個の配列にする**（`n` は 2^30 以下）。 -/
 theorem initialize_call (ms : Methods) (hf : ms.find? "__sr_init_Array_1" = some ZeroFilledRows.«__sr_init_Array_1») (n : Nat)
     (hn : n ≤ 2 ^ 30) (k : Nat) (c : Ctx) (st : St) {o : Nat} {xs : List Value} (ho : arrGet st.heap o = some xs) :
@@ -76,6 +85,8 @@ theorem initialize_call (ms : Methods) (hf : ms.find? "__sr_init_Array_1" = some
     simp [RubyM.bind_run, lit_run h0, var_run, Env.lookup, arrLit, allocO, assign_run, Env.set]
     simp only [show List.lookup "size" [("value", Value.int 0), ("__sr_o", .ref "Array" o), ("size", .int n)] = some (.int n) by rfl,
       show List.lookup "__sr_o" [("value", Value.int 0), ("__sr_o", .ref "Array" o), ("size", .int n)] = some (.ref "Array" o) by rfl]
+    simp only [strLit, show evalStr "%array_size" = .ok (.str "%array_size") by rfl, liftE_ok, bindO_ok, show List.lookup "size" [("value", Value.int 0), ("__sr_o", .ref "Array" o), ("size", .int n)] = some (.int n) by rfl]
+    rw [array_size_run _ hn, bindO_ok]
     rw [show binop .mul (.ref "Array" st.heap.length) (.int n) c _ = _ from ht]
     simp only [allocO, bindO_ok, List.append_assoc, List.cons_append, List.nil_append, List.flatten_replicate_singleton]
     have hr : arrGet (st.heap ++ [.arr [.int 0], .arr (List.replicate n (Value.int 0))]) (st.heap ++ [HeapObj.arr [.int 0]]).length =

@@ -130,12 +130,12 @@ c "abc" * (2**63-1)
 = "abc" * -2**63
 = "abc" * (-2**63-1)
 = [1] * 2**63
-s [1] * (2**63-1)
+= [1] * (2**63-1)
 = [1] * -2**63
 = [1] * (-2**63-1)
 = [] * (2**63-1)
 = "" * (2**63-1)
-s [1,2] * (2**60)
+= [1,2] * (2**60)
 = s = +"abc" ;; s.setbyte(2**63, 1)
 c s = +"abc" ;; s.setbyte(0, 2**63+65)
 = s = +"abc" ;; s[2**63] = "x"
@@ -701,3 +701,79 @@ c x = ("a".."c").each_slice(2**60) ;; x.to_a
 c x = ("a".."c").each_cons(2**60) ;; x.to_a
 = x = (1..3).each_cons(2**60) ;; x.to_a
 c x = ("a".."c").each_slice(2**63-1) ;; x.to_a
+= n = 2**63 ;; Array.new(n)
+= n = 2**63-1 ;; Array.new(n)
+= n = -2**63-1 ;; Array.new(n)
+= n = -2**63-2 ;; Array.new(n)
+= n = 2**62 ;; Array.new(n)
+= n = 2**63 ;; Array.new(n, 7)
+= n = 2**63-1 ;; Array.new(n, 7)
+= n = -2**63-1 ;; Array.new(n, 7)
+= n = -2**63-2 ;; Array.new(n, 7)
+= n = 2**62 ;; Array.new(n, 7)
+= n = 2**63 ;; [1, 2].freeze.fill(0, n)
+= n = 2**63-1 ;; [1, 2].freeze.fill(0, n)
+= n = -2**63-1 ;; [1, 2].freeze.fill(0, n)
+= n = -2**63-2 ;; [1, 2].freeze.fill(0, n)
+= n = 2**62 ;; [1, 2].freeze.fill(0, n)
+= n = 2**63 ;; [1, 2].freeze.fill(0, n) { 1 }
+= n = 2**63-1 ;; [1, 2].freeze.fill(0, n) { 1 }
+= n = -2**63-1 ;; [1, 2].freeze.fill(0, n) { 1 }
+= n = -2**63-2 ;; [1, 2].freeze.fill(0, n) { 1 }
+= n = 2**62 ;; [1, 2].freeze.fill(0, n) { 1 }
+= n = 2**63 ;; [1, 2].fill(0, 1, n) { 1 }
+= n = 2**63-1 ;; [1, 2].fill(0, 1, n) { 1 }
+= n = -2**63-1 ;; [1, 2].fill(0, 1, n) { 1 }
+= n = -2**63-2 ;; [1, 2].fill(0, 1, n) { 1 }
+= n = 2**62 ;; [1, 2].fill(0, 1, n) { 1 }
+= n = 2**63 ;; [1, 2].fetch(n) { |i| [i] }
+= n = 2**63-1 ;; [1, 2].fetch(n) { |i| [i] }
+= n = -2**63-1 ;; [1, 2].fetch(n) { |i| [i] }
+= n = -2**63-2 ;; [1, 2].fetch(n) { |i| [i] }
+= n = 2**62 ;; [1, 2].fetch(n) { |i| [i] }
+c n = 2**63 ;; [1, 2].fill(9, (n..))
+c n = 2**63-1 ;; [1, 2].fill(9, (n..))
+c n = -2**63-1 ;; [1, 2].fill(9, (n..))
+c n = -2**63-2 ;; [1, 2].fill(9, (n..))
+= n = 2**62 ;; [1, 2].fill(9, (n..))
+= n = 2**63 ;; [1, 2].freeze.rotate!(n)
+= n = 2**63-1 ;; [1, 2].freeze.rotate!(n)
+= n = -2**63-1 ;; [1, 2].freeze.rotate!(n)
+= n = -2**63-2 ;; [1, 2].freeze.rotate!(n)
+= n = 2**62 ;; [1, 2].freeze.rotate!(n)
+= n = 2**63 ;; [1, 2].freeze.delete_at(n)
+= n = 2**63-1 ;; [1, 2].freeze.delete_at(n)
+= n = -2**63-1 ;; [1, 2].freeze.delete_at(n)
+= n = -2**63-2 ;; [1, 2].freeze.delete_at(n)
+= n = 2**62 ;; [1, 2].freeze.delete_at(n)
+c n = 2**63 ;; [1, 2].zip([3].each, n)
+c n = 2**63-1 ;; [1, 2].zip([3].each, n)
+c n = -2**63-1 ;; [1, 2].zip([3].each, n)
+c n = -2**63-2 ;; [1, 2].zip([3].each, n)
+= n = 2**62 ;; [1, 2].zip([3].each, n)
+= n = 2**63 ;; [3, 1].min(n)
+c n = 2**63-1 ;; [3, 1].min(n)
+= n = -2**63-1 ;; [3, 1].min(n)
+= n = -2**63-2 ;; [3, 1].min(n)
+c n = 2**62 ;; [3, 1].min(n)
+= n = 2**63 ;; [1, 2].inject(n, :+)
+c n = 2**63-1 ;; [1, 2].inject(n, :+)
+= n = -2**63-1 ;; [1, 2].inject(n, :+)
+= n = -2**63-2 ;; [1, 2].inject(n, :+)
+= n = 2**62 ;; [1, 2].inject(n, :+)
+= n = 2**63 ;; /l+/.match(nil, n)
+= n = 2**63 ;; /l+/.match?(nil, n)
+b n = 2**63 ;; /l+/.match(3, n)
+b n = 2**63 ;; /l+/.match?(3, n)
+= n = 2**63-1 ;; /l+/.match(nil, n)
+= n = 2**63-1 ;; /l+/.match?(nil, n)
+= n = 2**63-1 ;; /l+/.match(3, n)
+= n = 2**63-1 ;; /l+/.match?(3, n)
+= n = -2**63-1 ;; /l+/.match(nil, n)
+= n = -2**63-1 ;; /l+/.match?(nil, n)
+b n = -2**63-1 ;; /l+/.match(3, n)
+b n = -2**63-1 ;; /l+/.match?(3, n)
+= n = -2**63-2 ;; /l+/.match(nil, n)
+= n = -2**63-2 ;; /l+/.match?(nil, n)
+b n = -2**63-2 ;; /l+/.match(3, n)
+b n = -2**63-2 ;; /l+/.match?(3, n)

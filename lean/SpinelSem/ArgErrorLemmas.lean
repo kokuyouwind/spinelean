@@ -13,15 +13,13 @@ theorem argTypeErr?_exc {vs : List Value} : ∀ {steps : List (Nat × Nat)} {e :
   | [], _, h => by simp [argTypeErr?] at h
   | (i, k) :: rest, e, h => by
     unfold argTypeErr? at h
-    split at h
-    · split at h
-      · simp only [Option.map_eq_some_iff] at h
-        obtain ⟨s, _, rfl⟩ := h
-        exact ⟨_, _, rfl⟩
-      · split at h
-        · exact argTypeErr?_exc h
-        · cases h
-    · cases h
+    repeat' split at h
+    all_goals first
+      | cases h; done
+      | exact argTypeErr?_exc h
+      | (simp only [Option.map_eq_some_iff] at h
+         obtain ⟨s, _, rfl⟩ := h
+         exact ⟨_, _, rfl⟩)
 
 theorem argCountErr?_exc {c f : String} {n : Nat} {e : Error} (h : argCountErr? c f n = some e) : ∃ c m, e = .exc c m := by
   unfold argCountErr? at h
@@ -34,9 +32,8 @@ theorem argErr?_exc {c f : String} {vs : List Value} {e : Error} (h : argErr? c 
   unfold argErr? at h
   split at h
   · rename_i hc; cases h; exact argCountErr?_exc hc
-  · split at h
-    · exact argTypeErr?_exc h
-    · cases h
+  · repeat' split at h
+    all_goals first | cases h; done | exact argTypeErr?_exc h
 
 /-- `argErr?` で決まらなければ `d` の例外: Ruby の例外か、`d` そのもの。 -/
 theorem argErr?_getD (c f : String) (vs : List Value) (d : Error) :
