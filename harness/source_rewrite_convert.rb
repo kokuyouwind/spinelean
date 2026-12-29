@@ -56,6 +56,9 @@ module SourceRewrite
     # 変換の前に文字列の長さか中身を読むもの。変換が文字列を書き換えたら読まない
     BEFORE = %i[delete squeeze tr tr_s sub sub! gsub! strip lstrip rstrip strip! lstrip! rstrip! lines each_line rindex rpartition].freeze
 
+    # 文字の集まり（`a-z`）を並べて渡すもの
+    SETS = %i[count delete delete! squeeze squeeze! strip lstrip rstrip strip! lstrip! rstrip!].freeze
+
     # 正規表現を渡すと、要素と比べるときに要素を変換するもの
     PATTERNS = %i[grep grep_v any? all? none? one? slice_before slice_after].freeze
 
@@ -483,7 +486,10 @@ module SourceRewrite
       when :inject, :reduce
         # 記号で渡した演算子は、要素を引数にする
         raise GiveUp if as.any? { |a| !plain?(a) && as.size != 1 } || n.block.is_a?(Prism::BlockArgumentNode)
-      when :sum then n.receiver && spell_receiver(n)
+      when :sum
+        n.receiver && spell_receiver(n)
+        # String#sum の桁数
+        guard(n, as)
       when :pack
         return packed(n, as) if packed?(n, as)
 
@@ -622,7 +628,9 @@ module SourceRewrite
           turn = "#{ts[i]} = #{slots[i]}(#{r}, #{ts[i]}#{", #{args[beside(n.name, count, i)]}" if beside(n.name, count, i)})" if slots[i]
           # 範囲を越えた整数は、次の引数を変換する前に RangeError になる
           wide = "#{CV}_wide(#{r}, #{ts[i]})" if wides.include?(i)
-          [turn, wide].compact.join("; ").then { _1 unless _1.empty? }
+          # 文字の集まりを並べるメソッドは、1つずつ、変換してすぐに範囲（`c-a`）を調べる
+          set = "#{r}.is_a?(String) #{"&& !#{r}.empty? " if n.name.start_with?("delete")}&& \"x\".count(#{args[i]})" if ConvertTable::SETS.include?(n.name) && i < as.size - 1
+          [turn, wide, set].compact.join("; ").then { _1 unless _1.empty? }
         end
         back = turns.size > 1 && right&.any?
         # Hash の写しは、変換より先に作る

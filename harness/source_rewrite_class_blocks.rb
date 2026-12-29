@@ -47,7 +47,7 @@ module SourceRewrite
     # 元の名前の関数の本体。ブロックなしで呼ばれたら、引数の数を確かめてから、Proc の代わりに nil を渡して呼ぶ
     def plain_call(d, front)
       p = d.parameters
-      return STOP unless plain_parameters?(d)
+      return STOP if !plain_parameters?(d) || renamed?(d.name)
 
       least = required(d)
       most = p&.rest ? least + MOST : least + (p ? p.optionals.size : 0)
@@ -56,6 +56,14 @@ module SourceRewrite
       wrong = "#{xs}.size < #{least} ? raise(ArgumentError, \"wrong number of arguments (given \#{#{xs}.size}, expected #{least}+)\") : #{STOP}" if p&.rest && least.positive?
       calls = (least..most).map { |n| "#{xs}.size == #{n} ? #{new_name(d.name)}(#{Array.new(n) { "#{xs}[#{_1}]" }.insert(front, "nil").join(", ")}) : " }
       "block_given? ? #{STOP} : #{calls.join}#{wrong}"
+    end
+
+    # 別名か `super_method` から呼ばれると、下のクラスで定義し直した関数ではなく、この関数に着く
+    def renamed?(name)
+      code.match?(/\bsuper_method\b/n) || @nodes.of(Prism::AliasMethodNode, Prism::CallNode).any? do |n|
+        old = n.is_a?(Prism::AliasMethodNode) ? n.old_name : (n.arguments&.arguments&.at(1) if n.is_a?(Prism::CallNode) && n.name == :alias_method)
+        old && !(old.is_a?(Prism::SymbolNode) && old.unescaped != name.to_s)
+      end
     end
 
     def plain_parameters?(d) = (p = d.parameters).nil? || (p.keywords.empty? && p.keyword_rest.nil?)

@@ -187,6 +187,7 @@ module SourceRewrite
             raise(TypeError, "no implicit conversion of #{e.nil? ? "nil" : e.class} into String") if e.nil? || e.is_a?(Integer) || e.is_a?(Symbol)
             __sr_out_of_model("String.new with this encoding") unless e.class == Encoding
           end
+          String.new.force_encoding(e) if h.key?(:encoding)
           __sr_kw_size(h[:capacity]) if h.key?(:capacity)
           s = a.empty? ? String.new : String.new(a[0])
           h.key?(:encoding) ? s.force_encoding(e) : s

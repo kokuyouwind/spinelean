@@ -33,11 +33,18 @@ FrozenError、整数・Symbol・nil は読むと nil になる。
   外のメソッドを終わらせていた。そのような Proc のあるファイルの `Integer(x)` を、対象外で止める（`ast_implicit.rb`）
 - `["zz"].pack("M", buffer: b)` は b の全体を US-ASCII にするので、b に制御文字があると `inspect` が `"\x00"` になる。意味論は `"\u0000"` と
   見せていた。UTF-8 と見え方の違う中身なら、対象外で止める（`library_sources/pack.rb`）
+- String を継承したクラスの値を、`to_h`・`Hash[…]`・`transform_keys`・`invert` でキーにすると、CRuby はその値をそのままキーにするが、意味論では
+  ふつうの String の写しになっていた。同じ中身の値があれば、対象外で止める（`source_rewrite_core.rb`）
+- `to_str` を持つ値を2つ以上渡した `count`・`delete`・`squeeze` は、1つ目が `"c-a"` のような誤った範囲なら、2つ目を変換する前に例外になる。
+  1つ変換するごとに調べるようにした（`source_rewrite_convert.rb`）
+- `"ab".sum(x)` の x が `to_int` を持つと、変換せずに TypeError にしていた。対象外で止める（`source_rewrite_convert.rb`）
+- `String.new(capacity: "a", encoding: "a")` の例外が、エンコーディングの名前の誤りより先に capacity の誤りになっていた（`source_rewrite_keyword_calls.rb`）
 
-2つめは、足したランダムな差分テスト `harness/mark_stop_check.rb` で見つけた。
+足したランダムな差分テスト `harness/mark_stop_check.rb`、全部流した `harness/convert_check.rb`、`harness/changed_programs.rb` で見つけた。
 
 ## 残り
 
+- `[3, 1, 2].freeze[-9] = 5` は、CRuby では IndexError が先、意味論では FrozenError（前からの違う値。`Eval.lean` を変える別の変更で直す）
 - `define_method` で作る本体、まだ代入していない定数、private なメソッドの `Object#method`、`*x` の個数の上限を越える形（3〜6本ずつ）
 - `String.try_convert`、`String#step`、`bytesplice` の2つの引数の変換（意味論が要るか、1本だけ）
 - Enumerator の印（33 本）は、別の変更で扱う

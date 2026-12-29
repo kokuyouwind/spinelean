@@ -19,7 +19,7 @@ class MarkStopCase
 
   def initialize(rng) = @rng = rng
 
-  def source = HEAD + send(pick(%i[value_ivars value_ivars held_names records records conversions conversions packs packs setters class_blocks class_blocks subclass_errors steps lookups lambdas jumps]))
+  def source = HEAD + send(pick(%i[value_ivars value_ivars held_names records records conversions conversions packs packs setters class_blocks class_blocks subclass_errors steps lookups lambdas jumps string_keys]))
 
   private
 
@@ -294,6 +294,21 @@ class MarkStopCase
       #{lines(4) { "try { l.call(#{pick(given)}) }" }}
       #{lines(3) { "try { m.call(#{pick(given)}) }" }}
       try { l.nope }
+    RUBY
+  end
+
+  # --- String を継承したクラスの値が Hash のキーになる形 ---
+
+  def string_keys
+    made = ["[[k, 1], [q, 2]].to_h", "[q, k].to_h { |x| [x, 1] }", "Hash[k, 1]", "{ a: 1, b: 2 }.transform_keys { |x| x == :a ? #{pick(%w[k q])} : \"z\" }", "{ a: k, b: q }.invert", "{ q => 1 }.to_h", "[[q, k]].to_h", "[q].zip([k]).to_h", "{ \"m\" => k }"]
+    <<~RUBY
+      class Key < String
+        def tag = :key
+      end
+      k = Key.new("#{pick(%w[a q z])}")
+      q = +"q"
+      #{lines(5) { "try { h = #{pick(made)}; [h, h.keys.map { |x| x.class }, h.values.map { |x| x.class }] }" }}
+      p k.tag, k.class, q.class
     RUBY
   end
 

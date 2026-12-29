@@ -1348,6 +1348,8 @@ module SourceRewrite
         raise GiveUp if code.match?(/\b(?:group_by|tally|Set|to_set|compare_by_identity)\b/n)
 
         @string_keys = @nodes.filter_map { |n| open_key(n) }
+        raise GiveUp if @nodes.grep(Prism::BlockArgumentNode).any? { |b| b.expression.is_a?(Prism::SymbolNode) && MAKES_KEYS.include?(b.expression.unescaped.to_sym) }
+        @made_hashes = @nodes.grep(Prism::CallNode).select { |n| MAKES_KEYS.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) || n.name == :[] && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Hash }
         # キーになった値は写しなので、元の値と同じではない
         raise GiveUp if !@string_keys.empty? && @nodes.grep(Prism::CallNode).any? { |n| n.name == :equal? }
       end
@@ -1367,6 +1369,9 @@ module SourceRewrite
       end
     end
 
+    # 渡した値をキーにした Hash を作る、組み込みのメソッド
+    MAKES_KEYS = %i[to_h transform_keys transform_keys! invert].freeze
+
     # 書いた値でない、Hash のキー（配列の添字のこともある）
     def open_key(n)
       key = n.is_a?(Prism::AssocNode) ? n.key : (n.is_a?(Prism::CallNode) && %i[[]= store].include?(n.name) ? n.arguments&.arguments&.first : nil)
@@ -1380,6 +1385,12 @@ module SourceRewrite
 
         was = @edits[x]
         @edits[x] = -> { "#{PREFIX}key(#{was ? instance_exec(&was) : inner(x)})" }
+      end
+      (@made_hashes || []).each do |x|
+        raise GiveUp if heredocs_in?(x)
+
+        was = @edits[x]
+        @edits[x] = -> { "#{PREFIX}keyed(#{was ? instance_exec(&was) : inner(x)})" }
       end
     end
 
@@ -1553,6 +1564,10 @@ module SourceRewrite
       out = (error || []) + order.map { |k| "def #{PREFIX}is_#{k}(r) = r.is_a?(#{base.(k)}) && $#{PREFIX}all_#{k}.any? { |v| v.equal?(r) }" }
       out += order.map { |k| "def #{PREFIX}tag_#{k}(r); #{order.select { |u| @subs[k] <= @subs[u] }.map { |u| "$#{PREFIX}all_#{u} << r" }.join("; ")}; r; end" }
       out << "def #{PREFIX}array(a) = a.is_a?(Array) ? a + [] : Array.new(a)" if @arrays
+      if @made_hashes&.any?
+        # 組み込みのメソッドは String のキーを写すので、継承したクラスの値だったかは、同じ中身の値があるかで見る
+        out << "def #{PREFIX}keyed(h); #{PREFIX}out_of_model(\"a subclass of String as a key of a Hash\") if h.is_a?(Hash) && (#{order.select { |k| @subs[k] <= String }.map { |k| "$#{PREFIX}all_#{k}.any? { |v| h.key?(v) }" }.join(" || ")}); h; end"
+      end
       if @string_keys&.any?
         # `[]=` を自分で定義したクラスがあれば、キーは写さずにそのメソッドへ渡る
         out << "def #{PREFIX}key(v) = #{order.select { |k| @subs[k] <= String }.map { |k| "#{PREFIX}is_#{k}(v) && !v.frozen? ? #{@groups.key?(:[]=) || key_watched? ? "#{PREFIX}out_of_model(\"a subclass of String as a key of a Hash\")" : "#{tagged_copy(k, "v + \"\"").sub("ivars_to(r,", "ivars_to(v,")}.freeze"} : " }.join}v"
