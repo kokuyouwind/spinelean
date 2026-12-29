@@ -36,14 +36,24 @@ Spinel のテストのうち 164 本が、オブジェクトの表示・並べ�
 
 ## 見つけて直した違う値
 
-どれも、この変更を作る途中で、新しい `enum-maker-check` が見つけた。
+新しい `enum-maker-check` と、既存の検査が見つけた。
 
 - Product の `each { … }` は、受け手でなく nil を返す
 - `respond_to?(:next)` は、Chain と Product では false
 - Chain のブロックの値は、つないだものの `each` にそのまま返る
 - Lazy の段は、ブロックの値を写していない。ブロックの値を使う Enumerator から `lazy` を作る形は、対象外で止める
+- 凍結した配列への `a[-9] = 5`（添字1つ、先頭より前）は、CRuby では FrozenError でなく IndexError。CRuby は、小さい整数の添字の代入を
+  近道（`vm_opt_aset`）で処理し、そこでは凍結より先に添字を調べる。`a[-9, 1] = 5`・`a[2**70] = 5` と、`send`・`a.[]=(*[-9, 5])`・
+  Method の値・Array を継承したクラスの値では、凍結が先。Spinel はいつも凍結が先。意味論は、この違いを `frozenStoreName` で写す。
+  読む側は `send` などを `a[i] = v` に直して読むので、`freeze` のあるファイルで負の添字になったら、対象外で止める（`sent_index`）
+- String の `sum` に、`to_int` を持つオブジェクトを渡すと、TypeError になっていた。対象外で止める
 
-RESULTS
+## 結果
+
+- Spinel のテストの一致は 10,695 本から COUNT 本。10,695 は、数え直しの 10,562 に、その後の2つの変更の 71 本と 62 本を足した数。違う値はない
+- 対象にした 164 本のうち、残りの多くは、別の理由でも止まる（下の「残り」）
+- 仕様の例: `Specs/SealedSlots`（凍結した配列への代入が、添字によって IndexError か FrozenError になる）、`Specs/RelayOrder`（`chain` でつないだ順）、
+  `Specs/NumberLines`（代わりのクラスがなくなり、意味論の Enumerator についての証明になった）
 
 ## 残り
 

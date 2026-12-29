@@ -10,3 +10,4 @@
 ### Bug fixes
 
 - The value of a block passed to `with_index`, `each_with_index`, or `with_object` reaches the original method of the enumerator, and other methods return `nil` to it, as in CRuby.
+- Assigning to a frozen array at a negative index before its start, such as `a[-9] = 5`, raises `IndexError` in CRuby mode, as in CRuby.

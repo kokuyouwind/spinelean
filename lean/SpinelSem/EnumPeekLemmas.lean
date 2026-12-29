@@ -495,7 +495,8 @@ theorem enum_rewind {ms : Methods} {k a : Nat} {r m g : Value} {c : Ctx} {st : S
       St.setHeap, isAM, isAVH, r1, r2, r3, r4, hr.1, hr.2, hs, hs', fieldsGet_set_self hal, lit_run (fits_zero' _), selfVal, evalSelf,
       liftE]
     refine ⟨⟨_, fieldsGet_set_self hal _, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun q hq => by simp [Ne.symm hq]⟩
-    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek, enumrSnap, enumrSnapLen, enumrFeedAt] at hrecv hmeth harg ⊢
+    all_goals simp only [enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrPeek, enumrSnap, enumrSnapLen, enumrFeedAt,
+      enumrLive, enumrHeld, enumrCutAt, enumrCutAcc, enumrCutRewound] at hrecv hmeth harg ⊢
     all_goals simp [env_lookup_set_ite, hrecv, hmeth, harg, Value.truthy]
 
 /-! ## 配列の Enumerator への当てはめ -/
@@ -593,10 +594,13 @@ theorem range_enum_pack_stops {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool
                       (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
   have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
     cases c.mode <;> rfl
-  simp only [enumrKinds, List.map, List.tail] at hcs
+  rw [show enumrKinds = ("each", false, false) :: enumrKinds.tail from rfl]
+  simp only [List.map_cons, List.cons_append, enumrCallE_each]
+  generalize List.map (enumrCallE true) enumrKinds.tail ++ _ = rest
+  generalize List.map (fun k : String × Bool × Bool => [CasePat.sym k.fst]) enumrKinds.tail = pats at hcs ⊢
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth, hcs]
   simp only [denoteList, pickM]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_range]
@@ -646,6 +650,29 @@ theorem range_packSeq {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : Li
   subst hh
   exact range_enum_pack_stops hms y st J Q hf hrecv hmeth hfuel hJ h0 hy
 
+/-- Range の Enumerator は、`enumrRunE` では回し直さない。 -/
+theorem enumrOwnRun_range {h : Heap} {a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)}
+    (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x) : enumrOwnRun h a = false := by
+  have hal := fieldsGet_lt hf
+  obtain ⟨n, hn⟩ : ∃ n, h.length = n + 1 := ⟨h.length - 1, by omega⟩
+  unfold enumrOwnRun
+  rw [hn]
+  have hF : fieldsGetF h a = some fs := by simp only [fieldsGetF, hf]
+  have hl : fs.lookup "@%recv" = some (.range lo up x) := by
+    rw [env_lookup_eq] at hrecv
+    change List.lookup "@%recv" fs = _
+    cases h' : List.lookup "@%recv" fs with
+    | none => simp [enumrRecv, h'] at hrecv
+    | some v => simpa [enumrRecv, h'] using hrecv
+  simp only [enumrRoot?, hF, hl]
+  cases fs.lookup "@%meth" with
+  | none => rfl
+  | some v => cases v <;> rfl
+
+theorem dispatch_ownRun (T : Callee) (a : Nat) (c : Ctx) (st : St) :
+    dispatch T .nil "%conv" [.str "%own_run", .ref "Enumerator" a] c st = (.ok (.bool (enumrOwnRun st.heap a)), st) := by
+  rfl
+
 /-- Range の `each` の Enumerator の `%next_ok` は nil を返し、状態を変えない。 -/
 theorem range_enum_nextOk {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)} {c : Ctx} {st : St}
     (hms : EnumrFree ms) (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x) :
@@ -667,7 +694,9 @@ theorem range_enum_nextOk {ms : Methods} {k a : Nat} {lo up : Int} {x : Bool} {f
   have i4 : isAV (Value.range lo up x) "StringIO" = false := by rfl
   have r5 : ("String" ∈ reservedClassNames) = True := by simp; decide
   have i5 : isAV (Value.range lo up x) "String" = false := by rfl
-  simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5]
+  have ho := enumrOwnRun_range hf hrecv
+  simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5, denoteArgs_cons, denoteArgs_nil, denote, dispatch_ownRun, selfVal, evalSelf,
+    liftE, List.lookup, ho, Value.truthy, selfKey, rubym]
 
 theorem range_nextOkNil {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x) :
