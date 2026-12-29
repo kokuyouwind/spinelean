@@ -990,7 +990,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     # 出したクラスの名前の見えるところを、もう直してあるか
     @names_back = @rewritten && source.b.include?("def #{SourceRewrite::NamespacePass::NAMES_BACK} = nil;")
@@ -4258,12 +4258,27 @@ module SpinelAst
     return node.(lhs, rhs) unless op == "+" && adds_enumerators?
 
     # `Enumerator#+` は受け手のメソッドを呼ぶ。ほかの受け手は、ふつうの `+`
-    left, right = %w[l r].map { |x| "%plus_#{x}#{@plus_count = @plus_count.to_i + 1}" }
-    l, r = [left, right].map { |name| { t: "var", name: } }
-    { t: "seq", first: { t: "assign", name: left, value: lhs },
-      second: { t: "seq", first: { t: "assign", name: right, value: rhs },
-                second: { t: "if", cond: { t: "is_a", recv: l, class: "Enumerator" }, then: { t: "send", recv: l, name: "+", args: [r] }, else: node.(l, r) } } }
+    with_held(lhs, rhs) do |l, r|
+      { t: "if", cond: { t: "is_a", recv: l, class: "Enumerator" }, then: { t: "send", recv: l, name: "+", args: [r] }, else: node.(l, r) }
+    end
   end
+
+  # 式を順に1度だけ評価して内部の変数に入れ、その変数を読む式を渡す
+  def with_held(*exprs)
+    names = exprs.map { "%held_#{@held_count = @held_count.to_i + 1}" }
+    names.zip(exprs).reverse.inject(yield(*names.map { |name| { t: "var", name: } })) do |rest, (name, value)|
+      { t: "seq", first: { t: "assign", name:, value: }, second: rest }
+    end
+  end
+
+  # 数の列（ArithmeticSequence）を作る書き方があるか
+  def makes_sequences?
+    @makes_sequences = find_nodes(@pass_root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && n.block.nil? && (n.name == :step || n.name == :% && literal_receiver(n.receiver).is_a?(Prism::RangeNode)) }.any? if @makes_sequences.nil?
+    @makes_sequences
+  end
+
+  # 引数もブロックもない `xs.rindex`・`h.transform_keys` は、受け手が組み込みの cls なら Enumerator
+  BARE_ENUMERATORS = { "rindex" => "Array", "transform_keys" => "Hash" }.freeze
 
   # 配列を渡す `fmt % ary` の左辺。`%` の二項演算が配列の中身を読むのは、左辺がヒープの String のときだけなので、右辺が
   # 配列かもしれず、左辺が文字列かもしれないなら、左辺を `dup` する（数なら同じ値で、ほかの値は `%` の NoMethodError が同じ）。右辺を評価する間に左辺の文字列を書き換えられる形は、`dup` だと
@@ -5871,6 +5886,15 @@ module SpinelAst
     elsif node.receiver.is_a?(Prism::SelfNode) && Object.private_method_defined?(name) && !%w[initialize method_missing].include?(name) && !(@ctx && @ctx[:members].include?(name))
       # `self.puts(x)` は private のメソッドも呼べる。評価器は受け手が `self` と書いたものかを知らない
       { t: "send", recv: { t: "nil" }, name: "%oom:self.#{name}", args: [] }
+    elsif args.empty? && node.block.nil? && !node.safe_navigation? && (cls = BARE_ENUMERATORS[name])
+      with_held(recv) do |r|
+        { t: "if", cond: { t: "is_a", recv: r, class: cls }, then: conv_call("%to_enum_core", r, { t: "sym", v: name }), else: { t: "send", recv: r, name:, args: [] } }
+      end
+    elsif %w[[] slice].include?(name) && args.size == 1 && !%w[int str sym range].include?(args[0][:t]) && !node.safe_navigation? && makes_sequences?
+      with_held(recv, args[0]) do |r, a|
+        { t: "if", cond: { t: "if", cond: { t: "is_a", recv: r, class: "Array" }, then: { t: "is_a", recv: a, class: "Enumerator" }, else: { t: "false" } },
+          then: { t: "send", recv: r, name: "%aref_seq", args: [a] }, else: { t: "send", recv: r, name:, args: [a] } }
+      end
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }

@@ -12424,7 +12424,7 @@ def aseqMethods : Methods :=
    enumMethod "Array" "%aseq_size" [] [] aseqSizeE,
    enumMethod "Array" "%aseq_first" [] [] aseqFirstE,
    enumMethod "Array" "%aseq_last" [cmpA] [enumOptU] aseqLastE,
-   enumMethod "Array" "[]" [cmpA] [] aryArefSeqE, enumMethod "Array" "slice" [cmpA] [] aryArefSeqE]
+   enumMethod "Array" "%aref_seq" [cmpA] [] aryArefSeqE]
 
 /-! #### ArithmeticSequence でない Enumerator の `size`（docs/decisions/2026-12-07-enumerator-size.md）
 
@@ -12884,8 +12884,8 @@ def builtinEnumPlainNames : String → List String
       "to_set",
       -- docs/decisions/2026-12-15-range-cycle-slice.md（パターンの `slice_before`・`slice_after`）
       "%slice_before", "%slice_after",
-      -- docs/decisions/2026-12-29-blockless-enumerable.md（`rindex` は `aryBareRindex`）
-      "map!", "collect!", "select!", "filter!", "keep_if", "reject!", "delete_if", "sort_by!", "bsearch", "bsearch_index", "rfind",
+      -- docs/decisions/2026-12-29-blockless-enumerable.md（ブロックなしの `rindex` は読む側が Enumerator を作る）
+      "%aref_seq", "map!", "collect!", "select!", "filter!", "keep_if", "reject!", "delete_if", "sort_by!", "bsearch", "bsearch_index", "rfind",
       -- docs/decisions/2026-12-15-enumerator-lazy.md（内部の配列のメソッド）
       "%lazy_e", "%by_n_to_a",
       -- docs/decisions/2026-12-15-array-cycle-combination.md（ブロックなしは Enumerator か `to_h`）
@@ -12932,13 +12932,6 @@ def builtinEnumPlainNames : String → List String
 /-- 組み込みのクラス `c` のメソッド `f` の呼び出し（`blk` はブロックつきか）を Enumerable の本体に渡すか。 -/
 def enumFallback (c f : String) (blk : Bool) : Bool :=
   (if blk then builtinEnumBlockNames c else builtinEnumPlainNames c).contains f
-
-/-- ブロックも引数もない `rindex`（Enumerator）と `transform_keys` か、`xs[(a..b).step(n)]` か。ほかの引数があれば組み込みのメソッドのまま。 -/
-@[simp] def bareEnumrName (f : String) (vs : List Value) : Bool :=
-  match vs with
-  | [] => f == "rindex" || f == "transform_keys"
-  | [.ref "Enumerator" _] => f == "[]" || f == "slice"
-  | _ => false
 
 /-- Integer の Range のブロックなしの `min(n)`・`max(n)`（引数があるとき）を Range の本体（`rangeMinM`・`rangeMaxM`）に渡すか。
 引数のない `min`・`max` は `evalSend`（`rangeMin`・`rangeMax`）のまま。 -/
@@ -21867,12 +21860,12 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   | .ref c a =>
     -- 組み込みのメソッドが扱わない Enumerable のメソッドは、Enumerable の本体（`builtinEnumTable`）
     if c = "Array" then
-      (if enumFallback "Array" f false || bareEnumrName f vs then inv (methodKey "Array" f) (v :: vs) st
+      (if enumFallback "Array" f false then inv (methodKey "Array" f) (v :: vs) st
        -- ユーザーのクラスのオブジェクトの配列の `min`・`max`・`sort`（`aryObjSendO`）
        else if f = "min" ∨ f = "max" ∨ f = "sort" ∨ f = "sort!" ∨ f = "%sort_by" ∨ f = "%obj_cmp" then aryObjSendO mode inv a f vs st
        else if isArrSearch f then arrSearchO mode inv a f vs st
        else arraySendO mode a f vs st)
-    else if c = "Hash" then (if enumFallback "Hash" f false || bareEnumrName f vs then inv (methodKey "Hash" f) (v :: vs) st else if ownKeyArg st.heap vs then hashOwnKeyO inv a f vs st else hashSendO a f vs st)
+    else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else if ownKeyArg st.heap vs then hashOwnKeyO inv a f vs st else hashSendO a f vs st)
     else if c = "Proc" then procSendO inv a f vs st
     -- 書き換えできる String
     else if c = "String" then strRefSendO mode inv a f vs st

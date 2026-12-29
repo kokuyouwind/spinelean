@@ -2898,7 +2898,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
     by_cases hA : c = "Array"
     · subst hA
       simp only [ite_true] at h ⊢
-      by_cases hf : (enumFallback "Array" f false || bareEnumrName f vs) = true
+      by_cases hf : enumFallback "Array" f false = true
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -2915,7 +2915,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       by_cases hH : c = "Hash"
       · subst hH
         simp only [ite_true] at h ⊢
-        by_cases hf : (enumFallback "Hash" f false || bareEnumrName f vs) = true
+        by_cases hf : enumFallback "Hash" f false = true
         · simp only [hf, ite_true] at h ⊢
           exact hi _ _ _ h
         · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -3031,7 +3031,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
     by_cases hA : c = "Array"
     · subst hA
       simp only [ite_true] at h ⊢
-      by_cases hf : (enumFallback "Array" f false || bareEnumrName f vs) = true
+      by_cases hf : enumFallback "Array" f false = true
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -3048,7 +3048,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       by_cases hH : c = "Hash"
       · subst hH
         simp only [ite_true] at h ⊢
-        by_cases hf : (enumFallback "Hash" f false || bareEnumrName f vs) = true
+        by_cases hf : enumFallback "Hash" f false = true
         · simp only [hf, ite_true] at h ⊢
           exact hi _ _ _ h
         · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
