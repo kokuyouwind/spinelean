@@ -45,9 +45,9 @@ Enumerator を返す。文面に書いた形は対象外で止めていたが、
 
 ## 一緒に直したこと
 
-- `printf` を持つか分からない値に渡す文字列を、もう一度書式として読まないように、`printf("%s", s)` の形で渡す（前の PR のレビューの指摘）。
-  違う結果になるプログラムは見つかっていない
 - `block-argument-check` は、自作のクラスの既定の `to_s` が表示する番地を、書き換えの前後でそのまま比べていた。番地は起動ごとに変わるので、
   `run_cruby` などと同じ形にそろえてから比べる（`harness/rewrite_output.rb`）
+- `source-rewrite-check` は、代わりの IO を置かないプログラムでも、`fileno` の値を時計の列に記録していた。書き換えた後は番号を列から取らないので、
+  後の時刻がずれて違いに見えた。そういうプログラムでは記録しない（`harness/random_record.rb`）
 
 見つけた形は `harness/rewrite_found.rb` と `file-check` の決まったプログラムに足した。
