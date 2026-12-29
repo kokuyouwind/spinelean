@@ -19,3 +19,4 @@
 - Lazy stages of an enumerator that yields two values, such as `xs.each_with_index.lazy.map { |v, i| ... }`, now receive both values in a file with a class that defines `to_ary`.
 - A name that `defined?(name = value)` turns into a local variable is no longer read as a method call. This form now stops as unsupported.
 - `super` no longer loses the block when the parent method is redefined later without one. This form is no longer read.
+- `([a, b]).max` with parentheses now calls `<=>` in the same order as `[a, b].max` in a file with a subclass of `Numeric`.

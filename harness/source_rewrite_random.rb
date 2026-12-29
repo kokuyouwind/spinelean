@@ -97,7 +97,7 @@ module SourceRewrite
 
       @nodes.of(Prism::DefNode, Prism::SymbolNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode).any? do |n|
         case n
-        when Prism::DefNode then NAMES.include?(n.name)
+        when Prism::DefNode then NAMES.include?(n.name) || n.name == :nil? # 足す関数が `nil?` を呼ぶ
         when Prism::SymbolNode then NAMES.include?(n.unescaped.to_sym)
         when Prism::ClassNode, Prism::ModuleNode then %w[Random Kernel Array].include?(n.constant_path.slice.delete_prefix("::"))
         when Prism::ConstantWriteNode then n.name == :Random

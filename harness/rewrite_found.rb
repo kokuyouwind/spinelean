@@ -1287,5 +1287,19 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   p Item.new(5).cut
   def price(n) = n * 100
   p price(3)
+  #---
+  class Money < Numeric
+    attr_reader :cents
+    def initialize(cents) = @cents = cents
+    def <=>(other) = (puts "#{cents} <=> #{other.cents}"; cents <=> other.cents)
+  end
+  a, b = Money.new(1), Money.new(2)
+  p (([a, b]).max).cents, [a, b].max.cents
+  #---
+  class NilClass
+    def nil? = size
+  end
+  r = Random.new(3)
+  p r.rand(5) == Random.new(3).rand(5)
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

@@ -118,7 +118,7 @@ module SourceRewrite
           named = []
           each_node(from.is_a?(Prism::DefNode) ? [from.parameters, from.body].compact : [from], into_defs: false) do |n|
             named << (n.name == :new ? :initialize : n.name) if n.is_a?(Prism::CallNode)
-            named << n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped
+            named << n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped&.valid_encoding?
             out[n] = true if from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].none? { |d| !stmts.include?(d) } && (stmts.include?(from) || !made[n.name] && !made[:*]) && !given?(n.name, top: stmts.include?(from))
           end
           named.each { |k| defs[k].each { |d| todo << d } unless seen[k] || !defs.key?(k); seen[k] = true }
@@ -137,7 +137,7 @@ module SourceRewrite
       return [] unless n.is_a?(Prism::CallNode) && !SENDS.include?(n.name)
 
       args = (n.arguments&.arguments || []).flat_map { |a| a.is_a?(Prism::ArrayNode) ? a.elements : [a] }
-      names = args.filter_map { |a| a.unescaped&.to_sym if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+      names = args.filter_map { |a| a.unescaped.to_sym if (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped&.valid_encoding? }
       return [*names, :*] if %i[define_method alias_method attr attr_reader attr_accessor].include?(n.name) && args.size != names.size
 
       names
