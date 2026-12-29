@@ -568,7 +568,13 @@ module SourceRewrite
       value && [c, value.to_s]
     end
 
-    def constant_text(value) = value.start_with?('"') ? "(-#{value})" : value
+    # 凍結した文字列。`-` を定義し直すファイルでは使えない
+    def constant_text(value)
+      return value unless value.start_with?('"')
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :-@ }
+
+      "(-#{value})"
+    end
 
     # ほかに代わりのクラスの要る使い方がなければ、定数だけを値にする
     def constants_only

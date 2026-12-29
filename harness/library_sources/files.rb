@@ -97,6 +97,7 @@ class FileData__sr
   def folder = @folder
   # 長さを変える。伸びた所は 0 のバイト
   def resize(n)
+    __sr_self_known
     __sr_meta_written
     if n > @io.size
       @io.seek(@io.size)

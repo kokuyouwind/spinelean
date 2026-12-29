@@ -366,17 +366,27 @@ module SourceRewrite
         v = m.is_a?(Prism::MultiWriteNode) && m.rest.nil? && m.value.is_a?(Prism::ArrayNode) && m.value.elements.none?(Prism::SplatNode) ? m.value.elements[m.lefts.index { _1.equal?(n) } || -1] : nil
         raise GiveUp if v.nil?
 
-        unless writable?(v)
-          # 右の値が全部変数なら、先に確かめても同じ
-          raise GiveUp unless m.value.elements.all? { |x| variable?(x) || stream(x) }
+        if writable?(v) then @edits[n] = -> { name }
+        else
+          raise GiveUp unless m.value.elements.all? { |x| variable?(x) || stream(x) } && m.lefts.all? { |x| x.is_a?(Prism::GlobalVariableTargetNode) || x.is_a?(Prism::LocalVariableTargetNode) || x.is_a?(Prism::InstanceVariableTargetNode) }
 
           @checked = true
-          @edits[v] = -> { "Port__sr.check(#{inner(v)}, \"#{n.name == :$stderr ? "$stderr" : "$stdout"}\")" }
+          @edits[m] = -> { in_turn(m) }
         end
-        @edits[n] = -> { name }
       elsif writable?(n.value) then @edits[n] = -> { "#{name} = #{text(n.value)}" }
       else @edits[n] = -> { "#{name} = Port__sr.check((#{text(n.value)}), \"#{n.name == :$stderr ? "$stderr" : "$stdout"}\")" }
       end
+    end
+
+    # 複数代入を1つずつの代入にする。`write` を持たない値で止まるとき、左にあるものはもう代入されている
+    def in_turn(m)
+      t = temp
+      sets = m.lefts.each_with_index.map do |x, i|
+        next "#{x.slice} = #{t}[#{i}]" unless x.is_a?(Prism::GlobalVariableTargetNode) && NAMES.key?(x.name)
+
+        "$#{PREFIX}#{NAMES[x.name]} = Port__sr.check(#{t}[#{i}], \"#{x.name == :$stderr ? "$stderr" : "$stdout"}\")"
+      end
+      "(#{t} = #{inner(m.value)}; #{sets.join("; ")}; #{t})"
     end
 
     def variable?(n) = n.is_a?(Prism::LocalVariableReadNode) || n.is_a?(Prism::InstanceVariableReadNode)
