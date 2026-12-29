@@ -31,7 +31,8 @@
 - `source_rewrite_core_subclass.rb`: キーワードを取らない initialize に渡した `k: v` は、最後の引数の Hash になること
 - `source_rewrite_core_evals.rb`・`source_rewrite_method_table.rb`・`source_rewrite_own_names.rb`: 止める条件を、関わりのあるクラスだけに狭めた
 
-main に前からあった違う値を2つ直した。Object に `to_h` などを足したファイルで、Data の値にも Object のメソッドを呼んでいた。開いたクラスのメソッドの中の `self.puts(x)` を、
+main に前からあった違う値を3つ直した。Object に `to_h` などを足したファイルで、Data の値にも Object のメソッドを呼んでいた。開いたクラスのメソッドの中の `self.puts(x)` を、
 レシーバのある呼び出しとして NoMethodError にしていた（いまは読まない）。
+`dup` などの定義を足しただけで読む文面では、後に書いた def の NameError の条件（`EarlyNamePass`）がまだ付いていないのに、付いたものとして読んでいた（`harness/ast.rb`）。
 
 確かめているのは `harness/core_reopen_check.rb`（`--kind more`）・`harness/changed_programs.rb`・`harness/rewrite_mix_check.rb`。
