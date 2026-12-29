@@ -315,6 +315,11 @@ module SourceRewrite
         mods = cs.flat_map { |x| body_of(x) }.select { |x| x.is_a?(Prism::CallNode) && x.name == :include && x.receiver.nil? && x.location.start_offset < s.location.start_offset }.flat_map { |x| arguments(x) }
         return nil unless mods.all? { |m| m.is_a?(Prism::ConstantReadNode) }
 
+        # 上のクラスがもう混ぜているモジュールは、混ぜ直しても入らない
+        again = mods.to_h { |m| [m, above?(name, m)] }
+        return nil if again.value?(:unknown)
+
+        mods = mods.reject { |m| again[m] }
         givers = mods.flat_map { |m| mixed_in(m.name, old) || (return nil) }
         return givers[0] if givers.size == 1 && gives?(givers[0], old) && givers[0].location.start_offset < s.location.start_offset
         return nil if givers.any?
@@ -324,6 +329,30 @@ module SourceRewrite
         name = up&.name
       end
       nil
+    end
+
+    # クラス name が include する m を、上のクラスがその前に混ぜているか。後で混ぜるか、どのモジュールを混ぜたか決まらなければ :unknown
+    def above?(name, m)
+      seen = [name]
+      while (up = spaces[name]&.filter_map { |x| x.superclass if x.is_a?(Prism::ClassNode) }&.first)
+        return :unknown unless up.is_a?(Prism::ConstantReadNode)
+        return nil if seen.include?(name = up.name)
+
+        seen << name
+        calls = (spaces[name] || []).flat_map { |x| body_of(x) }.select { |x| x.is_a?(Prism::CallNode) && %i[include prepend].include?(x.name) && x.receiver.nil? }
+        found = calls.find { |x| arguments(x).any? { |a| !a.is_a?(Prism::ConstantReadNode) || a.name == m.name || brings?(a.name, m.name) } }
+        next if found.nil?
+        return found.location.start_offset < m.location.start_offset && arguments(found).all?(Prism::ConstantReadNode) ? true : :unknown
+      end
+    end
+
+    # モジュール k が、m を include しているか
+    def brings?(k, m, seen = [])
+      return false if seen.include?(k) || !spaces[k]
+
+      seen << k
+      used = spaces[k].flat_map { |b| body_of(b) }.select { |x| x.is_a?(Prism::CallNode) && %i[include prepend].include?(x.name) }.flat_map { |x| arguments(x) }
+      used.any? { |a| !a.is_a?(Prism::ConstantReadNode) || a.name == m || brings?(a.name, m, seen) }
     end
 
     # include したモジュール name の、old の定義の並び。ほかのモジュールを混ぜていれば nil

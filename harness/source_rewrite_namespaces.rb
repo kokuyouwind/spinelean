@@ -1352,6 +1352,8 @@ module SourceRewrite
         true
       end
 
+      def includes?(n) = n.is_a?(Prism::CallNode) && n.name == :include && n.receiver.nil?
+
       # 文が定義するクラス・モジュール・Struct の名前
       def defined_name(s)
         return s.constant_path.is_a?(Prism::ConstantReadNode) ? s.name : nil if space?(s)
@@ -1388,6 +1390,8 @@ module SourceRewrite
         old, new = [body, from.body].map { _1&.body || [] }
         return false if CORE_NAMES.include?(from.name)
         return false unless new.all? { movable?(_1, space?(to)) }
+        # 間の下のクラスが混ぜたモジュールは、上のクラスが先に混ぜていれば入らない
+        return false if from.is_a?(Prism::ClassNode) && new.any? { includes?(_1) } && @stmts[j + 1...i].any? { |s| s.is_a?(Prism::ClassNode) && s.superclass && descendants(s).any? { includes?(_1) } }
         return false unless unseen?(old, new, @stmts[j...i], from, j)
 
         line = one_line(from.body)
