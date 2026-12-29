@@ -63,6 +63,7 @@ module SpinelAst
         @file_classes = @classes.map { _1[:name] }
         @temps = 0
         @yields_one = one_value?
+        @handed = {}.compare_by_identity
       end
 
       def run
@@ -106,14 +107,7 @@ module SpinelAst
           ok = false if j[:t] == "yield" && j[:args].size != 1
           ok = false if j[:t] == "send" && %w[call () yield === [] curry arity parameters lambda? %splat].include?(j[:name]) && j[:args].size != 1 && j[:name] != "[]"
         end
-        ok && !lazy_pairs?
-      end
-
-      # 値を2つ渡す Enumerator を lazy にすると、段のブロックにも2つ渡る
-      def lazy_pairs?
-        found = []
-        nodes(@prog) { |j| found << j[:name] if j[:t] == "send" }
-        found.include?("%lazy_e") && found.intersect?(%w[each_with_index with_index each_with_object with_object each_pair])
+        ok
       end
 
       def im(kind, *args) = { t: "call", name: "%im", args: [{ t: "sym", v: kind }, *args] }
@@ -133,11 +127,21 @@ module SpinelAst
         end
       end
 
+      # 組み込みのメソッドや内部の呼び出し（`%lazy_e`・`%slice_when_e` など）に渡すブロック。値を1つずつ渡すとは限らない
+      def handed(args)
+        args.each do |a|
+          @handed[a] = true if a[:t] == "proc"
+          handed(a[:elems]) if a[:t] == "array"
+        end
+      end
+
       def deep(j) = j.to_h { |k, v| [k, v.is_a?(Hash) || v.is_a?(Array) ? walk(v) : v] }
 
       def node(j)
         case j[:t]
-        when "send" then send(deep(j))
+        when "send"
+          handed([j[:recv], *j[:args]]) if j[:name].start_with?("%")
+          send(deep(j))
         when "binop", "op_call"
           j = deep(j)
           return j if literal?(j[:rhs]) && !@hooks && !@defined.include?(j[:op]) || literal?(j[:lhs]) && literal?(j[:rhs])
@@ -173,8 +177,9 @@ module SpinelAst
           checked(j, b[:params] == ["%one"]) { _1 }
         when "call_block" then deep(block(j, j[:name], nil))
         when "proc"
-          deep(j[:lambda] ? j : block(j, nil, nil))
+          deep(j[:lambda] ? j : block(j, @handed.key?(j) ? "%" : nil, nil))
         when "send_proc"
+          handed([j[:block]]) unless ONE.include?(j[:name]) || @defined.include?(j[:name])
           j = deep(j)
           if @ary && FLAT.include?(j[:name])
             return oom("flat_map with a block given with &") unless j[:block][:t] == "proc" && !j[:block][:lambda]

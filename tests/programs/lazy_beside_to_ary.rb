@@ -9,3 +9,6 @@ p(pairs.lazy.map { |v, i| v + i }.to_a)
 p(pairs.lazy.with_index { |v, i| p [v, i] }.map { |v| v }.to_a)
 a, b = Pair.new
 p a, b
+n = 0
+[5, 1, 2].slice_when { |x, y| y < x }.each { |r| n += r.size }
+p n
