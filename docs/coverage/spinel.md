@@ -4,53 +4,53 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 10278 | 60.7% |
-| 不一致 | 1 | 0.0% |
-| 仕様差 | 34 | 0.2% |
-| fuel 切れ | 89 | 0.5% |
-| 意味論の対象外 | 2825 | 16.7% |
-| 読めない | 3694 | 21.8% |
+| 一致 | 10562 | 62.4% |
+| 不一致 | 0 | 0.0% |
+| 仕様差 | 35 | 0.2% |
+| fuel 切れ | 85 | 0.5% |
+| 意味論の対象外 | 2850 | 16.8% |
+| 読めない | 3389 | 20.0% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 356 |
-| クラスに使えないメソッド名 | 199 |
+| モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 350 |
 | `Object` は Ruby の組み込みの名前なので、クラス名にできません | 171 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 164 |
-| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 148 |
-| class body Prism::SingletonClassNode | 92 |
-| Prism::SingletonClassNode | 78 |
-| Prism::DefNode | 74 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 155 |
+| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 143 |
+| class body Prism::SingletonClassNode | 101 |
+| Prism::DefNode | 75 |
 | Prism::ClassNode | 64 |
-| `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 61 |
-| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 58 |
-| class body call private | 48 |
-| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 40 |
+| `A::B` の形の定数（`RbConfig::SIZEOF` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 56 |
+| class body call private | 44 |
+| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 41 |
+| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 38 |
 | module Kernel reopens a builtin constant | 38 |
+| Prism::SingletonClassNode | 37 |
 | 継承できるのは、このファイルで前に定義したクラスと例外クラスです（`BasicObject` は継承できません） | 36 |
+| `Module` は Ruby の組み込みの名前なので、クラス名にできません | 35 |
 
 ## 意味論の対象外の理由（多い順に 15 件）
 
 | 理由 | 件数 |
 | --- | ---: |
-| NilClass#%oom:Kernel method require without a receiver with N argument | 241 |
-| NilClass#%oom:block on a constant with N argument | 83 |
+| NilClass#%oom:Kernel method require without a receiver with N argument | 255 |
+| NilClass#%oom:block on a constant with N argument | 84 |
 | NilClass#%oom:Thread whose result may depend on the order of switches with N argument | 70 |
-| NilClass#%oom:constant method IO.pipe with N argument | 33 |
-| NilClass#%oom:argument Prism::KeywordHashNode with N argument | 31 |
+| NilClass#%oom:argument Prism::KeywordHashNode with N argument | 34 |
+| NilClass#%oom:constant method IO.pipe with N argument | 34 |
 | NilClass#%oom:undefined method ffi_func without a receiver with N argument | 29 |
-| NilClass#%oom:Kernel method require_relative without a receiver with N argument | 27 |
+| NilClass#%oom:Kernel method require_relative without a receiver with N argument | 28 |
 | equal? of values whose identity is not in the semantics | 25 |
-| frozen? of a String without identity | 23 |
-| NilClass#%oom:constant method Process.pid with N argument | 22 |
-| class definition outside the spinelean subset | 22 |
-| NilClass#%oom:a value with a conversion method with N argument | 20 |
-| NilClass#%oom:predefined global variable $stdout with N argument | 19 |
-| NilClass#%oom:block on define_method without a receiver with N argument | 17 |
-| NilClass#%oom:whether a file exists before the program writes it with N argument | 15 |
+| frozen? of a String without identity | 24 |
+| NilClass#%oom:constant method Process.pid with N argument | 20 |
+| NilClass#%oom:a value with a conversion method with N argument | 19 |
+| NilClass#%oom:block on define_method without a receiver with N argument | 18 |
+| NilClass#%oom:constant M that is not assigned in this file with N argument | 15 |
+| NilClass#%oom:constant method ENV.[]= with N argument | 15 |
+| NilClass#%oom:predefined global variable $stdout with N argument | 15 |
 
 ## 仕様差（期待する出力が Spinel 固有の挙動）
 
@@ -67,6 +67,7 @@
 - int_shr_negative_literal_raises.rb: Spinel 固有と印のあるテスト: the default Integer overflow policy raises RangeError.
 - io_buffer_set_value_inline.rb: 書き込めない IO::Buffer に負の位置で書くときの例外が、期待する出力では AccessError、CRuby 4.0.4 では ArgumentError
 - io_buffer_write_answers.rb: IO::Buffer#set_values の引数がいくつも誤っているときに先に調べるものと、解放した IO::Buffer の and! などの答えが、期待する出力と CRuby 4.0.4 で違う
+- io_offset_nil_wording.rb: pread(nil, 0) の例外の文が、期待する出力と CRuby 4.0.4 で違う
 - iobuffer_bitop_overlap.rb: Spinel 固有と印のあるテスト: CRuby 4.x raises IO::Buffer::MaskError on same-buffer overlapping in-place and!/or!/xor!; Spinel evaluates overlapping and aliased MAP_SHARED in-place bitwise ops sequentially byte-by-byte.
 - lazy_each_block_answers_nil.rb: Lazy の each の値が、期待する出力では nil、CRuby 4.0.4 では元の配列
 - marshal_struct_object_record.rb: Spinel 固有と印のあるテスト: CRuby raises ArgumentError (dump format error) for an `o` record that names a Struct or Data class; Spinel wrote records that way before it wrote `S`, and still loads them
@@ -88,7 +89,3 @@
 - struct_super_conversions_method_fwd_block.rb: Spinel 固有と印のあるテスト: a block given to a Method of a `...` forwarder reaches Struct#to_h through the bare super, so the member conversion is not taken and the super raises NoMethodError as before, where CRuby answers {x: 2}; what matters is that the block is never dropped for a wrong answer
 - typed_array_store_refuses_foreign_kind.rb: Spinel 固有と印のあるテスト: 
 - typed_str_index_or_write_boxed.rb: Spinel 固有と印のあるテスト: 
-
-## 不一致（意味論の誤りの候補。1 件のうち先頭 30 件）
-
-- range_float_endpoint_int64.rb（対象外で止まる前の出力が違う）
