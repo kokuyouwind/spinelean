@@ -255,7 +255,8 @@ class IO
     @ahead = 0
   end
   def __sr_put(s)
-    return s.bytesize if @data.null
+    # 空の書き込みは、位置も中身も変えない
+    return s.bytesize if @data.null || s.empty?
     @data.__sr_meta_written unless @pipe
     io = @data.io
     at = @appends || @pipe ? io.size : @pos
