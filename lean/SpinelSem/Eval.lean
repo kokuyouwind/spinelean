@@ -1382,7 +1382,8 @@ def evalBinOp (mode : IntMode) (op : BinOp) : Value → Value → Except Error V
       -- クラスの `<`・`<=` など（継承の比較）は意味論に入れていない
       | .obj "Class" _ => .error (.outOfModel s!"Class#{op.name} is not in the semantics")
       -- Enumerator の `+`（Enumerator::Chain）は意味論に入れていない
-      | .ref "Enumerator" _ => .error (.outOfModel s!"Enumerator#{op.name} is not in the semantics")
+      | .ref "Enumerator" _ | .ref "Enumerator::Chain" _ | .ref "Enumerator::Product" _ =>
+        .error (.outOfModel s!"Enumerator#{op.name} is not in the semantics")
       -- Rational・Complex の演算（文面からわかるプログラムは `op_call` に読む）
       | .obj "Rational" _ | .obj "Complex" _ => .error (numObjOpErr op.name)
       | _ => .error (.exc "NoMethodError" s!"undefined method '{op.name}' for {v.noMethodRecv}")
@@ -7369,7 +7370,8 @@ def enumrShowKw (h : Heap) : Value → Bool
 
 /-- 印のない Enumerator（受け手 `r`・覚えたメソッド `f`・引数 `v`）の `inspect` に出すもの（`enumrShow?`）。 -/
 def enumrShowPlain? (h : Heap) (r : Value) (f : String) (v : Value) : Option (Value × String × List Value) :=
-  if f = "%each_assoc" || f = "%each_enum" then some (r, "each", [])
+  if f = "%each_assoc" || f = "%each_enum" || f = "%each_vis" then some (r, "each", [])
+  else if f = "%each2_vis" then some (r, "each_with_index", [])
   else if ["each", "map", "collect", "select", "filter", "find_all", "reject", "filter_map", "flat_map",
       "each_with_index", "times", "each_char", "each_byte", "each_codepoint", "reverse_each", "each_index", "each_entry",
       "each_pair", "each_key", "each_value", "collect_concat", "sort_by", "group_by", "partition", "take_while", "drop_while",
@@ -7408,15 +7410,7 @@ def enumrShow? (h : Heap) (a : Nat) : Option (Value × String × List Value) :=
       | some (.sym "each_with_index") => some (r, "each_with_index", [])
       | some (.sym "with_index(0)") => some (r, "with_index", [v])
       | some _ => none
-      | none =>
-      -- 書き換えが、ブロックのない `xs.sort_by` などを回すために作ったオブジェクト（harness/source_rewrite_enum_blockless.rb）
-      let gs := match r with
-        | .obj _ gs => some gs
-        | .ref _ b => fieldsGet h b
-        | _ => none
-      match gs.bind (fun gs => (gs.lookup "@__sr_shown").bind (fun n => (gs.lookup "@__sr_r").map (n, ·))) with
-      | some (.str n, x) => some (x, n, ((gs.getD []).lookup "@a1").toList)
-      | _ => enumrShowPlain? h r f v
+      | none => enumrShowPlain? h r f v
     | _, _, _ => none
   | _ => none
 
@@ -12592,6 +12586,10 @@ def enumrChainNewE (es : Expr) : Expr := .new "Enumerator::Chain" [es]
 def enumrChainM (c : String) : MethodDef :=
   { enumMethod c "chain" [] [] (enumrChainNewE (.binop .add (.arr [.self]) (.var enumR))) with rest := some enumR }
 
+/-- 名前を渡さない `to_enum`・`enum_for`。名前のわかる形は、読む側が `%conv "%to_enum"` に読む。 -/
+def toEnumM (c f : String) (body : Expr) : MethodDef :=
+  { enumMethod c f [] [] (.ite (.send (.var enumR) "empty?" []) body (outOfModelE "to_enum of this value")) with rest := some enumR }
+
 /-- Enumerator のメソッド（Enumerable の本体の前に置き、同じ名前なら先に見つかる）。 -/
 def enumrOwnMethods : Methods :=
   [enumrInitM,
@@ -12629,8 +12627,8 @@ def enumrOwnMethods : Methods :=
      (outOfModelE "an Enumerator that yields two values in Enumerator::Chain or Enumerator::Product")
      (.caseWhen (.ivar enumrMeth) [enumrSteerNames.map CasePat.sym] [outOfModelE "an Enumerator whose block value matters in Enumerator::Chain or Enumerator::Product", .nil])),
    enumMethod "Enumerator" "%each_enum" [] [] (enumrEachE false),
-   enumMethod "Enumerator" "to_enum" [] [] (enumrNewE "%each_enum" .nil),
-   enumMethod "Enumerator" "enum_for" [] [] (enumrNewE "%each_enum" .nil),
+   toEnumM "Enumerator" "to_enum" (enumrNewE "%each_enum" .nil),
+   toEnumM "Enumerator" "enum_for" (enumrNewE "%each_enum" .nil),
    enumMethod "Enumerator" "dup" [] [] (.send .nil "%conv" [.str "%enumr_dup", .self]),
    enumMethod "Enumerator" "clone" [] [] (.send .nil "%conv" [.str "%enumr_clone", .self]),
    enumMethod "Enumerator" "eql?" [cmpA] [] (.ite aseqP (.opCall .eq .self (.var cmpA)) (.send .nil "%conv" [.str "%same", .self, .var cmpA])),
@@ -12703,6 +12701,12 @@ def enumCycleE : Expr :=
                     (.seq (.yield [.send (.var enumS) "[]" [.var enumI]]) (.assign enumI (.binop .add (.var enumI) (.int 1)))))))
               .nil)])))
 
+/-- Enumerable の本体のうち、`%each_pack` に返すブロックの値の印がいるもの。`each_slice`・`each_cons` は値を渡すたびに変わるので
+`packRetIn?` が決めない。`each_entry` は nil を返す（`each_val_i`）。 -/
+def markPack (c : String) (m : MethodDef) : MethodDef :=
+  if m.name = methodKey c "each_slice" ∨ m.name = methodKey c "each_cons" then { m with body := .seq (.assign "%mixed" .nil) m.body }
+  else if m.name = methodKey c "each_entry" then { m with body := .seq (.assign enumR .nil) m.body } else m
+
 /-- Enumerator のメソッドの表: 自分のメソッドと、`each` を `%each_pack` にした Enumerable の本体。組み込みのクラスと同じく、
 ブロックの要る本体（`enumrWrapNames`）はブロックなしなら Enumerator を返す（`3.times.each_slice(2)`・`xs.each.map` など）。 -/
 def enumrMethods : Methods :=
@@ -12712,8 +12716,7 @@ def enumrMethods : Methods :=
       -- docs/decisions/2026-12-15-enumerator-lazy-two.md（値を2つ渡す Enumerator は `%each_pack` でまとめた配列を回す）
       [enumMethod "Enumerator" "cycle" [cmpA] [enumOptU] enumCycleE]).map (fun m =>
         let m0 := enumrWrapM "Enumerator" { m with body := m.body.eachTo "%each_pack" }
-        -- ブロックの値が、値を渡すたびに変わるもの（`packRetIn?` が決めない）
-        let m' := if m0.name = "Enumerator#each_slice" ∨ m0.name = "Enumerator#each_cons" then { m0 with body := .seq (.assign "%mixed" .nil) m0.body } else m0
+        let m' := markPack "Enumerator" m0
         if enumValsNames.any (fun f => methodKey "Enumerator" f == m.name) then { m' with body := enumrValsE m'.body } else m')
 
 /-- 組み込みのクラス `c` で、Enumerable の本体にない（自分で定義する）メソッドの、ブロックなしの呼び出しが作る Enumerator。
@@ -13770,7 +13773,7 @@ CRuby 4.0.4 の enum.c では、`one?` だけがブロックに値を分けて�
 def enumrMoreMethods : Methods :=
   ([enumCompactM "Enumerator", enumDropM "Enumerator", enumGrepM "Enumerator" "grep" true hashEqqE,
     enumGrepM "Enumerator" "grep_v" false hashEqqE, enumEachEntryM "Enumerator"].map
-      (fun m => { m with body := m.body.eachTo "%each_pack" })) ++
+      (fun m => markPack "Enumerator" { m with body := m.body.eachTo "%each_pack" })) ++
   [enumMethod "Enumerator" "one?" [cmpA] [enumOptU] (enumrValsE ((enumFoldE (.bool false)
     (.ite (.ite (.var enumU) enumCondE hashEqqE)
       (.ite (.var enumR) (.seq (.assign enumR (.bool false)) (.brk .nil)) (.assign enumR (.bool true))) .nil)).eachTo "%each_pack"))]
@@ -15368,7 +15371,10 @@ def enumSizeOfE (x : Expr) : Expr :=
 /-- つなぐものを確かめて覚える。 -/
 def enumsInitE : Expr :=
   enumSeqs [.assign ctorKey (.send (.var ctorKey) "%alloc" []), .ivarSet "@enums" (.var cmpA), .ivarSet "@at" (.int (-1)),
-    enumsEachE (.ite (.isA (.var enumS) "Enumerator") (.send (.var enumS) "%chainable" []) .nil), .var ctorKey]
+    enumsEachE (.ite (.isA (.var enumS) "Enumerator") (.send (.var enumS) "%chainable" [])
+      -- Enumerable を include しないクラスの `each` は、値をいくつ渡すかわからない
+      (.ite (["Enumerable", "Numeric", "String", "Symbol", "NilClass"].foldr (fun c e => .orOp (.isA (.var enumS) c) e) (.bool false)) .nil
+        (outOfModelE "Enumerator::Chain or Enumerator::Product of an object that is not Enumerable"))), .var ctorKey]
 
 /-- `enum_chain_each`・`product_each` のうち、`%s` を `each` で回して `body` を動かす式。 -/
 def enumsWalkE (body : Expr) : Expr :=
@@ -15399,15 +15405,19 @@ def productWalkE : Expr :=
   .ite (.binop .eq (.var cmpA) (.send (.ivar "@enums") "length" [])) (.yield [.var cmpB])
     (.seq (.assign enumS (.send (.ivar "@enums") "[]" [.var cmpA]))
       (.sendBlock (.var enumS) "each_entry" [] [enumX] [enumX]
-        (.sendBlock .self "%walk" [.binop .add (.var cmpA) (.int 1), .binop .add (.var cmpB) (.arr [.var enumX])] [enumY] [enumY] (.yield [.var enumY]))))
+        -- `product_each` は、ブロックの値を渡し元の `each` に返さない
+        (.seq (.sendBlock .self "%walk" [.binop .add (.var cmpA) (.int 1), .binop .add (.var cmpB) (.arr [.var enumX])] [enumY] [enumY]
+        (.yield [.var enumY])) .nil)))
 
 /-- 2つのクラスの両方が持つメソッド。`own` は `each` など、そのクラスだけのもの。 -/
 def enumsMethods (c : String) (own : Methods) : Methods :=
   let chain := c = "Enumerator::Chain"
   let badE : Expr := .raiseC "TypeError" (.str s!"wrong argument type {if chain then "chain" else "product"} (expected enumerator)")
   -- Chain のブロックなしの呼び出しは、`each` の Enumerator をはさむ（`inspect` に `:each` が2つ並ぶ）
-  let src : Expr := if chain then enumrNewE "each" .nil else .self
-  let wrap (m : MethodDef) : MethodDef :=
+  let src : Expr := if chain then enumrNewE "%each_vis" .nil else .self
+  let toEnumE (r : Expr) : Expr := .new "Enumerator" [r, .sym (if chain then "%each_enum" else "%each_vis"), .nil]
+  let wrap (m0 : MethodDef) : MethodDef :=
+    let m := markPack c { m0 with body := m0.body.eachTo "%each_pack" }
     if chain then
       match enumrWrapNames.find? (fun f => methodKey c f == m.name) with
       | some f => { m with body := .ite .blockGiven m.body (.send src f (if m.params.length ≥ 2 then [.var cmpA] else [])) }
@@ -15426,7 +15436,7 @@ def enumsMethods (c : String) (own : Methods) : Methods :=
    m "%with_index_each" [cmpA] [] badE,
    m "with_object" [cmpA] [] (.ite .blockGiven badE (if chain then .send src "with_object" [.var cmpA] else enumrWithObjectE)),
    m "each_with_object" [cmpA] [] (.ite .blockGiven badE (if chain then .send src "each_with_object" [.var cmpA] else enumrNewE "each_with_object" (.var cmpA))),
-   m "to_enum" [] [] (.new "Enumerator" [src, .sym "%each_enum", .nil]), m "enum_for" [] [] (.new "Enumerator" [src, .sym "%each_enum", .nil]),
+   toEnumM c "to_enum" (toEnumE src), toEnumM c "enum_for" (toEnumE src),
    m "inspect" [] [] enumrInspectE,
    m "+" [cmpA] [] (enumrChainNewE (.arr [.self, .var cmpA])),
    m "eql?" [cmpA] [] (.send .nil "%conv" [.str "%same", .self, .var cmpA]),
@@ -15452,10 +15462,15 @@ def yielderMethods : Methods :=
   [enumMethod c "to_s" [] [] (.send .nil "%conv" [.str "%enumr_to_s", .self]), enumMethod c "inspect" [] [] (.send .nil "%conv" [.str "%enumr_to_s", .self])]
 
 def chainMethods : Methods :=
-  let each : Expr := .seq (enumsEachE (.seq (.ivarSet "@at" (.var enumJ)) (enumsWalkE (.yield [.var enumX])))) .self
+  let each (user : Expr) : Expr := .seq (enumsEachE (.seq (.ivarSet "@at" (.var enumJ)) user)) .self
+  -- 組み込みの値の `each` はブロックの値を使わない。ほかは、Enumerator の `%each_pack` と同じに決める（`enumrCallE`）
+  let plain : Expr := .orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.isA (.var enumS) "Set")))
+  let packed : Expr := .seq (.assign "%user" (.ite plain (.bool true) (.send .nil "%conv" [.str "%pack_ret"])))
+    (enumsWalkE (.ite (.var "%user") (.yield [.var enumX]) (.seq (.yield [.var enumX]) .nil)))
+  let walk : Expr := enumsWalkE (.yield [.var enumX])
   enumsMethods "Enumerator::Chain"
-    [enumMethod "Enumerator::Chain" "each" [] [] (.ite .blockGiven each (.new "Enumerator" [enumrNewE "each" .nil, .sym "each", .nil])),
-     enumMethod "Enumerator::Chain" "%each_pack" [] [] each,
+    [enumMethod "Enumerator::Chain" "each" [] [] (.ite .blockGiven (each walk) (.new "Enumerator" [enumrNewE "%each_vis" .nil, .sym "each", .nil])),
+     enumMethod "Enumerator::Chain" "%each_pack" [] [] (each packed),
      enumMethod "Enumerator::Chain" "size" [] [] chainSizeE]
 
 def productMethods : Methods :=
@@ -15853,7 +15868,8 @@ def hookNames : List String :=
 （`topReservedNames` の `to_str` など）は、呼ばれたのが組み込みの変換の途中かもしれない（そこでは別の例外になる）ので none。 -/
 def absentErr? (ms : Methods) (h : Heap) (fcall : Bool) (v : Value) (m : String) : Option Error :=
   let priv := coreObjectPrivate.contains m && !hookNames.contains m
-  if topReservedNames.contains m && !priv then none
+  -- Chain と Product の `next` は、暗黙には呼ばれない
+  if topReservedNames.contains m && !priv && !(m = "next" && ["Enumerator::Chain", "Enumerator::Product"].contains v.className) then none
   else match respondsTo ms h v m, missingRecv? ms h v with
     | some false, some r =>
       if priv then if fcall then none else some (.exc "NoMethodError" s!"private method '{m}' called for {r}")
@@ -16284,6 +16300,8 @@ def yieldCount? (h : Heap) (v : Value) (g : String) (k : Nat) : Option Nat :=
       | .str _, .sym m | .ref "String" _, .sym m => yieldOneStrNames.contains m || m = "chars" || m = "bytes" || m = "lines" || m = "upto"
       | _, _ => false
     if !src then none else if one then some 1 else if two then some 2 else none
+  -- 値を2つ渡すものはつなげない（`enumsInitE`）
+  | .ref "Enumerator::Chain" _ | .ref "Enumerator::Product" _ => if one then some 1 else if two then some 2 else none
   | _ => none
 
 /-- 値を1つずつ渡す `each` などを持つ、このファイルのクラスのオブジェクトから作った Enumerator の、`yieldCount?` と同じ数。 -/
@@ -19410,7 +19428,7 @@ def toEnumO (mark v : Value) (g : String) (args : List Value) (st : St) : Outcom
     -- `harness/library_sources` の本体が、自分の値を1つずつ渡すメソッドのブロックなしに使う
     if (toEnumPlain c).contains g || (mark matches .nil && userObjClass st.heap c) then mk named .nil
     else if g = "each" then
-      if ["Enumerator", "Enumerator::Chain", "Enumerator::Product"].contains c then mk "%each_enum" .nil
+      if ["Enumerator", "Enumerator::Chain", "Enumerator::Product"].contains c then mk (if c = "Enumerator" then "%each_enum" else "%each_vis") .nil
       else if ["Integer", "Float", "String", "Symbol", "NilClass", "TrueClass", "FalseClass"].contains c || userObjClass st.heap c then mk "each" .nil
       else (.error (.outOfModel "to_enum of this value"), st)
     else (.error (.outOfModel "to_enum of this value"), st)
@@ -19908,7 +19926,7 @@ def packRetIn? : List Env → Option Bool
 where
   has (x : String) (e : Env) : Bool := (List.lookup x e).isSome
   onEnumr (e : Env) : Bool := match List.lookup selfKey e with
-    | some (.ref "Enumerator" _) => true
+    | some (.ref "Enumerator" _) | some (.ref "Enumerator::Chain" _) | some (.ref "Enumerator::Product" _) => true
     | _ => false
   -- `with_index`・`each_with_index` か、引数だけを持つ `with_object`
   userAt (e : Env) : Bool := !has enumR e && !has enumS e && (has enumI e || has cmpA e && !has enumU e)

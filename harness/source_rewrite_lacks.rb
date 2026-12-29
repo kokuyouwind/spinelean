@@ -165,7 +165,7 @@ module SourceRewrite
 
     def lacking(n)
       return if computed_names?
-      return unless guarded?(n) && n.receiver && !constant?(n.receiver) && !n.receiver.is_a?(Prism::ConstantReadNode) && !rescue_variable?(n.receiver)
+      return unless guarded?(n) && n.receiver && !constant?(n.receiver) && !n.receiver.is_a?(Prism::ConstantReadNode) && !(n.receiver.is_a?(Prism::ConstantPathNode) && n.receiver.slice.start_with?("Enumerator::")) && !rescue_variable?(n.receiver)
       # 前の段が足した文面
       return if enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX) || arguments(n).any? { |a| a.is_a?(Prism::StringNode) && a.unescaped.b.include?(PREFIX) }
 

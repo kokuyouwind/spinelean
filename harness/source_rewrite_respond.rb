@@ -61,8 +61,8 @@ module SourceRewrite
     def plan
       @asks = @nodes.grep(Prism::CallNode).select { |n| n.name == :respond_to? }
       return if @asks.empty? && @nodes.grep(Prism::DefNode).none? { own?(_1) }
-      # 組み込みのクラスにメソッドを足すライブラリと、Enumerator の子のクラス（next がないものがある）
-      return if code.match?(ADDING) || code.match?(/\b(?:chain|Chain|product|Product|lazy|Lazy)\b/n) && code.match?(MADE["Enumerator"])
+      # 組み込みのクラスにメソッドを足すライブラリと、Enumerator::Lazy
+      return if code.match?(ADDING) || code.match?(/\b(?:lazy|Lazy)\b/n) && code.match?(MADE["Enumerator"])
       return if helpers_redefined? || @nodes.any? { |n| space?(n) && CORE_NAMES.include?(n.name) && !(n.is_a?(Prism::ClassNode) && n.superclass) } || code.match?(/\bBasicObject\b/n)
       # トップレベルの public は、どのオブジェクトも答えるメソッドを作る
       return if @nodes.grep(Prism::CallNode).any? { |n| n.name == :public && n.receiver.nil? && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
@@ -553,7 +553,9 @@ module SourceRewrite
       records = @nodes.grep(Prism::ConstantWriteNode).select { |n| record?(n.value) && top_write?(n) }.map(&:name).uniq
       records.each { |k| out << arm(instance_test(k), table(k, false)) }
       out.concat(class_arms(files + records))
-      MADE.each { |k, made| out << arm("o.is_a?(#{k})", core_table(k)) if code.match?(made) }
+      # 下のクラス（Enumerator::Chain など）には `next` のないものがある。意味論が値を見て答える
+      out << "if o.is_a?(Enumerator); return true if o.respond_to?(n); #{PREFIX}out_of_model(\"asking an Enumerator with true\") if all; return false; end; " if code.match?(MADE["Enumerator"])
+      MADE.except("Enumerator").each { |k, made| out << arm("o.is_a?(#{k})", core_table(k)) if code.match?(made) }
       out << arm(within_names(["Method"], "o.class.to_s"), core_table("Method")) if code.match?(METHODS)
       BY_NAME.each { |k, made| out << arm("o.class.to_s == \"#{k}\"", core_table(k)) if code.match?(made) }
       errors = CORE_ERRORS.map(&:to_s).select { |k| RespondNames::VALUES[k]&.any?(&:any?) && k != "Exception" && !UNREAD_ERRORS.include?(k) }

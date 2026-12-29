@@ -447,6 +447,7 @@ module SourceRewrite
       return [] if constant?(r) || r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::HashNode) || r.is_a?(Prism::InterpolatedStringNode)
       return class_checks(n, m, r.name) if r.is_a?(Prism::ConstantReadNode) && spaces[r.name]
       return [] if r.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(r.name)
+      return [] if r.is_a?(Prism::ConstantPathNode) && r.slice.match?(/\AEnumerator::\w+\z/)
 
       [instance_check(n, m, t), single_check(n, m, t)].compact
     end

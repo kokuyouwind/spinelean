@@ -4230,14 +4230,19 @@ module SpinelAst
   def adds_enumerators?
     return @adds_enumerators unless @adds_enumerators.nil?
 
+    held = []
     made = lambda do |n|
-      n = unparen(n) if n
-      n.is_a?(Prism::CallNode) && n.block.nil? && !n.receiver.nil? && (SourceRewrite::EnumForPass::ENUMERABLES.include?(n.name) || %i[to_enum enum_for chain with_index].include?(n.name)) ||
-        n.is_a?(Prism::CallNode) && n.receiver.nil? && n.name == :__sr_new_chain
+      n = n.is_a?(Prism::ParenthesesNode) ? n.body : n.body.last while n.is_a?(Prism::ParenthesesNode) || n.is_a?(Prism::StatementsNode)
+      n.is_a?(Prism::LocalVariableReadNode) && held.include?(n.name) ||
+        n.is_a?(Prism::CallNode) && n.block.nil? && !n.receiver.nil? && (SourceRewrite::EnumForPass::ENUMERABLES.include?(n.name) || %i[to_enum enum_for chain with_index].include?(n.name)) ||
+        n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[__sr_new_chain __sr_new_product].include?(n.name)
     end
-    held = find_nodes(@pass_root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) && made.(n.value) }.map(&:name)
+    writes = find_nodes(@pass_root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) }
+    while (more = writes.select { |n| !held.include?(n.name) && made.(n.value) }).any?
+      held |= more.map(&:name)
+    end
     @adds_enumerators = find_nodes(@pass_root, Prism::CallNode) { |n|
-      n.is_a?(Prism::CallNode) && n.name == :+ && [n.receiver, *n.arguments&.arguments].any? { |x| x && (made.(x) || (unparen(x).is_a?(Prism::LocalVariableReadNode) && held.include?(unparen(x).name))) }
+      n.is_a?(Prism::CallNode) && n.name == :+ && [n.receiver, *n.arguments&.arguments].any?(&made)
     }.any?
   end
 
