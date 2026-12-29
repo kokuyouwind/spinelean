@@ -2703,9 +2703,10 @@ module SpinelAst
     here = nodes.index { |n| n.location.start_offset <= pos && pos < n.location.end_offset }
     set = nodes.index { |n| n.is_a?(Prism::ConstantWriteNode) && n.name.to_s == name }
     return false if here.nil? || set.nil? || set <= here
-    # 開き直した本体の間で動く、トップレベルの文
+    # 開き直した本体の間で動く、トップレベルの文。外側に同じ名前がなければ、意味論も NameError にする
     between = nodes[here].location.end_offset..nodes[set].location.start_offset
-    return true if @pass_root.is_a?(Prism::ProgramNode) && @pass_root.statements.body.any? { |s| between.cover?(s.location.start_offset) && ![Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode].include?(s.class) }
+    outside = @class_nodes.key?(name) || @module_defs.key?(name) || Object.const_defined?(name) || find_nodes(@pass_root, Prism::ConstantWriteNode).any? { |n| n.name.to_s == name && nodes.none? { _1.equal?(n) } }
+    return true if outside && @pass_root.is_a?(Prism::ProgramNode) && @pass_root.statements.body.any? { |s| between.cover?(s.location.start_offset) && ![Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode].include?(s.class) }
 
     # 本体の文の中のブロックや lambda は、代入の前にも動きうる
     return true unless nodes[here].is_a?(Prism::DefNode) || nodes[here].is_a?(Prism::ConstantWriteNode)
