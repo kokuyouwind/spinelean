@@ -138,6 +138,25 @@ def endings
   end
 end
 
+# 種を変えた検査で見つかった形。続けて書いた小さい分は、相手の ACK が来るまで送られないことがあるので、届いた分だけを読むと対象外になる
+FOUND = [<<~'HELD'].freeze
+  require "socket"
+  v = TCPServer.new("127.0.0.1", 0)
+  a = TCPSocket.new("127.0.0.1", v.addr[1])
+  b = v.accept
+  a.puts("get")
+  p b.gets
+  b.puts("one")
+  b.puts("two")
+  p a.gets, a.gets
+  b.write("xyz")
+  a.write("ok")
+  p a.read(2)
+  b.write("q")
+  b.write("xyz")
+  p a.recv_nonblock(4)
+HELD
+
 if $PROGRAM_NAME == __FILE__
   opts = { seed: 7, count: 200 }
   OptionParser.new do |o|
@@ -145,7 +164,7 @@ if $PROGRAM_NAME == __FILE__
     o.on("--count N", Integer) { opts[:count] = _1 }
   end.parse!
   rng = Random.new(opts[:seed])
-  sources = Array.new(opts[:count]) { SocketProgram.new(rng).source } + endings
+  sources = FOUND + Array.new(opts[:count]) { SocketProgram.new(rng).source } + endings
   bad = sources.find { !Prism.parse(_1).success? }
   abort "socket-check: 作ったプログラムに文法の誤りがあります\n#{bad}" if bad
   RandomCompare.compare("socket-check", opts[:seed], sources, fresh: true)

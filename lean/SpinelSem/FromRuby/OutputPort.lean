@@ -71,7 +71,7 @@ def IO.«each» : MethodDef where
 /-- `class IO` -/
 def «IO» : ClassDef where
   name := "IO"
-  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«write», .defn IO.«__sr_op_shl», .defn IO.«putc», .defn IO.«__sr_op_eq», .defn IO.«fileno», .defn IO.«to_i», .defn IO.«inspect», .defn IO.«each»]
+  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«write», .defn IO.«__sr_op_shl», .defn IO.«putc», .defn IO.«__sr_op_eq», .defn IO.«fileno», .defn IO.«to_i», .defn IO.«inspect», .defn IO.«each», .writer "%frozen"]
 
 /-- `def __sr_shl(r, a)` -/
 def «__sr_shl» : MethodDef where
@@ -101,7 +101,7 @@ def Port__sr_text.«text» : MethodDef where
 /-- `class Port__sr_text` -/
 def «Port__sr_text» : ClassDef where
   name := "Port__sr_text"
-  members := [.defn Port__sr_text.«initialize», .defn Port__sr_text.«write», .defn Port__sr_text.«text»]
+  members := [.defn Port__sr_text.«initialize», .defn Port__sr_text.«write», .defn Port__sr_text.«text», .writer "%frozen"]
 
 /-- `module Port__sr` の `def self.two(o, s, t)` -/
 def Port__sr.«self.two» : MethodDef where
@@ -119,13 +119,13 @@ def Port__sr.«self.line» : MethodDef where
 def Port__sr.«self.lines» : MethodDef where
   name := "lines"
   params := ["o", "xs"]
-  body := (.seq (.ite (.send (.var "xs") "empty?" []) (.send (.var "o") "write" [(.str "\n")]) .nil) (.sendBlock (.var "xs") "each" [] ["x"] ["x"] (.call "Port__sr.item" [(.var "o"), (.var "x"), (.int 0)])))
+  body := (.seq (.ite (.send (.var "xs") "empty?" []) (.send (.var "o") "write" [(.str "\n")]) .nil) (.sendBlock (.var "xs") "each" [] ["x"] ["x"] (.call "Port__sr.item" [(.var "o"), (.var "x"), (.arr [])])))
 
-/-- `module Port__sr` の `def self.item(o, x, depth)` -/
+/-- `module Port__sr` の `def self.item(o, x, outer)` -/
 def Port__sr.«self.item» : MethodDef where
   name := "item"
-  params := ["o", "x", "depth"]
-  body := (.seq (.ite (.binop .gt (.var "depth") (.int 100)) (.send .nil "%oom:puts of a deeply nested Array" []) .nil) (.ite (.isA (.var "x") "Array") (.sendBlock (.var "x") "each" [] ["y"] ["y"] (.call "Port__sr.item" [(.var "o"), (.var "y"), (.binop .add (.var "depth") (.int 1))])) (.call "Port__sr.line" [(.var "o"), (.send (.interp [(.var "x")]) "%str_new" [])])))
+  params := ["o", "x", "outer"]
+  body := (.seq (.ite (.binop .gt (.send (.var "outer") "size" []) (.int 100)) (.send .nil "%oom:puts of a deeply nested Array" []) .nil) (.ite (.isA (.var "x") "Array") (.seq (.ite (.sendBlock (.var "outer") "any?" [] ["y"] ["y"] (.send .nil "%conv" [(.str "%same"), (.var "y"), (.var "x")])) (.ret (.call "Port__sr.line" [(.var "o"), (.str "[...]")])) .nil) (.sendBlock (.var "x") "each" [] ["y"] ["y"] (.call "Port__sr.item" [(.var "o"), (.var "y"), (.binop .add (.var "outer") (.arr [(.var "x")]))]))) (.call "Port__sr.line" [(.var "o"), (.send (.interp [(.var "x")]) "%str_new" [])])))
 
 /-- `module Port__sr` の `def self.char(x)` -/
 def Port__sr.«self.char» : MethodDef where
@@ -216,7 +216,7 @@ def Tee.«write» : MethodDef where
 /-- `class Tee` -/
 def «Tee» : ClassDef where
   name := "Tee"
-  members := [.defn Tee.«initialize», .defn Tee.«log», .defn Tee.«write»]
+  members := [.defn Tee.«initialize», .defn Tee.«log», .defn Tee.«write», .writer "%frozen"]
 
 /-- `def report(io, total)` -/
 def «report» : MethodDef where
@@ -430,23 +430,30 @@ def Port__sr.«self.lines» (call : Callee) : RubyM Value := do
       pure .nil
     )
   sendBlock call (← var "xs") "each" [] (blockM ["x"] ["x"] (do
-    call "Port__sr.item" [← var "o", ← var "x", ← lit 0]
+    call "Port__sr.item" [← var "o", ← var "x", ← arrLit []]
   ))
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Port__sr.«self.lines_eq» (call : Callee) : denote call OutputPort.Port__sr.«self.lines».body = Port__sr.«self.lines» call := by
   simp only [OutputPort.Port__sr.«self.lines», Port__sr.«self.lines», denote_unfold] <;> rfl
 
-/-- `module Port__sr` の `def self.item(o, x, depth)` を翻訳した Lean のコード。 -/
+/-- `module Port__sr` の `def self.item(o, x, outer)` を翻訳した Lean のコード。 -/
 def Port__sr.«self.item» (call : Callee) : RubyM Value := do
-  let _ ← if (← binop .gt (← var "depth") (← lit 100)).truthy then (do
+  let _ ← if (← binop .gt (← dispatch call (← var "outer") "size" []) (← lit 100)).truthy then (do
       dispatch call .nil "%oom:puts of a deeply nested Array" []
     ) else (do
       pure .nil
     )
   if (← isAM "Array" (← var "x")).truthy then
+    let _ ← if (← sendBlock call (← var "outer") "any?" [] (blockM ["y"] ["y"] (do
+      dispatch call .nil "%conv" [← strLit "%same", ← var "y", ← var "x"]
+    ))).truthy then (do
+        returnM (← call "Port__sr.line" [← var "o", ← strLit "[...]"])
+      ) else (do
+        pure .nil
+      )
     sendBlock call (← var "x") "each" [] (blockM ["y"] ["y"] (do
-      call "Port__sr.item" [← var "o", ← var "y", ← binop .add (← var "depth") (← lit 1)]
+      call "Port__sr.item" [← var "o", ← var "y", ← binop .add (← var "outer") (← arrLit [← var "x"])]
     ))
   else
     call "Port__sr.line" [← var "o", ← dispatch call (← interp [← var "x"]) "%str_new" []]
