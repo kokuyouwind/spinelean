@@ -21,7 +21,7 @@ class HookBodyCase
 
   def initialize(rng) = @rng = rng
 
-  def source = HEAD + send(pick(%i[hooks hooks hooks conditional conditional opened values values spaces spaces reopened parents sends]))
+  def source = HEAD + send(pick(%i[hooks hooks hooks conditional conditional opened values values spaces spaces reopened parents sends mixins]))
 
   private
 
@@ -217,6 +217,26 @@ class HookBodyCase
         #{pick(["class L < B; end", ""])}
       end
       #{tries(["Outer::H.superclass", "Outer::H.new.who", "Outer::B.new.who", "B.new.who", "Outer::B.superclass", "Outer::H.superclass == B"], 4)}
+    RUBY
+  end
+
+  # 上のクラスと下のクラスが、同じモジュールを混ぜる
+  def mixins
+    up, low = Array.new(2) { some(["include L", "include K", "include J"], @rng.rand(3)).uniq }
+    <<~RUBY
+      module L; def size = 3; def tag = :l; end
+      module K; include L; def k = [size]; end
+      module J; def size = 5; end
+      class P
+        #{lines((up + some(["def size = 7", "def tag = :p"], @rng.rand(2))).shuffle(random: @rng))}
+      end
+      #{"class Q < P; end" if (mid = chance(0.3))}
+      class N < #{mid ? "Q" : "P"}
+        #{lines(low)}
+        #{pick(["alias_method :old, :size", "alias old size", "def size = [super]", "def old = size", "def tag = [size, super]", ""])}
+      end
+      #{"class P; include #{pick(%w[L K J])}; end" if chance(0.25)}
+      #{tries(["N.new.size", "N.new.old", "N.new.tag", "N.new.k", "P.new.size", "N.ancestors.first(3)"], 4)}
     RUBY
   end
 
