@@ -4,6 +4,7 @@ class Range__sr_base
   include Enumerable
   def initialize(first, last, open = false)
     @__sr_range = open ? (first...last) : (first..last)
+    nil
   end
   def __sr_range = @__sr_range
   def begin = @__sr_range.begin

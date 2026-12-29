@@ -1,4 +1,4 @@
-# 自作の with_index の値に to_ary があると、値を2つずつ渡す Enumerator か決まらないので読まない（docs/decisions/2026-12-25-class-value-calls.md）
+# 自作の with_index の値に to_ary があると、ブロックに渡る値の数が決まらないので、そこで止まる（docs/decisions/2026-12-29-implicit-names.md）
 class W
   def to_ary = [7, 8]
 end

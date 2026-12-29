@@ -217,7 +217,7 @@ module SourceRewrite
     def index_write(n, as)
       v = as.last
       return if fixed?(v) || (as.size == 2 && (as[0].is_a?(Prism::IntegerNode) || plain?(as[0]) && !as[0].is_a?(Prism::RangeNode)))
-      raise GiveUp if n.safe_navigation? || !simple?(as)
+      raise GiveUp if n.safe_navigation? || !simple?(as) || (as.size > 2 && @nodes.grep(Prism::DefNode).any? { |d| d.name == :to_int })
 
       call_helper(n, :[]=, as)
     end
@@ -320,6 +320,7 @@ module SourceRewrite
       out << "def #{ARY}_call(x) = x.respond_to?(:#{NAME}) ? x.#{NAME} : x.to_ary" if @used[:to_ary]
       use(:join, 1) if @used.key?([:*, 1])
       @used.each_key { |k| out << helper(*k) if k.is_a?(Array) }
+      out << "def #{ARY}_long(x) = x.is_a?(Integer) && -9_223_372_036_854_775_808 <= x && x <= 9_223_372_036_854_775_807 || x.is_a?(Float) && -1e18 < x && x < 1e18" if @used.key?([:[]=, 3])
       out.map { "#{_1}; " }.join
     end
 
@@ -330,8 +331,9 @@ module SourceRewrite
       case op
       when :[]=
         last = as.last
+        # 位置と長さは、値より先に整数にする。整数にならなければ、値を変換する前に例外になる
         body = call_text(op, "r", [*as[0..-2], "#{ARY}_one(#{last})"])
-        test = argc == 2 ? "r.is_a?(Array) && x0.is_a?(Range)" : "r.is_a?(Array)"
+        test = argc == 2 ? "r.is_a?(Array) && x0.is_a?(Range)" : "r.is_a?(Array) && #{as[0..-2].map { "#{ARY}_long(#{_1})" }.join(" && ")}"
         "#{name}; if #{test} && !r.frozen?; #{body}; else; #{plain}; end; #{last}; end"
       when :% then "#{name} = r.is_a?(String) ? r % #{ARY}_try(x0) : r % x0"
       when :* then "#{name} = r.is_a?(Array) && x0.is_a?(String) ? #{use(:join, 1)}(r, x0) : r * x0"

@@ -50,7 +50,8 @@ module SemanticsCompare
 
     json = ProgramInput.ruby_json(JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false), "cruby")
     after, err, done = Open3.capture3("timeout", "-k", "1", "60", SEM, "cruby", stdin_data: json)
-    before, after = before.b, after.b
+    # オブジェクトの番地は、意味論では決まらない（ゼロで写す）
+    before, after = [before, after].map { _1.b.gsub(/0x\h{16}/n, "0x") }
     out = err.include?("LeanOutOfModel")
     return [out ? :out : :same, nil] if out ? before.b.start_with?(after.b) : done.success? && before.b == after.b
 

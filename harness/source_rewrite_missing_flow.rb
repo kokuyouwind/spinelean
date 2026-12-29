@@ -27,6 +27,8 @@ module SourceRewrite
     # 引数の値を変換せず、要素に入れるか、そのまま返すか、`==`・`equal?` で比べるだけのもの
     STORING = %i[p << push append unshift add add? store equal? fetch instance_variable_set itself is_a? inspect key? delete].freeze
     COMPARING = %i[== != include? member? index delete eql? ===].freeze
+    # 受け手が文字列か配列なら、引数を変換するもの
+    ASKING = %i[index include? delete fetch].freeze
     # 要素を2つ以上のブロックの引数に渡すが、要素そのものは分けないもの
     PAIRING = %i[each_with_index each_with_object inject reduce each_pair with_index with_object map_with_index].freeze
     # 要素に暗黙の変換を問い合わせるもの
@@ -329,6 +331,7 @@ module SourceRewrite
       return out if b.zero?
 
       inner = n.block.is_a?(Prism::BlockNode) ? bits(n.block.body) : 0
+      return out | b if %i[freeze dup clone].include?(name)
       return out | MissingFlow.element(r) | a | inner if ELEMENT.include?(name) && arguments_plain?(n) || (name == :[] && arguments_plain?(n))
       return out | r & WITHIN | MissingFlow.wrap(a) if %i[<< push append unshift].include?(name)
       return out | r & WITHIN | MissingFlow.wrap(inner) if KEEP.include?(name) && a.zero? && !%i[group_by partition each_slice each_cons with_index].include?(name)
@@ -408,6 +411,8 @@ module SourceRewrite
       name = call.name
       # `3 < o`・`1 + o` は、o に coerce を尋ねる
       return false if COERCING.include?(name) && b & OWN != 0 && bits(call.receiver) & OWN == 0
+      # 受け手が文字列なら to_str、配列の fetch なら to_int を尋ねる
+      return false if !@defs[name] && ASKING.include?(name) && b & OWN != 0 && !holder?(call.receiver, name)
       return true if @defs[name] || STORING.include?(name) || missing?(call) && (call.receiver.nil? || bits(call.receiver) & OWN != 0) || (name == :new && call.receiver.is_a?(Prism::ConstantReadNode))
       return true if COMPARING.include?(name) && !@asks
       return true if %i[call () send __send__ public_send instance_exec tap then].include?(name)
@@ -416,6 +421,9 @@ module SourceRewrite
 
       %i[print].include?(name) && b & WITHIN == 0
     end
+
+    # 配列か Hash とわかる受け手か（fetch では Hash だけ）
+    def holder?(r, name) = r.is_a?(Prism::HashNode) || (name != :fetch && (r.is_a?(Prism::ArrayNode) || bits(r) != 0))
 
     def splits?(ps)
       return false if ps.nil?

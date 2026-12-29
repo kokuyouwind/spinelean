@@ -174,6 +174,8 @@ check-multi: format-directives-check
 check-multi: fuzz-smoke
 check-multi: generator-check
 check-multi: harness
+check-multi: implicit-name-check
+check-multi: implicit-table-check
 check-multi: io-buffer-check
 check-multi: keyword-box-check
 check-multi: keyword-form-check
@@ -460,6 +462,18 @@ instance-exec-check: $(LEAN_DEP)
 .PHONY: last-match-check
 last-match-check: $(LEAN_DEP)
 	$(CRUBY) harness/last_match_check.rb --seed 1 --count 150
+
+# 暗黙に呼ばれるメソッド（to_str・to_ary・method_missing など）を定義したクラスを意味論で動かす読み方の、ランダムな差分テスト
+# （CRuby・意味論。docs/decisions/2026-12-29-implicit-names.md）
+.PHONY: implicit-name-check
+implicit-name-check: $(LEAN_DEP)
+	$(CRUBY) harness/implicit_name_check.rb --count 400
+
+# 引数を変換する組み込みのメソッドの表（Eval.lean の implicitTable）の行を1つずつ動かす差分テスト（CRuby・意味論。同上）。
+# ふだんは7通りに1通り。表か ast_implicit.rb を変えたら、--every をつけずに全部流す
+.PHONY: implicit-table-check
+implicit-table-check: $(LEAN_DEP)
+	$(CRUBY) harness/implicit_table_check.rb --every 7
 
 # 読めない呼び出しを後に延ばす読み方と、`__method__`・`fail`・`pp`・省いた self・値にしたクラスの allocate などの、ランダムな差分テスト
 # （CRuby・意味論。docs/decisions/2026-12-28-late-calls.md）

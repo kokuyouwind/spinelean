@@ -86,7 +86,10 @@ theorem no_to_str (n : Int) (k : Nat) (c : Ctx) (m : IntMode) (st : St) :
         simp only [hp, ite_true, h8]
         simp only [objectCall?, h9, show String.ofList ['t', 'o', '_', 's', 't', 'r'] = "to_str" from rfl]
         simp
-    simp [h5, h6, limitVal, Value.className]
+    have h10 : missingPlan? methods "Limit#to_str" [.obj "Limit" [("@size", .int n)]] st = none := by
+      have h11 : methods.find? (methodKey "Limit" "method_missing") = none := by decide
+      simp [missingPlan?, Value.className, h11]
+    simp [h5, h6, h10, limitVal, Value.className, show ¬ ("Limit#to_str" = implicitCallName) from by decide]
   have h : table methods (k + 1) "Limit#to_str" [limitVal n] c st = (.error (missingMethod c.mode "Limit#to_str"), st) := by
     rw [table_succ]
     have h1 : methods.find? "Limit#to_str" = none := by decide

@@ -1,6 +1,9 @@
-spinelean: tests/spinelean/own_with_index.rb は spinelean の Ruby の外です（1 か所）
-  3 行目: クラス W のメソッド名 `to_ary` は、Ruby が暗黙に呼ぶか組み込みと区別できない名前なので使えません
-       3 |   def to_ary = [7, 8]
-         → 別の名前（例: `my_to_ary`）にしてください
-  spinelean の Ruby で書けるものと書き換え方は docs/spinelean-getting-started.md（入門）と、対応状況の一覧 docs/coverage/features.md を見てください
+spinelean: tests/spinelean/own_with_index.rb は spinelean で読めます
+  メソッド: (なし)
+  クラス: W, Feed
+  意味論（CRuby モード）: 意味論の対象外: a block with several parameters that may get one value with to_ary（8 行目の文を実行している途中）
+       8 | p Feed.new.with_index.map { |a, b| b }
+  意味論（Spinel モード）: 意味論の対象外: a block with several parameters that may get one value with to_ary（8 行目の文を実行している途中）
+       8 | p Feed.new.with_index.map { |a, b| b }
+spinelean: CRuby モードで挙動が定まらないので、bin/spinelean add で全体の出力の定理を作れません
 exit=1

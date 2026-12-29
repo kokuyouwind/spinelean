@@ -30,7 +30,23 @@ module SpinelAst
     @exec_open = calls.any? { _1.block.is_a?(Prism::BlockArgumentNode) }
     @exec_in_class = @exec_open && exec_blocks_in_class?(root)
     @exec_defs = {}
+    @self_ivars = class_ivar_names(root)
     @exec_top = {}.compare_by_identity
+  end
+
+  # クラス・モジュールの本体かクラスの関数で代入する `@x` の名前
+  def class_ivar_names(root)
+    names = []
+    rest = [[root, false]]
+    while (node, own = rest.pop)
+      case node
+      when Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then own = true
+      when Prism::DefNode then own &&= !node.receiver.nil?
+      end
+      names << node.name if own && node.class.name.start_with?("Prism::InstanceVariable") && !node.is_a?(Prism::InstanceVariableReadNode)
+      node.compact_child_nodes.each { rest << [_1, own] }
+    end
+    names.uniq
   end
 
   # クラスの関数か、クラス・モジュールの本体に書いたブロックがあるか。その中の self は、環境になければ書いた場所のクラスと読む
