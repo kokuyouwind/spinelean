@@ -130,7 +130,7 @@ module SourceRewrite
 
     # `y << v` のほかに値を変えるもののある Enumerator・Generator や、名前で呼ぶメソッドの Enumerator があるか
     def walks_on_code?
-      return true if code.match?(/\b(?:to_enum|enum_for|lazy|Generator|Fiber)\b|\b(?:Enumerator|Stored)__sr|\bEnumerator\b(?!\.new \{ \|y\|)/n)
+      return true if code.match?(/\b(?:to_enum|enum_for|lazy|Generator|Fiber)\b|\bEnumerator__sr|\bEnumerator\b(?!\.new \{ \|y\|)/n)
 
       @nodes.of(Prism::CallNode).select { |n| n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Enumerator }.any? do |n|
         descendants(n.block).any? do |x|

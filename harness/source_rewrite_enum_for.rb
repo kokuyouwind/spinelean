@@ -572,7 +572,6 @@ module SourceRewrite
     def hashes?
       @nodes.any?(Prism::HashNode) || code.match?(/\b(?:Hash|to_h|group_by|tally|each_with_object|partition|invert|Marshal|ENV)\b/n)
     end
-
   end
 
   # 開き直した組み込みのクラスの中の `to_enum(:m)`。CorePass が m を関数にする前に、m を呼ぶ `each` を持つクラスにしておく

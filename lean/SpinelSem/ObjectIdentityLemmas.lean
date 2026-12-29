@@ -60,21 +60,21 @@ theorem internO_again {v : Value} (hr : identRow (fstrKey s) st.heap = some v) :
 
 /-- `nil.%conv("%fstr", "s")`（`"s".freeze` と、凍結したリテラル）。 -/
 theorem conv_fstr (mode : IntMode) : dispatchO mode inv .nil "%conv" [.str "%fstr", .str s] st = internO s st := by
-  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilClassConvO, nilIdentO]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilEnumrConvO, nilClassConvO, nilIdentO]
 
 /-- `equal?` を書くプログラムのリテラルは、CRuby モードでは書き換えできる新しい String。 -/
 theorem conv_lit_cruby : dispatchO .cruby inv .nil "%conv" [.str "%lit", .str s] st =
     (.ok (.ref "String" st.heap.length), { st with heap := st.heap ++ [.strBuf s] }) := by
-  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilClassConvO, nilIdentO, allocO]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilEnumrConvO, nilClassConvO, nilIdentO, allocO]
 
 /-- Spinel モードでは、表の String。 -/
 theorem conv_lit_spinel : dispatchO .spinel inv .nil "%conv" [.str "%lit", .str s] st = internO s st := by
-  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilClassConvO, nilIdentO]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilEnumrConvO, nilClassConvO, nilIdentO]
 
 /-- 組み込みのメソッドの値を、性質の決まった String にする変換。 -/
 theorem conv_made (mode : IntMode) (g : String) (x v : Value) :
     dispatchO mode inv .nil "%conv" [.str "%made", .str g, x, v] st = madeO mode g x v st := by
-  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilClassConvO, nilIdentO]
+  simp [dispatchO, convO, convKind, convUserObj, convToARecv, classNewUser?, nilConvO, nilEnumrConvO, nilClassConvO, nilIdentO]
 
 /-- 凍結した String の `frozen?`。 -/
 theorem conv_frozen_fstr (mode : IntMode) {a : Nat} (ha : st.heap[a]? = some (.frozen (.strBuf s) true)) :

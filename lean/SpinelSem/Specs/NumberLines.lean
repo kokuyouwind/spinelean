@@ -30,8 +30,8 @@ theorem program_output (m : IntMode) :
 /-!
 ### あとで回す `map!`
 
-読む前の書き換え（docs/decisions/2026-12-25-stored-enumerators.md）は、変数に入れたブロックなしの `lines.map!` を、受け手とメソッドの名前を
-覚えたオブジェクトに直す。2行の文面がどんな文字列でも、次が成り立つことを示す。
+変数に入れたブロックなしの `lines.map!` は、受け手とメソッドの名前を覚えた Enumerator になる
+（docs/decisions/2026-12-29-blockless-enumerable.md）。2行の文面がどんな文字列でも、次が成り立つことを示す。
 
 - `second_line_numbered`: 回した後の2行目は、番号 11 と元の行をつないだ文字列になる
 - `before_numbering_kept`: 回すまで、2行目は元のまま

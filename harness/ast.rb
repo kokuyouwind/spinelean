@@ -1085,10 +1085,9 @@ module SpinelAst
     end
     # モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
-    # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか、変数にしまう Enumerator のクラス（`Stored__sr_v`）を
-    # 足したファイルが `inspect` を呼ぶか（shown_twin。書き換えが足すほかのクラスの `inspect` は数えない）
-    shows = @class_names.include?("Stored__sr_v") ? /\binspect\b/n : /\bdef\s+inspect\b|:inspect\b/n
-    @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(shows)
+    # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか
+    # （shown_twin。書き換えが足すクラスの `inspect` は数えない）
+    @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(/\bdef\s+inspect\b|:inspect\b/n)
     @uses_address = @force_identity != false && address_text?(root)
     @const_names = const_writes(root).uniq
     # クラスの中にだけある定数は、トップレベルから読むと NameError になる。モジュールか組み込みの定数と同じ名前なら、そちらを指すので読まない

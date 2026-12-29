@@ -19942,6 +19942,38 @@ where
     else if userAt caller && !onEnumr outer then some true
     else none
 
+/-- `nilConvO` の続き。Enumerator の作り方と、回すときの印。 -/
+def nilEnumrConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
+  match f, vs with
+  -- docs/decisions/2026-12-29-blockless-enumerable.md: `Enumerator#dup`（回している Fiber があれば TypeError）と、Hash・Set の回している印、
+  -- ArithmeticSequence だけが持つメソッド
+  | "%conv", [.str "%enumr_dup", .ref "Enumerator" a] => enumrDupO a false st
+  | "%conv", [.str "%enumr_to_s", v] =>
+    match enumrToS? st.heap v with
+    | some t => (.ok (.str t), st)
+    | none => (.error (.outOfModel "to_s of an Enumerator (it shows the address)"), st)
+  | "%conv", .str "%to_enum" :: v :: .sym g :: args => toEnumO (.bool true) v g args st
+  | "%conv", .str "%to_enum_core" :: v :: .sym g :: args => toEnumO .nil v g args st
+  | "%conv", .str "%to_enum_sized" :: v :: .sym g :: args => toEnumO (.sym "%sized") v g args st
+  | "%conv", [.str "%enumr_clone", .ref "Enumerator" a] => enumrDupO a true st
+  -- ブロックの値を使うのが、`with_index` などを呼んだプログラムなら true、捨てるメソッド（`to_a` など）なら false
+  | "%conv", [.str "%pack_ret"] =>
+    match packRetIn? st.frames with
+    | some b => (.ok (.bool b), st)
+    | none => (.error (.outOfModel "this Enumerable method on an Enumerator whose block value matters"), st)
+  | "%conv", [.str "%own_run", .ref _ a] => (.ok (.bool (enumrOwnRun st.heap a)), st)
+  | "%conv", [.str "%run_begin", .ref _ a] => runBeginO a st
+  | "%conv", [.str "%run_held", r] => (.ok (runHeld st.heap r), st)
+  | "%conv", [.str "%run_end", .ref _ a, r, held] => (.ok .nil, runEnd a r held st)
+  | "%conv", [.str "%enumr_none", v, .str f] =>
+    if plainEnumr st.heap v then (.error (.exc "NoMethodError" s!"undefined method '{f}' for an instance of Enumerator"), st)
+    else (.error (.outOfModel s!"Enumerator#{f} of an Enumerator that is not an ArithmeticSequence"), st)
+  | "%conv", [.str "%enumr_vis", .ref "Enumerator" a] =>
+    match fieldsGet st.heap a with
+    | some fs => (.ok (.ref "Enumerator" a), st.setHeap a (.fields (Env.ivarUpd fs enumrVis (.bool true))))
+    | none => (.error danglingError, st)
+  | f, vs => nilClassConvO mode f vs st
+
 /-- nil の `to_a`・`to_h` と `nil.%conv(...)` のうち、Range と Hash の `Array(v)` 以外（それは `dispatchO` が `to_a` を呼ぶ）。
 - `String(v)`: 書き換えできる String は自分。ほかは式展開と同じ `to_s`（`rb_String` は `to_str` の後に `to_s`）
 - `Array(v)`: nil は `[]`、配列は自分。`to_ary`・`to_a` を持たない組み込みの値は `[v]`。ほかのオブジェクトは意味論の対象外
@@ -19997,33 +20029,6 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
     match fieldsGet st.heap a with
     | some fs => (.ok (.ref "Enumerator" a), st.setHeap a (.fields (Env.ivarUpd fs "@%as" t)))
     | none => (.error danglingError, st)
-  | "%conv", [.str "%enumr_vis", .ref "Enumerator" a] =>
-    match fieldsGet st.heap a with
-    | some fs => (.ok (.ref "Enumerator" a), st.setHeap a (.fields (Env.ivarUpd fs enumrVis (.bool true))))
-    | none => (.error danglingError, st)
-  -- docs/decisions/2026-12-29-blockless-enumerable.md: `Enumerator#dup`（回している Fiber があれば TypeError）と、Hash・Set の回している印、
-  -- ArithmeticSequence だけが持つメソッド
-  | "%conv", [.str "%enumr_dup", .ref "Enumerator" a] => enumrDupO a false st
-  | "%conv", [.str "%enumr_to_s", v] =>
-    match enumrToS? st.heap v with
-    | some t => (.ok (.str t), st)
-    | none => (.error (.outOfModel "to_s of an Enumerator (it shows the address)"), st)
-  | "%conv", .str "%to_enum" :: v :: .sym g :: args => toEnumO (.bool true) v g args st
-  | "%conv", .str "%to_enum_core" :: v :: .sym g :: args => toEnumO .nil v g args st
-  | "%conv", .str "%to_enum_sized" :: v :: .sym g :: args => toEnumO (.sym "%sized") v g args st
-  | "%conv", [.str "%enumr_clone", .ref "Enumerator" a] => enumrDupO a true st
-  -- ブロックの値を使うのが、`with_index` などを呼んだプログラムなら true、捨てるメソッド（`to_a` など）なら false
-  | "%conv", [.str "%pack_ret"] =>
-    match packRetIn? st.frames with
-    | some b => (.ok (.bool b), st)
-    | none => (.error (.outOfModel "this Enumerable method on an Enumerator whose block value matters"), st)
-  | "%conv", [.str "%own_run", .ref _ a] => (.ok (.bool (enumrOwnRun st.heap a)), st)
-  | "%conv", [.str "%run_begin", .ref _ a] => runBeginO a st
-  | "%conv", [.str "%run_held", r] => (.ok (runHeld st.heap r), st)
-  | "%conv", [.str "%run_end", .ref _ a, r, held] => (.ok .nil, runEnd a r held st)
-  | "%conv", [.str "%enumr_none", v, .str f] =>
-    if plainEnumr st.heap v then (.error (.exc "NoMethodError" s!"undefined method '{f}' for an instance of Enumerator"), st)
-    else (.error (.outOfModel s!"Enumerator#{f} of an Enumerator that is not an ArithmeticSequence"), st)
   | "%conv", [.str "%nan_search", r, x] =>
     if nanSearchHit st.heap r x then (.error (.outOfModel "a search for NaN among NaN objects"), st) else (.ok .nil, st)
   | "%conv", [.str "%array_size", .int n] =>
@@ -20081,7 +20086,7 @@ def nilConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome
       | none, none => (.error (.outOfModel s!"Array() of an instance of {v.className}"), st)
   -- 正規表現と照合する値（String でも Symbol でも nil でもないもの）を String に直す
   | "%conv", [.str "%re_subject", v] => liftE st ((strArgE v).map .str)
-  | f, vs => nilClassConvO mode f vs st
+  | f, vs => nilEnumrConvO mode f vs st
 
 /-- `Array(v)` で `to_a` を呼ぶ値（Range と Hash。`dispatchO` はどちらの `to_a` も本体の表のメソッドで呼ぶ）。 -/
 def convToARecv : List Value → Option Value

@@ -1797,8 +1797,8 @@ theorem ConvE.bind {x : Except Error α} {k : α → Except Error β} (h : ConvE
 theorem ConvE.map {x : Except Error α} {k : α → β} (h : ConvE (x.map k)) : ConvE x := by
   rintro rfl; exact h rfl
 
-theorem Tame.mapM {f : Invoke → Value → Except Error α} (hf : ∀ v, Tame ConvE (fun inv => f inv v)) :
-    ∀ xs : List Value, Tame ConvE (fun inv => xs.mapM (f inv))
+theorem Tame.mapM {β : Type} {f : Invoke → β → Except Error α} (hf : ∀ v, Tame ConvE (fun inv => f inv v)) :
+    ∀ xs : List β, Tame ConvE (fun inv => xs.mapM (f inv))
   | [] => Tame.const _
   | x :: xs => by
     simp only [List.mapM_cons]
@@ -1808,6 +1808,14 @@ theorem Tame.mapM {f : Invoke → Value → Except Error α} (hf : ∀ v, Tame C
     | error e => exact Tame.const _
     | ok a => exact Tame.post (fun y : Except Error _ => y.bind fun b => .ok (a :: b)) (Tame.mapM hf xs) fun b h => ConvE.bind h
 
+theorem hashFormPair_tame {f : Invoke → Value → Except Error (List Value)} (hf : ∀ v, Tame ConvE (fun inv => f inv v)) (p : Value × Value) :
+    Tame ConvE (fun inv => do pure ((← f inv p.1), (← f inv p.2))) :=
+  Tame.comp (K := fun inv a => a.bind fun a => (f inv p.2).bind fun b => .ok (a, b)) (hf p.1)
+    (fun a => match a with
+      | .error _ => Tame.const _
+      | .ok a => Tame.post (fun y : Except Error _ => y.bind fun b => .ok (a, b)) (hf p.2) fun _ h => ConvE.bind h)
+    fun _ _ h => ConvE.bind h
+
 theorem hashFormO_tame (st : St) : ∀ (fuel : Nat) (v : Value), Tame ConvE (fun inv => hashFormO inv st fuel v)
   | 0, _ => Tame.const _
   | fuel + 1, v => by
@@ -1815,6 +1823,10 @@ theorem hashFormO_tame (st : St) : ∀ (fuel : Nat) (v : Value), Tame ConvE (fun
     repeat' split
     all_goals first
       | exact Tame.post (Except.map _) (Tame.mapM (hashFormO_tame st fuel) _) fun _ h => ConvE.map h
+      | exact Tame.post (Except.map _) (Tame.mapM (fun x => hashFormO_tame st fuel (structField st.heap _ x)) _) fun _ h => ConvE.map h
+      | exact Tame.post (Except.map _) (Tame.mapM (fun x => Tame.post (Except.map _) (hashFormO_tame st fuel x) fun _ h => ConvE.map h) _)
+          fun _ h => ConvE.map h
+      | exact Tame.post (Except.map _) (Tame.mapM (fun p => hashFormPair_tame (hashFormO_tame st fuel) p) _) fun _ h => ConvE.map h
       | exact Tame.post (cB := ConvE) (fun a => match a with | .ok r => hashResult st.heap.length r | .error e => .error e)
           (pureCallO_tame _ _ st) fun a h => by rintro rfl; exact h rfl
       | exact Tame.const _
@@ -2886,7 +2898,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
     by_cases hA : c = "Array"
     · subst hA
       simp only [ite_true] at h ⊢
-      by_cases hf : enumFallback "Array" f false = true
+      by_cases hf : (enumFallback "Array" f false || bareEnumrName f vs) = true
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -2903,7 +2915,7 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       by_cases hH : c = "Hash"
       · subst hH
         simp only [ite_true] at h ⊢
-        by_cases hf : enumFallback "Hash" f false = true
+        by_cases hf : (enumFallback "Hash" f false || bareEnumrName f vs) = true
         · simp only [hf, ite_true] at h ⊢
           exact hi _ _ _ h
         · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -3019,7 +3031,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
     by_cases hA : c = "Array"
     · subst hA
       simp only [ite_true] at h ⊢
-      by_cases hf : enumFallback "Array" f false = true
+      by_cases hf : (enumFallback "Array" f false || bareEnumrName f vs) = true
       · simp only [hf, ite_true] at h ⊢
         exact hi _ _ _ h
       · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
@@ -3036,7 +3048,7 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       by_cases hH : c = "Hash"
       · subst hH
         simp only [ite_true] at h ⊢
-        by_cases hf : enumFallback "Hash" f false = true
+        by_cases hf : (enumFallback "Hash" f false || bareEnumrName f vs) = true
         · simp only [hf, ite_true] at h ⊢
           exact hi _ _ _ h
         · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
