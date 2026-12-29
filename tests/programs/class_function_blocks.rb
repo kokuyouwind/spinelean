@@ -1,37 +1,26 @@
-# `&b` を受け取るクラスの関数を、ブロックなしで、中身のわからない受け手から呼ぶ形
-class Table
-  def self.build(size, step = 1, &make)
-    return [:empty, size, step] unless make
-
-    (0...size).map { |i| make.call(i * step) }
-  end
+# 同じ名前のインスタンスメソッドがある、クラスの関数の &b（docs/decisions/2026-12-24-keyword-box.md）
+class Meter
+  def self.read(x, step = 1, &b) = b ? b.call(x + step) : [x, step]
+  def read(x) = self.class.read(x) { |v| v * 2 }
+  def self.twice(x, &b) = read(read(x, &b), &b)
 end
 
-class Other
-  def build(*xs) = [:other, xs]
+class Quiet < Meter
+  def self.read(x, step = 1) = [:quiet, x, step]
 end
 
-[Table, Other.new].each { |t| p t.build(2) }
-p Table.build(3) { |i| i + 1 }, Table.build(3, 2) { |i| i }
-begin
-  [Table, 0][0].build
-rescue ArgumentError => e
+module Gauge
+  def self.read(x) = block_given? ? yield(x) : :none
+end
+
+p Meter.read(1), Meter.read(1, 5), Meter.read(1) { |v| v + 100 }
+p Meter.new.read(3), Quiet.read(4) { |v| v }, Quiet.new.read(5)
+p Meter.twice(1) { |v| v * 3 }
+p Gauge.read(1), Gauge.read(2) { |v| -v }
+
+handlers = [proc { |v| [v] }, nil, 3]
+handlers.each do |f|
+  p Meter.read(9, &f)
+rescue TypeError => e
   puts e.message
 end
-
-# 書き込みのメソッドを send で呼んで、キーワードを渡す形
-class Slot
-  attr_reader :v
-
-  def v=(x)
-    @v = [x]
-  end
-end
-
-s = Slot.new
-h = { a: 1 }
-name = ["v="].first
-s.send(name, **h, b: 2)
-p s.v
-s.public_send(name, 3)
-p s.v

@@ -329,7 +329,7 @@ module SourceRewrite
 
     # ModuleValuePass がクラスの値にできるモジュールか
     def plain_module?(at)
-      at.size == 1 && !code.match?(/\b(?:module_function|include|extend|prepend|ancestors|superclass)\b/n) && !code.match?(ModuleValuePass::SHOWN) && @nodes.grep(Prism::ModuleNode).select { |m| m.name == at[0] }.then { |ms| ms.size == 1 && @parent[@parent[ms[0]]].is_a?(Prism::ProgramNode) && descendants(ms[0]).drop(1).none? { |x| x.is_a?(Prism::ModuleNode) || x.is_a?(Prism::ClassNode) } }
+      at.size == 1 && @nodes.grep(Prism::ClassNode).none? { |c| c.name.to_s.start_with?(at[0].to_s) } && !code.match?(/\b(?:module_function|include|extend|prepend|ancestors|superclass)\b/n) && !code.match?(ModuleValuePass::SHOWN) && @nodes.grep(Prism::ModuleNode).select { |m| m.name == at[0] }.then { |ms| ms.size == 1 && @parent[@parent[ms[0]]].is_a?(Prism::ProgramNode) && descendants(ms[0]).drop(1).none? { |x| x.is_a?(Prism::ModuleNode) || x.is_a?(Prism::ClassNode) } }
     end
 
     # own から `::` でたどれるクラス・モジュールの、たどる名前とパスと表

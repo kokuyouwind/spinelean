@@ -19,7 +19,7 @@ module SourceRewrite
     # 変数も写した、新しい値を返す組み込みのメソッド
     COPIERS = %i[dup clone merge compact].freeze
     # 値の写しやインスタンス変数を、文面に出ない形で見るもの
-    UNSEEN = /\b(?:remove_instance_variable|Marshal|BasicObject|refine|define_method|instance_eval|instance_exec|class_eval|initialize_copy|initialize_clone|initialize_dup)\b/n
+    UNSEEN = /\b(?:remove_instance_variable|Marshal|__sr_marshal_dump|BasicObject|refine|define_method|instance_eval|instance_exec|class_eval|initialize_copy|initialize_clone|initialize_dup)\b/n
 
     # この段が表を足した後の文面か
     def self.table?(code) = code.include?("def #{SLOT}(")
@@ -38,9 +38,9 @@ module SourceRewrite
 
       copies.each { |n| @edits[n] = -> { copied(n) } }
       prepend_definitions do
-        "#{TABLE} = []; def #{SLOT}(o); e = #{TABLE}.find { |x| x[0].equal?(o) }; e.nil? ? nil : e[1]; end; " \
-          "def #{SLOT}_put(o, n, x); e = #{SLOT}(o); e.nil? ? #{TABLE}.push([o, {n.to_sym => x}]) : e[n.to_sym] = x; x; end; " \
-          "def #{SLOT}_copy(o, c); return c unless #{ValueIvarPass.kind("o")}; return c if o.equal?(c); e = #{SLOT}(o); #{TABLE}.push([c, e.dup]) unless e.nil?; c; end; "
+        "#{TABLE} = []; def #{SLOT}(o); row = #{TABLE}.find { |x| x[0].equal?(o) }; row.nil? ? nil : row[1]; end; " \
+          "def #{SLOT}_put(o, n, x); row = #{SLOT}(o); row.nil? ? #{TABLE}.push([o, {n.to_sym => x}]) : row[n.to_sym] = x; x; end; " \
+          "def #{SLOT}_copy(o, c); return c unless #{ValueIvarPass.kind("o")}; return c if o.equal?(c); row = #{SLOT}(o); #{TABLE}.push([c, row.dup]) unless row.nil?; c; end; "
       end
     end
 

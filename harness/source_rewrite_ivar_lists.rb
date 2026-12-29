@@ -48,8 +48,8 @@ module SourceRewrite
       @classes.each { |c| add(c) }
       prepend_definitions do
         "def #{PREFIX}ivars_of(o, ordered); #{"return o.#{PREFIX}ivars(ordered) if o.respond_to?(:#{PREFIX}ivars); " if @classes.any?}" \
-          "#{"return [] if o.nil? || #{PLAIN.map { "o.is_a?(#{_1})" }.join(" || ")}; " unless extended_core? || ivars_on_values? || ValueIvarPass.table?(code)}" \
-          "#{"if #{ValueIvarPass.kind("o")}; e = #{ValueIvarPass::SLOT}(o); return e.nil? ? [] : e.keys; end; " if ValueIvarPass.table?(code) && struct_bodies.empty?}#{"return [] if o.is_a?(Struct) || o.is_a?(Data); " if struct_bodies.empty? && !ivars_on_values?}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
+          "#{"return [] if o.nil? || #{(ValueIvarPass.table?(code) ? PLAIN - ValueIvarPass::KINDS.map(&:to_s) : PLAIN).map { "o.is_a?(#{_1})" }.join(" || ")}; " unless extended_core? || ivars_on_values?}" \
+          "#{"if #{ValueIvarPass.kind("o")}; row = #{ValueIvarPass::SLOT}(o); return row.nil? ? [] : row.keys; end; " if ValueIvarPass.table?(code) && struct_bodies.empty?}#{"return [] if o.is_a?(Struct) || o.is_a?(Data); " if struct_bodies.empty? && !ivars_on_values?}#{PREFIX}out_of_model(\"instance_variables of this value\"); end; "
       end
     end
 

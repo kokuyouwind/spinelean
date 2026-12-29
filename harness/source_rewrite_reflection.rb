@@ -109,11 +109,11 @@ module SourceRewrite
       rest = if extended_core? || (!set && ivars_on_values?) || (table && !bodies_known?) then "#{stop}; "
              elsif set
                shown = FROZEN.reverse.reduce("\"\"") { |out, k| "o.is_a?(#{k}) ? \"#{k}\" : #{out}" }
-               data = "o.is_a?(Data) ? raise(FrozenError, \"can't modify frozen \#{o.class}: \#{o.inspect}\") : " if bodies_known?
-               put = table ? "#{ValueIvarPass.kind("o")} ? (o.frozen? ? raise(FrozenError, \"can't modify frozen \#{o.class}: \#{o.inspect}\") : #{ValueIvarPass::SLOT}_put(o, n, x)) : #{stop}" : stop
+               data = "o.is_a?(Data) ? raise(FrozenError, \"can't modify frozen \#{o.class.name}: \#{o.inspect}\") : " if bodies_known?
+               put = table ? "#{ValueIvarPass.kind("o")} ? (o.frozen? ? raise(FrozenError, \"can't modify frozen \#{o.class.name}: \#{o.inspect}\") : #{ValueIvarPass::SLOT}_put(o, n, x)) : #{stop}" : stop
                "#{PREFIX}ivar_name(n); k = #{shown}; k == \"\" ? (#{data}#{put}) : raise(FrozenError, \"can't modify frozen \#{k}: \#{o.inspect}\"); "
              elsif table
-               "#{stop} unless #{ValueIvarPass.kind("o")} || #{kinds.(FROZEN + %w[Data])}; #{PREFIX}ivar_name(n); e = #{ValueIvarPass::SLOT}(o); #{m == :instance_variable_get ? "e.nil? ? nil : e[n.to_sym]" : "!e.nil? && e.key?(n.to_sym)"}; "
+               "#{stop} unless #{ValueIvarPass.kind("o")} || #{kinds.(FROZEN + %w[Data])}; #{PREFIX}ivar_name(n); row = #{ValueIvarPass::SLOT}(o); #{m == :instance_variable_get ? "row.nil? ? nil : row[n.to_sym]" : "!row.nil? && row.key?(n.to_sym)"}; "
              else "#{stop} unless #{kinds.(FROZEN + (bodies_known? ? LOOSE + %w[Struct Data] : LOOSE))}; #{PREFIX}ivar_name(n); #{m == :instance_variable_get ? "nil" : "false"}; "
              end
       own = "return o.#{PREFIX}#{m}(n#{", x" if set}) if #{PREFIX}holder(o); " if @spaces.any?
