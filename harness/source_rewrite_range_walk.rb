@@ -45,6 +45,9 @@ module SourceRewrite
 
     private
 
+    # 足した each を後で消せるので、文面からは決めない
+    def answered_here?(_n) = false
+
     def plan
       changes = @nodes.of(Prism::DefNode, Prism::UndefNode, Prism::CallNode).select { |n| changes_each?(n) }
       return if changes.empty?

@@ -123,11 +123,13 @@ module SourceRewrite
 
       as = n.arguments&.arguments || []
       raise GiveUp unless accepts?(m, as)
-      raise GiveUp if m.params&.keywords&.any? || m.params&.keyword_rest || as.any?(Prism::KeywordHashNode)
+      raise GiveUp if m.params&.keywords&.any? || m.params&.keyword_rest
+      # キーワードを取らない initialize には、最後の引数の Hash として渡る
+      raise GiveUp if as.any? { |a| a.is_a?(Prism::KeywordHashNode) && !a.elements.all?(Prism::AssocNode) }
 
       t = temp
       @edits[n] = lambda do
-        args = as.map { argument_text(_1) }
+        args = as.map { |a| a.is_a?(Prism::KeywordHashNode) ? "{ #{text(a)} }" : argument_text(a) }
         args << text(n.block) if n.block.is_a?(Prism::BlockArgumentNode)
         "(#{t} = #{PREFIX}tag_#{name}(#{EMPTY[sub_base(name)]}); #{helper_name(m)}(#{[t, *args].join(", ")})#{" #{text(n.block)}" if n.block.is_a?(Prism::BlockNode)}; #{t})"
       end
