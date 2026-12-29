@@ -105,7 +105,11 @@ module SourceRewrite
       firsts = stmts.each_with_index.filter_map { |s, i| [s.name, i] if s.is_a?(Prism::DefNode) && s.receiver.nil? && !s.name.start_with?(PREFIX) }.reverse.to_h
       defs = Hash.new { |h, k| h[k] = [] }
       waiting = stmts.first(firsts.values.max || 0)
-      each_node(stmts) { |n| defs[n.name] << n if n.is_a?(Prism::DefNode) }
+      made = {}
+      each_node(stmts) do |n|
+        defs[n.name] << n if n.is_a?(Prism::DefNode)
+        makes(n).each { |k| made[k] = true }
+      end
       seen = {}
       out = {}.compare_by_identity
       waiting.each_with_index do |s, i|
@@ -115,12 +119,28 @@ module SourceRewrite
           each_node(from.is_a?(Prism::DefNode) ? [from.parameters, from.body].compact : [from], into_defs: false) do |n|
             named << (n.name == :new ? :initialize : n.name) if n.is_a?(Prism::CallNode)
             named << n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped
-            out[n] = true if from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].none? { |d| !stmts.include?(d) } && !given?(n.name, top: stmts.include?(from))
+            out[n] = true if from.is_a?(Prism::DefNode) && n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && defs[n.name].none? { |d| !stmts.include?(d) } && (stmts.include?(from) || !made[n.name] && !made[:*]) && !given?(n.name, top: stmts.include?(from))
           end
           named.each { |k| defs[k].each { |d| todo << d } unless seen[k] || !defs.key?(k); seen[k] = true }
         end
       end
       out
+    end
+
+    # 名前を渡すだけで、メソッドを作らない呼び出し
+    SENDS = %i[send __send__ public_send respond_to? method p puts].freeze
+
+    # def のほかの書き方（`attr_reader :b`・`Struct.new(:b)`・`define_method(:b)`・`alias b c` など）で、n が作りうるメソッドの名前。
+    # 決まらなければ `:*`
+    def self.makes(n)
+      return [n.new_name.is_a?(Prism::SymbolNode) ? n.new_name.unescaped&.to_sym : :*] if n.is_a?(Prism::AliasMethodNode)
+      return [] unless n.is_a?(Prism::CallNode) && !SENDS.include?(n.name)
+
+      args = (n.arguments&.arguments || []).flat_map { |a| a.is_a?(Prism::ArrayNode) ? a.elements : [a] }
+      names = args.filter_map { |a| a.unescaped&.to_sym if a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode) }
+      return [*names, :*] if %i[define_method alias_method attr attr_reader attr_accessor].include?(n.name) && args.size != names.size
+
+      names
     end
 
     # 組み込みのメソッドが動きうる名前か。main では Object のものだけ

@@ -16,3 +16,6 @@
 - A method that calls a top-level method before its definition runs now raises `NameError` instead of `NoMethodError`.
 - `nil =~ regexp` no longer clears `$~`.
 - A method that reads an outer constant before its class is reopened with a constant of the same name no longer raises `NameError`. This form now stops as unsupported.
+- Lazy stages of an enumerator that yields two values, such as `xs.each_with_index.lazy.map { |v, i| ... }`, now receive both values in a file with a class that defines `to_ary`.
+- A name that `defined?(name = value)` turns into a local variable is no longer read as a method call. This form now stops as unsupported.
+- `super` no longer loses the block when the parent method is redefined later without one. This form is no longer read.

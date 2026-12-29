@@ -1259,5 +1259,33 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   puts f(+"abc")
   def g(lo, hi, m) = (lo..hi).each_with_index.filter_map { |x, i| raise IndexError if i >= m; x + i if x % 2 == 0 }
   p g(1, 4, 9)
+  #---
+  def limit = 5
+  p defined?(limit = 1)
+  p limit
+  #---
+  class E
+    def take(&b) = b ? [:own, b.call(5)] : :none
+  end
+  class F < E
+    def take(&b) = [:f, super]
+  end
+  p(F.new.take { |x| x + 2 })
+  class E
+    def take(k) = k
+  end
+  p E.new.take(3)
+  #---
+  module Cut
+    def self.included(base) = base.class_eval { def cut = price - 1 }
+  end
+  class Item
+    include Cut
+    attr_reader :price
+    def initialize(price) = @price = price
+  end
+  p Item.new(5).cut
+  def price(n) = n * 100
+  p price(3)
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

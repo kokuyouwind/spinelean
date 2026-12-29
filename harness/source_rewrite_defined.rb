@@ -143,6 +143,10 @@ module SourceRewrite
       else
         raise Unknown unless n.class.name.match?(/(?:Write)Node\z/) && !n.is_a?(Prism::MatchWriteNode)
 
+        # 書いてある左辺の変数は、値が入らなくても、後では変数として読まれる
+        named = descendants(n).filter_map { |x| x.name if x.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) }
+        raise Unknown if @nodes.any? { |x| x.is_a?(Prism::LocalVariableReadNode) && named.include?(x.name) && x.location.start_offset > n.location.end_offset }
+
         str("assignment")
       end
     end

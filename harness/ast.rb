@@ -3331,11 +3331,11 @@ module SpinelAst
     while cls && !seen.include?(cls)
       seen += [cls]
       c = @class_nodes[cls] or return false
-      d = class_body(c).grep(Prism::DefNode).reverse.find { |x| x.name.to_s == mname.to_s && x.receiver.nil? }
-      if d
-        return true if d.parameters&.block
-        return true if uses_block_node?(d.body)
-        return d.body && contains_super?(d.body) && super_uses_block?(@class_parents[cls], mname, seen)
+      # 後で定義し直していれば、置き換わる前のものも呼ばれうる
+      ds = class_body(c).grep(Prism::DefNode).select { |x| x.name.to_s == mname.to_s && x.receiver.nil? }
+      if ds.any?
+        return true if ds.any? { |d| d.parameters&.block || uses_block_node?(d.body) }
+        return ds.any? { |d| d.body && contains_super?(d.body) } && super_uses_block?(@class_parents[cls], mname, seen)
       end
       cls = @class_parents[cls]
     end
