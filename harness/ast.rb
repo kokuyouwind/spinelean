@@ -1135,6 +1135,7 @@ module SpinelAst
     @self_classes = builtin_self_classes(stmts)
     @class_selves = stmts.grep(Prism::ClassNode).any? { |c| find_nodes(c) { |d| d.is_a?(Prism::DefNode) && d.receiver.is_a?(Prism::SelfNode) || d.is_a?(Prism::SingletonClassNode) }.any? }
     @in_nonmain_top = false
+    @early_names = early_names(stmts)
     # Proc にとらえられる変数: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
@@ -2204,6 +2205,25 @@ module SpinelAst
   # ノードの下の、レシーバなしの呼び出しの名前
   def fcall_names(nodes)
     nodes.flat_map { |n| find_nodes(n, Prism::CallNode) { |c| c.is_a?(Prism::CallNode) && c.receiver.nil? } }.map { |c| c.name.to_s }.uniq
+  end
+
+  # 後に書いたトップレベルの def を、変数のように書いて（`f`）呼ぶところ。CRuby は NameError、意味論は NoMethodError にする。
+  # EarlyNamePass が NameError を起こす式にする（def が動いたかを見る `$__sr_def_f ? f : raise(…)` の中は、もう分かれている）
+  def early_names(stmts)
+    out = {}.compare_by_identity
+    firsts = stmts.each_with_index.filter_map { |s, i| [s.name, i] if s.is_a?(Prism::DefNode) && s.receiver.nil? }.reverse.to_h
+    stmts.first(firsts.values.max || 0).each_with_index do |s, i|
+      early_calls(s) { |n| out[n] = true if (firsts[n.name] || 0) > i }
+    end
+    out
+  end
+
+  def early_calls(n, &)
+    return if [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::DefinedNode].any? { n.is_a?(_1) }
+    return if n.is_a?(Prism::IfNode) && n.predicate.is_a?(Prism::GlobalVariableReadNode) && n.predicate.name.start_with?("$__sr_def_")
+
+    yield n if n.is_a?(Prism::CallNode) && n.variable_call?
+    n.compact_child_nodes.each { early_calls(_1, &) }
   end
 
   # self が main でないところから（直接か、ほかのトップレベルのメソッドを通して）レシーバなしで呼ばれうるトップレベルのメソッド。
@@ -5467,6 +5487,7 @@ module SpinelAst
       if (r = class_self_call(name, args, node))
         return r
       end
+      raise Unsupported, "#{name} before its definition (#{loc(node)})" if @early_names.key?(node)
       # 持たないクラスの値では、CRuby は NameError、`self.m` は NoMethodError
       raise Unsupported, "#{name} without a receiver that a class with the module may not have (#{loc(node)})" if node.variable_call? && @ctx && @ctx[:lacked]&.include?(name)
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）

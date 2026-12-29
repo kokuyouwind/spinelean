@@ -179,8 +179,7 @@ module SourceRewrite
         rest = stmts.drop(stmts.index { _1.equal?(run.last) } + 1).reject { moves?(_1) || (inline && _1.is_a?(Prism::ConstantWriteNode)) }
         !commutes?(run, rest)
       end
-      # その場で呼べなければ、モジュールを閉じて呼び、開き直す
-      return rewrite(m, inline: false) if inline && cuts.any?
+      return if inline && cuts.any?
 
       waiting = []
       runs.zip(cuts) do |run, cut|

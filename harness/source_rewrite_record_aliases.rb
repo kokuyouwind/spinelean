@@ -140,7 +140,7 @@ module SourceRewrite
       return never?(e.body.body[0]) if e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode) && e.body.body.size == 1
 
       e.is_a?(Prism::ConstantReadNode) && (CORE_NAMES.include?(e.name) || e.name == :ARGV || spaces.key?(e.name) && !@records.key?(e.name)) ||
-        e.is_a?(Prism::CallNode) && %i[size length to_s inspect message name to_i args].include?(e.name)
+        e.is_a?(Prism::CallNode) && %i[size length to_s inspect message lines name to_i args].include?(e.name)
     end
 
     # クラスが、呼び出しの受け手のほかの値になるか
@@ -194,6 +194,11 @@ module SourceRewrite
       r = n.receiver
       return [@records[r.name]].compact if r.is_a?(Prism::ConstantReadNode)
       return [] if r && never?(r)
+      # クラスの本体と `class << Row` の中の self は、そのクラスから
+      if r.nil? || r.is_a?(Prism::SelfNode)
+        home = @records.each_value.find { |x| x.openings.any? { |o| o.location.start_offset < n.location.start_offset && n.location.end_offset < o.location.end_offset } }
+        return [home] if home
+      end
 
       @records.values
     end

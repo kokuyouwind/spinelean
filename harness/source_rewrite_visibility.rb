@@ -356,14 +356,14 @@ module SourceRewrite
 
     # --- 書き換えてよいか ---
 
-    # RespondPass が名前を変えた自作の `respond_to?` は、元の名前で知らせる
-    def asked(m) = m.to_s == RespondPass::OWN ? "respond_to?" : m
+    # RespondPass・RecordAliasPass が名前を変えたメソッドは、元の名前で知らせる
+    def asked(m) = { RespondPass::OWN => "respond_to?", RecordAliasPass::AT => "[]", RecordAliasPass::OWN_NEW => "new" }.fetch(m.to_s, m)
 
     def hidden?(m) = @entries.key?(m) || @singles.key?(m)
 
     def check_names
       names = @entries.keys + @singles.keys
-      names -= CONVERSIONS if @nodes.grep(Prism::DefNode).none? { %i[== <=>].include?(_1.name) } && !code.match?(/\balias|\bdefine_method\b|\bdelegate|\bdef_delegator/n)
+      names -= CONVERSIONS if @nodes.grep(Prism::DefNode).none? { %i[== <=>].include?(_1.name) } && !code.match?(/\b(?:alias|alias_method|define_method|def_delegators?|delegate)\b[^;\n]*(?:==|<=>)/n)
       raise GiveUp if names.any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
       raise GiveUp if @entries.key?(:new) || @nodes.grep(Prism::CallNode).any? { |n| %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) && !added?(n) }
       # 定義を取り消すと、上のクラスの可視性に戻る。`respond_to?` などの別名は、名前では見つからない

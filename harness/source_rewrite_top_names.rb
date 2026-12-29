@@ -110,12 +110,30 @@ module SourceRewrite
         next if s.is_a?(Prism::DefNode)
 
         descendants(s).each do |n|
-          next unless n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && !enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::DefinedNode, Prism::BlockNode, Prism::LambdaNode)
+          next unless n.is_a?(Prism::CallNode) && n.variable_call? && (firsts[n.name] || 0) > i && !enclosing(n, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::DefinedNode)
           next if @nodes.grep(Prism::DefNode).any? { |d| d.name == n.name && d.location.start_offset < s.location.end_offset } || BUILTIN[n.name]
 
-          @edits[n] = -> { "raise(NameError, \"undefined local variable or method '#{n.name}' for main\")" }
+          missing = "raise(NameError, \"undefined local variable or method '#{n.name}' for main\")"
+          next @edits[n] = -> { missing } unless enclosing(n, Prism::BlockNode, Prism::LambdaNode)
+
+          # ブロックは def の後で動くこともあるので、def が動いたかを見る
+          d = @root.statements.body[firsts[n.name]]
+          next if rebound?(n) || heredocs_in?(d)
+
+          flag = "$#{PREFIX}def_#{n.name.to_s.sub("?", "_p").sub("!", "_b")}"
+          @edits[n] = -> { "(#{flag} ? #{n.name} : #{missing})" }
+          @edits[d] = -> { inner(d) + "; #{flag} = true".b }
         end
       end
+    end
+
+    # n を囲むブロックの self が main でないことがあるか
+    def rebound?(n)
+      while (n = enclosing(n, Prism::BlockNode, Prism::LambdaNode))
+        c = @parent[n]
+        return true if c.is_a?(Prism::CallNode) && %i[new define class_eval module_eval class_exec module_exec define_singleton_method].include?(c.name)
+      end
+      false
     end
   end
 
