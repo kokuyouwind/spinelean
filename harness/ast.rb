@@ -4060,12 +4060,20 @@ module SpinelAst
   def case_option_call(node)
     return if @enc_root.nil? || node.receiver.nil? || node.safe_navigation? || @safe_recv.key?(node.receiver)
     args = node.arguments&.arguments || []
-    return if args.empty? || node.block || @class_methods.include?(node.name.to_s) || node.receiver.is_a?(Prism::SymbolNode)
+    return if args.empty? || node.block || node.receiver.is_a?(Prism::SymbolNode)
+    own = @class_methods.include?(node.name.to_s)
+    # String が持つことになる自作の定義には、引数をそのまま渡す
+    return if own && %w[String Comparable Object Kernel BasicObject].any? { |c| @class_nodes.key?(c) || @module_defs.key?(c) }
     return if args.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || args.all? { |a| a.is_a?(Prism::SymbolNode) && a.unescaped != "turkic" }
     @enc_info ||= StringEncoding.new(@enc_root)
     return if @enc_info.of(node.receiver) == :u && @enc_info.string?(node.receiver)
     return if own_class_function?(node)
-    { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: args.map { conv_call("%case_opt", expr(_1)) } }
+    guarded = { t: "send", recv: expr(node.receiver), name: node.name.to_s, args: args.map { conv_call("%case_opt", expr(_1)) } }
+    return guarded if !own || @enc_info.string?(node.receiver)
+    # 同じ名前のメソッドを持つ自作のクラスの値かもしれなければ、String のときだけ通す
+    raise Unsupported, "#{node.name}(:turkic) of a value that may be a String (#{loc(node)})" unless node.receiver.is_a?(Prism::LocalVariableReadNode)
+
+    { t: "if", cond: { t: "is_a", recv: expr(node.receiver), class: "String" }, then: guarded, else: guarded.merge(args: args.map { expr(_1) }) }
   end
 
   # 値がいつも同じオブジェクトになる2つの式か。同じ変数を2回読む式と、その `string`（MatchData と StringIO。どちらも自分の String を返す）

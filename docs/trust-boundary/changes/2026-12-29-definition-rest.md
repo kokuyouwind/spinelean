@@ -30,5 +30,6 @@
   `EarlyNamePass` が NameError にする
 - 同じく、後に書いた def をブロック付きで呼ぶところは NoMethodError にする（`rescue` のあるファイルだけ。ないファイルでは例外の文を比べない）
 - `source_rewrite_methods.rb`: `to_proc` した値に `parameters` を聞くことがあるファイルでは、引数の名前が違う代わりの lambda を作らない
+- `ast.rb` の `case_option_call`: `upcase` などを自作したクラスがあっても、String の `:turkic` は `%case_opt` に通す
 
 確かめているのは `harness/definition_rest_check.rb`・`harness/changed_programs.rb`・`harness/rewrite_mix_check.rb`。
