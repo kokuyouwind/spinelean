@@ -110,7 +110,7 @@ module SourceRewrite
       return false if words.empty?
 
       spoken = @nodes.of(Prism::StringNode).flat_map { |n| n.unescaped.b.scan(REFLECTION) }.uniq
-      words.reject! { |w| spoken.include?(w) && w.match?(/\A[a-z_]+\??\z/) && !%w[undef __method__].include?(w) && @nodes.none? { |n| mentioned_names(n).include?(w.to_sym) } }
+      words.reject! { |w| spoken.include?(w) && w.match?(/\A[a-z_]+\??\z/) && !%w[undef __method__].include?(w) && @nodes.none? { |n| n.is_a?(Prism::DefNode) ? n.name.to_s == w : mentioned_names(n).include?(w.to_sym) } }
       # Object で定義し直したら、ふつうの名前と同じに扱える
       words.reject! { |w| %w[methods singleton_methods public_methods].include?(w) && OBJECTS.any? { |k| @opens.any? { |o| o.name == k && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name.to_s == w } } } && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && mentioned_names(n).include?(w.to_sym) } }
       words -= EVALS if (words & EVALS).any? && evals_apart?
@@ -501,7 +501,10 @@ module SourceRewrite
     end
 
     # 上のクラスがもう include しているモジュールは、下のクラスに入らない。n と、x を include するクラスは、親子でないこと
-    def apart_from?(n, x) = (core(n.name) <=> core(enclosing(x, Prism::ClassNode, Prism::ModuleNode).name)).nil?
+    def apart_from?(n, x)
+      ks = [n, enclosing(x, Prism::ClassNode, Prism::ModuleNode)].map { core(_1.name) }
+      ks.all?(Class) && (ks[0] <=> ks[1]).nil?
+    end
 
     # M の本体が、どのクラスの値でも同じ文面で書けるか。super の行き先は、Object か Kernel に足したものだけ
     def same_everywhere?(m)
