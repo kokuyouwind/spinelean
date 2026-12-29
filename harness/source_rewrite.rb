@@ -2211,6 +2211,7 @@ require_relative "source_rewrite_proc_jumps"
 require_relative "source_rewrite_proc_same"
 require_relative "source_rewrite_proc_values"
 require_relative "source_rewrite_procs"
+require_relative "source_rewrite_process"
 require_relative "source_rewrite_raise_forms"
 require_relative "source_rewrite_raised_values"
 require_relative "source_rewrite_random"
@@ -2313,11 +2314,12 @@ module SourceRewrite
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstLookupPass,     # `M.const_get(name)`・`M.const_defined?(name)`（source_rewrite_constant_lookups.rb）
     IoBufferPass,        # IO::Buffer（source_rewrite_io_buffer.rb。FilePass の前）
+    ClockPass,           # `Process.clock_gettime`（source_rewrite_clock.rb。FilePass と ErrnoPass の前）
+    ProcessPass,         # `Process.pid`・`Process.times`・`Process::WNOHANG`・`Signal.signame`（source_rewrite_process.rb。ClockPass の後）
     FilePass,            # ファイル・パイプ・パスの計算（source_rewrite_files.rb）
     ErrnoPass,           # システムコールの例外 `Errno::ENOENT` などと SystemCallError（source_rewrite_errno.rb。FilePass の後）
     TimePass,            # 組み込みの Time では読めない使い方（strftime・時差のある Time など。source_rewrite_time.rb）
     TimeClassPass,       # Time の継承と、値として渡す Time（source_rewrite_time_classes.rb）
-    ClockPass,           # `Process.clock_gettime`（source_rewrite_clock.rb）
     RandomDrawPass,      # 値で結果が変わりうる乱数を、外から渡す列から作る（source_rewrite_random_draws.rb）
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）

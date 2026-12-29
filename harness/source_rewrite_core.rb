@@ -103,7 +103,7 @@ module SourceRewrite
     def open?(n)
       return false unless (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && n.constant_path.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(n.name)
       # FiberPass・ExitPass・ThreadPass・StreamPass・FilePass・ErrnoPass が置くクラス。このまま残す（意味論はどれも知らない）
-      return false if (%i[FiberError SystemExit SystemCallError].include?(n.name) && n.body.nil?) || (%i[Fiber Thread IO File Dir Errno].include?(n.name) && n.body&.body&.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :__sr_library })
+      return false if (%i[FiberError SystemExit SystemCallError].include?(n.name) && n.body.nil?) || (%i[Fiber Thread IO File Dir Errno Process].include?(n.name) && n.body&.body&.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :__sr_library })
 
       raise GiveUp unless @parent[@parent[n]].is_a?(Prism::ProgramNode) && (n.body.nil? || n.body.is_a?(Prism::StatementsNode))
       raise GiveUp if heredocs_in?(n)
