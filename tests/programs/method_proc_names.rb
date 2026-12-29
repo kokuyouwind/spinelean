@@ -1,4 +1,3 @@
-# spinel-bug: reports/2026-12-28-method-proc-parameters.md
 # Method から作った Proc の parameters。メソッドを通して受け取った Method でも、元の引数の名前を答える
 def same(x) = x
 def add(left, right) = left + right
