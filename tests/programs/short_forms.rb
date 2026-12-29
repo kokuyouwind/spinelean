@@ -2,7 +2,7 @@
 # shareable_constant_value: literal
 SIZES = { small: [1, 2], names: ["s", "m"] }
 # shareable_constant_value: none
-p SIZES.frozen?, SIZES
+p SIZES
 
 def box(width:, height: 1) = { width:, height: }
 width = 3

@@ -45,8 +45,8 @@ chapters:
         Ruby があらかじめ持つ名前や値に暗黙に問い合わせる名前（`to_s`・`to_ary`・`class` など）は、組み込みの値の挙動を変えてしまうので
         トップレベルのメソッドの名前にできません。
     notes:
-    - en: "Of the predefined global variables, only these are read: `$stdout` and `$stderr` (also when reassigned), `$/`, `$,` and `$;` when not assigned, `$~`, `$1`… and `$!` (see [s:regexp] and [s:exceptions]). `$0` and `$$`, for example, are not."
-      ja: "定義ずみのグローバル変数のうち読むのは、`$stdout`・`$stderr`（差し替えも）、代入していない `$/`・`$,`・`$;`、`$~`・`$1` など、`$!` です（[s:regexp]・[s:exceptions]）。`$0`・`$$` などは読みません。"
+    - en: "Of the predefined global variables, only these are read: `$stdout` and `$stderr` (also when reassigned), `$/`, `$,` and `$;` when not assigned, `$~`, `$1`… and `$!` (see [s:regexp] and [s:exceptions]). `$_`, `$\\`, `$VERBOSE` and `$DEBUG` are read by rewriting them into ordinary variables. `$0` and `$$`, for example, are not."
+      ja: "定義ずみのグローバル変数のうち読むのは、`$stdout`・`$stderr`（差し替えも）、代入していない `$/`・`$,`・`$;`、`$~`・`$1` など、`$!` です（[s:regexp]・[s:exceptions]）。`$_`・`$\\`・`$VERBOSE`・`$DEBUG` は、ふつうの変数に書き換えて読みます。`$0`・`$$` などは読みません。"
   - id: numbers
     title: {en: Numeric literals, ja: 数のリテラル}
     grammar: |
@@ -764,13 +764,13 @@ chapters:
         合う枝がなければ `NoMatchingPatternError` です。パターンが1つだけの形（`=>` と、else のない1つの `in`）は、CRuby と同じく
         合わなかった理由をメッセージに入れ、キーがないときは `NoMatchingPatternKeyError` にします。
     notes:
-    - en: "Hash pattern keys other than symbol literals, and interpolated string or lambda value patterns, are not read."
-      ja: "Symbol のリテラルでない Hash のパターンのキー、式展開つきの文字列・lambda の値のパターンは読みません。"
+    - en: "Hash pattern keys other than symbol literals, and interpolated string value patterns, are not read."
+      ja: "Symbol のリテラルでない Hash のパターンのキー、式展開つきの文字列の値のパターンは読みません。"
     - en: "In a scope that reads `$~` or `$1`, value patterns that can be a Regexp (regexps, constants, `^x`) are not read, because `Regexp#===` sets `$~`."
       ja: "`$~`・`$1` を読むスコープでは、Regexp でありうる値のパターン（正規表現・定数・`^x`）は読みません（`Regexp#===` が `$~` を書くため）。"
     prism: [CaseMatchNode, InNode, MatchPredicateNode, MatchRequiredNode, ArrayPatternNode, FindPatternNode, HashPatternNode,
             AlternationPatternNode, CapturePatternNode, PinnedVariableNode, PinnedExpressionNode, AssocSplatNode,
-            NoKeywordsParameterNode]
+            NoKeywordsParameterNode, ImplicitRestNode, LambdaNode]
   - id: loops
     title: {en: Loops and jumps, ja: 繰り返しと移動}
     grammar: |
@@ -797,8 +797,8 @@ chapters:
     - |-
       while true do break end
     notes:
-    - en: "`return` at the top level or in `initialize` is not read. `redo` is read by rewriting the block or loop body into a loop, except in a body with its own `rescue`."
-      ja: "トップレベルと `initialize` の中の `return` は読みません。`redo` は、本体を繰り返しに書き換えて読みます（`rescue` を持つ本体を除く）。"
+    - en: "`return` at the top level is not read. An early `return` in `initialize` is read by rewriting the body into a loop that runs once, and `redo` by rewriting the block or loop body into a loop."
+      ja: "トップレベルの `return` は読みません。`initialize` の途中の `return` は、本体を1度だけ回る繰り返しに、`redo` も本体を繰り返しに書き換えて読みます。"
     prism: [WhileNode, UntilNode, BreakNode, NextNode, ReturnNode, RetryNode]
     ast: [whileLoop, doWhile, brk, next, ret, retry]
   - id: exceptions
