@@ -97,6 +97,7 @@ module SourceRewrite
       @reopened.each_key { |c| @edits[c.body.body.first].then { |was| f = c.body.body.first; @edits[f] = -> { "def #{PREFIX}library = nil; #{was ? instance_exec(&was) : inner(f)}" } } }
       shown_classes if sockets?
       @nodes.grep(Prism::CallNode).each { |n| call(n) }
+      bare_calls
       @nodes.each { |n| tidy(n) if n.is_a?(Prism::IfNode) || n.is_a?(Prism::UnlessNode) }
       @nodes.each { |n| @edits[n] = -> { PID } if source?(n) && !tmp?(n) }
       @nodes.grep(Prism::CallNode).each { |n| other_each(n) if n.name == :each && n.arguments }
@@ -279,6 +280,30 @@ module SourceRewrite
 
         # File のメソッドは IO を開き直しても変わらない。代わりのクラスでは IO に置いたものがある
         n.name != :IO || !File.instance_methods(false).include?(d.name)
+      end
+    end
+
+    # 開き直しの中の、受け手のない `puts` など。Kernel のものでなく、開いたものに書く IO のメソッドになる
+    def bare_calls
+      own = Object.private_instance_methods & File.instance_methods
+      @reopened.each_key do |k|
+        k.body.body.each do |d|
+          descendants(d).grep(Prism::CallNode).each do |c|
+            next if c.receiver
+            raise GiveUp if d.receiver && (Object.private_instance_methods & (File.singleton_methods | Dir.singleton_methods)).include?(c.name)
+            next if d.receiver || k.name == :Dir || !own.include?(c.name)
+
+            as = c.arguments&.arguments.to_a
+            next writing(c, as) { "self" } if %i[puts print printf].include?(c.name)
+            raise GiveUp if as.last.is_a?(Prism::KeywordHashNode)
+
+            # `self.gets` と書くと、Kernel のものとも読めてしまう
+            (@helpers ||= []) << :"#{PREFIX}same"
+            (@bare ||= []) << c.name
+            was = @edits[c]
+            @edits[c] = -> { "Files__sr.#{PREFIX}same(self).".b + (was ? instance_exec(&was) : inner(c)).b }
+          end
+        end
       end
     end
 
@@ -602,14 +627,19 @@ module SourceRewrite
         end
       elsif as.last.is_a?(Prism::KeywordHashNode) then (sockets? && quiet_socket(n, as)) || keyword_method(n, as)
       elsif %i[puts print printf].include?(n.name) && !stream?(n.receiver)
-        raise GiveUp if n.safe_navigation? || n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || heredocs_in?(a) }
-
-        list = -> { "[#{as.map { |a| text(a) }.join(", ")}]" }
-        @edits[n] = if n.name == :printf then -> { "Files__sr.printf_on(#{text(n.receiver)}, [#{"format(#{as.map { |a| text(a) }.join(", ")})" if as.any?}])" }
-                    else -> { "Files__sr.#{n.name}_on(#{text(n.receiver)}, #{list.call})" }
-                    end
-        (@helpers ||= []) << :"#{n.name}_on"
+        writing(n, as) { text(n.receiver) }
       end
+    end
+
+    # 開いたものへの `x.puts(…)` など。to は x の文面
+    def writing(n, as, &to)
+      raise GiveUp if n.safe_navigation? || n.block || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || heredocs_in?(a) }
+
+      list = -> { "[#{as.map { |a| text(a) }.join(", ")}]" }
+      @edits[n] = if n.name == :printf then -> { "Files__sr.printf_on(#{instance_exec(&to)}, [#{"format(#{as.map { |a| text(a) }.join(", ")})" if as.any?}])" }
+                  else -> { "Files__sr.#{n.name}_on(#{instance_exec(&to)}, #{list.call})" }
+                  end
+      (@helpers ||= []) << :"#{n.name}_on"
     end
 
     def helper_call(n, name, args, more = "")
@@ -717,7 +747,7 @@ module SourceRewrite
       lib = library
       # File::Stat は最後に置く
       lib = lib.except(STAT.to_sym, *(:LinkData__sr unless links?)).merge(stats? ? lib.slice(STAT.to_sym) : {})
-      names = mentioned + ALWAYS + %i[each inspect]
+      names = mentioned + ALWAYS + %i[each inspect] + @bare.to_a
       queue = lib.flat_map { |k, ds| ds.keys.select { |own, m| k == :Files__sr ? @helpers&.include?(m) : k == :Sockets__sr ? @socket_helpers&.include?(m) : ALWAYS.include?(m) || (own ? wanted?(k, m) : names.include?(m) && (k != :Dir || opens_dirs?)) }.map { |m| [k, m] } }
       queue.concat(@keyword_calls || [])
       queue.push([:Files__sr, [true, :__sr_self_file]]) if own?

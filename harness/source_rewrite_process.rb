@@ -27,6 +27,9 @@ module SourceRewrite
     def plan
       return unless code.match?(/\bProcess\b|\bSignal\b|\$\$/n)
       return if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| n.constant_path.slice.match?(/\b(?:Process|Signal|Tms)\z/) }
+      # 定数や関数を置き換えるファイルは読まない
+      return if @nodes.of(Prism::ConstantWriteNode, Prism::ConstantTargetNode).any? { |n| %i[Process Signal].include?(n.name) }
+      return if @nodes.of(Prism::DefNode, Prism::SingletonClassNode).any? { |n| (n.is_a?(Prism::DefNode) ? n.receiver : n.expression)&.slice.to_s.match?(/\A(?:::)?(?:Process|Signal)\z/) }
 
       used = @nodes.of(Prism::ConstantPathNode, Prism::CallNode).filter_map { |n| n.is_a?(Prism::CallNode) ? call(n) : constant(n) }
       used.concat(@nodes.grep(Prism::GlobalVariableReadNode).select { |n| n.name == :$$ }.filter_map { |n| pid(n) })

@@ -168,6 +168,7 @@ check-multi: exc-cause-check
 check-multi: exit-check
 check-multi: fiber-check
 check-multi: file-check
+check-multi: file-form-check
 check-multi: file-stat-check
 check-multi: fixed-code-check
 check-multi: format-directives-check
@@ -523,6 +524,11 @@ fiber-check: $(LEAN_DEP)
 .PHONY: file-check
 file-check: $(LEAN_DEP)
 	$(CRUBY) harness/file_check.rb --seed 1 --count 120
+
+# 区切り・標準出力・開き直し・自分のソースなど、ファイルの読み方の残りのランダムな差分テスト（docs/decisions/2026-12-29-file-streams.md）
+.PHONY: file-form-check
+file-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/file_form_check.rb --seed 1 --count 120
 
 # 権限・時刻・umask・リンクの書き換えのランダムな差分テスト（docs/decisions/2026-12-25-file-stat.md）
 .PHONY: file-stat-check

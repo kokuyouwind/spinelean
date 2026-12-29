@@ -24,6 +24,7 @@ class FileData__sr
   end
   # 名前の数（`File.link` で増える）
   def __sr_meta_named(n)
+    __sr_out_of_model("the names of the program's own file") if @names.nil?
     @names += n
     __sr_meta_changed
   end
@@ -44,7 +45,7 @@ class FileData__sr
     @perm = [perm, 0]
     __sr_meta_changed
   end
-  def __sr_meta_many? = @names > 1
+  def __sr_meta_many? = @names.nil? ? __sr_out_of_model("the names of the program's own file") : @names > 1
   # 開けるか。権限を外したファイルも、管理者なら読み書きできる
   def __sr_meta_usable(reads, writes)
     return if @perm.nil?
@@ -77,6 +78,9 @@ class FileData__sr
   # プログラム自身のソース。中身を読まないプログラムでは、読んだら対象外で止める
   def __sr_self_put(text)
     @io = text.nil? ? nil : StringIO.new(text)
+    @times = [[nil], [nil], [nil], [nil]]
+    @ino = [nil]
+    @names = nil
     self
   end
   def __sr_self_known = @io.nil? ? __sr_out_of_model("the text of the program's own file") : self
@@ -448,8 +452,16 @@ class IO
     end
     __sr_some(n, buf)
   end
+  # ASCII でない区切りは、開いたものと同じエンコーディングでなければならない
+  def __sr_separated(sep)
+    return if !sep.is_a?(String) || sep.ascii_only?
+    __sr_open
+    bytes = sep.encoding == Encoding::BINARY
+    raise(ArgumentError, "encoding mismatch: #{@binary ? "ASCII-8BIT" : "UTF-8"} IO with #{bytes ? "ASCII-8BIT" : "UTF-8"} RS") if (@binary ? true : false) != bytes
+  end
   def __sr_line(sep, limit)
     Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     io = __sr_reading
     return __sr_as_text(+"") if sep == 0 || limit == 0
     s = sep == "" ? __sr_paragraph(io, limit) : @binary ? __sr_bytes_line(io, sep, limit) : sep == :__sr_unset ? io.gets : limit == :__sr_unset ? io.gets(sep) : io.gets(sep, limit)
@@ -513,6 +525,7 @@ class IO
   def readlines(sep = :__sr_unset, limit = :__sr_unset) = __sr_readlines(sep, limit, false)
   def __sr_readlines(sep, limit, chomp)
     Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     __sr_limit(sep, limit, "readlines")
     __sr_whole
     out = []
@@ -679,12 +692,13 @@ class IO
     raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", "rb_io_set_pos", @path)}") if n.negative?
     __sr_move(n)
   end
-  def seek(n, whence = 0)
+  def seek(n, whence = 0) = __sr_seek(n, whence, "rb_io_seek")
+  def __sr_seek(n, whence, at)
     raise(TypeError, "no implicit conversion from nil to integer") if n.nil?
     __sr_out_of_model("IO#seek with values of this kind") unless n.is_a?(Integer) && n.abs < 4611686018427387904 && [0, 1, 2, :SET, :CUR, :END].include?(whence)
     __sr_seekable
     m = [0, :SET].include?(whence) ? n : [1, :CUR].include?(whence) ? @pos + n : @data.io.size + n
-    raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", "rb_io_seek", @path)}") if m.negative?
+    raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", at, @path)}") if m.negative?
     __sr_move(m)
     0
   end
@@ -752,7 +766,7 @@ class IO
     __sr_open
     raise(IOError, "sysseek for buffered IO") if @reads && @ahead > @pos
     __sr_out_of_model("sysseek after a write that is not yet flushed") if @data.writer
-    seek(n, whence)
+    __sr_seek(n, whence, "rb_io_sysseek")
     @pos
   end
   # 番号は、外から渡す列から読む
@@ -830,7 +844,7 @@ class IO
   end
   def binmode?
     __sr_open
-    __sr_mode_bytes
+    __sr_mode_bytes ? true : false
   end
   # `"rb"` で開いたか binmode を呼んだかと、書いてあるエンコーディング
   def __sr_mode_opened(bytes, enc)
@@ -1174,10 +1188,12 @@ class File__sr_Stat
     # 管理者は、権限がなくても読み書きできる
     __sr_out_of_model("whether a file without this permission can be used")
   end
-  def readable? = __sr_allows(256)
+  # 権限のわからないファイルは、起動した自分のソースだけ。読めたから動いている
+  def readable? = !@size.nil? && @perm.nil? ? true : __sr_allows(256)
   def writable? = __sr_allows(128)
   def executable?
     return __sr_allows(64) if @size.nil?
+    __sr_out_of_model("the permissions of the program's own file") if @perm.nil?
     return false if (@perm[0] & 73).zero?
     __sr_out_of_model("whether a file with this permission can be run")
   end
@@ -1695,6 +1711,7 @@ module Files__sr
   def self.__sr_lazy_file(path, sep, limit, chomp, enc) = Enumerator.new { |y| File.__sr_foreach(path, sep, limit, chomp, enc) { |x| y << x } }
   def self.__sr_lazy_children(path, enc) = Enumerator.new { |y| Dir.each_child(path, enc) { |x| y << x } }
   # 行の区切りと上限の型
+  def self.__sr_same(x) = x
   def self.separator(sep, limit)
     raise(TypeError, "no implicit conversion of Symbol into Integer") if sep.is_a?(Symbol) && sep != :__sr_unset && limit == :__sr_unset
     __sr_out_of_model("a line separator or a limit of this kind") unless (sep == :__sr_unset || sep.nil? || sep.is_a?(String) || sep.is_a?(Integer)) && (limit == :__sr_unset || limit.nil? || limit.is_a?(Integer))
