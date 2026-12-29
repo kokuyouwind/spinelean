@@ -61,7 +61,7 @@ RUBY
 OPERANDS = %w[I S H A N W M].freeze
 RECEIVERS = { Array: "[3, 1, 2]", String: '+"abcb"', Integer: "5", Float: "2.5", Hash: "{ k: 0, z: 1 }", Range: "(1..4)", Symbol: ":abcb", Proc: "->(a, b) { [a, b] }",
               NilClass: "nil", TrueClass: "true", FalseClass: "false", Rational: "3r", Complex: "2i", Set: "Set[1, 2]", Regexp: "/b/" }.freeze
-BASE = { "i" => "1", "d" => "1", "s" => '"b"', "S" => '"b"', "e" => '"b"', "p" => '"b"', "n" => '"b"', "o" => '"b"', "h" => "{ k: 2 }", "r" => '"y"', "m" => "2", "w" => '"yy"', "-" => "8", "c" => '"b"', "b" => '"c"' }.freeze
+BASE = { "E" => '"UTF-8"', "i" => "1", "d" => "1", "s" => '"b"', "S" => '"b"', "e" => '"b"', "p" => '"b"', "n" => '"b"', "o" => '"b"', "h" => "{ k: 2 }", "r" => '"y"', "m" => "2", "w" => '"yy"', "-" => "8", "c" => '"b"', "b" => '"c"' }.freeze
 # 中身を変えるメソッド。凍結した文字列にも呼ぶ
 STRING_CHANGES = [:<<, :concat, :prepend, :insert, :delete_prefix!, :delete_suffix!, :chomp!, :[]=].freeze
 # 組み込みの値。式の書き方から種類がわからないように、配列から取り出す
@@ -95,7 +95,7 @@ SourceRewrite::ConvertTable::TABLE.each do |owner, methods|
         base = kinds.map { BASE.fetch(_1) }
         lists = (OPERANDS + PLAIN).flat_map { |o| base.each_index.map { |i| base.dup.tap { |b| b[i] = PLAIN.include?(o) ? o : "#{o}.new" } } }
         lists += [%w[I I], %w[A A], %w[I S], %w[S I], %w[S S], %w[W W], %w[W A], %w[M I], %w[I M]].map { |a, b| ["#{a}.new", "#{b}.new", *base.drop(2)] } if base.size > 1
-        block = name == :sub || name == :gsub ? (base.size == 1 ? ' { "z" }' : "") : (BLOCKS.include?(name) ? (name == :cycle ? " { }" : " { |q| $log << q; 0 }") : "")
+        block = %i[sub gsub sub! gsub!].include?(name) ? (base.size == 1 ? ' { "z" }' : "") : (BLOCKS.include?(name) ? (name == :cycle ? " { }" : " { |q| $log << q; 0 }") : "")
         receivers = [RECEIVERS.fetch(owner)]
         receivers << "#{receivers[0].delete("+")}.freeze" if form.include?("!") || owner == :String && STRING_CHANGES.include?(name)
         receivers << '["a", "b", "c"]' if owner == :Array && name == :*

@@ -324,7 +324,7 @@ module SourceRewrite
     # 表 own の名前のうち、呼び出しの位置 from で答えられるもの
     def ready(own, kind, from)
       # `const_get` の関数は値を返すので、値にならないモジュールは答えない
-      own.filter_map { |k, (at, pos)| [k, at] if pos < from && !unsettled[k] && !(kind == :const_get && @spaces[at]&.module? && !plain_module?(at)) }
+      own.filter_map { |k, (at, pos)| [k, at] if pos < from && !unsettled[k] && !(kind == :const_get && @spaces[at]&.module? && !(@from_top && plain_module?(at))) }
     end
 
     # ModuleValuePass がクラスの値にできるモジュールか
@@ -342,6 +342,8 @@ module SourceRewrite
     end
 
     def function_text(kind, path, own, inherit, from)
+      # `M.const_get(:M)` のように、モジュールから引いたときは答えない
+      @from_top = path.empty?
       get = kind == :const_get
       inner = inner_spaces(own, inherit, from)
       open = ready(own, kind, from).map { |k, at| [k.to_s, at] }

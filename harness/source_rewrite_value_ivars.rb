@@ -30,7 +30,7 @@ module SourceRewrite
     private
 
     def plan
-      sets = @nodes.grep(Prism::CallNode).select { |n| n.name == :instance_variable_set && n.receiver && !fixed?(n.receiver) }
+      sets = @nodes.grep(Prism::CallNode).select { |n| n.name == :instance_variable_set && n.receiver && !fixed?(n.receiver) && !added?(n) }
       return if sets.empty? || helpers_redefined? || extended_core? || ivars_on_values? || code.match?(UNSEEN) || unseen_copies?
 
       copies = @nodes.grep(Prism::CallNode).select { |n| COPIERS.include?(n.name) && n.receiver && !fixed?(n.receiver) }
@@ -45,6 +45,9 @@ module SourceRewrite
     end
 
     def fixed?(r) = r.is_a?(Prism::SelfNode) || r.is_a?(Prism::ConstantReadNode) || r.is_a?(Prism::ConstantPathNode)
+
+    # 前の段が、例外に印を付けるために足した代入か
+    def added?(n) = (a = n.arguments&.arguments&.first).is_a?(Prism::SymbolNode) && a.unescaped.start_with?("@#{PREFIX}")
 
     # 写すところが文面からわからないか。`f(**h)` を受けた `**o` も、h の変数を持つ
     def unseen_copies?

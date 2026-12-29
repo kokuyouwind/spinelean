@@ -121,6 +121,7 @@ class MarkStopCase
       -> { "Hash.new(#{pick(["", "4, "])}capacity: #{pick([any.call, "3"])}).size" },
       -> { "(q = +\"abcab\"; [q.#{pick(%w[sub! gsub!])}(#{any.call}, #{any.call}), q])" },
       -> { "{a: 1, b: 2}.#{pick(%w[transform_keys transform_keys!])}(#{pick(["M.new({a: :z})", "M.new(4)", "M.new(nil)", "Plain.new", "{b: :y}"])})#{" { |k| k.to_s }" if chance(0.4)}" },
+      -> { "(+\"abcab\").#{pick(%w[sub sub! gsub gsub!])}(#{any.call})#{pick(["", " { \"z\" }"])}" },
       -> { "w.instance_variable_get(#{any.call})" }, -> { "w.instance_variable_defined?(#{any.call})" }, -> { "w.instance_variable_set(#{any.call}, 4)" }, -> { "65.chr(#{any.call})" }
     ]
     <<~RUBY

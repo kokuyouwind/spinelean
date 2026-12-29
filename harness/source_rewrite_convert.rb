@@ -54,7 +54,7 @@ module SourceRewrite
     WRONG = { to_int: %w[String Symbol Array Hash Range Proc], to_str: %w[Integer Float Symbol Array Hash Range Proc], to_hash: %w[Integer Float String Symbol Array Range Proc] }.freeze
 
     # 変換の前に文字列の長さか中身を読むもの。変換が文字列を書き換えたら読まない
-    BEFORE = %i[delete squeeze tr tr_s sub lines each_line rindex rpartition].freeze
+    BEFORE = %i[delete squeeze tr tr_s sub sub! gsub! strip lstrip rstrip strip! lstrip! rstrip! lines each_line rindex rpartition].freeze
 
     # 正規表現を渡すと、要素と比べるときに要素を変換するもの
     PATTERNS = %i[grep grep_v any? all? none? one? slice_before slice_after].freeze
@@ -598,7 +598,8 @@ module SourceRewrite
       ts = as.map { |a| literal?(a) && !unknown?(n.name, a) || a.is_a?(Prism::KeywordHashNode) ? nil : temp }
       slots = as.each_with_index.map { |a, i| ts[i] && !(plain?(a) && !unknown?(n.name, a)) && (kinds_at(n.name, count, i).any? { _1 != "-" } || core_owners(n.name).empty?) ? argument(n.name, count, i) : nil }
       return if slots.compact.empty?
-      return guard(n, as) if ConvertTable::BLOCKS.include?(n.name) && n.block.nil?
+      # ブロックのない `sub!(x)` は ArgumentError、`gsub(x)` は変換しないままの Enumerator になる
+      return guard(n, as) if n.block.nil? && (ConvertTable::BLOCKS.include?(n.name) || %i[sub gsub sub! gsub!].include?(n.name) && as.size == 1)
 
       raise GiveUp unless keywords(as).all? { |v| literal?(v) || v.is_a?(Prism::LocalVariableReadNode) || v.is_a?(Prism::ConstantReadNode) }
 
