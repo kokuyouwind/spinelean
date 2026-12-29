@@ -45,6 +45,23 @@ class Dir
     @at += 1
     __sr_given(x)
   end
+  # 途中の位置の数は、ファイルシステムが決める
+  def tell
+    raise(IOError, "closed directory") if @closed
+    __sr_out_of_model("the position in a directory") unless @at.zero?
+    0
+  end
+  def pos = tell
+  def seek(n)
+    raise(TypeError, "no implicit conversion from nil to integer") if n.nil?
+    __sr_out_of_model("a position in a directory") unless n == 0
+    rewind
+  end
+  def fileno
+    raise(IOError, "closed directory") if @closed
+    @number = [nil] if @number.nil?
+    Files__sr.draw(@number)
+  end
   def rewind
     raise(IOError, "closed directory") if @closed
     @at = 0
@@ -83,6 +100,7 @@ class Dir
     end
   end
   def self.foreach(path, enc = nil)
+    return Files__sr.__sr_lazy_entries(path, enc) unless block_given?
     __sr_out_of_model("Dir.foreach without a block") unless block_given?
     d = Dir.new(path, enc)
     d.each { |x| yield x }
@@ -116,6 +134,7 @@ class File
   def self.fnmatch?(pattern, path, flags = 0) = Files__sr.fnmatch(pattern, path, flags)
 end
 module Files__sr
+  def self.__sr_lazy_entries(path, enc) = Enumerator.new { |y| Dir.foreach(path, enc) { |x| y << x } }
   # 並ぶ順がわからないもの
   def self.mixed(xs) = xs.size > 1 ? xs.shuffle : xs
   # 中身が全部わかるディレクトリの名前

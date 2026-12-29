@@ -41,8 +41,14 @@ module RequiredFiles
 
   def read(path)
     text = File.read(path)
-    expand(path, text)&.first || text
+    found = expand(path, text)&.first or return text
+
+    (@merged ||= {})[found.b.hash] = true if found != text
+    found
   end
+
+  # read が、いくつかのファイルを合わせて作った文面か。合わせた文面は、`File.read(__FILE__)` の値ではない
+  def merged?(text) = @merged ? @merged.key?(text.b.hash) : false
 
   def places(path)
     text = File.read(path)

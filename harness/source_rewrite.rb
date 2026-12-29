@@ -87,8 +87,10 @@ module SourceRewrite
 
   # 同じファイルを、読み方を変えて何度か読む（harness/ast.rb の read_first・handed_program）ので、最後の1つを覚えておく
   def apply(source, passes = PASSES)
+    # いくつかのファイルを合わせた文面かで、`File.read(__FILE__)` の読み方が変わる
+    merged = defined?(RequiredFiles) && RequiredFiles.merged?(source)
     key, out = @last
-    key, out = @last = [[source.dup, source.encoding, passes, @text_kept], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes, @text_kept]
+    key, out = @last = [[source.dup, source.encoding, passes, @text_kept, merged], apply_passes(source, passes).dup] unless key == [source, source.encoding, passes, @text_kept, merged]
     out == source ? source : out.dup
   end
 
@@ -106,8 +108,8 @@ module SourceRewrite
     # ロケールによっては US-ASCII の印がついて渡ってくる。中身が UTF-8 として正しければ UTF-8 として読む
     utf8 = source.dup.force_encoding(Encoding::UTF_8)
     return source if !utf8.valid_encoding? || made_name?(utf8)
-    # 自分のソースを読むプログラムは、書き換えると結果が変わる
-    return source if source.b.match?(/\b(?:File|IO)\.\w+[( ]\s*__FILE__|^__END__$/n)
+    # 自分のソースの続きを DATA で読むプログラムは、書き換えると結果が変わる。`File.read(__FILE__)` は、FilePass が元の文面を渡す
+    return source if source.b.match?(/^__END__$/n)
 
     utf8 = states(utf8).start { ready(utf8) } or return source
 
@@ -2210,6 +2212,7 @@ require_relative "source_rewrite_plain_forms"
 require_relative "source_rewrite_proc_jumps"
 require_relative "source_rewrite_proc_same"
 require_relative "source_rewrite_proc_values"
+require_relative "source_rewrite_process"
 require_relative "source_rewrite_procs"
 require_relative "source_rewrite_raise_forms"
 require_relative "source_rewrite_raised_values"
@@ -2313,11 +2316,12 @@ module SourceRewrite
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstLookupPass,     # `M.const_get(name)`・`M.const_defined?(name)`（source_rewrite_constant_lookups.rb）
     IoBufferPass,        # IO::Buffer（source_rewrite_io_buffer.rb。FilePass の前）
+    ClockPass,           # `Process.clock_gettime`（source_rewrite_clock.rb。FilePass と ErrnoPass の前）
+    ProcessPass,         # `Process.pid`・`Process.times`・`Process::WNOHANG`・`Signal.signame`（source_rewrite_process.rb。ClockPass の後）
     FilePass,            # ファイル・パイプ・パスの計算（source_rewrite_files.rb）
     ErrnoPass,           # システムコールの例外 `Errno::ENOENT` などと SystemCallError（source_rewrite_errno.rb。FilePass の後）
     TimePass,            # 組み込みの Time では読めない使い方（strftime・時差のある Time など。source_rewrite_time.rb）
     TimeClassPass,       # Time の継承と、値として渡す Time（source_rewrite_time_classes.rb）
-    ClockPass,           # `Process.clock_gettime`（source_rewrite_clock.rb）
     RandomDrawPass,      # 値で結果が変わりうる乱数を、外から渡す列から作る（source_rewrite_random_draws.rb）
     RandomPass,          # どの値が出ても同じ結果になる乱数の使い方（source_rewrite_random.rb）
     InputPass,           # 標準入力と ENV（source_rewrite_input.rb）

@@ -34,7 +34,7 @@ module SourceRewrite
     OPERATORS = %i[+ - * / % ** & | ^ >> < > <= >= <=> -@ +@ ~].freeze
     # CRuby のソケットのクラスにあって、代わりのクラスにないメソッド
     ABSENT = {
-      BasicSocket: %i[sendmsg sendmsg_nonblock recvmsg recvmsg_nonblock getpeereid],
+      BasicSocket: %i[sendmsg sendmsg_nonblock recvmsg recvmsg_nonblock getpeereid binmode? pwrite sysseek to_i wait_readable wait_writable external_encoding internal_encoding set_encoding],
       TCPServer: %i[sysaccept], UNIXSocket: %i[send_io recv_io], UNIXServer: %i[sysaccept], Socket: %i[sysaccept ipv6only!],
       Addrinfo: %i[bind connect connect_from connect_internal connect_to family_addrinfo getnameinfo listen marshal_dump marshal_load ipv6_linklocal?
                    ipv6_mc_global? ipv6_mc_linklocal? ipv6_mc_nodelocal? ipv6_mc_orglocal? ipv6_mc_sitelocal? ipv6_multicast? ipv6_sitelocal? ipv6_to_ipv4

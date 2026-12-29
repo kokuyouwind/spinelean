@@ -1,6 +1,10 @@
 # ファイルとパイプの代わりのクラスを、spinelean の Ruby で書いたもの（docs/decisions/2026-12-25-program-files.md）。
 # ファイルの中身はプログラムの中だけに持つ。はじめからあるファイルのことは何も言わず、聞かれたら対象外で止める。1行に1つの文だけを書く。
 # `__sr_meta_` の付いた名前だけの行は、権限や時刻を聞くプログラムにだけ入れる（docs/decisions/2026-12-25-file-stat.md）。
+# `__sr_lazy_` の付いた名前だけの行は、`f.each_char`・`File.foreach(path)` などをブロックなしで呼ぶプログラムにだけ入れる。
+# `__sr_std_` の付いた名前だけの行は、標準出力・標準エラー出力も値として使うプログラムにだけ入れる。
+# `__sr_self_` の付いた名前だけの行は、自分のソースのファイル（`__FILE__`）を扱うプログラムにだけ入れる。
+# `__sr_mode_` の付いた名前だけの行は、binmode?・external_encoding・set_encoding を使うプログラムにだけ入れる（docs/decisions/2026-12-29-file-streams.md）。
 # `__sr_link_` の付いた名前だけの行は、シンボリックリンクを作るプログラムにだけ入れる。そのときは __sr_link_key が key になり、元の key は plain_key になる。
 class FileData__sr
   def __sr_library = nil
@@ -9,6 +13,7 @@ class FileData__sr
     @writer = nil
     @version = 0
     @null = false
+    @folder = false
   end
   # 作ったときに渡した権限と、そのときの umask（はじめの値のままなら nil）
   def __sr_meta_made(perm)
@@ -19,6 +24,7 @@ class FileData__sr
   end
   # 名前の数（`File.link` で増える）
   def __sr_meta_named(n)
+    __sr_out_of_model("the names of the program's own file") if @names.nil?
     @names += n
     __sr_meta_changed
   end
@@ -39,9 +45,10 @@ class FileData__sr
     @perm = [perm, 0]
     __sr_meta_changed
   end
-  def __sr_meta_many? = @names > 1
+  def __sr_meta_many? = @names.nil? ? __sr_out_of_model("the names of the program's own file") : @names > 1
   # 開けるか。権限を外したファイルも、管理者なら読み書きできる
   def __sr_meta_usable(reads, writes)
+    return if @perm.nil?
     n = @perm[1].nil? ? @perm[0] : @perm[0] & ~@perm[1]
     __sr_out_of_model("opening a file without the permission") if (reads && (n & 256).zero?) || (writes && (n & 128).zero?)
   end
@@ -49,8 +56,10 @@ class FileData__sr
     @times = [m, a, [nil], @times[3]]
   end
   def __sr_stat
+    __sr_std_refuse("the attributes")
+    __sr_self_known
     __sr_out_of_model("the attributes of a file that has writes not yet flushed") if @writer
-    __sr_out_of_model("the attributes of a device") if @null
+    __sr_out_of_model("the attributes of a device or a directory by its handle") if @null || @folder
     File__sr_Stat.new(@io.size, @perm, @times, @ino, @names)
   end
   # 書いたものを捨てる `/dev/null` か
@@ -58,9 +67,37 @@ class FileData__sr
   def __sr_discard
     @null = true
   end
-  def io = @io
+  # 標準出力（true）・標準エラー出力（false）。ファイルなら nil
+  def __sr_std_is(out)
+    @std = out
+  end
+  def __sr_std_out = @std
+  def __sr_std_refuse(name)
+    __sr_out_of_model("#{name} of the standard output") unless @std.nil?
+  end
+  # プログラム自身のソース。中身を読まないプログラムでは、読んだら対象外で止める
+  def __sr_self_put(text)
+    @io = text.nil? ? nil : StringIO.new(text)
+    @times = [[nil], [nil], [nil], [nil]]
+    @ino = [nil]
+    @names = nil
+    self
+  end
+  def __sr_self_known = @io.nil? ? __sr_out_of_model("the text of the program's own file") : self
+  def io
+    __sr_self_known
+    __sr_std_refuse("the contents")
+    __sr_out_of_model("reading a directory as a file in this way") if @folder
+    @io
+  end
+  # 開いたディレクトリ
+  def __sr_folder
+    @folder = true
+  end
+  def folder = @folder
   # 長さを変える。伸びた所は 0 のバイト
   def resize(n)
+    __sr_self_known
     __sr_meta_written
     if n > @io.size
       @io.seek(@io.size)
@@ -135,6 +172,18 @@ class IO
   end
   # 読んで空いた所までの位置
   def __sr_taken = @ahead > @pos ? @ahead : @pos
+  # 標準出力・標準エラー出力のオブジェクト
+  def self.__sr_standard(out)
+    d = FileData__sr.new
+    d.__sr_std_is(out)
+    w = IO.new(d, nil, false, true, false, false, false)
+    w.sync = true unless out
+    w
+  end
+  def __sr_std_write(xs)
+    xs.each { |x| print(x) } if @data.__sr_std_out
+    xs.sum { |x| x.bytesize }
+  end
   def self.pipe
     d = FileData__sr.new
     r = IO.new(d, nil, true, false, false, false, true)
@@ -149,16 +198,20 @@ class IO
       w.close
     end
   end
-  # 渡せるのは、開いた File・パイプとファイルの名前。はじめから終わりまで写す
-  def self.copy_stream(from, to)
-    a = from.is_a?(IO) ? from : Files__sr.open(from, "rb", nil)
-    b = to.is_a?(IO) ? to : Files__sr.open(to, "wb", nil)
-    __sr_out_of_model("IO.copy_stream of a stream that is not opened for this") if a.closed? || b.closed? || !a.__sr_reads? || !b.__sr_writes?
-    s = a.read || ""
-    b.write(s)
-    b.flush
-    a.close unless from.is_a?(IO)
-    b.close unless to.is_a?(IO)
+  # 渡せるのは、開いた File・パイプ・StringIO とファイルの名前。n が nil か負なら、はじめから終わりまで写す
+  def self.copy_stream(from, to, n = nil)
+    __sr_out_of_model("IO.copy_stream with a length of this kind") unless n.nil? || n.is_a?(Integer)
+    __sr_out_of_model("IO.copy_stream of a stream to itself") if from.equal?(to)
+    a = from.is_a?(IO) || from.instance_of?(StringIO) ? from : Files__sr.open(from, "rb", nil)
+    b = to.is_a?(IO) || to.instance_of?(StringIO) ? to : Files__sr.open(to, "wb", nil)
+    __sr_out_of_model("IO.copy_stream of a stream that is not opened for this") if (a.is_a?(IO) && (a.closed? || !a.__sr_reads?)) || (b.is_a?(IO) && (b.closed? || !b.__sr_writes?))
+    b.flush if b.is_a?(IO)
+    s = n == 0 ? "" : (n.nil? || n.negative? ? a.read : a.read(n)) || ""
+    b.write(s) unless s.empty?
+    # ファイルからファイルへ写したものは、すぐに出る。StringIO から写したものは、書き込みと同じようにたまる
+    b.flush if a.is_a?(IO) && b.is_a?(IO)
+    a.close if a.is_a?(IO) && !from.is_a?(IO)
+    b.close if b.is_a?(IO) && !to.is_a?(IO)
     s.bytesize
   end
   def __sr_reads? = @reads
@@ -221,6 +274,7 @@ class IO
   def write(*xs)
     xs = xs.map { |x| Files__sr.string(x) }
     return 0 if xs.size == 1 && xs[0].empty?
+    return __sr_std_write(xs) unless @data.__sr_std_out.nil?
     __sr_writing
     n = 0
     xs.each { |x| n += __sr_put(x) }
@@ -228,12 +282,14 @@ class IO
     n
   end
   def syswrite(x)
+    @data.__sr_std_refuse("syswrite")
     s = Files__sr.string(x)
     __sr_writing
     __sr_out_of_model("syswrite after a write that is not yet flushed") if @data.writer
     __sr_put(s)
   end
   def write_nonblock(x)
+    @data.__sr_std_refuse("write_nonblock")
     s = Files__sr.string(x)
     __sr_writing
     __sr_settle
@@ -244,22 +300,29 @@ class IO
     self
   end
   def putc(x)
-    __sr_out_of_model("putc of this value") unless x.is_a?(String) && x.ascii_only? && !x.empty?
-    write(x[0])
+    raise(TypeError, "no implicit conversion from nil to integer") if x.nil?
+    __sr_out_of_model("putc of this value") unless x.is_a?(Integer) || x.is_a?(Float) || (x.is_a?(String) && !x.empty?)
+    write(x.is_a?(String) ? x[0] : (x.to_i & 255).chr)
     x
   end
   # パイプの先読みは、位置を動かそうとしたり flush を呼んだりすると、なくなる
   def __sr_keeps
     __sr_out_of_model("moving in a pipe after a part of it was read ahead") if @pipe && @ahead > @pos
   end
+  # 位置を尋ねることと flush と、書ける File の size は、先読みを捨てる（fsync は捨てない）
   def flush
+    __sr_flushed
+    @ahead = 0
+    self
+  end
+  def __sr_flushed
     __sr_open
     __sr_keeps
     __sr_settle
-    self
   end
   def fsync
-    flush
+    @data.__sr_std_refuse("fsync")
+    __sr_flushed
     raise(Errno::EINVAL) if @pipe
     0
   end
@@ -277,6 +340,7 @@ class IO
     x
   end
   def close
+    @data.__sr_std_refuse("closing")
     return nil if @closed
     __sr_settle
     @closed = true
@@ -327,6 +391,7 @@ class IO
     buf.replace(t.ascii_only? ? (buf + t).byteslice(buf.bytesize, t.bytesize) : t.dup.force_encoding(buf.encoding))
   end
   def read(n = nil, buf = nil)
+    __sr_unreadable(n) if @data.folder && buf.nil?
     if n.nil?
       s = __sr_whole.read
       @pos = @data.io.pos
@@ -343,6 +408,12 @@ class IO
     s = io.read(n)
     @pos = io.pos
     __sr_give(s, buf)
+  end
+  # 開いたディレクトリは、読もうとしたときに例外になる
+  def __sr_unreadable(n)
+    __sr_open
+    __sr_out_of_model("reading a directory with values of this kind") unless n.nil? || (n.is_a?(Integer) && n.positive?)
+    raise(Errno::EISDIR, "#{Files__sr.__sr_failed("Is a directory", "io_fread", @path)}")
   end
   def __sr_some(n, buf)
     s = __sr_part(n)
@@ -387,12 +458,19 @@ class IO
     end
     __sr_some(n, buf)
   end
+  # ASCII でない区切りは、開いたものと同じエンコーディングでなければならない
+  def __sr_separated(sep)
+    return if !sep.is_a?(String) || sep.ascii_only?
+    __sr_open
+    bytes = sep.encoding == Encoding::BINARY
+    raise(ArgumentError, "encoding mismatch: #{@binary ? "ASCII-8BIT" : "UTF-8"} IO with #{bytes ? "ASCII-8BIT" : "UTF-8"} RS") if (@binary ? true : false) != bytes
+  end
   def __sr_line(sep, limit)
+    Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     io = __sr_reading
-    __sr_out_of_model("a line separator or a limit of this kind") unless sep == :__sr_unset || sep.nil? || sep.is_a?(String) || sep.is_a?(Integer)
-    return "" if sep == 0 || limit == 0
-    __sr_out_of_model("a limit of a line in a binary file") if @binary && (sep.is_a?(Integer) || limit != :__sr_unset)
-    s = sep == :__sr_unset ? io.gets : limit == :__sr_unset ? io.gets(sep) : io.gets(sep, limit)
+    return __sr_as_text(+"") if sep == 0 || limit == 0
+    s = sep == "" ? __sr_paragraph(io, limit) : @binary ? __sr_bytes_line(io, sep, limit) : sep == :__sr_unset ? io.gets : limit == :__sr_unset ? io.gets(sep) : io.gets(sep, limit)
     to = io.pos
     __sr_out_of_model("reading a line that a pipe has not finished") if @pipe && !@peer.closed? && to == io.size && (s.nil? || !(sep == :__sr_unset && s.end_with?("\n")))
     if s
@@ -402,6 +480,27 @@ class IO
     @pos = to
     __sr_as_text(s)
   end
+  # 段落。前の空行を飛ばし、後ろに続く空行も読んでおく
+  def __sr_paragraph(io, limit)
+    s = nil
+    while (x = io.gets)
+      s = s.nil? ? x : "#{s}#{x}" unless s.nil? && x == "\n"
+      break if !s.nil? && s.end_with?("\n\n")
+    end
+    __sr_out_of_model("a limit of a paragraph") if limit.is_a?(Integer) && !limit.negative? && !s.nil? && s.bytesize >= limit
+    at = io.pos
+    at = io.pos while io.getbyte == 10
+    io.seek(at)
+    s
+  end
+  # バイト列として読むときの上限は、文字の途中でも切る
+  def __sr_bytes_line(io, sep, limit)
+    n = sep.is_a?(Integer) ? sep : limit
+    s = sep == :__sr_unset || sep.is_a?(Integer) ? io.gets : io.gets(sep)
+    return s if s.nil? || !n.is_a?(Integer) || n.negative? || s.bytesize <= n
+    io.seek(@pos)
+    io.read(n)
+  end
   # 上限で行の途中までしか読まなかったときは、行番号が進まない（CRuby 4.0.4 で確かめた）。
   def __sr_whole_line?(s, sep, limit)
     n = sep.is_a?(Integer) ? sep : limit
@@ -410,9 +509,13 @@ class IO
     s.end_with?(sep.is_a?(Integer) || sep == :__sr_unset ? "\n" : sep == "" ? "\n\n" : sep)
   end
   def __sr_chomp(s, sep)
-    return s if s.nil?
-    __sr_out_of_model("chomp: with a line separator") unless sep == :__sr_unset || sep.is_a?(Integer)
-    s.chomp
+    return s if s.nil? || sep.nil?
+    return s.chomp if sep == :__sr_unset || sep.is_a?(Integer)
+    return s.chomp(sep) unless sep == ""
+    # 段落は、空行まで読んだときだけ、終わりの改行を全部取る
+    return s unless s.end_with?("\n\n")
+    s = s[0, s.size - 1] while s.end_with?("\n")
+    s
   end
   def gets(sep = :__sr_unset, limit = :__sr_unset) = __sr_line(sep, limit)
   def __sr_gets(sep, limit) = __sr_chomp(__sr_line(sep, limit), sep)
@@ -422,11 +525,15 @@ class IO
     s
   end
   def __sr_readline(sep, limit) = __sr_chomp(readline(sep, limit), sep)
+  # 区切りが nil でなければ、閉じているかを先に見る
   def __sr_limit(sep, limit, name)
+    __sr_open unless sep.nil?
     raise(ArgumentError, "invalid limit: 0 for #{name}") if sep == 0 || limit == 0
   end
   def readlines(sep = :__sr_unset, limit = :__sr_unset) = __sr_readlines(sep, limit, false)
   def __sr_readlines(sep, limit, chomp)
+    Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     __sr_limit(sep, limit, "readlines")
     __sr_whole
     out = []
@@ -444,7 +551,10 @@ class IO
     self
   end
   def each_line(sep = :__sr_unset, limit = :__sr_unset)
+    return Files__sr.__sr_lazy_lines(self, sep, limit) unless block_given?
     __sr_out_of_model("IO#each_line without a block") unless block_given?
+    Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     __sr_limit(sep, limit, "each_line")
     __sr_reading
     while (s = __sr_line(sep, limit))
@@ -453,6 +563,8 @@ class IO
     self
   end
   def __sr_each_line(sep, limit)
+    Files__sr.separator(sep, limit)
+    __sr_separated(sep)
     __sr_limit(sep, limit, "each_line")
     __sr_reading
     while (s = __sr_line(sep, limit))
@@ -517,6 +629,7 @@ class IO
     s
   end
   def each_char
+    return Files__sr.__sr_lazy_chars(self) unless block_given?
     __sr_out_of_model("IO#each_char without a block") unless block_given?
     while (s = getc)
       yield s
@@ -524,6 +637,7 @@ class IO
     self
   end
   def each_codepoint
+    return Files__sr.__sr_lazy_codepoints(self) unless block_given?
     __sr_out_of_model("IO#each_codepoint without a block") unless block_given?
     while (s = getc)
       yield s.ord
@@ -531,6 +645,7 @@ class IO
     self
   end
   def each_byte
+    return Files__sr.__sr_lazy_bytes(self) unless block_given?
     __sr_out_of_model("IO#each_byte without a block") unless block_given?
     # CRuby は Errno::EBADF にし、文に番号が入る
     __sr_out_of_model("IO#each_byte of a stream not opened for reading") unless @closed || @reads
@@ -562,13 +677,16 @@ class IO
   end
   def eof = eof?
   def __sr_seekable
+    @data.__sr_std_refuse("the position")
     __sr_open
     __sr_keeps
     raise(Errno::ESPIPE) if @pipe
+    __sr_out_of_model("the position in a directory") if @data.folder
     __sr_settle
   end
   def pos
     __sr_seekable
+    @ahead = 0
     @pos
   end
   def tell = pos
@@ -587,11 +705,13 @@ class IO
     raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", "rb_io_set_pos", @path)}") if n.negative?
     __sr_move(n)
   end
-  def seek(n, whence = 0)
+  def seek(n, whence = 0) = __sr_seek(n, whence, "rb_io_seek")
+  def __sr_seek(n, whence, at)
+    raise(TypeError, "no implicit conversion from nil to integer") if n.nil?
     __sr_out_of_model("IO#seek with values of this kind") unless n.is_a?(Integer) && n.abs < 4611686018427387904 && [0, 1, 2, :SET, :CUR, :END].include?(whence)
     __sr_seekable
     m = [0, :SET].include?(whence) ? n : [1, :CUR].include?(whence) ? @pos + n : @data.io.size + n
-    raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", "rb_io_seek", @path)}") if m.negative?
+    raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", at, @path)}") if m.negative?
     __sr_move(m)
     0
   end
@@ -612,12 +732,22 @@ class IO
     __sr_out_of_model("IO#lineno= with a value of this kind") unless n.is_a?(Integer) && n.abs < 2147483648
     @lineno = n
   end
+  def __sr_offset(n, words)
+    raise(TypeError, "#{words}") if n.nil?
+    raise(TypeError, "no implicit conversion of String into Integer") if n.is_a?(String)
+    __sr_out_of_model("a place or a length of this kind") unless n.is_a?(Integer) && n.abs < 4611686018427387904
+  end
   def pread(n, at, buf = nil)
-    __sr_out_of_model("IO#pread with values of this kind") unless n.is_a?(Integer) && n.positive? && at.is_a?(Integer) && !at.negative?
+    __sr_offset(n, "no implicit conversion of nil into Integer")
+    __sr_offset(at, "no implicit conversion from nil to integer")
+    raise(ArgumentError, "negative string size (or size too big)") if n.negative?
     __sr_buffer(buf)
+    __sr_out_of_model("IO#pread of 0 bytes with values of this kind") if n.zero? && (at.negative? || !buf.nil?)
+    return "".b if n.zero?
     __sr_open
-    raise(Errno::ESPIPE) if @pipe
     raise(IOError, "not opened for reading") unless @reads
+    raise(Errno::ESPIPE) if @pipe
+    raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", "rb_io_pread", @path)}") if at.negative?
     __sr_out_of_model("reading a file that has writes not yet flushed") if @data.writer
     @data.io.seek(at)
     @data.__sr_meta_read
@@ -626,12 +756,85 @@ class IO
     raise(EOFError, "end of file reached") if s.nil?
     buf || s
   end
+  # 位置を動かさずに書く
+  def pwrite(x, at)
+    @data.__sr_std_refuse("pwrite")
+    s = Files__sr.string(x)
+    __sr_offset(at, "no implicit conversion from nil to integer")
+    __sr_open
+    raise(IOError, "not opened for writing") unless @writes
+    raise(Errno::ESPIPE) if @pipe
+    raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", "rb_io_pwrite", @path)}") if at.negative?
+    __sr_out_of_model("IO#pwrite to a file that was opened to append or has writes not yet flushed") if @appends || @data.writer || @data.null
+    __sr_out_of_model("IO#pwrite to a place this far") if at > 1000000
+    return 0 if s.empty?
+    @data.__sr_meta_written
+    @data.changed
+    @data.resize(at) if at > @data.io.size
+    @data.io.seek(at)
+    @data.io.write(s)
+  end
+  def sysseek(n, whence = 0)
+    __sr_offset(n, "no implicit conversion from nil to integer")
+    __sr_open
+    raise(IOError, "sysseek for buffered IO") if @reads && @ahead > @pos
+    __sr_out_of_model("sysseek after a write that is not yet flushed") if @data.writer
+    __sr_seek(n, whence, "rb_io_sysseek")
+    @pos
+  end
+  # 番号は、外から渡す列から読む
+  def fileno
+    __sr_open
+    return @data.__sr_std_out ? 1 : 2 unless @data.__sr_std_out.nil?
+    @number = [nil] if @number.nil?
+    Files__sr.draw(@number)
+  end
+  def to_i = fileno
+  def tty?
+    @data.__sr_std_refuse("tty?")
+    __sr_open
+    false
+  end
+  def isatty = tty?
+  def pid
+    __sr_open
+    nil
+  end
+  def close_on_exec?
+    @data.__sr_std_refuse("close_on_exec?")
+    __sr_open
+    @exec.nil? || @exec
+  end
+  def close_on_exec=(x)
+    __sr_open
+    @exec = x ? true : false
+    x
+  end
+  def __sr_timeout(t)
+    __sr_out_of_model("a timeout of this kind") unless t.nil? || ((t.is_a?(Integer) || t.is_a?(Float)) && t >= 0)
+  end
+  def wait_readable(t = nil)
+    __sr_timeout(t)
+    __sr_open
+    raise(IOError, "not opened for reading") unless @reads
+    return self unless __sr_nothing?
+    __sr_out_of_model("waiting for a pipe that nobody writes") if t.nil?
+    nil
+  end
+  def wait_writable(t = nil)
+    __sr_open
+    raise(IOError, "not opened for writing") unless @writes
+    __sr_timeout(t)
+    self
+  end
   # Enumerable を include したクラスを継承したクラスには size を足せないので、File ではなくここに書く
   def size
+    raise(NoMethodError, "undefined method 'size' for an instance of IO") unless @data.__sr_std_out.nil?
     raise(NoMethodError, "undefined method 'size' for an instance of IO") if @pipe
     __sr_open
     __sr_settle
     __sr_out_of_model("the size of a file that has writes not yet flushed by another handle") if @data.writer
+    @ahead = 0 if @writes
     @data.io.size
   end
   # 開いているファイルそのもの。後で名前が変わっていてもよい
@@ -650,13 +853,36 @@ class IO
   def binmode
     __sr_open
     @binary = true
+    __sr_mode_opened(true, "BINARY")
     self
   end
   def binmode?
     __sr_open
-    @binary
+    __sr_mode_bytes ? true : false
+  end
+  # `"rb"` で開いたか binmode を呼んだかと、書いてあるエンコーディング
+  def __sr_mode_opened(bytes, enc)
+    @bytes = bytes
+    @named = enc.nil? ? nil : Files__sr.binary?(enc) ? Encoding::BINARY : Encoding::UTF_8
+  end
+  def __sr_mode_bytes = @bytes
+  # 閉じた後は、書くために開いたものでも既定のものを答える
+  def external_encoding
+    return @named unless @named.nil?
+    return Encoding::BINARY if @binary
+    @writes && !@closed ? nil : Encoding::UTF_8
+  end
+  def internal_encoding = nil
+  def set_encoding(enc, inner = nil)
+    __sr_out_of_model("IO#set_encoding with an internal encoding") unless inner.nil? || (!enc.nil? && Files__sr.binary?(enc) == Files__sr.binary?(inner))
+    b = Files__sr.binary?(enc)
+    __sr_open
+    @binary = b
+    __sr_mode_opened(@bytes, enc)
+    self
   end
   def inspect
+    return @data.__sr_std_out ? "#<IO:<STDOUT>>" : "#<IO:<STDERR>>" unless @data.__sr_std_out.nil?
     return @closed ? "#<File:#{Files__sr.shown(@path)} (closed)>" : "#<File:#{Files__sr.shown(@path)}>" unless @pipe
     __sr_out_of_model("the file descriptor of a pipe") unless @closed
     "#<IO:(closed)>"
@@ -674,9 +900,17 @@ class File < IO
   def ctime = __sr_now.ctime
   def birthtime = __sr_now.birthtime
   def chmod(perm) = __sr_chmod(perm)
+  # 持ち主を変えない形だけ
+  def chown(user, group)
+    __sr_out_of_model("changing the owner of a file") unless user.nil? && group.nil?
+    __sr_open
+    @data.__sr_meta_changed
+    0
+  end
   def truncate(n)
     __sr_open
     raise(IOError, "not opened for writing") unless @writes
+    raise(TypeError, "no implicit conversion from nil to integer") if n.nil?
     __sr_out_of_model("truncating a file to this length") unless n.is_a?(Integer) && n.abs < 1000000
     raise(Errno::EINVAL, "#{Files__sr.__sr_failed("Invalid argument", "rb_file_truncate", @path)}") if n.negative?
     __sr_out_of_model("truncating a file that has writes not yet flushed by another handle") if @data.writer && !@data.writer.equal?(self)
@@ -733,16 +967,19 @@ class File < IO
   def self.__sr_binwrite(path, x, at, encoding, mode, perm = nil) = File.__sr_write(path, x, at, encoding, mode, perm)
   def self.readlines(path, sep = :__sr_unset, limit = :__sr_unset) = File.__sr_readlines(path, sep, limit, false, nil)
   def self.__sr_readlines(path, sep, limit, chomp, encoding)
+    Files__sr.separator(sep, limit)
     f = Files__sr.open(path, "r", encoding)
     xs = f.__sr_readlines(sep, limit, chomp)
     f.close
     xs
   end
   def self.foreach(path, sep = :__sr_unset, limit = :__sr_unset)
+    return Files__sr.__sr_lazy_file(path, sep, limit, false, nil) unless block_given?
     __sr_out_of_model("File.foreach without a block") unless block_given?
     File.__sr_foreach(path, sep, limit, false, nil) { |x| yield x }
   end
   def self.__sr_foreach(path, sep, limit, chomp, encoding)
+    return Files__sr.__sr_lazy_file(path, sep, limit, chomp, encoding) unless block_given?
     f = Files__sr.open(path, "r", encoding)
     begin
       while (s = chomp ? f.__sr_gets(sep, limit) : f.gets(sep, limit))
@@ -879,6 +1116,7 @@ class Dir
   def self.children(path, enc = nil) = Files__sr.children(path, enc, false)
   def self.entries(path, enc = nil) = Files__sr.children(path, enc, true)
   def self.each_child(path, enc = nil)
+    return Files__sr.__sr_lazy_children(path, enc) unless block_given?
     __sr_out_of_model("Dir.each_child without a block") unless block_given?
     Files__sr.children(path, enc, false).each { |x| yield x }
     nil
@@ -965,10 +1203,12 @@ class File__sr_Stat
     # 管理者は、権限がなくても読み書きできる
     __sr_out_of_model("whether a file without this permission can be used")
   end
-  def readable? = __sr_allows(256)
+  # 権限のわからないファイルは、起動した自分のソースだけ。読めたから動いている
+  def readable? = !@size.nil? && @perm.nil? ? true : __sr_allows(256)
   def writable? = __sr_allows(128)
   def executable?
     return __sr_allows(64) if @size.nil?
+    __sr_out_of_model("the permissions of the program's own file") if @perm.nil?
     return false if (@perm[0] & 73).zero?
     __sr_out_of_model("whether a file with this permission can be run")
   end
@@ -1246,6 +1486,26 @@ module Files__sr
     unslashed(x) unless d.nil? || d == :dir
     d
   end
+  # `File.delete(x) if File.exist?(x)` の問い合わせ。はじめにあったかがわからない x は、ここで消して、なかったことにする
+  # （あれば、消せるファイルだったと考える）
+  def self.__sr_cleared?(x)
+    k = key(x)
+    if state_of(k) == :unknown
+      unslashed(x)
+      $__sr_files[k] = nil
+    end
+    d = at(x)
+    __sr_out_of_model("deleting a directory as a file") if d == :dir
+    !d.nil?
+  end
+  # `Dir.mkdir(x) unless Dir.exist?(x)` の問い合わせ。はじめにあったかがわからない x は、中身のわからないディレクトリにする
+  def self.__sr_made?(x)
+    k = key(x)
+    $__sr_files[k] = :dir if state_of(k) == :unknown
+    d = at(x)
+    __sr_out_of_model("a directory of a name that is not a directory") unless d.nil? || d == :dir
+    d == :dir
+  end
   # ディレクトリでないものを指す名前の終わりに `/` か `/.` が付いた形。例外の種類が、することごとに違う
   def self.unslashed(x)
     __sr_out_of_model("a name that ends with a slash but is not a directory") if slashed?(x)
@@ -1286,6 +1546,11 @@ module Files__sr
     shown(t) if $__sr_error_texts
     "#{words} @ #{at} - #{t}"
   end
+  # はじめからある、起動したファイル。権限は、読み書きできることのほかは何も言わない
+  def self.__sr_self_file(path, text)
+    $__sr_files[key(path)] = FileData__sr.new.__sr_self_put(text)
+    nil
+  end
   def self.mode(m)
     return flags(m) if m.is_a?(Integer)
     raise(TypeError, "no implicit conversion of #{m.class} into String") unless m.is_a?(String)
@@ -1304,9 +1569,10 @@ module Files__sr
   end
   def self.binary?(enc)
     return false if enc.nil?
+    __sr_out_of_model("an encoding of this kind") unless enc.is_a?(String) || enc.is_a?(Encoding)
     s = "#{enc}".downcase
     return false if s == "utf-8" || s == "utf-8:utf-8"
-    __sr_out_of_model("reading a file in this encoding") unless s == "binary" || s == "ascii-8bit"
+    __sr_out_of_model("reading a file in this encoding") unless ["binary", "ascii-8bit", "binary:utf-8", "ascii-8bit:utf-8"].include?(s)
     true
   end
   def self.open(x, m, enc, perm = nil)
@@ -1314,6 +1580,11 @@ module Files__sr
     # `"wx"`: もうある名前なら例外
     fresh = m.is_a?(String) && m.start_with?("w") && m.split(":", 2)[0].count("x") == 1
     m = m.sub("x", "") if fresh
+    if m.is_a?(Integer)
+      # EXCL は CREAT と一緒のときだけ働く。SYNC・DSYNC は、書いたものがディスクに出る時だけを変える
+      fresh = (m & 192) == 192
+      m &= ~(128 | 1052672)
+    end
     reads, writes, trunc, appends, create, bin, enc2 = mode(m)
     bin = binary?(enc || enc2) || (bin && enc.nil? && enc2.nil?)
     perm = perm(perm) unless perm.nil?
@@ -1327,21 +1598,24 @@ module Files__sr
     if d == :null
       d = FileData__sr.new
       d.__sr_discard
-      return File.new(d, text(x), reads, writes, appends, bin, false)
     end
-    d.__sr_meta_usable(reads, writes) if d.is_a?(FileData__sr)
+    d.__sr_meta_usable(reads, writes) if d.is_a?(FileData__sr) && !d.null
     raise(Errno::EISDIR, "#{__sr_failed("Is a directory", "rb_sysopen", x)}") if d == :dir && writes
-    __sr_out_of_model("opening a directory") if d == :dir
-    if d.nil?
+    if d == :dir
+      d = FileData__sr.new
+      d.__sr_folder
+    elsif d.nil?
       raise(Errno::ENOENT, "#{__sr_failed("No such file or directory", "rb_sysopen", x)}") if !create || state_of(parent(k)).nil?
       d = FileData__sr.new
       $__sr_files[k] = d
       d.__sr_meta_made(perm.nil? ? 438 : perm)
-    elsif trunc
+    elsif trunc && !d.null
       __sr_out_of_model("emptying a file that has writes not yet flushed") if d.writer
       d.resize(0)
     end
-    File.new(d, text(x), reads, writes, appends, bin, false)
+    f = File.new(d, text(x), reads, writes, appends, bin, false)
+    f.__sr_mode_opened(m.is_a?(String) && m.split(":", 2)[0].include?("b"), enc || enc2)
+    f
   end
   def self.remove(x)
     return $__sr_files[__sr_link_place(x)] = nil if __sr_link_there?(x)
@@ -1446,6 +1720,20 @@ module Files__sr
     __sr_out_of_model("IO#each with an argument") if o.is_a?(IO)
     o
   end
+  # ブロックなしで呼んだときの Enumerator。使うときに、はじめて読む
+  def self.__sr_lazy_codepoints(f) = Enumerator.new { |y| f.each_codepoint { |x| y << x } }
+  def self.__sr_lazy_chars(f) = Enumerator.new { |y| f.each_char { |x| y << x } }
+  def self.__sr_lazy_bytes(f) = Enumerator.new { |y| f.each_byte { |x| y << x } }
+  def self.__sr_lazy_lines(f, sep, limit) = Enumerator.new { |y| f.each_line(sep, limit) { |x| y << x } }
+  def self.__sr_lazy_file(path, sep, limit, chomp, enc) = Enumerator.new { |y| File.__sr_foreach(path, sep, limit, chomp, enc) { |x| y << x } }
+  def self.__sr_lazy_children(path, enc) = Enumerator.new { |y| Dir.each_child(path, enc) { |x| y << x } }
+  # 行の区切りと上限の型
+  def self.__sr_same(x) = x
+  def self.separator(sep, limit)
+    raise(TypeError, "no implicit conversion of Symbol into Integer") if sep.is_a?(Symbol) && sep != :__sr_unset && limit == :__sr_unset
+    raise(TypeError, "no implicit conversion of Integer into String") if sep.is_a?(Integer) && limit != :__sr_unset
+    __sr_out_of_model("a line separator or a limit of this kind") unless (sep == :__sr_unset || sep.nil? || sep.is_a?(String) || sep.is_a?(Integer)) && (limit == :__sr_unset || limit.nil? || limit.is_a?(Integer))
+  end
   def self.gets_chomp(o, sep = :__sr_unset, limit = :__sr_unset)
     return o.__sr_gets(sep, limit) if o.is_a?(IO)
     plain(sep)
@@ -1499,8 +1787,9 @@ module Files__sr
       s.end_with?("\n") ? o.write(s) : o.write(s, "\n")
     end
   end
-  # xs は、書式に当てはめた1つの文字列
+  # xs は、書式に当てはめた1つの文字列。引数がなければ空
   def self.printf_on(o, xs)
+    raise(ArgumentError, "too few arguments") if xs.empty? && (o.is_a?(IO) || o.is_a?(StringIO))
     if o.is_a?(IO)
       o.write(xs[0])
       return nil

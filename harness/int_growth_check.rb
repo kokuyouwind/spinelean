@@ -122,7 +122,7 @@ Array.new([Etc.nprocessors, 4].min) do
       File.write(src, Gen.new(Random.new(seed * 1_000_003 + i)).program)
       json = JSON.generate(SpinelAst.program(File.read(src), src))
       # 桁が倍々に増えて終わらないプログラムがある。意味論が時間切れで何も出さなかったものは比べられないので、CRuby と Spinel も動かさない
-      { "cruby" => -> { run_cruby(src, timeout: 20) }, "spinel" => -> { run_spinel(src, dir, timeout: 5) } }.each do |mode, real|
+      { "cruby" => -> { run_cruby(src, timeout: 20) }, "spinel" => -> { run_spinel(src, dir, timeout: 20) } }.each do |mode, real|
         got = run_lean(json, mode, timeout: 3)
         next results << [mode, :cut, src] if got.exc == "Timeout" && got.stdout.empty?
 

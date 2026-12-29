@@ -151,16 +151,33 @@ module RandomRecord
   module Counter
     PER = { float_second: 1e9, float_millisecond: 1e6, float_microsecond: 1e3, second: 1_000_000_000, millisecond: 1_000_000, microsecond: 1000, nanosecond: 1 }.freeze
 
-    def clock_gettime(id, unit = :float_second)
-      ours = RandomRecord.program?(caller_locations(1, 1), "clock_gettime")
-      super.tap do |v|
-        next unless ours
+    %i[clock_gettime clock_getres].each do |m|
+      define_method(m) do |id, unit = nil|
+        ours = RandomRecord.program?(caller_locations(1, 1), m.name)
+        super(id, unit).tap do |v|
+          per = PER[unit || :float_second]
+          next unless ours && per
 
-        per = PER.fetch(unit)
-        CLOCK << (v.is_a?(Integer) ? v * per : RandomRecord.near((v * per).round, 300) { |i| i / per }.call(v))
+          CLOCK << (v.is_a?(Integer) ? v * per : RandomRecord.near((v * per).round, 300) { |i| i / per }.call(v))
+        end
       end
     end
+
+    def times
+      ours = RandomRecord.program?(caller_locations(1, 1), "times")
+      super.tap { |t| CLOCK.concat(t.to_a.map { |v| RandomRecord.near((v * 1e6).round, 300) { |i| i.div(1_000_000) + i.modulo(1_000_000) / 1e6 }.call(v) }) if ours }
+    end
+
+    def ppid
+      ours = RandomRecord.program?(caller_locations(1, 1), "ppid")
+      super.tap { |n| CLOCK << n if ours && DRAWN.include?("ppid") }
+    end
   end
+
+  # プロセス番号は、代わりの定義がはじめに1度だけ取り出す。取り出すプログラムかは、書き換えた文面から呼び出し側が決めて渡す
+  # （harness/source_rewrite_process.rb の ProcessPass.drawn）
+  DRAWN = ENV.delete("RANDOM_RECORD_PROCESS").to_s.split.freeze
+  CLOCK << Process.pid if DRAWN.include?("pid")
 
   # ファイルの時刻・番号・持ち主と、起動したときの umask。代わりの定義（harness/library_sources/files.rb）は、もう知っている値を聞かれても
   # 列を1つ進めるので、ここでも聞かれるたびに書く。`File.world_readable?` は、何もなければ何も聞かない
@@ -168,6 +185,9 @@ module RandomRecord
   NUMBERS = %i[ino dev uid gid blksize blocks nlink].freeze
   TIMES = %i[mtime atime ctime birthtime].freeze
   BITS = %i[mode world_readable? world_writable? umask].freeze
+
+  # 開いたファイルの番号。標準入出力の 0〜2 は決まっているので、列から取らない
+  HANDLES = %i[fileno to_i].freeze
 
   def self.note(name, v)
     CLOCK << (TIMES.include?(name) ? [v.to_i * 1_000_000_000 + v.nsec, 0].max : NUMBERS.include?(name) ? v : UMASK)
@@ -191,6 +211,16 @@ module RandomRecord
     end
   end)
   File.prepend(noting[TIMES])
+  handles = Module.new do
+    HANDLES.each do |m|
+      define_method(m) do
+        ours = RandomRecord.program?(caller_locations(1, 1), m.name)
+        super().tap { |v| CLOCK << v if ours && v > 2 }
+      end
+    end
+  end
+  IO.prepend(handles)
+  Dir.prepend(Module.new { define_method(:fileno) { ours = RandomRecord.program?(caller_locations(1, 1), "fileno"); super().tap { |v| CLOCK << v if ours } } })
   File.singleton_class.prepend(noting[TIMES + BITS - [:mode]])
   FileTest.singleton_class.prepend(noting[%i[world_readable? world_writable?]])
   Time.singleton_class.prepend(Clock)

@@ -85,6 +85,11 @@ class StreamProgram
 
   # `$stdout`（`$stderr`）を差し替えて、書いたものを後で出す
   def swapped
+    # 複数代入の途中で止まったとき、どこまで代入したか
+    if @rng.rand(6).zero?
+      left = ["to", pick(["$stdout", "$stderr"])].shuffle(random: @rng).join(", ")
+      return "keep, two, bad, to = $stdout, #{pick(["$stdout", "$stderr", "STDOUT"])}, #{pick(["nil", "3", "$stderr"])}, 1\nbegin\n  #{left} = #{pick(["two, bad", "bad, two"])}\nrescue TypeError => e\n  keep.puts e.message\nend\n$stdout, $stderr = keep, STDERR\np to.class\n"
+    end
     name, back = pick([["$stdout", "STDOUT"], ["$stdout", "STDOUT"], ["$stderr", "STDERR"]])
     to = pick([*(["StringIO.new"] * 2 if @stringio), *@sinks.map { "#{_1}.new" }, name == "$stderr" ? "$stdout" : "$stderr", "3"])
     show = { "StringIO.new" => "p io.string", "$stdout" => "p io == STDOUT", "$stderr" => "p io.class", "3" => "p io" }.fetch(to, "p io.got")

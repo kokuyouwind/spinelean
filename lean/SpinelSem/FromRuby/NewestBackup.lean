@@ -89,7 +89,7 @@ def FileData__sr.«__sr_library» : MethodDef where
 def FileData__sr.«initialize» : MethodDef where
   name := "initialize"
   params := []
-  body := (.seq (.ivarSet "@io" (.new "StringIO" [(.send (.str "") "%str_new" [])])) (.seq (.ivarSet "@writer" .nil) (.seq (.ivarSet "@version" (.int 0)) (.ivarSet "@null" (.bool false)))))
+  body := (.seq (.ivarSet "@io" (.new "StringIO" [(.send (.str "") "%str_new" [])])) (.seq (.ivarSet "@writer" .nil) (.seq (.ivarSet "@version" (.int 0)) (.seq (.ivarSet "@null" (.bool false)) (.ivarSet "@folder" (.bool false))))))
 
 /-- `class FileData__sr` の `def null()` -/
 def FileData__sr.«null» : MethodDef where
@@ -107,7 +107,19 @@ def FileData__sr.«__sr_discard» : MethodDef where
 def FileData__sr.«io» : MethodDef where
   name := "io"
   params := []
-  body := (.ivar "@io")
+  body := (.seq (.ite (.ivar "@folder") (.send .nil "%oom:reading a directory as a file in this way" []) .nil) (.ivar "@io"))
+
+/-- `class FileData__sr` の `def __sr_folder()` -/
+def FileData__sr.«__sr_folder» : MethodDef where
+  name := "__sr_folder"
+  params := []
+  body := (.ivarSet "@folder" (.bool true))
+
+/-- `class FileData__sr` の `def folder()` -/
+def FileData__sr.«folder» : MethodDef where
+  name := "folder"
+  params := []
+  body := (.ivar "@folder")
 
 /-- `class FileData__sr` の `def resize(n)` -/
 def FileData__sr.«resize» : MethodDef where
@@ -142,7 +154,7 @@ def FileData__sr.«changed» : MethodDef where
 /-- `class FileData__sr` -/
 def «FileData__sr» : ClassDef where
   name := "FileData__sr"
-  members := [.defn FileData__sr.«__sr_library», .defn FileData__sr.«initialize», .defn FileData__sr.«null», .defn FileData__sr.«__sr_discard», .defn FileData__sr.«io», .defn FileData__sr.«resize», .defn FileData__sr.«writer», .defn FileData__sr.«hold», .defn FileData__sr.«version», .defn FileData__sr.«changed»]
+  members := [.defn FileData__sr.«__sr_library», .defn FileData__sr.«initialize», .defn FileData__sr.«null», .defn FileData__sr.«__sr_discard», .defn FileData__sr.«io», .defn FileData__sr.«__sr_folder», .defn FileData__sr.«folder», .defn FileData__sr.«resize», .defn FileData__sr.«writer», .defn FileData__sr.«hold», .defn FileData__sr.«version», .defn FileData__sr.«changed»]
 
 /-- `class IO` の `def __sr_library()` -/
 def IO.«__sr_library» : MethodDef where
@@ -235,11 +247,29 @@ def IO.«closed?» : MethodDef where
   params := []
   body := (.ivar "@closed")
 
+/-- `class IO` の `def __sr_separated(sep)` -/
+def IO.«__sr_separated» : MethodDef where
+  name := "__sr_separated"
+  params := ["sep"]
+  body := (.seq (.ite (.orOp (.notOp (.isA (.var "sep") "String")) (.send (.var "sep") "ascii_only?" [])) (.ret .nil) .nil) (.seq (.send .self "__sr_open" []) (.seq (.assign "bytes" (.binop .eq (.send (.var "sep") "encoding" []) (.send .nil "%conv" [(.str "%encoding"), (.str "ASCII-8BIT")]))) (.ite (.binop .ne (.ite (.ivar "@binary") (.bool true) (.bool false)) (.var "bytes")) (.raiseC "ArgumentError" (.interp [(.str "encoding mismatch: "), (.ite (.ivar "@binary") (.str "ASCII-8BIT") (.str "UTF-8")), (.str " IO with "), (.ite (.var "bytes") (.str "ASCII-8BIT") (.str "UTF-8")), (.str " RS")])) .nil))))
+
 /-- `class IO` の `def __sr_line(sep, limit)` -/
 def IO.«__sr_line» : MethodDef where
   name := "__sr_line"
   params := ["sep", "limit"]
-  body := (.seq (.assign "io" (.send .self "__sr_reading" [])) (.seq (.ite (.orOp (.orOp (.orOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.isA (.var "sep") "NilClass")) (.isA (.var "sep") "String")) (.isA (.var "sep") "Integer")) .nil (.send .nil "%oom:a line separator or a limit of this kind" [])) (.seq (.ite (.orOp (.binop .eq (.var "sep") (.int 0)) (.binop .eq (.var "limit") (.int 0))) (.ret (.str "")) .nil) (.seq (.ite (.andOp (.ivar "@binary") (.orOp (.isA (.var "sep") "Integer") (.binop .ne (.var "limit") (.sym "__sr_unset")))) (.send .nil "%oom:a limit of a line in a binary file" []) .nil) (.seq (.assign "s" (.ite (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "io") "gets" []) (.ite (.binop .eq (.var "limit") (.sym "__sr_unset")) (.send (.var "io") "gets" [(.var "sep")]) (.send (.var "io") "gets" [(.var "sep"), (.var "limit")])))) (.seq (.assign "to" (.send (.var "io") "pos" [])) (.seq (.ite (.andOp (.andOp (.andOp (.ivar "@pipe") (.notOp (.send (.ivar "@peer") "closed?" []))) (.binop .eq (.var "to") (.send (.var "io") "size" []))) (.orOp (.isA (.var "s") "NilClass") (.notOp (.andOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "s") "end_with?" [(.str "\n")]))))) (.send .nil "%oom:reading a line that a pipe has not finished" []) .nil) (.seq (.ite (.var "s") (.seq (.send .self "__sr_fill" [(.var "to")]) (.ite (.send .self "__sr_whole_line?" [(.var "s"), (.var "sep"), (.var "limit")]) (.ivarSet "@lineno" (.binop .add (.ivar "@lineno") (.int 1))) .nil)) .nil) (.seq (.ivarSet "@pos" (.var "to")) (.send .self "__sr_as_text" [(.var "s")]))))))))))
+  body := (.seq (.call "Files__sr.separator" [(.var "sep"), (.var "limit")]) (.seq (.send .self "__sr_separated" [(.var "sep")]) (.seq (.assign "io" (.send .self "__sr_reading" [])) (.seq (.ite (.orOp (.binop .eq (.var "sep") (.int 0)) (.binop .eq (.var "limit") (.int 0))) (.ret (.send .self "__sr_as_text" [(.send (.str "") "%str_new" [])])) .nil) (.seq (.assign "s" (.ite (.binop .eq (.var "sep") (.str "")) (.send .self "__sr_paragraph" [(.var "io"), (.var "limit")]) (.ite (.ivar "@binary") (.send .self "__sr_bytes_line" [(.var "io"), (.var "sep"), (.var "limit")]) (.ite (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "io") "gets" []) (.ite (.binop .eq (.var "limit") (.sym "__sr_unset")) (.send (.var "io") "gets" [(.var "sep")]) (.send (.var "io") "gets" [(.var "sep"), (.var "limit")])))))) (.seq (.assign "to" (.send (.var "io") "pos" [])) (.seq (.ite (.andOp (.andOp (.andOp (.ivar "@pipe") (.notOp (.send (.ivar "@peer") "closed?" []))) (.binop .eq (.var "to") (.send (.var "io") "size" []))) (.orOp (.isA (.var "s") "NilClass") (.notOp (.andOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.send (.var "s") "end_with?" [(.str "\n")]))))) (.send .nil "%oom:reading a line that a pipe has not finished" []) .nil) (.seq (.ite (.var "s") (.seq (.send .self "__sr_fill" [(.var "to")]) (.ite (.send .self "__sr_whole_line?" [(.var "s"), (.var "sep"), (.var "limit")]) (.ivarSet "@lineno" (.binop .add (.ivar "@lineno") (.int 1))) .nil)) .nil) (.seq (.ivarSet "@pos" (.var "to")) (.send .self "__sr_as_text" [(.var "s")]))))))))))
+
+/-- `class IO` の `def __sr_paragraph(io, limit)` -/
+def IO.«__sr_paragraph» : MethodDef where
+  name := "__sr_paragraph"
+  params := ["io", "limit"]
+  body := (.seq (.assign "s" .nil) (.seq (.whileLoop (.assign "x" (.send (.var "io") "gets" [])) (.seq (.ite (.andOp (.isA (.var "s") "NilClass") (.binop .eq (.var "x") (.str "\n"))) .nil (.assign "s" (.ite (.isA (.var "s") "NilClass") (.var "x") (.interp [(.var "s"), (.var "x")])))) (.ite (.andOp (.notOp (.isA (.var "s") "NilClass")) (.send (.var "s") "end_with?" [(.str "\n\n")])) (.brk .nil) .nil))) (.seq (.ite (.andOp (.andOp (.andOp (.isA (.var "limit") "Integer") (.notOp (.send (.var "limit") "negative?" []))) (.notOp (.isA (.var "s") "NilClass"))) (.binop .ge (.send (.var "s") "bytesize" []) (.var "limit"))) (.send .nil "%oom:a limit of a paragraph" []) .nil) (.seq (.assign "at" (.send (.var "io") "pos" [])) (.seq (.whileLoop (.binop .eq (.send (.var "io") "getbyte" []) (.int 10)) (.assign "at" (.send (.var "io") "pos" []))) (.seq (.send (.var "io") "seek" [(.var "at")]) (.var "s")))))))
+
+/-- `class IO` の `def __sr_bytes_line(io, sep, limit)` -/
+def IO.«__sr_bytes_line» : MethodDef where
+  name := "__sr_bytes_line"
+  params := ["io", "sep", "limit"]
+  body := (.seq (.assign "n" (.ite (.isA (.var "sep") "Integer") (.var "sep") (.var "limit"))) (.seq (.assign "s" (.ite (.orOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.isA (.var "sep") "Integer")) (.send (.var "io") "gets" []) (.send (.var "io") "gets" [(.var "sep")]))) (.seq (.ite (.orOp (.orOp (.orOp (.isA (.var "s") "NilClass") (.notOp (.isA (.var "n") "Integer"))) (.send (.var "n") "negative?" [])) (.binop .le (.send (.var "s") "bytesize" []) (.var "n"))) (.ret (.var "s")) .nil) (.seq (.send (.var "io") "seek" [(.ivar "@pos")]) (.send (.var "io") "read" [(.var "n")])))))
 
 /-- `class IO` の `def __sr_whole_line?(s, sep, limit)` -/
 def IO.«__sr_whole_line?» : MethodDef where
@@ -257,7 +287,7 @@ def IO.«each» : MethodDef where
 def IO.«__sr_seekable» : MethodDef where
   name := "__sr_seekable"
   params := []
-  body := (.seq (.send .self "__sr_open" []) (.seq (.send .self "__sr_keeps" []) (.seq (.ite (.ivar "@pipe") (.send .nil "%oom:a system call error" []) .nil) (.send .self "__sr_settle" []))))
+  body := (.seq (.send .self "__sr_open" []) (.seq (.send .self "__sr_keeps" []) (.seq (.ite (.ivar "@pipe") (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.send (.ivar "@data") "folder" []) (.send .nil "%oom:the position in a directory" []) .nil) (.send .self "__sr_settle" [])))))
 
 /-- `class IO` の `def __sr_move(n)` -/
 def IO.«__sr_move» : MethodDef where
@@ -275,7 +305,7 @@ def IO.«__sr_pos» : MethodDef where
 def IO.«size» : MethodDef where
   name := "size"
   params := []
-  body := (.seq (.ite (.ivar "@pipe") (.raiseC "NoMethodError" (.str "undefined method 'size' for an instance of IO")) .nil) (.seq (.send .self "__sr_open" []) (.seq (.send .self "__sr_settle" []) (.seq (.ite (.send (.ivar "@data") "writer" []) (.send .nil "%oom:the size of a file that has writes not yet flushed by another handle" []) .nil) (.send (.send (.ivar "@data") "io" []) "size" [])))))
+  body := (.seq (.ite (.ivar "@pipe") (.raiseC "NoMethodError" (.str "undefined method 'size' for an instance of IO")) .nil) (.seq (.send .self "__sr_open" []) (.seq (.send .self "__sr_settle" []) (.seq (.ite (.send (.ivar "@data") "writer" []) (.send .nil "%oom:the size of a file that has writes not yet flushed by another handle" []) .nil) (.seq (.ite (.ivar "@writes") (.ivarSet "@ahead" (.int 0)) .nil) (.send (.send (.ivar "@data") "io" []) "size" []))))))
 
 /-- `class IO` の `def inspect()` -/
 def IO.«inspect» : MethodDef where
@@ -286,7 +316,7 @@ def IO.«inspect» : MethodDef where
 /-- `class IO` -/
 def «IO» : ClassDef where
   name := "IO"
-  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«__sr_path», .defn IO.«__sr_taken», .defn IO.«__sr_open», .defn IO.«__sr_reading», .defn IO.«__sr_settle», .defn IO.«__sr_fill», .defn IO.«__sr_as_text», .defn IO.«__sr_writing», .defn IO.«__sr_put», .defn IO.«write», .defn IO.«__sr_keeps», .defn IO.«close», .defn IO.«closed?», .defn IO.«__sr_line», .defn IO.«__sr_whole_line?», .defn IO.«each», .defn IO.«__sr_seekable», .defn IO.«__sr_move», .defn IO.«__sr_pos», .defn IO.«size», .defn IO.«inspect»]
+  members := [.defn IO.«__sr_library», .defn IO.«initialize», .defn IO.«__sr_path», .defn IO.«__sr_taken», .defn IO.«__sr_open», .defn IO.«__sr_reading», .defn IO.«__sr_settle», .defn IO.«__sr_fill», .defn IO.«__sr_as_text», .defn IO.«__sr_writing», .defn IO.«__sr_put», .defn IO.«write», .defn IO.«__sr_keeps», .defn IO.«close», .defn IO.«closed?», .defn IO.«__sr_separated», .defn IO.«__sr_line», .defn IO.«__sr_paragraph», .defn IO.«__sr_bytes_line», .defn IO.«__sr_whole_line?», .defn IO.«each», .defn IO.«__sr_seekable», .defn IO.«__sr_move», .defn IO.«__sr_pos», .defn IO.«size», .defn IO.«inspect»]
   includes := ["Enumerable"]
 
 /-- `class File` の `def __sr_library()` -/
@@ -444,13 +474,13 @@ def Files__sr.«self.flags» : MethodDef where
 def Files__sr.«self.binary?» : MethodDef where
   name := "binary?"
   params := ["enc"]
-  body := (.seq (.ite (.isA (.var "enc") "NilClass") (.ret (.bool false)) .nil) (.seq (.assign "s" (.send (.interp [(.var "enc")]) "downcase" [])) (.seq (.ite (.orOp (.binop .eq (.var "s") (.str "utf-8")) (.binop .eq (.var "s") (.str "utf-8:utf-8"))) (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.binop .eq (.var "s") (.str "binary")) (.binop .eq (.var "s") (.str "ascii-8bit"))) .nil (.send .nil "%oom:reading a file in this encoding" [])) (.bool true)))))
+  body := (.seq (.ite (.isA (.var "enc") "NilClass") (.ret (.bool false)) .nil) (.seq (.ite (.orOp (.isA (.var "enc") "String") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "Encoding")]) "===" [(.var "enc")])) .nil (.send .nil "%oom:an encoding of this kind" [])) (.seq (.assign "s" (.send (.interp [(.var "enc")]) "downcase" [])) (.seq (.ite (.orOp (.binop .eq (.var "s") (.str "utf-8")) (.binop .eq (.var "s") (.str "utf-8:utf-8"))) (.ret (.bool false)) .nil) (.seq (.ite (.send (.arr [(.str "binary"), (.str "ascii-8bit"), (.str "binary:utf-8"), (.str "ascii-8bit:utf-8")]) "include?" [(.var "s")]) .nil (.send .nil "%oom:reading a file in this encoding" [])) (.bool true))))))
 
 /-- `module Files__sr` の `def self.open(x, m, enc, perm = nil)` -/
 def Files__sr.«self.open» : MethodDef where
   name := "open"
   params := ["x", "m", "enc", "perm"]
-  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.assign "fresh" (.andOp (.andOp (.isA (.var "m") "String") (.send (.var "m") "start_with?" [(.str "w")])) (.binop .eq (.send (.send (.send (.var "m") "split" [(.str ":"), (.int 2)]) "[]" [(.int 0)]) "count" [(.str "x")]) (.int 1)))) (.seq (.ite (.var "fresh") (.assign "m" (.send (.var "m") "sub" [(.str "x"), (.str "")])) .nil) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.ite (.isA (.var "perm") "NilClass") .nil (.assign "perm" (.call "Files__sr.perm" [(.var "perm")]))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.andOp (.binop .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create")) (.notOp (.var "fresh")))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.andOp (.var "fresh") (.var "d")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.seq (.send (.var "d") "__sr_discard" []) (.ret (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])))) .nil) (.seq (.ite (.andOp (.binop .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "dir")) (.send .nil "%oom:opening a directory" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]))) (.ite (.var "trunc") (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil)) (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)]))))))))))))))))
+  body := (.seq (.assign "k" (.call "Files__sr.key" [(.var "x")])) (.seq (.assign "fresh" (.andOp (.andOp (.isA (.var "m") "String") (.send (.var "m") "start_with?" [(.str "w")])) (.binop .eq (.send (.send (.send (.var "m") "split" [(.str ":"), (.int 2)]) "[]" [(.int 0)]) "count" [(.str "x")]) (.int 1)))) (.seq (.ite (.var "fresh") (.assign "m" (.send (.var "m") "sub" [(.str "x"), (.str "")])) .nil) (.seq (.ite (.isA (.var "m") "Integer") (.seq (.assign "fresh" (.binop .eq (.send (.var "m") "&" [(.int 192)]) (.int 192))) (.assign "m" (.send (.var "m") "&" [(.send (.send (.int 128) "|" [(.int 1052672)]) "~" [])]))) .nil) (.seq (.masgn [(.var "reads"), (.var "writes"), (.var "trunc"), (.var "appends"), (.var "create"), (.var "bin"), (.var "enc2")] [(.call "Files__sr.mode" [(.var "m")])]) (.seq (.assign "bin" (.orOp (.call "Files__sr.binary?" [(.orOp (.var "enc") (.var "enc2"))]) (.andOp (.andOp (.var "bin") (.isA (.var "enc") "NilClass")) (.isA (.var "enc2") "NilClass")))) (.seq (.ite (.isA (.var "perm") "NilClass") .nil (.assign "perm" (.call "Files__sr.perm" [(.var "perm")]))) (.seq (.assign "d" (.call "Files__sr.state_of" [(.var "k")])) (.seq (.assign "first" (.andOp (.andOp (.andOp (.binop .eq (.var "d") (.sym "unknown")) (.var "trunc")) (.var "create")) (.notOp (.var "fresh")))) (.seq (.assign "d" (.ite (.var "first") .nil (.call "Files__sr.at" [(.var "x")]))) (.seq (.ite (.andOp (.var "fresh") (.var "d")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.isA (.var "d") "NilClass") (.call "Files__sr.unslashed" [(.var "x")]) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "null")) (.seq (.assign "d" (.new "FileData__sr" [])) (.send (.var "d") "__sr_discard" [])) .nil) (.seq (.ite (.andOp (.binop .eq (.var "d") (.sym "dir")) (.var "writes")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.ite (.binop .eq (.var "d") (.sym "dir")) (.seq (.assign "d" (.new "FileData__sr" [])) (.send (.var "d") "__sr_folder" [])) (.ite (.isA (.var "d") "NilClass") (.seq (.ite (.orOp (.notOp (.var "create")) (.isA (.call "Files__sr.state_of" [(.call "Files__sr.parent" [(.var "k")])]) "NilClass")) (.send .nil "%oom:a system call error" []) .nil) (.seq (.assign "d" (.new "FileData__sr" [])) (.send (.send (.const "$__sr_files") "[]" [(.int 0)]) "[]=" [(.var "k"), (.var "d")]))) (.ite (.andOp (.var "trunc") (.notOp (.send (.var "d") "null" []))) (.seq (.ite (.send (.var "d") "writer" []) (.send .nil "%oom:emptying a file that has writes not yet flushed" []) .nil) (.send (.var "d") "resize" [(.int 0)])) .nil))) (.seq (.assign "f" (.new "File" [(.var "d"), (.call "Files__sr.text" [(.var "x")]), (.var "reads"), (.var "writes"), (.var "appends"), (.var "bin"), (.bool false)])) (.var "f")))))))))))))))))
   defaults := [.nil]
 
 /-- `module Files__sr` の `def self.names(k)` -/
@@ -477,6 +507,12 @@ def Files__sr.«self.join» : MethodDef where
   params := ["xs", "depth"]
   body := (.seq (.ite (.binop .gt (.var "depth") (.int 100)) (.send .nil "%oom:File.join of a deeply nested Array" []) .nil) (.seq (.assign "out" .nil) (.seq (.sendBlock (.var "xs") "each" [] ["x"] ["x", "s"] (.seq (.ite (.andOp (.isA (.var "x") "String") (.send (.var "x") "include?" [(.str "\x00")])) (.raiseC "ArgumentError" (.str "string contains null byte")) .nil) (.seq (.assign "s" (.ite (.isA (.var "x") "Array") (.call "Files__sr.join" [(.var "x"), (.binop .add (.var "depth") (.int 1))]) (.call "Files__sr.text" [(.var "x")]))) (.ite (.isA (.var "out") "NilClass") (.assign "out" (.send (.interp [(.var "s")]) "%str_new" [])) (.ite (.andOp (.send (.var "out") "end_with?" [(.str "/")]) (.send (.var "s") "start_with?" [(.str "/")])) (.seq (.whileLoop (.send (.var "out") "end_with?" [(.str "/")]) (.assign "out" (.send (.var "out") "[]" [(.int 0), (.binop .sub (.send (.var "out") "size" []) (.int 1))]))) (.assign "out" (.interp [(.var "out"), (.var "s")]))) (.assign "out" (.ite (.orOp (.send (.var "out") "end_with?" [(.str "/")]) (.send (.var "s") "start_with?" [(.str "/")])) (.interp [(.var "out"), (.var "s")]) (.interp [(.var "out"), (.str "/"), (.var "s")])))))))) (.orOp (.var "out") (.str "")))))
 
+/-- `module Files__sr` の `def self.separator(sep, limit)` -/
+def Files__sr.«self.separator» : MethodDef where
+  name := "separator"
+  params := ["sep", "limit"]
+  body := (.seq (.ite (.andOp (.andOp (.isA (.var "sep") "Symbol") (.binop .ne (.var "sep") (.sym "__sr_unset"))) (.binop .eq (.var "limit") (.sym "__sr_unset"))) (.raiseC "TypeError" (.str "no implicit conversion of Symbol into Integer")) .nil) (.seq (.ite (.andOp (.isA (.var "sep") "Integer") (.binop .ne (.var "limit") (.sym "__sr_unset"))) (.raiseC "TypeError" (.str "no implicit conversion of Integer into String")) .nil) (.ite (.andOp (.orOp (.orOp (.orOp (.binop .eq (.var "sep") (.sym "__sr_unset")) (.isA (.var "sep") "NilClass")) (.isA (.var "sep") "String")) (.isA (.var "sep") "Integer")) (.orOp (.orOp (.binop .eq (.var "limit") (.sym "__sr_unset")) (.isA (.var "limit") "NilClass")) (.isA (.var "limit") "Integer"))) .nil (.send .nil "%oom:a line separator or a limit of this kind" []))))
+
 /-- `module Files__sr` の `def self.mixed(xs)` -/
 def Files__sr.«self.mixed» : MethodDef where
   name := "mixed"
@@ -494,7 +530,7 @@ def «Files__sr» : ClassDef where
   name := "Files__sr"
   members := []
   isModule := true
-  smethods := [Files__sr.«self.perm», Files__sr.«self.shown», Files__sr.«self.string», Files__sr.«self.text», Files__sr.«self.key», Files__sr.«self.up», Files__sr.«self.at», Files__sr.«self.unslashed», Files__sr.«self.slashed?», Files__sr.«self.state_of», Files__sr.«self.parent», Files__sr.«self.__sr_failed», Files__sr.«self.mode», Files__sr.«self.flags», Files__sr.«self.binary?», Files__sr.«self.open», Files__sr.«self.names», Files__sr.«self.children», Files__sr.«self.remove_tree», Files__sr.«self.join», Files__sr.«self.mixed», Files__sr.«self.dir_key»]
+  smethods := [Files__sr.«self.perm», Files__sr.«self.shown», Files__sr.«self.string», Files__sr.«self.text», Files__sr.«self.key», Files__sr.«self.up», Files__sr.«self.at», Files__sr.«self.unslashed», Files__sr.«self.slashed?», Files__sr.«self.state_of», Files__sr.«self.parent», Files__sr.«self.__sr_failed», Files__sr.«self.mode», Files__sr.«self.flags», Files__sr.«self.binary?», Files__sr.«self.open», Files__sr.«self.names», Files__sr.«self.children», Files__sr.«self.remove_tree», Files__sr.«self.join», Files__sr.«self.separator», Files__sr.«self.mixed», Files__sr.«self.dir_key»]
 
 /-- `def newest(dir, suffix)` -/
 def «newest» : MethodDef where
@@ -701,7 +737,8 @@ def FileData__sr.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@io" (← newObj call "StringIO" [← dispatch call (← strLit "") "%str_new" []])
   let _ ← ivarSet "@writer" .nil
   let _ ← ivarSet "@version" (← lit 0)
-  ivarSet "@null" (.bool false)
+  let _ ← ivarSet "@null" (.bool false)
+  ivarSet "@folder" (.bool false)
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem FileData__sr.«initialize_eq» (call : Callee) : denote call NewestBackup.FileData__sr.«initialize».body = FileData__sr.«initialize» call := by
@@ -725,14 +762,36 @@ def FileData__sr.«__sr_discard» (call : Callee) : RubyM Value := do
 theorem FileData__sr.«__sr_discard_eq» (call : Callee) : denote call NewestBackup.FileData__sr.«__sr_discard».body = FileData__sr.«__sr_discard» call := by
   simp only [NewestBackup.FileData__sr.«__sr_discard», FileData__sr.«__sr_discard», denote_unfold] <;> rfl
 
-set_option linter.unusedVariables false in
 /-- `class FileData__sr` の `def io()` を翻訳した Lean のコード。 -/
 def FileData__sr.«io» (call : Callee) : RubyM Value := do
+  let _ ← if (← ivar "@folder").truthy then (do
+      dispatch call .nil "%oom:reading a directory as a file in this way" []
+    ) else (do
+      pure .nil
+    )
   ivar "@io"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem FileData__sr.«io_eq» (call : Callee) : denote call NewestBackup.FileData__sr.«io».body = FileData__sr.«io» call := by
   simp only [NewestBackup.FileData__sr.«io», FileData__sr.«io», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class FileData__sr` の `def __sr_folder()` を翻訳した Lean のコード。 -/
+def FileData__sr.«__sr_folder» (call : Callee) : RubyM Value := do
+  ivarSet "@folder" (.bool true)
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem FileData__sr.«__sr_folder_eq» (call : Callee) : denote call NewestBackup.FileData__sr.«__sr_folder».body = FileData__sr.«__sr_folder» call := by
+  simp only [NewestBackup.FileData__sr.«__sr_folder», FileData__sr.«__sr_folder», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class FileData__sr` の `def folder()` を翻訳した Lean のコード。 -/
+def FileData__sr.«folder» (call : Callee) : RubyM Value := do
+  ivar "@folder"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem FileData__sr.«folder_eq» (call : Callee) : denote call NewestBackup.FileData__sr.«folder».body = FileData__sr.«folder» call := by
+  simp only [NewestBackup.FileData__sr.«folder», FileData__sr.«folder», denote_unfold] <;> rfl
 
 /-- `class FileData__sr` の `def resize(n)` を翻訳した Lean のコード。 -/
 def FileData__sr.«resize» (call : Callee) : RubyM Value := do
@@ -1044,25 +1103,35 @@ def IO.«closed?» (call : Callee) : RubyM Value := do
 theorem IO.«closed?_eq» (call : Callee) : denote call NewestBackup.IO.«closed?».body = IO.«closed?» call := by
   simp only [NewestBackup.IO.«closed?», IO.«closed?», denote_unfold] <;> rfl
 
+/-- `class IO` の `def __sr_separated(sep)` を翻訳した Lean のコード。 -/
+def IO.«__sr_separated» (call : Callee) : RubyM Value := do
+  let _ ← if (← orM (do notM (← isAM "String" (← var "sep"))) (do dispatch call (← var "sep") "ascii_only?" [])).truthy then (do
+      returnM .nil
+    ) else (do
+      pure .nil
+    )
+  let _ ← dispatch call (← selfVal) "__sr_open" []
+  let _ ← assign "bytes" (← binop .eq (← dispatch call (← var "sep") "encoding" []) (← dispatch call .nil "%conv" [← strLit "%encoding", ← strLit "ASCII-8BIT"]))
+  if (← binop .ne (← (if (← ivar "@binary").truthy then (do pure (.bool true)) else (do pure (.bool false)))) (← var "bytes")).truthy then
+    raiseCM "ArgumentError" (← interp [← strLit "encoding mismatch: ", ← (if (← ivar "@binary").truthy then (do strLit "ASCII-8BIT") else (do strLit "UTF-8")), ← strLit " IO with ", ← (if (← var "bytes").truthy then (do strLit "ASCII-8BIT") else (do strLit "UTF-8")), ← strLit " RS"])
+  else
+    pure .nil
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem IO.«__sr_separated_eq» (call : Callee) : denote call NewestBackup.IO.«__sr_separated».body = IO.«__sr_separated» call := by
+  simp only [NewestBackup.IO.«__sr_separated», IO.«__sr_separated», denote_unfold] <;> rfl
+
 /-- `class IO` の `def __sr_line(sep, limit)` を翻訳した Lean のコード。 -/
 def IO.«__sr_line» (call : Callee) : RubyM Value := do
+  let _ ← call "Files__sr.separator" [← var "sep", ← var "limit"]
+  let _ ← dispatch call (← selfVal) "__sr_separated" [← var "sep"]
   let _ ← assign "io" (← dispatch call (← selfVal) "__sr_reading" [])
-  let _ ← if (← orM (do orM (do orM (do binop .eq (← var "sep") (← symLit "__sr_unset")) (do isAM "NilClass" (← var "sep"))) (do isAM "String" (← var "sep"))) (do isAM "Integer" (← var "sep"))).truthy then (do
-      pure .nil
-    ) else (do
-      dispatch call .nil "%oom:a line separator or a limit of this kind" []
-    )
   let _ ← if (← orM (do binop .eq (← var "sep") (← lit 0)) (do binop .eq (← var "limit") (← lit 0))).truthy then (do
-      returnM (← strLit "")
+      returnM (← dispatch call (← selfVal) "__sr_as_text" [← dispatch call (← strLit "") "%str_new" []])
     ) else (do
       pure .nil
     )
-  let _ ← if (← andM (do ivar "@binary") (do orM (do isAM "Integer" (← var "sep")) (do binop .ne (← var "limit") (← symLit "__sr_unset")))).truthy then (do
-      dispatch call .nil "%oom:a limit of a line in a binary file" []
-    ) else (do
-      pure .nil
-    )
-  let _ ← assign "s" (← (if (← binop .eq (← var "sep") (← symLit "__sr_unset")).truthy then (do dispatch call (← var "io") "gets" []) else (do (if (← binop .eq (← var "limit") (← symLit "__sr_unset")).truthy then (do dispatch call (← var "io") "gets" [← var "sep"]) else (do dispatch call (← var "io") "gets" [← var "sep", ← var "limit"])))))
+  let _ ← assign "s" (← (if (← binop .eq (← var "sep") (← strLit "")).truthy then (do dispatch call (← selfVal) "__sr_paragraph" [← var "io", ← var "limit"]) else (do (if (← ivar "@binary").truthy then (do dispatch call (← selfVal) "__sr_bytes_line" [← var "io", ← var "sep", ← var "limit"]) else (do (if (← binop .eq (← var "sep") (← symLit "__sr_unset")).truthy then (do dispatch call (← var "io") "gets" []) else (do (if (← binop .eq (← var "limit") (← symLit "__sr_unset")).truthy then (do dispatch call (← var "io") "gets" [← var "sep"]) else (do dispatch call (← var "io") "gets" [← var "sep", ← var "limit"])))))))))
   let _ ← assign "to" (← dispatch call (← var "io") "pos" [])
   let _ ← if (← andM (do andM (do andM (do ivar "@pipe") (do notM (← dispatch call (← ivar "@peer") "closed?" []))) (do binop .eq (← var "to") (← dispatch call (← var "io") "size" []))) (do orM (do isAM "NilClass" (← var "s")) (do notM (← andM (do binop .eq (← var "sep") (← symLit "__sr_unset")) (do dispatch call (← var "s") "end_with?" [← strLit "\n"]))))).truthy then (do
       dispatch call .nil "%oom:reading a line that a pipe has not finished" []
@@ -1084,6 +1153,52 @@ def IO.«__sr_line» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem IO.«__sr_line_eq» (call : Callee) : denote call NewestBackup.IO.«__sr_line».body = IO.«__sr_line» call := by
   simp only [NewestBackup.IO.«__sr_line», IO.«__sr_line», denote_unfold] <;> rfl
+
+/-- `class IO` の `def __sr_paragraph(io, limit)` を翻訳した Lean のコード。 -/
+def IO.«__sr_paragraph» (call : Callee) : RubyM Value := do
+  let _ ← assign "s" .nil
+  let _ ← whileM (do assign "x" (← dispatch call (← var "io") "gets" [])) (do
+    let _ ← if (← andM (do isAM "NilClass" (← var "s")) (do binop .eq (← var "x") (← strLit "\n"))).truthy then (do
+        pure .nil
+      ) else (do
+        assign "s" (← (if (← isAM "NilClass" (← var "s")).truthy then (do var "x") else (do interp [← var "s", ← var "x"])))
+      )
+    if (← andM (do notM (← isAM "NilClass" (← var "s"))) (do dispatch call (← var "s") "end_with?" [← strLit "\n\n"])).truthy then
+      breakM .nil
+    else
+      pure .nil
+  )
+  let _ ← if (← andM (do andM (do andM (do isAM "Integer" (← var "limit")) (do notM (← dispatch call (← var "limit") "negative?" []))) (do notM (← isAM "NilClass" (← var "s")))) (do binop .ge (← dispatch call (← var "s") "bytesize" []) (← var "limit"))).truthy then (do
+      dispatch call .nil "%oom:a limit of a paragraph" []
+    ) else (do
+      pure .nil
+    )
+  let _ ← assign "at" (← dispatch call (← var "io") "pos" [])
+  let _ ← whileM (do binop .eq (← dispatch call (← var "io") "getbyte" []) (← lit 10)) (do
+    assign "at" (← dispatch call (← var "io") "pos" [])
+  )
+  let _ ← dispatch call (← var "io") "seek" [← var "at"]
+  var "s"
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem IO.«__sr_paragraph_eq» (call : Callee) : denote call NewestBackup.IO.«__sr_paragraph».body = IO.«__sr_paragraph» call := by
+  simp only [NewestBackup.IO.«__sr_paragraph», IO.«__sr_paragraph», denote_unfold] <;> rfl
+
+/-- `class IO` の `def __sr_bytes_line(io, sep, limit)` を翻訳した Lean のコード。 -/
+def IO.«__sr_bytes_line» (call : Callee) : RubyM Value := do
+  let _ ← assign "n" (← (if (← isAM "Integer" (← var "sep")).truthy then (do var "sep") else (do var "limit")))
+  let _ ← assign "s" (← (if (← orM (do binop .eq (← var "sep") (← symLit "__sr_unset")) (do isAM "Integer" (← var "sep"))).truthy then (do dispatch call (← var "io") "gets" []) else (do dispatch call (← var "io") "gets" [← var "sep"])))
+  let _ ← if (← orM (do orM (do orM (do isAM "NilClass" (← var "s")) (do notM (← isAM "Integer" (← var "n")))) (do dispatch call (← var "n") "negative?" [])) (do binop .le (← dispatch call (← var "s") "bytesize" []) (← var "n"))).truthy then (do
+      returnM (← var "s")
+    ) else (do
+      pure .nil
+    )
+  let _ ← dispatch call (← var "io") "seek" [← ivar "@pos"]
+  dispatch call (← var "io") "read" [← var "n"]
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem IO.«__sr_bytes_line_eq» (call : Callee) : denote call NewestBackup.IO.«__sr_bytes_line».body = IO.«__sr_bytes_line» call := by
+  simp only [NewestBackup.IO.«__sr_bytes_line», IO.«__sr_bytes_line», denote_unfold] <;> rfl
 
 /-- `class IO` の `def __sr_whole_line?(s, sep, limit)` を翻訳した Lean のコード。 -/
 def IO.«__sr_whole_line?» (call : Callee) : RubyM Value := do
@@ -1127,6 +1242,11 @@ def IO.«__sr_seekable» (call : Callee) : RubyM Value := do
   let _ ← dispatch call (← selfVal) "__sr_keeps" []
   let _ ← if (← ivar "@pipe").truthy then (do
       dispatch call .nil "%oom:a system call error" []
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← dispatch call (← ivar "@data") "folder" []).truthy then (do
+      dispatch call .nil "%oom:the position in a directory" []
     ) else (do
       pure .nil
     )
@@ -1186,6 +1306,11 @@ def IO.«size» (call : Callee) : RubyM Value := do
   let _ ← dispatch call (← selfVal) "__sr_settle" []
   let _ ← if (← dispatch call (← ivar "@data") "writer" []).truthy then (do
       dispatch call .nil "%oom:the size of a file that has writes not yet flushed by another handle" []
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← ivar "@writes").truthy then (do
+      ivarSet "@ahead" (← lit 0)
     ) else (do
       pure .nil
     )
@@ -1634,13 +1759,18 @@ def Files__sr.«self.binary?» (call : Callee) : RubyM Value := do
     ) else (do
       pure .nil
     )
+  let _ ← if (← orM (do isAM "String" (← var "enc")) (do dispatch call (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "Encoding"]) "===" [← var "enc"])).truthy then (do
+      pure .nil
+    ) else (do
+      dispatch call .nil "%oom:an encoding of this kind" []
+    )
   let _ ← assign "s" (← dispatch call (← interp [← var "enc"]) "downcase" [])
   let _ ← if (← orM (do binop .eq (← var "s") (← strLit "utf-8")) (do binop .eq (← var "s") (← strLit "utf-8:utf-8"))).truthy then (do
       returnM (.bool false)
     ) else (do
       pure .nil
     )
-  let _ ← if (← orM (do binop .eq (← var "s") (← strLit "binary")) (do binop .eq (← var "s") (← strLit "ascii-8bit"))).truthy then (do
+  let _ ← if (← dispatch call (← arrLit [← strLit "binary", ← strLit "ascii-8bit", ← strLit "binary:utf-8", ← strLit "ascii-8bit:utf-8"]) "include?" [← var "s"]).truthy then (do
       pure .nil
     ) else (do
       dispatch call .nil "%oom:reading a file in this encoding" []
@@ -1657,6 +1787,12 @@ def Files__sr.«self.open» (call : Callee) : RubyM Value := do
   let _ ← assign "fresh" (← andM (do andM (do isAM "String" (← var "m")) (do dispatch call (← var "m") "start_with?" [← strLit "w"])) (do binop .eq (← dispatch call (← dispatch call (← dispatch call (← var "m") "split" [← strLit ":", ← lit 2]) "[]" [← lit 0]) "count" [← strLit "x"]) (← lit 1)))
   let _ ← if (← var "fresh").truthy then (do
       assign "m" (← dispatch call (← var "m") "sub" [← strLit "x", ← strLit ""])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← isAM "Integer" (← var "m")).truthy then (do
+      let _ ← assign "fresh" (← binop .eq (← dispatch call (← var "m") "&" [← lit 192]) (← lit 192))
+      assign "m" (← dispatch call (← var "m") "&" [← dispatch call (← dispatch call (← lit 128) "|" [← lit 1052672]) "~" []])
     ) else (do
       pure .nil
     )
@@ -1682,8 +1818,7 @@ def Files__sr.«self.open» (call : Callee) : RubyM Value := do
     )
   let _ ← if (← binop .eq (← var "d") (← symLit "null")).truthy then (do
       let _ ← assign "d" (← newObj call "FileData__sr" [])
-      let _ ← dispatch call (← var "d") "__sr_discard" []
-      returnM (← newObj call "File" [← var "d", ← call "Files__sr.text" [← var "x"], ← var "reads", ← var "writes", ← var "appends", ← var "bin", (.bool false)])
+      dispatch call (← var "d") "__sr_discard" []
     ) else (do
       pure .nil
     )
@@ -1693,30 +1828,30 @@ def Files__sr.«self.open» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← if (← binop .eq (← var "d") (← symLit "dir")).truthy then (do
-      dispatch call .nil "%oom:opening a directory" []
-    ) else (do
-      pure .nil
-    )
-  let _ ← if (← isAM "NilClass" (← var "d")).truthy then (do
-      let _ ← if (← orM (do notM (← var "create")) (do isAM "NilClass" (← call "Files__sr.state_of" [← call "Files__sr.parent" [← var "k"]]))).truthy then (do
-          dispatch call .nil "%oom:a system call error" []
-        ) else (do
-          pure .nil
-        )
       let _ ← assign "d" (← newObj call "FileData__sr" [])
-      dispatch call (← dispatch call (← constM "$__sr_files") "[]" [← lit 0]) "[]=" [← var "k", ← var "d"]
+      dispatch call (← var "d") "__sr_folder" []
     ) else (do
-      if (← var "trunc").truthy then
-        let _ ← if (← dispatch call (← var "d") "writer" []).truthy then (do
-            dispatch call .nil "%oom:emptying a file that has writes not yet flushed" []
+      if (← isAM "NilClass" (← var "d")).truthy then
+        let _ ← if (← orM (do notM (← var "create")) (do isAM "NilClass" (← call "Files__sr.state_of" [← call "Files__sr.parent" [← var "k"]]))).truthy then (do
+            dispatch call .nil "%oom:a system call error" []
           ) else (do
             pure .nil
           )
-        dispatch call (← var "d") "resize" [← lit 0]
+        let _ ← assign "d" (← newObj call "FileData__sr" [])
+        dispatch call (← dispatch call (← constM "$__sr_files") "[]" [← lit 0]) "[]=" [← var "k", ← var "d"]
       else
-        pure .nil
+        if (← andM (do var "trunc") (do notM (← dispatch call (← var "d") "null" []))).truthy then
+          let _ ← if (← dispatch call (← var "d") "writer" []).truthy then (do
+              dispatch call .nil "%oom:emptying a file that has writes not yet flushed" []
+            ) else (do
+              pure .nil
+            )
+          dispatch call (← var "d") "resize" [← lit 0]
+        else
+          pure .nil
     )
-  newObj call "File" [← var "d", ← call "Files__sr.text" [← var "x"], ← var "reads", ← var "writes", ← var "appends", ← var "bin", (.bool false)]
+  let _ ← assign "f" (← newObj call "File" [← var "d", ← call "Files__sr.text" [← var "x"], ← var "reads", ← var "writes", ← var "appends", ← var "bin", (.bool false)])
+  var "f"
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Files__sr.«self.open_eq» (call : Callee) : denote call NewestBackup.Files__sr.«self.open».body = Files__sr.«self.open» call := by
@@ -1794,6 +1929,27 @@ def Files__sr.«self.join» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem Files__sr.«self.join_eq» (call : Callee) : denote call NewestBackup.Files__sr.«self.join».body = Files__sr.«self.join» call := by
   simp only [NewestBackup.Files__sr.«self.join», Files__sr.«self.join», denote_unfold] <;> rfl
+
+/-- `module Files__sr` の `def self.separator(sep, limit)` を翻訳した Lean のコード。 -/
+def Files__sr.«self.separator» (call : Callee) : RubyM Value := do
+  let _ ← if (← andM (do andM (do isAM "Symbol" (← var "sep")) (do binop .ne (← var "sep") (← symLit "__sr_unset"))) (do binop .eq (← var "limit") (← symLit "__sr_unset"))).truthy then (do
+      raiseCM "TypeError" (← strLit "no implicit conversion of Symbol into Integer")
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← andM (do isAM "Integer" (← var "sep")) (do binop .ne (← var "limit") (← symLit "__sr_unset"))).truthy then (do
+      raiseCM "TypeError" (← strLit "no implicit conversion of Integer into String")
+    ) else (do
+      pure .nil
+    )
+  if (← andM (do orM (do orM (do orM (do binop .eq (← var "sep") (← symLit "__sr_unset")) (do isAM "NilClass" (← var "sep"))) (do isAM "String" (← var "sep"))) (do isAM "Integer" (← var "sep"))) (do orM (do orM (do binop .eq (← var "limit") (← symLit "__sr_unset")) (do isAM "NilClass" (← var "limit"))) (do isAM "Integer" (← var "limit")))).truthy then
+    pure .nil
+  else
+    dispatch call .nil "%oom:a line separator or a limit of this kind" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Files__sr.«self.separator_eq» (call : Callee) : denote call NewestBackup.Files__sr.«self.separator».body = Files__sr.«self.separator» call := by
+  simp only [NewestBackup.Files__sr.«self.separator», Files__sr.«self.separator», denote_unfold] <;> rfl
 
 /-- `module Files__sr` の `def self.mixed(xs)` を翻訳した Lean のコード。 -/
 def Files__sr.«self.mixed» (call : Callee) : RubyM Value := do

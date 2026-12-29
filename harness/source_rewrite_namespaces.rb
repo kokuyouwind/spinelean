@@ -1075,8 +1075,8 @@ module SourceRewrite
     def file_flag(n) = n.name.match?(/\A[A-Z_]+\z/) && %i[IO File].include?(static_path(n)[0]) && Object.const_get(static_path(n).join("::")).then { |v| v.to_s if v.is_a?(Integer) }
 
     # path が組み込みのクラス・モジュールで、Object の定数でない name を（祖先からでも）持つか
-    # ErrnoPass の `Errno` と、IoBufferPass の `IO::Buffer` を入れる IO と、FilePass の `File::Stat` を入れる File か。組み込みのものは残っていない
-    def placed?(path) = %i[Errno IO File].include?(path.first) && @table[path.first(1)]&.node&.slice.to_s.match?(/def (?:self\.)?#{PREFIX}library/)
+    # ErrnoPass の `Errno` と、IoBufferPass の `IO::Buffer` を入れる IO と、FilePass の `File::Stat` を入れる File と、ProcessPass の Process か。組み込みのものは残っていない
+    def placed?(path) = %i[Errno IO File Process].include?(path.first) && @table[path.first(1)]&.node&.slice.to_s.match?(/def (?:self\.)?#{PREFIX}library/)
 
     def core_const?(path, name)
       return false unless CORE_NAMES.include?(path.first) && builtin_const?(path) && (m = path.reduce(Object) { _1.const_get(_2) }).is_a?(Module)

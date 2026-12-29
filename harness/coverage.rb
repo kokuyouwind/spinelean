@@ -62,6 +62,7 @@ module Corpus
     "integer_chr_encoding_name.rb" => "0x100.chr(Encoding::BINARY) の例外の文が、期待する出力と CRuby 4.0.4 で違う",
     "io_buffer_set_value_inline.rb" => "書き込めない IO::Buffer に負の位置で書くときの例外が、期待する出力では AccessError、CRuby 4.0.4 では ArgumentError",
     "io_buffer_write_answers.rb" => "IO::Buffer#set_values の引数がいくつも誤っているときに先に調べるものと、解放した IO::Buffer の and! などの答えが、期待する出力と CRuby 4.0.4 で違う",
+    "io_offset_nil_wording.rb" => "pread(nil, 0) の例外の文が、期待する出力と CRuby 4.0.4 で違う",
     "lazy_each_block_answers_nil.rb" => "Lazy の each の値が、期待する出力では nil、CRuby 4.0.4 では元の配列",
     "minmax_comparison_order.rb" => "種類の混ざった配列の min・max で、比べられない2つを書く順が、期待する出力と CRuby 4.0.4 で違う",
     "minmax_static_literal_order.rb" => "種類の混ざった配列の min・max で、比べられない2つを書く順が、期待する出力と CRuby 4.0.4 で違う",

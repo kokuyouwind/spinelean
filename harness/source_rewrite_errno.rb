@@ -25,6 +25,8 @@ module SourceRewrite
     HIDDEN = /\b(?:const_get|constants|const_defined\?|ancestors|superclass|subclasses|ObjectSpace|Marshal|exception(?!:)|allocate|instance_methods?|singleton_class|define_method|class_eval|module_eval)\b/n
     # 本物の例外を起こしうるもの。ファイルとパイプは、FilePass が代わりのクラスにしたときだけ読む
     REAL = /\b(?:File|Dir|IO|\w*Socket|TCPServer|UNIXServer|Addrinfo|Process|spawn|system|exec|fork|popen|open|trap|Etc|Pathname|FileUtils|Tempfile)\b|`/n
+    # ProcessPass が置いた Process と Signal の表。例外を起こさない
+    PLACED = /\bmodule Process; def self\.#{PREFIX}library\b|\bProcess::Tms\b|"IO" => 29/n
     ASKS = %i[is_a? kind_of? instance_of? == !=].freeze
 
     private
@@ -34,7 +36,7 @@ module SourceRewrite
       return if reads.empty?
       raise GiveUp if code.match?(HIDDEN) || @nodes.any?(Prism::DefinedNode)
       raise GiveUp if code.match?(/\brespond_to\?/n) && code.match?(/:errno\b/n)
-      raise GiveUp if !code.include?("class FileData__sr") && code.match?(REAL)
+      raise GiveUp if !code.include?("class FileData__sr") && (code.gsub(PLACED, "").match?(REAL) || code.match?(/\.reopen\b/n))
 
       reads.each { |n| n.name == :Errno ? number(n) : parent_class(n) }
       used = ERRORS.keys & reads.filter_map { |n| @parent[n].name if n.name == :Errno }

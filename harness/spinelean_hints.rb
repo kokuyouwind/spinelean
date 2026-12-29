@@ -120,7 +120,7 @@ module SpineleanHints
        "クラスやモジュールのメソッドを別の名前にしてください"]
     # docs/decisions/2026-12-02-symbol-const-masgn.md で Symbol・定数・多重代入が入った。残るのはその外の形
     when /\APrism::ConstantPathNode\z/
-      ["`A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]
+      ["`A::B` の形の定数（`RbConfig::SIZEOF` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません", "トップレベルに `LIMIT = 10` のように代入した定数を使ってください"]
     when /\APrism::Constant(Operator|Or|And)WriteNode\z/
       ["定数への複合代入（`X += 1`・`X ||= 1`）はまだありません", "定数は1回だけ代入できます。変わる値はローカル変数にしてください"]
     when /\Aconstant (\S+) that is not assigned in this file\z/
@@ -279,7 +279,7 @@ module SpineleanHints
     when /\Aself\.(\S+) in a module function/
       ["モジュールの関数の中の `self.#{$1}` は、同じモジュールの関数だけ呼べます", nil]
     when /\Aconstant path /
-      ["`A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます",
+      ["`A::B` の形の定数（`RbConfig::SIZEOF` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます",
        "トップレベルに `LIMIT = 10` のように代入した定数か、モジュール・クラスの本体で代入した定数を使ってください"]
     when /\Ainclude Comparable without def <=>\z/
       ["`include Comparable` するクラスには `def <=>(other)` が要ります", "比べ方を `<=>` に書いてください（-1・0・1 か nil を返す）"]

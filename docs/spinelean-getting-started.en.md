@@ -22,8 +22,8 @@ bin/spinelean add   my.rb MyProg --by-spec         # for heavy computation: gene
 ```
 $ bin/spinelean check tests/spinelean/many_problems.rb
 spinelean: tests/spinelean/many_problems.rb は spinelean の Ruby の外です（6 か所）
-  4 行目: `A::B` の形の定数（`File::SEPARATOR` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません
-       4 | LIMIT = File::SEPARATOR
+  4 行目: `A::B` の形の定数（`RbConfig::SIZEOF` など。Float の定数と `Math::PI`・`Math::E` は書けます）はまだありません
+       4 | LIMIT = RbConfig::SIZEOF
          → トップレベルに `LIMIT = 10` のように代入した定数を使ってください
   ...
   27 行目: ブロックつきの `each_with_object` は spinelean の Ruby にありません
@@ -70,7 +70,7 @@ These are the same rewrites that `check` suggests. Each one is in `tests/spinele
 | Ordinary Ruby | In spinelean's Ruby subset |
 |---|---|
 | `s << t` (String) | `s = s + t` |
-| `A::B` such as `File::SEPARATOR` (`Float::INFINITY`, `Math::PI`, and similar are allowed) | A constant assigned at the top level (`LIMIT = 10`) |
+| `A::B` such as `RbConfig::SIZEOF` (`Float::INFINITY`, `Math::PI`, and similar are allowed) | A constant assigned at the top level (`LIMIT = 10`) |
 | `def hash` or `def eql?` that prints or changes an object | `hash` and `eql?` that only return a value. Ruby does not define how often or in which order it calls them. You can define `to_s` when the source shows every place that calls it. |
 
 ## 4. What you cannot write yet
@@ -81,7 +81,7 @@ The other 2 (`bank.rb` and `caesar.rb`) also pass in the versions in `tests/spin
 
 You cannot write the following yet (checked with `bin/spinelean check` on 2026-12-19). Some of them `check` reports as "outside spinelean's Ruby subset". Others can be read, but stop with "out of model" when you run them.
 
-- Constants and assignment: `A::B` such as `File::SEPARATOR` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant
+- Constants and assignment: `A::B` such as `RbConfig::SIZEOF` (Float constants, `Math::PI`, `Math::E`, and `M::K` assigned in a module body are allowed); reassigning a constant
 - Parameters: some keyword arguments of built-in methods (such as `shuffle(random: r)`; you can write `round(half: :even)`, `lines(chomp: true)`, `format("%<n>d", n: 3)`, and `Rational(s, exception: false)`), keyword arguments whose call target cannot be determined from the source, in a file that also inspects methods with `parameters`, `arity`, or `method(:f)` (in other files you can write them), and splat of more than eight elements into a method that takes any number of arguments (the program is read, but such a call is outside the semantics)
 - Classes: reopening a class you defined yourself when statements between the two definitions use its methods (a file that only defines things in between is fine); `P.new(y: 2, x: 1)` with the members in a different order (Data); defining `inspect`, `hash`, `===`, and similar names in your own class (you can define operators such as `+`, `!`, and `=~`, and `to_s`, unless the file uses built-in methods such as `step` that may call them internally; `sum`, `inject(:+)`, and `sort` are fine)
 - Built-in methods: creating an object from a class value (`x.class.new`); using an `object_id` as a number or a String (comparing two of them, and using them as Hash keys, works); using as a Hash key an object of a class that assigns no instance variable outside `initialize` (a value object); `sort_by` with duplicate keys; `min` on an array that mixes Integer and String; and so on
