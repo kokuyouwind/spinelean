@@ -19,9 +19,10 @@ Spinel のテストで読めないもののうち、組み込みのクラスの�
 | 組み込みを継承したクラスの `new(k: v)` で、initialize がキーワードを取らないもの | 最後の引数の Hash として渡す |
 | `private`・`public` を Object や Comparable に書く形、もともと private な名前の定義し直し | どこからも呼ばないなら読む |
 
-効果（main と比べた数、足したテストを除く）: EFFECT
+効果（main と比べた数、足したテストを除く）: 読めない → 一致 31 本、読めない → 対象外 5 本。違う値と、一致からの後退は 0 本。
 
-main に前からあった誤りを1つ直した。`Data` の値の `==` などが、Object に足した同じ名前のメソッドより近いことを見ていなかった。
+main に前からあった誤りを2つ直した。`Data` の値が自分で持つ `to_h` などより、Object に足した同じ名前のメソッドを先に呼んでいた。
+開いたクラスのメソッドの中の `self.puts(x)` のように、self を書いて private のメソッドを呼ぶ形を NoMethodError にしていた（いまは読まない）。
 
 ## 残り（どれも読まないか、対象外で止まる）
 
@@ -33,7 +34,7 @@ main に前からあった誤りを1つ直した。`Data` の値の `==` など�
 ## 検査
 
 - `harness/core_reopen_check.rb --kind more`（`make check` の `core-reopen-check`）: 上の形のランダムなプログラムを、CRuby と意味論で比べる。
-  SEEDS
+  種を変えて約9,000本を流し、違いは 0 本
 - `tests/programs/` の `core_reopen_names_and_operators.rb`・`core_reopen_index_aliases.rb`・`core_reopen_shared_module.rb`・
   `core_reopen_instance_eval.rb`・`core_subclass_names.rb`
 - `make changed-programs` と、種を変えた `harness/rewrite_mix_check.rb`

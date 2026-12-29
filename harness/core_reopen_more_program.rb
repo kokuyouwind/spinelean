@@ -97,6 +97,7 @@ module CoreReopenProgram
       ks = ds.keys.sample(@rng.rand(1..2), random: @rng)
       uses = ["V.respond_to?(:zz)", "V.respond_to?(:size)", "V.respond_to?(:k)", "V.instance_variables", "V.methods.first", "V.singleton_methods", "V.new", "K.new.new", "V =~ 1", "V & 3", "(2.5 & 1)", "f & 1", "f =~ 2", "V.name", "Array.new(2)", "[V, V].flatten.size", "\"\#{V}\".size", "K.name", "Array(V).size"]
       hidden = chance(0.2) ? "class String\n  private def raise(*a) = :r\n  def boom = raise(1)\nend\np \"a\".boom" : nil
+      hidden = "class #{pick(%w[Object String])}\n  def say = [self.format(\"%d\", 1), self&.Integer(\"2\"), size]\nend\np \"a\".say" if chance(0.1)
       lines(PLAIN, "f = 2.5", ks.map { |k| "class #{k}\n  def #{pick(ds[k])}\nend" }, hidden, Array.new(5) { tried(pick(uses).gsub("V") { pick(VALUES) }) })
     end
   end

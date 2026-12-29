@@ -12,3 +12,4 @@
 ### Fixed
 
 - A method added to `Object` no longer hides the method of the same name that `Data` values already have.
+- `self.puts(x)` and other private `Kernel` methods called on `self` in a method of a reopened built-in class no longer raise `NoMethodError`. This form is now unread.

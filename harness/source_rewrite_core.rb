@@ -794,6 +794,8 @@ module SourceRewrite
             else own_call(m, x)
             end
           end
+          # `self.puts(1)` は private のメソッドも呼べるが、`r.puts(1)` は呼べない
+          raise GiveUp if x.receiver.is_a?(Prism::SelfNode) && Object.private_method_defined?(x.name) && !method_names.include?(x.name) && !core(m.klass).public_method_defined?(x.name)
         end
       end
       @edits[d] = -> { def_text(m) }

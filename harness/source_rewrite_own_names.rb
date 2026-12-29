@@ -34,7 +34,7 @@ module SourceRewrite
       return if @own.empty? && @single.empty?
 
       @names = (@own.keys + @single.keys).uniq
-      raise GiveUp if (@core - [:new]).intersect?(@names) || code.match?(SEEN) || hooks? || extended?
+      raise GiveUp if @core.intersect?(@names) || code.match?(SEEN) || hooks? || extended?
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| @names.include?(n.name) && @parent[@parent[n]].is_a?(Prism::ProgramNode) }
 
       # 文字列かシンボルで、ほかの所に書いてある名前
