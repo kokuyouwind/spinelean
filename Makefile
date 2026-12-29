@@ -206,6 +206,7 @@ check-multi: regexp-syntax-check
 check-multi: required-files-check
 check-multi: respond-check
 check-multi: rewrite-mix-check
+check-multi: short-form-check
 check-multi: small-forms-check
 check-multi: socket-check
 check-multi: source-rewrite-check
@@ -878,6 +879,11 @@ definition-check: $(LEAN_DEP)
 .PHONY: definition-rest-check
 definition-rest-check: $(LEAN_DEP)
 	$(CRUBY) harness/definition_rest_check.rb --count 400
+
+# 小さな書き方（値の変わる定数・initialize の途中の return・`$_`・`$VERBOSE`・オブジェクトの extend・後に書いた def の呼び出しなど。harness/source_rewrite_short_forms.rb・source_rewrite_interpreter_globals.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-29-short-forms.md）
+.PHONY: short-form-check
+short-form-check: $(LEAN_DEP)
+	$(CRUBY) harness/short_form_check.rb --count 400
 
 # 呼び出し元がわからない Proc と、`class_eval`・フックの本体の書き換え（harness/source_rewrite_packed_procs.rb・source_rewrite_eval_bodies.rb・source_rewrite_hook_bodies.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-25-packed-procs.md）
 .PHONY: eval-body-check

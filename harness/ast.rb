@@ -641,7 +641,7 @@ module SpinelAst
         reserved = !rewrite && reserved_member?(out)
         # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）。
         # 端が数でない Range も同じ（docs/decisions/2026-12-25-range-values.md）
-        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source) || SourceRewrite::OwnExecPass.better?(source))
+        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source) || SourceRewrite::OwnExecPass.better?(source) || SourceRewrite::ChangedConstantPass.better?(source))
         return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if reread && !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
@@ -761,7 +761,8 @@ module SpinelAst
   def handed_program(source, path, send_only: false)
     sets = [SourceRewrite::PASSES, SourceRewrite::PASSES - BLOCK_PASSES]
     sets.insert(1, STRICT_PASSES) if source.b.match?(STRICT)
-    # proc の return・break だけを書き換えて読めれば、ほかは元のまま読む
+    # 値の変わる定数か、proc の return・break だけを書き換えて読めれば、ほかは元のまま読む
+    sets.unshift([SourceRewrite::ChangedConstantPass]) if SourceRewrite::ChangedConstantPass.better?(source)
     sets.unshift([SourceRewrite::ProcJumpPass]) if SourceRewrite::ProcJumpPass.better?(source)
     sets += [BLOCK_RANGES, BLOCK_RANGES - BLOCK_PASSES] if SourceRewrite::RangeValuePass.better?(source)
     sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
@@ -1459,6 +1460,11 @@ module SpinelAst
       inside.merge(own.map(&:__id__))
       catches?(c, errors) && own.any?
     end
+    # ブロックの引数の同じ名前は、別の変数
+    find_nodes(root, Prism::BlockNode) { _1.is_a?(Prism::BlockNode) && _1.parameters.is_a?(Prism::BlockParametersNode) }.each do |b|
+      given = nodes_of(b.parameters).grep(Prism::RequiredParameterNode).map(&:name) - nodes_of(b).grep(Prism::RescueNode).filter_map { _1.reference&.name }
+      inside.merge(reads[b].select { given.include?(_1.name) }.map(&:__id__)) if given.any?
+    end
     # 節の外で読む同じ名前の変数は、捕まえた例外かもしれない
     names = clauses.select { catches?(_1, errors) }.map { _1.reference.name }
     caught || reads[root].any? { names.include?(_1.name) && !inside.include?(_1.__id__) }
@@ -1762,9 +1768,24 @@ module SpinelAst
     raise Unsupported, "#{node.name} inside a proc in a method that reads $~ (#{loc(node)})" if @in_proc && @re_scope
     raise Unsupported, "#{node.name} with #{args.size} arguments (#{loc(node)})" unless args.size == 1
 
-    md = { t: "assign", name: "$~", value: { t: "send", recv: expr(node.receiver), name: "%tilde", args: args } }
+    recv = expr(node.receiver)
+    # `nil =~ x` は `$~` を変えない（NilClass#=~）。`$~` を読むスコープで、受け手がリテラルでなければ、nil かを先に見る
+    maybe_nil = @re_scope && !RegexpValues.regexp?(node.receiver) && [Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode].none? { node.receiver.is_a?(_1) }
+    held = recv if maybe_nil && recv[:t] == "var"
+    if maybe_nil && held.nil?
+      held = { t: "var", name: "%rs#{@safe_count}" }
+      set = { t: "assign", name: held[:name], value: recv }
+      recv = held
+      @safe_count += 1
+    end
+    md = { t: "assign", name: "$~", value: { t: "send", recv:, name: "%tilde", args: args } }
     pos = { t: "if", cond: md, then: { t: "send", recv: { t: "var", name: "$~" }, name: "begin", args: [{ t: "int", v: "0" }] }, else: { t: "nil" } }
     pos = missing_tilde(md) if @implicit && @all_defs.any? { _1.name == :method_missing }
+    if maybe_nil
+      none = re_pure_arg?(args[0]) ? { t: "nil" } : { t: "seq", first: args[0], second: { t: "nil" } }
+      pos = { t: "if", cond: { t: "is_a", recv: held, class: "NilClass" }, then: none, else: pos }
+      pos = { t: "seq", first: set, second: pos } if set
+    end
     node.name == :!~ ? { t: "not", arg: pos } : pos
   end
 
@@ -2222,6 +2243,8 @@ module SpinelAst
         out[n] = true if n.variable_call? ? !hidden_early?(n, stmts, firsts) : caught
       end
     end
+    # 書き換えた後の文面では、EarlyNamePass が def が動いたかを見る条件を付けている
+    SourceRewrite::EarlyNamePass.inside(stmts).each_key { |n| out[n] = true } unless @rewritten
     out
   end
 
@@ -2680,6 +2703,9 @@ module SpinelAst
     here = nodes.index { |n| n.location.start_offset <= pos && pos < n.location.end_offset }
     set = nodes.index { |n| n.is_a?(Prism::ConstantWriteNode) && n.name.to_s == name }
     return false if here.nil? || set.nil? || set <= here
+    # 開き直した本体の間で動く、トップレベルの文
+    between = nodes[here].location.end_offset..nodes[set].location.start_offset
+    return true if @pass_root.is_a?(Prism::ProgramNode) && @pass_root.statements.body.any? { |s| between.cover?(s.location.start_offset) && ![Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode].include?(s.class) }
 
     # 本体の文の中のブロックや lambda は、代入の前にも動きうる
     return true unless nodes[here].is_a?(Prism::DefNode) || nodes[here].is_a?(Prism::ConstantWriteNode)

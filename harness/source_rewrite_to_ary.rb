@@ -224,6 +224,8 @@ module SourceRewrite
 
     # `a, b = w`
     def multi(n)
+      return nested(n) if [*n.lefts, *n.rights].any?(Prism::MultiTargetNode)
+
       # 右辺が式1つのときだけ、その値を変換する
       return if n.value.is_a?(Prism::ArrayNode) || plain?(n.value)
       raise GiveUp if n.value.is_a?(Prism::SplatNode) || @edits[n.value]
@@ -234,6 +236,36 @@ module SourceRewrite
       used = !(@parent[n].is_a?(Prism::StatementsNode) && (!@parent[n].body.last.equal?(n) || @parent[@parent[n]].is_a?(Prism::ProgramNode)))
       t = temp if used
       @edits[n] = -> { "#{"(#{t} = #{text(v)}; " if used}#{render(n.location.start_offset, from, n.compact_child_nodes - [v])}#{ARY}_try(#{used ? t : text(v)})#{"; #{t})" if used}".b }
+    end
+
+    # `(a, b), c = w`。入れ子の左辺も、入る値を変換する。左から順に入れるので、いったん全部を別の変数に受ける
+    def nested(n)
+      raise GiveUp if @edits[n.value] || n.value.is_a?(Prism::SplatNode) || heredocs_in?(n)
+
+      targets = descendants(n).select { |t| t.is_a?(Prism::MultiTargetNode) && enclosing(t, Prism::MultiWriteNode).equal?(n) }
+      raise GiveUp unless (targets + [n]).all? { |t| [*t.lefts, *t.rest, *t.rights].all? { |x| leaf?(x) || x.is_a?(Prism::MultiTargetNode) } }
+
+      targets.each { |t| (@spread ||= {}.compare_by_identity)[t] = true }
+      @edits[n] = lambda do
+        all = temp
+        v = n.value
+        "(#{all} = #{v.is_a?(Prism::ArrayNode) && v.opening_loc.nil? ? "[#{text(v)}]" : "(#{text(v)})"}; #{parts(n, all)}; #{all})"
+      end
+    end
+
+    def leaf?(x) = x.is_a?(Prism::LocalVariableTargetNode) || x.is_a?(Prism::SplatNode) && x.expression.is_a?(Prism::LocalVariableTargetNode)
+
+    # 値 from を m の左辺に分ける文
+    def parts(m, from)
+      later = []
+      heads = [*m.lefts, *m.rest, *m.rights].map do |x|
+        t = temp
+        next "*#{t}".tap { later << "#{x.expression.name} = #{t}" } if x.is_a?(Prism::SplatNode)
+
+        later << (x.is_a?(Prism::MultiTargetNode) ? parts(x, t) : "#{x.name} = #{t}")
+        t
+      end
+      "#{heads.join(", ")}#{"," if heads.size == 1} = #{ARY}_try(#{from}); #{later.join("; ")}"
     end
 
     # 引数を分けうるブロック。`xs.each { |a, b| … }` を `xs.each { |t; a, b| a, b = __sr_ary_try(t); … }` に
