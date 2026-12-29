@@ -70,7 +70,7 @@ def «group_digits» : MethodDef where
 def «last_group» : MethodDef where
   name := "last_group"
   params := ["line"]
-  body := (.seq (.assign "$~" .nil) (.seq (.ite (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "^(\\w+)(?:=(\\w+))?$") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) .nil (.ret (.str "none"))) (.send (.interp [(.andOp (.var "$~") (.send (.send (.send (.var "$~") "captures" []) "compact" []) "last" [])), (.str " of "), (.send (.seq (.assign "__sr_2" (.int (-2))) (.andOp (.var "$~") (.ite (.isA (.var "__sr_2") "Range") (.raiseC "TypeError" (.str "no implicit conversion of Range into Integer")) (.send (.var "$~") "[]" [(.var "__sr_2")])))) "inspect" [])]) "%str_new" [])))
+  body := (.seq (.assign "$~" .nil) (.seq (.ite (.ite (.isA (.var "line") "NilClass") .nil (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "^(\\w+)(?:=(\\w+))?$") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil)) .nil (.ret (.str "none"))) (.send (.interp [(.andOp (.var "$~") (.send (.send (.send (.var "$~") "captures" []) "compact" []) "last" [])), (.str " of "), (.send (.seq (.assign "__sr_2" (.int (-2))) (.andOp (.var "$~") (.ite (.isA (.var "__sr_2") "Range") (.raiseC "TypeError" (.str "no implicit conversion of Range into Integer")) (.send (.var "$~") "[]" [(.var "__sr_2")])))) "inspect" [])]) "%str_new" [])))
 
 /-- `def take_header(line)` -/
 def «take_header» : MethodDef where
@@ -82,7 +82,7 @@ def «take_header» : MethodDef where
 def «keep_match» : MethodDef where
   name := "keep_match"
   params := ["line"]
-  body := (.seq (.assign "$~" .nil) (.seq (.ite (.assign "$~" (.send (.str "k1") "%tilde" [(.send (.str "k(\\d)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) (.seq (.assign "saved" (.var "$~")) (.seq (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "z(.)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) (.seq (.assign "inner" (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)) (.seq (.assign "$~" (.seq (.assign "__sr_3" (.var "saved")) (.ite (.orOp (.isA (.var "__sr_3") "NilClass") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "MatchData")]) "===" [(.var "__sr_3")])) (.var "__sr_3") (.raiseC "TypeError" (.interp [(.str "wrong argument type "), (.send .nil "%conv" [(.str "%class"), (.var "__sr_3")]), (.str " (expected MatchData)")]))))) (.arr [(.var "inner"), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)])))))))
+  body := (.seq (.assign "$~" .nil) (.seq (.ite (.assign "$~" (.send (.str "k1") "%tilde" [(.send (.str "k(\\d)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil) (.seq (.assign "saved" (.var "$~")) (.seq (.ite (.isA (.var "line") "NilClass") .nil (.ite (.assign "$~" (.send (.var "line") "%tilde" [(.send (.str "z(.)") "%regexp" [(.int 0)])])) (.send (.var "$~") "begin" [(.int 0)]) .nil)) (.seq (.assign "inner" (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)) (.seq (.assign "$~" (.seq (.assign "__sr_3" (.var "saved")) (.ite (.orOp (.isA (.var "__sr_3") "NilClass") (.send (.send .nil "%conv" [(.str "%class_const"), (.str "MatchData")]) "===" [(.var "__sr_3")])) (.var "__sr_3") (.raiseC "TypeError" (.interp [(.str "wrong argument type "), (.send .nil "%conv" [(.str "%class"), (.var "__sr_3")]), (.str " (expected MatchData)")]))))) (.arr [(.var "inner"), (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil)])))))))
 
 /-- `def replace_first(line, word)` -/
 def «replace_first» : MethodDef where
@@ -317,7 +317,7 @@ theorem «group_digits_eq» (call : Callee) : denote call RegexpForms.«group_di
 /-- `def last_group(line)` を翻訳した Lean のコード（引数はローカル変数 `line`）。 -/
 def «last_group» (call : Callee) : RubyM Value := do
   let _ ← assign "$~" .nil
-  let _ ← if (← (if (← assign "$~" (← dispatch call (← var "line") "%tilde" [← dispatch call (← strLit "^(\\w+)(?:=(\\w+))?$") "%regexp" [← lit 0]])).truthy then (do dispatch call (← var "$~") "begin" [← lit 0]) else (do pure .nil))).truthy then (do
+  let _ ← if (← (if (← isAM "NilClass" (← var "line")).truthy then (do pure .nil) else (do (if (← assign "$~" (← dispatch call (← var "line") "%tilde" [← dispatch call (← strLit "^(\\w+)(?:=(\\w+))?$") "%regexp" [← lit 0]])).truthy then (do dispatch call (← var "$~") "begin" [← lit 0]) else (do pure .nil))))).truthy then (do
       pure .nil
     ) else (do
       returnM (← strLit "none")
@@ -348,10 +348,13 @@ def «keep_match» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← assign "saved" (← var "$~")
-  let _ ← if (← assign "$~" (← dispatch call (← var "line") "%tilde" [← dispatch call (← strLit "z(.)") "%regexp" [← lit 0]])).truthy then (do
-      dispatch call (← var "$~") "begin" [← lit 0]
-    ) else (do
+  let _ ← if (← isAM "NilClass" (← var "line")).truthy then (do
       pure .nil
+    ) else (do
+      if (← assign "$~" (← dispatch call (← var "line") "%tilde" [← dispatch call (← strLit "z(.)") "%regexp" [← lit 0]])).truthy then
+        dispatch call (← var "$~") "begin" [← lit 0]
+      else
+        pure .nil
     )
   let _ ← assign "inner" (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil)))
   let _ ← assign "$~" (← (do let _ ← assign "__sr_3" (← var "saved"); (if (← orM (do isAM "NilClass" (← var "__sr_3")) (do dispatch call (← dispatch call .nil "%conv" [← strLit "%class_const", ← strLit "MatchData"]) "===" [← var "__sr_3"])).truthy then (do var "__sr_3") else (do raiseCM "TypeError" (← interp [← strLit "wrong argument type ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "__sr_3"], ← strLit " (expected MatchData)"])))))

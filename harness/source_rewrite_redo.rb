@@ -30,7 +30,7 @@ module SourceRewrite
         child = up
         up = @parent[up]
       end
-      raise GiveUp if up.nil? || !child.equal?(body_of(up)) || !child.is_a?(Prism::StatementsNode)
+      raise GiveUp if up.nil? || !child.equal?(body_of(up)) || !child.is_a?(Prism::StatementsNode) && !child.is_a?(Prism::BeginNode)
 
       up
     end
@@ -54,8 +54,8 @@ module SourceRewrite
           n.is_a?(Prism::BreakNode) ? "(#{set}#{stop} = true; break)" : "(#{set}break)"
         end
       end
-      @edits[b] = lambda do
-        out = "#{value} = nil; #{"#{stop} = false; " if breaks}while true; #{"#{value} = " unless loop_}(".b + inner(b) + "); break; end".b
+      reword_body(l, b) do |t|
+        out = "#{value} = nil; #{"#{stop} = false; " if breaks}while true; #{"#{value} = " unless loop_}(".b + t + "); break; end".b
         out << "; break #{value} if #{stop}".b if breaks
         out << "; #{value}".b unless loop_
         out

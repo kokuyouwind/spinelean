@@ -1260,6 +1260,48 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   def g(lo, hi, m) = (lo..hi).each_with_index.filter_map { |x, i| raise IndexError if i >= m; x + i if x % 2 == 0 }
   p g(1, 4, 9)
   #---
+  def limit = 5
+  p defined?(limit = 1)
+  p limit
+  #---
+  class E
+    def take(&b) = b ? [:own, b.call(5)] : :none
+  end
+  class F < E
+    def take(&b) = [:f, super]
+  end
+  p(F.new.take { |x| x + 2 })
+  class E
+    def take(k) = k
+  end
+  p E.new.take(3)
+  #---
+  module Cut
+    def self.included(base) = base.class_eval { def cut = price - 1 }
+  end
+  class Item
+    include Cut
+    attr_reader :price
+    def initialize(price) = @price = price
+  end
+  p Item.new(5).cut
+  def price(n) = n * 100
+  p price(3)
+  #---
+  class Money < Numeric
+    attr_reader :cents
+    def initialize(cents) = @cents = cents
+    def <=>(other) = (puts "#{cents} <=> #{other.cents}"; cents <=> other.cents)
+  end
+  a, b = Money.new(1), Money.new(2)
+  p (([a, b]).max).cents, [a, b].max.cents
+  #---
+  class NilClass
+    def nil? = size
+  end
+  r = Random.new(3)
+  p r.rand(5) == Random.new(3).rand(5)
+  #---
   x = 5.0e-324
   puts "%f|%.0f|%+f|%012f|%.2f" % [x, x, -x, x, 1542.448764181419]
   #---

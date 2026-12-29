@@ -213,8 +213,8 @@ def check(dir, f, skip, how, warm: true)
   return [false, false, false, nil] if new == src
 
   # `abort` の書き換え（harness/source_rewrite_exit.rb）も、標準エラー出力に書くメッセージを捨てる
-  # `Warning[…]` のはじめの値は、警告を消す `-W0` で変わる
-  streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
+  # `Warning[…]` と `$VERBOSE` のはじめの値は、警告を消す `-W0` で変わる
+  streams = new.include?("$#{SourceRewrite::PREFIX}warnings") || new.include?("$#{SourceRewrite::PREFIX}verbose") || new.include?("class IO; def #{SourceRewrite::PREFIX}library") || new.include?("def #{SourceRewrite::PREFIX}quit(")
   drawn = SourceRewrite::ProcessPass.drawn(new)
   drawn = "#{drawn} nohandles" unless new.include?("class FileData__sr")
   # プロセス番号（harness/source_rewrite_process.rb）は、後を動かすプロセス自身の番号にする（前の番号に kill を送らないように）

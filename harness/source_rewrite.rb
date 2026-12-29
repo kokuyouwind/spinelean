@@ -424,6 +424,20 @@ module SourceRewrite
 
     def inner(node) = render(node.location.start_offset, node.location.end_offset, node.compact_child_nodes)
 
+    # def かブロックの本体 b を、block が文面から作る文面にする。`rescue` のある本体は `begin … end` にして渡す。
+    # Prism では、その本体の範囲が `def` や `{` から始まるので、外側のノードごと書き換える
+    def reword_body(owner, b, &block)
+      return @edits[b] = -> { block.call(inner(b)) } unless b.is_a?(Prism::BeginNode) && b.begin_keyword_loc.nil?
+      raise GiveUp if @edits.key?(owner)
+
+      from = (b.statements || b.rescue_clause || b.ensure_clause).location.start_offset
+      to = b.end_keyword_loc.start_offset
+      @edits[owner] = lambda do
+        children = owner.compact_child_nodes
+        render(owner.location.start_offset, from, children) + block.call("begin; ".b + render(from, to, b.compact_child_nodes) + "end".b).b + " ".b + render(to, owner.location.end_offset, children)
+      end
+    end
+
     # [from, to) の文面。children の下の、書き換えるノードのうちいちばん外側のものを置き換える
     def render(from, to, children)
       out = +"".b
@@ -2102,6 +2116,7 @@ require_relative "source_rewrite_builtin_keywords"
 require_relative "source_rewrite_call_breaks"
 require_relative "source_rewrite_capital_names"
 require_relative "source_rewrite_case_eq"
+require_relative "source_rewrite_changed_constants"
 require_relative "source_rewrite_class_blocks"
 require_relative "source_rewrite_class_enumerable"
 require_relative "source_rewrite_class_names"
@@ -2170,9 +2185,11 @@ require_relative "source_rewrite_hidden_self"
 require_relative "source_rewrite_hook_bodies"
 require_relative "source_rewrite_identity_hash"
 require_relative "source_rewrite_implicit"
+require_relative "source_rewrite_init_returns"
 require_relative "source_rewrite_inject"
 require_relative "source_rewrite_input"
 require_relative "source_rewrite_input_pieces"
+require_relative "source_rewrite_interpreter_globals"
 require_relative "source_rewrite_io_buffer"
 require_relative "source_rewrite_ivar_lists"
 require_relative "source_rewrite_keyword_box"
@@ -2196,6 +2213,7 @@ require_relative "source_rewrite_method_table"
 require_relative "source_rewrite_methods"
 require_relative "source_rewrite_missing"
 require_relative "source_rewrite_missing_constants"
+require_relative "source_rewrite_mixed_objects"
 require_relative "source_rewrite_mixin_defaults"
 require_relative "source_rewrite_mixin_forms"
 require_relative "source_rewrite_mixin_inspect"
@@ -2241,6 +2259,7 @@ require_relative "source_rewrite_same_forms"
 require_relative "source_rewrite_self_calls"
 require_relative "source_rewrite_self_redefine"
 require_relative "source_rewrite_send"
+require_relative "source_rewrite_short_forms"
 require_relative "source_rewrite_shown_forms"
 require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
@@ -2276,6 +2295,13 @@ module SourceRewrite
     ParameterShapePass,  # 2度書いた引数 `|_a, _a|` と、書いた並びのわかる `parameters`（source_rewrite_parameter_shapes.rb）
     SelfCallPass,        # `__method__`・`fail`・`pp x`・`equal?(x)`・`H = Hash; H.new`（source_rewrite_self_calls.rb。`alias` の写しを作る前に）
     RaiseFormPass,       # `raise(cause: c)`・`raise(**h)`・`raise(*a, &b)` など（source_rewrite_raise_forms.rb）
+    ShortFormPass,       # `{ x:, y: }`・`s[i, 2] += t`・`for $g in xs`・`BEGIN { … }` など（source_rewrite_short_forms.rb）
+    SwitchPass,          # `#!ruby -lan` のスイッチ（source_rewrite_interpreter_globals.rb）
+    LastLinePass,        # 最後に読んだ行 `$_`（同じファイル）
+    OutputSeparatorPass, # `print` の終わりに付く `$\`（同じファイル）
+    InterpreterGlobalPass, # `$VERBOSE`・`$DEBUG`・`$LOAD_PATH`（同じファイル）
+    MixedObjectPass,     # オブジェクトの `o.extend(M)`、定数だけのモジュールの include、どこにも混ぜないモジュールの super（source_rewrite_mixed_objects.rb）
+    ChangedConstantPass, # 2度目の代入や `A += 2` で値の変わる定数（source_rewrite_changed_constants.rb）
     AliasCopyPass,       # 組み込みと同じ名前を付ける `alias`（source_rewrite_alias_copies.rb。後の段が def だけを見てよいように、はじめに）
     RecordAliasPass,     # `class << Row; alias saved []; end` のある Struct・Data のクラスを、ふつうのクラスに（source_rewrite_record_aliases.rb。Struct・Data を読む段の前に）
     RedoPass,            # `redo`（source_rewrite_redo.rb）
@@ -2458,6 +2484,7 @@ module SourceRewrite
     GeneratorPass,       # `Enumerator.new { |y| … }`（source_rewrite_generators.rb。中にもう1つあるときのために2回）
     GeneratorPass,       # （2回目）
     SlicePass,           # `slice_before { … }` などの Enumerator と、`Enumerator.produce`（source_rewrite_slices.rb）
+    InitReturnPass,      # 途中で終わる initialize の `return`（source_rewrite_init_returns.rb）
     MultiPass,           # 左辺に `a[i]`・`b.x`・`(a, b)`・定数がある多重代入と、値を使う多重代入（source_rewrite_forms.rb）
     ClassWriterPass,     # クラス自身の代入のメソッド `def self.x=(v)`（source_rewrite_class_writer.rb）
     RootInitPass,        # いちばん上のクラスの initialize の `super()`（source_rewrite_modules.rb）

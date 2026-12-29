@@ -251,6 +251,7 @@ module SourceRewrite
       fn = "#{PREFIX}not_mixed"
       @guards[fn] = "def #{fn}(v) = v.is_a?(Array) && v.any? { |x| x.is_a?(Numeric) } && v.any? { |x| x.is_a?(#{base(:Numeric)}) } ? #{PREFIX}out_of_model(\"coerce of a subclass of Numeric\") : v"
       left = n.receiver
+      left = left.body.body[0] while left.is_a?(Prism::ParenthesesNode) && left.body.is_a?(Prism::StatementsNode) && left.body.body.size == 1
       was = @edits[left]
       if left.is_a?(Prism::ArrayNode) && !left.elements.empty? && left.elements.none?(Prism::SplatNode) && was.nil? && n.arguments.nil?
         # `[a, b].min` は、変数に入れた配列の min と違う順に比べるので、配列のリテラルのまま残す

@@ -94,7 +94,7 @@ module SourceRewrite
       names = RandomPass::NAMES + %i[seed bytes state]
       @nodes.any? do |n|
         case n
-        when Prism::DefNode then names.include?(n.name)
+        when Prism::DefNode then names.include?(n.name) || n.name == :nil? # 足す関数が `nil?` を呼ぶ
         when Prism::CallNode then n.name == :state
         when Prism::SymbolNode then names.include?(n.unescaped.to_sym) && !@parent[n].is_a?(Prism::AssocNode)
         when Prism::StringNode then n.unescaped.b.match?(/\A(?:s?rand|sample|shuffle!?)\z/n)
