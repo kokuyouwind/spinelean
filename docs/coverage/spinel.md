@@ -4,12 +4,12 @@
 
 | 分類 | 件数 | 割合 |
 | --- | ---: | ---: |
-| 一致 | 10562 | 62.4% |
+| 一致 | 10767 | 63.6% |
 | 不一致 | 0 | 0.0% |
 | 仕様差 | 35 | 0.2% |
-| fuel 切れ | 85 | 0.5% |
-| 意味論の対象外 | 2850 | 16.8% |
-| 読めない | 3389 | 20.0% |
+| fuel 切れ | 91 | 0.5% |
+| 意味論の対象外 | 2728 | 16.1% |
+| 読めない | 3300 | 19.5% |
 | 合計 | 16921 | 100.0% |
 
 ## 読めないの理由（多い順に 15 件）
@@ -17,18 +17,18 @@
 | 理由 | 件数 |
 | --- | ---: |
 | モジュールの本体に書いたもののうち、この形はまだありません（`&blk` を使う `def` や、後ろに書いた定義が見えるかもしれない文など） | 350 |
-| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 171 |
-| `super` は、継承したクラスのメソッドの中でだけ書けます | 155 |
-| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 143 |
-| class body Prism::SingletonClassNode | 101 |
-| Prism::DefNode | 75 |
+| `Object` は Ruby の組み込みの名前なので、クラス名にできません | 158 |
+| `super` は、継承したクラスのメソッドの中でだけ書けます | 154 |
+| Kernel のメソッド `require` は spinelean の Ruby にありません（出力は `puts`・`p`・`print`・`printf`） | 142 |
+| class body Prism::SingletonClassNode | 102 |
+| Prism::DefNode | 76 |
 | Prism::ClassNode | 64 |
 | `A::B` の形の定数（`RbConfig::SIZEOF` など。Float の定数と `Math::PI`・`Math::E` は書けます）は、モジュール・クラス `M` の本体で代入した定数の `M::K` だけ書けます | 56 |
 | class body call private | 44 |
-| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 41 |
-| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 38 |
-| module Kernel reopens a builtin constant | 38 |
+| `def` のレシーバに書けるのは、モジュール・クラスの本体の中の `self`（`def self.f`）だけです | 40 |
 | Prism::SingletonClassNode | 37 |
+| `Array` は Ruby の組み込みの名前なので、クラス名にできません | 37 |
+| module Kernel reopens a builtin constant | 36 |
 | 継承できるのは、このファイルで前に定義したクラスと例外クラスです（`BasicObject` は継承できません） | 36 |
 | `Module` は Ruby の組み込みの名前なので、クラス名にできません | 35 |
 
@@ -36,18 +36,18 @@
 
 | 理由 | 件数 |
 | --- | ---: |
-| NilClass#%oom:Kernel method require without a receiver with N argument | 255 |
+| NilClass#%oom:Kernel method require without a receiver with N argument | 259 |
 | NilClass#%oom:block on a constant with N argument | 84 |
 | NilClass#%oom:Thread whose result may depend on the order of switches with N argument | 70 |
-| NilClass#%oom:argument Prism::KeywordHashNode with N argument | 34 |
 | NilClass#%oom:constant method IO.pipe with N argument | 34 |
+| NilClass#%oom:argument Prism::KeywordHashNode with N argument | 33 |
+| NilClass#%oom:Kernel method require_relative without a receiver with N argument | 30 |
 | NilClass#%oom:undefined method ffi_func without a receiver with N argument | 29 |
-| NilClass#%oom:Kernel method require_relative without a receiver with N argument | 28 |
-| equal? of values whose identity is not in the semantics | 25 |
+| equal? of values whose identity is not in the semantics | 26 |
 | frozen? of a String without identity | 24 |
 | NilClass#%oom:constant method Process.pid with N argument | 20 |
-| NilClass#%oom:a value with a conversion method with N argument | 19 |
 | NilClass#%oom:block on define_method without a receiver with N argument | 18 |
+| String#<< with N argument | 17 |
 | NilClass#%oom:constant M that is not assigned in this file with N argument | 15 |
 | NilClass#%oom:constant method ENV.[]= with N argument | 15 |
 | NilClass#%oom:predefined global variable $stdout with N argument | 15 |
